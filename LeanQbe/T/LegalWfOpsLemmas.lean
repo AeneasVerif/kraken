@@ -1638,11 +1638,20 @@ theorem legalExpr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {r
     ∀ {G : Ctx V₁ V₂} {D : Ctx L₁ L₂},
       CGood target G LG' → DGood target D LD' →
       Wf G D (legalExpr target e₁' allowTables) (legalExpr target e₂' allowTables))
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ hwf
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ hwf
   · intro LG LD ts op₁ op₂ k₁ k₂ hop hk ihk G D hc hd
     dsimp only [legalExpr]
     exact legalOp_wf target hc hop fun hG' y₁ y₂ hy =>
       ihk y₁ y₂ (CGood.pushTRel target (CGood.weaken target hG' hc) hy) hd
+  · intro LG LD sym k₁ k₂ hk ihk G D hc hd
+    dsimp only [legalExpr]
+    split
+    · next h64 =>
+      exact .roAddr sym fun p₁ p₂ =>
+        ihk (castArgBits h64.symm (.var p₁), ()) (castArgBits h64.symm (.var p₂), ())
+          (CGood.cons target (CGood.weaken target (fun _ h => List.mem_cons_of_mem _ h) hc)
+            (.cons (castArgBits_rel h64.symm (.var List.mem_cons_self)) .nil)) hd
+    · exact .hlt
   · intro LG LD t a₁ a₂ k₁ k₂ ha hk ihk G D hc hd
     dsimp only [legalExpr]
     split
@@ -1659,7 +1668,7 @@ theorem legalExpr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {r
         (castArgBits_rel h64 (legalArg_cons_rel target hc ha rfl rfl rfl))
         fun hG' => ihk (CGood.weaken target hG' hc) hd
     · exact .hlt
-  · intro LG LD f as bs args₁ args₂ k₁ k₂ hargs hk ihk G D hc hd
+  · intro LG LD f as bs _ args₁ args₂ k₁ k₂ hargs hk ihk G D hc hd
     dsimp only [legalExpr]
     exact .call f (joinArgs_rel target hc hargs) fun res₁ res₂ =>
       ihk (splitParams target bs res₁) (splitParams target bs res₂)
@@ -1675,6 +1684,23 @@ theorem legalExpr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {r
             ihk (splitParams target bs res₁) (splitParams target bs res₂)
               (CGood.pushSplit target hc bs res₁ res₂) hd
       · exact .hlt
+    · exact .hlt
+  · intro LG LD size align ts body₁ body₂ k₁ k₂ hbody hk ihb ihk G D hc hd
+    dsimp only [legalExpr]
+    split
+    · next h64 =>
+      refine .stackalloc size align (fun p₁ p₂ d₁ d₂ => ?_) (fun res₁ res₂ => ?_)
+      · have hp : TRel (ArgRel (⟨i64, p₁, p₂⟩ :: G)) (as := target.legalTys i64)
+            (castArgBits h64.symm (.var p₁), ()) (castArgBits h64.symm (.var p₂), ()) := by
+          dsimp only [LegalTarget.legalTys]
+          exact .cons (castArgBits_rel h64.symm (.var List.mem_cons_self)) .nil
+        have hc' := CGood.cons target (t := i64) (CGood.weaken target
+          (fun _ hm => List.mem_cons_of_mem ⟨i64, p₁, p₂⟩ hm) hc) hp
+        have hd' : DGood target [⟨target.legalSig ts, d₁, d₂⟩] [⟨ts, d₁, d₂⟩] := by
+          intro ts' j₁ j₂ hj; cases List.mem_singleton.1 hj; exact List.mem_cons_self
+        exact ihb _ _ d₁ d₂ hc' hd'
+      · exact ihk (splitParams target ts res₁) (splitParams target ts res₂)
+          (CGood.pushSplit target hc ts res₁ res₂) hd
     · exact .hlt
   · intro LG LD c₁ c₂ t₁ t₂ e₁ e₂ hcd ht he iht ihe G D hc hd
     dsimp only [legalExpr]

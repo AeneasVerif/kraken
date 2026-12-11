@@ -63,6 +63,9 @@ private theorem spliceRet_opsDet {calleeRs callerRs : List Ty} (j₁ : Unit)
     intro h; cases hop
     dsimp only [spliceRet, flattenOp, Expr.opsDet] at h ⊢
     exact bool_and_left_det h (ih _ _)
+  | roAddr _ _ ih =>
+    intro h; dsimp only [spliceRet, Expr.opsDet] at h ⊢
+    exact ih _ _ h
   | load _ _ _ ih =>
     intro h; dsimp only [spliceRet, Expr.opsDet] at h ⊢
     exact ih _ _ h
@@ -75,6 +78,7 @@ private theorem spliceRet_opsDet {calleeRs callerRs : List Ty} (j₁ : Unit)
   | callTable _ _ _ _ ih =>
     intro h; dsimp only [spliceRet, Expr.opsDet] at h ⊢
     exact ih _ _ h
+  | stackalloc _ _ _ _ _ _ => intro h; cases h
   | jnz _ _ _ iht ihe =>
     intro h; dsimp only [spliceRet, Expr.opsDet] at h ⊢
     exact bool_and_both_det h iht ihe
@@ -99,36 +103,43 @@ private theorem inlineExpr_opsDet {cands : List Fn}
     intro h; cases hop
     dsimp only [inlineExpr, Expr.opsDet] at h ⊢
     exact bool_and_left_det h (ih _ _)
+  | roAddr _ _ ih =>
+    intro h; dsimp only [inlineExpr, Expr.opsDet] at h ⊢
+    exact ih _ _ h
   | load _ _ _ ih =>
     intro h; dsimp only [inlineExpr, Expr.opsDet] at h ⊢
     exact ih _ _ h
   | store _ _ _ ih =>
     intro h; dsimp only [inlineExpr, Expr.opsDet] at h ⊢
     exact ih h
-  | @call _ _ f as bs args₁ _ _ _ _ _ ih =>
+  | @call _ _ f as bs _ args₁ _ _ _ _ _ ih =>
     intro h
     rw [inlineExpr_call]
-    cases hlook : lookupCallee cands f as bs with
-    | none =>
-      dsimp only [Expr.opsDet] at h ⊢
+    split
+    · dsimp only [Expr.opsDet] at h ⊢
       exact ih _ _ h
-    | some _ =>
-      obtain ⟨fn, hfn, _, ha, hr, rfl⟩ := lookupCallee_mem hlook
-      subst ha; subst hr
-      obtain ⟨hwf_fn, hdet_fn⟩ := hcands fn hfn
-      have hexpr_fn :
-          (fn.body (fun _ => Unit) (fun _ => Unit) (Tup.units fn.as)).opsDet = true := by
-        change fn.body.opsDet = true at hdet_fn
-        rwa [← Func.opsDet_eq_expr hwf_fn]
-      dsimp only [Expr.opsDet, Blocks.opsDet]
-      simp only [Bool.and_true, Bool.and_eq_true]
-      dsimp only [Expr.opsDet] at h
-      refine ⟨ih _ _ h, ?_⟩
-      exact spliceRet_opsDet () (hwf_fn (Arg (fun _ => Unit)) (fun _ => Unit)
-        (fun _ => Unit) (fun _ => Unit) args₁ (Tup.units fn.as)) hexpr_fn
+    · cases hlook : lookupCallee cands f as bs with
+      | none =>
+        dsimp only [Expr.opsDet] at h ⊢
+        exact ih _ _ h
+      | some _ =>
+        obtain ⟨fn, hfn, _, ha, hr, rfl⟩ := lookupCallee_mem hlook
+        subst ha; subst hr
+        obtain ⟨hwf_fn, hdet_fn⟩ := hcands fn hfn
+        have hexpr_fn :
+            (fn.body (fun _ => Unit) (fun _ => Unit) (Tup.units fn.as)).opsDet = true := by
+          change fn.body.opsDet = true at hdet_fn
+          rwa [← Func.opsDet_eq_expr hwf_fn]
+        dsimp only [Expr.opsDet, Blocks.opsDet]
+        simp only [Bool.and_true, Bool.and_eq_true]
+        dsimp only [Expr.opsDet] at h
+        refine ⟨ih _ _ h, ?_⟩
+        exact spliceRet_opsDet () (hwf_fn (Arg (fun _ => Unit)) (fun _ => Unit)
+          (fun _ => Unit) (fun _ => Unit) args₁ (Tup.units fn.as)) hexpr_fn
   | callTable _ _ _ _ ih =>
     intro h; dsimp only [inlineExpr, Expr.opsDet] at h ⊢
     exact ih _ _ h
+  | stackalloc _ _ _ _ _ _ => intro h; cases h
   | jnz _ _ _ iht ihe =>
     intro h; dsimp only [inlineExpr, Expr.opsDet] at h ⊢
     exact bool_and_both_det h iht ihe
@@ -182,6 +193,9 @@ public theorem interpFn_inlinePlan_eq_detOutcome {Γ : Env} {M : Module} (plan :
       .ok (hrs ▸ (detOutcome M fn args m).1) (detOutcome M fn args m).2 := by
   have hInlOk : ModuleOk (Γ.orRun M) (M.inlinePlan plan) :=
     Module.inlinePlan_ok plan (hM.orRun hdet)
+  haveI : ModuleNoStackAlloc M := ModuleNoStackAlloc.of_opsDet hdet
+  haveI : ModuleNoStackAlloc (M.inlinePlan plan) :=
+    ModuleNoStackAlloc.of_opsDet (Module.inlinePlan_opsDet plan (fun f hf => hM.wf_mem hf) hdet)
   have hspec := detOutcome_spec hM hext hfn hΓ
   obtain ⟨hq, f₀, hrun₀⟩ := hspec
   have hlook : lookupFn M fn.name fn.as fn.rs = some fn.body := lookupFn_of_mem hM.nodup hfn

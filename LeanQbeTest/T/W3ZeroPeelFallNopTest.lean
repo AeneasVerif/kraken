@@ -52,7 +52,7 @@ open Kraken.X64
 /-! ## Helpers -/
 
 private def countStoresTF {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .load _ _ k | .call _ _ _ k => countStoresTF k
+  | .let_ _ k | .load _ _ k | .call _ _ _ k _ => countStoresTF k
   | .store _ _ k => 1 + countStoresTF k
   | .jnz _ t e => countStoresTF t + countStoresTF e
   | .group bs k => countStoresBs bs + countStoresTF k

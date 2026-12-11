@@ -1004,12 +1004,21 @@ private def checkCastCompat (sym : SymbolTable) (kind : String) (isReinterpret :
       throw s!"reinterpret_cast unsupported for {repr srcTy} -> {repr tgtTy}"
     pure ()
 
-private def isLocalNonMemRef (ctx : CheckCtx) : CppExpr → Option String
+private partial def isLocalNonMemRef (ctx : CheckCtx) : CppExpr → Option String
   | .var nm =>
     match ctx.lookupLocal nm with
-    | some lv => if !lv.isParam && !lv.isMemBacked then some nm else none
+    | some lv =>
+      if !lv.isParam && (!lv.ty.isRef || !lv.isMemBacked) then some nm else none
     | none => none
   | .field base _ => isLocalNonMemRef ctx base
+  | .index arr _ =>
+    match arr with
+    | .var nm =>
+      match ctx.lookupLocal nm with
+      | some lv =>
+        if !lv.isParam && (lv.ty.stripRef.ty matches .array _ _) then some nm else none
+      | none => none
+    | _ => isLocalNonMemRef ctx arr
   | _ => none
 
 private def resolveFnOrTableRef? (ctx : CheckCtx) (canon label : String) :
@@ -1067,6 +1076,26 @@ private def resolveQualStaticMethodRef? (ctx : CheckCtx) (path : List String) (i
       expr := .qualVar [clsCanon, methNm] false
       ty := QualType.plain (.named [methodOvSetTag, clsCanon, methNm] false)
     })
+
+private def isMemOnlyStackQualTy (sym : SymbolTable) (qt : QualType) : Bool :=
+  if qt.isAnyRef then false
+  else match qt.ty with
+  | .array _ _ => true
+  | .structTag [nm] _ | .unionTag [nm] _ | .named [nm] _ =>
+    match sym.classes.get? nm with
+    | some ci => ci.kind == .memOnly
+    | none => false
+  | _ => false
+
+private partial def validateCppLocalArrayDims (nm : String) (qt : QualType) :
+    Except String Unit := do
+  match qt.ty with
+  | .array elem (some n) =>
+    if n == 0 then throw s!"local array '{nm}' length must be positive"
+    validateCppLocalArrayDims nm elem
+  | .array _ none =>
+    throw s!"local array '{nm}' requires an explicit constant length"
+  | _ => pure ()
 
 /-! ## Pass 3: Bottom-Up Expression & Statement Checker -/
 
@@ -1663,7 +1692,7 @@ mutual
           if !inner.isConst then true
           else if localConstRefIsMemBacked ctx.sym ti.expr ti.isMemBacked then true
           else refAbiOf ctx.sym true false inner.ty == .memPtr
-        | _ => false
+        | _ => isMemOnlyStackQualTy ctx.sym deduced
       let cval? :=
         if deduced.isConst && !deduced.isRef && (isIntCppTy deduced.ty ||
             (scopedEnumInfo? ctx.sym deduced.ty).isSome) then
@@ -1708,6 +1737,8 @@ mutual
       | _ => throw "structured binding initializer must be a multi-return function call"
     | .decl ty nm init =>
       let rty ← resolveTypeInScope ctx.sym ctx.curNs ctx.curUsings ty
+      if !rty.isRef && (rty.ty matches .array _ _) then
+        validateCppLocalArrayDims nm rty
       let (init', cval?, teOpt) ← match init with
         | .expr e =>
           let te ← checkExpr hooks ctx e
@@ -1744,7 +1775,7 @@ mutual
             | some te => localConstRefIsMemBacked ctx.sym te.expr te.isMemBacked ||
                 refAbiOf ctx.sym true false inner.ty == .memPtr
             | none => refAbiOf ctx.sym inner.isConst false inner.ty == .memPtr
-        | _ => false
+        | _ => isMemOnlyStackQualTy ctx.sym rty
       let lv : LocalVarInfo := {
         name := nm, ty := rty, isLVal := true, isMemBacked := isMem, constexprVal := cval?
       }
@@ -1992,15 +2023,21 @@ partial def lowerQualTypeToC0 (sym : SymbolTable) (isReturn : Bool) (qt : QualTy
 private structure LowerRefCtx where
   sym : SymbolTable
   varAbis : List (String × Option RefAbi) := []
+  varMemLocals : List (String × Bool) := []
   retIsMemRef : Bool := false
   retC0Ty : C0Type := .void
 
 private def LowerRefCtx.lookupAbi (c : LowerRefCtx) (nm : String) : Option RefAbi :=
   (c.varAbis.find? (·.1 == nm)).bind (·.2)
 
-private def LowerRefCtx.pushVar (c : LowerRefCtx) (nm : String) (abi? : Option RefAbi) :
-    LowerRefCtx :=
-  { c with varAbis := (nm, abi?) :: c.varAbis }
+private def LowerRefCtx.isMemLocal (c : LowerRefCtx) (nm : String) : Bool :=
+  ((c.varMemLocals.find? (·.1 == nm)).map (·.2)).getD false
+
+private def LowerRefCtx.pushVar (c : LowerRefCtx) (nm : String) (abi? : Option RefAbi)
+    (isMemLoc : Bool := false) : LowerRefCtx :=
+  { c with
+    varAbis := (nm, abi?) :: c.varAbis
+    varMemLocals := (nm, isMemLoc) :: c.varMemLocals }
 
 private def fnRetIsRef (sym : SymbolTable) (fnName : String) : Bool :=
   match sym.fnByMangled.get? fnName with
@@ -2047,7 +2084,9 @@ mutual
     | .var nm =>
       match ctx.lookupAbi nm with
       | some .memPtr => pure (.var nm)
-      | _ => throw s!"cannot pass non-memory variable '{nm}' by pointer reference"
+      | _ =>
+        if ctx.isMemLocal nm then pure (.unary .addrOf (.var nm))
+        else throw s!"cannot pass non-memory variable '{nm}' by pointer reference"
     | .unary .deref p => lowerExprToC0 ctx p
     | .field (.var nm) fld =>
       match ctx.lookupAbi nm with
@@ -2153,7 +2192,7 @@ mutual
   private partial def isMemBackedExprPass6 (ctx : LowerRefCtx) (e : CppExpr) : Bool :=
     if isConstTableExpr ctx.sym e then false
     else match e with
-      | .var nm => ctx.lookupAbi nm == some .memPtr
+      | .var nm => ctx.lookupAbi nm == some .memPtr || ctx.isMemLocal nm
       | .unary .deref _ | .arrow _ _ | .index _ _ => true
       | .field b _ => isMemBackedExprPass6 ctx b
       | .call [fn] _ _ => fnRetIsRef ctx.sym fn
@@ -2187,7 +2226,8 @@ mutual
           | some .memPtr => pure (InitVal.expr (← lowerRefArg ctx e))
           | _ => pure (InitVal.expr (← lowerExprToC0 ctx e))
         | .ctorArgs _ => throw s!"unlowered constructor init for '{nm}'"
-      pure (.decl c0ty nm c0Init, ctx.pushVar nm abi?)
+      let isMemLoc := abi?.isNone && isMemOnlyStackQualTy ctx.sym ty
+      pure (.decl c0ty nm c0Init, ctx.pushVar nm abi? isMemLoc)
     | .assign lv op? rhs =>
       pure (.assign (← lowerLValToC0 ctx lv) op? (← lowerExprToC0 ctx rhs), ctx)
     | .incDec lv isInc =>

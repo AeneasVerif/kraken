@@ -430,11 +430,11 @@ def utf8ValidateFn : Fn := ⟨"utf8_validate", [i64, i64],      [i64], utf8Valid
 /-- Closed dual-arch module (`x86-64` & `AArch64` `byteSem`): exports `memchr_swar`,
 `popcnt_buf` (4×-unrolled CSA+SWAR), and `utf8_validate`. -/
 def dataKernelsModule : Module :=
-  ⟨[memchrSwarFn, popcntBufFn, utf8ValidateFn], [], []⟩
+  ⟨[memchrSwarFn, popcntBufFn, utf8ValidateFn], [], [], []⟩
 
 /-- Closed hardware-`popcnt` module (`x86-64` `byteSem` `4× popcntq` + `FastInterp` + `PrintC`):
 exports `popcnt_buf_hw`. -/
 def popcntHwModule : Module :=
-  ⟨[popcntBufHwFn], [], []⟩
+  ⟨[popcntBufHwFn], [], [], []⟩
 
 end LeanQbe.T.Examples.Crypto.DataKernels

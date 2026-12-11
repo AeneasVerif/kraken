@@ -106,16 +106,17 @@ meta def elabCpp0TU (modPrefix? : Option Name) (tu : TranslationUnit)
     (registerShapes : Bool := true) (emitModule : Bool := true)
     (emitWf : Bool := false) (pruneInline : Bool := false)
     (flattenElseIf : Bool := false) (balancedSwitch : Bool := true)
-    (cyclic : Bool := false) :
+    (cyclic : Bool := false) (rodataTables : Bool := false) :
     CommandElabM Unit := do
-  let layout ← match buildLayoutEnv tu with
+  let layout ← match buildLayoutEnv tu (allowRodata := rodataTables) with
     | .ok e => pure e
     | .error err => throwError err
-  let tblList ← match buildConstTables layout tu with
+  let tblList ← match buildConstTables layout tu (allowRodata := rodataTables) with
     | .ok ts => pure ts
     | .error err => throwError err
   let lmod ← match lowerTranslationUnit tu (pruneInline := pruneInline)
-      (flattenElseIf := flattenElseIf) (balancedSwitch := balancedSwitch) with
+      (flattenElseIf := flattenElseIf) (balancedSwitch := balancedSwitch)
+      (rodataTables := rodataTables) with
     | .ok m => pure m
     | .error err => throwError err
   let lmod : LModule := if exits.isEmpty then lmod else
@@ -130,7 +131,7 @@ meta def elabCpp0TU (modPrefix? : Option Name) (tu : TranslationUnit)
   let ns ← getCurrNamespace
   let hasWp := env.contains `LeanQbe.T.wp_join_group
   for tbl in tblList do
-    elabConstTableDecls ns tbl forceExpose hasWp
+    elabConstTableDecls ns tbl forceExpose hasWp (asRodata := rodataTables)
   for ct in lmod.callTables do
     let ctName := ns ++ Name.mkSimple ct.name
     let ctVal := mkApp2 (Lean.mkConst ``LeanQbe.T.CallTable.mk)
@@ -250,8 +251,14 @@ meta def elabCpp0TU (modPrefix? : Option Name) (tu : TranslationUnit)
         mkApp3 (Lean.mkConst ``LeanQbe.T.Extern.mk) (mkStrLit ex.name)
           (listLit tyConst (ex.as.map tyToExpr)) (listLit tyConst (ex.rs.map tyToExpr))
       let exitsExpr := listLit (Lean.mkConst ``LeanQbe.T.Sym) (lmod.exits.map mkStrLit)
-      let modVal := mkApp3 (Lean.mkConst ``LeanQbe.T.Module.mk)
-        (Lean.mkConst fnsName) extsExpr exitsExpr
+      let roExpr :=
+        if lmod.rodata.isEmpty then
+          listLit (Lean.mkConst ``LeanQbe.T.RodataDef) []
+        else
+          listLit (Lean.mkConst ``LeanQbe.T.RodataDef) (lmod.rodata.map fun rd =>
+            Lean.mkConst (ns ++ Name.mkSimple (rd.name ++ "_rodata")))
+      let modVal := mkApp4 (Lean.mkConst ``LeanQbe.T.Module.mk)
+        (Lean.mkConst fnsName) extsExpr exitsExpr roExpr
       let (modTy, modVal) ← c0ShareCommon (Lean.mkConst ``LeanQbe.T.Module, modVal)
       liftCoreM <| addExposedDecl modName modTy modVal forceExpose
 

@@ -201,6 +201,6 @@ def fe44CarryFn : Fn := ⟨"fe44_carry", [i64, i64],      [], fe44Carry⟩
 
 /-- Core 5-function Poly1305 3×44 QBE module. -/
 def fe44Module : Module :=
-  ⟨[fe44MulFn, fe44SqrFn, fe44AddFn, fe44SubFn, fe44CarryFn], [], []⟩
+  ⟨[fe44MulFn, fe44SqrFn, fe44AddFn, fe44SubFn, fe44CarryFn], [], [], []⟩
 
 end LeanQbe.T.Examples.FiatCrypto.Poly1305

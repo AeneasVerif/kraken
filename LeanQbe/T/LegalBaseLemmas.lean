@@ -390,16 +390,21 @@ theorem TFlat.supportsSourceTables_of_supportsSource (target : LegalTarget) {rs 
   | .let_ _ k, h => by
     simp only [TFlat.supportsSource, TFlat.supportsSourceTables, Bool.and_eq_true] at h ⊢
     exact ⟨h.1, k.supportsSourceTables_of_supportsSource target h.2⟩
+  | .roAddr _ k, h => k.supportsSourceTables_of_supportsSource target h
   | .load _ _ k, h => by
     simp only [TFlat.supportsSource, TFlat.supportsSourceTables, Bool.and_eq_true] at h ⊢
     exact ⟨h.1, k.supportsSourceTables_of_supportsSource target h.2⟩
   | .store _ _ k, h => by
     simp only [TFlat.supportsSource, TFlat.supportsSourceTables, Bool.and_eq_true] at h ⊢
     exact ⟨h.1, k.supportsSourceTables_of_supportsSource target h.2⟩
-  | .call _ _ _ k, h => by
+  | .call _ _ _ k _, h => by
     simp only [TFlat.supportsSource, TFlat.supportsSourceTables, Bool.and_eq_true] at h ⊢
     exact ⟨h.1, k.supportsSourceTables_of_supportsSource target h.2⟩
   | .callTable _ _ _ _ _, h => by simp [TFlat.supportsSource] at h
+  | .stackalloc _ _ _ body k, h => by
+    simp only [TFlat.supportsSource, TFlat.supportsSourceTables, Bool.and_eq_true] at h ⊢
+    exact ⟨⟨h.1.1, body.supportsSourceTables_of_supportsSource target h.1.2⟩,
+      k.supportsSourceTables_of_supportsSource target h.2⟩
   | .jnz _ t e, h => by
     simp only [TFlat.supportsSource, TFlat.supportsSourceTables, Bool.and_eq_true] at h ⊢
     exact ⟨t.supportsSourceTables_of_supportsSource target h.1,

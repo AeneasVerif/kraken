@@ -109,7 +109,7 @@ private def insertOptRKinds (env : Trie VarInfo) (nv : Nat) : List (Option RKind
 
 mutual
 private def countHidsFlat {rs : List Ty} (hid : Nat) : TFlat rs → Nat
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => countHidsFlat hid k
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ => countHidsFlat hid k
   | .jnz _ t e => countHidsFlat (countHidsFlat hid t) e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => hid
   | .group (sig := sig) bodies k =>

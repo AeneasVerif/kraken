@@ -243,7 +243,7 @@ private partial def hasStraightLineGroup (e0 : Lean.Expr) : MetaM Bool := do
     openLam (cur.getArg! 5) `x fun _ b => hasStraightLineGroup b
   else if cur.isAppOfArity ``LeanQbe.T.Expr.store 7 then
     hasStraightLineGroup (cur.getArg! 6)
-  else if cur.isAppOfArity ``LeanQbe.T.Expr.call 8 then
+  else if cur.isAppOfArity ``LeanQbe.T.Expr.call 9 then
     openLam (cur.getArg! 7) `x fun _ b => hasStraightLineGroup b
   else
     return false
@@ -304,11 +304,12 @@ private partial def walkSubSteps (steps : List SubStep) (cur0 lhsWrapped pfSoFar
   let stepCall (cur : Lean.Expr) (nextSteps : List SubStep) : MetaM Unit := do
     let rsE := cur.getArg! 2; let fE := cur.getArg! 3
     let asE := cur.getArg! 4; let bsE := cur.getArg! 5
-    let argsE := cur.getArg! 6; let kLam := cur.getArg! 7
+    let argsE := cur.getArg! 6; let kLam := cur.getArg! 7; let hintE := cur.getArg! 8
     openLamRaw kLam `r fun x nextRaw nextCur => do
       let wrapFn := mkApp5 (mkConst ``exprCallK) valC contC rsE bsE x
       let hStep :=
-        mkAppN (mkConst ``exprCallK_call) #[valC, contC, rsE, fE, asE, bsE, argsE, kLam, x]
+        mkAppN (mkConst ``exprCallK_call)
+          #[valC, contC, rsE, fE, asE, bsE, hintE, argsE, kLam, x]
       let (lhsNext, pfNext) ←
         liftStepWrap wrapFn cur0 cur pfSoFar hStep lhsWrapped nextRaw nextCur
       walkSubSteps nextSteps nextCur lhsNext pfNext (bs.push x)
@@ -317,7 +318,7 @@ private partial def walkSubSteps (steps : List SubStep) (cur0 lhsWrapped pfSoFar
     if cur.isAppOfArity ``LeanQbe.T.Expr.let_ 6 then stepLet cur nextSteps
     else if cur.isAppOfArity ``LeanQbe.T.Expr.load 6 then stepLoad cur nextSteps
     else if cur.isAppOfArity ``LeanQbe.T.Expr.store 7 then stepStore cur nextSteps
-    else if cur.isAppOfArity ``LeanQbe.T.Expr.call 8 then stepCall cur nextSteps
+    else if cur.isAppOfArity ``LeanQbe.T.Expr.call 9 then stepCall cur nextSteps
     else throwError "c0_subexpr: `{label}` hit non-straight-line node{indentExpr cur}"
   match steps with
   | [] => k cur0 lhsWrapped pfSoFar bs tr
@@ -333,14 +334,14 @@ private partial def walkSubSteps (steps : List SubStep) (cur0 lhsWrapped pfSoFar
     let cur ← expectHead ``LeanQbe.T.Expr.store 7
     stepStore cur (.storeSkip n :: r)
   | .callSkip (n + 1) :: r => do
-    let cur ← expectHead ``LeanQbe.T.Expr.call 8
+    let cur ← expectHead ``LeanQbe.T.Expr.call 9
     stepCall cur (.callSkip n :: r)
   | .skip :: r => do
     let cur ← peelHeadExpr cur0
     if cur.isAppOfArity ``LeanQbe.T.Expr.let_ 6 then stepLet cur (.skip :: r)
     else if cur.isAppOfArity ``LeanQbe.T.Expr.load 6 then stepLoad cur (.skip :: r)
     else if cur.isAppOfArity ``LeanQbe.T.Expr.store 7 then stepStore cur (.skip :: r)
-    else if cur.isAppOfArity ``LeanQbe.T.Expr.call 8 then stepCall cur (.skip :: r)
+    else if cur.isAppOfArity ``LeanQbe.T.Expr.call 9 then stepCall cur (.skip :: r)
     else
       let pfNext ← mkStepPeelProof cur0 cur pfSoFar
       walkSubSteps r cur lhsWrapped pfNext bs tr k
@@ -368,7 +369,7 @@ private partial def walkSubSteps (steps : List SubStep) (cur0 lhsWrapped pfSoFar
       stepStraight cur (.toJnz n :: r) "to_jnz"
   | .toCall sym? n :: r => do
     let cur ← peelHeadExpr cur0
-    if cur.isAppOfArity ``LeanQbe.T.Expr.call 8 then
+    if cur.isAppOfArity ``LeanQbe.T.Expr.call 9 then
       let matched ← match sym? with
         | none => pure true
         | some s => pure ((← extractStrLit? (cur.getArg! 3)) == some s)
@@ -560,7 +561,7 @@ private partial def inspectCutPath (holeName : Name) (isRaw : Bool) (steps : Lis
         inspectCutPath holeName isRaw nextSteps b (innerBs.push x)
     else if cur.isAppOfArity ``LeanQbe.T.Expr.store 7 then
       inspectCutPath holeName isRaw nextSteps (cur.getArg! 6) innerBs
-    else if cur.isAppOfArity ``LeanQbe.T.Expr.call 8 then
+    else if cur.isAppOfArity ``LeanQbe.T.Expr.call 9 then
       openLam (cur.getArg! 7) `r fun x b =>
         inspectCutPath holeName isRaw nextSteps b (innerBs.push x)
     else
@@ -582,13 +583,13 @@ private partial def inspectCutPath (holeName : Name) (isRaw : Bool) (steps : Lis
     let cur ← expectHead ``LeanQbe.T.Expr.store 7
     inspectCutPath holeName isRaw (.storeSkip n :: r) (cur.getArg! 6) innerBs
   | .callSkip (n + 1) :: r => do
-    let cur ← expectHead ``LeanQbe.T.Expr.call 8
+    let cur ← expectHead ``LeanQbe.T.Expr.call 9
     openLam (cur.getArg! 7) `r fun x b =>
       inspectCutPath holeName isRaw (.callSkip n :: r) b (innerBs.push x)
   | .skip :: r => do
     let cur ← peelHeadExpr e0
     if cur.isAppOfArity ``LeanQbe.T.Expr.let_ 6 || cur.isAppOfArity ``LeanQbe.T.Expr.load 6 ||
-       cur.isAppOfArity ``LeanQbe.T.Expr.store 7 || cur.isAppOfArity ``LeanQbe.T.Expr.call 8 then
+       cur.isAppOfArity ``LeanQbe.T.Expr.store 7 || cur.isAppOfArity ``LeanQbe.T.Expr.call 9 then
       goStraight cur (.skip :: r) "skip"
     else
       inspectCutPath holeName isRaw r cur innerBs
@@ -611,7 +612,7 @@ private partial def inspectCutPath (holeName : Name) (isRaw : Bool) (steps : Lis
       goStraight cur (.toJnz n :: r) "to_jnz"
   | .toCall sym? n :: r => do
     let cur ← peelHeadExpr e0
-    if cur.isAppOfArity ``LeanQbe.T.Expr.call 8 then
+    if cur.isAppOfArity ``LeanQbe.T.Expr.call 9 then
       let matched ← match sym? with
         | none => pure true
         | some s => pure ((← extractStrLit? (cur.getArg! 3)) == some s)
@@ -686,7 +687,7 @@ private partial def rewriteCutPath (holeName : Name) (kFVar : Lean.Expr)
     else if cur.isAppOfArity ``LeanQbe.T.Expr.store 7 then
       let b' ← rewriteCutPath holeName kFVar argSpecs nextSteps (cur.getArg! 6) innerBs
       return rebuildAppArg cur 6 b'
-    else if cur.isAppOfArity ``LeanQbe.T.Expr.call 8 then rewriteLamArg cur 7 `r nextSteps
+    else if cur.isAppOfArity ``LeanQbe.T.Expr.call 9 then rewriteLamArg cur 7 `r nextSteps
     else
       throwError
         "c0_subexpr_slice! (cut `{holeName}`): `{label}` hit non-straight-line node{indentExpr cur}"
@@ -710,12 +711,12 @@ private partial def rewriteCutPath (holeName : Name) (kFVar : Lean.Expr)
     let b' ← rewriteCutPath holeName kFVar argSpecs (.storeSkip n :: r) (cur.getArg! 6) innerBs
     return rebuildAppArg cur 6 b'
   | .callSkip (n + 1) :: r => do
-    let cur ← expectHead ``LeanQbe.T.Expr.call 8
+    let cur ← expectHead ``LeanQbe.T.Expr.call 9
     rewriteLamArg cur 7 `r (.callSkip n :: r)
   | .skip :: r => do
     let cur ← peelHeadExpr e0
     if cur.isAppOfArity ``LeanQbe.T.Expr.let_ 6 || cur.isAppOfArity ``LeanQbe.T.Expr.load 6 ||
-       cur.isAppOfArity ``LeanQbe.T.Expr.store 7 || cur.isAppOfArity ``LeanQbe.T.Expr.call 8 then
+       cur.isAppOfArity ``LeanQbe.T.Expr.store 7 || cur.isAppOfArity ``LeanQbe.T.Expr.call 9 then
       goStraight cur (.skip :: r) "skip"
     else
       rewriteCutPath holeName kFVar argSpecs r cur innerBs
@@ -738,7 +739,7 @@ private partial def rewriteCutPath (holeName : Name) (kFVar : Lean.Expr)
       goStraight cur (.toJnz n :: r) "to_jnz"
   | .toCall sym? n :: r => do
     let cur ← peelHeadExpr e0
-    if cur.isAppOfArity ``LeanQbe.T.Expr.call 8 then
+    if cur.isAppOfArity ``LeanQbe.T.Expr.call 9 then
       let matched ← match sym? with
         | none => pure true
         | some s => pure ((← extractStrLit? (cur.getArg! 3)) == some s)
@@ -1147,8 +1148,8 @@ private def sameStraightLinePayloads (pL pR : Lean.Expr) :
       some (5, `p, #[3, 4])
     else if pL.isAppOfArity ``LeanQbe.T.Expr.load 6 && pR.isAppOfArity ``LeanQbe.T.Expr.load 6 then
       some (5, `ld, #[3, 4])
-    else if pL.isAppOfArity ``LeanQbe.T.Expr.call 8 && pR.isAppOfArity ``LeanQbe.T.Expr.call 8 then
-      some (7, `r, #[3, 4, 5, 6])
+    else if pL.isAppOfArity ``LeanQbe.T.Expr.call 9 && pR.isAppOfArity ``LeanQbe.T.Expr.call 9 then
+      some (7, `r, #[3, 4, 5, 6, 8])
     else none
   let some (kIdx, fallbackNm, checkIdxs) := contSpec? | return none
   for idx in checkIdxs do

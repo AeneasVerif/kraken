@@ -73,7 +73,7 @@ def fe52CarryLimbsFn : Fn :=
 /-- Complete 10-function QBE module (5 core 5×52 Dettman kernels + 5 `*_limbs` C-ABI entries). -/
 def fe52NativeMod : Module :=
   ⟨[fe52MulFn, fe52SqrFn, fe52AddFn, fe52SubFn, fe52CarryFn,
-    fe52MulLimbsFn, fe52SqrLimbsFn, fe52AddLimbsFn, fe52SubLimbsFn, fe52CarryLimbsFn], [], []⟩
+    fe52MulLimbsFn, fe52SqrLimbsFn, fe52AddLimbsFn, fe52SubLimbsFn, fe52CarryLimbsFn], [], [], []⟩
 
 /-! ## 2. Byte-Buffer ABIs, Domains, Postconditions & Environment Specs -/
 

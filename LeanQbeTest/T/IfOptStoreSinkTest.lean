@@ -66,7 +66,7 @@ def countTFlat : {rs : List Ty} → TFlat rs → Nat × Nat × Nat × Nat
     add4 (0, 0, 0, sel) (countTFlat k)
   | _, .load _ _ k => add4 (0, 1, 0, 0) (countTFlat k)
   | _, .store _ _ k => add4 (0, 0, 1, 0) (countTFlat k)
-  | _, .call _ _ _ k => countTFlat k
+  | _, .call _ _ _ k _ => countTFlat k
   | _, .jnz _ t e => add4 (1, 0, 0, 0) (add4 (countTFlat t) (countTFlat e))
   | _, .group bs k => add4 (countTBlocks bs) (countTFlat k)
   | _, .jump _ _ | _, .ret _ | _, .exit _ _ | _, .hlt => (0, 0, 0, 0)

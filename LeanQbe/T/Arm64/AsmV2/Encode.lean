@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Asm.CodeBlob
+public import LeanQbe.T.Rodata
 public import LeanQbe.T.Arm64.AsmV2.ArmMatchesKraken
 import Std.Data.HashMap
 
@@ -140,11 +141,18 @@ def resolveAdrTarget (resolveLabel : String → Except String Int) :
   | .int64 i => checkSignedBits "ADR" 21 i.toInt
   | _ => .error "ADR: unsupported target ConstExpr"
 
-def resolveAdrpTarget : ConstExpr → Except String Nat
+def resolveAdrpTarget (resolvePage? : Option (String → Except String (Int × Nat)) := none) :
+    ConstExpr → Except String Nat
   | .int64 i => do
     if i.toInt % 4096 != 0 then
       throw s!"ADRP: unaligned page offset {i.toInt}"
     checkSignedBits "ADRP" 21 (i.toInt / 4096)
+  | .label l =>
+    match resolvePage? with
+    | some rp => do
+      let (pgDelta, _) ← rp l
+      checkSignedBits "ADRP" 21 pgDelta
+    | none => .error "ADRP: non-relocated target requires ELF relocation"
   | _ => .error "ADRP: non-relocated target requires ELF relocation"
 
 def resolveUImm (name : String) (lim : Nat) (c : ConstExpr) : Except String Nat := do
@@ -152,6 +160,17 @@ def resolveUImm (name : String) (lim : Nat) (c : ConstExpr) : Except String Nat 
   if v < 0 || v >= Int.ofNat lim then
     throw s!"{name}: immediate {v} out of range [0, {lim - 1}]"
   .ok v.toNat
+
+def resolveAddSubImm12 (resolvePage? : Option (String → Except String (Int × Nat)) := none)
+    (shift : ImmShift) : ConstExpr → Except String Nat
+  | .lo12 (.label l) =>
+    match resolvePage?, shift with
+    | some rp, .S0 => do
+      let (_, lo12) ← rp l
+      if lo12 < 4096 then .ok lo12
+      else .error s!"add/sub :lo12: out of range {lo12}"
+    | _, _ => resolveUImm "add/sub imm12" 4096 (.lo12 (.label l))
+  | c => resolveUImm "add/sub imm12" 4096 c
 
 def resolveLitTarget (resolveLabel : String → Except String Int)
     (resolvePool : ConstExpr → Except String Int) : Literal → Except String Nat
@@ -172,10 +191,12 @@ def encodeMemSBit (scale : Nat) (amt : MemExtendAmount) : Except String Nat :=
   | _, _ => .error s!"mem reg extend amount invalid for scale {scale}"
 
 def selectAddSubE (immOp extOp : ArmXmlOp) (w : RegWidth) (rdCode rnCode : Nat)
-    (rhs : ExtOrImmReg) : Except String (ArmXmlRow × FieldEnv) :=
+    (rhs : ExtOrImmReg)
+    (resolvePage? : Option (String → Except String (Int × Nat)) := none) :
+    Except String (ArmXmlRow × FieldEnv) :=
   match rhs with
   | .imm { imm, shift } => do
-    let imm12 ← resolveUImm "add/sub imm12" 4096 imm
+    let imm12 ← resolveAddSubImm12 resolvePage? shift imm
     emitRow immOp w [(.sh, immShiftCode shift), (.imm12, imm12), (.rn, rnCode), (.rd, rdCode)]
   | .ext { reg, ext } => do
     if reg.w != expectedExtRegWidth w ext.type then
@@ -258,11 +279,13 @@ def selectPairMem (isLoad : Bool) (offOp preOp postOp : ArmXmlOp) (w : RegWidth)
 
 /-- Select the exact Arm XML `<regdiagram>` row and field values for `ins`. -/
 def selectEncoding (resolveLabel : String → Except String Int)
-    (resolvePool : ConstExpr → Except String Int) (ins : Instr) :
+    (resolvePool : ConstExpr → Except String Int) (ins : Instr)
+    (resolvePage? : Option (String → Except String (Int × Nat)) := none) :
     Except String (ArmXmlRow × FieldEnv) :=
   match ins with
   -- Class 1 & Class 4 (`_e`)
-  | ⟨w, .ADD_e rd rn rhs⟩ => selectAddSubE .addImm .addExt w (regSpCode rd) (regSpCode rn) rhs
+  | ⟨w, .ADD_e rd rn rhs⟩ =>
+    selectAddSubE .addImm .addExt w (regSpCode rd) (regSpCode rn) rhs resolvePage?
   | ⟨w, .ADDS_e rd rn rhs⟩ => selectAddSubE .addsImm .addsExt w (regZrCode rd) (regSpCode rn) rhs
   | ⟨w, .SUB_e rd rn rhs⟩ => selectAddSubE .subImm .subExt w (regSpCode rd) (regSpCode rn) rhs
   | ⟨w, .SUBS_e rd rn rhs⟩ => selectAddSubE .subsImm .subsExt w (regZrCode rd) (regSpCode rn) rhs
@@ -292,7 +315,7 @@ def selectEncoding (resolveLabel : String → Except String Int)
     let raw ← resolveAdrTarget resolveLabel tgt
     emitRow .adr .W64 [(.immlo, raw % 4), (.immhi, raw / 4), (.rd, regZrCode dst)]
   | ⟨_, .ADRP dst tgt⟩ => do
-    let raw ← resolveAdrpTarget tgt
+    let raw ← resolveAdrpTarget resolvePage? tgt
     emitRow .adrp .W64 [(.immlo, raw % 4), (.immhi, raw / 4), (.rd, regZrCode dst)]
   -- Class 2: Branches & system
   | ⟨_, .B tgt⟩ => do emitRow .b .W64 [(.imm26, ← resolveTarget "B" 26 resolveLabel tgt)]
@@ -423,8 +446,10 @@ def selectEncoding (resolveLabel : String → Except String Int)
 
 /-- Encode one `Kraken.AArch64.Instr` directly into its 32-bit machine word via `ArmXmlSpec`. -/
 def encodeInstr (resolveLabel : String → Except String Int)
-    (resolvePool : ConstExpr → Except String Int) (ins : Instr) : Except String (BitVec 32) := do
-  let (row, env) ← selectEncoding resolveLabel resolvePool ins
+    (resolvePool : ConstExpr → Except String Int) (ins : Instr)
+    (resolvePage? : Option (String → Except String (Int × Nat)) := none) :
+    Except String (BitVec 32) := do
+  let (row, env) ← selectEncoding resolveLabel resolvePool ins resolvePage?
   .ok (packWord row env)
 
 /-! ## 5. Minimal 2-Pass Assembler (`assembleArm64`) -/
@@ -491,7 +516,8 @@ def pass1Aux (choices : RelaxChoices) :
 def pass2Aux (choices : RelaxChoices)
     (resolveLabelAt : Nat → String → Except String Int)
     (resolvePoolAt : Nat → ConstExpr → Except String Int)
-    (dirs : List Directive) (curPc : Nat) (buf : ByteArray) :
+    (dirs : List Directive) (curPc : Nat) (buf : ByteArray)
+    (resolvePageAt? : Option (Nat → String → Except String (Int × Nat)) := none) :
     Except String (Nat × ByteArray) :=
   match dirs with
   | [] => .ok (curPc, buf)
@@ -500,9 +526,12 @@ def pass2Aux (choices : RelaxChoices)
     | .label l =>
       let pad := choices.padNopsBeforeLabel l
       pass2Aux choices resolveLabelAt resolvePoolAt rest (curPc + 4 * pad) (pushNops pad buf)
+        resolvePageAt?
     | .instr ins => do
       let word ← encodeInstr (resolveLabelAt curPc) (resolvePoolAt curPc) ins
+        (resolvePageAt?.map fun f => f curPc)
       pass2Aux choices resolveLabelAt resolvePoolAt rest (curPc + 4) (pushU32LE buf word)
+        resolvePageAt?
     | .byteArray _ => .error "assembleArm64: .byteArray directive not supported"
     | .word _ _ => .error "assembleArm64: .word directive not supported"
 
@@ -557,6 +586,81 @@ at offset `0`, `0` relocations). -/
 def assembleArm64Fns (fns : List (String × List Directive)) (choices : RelaxChoices := {}) :
     Except String Arm64CodeBlob :=
   assembleArm64 (flattenFnDirs fns) choices
+
+/-- Assembled AArch64 NX `[code | pool | pad | .rodata]` blob with 4 KiB page-relative
+`ADRP + ADD :lo12:` resolution and zero relocations. -/
+structure Arm64RoBlob where
+  core : LeanQbe.T.Asm.CodeBlob
+  codeEnd : Nat
+  poolStart : Nat
+  needPadWord : Bool
+  poolEntries : List UInt64
+  roStart : Nat
+  roBytes : ByteArray
+  codeLabels : List (String × Nat)
+  roEntries : List (String × Nat × Nat × Nat)
+  allLabels : List (String × Nat)
+
+def Arm64RoBlob.bytes (b : Arm64RoBlob) : ByteArray := b.core.bytes
+
+/-- Minimal 2-pass AArch64 assembler with contiguous `.rodata` tail (`ADRP + ADD :lo12:` resolved
+against `baseAddr % 4096 = 0`). -/
+def assembleArm64Ro (dirs : List Directive) (rodata : List LeanQbe.T.RodataDef)
+    (choices : RelaxChoices := {}) : Except String Arm64RoBlob := do
+  let packed ← LeanQbe.T.packRodataImage rodata
+  let st ← pass1Aux choices dirs {}
+  let codeEnd := st.pc
+  let hasPool := !st.poolVals.isEmpty
+  let needPadWord := hasPool && (codeEnd % 8 != 0)
+  let poolStart := if needPadWord then codeEnd + 4 else codeEnd
+  let poolEnd := poolStart + 8 * st.poolVals.size
+  let roAlign := max 8 packed.maxAlign
+  let roStart := LeanQbe.T.alignUp poolEnd roAlign
+  let roEntries := packed.entries.map fun e => (e.name, roStart + e.offset, e.size, e.align)
+  let roLabels := packed.entries.map fun e => (e.name, roStart + e.offset)
+  if roLabels.any (fun p => st.labelsMap.contains p.1) then
+    throw "assembleArm64Ro: .rodata label collides with .text label"
+  let allLabelsMap := roLabels.foldl (fun m p => m.insert p.1 p.2) st.labelsMap
+  let allLabels := st.labelsRev.reverse ++ roLabels
+  let resolveLabelAt : Nat → String → Except String Int := fun insPc sym =>
+    match allLabelsMap.get? sym with
+    | some tgtPc => .ok ((tgtPc : Int) - (insPc : Int))
+    | none => .error s!"assembleArm64Ro: undefined branch target '{sym}'"
+  let resolvePoolAt : Nat → ConstExpr → Except String Int := fun insPc expr => do
+    let v ← evalConstInt expr
+    let u := UInt64.ofBitVec (BitVec.ofInt 64 v)
+    match st.poolMap.get? u with
+    | none => throw "assembleArm64Ro: internal missing literal pool entry"
+    | some slot =>
+      if h : slot < st.poolVals.size then
+        if st.poolVals[slot] == u then
+          .ok ((Int.ofNat (poolStart + slot * 8)) - (Int.ofNat insPc))
+        else throw "assembleArm64Ro: internal literal pool value mismatch"
+      else throw "assembleArm64Ro: internal literal pool slot out of bounds"
+  let resolvePageAt : Nat → String → Except String (Int × Nat) := fun insPc sym =>
+    match allLabelsMap.get? sym with
+    | some tgtPc => .ok (Int.ofNat (tgtPc / 4096) - Int.ofNat (insPc / 4096), tgtPc % 4096)
+    | none => .error s!"assembleArm64Ro: undefined page target '{sym}'"
+  let (endPc, codeBuf) ← pass2Aux choices resolveLabelAt resolvePoolAt dirs 0 ByteArray.empty
+    (some resolvePageAt)
+  if endPc != codeEnd || codeBuf.size != codeEnd then
+    throw "assembleArm64Ro: internal Pass 1 / Pass 2 size mismatch"
+  let padBuf := if needPadWord then pushU32LE codeBuf 0#32 else codeBuf
+  let poolBuf := emitPool st.poolVals.toList padBuf
+  let roPad := roStart - poolEnd
+  let bytes := LeanQbe.T.appendZeroBytes poolBuf roPad ++ packed.bytes
+  .ok {
+    core := LeanQbe.T.Asm.CodeBlob.mkChecked .aarch64 bytes
+    codeEnd
+    poolStart
+    needPadWord
+    poolEntries := st.poolVals.toList
+    roStart
+    roBytes := packed.bytes
+    codeLabels := st.labelsRev.reverse
+    roEntries
+    allLabels
+  }
 
 end
 

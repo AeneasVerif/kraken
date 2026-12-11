@@ -677,6 +677,16 @@ private theorem legalExpr_denote_heq (lt : LegalTarget) (V : Ty → Type) (L : L
     dsimp only [denote]; rw [ha1, ha2]; dsimp only [legalExpr]
     exact legalOp_direct_heq lt hrs code hdir.1 args₁ args₂ hargs fun xs₁ xs₂ hxs =>
       legalExpr_denote_heq lt V L allowTables hrs k (hvs.push hxs) hls hwf.2 hdir.2
+  | .roAddr sym k, Γ, Δ, vs₁, vs₂, ls₁, ls₂, hvs, hls, hwf, hdir => by
+    dsimp only [TFlat.wfCheck, TFlat.isLegalDirect] at hwf hdir
+    simp only [Bool.and_eq_true, beq_iff_eq] at hdir
+    dsimp only [denote, legalExpr]
+    have h64 : lt.widenWidth 64 = 64 := hdir.1
+    simp only [h64, ↓reduceDIte]
+    refine expr_roAddr_heq hrs sym fun p₁ p₂ hp => ?_
+    subst hp
+    refine legalExpr_denote_heq lt V L allowTables hrs k (.cons (fun _ => ?_) hvs) hls hwf hdir.2
+    exact single_tup_heq (congrArg Ty.bits h64) (castArgBits_heq h64.symm (.var p₁))
   | .load t a k, Γ, Δ, vs₁, vs₂, ls₁, ls₂, hvs, hls, hwf, hdir => by
     dsimp only [TFlat.wfCheck, TFlat.isLegalDirect] at hwf hdir
     simp only [Bool.and_eq_true, beq_iff_eq] at hwf hdir
@@ -743,7 +753,7 @@ private theorem legalExpr_denote_heq (lt : LegalTarget) (V : Ty → Type) (L : L
       have hlt : lt.legalTys (.bits n) = [.bits n] := directScalarTy_spec hdir.1.2
       have hv_heq : HEq (legalArg lt v₁).1 v₂ := tup1_list_heq hlt (hv hlt)
       exact expr_store_heq hrs (congrArg Ty.bits hw) hv_heq rfl hk
-  | .call f (as := as) bs args k, Γ, Δ, vs₁, vs₂, ls₁, ls₂, hvs, hls, hwf, hdir => by
+  | .call f (as := as) bs args k _, Γ, Δ, vs₁, vs₂, ls₁, ls₂, hvs, hls, hwf, hdir => by
     dsimp only [TFlat.wfCheck, TFlat.isLegalDirect] at hwf hdir
     simp only [Bool.and_eq_true] at hwf hdir
     obtain ⟨args₁, args₂, ha1, ha2, hargs⟩ := directValCtx_denoteArgs hvs args hwf.1
@@ -771,6 +781,23 @@ private theorem legalExpr_denote_heq (lt : LegalTarget) (V : Ty → Type) (L : L
     refine expr_callTable_heq hrs tbl has hbs hidx (hargs has) fun xs₁ xs₂ hxs => ?_
     exact legalExpr_denote_heq lt V L true hrs k (DirectValCtx.push_splitParams hbs hxs hvs)
       hls hwf.2 hdir.2
+  | .stackalloc size align ts body k, Γ, Δ, vs₁, vs₂, ls₁, ls₂, hvs, hls, hwf, hdir => by
+    dsimp only [TFlat.wfCheck, TFlat.isLegalDirect] at hwf hdir
+    simp only [Bool.and_eq_true, beq_iff_eq] at hwf hdir
+    have h64 : lt.widenWidth 64 = 64 := hdir.1.1.1
+    have hts := directScalarTy_sig_spec hdir.1.1.2
+    dsimp only [denote, legalExpr]
+    rw [dite_eq_left h64]
+    refine expr_stackalloc_heq hrs size align hts (fun p d₁ d₂ hd => ?_) (fun xs₁ xs₂ hxs => ?_)
+    · have hvs' : DirectValCtx lt V (i64 :: Γ)
+          (⟨i64, (castArgBits h64.symm (.var p), ())⟩ :: vs₁) (⟨i64, p⟩ :: vs₂) :=
+        .cons (fun _ => single_tup_heq (congrArg Ty.bits h64) (castArgBits_heq h64.symm (.var p)))
+          hvs
+      have hls' : DirectLabCtx lt L [ts] [⟨ts, d₁⟩] [⟨ts, d₂⟩] :=
+        .cons (fun _ => hd) .nil
+      exact legalExpr_denote_heq lt V L allowTables hrs body hvs' hls' hwf.1 hdir.1.2
+    · exact legalExpr_denote_heq lt V L allowTables hrs k
+        (DirectValCtx.push_splitParams hts hxs hvs) hls hwf.2 hdir.2
   | .jnz c t e, Γ, Δ, vs₁, vs₂, ls₁, ls₂, hvs, hls, hwf, hdir => by
     dsimp only [TFlat.wfCheck, TFlat.isLegalDirect] at hwf hdir
     simp only [Bool.and_eq_true] at hwf hdir
@@ -857,6 +884,15 @@ private theorem legalTFlatExpr_eq_denote (lt : LegalTarget) (allowTables : Bool)
       dsimp only [legalExpr]
       exact congrArg (legalOp lt ⟨op.code, args'⟩)
         (funext fun res => legalTFlatExpr_eq_denote lt allowTables k (pushTup res vs) ls)
+  | .roAddr sym k, vs, ls => by
+    dsimp only [legalTFlatExpr, denote, legalExpr]
+    by_cases h64 : lt.widenWidth 64 = 64
+    · simp only [h64, ↓reduceDIte]
+      exact congrArg (Expr.roAddr sym)
+        (funext fun p =>
+          legalTFlatExpr_eq_denote lt allowTables k
+            (⟨i64, (castArgBits h64.symm (.var p), ())⟩ :: vs) ls)
+    · simp only [h64, ↓reduceDIte]
   | .load t a k, vs, ls => by
     dsimp only [legalTFlatExpr, denote]
     cases denoteArg vs a with
@@ -876,13 +912,13 @@ private theorem legalTFlatExpr_eq_denote (lt : LegalTarget) (allowTables : Bool)
     · simp only [h64, ↓reduceDIte]
       exact congrArg _ (legalTFlatExpr_eq_denote lt allowTables k vs ls)
     · simp only [h64, ↓reduceDIte]
-  | .call f bs args k, vs, ls => by
+  | .call f bs (hint := h) args k, vs, ls => by
     dsimp only [legalTFlatExpr, denote]
     cases denoteArgs vs args with
     | none => rfl
     | some args' =>
       dsimp only [legalExpr]
-      exact congrArg (Expr.call f (joinArgs lt args'))
+      exact congrArg (Expr.call f (joinArgs lt args') · h)
         (funext fun res =>
           legalTFlatExpr_eq_denote lt allowTables k (pushTup (splitParams lt bs res) vs) ls)
   | .callTable tbl bs idx args k, vs, ls => by
@@ -899,6 +935,17 @@ private theorem legalTFlatExpr_eq_denote (lt : LegalTarget) (allowTables : Bool)
           (funext fun res =>
             legalTFlatExpr_eq_denote lt true k (pushTup (splitParams lt bs res) vs) ls)
       · simp only [h32, ↓reduceDIte]
+  | .stackalloc size align ts body k, vs, ls => by
+    dsimp only [legalTFlatExpr, denote, legalExpr]
+    by_cases h64 : lt.widenWidth 64 = 64
+    · simp only [h64, ↓reduceDIte]
+      congr 1
+      · funext p d
+        exact legalTFlatExpr_eq_denote lt allowTables body
+          (⟨i64, (castArgBits h64.symm (.var p), ())⟩ :: vs) [⟨ts, d⟩]
+      · funext res
+        exact legalTFlatExpr_eq_denote lt allowTables k (pushTup (splitParams lt ts res) vs) ls
+    · simp only [h64, ↓reduceDIte]
   | .jnz c t e, vs, ls => by
     dsimp only [legalTFlatExpr, denote]
     cases denoteArg vs c with

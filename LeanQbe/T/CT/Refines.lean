@@ -491,10 +491,11 @@ private theorem bracketD_zip (σCal : Sym → LeakTrace → LeakTrace) (tr₀ : 
 
 private theorem wpCt_mapCallBrackets_of_wf (prof : DoitProfile)
     (σCal : Sym → LeakTrace → LeakTrace) {Γ : WpEnvG LeakTrace} (hΓ : Γ.CtWf)
-    {rs : List Ty} (tr₀ : LeakTrace) {Q : PostG LeakTrace rs} {X : XPostG LeakTrace}
+    {rs : List Ty} (tr₀ : LeakTrace)
     {G : Ctx Val Val} {D : Ctx (ContG LeakTrace) (ContG LeakTrace)}
     {e₁ e₂ : Expr Val (ContG LeakTrace) rs} (hwf : Wf G D e₁ e₂) :
-    DiagV G → BracketD σCal tr₀ D → ∀ m tr_src, IsBalanced tr_src →
+    ∀ {Q : PostG LeakTrace rs} {X : XPostG LeakTrace},
+      DiagV G → BracketD σCal tr₀ D → ∀ m tr_src, IsBalanced tr_src →
       wpGen (ObsSem.ctDefault prof) Γ
         (fun r m' Δ => Q r m' (tr₀ ++ mapCallBrackets σCal Δ))
         (fun g cs ys m' Δ => X g cs ys m' (tr₀ ++ mapCallBrackets σCal Δ)) e₁ m tr_src →
@@ -502,7 +503,7 @@ private theorem wpCt_mapCallBrackets_of_wf (prof : DoitProfile)
         (tr₀ ++ mapCallBrackets σCal tr_src) := by
   induction hwf using Wf.induct with
   | let_ hop _ ih =>
-    intro hG hD m tr_src hbal hw
+    intro Q X hG hD m tr_src hbal hw
     cases hop with | @mk _ _ code _ args₂ hargs =>
     dsimp only [wpGen, Op.wp, ObsSem.ctDefault] at hw ⊢
     rw [← trel_vals hG hargs]
@@ -516,8 +517,11 @@ private theorem wpCt_mapCallBrackets_of_wf (prof : DoitProfile)
     rw [hmap]
     exact ih vs vs (hG.append vs) hD m _
       (hbal.append (IsBalanced.leakEvents prof code _)) hvs
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ hw
+    exact hw
   | load t ha _ ih =>
-    intro hG hD m tr_src hbal ⟨v, hv, hk⟩
+    intro Q X hG hD m tr_src hbal ⟨v, hv, hk⟩
     dsimp only [wpGen, ObsSem.ctDefault]
     rw [← argRel_val hG ha]
     refine ⟨v, hv, ?_⟩
@@ -528,7 +532,7 @@ private theorem wpCt_mapCallBrackets_of_wf (prof : DoitProfile)
     rw [hmap]
     exact ih v v (hG.cons v) hD m _ (hbal.append rfl) hk
   | @store _ _ t _ _ a₁ _ _ _ hv ha _ ih =>
-    intro hG hD m tr_src hbal ⟨hok, hk⟩
+    intro Q X hG hD m tr_src hbal ⟨hok, hk⟩
     dsimp only [wpGen, ObsSem.ctDefault]
     rw [← argRel_val hG hv, ← argRel_val hG ha]
     refine ⟨hok, ?_⟩
@@ -538,8 +542,8 @@ private theorem wpCt_mapCallBrackets_of_wf (prof : DoitProfile)
       simp [mapCallBrackets]
     rw [hmap]
     exact ih hG hD _ _ (hbal.append rfl) hk
-  | @call _ _ f as bs args₁ _ _ k₂ hargs _ ih =>
-    intro hG hD m tr_src hbal ⟨P, E, hsp, hk, hex⟩
+  | @call _ _ f as bs _ args₁ _ _ k₂ hargs _ ih =>
+    intro Q X hG hD m tr_src hbal ⟨P, E, hsp, hk, hex⟩
     dsimp only [wpGen, ObsSem.ctDefault, WpEnvG.mapLeak, SpecG.mapLeak]
     rw [← trel_vals hG hargs]
     let tr_c := tr_src ++ [.call f]
@@ -574,7 +578,7 @@ private theorem wpCt_mapCallBrackets_of_wf (prof : DoitProfile)
       rw [hmap]
       exact hex g cs ys m' _ he
   | @callTable _ _ tbl as bs idx₁ _ args₁ _ _ k₂ hidx hargs _ ih =>
-    intro hG hD m tr_src hbal ⟨f, hf, P, E, hsp, hk, hex⟩
+    intro Q X hG hD m tr_src hbal ⟨f, hf, P, E, hsp, hk, hex⟩
     dsimp only [wpGen, ObsSem.ctDefault, WpEnvG.mapLeak, SpecG.mapLeak]
     rw [← argRel_val hG hidx, ← trel_vals hG hargs]
     let tr_c := tr_src ++ [.callTable tbl.name idx₁.val, .call f]
@@ -618,8 +622,22 @@ private theorem wpCt_mapCallBrackets_of_wf (prof : DoitProfile)
         simp only [List.append_assoc, List.cons_append, List.nil_append]
       rw [hmap]
       exact hex g cs ys m' _ he
+  | stackalloc size align _ _ ihb ihk =>
+    intro Q X hG hD m tr_src hbal ⟨hok, h₁⟩
+    dsimp only [wpGen, ObsSem.ctDefault]
+    refine ⟨hok, fun p bs hal hlen m_all hm done₂ hdone₂ => ?_⟩
+    let done₁ : ContG LeakTrace _ := fun res m_out tr' =>
+      IsBalanced tr' → done₂ res m_out (tr₀ ++ mapCallBrackets σCal tr')
+    have hD_sa : BracketD σCal tr₀ [⟨_, done₁, done₂⟩] := fun q hq => by
+      cases hq with
+      | head => exact fun _ _ _ hb h => h hb
+      | tail _ h => nomatch h
+    exact ihb p p done₁ done₂ (hG.cons (t := i64) p) hD_sa m_all tr_src hbal
+      (h₁ p bs hal hlen m_all hm done₁ fun res m_out tr' ⟨m', hm', hwk⟩ hbal' =>
+        hdone₂ res m_out (tr₀ ++ mapCallBrackets σCal tr')
+          ⟨m', hm', ihk res res (hG.append res) hD m' tr' hbal' hwk⟩)
   | @jnz _ _ c₁ _ _ _ _ _ hc _ _ iht ihe =>
-    intro hG hD m tr_src hbal hw
+    intro Q X hG hD m tr_src hbal hw
     dsimp only [wpGen, ObsSem.ctDefault] at hw ⊢
     rw [← argRel_val hG hc]
     have hmap : (tr₀ ++ mapCallBrackets σCal tr_src) ++ [.branch c₁.val] =
@@ -630,12 +648,12 @@ private theorem wpCt_mapCallBrackets_of_wf (prof : DoitProfile)
     exact ⟨fun h1 => iht hG hD m _ (hbal.append rfl) (hw.1 h1),
       fun h0 => ihe hG hD m _ (hbal.append rfl) (hw.2 h0)⟩
   | jump hj hargs =>
-    intro hG hD m tr_src hbal hw
+    intro Q X hG hD m tr_src hbal hw
     dsimp only [wpGen, ObsSem.ctDefault] at hw ⊢
     rw [← trel_vals hG hargs]
     exact hD _ hj _ m tr_src hbal hw
   | ret hvs =>
-    intro hG _ m tr_src hbal hw
+    intro Q X hG _ m tr_src hbal hw
     dsimp only [wpGen, ObsSem.ctDefault] at hw ⊢
     rw [← trel_vals hG hvs]
     have hmap : (tr₀ ++ mapCallBrackets σCal tr_src) ++ [.retFn] =
@@ -644,7 +662,7 @@ private theorem wpCt_mapCallBrackets_of_wf (prof : DoitProfile)
       simp [mapCallBrackets]
     rwa [hmap]
   | exit f hargs =>
-    intro hG _ m tr_src hbal hw
+    intro Q X hG _ m tr_src hbal hw
     dsimp only [wpGen, ObsSem.ctDefault] at hw ⊢
     rw [← trel_vals hG hargs]
     have hmap : (tr₀ ++ mapCallBrackets σCal tr_src) ++ [.exitFn f] =
@@ -653,10 +671,10 @@ private theorem wpCt_mapCallBrackets_of_wf (prof : DoitProfile)
       simp [mapCallBrackets]
     rwa [hmap]
   | hlt =>
-    intro _ _ _ _ _ hw
+    intro _ _ _ _ _ _ _ hw
     exact hw
   | group _ _ ihb ihk =>
-    intro hG hD m tr_src hbal hw Js₂ hcl₂
+    intro Q X hG hD m tr_src hbal hw Js₂ hcl₂
     dsimp only [wpGen] at hw
     have hD' : BracketD σCal tr₀ (Tup.zip (tupBracket σCal tr₀ Js₂) Js₂ ++ _) :=
       (bracketD_zip σCal tr₀ Js₂).append hD

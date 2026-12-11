@@ -1060,6 +1060,10 @@ private theorem exprTablesAux_denote_eq {rs : List Ty} :
     obtain ⟨args', ha⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.1)
     dsimp only [denote]; rw [ha]; dsimp only [Expr.tablesAux, TFlat.tablesAux]
     exact exprTablesAux_denote_eq k (CtxTypes.push (Tup.units _) hΓ) hΔ hwf.2 acc
+  | .roAddr _ k, _, _, vs, ls, hΓ, hΔ, hwf, acc => by
+    dsimp only [TFlat.wfCheck] at hwf
+    dsimp only [denote, Expr.tablesAux, TFlat.tablesAux]
+    exact exprTablesAux_denote_eq k (.cons hΓ) hΔ hwf acc
   | .load _ a k, _, _, vs, ls, hΓ, hΔ, hwf, acc => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     obtain ⟨a', ha⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1)
@@ -1071,7 +1075,7 @@ private theorem exprTablesAux_denote_eq {rs : List Ty} :
     obtain ⟨a', ha⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1.2)
     dsimp only [denote]; rw [hv, ha]; dsimp only [Expr.tablesAux, TFlat.tablesAux]
     exact exprTablesAux_denote_eq k hΓ hΔ hwf.2 acc
-  | .call _ bs args k, _, _, vs, ls, hΓ, hΔ, hwf, acc => by
+  | .call _ bs args k _, _, _, vs, ls, hΓ, hΔ, hwf, acc => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     obtain ⟨args', ha⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.1)
     dsimp only [denote]; rw [ha]; dsimp only [Expr.tablesAux, TFlat.tablesAux]
@@ -1083,6 +1087,11 @@ private theorem exprTablesAux_denote_eq {rs : List Ty} :
     dsimp only [denote]; rw [hi, ha]; dsimp only [Expr.tablesAux, TFlat.tablesAux]
     exact exprTablesAux_denote_eq k (CtxTypes.push (Tup.units bs) hΓ) hΔ hwf.2
       (addCallTable tbl acc)
+  | .stackalloc _ _ ts body k, _, _, vs, ls, hΓ, hΔ, hwf, acc => by
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    dsimp only [denote, Expr.tablesAux, TFlat.tablesAux]
+    rw [exprTablesAux_denote_eq body (.cons hΓ) (.cons .nil) hwf.1 acc]
+    exact exprTablesAux_denote_eq k (CtxTypes.push (Tup.units ts) hΓ) hΔ hwf.2 _
   | .jnz c t e, _, _, vs, ls, hΓ, hΔ, hwf, acc => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     cases c with

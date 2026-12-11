@@ -474,7 +474,7 @@ private theorem arm64V2Layout_mapIdx_map_size (baseAddr : Int64) :
     · simpa only [Nat.add_assoc, Nat.add_comm 1, Nat.add_left_comm] using
         arm64V2Layout_mapIdx_map_size baseAddr rest (s + 1)
 
-private theorem arm64V2Layout_sizeBefore_eq_sum (baseAddr : Int64) (p : _root_.Program)
+public theorem arm64V2Layout_sizeBefore_eq_sum (baseAddr : Int64) (p : _root_.Program)
     (k : Nat) :
     ((mkArm64V2Layout baseAddr).apply p).sizeBefore k =
       ((p.take k).map arm64DirSize).sum := by

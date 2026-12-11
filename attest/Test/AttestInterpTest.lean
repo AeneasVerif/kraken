@@ -56,7 +56,7 @@ open AttestTest
 @[expose] public def curveB : Nat :=
   0x3fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff + 98765
 
-@[expose] public def extMod : Module := ⟨[toySevenFn], [⟨"fake_extern", [], []⟩], []⟩
+@[expose] public def extMod : Module := ⟨[toySevenFn], [⟨"fake_extern", [], []⟩], [], []⟩
 @[expose] public def extEnv : Env := fun _ _ _ _ _ _ _ => False
 
 public theorem extModOk : ModuleOk extEnv extMod :=

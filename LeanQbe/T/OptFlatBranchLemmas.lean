@@ -197,7 +197,7 @@ private theorem peelThreadHeadFlat_eq {W : Ty → Type} {L : List Ty → Type} {
       | exit _ args =>
         dsimp only [peelThreadHeadFlat]; refine ⟨Γ, vs, hΓ, hmV, hwf, ?_⟩
         dsimp only [denote]; cases denoteArgs vs args <;> rfl
-      | hlt | group _ _ => exact ⟨Γ, vs, hΓ, hmV, hwf, rfl⟩
+      | roAddr _ _ | stackalloc _ _ _ _ _ | hlt | group _ _ => exact ⟨Γ, vs, hΓ, hmV, hwf, rfl⟩
     | node2 pt pe =>
       cases tf with
       | jnz c t e =>
@@ -238,7 +238,7 @@ private theorem peelThreadHeadFlat_eq {W : Ty → Type} {L : List Ty → Type} {
       | exit _ args =>
         dsimp only [peelThreadHeadFlat]; refine ⟨Γ, vs, hΓ, hmV, hwf, ?_⟩
         dsimp only [denote]; cases denoteArgs vs args <;> rfl
-      | hlt | group _ _ => exact ⟨Γ, vs, hΓ, hmV, hwf, rfl⟩
+      | roAddr _ _ | stackalloc _ _ _ _ _ | hlt | group _ _ => exact ⟨Γ, vs, hΓ, hmV, hwf, rfl⟩
     | leaf | jump _ | group _ _ _ =>
       dsimp only [peelThreadHeadFlat]
       exact ⟨Γ, vs, hΓ, hmV, hwf,
@@ -283,6 +283,17 @@ private theorem validateInlineFlat_eq {W : Ty → Type} {LFlat L : List Ty → T
           | none =>
             rw [ih (outVD' := 0) (outLD' := 0) (b, pk) (ctxTypes_pushTup_rev (noneArgTup ts) hΓ)
               (trieCtxMatch_insertTupEnv hmV (noneArgTup ts)) hlr hk]
+        | _ => rfl,
+    fun ⟨b, plan⟩ _ k hΓ _ hmV hlr hwf ih => by
+      cases b with
+      | zero => cases plan <;> rfl
+      | succ b =>
+        have hk := wf_roAddr hwf; dsimp only [denote]
+        cases plan with
+        | node1 pk =>
+          dsimp only [validateInlineFlat, validateInline]
+          rw [ih (outVD' := 0) (outLD' := 0) (b, pk) (.cons hΓ)
+            (hmV.cons i64 (Arg.var none)) hlr hk]
         | _ => rfl,
     fun ⟨b, plan⟩ t a k hΓ _ hmV hlr hwf ih => by
       cases b with
@@ -333,6 +344,10 @@ private theorem validateInlineFlat_eq {W : Ty → Type} {LFlat L : List Ty → T
           rw [ih (outVD' := 0) (outLD' := 0) (b, pk) (ctxTypes_pushTup_rev (noneArgTup bs) hΓ)
             (trieCtxMatch_insertTupEnv hmV (noneArgTup bs)) hlr hk]
         | _ => rfl,
+    fun ⟨b, plan⟩ _ _ _ _ _ _ _ _ _ _ _ _ => by
+      cases b with
+      | zero => cases plan <;> rfl
+      | succ _ => dsimp only [denote]; cases plan <;> rfl,
     @fun _ _ vs ls inVD _ _ _ inVE _ ⟨b, plan⟩ c t e hΓ _ hmV _ hwf iht ihe => by
       cases b with
       | zero => cases plan <;> rfl
@@ -432,6 +447,14 @@ private theorem rewriteCTInlineFlat_eq {rs : List Ty} :
             rw [mkFreshOptArg_eq_toOptArgTup] at hfresh
             exact congrArg (TFlat.let_ _) (ih pk (ctxTypes_pushTup_rev _ hΓ) hfresh hlr hk)
       | _ => rfl,
+    @fun _ _ _ _ _ outVD _ _ _ _ plan sym k hΓ _ hmV hlr hwf ih => by
+      have hk := wf_roAddr hwf; dsimp only [denote]
+      cases plan with
+      | node1 pk =>
+        dsimp only [rewriteCTInline, rewriteCTInlineFlat, toTFlat]
+        exact congrArg (TFlat.roAddr sym)
+          (ih pk (.cons hΓ) (hmV.cons i64 (Arg.var (some outVD))) hlr hk)
+      | _ => rfl,
     @fun _ _ _ _ inVD outVD _ _ inVE _ plan t a k hΓ _ hmV hlr hwf ih => by
       obtain ⟨ha, hk⟩ := wf_load hwf
       dsimp only [denote]; rw [denoteArg_eq_some_resolveEnvArg hΓ hmV a ha ctDflt]; dsimp only
@@ -459,7 +482,7 @@ private theorem rewriteCTInlineFlat_eq {rs : List Ty} :
           | none => rfl
           | some _ => dsimp only [toTFlat]; exact congrArg (TFlat.store _ _) (ih pk hΓ hmV hlr hk)
       | _ => rfl,
-    @fun _ _ _ _ _ inVD outVD _ _ inVE _ plan f bs args k hΓ _ hmV hlr hwf ih => by
+    @fun _ _ _ _ _ inVD outVD _ _ inVE _ hint plan f bs args k hΓ _ hmV hlr hwf ih => by
       obtain ⟨ha, hk⟩ := wf_call hwf; dsimp only [denote]
       rw [denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha ctDflt]; dsimp only
       cases plan with
@@ -472,7 +495,8 @@ private theorem rewriteCTInlineFlat_eq {rs : List Ty} :
           have hfresh := trieCtxMatch_insertFreshWith
             (fun _ _ od => Arg.var (some od)) hmV bs outVD
           rw [mkFreshOptArg_eq_toOptArgTup] at hfresh
-          exact congrArg (TFlat.call f bs _) (ih pk (ctxTypes_pushTup_rev _ hΓ) hfresh hlr hk)
+          exact congrArg (TFlat.call f bs _ · hint)
+            (ih pk (ctxTypes_pushTup_rev _ hΓ) hfresh hlr hk)
       | _ => rfl,
     @fun _ _ _ _ _ inVD outVD _ _ inVE _ plan tbl bs idx args k hΓ _ hmV hlr hwf ih => by
       obtain ⟨hi, ha, hk⟩ := wf_callTable hwf; dsimp only [denote]
@@ -494,6 +518,7 @@ private theorem rewriteCTInlineFlat_eq {rs : List Ty} :
             exact congrArg (TFlat.callTable tbl bs _ _)
               (ih pk (ctxTypes_pushTup_rev _ hΓ) hfresh hlr hk)
       | _ => rfl,
+    fun plan _ _ _ _ _ _ _ _ _ _ _ _ => by dsimp only [denote]; cases plan <;> rfl,
     @fun _ _ _ _ inVD _ _ _ inVE _ plan c t e hΓ _ hmV _ hwf iht ihe => by
       obtain ⟨hc, ht, he⟩ := wf_jnz hwf
       dsimp only [denote]; rw [denoteArg_eq_some_resolveEnvArg hΓ hmV c hc ctDflt]; dsimp only
@@ -704,6 +729,13 @@ private theorem validateCTPlanFlat_both {rs : List Ty} :
           exact ih (outVD' := 0) (outLD' := 0) pk (ctxTypes_pushTup_rev _ hΓ)
             (trieCtxMatch_insertTupEnv hmV _) hlr hk
       | _ => rfl,
+    fun plan _ k hΓ _ hmV hlr hwf ih => by
+      have hk := wf_roAddr hwf; dsimp only [denote]
+      cases plan with
+      | node1 pk =>
+        dsimp only [validateCTPlanFlat, validateCTPlan]
+        exact ih (outVD' := 0) (outLD' := 0) pk (.cons hΓ) (hmV.cons i64 (Arg.var (some ()))) hlr hk
+      | _ => rfl,
     fun plan t a k hΓ _ hmV hlr hwf ih => by
       obtain ⟨ha, hk⟩ := wf_load hwf; dsimp only [denote]
       rw [denoteArg_eq_some_resolveEnvArg hΓ hmV a ha ctDflt]; dsimp only
@@ -739,6 +771,24 @@ private theorem validateCTPlanFlat_both {rs : List Ty} :
         dsimp only [validateCTPlanFlat, validateCTPlan]
         exact ih (outVD' := 0) (outLD' := 0) pk (ctxTypes_pushTup_rev _ hΓ)
           (trieCtxMatch_insertTupEnv hmV _) hlr hk
+      | _ => rfl,
+    fun plan _ _ ts body k hΓ _ hmV hlr hwf ihb ihk => by
+      obtain ⟨hb, hk⟩ := wf_stackalloc hwf
+      dsimp only [denote]
+      cases plan with
+      | node2 pb pk =>
+        dsimp only [validateCTPlanFlat, validateCTPlan]
+        have hmL' : TrieRelMatch (f₁ := ValidLFlat rs) (f₂ := ValidL rs)
+            (fun ts => ValidLFlatMatch (rs := rs) (ts := ts)) 1
+            (Trie.empty.insert 0 ⟨ts, (⟨.keep (), fun _ => false⟩ : ValidLFlat rs ts)⟩)
+            ([⟨ts, (CTLabel.noInline (.keep ()) : ValidL rs ts)⟩] :
+              List ((ts : List Ty) × ValidL rs ts)) :=
+          (TrieRelMatch.empty (R := fun ts => ValidLFlatMatch (rs := rs) (ts := ts))).cons
+            ⟨rfl, fun _ => rfl⟩
+        rw [ihb (outVD' := 0) (outLD' := 0) pb (.cons hΓ) (.cons .nil)
+            (hmV.cons i64 (Arg.var (some ()))) ⟨.cons .nil, hmL'⟩ hb,
+          ihk (outVD' := 0) (outLD' := 0) pk (ctxTypes_pushTup_rev _ hΓ)
+            (trieCtxMatch_insertTupEnv hmV _) hlr hk]
       | _ => rfl,
     @fun _ _ _ _ inVD _ _ _ inVE _ plan c t e hΓ _ hmV _ hwf iht ihe => by
       obtain ⟨hc, ht, he⟩ := wf_jnz hwf
@@ -1009,6 +1059,14 @@ private theorem rewriteCTFlat_both {rs : List Ty} :
             rw [mkFreshOptArg_eq_toOptArgTup] at hfresh
             exact congrArg (TFlat.let_ _) (ih pk (ctxTypes_pushTup_rev _ hΓ) hfresh hlr hk)
       | _ => rfl,
+    @fun _ _ _ _ _ outVD _ _ _ _ plan sym k hΓ _ hmV hlr hwf ih => by
+      have hk := wf_roAddr hwf; dsimp only [denote]
+      cases plan with
+      | node1 pk =>
+        dsimp only [rewriteCTAux, rewriteCTFlat, toTFlat]
+        exact congrArg (TFlat.roAddr sym)
+          (ih pk (.cons hΓ) (hmV.cons i64 (Arg.var (some outVD))) hlr hk)
+      | _ => rfl,
     @fun _ _ _ _ inVD outVD _ _ inVE _ plan t a k hΓ _ hmV hlr hwf ih => by
       obtain ⟨ha, hk⟩ := wf_load hwf
       dsimp only [denote]; rw [denoteArg_eq_some_resolveEnvArg hΓ hmV a ha ctDflt]; dsimp only
@@ -1036,7 +1094,7 @@ private theorem rewriteCTFlat_both {rs : List Ty} :
           | none => rfl
           | some _ => dsimp only [toTFlat]; exact congrArg (TFlat.store _ _) (ih pk hΓ hmV hlr hk)
       | _ => rfl,
-    @fun _ _ _ _ _ inVD outVD _ _ inVE _ plan f bs args k hΓ _ hmV hlr hwf ih => by
+    @fun _ _ _ _ _ inVD outVD _ _ inVE _ hint plan f bs args k hΓ _ hmV hlr hwf ih => by
       obtain ⟨ha, hk⟩ := wf_call hwf; dsimp only [denote]
       rw [denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha ctDflt]; dsimp only
       cases plan with
@@ -1049,7 +1107,8 @@ private theorem rewriteCTFlat_both {rs : List Ty} :
           have hfresh := trieCtxMatch_insertFreshWith
             (fun _ _ od => Arg.var (some od)) hmV bs outVD
           rw [mkFreshOptArg_eq_toOptArgTup] at hfresh
-          exact congrArg (TFlat.call f bs _) (ih pk (ctxTypes_pushTup_rev _ hΓ) hfresh hlr hk)
+          exact congrArg (TFlat.call f bs _ · hint)
+            (ih pk (ctxTypes_pushTup_rev _ hΓ) hfresh hlr hk)
       | _ => rfl,
     @fun _ _ _ _ _ inVD outVD _ _ inVE _ plan tbl bs idx args k hΓ _ hmV hlr hwf ih => by
       obtain ⟨hi, ha, hk⟩ := wf_callTable hwf; dsimp only [denote]
@@ -1070,6 +1129,28 @@ private theorem rewriteCTFlat_both {rs : List Ty} :
             rw [mkFreshOptArg_eq_toOptArgTup] at hfresh
             exact congrArg (TFlat.callTable tbl bs _ _)
               (ih pk (ctxTypes_pushTup_rev _ hΓ) hfresh hlr hk)
+      | _ => rfl,
+    @fun _ _ _ _ inVD outVD _ outLD inVE _ plan size align ts body k
+        hΓ _ hmV hlr hwf ihb ihk => by
+      obtain ⟨hb, hk⟩ := wf_stackalloc hwf
+      dsimp only [denote]
+      cases plan with
+      | node2 pb pk =>
+        dsimp only [rewriteCTAux, rewriteCTFlat, toTFlat]
+        have hfresh := trieCtxMatch_insertFreshWith
+          (fun _ _ od => Arg.var (some od)) hmV ts outVD
+        rw [mkFreshOptArg_eq_toOptArgTup] at hfresh
+        have hmL' : TrieRelMatch (f₁ := CTLabelFlat rs) (f₂ := CTLabel K KL rs)
+            (fun ts => CTLabelFlatMatch (rs := rs) (ts := ts)) 1
+            (Trie.empty.insert 0 ⟨ts, (CTLabelFlat.noInline (.keep 0) : CTLabelFlat rs ts)⟩)
+            ([⟨ts, (CTLabel.noInline (.keep 0) : CTLabel K KL rs ts)⟩] :
+              List ((ts : List Ty) × CTLabel K KL rs ts)) :=
+          (TrieRelMatch.empty (R := fun ts => CTLabelFlatMatch (rs := rs) (ts := ts))).cons
+            ⟨rfl, fun _ _ _ => trivial⟩
+        rw [ihb (outVD' := outVD + 1) (outLD' := 1) pb (.cons hΓ) (.cons .nil)
+            (hmV.cons i64 (Arg.var (some outVD))) ⟨.cons .nil, hmL'⟩ hb,
+          ihk (outVD' := outVD + ts.length) (outLD' := outLD) pk
+            (ctxTypes_pushTup_rev _ hΓ) hfresh hlr hk]
       | _ => rfl,
     @fun _ _ _ _ inVD _ _ _ inVE _ plan c t e hΓ _ hmV _ hwf iht ihe => by
       obtain ⟨hc, ht, he⟩ := wf_jnz hwf

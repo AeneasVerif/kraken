@@ -1256,6 +1256,7 @@ private def stepCallSite (g : MVarId) (wpArgs : Array Expr) (callExpr : Expr)
   let bs := callExpr.getArg! 5
   let args := callExpr.getArg! 6
   let k := callExpr.getArg! 7
+  let hint := callExpr.getArg! 8
   let valsRaw := mkApp2 (mkConst ``LeanQbe.T.vals) as args
   let vs ← normC0Term valsRaw
   let hvs ← mkExpectedTypeHint (← mkEqRefl vs) (← mkEq valsRaw vs)
@@ -1266,7 +1267,7 @@ private def stepCallSite (g : MVarId) (wpArgs : Array Expr) (callExpr : Expr)
       mkLambdaFVars #[r, m'] (mkApp6 (mkConst ``LeanQbe.T.wp) Γ rs Q X (mkApp k r).headBeta m')
   let mv ← mkFreshExprSyntheticOpaqueMVar (mkAppN Γ #[f, as, bs, vs, m, contLam, X])
   let pf ← mkAppOptM ``FC.Head.head_wp_call
-    #[some Γ, some rs, some Q, some X, some m, some as, some bs, some f, some args,
+    #[some Γ, some rs, some Q, some X, some m, some as, some bs, some hint, some f, some args,
       some vs, some k, some hvs, some mv]
   g.assign pf
   let gCall := mv.mvarId!
@@ -2073,7 +2074,7 @@ public def runFcallGoalImpl (g : Meta.Grind.Goal) (spec? : Option Expr) (using? 
     GrindTacticM (List Meta.Grind.Goal) := do
   let some (wpArgs, callExpr) ← g.mvarId.withContext (wpHead? g.mvarId) |
     throwError "fcall: goal is not a `wp … (.call …)` call site"
-  unless callExpr.isAppOfArity ``LeanQbe.T.Expr.call 8 do
+  unless callExpr.isAppOfArity ``LeanQbe.T.Expr.call 9 do
     throwError "fcall: head expression is not a function call"
   let parent := (← g.mvarId.getDecl).lctx
   let hSpec ← g.mvarId.withContext do

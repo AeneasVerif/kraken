@@ -32,13 +32,16 @@ mutual
 def Expr.calleesAux {rs : List Ty} :
     Expr (fun _ => Unit) (fun _ => Unit) rs → List SigEntry → List SigEntry
   | .let_ (ts := ts) _ k, cs => Expr.calleesAux (k (Tup.units ts)) cs
+  | .roAddr _ k, cs => Expr.calleesAux (k ()) cs
   | .load _ _ k, cs => Expr.calleesAux (k ()) cs
   | .store _ _ k, cs => Expr.calleesAux k cs
-  | .call f (as := as) (bs := bs) _ k, cs =>
+  | .call f (as := as) (bs := bs) _ k _, cs =>
       Expr.calleesAux (k (Tup.units bs)) (addCalleeEntry (f, as, bs) cs)
   | .callTable tbl (as := as) (bs := bs) _ _ k, cs =>
       Expr.calleesAux (k (Tup.units bs))
         (tbl.targets.foldl (fun acc f => addCalleeEntry (f, as, bs) acc) cs)
+  | .stackalloc _ _ (ts := ts) body k, cs =>
+      Expr.calleesAux (k (Tup.units ts)) (Expr.calleesAux (body () ()) cs)
   | .jnz _ t e, cs => Expr.calleesAux e (Expr.calleesAux t cs)
   | .jump _ _, cs | .ret _, cs | .hlt, cs | .exit _ _, cs => cs
   | .group (sig := sig) bodies k, cs =>

@@ -1447,11 +1447,13 @@ def peekFlagsExpr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
   | fuel + 1, nk, .let_ (ts := ts) op k =>
     stepFlags op.code (tupMapArg (fun _ => Arg.fkey) op.args) |||
       peekFlagsExpr stepFlags fuel (nk + ts.length) (k (dummyFVals ts nk))
+  | fuel + 1, nk, .roAddr _ k =>
+    peekFlagsExpr stepFlags fuel (nk + 1) (k (dummyFVal nk))
   | fuel + 1, nk, .load _ _ k =>
     peekFlagsExpr stepFlags fuel (nk + 1) (k (dummyFVal nk))
   | fuel + 1, nk, .store _ _ k =>
     peekFlagsExpr stepFlags fuel nk k
-  | fuel + 1, nk, .call _ (bs := bs) _ k =>
+  | fuel + 1, nk, .call _ (bs := bs) _ k _ =>
     peekFlagsExpr stepFlags fuel (nk + bs.length) (k (dummyFVals bs nk))
   | fuel + 1, nk, .callTable _ (bs := bs) _ _ k =>
     peekFlagsExpr stepFlags fuel (nk + bs.length) (k (dummyFVals bs nk))
@@ -1553,12 +1555,14 @@ def fold {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (next : Nat) :
       | none =>
         let step := op.foldEmit next k
         .let_ step.op fun xs => fold (next + step.ts'.length) (k (step.wrap xs))
+  | .roAddr sym k =>
+    .roAddr sym fun p => fold (next + 1) (k (FVal.fresh p next))
   | .load t a k =>
     .load t a.fout fun v => fold (next + 1) (k (FVal.fresh v next))
   | .store v a k =>
     .store v.fout a.fout (fold next k)
-  | .call f (bs := bs) args k =>
-    .call f (tupMapArg (fun _ => Arg.fout) args) fun xs =>
+  | .call f (bs := bs) (hint := h) args k =>
+    .call f (hint := h) (tupMapArg (fun _ => Arg.fout) args) fun xs =>
       fold (next + bs.length) (k (freshFVals bs xs next))
   | .callTable tbl (bs := bs) idx args k =>
     match idx.fout with
@@ -1571,6 +1575,10 @@ def fold {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (next : Nat) :
     | .var v =>
       .callTable tbl (.var v) (tupMapArg (fun _ => Arg.fout) args) fun xs =>
         fold (next + bs.length) (k (freshFVals bs xs next))
+  | .stackalloc size align (ts := ts) body k =>
+    .stackalloc size align
+      (fun p d => fold (next + 1) (body (FVal.fresh p next) d))
+      (fun xs => fold (next + ts.length) (k (freshFVals ts xs next)))
   | .jnz c t e =>
     match c.fout with
     | .imm true => fold next t

@@ -67,7 +67,14 @@ private def findJoinHyp (jId : FVarId) : TacticM (Option Lean.Expr) := withMainC
     let ok ← forallTelescopeReducing d.type fun xs concl => do
       if xs.size < 1 then return false
       let prem ← inferType xs[xs.size - 1]!
-      return concl.getAppFn.isFVarOf jId && prem.isAppOf ``LeanQbe.T.wp
+      let isStackDone := xs.size == 3 && prem.isAppOfArity ``Exists 2 &&
+        (match prem.getArg! 1 with
+         | .lam _ _ body _ =>
+           body.isAppOfArity ``And 2 &&
+           ((body.getArg! 0).getAppFn.isConstOf ``Std.ExtHashMap.sep)
+         | _ => false)
+      return concl.getAppFn.isFVarOf jId &&
+        (prem.isAppOf ``LeanQbe.T.wp || isStackDone)
     if ok then return some d.toExpr
   return none
 
@@ -290,9 +297,9 @@ def stepCallHead : TacticM Bool := withMainContext do
   let Γ := wpArgs[0]!; let rs := wpArgs[1]!; let Q := wpArgs[2]!
   let X := wpArgs[3]!; let m := wpArgs[5]!
   let e ← FC.Head.whnfHeadExpr wpArgs[4]!
-  unless e.isAppOfArity ``LeanQbe.T.Expr.call 8 do return false
+  unless e.isAppOfArity ``LeanQbe.T.Expr.call 9 do return false
   let f := e.getArg! 3; let as := e.getArg! 4; let bs := e.getArg! 5
-  let args := e.getArg! 6; let k := e.getArg! 7
+  let args := e.getArg! 6; let k := e.getArg! 7; let hint := e.getArg! 8
   let vs := FC.Head.reduceSmall (Lean.mkApp2 (Lean.mkConst ``LeanQbe.T.vals) as args)
   let asTupTy := Lean.mkApp3 (Lean.mkConst ``LeanQbe.T.Tup)
     (Lean.mkConst ``LeanQbe.T.Ty) (Lean.mkConst ``LeanQbe.T.Val) as
@@ -317,12 +324,12 @@ def stepCallHead : TacticM Bool := withMainContext do
           return (outP, lhsP)
       if ← isDefEq lhsPost outPost then
         let hk ← FC.Head.assignHead1 g ``FC.Head.head_wp_call_ret
-          #[Γ, rs, Q, X, m, as, bs, f, args, vs, retK, outPost, hvs,
+          #[Γ, rs, Q, X, m, as, bs, hint, f, args, vs, retK, outPost, hvs,
             FC.Head.mkRefl0 postTy outPost]
         setGoals [hk]
         return true
   let hk ← FC.Head.assignHead1 g ``FC.Head.head_wp_call
-    #[Γ, rs, Q, X, m, as, bs, f, args, vs, k, hvs]
+    #[Γ, rs, Q, X, m, as, bs, hint, f, args, vs, k, hvs]
   setGoals [hk]
   return true
 

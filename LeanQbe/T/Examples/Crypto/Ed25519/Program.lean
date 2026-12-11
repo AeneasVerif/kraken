@@ -818,6 +818,6 @@ def ed25519Mod : Module :=
     ed25519ScalarmultBaseBytesFn, ed25519DerivePubkeyBytesFn, ed25519PointDoubleBytesFn,
     ed25519EncodePointBytesFn, ed25519ScalarReduceBytesFn, ed25519PointAddBytesFn,
     ed25519ScalarmultBytesFn, ed25519PointDecodeBytesFn, ed25519ScalarMuladdBytesFn],
-   [], []⟩
+   [], [], []⟩
 
 end LeanQbe.T.Examples.Crypto.Ed25519

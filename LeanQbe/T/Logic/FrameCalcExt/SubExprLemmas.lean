@@ -40,7 +40,7 @@ open LeanQbe.T
   | _ => Expr.hlt
 @[expose, reducible] def exprCallK {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (bs : List Ty) (x : Tup V bs) : Expr V L rs → Expr V L rs
-  | @Expr.call _ _ _ _ _ bs' _ k =>
+  | @Expr.call _ _ _ _ _ bs' _ k _ =>
     if h : bs' = bs then k (cast (congrArg (Tup V) h.symm) x) else Expr.hlt
   | _ => Expr.hlt
 @[expose, reducible] def exprGroupEntry {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
@@ -72,9 +72,9 @@ theorem exprLoadK_load {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {
     exprLoadK t x (.load t a k) = k x := by
   simp [exprLoadK]
 theorem exprCallK_call {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (f : Sym) {as bs : List Ty} (args : Tup (Arg V) as) (k : Tup V bs → Expr V L rs)
-    (x : Tup V bs) :
-    exprCallK bs x (.call f args k) = k x := by
+    (f : Sym) {as bs : List Ty} {hint : InlineHint} (args : Tup (Arg V) as)
+    (k : Tup V bs → Expr V L rs) (x : Tup V bs) :
+    exprCallK bs x (.call f (hint := hint) args k) = k x := by
   simp [exprCallK]
 theorem exprGroupEntry_group {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     {sig : List (List Ty)} (bodies : Tup L sig → Blocks V L rs sig)

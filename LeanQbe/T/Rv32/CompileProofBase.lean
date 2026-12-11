@@ -53,10 +53,11 @@ programs (`TFlat.noStores = true`), `wpAligned` is equivalent to standard `LeanQ
 def wpAligned (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) :
     Expr Val Cont rs → Mem 64 → Prop
   | .let_ op k, m => op.wp (fun r => wpAligned Γ Q X (k r) m)
+  | .roAddr _ _, _ => False
   | .load t a k, m => ∃ v, loadVal m t a.val = some v ∧ wpAligned Γ Q X (k v) m
   | .store (t := t) v a k, m =>
       storeOk m t a.val ∧ a.val.toNat % 4 = 0 ∧ wpAligned Γ Q X k (storeMem m t a.val v.val)
-  | .call f (as := as) (bs := bs) args k, m =>
+  | .call f (as := as) (bs := bs) args k _, m =>
       ∃ (P : Post bs) (E : XPost), Γ f as bs (vals args) m P E ∧
         (∀ r m', P r m' → wpAligned Γ Q X (k r) m') ∧
         (∀ g cs xs m', E g cs xs m' → X g cs xs m')
@@ -65,6 +66,7 @@ def wpAligned (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) :
         ∃ (P : Post bs) (E : XPost), Γ f as bs (vals args) m P E ∧
           (∀ r m', P r m' → wpAligned Γ Q X (k r) m') ∧
           (∀ g cs xs m', E g cs xs m' → X g cs xs m')
+  | .stackalloc _ _ _ _, _ => False
   | .jnz c t e, m =>
       (c.val = true → wpAligned Γ Q X t m) ∧ (c.val = false → wpAligned Γ Q X e m)
   | .jump j args, m => j (vals args) m
@@ -89,10 +91,12 @@ mutual
 /-- Kernel-reducible check verifying `tf` contains no heap `.store` instructions. -/
 def noStoresFlat {rs : List Ty} : TFlat rs → Bool
   | .let_ _ k => noStoresFlat k
+  | .roAddr _ k => noStoresFlat k
   | .load _ _ k => noStoresFlat k
   | .store _ _ _ => false
-  | .call _ _ _ k => noStoresFlat k
+  | .call _ _ _ k _ => noStoresFlat k
   | .callTable _ _ _ _ k => noStoresFlat k
+  | .stackalloc _ _ _ _ _ => false
   | .jnz _ t e => noStoresFlat t && noStoresFlat e
   | .jump _ _ => true
   | .ret _ => true
@@ -124,6 +128,8 @@ theorem wpAligned_iff_wp_of_noStores {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
                 (fun r hr => (wpAligned_iff_wp_of_noStores k (pushTup r vs) ls m hns).mp hr) h,
               fun h => Op.wp_mono
                 (fun r hr => (wpAligned_iff_wp_of_noStores k (pushTup r vs) ls m hns).mpr hr) h⟩
+  | .roAddr _ _, _, _, _, _ => Iff.rfl
+  | .stackalloc _ _ _ _ _, _, _, _, hns => by cases hns
   | .load t a k, vs, ls, m, hns => by
     simp only [noStoresFlat] at hns
     dsimp only [denote]
@@ -134,7 +140,7 @@ theorem wpAligned_iff_wp_of_noStores {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
       exact exists_congr fun v => and_congr_right fun _ =>
         wpAligned_iff_wp_of_noStores k (⟨t, v⟩ :: vs) ls m hns
   | .store _ _ _, _, _, _, hns => by cases hns
-  | .call g bs args k, vs, ls, m, hns => by
+  | .call g bs args k _, vs, ls, m, hns => by
     simp only [noStoresFlat] at hns
     dsimp only [denote]
     cases hda : denoteArgs vs args with

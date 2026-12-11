@@ -271,7 +271,7 @@ def checkIndirectTailCFI : Except String Unit := do
 def runAllChecks : Except String Unit := do
   for m in allModules do
     checkModule m
-  let stressMod : Module := ⟨[probeFn, multiExit], [], ["abort_hook"]⟩
+  let stressMod : Module := ⟨[probeFn, multiExit], [], ["abort_hook"], []⟩
   checkModule stressMod
   checkMultiExitSaved
   checkBigFrame

@@ -117,27 +117,38 @@ private theorem avm_dstep_empty_mem_pres {P : Prog} {d : Descr} {a a1 : AVM.Stat
     (hd : AVM.dstep P d a = .next a1) :
     a1.mem = f64EmptyMem := by
   cases d with
-  | const _ _ | un _ _ _ | bin _ _ _ _ | binI _ _ _ _ | tern _ _ _ _ _
+  | const _ _ | stackAddr _ _ | un _ _ _ | bin _ _ _ _ | binI _ _ _ _ | tern _ _ _ _ _
   | bin2 _ _ _ _ _ | tern2 _ _ _ _ _ _ | brc _ _ _ _ | brcI _ _ _ _ | incbr _ _ _ =>
     dsimp only [AVM.dstep] at hd; injection hd with hEq; rw [← hEq]; exact hempty
   | br cond _ =>
     cases cond <;> (dsimp only [AVM.dstep] at hd; injection hd with hEq; rw [← hEq]; exact hempty)
   | trap => dsimp only [AVM.dstep] at hd; cases hd
-  | binTrap _ _ _ _ =>
-    dsimp only [AVM.dstep] at hd; split at hd; · cases hd
-    · injection hd with hEq; rw [← hEq]; exact hempty
-  | ld _ _ _ _ _ =>
-    dsimp only [AVM.dstep] at hd; split at hd; · cases hd
-    · injection hd with hEq; rw [← hEq]; exact hempty
-  | ldx _ _ _ _ _ _ _ =>
-    dsimp only [AVM.dstep] at hd; split at hd; · cases hd
-    · injection hd with hEq; rw [← hEq]; exact hempty
-  | ldd _ _ _ _ _ =>
-    dsimp only [AVM.dstep] at hd; split at hd; · cases hd
-    · injection hd with hEq; rw [← hEq]; exact hempty
-  | brv _ _ _ _ =>
-    dsimp only [AVM.dstep] at hd; split at hd; · cases hd
-    · injection hd with hEq; rw [← hEq]; exact hempty
+  | binTrap f _ x y =>
+    dsimp only [AVM.dstep] at hd
+    cases h : f (AVM.frameGet a.frame x) (AVM.frameGet a.frame y) with
+    | none => rw [h] at hd; cases hd
+    | some _ => rw [h] at hd; injection hd with hEq; rw [← hEq]; exact hempty
+  | ld bytes isBool _ x mask =>
+    dsimp only [AVM.dstep] at hd
+    cases h : AVM.memLoad a.mem bytes isBool (AVM.frameGet a.frame x) mask with
+    | none => rw [h] at hd; cases hd
+    | some _ => rw [h] at hd; injection hd with hEq; rw [← hEq]; exact hempty
+  | ldx bytes sc _ b i disp mask =>
+    dsimp only [AVM.dstep] at hd
+    cases h : AVM.memLoad a.mem bytes false
+        (AVM.frameGet a.frame b + (AVM.frameGet a.frame i <<< sc) + disp) mask with
+    | none => rw [h] at hd; cases hd
+    | some _ => rw [h] at hd; injection hd with hEq; rw [← hEq]; exact hempty
+  | ldd bytes _ b disp mask =>
+    dsimp only [AVM.dstep] at hd
+    cases h : AVM.memLoad a.mem bytes false (AVM.frameGet a.frame b + disp) mask with
+    | none => rw [h] at hd; cases hd
+    | some _ => rw [h] at hd; injection hd with hEq; rw [← hEq]; exact hempty
+  | brv _ b i _ =>
+    dsimp only [AVM.dstep] at hd
+    cases h : AVM.memLoad a.mem 1 false (AVM.frameGet a.frame b + AVM.frameGet a.frame i) 0xff with
+    | none => rw [h] at hd; cases hd
+    | some _ => rw [h] at hd; injection hd with hEq; rw [← hEq]; exact hempty
   | st bytes _ _ =>
     dsimp only [AVM.dstep] at hd
     rw [hempty, f64Empty_memStore_none (hposSt.1 bytes _ _ rfl)] at hd; cases hd
@@ -147,19 +158,31 @@ private theorem avm_dstep_empty_mem_pres {P : Prog} {d : Descr} {a a1 : AVM.Stat
   | std bytes _ _ _ =>
     dsimp only [AVM.dstep] at hd
     rw [hempty, f64Empty_memStore_none (hposSt.2.2 bytes _ _ _ rfl)] at hd; cases hd
-  | call _ _ _ =>
-    dsimp only [AVM.dstep] at hd; split at hd; · cases hd
-    · injection hd with hEq; rw [← hEq]; exact hempty
-  | callTable _ _ _ _ _ _ =>
+  | call fnIdx _ _ =>
     dsimp only [AVM.dstep] at hd
-    split at hd
-    · split at hd; · cases hd
-      split at hd; · cases hd
-      split at hd; · cases hd
-      split at hd
-      · injection hd with hEq; rw [← hEq]; exact hempty
-      · cases hd
-    · cases hd
+    cases h : P.fns[fnIdx.toNat]? with
+    | none => rw [h] at hd; cases hd
+    | some _ => rw [h] at hd; injection hd with hEq; rw [← hEq]; exact hempty
+  | callTable tblIdx idxSlot _ _ arity retCount =>
+    dsimp only [AVM.dstep] at hd
+    by_cases hlt : (AVM.frameGet a.frame idxSlot).toNat < 2 ^ 32
+    · rw [ite_eq_left hlt] at hd
+      cases ht : P.callTables[tblIdx.toNat]? with
+      | none => rw [ht] at hd; cases hd
+      | some tbl =>
+        rw [ht] at hd; dsimp only at hd
+        cases hi : tbl[(AVM.frameGet a.frame idxSlot).toNat]? with
+        | none => rw [hi] at hd; cases hd
+        | some fnIdx =>
+          rw [hi] at hd; dsimp only at hd
+          cases hf : P.fns[fnIdx.toNat]? with
+          | none => rw [hf] at hd; cases hd
+          | some callee =>
+            rw [hf] at hd; dsimp only at hd
+            by_cases hsig : (callee.arity == arity && callee.retCount == retCount) = true
+            · rw [ite_eq_left hsig] at hd; injection hd with hEq; rw [← hEq]; exact hempty
+            · rw [ite_eq_right hsig] at hd; cases hd
+    · rw [ite_eq_right hlt] at hd; cases hd
   | ret _ =>
     dsimp only [AVM.dstep] at hd
     cases hst : a.stk with
@@ -170,7 +193,10 @@ private theorem instr_sem_posSt (ins : Instr) :
     (∀ b v p, ins.sem = .st b v p → 0 < b) ∧
     (∀ b sc v p i disp, ins.sem = .stx b sc v p i disp → 0 < b) ∧
     (∀ b v p disp, ins.sem = .std b v p disp → 0 < b) := by
-  cases ins <;> simp [Instr.sem] <;> omega
+  cases ins <;> dsimp only [Instr.sem] <;>
+    exact ⟨fun _ _ _ h => by cases h <;> decide,
+           fun _ _ _ _ _ _ h => by cases h <;> decide,
+           fun _ _ _ _ h => by cases h <;> decide⟩
 
 private theorem avm_step_empty_mem_pres {P : Prog} {a a1 : AVM.State}
     (hempty : a.mem = f64EmptyMem) (hst : AVM.step P a = .next a1) :
@@ -467,14 +493,14 @@ public theorem stepPackFloat64_refines (P : Prog) (pp : PackedProg)
   have hf' : ((pcByte >>> 3) * 8).toNat + 8 ≤ pp.words.size := by rw [← hw, ← hpcB]; exact hf
   have hOp' : @pb0 pp.words ((pcByte >>> 3) * 8) hf' = stdKernelOpcode := by
     subst hw; exact (pb0_off_eq hpcB.symm hf' hf).trans hOp
-  obtain ⟨_, _, _, hword⟩ := checkPacked_stdKernel_sound hchk hs.hpc hOp'
+  obtain ⟨_, _, _, hword, _⟩ := checkPacked_stdKernel_sound hchk hs.hpc hOp'
   have hkSame : (pfn23 pp.words ((pcByte >>> 3) * 8) hf' (checkMeta_words_lt hm)).toNat = kIdx := by
     subst hw; rw [← pfn23_off_eq hpcB hf hf' (checkMeta_words_lt hm)]; exact hkEq
   simp only [hkSame] at hword; rw [hdesc] at hword
   obtain ⟨hwf, hcl, hpcEnt, hcanon⟩ := checkStdKernelWord_float64 hword
   have hclP : P.closed = true := by rw [← progClosed_eq_closed P]; exact hcl
   obtain ⟨hfn, hretA⟩ := checkFloat64Canon_avm_returns hwf hcanon a b f64EmptyMem aStk
-  have hpcEq : pcByte >>> 3 = s0.pc := hpsr.2.1
+  have hpcEq : pcByte >>> 3 = s0.pc := hpsr.2.2.1
   have hpcS0 : s0.pc.toNat = (P.fns[(pp.stdKernels[kIdx]'hk).fnIdx.toNat]'hfn).entry.toNat := by
     rw [← hpcEq, hpcEnt]
   have hfnMem : P.fns[(pp.stdKernels[kIdx]'hk).fnIdx.toNat]'hfn ∈ P.fns.toList :=
@@ -523,14 +549,14 @@ public theorem stepPackFloat64_refines (P : Prog) (pp : PackedProg)
     have hu : checkFnEntryUnique P (pp.stdKernels[kIdx]'hk).fnIdx.toNat
           (P.fns[(pp.stdKernels[kIdx]'hk).fnIdx.toNat]'hfn).entry.toNat = true := by
       obtain ⟨_, _, _, _, _, _, _, _, hu⟩ := checkFloat64Canon_meta hcanon; exact hu
-    rcases hpsr.2 with ⟨_, _, _, _, _, idx, hidx, hgeI, hltI, _, hag⟩
+    rcases hpsr.2.2 with ⟨_, _, _, _, _, idx, hidx, hgeI, hltI, _, hag⟩
     have hidxEq : idx = (pp.stdKernels[kIdx]'hk).fnIdx.toNat :=
       checkFnEntryUnique_eq hu hidx (by rw [← hpcS0]; exact hgeI) (by rw [← hpcS0]; exact hltI)
     subst idx
     have hoff0 : s0.pc.toNat - (P.fns[(pp.stdKernels[kIdx]'hk).fnIdx.toNat]'hfn).entry.toNat =
       0 := by omega
     rw [hoff0] at hag
-    have hrow0 := f64_live_args_ok hcanon hfn hpsr.1
+    have hrow0 := f64_live_args_ok hcanon hfn hpsr.2.1
     have hrow0' : (fnLiveRow P (pp.stdKernels[kIdx]'hk).fnIdx.toNat 0).getD (0 : Slot).toNat false
       = true :=
       hrow0.1
@@ -554,7 +580,7 @@ public theorem stepPackFloat64_refines (P : Prog) (pp : PackedProg)
   obtain ⟨haEq, hbEq⟩ := habEq h16
   simp only [haEq, hbEq, Option.some.injEq] at hbstep
   have hstkNilIff : bank.toStack = [] ↔ s0.stk = [] := by
-    rcases hpsr.2 with ⟨_, _, _, _, hstkL, _⟩
+    rcases hpsr.2.2 with ⟨_, _, _, _, hstkL, _⟩
     cases h1 : s0.stk <;> cases h2 : bank.toStack <;> rw [h1, h2] at hstkL <;>
       first | (simp; done) | (exfalso; cases hstkL)
   let hi1 := Frame.set hi 0 (op.eval a b) (float64_slot_lt2_ok h16 0 (by decide)) hs.hhi
@@ -595,7 +621,7 @@ public theorem stepPackFloat64_refines (P : Prog) (pp : PackedProg)
         obtain ⟨mStep, sVM, hmLt, hnVM, hrelVM, hmemVM, _, hrunEq⟩ :=
           vm_pure_reaches_of_avm hwf hretA hStateRel rfl hn
         have hsvEq : svC.pc = svB.pc ∧ svC.retCount = svB.retCount := by
-          rcases hpsr.2 with ⟨_, _, _, _, hstkL, _⟩
+          rcases hpsr.2.2 with ⟨_, _, _, _, hstkL, _⟩
           rw [hs0Stk, hbstk] at hstkL
           cases hstkL with
           | cons _ _ _ _ hpcL _ _ hrcL => exact ⟨hpcL, hrcL⟩
@@ -650,7 +676,8 @@ private def PurePrefixRel (baseStk : List VM.SavedFrame) (c cPad : VM.State) : P
   c.pc = cPad.pc ∧ c.hi = cPad.hi ∧ c.mem = cPad.mem ∧
   c.retCount = cPad.retCount ∧ c.stk = cPad.stk ++ baseStk
 
-private theorem vm_pure_prefix_step {P : Prog} {baseStk : List VM.SavedFrame}
+private theorem vm_pure_prefix_step {P : Prog} (hfsb0 : P.fnStackBytes = #[])
+    {baseStk : List VM.SavedFrame}
     {c cPad : VM.State} (hrel : PurePrefixRel baseStk c cPad)
     (hsC : VM.SafeStep P c) (hsP : VM.SafeStep P cPad)
     (hnotTopRet : ∀ rb, P.code.uget c.pc hsC.hpc = .ret rb → cPad.stk ≠ []) :
@@ -705,6 +732,14 @@ private theorem vm_pure_prefix_step {P : Prog} {baseStk : List VM.SavedFrame}
         | cons saved rest =>
           dsimp only [List.cons_append, VM.LoopOut.toStepOut]
           exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+      | stackAddr dst off =>
+        dsimp only [VM.stepSafeAux, VM.LoopOut.toStepOut]
+        have hspEq :
+            P.evalSp pc.toNat ((stkP ++ baseStk).map (·.pc.toNat)) =
+              P.evalSp pc.toNat (stkP.map (·.pc.toNat)) := by
+          simp [Prog.evalSp, evalSpAt, stackLayoutOk, hfsb0]
+        rw [hspEq]
+        exact ⟨rfl, rfl, rfl, rfl, rfl⟩
       | _ => simp [isCallOrRet] at hcr
   exact hAux (P.code.uget pc hsC.hpc) rfl
 
@@ -713,11 +748,67 @@ private theorem avm_dstep_done_is_ret {P : Prog} {d : Descr} {a : AVM.State}
     ∃ rb, d = .ret rb := by
   cases d with
   | ret rb => exact ⟨rb, rfl⟩
-  | br cond? tgt =>
-    cases cond? <;> (dsimp only [AVM.dstep] at hst; repeat (first | split at hst | cases hst))
-  | _ =>
+  | const _ _ | stackAddr _ _ | un _ _ _ | bin _ _ _ _ | binI _ _ _ _ | tern _ _ _ _ _
+  | bin2 _ _ _ _ _ | tern2 _ _ _ _ _ _ | brc _ _ _ _ | brcI _ _ _ _ | incbr _ _ _ | trap =>
+    dsimp only [AVM.dstep] at hst; cases hst
+  | br cond? _ =>
+    cases cond? <;> (dsimp only [AVM.dstep] at hst; cases hst)
+  | binTrap f _ x y =>
     dsimp only [AVM.dstep] at hst
-    repeat (first | split at hst | cases hst)
+    cases h : f (AVM.frameGet a.frame x) (AVM.frameGet a.frame y) <;> rw [h] at hst <;> cases hst
+  | ld bytes isBool _ x mask =>
+    dsimp only [AVM.dstep] at hst
+    cases h : AVM.memLoad a.mem bytes isBool (AVM.frameGet a.frame x) mask <;>
+      rw [h] at hst <;> cases hst
+  | ldx bytes sc _ b i disp mask =>
+    dsimp only [AVM.dstep] at hst
+    cases h : AVM.memLoad a.mem bytes false
+        (AVM.frameGet a.frame b + (AVM.frameGet a.frame i <<< sc) + disp) mask <;>
+      rw [h] at hst <;> cases hst
+  | ldd bytes _ b disp mask =>
+    dsimp only [AVM.dstep] at hst
+    cases h : AVM.memLoad a.mem bytes false (AVM.frameGet a.frame b + disp) mask <;>
+      rw [h] at hst <;> cases hst
+  | brv _ b i _ =>
+    dsimp only [AVM.dstep] at hst
+    cases h : AVM.memLoad a.mem 1 false (AVM.frameGet a.frame b + AVM.frameGet a.frame i) 0xff <;>
+      rw [h] at hst <;> cases hst
+  | st bytes v p =>
+    dsimp only [AVM.dstep] at hst
+    cases h : AVM.memStore a.mem bytes (AVM.frameGet a.frame p) (AVM.frameGet a.frame v) <;>
+      rw [h] at hst <;> cases hst
+  | stx bytes sc v b i disp =>
+    dsimp only [AVM.dstep] at hst
+    cases h : AVM.memStore a.mem bytes
+        (AVM.frameGet a.frame b + (AVM.frameGet a.frame i <<< sc) + disp)
+        (AVM.frameGet a.frame v) <;> rw [h] at hst <;> cases hst
+  | std bytes v b disp =>
+    dsimp only [AVM.dstep] at hst
+    cases h : AVM.memStore a.mem bytes (AVM.frameGet a.frame b + disp) (AVM.frameGet a.frame v) <;>
+      rw [h] at hst <;> cases hst
+  | call fnIdx _ _ =>
+    dsimp only [AVM.dstep] at hst
+    cases h : P.fns[fnIdx.toNat]? <;> rw [h] at hst <;> cases hst
+  | callTable tblIdx idxSlot _ _ arity retCount =>
+    dsimp only [AVM.dstep] at hst
+    by_cases hlt : (AVM.frameGet a.frame idxSlot).toNat < 2 ^ 32
+    · rw [ite_eq_left hlt] at hst
+      cases ht : P.callTables[tblIdx.toNat]? with
+      | none => rw [ht] at hst; cases hst
+      | some tbl =>
+        rw [ht] at hst; dsimp only at hst
+        cases hi : tbl[(AVM.frameGet a.frame idxSlot).toNat]? with
+        | none => rw [hi] at hst; cases hst
+        | some fnIdx =>
+          rw [hi] at hst; dsimp only at hst
+          cases hf : P.fns[fnIdx.toNat]? with
+          | none => rw [hf] at hst; cases hst
+          | some callee =>
+            rw [hf] at hst; dsimp only at hst
+            by_cases hsig : (callee.arity == arity && callee.retCount == retCount) = true
+            · rw [ite_eq_left hsig] at hst; cases hst
+            · rw [ite_eq_right hsig] at hst; cases hst
+    · rw [ite_eq_right hlt] at hst; cases hst
 
 private theorem frame_copySlice_one_eq {src dst : ByteArray} {rb db rc : Slot}
     (hrc : rc = 1) (hsrc : Frame.SliceOk src rb rc) (hdst : Frame.SliceOk dst db rc)
@@ -735,7 +826,7 @@ private theorem instr_sem_ret_eq {ins : Instr} {rb : Slot} (h : ins.sem = .ret r
   cases ins <;> cases h; rfl
 
 private theorem vm_float64_reach_ret_aux {P : Prog} (hwf : Prog.wf P = true)
-    (baseStk : List VM.SavedFrame) :
+    (hfsb0 : P.fnStackBytes = #[]) (baseStk : List VM.SavedFrame) :
     ∀ (k : Nat) (a : AVM.State) (c cPad : VM.State) (n : Nat) (v : UInt64),
       StateRel P a cPad → a.mem = f64EmptyMem →
       PurePrefixRel baseStk c cPad →
@@ -802,7 +893,8 @@ private theorem vm_float64_reach_ret_aux {P : Prog} (hwf : Prog.wf P = true)
         rw [hstkNilA, haRc1] at hst; injection hst with hread _
         simpa [AVM.readSlice, AVM.frameGet, List.getD_eq_getElem?_getD] using hread
       have hrbLt : rb.toNat < fn.numSlots.toNat := by
-        simp only [Instr.wf, decide_eq_true_eq] at hins_wf; omega
+        dsimp only [Instr.wf] at hins_wf
+        simp only [decide_eq_true_eq] at hins_wf; omega
       refine ⟨n, c, rb, Nat.le_refl _, hn, hstkBase, rfl, hcRc1, hsC, h_ugetC, ?_, ?_⟩
       · intro hrb
         have hhiEq : c.hi = cPad.hi := hpre.2.1
@@ -838,7 +930,7 @@ private theorem vm_float64_reach_ret_aux {P : Prog} (hwf : Prog.wf P = true)
           dsimp only [VM.stepSafeAux, VM.execRet] at hstepR
           rcases cPad with ⟨_, _, _, pstk, _⟩
           dsimp only at hnil hstepR; subst hnil; cases hstepR
-        have hstepPre := vm_pure_prefix_step hpre hsC hsP hnotTop
+        have hstepPre := vm_pure_prefix_step hfsb0 hpre hsC hsP hnotTop
         rw [hvmP] at hstepPre
         cases hvmC : VM.stepSafe P c hsC with
         | done _ _ => rw [hvmC] at hstepPre; exact False.elim hstepPre
@@ -887,15 +979,17 @@ private theorem vm_float64_entry_reach_ret {P : Prog} {pp : PackedProg}
   dsimp only
   have hm := (checkPacked_sound hchk).1
   have hs0 : VM.SafeStep P s0 := VM.SafeHalts.safeStep ⟨n, hn⟩
-  have hpcEq : pcByte >>> 3 = s0.pc := hpsr.2.1
+  have hpcEq : pcByte >>> 3 = s0.pc := hpsr.2.2.1
   have hpcLt : (pcByte >>> 3).toNat < P.code.size := by rw [hpcEq]; exact hs0.hpc
   have hf' : ((pcByte >>> 3) * 8).toNat + 8 ≤ pp.words.size := by rw [← hw, ← hpcB]; exact hf
   have hOp' : @pb0 pp.words ((pcByte >>> 3) * 8) hf' = stdKernelOpcode := by
     subst hw; exact (pb0_off_eq hpcB.symm hf' hf).trans hOp
-  obtain ⟨_, _, _, hword⟩ := checkPacked_stdKernel_sound hchk hpcLt hOp'
+  obtain ⟨_, _, _, hword, hnoSp⟩ := checkPacked_stdKernel_sound hchk hpcLt hOp'
   have hkSame : (pfn23 pp.words ((pcByte >>> 3) * 8) hf' (checkMeta_words_lt hm)).toNat = kIdx := by
     subst hw; rw [← pfn23_off_eq hpcB hf hf' (checkMeta_words_lt hm)]; exact hkEq
-  simp only [hkSame] at hword; rw [hdesc] at hword
+  simp only [hkSame] at hword hnoSp
+  have hfsb0 : P.fnStackBytes = #[] := hnoSp.2 op hdesc
+  rw [hdesc] at hword
   obtain ⟨hwf, hcl, hpcEnt, hcanon⟩ := checkStdKernelWord_float64 hword
   have hclP : P.closed = true := by rw [← progClosed_eq_closed P]; exact hcl
   let a := Frame.get hi 0 (float64_slot_lt2_ok h16 0 (by decide)) hhi
@@ -906,7 +1000,7 @@ private theorem vm_float64_entry_reach_ret {P : Prog} {pp : PackedProg}
   have hfnProps : fn.retCount = 1 ∧ 0 < fn.codeLen.toNat ∧
       2 ≤ fn.numSlots.toNat ∧ fn.numSlots.toNat ≤ 11 := f64_fn_props hcanon hfn
   have hpcS0 : s0.pc.toNat = fn.entry.toNat := by rw [← hpcEq, hpcEnt]
-  have hrcS0 : s0.retCount = 1 := by rw [← hpsr.2.2.2.1, hrcB]
+  have hrcS0 : s0.retCount = 1 := by rw [← hpsr.2.2.2.2.1, hrcB]
   have hpad : ∃ (hpadGe : fn.numSlots.toNat * 8 ≤ s0.hi.size),
       Frame.get s0.hi 0 (by unfold Frame.SlotOk; have := hfnProps.2.2.1; change 7 < _; omega)
         hs0.hhi = a ∧
@@ -915,13 +1009,13 @@ private theorem vm_float64_entry_reach_ret {P : Prog} {pp : PackedProg}
     have hu : checkFnEntryUnique P (pp.stdKernels[kIdx]'hk).fnIdx.toNat fn.entry.toNat =
         true := by
       obtain ⟨_, _, _, _, _, _, _, _, hu⟩ := checkFloat64Canon_meta hcanon; exact hu
-    rcases hpsr.2 with ⟨_, _, _, _, _, idx, hidx, hgeI, hltI, _, hag⟩
+    rcases hpsr.2.2 with ⟨_, _, _, _, _, idx, hidx, hgeI, hltI, _, hag⟩
     have hidxEq : idx = (pp.stdKernels[kIdx]'hk).fnIdx.toNat :=
       checkFnEntryUnique_eq hu hidx (by rw [← hpcS0]; exact hgeI) (by rw [← hpcS0]; exact hltI)
     subst idx
     have hoff0 : s0.pc.toNat - fn.entry.toNat = 0 := by omega
     rw [hoff0] at hag
-    have hrow0 := f64_live_args_ok hcanon hfn hpsr.1
+    have hrow0 := f64_live_args_ok hcanon hfn hpsr.2.1
     have hs0Ge : fn.numSlots.toNat * 8 ≤ s0.hi.size := hag.2.1
     have hGet := hag.2.2.2.2.2
     have h0Lt : (0 : Slot).toNat < fn.numSlots.toNat := by
@@ -965,7 +1059,7 @@ private theorem vm_float64_entry_reach_ret {P : Prog} {pp : PackedProg}
       ⟨fn, hfnMem, hfrPad, Nat.le_refl _, by dsimp only; omega, by rw [hfnProps.1]; rfl⟩, trivial⟩
   have hpre0 : PurePrefixRel s0.stk s0 cPad0 :=
     ⟨rfl, rfl, rfl, hrcS0, rfl⟩
-  exact vm_float64_reach_ret_aux hwf s0.stk k _ s0 cPad0 n (op.eval a b) hsrPad rfl hpre0 hn
+  exact vm_float64_reach_ret_aux hwf hfsb0 s0.stk k _ s0 cPad0 n (op.eval a b) hsrPad rfl hpre0 hn
     (hkRun 0)
 
 /-- Zero-cost `Prop` derivation of `CallBank.execRet`'s top-frame safety precondition `hstk` for
@@ -988,7 +1082,7 @@ public theorem float64_hstk {P : Prog} {pp : PackedProg}
   have hpcB := packHaltsByte_pcByte hm hp
   obtain ⟨pc0, n, hpc0, s0, hn, hpsr⟩ := hp
   have hpc0Eq : pcByte >>> 3 = pc0 := by
-    have hpcEq : pc0 = s0.pc := hpsr.2.1
+    have hpcEq : pc0 = s0.pc := hpsr.2.2.1
     rw [hpc0, pack_pcByte_shr3 (pc := pc0) hm
       (by rw [hpcEq]; exact (VM.SafeHalts.safeStep ⟨n, hn⟩).hpc)]
   rw [← hpc0Eq] at hpsr
@@ -997,7 +1091,7 @@ public theorem float64_hstk {P : Prog} {pp : PackedProg}
   have hinsRet : VM.InstrSafe P cRet (.ret rb) := hretOp ▸ hsRet.hins
   have hstkSafe := hinsRet.2
   rw [hstkRet, hrcRet] at hstkSafe
-  rcases hpsr.2 with ⟨_, _, hrcL, _, hstkL, _⟩
+  rcases hpsr.2.2 with ⟨_, _, hrcL, _, hstkL, _⟩
   have hrcS : s0.retCount = 1 := by rw [← hrcL, hrcB]
   revert hstkSafe
   generalize hstS : s0.stk = stkS at hstkL; generalize hstB : bank.toStack = stkB at hstkL
@@ -1051,7 +1145,7 @@ public theorem float64_packStepSpec {P : Prog} {pp : PackedProg}
   simp only [h16, hrcB, ↓reduceDIte, Option.some.injEq] at hbstep
   intro pc0 n s0 hpc0 hn hpsr
   have hpc0Eq : pcByte >>> 3 = pc0 := by
-    have hpcEq : pc0 = s0.pc := hpsr.2.1
+    have hpcEq : pc0 = s0.pc := hpsr.2.2.1
     rw [hpc0, pack_pcByte_shr3 (pc := pc0) hm
       (by rw [hpcEq]; exact (VM.SafeHalts.safeStep ⟨n, hn⟩).hpc)]
   rw [← hpc0Eq] at hpsr
@@ -1070,7 +1164,7 @@ public theorem float64_packStepSpec {P : Prog} {pp : PackedProg}
           i (hi ▸ hsRet.hins)).toStepOut := by intro i hi; subst hi; rfl
     rw [haux (.ret rb) hretOp]; rfl
   have hstkNilIff : bank.toStack = [] ↔ s0.stk = [] := by
-    rcases hpsr.2 with ⟨_, _, _, _, hstkL, _⟩
+    rcases hpsr.2.2 with ⟨_, _, _, _, hstkL, _⟩
     cases h1 : s0.stk <;> cases h2 : bank.toStack <;> rw [h1, h2] at hstkL <;>
       first | (simp; done) | (exfalso; cases hstkL)
   cases hbstk : bank.toStack with
@@ -1082,7 +1176,7 @@ public theorem float64_packStepSpec {P : Prog} {pp : PackedProg}
     have hread1 : Frame.readSlice hi1 0 bank.retCount hres1 hhi1 = [op.eval a b] := by
       have hr := readSlice1_eq h16 hhs.hhi (op.eval a b)
       simpa [hrcB] using hr
-    have hmemEq : mem = s0.mem := hpsr.2.2.1
+    have hmemEq : mem = s0.mem := hpsr.2.2.2.1
     refine ⟨?_, rfl⟩
     rw [hrunRet ⟨n, hn⟩ ⟨m, hnRet⟩]
     have hretDone : VM.stepSafe P ⟨cRet.pc, cRet.hi, cRet.mem, cRet.stk, cRet.retCount⟩
@@ -1174,14 +1268,32 @@ public theorem float64_packStepSpec {P : Prog} {pp : PackedProg}
           Frame.set svB.hi svB.retBase (op.eval a b) hrbB hsB_lt := by
         rw [frame_copySlice_one_eq hrcB _ _ hhi1 hsB_lt,
           Frame.get_set_same hi 0 (op.eval a b) _ hhs.hhi]
+      have hsp1 : BankSpRel P ⟨svB.pc,
+          Frame.set svB.hi svB.retBase (op.eval a b) hrbB hsB_lt, mem, bank'⟩ := by
+        have hf' : ((pcByte >>> 3) * 8).toNat + 8 ≤ pp.words.size := by rw [← hw, ← hpcB]; exact hf
+        have hOp' : @pb0 pp.words ((pcByte >>> 3) * 8) hf' = stdKernelOpcode := by
+          subst hw; exact (pb0_off_eq hpcB.symm hf' hf).trans hOp
+        obtain ⟨_, _, hfnStd, hwordStd, hnoSp⟩ := checkPacked_stdKernel_sound hchk hhs.hpc hOp'
+        have hkSame :
+            (pfn23 pp.words ((pcByte >>> 3) * 8) hf' (checkMeta_words_lt hm)).toNat = kIdx := by
+          subst hw; rw [← pfn23_off_eq hpcB hf hf' (checkMeta_words_lt hm)]; exact hkEq
+        simp only [hkSame] at hfnStd hwordStd hnoSp
+        rw [hdesc] at hwordStd
+        obtain ⟨_, _, hpcEnt, hcanon⟩ := checkStdKernelWord_float64 hwordStd
+        have hfnProps := f64_fn_props hcanon hfnStd
+        have hspRaw := BankSpRel.of_execRet_zeroSb hpsr.1 hfnStd
+          (by rw [hpcEnt]; exact Nat.le_refl _)
+          (by rw [hpcEnt]; have := hfnProps.2.1; omega)
+          hnoSp.1 hhi1 hhs.hbank hres1 hstk hexRet
+        simpa [hhiB_eq] using hspRaw
       have hrel1 : PackStateRel P s1
           ⟨svB.pc,
             Frame.copySlice hi1 0 svB.hi svB.retBase bank.retCount hres1
               (by rw [hbstk] at hstk; exact hstk.2) hhi1 hsB_lt,
             mem, bank'⟩ := by
         rw [hhiB_eq]
-        refine ⟨hpsr.1, ?_⟩
-        rcases hpsr.2 with ⟨_, hmemL, hrcL, _, hstkL, _⟩
+        refine ⟨hsp1, hpsr.2.1, ?_⟩
+        rcases hpsr.2.2 with ⟨_, hmemL, hrcL, _, hstkL, _⟩
         dsimp only at hmemL hrcL hstkL
         rw [hs0Stk, hbstk] at hstkL
         cases hstkL with
@@ -1206,7 +1318,7 @@ public theorem float64_packStepSpec {P : Prog} {pp : PackedProg}
               (h1 : Frame.SlotOk hi' r1) (hsz' : hi'.size < USize.size),
               Frame.get hi' r1 h1 hsz' = Frame.get hi' r2 (hr ▸ h1) hsz' := by
             intro r1 r2 hr _ _ _; subst hr; rfl
-          refine ⟨hpsr.1.row_sz hidx hk1, by rw [hszA]; exact hagL.2.1,
+          refine ⟨hpsr.2.1.row_sz hidx hk1, by rw [hszA]; exact hagL.2.1,
             by rw [hszA]; exact hagL.2.2.1, by rw [hszB]; exact hagL.2.2.2.1,
             by rw [hszB]; exact hagL.2.2.2.2.1, fun s hsLt hlive hokA hokB hltA hltB => ?_⟩
           by_cases hsd : s = svC.retBase

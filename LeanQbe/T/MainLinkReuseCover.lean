@@ -73,56 +73,65 @@ private theorem addCalleeSigs_sub {allowed : List SigEntry} {as bs : List Ty} :
 
 mutual
 private theorem extAux_callees_sub {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}
-    (cs : List SigEntry) (xs : List Sym) :
+    (cs : List SigEntry) (xs : List Sym) (hsa : Bool) :
     (e : Expr (fun _ => Unit) (fun _ => Unit) rs) →
     (∀ g ∈ cs, g ∈ allowed) → e.callsOk allowed exits →
-    ∀ g ∈ (e.extAux cs xs).1, g ∈ allowed
+    ∀ g ∈ (e.extAux cs xs hsa).1, g ∈ allowed
   | .let_ _ k, hcs, hc =>
-    extAux_callees_sub cs xs (k (Tup.units _)) hcs hc
+    extAux_callees_sub cs xs hsa (k (Tup.units _)) hcs hc
+  | .roAddr _ k, hcs, hc =>
+    extAux_callees_sub cs xs hsa (k ()) hcs hc
   | .load _ _ k, hcs, hc =>
-    extAux_callees_sub cs xs (k ()) hcs hc
+    extAux_callees_sub cs xs hsa (k ()) hcs hc
   | .store _ _ k, hcs, hc =>
-    extAux_callees_sub cs xs k hcs hc
-  | .call (as := as) (bs := bs) nm _ k, hcs, ⟨hm, hk⟩ =>
-    extAux_callees_sub (addCalleeSig nm as bs cs) xs (k (Tup.units _))
+    extAux_callees_sub cs xs hsa k hcs hc
+  | .call (as := as) (bs := bs) nm _ k _, hcs, ⟨hm, hk⟩ =>
+    extAux_callees_sub (addCalleeSig nm as bs cs) xs hsa (k (Tup.units _))
       (addCalleeSig_sub hcs hm) hk
   | .callTable (as := as) (bs := bs) tbl _ _ k, hcs, ⟨hm, hk⟩ =>
-    extAux_callees_sub (tbl.targets.foldl (fun acc g => addCalleeSig g as bs acc) cs) xs
+    extAux_callees_sub (tbl.targets.foldl (fun acc g => addCalleeSig g as bs acc) cs) xs hsa
       (k (Tup.units _)) (addCalleeSigs_sub tbl.targets cs hcs hm) hk
+  | .stackalloc _ _ body k, hcs, ⟨hb, hk⟩ => by
+    dsimp only [Expr.extAux]
+    have hb' := extAux_callees_sub cs xs true (body () ()) hcs hb
+    exact extAux_callees_sub ((body () ()).extAux cs xs true).1
+      ((body () ()).extAux cs xs true).2.1 true (k (Tup.units _)) hb' hk
   | .jnz c t e, hcs, ⟨ht, he⟩ => by
     cases c with
     | imm b =>
       dsimp only [Expr.extAux]
       split
-      · exact extAux_callees_sub cs xs t hcs ht
-      · exact extAux_callees_sub cs xs e hcs he
+      · exact extAux_callees_sub cs xs hsa t hcs ht
+      · exact extAux_callees_sub cs xs hsa e hcs he
     | var v =>
       dsimp only [Expr.extAux]
-      have he' := extAux_callees_sub cs xs e hcs he
-      exact extAux_callees_sub (e.extAux cs xs).1 (e.extAux cs xs).2 t he' ht
+      have he' := extAux_callees_sub cs xs hsa e hcs he
+      exact extAux_callees_sub (e.extAux cs xs hsa).1 (e.extAux cs xs hsa).2.1
+        (e.extAux cs xs hsa).2.2 t he' ht
   | .jump _ _, hcs, _ => hcs
   | .ret _, hcs, _ => hcs
   | .exit _ _, hcs, _ => hcs
   | .hlt, hcs, _ => hcs
   | .group b k, hcs, ⟨hb, hk⟩ => by
     dsimp only [Expr.extAux]
-    have hk' := extAux_callees_sub cs xs (k (Tup.units _)) hcs hk
+    have hk' := extAux_callees_sub cs xs hsa (k (Tup.units _)) hcs hk
     exact blocksExtAux_callees_sub
-      ((k (Tup.units _)).extAux cs xs).1 ((k (Tup.units _)).extAux cs xs).2
-      (b (Tup.units _)) hk' hb
+      ((k (Tup.units _)).extAux cs xs hsa).1 ((k (Tup.units _)).extAux cs xs hsa).2.1
+      ((k (Tup.units _)).extAux cs xs hsa).2.2 (b (Tup.units _)) hk' hb
 
 private theorem blocksExtAux_callees_sub {allowed : List SigEntry} {exits : List Sym}
-    {rs : List Ty} (cs : List SigEntry) (xs : List Sym) :
+    {rs : List Ty} (cs : List SigEntry) (xs : List Sym) (hsa : Bool) :
     {sig : List (List Ty)} → (bs : Blocks (fun _ => Unit) (fun _ => Unit) rs sig) →
     (∀ g ∈ cs, g ∈ allowed) → bs.callsOk allowed exits →
-    ∀ g ∈ (bs.extAux cs xs).1, g ∈ allowed
+    ∀ g ∈ (bs.extAux cs xs hsa).1, g ∈ allowed
   | [], .nil, hcs, _ => hcs
   | _ :: _, .cons b bs, hcs, hbs => by
     dsimp only [Blocks.callsOk, Blocks.extAux] at hbs ⊢
-    have hb' := extAux_callees_sub cs xs (b (Tup.units _)) hcs hbs.1
+    have hb' := extAux_callees_sub cs xs hsa (b (Tup.units _)) hcs hbs.1
     exact blocksExtAux_callees_sub
-      (Expr.extAux (b (Tup.units _)) cs xs).1
-      (Expr.extAux (b (Tup.units _)) cs xs).2 bs hb' hbs.2
+      (Expr.extAux (b (Tup.units _)) cs xs hsa).1
+      (Expr.extAux (b (Tup.units _)) cs xs hsa).2.1
+      (Expr.extAux (b (Tup.units _)) cs xs hsa).2.2 bs hb' hbs.2
 end
 
 /-- If `f.callsOk allowed exits`, every callee signature in `f.ext.callees` belongs to
@@ -132,7 +141,7 @@ theorem fn_ext_callees_sub {allowed : List SigEntry} {exits : List Sym} {f : Fn}
     ∀ g ∈ f.ext.callees, g ∈ allowed := by
   intro g hg
   dsimp only [Fn.ext] at hg
-  exact extAux_callees_sub [] [] _ (fun _ h => nomatch h) hc g (List.mem_reverse.mp hg)
+  exact extAux_callees_sub [] [] false _ (fun _ h => nomatch h) hc g (List.mem_reverse.mp hg)
 
 /-- For any well-formed `f` and `cd : List Nat`, every callee in `(Fn.midWith lt cd f).ext.callees`
 lies in `f.rawCalls.map (sigEntryLegal lt)`. -/
@@ -174,12 +183,16 @@ private theorem rawLegalCallsAux_acc (lt : LegalTarget) {rs : List Ty}
     (e : Expr (fun _ => Unit) (fun _ => Unit) rs) →
     ∀ {g}, g ∈ cs → g ∈ Expr.rawLegalCallsAux lt e cs
   | .let_ _ k, _, hg => rawLegalCallsAux_acc lt cs (k (Tup.units _)) hg
+  | .roAddr _ k, _, hg => rawLegalCallsAux_acc lt cs (k ()) hg
   | .load _ _ k, _, hg => rawLegalCallsAux_acc lt cs (k ()) hg
   | .store _ _ k, _, hg => rawLegalCallsAux_acc lt cs k hg
-  | .call (as := as) (bs := bs) nm _ k, _, hg =>
+  | .call (as := as) (bs := bs) nm _ k _, _, hg =>
     rawLegalCallsAux_acc lt _ (k (Tup.units bs)) (addCalleeSig_mem.mpr (Or.inl hg))
   | .callTable (as := as) (bs := bs) tbl _ _ k, _, hg =>
     rawLegalCallsAux_acc lt _ (k (Tup.units bs)) (foldl_addCalleeSig_mem tbl.targets _ hg)
+  | .stackalloc _ _ (ts := ts) body k, _, hg => by
+    dsimp only [Expr.rawLegalCallsAux]
+    exact rawLegalCallsAux_acc lt _ (k (Tup.units ts)) (rawLegalCallsAux_acc lt cs (body () ()) hg)
   | .jnz _ t e, _, hg => by
     dsimp only [Expr.rawLegalCallsAux]
     exact rawLegalCallsAux_acc lt _ t (rawLegalCallsAux_acc lt cs e hg)
@@ -210,11 +223,13 @@ private theorem calleesAux_mem_or (lt : LegalTarget) {rs : List Ty}
       g ∈ cs ∨ sigEntryLegal lt g ∈ Expr.rawLegalCallsAux lt e cs'
   | .let_ _ k, g, hg =>
     calleesAux_mem_or lt cs cs' (k (Tup.units _)) hg
+  | .roAddr _ k, g, hg =>
+    calleesAux_mem_or lt cs cs' (k ()) hg
   | .load _ _ k, g, hg =>
     calleesAux_mem_or lt cs cs' (k ()) hg
   | .store _ _ k, g, hg =>
     calleesAux_mem_or lt cs cs' k hg
-  | .call (as := as) (bs := bs) nm _ k, g, hg => by
+  | .call (as := as) (bs := bs) nm _ k _, g, hg => by
     dsimp only [Expr.calleesAux, addCalleeEntry, Expr.rawLegalCallsAux] at hg ⊢
     rcases calleesAux_mem_or lt _ _ (k (Tup.units bs)) hg with h | h
     · split at h
@@ -230,6 +245,14 @@ private theorem calleesAux_mem_or (lt : LegalTarget) {rs : List Ty}
     · rcases foldl_addCalleeEntry_mem_or lt tbl.targets cs cs' h with h1 | h2
       · exact Or.inl h1
       · exact Or.inr (rawLegalCallsAux_acc lt _ (k (Tup.units bs)) h2)
+    · exact Or.inr h
+  | .stackalloc _ _ (ts := ts) body k, g, hg => by
+    dsimp only [Expr.calleesAux, Expr.rawLegalCallsAux] at hg ⊢
+    rcases calleesAux_mem_or lt _ (Expr.rawLegalCallsAux lt (body () ()) cs')
+        (k (Tup.units ts)) hg with h | h
+    · rcases calleesAux_mem_or lt cs cs' (body () ()) h with h1 | h2
+      · exact Or.inl h1
+      · exact Or.inr (rawLegalCallsAux_acc lt _ (k (Tup.units ts)) h2)
     · exact Or.inr h
   | .jnz _ t e, g, hg => by
     dsimp only [Expr.calleesAux, Expr.rawLegalCallsAux] at hg ⊢

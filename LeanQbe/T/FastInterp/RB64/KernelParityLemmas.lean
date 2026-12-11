@@ -271,7 +271,7 @@ public theorem kernelCheckPackedCompat_float64_exact {P : FastInterp.Prog} {pp :
           FastInterp.AVM.initFrame
             (P.fns[(pp.stdKernels[kIdx]'hk).fnIdx.toNat]'hfn).numSlots.toNat [a, b], 1, m, []⟩ =
         .done [op.eval a b] m := by
-  obtain ⟨hk, _, hfn, hword⟩ := checkPacked_stdKernel_sound h hpc hop
+  obtain ⟨hk, _, hfn, hword, _⟩ := checkPacked_stdKernel_sound h hpc hop
   rw [hdesc hk] at hword
   obtain ⟨hwf, _, hpcEnt, hcanon⟩ := checkStdKernelWord_float64 hword
   obtain ⟨_, k, hkPos, hkRun⟩ := checkFloat64Canon_avm_exact hwf hcanon a b m

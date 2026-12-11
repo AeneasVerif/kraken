@@ -35,6 +35,10 @@ namespace TFlatShiftKit
     (op : Op K ts) (k : TFlat rs) :
     (TFlat.let_ op k).wfCheck G D = (checkArgs G op.args && k.wfCheck (pushTypes ts G) D) := rfl
 
+@[grind =] public theorem wfCheck_roAddr_eq {rs : List Ty} (G : List Ty) (D : List (List Ty))
+    (sym : Sym) (k : TFlat rs) :
+    (TFlat.roAddr sym k).wfCheck G D = k.wfCheck (i64 :: G) D := rfl
+
 @[grind =] public theorem wfCheck_load_eq {rs : List Ty} (G : List Ty) (D : List (List Ty))
     (t : Ty) (a : Arg K i64) (k : TFlat rs) :
     (TFlat.load t a k).wfCheck G D = (checkArg G i64 a && k.wfCheck (t :: G) D) := rfl
@@ -44,15 +48,21 @@ namespace TFlatShiftKit
     (TFlat.store v a k).wfCheck G D =
       (checkArg G u v && checkArg G i64 a && k.wfCheck G D) := rfl
 
-@[grind =] public theorem wfCheck_call_eq {rs as : List Ty} (G : List Ty) (D : List (List Ty))
+@[grind =] public theorem wfCheck_call_eq {rs as : List Ty} {hint : InlineHint}
+    (G : List Ty) (D : List (List Ty))
     (f : Sym) (bs : List Ty) (args : Tup (Arg K) as) (k : TFlat rs) :
-    (TFlat.call f bs args k).wfCheck G D =
+    (TFlat.call f bs (hint := hint) args k).wfCheck G D =
       (checkArgs G args && k.wfCheck (pushTypes bs G) D) := rfl
 
 @[grind =] public theorem wfCheck_callTable_eq {rs as : List Ty} (G : List Ty) (D : List (List Ty))
     (tbl : CallTable) (bs : List Ty) (idx : Arg K i32) (args : Tup (Arg K) as) (k : TFlat rs) :
     (TFlat.callTable tbl bs idx args k).wfCheck G D =
       (checkArg G i32 idx && checkArgs G args && k.wfCheck (pushTypes bs G) D) := rfl
+
+@[grind =] public theorem wfCheck_stackalloc_eq {rs : List Ty} (G : List Ty) (D : List (List Ty))
+    (size align : Nat) (ts : List Ty) (body k : TFlat rs) :
+    (TFlat.stackalloc size align ts body k).wfCheck G D =
+      (body.wfCheck (i64 :: G) [ts] && k.wfCheck (pushTypes ts G) D) := rfl
 
 @[grind =] public theorem wfCheck_jnz_eq {rs : List Ty} (G : List Ty) (D : List (List Ty))
     (c : Arg K .bool) (t e : TFlat rs) :
@@ -77,6 +87,12 @@ namespace TFlatShiftKit
       | some args' => .let_ ⟨op.code, args'⟩ (fun res => denote V L k (pushTup res vs) ls)
       | none => .hlt := rfl
 
+@[grind =] public theorem denote_roAddr_eq (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
+    (sym : Sym) (k : TFlat rs)
+    (vs : List ((t : Ty) × V t)) (ls : List ((ts : List Ty) × L ts)) :
+    denote V L (.roAddr sym k) vs ls =
+      .roAddr sym (fun p => denote V L k (⟨i64, p⟩ :: vs) ls) := rfl
+
 @[grind =] public theorem denote_load_eq (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
     (t : Ty) (a : Arg K i64) (k : TFlat rs)
     (vs : List ((t : Ty) × V t)) (ls : List ((ts : List Ty) × L ts)) :
@@ -94,11 +110,12 @@ namespace TFlatShiftKit
       | _, _ => .hlt := rfl
 
 @[grind =] public theorem denote_call_eq (V : Ty → Type) (L : List Ty → Type) {rs as : List Ty}
-    (f : Sym) (bs : List Ty) (args : Tup (Arg K) as) (k : TFlat rs)
+    {hint : InlineHint} (f : Sym) (bs : List Ty) (args : Tup (Arg K) as) (k : TFlat rs)
     (vs : List ((t : Ty) × V t)) (ls : List ((ts : List Ty) × L ts)) :
-    denote V L (.call f bs args k) vs ls =
+    denote V L (.call f bs (hint := hint) args k) vs ls =
       match denoteArgs vs args with
-      | some args' => .call f args' (fun (res : Tup V bs) => denote V L k (pushTup res vs) ls)
+      | some args' =>
+        .call f (hint := hint) args' (fun (res : Tup V bs) => denote V L k (pushTup res vs) ls)
       | none => .hlt := rfl
 
 @[grind =] public theorem denote_callTable_eq (V : Ty → Type) (L : List Ty → Type) {rs as : List Ty}
@@ -109,6 +126,14 @@ namespace TFlatShiftKit
       | some idx', some args' =>
         .callTable tbl idx' args' (fun (res : Tup V bs) => denote V L k (pushTup res vs) ls)
       | _, _ => .hlt := rfl
+
+@[grind =] public theorem denote_stackalloc_eq (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
+    (size align : Nat) (ts : List Ty) (body k : TFlat rs)
+    (vs : List ((t : Ty) × V t)) (ls : List ((ts : List Ty) × L ts)) :
+    denote V L (.stackalloc size align ts body k) vs ls =
+      .stackalloc size align (ts := ts)
+        (fun p d => denote V L body (⟨i64, p⟩ :: vs) [⟨ts, d⟩])
+        (fun res => denote V L k (pushTup res vs) ls) := rfl
 
 @[grind =] public theorem denote_jnz_eq (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
     (c : Arg K .bool) (t e : TFlat rs)
@@ -361,6 +386,12 @@ public theorem wfCheck_shiftTFlat {rs : List Ty} (GPre GNew GPost : List Ty) (D 
     have hk := wfCheck_shiftTFlat (pushTypes ts GPre) GNew GPost D k
     rw [pushTypes_length] at hk
     rw [pushTypes_append, pushTypes_append, hk]
+  | .roAddr _ k => by
+    unfold shiftTFlat
+    rw [wfCheck_roAddr_eq, wfCheck_roAddr_eq]
+    have hk := wfCheck_shiftTFlat (i64 :: GPre) GNew GPost D k
+    rw [List.cons_append, List.cons_append] at hk
+    exact hk
   | .load t a k => by
     unfold shiftTFlat
     rw [wfCheck_load_eq, wfCheck_load_eq, checkArg_shiftArgAbove]
@@ -371,7 +402,7 @@ public theorem wfCheck_shiftTFlat {rs : List Ty} (GPre GNew GPost : List Ty) (D 
     unfold shiftTFlat
     rw [wfCheck_store_eq, wfCheck_store_eq, checkArg_shiftArgAbove, checkArg_shiftArgAbove,
       wfCheck_shiftTFlat GPre GNew GPost D k]
-  | .call f bs args k => by
+  | .call f bs args k _ => by
     unfold shiftTFlat
     rw [wfCheck_call_eq, wfCheck_call_eq, checkArgs_shiftTupAbove]
     have hk := wfCheck_shiftTFlat (pushTypes bs GPre) GNew GPost D k
@@ -384,6 +415,14 @@ public theorem wfCheck_shiftTFlat {rs : List Ty} (GPre GNew GPost : List Ty) (D 
     have hk := wfCheck_shiftTFlat (pushTypes bs GPre) GNew GPost D k
     rw [pushTypes_length] at hk
     rw [pushTypes_append, pushTypes_append, hk]
+  | .stackalloc size align ts body k => by
+    unfold shiftTFlat
+    rw [wfCheck_stackalloc_eq, wfCheck_stackalloc_eq]
+    have hb := wfCheck_shiftTFlat (i64 :: GPre) GNew GPost [ts] body
+    rw [List.length_cons, List.cons_append, List.cons_append] at hb
+    have hk := wfCheck_shiftTFlat (pushTypes ts GPre) GNew GPost D k
+    rw [pushTypes_length] at hk
+    rw [pushTypes_append, pushTypes_append, hb, hk]
   | .jnz c t e => by
     unfold shiftTFlat
     rw [wfCheck_jnz_eq, wfCheck_jnz_eq, checkArg_shiftArgAbove,
@@ -434,6 +473,13 @@ public theorem denote_shiftTFlat (V : Ty → Type) (L : List Ty → Type) {rs : 
       rw [pushTup_length] at hk
       rw [pushTup_append, pushTup_append]
       exact hk
+  | .roAddr sym k, vsPre, vsNew, vsPost, ls => by
+    unfold shiftTFlat
+    rw [denote_roAddr_eq, denote_roAddr_eq]
+    congr 1; funext p
+    have hk := denote_shiftTFlat V L k (⟨i64, p⟩ :: vsPre) vsNew vsPost ls
+    rw [List.cons_append, List.cons_append] at hk
+    exact hk
   | .load t a k, vsPre, vsNew, vsPost, ls => by
     unfold shiftTFlat
     rw [denote_load_eq, denote_load_eq, denoteArg_shiftArgAbove]
@@ -449,7 +495,7 @@ public theorem denote_shiftTFlat (V : Ty → Type) (L : List Ty → Type) {rs : 
     unfold shiftTFlat
     rw [denote_store_eq, denote_store_eq, denoteArg_shiftArgAbove, denoteArg_shiftArgAbove,
       denote_shiftTFlat V L k vsPre vsNew vsPost ls]
-  | .call f bs args k, vsPre, vsNew, vsPost, ls => by
+  | .call f bs args k _, vsPre, vsNew, vsPost, ls => by
     unfold shiftTFlat
     rw [denote_call_eq, denote_call_eq, denoteArgs_shiftTupAbove]
     cases denoteArgs (vsPre ++ vsPost) args with
@@ -477,6 +523,19 @@ public theorem denote_shiftTFlat (V : Ty → Type) (L : List Ty → Type) {rs : 
         rw [pushTup_length] at hk
         rw [pushTup_append, pushTup_append]
         exact hk
+  | .stackalloc size align ts body k, vsPre, vsNew, vsPost, ls => by
+    unfold shiftTFlat
+    rw [denote_stackalloc_eq, denote_stackalloc_eq]
+    congr 1
+    · funext p d
+      have hb := denote_shiftTFlat V L body (⟨i64, p⟩ :: vsPre) vsNew vsPost [⟨ts, d⟩]
+      rw [List.cons_append, List.cons_append] at hb
+      exact hb
+    · funext res
+      have hk := denote_shiftTFlat V L k (pushTup res vsPre) vsNew vsPost ls
+      rw [pushTup_length] at hk
+      rw [pushTup_append, pushTup_append]
+      exact hk
   | .jnz c t e, vsPre, vsNew, vsPost, ls => by
     unfold shiftTFlat
     rw [denote_jnz_eq, denote_jnz_eq, denoteArg_shiftArgAbove,
@@ -521,18 +580,24 @@ public theorem callsOk_shiftTFlat {allowed : List SigEntry} {exits : List Sym}
   | .let_ (ts := ts) _ k, h => by
     unfold shiftTFlat; simp only [PassFlatKit.callsOkTF_let] at h ⊢
     exact callsOk_shiftTFlat (d + ts.length) n k h
+  | .roAddr _ k, h => by
+    unfold shiftTFlat; simp only [PassFlatKit.callsOkTF_roAddr] at h ⊢
+    exact callsOk_shiftTFlat (d + 1) n k h
   | .load _ _ k, h => by
     unfold shiftTFlat; simp only [PassFlatKit.callsOkTF_load] at h ⊢
     exact callsOk_shiftTFlat (d + 1) n k h
   | .store _ _ k, h => by
     unfold shiftTFlat; simp only [PassFlatKit.callsOkTF_store] at h ⊢
     exact callsOk_shiftTFlat d n k h
-  | .call _ bs _ k, h => by
+  | .call _ bs _ k _, h => by
     unfold shiftTFlat; simp only [PassFlatKit.callsOkTF_call] at h ⊢
     exact ⟨h.1, callsOk_shiftTFlat (d + bs.length) n k h.2⟩
   | .callTable _ bs _ _ k, h => by
     unfold shiftTFlat; simp only [PassFlatKit.callsOkTF_callTable] at h ⊢
     exact ⟨h.1, callsOk_shiftTFlat (d + bs.length) n k h.2⟩
+  | .stackalloc _ _ ts body k, h => by
+    unfold shiftTFlat; simp only [PassFlatKit.callsOkTF_stackalloc] at h ⊢
+    exact ⟨callsOk_shiftTFlat (d + 1) n body h.1, callsOk_shiftTFlat (d + ts.length) n k h.2⟩
   | .jnz _ t e, h => by
     unfold shiftTFlat; simp only [PassFlatKit.callsOkTF_jnz] at h ⊢
     exact ⟨callsOk_shiftTFlat d n t h.1, callsOk_shiftTFlat d n e h.2⟩
@@ -562,17 +627,23 @@ public theorem wfCheck_shiftLabelsTFlat {rs : List Ty} (G : List Ty)
   | .let_ _ k => by
     unfold shiftLabelsTFlat; rw [wfCheck_let_eq, wfCheck_let_eq]
     exact congrArg _ (wfCheck_shiftLabelsTFlat _ DPre DMid DPost k)
+  | .roAddr _ k => by
+    unfold shiftLabelsTFlat; rw [wfCheck_roAddr_eq, wfCheck_roAddr_eq]
+    exact wfCheck_shiftLabelsTFlat _ DPre DMid DPost k
   | .load _ _ k => by
     unfold shiftLabelsTFlat; rw [wfCheck_load_eq, wfCheck_load_eq]
     exact congrArg _ (wfCheck_shiftLabelsTFlat _ DPre DMid DPost k)
   | .store _ _ k => by
     unfold shiftLabelsTFlat; rw [wfCheck_store_eq, wfCheck_store_eq]
     exact congrArg _ (wfCheck_shiftLabelsTFlat _ DPre DMid DPost k)
-  | .call _ _ _ k => by
+  | .call _ _ _ k _ => by
     unfold shiftLabelsTFlat; rw [wfCheck_call_eq, wfCheck_call_eq]
     exact congrArg _ (wfCheck_shiftLabelsTFlat _ DPre DMid DPost k)
   | .callTable _ _ _ _ k => by
     unfold shiftLabelsTFlat; rw [wfCheck_callTable_eq, wfCheck_callTable_eq]
+    exact congrArg _ (wfCheck_shiftLabelsTFlat _ DPre DMid DPost k)
+  | .stackalloc _ _ _ _ k => by
+    unfold shiftLabelsTFlat; rw [wfCheck_stackalloc_eq, wfCheck_stackalloc_eq]
     exact congrArg _ (wfCheck_shiftLabelsTFlat _ DPre DMid DPost k)
   | .jnz _ t e => by
     unfold shiftLabelsTFlat; rw [wfCheck_jnz_eq, wfCheck_jnz_eq,
@@ -621,6 +692,10 @@ public theorem denote_shiftLabelsTFlat (V : Ty → Type) (L : List Ty → Type) 
     | some _ =>
       dsimp only; congr 1; funext res
       exact denote_shiftLabelsTFlat V L k (pushTup res vs) lsPre lsMid lsPost
+  | .roAddr sym k, vs, lsPre, lsMid, lsPost => by
+    unfold shiftLabelsTFlat; rw [denote_roAddr_eq, denote_roAddr_eq]
+    congr 1; funext p
+    exact denote_shiftLabelsTFlat V L k (⟨i64, p⟩ :: vs) lsPre lsMid lsPost
   | .load t a k, vs, lsPre, lsMid, lsPost => by
     unfold shiftLabelsTFlat; rw [denote_load_eq, denote_load_eq]
     cases denoteArg vs a with
@@ -631,7 +706,7 @@ public theorem denote_shiftLabelsTFlat (V : Ty → Type) (L : List Ty → Type) 
   | .store v a k, vs, lsPre, lsMid, lsPost => by
     unfold shiftLabelsTFlat; rw [denote_store_eq, denote_store_eq,
       denote_shiftLabelsTFlat V L k vs lsPre lsMid lsPost]
-  | .call f bs args k, vs, lsPre, lsMid, lsPost => by
+  | .call f bs args k _, vs, lsPre, lsMid, lsPost => by
     unfold shiftLabelsTFlat; rw [denote_call_eq, denote_call_eq]
     cases denoteArgs vs args with
     | none => rfl
@@ -648,6 +723,10 @@ public theorem denote_shiftLabelsTFlat (V : Ty → Type) (L : List Ty → Type) 
       | some _ =>
         dsimp only; congr 1; funext res
         exact denote_shiftLabelsTFlat V L k (pushTup res vs) lsPre lsMid lsPost
+  | .stackalloc _ _ _ _ k, vs, lsPre, lsMid, lsPost => by
+    unfold shiftLabelsTFlat; rw [denote_stackalloc_eq, denote_stackalloc_eq]
+    congr 1; funext res
+    exact denote_shiftLabelsTFlat V L k (pushTup res vs) lsPre lsMid lsPost
   | .jnz c t e, vs, lsPre, lsMid, lsPost => by
     unfold shiftLabelsTFlat; rw [denote_jnz_eq, denote_jnz_eq,
       denote_shiftLabelsTFlat V L t vs lsPre lsMid lsPost,
@@ -696,17 +775,23 @@ public theorem callsOk_shiftLabelsTFlat {allowed : List SigEntry} {exits : List 
   | .let_ _ k, h => by
     unfold shiftLabelsTFlat; simp only [PassFlatKit.callsOkTF_let] at h ⊢
     exact callsOk_shiftLabelsTFlat dl nl k h
+  | .roAddr _ k, h => by
+    unfold shiftLabelsTFlat; simp only [PassFlatKit.callsOkTF_roAddr] at h ⊢
+    exact callsOk_shiftLabelsTFlat dl nl k h
   | .load _ _ k, h => by
     unfold shiftLabelsTFlat; simp only [PassFlatKit.callsOkTF_load] at h ⊢
     exact callsOk_shiftLabelsTFlat dl nl k h
   | .store _ _ k, h => by
     unfold shiftLabelsTFlat; simp only [PassFlatKit.callsOkTF_store] at h ⊢
     exact callsOk_shiftLabelsTFlat dl nl k h
-  | .call _ _ _ k, h => by
+  | .call _ _ _ k _, h => by
     unfold shiftLabelsTFlat; simp only [PassFlatKit.callsOkTF_call] at h ⊢
     exact ⟨h.1, callsOk_shiftLabelsTFlat dl nl k h.2⟩
   | .callTable _ _ _ _ k, h => by
     unfold shiftLabelsTFlat; simp only [PassFlatKit.callsOkTF_callTable] at h ⊢
+    exact ⟨h.1, callsOk_shiftLabelsTFlat dl nl k h.2⟩
+  | .stackalloc _ _ _ _ k, h => by
+    unfold shiftLabelsTFlat; simp only [PassFlatKit.callsOkTF_stackalloc] at h ⊢
     exact ⟨h.1, callsOk_shiftLabelsTFlat dl nl k h.2⟩
   | .jnz _ t e, h => by
     unfold shiftLabelsTFlat; simp only [PassFlatKit.callsOkTF_jnz] at h ⊢

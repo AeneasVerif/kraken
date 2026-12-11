@@ -47,7 +47,7 @@ def noDivRem {rs : List Ty} : TFlat rs → Bool
   | .let_ op k => !isDivRemCode op.code && noDivRem k
   | .load _ _ k => noDivRem k
   | .store _ _ k => noDivRem k
-  | .call _ _ _ k => noDivRem k
+  | .call _ _ _ k _ => noDivRem k
   | .jnz _ t e => noDivRem t && noDivRem e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => true
   | .group bodies k => noDivRemB bodies && noDivRem k

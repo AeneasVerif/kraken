@@ -1003,47 +1003,62 @@ private theorem divConstB_get {V : Ty → Type} {L : List Ty → Type} {rs : Lis
   | _, .cons _ _, _, .here, _ => rfl
   | _, .cons _ _, _, .there i, xs => divConstB_get i xs
 
-/-- Weakest-precondition preservation for `divConst`, proved via `Wf.induct`. -/
-theorem divConst_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem divConst_wp_aux {Γ : Env} {rs : List Ty}
     {G : Ctx (Arg Val) Val} {D : Ctx Cont Cont}
     {e₁ : Expr (Arg Val) Cont rs} {e₂ : Expr Val Cont rs}
     (hwf : Wf G D e₁ e₂) :
-    ∀ m, (∀ p ∈ G, p.2.1.val = p.2.2) → (∀ p ∈ D, p.2.1 = p.2.2) →
+    ∀ {Q : Post rs} {X : XPost} m,
+      (∀ p ∈ G, p.2.1.val = p.2.2) → (∀ p ∈ D, p.2.1 = p.2.2) →
       wp Γ Q X e₂ m → wp Γ Q X (divConst e₁) m := by
   induction hwf using Wf.induct with
   | let_ hop _ ih =>
-    intro m hG hD hw; dsimp only [wp, divConst] at hw ⊢
+    intro Q X m hG hD hw; dsimp only [wp, divConst] at hw ⊢
     exact divConstOp_wp hG hop
       (fun r₁ r₂ hr hkr => ih r₁ r₂ m (ctx_val_append (tup_zip_vals_val r₁ r₂ hr) hG) hD hkr) hw
+  | roAddr _ _ _ => intro _ _ _ _ _ hw; exact False.elim hw
   | load t ha _ ih =>
-    intro m hG hD ⟨v, hv, hk⟩; dsimp only [divConst, wp]; rw [flattenArg_val hG ha]
+    intro Q X m hG hD ⟨v, hv, hk⟩; dsimp only [divConst, wp]; rw [flattenArg_val hG ha]
     exact ⟨v, hv, ih (.var v) v m (ctx_val_cons_var hG v) hD hk⟩
   | store hv ha _ ih =>
-    intro m hG hD ⟨hok, hk⟩; dsimp only [divConst, wp]
+    intro Q X m hG hD ⟨hok, hk⟩; dsimp only [divConst, wp]
     rw [flattenArg_val hG hv, flattenArg_val hG ha]; exact ⟨hok, ih _ hG hD hk⟩
   | call f hargs _ ih =>
-    intro m hG hD ⟨P, E, hΓ, hP, hE⟩; dsimp only [divConst, wp]
+    intro Q X m hG hD ⟨P, E, hΓ, hP, hE⟩; dsimp only [divConst, wp]
     rw [flattenArgs_vals hG hargs]
     exact ⟨P, E, hΓ, fun r m' hr =>
       ih (toArgTup r) r m' (ctx_val_append (toArgTup_zip_val r) hG) hD (hP r m' hr), hE⟩
   | callTable tbl hidx hargs _ ih =>
-    intro m hG hD ⟨f, hf, P, E, hΓ, hP, hE⟩; dsimp only [divConst, wp]
+    intro Q X m hG hD ⟨f, hf, P, E, hΓ, hP, hE⟩; dsimp only [divConst, wp]
     rw [flattenArg_val hG hidx, flattenArgs_vals hG hargs]
     exact ⟨f, hf, P, E, hΓ, fun r m' hr =>
       ih (toArgTup r) r m' (ctx_val_append (toArgTup_zip_val r) hG) hD (hP r m' hr), hE⟩
+  | @stackalloc _ _ size align ts _ _ _ k₂ _ _ ihb ihk =>
+    intro Q X m hG hD ⟨hok, hw⟩
+    dsimp only [divConst, wp]
+    refine ⟨hok, fun p bs hal hlen m_all hm done hdone => ?_⟩
+    have hdone₂ : ∀ res m_out,
+        (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ wp Γ Q X (k₂ res) m') →
+        done res m_out :=
+      fun res m_out ⟨m', hm', hkr⟩ =>
+        hdone res m_out ⟨m', hm',
+          ihk (toArgTup res) res m' (ctx_val_append (toArgTup_zip_val res) hG) hD hkr⟩
+    have hD_done : ∀ q ∈ ([⟨ts, done, done⟩] : Ctx Cont Cont), q.2.1 = q.2.2 := by
+      intro q hq; rcases List.mem_singleton.1 hq with rfl; rfl
+    exact ihb (.var p) p done done m_all (ctx_val_cons_var hG (t := i64) p) hD_done
+      (hw p bs hal hlen m_all hm done hdone₂)
   | jnz hc _ _ iht ihe =>
-    intro m hG hD ⟨ht, he⟩; dsimp only [divConst, wp]; rw [flattenArg_val hG hc]
+    intro Q X m hG hD ⟨ht, he⟩; dsimp only [divConst, wp]; rw [flattenArg_val hG hc]
     exact ⟨fun h => iht m hG hD (ht h), fun h => ihe m hG hD (he h)⟩
   | jump hj hargs =>
-    intro m hG hD hw; dsimp only [divConst, wp] at hw ⊢
+    intro Q X m hG hD hw; dsimp only [divConst, wp] at hw ⊢
     have hj' := hD _ hj; dsimp only at hj'; rw [hj', flattenArgs_vals hG hargs]; exact hw
   | ret hvs =>
-    intro m hG _ hw; dsimp only [divConst, wp] at hw ⊢; rw [flattenArgs_vals hG hvs]; exact hw
+    intro Q X m hG _ hw; dsimp only [divConst, wp] at hw ⊢; rw [flattenArgs_vals hG hvs]; exact hw
   | exit f hargs =>
-    intro m hG _ hw; dsimp only [divConst, wp] at hw ⊢; rw [flattenArgs_vals hG hargs]; exact hw
-  | hlt => intro _ _ _ hw; exact hw
+    intro Q X m hG _ hw; dsimp only [divConst, wp] at hw ⊢; rw [flattenArgs_vals hG hargs]; exact hw
+  | hlt => intro _ _ _ _ _ hw; exact hw
   | group _ _ ihb ihk =>
-    intro m hG hD hw Js hc
+    intro Q X m hG hD hw Js hc
     refine ihk Js Js m hG (tup_zip_self_eq hD Js) (hw Js ?_)
     rw [closed_iff] at hc ⊢
     intro _ i xs m' hb
@@ -1051,6 +1066,15 @@ theorem divConst_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       rw [divConstB_get]
       exact ihb Js Js i (toArgTup xs) xs m'
         (ctx_val_append (toArgTup_zip_val xs) hG) (tup_zip_self_eq hD Js) hb)
+
+/-- Weakest-precondition preservation for `divConst`, proved via `Wf.induct`. -/
+theorem divConst_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {G : Ctx (Arg Val) Val} {D : Ctx Cont Cont}
+    {e₁ : Expr (Arg Val) Cont rs} {e₂ : Expr Val Cont rs}
+    (hwf : Wf G D e₁ e₂) :
+    ∀ m, (∀ p ∈ G, p.2.1.val = p.2.2) → (∀ p ∈ D, p.2.1 = p.2.2) →
+      wp Γ Q X e₂ m → wp Γ Q X (divConst e₁) m :=
+  divConst_wp_aux hwf
 
 /-! ## `divConst` well-formedness preservation (`divConst_wf`) -/
 
@@ -1356,6 +1380,9 @@ theorem divConst_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs
     rcases List.mem_append.1 hp with hp | hp
     · exact mem_zip_argRel hr p hp
     · exact (hG p hp).weaken hsub
+  | roAddr sym _ ih =>
+    intro G hG; exact .roAddr sym fun v₁ v₂ =>
+      ih (.var v₁) (.var v₂) (ctx_argRel_cons_var hG v₁ v₂)
   | load t ha _ ih =>
     intro G hG; exact .load t (ha.flattenArg hG) fun v₁ v₂ =>
       ih (.var v₁) (.var v₂) (ctx_argRel_cons_var hG v₁ v₂)
@@ -1367,6 +1394,12 @@ theorem divConst_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs
   | callTable tbl hidx hargs _ ih =>
     intro G hG; exact .callTable tbl (hidx.flattenArg hG) (TRel.flattenArgs hG hargs) fun xs₁ xs₂ =>
       ih (toArgTup xs₁) (toArgTup xs₂) (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG)
+  | stackalloc size align _ _ ihb ihk =>
+    intro G hG
+    exact .stackalloc size align
+      (fun p₁ p₂ d₁ d₂ => ihb (.var p₁) (.var p₂) d₁ d₂ (ctx_argRel_cons_var hG p₁ p₂))
+      (fun xs₁ xs₂ =>
+        ihk (toArgTup xs₁) (toArgTup xs₂) (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG))
   | jnz hc _ _ iht ihe =>
     intro G hG; exact .jnz (hc.flattenArg hG) (iht hG) (ihe hG)
   | jump hj hargs => intro G hG; exact .jump hj (TRel.flattenArgs hG hargs)

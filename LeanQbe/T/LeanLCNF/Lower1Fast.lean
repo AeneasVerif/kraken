@@ -242,6 +242,10 @@ def lExprToTFlatFast (c : LFlatCtxFast) (rs : List Ty) : LExpr → Except String
   | .let_ op binders k => do
     let args ← toFlatArgsFast c op.sig op.args
     pure (.let_ ⟨op.code, args⟩ (← lExprToTFlatFast (c.pushVars binders) rs k))
+  | .roAddr sym binder k => do
+    if binder.ty == i64 then
+      pure (.roAddr sym (← lExprToTFlatFast (c.pushVar binder) rs k))
+    else throw s!"lExprToTFlat: roAddr binder {binder.id} must have type i64"
   | .load t addr binder k => do
     pure (.load t (← toFlatArgFast c i64 addr) (← lExprToTFlatFast (c.pushVar binder) rs k))
   | .store t val addr k => do
@@ -267,6 +271,14 @@ def lExprToTFlatFast (c : LFlatCtxFast) (rs : List Ty) : LExpr → Except String
     let fidx ← toFlatArgFast c i32 idx
     let fargs ← toFlatArgsFast c as args
     pure (.callTable tbl bs fidx fargs (← lExprToTFlatFast (c.pushVars binders) rs k))
+  | .stackalloc size align ptr doneLbl outs body k => do
+    if ptr.ty == i64 then
+      let ts := outs.map (·.ty)
+      let cBody := ({ (c.pushVar ptr) with ldepth := 0, lbls := .empty }).pushLbl doneLbl ts
+      pure (.stackalloc size align ts
+        (← lExprToTFlatFast cBody rs body)
+        (← lExprToTFlatFast (c.pushVars outs) rs k))
+    else throw s!"lExprToTFlat: stackalloc pointer binder {ptr.id} must have type i64"
 
 /-- `lExprToTFlatFast` over `.group` blocks. -/
 def lBlocksToTBlocksFast (c : LFlatCtxFast) (rs : List Ty) :
@@ -303,16 +315,21 @@ def wfCheckFast {rs : List Ty} (vd : Nat) (vm : NatMap Ty) (Δ : List (List Ty))
   | .let_ (ts := ts) op k =>
     let (vd', vm') := pushTypesTrie ts (vd, vm)
     checkArgsFast vd vm op.args && wfCheckFast vd' vm' Δ k
+  | .roAddr _ k =>
+    wfCheckFast (vd + 1) (vm.insert vd i64) Δ k
   | .load t a k =>
     checkArgFast vd vm i64 a && wfCheckFast (vd + 1) (vm.insert vd t) Δ k
   | .store (t := t) v a k =>
     checkArgFast vd vm t v && checkArgFast vd vm i64 a && wfCheckFast vd vm Δ k
-  | .call _ bs args k =>
+  | .call _ bs args k _ =>
     let (vd', vm') := pushTypesTrie bs (vd, vm)
     checkArgsFast vd vm args && wfCheckFast vd' vm' Δ k
   | .callTable _ bs idx args k =>
     let (vd', vm') := pushTypesTrie bs (vd, vm)
     checkArgFast vd vm i32 idx && checkArgsFast vd vm args && wfCheckFast vd' vm' Δ k
+  | .stackalloc _ _ ts body k =>
+    let (vd', vm') := pushTypesTrie ts (vd, vm)
+    wfCheckFast (vd + 1) (vm.insert vd i64) [ts] body && wfCheckFast vd' vm' Δ k
   | .jnz c t e =>
     checkArgFast vd vm .bool c && wfCheckFast vd vm Δ t && wfCheckFast vd vm Δ e
   | .jump (ts := ts) j args =>
@@ -616,7 +633,7 @@ def lowerModuleFast (m : LcModule) : Except String (List Frontend.C0.TFlatFn) :=
   let strs := dedupStrFast rawLits.1
   let bigNats := dedupNatFast rawLits.2
   let totalGlobals := consts.length + strs.length + bigNats.length
-  if totalGlobals > rtGlobalSlots then throw "LeanLCNF: too many closed constants/literals"
+  if totalGlobals > rtMaxGlobalSlots then throw "LeanLCNF: too many closed constants/literals"
   let paps := papTargetsFast m
   let env := buildFastLEnv m.decls paps consts strs bigNats
   let fns ← m.decls.mapM (lowerDeclFast env)
@@ -664,7 +681,7 @@ def lowerModuleHoFast (m : LcModule) : Except String (List Frontend.C0.TFlatFn) 
   let strs := dedupStrFast rawLits.1
   let bigNats := dedupNatFast rawLits.2
   let totalGlobals := consts.length + strs.length + bigNats.length
-  if totalGlobals > rtGlobalSlots then throw "LeanLCNF: too many closed constants/literals"
+  if totalGlobals > rtMaxGlobalSlots then throw "LeanLCNF: too many closed constants/literals"
   let paps := papTargetsFast m
   let env := buildFastLEnv m.decls paps consts strs bigNats
   let fns ← m.decls.mapM (lowerDeclFast env)
@@ -1028,6 +1045,8 @@ theorem lExprToTFlatFast_eq :
   | fc, c, h, rs, .let_ op binders k => by
     simp only [lExprToTFlatFast, lExprToTFlat, toFlatArgsFast_eq h,
       lExprToTFlatFast_eq (h.pushVars binders) rs k]
+  | fc, c, h, rs, .roAddr sym binder k => by
+    simp only [lExprToTFlatFast, lExprToTFlat, lExprToTFlatFast_eq (h.pushVar binder) rs k]
   | fc, c, h, rs, .load t addr binder k => by
     simp only [lExprToTFlatFast, lExprToTFlat, toFlatArgFast_eq h,
       lExprToTFlatFast_eq (h.pushVar binder) rs k]
@@ -1060,6 +1079,16 @@ theorem lExprToTFlatFast_eq :
   | fc, c, h, rs, .callTable tbl as bs idx args binders k => by
     simp only [lExprToTFlatFast, lExprToTFlat, toFlatArgFast_eq h, toFlatArgsFast_eq h,
       lExprToTFlatFast_eq (h.pushVars binders) rs k]
+  | fc, c, h, rs, .stackalloc size align ptr doneLbl outs body k => by
+    have hClear : LFlatCtxRel
+        { vdepth := (fc.pushVar ptr).vdepth, ldepth := 0,
+          vars := (fc.pushVar ptr).vars, lbls := .empty }
+        { vdepth := (c.pushVar ptr).vdepth, ldepth := 0,
+          vars := (c.pushVar ptr).vars, lbls := [] } :=
+      ⟨(h.pushVar ptr).1, rfl, (h.pushVar ptr).2.2.1, fun _ => rfl⟩
+    have hBody := hClear.pushLbl doneLbl (outs.map (·.ty))
+    simp only [lExprToTFlatFast, lExprToTFlat]
+    rw [lExprToTFlatFast_eq hBody rs body, lExprToTFlatFast_eq (h.pushVars outs) rs k]
 
 theorem lBlocksToTBlocksFast_eq :
     ∀ {fc : LFlatCtxFast} {c : LFlatCtx}, LFlatCtxRel fc c →
@@ -1140,11 +1169,13 @@ theorem wfCheckFast_eq {rs : List Ty} :
     rcases hp : pushTypesTrie ts (vd, vm) with ⟨vd', vm'⟩
     rw [hp] at h'
     simp only [wfCheckFast, TFlat.wfCheck, hp, checkArgsFast_eq h, wfCheckFast_eq h' Δ k]
+  | vd, vm, Γ, h, Δ, .roAddr _ k => by
+    simp only [wfCheckFast, TFlat.wfCheck, wfCheckFast_eq (h.cons i64) Δ k]
   | vd, vm, Γ, h, Δ, .load t a k => by
     simp only [wfCheckFast, TFlat.wfCheck, checkArgFast_eq h, wfCheckFast_eq (h.cons t) Δ k]
   | vd, vm, Γ, h, Δ, .store v a k => by
     simp only [wfCheckFast, TFlat.wfCheck, checkArgFast_eq h, wfCheckFast_eq h Δ k]
-  | vd, vm, Γ, h, Δ, .call _ bs args k => by
+  | vd, vm, Γ, h, Δ, .call _ bs args k _ => by
     have h' := VStackRel.pushTypes bs h
     rcases hp : pushTypesTrie bs (vd, vm) with ⟨vd', vm'⟩
     rw [hp] at h'
@@ -1154,6 +1185,12 @@ theorem wfCheckFast_eq {rs : List Ty} :
     rcases hp : pushTypesTrie bs (vd, vm) with ⟨vd', vm'⟩
     rw [hp] at h'
     simp only [wfCheckFast, TFlat.wfCheck, hp, checkArgFast_eq h, checkArgsFast_eq h,
+      wfCheckFast_eq h' Δ k]
+  | vd, vm, Γ, h, Δ, .stackalloc _ _ ts body k => by
+    have h' := VStackRel.pushTypes ts h
+    rcases hp : pushTypesTrie ts (vd, vm) with ⟨vd', vm'⟩
+    rw [hp] at h'
+    simp only [wfCheckFast, TFlat.wfCheck, hp, wfCheckFast_eq (h.cons i64) [ts] body,
       wfCheckFast_eq h' Δ k]
   | vd, vm, Γ, h, Δ, .jnz c t e => by
     simp only [wfCheckFast, TFlat.wfCheck, checkArgFast_eq h, wfCheckFast_eq h Δ t,

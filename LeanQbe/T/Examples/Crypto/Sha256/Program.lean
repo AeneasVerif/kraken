@@ -283,6 +283,6 @@ def sha256CompressFn : Fn :=
 
 /-- Two-function QBE module containing `sha256_load_k8` and `sha256_compress`. -/
 def sha256Mod : Module :=
-  ⟨[sha256LoadK8Fn, sha256CompressFn], [], []⟩
+  ⟨[sha256LoadK8Fn, sha256CompressFn], [], [], []⟩
 
 end LeanQbe.T.Examples.Crypto.Sha256

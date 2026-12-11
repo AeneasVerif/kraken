@@ -23,6 +23,44 @@ namespace LeanQbe.T
 /-- Global symbol name (function; later data). -/
 abbrev Sym := String
 
+/-- Per-call-site inlining override hint attached to `Expr.call` / `TFlat.call`
+(pure pre-inlining metadata, semantically erased in `wp`, `ObsSem.ct`, and machine backends). -/
+inductive InlineHint where
+  | auto
+  | inline
+  | noinline
+  | alwaysInline
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Kernel-fast structural equality on `InlineHint`. -/
+def InlineHint.beq : InlineHint → InlineHint → Bool
+  | .auto, .auto
+  | .inline, .inline
+  | .noinline, .noinline
+  | .alwaysInline, .alwaysInline => true
+  | _, _ => false
+
+theorem InlineHint.beq_iff_eq {a b : InlineHint} : InlineHint.beq a b = true ↔ a = b := by
+  cases a <;> cases b <;> simp [InlineHint.beq]
+
+/-- Callee-level inlining attribute resolved below call-site `InlineHint` and above the
+target-aware heuristic (`InlineTargetProfile`). -/
+inductive FnInlineAttr where
+  | auto
+  | inline
+  | noinline
+  | alwaysInline
+  | cold
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Symbol-keyed callee inline attribute map (default `.auto` for unlisted functions). -/
+abbrev FnInlineAttrs := List (Sym × FnInlineAttr)
+
+/-- Look up a callee's `FnInlineAttr` in `attrs` (`.auto` if absent). -/
+def lookupFnInlineAttr : FnInlineAttrs → Sym → FnInlineAttr
+  | [], _ => .auto
+  | (k, a) :: rest, f => if k == f then a else lookupFnInlineAttr rest f
+
 /-- Indirect-call jump table: symbol name and ordered list of callee targets. -/
 structure CallTable where
   name    : Sym
@@ -41,15 +79,24 @@ mutual
 inductive Expr (V : Ty → Type) (L : List Ty → Type) (rs : List Ty) : Type
   /-- `(%r₁, …, %rₖ) = op(args)`: bind all operation results at once. -/
   | let_ {ts : List Ty} (op : Op V ts) (k : Tup V ts → Expr V L rs)
+  /-- `%p = roaddr $sym`: materialize the 64-bit address of read-only data symbol `sym`. -/
+  | roAddr (sym : Sym) (k : V i64 → Expr V L rs)
   /-- `%x = load t, a` -/
   | load (t : Ty) (a : Arg V i64) (k : V t → Expr V L rs)
   /-- `store t v, a` -/
   | store {t : Ty} (v : Arg V t) (a : Arg V i64) (k : Expr V L rs)
   /-- `(%r₁, …, %rₖ) = call $f(args)` -/
   | call (f : Sym) {as bs : List Ty} (args : Tup (Arg V) as) (k : Tup V bs → Expr V L rs)
+      (hint : InlineHint := .auto)
   /-- `(%r₁, …, %rₖ) = call_table $tbl[%idx](args)` -/
   | callTable (tbl : CallTable) {as bs : List Ty}
       (idx : Arg V i32) (args : Tup (Arg V) as) (k : Tup V bs → Expr V L rs)
+  /-- Lexically scoped static stack allocation (`D5` continuation-label form): allocates `size`
+  bytes aligned to `align` (`align ∣ 16`) for `body`, binding pointer `p : V i64` and normal
+  continuation label `done : L ts`. Reclaims `[p, p + size)` on `.jump done`, `.ret`, and `.exit`.
+  `Wf` isolates `body` to `D = [⟨ts, d₁, d₂⟩]`. Keeps `rs` as a uniform parameter. -/
+  | stackalloc (size align : Nat) {ts : List Ty}
+      (body : V i64 → L ts → Expr V L rs) (k : Tup V ts → Expr V L rs)
   /-- `jnz c, t, e` -/
   | jnz (c : Arg V .bool) (t e : Expr V L rs)
   /-- `jump j(args)` -/
@@ -70,6 +117,23 @@ inductive Blocks (V : Ty → Type) (L : List Ty → Type) (rs : List Ty) : List 
   | cons {ts : List Ty} {sig : List (List Ty)} (b : Tup V ts → Expr V L rs)
       (bs : Blocks V L rs sig) : Blocks V L rs (ts :: sig)
 end
+
+/-- Valid static stack allocation parameters: `align ∈ {1, 2, 4, 8, 16}` (`align ∣ 16`) and
+`size < 2^31` (fits signed 32-bit displacement arithmetic). -/
+def StackAllocOk (size align : Nat) : Prop :=
+  0 < align ∧ align ∣ 16 ∧ size < 2 ^ 31
+
+/-- Decidable boolean check for `StackAllocOk`. -/
+def checkStackAllocOk (size align : Nat) : Bool :=
+  Nat.blt 0 align && Nat.beq (16 % align) 0 && Nat.blt size 0x80000000
+
+/-- Modular 64-bit pointer alignment predicate. -/
+def aligned (p : BitVec 64) (align : Nat) : Prop :=
+  p.toNat % align = 0
+
+/-- Round `n` up to the next multiple of `align` (returns `n` when `align = 0`). -/
+def stackAlignUp (n align : Nat) : Nat :=
+  if align == 0 then n else ((n + align - 1) / align) * align
 
 /-- A closed function body taking `as` and returning `rs`. -/
 abbrev Func (as rs : List Ty) : Type 1 :=

@@ -32,12 +32,14 @@ private theorem denote_miss_const {rs : List Ty} {α : Type} (mJump mLet mJnz : 
   symm
   cases tf with
   | let_ op _ => dsimp only [denote]; cases denoteArgs vs op.args <;> exact hf _ (by simp [htf])
+  | roAddr _ _ => exact hf _ trivial
   | load _ a _ => dsimp only [denote]; cases denoteArg vs a <;> exact hf _ trivial
   | store a₁ a₂ _ =>
     dsimp only [denote]; cases denoteArg vs a₁ <;> cases denoteArg vs a₂ <;> exact hf _ trivial
   | call _ _ args _ => dsimp only [denote]; cases denoteArgs vs args <;> exact hf _ trivial
   | callTable _ _ idx args _ =>
     dsimp only [denote]; cases denoteArg vs idx <;> cases denoteArgs vs args <;> exact hf _ trivial
+  | stackalloc _ _ _ _ _ => exact hf _ trivial
   | jnz c _ _ => dsimp only [denote]; cases denoteArg vs c <;> exact hf _ (by simp [htf])
   | jump j args =>
     dsimp only [denote]; cases lookupL ls _ j <;> cases denoteArgs vs args <;>
@@ -66,12 +68,14 @@ private theorem denote_miss_branch {rs : List Ty} (mJump mLet mJnz : Bool)
   refine ⟨denote VNat LNat tf vs ls, rfl, ?_⟩
   cases tf with
   | let_ op _ => dsimp only [denote]; cases denoteArgs vs op.args <;> simp [htf]
+  | roAddr _ _ => trivial
   | load _ a _ => dsimp only [denote]; cases denoteArg vs a <;> trivial
   | store a₁ a₂ _ =>
     dsimp only [denote]; cases denoteArg vs a₁ <;> cases denoteArg vs a₂ <;> trivial
   | call _ _ args _ => dsimp only [denote]; cases denoteArgs vs args <;> trivial
   | callTable _ _ idx args _ =>
     dsimp only [denote]; cases denoteArg vs idx <;> cases denoteArgs vs args <;> trivial
+  | stackalloc _ _ _ _ _ => trivial
   | jnz c _ _ => dsimp only [denote]; cases denoteArg vs c <;> simp [htf]
   | jump j args =>
     dsimp only [denote]; cases lookupL ls _ j <;> cases denoteArgs vs args <;> simp [htf]
@@ -192,6 +196,12 @@ private theorem exprIpCountFlat_eq {rs : List Ty} :
     have hk := exprIpCountFlat_eq k (CtxTypes.push (Tup.levels ts nv) hΓ) hΔ hwf.2
       (nv + ts.length) nl
     rw [hk]
+  | .roAddr _ k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, nv, nl => by
+    dsimp only [TFlat.wfCheck] at hwf
+    dsimp only [exprIpCountFlat, denote, exprIpCount]
+    have hk := exprIpCountFlat_eq k (CtxTypes.cons (a := i64) (v := (nv : VNat i64)) hΓ) hΔ hwf
+      (nv + 1) nl
+    rw [hk]
   | .load t a k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, nv, nl => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     obtain ⟨a', ha⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1)
@@ -205,7 +215,7 @@ private theorem exprIpCountFlat_eq {rs : List Ty} :
     obtain ⟨a', ha⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1.2)
     dsimp only [exprIpCountFlat, denote]; rw [hv, ha]; dsimp only [exprIpCount]
     rw [exprIpCountFlat_eq k hΓ hΔ hwf.2 nv nl]
-  | .call f bs args k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, nv, nl => by
+  | .call f bs args k _, Γ, Δ, vs, ls, hΓ, hΔ, hwf, nv, nl => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     obtain ⟨args', ha⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.1)
     dsimp only [exprIpCountFlat, denote]; rw [ha]; dsimp only [exprIpCount]
@@ -220,6 +230,17 @@ private theorem exprIpCountFlat_eq {rs : List Ty} :
     have hk := exprIpCountFlat_eq k (CtxTypes.push (Tup.levels bs nv) hΓ) hΔ hwf.2
       (nv + bs.length) nl
     rw [hk]
+  | .stackalloc size align ts body k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, nv, nl => by
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    dsimp only [exprIpCountFlat, denote, exprIpCount]
+    have hb := exprIpCountFlat_eq body (CtxTypes.cons (a := i64) (v := (nv : VNat i64)) hΓ)
+      (CtxTypes.cons (a := ts) (v := (nl : LNat ts)) .nil) hwf.1 (nv + 1) (nl + 1)
+    have hk := exprIpCountFlat_eq k
+      (CtxTypes.push (Tup.levels ts (exprIpCountFlat body (nv + 1) (nl + 1)).1) hΓ) hΔ hwf.2
+      ((exprIpCountFlat body (nv + 1) (nl + 1)).1 + ts.length)
+      (exprIpCountFlat body (nv + 1) (nl + 1)).2.1
+    rw [hb] at hk
+    rw [hb, hk]
   | .jnz c t e, Γ, Δ, vs, ls, hΓ, hΔ, hwf, nv, nl => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     cases c with
@@ -693,6 +714,11 @@ private theorem exprFreeOfVarFlat_eq {I : Isa} (h : I.Hints) (x : Nat) {rs : Lis
     dsimp only [exprFreeOfVarL]
     rw [exprFreeOfVarFlat_eq h x k (CtxTypes.push (Tup.levels ts nv) hΓ) hΔ
       (trieProjMatch_insertVLevels (ts := ts) (nv := nv) hvm) hlm hwf.2 (nv + ts.length) nl]
+  | .roAddr _ k, Γ, Δ, vs, ls, vd, ve, le, hΓ, hΔ, hvm, hlm, hwf, nv, nl => by
+    dsimp only [TFlat.wfCheck] at hwf
+    dsimp only [exprFreeOfVarFlat, denote, exprFreeOfVarL]
+    rw [exprFreeOfVarFlat_eq h x k (CtxTypes.cons (a := i64) (v := (nv : VNat i64)) hΓ) hΔ
+      (hvm.cons i64 (nv : VNat i64)) hlm hwf (nv + 1) nl]
   | .load t a k, Γ, Δ, vs, ls, vd, ve, le, hΓ, hΔ, hvm, hlm, hwf, nv, nl => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [exprFreeOfVarFlat, denote]
@@ -706,7 +732,7 @@ private theorem exprFreeOfVarFlat_eq {I : Isa} (h : I.Hints) (x : Nat) {rs : Lis
     rw [denoteArg_eq_flatArg hΓ hvm v hwf.1.1, denoteArg_eq_flatArg hΓ hvm a hwf.1.2]
     dsimp only [exprFreeOfVarL]
     rw [exprFreeOfVarFlat_eq h x k hΓ hΔ hvm hlm hwf.2 nv nl]
-  | .call (bs := bs) f args k, Γ, Δ, vs, ls, vd, ve, le, hΓ, hΔ, hvm, hlm, hwf, nv, nl => by
+  | .call (bs := bs) f args k _, Γ, Δ, vs, ls, vd, ve, le, hΓ, hΔ, hvm, hlm, hwf, nv, nl => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [exprFreeOfVarFlat, denote]
     rw [denoteArgs_eq_flatArgs hΓ hvm args hwf.1]
@@ -721,6 +747,7 @@ private theorem exprFreeOfVarFlat_eq {I : Isa} (h : I.Hints) (x : Nat) {rs : Lis
     dsimp only [exprFreeOfVarL]
     rw [exprFreeOfVarFlat_eq h x k (CtxTypes.push (Tup.levels bs nv) hΓ) hΔ
       (trieProjMatch_insertVLevels (ts := bs) (nv := nv) hvm) hlm hwf.2 (nv + bs.length) nl]
+  | .stackalloc _ _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => rfl
   | .jnz c t e, Γ, Δ, vs, ls, vd, ve, le, hΓ, hΔ, hvm, hlm, hwf, nv, nl => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [exprFreeOfVarFlat, denote]
@@ -792,8 +819,8 @@ private theorem deferExtraNextFlat_eq {rs : List Ty} (I : Isa) (h : I.Hints) (fn
         intro e he
         cases e with
         | let_ _ _ => cases he
-        | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jnz _ _ _ | jump _ _
-        | ret _ | exit _ _ | hlt | group _ _ =>
+        | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _
+        | stackalloc _ _ _ _ | jnz _ _ _ | jump _ _ | ret _ | exit _ _ | hlt | group _ _ =>
           unfold deferExtraNext; simp only [hgate_f, Bool.false_eq_true, ↓reduceIte]
       refine denote_miss_const true false true (deferExtraNext I h fn nv nl ip st1 op0) false
         (fun e he => hnon e (by cases e <;> first | exact he | trivial)) ?_
@@ -1135,6 +1162,10 @@ private theorem flatUsesYmm_eq {rs : List Ty} :
     obtain ⟨args', ha⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.1)
     dsimp only [flatUsesYmm, denote]; rw [ha]; dsimp only [exprUsesYmm]
     rw [flatUsesYmm_eq k (CtxTypes.push (Tup.units ts) hΓ) hΔ hwf.2]
+  | .roAddr _ k, _, _, _, _, hΓ, hΔ, hwf => by
+    dsimp only [TFlat.wfCheck] at hwf
+    dsimp only [flatUsesYmm, denote, exprUsesYmm]
+    rw [flatUsesYmm_eq k (.cons hΓ) hΔ hwf]
   | .load t a k, _, _, vs, ls, hΓ, hΔ, hwf => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     obtain ⟨a', ha⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1)
@@ -1146,7 +1177,7 @@ private theorem flatUsesYmm_eq {rs : List Ty} :
     obtain ⟨a', ha⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1.2)
     dsimp only [flatUsesYmm, denote]; rw [hv, ha]; dsimp only [exprUsesYmm]
     rw [flatUsesYmm_eq k hΓ hΔ hwf.2]
-  | .call f bs args k, _, _, vs, ls, hΓ, hΔ, hwf => by
+  | .call f bs args k _, _, _, vs, ls, hΓ, hΔ, hwf => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     obtain ⟨args', ha⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.1)
     dsimp only [flatUsesYmm, denote]; rw [ha]; dsimp only [exprUsesYmm]
@@ -1157,6 +1188,14 @@ private theorem flatUsesYmm_eq {rs : List Ty} :
     obtain ⟨args', ha⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.1.2)
     dsimp only [flatUsesYmm, denote]; rw [hi, ha]; dsimp only [exprUsesYmm]
     rw [flatUsesYmm_eq k (CtxTypes.push (Tup.units bs) hΓ) hΔ hwf.2]
+  | .stackalloc _ _ ts body k, Γ, _, vs, _, hΓ, hΔ, hwf => by
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    dsimp only [flatUsesYmm, denote, exprUsesYmm]
+    have hΓb : CtxTypes (i64 :: Γ) (⟨i64, (() : (fun _ => Unit) i64)⟩ :: vs) := .cons hΓ
+    have hΔb : CtxTypes [ts] ([⟨ts, (() : (fun _ => Unit) ts)⟩] :
+        List ((ts' : List Ty) × (fun _ => Unit) ts')) := .cons .nil
+    rw [flatUsesYmm_eq body hΓb hΔb hwf.1,
+      flatUsesYmm_eq k (CtxTypes.push (Tup.units ts) hΓ) hΔ hwf.2]
   | .jnz c t e, _, _, vs, ls, hΓ, hΔ, hwf => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     obtain ⟨c', hc⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1.1)
@@ -1211,11 +1250,12 @@ theorem lowerFlatExpr_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {tables : 
     CtxTypes Γ vs → CtxTypes Δ ls →
     TrieProjMatch (fun _ x => x) vDepth vEnv vs → ListLblMatch lEnv ls →
     tf.wfCheck Γ Δ = true →
-    ∀ nv nl ip st ft fwd fwdTgts,
-      lowerFlatExpr I h E fn tf vDepth vEnv lEnv nv nl ip st ft fwd fwdTgts tables usesYmm =
-        lowerExpr I h E fn (denote VNat LNat tf vs ls) nv nl ip st ft fwd fwdTgts tables usesYmm
+    ∀ nv nl ip st ft fwd fwdTgts spCur,
+      lowerFlatExpr I h E fn tf vDepth vEnv lEnv nv nl ip st ft fwd fwdTgts tables usesYmm spCur =
+        lowerExpr I h E fn (denote VNat LNat tf vs ls) nv nl ip st ft fwd fwdTgts tables
+          usesYmm spCur
   | .let_ (ts := ts) op k, Γ, Δ, vs, ls, vDepth, vEnv, lEnv, hΓ, hΔ, hvm, hlm, hwf,
-      nv, nl, ip, st, ft, fwd, fwdTgts => by
+      nv, nl, ip, st, ft, fwd, fwdTgts, spCur => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [lowerFlatExpr, denote]
     rw [denoteArgs_eq_flatArgs hΓ hvm op.args hwf.1]
@@ -1236,9 +1276,25 @@ theorem lowerFlatExpr_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {tables : 
       | some q =>
         dsimp only
         rw [lowerFlatExpr_eq I h E fn k hΓ' hΔ hvm' hlm hwf.2 (nv + ts.length) nl (ip + 1)
-          q.2 ft fwd fwdTgts]
+          q.2 ft fwd fwdTgts spCur]
+  | .roAddr sym k, Γ, Δ, vs, ls, vDepth, vEnv, lEnv, hΓ, hΔ, hvm, hlm, hwf,
+      nv, nl, ip, st, ft, fwd, fwdTgts, spCur => by
+    dsimp only [TFlat.wfCheck] at hwf
+    dsimp only [lowerFlatExpr, denote, lowerExpr]
+    cases stepPre I h ip st with
+    | none => rfl
+    | some p =>
+      dsimp only
+      have hΓ' := CtxTypes.cons (a := i64) (v := (nv : VNat i64)) hΓ
+      have hvm' := hvm.cons i64 (nv : VNat i64)
+      cases lowerRoAddr I h nv p.2 sym with
+      | none => rfl
+      | some q =>
+        dsimp only
+        rw [lowerFlatExpr_eq I h E fn k hΓ' hΔ hvm' hlm hwf (nv + 1) nl (ip + 1)
+          q.2 ft fwd fwdTgts spCur]
   | .load t a k, Γ, Δ, vs, ls, vDepth, vEnv, lEnv, hΓ, hΔ, hvm, hlm, hwf,
-      nv, nl, ip, st, ft, fwd, fwdTgts => by
+      nv, nl, ip, st, ft, fwd, fwdTgts, spCur => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [lowerFlatExpr, denote]
     rw [denoteArg_eq_flatArg hΓ hvm a hwf.1]
@@ -1255,9 +1311,9 @@ theorem lowerFlatExpr_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {tables : 
       | some q =>
         dsimp only
         rw [lowerFlatExpr_eq I h E fn k hΓ' hΔ hvm' hlm hwf.2 (nv + 1) nl (ip + 1)
-          q.2 ft fwd fwdTgts]
+          q.2 ft fwd fwdTgts spCur]
   | .store (t := t) v a k, Γ, Δ, vs, ls, vDepth, vEnv, lEnv, hΓ, hΔ, hvm, hlm, hwf,
-      nv, nl, ip, st, ft, fwd, fwdTgts => by
+      nv, nl, ip, st, ft, fwd, fwdTgts, spCur => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [lowerFlatExpr, denote]
     rw [denoteArg_eq_flatArg hΓ hvm v hwf.1.1, denoteArg_eq_flatArg hΓ hvm a hwf.1.2]
@@ -1271,9 +1327,10 @@ theorem lowerFlatExpr_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {tables : 
       | none => rfl
       | some q =>
         dsimp only
-        rw [lowerFlatExpr_eq I h E fn k hΓ hΔ hvm hlm hwf.2 nv nl (ip + 1) q.2 ft fwd fwdTgts]
-  | .call f (as := as) bs args k, Γ, Δ, vs, ls, vDepth, vEnv, lEnv, hΓ, hΔ, hvm, hlm, hwf,
-      nv, nl, ip, st, ft, fwd, fwdTgts => by
+        rw [lowerFlatExpr_eq I h E fn k hΓ hΔ hvm hlm hwf.2 nv nl (ip + 1) q.2 ft fwd fwdTgts
+          spCur]
+  | .call f (as := as) bs args k _, Γ, Δ, vs, ls, vDepth, vEnv, lEnv, hΓ, hΔ, hvm, hlm, hwf,
+      nv, nl, ip, st, ft, fwd, fwdTgts, spCur => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [lowerFlatExpr, denote]
     rw [denoteArgs_eq_flatArgs hΓ hvm args hwf.1]
@@ -1302,9 +1359,9 @@ theorem lowerFlatExpr_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {tables : 
               have hΓ' := CtxTypes.push (Tup.levels bs nv) hΓ
               have hvm' := trieProjMatch_insertVLevels (ts := bs) (nv := nv) hvm
               rw [lowerFlatExpr_eq I h E fn k hΓ' hΔ hvm' hlm hwf.2 (nv + bs.length) nl (ip + 1)
-                st4 ft fwd fwdTgts]
+                st4 ft fwd fwdTgts spCur]
   | .callTable tbl (as := as) bs idx args k, Γ, Δ, vs, ls, vDepth, vEnv, lEnv, hΓ, hΔ, hvm, hlm,
-      hwf, nv, nl, ip, st, ft, fwd, fwdTgts => by
+      hwf, nv, nl, ip, st, ft, fwd, fwdTgts, spCur => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [lowerFlatExpr, denote]
     rw [denoteArg_eq_flatArg hΓ hvm idx hwf.1.1, denoteArgs_eq_flatArgs hΓ hvm args hwf.1.2]
@@ -1339,9 +1396,67 @@ theorem lowerFlatExpr_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {tables : 
                 have hΓ' := CtxTypes.push (Tup.levels bs nv) hΓ
                 have hvm' := trieProjMatch_insertVLevels (ts := bs) (nv := nv) hvm
                 rw [lowerFlatExpr_eq I h E fn k hΓ' hΔ hvm' hlm hwf.2 (nv + bs.length) nl (ip + 1)
-                  st4 ft fwd fwdTgts]
+                  st4 ft fwd fwdTgts spCur]
+  | .stackalloc size align ts body k, Γ, Δ, vs, ls, vDepth, vEnv, lEnv, hΓ, hΔ, hvm, hlm,
+      hwf, nv, nl, ip, st, ft, fwd, fwdTgts, spCur => by
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    dsimp only [lowerFlatExpr, denote]
+    unfold lowerExpr
+    dsimp only
+    cases stepPre I h ip st with
+    | none => rfl
+    | some p =>
+      dsimp only
+      cases I.frame.spOff? with
+      | none => rfl
+      | some spOffFn =>
+        dsimp only
+        split; · rfl
+        split; · rfl
+        cases h.dest.find? nv with
+        | none => rfl
+        | some loc =>
+          cases loc with
+          | vec _ | flag _ | slot _ _ => rfl
+          | gpr rd =>
+            dsimp only
+            split; · rfl
+            cases h.entry.find? nl with
+            | none => rfl
+            | some en =>
+              dsimp only
+              split; · rfl
+              have hΓb : CtxTypes (i64 :: Γ) (⟨i64, (nv : VNat i64)⟩ :: vs) := .cons hΓ
+              have hΔb : CtxTypes [ts]
+                  ([⟨ts, (nl : LNat ts)⟩] : List ((ts' : List Ty) × LNat ts')) := .cons .nil
+              have hvmb := hvm.cons i64 (nv : VNat i64)
+              have hlmb := listLblMatch_cons listLblMatch_empty ts nl
+              rw [lowerFlatExpr_eq I h E fn body hΓb hΔb hvmb hlmb hwf.1
+                (nv + 1) (nl + 1) (ip + 1) _ (some nl) .empty .empty
+                (stackAlignUp spCur align + size)]
+              cases lowerExpr I h E fn (denote VNat LNat body (⟨i64, nv⟩ :: vs) [⟨ts, nl⟩])
+                  (nv + 1) (nl + 1) (ip + 1) _ (some nl) .empty .empty tables usesYmm
+                  (stackAlignUp spCur align + size) with
+              | error _ => rfl
+              | ok pb =>
+                rcases pb with ⟨cb, nv1, nl1, ip1⟩
+                dsimp only
+                cases buildEntryBaseZ I h.nslots p.2.vecWidths en.live en.liveZ
+                    { regs := [], slots := .empty, defs := p.2.defs,
+                      vecWidths := p.2.vecWidths } with
+                | none => rfl
+                | some baseSt =>
+                  dsimp only
+                  cases bindBlockParamsZ I h.nslots ts en.ploc en.plocZ nv1 baseSt with
+                  | none => rfl
+                  | some initSt =>
+                    dsimp only
+                    have hΓk := CtxTypes.push (Tup.levels ts nv1) hΓ
+                    have hvmk := trieProjMatch_insertVLevels (ts := ts) (nv := nv1) hvm
+                    rw [lowerFlatExpr_eq I h E fn k hΓk hΔ hvmk hlm hwf.2
+                      (nv1 + ts.length) nl1 ip1 initSt ft fwd fwdTgts spCur]
   | .jnz c t e, Γ, Δ, vs, ls, vDepth, vEnv, lEnv, hΓ, hΔ, hvm, hlm, hwf,
-      nv, nl, ip, st, ft, fwd, fwdTgts => by
+      nv, nl, ip, st, ft, fwd, fwdTgts, spCur => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     cases c with
     | imm b =>
@@ -1353,10 +1468,12 @@ theorem lowerFlatExpr_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {tables : 
         cases b with
         | true =>
           simp only [↓reduceIte]
-          rw [lowerFlatExpr_eq I h E fn t hΓ hΔ hvm hlm hwf.1.2 nv nl (ip + 1) p.2 ft fwd fwdTgts]
+          rw [lowerFlatExpr_eq I h E fn t hΓ hΔ hvm hlm hwf.1.2 nv nl (ip + 1) p.2 ft fwd fwdTgts
+            spCur]
         | false =>
           simp only [Bool.false_eq_true, ↓reduceIte]
-          rw [lowerFlatExpr_eq I h E fn e hΓ hΔ hvm hlm hwf.2 nv nl (ip + 1) p.2 ft fwd fwdTgts]
+          rw [lowerFlatExpr_eq I h E fn e hΓ hΔ hvm hlm hwf.2 nv nl (ip + 1) p.2 ft fwd fwdTgts
+            spCur]
     | var cx =>
       dsimp only [lowerFlatExpr, denote]
       rw [denoteArg_eq_flatArg hΓ hvm (.var cx) hwf.1.1]
@@ -1378,10 +1495,10 @@ theorem lowerFlatExpr_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {tables : 
             cases wantTrue
             · simp only [Bool.false_eq_true, ↓reduceIte]
               rw [lowerCcmpChainFlat_eq I h E fn t hΓ hΔ hvm hlm hwf.1.2 nv (nl + 1) ipRest st0
-                br0 targetJ ipEx0 ft fwd fwdTgts]
+                br0 targetJ ipEx0 ft fwd fwdTgts spCur]
             · simp only [↓reduceIte]
               rw [lowerCcmpChainFlat_eq I h E fn e hΓ hΔ hvm hlm hwf.2 nv (nl + 1) ipRest st0
-                br0 targetJ ipEx0 ft fwd fwdTgts]
+                br0 targetJ ipEx0 ft fwd fwdTgts spCur]
           | none =>
             dsimp only
             rw [jnzIpTFlat_eq hΓ hΔ nv nl ip t e hwf.1.2 hwf.2,
@@ -1394,17 +1511,17 @@ theorem lowerFlatExpr_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {tables : 
               rcases s with ⟨inv, tgt?, br, stBr⟩
               dsimp only
               rw [lowerFlatExpr_eq I h E fn e hΓ hΔ hvm hlm hwf.2 nv (nl + 1) (ip + 1) stBr _
-                fwd fwdTgts]
+                fwd fwdTgts spCur]
               cases lowerExpr I h E fn (denote VNat LNat e vs ls) nv (nl + 1) (ip + 1) stBr _
-                  fwd fwdTgts tables usesYmm with
+                  fwd fwdTgts tables usesYmm spCur with
               | error err => rfl
               | ok pe =>
                 rcases pe with ⟨ce, nv1, nl1, ip1⟩
                 dsimp only
                 rw [lowerFlatExpr_eq I h E fn t hΓ hΔ hvm hlm hwf.1.2 nv1 nl1 ip1 stBr _
-                  fwd fwdTgts]
+                  fwd fwdTgts spCur]
                 cases lowerExpr I h E fn (denote VNat LNat t vs ls) nv1 nl1 ip1 stBr _
-                    fwd fwdTgts tables usesYmm with
+                    fwd fwdTgts tables usesYmm spCur with
                 | error err => rfl
                 | ok pt =>
                   rcases pt with ⟨ct, nv2, nl2, ip2⟩
@@ -1419,42 +1536,44 @@ theorem lowerFlatExpr_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {tables : 
                     rw [finishJnzBranchFlat_eq I fn hΓ hΔ hvm hlm nl tgt? t hwf.1.2 br ce ct
                       nv2 nl2 ip2]
   | .jump j args, Γ, Δ, vs, ls, vDepth, vEnv, lEnv, hΓ, hΔ, hvm, hlm, hwf,
-      nv, nl, ip, st, ft, fwd, fwdTgts => by
+      nv, nl, ip, st, ft, fwd, fwdTgts, _ => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     have hj := checkJump_eq_true_iff.mp hwf.1
     dsimp only [lowerFlatExpr, denote]
     rw [flatLabel_lookupL_eq hΔ hlm hj, denoteArgs_eq_flatArgs hΓ hvm args hwf.2]
     rfl
   | .ret vs', Γ, _, vs, _, vDepth, vEnv, lEnv, hΓ, _, hvm, _, hwf,
-      nv, nl, ip, st, ft, fwd, fwdTgts => by
+      nv, nl, ip, st, ft, fwd, fwdTgts, _ => by
     dsimp only [TFlat.wfCheck] at hwf
     dsimp only [lowerFlatExpr, denote]
     rw [denoteArgs_eq_flatArgs hΓ hvm vs' hwf]
     rfl
   | .exit f args, Γ, _, vs, _, vDepth, vEnv, lEnv, hΓ, _, hvm, _, hwf,
-      nv, nl, ip, st, ft, fwd, fwdTgts => by
+      nv, nl, ip, st, ft, fwd, fwdTgts, _ => by
     dsimp only [TFlat.wfCheck] at hwf
     dsimp only [lowerFlatExpr, denote]
     rw [denoteArgs_eq_flatArgs hΓ hvm args hwf]
     rfl
-  | .hlt, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => rfl
+  | .hlt, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => rfl
   | .group (sig := sig) bodies k, Γ, Δ, vs, ls, vDepth, vEnv, lEnv, hΓ, hΔ, hvm, hlm, hwf,
-      nv, nl, ip, st, ft, fwd, fwdTgts => by
+      nv, nl, ip, st, ft, fwd, fwdTgts, spCur => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     have hΔ' := CtxTypes.push (Tup.levels sig nl) hΔ
     have hlm' := listLblMatch_pushLLevels (sig := sig) (nl := nl) hlm
-    dsimp only [lowerFlatExpr, denote, lowerExpr]
+    dsimp only [lowerFlatExpr, denote]
+    unfold lowerExpr
+    dsimp only
     rw [findGroupFwdsFlat_eq I h st hΓ hΔ hvm hlm bodies k hwf.1 hwf.2 nv nl ip fwd fwdTgts]
     rw [firstNonFwdFlat_eq _ bodies vs (pushTup (Tup.levels sig nl) ls) nl ft]
-    rw [lowerFlatExpr_eq I h E fn k hΓ hΔ' hvm hlm' hwf.2 nv (nl + sig.length) ip st _ _ _]
+    rw [lowerFlatExpr_eq I h E fn k hΓ hΔ' hvm hlm' hwf.2 nv (nl + sig.length) ip st _ _ _ spCur]
     cases lowerExpr I h E fn (denote VNat LNat k vs (pushTup (Tup.levels sig nl) ls))
-        nv (nl + sig.length) ip st _ _ _ tables usesYmm with
+        nv (nl + sig.length) ip st _ _ _ tables usesYmm spCur with
     | error err => rfl
     | ok pk =>
       rcases pk with ⟨ck, nv1, nl1, ip1⟩
       dsimp only
       rw [lowerFlatBlocks_eq I h E fn bodies hΓ hΔ' hvm hlm' hwf.1 nl nv1 nl1 ip1
-        st.defs st.vecWidths ft _ _]
+        st.defs st.vecWidths ft _ _ spCur]
 
 /-- Mutual companion to `lowerFlatExpr_eq` over `TBlocks rs sig`. -/
 theorem lowerFlatBlocks_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {tables : List CallTable}
@@ -1466,14 +1585,14 @@ theorem lowerFlatBlocks_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {tables 
     CtxTypes Γ vs → CtxTypes Δ ls →
     TrieProjMatch (fun _ x => x) vDepth vEnv vs → ListLblMatch lEnv ls →
     tb.wfCheck Γ Δ = true →
-    ∀ lid nv nl ip defs vw ft fwd fwdTgts,
-      lowerFlatBlocks I h E fn tb lid vDepth vEnv lEnv nv nl ip defs vw ft fwd fwdTgts
-          tables usesYmm =
+    ∀ lid nv nl ip defs vw ft fwd fwdTgts spCur,
+      lowerFlatBlocks I h E fn tb lid vDepth vEnv lEnv nv nl ip defs vw ft fwd fwdTgts tables
+          usesYmm spCur =
         lowerBlocks I h E fn (denoteB VNat LNat tb vs ls) lid nv nl ip defs vw ft fwd fwdTgts
-          tables usesYmm
-  | _, .nil, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => rfl
+          tables usesYmm spCur
+  | _, .nil, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => rfl
   | _, .cons (ts := ts) b bs, Γ, Δ, vs, ls, vDepth, vEnv, lEnv, hΓ, hΔ, hvm, hlm, hwf,
-      lid, nv, nl, ip, defs, vw, ft, fwd, fwdTgts => by
+      lid, nv, nl, ip, defs, vw, ft, fwd, fwdTgts, spCur => by
     dsimp only [TBlocks.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [lowerFlatBlocks, denoteB, lowerBlocks]
     cases fwd.find? lid with
@@ -1488,7 +1607,7 @@ theorem lowerFlatBlocks_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {tables 
         split
         · rfl
         · exact lowerFlatBlocks_eq I h E fn bs hΓ hΔ hvm hlm hwf.2
-            (lid + 1) (nv + ts.length) nl (ip + 1) defs vw ft fwd fwdTgts
+            (lid + 1) (nv + ts.length) nl (ip + 1) defs vw ft fwd fwdTgts spCur
     | none =>
       dsimp only
       cases h.entry.find? lid with
@@ -1510,15 +1629,16 @@ theorem lowerFlatBlocks_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {tables 
               have hvm' := trieProjMatch_insertVLevels (ts := ts) (nv := nv) hvm
               rw [firstNonFwdFlat_eq fwd bs vs ls (lid + 1) ft]
               rw [lowerFlatExpr_eq I h E fn b hΓ' hΔ hvm' hlm hwf.1 (nv + ts.length) nl ip
-                initSt (firstNonFwd fwd (denoteB VNat LNat bs vs ls) (lid + 1) ft) fwd fwdTgts]
+                initSt (firstNonFwd fwd (denoteB VNat LNat bs vs ls) (lid + 1) ft) fwd fwdTgts
+                spCur]
               cases lowerExpr I h E fn (denote VNat LNat b (pushTup (Tup.levels ts nv) vs) ls)
-                  (nv + ts.length) nl ip initSt _ fwd fwdTgts tables usesYmm with
+                  (nv + ts.length) nl ip initSt _ fwd fwdTgts tables usesYmm spCur with
               | error err => rfl
               | ok pb =>
                 rcases pb with ⟨cb, nv1, nl1, ip1⟩
                 dsimp only
                 rw [lowerFlatBlocks_eq I h E fn bs hΓ hΔ hvm hlm hwf.2
-                  (lid + 1) nv1 nl1 ip1 defs vw ft fwd fwdTgts]
+                  (lid + 1) nv1 nl1 ip1 defs vw ft fwd fwdTgts spCur]
 
 theorem lowerCcmpChainFlat_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym)
     {tables : List CallTable} {usesYmm : Bool} {rs : List Ty} :
@@ -1528,13 +1648,13 @@ theorem lowerCcmpChainFlat_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym)
     CtxTypes Γ vs → CtxTypes Δ ls →
     TrieProjMatch (fun _ x => x) vDepth vEnv vs → ListLblMatch lEnv ls →
     tf.wfCheck Γ Δ = true →
-    ∀ nv nl ip st brCond targetJ ipExtra ft fwd fwdTgts,
+    ∀ nv nl ip st brCond targetJ ipExtra ft fwd fwdTgts spCur,
       lowerCcmpChainFlat I h E fn tf vDepth vEnv lEnv nv nl ip st brCond targetJ ipExtra ft fwd
-          fwdTgts tables usesYmm =
+          fwdTgts tables usesYmm spCur =
         lowerCcmpChain I h E fn (denote VNat LNat tf vs ls) nv nl ip st brCond targetJ ipExtra
-          ft fwd fwdTgts tables usesYmm
+          ft fwd fwdTgts tables usesYmm spCur
   | .let_ (ts := [.bool]) op k, Γ, Δ, vs, ls, vDepth, vEnv, lEnv, hΓ, hΔ, hvm, hlm, hwf,
-      nv, nl, ip, st, brCond, targetJ, ipExtra, ft, fwd, fwdTgts => by
+      nv, nl, ip, st, brCond, targetJ, ipExtra, ft, fwd, fwdTgts, spCur => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [lowerCcmpChainFlat, denote]
     rw [denoteArgs_eq_flatArgs hΓ hvm op.args hwf.1]
@@ -1552,19 +1672,19 @@ theorem lowerCcmpChainFlat_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym)
         dsimp only [List.length_cons, List.length_nil, Nat.zero_add, insertVLevels,
           Tup.levels, pushTup] at hΓ' hvm'
         exact lowerCcmpJnzFlat_eq I h E fn k hΓ' hΔ hvm' hlm hwf.2 (nv + 1) nl (ip + 1) st
-          brCond targetJ ipExtra ft fwd fwdTgts nv co a b
-  | .let_ (ts := []) .., _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+          brCond targetJ ipExtra ft fwd fwdTgts nv co a b spCur
+  | .let_ (ts := []) .., _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
   | .let_ (ts := .bits _ :: _) .., _, _, _, _, _, _, _, _, _, _, _, _,
-      _, _, _, _, _, _, _, _, _, _
+      _, _, _, _, _, _, _, _, _, _, _
   | .let_ (ts := .float _ :: _) .., _, _, _, _, _, _, _, _, _, _, _, _,
-      _, _, _, _, _, _, _, _, _, _
+      _, _, _, _, _, _, _, _, _, _, _
   | .let_ (ts := .pair _ _ :: _) .., _, _, _, _, _, _, _, _, _, _, _, _,
-      _, _, _, _, _, _, _, _, _, _
+      _, _, _, _, _, _, _, _, _, _, _
   | .let_ (ts := .bool :: _ :: _) .., _, _, _, _, _, _, _, _, _, _, _, _,
-      _, _, _, _, _, _, _, _, _, _ => by
+      _, _, _, _, _, _, _, _, _, _, _ => by
     dsimp only [lowerCcmpChainFlat, lowerCcmpChain, denote]; split <;> rfl
   | .jnz (.var cx) t eArm, Γ, Δ, vs, ls, vDepth, vEnv, lEnv, hΓ, hΔ, hvm, hlm, hwf,
-      nv, nl, ip, st, brCond, targetJ, ipExtra, ft, fwd, fwdTgts => by
+      nv, nl, ip, st, brCond, targetJ, ipExtra, ft, fwd, fwdTgts, spCur => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [lowerCcmpChainFlat, denote]
     rw [denoteArg_eq_flatArg hΓ hvm (.var cx) hwf.1.1]
@@ -1594,7 +1714,7 @@ theorem lowerCcmpChainFlat_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym)
               | true =>
                 simp only [↓reduceIte]
                 rw [lowerCcmpChainFlat_eq I h E fn t hΓ hΔ hvm hlm hwf.1.2 nv (nl + 1) ipRest st1
-                  br1 targetJ (ipExtra + ipEx1) ft fwd fwdTgts]
+                  br1 targetJ (ipExtra + ipEx1) ft fwd fwdTgts spCur]
               | false =>
                 simp only [Bool.false_eq_true, ↓reduceIte]
                 rw [ccmpTailJcc?Flat_eq I h fn nv (nl + 1) ipRest (ipExtra + ipEx1) st1 br1
@@ -1604,7 +1724,7 @@ theorem lowerCcmpChainFlat_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym)
                 | some _ => rfl
                 | none =>
                   rw [lowerFlatExpr_eq I h E fn t hΓ hΔ hvm hlm hwf.1.2 nv (nl + 1) ipRest st1
-                    ft fwd fwdTgts]
+                    ft fwd fwdTgts spCur]
             | true =>
               simp only [↓reduceIte]
               rw [ccmpCanStep?Flat_eq I h nv (nl + 1) ipRest st1 hΓ hΔ hvm hlm eArm hwf.2]
@@ -1613,7 +1733,7 @@ theorem lowerCcmpChainFlat_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym)
               | true =>
                 simp only [↓reduceIte]
                 rw [lowerCcmpChainFlat_eq I h E fn eArm hΓ hΔ hvm hlm hwf.2 nv (nl + 1) ipRest st1
-                  br1 targetJ (ipExtra + ipEx1) ft fwd fwdTgts]
+                  br1 targetJ (ipExtra + ipEx1) ft fwd fwdTgts spCur]
               | false =>
                 simp only [Bool.false_eq_true, ↓reduceIte]
                 rw [ccmpTailJcc?Flat_eq I h fn nv (nl + 1) ipRest (ipExtra + ipEx1) st1 br1
@@ -1623,22 +1743,25 @@ theorem lowerCcmpChainFlat_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym)
                 | some _ => rfl
                 | none =>
                   rw [lowerFlatExpr_eq I h E fn eArm hΓ hΔ hvm hlm hwf.2 nv (nl + 1) ipRest st1
-                    ft fwd fwdTgts]
+                    ft fwd fwdTgts spCur]
         | _ => rfl
-  | .jnz (.imm _) _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => rfl
-  | .load _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
-  | .store _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
-  | .call _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
-  | .callTable _ _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
-  | .jump _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
-  | .ret _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
-  | .exit _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
-  | .hlt, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
-  | .group _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => by
+  | .jnz (.imm _) _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => rfl
+  | .roAddr .., _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+  | .load .., _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+  | .store .., _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+  | .call .., _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+  | .callTable .., _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+  | .stackalloc .., _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+  | .jump .., _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+  | .ret .., _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+  | .exit .., _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+  | .hlt, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+  | .group .., _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => by
     dsimp only [lowerCcmpChainFlat]
-    rename_i nv nl ip st brCond targetJ ipExtra ft fwd fwdTgts
+    rename_i nv nl ip st brCond targetJ ipExtra ft fwd fwdTgts spCur
     flat_miss true, false, false,
-      (lowerCcmpChain I h E fn · nv nl ip st brCond targetJ ipExtra ft fwd fwdTgts tables usesYmm),
+      (lowerCcmpChain I h E fn · nv nl ip st brCond targetJ ipExtra ft fwd fwdTgts tables
+        usesYmm spCur),
       (.error "ccmp: step")
 
 theorem lowerCcmpJnzFlat_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym)
@@ -1650,13 +1773,13 @@ theorem lowerCcmpJnzFlat_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym)
     TrieProjMatch (fun _ x => x) vDepth vEnv vs → ListLblMatch lEnv ls →
     tf.wfCheck Γ Δ = true →
     ∀ nv nl ipJnz st brCond targetJ ipExtra ft fwd fwdTgts reqCx co {w}
-      (a b : Arg VNat (.bits w)),
+      (a b : Arg VNat (.bits w)) spCur,
       lowerCcmpJnzFlat I h E fn tf vDepth vEnv lEnv nv nl ipJnz st brCond targetJ ipExtra ft fwd
-          fwdTgts reqCx co a b tables usesYmm =
+          fwdTgts reqCx co a b tables usesYmm spCur =
         lowerCcmpJnz I h E fn (denote VNat LNat tf vs ls) nv nl ipJnz st brCond targetJ ipExtra
-          ft fwd fwdTgts reqCx co a b tables usesYmm
+          ft fwd fwdTgts reqCx co a b tables usesYmm spCur
   | .jnz (.var cx) t eArm, Γ, Δ, vs, ls, vDepth, vEnv, lEnv, hΓ, hΔ, hvm, hlm, hwf,
-      nv, nl, ipJnz, st, brCond, targetJ, ipExtra, ft, fwd, fwdTgts, reqCx, co, w, a, b => by
+      nv, nl, ipJnz, st, brCond, targetJ, ipExtra, ft, fwd, fwdTgts, reqCx, co, w, a, b, spCur => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [lowerCcmpJnzFlat, denote]
     rw [denoteArg_eq_flatArg hΓ hvm (.var cx) hwf.1.1]
@@ -1680,7 +1803,7 @@ theorem lowerCcmpJnzFlat_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym)
           | true =>
             simp only [↓reduceIte]
             rw [lowerCcmpChainFlat_eq I h E fn t hΓ hΔ hvm hlm hwf.1.2 nv (nl + 1) ipRest st1
-              br1 targetJ (ipExtra + ipEx1) ft fwd fwdTgts]
+              br1 targetJ (ipExtra + ipEx1) ft fwd fwdTgts spCur]
           | false =>
             simp only [Bool.false_eq_true, ↓reduceIte]
             rw [ccmpTailJcc?Flat_eq I h fn nv (nl + 1) ipRest (ipExtra + ipEx1) st1 br1
@@ -1690,7 +1813,7 @@ theorem lowerCcmpJnzFlat_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym)
             | some _ => rfl
             | none =>
               rw [lowerFlatExpr_eq I h E fn t hΓ hΔ hvm hlm hwf.1.2 nv (nl + 1) ipRest st1
-                ft fwd fwdTgts]
+                ft fwd fwdTgts spCur]
         | true =>
           simp only [↓reduceIte]
           rw [ccmpCanStep?Flat_eq I h nv (nl + 1) ipRest st1 hΓ hΔ hvm hlm eArm hwf.2]
@@ -1699,7 +1822,7 @@ theorem lowerCcmpJnzFlat_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym)
           | true =>
             simp only [↓reduceIte]
             rw [lowerCcmpChainFlat_eq I h E fn eArm hΓ hΔ hvm hlm hwf.2 nv (nl + 1) ipRest st1
-              br1 targetJ (ipExtra + ipEx1) ft fwd fwdTgts]
+              br1 targetJ (ipExtra + ipEx1) ft fwd fwdTgts spCur]
           | false =>
             simp only [Bool.false_eq_true, ↓reduceIte]
             rw [ccmpTailJcc?Flat_eq I h fn nv (nl + 1) ipRest (ipExtra + ipEx1) st1 br1
@@ -1709,26 +1832,29 @@ theorem lowerCcmpJnzFlat_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym)
             | some _ => rfl
             | none =>
               rw [lowerFlatExpr_eq I h E fn eArm hΓ hΔ hvm hlm hwf.2 nv (nl + 1) ipRest st1
-                ft fwd fwdTgts]
+                ft fwd fwdTgts spCur]
   | .jnz (.imm _) _ _, _, _, _, _, _, _, _, _, _, _, _, _,
-      _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => rfl
-  | .let_ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
-  | .load _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
-  | .store _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
-  | .call _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
-  | .callTable _ _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-      _, _, _, _, _, _, _, _, _, _, _, _
-  | .jump _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
-  | .ret _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
-  | .exit _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
-  | .hlt, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
-  | .group _ _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-      _, _, _, _, _, _, _, _, _, _, _, _, _, _ => by
+      _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => rfl
+  | .let_ .., _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+  | .roAddr .., _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+  | .load .., _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+  | .store .., _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+  | .call .., _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+  | .callTable .., _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+      _, _, _, _, _, _, _, _, _
+  | .stackalloc .., _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+      _, _, _, _, _, _, _, _, _
+  | .jump .., _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+  | .ret .., _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+  | .exit .., _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+  | .hlt, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+  | .group .., _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+      _, _, _, _, _, _, _, _, _ => by
     dsimp only [lowerCcmpJnzFlat]
-    rename_i nv nl ipJnz st brCond targetJ ipExtra ft fwd fwdTgts reqCx co w a b
+    rename_i nv nl ipJnz st brCond targetJ ipExtra ft fwd fwdTgts reqCx co w a b spCur
     flat_miss true, true, false,
       (lowerCcmpJnz I h E fn · nv nl ipJnz st brCond targetJ ipExtra ft fwd fwdTgts reqCx co a b
-        tables usesYmm),
+        tables usesYmm spCur),
       (.error "ccmp: step")
 end
 
@@ -1756,7 +1882,7 @@ theorem lowerFlatFnTables_eq_lowerFn (I : Isa) (h : I.Hints) (E : Ext) (f : TFla
         (TrieProjMatch.empty (α := Ty) (f := VNat) (β := Nat) (fun _ x => x))
       rw [Nat.zero_add] at hvm
       rw [lowerFlatExpr_eq I h E f.name (tables := tables) (usesYmm := _)
-        f.body hΓ .nil hvm listLblMatch_empty hwf f.as.length 0 0 st0 none .empty .empty]
+        f.body hΓ .nil hvm listLblMatch_empty hwf f.as.length 0 0 st0 none .empty .empty 0]
       rfl
 
 /-- `Rega.lowerFlatFn` produces the exact same machine code (or error) as `Rega.lowerFn f.toFn`

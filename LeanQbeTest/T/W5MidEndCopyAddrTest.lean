@@ -149,7 +149,8 @@ private def outerBaseDispLoop : Func [i64, i32] [i32] := fun _ _ (base, n, ()) =
 
 private def countOuterLets {rs : List Ty} : TFlat rs → Nat
   | .let_ _ k => 1 + countOuterLets k
-  | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k => countOuterLets k
+  | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ | .callTable _ _ _ _ k =>
+      countOuterLets k
   | .jnz _ t e => countOuterLets t + countOuterLets e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group _ k => countOuterLets k
@@ -184,7 +185,8 @@ private def isCmpCode : {sig ts : List Ty} → OpCode sig ts → Bool
 
 private def countCmpOps {rs : List Ty} : TFlat rs → Nat
   | .let_ op k => (if isCmpCode op.code then 1 else 0) + countCmpOps k
-  | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k => countCmpOps k
+  | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ | .callTable _ _ _ _ k =>
+      countCmpOps k
   | .jnz _ t e => countCmpOps t + countCmpOps e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group _ k => countCmpOps k

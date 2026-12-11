@@ -4,16 +4,16 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Frontend.MiniRustSpec.CompileWf
+public import LeanQbe.T.Frontend.MiniRustSpec.Compile
 public import LeanQbe.T.WPLemmas
 
 /-!
 # Memory, Value & Operator Refinement (`MiniRustSpec.CompileSoundOps`)
 
-Establishes the value and memory simulation relations between curated `MiniRustSpec`
+Establishes the value and memory simulation relations between verbatim AeneasBelt `MiniRust`
 (`BasicMem X86_64`) and `LeanQbe.T` (`Kraken.Mem 64`), plus core arithmetic/comparison
 bridge lemmas:
-- **`ValRel` / `ValsRel`**: relates `MiniRustSpec.Value BasicProv` to flat `LeanQbe.T.Val` tuples.
+- **`ValRel` / `ValsRel`**: relates `MiniRust.Value BasicProv` to flat `LeanQbe.T.Val` tuples.
 - **`MemRel` / `AllocRefines` / `AllocsDisjoint` / `HasFreeAddr`**: byte-level refinement
   between `BasicMem X86_64` and `Kraken.Mem 64`.
 - **Arithmetic & Comparison Bridges**: `intToBitVec_bringInBounds`, `canRepresent_bringInBounds`,
@@ -25,7 +25,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Frontend.MiniRustSpec
 
-open Specr
+open Specr MiniRust
 open LeanQbe.T (Arg Tup CmpOp OpCode Expr Env Cont Post XPost vals)
 
 /-- Alias for `LeanQbe.T.Val`. -/
@@ -39,7 +39,7 @@ public abbrev QVal := LeanQbe.T.Val
 def SVal.eval {s : STy} (sv : SVal QVal s) : Tup QVal s.flatTys :=
   vals sv.toTup
 
-/-- Value refinement between `MiniRustSpec.Value BasicProv` and flat `LeanQbe.T.Val` tuple. -/
+/-- Value refinement between `MiniRust.Value BasicProv` and flat `LeanQbe.T.Val` tuple. -/
 def ValRel : (s : STy) → Value BasicProv → Tup QVal s.flatTys → Prop
   | .unit, .Tuple [], () => True
   | .bool, .Bool b, (qb, ()) => qb = b
@@ -136,6 +136,13 @@ theorem canRepresent_bringInBounds (it : IntType) (x : Int)
       · rename_i hlt
         rw [Int.emod_emod]
         simp only [hlt, ↓reduceIte]
+
+theorem bringInBounds_of_canRepresent {it : IntType} {x : Int}
+    (hrep : it.canRepresent x = true) : it.bringInBounds x = x := by
+  unfold IntType.canRepresent SpecInt.inBounds at hrep
+  unfold IntType.bringInBounds
+  rw [Bool.and_eq_true, beq_iff_eq] at hrep
+  exact hrep.2.symm
 
 theorem intToBitVec_add (it : IntType) (a b : Int) :
     intToBitVec it (a + b) = intToBitVec it a + intToBitVec it b := by
@@ -300,57 +307,72 @@ theorem letOp2_wp {Γ : Env} {t u w : QTy} {rs : List QTy} {Q : Post rs} {X : XP
     LeanQbe.T.wp Γ Q X (letOp2 c a b k) m :=
   h
 
-/-- Relational comparison refinement for both signed and unsigned integers. -/
+/-- Relational comparison refinement for both signed and unsigned integers (`rop ≠ .Cmp`). -/
 theorem cmp_relOp_eq {it : IntType}
     (hsz : it.size.raw = 1 ∨ it.size.raw = 2 ∨ it.size.raw = 4 ∨ it.size.raw = 8)
-    (rop : RelOp) {l r : Int}
+    {rop : RelOp} {cop : CmpOp} {b : Bool} {l r : Int}
+    (hcop : relOpToCmpOp? rop it.signed = some cop)
+    (hrel : evalPureRelOp rop l r = some b)
     (hl : it.canRepresent l = true) (hr : it.canRepresent r = true) :
-    CmpOp.evalBits (relOpToCmpOp rop it.signed) (intToBitVec it l) (intToBitVec it r) =
-      evalRelOp rop l r := by
+    CmpOp.evalBits cop (intToBitVec it l) (intToBitVec it r) = b := by
   cases hs : it.signed with
   | Unsigned =>
+      rw [hs] at hcop
       obtain ⟨hll, _, hln⟩ := intToBitVec_toNat_unsigned it l hs hl
       obtain ⟨hrl, _, hrn⟩ := intToBitVec_toNat_unsigned it r hs hr
       have heq : (intToBitVec it l = intToBitVec it r) ↔ (l = r) := by
         constructor
         · intro h; have := congrArg BitVec.toNat h; omega
         · intro h; subst h; rfl
-      cases rop <;> apply Bool.eq_iff_iff.mpr <;>
-        simp [relOpToCmpOp, evalRelOp, CmpOp.evalBits, BitVec.ult, BitVec.ule, hln, hrn, heq] <;>
-        omega
+      cases rop <;> simp only [relOpToCmpOp?, evalPureRelOp, Option.some.injEq] at hcop hrel
+      all_goals
+        cases hcop <;> (
+          cases hrel
+          apply Bool.eq_iff_iff.mpr
+          simp [CmpOp.evalBits, BitVec.ult, BitVec.ule, hln, hrn, heq]
+          try omega)
   | Signed =>
+      rw [hs] at hcop
       have hli := intToBitVec_toInt_signed it l hs hl hsz
       have hri := intToBitVec_toInt_signed it r hs hr hsz
       have heq : (intToBitVec it l = intToBitVec it r) ↔ (l = r) := by
         constructor
         · intro h; rw [← hli, ← hri, h]
         · intro h; subst h; rfl
-      cases rop <;> apply Bool.eq_iff_iff.mpr <;>
-        simp [relOpToCmpOp, evalRelOp, CmpOp.evalBits, BitVec.slt, BitVec.sle, hli, hri, heq] <;>
-        omega
+      cases rop <;> simp only [relOpToCmpOp?, evalPureRelOp, Option.some.injEq] at hcop hrel
+      all_goals
+        cases hcop <;> (
+          cases hrel
+          apply Bool.eq_iff_iff.mpr
+          simp [CmpOp.evalBits, BitVec.slt, BitVec.sle, hli, hri, heq]
+          try omega)
 
-/-- Unsigned 64-bit pointer relational comparison refinement. -/
-theorem cmp_relOp_ptr_eq (rop : RelOp) {l r : Int}
+/-- Unsigned 64-bit pointer relational comparison refinement (`rop ≠ .Cmp`). -/
+theorem cmp_relOp_ptr_eq {rop : RelOp} {cop : CmpOp} {b : Bool} {l r : Int}
+    (hcop : relOpToCmpOp? rop .Unsigned = some cop)
+    (hrel : evalPureRelOp rop l r = some b)
     (hl : SpecInt.inBounds l .Unsigned (Size.fromBytesConst 8) = true)
     (hr : SpecInt.inBounds r .Unsigned (Size.fromBytesConst 8) = true) :
-    CmpOp.evalBits (relOpToCmpOp rop .Unsigned)
-      (BitVec.ofNat 64 l.toNat) (BitVec.ofNat 64 r.toNat) =
-      evalRelOp rop l r := by
-  have hl' := intToBitVec_toNat_unsigned IntType.U64 l rfl hl
-  have hr' := intToBitVec_toNat_unsigned IntType.U64 r rfl hr
+    CmpOp.evalBits cop (BitVec.ofNat 64 l.toNat) (BitVec.ofNat 64 r.toNat) = b := by
+  have hl' := intToBitVec_toNat_unsigned u64IntTy l rfl hl
+  have hr' := intToBitVec_toNat_unsigned u64IntTy r rfl hr
   have hln : (BitVec.ofNat 64 l.toNat).toNat = l.toNat := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by
-      have := hl'.2.1; simp only [IntType.U64, Size.fromBytesConst] at this; omega)]
+      have := hl'.2.1; simp only [Size.fromBytesConst] at this; omega)]
   have hrn : (BitVec.ofNat 64 r.toNat).toNat = r.toNat := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by
-      have := hr'.2.1; simp only [IntType.U64, Size.fromBytesConst] at this; omega)]
+      have := hr'.2.1; simp only [Size.fromBytesConst] at this; omega)]
   have heq : (BitVec.ofNat 64 l.toNat = BitVec.ofNat 64 r.toNat) ↔ (l = r) := by
     constructor
     · intro h; have := congrArg BitVec.toNat h; omega
     · intro h; subst h; rfl
-  cases rop <;> apply Bool.eq_iff_iff.mpr <;>
-    simp [relOpToCmpOp, evalRelOp, CmpOp.evalBits, BitVec.ult, BitVec.ule, hln, hrn, heq] <;>
-    omega
+  cases rop <;> simp only [relOpToCmpOp?, evalPureRelOp, Option.some.injEq] at hcop hrel
+  all_goals
+    cases hcop <;> (
+      cases hrel
+      apply Bool.eq_iff_iff.mpr
+      simp [CmpOp.evalBits, BitVec.ult, BitVec.ule, hln, hrn, heq]
+      try omega)
 
 end
 

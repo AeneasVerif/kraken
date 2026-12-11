@@ -98,7 +98,7 @@ namespace VM
   | .mov d a | .cmpI _ d a _ _ | .zext d a | .sext d a _ _ | .trunc d a _
   | .clz d a _ | .ctz d a _ | .popcnt d a | .bswap d a _ =>
     Frame.SlotOk s.hi d ∧ Frame.SlotOk s.hi a
-  | .movI d _ =>
+  | .movI d _ | .stackAddr d _ =>
     Frame.SlotOk s.hi d
   | .select d c a b =>
     Frame.SlotOk s.hi d ∧ Frame.SlotOk s.hi c ∧ Frame.SlotOk s.hi a ∧ Frame.SlotOk s.hi b

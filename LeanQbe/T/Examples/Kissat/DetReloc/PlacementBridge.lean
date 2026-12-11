@@ -46,6 +46,9 @@ open LeanQbe.T.Examples.Kissat.Proofs.Full
 public theorem kissatModule_opsDet : kissatModule.opsDet = true :=
   Module.opsDet_of_exprOpsDet (fun _ hfn => full_moduleOk.wf_mem hfn) (by t_kernel_rfl)
 
+public instance : ModuleNoStackAlloc kissatModule :=
+  ModuleNoStackAlloc.of_opsDet kissatModule_opsDet
+
 public theorem runEnv_kissat_moduleOk : ModuleOk (runEnv kissatModule) kissatModule :=
   ⟨full_moduleOk.nodup, fun pre fn post hsplit =>
     have ⟨hwf, hcalls, _⟩ := full_moduleOk.fnsOk pre fn post hsplit

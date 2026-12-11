@@ -647,6 +647,22 @@ private def parseInitVal : ParserM InitVal := do
   else
     pure (.expr (← parseExpr))
 
+private def parseLocalArrayDims (name : String) (baseTy : C0Type) : ParserM C0Type := do
+  let mut dims : List (Option Nat) := []
+  while ← matchSym "[" do
+    if ← matchSym "]" then
+      failAt s!"stack array '{name}' requires an explicit positive constant length"
+    let lenExpr ← parseExpr
+    expectSym "]"
+    let csts := (← get).consts
+    let len ← match evalConstIntExpr csts lenExpr with
+      | .ok v =>
+        if v ≤ 0 then failAt s!"stack array '{name}' length must be positive, got {v}"
+        else pure v.toNat
+      | .error e => failAt e
+    dims := dims ++ [some len]
+  pure (dims.foldr (fun d acc => .array acc d) baseTy)
+
 private def parseSimpleAction : ParserM Stmt := do
   if (← peekTok).kind == .sym "(" then
     let voidOpt ← tryBacktrack do
@@ -660,8 +676,11 @@ private def parseSimpleAction : ParserM Stmt := do
     if let some s := voidOpt then
       return s
   if ← isTypeStart then
-    let ty ← parseType
+    let ty0 ← parseType
     let name ← expectIdent
+    if name.startsWith callTableCalleePrefix then
+      failAt s!"reserved identifier prefix '{name}'"
+    let ty ← parseLocalArrayDims name ty0
     pure (.decl ty name (← parseInitVal))
   else if (← peekTok).kind == .sym "++" || (← peekTok).kind == .sym "--" then
     let isInc := (← nextTok).kind == .sym "++"
@@ -705,12 +724,11 @@ private def parseLocalDeclStmts : ParserM (List Stmt) := do
   let mut stmts : List Stmt := []
   let mut more := true
   while more do
-    let ty ← parsePtrStars base
+    let ty0 ← parsePtrStars base
     let name ← expectIdent
     if name.startsWith callTableCalleePrefix then
       failAt s!"reserved identifier prefix '{name}'"
-    if (← peekTok).kind == .sym "[" then
-      failAt s!"stack arrays are not supported in C0 (variable '{name}', got '[')"
+    let ty ← parseLocalArrayDims name ty0
     stmts := stmts ++ [.decl ty name (← parseInitVal)]
     more ← matchSym ","
   pure stmts

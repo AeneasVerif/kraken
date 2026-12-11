@@ -43,10 +43,13 @@ mutual
 /-- Maximum SSA variable depth `nv` reached anywhere inside `tf`, starting from depth `nv`. -/
 def maxSlotsFlat {rs : List Ty} : TFlat rs → Nat → Nat
   | .let_ (ts := ts) _ k, nv => maxSlotsFlat k (nv + ts.length)
+  | .roAddr _ k, nv => maxSlotsFlat k (nv + 1)
   | .load _ _ k, nv => maxSlotsFlat k (nv + 1)
   | .store _ _ k, nv => maxSlotsFlat k nv
-  | .call _ bs _ k, nv => maxSlotsFlat k (nv + bs.length)
+  | .call _ bs _ k _, nv => maxSlotsFlat k (nv + bs.length)
   | .callTable _ bs _ _ k, nv => maxSlotsFlat k (nv + bs.length)
+  | .stackalloc _ _ ts body k, nv =>
+    Nat.max (maxSlotsFlat body (nv + 1)) (maxSlotsFlat k (nv + ts.length))
   | .jnz _ t e, nv => Nat.max (maxSlotsFlat t nv) (maxSlotsFlat e nv)
   | .jump _ _, nv => nv
   | .ret _, nv => nv
@@ -65,10 +68,12 @@ mutual
 /-- Maximum argument tuple arity of any `jump` instruction inside `tf`. -/
 def maxJumpArityFlat {rs : List Ty} : TFlat rs → Nat
   | .let_ _ k => maxJumpArityFlat k
+  | .roAddr _ k => maxJumpArityFlat k
   | .load _ _ k => maxJumpArityFlat k
   | .store _ _ k => maxJumpArityFlat k
-  | .call _ _ _ k => maxJumpArityFlat k
+  | .call _ _ _ k _ => maxJumpArityFlat k
   | .callTable _ _ _ _ k => maxJumpArityFlat k
+  | .stackalloc _ _ _ body k => Nat.max (maxJumpArityFlat body) (maxJumpArityFlat k)
   | .jnz _ t e => Nat.max (maxJumpArityFlat t) (maxJumpArityFlat e)
   | .jump (ts := ts) _ _ => ts.length
   | .ret _ => 0
@@ -102,13 +107,18 @@ theorem le_maxSlotsFlat {rs : List Ty} :
     (tf : TFlat rs) → (nv : Nat) → nv ≤ maxSlotsFlat tf nv
   | .let_ (ts := ts) _ k, nv =>
     Nat.le_trans (Nat.le_add_right nv ts.length) (le_maxSlotsFlat k (nv + ts.length))
+  | .roAddr _ k, nv =>
+    Nat.le_trans (Nat.le_add_right nv 1) (le_maxSlotsFlat k (nv + 1))
   | .load _ _ k, nv =>
     Nat.le_trans (Nat.le_add_right nv 1) (le_maxSlotsFlat k (nv + 1))
   | .store _ _ k, nv => le_maxSlotsFlat k nv
-  | .call _ bs _ k, nv =>
+  | .call _ bs _ k _, nv =>
     Nat.le_trans (Nat.le_add_right nv bs.length) (le_maxSlotsFlat k (nv + bs.length))
   | .callTable _ bs _ _ k, nv =>
     Nat.le_trans (Nat.le_add_right nv bs.length) (le_maxSlotsFlat k (nv + bs.length))
+  | .stackalloc _ _ ts _ k, nv =>
+    Nat.le_trans (Nat.le_trans (Nat.le_add_right nv ts.length)
+      (le_maxSlotsFlat k (nv + ts.length))) (Nat.le_max_right _ _)
   | .jnz _ t _, nv => Nat.le_trans (le_maxSlotsFlat t nv) (Nat.le_max_left _ _)
   | .jump _ _, _ => Nat.le_refl _
   | .ret _, _ => Nat.le_refl _
@@ -143,10 +153,12 @@ mutual
 /-- Symbols directly called inside `tf`. -/
 def flatCallees {rs : List Ty} : TFlat rs → List Sym
   | .let_ _ k => flatCallees k
+  | .roAddr _ k => flatCallees k
   | .load _ _ k => flatCallees k
   | .store _ _ k => flatCallees k
-  | .call g _ _ k => g :: flatCallees k
+  | .call g _ _ k _ => g :: flatCallees k
   | .callTable tbl _ _ _ k => tbl.targets ++ flatCallees k
+  | .stackalloc _ _ _ body k => flatCallees body ++ flatCallees k
   | .jnz _ t e => flatCallees t ++ flatCallees e
   | .jump _ _ => []
   | .ret _ => []
@@ -286,7 +298,7 @@ def checkTFlat (allowed : List SigEntry) {rs : List Ty} : TFlat rs → Bool
     checkRv32Arg t v &&
     checkRv32Arg i64 a &&
     checkTFlat allowed k
-  | .call g (as := as) bs args k =>
+  | .call g (as := as) bs args k _ =>
     decide (as.length ≤ 8) &&
     decide (bs.length ≤ 8) &&
     as.all rv32LegalTy &&
@@ -295,6 +307,8 @@ def checkTFlat (allowed : List SigEntry) {rs : List Ty} : TFlat rs → Bool
     checkRv32Args args &&
     checkTFlat allowed k
   | .callTable .. => false
+  | .roAddr .. => false
+  | .stackalloc .. => false
   | .jnz c t e =>
     checkRv32Arg .bool c &&
     checkTFlat allowed t &&
@@ -445,7 +459,7 @@ def compileTFlat (fnName : Sym) (tmpBase numSlots fb : Nat) {rs : List Ty} :
           compileTFlat fnName tmpBase numSlots fb k nv lblStack nextLbl with
     | some codeStore, some (codeK, nextLbl') => some (codeStore ++ codeK, nextLbl')
     | _, _ => none
-  | .call g bs args k, nv, lblStack, nextLbl =>
+  | .call g bs args k _, nv, lblStack, nextLbl =>
     match emitLoadArgsToRegs (slotOfDepth nv) argRegs args,
           emitStoreRegsToSlots retRegs nv bs.length,
           compileTFlat fnName tmpBase numSlots fb k (nv + bs.length) lblStack nextLbl with
@@ -453,6 +467,8 @@ def compileTFlat (fnName : Sym) (tmpBase numSlots fb : Nat) {rs : List Ty} :
       some (codeArgs ++ [.instr ⟨.JAL .ra (.label g)⟩] ++ codeRets ++ codeK, nextLbl')
     | _, _, _ => none
   | .callTable .., _, _, _ => none
+  | .roAddr .., _, _, _ => none
+  | .stackalloc .., _, _, _ => none
   | .jnz c t e, nv, lblStack, nextLbl =>
     let lblT := mkBlockLabel fnName nextLbl
     match emitLoadArg .t0 .bool c (slotOfDepth nv),
@@ -1102,7 +1118,7 @@ private theorem compileTFlat_instrs_ok {fnName : Sym} {tmpBase numSlots fb : Nat
         rcases List.mem_append.mp hd with h1 | h2
         · exact (isStraightRv32im_emitStoreHeap hs).1 d h1
         · exact compileTFlat_instrs_ok k nv lblStack nextLbl hk d h2
-  | .call g bs args k, nv, lblStack, nextLbl, prog, nextLbl', h => by
+  | .call g bs args k _, nv, lblStack, nextLbl, prog, nextLbl', h => by
     simp only [compileTFlat] at h
     cases ha : emitLoadArgsToRegs (slotOfDepth nv) argRegs args with
     | none => simp [ha] at h
@@ -1124,6 +1140,8 @@ private theorem compileTFlat_instrs_ok {fnName : Sym} {tmpBase numSlots fb : Nat
           · exact (isStraightRv32im_emitStoreRegsToSlots hr).1 d h2
           · exact compileTFlat_instrs_ok k (nv + bs.length) lblStack nextLbl hk d h3
   | .callTable .., _, _, _, _, _, h => by cases h
+  | .roAddr .., _, _, _, _, _, h => by cases h
+  | .stackalloc .., _, _, _, _, _, h => by cases h
   | .jnz c t e, nv, lblStack, nextLbl, prog, nextLbl', h => by
     simp only [compileTFlat] at h
     cases hc : emitLoadArg .t0 .bool c (slotOfDepth nv) with

@@ -42,9 +42,10 @@ theorem memLoadSweep_blockSeed {V : Ty → Type} {L : List Ty → Type} {rs : Li
 theorem MemSumTree.noSeed_eq {rs : List Ty} :
     ∀ (next nl : Nat) (bo : BaseOffMap) (ic : List SymImmEntry) (e : Expr K KL rs),
       (analyzeMem next nl bo ic e).2.2.noSeed = true
-  | _, _, _, _, .let_ _ _ | _, _, _, _, .load _ _ _ | _, _, _, _, .store _ _ _
-  | _, _, _, _, .call _ _ _ | _, _, _, _, .callTable _ _ _ _ | _, _, _, _, .jnz _ _ _
-  | _, _, _, _, .jump _ _
+  | _, _, _, _, .let_ _ _ | _, _, _, _, .roAddr _ _ | _, _, _, _, .load _ _ _
+  | _, _, _, _, .store _ _ _ | _, _, _, _, .call _ _ _ _ | _, _, _, _, .callTable _ _ _ _
+  | _, _, _, _, .stackalloc _ _ _ _
+  | _, _, _, _, .jnz _ _ _ | _, _, _, _, .jump _ _
   | _, _, _, _, .ret _ | _, _, _, _, .exit _ _ | _, _, _, _, .hlt
   | _, _, _, _, .group _ _ => rfl
 def memberIdx : {sig : List (List Ty)} → {ts : List Ty} → Member ts sig → Nat
@@ -163,6 +164,7 @@ theorem analyzeMem_reach_sum {rs : List Ty} :
       SummaryPreserves (analyzeMem next nl bo ic e).1 inv → SummaryPreserves rt.sum inv
   | next, nl, bo, ic, .let_ _ _, inv, lvl, rt, hf, hsp =>
     analyzeMem_reach_sum (next + _) nl _ ic _ inv lvl rt hf hsp
+  | next, nl, bo, ic, .roAddr _ _, inv, lvl, rt, hf, hsp
   | next, nl, bo, ic, .load _ _ _, inv, lvl, rt, hf, hsp =>
     analyzeMem_reach_sum (next + 1) nl bo ic _ inv lvl rt hf hsp
   | next, nl, bo, ic, .store _ _ k, inv, lvl, rt, hf, hsp => by
@@ -171,8 +173,9 @@ theorem analyzeMem_reach_sum {rs : List Ty} :
     obtain ⟨hw, hsp'⟩ := SummaryPreserves.addWrite.1 hsp
     exact SummaryPreserves.addWrite.2
       ⟨hw, analyzeMem_reach_sum next nl bo _ k inv lvl rt' hrt' hsp'⟩
-  | _, _, _, _, .call _ _ _, _, _, _, hf, hsp
-  | _, _, _, _, .callTable _ _ _ _, _, _, _, hf, hsp => by
+  | _, _, _, _, .call _ _ _ _, _, _, _, hf, hsp
+  | _, _, _, _, .callTable _ _ _ _, _, _, _, hf, hsp
+  | _, _, _, _, .stackalloc _ _ _ _, _, _, _, hf, hsp => by
     dsimp only [analyzeMem] at hf hsp; rw [trieMap_find?] at hf
     rcases Option.map_eq_some_iff.1 hf with ⟨_, _, rfl⟩; exact fun e he => False.elim (hsp e he)
   | next, nl, bo, ic, .jnz _ t e, inv, lvl, rt, hf, hsp => by
@@ -716,14 +719,13 @@ private theorem memLoad_wp_group {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
     · rw [inPre p hp]; exact InvMemGood.of_cache (hcM.filterSummary _)
     · rw [hPre_lt p hp]; exact hInvM p hp (reachOutNe p hp hf)
 
-/-- Weakest-precondition preservation for `memLoadSweep`, proved via `Wf.induct`. -/
-public theorem memLoad_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem memLoad_wp_aux {Γ : Env} {rs : List Ty}
     {G : Ctx (MVal Val) Val} {D : Ctx Cont LCont}
     {e₁ : Expr (MVal Val) Cont rs} {eL : Expr Val LCont rs} (hwf : Wf G D e₁ eL) :
-    MemLoadWPHyp Γ Q X G D e₁ eL := by
+    ∀ {Q : Post rs} {X : XPost}, MemLoadWPHyp Γ Q X G D e₁ eL := by
   induction hwf using Wf.induct with
   | @let_ G D ts op₁ opL k₁ kL hop _ ih =>
-    intro Gk Dk G₂ D₂ next nl ρ baseOff baseOffK immCache cache preInvOf immInvOf frame ek e₂
+    intro Q X Gk Dk G₂ D₂ next nl ρ baseOff baseOffK immCache cache preInvOf immInvOf frame ek e₂
       hwk hw2 hGk hG hG2 hD2 hKL hDn hbo hboK hfrK hfrSP hInvK hD m hc himm hfrM hInvM hw
     rcases hwk.rhs_let with ⟨opk, kk, rfl, hopk, hkk⟩
     rcases hw2.rhs_let with ⟨op₂, k₂, rfl, hop2, hkk2⟩
@@ -744,7 +746,7 @@ public theorem memLoad_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
         (fun p hp hf => ⟨(hInvK p hp hf).1.upd_fupdTup xs, (hInvK p hp hf).2.upd_fupdTup xs⟩)
         hD m (hc.upd_fupdTup xs) (himm.upd_fupdTup xs) hfrM hInvM hk2
   | @load G D t a₁ aL k₁ kL ha _ ih =>
-    intro Gk Dk G₂ D₂ next nl ρ baseOff baseOffK immCache cache preInvOf immInvOf frame ek e₂
+    intro Q X Gk Dk G₂ D₂ next nl ρ baseOff baseOffK immCache cache preInvOf immInvOf frame ek e₂
       hwk hw2 hGk hG hG2 hD2 hKL hDn hbo hboK hfrK hfrSP hInvK hD m hc himm hfrM hInvM hw
     rcases hwk.rhs_load with ⟨ak, kk, rfl, _, hkk⟩
     rcases hw2.rhs_load with ⟨a₂, k₂, rfl, ha2, hkk2⟩
@@ -772,7 +774,7 @@ public theorem memLoad_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
         (hfrK.upd_one v) hfrSP updK hD m (hc.cons_load hakflt (by rw [haddr]; exact hv))
         (himm.upd_one v) hfrM hInvM hk⟩
   | @store G D t v₁ vL a₁ aL k₁ kL hv ha _ ih =>
-    intro Gk Dk G₂ D₂ next nl ρ baseOff baseOffK immCache cache preInvOf immInvOf frame ek e₂
+    intro Q X Gk Dk G₂ D₂ next nl ρ baseOff baseOffK immCache cache preInvOf immInvOf frame ek e₂
       hwk hw2 hGk hG hG2 hD2 hKL hDn hbo hboK hfrK hfrSP hInvK hD m hc himm hfrM hInvM hw
     rcases hwk.rhs_store with ⟨vk, ak, kk, rfl, hvk, hak, hkk⟩
     rcases hw2.rhs_store with ⟨v₂, a₂, k₂, rfl, hv2, ha2, hkk2⟩
@@ -811,8 +813,8 @@ public theorem memLoad_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       exact hc.store_push hakflt (hv.mkey_lt hG) ((hv.mkey_ev hG).trans (hv.mout_val hG).symm)
         (hv.mout_val hG) (hv.mout_val hG ▸ hv.mlow_good hG) haddr hbytes
     · exact hc.store_filter _ t aL.val vL.val haddr
-  | @call G D f as bs args₁ argsL k₁ kL hargs _ ih =>
-    intro Gk Dk G₂ D₂ next nl ρ baseOff baseOffK immCache _ preInvOf immInvOf frame ek e₂
+  | @call G D f as bs _ args₁ argsL k₁ kL hargs _ ih =>
+    intro Q X Gk Dk G₂ D₂ next nl ρ baseOff baseOffK immCache _ preInvOf immInvOf frame ek e₂
       hwk hw2 hGk hG hG2 hD2 hKL hDn hbo hboK _ hfrSP hInvK hD m _ _ _ hInvM hw
     rcases hwk.rhs_call with ⟨_, kk, rfl, _, hkk⟩
     rcases hw2.rhs_call with ⟨args₂, k₂, rfl, hargs2, hkk2⟩
@@ -847,7 +849,7 @@ public theorem memLoad_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
           exact False.elim ((hD p hp _ (hMap hfind)).1 e (List.mem_append_left _ he)))
       (hP r m' hp)
   | @callTable G D tbl as bs idx₁ idxL args₁ argsL k₁ kL hidx hargs _ ih =>
-    intro Gk Dk G₂ D₂ next nl ρ baseOff baseOffK immCache _ preInvOf immInvOf frame ek e₂
+    intro Q X Gk Dk G₂ D₂ next nl ρ baseOff baseOffK immCache _ preInvOf immInvOf frame ek e₂
       hwk hw2 hGk hG hG2 hD2 hKL hDn hbo hboK _ hfrSP hInvK hD m _ _ _ hInvM hw
     rcases hwk.rhs_callTable with ⟨_, _, kk, rfl, _, _, hkk⟩
     rcases hw2.rhs_callTable with ⟨idx₂, args₂, k₂, rfl, hidx2, hargs2, hkk2⟩
@@ -882,8 +884,71 @@ public theorem memLoad_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
           intro e he
           exact False.elim ((hD p hp _ (hMap hfind)).1 e (List.mem_append_left _ he)))
       (hP r m' hp)
+  | @stackalloc G D size align ts body₁ bodyL k₁ kL _ _ ihb ihk =>
+    intro Q X Gk Dk G₂ D₂ next nl ρ baseOff baseOffK immCache _ preInvOf immInvOf frame ek e₂
+      hwk hw2 hGk hG hG2 hD2 hKL hDn hbo hboK _ hfrSP hInvK hD m _ _ _ hInvM hw
+    rcases hwk.rhs_stackalloc with ⟨bodyk, kk, rfl, hbodyk, hkk⟩
+    rcases hw2.rhs_stackalloc with ⟨body₂, k₂, rfl, hbody2, hk2⟩
+    dsimp only [analyzeMem, memLoadSweep, mstBody, mstNode2L, mstNode2R, wp]
+      at hfrSP hInvK hD hInvM hw ⊢
+    have hfrNil : frame = [] := by
+      cases frame with | nil => rfl | cons e _ => exact False.elim (hfrSP e List.mem_cons_self)
+    subst hfrNil
+    refine ⟨hw.1, fun p bs hal hlen m_all hm done hdone => ?_⟩
+    let rC := (analyzeMem (next + ts.length) nl baseOffK [] (kk (Tup.levels ts next))).2.1
+    let rM := trieMap (fun rt => { rt with sum := .unknown }) rC
+    have hMap : ∀ {lvl rt},
+        rC.find? lvl = some rt → rM.find? lvl = some { rt with sum := .unknown } :=
+      fun hf => by simp only [rM, trieMap_find?, hf]; rfl
+    have hdone₂ : ∀ res m_out,
+        (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ wp Γ Q X (k₂ res) m') →
+        done res m_out :=
+      fun res m_out ⟨m', hm', hkr⟩ =>
+        hdone res m_out ⟨m', hm',
+          ihk (freshMVals ts res next) res (next + ts.length) nl (fupdTup ρ next res) baseOff
+            baseOffK [] [] preInvOf immInvOf [] (kk (Tup.levels ts next)) (k₂ res)
+            (hkk (Tup.levels ts next) res) (hk2 res res) (hGk.freshTup res) (hG.freshMVals res)
+            (DiagCtx.append (DiagCtx.zip_self res) hG2) hD2 hKL hDn
+            (hbo.upd_fupdTup res) (hboK.upd_fupdTup res)
+            (fun _ h => nomatch h) (fun _ h => nomatch h)
+            (fun q hq hf =>
+              let hm' : rM.find? q.2.2.1 ≠ none := by
+                rw [trieMap_find?]; cases hfd : rC.find? q.2.2.1 with
+                | none => dsimp only [rC] at hfd; rw [hfd] at hf; exact absurd rfl hf
+                | some _ => simp
+              ⟨(hInvK q hq hm').1.upd_fupdTup res, (hInvK q hq hm').2.upd_fupdTup res⟩)
+            (fun q hq rt hfind => let ⟨_, himmS, hcont⟩ := hD q hq _ (hMap hfind)
+              ⟨fun e he => False.elim ((hD q hq _ (hMap hfind)).1 e
+                ((List.mem_append.1 he).elim (List.mem_append_left _) (fun h => nomatch h))),
+                himmS, hcont⟩)
+            m' (fun _ h => nomatch h) (fun _ h => nomatch h) (fun _ h => nomatch h)
+            (fun q hq hf => by cases hfind : rC.find? q.2.2.1 with
+              | none => exact absurd hfind hf
+              | some _ =>
+                intro e he
+                exact False.elim ((hD q hq _ (hMap hfind)).1 e (List.mem_append_left _ he)))
+            hkr⟩
+    have hD2_done : EqD [⟨ts, done, (0, done)⟩] := by
+      intro q hq; rcases List.mem_singleton.1 hq with rfl; rfl
+    have hKL_done : KLGood 1 [⟨ts, 0, (0, done)⟩] := by
+      intro q hq; rcases List.mem_singleton.1 hq with rfl; exact ⟨rfl, Nat.zero_lt_one⟩
+    have hDn_done : MLDGood 1 [⟨ts, done, (0, done)⟩] := by
+      intro q hq; rcases List.mem_singleton.1 hq with rfl; exact Nat.zero_lt_one
+    exact ihb (MVal.fresh (t := i64) p next) p done (0, done) (next + 1) 1
+      (fupd ρ next (t := i64) p) baseOff baseOffK [] [] (fun _ => []) (fun _ => []) []
+      (bodyk next 0) (body₂ p done) (hbodyk next p 0 (0, done)) (hbody2 p p done (0, done))
+      (hGk.cons (t := i64) p) (hG.cons_fresh (t := i64) p) (DiagCtx.cons hG2)
+      hD2_done hKL_done hDn_done
+      (hbo.upd_fupd (u := i64) p) (hboK.upd_fupd (u := i64) p)
+      (fun _ h => nomatch h) (fun _ h => nomatch h)
+      (fun _ _ _ => ⟨(fun _ h => nomatch h), (fun _ h => nomatch h)⟩)
+      (fun q hq _ _ => by
+        rcases List.mem_singleton.1 hq with rfl
+        exact ⟨(fun _ h => nomatch h), immReqSat_nil, fun _ _ _ _ _ h => h⟩)
+      m_all (fun _ h => nomatch h) (fun _ h => nomatch h) (fun _ h => nomatch h)
+      (fun _ _ _ _ h => nomatch h) (hw.2 p bs hal hlen m_all hm done hdone₂)
   | @jnz G D c₁ cL t₁ tL e₁' eL' hc _ _ iht ihe =>
-    intro Gk Dk G₂ D₂ next nl ρ baseOff baseOffK immCache cache preInvOf immInvOf frame ek e₂
+    intro Q X Gk Dk G₂ D₂ next nl ρ baseOff baseOffK immCache cache preInvOf immInvOf frame ek e₂
       hwk hw2 hGk hG hG2 hD2 hKL hDn hbo hboK hfrK hfrSP hInvK hD m hcM himm hfrM hInvM hw
     rcases hwk.rhs_jnz with ⟨ck, tk, ek', rfl, _, htk, hek⟩
     rcases hw2.rhs_jnz with ⟨c₂, t₂, e₂', rfl, hc2, ht2, he2⟩
@@ -910,7 +975,7 @@ public theorem memLoad_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
         hek he2 hGk hG hG2 hD2 hKL hDn hbo hboK hfrK hfrSPE armR.1 armR.2.1 m hcM himm hfrM
         armR.2.2 (hw.2 h)⟩
   | @jump G D ts j₁ jL args₁ argsL hj hargs =>
-    intro Gk Dk G₂ D₂ next nl ρ baseOff baseOffK immCache _ preInvOf immInvOf frame ek e₂
+    intro Q X Gk Dk G₂ D₂ next nl ρ baseOff baseOffK immCache _ preInvOf immInvOf frame ek e₂
       hwk hw2 hGk hG hG2 hD2 hKL hDn hbo hboK _ _ hInvK hD m hcM himm hfrM hInvM hw
     rcases hwk.rhs_jump with ⟨jk, _, rfl, hjk, _⟩
     rcases hw2.rhs_jump with ⟨j₂, args₂, rfl, hj2, hargs2⟩
@@ -926,19 +991,33 @@ public theorem memLoad_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     exact hcont (vals argsL) m (hInvM _ hj hne)
       (fun r hr => by rw [← ((hInvK _ hj hne).2 r hr).2]; exact (himm _ (himmS r hr)).2) hfrM hw
   | @ret _ _ _ _ hvs =>
-    intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ e₂ hwk hw2 _ hG hG2 _ _ _ _ _ _ _ _ _ _ _ _ _ _ hw
+    intro Q X _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ e₂ hwk hw2 _ hG hG2 _ _ _ _ _ _ _ _ _ _ _ _ _ _ hw
     rcases hwk.rhs_ret with ⟨_, rfl, _⟩; rcases hw2.rhs_ret with ⟨vs₂, rfl, hvs2⟩
     dsimp only [memLoadSweep, wp] at hw ⊢; rw [hvs.mout_vals hG]
     rwa [DiagCtx.trel_eq hG2 hvs2] at hw
   | @exit _ _ _ _ _ _ hargs =>
-    intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ e₂ hwk hw2 _ hG hG2 _ _ _ _ _ _ _ _ _ _ _ _ _ _ hw
+    intro Q X _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ e₂ hwk hw2 _ hG hG2 _ _ _ _ _ _ _ _ _ _ _ _ _ _ hw
     rcases hwk.rhs_exit with ⟨_, rfl, _⟩; rcases hw2.rhs_exit with ⟨args₂, rfl, hargs2⟩
     dsimp only [memLoadSweep, wp] at hw ⊢; rw [hargs.mout_vals hG]
     rwa [DiagCtx.trel_eq hG2 hargs2] at hw
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hw2 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hw
+    rcases hw2.rhs_roAddr with ⟨_, rfl, _⟩
+    exact False.elim hw
   | hlt =>
-    intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ e₂ hwk hw2 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hw
+    intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ e₂ hwk hw2 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hw
     rw [hw2.rhs_hlt] at hw; rw [hwk.rhs_hlt]; exact hw
-  | @group _ _ _ _ _ _ _ _ _ ihb ihk => exact memLoad_wp_group ihb ihk
+  | @group _ _ _ _ _ _ _ _ _ ihb ihk =>
+    intro Q X
+    exact memLoad_wp_group (fun Js₁ Js₂ _ i xs₁ xs₂ => ihb Js₁ Js₂ i xs₁ xs₂)
+      (fun Js₁ Js₂ => ihk Js₁ Js₂)
+
+/-- Weakest-precondition preservation for `memLoadSweep`, proved via `Wf.induct`. -/
+public theorem memLoad_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {G : Ctx (MVal Val) Val} {D : Ctx Cont LCont}
+    {e₁ : Expr (MVal Val) Cont rs} {eL : Expr Val LCont rs} (hwf : Wf G D e₁ eL) :
+    MemLoadWPHyp Γ Q X G D e₁ eL :=
+  memLoad_wp_aux hwf
 
 
 public theorem Func.memLoad_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}

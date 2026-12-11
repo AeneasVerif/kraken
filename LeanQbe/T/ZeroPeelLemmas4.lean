@@ -49,8 +49,9 @@ private theorem matchCountedBody_wf {rs : List Ty} {GOuter : List Ty} {D : List 
         | cases hm
         | (cases is32 <;> simp at hm; subst hm; exact ⟨rfl, hcb⟩)
     · cases hm
+  | .roAddr _ _, _, _, _, _, hm
   | .load _ _ _, _, _, _, _, hm | .store _ _ _, _, _, _, _, hm
-  | .call _ _ _ _, _, _, _, _, hm | .jump _ _, _, _, _, _, hm
+  | .call _ _ _ _ _, _, _, _, _, hm | .jump _ _, _, _, _, _, hm
   | .ret _, _, _, _, _, hm | .exit _ _, _, _, _, _, hm
   | .hlt, _, _, _, _, hm | .group _ _, _, _, _, _, hm => by
     dsimp only [matchCountedBody] at hm; cases hm
@@ -72,7 +73,8 @@ private theorem matchCountedBody_checkTrueArm {rs : List Ty} {is32 : Bool} {fb :
     split at hm
     · next hc => rw [Bool.and_eq_true] at hc; exact hc.2
     · cases hm
-  | .load _ _ _, _, hm | .store _ _ _, _, hm | .call _ _ _ _, _, hm | .jump _ _, _, hm
+  | .roAddr _ _, _, hm
+  | .load _ _ _, _, hm | .store _ _ _, _, hm | .call _ _ _ _ _, _, hm | .jump _ _, _, hm
   | .ret _, _, hm | .exit _ _, _, hm | .hlt, _, hm | .group _ _, _, hm => by
     dsimp only [matchCountedBody] at hm; cases hm
 
@@ -390,9 +392,8 @@ private theorem constUnrollSingle_eq_some {cfg : ZeroPeelConfig} {constEnv : Con
               · simp [hwj] at hc
             | bool | float _ | pair _ _ => cases hc
           · simp at hc
-        | let_ _ _ | load _ _ _ | store _ _ _ | call _ _ _ _ | callTable _ _ _ _ _
-        | jnz _ _ _ | ret _
-        | exit _ _ | hlt | group _ _ => cases hc
+        | let_ _ _ | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ _ | callTable _ _ _ _ _
+        | stackalloc _ _ _ _ _ | jnz _ _ _ | ret _ | exit _ _ | hlt | group _ _ => cases hc
       · by_cases hw64 : w = 64
         · subst hw64
           cases k with
@@ -420,9 +421,8 @@ private theorem constUnrollSingle_eq_some {cfg : ZeroPeelConfig} {constEnv : Con
                 · simp [hwj] at hc
               | bool | float _ | pair _ _ => cases hc
             · simp at hc
-          | let_ _ _ | load _ _ _ | store _ _ _ | call _ _ _ _ | callTable _ _ _ _ _
-          | jnz _ _ _ | ret _
-          | exit _ _ | hlt | group _ _ => cases hc
+          | let_ _ _ | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ _ | callTable _ _ _ _ _
+          | stackalloc _ _ _ _ _ | jnz _ _ _ | ret _ | exit _ _ | hlt | group _ _ => cases hc
         · simp [hw32, hw64] at hc
     | bool | float _ | pair _ _ => cases hc
   · cases k <;> simp at hc
@@ -517,9 +517,10 @@ private theorem stripJnzTrue_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
                exact hwp.1 (by
                  dsimp only [cmpBoundOk] at hCmp; rw [sigma_val_eq hCEq]; exact hCmp)))
     · cases hm
+  | .roAddr _ _, _, _, _, _, hm, _
   | .load _ _ _, _, _, _, _, hm, _
   | .store _ _ _, _, _, _, _, hm, _
-  | .call _ _ _ _, _, _, _, _, hm, _
+  | .call _ _ _ _ _, _, _, _, _, hm, _
   | .jump _ _, _, _, _, _, hm, _
   | .ret _, _, _, _, _, hm, _
   | .exit _ _, _, _, _, _, hm, _
@@ -573,9 +574,10 @@ private theorem stripJnzFalse_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
                exact hwp.2 (Bool.eq_false_iff.mpr (by
                  dsimp only [cmpBoundOk] at hCmp; rw [sigma_val_eq hCEq]; exact hCmp))))
     · cases hm
+  | .roAddr _ _, _, _, _, _, hm, _
   | .load _ _ _, _, _, _, _, hm, _
   | .store _ _ _, _, _, _, _, hm, _
-  | .call _ _ _ _, _, _, _, _, hm, _
+  | .call _ _ _ _ _, _, _, _, _, hm, _
   | .jump _ _, _, _, _, _, hm, _
   | .ret _, _, _, _, _, hm, _
   | .exit _ _, _, _, _, _, hm, _
@@ -990,7 +992,8 @@ private theorem unrollCountedSingle_wp_case {Γ : Env} {rs : List Ty} {Q : Post 
 private theorem stripJnzFalse_unroll2_eq {rs : List Ty} :
     (t : TFlat rs) → ZeroPeelUnroll2.stripJnzFalse t = ZeroPeel.stripJnzFalse t
   | .let_ op k => congrArg (TFlat.let_ op) (stripJnzFalse_unroll2_eq k)
-  | .jnz _ _ _ | .load _ _ _ | .store _ _ _ | .call _ _ _ _ | .callTable _ _ _ _ _ | .jump _ _
+  | .roAddr _ _ | .stackalloc _ _ _ _ _
+  | .jnz _ _ _ | .load _ _ _ | .store _ _ _ | .call _ _ _ _ _ | .callTable _ _ _ _ _ | .jump _ _
   | .ret _ | .exit _ _ | .hlt | .group _ _ => rfl
 
 public theorem unrollCountedSingle_wp {Γ : Env} {rs ts0 : List Ty} {Q : Post rs} {X : XPost}
@@ -1533,7 +1536,8 @@ private theorem matchBodyTail_wf {rs : List Ty} {GOuter : List Ty} {D : List (Li
             exact ⟨hwfA.1, hwfA.2, hsp'.1, rfl, rfl⟩
           · rw [ite_eq_right hchk] at hm; cases hm
     | var _ => cases hm
-  | .load _ _ _, _, _, _, _, hm | .call _ _ _ _, _, _, _, _, hm
+  | .roAddr _ _, _, _, _, _, hm
+  | .load _ _ _, _, _, _, _, hm | .call _ _ _ _ _, _, _, _, _, hm
   | .jnz _ _ _, _, _, _, _, hm | .jump _ _, _, _, _, _, hm
   | .ret _, _, _, _, _, hm | .exit _ _, _, _, _, _, hm
   | .hlt, _, _, _, _, hm | .group _ _, _, _, _, _, hm => by
@@ -1570,8 +1574,9 @@ private theorem matchFillBody_wf {rs : List Ty} {GOuter : List Ty} {D : List (Li
       exact ⟨hbeq ▸ hcb, hb, ho, hsh⟩
     | loopI | outer _ | const _ | add _ _ | shlConst _ _ | other =>
       rw [hc] at hm; cases hm
+  | .roAddr _ _, _, _, _, _, hm
   | .load _ _ _, _, _, _, _, hm | .store _ _ _, _, _, _, _, hm
-  | .call _ _ _ _, _, _, _, _, hm | .jump _ _, _, _, _, _, hm
+  | .call _ _ _ _ _, _, _, _, _, hm | .jump _ _, _, _, _, _, hm
   | .ret _, _, _, _, _, hm | .exit _ _, _, _, _, _, hm
   | .hlt, _, _, _, _, hm | .group _ _, _, _, _, _, hm => by
     dsimp only [matchFillBody] at hm; cases hm
@@ -1885,7 +1890,8 @@ private theorem checkJump0Inc1_checkTrueArm {rs : List Ty} :
         · cases j <;> simp [checkJump0Inc1, hw] at hc
       | bool | float _ | pair _ _ => cases j <;> simp [checkJump0Inc1] at hc
     · cases j <;> simp [checkJump0Inc1] at hc
-  | .load _ _ _, _, _, _, hc | .store _ _ _, _, _, _, hc | .call _ _ _ _, _, _, _, hc
+  | .roAddr _ _, _, _, _, hc
+  | .load _ _ _, _, _, _, hc | .store _ _ _, _, _, _, hc | .call _ _ _ _ _, _, _, _, hc
   | .jnz _ _ _, _, _, _, hc | .ret _, _, _, _, hc | .exit _ _, _, _, _, hc
   | .hlt, _, _, _, hc | .group _ _, _, _, _, hc => by cases hc
 
@@ -1919,7 +1925,8 @@ private theorem matchBodyTail_checkTrueArm {rs : List Ty} {isLt : Bool} {bnd : A
           by_cases hChk : checkJump0Inc1 env cont = true
           · exact checkJump0Inc1_checkTrueArm cont hE hChk
           · rw [ite_eq_right hChk] at hm; cases hm
-  | .load _ _ _, _, _, _, hm | .call _ _ _ _, _, _, _, hm | .jnz _ _ _, _, _, _, hm
+  | .roAddr _ _, _, _, _, hm
+  | .load _ _ _, _, _, _, hm | .call _ _ _ _ _, _, _, _, hm | .jnz _ _ _, _, _, _, hm
   | .jump _ _, _, _, _, hm | .ret _, _, _, _, hm | .exit _ _, _, _, _, hm
   | .hlt, _, _, _, hm | .group _ _, _, _, _, hm => by cases hm
 
@@ -1942,7 +1949,8 @@ private theorem matchFillBody_checkTrueArm {rs : List Ty} {spec : FillSpec} :
       rw [hc] at hm; dsimp only at hm
       exact matchBodyTail_checkTrueArm t hE hm
     | loopI | outer _ | const _ | add _ _ | shlConst _ _ | other => rw [hc] at hm; cases hm
-  | .load _ _ _, _, _, _, hm | .store _ _ _, _, _, _, hm | .call _ _ _ _, _, _, _, hm
+  | .roAddr _ _, _, _, _, hm
+  | .load _ _ _, _, _, _, hm | .store _ _ _, _, _, _, hm | .call _ _ _ _ _, _, _, _, hm
   | .jump _ _, _, _, _, hm | .ret _, _, _, _, hm | .exit _ _, _, _, _, hm
   | .hlt, _, _, _, hm | .group _ _, _, _, _, hm => by cases hm
 

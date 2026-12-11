@@ -42,7 +42,7 @@ open LeanQbe.T
 mutual
 def countLoopLets (inLoop : Bool) {rs : List Ty} : TFlat rs → Nat
   | .let_ _ k => (if inLoop then 1 else 0) + countLoopLets inLoop k
-  | .load _ _ k | .store _ _ k | .call _ _ _ k => countLoopLets inLoop k
+  | .load _ _ k | .store _ _ k | .call _ _ _ k _ => countLoopLets inLoop k
   | .jnz _ t e => countLoopLets inLoop t + countLoopLets inLoop e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group bodies k =>
@@ -61,7 +61,7 @@ def funcLoopLets {as rs : List Ty} (f : Func as rs) : Nat :=
 mutual
 def countOuterLets {rs : List Ty} : TFlat rs → Nat
   | .let_ _ k => 1 + countOuterLets k
-  | .load _ _ k | .store _ _ k | .call _ _ _ k => countOuterLets k
+  | .load _ _ k | .store _ _ k | .call _ _ _ k _ => countOuterLets k
   | .jnz _ t e => countOuterLets t + countOuterLets e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group _ k => countOuterLets k
@@ -77,7 +77,7 @@ def isAndOrBoolCode : {as rs : List Ty} → OpCode as rs → Bool
 mutual
 def hasAndOrBool {rs : List Ty} : TFlat rs → Bool
   | .let_ op k => isAndOrBoolCode op.code || hasAndOrBool k
-  | .load _ _ k | .store _ _ k | .call _ _ _ k => hasAndOrBool k
+  | .load _ _ k | .store _ _ k | .call _ _ _ k _ => hasAndOrBool k
   | .jnz _ t e => hasAndOrBool t || hasAndOrBool e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => false
   | .group bodies k => hasAndOrBoolB bodies || hasAndOrBool k

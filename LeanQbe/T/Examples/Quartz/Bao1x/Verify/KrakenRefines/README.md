@@ -1,14 +1,24 @@
-# `LeanQbe/T/Examples/Quartz/Bao1x/Verify/KrakenRefines`: Bao1x Refines `Kraken.RISCV` (Milestone 3)
+# `LeanQbe/T/Examples/Quartz/Bao1x/Verify/KrakenRefines` & `EndToEnd`: Bao1x `Kraken.RISCV` Refinement (M3) & TCB-Free End-to-End Silicon Execution (M4)
 
-Proves that the Quartz model of the Bao1x `VexRiscvAxi4` core, the whole chip, and any
-CEC-verified `11,548`-FF silicon netlist refine Kraken's RV32IM byte-fetching semantics
-(`Kraken.RISCV.byteStep1 .rv32im img baseAddr`, `Kraken/RISCV/ByteSem.lean`): every
-`Kraken.Eventually` postcondition proved for a program image transfers to the hardware
+**Milestone 3 (`KrakenRefines/`)** proves that the Quartz model of the Bao1x `VexRiscvAxi4` core,
+the whole chip, and any CEC-verified `11,548`-FF silicon netlist refine Kraken's RV32IM
+byte-fetching semantics (`Kraken.RISCV.byteStep1 .rv32im img baseAddr`, `Kraken/RISCV/ByteSem.lean`):
+every `Kraken.Eventually` postcondition proved for a program image transfers to the hardware
 architectural state when execution reaches the return address.
 
-Landed in 65f77603d (merge of 9524f010a). Its commit message reports 17 modules, +25,915 LOC,
-597/597 `--wfail` jobs, `<= std3`, 0/17 firewall, and "full 49-instr RV32IM+RVC datapath
-equivalence"; `wc -l` at HEAD gives 25,897 lines for the 17 modules.
+**Milestone 4 (`../EndToEnd/`)** composes Milestone 3 with the Milestone 2 RV32IM compiler
+([`LeanQbe/T/Rv32/`](../../../../../Rv32/README.md)) to establish **TCB-free end-to-end execution**
+of LeanQbe-compiled RV32IM machine code (`addMul32Bytes`, `sumArray32Bytes`) across the `4,625`-FF
+`qVexRiscvCore`, the `11,548`-FF whole-chip Quartz RTL (`qBaochip1xSiliconWrap`), and any coupled
+`11,548`-FF synthesized gate-level netlist — with both `Kraken.RISCV` and the RV32 compiler
+completely outside the exported TCB.
+
+Milestone 3 landed in `65f77603d` (merge of `9524f010a`, 17 modules, `<= std3`, 0/17 firewall,
+full 49-instr RV32IM+RVC datapath equivalence; `c3df19f8f` later gated `memLrsc`/`memAmo` by
+`memEn` in bare-M-mode predicates so VexRiscv Espresso PLA don't-care bits on `JAL` instructions
+pass cleanly; `wc -l` at `226a01137` gives `25,931` lines for the 17 modules). Milestone 4 landed
+in `69b7dafe9` (merge of `29bc43238`, `8` modules, `11,258` lines, `9` exported `<= std3`
+theorems, compile-time `TCB_FIREWALL_OK`).
 
 ## Connection theorems
 
@@ -44,18 +54,59 @@ Five modules import `Kraken.*` directly (marked K); the other twelve are Kraken-
 | [`ChipTraceSpec.lean`](ChipTraceSpec.lean) | Whole-chip-to-core extraction (`quartzChipClosedRun_extract_vexStep`) and `quartzChipClosedRun_to_vexCoreBusStep`. |
 | [`Baochip1xRefinesKraken.lean`](Baochip1xRefinesKraken.lean) (K) | Connection Theorem 2B (whole chip and silicon). |
 
+## Milestone 4: TCB-Free End-to-End Compiled RV32IM Execution (`../EndToEnd/`)
+
+[`Bao1xEndToEnd.lean`](../EndToEnd/Bao1xEndToEnd.lean) exports `9` whole-system `<= std3`
+theorems whose public types mention **only** concrete machine-code byte arrays (`addMul32Bytes`,
+`sumArray32Bytes`, `rv32NopPad16`), Bao1x RTL / `11,548`-FF silicon netlist definitions
+(`qVexRiscvCore` `4,625` FF, `qBaochip1xSiliconWrap` `11,548` FF, `Baochip1xSiliconCorrectness`,
+`SiliconStepEquiv`), bus/SRAM trace predicates, and pure Lean arithmetic (`a * b + c`,
+`xs.foldl (· + ·) 0#32`). A compile-time `run_meta` transitive closure check (`TCB_FIREWALL_OK`)
+verifies that zero `Kraken.*`, IR, compiler, `CoreStepGuard`, `PipeGhost`, or `hNoEbreak`
+constants appear anywhere in the exported theorem statements.
+
+### Exported M4 theorems (`Bao1xEndToEnd.lean`)
+
+| Theorem | Hardware tier & guarantee |
+| :--- | :--- |
+| `bao1xVexCore_runs_{addMul32,sumArray32}_correct` | 3-clock-domain `4,625`-FF `qVexRiscvCore` (`VexCoreBusStep`) + 16 cache SRAMs + M2 bus: returns `a * b + c` / `xs.foldl (· + ·) 0#32` in `a0`, preserves `sp`, `x0 = 0`, `s0..s11`, `DebugAclkIdle`, `codeMem` (and input array `xs`). |
+| `bao1xQuartz_runs_{addMul32,sumArray32}_correct` | 5-clock-domain `11,548`-FF whole-chip Quartz RTL `qBaochip1xSiliconWrap` (`QuartzChipClosedRun`) + 18 SRAMs + `debugResetSync = (0, 0)`. |
+| `bao1xSilicon_runs_{addMul32,sumArray32}_correct` | Coupled `11,548`-FF synthesized gate-level netlist (`SiliconChipClosedRun` via `BijectiveRMap` + `SiliconStepEquiv`). |
+| `bao1xSilicon_runs_{addMul32,sumArray32}_of_cert` | 1-line corollaries consuming an auditor-facing `Baochip1xSiliconCorrectness` certificate directly. |
+| `bao1x_endToEnd_nonvacuity_witness` | Live 41-cycle `kernel_rfl` concrete execution of `addMul32(6, 7, 0) = 42` on `qVexRiscvCore` + 16 SRAMs + M2 bus, plus a live `11,548`-FF `qBaochip1xSiliconWrap` cycle-1 step and a `sumArray32([42#32])` entry step. |
+
+### M4 modules (`8` modules, `11,258` LOC)
+
+| Module | LOC | Role |
+| :--- | ---: | :--- |
+| [`Bao1xFetchLockstep.lean`](../EndToEnd/Bao1xFetchLockstep.lean) | 1,772 | Kraken-free `FetchStageViewAt`, `FetchPcLockstepInv`, and `SpecDecodeBoundInv` proving fetch-stage lockstep and speculative BTFN decode bounds. |
+| [`Bao1xEndToEndCore.lean`](../EndToEnd/Bao1xEndToEndCore.lean) | 1,249 | Internal joint-induction drivers (`bao1x{Core,VexCore,Quartz,Silicon}_joint_sound`) eliminating `CoreStepGuard`, `PipeGhost`, and `hNoEbreakAll`. |
+| [`Bao1xEndToEndAddMul.lean`](../EndToEnd/Bao1xEndToEndAddMul.lean) | 1,399 | Internal four-tier bridge (`addMul32_{vexCore,quartz,silicon,silicon_cert}_bridge`) composing `Rv32` `ByteSemBridge` with `KrakenRefines`. |
+| [`Bao1xSumArrayDatapath.lean`](../EndToEnd/Bao1xSumArrayDatapath.lean) | 1,426 | Kernel-decidable static certificates on `sumArray32Bytes ++ nopPad16` and per-instruction datapath / BTFN / `sp`-`ra` lemmas. |
+| [`Bao1xEndToEndSumArray.lean`](../EndToEnd/Bao1xEndToEndSumArray.lean) | 1,688 | Internal four-tier bridge (`sumArray32_{vexCore,quartz,silicon,silicon_cert}_bridge`). |
+| [`Bao1xConcreteWitnessData.lean`](../EndToEnd/Bao1xConcreteWitnessData.lean) | 1,114 | Zero-import packed `BitVec` hardware checkpoints (`addMulCpuSt_0..41`, outputs, TAPs, whole-chip SoC output, `sumArray32` step 1). |
+| [`Bao1xConcreteWitness.lean`](../EndToEnd/Bao1xConcreteWitness.lean) | 1,918 | `kernel_rfl`-verified 41-cycle concrete witness (`bao1x_core_exec_addMul32_witness`) plus whole-chip and `sumArray32` entry steps. |
+| [`Bao1xEndToEnd.lean`](../EndToEnd/Bao1xEndToEnd.lean) | 692 | Public auditor entrypoint exporting all `9` TCB-free theorems, `TCB_FIREWALL_OK`, and `#guard_msgs in #print axioms` guards. |
+
 ## Build & axiom status
 
-All 17 modules are imported by [`LeanQbe/T/Examples/Hub.lean`](../../../../Hub.lean), so they build
-with the default `LeanQbe` library. To build only this layer:
+All 17 `KrakenRefines` modules and all 8 `EndToEnd` modules are imported by
+[`LeanQbe/T/Examples/Hub.lean`](../../../../Hub.lean), so they build with the default `LeanQbe`
+library. To build only these layers:
 
 ```bash
-lake build LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.Baochip1xRefinesKraken
+lake build LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.Baochip1xRefinesKraken \
+  LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xEndToEnd
 ```
 
 Headline theorems are pinned in-file with `#guard_msgs in #print axioms` to
-`[propext, Classical.choice, Quot.sound]` (`<= std3`); module docstrings state zero `sorry`,
-`native_decide`, and `bv_decide`. None of these theorems are listed in `scripts/headlines.d/` yet.
+`[propext, Classical.choice, Quot.sound]` (`<= std3`; zero `sorry`, `native_decide`, or
+`bv_decide`) and registered in the Tier-0 strict-`std3` manifests:
+- [`scripts/headlines.d/riscv.txt`](../../../../../../../scripts/headlines.d/riscv.txt): `24`
+  entries (`19` from `KrakenRefines` + `5` from `Kraken.RISCV`).
+- [`scripts/headlines.d/bao1x.txt`](../../../../../../../scripts/headlines.d/bao1x.txt): `11`
+  Milestone 3/4 entries (`baochip1xSilicon_kraken_of_cert`, `bao1x_core_exec_addMul32_witness`,
+  and all `9` `Bao1xEndToEnd` theorems; `327` total entries in `bao1x.txt`).
 
 ## Related
 

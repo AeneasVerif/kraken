@@ -840,7 +840,7 @@ public theorem checkTrueArm2_inline_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
             (pushTup (vals (ts := [tAcc, tw]) (v0, v1, ())) vsOuter) _) m
           rw [hShL, hPairEq]; exact hN
     else rw [dite_eq_right hTs] at hc; cases hc
-  | .jump (_ + 1) _, _, _, _, _, hc, _ | .call _ _ _ _, _, _, _, _, hc, _
+  | .jump (_ + 1) _, _, _, _, _, hc, _ | .call _ _ _ _ _, _, _, _, _, hc, _
   | .jnz _ _ _, _, _, _, _, hc, _ | .ret _, _, _, _, _, hc, _
   | .exit _ _, _, _, _, _, hc, _ | .hlt, _, _, _, _, hc, _
   | .group _ _, _, _, _, _, hc, _ => by cases hc
@@ -912,7 +912,7 @@ public theorem stripJnzTrue_of_matchCounted2 {Γ : Env} {rs : List Ty} {Q : Post
       · cases hFb; rw [hsc] at hRel; rcases hRel with ⟨_, bndA', hBnd', hCEq⟩
         rw [hBnd] at hBnd'; cases hBnd'; exact hwp.1 (by rw [sigma_val_eq hCEq]; exact hCmp)
   | .load _ _ _, _, _, _, _, hm, _ | .store _ _ _, _, _, _, _, hm, _
-  | .call _ _ _ _, _, _, _, _, hm, _ | .jump _ _, _, _, _, _, hm, _
+  | .call _ _ _ _ _, _, _, _, _, hm, _ | .jump _ _, _, _, _, _, hm, _
   | .ret _, _, _, _, _, hm, _ | .exit _ _, _, _, _, _, hm, _
   | .hlt, _, _, _, _, hm, _ | .group _ _, _, _, _, _, hm, _ => by cases hm
 
@@ -960,7 +960,7 @@ public theorem stripJnzFalse_of_matchCounted2 {Γ : Env} {rs : List Ty} {Q : Pos
         rw [hBnd] at hBnd'; cases hBnd'
         exact hwp.2 (Bool.eq_false_iff.mpr (by rw [sigma_val_eq hCEq]; exact hCmp))
   | .load _ _ _, _, _, _, _, hm, _ | .store _ _ _, _, _, _, _, hm, _
-  | .call _ _ _ _, _, _, _, _, hm, _ | .jump _ _, _, _, _, _, hm, _
+  | .call _ _ _ _ _, _, _, _, _, hm, _ | .jump _ _, _, _, _, _, hm, _
   | .ret _, _, _, _, _, hm, _ | .exit _ _, _, _, _, _, hm, _
   | .hlt, _, _, _, _, hm, _ | .group _ _, _, _, _, _, hm, _ => by cases hm
 
@@ -989,7 +989,7 @@ private theorem checkTrueArm2_shiftLabels {rs : List Ty} (is32 ivIsSecond : Bool
     rw [shiftLabelsTFlat.eq_def]; dsimp only
     rw [checkTrueArm2_store] at h ⊢; exact checkTrueArm2_shiftLabels is32 ivIsSecond tAcc k _ h
   | .jump 0 _, _, h => by rw [shiftLabelsTFlat.eq_def]; exact h
-  | .jump (_ + 1) _, _, h | .call _ _ _ _, _, h | .jnz _ _ _, _, h | .ret _, _, h
+  | .jump (_ + 1) _, _, h | .call _ _ _ _ _, _, h | .jnz _ _ _, _, h | .ret _, _, h
   | .exit _ _, _, h | .hlt, _, h | .group _ _, _, h => by cases h
 
 public theorem mkDoWhileTail2_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}

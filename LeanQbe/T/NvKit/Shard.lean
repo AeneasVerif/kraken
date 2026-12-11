@@ -130,8 +130,9 @@ private theorem compileU_store_some {sigs Δ Γ rs t} {v : Arg K t} {a} {k : TFl
   cases hk : compileU sigs Δ Γ k <;> rw [hk] at h <;> cases h
   exact ⟨_, _, _, _, rfl, rfl, rfl, rfl, rfl⟩
 
-private theorem compileU_call_some {sigs Δ Γ rs f as bs args} {k : TFlat rs} {uf}
-    (h : compileU sigs Δ Γ (.call f (as := as) bs args k) = some uf) :
+private theorem compileU_call_some {sigs Δ Γ rs f as bs args} {hint : InlineHint}
+    {k : TFlat rs} {uf}
+    (h : compileU sigs Δ Γ (.call f (as := as) bs (hint := hint) args k) = some uf) :
     ∃ fnId uargs uk, sigs[fnId]? = some (f, as, bs) ∧
       compileUArgs Γ args = some uargs ∧
       compileU sigs Δ (pushTypes bs Γ) k = some uk ∧ uf = .call fnId uargs uk := by
@@ -530,7 +531,7 @@ private theorem interpUMemoStep_wp_sound {Γ : Env} {M : Module} (hM : ModuleOk 
       exact interpUMemoStep_wp_sound hM htbl hcache_sound hih k Q X Δ Γt ls_i ls_d
         vs uvs uk s1 s' ures (LeanQbe.T.storeMem m _ da.val dv.val)
         hk hFrel henv hrel1 hwp.2 hrun
-  | _, .call f (as := as) bs args k, Q, X, Δ, Γt, ls_i, ls_d, vs, uvs, _, s, s', ures, m,
+  | _, .call f (as := as) bs args k _, Q, X, Δ, Γt, ls_i, ls_d, vs, uvs, _, s, s', ures, m,
       hcomp, hFrel, henv, hSrel, hwp, hrun => by
     obtain ⟨fnId, uargs, uk, hsig, ha, hk, rfl⟩ := compileU_call_some hcomp
     obtain ⟨dargs, vargs, hdargs, huargs, hvargs⟩ := compileUArgs_eval henv ha
@@ -955,7 +956,7 @@ private theorem interpUMemoStep_wp_complete {M : Module} {Γ : Env}
       exact ⟨hstOk, interpUMemoStep_wp_complete hΓ htbl hcache hih k Q X Δ Γt ls_i ls_d
         vs uvs uk s1 s' ures (LeanQbe.T.storeMem m _ da.val dv.val)
         hk hFrel henv hrel1 hrun hQ⟩
-  | _, .call f (as := as) bs args k, Q, X, Δ, Γt, ls_i, ls_d, vs, uvs, _, s, s', ures, m,
+  | _, .call f (as := as) bs args k _, Q, X, Δ, Γt, ls_i, ls_d, vs, uvs, _, s, s', ures, m,
       hcomp, hFrel, henv, hSrel, hrun, hQ => by
     obtain ⟨fnId, uargs, uk, hsig, ha, hk, rfl⟩ := compileU_call_some hcomp
     obtain ⟨dargs, vargs, hdargs, huargs, hvargs⟩ := compileUArgs_eval henv ha

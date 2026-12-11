@@ -57,6 +57,7 @@ extern u64 r2b_str_alloc_cap(u64 rt, u64 cap, u64 size, u64 length);
 extern u64 lcnf_string_of_ba(u64 rt, u64 ba);
 extern u64 sh3_utf8_count_codepoints(u64 data, u64 sz);
 
+extern u64 lcnf_int_op(u64 rt, u64 op, u64 a, u64 b);
 extern i64 lcnf_host_io_open(u64 path_ptr, u64 path_len, u64 mode);
 extern i64 lcnf_host_io_read(u64 hid, u64 dst_ptr, u64 max_bytes);
 extern i64 lcnf_host_io_write(u64 hid, u64 src_ptr, u64 len);
@@ -206,9 +207,10 @@ u64 lcnf_io_handle_is_tty(u64 rt, u64 h) {
 }
 
 u64 io_mk_sys_time(u64 rt, u64 sec, u64 nsec) {
+  u64 sec_obj = lcnf_int_op(rt, 13ULL, sec, 0ULL);
   u64 t = lcnf_alloc(rt, 24ULL);
   *(u64 *)t = 0x0001001800000001ULL;
-  *(u64 *)(t + 8ULL) = ((sec & 0x3fffffffffffffffULL) << 1ULL) | 1ULL;
+  *(u64 *)(t + 8ULL) = sec_obj;
   *(u32 *)(t + 16ULL) = (u32)nsec;
   return t;
 }
