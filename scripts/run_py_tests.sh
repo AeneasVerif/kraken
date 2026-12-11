@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Fast zero-Lake Python unittest runner for LeanQbe dark and tooling test suites.
 #
-# Suites (175 tests without optional matplotlib):
-#   fi_v6           scripts/tests (test_*.py)                  -- FastInterp V6 & C shim tests
+# Suites (without optional matplotlib):
 #   perf            scripts/perf (test_*.py)                   -- dark PR-CLEAN-5 suite
 #   cec             tools/cec (test_*.py)                      -- dark PR-CLEAN-5 suite
 #   sundance        scripts/sundance (test_*.py)               -- Sundance fuzzer/oracle/ddmin tests
@@ -30,7 +29,7 @@ WERROR=0
 LIST_ONLY=0
 SELECTED_SUITES=()
 
-ALL_SUITES=(fi_v6 perf cec sundance kissat bench_sundance firewall bv_decide tools_roundtrip)
+ALL_SUITES=(perf cec sundance kissat bench_sundance firewall bv_decide tools_roundtrip)
 DARK_SUITES=(perf cec)
 
 usage() {
@@ -39,7 +38,7 @@ Usage: scripts/run_py_tests.sh [options]
 
 Options:
   --dark-only            Run only the PR-CLEAN-5 dark suites (perf, cec)
-  --suite <name>         Run a specific suite (repeatable: fi_v6, perf, cec,
+  --suite <name>         Run a specific suite (repeatable: perf, cec,
                          sundance, kissat, bench_sundance, firewall, bv_decide,
                          tools_roundtrip, scripts_core, tools_cpc, tools_run,
                          tools_vibebv)
@@ -124,7 +123,7 @@ fi
 
 for s in "${SUITES[@]}"; do
   case "$s" in
-    fi_v6|perf|cec|sundance|kissat|bench_sundance|firewall|bv_decide|tools_roundtrip|scripts_core|tools_cpc|tools_run|tools_vibebv) ;;
+    perf|cec|sundance|kissat|bench_sundance|firewall|bv_decide|tools_roundtrip|scripts_core|tools_cpc|tools_run|tools_vibebv) ;;
     *)
       echo "run_py_tests.sh: unknown suite '$s' (valid: ${ALL_SUITES[*]} scripts_core tools_cpc tools_run tools_vibebv)" >&2
       exit 2
@@ -135,7 +134,7 @@ done
 collect_scripts_core_modules() {
   # Schedule known slowest core test files first to minimize parallel tail latency,
   # then remaining top-level `scripts/test_*.py` files in descending byte-size order.
-  local -a priority=(test_opt_pack64_c test_check_pack64_vm test_l2_train_tools test_infra_speedup test_preflight_guards test_lean_lexer)
+  local -a priority=(test_check_pack64_vm test_l2_train_tools test_infra_speedup test_preflight_guards test_lean_lexer)
   local -a rest=()
   local f mod p skip
   for p in "${priority[@]}"; do
@@ -242,9 +241,6 @@ run_one_task() {
       run_unittest_file 300 "$arg"
     else
       case "$arg" in
-        fi_v6)
-          run_unittest_dir 180 "$ROOT/scripts/tests" 'test_*.py'
-          ;;
         perf)
           run_unittest_dir 180 "$ROOT/scripts/perf" 'test_*.py'
           ;;

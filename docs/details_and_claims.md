@@ -547,9 +547,10 @@ variant described above).*
     ([BlockOptLemmas.lean](../LeanQbe/T/FastInterp/RB64/BlockOptLemmas.lean), `checkBlockOpt` +
     `truncSt4` + `jsgt8`/`jslt8` + full `12`-form address-mode fusion) and end-to-end lowering
     ([E2ELemmas.lean](../LeanQbe/T/FastInterp/RB64/E2ELemmas.lean)). Compiled `Pack64VM` runs still
-    rely on `4` `@[extern c inline]` `ByteArrayLE` polyfills (`26` C lines) and out-of-kernel
-    `scripts/opt_pack64_c.py` 256-way computed-goto C rewrites (Clang dispatch sweep in
-    [fi_clang_dispatch_sweep.md](reports/fi_clang_dispatch_sweep.md)).
+    rely on `4` `@[extern c inline]` `ByteArrayLE` polyfills (`26` C lines) over unmodified
+    `leanc`-emitted C (plus [fi_pack64_rt.c](../scripts/perf/fi_pack64_rt.c) for static ELF
+    bundles; the legacy `opt_pack64_c.py` C-rewriter stack has been retired; historical Clang
+    dispatch sweep in [fi_clang_dispatch_sweep.md](reports/fi_clang_dispatch_sweep.md)).
 - **Unified SMT Proof Checking (`CheckCoreExt`: `Cpc` & `Sundance`) & `by sundance` Tactic:**
   [CheckCore/Proofs/SubLink.lean](../LeanQbe/T/Examples/Cpc/CheckCore/Proofs/SubLink.lean) composes
   `10` already-verified C0 sub-checker engines (`210` functions in `sharedSubCheckerFns`: `LcnfC0BigNum`,
