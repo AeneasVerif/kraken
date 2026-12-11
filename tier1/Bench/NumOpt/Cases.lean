@@ -631,6 +631,81 @@ def allBenchCases : Array BwenBenchCase := #[
     andersonM := 5, checkReps := 5, checkIters := 5, solveReps := 3 }
 ]
 
+/-- Scratch buffer size in bytes for sparse CSC `bwen2_solve_and_check_bytes` (8-byte aligned,
+strictly `>= bwen2_solver_work_bytes(n, p, ng)`). -/
+public def bwen2SolverWorkBytes (n p _ng : Nat) : Nat :=
+  let align8 (k : Nat) := (k + 7) / 8 * 8
+  64 + 1024 + (6 * p + 11 * n) * 8 + 2 * align8 p
+
+/-- Convert a dense `BWN1` wire buffer into a sparse CSC `BWN2` wire buffer (`nnz` exact). -/
+public def bwn1ToBwn2 (bwn1 : ByteArray) : Except String (ByteArray × Nat) := do
+  if bwn1.size < 64 then
+    throw "bwn1ToBwn2: buffer < 64 bytes"
+  let magic := readU64LE bwn1 0
+  if magic == 0x324E5742 then
+    let nnz := (readU64LE bwn1 40).toNat
+    return (bwn1, nnz)
+  if magic != 0x314E5742 then
+    throw s!"bwn1ToBwn2: unexpected magic 0x{String.ofList (Nat.toDigits 16 magic.toNat)}"
+  let n := (readU64LE bwn1 16).toNat
+  let p := (readU64LE bwn1 24).toNat
+  let ng := (readU64LE bwn1 32).toNat
+  let xBytes := n * p * 8
+  if bwn1.size < 64 + xBytes then
+    throw "bwn1ToBwn2: truncated X payload"
+  let mut colPtr : Array UInt64 := Array.emptyWithCapacity (p + 1)
+  let mut rowIdx : Array UInt32 := #[]
+  let mut vals : Array UInt64 := #[]
+  colPtr := colPtr.push 0
+  for j in [:p] do
+    let colBase := 64 + j * n * 8
+    for i in [:n] do
+      let bits := readU64LE bwn1 (colBase + i * 8)
+      -- Treat +0.0 (0) and -0.0 (sign bit only) as structural zero
+      if (bits &&& 0x7FFFFFFFFFFFFFFF) != 0 then
+        rowIdx := rowIdx.push (UInt32.ofNat i)
+        vals := vals.push bits
+    colPtr := colPtr.push (UInt64.ofNat vals.size)
+  let nnz := vals.size
+  let align8 (k : Nat) := (k + 7) / 8 * 8
+  let tailStart := 64 + xBytes
+  let tailLen := bwn1.size - tailStart
+  let totalBytes := 64 + (p + 1) * 8 + align8 (nnz * 4) + nnz * 8 + tailLen
+  let mut out := ByteArray.emptyWithCapacity totalBytes
+  let pushU64 (ba : ByteArray) (v : UInt64) : ByteArray :=
+    let ba := ba.push (UInt8.ofNat (v &&& 0xFF).toNat)
+    let ba := ba.push (UInt8.ofNat ((v >>> 8) &&& 0xFF).toNat)
+    let ba := ba.push (UInt8.ofNat ((v >>> 16) &&& 0xFF).toNat)
+    let ba := ba.push (UInt8.ofNat ((v >>> 24) &&& 0xFF).toNat)
+    let ba := ba.push (UInt8.ofNat ((v >>> 32) &&& 0xFF).toNat)
+    let ba := ba.push (UInt8.ofNat ((v >>> 40) &&& 0xFF).toNat)
+    let ba := ba.push (UInt8.ofNat ((v >>> 48) &&& 0xFF).toNat)
+    ba.push (UInt8.ofNat ((v >>> 56) &&& 0xFF).toNat)
+  let pushU32 (ba : ByteArray) (v : UInt32) : ByteArray :=
+    let ba := ba.push (UInt8.ofNat (v &&& 0xFF).toNat)
+    let ba := ba.push (UInt8.ofNat ((v >>> 8) &&& 0xFF).toNat)
+    let ba := ba.push (UInt8.ofNat ((v >>> 16) &&& 0xFF).toNat)
+    ba.push (UInt8.ofNat ((v >>> 24) &&& 0xFF).toNat)
+  out := pushU64 out 0x324E5742
+  out := pushU64 out 2
+  out := pushU64 out (UInt64.ofNat n)
+  out := pushU64 out (UInt64.ofNat p)
+  out := pushU64 out (UInt64.ofNat ng)
+  out := pushU64 out (UInt64.ofNat nnz)
+  out := pushU64 out 0
+  out := pushU64 out (UInt64.ofNat totalBytes)
+  for cp in colPtr do
+    out := pushU64 out cp
+  for r in rowIdx do
+    out := pushU32 out r
+  let padBytes := align8 (nnz * 4) - nnz * 4
+  for _ in [:padBytes] do
+    out := out.push 0
+  for v in vals do
+    out := pushU64 out v
+  out := out.append (bwn1.extract tailStart bwn1.size)
+  return (out, nnz)
+
 end
 
 end Bench.NumOpt.Cases

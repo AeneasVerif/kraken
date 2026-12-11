@@ -1194,6 +1194,34 @@ private theorem tryAluMemSide_clean {st : SymState I} {w : Nat}
         obtain ⟨_, hk⟩ := tryAddr_some (ite_else_none_eq hm).2; obtain ⟨_, hk'⟩ := tryArg_some hk
         exact hcl.aluMem _ _ _ _ _ _ _ _ hk')
 
+private theorem tryFuseVecFma_clean {st : SymState I} {vh : VariantHint} {sig ts : List Ty}
+    {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
+    {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts} {c : List I.Directive} {cl : FlagMask}
+    (h : tryFuseVecFma I st vh code args dsts = some (c, cl)) : NoLab I c := by
+  dsimp only [tryFuseVecFma] at h
+  cases hfn : I.vec.vffmaMem? with
+  | none => rw [hfn] at h; exact none_some_elim h
+  | some fn =>
+    rw [hfn] at h
+    cases code with
+    | ffma t =>
+      rcases args with ⟨a, b, c0, u⟩; cases u; rcases dsts with ⟨d0, u⟩; cases u
+      cases b with | imm _ => exact none_some_elim h | var xb =>
+        cases d0 with
+        | vec vd =>
+          dsimp only at h
+          cases hm : st.memDefs.find? xb with
+          | none => rw [hm] at h; exact none_some_elim h
+          | some p =>
+            rcases p with ⟨tb, addrArg⟩; rw [hm] at h; dsimp only at h
+            by_cases htb : tb = t
+            · rw [dite_eq_left htb] at h
+              obtain ⟨_, h1⟩ := tryArg_some h; obtain ⟨_, h2⟩ := tryArg_some h1
+              obtain ⟨_, h3⟩ := tryAddr_some h2; exact hcl.vffmaMem fn t vd _ _ _ c cl hfn h3
+            · rw [dite_eq_right htb] at h; exact none_some_elim h
+        | _ => exact none_some_elim h
+    | _ => exact none_some_elim h
+
 private theorem tryAluMemVar_clean {st : SymState I} {sig ts : List Ty}
     {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
     {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts} {c : List I.Directive} {cl : FlagMask} {z32 : Bool}
@@ -1263,6 +1291,8 @@ private theorem lowerOpBody_clean {h : I.Hints} {nv ip : Nat} {st st' : SymState
       refine or_some hp (fun h1 => map4_clean h1 fun _ hr =>
         tryMoveZextOp?_clean hcl hr) fun hp => ?_
       refine or_some hp (fun h1 => map3_clean h1 fun _ hr => tryAluMemVar_clean hcl hr) fun hp => ?_
+      refine or_some hp (fun h1 => map2_clean h1 fun _ hr =>
+        tryFuseVecFma_clean hcl hr) fun hp => ?_
       refine or_some hp
         (fun h1 => by
           obtain ⟨pas, hk⟩ := pickPArgsCode_some h1
@@ -1321,7 +1351,11 @@ theorem lowerLoad_clean {h : I.Hints} {nv ip : Nat} {st st' : SymState I} {t : T
         refine bind_some hl fun _ _ hl => map2_clean (ite_none_eq hl).2 fun _ hta => ?_
         obtain ⟨_, hk⟩ := tryAddr_some hta; exact hcl.vload _ _ _ _ _ hk
       | _ => exact none_some_elim hl
-  | true => rw [hel] at hl; rw [← some_fst_eq (ite_else_none_eq hl).2]; exact NoLab.nil
+  | true =>
+    rw [hel] at hl
+    by_cases hg : isGprTy I t = true
+    · rw [ite_eq_left hg] at hl; rw [← some_fst_eq hl]; exact NoLab.nil
+    · rw [ite_eq_right hg] at hl; rw [← some_fst_eq (ite_else_none_eq hl).2]; exact NoLab.nil
 
 private theorem tryRmwHalf_clean {st : SymState I} {vh : VariantHint} {n x : Nat}
     {op : RmwOp} {other : Arg VNat (.bits n)} {a : Arg VNat i64} {c : List I.Directive}

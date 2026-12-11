@@ -7,8 +7,10 @@ module
 import LeanQbe.T.Amd64.Examples.NativeNumOptCheckerImg
 import LeanQbe.T.Amd64.Examples.NativeNumOptSolverImg
 import LeanQbe.T.Amd64.Examples.NativeNumOpt.Stage1Img
+import LeanQbe.T.Amd64.Examples.NativeNumOpt.Stage1CscImg
 import LeanQbe.T.Examples.NumOpt.Src.Checker
 import LeanQbe.T.Examples.NumOpt.Src.Solver
+import LeanQbe.T.Examples.NumOpt.Src.CscSolver
 import LeanQbe.T.Examples.NumOpt.Src.VerifiedSolver
 import LeanQbe.T.InlinePlan
 import Bench.NumOpt.Cases
@@ -40,6 +42,7 @@ open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Exec
 open LeanQbe.T.Amd64.Examples.NativeNumOptCheckerImg
 open LeanQbe.T.Amd64.Examples.NativeNumOptSolverImg
 open LeanQbe.T.Amd64.Examples.NativeNumOpt.Stage1Img
+open LeanQbe.T.Amd64.Examples.NativeNumOpt.Stage1CscImg
 open Common.ExecJit Common.MetaBench
 open Bench.NumOpt.Cases
 
@@ -61,6 +64,7 @@ private structure CliOpts where
   bwn1Tol : Float := 1e-10
   bwn1MaxIters : UInt64 := 10000
   dumpStage1Path? : Option String := none
+  dumpCscPath? : Option String := none
   deriving Inhabited
 
 private def parseSciFloat (raw : String) : IO Float := do
@@ -87,8 +91,10 @@ private def parseCliOpts (args : List String) : IO CliOpts := do
     | "--ref" :: p :: tl =>
       opts := { opts with refBin? := some p }; rest := tl
     | "--mode" :: m :: tl =>
-      unless m == "all" || m == "check" || m == "solve" || m == "vsolv" || m == "twostage" do
-        throw (IO.userError s!"unknown --mode '{m}' (expected all|check|solve|vsolv|twostage)")
+      unless m == "all" || m == "check" || m == "solve" || m == "vsolv" ||
+          m == "twostage" || m == "csc-twostage" do
+        throw (IO.userError
+          s!"unknown --mode '{m}' (expected all|check|solve|vsolv|twostage|csc-twostage)")
       opts := { opts with mode := m }; rest := tl
     | "--interp-check-max" :: nStr :: tl =>
       let some v := nStr.toNat?
@@ -124,6 +130,8 @@ private def parseCliOpts (args : List String) : IO CliOpts := do
       opts := { opts with bwn1Filter? := some sub }; rest := tl
     | "--dump-stage1" :: outPath :: tl =>
       opts := { opts with dumpStage1Path? := some outPath }; rest := tl
+    | "--dump-csc" :: outPath :: tl =>
+      opts := { opts with dumpCscPath? := some outPath }; rest := tl
     | "--cert-beta" :: f :: tl =>
       opts := { opts with certBetaPath? := some f }; rest := tl
     | "--tol" :: tStr :: tl =>
@@ -757,14 +765,9 @@ private def pruneUnreachableMod (M : LeanQbe.T.Module) (entry : Sym) : LeanQbe.T
   let keep := go (M.fns.length * M.fns.length + 1) [entry] [entry]
   { M with fns := M.fns.filter fun fn => keep.contains fn.name }
 
-private def dumpStage1ImgFile (outPath : String) : IO Unit := do
-  let s1Mod :=
-    pruneUnreachableMod
-      (LeanQbe.T.Examples.NumOpt.Src.Solver.bwenSolverMod.inlinePlan stage1InlPlan)
-      "bwen_solve_and_check_bytes"
-  let (s1Img, _, _, s1Jit) ←
-    loadX64ModuleProgram s1Mod "bwen_solve_and_check_bytes"
-  let bs := s1Img.text
+private def writeCodeImageLeanFile (outPath nsName defName docTitle cliFlag : String)
+    (img : CodeImage) (compileMs : Float) : IO Unit := do
+  let bs := img.text
   let mut lines : Array String := #[
     "/-",
     "Copyright (c) 2026 LeanQbe Contributors. All rights reserved.",
@@ -775,15 +778,15 @@ private def dumpStage1ImgFile (outPath : String) : IO Unit := do
     "public import LeanQbe.T.Native.Spec",
     "",
     "/-!",
-    "# Pre-Compiled x86-64 `CodeImage` for Untrusted Stage-1 Solver (`bwenStage1Img`)",
+    s!"# {docTitle} (`{defName}`)",
     "",
-    s!"Generated natively by `numopt_bench --dump-stage1` ({bs.size} B, " ++
-      s!"{s1Img.entries.length} entries).",
+    s!"Generated natively by `numopt_bench {cliFlag}` ({bs.size} B, " ++
+      s!"{img.entries.length} entries).",
     "-/",
     "",
     "set_option autoImplicit false",
     "",
-    "namespace LeanQbe.T.Amd64.Examples.NativeNumOpt.Stage1Img",
+    s!"namespace {nsName}",
     "",
     "open LeanQbe.T.Native",
     "",
@@ -844,26 +847,140 @@ private def dumpStage1ImgFile (outPath : String) : IO Unit := do
     lines := lines.push "]"
     lines := lines.push ""
   let chunksExpr := "#[" ++ String.intercalate ", " chunkNames.toList ++ "]"
-  lines := lines.push "public def bwenStage1Img : CodeImage :="
+  lines := lines.push s!"public def {defName} : CodeImage :="
   lines := lines.push "  { arch := .x86_64"
   lines := lines.push s!"    text := decodeBase64 {chunksExpr}"
   lines := lines.push "    entries := ["
-  let entriesArr := s1Img.entries.toArray
+  let entriesArr := img.entries.toArray
   for idx in [:entriesArr.size] do
     let (nm, eOff) := entriesArr[idx]!
     let sep := if idx + 1 < entriesArr.size then "," else ""
     lines := lines.push s!"      (\"{nm}\", {eOff}){sep}"
   lines := lines.push "    ] }"
   lines := lines.push ""
-  lines := lines.push "end LeanQbe.T.Amd64.Examples.NativeNumOpt.Stage1Img"
+  lines := lines.push s!"end {nsName}"
   IO.FS.writeFile outPath (String.intercalate "\n" lines.toList ++ "\n")
-  IO.println (s!"Dumped Stage1Img ({bs.size} B, " ++
-    s!"compile {fmtMs (s1Jit.initNs.toFloat / 1e6)} ms) -> {outPath}")
+  IO.println (s!"Dumped {defName} ({bs.size} B, " ++
+    s!"compile {fmtMs compileMs} ms) -> {outPath}")
+
+private def dumpStage1ImgFile (outPath : String) : IO Unit := do
+  let s1Mod :=
+    pruneUnreachableMod
+      (LeanQbe.T.Examples.NumOpt.Src.Solver.bwenSolverMod.inlinePlan stage1InlPlan)
+      "bwen_solve_and_check_bytes"
+  let (s1Img, _, _, s1Jit) ←
+    loadX64ModuleProgram s1Mod "bwen_solve_and_check_bytes"
+  writeCodeImageLeanFile outPath
+    "LeanQbe.T.Amd64.Examples.NativeNumOpt.Stage1Img"
+    "bwenStage1Img"
+    "Pre-Compiled x86-64 `CodeImage` for Untrusted Stage-1 Solver"
+    "--dump-stage1"
+    s1Img (s1Jit.initNs.toFloat / 1e6)
+
+private def stage1CscInlPlan : List (Sym × List Sym) :=
+  let nextLeaves := ["f64_nextup", "f64_nextdown"]
+  [ ("f64_add_lo", nextLeaves)
+  , ("f64_add_hi", nextLeaves)
+  , ("f64_sub_lo", nextLeaves)
+  , ("f64_sub_hi", nextLeaves)
+  , ("f64_mul_lo", nextLeaves)
+  , ("f64_mul_hi", nextLeaves)
+  , ("f64_div_lo", nextLeaves)
+  , ("f64_div_hi", nextLeaves)
+  , ("f64_sqrt_lo", nextLeaves)
+  , ("f64_sqrt_hi", nextLeaves)
+  , ("iv_norm_dot_err_hi", ["f64_mul_hi", "f64_add_hi"])
+  , ("iv_norm_enclose_pair", ["iv_norm_dot_err_hi", "f64_sub_lo", "f64_add_hi"])
+  , ("bwen_half_conj_hi", ["f64_mul_hi", "f64_mul_lo", "f64_sub_hi", "f64_div_hi"])
+  , ("bwen_coord_conj_hi_p", ["f64_sub_hi"])
+  ]
+
+private def dumpStage1CscImgFile (outPath : String) : IO Unit := do
+  let cscMod :=
+    pruneUnreachableMod
+      (LeanQbe.T.Examples.NumOpt.Src.CscSolver.bwenCscSolverMod.inlinePlan stage1CscInlPlan)
+      "bwen2_solve_and_check_bytes"
+  let (cscImg, _, _, cscJit) ←
+    loadX64ModuleProgram cscMod "bwen2_solve_and_check_bytes"
+  writeCodeImageLeanFile outPath
+    "LeanQbe.T.Amd64.Examples.NativeNumOpt.Stage1CscImg"
+    "bwenStage1CscImg"
+    "Pre-Compiled x86-64 `CodeImage` for Untrusted Stage-1 Sparse CSC Solver"
+    "--dump-csc"
+    cscImg (cscJit.initNs.toFloat / 1e6)
+
+private def runCscTwoStageBench (opts : CliOpts) (paths : Array String)
+    (cscJit vsolvJit chkJit : JitEntry) : IO Unit := do
+  IO.println ("## Table 5: Sparse CSC (`BWN2`) W^X JIT vs `g++ -O3` + Verified Stage-2 " ++
+    s!"Certification (tol = `{fmtSci2 opts.bwn1Tol}`)")
+  IO.println ""
+  IO.println ("| Dataset | `n x p` | `nnz%` | CSC JIT (ms) | `g++ -O3` CSC (ms) | JIT/`g++` | " ++
+    "Stage-2 `vsolv` (ms) | `chk` (ms) | `csc`/`s2` It | `gap_hi` | Cert |")
+  IO.println "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|:---:|"
+  let mut ratios : Array Float := #[]
+  let mut certOk : Nat := 0
+  for path in paths do
+    let probBA ← IO.FS.readBinFile path
+    let (bwn2BA, nnz) ← match bwn1ToBwn2 probBA with
+      | .ok r => pure r
+      | .error e => throw (IO.userError s!"{path}: {e}")
+    let n := (Bench.NumOpt.Cases.readU64LE bwn2BA 16).toNat
+    let p := (Bench.NumOpt.Cases.readU64LE bwn2BA 24).toNat
+    let ng := (Bench.NumOpt.Cases.readU64LE bwn2BA 32).toNat
+    let densPct := 100.0 * nnz.toFloat / (max 1 (n * p)).toFloat
+    let auxBA := encodeBwenAuxBytes opts.bwn1Tol opts.bwn1MaxIters 5
+    let sw := bwen2SolverWorkBytes n p ng
+    let outSlice := bwenOutHdrBytes + (p + n) * 8
+    let cscAbi := NativeAbi.buf2Out sw outSlice
+    let s2Abi := NativeAbi.buf2Out (bwenVsolvWorkBytes n p ng) 64
+    let chkAbi := NativeAbi.buf2Out (bwenCheckWorkBytes n) 64
+    let reps := opts.repsSolveOverride?.getD 3
+    let (cscRc, cscWork, cscHdr, cscMs) ←
+      LeanQbe.Native.RoBuf.withLoaded bwn2BA fun bwn2Ro => do
+        let (rc0, w0, h0, ms0) ← runJitRoOnce cscJit cscAbi bwn2Ro auxBA
+        let mut best := ms0
+        for _ in [1 : reps] do
+          let (_, _, _, msi) ← runJitRoOnce cscJit cscAbi bwn2Ro auxBA
+          if msi < best then best := msi
+        return (rc0, w0, h0, best)
+    let (s2Rc, s2Hdr, s2Ms, chkStr) ←
+      LeanQbe.Native.RoBuf.withLoaded probBA fun probRo => do
+        let warm2Aux := encodeBwenVsolvAuxFromWork opts.bwn1Tol opts.bwn1MaxIters n p cscWork
+        let (s2Rc, _, s2Hdr, s2Ms0) ← runJitRoOnce vsolvJit s2Abi probRo warm2Aux
+        let primalCert := encodeBwenCertPrimalOnlyFromWork opts.bwn1Tol p cscWork
+        let (chkRc, _, _, chkMs) ← runJitRoOnce chkJit chkAbi probRo primalCert
+        let chkStr := if chkRc == 1 then fmtMs chkMs else s!"F({chkRc})"
+        return (s2Rc, s2Hdr, s2Ms0, chkStr)
+    let (refStr, ratioStr) ← match opts.refBin? with
+      | some refBin =>
+        let ref ← runRefBin refBin "csc" opts.tmpDir bwn2BA auxBA reps
+        let rat := cscMs / (if ref.bestMs > 1e-9 then ref.bestMs else 1e-9)
+        ratios := ratios.push rat
+        pure (fmtMs ref.bestMs, fmtRatio2 rat)
+      | none => pure ("n/a", "n/a")
+    let name := (System.FilePath.mk path).fileName.getD path
+    let certStr := if s2Rc == 1 && cscRc == 1 then
+        if s2Hdr.itersOrErr == 0 then "CERT(0-cyc)" else s!"CERT({s2Hdr.itersOrErr})"
+      else s!"FAIL(c={cscRc},s2={s2Rc})"
+    if s2Rc == 1 && cscRc == 1 then certOk := certOk + 1
+    IO.println (s!"| {name} | `{n}x{p}` | {fmtRatio2 densPct |>.dropEnd 1}% | {fmtMs cscMs} | " ++
+      s!"{refStr} | {ratioStr} | {fmtMs s2Ms} | {chkStr} | " ++
+      s!"{cscHdr.itersOrErr}/{s2Hdr.itersOrErr} | `{fmtSci2 s2Hdr.gapHi}` | {certStr} |")
+  if !ratios.isEmpty then
+    let mut sumLog := 0.0
+    for r in ratios do sumLog := sumLog + Float.log r
+    let geo := Float.exp (sumLog / ratios.size.toFloat)
+    IO.println (s!"| **Geomean (`{ratios.size}` datasets)** | | | | | **{fmtRatio2 geo}** | " ++
+      s!"| | | | `{certOk}/{paths.size}` |")
+  IO.println ""
 
 public def main (args : List String) : IO UInt32 := do
   let opts ← parseCliOpts args
   if let some outPath := opts.dumpStage1Path? then
     dumpStage1ImgFile outPath
+    return 0
+  if let some outPath := opts.dumpCscPath? then
+    dumpStage1CscImgFile outPath
     return 0
   let (chkCode, chkEntry, chkJit) ← loadX64CodeImage bwenCheckerImg "bwen_check_bytes"
   let (vsolvCode, vsolvEntry, vsolvJit) ←
@@ -902,6 +1019,15 @@ public def main (args : List String) : IO UInt32 := do
   IO.println s!"- Reference binary (`g++ -O3`): {refStr}"
   IO.println ""
   if !bwn1Paths.isEmpty then
+    if opts.mode == "csc-twostage" then
+      let (cscCode, cscEntry, cscJit) ←
+        loadX64CodeImage bwenStage1CscImg "bwen2_solve_and_check_bytes"
+      let cscEnt : JitEntry := ⟨cscCode, "bwen2_solve_and_check_bytes", cscEntry, cscJit⟩
+      IO.println (s!"- Stage-1 Sparse CSC JIT (`bwenStage1CscImg`): " ++
+        s!"{bwenStage1CscImg.text.size} B, load {fmtMs (cscJit.initNs.toFloat / 1e6)} ms")
+      IO.println ""
+      runCscTwoStageBench opts bwn1Paths cscEnt vsolvEnt chkEnt
+      return 0
     runRealBwn1Bench opts bwn1Paths s1Ent vsolvEnt chkEnt
     return 0
   let prepared ← prepareAllCases s1Jit

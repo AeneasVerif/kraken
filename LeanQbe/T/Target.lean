@@ -706,11 +706,15 @@ structure VecIsa (Reg VReg Cond Directive : Type) where
   vstore : Ty → VReg → AddrArg Reg → Option (List Directive × FlagMask)
   supportsVecOp : {sig rs : List Ty} → (c : OpCode sig rs) →
     Tup (Arg (fun _ => Unit)) sig → Bool
+  /-- Optional fused memory-operand vector/scalar FMA: `vd := pa * (load t addrB) + pc`
+  (`vfmadd231pd` / `vfmadd231sd` with memory operand on `b`). -/
+  vffmaMem? : Option ((t : Ty) → VReg → PArg Reg VReg Cond t → AddrArg Reg →
+    PArg Reg VReg Cond t → Option (List Directive × FlagMask)) := none
 
 def VecIsa.empty (Reg Cond Directive : Type) : VecIsa Reg Empty Cond Directive :=
   ⟨[], [], [], [], fun _ => false, fun _ => none, fun _ r => r.elim, fun _ r _ => r.elim,
    fun _ _ r => r.elim, fun _ r => r.elim, fun _ _ _ _ => none, fun _ r _ => r.elim,
-   fun _ r _ => r.elim, fun _ _ => false⟩
+   fun _ r _ => r.elim, fun _ _ => false, none⟩
 
 structure FrameIsa (Reg Directive : Type) where
   label : Sym → Directive
@@ -1932,6 +1936,18 @@ structure VecTarget {R V C D : Type} (M : Machine R V C D) (v : VecIsa R V C D)
     storeOk (M.mem s) t (a.eval (M.getGpr s)) →
     M.FallsTo condReads h k c scratch v.vecScratch clob s
       (fun s' => M.mem s' = storeMem (M.mem s) t (a.eval (M.getGpr s)) val) post
+  vffmaMem_spec : ∀ {fn h k t vd pa addrB pc c clob a vB cv P s post},
+    v.vffmaMem? = some fn → fn t vd pa addrB pc = some (c, clob) →
+    (∀ r ∈ addrB.regs, r ∉ scratch) →
+    (∀ r ∈ pa.gprs ++ pc.gprs, r ∉ scratch) →
+    vd ∉ v.vecScratch → (∀ vr ∈ pa.vecs ++ pc.vecs, vr ∉ v.vecScratch) →
+    M.PArgHolds s t pa a →
+    loadVal (M.mem s) t (addrB.eval (M.getGpr s)) = some vB →
+    M.PArgHolds s t pc cv →
+    OpCode.wp (.ffma t) (a, vB, cv, ()) P →
+    M.FallsTo condReads h k c scratch (vd :: v.vecScratch) clob s
+      (fun s' => (∃ r, P r ∧ M.PDstHolds s' t (.vec vd) r.1) ∧ M.mem s' = M.mem s) post :=
+    by intros; contradiction
 
 theorem VecTarget.empty {R C D : Type} (M : Machine R Empty C D) (condReads : C → FlagMask)
     (sp : R) (scratch : List R) (spOk : BitVec 64 → Prop) :

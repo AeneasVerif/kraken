@@ -242,7 +242,7 @@ BWEN_FN u64 bwen_pool_aa_max_dim(const BwenProb *prob, const BwenSolveState *st)
 }
 
 /*
- * 3-tier dot product (`n >= 256`: 2x v8f64; `128 <= n < 256`: 2x v4f64; `n < 128`: 4x scalar):
+ * 3-tier dot product (`n >= 256`: 2x v8f64; `16 <= n < 256`: 2x v4f64; `n < 16`: 4x scalar):
  *   - Under LeanQbe C0: explicit c0_v8f64_fma / c0_v4f64_fma -> verified EVEX-512 / VEX256
  *     vfmadd231pd (on AVX2 targets, Legal splits v8f64 cleanly into 2x v4f64 with 0 spills).
  *   - Under host GCC/Clang: __AVX512F__ maps to _mm512_fmadd_pd, __AVX2__+__FMA__ maps to
@@ -273,7 +273,7 @@ static inline f64 bwen_fast_dot(const f64 *a, const f64 *b, u64 n) {
     }
     return s;
   }
-  if (n >= 128ULL) {
+  if (n >= 16ULL) {
     v4f64 acc0 = c0_v4f64_zero();
     v4f64 acc1 = c0_v4f64_zero();
     u64 n8 = n & ~7ULL;
@@ -366,7 +366,7 @@ static inline void bwen_fast_dot2(const f64 *a, const f64 *b0, const f64 *b1,
     }
     s = c0_v8f64_hsum(c0_v8f64_add(vs0, vs1));
     t = c0_v8f64_hsum(c0_v8f64_add(vt0, vt1));
-  } else if (n >= 128ULL) {
+  } else if (n >= 16ULL) {
     v4f64 vs0 = c0_v4f64_zero();
     v4f64 vs1 = c0_v4f64_zero();
     v4f64 vt0 = c0_v4f64_zero();
@@ -456,7 +456,7 @@ static inline void bwen_fast_dot4(const f64 *X_base, u64 n, const f64 *r,
   f64 s2 = 0.0;
   f64 s3 = 0.0;
 #if defined(LEANQBE_C0) || defined(__LEANQBE_C0__) || (defined(__AVX2__) && defined(__FMA__))
-  if (n >= 128ULL) {
+  if (n >= 16ULL) {
     v4f64 a0 = c0_v4f64_zero();
     v4f64 a1 = c0_v4f64_zero();
     v4f64 a2 = c0_v4f64_zero();
