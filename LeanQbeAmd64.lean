@@ -984,6 +984,7 @@ public import LeanQbe.T.Amd64.Examples.NativeNumOpt.Stage1Img
 public import LeanQbe.T.Amd64.Examples.NativeNumOpt.Stage1ImgData
 public import LeanQbe.T.Amd64.Examples.NativeNumOptChecker
 public import LeanQbe.T.Amd64.Examples.NativeNumOptCheckerImg
+public import LeanQbe.T.Amd64.Examples.NativeNumOptCoercive
 public import LeanQbe.T.Amd64.Examples.NativeNumOptL0.Bounds
 public import LeanQbe.T.Amd64.Examples.NativeNumOptL0.Cert
 public import LeanQbe.T.Amd64.Examples.NativeNumOptL0.Chk0

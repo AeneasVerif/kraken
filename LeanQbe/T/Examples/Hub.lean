@@ -1449,6 +1449,7 @@ public import LeanQbe.T.Examples.Native.CecProc
 public import LeanQbe.T.Examples.Native.Collatz
 public import LeanQbe.T.Examples.Native.Curve25519Limbs
 public import LeanQbe.T.Examples.Native.LratBytes
+public import LeanQbe.T.Examples.NumOpt.CoerciveProc
 public import LeanQbe.T.Examples.NumOpt.L0Proc
 public import LeanQbe.T.Examples.NumOpt.Proc
 public import LeanQbe.T.Examples.NumOpt.Proofs.Checker
@@ -1498,6 +1499,7 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.Tactics
 public import LeanQbe.T.Examples.NumOpt.Proofs.VecF64LoopKit
 public import LeanQbe.T.Examples.NumOpt.Spec.BwenConvergence
 public import LeanQbe.T.Examples.NumOpt.Spec.BwenDuality
+public import LeanQbe.T.Examples.NumOpt.Spec.CoerciveSublevel
 public import LeanQbe.T.Examples.NumOpt.Spec.Float64ModelBridge
 public import LeanQbe.T.Examples.NumOpt.Spec.Float64ModelBridge1
 public import LeanQbe.T.Examples.NumOpt.Spec.Float64ModelBridge2
