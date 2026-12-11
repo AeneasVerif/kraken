@@ -4,7 +4,7 @@ import LeanQbe.T.LeanLCNF.Sem.Perceus
 import LeanQbe.T.LeanLCNF.Sem.PLemmas
 import LeanQbe.T.LeanLCNF.Sem.PAdequacy
 import LeanQbe.T.Native.Std3Guard
-meta import LeanQbe.T.LeanLCNF.Lower1
+meta import LeanQbe.T.LeanLCNF.Lower1Fast
 meta import LeanQbe.T.LeanLCNF.Sem.P
 meta import LeanQbe.T.LeanLCNF.Sem.RcCheck
 meta import LeanQbe.T.LeanLCNF.Sem.ValRep
@@ -590,12 +590,12 @@ open LeanQbe.T.LeanLCNF LeanQbe.T.LeanLCNF.Sem LeanQbeTest.T.LcnfClosuresSemTest
 #guard perceusHoModWf listMapMod == true
 
 -- `Lower1.lowerModuleHo` O(1) `callTable` lowering & `k = 6` spilling sanity checks
-#guard (lowerModuleHo papExactMod).isOk == true
-#guard (lowerModuleHo underAppMod).isOk == true
-#guard (lowerModuleHo overAppMod).isOk == true
-#guard (lowerModuleHo spillApMod).isOk == true
-#guard (lowerModuleHo cloBoxMod).isOk == true
-#guard (lowerModuleHo listMapMod).isOk == true
+#guard (lowerModuleHoFast papExactMod).isOk == true
+#guard (lowerModuleHoFast underAppMod).isOk == true
+#guard (lowerModuleHoFast overAppMod).isOk == true
+#guard (lowerModuleHoFast spillApMod).isOk == true
+#guard (lowerModuleHoFast cloBoxMod).isOk == true
+#guard (lowerModuleHoFast listMapMod).isOk == true
 
 -- Negative `RcCheck` controls for closure ownership errors
 #guard RcCheck badLeakCloMod == false

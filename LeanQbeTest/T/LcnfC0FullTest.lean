@@ -5,7 +5,7 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
 import LeanQbe.T.LeanLCNF.LcnfC0LinkKit
 import LeanQbe.T.LeanLCNF.Demo
 import LeanQbe.T.LeanLCNF.Coverage
-import LeanQbe.T.LeanLCNF.Lower1
+import LeanQbe.T.LeanLCNF.Lower1Fast
 import LeanQbe.T.FlatInterp
 import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.PrintCpp
@@ -15,7 +15,7 @@ meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
 meta import LeanQbe.T.LeanLCNF.LcnfC0LinkKit
 meta import LeanQbe.T.LeanLCNF.Demo
 meta import LeanQbe.T.LeanLCNF.Coverage
-meta import LeanQbe.T.LeanLCNF.Lower1
+meta import LeanQbe.T.LeanLCNF.Lower1Fast
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.PrintCpp
@@ -46,8 +46,8 @@ open LeanQbe.T.Frontend.C0 (TFlatFn)
 
 /-! ## 1. Structural & Linked-Module Checks -/
 
-def demoTfs : List TFlatFn := (lowerModule Demo.lcnfProgram).toOption.getD []
-def covTfs : List TFlatFn := (lowerModule Coverage.covProgram).toOption.getD []
+def demoTfs : List TFlatFn := (lowerModuleFast Demo.lcnfProgram).toOption.getD []
+def covTfs : List TFlatFn := (lowerModuleFast Coverage.covProgram).toOption.getD []
 def demoLinkedMod : Module := linkLcnfWithRtC0 demoTfs false
 def covLinkedMod : Module := linkLcnfWithRtC0 covTfs true
 
@@ -67,24 +67,24 @@ def modSyms (m : Module) : List String :=
 #guard rtC0CoreMod.checkAcyclic
 #guard rtC0WithFloatExternsMod.checkAcyclic
 #guard (rtC0CoreMod.fns.map (·.name)).Nodup
-#guard symsNodup (modSyms rtC0CoreMod)
+#guard symsNodupFast (modSyms rtC0CoreMod)
 #guard rtCalls.length == 38
 #guard rtC0CoreImplementedCalls.length == 35
 #guard rtC0CoreMissingCalls == ["lcnf_float_bin", "lcnf_float_un", "lcnf_float_of_sci"]
 #guard (PrintCpp.ppTModule rtC0CoreMod).isOk
 
-#guard (lowerModule Demo.lcnfProgram).isOk
+#guard (lowerModuleFast Demo.lcnfProgram).isOk
 #guard demoLinkedMod.externs.isEmpty
 #guard demoLinkedMod.exits == ["lcnf_panic"]
 #guard (demoLinkedMod.fns.map (·.name)).Nodup
-#guard symsNodup (modSyms demoLinkedMod)
+#guard symsNodupFast (modSyms demoLinkedMod)
 #guard (PrintCpp.ppTModule demoLinkedMod).isOk
 
-#guard (lowerModule Coverage.covProgram).isOk
+#guard (lowerModuleFast Coverage.covProgram).isOk
 #guard covLinkedMod.externs.map (·.name) ==
   ["lcnf_float_bin", "lcnf_float_un", "lcnf_float_of_sci"]
 #guard (covLinkedMod.fns.map (·.name)).Nodup
-#guard symsNodup (modSyms covLinkedMod)
+#guard symsNodupFast (modSyms covLinkedMod)
 #guard (PrintCpp.ppTModule covLinkedMod).isOk
 
 /-! ## 2. Cross-Module `interpModule rtC0CoreMod` Chains -/
@@ -243,10 +243,10 @@ def checkChainReplicateDec : Bool :=
 def generateArtifacts (outDir : System.FilePath) : IO Unit := do
   IO.FS.createDirAll outDir
   IO.FS.writeFile (outDir / "rt_c0_core.hpp") (← IO.ofExcept (PrintCpp.ppTModule rtC0CoreMod))
-  let dTfs ← IO.ofExcept (lowerModule Demo.lcnfProgram)
+  let dTfs ← IO.ofExcept (lowerModuleFast Demo.lcnfProgram)
   IO.FS.writeFile (outDir / "demo_with_rt_c0.hpp")
     (← IO.ofExcept (PrintCpp.ppTModule (linkLcnfWithRtC0 dTfs false)))
-  let cTfs ← IO.ofExcept (lowerModule Coverage.covProgram)
+  let cTfs ← IO.ofExcept (lowerModuleFast Coverage.covProgram)
   IO.FS.writeFile (outDir / "cov_with_rt_c0.hpp")
     (← IO.ofExcept (PrintCpp.ppTModule (linkLcnfWithRtC0 cTfs true)))
 
