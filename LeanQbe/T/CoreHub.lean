@@ -700,6 +700,7 @@ public import LeanQbe.T.ZeroPeelAffineLemmas
 public import LeanQbe.T.ZeroPeelAffineLemmas1
 public import LeanQbe.T.ZeroPeelAffineLemmas2
 public import LeanQbe.T.ZeroPeelAffineLemmas3
+public import LeanQbe.T.ZeroPeelCoreLemmas
 public import LeanQbe.T.ZeroPeelLebLemmas
 public import LeanQbe.T.ZeroPeelLemmas
 public import LeanQbe.T.ZeroPeelLemmas1

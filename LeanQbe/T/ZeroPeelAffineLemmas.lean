@@ -31,6 +31,13 @@ namespace LeanQbe.T
 open Std Std.ExtHashMap
 namespace ZeroPeelAffine
 open PassFlatKit (pushTup_singleton)
+open ZeroPeel (liftOp_add_wp liftOp_add_args_wp liftOp_sub_args_wp liftOp_mul_args_wp
+  liftOp_cmp_args_wp liftOp_or_wp liftOp_or64_args_wp liftOp_shl_args_wp
+  liftOp_zext32_wp liftOp_trunc64_32_wp liftOp_copy_wp
+  denoteArg_var0 denoteArg_var1 lookupV_cons_succ
+  lookupV_lvl_push lookupV_lvl_push2 lookupV_lvl_append lookupL_0 lookupL_1
+  ByteDisj byteDisj_symm byteDisj_sub byteDisj_of_intervals
+  storeBytes_preserves_dom storeMem_preserves_dom storeBytes_comm_disjoint)
 
 private theorem mkAffInitAfterSpan_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {is32 : Bool} {initArg : Arg K (affIvTy is32)} {initA : Arg Val (affIvTy is32)}
@@ -176,7 +183,7 @@ private theorem mkAffInitAfterSpan_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X
     have hImm32 : denoteArg (vs8b ++ vsOuter) (.imm 32#64 : Arg K i64) = some (.imm 32#64) := rfl
     rw [show (⟨i64, v1_64⟩ :: (vs8a ++ vsOuter)) = vs8b ++ vsOuter from rfl, hImm32, wp_let]
     dsimp only [Op.wp]
-    refine liftOp_shl64_args_wp (a := .var v1_64) (s := 32#64) ?_
+    refine liftOp_shl_args_wp (a := .var v1_64) (s := 32#64) ?_
     let v1Sh := v1_64 <<< ((32#64 : BitVec 64).toNat % 64)
     let vs8c := ⟨i64, v1Sh⟩ :: vs8b
     dsimp only [pushTup, op2]
