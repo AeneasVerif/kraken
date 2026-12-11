@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519VerifyStrictBase
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519SigTryFromProof
 
 /-!
 # End-to-End Verification of Both Outer Ed25519 Wrappers (`verify_prehashed` & `verify_strict`)
@@ -1127,6 +1128,17 @@ theorem bao1xBoot0_verify_strict_implies_rfc8032 (env : MmioEnv 32)
     fun stObs hBObs h0 => hMk (hSnd1 stObs hBObs h0),
     fun n stObs hFObs hFRet h0 => hMk (hSnd2 n stObs hFObs hFRet h0)⟩
 
+/-- Zero-assumption concrete instantiation of `SigTryFromContract` directly from
+`Boot0Ed25519SigTryFromProof.bao1xBoot0_internalSignature_tryFrom_correct` (`168`-word stack). -/
+noncomputable def sigTryFromContract_concrete (env : MmioEnv 32) : SigTryFromContract env where
+  stackWords := 168
+  hStackPos := by decide
+  run := fun st frame spBase sret pSig ra stackW sretInit sigB
+      hPc hSp hA0 hA1 hRa hRaAl hSpV hSpFit hSretAl hSretFit hSigAl hSigFit hMem =>
+    bao1xBoot0_internalSignature_tryFrom_correct env st frame spBase sret pSig ra
+      stackW sretInit sigB hPc hSp hA0 hA1 hRa hRaAl hSpV hSpFit
+      hSretAl hSretFit hSigAl hSigFit hMem
+
 end
 
 /-! ## 5. Axiom Purity Guards (`<= std3`, All 6 Outer-Wrapper Theorems) -/
@@ -1172,5 +1184,12 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs (whitespace := lax) in
 #print axioms bao1xBoot0_verify_strict_implies_rfc8032
+
+/--
+info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.sigTryFromContract_concrete'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms sigTryFromContract_concrete
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0
