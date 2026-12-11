@@ -701,7 +701,8 @@ private theorem step_call_pre {M : Module} {spInit : UInt64} {P : Prog}
     omega
   have huFn : (UInt32.ofNat cIdx).toNat = cIdx := by
     rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt hfn32]
-  simp only [Instr.wf, huFn, hpfns', Bool.and_eq_true, decide_eq_true_eq] at hcallWf
+  dsimp only [Instr.wf] at hcallWf
+  simp only [huFn, hpfns', Bool.and_eq_true, decide_eq_true_eq] at hcallWf
   rw [u16_toNat_ofNat_lt (by omega), harEq, hrcEq, h1, h2] at hcallWf
   have hpreReach := reachIn_emitArgsTo (P := P) h65 vs.length args vargs s
     hpreCode hrel heva (Nat.le_refl _) hcallWf.1 hflen
@@ -819,7 +820,8 @@ private theorem step_callTable_pre {M : Module} {spInit : UInt64} {P : Prog}
     rcases wfRange_getElem? hwfr (pc := s.pc + as.length + argImmCost idxArg)
         (by omega) (by omega) with ⟨ins, hins, hwfi⟩
     rw [hcallGet] at hins; injection hins with heq; subst heq; exact hwfi
-  simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hcallWf
+  dsimp only [Instr.wf] at hcallWf
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hcallWf
   rw [u16_toNat_ofNat_lt (by omega), u16_toNat_ofNat_lt has65,
     u16_toNat_ofNat_lt hbs65] at hcallWf
   have hpreReach := reachIn_emitArgsTo (P := P) h65 vs.length args vargs s
@@ -1008,7 +1010,8 @@ private theorem step_stackAddr_one {M : Module} {spInit : UInt64} {P : Prog}
       (.stackAddr (UInt16.ofNat ctx.depth) (UInt32.ofNat relOff)) = true := by
     rcases wfRange_getElem? hwfr (pc := s.pc) hlo hhi with ⟨ins, hins, hwfi⟩
     rw [hsaGet] at hins; injection hins with heq; subst heq; exact hwfi
-  simp only [Instr.wf, decide_eq_true_eq] at hsaWf
+  dsimp only [Instr.wf] at hsaWf
+  simp only [decide_eq_true_eq] at hsaWf
   have hvs65 : vs.length ≤ info.numSlots.toNat := hflen ▸ hrel.len_le
   rw [← hdep, u16_toNat_ofNat_lt (by omega)] at hsaWf
   have hspVal : P.evalSp s.pc (s.stk.map (·.pc)) + (UInt32.ofNat relOff).toUInt64 =

@@ -602,14 +602,14 @@ private theorem nvM6Incons_denseBounds : DenseHdrBounds nvM6InconsHdr :=
 private theorem nvM6Unit_arrLens : ArrLensOk nvM6UnitHdr preprocessArrs nvM6UnitVs := by
   intro a ha
   cases a <;> first | exact absurd ha (by decide) |
-    (simp [ArrVals.get, expectedArrLen, nvM6UnitHdr, nvM6SatHdr, nvM6UnitVs, nvM6SatVs,
-      nvEmptyHdr, Spec.Internal.initPtrsUpd, Spec.Internal.fullMinDepthOf] <;> rfl)
+    (dsimp only [ArrVals.get, expectedArrLen, nvM6UnitHdr, nvM6SatHdr, nvM6UnitVs, nvM6SatVs,
+      nvEmptyHdr, Spec.Internal.initPtrsUpd, Spec.Internal.fullMinDepthOf]; decide)
 
 private theorem nvM6Incons_arrLens : ArrLensOk nvM6InconsHdr preprocessArrs nvM6InconsVs := by
   intro a ha
   cases a <;> first | exact absurd ha (by decide) |
-    (simp [ArrVals.get, expectedArrLen, nvM6InconsHdr, nvM6SatHdr, nvM6InconsVs, nvM6SatVs,
-      nvEmptyHdr, Spec.Internal.initPtrsUpd, Spec.Internal.fullMinDepthOf] <;> rfl)
+    (dsimp only [ArrVals.get, expectedArrLen, nvM6InconsHdr, nvM6SatHdr, nvM6InconsVs, nvM6SatVs,
+      nvEmptyHdr, Spec.Internal.initPtrsUpd, Spec.Internal.fullMinDepthOf]; decide)
 
 private theorem nvM6Unit_witnessInv :
     CoreWitnessInv (shiftDownCnf nvM6SatCnf) [[0]] nvM6UnitHdr nvM6UnitVs := by
