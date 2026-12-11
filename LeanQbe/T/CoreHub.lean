@@ -89,6 +89,7 @@ public import LeanQbe.T.Det.TargetLift
 public import LeanQbe.T.DivConst
 public import LeanQbe.T.DivConstLemmas
 public import LeanQbe.T.Driver
+public import LeanQbe.T.DualArchCertElab
 public import LeanQbe.T.DualArchCertKit
 public import LeanQbe.T.Exec.Abi
 public import LeanQbe.T.Exec.Core
