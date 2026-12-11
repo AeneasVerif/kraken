@@ -6,16 +6,17 @@ module
 
 public import Bao1xNetlist.JitCecCore
 public import Bao1xNetlist.WholeAttest
-public import Bao1xNetlist.Layer4Bridge
+public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.Layer4Core
 public import LeanQbe.T.Examples.Cec.ShardCoverNative.Cert
 public import LeanQbe.T.Examples.Cec.MulCutNative.Cert
 public import LeanQbeAttest
 import Tier1.Host.X64
 meta import Lean
 meta import LeanQbeAttest
+meta import Tier1.PostKit
 meta import Bao1xNetlist.JitCecCore
 meta import Bao1xNetlist.WholeAttest
-meta import Bao1xNetlist.Layer4Bridge
+meta import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.Layer4Core
 meta import LeanQbe.T.Examples.Cec.ShardCoverNative.Cert
 meta import LeanQbe.T.Examples.Cec.MulCutNative.Cert
 meta import Tier1.Host.X64
@@ -65,7 +66,7 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xChipRams18
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.CorrectnessSpec
 open JitCecCore
 open WholeAttest
-open Layer4Bridge
+open Layer4Core
 
 /-! ## 1. Synthetic `2`-Output Miter, COI-Trimmed Shards & Gold/Impl `MulCutProblem`s -/
 
@@ -376,7 +377,10 @@ end
 
 meta section
 
-private abbrev destructPostInputsAndOuts := Layer4Bridge.destructNativePost
+private def destructPostInputsAndOuts (hPost : Lean.Expr) (nIns : Nat) :
+    MetaM (Array Lean.Expr × Lean.Expr) := do
+  let parts ← Tier1.PostKit.destructNativePost hPost nIns
+  return (parts.inSbs, parts.outsE)
 
 private def mkSbListEqRefl (sbE targetE : Lean.Expr) : MetaM Lean.Expr := do
   let eqTy ← mkEq (mkApp (mkConst ``SizedBytes.toList) sbE) targetE
@@ -592,22 +596,13 @@ theorem physicalSiliconStep_equiv :
   change Baochip1xState.pack _ = applyRMap (fun i => i) (fun _ => false) (Baochip1xState.pack _)
   rw [applyRMap_id]
 
-/-- Concrete inhabitation of `WholeAttest.FrontEndLowering` using `physicalSiliconStep` and the
-synthetic `2`-output miter `origProb.toMiter`. -/
-def nonvacuity_frontEndLowering : FrontEndLowering (fun i => i) where
-  siliconStep := physicalSiliconStep
-  invBit := fun _ => false
-  fullMiter := origProb.toMiter
-  miter_implies_step := fun _ => physicalSiliconStep_equiv
-
 /-- Pure `<= std3` non-vacuity certificate: concrete `Baochip1xSiliconCert` constructed directly
-from `nonvacuity_frontEndLowering` and `BijectiveRMap.id`. -/
+from `physicalSiliconStep`, `BijectiveRMap.id`, and `physicalSiliconStep_equiv`. -/
 theorem nonvacuity_siliconCert
     (hArtifacts : SiliconArtifactRoot Baochip1xTcbRoot) :
-    Baochip1xSiliconCert nonvacuity_frontEndLowering.siliconStep
-      (fun i => i) nonvacuity_frontEndLowering.invBit :=
-  baochip1xSiliconCert_of_siliconStep hArtifacts (fun i => i) (BijectiveRMap.id _)
-    nonvacuity_frontEndLowering physicalSiliconStep_equiv
+    Baochip1xSiliconCert physicalSiliconStep (fun i => i) (fun _ => false) :=
+  baochip1xSiliconCert_of_siliconStep hArtifacts physicalSiliconStep (fun i => i) (fun _ => false)
+    (BijectiveRMap.id _) physicalSiliconStep_equiv
 
 /-- Pure `<= std3` concrete `2`-trace hyperproperty transfer instantiation on `physicalSiliconStep`:
 any `Bool`-indexed 2-trace relation over `(qBaochip1xSiliconWrap ⊗ ChipRams18)` transfers
@@ -635,15 +630,14 @@ theorem nonvacuity_transfer_hyperproperty
     (fun _ _ _ _ _ t h => h.symm)
     a0 inputs ramTrace hPins hRuns
 
-/-- Live-stitched non-vacuity certificate routing `layer4_e2e_miter_equiv` through
-`nonvacuity_frontEndLowering.miter_implies_step` into `baochip1xSiliconCert_of_siliconStep`. -/
+/-- Live-stitched non-vacuity certificate routing `layer4_e2e_miter_equiv` into
+`baochip1xSiliconCert_of_siliconStep`. -/
 theorem nonvacuity_e2e_siliconCert
     (hArtifacts : SiliconArtifactRoot Baochip1xTcbRoot) :
-    Baochip1xSiliconCert nonvacuity_frontEndLowering.siliconStep
-      (fun i => i) nonvacuity_frontEndLowering.invBit :=
-  baochip1xSiliconCert_of_siliconStep hArtifacts (fun i => i) (BijectiveRMap.id _)
-    nonvacuity_frontEndLowering
-    (nonvacuity_frontEndLowering.miter_implies_step layer4_e2e_miter_equiv)
+    Baochip1xSiliconCert physicalSiliconStep (fun i => i) (fun _ => false) :=
+  baochip1xSiliconCert_of_siliconStep hArtifacts physicalSiliconStep (fun i => i) (fun _ => false)
+    (BijectiveRMap.id _) ((fun (_ : MiterEquiv origProb.toMiter) => physicalSiliconStep_equiv)
+      layer4_e2e_miter_equiv)
 
 /-- info: 'Layer4ComposeTest.physicalRawStep_not_singleStepEquiv' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/

@@ -11,6 +11,7 @@ public import LeanQbeAttest
 meta import Lean
 meta import LeanQbeAttest
 meta import Tier1.PostKit
+meta import Bao1xNetlist.JitCecCore
 meta import LeanQbe.T.Native.ExecConfig
 meta import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.AriscaBridge
 meta import LeanQbe.T.Examples.Native.AriscaWasm
@@ -42,7 +43,6 @@ export AriscaBridge (
   encodeAigPairToBvp1 bvp1WordsSized AttestedBvp1PairPack assignOfBoolEnv
   evalComb_eq_of_encodeAigPairToBvp1_unsat aigPair_evalComb_eq_of_ariscaWasmPost
   attestedBvp1PairPack_of_ariscaWasmPost
-  mulStage1_uncond_equiv_of_lanes_and_shell mulStage1_evalComb_congr_of_lanes_and_shell
 )
 
 end
@@ -92,15 +92,7 @@ public def runExecAriscaSingle (wmemCap workCap : Nat) (bvpBA : ByteArray)
 private def evalOptNatK (stx? : Option Syntax) (defaultVal : Nat) : TacticM Nat := do
   match stx? with
   | none => return defaultVal
-  | some stx =>
-    let e ← Elab.Term.elabTerm stx (some (mkConst ``Nat))
-    if let some n := e.consumeMData.rawNatLit? then return n
-    match Kernel.whnf (← getEnv) {} e with
-    | .ok w =>
-      let some n := w.consumeMData.rawNatLit?
-        | throwError "bao1x_arisca: expected Nat literal, got{indentExpr w}"
-      return n
-    | .error _ => throwError "bao1x_arisca: kernel reduction failed on{indentExpr e}"
+  | some stx => JitCecCore.evalNatK (← Elab.Term.elabTerm stx (some (mkConst ``Nat)))
 
 private partial def evalWordListK (e : Lean.Expr) : MetaM (List Nat) := do
   let w ← whnf e
@@ -112,12 +104,7 @@ private partial def evalWordListK (e : Lean.Expr) : MetaM (List Nat) := do
     return n :: (← evalWordListK tl)
   | _ => throwError "bao1x_arisca: expected concrete `List Nat`, got{indentExpr w}"
 
-private partial def unpackPairListExpr (e : Lean.Expr) : MetaM (Array Lean.Expr) := do
-  let w ← whnf e
-  match w.consumeMData.getAppFnArgs with
-  | (``List.nil, _) => return #[]
-  | (``List.cons, #[_, hd, tl]) => return #[hd] ++ (← unpackPairListExpr tl)
-  | _ => throwError "bao1x_arisca: expected concrete list of pairs, got{indentExpr w}"
+private abbrev unpackPairListExpr := JitCecCore.unpackListExpr
 
 private def mkAriscaPairProof (gAE gBE hWfA hWfB wsE hPost : Lean.Expr) : MetaM Lean.Expr := do
   let (sbE, outsE) ← destructAriscaWasmPost hPost
