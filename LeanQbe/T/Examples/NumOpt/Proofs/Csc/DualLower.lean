@@ -1,0 +1,402 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.Examples.NumOpt.Proofs.CscSpecs
+import LeanQbe.T.Examples.NumOpt.Proofs.CscHelpers
+import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Native.Std3Guard
+
+/-!
+# `NumOpt.Proofs.Csc.DualLower`: FrameCalc WP Proof for `bwen_csc_dual_lower` (`<= std3`)
+
+Verifies `bwen_csc_dual_lower` (`bwen_csc_checker.h:776-836`) against `bwenCscDualLowerSpec`:
+1. Loop 1 (`while (i < n)`): certifies finiteness of `theta[0..n)`.
+2. Calls `iv_dot_f64(prob->y, theta, n, &out->tmp_lo, &out->tmp_hi)` and
+   `iv_norm2_sq_f64(theta, n, &out->tmp_lo, &out->tmp_hi)` to bracket `⟨y, θ⟩ - ½‖θ‖₂²`.
+3. Loop 2 (`while (g < effNg)`): sums `bwen_csc_group_conj_hi` over all blocks `g < effNg` via
+   `f64_add_hi` and constructs the per-block conjugate witness `C : Fin P.effNg → Rat`.
+4. Subtracts `omega_star_hi` from `dual_fit_lo` via `f64_sub_lo` and stores `out->D_lo`.
+-/
+
+set_option autoImplicit false
+set_option framecalc.check true
+set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
+set_option framecalc.normIdx true
+
+namespace LeanQbe.T.Examples.NumOpt.Proofs.Csc.DualLower
+
+open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext FC.Head LeanQbe.T.Frontend.C0
+open LeanQbe.T.Examples.NumOpt.Spec
+open LeanQbe.T.Examples.NumOpt.Src.CscChecker
+open LeanQbe.T.Examples.NumOpt.Proofs
+open LeanQbe.T.Examples.NumOpt.Proofs.CheckerSpecs
+open LeanQbe.T.Examples.NumOpt.Proofs.CheckerHelpers
+open LeanQbe.T.Examples.NumOpt.Proofs.CscSpecs
+open LeanQbe.T.Examples.NumOpt.Proofs.CscHelpers
+open LeanQbe.T.Examples.GrindCheckers.Common
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+
+private def setErrDlo (s : BwenCertOutStruct) (e d : BitVec 64) : BwenCertOutStruct :=
+  { s with D_lo := d, errCode := e }
+
+private def setDlo (s : BwenCertOutStruct) (d : BitVec 64) : BwenCertOutStruct :=
+  { s with D_lo := d }
+
+private theorem dot_eq_prob_y {n : Nat} {yWs thetaWs : List (BitVec 64)} {y : RVec n}
+    (hn : ∀ i : Fin n, f64ValRat (yWs.getD i.val 0#64) = y i)
+    {n' : Nat} (heq : n' = n) :
+    dot (fun i : Fin n' => f64ValRat (yWs.getD i.val 0#64))
+      (fun i : Fin n' => f64ValRat (thetaWs.getD i.val 0#64)) =
+      dot y (fun i : Fin n => f64ValRat (thetaWs.getD i.val 0#64)) := by
+  subst heq; unfold dot; exact finSum_congr fun i => by dsimp only; rw [hn i]
+
+private theorem normSq_congr_dim {n n' : Nat} (heq : n' = n) (thetaWs : List (BitVec 64)) :
+    normSq (fun i : Fin n' => f64ValRat (thetaWs.getD i.val 0#64)) =
+      normSq (fun i : Fin n => f64ValRat (thetaWs.getD i.val 0#64)) := by
+  subst heq; rfl
+
+private theorem f64ValRat_zero' : f64ValRat (0 : BitVec 64) = 0 := f64ValRat_zero
+
+public theorem bwen_csc_dual_lower_wp (Γ : Env)
+    (hAddHi : Γ.Has "f64_add_hi" f64AddHiSpec)
+    (hSubLo : Γ.Has "f64_sub_lo" f64SubLoSpec)
+    (hMulHi : Γ.Has "f64_mul_hi" f64MulHiSpec)
+    (hDot : Γ.Has "iv_dot_f64" ivDotF64Spec)
+    (hNorm : Γ.Has "iv_norm2_sq_f64" ivNorm2SqF64Spec)
+    (hGrpConj : Γ.Has "bwen_csc_group_conj_hi" bwenCscGroupConjHiSpec) :
+    ∀ xs m Q X, bwenCscDualLowerSpec xs m Q X →
+      Func.wp Γ bwen_csc_dual_lower_body xs m Q X := by
+  rintro ⟨probPtr, betaPtr, thetaPtr, outPtr, ⟨⟩⟩ mem Q X
+    ⟨ps, pb, M, P, betaWs, thetaWs, out0, R, hm, hVal, hbetaL, hthetaL, hQ⟩
+  unfold Func.wp bwen_csc_dual_lower_body
+  let θ : RVec P.n := fun i => f64ValRat (thetaWs.getD i.val 0#64)
+  have hPn := hVal.hn; have hPng := hVal.hng; have hyL := hVal.hyL; have hY := hVal.hY
+  have hPnMax : P.n ≤ bwenMaxDim := P.hn.2
+  have hPpMax : P.p ≤ bwenMaxDim := P.hp.2
+  have hPngLe : P.ng ≤ P.p := P.hng
+  have hEffNgLe : P.effNg ≤ bwenMaxDim := by
+    unfold UnifiedProb.effNg; have := P.hp.1; split <;> omega
+  let Rprob : Mem 64 → Prop :=
+    array64 ps.pColPtr pb.colPtrWs ⋆ array (t := i32) ps.pRowIdx pb.rowIdxWs ⋆
+    array64 ps.pVals pb.valsWs ⋆ array64 ps.pY pb.yWs ⋆
+    array64 ps.pLamPos pb.lpWs ⋆ array64 ps.pLamNeg pb.lnWs ⋆
+    array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆ array64 ps.pHi pb.hiWs ⋆
+    (if ps.nGroups = 0#64 then emp
+     else array (t := i32) ps.pGroupPtr pb.gPtrWs ⋆
+          array (t := i32) ps.pGroupKind pb.gKindWs ⋆
+          array64 ps.pGroupW pb.gWws)
+  let Rbeta : Mem 64 → Prop := if betaPtr = 0#64 then emp else array64 betaPtr betaWs
+  obtain ⟨Rsh, hRshDef⟩ : ∃ Rsh : Mem 64 → Prop, Rsh = Shield (Rprob ⋆ Rbeta ⋆ R) := ⟨_, rfl⟩
+  have hProbEq : ∀ (outS : BwenCertOutStruct) (m0 : Mem 64),
+      (CscProbMem probPtr ps pb ⋆ Rbeta ⋆ array64 thetaPtr thetaWs ⋆
+        BwenCertOutMem outPtr outS ⋆ R) m0 ↔
+      (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.nnz, ps.pColPtr, ps.pRowIdx,
+          ps.pVals, ps.pY, ps.pLamPos, ps.pLamNeg, ps.pRho, ps.pLo, ps.pHi,
+          ps.pGroupPtr, ps.pGroupKind, ps.pGroupW] ⋆
+        array64 thetaPtr thetaWs ⋆
+        array64 outPtr [outS.D_lo, outS.P_hi, outS.gap_hi, outS.rad_hi,
+          outS.tmp_lo, outS.tmp_hi, outS.certified, outS.screenedCount, outS.errCode] ⋆
+        Rsh) m0 := by
+    intro outS m0
+    rw [hRshDef]; unfold Shield
+    unfold CscProbMem BwenCscProbMem BwenCscProbStruct.toWords BwenCertOutMem
+      BwenCertOutStruct.toWords
+    dsimp only [Rprob, Rbeta]
+    constructor <;> intro h <;> exact sep_cast h (by ac_rfl)
+  have hm0 := (hProbEq out0 mem).mp hm
+  clear hm
+  have hRetErr : ∀ (outS : BwenCertOutStruct) (e d : BitVec 64) (m0 : Mem 64),
+      outS.P_hi = out0.P_hi → outS.gap_hi = out0.gap_hi → outS.rad_hi = out0.rad_hi →
+      outS.certified = out0.certified → outS.screenedCount = out0.screenedCount →
+      (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.nnz, ps.pColPtr, ps.pRowIdx,
+          ps.pVals, ps.pY, ps.pLamPos, ps.pLamNeg, ps.pRho, ps.pLo, ps.pHi,
+          ps.pGroupPtr, ps.pGroupKind, ps.pGroupW] ⋆
+        array64 thetaPtr thetaWs ⋆
+        array64 outPtr [d, outS.P_hi, outS.gap_hi, outS.rad_hi,
+          outS.tmp_lo, outS.tmp_hi, outS.certified, outS.screenedCount, e] ⋆
+        Rsh) m0 → Q (false, ()) m0 := by
+    intro outS e d m0 hp hg hr hc hs hmErr
+    exact hQ false (setErrDlo outS e d) m0 ⟨hp, hg, hr, hc, hs,
+      (hProbEq (setErrDlo outS e d) m0).mpr hmErr⟩ (fun h => nomatch h)
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      refine wp_loop_inv_same (ts := [i64])
+        (fun (i, ()) => i.toNat ≤ P.n ∧
+          ∀ k : Fin P.n, k.val < i.toNat → f64IsFinite (thetaWs.getD k.val 0#64) = true)
+        (fun (i, ()) => P.n - i.toNat)
+        (fun Jt hJt => by sym => fsteps; tactic => exact ⟨Nat.zero_le _, fun _ h => by simp at h⟩)
+        (fun Jt (i, ()) ⟨hiLe, htf⟩ ihT => ?_)
+      sym =>
+        fsteps_nogrp
+        · tactic =>
+            have hiLt : i.toNat < P.n := by omega
+            have hi1 := bv64_add1_toNat i (by unfold bwenMaxDim at hPnMax; omega)
+            rw [hi1]; omega
+        · tactic =>
+            have hiLt : i.toNat < P.n := by omega
+            have hi1 := bv64_add1_toNat i (by unfold bwenMaxDim at hPnMax; omega)
+            refine ⟨by rw [hi1]; omega, fun k hk => ?_⟩
+            rw [hi1] at hk
+            by_cases hki : k.val = i.toNat
+            · have hge := getElem_eq_getD thetaWs 0#64 (i := i.toNat) (j := k.val)
+                (by omega) hki.symm
+              rw [← hge]; exact (f64IsFinite_iff_expMask _).mpr (by assumption)
+            · exact htf k (by omega)
+        · tactic =>
+            refine hRetErr out0 bwenErrDualNonfin ivNInfBits _ rfl rfl rfl rfl rfl ?_
+            dsimp only [bwenErrDualNonfin, ivNInfBits]; framecalc
+        · ftactic =>
+            have hThetaFin : ∀ k : Fin P.n, f64IsFinite (thetaWs.getD k.val 0#64) = true :=
+              fun k => htf k (by omega)
+            have hmDot :
+                (cell64 (outPtr + 32#64) out0.tmp_lo ⋆ cell64 (outPtr + 40#64) out0.tmp_hi ⋆
+                  (CscProbMem probPtr ps pb ⋆ Rbeta ⋆ array64 thetaPtr thetaWs ⋆
+                   (Shield (array64 outPtr [out0.D_lo, out0.P_hi, out0.gap_hi, out0.rad_hi] ⋆
+                    array64 (outPtr + 48#64) [out0.certified, out0.screenedCount, out0.errCode])) ⋆
+                   R)) mem := by
+              have hm := (hProbEq out0 mem).mpr hm0
+              rw [bwenCertOutMem_split_tmp] at hm
+              exact sep_cast hm (by ac_rfl)
+            have hYT : ∀ mR,
+                (CscProbMem probPtr ps pb ⋆ Rbeta ⋆ array64 thetaPtr thetaWs ⋆
+                  (Shield (array64 outPtr [out0.D_lo, out0.P_hi, out0.gap_hi, out0.rad_hi] ⋆
+                   array64 (outPtr + 48#64) [out0.certified, out0.screenedCount, out0.errCode])) ⋆
+                  R) mR →
+                (∃ Ra, (array64 ps.pY pb.yWs ⋆ Ra) mR) ∧
+                (∃ Rb, (array64 thetaPtr thetaWs ⋆ Rb) mR) := by
+              intro mR hmR
+              refine ⟨?_, ⟨CscProbMem probPtr ps pb ⋆ Rbeta ⋆
+                  (Shield (array64 outPtr [out0.D_lo, out0.P_hi, out0.gap_hi, out0.rad_hi] ⋆
+                   array64 (outPtr + 48#64) [out0.certified, out0.screenedCount, out0.errCode])) ⋆ R,
+                sep_cast hmR (by ac_rfl)⟩⟩
+              unfold CscProbMem at hmR
+              exact ⟨BwenCscProbMem probPtr ps ⋆ array64 ps.pColPtr pb.colPtrWs ⋆
+                  array (t := i32) ps.pRowIdx pb.rowIdxWs ⋆ array64 ps.pVals pb.valsWs ⋆
+                  array64 ps.pLamPos pb.lpWs ⋆ array64 ps.pLamNeg pb.lnWs ⋆
+                  array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆ array64 ps.pHi pb.hiWs ⋆
+                  (if ps.nGroups = 0#64 then emp
+                   else array (t := i32) ps.pGroupPtr pb.gPtrWs ⋆
+                        array (t := i32) ps.pGroupKind pb.gKindWs ⋆
+                        array64 ps.pGroupW pb.gWws) ⋆
+                  Rbeta ⋆ array64 thetaPtr thetaWs ⋆
+                  (Shield (array64 outPtr [out0.D_lo, out0.P_hi, out0.gap_hi, out0.rad_hi] ⋆
+                   array64 (outPtr + 48#64) [out0.certified, out0.screenedCount, out0.errCode])) ⋆ R,
+                sep_cast hmR (by ac_rfl)⟩
+            refine head_wp_call
+              (vs := (ps.pY, thetaPtr, ps.n, outPtr + 32#64, outPtr + 40#64, ())) rfl
+              (hDot (ps.pY, thetaPtr, ps.n, outPtr + 32#64, outPtr + 40#64, ()) mem _ X
+                ⟨pb.yWs, thetaWs, out0.tmp_lo, out0.tmp_hi, _, hmDot, hYT,
+                  by omega, by omega, by unfold bwenMaxDim at hPnMax; omega,
+                  fun okDot lo1 hi1 m1 hm1 hokDot => ?_⟩)
+            let out1 : BwenCertOutStruct := { out0 with tmp_lo := lo1, tmp_hi := hi1 }
+            have hm1Exp := (hProbEq out1 m1).mp (by
+              rw [bwenCertOutMem_split_tmp]; exact sep_cast hm1 (by ac_rfl))
+            clear hm1
+            cases okDot
+            · sym =>
+                fsteps_nogrp
+                tactic =>
+                  refine hRetErr out1 bwenErrDualNonfin ivNInfBits _ rfl rfl rfl rfl rfl ?_
+                  dsimp only [bwenErrDualNonfin, ivNInfBits]; framecalc
+            obtain ⟨hlo1F, _, _, hytLe, _⟩ := hokDot rfl
+            rw [dot_eq_prob_y (fun i => (hY i).2) hPn] at hytLe
+            sym =>
+              fsteps_nogrp
+              ftactic =>
+                have hmNorm :
+                    (cell64 (outPtr + 32#64) out1.tmp_lo ⋆ cell64 (outPtr + 40#64) out1.tmp_hi ⋆
+                     array64 thetaPtr thetaWs ⋆
+                     (CscProbMem probPtr ps pb ⋆ Rbeta ⋆
+                      (Shield (array64 outPtr [out1.D_lo, out1.P_hi, out1.gap_hi, out1.rad_hi] ⋆
+                       array64 (outPtr + 48#64) [out1.certified, out1.screenedCount, out1.errCode])) ⋆
+                      R)) m1 := by
+                  have hm1' := (hProbEq out1 m1).mpr hm1Exp
+                  rw [bwenCertOutMem_split_tmp] at hm1'
+                  exact sep_cast hm1' (by ac_rfl)
+                refine head_wp_call
+                  (vs := (thetaPtr, ps.n, outPtr + 32#64, outPtr + 40#64, ())) rfl
+                  (hNorm (thetaPtr, ps.n, outPtr + 32#64, outPtr + 40#64, ()) m1 _ X
+                    ⟨thetaWs, out1.tmp_lo, out1.tmp_hi, _, hmNorm,
+                      by omega, by unfold bwenMaxDim at hPnMax; omega,
+                      fun okNorm lo2 hi2 m2 hm2 hokNorm => ?_⟩)
+                let out2 : BwenCertOutStruct := { out1 with tmp_lo := lo2, tmp_hi := hi2 }
+                have hm2Exp := (hProbEq out2 m2).mp (by
+                  rw [bwenCertOutMem_split_tmp]; exact sep_cast hm2 (by ac_rfl))
+                clear hm2
+                cases okNorm
+                · sym =>
+                    fsteps_nogrp
+                    tactic =>
+                      refine hRetErr out2 bwenErrDualNonfin ivNInfBits _ rfl rfl rfl rfl rfl ?_
+                      dsimp only [bwenErrDualNonfin, ivNInfBits]; framecalc
+                obtain ⟨_, hhi2F, _, _, _, httGe⟩ := hokNorm rfl
+                rw [normSq_congr_dim hPn thetaWs] at httGe
+                sym =>
+                  fsteps_nogrp
+                  fcall hMulHi; rename_i halfTt hHalfTt
+                  fcall hSubLo; rename_i dualFitLo hDualFitLo
+                  fsteps_nogrp
+                  · fstep
+                    ftactic =>
+                      have hDualFitF : f64IsFinite dualFitLo = true :=
+                        (f64IsFinite_iff_expMask _).mpr (by assumption)
+                      obtain ⟨_, hHalfF, hDualFitLe⟩ := hDualFitLo hDualFitF
+                      obtain ⟨_, _, hHalfLe⟩ := hHalfTt hHalfF
+                      rw [show f64ValRat (4602678819172646912 : BitVec 64) = 1 / 2 from
+                        f64ValRat_half] at hHalfLe
+                      have hDualFitBd :
+                          f64ValRat dualFitLo ≤ dot P.y θ - (1 / 2) * normSq θ := by
+                        have h1 : (1 / 2 : Rat) * normSq θ ≤ (1 / 2) * f64ValRat hi2 :=
+                          Rat.mul_le_mul_of_nonneg_left httGe
+                            (rat_div_nonneg (by decide) (by decide))
+                        have h2 : f64ValRat lo1 ≤ dot P.y θ := hytLe
+                        grind
+                      have hJng : ∀ (ng : BitVec 64), ng.toNat = P.effNg → J (ng, ()) m2 := by
+                        intro ng hngEq
+                        apply hJ (ng, ()) m2
+                        refine wp_loop_inv (ts := [f64, i64])
+                          (fun (omHi, g, ()) ml => g.toNat ≤ P.effNg ∧
+                            f64IsFinite omHi = true ∧
+                            ∃ (outL : BwenCertOutStruct) (C : Fin P.effNg → Rat),
+                              outL.P_hi = out0.P_hi ∧ outL.gap_hi = out0.gap_hi ∧
+                              outL.rad_hi = out0.rad_hi ∧ outL.certified = out0.certified ∧
+                              outL.screenedCount = out0.screenedCount ∧
+                              (CscProbMem probPtr ps pb ⋆ Rbeta ⋆ array64 thetaPtr thetaWs ⋆
+                                BwenCertOutMem outPtr outL ⋆ R) ml ∧
+                              (∀ k : Fin P.effNg, k.val < g.toNat →
+                                P.BlockConjBound k (P.xtVec θ) (C k)) ∧
+                              finSum (fun k : Fin P.effNg =>
+                                if k.val < g.toNat then C k else 0) ≤ f64ValRat omHi)
+                          (fun (_, g, ()) _ => P.effNg - g.toNat)
+                          (fun Jg hJg => by
+                            sym =>
+                              fsteps
+                              tactic =>
+                                refine ⟨Nat.zero_le _, f64IsFinite_zero, out2, fun _ => 0,
+                                  rfl, rfl, rfl, rfl, rfl, (hProbEq out2 m2).mpr hm2Exp,
+                                  fun _ h => by simp at h, ?_⟩
+                                rw [f64ValRat_zero',
+                                  finSum_congr (g := fun _ => (0 : Rat)) (fun _ => by split <;> rfl),
+                                  finSum_zero]
+                                exact Rat.le_refl)
+                          (fun Jg (omHi, g, ()) ml
+                            ⟨hgLe, homF, outL, C, hp, hgE, hr, hcert, hs, hml, hCb, hSum⟩ ihG => ?_)
+                        have hmlExp := (hProbEq outL ml).mp hml
+                        clear hml
+                        sym =>
+                          fsteps_nogrp
+                          · ftactic =>
+                              have hgLt : g.toNat < P.effNg := by
+                                dsimp only [UnifiedProb.effNg] at hngEq ⊢; omega
+                              refine head_wp_call
+                                (vs := (probPtr, g, betaPtr, thetaPtr, outPtr, ())) rfl
+                                (hGrpConj (probPtr, g, betaPtr, thetaPtr, outPtr, ()) ml _ X
+                                  ⟨ps, pb, M, P, betaWs, thetaWs, outL, R,
+                                    (hProbEq outL ml).mpr hmlExp, hVal, hbetaL, hthetaL, hgLt,
+                                    fun ogHi outL' ml' hOutEq hOg => ?_⟩)
+                              rcases hOutEq with ⟨_, hp', hgE', hr', hc', hs', _, hml'⟩
+                              have hml'Exp := (hProbEq outL' ml').mp hml'
+                              clear hml'
+                              sym =>
+                                fsteps_nogrp
+                                · fcall hAddHi; rename_i omHi' hAdd
+                                  fsteps_nogrp
+                                  · tactic =>
+                                      have hg1 := bv64_add1_toNat g
+                                        (by unfold bwenMaxDim at hEffNgLe; omega)
+                                      rw [hg1]; omega
+                                  · tactic =>
+                                      have hg1 := bv64_add1_toNat g
+                                        (by unfold bwenMaxDim at hEffNgLe; omega)
+                                      have hogF : f64IsFinite ogHi = true :=
+                                        (f64IsFinite_iff_expMask _).mpr (by assumption)
+                                      have homF' : f64IsFinite omHi' = true :=
+                                        (f64IsFinite_iff_expMask _).mpr (by assumption)
+                                      obtain ⟨_, _, hAddLe⟩ := hAdd homF'
+                                      have hOgB := hOg hogF
+                                      let C' : Fin P.effNg → Rat := fun k =>
+                                        if k.val = g.toNat then f64ValRat ogHi else C k
+                                      refine ⟨by rw [hg1]; omega, homF', outL', C',
+                                        hp'.trans hp, hgE'.trans hgE, hr'.trans hr,
+                                        hc'.trans hcert, hs'.trans hs,
+                                        (hProbEq outL' ml').mpr hml'Exp, ?_, ?_⟩
+                                      · intro k hk; rw [hg1] at hk; dsimp only [C']
+                                        by_cases hkg : k.val = g.toNat
+                                        · simp only [hkg, ↓reduceIte]
+                                          rw [show k = ⟨g.toNat, hgLt⟩ from Fin.ext hkg]; exact hOgB
+                                        · simp only [hkg, ↓reduceIte]; exact hCb k (by omega)
+                                      · have hstep : finSum (fun k : Fin P.effNg =>
+                                            if k.val < g.toNat + 1 then C' k else 0) =
+                                          finSum (fun k : Fin P.effNg =>
+                                            if k.val < g.toNat then C k else 0) + f64ValRat ogHi := by
+                                          rw [← finSum_ite_eq ⟨g.toNat, hgLt⟩ (f64ValRat ogHi),
+                                            ← finSum_add]
+                                          refine finSum_congr fun k => ?_; dsimp only [C']
+                                          by_cases hkg : k = ⟨g.toNat, hgLt⟩
+                                          · subst hkg; simp; grind
+                                          · have hne : k.val ≠ g.toNat := fun h => hkg (Fin.ext h)
+                                            by_cases hlt : k.val < g.toNat
+                                            · simp [hlt, show k.val < g.toNat + 1 by omega, hne, hkg]
+                                              grind
+                                            · simp [hlt, show ¬(k.val < g.toNat + 1) by omega, hkg]
+                                              grind
+                                        rw [hg1, hstep]; grind
+                                  · tactic =>
+                                      refine hRetErr outL' bwenErrDualNonfin ivNInfBits _
+                                        (hp'.trans hp) (hgE'.trans hgE) (hr'.trans hr)
+                                        (hc'.trans hcert) (hs'.trans hs) ?_
+                                      dsimp only [bwenErrDualNonfin, ivNInfBits]; framecalc
+                                · tactic =>
+                                    refine hRetErr outL' bwenErrDualInfeas ivNInfBits _
+                                      (hp'.trans hp) (hgE'.trans hgE) (hr'.trans hr)
+                                      (hc'.trans hcert) (hs'.trans hs) ?_
+                                    dsimp only [bwenErrDualInfeas, ivNInfBits]; framecalc
+                          · fcall hSubLo; rename_i dLo hDlo
+                            fsteps_nogrp
+                            · tactic =>
+                                have hDloF : f64IsFinite dLo = true :=
+                                  (f64IsFinite_iff_expMask _).mpr (by assumption)
+                                obtain ⟨_, _, hSubLe⟩ := hDlo hDloF
+                                have hgEq : g.toNat = P.effNg := by
+                                  dsimp only [UnifiedProb.effNg] at hngEq ⊢; omega
+                                have hfull : finSum (fun k : Fin P.effNg =>
+                                    if k.val < g.toNat then C k else 0) = finSum C :=
+                                  finSum_congr fun k => by simp [show k.val < g.toNat by omega]
+                                rw [hfull] at hSum
+                                refine hQ true (setDlo outL dLo) _
+                                  ⟨hp, hgE, hr, hcert, hs, (hProbEq (setDlo outL dLo) _).mpr ?_⟩
+                                  fun _ => ⟨hDloF, hThetaFin, C,
+                                    by dsimp only [setDlo, θ] at hDualFitBd ⊢; grind,
+                                    fun k => hCb k (by omega)⟩
+                                dsimp only [setDlo]; framecalc
+                            · tactic =>
+                                refine hRetErr outL bwenErrDualNonfin ivNInfBits _
+                                  hp hgE hr hcert hs ?_
+                                dsimp only [bwenErrDualNonfin, ivNInfBits]; framecalc
+                      clear hJ
+                      sym =>
+                        fsteps_nogrp
+                        · tactic =>
+                            have hP0 : P.ng = 0 := by
+                              rw [← hPng, show ps.nGroups = 0#64 by assumption]; rfl
+                            simp [hP0]
+                        · tactic =>
+                            have hne : ps.nGroups ≠ 0#64 := by assumption
+                            have hPne : P.ng ≠ 0 := fun h =>
+                              hne (BitVec.eq_of_toNat_eq (by rw [hPng, h]; rfl))
+                            simp [beq_false_of_ne hPne, hPng]
+                  · tactic =>
+                      refine hRetErr out2 bwenErrDualNonfin ivNInfBits _ rfl rfl rfl rfl rfl ?_
+                      dsimp only [bwenErrDualNonfin, ivNInfBits]; framecalc
+
+#assert_std3 bwen_csc_dual_lower_wp
+
+end LeanQbe.T.Examples.NumOpt.Proofs.Csc.DualLower

@@ -17,7 +17,7 @@ Elaborates the dual-compiled C0++/C++17 verified safeguarded monotone solver
 47 functions total, zero `extra_pool` / `ws_list`) directly from disk into kernel
 `LeanQbe.T.Fn` definitions, `fns_wf`, and the exit-free module `bwenVerifiedSolverMod`
 (`<= std3`, zero `*Lemmas*` imports).
-Header digests: `iv64.h@4a867aa4ae84`, `bwen_checker.h@db815b33e565`,
+Header digests: `iv64.h@4a867aa4ae84`, `bwen_checker.h@a3d5a1ff653d`,
 `bwen_verified_solver.h@7596e5bf3607`.
 -/
 

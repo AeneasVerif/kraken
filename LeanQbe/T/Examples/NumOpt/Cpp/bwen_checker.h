@@ -446,9 +446,54 @@ BWEN_FN bool bwen_primal_upper(const BwenProb *prob, const f64 *beta,
     j = j + 1ULL;
   }
 
-  f64 coeff_hi = 0.0;
-  f64 eta_term_hi = 0.0;
-  if (nnz > 0ULL) {
+  f64 nf = (f64)n;
+  f64 nu_hi = f64_mul_hi(nf, iv_u());
+  f64 n_denom_lo = f64_sub_lo(1.0, nu_hi);
+  if (!iv_is_finite(n_denom_lo) || !(n_denom_lo > 0.0)) {
+    out->err_code = BWEN_ERR_PRIMAL_NONFIN;
+    out->P_hi = iv_pinf();
+    return false;
+  }
+  f64 n_coeff_hi = f64_div_hi(nu_hi, n_denom_lo);
+  f64 eta_n = f64_div_hi(f64_mul_hi(nf, iv_eta()), n_denom_lo);
+  f64 one_m_c_lo = f64_sub_lo(1.0, n_coeff_hi);
+  if (!iv_is_finite(one_m_c_lo) || !(one_m_c_lo > 0.0)) {
+    out->err_code = BWEN_ERR_PRIMAL_NONFIN;
+    out->P_hi = iv_pinf();
+    return false;
+  }
+  f64 inv_1mc_hi = f64_div_hi(1.0, one_m_c_lo);
+  if (!iv_is_finite(inv_1mc_hi) || !iv_is_finite(eta_n)) {
+    out->err_code = BWEN_ERR_PRIMAL_NONFIN;
+    out->P_hi = iv_pinf();
+    return false;
+  }
+
+  if (!iv_dot_and_norm_f64(r_hat, abs_hat, n, &out->tmp_lo, &out->tmp_hi)) {
+    out->err_code = BWEN_ERR_PRIMAL_NONFIN;
+    out->P_hi = iv_pinf();
+    return false;
+  }
+  f64 r2_raw = out->tmp_hi;
+  f64 r2_hi = 0.0;
+  if (nnz == 0ULL) {
+    bool exact_zero = false;
+    if (r2_raw == 0.0) {
+      exact_zero = true;
+      u64 zi = 0ULL;
+      while (zi < n) {
+        if (r_hat[zi] != 0.0) {
+          exact_zero = false;
+          break;
+        }
+        zi = zi + 1ULL;
+      }
+    }
+    if (!exact_zero) {
+      r2_hi = f64_mul_hi(inv_1mc_hi, f64_add_hi(r2_raw, eta_n));
+    }
+  } else {
+    f64 r2_base = f64_mul_hi(inv_1mc_hi, f64_add_hi(r2_raw, eta_n));
     f64 kf = (f64)(nnz + 1ULL);
     f64 ku_hi = f64_mul_hi(kf, iv_u());
     f64 two_ku_hi = f64_mul_hi(2.0, ku_hi);
@@ -458,27 +503,22 @@ BWEN_FN bool bwen_primal_upper(const BwenProb *prob, const f64 *beta,
       out->P_hi = iv_pinf();
       return false;
     }
-    coeff_hi = f64_div_hi(ku_hi, denom_lo);
-    eta_term_hi = f64_mul_hi((f64)nnz, iv_eta());
-  }
-
-  f64 r2_hi = 0.0;
-  i = 0ULL;
-  while (i < n) {
-    f64 ri = r_hat[i];
-    f64 ai = abs_hat[i];
-    if (!iv_is_finite(ri) || !iv_is_finite(ai)) {
+    f64 coeff_hi = f64_div_hi(ku_hi, denom_lo);
+    f64 eta_term_hi = f64_mul_hi((f64)nnz, iv_eta());
+    if (!iv_dot_and_norm_f64(abs_hat, abs_hat, n, &out->tmp_lo, &out->tmp_hi)) {
       out->err_code = BWEN_ERR_PRIMAL_NONFIN;
       out->P_hi = iv_pinf();
       return false;
     }
-    f64 r_abs_hi = iv_abs(ri);
-    if (nnz > 0ULL) {
-      f64 err_i = f64_add_hi(f64_mul_hi(coeff_hi, ai), eta_term_hi);
-      r_abs_hi = f64_add_hi(r_abs_hi, err_i);
-    }
-    r2_hi = f64_add_hi(r2_hi, f64_mul_hi(r_abs_hi, r_abs_hi));
-    i = i + 1ULL;
+    f64 a2_hi = f64_mul_hi(inv_1mc_hi, f64_add_hi(out->tmp_hi, eta_n));
+    f64 r_norm_hi = f64_sqrt_hi(r2_base);
+    f64 a_norm_hi = f64_sqrt_hi(a2_hi);
+    f64 sqrt_n_hi = f64_sqrt_hi(nf);
+    f64 err_norm_hi = f64_add_hi(f64_mul_hi(coeff_hi, a_norm_hi),
+                                 f64_mul_hi(sqrt_n_hi, eta_term_hi));
+    f64 cross_hi = f64_mul_hi(2.0, f64_mul_hi(r_norm_hi, err_norm_hi));
+    f64 err2_hi = f64_mul_hi(err_norm_hi, err_norm_hi);
+    r2_hi = f64_add_hi(r2_base, f64_add_hi(cross_hi, err2_hi));
   }
   f64 fit_hi = f64_mul_hi(0.5, r2_hi);
 
@@ -1168,16 +1208,17 @@ BWEN_FN bool bwen_rescale_dual_for_beta(const BwenProb *prob, const f64 *beta,
     i = i + 1ULL;
   }
 
-  /* Verify and nudge down a few ULPs if multiplication rounding caused 1-ULP overshoot */
+  /* Verify and nudge down progressively if rounding or Cauchy-Schwarz slack overshoots */
   u32 retry = 0u;
-  while (retry < 6u) {
+  while (retry < 10u) {
     if (bwen_dual_lower(prob, beta, theta_out, out)) {
       return true;
     }
     if (out->err_code != BWEN_ERR_DUAL_INFEAS) {
       break;
     }
-    f64 nudge = f64_sub_lo(1.0, f64_mul_hi(64.0, iv_u()));
+    u64 sh = 6ULL + (u64)retry * 4ULL;
+    f64 nudge = f64_sub_lo(1.0, f64_mul_hi((f64)(1ULL << sh), iv_u()));
     i = 0ULL;
     while (i < n) {
       theta_out[i] = nudge * theta_out[i];
