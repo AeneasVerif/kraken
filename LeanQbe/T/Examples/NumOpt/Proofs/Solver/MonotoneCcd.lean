@@ -8,10 +8,10 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.SolverSpecs
 import LeanQbe.T.Examples.NumOpt.Proofs.SolverHelpers
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
+meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # `NumOpt.Proofs.Solver.MonotoneCcd`: WP Proof for `bwen_vsolv_monotone_ccd_cycle` (`<= std3`)
@@ -33,6 +33,7 @@ Verifies `bwen_vsolv_monotone_ccd_cycle` (`bwen_verified_solver.h:429-457`) agai
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
+set_option framecalc.normIdx true
 set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.NumOpt.Proofs.Solver.MonotoneCcd
@@ -159,9 +160,12 @@ private theorem decodeHiBound_some_some {w : BitVec 64} {v : Rat}
     split at h <;> simp at h
 
 private theorem not_iv_is_nan_of_finite {x : BitVec 64} (hf : f64IsFinite x = true) :
-    ¬((9218868437227405312 : Nat) < (x &&& 9223372036854775807#64).toNat) := by
+    ¬((9218868437227405312 : Nat) < x.toNat % 2 ^ 63) := by
   intro hlt
-  have hbv : ivExpMask < (x &&& ivAbsMask) := BitVec.lt_def.mpr hlt
+  have hand : (x &&& 9223372036854775807#64).toNat = x.toNat % 2 ^ 63 := by
+    have : (9223372036854775807#64 : BitVec 64).toNat = 2 ^ 63 - 1 := rfl
+    rw [BitVec.toNat_and, this, Nat.and_two_pow_sub_one_eq_mod]
+  have hbv : ivExpMask < (x &&& ivAbsMask) := BitVec.lt_def.mpr (hand.symm ▸ hlt)
   have hnan : isFloatNaN .d x = true := (f64IsNaN_iff x).mpr hbv
   have hfn := isFloatNaN_of_f64IsFinite_true hf
   rw [hnan] at hfn; nomatch hfn
@@ -456,7 +460,173 @@ private theorem tier1LoopInv_step {P : UnifiedProb} {n' : Nat} (hPn : n' = P.n)
 
 /-! ## 3. Master WP Proof for `bwen_vsolv_monotone_ccd_cycle` -/
 
-set_option maxHeartbeats 800000 in
+private c0_subexpr! ccdProxEntrySub from bwen_vsolv_monotone_ccd_cycle_body at
+  [to_call "bwen_vsolv_refresh_residual", callSkip 1, to_group, body 0, to_jnz, jnzT,
+   to_call "bwen_vsolv_dot", callSkip 1, to_group, entry]
+
+private theorem ccd_prox_entry_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
+    {aJ cJ lpJ lnJ loJ hiJ : BitVec 64} {Jprox : Cont [f64]} {m1 : Mem 64}
+    (hJprox : ∀ xs,
+      (ProxInputsGood cJ aJ lpJ lnJ loJ hiJ →
+        xs.1 = vsolvScalarProxStep cJ aJ lpJ lnJ loJ hiJ) →
+      Jprox xs m1) :
+    wp Γ Q X (ccdProxEntrySub aJ cJ lpJ lnJ loJ hiJ (Jprox, ())) m1 := by
+  unfold ccdProxEntrySub
+  sym =>
+    fsteps_nogrp
+    · -- Branch `a_j > 0.0`
+      ftactic =>
+        have haGt0 : fcmpLeaf .gt .d aJ 0#64 = true := by assumption
+        -- Inner join for `x_unc` (`ts := [f64]`)
+        refine wp_join_same_eb (ts := [f64])
+          (fun (xUnc, ()) =>
+            ProxInputsGood cJ aJ lpJ lnJ loJ hiJ →
+              f64IsFinite xUnc = true ∧
+              xUnc = (if fcmpLeaf .gt .d cJ lpJ then f64Div (f64Sub cJ lpJ) aJ
+                      else if fcmpLeaf .lt .d cJ (lnJ ^^^ ivSignMask) then
+                        f64Div (f64Add cJ lnJ) aJ
+                      else 0#64))
+          (fun Jx hJx => ?_) (fun _ (xUnc, ()) hxUnc => ?_)
+        · -- Compute `x_unc`
+          sym =>
+            fsteps_nogrp
+            · -- `c_j > lp`
+              tactic =>
+                rename_i numSub hnumSub hqPos
+                revert r hqPos; intro qPos hqPos
+                intro hGood
+                rcases hGood with ⟨hcF, _, _, hlpF, _, _, _, hBrP, _⟩
+                have hgt : fcmpLeaf .gt .d cJ lpJ = true := by assumption
+                have hgtR := (fcmpLeaf_eq_rat_gt hcF hlpF).mp hgt
+                have ⟨hsubNN, _, hdivNN, hqF⟩ := hBrP hgtR
+                have hnumEq : numSub = f64Sub cJ lpJ :=
+                  floatResultRel_eq_pack_of_res_not_nan hnumSub hsubNN
+                rw [hnumEq] at hqPos
+                have hqEq : qPos = f64Div (f64Sub cJ lpJ) aJ :=
+                  floatResultRel_eq_pack_of_res_not_nan hqPos hdivNN
+                rw [hqEq, ite_eq_left hgt]
+                exact ⟨hqF, rfl⟩
+            · -- `!(c_j > lp)`: inner join for `else if (c_j < -ln)`
+              ftactic =>
+                have hgtF : fcmpLeaf .gt .d cJ lpJ = false := by assumption
+                refine wp_join_same_eb (ts := [f64])
+                  (fun (xUnc2, ()) =>
+                    ProxInputsGood cJ aJ lpJ lnJ loJ hiJ →
+                      f64IsFinite xUnc2 = true ∧
+                      xUnc2 = (if fcmpLeaf .lt .d cJ (lnJ ^^^ ivSignMask) then
+                                 f64Div (f64Add cJ lnJ) aJ
+                               else 0#64))
+                  (fun Jx2 hJx2 => ?_) (fun _ (xUnc2, ()) hx2 => ?_)
+                · sym =>
+                    fsteps_nogrp
+                    · -- `c_j < -ln`
+                      tactic =>
+                        rename_i numAdd hnumAdd hqNeg
+                        revert r hqNeg; intro qNeg hqNeg
+                        intro hGood
+                        rcases hGood with ⟨hcF, _, _, _, hlnF, _, _, _, hBrN⟩
+                        have hlt : fcmpLeaf .lt .d cJ (lnJ ^^^ ivSignMask) = true := by assumption
+                        have hnegF : f64IsFinite (lnJ ^^^ ivSignMask) = true := by
+                          rw [ivSignMask, f64IsFinite_fneg]; exact hlnF
+                        have hltR : f64ValRat cJ < -f64ValRat lnJ := by
+                          have := (fcmpLeaf_eq_rat_lt hcF hnegF).mp hlt
+                          rwa [ivSignMask, f64ValRat_neg] at this
+                        have ⟨haddNN, _, hdivNN, hqF⟩ := hBrN hltR
+                        have hnumEq : numAdd = f64Add cJ lnJ :=
+                          floatResultRel_eq_pack_of_res_not_nan hnumAdd haddNN
+                        rw [hnumEq] at hqNeg
+                        have hqEq : qNeg = f64Div (f64Add cJ lnJ) aJ :=
+                          floatResultRel_eq_pack_of_res_not_nan hqNeg hdivNN
+                        rw [hqEq, ite_eq_left hlt]
+                        exact ⟨hqF, rfl⟩
+                    · -- `!(c_j < -ln)` -> `0.0`
+                      tactic =>
+                        have hltF : fcmpLeaf .lt .d cJ (lnJ ^^^ ivSignMask) = false := by assumption
+                        intro _
+                        rw [ite_eq_right (by rw [hltF]; decide)]
+                        exact ⟨f64IsFinite_zero, rfl⟩
+                · peel_blocks
+                  sym =>
+                    fsteps_nogrp
+                    tactic =>
+                      intro hGood
+                      rw [ite_eq_right (by rw [hgtF]; decide)]
+                      exact hx2 hGood
+        · -- `x_unc` body: `iv_clamp(xUnc, loJ, hiJ)`
+          peel_blocks
+          refine wp_join_same_eb (ts := [f64])
+            (fun (cl, ()) =>
+              ProxInputsGood cJ aJ lpJ lnJ loJ hiJ →
+                cl = (if fcmpLeaf .lt .d xUnc loJ then loJ
+                      else if fcmpLeaf .gt .d xUnc hiJ then hiJ
+                      else xUnc))
+            (fun Jcl hJcl => ?_) (fun _ (cl, ()) hcl => ?_)
+          · -- `iv_clamp` entry: NaN early-return join (`ts := []`)
+            refine wp_join0_same_eb (¬ProxInputsGood cJ aJ lpJ lnJ loJ hiJ)
+              (fun Jnan hJnan => ?_) (fun _ hNotGood => ?_)
+            · sym =>
+                fsteps_nogrp
+                · tactic =>
+                    intro hGood
+                    exact not_iv_is_nan_of_finite (hxUnc hGood).1 (by assumption)
+                · tactic =>
+                    intro hGood
+                    exact not_iv_is_nan_of_finite hGood.2.2.2.2.2.1 (by assumption)
+                · tactic =>
+                    intro hGood
+                    exact not_iv_is_nan_of_finite hGood.2.2.2.2.2.2.1 (by assumption)
+                · tactic =>
+                    have hlt : fcmpLeaf .lt .d xUnc loJ = true := by assumption
+                    intro _; rw [ite_eq_left hlt]
+                · tactic =>
+                    have hltF : fcmpLeaf .lt .d xUnc loJ = false := by assumption
+                    have hgt : fcmpLeaf .gt .d xUnc hiJ = true := by assumption
+                    intro _
+                    rw [ite_eq_right (by rw [hltF]; decide), ite_eq_left hgt]
+                · tactic =>
+                    have hltF : fcmpLeaf .lt .d xUnc loJ = false := by assumption
+                    have hgtF : fcmpLeaf .gt .d xUnc hiJ = false := by assumption
+                    intro _
+                    rw [ite_eq_right (by rw [hltF]; decide),
+                      ite_eq_right (by rw [hgtF]; decide)]
+            · peel_blocks
+              sym =>
+                fsteps_nogrp
+                tactic => intro hGood; exact absurd hGood hNotGood
+          · peel_blocks
+            sym =>
+              fsteps_nogrp
+              tactic =>
+                intro hGood
+                unfold vsolvScalarProxStep
+                simp only [haGt0, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+                rw [hcl hGood, (hxUnc hGood).2]
+    · -- Branch `!(a_j > 0.0)`: `iv_clamp(0.0, loJ, hiJ)` (unreachable)
+      ftactic =>
+        have haGtFalse : fcmpLeaf .gt .d aJ 0#64 = false := by assumption
+        refine wp_join_same_eb (ts := [f64]) (fun _ => True)
+          (fun Jcl0 hJcl0 => ?_) (fun _ (cl0, ()) _ => ?_)
+        · refine wp_join0_same_eb True
+            (fun Jnan0 hJnan0 => ?_) (fun _ _ => ?_)
+          · sym =>
+              fsteps_nogrp
+              · tactic => trivial
+              · tactic => trivial
+              · tactic => trivial
+              · tactic => trivial
+              · tactic => trivial
+          · peel_blocks
+            sym =>
+              fsteps_nogrp
+              tactic => trivial
+        · peel_blocks
+          sym =>
+            fsteps_nogrp
+            tactic =>
+              intro hGood
+              have hgt := (fcmpLeaf_gt_zero_iff hGood.2.1).mpr hGood.2.2.1
+              rw [haGtFalse] at hgt; nomatch hgt
+
 /-- `bwen_vsolv_monotone_ccd_cycle` satisfies `bwenVsolvMonotoneCcdCycleSpec`. -/
 public theorem bwen_vsolv_monotone_ccd_cycle_wp (Γ : Env)
     (hDot : Γ.Has "bwen_vsolv_dot" bwenVsolvDotSpec)
@@ -615,164 +785,7 @@ public theorem bwen_vsolv_monotone_ccd_cycle_wp (Γ : Env)
                         newB = vsolvScalarProxStep cJ aJ lpJ lnJ loJ hiJ)
                     (fun Jprox hJprox => ?_) (fun _ (newB, ()) hProx => ?_)
                   · -- Prox entry: branch on `a_j > 0.0`
-                    sym =>
-                      fsteps_nogrp
-                      · -- Branch `a_j > 0.0`
-                        ftactic =>
-                          have haGt0 : fcmpLeaf .gt .d aJ 0#64 = true := by assumption
-                          -- Inner join for `x_unc` (`ts := [f64]`)
-                          refine wp_join_same_eb (ts := [f64])
-                            (fun (xUnc, ()) =>
-                              ProxInputsGood cJ aJ lpJ lnJ loJ hiJ →
-                                f64IsFinite xUnc = true ∧
-                                xUnc = (if fcmpLeaf .gt .d cJ lpJ then f64Div (f64Sub cJ lpJ) aJ
-                                        else if fcmpLeaf .lt .d cJ (lnJ ^^^ ivSignMask) then
-                                          f64Div (f64Add cJ lnJ) aJ
-                                        else 0#64))
-                            (fun Jx hJx => ?_) (fun _ (xUnc, ()) hxUnc => ?_)
-                          · -- Compute `x_unc`
-                            sym =>
-                              fsteps_nogrp
-                              · -- `c_j > lp`
-                                tactic =>
-                                  rename_i numSub hnumSub hqPos
-                                  revert r hqPos; intro qPos hqPos
-                                  intro hGood
-                                  rcases hGood with ⟨hcF, _, _, hlpF, _, _, _, hBrP, _⟩
-                                  have hgt : fcmpLeaf .gt .d cJ lpJ = true := by assumption
-                                  have hgtR := (fcmpLeaf_eq_rat_gt hcF hlpF).mp hgt
-                                  have ⟨hsubNN, _, hdivNN, hqF⟩ := hBrP hgtR
-                                  have hnumEq : numSub = f64Sub cJ lpJ :=
-                                    floatResultRel_eq_pack_of_res_not_nan hnumSub hsubNN
-                                  rw [hnumEq] at hqPos
-                                  have hqEq : qPos = f64Div (f64Sub cJ lpJ) aJ :=
-                                    floatResultRel_eq_pack_of_res_not_nan hqPos hdivNN
-                                  rw [hqEq, ite_eq_left hgt]
-                                  exact ⟨hqF, rfl⟩
-                              · -- `!(c_j > lp)`: inner join for `else if (c_j < -ln)`
-                                ftactic =>
-                                  have hgtF : fcmpLeaf .gt .d cJ lpJ = false := by assumption
-                                  refine wp_join_same_eb (ts := [f64])
-                                    (fun (xUnc2, ()) =>
-                                      ProxInputsGood cJ aJ lpJ lnJ loJ hiJ →
-                                        f64IsFinite xUnc2 = true ∧
-                                        xUnc2 = (if fcmpLeaf .lt .d cJ (lnJ ^^^ ivSignMask) then
-                                                   f64Div (f64Add cJ lnJ) aJ
-                                                 else 0#64))
-                                    (fun Jx2 hJx2 => ?_) (fun _ (xUnc2, ()) hx2 => ?_)
-                                  · sym =>
-                                      fsteps_nogrp
-                                      · -- `c_j < -ln`
-                                        tactic =>
-                                          rename_i numAdd hnumAdd hqNeg
-                                          revert r hqNeg; intro qNeg hqNeg
-                                          intro hGood
-                                          rcases hGood with ⟨hcF, _, _, _, hlnF, _, _, _, hBrN⟩
-                                          have hlt : fcmpLeaf .lt .d cJ (lnJ ^^^ ivSignMask) =
-                                              true := by assumption
-                                          have hnegF : f64IsFinite (lnJ ^^^ ivSignMask) = true := by
-                                            rw [ivSignMask, f64IsFinite_fneg]; exact hlnF
-                                          have hltR : f64ValRat cJ < -f64ValRat lnJ := by
-                                            have := (fcmpLeaf_eq_rat_lt hcF hnegF).mp hlt
-                                            rwa [ivSignMask, f64ValRat_neg] at this
-                                          have ⟨haddNN, _, hdivNN, hqF⟩ := hBrN hltR
-                                          have hnumEq : numAdd = f64Add cJ lnJ :=
-                                            floatResultRel_eq_pack_of_res_not_nan hnumAdd haddNN
-                                          rw [hnumEq] at hqNeg
-                                          have hqEq : qNeg = f64Div (f64Add cJ lnJ) aJ :=
-                                            floatResultRel_eq_pack_of_res_not_nan hqNeg hdivNN
-                                          rw [hqEq, ite_eq_left hlt]
-                                          exact ⟨hqF, rfl⟩
-                                      · -- `!(c_j < -ln)` -> `0.0`
-                                        tactic =>
-                                          have hltF : fcmpLeaf .lt .d cJ (lnJ ^^^ ivSignMask) =
-                                              false := by assumption
-                                          intro _
-                                          rw [ite_eq_right (by rw [hltF]; decide)]
-                                          exact ⟨f64IsFinite_zero, rfl⟩
-                                  · peel_blocks
-                                    sym =>
-                                      fsteps_nogrp
-                                      tactic =>
-                                        intro hGood
-                                        rw [ite_eq_right (by rw [hgtF]; decide)]
-                                        exact hx2 hGood
-                          · -- `x_unc` body: `iv_clamp(xUnc, loJ, hiJ)`
-                            peel_blocks
-                            refine wp_join_same_eb (ts := [f64])
-                              (fun (cl, ()) =>
-                                ProxInputsGood cJ aJ lpJ lnJ loJ hiJ →
-                                  cl = (if fcmpLeaf .lt .d xUnc loJ then loJ
-                                        else if fcmpLeaf .gt .d xUnc hiJ then hiJ
-                                        else xUnc))
-                              (fun Jcl hJcl => ?_) (fun _ (cl, ()) hcl => ?_)
-                            · -- `iv_clamp` entry: NaN early-return join (`ts := []`)
-                              refine wp_join0_same_eb (¬ProxInputsGood cJ aJ lpJ lnJ loJ hiJ)
-                                (fun Jnan hJnan => ?_) (fun _ hNotGood => ?_)
-                              · sym =>
-                                  fsteps_nogrp
-                                  · tactic =>
-                                      intro hGood
-                                      exact not_iv_is_nan_of_finite (hxUnc hGood).1 (by assumption)
-                                  · tactic =>
-                                      intro hGood
-                                      exact not_iv_is_nan_of_finite hGood.2.2.2.2.2.1
-                                        (by assumption)
-                                  · tactic =>
-                                      intro hGood
-                                      exact not_iv_is_nan_of_finite hGood.2.2.2.2.2.2.1
-                                        (by assumption)
-                                  · tactic =>
-                                      have hlt : fcmpLeaf .lt .d xUnc loJ = true := by assumption
-                                      intro _; rw [ite_eq_left hlt]
-                                  · tactic =>
-                                      have hltF : fcmpLeaf .lt .d xUnc loJ = false := by assumption
-                                      have hgt : fcmpLeaf .gt .d xUnc hiJ = true := by assumption
-                                      intro _
-                                      rw [ite_eq_right (by rw [hltF]; decide), ite_eq_left hgt]
-                                  · tactic =>
-                                      have hltF : fcmpLeaf .lt .d xUnc loJ = false := by assumption
-                                      have hgtF : fcmpLeaf .gt .d xUnc hiJ = false := by assumption
-                                      intro _
-                                      rw [ite_eq_right (by rw [hltF]; decide),
-                                        ite_eq_right (by rw [hgtF]; decide)]
-                              · peel_blocks
-                                sym =>
-                                  fsteps_nogrp
-                                  tactic => intro hGood; exact absurd hGood hNotGood
-                            · peel_blocks
-                              sym =>
-                                fsteps_nogrp
-                                tactic =>
-                                  intro hGood
-                                  unfold vsolvScalarProxStep
-                                  simp only [haGt0, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-                                  rw [hcl hGood, (hxUnc hGood).2]
-                      · -- Branch `!(a_j > 0.0)`: `iv_clamp(0.0, loJ, hiJ)` (unreachable)
-                        ftactic =>
-                          have haGtFalse : fcmpLeaf .gt .d aJ 0#64 = false := by assumption
-                          refine wp_join_same_eb (ts := [f64]) (fun _ => True)
-                            (fun Jcl0 hJcl0 => ?_) (fun _ (cl0, ()) _ => ?_)
-                          · refine wp_join0_same_eb True
-                              (fun Jnan0 hJnan0 => ?_) (fun _ _ => ?_)
-                            · sym =>
-                                fsteps_nogrp
-                                · tactic => trivial
-                                · tactic => trivial
-                                · tactic => trivial
-                                · tactic => trivial
-                                · tactic => trivial
-                            · peel_blocks
-                              sym =>
-                                fsteps_nogrp
-                                tactic => trivial
-                          · peel_blocks
-                            sym =>
-                              fsteps_nogrp
-                              tactic =>
-                                intro hGood
-                                have hgt := (fcmpLeaf_gt_zero_iff hGood.2.1).mpr hGood.2.2.1
-                                rw [haGtFalse] at hgt; nomatch hgt
+                    fsplit_wp (ccd_prox_entry_wp hJprox)
                   · -- Prox body (`newB` received): `diff = newB - oldB`, `if (diff != 0.0)`
                     peel_blocks
                     sym =>
@@ -919,5 +932,7 @@ public theorem bwen_vsolv_monotone_ccd_cycle_wp (Γ : Env)
               rw [hjEq] at hTier1
               exact hQ maxDiff betaCur rCur m1 hbL hrCurL
                 ((hMemEq betaCur rCur m1).mpr hm1) (tier1LoopInv_finish hTier1)
+
+#assert_std3 bwen_vsolv_monotone_ccd_cycle_wp
 
 end LeanQbe.T.Examples.NumOpt.Proofs.Solver.MonotoneCcd

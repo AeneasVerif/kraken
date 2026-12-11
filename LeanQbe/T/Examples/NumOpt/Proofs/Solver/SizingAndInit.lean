@@ -8,10 +8,8 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.SolverSpecs
 import LeanQbe.T.Examples.NumOpt.Proofs.SolverHelpers
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -26,6 +24,7 @@ Verifies the scratch-buffer sizing and state-initialization functions of `bwen_v
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
+set_option framecalc.normIdx true
 set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.NumOpt.Proofs.Solver.SizingAndInit
@@ -225,7 +224,6 @@ public theorem bwen_vsolv_work_bytes_wp (Γ : Env) :
 
 /-! ## 3. `bwen_vsolv_init_state_wp` -/
 
-set_option maxHeartbeats 600000 in
 /-- `bwen_vsolv_init_state` satisfies `bwenVsolvInitStateSpec` with BOTH completeness
 (`ok = true` on valid aligned work buffers) AND soundness (`VsolvInitLayout workPtr ps st'`). -/
 public theorem bwen_vsolv_init_state_wp (Γ : Env)
@@ -328,75 +326,55 @@ public theorem bwen_vsolv_init_state_wp (Γ : Env)
     exact hm'
   clear hm
   sym =>
-    fsteps
+    fsteps_nogrp
     · -- alignment check failed
       tactic => exact hRetFalse fun hal _ _ _ _ _ _ => (by assumption : _ ≠ 0#64) hal
-    · -- alignment OK, branch `ps.nGroups == 0`
+    · -- alignment OK: join `ng = bwen_eff_n_groups(prob)` once
       ftactic =>
-        refine head_wp_call (vs := (ps.n, ps.p, ps.nGroups, ())) rfl
-          (hWorkBytes (ps.n, ps.p, ps.nGroups, ()) mem _ X ?_)
-        dsimp only [bwenVsolvWorkBytesSpec]
-        let needNat := bwenVsolvWorkBytes ps.n.toNat ps.p.toNat ps.nGroups.toNat
-        let needBv := BitVec.ofNat 64 needNat
-        have hneedLt : needNat < 2 ^ 60 :=
-          bwenVsolvWorkBytes_lt_2_60 ps.n.toNat ps.p.toNat ps.nGroups.toNat
-        have hneedToNat : needBv.toNat = needNat := toNat_ofNat_lt64 (by omega)
-        have h0ng : ps.nGroups.toNat = 0 := by
-          rw [show ps.nGroups = 0#64 from by assumption]; rfl
-        sym =>
-          fsteps
-          · tactic =>
-              refine hRetFalse fun _ hn1 hnM hp1 hpM hngP _ => ?_
-              have h0 : needBv = 0#64 := by assumption
-              have h0n : needNat = 0 := by rw [← hneedToNat, h0]; rfl
-              exact bwenVsolvWorkBytes_ne_zero_of_valid hn1 hnM hp1 hpM hngP h0n
-          · tactic =>
-              refine hRetFalse fun _ _ _ _ _ _ hle => ?_
-              have hlt : wlen.toNat < needBv.toNat := by assumption
-              rw [hneedToNat] at hlt; omega
-          · tactic =>
-              have hne : needBv ≠ 0#64 := by assumption
-              have hneN : needNat ≠ 0 := fun h0 =>
-                hne (BitVec.eq_of_toNat_eq (by rw [hneedToNat, h0]; rfl))
-              have hge : ¬(wlen.toNat < needBv.toNat) := by assumption
-              rw [hneedToNat] at hge
-              refine hFinish 1#64 _ (by assumption) (by simp [h0ng]) hneN (by omega) ?_
-              dsimp only [ivNInfBits, ivPInfBits, bwenErrOk]
-              framecalc
-    · -- alignment OK, branch `ps.nGroups != 0`
-      ftactic =>
-        refine head_wp_call (vs := (ps.n, ps.p, ps.nGroups, ())) rfl
-          (hWorkBytes (ps.n, ps.p, ps.nGroups, ()) mem _ X ?_)
-        dsimp only [bwenVsolvWorkBytesSpec]
-        let needNat := bwenVsolvWorkBytes ps.n.toNat ps.p.toNat ps.nGroups.toNat
-        let needBv := BitVec.ofNat 64 needNat
-        have hneedLt : needNat < 2 ^ 60 :=
-          bwenVsolvWorkBytes_lt_2_60 ps.n.toNat ps.p.toNat ps.nGroups.toNat
-        have hneedToNat : needBv.toNat = needNat := toNat_ofNat_lt64 (by omega)
-        have hneNg : ps.nGroups.toNat ≠ 0 := by
-          have hne : ps.nGroups ≠ 0#64 := by assumption
-          exact fun h => hne (BitVec.eq_of_toNat_eq h)
-        sym =>
-          fsteps
-          · tactic =>
-              refine hRetFalse fun _ hn1 hnM hp1 hpM hngP _ => ?_
-              have h0 : needBv = 0#64 := by assumption
-              have h0n : needNat = 0 := by rw [← hneedToNat, h0]; rfl
-              exact bwenVsolvWorkBytes_ne_zero_of_valid hn1 hnM hp1 hpM hngP h0n
-          · tactic =>
-              refine hRetFalse fun _ _ _ _ _ _ hle => ?_
-              have hlt : wlen.toNat < needBv.toNat := by assumption
-              rw [hneedToNat] at hlt; omega
-          · tactic =>
-              have hne : needBv ≠ 0#64 := by assumption
-              have hneN : needNat ≠ 0 := fun h0 =>
-                hne (BitVec.eq_of_toNat_eq (by rw [hneedToNat, h0]; rfl))
-              have hge : ¬(wlen.toNat < needBv.toNat) := by assumption
-              rw [hneedToNat] at hge
-              refine hFinish ps.nGroups _ (by assumption)
-                (by simp [beq_false_of_ne hneNg]) hneN (by omega) ?_
-              dsimp only [ivNInfBits, ivPInfBits, bwenErrOk]
-              framecalc
+        refine wp_join_same (ts := [i64])
+          (fun (effNg, ()) => effNg.toNat = if ps.nGroups.toNat == 0 then 1 else ps.nGroups.toNat)
+          (fun J (effNg, ()) heff => ?_) (fun J hJ => ?_)
+        · sym =>
+            fsteps_nogrp
+            ftactic =>
+              refine head_wp_call (vs := (ps.n, ps.p, ps.nGroups, ())) rfl
+                (hWorkBytes (ps.n, ps.p, ps.nGroups, ()) mem _ X ?_)
+              dsimp only [bwenVsolvWorkBytesSpec]
+              let needNat := bwenVsolvWorkBytes ps.n.toNat ps.p.toNat ps.nGroups.toNat
+              let needBv := BitVec.ofNat 64 needNat
+              have hneedLt : needNat < 2 ^ 60 :=
+                bwenVsolvWorkBytes_lt_2_60 ps.n.toNat ps.p.toNat ps.nGroups.toNat
+              have hneedToNat : needBv.toNat = needNat := toNat_ofNat_lt64 (by omega)
+              sym =>
+                fsteps
+                · tactic =>
+                    refine hRetFalse fun _ hn1 hnM hp1 hpM hngP _ => ?_
+                    have h0 : needBv = 0#64 := by assumption
+                    have h0n : needNat = 0 := by rw [← hneedToNat, h0]; rfl
+                    exact bwenVsolvWorkBytes_ne_zero_of_valid hn1 hnM hp1 hpM hngP h0n
+                · tactic =>
+                    refine hRetFalse fun _ _ _ _ _ _ hle => ?_
+                    have hlt : wlen.toNat < needBv.toNat := by bv_omega
+                    rw [hneedToNat] at hlt; omega
+                · tactic =>
+                    have hne : needBv ≠ 0#64 := by assumption
+                    have hneN : needNat ≠ 0 := fun h0 =>
+                      hne (BitVec.eq_of_toNat_eq (by rw [hneedToNat, h0]; rfl))
+                    have hge : ¬(wlen.toNat < needBv.toNat) := by bv_omega
+                    rw [hneedToNat] at hge
+                    refine hFinish effNg _ (by assumption) heff hneN (by omega) ?_
+                    dsimp only [ivNInfBits, ivPInfBits, bwenErrOk]
+                    framecalc
+        · sym =>
+            fsteps
+            · tactic =>
+                have h0 : ps.nGroups.toNat = 0 := by
+                  rw [show ps.nGroups = 0#64 from by assumption]; rfl
+                simp [h0]
+            · tactic =>
+                have hne : ps.nGroups.toNat ≠ 0 := fun h =>
+                  (by assumption : ps.nGroups ≠ 0#64) (BitVec.eq_of_toNat_eq h)
+                simp [beq_false_of_ne hne]
 
 #assert_std3 bwen_vsolv_work_bytes_wp
 #assert_std3 bwen_vsolv_init_state_wp
