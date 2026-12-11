@@ -1,0 +1,71 @@
+{
+  "ldo_v55": {
+    "corners": {
+      "off_TT27": {
+        "vout_V": 0.0,
+        "i_vapwr_mA": 0.0
+      },
+      "on_TT27_0mA": {
+        "vout_V": 2.409,
+        "i_vapwr_mA": 3.0337
+      },
+      "on_TT125_0mA": {
+        "vout_V": 2.413,
+        "i_vapwr_mA": 3.045
+      },
+      "on_FFm40_0mA": {
+        "vout_V": 2.409,
+        "i_vapwr_mA": 3.4831
+      },
+      "on_SS125_45m": {
+        "vout_V": 2.377,
+        "i_vapwr_mA": 47.6093
+      }
+    },
+    "softstart_1us_15mA_nom_V": 2.408,
+    "softstart_1us_15mA_min_V": 2.392,
+    "softoff_1us_15mA_max_V": 2.42,
+    "pass": true
+  },
+  "dvbe_cascoded_nx4": {
+    "dvbe_mV": {
+      "-40C_3.3V": 47.206,
+      "27C_3.0V": 61.32,
+      "27C_3.3V": 61.375,
+      "27C_3.45V": 61.404,
+      "125C_3.3V": 82.676
+    },
+    "cal_V0_0C_mV": 55.688,
+    "cal_slope_mV_per_C": 0.215,
+    "linear_fit_resid_C": {
+      "-40C_3.3V": 0.54,
+      "27C_3.3V": -0.54,
+      "125C_3.3V": 0.54
+    },
+    "vapwr_3p0_to_3p45_drift_C": 0.39,
+    "pass": true
+  },
+  "optb_1p5v_16g_vco": {
+    "corners": {
+      "TT_1p50V_27C": {
+        "fvco_ghz": 15.574,
+        "vppd_mv": 1203.3,
+        "max_vce_V": 1.192,
+        "i_vdpwr_mA": 2.5
+      },
+      "SS_1p425V_125C": {
+        "fvco_ghz": 14.745,
+        "vppd_mv": 814.8,
+        "max_vce_V": 1.094,
+        "i_vdpwr_mA": 2.09
+      },
+      "FF_1p575V_m40C": {
+        "fvco_ghz": 16.486,
+        "vppd_mv": 1995.8,
+        "max_vce_V": 1.285,
+        "i_vdpwr_mA": 3.3
+      }
+    },
+    "pass": true
+  }
+}

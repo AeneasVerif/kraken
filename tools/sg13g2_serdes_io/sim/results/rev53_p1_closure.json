@@ -1,0 +1,51 @@
+{
+  "pvt_noise": [
+    {
+      "corner": "TT_27C",
+      "vn_lin_out_mv": 1.039,
+      "vn_lin_in_mv": 0.553,
+      "vn_ch_out_mv": 4.005,
+      "vn_ch_in_mv": 0.59
+    },
+    {
+      "corner": "SS_125C_m5",
+      "vn_lin_out_mv": 0.949,
+      "vn_lin_in_mv": 0.702,
+      "vn_ch_out_mv": 2.385,
+      "vn_ch_in_mv": 0.794
+    },
+    {
+      "corner": "FF_m40C_p5",
+      "vn_lin_out_mv": 1.085,
+      "vn_lin_in_mv": 0.466,
+      "vn_ch_out_mv": 6.182,
+      "vn_ch_in_mv": 0.489
+    }
+  ],
+  "optb_1p5v_vco_pvt": [
+    {
+      "corner": "TT_1p50V",
+      "vdd": 1.5,
+      "fvco_ghz": 26.345,
+      "vppd_mv": 1911.7,
+      "pk_vce": 1.282,
+      "i_ma": 7.4
+    },
+    {
+      "corner": "SS_1p42V",
+      "vdd": 1.425,
+      "fvco_ghz": 26.023,
+      "vppd_mv": 1275.6,
+      "pk_vce": 1.151,
+      "i_ma": 5.8
+    },
+    {
+      "corner": "FF_1p58V",
+      "vdd": 1.575,
+      "fvco_ghz": 25.945,
+      "vppd_mv": 2257.5,
+      "pk_vce": 1.34,
+      "i_ma": 9.4
+    }
+  ]
+}

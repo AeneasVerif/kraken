@@ -1,0 +1,300 @@
+{
+  "note": "Active 3-VCO cap_rfcmim closure (lc_vco_2f0_mid_v5, lc_vco_2f0_v5, lc_vco_tm1_canary; legacy lc_vco_2f0_low_v5 retired since mid_v5 spans 9.20-17.72 GHz common PVT at Vce<=1.353V).",
+  "vco_3tank_active": [
+    {
+      "sub": "lc_vco_2f0_v5",
+      "tag": "TT_b0",
+      "b": 0,
+      "vt": 1.5,
+      "fvco": 21.703,
+      "vppd_mv": 644.2,
+      "vce_core": 1.242,
+      "vce_buf": 1.23
+    },
+    {
+      "sub": "lc_vco_2f0_v5",
+      "tag": "TT_b15",
+      "b": 15,
+      "vt": 0.2,
+      "fvco": 11.686,
+      "vppd_mv": 489.6,
+      "vce_core": 1.195,
+      "vce_buf": 1.183
+    },
+    {
+      "sub": "lc_vco_2f0_v5",
+      "tag": "SS_b0",
+      "b": 0,
+      "vt": 1.5,
+      "fvco": 21.035,
+      "vppd_mv": 503.8,
+      "vce_core": 1.144,
+      "vce_buf": 1.121
+    },
+    {
+      "sub": "lc_vco_2f0_v5",
+      "tag": "SS_b15",
+      "b": 15,
+      "vt": 0.2,
+      "fvco": 11.134,
+      "vppd_mv": 320.5,
+      "vce_core": 1.096,
+      "vce_buf": 1.092
+    },
+    {
+      "sub": "lc_vco_2f0_v5",
+      "tag": "FF_b0",
+      "b": 0,
+      "vt": 1.5,
+      "fvco": 22.301,
+      "vppd_mv": 782.9,
+      "vce_core": 1.32,
+      "vce_buf": 1.325
+    },
+    {
+      "sub": "lc_vco_2f0_v5",
+      "tag": "FF_b15",
+      "b": 15,
+      "vt": 0.2,
+      "fvco": 12.19,
+      "vppd_mv": 595.2,
+      "vce_core": 1.26,
+      "vce_buf": 1.238
+    },
+    {
+      "sub": "lc_vco_2f0_mid_v5",
+      "tag": "TT_b0",
+      "b": 0,
+      "vt": 1.5,
+      "fvco": 18.161,
+      "vppd_mv": 662.4,
+      "vce_core": 1.255,
+      "vce_buf": 1.255
+    },
+    {
+      "sub": "lc_vco_2f0_mid_v5",
+      "tag": "TT_b15",
+      "b": 15,
+      "vt": 0.2,
+      "fvco": 8.82,
+      "vppd_mv": 477.1,
+      "vce_core": 1.188,
+      "vce_buf": 1.177
+    },
+    {
+      "sub": "lc_vco_2f0_mid_v5",
+      "tag": "SS_b0",
+      "b": 0,
+      "vt": 1.5,
+      "fvco": 17.722,
+      "vppd_mv": 524.7,
+      "vce_core": 1.163,
+      "vce_buf": 1.139
+    },
+    {
+      "sub": "lc_vco_2f0_mid_v5",
+      "tag": "SS_b15",
+      "b": 15,
+      "vt": 0.2,
+      "fvco": 8.442,
+      "vppd_mv": 282.5,
+      "vce_core": 1.089,
+      "vce_buf": 1.087
+    },
+    {
+      "sub": "lc_vco_2f0_mid_v5",
+      "tag": "FF_b0",
+      "b": 0,
+      "vt": 1.5,
+      "fvco": 18.496,
+      "vppd_mv": 781.6,
+      "vce_core": 1.353,
+      "vce_buf": 1.346
+    },
+    {
+      "sub": "lc_vco_2f0_mid_v5",
+      "tag": "FF_b15",
+      "b": 15,
+      "vt": 0.2,
+      "fvco": 9.197,
+      "vppd_mv": 569.3,
+      "vce_core": 1.249,
+      "vce_buf": 1.229
+    },
+    {
+      "sub": "lc_vco_tm1_canary",
+      "tag": "TT_b0",
+      "b": 0,
+      "vt": 1.5,
+      "fvco": 22.048,
+      "vppd_mv": 642.7,
+      "vce_core": 1.275,
+      "vce_buf": 1.224
+    },
+    {
+      "sub": "lc_vco_tm1_canary",
+      "tag": "TT_b15",
+      "b": 15,
+      "vt": 0.2,
+      "fvco": 11.892,
+      "vppd_mv": 490.2,
+      "vce_core": 1.193,
+      "vce_buf": 1.186
+    },
+    {
+      "sub": "lc_vco_tm1_canary",
+      "tag": "SS_b0",
+      "b": 0,
+      "vt": 1.5,
+      "fvco": 21.311,
+      "vppd_mv": 501.9,
+      "vce_core": 1.161,
+      "vce_buf": 1.117
+    },
+    {
+      "sub": "lc_vco_tm1_canary",
+      "tag": "SS_b15",
+      "b": 15,
+      "vt": 0.2,
+      "fvco": 11.321,
+      "vppd_mv": 314.0,
+      "vce_core": 1.097,
+      "vce_buf": 1.091
+    },
+    {
+      "sub": "lc_vco_tm1_canary",
+      "tag": "FF_b0",
+      "b": 0,
+      "vt": 1.5,
+      "fvco": 22.72,
+      "vppd_mv": 771.4,
+      "vce_core": 1.369,
+      "vce_buf": 1.281
+    },
+    {
+      "sub": "lc_vco_tm1_canary",
+      "tag": "FF_b15",
+      "b": 15,
+      "vt": 0.2,
+      "fvco": 12.401,
+      "vppd_mv": 594.7,
+      "vce_core": 1.253,
+      "vce_buf": 1.244
+    },
+    {
+      "sub": "lc_vco_2f0_v5",
+      "tag": "MONO_b0",
+      "b": 0,
+      "vt": 0.8,
+      "fvco": 21.616,
+      "vppd_mv": 640.6,
+      "vce_core": 1.24,
+      "vce_buf": 1.229
+    },
+    {
+      "sub": "lc_vco_2f0_v5",
+      "tag": "MONO_b4",
+      "b": 4,
+      "vt": 0.8,
+      "fvco": 16.955,
+      "vppd_mv": 592.8,
+      "vce_core": 1.243,
+      "vce_buf": 1.245
+    },
+    {
+      "sub": "lc_vco_2f0_v5",
+      "tag": "MONO_b8",
+      "b": 8,
+      "vt": 0.8,
+      "fvco": 14.969,
+      "vppd_mv": 559.1,
+      "vce_core": 1.236,
+      "vce_buf": 1.234
+    },
+    {
+      "sub": "lc_vco_2f0_v5",
+      "tag": "MONO_b12",
+      "b": 12,
+      "vt": 0.8,
+      "fvco": 13.217,
+      "vppd_mv": 514.6,
+      "vce_core": 1.213,
+      "vce_buf": 1.202
+    },
+    {
+      "sub": "lc_vco_2f0_v5",
+      "tag": "MONO_b15",
+      "b": 15,
+      "vt": 0.8,
+      "fvco": 11.911,
+      "vppd_mv": 493.7,
+      "vce_core": 1.199,
+      "vce_buf": 1.188
+    }
+  ],
+  "p03_p05": {
+    "mux_vds_nmos": 1.032,
+    "mux_vce_hbt": 0.996,
+    "dfe_vce_dac": 1.354,
+    "dfe_vds_dac": 1.162,
+    "c2c_vce": 1.21,
+    "ef_ff_l1n_osc_mvppd": 0.0
+  },
+  "p04_dualmode": {
+    "TT_HDMI_3p3V": {
+      "swing_mvppd": 1617.0,
+      "pk_vbc_13g2": 0.054,
+      "pk_vce_13g2": 1.174,
+      "pk_vce_13g2v": 2.04
+    },
+    "FF_HDMI_3p46V": {
+      "swing_mvppd": 551.4,
+      "pk_vbc_13g2": 0.217,
+      "pk_vce_13g2": 1.049,
+      "pk_vce_13g2v": 2.117
+    }
+  },
+  "p06_p07_p08_p16": {
+    "p08_powerup": {
+      "io_before_cml": {
+        "m_cas": 1.014,
+        "m_ct": 1.02,
+        "m_tas": 1.261,
+        "m_bct": 0.0,
+        "m_tis": 0.991
+      },
+      "cml_before_io": {
+        "m_cas": 1.021,
+        "m_ct": 1.022,
+        "m_tas": 1.3,
+        "m_bct": 0.0,
+        "m_tis": 0.989
+      },
+      "simultaneous": {
+        "m_cas": 1.016,
+        "m_ct": 1.022,
+        "m_tas": 1.283,
+        "m_bct": 0.0,
+        "m_tis": 0.989
+      }
+    },
+    "p06_ldo": {
+      "v_nom": 2.368,
+      "v_min": 2.216,
+      "v_max": 2.531,
+      "pm_0mA_ff_deg": 29.5,
+      "dc_lg_db": 54.8
+    },
+    "p07_hooks_1v08": {
+      "h1_err_uv": 5.59,
+      "h1_static_ua": 0.0,
+      "h3_dvbe_ss_1v08_mv": 62.95,
+      "h4_signed_pos_mv": 90.3,
+      "h4_signed_neg_mv": -193.3
+    },
+    "p16_rfcmim_ch_s21": {
+      "ch2_16g_db": -11.0,
+      "ch3_16g_db": -17.49
+    }
+  }
+}
