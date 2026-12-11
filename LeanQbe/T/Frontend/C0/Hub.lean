@@ -24,6 +24,7 @@ public import LeanQbe.T.Frontend.C0.Cpp.MonoState
 public import LeanQbe.T.Frontend.C0.Cpp.MonoTemplates
 public import LeanQbe.T.Frontend.C0.Cpp.MoveSem
 public import LeanQbe.T.Frontend.C0.Cpp.Obj.Hierarchy
+public import LeanQbe.T.Frontend.C0.Cpp.Obj.MethodStruct
 public import LeanQbe.T.Frontend.C0.Cpp.Obj.ObjLower
 public import LeanQbe.T.Frontend.C0.Cpp.Obj.VTable
 public import LeanQbe.T.Frontend.C0.Cpp.OverloadStd

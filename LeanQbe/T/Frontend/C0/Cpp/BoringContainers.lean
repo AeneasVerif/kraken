@@ -150,6 +150,99 @@ private def isLocalIVecDeclType? (qt : QualType) : IVecM (Option LocalIVecSpec) 
     pure (some { elemTy := { elem with isConst := false }, cap })
   | _ => pure none
 
+private def lowerLocalIVecMethodCall (nm : String) (spec : LocalIVecSpec) (meth : String)
+    (args' : List CppExpr) : IVecM CppExpr := do
+  let u64Ty := QualType.plain CppType.u64
+  let szVar := ivecSzVar nm
+  let szE := CppExpr.var szVar
+  let zeroElem : IVecM CppExpr := do
+    let zTmp ← freshIVecTmp "zero"
+    emitIVecPre (.decl spec.elemTy zTmp .zeroInit)
+    pure (.var zTmp)
+  let emitCapWrite (boundE : CppExpr) (initK : CppExpr) (pfxStmts : List CppStmt)
+      (mkBody : String → String → CppStmt) (okTmp : String) : IVecM Unit := do
+    if spec.cap > 0 then
+      let kVar ← freshIVecTmp "k"
+      let sw := buildIVecWriteSwitch nm kVar spec.cap (fun ev => mkBody kVar ev)
+      let lp := CppStmt.forStmt (some (.decl u64Ty kVar (.expr initK)))
+        (some (.binary .lt (.var kVar) boundE)) (some (.incDec (.var kVar) true)) (.block [sw])
+      let blk := CppStmt.block (pfxStmts ++ [
+        lp, .assign (.var szVar) none boundE, .assign (.var okTmp) none (.boolLit true)
+      ])
+      let cond := CppExpr.binary .le boundE (.intLit (Int.ofNat spec.cap) .ull true)
+      emitIVecPre (.ifStmt cond blk none)
+    else
+      let cond := CppExpr.binary .eq boundE (.intLit 0 .ull true)
+      emitIVecPre (.ifStmt cond (.block [
+        .assign (.var szVar) none (.intLit 0 .ull true),
+        .assign (.var okTmp) none (.boolLit true)
+      ]) none)
+  match meth, args' with
+  | "size", [] => emitIVecPre (.exprStmt szE); pure szE
+  | "capacity", [] => emitIVecPre (.exprStmt szE); pure (.intLit (Int.ofNat spec.cap) .ull true)
+  | "empty", [] => pure (.binary .eq szE (.intLit 0 .ull true))
+  | "clear", [] =>
+    emitIVecPre (.assign (.var szVar) none (.intLit 0 .ull true))
+    pure (.intLit 0 .none true)
+  | "front", [] =>
+    emitIVecPre (.checkStmt (.binary .gt szE (.intLit 0 .ull true)) 0)
+    if spec.cap == 0 then zeroElem else pure (.var (ivecElemVar nm 0))
+  | "back", [] =>
+    emitIVecPre (.checkStmt (.binary .gt szE (.intLit 0 .ull true)) 0)
+    if spec.cap == 0 then zeroElem
+    else
+      let lastTmp ← freshIVecTmp "last"
+      emitIVecPre (.decl u64Ty lastTmp (.expr (.binary .sub szE (.intLit 1 .ull true))))
+      pure (buildBalancedIVecRead nm lastTmp 0 spec.cap)
+  | "PopBack", [] | "pop_back", [] =>
+    emitIVecPre (.checkStmt (.binary .gt szE (.intLit 0 .ull true)) 0)
+    emitIVecPre (.assign (.var szVar) (some .sub) (.intLit 1 .ull true))
+    pure (.intLit 0 .none true)
+  | "Shrink", [nE] | "shrink", [nE] =>
+    let nTmp ← freshIVecTmp "shrn"
+    emitIVecPre (.decl u64Ty nTmp (.expr (.staticCast u64Ty nE)))
+    emitIVecPre (.checkStmt (.binary .le (.var nTmp) szE) 0)
+    emitIVecPre (.assign (.var szVar) none (.var nTmp))
+    pure (.intLit 0 .none true)
+  | "TryPushBack", [valE] | "try_push_back", [valE] =>
+    let okTmp ← freshIVecTmp "ok"
+    emitIVecPre (.decl (QualType.plain .bool) okTmp (.expr (.boolLit false)))
+    if spec.cap > 0 then
+      let vTmp ← freshIVecTmp "val"
+      let sw := buildIVecWriteSwitch nm szVar spec.cap fun ev => .assign (.var ev) none (.var vTmp)
+      let blk := CppStmt.block [
+        .decl spec.elemTy vTmp (.expr valE), sw,
+        .assign (.var szVar) (some .add) (.intLit 1 .ull true),
+        .assign (.var okTmp) none (.boolLit true)
+      ]
+      emitIVecPre (.ifStmt (.binary .lt szE (.intLit (Int.ofNat spec.cap) .ull true)) blk none)
+    else emitIVecPre (.exprStmt szE)
+    pure (.var okTmp)
+  | "TryResize", [nE] | "try_resize", [nE] =>
+    let nTmp ← freshIVecTmp "rszn"
+    let okTmp ← freshIVecTmp "ok"
+    let zTmp ← freshIVecTmp "zero"
+    emitIVecPre (.decl u64Ty nTmp (.expr (.staticCast u64Ty nE)))
+    emitIVecPre (.decl (QualType.plain .bool) okTmp (.expr (.boolLit false)))
+    emitCapWrite (.var nTmp) szE [.decl spec.elemTy zTmp .zeroInit]
+      (fun _ ev => .assign (.var ev) none (.var zTmp)) okTmp
+    pure (.var okTmp)
+  | "TryCopyFrom", [spE] | "try_copy_from", [spE] =>
+    let srcTmp ← freshIVecTmp "src"
+    let nTmp ← freshIVecTmp "cpyn"
+    let okTmp ← freshIVecTmp "ok"
+    emitIVecPre (.autoDecl (QualType.plain .auto) srcTmp spE)
+    emitIVecPre (.decl u64Ty nTmp (.expr (.methodCall (.var srcTmp) "size" [])))
+    emitIVecPre (.decl (QualType.plain .bool) okTmp (.expr (.boolLit false)))
+    emitCapWrite (.var nTmp) (.intLit 0 .ull true) []
+      (fun kVar ev => .assign (.var ev) none (.index (.var srcTmp) (.var kVar))) okTmp
+    pure (.var okTmp)
+  | "data", [] =>
+    throw ("InplaceVector::data() on stack-local variable requires memory-backed storage " ++
+      "(store InplaceVector in a struct/UniquePtr or pass via pointer/ref, " ++
+      "or iterate with operator[] / range-based for)")
+  | _, _ => throw s!"unknown or wrong-arity method 'InplaceVector::{meth}'"
+
 mutual
   private partial def lowerIVecExpr (e : CppExpr) : IVecM CppExpr := do
     let st ← get
@@ -157,48 +250,7 @@ mutual
     | .methodCall (.var nm) meth args =>
       if let some spec := lookupLocalIVec? st nm then
         let args' ← args.mapM lowerIVecExpr
-        match meth, args' with
-        | "size", [] =>
-          emitIVecPre (.exprStmt (.var (ivecSzVar nm)))
-          return .var (ivecSzVar nm)
-        | "capacity", [] =>
-          emitIVecPre (.exprStmt (.var (ivecSzVar nm)))
-          return .intLit (Int.ofNat spec.cap) .ull true
-        | "empty", [] =>
-          return .binary .eq (.var (ivecSzVar nm)) (.intLit 0 .ull true)
-        | "clear", [] =>
-          emitIVecPre (.assign (.var (ivecSzVar nm)) none (.intLit 0 .ull true))
-          return .intLit 0 .none true
-        | "PopBack", [] | "pop_back", [] =>
-          emitIVecPre (.checkStmt (.binary .gt (.var (ivecSzVar nm)) (.intLit 0 .ull true)) 0)
-          emitIVecPre (.assign (.var (ivecSzVar nm)) (some .sub) (.intLit 1 .ull true))
-          return .intLit 0 .none true
-        | "TryPushBack", [valE] | "try_push_back", [valE] =>
-          let okTmp ← freshIVecTmp "ok"
-          emitIVecPre (.decl (QualType.plain .bool) okTmp (.expr (.boolLit false)))
-          if spec.cap > 0 then
-            let vTmp ← freshIVecTmp "val"
-            let pushSw := buildIVecWriteSwitch nm (ivecSzVar nm) spec.cap fun ev =>
-              .assign (.var ev) none (.var vTmp)
-            let pushBlk := CppStmt.block [
-              .decl spec.elemTy vTmp (.expr valE),
-              pushSw,
-              .assign (.var (ivecSzVar nm)) (some .add) (.intLit 1 .ull true),
-              .assign (.var okTmp) none (.boolLit true)
-            ]
-            let cond := CppExpr.binary .lt (.var (ivecSzVar nm))
-              (.intLit (Int.ofNat spec.cap) .ull true)
-            emitIVecPre (.ifStmt cond pushBlk none)
-          else
-            -- Still read `nm__iv_sz` so moved-from checks see the use!
-            emitIVecPre (.exprStmt (.var (ivecSzVar nm)))
-          return .var okTmp
-        | "data", [] =>
-          throw ("InplaceVector::data() on stack-local variable requires memory-backed storage " ++
-            "(store InplaceVector in a struct/UniquePtr or pass via pointer/ref, " ++
-            "or iterate with operator[] / range-based for)")
-        | _, _ =>
-          throw s!"unknown or wrong-arity method 'InplaceVector::{meth}'"
+        return ← lowerLocalIVecMethodCall nm spec meth args'
       pure (.methodCall (← lowerIVecExpr (.var nm)) meth (← args.mapM lowerIVecExpr))
     | .index (.var nm) idxRaw =>
       if let some spec := lookupLocalIVec? st nm then
@@ -649,6 +701,52 @@ private def classNameInMono? (st : MonoState) (qt : QualType) : Option String :=
     else none
   | _ => none
 
+private def baseClassInMono? (st : MonoState) (cls : String) (cd : ClassDecl) :
+    Option String := do
+  let (isG, bPath) ← cd.baseClass.orElse fun () =>
+    cd.bases.head?.map fun b => (b.isGlobal, b.basePath)
+  let ci? := st.sym.classes.get? cls
+  let curNs := ci?.map (·.nsPath) |>.getD []
+  let usings := (st.sym.activeUsings curNs).merge
+    { typeAliases := ci?.map (·.typeAliases) |>.getD {} }
+  match resolveClassInScope st.sym curNs usings bPath isG with
+  | .ok (some c) => some c
+  | _ =>
+    match resolveTypeInScope st.sym curNs usings (QualType.plain (.named bPath isG)) with
+    | .ok rqt => classNameInMono? st rqt
+    | .error _ =>
+      let cand := manglePath bPath
+      if st.rawClasses.contains cand || st.sym.classes.contains cand then some cand else none
+
+private partial def clsHasDefCtorInMono (st : MonoState) (seen : List String)
+    (cls : String) : Bool :=
+  if seen.contains cls then true
+  else match st.rawClasses.get? cls with
+    | some cd =>
+      if !cd.ctors.isEmpty then
+        cd.ctors.any fun c => !c.isDeleted && c.params.all (·.defaultVal.isSome)
+      else match baseClassInMono? st cls cd with
+        | some b => clsHasDefCtorInMono st (cls :: seen) b
+        | none => true
+    | none =>
+      match st.sym.classes.get? cls with
+      | some ci => ci.ctors.isEmpty ||
+        ci.ctors.any fun c => !c.isDeleted && c.params.all (·.defaultVal.isSome)
+      | none => true
+
+private partial def clsHasVirtualDtorInMono (st : MonoState) (seen : List String)
+    (cls : String) : Bool :=
+  if seen.contains cls then false
+  else match st.rawClasses.get? cls with
+    | some cd =>
+      (cd.dtor.any fun dt =>
+        dt.isVirtual || dt.isOverride || dt.isFinal || dt.isPureVirtual) ||
+      ((baseClassInMono? st cls cd).any fun b => clsHasVirtualDtorInMono st (cls :: seen) b)
+    | none =>
+      match st.sym.classes.get? cls with
+      | some ci => ci.hasVirtualDtor
+      | none => false
+
 mutual
   private partial def clsNeedsDestroyInMono (st : MonoState) (seen : List String)
       (cls : String) : Bool :=
@@ -659,11 +757,13 @@ mutual
       | none =>
         match st.rawClasses.get? cls with
         | some cd =>
-          cd.dtor.isSome ||
-          (!cd.isUnion && cd.fields.any fun f => typeNeedsDestroyInMono st (cls :: seen) f.ty)
+          (cd.dtor.any fun d => !d.isDefaulted || d.isVirtual ||
+            d.isOverride || d.isFinal || d.isPureVirtual) ||
+          (!cd.isUnion && cd.fields.any fun f => typeNeedsDestroyInMono st (cls :: seen) f.ty) ||
+          ((baseClassInMono? st cls cd).any fun b => clsNeedsDestroyInMono st (cls :: seen) b)
         | none =>
           match st.sym.classes.get? cls with
-          | some ci => ci.hasUserDtor || ci.hasSubobjDtor
+          | some ci => ci.hasUserDtor || ci.hasSubobjDtor || ci.hasVirtualDtor
           | none => false
 
   private partial def typeNeedsDestroyInMono (st : MonoState) (seen : List String)
@@ -694,11 +794,13 @@ mutual
     else if st.reg.byClass.contains cls then true
     else match st.rawClasses.get? cls with
       | some cd =>
-        let hasDefCtor := cd.ctors.isEmpty ||
-          cd.ctors.any (fun c => !c.isDeleted && c.params.all (·.defaultVal.isSome))
+        let hasDefCtor := clsHasDefCtorInMono st seen cls
+        let hasVirt := cd.methods.any fun m =>
+          m.isVirtual || m.isOverride || m.isFinal || m.isPureVirtual
         hasDefCtor && (
-          !cd.ctors.isEmpty || !cd.fieldDefaults.isEmpty || cd.dtor.isSome ||
-          (!cd.isUnion && cd.fields.any fun f => typeNeedsInitInMono st (cls :: seen) f.ty))
+          !cd.ctors.isEmpty || !cd.fieldDefaults.isEmpty || cd.dtor.isSome || hasVirt ||
+          (!cd.isUnion && cd.fields.any fun f => typeNeedsInitInMono st (cls :: seen) f.ty) ||
+          ((baseClassInMono? st cls cd).any fun b => clsNeedsInitInMono st (cls :: seen) b))
       | none =>
         match st.sym.classes.get? cls with
         | some ci =>
@@ -736,12 +838,44 @@ private partial def clsIsNonCopyableInMono (st : MonoState) (seen : List String)
     | some cd =>
       cd.ctors.any (fun c => c.isDeleted || c.params.any (·.ty.isRValRef)) ||
       cd.assignOps.any (fun a => a.isDeleted || a.param.ty.isRValRef) ||
+      ((baseClassInMono? st cls cd).any fun b => clsIsNonCopyableInMono st (cls :: seen) b) ||
       cd.fields.any fun f =>
         match f.ty.ty with
         | .uniquePtr _ | .boringArray _ => true
         | .structTag [sub] _ | .named [sub] _ => clsIsNonCopyableInMono st (cls :: seen) sub
         | _ => false
     | none => false
+
+private partial def clsHasMoveInMono (st : MonoState) (seen : List String)
+    (cls : String) : Bool :=
+  if seen.contains cls then false
+  else if st.reg.byClass.contains cls then true
+  else match st.rawClasses.get? cls with
+    | some cd =>
+      cd.ctors.any (fun c => !c.isDeleted && c.params.any (·.ty.isRValRef)) ||
+      cd.assignOps.any (fun a => !a.isDeleted && a.param.ty.isRValRef) ||
+      (cd.dtor.isNone && cd.fields.any fun f =>
+        match classNameInMono? st f.ty with
+        | some sub => clsHasMoveInMono st (cls :: seen) sub
+        | none => false)
+    | none => false
+
+private def elemIsCopyableInMono (st : MonoState) (elem : QualType) : Bool :=
+  !(elem.ty matches .array _ _ | .inplaceVector _ _ | .uniquePtr _ | .boringArray _) &&
+  !(match classNameInMono? st elem with
+    | some cls => clsIsNonCopyableInMono st [] cls
+    | none => false)
+
+private def canPassElemByValInMono (st : MonoState) (elem : QualType) : Bool :=
+  elemIsCopyableInMono st elem &&
+  match classNameInMono? st elem with
+  | some subCls =>
+    match st.sym.classes.get? subCls with
+    | some subCi =>
+      subCi.sizeBytes == 1 || subCi.sizeBytes == 2 ||
+      subCi.sizeBytes == 4 || subCi.sizeBytes == 8
+    | none => false
+  | none => true
 
 private def elemHasDestroy? (st : MonoState) (elem : QualType) : Option String :=
   match classNameInMono? st elem with
@@ -808,7 +942,10 @@ private def synthesizeUniquePtrClass (st : MonoState) (elem : QualType) :
     | some subCls =>
       let mutPtr := if elem.isConst then CppExpr.reinterpretCast rawPtrTy (.var "m_ptr")
         else .var "m_ptr"
-      [.exprStmt (.call [subCls, "destroy"] true [mutPtr])]
+      if clsHasVirtualDtorInMono st [] subCls then
+        [.exprStmt (.stdCall "cpp0::destroy" [] [mutPtr])]
+      else
+        [.exprStmt (.call [subCls, "destroy"] true [mutPtr])]
     | none => []
   let freeBlock : CppStmt := .ifStmt (.binary .ne (.var "m_ptr") .nullptr)
     (.block (elemDtorStmts ++ [
@@ -867,17 +1004,7 @@ private def synthesizeUniquePtrClass (st : MonoState) (elem : QualType) :
     }
   ]
   -- Add `__alloc_val(void * h, T v)` when `T` is scalar or <=8B copyable type
-  let canPassElemVal : Bool :=
-    match classNameInMono? st rawElem with
-    | some subCls =>
-      if clsIsNonCopyableInMono st [] subCls then false
-      else match sym.classes.get? subCls with
-        | some subCi =>
-          (subCi.sizeBytes == 1 || subCi.sizeBytes == 2 ||
-           subCi.sizeBytes == 4 || subCi.sizeBytes == 8)
-        | none => false
-    | none => !(rawElem.ty matches .array _ _ | .inplaceVector _ _ | .uniquePtr _ | .boringArray _)
-  if canPassElemVal then
+  if canPassElemByValInMono st rawElem then
     staticAllocMethods := staticAllocMethods ++ [{
       name := "__alloc_val", retTy := clsTy
       params := [{ ty := voidPtrTy, name := some "h" }, { ty := rawElem, name := some "v" }]
@@ -957,9 +1084,53 @@ private def synthesizeUniquePtrClass (st : MonoState) (elem : QualType) :
         name := "reset_heap", retTy := QualType.plain .void
         params := [{ ty := voidPtrTy, name := some "h" }, { ty := ptrTy, name := some "p" }]
         body := some resetHeapBody, isConst := false, isInline := true
+      },
+      {
+        name := "swap", retTy := QualType.plain .void
+        params := [{ ty := retRefSelf, name := some "other" }]
+        body := some [
+          .decl ptrTy "__tp" (.expr (.var "m_ptr")),
+          .decl voidPtrTy "__th" (.expr (.var "m_heap")),
+          .assign (.var "m_ptr") none (.field (.var "other") "m_ptr"),
+          .assign (.var "m_heap") none (.field (.var "other") "m_heap"),
+          .assign (.dot (.var "other") "m_ptr") none (.var "__tp"),
+          .assign (.dot (.var "other") "m_heap") none (.var "__th")
+        ]
+        isConst := false, isInline := true
       }
     ] ++ staticAllocMethods
   }
+
+private def destroyElemRangeStmts (st : MonoState) (elem : QualType) (fromE : CppExpr)
+    (reinitVacated : Bool := false) : List CppStmt :=
+  match elemHasDestroy? st elem with
+  | some subCls =>
+    let reinitSt :=
+      if reinitVacated then
+        match elemHasDefaultInit? st elem with
+        | some initCls => [.exprStmt (.call [initCls, "init"] true
+            [.unary .addrOf (.index (.var "m_data") (.var "m_size"))])]
+        | none => []
+      else []
+    [ .whileStmt (.binary .gt (.var "m_size") fromE) (.block ([
+        .assign (.var "m_size") (some .sub) (.intLit 1 .ull true),
+        .exprStmt (.call [subCls, "destroy"] true
+          [.unary .addrOf (.index (.var "m_data") (.var "m_size"))])
+      ] ++ reinitSt))
+    ]
+  | none => [.assign (.var "m_size") none fromE]
+
+private def copySpanLoopStmts : List CppStmt :=
+  let u64Ty := QualType.plain CppType.u64
+  [ .forStmt (some (.decl u64Ty "__k" (.expr (.intLit 0 .ull true))))
+      (some (.binary .lt (.var "__k") (.var "__n")))
+      (some (.incDec (.var "__k") true))
+      (.block [.assign (.index (.var "m_data") (.var "__k")) none
+        (.index (.var "src") (.var "__k"))]) ]
+
+private def mkBoringMeth (name : String) (retTy : QualType) (params : List ParamDecl)
+    (body : List CppStmt) (isConst : Bool := false) : MethodDecl :=
+  { name, retTy, params, body := some body, isConst, isInline := true }
 
 private def synthesizeBoringArrayClass (st : MonoState) (elem0 : QualType) :
     Except String ClassDecl := do
@@ -1013,19 +1184,31 @@ private def synthesizeBoringArrayClass (st : MonoState) (elem0 : QualType) :
             [.unary .addrOf (.index (.var "m_data") (.var "__k"))])]) ]
     | none => []
   let allocTailStmts : List CppStmt := [
-    .ifStmt (.binary .eq (.var "n") (.intLit 0 .ull true))
-      (.block [.retStmt [.boolLit true]]) none,
-    .ifStmt (.binary .eq (.var "m_heap") .nullptr)
-      (.block [.retStmt [.boolLit false]]) none,
-    .decl u64Ty "__raw" (.expr (.call ["c0_calloc"] true
-      [callocHeapArg, .var "n", .sizeofTy elem])),
+    .ifStmt (.binary .eq (.var "n") (.intLit 0 .ull true)) (.block [.retStmt [.boolLit true]]) none,
+    .ifStmt (.binary .eq (.var "m_heap") .nullptr) (.block [.retStmt [.boolLit false]]) none,
+    .decl u64Ty "__raw"
+      (.expr (.call ["c0_calloc"] true [callocHeapArg, .var "n", .sizeofTy elem])),
     .ifStmt (.binary .eq (.var "__raw") (.intLit 0 .ull true))
       (.block [.retStmt [.boolLit false]]) none,
     .assign (.var "m_data") none (.reinterpretCast ptrTy (.var "__raw")),
     .assign (.var "m_size") none (.var "n")
-  ] ++ elemLoopInit ++ [
-    .retStmt [.boolLit true]
-  ]
+  ] ++ elemLoopInit ++ [.retStmt [.boolLit true]]
+
+  let shrinkStmts := .checkStmt (.binary .le (.var "n") (.var "m_size")) 0 ::
+    destroyElemRangeStmts st elem (.var "n")
+  let copyFromMethods : List MethodDecl :=
+    if !elemIsCopyableInMono st elem then []
+    else
+      let srcSpanTy := QualType.plain (.span { elem with isConst := true })
+      let mkCopy (ps : List ParamDecl) (initArgs : List CppExpr) : MethodDecl :=
+        mkBoringMeth "CopyFrom" boolTy ps ([
+          .decl u64Ty "__n" (.expr (.methodCall (.var "src") "size" [])),
+          .ifStmt (.unary .lognot (.call ["Init"] false initArgs))
+            (.block [.retStmt [.boolLit false]]) none
+        ] ++ copySpanLoopStmts ++ [.retStmt [.boolLit true]])
+      [ mkCopy [{ ty := srcSpanTy, name := some "src" }] [.var "__n"],
+        mkCopy [{ ty := voidPtrTy, name := some "h" }, { ty := srcSpanTy, name := some "src" }]
+          [.var "h", .var "__n"] ]
 
   let (arrCtors, arrAssignOps) := mkMoveOnlySpecials clsNm constRefSelf rvalRefSelf retRefSelf [
     { className := clsNm, params := []
@@ -1040,157 +1223,159 @@ private def synthesizeBoringArrayClass (st : MonoState) (elem0 : QualType) :
       body := some [], isExplicit := true, isInline := true }
   ] [("m_data", .nullptr), ("m_size", .intLit 0 .ull true), ("m_heap", .nullptr)] resetStmts
   pure {
-    name := clsNm
-    isClass := true
+    name := clsNm, isClass := true
     fields := [
       { name := some "m_data", ty := ptrTy, access := .private_ },
       { name := some "m_size", ty := u64Ty, access := .private_ },
       { name := some "m_heap", ty := voidPtrTy, access := .private_ }
     ]
-    ctors := arrCtors
-    assignOps := arrAssignOps
-    dtor := some {
-      className := clsNm, body := some resetStmts, isInline := true
-    }
+    ctors := arrCtors, assignOps := arrAssignOps
+    dtor := some { className := clsNm, body := some resetStmts, isInline := true }
     methods := [
-      {
-        name := "Reset", retTy := QualType.plain .void, params := []
-        body := some resetStmts, isConst := false, isInline := true
-      },
-      {
-        name := "Init", retTy := boolTy
-        params := [{ ty := u64Ty, name := some "n" }]
-        body := some (resetStmts ++ allocTailStmts), isConst := false, isInline := true
-      },
-      {
-        name := "Init", retTy := boolTy
-        params := [{ ty := voidPtrTy, name := some "h" }, { ty := u64Ty, name := some "n" }]
-        body := some (resetStmts ++ [.assign (.var "m_heap") none (.var "h")] ++ allocTailStmts)
-        isConst := false, isInline := true
-      },
-      {
-        name := "__data_raw", retTy := ptrTy, params := []
-        body := some [.retStmt [.var "m_data"]], isConst := true, isInline := true
-      },
-      {
-        name := "__at_ptr", retTy := ptrTy
-        params := [{ ty := u64Ty, name := some "idx" }]
-        body := some [
-          .checkStmt (.binary .lt (.var "idx") (.var "m_size")) 0,
-          .retStmt [.unary .addrOf (.index (.var "m_data") (.var "idx"))]
-        ]
-        isConst := true, isInline := true
-      },
-      {
-        name := "size", retTy := u64Ty, params := []
-        body := some [.retStmt [.var "m_size"]], isConst := true, isInline := true
-      },
-      {
-        name := "empty", retTy := boolTy, params := []
-        body := some [.retStmt [.binary .eq (.var "m_size") (.intLit 0 .ull true)]]
-        isConst := true, isInline := true
-      }
-    ]
+      mkBoringMeth "Reset" (QualType.plain .void) [] resetStmts,
+      mkBoringMeth "Init" boolTy [{ ty := u64Ty, name := some "n" }] (resetStmts ++ allocTailStmts),
+      mkBoringMeth "Init" boolTy
+        [{ ty := voidPtrTy, name := some "h" }, { ty := u64Ty, name := some "n" }]
+        (resetStmts ++ [.assign (.var "m_heap") none (.var "h")] ++ allocTailStmts),
+      mkBoringMeth "__data_raw" ptrTy [] [.retStmt [.var "m_data"]] true,
+      mkBoringMeth "__at_ptr" ptrTy [{ ty := u64Ty, name := some "idx" }] [
+        .checkStmt (.binary .lt (.var "idx") (.var "m_size")) 0,
+        .retStmt [.unary .addrOf (.index (.var "m_data") (.var "idx"))]
+      ] true,
+      mkBoringMeth "__back_ptr" ptrTy [] [
+        .checkStmt (.binary .gt (.var "m_size") (.intLit 0 .ull true)) 0,
+        .retStmt [.unary .addrOf (.index (.var "m_data")
+          (.binary .sub (.var "m_size") (.intLit 1 .ull true)))]
+      ] true,
+      mkBoringMeth "size" u64Ty [] [.retStmt [.var "m_size"]] true,
+      mkBoringMeth "empty" boolTy []
+        [.retStmt [.binary .eq (.var "m_size") (.intLit 0 .ull true)]] true
+    ] ++ (["Shrink", "shrink"].map fun nm =>
+      mkBoringMeth nm (QualType.plain .void) [{ ty := u64Ty, name := some "n" }] shrinkStmts
+    ) ++ copyFromMethods
   }
 
-private def synthesizeInplaceVecClass (elem0 : QualType) (cap : Nat) :
+private def synthesizeInplaceVecClass (st : MonoState) (elem0 : QualType) (cap : Nat) :
     Except String ClassDecl := do
   let elem := { elem0 with isConst := false }
-  if elem.ty == .void then
-    throw "InplaceVector<void, N> is invalid in C++0"
-  if elem.isAnyRef then
-    throw "InplaceVector<T&, N> is invalid"
+  if elem.ty == .void then throw "InplaceVector<void, N> is invalid in C++0"
+  if elem.isAnyRef then throw "InplaceVector<T&, N> is invalid"
   let clsNm := inplaceVecClassName elem cap
   let arrLen := if cap == 0 then 1 else cap
   let ptrTy := QualType.plain (.ptr elem)
   let cptrTy := QualType.plain (.ptr { elem with isConst := true })
   let u64Ty := QualType.plain CppType.u64
   let boolTy := QualType.plain .bool
-  pure {
-    name := clsNm
-    isClass := false
-    fields := [
-      {
-        name := some "m_data", ty := QualType.plain (.array elem (some arrLen)), access := .public_
-      },
-      { name := some "m_size", ty := u64Ty, access := .public_ }
+  let elemDtor? := elemHasDestroy? st elem
+  let clearBody := destroyElemRangeStmts st elem (.intLit 0 .ull true) true
+  let popBody : List CppStmt := [
+    .checkStmt (.binary .gt (.var "m_size") (.intLit 0 .ull true)) 0,
+    .assign (.var "m_size") (some .sub) (.intLit 1 .ull true)
+  ] ++ match elemDtor? with
+    | some subCls =>
+      let reinitSt := match elemHasDefaultInit? st elem with
+        | some initCls => [.exprStmt (.call [initCls, "init"] true
+            [.unary .addrOf (.index (.var "m_data") (.var "m_size"))])]
+        | none => []
+      .exprStmt (.call [subCls, "destroy"] true
+        [.unary .addrOf (.index (.var "m_data") (.var "m_size"))]) :: reinitSt
+    | none => []
+  let shrinkBody := .checkStmt (.binary .le (.var "n") (.var "m_size")) 0 ::
+    destroyElemRangeStmts st elem (.var "n") true
+  let growStmts : List CppStmt :=
+    let mkLoop (pfx : List CppStmt) (step : CppStmt) : List CppStmt := pfx ++ [
+      .forStmt (some (.decl u64Ty "__k" (.expr (.var "m_size"))))
+        (some (.binary .lt (.var "__k") (.var "n")))
+        (some (.incDec (.var "__k") true)) (.block [step]),
+      .assign (.var "m_size") none (.var "n"), .retStmt [.boolLit true]
     ]
-    ctors := [
-      {
-        className := clsNm, params := []
-        inits := [{ fieldName := "m_size", args := [.intLit 0 .ull true] }]
-        body := some [], isInline := true
-      }
-    ]
-    methods := [
-      {
-        name := "size", retTy := u64Ty, params := []
-        body := some [.retStmt [.var "m_size"]], isConst := true, isInline := true
-      },
-      {
-        name := "capacity", retTy := u64Ty, params := []
-        body := some [.retStmt [.intLit (Int.ofNat cap) .ull true]]
-        isConst := true, isInline := true
-      },
-      {
-        name := "empty", retTy := boolTy, params := []
-        body := some [.retStmt [.binary .eq (.var "m_size") (.intLit 0 .ull true)]]
-        isConst := true, isInline := true
-      },
-      {
-        name := "clear", retTy := QualType.plain .void, params := []
-        body := some [.assign (.var "m_size") none (.intLit 0 .ull true)]
-        isConst := false, isInline := true
-      },
-      {
-        name := "PopBack", retTy := QualType.plain .void, params := []
-        body := some [
-          .checkStmt (.binary .gt (.var "m_size") (.intLit 0 .ull true)) 0,
-          .assign (.var "m_size") (some .sub) (.intLit 1 .ull true)
-        ]
-        isConst := false, isInline := true
-      },
-      {
-        name := "TryPushBack", retTy := boolTy
-        params := [{ ty := elem, name := some "v" }]
-        body := some [
+    match elemHasDefaultInit? st elem with
+    | some subCls => mkLoop [] (.exprStmt (.call [subCls, "init"] true
+        [.unary .addrOf (.index (.var "m_data") (.var "__k"))]))
+    | none =>
+      if !elemIsCopyableInMono st elem then [.retStmt [.boolLit false]]
+      else mkLoop [.decl elem "__z" .zeroInit]
+        (.assign (.index (.var "m_data") (.var "__k")) none (.var "__z"))
+  let tryResizeBody : List CppStmt := [
+    .ifStmt (.binary .gt (.var "n") (.intLit (Int.ofNat cap) .ull true))
+      (.block [.retStmt [.boolLit false]]) none,
+    .ifStmt (.binary .le (.var "n") (.var "m_size"))
+      (.block (destroyElemRangeStmts st elem (.var "n") true ++ [.retStmt [.boolLit true]])) none
+  ] ++ growStmts
+  let pushMethods : List MethodDecl :=
+    let mkPush (pTy : QualType) (rhsE : CppExpr) : List MethodDecl :=
+      ["TryPushBack", "try_push_back"].map fun nm =>
+        mkBoringMeth nm boolTy [{ ty := pTy, name := some "v" }] [
           .ifStmt (.binary .ge (.var "m_size") (.intLit (Int.ofNat cap) .ull true))
             (.block [.retStmt [.boolLit false]]) none,
-          .assign (.index (.var "m_data") (.var "m_size")) none (.var "v"),
+          .assign (.index (.var "m_data") (.var "m_size")) none rhsE,
           .assign (.var "m_size") (some .add) (.intLit 1 .ull true),
           .retStmt [.boolLit true]
         ]
-        isConst := false, isInline := true
-      },
-      {
-        name := "data", retTy := ptrTy, params := []
-        body := some [.retStmt [.unary .addrOf (.index (.var "m_data") (.intLit 0 .ull true))]]
-        isConst := false, isInline := true
-      },
-      {
-        name := "data", retTy := cptrTy, params := []
-        body := some [.retStmt [.unary .addrOf (.index (.var "m_data") (.intLit 0 .ull true))]]
-        isConst := true, isInline := true
-      },
-      {
-        name := "__at_ptr", retTy := ptrTy
-        params := [{ ty := u64Ty, name := some "idx" }]
-        body := some [
-          .checkStmt (.binary .lt (.var "idx") (.var "m_size")) 0,
-          .retStmt [.unary .addrOf (.index (.var "m_data") (.var "idx"))]
-        ]
-        isConst := false, isInline := true
-      },
-      {
-        name := "__cat_ptr", retTy := cptrTy
-        params := [{ ty := u64Ty, name := some "idx" }]
-        body := some [
-          .checkStmt (.binary .lt (.var "idx") (.var "m_size")) 0,
-          .retStmt [.unary .addrOf (.index (.var "m_data") (.var "idx"))]
-        ]
-        isConst := true, isInline := true
-      }
+    if canPassElemByValInMono st elem then mkPush elem (.var "v")
+    else if elemIsCopyableInMono st elem then
+      mkPush (QualType.plain (.ref { elem with isConst := true })) (.var "v")
+    else if (classNameInMono? st elem).any (clsHasMoveInMono st []) then
+      mkPush (QualType.plain (.rvalRef elem)) (.stdMove (.var "v"))
+    else []
+  let copyMethods : List MethodDecl :=
+    if !elemIsCopyableInMono st elem then []
+    else
+      let srcSpanTy := QualType.plain (.span { elem with isConst := true })
+      let cpyBody : List CppStmt := [
+        .decl u64Ty "__n" (.expr (.methodCall (.var "src") "size" [])),
+        .ifStmt (.binary .gt (.var "__n") (.intLit (Int.ofNat cap) .ull true))
+          (.block [.retStmt [.boolLit false]]) none
+      ] ++ clearBody ++ copySpanLoopStmts ++ [
+        .assign (.var "m_size") none (.var "__n"), .retStmt [.boolLit true]
+      ]
+      ["TryCopyFrom", "try_copy_from"].map fun nm =>
+        mkBoringMeth nm boolTy [{ ty := srcSpanTy, name := some "src" }] cpyBody
+  let atBody : List CppStmt := [
+    .checkStmt (.binary .lt (.var "idx") (.var "m_size")) 0,
+    .retStmt [.unary .addrOf (.index (.var "m_data") (.var "idx"))]
+  ]
+  let backBody : List CppStmt := [
+    .checkStmt (.binary .gt (.var "m_size") (.intLit 0 .ull true)) 0,
+    .retStmt [.unary .addrOf (.index (.var "m_data")
+      (.binary .sub (.var "m_size") (.intLit 1 .ull true)))]
+  ]
+  let dataBody : List CppStmt :=
+    [.retStmt [.unary .addrOf (.index (.var "m_data") (.intLit 0 .ull true))]]
+  pure {
+    name := clsNm, isClass := false
+    fields := [
+      { name := some "m_data",
+        ty := QualType.plain (.array elem (some arrLen)), access := .public_ },
+      { name := some "m_size", ty := u64Ty, access := .public_ }
     ]
+    ctors := [{
+      className := clsNm, params := []
+      inits := [{ fieldName := "m_size", args := [.intLit 0 .ull true] }]
+      body := some [], isInline := true
+    }]
+    -- `m_data : elem[arrLen]` is an inline array field whose subobject destruction is
+    -- synthesized automatically by `ClassRaiiLower`; emitting a custom dtor would double-destroy.
+    dtor := none
+    methods := [
+      mkBoringMeth "size" u64Ty [] [.retStmt [.var "m_size"]] true,
+      mkBoringMeth "capacity" u64Ty [] [.retStmt [.intLit (Int.ofNat cap) .ull true]] true,
+      mkBoringMeth "empty" boolTy []
+        [.retStmt [.binary .eq (.var "m_size") (.intLit 0 .ull true)]] true,
+      mkBoringMeth "clear" (QualType.plain .void) [] clearBody,
+      mkBoringMeth "data" ptrTy [] dataBody,
+      mkBoringMeth "data" cptrTy [] dataBody true,
+      mkBoringMeth "__at_ptr" ptrTy [{ ty := u64Ty, name := some "idx" }] atBody,
+      mkBoringMeth "__cat_ptr" cptrTy [{ ty := u64Ty, name := some "idx" }] atBody true,
+      mkBoringMeth "__back_ptr" ptrTy [] backBody,
+      mkBoringMeth "__cback_ptr" cptrTy [] backBody true
+    ] ++ (["PopBack", "pop_back"].map fun nm =>
+      mkBoringMeth nm (QualType.plain .void) [] popBody
+    ) ++ (["Shrink", "shrink"].map fun nm =>
+      mkBoringMeth nm (QualType.plain .void) [{ ty := u64Ty, name := some "n" }] shrinkBody
+    ) ++ (["TryResize", "try_resize"].map fun nm =>
+      mkBoringMeth nm boolTy [{ ty := u64Ty, name := some "n" }] tryResizeBody
+    ) ++ pushMethods ++ copyMethods
   }
 
 mutual
@@ -1253,7 +1438,7 @@ mutual
       let clsNm := inplaceVecClassName plainElem cap
       let stNow ← get
       if !stNow.synthClasses.contains clsNm then
-        let cd ← MonadExcept.ofExcept (synthesizeInplaceVecClass plainElem cap)
+        let cd ← MonadExcept.ofExcept (synthesizeInplaceVecClass stNow plainElem cap)
         modify fun s => {
           s with
           reg := { byClass := s.reg.byClass.insert clsNm (.inplaceVec plainElem cap) }
@@ -1924,7 +2109,93 @@ private partial def resolveBoringSpecialStmt (reg : BoringRegistry) (ctx : Check
       let ptrCall := CppExpr.methodCall ta.expr atMi.mangledName [idxCast]
       return some (.incDec (.deref ptrCall) isInc, [])
     | _ => pure none
+  | .exprStmt (.methodCall recvRaw "swap" [argRaw])
+  | .exprStmt (.arrowMethodCall recvRaw "swap" [argRaw]) =>
+    let isArrow := (s matches .exprStmt (.arrowMethodCall _ _ _))
+    let tr ← chk ctx recvRaw
+    let recvVal ← if isArrow then
+      match tr.ty.stripRef.ty with
+      | .ptr inner =>
+        pure { expr := .unary .deref tr.expr, ty := inner, isLVal := true, isMemBacked := true }
+      | _ => return none
+    else pure tr
+    let some (_, .uniquePtr lElem) := lookupBoringClass? reg ctx.sym recvVal.ty | return none
+    if recvVal.ty.stripRef.isConst then
+      throw "cannot call mutating 'UniquePtr::swap' on const UniquePtr"
+    if !isArrow && !tr.isLVal then
+      throw "cannot call 'UniquePtr::swap' on rvalue"
+    if !isArrow then ctx.checkNotFrozenExpr tr.expr
+    let ta ← chk ctx argRaw
+    let some (_, .uniquePtr rElem) := lookupBoringClass? reg ctx.sym ta.ty
+      | throw "UniquePtr::swap argument must be a matching UniquePtr"
+    if ta.ty.stripRef.isConst then
+      throw "cannot swap with const UniquePtr"
+    if !ta.isLVal then
+      throw "UniquePtr::swap argument must be an lvalue"
+    ctx.checkNotFrozenExpr ta.expr
+    if lElem.isConst != rElem.isConst || !canonTypeEq ctx.sym lElem.ty rElem.ty then
+      throw s!"UniquePtr::swap type mismatch: '{ppQualType recvVal.ty}' vs '{ppQualType ta.ty}'"
+    let mkSide (pfx : String) (isArr : Bool) (te : TypedExpr) :
+        Except String (List CppStmt × (String → CppExpr) × (String → CppLVal)) := do
+      if isArr then
+        if te.expr matches .var _ then
+          pure ([], fun f => .arrow te.expr f, fun f => .arrow te.expr f)
+        else
+          let pNm := s!"__cpp_ups_{pfx}"
+          pure ([.decl te.ty.stripRef pNm (.expr te.expr)],
+            fun f => .arrow (.var pNm) f, fun f => .arrow (.var pNm) f)
+      else
+        if te.expr matches .var _ | .field (.var _) _ | .arrow .thisExpr _ then
+          let some lv := resolvedExprToLVal? te.expr
+            | throw "UniquePtr::swap receiver must be an assignable lvalue"
+          pure ([], fun f => .field te.expr f, fun f => .dot lv f)
+        else
+          let pNm := s!"__cpp_ups_{pfx}"
+          let pTy := QualType.plain (.ptr te.ty.stripRef)
+          pure ([.decl pTy pNm (.expr (.unary .addrOf te.expr))],
+            fun f => .arrow (.var pNm) f, fun f => .arrow (.var pNm) f)
+    let (preL, getL, setL) ← mkSide "l" isArrow tr
+    let (preR, getR, setR) ← mkSide "r" false ta
+    let ptrTy := QualType.plain (.ptr lElem)
+    let voidPtrTy := QualType.plain (.ptr (QualType.plain .void))
+    return some (.block (preL ++ preR ++ [
+      .decl ptrTy "__cpp_swp_p" (.expr (getL "m_ptr")),
+      .decl voidPtrTy "__cpp_swp_h" (.expr (getL "m_heap")),
+      .assign (setL "m_ptr") none (getR "m_ptr"),
+      .assign (setL "m_heap") none (getR "m_heap"),
+      .assign (setR "m_ptr") none (.var "__cpp_swp_p"),
+      .assign (setR "m_heap") none (.var "__cpp_swp_h")
+    ]), [])
   | _ => pure none
+
+private def resolveSpanSlice? (ctx : CheckCtx) (elem : QualType) (spE szE : CppExpr)
+    (meth : String) (targs : List TypedExpr) (allowSubspan : Bool) :
+    Except String (Option TypedExpr) := do
+  let u64t := QualType.plain CppType.u64
+  let spTy := QualType.plain (.span elem)
+  let chkInt (te : TypedExpr) (lbl : String) : Except String CppExpr := do
+    if !isIntScalarTy (unwrapUnscopedEnum ctx.sym te.ty.stripRef.ty) then
+      throw s!"{lbl} must be an integer type"
+    pure (.cast u64t te.expr)
+  match meth, targs with
+  | "first", [cnt] =>
+    let cntCast ← chkInt cnt "span::first count"
+    pure (some { expr := .stdCall "__cpp_span_sub" [elem] [spE, .intLit 0 .ull true, cntCast],
+                 ty := spTy })
+  | "last", [cnt] =>
+    let cntCast ← chkInt cnt "span::last count"
+    pure (some { expr := .stdCall "__cpp_span_sub" [elem] [spE, .binary .sub szE cntCast, cntCast],
+                 ty := spTy })
+  | "subspan", [off] =>
+    if !allowSubspan then return none
+    let offCast ← chkInt off "subspan offset"
+    pure (some { expr := .stdCall "__cpp_span_sub" [elem] [spE, offCast], ty := spTy })
+  | "subspan", [off, cnt] =>
+    if !allowSubspan then return none
+    let offCast ← chkInt off "subspan offset"
+    let cntCast ← chkInt cnt "subspan count"
+    pure (some { expr := .stdCall "__cpp_span_sub" [elem] [spE, offCast, cntCast], ty := spTy })
+  | _, _ => pure none
 
 /-- Build Pass-3 `ResolveHooks` implementing `*uptr`, `uptr->...`, `uptr == nullptr`,
 `MakeUnique<T>`, `Array<T>::data`/`[]`/`MakeSpan`/`MakeConstSpan`, memory-backed
@@ -1970,29 +2241,25 @@ partial def buildBoringHooks (reg : BoringRegistry) : ResolveHooks := {
         }
         return ← (classHooks.compose overloadHooks).resolveMethodCall
           ctx ptrRecv meth true targs
-    -- 2. `span<T>::first(cnt)` and `span<T>::last(cnt)`
+    -- 2. `span<T>::first(cnt)`, `span<T>::last(cnt)`, `span<T>::front()`, `span<T>::back()`
     if !isArrow then
       if let some tmplQt := stdTemplateOfQual? recv.ty then
         if let .span elem := tmplQt.ty then
-          if (meth == "first" || meth == "last") && targs.length == 1 then
-            let cnt := targs.head!
-            if !isIntScalarTy cnt.ty.stripRef.ty then
-              throw s!"span::{meth} count must be an integer type"
-            let u64t := QualType.plain CppType.u64
-            let cntCast := CppExpr.cast u64t cnt.expr
-            if meth == "first" then
-              return some {
-                expr := .stdCall "__cpp_span_sub" [elem]
-                  [recv.expr, .intLit 0 .ull true, cntCast]
-                ty := QualType.plain (.span elem)
-              }
-            else
-              let szE := CppExpr.stdCall "__cpp_span_size" [elem] [recv.expr]
-              return some {
-                expr := .stdCall "__cpp_span_sub" [elem]
-                  [recv.expr, .binary .sub szE cntCast, cntCast]
-                ty := QualType.plain (.span elem)
-              }
+          if meth == "front" && targs.isEmpty then
+            return some {
+              expr := .stdCall "__cpp_span_at" [elem] [recv.expr, .intLit 0 .ull true]
+              ty := elem, isLVal := true, isMemBacked := true
+            }
+          if meth == "back" && targs.isEmpty then
+            let szE := CppExpr.stdCall "__cpp_span_size" [elem] [recv.expr]
+            return some {
+              expr := .stdCall "__cpp_span_at" [elem]
+                [recv.expr, .binary .sub szE (.intLit 1 .ull true)]
+              ty := elem, isLVal := true, isMemBacked := true
+            }
+          let szE := CppExpr.stdCall "__cpp_span_size" [elem] [recv.expr]
+          if let some sl ← resolveSpanSlice? ctx elem recv.expr szE meth targs false then
+            return some sl
     -- 3. `Array<T>` and `InplaceVector<T, N>` special deep-const & span methods
     let recvVal : TypedExpr ←
       if isArrow then
@@ -2027,58 +2294,54 @@ partial def buildBoringHooks (reg : BoringRegistry) : ResolveHooks := {
     | .array elem =>
       let some [dataMi] := ci.methods.get? "__data_raw" | return none
       let some [sizeMi] := ci.methods.get? "size" | return none
-      let mkData := if isArrow then CppExpr.arrowMethodCall recv.expr dataMi.mangledName []
-        else .methodCall recv.expr dataMi.mangledName []
-      let mkSize := if isArrow then CppExpr.arrowMethodCall recv.expr sizeMi.mangledName []
-        else .methodCall recv.expr sizeMi.mangledName []
+      let mkCall (mNm : String) (args : List CppExpr) : CppExpr :=
+        if isArrow then .arrowMethodCall recv.expr mNm args else .methodCall recv.expr mNm args
+      let mkData := mkCall dataMi.mangledName []
+      let mkSize := mkCall sizeMi.mangledName []
+      let spElem := { elem with isConst := recvIsConst }
+      let mkPtr :=
+        if recvIsConst then CppExpr.cast (QualType.plain (.ptr spElem)) mkData else mkData
+      let mkSp := CppExpr.spanMake (some spElem) mkPtr mkSize
+      let mkPtrDeref (mNm : String) (args : List CppExpr) : Except String (Option TypedExpr) := do
+        let some [mi] := ci.methods.get? mNm | return none
+        pure (some {
+          expr := .unary .deref (mkCall mi.mangledName args)
+          ty := spElem, isLVal := true, isMemBacked := true
+        })
       match meth, targs with
       | "data", [] =>
         if recvIsConst then
           let cptrTy := QualType.plain (.ptr { elem with isConst := true })
           return some { expr := .cast cptrTy mkData, ty := cptrTy }
-        else
-          return some { expr := mkData, ty := QualType.plain (.ptr elem) }
-      | "MakeSpan", [] =>
-        let spElem := { elem with isConst := recvIsConst }
-        let pE := if recvIsConst then CppExpr.cast (QualType.plain (.ptr spElem)) mkData else mkData
-        return some {
-          expr := .spanMake (some spElem) pE mkSize
-          ty := QualType.plain (.span spElem)
-        }
+        else return some { expr := mkData, ty := QualType.plain (.ptr elem) }
+      | "MakeSpan", [] => return some { expr := mkSp, ty := QualType.plain (.span spElem) }
       | "MakeConstSpan", [] =>
-        let spElem := { elem with isConst := true }
-        let pE := CppExpr.cast (QualType.plain (.ptr spElem)) mkData
-        return some {
-          expr := .spanMake (some spElem) pE mkSize
-          ty := QualType.plain (.span spElem)
-        }
-      | _, _ => pure none
+        let cElem := { elem with isConst := true }
+        let pE := CppExpr.cast (QualType.plain (.ptr cElem)) mkData
+        return some { expr := .spanMake (some cElem) pE mkSize, ty := QualType.plain (.span cElem) }
+      | "front", [] => return ← mkPtrDeref "__at_ptr" [.intLit 0 .ull true]
+      | "back", [] => return ← mkPtrDeref "__back_ptr" []
+      | _, _ => return ← resolveSpanSlice? ctx spElem mkSp mkSize meth targs true
     | .inplaceVec elem _ =>
-      if meth == "MakeSpan" && targs.isEmpty then
-        let dName := if recvIsConst then "data" else "data"
-        let dCands := ci.methods.getD dName []
-        let some dMi := dCands.find? (·.isConst == recvIsConst) | return none
+      let mkCall (mNm : String) (args : List CppExpr) : CppExpr :=
+        if isArrow then .arrowMethodCall recv.expr mNm args else .methodCall recv.expr mNm args
+      let mkPtrDeref (mNm : String) (args : List CppExpr) : Except String (Option TypedExpr) := do
+        let some [mi] := ci.methods.get? mNm | return none
+        pure (some {
+          expr := .unary .deref (mkCall mi.mangledName args)
+          ty := { elem with isConst := recvIsConst }, isLVal := true, isMemBacked := true
+        })
+      if meth == "front" && targs.isEmpty then
+        return ← mkPtrDeref (if recvIsConst then "__cat_ptr" else "__at_ptr") [.intLit 0 .ull true]
+      if meth == "back" && targs.isEmpty then
+        return ← mkPtrDeref (if recvIsConst then "__cback_ptr" else "__back_ptr") []
+      if (meth == "MakeSpan" || meth == "MakeConstSpan") && targs.isEmpty then
+        let spConst := recvIsConst || meth == "MakeConstSpan"
+        let some dMi := (ci.methods.getD "data" []).find? (·.isConst == spConst) | return none
         let some [szMi] := ci.methods.get? "size" | return none
-        let dCall := if isArrow then CppExpr.arrowMethodCall recv.expr dMi.mangledName []
-          else .methodCall recv.expr dMi.mangledName []
-        let szCall := if isArrow then CppExpr.arrowMethodCall recv.expr szMi.mangledName []
-          else .methodCall recv.expr szMi.mangledName []
-        let spElem := { elem with isConst := recvIsConst }
+        let spElem := { elem with isConst := spConst }
         return some {
-          expr := .spanMake (some spElem) dCall szCall
-          ty := QualType.plain (.span spElem)
-        }
-      if meth == "MakeConstSpan" && targs.isEmpty then
-        let dCands := ci.methods.getD "data" []
-        let some dMi := dCands.find? (·.isConst == true) | return none
-        let some [szMi] := ci.methods.get? "size" | return none
-        let dCall := if isArrow then CppExpr.arrowMethodCall recv.expr dMi.mangledName []
-          else .methodCall recv.expr dMi.mangledName []
-        let szCall := if isArrow then CppExpr.arrowMethodCall recv.expr szMi.mangledName []
-          else .methodCall recv.expr szMi.mangledName []
-        let spElem := { elem with isConst := true }
-        return some {
-          expr := .spanMake (some spElem) dCall szCall
+          expr := .spanMake (some spElem) (mkCall dMi.mangledName []) (mkCall szMi.mangledName [])
           ty := QualType.plain (.span spElem)
         }
       pure none
@@ -2114,23 +2377,28 @@ partial def buildBoringHooks (reg : BoringRegistry) : ResolveHooks := {
     pure none
 
   resolveBinaryOp := fun ctx op tl tr => do
+    let uptrGet? (te : TypedExpr) : Option (QualType × CppExpr) := do
+      let (clsNm, .uniquePtr elem) ← lookupBoringClass? reg ctx.sym te.ty | none
+      let ci ← ctx.sym.classes.get? clsNm
+      let [getMi] ← ci.methods.get? "get" | none
+      pure (elem, .methodCall te.expr getMi.mangledName [])
     if op == .eq || op == .ne then
-      if let some (clsNm, .uniquePtr _) := lookupBoringClass? reg ctx.sym tl.ty then
+      match uptrGet? tl, uptrGet? tr with
+      | some (lElem, lGet), some (rElem, rGet) =>
+        if !canonTypeEq ctx.sym lElem.ty rElem.ty then
+          throw s!"cannot compare '{ppQualType tl.ty}' with '{ppQualType tr.ty}'"
+        let cmpL := if !lElem.isConst && rElem.isConst then
+          CppExpr.cast (QualType.plain (.ptr rElem)) lGet else lGet
+        let cmpR := if lElem.isConst && !rElem.isConst then
+          CppExpr.cast (QualType.plain (.ptr lElem)) rGet else rGet
+        return some { expr := .binary op cmpL cmpR, ty := QualType.plain .bool }
+      | some (_, lGet), none =>
         if tr.ty.stripRef.ty == .nullptrTy then
-          let some ci := ctx.sym.classes.get? clsNm | return none
-          let some [getMi] := ci.methods.get? "get" | return none
-          return some {
-            expr := .binary op (.methodCall tl.expr getMi.mangledName []) .nullptr
-            ty := QualType.plain .bool
-          }
-      if let some (clsNm, .uniquePtr _) := lookupBoringClass? reg ctx.sym tr.ty then
+          return some { expr := .binary op lGet .nullptr, ty := QualType.plain .bool }
+      | none, some (_, rGet) =>
         if tl.ty.stripRef.ty == .nullptrTy then
-          let some ci := ctx.sym.classes.get? clsNm | return none
-          let some [getMi] := ci.methods.get? "get" | return none
-          return some {
-            expr := .binary op .nullptr (.methodCall tr.expr getMi.mangledName [])
-            ty := QualType.plain .bool
-          }
+          return some { expr := .binary op .nullptr rGet, ty := QualType.plain .bool }
+      | none, none => pure ()
     pure none
 
   resolveIndex := fun ctx ta ti => do
@@ -2138,26 +2406,19 @@ partial def buildBoringHooks (reg : BoringRegistry) : ResolveHooks := {
     let some ci := ctx.sym.classes.get? clsNm | return none
     if !isIntScalarTy ti.ty.stripRef.ty then
       throw s!"container subscript index must be an integer type, got '{ppQualType ti.ty}'"
-    let u64t := QualType.plain CppType.u64
-    let idxCast := CppExpr.cast u64t ti.expr
+    let idxCast := CppExpr.cast (QualType.plain CppType.u64) ti.expr
     let isC := ta.ty.stripRef.isConst
-    match bkind with
-    | .array elem =>
-      let some [atMi] := ci.methods.get? "__at_ptr" | return none
-      let ptrCall := CppExpr.methodCall ta.expr atMi.mangledName [idxCast]
-      let resTy := { elem with isConst := isC }
-      pure (some {
-        expr := .unary .deref ptrCall, ty := resTy, isLVal := true, isMemBacked := true
-      })
-    | .inplaceVec elem _ =>
-      let mNm := if isC then "__cat_ptr" else "__at_ptr"
-      let some [atMi] := ci.methods.get? mNm | return none
-      let ptrCall := CppExpr.methodCall ta.expr atMi.mangledName [idxCast]
-      let resTy := { elem with isConst := isC }
-      pure (some {
-        expr := .unary .deref ptrCall, ty := resTy, isLVal := true, isMemBacked := true
-      })
-    | _ => pure none
+    let idxInfo? : Option (String × QualType) := match bkind with
+      | .array elem => some ("__at_ptr", elem)
+      | .inplaceVec elem _ => some (if isC then "__cat_ptr" else "__at_ptr", elem)
+      | _ => none
+    let some (mNm, elem) := idxInfo? | return none
+    let some [atMi] := ci.methods.get? mNm | return none
+    let ptrCall := CppExpr.methodCall ta.expr atMi.mangledName [idxCast]
+    pure (some {
+      expr := .unary .deref ptrCall, ty := { elem with isConst := isC }
+      isLVal := true, isMemBacked := true
+    })
 
   resolveSpecialExpr := resolveBoringSpecialExpr reg
   resolveSpecialStmt := resolveBoringSpecialStmt reg

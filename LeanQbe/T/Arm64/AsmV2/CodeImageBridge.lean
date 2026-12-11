@@ -1219,20 +1219,22 @@ public theorem arm64V2HostOfBuild_loaded (choices : RelaxChoices) (globals : Lis
       obtain ⟨k, _, hgk, hoff, hlab⟩ := hsym e.1 e.2 (hspec.2.2.2.2.2.1 e he)
       exact ⟨k, hgk, hoff, hlab⟩ }⟩
 
-/-- **AArch64 `CodeImage` Trampoline-Table Realization (`IC-4c`)**:
-For ANY host `h` satisfying `Arm64V2CodeLoaded ArmXmlKrakenDecodeRel img baseAddr h` (whether
-produced by `ImageCheck.checkImage` or `assembleArm64CodeImage`), every emitted 4-byte `.text`
-trampoline table `armFrame.emitTable tbl` present in `h.prog` automatically satisfies
-`armTarget.TablesOk h tables` (since `ArmXmlKrakenDecodeRel` forces every instruction directive to
-occupy exactly `4` bytes and `Arm64V2CodeLoaded` carries `LabelsUnique`). -/
-public theorem arm64_tablesOk_of_codeImage {img : CodeImage} {baseAddr : Int64}
-    {h : _root_.Host} (hload : Arm64V2CodeLoaded ArmXmlKrakenDecodeRel img baseAddr h)
+/-- **AArch64 `CodeBlobRefinesProg` Trampoline-Table Realization (`IC-4d`)**:
+For ANY host `h` with unique labels whose program refines a code blob under
+`ArmXmlKrakenDecodeRel` (covering BOTH `Arm64V2CodeLoaded` and `Arm64V2RoCodeLoaded`), every
+emitted 4-byte `.text` trampoline table `armFrame.emitTable tbl` present in `h.prog` satisfies
+`armTarget.TablesOk h tables`. -/
+public theorem arm64_tablesOk_of_refines {baseAddr : Int64}
+    {labelsNat : String → Option Nat} {poolAddr : UInt64 → Option Nat}
+    {blob : LeanQbe.T.Asm.CodeBlob} {h : _root_.Host}
+    (hu : @_root_.Host.LabelsUnique h)
+    (href : LeanQbe.T.Asm.CodeBlobRefinesProg
+      (ArmXmlKrakenDecodeRel baseAddr labelsNat poolAddr) 4 arm64EvalWord
+      arm64LabelsOf h.prog h.layout.toSpec blob)
     {tables : List CallTable}
     (htbl : ∀ tbl ∈ tables, ∃ k : Nat, (armFrame.emitTable tbl).IsInfixAt h.prog k) :
     armTarget.TablesOk h tables := by
-  obtain ⟨labelsNat, poolAddr, _, href⟩ := hload.refines_prog
-  refine armEmitTable_tablesOk h (fun i j l hi hj => hload.labels_unique i j l hi hj)
-    fun tbl hmem => ?_
+  refine armEmitTable_tablesOk h (fun i j l hi hj => hu i j l hi hj) fun tbl hmem => ?_
   obtain ⟨k, hinf⟩ := htbl tbl hmem
   refine ⟨k, hinf, fun j hj => ?_⟩
   have hlenE : (armFrame.emitTable tbl).length = tbl.targets.length + 1 := by
@@ -1247,6 +1249,41 @@ public theorem arm64_tablesOk_of_codeImage {img : CodeImage} {baseAddr : Int64}
   have hcur := href.2.2 (k + 1 + j) hlt
   simp only [heq] at hcur
   exact (hcur.2.2 []).1
+
+/-- Direct 4-byte `mkArm64V2Layout` trampoline-table realization (`IC-4d`): discharges
+`armTarget.TablesOk` in 1 line for `arm64RoHostOfBuild` and `arm64V2HostOfBuild` hosts. -/
+public theorem arm64_tablesOk_of_v2Layout {baseAddr : Int64} {h : _root_.Host}
+    (hu : @_root_.Host.LabelsUnique h)
+    (hlay : h.layout.toSpec = mkArm64V2Layout baseAddr)
+    {tables : List CallTable}
+    (htbl : ∀ tbl ∈ tables, ∃ k : Nat, (armFrame.emitTable tbl).IsInfixAt h.prog k) :
+    armTarget.TablesOk h tables := by
+  refine armEmitTable_tablesOk h (fun i j l hi hj => hu i j l hi hj) fun tbl hmem => ?_
+  obtain ⟨k, hinf⟩ := htbl tbl hmem
+  exact ⟨k, hinf, fun j _ => congrFun (congrArg Kraken.LayoutSpec.instrSize hlay) (k + 1 + j)⟩
+
+/-- Contiguous `tables.flatMap armFrame.emitTable` corollary of `arm64_tablesOk_of_v2Layout`. -/
+public theorem arm64_tablesOk_of_v2Layout_flatMap {baseAddr : Int64} {h : _root_.Host}
+    (hu : @_root_.Host.LabelsUnique h)
+    (hlay : h.layout.toSpec = mkArm64V2Layout baseAddr)
+    {tables : List CallTable} {k₀ : Nat}
+    (hinf : (tables.flatMap armFrame.emitTable).IsInfixAt h.prog k₀) :
+    armTarget.TablesOk h tables :=
+  arm64_tablesOk_of_v2Layout hu hlay (emitTables_infix_of_flatMap hinf)
+
+/-- **AArch64 `CodeImage` Trampoline-Table Realization (`IC-4c`)**:
+For ANY host `h` satisfying `Arm64V2CodeLoaded ArmXmlKrakenDecodeRel img baseAddr h` (whether
+produced by `ImageCheck.checkImage` or `assembleArm64CodeImage`), every emitted 4-byte `.text`
+trampoline table `armFrame.emitTable tbl` present in `h.prog` automatically satisfies
+`armTarget.TablesOk h tables` (since `ArmXmlKrakenDecodeRel` forces every instruction directive to
+occupy exactly `4` bytes and `Arm64V2CodeLoaded` carries `LabelsUnique`). -/
+public theorem arm64_tablesOk_of_codeImage {img : CodeImage} {baseAddr : Int64}
+    {h : _root_.Host} (hload : Arm64V2CodeLoaded ArmXmlKrakenDecodeRel img baseAddr h)
+    {tables : List CallTable}
+    (htbl : ∀ tbl ∈ tables, ∃ k : Nat, (armFrame.emitTable tbl).IsInfixAt h.prog k) :
+    armTarget.TablesOk h tables := by
+  obtain ⟨_, _, _, href⟩ := hload.refines_prog
+  exact arm64_tablesOk_of_refines hload.labels_unique href htbl
 
 /-- Contiguous `tables.flatMap armFrame.emitTable` corollary of `arm64_tablesOk_of_codeImage`. -/
 public theorem arm64_tablesOk_of_codeImage_flatMap {img : CodeImage} {baseAddr : Int64}
