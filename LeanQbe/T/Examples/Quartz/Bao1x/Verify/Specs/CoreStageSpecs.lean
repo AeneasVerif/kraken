@@ -68,43 +68,6 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.CsrTrap
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.RtlBridgeSpecs
 
-/-! ## 0. Local BitVec & `QVec` Helpers -/
-
-private theorem bv1_and_eq_one_iff (a b : BitVec 1) :
-    (a &&& b) = 1#1 ↔ a = 1#1 ∧ b = 1#1 := by
-  rcases bv1_cases a with rfl | rfl <;> rcases bv1_cases b with rfl | rfl <;> decide
-
-private theorem bv1_or_eq_one_iff (a b : BitVec 1) :
-    (a ||| b) = 1#1 ↔ a = 1#1 ∨ b = 1#1 := by
-  rcases bv1_cases a with rfl | rfl <;> rcases bv1_cases b with rfl | rfl <;> decide
-
-private theorem bv1_ofBool_eq_one_iff (p : Bool) :
-    BitVec.ofBool p = 1#1 ↔ p = true := by
-  cases p <;> decide
-
-private theorem qne_eq_one_iff {w : Nat} (a b : BitVec w) :
-    BitVec.ofBool (BitVec.ofBool (a == b) == 0#1) = 1#1 ↔ a ≠ b := by
-  by_cases h : a = b
-  · subst h; simp
-  · simp [beq_false_of_ne h, h]
-
-private theorem qvec_getD_modify_same {α : Type} (d : α) :
-    ∀ {n : Nat} (v : QVec α n) (i : Nat) (f : α → α), i < n →
-      (v.modify i f).getD d i = f (v.getD d i)
-  | 0, .nil, _, _, hi => absurd hi (Nat.not_lt_zero _)
-  | _ + 1, .cons _ _, 0, _, _ => rfl
-  | _ + 1, .cons _ tl, i + 1, f, hi => qvec_getD_modify_same d tl i f (Nat.lt_of_succ_lt_succ hi)
-
-private theorem qvec_getD_modify_ne {α : Type} (d : α) :
-    ∀ {n : Nat} (v : QVec α n) (i j : Nat) (f : α → α), i ≠ j →
-      (v.modify i f).getD d j = v.getD d j
-  | 0, .nil, _, _, _, _ => rfl
-  | _ + 1, .cons _ _, 0, 0, _, hne => absurd rfl hne
-  | _ + 1, .cons _ _, 0, _ + 1, _, _ => rfl
-  | _ + 1, .cons _ _, _ + 1, 0, _, _ => rfl
-  | _ + 1, .cons _ tl, i + 1, j + 1, f, hne =>
-    qvec_getD_modify_ne d tl i j f (fun h => hne (congrArg Nat.succ h))
-
 /-! ## 1. `AluBranchShift`: Live `shift_involution_spec` & `memResultMux_priority_spec` -/
 
 /-- **Live RV32I 2-Stage Shifter Composition (`shift_involution_spec`):**

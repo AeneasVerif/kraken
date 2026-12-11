@@ -19,172 +19,10 @@ set_option autoImplicit false
 namespace LeanQbe.T.Frontend.MiniRustSpec
 
 open Specr MiniRust
-open LeanQbe.T (Tup Sym)
 
 public section
 
 /-! ## 1. Scalar Expression Simulation Under `RunLangWp` -/
-
-private theorem evalBinOpLang_int_sim (env : GlobalEnv (BasicMem X86_64))
-    (iop : IntBinOp) (it1 : IntType) (l r : Int)
-    (hsz : it1.size.raw = 1 ∨ it1.size.raw = 2 ∨ it1.size.raw = 4 ∨ it1.size.raw = 8)
-    (halw : coreIntBinOpAllowed iop it1 = true) :
-    (∃ res, evalPureIntBinOp iop it1 l r = some res ∧
-      it1.canRepresent res = true ∧
-      (env.evalBinOpLang (.Int iop) (.Int l, .Int it1) (.Int r, .Int it1)).run =
-        .ret (.ok (.Int res, .Int it1))) ∨
-    (∃ msg,
-      (env.evalBinOpLang (.Int iop) (.Int l, .Int it1) (.Int r, .Int it1)).run =
-        .ret (.error (.Ub msg))) := by
-  cases iop <;> dsimp only [coreIntBinOpAllowed] at halw <;> try (cases halw; done)
-  · exact Or.inl ⟨it1.bringInBounds (l + r), rfl,
-      canRepresent_bringInBounds it1 (l + r) hsz, rfl⟩
-  · by_cases hc : it1.canRepresent (l + r) = true
-    · refine Or.inl ⟨l + r, by dsimp only [evalPureIntBinOp]; rw [hc]; simp only [↓reduceIte],
-        hc, ?_⟩
-      unfold GlobalEnv.evalBinOpLang GlobalEnv.evalIntBinOp
-      simp only [hc, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-      change ITree.ret
-        (Except.ok (Value.Int (it1.bringInBounds (l + r)), MiniRust.Ty.Int it1)) = _
-      rw [bringInBounds_of_canRepresent hc]
-    · have hcf : it1.canRepresent (l + r) = false := Bool.not_eq_true _ ▸ hc
-      refine Or.inr ⟨"overflow in unchecked add", ?_⟩
-      unfold GlobalEnv.evalBinOpLang GlobalEnv.evalIntBinOp
-      simp only [hcf, Bool.not_false, ↓reduceIte]; rfl
-  · exact Or.inl ⟨it1.bringInBounds (l - r), rfl,
-      canRepresent_bringInBounds it1 (l - r) hsz, rfl⟩
-  · by_cases hc : it1.canRepresent (l - r) = true
-    · refine Or.inl ⟨l - r, by dsimp only [evalPureIntBinOp]; rw [hc]; simp only [↓reduceIte],
-        hc, ?_⟩
-      unfold GlobalEnv.evalBinOpLang GlobalEnv.evalIntBinOp
-      simp only [hc, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-      change ITree.ret
-        (Except.ok (Value.Int (it1.bringInBounds (l - r)), MiniRust.Ty.Int it1)) = _
-      rw [bringInBounds_of_canRepresent hc]
-    · have hcf : it1.canRepresent (l - r) = false := Bool.not_eq_true _ ▸ hc
-      refine Or.inr ⟨"overflow in unchecked sub", ?_⟩
-      unfold GlobalEnv.evalBinOpLang GlobalEnv.evalIntBinOp
-      simp only [hcf, Bool.not_false, ↓reduceIte]; rfl
-  · exact Or.inl ⟨it1.bringInBounds (l * r), rfl,
-      canRepresent_bringInBounds it1 (l * r) hsz, rfl⟩
-  · by_cases hc : it1.canRepresent (l * r) = true
-    · refine Or.inl ⟨l * r, by dsimp only [evalPureIntBinOp]; rw [hc]; simp only [↓reduceIte],
-        hc, ?_⟩
-      unfold GlobalEnv.evalBinOpLang GlobalEnv.evalIntBinOp
-      simp only [hc, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-      change ITree.ret
-        (Except.ok (Value.Int (it1.bringInBounds (l * r)), MiniRust.Ty.Int it1)) = _
-      rw [bringInBounds_of_canRepresent hc]
-    · have hcf : it1.canRepresent (l * r) = false := Bool.not_eq_true _ ▸ hc
-      refine Or.inr ⟨"overflow in unchecked mul", ?_⟩
-      unfold GlobalEnv.evalBinOpLang GlobalEnv.evalIntBinOp
-      simp only [hcf, Bool.not_false, ↓reduceIte]; rfl
-  · by_cases hr0 : (r == 0) = true
-    · refine Or.inr ⟨"division by zero", ?_⟩
-      unfold GlobalEnv.evalBinOpLang GlobalEnv.evalIntBinOp
-      simp only [hr0, ↓reduceIte]; rfl
-    · have hr0f : (r == 0) = false := Bool.not_eq_true _ ▸ hr0
-      by_cases hc : it1.canRepresent (SpecInt.tdiv l r) = true
-      · refine Or.inl ⟨SpecInt.tdiv l r, ?_, hc, ?_⟩
-        · dsimp only [evalPureIntBinOp]; rw [hr0f, hc]; simp only [Bool.false_eq_true, ↓reduceIte]
-        · unfold GlobalEnv.evalBinOpLang GlobalEnv.evalIntBinOp
-          simp only [hr0f, hc, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-          change ITree.ret (Except.ok
-            (Value.Int (it1.bringInBounds (SpecInt.tdiv l r)), MiniRust.Ty.Int it1)) = _
-          rw [bringInBounds_of_canRepresent hc]
-      · have hcf : it1.canRepresent (SpecInt.tdiv l r) = false := Bool.not_eq_true _ ▸ hc
-        refine Or.inr ⟨"overflow in division", ?_⟩
-        unfold GlobalEnv.evalBinOpLang GlobalEnv.evalIntBinOp
-        simp only [hr0f, hcf, Bool.not_false, Bool.false_eq_true, ↓reduceIte]; rfl
-  · by_cases hr0 : (r == 0) = true
-    · refine Or.inr ⟨"division by zero", ?_⟩
-      unfold GlobalEnv.evalBinOpLang GlobalEnv.evalIntBinOp
-      simp only [hr0, ↓reduceIte]; rfl
-    · have hr0f : (r == 0) = false := Bool.not_eq_true _ ▸ hr0
-      by_cases hc : it1.canRepresent (SpecInt.tdiv l r) = true
-      · by_cases hm0 : (SpecInt.tmod l r != 0) = true
-        · refine Or.inr ⟨"non-zero remainder in exact division", ?_⟩
-          unfold GlobalEnv.evalBinOpLang GlobalEnv.evalIntBinOp
-          simp only [hr0f, hc, hm0, Bool.not_true, Bool.false_eq_true, ↓reduceIte]; rfl
-        · have hm0f : (SpecInt.tmod l r != 0) = false := Bool.not_eq_true _ ▸ hm0
-          refine Or.inl ⟨SpecInt.tdiv l r, ?_, hc, ?_⟩
-          · dsimp only [evalPureIntBinOp]
-            rw [hr0f, hc, hm0f]
-            simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-          · unfold GlobalEnv.evalBinOpLang GlobalEnv.evalIntBinOp
-            simp only [hr0f, hc, hm0f, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-            change ITree.ret (Except.ok
-              (Value.Int (it1.bringInBounds (SpecInt.tdiv l r)), MiniRust.Ty.Int it1)) = _
-            rw [bringInBounds_of_canRepresent hc]
-      · have hcf : it1.canRepresent (SpecInt.tdiv l r) = false := Bool.not_eq_true _ ▸ hc
-        refine Or.inr ⟨"overflow in division", ?_⟩
-        unfold GlobalEnv.evalBinOpLang GlobalEnv.evalIntBinOp
-        simp only [hr0f, hcf, Bool.not_false, Bool.false_eq_true, ↓reduceIte]; rfl
-  · by_cases hr0 : (r == 0) = true
-    · refine Or.inr ⟨"modulus of remainder is zero", ?_⟩
-      unfold GlobalEnv.evalBinOpLang GlobalEnv.evalIntBinOp
-      simp only [hr0, ↓reduceIte]; rfl
-    · have hr0f : (r == 0) = false := Bool.not_eq_true _ ▸ hr0
-      by_cases hc : it1.canRepresent (SpecInt.tdiv l r) = true
-      · refine Or.inl ⟨it1.bringInBounds (SpecInt.tmod l r), ?_,
-          canRepresent_bringInBounds it1 _ hsz, ?_⟩
-        · dsimp only [evalPureIntBinOp]; rw [hr0f, hc]; simp only [Bool.false_eq_true, ↓reduceIte]
-        · unfold GlobalEnv.evalBinOpLang GlobalEnv.evalIntBinOp
-          simp only [hr0f, hc, Bool.not_true, Bool.false_eq_true, ↓reduceIte]; rfl
-      · have hcf : it1.canRepresent (SpecInt.tdiv l r) = false := Bool.not_eq_true _ ▸ hc
-        refine Or.inr ⟨"overflow in remainder", ?_⟩
-        unfold GlobalEnv.evalBinOpLang GlobalEnv.evalIntBinOp
-        simp only [hr0f, hcf, Bool.not_false, Bool.false_eq_true, ↓reduceIte]; rfl
-
-private theorem evalTransmute_bool_int1 (env : GlobalEnv (BasicMem X86_64))
-    (sg : Signedness) (b : Bool) :
-    let dst1 : IntType := ⟨sg, ⟨1⟩⟩
-    dst1.canRepresent (if b then 1 else 0) = true ∧
-    (env.evalUnOpLang (.Cast (.Transmute (.Int dst1))) (.Bool b, .Bool)).run =
-      .ret (.ok (.Int (if b then 1 else 0), .Int dst1)) := by
-  intro dst1
-  have hrepB : dst1.canRepresent (if b then 1 else 0) = true := by
-    cases sg <;> cases b <;> rfl
-  refine ⟨hrepB, ?_⟩
-  have hlayB : MiniRust.Ty.Bool.layout X86_64 = .ret (.Sized ⟨1⟩ ⟨0⟩) := rfl
-  have hlayD : (MiniRust.Ty.Int dst1).layout X86_64 = .ret (.Sized ⟨1⟩ ⟨0⟩) := by
-    unfold MiniRust.Ty.layout IntType.align
-    have hf : Align.fromBytes (Size.mk 1).bytes = some ⟨0⟩ := by decide
-    dsimp only [dst1]; rw [hf]; rfl
-  have hencB : MiniRust.Ty.Bool.encode X86_64 (Prov := BasicProv) (.Bool b) =
-      .ret [.Init (if b then 1 else 0) none] := by
-    rw [MiniRust.Ty.encode.eq_def]; rfl
-  have hdecD :
-      (@MiniRust.Ty.decode X86_64 inferInstance BasicProv instBEqOfDecidableEq (.Int dst1)
-        [.Init (if b then 1 else 0) none]).run =
-      .ret (some (.Int (if b then 1 else 0))) := by
-    cases sg <;> cases b <;> (rw [MiniRust.Ty.decode.eq_def]; rfl)
-  have hchkD : (env.checkValue (.Int (if b then 1 else 0)) (.Int dst1)).run =
-      .ret (.ok ()) := by
-    rw [GlobalEnv.checkValue.eq_def]; dsimp only [ensureElseUb]; rw [hrepB]; rfl
-  have hderD : (env.checkValueDerefLang (.Int (if b then 1 else 0)) (.Int dst1)).run =
-      .ret (.ok ()) := by
-    rw [GlobalEnv.checkValueDerefLang.eq_def]; rfl
-  have htrans : (env.transmuteLang (.Bool b) .Bool (.Int dst1)).run =
-      .ret (.ok (.Int (if b then 1 else 0))) := by
-    unfold GlobalEnv.transmuteLang
-    dsimp only [Memory.T]
-    rw [liftPanic_lang_bind_ret _ hlayB, liftPanic_lang_bind_ret _ hlayD,
-      liftPanic_lang_bind_ret (p := LayoutStrategy.expectSize _ _) _ rfl,
-      liftPanic_lang_bind_ret (p := LayoutStrategy.expectSize _ _) _ rfl,
-      liftPanic_lang_bind_ret (p := assertM (Size.mk 1 == Size.mk 1) _) (a := ()) _ rfl,
-      liftPanic_lang_bind_ret _ hencB, liftPanic_lang_bind_ret _ hdecD]
-    dsimp only
-    rw [liftResult_lang_bind_ok _ hchkD, exceptT_bind_ok _ hderD]
-    rfl
-  unfold GlobalEnv.evalUnOpLang GlobalEnv.evalCastOpLang
-  dsimp only [Memory.T]
-  rw [liftPanic_lang_bind_ret _ hlayB, liftPanic_lang_bind_ret _ hlayD,
-    liftPanic_lang_bind_ret (p := LayoutStrategy.expectSize _ _) _ rfl,
-    liftPanic_lang_bind_ret (p := LayoutStrategy.expectSize _ _) _ rfl]
-  have hne1 : ((Size.mk 1 != Size.mk 1) = false) := rfl
-  simp only [hne1, Bool.false_eq_true, ↓reduceIte]
-  rw [exceptT_bind_ok _ htrans]; rfl
 
 private theorem runLangWp_evalPlaceLocal
     {pf : ParsedFn} {retSz : Size} {retAl : Align}
@@ -375,7 +213,7 @@ private theorem runLangWp_evalBinOpLang
       ∃ tv shared' pool',
         regEvalVal pf.fn stR.locals e = some tv ∧
         tv.ty = ty ∧
-        ExprValWf ty tv.val ∧
+        ScalarExprValWf ty tv.val ∧
         shared'.mem.memory = shared.mem.memory ∧
         shared'.mem.active_accesses = [] ∧
         PoolSingle pool' ∧
@@ -399,7 +237,7 @@ private theorem runLangWp_evalBinOpLang
     ∃ tv shared' pool',
       regEvalVal pf.fn stR.locals (.BinOp bop lhs rhs) = some tv ∧
       tv.ty = ty ∧
-      ExprValWf ty tv.val ∧
+      ScalarExprValWf ty tv.val ∧
       shared'.mem.memory = shared.mem.memory ∧
       shared'.mem.active_accesses = [] ∧
       PoolSingle pool' ∧
@@ -439,30 +277,19 @@ private theorem runLangWp_evalBinOpLang
               hpool2, hth2, hwp2⟩ :=
               ih rhs (.Int it2) shared1 pool1 _ hfm1 hact1 hpool1 hth1 hrTy hwp1
             rcases lv with ⟨lval, lty'⟩; rcases rv with ⟨rval, rty'⟩
-            dsimp only at hlvTy hrvTy hwfL hwfR
-            subst hlvTy hrvTy
-            cases lval with
-            | Int l =>
-                cases rval with
-                | Int r =>
-                    have hsz := hwfL.1
-                    have hitSelf : (it2 == it2) = true :=
-                      (intType_beq_iff it2 it2).mpr rfl
-                    rcases evalBinOpLang_int_sim env iop it2 l r hsz hcond.2 with
-                      ⟨res, hpureOp, hrepRes, hlangOp⟩ | ⟨msg, hubOp⟩
-                    · have hwp3 := runLangWp_bind_ok hlangOp hwp2
-                      have hwp4 := runLangWp_bind_ok rfl hwp3
-                      refine ⟨⟨.Int res, .Int it2⟩, shared2, pool2, ?_, rfl,
-                        ⟨hsz, hrepRes⟩, hmem2.trans hmem1, hact2, hpool2, hth2, hwp4⟩
-                      dsimp only [regEvalVal]
-                      rw [hregL, hregR]
-                      dsimp only [Bind.bind, Option.bind]
-                      rw [hitSelf]
-                      simp only [↓reduceIte]
-                      rw [hpureOp]
-                    · exact False.elim (runLangWp_bind_ub hubOp hwp2)
-                | _ => exact False.elim hwfR
-            | _ => exact False.elim hwfL
+            dsimp only at hlvTy hrvTy hwfL hwfR; subst hlvTy hrvTy
+            obtain ⟨l, rfl, hsz, _⟩ := hwfL.int_inv
+            obtain ⟨r, rfl, _, _⟩ := hwfR.int_inv
+            have hitSelf : (it2 == it2) = true := (intType_beq_iff it2 it2).mpr rfl
+            rcases evalBinOpLang_int_sim env iop it2 l r hsz hcond.2 with
+              ⟨res, hpureOp, hrepRes, hlangOp⟩ | ⟨_, _, hubOp⟩
+            · have hwp3 := runLangWp_bind_ok hlangOp hwp2
+              have hwp4 := runLangWp_bind_ok rfl hwp3
+              refine ⟨⟨.Int res, .Int it2⟩, shared2, pool2, ?_, rfl,
+                ScalarExprValWf.of_int hsz hrepRes, hmem2.trans hmem1, hact2, hpool2, hth2, hwp4⟩
+              dsimp only [regEvalVal]; rw [hregL, hregR]; dsimp only [Bind.bind, Option.bind]
+              rw [hitSelf]; simp only [↓reduceIte]; rw [hpureOp]
+            · exact False.elim (runLangWp_bind_ub hubOp hwp2)
   | Rel rop =>
       dsimp only [inferCoreExprTy] at hty
       cases hcmp : (rop == .Cmp) <;> rw [hcmp] at hty
@@ -495,28 +322,16 @@ private theorem runLangWp_evalBinOpLang
                   ih rhs (.Int it2) shared1 pool1 _ hfm1 hact1 hpool1 hth1 hrTy hwp1
                 rcases lv with ⟨lval, lty'⟩; rcases rv with ⟨rval, rty'⟩
                 dsimp only at hlvTy hrvTy hwfL hwfR; subst hlvTy hrvTy
-                cases lval with
-                | Int l =>
-                    cases rval with
-                    | Int r =>
-                        obtain ⟨b, hpureRel, hlangRel⟩ := evalRelOp_compare_int l r hcmp
-                        have hlang : (env.evalBinOpLang (.Rel rop) (.Int l, .Int it2)
-                            (.Int r, .Int it2)).run =
-                            .ret (.ok (.Bool b, .Bool)) := by
-                          unfold GlobalEnv.evalBinOpLang
-                          rw [exceptT_pure_bind]; dsimp only; rw [hlangRel]; rfl
-                        have hwp3 := runLangWp_bind_ok hlang hwp2
-                        have hwp4 := runLangWp_bind_ok rfl hwp3
-                        refine ⟨⟨.Bool b, .Bool⟩, shared2, pool2, ?_, rfl, trivial,
-                          hmem2.trans hmem1, hact2, hpool2, hth2, hwp4⟩
-                        dsimp only [regEvalVal]
-                        rw [hregL, hregR]
-                        dsimp only [Bind.bind, Option.bind]
-                        rw [hit]
-                        simp only [↓reduceIte]
-                        rw [hpureRel]
-                    | _ => exact False.elim hwfR
-                | _ => exact False.elim hwfL
+                obtain ⟨l, rfl, _, _⟩ := hwfL.int_inv
+                obtain ⟨r, rfl, _, _⟩ := hwfR.int_inv
+                obtain ⟨b, hpureRel, hlang⟩ :=
+                  evalBinOpLang_rel_int_eq env it2 (.Int it2) l r hcmp
+                have hwp3 := runLangWp_bind_ok hlang hwp2
+                have hwp4 := runLangWp_bind_ok rfl hwp3
+                refine ⟨⟨.Bool b, .Bool⟩, shared2, pool2, ?_, rfl, ScalarExprValWf.of_bool b,
+                  hmem2.trans hmem1, hact2, hpool2, hth2, hwp4⟩
+                dsimp only [regEvalVal]; rw [hregL, hregR]; dsimp only [Bind.bind, Option.bind]
+                rw [hit]; simp only [↓reduceIte]; rw [hpureRel]
             case Ptr.Ptr pt1 pt2 =>
               dsimp only at hty
               cases hpt : (pt1 == .Raw .None && pt2 == .Raw .None) <;> rw [hpt] at hty
@@ -539,36 +354,18 @@ private theorem runLangWp_evalBinOpLang
                   ih rhs (.Ptr (.Raw .None)) shared1 pool1 _ hfm1 hact1 hpool1 hth1 hrTy hwp1
                 rcases lv with ⟨lval, lty'⟩; rcases rv with ⟨rval, rty'⟩
                 dsimp only at hlvTy hrvTy hwfL hwfR; subst hlvTy hrvTy
-                cases lval with
-                | Ptr lp =>
-                    cases rval with
-                    | Ptr rp =>
-                        obtain ⟨b, hpureRel, hlangRel⟩ :=
-                          evalRelOp_compare_int lp.thin_pointer.addr rp.thin_pointer.addr hcmp
-                        have hcmpPtr : GlobalEnv.comparePtr lp rp =
-                            .ret (compare lp.thin_pointer.addr rp.thin_pointer.addr) := by
-                          unfold GlobalEnv.comparePtr
-                          rw [hwfL.1, hwfR.1]
-                          dsimp only [Pure.pure, ITree.pure, Bind.bind, ITree.bind]
-                          cases compare lp.thin_pointer.addr rp.thin_pointer.addr <;> rfl
-                        have hlang : (env.evalBinOpLang (.Rel rop)
-                            (.Ptr lp, .Ptr (.Raw .None))
-                            (.Ptr rp, .Ptr (.Raw .None))).run =
-                            .ret (.ok (.Bool b, .Bool)) := by
-                          unfold GlobalEnv.evalBinOpLang
-                          rw [liftPanic_lang_bind_ret _ hcmpPtr]; dsimp only; rw [hlangRel]; rfl
-                        have hwp3 := runLangWp_bind_ok hlang hwp2
-                        have hwp4 := runLangWp_bind_ok rfl hwp3
-                        refine ⟨⟨.Bool b, .Bool⟩, shared2, pool2, ?_, rfl, trivial,
-                          hmem2.trans hmem1, hact2, hpool2, hth2, hwp4⟩
-                        dsimp only [regEvalVal]
-                        rw [hregL, hregR]
-                        dsimp only [Bind.bind, Option.bind]
-                        rw [hrawSelf, hwfL.1, hwfR.1]
-                        simp only [Option.isNone_none, Bool.and_self, ↓reduceIte]
-                        rw [hpureRel]
-                    | _ => exact False.elim hwfR
-                | _ => exact False.elim hwfL
+                obtain ⟨_, lp, rfl, hlm, _⟩ := hwfL.ptr_inv
+                obtain ⟨_, rp, rfl, hrm, _⟩ := hwfR.ptr_inv
+                obtain ⟨b, hpureRel, hlang⟩ :=
+                  evalBinOpLang_rel_ptr_eq env (.Raw .None) (.Ptr (.Raw .None)) hcmp hlm hrm
+                have hwp3 := runLangWp_bind_ok hlang hwp2
+                have hwp4 := runLangWp_bind_ok rfl hwp3
+                refine ⟨⟨.Bool b, .Bool⟩, shared2, pool2, ?_, rfl, ScalarExprValWf.of_bool b,
+                  hmem2.trans hmem1, hact2, hpool2, hth2, hwp4⟩
+                dsimp only [regEvalVal]; rw [hregL, hregR]; dsimp only [Bind.bind, Option.bind]
+                rw [hrawSelf, hlm, hrm]
+                simp only [Option.isNone_none, Bool.and_self, ↓reduceIte]
+                rw [hpureRel]
       · cases hty
   | _ => cases hty
 
@@ -600,7 +397,7 @@ private theorem runLangWp_evalValueLang
       ∃ tv shared' pool',
         regEvalVal pf.fn stR.locals e = some tv ∧
         tv.ty = ty ∧
-        ExprValWf ty tv.val ∧
+        ScalarExprValWf ty tv.val ∧
         shared'.mem.memory = shared.mem.memory ∧
         shared'.mem.active_accesses = [] ∧
         PoolSingle pool' ∧
@@ -621,21 +418,12 @@ private theorem runLangWp_evalValueLang
             · cases hty
             · simp only [↓reduceIte, Option.some.injEq] at hty; subst hty
               rw [Bool.and_eq_true] at hcond
-              have hsz : it.size.raw = 1 ∨ it.size.raw = 2 ∨
-                  it.size.raw = 4 ∨ it.size.raw = 8 := by
-                unfold STy.ofTy at hcond
-                split at hcond
-                · exact Or.inl ‹_›
-                · split at hcond
-                  · exact Or.inr (Or.inl ‹_›)
-                  · split at hcond
-                    · exact Or.inr (Or.inr (Or.inl ‹_›))
-                    · split at hcond
-                      · exact Or.inr (Or.inr (Or.inr ‹_›))
-                      · cases hcond.1
+              obtain ⟨_, hs⟩ := Option.isSome_iff_exists.mp hcond.1
+              obtain ⟨hsz, _⟩ := sty_ofTy_int_inv hs
               have heval : (th.evalValueLang env (.Constant (.Int i) (.Int it))).run =
                   .ret (.ok ((.Int i, .Int it), th)) := rfl
-              refine ⟨⟨.Int i, .Int it⟩, shared, pool, ?_, rfl, ⟨hsz, hcond.2⟩,
+              refine ⟨⟨.Int i, .Int it⟩, shared, pool, ?_, rfl,
+                ScalarExprValWf.of_int hsz hcond.2,
                 rfl, hact, hpool, hthreads, runLangWp_bind_ok heval hwp⟩
               dsimp only [regEvalVal]; rw [hcond.2]; simp only [↓reduceIte]
           case Bool.Bool b =>
@@ -643,7 +431,7 @@ private theorem runLangWp_evalValueLang
             injection hty with hty; subst hty
             have heval : (th.evalValueLang env (.Constant (.Bool b) .Bool)).run =
                 .ret (.ok ((.Bool b, .Bool), th)) := rfl
-            exact ⟨⟨.Bool b, .Bool⟩, shared, pool, rfl, rfl, trivial,
+            exact ⟨⟨.Bool b, .Bool⟩, shared, pool, rfl, rfl, ScalarExprValWf.of_bool b,
               rfl, hact, hpool, hthreads, runLangWp_bind_ok heval hwp⟩
           case PointerWithoutProvenance.Ptr addr pt =>
             dsimp only [inferCoreExprTy] at hty
@@ -659,7 +447,7 @@ private theorem runLangWp_evalValueLang
                   (.Constant (.PointerWithoutProvenance addr) (.Ptr (.Raw .None)))).run =
                   .ret (.ok ((.Ptr ⟨⟨addr, none⟩, none⟩, .Ptr (.Raw .None)), th)) := rfl
               refine ⟨⟨.Ptr ⟨⟨addr, none⟩, none⟩, .Ptr (.Raw .None)⟩, shared, pool,
-                ?_, rfl, ⟨rfl, hcond.2⟩, rfl, hact, hpool, hthreads,
+                ?_, rfl, ScalarExprValWf.of_ptr rfl hcond.2, rfl, hact, hpool, hthreads,
                 runLangWp_bind_ok heval hwp⟩
               dsimp only [regEvalVal]; rw [hrawSelf, hcond.2]; rfl
       | Tuple es tty =>
@@ -670,11 +458,12 @@ private theorem runLangWp_evalValueLang
               cases hu : (tty == MiniRust.unitTy) <;> rw [hu] at hty
               · cases hty
               · simp only [↓reduceIte, Option.some.injEq] at hty; subst hty
-                have huEq := ty_beq_eq_of_scalarRoundTrip scalarRoundTrip_unit hu
+                have huEq := (ty_beq_unit_iff tty).mp hu
                 subst huEq
                 have heval : (th.evalValueLang env (.Tuple [] MiniRust.unitTy)).run =
                     .ret (.ok ((MiniRust.unitValue, MiniRust.unitTy), th)) := rfl
-                refine ⟨⟨MiniRust.unitValue, MiniRust.unitTy⟩, shared, pool, ?_, rfl, rfl,
+                refine ⟨⟨MiniRust.unitValue, MiniRust.unitTy⟩, shared, pool, ?_, rfl,
+                  ScalarExprValWf.of_unit,
                   rfl, hact, hpool, hthreads, runLangWp_bind_ok heval hwp⟩
                 dsimp only [regEvalVal]; rw [hu]; simp only [↓reduceIte]
       | Load pe =>
@@ -693,7 +482,7 @@ private theorem runLangWp_evalValueLang
                   (align_one_isAligned _) hdec hok hwp1
               have hwp3 := runLangWp_bind_ok (a := ((v, ty), th)) rfl hwp2
               refine ⟨⟨v, ty⟩, shared', pool', ?_, rfl,
-                exprValWf_of_scalarValOk hrt hvOk, hmemEq, hact', hpool',
+                ScalarExprValWf.of_scalarValOk hrt hvOk, hmemEq, hact', hpool',
                 hthEq.trans hthreads, hwp3⟩
               dsimp only [regEvalVal]; rw [hty, hrNm]; rfl
           | _ => cases hty
@@ -715,30 +504,16 @@ private theorem runLangWp_evalValueLang
                       hpool1, hth1, hwp1⟩ :=
                       ih arg (.Int it) shared pool _ hfm hact hpool hthreads hargTy hwp
                     rcases tv with ⟨aval, aty'⟩
-                    dsimp only at htvTy hwfArg
-                    subst htvTy
-                    cases aval with
-                    | Int v =>
-                        have hsz := hwfArg.1
-                        have hrepNeg := canRepresent_bringInBounds it (-v) hsz
-                        have hunop : (env.evalUnOpLang (.Int .Neg) (.Int v, .Int it)).run =
-                            .ret (.ok (.Int (it.bringInBounds (-v)), .Int it)) := by
-                          unfold GlobalEnv.evalUnOpLang
-                          have hc : (env.checkValue (.Int (it.bringInBounds (-v)))
-                              (.Int it)).run = .ret (.ok ()) := by
-                            rw [GlobalEnv.checkValue.eq_def]
-                            dsimp only [ensureElseUb]
-                            rw [hrepNeg]; rfl
-                          rw [liftResult_lang_bind_ok (r := GlobalEnv.evalIntUnOp .Neg v it) _ rfl,
-                            liftPanic_lang_bind_ret _ (resultPanicM_unwrapM_ok hc)]
-                          rfl
-                        rw [bind_assoc] at hwp1
-                        have hwp2 := runLangWp_bind_ok hunop hwp1
-                        have hwp3 := runLangWp_bind_ok rfl hwp2
-                        refine ⟨⟨.Int (it.bringInBounds (-v)), .Int it⟩, shared1, pool1,
-                          ?_, rfl, ⟨hsz, hrepNeg⟩, hmem1, hact1, hpool1, hth1, hwp3⟩
-                        dsimp only [regEvalVal]; rw [hregArg]; rfl
-                    | _ => exact False.elim hwfArg
+                    dsimp only at htvTy hwfArg; subst htvTy
+                    obtain ⟨v, rfl, hsz, _⟩ := hwfArg.int_inv
+                    obtain ⟨hrepNeg, hunop⟩ := evalUnOpLang_intNeg_eq env v hsz
+                    rw [bind_assoc] at hwp1
+                    have hwp2 := runLangWp_bind_ok hunop hwp1
+                    have hwp3 := runLangWp_bind_ok rfl hwp2
+                    refine ⟨⟨.Int (it.bringInBounds (-v)), .Int it⟩, shared1, pool1,
+                      ?_, rfl, ScalarExprValWf.of_int hsz hrepNeg,
+                      hmem1, hact1, hpool1, hth1, hwp3⟩
+                    dsimp only [regEvalVal]; rw [hregArg]; rfl
               | _ => cases hty
           | Cast cop =>
               cases cop with
@@ -759,22 +534,18 @@ private theorem runLangWp_evalValueLang
                             hpool1, hth1, hwp1⟩ :=
                             ih arg .Bool shared pool _ hfm hact hpool hthreads hargTy hwp
                           rcases tv with ⟨aval, aty'⟩
-                          dsimp only at htvTy hwfArg
-                          subst htvTy
-                          cases aval with
-                          | Bool b =>
-                              rcases dst with ⟨sg, ⟨szRaw⟩⟩
-                              have hszEq : szRaw = 1 := beq_iff_eq.mp hsz1
-                              subst hszEq
-                              obtain ⟨hrepB, hcast⟩ := evalTransmute_bool_int1 env sg b
-                              rw [bind_assoc] at hwp1
-                              have hwp2 := runLangWp_bind_ok hcast hwp1
-                              have hwp3 := runLangWp_bind_ok rfl hwp2
-                              refine ⟨⟨.Int (if b then 1 else 0), .Int ⟨sg, ⟨1⟩⟩⟩,
-                                shared1, pool1, ?_, rfl, ⟨Or.inl rfl, hrepB⟩,
-                                hmem1, hact1, hpool1, hth1, hwp3⟩
-                              dsimp only [regEvalVal]; rw [hregArg]; rfl
-                          | _ => exact False.elim hwfArg
+                          dsimp only at htvTy hwfArg; subst htvTy
+                          obtain ⟨b, rfl⟩ := hwfArg.bool_inv
+                          have hszEq : dst.size.raw = 1 := beq_iff_eq.mp hsz1
+                          obtain ⟨hrepB, hcast⟩ := evalUnOpLang_transmute_bool_1byte env b dst hszEq
+                          rw [bind_assoc] at hwp1
+                          have hwp2 := runLangWp_bind_ok hcast hwp1
+                          have hwp3 := runLangWp_bind_ok rfl hwp2
+                          refine ⟨⟨.Int (if b then 1 else 0), .Int dst⟩,
+                            shared1, pool1, ?_, rfl, ScalarExprValWf.of_int (Or.inl hszEq) hrepB,
+                            hmem1, hact1, hpool1, hth1, hwp3⟩
+                          dsimp only [regEvalVal]; rw [hregArg]
+                          dsimp only [Bind.bind, Option.bind]; rw [hsz1]; rfl
                   | _ => cases hty
               | _ => cases hty
           | _ => cases hty
@@ -937,18 +708,11 @@ private theorem runLangWp_teardownLocalsLang
   have hkeysTy : ∀ loc ∈ fr.locals.keys, ∃ ty, pf.fn.locals.get loc = some ty := by
     intro loc hmem
     unfold SpecMap.keys at hmem
-    obtain ⟨pair, hpair, rfl⟩ := List.mem_map.mp hmem
-    have hcNotNone : fr.locals.get pair.1 ≠ none := by
-      intro hnone
-      unfold SpecMap.get at hnone
-      split at hnone
-      · cases hnone
-      · rename_i hfind
-        have := (List.find?_eq_none.mp hfind) pair hpair
-        exact this (beq_iff_eq.mpr ((localName_compare_eq_iff pair.1 pair.1).mpr rfl))
-    have hmPair := frameMemSim_map hfm pair.1
-    cases hrP : rLocs.get pair.1 <;> rw [hrP] at hmPair
-    · exact False.elim (hcNotNone hmPair)
+    obtain ⟨⟨nm, ptr⟩, hpair, rfl⟩ := List.mem_map.mp hmem
+    have hget := specMap_get_of_mem_entries hfm.1 hpair
+    have hmPair := frameMemSim_map hfm nm
+    cases hrP : rLocs.get nm <;> rw [hrP] at hmPair
+    · rw [hmPair] at hget; cases hget
     · obtain ⟨ty, _, _, _, _, _, _, hty, _⟩ := hmPair
       exact ⟨ty, hty⟩
   unfold StackFrame.teardownLocalsLang at hwp
@@ -1013,29 +777,6 @@ private theorem frameMemSim_congr_rLocs {pf : ParsedFn} {retSz : Size} {retAl : 
 
 /-! ## 3. Single-Step Statement & Terminator Simulation (`ActiveBoundarySim` → `RegSafeExec`) -/
 
-private theorem mutateCurFrame_two_lang {O : Type}
-    (c0 c1 : StackFrame (BasicMem X86_64))
-    (g : StackFrame (BasicMem X86_64) →
-      LangStepM (BasicMem X86_64) (O × StackFrame (BasicMem X86_64))) :
-    (({ stack := [c0, c1], state := .Enabled, unwind_payloads := [] } :
-        Thread (BasicMem X86_64)).mutateCurFrame g).run =
-    (g c1 >>= fun (out, c1') =>
-      pure (out, { stack := [c0, c1'], state := .Enabled, unwind_payloads := [] })).run := by
-  unfold Thread.mutateCurFrame SpecList.mutateAtM
-  have hidx : SpecList.indexAtM [c0, c1] (SpecList.len [c0, c1] - 1) = .ret c1 := rfl
-  simp only [List.isEmpty, Bool.false_eq_true, ↓reduceIte]
-  rw [exceptT_bind_run, liftPanic_lang_bind_ret _ hidx]
-  dsimp only [SpecList.len, List.length]
-  have hset : ∀ x : StackFrame (BasicMem X86_64),
-      [c0, c1].set (Int.ofNat 2 - 1).toNat x = [c0, x] := fun _ => rfl
-  simp only [hset]
-  exact congrArg ExceptT.run (bind_assoc (g c1)
-    (fun x : O × StackFrame (BasicMem X86_64) =>
-      (pure (x.1, [c0, x.2]) : LangStepM (BasicMem X86_64) _))
-    (fun y : O × List (StackFrame (BasicMem X86_64)) =>
-      (pure (y.1, ({ stack := y.2, state := .Enabled, unwind_payloads := [] } :
-        Thread (BasicMem X86_64))) : LangStepM (BasicMem X86_64) _)))
-
 private theorem commitStepOutcome_inl_single {env : GlobalEnv (BasicMem X86_64)}
     {th1 : Thread (BasicMem X86_64)} {sh1 : SharedMem (BasicMem X86_64)}
     {pool1 : SchedulerPool (BasicMem X86_64)} (hpool1 : PoolSingle pool1) :
@@ -1091,9 +832,6 @@ private theorem runLangWp_mutateCurFrame_step
             Thread (BasicMem X86_64)).mutateCurFrame (m := PanicM) fun fr =>
             pure ((), { fr with next_stmt := fr.next_stmt + 1 })
         return self2).run := by
-    have hmEq := mutateCurFrame_two_lang c0 calleeFr (fun frame => do
-      let frame' ← stepFr frame
-      return ((), frame'))
     have hmExt :
         (({ stack := [c0, calleeFr], state := .Enabled, unwind_payloads := [] } :
             Thread (BasicMem X86_64)).mutateCurFrame fun frame => do
@@ -1101,9 +839,11 @@ private theorem runLangWp_mutateCurFrame_step
           return ((), frame')) =
         ((do
           let frame' ← stepFr calleeFr
-          return ((), frame')) >>= fun (out, c1') =>
-          pure (out, { stack := [c0, c1'], state := .Enabled, unwind_payloads := [] })) :=
-      hmEq
+          return ((), frame')) >>= fun res =>
+          pure (res.1, { stack := [c0, res.2], state := .Enabled, unwind_payloads := [] })) :=
+      thread_mutateCurFrame_two_lang c0 calleeFr .Enabled [] (fun frame => do
+        let frame' ← stepFr frame
+        return ((), frame'))
     rw [hmExt]
     simp only [bind_assoc, pure_bind]
   rw [hrunEq] at hwp
@@ -1253,9 +993,9 @@ private theorem boundaryStep_stmt_assign
     · cases hwf
     · rename_i rhsTy
       have hrt := hpure.2.2.2.2.2 nm ty0 hty
-      have htyEq := ty_beq_eq_of_scalarRoundTrip hrt hwf
+      have htyEq := ty_beq_right_eq_of_scalarRoundTrip hrt hwf
       subst htyEq
-      have ⟨_, sz0, _, hlay?, _, _, _, _, hbeqSelf, _⟩ := hrt
+      have ⟨_, sz0, _, hlay?, _⟩ := hrt
       dsimp only [Thread.evalStatementLang] at hwp
       simp only [bind_assoc] at hwp
       obtain ⟨_, _, k, hk, hrNm, hcGet, haddr, hlive, hlen, _, _, hwp1⟩ :=
@@ -1264,7 +1004,7 @@ private theorem boundaryStep_stmt_assign
         hpool1, _, hwp2⟩ :=
         runLangWp_evalValueLang hpure hfn 32 rhs rhsTy shared0 pool0 _
           hfm hact0 hpool0 hthreads0 hrhsTy hwp1
-      have hvOk := scalarValOk_of_exprValWf hrt hwfVal
+      have hvOk := hwfVal.to_scalarValOk hrt
       dsimp only [GlobalEnv.placeStoreLang, ThinPointer.widen] at hwp2
       simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hwp2
       have hk1 : k < shared1.mem.memory.allocations.length := by rw [hmem1]; exact hk
@@ -1293,9 +1033,7 @@ private theorem boundaryStep_stmt_assign
         exact frameMemSim_store hk1 hfm1 hty hlay? hcGet1 hbsLen hdecBs
           (fun v' hv' => by injection hv' with he; subst he; exact hvOk)
       have htyNeF : (tv.ty != rhsTy) = false := by
-        rw [htvTy]
-        have heqT := (hbeqSelf rhsTy).mpr rfl
-        unfold bne; rw [heqT]; rfl
+        rw [htvTy]; exact ty_bne_self_of_scalarRoundTrip hrt
       have hinv := (hwp4 hpool2).1
         { stR with stmtIdx := stR.stmtIdx + 1,
                    locals := stR.locals.insertOnly nm (some tv.val) }
@@ -1541,98 +1279,84 @@ private theorem boundaryStep_term_assume
   dsimp only [CoreTermWf] at hwf
   rw [Bool.and_eq_true, Bool.and_eq_true] at hwf
   rcases hwf with ⟨⟨hretU, hnbSome⟩, hcondB⟩
-  cases hrTy : pf.fn.locals.get retLoc <;> rw [hrTy] at hretU
-  · cases hretU
-  · rename_i rTy
-    have hrTyEq : rTy = MiniRust.unitTy :=
-      ty_beq_eq_of_scalarRoundTrip scalarRoundTrip_unit hretU
-    subst hrTyEq
-    have hcondTy : inferCoreExprTy pf.fn 32 condExpr = some .Bool := by
-      cases hc : inferCoreExprTy pf.fn 32 condExpr <;> rw [hc] at hcondB
-      · cases hcondB
-      · rename_i ct
-        have hctEq := ty_beq_eq_of_scalarRoundTrip scalarRoundTrip_bool hcondB
-        subst hctEq; rfl
-    have huLay : MiniRust.unitTy.layout? X86_64 =
-        some (.Sized Size.ZERO Align.ONE) := rfl
-    dsimp only [Thread.evalTerminatorLang] at hwp
-    try simp only [bind_assoc] at hwp
-    obtain ⟨_, idx, k, hk, hrNm, hcGet, haddr, hlive, hlen, _, _, hwp1⟩ :=
-      runLangWp_evalPlaceLocal hfn hfm hrTy huLay hwp
-    dsimp only [SpecList.mapStateM] at hwp1
-    simp only [bind_assoc, pure_bind] at hwp1
-    obtain ⟨tv, shared1, pool1, hregCond, htvTy, hwfVal, hmem1, hact1,
-      hpool1, _, hwp2⟩ :=
-      runLangWp_evalValueLang hpure hfn 32 condExpr .Bool shared0 pool0 _
-        hfm hact0 hpool0 hthreads0 hcondTy hwp1
-    rcases tv with ⟨cval, cty'⟩
-    dsimp only at htvTy hwfVal; subst htvTy
-    cases cval with
-    | Bool b =>
-        dsimp only [Thread.evalIntrinsicLang, GlobalEnv.evalSharedIntrinsicLang] at hwp2
-        simp only [bind_assoc] at hwp2
-        have hlen1Ne : (SpecList.len [((Value.Bool b : Value BasicProv),
-            Ty.Bool)] != 1) = false := rfl
-        have huNe : (MiniRust.unitTy != MiniRust.unitTy) = false := by
-          have ⟨_, _, _, _, _, _, _, _, hiff, _⟩ := scalarRoundTrip_unit
-          have h1 := (hiff MiniRust.unitTy).mpr rfl
-          unfold bne; rw [h1]; rfl
-        rw [hlen1Ne] at hwp2
-        simp only [Bool.false_eq_true, ↓reduceIte, pure_bind, bind_assoc] at hwp2
-        have hwp3 := runLangWp_liftPanic_ret
-          (a := (Value.Bool b, MiniRust.Ty.Bool)) rfl hwp2
-        dsimp only at hwp3
-        rw [huNe] at hwp3
-        simp only [Bool.false_eq_true, ↓reduceIte] at hwp3
-        cases b with
-        | false =>
-            exact False.elim (runLangWp_bind_ub rfl hwp3)
-        | true =>
-            dsimp only [GlobalEnv.placeStoreLang, ThinPointer.widen] at hwp3
-            simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, pure_bind] at hwp3
-            have hk1 : k < shared1.mem.memory.allocations.length := by
-              rw [hmem1]; exact hk
-            have hlive1 : (shared1.mem.memory.allocations[k]'hk1).live = true := by
-              simp only [hmem1, hlive]
-            have hlen1 :
-                (shared1.mem.memory.allocations[k]'hk1).data.length = Size.ZERO.raw := by
-              simp only [hmem1, hlen]
-            obtain ⟨bsU, shared2, pool2, hbsULen, hdecBsU, hmem2, hact2, hpool2, _, hwp4⟩ :=
-              runLangWp_typedStore_slot scalarRoundTrip_unit huLay (v := MiniRust.unitValue) rfl
-                hact1 hpool1 hk1 (by simp only [hmem1, haddr]) hlive1 hlen1
-                (align_one_isAligned _) hwp3
-            let thJmp : Thread (BasicMem X86_64) :=
-              { stack := [callerDummyFrame pf.fn.calling_convention,
-                          calleeFr.jumpToBlock nb],
-                state := .Enabled, unwind_payloads := [] }
-            have hjmp : (liftM (th.jumpToBlock nb) :
-                LangStepM (BasicMem X86_64) _).run = .ret (.ok thJmp) := rfl
-            unfold RunLangWp at hwp4
-            rw [hjmp] at hwp4
-            have hfm1 : FrameMemSim pf retSz retAl calleeFr.locals
-                stR.locals shared1.mem.memory := by rw [hmem1]; exact hfm
-            have hcGet1 : calleeFr.locals.get retLoc =
-                some ⟨(shared1.mem.memory.allocations[k]'hk1).addr,
-                  some (⟨Int.ofNat k⟩, ())⟩ := by
-              rw [hcGet]; simp only [hmem1, haddr]
-            have hfm2 : FrameMemSim pf retSz retAl calleeFr.locals
-                (stR.locals.insertOnly retLoc (some MiniRust.unitValue))
-                shared2.mem.memory := by
-              rw [hmem2]
-              exact frameMemSim_store hk1 hfm1 hrTy huLay hcGet1
-                hbsULen hdecBsU
-                (fun v' hv' => by injection hv' with he; subst he; rfl)
-            have hck : stR.locals.containsKey retLoc = true := by
-              unfold SpecMap.containsKey; rw [hrNm]; rfl
-            dsimp only [regStepTerm]
-            rw [hrTy, hck, hnbSome, hretU]
-            simp only [Bool.and_self, ↓reduceIte]
-            rw [hregCond]
-            dsimp only
-            apply (hwp4 hpool2).1
-            obtain ⟨hct, hcp⟩ := commitStepOutcome_inl_single hpool2
-            exact ⟨calleeFr.jumpToBlock nb, hct, hcp, hact2, hfn, hpop, rfl, rfl, hex, hfm2⟩
-    | _ => exact False.elim hwfVal
+  have hrTy : pf.fn.locals.get retLoc = some MiniRust.unitTy := opt_ty_beq_some_unit hretU
+  have hcondTy : inferCoreExprTy pf.fn 32 condExpr = some .Bool := opt_ty_beq_some_bool hcondB
+  have huLay : MiniRust.unitTy.layout? X86_64 =
+      some (.Sized Size.ZERO Align.ONE) := rfl
+  dsimp only [Thread.evalTerminatorLang] at hwp
+  try simp only [bind_assoc] at hwp
+  obtain ⟨_, idx, k, hk, hrNm, hcGet, haddr, hlive, hlen, _, _, hwp1⟩ :=
+    runLangWp_evalPlaceLocal hfn hfm hrTy huLay hwp
+  dsimp only [SpecList.mapStateM] at hwp1
+  simp only [bind_assoc, pure_bind] at hwp1
+  obtain ⟨tv, shared1, pool1, hregCond, htvTy, hwfVal, hmem1, hact1,
+    hpool1, _, hwp2⟩ :=
+    runLangWp_evalValueLang hpure hfn 32 condExpr .Bool shared0 pool0 _
+      hfm hact0 hpool0 hthreads0 hcondTy hwp1
+  rcases tv with ⟨cval, cty'⟩
+  dsimp only at htvTy hwfVal; subst htvTy
+  obtain ⟨b, rfl⟩ := hwfVal.bool_inv
+  dsimp only [Thread.evalIntrinsicLang, GlobalEnv.evalSharedIntrinsicLang] at hwp2
+  simp only [bind_assoc] at hwp2
+  have hlen1Ne : (SpecList.len [((Value.Bool b : Value BasicProv),
+      Ty.Bool)] != 1) = false := rfl
+  have huNe : (MiniRust.unitTy != MiniRust.unitTy) = false :=
+    ty_bne_self_of_scalarRoundTrip scalarRoundTrip_unit
+  rw [hlen1Ne] at hwp2
+  simp only [Bool.false_eq_true, ↓reduceIte, pure_bind, bind_assoc] at hwp2
+  have hwp3 := runLangWp_liftPanic_ret
+    (a := (Value.Bool b, MiniRust.Ty.Bool)) rfl hwp2
+  dsimp only at hwp3
+  rw [huNe] at hwp3
+  simp only [Bool.false_eq_true, ↓reduceIte] at hwp3
+  cases b with
+  | false =>
+      exact False.elim (runLangWp_bind_ub rfl hwp3)
+  | true =>
+      dsimp only [GlobalEnv.placeStoreLang, ThinPointer.widen] at hwp3
+      simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, pure_bind] at hwp3
+      have hk1 : k < shared1.mem.memory.allocations.length := by
+        rw [hmem1]; exact hk
+      have hlive1 : (shared1.mem.memory.allocations[k]'hk1).live = true := by
+        simp only [hmem1, hlive]
+      have hlen1 :
+          (shared1.mem.memory.allocations[k]'hk1).data.length = Size.ZERO.raw := by
+        simp only [hmem1, hlen]
+      obtain ⟨bsU, shared2, pool2, hbsULen, hdecBsU, hmem2, hact2, hpool2, _, hwp4⟩ :=
+        runLangWp_typedStore_slot scalarRoundTrip_unit huLay (v := MiniRust.unitValue) rfl
+          hact1 hpool1 hk1 (by simp only [hmem1, haddr]) hlive1 hlen1
+          (align_one_isAligned _) hwp3
+      let thJmp : Thread (BasicMem X86_64) :=
+        { stack := [callerDummyFrame pf.fn.calling_convention,
+                    calleeFr.jumpToBlock nb],
+          state := .Enabled, unwind_payloads := [] }
+      have hjmp : (liftM (th.jumpToBlock nb) :
+          LangStepM (BasicMem X86_64) _).run = .ret (.ok thJmp) := rfl
+      unfold RunLangWp at hwp4
+      rw [hjmp] at hwp4
+      have hfm1 : FrameMemSim pf retSz retAl calleeFr.locals
+          stR.locals shared1.mem.memory := by rw [hmem1]; exact hfm
+      have hcGet1 : calleeFr.locals.get retLoc =
+          some ⟨(shared1.mem.memory.allocations[k]'hk1).addr,
+            some (⟨Int.ofNat k⟩, ())⟩ := by
+        rw [hcGet]; simp only [hmem1, haddr]
+      have hfm2 : FrameMemSim pf retSz retAl calleeFr.locals
+          (stR.locals.insertOnly retLoc (some MiniRust.unitValue))
+          shared2.mem.memory := by
+        rw [hmem2]
+        exact frameMemSim_store hk1 hfm1 hrTy huLay hcGet1
+          hbsULen hdecBsU
+          (fun v' hv' => by injection hv' with he; subst he; rfl)
+      have hck : stR.locals.containsKey retLoc = true := by
+        unfold SpecMap.containsKey; rw [hrNm]; rfl
+      dsimp only [regStepTerm]
+      rw [hretU, hck, hnbSome]
+      simp only [Bool.and_self, ↓reduceIte]
+      rw [hregCond]
+      dsimp only
+      apply (hwp4 hpool2).1
+      obtain ⟨hct, hcp⟩ := commitStepOutcome_inl_single hpool2
+      exact ⟨calleeFr.jumpToBlock nb, hct, hcp, hact2, hfn, hpop, rfl, rfl, hex, hfm2⟩
 
 private theorem boundaryStep_term_return
     {pf : ParsedFn} {retTy : Ty} {retSz : Size} {retAl : Align}
@@ -1832,50 +1556,48 @@ private theorem boundaryStep_term
             hfm hact0 hpool0 hthreads0 hvalTy hwp
         rcases tv with ⟨vval, vty'⟩
         dsimp only at htvTy hwfVal; subst htvTy
-        cases vval with
-        | Int i =>
-            let target := (cases.get i).getD fallback
-            have htargetSome : (pf.fn.blocks.get target).isSome = true := by
-              unfold target
-              cases hget : cases.get i with
-              | none => exact hwf.1
-              | some bb =>
-                  unfold SpecMap.get at hget
-                  split at hget
-                  · rename_i k _ hfind
-                    cases hget
-                    have hmem := List.mem_of_find?_eq_some hfind
-                    have hall := (List.all_eq_true.mp hwf.2) _ hmem
-                    rw [Bool.and_eq_true] at hall
-                    exact hall.2
-                  · cases hget
-            dsimp only [regStepTerm]
-            rw [hregVal]
-            dsimp only
-            change (match (if (pf.fn.blocks.get target).isSome = true then
-                RegOutcome.next { stR with bb := target, stmtIdx := 0 } else .ub) with
-              | .next stR' => _ | .call .. => _ | .returned .. => _
-              | .abort _ => _ | .ub => _)
-            rw [htargetSome]
-            simp only [↓reduceIte]
-            let thJmp : Thread (BasicMem X86_64) :=
-              { stack := [callerDummyFrame pf.fn.calling_convention,
-                          calleeFr.jumpToBlock target],
-                state := .Enabled, unwind_payloads := [] }
-            have hjmp : (liftM (th.jumpToBlock target) :
-                LangStepM (BasicMem X86_64) _).run = .ret (.ok thJmp) := rfl
-            unfold RunLangWp at hwp1
-            dsimp only at hwp1
-            change PendingWp _ Amr
-              (expandNonAtomic (liftM (th.jumpToBlock target) :
-                LangStepM (BasicMem X86_64) _).run) shared1 pool1 at hwp1
-            rw [hjmp] at hwp1
-            apply (hwp1 hpool1).1
-            have hfm1 : FrameMemSim pf retSz retAl calleeFr.locals stR.locals
-                shared1.mem.memory := by rw [hmem1]; exact hfm
-            obtain ⟨hct, hcp⟩ := commitStepOutcome_inl_single hpool1
-            exact ⟨calleeFr.jumpToBlock target, hct, hcp, hact1, hfn, hpop, rfl, rfl, hex, hfm1⟩
-        | _ => exact False.elim hwfVal
+        obtain ⟨i, rfl, _, _⟩ := hwfVal.int_inv
+        let target := (cases.get i).getD fallback
+        have htargetSome : (pf.fn.blocks.get target).isSome = true := by
+          unfold target
+          cases hget : cases.get i with
+          | none => exact hwf.1
+          | some bb =>
+              unfold SpecMap.get at hget
+              split at hget
+              · rename_i k _ hfind
+                cases hget
+                have hmem := List.mem_of_find?_eq_some hfind
+                have hall := (List.all_eq_true.mp hwf.2) _ hmem
+                rw [Bool.and_eq_true] at hall
+                exact hall.2
+              · cases hget
+        dsimp only [regStepTerm]
+        rw [hregVal]
+        dsimp only
+        change (match (if (pf.fn.blocks.get target).isSome = true then
+            RegOutcome.next { stR with bb := target, stmtIdx := 0 } else .ub) with
+          | .next stR' => _ | .call .. => _ | .returned .. => _
+          | .abort _ => _ | .ub => _)
+        rw [htargetSome]
+        simp only [↓reduceIte]
+        let thJmp : Thread (BasicMem X86_64) :=
+          { stack := [callerDummyFrame pf.fn.calling_convention,
+                      calleeFr.jumpToBlock target],
+            state := .Enabled, unwind_payloads := [] }
+        have hjmp : (liftM (th.jumpToBlock target) :
+            LangStepM (BasicMem X86_64) _).run = .ret (.ok thJmp) := rfl
+        unfold RunLangWp at hwp1
+        dsimp only at hwp1
+        change PendingWp _ Amr
+          (expandNonAtomic (liftM (th.jumpToBlock target) :
+            LangStepM (BasicMem X86_64) _).run) shared1 pool1 at hwp1
+        rw [hjmp] at hwp1
+        apply (hwp1 hpool1).1
+        have hfm1 : FrameMemSim pf retSz retAl calleeFr.locals stR.locals
+            shared1.mem.memory := by rw [hmem1]; exact hfm
+        obtain ⟨hct, hcp⟩ := commitStepOutcome_inl_single hpool1
+        exact ⟨calleeFr.jumpToBlock target, hct, hcp, hact1, hfn, hpop, rfl, rfl, hex, hfm1⟩
   | Intrinsic iop iargs iret inb =>
       cases iop with
       | Abort =>
@@ -2064,7 +1786,7 @@ private theorem stop_implies_calleeBoundaryInv
   · intro v hretSim
     obtain ⟨_, _, _, hvOk, hdec0⟩ := hretSim
     obtain ⟨rv, bs, hQrv, hencRv, hslotRv⟩ := hretPost
-    have hrvOk := scalarValOk_of_encode_ret hRetRT hencRv
+    have hrvOk := (ScalarExprValWf.of_encode_ret hRetRT hencRv).to_scalarValOk hRetRT
     by_cases hpos : 0 < retSz.raw
     · obtain ⟨h0a, hdecV⟩ := hdec0 hpos
       obtain ⟨_, _, hdataBs⟩ := hslotRv hpos
@@ -2091,40 +1813,28 @@ private theorem stop_implies_calleeBoundaryInv
         rw [hl] at hRetLay
         injection hRetLay with h; injection h with hs _
         subst hs; exact absurd (by decide) hpos
-      · unfold MiniRust.unitTy ScalarValOk at hvOk hrvOk
-        cases v with
-        | Tuple vs =>
-            cases vs with
-            | nil =>
-                cases rv with
-                | Tuple rvs =>
-                    cases rvs with
-                    | nil => exact hQrv
-                    | cons _ _ => exact False.elim hrvOk
-                | _ => exact False.elim hrvOk
-            | cons _ _ => exact False.elim hvOk
-        | _ => exact False.elim hvOk
+      · have hvEq : v = MiniRust.unitValue :=
+          (ScalarExprValWf.of_scalarValOk scalarRoundTrip_unit hvOk).unit_inv
+        have hrvEq : rv = MiniRust.unitValue :=
+          (ScalarExprValWf.of_scalarValOk scalarRoundTrip_unit hrvOk).unit_inv
+        rw [hvEq, ← hrvEq]; exact hQrv
 
 /-- Backwards adequacy from unmodified AeneasBelt `MiniRust.Machine` (`AeneasMachineCallWp`)
 to promoted-local `RegFuncWp` for any `PureLocalScalarFn`. -/
-theorem regFuncWp_of_aeneasCallWp {sym : Sym} {fn : Function} {pf : ParsedFn}
-    (hparse : parseFn sym fn = some pf)
+theorem regFuncWp_of_aeneasCallWp {pf : ParsedFn}
     (hpure : PureLocalScalarFn pf)
     {args : List (Value BasicProv)} {argTys : List Ty}
-    {qArgs : Tup QVal (flatTysList pf.argSTys)}
     {retTy : Ty}
     {Qmr : Value BasicProv → Prop} {Amr : Prop}
     (hretTy : pf.fn.locals.get pf.fn.ret = some retTy)
     (hArgTys : pf.fn.args.mapM (fun nm => pf.fn.locals.get nm) = some argTys)
-    (hArgsRel : ValsRel pf.argSTys args qArgs)
+    (hArgsLen : args.length = argTys.length)
+    (hArgsOk : ∀ (i : Nat) (h1 : i < args.length) (h2 : i < argTys.length),
+      ScalarValOk (argTys[i]'h2) (args[i]'h1))
     (hAeneas : AeneasMachineCallWp pf.fn (args.zip argTys) retTy Qmr Amr) :
     RegFuncWp (FnSpecEnv.empty X86_64) pf.fn args BasicMemory.new
       (fun v _ => Qmr v) (fun _ => Amr) := by
   let ⟨_, _, hAeneasForall⟩ := hAeneas
-  obtain ⟨_, hargIdxs⟩ := parseFn_inv hparse
-  obtain ⟨hArgsLen, hArgTysLen, hArgsWf⟩ :=
-    args_wf_of_valsRel hpure.1 hpure.2.2.2.2.2 pf.fn.args pf.argIdxs argTys args qArgs
-      hargIdxs hArgTys hArgsRel
   have hRetRT := hpure.2.2.2.2.2 pf.fn.ret retTy hretTy
   have ⟨_, retSz, retAl, hRetLay, _, hRetSz8, hRetAl3, _⟩ := hRetRT
   let m0 := mkCallerMachine pf.fn.calling_convention retSz retAl
@@ -2141,7 +1851,7 @@ theorem regFuncWp_of_aeneasCallWp {sym : Sym} {fn : Function} {pf : ParsedFn}
     ⟨16, some (⟨0⟩, ())⟩ 0 retSz retAl rfl rfl rfl rfl hRetLay hal16
     (fun _ => ⟨Nat.zero_lt_succ 0, rfl, rfl, List.length_replicate⟩) hfree0
   obtain ⟨calleeFr, m1, hndCreate, hinitSim⟩ :=
-    ndStepsTo_createFrame hpure hretTy hRetRT hRetLay hArgsLen hArgTysLen hArgsWf
+    ndStepsTo_createFrame hpure hretTy hRetRT hRetLay hArgTys hArgsLen hArgsOk
   have hreach := hndCreate _ Amr hcreateWp
   let BInv := CalleeBoundaryInv pf retTy retSz retAl Qmr Amr
   let mCall : Machine (BasicMem X86_64) :=

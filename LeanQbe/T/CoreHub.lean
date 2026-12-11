@@ -180,7 +180,6 @@ public import LeanQbe.T.Frontend.MiniRustSpec.BasicMemCodec
 public import LeanQbe.T.Frontend.MiniRustSpec.Compile
 public import LeanQbe.T.Frontend.MiniRustSpec.CompileSound
 public import LeanQbe.T.Frontend.MiniRustSpec.CompileSoundMain
-public import LeanQbe.T.Frontend.MiniRustSpec.CompileSoundMem
 public import LeanQbe.T.Frontend.MiniRustSpec.CompileSoundOps
 public import LeanQbe.T.Frontend.MiniRustSpec.CompileSoundThm
 public import LeanQbe.T.Frontend.MiniRustSpec.CompileWf
@@ -188,6 +187,7 @@ public import LeanQbe.T.Frontend.MiniRustSpec.Examples
 public import LeanQbe.T.Frontend.MiniRustSpec.RegToAeneas
 public import LeanQbe.T.Frontend.MiniRustSpec.RegToAeneasBase
 public import LeanQbe.T.Frontend.MiniRustSpec.RegToAeneasStmt
+public import LeanQbe.T.Frontend.MiniRustSpec.ScalarLangKit
 public import LeanQbe.T.Frontend.MiniRustSpec.StepKit
 public import LeanQbe.T.Frontend.MiniRustSpec.Upstream.All
 public import LeanQbe.T.Frontend.MiniRustSpec.Upstream.Lang.EnumWfCheck

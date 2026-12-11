@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Rv32.Examples.CompiledBytesLiteral
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xConcreteWitness
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xEndToEndCore
 
 import LeanQbe.T.Rv32.Examples.SumArray32Spec
@@ -49,11 +50,9 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines
 
 @[expose] public section
 
-/-- RISC-V ILP32 callee-saved register indices `s0..s11` (`x8`, `x9`, `x18`–`x27`). -/
-def bao1xCalleeSavedIdx : List (Fin 32) :=
-  [⟨8, by decide⟩, ⟨9, by decide⟩, ⟨18, by decide⟩, ⟨19, by decide⟩,
-   ⟨20, by decide⟩, ⟨21, by decide⟩, ⟨22, by decide⟩, ⟨23, by decide⟩,
-   ⟨24, by decide⟩, ⟨25, by decide⟩, ⟨26, by decide⟩, ⟨27, by decide⟩]
+/-- RISC-V ILP32 callee-saved register indices `s0..s11` (`x8`, `x9`, `x18`–`x27`), unified with
+`calleeSavedRegs`. -/
+abbrev bao1xCalleeSavedIdx : List (Fin 32) := calleeSavedRegs
 
 end
 
@@ -68,11 +67,11 @@ private def addMul32Padded : ByteArray :=
 
 private theorem addMul32Padded_size : addMul32Padded.size = 84 := rfl
 
-set_option maxHeartbeats 2000000 in
+set_option maxHeartbeats 500000 in
 private theorem addMul32Padded_bareMMode :
     imgAllBareMModeBool addMul32Padded = true := by decide
 
-set_option maxHeartbeats 2000000 in
+set_option maxHeartbeats 500000 in
 private theorem addMul32Padded_fullWord :
     imgAllStoresFullWordBool addMul32Padded = true := by decide
 
@@ -106,9 +105,41 @@ private theorem imgUnusedRegSafeLoop_spec {img : ByteArray} :
     · exact imgUnusedRegSafeLoop_spec h.2 i hlt
     · exact h.1
 
-set_option maxHeartbeats 2000000 in
+private def imgUnusedRegSafeRange (img : ByteArray) (lo : Nat) : Nat → Bool
+  | 0 => true
+  | k + 1 => wordUnusedRegSafeBool (readU32LE img (4 * (lo + k))) && imgUnusedRegSafeRange img lo k
+
+private theorem imgUnusedRegSafeRange_spec {img : ByteArray} :
+    ∀ {lo m : Nat}, imgUnusedRegSafeRange img lo m = true →
+      ∀ i, lo ≤ i → i < lo + m → wordUnusedRegSafeBool (readU32LE img (4 * i)) = true
+  | _, 0, _, _, hlo, hhi => by omega
+  | lo, k + 1, h, i, hlo, hhi => by
+    simp only [imgUnusedRegSafeRange, Bool.and_eq_true] at h
+    rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hhi) with hlt | rfl
+    · exact imgUnusedRegSafeRange_spec h.2 i hlo hlt
+    · exact h.1
+
+private theorem imgUnusedRegSafeLoop_of_forall {img : ByteArray} :
+    ∀ {m : Nat}, (∀ i < m, wordUnusedRegSafeBool (readU32LE img (4 * i)) = true) →
+      imgUnusedRegSafeLoop img m = true
+  | 0, _ => rfl
+  | k + 1, h => by
+    simp only [imgUnusedRegSafeLoop, Bool.and_eq_true]
+    exact ⟨h k (Nat.lt_succ_self k),
+      imgUnusedRegSafeLoop_of_forall (fun i hi => h i (Nat.lt_succ_of_lt hi))⟩
+
+private theorem addMul32Padded_unusedRegSafe_c0 :
+    imgUnusedRegSafeRange addMul32Padded 0 11 = true := by decide
+
+private theorem addMul32Padded_unusedRegSafe_c1 :
+    imgUnusedRegSafeRange addMul32Padded 11 10 = true := by decide
+
 private theorem addMul32Padded_unusedRegSafe :
-    imgUnusedRegSafeLoop addMul32Padded 21 = true := by decide
+    imgUnusedRegSafeLoop addMul32Padded 21 = true := by
+  refine imgUnusedRegSafeLoop_of_forall fun i hi => ?_
+  by_cases hlt : i < 11
+  · exact imgUnusedRegSafeRange_spec addMul32Padded_unusedRegSafe_c0 i (Nat.zero_le _) hlt
+  · exact imgUnusedRegSafeRange_spec addMul32Padded_unusedRegSafe_c1 i (by omega) hi
 
 /-- Pure decidable checker: every word in `[0, 4*n)` is straight-line (`branchCtrl = inc` and
 `predBranched = 0#1`). -/
@@ -139,7 +170,6 @@ private theorem imgPrefixIncLoop_spec {img : ByteArray} :
     · exact imgPrefixIncLoop_spec h.2 i hlt
     · exact ⟨branchCtrl_eq_inc_of_isInc h.1.1, h.1.2⟩
 
-set_option maxHeartbeats 2000000 in
 private theorem addMul32_prefix16_inc : imgPrefixIncLoop addMul32Padded 16 = true := by decide
 
 private theorem addMul32_word60_eq : readU32LE addMul32Padded 60 = 0x02010113#32 := by decide

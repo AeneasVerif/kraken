@@ -42,7 +42,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.BusModel
 import LeanQbe.T.Examples.Quartz.Elab.Notation
 meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 
-@[expose] public section
+public section
 
 /-!
 # Baochip-1x Pipeline Hardware Invariant, Cache-Memory Coherence & Stage Preservation
@@ -71,12 +71,6 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants Rv32IsaSpec CoreInv CoreB
   CoreInvConcrete CoreInvPreservation CoreRefinesStep
 
 /-! ## 0. Local BitVec & Extraction Helpers -/
-
-theorem bv1_and_eq_one_iff (a b : BitVec 1) : (a &&& b) = 1#1 ↔ a = 1#1 ∧ b = 1#1 := by
-  rcases bv1_cases a with rfl | rfl <;> rcases bv1_cases b with rfl | rfl <;> decide
-
-theorem bv1_not_eq_one_iff (a : BitVec 1) : BitVec.ofBool (a == 0#1) = 1#1 ↔ a = 0#1 := by
-  rcases bv1_cases a with rfl | rfl <;> decide
 
 private theorem bv_getLsbD_ge {w : Nat} (x : BitVec w) (i : Nat) (h : w ≤ i) :
     x.getLsbD i = false := by
@@ -120,7 +114,7 @@ private theorem bv32_reconstruct_halves (x : BitVec 32) :
 
 /-- Quiescent Wave-1 debug Moore output (`cpuCtrl = 0`, `injectFsm = idle`, `stepInhibit = 0`),
 discharged directly from `DebugSpecs.DebugAclkIdle`. -/
-def DebugMooreQuiescent (m : Debug.DebugAclkMooreOut.interp) : Prop :=
+@[expose] def DebugMooreQuiescent (m : Debug.DebugAclkMooreOut.interp) : Prop :=
   qget(m.cpuCtrl) = debugCoreCtrlZero ∧
   qget(m.inject.injectFsm) = Debug.InjectFsm.idle.toQ ∧
   qget(m.inject.stepInhibit) = 0#1
@@ -311,7 +305,7 @@ structure Bao1xCleanVexEntry (img : ByteArray) (baseAddr : BitVec 32)
     qget(s.1 .jtagTckPos.flowCcSrc.target) = qget(s.1 .debugAclk.jtagAclk.flowCcDst.buf0)
 
 /-- Idle predicate for `CramAxiSoc`'s `AxiFabric` crossbar (`754` FF) and `M0`/`M1` adapters. -/
-def CramAxiSocFabricIdle (soc : CramAxiSocState.interp) : Prop :=
+@[expose] def CramAxiSocFabricIdle (soc : CramAxiSocState.interp) : Prop :=
   let _rd := qget(soc.crossbar.rd); let _wr := qget(soc.crossbar.wr)
   let _ad0 := qget(soc.adapter0); let _ad1 := qget(soc.adapter1)
   (qget(_rd.addr.ctrl.state) = 0#1 ∧ qget(_rd.addr.ctrl.sAready) = 0#1 ∧
@@ -349,7 +343,7 @@ structure Bao1xCleanChipEntry (img : ByteArray) (baseAddr : BitVec 32)
 /-! ## 2. Ghost-Queue Pipeline Architecture & Stage-Trace Correspondence -/
 
 /-- Architectural register write updating `rd` with `val` while preserving `x0 = 0#32`. -/
-def regFileWrite (regs : Fin 32 → BitVec 32) (rd : Fin 32) (val : BitVec 32) :
+@[expose] def regFileWrite (regs : Fin 32 → BitVec 32) (rd : Fin 32) (val : BitVec 32) :
     Fin 32 → BitVec 32 :=
   fun r => if r = rd ∧ rd.val ≠ 0 then val else regs r
 
@@ -359,7 +353,7 @@ theorem regFileWrite_x0 (regs : Fin 32 → BitVec 32) (val : BitVec 32) :
 
 /-- Pure Kraken-free bare-M-mode non-trapping 32-bit RV32IM instruction predicate on live
 `DecodeSpecs.rv32DecodeEval`. -/
-def IsBareMModeRv32imInst (inst : BitVec 32) : Prop :=
+@[expose] def IsBareMModeRv32imInst (inst : BitVec 32) : Prop :=
   let d := Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)
   let c := d.ctrl
   inst.extractLsb' 0 2 = 3#2 ∧ d.legal = 1#1 ∧ c.isCsr = 0#1 ∧ c.isAes = 0#1 ∧
@@ -367,7 +361,7 @@ def IsBareMModeRv32imInst (inst : BitVec 32) : Prop :=
   c.isSfenceVma2 = 0#1 ∧ c.envCtrl = .none ∧ DecodeSpecs.isFenceI inst = 0#1
 
 /-- BTFN Decode-stage speculative next-PC prediction matching `Core.stepCpuAclk`. -/
-def btfnPredNextPc (pc inst : BitVec 32) : BitVec 32 :=
+@[expose] def btfnPredNextPc (pc inst : BitVec 32) : BitVec 32 :=
   let c := (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl
   let instHi := inst.extractLsb' 7 25
   if c.predBranched = 1#1 then
@@ -383,7 +377,8 @@ Relates `(pc, inst, regs, mem)` to `(rd, wbData, nextPc, mem')` purely in terms 
 Quartz datapath (`rv32DecodeEval`, `srcPluginFn`, `intAluFn`, `branchUnitFn`, `shiftStage1Fn`/`2`
 via `memResultMuxFn`, `mul3StageEval`, `divRun`, `lsuIsMisalignedMod`, `lsuLoadFormatMod`,
 `lsuStoreAlignMod`, `lsuByteMaskMod`) — ZERO `Kraken` imports! -/
-def InstExecMatchesDatapath (pc inst : BitVec 32) (regs : Fin 32 → BitVec 32) (mem : PhysMem)
+@[expose] def InstExecMatchesDatapath (pc inst : BitVec 32)
+    (regs : Fin 32 → BitVec 32) (mem : PhysMem)
     (rd : Fin 32) (wbData nextPc : BitVec 32) (mem' : PhysMem) : Prop :=
   IsBareMModeRv32imInst inst ∧
   let c      := (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl
@@ -442,17 +437,17 @@ structure StageGhostEntry where
   storeData : BitVec 32
   deriving DecidableEq, Repr
 
-def StageGhostEntry.decoded (e : StageGhostEntry) : Decode.Rv32DecodedRec :=
+@[expose] def StageGhostEntry.decoded (e : StageGhostEntry) : Decode.Rv32DecodedRec :=
   Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval e.inst)
-def StageGhostEntry.ctrl (e : StageGhostEntry) : Decode.DecodedCtrlRec := e.decoded.ctrl
-def StageGhostEntry.rd (e : StageGhostEntry) : Fin 32 :=
+@[expose] def StageGhostEntry.ctrl (e : StageGhostEntry) : Decode.DecodedCtrlRec := e.decoded.ctrl
+@[expose] def StageGhostEntry.rd (e : StageGhostEntry) : Fin 32 :=
   if e.ctrl.rfWe = 1#1 then ⟨(e.inst.extractLsb' 7 5).toNat, (e.inst.extractLsb' 7 5).isLt⟩
   else ⟨0, by decide⟩
-def StageGhostEntry.storeMask (e : StageGhostEntry) : BitVec 4 :=
+@[expose] def StageGhostEntry.storeMask (e : StageGhostEntry) : BitVec 4 :=
   Lsu.lsuByteMaskMod.eval (e.storeAddr.extractLsb' 0 2, e.inst.extractLsb' 12 2, ())
-def StageGhostEntry.applyRegs (e : StageGhostEntry) (regs : Fin 32 → BitVec 32) :
+@[expose] def StageGhostEntry.applyRegs (e : StageGhostEntry) (regs : Fin 32 → BitVec 32) :
     Fin 32 → BitVec 32 := regFileWrite regs e.rd e.wbData
-def StageGhostEntry.applyMem (e : StageGhostEntry) (mem : PhysMem) : PhysMem :=
+@[expose] def StageGhostEntry.applyMem (e : StageGhostEntry) (mem : PhysMem) : PhysMem :=
   if e.isStore then mem.writeMasked32 (wordAlign32 e.storeAddr) e.storeData e.storeMask else mem
 
 /-- Ghost-queue snapshot across `wb`, `mem`, `ex` anchored at `(archReg0, archMem0)`. -/
@@ -463,17 +458,17 @@ structure PipeGhost where
   archReg0 : Fin 32 → BitVec 32
   archMem0 : PhysMem
 
-def PipeGhost.archReg1 (g : PipeGhost) : Fin 32 → BitVec 32 :=
+@[expose] def PipeGhost.archReg1 (g : PipeGhost) : Fin 32 → BitVec 32 :=
   g.wbG.elim g.archReg0 (·.applyRegs g.archReg0)
-def PipeGhost.archMem1 (g : PipeGhost) : PhysMem :=
+@[expose] def PipeGhost.archMem1 (g : PipeGhost) : PhysMem :=
   g.wbG.elim g.archMem0 (·.applyMem g.archMem0)
-def PipeGhost.archReg2 (g : PipeGhost) : Fin 32 → BitVec 32 :=
+@[expose] def PipeGhost.archReg2 (g : PipeGhost) : Fin 32 → BitVec 32 :=
   g.memG.elim g.archReg1 (·.applyRegs g.archReg1)
-def PipeGhost.archMem2 (g : PipeGhost) : PhysMem :=
+@[expose] def PipeGhost.archMem2 (g : PipeGhost) : PhysMem :=
   g.memG.elim g.archMem1 (·.applyMem g.archMem1)
-def PipeGhost.archReg3 (g : PipeGhost) : Fin 32 → BitVec 32 :=
+@[expose] def PipeGhost.archReg3 (g : PipeGhost) : Fin 32 → BitVec 32 :=
   g.exG.elim g.archReg2 (·.applyRegs g.archReg2)
-def PipeGhost.archMem3 (g : PipeGhost) : PhysMem :=
+@[expose] def PipeGhost.archMem3 (g : PipeGhost) : PhysMem :=
   g.exG.elim g.archMem2 (·.applyMem g.archMem2)
 
 /-- Hardware-to-ghost correspondence for an in-flight instruction at `WriteBack` (`wb`). -/
@@ -622,7 +617,7 @@ structure PipeStageSpec (s : CoreBridge.CoreWithRams) (env : Bao1xBusEnvState)
               ExStageSpec s env e g.archReg2 g.archMem2 isSpec
   pcChain : PipePcChainInv s g
 
-def ghostOldestPc (s : CoreBridge.CoreWithRams) (g : PipeGhost) : BitVec 32 :=
+@[expose] def ghostOldestPc (s : CoreBridge.CoreWithRams) (g : PipeGhost) : BitVec 32 :=
   match g.wbG, g.memG, g.exG with
   | some w, _, _ => w.pc | none, some m, _ => m.pc | none, none, some e => e.pc
   | none, none, none => (Fetch.DecompStateRec.ofQ (cpuDecomp s.1)).decodePc
@@ -707,21 +702,22 @@ theorem pipeGhostInv_of_cleanEntry (img : ByteArray) (baseAddr : BitVec 32)
 
 /-! ## 3. Closed-Loop Bus Step Relations & Live Unit Preservation Lemmas -/
 
-def feedRamsToVexCore (rams : CacheRams16) (inp : Core.VexCoreIn.interp) : Core.VexCoreIn.interp :=
+@[expose] def feedRamsToVexCore (rams : CacheRams16) (inp : Core.VexCoreIn.interp) :
+    Core.VexCoreIn.interp :=
   qupd(inp with sramRd :=
     (qvec4OfFn (fun w => (rams.icacheBanks w).rdReg),
      qvec4OfFn (fun w => (rams.icacheTags w).rdReg),
      (qvec4OfFn (fun w => (rams.dcacheData w).rdReg),
       qvec4OfFn (fun w => (rams.dcacheTags w).rdReg), ()), ()))
 
-def VexCoreWithRamsStep (s : CoreInv.CoreWithRams Core.VexCoreState.interp)
+@[expose] def VexCoreWithRamsStep (s : CoreInv.CoreWithRams Core.VexCoreState.interp)
     (inp : Core.VexCoreIn.interp) (s' : CoreInv.CoreWithRams Core.VexCoreState.interp) : Prop :=
   CoreInv.CoreWithRamsStep Core.qVexRiscvCore.stepFn feedRamsToVexCore
     CoreBridge.projCmdsFromCoreOut s inp s'
 
 /-- Single-cycle closed-loop transition coupling `CoreBridge.CoreWithRamsStep` with
 `Bao1xBusEnvStep` on `busCmdOfCoreOut`. -/
-def CoreBusStep (s : CoreBridge.CoreWithRams) (env : Bao1xBusEnvState)
+@[expose] def CoreBusStep (s : CoreBridge.CoreWithRams) (env : Bao1xBusEnvState)
     (inp : Core.CpuAclkIn.interp) (s' : CoreBridge.CoreWithRams) (env' : Bao1xBusEnvState) : Prop :=
   let effIn := feedCoreBusEnv env inp
   CoreBridge.CoreWithRamsStep s effIn s' ∧
@@ -730,7 +726,8 @@ def CoreBusStep (s : CoreBridge.CoreWithRams) (env : Bao1xBusEnvState)
 
 /-- Single-cycle closed-loop transition coupling `Core.qVexRiscvCore ⊗ CacheRams16` with
 `Bao1xBusEnvStep` on `busCmdOfCoreOut`. -/
-def VexCoreBusStep (s : CoreInv.CoreWithRams Core.VexCoreState.interp) (env : Bao1xBusEnvState)
+@[expose] def VexCoreBusStep (s : CoreInv.CoreWithRams Core.VexCoreState.interp)
+    (env : Bao1xBusEnvState)
     (inp : Core.VexCoreIn.interp) (s' : CoreInv.CoreWithRams Core.VexCoreState.interp)
     (env' : Bao1xBusEnvState) : Prop :=
   let effIn := feedVexCoreBusEnv env inp

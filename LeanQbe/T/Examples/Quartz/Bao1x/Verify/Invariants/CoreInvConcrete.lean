@@ -473,62 +473,6 @@ private theorem dbusAxiIn_toQ_ofQ (inp : DbusAxi.DbusAxiIn.interp) :
 
 /-! ## 5. O(N) DAG-Preserving `stepCpuAclk` Decomposition & Core-Level Theorems -/
 
-private theorem qeexpr_letE_elim {tx t : QType} {nm : String}
-    {a : QExpr QType.interp QType.interpFn tx}
-    {body : tx.interp → QEExpr QType.interp QType.interpFn t}
-    {P : t.interp → Prop}
-    (h : ∀ x : tx.interp, x = a.interp → P (body x).interp) :
-    P (QEExpr.letE nm a body).interp :=
-  h a.interp rfl
-
-private theorem qeexpr_bind_elim {tx t : QType} {nm : String}
-    {a : QEExpr QType.interp QType.interpFn tx}
-    {body : tx.interp → QEExpr QType.interp QType.interpFn t}
-    {P : t.interp → Prop}
-    (h : ∀ x : tx.interp, x = a.interp → P (body x).interp) :
-    P (QEExpr.bind nm a body).interp :=
-  h a.interp rfl
-
-private theorem qeexpr_bind_upd_elim {t t2 : QType} {nm : String} {p : QPath}
-    {idx : QExpr QType.interp QType.interpFn p.indices}
-    {s : QExpr QType.interp QType.interpFn (p.plug t)}
-    {v : QExpr QType.interp QType.interpFn t}
-    {body : (p.plug t).interp → QEExpr QType.interp QType.interpFn t2}
-    {P : t2.interp → Prop}
-    (h : ∀ x : t.interp, x = v.interp →
-         ∀ u : (p.plug t).interp, u = p.upd s.interp idx.interp (fun _ => x) →
-         P (body u).interp) :
-    P (QEExpr.bind nm (QEExpr.upd p idx s v) body).interp :=
-  h v.interp rfl (p.upd s.interp idx.interp (fun _ => v.interp)) rfl
-
-private theorem qseq_bind_pairL_apply {In State Out : QType} (m : QSeqModule In State Out)
-    {st : State.interp} {arg : QEExpr QType.interp QType.interpFn In}
-    {P : State.interp → Prop} (h : P (m.stepFn st arg.interp).1) :
-    P (QExpr.get (QPath.hole.pairL Out)
-      (QExpr.var (QEExpr.bind "anf_elem" arg (fun anf_elem =>
-        QEExpr.ret (QExpr.call (m.step QType.interp QType.interpFn).interp
-          (QExpr.binop QBinop.mkPair (QExpr.var st) (QExpr.var anf_elem))))).interp)
-      QExpr.tt).interp := h
-
-private theorem qfns_bind_pairL_apply {In A B : QType}
-    (f : ∀ (var : QType → Type) (fn : QType → QType → Type), QFns var fn In (.pair A B))
-    {arg : QEExpr QType.interp QType.interpFn In}
-    {P : A.interp → Prop} (h : P (evalQFns f arg.interp).1) :
-    P (QExpr.get (QPath.hole.pairL B)
-      (QExpr.var (QEExpr.bind "anf_elem" arg (fun anf_elem =>
-        QEExpr.ret (QExpr.call (f QType.interp QType.interpFn).interp
-          (QExpr.var anf_elem)))).interp)
-      QExpr.tt).interp := h
-
-private theorem qcomb_bind_pairL_apply {In A B : QType} (m : QCombModule In (.pair A B))
-    {arg : QEExpr QType.interp QType.interpFn In}
-    {P : A.interp → Prop} (h : P (m.eval arg.interp).1) :
-    P (QExpr.get (QPath.hole.pairL B)
-      (QExpr.var (QEExpr.bind "anf_elem" arg (fun anf_elem =>
-        QEExpr.ret (QExpr.call (m.body QType.interp QType.interpFn).interp
-          (QExpr.var anf_elem)))).interp)
-      QExpr.tt).interp := h
-
 private theorem qcomb_bind2_apply {A B C Out : QType}
     (m : QCombModule (.pair A (.pair B C)) Out)
     {a : A.interp} {b : B.interp} {arg : QEExpr QType.interp QType.interpFn C}

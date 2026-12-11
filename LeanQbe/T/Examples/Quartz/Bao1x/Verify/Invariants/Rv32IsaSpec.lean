@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Quartz.Backend.TraceEquiv
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.AuditCaveats
 
-@[expose] public section
+public section
 
 /-!
 # Plain-Lean Baochip-1x RISC-V ISA Specification
@@ -54,13 +54,13 @@ inductive ArchPriv where
   deriving DecidableEq, Repr
 
 /-- Standard 2-bit RISC-V privilege encoding (`U = 0`, `S = 1`, `M = 3`). -/
-def ArchPriv.toBits : ArchPriv → BitVec 2
+@[expose] def ArchPriv.toBits : ArchPriv → BitVec 2
   | .U => 0#2
   | .S => 1#2
   | .M => 3#2
 
 /-- Numeric rank (`U = 0 < S = 1 < M = 2`) for privilege comparisons. -/
-def ArchPriv.rank : ArchPriv → Nat
+@[expose] def ArchPriv.rank : ArchPriv → Nat
   | .U => 0
   | .S => 1
   | .M => 2
@@ -114,24 +114,24 @@ structure IsaCsrFile where
 abbrev PhysMem : Type := BitVec 32 → BitVec 8
 
 /-- Read a single byte at physical address `addr`. -/
-def PhysMem.readByte (mem : PhysMem) (addr : BitVec 32) : BitVec 8 :=
+@[expose] def PhysMem.readByte (mem : PhysMem) (addr : BitVec 32) : BitVec 8 :=
   mem addr
 
 /-- Little-endian 16-bit halfword read at `addr`. -/
-def PhysMem.readHalf16 (mem : PhysMem) (addr : BitVec 32) : BitVec 16 :=
+@[expose] def PhysMem.readHalf16 (mem : PhysMem) (addr : BitVec 32) : BitVec 16 :=
   mem (addr + 1#32) ++ mem addr
 
 /-- Little-endian 32-bit word read at `addr`. -/
-def PhysMem.readWord32 (mem : PhysMem) (addr : BitVec 32) : BitVec 32 :=
+@[expose] def PhysMem.readWord32 (mem : PhysMem) (addr : BitVec 32) : BitVec 32 :=
   mem (addr + 3#32) ++ mem (addr + 2#32) ++ mem (addr + 1#32) ++ mem addr
 
 /-- Write a single byte at physical address `addr`. -/
-def PhysMem.writeByte (mem : PhysMem) (addr : BitVec 32) (val : BitVec 8) : PhysMem :=
+@[expose] def PhysMem.writeByte (mem : PhysMem) (addr : BitVec 32) (val : BitVec 8) : PhysMem :=
   fun a => if a = addr then val else mem a
 
 /-- Byte-lane-masked 32-bit little-endian write at word-aligned base `wordAddr`.
 Lane `i ∈ {0,1,2,3}` updates byte `wordAddr + i` iff `mask.getLsbD i = true`. -/
-def PhysMem.writeMasked32 (mem : PhysMem) (wordAddr : BitVec 32)
+@[expose] def PhysMem.writeMasked32 (mem : PhysMem) (wordAddr : BitVec 32)
     (data : BitVec 32) (mask : BitVec 4) : PhysMem :=
   let m0 := if mask.getLsbD 0 then mem.writeByte wordAddr (data.extractLsb' 0 8) else mem
   let m1 := if mask.getLsbD 1 then m0.writeByte (wordAddr + 1#32) (data.extractLsb' 8 8) else m0
@@ -205,11 +205,12 @@ structure ArchState where
   lrRes : Bool
 
 /-- Architectural invariant that register `x0` is hardwired to `0#32`. -/
-def ArchState.x0Zero (s : ArchState) : Prop :=
+@[expose] def ArchState.x0Zero (s : ArchState) : Prop :=
   s.regs ⟨0, by decide⟩ = 0#32
 
 /-- Write `val` to architectural register `rd`, silently ignoring writes to `x0`. -/
-def ArchState.writeReg (s : ArchState) (rd : Fin 32) (val : BitVec 32) : Fin 32 → BitVec 32 :=
+@[expose] def ArchState.writeReg (s : ArchState) (rd : Fin 32)
+    (val : BitVec 32) : Fin 32 → BitVec 32 :=
   fun r => if r = rd ∧ rd.val ≠ 0 then val else s.regs r
 
 theorem ArchState.writeReg_x0_preserved (s : ArchState) (rd : Fin 32) (val : BitVec 32)
@@ -248,7 +249,7 @@ the abstracted architectural PC remains pinned to the faulting instruction's PC:
 3. `memValid ∨ excValids[2]` → `memPc`
 4. `exValid ∨ excValids[1]` → `exPc`
 5. otherwise → `decodePc`. -/
-def absPcFromPipe (p : PipePcSnapshot) : BitVec 32 :=
+@[expose] def absPcFromPipe (p : PipePcSnapshot) : BitVec 32 :=
   if p.wbValid then p.wbPc
   else if p.hadException || p.excValids.getLsbD 3 then p.wbPc
   else if p.memValid || p.excValids.getLsbD 2 then p.memPc
@@ -259,13 +260,13 @@ def absPcFromPipe (p : PipePcSnapshot) : BitVec 32 :=
 When an asynchronous interrupt fires (`asyncIrqFire`) with an empty pipeline, silicon latches
 `wbPc` into `mepc`/`sepc` while `libPcValids[2] = true`; `RelInv` must maintain
 `libPcValids[2] = true → wbPc = decodePc` (and symmetrically across `libPcValids[0..1]`). -/
-def asyncIrqPcObligation (p : PipePcSnapshot) : Prop :=
+@[expose] def asyncIrqPcObligation (p : PipePcSnapshot) : Prop :=
   p.libPcValids.getLsbD 2 = true → p.wbPc = p.decodePc
 
 /-- **WriteBack Commit / `minstret` Fire Predicate (§0.3 Fix #5):**
 Matches `CsrTrap.lean:544`: `minstret` increments on **both** normal instruction retirement
 (`wbRetire`) **and** `MRET`/`SRET` (`wbIsXret`), and does not increment on traps or stutters. -/
-def wbCommitFireSpec (wbRetire wbIsXret : Bool) : Bool :=
+@[expose] def wbCommitFireSpec (wbRetire wbIsXret : Bool) : Bool :=
   wbRetire || wbIsXret
 
 theorem absPcFromPipe_wbValid (p : PipePcSnapshot) (h : p.wbValid = true) :
@@ -337,20 +338,20 @@ inductive Rv32Event where
 
 /-- Whether an `Rv32Event` is an architectural instruction commit that increments `minstret`
 (`wbCommitFireSpec`: both `retire` and `xret` increment `minstret`; `stutter` and `trap` do not). -/
-def Rv32Event.incrementsMinstret : Rv32Event → Bool
+@[expose] def Rv32Event.incrementsMinstret : Rv32Event → Bool
   | .stutter      => false
   | .retire ..    => true
   | .xret ..      => true
   | .trap ..      => false
 
 /-- Direct-mode trap vector target (`SiliconCsrSemantics`: `xtvec` is always direct). -/
-def trapTargetPc (csr : IsaCsrFile) (targetPriv : ArchPriv) : BitVec 32 :=
+@[expose] def trapTargetPc (csr : IsaCsrFile) (targetPriv : ArchPriv) : BitVec 32 :=
   match targetPriv with
   | .S => csr.stvec &&& 0xfffffffc#32
   | _  => csr.mtvec &&& 0xfffffffc#32
 
 /-- `mstatus` update on `MRET` / `SRET` (clears `MPRV` whenever returning to `< M`). -/
-def mstatusOnXret (ms : IsaMstatus) (isMret : Bool) : ArchPriv × IsaMstatus :=
+@[expose] def mstatusOnXret (ms : IsaMstatus) (isMret : Bool) : ArchPriv × IsaMstatus :=
   if isMret then
     let nextPriv := ms.mpp
     let ms' : IsaMstatus :=
@@ -371,7 +372,8 @@ def mstatusOnXret (ms : IsaMstatus) (isMret : Bool) : ArchPriv × IsaMstatus :=
     (nextPriv, ms')
 
 /-- `mstatus` update on trap entry to `targetPriv ∈ {S, M}`. -/
-def mstatusOnTrap (curPriv : ArchPriv) (ms : IsaMstatus) (targetPriv : ArchPriv) : IsaMstatus :=
+@[expose] def mstatusOnTrap (curPriv : ArchPriv) (ms : IsaMstatus)
+    (targetPriv : ArchPriv) : IsaMstatus :=
   match targetPriv with
   | .S =>
     { ms with
@@ -387,7 +389,7 @@ def mstatusOnTrap (curPriv : ArchPriv) (ms : IsaMstatus) (targetPriv : ArchPriv)
 /-- Architectural single-step transition relation `Rv32Step caveats ev s s'` parameterized by
 `AuditCaveats` (explicitly surfacing `NoAesMemStall`, `NoIoAtomics`, `TlbSingleHitDiscipline`,
 and `SiliconCsrSemantics`). -/
-def Rv32Step (caveats : AuditCaveats) (ev : Rv32Event) (s s' : ArchState) : Prop :=
+@[expose] def Rv32Step (caveats : AuditCaveats) (ev : Rv32Event) (s s' : ArchState) : Prop :=
   caveats.holds ∧
   match ev with
   | .stutter =>

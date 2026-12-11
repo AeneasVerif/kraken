@@ -24,7 +24,7 @@ namespace LeanQbe.T.Examples.Cec.Netlist
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Cec.Seq
 
-@[expose] public section
+public section
 
 /-! ## 1. Net-ID Elaboration IR & Direct Gate-by-Gate Semantics -/
 
@@ -39,17 +39,17 @@ inductive NetSig where
 namespace NetSig
 
 /-- Evaluate a `NetSig` under net valuation `env`. -/
-def eval (env : NetId → Bool) : NetSig → Bool
+@[expose] def eval (env : NetId → Bool) : NetSig → Bool
   | .const v => v
   | .net id => env id
 
 /-- Net IDs referenced by a `NetSig`. -/
-def deps : NetSig → List NetId
+@[expose] def deps : NetSig → List NetId
   | .const _ => []
   | .net id => [id]
 
 /-- True iff a `NetSig` is a dynamic net (not tied to a static constant `0`/`1`). -/
-def isDynamic : NetSig → Bool
+@[expose] def isDynamic : NetSig → Bool
   | .const _ => false
   | .net _ => true
 
@@ -68,7 +68,7 @@ inductive CombNetExpr where
 namespace CombNetExpr
 
 /-- Evaluate a `CombNetExpr` under net valuation `env`. -/
-def eval (env : NetId → Bool) : CombNetExpr → Bool
+@[expose] def eval (env : NetId → Bool) : CombNetExpr → Bool
   | .const v => v
   | .net id => env id
   | .not e => !(eval env e)
@@ -78,7 +78,7 @@ def eval (env : NetId → Bool) : CombNetExpr → Bool
   | .ite c t f => if eval env c then eval env t else eval env f
 
 /-- Collect all `NetId`s read by a `CombNetExpr`. -/
-def deps : CombNetExpr → List NetId
+@[expose] def deps : CombNetExpr → List NetId
   | .const _ => []
   | .net id => [id]
   | .not e => e.deps
@@ -103,7 +103,7 @@ structure ElabEnable where
 namespace ElabEnable
 
 /-- Evaluate a clock/flop enable condition under `env`. -/
-def eval (env : NetId → Bool) (e : ElabEnable) : Bool :=
+@[expose] def eval (env : NetId → Bool) (e : ElabEnable) : Bool :=
   let mainEn := e.enSig.eval env == e.enActive
   let testEn := match e.teSig? with
     | none => false
@@ -111,7 +111,7 @@ def eval (env : NetId → Bool) (e : ElabEnable) : Bool :=
   mainEn || testEn
 
 /-- Net IDs referenced by an `ElabEnable`. -/
-def deps (e : ElabEnable) : List NetId :=
+@[expose] def deps (e : ElabEnable) : List NetId :=
   e.enSig.deps ++ (match e.teSig? with | none => [] | some ts => ts.deps)
 
 end ElabEnable
@@ -130,7 +130,7 @@ structure ElabReset where
 namespace ElabReset
 
 /-- Net IDs referenced by an `ElabReset` (both primary reset and optional preset). -/
-def deps (r : ElabReset) : List NetId :=
+@[expose] def deps (r : ElabReset) : List NetId :=
   (match r.sig? with | none => [] | some s => s.deps) ++
   (match r.setSig? with | none => [] | some s => s.deps)
 
@@ -167,10 +167,10 @@ deriving instance Repr for
   NetSig, CombNetExpr, CombNetDriver, ElabEnable, ElabReset, ElabFlop, ElabNetlist
 end
 
-@[expose] public section
+public section
 
 /-- Initial net valuation mapping primary inputs (`inp`) and flop `Q` outputs (`st`). -/
-def initEnv (nl : ElabNetlist) (inp : Bits nl.piIds.size) (st : Bits nl.flops.size)
+@[expose] def initEnv (nl : ElabNetlist) (inp : Bits nl.piIds.size) (st : Bits nl.flops.size)
     (id : NetId) : Bool :=
   match (List.finRange nl.piIds.size).find? (fun i => nl.piIds[i] == id) with
   | some i => inp i
@@ -180,11 +180,11 @@ def initEnv (nl : ElabNetlist) (inp : Bits nl.piIds.size) (st : Bits nl.flops.si
     | none => false
 
 /-- Update net valuation across one combinational driver. -/
-def evalDriver (env : NetId → Bool) (d : CombNetDriver) : NetId → Bool :=
+@[expose] def evalDriver (env : NetId → Bool) (d : CombNetDriver) : NetId → Bool :=
   fun k => if k == d.outId then d.expr.eval env else env k
 
 /-- Gate-by-gate sequential fold of combinational drivers in topological order. -/
-def evalDrivers (env : NetId → Bool) (ds : List CombNetDriver) : NetId → Bool :=
+@[expose] def evalDrivers (env : NetId → Bool) (ds : List CombNetDriver) : NetId → Bool :=
   ds.foldl evalDriver env
 
 /-- Next-state semantics of a single 1-bit flop lane parameterized by `clkActive`:
@@ -192,7 +192,7 @@ def evalDrivers (env : NetId → Bool) (ds : List CombNetDriver) : NetId → Boo
 - `.sync`: synchronous reset/preset fires only when `clkActive && effEn` (`rst` beats `preset`)
 - `.async`: asynchronous reset/preset fires immediately regardless of `clkActive` or `effEn`
   (`rst` beats `preset`, and async overrides sync/clocked updates). -/
-def evalFlopNext (clkActive : Bool) (env : NetId → Bool) (f : ElabFlop)
+@[expose] def evalFlopNext (clkActive : Bool) (env : NetId → Bool) (f : ElabFlop)
     (curQ : Bool) : Bool :=
   let effEn := f.enConds.all (ElabEnable.eval env)
   let rstActive := match f.rst.sig? with
@@ -216,13 +216,13 @@ def evalFlopNext (clkActive : Bool) (env : NetId → Bool) (f : ElabFlop)
   | _ => afterAsyncSet
 
 /-- Direct netlist next-state evaluation across all unbanked flip-flops. -/
-def evalNetlistNext (clkActive : Bool) (nl : ElabNetlist) (inp : Bits nl.piIds.size)
+@[expose] def evalNetlistNext (clkActive : Bool) (nl : ElabNetlist) (inp : Bits nl.piIds.size)
     (st : Bits nl.flops.size) : Bits nl.flops.size :=
   let env := evalDrivers (initEnv nl inp st) nl.drivers
   fun j => evalFlopNext clkActive env nl.flops[j] (st j)
 
 /-- Direct netlist primary-output evaluation. -/
-def evalNetlistOut (nl : ElabNetlist) (inp : Bits nl.piIds.size)
+@[expose] def evalNetlistOut (nl : ElabNetlist) (inp : Bits nl.piIds.size)
     (st : Bits nl.flops.size) : Bits nl.poSigs.size :=
   let env := evalDrivers (initEnv nl inp st) nl.drivers
   fun k => nl.poSigs[k].eval env
@@ -231,7 +231,7 @@ def evalNetlistOut (nl : ElabNetlist) (inp : Bits nl.piIds.size)
 
 /-- Decidable check that `ds` is in valid topological order with unique `outId`s
 and no backward/self dependencies. -/
-def isTopoDrivers : List CombNetDriver → Bool
+@[expose] def isTopoDrivers : List CombNetDriver → Bool
   | [] => true
   | d :: ds =>
     !(ds.any (fun d' => d'.outId == d.outId)) &&
@@ -241,7 +241,7 @@ def isTopoDrivers : List CombNetDriver → Bool
 
 /-- Check that `piIds` and `flops.map qId` are pairwise disjoint and duplicate-free,
 and that no combinational driver overwrites a primary input or flop `Q` net. -/
-def checkSourcesWf (nl : ElabNetlist) : Bool :=
+@[expose] def checkSourcesWf (nl : ElabNetlist) : Bool :=
   let piList := nl.piIds.toList
   let qList := nl.flops.toList.map (·.qId)
   let piNodup := piList.Nodup
@@ -253,7 +253,7 @@ def checkSourcesWf (nl : ElabNetlist) : Bool :=
 
 /-- Decidable well-formedness check for `ElabNetlist` net bounds, disjointness, and
 topological order. -/
-def checkElabWf (nl : ElabNetlist) : Bool :=
+@[expose] def checkElabWf (nl : ElabNetlist) : Bool :=
   let piOk := nl.piIds.toList.all (fun id => decide (id < nl.numNets))
   let poOk := nl.poSigs.toList.all (fun s => s.deps.all (fun id => decide (id < nl.numNets)))
   let flOk := nl.flops.toList.all fun f =>
@@ -268,7 +268,7 @@ def checkElabWf (nl : ElabNetlist) : Bool :=
 /-! ## 3. AIG Constructors -/
 
 /-- Bounded AIG AND constructor with constant folding and 32-bit literal capacity check. -/
-def emitAnd (g : Aig) (lhs rhs : UInt32) : Except String (Aig × UInt32) :=
+@[expose] def emitAnd (g : Aig) (lhs rhs : UInt32) : Except String (Aig × UInt32) :=
   if lhs == 0 || rhs == 0 then .ok (g, 0)
   else if lhs == 1 then .ok (g, rhs)
   else if rhs == 1 then .ok (g, lhs)
@@ -280,18 +280,18 @@ def emitAnd (g : Aig) (lhs rhs : UInt32) : Except String (Aig × UInt32) :=
     .error "AIG node capacity exceeded during netlist lowering"
 
 /-- AIG OR constructor built from `emitAnd`. -/
-def emitOr (g : Aig) (a b : UInt32) : Except String (Aig × UInt32) := do
+@[expose] def emitOr (g : Aig) (a b : UInt32) : Except String (Aig × UInt32) := do
   let (g1, nand) ← emitAnd g (a ^^^ 1) (b ^^^ 1)
   .ok (g1, nand ^^^ 1)
 
 /-- AIG XOR constructor built from `emitAnd`. -/
-def emitXor (g : Aig) (a b : UInt32) : Except String (Aig × UInt32) := do
+@[expose] def emitXor (g : Aig) (a b : UInt32) : Except String (Aig × UInt32) := do
   let (g1, nab) ← emitAnd g a b
   let (g2, nanb) ← emitAnd g1 (a ^^^ 1) (b ^^^ 1)
   emitAnd g2 (nab ^^^ 1) (nanb ^^^ 1)
 
 /-- AIG ITE (`if c then t else f`) constructor built from `emitAnd` and `emitOr`. -/
-def emitIte (g : Aig) (c t f : UInt32) : Except String (Aig × UInt32) := do
+@[expose] def emitIte (g : Aig) (c t f : UInt32) : Except String (Aig × UInt32) := do
   let (g1, ct) ← emitAnd g c t
   let (g2, ncf) ← emitAnd g1 (c ^^^ 1) f
   emitOr g2 ct ncf
@@ -299,7 +299,7 @@ def emitIte (g : Aig) (c t f : UInt32) : Except String (Aig × UInt32) := do
 /-! ## 4. Core Netlist-to-AIG Lowering Definitions -/
 
 /-- Primary-input and flip-flop atom valuation matching `Aig` atom indices `1 .. nIn + nReg`. -/
-def encodeEnv (nl : ElabNetlist) (inp : Bits nl.piIds.size) (st : Bits nl.flops.size) :
+@[expose] def encodeEnv (nl : ElabNetlist) (inp : Bits nl.piIds.size) (st : Bits nl.flops.size) :
     Nat → Bool :=
   fun n =>
     if n == 0 then false
@@ -309,7 +309,7 @@ def encodeEnv (nl : ElabNetlist) (inp : Bits nl.piIds.size) (st : Bits nl.flops.
     else false
 
 /-- Initial `NetId → UInt32` AIG literal map assigning PI atoms, flop `Q` atoms, and `0`. -/
-def initLitMap (nl : ElabNetlist) : Array UInt32 :=
+@[expose] def initLitMap (nl : ElabNetlist) : Array UInt32 :=
   Array.ofFn (n := nl.numNets) fun id =>
     match (List.finRange nl.piIds.size).find? (fun i => nl.piIds[i] == id.val) with
     | some i => UInt32.ofNat (2 * (i.val + 1))
@@ -319,13 +319,13 @@ def initLitMap (nl : ElabNetlist) : Array UInt32 :=
       | none => 0
 
 /-- Lower a `NetSig` using the current `litMap`. -/
-def lowerNetSig (litMap : Array UInt32) : NetSig → UInt32
+@[expose] def lowerNetSig (litMap : Array UInt32) : NetSig → UInt32
   | .const false => 0
   | .const true => 1
   | .net id => litMap.getD id 0
 
 /-- Lower a `CombNetExpr` into `g`, extending `g` monotonically. -/
-def lowerCombExpr (g : Aig) (litMap : Array UInt32) :
+@[expose] def lowerCombExpr (g : Aig) (litMap : Array UInt32) :
     CombNetExpr → Except String (Aig × UInt32)
   | .const false => .ok (g, 0)
   | .const true => .ok (g, 1)
@@ -352,7 +352,7 @@ def lowerCombExpr (g : Aig) (litMap : Array UInt32) :
     emitIte g3 lc lt lf
 
 /-- Lower a list of combinational drivers into `g`, updating `litMap` in topological order. -/
-def lowerDrivers (g : Aig) (litMap : Array UInt32) :
+@[expose] def lowerDrivers (g : Aig) (litMap : Array UInt32) :
     List CombNetDriver → Except String (Aig × Array UInt32)
   | [] => .ok (g, litMap)
   | d :: ds => do
@@ -363,7 +363,7 @@ def lowerDrivers (g : Aig) (litMap : Array UInt32) :
     lowerDrivers g1 litMap1 ds
 
 /-- Lower an `ElabEnable` condition `(en == active) || te?` into `g`. -/
-def lowerEnable (g : Aig) (litMap : Array UInt32) (e : ElabEnable) :
+@[expose] def lowerEnable (g : Aig) (litMap : Array UInt32) (e : ElabEnable) :
     Except String (Aig × UInt32) := do
   let enLit := lowerNetSig litMap e.enSig
   let mainLit := if e.enActive then enLit else enLit ^^^ 1
@@ -372,7 +372,7 @@ def lowerEnable (g : Aig) (litMap : Array UInt32) (e : ElabEnable) :
   | some ts => emitOr g mainLit (lowerNetSig litMap ts)
 
 /-- Conjoin a list of enable conditions into a single AIG literal (`1` if empty). -/
-def lowerEnableList (g : Aig) (litMap : Array UInt32) :
+@[expose] def lowerEnableList (g : Aig) (litMap : Array UInt32) :
     List ElabEnable → Except String (Aig × UInt32)
   | [] => .ok (g, 1)
   | e :: es => do
@@ -381,18 +381,18 @@ def lowerEnableList (g : Aig) (litMap : Array UInt32) :
     emitAnd g2 le les
 
 /-- Lower an optional active-high/active-low `NetSig` into its active-condition AIG literal. -/
-def sigActiveLit (lm : Array UInt32) (sig? : Option NetSig) (active : Bool) : UInt32 :=
+@[expose] def sigActiveLit (lm : Array UInt32) (sig? : Option NetSig) (active : Bool) : UInt32 :=
   match sig? with
   | none => 0
   | some s => if active then lowerNetSig lm s else lowerNetSig lm s ^^^ 1
 
 /-- Conditionally emit an AIG override mux when `kind == target`, else return `fallLit`. -/
-def emitOptOverride (kind target : ResetKind) (g : Aig)
+@[expose] def emitOptOverride (kind target : ResetKind) (g : Aig)
     (condLit valLit fallLit : UInt32) : Except String (Aig × UInt32) :=
   if kind == target then emitIte g condLit valLit fallLit else .ok (g, fallLit)
 
 /-- Lower one flip-flop lane's next-state function (under active root clock tick). -/
-def lowerFlopNext (g : Aig) (litMap : Array UInt32) (f : ElabFlop) :
+@[expose] def lowerFlopNext (g : Aig) (litMap : Array UInt32) (f : ElabFlop) :
     Except String (Aig × UInt32) := do
   let curLit := litMap.getD f.qId 0
   let dLit := lowerNetSig litMap f.dSig
@@ -408,7 +408,7 @@ def lowerFlopNext (g : Aig) (litMap : Array UInt32) (f : ElabFlop) :
   emitOptOverride f.rst.kind .async g5 rstActiveLit rstValLit afterAsyncSet
 
 /-- Lower a list of flip-flops into an array of next-state AIG literals. -/
-def lowerFlopsAux (g : Aig) (litMap : Array UInt32) (acc : Array UInt32) :
+@[expose] def lowerFlopsAux (g : Aig) (litMap : Array UInt32) (acc : Array UInt32) :
     List ElabFlop → Except String (Aig × Array UInt32)
   | [] => .ok (g, acc)
   | f :: fs => do
@@ -416,7 +416,7 @@ def lowerFlopsAux (g : Aig) (litMap : Array UInt32) (acc : Array UInt32) :
     lowerFlopsAux g1 litMap (acc.push nl) fs
 
 /-- Lower an entire `ElabNetlist` to a well-formed `Aig`, `nextLits`, and `outLits`. -/
-def lowerElabToAig (nl : ElabNetlist) :
+@[expose] def lowerElabToAig (nl : ElabNetlist) :
     Except String (Aig × Array UInt32 × Array UInt32) := do
   if !(2 * (nl.piIds.size + nl.flops.size + 1) < 4294967296) then
     .error "AIG atom capacity exceeded"

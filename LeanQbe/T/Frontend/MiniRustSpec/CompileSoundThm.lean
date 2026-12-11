@@ -32,28 +32,6 @@ open LeanQbe.T (Arg Tup Sym CmpOp OpCode Expr Fn Func Env Cont Post XPost vals i
 
 /-! ## 1. `Ty.beq` & `STy.ofTy` Congruence Helpers -/
 
-private theorem intType_beq_iff (a b : IntType) : (a == b) = true ↔ a = b := by
-  rcases a with ⟨s1, ⟨n1⟩⟩; rcases b with ⟨s2, ⟨n2⟩⟩
-  cases s1 <;> cases s2
-  · change (true && (n1 == n2)) = true ↔ _
-    simp only [Bool.true_and, beq_iff_eq]
-    exact ⟨fun h => by subst h; rfl, fun h => by cases h; rfl⟩
-  · change (false && (n1 == n2)) = true ↔ _
-    simp only [Bool.false_and, Bool.false_eq_true, false_iff]
-    intro h; cases h
-  · change (false && (n1 == n2)) = true ↔ _
-    simp only [Bool.false_and, Bool.false_eq_true, false_iff]
-    intro h; cases h
-  · change (true && (n1 == n2)) = true ↔ _
-    simp only [Bool.true_and, beq_iff_eq]
-    exact ⟨fun h => by subst h; rfl, fun h => by cases h; rfl⟩
-
-private theorem ptrType_beq_raw_none {pt : PtrType} (h : (pt == .Raw .None) = true) :
-    pt = .Raw .None := by
-  cases pt with
-  | Raw mk => cases mk <;> first | rfl | cases h
-  | _ => cases h
-
 private theorem sty_ofTy_of_beq_unitTy {ty : Ty} (h : (ty == MiniRust.unitTy) = true) :
     STy.ofTy ty = some .unit := by
   change MiniRust.Ty.beq ty MiniRust.unitTy = true at h
@@ -269,23 +247,6 @@ private theorem regEnvRel_assign_local {pf : ParsedFn}
     exact ⟨sv', (senv_get_set_ne qEnv sv hne_idx).trans hget', hval'⟩
 
 /-! ## 3. Core Expression Refinement (`inferCoreExprTy_eval` & `compileExprAux_val_wp`) -/
-
-private theorem sty_ofTy_int_inv {it : IntType} {s : STy} (h : STy.ofTy (.Int it) = some s) :
-    ∃ hsz, s = .int it hsz := by
-  change (if h1 : it.size.raw = 1 then some (.int it (Or.inl h1))
-    else if h2 : it.size.raw = 2 then some (.int it (Or.inr (Or.inl h2)))
-    else if h4 : it.size.raw = 4 then some (.int it (Or.inr (Or.inr (Or.inl h4))))
-    else if h8 : it.size.raw = 8 then some (.int it (Or.inr (Or.inr (Or.inr h8))))
-    else none) = some s at h
-  split at h
-  · cases h; exact ⟨_, rfl⟩
-  · split at h
-    · cases h; exact ⟨_, rfl⟩
-    · split at h
-      · cases h; exact ⟨_, rfl⟩
-      · split at h
-        · cases h; exact ⟨_, rfl⟩
-        · cases h
 
 private theorem transmute_bool_int1_ok (dst : IntType) (h1 : dst.size.raw = 1) (b : Bool) :
     dst.canRepresent (if b then 1 else 0) = true ∧
@@ -1500,11 +1461,11 @@ theorem compileParsedBody_sound {Γ : Env} {sigs : FnSigEnv} {pf : ParsedFn}
   rw [hstartIdx, hlbl]
   exact hlblWp
 
-/-- Function-level compiler soundness theorem taking `parseFn sym fn = some pf` and
-`compileFunc [] sym fn = some qfn` (deriving `args`/`ret`/`start` via `parseFn_props`). -/
-theorem compileFunc_sound {Γ : Env} {sym : Sym} {fn : Function} {pf : ParsedFn} {qfn : Fn}
+/-- Function-level compiler soundness theorem taking `parseFn sym fn = some pf`
+(deriving `compileFunc [] sym fn = some (compileParsedFn [] pf)` and `args`/`ret`/`start`
+via `parseFn_props`). -/
+theorem compileFunc_sound {Γ : Env} {sym : Sym} {fn : Function} {pf : ParsedFn}
     (hparse : parseFn sym fn = some pf)
-    (hcomp : compileFunc [] sym fn = some qfn)
     (hok : CoreFnOk pf)
     {args : List (Value BasicProv)} {qArgs : Tup QVal (flatTysList pf.argSTys)}
     {mm : BasicMem X86_64} {km : Mem 64}
@@ -1515,14 +1476,13 @@ theorem compileFunc_sound {Γ : Env} {sym : Sym} {fn : Function} {pf : ParsedFn}
     (hWp : RegFuncWp (FnSpecEnv.empty X86_64) pf.fn args mm Qmr Amr)
     (hQ : ∀ mv mm' qr, ValRel pf.retSTy mv qr → MemRel mm' km → Qmr mv mm' → Q qr km)
     (hA : ∀ mm', MemRel mm' km → Amr mm' → X mrSpecAbortSym [] () km) :
-    qfn = compileParsedFn [] pf ∧
+    compileFunc [] sym fn = some (compileParsedFn [] pf) ∧
       LeanQbe.T.Func.wp Γ (compileParsedFn [] pf).body qArgs km Q X := by
-  have hq : qfn = compileParsedFn [] pf := by
-    unfold compileFunc at hcomp
-    rw [hparse] at hcomp
-    exact (Option.some.inj hcomp).symm
+  have hcomp : compileFunc [] sym fn = some (compileParsedFn [] pf) := by
+    unfold compileFunc; rw [hparse]; rfl
   obtain ⟨_, hargsLen, hargsMatch, hretIdx, hstart⟩ := parseFn_props hparse
-  exact ⟨hq, compileParsedBody_sound hok hargsLen hargsMatch hretIdx hstart hArgsRel hMem hWp hQ hA⟩
+  exact ⟨hcomp,
+    compileParsedBody_sound hok hargsLen hargsMatch hretIdx hstart hArgsRel hMem hWp hQ hA⟩
 
 end
 
