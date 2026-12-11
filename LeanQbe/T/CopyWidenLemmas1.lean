@@ -2066,13 +2066,6 @@ private theorem checkArg_var_iff {G : List Ty} {t : Ty} {idx : Nat} :
   | none => simp
   | some ty => cases hdec : tyDecEq ty t <;> simp_all
 
-private theorem listGet?_append_lt {α : Type} :
-    ∀ (l1 l2 : List α) (i : Nat), i < l1.length → listGet? (l1 ++ l2) i = listGet? l1 i
-  | [], _, _, hi => by simp at hi
-  | _ :: _, _, 0, _ => rfl
-  | _ :: xs, l2, i + 1, hi =>
-    listGet?_append_lt xs l2 i (by simp only [List.length_cons] at hi; omega)
-
 public theorem matchStepTail_eq_some {rs : List Ty} {w iIdx : Nat} {step : BitVec w} {tf : TFlat rs}
     (hm : matchStepTail w tf = some (iIdx, step)) :
     tf = .let_ (op2 (.add (.bits w)) (.var iIdx) (.imm step))
@@ -2291,18 +2284,18 @@ private theorem wfCheck_buildFillVec16Prefix {rs : List Ty} {w hdrDepth : Nat}
                 rw [wfCheck_store_eq, Bool.and_eq_true, Bool.and_eq_true] at hwf
                 have hptrGet : listGet? GLocal ptrIdx = some i64 := by
                   have hg := checkArg_var_iff.mp hwf.1.2
-                  rwa [listGet?_append_lt GLocal GOuter ptrIdx (by omega)] at hg
+                  rwa [PassFlatKit.listGet?_append_left (by omega)] at hg
                 have hmcWf := matchContigI64Stores_wf 1 rest [] (GLocal ++ GOuter)
                   (by omega) (by omega) rfl hwf.2 hmc
                 have h2 := hmcWf.1
                 have hiGet : listGet? GLocal (iIdx - (2 * halfN - 1)) = some (.bits w) := by
                   have hg := hmcWf.2.2 hiBnd.1
-                  rwa [listGet?_append_lt GLocal GOuter _ (by omega)] at hg
+                  rwa [PassFlatKit.listGet?_append_left (by omega)] at hg
                 refine ⟨rfl, rfl, ?_⟩; dsimp only [buildFillVec16Prefix]
                 refine wfCheck_mkV4i32StoreChain (by omega)
-                  (by rw [listGet?_append_lt GLocal _ ptrIdx (by omega)]; exact hptrGet) ?_ ?_
+                  (by rw [PassFlatKit.listGet?_append_left (by omega)]; exact hptrGet) ?_ ?_
                 · rw [listGet?_append_drop GLocal _ GLocal.length (Nat.le_refl _), Nat.sub_self,
-                    listGet?_append_lt GExtra GOuter 0 (by cases GExtra with
+                    PassFlatKit.listGet?_append_left (by cases GExtra with
                       | nil => cases hv0 | cons _ _ => exact Nat.succ_pos _)]; exact hv0
                 · intro GAdd hAdd; dsimp only [op2]
                   rw [wfCheck_let_eq, Bool.and_eq_true, checkArgs_pair_eq, Bool.and_eq_true,
@@ -2310,7 +2303,7 @@ private theorem wfCheck_buildFillVec16Prefix {rs : List Ty} {w hdrDepth : Nat}
                   refine ⟨⟨by apply checkArg_var_iff.mpr
                               rw [listGet?_append_drop GAdd _ _ (by omega),
                                 show iIdx - halfN - GAdd.length = iIdx - (2 * halfN - 1) by omega,
-                                listGet?_append_lt GLocal _ _ (by omega)]; exact hiGet, rfl⟩,
+                                PassFlatKit.listGet?_append_left (by omega)]; exact hiGet, rfl⟩,
                     ⟨by dsimp only [listGet?]; cases listTyDecEq [.bits w] [.bits w] with
                         | isTrue _ => rfl | isFalse h => exact absurd rfl h,
                       by dsimp only [checkArgs]; rw [Bool.and_true]

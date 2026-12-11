@@ -3,7 +3,9 @@ module
 public import LeanQbe.T.MainLemmas
 import LeanQbe.T.MainSplice
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.RegaLemmas3
+import LeanQbe.T.RegaLemmas3a
+import LeanQbe.T.RegaLemmas3b
+import LeanQbe.T.RegaLemmas3c
 public import LeanQbeTest.T.RegaLitmusTarget
 import LeanQbe.T.Native.Std3Guard
 meta import Lean

@@ -27,13 +27,13 @@ open ZeroPeel
 namespace ZeroPeelUnroll2
 
 /-! ## Section 1: Context, `pairSig`, `letBindTup`, & `stripJnz*` WF Helpers -/
-public theorem tyDecEq_self (t : Ty) : tyDecEq t t = isTrue rfl := by
-  cases h : tyDecEq t t with | isTrue _ => rfl | isFalse hn => exact absurd rfl hn
-public theorem listTyDecEq_self (ts : List Ty) : listTyDecEq ts ts = isTrue rfl := by
-  cases h : listTyDecEq ts ts with | isTrue _ => rfl | isFalse hn => exact absurd rfl hn
+public theorem tyDecEq_self (t : Ty) : tyDecEq t t = isTrue rfl :=
+  PassFlatKit.tyDecEq_self t
+public theorem listTyDecEq_self (ts : List Ty) : listTyDecEq ts ts = isTrue rfl :=
+  PassFlatKit.listTyDecEq_self ts
 public theorem checkArg_var_of_listGet? {G : List Ty} {idx : Nat} {t : Ty}
-    (h : listGet? G idx = some t) : checkArg G t (.var idx) = true := by
-  delta checkArg; dsimp only; rw [h]; dsimp only; rw [tyDecEq_self]
+    (h : listGet? G idx = some t) : checkArg G t (.var idx) = true :=
+  PassFlatKit.checkArg_var_of_listGet? h
 private theorem checkArgs_cons_eq {G : List Ty} {t : Ty} {ts : List Ty}
     (a : Arg K t) (as : Tup (Arg K) ts) :
     checkArgs (ts := t :: ts) G (a, as) = (checkArg G t a && checkArgs G as) := rfl

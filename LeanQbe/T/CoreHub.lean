@@ -293,7 +293,6 @@ public import LeanQbe.T.Logic.C0Grind
 public import LeanQbe.T.Logic.C0GrindLemmas
 public import LeanQbe.T.Logic.C0GrindSyntax
 public import LeanQbe.T.Logic.C0GrindTactics
-public import LeanQbe.T.Logic.C0Step
 public import LeanQbe.T.Logic.C0StepAttr
 public import LeanQbe.T.Logic.C0StepRules
 public import LeanQbe.T.Logic.C0Switch
@@ -543,7 +542,6 @@ public import LeanQbe.T.RegaLemmas
 public import LeanQbe.T.RegaLemmas0
 public import LeanQbe.T.RegaLemmas1
 public import LeanQbe.T.RegaLemmas2
-public import LeanQbe.T.RegaLemmas3
 public import LeanQbe.T.RegaLemmas3a
 public import LeanQbe.T.RegaLemmas3b
 public import LeanQbe.T.RegaLemmas3c
@@ -651,6 +649,7 @@ public import LeanQbe.T.Std.Containers.Src.HashMap
 public import LeanQbe.T.Std.Containers.Src.RingBuf
 public import LeanQbe.T.Std.Containers.Src.Vec
 public import LeanQbe.T.StepSimp
+public import LeanQbe.T.StepSimpAttr
 public import LeanQbe.T.TFlatShiftKit
 public import LeanQbe.T.TFlatShiftKitLemmas
 public import LeanQbe.T.TailDup

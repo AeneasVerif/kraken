@@ -128,10 +128,7 @@ public theorem castTy_self {V : Ty → Type} : ∀ (t : Ty) (v : V t), castTy t 
   | .float _, _ => by delta castTy; dsimp only; rw [dite_eq_left rfl]
   | .pair a b, _ => by delta castTy; dsimp only; rw [tyDecEq_self a, tyDecEq_self b]
 
-private theorem denoteArg_var_of_listGet? {vs : List ((t : Ty) × Val t)} {idx : Nat} {t : Ty}
-    {v : Val t} (h : listGet? vs idx = some ⟨t, v⟩) :
-    denoteArg vs (.var idx) = some (.var (t := t) v) := by
-  delta denoteArg lookupV; dsimp only; rw [h]; dsimp only; rw [castTy_self]
+open PassFlatKit (denoteArg_var_of_listGet?)
 
 public theorem denoteArg_pairIvIdx {w : Nat} {tAcc : Ty} {ivIsSecond : Bool}
     (vsLocal vsRest : List ((t : Ty) × Val t)) (iv : BitVec w) (acc : Val tAcc) :

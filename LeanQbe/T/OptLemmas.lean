@@ -203,16 +203,9 @@ theorem tupImm?_eq_some_vals : {ts : List Ty} → {vs : Tup (Arg Val) ts} → {c
       rcases h with ⟨rfl, rfl⟩
       exact congrArg (c, ·) (tupImm?_eq_some_vals hr)
 
-private theorem listGet?_lt_length_opt {α : Type} :
-    (l : List α) → {i : Nat} → {x : α} → listGet? l i = some x → i < l.length
-  | [], _, _, h => nomatch h
-  | _ :: _, 0, _, _ => Nat.zero_lt_succ _
-  | _ :: xs, _ + 1, _, h => Nat.succ_lt_succ (listGet?_lt_length_opt xs h)
-
-private theorem ctxTypes_length_eq {α : Type} {f : α → Type} :
-    {Γ : List α} → {vs : List ((a : α) × f a)} → CtxTypes Γ vs → Γ.length = vs.length
-  | _, _, .nil => rfl
-  | _, _, .cons h => by simp [ctxTypes_length_eq h]
+private abbrev ctxTypes_length_eq {α : Type} {f : α → Type}
+    {Γ : List α} {vs : List ((a : α) × f a)} (h : CtxTypes Γ vs) : Γ.length = vs.length :=
+  PassFlatKit.ctxTypes_len_eq h
 
 private theorem checkArgs_retIdxs_gen :
     (ts suf : List Ty) → checkArgs (pushTypes ts suf) (retIdxs ts) = true
@@ -357,7 +350,7 @@ private theorem wfCheck_mergeRetsAux {rs : List Ty} (consts : List (Tup Val rs))
     dsimp only [TFlat.wfCheck, TFlat.mergeRetsAux] at hwf ⊢
     simp only [Bool.and_eq_true] at hwf ⊢
     have hget := checkJump_eq_true_iff.mp hwf.1
-    exact ⟨checkJump_eq_true_iff.mpr (hpre j ts (listGet?_lt_length_opt _ hget) hget), hwf.2⟩
+    exact ⟨checkJump_eq_true_iff.mpr (hpre j ts (PassFlatKit.listGet?_lt_length hget) hget), hwf.2⟩
   | .ret vs, _, _, _, baseIdx, hwf, hex, hcs, _ => by
     dsimp only [TFlat.wfCheck, TFlat.mergeRetsAux] at hwf ⊢
     cases hv : tupImm? vs with
@@ -572,7 +565,7 @@ private theorem mergeRetsAux_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     obtain ⟨j', hj⟩ := Option.isSome_iff_exists.1 (lookupL_isSome_of_check hΔ hwf.1)
     obtain ⟨args', ha⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hG hwf.2)
-    have hlt := listGet?_lt_length_opt _ (checkJump_eq_true_iff.mp hwf.1)
+    have hlt := PassFlatKit.listGet?_lt_length (checkJump_eq_true_iff.mp hwf.1)
     have hl' : lookupL ls' ts j = some j' := (hpre ts j hlt).trans hj
     dsimp only [TFlat.mergeRetsAux, denote] at h ⊢
     rw [hj] at h; rw [hl', ha]; rw [ha] at h; exact h
