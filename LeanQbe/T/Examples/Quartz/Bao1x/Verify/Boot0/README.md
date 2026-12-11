@@ -33,7 +33,7 @@ Burned-in Ed25519 root public keys (`0x6000_00bc`, `4 × 36` B):
 
 ---
 
-## Module Inventory (`76` Core Modules + Public Entrypoint)
+## Module Inventory (`79` Core Modules + Public Entrypoint)
 
 | Layer | Module | Role & Headline Theorems |
 | :--- | :--- | :--- |
@@ -83,8 +83,9 @@ Burned-in Ed25519 root public keys (`0x6000_00bc`, `4 × 36` B):
 | | `Boot0Ed25519Scalar{SubL,Phase1,Phase2A,Phase2B,Proof}.lean` | Zero-assumption `Scalar29` machine-code proofs: `Scalar29::sub_l` (`bao1xBoot0_scalar29_sub_l_correct`) and `Scalar29::montgomery_mul` mod `edL` (`dalekScalarMontMulSpec_mod_L`, `bao1xBoot0_scalar29_montgomery_mul_mod_L`) |
 | | `Boot0Ed25519SigTryFrom{Phase1,Phase2A,Phase2B,Phase2C,Memcpy,Proof}.lean` | Zero-assumption `InternalSignature::try_from` machine-code proofs: canonical `< edL` scalar rejection (`canonical_bytes_iff_lt_edL`), unaligned 64-byte `memcpy(dst+1, src, 64)` (`bao1xBoot0_memcpy_unaligned_64_to1`), and full `InternalSignature::try_from` (`bao1xBoot0_internalSignature_tryFrom_correct`, `internalSigTryFromCallSpec`) |
 | | `Boot0Ed25519Unaligned64.lean` | Zero-assumption unaligned 64-byte `memcpy` machine-code proof (`bao1xBoot0_memcpy_unaligned_64_from1`) for `InternalSignature` extraction |
-| | `Boot0Ed25519{OuterBase,VerifyPrehashedProof,VerifyStrictBase,OuterWrappers}.lean` | Machine-code verification of `VerifyingKey::verify_prehashed` (`0x6000_6c72`, 47 insns) & `VerifyingKey::verify_strict` (`0x6001_3816`, 60 insns, zero-assumption `decompress` + `is_small_order` + `memcmp`), bridged directly to RFC 8032 `ed25519phVerifySpec` & `ed25519VerifyStrictSpec` (`bao1xBoot0_verify_{prehashed,strict}_implies_rfc8032`) |
-| | `Boot0CryptoEd25519.lean` | Clean umbrella re-exporting all Ed25519 / Curve25519 verification modules (`Spec`, `CryptoSym{,V2}`, `CodeProof`, `GatesProof`, `SqProof`, `MulProof`, `Tier1Proof`, `CurveProof`, `CurveClosed`, `NafProof`, `FieldPrime`, `VerifyMath`, `DecompressProof`, `StrausProof`, `ScalarProof`, `SigTryFromProof`, `OuterWrappers`) |
+| | `Boot0Ed25519{OuterBase,VerifyPrehashedProof,VerifyStrictBase,OuterWrappers}.lean` | Machine-code verification of `VerifyingKey::verify_prehashed` (`0x6000_6c72`, 47 insns) & `VerifyingKey::verify_strict` (`0x6001_3816`, 60 insns, zero-assumption `sigTryFromContract_concrete` + `decompress` + `is_small_order` + `memcmp`), bridged directly to RFC 8032 `ed25519phVerifySpec` & `ed25519VerifyStrictSpec` (`bao1xBoot0_verify_{prehashed,strict}_implies_rfc8032`) |
+| | `Boot0Ed25519Combohash{Base,Drivers,Proof}.lean` | Hardware `COMBOHASH` MMIO SHA-256/SHA-512 machine-code proofs (`bao1xBoot0_combohash_sha256_compress_block_correct`, `bao1xBoot0_combohash_sha512_compress_blocks_correct`, `bao1xBoot0_sha512_finalize_correct`, `bao1xBoot0_combohash_drivers_nonvacuous`) verifying FIPS 180-4 SHA-512 padding, final block streaming, and digest readback over `Boot0Steps` |
+| | `Boot0CryptoEd25519.lean` | Clean umbrella re-exporting all Ed25519 / Curve25519 verification modules (`Spec`, `CryptoSym{,V2}`, `CodeProof`, `GatesProof`, `SqProof`, `MulProof`, `Tier1Proof`, `CurveProof`, `CurveClosed`, `NafProof`, `FieldPrime`, `VerifyMath`, `DecompressProof`, `StrausProof`, `ScalarProof`, `SigTryFromProof`, `OuterWrappers`, `CombohashProof`) |
 | **Public Auditor Entrypoint** | `Bao1xBoot0EndToEnd.lean` | Unified top-level theorem `bao1xBoot0_v0100_verified_endToEnd` (pinning both official `v0.10.0` `baobit` SHA-512 digests + all silicon/early-init/security/crypto/non-vacuity guarantees), plus `bao1xBoot0_silicon_reset_caveats_and_earlyInit`, `bao1xBoot0_noncrypto_boot_security_endToEnd`, `bao1xBoot0_crypto_kat_ed25519_and_boot1_abi`, `bao1xBoot0_endToEnd_nonvacuity_witness` |
 
 ---
