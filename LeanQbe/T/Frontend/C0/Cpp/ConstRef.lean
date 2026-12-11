@@ -1004,6 +1004,11 @@ private def checkCastCompat (sym : SymbolTable) (kind : String) (isReinterpret :
       throw s!"reinterpret_cast unsupported for {repr srcTy} -> {repr tgtTy}"
     pure ()
 
+private def c0F64BuiltinRetTy? : String → Option QualType
+  | "c0_f64_abs" | "c0_f64_sqrt" | "c0_f64_fma"
+  | "c0_f64_min" | "c0_f64_max" => some (QualType.plain .f64)
+  | _ => none
+
 private partial def isLocalNonMemRef (ctx : CheckCtx) : CppExpr → Option String
   | .var nm =>
     match ctx.lookupLocal nm with
@@ -1373,7 +1378,7 @@ mutual
       if let some hooked ← hooks.resolveCall ctx fnPath isG targs then
         return hooked
       if !isG && fnPath.length == 1 then
-        if let some bt := c0BuiltinRetTy? fnPath.head! then
+        if let some bt := c0BuiltinRetTy? fnPath.head! <|> c0F64BuiltinRetTy? fnPath.head! then
           return { expr := .call fnPath true (targs.map (·.expr)), ty := bt }
       let some stem ← resolveFnStemInScope ctx.sym ctx.curNs ctx.curUsings fnPath isG
         | throw s!"unknown function '{String.intercalate "::" fnPath}'"

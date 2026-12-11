@@ -26,6 +26,7 @@ namespace LeanQbe.T.Amd64.AsmV2
 inductive XedSpace where
   | legacy
   | vex
+  | evex
   deriving DecidableEq, Repr, Inhabited
 
 inductive XedBitVal where
@@ -213,6 +214,7 @@ structure FieldEnv where
   | "norexb_prefix" => some [.guard "REXB" .eq 0]
   | "norexb4_prefix" => some [.guard "REXB4" .eq 0]
   | "VV1" => some [.guard "VEXVALID" .eq 1]
+  | "EVV" => some [.guard "VEXVALID" .eq 2]
   | "V0F" => some [.guard "MAP" .eq 1]
   | "V0F38" => some [.guard "MAP" .eq 2]
   | "V0F3A" => some [.guard "MAP" .eq 3]
@@ -222,7 +224,10 @@ structure FieldEnv where
   | "VF3" => some [.guard "VEX_PREFIX" .eq 3]
   | "VL128" => some [.guard "VL" .eq 0]
   | "VL256" => some [.guard "VL" .eq 1]
+  | "VL512" => some [.guard "VL" .eq 2]
   | "NOVSR" => some [.guard "VEXDEST3" .eq 1, .guard "VEXDEST210" .eq 7]
+  | "NOEVSR" =>
+    some [.guard "VEXDEST3" .eq 1, .guard "VEXDEST210" .eq 7, .guard "VEXDEST4" .eq 0]
   | _ => none
 
 @[expose] def parsePatTokU8 (bs : List UInt8) : Except String (List XedPatTok) :=
@@ -276,7 +281,7 @@ structure FieldEnv where
 @[expose] def parseOpSpecU8 (bs : List UInt8) : Except String XedOpSpec :=
   let (lhs, restBs) :=
     match splitOnceByte 61 bs with
-    | some (l, r) => (u8sToString l, r)
+    | some (l, r) => if l.contains 58 then ("", bs) else (u8sToString l, r)
     | none => ("", bs)
   let parts := (splitOnByte 58 restBs).map u8sToString
   match lhs, parts with
@@ -295,13 +300,19 @@ structure FieldEnv where
 @[expose] def parseOpSpecsU8 : List (List UInt8) → Except String (List XedOpSpec)
   | [] => .ok []
   | t :: rest => do
-    let op ← parseOpSpecU8 t
-    let tl ← parseOpSpecsU8 rest
-    .ok (op :: tl)
+    if t.take 14 == [69, 77, 88, 95, 66, 82, 79, 65, 68, 67, 65, 83, 84, 95] then
+      parseOpSpecsU8 rest
+    else
+      let op ← parseOpSpecU8 t
+      let tl ← parseOpSpecsU8 rest
+      .ok (op :: tl)
 
 @[expose] def inferSpaceAndMapU8 (toks : List (List UInt8)) : XedSpace × Nat :=
   let strs := toks.map u8sToString
-  if strs.contains "VV1" then
+  if strs.contains "EVV" then
+    let mp := if strs.contains "V0F38" then 2 else if strs.contains "V0F3A" then 3 else 1
+    (.evex, mp)
+  else if strs.contains "VV1" then
     let mp := if strs.contains "V0F38" then 2 else if strs.contains "V0F3A" then 3 else 1
     (.vex, mp)
   else
@@ -525,6 +536,32 @@ theorem parseXedBlock_xedJoinLines (a : String) (rest : List String)
   let n1 := p1.toNat
   decodeVex3 env (UInt8.ofNat ((n1 / 128) % 2 * 128 + 97)) (UInt8.ofNat (n1 % 128))
 
+@[expose] def decodeEvex (env : FieldEnv) (p0 p1 p2 : UInt8) : FieldEnv :=
+  let n0 := p0.toNat
+  let n1 := p1.toNat
+  let n2 := p2.toNat
+  let rBit := 1 - (n0 / 128) % 2
+  let xBit := 1 - (n0 / 64) % 2
+  let bBit := 1 - (n0 / 32) % 2
+  let r4Bit := 1 - (n0 / 16) % 2
+  let mapNo := n0 % 8
+  let wBit := (n1 / 128) % 2
+  let vvvvRaw := (n1 / 8) % 16
+  let v3 := (vvvvRaw / 8) % 2
+  let v210 := vvvvRaw % 8
+  let ubit := (n1 / 4) % 2
+  let pp := decodeVexPp (n1 % 4)
+  let zBit := (n2 / 128) % 2
+  let vl := (n2 / 32) % 4
+  let bcrc := (n2 / 16) % 2
+  let v4Bit := 1 - (n2 / 8) % 2
+  let mask := n2 % 8
+  let e0 := (((env.set "VEXVALID" 2).set "MAP" mapNo).set "REXR" rBit).set "REXR4" r4Bit
+  let e1 := ((e0.set "REXX" xBit).set "REXB" bBit).set "REXW" wBit
+  let e2 := (((e1.set "VEXDEST3" v3).set "VEXDEST210" v210).set "UBIT" ubit).set "VEX_PREFIX" pp
+  let e3 := ((((e2.set "ZEROING" zBit).set "VL" vl).set "BCRC" bcrc).set "VEXDEST4" v4Bit)
+  setLong64Sizes (e3.set "MASK" mask)
+
 @[expose] def peekLegacyMap (bytes : ByteArray) (off : Nat) : Option Nat :=
   match readByteAt? bytes off with
   | none => none
@@ -560,6 +597,14 @@ and `CPUID.BMI1` / `TZCNT = 1`). -/
       | some p1 =>
         some (.vex, 1, decodeVex2 envP p1, off1 + 2)
       | none => none
+    else if b == (0x62 : UInt8) && !hasLR then
+      match readByteAt? bytes (off1 + 1), readByteAt? bytes (off1 + 2),
+            readByteAt? bytes (off1 + 3) with
+      | some p0, some p1, some p2 =>
+        if (p0.toNat / 4) % 4 == 0 then
+          some (.evex, p0.toNat % 8, decodeEvex envP p0 p1 p2, off1 + 4)
+        else none
+      | _, _, _ => none
     else
       match peekLegacyMap bytes off1 with
       | none => none
@@ -631,6 +676,21 @@ and `CPUID.BMI1` / `TZCNT = 1`). -/
     (readUIntLE? bytes off 4).map fun v => ((env.set "DISP" v).set "DISP_WIDTH" 32, off + 4)
   | "BRANCH_HINT" | "CET_NO_TRACK" | "REMOVE_SEGMENT" =>
     some (env, off)
+  | "ESIZE_32_BITS" => some (env.set "ELEMENT_SIZE" 32, off)
+  | "ESIZE_64_BITS" => some (env.set "ELEMENT_SIZE" 64, off)
+  | "NELEM_FULL" =>
+    if env.get "VL" == 2 then
+      let nelem :=
+        if env.get "BCRC" == 1 then 1
+        else if env.get "ELEMENT_SIZE" == 64 then 8 else 16
+      some (env.set "NELEM" nelem, off)
+    else none
+  | "NELEM_FULLMEM" =>
+    if env.get "VL" == 2 then
+      some (env.set "NELEM" (if env.get "ELEMENT_SIZE" == 64 then 8 else 16), off)
+    else none
+  | "NELEM_ONE" => some (env.set "NELEM" 1, off)
+  | "NELEM_TUPLE4" => some (env.set "NELEM" 4, off)
   | _ => none
 
 @[expose] def evalGuard (env : FieldEnv) (fld : String) (op : XedGuardOp) (v : Nat) : Bool :=
@@ -710,6 +770,25 @@ and `CPUID.BMI1` / `TZCNT = 1`). -/
   #["YMM0", "YMM1", "YMM2", "YMM3", "YMM4", "YMM5", "YMM6", "YMM7",
     "YMM8", "YMM9", "YMM10", "YMM11", "YMM12", "YMM13", "YMM14", "YMM15"]
 
+@[expose] def xmm32Names : Array String :=
+  xmmNames ++
+    #["XMM16", "XMM17", "XMM18", "XMM19", "XMM20", "XMM21", "XMM22", "XMM23",
+      "XMM24", "XMM25", "XMM26", "XMM27", "XMM28", "XMM29", "XMM30", "XMM31"]
+
+@[expose] def ymm32Names : Array String :=
+  ymmNames ++
+    #["YMM16", "YMM17", "YMM18", "YMM19", "YMM20", "YMM21", "YMM22", "YMM23",
+      "YMM24", "YMM25", "YMM26", "YMM27", "YMM28", "YMM29", "YMM30", "YMM31"]
+
+@[expose] def zmmNames : Array String :=
+  #["ZMM0", "ZMM1", "ZMM2", "ZMM3", "ZMM4", "ZMM5", "ZMM6", "ZMM7",
+    "ZMM8", "ZMM9", "ZMM10", "ZMM11", "ZMM12", "ZMM13", "ZMM14", "ZMM15",
+    "ZMM16", "ZMM17", "ZMM18", "ZMM19", "ZMM20", "ZMM21", "ZMM22", "ZMM23",
+    "ZMM24", "ZMM25", "ZMM26", "ZMM27", "ZMM28", "ZMM29", "ZMM30", "ZMM31"]
+
+@[expose] def maskNames : Array String :=
+  #["K0", "K1", "K2", "K3", "K4", "K5", "K6", "K7"]
+
 @[expose] def evalOperandNt (nm : String) (env : FieldEnv) : Option String :=
   let eosz := env.get "EOSZ"
   let hasRex := env.get "REX" == 1
@@ -718,6 +797,9 @@ and `CPUID.BMI1` / `TZCNT = 1`). -/
   let sIdx := env.get "REXB" * 8 + env.get "SRM"
   let vvvvInv := env.get "VEXDEST3" * 8 + env.get "VEXDEST210"
   let nIdx := 15 - (vvvvInv % 16)
+  let r5Idx := env.get "REXR4" * 16 + rIdx
+  let b5Idx := env.get "REXX" * 16 + bIdx
+  let n5Idx := env.get "VEXDEST4" * 16 + nIdx
   match nm with
   | "GPR8_R()" => some (resolveGpr 0 rIdx hasRex)
   | "GPR8_B()" => some (resolveGpr 0 bIdx hasRex)
@@ -741,6 +823,12 @@ and `CPUID.BMI1` / `TZCNT = 1`). -/
   | "YMM_R()" => some (ymmNames.getD rIdx "YMM0")
   | "YMM_B()" => some (ymmNames.getD bIdx "YMM0")
   | "YMM_N()" => some (ymmNames.getD nIdx "YMM0")
+  | "XMM_B3()" => some (xmm32Names.getD b5Idx "XMM0")
+  | "YMM_B3()" => some (ymm32Names.getD b5Idx "YMM0")
+  | "ZMM_R3()" => some (zmmNames.getD r5Idx "ZMM0")
+  | "ZMM_B3()" => some (zmmNames.getD b5Idx "ZMM0")
+  | "ZMM_N3()" => some (zmmNames.getD n5Idx "ZMM0")
+  | "MASK1()" => some (maskNames.getD (env.get "MASK") "K0")
   | "OrAX()" => some (resolveGpr eosz 0 true)
   | "OrDX()" => some (resolveGpr eosz 2 true)
   | "rIP()" => some "RIP"
@@ -754,6 +842,7 @@ structure XedMem where
   scale : Nat
   disp : Nat
   dispWidth : Nat
+  dispScale : Nat := 1
   deriving DecidableEq, Repr, Inhabited
 
 @[expose] def evalXedMem (env : FieldEnv) : XedMem :=
@@ -763,6 +852,8 @@ structure XedMem where
   let rexx := env.get "REXX"
   let disp := env.get "DISP"
   let dispWidth := env.get "DISP_WIDTH"
+  let dispScale :=
+    if env.get "VEXVALID" == 2 then (env.get "ELEMENT_SIZE" * env.get "NELEM") / 8 else 1
   let addrRegs := if env.get "ASZ" == 1 then gpr32Names else gpr64Names
   let ipReg := if env.get "ASZ" == 1 then "EIP" else "RIP"
   if rmVal == 4 then
@@ -772,12 +863,12 @@ structure XedMem where
     let base4 := rexb * 8 + sibBase
     let idx? := if idx4 == 4 then none else some (addrRegs.getD idx4 "RAX")
     let base? := if modVal == 0 && sibBase == 5 then none else some (addrRegs.getD base4 "RAX")
-    { base?, index? := idx?, scale := sc, disp, dispWidth }
+    { base?, index? := idx?, scale := sc, disp, dispWidth, dispScale }
   else
     let base4 := rexb * 8 + rmVal
     let base? :=
       if modVal == 0 && rmVal == 5 then some ipReg else some (addrRegs.getD base4 "RAX")
-    { base?, index? := none, scale := 1, disp, dispWidth }
+    { base?, index? := none, scale := 1, disp, dispWidth, dispScale }
 
 structure XedDecOp where
   lhs : String

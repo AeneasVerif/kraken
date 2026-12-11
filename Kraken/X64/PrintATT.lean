@@ -173,6 +173,37 @@ def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   | .vpermi2q d a b => s!"vpermi2q {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
   | .vpermi2d d a b => s!"vpermi2d {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
   | .vinserti64x4 d a b i => s!"vinserti64x4 ${const i}, {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
+  | .vaddsd d a b => s!"vaddsd {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vsubsd d a b => s!"vsubsd {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vmulsd d a b => s!"vmulsd {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vdivsd d a b => s!"vdivsd {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vsqrtsd d a b => s!"vsqrtsd {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vfmadd231sd d a b => s!"vfmadd231sd {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vucomisd a b => s!"vucomisd {avxRm aw b}, {avxReg a}"
+  | .vcvtsi2sd n d a b =>
+    let suf := match n with | .W64 => "q" | _ => "l"
+    s!"vcvtsi2sd{suf} {rm aw b}, {avxReg a}, {avxReg d}"
+  | .vcvttsd2si n d a =>
+    let suf := match n with | .W64 => "q" | _ => "l"
+    s!"vcvttsd2si{suf} {avxRm aw a}, {reg d}"
+  | .vpand d a b => s!"vpand {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vpxor d a b => s!"vpxor {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vpcmpeqd d a b => s!"vpcmpeqd {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vpsrlq d a i => s!"vpsrlq ${const i}, {avxReg a}, {avxReg d}"
+  | .vpsllq d a i => s!"vpsllq ${const i}, {avxReg a}, {avxReg d}"
+  | .vaddpd d a b => s!"vaddpd {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vsubpd d a b => s!"vsubpd {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vmulpd d a b => s!"vmulpd {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vfmadd231pd d a b => s!"vfmadd231pd {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vbroadcastsd d a => s!"vbroadcastsd {avxRm aw a}, {avxReg d}"
+  | .vunpcklpd d a b => s!"vunpcklpd {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vinsertf128 d a b i => s!"vinsertf128 ${const i}, {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vextractf128 d a i => s!"vextractf128 ${const i}, {avxReg a}, {avxRm aw d}"
+  | .vmovupd d x => two "vmovupd" d x
+  | .vpandq d a b => s!"vpandq {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vpxorq d a b => s!"vpxorq {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vinsertf64x4 d a b i => s!"vinsertf64x4 ${const i}, {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vextractf64x4 d a i => s!"vextractf64x4 ${const i}, {avxReg a}, {avxRm aw d}"
 
 def instr : Instr → String
   | .regular aw _ op => operation aw op

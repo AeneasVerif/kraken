@@ -5,6 +5,8 @@ public import LeanQbe.T.Amd64.AsmV2.XedSubsetTextAlu2
 public import LeanQbe.T.Amd64.AsmV2.XedSubsetTextCc
 public import LeanQbe.T.Amd64.AsmV2.XedSubsetTextMisc1
 public import LeanQbe.T.Amd64.AsmV2.XedSubsetTextMisc2
+public import LeanQbe.T.Amd64.AsmV2.XedSubsetTextVec
+public import LeanQbe.T.Amd64.AsmV2.XedSubsetTextEvex
 
 /-!
 # Verbatim Intel XED `v2026.08.23` Instruction Subset (`XedSubsetText`)
@@ -26,7 +28,7 @@ namespace LeanQbe.T.Amd64.AsmV2
   | [a] => a
   | a :: rest => a ++ "\n" ++ xedJoinLines rest
 
-/-- Sharded raw line blocks (`18` chunks of `<= 25` blocks each) for fast kernel proofs. -/
+/-- Sharded raw line blocks (`21` chunks of `<= 25` blocks each) for fast kernel proofs. -/
 @[expose] def xedSubsetRawChunks : List (List (String × List String)) :=
   [ xedBlocksAluRawChunk0
   , xedBlocksAluRawChunk1
@@ -45,7 +47,11 @@ namespace LeanQbe.T.Amd64.AsmV2
   , xedBlocksMisc2RawChunk0
   , xedBlocksMisc2RawChunk1
   , xedBlocksMisc2RawChunk2
-  , xedBlocksMisc2RawChunk3 ]
+  , xedBlocksMisc2RawChunk3
+  , xedBlocksVecF64Raw
+  , xedBlocksVecAvx2BitRaw
+  , xedBlocksVecAvx2PdRaw
+  , xedBlocksVecEvexRaw ]
 
 /-- Combined array of `(iclass, verbatimBlockText)` entries for our x86-64 subset. -/
 @[expose] def xedSubsetBlocks : Array (String × String) :=

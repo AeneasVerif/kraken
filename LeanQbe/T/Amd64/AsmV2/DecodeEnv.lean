@@ -300,7 +300,7 @@ public theorem hmatch_spineOk {p : EncPacket} {isOne isRel : Bool} {d : XedFormD
     (h : PacketMatchesDesc p isOne isRel d = true) :
     (match p.spine with
      | .legacy h66 hF3 rex? =>
-       !d.key.isVex &&
+       !d.key.isVex && !rolesUseZmm d.roles &&
        d.mapNo == expectedLegacyMap p.opcodes &&
        d.key.req66?.all (· == h66) &&
        (d.key.reqF3 == hF3) &&
@@ -327,7 +327,16 @@ public theorem hmatch_spineOk {p : EncPacket} {isOne isRel : Bool} {d : XedFormD
        !d.key.reqF3 &&
        d.key.reqRexW?.all (· == w) &&
        d.key.vexPp == decodeVexPp pp.toNat &&
-       (!d.reqNovsr || vvvv == 0#4)) = true :=
+       (!d.reqNovsr || vvvv == 0#4)
+     | .evex _ r4 _ _ map w vvvv v4 pp z vl bcrc aaa =>
+       !d.key.isVex && rolesUseZmm d.roles &&
+       d.mapNo == map.toNat &&
+       d.key.req66?.isNone &&
+       !d.key.reqF3 &&
+       d.key.reqRexW?.all (· == w) &&
+       d.key.vexPp == decodeVexPp pp.toNat &&
+       (!d.reqNovsr || (vvvv == 0#4 && !v4)) &&
+       !r4 && !v4 && !z && vl == 2#2 && !bcrc && aaa == 0#3) = true :=
   and_right_true (and_left_true (and_left_true h))
 
 public theorem hmatch_dfOk {p : EncPacket} {isOne isRel : Bool} {d : XedFormDesc}
@@ -391,9 +400,12 @@ public theorem hmatch_immOk {p : EncPacket} {isOne isRel : Bool} {d : XedFormDes
    | some (_, .mem a), true =>
      env.get "REXX" = (if (addrRexXB a).1 then 1 else 0) →
      env.get "REXB" = (if (addrRexXB a).2 then 1 else 0) →
-     evalXedMem env = expectedXedMem a
+     evalXedMem env =
+       expectedXedMemScaled
+         (if env.get "VEXVALID" == 2 then (st.evexEsize * st.evexNelem) / 8 else 1) a
    | _, _ => True) ∧
-  (st.immShape != .none → ImmEnvAt p isOne isRel env)
+  (st.immShape != .none → ImmEnvAt p isOne isRel env) ∧
+  (env.get "ELEMENT_SIZE" = st.evexEsize ∧ env.get "NELEM" = st.evexNelem)
 
 @[expose] public def FinalEnvAt (p : EncPacket) (d : XedFormDesc) (isOne isRel : Bool)
     (env : FieldEnv) : Prop :=
@@ -410,7 +422,9 @@ public theorem hmatch_immOk {p : EncPacket} {isOne isRel : Bool} {d : XedFormDes
    | some (_, .mem a) =>
      env.get "REXX" = (if (addrRexXB a).1 then 1 else 0) →
      env.get "REXB" = (if (addrRexXB a).2 then 1 else 0) →
-     evalXedMem env = expectedXedMem a
+     evalXedMem env =
+       expectedXedMemScaled
+         (if rolesUseZmm d.roles then descExpectedDispScale d.key.iclass else 1) a
    | _ => True) ∧
   ImmEnvAt p isOne isRel env
 
@@ -444,20 +458,34 @@ public theorem expectedMemEnv_get_of_ne (env : FieldEnv) (a : MemAddr) {k : Stri
 
 private theorem evalXedMem_congr {env1 env2 : FieldEnv}
     (hg : ∀ f ∈ ["ASZ", "MOD", "RM", "REXB", "REXX", "SIBSCALE", "SIBINDEX", "SIBBASE",
-      "DISP", "DISP_WIDTH"], env1.get f = env2.get f) :
+      "DISP", "DISP_WIDTH", "VEXVALID", "ELEMENT_SIZE", "NELEM"], env1.get f = env2.get f) :
     evalXedMem env1 = evalXedMem env2 := by
   delta evalXedMem
   rw [hg "ASZ" (by decide), hg "MOD" (by decide), hg "RM" (by decide),
     hg "REXB" (by decide), hg "REXX" (by decide), hg "SIBSCALE" (by decide),
     hg "SIBINDEX" (by decide), hg "SIBBASE" (by decide), hg "DISP" (by decide),
-    hg "DISP_WIDTH" (by decide)]
+    hg "DISP_WIDTH" (by decide), hg "VEXVALID" (by decide),
+    hg "ELEMENT_SIZE" (by decide), hg "NELEM" (by decide)]
 
 public theorem evalXedMem_set_of_ne (env : FieldEnv) {k : String}
     (hk : k ∉ ["ASZ", "MOD", "RM", "REXB", "REXX", "SIBSCALE", "SIBINDEX", "SIBBASE",
-      "DISP", "DISP_WIDTH"]) (v : Nat) :
+      "DISP", "DISP_WIDTH", "VEXVALID", "ELEMENT_SIZE", "NELEM"]) (v : Nat) :
     evalXedMem (env.set k v) = evalXedMem env :=
   evalXedMem_congr fun f hf =>
     FieldEnv.get_set_ne env (fun he => by subst he; exact hk hf) v
+
+private theorem evalXedMem_set_evex_meta (env : FieldEnv) {k : String}
+    (hk : k = "ELEMENT_SIZE" ∨ k = "NELEM") (v : Nat) :
+    evalXedMem (env.set k v) =
+      { evalXedMem env with
+        dispScale :=
+          if env.get "VEXVALID" == 2 then
+            ((env.set k v).get "ELEMENT_SIZE" * (env.set k v).get "NELEM") / 8
+          else 1 } := by
+  rcases hk with rfl | rfl <;>
+    (delta evalXedMem; dsimp only
+     simp only [FieldEnv.get_set_iff, beq_iff_eq, String.reduceEq, ↓reduceIte]
+     split <;> rfl)
 
 private theorem spineField_not_mem (f : String) (hf : f ∈ spineFieldNames) :
     f ∉ ["SIB", "SIBSCALE", "SIBINDEX", "SIBBASE", "DISP", "DISP_WIDTH"] := by
@@ -523,6 +551,30 @@ private theorem spineEnvInv_congr {p : EncPacket} {ce imm66 : Bool} {env1 env2 :
       by rw [hget "REXB" (by decide)]; exact hb,
       by rw [hget "VEXDEST3" (by decide)]; exact hd3,
       by rw [hget "VEXDEST210" (by decide)]; exact hd210⟩
+  | evex r r4 x b map w vvvv v4 pp z vl bcrc aaa =>
+    rw [hs] at hsp
+    rcases hsp with ⟨hvv, hmp, ⟨hvl, hp66⟩, hosz, hrep, hrex, hvpp, hw, hr, hr4, hx, hb,
+      hd3, hd210, hv4, hub, hz, hbc, hmsk⟩
+    exact ⟨by rw [hget "VEXVALID" (by decide)]; exact hvv,
+      by rw [hget "MAP" (by decide)]; exact hmp,
+      ⟨by rw [hget "VL" (by decide)]; exact hvl,
+       by rw [hget "PREFIX66" (by decide)]; exact hp66⟩,
+      by rw [hget "OSZ" (by decide)]; exact hosz,
+      by rw [hget "REP" (by decide)]; exact hrep,
+      by rw [hget "REX" (by decide)]; exact hrex,
+      by rw [hget "VEX_PREFIX" (by decide)]; exact hvpp,
+      by rw [hget "REXW" (by decide)]; exact hw,
+      by rw [hget "REXR" (by decide)]; exact hr,
+      by rw [hget "REXR4" (by decide)]; exact hr4,
+      by rw [hget "REXX" (by decide)]; exact hx,
+      by rw [hget "REXB" (by decide)]; exact hb,
+      by rw [hget "VEXDEST3" (by decide)]; exact hd3,
+      by rw [hget "VEXDEST210" (by decide)]; exact hd210,
+      by rw [hget "VEXDEST4" (by decide)]; exact hv4,
+      by rw [hget "UBIT" (by decide)]; exact hub,
+      by rw [hget "ZEROING" (by decide)]; exact hz,
+      by rw [hget "BCRC" (by decide)]; exact hbc,
+      by rw [hget "MASK" (by decide)]; exact hmsk⟩
 
 public theorem spineEnvInv_expectedMemEnv {p : EncPacket} {ce imm66 : Bool} {env : FieldEnv}
     (h : SpineEnvInv p ce env imm66) (a : MemAddr) :
@@ -534,7 +586,7 @@ public theorem spineEnvInv_expectedMemEnv {p : EncPacket} {ce imm66 : Bool} {env
 private theorem uimm_disjoint : ∀ k ∈ ["UIMM0", "IMM_WIDTH"],
     k ∉ spineFieldNames ∧ k ≠ "EOSZ" ∧
     k ∉ ["ASZ", "MOD", "RM", "REXB", "REXX", "SIBSCALE", "SIBINDEX", "SIBBASE",
-      "DISP", "DISP_WIDTH"] ∧
+      "DISP", "DISP_WIDTH", "VEXVALID", "ELEMENT_SIZE", "NELEM"] ∧
     k ≠ "SRM" ∧ k ≠ "MOD" ∧ k ≠ "REG" ∧ k ≠ "RM" ∧ k ≠ "OSZ" ∧
     k ≠ "DISP" ∧ k ≠ "DISP_WIDTH" := by
   decide
@@ -569,7 +621,7 @@ private theorem envAt_set_uimm_priv {p : EncPacket} {d : XedFormDesc} {isOne isR
   obtain ⟨hsp1, he1, hxm1, hsr1, hm1, hrg1, hrm1, ho1, hd1, hdw1⟩ := uimm_disjoint k1 hk1
   obtain ⟨hsp2, he2, hxm2, hsr2, hm2, hrg2, hrm2, ho2, hd2, hdw2⟩ := uimm_disjoint k2 hk2
   refine ⟨spineEnvInv_set (spineEnvInv_set hEnv.1 hsp1 (fun _ => he1) v1) hsp2
-      (fun _ => he2) v2, ?_, ?_, ?_, ?_, ?_, fun _ => himm⟩
+      (fun _ => he2) v2, ?_, ?_, ?_, ?_, ?_, fun _ => himm, ?_⟩
   · intro hdf ho
     rw [FieldEnv.get_set_ne _ he2.symm, FieldEnv.get_set_ne _ he1.symm]
     rw [FieldEnv.get_set_ne _ ho2.symm, FieldEnv.get_set_ne _ ho1.symm] at ho
@@ -600,8 +652,13 @@ private theorem envAt_set_uimm_priv {p : EncPacket} {d : XedFormDesc} {isOne isR
         · dsimp only; intro hxx hxb
           rw [evalXedMem_set_of_ne _ hxm2, evalXedMem_set_of_ne _ hxm1]
           rw [FieldEnv.get_set_ne _ (fun h => by subst h; exact hxm2 (by decide)),
-            FieldEnv.get_set_ne _ (fun h => by subst h; exact hxm1 (by decide))] at hxx hxb
+            FieldEnv.get_set_ne _ (fun h => by subst h; exact hxm1 (by decide))] at hxx hxb ⊢
           have h5 := hEnv.2.2.2.2.2.1; rw [hm, hnt] at h5; exact h5 hxx hxb
+  · rw [FieldEnv.get_set_ne _ (fun h => by subst h; exact hxm2 (by decide)),
+      FieldEnv.get_set_ne _ (fun h => by subst h; exact hxm1 (by decide)),
+      FieldEnv.get_set_ne _ (fun h => by subst h; exact hxm2 (by decide)),
+      FieldEnv.get_set_ne _ (fun h => by subst h; exact hxm1 (by decide))]
+    exact hEnv.2.2.2.2.2.2.2
 
 public theorem envAt_set_uimm {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
     {st : PatScanState} {env : FieldEnv} {ish : ImmShape}
@@ -623,7 +680,9 @@ private theorem envAt_set_one_priv {p : EncPacket} {d : XedFormDesc} {isRel : Bo
     fun hnt hnr => by
       rw [FieldEnv.get_set_ne _ hd.symm, FieldEnv.get_set_ne _ hdw.symm]
       exact hEnv.2.2.2.2.1 hnt hnr,
-    ?_, fun _ => by dsimp only [ImmEnvAt]; exact FieldEnv.get_set_eq env "UIMM0" 1⟩
+    ?_, fun _ => by dsimp only [ImmEnvAt]; exact FieldEnv.get_set_eq env "UIMM0" 1,
+    by rw [FieldEnv.get_set_ne _ (by decide), FieldEnv.get_set_ne _ (by decide)]
+       exact hEnv.2.2.2.2.2.2.2⟩
   · cases hs : p.srm? <;> cases hsb : st.srmBase? <;> try trivial
     have h3 := hEnv.2.2.1; rw [hs, hsb] at h3
     rw [FieldEnv.get_set_ne _ hsr.symm]; exact h3
@@ -643,7 +702,7 @@ private theorem envAt_set_one_priv {p : EncPacket} {d : XedFormDesc} {isRel : Bo
         · trivial
         · dsimp only; intro hxx hxb
           rw [evalXedMem_set_of_ne _ hxm]
-          rw [FieldEnv.get_set_ne _ (fun h => absurd h (by decide))] at hxx hxb
+          rw [FieldEnv.get_set_ne _ (fun h => absurd h (by decide))] at hxx hxb ⊢
           have h5 := hEnv.2.2.2.2.2.1; rw [hm0, hnt] at h5; exact h5 hxx hxb
 
 public theorem envAt_set_one {p : EncPacket} {d : XedFormDesc} {isRel : Bool}
@@ -664,7 +723,10 @@ private theorem envAt_set_disp_priv {p : EncPacket} {d : XedFormDesc} {isOne : B
       rw [FieldEnv.get_set_ne _ (by decide), FieldEnv.get_set_ne _ (by decide)] at ho
       exact hEnv.2.1 hdf ho,
     ?_, (by rw [hpmod]; trivial), (fun _ hbad => by cases hbad),
-    (by rw [hpmod]; trivial), fun _ => himm⟩
+    (by rw [hpmod]; trivial), fun _ => himm,
+    by rw [FieldEnv.get_set_ne _ (by decide), FieldEnv.get_set_ne _ (by decide),
+         FieldEnv.get_set_ne _ (by decide), FieldEnv.get_set_ne _ (by decide)]
+       exact hEnv.2.2.2.2.2.2.2⟩
   cases hs0 : p.srm? <;> cases hsb0 : st.srmBase? <;> try trivial
   have h3 := hEnv.2.2.1; rw [hs0, hsb0] at h3
   rw [FieldEnv.get_set_ne _ (by decide), FieldEnv.get_set_ne _ (by decide)]; exact h3
@@ -714,7 +776,7 @@ private theorem envAt_set_df64_priv {p : EncPacket} {d : XedFormDesc} {isOne isR
     rcases henv1 with ⟨_, rfl⟩ | ⟨_, rfl⟩
     · rw [evalXedMem_set_of_ne _ (by decide), evalXedMem_set_of_ne _ (by decide)]
     · exact evalXedMem_set_of_ne _ (by decide) _
-  refine ⟨hsp1, fun _ _ => heosz3, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨hsp1, fun _ _ => heosz3, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · cases hs0 : p.srm? <;> cases hsb0 : st1.srmBase? <;> try trivial
     have h3 := hEnv.2.2.1; rw [hs0, ← heqFlags.1, hsb0] at h3
     dsimp only; rw [hget "SRM" (by decide)]; exact h3
@@ -738,14 +800,25 @@ private theorem envAt_set_df64_priv {p : EncPacket} {d : XedFormDesc} {isOne isR
         · dsimp only; intro hxx hxb
           rw [hget "REXX" (by decide)] at hxx
           rw [hget "REXB" (by decide)] at hxb
-          rw [hmem1]
+          rw [hget "VEXVALID" (by decide), hmem1]
           have h5 := hEnv.2.2.2.2.2.1; rw [hm0, hnt0] at h5
+          have hes : st1.evexEsize = st.evexEsize ∧ st1.evexNelem = st.evexNelem := by
+            rcases henv1 with ⟨rfl, _⟩ | ⟨rfl, _⟩
+            · rw [hval1 rfl]; exact ⟨rfl, rfl⟩
+            · rw [hval2 rfl]; exact ⟨rfl, rfl⟩
+          rw [hes.1, hes.2]
           exact h5 hxx hxb
   · intro himm
     rw [heqFlags.2.2.2.1] at himm
-    exact immEnvAt_congr (hEnv.2.2.2.2.2.2 himm)
+    exact immEnvAt_congr (hEnv.2.2.2.2.2.2.1 himm)
       (hget "UIMM0" (by decide)) (hget "IMM_WIDTH" (by decide))
       (hget "DISP" (by decide)) (hget "DISP_WIDTH" (by decide))
+  · have hes : st1.evexEsize = st.evexEsize ∧ st1.evexNelem = st.evexNelem := by
+      rcases henv1 with ⟨rfl, _⟩ | ⟨rfl, _⟩
+      · rw [hval1 rfl]; exact ⟨rfl, rfl⟩
+      · rw [hval2 rfl]; exact ⟨rfl, rfl⟩
+    rw [hget "ELEMENT_SIZE" (by decide), hget "NELEM" (by decide), hes.1, hes.2]
+    exact hEnv.2.2.2.2.2.2.2
 
 public theorem envAt_set_df64 {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
     {st st1 : PatScanState} {env : FieldEnv} {hdf : d.hasDf64 = true ∨ d.hasForce64 = true}
@@ -787,7 +860,8 @@ private theorem envAt_set_noop_priv {p : EncPacket} {d : XedFormDesc} {isOne isR
   have hg := fieldEnv_get_set_noop_priv env hk
   refine ⟨spineEnvInv_set_noop hk hEnv.1,
     fun hdf ho => by rw [hg]; rw [hg] at ho; exact hEnv.2.1 hdf ho,
-    ?_, ?_, fun hnt hnr => by rw [hg, hg]; exact hEnv.2.2.2.2.1 hnt hnr, ?_, ?_⟩
+    ?_, ?_, fun hnt hnr => by rw [hg, hg]; exact hEnv.2.2.2.2.1 hnt hnr, ?_, ?_,
+    by rw [hg, hg]; exact hEnv.2.2.2.2.2.2.2⟩
   · cases hs0 : p.srm? <;> cases hsb0 : st.srmBase? <;> try trivial
     have h3 := hEnv.2.2.1; rw [hs0, hsb0] at h3; rw [hg]; exact h3
   · cases hm0 : p.modrm? <;> cases hmi0 : st.modIs3? <;> try trivial
@@ -802,10 +876,10 @@ private theorem envAt_set_noop_priv {p : EncPacket} {d : XedFormDesc} {isOne isR
         cases hnt0 : st.seenModrmNt
         · trivial
         · dsimp only; intro hxx hxb
-          rw [hg] at hxx hxb; rw [evalXedMem_set_noop env hk]
+          rw [hg] at hxx hxb; rw [hg "VEXVALID", evalXedMem_set_noop env hk]
           have h5 := hEnv.2.2.2.2.2.1; rw [hm0, hnt0] at h5; exact h5 hxx hxb
   · intro himm
-    exact immEnvAt_congr (hEnv.2.2.2.2.2.2 himm) (hg "UIMM0") (hg "IMM_WIDTH")
+    exact immEnvAt_congr (hEnv.2.2.2.2.2.2.1 himm) (hg "UIMM0") (hg "IMM_WIDTH")
       (hg "DISP") (hg "DISP_WIDTH")
 
 public theorem envAt_set_noop {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
@@ -859,6 +933,10 @@ private theorem envAt_set_immune66_priv {p : EncPacket} {d : XedFormDesc} {isOne
         rw [hs] at hsp
         rcases hsp with ⟨_, _, _, _, _, _, _, hw, _⟩
         cases w <;> (dsimp only [expectedEosz]; rw [hw]; rfl)
+      | evex r r4 x b map w vvvv v4 pp z vl bcrc aaa =>
+        rw [hs] at hsp
+        rcases hsp with ⟨_, _, _, _, _, _, _, hw, _⟩
+        cases w <;> (dsimp only [expectedEosz]; rw [hw]; rfl)
     · cases hs : p.spine with
       | legacy h66 hF3 rex? =>
         rw [hs] at hsp
@@ -902,10 +980,35 @@ private theorem envAt_set_immune66_priv {p : EncPacket} {d : XedFormDesc} {isOne
           by rw [hget "REXB" (by decide)]; exact hb,
           by rw [hget "VEXDEST3" (by decide)]; exact hd3,
           by rw [hget "VEXDEST210" (by decide)]; exact hd210⟩
+      | evex r r4 x b map w vvvv v4 pp z vl bcrc aaa =>
+        rw [hs] at hsp
+        rcases hsp with ⟨hvv, hmp, ⟨hvl, hp66⟩, _, hrep, hrex, hvpp, hw, hr, hr4, hx, hb,
+          hd3, hd210, hv4, hub, hz, hbc, hmsk⟩
+        exact ⟨by rw [hget "VEXVALID" (by decide)]; exact hvv,
+          by rw [hget "MAP" (by decide)]; exact hmp,
+          ⟨by rw [hget "VL" (by decide)]; exact hvl,
+           by rw [hget "PREFIX66" (by decide)]; exact hp66⟩,
+          hosz1,
+          by rw [hget "REP" (by decide)]; exact hrep,
+          by rw [hget "REX" (by decide)]; exact hrex,
+          by rw [hget "VEX_PREFIX" (by decide)]; exact hvpp,
+          by rw [hget "REXW" (by decide)]; exact hw,
+          by rw [hget "REXR" (by decide)]; exact hr,
+          by rw [hget "REXR4" (by decide)]; exact hr4,
+          by rw [hget "REXX" (by decide)]; exact hx,
+          by rw [hget "REXB" (by decide)]; exact hb,
+          by rw [hget "VEXDEST3" (by decide)]; exact hd3,
+          by rw [hget "VEXDEST210" (by decide)]; exact hd210,
+          by rw [hget "VEXDEST4" (by decide)]; exact hv4,
+          by rw [hget "UBIT" (by decide)]; exact hub,
+          by rw [hget "ZEROING" (by decide)]; exact hz,
+          by rw [hget "BCRC" (by decide)]; exact hbc,
+          by rw [hget "MASK" (by decide)]; exact hmsk⟩
   dsimp only [EnvAt]
   rw [Bool.true_or]
   refine ⟨hsp1, (fun hdf _ => by rw [hdfF, hf64F] at hdf; cases hdf),
-    ?_, ?_, ?_, ?_, ?_⟩
+    ?_, ?_, ?_, ?_, ?_,
+    by rw [hget "ELEMENT_SIZE" (by decide), hget "NELEM" (by decide)]; exact hEnv.2.2.2.2.2.2.2⟩
   · cases hs0 : p.srm? <;> cases hsb0 : st.srmBase? <;> try trivial
     have h3 := hEnv.2.2.1; rw [hs0, hsb0] at h3
     rw [hget "SRM" (by decide)]; exact h3
@@ -927,10 +1030,10 @@ private theorem envAt_set_immune66_priv {p : EncPacket} {d : XedFormDesc} {isOne
         · dsimp only; intro hxx hxb
           rw [hget "REXX" (by decide)] at hxx
           rw [hget "REXB" (by decide)] at hxb
-          rw [hmem1]
+          rw [hget "VEXVALID" (by decide), hmem1]
           have h5 := hEnv.2.2.2.2.2.1; rw [hm0, hnt0] at h5; exact h5 hxx hxb
   · intro himm
-    exact immEnvAt_congr (hEnv.2.2.2.2.2.2 himm)
+    exact immEnvAt_congr (hEnv.2.2.2.2.2.2.1 himm)
       (hget "UIMM0" (by decide)) (hget "IMM_WIDTH" (by decide))
       (hget "DISP" (by decide)) (hget "DISP_WIDTH" (by decide))
 
@@ -950,8 +1053,79 @@ public theorem envAt_set_refining66 {p : EncPacket} {d : XedFormDesc} {isOne isR
       ((env.set "EOSZ" (if env.get "REXW" == 1 then 3 else 2)).set "OSZ" 0) := by
   have h1 := envAt_set_immune66_priv hdfF hf64F hEnv
   dsimp only [EnvAt] at h1 ⊢
-  refine ⟨?_, h1.2.1, h1.2.2.1, h1.2.2.2.1, h1.2.2.2.2.1, h1.2.2.2.2.2.1, h1.2.2.2.2.2.2⟩
+  refine ⟨?_, h1.2.1, h1.2.2.1, h1.2.2.2.1, h1.2.2.2.2.1, h1.2.2.2.2.2.1, h1.2.2.2.2.2.2.1,
+    h1.2.2.2.2.2.2.2⟩
   rw [Bool.or_true]; rw [Bool.true_or] at h1; exact h1.1
+
+public theorem envAt_set_evex_meta {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
+    {st st1 : PatScanState} {env : FieldEnv} {k : String}
+    (hk : k = "ELEMENT_SIZE" ∨ k = "NELEM") (v : Nat)
+    (hst : (k = "ELEMENT_SIZE" ∧ st1 = { st with seenEvex := true, evexEsize := v }) ∨
+           (k = "NELEM" ∧ st1 = { st with seenEvex := true, evexNelem := v }))
+    (hEnv : EnvAt p d isOne isRel st env) :
+    EnvAt p d isOne isRel st1 (env.set k v) := by
+  have hsp : k ∉ spineFieldNames := by rcases hk with rfl | rfl <;> decide
+  have heosz : k ≠ "EOSZ" := by rcases hk with rfl | rfl <;> decide
+  have hget : ∀ f, f ≠ k → (env.set k v).get f = env.get f :=
+    fun f hf => FieldEnv.get_set_ne env hf v
+  have hflags : st1.seenImmune66 = st.seenImmune66 ∧ st1.seenRefining66 = st.seenRefining66 ∧
+      st1.hasDf64 = st.hasDf64 ∧ st1.hasForce64 = st.hasForce64 ∧
+      st1.srmBase? = st.srmBase? ∧ st1.modIs3? = st.modIs3? ∧
+      st1.seenModrmNt = st.seenModrmNt ∧ st1.immShape = st.immShape := by
+    rcases hst with ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hmeta : (env.set k v).get "ELEMENT_SIZE" = st1.evexEsize ∧
+      (env.set k v).get "NELEM" = st1.evexNelem := by
+    rcases hst with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+    · exact ⟨FieldEnv.get_set_eq _ _ _,
+        by rw [hget "NELEM" (by decide)]; exact hEnv.2.2.2.2.2.2.2.2⟩
+    · exact ⟨by rw [hget "ELEMENT_SIZE" (by decide)]; exact hEnv.2.2.2.2.2.2.2.1,
+        FieldEnv.get_set_eq _ _ _⟩
+  dsimp only [EnvAt]
+  rw [hflags.1, hflags.2.1, hflags.2.2.1, hflags.2.2.2.1, hflags.2.2.2.2.1,
+    hflags.2.2.2.2.2.1, hflags.2.2.2.2.2.2.1, hflags.2.2.2.2.2.2.2]
+  refine ⟨spineEnvInv_set hEnv.1 hsp (fun _ => heosz) v,
+    fun hdf ho => by
+      rw [hget "EOSZ" heosz.symm]
+      rw [hget "OSZ" (by rcases hk with rfl | rfl <;> decide)] at ho
+      exact hEnv.2.1 hdf ho,
+    ?_, ?_,
+    fun hnt hnr => by
+      rw [hget "DISP" (by rcases hk with rfl | rfl <;> decide),
+          hget "DISP_WIDTH" (by rcases hk with rfl | rfl <;> decide)]
+      exact hEnv.2.2.2.2.1 hnt hnr,
+    ?_,
+    fun himm => immEnvAt_congr (hEnv.2.2.2.2.2.2.1 himm)
+      (hget "UIMM0" (by rcases hk with rfl | rfl <;> decide))
+      (hget "IMM_WIDTH" (by rcases hk with rfl | rfl <;> decide))
+      (hget "DISP" (by rcases hk with rfl | rfl <;> decide))
+      (hget "DISP_WIDTH" (by rcases hk with rfl | rfl <;> decide)),
+    hmeta⟩
+  · cases hs0 : p.srm? <;> cases hsb0 : st.srmBase? <;> try trivial
+    have h3 := hEnv.2.2.1; rw [hs0, hsb0] at h3
+    rw [hget "SRM" (by rcases hk with rfl | rfl <;> decide)]; exact h3
+  · cases hm0 : p.modrm? <;> cases hmi0 : st.modIs3? <;> try trivial
+    have h4 := hEnv.2.2.2.1; rw [hm0, hmi0] at h4
+    rw [hget "MOD" (by rcases hk with rfl | rfl <;> decide),
+        hget "REG" (by rcases hk with rfl | rfl <;> decide),
+        hget "RM" (by rcases hk with rfl | rfl <;> decide)]
+    exact h4
+  · cases hm0 : p.modrm? with
+    | none => trivial
+    | some pr =>
+      rcases pr with ⟨_, rm⟩
+      cases rm with
+      | reg _ => trivial
+      | mem a =>
+        cases hnt0 : st.seenModrmNt
+        · trivial
+        · dsimp only; intro hxx hxb
+          rw [hget "REXX" (by rcases hk with rfl | rfl <;> decide)] at hxx
+          rw [hget "REXB" (by rcases hk with rfl | rfl <;> decide)] at hxb
+          rw [hget "VEXVALID" (by rcases hk with rfl | rfl <;> decide),
+              evalXedMem_set_evex_meta env hk v, hmeta.1, hmeta.2]
+          have h5 := hEnv.2.2.2.2.2.1; rw [hm0, hnt0] at h5
+          rw [h5 hxx hxb]
+          cases a <;> rfl
 
 /-! ## 2. Guard Evaluation & Immediate Nonterminal Helpers -/
 
@@ -959,8 +1133,8 @@ private theorem evalGuard_noRexB_arm {p : EncPacket} {d : XedFormDesc} {isOne is
     {env : FieldEnv} {imm66 : Bool}
     (hmatch : PacketMatchesDesc p isOne isRel d = true)
     (hsp : SpineEnvInv p (!d.hasDf64 && !d.hasForce64) env imm66)
-    (hnr : (!d.key.isVex && d.roles.isEmpty && d.key.opcodes == [0x90] && d.key.iclass == "NOP") =
-      true) :
+    (hnr : (!d.key.isVex && !rolesUseZmm d.roles && d.roles.isEmpty &&
+      d.key.opcodes == [0x90] && d.key.iclass == "NOP") = true) :
     (env.get "REXB" == 0) = true := by
   have hso := hmatch_spineOk hmatch
   rcases hsp with ⟨_, _, _, _, _, _, hspin⟩
@@ -989,6 +1163,11 @@ private theorem evalGuard_noRexB_arm {p : EncPacket} {d : XedFormDesc} {isOne is
       and_left_true (and_left_true (and_left_true (and_left_true
         (and_left_true (and_left_true (and_left_true hso))))))
     rw [hvx] at hnr; cases hnr
+  | evex _ _ _ _ _ _ _ _ _ _ _ _ _ =>
+    rw [hsp0] at hso
+    simp only [Bool.and_eq_true] at hso hnr
+    have hz : rolesUseZmm d.roles = true := hso.1.1.1.1.1.1.1.1.1.1.1.1.2
+    rw [hz] at hnr; simp at hnr
 
 private theorem evalGuard_osz_arm {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
     {env : FieldEnv} {imm66 : Bool} (b66 : Bool)
@@ -1012,6 +1191,11 @@ private theorem evalGuard_osz_arm {p : EncPacket} {d : XedFormDesc} {isOne isRel
     have hnone : d.key.req66?.isNone = true :=
       and_right_true (and_left_true (and_left_true (and_left_true (and_left_true hso))))
     rw [h66] at hnone; cases hnone
+  | evex _ _ _ _ _ _ _ _ _ _ _ _ _ =>
+    rw [hsp0] at hso
+    simp only [Bool.and_eq_true] at hso
+    have hnone : d.key.req66?.isNone = true := hso.1.1.1.1.1.1.1.1.1.1.2
+    rw [h66] at hnone; cases hnone
 
 private theorem evalGuard_rep_arm {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
     {env : FieldEnv} {imm66 : Bool} (bF3 : Bool)
@@ -1033,6 +1217,14 @@ private theorem evalGuard_rep_arm {p : EncPacket} {d : XedFormDesc} {isOne isRel
     rw [hsp0] at hso hspin
     have hnf3 : (!d.key.reqF3) = true :=
       and_right_true (and_left_true (and_left_true (and_left_true hso)))
+    rw [hf3] at hnf3
+    cases bF3
+    · rcases hspin with ⟨_, _, _, _, hrep, _⟩; exact hrep
+    · cases hnf3
+  | evex _ _ _ _ _ _ _ _ _ _ _ _ _ =>
+    rw [hsp0] at hso hspin
+    simp only [Bool.and_eq_true] at hso
+    have hnf3 : (!d.key.reqF3) = true := hso.1.1.1.1.1.1.1.1.1.2
     rw [hf3] at hnf3
     cases bF3
     · rcases hspin with ⟨_, _, _, _, hrep, _⟩; exact hrep
@@ -1069,101 +1261,176 @@ private theorem evalGuard_rexw_arm {p : EncPacket} {d : XedFormDesc} {isOne isRe
     rw [hw] at harw; dsimp only [Option.all] at harw
     rcases hspin with ⟨_, _, _, _, _, _, _, hrw, _⟩
     rw [hrw, ← beq_iff_eq.mp harw]; cases bw <;> rfl
+  | evex _ _ _ _ _ w _ _ _ _ _ _ _ =>
+    rw [hsp0] at hso hspin
+    simp only [Bool.and_eq_true] at hso
+    have harw := hso.1.1.1.1.1.1.1.1.2
+    rw [hw] at harw; dsimp only [Option.all] at harw
+    rcases hspin with ⟨_, _, _, _, _, _, _, hrw, _⟩
+    rw [hrw, ← beq_iff_eq.mp harw]; cases bw <;> rfl
 
 private theorem evalGuard_vex_arms {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
     {env : FieldEnv} {imm66 : Bool}
     (hmatch : PacketMatchesDesc p isOne isRel d = true)
-    (hsp : SpineEnvInv p (!d.hasDf64 && !d.hasForce64) env imm66) :
+    (hsp : SpineEnvInv p (!d.hasDf64 && !d.hasForce64) env imm66)
+    (hdisj : !(d.key.isVex && rolesUseZmm d.roles) = true) :
     (d.key.isVex = true → (env.get "VEXVALID" == 1) = true) ∧
-    (∀ v, (if d.key.isVex then d.mapNo = v else (v == d.mapNo) = true) →
+    (rolesUseZmm d.roles = true → (env.get "VEXVALID" == 2) = true) ∧
+    (∀ v, (if d.key.isVex || rolesUseZmm d.roles then d.mapNo = v else (v == d.mapNo) = true) →
       (env.get "MAP" == v) = true) ∧
     (∀ v, d.key.vexPp = v → (env.get "VEX_PREFIX" == v) = true) ∧
-    (∀ v, (if d.key.isVex then v = (if rolesUseYmm d.roles then 1 else 0) else False) →
+    (∀ v, (if rolesUseZmm d.roles then v = 2
+           else if d.key.isVex then v = (if rolesUseYmm d.roles then 1 else 0)
+           else False) →
       (env.get "VL" == v) = true) ∧
     (d.reqNovsr = true →
-      (env.get "VEXDEST3" == 1) = true ∧ (env.get "VEXDEST210" == 7) = true) := by
+      (env.get "VEXDEST3" == 1) = true ∧ (env.get "VEXDEST210" == 7) = true ∧
+      (rolesUseZmm d.roles = true → (env.get "VEXDEST4" == 0) = true)) ∧
+    (rolesUseZmm d.roles = true →
+      (env.get "UBIT" == 1) = true ∧ (env.get "BCRC" == 0) = true ∧
+      (env.get "ZEROING" == 0) = true) := by
   have hso := hmatch_spineOk hmatch
   rcases hsp with ⟨_, _, _, _, _, _, hspin⟩
-  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro hv
     cases hsp0 : p.spine with
     | legacy _ _ _ =>
-      rw [hsp0] at hso
-      have hnv := and_left_true (and_left_true (and_left_true
-        (and_left_true (and_left_true (and_left_true hso)))))
-      rw [hv] at hnv; cases hnv
+      rw [hsp0] at hso; simp only [Bool.and_eq_true] at hso
+      rw [hv] at hso; simp at hso
     | vex3 _ _ _ _ _ _ _ | vexAvx _ _ _ _ _ _ _ _ =>
+      rw [hsp0] at hspin; rw [hspin.1]; rfl
+    | evex _ _ _ _ _ _ _ _ _ _ _ _ _ =>
+      rw [hsp0] at hso; simp only [Bool.and_eq_true] at hso
+      rw [hv] at hso; simp at hso
+  · intro hz
+    cases hsp0 : p.spine with
+    | legacy _ _ _ =>
+      rw [hsp0] at hso; simp only [Bool.and_eq_true] at hso
+      rw [hz] at hso; simp at hso
+    | vex3 _ _ _ _ _ _ _ | vexAvx _ _ _ _ _ _ _ _ =>
+      rw [hsp0] at hso; simp only [Bool.and_eq_true] at hso
+      have hvx : d.key.isVex = true := hso.1.1.1.1.1.1.1
+      rw [hvx, hz] at hdisj; cases hdisj
+    | evex _ _ _ _ _ _ _ _ _ _ _ _ _ =>
       rw [hsp0] at hspin; rw [hspin.1]; rfl
   · intro v hmap
     cases hsp0 : p.spine with
     | legacy _ _ _ =>
       rw [hsp0] at hso hspin
-      have hnv := and_left_true (and_left_true (and_left_true
-        (and_left_true (and_left_true (and_left_true hso)))))
-      have hmp := beq_iff_eq.mp (and_right_true (and_left_true (and_left_true
-        (and_left_true (and_left_true (and_left_true hso))))))
-      have hvx : d.key.isVex = false := Bool.not_eq_true' d.key.isVex |>.mp hnv
-      rw [hvx, ite_eq_right Bool.false_ne_true] at hmap
+      simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hso
+      have hvx : d.key.isVex = false := hso.1.1.1.1.1.1.1
+      have hnz : rolesUseZmm d.roles = false := hso.1.1.1.1.1.1.2
+      have hmp : d.mapNo = expectedLegacyMap p.opcodes := hso.1.1.1.1.1.2
+      rw [hvx, hnz] at hmap; simp only [Bool.or_self, Bool.false_eq_true, ↓reduceIte] at hmap
       rw [hspin.2.1, ← hmp, beq_iff_eq.mp hmap]; exact beq_self_eq_true _
     | vex3 _ _ _ _ _ _ _ | vexAvx _ _ _ _ _ _ _ _ =>
       rw [hsp0] at hso hspin
-      have hvx := and_left_true (and_left_true (and_left_true (and_left_true
-        (and_left_true (and_left_true (and_left_true hso))))))
-      have hmp := beq_iff_eq.mp (and_right_true (and_left_true (and_left_true (and_left_true
-        (and_left_true (and_left_true (and_left_true hso)))))))
-      rw [hvx, ite_eq_left rfl] at hmap
+      simp only [Bool.and_eq_true, beq_iff_eq] at hso
+      have hvx : d.key.isVex = true := hso.1.1.1.1.1.1.1
+      have hmp : d.mapNo = _ := hso.1.1.1.1.1.1.2
+      rw [hvx] at hmap; simp only [Bool.true_or, ↓reduceIte] at hmap
+      rw [hspin.2.1, ← hmp, ← hmap]; exact beq_self_eq_true _
+    | evex _ _ _ _ _ _ _ _ _ _ _ _ _ =>
+      rw [hsp0] at hso hspin
+      simp only [Bool.and_eq_true, beq_iff_eq] at hso
+      have hz : rolesUseZmm d.roles = true := hso.1.1.1.1.1.1.1.1.1.1.1.1.2
+      have hmp : d.mapNo = _ := hso.1.1.1.1.1.1.1.1.1.1.1.2
+      rw [hz] at hmap; simp only [Bool.or_true, ↓reduceIte] at hmap
       rw [hspin.2.1, ← hmp, ← hmap]; exact beq_self_eq_true _
   · intro v hpp
     cases hsp0 : p.spine with
     | legacy _ _ _ =>
       rw [hsp0] at hso hspin
-      have hvpp := beq_iff_eq.mp (and_right_true (and_left_true (and_left_true hso)))
+      simp only [Bool.and_eq_true, beq_iff_eq] at hso
+      have hvpp : d.key.vexPp = 0 := hso.1.1.2
       rcases hspin with ⟨_, _, hv1, _⟩
       rw [hv1, ← hvpp, hpp]; exact beq_self_eq_true _
     | vex3 _ _ _ _ _ _ _ | vexAvx _ _ _ _ _ _ _ _ =>
       rw [hsp0] at hso hspin
-      have hvpp := beq_iff_eq.mp (and_right_true (and_left_true hso))
+      simp only [Bool.and_eq_true, beq_iff_eq] at hso
+      have hvpp := hso.1.2
+      rcases hspin with ⟨_, _, _, _, _, _, hvpp2, _⟩
+      rw [hvpp2, ← hvpp, hpp]; exact beq_self_eq_true _
+    | evex _ _ _ _ _ _ _ _ _ _ _ _ _ =>
+      rw [hsp0] at hso hspin
+      simp only [Bool.and_eq_true, beq_iff_eq] at hso
+      have hvpp := hso.1.1.1.1.1.1.1.2
       rcases hspin with ⟨_, _, _, _, _, _, hvpp2, _⟩
       rw [hvpp2, ← hvpp, hpp]; exact beq_self_eq_true _
   · intro v hvlIn
     cases hsp0 : p.spine with
     | legacy _ _ _ =>
       rw [hsp0] at hso
-      have hnv := and_left_true (and_left_true (and_left_true
-        (and_left_true (and_left_true (and_left_true hso)))))
-      have hvx : d.key.isVex = false := Bool.not_eq_true' d.key.isVex |>.mp hnv
-      rw [hvx, ite_eq_right Bool.false_ne_true] at hvlIn; exact hvlIn.elim
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at hso
+      rw [hso.1.1.1.1.1.1.1, hso.1.1.1.1.1.1.2] at hvlIn
+      simp at hvlIn
     | vex3 _ _ _ _ _ _ _ =>
       rw [hsp0] at hso hspin
-      have hvx := and_left_true (and_left_true (and_left_true (and_left_true
-        (and_left_true (and_left_true (and_left_true hso))))))
-      have hnymm := Bool.not_eq_true' _ |>.mp (and_right_true (and_left_true (and_left_true
-        (and_left_true (and_left_true (and_left_true hso))))))
-      rw [hvx, hnymm, ite_eq_left rfl, ite_eq_right Bool.false_ne_true] at hvlIn
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at hso
+      have hvx : d.key.isVex = true := hso.1.1.1.1.1.1.1
+      have hnz : rolesUseZmm d.roles = false := by
+        cases h : rolesUseZmm d.roles <;> simp [hvx, h] at hdisj ⊢
+      have hnymm : rolesUseYmm d.roles = false := hso.1.1.1.1.1.2
+      rw [hnz, hvx, hnymm] at hvlIn; simp at hvlIn
       rcases hspin with ⟨_, _, ⟨hvl, _⟩, _⟩
       rw [hvl, hvlIn]; rfl
     | vexAvx r x b mmmmm w vvvv l pp =>
       rw [hsp0] at hso hspin
-      have hvx := and_left_true (and_left_true (and_left_true (and_left_true
-        (and_left_true (and_left_true (and_left_true hso))))))
-      have hymm := beq_iff_eq.mp (and_right_true (and_left_true (and_left_true
-        (and_left_true (and_left_true (and_left_true hso))))))
-      rw [hvx, hymm, ite_eq_left rfl] at hvlIn
+      simp only [Bool.and_eq_true, beq_iff_eq] at hso
+      have hvx : d.key.isVex = true := hso.1.1.1.1.1.1.1
+      have hnz : rolesUseZmm d.roles = false := by
+        cases h : rolesUseZmm d.roles <;> simp [hvx, h] at hdisj ⊢
+      have hymm : rolesUseYmm d.roles = l := hso.1.1.1.1.1.2
+      rw [hnz, hvx, hymm] at hvlIn; simp at hvlIn
       rcases hspin with ⟨_, _, ⟨hvl, _⟩, _⟩
       rw [hvl, hvlIn]; exact beq_self_eq_true _
+    | evex _ _ _ _ _ _ _ _ _ _ vl _ _ =>
+      rw [hsp0] at hso hspin
+      simp only [Bool.and_eq_true, beq_iff_eq] at hso
+      have hz : rolesUseZmm d.roles = true := hso.1.1.1.1.1.1.1.1.1.1.1.1.2
+      have hvl2 : vl = 2#2 := hso.1.1.2
+      rw [hz] at hvlIn; simp at hvlIn
+      rcases hspin with ⟨_, _, ⟨hvl, _⟩, _⟩
+      rw [hvl, hvl2, hvlIn]; rfl
   · intro hnv
     cases hsp0 : p.spine with
     | legacy _ _ _ =>
-      rw [hsp0] at hso
-      have hbad := and_right_true hso
-      rw [hnv] at hbad; cases hbad
+      rw [hsp0] at hso; simp only [Bool.and_eq_true, Bool.not_eq_true'] at hso
+      rw [hnv] at hso; simp at hso
     | vex3 _ _ _ _ _ _ _ | vexAvx _ _ _ _ _ _ _ _ =>
       rw [hsp0] at hso hspin
       have hok := and_right_true hso
       rw [hnv] at hok
       have hv0 : _ = 0#4 := beq_iff_eq.mp hok
+      have hvx : d.key.isVex = true := by
+        simp only [Bool.and_eq_true] at hso; exact hso.1.1.1.1.1.1.1
       rcases hspin with ⟨_, _, _, _, _, _, _, _, _, _, _, hd3, hd210⟩
-      rw [hd3, hd210, hv0]; exact ⟨rfl, rfl⟩
+      rw [hd3, hd210, hv0]
+      exact ⟨rfl, rfl, fun hz => by rw [hvx, hz] at hdisj; cases hdisj⟩
+    | evex _ _ _ _ _ _ vvvv v4 _ _ _ _ _ =>
+      rw [hsp0] at hso hspin
+      simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', beq_iff_eq] at hso
+      have hok := hso.1.1.1.1.1.1.2
+      rw [hnv] at hok; simp only [Bool.true_eq_false, false_or] at hok
+      rcases hspin with ⟨_, _, _, _, _, _, _, _, _, _, _, _, hd3, hd210, hv4, _⟩
+      rw [hd3, hd210, hv4, hok.1, hok.2]
+      exact ⟨rfl, rfl, fun _ => rfl⟩
+  · intro hz
+    cases hsp0 : p.spine with
+    | legacy _ _ _ =>
+      rw [hsp0] at hso; simp only [Bool.and_eq_true] at hso
+      rw [hz] at hso; simp at hso
+    | vex3 _ _ _ _ _ _ _ | vexAvx _ _ _ _ _ _ _ _ =>
+      rw [hsp0] at hso; simp only [Bool.and_eq_true] at hso
+      have hvx : d.key.isVex = true := hso.1.1.1.1.1.1.1
+      rw [hvx, hz] at hdisj; cases hdisj
+    | evex _ _ _ _ _ _ _ _ _ z _ bcrc _ =>
+      rw [hsp0] at hso hspin
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at hso
+      have hz0 : z = false := hso.1.1.1.2
+      have hbc0 : bcrc = false := hso.1.2
+      rcases hspin with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hub, hzr, hbc, _⟩
+      rw [hub, hbc, hzr, hbc0, hz0]; exact ⟨rfl, rfl, rfl⟩
 
 private theorem evalGuard_of_applyGuardState_priv {p : EncPacket} {d : XedFormDesc}
     {isOne isRel : Bool} {st st1 stEnd : PatScanState} {fld : String}
@@ -1172,10 +1439,14 @@ private theorem evalGuard_of_applyGuardState_priv {p : EncPacket} {d : XedFormDe
     (hmono : ScanMono st1 stEnd)
     (hmatch : PacketMatchesDesc p isOne isRel d = true)
     (hsp : SpineEnvInv p (!d.hasDf64 && !d.hasForce64) env (st.seenImmune66 || st.seenRefining66))
+    (hdisj : !(d.key.isVex && rolesUseZmm d.roles) = true)
     (heVex : stEnd.seenVex = d.key.isVex)
-    (heMap : if d.key.isVex then d.mapNo = stEnd.reqMap?.getD 1
+    (heEvex : stEnd.seenEvex = rolesUseZmm d.roles)
+    (heMap : if d.key.isVex || rolesUseZmm d.roles then d.mapNo = stEnd.reqMap?.getD 1
       else stEnd.reqMap?.all (· == d.mapNo) = true)
-    (heVl : if d.key.isVex then stEnd.vexVl = (if rolesUseYmm d.roles then 1 else 0)
+    (heVl : if rolesUseZmm d.roles then stEnd.vexVl = 2
+      else if d.key.isVex && !isVexLigIclass d.key.iclass then
+        stEnd.vexVl = (if rolesUseYmm d.roles then 1 else 0)
       else stEnd.seenVexVl = false)
     (he66 : stEnd.req66? = d.key.req66?)
     (heF3 : stEnd.reqF3 = d.key.reqF3)
@@ -1183,9 +1454,10 @@ private theorem evalGuard_of_applyGuardState_priv {p : EncPacket} {d : XedFormDe
     (hePp : stEnd.vexPp = d.key.vexPp)
     (heNovsr : stEnd.reqNovsr = d.reqNovsr)
     (heNoRexB : stEnd.reqNoRexB =
-      (!d.key.isVex && d.roles.isEmpty && d.key.opcodes == [0x90] && d.key.iclass == "NOP")) :
+      (!d.key.isVex && !rolesUseZmm d.roles && d.roles.isEmpty &&
+        d.key.opcodes == [0x90] && d.key.iclass == "NOP")) :
     evalGuard env fld op v = true := by
-  have hvxArms := evalGuard_vex_arms hmatch hsp
+  have hvxArms := evalGuard_vex_arms hmatch hsp hdisj
   pm_elim_some hg <;> dsimp only [evalGuard]
   · rw [hsp.1]; rfl
   · rw [hsp.2.1.1]; rfl
@@ -1215,6 +1487,8 @@ private theorem evalGuard_of_applyGuardState_priv {p : EncPacket} {d : XedFormDe
     exact evalGuard_rexw_arm true hmatch hsp (heW ▸ hmono.rexW rfl)
   · injection hg with hg; subst hg
     exact hvxArms.1 (heVex ▸ hmono.vex rfl)
+  · injection hg with hg; subst hg
+    exact hvxArms.2.1 (heEvex ▸ hmono.evex rfl)
   · have hm1 : st1.reqMap? = some v := by
       cases hq : st.reqMap? with
       | some m0 =>
@@ -1227,21 +1501,37 @@ private theorem evalGuard_of_applyGuardState_priv {p : EncPacket} {d : XedFormDe
         rw [hq] at hg; injection hg with hg; subst hg; rfl
     have hmEnd : stEnd.reqMap? = some v := (hmono.reqMap (by rw [hm1]; rfl)).trans hm1
     rw [hmEnd] at heMap; dsimp only [Option.getD, Option.all] at heMap
-    exact hvxArms.2.1 v heMap
+    exact hvxArms.2.2.1 v heMap
   · injection hg with hg; subst hg
-    exact hvxArms.2.2.1 v (hePp.symm.trans (hmono.vexPp rfl).2)
+    exact hvxArms.2.2.2.1 v (hePp.symm.trans (hmono.vexPp rfl).2)
   · injection hg with hg; subst hg
     have ⟨hvlSeen, hvlEq⟩ := hmono.vexVl rfl; dsimp only at hvlEq
-    refine hvxArms.2.2.2.1 v ?_
-    cases hvx : d.key.isVex
-    · rw [hvx] at heVl; rw [ite_eq_right Bool.false_ne_true] at heVl ⊢
-      rw [hvlSeen] at heVl; cases heVl
-    · rw [hvx] at heVl; rw [ite_eq_left rfl] at heVl ⊢
+    refine hvxArms.2.2.2.2.1 v ?_
+    cases hz : rolesUseZmm d.roles
+    · simp only [hz, Bool.false_eq_true, ↓reduceIte] at heVl ⊢
+      cases hvx : d.key.isVex
+      · simp only [hvx, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at heVl
+        rw [hvlSeen] at heVl; cases heVl
+      · cases hlig : isVexLigIclass d.key.iclass
+        · simp only [hvx, hlig, Bool.not_false, Bool.and_self, ↓reduceIte] at heVl ⊢
+          exact hvlEq.symm.trans heVl
+        · simp only [hvx, hlig, Bool.not_true, Bool.and_false, Bool.false_eq_true,
+            ↓reduceIte] at heVl
+          rw [hvlSeen] at heVl; cases heVl
+    · simp only [hz, ↓reduceIte] at heVl ⊢
       exact hvlEq.symm.trans heVl
   · injection hg with hg; subst hg
-    exact (hvxArms.2.2.2.2 (heNovsr ▸ hmono.novsr rfl)).1
+    exact (hvxArms.2.2.2.2.2.1 (heNovsr ▸ hmono.novsr rfl)).1
   · injection hg with hg; subst hg
-    exact (hvxArms.2.2.2.2 (heNovsr ▸ hmono.novsr rfl)).2
+    exact (hvxArms.2.2.2.2.2.1 (heNovsr ▸ hmono.novsr rfl)).2.1
+  · injection hg with hg; subst hg
+    exact (hvxArms.2.2.2.2.2.1 (heNovsr ▸ hmono.novsr rfl)).2.2 (heEvex ▸ hmono.evex rfl)
+  · injection hg with hg; subst hg
+    exact (hvxArms.2.2.2.2.2.2 (heEvex ▸ hmono.evex rfl)).1
+  · injection hg with hg; subst hg
+    exact (hvxArms.2.2.2.2.2.2 (heEvex ▸ hmono.evex rfl)).2.1
+  · injection hg with hg; subst hg
+    exact (hvxArms.2.2.2.2.2.2 (heEvex ▸ hmono.evex rfl)).2.2
 
 public theorem evalGuard_of_applyGuardState {p : EncPacket} {d : XedFormDesc}
     {isOne isRel : Bool} {st st1 stEnd : PatScanState} {fld : String}
@@ -1250,10 +1540,14 @@ public theorem evalGuard_of_applyGuardState {p : EncPacket} {d : XedFormDesc}
     (hmono : ScanMono st1 stEnd)
     (hmatch : PacketMatchesDesc p isOne isRel d = true)
     (hsp : SpineEnvInv p (!d.hasDf64 && !d.hasForce64) env (st.seenImmune66 || st.seenRefining66))
+    (hdisj : !(d.key.isVex && rolesUseZmm d.roles) = true)
     (heVex : stEnd.seenVex = d.key.isVex)
-    (heMap : if d.key.isVex then d.mapNo = stEnd.reqMap?.getD 1
+    (heEvex : stEnd.seenEvex = rolesUseZmm d.roles)
+    (heMap : if d.key.isVex || rolesUseZmm d.roles then d.mapNo = stEnd.reqMap?.getD 1
       else stEnd.reqMap?.all (· == d.mapNo) = true)
-    (heVl : if d.key.isVex then stEnd.vexVl = (if rolesUseYmm d.roles then 1 else 0)
+    (heVl : if rolesUseZmm d.roles then stEnd.vexVl = 2
+      else if d.key.isVex && !isVexLigIclass d.key.iclass then
+        stEnd.vexVl = (if rolesUseYmm d.roles then 1 else 0)
       else stEnd.seenVexVl = false)
     (he66 : stEnd.req66? = d.key.req66?)
     (heF3 : stEnd.reqF3 = d.key.reqF3)
@@ -1261,10 +1555,11 @@ public theorem evalGuard_of_applyGuardState {p : EncPacket} {d : XedFormDesc}
     (hePp : stEnd.vexPp = d.key.vexPp)
     (heNovsr : stEnd.reqNovsr = d.reqNovsr)
     (heNoRexB : stEnd.reqNoRexB =
-      (!d.key.isVex && d.roles.isEmpty && d.key.opcodes == [0x90] && d.key.iclass == "NOP")) :
+      (!d.key.isVex && !rolesUseZmm d.roles && d.roles.isEmpty &&
+        d.key.opcodes == [0x90] && d.key.iclass == "NOP")) :
     evalGuard env fld op v = true :=
-  evalGuard_of_applyGuardState_priv hg hmono hmatch hsp heVex heMap heVl he66 heF3 heW hePp
-    heNovsr heNoRexB
+  evalGuard_of_applyGuardState_priv hg hmono hmatch hsp hdisj heVex heEvex heMap heVl he66 heF3
+    heW hePp heNovsr heNoRexB
 
 private theorem applyGuardState_preserved_priv {st st1 : PatScanState} {fld : String}
     {op : XedGuardOp} {v : Nat}
@@ -1277,26 +1572,27 @@ private theorem applyGuardState_preserved_priv {st st1 : PatScanState} {fld : St
     st1.hasDf64 = st.hasDf64 ∧ st1.hasForce64 = st.hasForce64 ∧
     st1.srmBase? = st.srmBase? ∧ st1.modIs3? = st.modIs3? ∧
     st1.seenModrmNt = st.seenModrmNt ∧ st1.immShape = st.immShape ∧
-    st1.seenImmune66 = st.seenImmune66 ∧ st1.seenRefining66 = st.seenRefining66 := by
+    st1.seenImmune66 = st.seenImmune66 ∧ st1.seenRefining66 = st.seenRefining66 ∧
+    st1.evexEsize = st.evexEsize ∧ st1.evexNelem = st.evexNelem := by
   pm_elim_some hg
   all_goals first
     | (injection hg with hg; subst hg
-       exact ⟨hnb, hmnt, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
+       exact ⟨hnb, hmnt, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
     | (injection hg with hg; subst hg
        simp only [Bool.or_eq_true, not_or] at hc
-       exact ⟨by simp [hc], hmnt, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
+       exact ⟨by simp [hc], hmnt, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
     | (injection hg with hg; subst hg
        have hcF := Bool.eq_false_iff.mpr hc
-       exact ⟨by simp [hcF], hmnt, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
+       exact ⟨by simp [hcF], hmnt, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
     | (cases hq : st.reqMap? with
        | none =>
          rw [hq] at hg; injection hg with hg; subst hg
-         exact ⟨hnb, hmnt, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+         exact ⟨hnb, hmnt, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
        | some m0 =>
          rw [hq] at hg; dsimp only at hg
          by_cases hm : (v == m0) = true
          · rw [ite_eq_left hm] at hg; injection hg with hg; subst hg
-           exact ⟨hnb, hmnt, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+           exact ⟨hnb, hmnt, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
          · rw [ite_eq_right hm] at hg; cases hg)
 
 public theorem applyGuardState_preserved {st st1 : PatScanState} {fld : String}
@@ -1310,7 +1606,8 @@ public theorem applyGuardState_preserved {st st1 : PatScanState} {fld : String}
     st1.hasDf64 = st.hasDf64 ∧ st1.hasForce64 = st.hasForce64 ∧
     st1.srmBase? = st.srmBase? ∧ st1.modIs3? = st.modIs3? ∧
     st1.seenModrmNt = st.seenModrmNt ∧ st1.immShape = st.immShape ∧
-    st1.seenImmune66 = st.seenImmune66 ∧ st1.seenRefining66 = st.seenRefining66 :=
+    st1.seenImmune66 = st.seenImmune66 ∧ st1.seenRefining66 = st.seenRefining66 ∧
+    st1.evexEsize = st.evexEsize ∧ st1.evexNelem = st.evexNelem :=
   applyGuardState_preserved_priv hnb hmnt hg
 
 private theorem evalImm_u8 {p : EncPacket} {d : XedFormDesc} {st : PatScanState} {env : FieldEnv}
@@ -1497,7 +1794,8 @@ private theorem evalPatternNt_imm_priv {p : EncPacket} {d : XedFormDesc} {isOne 
         rcases hzu with rfl | rfl <;>
           (cases hsp : p.spine with
            | legacy b66 _ _ => cases b66 <;> (rw [hsp] at hdfOk; cases hdfOk)
-           | vex3 _ _ _ _ _ _ _ | vexAvx _ _ _ _ _ _ _ _ => rw [hsp] at hdfOk; cases hdfOk)
+           | vex3 _ _ _ _ _ _ _ | vexAvx _ _ _ _ _ _ _ _
+           | evex _ _ _ _ _ _ _ _ _ _ _ _ _ => rw [hsp] at hdfOk; cases hdfOk)
     have h6 := hEnv.1.2.2.2.2.2.1 hnf
     rw [hnoImm66 hzu] at h6
     rw [Bool.false_and, ite_eq_right Bool.false_ne_true] at h6
