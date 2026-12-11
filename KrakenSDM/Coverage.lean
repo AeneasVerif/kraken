@@ -85,9 +85,7 @@ def opCoverage : List (Name × Coverage) :=
    (`and, .proved), (`not, .proved), (`or, .proved), (`xor, .proved), (`shl, .proved),
    (`shr, .proved), (`sar, .proved), (`shld, .proved), (`shrd, .proved), (`rol, .proved),
    (`ror, .proved), (`rcl, .proved), (`rcr, .proved), (`bswap, .proved),
-   (`tzcnt, .proved), (`lzcnt, .proved),
-   -- `bsf` (kraken#345): not encoded yet. Its forms are `BSF_GPRv_GPRv_0`/`BSF_GPRv_MEMv_0` (`0F BC /r`).
-   (`bsf, .unmapped), (`bsr, .proved), (`popcnt, .proved),
+   (`tzcnt, .proved), (`lzcnt, .proved), (`bsf, .proved), (`bsr, .proved), (`popcnt, .proved),
    (`btc, .proved), (`xchg, .proved), (`rorx, .proved), (`shlx, .proved),
    (`shrx, .proved), (`sarx, .proved), (`cld, .proved),
    (`std, .proved), (`jcc, .proved),
@@ -187,7 +185,8 @@ def opProved : (w : Width) → Operation w → Bool
   | .W8, .setcc _ (.reg _) => true
   | .W8, .setcc _ (.mem m) => m.inScope
   | w, .cmovcc _ _ src => w != .W8 && src.inScope
-  | w, .tzcnt _ src | w, .lzcnt _ src | w, .popcnt _ src | w, .bsr _ src => w != .W8 && src.inScope
+  | w, .tzcnt _ src | w, .lzcnt _ src | w, .popcnt _ src | w, .bsf _ src | w, .bsr _ src =>
+    w != .W8 && src.inScope
   -- A memory bit offset has no encoding.
   | w, .btc dst (.regOrMem (.reg _)) | w, .btc dst (.imm _) => w != .W8 && dst.inScope
   -- A memory destination is out of scope: the exchange locks implicitly (GAP-3).
@@ -357,7 +356,7 @@ none (an absolute address, or an index alone), with or without an index, or `rip
   a 32-bit address size (`67`), every operand `AddrExpr.inScope32` admits;
 - `cmovcc` at 16, 32 and 64 bits from a register or memory operand in scope, every condition; from
   memory also at a 32-bit address size (`67`), every operand `AddrExpr.inScope32` admits;
-- `tzcnt`, `lzcnt`, `popcnt` and `bsr` at 16, 32 and 64 bits from a register or memory operand in
+- `tzcnt`, `lzcnt`, `popcnt`, `bsf` and `bsr` at 16, 32 and 64 bits from a register or memory operand in
   scope (`tzcnt` on a processor with BMI1, `lzcnt` with LZCNT, `Instr.features`); from memory also
   at a 32-bit address size (`67`), every operand `AddrExpr.inScope32` admits;
 - `btc` at 16, 32 and 64 bits of a register or memory operand in scope, with a register or any
@@ -470,7 +469,7 @@ def _root_.Instr.proved : Instr → Bool
   | .avx .W32 _ (.movaps dst src) | .avx .W32 _ (.movdqu dst src) => memInScope32 (avxMem? dst src)
   | .regular .W32 _ (.mulx _ _ src) => memInScope32 src.mem?
   | .regular .W32 _ (.tzcnt _ src) | .regular .W32 _ (.lzcnt _ src) | .regular .W32 _ (.popcnt _ src)
-  | .regular .W32 _ (.bsr _ src) => memInScope32 src.mem?
+  | .regular .W32 _ (.bsf _ src) | .regular .W32 _ (.bsr _ src) => memInScope32 src.mem?
   | .regular .W32 _ (.btc dst src) => memInScope32 (memOf? dst src)
   | .regular .W32 _ (.rorx _ src _) | .regular .W32 _ (.shlx _ src _) | .regular .W32 _ (.shrx _ src _)
   | .regular .W32 _ (.sarx _ src _) => memInScope32 src.mem?

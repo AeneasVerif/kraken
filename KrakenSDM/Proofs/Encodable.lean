@@ -2388,7 +2388,7 @@ theorem inScope_of_movxMem {w w'} (d : RegOrMem w) (s : RegOrMem w') (h : memInS
   · rw [inScope_of_memInScope32 s h]; rfl
   · cases h
 
-/-! ## `tzcnt`, `lzcnt`, `popcnt`, `bsr`, `btc`, `xchg` -/
+/-! ## `tzcnt`, `lzcnt`, `popcnt`, `bsr`, `bsf`, `btc`, `xchg` -/
 
 theorem cnt_encodable (op : CntOp) (w : Width) (d : Reg w) (src : RegOrMem w) (val : Val)
     (mk : Reg w → RegOrMem w → Operation w) (hrows : ∀ v, rows (.regular .W64 w (mk d src)) v = cntRows op w d src)
@@ -2653,6 +2653,9 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
       case bsr d src =>
         exact encodings32_isEmpty _ (.regular .W64 w (.bsr d src)) src.mem? val rfl rfl rfl
           (inScope_of_memInScope32 src) (cnt_encodable .bsr _ _ _ _ _ (fun _ => rfl) rfl rfl)
+      case bsf d src =>
+        exact encodings32_isEmpty _ (.regular .W64 w (.bsf d src)) src.mem? val rfl rfl rfl
+          (inScope_of_memInScope32 src) (cnt_encodable .bsf _ _ _ _ _ (fun _ => rfl) rfl rfl)
       case btc dst src =>
         exact encodings32_isEmpty _ (.regular .W64 w (.btc dst src)) (memOf? dst src) val rfl rfl
           (by rcases src with (s | m) | c <;> rfl) (inScope_of_memOf32 dst src) (btc_encodable _ _ _ _)
@@ -2718,6 +2721,7 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
     case lzcnt => exact cnt_encodable .lzcnt _ _ _ _ _ (fun _ => rfl) rfl rfl
     case popcnt => exact cnt_encodable .popcnt _ _ _ _ _ (fun _ => rfl) rfl rfl
     case bsr => exact cnt_encodable .bsr _ _ _ _ _ (fun _ => rfl) rfl rfl
+    case bsf => exact cnt_encodable .bsf _ _ _ _ _ (fun _ => rfl) rfl rfl
     case btc => exact btc_encodable _ _ _ _
     case xchg => exact xchg_encodable _ _ _ _
     case push => exact push_encodable _ _ _

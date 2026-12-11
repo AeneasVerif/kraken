@@ -5,18 +5,18 @@ public import KrakenSDM.Proofs.Cmov
 import all Kraken.Mem
 
 /-!
-# `tzcnt`, `lzcnt`, `popcnt`, `bsr`
+# `tzcnt`, `lzcnt`, `popcnt`, `bsr`, `bsf`
 
 Soundness and completeness of Kraken's bit counts (`F3 0F BC /r`, `F3 0F BD /r`, `F3 0F B8 /r`,
-`0F BD /r`) at 16, 32 and 64 bits, from every register and every memory operand in scope, at
+`0F BD /r`, `0F BC /r`) at 16, 32 and 64 bits, from every register and every memory operand in scope, at
 either address size.
 
 - The spec's counts (`Count_Trailing_Zero_Bits`, `Count_Leading_Zero_Bits`, `Count_Set_Bits`) are
   Lean's `BitVec.ctz`, `clz` and `cpop` (`Count_Trailing_Zero_Bits_eq`, ...).
-- `tzcnt` and `lzcnt` leave OF, SF, AF and PF undefined on both sides, `bsr` also CF; `popcnt`
+- `tzcnt` and `lzcnt` leave OF, SF, AF and PF undefined on both sides, `bsr` and `bsf` also CF; `popcnt`
   clears them. Kraken chooses a whole `StatusFlags` and keeps the defined ones, so the undefined
   values range over `StatusFlags` on both sides (`DetStepAll`).
-- `bsr` with a zero source writes no register on either side (not even the upper half at 32
+- `bsr` and `bsf` with a zero source write no register on either side (not even the upper half at 32
   bits).
 - The spec's `tzcnt` and `lzcnt` forms raise #UD without `CPUID.BMI1`/`CPUID.LZCNT`, which `Inv`
   provides when the instruction's features are assumed (`Cnt.feat`).
@@ -128,12 +128,13 @@ example : Isa.Bits_Align_Down ⟨64, BitVec.ofInt 64 (-9)⟩ 4 = ⟨64, BitVec.o
 
 /-! ## Kraken's side -/
 
-/-- The four bit counts. -/
+/-- The five bit counts. -/
 inductive Cnt
   | tz
   | lz
   | pop
   | bsr
+  | bsf
   deriving DecidableEq
 
 /-- Kraken's constructor for each count. -/
@@ -142,6 +143,7 @@ def Cnt.op : Cnt → {w : Width} → Reg w → RegOrMem w → Operation w
   | .lz => .lzcnt
   | .pop => .popcnt
   | .bsr => .bsr
+  | .bsf => .bsf
 
 @[op_legacy] theorem Cnt.op_vex (c : Cnt) {w : Width} (d : Reg w) (s : RegOrMem w) : (c.op d s).vex = false := by
   cases c <;> rfl
@@ -152,13 +154,15 @@ def Cnt.ops : Cnt → CntOp
   | .lz => .lzcnt
   | .pop => .popcnt
   | .bsr => .bsr
+  | .bsf => .bsf
 
-/-- The value written to the destination, if any (`bsr` of zero writes nothing). -/
+/-- The value written to the destination, if any (`bsr` or `bsf` of zero writes nothing). -/
 def Cnt.res {n : Nat} : Cnt → BitVec n → Option (BitVec n)
   | .tz, a => some a.ctz
   | .lz, a => some a.clz
   | .pop, a => some a.cpop
   | .bsr, a => if a == 0 then none else some (BitVec.ofNat n (n - 1) - a.clz)
+  | .bsf, a => if a == 0 then none else some a.ctz
 
 /-- The status flags after the count, given the chosen values `f` of the undefined ones. -/
 def Cnt.fl {n : Nat} : Cnt → StatusFlags → BitVec n → StatusFlags
@@ -166,6 +170,7 @@ def Cnt.fl {n : Nat} : Cnt → StatusFlags → BitVec n → StatusFlags
   | .lz, f, a => { f with cf := a == 0, zf := a.clz == 0 }
   | .pop, _, a => { cf := false, pf := false, af := false, zf := a == 0, sf := false, of := false }
   | .bsr, f, a => { f with zf := a == 0 }
+  | .bsf, f, a => { f with zf := a == 0 }
 
 /-- Kraken's state after count `c` of `a` into `d`. -/
 def cntK (c : Cnt) (w : Width) (d : Reg64) (a : BitVec w.bits) (s : MachineData) (pc : Int64) (f : StatusFlags) :
@@ -184,10 +189,14 @@ theorem cnt_K [Labels] (c : Cnt) (w : Width) (d : Reg64) (a : BitVec w.bits) (s 
           status := { cf := false, pf := false, af := false, zf := a == 0, sf := false, of := false } }
       | .bsr => undefined (fun (status : StatusFlags) =>
           k { (if a == 0 then s else s.setReg (.low d w) (BitVec.ofNat w.bits (w.bits - 1) - a.clz)) with
+            status := { status with zf := a == 0 } })
+      | .bsf => undefined (fun (status : StatusFlags) =>
+          k { (if a == 0 then s else s.setReg (.low d w) a.ctz) with
             status := { status with zf := a == 0 } })).All post ↔
     ∀ f, post (cntK c w d a s pc f) := by
   cases c <;> simp only [Kraken.Effects.All, hk, cntK, Cnt.res, Cnt.fl]
   · exact ⟨fun h _ => h, fun h => h ⟨false, false, false, false, false, false⟩⟩
+  · cases a == 0 <;> rfl
   · cases a == 0 <;> rfl
 
 theorem interp_cnt_rr [Labels] (c : Cnt) (w : Width) (d r : Reg64) (st : MachineData) (p : Std.Rco Int64)
@@ -244,6 +253,12 @@ def cntTail : Cnt → Width → Reg64 → BitVec 64 → Bits → M Unit
     Next_IP_write ⟨64, nip⟩
     (do
       let (r, wr) := (← Instr_BSR (w.bits : Int) a)
+      if wr then Write_GPR (idx d) r else pure ())
+    unless (← Branch_Taken) do RIP_write (← Next_IP)
+  | .bsf, w, d, nip, a => do
+    Next_IP_write ⟨64, nip⟩
+    (do
+      let (r, wr) := (← Instr_BSF (w.bits : Int) a)
       if wr then Write_GPR (idx d) r else pure ())
     unless (← Branch_Taken) do RIP_write (← Next_IP)
 
@@ -331,6 +346,43 @@ theorem Instr_BSR_run (n : Nat) (hn : 0 < n) (a : BitVec n) (σ : St) :
       exact ofInt_natCast_sub_toNat n a.clz (n - 1)
     have h0 : ¬ a = 0#n := h
     simp [-Isa.setSlice_mk, Instr_BSR, Isa.Is_Zero, h0, Count_Leading_Zero_Bits_eq a hn, hres,
+      RFLAGS_Type.set_OF, RFLAGS_Type.set_SF, RFLAGS_Type.set_ZF, RFLAGS_Type.set_AF, RFLAGS_Type.set_PF,
+      RFLAGS_Type.set_CF, Isa.unspec]
+    simp only [show ((11 : Int)) = ((11 : Nat) : Int) from rfl, show ((7 : Int)) = ((7 : Nat) : Int) from rfl,
+      show ((6 : Int)) = ((6 : Nat) : Int) from rfl, show ((4 : Int)) = ((4 : Nat) : Int) from rfl,
+      show ((2 : Int)) = ((2 : Nat) : Int) from rfl]
+    simp only [show ((0 : Int)) = ((0 : Nat) : Int) from rfl, Isa.bv, setSlice_bit, run_RFLAGS_write, Outcome.bind]
+    simp [hc]
+
+
+theorem Instr_BSF_run (n : Nat) (hn : 0 < n) (a : BitVec n) (σ : St) :
+    (Instr_BSF n ⟨n, a⟩).run σ =
+      if a == 0 then
+        .choose n fun x => .choose 1 fun o => .choose 1 fun s => .choose 1 fun af => .choose 1 fun p =>
+          .choose 1 fun cf => .ok ((⟨n, x⟩, false), { σ with
+            rflags := setStatus σ.rflags (cf.getLsbD 0) (p.getLsbD 0) (af.getLsbD 0) true (s.getLsbD 0) (o.getLsbD 0) })
+      else
+        .choose 1 fun o => .choose 1 fun s => .choose 1 fun af => .choose 1 fun p =>
+          .choose 1 fun cf => .ok ((⟨n, a.ctz⟩, true), { σ with
+            rflags := setStatus σ.rflags (cf.getLsbD 0) (p.getLsbD 0) (af.getLsbD 0) false (s.getLsbD 0) (o.getLsbD 0) }) := by
+  have hc : ∀ (o s af p c z : Bool) (r : BitVec 64),
+      setFlag 0 c (setFlag 2 p (setFlag 4 af (setFlag 7 s (setFlag 11 o (setFlag 6 z r))))) =
+        setStatus r c p af z s o := by
+    intro o s af p c z r
+    simp only [setStatus]
+    rw [setFlag_comm 11 6 (by decide) (by decide) (by decide), setFlag_comm 7 6 (by decide) (by decide) (by decide)]
+  by_cases h : a = 0
+  · subst h
+    simp [-Isa.setSlice_mk, Instr_BSF, Isa.Is_Zero,
+      RFLAGS_Type.set_OF, RFLAGS_Type.set_SF, RFLAGS_Type.set_ZF, RFLAGS_Type.set_AF, RFLAGS_Type.set_PF,
+      RFLAGS_Type.set_CF, Isa.unspec]
+    simp only [show ((11 : Int)) = ((11 : Nat) : Int) from rfl, show ((7 : Int)) = ((7 : Nat) : Int) from rfl,
+      show ((6 : Int)) = ((6 : Nat) : Int) from rfl, show ((4 : Int)) = ((4 : Nat) : Int) from rfl,
+      show ((2 : Int)) = ((2 : Nat) : Int) from rfl]
+    simp only [show ((0 : Int)) = ((0 : Nat) : Int) from rfl, Isa.bv, setSlice_bit, run_RFLAGS_write, Outcome.bind]
+    simp [hc]
+  · have h0 : ¬ a = 0#n := h
+    simp [-Isa.setSlice_mk, Instr_BSF, Isa.Is_Zero, h0, Count_Trailing_Zero_Bits_eq a hn,
       RFLAGS_Type.set_OF, RFLAGS_Type.set_SF, RFLAGS_Type.set_ZF, RFLAGS_Type.set_AF, RFLAGS_Type.set_PF,
       RFLAGS_Type.set_CF, Isa.unspec]
     simp only [show ((11 : Int)) = ((11 : Nat) : Int) from rfl, show ((7 : Int)) = ((7 : Nat) : Int) from rfl,
@@ -436,6 +488,28 @@ theorem cntTail_run_bsr (w : Width) (hw : Wide w) (d : Reg64) (σ : St) (h : Inv
       run_Next_IP, run_RIP_write, Outcome.bind_assoc]
     simp only [cntS, Cnt.res, Cnt.fl, h0, Bool.false_eq_true, ite_false, regPost, setFlags]
 
+
+theorem cntTail_run_bsf (w : Width) (hw : Wide w) (d : Reg64) (σ : St) (h : Inv σ) (nip : BitVec 64)
+    (a : BitVec w.bits) :
+    ((cntTail .bsf w d nip ⟨w.bits, a⟩).run (resetStep σ)).PicksAll (fun f => ((), cntS .bsf w d a σ nip f)) := by
+  have hlma := h.longMode.2; have hcs := h.cs64
+  have hW : ∀ τ : St, τ.efer = σ.efer → τ.cs = σ.cs → ∀ v : BitVec w.bits,
+      (Write_GPR (idx d) ⟨w.bits, v⟩).run τ = .ok ((), { τ with gpr := update τ.gpr d.fin (wr w (τ.gpr d.fin) v) }) :=
+    fun τ h1 h2 v => Write_GPR_run_w τ (h1 ▸ hlma) (h2 ▸ hcs) d w hw v
+  by_cases h0 : (a == 0) = true
+  · refine PicksAll.congr ?_ (picks_choose w.bits (picks5 _ (a == 0) (fun f => rfl)))
+    simp only [cntTail, run_bind, Outcome.bind, run_Next_IP_write, Instr_BSF_run w.bits hw.pos, h0, ite_true,
+      Outcome.bind_choose]
+    simp only [Outcome.bind, run_pure, run_Branch_Taken, resetStep, Bool.false_eq_true, ite_false, run_bind,
+      run_Next_IP, run_RIP_write]
+    simp only [cntS, Cnt.res, Cnt.fl, h0, ite_true, ipPost, setFlags]
+  · refine PicksAll.congr ?_ (picks5 _ (a == 0) (fun f => rfl))
+    simp only [cntTail, run_bind, Outcome.bind, run_Next_IP_write, Instr_BSF_run w.bits hw.pos, h0, ite_false,
+      Bool.false_eq_true, Outcome.bind_choose]
+    simp only [Outcome.bind, hW, run_Branch_Taken, resetStep, Bool.false_eq_true, ite_false, ite_true, run_bind,
+      run_Next_IP, run_RIP_write, Outcome.bind_assoc]
+    simp only [cntS, Cnt.res, Cnt.fl, h0, Bool.false_eq_true, ite_false, regPost, setFlags]
+
 theorem cntTail_run (c : Cnt) (w : Width) (hw : Wide w) (d : Reg64) (σ : St) (h : Inv σ) (nip : BitVec 64)
     (a : BitVec w.bits) :
     ((cntTail c w d nip ⟨w.bits, a⟩).run (resetStep σ)).PicksAll (fun f => ((), cntS c w d a σ nip f)) := by
@@ -444,6 +518,7 @@ theorem cntTail_run (c : Cnt) (w : Width) (hw : Wide w) (d : Reg64) (σ : St) (h
   · exact cntTail_run_lz w hw d σ h nip a
   · exact cntTail_run_pop w hw d σ h nip a
   · exact cntTail_run_bsr w hw d σ h nip a
+  · exact cntTail_run_bsf w hw d σ h nip a
 
 /-! ## Relating the two sides -/
 
@@ -469,16 +544,18 @@ theorem cnt_rel (c : Cnt) (w : Width) (hw : Wide w) (d : Reg64) (a : BitVec w.bi
 /-! ## The spec's forms -/
 
 /-- The processor feature each count's form checks: `CPUID.BMI1` for `tzcnt`, `CPUID.LZCNT` for
-`lzcnt`, none for `popcnt` and `bsr`. -/
+`lzcnt`, none for `popcnt`, `bsr` and `bsf`. -/
 def Cnt.feat : Cnt → St → Prop
   | .tz, σ => σ.cpuidBmi1 = true
   | .lz, σ => σ.cpuidLzcnt = true
   | .pop, _ => True
   | .bsr, _ => True
+  | .bsf, _ => True
 
 /-- The `F2`/`F3` prefix of each count's encodings. -/
 def Cnt.rep : Cnt → Option RepPrefix
   | .bsr => none
+  | .bsf => none
   | _ => some .f3
 
 theorem run_CPUID_BMI1 (τ : St) : CPUID_BMI1.run τ = .ok (τ.cpuidBmi1, τ) := rfl
@@ -507,9 +584,10 @@ theorem CNT_RR_run (c : Cnt) (w : Width) (d s : Reg64) (σ : St) (h : Inv σ) (h
   have hrp : (e.decode pc σ.ds).context.rep_prefix = c.rep.elim 0 (fun r => (r.byte.toNat : Int)) := by
     simp only [Enc.decode, Enc.context, Fields.repByte, hrep]; cases c.rep <;> rfl
   cases c <;>
-    simp only [Cnt.ops, CntOp.tzcnt, CntOp.lzcnt, CntOp.popcnt, CntOp.bsr, FormName.run_TZCNT_GPRv_GPRv,
-      FormName.run_LZCNT_GPRv_GPRv, FormName.run_POPCNT_GPRv_GPRv, FormName.run_BSR_GPRv_GPRv_0] <;>
-    simp only [step, Form.TZCNT_GPRv_GPRv, Form.LZCNT_GPRv_GPRv, Form.POPCNT_GPRv_GPRv, Form.BSR_GPRv_GPRv_0,
+    simp only [Cnt.ops, CntOp.tzcnt, CntOp.lzcnt, CntOp.popcnt, CntOp.bsr, CntOp.bsf, FormName.run_TZCNT_GPRv_GPRv,
+      FormName.run_LZCNT_GPRv_GPRv, FormName.run_POPCNT_GPRv_GPRv, FormName.run_BSR_GPRv_GPRv_0,
+      FormName.run_BSF_GPRv_GPRv_0] <;>
+    simp only [step, Form.TZCNT_GPRv_GPRv, Form.LZCNT_GPRv_GPRv, Form.POPCNT_GPRv_GPRv, Form.BSR_GPRv_GPRv_0, Form.BSF_GPRv_GPRv_0,
       hdr, hsr, hos, hip] <;>
     simp only [run_bind, run_Branch_Taken_write, run_modify, Outcome.bind] <;>
     rw [show ({ σ with branchTaken := false, defaultErrorCode := 0 } : St) = resetStep σ from rfl] <;>
@@ -544,9 +622,10 @@ theorem CNT_RM_step (c : Cnt) (w : Width) (d : Reg64) (σ : St) (h : Inv σ) (hP
   have hrp : (e.decodeA pc σ.ds).context.rep_prefix = c.rep.elim 0 (fun r => (r.byte.toNat : Int)) := by
     simp only [Enc.decodeA, Enc.contextA, Enc.decode, Enc.context, Fields.repByte, hrep]; cases c.rep <;> rfl
   cases c <;>
-    simp only [Cnt.ops, CntOp.tzcnt, CntOp.lzcnt, CntOp.popcnt, CntOp.bsr, FormName.run_TZCNT_GPRv_MEMv,
-      FormName.run_LZCNT_GPRv_MEMv, FormName.run_POPCNT_GPRv_MEMv, FormName.run_BSR_GPRv_MEMv_0] <;>
-    simp only [step, Form.TZCNT_GPRv_MEMv, Form.LZCNT_GPRv_MEMv, Form.POPCNT_GPRv_MEMv, Form.BSR_GPRv_MEMv_0,
+    simp only [Cnt.ops, CntOp.tzcnt, CntOp.lzcnt, CntOp.popcnt, CntOp.bsr, CntOp.bsf, FormName.run_TZCNT_GPRv_MEMv,
+      FormName.run_LZCNT_GPRv_MEMv, FormName.run_POPCNT_GPRv_MEMv, FormName.run_BSR_GPRv_MEMv_0,
+      FormName.run_BSF_GPRv_MEMv_0] <;>
+    simp only [step, Form.TZCNT_GPRv_MEMv, Form.LZCNT_GPRv_MEMv, Form.POPCNT_GPRv_MEMv, Form.BSR_GPRv_MEMv_0, Form.BSF_GPRv_MEMv_0,
       hd_as, hd_os, hd_mod, hd_rm, hd_ip, hd_reg] <;>
     simp only [run_bind, run_Branch_Taken_write, run_modify, Outcome.bind] <;>
     rw [show ({ σ with branchTaken := false, defaultErrorCode := 0 } : St) = resetStep σ from rfl, hE] <;>
@@ -576,7 +655,7 @@ theorem encode_cnt_rr (c : Cnt) (w : Width) (d r : Reg64) (choice : Nat) (val : 
   obtain ⟨row', hr, wide, hm⟩ := mem_encodings (mem_of_encode he)
   rw [rows_cnt] at hr
   cases c <;> cases w <;> simp (config := {decide := true}) only [cntRows, Cnt.ops, CntOp.tzcnt, CntOp.lzcnt,
-    CntOp.popcnt, CntOp.bsr, isMem, ite_true, ite_false, List.not_mem_nil, List.mem_singleton,
+    CntOp.popcnt, CntOp.bsr, CntOp.bsf, isMem, ite_true, ite_false, List.not_mem_nil, List.mem_singleton,
     Bool.false_eq_true] at hr
   all_goals
     subst hr
@@ -584,7 +663,7 @@ theorem encode_cnt_rr (c : Cnt) (w : Width) (d r : Reg64) (choice : Nat) (val : 
       form_encoding, escOf, Place.ofReg, Place.ofRm, Place.apply, regNum, Fields.finish, Fields.rex?, Fields.pre,
       List.foldlM] at hm
     subst hm
-    simp (config := {decide := true}) [Cnt.ops, Cnt.rep, CntOp.tzcnt, CntOp.lzcnt, CntOp.popcnt, CntOp.bsr]
+    simp (config := {decide := true}) [Cnt.ops, Cnt.rep, CntOp.tzcnt, CntOp.lzcnt, CntOp.popcnt, CntOp.bsr, CntOp.bsf]
     all_goals first | trivial | exact ⟨trivial, by omega⟩ | omega
 
 theorem cntRows_withAsz_false (c : Cnt) (w : Width) (d : Reg w) (src : RegOrMem w) :
@@ -630,9 +709,9 @@ theorem encode_cnt_rm (c : Cnt) {aw : Width} (haw : AddrW aw) (w : Width) (d : R
   have hb2 : ∀ x y : Bool, x.toNat + y.toNat + ([] : List UInt8).length ≤ 4 := by decide
   cases c <;>
   simp only [cntRows, isMem, h8, Bool.false_eq_true, ite_false, ite_true, List.map_cons, List.map_nil,
-    List.mem_singleton, Cnt.ops, CntOp.tzcnt, CntOp.lzcnt, CntOp.popcnt, CntOp.bsr] at hr <;>
+    List.mem_singleton, Cnt.ops, CntOp.tzcnt, CntOp.lzcnt, CntOp.popcnt, CntOp.bsr, CntOp.bsf] at hr <;>
   subst hr
-  case bsr =>
+  case bsr | bsf =>
     obtain ⟨hform, ho, -, md, rm, b, x, tail, hmf, hfl, pre, hpre, hb, h15⟩ :=
       encode_mem_rowA val wide _ _ _ _ a rfl (FormName.opcodeBytes_length _) _ (Place.ofReg_inReg (Reg.low d w)) m []
         (pre_len_le _ _) (Or.inl ⟨by simp [Row.withAsz, row, formRow, FormName.digits, form_encoding, Place.ofRm], rfl⟩)
@@ -661,8 +740,9 @@ theorem cnt_feature (c : Cnt) {aw : Width} (w : Width) (d : Reg w) (src : RegOrM
   · exact h.lzcnt (hF.2.2.2.2.2 rfl)
   · trivial
   · trivial
+  · trivial
 
-/-- Kraken's `tzcnt`, `lzcnt`, `popcnt` and `bsr` between registers match Intel's spec at 16, 32
+/-- Kraken's `tzcnt`, `lzcnt`, `popcnt`, `bsr` and `bsf` between registers match Intel's spec at 16, 32
 and 64 bits. -/
 theorem cnt_rr_matches (c : Cnt) (w : Width) (d r : Reg64) :
     MatchesSDM (.regular .W64 w (c.op (.low d w) (.reg (.low r w)))) := by
@@ -680,7 +760,7 @@ theorem cnt_rr_matches (c : Cnt) (w : Width) (d r : Reg64) :
   · rw [hrun]; exact cntTail_run c w hw d σ hinv _ _
   · exact cnt_rel c w hw d _ s₀ σ p.upper _ f hinv hrel
 
-/-- Kraken's `tzcnt`, `lzcnt`, `popcnt` and `bsr` from memory match Intel's spec at 16, 32 and 64
+/-- Kraken's `tzcnt`, `lzcnt`, `popcnt`, `bsr` and `bsf` from memory match Intel's spec at 16, 32 and 64
 bits, for every memory operand in scope, at either address size. -/
 theorem cnt_rm_matches (c : Cnt) {aw : Width} (haw : AddrW aw) (w : Width) (d : Reg64) (m : AddrExpr) :
     MatchesSDM (.regular aw w (c.op (.low d w) (.mem m))) := by
@@ -713,7 +793,7 @@ theorem cnt_placeable (c : Cnt) (w : Width) (hw : w ≠ .W8) (d : Reg w) (src : 
      else row w (if isMem src then c.ops.m else c.ops.r) [.ofReg d, .ofRm src])
     fun val => by rw [rows_cnt]; simp only [cntRows, h8, Bool.false_eq_true, ite_false]
 
-/-- Every `tzcnt`, `lzcnt`, `popcnt` and `bsr` at 16, 32 or 64 bits, from a register or an in-scope
+/-- Every `tzcnt`, `lzcnt`, `popcnt`, `bsr` and `bsf` at 16, 32 or 64 bits, from a register or an in-scope
 memory operand, has `MatchesSDM` and `Placeable`. -/
 theorem cnt_proved (c : Cnt) (w : Width) (d : Reg w) (src : RegOrMem w) (hw : w ≠ .W8) :
     MatchesSDM (.regular .W64 w (c.op d src)) ∧ Placeable (.regular .W64 w (c.op d src)) := by

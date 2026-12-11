@@ -1032,6 +1032,7 @@ theorem proved_matches (i : Instr) (h : i.proved) : MatchesSDM i ∧ Placeable i
       case lzcnt d src => exact cnt32_proved .lz _ d src
       case popcnt d src => exact cnt32_proved .pop _ d src
       case bsr d src => exact cnt32_proved .bsr _ d src
+      case bsf d src => exact cnt32_proved .bsf _ d src
       case btc => exact btc32_proved _ _ _
       case rorx => exact rorx32_proved _ _ _ _
       case shlx => exact shiftx32_proved .shlx _ _ _ _
@@ -1113,7 +1114,7 @@ theorem proved_matches (i : Instr) (h : i.proved) : MatchesSDM i ∧ Placeable i
       have h : (w != .W8 && src.inScope) = true := h
       simp only [Bool.and_eq_true] at h
       exact cmov_proved _ _ _ _ (fun e => by subst e; exact absurd h.1 (by decide)) h.2
-    case tzcnt d src | lzcnt d src | popcnt d src | bsr d src =>
+    case tzcnt d src | lzcnt d src | popcnt d src | bsr d src | bsf d src =>
       have h : (w != .W8 && src.inScope) = true := h
       simp only [Bool.and_eq_true] at h
       have hw : w ≠ .W8 := fun e => by subst e; exact absurd h.1 (by decide)
@@ -1122,6 +1123,7 @@ theorem proved_matches (i : Instr) (h : i.proved) : MatchesSDM i ∧ Placeable i
         | exact cnt_proved .lz _ d src hw
         | exact cnt_proved .pop _ d src hw
         | exact cnt_proved .bsr _ d src hw
+        | exact cnt_proved .bsf _ d src hw
     case nop => exact ⟨nop_matches _ _, nop_placeable _ _⟩
     case shl => exact shift_all_proved .shl .shl .shl (fun _ => trivial) _ _ _
     case shr => exact shift_all_proved .shr .shr .shr (fun _ => trivial) _ _ _

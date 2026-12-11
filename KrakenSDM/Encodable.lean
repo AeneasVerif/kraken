@@ -115,7 +115,7 @@ def _root_.Instr.inScope : Instr → Bool
   | .regular .W64 _ (.setcc _ dst) => dst.inScope
   | .regular .W64 _ (.bswap _) | .regular .W64 _ .cld | .regular .W64 _ .std => true
   | .regular .W64 _ (.tzcnt _ src) | .regular .W64 _ (.lzcnt _ src) | .regular .W64 _ (.popcnt _ src)
-  | .regular .W64 _ (.bsr _ src) => src.inScope
+  | .regular .W64 _ (.bsf _ src) | .regular .W64 _ (.bsr _ src) => src.inScope
   | .regular .W64 _ (.btc dst src) => dst.inScope && (match src with | .regOrMem s => s.inScope | .imm _ => true)
   -- `xchg` with a memory operand locks implicitly (`acquire_lock` in the spec's form), and the
   -- environment does not model locked accesses (GAP-3): register destinations only, for now.
@@ -181,7 +181,7 @@ def _root_.Instr.inScope : Instr → Bool
   | .avx .W32 _ (.movaps dst src) | .avx .W32 _ (.movdqu dst src) => memInScope32 (avxMem? dst src)
   | .regular .W32 _ (.mulx _ _ src) => memInScope32 src.mem?
   | .regular .W32 _ (.tzcnt _ src) | .regular .W32 _ (.lzcnt _ src) | .regular .W32 _ (.popcnt _ src)
-  | .regular .W32 _ (.bsr _ src) => memInScope32 src.mem?
+  | .regular .W32 _ (.bsf _ src) | .regular .W32 _ (.bsr _ src) => memInScope32 src.mem?
   | .regular .W32 _ (.btc dst src) => memInScope32 (memOf? dst src)
   | .regular .W32 _ (.rorx _ src _) | .regular .W32 _ (.shlx _ src _) | .regular .W32 _ (.shrx _ src _)
   | .regular .W32 _ (.sarx _ src _) => memInScope32 src.mem?
@@ -365,10 +365,10 @@ def _root_.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
     w != .W8 && src.ok val && rexOk w (dst.needsRex || src.needsRex) (dst.isHigh || src.isHigh)
   | .regular .W64 w (.setcc _ dst) => w == .W8 && dst.ok val && rexOk w dst.needsRex dst.isHigh
   | .regular .W64 w (.bswap dst) => (w == .W32 || w == .W64) && rexOk w dst.needsRex dst.isHigh
-  -- `tzcnt`, `lzcnt`, `popcnt`, `bsr` (`cntRows`) and `btc` (`btcRows`) have no 8-bit form; `btc`
+  -- `tzcnt`, `lzcnt`, `popcnt`, `bsf`, `bsr` (`cntRows`) and `btc` (`btcRows`) have no 8-bit form; `btc`
   -- takes a register or an 8-bit immediate as its bit offset.
   | .regular .W64 w (.tzcnt dst src) | .regular .W64 w (.lzcnt dst src) | .regular .W64 w (.popcnt dst src)
-  | .regular .W64 w (.bsr dst src) =>
+  | .regular .W64 w (.bsf dst src) | .regular .W64 w (.bsr dst src) =>
     w != .W8 && src.ok val && rexOk w (dst.needsRex || src.needsRex) (dst.isHigh || src.isHigh)
   | .regular .W64 w (.btc dst (.regOrMem (.reg s))) =>
     w != .W8 && dst.ok val && rexOk w (s.needsRex || dst.needsRex) (s.isHigh || dst.isHigh)
@@ -406,7 +406,7 @@ def _root_.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
     w != .W8 && src.ok val && rexOk w (dst.needsRex || src.needsRex) (dst.isHigh || src.isHigh)
   | .regular .W32 w (.setcc _ dst) => w == .W8 && dst.ok val && rexOk w dst.needsRex dst.isHigh
   | .regular .W32 w (.tzcnt dst src) | .regular .W32 w (.lzcnt dst src) | .regular .W32 w (.popcnt dst src)
-  | .regular .W32 w (.bsr dst src) =>
+  | .regular .W32 w (.bsf dst src) | .regular .W32 w (.bsr dst src) =>
     w != .W8 && src.ok val && rexOk w (dst.needsRex || src.needsRex) (dst.isHigh || src.isHigh)
   | .regular .W32 w (.btc dst (.regOrMem (.reg s))) =>
     w != .W8 && dst.ok val && rexOk w (s.needsRex || dst.needsRex) (s.isHigh || dst.isHigh)

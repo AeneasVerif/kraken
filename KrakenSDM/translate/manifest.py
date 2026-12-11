@@ -52,7 +52,7 @@ PURE = {
     "Rotate_Left": "Isa.Rotate_Left",
     "Rotate_Right": "Isa.Rotate_Right",
     # EVEX: the masked vector memory accesses (`Masked_Vector_Mem_Read`/`Write`); also `TZCNT`,
-    # `LZCNT`, `BSR`, and `POPCNT` (`Count_Set_Bits`).
+    # `LZCNT`, `BSF`, `BSR`, and `POPCNT` (`Count_Set_Bits`).
     "Count_Trailing_Zero_Bits": "Isa.Count_Trailing_Zero_Bits",
     "Count_Leading_Zero_Bits": "Isa.Count_Leading_Zero_Bits",
     "Count_Set_Bits": "Isa.Count_Set_Bits",

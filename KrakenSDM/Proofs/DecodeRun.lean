@@ -1714,11 +1714,11 @@ theorem branch_rows_ok (val : Val) (call : Bool) (t : RelRegOrMem) : ∀ r ∈ b
     simp only [branchRows, List.mem_cons, List.not_mem_nil, or_false] at hr; subst hr
     cases call <;> rowOk
 
-theorem cnt_rows_ok (op : CntOp) (hop : op = .tzcnt ∨ op = .lzcnt ∨ op = .popcnt ∨ op = .bsr) (w : Width)
+theorem cnt_rows_ok (op : CntOp) (hop : op = .tzcnt ∨ op = .lzcnt ∨ op = .popcnt ∨ op = .bsr ∨ op = .bsf) (w : Width)
     (d : Reg w) (src : RegOrMem w) : ∀ r ∈ cntRows op w d src, r.Ok := by
   intro r hr
-  rcases hop with rfl | rfl | rfl | rfl <;> cases w <;> rcases src with s | m <;>
-    simp (config := {decide := true}) only [cntRows, CntOp.tzcnt, CntOp.lzcnt, CntOp.popcnt, CntOp.bsr, isMem,
+  rcases hop with rfl | rfl | rfl | rfl | rfl <;> cases w <;> rcases src with s | m <;>
+    simp (config := {decide := true}) only [cntRows, CntOp.tzcnt, CntOp.lzcnt, CntOp.popcnt, CntOp.bsr, CntOp.bsf, isMem,
       ite_true, ite_false, Bool.false_eq_true, List.mem_singleton, List.not_mem_nil] at hr
   all_goals first | exact absurd hr id | (subst hr; first | rowOk | (unfold row; rowOk))
 
@@ -1864,7 +1864,8 @@ theorem rows_ok64_regular (w : Width) (op : Operation w) (val : Val) (hi : op.ve
   case tzcnt => exact cnt_rows_ok .tzcnt (.inl rfl) _ _ _
   case lzcnt => exact cnt_rows_ok .lzcnt (.inr (.inl rfl)) _ _ _
   case popcnt => exact cnt_rows_ok .popcnt (.inr (.inr (.inl rfl))) _ _ _
-  case bsr => exact cnt_rows_ok .bsr (.inr (.inr (.inr rfl))) _ _ _
+  case bsr => exact cnt_rows_ok .bsr (.inr (.inr (.inr (.inl rfl)))) _ _ _
+  case bsf => exact cnt_rows_ok .bsf (.inr (.inr (.inr (.inr rfl)))) _ _ _
   case btc => exact btc_rows_ok _ _ _ _
   case xchg => exact xchg_rows_ok _ _ _
   -- Not yet encoded (kraken#309): no rows.
@@ -1967,6 +1968,7 @@ theorem rows_ok32 (i : Instr) (val : Val) (hi : i.addr64 = false) (hl : i.legacy
     case lzcnt d src => exact rows32_ok _ _ (rows_ok64_regular w (.lzcnt d src) val rfl)
     case popcnt d src => exact rows32_ok _ _ (rows_ok64_regular w (.popcnt d src) val rfl)
     case bsr d src => exact rows32_ok _ _ (rows_ok64_regular w (.bsr d src) val rfl)
+    case bsf d src => exact rows32_ok _ _ (rows_ok64_regular w (.bsf d src) val rfl)
     case btc dst src => exact rows32_ok _ _ (rows_ok64_regular w (.btc dst src) val rfl)
     case mulx | rorx | shlx | shrx | sarx => simp [Instr.legacy, Operation.vex] at hl
     all_goals intro r hr; cases hr

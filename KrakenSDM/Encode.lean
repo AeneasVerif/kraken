@@ -1542,21 +1542,22 @@ def setRows (cc : CondCode) (w : Width) (dst : Dst w) : List Row :=
 def bswapRows (w : Width) (dst : Reg w) : List Row :=
   if w == .W32 || w == .W64 then [row w .BSWAP_GPRv [.ofOpReg dst]] else []
 
-/-- The forms of a bit-count instruction `op d, r/m` (`tzcnt`, `lzcnt`, `popcnt`, `bsr`): from a
+/-- The forms of a bit-count instruction `op d, r/m` (`tzcnt`, `lzcnt`, `popcnt`, `bsf`, `bsr`): from a
 register and from memory. -/
 structure CntOp where
   r : FormName
   m : FormName
-  /-- The form has a mandatory `F3` (`tzcnt`, `lzcnt`, `popcnt`; not `bsr`). -/
+  /-- The form has a mandatory `F3` (`tzcnt`, `lzcnt`, `popcnt`; not `bsf` or `bsr`). -/
   f3 : Bool
 
 def CntOp.tzcnt : CntOp := ⟨.TZCNT_GPRv_GPRv, .TZCNT_GPRv_MEMv, true⟩
 def CntOp.lzcnt : CntOp := ⟨.LZCNT_GPRv_GPRv, .LZCNT_GPRv_MEMv, true⟩
 def CntOp.popcnt : CntOp := ⟨.POPCNT_GPRv_GPRv, .POPCNT_GPRv_MEMv, true⟩
 def CntOp.bsr : CntOp := ⟨.BSR_GPRv_GPRv_0, .BSR_GPRv_MEMv_0, false⟩
+def CntOp.bsf : CntOp := ⟨.BSF_GPRv_GPRv_0, .BSF_GPRv_MEMv_0, false⟩
 
 /-- The row for `tzcnt d, src` (`F3 0F BC /r`), `lzcnt` (`F3 0F BD /r`), `popcnt` (`F3 0F B8 /r`)
-and `bsr` (`0F BD /r`), at 16 bits or more. The `F3` is the form's mandatory prefix, after a `66`
+`bsf` (`0F BC /r`) and `bsr` (`0F BD /r`), at 16 bits or more. The `F3` is the form's mandatory prefix, after a `66`
 and before REX, as the GNU assembler emits it (`66 F3 0F BC`, `F3 48 0F BC`). -/
 def cntRows (op : CntOp) (w : Width) (d : Reg w) (src : RegOrMem w) : List Row :=
   if w == .W8 then [] else
@@ -1768,6 +1769,7 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .regular .W64 w (.tzcnt d src) => cntRows .tzcnt w d src
   | .regular .W64 w (.lzcnt d src) => cntRows .lzcnt w d src
   | .regular .W64 w (.popcnt d src) => cntRows .popcnt w d src
+  | .regular .W64 w (.bsf d src) => cntRows .bsf w d src
   | .regular .W64 w (.bsr d src) => cntRows .bsr w d src
   | .regular .W64 w (.btc dst src) => btcRows val w dst src
   | .regular .W64 w (.xchg dst src) => xchgRows w dst src
@@ -1837,6 +1839,7 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .regular .W32 w (.tzcnt d src) => rows32 src.mem? (cntRows .tzcnt w d src)
   | .regular .W32 w (.lzcnt d src) => rows32 src.mem? (cntRows .lzcnt w d src)
   | .regular .W32 w (.popcnt d src) => rows32 src.mem? (cntRows .popcnt w d src)
+  | .regular .W32 w (.bsf d src) => rows32 src.mem? (cntRows .bsf w d src)
   | .regular .W32 w (.bsr d src) => rows32 src.mem? (cntRows .bsr w d src)
   | .regular .W32 w (.btc dst src) => rows32 (memOf? dst src) (btcRows val w dst src)
   | .avx .W32 aw (.vmovdqu dst src) => rows32 (avxMem? dst src) (vmovdquRows aw dst src)

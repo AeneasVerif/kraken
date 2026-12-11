@@ -36,7 +36,7 @@ SPIKE_FILES = ("ADD.xml", "SUB.xml", "SHLD.xml", "MUL.xml", "MULX.xml", "IMUL.xm
                "RORX.xml", "SARX-SHLX-SHRX.xml",
                "SHUFPS.xml", "VPERMI2W-D-Q-PS-PD.xml",
                "VINSERTI128-VINSERTI32x4-VINSERTI64x2-VINSERTI32x8-VINSERTI64x4.xml",
-               "TZCNT.xml", "LZCNT.xml", "POPCNT.xml", "BSR.xml", "BTC.xml", "XCHG.xml")
+               "TZCNT.xml", "LZCNT.xml", "POPCNT.xml", "BSR.xml", "BSF.xml", "BTC.xml", "XCHG.xml")
 
 # Interim specs in the spec's format, hand-written from the SDM PDF for instructions the pinned spec
 # has no form for (https://github.com/intel/SDM/issues/11), in `KrakenSDM/interim`. Each is trusted

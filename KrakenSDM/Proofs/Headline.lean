@@ -194,7 +194,7 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
         exact imulShape_of w dst src1 src2 val (by rw [h.2, Bool.and_true]; exact h1)
       case shl | shr | sar | rol | ror | rcl | rcr | shld | shrd => exact scope_of h
       case mulx => exact scope_of h
-      case tzcnt _ src | lzcnt _ src | popcnt _ src | bsr _ src => exact scope_of h
+      case tzcnt _ src | lzcnt _ src | popcnt _ src | bsr _ src | bsf _ src => exact scope_of h
       case btc => exact scope_of h
       case rorx | shlx | shrx | sarx => exact scope_of h
       case jrcxz => rfl
@@ -241,7 +241,7 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
         all_goals exact movx_of rfl h
       · exact (not_encodable rfl h).elim
     case jcc | jrcxz | ret | cld | std | nop | movs | stos | shl | shr | sar | rol | ror | rcl | rcr => rfl
-    case tzcnt | lzcnt | popcnt | bsr => exact width₃_of h
+    case tzcnt | lzcnt | popcnt | bsr | bsf => exact width₃_of h
     case btc dst src =>
       rcases src with (s | m) | c
       · show (w != .W8 && dst.inScope) = true

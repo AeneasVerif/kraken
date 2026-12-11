@@ -117,7 +117,7 @@ transcription notes.
   negative amount (outside the reference's `{0..}`) is a checked-mode violation. The SHA helpers
   (`Sigma0`, `Sigma1`, `SHA::S0`, `SHA::S1`) also use `Rotate_Right` and `Shift_Right_Logical`.
 - `Isa.Count_Trailing_Zero_Bits`, `Isa.Count_Leading_Zero_Bits`, `Isa.Repeat` (EVEX, used by
-  `Masked_Vector_Mem_Read`/`Write`; the counts also by `TZCNT`, `LZCNT` and `BSR`): the language
+  `Masked_Vector_Mem_Read`/`Write`; the counts also by `TZCNT`, `LZCNT`, `BSR` and `BSF`): the language
   reference's `Std::Bits` functions. The zero-bit
   counts are the length of the run of clear bits from bit 0 upward (trailing) or from the top bit
   downward (leading), the width for a zero value, as the reference says. `Repeat(a, count)` is
