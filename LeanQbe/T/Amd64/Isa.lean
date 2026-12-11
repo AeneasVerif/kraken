@@ -60,13 +60,25 @@ def x64SupportsCmpMem : Ty → Bool
   addrZextGprZOnly := true
   postPair? := some x64LayoutDirs
 
+/-- x86-64 vector ISA feature profile controlling packed `f64` legalization width. -/
+inductive X64FeatureProfile where
+  | avx2
+  | avx512
+  deriving DecidableEq, Repr
+
 /-- SysV x64 legalization capability record aligned with `x64Isa` (`[8, 16, 32, 64]` scalar,
-`[128, 256, 512]` packed `[i32, f32]` SIMD, `[128, 256]` packed `f64` AVX2, no SHA-NI). -/
-def x64LegalTarget : LegalTarget :=
+`[128, 256, 512]` packed `[i32, f32]` SIMD, `[128, 256]` packed `f64` for `.avx2` or
+`[128, 256, 512]` packed `f64` for `.avx512`, no SHA-NI). -/
+def x64LegalTargetFor (prof : X64FeatureProfile) : LegalTarget :=
+  let f64Widths : List Nat := match prof with
+    | .avx2 => [128, 256]
+    | .avx512 => [128, 256, 512]
+  let f64ArithOk (t : Ty) : Bool :=
+    x64IsF64Vec t && (t.size == 256 || (prof == .avx512 && t.size == 512))
   { LegalTarget.x64 [128, 256, 512] with
     oracle := ⟨fun t =>
       (PackOracle.g13 [128, 256, 512] [i32, f32]).keepPacked t ||
-      (PackOracle.g13 [128, 256] [f64]).keepPacked t⟩
+      (PackOracle.g13 f64Widths [f64]).keepPacked t⟩
     floatFmts := [.s, .d]
     vecIntOpSupported := fun {_ _} code t uniformImm =>
       if x64IsF64Vec t then
@@ -83,11 +95,20 @@ def x64LegalTarget : LegalTarget :=
         | _ => false
     vecFloatOpSupported := fun {_ _} code t =>
       match code with
-      | .fadd _ | .fsub _ => (isF32Vec t && t.size == 128) || (x64IsF64Vec t && t.size == 256)
-      | .fmul _ | .ffma _ | .fabs _ | .fneg _ => x64IsF64Vec t && t.size == 256
+      | .fadd _ | .fsub _ => (isF32Vec t && t.size == 128) || f64ArithOk t
+      | .fmul _ | .ffma _ | .fabs _ | .fneg _ => f64ArithOk t
       | _ => false }
 
+/-- Baseline SysV x64 legalization target (AVX2/FMA3; zero EVEX on `f64` kernels). -/
+abbrev x64LegalTarget : LegalTarget := x64LegalTargetFor .avx2
+
+/-- AVX-512F SysV x64 legalization target (`v8f64` EVEX-512 enabled). -/
+abbrev x64Avx512LegalTarget : LegalTarget := x64LegalTargetFor .avx512
+
 theorem x64LegalTarget_valid : x64LegalTarget.valid = true := by
+  decide
+
+theorem x64Avx512LegalTarget_valid : x64Avx512LegalTarget.valid = true := by
   decide
 
 end LeanQbe.T.Amd64

@@ -371,26 +371,69 @@ BWEN_FN bool iv_dot_norm_f64(const f64 *a, const f64 *b, u64 n,
     return false;
   }
 
-  f64 s0 = 0.0;
-  f64 s1 = 0.0;
-  f64 s2 = 0.0;
-  f64 s3 = 0.0;
+  f64 s = 0.0;
   u64 i = 0ULL;
-  u64 n4 = n & ~3ULL;
-#if defined(LEANQBE_C0) || defined(__LEANQBE_C0__)
-  while (i < n4) {
-    s0 = c0_f64_fma(a[i], b[i], s0);
-    s1 = c0_f64_fma(a[i + 1ULL], b[i + 1ULL], s1);
-    s2 = c0_f64_fma(a[i + 2ULL], b[i + 2ULL], s2);
-    s3 = c0_f64_fma(a[i + 3ULL], b[i + 3ULL], s3);
-    i = i + 4ULL;
+#if defined(LEANQBE_C0) || defined(__LEANQBE_C0__) || \
+    defined(__AVX512F__) || (defined(__AVX2__) && defined(__FMA__))
+  if (n >= 256ULL) {
+    v8f64 acc0 = c0_v8f64_zero();
+    v8f64 acc1 = c0_v8f64_zero();
+    u64 n16 = n & ~15ULL;
+    while (i < n16) {
+      acc0 = c0_v8f64_fma(c0_v8f64_loadu(a + i), c0_v8f64_loadu(b + i), acc0);
+      acc1 = c0_v8f64_fma(c0_v8f64_loadu(a + i + 8ULL),
+                          c0_v8f64_loadu(b + i + 8ULL), acc1);
+      i = i + 16ULL;
+    }
+    v8f64 acc = c0_v8f64_add(acc0, acc1);
+    u64 n8 = n & ~7ULL;
+    while (i < n8) {
+      acc = c0_v8f64_fma(c0_v8f64_loadu(a + i), c0_v8f64_loadu(b + i), acc);
+      i = i + 8ULL;
+    }
+    s = c0_v8f64_hsum(acc);
+  } else if (n >= 128ULL) {
+    v4f64 acc0 = c0_v4f64_zero();
+    v4f64 acc1 = c0_v4f64_zero();
+    u64 n8 = n & ~7ULL;
+    while (i < n8) {
+      acc0 = c0_v4f64_fma(c0_v4f64_loadu(a + i), c0_v4f64_loadu(b + i), acc0);
+      acc1 = c0_v4f64_fma(c0_v4f64_loadu(a + i + 4ULL),
+                          c0_v4f64_loadu(b + i + 4ULL), acc1);
+      i = i + 8ULL;
+    }
+    v4f64 acc = c0_v4f64_add(acc0, acc1);
+    u64 n4 = n & ~3ULL;
+    while (i < n4) {
+      acc = c0_v4f64_fma(c0_v4f64_loadu(a + i), c0_v4f64_loadu(b + i), acc);
+      i = i + 4ULL;
+    }
+    s = c0_v4f64_hsum(acc);
+  } else {
+    f64 s0 = 0.0;
+    f64 s1 = 0.0;
+    f64 s2 = 0.0;
+    f64 s3 = 0.0;
+    u64 n4 = n & ~3ULL;
+    while (i < n4) {
+      s0 = c0_f64_fma(a[i], b[i], s0);
+      s1 = c0_f64_fma(a[i + 1ULL], b[i + 1ULL], s1);
+      s2 = c0_f64_fma(a[i + 2ULL], b[i + 2ULL], s2);
+      s3 = c0_f64_fma(a[i + 3ULL], b[i + 3ULL], s3);
+      i = i + 4ULL;
+    }
+    s = (s0 + s1) + (s2 + s3);
   }
-  f64 s = (s0 + s1) + (s2 + s3);
   while (i < n) {
     s = c0_f64_fma(a[i], b[i], s);
     i = i + 1ULL;
   }
 #else
+  f64 s0 = 0.0;
+  f64 s1 = 0.0;
+  f64 s2 = 0.0;
+  f64 s3 = 0.0;
+  u64 n4 = n & ~3ULL;
   while (i < n4) {
     s0 = s0 + a[i] * b[i];
     s1 = s1 + a[i + 1ULL] * b[i + 1ULL];
@@ -398,7 +441,7 @@ BWEN_FN bool iv_dot_norm_f64(const f64 *a, const f64 *b, u64 n,
     s3 = s3 + a[i + 3ULL] * b[i + 3ULL];
     i = i + 4ULL;
   }
-  f64 s = (s0 + s1) + (s2 + s3);
+  s = (s0 + s1) + (s2 + s3);
   while (i < n) {
     s = s + a[i] * b[i];
     i = i + 1ULL;
@@ -440,6 +483,98 @@ BWEN_FN bool iv_dot_and_norm_f64(const f64 *a, const f64 *b, u64 n,
     return false;
   }
 
+  f64 s = 0.0;
+  f64 a2 = 0.0;
+  u64 i = 0ULL;
+#if defined(LEANQBE_C0) || defined(__LEANQBE_C0__) || \
+    defined(__AVX512F__) || (defined(__AVX2__) && defined(__FMA__))
+  if (n >= 256ULL) {
+    v8f64 vs0 = c0_v8f64_zero();
+    v8f64 vs1 = c0_v8f64_zero();
+    v8f64 vx0 = c0_v8f64_zero();
+    v8f64 vx1 = c0_v8f64_zero();
+    u64 n16 = n & ~15ULL;
+    while (i < n16) {
+      v8f64 va0 = c0_v8f64_loadu(a + i);
+      vs0 = c0_v8f64_fma(va0, c0_v8f64_loadu(b + i), vs0);
+      vx0 = c0_v8f64_fma(va0, va0, vx0);
+      v8f64 va1 = c0_v8f64_loadu(a + i + 8ULL);
+      vs1 = c0_v8f64_fma(va1, c0_v8f64_loadu(b + i + 8ULL), vs1);
+      vx1 = c0_v8f64_fma(va1, va1, vx1);
+      i = i + 16ULL;
+    }
+    v8f64 vs = c0_v8f64_add(vs0, vs1);
+    v8f64 vx = c0_v8f64_add(vx0, vx1);
+    u64 n8 = n & ~7ULL;
+    while (i < n8) {
+      v8f64 va = c0_v8f64_loadu(a + i);
+      vs = c0_v8f64_fma(va, c0_v8f64_loadu(b + i), vs);
+      vx = c0_v8f64_fma(va, va, vx);
+      i = i + 8ULL;
+    }
+    s = c0_v8f64_hsum(vs);
+    a2 = c0_v8f64_hsum(vx);
+  } else if (n >= 128ULL) {
+    v4f64 vs0 = c0_v4f64_zero();
+    v4f64 vs1 = c0_v4f64_zero();
+    v4f64 vx0 = c0_v4f64_zero();
+    v4f64 vx1 = c0_v4f64_zero();
+    u64 n8 = n & ~7ULL;
+    while (i < n8) {
+      v4f64 va0 = c0_v4f64_loadu(a + i);
+      vs0 = c0_v4f64_fma(va0, c0_v4f64_loadu(b + i), vs0);
+      vx0 = c0_v4f64_fma(va0, va0, vx0);
+      v4f64 va1 = c0_v4f64_loadu(a + i + 4ULL);
+      vs1 = c0_v4f64_fma(va1, c0_v4f64_loadu(b + i + 4ULL), vs1);
+      vx1 = c0_v4f64_fma(va1, va1, vx1);
+      i = i + 8ULL;
+    }
+    v4f64 vs = c0_v4f64_add(vs0, vs1);
+    v4f64 vx = c0_v4f64_add(vx0, vx1);
+    u64 n4 = n & ~3ULL;
+    while (i < n4) {
+      v4f64 va = c0_v4f64_loadu(a + i);
+      vs = c0_v4f64_fma(va, c0_v4f64_loadu(b + i), vs);
+      vx = c0_v4f64_fma(va, va, vx);
+      i = i + 4ULL;
+    }
+    s = c0_v4f64_hsum(vs);
+    a2 = c0_v4f64_hsum(vx);
+  } else {
+    f64 s0 = 0.0;
+    f64 s1 = 0.0;
+    f64 s2 = 0.0;
+    f64 s3 = 0.0;
+    f64 x0 = 0.0;
+    f64 x1 = 0.0;
+    f64 x2 = 0.0;
+    f64 x3 = 0.0;
+    u64 n4 = n & ~3ULL;
+    while (i < n4) {
+      f64 ai0 = a[i];
+      f64 ai1 = a[i + 1ULL];
+      f64 ai2 = a[i + 2ULL];
+      f64 ai3 = a[i + 3ULL];
+      s0 = c0_f64_fma(ai0, b[i], s0);
+      s1 = c0_f64_fma(ai1, b[i + 1ULL], s1);
+      s2 = c0_f64_fma(ai2, b[i + 2ULL], s2);
+      s3 = c0_f64_fma(ai3, b[i + 3ULL], s3);
+      x0 = c0_f64_fma(ai0, ai0, x0);
+      x1 = c0_f64_fma(ai1, ai1, x1);
+      x2 = c0_f64_fma(ai2, ai2, x2);
+      x3 = c0_f64_fma(ai3, ai3, x3);
+      i = i + 4ULL;
+    }
+    s = (s0 + s1) + (s2 + s3);
+    a2 = (x0 + x1) + (x2 + x3);
+  }
+  while (i < n) {
+    f64 ai = a[i];
+    s = c0_f64_fma(ai, b[i], s);
+    a2 = c0_f64_fma(ai, ai, a2);
+    i = i + 1ULL;
+  }
+#else
   f64 s0 = 0.0;
   f64 s1 = 0.0;
   f64 s2 = 0.0;
@@ -448,33 +583,7 @@ BWEN_FN bool iv_dot_and_norm_f64(const f64 *a, const f64 *b, u64 n,
   f64 x1 = 0.0;
   f64 x2 = 0.0;
   f64 x3 = 0.0;
-  u64 i = 0ULL;
   u64 n4 = n & ~3ULL;
-#if defined(LEANQBE_C0) || defined(__LEANQBE_C0__)
-  while (i < n4) {
-    f64 ai0 = a[i];
-    f64 ai1 = a[i + 1ULL];
-    f64 ai2 = a[i + 2ULL];
-    f64 ai3 = a[i + 3ULL];
-    s0 = c0_f64_fma(ai0, b[i], s0);
-    s1 = c0_f64_fma(ai1, b[i + 1ULL], s1);
-    s2 = c0_f64_fma(ai2, b[i + 2ULL], s2);
-    s3 = c0_f64_fma(ai3, b[i + 3ULL], s3);
-    x0 = c0_f64_fma(ai0, ai0, x0);
-    x1 = c0_f64_fma(ai1, ai1, x1);
-    x2 = c0_f64_fma(ai2, ai2, x2);
-    x3 = c0_f64_fma(ai3, ai3, x3);
-    i = i + 4ULL;
-  }
-  f64 s = (s0 + s1) + (s2 + s3);
-  f64 a2 = (x0 + x1) + (x2 + x3);
-  while (i < n) {
-    f64 ai = a[i];
-    s = c0_f64_fma(ai, b[i], s);
-    a2 = c0_f64_fma(ai, ai, a2);
-    i = i + 1ULL;
-  }
-#else
   while (i < n4) {
     f64 ai0 = a[i];
     f64 ai1 = a[i + 1ULL];
@@ -490,8 +599,8 @@ BWEN_FN bool iv_dot_and_norm_f64(const f64 *a, const f64 *b, u64 n,
     x3 = x3 + ai3 * ai3;
     i = i + 4ULL;
   }
-  f64 s = (s0 + s1) + (s2 + s3);
-  f64 a2 = (x0 + x1) + (x2 + x3);
+  s = (s0 + s1) + (s2 + s3);
+  a2 = (x0 + x1) + (x2 + x3);
   while (i < n) {
     f64 ai = a[i];
     s = s + ai * b[i];

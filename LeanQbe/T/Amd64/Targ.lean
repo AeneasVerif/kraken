@@ -176,21 +176,26 @@ private theorem x64IsF64Vec_disj :
     obtain ⟨hi, hf⟩ := x64IsF64Vec_disj a ha
     exact ⟨by simp [x64IsI32Vec, hi], by simp [x64IsF32Vec, hf]⟩
 
-theorem x64KeepsPacked_iff (t : Ty) :
-    x64LegalTarget.keepsPacked t = true ↔
-      ∃ a b, t = .pair a b ∧ (x64IsPackedWidth t = true ∨ x64IsPackedF64 t = true) := by
+/-- Profile-parameterized packed `f64` predicate aligned with `x64LegalTargetFor prof`. -/
+@[reducible] def x64IsPackedF64For (prof : X64FeatureProfile) (t : Ty) : Bool :=
+  x64IsF64Vec t && (t.size == 128 || t.size == 256 || (prof == .avx512 && t.size == 512))
+
+theorem x64KeepsPackedFor_iff (prof : X64FeatureProfile) (t : Ty) :
+    (x64LegalTargetFor prof).keepsPacked t = true ↔
+      ∃ a b, t = .pair a b ∧ (x64IsPackedWidth t = true ∨ x64IsPackedF64For prof t = true) := by
   cases t with
   | bool | bits _ | float _ =>
     simp [LegalTarget.keepsPacked, PackOracle.isPackedPair]
   | pair a b =>
     have hms := matchVecOf_i32_f32_some_iff (.pair a b)
     have hms64 := matchVecOf_f64_some_iff (.pair a b)
-    have hap : x64LegalTarget.allowPackBridge = true := rfl
-    have hor : x64LegalTarget.oracle.keepPacked (.pair a b) =
+    have hap : (x64LegalTargetFor prof).allowPackBridge = true := rfl
+    have hor : (x64LegalTargetFor prof).oracle.keepPacked (.pair a b) =
         ((PackOracle.g13 [128, 256, 512] [i32, f32]).keepPacked (.pair a b) ||
-          (PackOracle.g13 [128, 256] [f64]).keepPacked (.pair a b)) := rfl
+          (PackOracle.g13 (match prof with | .avx2 => [128, 256] | .avx512 => [128, 256, 512])
+            [f64]).keepPacked (.pair a b)) := by cases prof <;> rfl
     simp only [LegalTarget.keepsPacked, hap, PackOracle.isPackedPair, hor,
-      PackOracle.g13, x64IsPackedWidth, x64IsPackedF64, x64IsVecBits,
+      PackOracle.g13, x64IsPackedWidth, x64IsPackedF64For, x64IsVecBits,
       x64IsI32Vec_eq, x64IsF32Vec_eq]
     constructor
     · intro h
@@ -212,7 +217,7 @@ theorem x64KeepsPacked_iff (t : Ty) :
           have hvec : x64IsF64Vec (.pair a b) = true := by simpa [hm] using hms64.symm
           refine ⟨a, b, rfl, Or.inr ?_⟩
           rw [Bool.and_eq_true]
-          exact ⟨hvec, by simpa [List.contains_eq_mem] using h2⟩
+          cases prof <;> exact ⟨hvec, by simpa [List.contains_eq_mem, or_assoc] using h2⟩
     · rintro ⟨a', b', heq, hpw | hpf⟩
       · rw [Ty.pair.injEq] at heq; rcases heq with ⟨rfl, rfl⟩
         simp only [Bool.and_eq_true] at hpw
@@ -220,18 +225,41 @@ theorem x64KeepsPacked_iff (t : Ty) :
         have hms' : (matchVecOf [i32, f32] (.pair a b)).isSome = true := by rw [hms]; exact hvec
         obtain ⟨p, hp⟩ := Option.isSome_iff_exists.mp hms'
         rw [Bool.and_eq_true, Bool.and_eq_true, Bool.or_eq_true]
-        refine ⟨⟨rfl, Or.inl ?_⟩, hasLegalLeaves_of_i32_f32 _ hvec⟩
-        simp only [hp]
-        simpa [List.contains_eq_mem, or_assoc] using hsz
+        refine ⟨⟨rfl, Or.inl ?_⟩, ?_⟩
+        · simp only [hp]
+          simpa [List.contains_eq_mem, or_assoc] using hsz
+        · have hl := hasLegalLeaves_of_i32_f32 _ hvec
+          have heq : ∀ u, (x64LegalTargetFor .avx512).hasLegalLeaves u =
+              x64LegalTarget.hasLegalLeaves u := by
+            intro u; induction u with
+            | bool | bits _ | float _ => rfl
+            | pair x y ihx ihy => simp [LegalTarget.hasLegalLeaves, ihx, ihy]
+          cases prof
+          · exact hl
+          · rw [heq]; exact hl
       · rw [Ty.pair.injEq] at heq; rcases heq with ⟨rfl, rfl⟩
         simp only [Bool.and_eq_true] at hpf
         obtain ⟨hvec, hsz⟩ := hpf
         have hms' : (matchVecOf [f64] (.pair a b)).isSome = true := by rw [hms64]; exact hvec
         obtain ⟨p, hp⟩ := Option.isSome_iff_exists.mp hms'
         rw [Bool.and_eq_true, Bool.and_eq_true, Bool.or_eq_true]
-        refine ⟨⟨rfl, Or.inr ?_⟩, hasLegalLeaves_of_f64 _ hvec⟩
-        simp only [hp]
-        simpa [List.contains_eq_mem] using hsz
+        refine ⟨⟨rfl, Or.inr ?_⟩, ?_⟩
+        · simp only [hp]
+          cases prof <;> simpa [List.contains_eq_mem, or_assoc] using hsz
+        · have hl := hasLegalLeaves_of_f64 _ hvec
+          have heq : ∀ u, (x64LegalTargetFor .avx512).hasLegalLeaves u =
+              x64LegalTarget.hasLegalLeaves u := by
+            intro u; induction u with
+            | bool | bits _ | float _ => rfl
+            | pair x y ihx ihy => simp [LegalTarget.hasLegalLeaves, ihx, ihy]
+          cases prof
+          · exact hl
+          · rw [heq]; exact hl
+
+theorem x64KeepsPacked_iff (t : Ty) :
+    x64LegalTarget.keepsPacked t = true ↔
+      ∃ a b, t = .pair a b ∧ (x64IsPackedWidth t = true ∨ x64IsPackedF64For .avx2 t = true) :=
+  x64KeepsPackedFor_iff .avx2 t
 
 /-- Parity theorem tying `x64LegalTarget.isLegalOp` on packed vectors and `x64Vec.supportsVecOp`. -/
 theorem x64SupportsOp_parity (t : Ty) (hp : x64LegalTarget.keepsPacked t = true)
@@ -389,26 +417,35 @@ theorem x64SupportsOp_parity (t : Ty) (hp : x64LegalTarget.keepsPacked t = true)
     · change ([a.pair b, a.pair b].all x64Target.toIsa.hasBank &&
           [a.pair b].all x64Target.toIsa.hasBank &&
           (false || (a.pair b == f64 || (x64IsF64Vec (a.pair b) && (a.pair b).size == 256) ||
+            (x64IsF64Vec (a.pair b) && (a.pair b).size == 512) ||
             (x64IsF32Vec (a.pair b) && (a.pair b).size == 128)))) = true ↔
         (x64LegalTarget.keepsPacked (a.pair b) &&
           ((isF32Vec (a.pair b) && (a.pair b).size == 128) ||
-            (x64IsF64Vec (a.pair b) && (a.pair b).size == 256))) = true
+            (x64IsF64Vec (a.pair b) && ((a.pair b).size == 256 || false)))) = true
       simp only [List.all_cons, List.all_nil, Bool.and_true, hbank, Bool.false_or, hnf, hnf64,
         Bool.false_and, Bool.or_false, hp, x64IsF32Vec_eq, Bool.true_and]
     · change ([a.pair b, a.pair b].all x64Target.toIsa.hasBank &&
           [a.pair b].all x64Target.toIsa.hasBank &&
           (false || (a.pair b == f64 || (x64IsF64Vec (a.pair b) && (a.pair b).size == 256) ||
+            (x64IsF64Vec (a.pair b) && (a.pair b).size == 512) ||
             (x64IsF32Vec (a.pair b) && (a.pair b).size == 128)))) = true ↔
         (x64LegalTarget.keepsPacked (a.pair b) &&
           ((isF32Vec (a.pair b) && (a.pair b).size == 128) ||
-            (x64IsF64Vec (a.pair b) && (a.pair b).size == 256))) = true
+            (x64IsF64Vec (a.pair b) && ((a.pair b).size == 256 || false)))) = true
       simp only [List.all_cons, List.all_nil, Bool.and_true, hbank, Bool.false_or, hnf, hnf64,
         Bool.false_and, Bool.or_false, hp, x64IsF32Vec_eq, Bool.true_and]
     · exact ⟨rfl, rfl⟩
     · exact ⟨rfl, rfl⟩
     · exact ⟨rfl, rfl⟩
   · have hpf' := hpf
-    simp only [x64IsPackedF64, Bool.and_eq_true] at hpf'
+    have hneProf : (X64FeatureProfile.avx2 == X64FeatureProfile.avx512) = false := rfl
+    simp only [x64IsPackedF64For, hneProf, Bool.and_eq_true, Bool.false_and, Bool.or_false] at hpf'
+    have hpfAll : x64IsPackedF64 (.pair a b) = true := by
+      simp only [x64IsPackedF64, Bool.and_eq_true, hpf'.1, true_and, hpf'.2, Bool.true_or]
+    have hne512 : ((a.pair b).size == 512) = false := by
+      rcases Bool.or_eq_true_iff.mp hpf'.2 with h128 | h256
+      · rw [beq_iff_eq.mp h128]; rfl
+      · rw [beq_iff_eq.mp h256]; rfl
     obtain ⟨hi, hfl⟩ := x64IsF64Vec_disj _ hpf'.1
     have hnb : x64IsVecBits (.pair a b) = false := by simp [x64IsVecBits, hi, hfl]
     have hnpw : x64IsPackedWidth (.pair a b) = false := by simp [x64IsPackedWidth, hnb]
@@ -424,7 +461,7 @@ theorem x64SupportsOp_parity (t : Ty) (hp : x64LegalTarget.keepsPacked t = true)
           (false || (a.pair b == f64 || x64IsPackedF64 (a.pair b) ||
             x64IsPackedWidth (a.pair b)))) = true ↔
         x64LegalTarget.keepsPacked (a.pair b) = true
-      simp only [List.all_cons, List.all_nil, Bool.and_true, hbank, hpf, hp, Bool.or_true,
+      simp only [List.all_cons, List.all_nil, Bool.and_true, hbank, hpfAll, hp, Bool.or_true,
         Bool.true_or]
     · change ([a.pair b, a.pair b].all x64Target.toIsa.hasBank &&
           [a.pair b].all x64Target.toIsa.hasBank &&
@@ -441,7 +478,7 @@ theorem x64SupportsOp_parity (t : Ty) (hp : x64LegalTarget.keepsPacked t = true)
             x64IsPackedWidth (a.pair b)))) = true ↔
         (x64LegalTarget.keepsPacked (a.pair b) &&
           (if x64IsF64Vec (a.pair b) then true else true)) = true
-      simp only [List.all_cons, List.all_nil, Bool.and_true, hbank, hpf, hp,
+      simp only [List.all_cons, List.all_nil, Bool.and_true, hbank, hpfAll, hp,
         Bool.or_true, Bool.true_or, ite_self]
     · change ([a.pair b, a.pair b].all x64Target.toIsa.hasBank &&
           [a.pair b].all x64Target.toIsa.hasBank &&
@@ -456,7 +493,7 @@ theorem x64SupportsOp_parity (t : Ty) (hp : x64LegalTarget.keepsPacked t = true)
             x64IsPackedWidth (a.pair b)))) = true ↔
         (x64LegalTarget.keepsPacked (a.pair b) &&
           (if x64IsF64Vec (a.pair b) then true else true)) = true
-      simp only [List.all_cons, List.all_nil, Bool.and_true, hbank, hpf, hp,
+      simp only [List.all_cons, List.all_nil, Bool.and_true, hbank, hpfAll, hp,
         Bool.or_true, Bool.true_or, ite_self]
     · change ([a.pair b].all x64Target.toIsa.hasBank &&
           [a.pair b].all x64Target.toIsa.hasBank &&
@@ -507,21 +544,25 @@ theorem x64SupportsOp_parity (t : Ty) (hp : x64LegalTarget.keepsPacked t = true)
     · change ([a.pair b, a.pair b].all x64Target.toIsa.hasBank &&
           [a.pair b].all x64Target.toIsa.hasBank &&
           (false || (a.pair b == f64 || (x64IsF64Vec (a.pair b) && (a.pair b).size == 256) ||
+            (x64IsF64Vec (a.pair b) && (a.pair b).size == 512) ||
             (x64IsF32Vec (a.pair b) && (a.pair b).size == 128)))) = true ↔
         (x64LegalTarget.keepsPacked (a.pair b) &&
           ((isF32Vec (a.pair b) && (a.pair b).size == 128) ||
-            (x64IsF64Vec (a.pair b) && (a.pair b).size == 256))) = true
+            (x64IsF64Vec (a.pair b) && ((a.pair b).size == 256 || false)))) = true
       simp only [List.all_cons, List.all_nil, Bool.and_true, hbank, Bool.false_or, hnf, hpf'.1,
-        ← x64IsF32Vec_eq, hfl, Bool.false_and, Bool.or_false, hp, Bool.true_and]
+        hne512, Bool.and_false, ← x64IsF32Vec_eq, hfl, Bool.false_and, Bool.or_false, hp,
+        Bool.true_and]
     · change ([a.pair b, a.pair b].all x64Target.toIsa.hasBank &&
           [a.pair b].all x64Target.toIsa.hasBank &&
           (false || (a.pair b == f64 || (x64IsF64Vec (a.pair b) && (a.pair b).size == 256) ||
+            (x64IsF64Vec (a.pair b) && (a.pair b).size == 512) ||
             (x64IsF32Vec (a.pair b) && (a.pair b).size == 128)))) = true ↔
         (x64LegalTarget.keepsPacked (a.pair b) &&
           ((isF32Vec (a.pair b) && (a.pair b).size == 128) ||
-            (x64IsF64Vec (a.pair b) && (a.pair b).size == 256))) = true
+            (x64IsF64Vec (a.pair b) && ((a.pair b).size == 256 || false)))) = true
       simp only [List.all_cons, List.all_nil, Bool.and_true, hbank, Bool.false_or, hnf, hpf'.1,
-        ← x64IsF32Vec_eq, hfl, Bool.false_and, Bool.or_false, hp, Bool.true_and]
+        hne512, Bool.and_false, ← x64IsF32Vec_eq, hfl, Bool.false_and, Bool.or_false, hp,
+        Bool.true_and]
     · exact ⟨rfl, rfl⟩
     · exact ⟨rfl, rfl⟩
     · exact ⟨rfl, rfl⟩
@@ -613,7 +654,23 @@ theorem x64SupportsOp_checks :
     x64Target.toIsa.supportsOp (.popcnt 32) (.var (), ()) = true ∧
     x64Target.toIsa.supportsOp (.rbit 64) (.var (), ()) = false ∧
     x64Gpr.supportsScalarOp (.udiv0 64) (.var (), .var (), ()) = false ∧
-    x64Gpr.supportsScalarOp (.fadd (.float .s)) (.var (), .var (), ()) = false := by
+    x64Gpr.supportsScalarOp (.fadd (.float .s)) (.var (), .var (), ()) = false ∧
+    x64LegalTarget.keepsPacked v8f64 = false ∧
+    x64Avx512LegalTarget.valid = true ∧
+    x64Avx512LegalTarget.keepsPacked v8f64 = true ∧
+    x64Avx512LegalTarget.isLegalOp (.fadd v8f64) false = true ∧
+    x64Avx512LegalTarget.isLegalOp (.fsub v8f64) false = true ∧
+    x64Avx512LegalTarget.isLegalOp (.fmul v8f64) false = true ∧
+    x64Avx512LegalTarget.isLegalOp (.ffma v8f64) false = true ∧
+    x64Avx512LegalTarget.isLegalOp (.fabs v8f64) false = true ∧
+    x64Avx512LegalTarget.isLegalOp (.fneg v8f64) false = true ∧
+    x64Avx512LegalTarget.isLegalOp (.and v8f64) false = true ∧
+    x64Avx512LegalTarget.isLegalOp (.xor v8f64) false = true ∧
+    x64Target.toIsa.supportsOp (.fadd v8f64) (.var (), .var (), ()) = true ∧
+    x64Target.toIsa.supportsOp (.ffma v8f64) (.var (), .var (), .var (), ()) = true ∧
+    x64Target.toIsa.supportsOp (.fabs v8f64) (.var (), ()) = true ∧
+    x64Target.toIsa.supportsOp (.mkpair v4f64 v4f64) (.var (), .var (), ()) = true ∧
+    x64Target.toIsa.supportsOp (.unpair v4f64 v4f64) (.var (), ()) = true := by
   repeat' (first | refine ⟨rfl, ?_⟩ | exact rfl)
 
 end LeanQbe.T.Amd64

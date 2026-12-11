@@ -89,29 +89,72 @@ BWEN_FN u64 bwen_vsolv_work_bytes(u64 n, u64 p, u64 n_groups) {
   return sz;
 }
 
-/* 2. 4-way unrolled dot product (guarded c0_f64_fma for LeanQbe C0) */
+/* 2. 3-tier vectorized dot product (`v8f64` >= 256, `v4f64` >= 128, 4x scalar < 128) */
 BWEN_FN f64 bwen_vsolv_dot(const f64 *a, const f64 *b, u64 n) {
-  f64 s0 = 0.0;
-  f64 s1 = 0.0;
-  f64 s2 = 0.0;
-  f64 s3 = 0.0;
+  f64 s = 0.0;
   u64 i = 0ULL;
-  u64 n4 = n & ~3ULL;
-#if defined(LEANQBE_C0) || defined(__LEANQBE_C0__)
-  while (i < n4) {
-    s0 = c0_f64_fma(a[i], b[i], s0);
-    s1 = c0_f64_fma(a[i + 1ULL], b[i + 1ULL], s1);
-    s2 = c0_f64_fma(a[i + 2ULL], b[i + 2ULL], s2);
-    s3 = c0_f64_fma(a[i + 3ULL], b[i + 3ULL], s3);
-    i = i + 4ULL;
+#if defined(LEANQBE_C0) || defined(__LEANQBE_C0__) || \
+    defined(__AVX512F__) || (defined(__AVX2__) && defined(__FMA__))
+  if (n >= 256ULL) {
+    v8f64 acc0 = c0_v8f64_zero();
+    v8f64 acc1 = c0_v8f64_zero();
+    u64 n16 = n & ~15ULL;
+    while (i < n16) {
+      acc0 = c0_v8f64_fma(c0_v8f64_loadu(a + i), c0_v8f64_loadu(b + i), acc0);
+      acc1 = c0_v8f64_fma(c0_v8f64_loadu(a + i + 8ULL),
+                          c0_v8f64_loadu(b + i + 8ULL), acc1);
+      i = i + 16ULL;
+    }
+    v8f64 acc = c0_v8f64_add(acc0, acc1);
+    u64 n8 = n & ~7ULL;
+    while (i < n8) {
+      acc = c0_v8f64_fma(c0_v8f64_loadu(a + i), c0_v8f64_loadu(b + i), acc);
+      i = i + 8ULL;
+    }
+    s = c0_v8f64_hsum(acc);
+  } else if (n >= 128ULL) {
+    v4f64 acc0 = c0_v4f64_zero();
+    v4f64 acc1 = c0_v4f64_zero();
+    u64 n8 = n & ~7ULL;
+    while (i < n8) {
+      acc0 = c0_v4f64_fma(c0_v4f64_loadu(a + i), c0_v4f64_loadu(b + i), acc0);
+      acc1 = c0_v4f64_fma(c0_v4f64_loadu(a + i + 4ULL),
+                          c0_v4f64_loadu(b + i + 4ULL), acc1);
+      i = i + 8ULL;
+    }
+    v4f64 acc = c0_v4f64_add(acc0, acc1);
+    u64 n4 = n & ~3ULL;
+    while (i < n4) {
+      acc = c0_v4f64_fma(c0_v4f64_loadu(a + i), c0_v4f64_loadu(b + i), acc);
+      i = i + 4ULL;
+    }
+    s = c0_v4f64_hsum(acc);
+  } else {
+    f64 s0 = 0.0;
+    f64 s1 = 0.0;
+    f64 s2 = 0.0;
+    f64 s3 = 0.0;
+    u64 n4 = n & ~3ULL;
+    while (i < n4) {
+      s0 = c0_f64_fma(a[i], b[i], s0);
+      s1 = c0_f64_fma(a[i + 1ULL], b[i + 1ULL], s1);
+      s2 = c0_f64_fma(a[i + 2ULL], b[i + 2ULL], s2);
+      s3 = c0_f64_fma(a[i + 3ULL], b[i + 3ULL], s3);
+      i = i + 4ULL;
+    }
+    s = (s0 + s1) + (s2 + s3);
   }
-  f64 s = (s0 + s1) + (s2 + s3);
   while (i < n) {
     s = c0_f64_fma(a[i], b[i], s);
     i = i + 1ULL;
   }
   return s;
 #else
+  f64 s0 = 0.0;
+  f64 s1 = 0.0;
+  f64 s2 = 0.0;
+  f64 s3 = 0.0;
+  u64 n4 = n & ~3ULL;
   while (i < n4) {
     s0 = s0 + a[i] * b[i];
     s1 = s1 + a[i + 1ULL] * b[i + 1ULL];
@@ -119,7 +162,7 @@ BWEN_FN f64 bwen_vsolv_dot(const f64 *a, const f64 *b, u64 n) {
     s3 = s3 + a[i + 3ULL] * b[i + 3ULL];
     i = i + 4ULL;
   }
-  f64 s = (s0 + s1) + (s2 + s3);
+  s = (s0 + s1) + (s2 + s3);
   while (i < n) {
     s = s + a[i] * b[i];
     i = i + 1ULL;
@@ -128,23 +171,61 @@ BWEN_FN f64 bwen_vsolv_dot(const f64 *a, const f64 *b, u64 n) {
 #endif
 }
 
-/* 3. 4-way unrolled AXPY: dst[i] += scale * src[i] (guarded c0_f64_fma) */
+/* 3. 3-tier vectorized AXPY: dst[i] += scale * src[i] */
 BWEN_FN void bwen_vsolv_axpy(f64 *dst, const f64 *src, f64 scale, u64 n) {
   u64 i = 0ULL;
-  u64 n4 = n & ~3ULL;
-#if defined(LEANQBE_C0) || defined(__LEANQBE_C0__)
-  while (i < n4) {
-    dst[i] = c0_f64_fma(scale, src[i], dst[i]);
-    dst[i + 1ULL] = c0_f64_fma(scale, src[i + 1ULL], dst[i + 1ULL]);
-    dst[i + 2ULL] = c0_f64_fma(scale, src[i + 2ULL], dst[i + 2ULL]);
-    dst[i + 3ULL] = c0_f64_fma(scale, src[i + 3ULL], dst[i + 3ULL]);
-    i = i + 4ULL;
+#if defined(LEANQBE_C0) || defined(__LEANQBE_C0__) || \
+    defined(__AVX512F__) || (defined(__AVX2__) && defined(__FMA__))
+  if (n >= 256ULL) {
+    v8f64 vsc = c0_v8f64_splat(scale);
+    u64 n16 = n & ~15ULL;
+    while (i < n16) {
+      v8f64 d0 = c0_v8f64_fma(vsc, c0_v8f64_loadu(src + i), c0_v8f64_loadu(dst + i));
+      v8f64 d1 = c0_v8f64_fma(vsc, c0_v8f64_loadu(src + i + 8ULL),
+                              c0_v8f64_loadu(dst + i + 8ULL));
+      c0_v8f64_storeu(dst + i, d0);
+      c0_v8f64_storeu(dst + i + 8ULL, d1);
+      i = i + 16ULL;
+    }
+    u64 n8 = n & ~7ULL;
+    while (i < n8) {
+      v8f64 d0 = c0_v8f64_fma(vsc, c0_v8f64_loadu(src + i), c0_v8f64_loadu(dst + i));
+      c0_v8f64_storeu(dst + i, d0);
+      i = i + 8ULL;
+    }
+  } else if (n >= 128ULL) {
+    v4f64 vsc = c0_v4f64_splat(scale);
+    u64 n8 = n & ~7ULL;
+    while (i < n8) {
+      v4f64 d0 = c0_v4f64_fma(vsc, c0_v4f64_loadu(src + i), c0_v4f64_loadu(dst + i));
+      v4f64 d1 = c0_v4f64_fma(vsc, c0_v4f64_loadu(src + i + 4ULL),
+                              c0_v4f64_loadu(dst + i + 4ULL));
+      c0_v4f64_storeu(dst + i, d0);
+      c0_v4f64_storeu(dst + i + 4ULL, d1);
+      i = i + 8ULL;
+    }
+    u64 n4 = n & ~3ULL;
+    while (i < n4) {
+      v4f64 d0 = c0_v4f64_fma(vsc, c0_v4f64_loadu(src + i), c0_v4f64_loadu(dst + i));
+      c0_v4f64_storeu(dst + i, d0);
+      i = i + 4ULL;
+    }
+  } else {
+    u64 n4 = n & ~3ULL;
+    while (i < n4) {
+      dst[i] = c0_f64_fma(scale, src[i], dst[i]);
+      dst[i + 1ULL] = c0_f64_fma(scale, src[i + 1ULL], dst[i + 1ULL]);
+      dst[i + 2ULL] = c0_f64_fma(scale, src[i + 2ULL], dst[i + 2ULL]);
+      dst[i + 3ULL] = c0_f64_fma(scale, src[i + 3ULL], dst[i + 3ULL]);
+      i = i + 4ULL;
+    }
   }
   while (i < n) {
     dst[i] = c0_f64_fma(scale, src[i], dst[i]);
     i = i + 1ULL;
   }
 #else
+  u64 n4 = n & ~3ULL;
   while (i < n4) {
     dst[i] = dst[i] + scale * src[i];
     dst[i + 1ULL] = dst[i + 1ULL] + scale * src[i + 1ULL];

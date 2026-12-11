@@ -52,7 +52,8 @@ extends `opClean` by rejecting `div`/`idiv`, indirect `jmp`/`call`, and non-labe
   | .vfmadd231sd .. | .vucomisd .. | .vcvtsi2sd .. | .vcvttsd2si ..
   | .vpand .. | .vpxor .. | .vpcmpeqd .. | .vpsrlq .. | .vpsllq ..
   | .vaddpd .. | .vsubpd .. | .vmulpd .. | .vfmadd231pd ..
-  | .vbroadcastsd .. | .vunpcklpd .. | .vinsertf128 .. | .vextractf128 .. => false
+  | .vbroadcastsd .. | .vunpcklpd .. | .vinsertf128 .. | .vextractf128 ..
+  | .vmovupd .. | .vpandq .. | .vpxorq .. | .vinsertf64x4 .. | .vextractf64x4 .. => false
   | op => avxOpClean op
 
 public theorem ctAvxOpClean_implies_avxOpClean {w : AvxWidth} (op : AvxOperation w)

@@ -242,14 +242,37 @@ BWEN_FN u64 bwen_pool_aa_max_dim(const BwenProb *prob, const BwenSolveState *st)
 }
 
 /*
- * 2x-unrolled AVX2 v4f64 dot product (8 doubles/iter):
- *   - Under LeanQbe C0: explicit c0_v4f64_fma -> verified VEX256 vfmadd231pd.
- *   - Under host GCC/Clang: __AVX2__ maps directly to _mm256_fmadd_pd; non-AVX2
- *     falls back to clean mul+add so -O3 never calls libm fma().
+ * 3-tier dot product (`n >= 256`: 2x v8f64; `128 <= n < 256`: 2x v4f64; `n < 128`: 4x scalar):
+ *   - Under LeanQbe C0: explicit c0_v8f64_fma / c0_v4f64_fma -> verified EVEX-512 / VEX256
+ *     vfmadd231pd (on AVX2 targets, Legal splits v8f64 cleanly into 2x v4f64 with 0 spills).
+ *   - Under host GCC/Clang: __AVX512F__ maps to _mm512_fmadd_pd, __AVX2__+__FMA__ maps to
+ *     _mm256_fmadd_pd; non-AVX2 falls back to clean mul+add so -O3 never calls libm fma().
  */
 static inline f64 bwen_fast_dot(const f64 *a, const f64 *b, u64 n) {
   u64 i = 0ULL;
 #if defined(LEANQBE_C0) || defined(__LEANQBE_C0__) || (defined(__AVX2__) && defined(__FMA__))
+  if (n >= 256ULL) {
+    v8f64 acc0 = c0_v8f64_zero();
+    v8f64 acc1 = c0_v8f64_zero();
+    u64 n16 = n & ~15ULL;
+    while (i < n16) {
+      acc0 = c0_v8f64_fma(c0_v8f64_loadu(a + i), c0_v8f64_loadu(b + i), acc0);
+      acc1 = c0_v8f64_fma(c0_v8f64_loadu(a + i + 8ULL),
+                          c0_v8f64_loadu(b + i + 8ULL), acc1);
+      i = i + 16ULL;
+    }
+    u64 n8 = n & ~7ULL;
+    while (i < n8) {
+      acc0 = c0_v8f64_fma(c0_v8f64_loadu(a + i), c0_v8f64_loadu(b + i), acc0);
+      i = i + 8ULL;
+    }
+    f64 s = c0_v8f64_hsum(c0_v8f64_add(acc0, acc1));
+    while (i < n) {
+      s = c0_f64_fma(a[i], b[i], s);
+      i = i + 1ULL;
+    }
+    return s;
+  }
   if (n >= 128ULL) {
     v4f64 acc0 = c0_v4f64_zero();
     v4f64 acc1 = c0_v4f64_zero();
@@ -312,14 +335,38 @@ static inline f64 bwen_fast_dot(const f64 *a, const f64 *b, u64 n) {
 #endif
 }
 
-/* Fused 2-vector AVX2 v4f64 dot product: computes <a, b0> and <a, b1> in ONE read of a */
+/* Fused 2-vector 3-tier dot product: computes <a, b0> and <a, b1> in ONE read of a */
 static inline void bwen_fast_dot2(const f64 *a, const f64 *b0, const f64 *b1,
                                   u64 n, f64 *o0, f64 *o1) {
   u64 i = 0ULL;
 #if defined(LEANQBE_C0) || defined(__LEANQBE_C0__) || (defined(__AVX2__) && defined(__FMA__))
   f64 s = 0.0;
   f64 t = 0.0;
-  if (n >= 128ULL) {
+  if (n >= 256ULL) {
+    v8f64 vs0 = c0_v8f64_zero();
+    v8f64 vs1 = c0_v8f64_zero();
+    v8f64 vt0 = c0_v8f64_zero();
+    v8f64 vt1 = c0_v8f64_zero();
+    u64 n16 = n & ~15ULL;
+    while (i < n16) {
+      v8f64 va0 = c0_v8f64_loadu(a + i);
+      vs0 = c0_v8f64_fma(va0, c0_v8f64_loadu(b0 + i), vs0);
+      vt0 = c0_v8f64_fma(va0, c0_v8f64_loadu(b1 + i), vt0);
+      v8f64 va1 = c0_v8f64_loadu(a + i + 8ULL);
+      vs1 = c0_v8f64_fma(va1, c0_v8f64_loadu(b0 + i + 8ULL), vs1);
+      vt1 = c0_v8f64_fma(va1, c0_v8f64_loadu(b1 + i + 8ULL), vt1);
+      i = i + 16ULL;
+    }
+    u64 n8 = n & ~7ULL;
+    while (i < n8) {
+      v8f64 va = c0_v8f64_loadu(a + i);
+      vs0 = c0_v8f64_fma(va, c0_v8f64_loadu(b0 + i), vs0);
+      vt0 = c0_v8f64_fma(va, c0_v8f64_loadu(b1 + i), vt0);
+      i = i + 8ULL;
+    }
+    s = c0_v8f64_hsum(c0_v8f64_add(vs0, vs1));
+    t = c0_v8f64_hsum(c0_v8f64_add(vt0, vt1));
+  } else if (n >= 128ULL) {
     v4f64 vs0 = c0_v4f64_zero();
     v4f64 vs1 = c0_v4f64_zero();
     v4f64 vt0 = c0_v4f64_zero();
@@ -395,11 +442,28 @@ static inline void bwen_fast_dot2(const f64 *a, const f64 *b0, const f64 *b1,
   o1[0ULL] = t;
 }
 
-/* 2x-unrolled AVX2 v4f64 AXPY: dst[i] += scale * src[i] */
+/* 3-tier AXPY: dst[i] += scale * src[i] (`n >= 256`: 2x v8f64; `>= 128`: 2x v4f64; `< 128`: scalar) */
 static inline void bwen_fast_axpy(f64 *dst, const f64 *src, f64 scale, u64 n) {
   u64 i = 0ULL;
 #if defined(LEANQBE_C0) || defined(__LEANQBE_C0__) || (defined(__AVX2__) && defined(__FMA__))
-  if (n >= 128ULL) {
+  if (n >= 256ULL) {
+    v8f64 vsc = c0_v8f64_splat(scale);
+    u64 n16 = n & ~15ULL;
+    while (i < n16) {
+      v8f64 d0 = c0_v8f64_fma(vsc, c0_v8f64_loadu(src + i), c0_v8f64_loadu(dst + i));
+      v8f64 d1 = c0_v8f64_fma(vsc, c0_v8f64_loadu(src + i + 8ULL),
+                              c0_v8f64_loadu(dst + i + 8ULL));
+      c0_v8f64_storeu(dst + i, d0);
+      c0_v8f64_storeu(dst + i + 8ULL, d1);
+      i = i + 16ULL;
+    }
+    u64 n8 = n & ~7ULL;
+    while (i < n8) {
+      v8f64 d0 = c0_v8f64_fma(vsc, c0_v8f64_loadu(src + i), c0_v8f64_loadu(dst + i));
+      c0_v8f64_storeu(dst + i, d0);
+      i = i + 8ULL;
+    }
+  } else if (n >= 128ULL) {
     v4f64 vsc = c0_v4f64_splat(scale);
     u64 n8 = n & ~7ULL;
     while (i < n8) {

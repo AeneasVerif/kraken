@@ -196,7 +196,7 @@ public def x64Simd0NegativesOk : Bool :=
     , avx256 (.vpsrld (ym .mm0) (ym .mm1) (c64 300))
     , avx128 (.vmovIn .W16 (.xmm .mm0) (.reg (.low .rax .W16)))
     , avx128 (.vmovOut .W8 (.reg (.low .rax .W8)) (.xmm .mm0))
-    , .avx .W64 .W512 (.vmovdqu32 (.avx (.zmm .mm0)) (.avx (.zmm .mm1)))
+    , .avx .W64 .W512 (.vmovdqu32 (.avx (.zmm .mm16)) (.avx (.zmm .mm1)))
     , .avx .W64 .W256 (.vprord (ym .mm0) (ym .mm1) (c64 7))
     , .avx .W64 .W256 (.vpternlogd (ym .mm0) (ym .mm1) (ym .mm2) (c64 0x96)) ]
   bads.all fun ins => !(encodeNonBranchPacket noRip ins).isOk

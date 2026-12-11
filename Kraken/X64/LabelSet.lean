@@ -72,6 +72,10 @@ def AvxOperation.usedLabels {w} : AvxOperation w → List Label
   | .vpsrlq _ _ i | .vpsllq _ _ i => i.usedLabels
   | .vinsertf128 _ _ m i => m.usedLabels ++ i.usedLabels
   | .vextractf128 d _ i => d.usedLabels ++ i.usedLabels
+  | .vmovupd d m => d.usedLabels ++ m.usedLabels
+  | .vpandq _ _ m | .vpxorq _ _ m => m.usedLabels
+  | .vinsertf64x4 _ _ m i => m.usedLabels ++ i.usedLabels
+  | .vextractf64x4 d _ i => d.usedLabels ++ i.usedLabels
 
 def Instr.usedLabels : Instr → List Label
   | .regular _ _ op => op.usedLabels

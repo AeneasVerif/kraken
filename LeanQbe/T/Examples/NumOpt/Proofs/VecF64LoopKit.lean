@@ -352,6 +352,143 @@ public theorem vecFmaDotInv_halve {k : Nat} {as bs : List (BitVec 64)} {nL : Nat
       (fun l => lane k vSum l.val) i :=
   vecFmaTreeInv_halve hInv hRel
 
+/-- `VecFmaTreeInv` is monotone in `depth`. -/
+public theorem vecFmaTreeInv_mono {L d1 d2 : Nat} {as bs : List (BitVec 64)} {nL : Nat}
+    {laneVal : Fin L → BitVec 64} {i : BitVec 64}
+    (hd : d1 ≤ d2) (hInv : VecFmaTreeInv L d1 as bs nL laneVal i) :
+    VecFmaTreeInv L d2 as bs nL laneVal i := by
+  rcases hInv with ⟨hL, hiLe, hiMod, hz0, hfin⟩
+  refine ⟨hL, hiLe, hiMod, hz0, fun hfinL => ?_⟩
+  obtain ⟨hfinK, hLanes⟩ := hfin hfinL
+  have hpow : ratPow (1 + u64) d1 ≤ ratPow (1 + u64) d2 :=
+    ratPow_mono_of_ge_one (by have := u64_pos; grind) hd
+  refine ⟨hfinK, fun l => ?_⟩
+  obtain ⟨c, hc, hbd⟩ := hLanes l
+  have hAnn := (rangeFold_abs_le_sum
+    (fun k => f64ValRat (as.getD (L * k + l.val) 0#64) *
+      f64ValRat (bs.getD (L * k + l.val) 0#64)) (i.toNat / L)).1
+  have hqnn : (0 : Rat) ≤ ((i.toNat / L : Nat) : Rat) := Rat.natCast_nonneg
+  have hc2 : ((i.toNat / L : Nat) : Rat) * ratPow (1 + u64) d1 ≤
+      ((i.toNat / L : Nat) : Rat) * ratPow (1 + u64) d2 :=
+    Rat.mul_le_mul_of_nonneg_left hpow hqnn
+  have hterm : (ratPow (1 + u64) d1 - 1) *
+      rangeFold (fun k => (f64ValRat (as.getD (L * k + l.val) 0#64) *
+        f64ValRat (bs.getD (L * k + l.val) 0#64)).abs) (i.toNat / L) ≤
+      (ratPow (1 + u64) d2 - 1) *
+      rangeFold (fun k => (f64ValRat (as.getD (L * k + l.val) 0#64) *
+        f64ValRat (bs.getD (L * k + l.val) 0#64)).abs) (i.toNat / L) :=
+    Rat.mul_le_mul_of_nonneg_right (by grind) hAnn
+  exact ⟨c, Rat.le_trans hc hc2, by grind⟩
+
+private theorem rangeFold_split4 (f : Nat → Rat) :
+    ∀ q : Nat,
+      (rangeFold (fun k => f (4 * k + 0)) q + rangeFold (fun k => f (4 * k + 1)) q) +
+      (rangeFold (fun k => f (4 * k + 2)) q + rangeFold (fun k => f (4 * k + 3)) q) =
+      rangeFold f (4 * q)
+  | 0 => by simp [rangeFold_zero]; grind
+  | q + 1 => by
+    have ih := rangeFold_split4 f q
+    have h4 : 4 * (q + 1) = (((4 * q + 1) + 1) + 1) + 1 := by omega
+    rw [rangeFold_succ, rangeFold_succ, rangeFold_succ, rangeFold_succ, h4,
+      rangeFold_succ, rangeFold_succ, rangeFold_succ, rangeFold_succ, ← ih]
+    simp only [Nat.add_zero]; grind
+
+/-- 4-lane horizontal sum `((s0 + s1) + (s2 + s3))` matching `c0_v4f64_hsum` and the lower half
+of `c0_v8f64_hsum`. -/
+public theorem vecFmaTreeInv4_hsum {depth : Nat} {as bs : List (BitVec 64)} {nL : Nat}
+    {v : Val (Ty.vec 2 f64)} {a01 a23 r i : BitVec 64}
+    (hInv : VecFmaTreeInv 4 depth as bs nL (fun l => lane 2 v l.val) i)
+    (h01 : floatResultRel .d (UnpackedFloat.add .binary64
+      (unpackFloat .d (lane 2 v 0)) (unpackFloat .d (lane 2 v 1))) a01)
+    (h23 : floatResultRel .d (UnpackedFloat.add .binary64
+      (unpackFloat .d (lane 2 v 2)) (unpackFloat .d (lane 2 v 3))) a23)
+    (hr : floatResultRel .d (UnpackedFloat.add .binary64
+      (unpackFloat .d a01) (unpackFloat .d a23)) r) :
+    VecFmaTreeInv 1 (depth + 2) as bs nL (fun _ => r) i := by
+  rcases hInv with ⟨_, hiLe, hiMod, hz0, hfinPrev⟩
+  have h4q : 4 * (i.toNat / 4) = i.toNat := by omega
+  refine ⟨Nat.zero_lt_one, hiLe, Nat.mod_one _, ?_, ?_⟩
+  · intro hi0 _
+    have h0 : lane 2 v 0 = 0#64 := hz0 hi0 ⟨0, by decide⟩
+    have h1 : lane 2 v 1 = 0#64 := hz0 hi0 ⟨1, by decide⟩
+    have h2 : lane 2 v 2 = 0#64 := hz0 hi0 ⟨2, by decide⟩
+    have h3 : lane 2 v 3 = 0#64 := hz0 hi0 ⟨3, by decide⟩
+    rw [h0, h1] at h01; rw [h2, h3] at h23
+    have ha01 : a01 = 0#64 :=
+      (floatResultRel_eq_pack_of_res_not_nan h01 (by decide)).trans (by decide)
+    have ha23 : a23 = 0#64 :=
+      (floatResultRel_eq_pack_of_res_not_nan h23 (by decide)).trans (by decide)
+    rw [ha01, ha23] at hr
+    exact (floatResultRel_eq_pack_of_res_not_nan hr (by decide)).trans (by decide)
+  · intro hfinR
+    have hrF : f64IsFinite r = true := hfinR ⟨0, by decide⟩
+    have hrEq : r = f64Add a01 a23 := (floatResultRel_eq_pack_of_finite hr hrF).2
+    obtain ⟨ha01F, ha23F⟩ := f64IsFinite_operands_of_fadd (hrEq ▸ hrF)
+    have ha01Eq : a01 = f64Add (lane 2 v 0) (lane 2 v 1) :=
+      (floatResultRel_eq_pack_of_finite h01 ha01F).2
+    have ha23Eq : a23 = f64Add (lane 2 v 2) (lane 2 v 3) :=
+      (floatResultRel_eq_pack_of_finite h23 ha23F).2
+    obtain ⟨h0F, h1F⟩ := f64IsFinite_operands_of_fadd (ha01Eq ▸ ha01F)
+    obtain ⟨h2F, h3F⟩ := f64IsFinite_operands_of_fadd (ha23Eq ▸ ha23F)
+    have hfin4 : ∀ l : Fin 4, f64IsFinite (lane 2 v l.val) = true := fun ⟨l, hl⟩ => by
+      match l, hl with
+      | 0, _ => exact h0F | 1, _ => exact h1F | 2, _ => exact h2F | 3, _ => exact h3F
+    obtain ⟨hfinK, hLanes⟩ := hfinPrev hfin4
+    refine ⟨hfinK, fun l => ?_⟩
+    have hl0 : l.val = 0 := by omega
+    let q := i.toNat / 4
+    let fa : Nat → Rat := fun m => f64ValRat (as.getD m 0#64) * f64ValRat (bs.getD m 0#64)
+    obtain ⟨c0, hc0, hbd0⟩ := hLanes ⟨0, by decide⟩
+    obtain ⟨c1, hc1, hbd1⟩ := hLanes ⟨1, by decide⟩
+    obtain ⟨c2, hc2, hbd2⟩ := hLanes ⟨2, by decide⟩
+    obtain ⟨c3, hc3, hbd3⟩ := hLanes ⟨3, by decide⟩
+    have hB0 := rangeFold_abs_le_sum (fun m => fa (4 * m + 0)) q
+    have hB1 := rangeFold_abs_le_sum (fun m => fa (4 * m + 1)) q
+    have hB2 := rangeFold_abs_le_sum (fun m => fa (4 * m + 2)) q
+    have hB3 := rangeFold_abs_le_sum (fun m => fa (4 * m + 3)) q
+    have h01c := fmaAdd_combine_err (Rat.le_of_lt u64_pos) (Rat.le_of_lt eta64_pos)
+      hB0.1 hB1.1 hB0.2 hB1.2 hbd0 hbd1
+      (ha01Eq ▸ fadd_exact_subnormal_relErr h0F h1F (ha01Eq ▸ ha01F))
+    have h23c := fmaAdd_combine_err (Rat.le_of_lt u64_pos) (Rat.le_of_lt eta64_pos)
+      hB2.1 hB3.1 hB2.2 hB3.2 hbd2 hbd3
+      (ha23Eq ▸ fadd_exact_subnormal_relErr h2F h3F (ha23Eq ▸ ha23F))
+    rw [Nat.max_self] at h01c h23c
+    have hB01a : 0 ≤ rangeFold (fun m => (fa (4 * m + 0)).abs) q +
+        rangeFold (fun m => (fa (4 * m + 1)).abs) q := by grind
+    have hB23a : 0 ≤ rangeFold (fun m => (fa (4 * m + 2)).abs) q +
+        rangeFold (fun m => (fa (4 * m + 3)).abs) q := by grind
+    have hB01e : (rangeFold (fun m => fa (4 * m + 0)) q +
+        rangeFold (fun m => fa (4 * m + 1)) q).abs ≤
+        rangeFold (fun m => (fa (4 * m + 0)).abs) q +
+        rangeFold (fun m => (fa (4 * m + 1)).abs) q :=
+      Rat.le_trans (rat_abs_add_le _ _) (by grind)
+    have hB23e : (rangeFold (fun m => fa (4 * m + 2)) q +
+        rangeFold (fun m => fa (4 * m + 3)) q).abs ≤
+        rangeFold (fun m => (fa (4 * m + 2)).abs) q +
+        rangeFold (fun m => (fa (4 * m + 3)).abs) q :=
+      Rat.le_trans (rat_abs_add_le _ _) (by grind)
+    have hrc := fmaAdd_combine_err (Rat.le_of_lt u64_pos) (Rat.le_of_lt eta64_pos)
+      hB01a hB23a hB01e hB23e h01c h23c
+      (hrEq ▸ fadd_exact_subnormal_relErr ha01F ha23F (hrEq ▸ hrF))
+    rw [Nat.max_self] at hrc
+    refine ⟨(1 + u64) * ((1 + u64) * (c0 + c1) + (1 + u64) * (c2 + c3)), ?_, ?_⟩
+    · simp only [Nat.div_one]
+      have h1 : c0 + c1 + (c2 + c3) ≤ (4 : Rat) * (q : Rat) * ratPow (1 + u64) depth := by grind
+      have hu1 : (0 : Rat) ≤ 1 + u64 := by have := u64_pos; grind
+      have h2 := Rat.mul_le_mul_of_nonneg_left h1 hu1
+      have h3 := Rat.mul_le_mul_of_nonneg_left h2 hu1
+      have hq4 : (i.toNat : Rat) = (4 : Rat) * (q : Rat) := by
+        rw [← h4q, Rat.natCast_mul]; rfl
+      rw [hq4, ratPow_succ, ratPow_succ]; grind
+    · simp only [Nat.div_one, Nat.one_mul, hl0, Nat.add_zero]
+      have hE := rangeFold_split4 fa q
+      have hA := rangeFold_split4 (fun m => (fa m).abs) q
+      rw [h4q] at hE hA
+      change (f64ValRat r - rangeFold fa i.toNat).abs ≤
+        (ratPow (1 + u64) (depth + 2) - 1) * rangeFold (fun m => (fa m).abs) i.toNat + _
+      rw [← hE, ← hA]
+      exact hrc
+
 /-- Base case `L = 1`: lands directly in scalar `FmaTailInv`. -/
 public theorem vecFmaTreeInv_to_fmaTailInv {depth n nL : Nat}
     {as bs : List (BitVec 64)} {s i : BitVec 64}
@@ -418,6 +555,20 @@ public theorem vecFmaNonneg_halve {k : Nat} {vLo vHi vSum : Val (Ty.vec k f64)}
     VecFmaNonneg k vSum := fun l =>
   f64Add_nonneg_rel (hLo l) (hHi l) (vecFloatRel2_lane UnpackedFloat.add k vLo vHi vSum hRel l.val)
 
+/-- 4-lane horizontal sum `((s0 + s1) + (s2 + s3))` preserves `f64IsNonnegOrPosInfOrNaN`. -/
+public theorem vecFmaNonneg_hsum4 {v : Val (Ty.vec 2 f64)} {a01 a23 r : BitVec 64}
+    (hv : VecFmaNonneg 2 v)
+    (h01 : floatResultRel .d (UnpackedFloat.add .binary64
+      (unpackFloat .d (lane 2 v 0)) (unpackFloat .d (lane 2 v 1))) a01)
+    (h23 : floatResultRel .d (UnpackedFloat.add .binary64
+      (unpackFloat .d (lane 2 v 2)) (unpackFloat .d (lane 2 v 3))) a23)
+    (hr : floatResultRel .d (UnpackedFloat.add .binary64
+      (unpackFloat .d a01) (unpackFloat .d a23)) r) :
+    f64IsNonnegOrPosInfOrNaN r :=
+  f64Add_nonneg_rel
+    (f64Add_nonneg_rel (hv ⟨0, by decide⟩) (hv ⟨1, by decide⟩) h01)
+    (f64Add_nonneg_rel (hv ⟨2, by decide⟩) (hv ⟨3, by decide⟩) h23) hr
+
 /-! ## 4. Generic Packed-Slice Array Update Invariant -/
 
 /-- Generic prefix-update invariant for in-place `array64` loops (`axpy`, `primal_upper`). -/
@@ -473,9 +624,12 @@ end
 #assert_std3 vecFmaDotInv_step2
 #assert_std3 vecFmaTreeInv_halve
 #assert_std3 vecFmaDotInv_halve
+#assert_std3 vecFmaTreeInv_mono
+#assert_std3 vecFmaTreeInv4_hsum
 #assert_std3 vecFmaTreeInv_to_fmaTailInv
 #assert_std3 vecFmaNonneg_step
 #assert_std3 vecFmaNonneg_halve
+#assert_std3 vecFmaNonneg_hsum4
 #assert_std3 vecPrefixInv_splice_step
 
 end LeanQbe.T.Examples.NumOpt.Proofs.VecF64LoopKit

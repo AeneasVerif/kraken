@@ -358,7 +358,8 @@ def x64AvxIsDoit {w : AvxWidth} (op : AvxOperation w) : Bool :=
   | .vaddsd .. | .vsubsd .. | .vmulsd .. | .vdivsd .. | .vsqrtsd ..
   | .vfmadd231sd .. | .vucomisd .. | .vcvtsi2sd .. | .vcvttsd2si ..
   | .vaddpd .. | .vsubpd .. | .vmulpd .. | .vfmadd231pd ..
-  | .vbroadcastsd .. | .vunpcklpd .. | .vinsertf128 .. | .vextractf128 .. => false
+  | .vbroadcastsd .. | .vunpcklpd .. | .vinsertf128 .. | .vextractf128 ..
+  | .vmovupd .. | .vinsertf64x4 .. | .vextractf64x4 .. => false
   | _ => true
 
 /-- True iff `ins` is DOIT constant-time safe. -/
