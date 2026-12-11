@@ -9,8 +9,8 @@ LeanQbe.T.Examples.Cec.Netlist.SeqBridge LeanQbe.T.Examples.Cec.Netlist.SeqBridg
 LeanQbe.T.Examples.Cec.Netlist.SeqBridge LeanQbe.T.Examples.Cec.Netlist.SeqBridge.quartzSeq_traceEquiv_elabNetlist_unmasked
 LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge.boundaryAlign_of_origEnvOfPack
 LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge.qSeqSiliconStepEquiv_of_zero_gap_posts
-LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge.baochip1x_siliconStepEquiv_of_zero_gap_posts
-LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge.baochip1xSiliconCorrectness_of_zero_gap_posts
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.SiliconMiterBao1x LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge.baochip1x_siliconStepEquiv_of_zero_gap_posts
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.SiliconMiterBao1x LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge.baochip1xSiliconCorrectness_of_zero_gap_posts
 
 # Top-level Quartz Baochip1x architecture & minimal TCB root / trace equivalence
 LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x.baochip1x_exact_11548_flops

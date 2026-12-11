@@ -9,7 +9,6 @@ public import LeanQbe.T.Examples.Cec.ElabAigNative.Cert
 public import LeanQbe.T.Examples.Cec.VerilogSpanNative.Cert
 public import LeanQbe.T.Examples.Cec.ShardCoverNative.Cert
 public import LeanQbe.T.Examples.Cec.MulCutNative.Cert
-public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Baochip1xCorrectnessSpec
 public import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 
@@ -34,14 +33,11 @@ verified native checkers into a single closed end-to-end correctness theorem wit
    - `MulStage1` shard discharged by `aigCutSubstCheckProc` × `2` + `mulCutLinkCheckProc` +
      `mul1Shell` `MiterEquiv` + `4` `BVP1` lane UNSAT packs
      (`miterEquiv_mul1Sub_of_mulCutLinkPosts`).
-4. **Master Conclusions:**
+4. **Master Conclusion:**
    - Generic chip-parameterized `QSeqSiliconStepEquiv` &
-     `qSeqSiliconStepEquiv_of_zero_gap_posts`.
-   - Direct Baochip-1x specialization `baochip1x_siliconStepEquiv_of_zero_gap_posts`
-     (`SiliconStepEquiv (siliconStepOfElabWire ...) rmap invBit`).
-   - Full auditor-facing master theorem **`baochip1xSiliconCorrectness_of_zero_gap_posts`**,
-     composing directly with `baochip1xSiliconCorrectness_of_siliconStepEquiv` to yield
-     `Baochip1xSiliconCorrectness` + `ByteSpanNetlistSat` with **zero** unproved lowering axioms!
+     `qSeqSiliconStepEquiv_of_zero_gap_posts` (chip-specific specializations, such as
+     `baochip1xSiliconCorrectness_of_zero_gap_posts`, live under
+     `Quartz/Bao1x/Netlist/SiliconMiterBao1x.lean`).
 -/
 
 set_option autoImplicit false
@@ -60,8 +56,6 @@ open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Backend
 open LeanQbe.T.Examples.Quartz.Backend.TraceEquiv
 open LeanQbe.T.Examples.Quartz.Backend.WordAigNative
-open LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x
-open LeanQbe.T.Examples.Quartz.Bao1x.Verify.CorrectnessSpec
 
 /-! ## 1. Concrete `ElabAigWire` Silicon Step & Constructive Miter-PI Environment -/
 
@@ -388,7 +382,7 @@ theorem miterEquiv_full_of_zero_gap_posts
     subst hMul
     exact hMul1Equiv subProb hSubParse
 
-/-! ## 5. Generic & Baochip-1x Zero-Gap Silicon Correctness Theorems (`<= std3`) -/
+/-! ## 5. Generic Zero-Gap Silicon Correctness Theorems (`<= std3`) -/
 
 /-- **Generic Zero-Gap Single-Step Composition (`qSeqSiliconStepEquiv_of_miter_and_posts`,
 `<= std3`):**
@@ -531,78 +525,12 @@ theorem qSeqSiliconStepEquiv_of_zero_gap_posts
   qSeqSiliconStepEquiv_of_miter_and_posts m pinPred projOut encodePhysPi rmap invBit
     hOrig hFlopSz hConnPoEq hLeft hRight (miterEquiv_full_of_zero_gap_posts hOrig hMiter) hBound
 
-/-- **Baochip-1x Zero-Gap `SiliconStepEquiv` (`baochip1x_siliconStepEquiv_of_zero_gap_posts`,
-`<= std3`):**
-Directly discharges `Baochip1x.Verify.CorrectnessSpec.SiliconStepEquiv` for the concrete
-`siliconStepOfElabWire w emap.poMap hFlopSz encodePhysPi` — with **ZERO unproved
-`FrontEndLowering` hypothesis** — together with `ByteSpanNetlistSat nlBs w v`. -/
-theorem baochip1x_siliconStepEquiv_of_zero_gap_posts
-    {origBs elabBs emapBs vspWitBs nlBs wordWitBs : List UInt8}
-    {origProb : CecProb} {w : ElabAigWire} {emap : ElabToMiterMap}
-    (encodePhysPi : Baochip1xSiliconWrapIn.interp → Bits w.nPi)
-    (rmap : Fin Baochip1xState.size → Fin Baochip1xState.size)
-    (invBit : Fin Baochip1xState.size → Bool)
-    (hOrig : parseCecProb origBs = some origProb)
-    (hFlopSz : w.nFlop = Baochip1xState.size)
-    (hConnPoEq : emap.nConnPo = 2319)
-    (hLeft : ModWordLeftBundle qBaochip1xSiliconWrap origBs origProb 2319 wordWitBs)
-    (hRight : ElabRightBundle nlBs elabBs origBs emapBs vspWitBs w emap)
-    (hMiter : FullMiterNativeBundle origBs origProb)
-    (hBound : BoundaryAlign SiliconFunctionalPins projSiliconOut origProb wordWitBs
-      w emap encodePhysPi rmap invBit) :
-    SiliconStepEquiv (siliconStepOfElabWire w emap.poMap hFlopSz encodePhysPi) rmap invBit ∧
-    (∃ v : VerilogSpanWire,
-      parseVerilogSpanWire vspWitBs = some v ∧
-      ∀ (inp : Bits w.nPi) (st : Bits w.nFlop),
-        let ρ := encodeEnvRaw w.nPi w.nFlop inp st
-        ByteSpanNetlistSat nlBs w v (fun id => w.toAig.evalLit ρ (w.netToLit.getD id 0))) :=
-  qSeqSiliconStepEquiv_of_zero_gap_posts qBaochip1xSiliconWrap SiliconFunctionalPins projSiliconOut
-    encodePhysPi rmap invBit hOrig hFlopSz hConnPoEq hLeft hRight hMiter hBound
-
-/-- **Master Zero-Gap Baochip-1x Auditor Theorem (`baochip1xSiliconCorrectness_of_zero_gap_posts`,
-`<= std3`):**
-Composes `baochip1x_siliconStepEquiv_of_zero_gap_posts` with
-`baochip1xSiliconCorrectness_of_siliconStepEquiv` to deliver the complete
-`Baochip1xSiliconCorrectness` certificate (Use Cases 1A/1B/1C, Use Case 2 `Rv32Trace` refinement,
-Use Case 3 SHA-256 `SiliconArtifactRoot`, universal hyperproperty transfer) AND raw Verilog
-`ByteSpanNetlistSat` on the concrete `siliconStepOfElabWire` — with **ZERO unproved
-`FrontEndLowering` or `MulStage1` linkage hypotheses**! -/
-theorem baochip1xSiliconCorrectness_of_zero_gap_posts
-    {tcbProp : Prop}
-    {origBs elabBs emapBs vspWitBs nlBs wordWitBs : List UInt8}
-    {origProb : CecProb} {w : ElabAigWire} {emap : ElabToMiterMap}
-    (encodePhysPi : Baochip1xSiliconWrapIn.interp → Bits w.nPi)
-    (rmap : Fin Baochip1xState.size → Fin Baochip1xState.size)
-    (invBit : Fin Baochip1xState.size → Bool)
-    (hArtifacts : SiliconArtifactRoot tcbProp)
-    (hBij : BijectiveRMap Baochip1xState.size rmap)
-    (hOrig : parseCecProb origBs = some origProb)
-    (hFlopSz : w.nFlop = Baochip1xState.size)
-    (hConnPoEq : emap.nConnPo = 2319)
-    (hLeft : ModWordLeftBundle qBaochip1xSiliconWrap origBs origProb 2319 wordWitBs)
-    (hRight : ElabRightBundle nlBs elabBs origBs emapBs vspWitBs w emap)
-    (hMiter : FullMiterNativeBundle origBs origProb)
-    (hBound : BoundaryAlign SiliconFunctionalPins projSiliconOut origProb wordWitBs
-      w emap encodePhysPi rmap invBit) :
-    Baochip1xSiliconCorrectness tcbProp
-      (siliconStepOfElabWire w emap.poMap hFlopSz encodePhysPi) rmap invBit ∧
-    (∃ v : VerilogSpanWire,
-      parseVerilogSpanWire vspWitBs = some v ∧
-      ∀ (inp : Bits w.nPi) (st : Bits w.nFlop),
-        let ρ := encodeEnvRaw w.nPi w.nFlop inp st
-        ByteSpanNetlistSat nlBs w v (fun id => w.toAig.evalLit ρ (w.netToLit.getD id 0))) := by
-  obtain ⟨hStep, hVsp⟩ := baochip1x_siliconStepEquiv_of_zero_gap_posts encodePhysPi rmap invBit
-    hOrig hFlopSz hConnPoEq hLeft hRight hMiter hBound
-  exact ⟨baochip1xSiliconCorrectness_of_siliconStepEquiv hArtifacts hBij hStep, hVsp⟩
-
 #assert_std3 evalLit_origEnvOfPack_pi
 #assert_std3 evalLit_origEnvOfPack_state
 #assert_std3 boundaryAlign_of_origEnvOfPack
 #assert_std3 miterEquiv_full_of_zero_gap_posts
 #assert_std3 qSeqSiliconStepEquiv_of_miter_and_posts
 #assert_std3 qSeqSiliconStepEquiv_of_zero_gap_posts
-#assert_std3 baochip1x_siliconStepEquiv_of_zero_gap_posts
-#assert_std3 baochip1xSiliconCorrectness_of_zero_gap_posts
 
 end
 
