@@ -1470,6 +1470,7 @@ public import LeanQbe.T.Examples.Native.CecProc
 public import LeanQbe.T.Examples.Native.Collatz
 public import LeanQbe.T.Examples.Native.Curve25519Limbs
 public import LeanQbe.T.Examples.Native.LratBytes
+public import LeanQbe.T.Examples.NumOpt.L0Proc
 public import LeanQbe.T.Examples.NumOpt.Proc
 public import LeanQbe.T.Examples.NumOpt.Proofs.Checker
 public import LeanQbe.T.Examples.NumOpt.Proofs.Checker.CertScreen
@@ -1488,6 +1489,14 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.CheckerSpecs
 public import LeanQbe.T.Examples.NumOpt.Proofs.Common
 public import LeanQbe.T.Examples.NumOpt.Proofs.Iv64
 public import LeanQbe.T.Examples.NumOpt.Proofs.Iv64Norm
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.CoreHelpers
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.DfsCore
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.DualAndScreen
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.MathHelpers
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.NodePropose
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.SolveEntry
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0VerifiedSolver
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0VerifiedSolverSpecs
 public import LeanQbe.T.Examples.NumOpt.Proofs.PrimalResMath
 public import LeanQbe.T.Examples.NumOpt.Proofs.Solver
 public import LeanQbe.T.Examples.NumOpt.Proofs.Solver.BlasKernels
@@ -1515,6 +1524,7 @@ public import LeanQbe.T.Examples.NumOpt.Spec.Float64ModelBridge1
 public import LeanQbe.T.Examples.NumOpt.Spec.Float64ModelBridge2
 public import LeanQbe.T.Examples.NumOpt.Spec.Float64ModelBridge3
 public import LeanQbe.T.Examples.NumOpt.Spec.Float64Rat
+public import LeanQbe.T.Examples.NumOpt.Spec.L0BnbDuality
 public import LeanQbe.T.Examples.NumOpt.Spec.MixedPrecCert
 public import LeanQbe.T.Examples.NumOpt.Spec.RatKit
 public import LeanQbe.T.Examples.NumOpt.Spec.RateGuard
@@ -1523,6 +1533,8 @@ public import LeanQbe.T.Examples.NumOpt.Spec.WireCsc
 public import LeanQbe.T.Examples.NumOpt.Spec.WireShard
 public import LeanQbe.T.Examples.NumOpt.Src.Checker
 public import LeanQbe.T.Examples.NumOpt.Src.HeaderElab
+public import LeanQbe.T.Examples.NumOpt.Src.L0Checker
+public import LeanQbe.T.Examples.NumOpt.Src.L0VerifiedSolver
 public import LeanQbe.T.Examples.NumOpt.Src.Solver
 public import LeanQbe.T.Examples.NumOpt.Src.VerifiedSolver
 public import LeanQbe.T.Examples.NvBridgeKit

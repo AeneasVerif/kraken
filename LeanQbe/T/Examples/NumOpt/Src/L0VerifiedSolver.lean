@@ -28,6 +28,6 @@ numopt_c0_header_file! "iv64.h" "LeanQbe/T/Examples/NumOpt/Cpp/iv64.h"
 numopt_c0_header_file! "bwen_checker.h" "LeanQbe/T/Examples/NumOpt/Cpp/bwen_checker.h"
 numopt_c0_file! bwenL0VerifiedSolver "LeanQbe/T/Examples/NumOpt/Cpp/bwen_l0_verified_solver.h"
 
-@[expose] public def bwenL0VerifiedSolverMod : Module := ⟨fns, [], []⟩
+@[expose] public def bwenL0VerifiedSolverMod : Module := { fns }
 
 end LeanQbe.T.Examples.NumOpt.Src.L0VerifiedSolver

@@ -28,6 +28,6 @@ numopt_c0_header_file! "iv64.h" "LeanQbe/T/Examples/NumOpt/Cpp/iv64.h"
 numopt_c0_header_file! "bwen_checker.h" "LeanQbe/T/Examples/NumOpt/Cpp/bwen_checker.h"
 numopt_c0_file! bwenL0Checker "LeanQbe/T/Examples/NumOpt/Cpp/bwen_l0_checker.h"
 
-@[expose] public def bwenL0CheckerMod : Module := ⟨fns, [], []⟩
+@[expose] public def bwenL0CheckerMod : Module := { fns }
 
 end LeanQbe.T.Examples.NumOpt.Src.L0Checker
