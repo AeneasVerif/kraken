@@ -6,20 +6,22 @@ answer is only trusted once a **verified proof checker** accepts that pair. The 
 theorems below are `<= std3`. The same machinery backs the `by sundance` tactic (in the Tier-1
 workspace under `tier1/`).
 
-There are two checkers:
+There is one unified verified proof checker:
 
-- **Unified `CheckCoreExt`** (default): a 401-function module shared with the CPC checker
-  (`checkCoreExtMod_len` in
-  [`AcCrpLia.lean`](../Cpc/CheckCore/Proofs/Sub/AcCrpLia.lean)). Its Sundance entry point is
-  bridged in [`SundanceProcBridge.lean`](../Cpc/CheckCore/Proofs/SundanceProcBridge.lean). Audit
+- **Unified `CheckCoreExt`** (401 functions, shared with CPC):
+  `checkCoreExtMod` (`checkCoreExtMod_len` in
+  [`AcCrpLia.lean`](../Cpc/CheckCore/Proofs/Sub/AcCrpLia.lean)), bridged to `NativeProc` in
+  [`SundanceProcBridge.lean`](../Cpc/CheckCore/Proofs/SundanceProcBridge.lean), with closed
+  dual-arch `byteSem` realizations in
+  [`Amd64/Examples/NativeCheckCoreExt.lean`](../../Amd64/Examples/NativeCheckCoreExt.lean) and
+  [`Arm64/Examples/NativeCheckCoreExt.lean`](../../Arm64/Examples/NativeCheckCoreExt.lean)
+  (opt-in Tier-1 shims `Tier1.Host.CheckCoreExt{X64,Arm64}`). Legacy `Sundance/Check/`,
+  `Sundance/Spec/Check/`, `Sundance/Proofs/Check/`, `CheckCert`, `DualArchCert`, and
+  `NativeSundanceCheck` have been retired onto `CheckCoreExt`. Audit
   R69 (`e26611e0c`) cut `33.67 MB` (`-89.7%`) public `.olean` (`37.51 → 3.85 MB`) and `41.79 MB`
   (`-40.1%`) total `.olean` across `Cpc.CheckCore.Proofs` (`congr_eq 210 → 0`, `split-bombs 22 → 0`,
   cold elab `2.80×` faster / [`DagBridges.lean`](../Cpc/CheckCore/Proofs/DagBridges.lean) `5.21×`,
   `0` `CheckCore/Src` edits).
-- **Legacy `sundanceCheckModule`** ([`Check/Full.lean`](Check/Full.lean)): 145 functions (checked
-  by `NativeSundanceCheck/SBounds.lean`: 59 reused verified sub-checker functions plus 86 Sundance
-  orchestrator functions; an older docstring in `CheckCert.lean` still cites 127), certified in
-  [`Proofs/CheckCert.lean`](Proofs/CheckCert.lean).
 
 **Hard `PROB.ASSERTS` immutability gate (`8eb42fb15`):** `drv_prob_matches_orig` in
 [`Src/Driver.lean`](Src/Driver.lean) (`drv_gate_scpr_core`) and mirrored `prob_matches_orig` in
@@ -35,25 +37,23 @@ regression tests in `SundanceDriverTest`.
 
 File and line counts are from `git ls-files` / `wc -l` at `c2a2d7d0d`.
 
-| Dir | Files / lines | Contents |
-| --- | ---: | --- |
-| [`Src/`](Src/) | 26 / 41,870 | Solver sources: SMT-LIB2 parser and frontend (`Parser`, `Cnf`), `Driver` (`sundanceSolverMod`, routing plus fail-closed UNSAT/SAT and `drv_prob_matches_orig` gates), `KissatBridge` + `KissatLrat` (Prop / `QF_BV`), `CdclT` + `Egraph` / `Ematch` / `DtQuant` (UF / DT / quantifiers), `LiraSmt2` / `LraSimplex` / `LiraTableau` / `LiraBb` / `FarkasEmit` (arithmetic), `NopCombine` (Nelson-Oppen combination), `BvTheoryElim` / `BvLower` / `ArrayTheory`. Proved facts are well-formedness (`*_wf`), `0` externs, and `0` exits, not functional correctness. |
-| [`Check/`](Check/) | 7 / 4,290 | Legacy checker C0 sources (`Full`, `Validate`, `Rules`, `SubBvpLrat`, `SubCcLfk`, shared headers) |
-| [`Spec/`](Spec/) | 15 / 2,820 | Semantics extension over `Cpc.SmtLib2` (`SmtExt`), per-step soundness (`StepSound`), per-function FrameCalc contracts (`Spec/Check/*`) |
-| [`Proofs/`](Proofs/) | 53 / 62,615 | Legacy checker WP proofs (`Proofs/Check/*`), shared lemmas (`Proofs/Lib/*`), `CheckCert`, `DualArchCert` |
-| [`Ref/`](Ref/) | 2 / 722 | Pure wire formats/decoders (`Wire`) and byte fixtures (`Corpus`) |
-| [`Tactic/`](Tactic/) | 8 / 6,940 | `by sundance` reified goals (`Form`), encoder + soundness (`Encode`, `EncodeSound`), prefix extension (`Extends`, `ExtendsDecode`), refutation bridges (`Refute`, `RefuteCheckCoreExt`, `RefuteWireBridge`) |
+| Dir | Contents |
+| --- | --- |
+| [`Src/`](Src/) | Solver sources: SMT-LIB2 parser and frontend (`Parser`, `Cnf`), `Driver` (`sundanceSolverMod`, routing plus fail-closed UNSAT/SAT and `drv_prob_matches_orig` gates), `KissatBridge` + `KissatLrat` (Prop / `QF_BV`), `CdclT` + `Egraph` / `Ematch` / `DtQuant` (UF / DT / quantifiers), `LiraSmt2` / `LraSimplex` / `LiraTableau` / `LiraBb` / `FarkasEmit` (arithmetic), `NopCombine` (Nelson-Oppen combination), `BvTheoryElim` / `BvLower` / `ArrayTheory`. Proved facts are well-formedness (`*_wf`), `0` externs, and `0` exits, not functional correctness. |
+| [`Spec/`](Spec/) | Semantics extension over `Cpc.SmtLib2` (`SmtExt`), per-step soundness (`StepSound`), shared `CheckCore` alias (`Core`) |
+| [`Proofs/`](Proofs/) | Wire roundtrip and alignment lemmas (`Proofs/Lib/WireLemmas.lean`) |
+| [`Ref/`](Ref/) | Pure wire formats/decoders (`Wire`) and byte fixtures (`Corpus`) |
+| [`Tactic/`](Tactic/) | `by sundance` reified goals (`Form`), datatypes (`Datatype`, `DatatypeSound`), encoder + soundness (`Encode`, `EncodeSound`), prefix extension (`Extends`, `ExtendsDecode`), unified `CheckCoreExt` refutation bridge (`RefuteCheckCoreExt`, `RefuteCheckCoreExtBase`, `RefuteWireBridge`) |
 
 ## Key theorems
 
 | Theorem | File |
 | --- | --- |
 | `checkCoreExt_sundance_unsatDt_sound`: a `checkCoreExtSundanceProc` run returning `rc = 1` on bytes that split into problem `p` gives `p.UnsatDt` | [`SundanceProcBridge.lean`](../Cpc/CheckCore/Proofs/SundanceProcBridge.lean) |
-| `sundanceCheckModule_ok`, `sundance_check_bytes_unsat_sound`, `sundance_fastinterp_unsat_sound` | [`Proofs/CheckCert.lean`](Proofs/CheckCert.lean) |
-| `DualArchCert.realization_unsat_sound`, `DualArchRealization.dual_unsat_sound` | [`Proofs/DualArchCert.lean`](Proofs/DualArchCert.lean) |
-| `sundanceCheckX64_unsat_sound` / `sundanceCheckArm64_unsat_sound` (closed `byteSem` realizations) | [`Amd64/Examples/NativeSundanceCheck.lean`](../../Amd64/Examples/NativeSundanceCheck.lean), [`Arm64/Examples/NativeSundanceCheck.lean`](../../Arm64/Examples/NativeSundanceCheck.lean) |
+| `checkCoreExtModule_ok`, `cpc_check_sundance_core_bytes_unsatDt` | [`AcCrpLia.lean`](../Cpc/CheckCore/Proofs/Sub/AcCrpLia.lean), [`SubBridges.lean`](../Cpc/CheckCore/Proofs/SubBridges.lean) |
+| `checkCoreExtRealX64` / `checkCoreExtRealArm64`, `checkCoreExt{X64,Arm64}_sundance_unsatDt_sound` (closed `byteSem` realizations) | [`Amd64/Examples/NativeCheckCoreExt.lean`](../../Amd64/Examples/NativeCheckCoreExt.lean), [`Arm64/Examples/NativeCheckCoreExt.lean`](../../Arm64/Examples/NativeCheckCoreExt.lean) |
 | `tseitin_22_sound`, `subLrat_sound`, and other per-step bridges | [`Spec/StepSound.lean`](Spec/StepSound.lean) |
-| `encode_sound`, `sundance_refute`, `checkCoreExt_refute_prefix_sized` | [`Tactic/`](Tactic/) |
+| `encode_sound`, `checkCoreExt_refute`, `checkCoreExt_refute_prefix_sized` | [`Tactic/`](Tactic/) |
 
 ## `by sundance` tactic
 
@@ -69,13 +69,9 @@ with `checkCoreExt_refute_prefix_sized`. Examples are in
 ## Axiom status
 
 - Tier 0 (`<= std3`, `audit_axioms --strict-std3` via `scripts/check.sh`):
-  [`sundance_check.txt`](../../../../scripts/headlines.d/sundance_check.txt) (9),
-  [`sundance_lib.txt`](../../../../scripts/headlines.d/sundance_lib.txt) (95),
-  [`sundance_w1_extra.txt`](../../../../scripts/headlines.d/sundance_w1_extra.txt) (26),
-  [`sundance_bytesem.txt`](../../../../scripts/headlines.d/sundance_bytesem.txt) (22), and
-  [`checkcore_ext.txt`](../../../../scripts/headlines.d/checkcore_ext.txt) (27).
-  `sundance_fastinterp_unsat_sound` is not listed there because it reaches `@[extern]`
-  `ByteArrayLE` helpers. Instead, `CheckCert.lean` checks it directly with `Lean.collectAxioms`.
+  [`sundance_lib.txt`](../../../../scripts/headlines.d/sundance_lib.txt),
+  [`sundance_bytesem.txt`](../../../../scripts/headlines.d/sundance_bytesem.txt), and
+  [`checkcore_ext.txt`](../../../../scripts/headlines.d/checkcore_ext.txt).
 - Tier 1: each `by sundance` proof uses `std3` plus exactly one `runExec` observation axiom
   (`_interp_obs*` or `_native_obs*`), audited from
   [`tier1/sundance.txt`](../../../../scripts/headlines.d/tier1/sundance.txt) with
@@ -84,7 +80,7 @@ with `checkCoreExt_refute_prefix_sized`. Examples are in
 ## How to build and check
 
 ```bash
-scripts/build_bounded.sh LeanQbe.T.Examples.Sundance.Proofs.CheckCert LeanQbeTest.T.SundanceDriverTest
+scripts/build_bounded.sh LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SundanceProcBridge LeanQbeTest.T.SundanceDriverTest
 scripts/tier1_check.sh --suite sundance        # by sundance: build, Tier-1 audit, solver parity smoke
 python3 -B scripts/perf/sundance_lockstep_diff.py --tier1   # cross-lane lockstep sentinel
 scripts/run_py_tests.sh --suite sundance --suite bench_sundance

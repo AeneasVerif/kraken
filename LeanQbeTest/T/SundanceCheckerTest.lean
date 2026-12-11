@@ -5,22 +5,35 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 import LeanQbe.T.Examples.Sundance.Ref.Corpus
-import LeanQbe.T.Examples.Sundance.Proofs.CheckCert
+import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges
+import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SundanceProcBridge
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.FastInterp.Compile
+import LeanQbe.T.FastInterp.Entry
+import LeanQbe.T.FastInterp.SlotAllocLemmas
+import LeanQbe.T.Native.Interp
 import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.PrintC
 meta import Lean
 meta import LeanQbe.T.Examples.Sundance.Ref.Wire
 meta import LeanQbe.T.Examples.Sundance.Ref.Corpus
-meta import LeanQbe.T.Examples.Sundance.Proofs.CheckCert
+meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges
+meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SundanceProcBridge
+meta import LeanQbe.T.Logic.FrameCalc
+meta import LeanQbe.T.FastInterp.Compile
+meta import LeanQbe.T.FastInterp.Entry
+meta import LeanQbe.T.FastInterp.SlotAllocLemmas
+meta import LeanQbe.T.Native.Interp
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.PrintC
 
 /-!
-# Sundance Phase-1 Verified Proof Checker Test Suite (`LeanQbeTest.T.SundanceCheckerTest`)
+# Sundance Unified `CheckCoreExt` Proof Checker Test Suite (`LeanQbeTest.T.SundanceCheckerTest`)
 
 M6 leaf test (`rdeps == 0`, private `import` and `meta import` only) verifying:
-1. `#assert_std3` on `sundanceCheckModule_ok`, `sundance_callSpec`,
-   `sundance_check_bytes_unsat_sound`, and `sundance_fastinterp_unsat_sound`.
+1. `#assert_std3` on `checkCoreExtModule_ok`, `checkCoreExtSundance_callSpec`,
+   `checkCoreExtSundanceProc_consistent`, `checkCoreExtSundanceProc_exists_returns`,
+   and `checkCoreExt_sundance_unsatDt_sound`.
 2. End-to-end accepting UNSAT proofs (`rc = 1`) across `Prop/LRAT`, `QF_UF/CC01`,
    `QF_BV/BVP1_64`, `QF_DT/dtClash`, and `Quant/instantiate`.
 3. Critical `"BVP1"` (`0x31505642`) magic-byte disambiguation: the EXACT SAME valid 64-bit
@@ -37,21 +50,73 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.SundanceCheckerTest
 
+open _root_.Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.FastInterp
+open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Cpc.Wire
+open LeanQbe.T.Examples.Cpc.Dag
+open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia
+open LeanQbe.T.Examples.Cpc.CheckCore.Spec.SubDispatch
+open LeanQbe.T.Examples.Cpc.CheckCore.Proofs
+open LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub
 open LeanQbe.T.Examples.Sundance.Ref
 open LeanQbe.T.Examples.Sundance.Ref.Corpus
-open LeanQbe.T.Examples.Sundance.Check
-open LeanQbe.T.Examples.Sundance.Proofs
 
-/-! ## 1. `#assert_std3` Kernel Axiom Audits -/
+/-! ## 1. `#assert_std3` Kernel Axiom Audits & `FastInterp` `Verified6` Bridge -/
 
-#assert_std3 sundanceCheckModule_ok
-#assert_std3 sundanceInterpReal
-#assert_std3 sundance_callSpec
-#assert_std3 sundanceProc_consistent
-#assert_std3 sundanceProc_exists_returns
-#assert_std3 sundance_check_bytes_unsat_sound
+private def CheckCoreFiPre (in0 cert : List UInt8) (workLen : Nat) : Prop :=
+  in0.length < 2 ^ 60 ∧ cert.length < 2 ^ 60 ∧ workLen < 2 ^ 60
+
+private def CheckCoreFiPost (in0 cert : List UInt8) (_workLen : Nat)
+    (rc : BitVec 64) (_m' : Mem 64) : Prop :=
+  (rc = 0#64 ∨ rc = 1#64) ∧
+  (rc = 1#64 → ∃ (p : Prob) (rom : List UInt8) (c : Cert),
+    splitIn0 in0 = some (p, rom) ∧ decodeCert cert = some c ∧
+    LeanQbe.T.Examples.Cpc.Wire.DtDeclsWf p ∧ p.UnsatDt)
+
+private theorem toNat_ofNat_len {n : Nat} (h : n < 2 ^ 64) : (BitVec.ofNat 64 n).toNat = n := by
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
+
+private theorem cpc_check_sundance_core_bytes_mem :
+    Entry.cpc_check_sundance_core_bytes ∈ checkCoreExtMod.fns := by
+  change Entry.cpc_check_sundance_core_bytes ∈ checkCoreExtFns
+  simp [checkCoreExtFns, Entry.cpc_core_entry_fns]
+
+private theorem checkCoreSpec6At :
+    Spec6At checkCoreExtEnv checkCoreExtMod Entry.cpc_check_sundance_core_bytes
+      CheckCoreFiPre CheckCoreFiPost := by
+  refine Spec6At.ofAllAddrs (AddrOk := fun _ _ _ => True) ⟨rfl, rfl⟩
+    (fun _ _ _ _ => trivial) ?_
+  intro bs1 bs2 n p1' p2' po' m ⟨h1, h2, h3⟩ _ _ _ _ hm
+  have hwLenEq : (BitVec.ofNat 64 n).toNat = n := toNat_ofNat_len (by omega)
+  have hm3 :
+      (bytes p1' bs1 ⋆ bytes p2' bs2 ⋆ region po' (BitVec.ofNat 64 n).toNat ⋆ emp) m := by
+    rw [hwLenEq, sep_emp]; exact hm
+  have hHas : checkCoreExtEnv.Has "cpc_check_sundance_core_bytes"
+      (cpcCheckSundanceCoreBytesSpec (RawCheckCoreRuleOk 7#64)) :=
+    sat_local_checkCoreExtEnv.has
+      (e := ⟨"cpc_check_sundance_core_bytes", [i64, i64, i64, i64, i64, i64], [i64],
+        cpcCheckSundanceCoreBytesSpec (RawCheckCoreRuleOk 7#64), true⟩)
+      (by simp [checkCoreLocalSpecs])
+      (cpcCheckSundanceCoreBytesSpec_xfree (RawCheckCoreRuleOk 7#64))
+  apply checkCoreExtModule_ok.ofModule.wp_mem cpc_check_sundance_core_bytes_mem
+  refine ⟨List.mem_append_left _ (List.mem_map_of_mem cpc_check_sundance_core_bytes_mem), ?_⟩
+  exact hHas _ m _ _ ⟨bs1, bs2, emp, toNat_ofNat_len (by omega), toNat_ofNat_len (by omega),
+    hm3, fun r _ hr01 _ hok => ⟨hr01, fun hr1 => by
+      rcases hok hr1 with ⟨p, rom, c, hsp, hdc, hdtWf, hraw⟩
+      exact ⟨p, rom, c, hsp, hdc, hdtWf, unsatDt_of_rawProofOkExt rfl hraw⟩⟩⟩
+
+private def checkCoreVerified6 {P : Prog}
+    (hc : FastInterp.compile checkCoreExtMod = .ok P) : Verified6 :=
+  (Verified6.ofSpec checkCoreExtModule_ok checkCoreExtMod_externs
+    cpc_check_sundance_core_bytes_mem checkCoreSpec6At hc).slotAlloc.fuse
+
+#assert_std3 checkCoreExtModule_ok
+#assert_std3 checkCoreExtSundance_callSpec
+#assert_std3 checkCoreExtSundanceProc_consistent
+#assert_std3 checkCoreExtSundanceProc_exists_returns
+#assert_std3 checkCoreExt_sundance_unsatDt_sound
+#assert_std3 checkCoreSpec6At
 
 /-! ## 2. Concrete End-to-End Accepting UNSAT & Disambiguation Fixtures -/
 
@@ -203,12 +268,12 @@ private def qiUnsatProb : SundanceProb :=
     mkSym 0 .funSym 1 0 0,
     mkSym 1 .varSym 0 1 0
   ]
-  let lits  := #[0]
+  let lits  := #[]
   let nodes := #[
     mkNode .symRef    .symRef  1 1 0, -- 0: x
     mkNode .symApp    .symApp  0 1 2, -- 1: P(x)
     mkNode .forallOp  .pooled  0 3 2, -- 2: (forall ((x Int)) (P x))
-    mkNode .intPos    .literal 1 0 1, -- 3: 0
+    mkNode .intPos    .literal 1 0 0, -- 3: 0 (canonical 0-limb Int literal)
     mkNode .symApp    .symApp  0 5 2, -- 4: P(0)
     mkNode .not       .inline1 0 4 0, -- 5: not (P 0)
     mkNode .not       .inline1 0 2 0, -- 6: not (forall ...)
@@ -304,16 +369,16 @@ private def fullTypedProb : SundanceProb :=
   --  0..2 : bvextract (hi=node 6 [4], lo=node 5 [1], bv=node 0)
   --  3..5 : arrayStore (arr=node 26, idx=node 0, val=node 5)
   --  6..8 : pooled eq / distinct (0, 1, 8)
-  --  9..11: pooled implies (11, 12, 20)
+  --  9..11: pooled and (11, 12, 20)
   -- 12..14: pooled bvadd (0, 1, 8)
-  -- 15..16: pooled bvconcat (0, 1)
-  let pool := #[6, 5, 0, 26, 0, 5, 0, 1, 8, 11, 12, 20, 0, 1, 8, 0, 1]
+  -- 15..17: pooled bvconcat (15 [BV 4], 15 [BV 4], 0 [BV 8] -> BV 16)
+  let pool := #[6, 5, 0, 26, 0, 5, 0, 1, 8, 11, 12, 20, 0, 1, 8, 15, 15, 0]
   let nodes := #[
     mkNode .bvLit        .literal 1 1 1,  -- 0: 1bv8
     mkNode .bvLit        .literal 1 0 1,  -- 1: 0bv8
     mkNode .eq           .inline2 0 0 1,  -- 2: 1bv8 = 0bv8
     mkNode .boolFalse    .inline0 0 0 0,  -- 3: false
-    mkNode .intPos       .literal 5 0 1,  -- 4: 0 : Int
+    mkNode .intPos       .literal 5 0 0,  -- 4: 0 : Int (canonical 0-limb)
     mkNode .intPos       .literal 5 1 1,  -- 5: 1 : Int
     mkNode .intPos       .literal 5 2 1,  -- 6: 4 : Int
     mkNode .intPos       .literal 5 3 1,  -- 7: 8 : Int
@@ -341,9 +406,9 @@ private def fullTypedProb : SundanceProb :=
     mkNode .arrayDeqDiff .inline2 1 26 27,-- 29: array_deq_diff(26, 27) : BV 8
     mkNode .eq           .pooled  0 6 3,  -- 30: pooled eq(0, 1, 8)
     mkNode .distinct     .pooled  0 6 3,  -- 31: pooled distinct(0, 1, 8)
-    mkNode .implies      .pooled  0 9 3,  -- 32: pooled implies(11, 12, 20)
+    mkNode .and          .pooled  0 9 3,  -- 32: pooled and(11, 12, 20)
     mkNode .bvadd        .pooled  1 12 3, -- 33: pooled bvadd(0, 1, 8)
-    mkNode .bvconcat     .pooled  2 15 2  -- 34: pooled bvconcat(0, 1)
+    mkNode .bvconcat     .pooled  2 15 3  -- 34: pooled bvconcat(15, 15, 0) : BV 16
   ]
   mkSundanceProb sorts #[] nodes pool lits #[2] #[]
 
@@ -372,7 +437,7 @@ private def badArraySelectProb : SundanceProb :=
     mkNode .bvLit       .literal 1 0 1,
     mkNode .eq          .inline2 0 0 1,
     mkNode .boolFalse   .inline0 0 0 0,
-    mkNode .intPos      .literal 2 0 1, -- 4: 0 : Int
+    mkNode .intPos      .literal 2 0 0, -- 4: 0 : Int (canonical 0-limb)
     mkNode .arrayConst  .inline1 3 4 0, -- 5: const_array(0) : Array(BV 8, Int)
     mkNode .arraySelect .inline2 2 5 4  -- 6: invalid select(arr, Int) expecting BV 8
   ]
@@ -403,7 +468,7 @@ private def lfkToRealMixedProb : SundanceProb :=
     mkNode .symRef    .symRef  1 0 0, -- 0: x : Int
     mkNode .toReal    .inline1 2 0 0, -- 1: to_real(x) : Real
     mkNode .realLit   .literal 2 1 3, -- 2: 1.0 : Real
-    mkNode .intPos    .literal 1 0 1, -- 3: 0 : Int
+    mkNode .intPos    .literal 1 0 0, -- 3: 0 : Int (canonical 0-limb)
     mkNode .realLe    .inline2 0 2 1, -- 4: 1.0 <= to_real(x)
     mkNode .intLe     .inline2 0 0 3, -- 5: x <= 0
     mkNode .boolFalse .inline0 0 0 0  -- 6: false
@@ -480,13 +545,17 @@ private def mkLfkWide52Cert (bigNumMode : Bool) : SundanceCert :=
 
 /-! ## 3. Multi-Engine Execution Harness (`InterpVM`, `FastInterp`, `PrintC` ASan+UBSan) -/
 
+private def checkCoreFlatMod : FlatModule :=
+  FlatModule.ofModule checkCoreExtMod
+
 private def runSundanceInterp (probBA certBA : ByteArray) (workLen : Nat := 65536) :
     IO UInt64 := do
-  match sundanceInterpCallBA workLen probBA certBA with
+  match interpFlatCallBA checkCoreFlatMod "cpc_check_sundance_core_bytes"
+      (checkCoreExtSundanceAbi workLen) #[probBA, certBA] 20000000 with
   | .ok rc _ => return rc
-  | .outOfFuel => throw <| IO.userError "sundanceInterpCallBA ran out of fuel"
-  | .ub => throw <| IO.userError "sundanceInterpCallBA: ub"
-  | .badAbi => throw <| IO.userError "sundanceInterpCallBA: badAbi"
+  | .outOfFuel => throw <| IO.userError "checkCoreInterpCallBA ran out of fuel"
+  | .ub => throw <| IO.userError "checkCoreInterpCallBA: ub"
+  | .badAbi => throw <| IO.userError "checkCoreInterpCallBA: badAbi"
 
 private def runCmdChecked (cmd : String) (args : Array String) : IO String := do
   let out ← IO.Process.output { cmd, args }
@@ -499,7 +568,7 @@ private def ubsanDriverC : String :=
   "#include <stdio.h>\n" ++
   "#include <stdlib.h>\n" ++
   "#include \"tqbe_rt.h\"\n" ++
-  "extern uint64_t sc_sundance_check_bytes(uint64_t,uint64_t,uint64_t," ++
+  "extern uint64_t sc_cpc_check_sundance_core_bytes(uint64_t,uint64_t,uint64_t," ++
   "uint64_t,uint64_t,uint64_t);\n" ++
   "static uint8_t *read_bin(const char *path, size_t *out_len) {\n" ++
   "  FILE *f = fopen(path, \"rb\");\n" ++
@@ -516,7 +585,7 @@ private def ubsanDriverC : String :=
   "  uint8_t *cert = read_bin(argv[2], &clen);\n" ++
   "  size_t wlen = (size_t)strtoull(argv[3], NULL, 10);\n" ++
   "  uint8_t *work = (uint8_t *)calloc(wlen > 0 ? wlen : 1, 1);\n" ++
-  "  uint64_t rc = sc_sundance_check_bytes((uint64_t)(uintptr_t)prob, (uint64_t)plen,\n" ++
+  "  uint64_t rc = sc_cpc_check_sundance_core_bytes((uint64_t)(uintptr_t)prob, (uint64_t)plen,\n" ++
   "    (uint64_t)(uintptr_t)cert, (uint64_t)clen,\n" ++
   "    (uint64_t)(uintptr_t)work, (uint64_t)wlen);\n" ++
   "  printf(\"RC=%llu\\n\", (unsigned long long)rc);\n" ++
@@ -526,10 +595,10 @@ private def ubsanDriverC : String :=
 
 #eval show IO Unit from do
   -- Compile FastInterp Pack64 once for the entire test suite
-  match hc : FastInterp.compile sundanceCheckModule with
-  | .error e => throw <| IO.userError s!"FastInterp.compile sundanceCheckModule failed: {reprStr e}"
+  match hc : FastInterp.compile checkCoreExtMod with
+  | .error e => throw <| IO.userError s!"FastInterp.compile checkCoreExtMod failed: {reprStr e}"
   | .ok _P =>
-  let compiled := sundanceVerified6 hc
+  let compiled := checkCoreVerified6 hc
   let pp := compiled.pack64
   let runFi (probBA certBA : ByteArray) (workLen : Nat) : IO UInt64 := do
     if hPre : probBA.data.toList.length < 2 ^ 60 ∧
@@ -537,7 +606,7 @@ private def ubsanDriverC : String :=
       if hFit : probBA.size + certBA.size + workLen < USize.size then
         return runFastInterpPackedRc compiled pp probBA certBA workLen hPre hFit
       else throw <| IO.userError "buffer size exceeds USize.size"
-    else throw <| IO.userError "SundanceFiPre violated"
+    else throw <| IO.userError "CheckCoreFiPre violated"
 
   let cases : Array (String × ByteArray × ByteArray × Nat × UInt64) := #[
     -- 1. End-to-end valid UNSAT proofs (`rc = 1`)
@@ -621,8 +690,8 @@ private def ubsanDriverC : String :=
     unless rcFi == expRc do
       throw <| IO.userError s!"FastInterp '{name}': got rc={rcFi}, expected rc={expRc}"
 
-  -- Emit C99 via `PrintC` and run ALL 22 fixtures under strict gcc ASan + UBSan!
-  let cSrc ← match PrintC.ppModulePrefixed "sc_" sundanceCheckModule.fns with
+  -- Emit C99 via `PrintC` and run ALL 32 fixtures under strict gcc ASan + UBSan!
+  let cSrc ← match PrintC.ppModulePrefixed "sc_" checkCoreExtMod.fns with
     | .ok s => pure s
     | .error e => throw <| IO.userError s!"PrintC.ppModulePrefixed failed: {e}"
   let stamp ← IO.monoNanosNow
