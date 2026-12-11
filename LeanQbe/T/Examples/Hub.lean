@@ -1586,6 +1586,12 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.StageRegs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Types
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoFastMul
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRegsBio
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Alu
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Core
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Decode
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Fsm
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.MemIf
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Types
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.AriscaBridge
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CecCore
