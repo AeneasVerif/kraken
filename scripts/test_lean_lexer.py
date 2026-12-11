@@ -802,7 +802,7 @@ class TestNativeStaticGuard(unittest.TestCase):
         (cls._native_root / "native").mkdir(parents=True, exist_ok=True)
         (cls._native_root / "native" / "check.sh").write_text(chk_src, encoding="utf-8")
         m = re.search(
-            r'timeout 30 python3 -B - "\$REPO_ROOT" "\$NATIVE_DIR" <<\'PY\'\n(.*?)\nPY\n',
+            r'timeout [^\n]+ python3 -B - "\$REPO_ROOT" "\$NATIVE_DIR" <<\'PY\'\n(.*?)\nPY\n',
             chk_src,
             re.S,
         )
