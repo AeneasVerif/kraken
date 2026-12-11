@@ -157,6 +157,24 @@ syntax_affixed (suffixes := cond) : aarch64_cond
 /-- Antiquotation of a condition code (`CondCode`). -/
 syntax "❰" term "❱" : aarch64_cond
 
+declare_affixes prf_type
+  | "pld"
+  | "pli"
+  | "pst"
+
+declare_affixes prf_level
+  | "l1"
+  | "l2"
+  | "l3"
+
+declare_affixes prf_policy
+  | "keep"
+  | "strm"
+
+declare_syntax_cat aarch64_prfop (behavior := both)
+syntax_affixed (suffixes := prf_type, prf_level, prf_policy) : aarch64_prfop
+syntax "❰" term "❱" : aarch64_prfop
+
 -- ============================================================================
 -- Instruction Suffix Sets & Mnemonic Categories
 -- ============================================================================
@@ -456,6 +474,7 @@ syntax withPosition(aarch64_cbz_op ppSpace lineEq aarch64_reg ", " lineEq aarch6
 syntax withPosition(aarch64_tbz_op ppSpace lineEq aarch64_reg ", " lineEq aarch64_imm ", " lineEq aarch64_const) : aarch64_instr
 syntax withPosition(aarch64_bcond_op ppSpace lineEq aarch64_const) : aarch64_instr
 syntax &"nop" : aarch64_instr
+syntax withPosition(&"prfm" ppSpace lineEq aarch64_prfop ", " lineEq aarch64_mem) : aarch64_instr
 
 /-- AArch64 directive (label declaration, instruction, or Lean term antiquotation). -/
 declare_syntax_cat aarch64_directive (behavior := both)

@@ -3,7 +3,7 @@ module
 import Kraken.Tactics
 import Kraken.X64.Parser
 import Kraken.X64.Sep
-public import Kraken.X64.ProcSpec
+public import Kraken.X64.OmniSemantics
 public import Kraken.X64.SysV
 
 /-!
@@ -38,25 +38,18 @@ sysv_caller:
 
 variable [WellFormedLayout prog]
 
-/-- The address of label `l` in `prog`. -/
-abbrev lbl (l : String) : Int64 := @Labels.label! prog.toExecutable.labels l
-
-private theorem lbl_inc : lbl "sysv_inc" = prog.toExecutable.addrOf 0 :=
-  Labels.label!_of_label? (label?_eq_some_addrOf rfl)
-
-private theorem lbl_caller : lbl "sysv_caller" = prog.toExecutable.addrOf 4 :=
-  Labels.label!_of_label? (label?_eq_some_addrOf rfl)
-
 /-- The specification of an increment procedure at `entry` that needs `d` bytes of stack. -/
-abbrev IncSpec (d : Nat) (entry : Int64) : Prop :=
+abbrev IncSpec (d : Nat) (entry : Label)
+    (h : entry ∈ Kraken.Program.labels prog := by decide) : Prop :=
   ∀ (n : BitVec 64) (R : Mem 64 → Prop) (ra : Int64),
-    prog.toExecutable.ProcSpec entry ra
+    CallSpec prog entry ra
       (fun t => SysV.Call d R ra t ∧ ArgU64 t n)
-      (fun t s => SysV.Ret d R ra t s ∧ RetU64 s (n + 1))
+      (fun t s => SysV.Ret d R ra t s ∧ RetU64 s (n + 1)) h
 
-theorem inc_spec : IncSpec 0 (lbl "sysv_inc") := by
-  rw [lbl_inc]
-  rintro n R ra t ⟨⟨-, hdf, hmem⟩, harg⟩
+theorem inc_spec : IncSpec 0 "sysv_inc" := by
+  intro n R ra
+  rw [CallSpec, Kraken.CallSpec.eq_of_findIdx? rfl]
+  rintro t ⟨⟨-, hdf, hmem⟩, harg⟩
   sym => kstep; tactic =>
   refine Eventually.done _ ⟨?_, ⟨?_, hdf, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, ?_⟩, ?_⟩
   · rw [BitVec.ofInt_ofBytes_toBytes 64 8 rfl, Int64.ofBitVec_toBitVec]
@@ -71,11 +64,12 @@ private theorem reserve16_eq (r : BitVec 64) :
   congr 2 <;> bv_omega
 
 /-- The caller needs 16 bytes of stack: 8 of padding and 8 for the callee's return address. -/
-theorem caller_spec (hinc : IncSpec 0 (lbl "sysv_inc")) :
-    IncSpec 16 (lbl "sysv_caller") := by
-  rw [lbl_inc] at hinc
-  rw [lbl_caller]
-  rintro n R ra t ⟨⟨hal, hdf, hmem⟩, harg⟩
+theorem caller_spec (hinc : IncSpec 0 "sysv_inc") :
+    IncSpec 16 "sysv_caller" := by
+  intro n R ra
+  rw [CallSpec, Kraken.CallSpec.eq_of_findIdx? rfl]
+  replace hinc := fun n R ra => (Kraken.CallSpec.eq_of_findIdx? rfl).mp (hinc n R ra)
+  rintro t ⟨⟨hal, hdf, hmem⟩, harg⟩
   rw [reserve16_eq, sep_assoc, sep_comm_l] at hmem
   obtain ⟨bs, hbs, hmem⟩ := Owned.elim hmem
   sym =>

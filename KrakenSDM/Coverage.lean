@@ -88,7 +88,11 @@ def opCoverage : List (Name × Coverage) :=
    (`tzcnt, .proved), (`lzcnt, .proved), (`bsr, .proved), (`popcnt, .proved),
    (`btc, .proved), (`xchg, .proved), (`rorx, .proved), (`shlx, .proved),
    (`shrx, .proved), (`sarx, .proved), (`cld, .proved),
-   (`std, .proved), (`jcc, .proved), (`jmp, .proved), (`call, .proved), (`ret, .proved),
+   (`std, .proved), (`jcc, .proved),
+   -- `jrcxz` (kraken#255): not encoded yet. Its forms are `JRCXZ`/`JECXZ` (`E3 cb`, chosen by
+   -- address size).
+   (`jrcxz, .unmapped),
+   (`jmp, .proved), (`call, .proved), (`ret, .proved),
    -- `nop`: interim spec `interim/NOP.xml` (intel/SDM#11), proved for 1 to 11 bytes. `nop 0` (no
    -- bytes) and `nop n` for n ≥ 12 (several instructions) are not one instruction, and the encoder
    -- does not accept them (GAP-11, GAP-13).

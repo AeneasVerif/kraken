@@ -906,6 +906,7 @@ set_option maxHeartbeats 1000000
     else
       next s
   | .NOP => next s
+  | .PRFM _ _ => next s
 
 @[kstep] def Instr.interp [Labels]
   (i : Instr) (s : MachineData) (p : Std.Rco Int64)

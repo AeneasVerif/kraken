@@ -42,3 +42,6 @@ example [layout : WellFormedLayout (otherProgram ++ jumpProgram)] (s : MachineDa
   kprologue jumpProgram with s
   sym => kstep; tactic =>
   exact .done _ rfl
+
+example : Program.usedLabels ⸨prog| prfm plil1keep, [x0, :lo12:sym] ⸩ = ["sym"] := rfl
+example : Program.usedLabels ⸨prog| prfm pldl1keep, [sp, #64] ⸩ = [] := rfl
