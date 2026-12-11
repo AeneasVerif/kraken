@@ -10,15 +10,14 @@ import LeanQbe.T.Examples.Quartz.Elab.Notation
 meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 
 /-!
-# Baochip-1x M0 (`p_axi_*`) & M1 (`CsrSubsys`) MMIO Fabric Round-Trips & Bank Updates
-(`LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.MmioFabricBridge`)
-
-Strictly `<= std3`, zero-`sorry`, zero-`native_decide`/`bv_decide`, zero-warning cycle-accurate
-MMIO fabric refinement over Baochip-1x IO apertures (`M0 = 0x4000_0000..0x5FFF_FFFF` and
-`M1 = 0xE000_0000..0xE003_FFFF`):
-- M0 Crossbar + `adapter0` + `ExtSocPeriphs`: `qAxiCrossbar_m0_axilite_{read,write}_roundtrip`
-- M1 Crossbar + `adapter1` + `CsrBridge`: `qAxiCrossbar_m1_csr_{read,write}_roundtrip` (9/10 cyc)
-- Live `qCsrSubsys` bank updates: `csrSubsys_m1_write_{coreUser,irqArray13,timer0}` (2/9/28). -/
+# Baochip-1x M0 (`p_axi_*`) & M1 (`CsrSubsys`) MMIO Fabric Round-Trips (`<= std3`)
+Cycle-accurate unit-level MMIO fabric theorems (`M0 = 0x4000_0000..0x5FFF_FFFF`,
+`M1 = 0xE000_0000..0xE003_FFFF`; idle adapters require 1 post-reset cycle):
+- M0 (`adapter0` + 0-wait-state `ExtSocPeriphs`): `qAxiCrossbar_m0_axilite_{read,write}_roundtrip`
+- M1 (`adapter1` + `CsrBridge`, standalone `stepM1RdSys` uses fixed `datR`; live `readBank` in
+  `qCramAxiSoc`): `qAxiCrossbar_m1_csr_{read,write}_roundtrip` (9/10 cyc).
+- Standalone 2-cycle `stepCsrSubsysM1Wr` bank updates (`aon.pending` clears on `tickAon`):
+  `csrSubsys_m1_write_{coreUser,irqArray13,timer0}` (banks 2/9/28). -/
 
 set_option autoImplicit false
 
@@ -1030,7 +1029,7 @@ private theorem extStep_m0_cases (e : ExtSocPeriphsState) :
           regs := fun a => if a == wordAlign32 e.awAddr
                            then applyStrb32 (e.regs a) wD wS else e.regs a,
           awPending := false, wPending := false, wData := wD, wStrb := wS, bValid := 1#1,
-          m0Log := MmioEvent.write e.awAddr wD 32 :: e.m0Log }) ∧
+          m0Log := m0WriteEvent e.awAddr wD wS :: e.m0Log }) ∧
     (e.awPending = false → e.wPending = false → e.bValid = 1#1 → e.rValid = 0#1 →
       ∀ awA wD wS, e.step (mkExtCmd 0#1 awA 0#1 wD wS 1#1 0#1 0#32 0#1) =
         { e with bValid := 0#1 }) := by
@@ -1045,7 +1044,6 @@ private theorem extStep_m0_cases (e : ExtSocPeriphsState) :
   · intro _ _ _; simp [ExtSocPeriphsState.step]
 
 /-! ## 3. Exact Cycle-Accurate M0 (`p_axi_*`) & M1 (`CsrBridge`) Round-Trip Theorems -/
-
 private theorem stepM0RdSys_eq (p1 p2 : AxiMasterRdIn.qtype.interp)
     (sAr : AxiSlaveAddrChan.qtype.interp) (cb cb' : CrossbarRdState.qtype.interp)
     (ad ad' : AdapterRdState.qtype.interp) (ext ext' : ExtSocPeriphsState)
@@ -1265,7 +1263,8 @@ public theorem qAxiCrossbar_m0_axilite_write_roundtrip
       else ext0.regs a) ∧
     c8.1.2.2.awPending = false ∧ c8.1.2.2.wPending = false ∧
     c8.1.2.2.bValid = 0#1 ∧ c8.1.2.2.rValid = 0#1 ∧
-    c8.1.2.2.m0Log = MmioEvent.write qget(sAw.addr) qget(sW.payload.data) 32 :: ext0.m0Log ∧
+    c8.1.2.2.m0Log =
+      m0WriteEvent qget(sAw.addr) qget(sW.payload.data) qget(sW.payload.strb) :: ext0.m0Log ∧
     CrossbarWrM2IdleInv c8.1.1 ∧ AdapterWrIdleInv c8.1.2.1 ∧
     AdapterWrStateIsArch c8.1.2.1 := by
   rcases wr0 with ⟨⟨⟨cSt, cSAr, cMAv, cMSel, cDec, cRc, ⟨⟩⟩, ⟨tCnt, thrs, ⟨⟩⟩, ⟨⟩⟩,
@@ -1312,7 +1311,7 @@ public theorem qAxiCrossbar_m0_axilite_write_roundtrip
       regs := fun a => if a == wordAlign32 aAddr
                        then applyStrb32 (ext0.regs a) wData wStrb else ext0.regs a,
       awPending := false, wPending := false, wData := wData, wStrb := wStrb, bValid := 1#1,
-      m0Log := MmioEvent.write aAddr wData 32 :: ext0.m0Log }
+      m0Log := m0WriteEvent aAddr wData wStrb :: ext0.m0Log }
   let ext3 : ExtSocPeriphsState := { ext2 with bValid := 0#1 }
   have hWRdy1 : qget((ext1.pAxiRsp) .wready) = 1#1 := by
     simp [ext1, ExtSocPeriphsState.pAxiRsp, hExt.2.1, hExt.2.2.1, QPath.get, QType.structGetAt]
@@ -1359,7 +1358,7 @@ public theorem qAxiCrossbar_m0_axilite_write_roundtrip
         then applyStrb32 (ext0.regs a) wData wStrb else ext0.regs a) ∧
       c8.1.2.2.awPending = false ∧ c8.1.2.2.wPending = false ∧
       c8.1.2.2.bValid = 0#1 ∧ c8.1.2.2.rValid = 0#1 ∧
-      c8.1.2.2.m0Log = MmioEvent.write aAddr wData 32 :: ext0.m0Log ∧
+      c8.1.2.2.m0Log = m0WriteEvent aAddr wData wStrb :: ext0.m0Log ∧
       CrossbarWrM2IdleInv c8.1.1 ∧ AdapterWrIdleInv c8.1.2.1 ∧
       AdapterWrStateIsArch c8.1.2.1 := by
     intro c0 c1 c2 c3 c4 c5 c6 c7 c8 hc0 hc1 hc2 hc3 hc4 hc5 hc6 hc7 hc8
