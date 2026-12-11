@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.FastWf
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Types
 meta import LeanQbe.T.Examples.Quartz.Bao1x.Arch.FastWf
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
@@ -41,9 +42,6 @@ convention and `Cec.Netlist.AigLowerCore.evalFlopNext`:
     `s_clkmode_1` 2).
 
 All external outputs are pure Moore functions of the current state (`axilCdcWrMooreOut`).
-
-Note: local AXI-Lite channel structs (`AxilAwCh`, `AxilWCh`, `AxilBCh`) will be replaced by
-`Bio.Arch.Axil.Types` once sibling S6a's interface commit lands.
 -/
 
 set_option autoImplicit false
@@ -55,58 +53,26 @@ open LeanQbe.T.Examples.Quartz.Backend
 open LeanQbe.T.Examples.Quartz.Elab
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.FastWf
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Types
 
 public section
 
-/-! ## 1. Channel, Per-Domain I/O, and State Schemas (`quartz_struct!`) -/
-
--- Local AXI4-Lite AW channel (36 bits; temporary until S6a's `Bio.Arch.Axil.Types` merges).
-quartz_struct! AxilAwCh where
-  addr  : BitVec 32
-  prot  : BitVec 3
-  valid : BitVec 1
-
--- Local AXI4-Lite W channel (37 bits; temporary until S6a's `Bio.Arch.Axil.Types` merges).
-quartz_struct! AxilWCh where
-  data  : BitVec 32
-  strb  : BitVec 4
-  valid : BitVec 1
-
--- Local AXI4-Lite B channel (3 bits; temporary until S6a's `Bio.Arch.Axil.Types` merges).
-quartz_struct! AxilBCh where
-  resp  : BitVec 2
-  valid : BitVec 1
+/-! ## 1. Per-Domain I/O and State Schemas (`quartz_struct!`) -/
 
 -- Independent two-clock tick enables for `axil_cdc_wr`.
 quartz_struct! AxilCdcWrTicks where
   tick_s_clk : BitVec 1
   tick_m_clk : BitVec 1
 
--- Slave-domain (`s_clk`) inputs to `axil_cdc_wr`.
+-- Slave-domain (`s_clk`) inputs to `axil_cdc_wr` (`s_rst` + `AxilWrReq`).
 quartz_struct! AxilCdcWrSIn where
-  s_rst    : BitVec 1
-  s_aw     : AxilAwCh
-  s_w      : AxilWCh
-  s_bready : BitVec 1
+  s_rst : BitVec 1
+  s     : AxilWrReq
 
--- Slave-domain (`s_clk`) outputs from `axil_cdc_wr`.
-quartz_struct! AxilCdcWrSOut where
-  s_awready : BitVec 1
-  s_wready  : BitVec 1
-  s_b       : AxilBCh
-
--- Master-domain (`m_clk`) inputs to `axil_cdc_wr`.
+-- Master-domain (`m_clk`) inputs to `axil_cdc_wr` (`m_rst` + `AxilWrRsp`).
 quartz_struct! AxilCdcWrMIn where
-  m_rst     : BitVec 1
-  m_awready : BitVec 1
-  m_wready  : BitVec 1
-  m_b       : AxilBCh
-
--- Master-domain (`m_clk`) outputs from `axil_cdc_wr`.
-quartz_struct! AxilCdcWrMOut where
-  m_aw     : AxilAwCh
-  m_w      : AxilWCh
-  m_bready : BitVec 1
+  m_rst : BitVec 1
+  m     : AxilWrRsp
 
 -- Combined input bundle for `qAxilCdcWr`.
 quartz_struct! AxilCdcWrIn where
@@ -115,10 +81,10 @@ quartz_struct! AxilCdcWrIn where
   s       : AxilCdcWrSIn
   m       : AxilCdcWrMIn
 
--- Combined output bundle for `qAxilCdcWr`.
+-- Combined output bundle for `qAxilCdcWr` (`s : AxilWrRsp`, `m : AxilWrReq`).
 quartz_struct! AxilCdcWrOut where
-  s : AxilCdcWrSOut
-  m : AxilCdcWrMOut
+  s : AxilWrRsp
+  m : AxilWrReq
 
 -- Slave-domain (`s_clk`, posedge) state: 85 FF (79 async-clear on `s_rst` + 6 no-reset sync).
 quartz_struct! AxilCdcWrSDomState where
@@ -168,9 +134,6 @@ theorem axilCdcWrMDomState_size : AxilCdcWrMDomState.qtype.size = 85 := rfl
 theorem axilCdcWrState_size : AxilCdcWrState.qtype.size = 170 := rfl
 
 theorem axilCdcWr_schemas_wf_noPadding :
-    AxilAwCh.qtype.wf = true ∧ AxilAwCh.qtype.hasNoPadding = true ∧
-    AxilWCh.qtype.wf = true ∧ AxilWCh.qtype.hasNoPadding = true ∧
-    AxilBCh.qtype.wf = true ∧ AxilBCh.qtype.hasNoPadding = true ∧
     AxilCdcWrIn.qtype.wf = true ∧ AxilCdcWrIn.qtype.hasNoPadding = true ∧
     AxilCdcWrOut.qtype.wf = true ∧ AxilCdcWrOut.qtype.hasNoPadding = true ∧
     AxilCdcWrSDomState.qtype.wf = true ∧ AxilCdcWrSDomState.qtype.hasNoPadding = true ∧
@@ -196,17 +159,17 @@ theorem axilCdcWr_schemas_wf_noPadding :
     let st := $st
     let sd := st.sDom
     let md := st.mDom
-    { s := { s_awready := !sd.s_axil_awvalid_reg && !sd.s_axil_bvalid_reg,
-             s_wready  := !sd.s_axil_wvalid_reg  && !sd.s_axil_bvalid_reg,
-             s_b       := { resp  := sd.s_axil_bresp_reg,
-                            valid := sd.s_axil_bvalid_reg } },
-      m := { m_aw     := { addr  := md.m_axil_awaddr_reg,
-                           prot  := md.m_axil_awprot_reg,
-                           valid := md.m_axil_awvalid_reg },
-             m_w      := { data  := md.m_axil_wdata_reg,
-                           strb  := md.m_axil_wstrb_reg,
-                           valid := md.m_axil_wvalid_reg },
-             m_bready := !md.m_axil_bvalid_reg } })
+    { s := { awready := !sd.s_axil_awvalid_reg && !sd.s_axil_bvalid_reg,
+             wready  := !sd.s_axil_wvalid_reg  && !sd.s_axil_bvalid_reg,
+             b       := { resp  := sd.s_axil_bresp_reg,
+                          valid := sd.s_axil_bvalid_reg } },
+      m := { aw     := { addr  := md.m_axil_awaddr_reg,
+                         prot  := md.m_axil_awprot_reg,
+                         valid := md.m_axil_awvalid_reg },
+             w      := { data  := md.m_axil_wdata_reg,
+                         strb  := md.m_axil_wstrb_reg,
+                         valid := md.m_axil_wvalid_reg },
+             bready := !md.m_axil_bvalid_reg } })
 
 /-- Slave-domain (`s_clk`) next-state logic of `axil_cdc_wr` (85 FF). -/
 @[expose] def stepAxilCdcWrSDom {var fn}
@@ -224,15 +187,15 @@ theorem axilCdcWr_schemas_wf_noPadding :
       $(selectSyncFlag (quartz| sd.m_clkmode_1)
         (quartz| sd.m_flag_sync_reg_2) (quartz| sd.m_flag_sync_reg_1) (quartz| md.m_flag_reg))
     -- Default assignments before `case (s_state_reg)`
-    let bvalid0  := sd.s_axil_bvalid_reg && !sIn.s_bready
+    let bvalid0  := sd.s_axil_bvalid_reg && !sIn.s.bready
     let awCanCap := !sd.s_axil_awvalid_reg && !sd.s_axil_bvalid_reg
-    let awaddr0  := if awCanCap then sIn.s_aw.addr  else sd.s_axil_awaddr_reg
-    let awprot0  := if awCanCap then sIn.s_aw.prot  else sd.s_axil_awprot_reg
-    let awvalid0 := if awCanCap then sIn.s_aw.valid else sd.s_axil_awvalid_reg
+    let awaddr0  := if awCanCap then sIn.s.aw.addr  else sd.s_axil_awaddr_reg
+    let awprot0  := if awCanCap then sIn.s.aw.prot  else sd.s_axil_awprot_reg
+    let awvalid0 := if awCanCap then sIn.s.aw.valid else sd.s_axil_awvalid_reg
     let wCanCap  := !sd.s_axil_wvalid_reg && !sd.s_axil_bvalid_reg
-    let wdata0   := if wCanCap then sIn.s_w.data  else sd.s_axil_wdata_reg
-    let wstrb0   := if wCanCap then sIn.s_w.strb  else sd.s_axil_wstrb_reg
-    let wvalid0  := if wCanCap then sIn.s_w.valid else sd.s_axil_wvalid_reg
+    let wdata0   := if wCanCap then sIn.s.w.data  else sd.s_axil_wdata_reg
+    let wstrb0   := if wCanCap then sIn.s.w.strb  else sd.s_axil_wstrb_reg
+    let wvalid0  := if wCanCap then sIn.s.w.valid else sd.s_axil_wvalid_reg
     -- `case (s_state_reg)` overrides
     let isS0 := (sd.s_state_reg == 0#2) && sd.s_axil_awvalid_reg && sd.s_axil_wvalid_reg
     let isS1 := (sd.s_state_reg == 1#2) && mFlagTarget
@@ -293,11 +256,11 @@ All 79 resettable flops async-clear to `0` on `m_rst` (including `m_axil_bvalid_
       $(selectSyncFlag (quartz| md.s_clkmode_1)
         (quartz| md.s_flag_sync_reg_2) (quartz| md.s_flag_sync_reg_1) (quartz| sd.s_flag_reg))
     -- Default assignments before `case (m_state_reg)`
-    let awvalid0 := md.m_axil_awvalid_reg && !mIn.m_awready
-    let wvalid0  := md.m_axil_wvalid_reg  && !mIn.m_wready
+    let awvalid0 := md.m_axil_awvalid_reg && !mIn.m.awready
+    let wvalid0  := md.m_axil_wvalid_reg  && !mIn.m.wready
     let bCanCap  := !md.m_axil_bvalid_reg
-    let bresp0   := if bCanCap then mIn.m_b.resp  else md.m_axil_bresp_reg
-    let bvalid0  := if bCanCap then mIn.m_b.valid else md.m_axil_bvalid_reg
+    let bresp0   := if bCanCap then mIn.m.b.resp  else md.m_axil_bresp_reg
+    let bvalid0  := if bCanCap then mIn.m.b.valid else md.m_axil_bvalid_reg
     -- `case (m_state_reg)` overrides
     let isM0 := (md.m_state_reg == 0#2) && sFlagTarget
     let isM1 := (md.m_state_reg == 1#2) && md.m_axil_bvalid_reg

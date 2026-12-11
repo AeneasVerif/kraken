@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.FastWf
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Types
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CdcWr
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CdcRd
 meta import LeanQbe.T.Examples.Quartz.Bao1x.Arch.FastWf
@@ -40,6 +41,7 @@ open LeanQbe.T.Examples.Quartz.Backend
 open LeanQbe.T.Examples.Quartz.Elab
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.FastWf
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Types
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CdcWr
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CdcRd
 
@@ -52,39 +54,15 @@ quartz_struct! AxilCdcTicks where
   tick_s_clk : BitVec 1
   tick_m_clk : BitVec 1
 
--- Slave-domain (`s_clk`) inputs to `axil_cdc`.
+-- Slave-domain (`s_clk`) inputs to `axil_cdc` (`s_rst` + full `AxilReq`).
 quartz_struct! AxilCdcSIn where
-  s_rst    : BitVec 1
-  s_aw     : AxilAwCh
-  s_w      : AxilWCh
-  s_bready : BitVec 1
-  s_ar     : AxilArCh
-  s_rready : BitVec 1
+  s_rst : BitVec 1
+  s     : AxilReq
 
--- Slave-domain (`s_clk`) outputs from `axil_cdc`.
-quartz_struct! AxilCdcSOut where
-  s_awready : BitVec 1
-  s_wready  : BitVec 1
-  s_b       : AxilBCh
-  s_arready : BitVec 1
-  s_r       : AxilRCh
-
--- Master-domain (`m_clk`) inputs to `axil_cdc`.
+-- Master-domain (`m_clk`) inputs to `axil_cdc` (`m_rst` + full `AxilRsp`).
 quartz_struct! AxilCdcMIn where
-  m_rst     : BitVec 1
-  m_awready : BitVec 1
-  m_wready  : BitVec 1
-  m_b       : AxilBCh
-  m_arready : BitVec 1
-  m_r       : AxilRCh
-
--- Master-domain (`m_clk`) outputs from `axil_cdc`.
-quartz_struct! AxilCdcMOut where
-  m_aw     : AxilAwCh
-  m_w      : AxilWCh
-  m_bready : BitVec 1
-  m_ar     : AxilArCh
-  m_rready : BitVec 1
+  m_rst : BitVec 1
+  m     : AxilRsp
 
 -- Combined input bundle for `qAxilCdc`.
 quartz_struct! AxilCdcIn where
@@ -93,10 +71,10 @@ quartz_struct! AxilCdcIn where
   s       : AxilCdcSIn
   m       : AxilCdcMIn
 
--- Combined output bundle for `qAxilCdc`.
+-- Combined output bundle for `qAxilCdc` (`s : AxilRsp`, `m : AxilReq`).
 quartz_struct! AxilCdcOut where
-  s : AxilCdcSOut
-  m : AxilCdcMOut
+  s : AxilRsp
+  m : AxilReq
 
 -- Combined `axil_cdc` state: `330` FF (`170` wr + `160` rd = `165` `s_clk` + `165` `m_clk`).
 quartz_struct! AxilCdcState where
@@ -127,16 +105,16 @@ theorem axilCdc_exact_330_flops :
     let st := $st
     let wrOut := $(axilCdcWrMooreOut (quartz| st.wr))
     let rdOut := $(axilCdcRdMooreOut (quartz| st.rd))
-    { s := { s_awready := wrOut.s.s_awready,
-             s_wready  := wrOut.s.s_wready,
-             s_b       := wrOut.s.s_b,
-             s_arready := rdOut.s.s_arready,
-             s_r       := rdOut.s.s_r },
-      m := { m_aw     := wrOut.m.m_aw,
-             m_w      := wrOut.m.m_w,
-             m_bready := wrOut.m.m_bready,
-             m_ar     := rdOut.m.m_ar,
-             m_rready := rdOut.m.m_rready } })
+    { s := { awready := wrOut.s.awready,
+             wready  := wrOut.s.wready,
+             b       := wrOut.s.b,
+             arready := rdOut.s.arready,
+             r       := rdOut.s.r },
+      m := { aw     := wrOut.m.aw,
+             w      := wrOut.m.w,
+             bready := wrOut.m.bready,
+             ar     := rdOut.m.ar,
+             rready := rdOut.m.rready } })
 
 /-- Step function for `axil_cdc` composing `qAxilCdcWr` and `qAxilCdcRd` via `use`. -/
 @[expose] def axilCdcStepFn (var : QType → Type) (fn : QType → QType → Type) :
@@ -151,30 +129,33 @@ theorem axilCdc_exact_330_flops :
       let wrIn : AxilCdcWrIn := {
         ticks   := { tick_s_clk := inp.ticks.tick_s_clk, tick_m_clk := inp.ticks.tick_m_clk },
         clkmode := inp.clkmode,
-        s       := { s_rst := inp.s.s_rst, s_aw := inp.s.s_aw, s_w := inp.s.s_w,
-                     s_bready := inp.s.s_bready },
-        m       := { m_rst := inp.m.m_rst, m_awready := inp.m.m_awready,
-                     m_wready := inp.m.m_wready, m_b := inp.m.m_b }
+        s       := { s_rst := inp.s.s_rst,
+                     s     := { aw := inp.s.s.aw, w := inp.s.s.w, bready := inp.s.s.bready } },
+        m       := { m_rst := inp.m.m_rst,
+                     m     := { awready := inp.m.m.awready, wready := inp.m.m.wready,
+                                b := inp.m.m.b } }
       }
       let rdIn : AxilCdcRdIn := {
         ticks   := { tick_s_clk := inp.ticks.tick_s_clk, tick_m_clk := inp.ticks.tick_m_clk },
         clkmode := inp.clkmode,
-        s       := { s_rst := inp.s.s_rst, s_ar := inp.s.s_ar, s_rready := inp.s.s_rready },
-        m       := { m_rst := inp.m.m_rst, m_arready := inp.m.m_arready, m_r := inp.m.m_r }
+        s       := { s_rst := inp.s.s_rst,
+                     s     := { ar := inp.s.s.ar, rready := inp.s.s.rready } },
+        m       := { m_rst := inp.m.m_rst,
+                     m     := { arready := inp.m.m.arready, r := inp.m.m.r } }
       }
       let (wrNext, wrOut) := wrFn((st.wr, wrIn))
       let (rdNext, rdOut) := rdFn((st.rd, rdIn))
       let out : AxilCdcOut := {
-        s := { s_awready := wrOut.s.s_awready,
-               s_wready  := wrOut.s.s_wready,
-               s_b       := wrOut.s.s_b,
-               s_arready := rdOut.s.s_arready,
-               s_r       := rdOut.s.s_r },
-        m := { m_aw     := wrOut.m.m_aw,
-               m_w      := wrOut.m.m_w,
-               m_bready := wrOut.m.m_bready,
-               m_ar     := rdOut.m.m_ar,
-               m_rready := rdOut.m.m_rready }
+        s := { awready := wrOut.s.awready,
+               wready  := wrOut.s.wready,
+               b       := wrOut.s.b,
+               arready := rdOut.s.arready,
+               r       := rdOut.s.r },
+        m := { aw     := wrOut.m.aw,
+               w      := wrOut.m.w,
+               bready := wrOut.m.bready,
+               ar     := rdOut.m.ar,
+               rready := rdOut.m.rready }
       }
       ({ wr := wrNext, rd := rdNext : AxilCdcState }, out))
 

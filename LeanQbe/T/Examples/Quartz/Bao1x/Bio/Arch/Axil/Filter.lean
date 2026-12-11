@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.FastWf
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Types
 meta import LeanQbe.T.Examples.Quartz.Bao1x.Arch.FastWf
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
@@ -22,9 +23,9 @@ parameter `RANGES = 4`), instantiated twice in `bio_bdma`:
   peripheral-space (`peri_cdc_axil` → `CM7AAB_DW_640` AHB bridge) path using the **same**
   `filter_base[0..3]`, `filter_bounds[0..3]`, `peri_gutter`, and — due to a top-level RTL wiring
   bug at `bio_bdma.sv:1478` confirmed in the silicon netlist — `disable_filter_mem`
-  (`SFR_CONFIG[7]`) rather than `disable_filter_peri` (`SFR_CONFIG[6]`). In addition, synthesis constant-folded
-  `peri_filter`'s unused `s_axi_awprot`/`s_axi_arprot` (tied to `3'b000` at the netlist port) to
-  `m_axi_awprot = m_axi_arprot = 3'b000`.
+  (`SFR_CONFIG[7]`) rather than `disable_filter_peri` (`SFR_CONFIG[6]`). In addition, synthesis
+  constant-folded `peri_filter`'s unused `s_axi_awprot`/`s_axi_arprot` (tied to `3'b000` at the
+  netlist port) to `m_axi_awprot = m_axi_arprot = 3'b000`.
 
 ### Exact RTL Behaviour (Purely Combinational, 0 FF)
 `axil_filter` declares `input clk, resetn` ports that are unused (disconnected / tied to `0` by
@@ -53,9 +54,6 @@ synthesis); it contains **0 flip-flops**. Its exact combinational semantics are:
    SFRs without synchronization, updating any filter register while `awvalid`/`arvalid` is high
    immediately changes `m_axi_awaddr`/`m_axi_araddr` combinationally (violating AXI4-Lite payload
    stability, as warned at `bio_bdma.sv:2528-2529`).
-
-Note: local AXI-Lite channel structs (`AxilAddrCh`, `AxilWCh`, `AxilBCh`, `AxilRCh`) will be
-replaced by `Bio.Arch.Axil.Types` once sibling S6a's interface commit lands.
 -/
 
 set_option autoImplicit false
@@ -67,6 +65,7 @@ open LeanQbe.T.Examples.Quartz.Backend
 open LeanQbe.T.Examples.Quartz.Elab
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.FastWf
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Types
 
 public section
 
@@ -74,29 +73,6 @@ public section
 
 /-- Number of whitelist address ranges in Baochip-1x BIO (`FILTER_RANGES = 4`). -/
 @[expose] def filterRanges : Nat := 4
-
--- Local AXI4-Lite address channel (36 bits; temporary until S6a's `Bio.Arch.Axil.Types` merges).
-quartz_struct! AxilAddrCh where
-  addr  : BitVec 32
-  prot  : BitVec 3
-  valid : BitVec 1
-
--- Local AXI4-Lite W channel (37 bits; temporary until S6a's `Bio.Arch.Axil.Types` merges).
-quartz_struct! AxilWCh where
-  data  : BitVec 32
-  strb  : BitVec 4
-  valid : BitVec 1
-
--- Local AXI4-Lite B channel (3 bits; temporary until S6a's `Bio.Arch.Axil.Types` merges).
-quartz_struct! AxilBCh where
-  resp  : BitVec 2
-  valid : BitVec 1
-
--- Local AXI4-Lite R channel (35 bits; temporary until S6a's `Bio.Arch.Axil.Types` merges).
-quartz_struct! AxilRCh where
-  data  : BitVec 32
-  resp  : BitVec 2
-  valid : BitVec 1
 
 -- Host-programmed filter configuration mirroring `axil_filter` ports (`193` bits).
 -- `base[k]` and `length[k]` are 20-bit page numbers (`4096`-byte pages); `gutter` is a full
@@ -110,30 +86,14 @@ quartz_struct! AxilFilterCfg where
 -- Full combinational input bundle for `axil_filter` (mirroring RTL ports; unused `clk`/`resetn`
 -- are omitted as `axil_filter` has 0 flip-flops).
 quartz_struct! AxilFilterIn where
-  s_aw      : AxilAddrCh
-  s_w       : AxilWCh
-  s_bready  : BitVec 1
-  s_ar      : AxilAddrCh
-  s_rready  : BitVec 1
-  m_awready : BitVec 1
-  m_wready  : BitVec 1
-  m_b       : AxilBCh
-  m_arready : BitVec 1
-  m_r       : AxilRCh
-  cfg       : AxilFilterCfg
+  s   : AxilReq
+  m   : AxilRsp
+  cfg : AxilFilterCfg
 
 -- Full combinational output bundle for `axil_filter`.
 quartz_struct! AxilFilterOut where
-  m_aw      : AxilAddrCh
-  m_w       : AxilWCh
-  m_bready  : BitVec 1
-  m_ar      : AxilAddrCh
-  m_rready  : BitVec 1
-  s_awready : BitVec 1
-  s_wready  : BitVec 1
-  s_b       : AxilBCh
-  s_arready : BitVec 1
-  s_r       : AxilRCh
+  m : AxilReq
+  s : AxilRsp
 
 /-- Zero-bit state type recording that `axil_filter` is purely combinational (`0` FF). -/
 abbrev AxilFilterState : QType := .bits 0
@@ -180,20 +140,16 @@ theorem axilFilter_schemas_wf_noPadding :
     (inp : QExpr var fn AxilFilterIn.qtype) : QEExpr var fn AxilFilterOut.qtype :=
   (quartz|
     let inp := $inp
-    let allowWrite := $(axilFilterAllowExpr (quartz| inp.s_aw.addr) (quartz| inp.cfg))
-    let allowRead  := $(axilFilterAllowExpr (quartz| inp.s_ar.addr) (quartz| inp.cfg))
-    let mAwAddr := if allowWrite then inp.s_aw.addr else inp.cfg.gutter
-    let mArAddr := if allowRead  then inp.s_ar.addr else inp.cfg.gutter
-    { m_aw      := { addr := mAwAddr, prot := inp.s_aw.prot, valid := inp.s_aw.valid },
-      m_w       := inp.s_w,
-      m_bready  := inp.s_bready,
-      m_ar      := { addr := mArAddr, prot := inp.s_ar.prot, valid := inp.s_ar.valid },
-      m_rready  := inp.s_rready,
-      s_awready := inp.m_awready,
-      s_wready  := inp.m_wready,
-      s_b       := inp.m_b,
-      s_arready := inp.m_arready,
-      s_r       := inp.m_r : AxilFilterOut })
+    let allowWrite := $(axilFilterAllowExpr (quartz| inp.s.aw.addr) (quartz| inp.cfg))
+    let allowRead  := $(axilFilterAllowExpr (quartz| inp.s.ar.addr) (quartz| inp.cfg))
+    let mAwAddr := if allowWrite then inp.s.aw.addr else inp.cfg.gutter
+    let mArAddr := if allowRead  then inp.s.ar.addr else inp.cfg.gutter
+    { m := { aw     := { addr := mAwAddr, prot := inp.s.aw.prot, valid := inp.s.aw.valid },
+             w      := inp.s.w,
+             bready := inp.s.bready,
+             ar     := { addr := mArAddr, prot := inp.s.ar.prot, valid := inp.s.ar.valid },
+             rready := inp.s.rready },
+      s := inp.m : AxilFilterOut })
 
 /-- Canonical Quartz combinational module for `axil_filter` (`RANGES = 4`, `0` FF). -/
 @[expose] def qAxilFilter : QCombModule AxilFilterIn.qtype AxilFilterOut.qtype :=

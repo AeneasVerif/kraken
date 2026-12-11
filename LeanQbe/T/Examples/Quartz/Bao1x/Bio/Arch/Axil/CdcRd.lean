@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.FastWf
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Types
 meta import LeanQbe.T.Examples.Quartz.Bao1x.Arch.FastWf
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
@@ -41,9 +42,6 @@ convention and `Cec.Netlist.AigLowerCore.evalFlopNext`:
 All external outputs (`s_axil_arready`, `s_axil_rdata`, `s_axil_rresp`, `s_axil_rvalid`,
 `m_axil_araddr`, `m_axil_arprot`, `m_axil_arvalid`, `m_axil_rready`) are pure Moore functions
 of the current state (`axilCdcRdMooreOut`).
-
-Note: local AXI-Lite channel structs (`AxilArCh`, `AxilRCh`) will be replaced by
-`Bio.Arch.Axil.Types` once sibling S6a's interface commit lands.
 -/
 
 set_option autoImplicit false
@@ -55,49 +53,26 @@ open LeanQbe.T.Examples.Quartz.Backend
 open LeanQbe.T.Examples.Quartz.Elab
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.FastWf
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Types
 
 public section
 
-/-! ## 1. Channel, Per-Domain I/O, and State Schemas (`quartz_struct!`) -/
-
--- Local AXI4-Lite AR channel (36 bits; temporary until S6a's `Bio.Arch.Axil.Types` merges).
-quartz_struct! AxilArCh where
-  addr  : BitVec 32
-  prot  : BitVec 3
-  valid : BitVec 1
-
--- Local AXI4-Lite R channel (35 bits; temporary until S6a's `Bio.Arch.Axil.Types` merges).
-quartz_struct! AxilRCh where
-  data  : BitVec 32
-  resp  : BitVec 2
-  valid : BitVec 1
+/-! ## 1. Per-Domain I/O and State Schemas (`quartz_struct!`) -/
 
 -- Independent two-clock tick enables for `axil_cdc_rd`.
 quartz_struct! AxilCdcRdTicks where
   tick_s_clk : BitVec 1
   tick_m_clk : BitVec 1
 
--- Slave-domain (`s_clk`) inputs to `axil_cdc_rd`.
+-- Slave-domain (`s_clk`) inputs to `axil_cdc_rd` (`s_rst` + `AxilRdReq`).
 quartz_struct! AxilCdcRdSIn where
-  s_rst    : BitVec 1
-  s_ar     : AxilArCh
-  s_rready : BitVec 1
+  s_rst : BitVec 1
+  s     : AxilRdReq
 
--- Slave-domain (`s_clk`) outputs from `axil_cdc_rd`.
-quartz_struct! AxilCdcRdSOut where
-  s_arready : BitVec 1
-  s_r       : AxilRCh
-
--- Master-domain (`m_clk`) inputs to `axil_cdc_rd`.
+-- Master-domain (`m_clk`) inputs to `axil_cdc_rd` (`m_rst` + `AxilRdRsp`).
 quartz_struct! AxilCdcRdMIn where
-  m_rst     : BitVec 1
-  m_arready : BitVec 1
-  m_r       : AxilRCh
-
--- Master-domain (`m_clk`) outputs from `axil_cdc_rd`.
-quartz_struct! AxilCdcRdMOut where
-  m_ar     : AxilArCh
-  m_rready : BitVec 1
+  m_rst : BitVec 1
+  m     : AxilRdRsp
 
 -- Combined input bundle for `qAxilCdcRd`.
 quartz_struct! AxilCdcRdIn where
@@ -106,10 +81,10 @@ quartz_struct! AxilCdcRdIn where
   s       : AxilCdcRdSIn
   m       : AxilCdcRdMIn
 
--- Combined output bundle for `qAxilCdcRd`.
+-- Combined output bundle for `qAxilCdcRd` (`s : AxilRdRsp`, `m : AxilRdReq`).
 quartz_struct! AxilCdcRdOut where
-  s : AxilCdcRdSOut
-  m : AxilCdcRdMOut
+  s : AxilRdRsp
+  m : AxilRdReq
 
 -- Slave-domain (`s_clk`, posedge) state: 80 FF (74 async-clear on `s_rst` + 6 no-reset sync).
 quartz_struct! AxilCdcRdSDomState where
@@ -155,8 +130,6 @@ theorem axilCdcRdMDomState_size : AxilCdcRdMDomState.qtype.size = 80 := rfl
 theorem axilCdcRdState_size : AxilCdcRdState.qtype.size = 160 := rfl
 
 theorem axilCdcRd_schemas_wf_noPadding :
-    AxilArCh.qtype.wf = true ∧ AxilArCh.qtype.hasNoPadding = true ∧
-    AxilRCh.qtype.wf = true ∧ AxilRCh.qtype.hasNoPadding = true ∧
     AxilCdcRdIn.qtype.wf = true ∧ AxilCdcRdIn.qtype.hasNoPadding = true ∧
     AxilCdcRdOut.qtype.wf = true ∧ AxilCdcRdOut.qtype.hasNoPadding = true ∧
     AxilCdcRdSDomState.qtype.wf = true ∧ AxilCdcRdSDomState.qtype.hasNoPadding = true ∧
@@ -182,14 +155,14 @@ theorem axilCdcRd_schemas_wf_noPadding :
     let st := $st
     let sd := st.sDom
     let md := st.mDom
-    { s := { s_arready := !sd.s_axil_arvalid_reg && !sd.s_axil_rvalid_reg,
-             s_r       := { data  := sd.s_axil_rdata_reg,
-                            resp  := sd.s_axil_rresp_reg,
-                            valid := sd.s_axil_rvalid_reg } },
-      m := { m_ar     := { addr  := md.m_axil_araddr_reg,
-                           prot  := md.m_axil_arprot_reg,
-                           valid := md.m_axil_arvalid_reg },
-             m_rready := !md.m_axil_rvalid_reg } })
+    { s := { arready := !sd.s_axil_arvalid_reg && !sd.s_axil_rvalid_reg,
+             r       := { data  := sd.s_axil_rdata_reg,
+                          resp  := sd.s_axil_rresp_reg,
+                          valid := sd.s_axil_rvalid_reg } },
+      m := { ar     := { addr  := md.m_axil_araddr_reg,
+                         prot  := md.m_axil_arprot_reg,
+                         valid := md.m_axil_arvalid_reg },
+             rready := !md.m_axil_rvalid_reg } })
 
 /-- Slave-domain (`s_clk`) next-state logic of `axil_cdc_rd` (80 FF).
 Async-clear `s_rst` overrides `tick_s_clk` on the 74 resettable flops; the 6 synchronizer flops
@@ -209,11 +182,11 @@ have no reset and capture whenever `tick_s_clk = 1`. -/
       $(selectSyncFlag (quartz| sd.m_clkmode_1)
         (quartz| sd.m_flag_sync_reg_2) (quartz| sd.m_flag_sync_reg_1) (quartz| md.m_flag_reg))
     -- Default assignments before `case (s_state_reg)`
-    let rvalid0 := sd.s_axil_rvalid_reg && !sIn.s_rready
+    let rvalid0 := sd.s_axil_rvalid_reg && !sIn.s.rready
     let arCanCap := !sd.s_axil_arvalid_reg && !sd.s_axil_rvalid_reg
-    let araddr0  := if arCanCap then sIn.s_ar.addr  else sd.s_axil_araddr_reg
-    let arprot0  := if arCanCap then sIn.s_ar.prot  else sd.s_axil_arprot_reg
-    let arvalid0 := if arCanCap then sIn.s_ar.valid else sd.s_axil_arvalid_reg
+    let araddr0  := if arCanCap then sIn.s.ar.addr  else sd.s_axil_araddr_reg
+    let arprot0  := if arCanCap then sIn.s.ar.prot  else sd.s_axil_arprot_reg
+    let arvalid0 := if arCanCap then sIn.s.ar.valid else sd.s_axil_arvalid_reg
     -- `case (s_state_reg)` overrides
     let isS0 := (sd.s_state_reg == 0#2) && sd.s_axil_arvalid_reg
     let isS1 := (sd.s_state_reg == 1#2) && mFlagTarget
@@ -235,10 +208,10 @@ have no reset and capture whenever `tick_s_clk = 1`. -/
     let sRresp'   := if sRst then 0#2   else if tickS then rrespNext   else sd.s_axil_rresp_reg
     let sRvalid'  := if sRst then false else if tickS then rvalidNext  else sd.s_axil_rvalid_reg
     -- 6 no-reset synchronizer flops (`always @(posedge s_clk)`)
-    let mSync1' := if tickS then md.m_flag_reg       else sd.m_flag_sync_reg_1
+    let mSync1' := if tickS then md.m_flag_reg        else sd.m_flag_sync_reg_1
     let mSync2' := if tickS then sd.m_flag_sync_reg_1 else sd.m_flag_sync_reg_2
-    let mMode0' := if tickS then clkmode             else sd.m_clkmode_0
-    let mMode1' := if tickS then sd.m_clkmode_0      else sd.m_clkmode_1
+    let mMode0' := if tickS then clkmode              else sd.m_clkmode_0
+    let mMode1' := if tickS then sd.m_clkmode_0       else sd.m_clkmode_1
     { s_state_reg        := sState',
       s_flag_reg         := sFlag',
       s_axil_araddr_reg  := sAraddr',
@@ -270,11 +243,11 @@ flops have no reset and capture whenever `tick_m_clk = 1`. -/
       $(selectSyncFlag (quartz| md.s_clkmode_1)
         (quartz| md.s_flag_sync_reg_2) (quartz| md.s_flag_sync_reg_1) (quartz| sd.s_flag_reg))
     -- Default assignments before `case (m_state_reg)`
-    let arvalid0 := md.m_axil_arvalid_reg && !mIn.m_arready
+    let arvalid0 := md.m_axil_arvalid_reg && !mIn.m.arready
     let rCanCap  := !md.m_axil_rvalid_reg
-    let rdata0   := if rCanCap then mIn.m_r.data  else md.m_axil_rdata_reg
-    let rresp0   := if rCanCap then mIn.m_r.resp  else md.m_axil_rresp_reg
-    let rvalid0  := if rCanCap then mIn.m_r.valid else md.m_axil_rvalid_reg
+    let rdata0   := if rCanCap then mIn.m.r.data  else md.m_axil_rdata_reg
+    let rresp0   := if rCanCap then mIn.m.r.resp  else md.m_axil_rresp_reg
+    let rvalid0  := if rCanCap then mIn.m.r.valid else md.m_axil_rvalid_reg
     -- `case (m_state_reg)` overrides
     let isM0 := (md.m_state_reg == 0#2) && sFlagTarget
     let isM1 := (md.m_state_reg == 1#2) && md.m_axil_rvalid_reg
