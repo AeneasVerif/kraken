@@ -539,6 +539,12 @@ handle without calling `incValSpec`/`copyValSpec`. -/
 def rcObjRefArgPred (vs : Tup Val [i64]) (p : BitVec 64) : Mem 64 → Prop :=
   pureSep (vs.1 = p)
 
+/-- Read-only handle value projection from `rcObjRefArgPred` (without exposing `pureSep` or
+allowing duplication via `IsPureVal`). -/
+theorem rcObjRefArgPred_eq {vs : Tup Val [i64]} {p : BitVec 64} {F : Mem 64 → Prop} {m : Mem 64}
+    (h : (rcObjRefArgPred vs p ⋆ F) m) : vs.1 = p :=
+  (sep_pure_l.mp h).1
+
 end
 
 @[expose] public section
@@ -566,6 +572,7 @@ def RcOwnedRep.incValSpec {α ρ : Type} (O : RcOwnedRep α ρ) :
   fun vs m Q _ =>
     ∃ (r : ρ) (a : α) (R_fr : Mem 64 → Prop),
       O.wf r a ∧
+      (∀ r', O.shareRel r a r' → O.wf r' a) ∧
       (O.res r ⋆ O.rep.argPred vs a ⋆ R_fr) m ∧
       ∀ r' m', O.shareRel r a r' → O.wf r' a →
         (O.res r' ⋆ O.rep.argPred vs a ⋆ R_fr) m' → Q () m'
@@ -583,6 +590,7 @@ def RcOwnedRep.copyValSpec {α ρ : Type} (O : RcOwnedRep α ρ) :
   fun vs m Q _ =>
     ∃ (r : ρ) (a : α) (R_fr : Mem 64 → Prop),
       O.wf r a ∧
+      (∀ r', O.shareRel r a r' → O.wf r' a) ∧
       (O.res r ⋆ O.rep.argPred vs a ⋆ R_fr) m ∧
       ∀ vs' r' m', O.shareRel r a r' → O.wf r' a →
         (O.res r' ⋆ O.rep.argPred vs a ⋆ O.rep.argPred vs' a ⋆ R_fr) m' → Q vs' m'
