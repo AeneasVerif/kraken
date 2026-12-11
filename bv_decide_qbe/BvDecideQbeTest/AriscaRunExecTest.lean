@@ -6,10 +6,8 @@ module
 
 public import BvDecideQbe
 public import BvDecideQbe.AriscaRunExec
-public import BvDecideQbe.AriscaFFI
 public import BvDecideQbeTest.TestCommon
 public meta import BvDecideQbe.AriscaRunExec
-public meta import BvDecideQbe.AriscaFFI
 public meta import BvDecideQbeTest.TestCommon
 
 /-!
@@ -42,7 +40,6 @@ namespace BvDecideQbeTest.AriscaRunExecTest
 open Lean
 open Lean.Meta
 open BvDecideQbe
-open BvDecideQbe.AriscaFFI
 open BvDecideQbe.AriscaRunExec
 open BvDecideQbeTest.TestCommon
 

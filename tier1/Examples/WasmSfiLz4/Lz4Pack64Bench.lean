@@ -6,7 +6,6 @@ module
 
 import LeanQbe.T.Examples.WasmShowcase.HostWrapper
 import LeanQbe.T.Examples.WasmShowcase.Proofs
-import LeanQbe.T.FastInterp.SlotAllocLemmas
 
 /-!
 # Verified FastInterp `Pack64` Benchmark & Differential Oracle (`lz4_pack64_bench`)
@@ -151,21 +150,14 @@ public def main (args : List String) : IO Unit := do
   | .error e => throw <| IO.userError s!"compile error: {reprStr e}"
   | .ok _ =>
     let tc1 ← IO.monoNanosNow
-    let V0 := lz4Fi_verified6 hc
-    let ts0 ← IO.monoNanosNow
-    let Vs := V0.slotAlloc
-    let ts1 ← IO.monoNanosNow
-    let tf0 ← IO.monoNanosNow
-    let V := Vs.fuse
-    let tf1 ← IO.monoNanosNow
+    let V := lz4Fi_verified6 hc
     let tp0 ← IO.monoNanosNow
     let pp := V.pack64
     let chk := checkPacked V.P pp
     let tp1 ← IO.monoNanosNow
     unless chk do throw <| IO.userError "checkPacked failed"
     IO.println
-      (s!"build compile_ms={msSince tc0 tc1} slot_ms={msSince ts0 ts1} " ++
-       s!"fuse_ms={msSince tf0 tf1} pack_ms={msSince tp0 tp1} iters={iters}")
+      (s!"build compile_ms={msSince tc0 tc1} pack_ms={msSince tp0 tp1} iters={iters}")
     let hPreEq : V.Pre = fun _ _ _ => True := rfl
     let fuel : UInt64 := 100000000
     let json64 := fillJson64k 65536

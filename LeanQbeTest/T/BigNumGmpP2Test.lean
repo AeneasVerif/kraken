@@ -14,17 +14,13 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.Mul4x4
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.MulLoops
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.MulSqr
 import LeanQbe.T.FlatInterp
-import LeanQbe.T.FastInterp.Compile
-import LeanQbe.T.FastInterp.SlotAlloc
-import LeanQbe.T.FastInterp.Fuse
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.Examples.FastInterp.BigNumFiPrepass
 meta import LeanQbe.T.LeanLCNF.LcnfC0Rt
 meta import LeanQbe.T.LeanLCNF.LcnfC0BigNum
 meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 meta import LeanQbe.T.FlatInterp
-meta import LeanQbe.T.FastInterp.Compile
-meta import LeanQbe.T.FastInterp.SlotAlloc
-meta import LeanQbe.T.FastInterp.Fuse
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.Examples.FastInterp.BigNumFiPrepass
 
 /-!

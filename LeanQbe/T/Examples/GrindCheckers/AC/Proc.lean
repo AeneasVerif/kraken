@@ -12,7 +12,6 @@ public import LeanQbe.T.Native.InterpCodec
 public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.Native.Std3Guard
 public import LeanQbe.T.FastInterp.Entry
-public import LeanQbe.T.FastInterp.SlotAllocLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
@@ -151,7 +150,7 @@ public theorem ac_spec6At : Spec6At acEnv ac_module ac_check_bytes AcFiPre AcFiP
 /-- Slot-allocated and superinstruction-fused `Verified6` bundle for `ac_module` (`<= std3`). -/
 @[expose] public def acVerified6 {P : Prog}
     (hc : FastInterp.compile ac_module = .ok P) : Verified6 :=
-  (acVerified6Raw hc).slotAlloc.fuse
+  acVerified6Raw hc
 
 /-- Word-level certificate extracted from `runFastInterpPackedRc (acVerified6 hc) ... = 1`. -/
 public theorem ac_fastinterp_rc_valid {P : Prog}

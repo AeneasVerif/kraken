@@ -6,17 +6,15 @@ module
 
 public import LeanQbe.T.FastInterp.Instr
 public import LeanQbe.T.FastInterp.Descr
-public import LeanQbe.T.FastInterp.Compile
+public import LeanQbe.T.FastInterp.RB64
 public import LeanQbe.T.FastInterp.Mem
 public import LeanQbe.T.FastInterp.Frame
 public import LeanQbe.T.FastInterp.VM
 public import LeanQbe.T.FastInterp.MemLemmas
-public import LeanQbe.T.FastInterp.Fuse
 public import LeanQbe.T.FastInterp.VMLemmas
 public import LeanQbe.T.FastInterp.ProgClosed
 import LeanQbe.T.FastInterp.LayoutLemmas
 import LeanQbe.T.FastInterp.FrameLemmas
-import LeanQbe.T.FastInterp.FuseLemmas
 import LeanQbe.T.Logic.MemLemmas
 meta import LeanQbeTest.T.Common.AxiomAudit
 import LeanQbe.T.Native.Std3Guard
@@ -508,51 +506,20 @@ public theorem halts_of_runBs (P : Prog) (entry : String) (idx : Nat) (fn : FnIn
   rw [hfn]
   exact runBs_sound P fuel _ hdone
 
-public theorem halts_fused_of_avm_done (P : Prog) (entry : String) (idx : Nat) (fn : FnInfo)
-    (args : List UInt64) (m : Mem 64) (mem : ByteArray) (fuel : Nat)
-    (hwf : P.wf = true) (hclosed : P.closed = true)
-    (hfind : P.findFn entry = some idx) (hfn : P.fns[idx]? = some fn)
-    (hargs : args.length ≤ fn.arity.toNat)
-    (hmem : mem.size < USize.size) (href : MemRefines mem m)
-    (hdone : (match AVM.run P fuel (AVM.init P entry args m) with
-      | .done _ _ => true | _ => false) = true) :
-    VM.SafeHalts (fuse P) (initVMState ((fuse P).fns[idx]?.getD default) args mem) := by
-  have ⟨hfind', hfn', har', _, _⟩ := fuse_fn_spec P entry hfind hfn
-  cases hrun : AVM.run P fuel (AVM.init P entry args m) with
-  | done _ _ =>
-    obtain ⟨n', hrun'⟩ := fuse_sound hwf hrun
-    have hwf' := fuse_wf P hwf
-    have hcl' := fuse_closed P hclosed
-    exact (vm_refines hwf' (stateRel_of_init hwf' hcl' hfind' hfn' (har' ▸ hargs) hmem href)
-      hrun').elim fun hs _ => hs
-  | trap => simp [hrun] at hdone
-  | outOfFuel => simp [hrun] at hdone
-
-public theorem halts_fused_of_runBs (P : Prog) (entry : String) (idx : Nat) (fn : FnInfo)
-    (args : List UInt64) (bs : List UInt8) (mem : ByteArray) (fuel : Nat)
-    (hwf : P.wf = true) (hclosed : P.closed = true)
-    (hfind : P.findFn entry = some idx) (hfn : P.fns[idx]? = some fn)
-    (hargs : args.length ≤ fn.arity.toNat)
-    (hmem : mem.size < USize.size) (href : MemRefines mem (bs.At 0#64))
-    (hdone : runBs P fuel
-      ⟨fn.entry.toNat, AVM.initFrame fn.numSlots.toNat args, fn.retCount.toNat, bs, []⟩ =
-      true) :
-    VM.SafeHalts (fuse P) (initVMState ((fuse P).fns[idx]?.getD default) args mem) := by
-  refine halts_fused_of_avm_done P entry idx fn args (bs.At 0#64) mem fuel hwf hclosed
-    hfind hfn hargs hmem href ?_
-  rw [AVM.init, hfind]
-  dsimp only
-  rw [hfn]
-  exact runBs_sound P fuel _ hdone
-
 @[expose] public def runSafeWith (P : Prog) (fn : FnInfo) (args : List UInt64) (mem : ByteArray)
     (hs : VM.SafeHalts P (initVMState fn args mem)) : List UInt64 × ByteArray :=
   let s := initVMState fn args mem
   VM.runSafe P s.pc s.lo s.hi s.mem s.stk s.retCount hs
 
 @[expose] public def progOf (M : Module) : Prog :=
-  match compile M with
-  | .ok P => P
+  match QbeToRB64.compileModule M with
+  | .ok R =>
+    { code := (R.code.toList.map RB64.Instr.toFI).toArray
+      fns := R.fns
+      fnNames := R.fnNames
+      callTables := R.callTables
+      fnStackBytes := R.fnStackBytes
+      spInit := R.spInit }
   | .error _ => default
 
 @[expose] public def entryFnAt (P : Prog) (idx : Nat) : FnInfo :=
@@ -565,6 +532,6 @@ public theorem halts_fused_of_runBs (P : Prog) (entry : String) (idx : Nat) (fn 
   ``sep_split_At0, ``loadInt_At0, ``storeInt_At0, ``memLoadBs_eq, ``memStoreBs_eq,
   ``state_eq_of_beqEmpty, ``dstepBs_next, ``dstepBs_done, ``halts_of_avm_done,
   ``memRefines_empty, ``initMemRaw_lt_usize, ``initMemRaw_refines_bs, ``runBs_of_check,
-  ``runBs_sound, ``halts_of_runBs, ``halts_fused_of_avm_done, ``halts_fused_of_runBs]
+  ``runBs_sound, ``halts_of_runBs]
 
 end LeanQbeTest.T.FastInterp.BsHarness

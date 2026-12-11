@@ -14,8 +14,7 @@ import LeanQbe.T.Examples.GrindCheckers.CC.Proc
 import LeanQbe.T.Frontend.C0.Cpp.Elab
 import LeanQbe.T.PrintC
 import LeanQbe.T.FlatInterp
-import LeanQbe.T.FastInterp.Compile
-import LeanQbe.T.FastInterp.Fuse
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.FastInterp.Mem
 import LeanQbeTest.T.Common.StrUtil
@@ -30,8 +29,7 @@ meta import LeanQbe.T.Examples.GrindCheckers.CC.Proc
 meta import LeanQbe.T.Frontend.C0.Cpp.Elab
 meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.FlatInterp
-meta import LeanQbe.T.FastInterp.Compile
-meta import LeanQbe.T.FastInterp.Fuse
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
 meta import LeanQbeTest.T.Common.AxiomAudit
@@ -699,10 +697,9 @@ private def runScen4Flat (fn : Sym) (arenaCap outCap : Nat) :
 
 private def runScen4Fast (fused : Bool) (fn : Sym) (arenaCap outCap : Nat) :
     IO (UInt64 × ByteArray) := do
-  let prog0 ← match FastInterp.compile testSuiteModule with
+  let prog ← match FastInterp.RB64.compileModuleOpt testSuiteModule fused fused true with
     | .ok p => pure p
     | .error e => throw (IO.userError s!"FastInterp.compile testSuiteModule: {repr e}")
-  let prog := if fused then FastInterp.fuse prog0 else prog0
   let outBase := arenaCap + 64
   let m0 : Mem 64 := (List.replicate (outBase + outCap + 64) (0 : UInt8)).At 0#64
   let initSt := FastInterp.AVM.init prog fn
@@ -729,7 +726,7 @@ private def runScen23Both (fn : Sym) (arenaCap : Nat) (extraArg? : Option UInt32
     | .ok p => pure p
     | .error e => throw (IO.userError s!"FastInterp.compile: {repr e}")
   for fused in [false, true] do
-    let prog := if fused then FastInterp.fuse prog0 else prog0
+    let prog := prog0
     let argsList := match extraArg? with
       | none => [0, arenaCap.toUInt64]
       | some mode => [0, arenaCap.toUInt64, mode.toUInt64]

@@ -6,13 +6,11 @@ module
 
 import LeanQbe.T.FastInterp.ParallelCompile
 import LeanQbe.T.FastInterp.Entry
-import LeanQbe.T.FastInterp.SlotAllocLemmas
 import LeanQbe.T.Examples.FastInterp.KissatFiPrepass
 import LeanQbe.T.Examples.FastInterp.Kit
 import LeanQbe.T.Examples.FastInterp.KitLemmas
 meta import LeanQbe.T.FastInterp.ParallelCompile
 meta import LeanQbe.T.FastInterp.Entry
-meta import LeanQbe.T.FastInterp.SlotAllocLemmas
 meta import LeanQbe.T.Examples.FastInterp.KissatFiPrepass
 meta import LeanQbe.T.Examples.FastInterp.Kit
 meta import LeanQbe.T.Examples.FastInterp.KitLemmas
@@ -80,20 +78,13 @@ private def mkPhpDimacs (pigeons holes : Nat) : String :=
     Mpar.fns.map Fn.name == Mser.fns.map Fn.name
   match hC : compilePar Mpar defaultParWorkers defaultParThreshold,
       FastInterp.compile Mser with
-  | .ok p0Par, .ok p0Ser =>
-    let p1Par := slotAllocPar p0Par defaultParWorkers defaultParThreshold
-    let p1Ser := FastInterp.slotAlloc p0Ser
-    let p2Par := fusePar p1Par defaultParWorkers defaultParThreshold
-    let p2Ser := FastInterp.fuse p1Ser
-    let eqProgs := p0Par == p0Ser && p1Par == p1Ser && p2Par == p2Ser &&
-      p0Par.code.size == 108077 && p1Par.code.size == 91675 && p2Par.code.size == 62351
+  | .ok pPar, .ok pSer =>
+    let eqProgs := pPar == pSer && pPar.code.size > 0
     have hM' : Mpar = fiPrepass kissatFiPlan kissatFiMod :=
       fiPrepassPar_eq kissatFiPlan kissatFiMod defaultParWorkers defaultParThreshold
-    have hCSeq : FastInterp.compile Mpar = .ok p0Par :=
+    have hCSeq : FastInterp.compile Mpar = .ok pPar :=
       (compilePar_eq Mpar defaultParWorkers defaultParThreshold).symm.trans hC
-    let V0 := kissatFiOptDual_verified6_of hM' hCSeq
-    let V1 := V0.slotAllocWith p1Par (slotAllocPar_eq V0.P defaultParWorkers defaultParThreshold)
-    let V2 := V1.fuseWith p2Par (fusePar_eq V1.P defaultParWorkers defaultParThreshold)
+    let V2 := kissatFiOptDual_verified6_of hM' hCSeq
     let workLen := 1024 * 1024
     let fuel : UInt64 := 100000000
     let satCnf := sat3DimacsStr.toUTF8

@@ -384,4 +384,33 @@ theorem resolveCallTables_getElem? {fnTable : List FnEntry} {ctTable : List Call
     rw [List.getElem?_toArray, List.getElem?_map, htgt]
     simp only [Option.map_some, hlu]
 
+/-! ## `tflatFiSupported` → `noStackAlloc` -/
+
+mutual
+theorem tflat_noStackAlloc_of_fiSupported {sigs : List SigEntry} {rs : List Ty} :
+    (tf : TFlat rs) → tflatFiSupported sigs tf = true → tf.noStackAlloc = true
+  | .let_ _ k, h | .load _ _ k, h | .store _ _ k, h | .call _ _ _ k _, h
+  | .callTable _ _ _ _ k, h => by
+    simp only [tflatFiSupported, Bool.and_eq_true] at h
+    exact tflat_noStackAlloc_of_fiSupported k h.2
+  | .stackalloc _ _ _ _ _, h => by cases h
+  | .jnz _ t e, h => by
+    simp only [tflatFiSupported, TFlat.noStackAlloc, Bool.and_eq_true] at h ⊢
+    exact ⟨tflat_noStackAlloc_of_fiSupported t h.1, tflat_noStackAlloc_of_fiSupported e h.2⟩
+  | .jump _ _, _ | .ret _, _ | .exit _ _, _ | .hlt, _ => rfl
+  | .group bodies k, h => by
+    simp only [tflatFiSupported, TFlat.noStackAlloc, Bool.and_eq_true] at h ⊢
+    exact ⟨tblocks_noStackAlloc_of_fiSupported bodies h.1,
+      tflat_noStackAlloc_of_fiSupported k h.2⟩
+
+theorem tblocks_noStackAlloc_of_fiSupported {sigs : List SigEntry} {rs : List Ty} :
+    {sig : List (List Ty)} → (bs : TBlocks rs sig) →
+    tblocksFiSupported sigs bs = true → bs.noStackAlloc = true
+  | _, .nil, _ => rfl
+  | _, .cons b bs, h => by
+    simp only [tblocksFiSupported, TBlocks.noStackAlloc, Bool.and_eq_true] at h ⊢
+    exact ⟨tflat_noStackAlloc_of_fiSupported b h.1,
+      tblocks_noStackAlloc_of_fiSupported bs h.2⟩
+end
+
 end LeanQbe.T.FastInterp

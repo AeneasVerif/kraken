@@ -199,8 +199,7 @@ lean_lib BvDecideQbeAriscaRunExec where
     `BvDecideQbe.CecInterp,
     Glob.submodules `BvDecideQbe.CecInterp,
     `BvDecideQbe.CecFFI,
-    `BvDecideQbe.AriscaRunExec,
-    `BvDecideQbe.AriscaFFI
+    `BvDecideQbe.AriscaRunExec
   ]
 
 lean_lib BvDecideQbeTest where

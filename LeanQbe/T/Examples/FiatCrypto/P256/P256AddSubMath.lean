@@ -51,8 +51,17 @@ def p256R2Limbs : List Nat :=
 def p256RInvLimbs : List Nat :=
   [0x0000000300000000, 0x00000001fffffffe, 0xfffffffd00000002, 0xfffffffe00000003]
 
+/-- Montgomery radix `R = 2^256`. -/
+def p256R : Nat := 2 ^ 256
+
 /-- Exact modular inverse of `2^256` modulo `p256`. -/
 def p256RInv : Nat := evalSat p256RInvLimbs
+
+/-- Canonical Montgomery multiplication `(a * b * R⁻¹) mod p256`. -/
+def p256MontMul (a b : Nat) : Nat := (a * b * p256RInv) % p256
+
+/-- Canonical Montgomery squaring `(a * a * R⁻¹) mod p256`. -/
+def p256MontSqr (a : Nat) : Nat := (a * a * p256RInv) % p256
 
 /-- `5 -> 4`-limb constant-time conditional subtraction of `p256` (matching `condSubP256K`). -/
 def p256CondSub5 (u : List Nat) : List Nat :=
@@ -146,6 +155,7 @@ theorem p256_pos : 0 < p256 := by decide
 theorem p256_lt_pow256 : p256 < 2 ^ 256 := by decide
 theorem pow256_lt_two_p256 : 2 ^ 256 < 2 * p256 := by decide
 theorem p256_mul_rInv_mod : (2 ^ 256 * p256RInv) % p256 = 1 := by decide
+theorem p256R_mul_RInv_mod : (p256R * p256RInv) % p256 = 1 := p256_mul_rInv_mod
 theorem p256RInv_lt_p256 : p256RInv < p256 := by decide
 
 theorem limbs64_p256Limbs : Limbs64 4 p256Limbs := by

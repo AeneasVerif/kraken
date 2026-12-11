@@ -345,32 +345,29 @@ private theorem mockTag_runFastInterp_eq {P : Prog} (hc : FastInterp.compile moc
   | .error _ => false
   | .ok _ =>
     let V := Verified6.ofSpec mockTagMod_ok rfl List.mem_cons_self mockTag_spec6At hc
-    let Vf := V.fuse
     let bs1 := toBA [10, 20, 30]
     let bs2 := toBA [40, 50]
     if hFit : bs1.size + bs2.size + 10 < USize.size then
       let res := runFastInterp V bs1 bs2 10 (show 8 ≤ 10 by decide) hFit
-      let resF := runFastInterp Vf bs1 bs2 10 (show 8 ≤ 10 by decide) hFit
+      let resP := runFastInterpPacked V V.pack64 bs1 bs2 10 (show 8 ≤ 10 by decide) hFit
       res.1 == 5 && res.2.toList == [171, 0, 0, 0, 0, 0, 0, 0, 0, 0] &&
-      resF.1 == res.1 && resF.2.toList == res.2.toList
+      resP.1 == res.1 && resP.2.toList == res.2.toList
     else false
 
-/-! ## 4b. Live `Verified6.fuse` Execution Across Solvers -/
+/-! ## 4b. Live `Pack64` Execution Across Solvers -/
 
 #guard
   match hc : FastInterp.compile lratBytesModule with
   | .error _ => false
   | .ok _ =>
-    let V0 := lratBytes_verified6 hc
-    let Vf := V0.fuse
+    let Vf := lratBytes_verified6 hc
     let cnf := toBA nvDimacsBytes
     let prfOk := toBA nvLratAcceptBytes
     let prfBad := toBA nvLratRejectBytes
     if hOk : cnf.size + prfOk.size + 512 < USize.size then
       if hBad : cnf.size + prfBad.size + 512 < USize.size then
-        Vf.P.code.size < V0.P.code.size &&
-        runFastInterpRc Vf cnf prfOk 512 trivial hOk == 1 &&
-        runFastInterpRc Vf cnf prfBad 512 trivial hBad == 0
+        runFastInterpPackedRc Vf Vf.pack64 cnf prfOk 512 trivial hOk == 1 &&
+        runFastInterpPackedRc Vf Vf.pack64 cnf prfBad 512 trivial hBad == 0
       else false
     else false
 
@@ -378,17 +375,15 @@ private theorem mockTag_runFastInterp_eq {P : Prog} (hc : FastInterp.compile moc
   match hc : FastInterp.compile collatzFiMod with
   | .error _ => false
   | .ok _ =>
-    let V0 := Verified6.ofSpec collatzFiMod_ok rfl
+    let Vf := Verified6.ofSpec collatzFiMod_ok rfl
       (entry_mem_linkEntry collatzMod collatzFiFn collatzFiExtern) collatzFi_spec6At hc
-    let Vf := V0.fuse
     let z27 := toBA (List.replicate 27 0)
     let z200 := toBA (List.replicate 200 0)
     let z50 := toBA (List.replicate 50 0)
     if h2 : z27.size + z200.size + 0 < USize.size then
       if h3 : z27.size + z50.size + 0 < USize.size then
-        Vf.P.code.size < V0.P.code.size &&
-        runFastInterpRc Vf z27 z200 0 trivial h2 == 1 &&
-        runFastInterpRc Vf z27 z50 0 trivial h3 == 0
+        runFastInterpPackedRc Vf Vf.pack64 z27 z200 0 trivial h2 == 1 &&
+        runFastInterpPackedRc Vf Vf.pack64 z27 z50 0 trivial h3 == 0
       else false
     else false
 
@@ -479,7 +474,7 @@ private theorem multiLen4_spec4At :
   match hc : FastInterp.compile multiEntryMod with
   | .error _ => false
   | .ok _ =>
-    let VM := (VerifiedMod.ofCompile hc).fuse
+    let VM := VerifiedMod.ofCompile hc
     let pp := VM.pack64
     let Vcol := VM.entry multiEntryMod_ok rfl List.mem_cons_self multiCollatz_specAt
     let Vlen4 := VM.entry multiEntryMod_ok rfl
@@ -506,17 +501,16 @@ private theorem multiLen4_spec4At :
   ``LeanQbe.T.FastInterp.VM.stepSafe_mem_size, ``LeanQbe.T.FastInterp.Spec6At.ofAllAddrs,
   ``LeanQbe.T.FastInterp.compile_closed, ``LeanQbe.T.FastInterp.runSafe_irrel,
   ``LeanQbe.T.FastInterp.runSafe_mem_size, ``LeanQbe.T.FastInterp.VerifiedProg.ofSpec,
-  ``LeanQbe.T.FastInterp.VerifiedProg.fuse, ``LeanQbe.T.FastInterp.verifiedProg_halts,
+  ``LeanQbe.T.FastInterp.verifiedProg_halts,
   ``LeanQbe.T.FastInterp.verifiedProg_sound, ``LeanQbe.T.FastInterp.ofSpec_halts,
   ``LeanQbe.T.FastInterp.ofSpec_sound, ``LeanQbe.T.FastInterp.ofSpec_findFn,
-  ``LeanQbe.T.FastInterp.ofSpec_entryInfo, ``LeanQbe.T.FastInterp.fuse_findFn,
-  ``LeanQbe.T.FastInterp.fuse_entryInfo, ``LeanQbe.T.FastInterp.fuseWith_entryInfo,
+  ``LeanQbe.T.FastInterp.ofSpec_entryInfo,
   ``LeanQbe.T.FastInterp.runFastInterpWith_sound, ``LeanQbe.T.FastInterp.runFastInterpRc_post,
   ``LeanQbe.T.FastInterp.runFastInterp_post, ``LeanQbe.T.FastInterp.runFastInterp_eq_expected,
   ``LeanQbe.T.FastInterp.byteArray_refines_at0, ``LeanQbe.T.FastInterp.Spec4At.toSpecAt,
   ``LeanQbe.T.FastInterp.Spec6At.toSpecAt, ``LeanQbe.T.FastInterp.VerifiedModProp.ofCompile,
-  ``LeanQbe.T.FastInterp.VerifiedModProp.fuse, ``LeanQbe.T.FastInterp.VerifiedMod.progAt,
-  ``LeanQbe.T.FastInterp.VerifiedProgAt.fuse, ``LeanQbe.T.FastInterp.verifiedProgAt_halts,
+  ``LeanQbe.T.FastInterp.VerifiedMod.progAt,
+  ``LeanQbe.T.FastInterp.verifiedProgAt_halts,
   ``LeanQbe.T.FastInterp.verifiedProgAt_sound, ``LeanQbe.T.FastInterp.runVerifiedWith_sound,
   ``LeanQbe.T.FastInterp.runVerifiedRc_post, ``LeanQbe.T.FastInterp.runVerifiedPackedWith_eq,
   ``LeanQbe.T.FastInterp.runVerifiedPackedWith_sound,

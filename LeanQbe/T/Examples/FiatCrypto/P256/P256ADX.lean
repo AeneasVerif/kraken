@@ -31,7 +31,7 @@ open LeanQbe.T.Examples.FiatCrypto.Sat
 
 @[expose] public section
 
-export P256AddSubMath (p256)
+export P256AddSubMath (p256 p256R p256RInv p256MontMul p256MontSqr)
 
 /-- Top 64-bit limb of `p256`: `p3 = 2^64 - 2^32 + 1 = 0xffffffff00000001`. -/
 def p3 : Nat := 0xffffffff00000001
@@ -41,16 +41,6 @@ def p256_0 : BitVec 64 := 0xffffffffffffffff#64
 def p256_1 : BitVec 64 := 0x00000000ffffffff#64
 def p256_2 : BitVec 64 := 0x0000000000000000#64
 def p256_3 : BitVec 64 := 0xffffffff00000001#64
-
-/-- Montgomery radix `R = 2^256` and exact modular inverse `R⁻¹ mod p256`. -/
-def p256R : Nat := 2 ^ 256
-def p256RInv : Nat := 0xfffffffe00000003fffffffd0000000200000001fffffffe0000000300000000
-
-/-- Canonical Montgomery multiplication `(a * b * R⁻¹) mod p256`. -/
-def p256MontMul (a b : Nat) : Nat := (a * b * p256RInv) % p256
-
-/-- Canonical Montgomery squaring `(a * a * R⁻¹) mod p256`. -/
-def p256MontSqr (a : Nat) : Nat := (a * a * p256RInv) % p256
 
 /-- Positional evaluation of 64-bit `Nat` limbs (`WS.eval WS.bound64`). -/
 abbrev eval (xs : List Nat) : Nat := WS.eval WS.bound64 xs
@@ -105,10 +95,8 @@ end
 
 public section
 
-theorem p256_pos : 0 < p256 := by decide
-theorem p256_lt_pow256 : p256 < 2 ^ 256 := by decide
+export P256AddSubMath (p256_pos p256_lt_pow256 p256R_mul_RInv_mod)
 theorem p256_lt_sqr_bound : p256 < 2 ^ 256 - 2 ^ 223 := by decide
-theorem p256R_mul_RInv_mod : (p256R * p256RInv) % p256 = 1 := by decide
 
 theorem encode_p256_eq :
     WS.encode WS.bound64 4 p256 =

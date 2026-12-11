@@ -7,6 +7,8 @@ import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 public import LeanQbe.T.Examples.FiatCrypto.Curve25519.Fe51Native
 public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.MainCertSegApi
+public import LeanQbe.T.Examples.FiatCrypto.Kit.NativeCertKit
+meta import LeanQbe.T.Examples.FiatCrypto.Kit.NativeCertKit
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.MainCertSegElab
 meta import Lean
@@ -37,6 +39,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Arm64.Examples.FiatCrypto.NativeFe51
 
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Examples.FiatCrypto.Curve25519
+open LeanQbe.T.Examples.FiatCrypto.Kit.NativeCertKit
 open LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.ImageCheck
 open LeanQbe.T.Arm64.Native
 
@@ -56,22 +59,10 @@ linked_seg_cert! fe51FlatCert
   armTarget armLayout armLegalTarget armLabelClean fe51FlatMod
   (hints := live) (chunkSize := 1)
 
-/-- Transport a `LinkedCert` across `mod₁.fns = mod₂.fns` without unfolding either module,
-preserving `chunks` (and hence `code`) definitionally. -/
-@[expose] noncomputable def castFe51Cert {T : Target} {L : TargetLayout T} {lt : LegalTarget}
-    {hcl : Rega.LabelClean T.toIsa} {mod₁ mod₂ : Module} {nX maxBound : Nat}
-    (c : LinkedCert T L lt hcl mod₁ [] [] nX maxBound) (h : mod₁.fns = mod₂.fns) :
-    LinkedCert T L lt hcl mod₂ [] [] nX maxBound :=
-  { chunks := c.chunks
-    linkCheck := c.linkCheck
-    fns_eq := h.symm.trans c.fns_eq
-    supportsAll := fun f hf => c.supportsAll f (h.symm ▸ hf)
-    maxBound_le := c.maxBound_le }
-
 /-- Linked AArch64 compiler certificate transported to `fe51Unit.mod` with definitionally
 identical machine code (`fe51Cert.code = fe51FlatCert.code`). -/
 @[expose] noncomputable def fe51Cert :=
-  castFe51Cert (mod₂ := fe51Unit.mod) fe51FlatCert fe51FlatMod_fns_eq
+  castLinkedCert (mod₂ := fe51Unit.mod) fe51FlatCert fe51FlatMod_fns_eq
 
 open LeanQbe.T.Arm64.AsmV2.ImageCheck in
 arm64_image_check fe51Img := fe51Cert.code

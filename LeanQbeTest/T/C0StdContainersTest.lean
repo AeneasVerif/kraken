@@ -26,12 +26,12 @@ meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbeTest.T.Common.AxiomAudit
 import LeanQbe.T.Legal
-import LeanQbe.T.FastInterp.Compile
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.Std.Containers.Proofs.Cert
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Legal
-meta import LeanQbe.T.FastInterp.Compile
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.Std.Containers.Proofs.Cert
 meta import LeanQbe.T.Native.Std3Guard
