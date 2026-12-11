@@ -293,6 +293,29 @@ def encode32 (x : Xlen) (ins : Instr) : Option (BitVec 32) :=
   | .FENCE_I         => some 0x0000100f#32
   | .ECALL           => some 0x00000073#32
   | .EBREAK          => some 0x00100073#32
+  -- A extension (32-bit word atomics, aq=0, rl=0)
+  | .LR_W rd rs1 => some (encR (0b00010#5 ++ 0#2) 0#5 rs1.toBitVec5 2#3 rd.toBitVec5 opAmo)
+  | .SC_W rd rs1 rs2 => some (encR (0b00011#5 ++ 0#2) rs2.toBitVec5 rs1.toBitVec5 2#3 rd.toBitVec5 opAmo)
+  | .AMO_W amo rd rs1 rs2 =>
+    let f5 : BitVec 5 := match amo with
+      | .swap => 0b00001#5 | .add => 0b00000#5 | .xor => 0b00100#5
+      | .and  => 0b01100#5 | .or  => 0b01000#5 | .min => 0b10000#5
+      | .max  => 0b10100#5 | .minu => 0b11000#5 | .maxu => 0b11100#5
+    some (encR (f5 ++ 0#2) rs2.toBitVec5 rs1.toBitVec5 2#3 rd.toBitVec5 opAmo)
+  -- Zicsr extension
+  | .CSRRW rd rs1 csr => some (encI csr rs1.toBitVec5 1#3 rd.toBitVec5 opSystem)
+  | .CSRRS rd rs1 csr => some (encI csr rs1.toBitVec5 2#3 rd.toBitVec5 opSystem)
+  | .CSRRC rd rs1 csr => some (encI csr rs1.toBitVec5 3#3 rd.toBitVec5 opSystem)
+  | .CSRRWI rd uimm csr =>
+    if uimm < 32 then some (encI csr (BitVec.ofNat 5 uimm) 5#3 rd.toBitVec5 opSystem) else none
+  | .CSRRSI rd uimm csr =>
+    if uimm < 32 then some (encI csr (BitVec.ofNat 5 uimm) 6#3 rd.toBitVec5 opSystem) else none
+  | .CSRRCI rd uimm csr =>
+    if uimm < 32 then some (encI csr (BitVec.ofNat 5 uimm) 7#3 rd.toBitVec5 opSystem) else none
+  -- Machine-mode privileged & Bao1x cache-management
+  | .MRET        => some 0x30200073#32
+  | .WFI         => some 0x10500073#32
+  | .CFLUSH_D_L1 => some 0x0000500f#32
 
 /-! ## Pure BitVec Field-Extraction Lemmas (`<= std3`, Zero `bv_decide`) -/
 
@@ -820,6 +843,35 @@ private theorem decode32_of_opMiscMem (x : Xlen) (w : BitVec 32) (h : rvOpcode w
     decode32 x w = decodeMiscMem w := by
   unfold decode32; rw [h]; rfl
 
+private theorem decode32_of_opAmo (x : Xlen) (w : BitVec 32) (h : rvOpcode w = opAmo) :
+    decode32 x w = decodeAmo w := by
+  unfold decode32; rw [h]; rfl
+
+private theorem decode32_of_opSystem (x : Xlen) (w : BitVec 32) (h : rvOpcode w = opSystem) :
+    decode32 x w = decodeSystem w := by
+  unfold decode32; rw [h]; rfl
+
+private theorem extract_amo_f5_encR (f5 : BitVec 5) (aqrl : BitVec 2)
+    (rs2 rs1 : BitVec 5) (f3 : BitVec 3) (rd : BitVec 5) (op : BitVec 7) :
+    (encR (f5 ++ aqrl) rs2 rs1 f3 rd op).extractLsb' 27 5 = f5 := by
+  unfold encR
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp only [BitVec.getLsbD_extractLsb', hi, decide_true, Bool.true_and, BitVec.getLsbD_append]
+  simp only [show ¬(27 + i < 5 + (5 + (3 + (5 + 7)))) by omega,
+    show ¬(27 + i - (5 + (5 + (3 + (5 + 7)))) < 2) by omega,
+    show 27 + i - (5 + (5 + (3 + (5 + 7)))) - 2 = i by omega, ↓reduceIte]
+
+private theorem extract_csr_encI (csr : BitVec 12) (rs1 : BitVec 5) (f3 : BitVec 3)
+    (rd : BitVec 5) (op : BitVec 7) :
+    (encI csr rs1 f3 rd op).extractLsb' 20 12 = csr := by
+  unfold encI
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp only [BitVec.getLsbD_extractLsb', hi, decide_true, Bool.true_and, BitVec.getLsbD_append]
+  simp only [show ¬(20 + i < 5 + (3 + (5 + 7))) by omega,
+    show 20 + i - (5 + (3 + (5 + 7))) = i by omega, ↓reduceIte]
+
 /-! ## Main Kernel Round-Trip Theorem (`decode32_encode32`, `<= std3`) -/
 
 private theorem option_map_eq_some {α β : Type} {o : Option α} {f : α → β} {y : β}
@@ -1003,6 +1055,53 @@ theorem decode32_encode32 (x : Xlen) (ins : Instr) (w : BitVec 32)
   | EBREAK =>
     cases h
     cases x <;> rfl
+  | LR_W rd rs1 =>
+    cases h
+    rw [decode32_of_opAmo x _ (rvOpcode_encR _ _ _ _ _ _)]
+    unfold decodeAmo
+    rw [rvFunct3_encR, extract_amo_f5_encR, rvRd_encR, rvRs1_encR, rvRs2_encR,
+      Reg.ofBitVec5_toBitVec5, Reg.ofBitVec5_toBitVec5]
+    rfl
+  | SC_W rd rs1 rs2 =>
+    cases h
+    rw [decode32_of_opAmo x _ (rvOpcode_encR _ _ _ _ _ _)]
+    unfold decodeAmo
+    rw [rvFunct3_encR, extract_amo_f5_encR, rvRd_encR, rvRs1_encR, rvRs2_encR,
+      Reg.ofBitVec5_toBitVec5, Reg.ofBitVec5_toBitVec5, Reg.ofBitVec5_toBitVec5]
+    rfl
+  | AMO_W amo rd rs1 rs2 =>
+    cases h
+    rw [decode32_of_opAmo x _ (rvOpcode_encR _ _ _ _ _ _)]
+    unfold decodeAmo
+    rw [rvFunct3_encR, extract_amo_f5_encR, rvRd_encR, rvRs1_encR, rvRs2_encR,
+      Reg.ofBitVec5_toBitVec5, Reg.ofBitVec5_toBitVec5, Reg.ofBitVec5_toBitVec5]
+    cases amo <;> rfl
+  | CSRRW rd rs1 csr | CSRRS rd rs1 csr | CSRRC rd rs1 csr =>
+    cases h
+    rw [decode32_of_opSystem x _ (rvOpcode_encI _ _ _ _ _)]
+    unfold decodeSystem
+    rw [rvFunct3_encI, rvRd_encI, rvRs1_encI, extract_csr_encI]
+    dsimp only
+    rw [Reg.ofBitVec5_toBitVec5, Reg.ofBitVec5_toBitVec5]
+    rfl
+  | CSRRWI rd uimm csr | CSRRSI rd uimm csr | CSRRCI rd uimm csr =>
+    unfold encode32 at h; dsimp only at h
+    split at h
+    · next hlt =>
+      cases h
+      rw [decode32_of_opSystem x _ (rvOpcode_encI _ _ _ _ _)]
+      unfold decodeSystem
+      rw [rvFunct3_encI, rvRd_encI, rvRs1_encI, extract_csr_encI]
+      dsimp only
+      rw [Reg.ofBitVec5_toBitVec5, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
+      rfl
+    · cases h
+  | MRET =>
+    cases h; cases x <;> rfl
+  | WFI =>
+    cases h; cases x <;> rfl
+  | CFLUSH_D_L1 =>
+    cases h; cases x <;> rfl
 
 /-- info: 'Kraken.RISCV.decode32_encode32' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in

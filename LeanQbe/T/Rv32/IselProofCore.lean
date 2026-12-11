@@ -448,7 +448,7 @@ theorem emitStoreSlot_wp (rs : Reg) (slotIdx : Nat) (hrs : rs ≠ .t3)
     (hi : slotIdx < slots.length)
     (hQ : ∀ r' dmem', RegsEqOutside [.t3] s.regs r' →
       (dmem' =⋆ SlotMem (s.regs.get .sp) (slots.set slotIdx (s.regs.get rs)) ⋆ R) →
-      Q { regs := r', dmem := dmem' }) :
+      Q { s with regs := r', dmem := dmem' }) :
     Program.wp .rv32im (emitStoreSlot rs slotIdx) Q E s := by
   obtain ⟨hload, hst⟩ := slotMem_store hmem hi (s.regs.get rs)
   have halign : isAligned .W32 (slotAddr (s.regs.get .sp) slotIdx) = true :=

@@ -722,7 +722,7 @@ theorem emitStoreRegsToSlots_wp :
           (∀ i < slot, slots'[i]? = slots[i]?) →
           (∀ i, slot + ts.length ≤ i → slots'[i]? = slots[i]?) →
           TupSlotsHold slots' slot xs →
-          Q { regs := r', dmem := dmem' }) →
+          Q { s with regs := r', dmem := dmem' }) →
         Program.wp .rv32im code Q E s
   | _, [], slot, code, hemit, _, s, slots, R, (), _, hmem, _, _, hQ => by
     simp only [List.length_nil, emitStoreRegsToSlots, Option.some.injEq] at hemit
@@ -850,7 +850,7 @@ theorem emitArgsToTmp_wp (slotOf : Nat → Nat) :
           (∀ i < tmpSlot, slots'[i]? = slots[i]?) →
           (∀ i, tmpSlot + ts.length ≤ i → slots'[i]? = slots[i]?) →
           TupSlotsHold slots' tmpSlot xs →
-          Q { regs := r', dmem := dmem' }) →
+          Q { s with regs := r', dmem := dmem' }) →
         Program.wp .rv32im code Q E s
   | [], (), tmpSlot, code, hemit, s, slots, R, (), _, hmem, _, _, _, hQ => by
     simp only [emitArgsToTmp, Option.some.injEq] at hemit
@@ -934,7 +934,7 @@ theorem emitCopyFromTmp_dstSlotPairs_wp :
         (∀ i < dstBase, slots'[i]? = slots[i]?) →
         (∀ i, dstBase + ts.length ≤ i → slots'[i]? = slots[i]?) →
         TupSlotsHold slots' dstBase xs →
-        Q { regs := r', dmem := dmem' }) →
+        Q { s with regs := r', dmem := dmem' }) →
       Program.wp .rv32im (emitCopyFromTmp (dstSlotPairs dstBase ts.length) tmpBase) Q E s
   | [], dstBase, tmpBase, s, slots, R, (), _, hmem, _, _, _, hQ =>
     Program.wp_nil
@@ -1006,7 +1006,7 @@ theorem emitParallelArgMoves_wp {ts : List Ty} (args : Tup (Arg K) ts) (nv dstBa
       (∀ i < dstBase, slots'[i]? = slots[i]?) →
       (∀ i, tmpBase + ts.length ≤ i → slots'[i]? = slots[i]?) →
       TupSlotsHold slots' dstBase (vals args') →
-      Q { regs := r', dmem := dmem' }) :
+      Q { s with regs := r', dmem := dmem' }) :
     Program.wp .rv32im code Q E s := by
   unfold emitParallelArgMoves at hemit
   cases hp1 : emitArgsToTmp (slotOfDepth nv) args tmpBase with

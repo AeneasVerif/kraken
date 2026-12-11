@@ -394,8 +394,10 @@ theorem decode32_low2_eq_three {x : Xlen} {w : BitVec 32} {ins : Instr}
   simp only [beq_false_of_ne h11, Bool.false_eq_true, ↓reduceIte] at h
   by_cases h12 : op = opMiscMem; · subst h12; rfl
   simp only [beq_false_of_ne h12, Bool.false_eq_true, ↓reduceIte] at h
-  by_cases h13 : op = opSystem; · subst h13; rfl
+  by_cases h13 : op = opAmo; · subst h13; rfl
   simp only [beq_false_of_ne h13, Bool.false_eq_true, ↓reduceIte] at h
+  by_cases h14 : op = opSystem; · subst h14; rfl
+  simp only [beq_false_of_ne h14, Bool.false_eq_true, ↓reduceIte] at h
   cases h
 
 private theorem encodeWordLE_length (w : BitVec 32) : (encodeWordLE w).length = 4 := rfl
@@ -1215,7 +1217,11 @@ private theorem operation_interp_resolve_eq
   | MUL _ _ _ | MULH _ _ _ | MULHSU _ _ _ | MULHU _ _ _
   | DIV _ _ _ | DIVU _ _ _ | REM _ _ _ | REMU _ _ _
   | MULW _ _ _ | DIVW _ _ _ | DIVUW _ _ _ | REMW _ _ _ | REMUW _ _ _
-  | FENCE _ _ | FENCE_I | ECALL | EBREAK =>
+  | FENCE _ _ | FENCE_I | ECALL | EBREAK
+  | LR_W _ _ | SC_W _ _ _ | AMO_W _ _ _ _
+  | CSRRW _ _ _ | CSRRS _ _ _ | CSRRC _ _ _
+  | CSRRWI _ _ _ | CSRRSI _ _ _ | CSRRCI _ _ _
+  | MRET | WFI | CFLUSH_D_L1 =>
     rfl
 
 private theorem ite_all_mono {w : Nat} {c : Prop} [Decidable c]
@@ -1256,7 +1262,11 @@ private theorem operation_interp_all_mono [Kraken.Labels] (op : Operation)
   | MUL _ _ _ | MULH _ _ _ | MULHSU _ _ _ | MULHU _ _ _
   | DIV _ _ _ | DIVU _ _ _ | REM _ _ _ | REMU _ _ _
   | MULW _ _ _ | DIVW _ _ _ | DIVUW _ _ _ | REMW _ _ _ | REMUW _ _ _
-  | FENCE _ _ | FENCE_I | ECALL | EBREAK =>
+  | FENCE _ _ | FENCE_I | ECALL | EBREAK
+  | LR_W _ _ | SC_W _ _ _ | AMO_W _ _ _ _
+  | CSRRW _ _ _ | CSRRS _ _ _ | CSRRC _ _ _
+  | CSRRWI _ _ _ | CSRRSI _ _ _ | CSRRCI _ _ _
+  | MRET | WFI | CFLUSH_D_L1 =>
     exact h
 
 /-! ## 6. Host-to-ByteSem Soundness Bridge (`step1_implies_byteStep1`) -/

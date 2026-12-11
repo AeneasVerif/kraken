@@ -18,6 +18,7 @@ Specification (base integer ISA, M extension, Zifencei, and Ch. 16 RV32C).
 
 abbrev opLoad    : BitVec 7 := 0b0000011#7
 abbrev opMiscMem : BitVec 7 := 0b0001111#7
+abbrev opAmo     : BitVec 7 := 0b0101111#7
 abbrev opImm     : BitVec 7 := 0b0010011#7
 abbrev opAuipc   : BitVec 7 := 0b0010111#7
 abbrev opImm32   : BitVec 7 := 0b0011011#7
@@ -252,12 +253,52 @@ def decodeMiscMem (word : BitVec 32) : Option Instr :=
     some ⟨.FENCE (word.extractLsb' 24 4) (word.extractLsb' 20 4)⟩
   else if f3 == 1#3 then
     some ⟨.FENCE_I⟩
+  else if word == 0x0000500f#32 then
+    some ⟨.CFLUSH_D_L1⟩
+  else none
+
+def decodeAmo (word : BitVec 32) : Option Instr :=
+  let f3 := rvFunct3 word
+  if f3 == 2#3 then
+    let f5 := word.extractLsb' 27 5
+    let rd := Reg.ofBitVec5 (rvRd word)
+    let rs1 := Reg.ofBitVec5 (rvRs1 word)
+    let rs2 := Reg.ofBitVec5 (rvRs2 word)
+    if f5 == 0b00010#5 then
+      if rvRs2 word == 0#5 then some ⟨.LR_W rd rs1⟩ else none
+    else if f5 == 0b00011#5 then some ⟨.SC_W rd rs1 rs2⟩
+    else if f5 == 0b00001#5 then some ⟨.AMO_W .swap rd rs1 rs2⟩
+    else if f5 == 0b00000#5 then some ⟨.AMO_W .add rd rs1 rs2⟩
+    else if f5 == 0b00100#5 then some ⟨.AMO_W .xor rd rs1 rs2⟩
+    else if f5 == 0b01100#5 then some ⟨.AMO_W .and rd rs1 rs2⟩
+    else if f5 == 0b01000#5 then some ⟨.AMO_W .or rd rs1 rs2⟩
+    else if f5 == 0b10000#5 then some ⟨.AMO_W .min rd rs1 rs2⟩
+    else if f5 == 0b10100#5 then some ⟨.AMO_W .max rd rs1 rs2⟩
+    else if f5 == 0b11000#5 then some ⟨.AMO_W .minu rd rs1 rs2⟩
+    else if f5 == 0b11100#5 then some ⟨.AMO_W .maxu rd rs1 rs2⟩
+    else none
   else none
 
 def decodeSystem (word : BitVec 32) : Option Instr :=
-  if word == 0x00000073#32 then some ⟨.ECALL⟩
-  else if word == 0x00100073#32 then some ⟨.EBREAK⟩
-  else none
+  let f3 := rvFunct3 word
+  if f3 == 0#3 then
+    if word == 0x00000073#32 then some ⟨.ECALL⟩
+    else if word == 0x00100073#32 then some ⟨.EBREAK⟩
+    else if word == 0x30200073#32 then some ⟨.MRET⟩
+    else if word == 0x10500073#32 then some ⟨.WFI⟩
+    else none
+  else
+    let rd := Reg.ofBitVec5 (rvRd word)
+    let rs1Bits := rvRs1 word
+    let rs1 := Reg.ofBitVec5 rs1Bits
+    let csr := word.extractLsb' 20 12
+    if f3 == 1#3 then some ⟨.CSRRW rd rs1 csr⟩
+    else if f3 == 2#3 then some ⟨.CSRRS rd rs1 csr⟩
+    else if f3 == 3#3 then some ⟨.CSRRC rd rs1 csr⟩
+    else if f3 == 5#3 then some ⟨.CSRRWI rd rs1Bits.toNat csr⟩
+    else if f3 == 6#3 then some ⟨.CSRRSI rd rs1Bits.toNat csr⟩
+    else if f3 == 7#3 then some ⟨.CSRRCI rd rs1Bits.toNat csr⟩
+    else none
 
 /-- Decode a 32-bit RISC-V instruction word under integer width `x`.
 Returns `none` on any reserved, illegal, or non-canonical encoding. -/
@@ -281,6 +322,7 @@ def decode32 (x : Xlen) (word : BitVec 32) : Option Instr :=
   else if op == opReg then decodeOpReg word
   else if op == opReg32 then decodeOpReg32 x word
   else if op == opMiscMem then decodeMiscMem word
+  else if op == opAmo then decodeAmo word
   else if op == opSystem then decodeSystem word
   else none
 

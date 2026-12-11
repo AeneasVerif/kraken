@@ -512,7 +512,7 @@ private theorem compileTFlat_let_ct [Host]
                 have hcs' : ∀ r ∈ calleeSaved, r'.get r = initRegs.get r := fun r hr =>
                   (hscr r (scratch_not_mem_calleeSaved r hr)).trans (hcs r hr)
                 have hbody' : BodyStateOk initRegs ra sp1 numSlots R_body
-                    { regs := r', dmem := dmem' } (slots.set vs.length w) m32 m64 := by
+                    { s with regs := r', dmem := dmem' } (slots.set vs.length w) m32 m64 := by
                   refine ⟨hsp', hcs', by simpa using hslen, ⟨by simpa using hraLt, ?_⟩, hemb, ?_⟩
                   · rw [List.getElem_set_ne (by omega)]; exact hraVal
                   · rw [hspEq] at hdmem'; rwa [← sep_assoc] at hdmem'
@@ -617,7 +617,7 @@ private theorem compileTFlat_load_ct [Host]
             have hcs' : ∀ r ∈ calleeSaved, r'.get r = initRegs.get r := fun r hr =>
               (hscr r (scratch_not_mem_calleeSaved r hr)).trans (hcs r hr)
             have hbody' : BodyStateOk initRegs ra sp1 numSlots R_body
-                { regs := r', dmem := dmem' } (slots.set vs.length w) m32 m64 := by
+                { s with regs := r', dmem := dmem' } (slots.set vs.length w) m32 m64 := by
               refine ⟨hsp', hcs', by simpa using hslen, ⟨by simpa using hraLt, ?_⟩, hemb, ?_⟩
               · rw [List.getElem_set_ne (by omega)]; exact hraVal
               · rwa [hspEq] at hdmem'
@@ -957,7 +957,7 @@ private theorem compileTFlat_call_ct [Host]
                 have hbody3 : BodyStateOk initRegs ra sp1 numSlots
                     (Reserve calleeBudget sp1 ⋆
                       Owned pad (sp1 + BitVec.ofNat 32 (4 * (numSlots + 1))) ⋆ R)
-                    { regs := r3, dmem := dmem3 } slots3 m32' m64' := by
+                    { dRet with regs := r3, dmem := dmem3 } slots3 m32' m64' := by
                   refine ⟨hsp3, hcs3, hlen3.trans hslen, hra3, hemb', ?_⟩
                   rw [hspRet] at hdmem3
                   rw [← sep_assoc] at hdmem3
@@ -1235,7 +1235,7 @@ private theorem compileTFlat_jump_ct [Host]
                   rw [List.getElem?_eq_getElem hlt', List.getElem?_eq_getElem hraLt] at hq
                   exact (Option.some.inj hq).trans hraVal
                 have hbody' : BodyStateOk initRegs ra sp1 numSlots R_body
-                    { regs := r', dmem := dmem' } slots' m32 m64 := by
+                    { s with regs := r', dmem := dmem' } slots' m32 m64 := by
                   refine ⟨hsp', hcs', hlen'.trans hslen, hra', hemb, ?_⟩
                   rw [hspEq] at hdmem'; rwa [← sep_assoc] at hdmem'
                 have hpref' : SlotPrefixHolds vs slots' dstBase :=
@@ -1891,7 +1891,7 @@ theorem compileTFlatFn_ctSpec_aligned [Host]
             have hbody3 : BodyStateOk s.regs ra sp1 numSlots
                 (Reserve calleeBudget sp1 ⋆
                   Owned pad (sp1 + BitVec.ofNat 32 (4 * (numSlots + 1))) ⋆ R)
-                { regs := r3, dmem := dmem3 } slots2 m32 m64 := by
+                { s with regs := r3, dmem := dmem3 } slots2 m32 m64 := by
               refine ⟨hsp3, hcs3, hslen2, hra2_slot, hemb, ?_⟩
               rw [hsp2] at hdmem3; rwa [← sep_assoc] at hdmem3
             have hvs3 : SlotEnvRel (pushTup args []) slots2 :=

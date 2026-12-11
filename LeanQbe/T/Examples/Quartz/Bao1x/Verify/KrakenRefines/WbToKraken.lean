@@ -425,33 +425,40 @@ private theorem opInterp_dmem_mono [Kraken.Labels] (op : Operation) (p : Std.Rco
       (jmp0 t s0).All Q0 → (jmp1 t s1).All Q1)
     (h : (op.interp .rv32im p d0 next0 jmp0).All Q0) :
     (op.interp .rv32im p d1 next1 jmp1).All Q1 := by
-  rcases d0 with ⟨regs0, dmem0⟩
-  rcases d1 with ⟨regs1, dmem1⟩
+  rcases d0 with ⟨regs0, dmem0, csrs0⟩
+  rcases d1 with ⟨regs1, dmem1, csrs1⟩
   dsimp only at hRegs hSub h ⊢
   subst hRegs
   cases op <;> dsimp only [Operation.interp, MachineData.setReg, MemExpr.eval,
     Config.rv32im, Config.bits, Xlen.bits] at h ⊢
   all_goals first
-    | (refine hNext { regs := _, dmem := dmem0 } { regs := _, dmem := dmem1 } rfl hSub h)
-    | (refine hJmp _ { regs := _, dmem := dmem0 } { regs := _, dmem := dmem1 } rfl hSub h)
+    | (refine hNext { regs := _, dmem := dmem0, csrs := csrs0 }
+        { regs := _, dmem := dmem1, csrs := csrs1 } rfl hSub h)
+    | (refine hJmp _ { regs := _, dmem := dmem0, csrs := csrs0 }
+        { regs := _, dmem := dmem1, csrs := csrs1 } rfl hSub h)
     | exact False.elim h
     | (rename_i _ _ shamt
        cases hdec : decide (shamt < 32) <;> simp only [hdec] at h ⊢
        · exact False.elim h
-       · exact hNext { regs := _, dmem := dmem0 } { regs := _, dmem := dmem1 } rfl hSub h)
+       · exact hNext { regs := _, dmem := dmem0, csrs := csrs0 }
+           { regs := _, dmem := dmem1, csrs := csrs1 } rfl hSub h)
     | (split at h <;> rename_i hb <;>
        first
        | exact False.elim h
        | (simp only [hb]
-          exact hJmp _ { regs := _, dmem := dmem0 } { regs := _, dmem := dmem1 } rfl hSub h)
+          exact hJmp _ { regs := _, dmem := dmem0, csrs := csrs0 }
+            { regs := _, dmem := dmem1, csrs := csrs1 } rfl hSub h)
        | (simp only [hb]
-          exact hNext { regs := _, dmem := dmem0 } { regs := _, dmem := dmem1 } rfl hSub h))
-    | (refine machineData_load_dmem_mono _ _ (d0 := ⟨regs0, dmem0⟩) (d1 := ⟨regs0, dmem1⟩)
+          exact hNext { regs := _, dmem := dmem0, csrs := csrs0 }
+            { regs := _, dmem := dmem1, csrs := csrs1 } rfl hSub h))
+    | (refine machineData_load_dmem_mono _ _
+        (d0 := ⟨regs0, dmem0, csrs0⟩) (d1 := ⟨regs0, dmem1, csrs1⟩)
         rfl hSub ?_ h;
        intro v s0 s1 hr hs h0
-       exact hNext { regs := s0.regs.set _ _, dmem := s0.dmem }
-         { regs := s1.regs.set _ _, dmem := s1.dmem } (by simp [hr]) hs h0)
-    | exact machineData_store_dmem_mono _ _ (d0 := ⟨regs0, dmem0⟩) (d1 := ⟨regs0, dmem1⟩)
+       exact hNext { s0 with regs := s0.regs.set _ _ }
+         { s1 with regs := s1.regs.set _ _ } (by simp [hr]) hs h0)
+    | exact machineData_store_dmem_mono _ _
+        (d0 := ⟨regs0, dmem0, csrs0⟩) (d1 := ⟨regs0, dmem1, csrs1⟩)
         rfl hSub hNext h
 
 private theorem readU32LE_eq_readWord32 {codeMem : PhysMem} {baseAddr pc : BitVec 32}
@@ -637,17 +644,32 @@ theorem instExec_refines_kraken_byteStep1
     hBare.2.2.2.2.2.2.2.2.1
   have hIsCsr0 : (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.isCsr = 0#1 :=
     hBare.2.2.1
+  have hMemMgmt0 :
+      (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.memMgmt = 0#1 :=
+    hBare.2.2.2.2.2.1
+  have hMemLA : (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.memEn = 1#1 →
+      (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.memLrsc = 0#1 ∧
+      (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.memAmo = 0#1 :=
+    hBare.2.2.2.2.1
+  have hNoA :
+      ((Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.memEn == 1#1 &&
+        ((Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.memLrsc == 1#1 ||
+          (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.memAmo == 1#1)) =
+      false := by
+    rcases bv1_cases (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.memEn with
+      h0 | h1
+    · rw [h0]; rfl
+    · obtain ⟨hl, ha⟩ := hMemLA h1; rw [h1, hl, ha]; rfl
   unfold bao1xDatapathStep bao1xDatapathStepOfCtrl at hMono
   dsimp only at hMono hExecBody
-  rw [hEnvNone] at hMono
-  dsimp only at hMono
+  rw [hIsCsr0, hMemMgmt0, hNoA, hEnvNone] at hMono
+  simp only [show (0#1 == 1#1) = false by decide, Bool.false_eq_true, ↓reduceIte] at hMono
   rw [hRs1Eq, hRs2Eq] at hMono
   rcases bv1_cases (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.memEn with
     hMem0 | hMem1
   · -- Non-memory instructions (all 41 RV32IM ALU / branch / jump / shift / mul / div / fence ops)
     simp only [hMem0, show (0#1 : BitVec 1) ≠ 1#1 by decide, ↓reduceIte] at hExecBody
-    simp only [hMem0, show (0#1 == 1#1) = false by decide, Bool.false_eq_true, ↓reduceIte,
-      hIsCsr0] at hMono
+    simp only [hMem0, show (0#1 == 1#1) = false by decide, Bool.false_eq_true, ↓reduceIte] at hMono
     rcases hExecBody with ⟨hRdEq, hWbEq, hNpcEq, hMemEq⟩
     let s' : MachineData 32 :=
       if (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.rfWe == 1#1 then

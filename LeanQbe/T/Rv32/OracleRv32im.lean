@@ -1194,7 +1194,93 @@ private theorem execDecoded_miscMem {img : ByteArray} {baseAddr : BitVec 32}
     by_cases hfi : (rvFunct3 word == 1#3) = true
     · rw [ite_eq_left hfi] at hdec; cases hdec
       exact absurd rfl hnofencei
-    · rw [ite_eq_right hfi] at hdec; cases hdec
+    · rw [ite_eq_right hfi] at hdec
+      by_cases hcf : (word == 0x0000500f#32) = true
+      · rw [ite_eq_left hcf] at hdec; cases hdec
+        dsimp only [execDecoded, Instr.interp, Operation.interp, Config.rv32im,
+          Kraken.Effects.All] at hexec
+      · rw [ite_eq_right hcf] at hdec; cases hdec
+
+private theorem decodeSystem_not_all_rv32im {word : BitVec 32} {ins : Instr}
+    {k : Kraken.RISCV.MachineState 32} {post : Kraken.RISCV.MachineState 32 → Prop}
+    (hdec : decodeSystem word = some ins)
+    (hexec : (execDecoded .rv32im k 4 ins .done).All post) : False := by
+  unfold decodeSystem at hdec; dsimp only at hdec
+  by_cases hf0 : (rvFunct3 word == 0#3) = true
+  · rw [ite_eq_left hf0] at hdec
+    by_cases h1 : (word == 0x00000073#32) = true
+    · rw [ite_eq_left h1] at hdec; cases hdec; exact hexec
+    · rw [ite_eq_right h1] at hdec
+      by_cases h2 : (word == 0x00100073#32) = true
+      · rw [ite_eq_left h2] at hdec; cases hdec; exact hexec
+      · rw [ite_eq_right h2] at hdec
+        by_cases h3 : (word == 0x30200073#32) = true
+        · rw [ite_eq_left h3] at hdec; cases hdec; exact hexec
+        · rw [ite_eq_right h3] at hdec
+          by_cases h4 : (word == 0x10500073#32) = true
+          · rw [ite_eq_left h4] at hdec; cases hdec; exact hexec
+          · rw [ite_eq_right h4] at hdec; cases hdec
+  · rw [ite_eq_right hf0] at hdec
+    by_cases h1 : (rvFunct3 word == 1#3) = true
+    · rw [ite_eq_left h1] at hdec; cases hdec; exact hexec
+    · rw [ite_eq_right h1] at hdec
+      by_cases h2 : (rvFunct3 word == 2#3) = true
+      · rw [ite_eq_left h2] at hdec; cases hdec; exact hexec
+      · rw [ite_eq_right h2] at hdec
+        by_cases h3 : (rvFunct3 word == 3#3) = true
+        · rw [ite_eq_left h3] at hdec; cases hdec; exact hexec
+        · rw [ite_eq_right h3] at hdec
+          by_cases h5 : (rvFunct3 word == 5#3) = true
+          · rw [ite_eq_left h5] at hdec; cases hdec; exact hexec
+          · rw [ite_eq_right h5] at hdec
+            by_cases h6 : (rvFunct3 word == 6#3) = true
+            · rw [ite_eq_left h6] at hdec; cases hdec; exact hexec
+            · rw [ite_eq_right h6] at hdec
+              by_cases h7 : (rvFunct3 word == 7#3) = true
+              · rw [ite_eq_left h7] at hdec; cases hdec; exact hexec
+              · rw [ite_eq_right h7] at hdec; cases hdec
+
+private theorem ite_eq_some_cases {α : Type _} {c : Bool} {t e : Option α} {x : α}
+    (h : (if c = true then t else e) = some x) :
+    (c = true ∧ t = some x) ∨ (c ≠ true ∧ e = some x) := by
+  by_cases hc : c = true
+  · rw [ite_eq_left hc] at h; exact Or.inl ⟨hc, h⟩
+  · rw [ite_eq_right hc] at h; exact Or.inr ⟨hc, h⟩
+
+private theorem decodeAmo_not_all_rv32im {word : BitVec 32} {ins : Instr}
+    {k : Kraken.RISCV.MachineState 32} {post : Kraken.RISCV.MachineState 32 → Prop}
+    (hdec : decodeAmo word = some ins)
+    (hexec : (execDecoded .rv32im k 4 ins .done).All post) : False := by
+  unfold decodeAmo at hdec; dsimp only at hdec
+  rcases ite_eq_some_cases hdec with ⟨_, hdec⟩ | ⟨_, hdec⟩
+  · rcases ite_eq_some_cases hdec with ⟨_, hdec⟩ | ⟨_, hdec⟩
+    · rcases ite_eq_some_cases hdec with ⟨_, hdec⟩ | ⟨_, hdec⟩
+      · cases hdec; exact hexec
+      · cases hdec
+    · repeat (rcases ite_eq_some_cases hdec with ⟨_, hdec⟩ | ⟨_, hdec⟩; · (cases hdec; exact hexec))
+      cases hdec
+  · cases hdec
+
+private theorem decodeSystem_ne_fenceI {word : BitVec 32} {ins : Instr}
+    (hdec : decodeSystem word = some ins) : ins.op ≠ .FENCE_I := by
+  intro hfi; unfold decodeSystem at hdec; dsimp only at hdec
+  rcases ite_eq_some_cases hdec with ⟨_, hdec⟩ | ⟨_, hdec⟩
+  · repeat (rcases ite_eq_some_cases hdec with ⟨_, hdec⟩ | ⟨_, hdec⟩; · (cases hdec; cases hfi))
+    cases hdec
+  · repeat (rcases ite_eq_some_cases hdec with ⟨_, hdec⟩ | ⟨_, hdec⟩; · (cases hdec; cases hfi))
+    cases hdec
+
+private theorem decodeAmo_ne_fenceI {word : BitVec 32} {ins : Instr}
+    (hdec : decodeAmo word = some ins) : ins.op ≠ .FENCE_I := by
+  intro hfi; unfold decodeAmo at hdec; dsimp only at hdec
+  rcases ite_eq_some_cases hdec with ⟨_, hdec⟩ | ⟨_, hdec⟩
+  · rcases ite_eq_some_cases hdec with ⟨_, hdec⟩ | ⟨_, hdec⟩
+    · rcases ite_eq_some_cases hdec with ⟨_, hdec⟩ | ⟨_, hdec⟩
+      · cases hdec; cases hfi
+      · cases hdec
+    · repeat (rcases ite_eq_some_cases hdec with ⟨_, hdec⟩ | ⟨_, hdec⟩; · (cases hdec; cases hfi))
+      cases hdec
+  · cases hdec
 
 /-- Core single-word agreement between `Kraken.RISCV.execDecoded .rv32im` and
 `Quartz.Rv32im.Isa.rv32imFullStep` across every RV32IM instruction
@@ -1263,20 +1349,14 @@ theorem execDecoded_agrees_with_rv32imFullStep
                           exact execDecoded_miscMem hrel halign (beq_iff_eq.mp h12)
                             hdec hnofencei hexec
                         · rw [ite_eq_right h12] at hdec
-                          by_cases h13 : (rvOpcode word == opSystem) = true
+                          by_cases h13 : (rvOpcode word == opAmo) = true
                           · rw [ite_eq_left h13] at hdec
-                            unfold decodeSystem at hdec
-                            by_cases hec : (word == 0x00000073#32) = true
-                            · rw [ite_eq_left hec] at hdec; cases hdec
-                              dsimp only [execDecoded, Instr.interp, Operation.interp,
-                                Kraken.Effects.All] at hexec
-                            · rw [ite_eq_right hec] at hdec
-                              by_cases heb : (word == 0x00100073#32) = true
-                              · rw [ite_eq_left heb] at hdec; cases hdec
-                                dsimp only [execDecoded, Instr.interp, Operation.interp,
-                                  Kraken.Effects.All] at hexec
-                              · rw [ite_eq_right heb] at hdec; cases hdec
-                          · rw [ite_eq_right h13] at hdec; cases hdec
+                            exact False.elim (decodeAmo_not_all_rv32im hdec hexec)
+                          · rw [ite_eq_right h13] at hdec
+                            by_cases h14 : (rvOpcode word == opSystem) = true
+                            · rw [ite_eq_left h14] at hdec
+                              exact False.elim (decodeSystem_not_all_rv32im hdec hexec)
+                            · rw [ite_eq_right h14] at hdec; cases hdec
 
 private theorem decode32_ne_fenceI_of_word_ne {word : BitVec 32} {ins : Instr}
     (hdec : decode32 .RV32 word = some ins)
@@ -1385,17 +1465,18 @@ private theorem decode32_ne_fenceI_of_word_ne {word : BitVec 32} {ins : Instr}
                           · split at hdec
                             · next heq =>
                               exact hne ⟨beq_iff_eq.mp h12, beq_iff_eq.mp heq⟩
-                            · cases hdec
-                        · rw [ite_eq_right h12] at hdec
-                          by_cases h13 : (rvOpcode word == opSystem) = true
-                          · rw [ite_eq_left h13] at hdec
-                            unfold decodeSystem at hdec
-                            split at hdec
-                            · cases hdec; cases hfi
                             · split at hdec
                               · cases hdec; cases hfi
                               · cases hdec
-                          · rw [ite_eq_right h13] at hdec; cases hdec
+                        · rw [ite_eq_right h12] at hdec
+                          by_cases h13 : (rvOpcode word == opAmo) = true
+                          · rw [ite_eq_left h13] at hdec
+                            exact decodeAmo_ne_fenceI hdec hfi
+                          · rw [ite_eq_right h13] at hdec
+                            by_cases h14 : (rvOpcode word == opSystem) = true
+                            · rw [ite_eq_left h14] at hdec
+                              exact decodeSystem_ne_fenceI hdec hfi
+                            · rw [ite_eq_right h14] at hdec; cases hdec
 
 /-! ## 6. Theorem 1 — Independent Oracle Agreement (`kraken_agrees_with_rv32imFullStep`) -/
 
