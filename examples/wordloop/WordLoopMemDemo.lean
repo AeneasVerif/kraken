@@ -34,7 +34,7 @@ def demoMod : PModuleTy byteArraySig :=
   fun _ _ _ =>
     .letconst [] () (.const 1#64) fun c1 =>
     .letconst [] () (.const 64#64) fun c64 =>
-    .letconst [.word, .word] (c1, c64, ()) .shl fun _ndShift =>
+    .letconst [.word, .word] (c1, c64, ()) .shl fun ndShift =>
     .letconst [] () (.const 0#64) fun c0 =>
     .letconst [] () (.const 3#64) fun c3 =>
     .letconst [] () (.const 8#64) fun c8 =>
@@ -43,8 +43,9 @@ def demoMod : PModuleTy byteArraySig :=
     .letmemUninit c8 fun scratchPtr =>
     .letfn [.word] (fun (x, ()) =>
       .memop [.word] (saltPtr, ()) .load fun (salt, ()) =>
-      .letin [.word, .word] (x, salt, ()) .add fun sum =>
-      .ret sum) fun addSalt =>
+      .ifnz ndShift
+        (.letin [.word, .word] (x, salt, ()) .add fun sum => .ret sum)
+        (.letin [.word, .word] (salt, x, ()) .add fun sum => .ret sum)) fun addSalt =>
     .letfn [.word, .word, .word, .word, .word, .word]
       (fun (a₁, l₁, a₂, l₂, a₃, l₃, ()) =>
         .letin [.word, .word] (l₁, c8, ()) .cult fun lt1 =>
@@ -90,7 +91,7 @@ def demoExpected (bs₁ bs₂ bs₃ : ByteArray) : ByteArrayRetTy :=
 theorem demoMod_wf : demoMod.Wf := by
   intro V₁ V₂ L₁ L₂ F₁ F₂
   dsimp only [demoMod]
-  repeat (first | (simp [VarsInCtx, FnsInCtx, zipVars]) | intro _ | constructor!)
+  wf_auto
 
 /-! ## 3. Memory Helper Lemmas -/
 
@@ -218,7 +219,7 @@ theorem demoMod_callSpec (bs₁ bs₂ bs₃ : ByteArray)
   -- 1. `letconst` chain (including nondeterministic overshift `1#64 <<< 64#64`)
   refine ⟨Eq 1#64, rfl, ?_⟩; rintro _ rfl
   refine ⟨Eq 64#64, rfl, ?_⟩; rintro _ rfl
-  refine ⟨fun _ => True, fun _ _ => trivial, ?_⟩; intro _ndShift _
+  refine ⟨fun _ => True, fun _ _ => trivial, ?_⟩; intro ndShift _
   refine ⟨Eq 0#64, rfl, ?_⟩; rintro _ rfl
   refine ⟨Eq 3#64, rfl, ?_⟩; rintro _ rfl
   refine ⟨Eq 8#64, rfl, ?_⟩; rintro _ rfl
@@ -227,7 +228,7 @@ theorem demoMod_callSpec (bs₁ bs₂ bs₃ : ByteArray)
   refine ⟨by decide, fun saltPtr hwrap_salt hdisj_salt => ?_⟩
   -- 3. `letmemUninit 8#64`
   refine ⟨by decide, fun scratchPtr scratchInit hsz_sc hwrap_sc hdisj_sc => ?_⟩
-  -- 4. `letfn addSalt`
+  -- 4. `letfn addSalt` (live branch on `ndShift`: FastInterp takes `then`, refInterp takes `else`)
   refine ⟨fun m (x, ()) Q =>
       loadBytes m saltPtr 8 = some saltBytes.data.toList ∧ Q m (x + 7#64),
     ?_, ?_⟩
@@ -235,9 +236,13 @@ theorem demoMod_callSpec (bs₁ bs₂ bs₃ : ByteArray)
     wlm_mem
     refine ⟨ofBytes saltBytes.data.toList, ?_, ?_⟩
     · simp [loadInt, hsalt]
-    · wlm_let
-      rw [salt_ofBytes]
-      exact .ret hQ
+    · refine .ifnz (fun _ => ?_) (fun _ => ?_)
+      · wlm_let
+        rw [salt_ofBytes]
+        exact .ret hQ
+      · wlm_let
+        rw [salt_ofBytes, BitVec.add_comm]
+        exact .ret hQ
   -- 5. `letfn entry`
   refine ⟨fun m (a₁, l₁, a₂, l₂, a₃, l₃, ()) Q =>
       ∃ (b₁ b₂ b₃ : ByteArray),
@@ -501,5 +506,24 @@ theorem demoMod_ref_eq_any_sound (I : SoundCallInterp)
       I.run demoMod demoMod_wf bs₁ bs₂ bs₃ hsafe hdom :=
   refInterp_eq_soundCallInterp I demoMod_wf bs₁ bs₂ bs₃ hsafe hdom
     ⟨demoExpected bs₁ bs₂ bs₃, demoMod_callSpec bs₁ bs₂ bs₃ hfit⟩
+
+/-- info:
+'WordLoopMem.Demo.demoMod_wf' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms WordLoopMem.Demo.demoMod_wf
+
+/-- info:
+'WordLoopMem.Demo.demoMod_callSpec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms WordLoopMem.Demo.demoMod_callSpec
+
+/-- info:
+'WordLoopMem.Demo.demoMod_ref_eq_any_sound'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms WordLoopMem.Demo.demoMod_ref_eq_any_sound
 
 end WordLoopMem.Demo

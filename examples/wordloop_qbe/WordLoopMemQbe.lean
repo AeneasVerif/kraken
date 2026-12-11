@@ -36,17 +36,57 @@ open LeanQbe.T
 
 /-! ## 1. Canonical Function Naming & Type Mapping -/
 
-/-- Canonical injective symbol name for `letfn` number `i`. -/
-def fnSym (i : Nat) : Sym := "wl_fn_" ++ Nat.repr i
+/-- Exposed decimal digit character (`0..9`), kernel-reducible under Lean's `module` system. -/
+def digitChar : Nat → Char
+  | 0 => '0' | 1 => '1' | 2 => '2' | 3 => '3' | 4 => '4'
+  | 5 => '5' | 6 => '6' | 7 => '7' | 8 => '8' | _ => '9'
+
+/-- Exposed decimal character list of `n` (kernel-reducible under `module`). -/
+def natToChars (n : Nat) : List Char :=
+  if n < 10 then [digitChar n]
+  else natToChars (n / 10) ++ [digitChar (n % 10)]
+termination_by n
+
+private def charsToNatAux (acc : Nat) : List Char → Nat
+  | [] => acc
+  | c :: cs => charsToNatAux (acc * 10 + (c.toNat - '0'.toNat)) cs
+
+private theorem charsToNatAux_append (acc : Nat) (xs ys : List Char) :
+    charsToNatAux acc (xs ++ ys) = charsToNatAux (charsToNatAux acc xs) ys := by
+  induction xs generalizing acc with
+  | nil => rfl
+  | cons x xs ih => exact ih _
+
+private theorem digitChar_roundtrip {d : Nat} (hd : d < 10) :
+    (digitChar d).toNat - '0'.toNat = d := by
+  match d with
+  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 => decide
+  | _ + 10 => omega
+
+private theorem charsToNatAux_natToChars (n : Nat) :
+    charsToNatAux 0 (natToChars n) = n := by
+  rw [natToChars]
+  split
+  · next hlt =>
+    dsimp only [charsToNatAux]
+    rw [Nat.zero_mul, Nat.zero_add, digitChar_roundtrip hlt]
+  · next hge =>
+    rw [charsToNatAux_append, charsToNatAux_natToChars (n / 10)]
+    dsimp only [charsToNatAux]
+    rw [digitChar_roundtrip (Nat.mod_lt n (by decide))]
+    omega
+termination_by n
+
+/-- Canonical injective symbol name for `letfn` number `i` (`"wl_fn_0"`, `"wl_fn_1"`, ...). -/
+def fnSym (i : Nat) : Sym := "wl_fn_" ++ String.ofList (natToChars i)
 
 theorem fnSym_inj {i j : Nat} (h : fnSym i = fnSym j) : i = j := by
   unfold fnSym at h
   have hl := congrArg String.toList h
-  simp only [String.toList_append] at hl
-  have hrep : (Nat.repr i).toList = (Nat.repr j).toList := List.append_cancel_left hl
-  rw [Nat.toList_repr, Nat.toList_repr] at hrep
-  have hp := congrArg (fun ds => Nat.ofDigitChars 10 ds 0) hrep
-  rwa [Nat.ofDigitChars_ten_toDigits, Nat.ofDigitChars_ten_toDigits] at hp
+  simp only [String.toList_append, String.toList_ofList] at hl
+  have hchars : natToChars i = natToChars j := List.append_cancel_left hl
+  have hp := congrArg (charsToNatAux 0) hchars
+  rwa [charsToNatAux_natToChars, charsToNatAux_natToChars] at hp
 
 @[reducible] def type.ty : WordLoopMem.type → Ty
   | .word => i64
@@ -942,8 +982,9 @@ def Module.WpWith {sig : List FnTy} (Q : Nat → Mem 64 → fns FnWp sig → Pro
   | used, mem, [], .export_ funcs => Q used mem funcs
   | _, _, _, _ => False
 
-/-- Extract `Fs` and `Module.WpWith` from any `Module.Wp` on a parametric module, while proving
-that the accumulated memory equals `mem_prefix ∪ atBytes globBytesList (ofNat used)`. -/
+/-- Extract the ordered list of `letfn` specifications `Fs` and `Module.WpWith` from any
+`Module.Wp` on a parametric module (the accumulated memory equivalence is proved in
+`Module.toT_walk`). -/
 theorem Module.Wp.exists_with {sig : List FnTy} {Q : Nat → Mem 64 → fns FnWp sig → Prop}
     {m₁ : Module type.Interp Pre FnWp sig} {m₂ : Module (TVar Val) (TLabel Cont) TFn sig}
     (h : Module.Sim (fun _ _ _ _ => True) m₁ m₂) :
@@ -1149,6 +1190,71 @@ theorem callMemBase0_data_toList (mod : PModuleTy byteArraySig) (bs₁ bs₂ bs�
     (callMemBase0 mod bs₁ bs₂ bs₃).data.toList =
       (globBytes mod).data.toList ++ bs₁.data.toList ++ bs₂.data.toList ++ bs₃.data.toList := by
   simp [callMemBase0, ByteArray.data_append, Array.toList_append, List.append_assoc]
+
+/-- **General-signature `WordLoopMem → LeanQbe.T` Soundness Theorem (arbitrary `sig : List FnTy`):**
+For ANY well-formed `WordLoopMem` module `mod : PModuleTy sig` satisfying `Module.Wp 0 ∅ mod Q`,
+there exists a contract environment `Γ` such that `ModuleOk Γ (toT mod)` holds, the global memory
+footprint `(globBytes mod).size < 2 ^ 64`, `Q` holds at
+`((globBytes mod).size, (globBytes mod).At 0#64)`
+for exported specs `fs₁`, and every exported symbol in `Module.exportNames` implements its spec
+in `Env.ofModule (toT mod) Γ`. -/
+theorem toT_ok_of_moduleWp {sig : List FnTy} {mod : PModuleTy sig} (hwf : mod.Wf)
+    {Q : Nat → Mem 64 → fns FnWp sig → Prop}
+    (hwp : Module.Wp 0 ∅ (mod type.Interp Pre FnWp) Q) :
+    ∃ (Γ : Env) (fs₁ : fns FnWp sig),
+      ModuleOk Γ (toT mod) ∧
+      (globBytes mod).size < 2 ^ 64 ∧
+      Q (globBytes mod).size ((globBytes mod).data.toList.At 0#64) fs₁ ∧
+      FnsRel (FnOk Γ) sig fs₁ (Module.exportNames 0 0 (mod (TVar Val) (TLabel Cont) TFn)) := by
+  have hpar : mod.Parametric := hwf.toParametric
+  have hsim1 : Module.Sim (fun _ _ _ _ => True)
+      (mod type.Interp Pre FnWp) (mod (TVar Val) (TLabel Cont) TFn) :=
+    hpar (L₁ := Pre) (L₂ := TLabel Cont) (F₁ := FnWp) (F₂ := TFn) (fun _ _ _ _ => True)
+  obtain ⟨Fs, hWpWith⟩ :=
+    Module.Wp.exists_with hsim1 0 ∅ 0 WordLoopMem.domBelow_empty hwp
+  have hsim2 : Module.Sim (FnOk (envOf Fs))
+      (mod type.Interp Pre FnWp) (mod (TVar Val) (TLabel Cont) TFn) :=
+    hpar (L₁ := Pre) (L₂ := TLabel Cont) (F₁ := FnWp) (F₂ := TFn) (FnOk (envOf Fs))
+  obtain ⟨hsigs, hbodies, fs₁, hfitG, memEnd, hmemEnd, _, hQ, hrel⟩ :=
+    Module.toT_walk (FsAll := Fs) hsim2 0 ∅ 0 Fs
+      (fun k S h => by rwa [Nat.zero_add]) (by decide) WordLoopMem.domBelow_empty hWpWith
+  have hModOk : ModuleOk (envOf Fs) (toT mod) := by
+    refine ⟨toT_nodup mod, fun pre fn post hsplit => ?_⟩
+    have hfnMem : fn ∈ (toT mod).fns := hsplit ▸ List.mem_append_right _ List.mem_cons_self
+    refine ⟨toT_wf hwf fn hfnMem, ?_, ?_⟩
+    · change fn.callsOk (pre.map Fn.sig ++ [].map _) []
+      simpa only [List.map_nil, List.append_nil] using toT_fn_callsOk hwf hsplit
+    · intro xs m Q' X hΓ
+      simp only [toT, List.mem_map] at hfnMem
+      obtain ⟨⟨⟨as, t⟩, i⟩, hmemZip, rfl⟩ := hfnMem
+      have hi := List.mem_zipIdx_iff_getElem?.mp hmemZip
+      rw [hsigs, List.getElem?_map] at hi
+      obtain ⟨S, hS, hSeq⟩ := Option.map_eq_some_iff.mp hi
+      cases hSeq
+      obtain ⟨i', S', args, Qw, hS', hname, hF, heq⟩ := hΓ
+      have hii : i' = i := (fnSym_inj hname).symm
+      subst hii
+      cases Option.some.inj (hS'.symm.trans hS)
+      dsimp only at xs Q' heq ⊢
+      obtain ⟨rfl, rfl⟩ : xs = toTup S.as args ∧ Q' = fun r m' => Qw m' r.1 := by
+        simpa using heq
+      have hbody := hbodies i' S hS m args Qw X hF
+      rwa [Nat.zero_add] at hbody
+  have hgSize : (globBytes mod).size =
+      (Module.globBytesList 0 0 (mod (TVar Val) (TLabel Cont) TFn)).length := by
+    simp [globBytes, ByteArray.size]
+  have hgList : (globBytes mod).data.toList =
+      Module.globBytesList 0 0 (mod (TVar Val) (TLabel Cont) TFn) := by
+    simp [globBytes]
+  rw [Nat.zero_add] at hfitG hQ
+  have hmem0Eq : memEnd = (globBytes mod).data.toList.At 0#64 := by
+    have hgb : (globBytes mod).data.toList.length = (globBytes mod).size := Array.length_toList
+    rw [hmemEnd, ← atBytes_eq _ 0#64 (by rw [hgb]; omega), hgList]
+    apply Std.ExtHashMap.ext_getElem?; intro k
+    change (Std.ExtHashMap.emptyWithCapacity.union _)[k]? = _
+    simp [Std.ExtHashMap.union_eq, Std.ExtHashMap.getElem?_union, WordLoopMem.atBytes]
+  rw [← hgSize, hmem0Eq] at hQ
+  exact ⟨envOf Fs, fs₁, hModOk, by omega, hQ, hrel⟩
 
 /-- **Master `WordLoopMem → LeanQbe.T` Bridge Theorem:**
 For ANY well-formed 3-ByteArray `WordLoopMem` module `mod` satisfying `CallSpec mod bs₁ bs₂ bs₃ Q`,
