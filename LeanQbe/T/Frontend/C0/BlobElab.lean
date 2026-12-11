@@ -4,6 +4,9 @@ public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Logic.FrameCalc.Std.BytesBase
 public import LeanQbe.T.Logic.MemLemmas
 public import LeanQbe.T.Logic.Arith
+public import LeanQbe.T.Rodata
+public import LeanQbe.T.WP
+import LeanQbe.T.RodataLemmas
 public meta import Lean.Elab.Command
 public meta import Lean.Elab.Eval
 
@@ -805,6 +808,53 @@ meta unsafe def elabC0RodataBlob : Elab.Command.CommandElab := fun stx => do
   elabBlobCmdStr s!"attribute [{grindAttr}] {nm}.bytes_length"
   for thmSrc in blobLoadThms nm bits elemBytes len byteLen do
     elabBlobCmdStr thmSrc
+  let nmLit := reprStr nm
+  let roCmds : List String :=
+    [ s!"def {nm}.rodataDef (sym : LeanQbe.T.Sym := {nmLit}) " ++
+      "(isGlobal : Bool := false) : LeanQbe.T.RodataDef :=\n" ++
+      s!"  LeanQbe.T.RodataDef.ofBytes sym {nm}.ba {elemBytes} isGlobal"
+    , s!"theorem {nm}.rodataDef_evalBytes (sym : LeanQbe.T.Sym := {nmLit})\n" ++
+      "    (isGlobal : Bool := false) :\n" ++
+      s!"    ({nm}.rodataDef sym isGlobal).evalBytes = {nm}.bytes := by\n" ++
+      s!"  simp [{nm}.rodataDef, LeanQbe.T.RodataDef.ofBytes, LeanQbe.T.RodataDef.evalBytes,\n" ++
+      s!"    LeanQbe.T.RodataItem.listEvalBytes, LeanQbe.T.RodataItem.evalBytes, {nm}.bytes]"
+    , s!"theorem {nm}.rodataDef_alignOk (sym : LeanQbe.T.Sym := {nmLit})\n" ++
+      "    (isGlobal : Bool := false) :\n" ++
+      s!"    ({nm}.rodataDef sym isGlobal).alignOk = true := by\n" ++
+      s!"  simp [{nm}.rodataDef, LeanQbe.T.RodataDef.ofBytes, LeanQbe.T.RodataDef.alignOk]"
+    , s!"theorem {nm}.load_ro_nat_off " ++
+      "{ro : LeanQbe.T.RoState} {p : BitVec 64} {bs : List UInt8}\n" ++
+      "    {R_ro : Mem 64 → Prop} {m : Mem 64}\n" ++
+      s!"    (hwf : {nm}.TableWf bs) (hdisj : m.inter ro.mem = ∅)\n" ++
+      "    (hro : (LeanQbe.T.bytes p bs ⋆ R_ro) ro.mem)\n" ++
+      s!"    (i : Nat) (hi : i < {len}) :\n" ++
+      "    LeanQbe.T.loadVal (LeanQbe.T.roLoadMem ro.mem m) " ++
+      s!"(LeanQbe.T.Ty.bits {bits})\n" ++
+      s!"      (p + BitVec.ofNat 64 ({elemBytes} * i)) = some ({nm}.read i) := by\n" ++
+      s!"  have hOff : {elemBytes} * i + {elemBytes} ≤ bs.length := by " ++
+      "rw [hwf.length_eq]; omega\n" ++
+      "  have hLen : bs.length ≤ 2 ^ 64 := by rw [hwf.length_eq]; decide\n" ++
+      s!"  have h1 := LeanQbe.T.Frontend.C0.loadVal_bytes_u{bits} (base := p)\n" ++
+      s!"    (off := {elemBytes} * i) hOff hLen hro\n" ++
+      "  have h2 := LeanQbe.T.loadVal_roLoadMem_of_ro hdisj h1\n" ++
+      s!"  simpa [{nm}.read, hwf.eq_bytes] using h2"
+    , s!"theorem {nm}.load_wpRo_nat_off " ++
+      "{ro : LeanQbe.T.RoState} {Γ : LeanQbe.T.Env}\n" ++
+      "    {rs : List LeanQbe.T.Ty} {Q : LeanQbe.T.Post rs} {X : LeanQbe.T.XPost}\n" ++
+      "    {p : BitVec 64} {a : LeanQbe.T.Arg LeanQbe.T.Val LeanQbe.T.i64}\n" ++
+      s!"    " ++ "{k : LeanQbe.T.Val (LeanQbe.T.Ty.bits " ++ s!"{bits}" ++ ") →\n" ++
+      "      LeanQbe.T.Expr LeanQbe.T.Val LeanQbe.T.Cont rs}\n" ++
+      "    {bs : List UInt8} {R_ro : Mem 64 → Prop} {m : Mem 64}\n" ++
+      s!"    (hwf : {nm}.TableWf bs) (hdisj : m.inter ro.mem = ∅)\n" ++
+      "    (hro : (LeanQbe.T.bytes p bs ⋆ R_ro) ro.mem)\n" ++
+      s!"    (i : Nat) (hi : i < {len})\n" ++
+      s!"    (hAddr : a.val = p + BitVec.ofNat 64 ({elemBytes} * i))\n" ++
+      s!"    (hk : LeanQbe.T.wpRo ro Γ Q X (k ({nm}.read i)) m) :\n" ++
+      s!"    LeanQbe.T.wpRo ro Γ Q X (.load (LeanQbe.T.Ty.bits {bits}) a k) m :=\n" ++
+      s!"  ⟨{nm}.read i, hAddr ▸ {nm}.load_ro_nat_off hwf hdisj hro i hi, hk⟩"
+    ]
+  for roSrc in roCmds do
+    elabBlobCmdStr roSrc
 
 end
 

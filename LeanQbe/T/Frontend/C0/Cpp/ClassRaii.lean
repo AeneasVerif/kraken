@@ -944,7 +944,7 @@ private def buildClassHooksAux (fuel : Nat) : ResolveHooks :=
           checkClassDtorAccessible ctx clsCanon
           let targs ← args.mapM (chk ctx)
           let (ctorMangled, finalArgs) ← resolveCtorCall chk ctx ci targs
-          let isMem := ci.kind == .memOnly
+          let isMem := ci.kind == .memOnly || ctx.addrTakenLocals.contains nm
           let lv : LocalVarInfo := { name := nm, ty := rty, isLVal := true, isMemBacked := isMem }
           pure (some (.decl rty nm (.ctorArgs [.call [ctorMangled] true finalArgs]), [lv]))
       match s with
@@ -997,7 +997,7 @@ private def buildClassHooksAux (fuel : Nat) : ResolveHooks :=
         let some ci := ctx.sym.classes.get? clsCanon | return none
         checkClassNotAbstract ctx.sym clsCanon s!"local variable '{nm}'"
         checkClassDtorAccessible ctx clsCanon
-        let isMem := ci.kind == .memOnly
+        let isMem := ci.kind == .memOnly || ctx.addrTakenLocals.contains nm
         if !ci.ctors.isEmpty then
           let hasZeroCtor := ci.ctors.any fun c =>
             !c.isDeleted && c.params.all (·.defaultVal.isSome)
@@ -1083,7 +1083,8 @@ private def checkSigNoDtorByVal (sym : SymbolTable) (fnDesc : String) (params : 
         if let some ci := sym.classes.get? cls then
           let okByVal := (ci.kind matches .regHandle _) ||
             ((ci.kind matches .sroa _) &&
-              (ci.hasMoveCtor || ci.isLambdaClosure || ci.methods.contains "__op_call"))
+              (ci.hasMoveCtor || ci.isLambdaClosure || ci.methods.contains "__op_call" ||
+                cls.startsWith fnRefClsPrefix))
           if !okByVal then
             throw (s!"parameter '{p.name.getD "_"}' of '{fnDesc}' cannot pass >8B class " ++
               s!"'{cls}' by value (use 'const {cls} &' or '{cls} &')")
@@ -1169,6 +1170,7 @@ def checkClassBodies (hooks : ResolveHooks) (sym : SymbolTable) (unit : CppUnit)
             sym, curNs := ci.nsPath, curUsings := us
             enclosingClass := some ci.canonName, thisIsConst := m.isConst
             retTy := m.retTy, locals := initLocs
+            addrTakenLocals := collectAddrTakenInStmts sym body
           }
           let (body', _) ← checkStmtList hooks ctx body
           pure { m with body := some body' }
@@ -1193,6 +1195,7 @@ def checkClassBodies (hooks : ResolveHooks) (sym : SymbolTable) (unit : CppUnit)
             sym, curNs := ci.nsPath, curUsings := us
             enclosingClass := some ci.canonName, thisIsConst := false, inCtorOrDtor := true
             retTy := QualType.plain .void, locals := initLocs
+            addrTakenLocals := collectAddrTakenInStmts sym body
           }
           let mut seenInits : Std.HashSet String := {}
           let mut inits' : List MemberInit := []
@@ -1280,6 +1283,7 @@ def checkClassBodies (hooks : ResolveHooks) (sym : SymbolTable) (unit : CppUnit)
               sym, curNs := ci.nsPath, curUsings := us
               enclosingClass := some ci.canonName, thisIsConst := false, inCtorOrDtor := true
               retTy := QualType.plain .void, locals := []
+              addrTakenLocals := collectAddrTakenInStmts sym body
             }
             let (body', _) ← checkStmtList hooks ctx body
             pure (some { dt with body := some body' })

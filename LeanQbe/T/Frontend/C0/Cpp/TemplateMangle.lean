@@ -61,7 +61,13 @@ partial def mangleCanonType (qt : QualType) : String :=
     | .named p _ | .structTag p _ | .unionTag p _ | .enumTag p _ =>
       let s := manglePath p
       s!"N{s.length}{s}"
-    | .anonAggregate _ _ => "N4anon"
+    | .anonAggregate isU flds =>
+      let tag := if isU then "Yu" else "Ys"
+      let fEnc := flds.map fun f =>
+        let nm := f.name.getD ""
+        let bw := match f.bitWidth with | some w => s!"w{w}_" | none => ""
+        s!"_{nm.length}_{nm}_{bw}{mangleCanonType f.ty}"
+      s!"{tag}{flds.length}{String.join fEnc}"
     | .tuple ts => s!"Z{ts.length}{String.join (ts.map mangleCanonType)}"
     | .optional e => s!"O{mangleCanonType e}"
     | .expected ok err => s!"E{mangleCanonType ok}{mangleCanonType err}"
@@ -124,6 +130,9 @@ partial def ppCanonQualType (qt : QualType) : String :=
     | .tuple ts => s!"({String.intercalate ", " (ts.map ppCanonQualType)})"
     | .fnPtr ret ps =>
       s!"{ppCanonQualType ret} (*)({String.intercalate ", " (ps.map ppCanonQualType)})"
+    | .anonAggregate isU flds =>
+      let kw := if isU then "union" else "struct"
+      s!"{kw}\{{flds.length}}"
     | .auto => "auto"
     | .nullptrTy => "nullptr_t"
     | _ => "<template>"

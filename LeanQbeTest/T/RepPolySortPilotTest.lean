@@ -10,6 +10,9 @@ import LeanQbe.T.Logic.Rep.Array
 import LeanQbe.T.Logic.Rep.Slice
 import LeanQbe.T.Logic.Rep.Functor
 import LeanQbe.T.Logic.Rep.Owned
+import LeanQbe.T.Logic.Rep.RcOwned
+import LeanQbe.T.Logic.Rep.Containers
+import LeanQbe.T.Logic.Rep.RoBridge
 import LeanQbe.T.Logic.Rep.OpsRep
 import LeanQbe.T.Logic.Rep.FrameCalcTactics
 import LeanQbe.T.Logic.Rep.RecordElab
@@ -129,7 +132,9 @@ open Lean LeanQbeTest.T.Common.AxiomAudit
   for modName in [`LeanQbe.T.Logic.Rep.Tup, `LeanQbe.T.Logic.Rep.Core,
                   `LeanQbe.T.Logic.Rep.Array, `LeanQbe.T.Logic.Rep.Slice,
                   `LeanQbe.T.Logic.Rep.Functor, `LeanQbe.T.Logic.Rep.Owned,
-                  `LeanQbe.T.Logic.Rep.OpsRep, `LeanQbe.T.Std.Containers.RepSpec] do
+                  `LeanQbe.T.Logic.Rep.RcOwned, `LeanQbe.T.Logic.Rep.Containers,
+                  `LeanQbe.T.Logic.Rep.RoBridge, `LeanQbe.T.Logic.Rep.OpsRep,
+                  `LeanQbe.T.Std.Containers.RepSpec] do
     let some idx := env.header.moduleNames.idxOf? modName
       | throwError "missing module {modName} in import header"
     let mdata := env.header.moduleData[idx]!
@@ -604,78 +609,6 @@ theorem chunk24OpsRep_rep_eq : chunk24OpsRep.rep = Chunk24.rep := rfl
 /-! ### 4.1 Strict Weak Ordering `CmpSpec` & `CmpOps` Across `u32`, `Box<u32>`, `TripleU32`,
   `Chunk24` -/
 
-private structure StrictTotalOrder (α : Type) where
-  lt      : α → α → Bool
-  irrefl  : ∀ a, lt a a = false
-  asym    : ∀ a b, lt a b = true → lt b a = false
-  trans   : ∀ a b d, lt a b = true → lt b d = true → lt a d = true
-  eq_of_ge : ∀ a b, lt a b = false → lt b a = false → a = b
-
-private def bvOrder (w : Nat) : StrictTotalOrder (BitVec w) where
-  lt := BitVec.ult
-  irrefl := bv_ult_irrefl
-  asym := bv_ult_asym
-  trans := bv_ult_trans
-  eq_of_ge := fun a b h1 h2 => by
-    simp only [BitVec.ult, decide_eq_false_iff_not] at h1 h2
-    exact BitVec.eq_of_toNat_eq (by omega)
-
-private def lexOrder {α β : Type} [DecidableEq α]
-    (O₁ : StrictTotalOrder α) (O₂ : StrictTotalOrder β) : StrictTotalOrder (α × β) where
-  lt := fun x y => if x.1 != y.1 then O₁.lt x.1 y.1 else O₂.lt x.2 y.2
-  irrefl := fun x => by simp [O₂.irrefl]
-  asym := fun x y h => by
-    by_cases h1 : x.1 = y.1
-    · simp only [h1, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte] at h ⊢
-      exact O₂.asym x.2 y.2 h
-    · have h1' : y.1 ≠ x.1 := Ne.symm h1
-      simp only [bne_iff_ne.mpr h1, bne_iff_ne.mpr h1', ↓reduceIte] at h ⊢
-      exact O₁.asym x.1 y.1 h
-  trans := fun x y z hxy hyz => by
-    by_cases hxy1 : x.1 = y.1
-    · simp only [hxy1, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte] at hxy
-      by_cases hyz1 : y.1 = z.1
-      · simp only [hyz1, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte] at hyz
-        simp only [hxy1.trans hyz1, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
-        exact O₂.trans x.2 y.2 z.2 hxy hyz
-      · have hxz1 : x.1 ≠ z.1 := hxy1 ▸ hyz1
-        simp only [bne_iff_ne.mpr hyz1, ↓reduceIte] at hyz
-        simp only [bne_iff_ne.mpr hxz1, ↓reduceIte]
-        rwa [hxy1]
-    · simp only [bne_iff_ne.mpr hxy1, ↓reduceIte] at hxy
-      by_cases hyz1 : y.1 = z.1
-      · have hxz1 : x.1 ≠ z.1 := hyz1 ▸ hxy1
-        simp only [bne_iff_ne.mpr hxz1, ↓reduceIte]
-        rwa [← hyz1]
-      · simp only [bne_iff_ne.mpr hyz1, ↓reduceIte] at hyz
-        have hlt := O₁.trans x.1 y.1 z.1 hxy hyz
-        have hxz1 : x.1 ≠ z.1 := fun heq => by rw [heq, O₁.irrefl] at hlt; cases hlt
-        simp only [bne_iff_ne.mpr hxz1, ↓reduceIte]
-        exact hlt
-  eq_of_ge := fun x y h1 h2 => by
-    by_cases hx1 : x.1 = y.1
-    · simp only [hx1, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte] at h1 h2
-      exact Prod.ext hx1 (O₂.eq_of_ge x.2 y.2 h1 h2)
-    · have hy1 : y.1 ≠ x.1 := Ne.symm hx1
-      simp only [bne_iff_ne.mpr hx1, bne_iff_ne.mpr hy1, ↓reduceIte] at h1 h2
-      exact absurd (O₁.eq_of_ge x.1 y.1 h1 h2) hx1
-
-private theorem pullbackOrder {α β : Type} (f : α → β) (O : StrictTotalOrder β) :
-    (∀ a, O.lt (f a) (f a) = false) ∧
-    (∀ a b, O.lt (f a) (f b) = true → O.lt (f b) (f a) = false) ∧
-    (∀ a b d, O.lt (f a) (f b) = true → O.lt (f b) (f d) = true → O.lt (f a) (f d) = true) ∧
-    (∀ a b d, O.lt (f a) (f b) = false → O.lt (f b) (f a) = false →
-      O.lt (f b) (f d) = false → O.lt (f d) (f b) = false →
-      O.lt (f a) (f d) = false ∧ O.lt (f d) (f a) = false) :=
-  ⟨fun a => O.irrefl (f a),
-   fun a b h => O.asym (f a) (f b) h,
-   fun a b d h1 h2 => O.trans (f a) (f b) (f d) h1 h2,
-   fun a b d h1 h2 h3 h4 => by
-     have hab := O.eq_of_ge (f a) (f b) h1 h2
-     have hbd := O.eq_of_ge (f b) (f d) h3 h4
-     rw [hab, hbd]
-     exact ⟨O.irrefl _, O.irrefl _⟩⟩
-
 def boxLt (a b : Box__t1_Tu32) : Bool :=
   if a.val != b.val then BitVec.ult a.val b.val else BitVec.ult a.tag b.tag
 
@@ -757,17 +690,6 @@ private theorem chunk24LexLaws :
 
 /-! ### 4.2 Functor Specs & Comparator / Callback WP Proofs -/
 
-@[reducible] def fixedPtrFunRep (pTarget : BitVec 64) : Rep Unit where
-  size := 8
-  align := 8
-  abi := .regHandle i64
-  atPtr := fun p _ => cell64 p pTarget
-  argPred := fun vs _ => pureSep (vs.1 = pTarget)
-  size_pos := by decide
-  align_pos := by decide
-  align_dvd_size := Nat.dvd_refl 8
-  memOnly_argPred := fun h _ _ => nomatch_regHandle_memOnly h
-
 @[local framecalc →] private theorem fixedPtrFunRep_argPred_to_emp (pTarget : BitVec 64)
     (vs : Tup Val [i64]) (u : Unit) (m : Mem 64)
     (hm : (fixedPtrFunRep pTarget).argPred vs u m) : emp m :=
@@ -797,21 +719,6 @@ private theorem chunk24LexLaws :
     FunctorSpec Unit Chunk24 Unit (BitVec 64) :=
   FunctorSpec.ofConst (fixedPtrFunRep pAcc) Chunk24.rep Rep.unit (cell64 pAcc)
     (fun _ c acc _ acc' => acc' = acc + (c.words.get 0 + c.words.get 1 + c.words.get 2))
-
-private theorem pureSep_of_sep4_1 {φ : Prop} {B C D : Mem 64 → Prop} {m : Mem 64}
-    (h : (pureSep φ ⋆ B ⋆ C ⋆ D) m) : φ := by
-  have h1 : (pureSep φ ⋆ (B ⋆ C ⋆ D)) m := sep_cast h (by ac_rfl)
-  exact (pureSep_sep_l.mp h1).1
-
-private theorem pureSep_of_sep4_2 {φ : Prop} {A C D : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ pureSep φ ⋆ C ⋆ D) m) : φ := by
-  have h1 : (pureSep φ ⋆ (A ⋆ C ⋆ D)) m := sep_cast h (by ac_rfl)
-  exact (pureSep_sep_l.mp h1).1
-
-private theorem pureSep_of_sep4_3 {φ : Prop} {A B D : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ pureSep φ ⋆ D) m) : φ := by
-  have h1 : (pureSep φ ⋆ (A ⋆ B ⋆ D)) m := sep_cast h (by ac_rfl)
-  exact (pureSep_sep_l.mp h1).1
 
 private theorem mask_low32_lt32 : ∀ j : Fin 32, (4294967295#64).getLsbD j.1 = true := by decide
 

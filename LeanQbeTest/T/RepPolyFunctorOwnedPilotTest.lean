@@ -586,19 +586,6 @@ private def c99Rep3AsanDriver (exp7 exp25 : Nat) : String :=
 theorem rep3_pilot_mod_all_wf : ∀ f ∈ rep3_pilot_mod_fns, f.Wf :=
   rep3_pilot_mod_fns_wf
 
-/-- Fixed-pointer 8-byte `.regHandle i64` representation for pointer-capturing `const` functors
-(`Adder`, `BoxTagAdder`, `TripleBMixer`, `ChunkWord0Adder`) bound to target cell `pTarget`. -/
-@[reducible] def fixedPtrFunRep (pTarget : BitVec 64) : Rep Unit where
-  size := 8
-  align := 8
-  abi := .regHandle i64
-  atPtr := fun p _ => cell64 p pTarget
-  argPred := fun vs _ => pureSep (vs.1 = pTarget)
-  size_pos := by decide
-  align_pos := by decide
-  align_dvd_size := Nat.dvd_refl 8
-  memOnly_argPred := fun h _ _ => nomatch_regHandle_memOnly h
-
 @[local framecalc →] private theorem fixedPtrFunRep_argPred_to_emp (pTarget : BitVec 64)
     (vs : Tup Val [i64]) (u : Unit) (m : Mem 64)
     (hm : (fixedPtrFunRep pTarget).argPred vs u m) : emp m :=
@@ -608,30 +595,6 @@ theorem rep3_pilot_mod_all_wf : ∀ f ∈ rep3_pilot_mod_fns, f.Wf :=
     (vs : Tup Val [i64]) (u : Unit) (heq : FC.Later (vs.1 = pTarget))
     (m : Mem 64) (hm : emp m) : (fixedPtrFunRep pTarget).argPred vs u m :=
   ⟨heq, hm⟩
-
-private theorem pureSep_of_sep4_1 {φ : Prop} {B C D : Mem 64 → Prop} {m : Mem 64}
-    (h : (pureSep φ ⋆ B ⋆ C ⋆ D) m) : φ := by
-  rw [sep_assoc, sep_assoc, pureSep_sep_l] at h; exact h.1
-
-private theorem pureSep_of_sep4_2 {φ : Prop} {A C D : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ pureSep φ ⋆ C ⋆ D) m) : φ := by
-  rw [sep_assoc (A ⋆ pureSep φ)] at h; exact pureSep_mid_prop h
-
-private theorem pureSep_of_sep4_3 {φ : Prop} {A B D : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ pureSep φ ⋆ D) m) : φ :=
-  pureSep_mid_prop h
-
-private theorem pureSep_of_sep5_1 {φ : Prop} {B C D E : Mem 64 → Prop} {m : Mem 64}
-    (h : (pureSep φ ⋆ B ⋆ C ⋆ D ⋆ E) m) : φ := by
-  rw [sep_assoc, sep_assoc, sep_assoc, pureSep_sep_l] at h; exact h.1
-
-private theorem pureSep_of_sep5_2 {φ : Prop} {A C D E : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ pureSep φ ⋆ C ⋆ D ⋆ E) m) : φ := by
-  rw [sep_assoc (A ⋆ pureSep φ), sep_assoc (A ⋆ pureSep φ)] at h; exact pureSep_mid_prop h
-
-private theorem pureSep_of_sep5_3 {φ : Prop} {A B D E : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ pureSep φ ⋆ D ⋆ E) m) : φ := by
-  rw [sep_assoc (A ⋆ B ⋆ pureSep φ)] at h; exact pureSep_mid_prop h
 
 /-! ### 4.1 `CmpSpec` Proofs (`DefaultLess<u32>`, `DefaultLess<u64>`) -/
 
@@ -1399,53 +1362,6 @@ theorem sc_cond_move_scope_wp (Γ : Env) (X : XPost) (pCnt : BitVec 64) (hp : pC
     LiveAllocMap → Mem 64 → Prop :=
   AllocHeapInv h poolBase poolCap
 
-private theorem dynBufWf_moved_empty {α : Type} (R : BytesRep α) (live : LiveAllocMap) :
-    DynBufWf R live { buf := 0#64, cap := 0, bufCap := 0, xs := [] } :=
-  wf_moved_dynBuf R live 0#64 0 0 [] ⟨rfl, rfl, rfl, rfl⟩
-
-private theorem dynBufWf_of_calloc {α : Type} (R : BytesRep α) (live : LiveAllocMap)
-    {p : BitVec 64} {cap bufCap : Nat}
-    (hne : p ≠ 0#64) (hcapPos : 0 < cap) (hcapLt : cap < 2 ^ 64)
-    (hsz : cap * R.size ≤ bufCap) (haddr : p.toNat + bufCap < 2 ^ 64) :
-    DynBufWf R (live.insert p bufCap) { buf := p, cap := cap, bufCap := bufCap, xs := [] } := by
-  refine ⟨Nat.zero_le cap, hcapLt, ?_⟩
-  simp only [hne, ↓reduceIte, LiveAllocMap.insert_self]
-  exact ⟨hcapPos, Nat.mul_comm R.size cap ▸ hsz, haddr, trivial⟩
-
-private theorem dynBufArgPred_moved_intro {α : Type} (R : BytesRep α) (h : BitVec 64)
-    {F : Mem 64 → Prop} {m : Mem 64} (hm : F m) :
-    (dynBufArgPred R h (h, 0#64, 0#64, 0#64, ())
-      { buf := 0#64, cap := 0, bufCap := 0, xs := [] } ⋆ F) m := by
-  dsimp only [dynBufArgPred, DynBufPayload]
-  rw [sep_assoc, pureSep_sep_l]
-  refine ⟨⟨rfl, rfl, rfl, rfl⟩, ?_⟩
-  simp only [↓reduceIte, emp_sep]; exact hm
-
-private theorem dynBufArgPred_alloc_intro {α : Type} (R : BytesRep α) (h p capW : BitVec 64)
-    (bufCap : Nat) (hne : p ≠ 0#64) {F : Mem 64 → Prop} {m : Mem 64}
-    (hm : (bytes p (List.replicate bufCap 0) ⋆ F) m) :
-    (dynBufArgPred R h (h, p, 0#64, capW, ())
-      { buf := p, cap := capW.toNat, bufCap := bufCap, xs := [] } ⋆ F) m := by
-  have hmPay : (DynBufPayload R
-      { buf := p, cap := capW.toNat, bufCap := bufCap, xs := [] } ⋆ F) m :=
-    DynBufPayload.of_zero_bytes_frame R hne hm
-  dsimp only [dynBufArgPred]
-  rw [sep_assoc, pureSep_sep_l]
-  refine ⟨⟨rfl, rfl, rfl, ?_⟩, hmPay⟩
-  rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]
-
-private theorem extract_dynBufArgPred {α : Type} {R : BytesRep α} {h : BitVec 64}
-    {vs : Tup Val [i64, i64, i64, i64]} {st : DynBufState α}
-    {A B : Mem 64 → Prop} {m : Mem 64}
-    (hm : (A ⋆ dynBufArgPred R h vs st ⋆ B) m) :
-    (vs.1 = h ∧ vs.2.1 = st.buf ∧ vs.2.2.1 = BitVec.ofNat 64 st.xs.length ∧
-      vs.2.2.2.1 = BitVec.ofNat 64 st.cap) ∧
-    (A ⋆ DynBufPayload R st ⋆ B) m := by
-  dsimp only [dynBufArgPred] at hm
-  rw [← sep_assoc A, sep_comm A (pureSep _), sep_assoc (pureSep _), sep_assoc (pureSep _),
-    pureSep_sep_l] at hm
-  exact ⟨hm.1, hm.2⟩
-
 private theorem discharge_dynBuf_dtor_c0_free {α : Type} (R : BytesRep α)
     {Γ : Env} {X : XPost} {Q : Post []} {poolBase h : BitVec 64} {poolCap : Nat}
     {live : LiveAllocMap} {st : DynBufState α} {R_fr : Mem 64 → Prop} {m : Mem 64}
@@ -1660,12 +1576,6 @@ local macro "prove_dynBuf_push_ptr_core" "(" body:ident "," bRep:term "," elemTy
       sym => fsteps; tactic =>
         simp only [hlt, decide_false, ↓reduceIte, true_and]; refine ⟨hwf, ?_⟩
         dsimp only [dynBufOwnedRep, dynBufAtPtr, dynBufHdrCells]; framecalc))
-
-private theorem buf_ne_zero_of_idx {α : Type} {R : BytesRep α} {live : LiveAllocMap}
-    {st : DynBufState α} {k : Nat} (hwf : DynBufWf R live st) (hk : k < st.xs.length) :
-    st.buf ≠ 0#64 := fun h0 => by
-  rcases hwf with ⟨_, _, hif⟩; simp only [h0, ↓reduceIte] at hif; rw [hif.2.2] at hk
-  exact Nat.not_lt_zero k hk
 
 set_option hygiene false in
 local macro "prove_dynBuf_get_ptr" "(" body:ident "," extraSimp:tactic ")" : tactic =>

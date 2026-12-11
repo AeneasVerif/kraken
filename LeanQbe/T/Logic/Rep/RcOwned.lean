@@ -1,0 +1,756 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.Logic.Rep.Core
+public import LeanQbe.T.Logic.Rep.Owned
+import LeanQbe.T.OpsLemmas
+import LeanQbe.T.Logic.MemLemmas
+
+/-!
+# Reference-Counted RAII Ownership & Lean Object Headers (`Logic.Rep.RcOwned`)
+
+Zero-meta reference-counted ownership abstraction extending `OwnedRep α ρ` for C++0 `obj_ref<T>`
+and Lean 4 `lean_object*` runtime values:
+* `RcKind`: tagged scalar, persistent (`m_rc = 0`), exclusive (`m_rc = 1`, FBIP), or shared.
+* `LeanObjHdr`: 8-byte SysV LP64 Lean runtime header (`rc : BitVec 32`, `csSz : BitVec 16`,
+  `other : BitVec 8`, `tag : BitVec 8`) matching `RtState.lean`, with exact 64-bit word packing,
+  surjective `BytesRep LeanObjHdr`, and `isPersistent`/`isExcl`/`isShared`/`incRc`/`decRc` laws.
+* `RcOwnedRep α ρ`: extends `OwnedRep α ρ` with `isScalar`, `isPersistent`, `isExcl`, `shareRel`,
+  and the fundamental RC conservation law `share_drop_cancel`.
+* Generic RC contracts (`incValSpec`, `decValSpec`, `copyValSpec`, `exclMutSpec`), pure-value
+  handle duplication (`copyVal_of_incVal_pure`), and 0-leak `RaiiStack` restoration
+  (`inc_dec_zero_leak`).
+* Concrete `RcObjHeap β` / `RcObjCellAt` / `rcObjRefOwnedRep` model for `.regHandle i64`
+  `obj_ref<T>` with full alloc/inc/dec/FBIP/0-leak lifecycle theorems.
+-/
+
+set_option autoImplicit false
+
+namespace LeanQbe.T.Rep
+
+open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC
+
+/-! ## 1. Core Exposed Header, Classification & Heap Model Definitions -/
+
+@[expose] public section
+
+/-- Reference-counting ownership kind of a Lean runtime value or `obj_ref<T>` handle. -/
+inductive RcKind where
+  | scalar
+  | persistent
+  | excl
+  | shared (rc : Nat)
+  deriving DecidableEq, Repr, Inhabited
+
+/-- 8-byte SysV LP64 Lean runtime object header matching `LcnfObj.header` in `RtState.lean`
+(`m_rc : i32 @0`, `m_cs_sz : u16 @4`, `m_other : u8 @6`, `m_tag : u8 @7`). -/
+structure LeanObjHdr where
+  rc    : BitVec 32
+  csSz  : BitVec 16
+  other : BitVec 8
+  tag   : BitVec 8
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Pack `LeanObjHdr` into its 64-bit little-endian header word. -/
+def LeanObjHdr.toWord (h : LeanObjHdr) : BitVec 64 :=
+  h.rc.setWidth 64 |||
+  (h.csSz.setWidth 64 <<< 32) |||
+  (h.other.setWidth 64 <<< 48) |||
+  (h.tag.setWidth 64 <<< 56)
+
+/-- Unpack a 64-bit little-endian header word into `LeanObjHdr`. -/
+def LeanObjHdr.fromWord (w : BitVec 64) : LeanObjHdr where
+  rc    := w.setWidth 32
+  csSz  := (w >>> 32).setWidth 16
+  other := (w >>> 48).setWidth 8
+  tag   := (w >>> 56).setWidth 8
+
+/-- Little-endian 8-byte encoding of `LeanObjHdr`. -/
+def LeanObjHdr.toBytes (h : LeanObjHdr) : List UInt8 :=
+  scalarToBytes i64 h.toWord
+
+/-- Decode an 8-byte little-endian slice into `LeanObjHdr`. -/
+def LeanObjHdr.fromBytes (bs : List UInt8) : LeanObjHdr :=
+  LeanObjHdr.fromWord (scalarFromBytes i64 bs)
+
+/-- True when `h.rc = 0` (persistent / statically immortal Lean object). -/
+def LeanObjHdr.isPersistent (h : LeanObjHdr) : Bool :=
+  h.rc == 0#32
+
+/-- True when `h.rc = 1` (uniquely owned / eligible for FBIP in-place reuse). -/
+def LeanObjHdr.isExcl (h : LeanObjHdr) : Bool :=
+  h.rc == 1#32
+
+/-- True when `1 < h.rc.toNat` (shared heap object). -/
+def LeanObjHdr.isShared (h : LeanObjHdr) : Bool :=
+  1 < h.rc.toNat
+
+/-- Classify a heap header into `.persistent`, `.excl`, or `.shared rc`. -/
+def LeanObjHdr.kind (h : LeanObjHdr) : RcKind :=
+  if h.isPersistent then .persistent
+  else if h.isExcl then .excl
+  else .shared h.rc.toNat
+
+/-- Reference-count increment on `LeanObjHdr` (no-op on persistent objects `rc = 0`). -/
+def LeanObjHdr.incRc (h : LeanObjHdr) : LeanObjHdr :=
+  if h.rc == 0#32 then h else { h with rc := h.rc + 1#32 }
+
+/-- Reference-count decrement on `LeanObjHdr` (no-op on persistent objects `rc = 0`). -/
+def LeanObjHdr.decRc (h : LeanObjHdr) : LeanObjHdr :=
+  if h.rc == 0#32 then h else { h with rc := h.rc - 1#32 }
+
+/-- True iff `p` is an immediate tagged Lean scalar (`(p &&& 1#64) ≠ 0`). -/
+def isTaggedScalar (p : BitVec 64) : Bool :=
+  (p &&& 1#64) != 0#64
+
+/-- Encode a 63-bit immediate value as a tagged Lean scalar pointer `(n <<< 1) ||| 1`. -/
+def mkTaggedScalar (n : BitVec 63) : BitVec 64 :=
+  (n.setWidth 64 <<< 1) ||| 1#64
+
+/-- Reference-counted RAII ownership representation extending `OwnedRep α ρ`. -/
+structure RcOwnedRep (α ρ : Type) extends OwnedRep α ρ where
+  isScalar              : α → Prop
+  isPersistent          : ρ → α → Prop
+  isExcl                : ρ → α → Prop
+  shareRel              : ρ → α → ρ → Prop
+  share_moved_noop      : ∀ r a, movedVal a → shareRel r a r
+  share_scalar_noop     : ∀ r a, isScalar a → shareRel r a r
+  drop_scalar_noop      : ∀ r a, isScalar a → dropRel r a r
+  share_persistent_noop : ∀ r a, isPersistent r a → shareRel r a r
+  drop_persistent_noop  : ∀ r a, isPersistent r a → dropRel r a r
+  share_drop_cancel     : ∀ r a r', wf r a → shareRel r a r' → dropRel r' a r
+
+/-- One heap-allocated RC object entry pairing `LeanObjHdr` with logical payload `val : β`. -/
+structure RcObjEntry (β : Type) where
+  hdr : LeanObjHdr
+  val : β
+  deriving DecidableEq, Repr
+
+/-- Abstract reference-counted object heap (`p ↦ Option (RcObjEntry β)`). -/
+abbrev RcObjHeap (β : Type) : Type := BitVec 64 → Option (RcObjEntry β)
+
+def RcObjHeap.empty {β : Type} : RcObjHeap β :=
+  fun _ => none
+
+def RcObjHeap.insert {β : Type} (H : RcObjHeap β) (p : BitVec 64) (e : RcObjEntry β) :
+    RcObjHeap β :=
+  fun q => if q = p then some e else H q
+
+def RcObjHeap.erase {β : Type} (H : RcObjHeap β) (p : BitVec 64) : RcObjHeap β :=
+  fun q => if q = p then none else H q
+
+/-- Increment the reference count of heap object `p` (no-op if unmapped or persistent). -/
+def RcObjHeap.incAt {β : Type} (H : RcObjHeap β) (p : BitVec 64) : RcObjHeap β :=
+  match H p with
+  | none => H
+  | some e => H.insert p { e with hdr := e.hdr.incRc }
+
+/-- Decrement the reference count of heap object `p` (persistent: no-op; excl: erase; shared:
+decrement `rc` by 1). -/
+def RcObjHeap.decAt {β : Type} (H : RcObjHeap β) (p : BitVec 64) : RcObjHeap β :=
+  match H p with
+  | none => H
+  | some e =>
+    if e.hdr.isPersistent then H
+    else if e.hdr.isExcl then H.erase p
+    else H.insert p { e with hdr := e.hdr.decRc }
+
+/-- FBIP in-place payload update on heap object `p` preserving its `LeanObjHdr` unchanged. -/
+def RcObjHeap.setVal {β : Type} (H : RcObjHeap β) (p : BitVec 64) (v' : β) : RcObjHeap β :=
+  match H p with
+  | none => H
+  | some e => H.insert p { e with val := v' }
+
+/-- Well-formedness of an `obj_ref<β>` handle `p` against `H : RcObjHeap β`. -/
+def RcObjRefWf {β : Type} (H : RcObjHeap β) (p : BitVec 64) : Prop :=
+  p = 0#64 ∨ isTaggedScalar p = true ∨
+    ∃ e, H p = some e ∧ e.hdr.rc.toNat + 1 < 2 ^ 32
+
+/-- Classify a handle `p` against `H : RcObjHeap β` (`none` if null or dangling). -/
+def RcObjHeap.kindAt {β : Type} (H : RcObjHeap β) (p : BitVec 64) : Option RcKind :=
+  if p = 0#64 then none
+  else if isTaggedScalar p then some .scalar
+  else (H p).map (fun e => e.hdr.kind)
+
+end
+
+/-! ## 2. `LeanObjHdr` Bijection & `RcObjHeap` Proof Obligations -/
+
+public section
+
+theorem LeanObjHdr.fromWord_toWord (h : LeanObjHdr) :
+    LeanObjHdr.fromWord h.toWord = h := by
+  cases h with
+  | mk rc csSz other tag =>
+    dsimp only [LeanObjHdr.fromWord]
+    congr 1
+    · apply BitVec.eq_of_getLsbD_eq
+      intro i hi
+      simp [LeanObjHdr.toWord, hi]
+    · apply BitVec.eq_of_getLsbD_eq
+      intro i hi
+      have h64 : 32 + i < 64 := by omega
+      have hge32 : ¬ (32 + i < 32) := by omega
+      have h48 : 32 + i < 48 := by omega
+      have h56 : 32 + i < 56 := by omega
+      have hsub : 32 + i - 32 = i := by omega
+      have hsub64 : i < 64 := by omega
+      simp [LeanObjHdr.toWord, hi, h64, hge32, h48, h56, hsub, hsub64]
+    · apply BitVec.eq_of_getLsbD_eq
+      intro i hi
+      have h64 : 48 + i < 64 := by omega
+      have hge32 : ¬ (48 + i < 32) := by omega
+      have hge48 : ¬ (48 + i < 48) := by omega
+      have h56 : 48 + i < 56 := by omega
+      have hrc : rc.getLsbD (48 + i) = false := BitVec.getLsbD_of_ge rc _ (by omega)
+      have hcs : csSz.getLsbD (48 + i - 32) = false := BitVec.getLsbD_of_ge csSz _ (by omega)
+      have hsub48 : 48 + i - 48 = i := by omega
+      have hsub64 : i < 64 := by omega
+      simp [LeanObjHdr.toWord, hi, h64, hge32, hge48, h56, hrc, hcs, hsub48, hsub64]
+    · apply BitVec.eq_of_getLsbD_eq
+      intro i hi
+      have h64 : 56 + i < 64 := by omega
+      have hge32 : ¬ (56 + i < 32) := by omega
+      have hge48 : ¬ (56 + i < 48) := by omega
+      have hge56 : ¬ (56 + i < 56) := by omega
+      have hrc : rc.getLsbD (56 + i) = false := BitVec.getLsbD_of_ge rc _ (by omega)
+      have hcs : csSz.getLsbD (56 + i - 32) = false := BitVec.getLsbD_of_ge csSz _ (by omega)
+      have hoth : other.getLsbD (56 + i - 48) = false := BitVec.getLsbD_of_ge other _ (by omega)
+      have hsub56 : 56 + i - 56 = i := by omega
+      have hsub64 : i < 64 := by omega
+      simp [LeanObjHdr.toWord, hi, h64, hge32, hge48, hge56, hrc, hcs, hoth, hsub56, hsub64]
+
+theorem LeanObjHdr.toWord_fromWord (w : BitVec 64) :
+    (LeanObjHdr.fromWord w).toWord = w := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp only [LeanObjHdr.toWord, LeanObjHdr.fromWord, BitVec.getLsbD_or,
+    BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight,
+    hi, decide_true, Bool.true_and]
+  by_cases h1 : i < 32
+  · have h48 : i < 48 := by omega
+    have h56 : i < 56 := by omega
+    simp [h1, h48, h56]
+  · by_cases h2 : i < 48
+    · have h56 : i < 56 := by omega
+      have h16 : i - 32 < 16 := by omega
+      have h64 : i - 32 < 64 := by omega
+      have heq : 32 + (i - 32) = i := by omega
+      simp [h1, h2, h56, h16, h64, heq]
+    · by_cases h3 : i < 56
+      · have h16 : ¬ (i - 32 < 16) := by omega
+        have h8 : i - 48 < 8 := by omega
+        have h64 : i - 48 < 64 := by omega
+        have heq : 48 + (i - 48) = i := by omega
+        simp [h1, h2, h3, h16, h8, h64, heq]
+      · have h16 : ¬ (i - 32 < 16) := by omega
+        have h8a : ¬ (i - 48 < 8) := by omega
+        have h8b : i - 56 < 8 := by omega
+        have h64 : i - 56 < 64 := by omega
+        have heq : 56 + (i - 56) = i := by omega
+        simp [h1, h2, h3, h16, h8a, h8b, h64, heq]
+
+theorem LeanObjHdr.toBytes_length (h : LeanObjHdr) :
+    h.toBytes.length = 8 :=
+  scalarToBytes_length i64 h.toWord
+
+theorem LeanObjHdr.fromBytes_toBytes (h : LeanObjHdr) :
+    LeanObjHdr.fromBytes h.toBytes = h := by
+  dsimp only [LeanObjHdr.fromBytes, LeanObjHdr.toBytes]
+  rw [scalarFromBytes_toBytes i64 rfl h.toWord, LeanObjHdr.fromWord_toWord]
+
+theorem LeanObjHdr.toBytes_fromBytes (bs : List UInt8) (hbs : bs.length = 8) :
+    (LeanObjHdr.fromBytes bs).toBytes = bs := by
+  dsimp only [LeanObjHdr.toBytes, LeanObjHdr.fromBytes]
+  rw [LeanObjHdr.toWord_fromWord, scalarToBytes_fromBytes i64 rfl bs hbs]
+
+private theorem scalarToBytes_bits_eq {n b : Nat} (hb : (Ty.bits n).bytes = b)
+    (hn : n = 8 * b) (v : BitVec n) :
+    scalarToBytes (.bits n) v = Int.toBytes b v.toInt := by
+  subst hn
+  dsimp only [scalarToBytes, toBits]
+  rw [hb, BitVec.setWidth_eq]
+
+private theorem list_split_8 {α : Type} {bs : List α} (hlen : bs.length = 8) :
+    bs = (bs.drop 0).take 4 ++ (bs.drop 4).take 2 ++
+      (bs.drop 6).take 1 ++ (bs.drop 7).take 1 := by
+  rcases bs with
+    _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, _ | ⟨b4, _ | ⟨b5, _ | ⟨b6, _ | ⟨b7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;>
+    try (simp at hlen; done)
+  rfl
+
+theorem LeanObjHdr.toBytes_eq_fields (h : LeanObjHdr) :
+    h.toBytes =
+      scalarToBytes i32 h.rc ++ scalarToBytes i16 h.csSz ++
+      scalarToBytes i8 h.other ++ scalarToBytes i8 h.tag := by
+  have hfw := LeanObjHdr.fromWord_toWord h
+  have hrc : c0OverlayGetBv 8 0 4 h.toWord = h.rc := by
+    change (h.toWord >>> 0).setWidth 32 = h.rc
+    rw [BitVec.ushiftRight_zero]
+    exact congrArg LeanObjHdr.rc hfw
+  have hcs : c0OverlayGetBv 8 4 2 h.toWord = h.csSz :=
+    congrArg LeanObjHdr.csSz hfw
+  have hoth : c0OverlayGetBv 8 6 1 h.toWord = h.other :=
+    congrArg LeanObjHdr.other hfw
+  have htag : c0OverlayGetBv 8 7 1 h.toWord = h.tag :=
+    congrArg LeanObjHdr.tag hfw
+  have h8 : h.toBytes = Int.toBytes 8 h.toWord.toInt :=
+    scalarToBytes_bits_eq (n := 64) (b := 8) rfl rfl h.toWord
+  rw [h8, scalarToBytes_bits_eq (n := 32) (b := 4) rfl rfl h.rc,
+    scalarToBytes_bits_eq (n := 16) (b := 2) rfl rfl h.csSz,
+    scalarToBytes_bits_eq (n := 8) (b := 1) rfl rfl h.other,
+    scalarToBytes_bits_eq (n := 8) (b := 1) rfl rfl h.tag]
+  rw [list_split_8 (Int.toBytes_length 8 h.toWord.toInt),
+    c0Overlay_slice 8 0 4 (by decide) h.toWord,
+    c0Overlay_slice 8 4 2 (by decide) h.toWord,
+    c0Overlay_slice 8 6 1 (by decide) h.toWord,
+    c0Overlay_slice 8 7 1 (by decide) h.toWord,
+    hrc, hcs, hoth, htag]
+
+@[simp] theorem LeanObjHdr.incRc_of_persistent {h : LeanObjHdr} (hp : h.isPersistent = true) :
+    h.incRc = h := by
+  dsimp only [LeanObjHdr.incRc, LeanObjHdr.isPersistent] at hp ⊢
+  simp [hp]
+
+@[simp] theorem LeanObjHdr.decRc_of_persistent {h : LeanObjHdr} (hp : h.isPersistent = true) :
+    h.decRc = h := by
+  dsimp only [LeanObjHdr.decRc, LeanObjHdr.isPersistent] at hp ⊢
+  simp [hp]
+
+theorem LeanObjHdr.decRc_incRc (h : LeanObjHdr) (hno : h.rc.toNat + 1 < 2 ^ 32) :
+    h.incRc.decRc = h := by
+  by_cases h0 : h.rc = 0#32
+  · have hp : h.isPersistent = true := by simp [LeanObjHdr.isPersistent, h0]
+    rw [LeanObjHdr.incRc_of_persistent hp, LeanObjHdr.decRc_of_persistent hp]
+  · have hrcNe0 : h.rc.toNat ≠ 0 := fun hz => h0 (BitVec.eq_of_toNat_eq hz)
+    have h1 : (1#32 : BitVec 32).toNat = 1 := rfl
+    have haddToNat : (h.rc + 1#32).toNat = h.rc.toNat + 1 := by
+      rw [BitVec.toNat_add, h1, Nat.mod_eq_of_lt hno]
+    have haddNe0 : h.rc + 1#32 ≠ 0#32 := by
+      intro hz
+      have htn := congrArg BitVec.toNat hz
+      rw [haddToNat] at htn
+      change h.rc.toNat + 1 = 0 at htn
+      omega
+    have hbeq0 : (h.rc == 0#32) = false := beq_false_of_ne h0
+    have hbeqAdd : ((h.rc + 1#32) == 0#32) = false := beq_false_of_ne haddNe0
+    dsimp only [LeanObjHdr.incRc, LeanObjHdr.decRc]
+    simp only [hbeq0, hbeqAdd, Bool.false_eq_true, ↓reduceIte, BitVec.add_sub_cancel]
+
+@[simp] theorem isTaggedScalar_zero : isTaggedScalar 0#64 = false := by
+  decide
+
+theorem isTaggedScalar_mkTaggedScalar (n : BitVec 63) :
+    isTaggedScalar (mkTaggedScalar n) = true := by
+  apply bne_iff_ne.mpr
+  intro h
+  have h0 := congrArg (fun x : BitVec 64 => x.getLsbD 0) h
+  have h1 : (1#64 : BitVec 64).getLsbD 0 = true := by decide
+  have hz : (0#64 : BitVec 64).getLsbD 0 = false := by decide
+  simp only [mkTaggedScalar, BitVec.getLsbD_and, BitVec.getLsbD_or, h1, hz,
+    Bool.or_true, Bool.and_true] at h0
+  exact Bool.noConfusion h0
+
+theorem isTaggedScalar_of_aligned8 {p : BitVec 64} (h : aligned p 8) :
+    isTaggedScalar p = false := by
+  have hmod : p.toNat % 2 = 0 := by
+    dsimp only [aligned] at h
+    omega
+  have hand : p &&& 1#64 = 0#64 := by
+    apply BitVec.eq_of_toNat_eq
+    have h1 : (1#64 : BitVec 64).toNat = 1 := rfl
+    rw [BitVec.toNat_and, h1, Nat.and_one_is_mod, hmod]
+    rfl
+  dsimp only [isTaggedScalar]
+  rw [hand]
+  rfl
+
+@[simp] theorem RcObjHeap.insert_self {β : Type} (H : RcObjHeap β) (p : BitVec 64)
+    (e : RcObjEntry β) : (H.insert p e) p = some e := by
+  simp [RcObjHeap.insert]
+
+@[simp] theorem RcObjHeap.insert_ne {β : Type} (H : RcObjHeap β) {p q : BitVec 64} (h : q ≠ p)
+    (e : RcObjEntry β) : (H.insert p e) q = H q := by
+  simp [RcObjHeap.insert, h]
+
+@[simp] theorem RcObjHeap.erase_self {β : Type} (H : RcObjHeap β) (p : BitVec 64) :
+    (H.erase p) p = none := by
+  simp [RcObjHeap.erase]
+
+@[simp] theorem RcObjHeap.erase_ne {β : Type} (H : RcObjHeap β) {p q : BitVec 64} (h : q ≠ p) :
+    (H.erase p) q = H q := by
+  simp [RcObjHeap.erase, h]
+
+theorem RcObjHeap.insert_self_eq {β : Type} {H : RcObjHeap β} {p : BitVec 64} {e : RcObjEntry β}
+    (hp : H p = some e) : H.insert p e = H := by
+  funext q
+  by_cases hq : q = p
+  · subst hq; simp [RcObjHeap.insert, hp]
+  · simp [RcObjHeap.insert, hq]
+
+theorem RcObjHeap.insert_insert_same {β : Type} (H : RcObjHeap β) (p : BitVec 64)
+    (e₁ e₂ : RcObjEntry β) : (H.insert p e₁).insert p e₂ = H.insert p e₂ := by
+  funext q
+  by_cases hq : q = p <;> simp [RcObjHeap.insert, hq]
+
+theorem RcObjHeap.erase_insert_of_none {β : Type} {H : RcObjHeap β} {p : BitVec 64}
+    {e : RcObjEntry β} (hp : H p = none) : (H.insert p e).erase p = H := by
+  funext q
+  by_cases hq : q = p <;> simp [RcObjHeap.erase, RcObjHeap.insert, hq, hp]
+
+theorem RcObjHeap.incAt_of_persistent {β : Type} {H : RcObjHeap β} {p : BitVec 64}
+    {e : RcObjEntry β} (hp : H p = some e) (hpers : e.hdr.isPersistent = true) :
+    H.incAt p = H := by
+  dsimp only [RcObjHeap.incAt]
+  rw [hp]
+  dsimp only
+  rw [LeanObjHdr.incRc_of_persistent hpers]
+  exact RcObjHeap.insert_self_eq hp
+
+theorem RcObjHeap.decAt_of_persistent {β : Type} {H : RcObjHeap β} {p : BitVec 64}
+    {e : RcObjEntry β} (hp : H p = some e) (hpers : e.hdr.isPersistent = true) :
+    H.decAt p = H := by
+  dsimp only [RcObjHeap.decAt]
+  rw [hp]
+  simp [hpers]
+
+theorem RcObjHeap.decAt_incAt {β : Type} {H : RcObjHeap β} {p : BitVec 64} {e : RcObjEntry β}
+    (hp : H p = some e) (hno : e.hdr.rc.toNat + 1 < 2 ^ 32) :
+    (H.incAt p).decAt p = H := by
+  by_cases h0 : e.hdr.rc = 0#32
+  · have hpers : e.hdr.isPersistent = true := by simp [LeanObjHdr.isPersistent, h0]
+    rw [RcObjHeap.incAt_of_persistent hp hpers, RcObjHeap.decAt_of_persistent hp hpers]
+  · have hrcNe0 : e.hdr.rc.toNat ≠ 0 := fun hz => h0 (BitVec.eq_of_toNat_eq hz)
+    have h1 : (1#32 : BitVec 32).toNat = 1 := rfl
+    have haddToNat : (e.hdr.rc + 1#32).toNat = e.hdr.rc.toNat + 1 := by
+      rw [BitVec.toNat_add, h1, Nat.mod_eq_of_lt hno]
+    have hbeq0 : (e.hdr.rc == 0#32) = false := beq_false_of_ne h0
+    have hincEq : e.hdr.incRc = { e.hdr with rc := e.hdr.rc + 1#32 } := by
+      dsimp only [LeanObjHdr.incRc]
+      simp [hbeq0]
+    have haddNe0 : e.hdr.rc + 1#32 ≠ 0#32 := by
+      intro hz
+      have htn := congrArg BitVec.toNat hz
+      rw [haddToNat] at htn
+      change e.hdr.rc.toNat + 1 = 0 at htn
+      omega
+    have haddNe1 : e.hdr.rc + 1#32 ≠ 1#32 := by
+      intro hz
+      have htn := congrArg BitVec.toNat hz
+      rw [haddToNat] at htn
+      change e.hdr.rc.toNat + 1 = 1 at htn
+      omega
+    have hnotPers : e.hdr.incRc.isPersistent = false := by
+      rw [hincEq]
+      exact beq_false_of_ne haddNe0
+    have hnotExcl : e.hdr.incRc.isExcl = false := by
+      rw [hincEq]
+      exact beq_false_of_ne haddNe1
+    dsimp only [RcObjHeap.incAt, RcObjHeap.decAt]
+    rw [hp]
+    dsimp only
+    rw [RcObjHeap.insert_self]
+    dsimp only
+    simp only [hnotPers, hnotExcl, Bool.false_eq_true, ↓reduceIte,
+      LeanObjHdr.decRc_incRc e.hdr hno, RcObjHeap.insert_insert_same]
+    exact RcObjHeap.insert_self_eq hp
+
+theorem wf_moved_rcObjRef {β : Type} (H : RcObjHeap β) (p : BitVec 64) (hm : p = 0#64) :
+    RcObjRefWf H p :=
+  Or.inl hm
+
+theorem drop_moved_rcObjRef {β : Type} (H : RcObjHeap β) (p : BitVec 64) (hm : p = 0#64) :
+    H = (if p = 0#64 ∨ isTaggedScalar p = true then H else H.decAt p) := by
+  simp [hm]
+
+theorem share_moved_rcObjRef {β : Type} (H : RcObjHeap β) (p : BitVec 64) (hm : p = 0#64) :
+    H = (if p = 0#64 ∨ isTaggedScalar p = true then H else H.incAt p) := by
+  simp [hm]
+
+theorem share_scalar_rcObjRef {β : Type} (H : RcObjHeap β) (p : BitVec 64)
+    (hs : isTaggedScalar p = true) :
+    H = (if p = 0#64 ∨ isTaggedScalar p = true then H else H.incAt p) := by
+  simp [hs]
+
+theorem drop_scalar_rcObjRef {β : Type} (H : RcObjHeap β) (p : BitVec 64)
+    (hs : isTaggedScalar p = true) :
+    H = (if p = 0#64 ∨ isTaggedScalar p = true then H else H.decAt p) := by
+  simp [hs]
+
+theorem share_persistent_rcObjRef {β : Type} (H : RcObjHeap β) (p : BitVec 64)
+    (hp : p ≠ 0#64 ∧ isTaggedScalar p = false ∧
+      ∃ e, H p = some e ∧ e.hdr.isPersistent = true) :
+    H = (if p = 0#64 ∨ isTaggedScalar p = true then H else H.incAt p) := by
+  rcases hp with ⟨hne, hsc, e, hmem, hpers⟩
+  simp only [hne, hsc, Bool.false_eq_true, or_self, ↓reduceIte]
+  exact (RcObjHeap.incAt_of_persistent hmem hpers).symm
+
+theorem drop_persistent_rcObjRef {β : Type} (H : RcObjHeap β) (p : BitVec 64)
+    (hp : p ≠ 0#64 ∧ isTaggedScalar p = false ∧
+      ∃ e, H p = some e ∧ e.hdr.isPersistent = true) :
+    H = (if p = 0#64 ∨ isTaggedScalar p = true then H else H.decAt p) := by
+  rcases hp with ⟨hne, hsc, e, hmem, hpers⟩
+  simp only [hne, hsc, Bool.false_eq_true, or_self, ↓reduceIte]
+  exact (RcObjHeap.decAt_of_persistent hmem hpers).symm
+
+theorem share_drop_cancel_rcObjRef {β : Type} (H : RcObjHeap β) (p : BitVec 64) (H' : RcObjHeap β)
+    (hwf : RcObjRefWf H p)
+    (hShare : H' = (if p = 0#64 ∨ isTaggedScalar p = true then H else H.incAt p)) :
+    H = (if p = 0#64 ∨ isTaggedScalar p = true then H' else H'.decAt p) := by
+  subst hShare
+  by_cases h0 : p = 0#64
+  · simp [h0]
+  · by_cases hs : isTaggedScalar p = true
+    · simp [hs]
+    · have hsFalse : isTaggedScalar p = false := Bool.eq_false_iff.mpr hs
+      rcases hwf with rfl | hsc | ⟨e, hmem, hno⟩
+      · exact absurd rfl h0
+      · exact absurd hsc hs
+      · simp only [h0, hsFalse, Bool.false_eq_true, or_self, ↓reduceIte]
+        exact (RcObjHeap.decAt_incAt hmem hno).symm
+
+end
+
+/-! ## 3. Exposed `BytesRep LeanObjHdr`, Generic RC Contracts & Concrete `rcObjRefOwnedRep` -/
+
+@[expose] public section
+
+/-- Surjective 8-byte `.regHandle i64` `BytesRep` for `LeanObjHdr` (`atPtr = cell64 p h.toWord`).
+-/
+def LeanObjHdr.bytesRep : BytesRep LeanObjHdr :=
+  BytesRep.mkRegHandle
+    8 8 i64
+    LeanObjHdr.toWord
+    LeanObjHdr.toBytes
+    LeanObjHdr.fromBytes
+    (by decide)
+    (by decide)
+    (Nat.dvd_refl 8)
+    LeanObjHdr.toBytes_length
+    LeanObjHdr.fromBytes_toBytes
+    true
+    (fun _ => LeanObjHdr.toBytes_fromBytes)
+
+/-- Contract for `lean_inc` / copy-bump: preserves `O.rep.argPred` and advances `O.res` via
+`O.shareRel`. -/
+def RcOwnedRep.incValSpec {α ρ : Type} (O : RcOwnedRep α ρ) :
+    Spec O.rep.abi.valTys [] :=
+  fun vs m Q _ =>
+    ∃ (r : ρ) (a : α) (R_fr : Mem 64 → Prop),
+      O.wf r a ∧
+      (O.res r ⋆ O.rep.argPred vs a ⋆ R_fr) m ∧
+      ∀ r' m', O.shareRel r a r' →
+        (O.res r' ⋆ O.rep.argPred vs a ⋆ R_fr) m' → Q () m'
+
+/-- Contract for `lean_dec` / RAII `~obj_ref()`: consumes `O.rep.argPred` and advances `O.res`
+via `O.dropRel`. -/
+def RcOwnedRep.decValSpec {α ρ : Type} (O : RcOwnedRep α ρ) :
+    Spec O.rep.abi.valTys [] :=
+  O.toOwnedRep.dtorValSpec
+
+/-- Contract for copy-constructing an RC handle: produces two `O.rep.argPred` handles to `a`
+while advancing `O.res r ↦ O.res r'` via `O.shareRel`. -/
+def RcOwnedRep.copyValSpec {α ρ : Type} (O : RcOwnedRep α ρ) :
+    Spec O.rep.abi.valTys O.rep.abi.valTys :=
+  fun vs m Q _ =>
+    ∃ (r : ρ) (a : α) (R_fr : Mem 64 → Prop),
+      O.wf r a ∧
+      (O.res r ⋆ O.rep.argPred vs a ⋆ R_fr) m ∧
+      ∀ vs' r' m', O.shareRel r a r' →
+        (O.res r' ⋆ O.rep.argPred vs a ⋆ O.rep.argPred vs' a ⋆ R_fr) m' → Q vs' m'
+
+/-- FBIP exclusive in-place mutation contract: when `O.isExcl r a`, mutates `a ↦ a'` and updates
+`r ↦ r'` via `mutRel` without allocating a fresh object. -/
+def RcOwnedRep.exclMutSpec {α ρ : Type} (O : RcOwnedRep α ρ)
+    (mutRel : ρ → α → ρ → α → Prop) :
+    Spec O.rep.abi.valTys O.rep.abi.valTys :=
+  fun vs m Q _ =>
+    ∃ (r : ρ) (a : α) (R_fr : Mem 64 → Prop),
+      O.wf r a ∧
+      O.isExcl r a ∧
+      (O.res r ⋆ O.rep.argPred vs a ⋆ R_fr) m ∧
+      ∀ vs' r' a' m',
+        mutRel r a r' a' →
+        O.wf r' a' →
+        O.isExcl r' a' →
+        (O.res r' ⋆ O.rep.argPred vs' a' ⋆ R_fr) m' →
+        Q vs' m'
+
+/-- Spatial footprint of one concrete heap-allocated RC object (`LeanObjHdr` at `p`, payload at
+`p + 8`). -/
+def RcObjCellAt {β : Type} (R : BytesRep β) (p : BitVec 64) (e : RcObjEntry β) :
+    Mem 64 → Prop :=
+  LeanObjHdr.bytesRep.atPtr p e.hdr ⋆ R.atPtr (p + 8#64) e.val
+
+/-- Concrete `.regHandle i64` `RcOwnedRep` for `obj_ref<β>` over `RcObjHeap β` and heap
+invariant `heapInv : RcObjHeap β → Mem 64 → Prop`. -/
+def rcObjRefOwnedRep {β : Type} (heapInv : RcObjHeap β → Mem 64 → Prop) :
+    RcOwnedRep (BitVec 64) (RcObjHeap β) where
+  rep := {
+    size := 8
+    align := 8
+    abi := .regHandle i64
+    atPtr := cell64
+    argPred := fun vs p => pureSep (vs.1 = p)
+    size_pos := by decide
+    align_pos := by decide
+    align_dvd_size := Nat.dvd_refl 8
+    memOnly_argPred := fun h _ _ => nomatch_regHandle_memOnly h
+  }
+  res := heapInv
+  wf := RcObjRefWf
+  movedVal := fun p => p = 0#64
+  dropRel := fun H p H' =>
+    H' = (if p = 0#64 ∨ isTaggedScalar p = true then H else H.decAt p)
+  wf_moved := wf_moved_rcObjRef
+  drop_moved_noop := drop_moved_rcObjRef
+  copyRel? := some (fun H p H' p' =>
+    p' = p ∧ H' = (if p = 0#64 ∨ isTaggedScalar p = true then H else H.incAt p))
+  isScalar := fun p => isTaggedScalar p = true
+  isPersistent := fun H p =>
+    p ≠ 0#64 ∧ isTaggedScalar p = false ∧ ∃ e, H p = some e ∧ e.hdr.isPersistent = true
+  isExcl := fun H p =>
+    p ≠ 0#64 ∧ isTaggedScalar p = false ∧ ∃ e, H p = some e ∧ e.hdr.isExcl = true
+  shareRel := fun H p H' =>
+    H' = (if p = 0#64 ∨ isTaggedScalar p = true then H else H.incAt p)
+  share_moved_noop := share_moved_rcObjRef
+  share_scalar_noop := share_scalar_rcObjRef
+  drop_scalar_noop := drop_scalar_rcObjRef
+  share_persistent_noop := share_persistent_rcObjRef
+  drop_persistent_noop := drop_persistent_rcObjRef
+  share_drop_cancel := share_drop_cancel_rcObjRef
+
+end
+
+/-! ## 4. Conservation, Pure-Value Duplication & Concrete Lifecycle Theorems -/
+
+public section
+
+theorem LeanObjHdr.bytesRep_atPtr_eq_cell64 (p : BitVec 64) (h : LeanObjHdr) :
+    LeanObjHdr.bytesRep.atPtr p h = cell64 p h.toWord :=
+  rfl
+
+theorem LeanObjHdr.bytesRep_isPureVal : LeanObjHdr.bytesRep.toRep.IsPureVal :=
+  fun _ _ _ hm => hm.2
+
+theorem Rep.pureVal_dup {α : Type} {R : Rep α} (hpure : R.IsPureVal)
+    {vs : Tup Val R.abi.valTys} {a : α} {P : Mem 64 → Prop} {m : Mem 64}
+    (hm : (R.argPred vs a ⋆ P) m) :
+    (R.argPred vs a ⋆ R.argPred vs a ⋆ P) m := by
+  obtain ⟨m₁, m₂, _, _, h1, _⟩ := sep_iff.mp hm
+  have he : m₁ = ∅ := emp_iff.mp (hpure vs a m₁ h1)
+  subst he
+  have h1' : ∀ f, emp f → R.argPred vs a f := fun f hf => (emp_iff.mp hf).symm ▸ h1
+  have hemp : (emp ⋆ (R.argPred vs a ⋆ P)) m := by
+    rw [emp_sep]
+    exact hm
+  have hdup : (R.argPred vs a ⋆ (R.argPred vs a ⋆ P)) m := sep_mono h1' hemp
+  rwa [← sep_assoc] at hdup
+
+/-- For any `R.IsPureVal` RC representation, duplicating the handle after `incValSpec` satisfies
+`copyValSpec` directly. -/
+theorem RcOwnedRep.copyVal_of_incVal_pure {α ρ : Type} (O : RcOwnedRep α ρ)
+    (hpure : O.rep.IsPureVal) {vs : Tup Val O.rep.abi.valTys} {r' : ρ} {a : α}
+    {R_fr : Mem 64 → Prop} {m' : Mem 64}
+    (hm' : (O.res r' ⋆ O.rep.argPred vs a ⋆ R_fr) m') :
+    (O.res r' ⋆ O.rep.argPred vs a ⋆ O.rep.argPred vs a ⋆ R_fr) m' := by
+  have h1 : (O.rep.argPred vs a ⋆ (O.res r' ⋆ R_fr)) m' := sep_cast hm' (by ac_rfl)
+  have h2 := Rep.pureVal_dup hpure h1
+  exact sep_cast h2 (by ac_rfl)
+
+/-- Fundamental 0-leak RC scope conservation theorem: incrementing `a` (`shareRel r a r₁`) and
+then unwinding `a` via RAII restores the exact original resource `r`. -/
+theorem RcOwnedRep.inc_dec_zero_leak {α ρ : Type} (O : RcOwnedRep α ρ)
+    {r r₁ : ρ} {a : α} (P : Mem 64 → Prop)
+    (hwf : O.wf r a) (hShare : O.shareRel r a r₁) :
+    (RaiiStack.cons O.toOwnedRep a P .nil).unwindRel r₁ r :=
+  ⟨r, O.share_drop_cancel r a r₁ hwf hShare, rfl⟩
+
+/-- Compositional 0-leak RC scope conservation on an arbitrary `RaiiStack`. -/
+theorem RcOwnedRep.inc_dec_stack_zero_leak {α ρ : Type} (O : RcOwnedRep α ρ)
+    {r r₁ rEnd : ρ} {a : α} (P : Mem 64 → Prop) (rest : RaiiStack ρ)
+    (hwf : O.wf r a) (hShare : O.shareRel r a r₁) (hRest : rest.unwindRel r rEnd) :
+    (RaiiStack.cons O.toOwnedRep a P rest).unwindRel r₁ rEnd :=
+  ⟨r, O.share_drop_cancel r a r₁ hwf hShare, hRest⟩
+
+theorem RcOwnedRep.inc_dec_scalar_noop {α ρ : Type} (O : RcOwnedRep α ρ)
+    {r : ρ} {a : α} (hs : O.isScalar a) :
+    O.shareRel r a r ∧ O.dropRel r a r :=
+  ⟨O.share_scalar_noop r a hs, O.drop_scalar_noop r a hs⟩
+
+theorem RcOwnedRep.inc_dec_persistent_noop {α ρ : Type} (O : RcOwnedRep α ρ)
+    {r : ρ} {a : α} (hp : O.isPersistent r a) :
+    O.shareRel r a r ∧ O.dropRel r a r :=
+  ⟨O.share_persistent_noop r a hp, O.drop_persistent_noop r a hp⟩
+
+theorem RcObjCellAt.to_header_cell64 {β : Type} (R : BytesRep β)
+    (p : BitVec 64) (e : RcObjEntry β) :
+    RcObjCellAt R p e = (cell64 p e.hdr.toWord ⋆ R.atPtr (p + 8#64) e.val) :=
+  rfl
+
+theorem RcObjCellAt.to_region {β : Type} (R : BytesRep β) {p : BitVec 64} {e : RcObjEntry β}
+    {m : Mem 64} (hfit : 8 + R.size ≤ 2 ^ 64) (hm : RcObjCellAt R p e m) :
+    region p (8 + R.size) m := by
+  have hm' : (region p 8 ⋆ region (p + 8#64) R.size) m :=
+    sep_mono2 (fun _ => LeanObjHdr.bytesRep.atPtr_to_region) (fun _ => R.atPtr_to_region) m hm
+  obtain ⟨m₁, m₂, hu, hd, ⟨bs₁, hl₁, rfl⟩, ⟨bs₂, hl₂, rfl⟩⟩ := sep_iff.mp hm'
+  have happ := Mem.At_append_sep bs₁ bs₂ p (by omega)
+  rw [hl₁] at happ
+  exact ⟨bs₁ ++ bs₂, by rw [List.length_append]; omega,
+    ((congrFun happ m).mpr (sep_iff.mpr ⟨_, _, hu, hd, rfl, rfl⟩)).symm⟩
+
+theorem rcObjRefOwnedRep_isPureVal {β : Type} (heapInv : RcObjHeap β → Mem 64 → Prop) :
+    (rcObjRefOwnedRep heapInv).rep.IsPureVal :=
+  fun _ _ _ hm => hm.2
+
+theorem RcObjHeap.setVal_preserves_wf {β : Type} {H : RcObjHeap β} {p : BitVec 64}
+    {e : RcObjEntry β} (hp : H p = some e) (hno : e.hdr.rc.toNat + 1 < 2 ^ 32) (v' : β) :
+    RcObjRefWf (H.setVal p v') p := by
+  right; right
+  refine ⟨{ e with val := v' }, ?_, hno⟩
+  dsimp only [RcObjHeap.setVal]
+  rw [hp]
+  dsimp only
+  rw [RcObjHeap.insert_self]
+
+theorem RcObjHeap.setVal_preserves_excl {β : Type} {H : RcObjHeap β} {p : BitVec 64}
+    {e : RcObjEntry β} (hp : H p = some e) (hexcl : e.hdr.isExcl = true) (v' : β) :
+    ∃ e', (H.setVal p v') p = some e' ∧ e'.hdr.isExcl = true ∧ e'.val = v' := by
+  refine ⟨{ e with val := v' }, ?_, hexcl, rfl⟩
+  dsimp only [RcObjHeap.setVal]
+  rw [hp]
+  dsimp only
+  rw [RcObjHeap.insert_self]
+
+/-- Full concrete lifecycle 0-leak theorem: allocating an exclusive object (`rc = 1`) at fresh `p`,
+bumping its refcount (`incAt`), dropping the copy (`decAt`), and dropping the owner (`decAt`)
+restores the exact original `RcObjHeap`. -/
+theorem RcObjHeap.alloc_inc_dec_drop_zero_leak {β : Type} {H : RcObjHeap β} {p : BitVec 64}
+    {csSz : BitVec 16} {other tag : BitVec 8} {v : β}
+    (hfresh : H p = none) :
+    let e : RcObjEntry β := { hdr := { rc := 1#32, csSz, other, tag }, val := v }
+    (((H.insert p e).incAt p).decAt p).decAt p = H := by
+  intro e
+  have hmem : (H.insert p e) p = some e := RcObjHeap.insert_self H p e
+  have hno : e.hdr.rc.toNat + 1 < 2 ^ 32 := by
+    change (1#32 : BitVec 32).toNat + 1 < 2 ^ 32
+    decide
+  rw [RcObjHeap.decAt_incAt hmem hno]
+  dsimp only [RcObjHeap.decAt]
+  rw [hmem]
+  dsimp only
+  have hnp : e.hdr.isPersistent = false := by
+    change (1#32 == 0#32) = false
+    decide
+  have hex : e.hdr.isExcl = true := by
+    change (1#32 == 1#32) = true
+    decide
+  simp only [hnp, hex, Bool.false_eq_true, ↓reduceIte]
+  exact RcObjHeap.erase_insert_of_none hfresh
+
+end
+
+end LeanQbe.T.Rep
