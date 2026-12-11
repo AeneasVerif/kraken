@@ -803,6 +803,93 @@ using ::cpp0::nullopt_t;
 using ::cpp0::optional;
 using ::cpp0::span;
 
+namespace cpp0 {
+
+namespace detail {
+
+template <typename T>
+struct fr_remove_ref { using type = T; };
+template <typename T>
+struct fr_remove_ref<T &> { using type = T; };
+template <typename T>
+struct fr_remove_ref<T &&> { using type = T; };
+
+template <typename T>
+struct fr_remove_const { using type = T; };
+template <typename T>
+struct fr_remove_const<const T> { using type = T; };
+
+template <typename T>
+struct fr_is_const { static constexpr bool value = false; };
+template <typename T>
+struct fr_is_const<const T> { static constexpr bool value = true; };
+
+template <typename T>
+struct fr_is_ptr { static constexpr bool value = false; };
+template <typename T>
+struct fr_is_ptr<T *> { static constexpr bool value = true; };
+template <typename T>
+struct fr_is_ptr<T * const> { static constexpr bool value = true; };
+
+template <bool B, typename T = int>
+struct fr_enable_if {};
+template <typename T>
+struct fr_enable_if<true, T> { using type = T; };
+
+}  // namespace detail
+
+template <typename Sig>
+class function_ref;
+
+template <typename Ret, typename... Args>
+class function_ref<Ret(Args...)> {
+ private:
+  void * m_env;
+  Ret (*m_fn)(void *, Args...);
+
+  template <typename RawFn>
+  static Ret call_obj(void * env, Args... args) {
+    return (*reinterpret_cast<RawFn *>(env))(args...);
+  }
+
+  static Ret call_fnptr(void * env, Args... args) {
+    return (reinterpret_cast<Ret (*)(Args...)>(env))(args...);
+  }
+
+ public:
+  constexpr function_ref() noexcept : m_env(nullptr), m_fn(nullptr) {}
+  constexpr function_ref(decltype(nullptr)) noexcept : m_env(nullptr), m_fn(nullptr) {}
+
+  function_ref(Ret (*fp)(Args...)) noexcept
+      : m_env(reinterpret_cast<void *>(fp)),
+        m_fn(fp == nullptr ? nullptr : &call_fnptr) {}
+
+  template <typename Fn,
+            typename Raw = typename detail::fr_remove_ref<Fn>::type,
+            typename RawNoC = typename detail::fr_remove_const<Raw>::type,
+            typename detail::fr_enable_if<
+                !detail::is_same<RawNoC, function_ref<Ret(Args...)>>::value &&
+                !detail::fr_is_ptr<Raw>::value &&
+                !detail::is_same<RawNoC, decltype(nullptr)>::value,
+                int>::type = 0>
+  function_ref(Fn && fn) noexcept
+      : m_env(const_cast<void *>(reinterpret_cast<const void *>(&fn))),
+        m_fn(&call_obj<Raw>) {}
+
+  explicit constexpr operator bool() const noexcept { return m_fn != nullptr; }
+  constexpr bool operator==(decltype(nullptr)) const noexcept { return m_fn == nullptr; }
+  constexpr bool operator!=(decltype(nullptr)) const noexcept { return m_fn != nullptr; }
+
+  Ret operator()(Args... args) const {
+    check(m_fn != nullptr);
+    return m_fn(m_env, args...);
+  }
+};
+
+}  // namespace cpp0
+
+using ::cpp0::function_ref;
+
 #define CPP0_CONCAT_INNER(a, b) a##b
 #define CPP0_CONCAT(a, b) CPP0_CONCAT_INNER(a, b)
 
