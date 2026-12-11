@@ -8,10 +8,8 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.CheckerSpecs
 import LeanQbe.T.Examples.NumOpt.Proofs.CheckerHelpers
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -29,6 +27,7 @@ set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
 set_option framecalc.foldPk true
+set_option framecalc.normIdx true
 
 namespace LeanQbe.T.Examples.NumOpt.Proofs.Checker.CheckCert
 
