@@ -130,23 +130,32 @@ end
 
 @[expose] public section
 
+def fillPiTagsAux (piIds : Array NetId) : Nat → Nat → Array Nat → Array Nat
+  | 0, _, tags => tags
+  | rem + 1, idx, tags =>
+    if h : idx < piIds.size then
+      let id := piIds[idx]
+      let tags' := if h2 : id < tags.size then tags.set id (idx + 1) h2 else tags
+      fillPiTagsAux piIds rem (idx + 1) tags'
+    else tags
+
 /-- Fill primary-input source tags `tags[piIds[i]] = i + 1` in `O(I)` time. -/
 def fillPiTags (piIds : Array NetId) (idx : Nat) (tags : Array Nat) : Array Nat :=
-  if h : idx < piIds.size then
-    let id := piIds[idx]
-    let tags' := if h2 : id < tags.size then tags.set id (idx + 1) h2 else tags
-    fillPiTags piIds (idx + 1) tags'
-  else tags
-termination_by piIds.size - idx
+  fillPiTagsAux piIds (piIds.size - idx) idx tags
+
+def fillFlopTagsAux (flops : Array ElabFlop) (base : Nat) :
+    Nat → Nat → Array Nat → Array Nat
+  | 0, _, tags => tags
+  | rem + 1, idx, tags =>
+    if h : idx < flops.size then
+      let id := flops[idx].qId
+      let tags' := if h2 : id < tags.size then tags.set id (base + idx + 1) h2 else tags
+      fillFlopTagsAux flops base rem (idx + 1) tags'
+    else tags
 
 /-- Fill flop-`Q` source tags `tags[flops[j].qId] = base + j + 1` in `O(L)` time. -/
 def fillFlopTags (flops : Array ElabFlop) (base idx : Nat) (tags : Array Nat) : Array Nat :=
-  if h : idx < flops.size then
-    let id := flops[idx].qId
-    let tags' := if h2 : id < tags.size then tags.set id (base + idx + 1) h2 else tags
-    fillFlopTags flops base (idx + 1) tags'
-  else tags
-termination_by flops.size - idx
+  fillFlopTagsAux flops base (flops.size - idx) idx tags
 
 /-- Compute source ownership tag witness array in `O(numNets + I + L)` time. -/
 def computeSourceTags (nl : ElabNetlist) : Array Nat :=
@@ -154,24 +163,33 @@ def computeSourceTags (nl : ElabNetlist) : Array Nat :=
   let t1 := fillPiTags nl.piIds 0 t0
   fillFlopTags nl.flops nl.piIds.size 0 t1
 
+def checkPiTagsAux (tags : Array Nat) (piIds : Array NetId) : Nat → Nat → Bool
+  | 0, _ => true
+  | rem + 1, idx =>
+    if h : idx < piIds.size then
+      if tags.getD piIds[idx] 0 == idx + 1 then
+        checkPiTagsAux tags piIds rem (idx + 1)
+      else false
+    else true
+
 /-- Verify primary-input tags `tags[piIds[i]] == i + 1` in `O(I)` time. -/
 def checkPiTagsFrom (tags : Array Nat) (piIds : Array NetId) (idx : Nat) : Bool :=
-  if h : idx < piIds.size then
-    if tags.getD piIds[idx] 0 == idx + 1 then
-      checkPiTagsFrom tags piIds (idx + 1)
-    else false
-  else true
-termination_by piIds.size - idx
+  checkPiTagsAux tags piIds (piIds.size - idx) idx
+
+def checkFlopTagsAux (tags : Array Nat) (base : Nat) (flops : Array ElabFlop) :
+    Nat → Nat → Bool
+  | 0, _ => true
+  | rem + 1, idx =>
+    if h : idx < flops.size then
+      if tags.getD flops[idx].qId 0 == base + idx + 1 then
+        checkFlopTagsAux tags base flops rem (idx + 1)
+      else false
+    else true
 
 /-- Verify flop-`Q` tags `tags[flops[j].qId] == base + j + 1` in `O(L)` time. -/
 def checkFlopTagsFrom (tags : Array Nat) (base : Nat) (flops : Array ElabFlop)
     (idx : Nat) : Bool :=
-  if h : idx < flops.size then
-    if tags.getD flops[idx].qId 0 == base + idx + 1 then
-      checkFlopTagsFrom tags base flops (idx + 1)
-    else false
-  else true
-termination_by flops.size - idx
+  checkFlopTagsAux tags base flops (flops.size - idx) idx
 
 /-- Linear-time `O(I + L + |ds|)` source-disjointness & duplicate-freedom verifier using
 ownership witness `tags`. -/
@@ -186,35 +204,49 @@ def checkSourcesWfFast (nl : ElabNetlist) : Bool :=
 
 end
 
+private theorem checkPiTagsAux_spec (tags : Array Nat) (piIds : Array NetId) :
+    ∀ (rem idx : Nat), idx + rem = piIds.size →
+    checkPiTagsAux tags piIds rem idx = true →
+    ∀ i (hi : i < piIds.size), idx ≤ i → tags.getD piIds[i] 0 = i + 1
+  | 0, idx, hEq, _, i, hi, hge => by omega
+  | rem + 1, idx, hEq, h, i, hi, hge => by
+    have hlt : idx < piIds.size := by omega
+    simp only [checkPiTagsAux, hlt, ↓reduceDIte] at h
+    split at h
+    · next hTag =>
+      by_cases he : i = idx
+      · subst he; exact beq_iff_eq.mp hTag
+      · exact checkPiTagsAux_spec tags piIds rem (idx + 1) (by omega) h i hi (by omega)
+    · cases h
+
 private theorem checkPiTagsFrom_spec (tags : Array Nat) (piIds : Array NetId) (idx : Nat)
     (h : checkPiTagsFrom tags piIds idx = true) :
     ∀ i (hi : i < piIds.size), idx ≤ i → tags.getD piIds[i] 0 = i + 1 := by
-  unfold checkPiTagsFrom at h
-  split at h
-  · split at h
-    · next hEq =>
-      intro i hi hge
-      by_cases he : i = idx
-      · subst he; exact beq_iff_eq.mp hEq
-      · exact checkPiTagsFrom_spec tags piIds (idx + 1) h i hi (by omega)
-    · simp at h
-  · intro i hi hle; omega
-termination_by piIds.size - idx
+  by_cases hle : idx ≤ piIds.size
+  · exact checkPiTagsAux_spec tags piIds (piIds.size - idx) idx (by omega) h
+  · intro i hi hge; omega
+
+private theorem checkFlopTagsAux_spec (tags : Array Nat) (base : Nat) (flops : Array ElabFlop) :
+    ∀ (rem idx : Nat), idx + rem = flops.size →
+    checkFlopTagsAux tags base flops rem idx = true →
+    ∀ j (hj : j < flops.size), idx ≤ j → tags.getD flops[j].qId 0 = base + j + 1
+  | 0, idx, hEq, _, j, hj, hge => by omega
+  | rem + 1, idx, hEq, h, j, hj, hge => by
+    have hlt : idx < flops.size := by omega
+    simp only [checkFlopTagsAux, hlt, ↓reduceDIte] at h
+    split at h
+    · next hTag =>
+      by_cases he : j = idx
+      · subst he; exact beq_iff_eq.mp hTag
+      · exact checkFlopTagsAux_spec tags base flops rem (idx + 1) (by omega) h j hj (by omega)
+    · cases h
 
 private theorem checkFlopTagsFrom_spec (tags : Array Nat) (base : Nat) (flops : Array ElabFlop)
     (idx : Nat) (h : checkFlopTagsFrom tags base flops idx = true) :
     ∀ j (hj : j < flops.size), idx ≤ j → tags.getD flops[j].qId 0 = base + j + 1 := by
-  unfold checkFlopTagsFrom at h
-  split at h
-  · split at h
-    · next hEq =>
-      intro j hj hge
-      by_cases he : j = idx
-      · subst he; exact beq_iff_eq.mp hEq
-      · exact checkFlopTagsFrom_spec tags base flops (idx + 1) h j hj (by omega)
-    · simp at h
-  · intro j hj hle; omega
-termination_by flops.size - idx
+  by_cases hle : idx ≤ flops.size
+  · exact checkFlopTagsAux_spec tags base flops (flops.size - idx) idx (by omega) h
+  · intro j hj hge; omega
 
 private theorem nodup_of_getElem_inj {l : List Nat}
     (hinj : ∀ i j (hi : i < l.length) (hj : j < l.length), l[i] = l[j] → i = j) : l.Nodup := by
@@ -284,29 +316,40 @@ end
 
 @[expose] public section
 
+def checkArrAllAux {α : Type} (arr : Array α) (p : α → Bool) : Nat → Nat → Bool
+  | 0, _ => true
+  | rem + 1, idx =>
+    if h : idx < arr.size then
+      if p arr[idx] then checkArrAllAux arr p rem (idx + 1) else false
+    else true
+
 /-- Tail-recursive `O(arr.size)` array universal check without allocating `arr.toList`. -/
 def checkArrAllFrom {α : Type} (arr : Array α) (p : α → Bool) (idx : Nat) : Bool :=
-  if h : idx < arr.size then
-    if p arr[idx] then checkArrAllFrom arr p (idx + 1) else false
-  else true
-termination_by arr.size - idx
+  checkArrAllAux arr p (arr.size - idx) idx
 
 end
+
+private theorem checkArrAllAux_spec {α : Type} (arr : Array α) (p : α → Bool) :
+    ∀ (rem idx : Nat), idx + rem = arr.size →
+    checkArrAllAux arr p rem idx = true →
+    ∀ i (hi : i < arr.size), idx ≤ i → p arr[i] = true
+  | 0, idx, hEq, _, i, hi, hge => by omega
+  | rem + 1, idx, hEq, h, i, hi, hge => by
+    have hlt : idx < arr.size := by omega
+    simp only [checkArrAllAux, hlt, ↓reduceDIte] at h
+    split at h
+    · next hp =>
+      by_cases he : i = idx
+      · subst he; exact hp
+      · exact checkArrAllAux_spec arr p rem (idx + 1) (by omega) h i hi (by omega)
+    · cases h
 
 private theorem checkArrAllFrom_spec {α : Type} (arr : Array α) (p : α → Bool) (idx : Nat)
     (h : checkArrAllFrom arr p idx = true) :
     ∀ i (hi : i < arr.size), idx ≤ i → p arr[i] = true := by
-  unfold checkArrAllFrom at h
-  split at h
-  · split at h
-    · next hp =>
-      intro i hi hge
-      by_cases he : i = idx
-      · subst he; exact hp
-      · exact checkArrAllFrom_spec arr p (idx + 1) h i hi (by omega)
-    · simp at h
-  · intro i hi hle; omega
-termination_by arr.size - idx
+  by_cases hle : idx ≤ arr.size
+  · exact checkArrAllAux_spec arr p (arr.size - idx) idx (by omega) h
+  · intro i hi hge; omega
 
 private theorem checkArrAllFrom_zero_implies_list_all {α : Type} (arr : Array α) (p : α → Bool)
     (h : checkArrAllFrom arr p 0 = true) : arr.toList.all p = true := by
@@ -482,33 +525,47 @@ end
 
 @[expose] public section
 
+def lowerFlopsArrGo (litMap : Array UInt32) (flops : Array ElabFlop) :
+    Nat → Nat → Aig → Array UInt32 → Except String (Aig × Array UInt32)
+  | 0, _, g, acc => .ok (g, acc)
+  | rem + 1, idx, g, acc =>
+    if h : idx < flops.size then do
+      let (g1, nl) ← lowerFlopNext g litMap flops[idx]
+      lowerFlopsArrGo litMap flops rem (idx + 1) g1 (acc.push nl)
+    else .ok (g, acc)
+
 /-- Tail-recursive array-indexed flop lowering avoiding `nl.flops.toList` allocation. -/
 def lowerFlopsArrAux (g : Aig) (litMap : Array UInt32) (flops : Array ElabFlop)
     (idx : Nat) (acc : Array UInt32) : Except String (Aig × Array UInt32) :=
-  if h : idx < flops.size then do
-    let (g1, nl) ← lowerFlopNext g litMap flops[idx]
-    lowerFlopsArrAux g1 litMap flops (idx + 1) (acc.push nl)
-  else
-    .ok (g, acc)
-termination_by flops.size - idx
+  lowerFlopsArrGo litMap flops (flops.size - idx) idx g acc
 
 end
+
+private theorem lowerFlopsArrGo_eq (litMap : Array UInt32) (flops : Array ElabFlop) :
+    ∀ (rem idx : Nat) (g : Aig) (acc : Array UInt32), idx + rem = flops.size →
+    lowerFlopsArrGo litMap flops rem idx g acc =
+      lowerFlopsAux g litMap acc (flops.toList.drop idx)
+  | 0, idx, g, acc, hEq => by
+    rw [List.drop_eq_nil_of_le (by simp; omega)]; rfl
+  | rem + 1, idx, g, acc, hEq => by
+    have hlt : idx < flops.size := by omega
+    have hdrop : flops.toList.drop idx = flops[idx] :: flops.toList.drop (idx + 1) := by
+      rw [List.drop_eq_getElem_cons (by simpa using hlt)]; rfl
+    simp only [lowerFlopsArrGo, hlt, ↓reduceDIte]
+    rw [hdrop]; unfold lowerFlopsAux
+    cases lowerFlopNext g litMap flops[idx] with
+    | error _ => rfl
+    | ok p1 => exact lowerFlopsArrGo_eq litMap flops rem (idx + 1) p1.1 (acc.push p1.2) (by omega)
 
 private theorem lowerFlopsArrAux_eq (g : Aig) (litMap : Array UInt32) (flops : Array ElabFlop)
     (idx : Nat) (acc : Array UInt32) :
     lowerFlopsArrAux g litMap flops idx acc =
       lowerFlopsAux g litMap acc (flops.toList.drop idx) := by
-  unfold lowerFlopsArrAux
-  split
-  · next hlt =>
-    have hdrop : flops.toList.drop idx = flops[idx] :: flops.toList.drop (idx + 1) := by
-      rw [List.drop_eq_getElem_cons (by simpa using hlt)]; rfl
-    rw [hdrop]; unfold lowerFlopsAux
-    cases lowerFlopNext g litMap flops[idx] with
-    | error _ => rfl
-    | ok p1 => exact lowerFlopsArrAux_eq p1.1 litMap flops (idx + 1) (acc.push p1.2)
-  · rw [List.drop_eq_nil_of_le (by simp; omega)]; rfl
-termination_by flops.size - idx
+  by_cases hle : idx ≤ flops.size
+  · exact lowerFlopsArrGo_eq litMap flops (flops.size - idx) idx g acc (by omega)
+  · have hz : flops.size - idx = 0 := by omega
+    simp only [lowerFlopsArrAux, hz, lowerFlopsArrGo]
+    rw [List.drop_eq_nil_of_le (by simp; omega)]; rfl
 
 @[expose] public section
 
