@@ -1105,6 +1105,7 @@ public import LeanQbe.T.Amd64.Native.CtOpSound
 public import LeanQbe.T.Amd64.Native.CtSem
 public import LeanQbe.T.Amd64.Native.Realize
 public import LeanQbe.T.Amd64.Native.RealizeElab
+public import LeanQbe.T.Amd64.Native.RealizeRo
 public import LeanQbe.T.Amd64.PrintATTAlign
 public import LeanQbe.T.Amd64.PrintAsm0
 public import LeanQbe.T.Amd64.PrintAsm0Lemmas
