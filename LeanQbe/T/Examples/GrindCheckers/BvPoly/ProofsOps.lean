@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.GrindCheckers.BvPoly.Program
 import LeanQbe.T.Examples.GrindCheckers.BvPoly.ProofsParse
+import LeanQbe.T.Examples.GrindCheckers.Common.GrindMergeSortKit
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -30,59 +31,18 @@ namespace LeanQbe.T.Examples.GrindCheckers.BvPoly
 
 open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
 open LeanQbe.T.Examples.GrindCheckers
+open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 
 /-! ## 1. Copy-Range & Bottom-Up Merge-Sort WP Proofs -/
 
-private theorem copy_range_step_post {ss ds ds' pk : List (BitVec 64)}
-    {cap srcI srcEnd dstI s d rem : BitVec 64}
-    (hd'l : ds'.length = ds.length) (hdl : ds.length = 3 * cap.toNat)
-    (hs1 : srcI.toNat ≤ s.toNat) (hsLt : s.toNat < srcEnd.toNat)
-    (hsendc : srcEnd.toNat ≤ cap.toNat)
-    (hdcap : dstI.toNat + (srcEnd.toNat - srcI.toNat) ≤ cap.toNat)
-    (hcapLt : cap.toNat < 2 ^ 30)
-    (hremEq : rem.toNat = srcEnd.toNat - s.toNat)
-    (hdEq : d.toNat = dstI.toNat + (s.toNat - srcI.toNat))
-    (hpre : termsSlice ds' cap.toNat 0 dstI.toNat = termsSlice ds cap.toNat 0 dstI.toNat)
-    (hcopied : termsSlice ds' cap.toNat dstI.toNat (s.toNat - srcI.toNat) =
-      termsSlice ss cap.toNat srcI.toNat (s.toNat - srcI.toNat))
-    (hpk0 : pk = ((ds'.set d.toNat (ss.getD s.toNat 0#64)).set
-      (cap.toNat + d.toNat) (ss.getD (cap.toNat + s.toNat) 0#64)).set
-      (2 * cap.toNat + d.toNat) (ss.getD (2 * cap.toNat + s.toNat) 0#64)) :
-    pk.length = ds.length ∧
-    srcI.toNat ≤ (s + 1).toNat ∧ (s + 1).toNat ≤ srcEnd.toNat ∧
-    (rem - 1).toNat = srcEnd.toNat - (s + 1).toNat ∧
-    (d + 1).toNat = dstI.toNat + ((s + 1).toNat - srcI.toNat) ∧
-    termsSlice pk cap.toNat 0 dstI.toNat = termsSlice ds cap.toNat 0 dstI.toNat ∧
-    termsSlice pk cap.toNat dstI.toNat ((s + 1).toNat - srcI.toNat) =
-      termsSlice ss cap.toNat srcI.toNat ((s + 1).toNat - srcI.toNat) := by
-  have hs1' : (s + 1).toNat = s.toNat + 1 := bv64_add1_lt (Nat.lt_of_lt_of_le hsLt hsendc) hcapLt
-  have hsub_lt : s.toNat - srcI.toNat < srcEnd.toNat - srcI.toNat :=
-    Nat.sub_lt_sub_right hs1 hsLt
-  have hdsnoc : dstI.toNat + (s.toNat - srcI.toNat) < cap.toNat :=
-    Nat.lt_of_lt_of_le (Nat.add_lt_add_left hsub_lt _) hdcap
-  have hdLt' : d.toNat < cap.toNat := hdEq ▸ hdsnoc
-  have hd1' : (d + 1).toNat = d.toNat + 1 := bv64_add1_lt hdLt' hcapLt
-  have hremPos : 0 < rem.toNat := hremEq ▸ Nat.sub_pos_of_lt hsLt
-  have hrem1 : (rem - 1).toNat = rem.toNat - 1 := bv64_sub1_toNat hremPos
-  have hpkl : pk.length = ds.length := by simp only [hpk0, List.length_set, hd'l]
-  have hdlo : 0 + dstI.toNat ≤ d.toNat := by
-    rw [Nat.zero_add, hdEq]; exact Nat.le_add_right _ _
-  have hsub1 : s.toNat + 1 - srcI.toNat = (s.toNat - srcI.toNat) + 1 :=
-    @Nat.sub_add_comm s.toNat 1 srcI.toNat hs1
-  have hssnoc : srcI.toNat + (s.toNat - srcI.toNat) = s.toNat := Nat.add_sub_of_le hs1
-  have h3ds : 3 * cap.toNat ≤ ds'.length := hd'l ▸ Nat.le_of_eq hdl.symm
-  refine ⟨hpkl, hs1' ▸ Nat.le_succ_of_le hs1, hs1' ▸ hsLt, ?_, ?_, ?_, ?_⟩
-  · rw [hrem1, hremEq, hs1', ← Nat.sub_add_eq]
-  · rw [hd1', hdEq, hs1', hsub1, Nat.add_assoc]
-  · rw [hpk0, termsSlice_write_lt _ _ _ _ _ _ _ _ hdlo hdLt', hpre]
-  · rw [hpk0, hs1', hsub1]
-    have hws := termsSlice_write_snoc ds' cap.toNat dstI.toNat (s.toNat - srcI.toNat)
-      (ss.getD s.toNat 0#64) (ss.getD (cap.toNat + s.toNat) 0#64)
-      (ss.getD (2 * cap.toNat + s.toNat) 0#64) hdsnoc h3ds
-    rw [← hdEq] at hws
-    rw [hws, hcopied, termsSlice_snoc, hssnoc]
-    rfl
+private abbrev termsSliceOps (cap : Nat) : MergeSliceOps (List (BitVec 64)) BvTerm where
+  getSlice := fun ws lo len => termsSlice ws cap lo len
+  atElem := fun ws i => termAt ws cap i
+  slice_zero := fun _ _ => by simp [termsSlice]
+  slice_snoc := fun ws lo n => termsSlice_snoc ws cap lo n
+  slice_append := fun ws lo n1 n2 => termsSlice_append ws cap lo n1 n2
+  slice_sub_of_eq := fun hle h => termsSlice_sub_of_eq hle h
 
 /-- `bvpoly_copy_range` satisfies `copyRangeSpec`. -/
 public theorem bvpoly_copy_range_wp (Γ : Env) :
@@ -125,10 +85,14 @@ public theorem bvpoly_copy_range_wp (Γ : Env) :
                   (2 * cap.toNat + d.toNat) (ss.getD (2 * cap.toNat + s.toNat) 0#64) := by
                 rw [pk_h, pk2_h, pk1_h, getElem_eq_getD0 ss _ rfl, getElem_eq_getD0 ss _ rfl,
                   getElem_eq_getD0 ss _ rfl]
-              have hr := copy_range_step_post hd'l hdl hs1 (by wnf_omega) hsendc hdcap hcapLt
-                hremEq hdEq hpre hcopied hpk0
-              exact ⟨pk, hr.1, hr.2.1, hr.2.2.1, hr.2.2.2.1, hr.2.2.2.2.1, hr.2.2.2.2.2.1,
-                hr.2.2.2.2.2.2, by framecalc⟩
+              have h3ds : 3 * cap.toNat ≤ ds'.length := hd'l ▸ Nat.le_of_eq hdl.symm
+              have hr := (termsSliceOps cap.toNat).copy_step (pk := pk) hs1 (by wnf_omega) hsendc
+                hdcap hcapLt hremEq hdEq hpre hcopied
+                (fun hlo hlt => by rw [hpk0]; exact termsSlice_write_lt _ _ _ _ _ _ _ _ hlo hlt)
+                (fun hlt => by
+                  rw [hpk0, hdEq]; exact termsSlice_write_snoc _ _ _ _ _ _ _ hlt h3ds)
+              exact ⟨pk, by simp only [hpk0, List.length_set, hd'l], hr.1, hr.2.1, hr.2.2.1,
+                hr.2.2.2.1, hr.2.2.2.2.1, hr.2.2.2.2.2, by framecalc⟩
           · tactic =>
               have hrem0 : rem.toNat = 0 := by wnf_omega
               have hsEq : s.toNat = srcEnd.toNat :=
@@ -148,210 +112,6 @@ public theorem bvpoly_monom_le_wp (Γ : Env) :
   rintro ⟨am0, am1, bm0, bm1, ⟨⟩⟩ mem Q X hQ
   unfold Func.wp bvpoly_monom_le_body
   sym => fsteps
-
-private theorem merge_stepP_arith {lo mid hi p q o cap : Nat}
-    (hlp : lo ≤ p) (hpLt : p < mid) (hmq : mid ≤ q) (hqh : q ≤ hi)
-    (hhic : hi ≤ cap) (hoEq : o = p + (q - mid)) :
-    p + 1 ≤ mid ∧ o < cap ∧ o + 1 = (p + 1) + (q - mid) ∧
-    0 + lo ≤ o ∧ lo ≤ o ∧ o + 1 - lo = (o - lo) + 1 ∧
-    p + 1 - lo = (p - lo) + 1 ∧ lo + (o - lo) = o ∧ lo + (p - lo) = p := by
-  have hmc : mid ≤ cap := Nat.le_trans hmq (Nat.le_trans hqh hhic)
-  have hqc : q - mid ≤ cap - mid := Nat.sub_le_sub_right (Nat.le_trans hqh hhic) mid
-  have hoLt : o < cap := by
-    rw [hoEq]
-    have hlt := Nat.add_lt_add_of_lt_of_le hpLt hqc
-    rwa [Nat.add_sub_of_le hmc] at hlt
-  have hlo : lo ≤ o := Nat.le_trans hlp (hoEq ▸ Nat.le_add_right p _)
-  exact ⟨hpLt, hoLt, hoEq ▸ Nat.add_right_comm p (q - mid) 1,
-    by rw [Nat.zero_add]; exact hlo, hlo, @Nat.sub_add_comm o 1 lo hlo,
-    @Nat.sub_add_comm p 1 lo hlp, Nat.add_sub_of_le hlo, Nat.add_sub_of_le hlp⟩
-
-private theorem merge_stepQ_arith {lo mid hi p q o cap : Nat}
-    (hlp : lo ≤ p) (hpm : p ≤ mid) (hmq : mid ≤ q) (hqLt : q < hi)
-    (hhic : hi ≤ cap) (hoEq : o = p + (q - mid)) :
-    q + 1 ≤ hi ∧ o < cap ∧ o + 1 = p + (q + 1 - mid) ∧
-    0 + lo ≤ o ∧ lo ≤ o ∧ o + 1 - lo = (o - lo) + 1 ∧
-    q + 1 - mid = (q - mid) + 1 ∧ lo + (o - lo) = o ∧ mid + (q - mid) = q := by
-  have hmh : mid ≤ hi := Nat.le_trans hmq (Nat.le_of_lt hqLt)
-  have hqm : q - mid < hi - mid := Nat.sub_lt_sub_right hmq hqLt
-  have hoLt : o < cap := by
-    rw [hoEq]
-    have hlt := Nat.add_lt_add_of_le_of_lt hpm hqm
-    rw [Nat.add_sub_of_le hmh] at hlt
-    exact Nat.lt_of_lt_of_le hlt hhic
-  have hlo : lo ≤ o := Nat.le_trans hlp (hoEq ▸ Nat.le_add_right p _)
-  have hq1 : q + 1 - mid = (q - mid) + 1 := @Nat.sub_add_comm q 1 mid hmq
-  exact ⟨hqLt, hoLt, by rw [hoEq, hq1, ← Nat.add_assoc],
-    by rw [Nat.zero_add]; exact hlo, hlo, @Nat.sub_add_comm o 1 lo hlo,
-    hq1, Nat.add_sub_of_le hlo, Nat.add_sub_of_le hmq⟩
-
-private theorem merge_drain_arith {lo mid hi p q o : Nat}
-    (hlp : lo ≤ p) (hpm : p ≤ mid) (hmq : mid ≤ q) (hqh : q ≤ hi)
-    (hoEq : o = p + (q - mid)) :
-    lo ≤ o ∧ o ≤ o + (mid - p) ∧
-    o + (mid - p) - lo + (hi - q) = hi - lo ∧
-    lo + (o + (mid - p) - lo) = o + (mid - p) ∧
-    o - lo + (mid - p) = o + (mid - p) - lo ∧
-    lo + (o - lo) = o ∧
-    o + (mid - p) - o = mid - p ∧
-    p - lo + (mid - p) = mid - lo ∧
-    lo + (p - lo) = p ∧
-    q - mid + (hi - q) = hi - mid ∧
-    mid + (q - mid) = q ∧
-    mid - lo + (hi - mid) = hi - lo ∧
-    lo + (mid - lo) = mid := by
-  have hlo : lo ≤ o := Nat.le_trans hlp (hoEq ▸ Nat.le_add_right p _)
-  have hmo : lo ≤ o + (mid - p) := Nat.le_trans hlo (Nat.le_add_right _ _)
-  have hlmi : lo ≤ mid := Nat.le_trans hlp hpm
-  have hmh : mid ≤ hi := Nat.le_trans hmq hqh
-  have hplm : p - lo + (mid - p) = mid - lo :=
-    (Nat.add_comm _ _).trans (Nat.sub_add_sub_cancel hpm hlp)
-  have hqmh : q - mid + (hi - q) = hi - mid :=
-    (Nat.add_comm _ _).trans (Nat.sub_add_sub_cancel hqh hmq)
-  have hmhl : mid - lo + (hi - mid) = hi - lo :=
-    (Nat.add_comm _ _).trans (Nat.sub_add_sub_cancel hmh hlmi)
-  have ho_eq3 : o + (mid - p) = q := by
-    rw [hoEq, Nat.add_right_comm, Nat.add_sub_of_le hpm, Nat.add_sub_of_le hmq]
-  have h1 : o + (mid - p) - lo + (hi - q) = hi - lo := by
-    rw [ho_eq3, Nat.add_comm]
-    exact Nat.sub_add_sub_cancel hqh (Nat.le_trans hlmi hmq)
-  exact ⟨hlo, Nat.le_add_right _ _, h1, Nat.add_sub_of_le hmo,
-    (@Nat.sub_add_comm o (mid - p) lo hlo).symm, Nat.add_sub_of_le hlo,
-    Nat.add_sub_cancel_left _ _, hplm, Nat.add_sub_of_le hlp, hqmh,
-    Nat.add_sub_of_le hmq, hmhl, Nat.add_sub_of_le hlmi⟩
-
-private theorem merge_write_stepP {ss ds ds' pk0 : List (BitVec 64)}
-    {cap lo mid hi p q o : BitVec 64}
-    (hd'l : ds'.length = ds.length) (hdl : ds.length = 3 * cap.toNat)
-    (hlp : lo.toNat ≤ p.toNat) (hpLt : p.toNat < mid.toNat)
-    (hmq : mid.toNat ≤ q.toNat) (hqh : q.toNat ≤ hi.toNat)
-    (hhic : hi.toNat ≤ cap.toNat) (hcapLt : cap.toNat < 2 ^ 30)
-    (hoEq : o.toNat = p.toNat + (q.toNat - mid.toNat))
-    (hpre : termsSlice ds' cap.toNat 0 lo.toNat = termsSlice ds cap.toNat 0 lo.toNat)
-    (hperm : List.Perm (termsSlice ds' cap.toNat lo.toNat (o.toNat - lo.toNat))
-      (termsSlice ss cap.toNat lo.toNat (p.toNat - lo.toNat) ++
-       termsSlice ss cap.toNat mid.toNat (q.toNat - mid.toNat)))
-    (hpk0 : pk0 = ((ds'.set o.toNat (ss.getD p.toNat 0#64)).set
-      (cap.toNat + o.toNat) (ss.getD (cap.toNat + p.toNat) 0#64)).set
-      (2 * cap.toNat + o.toNat) (ss.getD (2 * cap.toNat + p.toNat) 0#64)) :
-    pk0.length = ds.length ∧
-    lo.toNat ≤ (p + 1).toNat ∧ (p + 1).toNat ≤ mid.toNat ∧
-    mid.toNat ≤ q.toNat ∧ q.toNat ≤ hi.toNat ∧
-    (o + 1).toNat = (p + 1).toNat + (q.toNat - mid.toNat) ∧
-    termsSlice pk0 cap.toNat 0 lo.toNat = termsSlice ds cap.toNat 0 lo.toNat ∧
-    List.Perm (termsSlice pk0 cap.toNat lo.toNat ((o + 1).toNat - lo.toNat))
-      (termsSlice ss cap.toNat lo.toNat ((p + 1).toNat - lo.toNat) ++
-       termsSlice ss cap.toNat mid.toNat (q.toNat - mid.toNat)) := by
-  have ha := merge_stepP_arith hlp hpLt hmq hqh hhic hoEq
-  have hp1 : (p + 1).toNat = p.toNat + 1 :=
-    bv64_add1_lt (Nat.lt_of_lt_of_le hpLt (Nat.le_trans hmq (Nat.le_trans hqh hhic))) hcapLt
-  have ho1 : (o + 1).toNat = o.toNat + 1 := bv64_add1_lt ha.2.1 hcapLt
-  have hloP : lo.toNat ≤ (p + 1).toNat := hp1 ▸ Nat.le_succ_of_le hlp
-  have h3ds : 3 * cap.toNat ≤ ds'.length := hd'l ▸ Nat.le_of_eq hdl.symm
-  refine ⟨by simp only [hpk0, List.length_set, hd'l], hloP, hp1 ▸ ha.1, hmq, hqh,
-    by rw [ho1, hp1]; exact ha.2.2.1, ?_, ?_⟩
-  · rw [hpk0, termsSlice_write_lt _ _ _ _ _ _ _ _ ha.2.2.2.1 ha.2.1, hpre]
-  · rw [hpk0, ho1, hp1, ha.2.2.2.2.2.1, ha.2.2.2.2.2.2.1]
-    have hws := termsSlice_write_snoc ds' cap.toNat lo.toNat (o.toNat - lo.toNat)
-      (ss.getD p.toNat 0#64) (ss.getD (cap.toNat + p.toNat) 0#64)
-      (ss.getD (2 * cap.toNat + p.toNat) 0#64)
-      (by rw [ha.2.2.2.2.2.2.2.1]; exact ha.2.1) h3ds
-    rw [ha.2.2.2.2.2.2.2.1] at hws
-    rw [hws, termsSlice_snoc, ha.2.2.2.2.2.2.2.2]
-    refine (hperm.append_right _).trans ?_
-    rw [List.append_assoc, List.append_assoc]
-    exact List.Perm.append_left _ List.perm_append_comm
-
-private theorem merge_write_stepQ {ss ds ds' pk0 : List (BitVec 64)}
-    {cap lo mid hi p q o : BitVec 64}
-    (hd'l : ds'.length = ds.length) (hdl : ds.length = 3 * cap.toNat)
-    (hlp : lo.toNat ≤ p.toNat) (hpm : p.toNat ≤ mid.toNat)
-    (hmq : mid.toNat ≤ q.toNat) (hqLt : q.toNat < hi.toNat)
-    (hhic : hi.toNat ≤ cap.toNat) (hcapLt : cap.toNat < 2 ^ 30)
-    (hoEq : o.toNat = p.toNat + (q.toNat - mid.toNat))
-    (hpre : termsSlice ds' cap.toNat 0 lo.toNat = termsSlice ds cap.toNat 0 lo.toNat)
-    (hperm : List.Perm (termsSlice ds' cap.toNat lo.toNat (o.toNat - lo.toNat))
-      (termsSlice ss cap.toNat lo.toNat (p.toNat - lo.toNat) ++
-       termsSlice ss cap.toNat mid.toNat (q.toNat - mid.toNat)))
-    (hpk0 : pk0 = ((ds'.set o.toNat (ss.getD q.toNat 0#64)).set
-      (cap.toNat + o.toNat) (ss.getD (cap.toNat + q.toNat) 0#64)).set
-      (2 * cap.toNat + o.toNat) (ss.getD (2 * cap.toNat + q.toNat) 0#64)) :
-    pk0.length = ds.length ∧
-    lo.toNat ≤ p.toNat ∧ p.toNat ≤ mid.toNat ∧
-    mid.toNat ≤ (q + 1).toNat ∧ (q + 1).toNat ≤ hi.toNat ∧
-    (o + 1).toNat = p.toNat + ((q + 1).toNat - mid.toNat) ∧
-    termsSlice pk0 cap.toNat 0 lo.toNat = termsSlice ds cap.toNat 0 lo.toNat ∧
-    List.Perm (termsSlice pk0 cap.toNat lo.toNat ((o + 1).toNat - lo.toNat))
-      (termsSlice ss cap.toNat lo.toNat (p.toNat - lo.toNat) ++
-       termsSlice ss cap.toNat mid.toNat ((q + 1).toNat - mid.toNat)) := by
-  have ha := merge_stepQ_arith hlp hpm hmq hqLt hhic hoEq
-  have hq1 : (q + 1).toNat = q.toNat + 1 :=
-    bv64_add1_lt (Nat.lt_of_lt_of_le hqLt hhic) hcapLt
-  have ho1 : (o + 1).toNat = o.toNat + 1 := bv64_add1_lt ha.2.1 hcapLt
-  have hmq1 : mid.toNat ≤ (q + 1).toNat := hq1 ▸ Nat.le_succ_of_le hmq
-  have h3ds : 3 * cap.toNat ≤ ds'.length := hd'l ▸ Nat.le_of_eq hdl.symm
-  refine ⟨by simp only [hpk0, List.length_set, hd'l], hlp, hpm, hmq1, hq1 ▸ ha.1,
-    by rw [ho1, hq1]; exact ha.2.2.1, ?_, ?_⟩
-  · rw [hpk0, termsSlice_write_lt _ _ _ _ _ _ _ _ ha.2.2.2.1 ha.2.1, hpre]
-  · rw [hpk0, ho1, hq1, ha.2.2.2.2.2.1, ha.2.2.2.2.2.2.1]
-    have hws := termsSlice_write_snoc ds' cap.toNat lo.toNat (o.toNat - lo.toNat)
-      (ss.getD q.toNat 0#64) (ss.getD (cap.toNat + q.toNat) 0#64)
-      (ss.getD (2 * cap.toNat + q.toNat) 0#64)
-      (by rw [ha.2.2.2.2.2.2.2.1]; exact ha.2.1) h3ds
-    rw [ha.2.2.2.2.2.2.2.1] at hws
-    rw [hws, termsSlice_snoc, ha.2.2.2.2.2.2.2.2, ← List.append_assoc]
-    exact hperm.append_right _
-
-private theorem merge_drain_perm {ss ds ds' ds2 ds3 : List (BitVec 64)}
-    {cap lo mid hi p q o : Nat}
-    (hlp : lo ≤ p) (hpm : p ≤ mid) (hmq : mid ≤ q) (hqh : q ≤ hi)
-    (hoEq : o = p + (q - mid))
-    (hpre : termsSlice ds' cap 0 lo = termsSlice ds cap 0 lo)
-    (hperm : List.Perm (termsSlice ds' cap lo (o - lo))
-      (termsSlice ss cap lo (p - lo) ++ termsSlice ss cap mid (q - mid)))
-    (hpre2 : termsSlice ds2 cap 0 o = termsSlice ds' cap 0 o)
-    (hcp2 : termsSlice ds2 cap o (mid - p) = termsSlice ss cap p (mid - p))
-    (hpre3 : termsSlice ds3 cap 0 (o + (mid - p)) = termsSlice ds2 cap 0 (o + (mid - p)))
-    (hcp3 : termsSlice ds3 cap (o + (mid - p)) (hi - q) = termsSlice ss cap q (hi - q)) :
-    termsSlice ds3 cap 0 lo = termsSlice ds cap 0 lo ∧
-    List.Perm (termsSlice ds3 cap lo (hi - lo)) (termsSlice ss cap lo (hi - lo)) := by
-  have ha := merge_drain_arith hlp hpm hmq hqh hoEq
-  have ⟨h2lo, h2mid⟩ := termsSlice_sub_of_eq ha.1 hpre2
-  have ⟨h3o, h3p⟩ := termsSlice_sub_of_eq ha.2.1 hpre3
-  have ⟨h3lo, h3mid⟩ := termsSlice_sub_of_eq ha.1 h3o
-  refine ⟨h3lo.trans (h2lo.trans hpre), ?_⟩
-  have hds3 : termsSlice ds3 cap lo (hi - lo) =
-      termsSlice ds' cap lo (o - lo) ++ termsSlice ss cap p (mid - p) ++
-      termsSlice ss cap q (hi - q) := by
-    have hA := termsSlice_append ds3 cap lo (o + (mid - p) - lo) (hi - q)
-    rw [ha.2.2.1, ha.2.2.2.1] at hA
-    have hB := termsSlice_append ds3 cap lo (o - lo) (mid - p)
-    rw [ha.2.2.2.2.1, ha.2.2.2.2.2.1] at hB
-    rw [ha.2.2.2.2.2.2.1] at h3p
-    rw [hA, hB, h3mid, h2mid, h3p, hcp2, hcp3]
-  rw [hds3]
-  have h1 : List.Perm
-      (termsSlice ds' cap lo (o - lo) ++ termsSlice ss cap p (mid - p) ++
-        termsSlice ss cap q (hi - q))
-      ((termsSlice ss cap lo (p - lo) ++ termsSlice ss cap mid (q - mid)) ++
-        termsSlice ss cap p (mid - p) ++ termsSlice ss cap q (hi - q)) :=
-    ((hperm.append_right _).append_right _)
-  refine h1.trans ?_
-  have hswap : List.Perm
-      ((termsSlice ss cap lo (p - lo) ++ termsSlice ss cap mid (q - mid)) ++
-        termsSlice ss cap p (mid - p))
-      ((termsSlice ss cap lo (p - lo) ++ termsSlice ss cap p (mid - p)) ++
-        termsSlice ss cap mid (q - mid)) := by
-    rw [List.append_assoc, List.append_assoc]
-    exact List.Perm.append_left _ List.perm_append_comm
-  refine (hswap.append_right _).trans ?_
-  have hleft := termsSlice_append ss cap lo (p - lo) (mid - p)
-  rw [ha.2.2.2.2.2.2.2.1, ha.2.2.2.2.2.2.2.2.1] at hleft
-  have hright := termsSlice_append ss cap mid (q - mid) (hi - q)
-  rw [ha.2.2.2.2.2.2.2.2.2.1, ha.2.2.2.2.2.2.2.2.2.2.1] at hright
-  have hfull := termsSlice_append ss cap lo (mid - lo) (hi - mid)
-  rw [ha.2.2.2.2.2.2.2.2.2.2.2.1, ha.2.2.2.2.2.2.2.2.2.2.2.2] at hfull
-  rw [← hleft, List.append_assoc, ← hright, ← hfull]
 
 /-- `bvpoly_merge_run` satisfies `mergeRunSpec`. -/
 public theorem bvpoly_merge_run_wp (Γ : Env)
@@ -386,6 +146,7 @@ public theorem bvpoly_merge_run_wp (Γ : Env)
               by simp only [Nat.sub_self, termsSlice, List.range_zero, List.map_nil,
                 List.append_nil]; exact List.Perm.nil, hm⟩
       · rcases hinv with ⟨ds', hd'l, hlp, hpm, hmq, hqh, hoEq, hpre, hperm, hml⟩
+        have h3ds : 3 * cap.toNat ≤ ds'.length := hd'l ▸ Nat.le_of_eq hdl.symm
         sym =>
           fsteps
           · fcall hML
@@ -399,10 +160,17 @@ public theorem bvpoly_merge_run_wp (Γ : Env)
                     (2 * cap.toNat + o.toNat) (ss.getD (2 * cap.toNat + p.toNat) 0#64) := by
                   rw [pk_h, pk2_h, pk1_h, getElem_eq_getD0 ss _ rfl, getElem_eq_getD0 ss _ rfl,
                     getElem_eq_getD0 ss _ rfl]
-                have hs := merge_write_stepP hd'l hdl hlp
-                  (by wnf_omega) hmq hqh hhic hcapLt hoEq hpre hperm hpk0
-                exact ⟨pk, hs.1, hs.2.1, hs.2.2.1, hs.2.2.2.1,
-                  hs.2.2.2.2.1, hs.2.2.2.2.2.1, hs.2.2.2.2.2.2.1, hs.2.2.2.2.2.2.2, by framecalc⟩
+                have hloO : lo.toNat + (o.toNat - lo.toNat) = o.toNat := by omega
+                have hs := (termsSliceOps cap.toNat).stepP_perm (pk := pk) hlp (by wnf_omega)
+                  hmq hqh hhic hcapLt hoEq hpre hperm
+                  (fun hlo hlt => by rw [hpk0]; exact termsSlice_write_lt _ _ _ _ _ _ _ _ hlo hlt)
+                  (fun hlt => by
+                    have hws := termsSlice_write_snoc ds' cap.toNat lo.toNat (o.toNat - lo.toNat)
+                      (ss.getD p.toNat 0#64) (ss.getD (cap.toNat + p.toNat) 0#64)
+                      (ss.getD (2 * cap.toNat + p.toNat) 0#64) hlt h3ds
+                    rw [hloO] at hws; rw [hpk0]; exact hws)
+                exact ⟨pk, by simp only [hpk0, List.length_set, hd'l], hs.1, hs.2.1, hs.2.2.1,
+                  hs.2.2.2.1, hs.2.2.2.2.1, hs.2.2.2.2.2.1, hs.2.2.2.2.2.2, by framecalc⟩
             · tactic => wnf_omega
             · tactic =>
                 rename_i pk1 pk1_h hpk1 _ _ pk2 pk2_h hpk2 _ _ pk pk_h hpk _
@@ -411,10 +179,17 @@ public theorem bvpoly_merge_run_wp (Γ : Env)
                     (2 * cap.toNat + o.toNat) (ss.getD (2 * cap.toNat + q.toNat) 0#64) := by
                   rw [pk_h, pk2_h, pk1_h, getElem_eq_getD0 ss _ rfl, getElem_eq_getD0 ss _ rfl,
                     getElem_eq_getD0 ss _ rfl]
-                have hs := merge_write_stepQ hd'l hdl hlp
-                  hpm hmq (by wnf_omega) hhic hcapLt hoEq hpre hperm hpk0
-                exact ⟨pk, hs.1, hs.2.1, hs.2.2.1, hs.2.2.2.1,
-                  hs.2.2.2.2.1, hs.2.2.2.2.2.1, hs.2.2.2.2.2.2.1, hs.2.2.2.2.2.2.2, by framecalc⟩
+                have hloO : lo.toNat + (o.toNat - lo.toNat) = o.toNat := by omega
+                have hs := (termsSliceOps cap.toNat).stepQ_perm (pk := pk) hlp hpm
+                  hmq (by wnf_omega) hhic hcapLt hoEq hpre hperm
+                  (fun hlo hlt => by rw [hpk0]; exact termsSlice_write_lt _ _ _ _ _ _ _ _ hlo hlt)
+                  (fun hlt => by
+                    have hws := termsSlice_write_snoc ds' cap.toNat lo.toNat (o.toNat - lo.toNat)
+                      (ss.getD q.toNat 0#64) (ss.getD (cap.toNat + q.toNat) 0#64)
+                      (ss.getD (2 * cap.toNat + q.toNat) 0#64) hlt h3ds
+                    rw [hloO] at hws; rw [hpk0]; exact hws)
+                exact ⟨pk, by simp only [hpk0, List.length_set, hd'l], hs.1, hs.2.1, hs.2.2.1,
+                  hs.2.2.2.1, hs.2.2.2.2.1, hs.2.2.2.2.2.1, hs.2.2.2.2.2.2, by framecalc⟩
           · fcall hCR
             rename_i _ ds2 ml2 hd2l hpre2 hcp2
             fsteps
@@ -424,8 +199,8 @@ public theorem bvpoly_merge_run_wp (Γ : Env)
             tactic =>
               have ho2 : (o + (mid - p)).toNat = o.toNat + (mid.toNat - p.toNat) := by wnf_omega
               rw [ho2] at hpre3 hcp3
-              have ⟨hlo3, hperm3⟩ := merge_drain_perm hlp hpm hmq hqh hoEq hpre hperm
-                hpre2 hcp2 hpre3 hcp3
+              have ⟨hlo3, hperm3⟩ := (termsSliceOps cap.toNat).drain_perm hlp hpm hmq hqh hoEq
+                hpre hperm hpre2 hcp2 hpre3 hcp3
               exact hQ ds3 ml3 (hd3l.trans (hd2l.trans hd'l)) hlo3 hperm3 (by framecalc using hm)
           · fcall hCR
             rename_i ds2 ml2 hd2l hpre2 hcp2
@@ -436,20 +211,9 @@ public theorem bvpoly_merge_run_wp (Γ : Env)
             tactic =>
               have ho2 : (o + (mid - p)).toNat = o.toNat + (mid.toNat - p.toNat) := by wnf_omega
               rw [ho2] at hpre3 hcp3
-              have ⟨hlo3, hperm3⟩ := merge_drain_perm hlp hpm hmq hqh hoEq hpre hperm
-                hpre2 hcp2 hpre3 hcp3
+              have ⟨hlo3, hperm3⟩ := (termsSliceOps cap.toNat).drain_perm hlp hpm hmq hqh hoEq
+                hpre hperm hpre2 hcp2 hpre3 hcp3
               exact hQ ds3 ml3 (hd3l.trans (hd2l.trans hd'l)) hlo3 hperm3 (by framecalc using hm)
-
-private theorem merge_pass_combine {ss ds2 : List (BitVec 64)} {cap lo hi : Nat}
-    (hle : lo ≤ hi)
-    (hperm : List.Perm (termsSlice ds2 cap 0 lo) (termsSlice ss cap 0 lo))
-    (hrun : List.Perm (termsSlice ds2 cap lo (hi - lo)) (termsSlice ss cap lo (hi - lo))) :
-    List.Perm (termsSlice ds2 cap 0 hi) (termsSlice ss cap 0 hi) := by
-  have h1 := termsSlice_append ds2 cap 0 lo (hi - lo)
-  have h2 := termsSlice_append ss cap 0 lo (hi - lo)
-  rw [Nat.zero_add, Nat.add_sub_of_le hle] at h1 h2
-  rw [h1, h2]
-  exact hperm.append hrun
 
 /-- `bvpoly_merge_pass` satisfies `mergePassSpec`. -/
 public theorem bvpoly_merge_pass_wp (Γ : Env)
@@ -484,49 +248,30 @@ public theorem bvpoly_merge_pass_wp (Γ : Env)
             · tactic => wnf_omega
             · tactic =>
                 exact ⟨ds2, hd2l.trans hd'l, Nat.le_refl _,
-                  merge_pass_combine hlon (hpre2 ▸ hperm) hpermRun, by framecalc⟩
+                  (termsSliceOps cap.toNat).pass_combine hlon
+                    (by dsimp only [termsSliceOps]; rw [hpre2]; exact hperm) hpermRun,
+                  by framecalc⟩
           · fcall hMR
             rename_i ds2 ml2 hd2l hpre2 hpermRun
             fsteps
             · tactic => wnf_omega
             · tactic =>
                 exact ⟨ds2, hd2l.trans hd'l, Nat.le_refl _,
-                  merge_pass_combine hlon (hpre2 ▸ hperm) hpermRun, by framecalc⟩
+                  (termsSliceOps cap.toNat).pass_combine hlon
+                    (by dsimp only [termsSliceOps]; rw [hpre2]; exact hperm) hpermRun,
+                  by framecalc⟩
           · fcall hMR
             rename_i ds2 ml2 hd2l hpre2 hpermRun
             fsteps
             · tactic => wnf_omega
             · tactic =>
                 exact ⟨ds2, hd2l.trans hd'l, by wnf_omega,
-                  merge_pass_combine (by wnf_omega) (hpre2 ▸ hperm) hpermRun, by framecalc⟩
+                  (termsSliceOps cap.toNat).pass_combine (by wnf_omega)
+                    (by dsimp only [termsSliceOps]; rw [hpre2]; exact hperm) hpermRun,
+                  by framecalc⟩
           · tactic =>
               have hloEq : lo.toNat = n.toNat := by wnf_omega
               exact hQ ds' ml hd'l (hloEq ▸ hperm) hml
-
-private theorem nat_mul_lt_pow64 {k n : Nat} (hk : k ≤ 64) (hn : n < 2 ^ 33) :
-    k * n < 2 ^ 64 :=
-  Nat.lt_trans (Nat.lt_of_le_of_lt (Nat.mul_le_mul_right n hk)
-    (Nat.mul_lt_mul_of_pos_left hn (by decide))) (by decide)
-
-private theorem bv64_mul_const_toNat {c : Nat} (hc : c ≤ 64) {x : BitVec 64}
-    (hx : x.toNat < 2 ^ 33) : (BitVec.ofNat 64 c * x).toNat = c * x.toNat := by
-  rw [BitVec.toNat_mul, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hc (by decide)),
-    Nat.mod_eq_of_lt (nat_mul_lt_pow64 hc hx)]
-
-private theorem bv64_mul24_eq (x : BitVec 64) (hx : x.toNat < 2 ^ 30) :
-    BitVec.ofNat 64 (8 * (3 * x.toNat)) = 3#64 * x * 8#64 := by
-  have hx33 : x.toNat < 2 ^ 33 := Nat.lt_trans hx (by decide)
-  have h3x : (3#64 * x).toNat = 3 * x.toNat := bv64_mul_const_toNat (by decide) hx33
-  have h24 : 8 * (3 * x.toNat) < 2 ^ 64 := Nat.lt_of_le_of_lt
-    (Nat.mul_le_mul_left 8 (Nat.mul_le_mul_left 3 (Nat.le_of_lt hx))) (by decide)
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_mul, h3x, show (8#64 : BitVec 64).toNat = 8 from rfl,
-    BitVec.toNat_ofNat, Nat.mul_comm (3 * x.toNat) 8, Nat.mod_eq_of_lt h24]
-
-private theorem sort_tmp_addr (work cap : BitVec 64) (hcapLt : cap.toNat < 2 ^ 30) :
-    work + BitVec.ofNat 64 (8 * (3 * cap.toNat)) = work + 3#64 * cap * 8#64 := by
-  rw [bv64_mul24_eq cap hcapLt]
 
 /-- `bvpoly_sort` satisfies `sortSpec`. -/
 public theorem bvpoly_sort_wp (Γ : Env)
@@ -535,34 +280,7 @@ public theorem bvpoly_sort_wp (Γ : Env)
     ∀ xs m Q X, sortSpec xs m Q X → Func.wp Γ bvpoly_sort_body xs m Q X := by
   rintro ⟨work, cap, n, ⟨⟩⟩ mem Q X ⟨ws, R, hm, hwl, hncap, hcapLt, hQ⟩
   unfold Func.wp bvpoly_sort_body
-  have hcap33 : cap.toNat < 2 ^ 33 := Nat.lt_trans hcapLt (by decide)
-  have hfit : 8 * ws.length ≤ 2 ^ 64 := by
-    rw [hwl, ← Nat.mul_assoc]; exact Nat.le_of_lt (nat_mul_lt_pow64 (by decide) hcap33)
-  have h3le : 3 * cap.toNat ≤ ws.length := by
-    rw [hwl]; exact Nat.mul_le_mul_right cap.toNat (by decide)
-  have hsplit := array64_split work ws (3 * cap.toNat) h3le hfit
-  have htmpAddr : work + BitVec.ofNat 64 (8 * (3 * cap.toNat)) = work + 3#64 * cap * 8#64 :=
-    sort_tmp_addr work cap hcapLt
-  rw [htmpAddr] at hsplit
-  have hmSplit : (array (t := i64) work (ws.take (3 * cap.toNat)) ⋆
-      array (t := i64) (work + 3#64 * cap * 8#64) (ws.drop (3 * cap.toNat)) ⋆ R) mem := by
-    rw [hsplit] at hm
-    framecalc using hm
-  have hrejoin : ∀ (a b : List (BitVec 64)) (m' : Mem 64),
-      a.length = 3 * cap.toNat → b.length = 3 * cap.toNat →
-      (array (t := i64) work a ⋆ array (t := i64) (work + 3#64 * cap * 8#64) b ⋆ R) m' →
-      ∃ ws' : List (BitVec 64), ws'.length = ws.length ∧
-        ws'.take (3 * cap.toNat) = a ∧ (array (t := i64) work ws' ⋆ R) m' := by
-    intro a b m' hal hbl hm'
-    have habLen : (a ++ b).length = ws.length := by
-      rw [List.length_append, hal, hbl, hwl, ← Nat.add_mul]
-    refine ⟨a ++ b, habLen, List.take_left' hal, ?_⟩
-    have hsp := array64_split work (a ++ b) (3 * cap.toNat)
-      (by rw [List.length_append, hal]; exact Nat.le_add_right _ _)
-      (habLen ▸ hfit)
-    rw [htmpAddr, List.take_left' hal, List.drop_left' hal] at hsp
-    rw [hsp]
-    framecalc using hm'
+  obtain ⟨h3le, htkL, hdrL, hmSplit, hrejoin⟩ := array64_split_soa3_sort work cap ws R hwl hcapLt hm
   have h0n : 0 + n.toNat ≤ cap.toNat := Nat.zero_add _ ▸ hncap
   sym =>
     fsteps_nogrp
@@ -579,9 +297,7 @@ public theorem bvpoly_sort_wp (Γ : Env)
           fsteps
           tactic =>
             refine ⟨ws.take (3 * cap.toNat), ws.drop (3 * cap.toNat),
-              List.length_take_of_le h3le,
-              by rw [List.length_drop, hwl]; exact Nat.sub_eq_of_eq_add (Nat.add_mul 3 3 cap.toNat),
-              by decide, by decide, ?_, hmSplit⟩
+              htkL, hdrL, by decide, by decide, ?_, hmSplit⟩
             rw [termsSlice_take_eq ws cap.toNat 0 n.toNat h0n h3le]
       · rcases hinv with ⟨a, b, hal, hbl, hwPos, hwLt, hperm, hml⟩
         sym =>

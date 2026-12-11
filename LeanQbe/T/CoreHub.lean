@@ -163,6 +163,7 @@ public import LeanQbe.T.Frontend.Hare.Surface.Parser
 public import LeanQbe.T.Frontend.Hare.Syntax
 public import LeanQbe.T.Frontend.Hare.Types
 public import LeanQbe.T.Frontend.Hare.Wf
+public import LeanQbe.T.Frontend.LexKit
 public import LeanQbe.T.Frontend.MiniRust.Compile
 public import LeanQbe.T.Frontend.MiniRust.CompileSound
 public import LeanQbe.T.Frontend.MiniRust.CompileSoundOps
@@ -590,6 +591,7 @@ public import LeanQbe.T.Std.Alloc.Proofs.Lib.Bitmap256
 public import LeanQbe.T.Std.Alloc.Proofs.Lib.Dyadic
 public import LeanQbe.T.Std.Alloc.Proofs.Lib.PageDll
 public import LeanQbe.T.Std.Alloc.Proofs.Lib.SlabSlots
+public import LeanQbe.T.Std.Alloc.Proofs.Lib.Unlink
 public import LeanQbe.T.Std.Alloc.Proofs.Slab.MemOps
 public import LeanQbe.T.Std.Alloc.Proofs.Slab.Tables
 public import LeanQbe.T.Std.Alloc.Proofs.Slab.c0_calloc
@@ -630,6 +632,7 @@ public import LeanQbe.T.Std.Containers.Proofs.BinaryHeap
 public import LeanQbe.T.Std.Containers.Proofs.BitSet
 public import LeanQbe.T.Std.Containers.Proofs.BitSetBase
 public import LeanQbe.T.Std.Containers.Proofs.Cert
+public import LeanQbe.T.Std.Containers.Proofs.ExecDispatchKit
 public import LeanQbe.T.Std.Containers.Proofs.ExecKit
 public import LeanQbe.T.Std.Containers.Proofs.HashMap
 public import LeanQbe.T.Std.Containers.Proofs.RingBuf

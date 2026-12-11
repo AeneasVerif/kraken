@@ -63,32 +63,6 @@ private theorem bv_add_imm2_toNat {x : BitVec 64} (h : x.toNat + 2 < 2 ^ 64) :
     (x + 2#64).toNat = x.toNat + 2 := by
   rw [BitVec.toNat_add, show (2#64 : BitVec 64).toNat = 2 from rfl, Nat.mod_eq_of_lt h]
 
-private theorem bv_sub_toNat_le {x y : BitVec 64} (h : y.toNat ≤ x.toNat) :
-    (x - y).toNat = x.toNat - y.toNat := by
-  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr h)]
-
-private theorem bv_mul2_toNat_lt {x : BitVec 64} (h : 2 * x.toNat < 2 ^ 64) :
-    ((2 : BitVec 64) * x).toNat = 2 * x.toNat := by
-  rw [BitVec.toNat_mul, show (2 : BitVec 64).toNat = 2 from rfl, Nat.mod_eq_of_lt h]
-
-private theorem mul8_le_pow64 {n : Nat} (h : n < 2 ^ 58) : 8 * n ≤ 2 ^ 64 :=
-  Nat.le_of_lt (Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_left h (by decide : 0 < 8))
-    (by decide : 8 * 2 ^ 58 ≤ 2 ^ 64))
-
-private theorem take_drop_length (xs : List (BitVec 64)) (k len : Nat)
-    (hle : k + len ≤ xs.length) : ((xs.drop k).take len).length = len := by
-  rw [List.length_take_of_le (by
-    rw [List.length_drop]; exact Nat.le_sub_of_add_le (Nat.add_comm k len ▸ hle))]
-
-private theorem ult_true_lt {a b : BitVec 64} (h : a.ult b = true) : a.toNat < b.toNat := by
-  unfold BitVec.ult at h; exact decide_eq_true_eq.mp h
-
-private theorem ult_false_le {a b : BitVec 64} (h : a.ult b = false) : b.toNat ≤ a.toNat := by
-  unfold BitVec.ult at h; exact Nat.not_lt.mp (decide_eq_false_iff_not.mp h)
-
-private theorem ule_false_lt {a b : BitVec 64} (h : a.ule b = false) : b.toNat < a.toNat := by
-  unfold BitVec.ule at h; exact Nat.not_le.mp (decide_eq_false_iff_not.mp h)
-
 private theorem testBit_bv_or_shl32 (x y : BitVec 64) (i : Nat) :
     (x ||| (y <<< (32 : BitVec 64))).toNat.testBit i =
       (x.toNat.testBit i ||
@@ -168,124 +142,6 @@ private theorem wdesc_pack_limbs (wneg wlimbs : BitVec 64)
     rw [h64, Bool.false_and, ← Nat.mod_eq_of_lt hwl, Nat.testBit_mod_two_pow,
       decide_eq_false hi, Bool.false_and]
 
-/-- Algebraic step updating the loop invariants for `lfk_accum_bn`. -/
-private theorem lfk_bn_inv_step
-    {pws posWs' negWs' plenWs' nlenWs' pos1 neg1 pl1 nl1 wSlice : List (BitVec 64)}
-    {hs : List LinHyp} {ws : List Int} {nVars accCap pIdx nt wlimbs : Nat}
-    {kindBv wneg hasStrict hasStrict' : BitVec 64} {k : HypKind}
-    (hhsl : hs.length = ws.length)
-    (hkind_nat : kindBv.toNat = (pws.getD pIdx 0#64).toNat % 256)
-    (hklt : k = .lt ↔ (pws.getD pIdx 0#64).toNat % 256 = 1)
-    (hkeq : k = .eq ↔ (pws.getD pIdx 0#64).toNat % 256 = 2)
-    (hvars : ∀ hyp ∈ hs, ∀ t ∈ hyp.terms, t.var < nVars)
-    (hnn : ∀ i (hi : i < hs.length), (hs[i]'hi).kind ≠ .eq → 0 ≤ ws.getD i 0)
-    (hst1 : hasStrict = 1#64 → ∃ i, ∃ (hi : i < hs.length),
-      (hs[i]'hi).kind = .lt ∧ 0 < ws.getD i 0)
-    (hacc : ∀ v < nVars,
-      (plenWs'.getD v 0#64).toNat ≤ accCap ∧ (nlenWs'.getD v 0#64).toNat ≤ accCap ∧
-      accValBn posWs' negWs' plenWs' nlenWs' v accCap = weightedCoeff hs ws v)
-    (hnn_cur : kindBv ≠ 2#64 → wneg = 0#64)
-    (hst'1 : hasStrict' = 1#64 → hasStrict = 1#64 ∨
-      (kindBv = 1#64 ∧ 0 < limbsVal (wSlice.take wlimbs)))
-    (hv_cur : ∀ t ∈ decodeTerms pws (pIdx + 1) nt, t.var < nVars)
-    (ha_cur : ∀ v < nVars,
-      (pl1.getD v 0#64).toNat ≤ accCap ∧ (nl1.getD v 0#64).toNat ≤ accCap ∧
-      accValBn pos1 neg1 pl1 nl1 v accCap =
-        accValBn posWs' negWs' plenWs' nlenWs' v accCap +
-          signedMag (limbsVal (wSlice.take wlimbs)) wneg *
-            termsCoeff (decodeTerms pws (pIdx + 1) nt) v) :
-    let newHyp : LinHyp := ⟨k, decodeTerms pws (pIdx + 1) nt⟩
-    let wInt := signedMag (limbsVal (wSlice.take wlimbs)) wneg
-    (∀ hyp ∈ hs ++ [newHyp], ∀ t ∈ hyp.terms, t.var < nVars) ∧
-    (∀ i (hi : i < (hs ++ [newHyp]).length),
-      ((hs ++ [newHyp])[i]'hi).kind ≠ .eq → 0 ≤ (ws ++ [wInt]).getD i 0) ∧
-    (hasStrict' = 1#64 → ∃ i, ∃ (hi : i < (hs ++ [newHyp]).length),
-      ((hs ++ [newHyp])[i]'hi).kind = .lt ∧ 0 < (ws ++ [wInt]).getD i 0) ∧
-    (∀ v < nVars,
-      (pl1.getD v 0#64).toNat ≤ accCap ∧ (nl1.getD v 0#64).toNat ≤ accCap ∧
-      accValBn pos1 neg1 pl1 nl1 v accCap = weightedCoeff (hs ++ [newHyp]) (ws ++ [wInt]) v) := by
-  intro newHyp wInt
-  have hlen_hs : (hs ++ [newHyp]).length = hs.length + 1 := by
-    rw [List.length_append, List.length_singleton]
-  refine ⟨?_, ?_, ?_, ?_⟩
-  · intro hyp hmem
-    rcases List.mem_append.mp hmem with h1 | h2
-    · exact hvars hyp h1
-    · simp only [List.mem_singleton] at h2; subst h2; exact hv_cur
-  · intro i hi hne_eq
-    by_cases hi_lt : i < hs.length
-    · rw [List.getElem_append_left hi_lt] at hne_eq
-      rw [show (ws ++ [wInt]).getD i 0 = ws.getD i 0 by
-        simp only [List.getD_eq_getElem?_getD,
-          List.getElem?_append_left (hhsl ▸ hi_lt)]]
-      exact hnn i hi_lt hne_eq
-    · have hi_le : hs.length ≤ i := Nat.le_of_not_lt hi_lt
-      have hi_lt' : i < hs.length + 1 := hlen_hs ▸ hi
-      have hi_eq : i = hs.length := Nat.le_antisymm (Nat.lt_succ_iff.mp hi_lt') hi_le
-      subst hi_eq
-      simp only [List.getElem_append_right (Nat.le_refl _), Nat.sub_self,
-        List.getElem_cons_zero] at hne_eq
-      rw [show (ws ++ [wInt]).getD hs.length 0 = wInt by
-        simp only [List.getD_eq_getElem?_getD, hhsl,
-          List.getElem?_append_right (Nat.le_refl _), Nat.sub_self,
-          List.getElem?_cons_zero, Option.getD_some]]
-      have hkb_ne2 : kindBv ≠ 2#64 := by
-        intro h2; apply hne_eq; apply hkeq.mpr; rw [← hkind_nat, h2]; rfl
-      dsimp only [wInt]; rw [hnn_cur hkb_ne2]
-      simp only [signedMag, ↓reduceIte, Int.natCast_nonneg]
-  · intro hs1
-    rcases hst'1 hs1 with hprev | ⟨hk1, hmag_pos⟩
-    · obtain ⟨i, hi, hk_lt, hw_pos⟩ := hst1 hprev
-      refine ⟨i, hlen_hs ▸ Nat.lt_succ_of_lt hi, ?_, ?_⟩
-      · rw [List.getElem_append_left hi]; exact hk_lt
-      · simp only [List.getD_eq_getElem?_getD, List.getElem?_append_left (hhsl ▸ hi)]
-        exact hw_pos
-    · refine ⟨hs.length, hlen_hs ▸ Nat.lt_succ_self hs.length, ?_, ?_⟩
-      · simp only [List.getElem_append_right (Nat.le_refl _), Nat.sub_self,
-          List.getElem_cons_zero]
-        exact hklt.mpr (by rw [← hkind_nat, hk1]; rfl)
-      · simp only [List.getD_eq_getElem?_getD, hhsl,
-          List.getElem?_append_right (Nat.le_refl _), Nat.sub_self,
-          List.getElem?_cons_zero, Option.getD_some]
-        dsimp only [wInt]; rw [hnn_cur (by rw [hk1]; decide)]
-        simp only [signedMag, ↓reduceIte, Int.natCast_pos]; exact hmag_pos
-  · intro v hv
-    obtain ⟨hpv, hnv, hav⟩ := ha_cur v hv
-    refine ⟨hpv, hnv, ?_⟩
-    rw [hav, (hacc v hv).2.2, weightedCoeff_append hs [newHyp] ws [wInt] hhsl v]
-    dsimp only [newHyp, wInt]
-    simp only [weightedCoeff, Int.add_zero]
-
-private theorem sep12_rework
-    {P C A0 A1 A2 A3 A4 A5 A6 A7 T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ C ⋆ A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ T ⋆ R) m) :
-    ((A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ T) ⋆ (P ⋆ C ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem sep3_rework_out {W P C R : Mem 64 → Prop} {m : Mem 64}
-    (h : (W ⋆ (P ⋆ C ⋆ R)) m) : (P ⋆ C ⋆ W ⋆ R) m := sep_cast h (by ac_rfl)
-
-private theorem sep14_cert_unslice_out
-    {Cpre Cmid Cpost P A0 A1 A2 A3 A4 A5 A6 A7 T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (Cmid ⋆ A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A6 ⋆ A7 ⋆ P ⋆ (Cpre ⋆ Cpost ⋆ A5 ⋆ T ⋆ R)) m) :
-    ((Cpre ⋆ Cmid ⋆ Cpost) ⋆ (P ⋆ A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ T ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem sep12_cert_unslice_fin
-    {C P A0 A1 A2 A3 A4 A5 A6 A7 T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ (P ⋆ A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ T ⋆ R)) m) :
-    (P ⋆ C ⋆ A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ T ⋆ R) m := sep_cast h (by ac_rfl)
-
-private theorem sep12_prob_unslice_out
-    {Ppre Pmid Ppost W A0 A1 A2 A3 A4 A6 A7 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (Pmid ⋆ W ⋆ A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A6 ⋆ A7 ⋆ (Ppre ⋆ Ppost ⋆ R)) m) :
-    ((Ppre ⋆ Pmid ⋆ Ppost) ⋆ (W ⋆ A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A6 ⋆ A7 ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem sep10_prob_unslice_fin
-    {P W A0 A1 A2 A3 A4 A6 A7 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ (W ⋆ A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A6 ⋆ A7 ⋆ R)) m) :
-    (W ⋆ A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A6 ⋆ A7 ⋆ P ⋆ R) m := sep_cast h (by ac_rfl)
-
 private theorem sep12_head0 {P C A0 A1 A2 A3 A4 A5 A6 A7 T R : Mem 64 → Prop} {m : Mem 64}
     (h : (P ⋆ C ⋆ A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ T ⋆ R) m) :
     (P ⋆ (C ⋆ A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ T ⋆ R)) m := sep_cast h (by ac_rfl)
@@ -298,57 +154,11 @@ private theorem sep12_w1_in {P C A0 A1 A2 A3 A4 A5 A6 A7 T R : Mem 64 → Prop} 
     (h : (P ⋆ C ⋆ A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ T ⋆ R) m) :
     (A5 ⋆ (P ⋆ C ⋆ A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A6 ⋆ A7 ⋆ T ⋆ R)) m := sep_cast h (by ac_rfl)
 
-private theorem sep12_w1_out1 {P C A0 A1 A2 A3 A4 A5 A6 A7 T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A5 ⋆ (P ⋆ C ⋆ A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A6 ⋆ A7 ⋆ T ⋆ R)) m) :
-    (P ⋆ C ⋆ A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ T ⋆ R) m := sep_cast h (by ac_rfl)
-
-private theorem sep12_w1_out2 {P C A0 A1 A2 A3 A4 A5 A6 A7 T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A5 ⋆ (P ⋆ C ⋆ A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A6 ⋆ A7 ⋆ T ⋆ R)) m) :
-    (A5 ⋆ A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A6 ⋆ A7 ⋆ P ⋆ (C ⋆ T ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem sep12_re_w1 {P C A0 A1 A2 A3 A4 A5 A6 A7 T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A5 ⋆ A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A6 ⋆ A7 ⋆ P ⋆ (C ⋆ T ⋆ R)) m) :
-    (P ⋆ C ⋆ A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ T ⋆ R) m := sep_cast h (by ac_rfl)
-
-private theorem sep14_cert_slice
-    {Cpre Cmid Cpost P A0 A1 A2 A3 A4 A5 A6 A7 T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ (Cpre ⋆ Cmid ⋆ Cpost) ⋆ A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ T ⋆ R) m) :
-    (Cmid ⋆ A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A6 ⋆ A7 ⋆ P ⋆ (Cpre ⋆ Cpost ⋆ A5 ⋆ T ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem sep12_prob_slice
-    {Ppre Pmid Ppost W A0 A1 A2 A3 A4 A6 A7 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (W ⋆ A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A6 ⋆ A7 ⋆ (Ppre ⋆ Pmid ⋆ Ppost) ⋆ R) m) :
-    (Pmid ⋆ W ⋆ A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A6 ⋆ A7 ⋆ (Ppre ⋆ Ppost ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem sep12_eq_mem {P C A0 A1 A2 A3 A4 A5 A6 A7 T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ C ⋆ A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ T ⋆ R) m) :
-    (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ (P ⋆ C ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ T ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem sep10_trim_mem {W A0 A1 A2 A3 A4 A6 A7 P R : Mem 64 → Prop} {m : Mem 64}
-    (h : (W ⋆ A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A6 ⋆ A7 ⋆ P ⋆ R) m) :
-    (W ⋆ (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A6 ⋆ A7 ⋆ P ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem sep12_zero_in {P C A0 A1 A2 A3 A4 A5 A6 A7 T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ C ⋆ (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ T) ⋆ R) m) :
-    ((A2 ⋆ A3) ⋆ (P ⋆ C ⋆ A0 ⋆ A1 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ T ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem sep12_zero_out {P C A0 A1 A2 A3 A4 A5 A6 A7 T R : Mem 64 → Prop} {m : Mem 64}
-    (h : ((A2 ⋆ A3) ⋆ (P ⋆ C ⋆ A0 ⋆ A1 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ T ⋆ R)) m) :
-    (P ⋆ C ⋆ A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ T ⋆ R) m := sep_cast h (by ac_rfl)
-
 private theorem sep4_hdr0 {P C W R : Mem 64 → Prop} {m : Mem 64}
     (h : (P ⋆ C ⋆ W ⋆ R) m) : (P ⋆ (C ⋆ W ⋆ R)) m := sep_cast h (by ac_rfl)
 
 private theorem sep4_hdr1 {P C W R : Mem 64 → Prop} {m : Mem 64}
     (h : (P ⋆ C ⋆ W ⋆ R) m) : (C ⋆ (P ⋆ W ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem sep4_bytes_in {A B C D R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ (C ⋆ D) ⋆ R) m) : (A ⋆ B ⋆ C ⋆ (D ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem sep4_bytes_out {A B C D R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ (D ⋆ R)) m) : (A ⋆ B ⋆ (C ⋆ D) ⋆ R) m := sep_cast h (by ac_rfl)
 
 /-- Compact memory predicate for the 9-slice `lfk_accum_bn` workspace. -/
 private def LfkBnMem (probPtr certPtr workPtr : BitVec 64)
@@ -398,15 +208,13 @@ private theorem lfk_bn_rework {probPtr certPtr workPtr : BitVec 64}
   have hwlen : (s0 ++ s1 ++ s2 ++ s3 ++ s4 ++ s5 ++ s6 ++ s7 ++ tail0).length = wlen := by
     simp only [List.length_append]; exact hsum
   have hfit8 : 8 * (s0.length + s1.length + s2.length + s3.length + s4.length + s5.length +
-      s6.length + s7.length + tail0.length) ≤ 2 ^ 64 := hsum.symm ▸ mul8_le_pow64 hfit
+      s6.length + s7.length + tail0.length) ≤ 2 ^ 64 := hsum.symm ▸ mul8_le_2p64 hfit
   refine ⟨s0 ++ s1 ++ s2 ++ s3 ++ s4 ++ s5 ++ s6 ++ s7 ++ tail0, hwlen, ?_⟩
   have hu := unsplit_bn_work workPtr s0 s1 s2 s3 s4 s5 s6 s7 tail0 nVars accCap
     hs0 hs1 hs2 hs3 hs4 hs5 hs6 hs7 hfit8
   dsimp only [LfkBnMem] at hm'
   dsimp only at hu
-  have hgrp := sep12_rework hm'
-  rw [hu] at hgrp
-  exact sep3_rework_out hgrp
+  rw [← hu]; exact sep_cast hm' (by ac_rfl)
 
 private theorem plen_nlen_join (workPtr : BitVec 64) (nvCap nVars : Nat)
     (a b : List (BitVec 64)) (ha : a.length = nVars) (hb : b.length = nVars)
@@ -417,7 +225,7 @@ private theorem plen_nlen_join (workPtr : BitVec 64) (nvCap nVars : Nat)
   have hab_len : (a ++ b).length = 2 * nVars := by
     rw [List.length_append, ha, hb, Nat.two_mul]
   have hle : nVars ≤ (a ++ b).length := by rw [hab_len, Nat.two_mul]; exact Nat.le_add_right _ _
-  have hfit8 : 8 * (a ++ b).length ≤ 2 ^ 64 := hab_len.symm ▸ mul8_le_pow64 hfit
+  have hfit8 : 8 * (a ++ b).length ≤ 2 ^ 64 := hab_len.symm ▸ mul8_le_2p64 hfit
   have hsp := array64_split (workPtr + BitVec.ofNat 64 (8 * (2 * nvCap))) (a ++ b) nVars hle hfit8
   have htk : (a ++ b).take nVars = a := by rw [← ha, List.take_left]
   have hdr : (a ++ b).drop nVars = b := by rw [← ha, List.drop_left]
@@ -468,11 +276,9 @@ private theorem lfk_bn_cert_unslice {probPtr certPtr workPtr : BitVec 64}
           tail0 ⋆ R)) m') :
     LfkBnMem probPtr certPtr workPtr pws cws tail0 R nVars accCap
       pos1 neg1 pl1 nl1 cf1 w1Ws pr1 sm1 m' := by
-  have hcsl := array64_slice certPtr cws ci wl hfit (mul8_le_pow64 hcfit)
+  have hcsl := array64_slice certPtr cws ci wl hfit (mul8_le_2p64 hcfit)
   dsimp only [LfkBnMem]
-  have hgrp := sep14_cert_unslice_out hm'
-  rw [← hcsl] at hgrp
-  exact sep12_cert_unslice_fin hgrp
+  rw [hcsl]; exact sep_cast hm' (by ac_rfl)
 
 /-- Re-insert a sliced chunk of `prob` back after `lfk_accum_hyp_bn`. -/
 private theorem lfk_bn_prob_unslice {probPtr wptr workPtr : BitVec 64}
@@ -499,10 +305,8 @@ private theorem lfk_bn_prob_unslice {probPtr wptr workPtr : BitVec 64}
      array64 (workPtr + BitVec.ofNat 64 (8 * (2 * (nVars * accCap) + 2 * nVars + 2))) pr1 ⋆
      array64 (workPtr + BitVec.ofNat 64 (8 * (2 * (nVars * accCap) + 2 * nVars + 2 + accCap))) sm1 ⋆
      array64 probPtr pws ⋆ RF) m1 := by
-  have hpsl := array64_slice probPtr pws pi len hfit (mul8_le_pow64 hpfit)
-  have hgrp := sep12_prob_unslice_out hm1_sl
-  rw [← hpsl] at hgrp
-  exact sep10_prob_unslice_fin hgrp
+  have hpsl := array64_slice probPtr pws pi len hfit (mul8_le_2p64 hpfit)
+  rw [hpsl]; exact sep_cast hm1_sl (by ac_rfl)
 
 private theorem lfk_bn_load_prob {probPtr certPtr workPtr : BitVec 64}
     {pws cws tail0 s0 s1 s2 s3 s4 s5 s6 s7 : List (BitVec 64)}
@@ -550,10 +354,11 @@ private theorem lfk_bn_store_w1 {probPtr certPtr workPtr : BitVec 64}
      (array64 certPtr cws ⋆
       array64 (workPtr + BitVec.ofNat 64 (8 * (2 * (nVars * accCap) + 2 * nVars + 2 + 2 * accCap)))
         tail0 ⋆ R)) m1 := by
-  dsimp only [LfkBnMem] at hm ⊢
+  intro w1Ptr m1 w1Ws1
+  dsimp only [LfkBnMem, w1Ptr, m1, w1Ws1] at hm ⊢
   have hlt1 : 0 < s5.length := by rw [hs5]; exact Nat.zero_lt_one
   obtain ⟨hok, hst⟩ := store_array64 wmag (i := 0) hlt1 (sep12_w1_in hm)
-  exact ⟨hok, sep12_w1_out1 hst, sep12_w1_out2 hst⟩
+  exact ⟨hok, sep_cast hst (by ac_rfl), sep_cast hst (by ac_rfl)⟩
 
 private theorem lfk_bn_re_w1 {probPtr certPtr workPtr : BitVec 64}
     {pws cws tail0 w1Ws1 pos1 neg1 pl1 nl1 cf1 pr1 sm1 : List (BitVec 64)}
@@ -575,7 +380,7 @@ private theorem lfk_bn_re_w1 {probPtr certPtr workPtr : BitVec 64}
           tail0 ⋆ R)) m') :
     LfkBnMem probPtr certPtr workPtr pws cws tail0 R nVars accCap
       pos1 neg1 pl1 nl1 cf1 w1Ws1 pr1 sm1 m' := by
-  dsimp only [LfkBnMem]; exact sep12_re_w1 hm'
+  dsimp only [LfkBnMem]; exact sep_cast hm' (by ac_rfl)
 
 private theorem lfk_bn_cert_slice {probPtr certPtr workPtr : BitVec 64}
     {pws cws tail0 s0 s1 s2 s3 s4 s5 s6 s7 : List (BitVec 64)}
@@ -598,8 +403,8 @@ private theorem lfk_bn_cert_slice {probPtr certPtr workPtr : BitVec 64}
       array64 (workPtr + BitVec.ofNat 64 (8 * (2 * (nVars * accCap) + 2 * nVars + 2 + 2 * accCap)))
         tail0 ⋆ R)) ml := by
   dsimp only [LfkBnMem] at hm
-  rw [array64_slice certPtr cws ci wl hfit (mul8_le_pow64 hcfit)] at hm
-  exact sep14_cert_slice hm
+  rw [array64_slice certPtr cws ci wl hfit (mul8_le_2p64 hcfit)] at hm
+  exact sep_cast hm (by ac_rfl)
 
 private theorem lfk_bn_prob_slice {probPtr wptr workPtr : BitVec 64}
     {pws wSlice s0 s1 s2 s3 s4 s6 s7 : List (BitVec 64)}
@@ -625,8 +430,8 @@ private theorem lfk_bn_prob_slice {probPtr wptr workPtr : BitVec 64}
      array64 (workPtr + BitVec.ofNat 64 (8 * (2 * (nVars * accCap) + 2 * nVars + 2 + accCap))) s7 ⋆
      (array64 probPtr (pws.take pi) ⋆
       array64 (probPtr + BitVec.ofNat 64 (8 * (pi + len))) (pws.drop (pi + len)) ⋆ RF)) mw := by
-  rw [array64_slice probPtr pws pi len hfit (mul8_le_pow64 hpfit)] at hm
-  exact sep12_prob_slice hm
+  rw [array64_slice probPtr pws pi len hfit (mul8_le_2p64 hpfit)] at hm
+  exact sep_cast hm (by ac_rfl)
 
 private theorem lfk_bn_eq_mem {probPtr certPtr workPtr : BitVec 64}
     {pws cws tail0 s0 s1 s2 s3 s4 s5 s6 s7 : List (BitVec 64)}
@@ -644,7 +449,7 @@ private theorem lfk_bn_eq_mem {probPtr certPtr workPtr : BitVec 64}
       array64 (workPtr + BitVec.ofNat 64 (8 * (2 * (nVars * accCap) + 2 * nVars + 2 + accCap))) s7 ⋆
       array64 (workPtr + BitVec.ofNat 64 (8 * (2 * (nVars * accCap) + 2 * nVars + 2 + 2 * accCap)))
         tail0 ⋆ R)) ml := by
-  dsimp only [LfkBnMem] at hm; exact sep12_eq_mem hm
+  dsimp only [LfkBnMem] at hm; exact sep_cast hm (by ac_rfl)
 
 private theorem lfk_bn_trim_mem {probPtr wptr workPtr : BitVec 64}
     {pws wSlice s0 s1 s2 s3 s4 s6 s7 : List (BitVec 64)}
@@ -667,7 +472,7 @@ private theorem lfk_bn_trim_mem {probPtr wptr workPtr : BitVec 64}
       array64 (workPtr + BitVec.ofNat 64 (8 * (2 * (nVars * accCap) + 2 * nVars))) s4 ⋆
       array64 (workPtr + BitVec.ofNat 64 (8 * (2 * (nVars * accCap) + 2 * nVars + 2))) s6 ⋆
       array64 (workPtr + BitVec.ofNat 64 (8 * (2 * (nVars * accCap) + 2 * nVars + 2 + accCap))) s7 ⋆
-      array64 probPtr pws ⋆ RF)) mw := sep10_trim_mem hm
+      array64 probPtr pws ⋆ RF)) mw := sep_cast hm (by ac_rfl)
 
 private theorem lfk_bn_zero_mem {probPtr certPtr workPtr : BitVec 64}
     {pws cws wws : List (BitVec 64)} {R : Mem 64 → Prop} {mem : Mem 64} {nVars accCap : Nat}
@@ -695,9 +500,8 @@ private theorem lfk_bn_zero_mem {probPtr certPtr workPtr : BitVec 64}
       array64 (workPtr + BitVec.ofNat 64 (8 * (2 * nvCap + 2 * nVars + 2 + 2 * accCap)))
         tail0 ⋆ R)) mem := by
   intro nvCap pos0 neg0 plen0 nlen0 coeff0 w10 prod0 sum0 tail0
-  have hwsp := split_bn_work workPtr wws nVars accCap hneed (mul8_le_pow64 hwfit)
+  have hwsp := split_bn_work workPtr wws nVars accCap hneed (mul8_le_2p64 hwfit)
   rw [hwsp] at hm
-  have hgrp := sep12_zero_in hm
   have hle_nl : 2 * nvCap + nVars + nVars ≤ wws.length := by
     rw [Nat.add_assoc (2 * nvCap) nVars nVars, ← Nat.two_mul nVars]
     exact Nat.le_trans (Nat.le_add_right _ 2)
@@ -706,8 +510,9 @@ private theorem lfk_bn_zero_mem {probPtr certPtr workPtr : BitVec 64}
     Nat.le_trans (Nat.le_add_right _ nVars) hle_nl
   have hpl_len : plen0.length = nVars := take_drop_length wws (2 * nvCap) nVars hle_pl
   have hnl_len : nlen0.length = nVars := take_drop_length wws (2 * nvCap + nVars) nVars hle_nl
-  rw [plen_nlen_join workPtr nvCap nVars plen0 nlen0 hpl_len hnl_len hnvFit] at hgrp
-  exact hgrp
+  rw [← plen_nlen_join workPtr nvCap nVars plen0 nlen0 hpl_len hnl_len hnvFit]
+  dsimp only [nvCap, pos0, neg0, plen0, nlen0, coeff0, w10, prod0, sum0, tail0] at hm ⊢
+  exact sep_cast hm (by ac_rfl)
 
 private theorem lfk_bn_zero_post {probPtr certPtr workPtr : BitVec 64}
     {pws cws tail0 pos0 neg0 coeff0 w10 prod0 sum0 : List (BitVec 64)}
@@ -730,7 +535,7 @@ private theorem lfk_bn_zero_post {probPtr certPtr workPtr : BitVec 64}
       pos0 neg0 (List.replicate nVars 0#64) (List.replicate nVars 0#64)
       coeff0 w10 prod0 sum0 m0 := by
   rw [plen_nlen_zero_split workPtr (nVars * accCap) nVars hfit] at hm0
-  dsimp only [LfkBnMem]; exact sep12_zero_out hm0
+  dsimp only [LfkBnMem]; exact sep_cast hm0 (by ac_rfl)
 
 private theorem lfk_bn_need_le {wlenW nVarsBv accCapBv : BitVec 64} {wwsLen : Nat}
     (hwl : wlenW.toNat = wwsLen) (hnv : nVarsBv.toNat ≤ 0x100000) (hcap : accCapBv.toNat ≤ 1026)
@@ -771,9 +576,9 @@ private theorem lfk_bn_need_le {wlenW nVarsBv accCapBv : BitVec 64} {wwsLen : Na
   have h2nvCap_bv : ((2 : BitVec 64) * (nVarsBv * accCapBv)).toNat = 2 * nvCap := by
     rw [BitVec.toNat_mul, hnvCap_bv, show (2 : BitVec 64).toNat = 2 from rfl,
       Nat.mod_eq_of_lt h2nvCap_lt]
-  have h2nv_eq : ((2 : BitVec 64) * nVarsBv).toNat = 2 * nVarsBv.toNat := bv_mul2_toNat_lt h2nv_lt
+  have h2nv_eq : ((2 : BitVec 64) * nVarsBv).toNat = 2 * nVarsBv.toNat := bv64_mul2_toNat _ h2nv_lt
   have h2cap_eq : ((2 : BitVec 64) * accCapBv).toNat = 2 * accCapBv.toNat :=
-    bv_mul2_toNat_lt h2cap_lt
+    bv64_mul2_toNat _ h2cap_lt
   have hsum_nat : ((2 : BitVec 64) * (nVarsBv * accCapBv) + (2 : BitVec 64) * nVarsBv + 2 +
       (2 : BitVec 64) * accCapBv).toNat =
       2 * nvCap + 2 * nVarsBv.toNat + 2 + 2 * accCapBv.toNat := by
@@ -794,7 +599,7 @@ private theorem lfk_bn_need_le {wlenW nVarsBv accCapBv : BitVec 64} {wwsLen : Na
       rw [ha2, h2cap_eq]; exact hsum_lt64
     rw [bv_add_toNat_lt ha3_lt, ha2, h2cap_eq]
   have hle : ((2 : BitVec 64) * (nVarsBv * accCapBv) + (2 : BitVec 64) * nVarsBv + 2 +
-      (2 : BitVec 64) * accCapBv).toNat ≤ wlenW.toNat := ult_false_le hneed_ok
+      (2 : BitVec 64) * accCapBv).toNat ≤ wlenW.toNat := le_of_ult_false hneed_ok
   rw [hsum_nat, hwl] at hle
   exact ⟨hnvCap_bv, h2nvCap_bv, h2nv_eq, hle⟩
 
@@ -839,35 +644,11 @@ private theorem lfk_bn_guard_bounds {maxLimbsBv accCapBv : BitVec 64}
     2 ≤ accCapBv.toNat ∧ accCapBv.toNat ≤ 1026 := by
   have hml_pos : 0 < maxLimbsBv.toNat :=
     Nat.pos_of_ne_zero (fun h0 => hml_nz (BitVec.eq_of_toNat_eq h0))
-  have hml_le' : maxLimbsBv.toNat ≤ 1024 := ult_false_le hml_le
+  have hml_le' : maxLimbsBv.toNat ≤ 1024 := le_of_ult_false hml_le
   have hfit : maxLimbsBv.toNat + 2 < 2 ^ 64 :=
     Nat.lt_of_le_of_lt (Nat.add_le_add_right hml_le' 2) (by decide : 1024 + 2 < 2 ^ 64)
   rw [hac1, bv_add_imm2_toNat hfit]
   exact ⟨Nat.le_add_left 2 maxLimbsBv.toNat, Nat.add_le_add_right hml_le' 2⟩
-
-private theorem lfk_bn_hyp_hdr {pws : List (BitVec 64)} {pIdx : BitVec 64}
-    (hp_lt : pIdx.toNat < pws.length)
-    (hkind_ok : BitVec.ult 2 ((pws[pIdx.toNat]'hp_lt) &&& (255 : BitVec 64)) = false) :
-    let hw := pws[pIdx.toNat]'hp_lt
-    let kindBv := hw &&& (255 : BitVec 64)
-    let ntBv := (hw >>> (8 : BitVec 64)) &&& (16777215 : BitVec 64)
-    kindBv.toNat = (pws.getD pIdx.toNat 0#64).toNat % 256 ∧
-    ntBv.toNat = ((pws.getD pIdx.toNat 0#64).toNat / 256) % 2 ^ 24 ∧
-    kindBv.toNat ≤ 2 ∧ ntBv.toNat < 2 ^ 24 := by
-  intro hw kindBv ntBv
-  have hkind_nat : kindBv.toNat = (pws.getD pIdx.toNat 0#64).toNat % 256 := by
-    simp only [kindBv, hw, lfk_getElem_getD0, BitVec.toNat_and,
-      show (255 : BitVec 64).toNat = 2 ^ 8 - 1 by decide]
-    exact Nat.and_two_pow_sub_one_eq_mod _ 8
-  have hnt_nat : ntBv.toNat = ((pws.getD pIdx.toNat 0#64).toNat / 256) % 2 ^ 24 := by
-    have hsh : (hw >>> (8 : BitVec 64)).toNat = (pws.getD pIdx.toNat 0#64).toNat / 256 := by
-      change (hw >>> (8 : Nat)).toNat = _
-      dsimp only [hw]; rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, lfk_getElem_getD0]
-    simp only [ntBv, BitVec.toNat_and, hsh,
-      show (16777215 : BitVec 64).toNat = 2 ^ 24 - 1 by decide]
-    exact Nat.and_two_pow_sub_one_eq_mod _ 24
-  have hkind_le2 : kindBv.toNat ≤ 2 := ult_false_le hkind_ok
-  exact ⟨hkind_nat, hnt_nat, hkind_le2, by rw [hnt_nat]; exact Nat.mod_lt _ (by decide)⟩
 
 private def LfkBnLoopInv (probPtr certPtr workPtr : BitVec 64)
     (pws cws tail0 : List (BitVec 64)) (R : Mem 64 → Prop)
@@ -1027,14 +808,14 @@ private theorem lfk_accum_bn_read_weight {Γ : Env} {Q : Post [i64]} {X : XPost}
           dsimp only
           simp only [eq_false (show ¬ wneg ≠ 0#64 from fun h => h heq), ↓reduceIte]⟩⟩
   · refine ⟨fun _ => hFml, fun hc_ok => ?_⟩
-    have hc_lt : cIdx.toNat < cws.length := by rw [← hcl]; exact ule_false_lt hc_ok
+    have hc_lt : cIdx.toNat < cws.length := by rw [← hcl]; exact lt_of_ule_false hc_ok
     let dw := cws[cIdx.toNat]'hc_lt
     refine ⟨dw, lfk_bn_load_cert hc_lt hml, fun _ => hFml, fun hcap_ok => ?_⟩
     let wneg := dw &&& 1#64
     let wlimbs := dw >>> (1 : BitVec 64)
     obtain ⟨hwneg01, hwl_lt63⟩ := lfk_bn_dw_bits dw
     have hwl_cap : wlimbs.toNat + 1 ≤ accCapBv.toNat := by
-      have h1 : (wlimbs + 1).toNat ≤ accCapBv.toNat := ult_false_le hcap_ok
+      have h1 : (wlimbs + 1).toNat ≤ accCapBv.toNat := le_of_ult_false hcap_ok
       rwa [bv_add1_toNat
         (Nat.lt_trans (Nat.add_lt_add_right hwl_lt63 1) (by decide : 2 ^ 63 + 1 < 2 ^ 64))] at h1
     refine ⟨fun _ => hFml, fun hrem_ok => ?_⟩
@@ -1042,8 +823,8 @@ private theorem lfk_accum_bn_read_weight {Γ : Env} {Q : Post [i64]} {X : XPost}
       bv_add1_toNat (Nat.lt_of_le_of_lt hc_lt hcfit64)
     have hwl_fit : cIdx.toNat + 1 + wlimbs.toNat ≤ cws.length := by
       have hc1_le : cIdx.toNat + 1 ≤ cws.length := hc_lt
-      have h1 : wlimbs.toNat ≤ (clenW - (cIdx + 1)).toNat := ult_false_le hrem_ok
-      rw [bv_sub_toNat_le (by rw [hcl, hc1]; exact hc1_le), hcl, hc1] at h1
+      have h1 : wlimbs.toNat ≤ (clenW - (cIdx + 1)).toNat := le_of_ult_false hrem_ok
+      rw [bv64_sub_toNat _ _ (by rw [hcl, hc1]; exact hc1_le), hcl, hc1] at h1
       have hadd := Nat.add_le_add_left h1 (cIdx.toNat + 1)
       rwa [Nat.add_sub_cancel' hc1_le] at hadd
     have hptr_w : certPtr + (cIdx + 1) * 8 =
@@ -1244,8 +1025,8 @@ private theorem lfk_accum_bn_hyp_call_step {Γ : Env}
         exact Nat.lt_of_le_of_lt hnt_fit (Nat.lt_trans hpfit (by decide : 2 ^ 58 < 2 ^ 64))),
         hp1_nat, h2nt_nat]
     obtain ⟨hvars', hnn', hst1', hacc'⟩ :=
-      lfk_bn_inv_step (hhsl.trans hwsl.symm) hkind_nat hklt hkeq hvars hnn hst1 hacc
-        hnn_cur hst'1 hv_cur ha_cur
+      lfk_farkas_inv_step (hhsl.trans hwsl.symm) hkind_nat hklt hkeq rfl hvars hnn hst1
+        (fun v hv => (hacc v hv).2.2) hnn_cur hst'1 hv_cur (fun v hv => (ha_cur v hv).2.2)
     exact ih (h + 1, pIdx + 1 + 2 * ntBv, cIdx', hasStrict', ()) m1
       (by dsimp only; rw [hh1]; exact Nat.sub_lt_sub_left hh_lt' (Nat.lt_succ_self _))
       ⟨pos1, neg1, pl1, nl1, cf1, w1Ws1, pr1, sm1,
@@ -1254,7 +1035,8 @@ private theorem lfk_accum_bn_hyp_call_step {Γ : Env}
         by rw [hh1, hp_next]; exact hdec',
         by rw [hh1, List.length_append, List.length_singleton, hhsl],
         by rw [hh1, List.length_append, List.length_singleton, hwsl],
-        hvars', hnn', hst'01, hst1', hacc'⟩
+        hvars', hnn', hst'01, hst1',
+        fun v hv => ⟨(ha_cur v hv).1, (ha_cur v hv).2.1, hacc' v hv⟩⟩
 
 private theorem lfk_accum_bn_init_inv {probPtr certPtr workPtr : BitVec 64}
     {pws cws tail0 pos0 neg0 coeff0 w10 prod0 sum0 : List (BitVec 64)}
@@ -1282,25 +1064,6 @@ private theorem lfk_accum_bn_init_inv {probPtr certPtr workPtr : BitVec 64}
         simp only [hv, ↓reduceIte, Option.getD_some]
       refine ⟨by rw [hz]; exact Nat.zero_le _, by rw [hz]; exact Nat.zero_le _, ?_⟩
       unfold accValBn bnSlotVal; rw [hz]; rfl⟩
-
-private theorem lfk_bn_unsat_fin {pws posWs negWs plenWs nlenWs : List (BitVec 64)}
-    {hs : List LinHyp} {ws : List Int} {nVars pIdx accCap : Nat}
-    {h hasStrict : BitVec 64}
-    (hp2 : 2 ≤ pws.length) (hdec : decodeHyps pws h.toNat 2 = some (hs, pIdx))
-    (hnh : h.toNat = (pws.getD 1 0#64).toNat % 2 ^ 32)
-    (hhsl : hs.length = h.toNat) (hwsl : ws.length = h.toNat)
-    (hvars : ∀ hyp ∈ hs, ∀ t ∈ hyp.terms, t.var < nVars)
-    (hnn : ∀ i (hi : i < hs.length), (hs[i]'hi).kind ≠ .eq → 0 ≤ ws.getD i 0)
-    (hst_eq1 : hasStrict = 1#64)
-    (hst1 : hasStrict = 1#64 → ∃ i, ∃ (hi : i < hs.length),
-      (hs[i]'hi).kind = .lt ∧ 0 < ws.getD i 0)
-    (hacc : ∀ v < nVars,
-      (plenWs.getD v 0#64).toNat ≤ accCap ∧ (nlenWs.getD v 0#64).toNat ≤ accCap ∧
-      accValBn posWs negWs plenWs nlenWs v accCap = weightedCoeff hs ws v)
-    (hz : ∀ v < nVars, accValBn posWs negWs plenWs nlenWs v accCap = 0) :
-    LfkUnsatWitness pws :=
-  ⟨nVars, hs, ws, pIdx, hp2, by rw [← hnh]; exact hdec, hhsl.trans hwsl.symm, hvars, hnn,
-    hst1 hst_eq1, fun v hv => by rw [← (hacc v hv).2.2]; exact hz v hv⟩
 
 /-! ## 2. `lfk_accum_bn_wp` -/
 
@@ -1332,7 +1095,6 @@ public theorem lfk_accum_bn_wp (Γ : Env)
     simp only [nHypsBv, lfk_getElem_getD0, BitVec.toNat_and,
       show (4294967295 : BitVec 64).toNat = 2 ^ 32 - 1 by decide]
     exact Nat.and_two_pow_sub_one_eq_mod _ 32
-  have hpfit64 : pws.length < 2 ^ 64 := Nat.lt_trans hpfit (by decide : 2 ^ 58 < 2 ^ 64)
   refine ⟨_, hld_p0, _, hld_p1, _, hld_c0, _, hld_c1, ?_⟩
   refine wp_join_group (ts := [i64]) (fun ac m' => m' = mem ∧
       (flagsBv = 0#64 → ac.1 = 4#64) ∧ (flagsBv ≠ 0#64 → ac.1 = maxLimbsBv + 2#64)) ?_ ?_
@@ -1454,28 +1216,16 @@ public theorem lfk_accum_bn_wp (Γ : Env)
           have hFml : Q (0#64, ()) ml := hFail ml _ _ _ _ _ _ _ _ hls' hml
           dsimp only [Blocks.get_here]; wp_unfold
           refine ⟨fun hh_lt => ?_, fun hh_ge => ?_⟩
-          · have hh_lt' : h.toNat < nHypsBv.toNat := ult_true_lt hh_lt
+          · have hh_lt' : h.toNat < nHypsBv.toNat := lt_of_ult_true hh_lt
             refine ⟨fun _ => hFml, fun hp_ok => ?_⟩
-            have hp_lt : pIdx.toNat < pws.length := by rw [← hpl]; exact ule_false_lt hp_ok
+            have hp_lt : pIdx.toNat < pws.length := by rw [← hpl]; exact lt_of_ule_false hp_ok
             let hw := pws[pIdx.toNat]'hp_lt
             refine ⟨hw, lfk_bn_load_prob hp_lt hml, fun _ => hFml, fun hkind_ok => ?_⟩
             let kindBv := hw &&& (255 : BitVec 64)
             let ntBv := (hw >>> (8 : BitVec 64)) &&& (16777215 : BitVec 64)
-            obtain ⟨hkind_nat, hnt_nat, hkind_le2, hnt_lt24⟩ := lfk_bn_hyp_hdr hp_lt hkind_ok
             refine ⟨fun _ => hFml, fun hnt_ok => ?_⟩
-            have hp1_nat : (pIdx + 1).toNat = pIdx.toNat + 1 :=
-              bv_add1_toNat (Nat.lt_of_le_of_lt hp_lt hpfit64)
-            have h2nt_nat : (2 * ntBv).toNat = 2 * ntBv.toNat :=
-              bv_mul2_toNat_lt
-                (Nat.lt_trans (Nat.mul_lt_mul_of_pos_left hnt_lt24 (by decide : 0 < 2))
-                  (by decide : 2 * 2 ^ 24 < 2 ^ 64))
-            have hnt_fit : pIdx.toNat + 1 + 2 * ntBv.toNat ≤ pws.length := by
-              have hp1_le : pIdx.toNat + 1 ≤ pws.length := hp_lt
-              have h1 : (2 * ntBv).toNat ≤ (plenW - (pIdx + 1)).toNat := ult_false_le hnt_ok
-              rw [bv_sub_toNat_le (by rw [hpl, hp1_nat]; exact hp1_le),
-                hpl, hp1_nat, h2nt_nat] at h1
-              have hadd := Nat.add_le_add_left h1 (pIdx.toNat + 1)
-              rwa [Nat.add_sub_cancel' hp1_le] at hadd
+            obtain ⟨hkind_nat, hnt_nat, hkind_le2, _, hp1_nat, h2nt_nat, hnt_fit, _, _, _, _⟩ :=
+              lfk_hyp_hdr_bounds hpl hpfit hp_lt hkind_ok hnt_ok
             refine wp_join_group (ts := [i64, i64, i64, i64])
               (LfkBnWeightPost probPtr certPtr workPtr pws cws tail0 R nVarsBv.toNat
                 accCapBv.toNat posWs' negWs' plenWs' nlenWs' coeffWs' prodWs' sumWs')
@@ -1535,7 +1285,7 @@ public theorem lfk_accum_bn_wp (Γ : Env)
                   rw [hnh_nat]; exact hfl0Len (by rw [← lfk_getElem_getD0]; exact hfl0))
                 hcapGe hcl' hls'.2.2.2.2.2.1 hml hh_lt' ha_w1 hFml hJw
           · have hh_eq : h.toNat = nHypsBv.toNat :=
-              Nat.le_antisymm hhl (ult_false_le hh_ge)
+              Nat.le_antisymm hhl (le_of_ult_false hh_ge)
             refine ⟨fun _ => hFml, fun _ => ⟨fun _ => hFml, fun hst_nz => ?_⟩⟩
             have hst_eq1 : hasStrict = 1#64 := by
               rcases hst01 with rfl | rfl
@@ -1553,8 +1303,8 @@ public theorem lfk_accum_bn_wp (Γ : Env)
               subst m'; wp_unfold
               obtain ⟨wws', hwl', hm_re⟩ := lfk_bn_rework hwfit hneed_le hls' htail0l hml
               exact hQ rc wws' ml hwl' hm_re fun h1 =>
-                lfk_bn_unsat_fin hp2 hdec (hh_eq.trans hnh_nat) hhsl hwsl hvars hnn hst_eq1 hst1
-                  hacc (hrc h1)
+                lfk_unsat_fin hp2 hdec (hh_eq.trans hnh_nat) hhsl hwsl hvars hnn hst_eq1 hst1
+                  (fun v hv => (hacc v hv).2.2) (hrc h1)
     · intro Jguard hJguard
       wp_unfold
       refine ⟨fun hfl_nz => ⟨fun _ => hQ 0#64 wws mem rfl hm (fun h => absurd h (by decide)),
@@ -1610,8 +1360,8 @@ public theorem lfk_check_words_wp (Γ : Env)
   wp_unfold
   have hret0 : Q (0#64, ()) mem := hQ 0#64 wws mem rfl hm (fun h => absurd h (by decide))
   refine ⟨fun _ => hret0, fun hp2_ok => ⟨fun _ => hret0, fun hc2_ok => ?_⟩⟩
-  have hp2 : 2 ≤ pws.length := by rw [← hpl]; exact ult_false_le hp2_ok
-  have hc2 : 2 ≤ cws.length := by rw [← hcl]; exact ult_false_le hc2_ok
+  have hp2 : 2 ≤ pws.length := by rw [← hpl]; exact le_of_ult_false hp2_ok
+  have hc2 : 2 ≤ cws.length := by rw [← hcl]; exact le_of_ult_false hc2_ok
   obtain ⟨hld_p0, hld_p1, hld_c0, hld_c1⟩ := lfk_bn_hdr_loads hp2 hc2 hm
   have hp0_lt : 0 < pws.length := Nat.lt_of_lt_of_le Nat.zero_lt_two hp2
   have hp1_lt : 1 < pws.length := Nat.lt_of_lt_of_le Nat.one_lt_two hp2
@@ -1635,10 +1385,10 @@ public theorem lfk_check_words_wp (Γ : Env)
   have hnv_pos : 0 < nVarsBv.toNat :=
     Nat.pos_of_ne_zero (fun h0 => hnv_nz (BitVec.eq_of_toNat_eq h0))
   have hnv_le : nVarsBv.toNat ≤ 0x100000 := by
-    have : nVarsBv.toNat ≤ (1048576 : BitVec 64).toNat := ult_false_le h1
+    have : nVarsBv.toNat ≤ (1048576 : BitVec 64).toNat := le_of_ult_false h1
     rwa [show (1048576 : BitVec 64).toNat = 0x100000 from rfl] at this
   have hnh_le : nHypsBv.toNat ≤ 0x100000 := by
-    have : nHypsBv.toNat ≤ (1048576 : BitVec 64).toNat := ult_false_le h2
+    have : nHypsBv.toNat ≤ (1048576 : BitVec 64).toNat := le_of_ult_false h2
     rwa [show (1048576 : BitVec 64).toNat = 0x100000 from rfl] at this
   refine ⟨fun hfl0 => ⟨fun _ => hret0, fun hcl_eq => ?_⟩,
     fun hfl_nz => ⟨fun _ => ?_, fun _ => hret0⟩⟩
@@ -1697,10 +1447,10 @@ public theorem lfk_check_bytes_wp (Γ : Env)
   rw [Common.bytes_split_at workPtr wb (8 * wn) h8wn_le hwb_lt64] at hm_sp
   have hm' : (array64 probPtr pws ⋆ array64 certPtr cws ⋆ array64 workPtr wws ⋆
       (bytes (workPtr + BitVec.ofNat 64 (8 * wn)) (wb.drop (8 * wn)) ⋆ R)) mem := by
-    rw [array64_eq_bytes probPtr pws (mul8_le_pow64 hpws_lt58),
-      array64_eq_bytes certPtr cws (mul8_le_pow64 hcws_lt58),
-      array64_eq_bytes workPtr wws (mul8_le_pow64 hwws_lt58), hpbEq, hcbEq, hwbEq]
-    exact sep4_bytes_in hm_sp
+    rw [array64_eq_bytes probPtr pws (mul8_le_2p64 hpws_lt58),
+      array64_eq_bytes certPtr cws (mul8_le_2p64 hcws_lt58),
+      array64_eq_bytes workPtr wws (mul8_le_2p64 hwws_lt58), hpbEq, hcbEq, hwbEq]
+    exact sep_cast hm_sp (by ac_rfl)
   have hdiv8 : ∀ (bv : BitVec 64) (n : Nat),
       bv.toNat = n → (bv >>> (3 : BitVec 64)).toNat = n / 8 :=
     fun bv n h => by
@@ -1733,10 +1483,10 @@ public theorem lfk_check_bytes_wp (Γ : Env)
       have hdr : wb'.drop (8 * wn) = wb.drop (8 * wn) := by
         dsimp only [wb']; rw [← hlen_w, List.drop_left]
       rw [hsp, htk, hdr]
-      rw [array64_eq_bytes probPtr pws (mul8_le_pow64 hpws_lt58),
-        array64_eq_bytes certPtr cws (mul8_le_pow64 hcws_lt58),
-        array64_eq_bytes workPtr wws' (mul8_le_pow64 hwws'_lt58), hpbEq, hcbEq] at hm_out
-      exact sep4_bytes_out hm_out
+      rw [array64_eq_bytes probPtr pws (mul8_le_2p64 hpws_lt58),
+        array64_eq_bytes certPtr cws (mul8_le_2p64 hcws_lt58),
+        array64_eq_bytes workPtr wws' (mul8_le_2p64 hwws'_lt58), hpbEq, hcbEq] at hm_out
+      exact sep_cast hm_out (by ac_rfl)
     exact hQ rc wb' m' hwb'len hm_fin fun h1 => ⟨pws, hpbEq, hrc h1⟩
 
 /-! ## 4. Verified Self-Contained Module (`lfkModule_ok`) -/

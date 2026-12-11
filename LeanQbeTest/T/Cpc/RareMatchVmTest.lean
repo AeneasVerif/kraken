@@ -28,6 +28,8 @@ import LeanQbe.T.Examples.Cpc.Ref.Vm
 import LeanQbe.T.Examples.Cpc.Rules.Proof
 import LeanQbe.T.Examples.Cpc.Rules.RefSound
 import LeanQbe.T.Native.Std3Guard
+import LeanQbeTest.T.Cpc.CpcTestKit
+meta import LeanQbeTest.T.Cpc.CpcTestKit
 meta import Lean
 meta import LeanQbe.T.Examples.Cpc.Wire.Format
 meta import LeanQbe.T.Examples.Cpc.Wire.Opcodes
@@ -150,45 +152,13 @@ private theorem kernelRom_sound : SemRomSound kernelRom :=
 
 /-! ## 2. `CPC1` Problem & Certificate Builders -/
 
-private def mkStep (op : StepOp) (concl : TermId)
-    (prems : Array FactId := #[]) (args : Array UInt32 := #[])
-    (flags : UInt16 := stepFlagNone) : StepRec :=
-  { header := { opc := op.toUInt16, flags, concl,
-                nPrem := UInt32.ofNat prems.size, nArg := UInt32.ofNat args.size },
-    prems, args }
+open LeanQbeTest.T.Cpc.CpcTestKit (mkStep mkRareStep mkCert)
 
-private def mkRareStep (concl : TermId) (ruleId : UInt32)
-    (prems : Array FactId := #[]) (hints : Array UInt32 := #[])
-    (flags : UInt16 := stepFlagNone) : StepRec :=
-  mkStep .rare concl prems (#[ruleId] ++ hints) flags
-
-private def mkProb (sorts : Array SortRec) (syms : Array SymRec) (nodes : Array NodeRec)
+private abbrev mkProb (sorts : Array SortRec) (syms : Array SymRec) (nodes : Array NodeRec)
     (pool : Array UInt32 := #[]) (lits : Array UInt64 := #[])
     (asserts : Array TermId := #[]) (lemmas : Array TermId := #[])
     (romBytes : Nat := 0) : Prob :=
-  let hdr0 : ProbHeader :=
-    { magic := probMagic, version := formatVersion,
-      nSorts := UInt32.ofNat sorts.size, nSyms := UInt32.ofNat syms.size,
-      nNodes := UInt32.ofNat nodes.size, nPool := UInt32.ofNat pool.size,
-      nLit := UInt32.ofNat lits.size, nAsserts := UInt32.ofNat asserts.size,
-      nLemmas := UInt32.ofNat lemmas.size, nDt := 0, probBytes := 0,
-      romBytes := UInt32.ofNat romBytes }
-  { header := { hdr0 with probBytes := UInt32.ofNat hdr0.layout.totalBytes },
-    sorts, syms, nodes, pool, lits, asserts, lemmas, dt := #[] }
-
-private def mkCert (steps : Array StepRec) (maxDepth : UInt32 := 4)
-    (sortsX : Array SortRec := #[]) (symsX : Array SymRec := #[])
-    (nodesX : Array NodeRec := #[]) (poolX : Array UInt32 := #[])
-    (litsX : Array UInt64 := #[]) (aux : List UInt8 := []) : Cert :=
-  let stepWords : Nat := steps.foldl (fun acc s => acc + 4 + s.prems.size + s.args.size) 0
-  let hdr : CertHeader :=
-    { magic := certMagic, version := formatVersion,
-      nSortsX := UInt32.ofNat sortsX.size, nSymsX := UInt32.ofNat symsX.size,
-      nNodesX := UInt32.ofNat nodesX.size, nPoolX := UInt32.ofNat poolX.size,
-      nLitX := UInt32.ofNat litsX.size, nSteps := UInt32.ofNat steps.size,
-      stepWords := UInt32.ofNat stepWords, maxDepth,
-      scratchBytes := 0, auxBytes := UInt32.ofNat aux.length }
-  { header := hdr, sortsX, symsX, nodesX, poolX, litsX, steps, aux }
+  CpcTestKit.mkProb sorts syms nodes pool lits asserts lemmas #[] (UInt32.ofNat romBytes)
 
 /-- Build `in0 = PROB ‖ ROM` bytes with `prob.header.romBytes = rom.size`. -/
 private def mkIn0 (p : Prob) (rom : ByteArray) : List UInt8 :=
@@ -720,7 +690,7 @@ private theorem bvKernel_replayWithRare :
     have hfl : (s0.header.flags != stepFlagNone || !s0.frameValidB) = false := by decide
     have hlt : s0.header.concl.toNat < bvKernelVd.allNodes.size := by decide
     have hnb : (bvKernelVd.allNodes[s0.header.concl.toNat].sort != .bool) = false := by
-      simp [bvKernelNodes, s0, mkStep]
+      simp [bvKernelNodes, s0]
     have hrp : resolveRefPrems? RefState.init s0.prems.toList = some [] := rfl
     simp only [hfl, Bool.false_eq_true, ↓reduceIte, hlt, ↓reduceDIte, hnb, hrp]
     decide
@@ -731,7 +701,7 @@ private theorem bvKernel_replayWithRare :
     have hfl : (s1.header.flags != stepFlagNone || !s1.frameValidB) = false := by decide
     have hlt : s1.header.concl.toNat < bvKernelVd.allNodes.size := by decide
     have hnb : (bvKernelVd.allNodes[s1.header.concl.toNat].sort != .bool) = false := by
-      simp [bvKernelNodes, s1, mkRareStep, mkStep]
+      simp [bvKernelNodes, s1]
     have hrp : resolveRefPrems? st1 s1.prems.toList = some [] := rfl
     simp only [hfl, Bool.false_eq_true, ↓reduceIte, hlt, ↓reduceDIte, hnb, hrp]
     rw [bvKernel_rareStep1]
@@ -743,7 +713,7 @@ private theorem bvKernel_replayWithRare :
     have hfl : (s2.header.flags != stepFlagNone || !s2.frameValidB) = false := by decide
     have hlt : s2.header.concl.toNat < bvKernelVd.allNodes.size := by decide
     have hnb : (bvKernelVd.allNodes[s2.header.concl.toNat].sort != .bool) = false := by
-      simp [bvKernelNodes, s2, mkRareStep, mkStep]
+      simp [bvKernelNodes, s2]
     have hrp : resolveRefPrems? st2 s2.prems.toList = some [3, 4] := rfl
     simp only [hfl, Bool.false_eq_true, ↓reduceIte, hlt, ↓reduceDIte, hnb, hrp]
     rw [bvKernel_rareStep2]

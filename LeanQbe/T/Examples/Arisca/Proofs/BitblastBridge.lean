@@ -24,14 +24,8 @@ open LeanQbe.T.Examples
 open LeanQbe.T.Examples.Arisca
 open LeanQbe.T.Examples.Arisca.Spec
 
-public section
-export _root_.LeanQbe.T.Examples.CircuitLib.AigBridge (
-  ariscaAigOfBitblast
-  bitblast_to_arisca_evalNode
-  bitblast_to_arisca_evalLit
-  bitblast_to_arisca_miter_sound
-  ariscaAigOfBitblast_arraysRep
-)
-end
+export LeanQbe.T.Examples.CircuitLib.AigBridge
+  (ariscaAigOfBitblast bitblast_to_arisca_evalNode bitblast_to_arisca_evalLit
+    bitblast_to_arisca_miter_sound ariscaAigOfBitblast_arraysRep)
 
 end LeanQbe.T.Examples.Arisca.Proofs.BitblastBridge

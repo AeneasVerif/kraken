@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Frontend.C0.Syntax
+import LeanQbe.T.Frontend.LexKit
 public import Std.Data.HashMap
 public import Std.Data.HashSet
 
@@ -55,22 +56,7 @@ private def c0Keywords : Std.HashSet String :=
     , "true", "false", "NULL"
     ]
 
-private def isIdentStart (c : Char) : Bool :=
-  c.isAlpha || c == '_'
-
-private def isIdentCont (c : Char) : Bool :=
-  c.isAlphanum || c == '_'
-
-private def isHexDigit (c : Char) : Bool :=
-  c.isDigit || ('a' ≤ c && c ≤ 'f') || ('A' ≤ c && c ≤ 'F')
-
-private def hexVal (c : Char) : Nat :=
-  if c.isDigit then c.toNat - '0'.toNat
-  else if 'a' ≤ c && c ≤ 'f' then 10 + (c.toNat - 'a'.toNat)
-  else 10 + (c.toNat - 'A'.toNat)
-
-private def isOctDigit (c : Char) : Bool :=
-  '0' ≤ c && c ≤ '7'
+open LeanQbe.T.Frontend.LexKit (isIdentStart isIdentCont isHexDigit hexVal isOctDigit)
 
 private structure LexState where
   chars : Array Char

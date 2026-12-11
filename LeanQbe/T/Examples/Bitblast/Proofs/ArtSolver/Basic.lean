@@ -47,14 +47,9 @@ open scoped LeanQbe.T.C0Grind
 
 /-! ## 1. Pure `Bitblast.Ref.Aig` ↔ `Arisca.Aig` Bridge & Miter UNSAT -/
 
-public section
-export _root_.LeanQbe.T.Examples.CircuitLib.AigBridge (
-  ariscaAigOfBitblast
-  bitblast_to_arisca_evalNode
-  bitblast_to_arisca_evalLit
-  ariscaAigOfBitblast_arraysRep
-)
-end
+export LeanQbe.T.Examples.CircuitLib.AigBridge
+  (ariscaAigOfBitblast bitblast_to_arisca_evalNode bitblast_to_arisca_evalLit
+    ariscaAigOfBitblast_arraysRep)
 
 /-- Top-level miter UNSAT bridge: `ariscaCircuitProp 2#32` on the two bitblasted output slices
 `lsA ++ lsB` certifies `.Unsat` for `BVLogicalExpr.not (.literal (.bin lhsExpr .eq rhsExpr))`. -/

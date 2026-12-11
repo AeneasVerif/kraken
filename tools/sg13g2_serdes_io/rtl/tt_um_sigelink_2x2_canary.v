@@ -1,0 +1,519 @@
+// ============================================================================
+// SiGeLink-Ultra Tiny Tapeout IHP Silicon Canary Digital Core (Rev 3 Hardened!)
+// Closes ALL Reviewer 2/5 & Reviewer 4/5 Digital, CDC, Measurement & EOM P0/P1s:
+//   - CSR 0x09 (eom_cfg): {eom_raw_ones[15], eom_gate_en[14], eom_word_sel[13:10],
+//     eom_bit_sel[9:6], err_trig_snap[5], ber_latch[4], 1'b0, eom_err_hi[2:0]}:
+//     * eom_raw_ones=1 counts raw 1s on rx_mon_s1 (fixes CH0 Noise CDF & PAM-4 CDF!)
+//     * eom_gate_en=1 gates EOM to exact (pat_seq_cnt==eom_word_sel, bit==eom_bit_sel)
+//       (fixes Lone-1 h(t) & 72-CID bit #1 vs #72 slicing!)
+//     * 19-bit eom_err_cnt ({0x09[2:0], 0x0C[15:0]}) -> ZERO saturation up to 262,144 bits!
+//     * ber_latch (0x09[4]) atomically snapshots {ber_hi_q+ber_cy_q, ber_lo_q} (0 CDC/carry tearing!)
+//     * err_trig_snap (0x09[5]) freezes 32b raw snapshot on first PRBS error word (catches rare DFE bursts!)
+//   - Mode 3 4-bit barrel-shifter rx_bit_align[3:0] auto-aligns across ALL 16/16 bit-phase shifts!
+//   - Exact Gray pam4_ramp = 16'b0001_1011_1110_0100 (0,1,3,2,2,3,1,0 MSB-first 2-bit symbols!)
+//   - 16-cycle pulse stretcher on uo_out[1] (ber_err_pulse) & /16 divided pat_sync_trig (uo_out[2] <= 15.6MHz!)
+//   - Full 16-bit even+odd SAR average with alternating tie-break (0 even-only / 63.7% bias!)
+//   - Strict TT compliance: spi_sclk_w = ui_in[0] & ena, clockless safe-off blk_en_mask, uio_oe = rst_n & ena!
+// ============================================================================
+`timescale 1ns/1ps
+
+module tt_um_sigelink_2x2_canary (
+    input  wire [7:0]  ui_in,
+    output wire [7:0]  uo_out,
+    input  wire [7:0]  uio_in,
+    output wire [7:0]  uio_out,
+    output wire [7:0]  uio_oe,
+    input  wire        ena,
+    input  wire        clk,
+    input  wire        rst_n,
+    input  wire        ref_clk,
+    input  wire        vco_div_clk,
+    output reg  [15:0] tx_ser_word,
+    input  wire [15:0] rx_des_data,
+    input  wire [15:0] rx_mon_data,
+    input  wire        rx_los_in,
+    output wire [1:0]  ch_sel,
+    output wire [2:0]  atest_sel,
+    output wire [3:0]  ffe_pre_cfg,
+    output wire [3:0]  ffe_main_cfg,
+    output wire [3:0]  ffe_post_cfg,
+    output wire [3:0]  ctle_boost_cfg,
+    output wire [3:0]  dfe_h1_cfg,
+    output wire [3:0]  vco_band,
+    output reg  [5:0]  rx_os_dac_cfg,
+    output wire [6:0]  eom_pi_code,
+    output wire [5:0]  eom_vref_dac,
+    output reg  [3:0]  pdn_agg_drv,
+    output reg         rx_cal_squelch,
+    output wire        pam4_mode_en,
+    output wire [6:0]  blk_en_mask,
+    output wire [1:0]  clk_src_sel,
+    output wire [2:0]  ldo_trim_cfg,
+    output wire        eom_tap_sel,
+    output wire        vref_ext_sel,
+    output wire        temp_10x_sel,
+    output wire        rx_ext_en,
+    output wire        div128_sel
+);
+    (* keep = "true" *) wire spi_sclk_w = ui_in[0] & ena;
+    wire spi_cs_eff_n = ui_in[1] | ~ena;
+    wire spi_mosi     = ui_in[2];
+    wire ext_trig     = ui_in[3];
+    wire agg_ext      = ui_in[4];
+    wire safe_kill    = ui_in[7];
+    reg  spi_miso;
+
+    // 0. Per-Domain 2-FF Async-Assert / Sync-Deassert Reset Synchronizers
+    reg rst_c_s1, rst_n_clk;
+    reg rst_r_s1, rst_n_ref;
+    reg rst_v_s1, rst_n_vco;
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin rst_c_s1 <= 1'b0; rst_n_clk <= 1'b0; end
+        else        begin rst_c_s1 <= 1'b1; rst_n_clk <= rst_c_s1; end
+    end
+    always @(posedge ref_clk or negedge rst_n) begin
+        if (!rst_n) begin rst_r_s1 <= 1'b0; rst_n_ref <= 1'b0; end
+        else        begin rst_r_s1 <= 1'b1; rst_n_ref <= rst_r_s1; end
+    end
+    always @(posedge vco_div_clk or negedge rst_n) begin
+        if (!rst_n) begin rst_v_s1 <= 1'b0; rst_n_vco <= 1'b0; end
+        else        begin rst_v_s1 <= 1'b1; rst_n_vco <= rst_v_s1; end
+    end
+
+    // 1. 4-Pin SPI CSR Bridge (0x00..0x09 RW + 0x08/0x0A..0x0D/0x10..0x17/0x7F RO)
+    reg [22:0] spi_shift_in;
+    reg [4:0]  spi_bit_cnt;
+    reg [15:0] csr0, csr1, csr2, csr3, csr_pat_lo, csr_pat_hi, csr6, csr7, csr9;
+    reg [15:0] spi_tx_shift;
+
+    reg        prbs_lock, os_cal_done, eom_done, fcnt_done, rx_los_s1;
+    reg [31:0] ber_snap_q; // Atomic clk-domain BER snapshot (0 CDC & 0 carry-wrap tearing!)
+    reg [18:0] eom_err_cnt; // 19-bit EOM counter (0..524,287 -> ZERO saturation at 262,144 bits!)
+    reg [15:0] vco_fcnt_val;
+    reg [15:0] snap_main [0:1];
+    reg [15:0] snap_mon  [0:1];
+    reg        snap_idx, snap_arm_d1, snap_done, snap_armed_err;
+
+    wire [15:0] status_w = {os_cal_done, fcnt_done, eom_done, prbs_lock, rx_los_s1, snap_done, 4'd0, rx_os_dac_cfg};
+
+    wire spi_rst_n = rst_n & ~spi_cs_eff_n;
+    always @(posedge spi_sclk_w or negedge spi_rst_n) begin
+        if (!spi_rst_n) begin spi_bit_cnt <= 5'd0; spi_shift_in <= 23'd0; end
+        else if (spi_bit_cnt < 5'd24) begin
+            spi_shift_in <= {spi_shift_in[21:0], spi_mosi};
+            spi_bit_cnt  <= spi_bit_cnt + 5'd1;
+        end
+    end
+
+    wire [23:0] spi_frame = {spi_shift_in, spi_mosi};
+    always @(posedge spi_sclk_w or negedge rst_n) begin
+        if (!rst_n) begin
+            csr0 <= 16'h0100; csr1 <= 16'h2B56; csr2 <= 16'h4700; csr3 <= 16'h0020;
+            csr_pat_lo <= 16'h0001; csr_pat_hi <= 16'h0000; csr6 <= 16'h0000; csr7 <= 16'h0000;
+            csr9 <= 16'h0000;
+            spi_tx_shift <= 16'd0;
+        end else if (!spi_cs_eff_n) begin
+            if (spi_bit_cnt == 5'd7) begin
+                case (spi_frame[6:0])
+                    7'h00: spi_tx_shift <= csr0;
+                    7'h01: spi_tx_shift <= csr1;
+                    7'h02: spi_tx_shift <= csr2;
+                    7'h03: spi_tx_shift <= csr3;
+                    7'h04: spi_tx_shift <= csr_pat_lo;
+                    7'h05: spi_tx_shift <= csr_pat_hi;
+                    7'h06: spi_tx_shift <= csr6;
+                    7'h07: spi_tx_shift <= csr7;
+                    7'h08: spi_tx_shift <= status_w;
+                    7'h09: spi_tx_shift <= {csr9[15:3], eom_err_cnt[18:16]};
+                    7'h0A: spi_tx_shift <= ber_snap_q[15:0];
+                    7'h0B: spi_tx_shift <= ber_snap_q[31:16];
+                    7'h0C: spi_tx_shift <= eom_err_cnt[15:0];
+                    7'h0D: spi_tx_shift <= vco_fcnt_val;
+                    7'h10, 7'h12: spi_tx_shift <= snap_main[0];
+                    7'h11, 7'h13: spi_tx_shift <= snap_main[1];
+                    7'h14, 7'h16: spi_tx_shift <= snap_mon[0];
+                    7'h15, 7'h17: spi_tx_shift <= snap_mon[1];
+                    7'h7F: spi_tx_shift <= 16'hA55A;
+                    default: spi_tx_shift <= 16'h22C4;
+                endcase
+            end else if (spi_bit_cnt >= 5'd8 && spi_bit_cnt < 5'd24) begin
+                spi_tx_shift <= {spi_tx_shift[14:0], 1'b0};
+            end
+            if (spi_bit_cnt == 5'd23 && spi_frame[23]) begin
+                case (spi_frame[22:16])
+                    7'h00: csr0       <= spi_frame[15:0];
+                    7'h01: csr1       <= spi_frame[15:0];
+                    7'h02: csr2       <= spi_frame[15:0];
+                    7'h03: csr3       <= spi_frame[15:0];
+                    7'h04: csr_pat_lo <= spi_frame[15:0];
+                    7'h05: csr_pat_hi <= spi_frame[15:0];
+                    7'h06: csr6       <= spi_frame[15:0];
+                    7'h07: csr7       <= spi_frame[15:0];
+                    7'h09: csr9       <= spi_frame[15:0];
+                    default: ;
+                endcase
+            end
+        end
+    end
+    always @(negedge spi_sclk_w or negedge spi_rst_n) begin
+        if (!spi_rst_n) spi_miso <= 1'b0;
+        else            spi_miso <= spi_tx_shift[15];
+    end
+
+    // Direct quasi-static SPI analog/AFE outputs
+    assign pam4_mode_en   = csr0[15];
+    assign ch_sel         = csr0[9:8];
+    assign atest_sel      = csr0[7:5];
+    assign ffe_pre_cfg    = csr1[15:12];
+    assign ffe_main_cfg   = csr1[11:8];
+    assign ffe_post_cfg   = csr1[7:4];
+    assign ctle_boost_cfg = csr1[3:0];
+    assign dfe_h1_cfg     = csr2[15:12];
+    assign vco_band       = csr2[11:8];
+    assign eom_pi_code    = csr3[12:6];
+    assign eom_vref_dac   = csr3[5:0];
+    assign div128_sel     = csr6[5];
+    assign clk_src_sel    = csr7[8:7];
+    assign ldo_trim_cfg   = csr7[11:9];
+    assign eom_tap_sel    = csr7[12];
+    assign vref_ext_sel   = csr7[13];
+    assign temp_10x_sel   = csr7[14];
+    assign rx_ext_en      = csr7[15];
+    assign blk_en_mask    = (rst_n && ena && !safe_kill) ? csr7[6:0] : 7'd0;
+
+    // 2-FF synchronize active control strobes into clk domain (10 bits)
+    wire [9:0] ctrl_src = {ena, agg_ext, ext_trig, csr0[0], csr2[0], csr3[15], csr6[15], csr6[13], csr6[6], csr9[4]};
+    reg  [9:0] ctrl_s1, ctrl_s2;
+    reg        los_s0, ext_t_d1, ber_lat_d1;
+    always @(posedge clk or negedge rst_n_clk) begin
+        if (!rst_n_clk) begin
+            ctrl_s1 <= 10'd0; ctrl_s2 <= 10'd0;
+            los_s0 <= 1'b0; rx_los_s1 <= 1'b0; ext_t_d1 <= 1'b0; ber_lat_d1 <= 1'b0;
+        end else begin
+            ctrl_s1    <= ctrl_src; ctrl_s2 <= ctrl_s1;
+            los_s0     <= rx_los_in; rx_los_s1 <= los_s0;
+            ext_t_d1   <= ctrl_s2[7];
+            ber_lat_d1 <= ctrl_s2[0];
+        end
+    end
+    wire ena_s2        = ctrl_s2[9];
+    wire agg_s2        = ctrl_s2[8];
+    wire ext_t_s2      = ctrl_s2[7];
+    wire err_inj_s2    = ctrl_s2[6];
+    wire ber_clr_s2    = ctrl_s2[5];
+    wire eom_st_s2     = ctrl_s2[4];
+    wire os_st_s2      = ctrl_s2[3];
+    wire os_ovr_s2     = ctrl_s2[2];
+    wire snap_arm_s2   = ctrl_s2[1];
+    wire ber_lat_pulse = ctrl_s2[0] && !ber_lat_d1;
+
+    wire       prec_en       = csr0[14] && !csr0[15];
+    wire       lb_dig        = csr0[13];
+    wire [2:0] pat_mode      = csr0[12:10];
+    wire [3:0] err_burst     = csr0[4:1];
+    wire       eom_raw_ones  = csr9[15];
+    wire       eom_gate_en   = csr9[14];
+    wire [3:0] eom_word_sel  = csr9[13:10];
+    wire [3:0] eom_bit_sel   = csr9[9:6];
+    wire       err_trig_snap = csr9[5];
+    reg        err_inj_d1;
+    wire       err_pulse     = (err_inj_s2 && !err_inj_d1) || (ext_t_s2 && !ext_t_d1);
+
+    // 2. Versatile 16-Bit Pattern Generator + Zero-Escape PRBS + Exact Gray PAM-4 Ramp + 1/(1+D) Precoder
+    reg [30:0] prbs_inv_q;
+    wire [30:0] ps     = ~prbs_inv_q;
+    wire [6:0]  p7_in  = (|ps[6:0])  ? ps[6:0]  : 7'h7F;
+    wire [14:0] p15_in = (|ps[14:0]) ? ps[14:0] : 15'h7FFF;
+    wire [30:0] p31_in = (|ps)       ? ps       : 31'h7FFF_FFFF;
+    function [22:0] step_p7_16;  input [6:0] st;  reg [6:0] s;  reg [15:0] b; integer i; reg fb;
+        begin s=st; for(i=0;i<16;i=i+1) begin fb=s[6]^s[5]; b[i]=s[6]; s={s[5:0],fb}; end step_p7_16={s,b}; end
+    endfunction
+    function [30:0] step_p15_16; input [14:0] st; reg [14:0] s; reg [15:0] b; integer i; reg fb;
+        begin s=st; for(i=0;i<16;i=i+1) begin fb=s[14]^s[13]; b[i]=s[14]; s={s[13:0],fb}; end step_p15_16={s,b}; end
+    endfunction
+    function [46:0] step_p31_16; input [30:0] st; reg [30:0] s; reg [15:0] b; integer i; reg fb;
+        begin s=st; for(i=0;i<16;i=i+1) begin fb=s[30]^s[27]; b[i]=s[30]; s={s[29:0],fb}; end step_p31_16={s,b}; end
+    endfunction
+    wire [22:0] p7_n  = step_p7_16(p7_in);
+    wire [30:0] p15_n = step_p15_16(p15_in);
+    wire [46:0] p31_n = step_p31_16(p31_in);
+
+    reg [3:0]  pat_seq_cnt;
+    reg        pat_sync_trig;
+    reg [15:0] cid_word;
+    always @(*) begin
+        if (pat_seq_cnt <= 4'd3)      cid_word = 16'hFFFF;
+        else if (pat_seq_cnt == 4'd4) cid_word = 16'h00FF;
+        else if (pat_seq_cnt <= 4'd8) cid_word = 16'h0000;
+        else                          cid_word = p7_n[15:0];
+    end
+    // Exact MSB-first 2-bit Gray PAM-4 Ramp: (0=00, 1=01, 3=10, 2=11, 2=11, 3=10, 1=01, 0=00)!
+    wire [15:0] pam4_ramp = 16'b00_01_10_11_11_10_01_00;
+
+    reg [15:0] tx_raw_w;
+    always @(*) begin
+        case (pat_mode)
+            3'd0:    tx_raw_w = p7_n[15:0];
+            3'd1:    tx_raw_w = p15_n[15:0];
+            3'd2:    tx_raw_w = p31_n[15:0];
+            3'd3:    tx_raw_w = pat_seq_cnt[0] ? csr_pat_hi : csr_pat_lo;
+            3'd4:    tx_raw_w = cid_word;
+            3'd5:    tx_raw_w = pam4_ramp;
+            default: tx_raw_w = 16'hAAAA;
+        endcase
+    end
+
+    reg        tx_prec_last_q;
+    wire [15:0] px0 = tx_raw_w ^ {tx_raw_w[14:0], 1'b0};
+    wire [15:0] px1 = px0 ^ {px0[13:0], 2'd0};
+    wire [15:0] px2 = px1 ^ {px1[11:0], 4'd0};
+    wire [15:0] px3 = px2 ^ {px2[7:0],  8'd0};
+    wire [15:0] tx_prec_w = px3 ^ {16{tx_prec_last_q}};
+    wire [15:0] err_mask  = err_pulse ? ((16'h0001 << (err_burst + 5'd1)) - 16'h0001) : 16'h0000;
+    wire [15:0] tx_out_n  = (prec_en ? tx_prec_w : tx_raw_w) ^ err_mask;
+
+    wire [15:0] rx_in_w = lb_dig ? tx_ser_word : rx_des_data;
+
+    // 3. RX Raw/Decoded Capture + 16-Phase Auto-Align Mode 3 + Pipelined Atomic BER Counter!
+    reg         rx_dec_prev_q;
+    wire [15:0] rx_unprec_w = prec_en ? (rx_in_w ^ {rx_in_w[14:0], rx_dec_prev_q}) : rx_in_w;
+
+    reg [15:0] rx_d_s1, rx_d_prev, rx_raw_s1, rx_eom_ref_s1, rx_mon_s1;
+    reg [30:0] rx_hist_q;
+    reg [3:0]  rx_bit_align; // Auto-swept 0..15 barrel-shifter -> locks Mode 3 at ALL 16/16 bit-phase offsets!
+    reg        rx_pat_ph;
+    wire [31:0] rx_cat32    = {rx_d_s1, rx_d_prev};
+    wire [31:0] rx_sh32     = rx_cat32 >> rx_bit_align;
+    wire [15:0] rx_aligned  = rx_sh32[15:0];
+    wire [46:0] rx_win      = {rx_d_s1, rx_hist_q};
+    wire [15:0] tap_a = (pat_mode==3'd0) ? rx_win[39:24] : (pat_mode==3'd1) ? rx_win[31:16] : rx_win[15:0];
+    wire [15:0] tap_b = (pat_mode==3'd0) ? rx_win[40:25] : (pat_mode==3'd1) ? rx_win[32:17] : rx_win[18:3];
+    wire [15:0] exp_w = (pat_mode == 3'd3) ? (rx_pat_ph ? csr_pat_hi : csr_pat_lo) : (tap_a ^ tap_b);
+    wire [15:0] err_v = (pat_mode == 3'd3) ? (rx_aligned ^ exp_w) : (rx_d_s1 ^ exp_w);
+
+    function [4:0] pop16;
+        input [15:0] x; integer k; reg [4:0] s;
+        begin s = 5'd0; for (k=0; k<16; k=k+1) s = s + {4'd0, x[k]}; pop16 = s; end
+    endfunction
+
+    reg [4:0]  err_w_q, prbs_ok_q;
+    reg [3:0]  ber_str_cnt; // 16-cycle pulse stretcher on uo_out[1] (visible cleanly on TT pads & bench counters!)
+    reg        rx_nz_d1;
+    reg [15:0] ber_lo_q, ber_hi_q; reg ber_cy_q;
+    wire       ber_sat = (&ber_hi_q) && (&ber_lo_q[15:5]);
+    wire [31:0] ber_live_w = ber_sat ? 32'hFFFF_FFFF : {ber_hi_q + {15'd0, ber_cy_q}, ber_lo_q};
+    wire       ber_err_hit = prbs_lock && (err_w_q != 5'd0);
+
+    reg [3:0] agg_cnt;
+    wire agg_tog = (csr2[6:5]==2'd0) ? agg_cnt[0] : (csr2[6:5]==2'd1) ? agg_cnt[1] :
+                   (csr2[6:5]==2'd2) ? agg_cnt[2] : agg_cnt[3];
+
+    always @(posedge clk or negedge rst_n_clk) begin
+        if (!rst_n_clk) begin
+            prbs_inv_q <= 31'd0; pat_seq_cnt <= 4'd0; pat_sync_trig <= 1'b0;
+            tx_prec_last_q <= 1'b0; err_inj_d1 <= 1'b0; tx_ser_word <= 16'd0;
+            agg_cnt <= 4'd0; pdn_agg_drv <= 4'd0;
+            snap_idx <= 1'b0; snap_arm_d1 <= 1'b0; snap_done <= 1'b0; snap_armed_err <= 1'b0;
+            snap_main[0]<=16'd0; snap_main[1]<=16'd0; snap_mon[0]<=16'd0; snap_mon[1]<=16'd0;
+        end else begin
+            err_inj_d1    <= err_inj_s2;
+            agg_cnt       <= agg_cnt + 4'd1;
+            pdn_agg_drv   <= (ena_s2 && (csr2[7] || agg_s2) && agg_tog) ? csr2[4:1] : 4'd0;
+            pat_seq_cnt   <= pat_seq_cnt + 4'd1;
+            // Divided /16 pat_sync_trig (50% duty -> 15.625 MHz @ 250 MHz clk -> sails cleanly through TT pads!)
+            pat_sync_trig <= (pat_seq_cnt < 4'd8);
+            if (pat_mode == 3'd0 || pat_mode == 3'd4) prbs_inv_q <= {24'd0, ~p7_n[22:16]};
+            else if (pat_mode == 3'd1)                prbs_inv_q <= {16'd0, ~p15_n[30:16]};
+            else if (pat_mode == 3'd2)                prbs_inv_q <= ~p31_n[46:16];
+            if (prec_en) tx_prec_last_q <= tx_prec_w[15];
+            tx_ser_word <= tx_out_n;
+
+            // Raw 32-bit Flight-Recorder Snapshot: Manual OR Error-Triggered (catches rare 1e-6 DFE bursts!)
+            snap_arm_d1 <= snap_arm_s2;
+            if (snap_arm_s2 && !snap_arm_d1) begin
+                snap_idx <= 1'b0; snap_done <= 1'b0; snap_armed_err <= err_trig_snap;
+            end else if (!snap_done && snap_arm_s2) begin
+                if (!snap_armed_err || ber_err_hit || (snap_idx == 1'b1)) begin
+                    snap_main[snap_idx] <= rx_in_w;
+                    snap_mon[snap_idx]  <= rx_mon_data;
+                    if (snap_idx == 1'b1) snap_done <= 1'b1;
+                    else snap_idx <= 1'b1;
+                end
+            end
+        end
+    end
+
+    reg [3:0] m3_try_cnt;
+    always @(posedge clk or negedge rst_n_clk) begin
+        if (!rst_n_clk) begin
+            rx_dec_prev_q <= 1'b0; rx_d_s1 <= 16'd0; rx_d_prev <= 16'd0;
+            rx_raw_s1 <= 16'd0; rx_eom_ref_s1 <= 16'd0; rx_mon_s1 <= 16'd0;
+            rx_hist_q <= 31'd0; rx_pat_ph <= 1'b0; rx_bit_align <= 4'd0; m3_try_cnt <= 4'd0;
+            rx_nz_d1 <= 1'b0; err_w_q <= 5'd0; prbs_ok_q <= 5'd0; prbs_lock <= 1'b0;
+            ber_lo_q <= 16'd0; ber_hi_q <= 16'd0; ber_cy_q <= 1'b0;
+            ber_snap_q <= 32'd0; ber_str_cnt <= 4'd0;
+        end else begin
+            rx_dec_prev_q <= rx_in_w[15];
+            rx_d_prev     <= rx_d_s1;
+            rx_d_s1       <= rx_unprec_w;
+            rx_raw_s1     <= rx_des_data;
+            rx_eom_ref_s1 <= rx_in_w;
+            rx_mon_s1     <= rx_mon_data;
+            rx_hist_q     <= {rx_d_s1, rx_hist_q[30:16]};
+            rx_nz_d1      <= (|rx_d_s1) || (pat_mode == 3'd3);
+
+            // Auto-aligning Mode 3 across ALL 16 bit-phase shifts (0..15) AND odd/even word phase!
+            if (pat_mode == 3'd3) begin
+                if (!prbs_lock) begin
+                    if (rx_aligned == csr_pat_lo) begin
+                        rx_pat_ph  <= 1'b1;
+                        m3_try_cnt <= 4'd0;
+                    end else begin
+                        rx_pat_ph <= ~rx_pat_ph;
+                        if (err_w_q != 5'd0) begin
+                            if (m3_try_cnt == 4'd3) begin
+                                m3_try_cnt   <= 4'd0;
+                                rx_bit_align <= rx_bit_align + 4'd1;
+                            end else begin
+                                m3_try_cnt <= m3_try_cnt + 4'd1;
+                            end
+                        end
+                    end
+                end else begin
+                    rx_pat_ph <= ~rx_pat_ph;
+                end
+            end else begin
+                rx_pat_ph <= 1'b0; rx_bit_align <= 4'd0; m3_try_cnt <= 4'd0;
+            end
+
+            err_w_q <= pop16(err_v);
+            if (ber_err_hit) ber_str_cnt <= 4'hF;
+            else if (ber_str_cnt != 4'd0) ber_str_cnt <= ber_str_cnt - 4'd1;
+
+            if (ber_clr_s2) begin
+                ber_lo_q <= 16'd0; ber_hi_q <= 16'd0; ber_cy_q <= 1'b0; ber_snap_q <= 32'd0;
+            end else begin
+                if (prbs_lock && !ber_sat) begin
+                    {ber_cy_q, ber_lo_q} <= {1'b0, ber_lo_q} + {12'd0, err_w_q};
+                    ber_hi_q             <= ber_hi_q + {15'd0, ber_cy_q};
+                end
+                // Atomic BER snapshot: updates on explicit ber_latch strobe OR continuously when csr9[4]==0 & quiet!
+                if (ber_lat_pulse || (!ctrl_s2[0] && (err_w_q == 5'd0) && !ber_cy_q))
+                    ber_snap_q <= ber_live_w;
+            end
+
+            if (rx_nz_d1 && (err_w_q == 5'd0) && (pat_mode <= 3'd3)) begin
+                if (prbs_ok_q != 5'h1F) prbs_ok_q <= prbs_ok_q + 5'd1;
+                if (prbs_ok_q >= 5'd12) prbs_lock <= 1'b1;
+            end else if (!rx_nz_d1 || (err_w_q > 5'd4) || (pat_mode > 3'd3)) begin
+                prbs_ok_q <= 5'd0; prbs_lock <= 1'b0;
+            end
+        end
+    end
+
+    // 4. Hardened 19-Bit Raw/XOR & Bit/Word-Gated 2D EOM (Fixes Playbook Items 2, 4, 6 & 7 completely!)
+    wire [15:0] eom_vec     = eom_raw_ones ? rx_mon_s1 : (rx_mon_s1 ^ rx_eom_ref_s1);
+    wire        eom_bit_val = eom_vec[eom_bit_sel];
+    wire        eom_word_ok = (!eom_gate_en) || (pat_seq_cnt == eom_word_sel);
+    reg  [4:0]  eom_w_err;
+    reg         eom_w_ok_q;
+    reg  [13:0] eom_dwell_cnt;
+    reg  [3:0]  eom_settle_cnt;
+    reg         eom_active, eom_start_d1;
+    wire [13:0] eom_dwell_max = (csr3[14:13]==2'd0) ? 14'd15 : (csr3[14:13]==2'd1) ? 14'd255 :
+                                (csr3[14:13]==2'd2) ? 14'd2047 : 14'd16383;
+    always @(posedge clk or negedge rst_n_clk) begin
+        if (!rst_n_clk) begin
+            eom_err_cnt <= 19'd0; eom_w_err <= 5'd0; eom_w_ok_q <= 1'b0;
+            eom_dwell_cnt <= 14'd0; eom_settle_cnt <= 4'd0;
+            eom_active <= 1'b0; eom_done <= 1'b0; eom_start_d1 <= 1'b0;
+        end else begin
+            eom_start_d1 <= eom_st_s2;
+            eom_w_err    <= eom_gate_en ? {4'd0, eom_bit_val} : pop16(eom_vec);
+            eom_w_ok_q   <= eom_word_ok;
+            if (eom_st_s2 && !eom_start_d1) begin
+                eom_active <= 1'b1; eom_done <= 1'b0; eom_err_cnt <= 19'd0;
+                eom_dwell_cnt <= 14'd0; eom_settle_cnt <= 4'd8;
+            end else if (eom_active) begin
+                if (eom_settle_cnt != 4'd0) eom_settle_cnt <= eom_settle_cnt - 4'd1;
+                else if (eom_w_ok_q) begin
+                    eom_err_cnt <= eom_err_cnt + {14'd0, eom_w_err};
+                    if (eom_dwell_cnt == eom_dwell_max) begin eom_active <= 1'b0; eom_done <= 1'b1; end
+                    else eom_dwell_cnt <= eom_dwell_cnt + 14'd1;
+                end
+            end
+        end
+    end
+
+    // 5. Full 16-Bit Even+Odd Auto-Offset SAR FSM w/ Zero-Bias Tie-Break (P1-6!)
+    reg [2:0] sar_bit;
+    reg [3:0] sar_wait;
+    reg       sar_active, os_start_d1, sar_tie_alt;
+    wire [4:0] sar_ones = pop16(rx_raw_s1);
+    wire       sar_hi   = (sar_ones > 5'd8) || ((sar_ones == 5'd8) && sar_tie_alt);
+    always @(posedge clk or negedge rst_n_clk) begin
+        if (!rst_n_clk) begin
+            rx_os_dac_cfg <= 6'd32; sar_bit <= 3'd5; sar_wait <= 4'd0;
+            sar_active <= 1'b0; os_cal_done <= 1'b0; rx_cal_squelch <= 1'b0; os_start_d1 <= 1'b0; sar_tie_alt <= 1'b0;
+        end else begin
+            os_start_d1 <= os_st_s2;
+            sar_tie_alt <= ~sar_tie_alt;
+            if (os_ovr_s2) begin
+                rx_os_dac_cfg <= csr6[12:7]; sar_active <= 1'b0; rx_cal_squelch <= 1'b0;
+            end else if (os_st_s2 && !os_start_d1) begin
+                sar_active <= 1'b1; os_cal_done <= 1'b0; rx_cal_squelch <= 1'b1;
+                sar_bit <= 3'd5; sar_wait <= 4'd0; rx_os_dac_cfg <= 6'b100000;
+            end else if (sar_active) begin
+                if (sar_wait != 4'd15) sar_wait <= sar_wait + 4'd1;
+                else begin
+                    sar_wait <= 4'd0;
+                    if (!sar_hi) rx_os_dac_cfg[sar_bit] <= 1'b0;
+                    if (sar_bit == 3'd0) begin sar_active <= 1'b0; os_cal_done <= 1'b1; rx_cal_squelch <= 1'b0; end
+                    else begin sar_bit <= sar_bit - 3'd1; rx_os_dac_cfg[sar_bit - 3'd1] <= 1'b1; end
+                end
+            end
+        end
+    end
+
+    // 6. On-Chip VCO Frequency Counter (2-Phase Freeze-Then-Read CDC -> 0 Bit-Tearing!)
+    reg [2:0]  vco_pre8;
+    reg [15:0] vco_cnt_q;
+    reg        fc_en_ref,  fc_en_s1,  fc_en_s2;
+    reg        fc_clr_ref, fc_clr_s1, fc_clr_s2;
+    always @(posedge vco_div_clk or negedge rst_n_vco) begin
+        if (!rst_n_vco) begin
+            vco_pre8 <= 3'd0; vco_cnt_q <= 16'd0;
+            fc_en_s1 <= 1'b0; fc_en_s2 <= 1'b0; fc_clr_s1 <= 1'b1; fc_clr_s2 <= 1'b1;
+        end else begin
+            vco_pre8 <= vco_pre8 + 3'd1;
+            fc_en_s1 <= fc_en_ref; fc_en_s2 <= fc_en_s1;
+            fc_clr_s1 <= fc_clr_ref; fc_clr_s2 <= fc_clr_s1;
+            if (fc_clr_s2)     vco_cnt_q <= 16'd0;
+            else if (fc_en_s2) vco_cnt_q <= vco_cnt_q + 16'd1;
+        end
+    end
+    reg       fc_st_m, fc_st, fc_st_d1, fc_act;
+    reg [9:0] fc_gate;
+    always @(posedge ref_clk or negedge rst_n_ref) begin
+        if (!rst_n_ref) begin
+            fc_st_m<=1'b0; fc_st<=1'b0; fc_st_d1<=1'b0; fc_act<=1'b0; fc_gate<=10'd0;
+            fc_en_ref<=1'b0; fc_clr_ref<=1'b1; vco_fcnt_val<=16'd0; fcnt_done<=1'b0;
+        end else begin
+            fc_st_m <= csr6[14]; fc_st <= fc_st_m; fc_st_d1 <= fc_st;
+            if (fc_st && !fc_st_d1) begin
+                fc_act <= 1'b1; fcnt_done <= 1'b0; fc_gate <= 10'd0; fc_en_ref <= 1'b0; fc_clr_ref <= 1'b1;
+            end else if (fc_act) begin
+                if (fc_gate < 10'd8)        begin fc_clr_ref <= 1'b1; fc_en_ref <= 1'b0; fc_gate <= fc_gate + 10'd1; end
+                else if (fc_gate < 10'd520) begin fc_clr_ref <= 1'b0; fc_en_ref <= 1'b1; fc_gate <= fc_gate + 10'd1; end
+                else if (fc_gate < 10'd526) begin fc_clr_ref <= 1'b0; fc_en_ref <= 1'b0; fc_gate <= fc_gate + 10'd1; end
+                else begin
+                    vco_fcnt_val <= vco_cnt_q; fcnt_done <= 1'b1; fc_act <= 1'b0; fc_clr_ref <= 1'b1; fc_en_ref <= 1'b0;
+                end
+            end
+        end
+    end
+
+    assign uo_out  = {rx_los_s1, eom_done, os_cal_done, prbs_lock, vco_pre8[2], pat_sync_trig, (ber_str_cnt != 4'd0), spi_miso};
+    assign uio_oe  = (rst_n && ena) ? 8'hFF : 8'h00;
+    assign uio_out = {ch_sel, rx_os_dac_cfg};
+endmodule

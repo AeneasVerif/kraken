@@ -726,75 +726,153 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
       ∀ st' objs', st'.PreservesMeta σ.st → st'.rem = σ.st.rem → DecObjRel v σ.objs objs' →
         K (Word.i64 arr) { σ with st := st', objs := objs' }
 
+/-- Factored `Array.mk` WP body. -/
+@[expose] def hArrMkBody (wlist : Word) (K : HPost) (X : HXPost) (σ : HState) : Prop :=
+  match wlist.toBV64? with
+  | none => False
+  | some list =>
+    ∃ elems, IsListInHeap σ.objs list elems ∧
+      (∀ o ∈ σ.objs, o.Wf) ∧
+      (∀ v ∈ elems, v = 0#64 ∨ (v &&& 1#64) ≠ 0#64 ∨ ∃ o ∈ σ.objs, o.addr = v) ∧
+      if arrMaxCap < elems.length then X panicCapCode σ
+      else
+        let objs1 := incElemsList elems σ.objs
+        (list ≠ 1#64 →
+          ∃ o ∈ objs1, o.addr = list ∧
+            (o.rc = 1#32 → objs1.length ≤ σ.st.workCap ∧
+              lcnfHeapClosed objs1 ∧ RcSound list objs1)) ∧
+        canAllocBytes σ.st (arrAllocBytes elems.length) ∧
+        ∀ arr st' objs',
+          arr ≠ 0#64 → arr.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
+          let arrObj := mkArrObj arr 1#32 elems.length elems
+          ArrCanon arrObj → DecObjRel list objs1 objs' →
+          K (Word.i64 arr) { σ with st := st', objs := arrObj :: objs' }
+
+/-- Factored `Array.toList` WP body. -/
+@[expose] def hArrToListBody (wa : Word) (K : HPost) (σ : HState) : Prop :=
+  match wa.toBV64? with
+  | none => False
+  | some arr =>
+    ∃ arrObj ∈ σ.objs, arrObj.addr = arr ∧ ArrCanon arrObj ∧
+      (∀ o ∈ σ.objs, o.Wf) ∧
+      (∀ v ∈ arrObj.fields, v = 0#64 ∨ (v &&& 1#64) ≠ 0#64 ∨ ∃ o ∈ σ.objs, o.addr = v) ∧
+      let objs1 := incElemsList arrObj.fields.reverse σ.objs
+      (∃ o ∈ objs1, o.addr = arr ∧
+        (o.rc = 1#32 → objs1.length ≤ σ.st.workCap ∧
+          lcnfHeapClosed objs1 ∧ RcSound arr objs1)) ∧
+      24 * arrObj.fields.length ≤ σ.st.rem ∧
+      ∀ res st' resObjs objs',
+        st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
+        ExclListMem res arrObj.fields resObjs → DecObjRel arr objs1 objs' →
+        K (Word.i64 res) { σ with st := st', objs := resObjs ++ objs' }
+
+/-- Factored `Array.replicate` WP body. -/
+@[expose] def hArrReplicateBody (wn wv : Word) (K : HPost) (X : HXPost) (σ : HState) : Prop :=
+  match wn.toBV64?, wv.toBV64? with
+  | none, _ | _, none => False
+  | some n, some v =>
+    if (n &&& 1#64) = 0#64 ∨ arrMaxCap < (n >>> 1).toNat then X panicCapCode σ
+    else
+      let cnt := (n >>> 1).toNat
+      canAllocBytes σ.st (arrAllocBytes cnt) ∧ (∀ o ∈ σ.objs, o.Wf) ∧
+      (cnt = 0 ∧ v ≠ 0#64 ∧ (v &&& 1#64) = 0#64 →
+        ∃ o ∈ σ.objs, o.addr = v ∧
+          (o.rc = 1#32 → σ.objs.length ≤ σ.st.workCap ∧
+            lcnfHeapClosed σ.objs ∧ RcSound v σ.objs)) ∧
+      (1 < cnt ∧ v ≠ 0#64 ∧ (v &&& 1#64) = 0#64 →
+        ∃ o ∈ σ.objs, o.addr = v ∧
+          (o.rc ≠ 0#32 ∧ 2147483647 - o.rc.toNat < cnt - 1 →
+            σ.objs.length ≤ σ.st.workCap ∧ lcnfHeapClosed σ.objs)) ∧
+      ∀ arr st' objs',
+        arr ≠ 0#64 → arr.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
+        let arrObj := mkArrObj arr 1#32 cnt (List.replicate cnt v)
+        ArrCanon arrObj →
+        (cnt = 0 → DecObjRel v σ.objs objs') →
+        (cnt = 1 → objs' = σ.objs) →
+        (1 < cnt →
+          if v = 0#64 ∨ (v &&& 1#64) ≠ 0#64 then objs' = σ.objs
+          else ∃ o ∈ σ.objs, o.addr = v ∧
+            if o.rc = 0#32 ∨ o.rc.toNat + (cnt - 1) ≤ 2147483647 then
+              objs' = addRcObjList v (cnt - 1) σ.objs
+            else MarkPersistRel v σ.objs objs') →
+        K (Word.i64 arr) { σ with st := st', objs := arrObj :: objs' }
+
+/-- Factored `Array.pop` WP body. -/
+@[expose] def hArrPopBody (wa : Word) (K : HPost) (σ : HState) : Prop :=
+  match wa.toBV64? with
+  | none => False
+  | some arr =>
+    ∃ (k : Nat) (hk : k < σ.objs.length),
+      let arrObj := σ.objs[k]'hk
+      arrObj.addr = arr ∧ ArrCanon arrObj ∧ arrObj.addr ∉ arrObj.fields ∧
+      (∀ o ∈ σ.objs, o.Wf) ∧ lcnfHeapClosed σ.objs ∧
+      (arrObj.rc ≠ 1#32 →
+        canAllocBytes σ.st (arrAllocBytes arrObj.cap) ∧
+        (∀ y ∈ σ.objs.eraseIdx k, 0 < y.rc.toInt →
+          y.rc.toInt + (arrObj.fields.count y.addr : Int) < 2147483648)) ∧
+      (∀ hpos : 0 < arrObj.fields.length,
+        let old := arrObj.fields[arrObj.fields.length - 1]
+        arrObj.rc = 1#32 → old ≠ 0#64 → (old &&& 1#64) = 0#64 →
+          let mid2 := mkArrObj arr 1#32 arrObj.cap arrObj.fields.dropLast :: σ.objs.eraseIdx k
+          ∀ o2 ∈ mid2, o2.addr = old → o2.rc = 1#32 →
+            mid2.length ≤ σ.st.workCap ∧ lcnfHeapClosed mid2 ∧ RcSound old mid2) ∧
+      ∀ r st' objs',
+        r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
+        (arrObj.rc = 1#32 → r = arr) →
+        ∀ (rObj : LcnfObj) (mid1 mid2 : List LcnfObj),
+          rObj = mkArrObj r 1#32 arrObj.cap arrObj.fields.dropLast →
+          (arrObj.rc = 1#32 → mid1 = σ.objs.eraseIdx k) →
+          (arrObj.rc ≠ 1#32 →
+            mid1 = (incChildrenObjs arrObj.fields (σ.objs.eraseIdx k)).insertIdx k
+              (arrObj.withRc (decNonExclRc arrObj.rc))) →
+          mid2 = rObj :: mid1 →
+          (if _ : 0 < arrObj.fields.length then
+            DecObjRel (arrObj.fields[arrObj.fields.length - 1]) mid2 objs'
+          else objs' = mid2) →
+          K (Word.i64 r) { σ with st := st', objs := objs' }
+
+/-- Factored `Array.swap` / `Array.swapIfInBounds` WP body. -/
+@[expose] def hArrSwapBody (checkBounds : Bool) (wa wi wj : Word)
+    (K : HPost) (X : HXPost) (σ : HState) : Prop :=
+  match wa.toBV64?, wi.toBV64?, wj.toBV64? with
+  | some arr, some i, some j =>
+    ∃ (k : Nat) (hk : k < σ.objs.length),
+      let arrObj := σ.objs[k]'hk
+      let childObjs := σ.objs.eraseIdx k
+      arrObj.addr = arr ∧ ArrCanon arrObj ∧ (∀ y ∈ childObjs, y.Wf) ∧
+      let ui := (i >>> 1).toNat
+      let uj := (j >>> 1).toNat
+      if hi : (i &&& 1#64) ≠ 0#64 ∧ (j &&& 1#64) ≠ 0#64 ∧
+          ui < arrObj.fields.length ∧ uj < arrObj.fields.length then
+        (arrObj.rc ≠ 1#32 →
+          canAllocBytes σ.st (arrAllocBytes arrObj.cap) ∧
+          (∀ f ∈ arrObj.fields, (f &&& 1#64) = 0#64 → ∃ y ∈ childObjs, y.addr = f) ∧
+          (∀ y ∈ childObjs, 0 < y.rc.toInt →
+            y.rc.toInt + (arrObj.fields.count y.addr : Int) < 2147483648)) ∧
+        ∀ r st' childObjs',
+          r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
+          (arrObj.rc = 1#32 → r = arr ∧ st' = σ.st) →
+          let vi := arrObj.fields[ui]'hi.2.2.1
+          let vj := arrObj.fields[uj]'hi.2.2.2
+          let rObj := mkArrObj r 1#32 arrObj.cap ((arrObj.fields.set ui vj).set uj vi)
+          ArrCanon rObj →
+          (arrObj.rc = 1#32 → childObjs' = childObjs) →
+          (arrObj.rc ≠ 1#32 → childObjs' = incChildrenObjs arrObj.fields childObjs) →
+          let objs' :=
+            if arrObj.rc = 1#32 then rObj :: childObjs'
+            else rObj :: arrObj.withRc (decNonExclRc arrObj.rc) :: childObjs'
+          K (Word.i64 r) { σ with st := st', objs := objs' }
+      else if checkBounds then K (Word.i64 arr) σ
+      else X panicOobCode σ
+  | _, _, _ => False
+
 /-- Extended `Array.*` operations beyond the initial `HArrayPrimWp` set. -/
 @[expose] def HArrayPrimExtWp (op : String) (as : List Word)
     (K : HPost) (X : HXPost) (σ : HState) : Prop :=
   match op, as with
-  | "mk", [_, wlist] =>
-    match wlist.toBV64? with
-    | none => False
-    | some list =>
-      ∃ elems, IsListInHeap σ.objs list elems ∧
-        (∀ o ∈ σ.objs, o.Wf) ∧
-        (∀ v ∈ elems, v = 0#64 ∨ (v &&& 1#64) ≠ 0#64 ∨ ∃ o ∈ σ.objs, o.addr = v) ∧
-        if arrMaxCap < elems.length then X panicCapCode σ
-        else
-          let objs1 := incElemsList elems σ.objs
-          (list ≠ 1#64 →
-            ∃ o ∈ objs1, o.addr = list ∧
-              (o.rc = 1#32 → objs1.length ≤ σ.st.workCap ∧
-                lcnfHeapClosed objs1 ∧ RcSound list objs1)) ∧
-          canAllocBytes σ.st (arrAllocBytes elems.length) ∧
-          ∀ arr st' objs',
-            arr ≠ 0#64 → arr.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
-            let arrObj := mkArrObj arr 1#32 elems.length elems
-            ArrCanon arrObj → DecObjRel list objs1 objs' →
-            K (Word.i64 arr) { σ with st := st', objs := arrObj :: objs' }
-  | "toList", [_, wa] =>
-    match wa.toBV64? with
-    | none => False
-    | some arr =>
-      ∃ arrObj ∈ σ.objs, arrObj.addr = arr ∧ ArrCanon arrObj ∧
-        (∀ o ∈ σ.objs, o.Wf) ∧
-        (∀ v ∈ arrObj.fields, v = 0#64 ∨ (v &&& 1#64) ≠ 0#64 ∨ ∃ o ∈ σ.objs, o.addr = v) ∧
-        let objs1 := incElemsList arrObj.fields.reverse σ.objs
-        (∃ o ∈ objs1, o.addr = arr ∧
-          (o.rc = 1#32 → objs1.length ≤ σ.st.workCap ∧
-            lcnfHeapClosed objs1 ∧ RcSound arr objs1)) ∧
-        24 * arrObj.fields.length ≤ σ.st.rem ∧
-        ∀ res st' resObjs objs',
-          st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
-          ExclListMem res arrObj.fields resObjs → DecObjRel arr objs1 objs' →
-          K (Word.i64 res) { σ with st := st', objs := resObjs ++ objs' }
-  | "replicate", [_, wn, wv] =>
-    match wn.toBV64?, wv.toBV64? with
-    | none, _ | _, none => False
-    | some n, some v =>
-      if (n &&& 1#64) = 0#64 ∨ arrMaxCap < (n >>> 1).toNat then X panicCapCode σ
-      else
-        let cnt := (n >>> 1).toNat
-        canAllocBytes σ.st (arrAllocBytes cnt) ∧ (∀ o ∈ σ.objs, o.Wf) ∧
-        (cnt = 0 ∧ v ≠ 0#64 ∧ (v &&& 1#64) = 0#64 →
-          ∃ o ∈ σ.objs, o.addr = v ∧
-            (o.rc = 1#32 → σ.objs.length ≤ σ.st.workCap ∧
-              lcnfHeapClosed σ.objs ∧ RcSound v σ.objs)) ∧
-        (1 < cnt ∧ v ≠ 0#64 ∧ (v &&& 1#64) = 0#64 →
-          ∃ o ∈ σ.objs, o.addr = v ∧
-            (o.rc ≠ 0#32 ∧ 2147483647 - o.rc.toNat < cnt - 1 →
-              σ.objs.length ≤ σ.st.workCap ∧ lcnfHeapClosed σ.objs)) ∧
-        ∀ arr st' objs',
-          arr ≠ 0#64 → arr.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
-          let arrObj := mkArrObj arr 1#32 cnt (List.replicate cnt v)
-          ArrCanon arrObj →
-          (cnt = 0 → DecObjRel v σ.objs objs') →
-          (cnt = 1 → objs' = σ.objs) →
-          (1 < cnt →
-            if v = 0#64 ∨ (v &&& 1#64) ≠ 0#64 then objs' = σ.objs
-            else ∃ o ∈ σ.objs, o.addr = v ∧
-              if o.rc = 0#32 ∨ o.rc.toNat + (cnt - 1) ≤ 2147483647 then
-                objs' = addRcObjList v (cnt - 1) σ.objs
-              else MarkPersistRel v σ.objs objs') →
-          K (Word.i64 arr) { σ with st := st', objs := arrObj :: objs' }
+  | "mk", [_, wlist] => hArrMkBody wlist K X σ
+  | "toList", [_, wa] => hArrToListBody wa K σ
+  | "replicate", [_, wn, wv] => hArrReplicateBody wn wv K X σ
   | "getInternal", [_, wa, wi, _] =>
     HArrayPrimWp "get!Internal" [Word.i64 1#64, Word.i64 1#64, wa, wi] K X σ
   | "getInternalBorrowed", [_, wa, wi, _] =>
@@ -823,72 +901,72 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
     match wa.toBV64?, wi.toBV64?, wv.toBV64? with
     | some arr, some idx, some v => HArrayUsetWp arr idx v K σ
     | _, _, _ => False
-  | "pop", [_, wa] =>
-    match wa.toBV64? with
-    | none => False
-    | some arr =>
-      ∃ (k : Nat) (hk : k < σ.objs.length),
-        let arrObj := σ.objs[k]'hk
-        arrObj.addr = arr ∧ ArrCanon arrObj ∧ arrObj.addr ∉ arrObj.fields ∧
-        (∀ o ∈ σ.objs, o.Wf) ∧ lcnfHeapClosed σ.objs ∧
-        (arrObj.rc ≠ 1#32 →
-          canAllocBytes σ.st (arrAllocBytes arrObj.cap) ∧
-          (∀ y ∈ σ.objs.eraseIdx k, 0 < y.rc.toInt →
-            y.rc.toInt + (arrObj.fields.count y.addr : Int) < 2147483648)) ∧
-        (∀ hpos : 0 < arrObj.fields.length,
-          let old := arrObj.fields[arrObj.fields.length - 1]
-          arrObj.rc = 1#32 → old ≠ 0#64 → (old &&& 1#64) = 0#64 →
-            let mid2 := mkArrObj arr 1#32 arrObj.cap arrObj.fields.dropLast :: σ.objs.eraseIdx k
-            ∀ o2 ∈ mid2, o2.addr = old → o2.rc = 1#32 →
-              mid2.length ≤ σ.st.workCap ∧ lcnfHeapClosed mid2 ∧ RcSound old mid2) ∧
-        ∀ r st' objs',
-          r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
-          (arrObj.rc = 1#32 → r = arr) →
-          ∀ (rObj : LcnfObj) (mid1 mid2 : List LcnfObj),
-            rObj = mkArrObj r 1#32 arrObj.cap arrObj.fields.dropLast →
-            (arrObj.rc = 1#32 → mid1 = σ.objs.eraseIdx k) →
-            (arrObj.rc ≠ 1#32 →
-              mid1 = (incChildrenObjs arrObj.fields (σ.objs.eraseIdx k)).insertIdx k
-                (arrObj.withRc (decNonExclRc arrObj.rc))) →
-            mid2 = rObj :: mid1 →
-            (if _ : 0 < arrObj.fields.length then
-              DecObjRel (arrObj.fields[arrObj.fields.length - 1]) mid2 objs'
-            else objs' = mid2) →
-            K (Word.i64 r) { σ with st := st', objs := objs' }
+  | "pop", [_, wa] => hArrPopBody wa K σ
   | "swap", [_, wa, wi, wj, _, _] | "swapIfInBounds", [_, wa, wi, wj] =>
-    let checkBounds := op == "swapIfInBounds"
-    match wa.toBV64?, wi.toBV64?, wj.toBV64? with
-    | some arr, some i, some j =>
-      ∃ (k : Nat) (hk : k < σ.objs.length),
-        let arrObj := σ.objs[k]'hk
-        let childObjs := σ.objs.eraseIdx k
-        arrObj.addr = arr ∧ ArrCanon arrObj ∧ (∀ y ∈ childObjs, y.Wf) ∧
-        let ui := (i >>> 1).toNat
-        let uj := (j >>> 1).toNat
-        if hi : (i &&& 1#64) ≠ 0#64 ∧ (j &&& 1#64) ≠ 0#64 ∧
-            ui < arrObj.fields.length ∧ uj < arrObj.fields.length then
-          (arrObj.rc ≠ 1#32 →
-            canAllocBytes σ.st (arrAllocBytes arrObj.cap) ∧
-            (∀ f ∈ arrObj.fields, (f &&& 1#64) = 0#64 → ∃ y ∈ childObjs, y.addr = f) ∧
-            (∀ y ∈ childObjs, 0 < y.rc.toInt →
-              y.rc.toInt + (arrObj.fields.count y.addr : Int) < 2147483648)) ∧
-          ∀ r st' childObjs',
-            r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
-            (arrObj.rc = 1#32 → r = arr ∧ st' = σ.st) →
-            let vi := arrObj.fields[ui]'hi.2.2.1
-            let vj := arrObj.fields[uj]'hi.2.2.2
-            let rObj := mkArrObj r 1#32 arrObj.cap ((arrObj.fields.set ui vj).set uj vi)
-            ArrCanon rObj →
-            (arrObj.rc = 1#32 → childObjs' = childObjs) →
-            (arrObj.rc ≠ 1#32 → childObjs' = incChildrenObjs arrObj.fields childObjs) →
-            let objs' :=
-              if arrObj.rc = 1#32 then rObj :: childObjs'
-              else rObj :: arrObj.withRc (decNonExclRc arrObj.rc) :: childObjs'
-            K (Word.i64 r) { σ with st := st', objs := objs' }
-        else if checkBounds then K (Word.i64 arr) σ
-        else X panicOobCode σ
-    | _, _, _ => False
+    hArrSwapBody (op == "swapIfInBounds") wa wi wj K X σ
   | _, _ => False
+
+/-- Factored `ByteArray.mk` WP body. -/
+@[expose] def hBaMkBody (wa : Word) (K : HPost) (σ : HState) : Prop :=
+  match wa.toBV64? with
+  | none => False
+  | some arr =>
+    ∃ arrObj ∈ σ.objs, arrObj.addr = arr ∧ ArrCanon arrObj ∧
+      (∀ f ∈ arrObj.fields, (f &&& 1#64) = 1#64) ∧ (∀ o ∈ σ.objs, o.Wf) ∧
+      (arrObj.rc = 1#32 → σ.objs.length ≤ σ.st.workCap ∧
+        lcnfHeapClosed σ.objs ∧ RcSound arr σ.objs) ∧
+      canAllocBytes σ.st (baAllocBytes arrObj.fields.length) ∧
+      ∀ ba st' objs',
+        ba ≠ 0#64 → ba.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
+        let data := arrObj.fields.map fun elem => UInt8.ofNat (elem >>> 1#64).toNat
+        let baObj := mkBaObj ba 1#32 arrObj.fields.length data
+        BaCanon baObj → DecObjRel arr σ.objs objs' →
+        K (Word.i64 ba) { σ with st := st', objs := baObj :: objs' }
+
+/-- Factored `ByteArray.data` WP body. -/
+@[expose] def hBaDataBody (wba : Word) (K : HPost) (X : HXPost) (σ : HState) : Prop :=
+  match wba.toBV64? with
+  | none => False
+  | some ba =>
+    ∃ baObj ∈ σ.objs, baObj.addr = ba ∧ BaCanon baObj ∧ (∀ o ∈ σ.objs, o.Wf) ∧
+      (baObj.rc = 1#32 → σ.objs.length ≤ σ.st.workCap ∧
+        lcnfHeapClosed σ.objs ∧ RcSound ba σ.objs) ∧
+      let n := baObj.scalarData.length
+      if arrMaxCap < n then X panicCapCode σ
+      else
+        canAllocBytes σ.st (arrAllocBytes n) ∧
+        ∀ arr st' objs',
+          arr ≠ 0#64 → arr.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
+          let elems := baObj.scalarData.map fun b => boxNat b.toNat
+          let arrObj := mkArrObj arr 1#32 n elems
+          ArrCanon arrObj → DecObjRel ba σ.objs objs' →
+          K (Word.i64 arr) { σ with st := st', objs := arrObj :: objs' }
+
+/-- Factored `ByteArray.set!` / `set` / `uset` WP body. -/
+@[expose] def hBaSetBody (unboxed : BitVec 64) (wba wi wb : Word)
+    (K : HPost) (σ : HState) : Prop :=
+  match wba.toBV64?, wi.toBV64?, wb.toBits? 8 with
+  | some ba, some idx, some b =>
+    ∃ (k : Nat) (hk : k < σ.objs.length),
+      let baObj := σ.objs[k]'hk
+      baObj.addr = ba ∧ BaCanon baObj ∧
+      let iNat :=
+        if unboxed ≠ 0#64 then idx.toNat
+        else if (idx &&& 1#64) ≠ 0#64 then (idx >>> 1).toNat
+        else baObj.arrSize
+      if iNat ≥ baObj.arrSize then K (Word.i64 ba) σ
+      else
+        (baObj.rc ≠ 1#32 → canAllocBytes σ.st (baAllocBytes baObj.cap)) ∧
+        ∀ r st',
+          r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
+          (baObj.rc = 1#32 → r = ba ∧ st' = σ.st) →
+          let rObj := mkBaObj r 1#32 baObj.cap (baObj.scalarData.set iNat (UInt8.ofNat b.toNat))
+          BaCanon rObj →
+          let objs' :=
+            if baObj.rc = 1#32 then σ.objs.set k rObj
+            else rObj :: σ.objs.set k (baObj.withRc (decNonExclRc baObj.rc))
+          K (Word.i64 r) { σ with st := st', objs := objs' }
+  | _, _, _ => False
 
 /-- Extended `ByteArray.*` operations beyond the initial `HByteArrayPrimWp` set. -/
 @[expose] def HByteArrayPrimExtWp (op : String) (as : List Word)
@@ -912,67 +990,15 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
           let baObj := mkBaObj p 1#32 c []
           BaCanon baObj → K (Word.i64 p) { σ with st := st', objs := baObj :: σ.objs }
       else X panicCapCode σ
-  | "mk", [wa] =>
-    match wa.toBV64? with
-    | none => False
-    | some arr =>
-      ∃ arrObj ∈ σ.objs, arrObj.addr = arr ∧ ArrCanon arrObj ∧
-        (∀ f ∈ arrObj.fields, (f &&& 1#64) = 1#64) ∧ (∀ o ∈ σ.objs, o.Wf) ∧
-        (arrObj.rc = 1#32 → σ.objs.length ≤ σ.st.workCap ∧
-          lcnfHeapClosed σ.objs ∧ RcSound arr σ.objs) ∧
-        canAllocBytes σ.st (baAllocBytes arrObj.fields.length) ∧
-        ∀ ba st' objs',
-          ba ≠ 0#64 → ba.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
-          let data := arrObj.fields.map fun elem => UInt8.ofNat (elem >>> 1#64).toNat
-          let baObj := mkBaObj ba 1#32 arrObj.fields.length data
-          BaCanon baObj → DecObjRel arr σ.objs objs' →
-          K (Word.i64 ba) { σ with st := st', objs := baObj :: objs' }
-  | "data", [wba] =>
-    match wba.toBV64? with
-    | none => False
-    | some ba =>
-      ∃ baObj ∈ σ.objs, baObj.addr = ba ∧ BaCanon baObj ∧ (∀ o ∈ σ.objs, o.Wf) ∧
-        (baObj.rc = 1#32 → σ.objs.length ≤ σ.st.workCap ∧
-          lcnfHeapClosed σ.objs ∧ RcSound ba σ.objs) ∧
-        let n := baObj.scalarData.length
-        if arrMaxCap < n then X panicCapCode σ
-        else
-          canAllocBytes σ.st (arrAllocBytes n) ∧
-          ∀ arr st' objs',
-            arr ≠ 0#64 → arr.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
-            let elems := baObj.scalarData.map fun b => boxNat b.toNat
-            let arrObj := mkArrObj arr 1#32 n elems
-            ArrCanon arrObj → DecObjRel ba σ.objs objs' →
-            K (Word.i64 arr) { σ with st := st', objs := arrObj :: objs' }
+  | "mk", [wa] => hBaMkBody wa K σ
+  | "data", [wba] => hBaDataBody wba K X σ
   | "uget", [wba, wi, _] =>
     match wba.toBV64?, wi.toBV64? with
     | some ba, some idx => ∃ baObj ∈ σ.objs, baObj.addr = ba ∧ BaCanon baObj ∧
         K (Word.i8 ((baGetVal baObj.scalarData idx 1#64).setWidth 8)) σ
     | _, _ => False
   | "set!", [wba, wi, wb] | "set", [wba, wi, wb, _] | "uset", [wba, wi, wb, _] =>
-    let unboxed : BitVec 64 := if op == "uset" then 1#64 else 0#64
-    match wba.toBV64?, wi.toBV64?, wb.toBits? 8 with
-    | some ba, some idx, some b =>
-      ∃ (k : Nat) (hk : k < σ.objs.length),
-        let baObj := σ.objs[k]'hk
-        baObj.addr = ba ∧ BaCanon baObj ∧
-        let iNat :=
-          if unboxed ≠ 0#64 then idx.toNat
-          else if (idx &&& 1#64) ≠ 0#64 then (idx >>> 1).toNat
-          else baObj.arrSize
-        if iNat ≥ baObj.arrSize then K (Word.i64 ba) σ
-        else
-          (baObj.rc ≠ 1#32 → canAllocBytes σ.st (baAllocBytes baObj.cap)) ∧
-          ∀ r st',
-            r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
-            (baObj.rc = 1#32 → r = ba ∧ st' = σ.st) →
-            let rObj := mkBaObj r 1#32 baObj.cap (baObj.scalarData.set iNat (UInt8.ofNat b.toNat))
-            BaCanon rObj →
-            let objs' :=
-              if baObj.rc = 1#32 then σ.objs.set k rObj
-              else rObj :: σ.objs.set k (baObj.withRc (decNonExclRc baObj.rc))
-            K (Word.i64 r) { σ with st := st', objs := objs' }
-    | _, _, _ => False
+    hBaSetBody (if op == "uset" then 1#64 else 0#64) wba wi wb K σ
   | "beq", [wa, wb] | "decEq", [wa, wb] | "decidableLT", [wa, wb] | "compare", [wa, wb] =>
     let code : BitVec 64 :=
       if op == "decidableLT" then 1#64 else if op == "compare" then 2#64 else 0#64
@@ -984,123 +1010,158 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
     | _, _ => False
   | _, _ => False
 
+/-- Shared `String.Pos.Raw.*` / cursor WP body factored to avoid 22× `let` zeta-expansion. -/
+@[expose] def hStrPosOpBody (op : BitVec 64) (rw : Nat) (ws wi we : Word)
+    (K : HPost) (X : HXPost) (σ : HState) : Prop :=
+  match ws.toBV64?, wi.toBV64?, we.toBV64? with
+  | some s, some idxV, some endV =>
+    ∃ (k : Nat) (hk : k < σ.objs.length),
+      let sObj := σ.objs[k]'hk
+      let objs := σ.objs.eraseIdx k
+      sObj.addr = s ∧ StrCanon sObj ∧ (∀ o ∈ objs, o.Wf) ∧
+      let bs := strPayload sObj
+      if op = 3#64 then
+        let range := strPosExtractRange bs idxV endV
+        let b := range.1
+        let e := range.2
+        let sub := if b < e then (bs.take e).drop b else []
+        let subLen := if b < e then utf8CountFrom (bs.take e) b else 0
+        canAllocBytes σ.st (strAllocBytes (sub.length + 1)) ∧
+        ∀ r st', r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
+          let rObj := mkStrObj r 1#32 (sub.length + 1) sub subLen
+          StrCanon rObj →
+          K ⟨.bits rw, r.setWidth rw⟩ { σ with st := st', objs := rObj :: σ.objs }
+      else if op = 1#64 ∧ ((idxV &&& 1#64) = 0#64 ∨ idxV = 0xffffffffffffffff#64) then
+        let nextK (newLimbs : List (BitVec 64)) : Prop :=
+          if 33554429 < newLimbs.length then X panicCapCode σ
+          else
+            canAllocBytes σ.st (mpzAllocBytes newLimbs.length) ∧
+            ∀ r st', r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st →
+              st'.rem ≤ σ.st.rem →
+              let rObj := mkMpzObj r 1#32 newLimbs
+              MpzCanon rObj →
+              K ⟨.bits rw, r.setWidth rw⟩ { σ with st := st', objs := rObj :: σ.objs }
+        if (idxV &&& 1#64) = 0#64 then
+          ∃ iObj ∈ objs, iObj.addr = idxV ∧ MpzCanon iObj ∧
+            nextK (mpzLimbsSucc (iObj.limbs.take iObj.arrSize))
+        else
+          nextK [0x8000000000000000#64]
+      else
+        K ⟨.bits rw, (strPosOpVal op bs idxV endV).setWidth rw⟩ σ
+  | _, _, _ => False
+
+/-- Factored `String.toListImpl` / `String.data` WP body. -/
+@[expose] def hStrToListBody (ws : Word) (K : HPost) (σ : HState) : Prop :=
+  match ws.toBV64? with
+  | none => False
+  | some s =>
+    ∃ sObj ∈ σ.objs, sObj.addr = s ∧ StrCanon sObj ∧ (∀ o ∈ σ.objs, o.Wf) ∧
+      (sObj.rc = 1#32 → σ.objs.length ≤ σ.st.workCap ∧ lcnfHeapClosed σ.objs ∧
+        RcSound s σ.objs) ∧
+      let cps := utf8DecodeFrom (strPayload sObj) 0
+      24 * cps.length ≤ σ.st.rem ∧
+      ∀ res st' resObjs objs',
+        st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
+        ExclListMem res cps resObjs → DecObjRel s σ.objs objs' →
+        K (Word.i64 res) { σ with st := st', objs := resObjs ++ objs' }
+
+/-- Factored `String.ofList` / `String.mk` WP body. -/
+@[expose] def hStrOfListBody (wcs : Word) (K : HPost) (X : HXPost) (σ : HState) : Prop :=
+  match wcs.toBV64? with
+  | none => False
+  | some cs =>
+    ∃ cps, IsListInHeap σ.objs cs cps ∧ (∀ o ∈ σ.objs, o.Wf) ∧
+      (cs ≠ 1#64 → ∃ o ∈ σ.objs, o.addr = cs ∧
+        (o.rc = 1#32 → σ.objs.length ≤ σ.st.workCap ∧
+          lcnfHeapClosed σ.objs ∧ RcSound cs σ.objs)) ∧
+      let bs := utf8EncodeList cps
+      if strMaxCap ≤ bs.length then X panicCapCode σ
+      else
+        canAllocBytes σ.st (strAllocBytes (bs.length + 1)) ∧
+        ∀ r st' objs',
+          r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
+          let rObj := mkStrObj r 1#32 (bs.length + 1) bs (cps.length % 2 ^ 64)
+          StrCanon rObj → DecObjRel cs σ.objs objs' →
+          K (Word.i64 r) { σ with st := st', objs := rObj :: objs' }
+
+/-- Factored `String.push` WP body. -/
+@[expose] def hStrPushBody (ws wc : Word) (K : HPost) (X : HXPost) (σ : HState) : Prop :=
+  match ws.toBV64?, wc.toBits? 32 with
+  | some s, some c =>
+    ∃ (k : Nat) (hk : k < σ.objs.length),
+      let sObj := σ.objs[k]'hk
+      sObj.addr = s ∧ StrCanon sObj ∧
+      let bs := strPayload sObj ++ utf8EncodeBytes c.toNat
+      if strMaxCap ≤ bs.length then X panicCapCode σ
+      else
+        let inPlace := sObj.rc = 1#32 ∧ bs.length + 1 ≤ sObj.cap
+        let newCap := if inPlace then sObj.cap else strGrowCap sObj.rc sObj.cap (bs.length + 1)
+        (¬ inPlace → canAllocBytes σ.st (strAllocBytes newCap) ∧
+          (sObj.rc = 1#32 → 1 ≤ σ.st.workCap)) ∧
+        ∀ r st',
+          r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
+          (inPlace → r = s ∧ st' = σ.st) →
+          let rObj := mkStrObj r 1#32 newCap bs ((sObj.strLen + 1) % 2 ^ 64)
+          StrCanon rObj →
+          let objs' :=
+            if sObj.rc = 1#32 then σ.objs.set k rObj
+            else rObj :: σ.objs.set k (sObj.withRc (decNonExclRc sObj.rc))
+          K (Word.i64 r) { σ with st := st', objs := objs' }
+  | _, _ => False
+
+/-- Factored `String.compare` WP body. -/
+@[expose] def hStrCompareBody (w1 w2 : Word) (K : HPost) (σ : HState) : Prop :=
+  match w1.toBV64?, w2.toBV64? with
+  | some s1, some s2 =>
+    if s1 = s2 then K (Word.i8 ((strCmpOpVal 2#64 [] []).setWidth 8)) σ
+    else ∃ s1Obj ∈ σ.objs, s1Obj.addr = s1 ∧ StrCanon s1Obj ∧
+      ∃ s2Obj ∈ σ.objs, s2Obj.addr = s2 ∧ StrCanon s2Obj ∧
+        K (Word.i8 ((strCmpOpVal 2#64 (strPayload s1Obj) (strPayload s2Obj)).setWidth 8)) σ
+  | _, _ => False
+
+/-- Compact dispatch tag for `HStringPrimExtWp` (avoids 30-arm `_sparseCasesOn` bloat). -/
+inductive HStrExtKind where
+  | toList | ofList | push | compare
+  | posGet2 | posGet3 | posNext2 | posNext3 | posAtEnd | posIsValid | posExtract | posUtf8Byte
+
+/-- Classifier from `String.*` name segments to `HStrExtKind`. -/
+@[expose] def hStrExtKind? (parts : List String) : Option HStrExtKind :=
+  if parts == ["toListImpl"] || parts == ["data"] then some .toList
+  else if parts == ["ofList"] || parts == ["mk"] then some .ofList
+  else if parts == ["push"] then some .push
+  else if parts == ["compare"] then some .compare
+  else if parts == ["get"] || parts == ["get!"] || parts == ["Internal", "get"] ||
+      parts == ["Pos", "Raw", "get"] || parts == ["Pos", "Raw", "get!"] then some .posGet2
+  else if parts == ["get'"] || parts == ["decodeChar"] ||
+      parts == ["Pos", "Raw", "get'"] then some .posGet3
+  else if parts == ["next"] || parts == ["Internal", "next"] ||
+      parts == ["Pos", "Raw", "next"] then some .posNext2
+  else if parts == ["Pos", "next"] || parts == ["Pos", "Raw", "next'"] then some .posNext3
+  else if parts == ["atEnd"] || parts == ["Internal", "atEnd"] ||
+      parts == ["Pos", "Raw", "atEnd"] then some .posAtEnd
+  else if parts == ["Pos", "Raw", "isValid"] then some .posIsValid
+  else if parts == ["extract"] || parts == ["Internal", "extract"] ||
+      parts == ["Pos", "Raw", "extract"] then some .posExtract
+  else if parts == ["getUTF8Byte"] || parts == ["getUtf8Byte"] ||
+      parts == ["Internal", "getUTF8Byte"] then some .posUtf8Byte
+  else none
+
 /-- Extended `String.*` and `String.Pos.Raw.*` operations beyond `HStringPrimWp`. -/
 @[expose] def HStringPrimExtWp (parts : List String) (as : List Word)
     (K : HPost) (X : HXPost) (σ : HState) : Prop :=
-  let posOp (op : BitVec 64) (rw : Nat) (ws wi we : Word) : Prop :=
-    match ws.toBV64?, wi.toBV64?, we.toBV64? with
-    | some s, some idxV, some endV =>
-      ∃ (k : Nat) (hk : k < σ.objs.length),
-        let sObj := σ.objs[k]'hk
-        let objs := σ.objs.eraseIdx k
-        sObj.addr = s ∧ StrCanon sObj ∧
-        (∀ o ∈ objs, o.Wf) ∧
-        let bs := strPayload sObj
-        if op = 3#64 then
-          let range := strPosExtractRange bs idxV endV
-          let b := range.1
-          let e := range.2
-          let sub := if b < e then (bs.take e).drop b else []
-          let subLen := if b < e then utf8CountFrom (bs.take e) b else 0
-          canAllocBytes σ.st (strAllocBytes (sub.length + 1)) ∧
-          ∀ r st', r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
-            let rObj := mkStrObj r 1#32 (sub.length + 1) sub subLen
-            StrCanon rObj →
-            K ⟨.bits rw, r.setWidth rw⟩ { σ with st := st', objs := rObj :: σ.objs }
-        else if op = 1#64 ∧ ((idxV &&& 1#64) = 0#64 ∨ idxV = 0xffffffffffffffff#64) then
-          let nextK (newLimbs : List (BitVec 64)) : Prop :=
-            if 33554429 < newLimbs.length then X panicCapCode σ
-            else
-              canAllocBytes σ.st (mpzAllocBytes newLimbs.length) ∧
-              ∀ r st', r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st →
-                st'.rem ≤ σ.st.rem →
-                let rObj := mkMpzObj r 1#32 newLimbs
-                MpzCanon rObj →
-                K ⟨.bits rw, r.setWidth rw⟩ { σ with st := st', objs := rObj :: σ.objs }
-          if (idxV &&& 1#64) = 0#64 then
-            ∃ iObj ∈ objs, iObj.addr = idxV ∧ MpzCanon iObj ∧
-              nextK (mpzLimbsSucc (iObj.limbs.take iObj.arrSize))
-          else
-            nextK [0x8000000000000000#64]
-        else
-          K ⟨.bits rw, (strPosOpVal op bs idxV endV).setWidth rw⟩ σ
-    | _, _, _ => False
-  match parts, as with
-  | ["toListImpl"], [ws] | ["data"], [ws] =>
-    match ws.toBV64? with
-    | none => False
-    | some s =>
-      ∃ sObj ∈ σ.objs, sObj.addr = s ∧ StrCanon sObj ∧ (∀ o ∈ σ.objs, o.Wf) ∧
-        (sObj.rc = 1#32 → σ.objs.length ≤ σ.st.workCap ∧ lcnfHeapClosed σ.objs ∧
-          RcSound s σ.objs) ∧
-        let cps := utf8DecodeFrom (strPayload sObj) 0
-        24 * cps.length ≤ σ.st.rem ∧
-        ∀ res st' resObjs objs',
-          st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
-          ExclListMem res cps resObjs → DecObjRel s σ.objs objs' →
-          K (Word.i64 res) { σ with st := st', objs := resObjs ++ objs' }
-  | ["ofList"], [wcs] | ["mk"], [wcs] =>
-    match wcs.toBV64? with
-    | none => False
-    | some cs =>
-      ∃ cps, IsListInHeap σ.objs cs cps ∧ (∀ o ∈ σ.objs, o.Wf) ∧
-        (cs ≠ 1#64 → ∃ o ∈ σ.objs, o.addr = cs ∧
-          (o.rc = 1#32 → σ.objs.length ≤ σ.st.workCap ∧
-            lcnfHeapClosed σ.objs ∧ RcSound cs σ.objs)) ∧
-        let bs := utf8EncodeList cps
-        if strMaxCap ≤ bs.length then X panicCapCode σ
-        else
-          canAllocBytes σ.st (strAllocBytes (bs.length + 1)) ∧
-          ∀ r st' objs',
-            r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
-            let rObj := mkStrObj r 1#32 (bs.length + 1) bs (cps.length % 2 ^ 64)
-            StrCanon rObj → DecObjRel cs σ.objs objs' →
-            K (Word.i64 r) { σ with st := st', objs := rObj :: objs' }
-  | ["push"], [ws, wc] =>
-    match ws.toBV64?, wc.toBits? 32 with
-    | some s, some c =>
-      ∃ (k : Nat) (hk : k < σ.objs.length),
-        let sObj := σ.objs[k]'hk
-        sObj.addr = s ∧ StrCanon sObj ∧
-        let bs := strPayload sObj ++ utf8EncodeBytes c.toNat
-        if strMaxCap ≤ bs.length then X panicCapCode σ
-        else
-          let inPlace := sObj.rc = 1#32 ∧ bs.length + 1 ≤ sObj.cap
-          let newCap := if inPlace then sObj.cap else strGrowCap sObj.rc sObj.cap (bs.length + 1)
-          (¬ inPlace → canAllocBytes σ.st (strAllocBytes newCap) ∧
-            (sObj.rc = 1#32 → 1 ≤ σ.st.workCap)) ∧
-          ∀ r st',
-            r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
-            (inPlace → r = s ∧ st' = σ.st) →
-            let rObj := mkStrObj r 1#32 newCap bs ((sObj.strLen + 1) % 2 ^ 64)
-            StrCanon rObj →
-            let objs' :=
-              if sObj.rc = 1#32 then σ.objs.set k rObj
-              else rObj :: σ.objs.set k (sObj.withRc (decNonExclRc sObj.rc))
-            K (Word.i64 r) { σ with st := st', objs := objs' }
-    | _, _ => False
-  | ["compare"], [w1, w2] =>
-    match w1.toBV64?, w2.toBV64? with
-    | some s1, some s2 =>
-      if s1 = s2 then K (Word.i8 ((strCmpOpVal 2#64 [] []).setWidth 8)) σ
-      else ∃ s1Obj ∈ σ.objs, s1Obj.addr = s1 ∧ StrCanon s1Obj ∧
-        ∃ s2Obj ∈ σ.objs, s2Obj.addr = s2 ∧ StrCanon s2Obj ∧
-          K (Word.i8 ((strCmpOpVal 2#64 (strPayload s1Obj) (strPayload s2Obj)).setWidth 8)) σ
-    | _, _ => False
-  | ["Pos", "Raw", "get"], [ws, wi] | ["Pos", "Raw", "get!"], [ws, wi]
-  | ["get"], [ws, wi] | ["get!"], [ws, wi] | ["Internal", "get"], [ws, wi]
-  | ["Pos", "Raw", "get'"], [ws, wi, _] | ["get'"], [ws, wi, _]
-  | ["decodeChar"], [ws, wi, _] => posOp 0#64 32 ws wi (Word.i64 0#64)
-  | ["Pos", "Raw", "next"], [ws, wi] | ["next"], [ws, wi]
-  | ["Internal", "next"], [ws, wi] | ["Pos", "Raw", "next'"], [ws, wi, _]
-  | ["Pos", "next"], [ws, wi, _] => posOp 1#64 64 ws wi (Word.i64 0#64)
-  | ["Pos", "Raw", "atEnd"], [ws, wi] | ["atEnd"], [ws, wi]
-  | ["Internal", "atEnd"], [ws, wi] => posOp 2#64 8 ws wi (Word.i64 0#64)
-  | ["Pos", "Raw", "isValid"], [ws, wi] => posOp 5#64 8 ws wi (Word.i64 0#64)
-  | ["Pos", "Raw", "extract"], [ws, wb, we] | ["extract"], [ws, wb, we]
-  | ["Internal", "extract"], [ws, wb, we] => posOp 3#64 64 ws wb we
-  | ["getUTF8Byte"], [ws, wi, _] | ["getUtf8Byte"], [ws, wi, _]
-  | ["Internal", "getUTF8Byte"], [ws, wi, _] => posOp 4#64 8 ws wi (Word.i64 0#64)
+  match hStrExtKind? parts, as with
+  | some .toList, [ws] => hStrToListBody ws K σ
+  | some .ofList, [wcs] => hStrOfListBody wcs K X σ
+  | some .push, [ws, wc] => hStrPushBody ws wc K X σ
+  | some .compare, [w1, w2] => hStrCompareBody w1 w2 K σ
+  | some .posGet2, [ws, wi] | some .posGet3, [ws, wi, _] =>
+    hStrPosOpBody 0#64 32 ws wi (Word.i64 0#64) K X σ
+  | some .posNext2, [ws, wi] | some .posNext3, [ws, wi, _] =>
+    hStrPosOpBody 1#64 64 ws wi (Word.i64 0#64) K X σ
+  | some .posAtEnd, [ws, wi] => hStrPosOpBody 2#64 8 ws wi (Word.i64 0#64) K X σ
+  | some .posIsValid, [ws, wi] => hStrPosOpBody 5#64 8 ws wi (Word.i64 0#64) K X σ
+  | some .posExtract, [ws, wb, we] => hStrPosOpBody 3#64 64 ws wb we K X σ
+  | some .posUtf8Byte, [ws, wi, _] => hStrPosOpBody 4#64 8 ws wi (Word.i64 0#64) K X σ
   | _, _ => False
 
 /-- Top-level dispatch for built-in primitives (`Lower.externPrim`) at Tier H. -/

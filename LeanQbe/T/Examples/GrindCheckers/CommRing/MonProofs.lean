@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.MonProg
 import LeanQbe.T.Examples.GrindCheckers.CommRing.PolyLemmas
+import LeanQbe.T.Examples.GrindCheckers.Common.GrindMergeSortKit
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -497,7 +498,7 @@ private theorem mergeInner_step_p {pool tmon ix ix2 lo mid hi p q o : BitVec 64}
     (hmem : (array64 pool ps ⋆ array64 tmon tms ⋆ array64 ix ixs ⋆ array64 ix2 pk ⋆ R) ml)
     (hpref1 : ix2s1.take lo.toNat = ix2s_lo.take lo.toNat)
     (hhi_i : hi.toNat ≤ ixs.length) (hhi_i2 : hi.toNat ≤ ix2s_lo.length)
-    (_hfit : ix2s_lo.length < 2 ^ 59)
+    (hfit : ix2s_lo.length < 2 ^ 59)
     (hlo_p : lo.toNat ≤ p.toNat) (hp_lt : p.toNat < mid.toNat)
     (hmid_q : mid.toNat ≤ q.toNat) (hq_hi : q.toNat ≤ hi.toNat)
     (ho_eq : o.toNat = lo.toNat + (p.toNat - lo.toNat) + (q.toNat - mid.toNat))
@@ -507,15 +508,13 @@ private theorem mergeInner_step_p {pool tmon ix ix2 lo mid hi p q o : BitVec 64}
       ((ixs.drop q.toNat).take (hi.toNat - q.toNat))).Perm
       ((ixs.drop lo.toNat).take (hi.toNat - lo.toNat))) :
     mergeInnerInv pool tmon ix ix2 ps tms ixs ix2s_lo R lo mid hi (p + 1) q (o + 1) ml := by
+  have _ := hfit
   have hp1 : (p + 1).toNat = p.toNat + 1 := bv64_add1_toNat p (by wnf_omega)
   have ho1 : (o + 1).toNat = o.toNat + 1 := bv64_add1_toNat o (by wnf_omega)
-  refine ⟨pk, hpklen.trans hlen1, hmem, ?_, by wnf_omega, by wnf_omega, hmid_q, hq_hi,
-    by wnf_omega, ?_⟩
-  · rw [hpkeq, take_set_ge _ _ _ _ (by wnf_omega)]; exact hpref1
-  · rw [ho1, hp1, hpkeq, drop_take_set_succ' ix2s1 lo.toNat o.toNat _ (by wnf_omega) (by wnf_omega)]
-    have hcons := drop_take_cons_left ixs p.toNat mid.toNat hp_lt (by wnf_omega)
-    rw [hcons] at hperm1
-    simpa only [List.append_assoc, List.cons_append, List.nil_append] using hperm1
+  obtain ⟨htk, hperm'⟩ := listMerge_step_p hlo_p hp_lt hmid_q hq_hi hhi_i (hlen1 ▸ hhi_i2)
+    ho_eq hpref1 hpkeq hperm1
+  exact ⟨pk, hpklen.trans hlen1, hmem, htk, by wnf_omega, by wnf_omega, hmid_q, hq_hi,
+    by wnf_omega, ho1 ▸ hp1 ▸ hperm'⟩
 
 private theorem mergeInner_step_q {pool tmon ix ix2 lo mid hi p q o : BitVec 64}
     {ps tms ixs ix2s_lo ix2s1 pk : List (BitVec 64)} {R : Mem 64 → Prop} {ml : Mem 64}
@@ -524,7 +523,7 @@ private theorem mergeInner_step_q {pool tmon ix ix2 lo mid hi p q o : BitVec 64}
     (hmem : (array64 pool ps ⋆ array64 tmon tms ⋆ array64 ix ixs ⋆ array64 ix2 pk ⋆ R) ml)
     (hpref1 : ix2s1.take lo.toNat = ix2s_lo.take lo.toNat)
     (hhi_i : hi.toNat ≤ ixs.length) (hhi_i2 : hi.toNat ≤ ix2s_lo.length)
-    (_hfit : ix2s_lo.length < 2 ^ 59)
+    (hfit : ix2s_lo.length < 2 ^ 59)
     (hlo_p : lo.toNat ≤ p.toNat) (hp_mid : p.toNat ≤ mid.toNat)
     (hmid_q : mid.toNat ≤ q.toNat) (hq_lt : q.toNat < hi.toNat)
     (ho_eq : o.toNat = lo.toNat + (p.toNat - lo.toNat) + (q.toNat - mid.toNat))
@@ -534,34 +533,13 @@ private theorem mergeInner_step_q {pool tmon ix ix2 lo mid hi p q o : BitVec 64}
       ((ixs.drop q.toNat).take (hi.toNat - q.toNat))).Perm
       ((ixs.drop lo.toNat).take (hi.toNat - lo.toNat))) :
     mergeInnerInv pool tmon ix ix2 ps tms ixs ix2s_lo R lo mid hi p (q + 1) (o + 1) ml := by
+  have _ := hfit
   have hq1 : (q + 1).toNat = q.toNat + 1 := bv64_add1_toNat q (by wnf_omega)
   have ho1 : (o + 1).toNat = o.toNat + 1 := bv64_add1_toNat o (by wnf_omega)
-  refine ⟨pk, hpklen.trans hlen1, hmem, ?_, hlo_p, hp_mid, by wnf_omega, by wnf_omega,
-    by wnf_omega, ?_⟩
-  · rw [hpkeq, take_set_ge _ _ _ _ (by wnf_omega)]; exact hpref1
-  · rw [ho1, hq1, hpkeq, drop_take_set_succ' ix2s1 lo.toNat o.toNat _ (by wnf_omega) (by wnf_omega)]
-    have hcons := drop_take_cons_left ixs q.toNat hi.toNat hq_lt (by wnf_omega)
-    rw [hcons] at hperm1
-    have hmidPerm :
-        (((ix2s1.drop lo.toNat).take (o.toNat - lo.toNat) ++ [ixs[q.toNat]'(by omega)]) ++
-          (ixs.drop p.toNat).take (mid.toNat - p.toNat) ++
-          (ixs.drop (q.toNat + 1)).take (hi.toNat - (q.toNat + 1))).Perm
-        (((ix2s1.drop lo.toNat).take (o.toNat - lo.toNat) ++
-          (ixs.drop p.toNat).take (mid.toNat - p.toNat)) ++
-          (ixs[q.toNat]'(by omega) ::
-            (ixs.drop (q.toNat + 1)).take (hi.toNat - (q.toNat + 1)))) := by
-      simp only [List.append_assoc, List.singleton_append]
-      exact List.Perm.append_left _ List.perm_middle.symm
-    exact hmidPerm.trans hperm1
-
-private theorem mergePass_mid_hi_bounds {lo w n : BitVec 64}
-    (hlo : lo.toNat < n.toNat) (hwpos : 0 < w.toNat)
-    (hlow : (lo + w).toNat = lo.toNat + w.toNat)
-    (hlow2 : (lo + w + w).toNat = lo.toNat + w.toNat + w.toNat) :
-    let mid := if (lo + w).toNat < n.toNat then lo + w else n
-    let hi := if (lo + w + w).toNat < n.toNat then lo + w + w else n
-    lo.toNat ≤ mid.toNat ∧ mid.toNat ≤ hi.toNat ∧ hi.toNat ≤ n.toNat ∧ lo.toNat < hi.toNat := by
-  dsimp only; split <;> split <;> omega
+  obtain ⟨htk, hperm'⟩ := listMerge_step_q hlo_p hp_mid hmid_q hq_lt hhi_i (hlen1 ▸ hhi_i2)
+    ho_eq hpref1 hpkeq hperm1
+  exact ⟨pk, hpklen.trans hlen1, hmem, htk, hlo_p, hp_mid, by wnf_omega, by wnf_omega,
+    by wnf_omega, ho1 ▸ hq1 ▸ hperm'⟩
 
 private theorem mergeInner_loop_wp (Γ : Env) (hCmp : Γ.Has "crp_mon_cmp" monCmpSpec)
     {pool tmon ix ix2 n lo mid hi : BitVec 64}
@@ -792,10 +770,9 @@ private theorem mergeInner_loop_wp (Γ : Env) (hCmp : Γ.Has "crp_mon_cmp" monCm
   · sym =>
       fsteps
       tactic =>
-        refine ⟨ix2s_lo, rfl, hml_lo, rfl, Nat.le_refl _, hmid_lo, Nat.le_refl _,
-          hmid_hi, by rw [Nat.sub_self, Nat.sub_self, Nat.add_zero], ?_⟩
-        simp only [Nat.sub_self, List.take_zero, List.nil_append]
-        rw [drop_take_split ixs lo.toNat mid.toNat hi.toNat hmid_lo hmid_hi hhi_i]
+        exact ⟨ix2s_lo, rfl, hml_lo, rfl, Nat.le_refl _, hmid_lo, Nat.le_refl _,
+          hmid_hi, by rw [Nat.sub_self, Nat.sub_self, Nat.add_zero],
+          listMerge_init_perm ixs ix2s_lo hmid_lo hmid_hi hhi_i⟩
   · rcases h1 with ⟨ix2s1, hlen1, hml1, hpref1, hlo_p, hp_mid, hmid_q, hq_hi, ho_eq, hperm1⟩
     sym =>
       fsteps
@@ -900,32 +877,13 @@ public theorem crp_merge_pass_wp (Γ : Env) (hMin : Γ.Has "crp_min" minSpec)
               exact mergeInner_loop_wp Γ hCmp hpf htf hif hi2f hnt hni hni2 hixBnd hmonV
                 hlen_lo hml_lo hmid_lo hmid_hi hhi_n fun ix2s1 ml1 hlen1 hml1 hpref1 hperm1 =>
                   ih (hiBv, ()) ml1 (show n.toNat - hiBv.toNat < n.toNat - lo.toNat from
-                    Nat.sub_lt_sub_left hc hlo_lt_hi) ⟨ix2s1, hlen1.trans hlen_lo, hml1, hhi_n, by
-                    have hsplit1 : ix2s1.take hiBv.toNat =
-                        ix2s1.take lo.toNat ++
-                          (ix2s1.drop lo.toNat).take (hiBv.toNat - lo.toNat) := by
-                      simpa only [Nat.sub_zero, List.drop_zero] using
-                        (drop_take_split ix2s1 0 lo.toNat hiBv.toNat
-                          (Nat.zero_le _) (Nat.le_trans hmid_lo hmid_hi)
-                          (by rw [hlen1, hlen_lo]; exact Nat.le_trans hhi_n hni2)).symm
-                    have hsplit2 : ixs.take hiBv.toNat =
-                        ixs.take lo.toNat ++ (ixs.drop lo.toNat).take (hiBv.toNat - lo.toNat) := by
-                      simpa only [Nat.sub_zero, List.drop_zero] using
-                        (drop_take_split ixs 0 lo.toNat hiBv.toNat
-                          (Nat.zero_le _) (Nat.le_trans hmid_lo hmid_hi)
-                          (Nat.le_trans hhi_n hni)).symm
-                    rw [hsplit1, hsplit2, hpref1]
-                    exact hperm_lo.append hperm1⟩
+                    Nat.sub_lt_sub_left hc hlo_lt_hi) ⟨ix2s1, hlen1.trans hlen_lo, hml1, hhi_n,
+                    listMerge_pass_combine (Nat.le_trans hmid_lo hmid_hi) hperm_lo hpref1 hperm1⟩
           · -- Exit outer loop (lo == n)
             tactic =>
               have hlo_eq : lo.toNat = n.toNat := Nat.le_antisymm hlo_le (Nat.not_lt.mp hc)
               rw [hlo_eq] at hperm_lo
               exact hQ ix2s_lo ml hlen_lo hml_lo hperm_lo
-
-private theorem range_map_succ (k : Nat) :
-    (List.range (k + 1)).map (BitVec.ofNat 64) =
-      (List.range k).map (BitVec.ofNat 64) ++ [BitVec.ofNat 64 k] := by
-  rw [List.range_succ, List.map_append, List.map_singleton]
 
 private theorem sortIx_copy_loop_wp {Γ : Env} {pool tmon ix ix2 n w : BitVec 64}
     {ps tms ixs ixs2 ix2s ix2s2 ix2s3 : List (BitVec 64)} {R : Mem 64 → Prop} {mem3 : Mem 64}
@@ -1041,8 +999,8 @@ public theorem crp_sort_ix_wp (Γ : Env) (hPass : Γ.Has "crp_merge_pass" mergeP
               have hi_lt : i.toNat < n.toNat := hc
               have hi1 : (i + 1).toNat = i.toNat + 1 := bv64_add1_toNat i (by omega)
               refine ⟨pk, hpklen.trans hlen1, by framecalc, by omega, ?_⟩
-              rw [hi1, hpkeq, take_set_succ ixs1 i.toNat i (by omega), htake1, range_map_succ,
-                BitVec.ofNat_toNat]
+              rw [hi1, hpkeq, take_set_succ ixs1 i.toNat i (by omega), htake1,
+                range_map_succ (BitVec.ofNat 64), BitVec.ofNat_toNat]
               rfl
           · ftactic =>
               have hieq : i.toNat = n.toNat := Nat.le_antisymm hile (Nat.not_lt.mp hc)

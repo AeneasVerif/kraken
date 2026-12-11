@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Notation
+public import LeanQbe.T.Examples.LratTrimProg
 
 /-!
 # Pure AST Definitions for Binary LRAT Checker (`LratBytesProg`)
@@ -166,18 +167,9 @@ def readLeb128 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (fail : L
 }
 
 /-- Lookup `idx = |lit|` and `val = evalAssignedLit values[idx] lit`. -/
-def assignedLit {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (vb lit : V i64)
-    (k : V i64 → V i64 → Expr V L rs) : Expr V L rs := tqbe {
-  %s:l = sar %lit, 63
-  %x:l = xor %lit, %s
-  %idx:l = sub %x, %s
-  %pa:l = add %vb, %idx
-  %b8:i8 = load %pa
-  %b:l = sext %b8
-  %y:l = xor %b, %s
-  %val:l = sub %y, %s
-  ⟨k idx val⟩
-}
+abbrev assignedLit {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (vb lit : V i64)
+    (k : V i64 → V i64 → Expr V L rs) : Expr V L rs :=
+  LratTrim.assignedLit vb lit k
 
 /-- Bounds-checked trail push + assignment (`values[idx] := sign(lit)`). -/
 def assignLitChecked {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (fail : L [])
@@ -197,24 +189,9 @@ def assignLitChecked {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (fa
 }
 
 /-- Clear `values[|t|]` for every literal `t` in `[tb, te)`. -/
-def backtrack {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (vb tb te : V i64)
-    (k : Expr V L rs) : Expr V L rs := tqbe {
-  @bt(%t:l) {
-    %c:b = ceql %t, %te
-    jnz %c, { ⟨k⟩ }, {
-      %tlit32:w = load %t
-      %tlit:l = sext %tlit32
-      %s:l = sar %tlit, 63
-      %x:l = xor %tlit, %s
-      %idx:l = sub %x, %s
-      %pa:l = add %vb, %idx
-      store 0:i8, %pa
-      %t2:l = add %t, 4
-      jmp @bt(%t2)
-    }
-  }
-  jmp @bt(%tb)
-}
+abbrev backtrack {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (vb tb te : V i64)
+    (k : Expr V L rs) : Expr V L rs :=
+  LratTrim.backtrack vb tb te k
 
 /-- Parse `p cnf <mv> <nc>`, storing `mv` at `hdr+0`, `nc` at `hdr+8`,
 and body cursor at `hdr+72`. -/
