@@ -428,6 +428,458 @@ theorem head_wp_ffma_d {a b c : Arg Val f64} {va vb vc : BitVec 64} {k : K1 rs f
     W (.let_ (Op.mk (.ffma f64) (a, b, c, ())) k) := by
   subst ha hb hc; exact wp_ffma .d a b c k (floatResultWp_of_rel .d _ _ h)
 
+/-! ### Pair (`mkpair`/`unpair`) and packed `Ty.vec k f64` head lemmas -/
+
+theorem head_wp_mkpair {a b : Ty} {x : Arg Val a} {y : Arg Val b}
+    {vx : Val a} {vy : Val b} {k : K1 rs (.pair a b)}
+    (hx : x.val = vx) (hy : y.val = vy) (h : W (k ((vx, vy), ()))) :
+    W (.let_ (Op.mk (.mkpair a b) (x, y, ())) k) := by
+  subst hx hy; simpa only [wp_let_mkpair_eq] using h
+
+theorem head_wp_unpair {a b : Ty} {p : Arg Val (.pair a b)}
+    {v1 : Val a} {v2 : Val b} {k : K2 rs a b}
+    (h1 : p.val.1 = v1) (h2 : p.val.2 = v2) (h : W (k (v1, v2, ()))) :
+    W (.let_ (Op.mk (.unpair a b) (p, ())) k) := by
+  subst h1 h2; simpa only [wp_let_unpair_eq] using h
+
+/-- Pointwise `BitVec 64` map over a `2^k`-lane `f64` vector. -/
+@[expose] def vecF64Map (f : BitVec 64 → BitVec 64) :
+    (k : Nat) → Val (Ty.vec k f64) → Val (Ty.vec k f64)
+  | 0, a => f a
+  | k + 1, a => (vecF64Map f k a.1, vecF64Map f k a.2)
+
+theorem vecF64Map_lane (f : BitVec 64 → BitVec 64) :
+    ∀ (k : Nat) (a : Val (Ty.vec k f64)) (i : Nat),
+      lane k (vecF64Map f k a) i = f (lane k a i)
+  | 0, _, _ => rfl
+  | k + 1, a, i => by
+    simp only [lane, vecF64Map]
+    split <;> exact vecF64Map_lane f k _ _
+
+/-- Lane-wise unary float result relation on `Ty.vec k f64`. -/
+@[expose] def vecFloatRel1 (op : Float.Model.Format → Float.Model.UnpackedFloat →
+    Float.Model.UnpackedFloat) : (k : Nat) → Val (Ty.vec k f64) → Val (Ty.vec k f64) → Prop
+  | 0, a, r => floatResultRel .d (op .binary64 (unpackFloat .d a)) r
+  | k + 1, a, r => vecFloatRel1 op k a.1 r.1 ∧ vecFloatRel1 op k a.2 r.2
+
+/-- Lane-wise binary float result relation on `Ty.vec k f64`. -/
+@[expose] def vecFloatRel2 (op : Float.Model.Format → Float.Model.UnpackedFloat →
+    Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
+    (k : Nat) → Val (Ty.vec k f64) → Val (Ty.vec k f64) → Val (Ty.vec k f64) → Prop
+  | 0, a, b, r => floatResultRel .d (op .binary64 (unpackFloat .d a) (unpackFloat .d b)) r
+  | k + 1, a, b, r => vecFloatRel2 op k a.1 b.1 r.1 ∧ vecFloatRel2 op k a.2 b.2 r.2
+
+/-- Lane-wise ternary float result relation on `Ty.vec k f64`. -/
+@[expose] def vecFloatRel3 (op : Float.Model.Format → Float.Model.UnpackedFloat →
+    Float.Model.UnpackedFloat → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
+    (k : Nat) → Val (Ty.vec k f64) → Val (Ty.vec k f64) → Val (Ty.vec k f64) →
+    Val (Ty.vec k f64) → Prop
+  | 0, a, b, c, r =>
+    floatResultRel .d (op .binary64 (unpackFloat .d a) (unpackFloat .d b) (unpackFloat .d c)) r
+  | k + 1, a, b, c, r =>
+    vecFloatRel3 op k a.1 b.1 c.1 r.1 ∧ vecFloatRel3 op k a.2 b.2 c.2 r.2
+
+theorem vecFloatRel1_lane (op : Float.Model.Format → Float.Model.UnpackedFloat →
+    Float.Model.UnpackedFloat) :
+    ∀ (k : Nat) (a r : Val (Ty.vec k f64)), vecFloatRel1 op k a r → ∀ i,
+      floatResultRel .d (op .binary64 (unpackFloat .d (lane k a i))) (lane k r i)
+  | 0, _, _, h, _ => h
+  | k + 1, _, _, ⟨h1, h2⟩, i => by
+    simp only [lane]; split
+    · exact vecFloatRel1_lane op k _ _ h1 _
+    · exact vecFloatRel1_lane op k _ _ h2 _
+
+theorem vecFloatRel2_lane (op : Float.Model.Format → Float.Model.UnpackedFloat →
+    Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
+    ∀ (k : Nat) (a b r : Val (Ty.vec k f64)), vecFloatRel2 op k a b r → ∀ i,
+      floatResultRel .d (op .binary64 (unpackFloat .d (lane k a i))
+        (unpackFloat .d (lane k b i))) (lane k r i)
+  | 0, _, _, _, h, _ => h
+  | k + 1, _, _, _, ⟨h1, h2⟩, i => by
+    simp only [lane]; split
+    · exact vecFloatRel2_lane op k _ _ _ h1 _
+    · exact vecFloatRel2_lane op k _ _ _ h2 _
+
+theorem vecFloatRel3_lane (op : Float.Model.Format → Float.Model.UnpackedFloat →
+    Float.Model.UnpackedFloat → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
+    ∀ (k : Nat) (a b c r : Val (Ty.vec k f64)), vecFloatRel3 op k a b c r → ∀ i,
+      floatResultRel .d (op .binary64 (unpackFloat .d (lane k a i))
+        (unpackFloat .d (lane k b i)) (unpackFloat .d (lane k c i))) (lane k r i)
+  | 0, _, _, _, _, h, _ => h
+  | k + 1, _, _, _, _, ⟨h1, h2⟩, i => by
+    simp only [lane]; split
+    · exact vecFloatRel3_lane op k _ _ _ _ h1 _
+    · exact vecFloatRel3_lane op k _ _ _ _ h2 _
+
+private theorem vecF64_isFloatTree : ∀ k : Nat, (Ty.vec k f64).isFloatTree = true
+  | 0 => rfl
+  | k + 1 => by simp only [Ty.isFloatTree, vecF64_isFloatTree k, Bool.and_self]
+
+private theorem lift1_fneg_vec : ∀ (k : Nat) (a : Val (Ty.vec k f64)),
+    lift1 (fun {n} x => x ^^^ (1#n <<< (n - 1))) id (Ty.vec k f64) a =
+      vecF64Map (· ^^^ 0x8000000000000000#64) k a
+  | 0, _ => rfl
+  | k + 1, a => Prod.ext (lift1_fneg_vec k a.1) (lift1_fneg_vec k a.2)
+
+private theorem lift1_fabs_vec : ∀ (k : Nat) (a : Val (Ty.vec k f64)),
+    lift1 (fun {n} x => x &&& ~~~(1#n <<< (n - 1))) id (Ty.vec k f64) a =
+      vecF64Map (· &&& 0x7FFFFFFFFFFFFFFF#64) k a
+  | 0, _ => rfl
+  | k + 1, a => Prod.ext (lift1_fabs_vec k a.1) (lift1_fabs_vec k a.2)
+
+private theorem liftFloatRel1_of_vecFloatRel1 (op : Float.Model.Format →
+    Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
+    ∀ (k : Nat) (a : Val (Ty.vec k f64)) (P : Val (Ty.vec k f64) → Prop),
+      (∀ r, vecFloatRel1 op k a r → P r) → liftFloatRel1 op (Ty.vec k f64) a P
+  | 0, _, P, h => floatResultWp_of_rel .d _ P h
+  | k + 1, a, _, h =>
+    liftFloatRel1_of_vecFloatRel1 op k a.1 _ fun r1 h1 =>
+      liftFloatRel1_of_vecFloatRel1 op k a.2 _ fun r2 h2 => h (r1, r2) ⟨h1, h2⟩
+
+private theorem liftFloatRel2_of_vecFloatRel2 (op : Float.Model.Format →
+    Float.Model.UnpackedFloat → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
+    ∀ (k : Nat) (a b : Val (Ty.vec k f64)) (P : Val (Ty.vec k f64) → Prop),
+      (∀ r, vecFloatRel2 op k a b r → P r) → liftFloatRel2 op (Ty.vec k f64) a b P
+  | 0, _, _, P, h => floatResultWp_of_rel .d _ P h
+  | k + 1, a, b, _, h =>
+    liftFloatRel2_of_vecFloatRel2 op k a.1 b.1 _ fun r1 h1 =>
+      liftFloatRel2_of_vecFloatRel2 op k a.2 b.2 _ fun r2 h2 => h (r1, r2) ⟨h1, h2⟩
+
+private theorem liftFloatRel3_of_vecFloatRel3 (op : Float.Model.Format →
+    Float.Model.UnpackedFloat → Float.Model.UnpackedFloat →
+    Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
+    ∀ (k : Nat) (a b c : Val (Ty.vec k f64)) (P : Val (Ty.vec k f64) → Prop),
+      (∀ r, vecFloatRel3 op k a b c r → P r) → liftFloatRel3 op (Ty.vec k f64) a b c P
+  | 0, _, _, _, P, h => floatResultWp_of_rel .d _ P h
+  | k + 1, a, b, c, _, h =>
+    liftFloatRel3_of_vecFloatRel3 op k a.1 b.1 c.1 _ fun r1 h1 =>
+      liftFloatRel3_of_vecFloatRel3 op k a.2 b.2 c.2 _ fun r2 h2 => h (r1, r2) ⟨h1, h2⟩
+
+theorem head_wp_fneg_vec {d : Nat} {a : Arg Val (Ty.vec d f64)} {va : Val (Ty.vec d f64)}
+    {k : K1 rs (Ty.vec d f64)} (ha : a.val = va)
+    (h : W (k (vecF64Map (· ^^^ 0x8000000000000000#64) d va, ()))) :
+    W (.let_ (Op.mk (.fneg (Ty.vec d f64)) (a, ())) k) := by
+  subst ha
+  rw [wp_let_mk1]
+  simpa only [OpCode.wp_fneg, vecF64_isFloatTree, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+    lift1_fneg_vec] using h
+
+theorem head_wp_fabs_vec {d : Nat} {a : Arg Val (Ty.vec d f64)} {va : Val (Ty.vec d f64)}
+    {k : K1 rs (Ty.vec d f64)} (ha : a.val = va)
+    (h : W (k (vecF64Map (· &&& 0x7FFFFFFFFFFFFFFF#64) d va, ()))) :
+    W (.let_ (Op.mk (.fabs (Ty.vec d f64)) (a, ())) k) := by
+  subst ha
+  rw [wp_let_mk1]
+  simpa only [OpCode.wp_fabs, vecF64_isFloatTree, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+    lift1_fabs_vec] using h
+
+theorem head_wp_fsqrt_vec {d : Nat} {a : Arg Val (Ty.vec d f64)} {va : Val (Ty.vec d f64)}
+    {k : K1 rs (Ty.vec d f64)} (ha : a.val = va)
+    (h : ∀ r : Val (Ty.vec d f64),
+      vecFloatRel1 Float.Model.UnpackedFloat.sqrt d va r → W (k (r, ()))) :
+    W (.let_ (Op.mk (.fsqrt (Ty.vec d f64)) (a, ())) k) := by
+  subst ha
+  rw [wp_let_mk1]
+  simp only [OpCode.wp_fsqrt, vecF64_isFloatTree, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  exact liftFloatRel1_of_vecFloatRel1 _ d a.val _ h
+
+theorem head_wp_fadd_vec {d : Nat} {a b : Arg Val (Ty.vec d f64)}
+    {va vb : Val (Ty.vec d f64)} {k : K1 rs (Ty.vec d f64)}
+    (ha : a.val = va) (hb : b.val = vb)
+    (h : ∀ r : Val (Ty.vec d f64),
+      vecFloatRel2 Float.Model.UnpackedFloat.add d va vb r → W (k (r, ()))) :
+    W (.let_ (Op.mk (.fadd (Ty.vec d f64)) (a, b, ())) k) := by
+  subst ha hb
+  rw [wp_let_mk2]
+  simp only [OpCode.wp_fadd, vecF64_isFloatTree, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  exact liftFloatRel2_of_vecFloatRel2 _ d a.val b.val _ h
+
+theorem head_wp_fsub_vec {d : Nat} {a b : Arg Val (Ty.vec d f64)}
+    {va vb : Val (Ty.vec d f64)} {k : K1 rs (Ty.vec d f64)}
+    (ha : a.val = va) (hb : b.val = vb)
+    (h : ∀ r : Val (Ty.vec d f64),
+      vecFloatRel2 Float.Model.UnpackedFloat.sub d va vb r → W (k (r, ()))) :
+    W (.let_ (Op.mk (.fsub (Ty.vec d f64)) (a, b, ())) k) := by
+  subst ha hb
+  rw [wp_let_mk2]
+  simp only [OpCode.wp_fsub, vecF64_isFloatTree, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  exact liftFloatRel2_of_vecFloatRel2 _ d a.val b.val _ h
+
+theorem head_wp_fmul_vec {d : Nat} {a b : Arg Val (Ty.vec d f64)}
+    {va vb : Val (Ty.vec d f64)} {k : K1 rs (Ty.vec d f64)}
+    (ha : a.val = va) (hb : b.val = vb)
+    (h : ∀ r : Val (Ty.vec d f64),
+      vecFloatRel2 Float.Model.UnpackedFloat.mul d va vb r → W (k (r, ()))) :
+    W (.let_ (Op.mk (.fmul (Ty.vec d f64)) (a, b, ())) k) := by
+  subst ha hb
+  rw [wp_let_mk2]
+  simp only [OpCode.wp_fmul, vecF64_isFloatTree, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  exact liftFloatRel2_of_vecFloatRel2 _ d a.val b.val _ h
+
+theorem head_wp_fdiv_vec {d : Nat} {a b : Arg Val (Ty.vec d f64)}
+    {va vb : Val (Ty.vec d f64)} {k : K1 rs (Ty.vec d f64)}
+    (ha : a.val = va) (hb : b.val = vb)
+    (h : ∀ r : Val (Ty.vec d f64),
+      vecFloatRel2 Float.Model.UnpackedFloat.div d va vb r → W (k (r, ()))) :
+    W (.let_ (Op.mk (.fdiv (Ty.vec d f64)) (a, b, ())) k) := by
+  subst ha hb
+  rw [wp_let_mk2]
+  simp only [OpCode.wp_fdiv, vecF64_isFloatTree, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  exact liftFloatRel2_of_vecFloatRel2 _ d a.val b.val _ h
+
+theorem head_wp_ffma_vec {d : Nat} {a b c : Arg Val (Ty.vec d f64)}
+    {va vb vc : Val (Ty.vec d f64)} {k : K1 rs (Ty.vec d f64)}
+    (ha : a.val = va) (hb : b.val = vb) (hc : c.val = vc)
+    (h : ∀ r : Val (Ty.vec d f64),
+      vecFloatRel3 Float.Model.UnpackedFloat.fma d va vb vc r → W (k (r, ()))) :
+    W (.let_ (Op.mk (.ffma (Ty.vec d f64)) (a, b, c, ())) k) := by
+  subst ha hb hc
+  rw [wp_let_mk3]
+  simp only [OpCode.wp_ffma, vecF64_isFloatTree, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  exact liftFloatRel3_of_vecFloatRel3 _ d a.val b.val c.val _ h
+
+/-! ### Packed `Ty.vec k f64` ↔ `array64` memory bridges -/
+
+/-- Flatten a `2^k`-lane `f64` vector into a `List (BitVec 64)` of length `2^k` in lane order. -/
+@[expose] def vecF64ToList : (k : Nat) → Val (Ty.vec k f64) → List (BitVec 64)
+  | 0, x => [x]
+  | k + 1, (lo, hi) => vecF64ToList k lo ++ vecF64ToList k hi
+
+/-- Pack a `List (BitVec 64)` into a `2^k`-lane `f64` vector (in lane order). -/
+@[expose] def vecF64OfList : (k : Nat) → List (BitVec 64) → Val (Ty.vec k f64)
+  | 0, xs => xs.getD 0 0#64
+  | k + 1, xs => (vecF64OfList k (xs.take (2 ^ k)), vecF64OfList k (xs.drop (2 ^ k)))
+
+@[grind =] theorem vecF64ToList_length : ∀ (k : Nat) (v : Val (Ty.vec k f64)),
+    (vecF64ToList k v).length = 2 ^ k
+  | 0, _ => rfl
+  | k + 1, (lo, hi) => by
+    simp only [vecF64ToList, List.length_append, vecF64ToList_length k]
+    omega
+
+theorem vecF64OfList_toList : ∀ (k : Nat) (v : Val (Ty.vec k f64)),
+    vecF64OfList k (vecF64ToList k v) = v
+  | 0, _ => rfl
+  | k + 1, (lo, hi) => by
+    simp only [vecF64ToList, vecF64OfList]
+    have hlen : (vecF64ToList k lo).length = 2 ^ k := vecF64ToList_length k lo
+    rw [List.take_left' hlen, List.drop_left' hlen, vecF64OfList_toList k lo,
+      vecF64OfList_toList k hi]
+
+theorem vecF64ToList_ofList : ∀ (k : Nat) (ys : List (BitVec 64)),
+    ys.length = 2 ^ k → vecF64ToList k (vecF64OfList k ys) = ys
+  | 0, [y], _ => rfl
+  | 0, [], h => by simp at h
+  | 0, _ :: _ :: _, h => by simp at h
+  | k + 1, ys, h => by
+    simp only [vecF64OfList, vecF64ToList]
+    have h1 : (ys.take (2 ^ k)).length = 2 ^ k := by simp [List.length_take]; omega
+    have h2 : (ys.drop (2 ^ k)).length = 2 ^ k := by simp [List.length_drop]; omega
+    rw [vecF64ToList_ofList k _ h1, vecF64ToList_ofList k _ h2, List.take_append_drop]
+
+theorem lane_vecF64OfList : ∀ (k : Nat) (ys : List (BitVec 64)) (i : Nat),
+    i < 2 ^ k → lane k (vecF64OfList k ys) i = ys.getD i 0#64
+  | 0, ys, i, hi => by
+    have : i = 0 := by omega
+    subst this; rfl
+  | k + 1, ys, i, hi => by
+    simp only [lane, vecF64OfList]
+    split
+    · rename_i hlt
+      rw [lane_vecF64OfList k _ i hlt]
+      simp only [List.getD_eq_getElem?_getD, List.getElem?_take_of_lt hlt]
+    · rename_i hge
+      rw [lane_vecF64OfList k _ (i - 2 ^ k) (by omega)]
+      simp only [List.getD_eq_getElem?_getD, List.getElem?_drop]
+      congr 2; omega
+
+theorem vecF64_size : ∀ k : Nat, (Ty.vec k f64).size = 64 * 2 ^ k
+  | 0 => rfl
+  | k + 1 => by simp only [Ty.size, vecF64_size k]; omega
+
+theorem vecF64_bytes (k : Nat) : (Ty.vec k f64).bytes = 8 * 2 ^ k := by
+  simp only [Ty.bytes, vecF64_size]; omega
+
+private theorem toBytes_append_nat_fc (a b n : Nat) :
+    Int.toBytes (a + b) (n : Int) =
+      Int.toBytes a (n : Int) ++ Int.toBytes b ((n / 256 ^ a : Nat) : Int) := by
+  induction a generalizing n with
+  | zero => simp [Int.toBytes]
+  | succ a ih =>
+    rw [Nat.succ_add, Int.toBytes, Int.toBytes, List.cons_append]
+    congr 1
+    have h1 : (n : Int) / 256 = ((n / 256 : Nat) : Int) := by omega
+    rw [h1, ih (n / 256), Nat.div_div_eq_div_mul, Nat.mul_comm 256, ← Nat.pow_succ]
+
+private theorem toBytes_bv_toInt_eq_toNat_fc (n : Nat) (b : BitVec (8 * n)) :
+    Int.toBytes n b.toInt = Int.toBytes n (b.toNat : Int) := by
+  rw [← Int.toBytes_emod n b.toInt, ← Int.toBytes_emod n (b.toNat : Int)]
+  congr 1
+  dsimp only [Int.take]
+  rw [BitVec.toInt_eq_msb_cond]
+  have ha : 0 ≤ (b.toNat : Int) ∧ (b.toNat : Int) < (2 ^ (8 * n) : Int) :=
+    ⟨Int.natCast_nonneg _, by exact_mod_cast b.isLt⟩
+  cases b.msb
+  · simp [Int.emod_eq_of_lt ha.1 ha.2]
+  · simp only [↓reduceIte]
+    have hpow : (2 : Int) ^ (8 * n) = ((2 ^ (8 * n) : Nat) : Int) := by push_cast; rfl
+    rw [← hpow, Int.sub_emod_right, Int.emod_eq_of_lt ha.1 ha.2]
+
+private theorem bytesOf_i64_append (xs ys : List (BitVec 64)) :
+    bytesOf (t := i64) (xs ++ ys) = bytesOf (t := i64) xs ++ bytesOf (t := i64) ys :=
+  List.flatMap_append
+
+theorem toBytes_vecF64_eq_bytesOf : ∀ (k : Nat) (v : Val (Ty.vec k f64)),
+    Int.toBytes (Ty.vec k f64).bytes
+      ((toBits (Ty.vec k f64) v).setWidth (8 * (Ty.vec k f64).bytes)).toInt =
+      bytesOf (t := i64) (vecF64ToList k v)
+  | 0, x => by
+    simp only [Ty.vec, vecF64ToList, bytesOf, List.flatMap_cons, List.flatMap_nil, List.append_nil,
+      toBits, Ty.bytes, Ty.size, f64, i64, Fmt.width, BitVec.setWidth_eq]
+  | k + 1, (lo, hi) => by
+    have hsz : (Ty.vec (k + 1) f64).size = 8 * (Ty.vec (k + 1) f64).bytes := by
+      rw [vecF64_size, vecF64_bytes]; omega
+    have hszk : (Ty.vec k f64).size = 8 * (Ty.vec k f64).bytes := by
+      rw [vecF64_size, vecF64_bytes]; omega
+    have hb : (Ty.vec (k + 1) f64).bytes = (Ty.vec k f64).bytes + (Ty.vec k f64).bytes := by
+      rw [vecF64_bytes, vecF64_bytes]; omega
+    let n := (Ty.vec k f64).bytes
+    have hbv : ((toBits (Ty.vec (k + 1) f64) (lo, hi)).setWidth
+        (8 * (Ty.vec (k + 1) f64).bytes)).toNat =
+        (toBits (Ty.vec k f64) hi).toNat * 2 ^ (8 * n) + (toBits (Ty.vec k f64) lo).toNat := by
+      rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by rw [← hsz]; exact (toBits _ _).isLt)]
+      simp only [Ty.vec, toBits, BitVec.toNat_cast, BitVec.toNat_append]
+      rw [← Nat.shiftLeft_add_eq_or_of_lt (toBits (Ty.vec k f64) lo).isLt, Nat.shiftLeft_eq]
+      exact congrArg
+        (fun p => (toBits (Ty.vec k f64) hi).toNat * 2 ^ p + (toBits (Ty.vec k f64) lo).toNat) hszk
+    rw [toBytes_bv_toInt_eq_toNat_fc, hbv, hb, toBytes_append_nat_fc n n]
+    have hpow256 : 256 ^ n = 2 ^ (8 * n) := by
+      rw [show (256 : Nat) = 2 ^ 8 from rfl, ← Nat.pow_mul]
+    have hlo_lt : (toBits (Ty.vec k f64) lo).toNat < 2 ^ (8 * n) := by
+      rw [← hszk]; exact (toBits _ _).isLt
+    have hdiv : ((toBits (Ty.vec k f64) hi).toNat * 2 ^ (8 * n) +
+        (toBits (Ty.vec k f64) lo).toNat) / 256 ^ n = (toBits (Ty.vec k f64) hi).toNat := by
+      rw [hpow256, Nat.mul_comm _ (2 ^ (8 * n)), Nat.mul_add_div (Nat.two_pow_pos _),
+        Nat.div_eq_of_lt hlo_lt, Nat.add_zero]
+    have hmod : (((toBits (Ty.vec k f64) hi).toNat * 2 ^ (8 * n) +
+        (toBits (Ty.vec k f64) lo).toNat : Nat) : Int) % (2 : Int) ^ (8 * n) =
+        ((toBits (Ty.vec k f64) lo).toNat : Int) % (2 : Int) ^ (8 * n) := by
+      push_cast
+      rw [Int.add_comm, Int.add_mul_emod_self_right]
+    rw [hdiv, ← Int.toBytes_emod n (((_ : Nat) : Int))]
+    dsimp only [Int.take]
+    rw [hmod]
+    change Int.toBytes n (Int.take ((toBits (Ty.vec k f64) lo).toNat : Int) (8 * n)) ++ _ = _
+    rw [Int.toBytes_emod]
+    have ihLo := toBytes_vecF64_eq_bytesOf k lo
+    have ihHi := toBytes_vecF64_eq_bytesOf k hi
+    have htoNat : ∀ v : Val (Ty.vec k f64),
+        Int.toBytes n ((toBits (Ty.vec k f64) v).toNat : Int) =
+          Int.toBytes n ((toBits (Ty.vec k f64) v).setWidth (8 * n)).toInt := fun v => by
+      rw [toBytes_bv_toInt_eq_toNat_fc, BitVec.toNat_setWidth,
+        Nat.mod_eq_of_lt (by rw [← hszk]; exact (toBits _ _).isLt)]
+    rw [htoNat lo, htoNat hi, ihLo, ihHi, vecF64ToList, bytesOf_i64_append]
+
+private theorem array64_eq_bytesOf_i64 {a : BitVec 64} {ys : List (BitVec 64)}
+    (hfit : 8 * ys.length ≤ 2 ^ 64) :
+    array64 a ys = Eq ((bytesOf (t := i64) ys).At a) := by
+  funext m
+  rw [array64_eq_array]
+  exact propext ⟨fun hm => (array_eq_bytesOf (t := i64) a ys hfit hm).symm,
+    fun hm => hm ▸ array_bytes (t := i64) a ys hfit⟩
+
+theorem loadVal_vecF64_of_array64 {k : Nat} {m : Mem 64} {a : BitVec 64}
+    {ys : List (BitVec 64)} {R : Mem 64 → Prop}
+    (h : (array64 a ys ⋆ R) m) (hlen : ys.length = 2 ^ k) (hw : 8 * 2 ^ k ≤ 2 ^ 64) :
+    loadVal m (Ty.vec k f64) a = some (vecF64OfList k ys) := by
+  have hfit : 8 * ys.length ≤ 2 ^ 64 := by omega
+  rw [array64_eq_bytesOf_i64 hfit] at h
+  have hv := toBytes_vecF64_eq_bytesOf k (vecF64OfList k ys)
+  rw [vecF64ToList_ofList k ys hlen] at hv
+  rw [← hv] at h
+  have hbw : (Ty.vec k f64).bytes ≤ 2 ^ 64 := by rw [vecF64_bytes]; exact hw
+  have hload := Mem.loadInt_sep _ a (Ty.vec k f64).bytes R m h (Int.toBytes_length _ _) hbw
+  have hsz : (Ty.vec k f64).size = 8 * (Ty.vec k f64).bytes := by
+    rw [vecF64_size, vecF64_bytes]; omega
+  cases k with
+  | zero =>
+    unfold loadVal
+    rw [hload]
+    dsimp only [Option.bind, Ty.vec, ofBits, toBits]
+    congr 1
+    exact BitVec.ofInt_ofBytes_toBytes 64 8 rfl _
+  | succ k' =>
+    unfold loadVal
+    rw [hload]
+    dsimp only [Option.bind, Ty.vec]
+    congr 1
+    have hcast : BitVec.ofInt ((Ty.vec k' f64).size + (Ty.vec k' f64).size)
+        (Int.ofBytes (Int.toBytes (Ty.vec (k' + 1) f64).bytes
+          ((toBits (Ty.vec (k' + 1) f64) (vecF64OfList (k' + 1) ys)).setWidth
+            (8 * (Ty.vec (k' + 1) f64).bytes)).toInt)) =
+        toBits (Ty.vec (k' + 1) f64) (vecF64OfList (k' + 1) ys) := by
+      have h1 := BitVec.ofInt_ofBytes_toBytes (8 * (Ty.vec (k' + 1) f64).bytes)
+        (Ty.vec (k' + 1) f64).bytes rfl
+        ((toBits (Ty.vec (k' + 1) f64) (vecF64OfList (k' + 1) ys)).setWidth
+          (8 * (Ty.vec (k' + 1) f64).bytes))
+      apply BitVec.eq_of_toNat_eq
+      have h2 := congrArg BitVec.toNat h1
+      simp only [BitVec.toNat_ofInt, BitVec.toNat_setWidth] at h2 ⊢
+      have hsz' : (Ty.vec k' f64).size + (Ty.vec k' f64).size = 8 * (Ty.vec (k' + 1) f64).bytes :=
+        hsz
+      have h3 : (Int.ofBytes (Int.toBytes (Ty.vec (k' + 1) f64).bytes
+          ((toBits (Ty.vec (k' + 1) f64) (vecF64OfList (k' + 1) ys)).setWidth
+            (8 * (Ty.vec (k' + 1) f64).bytes)).toInt) %
+          ((2 ^ ((Ty.vec k' f64).size + (Ty.vec k' f64).size) : Nat) : Int)).toNat =
+          (Int.ofBytes (Int.toBytes (Ty.vec (k' + 1) f64).bytes
+            ((toBits (Ty.vec (k' + 1) f64) (vecF64OfList (k' + 1) ys)).setWidth
+              (8 * (Ty.vec (k' + 1) f64).bytes)).toInt) %
+            ((2 ^ (8 * (Ty.vec (k' + 1) f64).bytes) : Nat) : Int)).toNat := by rw [hsz']
+      rw [h3, h2, Nat.mod_eq_of_lt (by rw [← hsz]; exact (toBits _ _).isLt)]
+    rw [hcast, ofBits_toBits]
+
+theorem storeOk_vecF64_of_array64 {k : Nat} {m : Mem 64} {a : BitVec 64}
+    {ys : List (BitVec 64)} {R : Mem 64 → Prop}
+    (h : (array64 a ys ⋆ R) m) (hlen : ys.length = 2 ^ k) (hw : 8 * 2 ^ k ≤ 2 ^ 64) :
+    storeOk m (Ty.vec k f64) a := by
+  have hfit : 8 * ys.length ≤ 2 ^ 64 := by omega
+  rw [array64_eq_bytesOf_i64 hfit] at h
+  have hlenB : (bytesOf (t := i64) ys).length = (Ty.vec k f64).bytes := by
+    rw [bytesOf_length, vecF64_bytes, hlen]; rfl
+  have hbw : (Ty.vec k f64).bytes ≤ 2 ^ 64 := by rw [vecF64_bytes]; exact hw
+  exact ⟨_, Mem.loadInt_sep _ a (Ty.vec k f64).bytes R m h hlenB hbw⟩
+
+theorem storeMem_vecF64_array64 {k : Nat} {m : Mem 64} {a : BitVec 64}
+    {ys : List (BitVec 64)} {R : Mem 64 → Prop}
+    (h : (array64 a ys ⋆ R) m) (hlen : ys.length = 2 ^ k) (hw : 8 * 2 ^ k ≤ 2 ^ 64)
+    (v : Val (Ty.vec k f64)) :
+    (array64 a (vecF64ToList k v) ⋆ R) (storeMem m (Ty.vec k f64) a v) := by
+  have hfit : 8 * ys.length ≤ 2 ^ 64 := by omega
+  have hfitV : 8 * (vecF64ToList k v).length ≤ 2 ^ 64 := by
+    rw [vecF64ToList_length]; exact hw
+  rw [array64_eq_bytesOf_i64 hfit] at h
+  rw [array64_eq_bytesOf_i64 hfitV, ← toBytes_vecF64_eq_bytesOf k v]
+  have hlenB : (bytesOf (t := i64) ys).length = (Ty.vec k f64).bytes := by
+    rw [bytesOf_length, vecF64_bytes, hlen]; rfl
+  exact Mem.storeInt_sep a (Ty.vec k f64).bytes _ R m ⟨h, hlenB⟩ _
+
+theorem head_wp_load_vecF64 {d : Nat} {a : Arg Val i64} {addr : BitVec 64}
+    {ys : List (BitVec 64)} {R : Mem 64 → Prop} {k : Val (Ty.vec d f64) → Expr Val Cont rs}
+    (ha : a.val = addr) (hm : (array64 addr ys ⋆ R) m) (hlen : ys.length = 2 ^ d)
+    (hw : 8 * 2 ^ d ≤ 2 ^ 64) (hk : W (k (vecF64OfList d ys))) :
+    W (.load (Ty.vec d f64) a k) :=
+  ⟨vecF64OfList d ys, ha ▸ loadVal_vecF64_of_array64 hm hlen hw, hk⟩
+
+theorem head_wp_store_vecF64 {d : Nat} {v : Arg Val (Ty.vec d f64)} {a : Arg Val i64}
+    {val : Val (Ty.vec d f64)} {addr : BitVec 64} {ys : List (BitVec 64)} {R : Mem 64 → Prop}
+    {k : Expr Val Cont rs}
+    (hv : v.val = val) (ha : a.val = addr) (hm : (array64 addr ys ⋆ R) m)
+    (hlen : ys.length = 2 ^ d) (hw : 8 * 2 ^ d ≤ 2 ^ 64)
+    (hk : ∀ m', (array64 addr (vecF64ToList d val) ⋆ R) m' → wp Γ Q X k m') :
+    W (.store v a k) := by
+  subst hv ha
+  exact ⟨storeOk_vecF64_of_array64 hm hlen hw, hk _ (storeMem_vecF64_array64 hm hlen hw v.val)⟩
+
 /-! ### Memory, control, and terminal head lemmas -/
 
 theorem head_wp_load {t : Ty} {a : Arg Val i64} {addr : BitVec 64} {k : Val t → Expr Val Cont rs}

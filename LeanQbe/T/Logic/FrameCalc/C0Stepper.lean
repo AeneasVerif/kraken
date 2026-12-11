@@ -357,9 +357,107 @@ private def toBytesBv? (bs : Expr) (n : Nat) (w : Expr) : MetaM (Option Expr) :=
   unless ← withNewMCtxDepth (withReducible (isDefEq (xInt.getArg! 0) w)) do return none
   return some (xInt.getArg! 1)
 
+private def array64Footprint (m addr lanes : Expr) :
+    FC.GrindContextM (Expr × Expr × Expr × Expr) := do
+  let (ysTy, RTy) ← FC.withCtx do
+    let ysTy := mkApp (mkConst ``List [0]) (mkApp (mkConst ``BitVec) (mkNatLit 64))
+    let RTy ← mkArrow (← inferType m) (mkSort .zero)
+    pure (ysTy, RTy)
+  let ys ← FC.newUnknown ysTy `ys
+  let R ← FC.newUnknown RTy `R
+  let (gTy, lTy) ← FC.withCtx do
+    let sepE ← mkAppM ``Std.ExtHashMap.sep #[mkApp2 (mkConst ``LeanQbe.T.array64) addr ys, R]
+    pure (mkApp sepE m, ← mkEq (← mkAppM ``List.length #[ys]) lanes)
+  let hlen ← FC.newPure lTy
+  let g ← FC.newUnknown gTy `h_mem (kind := .syntheticOpaque)
+  return (ys, R, g, hlen)
+
+private def stepLoadVecF64 (wpArgs : Array Expr) (t : Expr) (d : Nat) (a k : Expr)
+    (using? : Option Expr) : FC.GrindContextM Expr := do
+  let (Γ, rs, Q, X, m) := (wpArgs[0]!, wpArgs[1]!, wpArgs[2]!, wpArgs[3]!, wpArgs[5]!)
+  let addr ← FC.withCtx (Elab.Tactic.Grind.liftGrindM (argVal a))
+  let (ys, R, g, hlen) ← array64Footprint m addr (mkNatLit (2 ^ d))
+  let (hyp, steps) ← FC.frameTaskGoalWithHyp g.mvarId! using?
+  let (ys, R) ← FC.withCtx do return (← instantiateMVars ys, ← instantiateMVars R)
+  FC.Store.keepOpening { bs := ys, R, hmem := g, hlen, steps, hyp := some hyp }
+  let (hl, v) ← FC.withCtx do
+    let dLit := mkNatLit d
+    let hw ← FC.Head.vecF64BoundProof d
+    let hlen' ← mkExpectedTypeHint hlen
+      (← mkEq (← mkAppM ``List.length #[ys]) (← mkAppM ``HPow.hPow #[mkNatLit 2, dLit]))
+    let hl ← mkAppM ``FC.Head.loadVal_vecF64_of_array64 #[g, hlen', hw]
+    pure (hl, FC.Head.evalVecF64OfList d ys)
+  let cont ← FC.newCont (← FC.withCtx do
+    return mkApp6 (mkConst ``LeanQbe.T.wp) Γ rs Q X (mkApp k v).headBeta m)
+  FC.withCtx do
+    let lhs ← mkAppM ``LeanQbe.T.loadVal #[m, t, ← mkAppM ``LeanQbe.T.Arg.val #[a]]
+    let hl' ← mkExpectedTypeHint hl (← mkEq lhs (← mkAppM ``Option.some #[v]))
+    return mkAppN (mkConst ``wp_load_of) #[rs, Γ, Q, X, t, a, k, m, v, hl', cont]
+
+private def stepStoreVecF64 (wpArgs : Array Expr) (t : Expr) (d : Nat) (v a k : Expr)
+    (using? : Option Expr) : FC.GrindContextM Expr := do
+  let (Γ, rs, Q, X, m) := (wpArgs[0]!, wpArgs[1]!, wpArgs[2]!, wpArgs[3]!, wpArgs[5]!)
+  let (addr, val) ← FC.withCtx do
+    pure (← Elab.Tactic.Grind.liftGrindM (argVal a), ← Elab.Tactic.Grind.liftGrindM (argVal v))
+  let lanes := mkNatLit (2 ^ d)
+  FC.ensureHeapFacts m
+  let hyps ← FC.spatialHyps m
+  let tryHyps (cands : Array FC.SpatialHyp) : FC.GrindContextM (Array FC.Store.Framed) := do
+    let mut framed : Array FC.Store.Framed := #[]
+    for hyp in cands do
+      let fvar := Expr.fvar hyp.fvarId
+      if let some u := using? then unless hyp.pf == u || fvar == u do continue
+      match ← FC.choice do
+        let (ys, R, g, hlen) ← array64Footprint m addr lanes
+        let steps ← FC.frameTaskGoal g.mvarId! (some fvar)
+        let (ys, R) ← FC.withCtx do return (← instantiateMVars ys, ← instantiateMVars R)
+        return ({ bs := ys, R, hmem := g, hlen, steps, hyp := some fvar } : FC.Store.Framed) with
+      | .ok x => framed := framed.push x
+      | .error _ => pure ()
+    return framed
+  let framed ← if using?.isSome then tryHyps hyps else do
+    let f1 ← tryHyps (hyps.filter (!·.isContains))
+    if !f1.isEmpty then pure f1 else tryHyps (hyps.filter (·.isContains))
+  let some f0 := framed[0]? |
+    throwError "fstep: no array64 hypothesis frames vector store at {addr}"
+  let dLit := mkNatLit d
+  let (hok, newMem) ← FC.withCtx do
+    let hw ← FC.Head.vecF64BoundProof d
+    let hlen' ← mkExpectedTypeHint f0.hlen
+      (← mkEq (← mkAppM ``List.length #[f0.bs]) (← mkAppM ``HPow.hPow #[mkNatLit 2, dLit]))
+    let hok ← mkAppM ``FC.Head.storeOk_vecF64_of_array64 #[f0.hmem, hlen', hw]
+    pure (hok, ← mkAppM ``LeanQbe.T.storeMem #[m, t, addr, val])
+  let m' ← FC.addLet (← MonadQuotation.addMacroScope `m') (← FC.withCtx (inferType m)) newMem
+  let (lenProp, hLenVal) ← FC.withCtx do
+    let xsV := mkApp2 (mkConst ``FC.Head.vecF64ToList) dLit val
+    let prop ← mkEq (← mkAppM ``List.length #[xsV]) lanes
+    let pf ← mkExpectedTypeHint (← mkAppM ``FC.Head.vecF64ToList_length #[dLit, val]) prop
+    pure (prop, pf)
+  FC.addFact lenProp hLenVal
+  for f in framed do
+    let hst ← FC.withCtx do
+      let hw ← FC.Head.vecF64BoundProof d
+      let hlen' ← mkExpectedTypeHint f.hlen
+        (← mkEq (← mkAppM ``List.length #[f.bs]) (← mkAppM ``HPow.hPow #[mkNatLit 2, dLit]))
+      mkAppM ``FC.Head.storeMem_vecF64_array64 #[f.hmem, hlen', hw, val]
+    let hrep ← FC.repackIn f.steps hst
+    let hrep ← FC.withCtx do
+      let ty ← instantiateMVars (← inferType hrep)
+      if ty.appArg! == m' then pure hrep else mkExpectedTypeHint hrep (mkApp ty.appFn! m')
+    let h ← FC.atomizeHyp hrep
+    let hTy ← FC.withCtx do return (← instantiateMVars (← inferType h)).headBeta
+    discard <| FC.addHave `hm hTy h
+  let cont ← FC.newCont (mkApp6 (mkConst ``LeanQbe.T.wp) Γ rs Q X k m')
+  FC.withCtx do
+    let hok' ← mkExpectedTypeHint hok
+      (← mkAppM ``LeanQbe.T.storeOk #[m, t, ← mkAppM ``LeanQbe.T.Arg.val #[a]])
+    return mkAppN (mkConst ``wp_store_of) #[rs, Γ, Q, X, t, v, a, k, m, hok', cont]
+
 /-- One load step in the session; returns the root's proof skeleton. -/
 def stepLoad (wpArgs : Array Expr) (t a k : Expr) (using? : Option Expr) :
     FC.GrindContextM Expr := do
+  if let some d ← FC.withCtx (FC.Head.tyVecF64Depth? t) then
+    if d > 0 then return ← stepLoadVecF64 wpArgs t d a k using?
   let (Γ, rs, Q, X, m) := (wpArgs[0]!, wpArgs[1]!, wpArgs[2]!, wpArgs[3]!, wpArgs[5]!)
   let (addr, n, w, canonT, isFloat) ← FC.withCtx do
     let t' ← whnfR t
@@ -448,6 +546,8 @@ def stepLoad (wpArgs : Array Expr) (t a k : Expr) (using? : Option Expr) :
 integer is `v.toInt`; other types keep `storeMem`. -/
 def stepStore (wpArgs : Array Expr) (t v a k : Expr) (using? : Option Expr) :
     FC.GrindContextM Expr := do
+  if let some d ← FC.withCtx (FC.Head.tyVecF64Depth? t) then
+    if d > 0 then return ← stepStoreVecF64 wpArgs t d v a k using?
   let (Γ, rs, Q, X, m) := (wpArgs[0]!, wpArgs[1]!, wpArgs[2]!, wpArgs[3]!, wpArgs[5]!)
   let (addr, val, n, bvStoreInfo?) ← FC.withCtx do
     let t' ← whnfR t
