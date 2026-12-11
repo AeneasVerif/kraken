@@ -296,8 +296,8 @@ class TestSundanceDevRezKit(unittest.TestCase):
             capture_output=True, text=True, check=True,
         )
         plan_leg = json.loads(proc_leg.stdout)
-        self.assertEqual(plan_leg["checker"], "legacy")
-        self.assertEqual(plan_leg["checker_entry"], "sundance_check_bytes")
+        self.assertEqual(plan_leg["checker"], "checkcore")
+        self.assertEqual(plan_leg["checker_entry"], "cpc_check_sundance_core_bytes")
 
         with tempfile.TemporaryDirectory() as td:
             out_dir = pathlib.Path(td)
@@ -813,10 +813,17 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
         lean_cc = rmb._build_prod_emitter_lean_source("x86_64", checker="checkcore")
         self.assertIn("checkCoreExtMod", lean_cc)
         self.assertIn("cpc_check_sundance_core_bytes", lean_cc)
+        self.assertIn("| .call f bs args k hint => .call (m f) bs args (mapTFlatSyms m k) hint", lean_cc)
+        self.assertIn("| .roAddr sym k =>", lean_cc)
+        self.assertIn("| .callTable tbl bs idx args k =>", lean_cc)
+        self.assertIn("| .stackalloc sz al ts body k =>", lean_cc)
         self.assertNotIn("sundanceCheckNewFns", lean_cc)
         self.assertNotIn("Sundance.Check.Full", lean_cc)
         lean_leg = rmb._build_prod_emitter_lean_source("x86_64", checker="legacy")
-        self.assertIn("sundanceCheckModule.fns", lean_leg)
+        self.assertEqual(lean_leg, lean_cc)
+        fi_leg = rmb._build_chk_fi_lean_source("legacy")
+        self.assertEqual(fi_leg, rmb.SUN_CHK_FI_LEAN_SRC)
+        self.assertNotIn("Sundance.Proofs.CheckCert", fi_leg)
         self.assertNotIn("sundance_check_bytes", rmb.SUNDANCE_SOLVER_BENCH_CLI_C)
         self.assertIn("cpc_check_sundance_core_bytes", rmb.SUNDANCE_SOLVER_BENCH_CLI_C)
         self.assertIn("SUNDANCE_CHECK_ENTRY", rmb.SUNDANCE_CHECK_BENCH_CLI_C)
@@ -833,17 +840,16 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
                 self.assertIn("abiPol", src)
                 self.assertIn("abiMod", src)
                 self.assertIn("InlinePolicy.generic with", src)
+                self.assertIn("| .call f args k hint => .call f args (fun xs => lowerPopcnt64Expr (k xs)) hint", src)
                 self.assertIn("fn.size > 4000", src)
                 self.assertIn("sundance__build_bv_op", src)
                 self.assertNotIn("none => 20", src)
                 self.assertNotIn("fn.size > 1500", src)
+                self.assertNotIn("Sundance.Check.Full", src)
                 for sym in stg_sun._SOL_KEEP_OUT_OF_LINE:
                     self.assertIn(f'"{sym}"', src)
-                if checker == "checkcore":
-                    for sym in stg_sun._CHK_KEEP_OUT_OF_LINE:
-                        self.assertIn(f'"{sym}"', src)
-                else:
-                    self.assertIn("sundanceCheckModule.optInlinePolicy InlinePolicy.generic", src)
+                for sym in stg_sun._CHK_KEEP_OUT_OF_LINE:
+                    self.assertIn(f'"{sym}"', src)
 
     def test_theory_bitmask_parity_against_header_lean(self) -> None:
         """Verify exact THEORY_* and UNSUP_* bitmask parity against Header.lean."""
