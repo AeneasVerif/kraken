@@ -27,7 +27,7 @@ theorem loadAvx_unaligned_sep (s : MachineData) (addr : BitVec 64) (w : AvxWidth
     (ret : w.type → MachineData → Effects) (bs : List UInt8) (R : DataMem → Prop)
     (h_mem : s.dmem =⋆ Eq (bs.At addr) ⋆ R) (h_len : bs.length = w.bytes) :
     MachineData.loadAvx s addr w ret (checkAlign := false) =
-      require_access require_read_access addr (UInt64.ofNat w.bytes)
+      Kraken.require_access Kraken.Effects.require_read_access addr (UInt64.ofNat w.bytes)
         (fun _ => ret (.ofInt w.bits (Int.ofBytes bs)) s) := by
   have hbw : w.bytes ≤ 2 ^ 64 := by cases w <;> decide
   simp only [MachineData.loadAvx, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
@@ -38,7 +38,7 @@ theorem storeAvx_unaligned_sep (s : MachineData) (addr : BitVec 64) (w : AvxWidt
     (v : w.type) (ret : MachineData → Effects) (bs : List UInt8) (R : DataMem → Prop)
     (h_mem : s.dmem =⋆ Eq (bs.At addr) ⋆ R) (h_len : bs.length = w.bytes) :
     MachineData.storeAvx s addr v ret (checkAlign := false) =
-      require_access require_write_access addr (UInt64.ofNat w.bytes)
+      Kraken.require_access Kraken.Effects.require_write_access addr (UInt64.ofNat w.bytes)
         (fun _ => ret { s with dmem := Mem.storeInt s.dmem addr w.bytes v.toInt }) := by
   have hbw : w.bytes ≤ 2 ^ 64 := by cases w <;> decide
   simp only [MachineData.storeAvx, Bool.false_and, Bool.false_eq_true, ↓reduceIte,

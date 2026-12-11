@@ -629,6 +629,19 @@ private def codecRoundtripOk (xs : Array StdKernelEntry) : Bool :=
 -- 5a. Flat LE `.p64` codec roundtrip across 2/3/4-stream `MemSoaDesc` variants (`subop = 10`)
 #guard codecRoundtripOk sampleSoaStdEntries
 
+-- Negative `.p64` codec check: reject malformed `s2? = none ∧ s3? = some _` flags (`subop = 10`)
+#guard
+  let badEntry : StdKernelEntry := match sampleSoaStdEntries[2]! with
+    | ⟨fnIdx, .memSoa d⟩ => ⟨fnIdx, .memSoa { d with s2? := none }⟩
+    | e => e
+  let ba4 := packStdKernelFlat sampleSoaStdEntries[2]!
+  let badFlByte := ba4.set! 5 (ba4[5]! &&& (0xff ^^^ 32))
+  let ba2 := packStdKernelFlat sampleSoaStdEntries[0]!
+  let badSet64 := ba2.set! 5 (ba2[5]! ||| 64)
+  (decodeStdKernelEntry (packStdKernelFlat badEntry) 0).isNone &&
+  (decodeStdKernelEntry badFlByte 0).isNone &&
+  (decodeStdKernelEntry badSet64 0).isNone
+
 private def u32BytesLE (w : UInt32) : List UInt8 :=
   [ w.toUInt8, (w >>> 8).toUInt8, (w >>> 16).toUInt8, (w >>> 24).toUInt8 ]
 

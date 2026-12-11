@@ -104,7 +104,7 @@ adds `ticks` directly to `h->search_ticks` when `ticksBranch = false`. -/
         outerCmp64 CmpOp.ne (Arg.var p0) (Arg.imm 0) fun c =>
         Expr.jnz (Arg.var c)
           (@Expr.call Val Cont [i64] "kissat_add_ticks" [i64, i64] []
-            (Arg.var hp, Arg.var ticks, ()) fun _ => Expr.jump j.1 ())
+            (Arg.var hp, Arg.var ticks, ()) (fun _ => Expr.jump j.1 ()) .auto)
           (outerLd i64 hp 600 fun st =>
            outerBin OpCode.add (Arg.var st) (Arg.var ticks) fun st' =>
            outerSt i64 hp 600 (Arg.var st') (Expr.jump j.1 ())))
@@ -152,7 +152,7 @@ decrement before returning on conflict inside `kissat_search_propagate`. -/
        outerCmp64 CmpOp.eq (Arg.var p0) (Arg.imm 0#64) fun hp0 =>
        Expr.jnz (Arg.var hp0)
          (@Expr.call Val Cont [i64] "kissat_ext_get64" [i64, i64] [i64]
-           (Arg.var hp, Arg.imm 56#64, ()) fun rrem =>
+           (Arg.var hp, Arg.imm 56#64, ()) (fun rrem =>
            Expr.group (sig := [[]])
              (fun _ => Blocks.cons (fun _ => Expr.jump jExt.1 ()) Blocks.nil)
              fun jSet =>
@@ -160,8 +160,9 @@ decrement before returning on conflict inside `kissat_search_propagate`. -/
              Expr.jnz (Arg.var hpos)
                (outerBin OpCode.sub (Arg.var rrem.1) (Arg.imm 1#64) fun rrem1 =>
                 @Expr.call Val Cont [i64] "kissat_ext_set64" [i64, i64, i64] []
-                  (Arg.var hp, Arg.imm 56#64, Arg.var rrem1, ()) fun _ => Expr.jump jSet.1 ())
-               (Expr.jump jSet.1 ()))
+                  (Arg.var hp, Arg.imm 56#64, Arg.var rrem1, ())
+                  (fun _ => Expr.jump jSet.1 ()) .auto)
+               (Expr.jump jSet.1 ())) .auto)
          (Expr.jump jExt.1 ()))
       (Expr.jump jExt.1 ())
 
@@ -171,7 +172,7 @@ decrement before returning on conflict inside `kissat_search_propagate`. -/
     (ignoreArg : Arg Val i64)
     (hp prop0 tend0 wstk vals wvec ar lvl rsns trl tpos fl ph del dlim clvl : BitVec 64)
     (clvl32 : BitVec 32) (recPh : Bool) : Expr Val Cont [i64] :=
-  @Expr.call Val Cont [i64] "kissat_get_watermark4" [i64] [i64] (Arg.var hp, ()) fun wm =>
+  @Expr.call Val Cont [i64] "kissat_get_watermark4" [i64] [i64] (Arg.var hp, ()) (fun wm =>
   outerBin OpCode.and (Arg.var wm.1) (Arg.imm 2) fun wm2 =>
   outerCmp64 CmpOp.ne (Arg.var wm2) (Arg.imm 0) fun bigbig =>
   outerLd i64 hp 168 fun fuel0 =>
@@ -271,7 +272,7 @@ decrement before returning on conflict inside `kissat_search_propagate`. -/
                 else Expr.ret (Arg.imm 0, ()))))
         Blocks.nil)
     (fun j0 => Expr.jump j0.1 (Arg.var prop0, Arg.var tend0, Arg.var wstk, Arg.var fuel0,
-      Arg.var unass0, Arg.var unfl0, Arg.imm 0, ()))
+      Arg.var unass0, Arg.var unfl0, Arg.imm 0, ()))) .auto
 
 /-- Parameterized C0 AST for the core outer propagation loop (from field loads through `J0`),
 matching `kissat_search_propagate`, `kissat_propagate_ignore_hot`, `kissat_propagate_ignore`,

@@ -4,6 +4,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import LeanQbe.T.Examples.Crypto.Sha256.Spec
+meta import LeanQbe.T.Examples.Crypto.Sha256.Spec
+
 /-!
 # Pure Mathematical Specification: FIPS 180-4 SHA-256, RFC 2104 HMAC-SHA256, & RFC 5869 HKDF
 
@@ -21,40 +24,27 @@ streaming equivalence theorems, and official RFC 4231 / RFC 5869 test vectors:
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace LeanQbe.T.Examples.Crypto.HmacHkdf
 
-/-! ## 1. 32-Bit Words, Chaining State, & Endian Byte Marshaling -/
+@[expose] public section
 
-/-- 32-bit SHA-256 word. -/
-abbrev Word := BitVec 32
+export LeanQbe.T.Examples.Crypto.Sha256 (
+  Word State State.mk State.h0 State.h1 State.h2 State.h3 State.h4 State.h5 State.h6 State.h7
+  State.toWords State.ofWords State.add
+  wordToBEBytes wordToLEBytes beBytesToWord leBytesToWord bswap32
+  beBytesToWords leBytesToWords State.toBEBytes State.toLEBytes State.ofLEBytes
+  bswap32_le_eq_be beBytesToWords_eq_map_bswap32 leBytesToWords_length beBytesToWords_length
+  State.toLEBytes_length State.toBEBytes_length
+  H0 KList K KList_length
+  Ch Maj Sigma0 Sigma1 sigma0 sigma1 Ch_eq_opt Maj_eq_opt
+  schedStep msgWord expandRev msgSchedule expandRev_length msgSchedule_length
+  msgSchedule_getD_eq_msgWord
+  round roundsRange roundsList roundsList_eq_roundsRange roundsRange_add
+  compress compress_eq_roundsRange compressBytes
+  u64ToBEBytes padMessage chunkBlocks sha256 sha256Digest
+)
 
-/-- 8-word (256-bit) SHA-256 chaining / working state `(h0 .. h7)`. -/
-structure State where
-  h0 : Word
-  h1 : Word
-  h2 : Word
-  h3 : Word
-  h4 : Word
-  h5 : Word
-  h6 : Word
-  h7 : Word
-  deriving DecidableEq, Repr
-
-/-- Project the 8 state words `[h0, ..., h7]`. -/
-def State.toWords (s : State) : List Word :=
-  [s.h0, s.h1, s.h2, s.h3, s.h4, s.h5, s.h6, s.h7]
-
-/-- Reconstruct `State` from an 8-word list (zero-defaulted). -/
-def State.ofWords (ws : List Word) : State :=
-  ⟨ws.getD 0 0#32, ws.getD 1 0#32, ws.getD 2 0#32, ws.getD 3 0#32,
-   ws.getD 4 0#32, ws.getD 5 0#32, ws.getD 6 0#32, ws.getD 7 0#32⟩
-
-/-- Component-wise modulo-`2^32` state addition (`H^{(i-1)} + (a..h)`). -/
-def State.add (a b : State) : State :=
-  ⟨a.h0 + b.h0, a.h1 + b.h1, a.h2 + b.h2, a.h3 + b.h3,
-   a.h4 + b.h4, a.h5 + b.h5, a.h6 + b.h6, a.h7 + b.h7⟩
+/-! ## 1. Constants, Endian Byte Lemmas, & Streaming SHA-256 Decomposition -/
 
 /-- SHA-256 block size in bytes (`B = 64`). -/
 def sha256BlockBytes : Nat := 64
@@ -67,88 +57,6 @@ def hkdfMaxOkmBytes : Nat := 255 * 32
 
 /-- Upper bound on single-call byte slice lengths (`2^60` B, guaranteeing `8 * total < 2^64`). -/
 def maxMsgBytes : Nat := 2 ^ 60
-
-/-- Big-endian 4-byte encoding of a 32-bit word (FIPS 180-4 §3.1). -/
-def wordToBEBytes (w : Word) : List UInt8 :=
-  [ UInt8.ofNat ((w.toNat / 16777216) % 256)
-  , UInt8.ofNat ((w.toNat / 65536) % 256)
-  , UInt8.ofNat ((w.toNat / 256) % 256)
-  , UInt8.ofNat (w.toNat % 256) ]
-
-/-- Little-endian 4-byte encoding of a 32-bit word (host `uint32_t` layout). -/
-def wordToLEBytes (w : Word) : List UInt8 :=
-  [ UInt8.ofNat (w.toNat % 256)
-  , UInt8.ofNat ((w.toNat / 256) % 256)
-  , UInt8.ofNat ((w.toNat / 65536) % 256)
-  , UInt8.ofNat ((w.toNat / 16777216) % 256) ]
-
-/-- Decode 4 big-endian bytes into a 32-bit word. -/
-def beBytesToWord (b0 b1 b2 b3 : UInt8) : Word :=
-  BitVec.ofNat 32 (b0.toNat * 16777216 + b1.toNat * 65536 + b2.toNat * 256 + b3.toNat)
-
-/-- Decode 4 little-endian bytes into a 32-bit word. -/
-def leBytesToWord (b0 b1 b2 b3 : UInt8) : Word :=
-  BitVec.ofNat 32 (b0.toNat + b1.toNat * 256 + b2.toNat * 65536 + b3.toNat * 16777216)
-
-/-- Pure 32-bit byte-swap reversing the 4 octets of `w`. -/
-def bswap32 (w : Word) : Word :=
-  beBytesToWord
-    (UInt8.ofNat (w.toNat % 256))
-    (UInt8.ofNat ((w.toNat / 256) % 256))
-    (UInt8.ofNat ((w.toNat / 65536) % 256))
-    (UInt8.ofNat ((w.toNat / 16777216) % 256))
-
-/-- Decode a byte list into big-endian 32-bit words. -/
-def beBytesToWords : List UInt8 → List Word
-  | b0 :: b1 :: b2 :: b3 :: rest => beBytesToWord b0 b1 b2 b3 :: beBytesToWords rest
-  | _ => []
-
-/-- Decode a byte list into little-endian 32-bit words. -/
-def leBytesToWords : List UInt8 → List Word
-  | b0 :: b1 :: b2 :: b3 :: rest => leBytesToWord b0 b1 b2 b3 :: leBytesToWords rest
-  | _ => []
-
-/-- Encode `State` as 32 big-endian bytes (FIPS 180-4 digest). -/
-def State.toBEBytes (s : State) : List UInt8 :=
-  s.toWords.flatMap wordToBEBytes
-
-/-- Encode `State` as 32 little-endian bytes (`uint32_t[8]`). -/
-def State.toLEBytes (s : State) : List UInt8 :=
-  s.toWords.flatMap wordToLEBytes
-
-/-- Decode 32 little-endian bytes into `State`. -/
-def State.ofLEBytes (bs : List UInt8) : State :=
-  State.ofWords (leBytesToWords bs)
-
-theorem bswap32_le_eq_be (b0 b1 b2 b3 : UInt8) :
-    bswap32 (leBytesToWord b0 b1 b2 b3) = beBytesToWord b0 b1 b2 b3 := by
-  have h0 : b0.toNat < 256 := b0.toBitVec.isLt
-  have h1 : b1.toNat < 256 := b1.toBitVec.isLt
-  have h2 : b2.toNat < 256 := b2.toBitVec.isLt
-  have h3 : b3.toNat < 256 := b3.toBitVec.isLt
-  let n := b0.toNat + b1.toNat * 256 + b2.toNat * 65536 + b3.toNat * 16777216
-  have hlt1 : n < 2 ^ 32 := by omega
-  have hlt2 : b0.toNat * 16777216 + b1.toNat * 65536 + b2.toNat * 256 + b3.toNat < 2 ^ 32 := by
-    omega
-  have d1 : n / 256 = b1.toNat + b2.toNat * 256 + b3.toNat * 65536 := by omega
-  have d2 : n / 65536 = b2.toNat + b3.toNat * 256 := by omega
-  have d3 : n / 16777216 = b3.toNat := by omega
-  apply BitVec.eq_of_toNat_eq
-  simp only [bswap32, leBytesToWord, beBytesToWord, BitVec.toNat_ofNat]
-  change ((UInt8.ofNat (n % 2 ^ 32 % 256)).toNat * 16777216 +
-      (UInt8.ofNat (n % 2 ^ 32 / 256 % 256)).toNat * 65536 +
-      (UInt8.ofNat (n % 2 ^ 32 / 65536 % 256)).toNat * 256 +
-      (UInt8.ofNat (n % 2 ^ 32 / 16777216 % 256)).toNat) % 2 ^ 32 = _
-  rw [Nat.mod_eq_of_lt hlt1,
-      show n % 256 = b0.toNat by omega,
-      show n / 256 % 256 = b1.toNat by rw [d1]; omega,
-      show n / 65536 % 256 = b2.toNat by rw [d2]; omega,
-      show n / 16777216 % 256 = b3.toNat by rw [d3]; omega,
-      show (UInt8.ofNat b0.toNat).toNat = b0.toNat from Nat.mod_eq_of_lt h0,
-      show (UInt8.ofNat b1.toNat).toNat = b1.toNat from Nat.mod_eq_of_lt h1,
-      show (UInt8.ofNat b2.toNat).toNat = b2.toNat from Nat.mod_eq_of_lt h2,
-      show (UInt8.ofNat b3.toNat).toNat = b3.toNat from Nat.mod_eq_of_lt h3,
-      Nat.mod_eq_of_lt hlt2]
 
 theorem wordToLEBytes_bswap32 (w : Word) :
     wordToLEBytes (bswap32 w) = wordToBEBytes w := by
@@ -188,277 +96,9 @@ theorem state_map_bswap32_toLEBytes (s : State) :
   simp only [State.toBEBytes, State.toWords, List.map_cons, List.map_nil, List.flatMap_cons,
     List.flatMap_nil, wordToLEBytes_bswap32]
 
-theorem beBytesToWords_eq_map_bswap32 (bs : List UInt8) :
-    beBytesToWords bs = (leBytesToWords bs).map bswap32 := by
-  match bs with
-  | b0 :: b1 :: b2 :: b3 :: rest =>
-    simp only [beBytesToWords, leBytesToWords, List.map_cons, bswap32_le_eq_be]
-    exact congrArg _ (beBytesToWords_eq_map_bswap32 rest)
-  | [] | [_] | [_, _] | [_, _, _] => rfl
-
-theorem leBytesToWords_length {bs : List UInt8} {k : Nat} (h : bs.length = 4 * k) :
-    (leBytesToWords bs).length = k := by
-  induction k generalizing bs with
-  | zero => cases bs with | nil => rfl | cons _ _ => simp at h
-  | succ m ih =>
-    rcases bs with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, rest⟩⟩⟩⟩ <;> simp at h
-    · omega
-    · omega
-    · omega
-    · exact congrArg Nat.succ (ih (by omega))
-
-theorem beBytesToWords_length {bs : List UInt8} {k : Nat} (h : bs.length = 4 * k) :
-    (beBytesToWords bs).length = k := by
-  rw [beBytesToWords_eq_map_bswap32, List.length_map]
-  exact leBytesToWords_length h
-
 theorem State.toWords_length (s : State) : s.toWords.length = 8 := rfl
-theorem State.toLEBytes_length (s : State) : s.toLEBytes.length = 32 := rfl
-theorem State.toBEBytes_length (s : State) : s.toBEBytes.length = 32 := rfl
-
-/-! ## 2. FIPS 180-4 SHA-256 Constants, Round Functions, & Compression -/
-
-/-- FIPS 180-4 §5.3.3 SHA-256 initial hash value `H^(0)`. -/
-def H0 : State :=
-  ⟨0x6a09e667#32, 0xbb67ae85#32, 0x3c6ef372#32, 0xa54ff53a#32,
-   0x510e527f#32, 0x9b05688c#32, 0x1f83d9ab#32, 0x5be0cd19#32⟩
-
-/-- FIPS 180-4 §4.2.2 SHA-256 64 round constants `K_0 .. K_63`. -/
-def KList : List Word :=
-  [ 0x428a2f98#32, 0x71374491#32, 0xb5c0fbcf#32, 0xe9b5dba5#32
-  , 0x3956c25b#32, 0x59f111f1#32, 0x923f82a4#32, 0xab1c5ed5#32
-  , 0xd807aa98#32, 0x12835b01#32, 0x243185be#32, 0x550c7dc3#32
-  , 0x72be5d74#32, 0x80deb1fe#32, 0x9bdc06a7#32, 0xc19bf174#32
-  , 0xe49b69c1#32, 0xefbe4786#32, 0x0fc19dc6#32, 0x240ca1cc#32
-  , 0x2de92c6f#32, 0x4a7484aa#32, 0x5cb0a9dc#32, 0x76f988da#32
-  , 0x983e5152#32, 0xa831c66d#32, 0xb00327c8#32, 0xbf597fc7#32
-  , 0xc6e00bf3#32, 0xd5a79147#32, 0x06ca6351#32, 0x14292967#32
-  , 0x27b70a85#32, 0x2e1b2138#32, 0x4d2c6dfc#32, 0x53380d13#32
-  , 0x650a7354#32, 0x766a0abb#32, 0x81c2c92e#32, 0x92722c85#32
-  , 0xa2bfe8a1#32, 0xa81a664b#32, 0xc24b8b70#32, 0xc76c51a3#32
-  , 0xd192e819#32, 0xd6990624#32, 0xf40e3585#32, 0x106aa070#32
-  , 0x19a4c116#32, 0x1e376c08#32, 0x2748774c#32, 0x34b0bcb5#32
-  , 0x391c0cb3#32, 0x4ed8aa4a#32, 0x5b9cca4f#32, 0x682e6ff3#32
-  , 0x748f82ee#32, 0x78a5636f#32, 0x84c87814#32, 0x8cc70208#32
-  , 0x90befffa#32, 0xa4506ceb#32, 0xbef9a3f7#32, 0xc67178f2#32 ]
-
-/-- `t`-th SHA-256 round constant `K[t]` (`0#32` for `t ≥ 64`). -/
-def K (t : Nat) : Word :=
-  KList.getD t 0#32
-
-theorem KList_length : KList.length = 64 := rfl
-
-/-- FIPS 180-4 §4.1.2 `Ch(x, y, z) = (x ∧ y) ⊕ (¬x ∧ z)`. -/
-def Ch (x y z : Word) : Word :=
-  (x &&& y) ^^^ ((~~~x) &&& z)
-
-/-- FIPS 180-4 §4.1.2 `Maj(x, y, z) = (x ∧ y) ⊕ (x ∧ z) ⊕ (y ∧ z)`. -/
-def Maj (x y z : Word) : Word :=
-  (x &&& y) ^^^ (x &&& z) ^^^ (y &&& z)
-
-/-- FIPS 180-4 §4.1.2 `Σ_0^{256}(x) = ROTR^2(x) ⊕ ROTR^{13}(x) ⊕ ROTR^{22}(x)`. -/
-def Sigma0 (x : Word) : Word :=
-  x.rotateRight 2 ^^^ x.rotateRight 13 ^^^ x.rotateRight 22
-
-/-- FIPS 180-4 §4.1.2 `Σ_1^{256}(x) = ROTR^6(x) ⊕ ROTR^{11}(x) ⊕ ROTR^{25}(x)`. -/
-def Sigma1 (x : Word) : Word :=
-  x.rotateRight 6 ^^^ x.rotateRight 11 ^^^ x.rotateRight 25
-
-/-- FIPS 180-4 §4.1.2 `σ_0^{256}(x) = ROTR^7(x) ⊕ ROTR^{18}(x) ⊕ SHR^3(x)`. -/
-def sigma0 (x : Word) : Word :=
-  x.rotateRight 7 ^^^ x.rotateRight 18 ^^^ (x >>> 3)
-
-/-- FIPS 180-4 §4.1.2 `σ_1^{256}(x) = ROTR^{17}(x) ⊕ ROTR^{19}(x) ⊕ SHR^{10}(x)`. -/
-def sigma1 (x : Word) : Word :=
-  x.rotateRight 17 ^^^ x.rotateRight 19 ^^^ (x >>> 10)
-
-/-- 3-op branchless identity `z ⊕ (x ∧ (y ⊕ z)) = Ch(x, y, z)`. -/
-theorem Ch_eq_opt (x y z : Word) : z ^^^ (x &&& (y ^^^ z)) = Ch x y z := by
-  ext i
-  simp only [Ch, BitVec.getElem_xor, BitVec.getElem_and, BitVec.getElem_not]
-  cases x[i] <;> cases y[i] <;> cases z[i] <;> rfl
-
-/-- 4-op branchless identity `(x ∧ (y ∨ z)) ∨ (y ∧ z) = Maj(x, y, z)`. -/
-theorem Maj_eq_opt (x y z : Word) : (x &&& (y ||| z)) ||| (y &&& z) = Maj x y z := by
-  ext i
-  simp only [Maj, BitVec.getElem_or, BitVec.getElem_and, BitVec.getElem_xor]
-  cases x[i] <;> cases y[i] <;> cases z[i] <;> rfl
-
-/-- FIPS 180-4 §6.2.2 schedule recurrence `σ1(W_{t-2}) + W_{t-7} + σ0(W_{t-15}) + W_{t-16}`. -/
-def schedStep (w16 w15 w7 w2 : Word) : Word :=
-  sigma1 w2 + w7 + sigma0 w15 + w16
-
-/-- Compute `W[t]` directly from a 16-word message block `M`. -/
-def msgWord (M : List Word) (t : Nat) : Word :=
-  if t < 16 then
-    M.getD t 0#32
-  else
-    schedStep (msgWord M (t - 16)) (msgWord M (t - 15)) (msgWord M (t - 7)) (msgWord M (t - 2))
-
-/-- Append `n` expanded schedule words onto reversed accumulator `revAcc`. -/
-def expandRev : Nat → List Word → List Word
-  | 0, revAcc => revAcc.reverse
-  | n + 1, revAcc =>
-    let w := schedStep (revAcc.getD 15 0#32) (revAcc.getD 14 0#32)
-      (revAcc.getD 6 0#32) (revAcc.getD 1 0#32)
-    expandRev n (w :: revAcc)
-
-/-- FIPS 180-4 §6.2.2 64-word message schedule `W[0..63]` from 16 words `M`. -/
-def msgSchedule (M : List Word) : List Word :=
-  expandRev 48 (M.take 16).reverse
-
-theorem expandRev_length (n : Nat) (revAcc : List Word) :
-    (expandRev n revAcc).length = revAcc.length + n := by
-  induction n generalizing revAcc with
-  | zero => simp [expandRev]
-  | succ k ih => simp only [expandRev, ih, List.length_cons]; omega
-
-theorem msgSchedule_length {M : List Word} (hM : M.length = 16) :
-    (msgSchedule M).length = 64 := by
-  simp [msgSchedule, expandRev_length, hM]
-
-private theorem getD_reverse {α : Type} (xs : List α) (i : Nat) (d : α) (hi : i < xs.length) :
-    xs.reverse.getD i d = xs.getD (xs.length - 1 - i) d := by
-  have hi' : i < xs.reverse.length := by simpa using hi
-  have hj : xs.length - 1 - i < xs.length := by omega
-  simp only [List.getD, List.getElem?_eq_getElem hi', List.getElem?_eq_getElem hj,
-    Option.getD_some, List.getElem_reverse]
-
-theorem msgSchedule_getD_eq_msgWord {M : List Word} (hM : M.length = 16) :
-    ∀ t < 64, (msgSchedule M).getD t 0#32 = msgWord M t := by
-  have haux : ∀ (n : Nat) (revAcc : List Word),
-      revAcc.length ≥ 16 →
-      (∀ i < revAcc.length, revAcc.getD (revAcc.length - 1 - i) 0#32 = msgWord M i) →
-      ∀ t < revAcc.length + n, (expandRev n revAcc).getD t 0#32 = msgWord M t := by
-    intro n
-    induction n with
-    | zero =>
-      intro revAcc _ hacc t ht
-      simp only [expandRev]
-      rw [getD_reverse revAcc t 0#32 (by omega)]
-      exact hacc t (by omega)
-    | succ k ih =>
-      intro revAcc hlen hacc t ht
-      simp only [expandRev]
-      refine ih (_ :: revAcc) (by simp; omega) ?_ t (by simp; omega)
-      intro i hi
-      simp only [List.length_cons] at hi ⊢
-      by_cases hilt : i < revAcc.length
-      · rw [show revAcc.length + 1 - 1 - i = (revAcc.length - 1 - i) + 1 by omega]
-        simpa [List.getD] using hacc i hilt
-      · have hieq : i = revAcc.length := by omega
-        subst hieq
-        rw [show revAcc.length + 1 - 1 - revAcc.length = 0 by omega, msgWord]
-        simp only [show ¬ revAcc.length < 16 by omega, ↓reduceIte]
-        have h16 := hacc (revAcc.length - 16) (by omega)
-        have h15 := hacc (revAcc.length - 15) (by omega)
-        have h7 := hacc (revAcc.length - 7) (by omega)
-        have h2 := hacc (revAcc.length - 2) (by omega)
-        rw [show revAcc.length - 1 - (revAcc.length - 16) = 15 by omega] at h16
-        rw [show revAcc.length - 1 - (revAcc.length - 15) = 14 by omega] at h15
-        rw [show revAcc.length - 1 - (revAcc.length - 7) = 6 by omega] at h7
-        rw [show revAcc.length - 1 - (revAcc.length - 2) = 1 by omega] at h2
-        change schedStep (revAcc.getD 15 0#32) (revAcc.getD 14 0#32)
-            (revAcc.getD 6 0#32) (revAcc.getD 1 0#32) = _
-        rw [h16, h15, h7, h2]
-  intro t ht
-  have htake : M.take 16 = M := List.take_of_length_le (by omega)
-  simp only [msgSchedule, htake]
-  refine haux 48 M.reverse (by simp [hM]) (fun i hi => ?_) t (by simp [hM]; omega)
-  simp only [List.length_reverse] at hi ⊢
-  rw [getD_reverse M (M.length - 1 - i) 0#32 (by omega),
-      show M.length - 1 - (M.length - 1 - i) = i by omega, msgWord]
-  simp only [show i < 16 by omega, ↓reduceIte]
-
-/-- One FIPS 180-4 §6.2.2 compression round. -/
-def round (st : State) (kt wt : Word) : State :=
-  let t1 := st.h7 + Sigma1 st.h4 + Ch st.h4 st.h5 st.h6 + kt + wt
-  let t2 := Sigma0 st.h0 + Maj st.h0 st.h1 st.h2
-  ⟨t1 + t2, st.h0, st.h1, st.h2, st.h3 + t1, st.h4, st.h5, st.h6⟩
-
-/-- Execute `n` SHA-256 rounds starting at index `t` with schedule `msgWord M`. -/
-def roundsRange (M : List Word) : Nat → Nat → State → State
-  | _, 0, st => st
-  | t, n + 1, st => roundsRange M (t + 1) n (round st (K t) (msgWord M t))
-
-/-- Execute rounds over a precomputed schedule list `ws` starting at index `t`. -/
-def roundsList : Nat → List Word → State → State
-  | _, [], st => st
-  | t, w :: ws, st => roundsList (t + 1) ws (round st (K t) w)
-
-theorem roundsList_eq_roundsRange {M : List Word} (ws : List Word) (t : Nat) (st : State)
-    (hws : ∀ i < ws.length, ws.getD i 0#32 = msgWord M (t + i)) :
-    roundsList t ws st = roundsRange M t ws.length st := by
-  induction ws generalizing t st with
-  | nil => rfl
-  | cons w rest ih =>
-    simp only [roundsList, roundsRange, List.length_cons]
-    have hw : w = msgWord M t := by simpa [List.getD] using hws 0 (Nat.zero_lt_succ _)
-    rw [hw]
-    refine ih (t + 1) (round st (K t) (msgWord M t)) fun i hi => ?_
-    simpa [List.getD, Nat.add_assoc, Nat.add_comm 1 i] using hws (i + 1) (Nat.succ_lt_succ hi)
-
-theorem roundsRange_add (M : List Word) (t n1 n2 : Nat) (st : State) :
-    roundsRange M t (n1 + n2) st = roundsRange M (t + n1) n2 (roundsRange M t n1 st) := by
-  induction n1 generalizing t st with
-  | zero => simp [roundsRange]
-  | succ k ih =>
-    rw [show (k + 1) + n2 = (k + n2) + 1 by omega, roundsRange, roundsRange,
-      ih (t + 1) (round st (K t) (msgWord M t)), show t + 1 + k = t + (k + 1) by omega]
-
-/-- FIPS 180-4 §6.2.2 SHA-256 compression over 16 big-endian 32-bit block words. -/
-def compress (st : State) (M : List Word) : State :=
-  (roundsList 0 (msgSchedule M) st).add st
-
-theorem compress_eq_roundsRange (st : State) {M : List Word} (hM : M.length = 16) :
-    compress st M = (roundsRange M 0 64 st).add st := by
-  unfold compress
-  rw [roundsList_eq_roundsRange (M := M) (msgSchedule M) 0 st (fun i hi => by
-    rw [msgSchedule_length hM] at hi
-    simpa using msgSchedule_getD_eq_msgWord hM i hi), msgSchedule_length hM]
-
-/-- FIPS 180-4 SHA-256 compression over a 64-byte big-endian message block. -/
-def compressBytes (st : State) (blk : List UInt8) : State :=
-  compress st (beBytesToWords blk)
-
-/-! ## 3. FIPS 180-4 §5.1.1 Padding, Multi-Block SHA-256, & Streaming Decomposition -/
-
-/-- Big-endian 8-byte encoding of a 64-bit unsigned integer (bit length). -/
-def u64ToBEBytes (n : Nat) : List UInt8 :=
-  [ UInt8.ofNat ((n / 2 ^ 56) % 256)
-  , UInt8.ofNat ((n / 2 ^ 48) % 256)
-  , UInt8.ofNat ((n / 2 ^ 40) % 256)
-  , UInt8.ofNat ((n / 2 ^ 32) % 256)
-  , UInt8.ofNat ((n / 2 ^ 24) % 256)
-  , UInt8.ofNat ((n / 2 ^ 16) % 256)
-  , UInt8.ofNat ((n / 2 ^ 8) % 256)
-  , UInt8.ofNat (n % 256) ]
 
 theorem u64ToBEBytes_length (n : Nat) : (u64ToBEBytes n).length = 8 := rfl
-
-/-- FIPS 180-4 §5.1.1 SHA-256 message padding (always a non-empty multiple of 64 bytes). -/
-def padMessage (msg : List UInt8) : List UInt8 :=
-  let bitLen := msg.length * 8
-  let rem := (msg.length + 1) % 64
-  let zeroCount := if rem ≤ 56 then 56 - rem else 120 - rem
-  msg ++ [0x80] ++ List.replicate zeroCount 0 ++ u64ToBEBytes bitLen
-
-/-- Split a byte list into `n` 64-byte blocks. -/
-def chunkBlocks : Nat → List UInt8 → List (List UInt8)
-  | 0, _ => []
-  | fuel + 1, bs =>
-    if bs.length < 64 then []
-    else bs.take 64 :: chunkBlocks fuel (bs.drop 64)
-
-/-- Full FIPS 180-4 SHA-256 hash returning the final 8-word `State`. -/
-def sha256 (msg : List UInt8) : State :=
-  let padded := padMessage msg
-  let blocks := chunkBlocks (padded.length / 64) padded
-  blocks.foldl compressBytes H0
-
-/-- Full FIPS 180-4 SHA-256 hash returning the 32-byte big-endian digest. -/
-def sha256Digest (msg : List UInt8) : List UInt8 :=
-  (sha256 msg).toBEBytes
 
 theorem sha256Digest_length (msg : List UInt8) : (sha256Digest msg).length = 32 :=
   State.toBEBytes_length _
@@ -592,12 +232,11 @@ theorem sha256Chain_fill_partial (acc bs : List UInt8)
   · dsimp only [acc1]
     rw [List.append_assoc, List.take_append_drop]
 
-private theorem replicate_add_u8 (a b : Nat) (x : UInt8) :
+theorem rep_add_u8 (a b : Nat) (x : UInt8) :
     List.replicate (a + b) x = List.replicate a x ++ List.replicate b x := by
   induction a with
   | zero => simp
-  | succ k ih =>
-    rw [Nat.succ_add, List.replicate_succ, List.replicate_succ, List.cons_append, ih]
+  | succ k ih => rw [Nat.succ_add, List.replicate_succ, List.replicate_succ, List.cons_append, ih]
 
 /-- Padding zero-byte count identity across `< 56` (1-block) and `56 ≤ r < 64` (2-block) cases. -/
 theorem padMessage_zeroCount (msg : List UInt8) :
@@ -664,7 +303,7 @@ theorem sha256_eq_stream_final (acc : List UInt8) :
     let blk1 := tail ++ [0x80] ++ List.replicate (63 - r) 0
     let blk2 := List.replicate 56 0 ++ lenBytes
     have hrepSplit : List.replicate ((63 - r) + 56) (0 : UInt8) =
-        List.replicate (63 - r) 0 ++ List.replicate 56 0 := replicate_add_u8 _ _ _
+        List.replicate (63 - r) 0 ++ List.replicate 56 0 := rep_add_u8 _ _ _
     have hblk1Len : blk1.length = 64 := by simp [blk1]; omega
     have hblk2Len : blk2.length = 64 := by simp [blk2, lenBytes, u64ToBEBytes_length]
     have hpadEq : padMessage acc = pfx ++ (blk1 ++ blk2) := by
@@ -953,6 +592,8 @@ def rfc5869Tc3OkmExpected : List UInt8 :=
   hexToBytes
     "8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8"
 
+end
+
 #guard sha256Digest [] == nistEmptyExpected
 #guard sha256Digest nistAbcMsg == nistAbcExpected
 #guard sha256Digest nist448Msg == nist448Expected
@@ -980,6 +621,8 @@ def rfc5869Tc3OkmExpected : List UInt8 :=
 #guard hkdfExpand rfc5869Tc3PrkExpected rfc5869Tc3Info rfc5869Tc3Len == rfc5869Tc3OkmExpected
 #guard hkdfSha256 rfc5869Tc3Salt rfc5869Tc3Ikm rfc5869Tc3Info rfc5869Tc3Len ==
   rfc5869Tc3OkmExpected
+
+@[expose] public section
 
 /-! ## 7. Workspace Constants, 64-Bit SWAR Pad-XOR, & Pure `BitVec 64` Arithmetic Lemmas -/
 /-- `8` repeated `0x36` ipad bytes packed as `BitVec 64`. -/
@@ -1126,11 +769,6 @@ theorem bv64_sub_nat (a b : Nat) (hba : b ≤ a) (ha : a < 2 ^ 64) :
   rw [BitVec.toNat_sub_of_le hle, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
     Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt (by omega),
     BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-theorem rep_add_u8 (a b : Nat) (x : UInt8) :
-    List.replicate (a + b) x = List.replicate a x ++ List.replicate b x := by
-  induction a with
-  | zero => simp
-  | succ k ih => rw [Nat.succ_add, List.replicate_succ, List.replicate_succ, List.cons_append, ih]
 
 theorem bv64_lshr5_nat (n : Nat) (hn : n < 2 ^ 64) :
     (BitVec.ofNat 64 n) >>> (5 : Nat) = BitVec.ofNat 64 (n / 32) := by
@@ -1213,5 +851,7 @@ theorem list_sum3_le {xs : List (List UInt8)} (h : 3 ≤ xs.length) :
     (xs[0]'(by omega)).length + (xs[1]'(by omega)).length + (xs[2]'(by omega)).length ≤
       (xs.map List.length).sum := by
   rcases xs with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _⟩⟩⟩ <;> simp at h ⊢; omega
+
+end
 
 end LeanQbe.T.Examples.Crypto.HmacHkdf

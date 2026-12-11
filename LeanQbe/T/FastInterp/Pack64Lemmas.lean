@@ -169,6 +169,16 @@ private theorem runPackedLoop_refines_runSafeSlow_in (P : Prog) (pp : PackedProg
     · next pcNext heq =>
       rw [heq] at hspec
       have hsub : pcNext - 8 = pcByte := hspec.1 ▸ pack_pcNext_sub8 pcByte
+      obtain ⟨pcByte', hi', bank', inv', hlt, hcallSpec, hcallEq⟩ :=
+        CallBank.execCallTableKNext_spec hchk env henv w hw pcNext hi mem bank
+          (hsub.symm ▸ inv) (hsub.symm ▸ hspec.2) _
+      rw [hcallEq]
+      rw [hsub] at hcallSpec
+      obtain ⟨pc', m, s', hm, hpcB', hmn, hsr', _, hrun⟩ := hcallSpec pc n s hpcB hn hsr
+      exact (ih m hmn s' pcByte' pc' hi' mem bank' hpcB' hm hsr' ⟨m, hm⟩ inv').trans hrun
+    · next pcNext heq =>
+      rw [heq] at hspec
+      have hsub : pcNext - 8 = pcByte := hspec.1 ▸ pack_pcNext_sub8 pcByte
       rcases CallBank.execRetKNext_spec hchk env henv w hw pcNext hi mem bank
           (hsub.symm ▸ inv) (hsub.symm ▸ hspec.2) _ with
         ⟨rs, mem', hretSpec, hretEq⟩ | ⟨pcByte', hi', mem', bank', inv', hlt, hretSpec, hretEq⟩
@@ -238,6 +248,7 @@ public theorem runPackedSafe_refines_runSafeSlow (P : Prog) (pp : PackedProg)
     dsimp only
     split
     · next idx hfn =>
+      let sp0 := pp.initSp pc []
       have hm := (checkPacked_sound hchk).1
       have hds := checkMeta_progLiveGate hm
       have hgate : ProgLiveGate P :=
@@ -245,13 +256,14 @@ public theorem runPackedSafe_refines_runSafeSlow (P : Prog) (pp : PackedProg)
       have hfi := findEntryFnIdx_sound pp.fns.size hfn
       have hfns_eq := checkMeta_fns_eq hm
       have hrel : PackStateRel P ⟨pc, hi, mem, [], retCount⟩
-          ⟨pc, hi, mem, CallBank.initEmpty retCount⟩ :=
-        ⟨hgate, LiveStateRel.of_init_empty hgate (hfns_eq ▸ hfi.1)
-          (by simpa [hfns_eq] using hfi.2.1)
-          (by simpa [hfns_eq] using hfi.2.2.1)
-          (by simpa [hfns_eq] using hfi.2.2.2.1)
-          (by simpa [hfns_eq] using hfi.2.2.2.2)
-          h.safeStep.hhi⟩
+          ⟨pc, hi, mem, CallBank.initEmpty retCount sp0⟩ :=
+        ⟨bankSpRel_of_initEmpty hm pc hi mem retCount, hgate,
+          LiveStateRel.of_init_empty hgate (hfns_eq ▸ hfi.1)
+            (by simpa [hfns_eq] using hfi.2.1)
+            (by simpa [hfns_eq] using hfi.2.2.1)
+            (by simpa [hfns_eq] using hfi.2.2.2.1)
+            (by simpa [hfns_eq] using hfi.2.2.2.2)
+            h.safeStep.hhi sp0⟩
       exact runPackedLoop_refines_runSafeSlow P pp hchk
         (mkPackEnv pp) rfl pp.words rfl
         (pack_pc_shl3_u pc) hrel h _
@@ -279,6 +291,16 @@ public theorem runPackedSafe_eq_runSafe (P : Prog) (pp : PackedProg)
     (hchk : checkPacked P pp = true) (pc : USize) (lo : Unit) (hi mem : ByteArray)
     (stk : List VM.SavedFrame) (retCount : UInt16)
     (h : VM.SafeHalts P ⟨pc, hi, mem, stk, retCount⟩) (_h40 : mem.size < 2 ^ 40) :
+    runPackedSafe P pp hchk pc lo hi mem stk retCount h =
+    VM.runSafe P pc lo hi mem stk retCount h := by
+  rw [runPackedSafe_refines_runSafeSlow P pp hchk pc lo hi mem stk retCount h,
+    ← VM.runSafe_eq_slow P pc lo hi mem stk retCount h]
+
+/-- Unconditional observational soundness of `runPackedSafe` against `VM.runSafe` (`≤ std3`). -/
+public theorem Pack64VM.runPackedSafe_sound (P : Prog) (pp : PackedProg)
+    (hchk : checkPacked P pp = true) (pc : USize) (lo : Unit) (hi mem : ByteArray)
+    (stk : List VM.SavedFrame) (retCount : UInt16)
+    (h : VM.SafeHalts P ⟨pc, hi, mem, stk, retCount⟩) :
     runPackedSafe P pp hchk pc lo hi mem stk retCount h =
     VM.runSafe P pc lo hi mem stk retCount h := by
   rw [runPackedSafe_refines_runSafeSlow P pp hchk pc lo hi mem stk retCount h,
@@ -326,6 +348,16 @@ private theorem runPackedLoop_mem_size_in (P : Prog) (pp : PackedProg)
       have hsub : pcNext - 8 = pcByte := hspec.1 ▸ pack_pcNext_sub8 pcByte
       obtain ⟨pcByte', hi', bank', inv', hlt, hcallSpec, hcallEq⟩ :=
         CallBank.execCallKNext_spec hchk env henv w hw pcNext hi mem bank
+          (hsub.symm ▸ inv) (hsub.symm ▸ hspec.2) _
+      rw [hcallEq]
+      rw [hsub] at hcallSpec
+      obtain ⟨pc', m, s', hm, hpcB', hmn, hsr', hsz', _⟩ := hcallSpec pc n s hpcB hn hsr
+      exact (ih m hmn s' pcByte' pc' hi' mem bank' hpcB' hm hsr' inv').trans hsz'
+    · next pcNext heq =>
+      rw [heq] at hspec
+      have hsub : pcNext - 8 = pcByte := hspec.1 ▸ pack_pcNext_sub8 pcByte
+      obtain ⟨pcByte', hi', bank', inv', hlt, hcallSpec, hcallEq⟩ :=
+        CallBank.execCallTableKNext_spec hchk env henv w hw pcNext hi mem bank
           (hsub.symm ▸ inv) (hsub.symm ▸ hspec.2) _
       rw [hcallEq]
       rw [hsub] at hcallSpec

@@ -226,17 +226,19 @@ structure SweepHdrBounds (h : FullHdr) : Prop where
 structure SweepDenseFrame (h h' : FullHdr) : Prop where
   hdr : DenseHdrFrame h h'
   arena_len : h'.arena_len = h.arena_len
+  first_reducible : h'.first_reducible = h.first_reducible
   dense_mode : h'.dense_mode = h.dense_mode
   cur_level_zero : h'.cur_level = 0#64
 
 namespace SweepDenseFrame
 
 theorem refl {h : FullHdr} (hl0 : h.cur_level = 0#64) : SweepDenseFrame h h :=
-  ⟨DenseHdrFrame.refl h, rfl, rfl, hl0⟩
+  ⟨DenseHdrFrame.refl h, rfl, rfl, rfl, hl0⟩
 
 theorem trans {h₁ h₂ h₃ : FullHdr}
     (h₁₂ : SweepDenseFrame h₁ h₂) (h₂₃ : SweepDenseFrame h₂ h₃) : SweepDenseFrame h₁ h₃ :=
   ⟨h₁₂.hdr.trans h₂₃.hdr, h₂₃.arena_len.trans h₁₂.arena_len,
+   h₂₃.first_reducible.trans h₁₂.first_reducible,
    h₂₃.dense_mode.trans h₁₂.dense_mode, h₂₃.cur_level_zero⟩
 
 end SweepDenseFrame

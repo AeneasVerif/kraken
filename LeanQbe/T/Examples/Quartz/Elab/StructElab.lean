@@ -23,7 +23,10 @@ Supports two forms:
      blue  : BitVec 8
    ```
    (including parameterized structs `quartz_struct! FifoState (t : QType) where ...`,
-   nested `quartz_struct!` structs, `quartz_enum!` enums, `Prod`, `Sum`, `QVec`, `BitVec n`).
+   width/geometry-parameterized structs `quartz_struct! RamOut (g : SramGeom) where ...`,
+   direct `QType`-valued fields such as `wdata : CsrPulseReg 32`, `QVec (RamOut geom) 4`,
+   or `icacheBanks : ICacheBanksOut`, nested `quartz_struct!` structs, `quartz_enum!` enums,
+   `Prod`, `Sum`, `QVec`, `BitVec n`).
 2. Reification of an already-defined Lean `structure`:
    ```lean
    quartz_struct! Pixel
@@ -35,7 +38,7 @@ Generates (with exposed `def`s in public sections and non-exposed `theorem`s):
 - `S.ofQ_toQ` : `∀ s, S.ofQ (S.toQ s) = s` (`rfl` for `BitVec`/nested-struct/`QVec`/`Prod` fields)
 - `S.toQ_ofQ` : `∀ q, S.toQ (S.ofQ q) = q` (whenever all field conversions are bijective)
 - `S.path_<field>` : concrete zero-cast `QPath.struct` for every field
-- `S.qtype_wf` : `S.qtype.wf = true` (for non-parametric structs with `wf` fields).
+- `S.qtype_wf` : `S.qtype ... |>.wf = true` (whenever `QType.wf` reduces to `true`).
 -/
 
 set_option autoImplicit false
@@ -132,6 +135,11 @@ private partial def reifyFieldType (ty : Expr) : MetaM ReifiedField := do
         ofQToQ := ofQToQFn
         toQOfQ? := toQOfQFn?
       }
+  -- 2b. Unfold type abbreviations one step at a time (without unfolding `QType.interp`,
+  -- which already matched in step 1) so aliases of `QType.interp` or `quartz_struct!` reify
+  if let some ty' ← unfoldDefinition? ty then
+    if ty' != ty then
+      return ← reifyFieldType ty'
   -- 3. Structural match after `whnf`
   let tyW ← whnf ty
   match_expr tyW with
@@ -418,14 +426,158 @@ private def reifyQuartzStruct (sName : Name) : CommandElabM Unit := do
           return (setExplicitPrefix numParams (← mkLambdaFVars (paramVars.push qVar) pf),
                   setExplicitPrefix numParams (← mkForallFVars (paramVars.push qVar) eqTy))
         addStructThm (mkMem "toQ_ofQ") toQOfQTy toQOfQVal
-      -- 6. `S.qtype_wf` theorem for non-parametric concrete structs (NEVER exposed)
-      if numParams == 0 then
-        let wfApp := mkApp (mkConst ``QType.wf) qtypeApp
-        let trueE := mkConst ``Bool.true
-        if ← isDefEq wfApp trueE then
-          let eqTy ← mkEq wfApp trueE
-          let pf ← mkEqRefl trueE
-          addStructThm (mkMem "qtype_wf") eqTy pf
+      -- 6. `S.qtype_wf` theorem whenever `S.qtype ...` reduces to `wf = true` (NEVER exposed)
+      let wfApp := mkApp (mkConst ``QType.wf) qtypeApp
+      let trueE := mkConst ``Bool.true
+      if ← isDefEq wfApp trueE then
+        let eqTy ← mkEq wfApp trueE
+        let pf ← mkEqRefl trueE
+        let wfTy := setExplicitPrefix numParams (← mkForallFVars paramVars eqTy)
+        let wfVal := setExplicitPrefix numParams (← mkLambdaFVars paramVars pf)
+        addStructThm (mkMem "qtype_wf") wfTy wfVal
+
+/-- Speculatively check whether `tyStx` elaborates cleanly with expected type `expectedTy`
+without leaking diagnostics, metavariables, or `sorry`. -/
+private def tryElabTermHasType (tyStx : Term) (expectedTy : Expr) : TermElabM Bool := do
+  let saved ← saveState
+  Core.setMessageLog {}
+  try
+    let e ← withRef tyStx do
+      let e ← Term.elabTermEnsuringType tyStx expectedTy
+      Term.synthesizeSyntheticMVarsNoPostponing
+      instantiateMVars e
+    let newMsgs ← Core.getMessageLog
+    let ok := !newMsgs.hasErrors && !e.hasSorry && !e.hasExprMVar
+    restoreState saved
+    return ok
+  catch _ =>
+    restoreState saved
+    return false
+
+private def resolvesToConst (id : Ident) (target : Name) : TermElabM Bool := do
+  try
+    let nms ← resolveGlobalConst id
+    return nms.contains target
+  catch _ =>
+    return false
+
+/-- Lower `QType`-valued field type syntax inside `quartz_struct! ... where` into `QType.interp _`,
+recursing through `QVec`, `Prod`/`×`, `Sum`/`⊕`, and parentheses while leaving valid Lean `Type`
+expressions completely untouched. -/
+private partial def lowerFieldTypeStx (tyStx : Term) : TermElabM (Term × Bool) := do
+  if ← tryElabTermHasType tyStx (mkSort (Level.succ Level.zero)) then
+    return (tyStx, false)
+  if ← tryElabTermHasType tyStx (mkConst ``QType) then
+    let interpId := mkCIdent ``QType.interp
+    let lowered ← withRef tyStx `($interpId ($tyStx))
+    return (lowered, true)
+  match tyStx with
+  | `(($inner)) =>
+    let (inner', changed) ← lowerFieldTypeStx inner
+    if changed then
+      return (← withRef tyStx `(($inner')), true)
+    else
+      return (tyStx, false)
+  | `($a × $b) =>
+    let (a', ca) ← lowerFieldTypeStx a
+    let (b', cb) ← lowerFieldTypeStx b
+    if ca || cb then
+      let aWrap ← if ca then withRef a `(($a')) else pure a'
+      let bWrap ← if cb then withRef b `(($b')) else pure b'
+      return (← withRef tyStx `($aWrap × $bWrap), true)
+    else
+      return (tyStx, false)
+  | `($a ⊕ $b) =>
+    let (a', ca) ← lowerFieldTypeStx a
+    let (b', cb) ← lowerFieldTypeStx b
+    if ca || cb then
+      let aWrap ← if ca then withRef a `(($a')) else pure a'
+      let bWrap ← if cb then withRef b `(($b')) else pure b'
+      return (← withRef tyStx `($aWrap ⊕ $bWrap), true)
+    else
+      return (tyStx, false)
+  | `($fn:ident $a:term $b:term) =>
+    if ← resolvesToConst fn ``QVec then
+      let (a', ca) ← lowerFieldTypeStx a
+      if ca then
+        return (← withRef tyStx `($fn ($a') $b), true)
+      else
+        return (tyStx, false)
+    else if (← resolvesToConst fn ``Prod) || (← resolvesToConst fn ``Sum) then
+      let (a', ca) ← lowerFieldTypeStx a
+      let (b', cb) ← lowerFieldTypeStx b
+      if ca || cb then
+        let aWrap ← if ca then withRef a `(($a')) else pure a'
+        let bWrap ← if cb then withRef b `(($b')) else pure b'
+        return (← withRef tyStx `($fn $aWrap $bWrap), true)
+      else
+        return (tyStx, false)
+    else
+      return (tyStx, false)
+  | _ => return (tyStx, false)
+
+private def lowerOptDeclSigType (optDeclSig : Syntax) : TermElabM Syntax := do
+  if !optDeclSig[0].getArgs.isEmpty then
+    return optDeclSig
+  let optType := optDeclSig[1]
+  if optType.isNone then
+    return optDeclSig
+  let typeSpec := optType[0]
+  let tyStx : Term := ⟨typeSpec[1]⟩
+  let (tyStx', changed) ← lowerFieldTypeStx tyStx
+  if !changed then
+    return optDeclSig
+  let typeSpec' := typeSpec.setArg 1 tyStx'.raw
+  let optType' := optType.setArg 0 typeSpec'
+  return optDeclSig.setArg 1 optType'
+
+private def lowerDeclSigType (declSig : Syntax) : TermElabM Syntax := do
+  if !declSig[0].getArgs.isEmpty then
+    return declSig
+  let typeSpec := declSig[1]
+  let tyStx : Term := ⟨typeSpec[1]⟩
+  let (tyStx', changed) ← lowerFieldTypeStx tyStx
+  if !changed then
+    return declSig
+  let typeSpec' := typeSpec.setArg 1 tyStx'.raw
+  return declSig.setArg 1 typeSpec'
+
+private def lowerStructFieldBinder (fieldBinder : Syntax) : TermElabM Syntax := do
+  let k := fieldBinder.getKind
+  if k == ``Lean.Parser.Command.structSimpleBinder then
+    let sig' ← lowerOptDeclSigType fieldBinder[2]
+    return fieldBinder.setArg 2 sig'
+  else if k == ``Lean.Parser.Command.structExplicitBinder then
+    let sig' ← lowerOptDeclSigType fieldBinder[3]
+    return fieldBinder.setArg 3 sig'
+  else if k == ``Lean.Parser.Command.structImplicitBinder ||
+          k == ``Lean.Parser.Command.structInstBinder then
+    let sig' ← lowerDeclSigType fieldBinder[3]
+    return fieldBinder.setArg 3 sig'
+  else
+    return fieldBinder
+
+private def lowerStructFields
+    (binders : Array (TSyntax ``Lean.Parser.Term.bracketedBinder))
+    (fields : TSyntax ``Lean.Parser.Command.structFields) :
+    CommandElabM (TSyntax ``Lean.Parser.Command.structFields) := do
+  runTermElabM fun _ => withoutExporting do
+    let saved ← saveState
+    Core.setMessageLog {}
+    try
+      Term.elabBinders (binders.map (·.raw)) fun _ => do
+        Term.synthesizeSyntheticMVarsNoPostponing
+        if (← Core.getMessageLog).hasErrors then
+          restoreState saved
+          return fields
+        let rawFields := fields.raw[0].getArgs
+        let lowered ← rawFields.mapM lowerStructFieldBinder
+        restoreState saved
+        let nullNode := fields.raw[0].setArgs lowered
+        return ⟨fields.raw.setArg 0 nullNode⟩
+    catch _ =>
+      restoreState saved
+      return fields
 
 @[command_elab quartzStructReifyCmd]
 def elabQuartzStructReify : CommandElab := fun stx => do
@@ -439,15 +591,23 @@ def elabQuartzStructReify : CommandElab := fun stx => do
 def elabQuartzStructDecl : CommandElab := fun stx => do
   match stx with
   | `(quartz_struct! $id:ident $[$binders:bracketedBinder]* where $fields:structFields) =>
+    let fields' ← lowerStructFields binders fields
     let structStx ← `(command|
       structure $id $binders* where
-        $fields:structFields
+        $fields':structFields
     )
+    let countErrs (msgs : MessageLog) : Nat :=
+      msgs.toList.foldl (fun acc m => if m.severity == .error then acc + 1 else acc) 0
+    let initErrs := countErrs (← get).messages
     elabCommand structStx
+    if countErrs (← get).messages > initErrs then
+      return
     let ns ← getCurrNamespace
     let env ← getEnv
     let pubName := ns ++ id.getId
     let sName := if env.contains pubName then pubName else mkPrivateName env pubName
+    unless env.contains sName do
+      return
     reifyQuartzStruct sName
   | _ => throwUnsupportedSyntax
 

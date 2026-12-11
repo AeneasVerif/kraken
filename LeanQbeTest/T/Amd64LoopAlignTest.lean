@@ -31,7 +31,6 @@ set_option autoImplicit false
 namespace LeanQbeTest.T.Amd64LoopAlignTest
 
 open Lean Meta
-open Kraken
 open Kraken.X64
 open LeanQbe.T.Asm
 open LeanQbe.T.Amd64.AsmV2

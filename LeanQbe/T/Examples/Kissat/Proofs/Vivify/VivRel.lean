@@ -60,6 +60,7 @@ public structure VivRel (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 64
   prob : h'.probing = h.probing
   fuel : h'.fuel.toNat ≤ h.fuel.toNat
   alen : h'.arena_len = h.arena_len
+  fred : h'.first_reducible = h.first_reducible
   tl : h'.tmp_len = h.tmp_len
   mcl : h'.min_clr_len = h.min_clr_len
   extl : h'.extend_len = h.extend_len
@@ -82,7 +83,8 @@ public theorem refl {h : FullHdr} {vs : ArrVals} {ext : List (BitVec 64)}
     (hmrk : VivMrkZero h.max_vars.toNat vs.mark) (hdm : h.dense_mode = 0#64) :
     VivRel F0 F_cur hp h vs ext h vs ext :=
   ⟨FullHdr.CfgEq.refl h, hm6, vivM6Rel_refl ext, hbd, hcap, hlen, hw, hfd, hnd, hlm, hmrk, hdm,
-    rfl, rfl, Nat.le_refl _, rfl, rfl, rfl, rfl, fun hdw => hdw, rfl, rfl, fun _ _ => rfl, rfl⟩
+    rfl, rfl, Nat.le_refl _, rfl, rfl, rfl, rfl, rfl, fun hdw => hdw, rfl, rfl, fun _ _ => rfl,
+    rfl⟩
 
 public theorem trans {h1 h2 h3 : FullHdr} {vs1 vs2 vs3 : ArrVals}
     {e1 e2 e3 : List (BitVec 64)}
@@ -91,7 +93,7 @@ public theorem trans {h1 h2 h3 : FullHdr} {vs1 vs2 vs3 : ArrVals}
   ⟨r12.cfg.trans r23.cfg, r23.m6, vivM6Rel_trans r12.m6_rel r23.m6_rel, r23.bounds, r23.cap,
     r23.lens, r23.core, r23.fdec, r23.nodup, r23.lm, r23.mrk, r23.dm, r23.cv.trans r12.cv,
     r23.prob.trans r12.prob, Nat.le_trans r23.fuel r12.fuel, r23.alen.trans r12.alen,
-    r23.tl.trans r12.tl, r23.mcl.trans r12.mcl, r23.extl.trans r12.extl,
+    r23.fred.trans r12.fred, r23.tl.trans r12.tl, r23.mcl.trans r12.mcl, r23.extl.trans r12.extl,
     fun hdw => r23.dw (r12.dw hdw), r23.refs.trans r12.refs, r23.rr.trans r12.rr,
     viv_unowned_trans r12.unowned r23.unowned, r23.gu23.trans r12.gu23⟩
 
@@ -104,6 +106,7 @@ public theorem self {h0 h : FullHdr} {vs0 vs : ArrVals} {e0 e : List (BitVec 64)
 public theorem hdr {h0 h h' : FullHdr} {vs0 vs : ArrVals} {e0 e : List (BitVec 64)}
     (r : VivRel F0 F_cur hp h0 vs0 e0 h vs e) (hcfg : h.CfgEq h')
     (hcv : h'.cur_vars = h.cur_vars) (hal : h'.arena_len = h.arena_len)
+    (hfr : h'.first_reducible = h.first_reducible)
     (hwl : h'.wlen = h.wlen) (hte : h'.trail_end = h.trail_end)
     (hcl : h'.cur_level = h.cur_level) (hdm : h'.dense_mode = h.dense_mode)
     (hinc : h'.inconsistent = h.inconsistent) (hpr : h'.propagated = h.propagated)
@@ -130,7 +133,7 @@ public theorem hdr {h0 h h' : FullHdr} {vs0 vs : ArrVals} {e0 e : List (BitVec 6
       viv_core_congr r.core hcv hal hwl hte hcl hdm hinc rfl rfl rfl rfl rfl rfl rfl rfl rfl,
       viv_frameDecOk_congr r.fdec (by rw [hcl]; exact Nat.le_refl _) hcv rfl rfl rfl rfl,
       by rw [hal]; exact r.nodup, by rw [hmv]; exact r.lm, by rw [hmv]; exact r.mrk,
-      hdm.trans r.dm, hcv, hprob, by rw [hfl]; exact Nat.le_refl _, hal, htl, hmcl, hext,
+      hdm.trans r.dm, hcv, hprob, by rw [hfl]; exact Nat.le_refl _, hal, hfr, htl, hmcl, hext,
       fun hdw => viv_denseWatchLargeOk_of_arenaKeep hdw hdm hcv hal (fun ho => hoom.symm.trans ho)
         rfl rfl (by rw [hal]) (fun _ _ => ⟨rfl, rfl, rfl⟩),
       by rw [hal], rfl, fun _ _ => rfl, rfl⟩
@@ -268,7 +271,7 @@ public theorem viv_rel_bt_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) e ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
       wp Γ Q X (k ()) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_backtrack" [i64, i64] []
-      (Arg.var hp, targ, ()) k) m := by
+      (Arg.var hp, targ, ()) k .auto) m := by
   have hBtArr := backtrackArrSetSpec_of_spec vivFullArrs_nodup
     (by decide : vivUnreasonArrs ⊆ vivFullArrs) hBt
   have hm1 : (Eq (h.At hp) ⋆ ArrSet h vivFullArrs vs ⋆
@@ -344,7 +347,7 @@ public theorem viv_rel_bt_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
     have r1 : VivRel F0 F_cur hp h vs e h' vs' e :=
       ⟨hcfg, r.m6, vivM6Rel_refl e, hdb', viv_capBounds_of_cfgEq hcfg r.cap, hlen_u, hw', hfd',
         by rw [hal]; exact r.nodup, by rw [hmv]; exact r.lm, by rw [hmv]; exact r.mrk,
-        hdm'.trans r.dm, hcv, hprob, by rw [hfl]; exact Nat.le_refl _, hal,
+        hdm'.trans r.dm, hcv, hprob, by rw [hfl]; exact Nat.le_refl _, hal, (by cases h; rfl),
         (by cases h; rfl), (by cases h; rfl), (by cases h; rfl),
         fun hdw0 => viv_denseWatchLargeOk_of_arenaKeep hdw0 hdm' hcv hal
           (fun ho => by cases h; exact ho) rfl rfl (by rw [hal]) (fun _ _ => ⟨rfl, rfl, rfl⟩),
@@ -372,7 +375,7 @@ public theorem viv_rel_prop_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) e' ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
       wp Γ Q X (k (pr, ())) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_propagate_ignore" [i64, i64] [i64]
-      (Arg.var hp, iarg, ()) k) m := by
+      (Arg.var hp, iarg, ()) k .auto) m := by
   have hsub := propSearchArrs_sub_full
   refine wp_call_of_spec _ _ (hProp (hp, iarg.val, ()) m _ X
     ⟨F0, F_cur, e, h, vs, ArrSet h (vivFullArrs.filter (· ∉ propSearchArrs)) vs ⋆ R,
@@ -403,7 +406,7 @@ public theorem viv_rel_prop_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
       viv_arrLensOk_merge hcfg r.lens hvp.lens hvp.unowned, hvp.core, hfd', hvp.nodup_pres r.nodup,
       by rw [hmv, hlm_eq]; exact r.lm, by rw [hmv, hmrk_eq]; exact r.mrk,
       hvp.dense_mode.trans r.dm, hvp.hdr.cur_vars, hvp.probing, hvp.fuel_le, hvp.arena_len,
-      hvp.hdr.tmp_len, hvp.hdr.min_clr_len, hvp.hdr.extend_len, hvp.watch_ok,
+      hvp.first_reducible, hvp.hdr.tmp_len, hvp.hdr.min_clr_len, hvp.hdr.extend_len, hvp.watch_ok,
       by rw [hvp.arena_len, hvp.arena_perm.1], hrr,
       fun a ha => hvp.unowned a (fun hs => ha (hsub hs)), hvp.glue_used_23_eq⟩
   exact hk pr e' h' vs' m' (r.trans r1) hvp hign
@@ -453,7 +456,7 @@ public theorem viv_rel_ded_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
                     work_stk1 := ws1', work_stk2 := ws2' } ⋆ R) m' →
       wp Γ Q X (k (olen, ())) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_vivify_deduce" [i64, i32, i32, i32] [i32]
-      (Arg.var hp, carg, sarg, iarg, ()) k) m := by
+      (Arg.var hp, carg, sarg, iarg, ()) k .auto) m := by
   have hsub : vivDeduceArrs ⊆ vivFullArrs := by decide
   refine wp_call_of_spec _ _ (hDed (hp, carg.val, sarg.val, iarg.val, ()) m _ X
     ⟨F0, F_cur, h, vs, array64 (hp - 2304#64) e ⋆
@@ -512,7 +515,7 @@ public theorem viv_rel_ded_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
       viv_frameDecOk_congr r.fdec (by rw [hcl]; exact Nat.le_refl _) hcv rfl rfl rfl rfl,
       hnd', by rw [hmv]; exact hlc',
       by rw [hmv]; exact hmz', hdm'.trans r.dm, hcv, hprob, by rw [hfl]; exact Nat.le_refl _,
-      hal, (by cases h; rfl), (by cases h; rfl), (by cases h; rfl),
+      hal, (by cases h; rfl), (by cases h; rfl), (by cases h; rfl), (by cases h; rfl),
       fun hdw0 => viv_denseWatchLargeOk_of_arenaKeep
         (viv_denseWatchLargeOk_of_vivArenaPres (F_cur := F_cur) hdw0 hal0 hal'_h r.core.arena
           ha' hpres.1 (fun q hq => let p := hpres.2 q hq; ⟨p.1, p.2.1, p.2.2.1⟩) rfl rfl)
@@ -549,14 +552,14 @@ public theorem viv_rel_commit_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) e' ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
       wp Γ Q X (k (cr, ())) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_vivify_commit" [i64, i32, i32, i32] [i64]
-      (Arg.var hp, carg, oarg, iarg, ()) k) m := by
+      (Arg.var hp, carg, oarg, iarg, ()) k .auto) m := by
   have hsub : vivCommitArrs ⊆ vivFullArrs := by decide
   refine wp_call_of_spec _ _ (hCommit (hp, carg.val, oarg.val, iarg.val, ()) m _ X
     ⟨F0, F_cur, e, h, vs, ArrSet h (vivFullArrs.filter (· ∉ vivCommitArrs)) vs ⋆ R,
       r.m6, r.bounds, r.cap, viv_arrLensOk_subset hsub r.lens, r.core, r.nodup, r.dw hdw0,
       r.dm, hoom, hcr, hng, holen, hent,
       viv_carve_xin hsub vivFullArrs_nodup vivCommitArrs_nodup hm,
-      fun cr e' h' vs' m' hcfg hm6' hm6r hdb' hlen' hw' hfd' hnd' hdm' hcv hal hprob hfl hcl_le
+      fun cr e' h' vs' m' hcfg hm6' hm6r hdb' hlen' hw' hfd' hnd' hdm' hcv hal hfr hprob hfl hcl_le
         htl' hmcl' hext' hdw' hrefs hun hgu' hcr' h20 hm' => ?_⟩)
   have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hcfg
   have hlm_eq : vs'.lit_mark = vs.lit_mark := hun .lit_mark (by decide)
@@ -566,7 +569,7 @@ public theorem viv_rel_commit_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     ⟨hcfg, hm6', hm6r, hdb', viv_capBounds_of_cfgEq hcfg r.cap,
       viv_arrLensOk_merge hcfg r.lens hlen' hun, hw', hfd' r.fdec, hnd',
       by rw [hmv, hlm_eq]; exact r.lm, by rw [hmv, hmrk_eq]; exact r.mrk, hdm', hcv, hprob, hfl,
-      hal, htl', hmcl', hext', hdw', hrefs, hrr,
+      hal, hfr, htl', hmcl', hext', hdw', hrefs, hrr,
       fun a ha => hun a (fun hs => ha (hsub hs)), hgu'⟩
   exact hk cr e' h' vs' m' (r.trans r1) hcl_le hcr' h20
     (viv_merge_xin hsub vivFullArrs_nodup vivCommitArrs_nodup hcfg hun hm')
@@ -645,7 +648,7 @@ public theorem viv_rel_assign_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) e ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
       wp Γ Q X (k ()) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_assign" [i64, i32, i32] []
-      (Arg.var hp, larg, rarg, ()) k) m := by
+      (Arg.var hp, larg, rarg, ()) k .auto) m := by
   have hAsg := assignArrSetSpec_of_spec vivFullArrs_nodup vivAssignArrs_sub_full hAssign
   obtain ⟨hnl1, hnl, hte_lt, hbd', hcfg', hlen', hw'⟩ :=
     viv_decide_assign (lit := larg.val) r.bounds r.lens r.core hlit hval0
@@ -774,7 +777,7 @@ public theorem viv_rel_assign_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
   have r1 : VivRel F0 F_cur hp h vs e h' vs' e :=
     ⟨hcfg', r.m6, vivM6Rel_refl e, hbd', viv_capBounds_of_cfgEq hcfg' r.cap, hlen', hw', hfd',
       by rw [hal]; exact r.nodup, by rw [hmv]; exact r.lm, by rw [hmv]; exact r.mrk,
-      hdm'.trans r.dm, hcv', hprob, by rw [hfl]; exact Nat.le_refl _, hal,
+      hdm'.trans r.dm, hcv', hprob, by rw [hfl]; exact Nat.le_refl _, hal, (by cases h; rfl),
       (by cases h; rfl), (by cases h; rfl), (by cases h; rfl),
       fun hdw0 => viv_denseWatchLargeOk_of_arenaKeep hdw0 hdm' hcv' hal
         (fun ho => by cases h; exact ho) rfl rfl (by rw [hal]; rfl)

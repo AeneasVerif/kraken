@@ -17,14 +17,19 @@ trap 'rm -rf "$OUT"' EXIT
 ensure_kisa_bins() {
   local need_core=()
   local b
-  for b in leanqbe leanqbe-arm64 att2intel; do
+  for b in leanqbe leanqbe-arm64 att2intel krakenrunner_x64 krakenrunner_aarch64; do
     if [ ! -x "$ROOT/.lake/build/bin/$b" ]; then
+      if [ "$b" = "krakenrunner_x64" ] || [ "$b" = "krakenrunner_aarch64" ]; then
+        if [ -n "${KISA_BIN_ROOT:-}" ] && [ -x "$KISA_BIN_ROOT/.lake/build/bin/$b" ]; then
+          continue
+        fi
+      fi
       need_core+=("$b")
     fi
   done
   if [ "${#need_core[@]}" -gt 0 ]; then
     if [ "${SKIP_BUILD:-0}" = "1" ]; then
-      echo "ERROR: missing core binaries (${need_core[*]}) and SKIP_BUILD=1" >&2
+      echo "ERROR: missing binaries (${need_core[*]}) and SKIP_BUILD=1" >&2
       return 1
     fi
     env -u C_INCLUDE_PATH \
@@ -38,47 +43,7 @@ ensure_kisa_bins() {
     return 0
   fi
 
-  if [ -x "$ROOT/.lake/build/bin/krakenrunner_x64" ] \
-      && [ -x "$ROOT/.lake/build/bin/krakenrunner_aarch64" ]; then
-    export KISA_BIN_ROOT="$ROOT"
-    return 0
-  fi
-
-  if [ "${SKIP_BUILD:-0}" != "1" ]; then
-    env -u C_INCLUDE_PATH \
-      bash "$ROOT/scripts/build_bounded.sh" -j 2 -m 12G -t 900 --wfail \
-      LeanQbeTest.T.IsaDiffFuzzRunnerX64 LeanQbeTest.T.IsaDiffFuzzRunnerArm64
-  fi
-
-  local kbin="$OUT/kisa_bin"
-  python3 -B - "$ROOT" "$kbin" <<'PY'
-import sys
-from pathlib import Path
-
-root = Path(sys.argv[1]).resolve()
-out = Path(sys.argv[2]).resolve()
-(out / ".lake/build/bin").mkdir(parents=True, exist_ok=True)
-for src, dst in (
-    (root / ".lake/build/lib", out / ".lake/build/lib"),
-    (root / "Kraken", out / "Kraken"),
-    (root / "lean-toolchain", out / "lean-toolchain"),
-):
-    if not dst.exists():
-        dst.symlink_to(src)
-for b in ("leanqbe", "leanqbe-arm64", "att2intel"):
-    dst = out / ".lake/build/bin" / b
-    if not dst.exists():
-        dst.symlink_to(root / ".lake/build/bin" / b)
-PY
-  python3 -B "$ROOT/test/common/link_native.py" \
-    --root "$ROOT" \
-    --bin-dir "$kbin/.lake/build/bin" \
-    --rdynamic \
-    --skip-build \
-    krakenrunner_x64=LeanQbeTest.T.IsaDiffFuzzRunnerX64 \
-    krakenrunner_aarch64=LeanQbeTest.T.IsaDiffFuzzRunnerArm64
-  export KISA_BIN_ROOT="$kbin"
-  echo "=== [kisa] Provisioned standalone KISA_BIN_ROOT=$KISA_BIN_ROOT ==="
+  export KISA_BIN_ROOT="$ROOT"
 }
 
 run_tier1_x64() {

@@ -5,7 +5,6 @@ public import BvDecideQbe.FFI
 public import BvDecideQbe.Encode
 public import BvDecideQbe.CecEncode
 public import BvDecideQbe.CecHints
-public import BvDecideQbe.CecFFI
 public import BvDecideQbe.Counterexample
 public import Std.Sync.Mutex
 public import Std.Tactic.BVDecide.Reflect
@@ -62,7 +61,7 @@ register_option bv_decide_qbe.arisca : Bool := {
 
 register_option bv_decide_qbe.cec : Bool := {
   defValue := false
-  descr := "Enable in-process verified CEC v2 CEX pre-filter (`libcec_qbe`) for `bv_decide_qbe`."
+  descr := "Enable verified CEC v2 equivalence & CEX dispatch (`runExec` `cecProc`)."
 }
 
 /-- Parse a `bv_decide_qbe.mode` string (`"enhanced"` or `"upstream"`), throwing a clean error
@@ -146,6 +145,43 @@ def withAriscaRunExecHook {m : Type → Type} [Monad m] [MonadLiftT IO m] [Monad
       else
         set (depth - 1, cur, saved) : IO Unit)
 
+/-- Optional `runExec`-backed CEC v2 certification hook (installed by `BvDecideQbe.CecFFI`
+and `BvDecideQbe.AriscaRunExec` to route `cec_decide` / `bv_decide_qbe.cec` through
+`LeanQbe.Attest.runExec` over `cecProc` without per-goal conclusion axioms). -/
+abbrev CecRunExecHook :=
+  Array Nat → UInt64 → Nat → MetaM CecSolveOutcome
+
+private initialize gCecRunExecHook :
+    Std.Mutex (Nat × Option CecRunExecHook × Option CecRunExecHook) ←
+  Std.Mutex.new (0, none, none)
+
+/-- Install or clear the `runExec`-backed CEC prover hook. -/
+def setCecRunExecHook (h? : Option CecRunExecHook) : IO Unit :=
+  gCecRunExecHook.atomically do
+    let (depth, _, _) ← get
+    set (depth, h?, h?)
+
+private def getCecRunExecHook : IO (Option CecRunExecHook) :=
+  gCecRunExecHook.atomically do
+    return (← get).2.1
+
+/-- Run `act` with `hook` installed as the `runExec` CEC prover hook across concurrent
+elaboration threads, restoring the prior hook only when the outermost active scope exits. -/
+def withCecRunExecHook {m : Type → Type} [Monad m] [MonadLiftT IO m] [MonadFinally m]
+    {α : Type} (hook : CecRunExecHook) (act : m α) : m α := do
+  (gCecRunExecHook.atomically do
+    let (depth, cur, saved) ← get
+    let saved' := if depth == 0 then cur else saved
+    set (depth + 1, some hook, saved') : IO Unit)
+  try act
+  finally
+    (gCecRunExecHook.atomically do
+      let (depth, cur, saved) ← get
+      if depth <= 1 then
+        set (0, saved, (none : Option CecRunExecHook))
+      else
+        set (depth - 1, cur, saved) : IO Unit)
+
 /-- Format and throw a `CounterExample` error using `explainCounterExampleQuality`. -/
 def throwCounterExample {α : Type} (cex : CounterExample) : MetaM α :=
   cex.goal.withContext do
@@ -194,22 +230,6 @@ def mkUnsatProof (reflectionResult : ReflectionResult) (witness : UnsatWitness)
       reflectionResult.satExpr.proveFalse unsatPrf
   return (auxAxiomName, exprDefName, falsePrf)
 
-/-- Timing and AIG metrics returned by `probeBVExprCec`. -/
-structure CecTimingReport where
-  nPi : Nat
-  aigGates : Nat
-  nOut : Nat
-  hintsBytes : Nat
-  nMerged : Nat
-  nOps : Nat
-  bitblastNs : Nat
-  hintGenNs : Nat
-  cecVerifyNs : Nat
-  workBytesUsed : Nat
-  attempts : Nat
-  status : BvDecideQbe.CecFFI.CecStatus
-  deriving Repr, BEq, Inhabited
-
 /-- Unpack word-packed `OP_CEX_PI` bits `[0 .. totalBits)` into 1-based byte-per-atom `model`
 matching `Counterexample.decodeSlotValue` (`model[atomBase[k] + j]`). -/
 def unpackCecCexModel (totalAtomBits : Nat) (cexWs : Array UInt32) : ByteArray := Id.run do
@@ -220,24 +240,29 @@ def unpackCecCexModel (totalAtomBits : Nat) (cexWs : Array UInt32) : ByteArray :
       model := model.set! (1 + k) 1
   return model
 
-/-- Run the 3-stage CEC pipeline (`bitblast -> CEH2 hints -> verified cec_check_bytes`) on
-`bvExpr` + pre-encoded `enc : EncodedProverProg`, returning `CecTimingReport` plus an optional
-counterexample `ByteArray` when `cec_check_bytes` returns `10` (`CEC_SAT`).
-Strictly status-only: zero solver axioms are minted from `CEC2` encoding. -/
-def runCecCheckWithTiming (bvExpr : BVLogicalExpr) (enc : EncodedProverProg)
-    (maxWorkBytes : UInt64 := BvDecideQbe.maxWorkBytes.toUInt64) :
-    IO (CecTimingReport × Option ByteArray) := do
+/-- Pure-kernel CEC v2 fallback (`<= std3`, `0` custom axioms) used when `BvDecideQbe.CecFFI`
+is not imported: certifies miters `<= maxKernelFraigGates` via `Cec.verifyBvpFraig` and
+surfaces `evalEfficient`-validated counterexamples on non-equivalent miters. -/
+private def solveBvpCecKernelOnly (words : Array Nat)
+    (maxKernelFraigGates : Nat := defaultMaxKernelFraigGates) : IO CecSolveOutcome := do
   let t0 ← IO.monoNanosNow
-  let prob := encodeBVExprToCec2 bvExpr enc.varTable enc.atomBase enc.stats.totalAtomBits
+  let some prob := encodeBvpWordsToCec2 words
+    | return { result := .reject }
   let t1 ← IO.monoNanosNow
   let hintOut := produceCec2Hints prob
   let t2 ← IO.monoNanosNow
-  let initCecWork :=
-    BvDecideQbe.CecFFI.estimateCecWorkBytes prob.nPi prob.gates.size prob.outs.size
-  let (status, workUsed, attempts) ←
-    BvDecideQbe.CecFFI.checkCecBytesWithStats prob.bytes hintOut.bytes initCecWork maxWorkBytes
-  let t3 ← IO.monoNanosNow
-  let rep : CecTimingReport := {
+  let res : CecSolveResult :=
+    if let some cexWs := hintOut.cexWords? then
+      .sat (some cexWs)
+    else if prob.gates.size <= maxKernelFraigGates then
+      match hintOut.fraigProof? with
+      | some (propFuel, proofSteps) =>
+        .unsat (mkFraigProofWitness words propFuel proofSteps) true
+      | none => .reject
+    else
+      .reject
+  return {
+    result := res
     nPi := prob.nPi
     aigGates := prob.gates.size
     nOut := prob.outs.size
@@ -246,21 +271,14 @@ def runCecCheckWithTiming (bvExpr : BVLogicalExpr) (enc : EncodedProverProg)
     nOps := hintOut.nOps
     bitblastNs := t1 - t0
     hintGenNs := t2 - t1
-    cecVerifyNs := t3 - t2
-    workBytesUsed := workUsed
-    attempts := attempts
-    status := status
+    cecVerifyNs := 0
+    workBytesUsed := 0
+    attempts := 1
   }
-  match status with
-  | .sat =>
-    let model? := hintOut.cexWords?.map (unpackCecCexModel enc.stats.totalAtomBits)
-    return (rep, model?)
-  | _ => return (rep, none)
 
 /-- Encode `bvExpr` into `BVP1` and solve in-process via `FFI.solveBVProgArrayWithStats` (or
-verified bundled ARiSCA dispatch when enabled) without emitting any axioms. When `features.cec` is
-enabled, first runs `cec_check_bytes` strictly as an untrusted-encoder CEX pre-filter (`0` axioms
-minted; validated CEX returned immediately, `.accept`/`.reject` falls through to `BVP1`). -/
+`LeanQbe.Attest.runExec`-backed ARiSCA / CEC dispatch when enabled) without emitting any
+axioms during probing. -/
 def probeBVExpr (bvExpr : BVLogicalExpr) (ctx : QbeContext := {}) :
     ReifyM (Except (Array (Expr × Bool × BVExpr.PackedBitVec)) (UnsatWitness × Nat × Nat)) := do
   let some enc := BvDecideQbe.encodeForProver bvExpr
@@ -273,10 +291,14 @@ def probeBVExpr (bvExpr : BVLogicalExpr) (ctx : QbeContext := {}) :
         return .error eqs
     if ctx.fuel > 0 then
       let cecOut ←
-        withTraceNode `Meta.Tactic.sat
-            (fun _ => return "Solving BVLogicalExpr via certified CEC v2") do
-          (solveBvpCecWithStats enc.words ctx.maxWorkBytes.toUInt64
-            ctx.maxKernelFraigGates : IO CecSolveOutcome)
+        if let some cecHook ← (getCecRunExecHook : IO _) then
+          withTraceNode `Meta.Tactic.sat
+              (fun _ => return "Solving BVLogicalExpr via certified CEC v2 (runExec)") do
+            cecHook enc.words ctx.maxWorkBytes.toUInt64 ctx.maxKernelFraigGates
+        else
+          withTraceNode `Meta.Tactic.sat
+              (fun _ => return "Solving BVLogicalExpr via kernel CEC v2") do
+            (solveBvpCecKernelOnly enc.words ctx.maxKernelFraigGates : IO CecSolveOutcome)
       trace[Meta.Tactic.sat]
         "CEC v2 pi={cecOut.nPi} gates={cecOut.aigGates} outs={cecOut.nOut} \
          merged={cecOut.nMerged} bitblast_us={cecOut.bitblastNs / 1000} \
@@ -322,20 +344,19 @@ def probeBVExpr (bvExpr : BVLogicalExpr) (ctx : QbeContext := {}) :
         | .ok (_, eqs) =>
           return .error eqs
       | _ => pure ()
-    -- Trusted in-process ARiSCA miter certification: prefer `runExec` (`LeanQbeAttest`)
-    -- when `BvDecideQbe.AriscaRunExec` is active; otherwise fall back to `libarisca_qbe.so`.
+    -- Trusted ARiSCA miter certification routed exclusively through `LeanQbe.Attest.runExec`
+    -- (`BvDecideQbe.AriscaRunExec` over `shippedAriscaWasmUnit`).
     if ctx.fuel > 0 then
-      let ariscaRes ←
-        if let some runExecHook ← (getAriscaRunExecHook : IO _) then
+      if let some runExecHook ← (getAriscaRunExecHook : IO _) then
+        let ariscaRes ←
           withTraceNode `Meta.Tactic.sat
               (fun _ => return "Solving BVP1 miter via ARiSCA (runExec)") do
             runExecHook enc.words ctx.maxWorkBytes.toUInt64
-        else
-          withTraceNode `Meta.Tactic.sat (fun _ => return "Solving BVP1 miter via ARiSCA") do
-            (solveBVProgArrayAriscaWithStats enc.words
-              ctx.maxWorkBytes.toUInt64 : IO (Option (UnsatWitness × Nat × Nat)))
-      if let some (witness, workUsed, attempts) := ariscaRes then
-        return .ok (witness, workUsed, attempts)
+        if let some (witness, workUsed, attempts) := ariscaRes then
+          return .ok (witness, workUsed, attempts)
+      else
+        throwError "Tactic `bv_decide_qbe` (`arisca := true`) requires \
+          `import BvDecideQbe.AriscaRunExec`"
   let outcome ←
     withTraceNode `Meta.Tactic.sat (fun _ => return "Solving BVP1 problem in-process") do
       (solveBVProgArrayWithStats enc.words initWork.toUInt64

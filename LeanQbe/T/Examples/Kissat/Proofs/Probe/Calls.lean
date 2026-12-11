@@ -147,6 +147,11 @@ public theorem probeSparseInv_of_core {F0 : CNF Nat} {h h' : FullHdr} {vs vs' : 
       last_learned := by
         have hal : h'.arena_len = h.arena_len := congrArg ProbeCoreView.arena_len hv
         rw [hal, har, hll]; exact hw.last_learned
+      first_red_ok := by
+        have hal : h'.arena_len = h.arena_len := congrArg ProbeCoreView.arena_len hv
+        have hfr : h'.first_reducible = h.first_reducible :=
+          congrArg ProbeCoreView.first_reducible hv
+        rw [FirstReducibleOk, hal, hfr, har]; exact hw.first_red_ok
       swp_sched_len_le := by
         have hmv : h'.max_vars = h.max_vars := congrArg (fun v => v.cfg.max_vars) hv
         rw [hgu, hmv]; exact hw.swp_sched_len_le
@@ -182,6 +187,11 @@ public theorem probeDenseInv_of_core {F0 : CNF Nat} {h h' : FullHdr} {vs vs' : A
       last_learned := by
         have hal : h'.arena_len = h.arena_len := congrArg ProbeCoreView.arena_len hv
         rw [hal, har, hll]; exact hw.last_learned
+      first_red_ok := by
+        have hal : h'.arena_len = h.arena_len := congrArg ProbeCoreView.arena_len hv
+        have hfr : h'.first_reducible = h.first_reducible :=
+          congrArg ProbeCoreView.first_reducible hv
+        rw [FirstReducibleOk, hal, hfr, har]; exact hw.first_red_ok
       swp_sched_len_le := by
         have hmv : h'.max_vars = h.max_vars := congrArg (fun v => v.cfg.max_vars) hv
         rw [hgu, hmv]; exact hw.swp_sched_len_le
@@ -262,6 +272,7 @@ public theorem probeSpState_set_glueUsed {F0 : CNF Nat} {hp : BitVec 64} {h0 h :
           marks_clear := hw.marks_clear
           arena_nodup := hw.arena_nodup
           last_learned := hw.last_learned
+          first_red_ok := hw.first_red_ok
           dense_zero := hw.dense_zero
           swp_sched_len_le := hx }⟩
     fuel := hs.fuel }

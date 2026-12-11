@@ -25,9 +25,14 @@
   "legacy_import_re": "(?:^|\\.)LeanLCNF\\.LcnfC0[A-Za-z0-9]*(?:Proof|Spec)[A-Za-z0-9]*(?:\\.|$)",
   "legacy_label": "LeanLCNF.LcnfC0*Proof/Spec",
   "exempt_spec_top": [
+    "BigNum",
+    "Containers",
+    "Ffi",
     "HdrFrame",
     "HdrRecord",
     "Ref",
-    "RtState"
+    "Rt",
+    "RtState",
+    "Strings"
   ]
 }

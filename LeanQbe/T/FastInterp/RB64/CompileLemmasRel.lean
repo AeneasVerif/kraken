@@ -152,7 +152,8 @@ theorem rb64LsDepthOk_lookupLabel {rs : List Ty} :
         fnInfo.numSlots.toNat ∧
       RB64CodeAt R infoLbl.pc
         { depth := frame.vs.length + ts.length, lbls := fullLbls, fnTable := fnTable } b ∧
-      tflatFiSupported sigs b = true)
+      tflatFiSupported sigs b = true ∧
+      tflatNoCallTable b = true)
 
 /-- Correspondence between the interpreter group stack `ls` and compiled `ctx.lbls`. -/
 @[expose] def RB64LblRel (R : RB64.Prog) (sigs : List SigEntry) (fnInfo : RB64.FnInfo)
@@ -181,6 +182,77 @@ private theorem pushTBlocks_mem_supported (sigs : List SigEntry) {rs : List Ty} 
     · exact hsup.1
     · exact hacc x hx
 
+private theorem pushTBlocks_mem_noCallTable {rs : List Ty} :
+    {sig : List (List Ty)} → (bodies : TBlocks rs sig) →
+    (acc : List ((_ : List Ty) × TFlat rs)) →
+    tblocksNoCallTable bodies = true →
+    (∀ e ∈ acc, tflatNoCallTable e.2 = true) →
+    ∀ e ∈ pushTBlocks bodies acc, tflatNoCallTable e.2 = true
+  | _, .nil, _, _, hacc, e, he => hacc e he
+  | _, .cons b bs, acc, hnc, hacc, e, he => by
+    simp only [tblocksNoCallTable, Bool.and_eq_true] at hnc
+    apply pushTBlocks_mem_noCallTable bs _ hnc.2 _ e he
+    intro x hx; simp only [List.mem_cons] at hx
+    rcases hx with rfl | hx
+    · exact hnc.1
+    · exact hacc x hx
+
+private theorem rb64_emit_ctTable_irrel (base : Nat) (ctx1 ctx2 : Ctx)
+    (hd : ctx1.depth = ctx2.depth) (hl : ctx1.lbls = ctx2.lbls) (hf : ctx1.fnTable = ctx2.fnTable)
+    {rs : List Ty} : (tf : TFlat rs) → QbeToRB64.emit base ctx1 tf = QbeToRB64.emit base ctx2 tf
+  | .let_ (ts := ts) op k => by
+    dsimp only [QbeToRB64.emit]; rw [hd]
+    congr 1; exact rb64_emit_ctTable_irrel _ (ctx1.pushDepth ts.length) (ctx2.pushDepth ts.length)
+      (by simp [Ctx.pushDepth, hd]) hl hf k
+  | .load t a k => by
+    dsimp only [QbeToRB64.emit]; rw [hd]
+    congr 1; exact rb64_emit_ctTable_irrel _ (ctx1.pushDepth 1) (ctx2.pushDepth 1)
+      (by simp [Ctx.pushDepth, hd]) hl hf k
+  | .store v a k => by
+    dsimp only [QbeToRB64.emit]; rw [hd]
+    congr 1; exact rb64_emit_ctTable_irrel _ ctx1 ctx2 hd hl hf k
+  | .call f bs args k _ => by
+    dsimp only [QbeToRB64.emit]; rw [hd, hf]
+    congr 1; exact rb64_emit_ctTable_irrel _ (ctx1.pushDepth bs.length) (ctx2.pushDepth bs.length)
+      (by simp [Ctx.pushDepth, hd]) hl hf k
+  | .callTable _ _ _ _ _ => rfl
+  | .roAddr _ _ => rfl
+  | .stackalloc _ _ _ _ _ => rfl
+  | .jnz (.imm true) t _ => rb64_emit_ctTable_irrel base ctx1 ctx2 hd hl hf t
+  | .jnz (.imm false) _ e => rb64_emit_ctTable_irrel base ctx1 ctx2 hd hl hf e
+  | .jnz (.var i) t e => by
+    dsimp only [QbeToRB64.emit, Ctx.toDepth]; rw [hd, hl]
+    congr 1; congr 1
+    · exact rb64_emit_ctTable_irrel _ ctx1 ctx2 hd hl hf e
+    · exact rb64_emit_ctTable_irrel _ ctx1 ctx2 hd hl hf t
+  | .jump j args => by dsimp only [QbeToRB64.emit]; rw [hd, hl]
+  | .ret vs => by dsimp only [QbeToRB64.emit]; rw [hd]
+  | .exit _ _ | .hlt => rfl
+  | .group bodies k => by
+    dsimp only [QbeToRB64.emit]; rw [hd, hl]
+    congr 1
+    · apply rb64_emit_ctTable_irrel
+      · rfl
+      · rfl
+      · exact hf
+    · apply rb64_emitBlocks_ctTable_irrel
+      · rfl
+      · rfl
+      · exact hf
+where
+  rb64_emitBlocks_ctTable_irrel (base : Nat) (ctx1 ctx2 : Ctx)
+      (hd : ctx1.depth = ctx2.depth) (hl : ctx1.lbls = ctx2.lbls) (hf : ctx1.fnTable = ctx2.fnTable)
+      {rs : List Ty} : {sig : List (List Ty)} → (bs : TBlocks rs sig) →
+      QbeToRB64.emitBlocks base ctx1 bs = QbeToRB64.emitBlocks base ctx2 bs
+    | _, .nil => rfl
+    | _, .cons (ts := ts) b bs => by
+      dsimp only [QbeToRB64.emitBlocks]
+      have hb := rb64_emit_ctTable_irrel base (ctx1.pushDepth ts.length) (ctx2.pushDepth ts.length)
+        (by simp [Ctx.pushDepth, hd]) hl hf b
+      rw [hb]
+      congr 1
+      exact rb64_emitBlocks_ctTable_irrel _ ctx1 ctx2 hd hl hf bs
+
 theorem rb64LblRel_group {R : RB64.Prog} {sigs : List SigEntry} {fnInfo : RB64.FnInfo}
     {rs : List Ty} {sig : List (List Ty)} {pc : Nat} {ctx : Ctx}
     {ls : List (GroupFrame rs)} {vs : List ((t : Ty) × Val t)}
@@ -194,7 +266,8 @@ theorem rb64LblRel_group {R : RB64.Prog} {sigs : List SigEntry} {fnInfo : RB64.F
     (hreq : QbeToRB64.reqSlotsTBlocks
       { depth := ctx.depth, lbls := pushGroupDepths ctx.depth sig (ctx.lbls.map (·.savedDepth)) }
       bodies ≤ fnInfo.numSlots.toNat)
-    (hsup : tblocksFiSupported sigs bodies = true) :
+    (hsup : tblocksFiSupported sigs bodies = true)
+    (hnoct : tblocksNoCallTable bodies = true) :
     RB64LblRel R sigs fnInfo ctx.fnTable (GroupFrame.ofTBlocks bodies vs :: ls)
       (rb64GroupInnerCtx pc ctx bodies k).lbls := by
   let ctx' := rb64GroupInnerCtx pc ctx bodies k
@@ -241,6 +314,9 @@ theorem rb64LblRel_group {R : RB64.Prog} {sigs : List SigEntry} {fnInfo : RB64.F
       have hsupB : tflatFiSupported sigs b = true :=
         pushTBlocks_mem_supported sigs bodies [] hsup (fun _ hm => by cases hm)
           ⟨ts, b⟩ (List.mem_of_getElem? he)
+      have hnoctB : tflatNoCallTable b = true :=
+        pushTBlocks_mem_noCallTable bodies [] hnoct (fun _ hm => by cases hm)
+          ⟨ts, b⟩ (List.mem_of_getElem? he)
       have hreqB : QbeToRB64.reqSlotsTFlat (dctx'.pushDepth ts.length) b ≤
           fnInfo.numSlots.toNat :=
         pushTBlocks_mem_reqSlots dctx' bodies [] fnInfo.numSlots.toNat hreq
@@ -255,10 +331,15 @@ theorem rb64LblRel_group {R : RB64.Prog} {sigs : List SigEntry} {fnInfo : RB64.F
             lbls := (rb64GroupInnerCtx pc ctx bodies k).lbls.map (·.savedDepth) } := by
         rw [← hto]; dsimp only [Ctx.toDepth, DepthCtx.pushDepth]; rw [hdepth]; rfl
       refine ⟨ts, b, infoLbl, rfl, rfl, hsd.trans hdepth.symm, har, by omega,
-        ?_, ?_, ?_, hsupB⟩
+        ?_, ?_, ?_, hsupB, hnoctB⟩
       · rw [← hpushTo]; exact hbd
       · rw [← hpushTo]; exact hreqB
-      · simpa only [ctx', Ctx.pushDepth, rb64GroupInnerCtx, hdepth, hfnCtx, hlblEq] using hcb
+      · dsimp only [RB64CodeAt] at hcb ⊢
+        rwa [rb64_emit_ctTable_irrel infoLbl.pc (ctx'.pushDepth ts.length)
+          { depth := vs.length + ts.length, lbls := (rb64GroupInnerCtx pc ctx bodies k).lbls,
+            fnTable := ctx.fnTable }
+          (by simp [ctx', Ctx.pushDepth, rb64GroupInnerCtx, hdepth])
+          rfl hfnCtx b] at hcb
 
 theorem rb64LblRel_lookupLabel {R : RB64.Prog} {sigs : List SigEntry} {fnInfo : RB64.FnInfo}
     {fnTable : List FnEntry} {rs : List Ty} :
@@ -282,6 +363,7 @@ theorem rb64LblRel_lookupLabel {R : RB64.Prog} {sigs : List SigEntry} {fnInfo : 
       RB64CodeAt R infoLbl.pc
         { depth := vs_tgt.length + ts'.length, lbls := lbls_tgt, fnTable := fnTable } b ∧
       tflatFiSupported sigs b = true ∧
+      tflatNoCallTable b = true ∧
       RB64LblRel R sigs fnInfo fnTable ls_tgt lbls_tgt
   | [], _, _, _, _, _, _, _, hlu => by simp [lookupLabel] at hlu
   | frame :: rest, _, j, ts', b, vs_tgt, ls_tgt, hrel, hlu => by
@@ -303,7 +385,8 @@ theorem rb64LblRel_lookupLabel {R : RB64.Prog} {sigs : List SigEntry} {fnInfo : 
         injection htuple with hb hrem
         injection hrem with hvs hls
         subst hb; subst hvs; subst hls
-        rcases hall j hj with ⟨ts1, b1, infoLbl, he1, hl1, hsd, har, hpc1, hpc2, hreqB, hcb, hsupB⟩
+        rcases hall j hj with
+          ⟨ts1, b1, infoLbl, he1, hl1, hsd, har, hpc1, hpc2, hreqB, hcb, hsupB, hnoctB⟩
         rw [he] at he1
         simp only [Option.some.injEq, Sigma.mk.injEq] at he1
         rcases he1 with ⟨rfl, heqB⟩
@@ -313,7 +396,7 @@ theorem rb64LblRel_lookupLabel {R : RB64.Prog} {sigs : List SigEntry} {fnInfo : 
           rw [listLblGet?_eq_getElem?, List.getElem?_append_left (by omega)]
           exact hl1
         exact ⟨infoLbl, lblsPrefix ++ restLbls, hgetLbl, hsd, hvsLe, har, hpc1, hpc2, hreqB,
-          hcb, hsupB, ⟨lblsPrefix, restLbls, rfl, ⟨hlenPref, hvsLe, hall⟩, hrest⟩⟩
+          hcb, hsupB, hnoctB, ⟨lblsPrefix, restLbls, rfl, ⟨hlenPref, hvsLe, hall⟩, hrest⟩⟩
     · rename_i hnj
       have hih := rb64LblRel_lookupLabel hrest hlu
       rcases hih with ⟨infoLbl, lbls_tgt, hgetR, hrest'⟩

@@ -31,6 +31,7 @@ open LeanQbe.T.Examples.Kissat.Spec
       (h.oom = 0#64 → DenseWatchLargeOk h vs) ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned ∧
+      FirstReducibleOk h.arena_len.toNat h.first_reducible vs.arena ∧
       (h.dense_mode ≠ 0#64 → h.oom = 0#64) ∧
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h enterDenseArrs vs ⋆ R) m ∧
       ∀ (ok : Bool) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
@@ -39,6 +40,7 @@ open LeanQbe.T.Examples.Kissat.Spec
         ArrLensOk h' enterDenseArrs vs' →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
         LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
+        FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena →
         h'.fuel.toNat ≤ h.fuel.toNat →
         h'.cur_level = 0#64 →
         (∃ F_cur', CoreWitnessInv F0 F_cur' h' vs') →

@@ -1299,23 +1299,21 @@ public theorem stepBaseOff_good (ρ : FEnv) (next : Nat) (m : BaseOffMap)
     rcases hvals with ⟨hxa, hyb, _⟩
     by_cases hadd : code = .add i64
     · subst hadd
-      simp only [OpCode.wp_add, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2, vals] at hw ⊢
+      simp only [OpCode.wp_add, lift2, vals] at hw ⊢
       refine ⟨hw, ?_⟩
       simp only [stepBaseOff, stepBaseOff2]
       simpa [fupdTup] using hm.insertAddrOpt (a₂.val + b₂.val) fun ak hak => by
         obtain ⟨h1, h2⟩ := addAddr_good hm hx hy hak; exact ⟨h1, by rw [h2, hxa, hyb]⟩
     · by_cases hsub : code = .sub i64
       · subst hsub
-        simp only [OpCode.wp_sub, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2,
-          vals] at hw ⊢
+        simp only [OpCode.wp_sub, lift2, vals] at hw ⊢
         refine ⟨hw, ?_⟩
         simp only [stepBaseOff, stepBaseOff2]
         simpa [fupdTup] using hm.insertAddrOpt (a₂.val - b₂.val) fun ak hak => by
           obtain ⟨h1, h2⟩ := subAddr_good hm hx hy hak; exact ⟨h1, by rw [h2, hxa, hyb]⟩
       · by_cases hmul : code = .mul i64
         · subst hmul
-          simp only [OpCode.wp_mul, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2,
-            vals] at hw ⊢
+          simp only [OpCode.wp_mul, lift2, vals] at hw ⊢
           refine ⟨hw, ?_⟩
           cases y with
           | imm d =>
@@ -1335,8 +1333,7 @@ public theorem stepBaseOff_good (ρ : FEnv) (next : Nat) (m : BaseOffMap)
               simpa [fupdTup] using hm.upd_fupd (a₂.val * b₂.val)
         · by_cases hshl : code = .shl i64
           · subst hshl
-            simp only [OpCode.wp_shl, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2,
-              vals] at hw ⊢
+            simp only [OpCode.wp_shl, lift2, vals] at hw ⊢
             refine ⟨hw, ?_⟩
             cases y with
             | imm d =>
@@ -1376,13 +1373,13 @@ public theorem stepBaseOff_good (ρ : FEnv) (next : Nat) (m : BaseOffMap)
         · subst hz
           dsimp only [vals] at hw ⊢; simp only [OpCode.wp_zext] at hw ⊢
           simp only [stepBaseOff]
-          exact ⟨hw.1, hw.2,
+          exact ⟨hw,
             insIdx _ _ hx.mono (by simp [idxKeyEval, FKey.fev_fupd _ hx, hvals.1])⟩
         · by_cases hsx : code = .sext 32 64
           · subst hsx
             dsimp only [vals] at hw ⊢; simp only [OpCode.wp_sext] at hw ⊢
             simp only [stepBaseOff]
-            exact ⟨hw.1, hw.2,
+            exact ⟨hw,
               insIdx _ _ hx.mono (by simp [idxKeyEval, FKey.fev_fupd _ hx, hvals.1])⟩
           · exact hm.stepBaseOff_same code _ (by simp [stepBaseOff, hz, hsx]) (a₂, ()) P hw
       · have heq : stepBaseOff next m code kargs = m := by
@@ -1692,7 +1689,7 @@ public theorem computeLetGather_sound {Γ : List Ty} {inVs : List ((t : Ty) × V
         dsimp only
         have ht := resolveGatherArg_sound hΓ hρ hgm hca hda1 hr
         refine ⟨rfl, av.val.setWidth n, fun P => ?_, fun t htmem => ?_, fun i hi => ?_⟩
-        · dsimp only [vals]; simp only [OpCode.wp_zext, hmn, true_and]
+        · dsimp only [vals]; simp only [OpCode.wp_zext]
         · obtain ⟨h1, h2, h3, h4⟩ := ht.1 t htmem
           exact ⟨by omega, h2, h3, h4⟩
         · rw [BitVec.getLsbD_setWidth]
@@ -1725,7 +1722,7 @@ public theorem computeLetGather_sound {Γ : List Ty} {inVs : List ((t : Ty) × V
         dsimp only
         have ht := resolveGatherArg_sound hΓ hρ hgm hca hda1 hr
         refine ⟨rfl, av.val.setWidth n, fun P => ?_, fun t htmem => ?_, fun i hi => ?_⟩
-        · dsimp only [vals]; simp only [OpCode.wp_trunc, hcond.1, true_and]
+        · dsimp only [vals]; simp only [OpCode.wp_trunc]
         · simp only [List.mem_filter, decide_eq_true_eq] at htmem
           obtain ⟨_, h2, h3, h4⟩ := ht.1 t htmem.1
           exact ⟨htmem.2, h2, h3, h4⟩
@@ -1774,8 +1771,7 @@ public theorem computeLetGather_sound {Γ : List Ty} {inVs : List ((t : Ty) × V
           refine ⟨rfl, av.val <<< sh, fun P => ?_, fun t htmem => ?_, fun i hi => ?_⟩
           · dsimp only [vals, Arg.val]
             rw [OpCode.wp_shl]
-            have hfloat : (Ty.bits n).hasFloat = false := rfl
-            simp only [hfloat, Bool.false_eq_true, ↓reduceIte, lift2]
+            simp only [lift2]
             rfl
           · simp only [List.mem_map] at htmem
             obtain ⟨t0, ht0, rfl⟩ := htmem
@@ -1963,8 +1959,7 @@ public theorem computeLetGather_sound {Γ : List Ty} {inVs : List ((t : Ty) × V
     refine ⟨rfl, av.val + bv.val, fun P => ?_, fun t htmem => ?_, fun i hi => ?_⟩
     · dsimp only [vals]
       rw [OpCode.wp_add]
-      have hfloat : (Ty.bits n).hasFloat = false := rfl
-      simp only [hfloat, Bool.false_eq_true, ↓reduceIte, lift2]
+      simp only [lift2]
     · rcases List.mem_append.1 htmem with htmem | htmem
       · exact htA.1 t htmem
       · exact htB.1 t htmem

@@ -188,6 +188,7 @@ public theorem forEachUse_and (fns : Array FnInfo) (fn : FnInfo) (ins : Instr) (
   · case call fnIdx argBase _ =>
     cases hf : fns[fnIdx.toNat]? <;> simp_all
     exact rangeAll_and _ _ p q hp hq
+  · case callTable => exact rangeAll_and _ _ p q hp.2 hq.2
   · case ret => exact rangeAll_and _ _ p q hp hq
 
 public theorem evalCmpU_eq_evalCmpBool (o : CmpCode) (sh : UInt8) (a b : UInt64) {r : Bool}
@@ -1203,10 +1204,12 @@ public theorem nextOutVC_eq_of_def2 (fns : Array FnInfo) (vc : Array (Option UIn
   cases ins <;> (dsimp only [instrDef0?, instrDef1?, nextOutVC] at h0 h1 ⊢; simp_all)
 
 public theorem nextOutVC_eq_of_noDef (fns : Array FnInfo) (vc : Array (Option UInt64)) {ins : Instr}
-    (h0 : instrDef0? ins = none) (hnc : ∀ fn a r, ins ≠ .call fn a r) :
+    (h0 : instrDef0? ins = none) (hnc : ∀ fn a r, ins ≠ .call fn a r)
+    (hnct : ∀ t i a r ar rc, ins ≠ .callTable t i a r ar rc) :
     nextOutVC fns vc ins = vc := by
   cases ins with
   | call fn a r => exact absurd rfl (hnc fn a r)
+  | callTable t i a r ar rc => exact absurd rfl (hnct t i a r ar rc)
   | _ => dsimp only [instrDef0?, instrDef1?, nextOutVC] at h0 ⊢ <;> simp_all
 
 
@@ -1291,10 +1294,12 @@ public theorem nextOutPhys_eq_of_def2 (fns : Array FnInfo) (pc : Array (Option U
 
 public theorem nextOutPhys_eq_of_noDef (fns : Array FnInfo) (pc : Array (Option UInt64))
     (pe : Array (Option Slot)) {ins' : Instr}
-    (h0 : instrDef0? ins' = none) (hnc : ∀ fn a r, ins' ≠ .call fn a r) :
+    (h0 : instrDef0? ins' = none) (hnc : ∀ fn a r, ins' ≠ .call fn a r)
+    (hnct : ∀ t i a r ar rc, ins' ≠ .callTable t i a r ar rc) :
     nextOutPhys fns pc pe ins' = (pc, pe) := by
   cases ins' with
   | call fn a r => exact absurd rfl (hnc fn a r)
+  | callTable t i a r ar rc => exact absurd rfl (hnct t i a r ar rc)
   | _ => dsimp only [instrDef0?, instrDef1?, nextOutPhys] at h0 ⊢ <;> simp_all
 
 public theorem nextOutPhys_set1_ok (fns : Array FnInfo) (pc : Array (Option UInt64))

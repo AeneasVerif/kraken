@@ -380,7 +380,7 @@ def x64UniformI32Splat? : (t : Ty) → Val t → Option Nat
 def x64SupportsVecOp {sig rs : List Ty} (code : OpCode sig rs)
     (args : Tup (Arg (fun _ => Unit)) sig) : Bool :=
   match code, args with
-  | .copy t, _ => t == f64 || x64IsPackedF64 t || x64IsPackedWidth t
+  | .copy t, _ | .declassify t, _ => t == f64 || x64IsPackedF64 t || x64IsPackedWidth t
   | .add t, _ => x64IsI32Vec t && (t.size == 128 || t.size == 256 || t.size == 512)
   | .and t, _ | .xor t, _ => t == f64 || x64IsPackedF64 t || x64IsPackedWidth t
   | .or t, _ | .not t, _ | .ternlog t _, _ => x64IsPackedWidth t
@@ -1114,7 +1114,7 @@ def x64VopIns {sig rs : List Ty} (code : OpCode sig rs)
     | some w, (.vec vd, ()) => if w == .w64 then none else (f w vd).map (·, maskNone)
     | _, _ => none
   match code with
-  | .copy t =>
+  | .copy t | .declassify t =>
     match x64VecSlotWidth t, pas, dsts with
     | some w, (pa, ()), (.vec vd, ()) =>
       match pa with

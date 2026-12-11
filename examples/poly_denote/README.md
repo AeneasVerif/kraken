@@ -3,13 +3,17 @@
 A normalizer written in an imperative language (LeanQbe C0) works on polynomials encoded as byte
 arrays. A proof by reflection also needs a `denote` function that maps those bytes to a ring
 element. `denote ctx bytes` is not a closed term (`ctx` holds the atoms of the goal), so no native
-evaluator can run it: the Lean kernel has to reduce it. This package contains
+evaluator can run it: the Lean kernel has to reduce it. This example contains
 
-* a `denote` on bytes that the kernel reduces in linear time, for the setting of
-  `Init/Grind/Ring/CommSolver.lean` (`Poly`, `Mon`, `Context := RArray`);
+* a `denote` on bytes that the kernel reduces in linear time, for the setting of Lean core's
+  `grind` commutative-ring solver (upstream file Init/Grind/Ring/CommSolver.lean: `Poly`, `Mon`,
+  `Context := RArray`);
 * a polynomial normalizer written in C0 on the same bytes, verified against that `denote`;
 * a tactic that proves goals over an arbitrary commutative ring by running the C0 code;
 * a benchmark of the alternatives, run in the real kernel.
+
+The sources live in the `tier1/` Lake workspace under `tier1/Examples/PolyDenote/` (moved there
+from this directory in 7f46b7284, JIT-CONSOL-6). This directory now only holds this README.
 
 ## The design in four sentences
 
@@ -20,10 +24,10 @@ evaluator can run it: the Lean kernel has to reduce it. This package contains
    `Nat.shiftRight` and one `Nat.land`, both GMP-accelerated, whatever the field's width. C0
    reads the same field with one `u64` load.
 3. `denoteK` is written with `Nat.rec` and `Bool.rec` on `Nat.beq`/`Nat.blt`, like the `_k`
-   definitions of `CommSolver.lean`: no `match`, no `ite`, no well-founded recursion.
+   definitions of the upstream CommSolver: no `match`, no `ite`, no well-founded recursion.
 4. `denoteK` reduces to exactly the term `Poly.denote` produces on the decoded polynomial
    (`denoteK_eq`), and `denoteK'` to the term of `Poly.denote'` (`denoteK'_eq`), so every theorem
-   of `CommSolver.lean` about `Poly.denote` applies to the bytes.
+   of the upstream CommSolver about `Poly.denote` applies to the bytes.
 
 ## Wire format W16
 
@@ -41,9 +45,11 @@ term. Limits of this profile: 4 factors per monomial, `var < 256`, `pow < 256`, 
 
 The monomial word comes first on purpose: see "Nat literals hash by their low 64 bits" below.
 
-## What is in the package
+## What is in the example
 
-`PolyDenote` needs Lean core only. `PolyNorm` needs LeanQbe.
+There are two Lake libraries in `tier1/lakefile.toml`, both with `srcDir = "Examples/PolyDenote"`.
+`PolyDenote` imports Lean core only. `PolyNorm` also needs LeanQbe, `native`, and `attest`, which
+the `tier1` package requires.
 
 | File | Contents |
 |---|---|
@@ -51,6 +57,8 @@ The monomial word comes first on purpose: see "Nat literals hash by their low 64
 | [PolyDenote/Spec](../../tier1/Examples/PolyDenote/PolyDenote/Spec.lean) | the ring-free contract of a normalizer |
 | [PolyDenote/Records](../../tier1/Examples/PolyDenote/PolyDenote/Records.lean) | records as memory words; steps of the normalizer |
 | [PolyDenote/Examples](../../tier1/Examples/PolyDenote/PolyDenote/Examples.lean) | open-term examples checked by the kernel alone |
+| [PolyNorm/Elab](../../tier1/Examples/PolyDenote/PolyNorm/Elab.lean) | `poly_c0!`, a C0 translation unit with exported bodies (C0 elaboration, not the tactic) |
+| [PolyNorm/Bytes](../../tier1/Examples/PolyDenote/PolyNorm/Bytes.lean) | byte buffers as word arrays, and as the kernel's `Nat` |
 | [PolyNorm/Program](../../tier1/Examples/PolyDenote/PolyNorm/Program.lean) | the C0 normalizer and its contracts |
 | [PolyNorm/Proofs](../../tier1/Examples/PolyDenote/PolyNorm/Proofs.lean) | the C0 code satisfies its contracts |
 | [PolyNorm/Proc](../../tier1/Examples/PolyDenote/PolyNorm/Proc.lean) | the normalizer as a `NativeProc`; what a run means |
@@ -114,9 +122,9 @@ theorem normal_form (x y z : α) :
 ```
 
 * `poly_c0` runs the C0 code in the kernel (`ExecPolicy.kernelOnly`). The proof uses no axiom
-  beyond `propext`, `Classical.choice`, `Quot.sound`. It is slow: `x + x = 2 • x` takes about
-  two minutes, nearly all of the time it takes to compile `Demo.lean`. With `poly_c0!` the same
-  goal takes about 2 s.
+  beyond `propext`, `Classical.choice`, `Quot.sound`. It is slow. When the example landed
+  (7edb9ae75), `x + x = 2 • x` (`kernel_only`) took about two minutes, nearly all of the time it
+  took to compile `Demo.lean`, and about 2 s with `poly_c0!`.
 * `poly_c0!` uses the default policy, here the compiled verified interpreter. The proof
   depends on one observation axiom stating the run, as in the other `native_*` examples.
 
@@ -128,7 +136,9 @@ Kernel time to check `T = denote ctx data` for a pseudo-random polynomial with `
 atoms of an arbitrary `CommRing α`, where `T` is the term `Poly.denote` produces. Lean
 `nightly-2026-11-08`, milliseconds, best of 5 checks, on a shared 48-core machine; runs differ
 by up to 30%. Heartbeats and node counts are deterministic. The harness calls the kernel
-directly (`Environment.addDeclCore`) with no recursion-depth limit. Reproduce with `./bench.sh`.
+directly (`Environment.addDeclCore`) with no recursion-depth limit. These numbers come from one
+run, reported in this README when the benchmark landed (7edb9ae75). They have not been
+re-measured since. Reproduce with `bash tier1/Examples/PolyDenote/bench.sh`.
 
 | `data`, `denote` (row) | N=10 | N=50 | N=200 | N=1000 | heartbeats | nodes |
 |---|---|---|---|---|---|---|
@@ -150,7 +160,7 @@ rows are checked once, so their times are the noisiest. The closed check `encPol
 structured `p` (`dual`) takes 0.47, 1.6, 5.2 and 26 ms.
 
 Size of the `.olean` of the theorem at N=1000, minus that of the `base` theorem
-(`./bench.sh --olean`): 19 KB for the `Nat`, 113 KB for the `Poly` literal, 293 KB for the
+(`bench.sh --olean`): 19 KB for the `Nat`, 113 KB for the `Poly` literal, 293 KB for the
 compact `List UInt8`, 557 KB for the W16 `List UInt8`.
 
 What the measurements say:
@@ -175,8 +185,8 @@ What the measurements say:
 * **Nat literals hash by their low 64 bits.** A list of 4001 record literals with the
   coefficient in the low word costs 31.0 M heartbeats and 1.5 s; with the monomial low, 10.7 M
   and 0.9 s (`recsCoefLow`, `recsMonLow`). Many records share a small coefficient, few share a
-  monomial. The hash of `Expr.lit (.natVal n)` is computed from `UInt64.ofNat n`
-  (`Lean/Expr.lean`, `Init/Data/Hashable.lean`), so literals that agree on their low word
+  monomial. The hash of `Expr.lit (.natVal n)` is computed from `UInt64.ofNat n` (upstream Lean
+  core sources Lean/Expr.lean and Init/Data/Hashable.lean), so literals that agree on their low word
   collide. That these collisions are what costs the time is inferred from the measurement; the
   kernel's C++ caches were not inspected.
 * **Atom lookup is a separate, equal cost.** With 256 atoms instead of 16, `Poly.rec` goes from
@@ -189,14 +199,17 @@ What the measurements say:
 
 ```
 (cd tier1 && lake build --wfail PolyDenote PolyNorm)
-bash tier1/Examples/PolyDenote/bench.sh --olean
+(cd tier1 && lake lean Examples/PolyDenote/PolyNorm/Demo.lean)
+bash tier1/Examples/PolyDenote/bench.sh            # add --olean for the .olean sizes
 ```
 
-Run `lake` under the repository's resource limits, as `bench.sh` does:
-`timeout 1800 systemd-run --user --scope --slice=leanqbe-builds.slice -p MemoryMax=16G
--p OOMPolicy=kill env -u LAKE_CACHE_DIR lake build --wfail`. `lake build PolyDenote` builds the
-core-only part in a few seconds.
+`bench.sh` builds `PolyDenote` and runs every Lean process under the repository's cgroup limits
+(`build_cgroup_cmd` from `scripts/common.sh`, 16G, `leanqbe-builds.slice`, `BENCH_TIMEOUT`
+default 1800 s). Wrap your own `lake` calls the same way. `bash scripts/tier1_check.sh --suite
+examples` builds `PolyDenote` and `PolyNorm` and audits the `PolyNorm.Demo` theorems listed in
+`scripts/headlines.d/tier1/examples.txt` (the standard three axioms plus at most one attestation
+observation). Step 11 of `scripts/native_ci.sh` builds both libraries and runs `Demo.lean`.
 
-No constant of `PolyDenote` or of `PolyNorm/{Elab,Bytes,Program,Proofs,Proc}.lean` uses an axiom
-beyond `propext`, `Classical.choice` and `Quot.sound`; `audit_axioms --fingerprints` passes on
-their main theorems and on `Demo.kernel_only`.
+When it is compiled, `Demo.lean` checks that `kernel_only` uses only `propext`,
+`Classical.choice`, and `Quot.sound`. It also checks that `combine_cancel`, `powers_constants`, and
+`normal_form` each add exactly one observation axiom to those three.

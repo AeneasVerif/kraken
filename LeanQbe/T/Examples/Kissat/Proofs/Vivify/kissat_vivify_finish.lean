@@ -143,7 +143,7 @@ public theorem fin_mark_bt_ret1_wp {Γ : Env}
       rename_i m_v hm_v
       let hv := h.set_viv_cnt (h.viv_cnt + 1#64)
       have hcv : h.CfgEq hv := by cases h; rfl
-      have rv := r.hdr hcv (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
+      have rv := r.hdr hcv (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
         (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
         (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
         (by cases h; rfl)
@@ -431,7 +431,7 @@ public theorem fin_sub_flags_wp {Γ : Env}
         rename_i mm hmn
         let h3 := (h.set_num_redundant nr).set_num_irred (h.num_irred + 1#64)
         have hc3 : h.CfgEq h3 := by cases h; rfl
-        have r3 := r.hdr hc3 (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
+        have r3 := r.hdr hc3 (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
           (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
           (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
           (by cases h; rfl)
@@ -891,7 +891,7 @@ public theorem kissat_vivify_finish_wp (Γ : Env)
     VivRel.refl hm6 hbd hcap hlen hw hfd hnd hlm hmrk hdm
   have hQ' : FinQ F0 F_cur hp h vs ext R Q := fun rr e' h' vs' m' rel hcl' hr h20 hm' =>
     hQ rr e' h' vs' m' rel.cfg rel.m6 rel.m6_rel rel.bounds rel.lens rel.core rel.fdec rel.nodup
-      rel.lm rel.mrk rel.dm rel.cv rel.prob rel.fuel hcl' rel.alen rel.tl rel.mcl rel.extl
+      rel.lm rel.mrk rel.dm rel.cv rel.prob rel.fuel hcl' rel.alen rel.fred rel.tl rel.mcl rel.extl
       rel.dw rel.refs rel.rr rel.unowned rel.gu23 hr h20 hm'
   clear hQ
   have htmp_lt : ∀ k < sz.toNat, (vs.tmp_lits[k]?.getD 0#32).toNat < 2 * h.cur_vars.toNat := by
@@ -915,7 +915,7 @@ public theorem kissat_vivify_finish_wp (Γ : Env)
       have rpre := r0.hdr hcpre (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
         (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
         (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
-        (by cases h; rfl)
+        (by cases h; rfl) (by cases h; rfl)
       have hmp : finMem hp hpre vs ext R mm := by
         dsimp only [finMem]; rw [← ArrSet.congr_hdr hcpre]; framecalc using hmpre
       clear hmpre hm

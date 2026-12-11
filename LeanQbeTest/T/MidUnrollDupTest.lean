@@ -53,10 +53,12 @@ open LeanQbe.T
 
 mutual
 def countBlocks {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => countBlocks k
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ => countBlocks k
   | .jnz _ t e => countBlocks t + countBlocks e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group bs k => countBlocksB bs + countBlocks k
+  | .roAddr _ k | .callTable _ _ _ _ k => countBlocks k
+  | .stackalloc _ _ _ body k => countBlocks body + countBlocks k
 
 def countBlocksB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
   | _, .nil => 0
@@ -65,11 +67,13 @@ end
 
 mutual
 def countLoads {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .store _ _ k | .call _ _ _ k => countLoads k
+  | .let_ _ k | .store _ _ k | .call _ _ _ k _ => countLoads k
   | .load _ _ k => 1 + countLoads k
   | .jnz _ t e => countLoads t + countLoads e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group bs k => countLoadsB bs + countLoads k
+  | .roAddr _ k | .callTable _ _ _ _ k => countLoads k
+  | .stackalloc _ _ _ body k => countLoads body + countLoads k
 
 def countLoadsB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
   | _, .nil => 0

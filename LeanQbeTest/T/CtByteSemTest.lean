@@ -105,6 +105,15 @@ theorem dual_arch_negative_rejections_all_ok :
     arm64_neg_indirect_br_rejected, arm64_neg_addMod25519_limbs_wrapper_secret_branch_rejected⟩⟩
 #assert_std3 dual_arch_negative_rejections_all_ok
 
+theorem x64_byte_prefetch_ct_regression :
+    x64BytePrefetchT0SecretRes = false ∧
+    x64BytePrefetchT1SecretRes = false ∧
+    x64BytePrefetchT0PubRes = true :=
+  ⟨x64_byte_prefetcht0_secret_rejected,
+   x64_byte_prefetcht1_secret_rejected,
+   x64_byte_prefetcht0_pub_accepted⟩
+#assert_std3 x64_byte_prefetch_ct_regression
+
 /-! ## 5. Strict `<= std3` Re-Audits on Every Per-Arch Constant-Time Theorem -/
 
 #assert_std3 x64_mul4x4_byteSem_constantTime

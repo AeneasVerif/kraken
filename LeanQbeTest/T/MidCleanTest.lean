@@ -46,11 +46,13 @@ open LeanQbe.T
 
 mutual
 def countLoads {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .store _ _ k | .call _ _ _ k => countLoads k
+  | .let_ _ k | .store _ _ k | .call _ _ _ k _ => countLoads k
   | .load _ _ k => 1 + countLoads k
   | .jnz _ t e => countLoads t + countLoads e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group bs k => countLoadsB bs + countLoads k
+  | .roAddr _ k | .callTable _ _ _ _ k => countLoads k
+  | .stackalloc _ _ _ body k => countLoads body + countLoads k
 
 def countLoadsB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
   | _, .nil => 0
@@ -175,8 +177,9 @@ theorem postTailDupLoadFn_lateOpt_spec (Γ : Env) (ptr v x y : BitVec 64) (cond 
 /-! ## 2. Post-`loopRotate`/`tailDup` Loop Cleanup (`tflatLoops > 0`) & Tiny Gate -/
 
 /-- Counted loop loading `*ptr` (`v0`) and exiting to a shared join on either a read-only hit
-(`hit`) or a storing break (`99 -> ptr`); `loopRotate + tailDup` duplicates the exit join
-(`3` loads pre-clean), and `lateTailClean` (`tflatLoops > 0`) reduces it to `1` load (`v0` only). -/
+(`hit`) or a storing break (`99 -> ptr`); load-header `loopRotate + tailDup` produces `2` `v0`
+loads (pre-entry + loop) plus `3` duplicated exit-join loads (`5` loads pre-clean), and
+`lateTailClean` (`tflatLoops > 0`) eliminates all `3` exit-join loads (`5 → 2`). -/
 def postLoopExitLoadFn : Func [i64, i64] [i64] :=
   fun _ _ (ptr, n, ()) =>
     .group (sig := [[i64]])
@@ -209,10 +212,10 @@ def preCleanPostLoopExit : TFlat [i64] :=
       (Func.lateCorePre (Func.legal LegalTarget.x64 postLoopExitLoadFn))))))))))
 
 #guard tflatLoops (reifyFunc postLoopExitLoadFn) > 0
-#guard countLoads preCleanPostLoopExit == 3
-#guard countLoads (reifyFunc (Func.lateOpt postLoopExitLoadFn)) == 1
+#guard countLoads preCleanPostLoopExit == 5
+#guard countLoads (reifyFunc (Func.lateOpt postLoopExitLoadFn)) == 2
 #guard countLoads (midStageFlat LegalTarget.x64
-  ⟨"ple", [i64, i64], [i64], reifyFunc postLoopExitLoadFn⟩).body == 1
+  ⟨"ple", [i64, i64], [i64], reifyFunc postLoopExitLoadFn⟩).body == 2
 
 /-- Tiny acyclic helper (`tflatLoops = 0`, `tflatSize < 32`) is skipped verbatim by
 `lateTailCleanFlat`. -/

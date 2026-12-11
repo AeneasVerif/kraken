@@ -78,7 +78,7 @@ def testExtSigs : List SigEntry := testExts.map Extern.sig
 def testExits : List Sym := ["halt"]
 
 def multiSccFns : List Fn := [topFn, midFn, pongFn, pingFn, leafFn]
-def multiSccMod : Module := ⟨multiSccFns, testExts, testExits⟩
+def multiSccMod : Module := ⟨multiSccFns, testExts, testExits, []⟩
 
 /-! ## 2. Positive `#guard`s & `checkSccOrder_sound` -/
 
@@ -89,7 +89,7 @@ def multiSccMod : Module := ⟨multiSccFns, testExts, testExits⟩
 #guard checkSccOrder (sccOrder multiSccFns) testExtSigs testExits == true
 #guard checkModuleSccOrder multiSccMod (sccOrder multiSccFns) == true
 
-def acycMod : Module := ⟨[leafFn], testExts, []⟩
+def acycMod : Module := ⟨[leafFn], testExts, [], []⟩
 
 #guard acycMod.checkAcyclic == true
 #guard checkSccOrder (acycMod.fns.map fun f => [f]) (acycMod.externs.map Extern.sig)

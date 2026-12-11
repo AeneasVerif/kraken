@@ -78,42 +78,39 @@ private theorem pa_wp_xor {n} {a b : Arg Val (.bits n)} {k : K (.bits n)}
 private theorem pa_wp_lshr1_32 {a : Arg Val (.bits 32)} {k : K (.bits 32)}
     (h : wp Γ Q X (k (a.val >>> 1, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.lshr _) (a, Arg.imm 1#32, ())) k) m := by
-  simpa only [wp_let_lshr_eq, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2, Arg.val_imm,
-    BitVec.reduceToNat, Nat.reduceMod] using h
+  simpa only [wp_let_lshr_eq, lift2, Arg.val_imm, BitVec.reduceToNat, Nat.reduceMod] using h
 private theorem pa_wp_zext32_64 {a : Arg Val (.bits 32)} {k : K (.bits 64)}
     (h : wp Γ Q X (k (a.val.setWidth 64, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.zext 32 64) (a, ())) k) m := by
-  rw [wp_let_zext_eq]; exact ⟨by decide, h⟩
+  rw [wp_let_zext_eq]; exact h
 private theorem pa_wp_zext8_32 {a : Arg Val (.bits 8)} {k : K (.bits 32)}
     (h : wp Γ Q X (k (a.val.setWidth 32, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.zext 8 32) (a, ())) k) m := by
-  rw [wp_let_zext_eq]; exact ⟨by decide, h⟩
+  rw [wp_let_zext_eq]; exact h
 private theorem pa_wp_sext32_64_0 {k : K (.bits 64)} (h : wp Γ Q X (k (0#64, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.sext 32 64) (Arg.imm 0#32, ())) k) m := by
-  simpa only [wp_let_sext_eq] using ⟨by decide, h⟩
+  rw [wp_let_sext_eq]; exact h
 private theorem pa_wp_sext32_64_1 {k : K (.bits 64)} (h : wp Γ Q X (k (1#64, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.sext 32 64) (Arg.imm 1#32, ())) k) m := by
-  simpa only [wp_let_sext_eq] using ⟨by decide, h⟩
+  rw [wp_let_sext_eq]; exact h
 private theorem pa_wp_mul_0_4 {k : K (.bits 64)} (h : wp Γ Q X (k (0#64, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.mul _) (Arg.imm 0#64, Arg.imm 4#64, ())) k) m := by
-  simpa only [wp_let_mul_eq, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2, Arg.val_imm,
-    BitVec.reduceMul] using h
+  simpa only [wp_let_mul_eq, lift2, Arg.val_imm, BitVec.reduceMul] using h
 private theorem pa_wp_mul_1_4 {k : K (.bits 64)} (h : wp Γ Q X (k (4#64, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.mul _) (Arg.imm 1#64, Arg.imm 4#64, ())) k) m := by
-  simpa only [wp_let_mul_eq, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2, Arg.val_imm,
-    BitVec.reduceMul] using h
+  simpa only [wp_let_mul_eq, lift2, Arg.val_imm, BitVec.reduceMul] using h
 private theorem pa_wp_sext8_32 {a : Arg Val (.bits 8)} {k : K (.bits 32)}
     (h : wp Γ Q X (k (a.val.signExtend 32, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.sext 8 32) (a, ())) k) m := by
-  simpa only [wp_let_sext_eq] using ⟨by decide, h⟩
+  simpa only [wp_let_sext_eq] using h
 private theorem pa_wp_trunc64_32 {a : Arg Val (.bits 64)} {k : K (.bits 32)}
     (h : wp Γ Q X (k (a.val.setWidth 32, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.trunc 64 32) (a, ())) k) m := by
-  simpa only [wp_let_trunc_eq] using ⟨by decide, h⟩
+  simpa only [wp_let_trunc_eq] using h
 private theorem pa_wp_cmp {o n} {a b : Arg Val (.bits n)} {k : K .bool}
     (h : wp Γ Q X (k (o.evalBits a.val b.val, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.cmp o (.bits n) .bool rfl) (a, b, ())) k) m := by
-  simpa only [wp_let_cmp_eq, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, cast_eq, liftCmp] using h
+  simpa only [wp_let_cmp_eq, cast_eq, liftCmp] using h
 private theorem pa_wp_cmp_eq {n} {a b : Arg Val (.bits n)} {k : K .bool}
     (h : wp Γ Q X (k ((a.val == b.val), ())) m) :
     wp Γ Q X (.let_ (Op.mk (.cmp .eq (.bits n) .bool rfl) (a, b, ())) k) m :=

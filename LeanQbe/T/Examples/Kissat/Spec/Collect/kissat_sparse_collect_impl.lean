@@ -47,6 +47,7 @@ backtracks to level `0` if a clause collapses to a unit. -/
         (∀ a, a ∉ sparseCollectArrs → vs' a = vs a) →
         (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 3#64) →
         LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
+        FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena →
         CoreWitnessInv F0 F_cur h' vs' →
         DenseWatchLargeOk h' vs' →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →

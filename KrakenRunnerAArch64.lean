@@ -93,15 +93,7 @@ def runKraken (asmCode : String) (initRegs : Reg64s := initData.regs)
 instance : StatusFlagBits StatusFlags where
   numBits := 4
   toBits f := f.n.toNat ||| f.z.toNat <<< 1 ||| f.c.toNat <<< 2 ||| f.v.toNat <<< 3
-  ofBits := NondetSupportingType.from_hash
-
--- Runs `Effects` to completion, resolving every `undefined` choice with `h`. Also returns
--- whether any `undefined` choice was made.
-partial def evalEffects (h : UInt64) (sawUndef : Bool) : Effects → Option (MachineData × Bool)
-  | .done st => some (st.data, sawUndef)
-  | .require_read_access _ _ ok | .require_write_access _ _ ok | .require_exec_access _ ok => evalEffects h sawUndef (ok ())
-  | @Effects.undefined _ t cont => evalEffects h true (cont (t.from_hash h))
-  | _ => none
+  ofBits := Kraken.NondetSupportingType.from_hash
 
 instance {w} : CoeOut (Operation w) Instr := ⟨(⟨w, ·⟩)⟩
 
@@ -127,6 +119,7 @@ instance : Gen MemExtend := ⟨gen_ctors% MemExtend⟩
 instance : Gen ExtRegExpr := ⟨gen_ctors% ExtRegExpr⟩
 instance : Gen MemExtRegExpr := ⟨gen_ctors% MemExtRegExpr⟩
 instance : Gen CondCode := ⟨gen_ctors% CondCode⟩
+instance : Gen PrefetchOp := ⟨gen_ctors% PrefetchOp⟩
 
 -- Bit positions, bitfield bounds and condition flags are in 0..63.
 instance : Gen Nat := ⟨oneOf #[nextNat 16, nextNat 32, nextNat 64]⟩
@@ -148,7 +141,6 @@ instance : Gen LitPoolExpr := ⟨gen_ctors% LitPoolExpr⟩
 instance : Gen _root_.Literal := ⟨gen_ctors% _root_.Literal⟩
 instance : Gen AddrOrLit := ⟨gen_ctors% AddrOrLit⟩
 instance : Gen ExtOrImmReg := ⟨gen_ctors% ExtOrImmReg⟩
-instance : Gen PrefetchOp := ⟨gen_ctors% PrefetchOp⟩
 instance : Gen Instr := ⟨gen_ctors% Operation⟩
 
 def runAssembler (path : System.FilePath) : IO IO.Process.Output := do
@@ -184,7 +176,9 @@ def fuzzConfig : FuzzConfig MachineData StatusFlags StateSummary where
     let exe := Program.fakeLayout prog
     let := exe.labels
     return exe.withAddresses.map fun d : Kraken.Addressable Directive =>
-      { d with directive := fun s p h => evalEffects h false (d.directive.interp s p (fun s => .done ⟨s, p.upper⟩) (fun _ _ => .unimplemented "jump")) }
+      { d with directive := fun s p h =>
+          let e := d.directive.interp s p (fun s => .done ⟨s, p.upper⟩) (fun _ _ => .unimplemented "jump")
+          (e.run h).toOption.map fun st => (st.data, e.deterministic) }
   summarize := summarize
   genInstr := Kraken.AArch64.Print.instr <$> gen
   runAssembler := runAssembler

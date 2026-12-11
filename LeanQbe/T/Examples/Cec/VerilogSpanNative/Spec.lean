@@ -42,31 +42,31 @@ open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Cec.Seq
 open LeanQbe.T.Examples.Cec.ElabAigNative
 
-@[expose] public section
+public section
 
 /-! ## 1. `VSP1` v1 Wire Constants, Records & Parser/Encoder -/
 
 /-- Little-endian `"VSP1"` magic (`0x31505356`). -/
-def vspMagic : Nat := 0x31505356
+@[expose] def vspMagic : Nat := 0x31505356
 
 /-- Wire format version (`1`). -/
-def vspVersion : Nat := 1
+@[expose] def vspVersion : Nat := 1
 
 /-- Sentinel `u32` parent index marking a root hierarchy instance. -/
-def vspRootParent : Nat := 0xFFFFFFFF
+@[expose] def vspRootParent : Nat := 0xFFFFFFFF
 
 /-- Word offsets of the 5 sections inside a `VSP1` v1 buffer (header = `10` words `0..9`). -/
-def offVspSpan : Nat := 10
-def offVspInst (nSpans : Nat) : Nat := 10 + 3 * nSpans
-def offVspPort (nSpans nInsts : Nat) : Nat := offVspInst nSpans + 4 * nInsts
-def offVspCell (nSpans nInsts nPorts : Nat) : Nat := offVspPort nSpans nInsts + 3 * nPorts
-def offVspClk (nSpans nInsts nPorts nCells : Nat) : Nat :=
+@[expose] def offVspSpan : Nat := 10
+@[expose] def offVspInst (nSpans : Nat) : Nat := 10 + 3 * nSpans
+@[expose] def offVspPort (nSpans nInsts : Nat) : Nat := offVspInst nSpans + 4 * nInsts
+@[expose] def offVspCell (nSpans nInsts nPorts : Nat) : Nat := offVspPort nSpans nInsts + 3 * nPorts
+@[expose] def offVspClk (nSpans nInsts nPorts nCells : Nat) : Nat :=
   offVspCell nSpans nInsts nPorts + 6 * nCells
-def offVspDead (nSpans nInsts nPorts nCells nClkHops : Nat) : Nat :=
+@[expose] def offVspDead (nSpans nInsts nPorts nCells nClkHops : Nat) : Nat :=
   offVspClk nSpans nInsts nPorts nCells + 4 * nClkHops
 
 /-- Total number of `u32` words in a `VSP1` v1 buffer. -/
-def vspTotalWords (nSpans nInsts nPorts nCells nClkHops nDeadNets : Nat) : Nat :=
+@[expose] def vspTotalWords (nSpans nInsts nPorts nCells nClkHops nDeadNets : Nat) : Nat :=
   offVspDead nSpans nInsts nPorts nCells nClkHops + nDeadNets
 
 /-- A declared non-whitespace/non-comment Verilog byte span (`kind ≤ 4`). -/
@@ -236,16 +236,16 @@ def fastEncodeVerilogSpanWireBA (v : VerilogSpanWire) : ByteArray := Id.run do
 /-! ## 2. Exact 4-Pass Linear Checker (`checkVerilogSpanWire`, Matched 1-to-1 by QBE-IR) -/
 
 /-- Read byte `pos` from `bs` (returning `0` out of bounds). -/
-def rdByte (bs : List UInt8) (pos : Nat) : Nat :=
+@[expose] def rdByte (bs : List UInt8) (pos : Nat) : Nat :=
   (bs.getD pos 0).toNat
 
 /-- True iff ASCII byte `c` is Verilog whitespace (` `, `\t`, `\n`, `\r`). -/
-def isVspWs (c : Nat) : Bool :=
+@[expose] def isVspWs (c : Nat) : Bool :=
   c == 32 || c == 9 || c == 10 || c == 13
 
 /-- Advance past a `// ... \n` line comment starting at `pos` (returning the index after `\n` or
 `bs.length`). -/
-def skipLineCmt (bs : List UInt8) (pos : Nat) : Nat :=
+@[expose] def skipLineCmt (bs : List UInt8) (pos : Nat) : Nat :=
   if pos < bs.length then
     if rdByte bs pos == 10 then pos + 1
     else skipLineCmt bs (pos + 1)
@@ -254,7 +254,7 @@ termination_by bs.length - pos
 
 /-- Advance past a `/* ... */` block comment starting after `/*` at `pos`.
 Returns `bs.length + 1` on unterminated block comment (fail-closed!). -/
-def skipBlockCmt (bs : List UInt8) (pos : Nat) : Nat :=
+@[expose] def skipBlockCmt (bs : List UInt8) (pos : Nat) : Nat :=
   if pos + 1 < bs.length then
     if rdByte bs pos == 42 && rdByte bs (pos + 1) == 47 then pos + 2
     else skipBlockCmt bs (pos + 1)
@@ -263,7 +263,7 @@ termination_by bs.length - pos
 
 /-- Advance `pos` across all contiguous whitespace, `//...\n` line comments, and `/*...*/` block
 comments in `bs`. Returns `bs.length + 1` on an unterminated block comment. -/
-def skipWsAndCmts (bs : List UInt8) (pos : Nat) : Nat :=
+@[expose] def skipWsAndCmts (bs : List UInt8) (pos : Nat) : Nat :=
   if hLt : pos < bs.length then
     let c := rdByte bs pos
     if isVspWs c then
@@ -296,7 +296,7 @@ inductive WsCmtGap (nlBs : List UInt8) : Nat → Nat → Prop where
 
 /-- Pass 1 loop over spans `0 .. k - 1`: returns the final byte cursor (`≤ nlBs.length`) or
 `nlBs.length + 1` on any gap/ordering/bounds error. -/
-def checkVspSpansFrom (nlBs witBs : List UInt8) (nSpans idx pos : Nat) : Nat :=
+@[expose] def checkVspSpansFrom (nlBs witBs : List UInt8) (nSpans idx pos : Nat) : Nat :=
   if idx < nSpans then
     let p1 := skipWsAndCmts nlBs pos
     if p1 > nlBs.length then nlBs.length + 1
@@ -312,12 +312,12 @@ def checkVspSpansFrom (nlBs witBs : List UInt8) (nSpans idx pos : Nat) : Nat :=
 termination_by nSpans - idx
 
 /-- Pass 1: contiguous byte coverage of `nlBs[0..nlBs.length)` by `nSpans` spans. -/
-def checkVspPass1 (nlBs witBs : List UInt8) (nSpans : Nat) : Bool :=
+@[expose] def checkVspPass1 (nlBs witBs : List UInt8) (nSpans : Nat) : Bool :=
   checkVspSpansFrom nlBs witBs nSpans 0 0 == nlBs.length
 
 /-- Pass 2a: verify every instance `i < nInsts` anchors a non-empty module name inside its Verilog
 span and has an acyclic `parentInst` (`vspRootParent` or `< i`). -/
-def checkVspInstsSection (witBs : List UInt8) (nSpans oInst nInsts : Nat) : Bool :=
+@[expose] def checkVspInstsSection (witBs : List UInt8) (nSpans oInst nInsts : Nat) : Bool :=
   allRange nInsts fun i =>
     let spIdx  := rdWord witBs (oInst + 4 * i)
     let nmOff  := rdWord witBs (oInst + 4 * i + 1)
@@ -333,7 +333,7 @@ def checkVspInstsSection (witBs : List UInt8) (nSpans oInst nInsts : Nat) : Bool
 /-- Pass 2b: verify every port binding `p < nPorts` has valid `instIdx < nInsts`,
 `childNet, parentNet < numNets`, and identical `ELAG` literals
 `netToLit[childNet] == netToLit[parentNet]`. -/
-def checkVspPortsSection (elagBs witBs : List UInt8)
+@[expose] def checkVspPortsSection (elagBs witBs : List UInt8)
     (nInsts oPort nPorts oElagNet numNets : Nat) : Bool :=
   allRange nPorts fun p =>
     let instIdx   := rdWord witBs (oPort + 3 * p)
@@ -344,7 +344,7 @@ def checkVspPortsSection (elagBs witBs : List UInt8)
 
 /-- Pass 3: verify every leaf cell / `assign` / DFF / ICG / blackbox record `c < nCells` matches
 its `ELAG` op, flop, or cut-blackbox PI/PO entry. -/
-def checkVspCellsSection (elagBs witBs : List UInt8)
+@[expose] def checkVspCellsSection (elagBs witBs : List UInt8)
     (nInsts oCell nCells numNets nPi nFlop nPo nOp oElagPi oElagFlop oElagPo oElagOp : Nat) :
     Bool :=
   allRange nCells fun c =>
@@ -388,7 +388,7 @@ def checkVspCellsSection (elagBs witBs : List UInt8)
     else false
 
 /-- Pass 4a: verify every clock/reset trace hop `h < nClkHops` (`0=BUF`, `1=INV`, `2=ICG_GATE`). -/
-def checkVspClkHopsSection (elagBs witBs : List UInt8)
+@[expose] def checkVspClkHopsSection (elagBs witBs : List UInt8)
     (nInsts oClk nClkHops numNets nOp oElagNet oElagOp : Nat) : Bool :=
   allRange nClkHops fun h =>
     let instIdx := rdWord witBs (oClk + 4 * h)
@@ -411,7 +411,7 @@ def checkVspClkHopsSection (elagBs witBs : List UInt8)
 
 /-- Pass 4b: verify `deadFlags[0..numNets)` are `{0, 1}` and NO live `ELAG` op, flop, or PO reads
 a dead net (`deadFlags[id] != 0`). -/
-def checkVspDeadSection (elagBs witBs : List UInt8)
+@[expose] def checkVspDeadSection (elagBs witBs : List UInt8)
     (oDead numNets nFlop nPo nOp oElagFlop oElagPo oElagOp : Nat) : Bool :=
   allRange numNets (fun id => rdWord witBs (oDead + id) ≤ 1) &&
   allRange nOp (fun k =>
@@ -437,7 +437,7 @@ def checkVspDeadSection (elagBs witBs : List UInt8)
     poId < numNets && rdWord witBs (oDead + poId) == 0)
 
 /-- Complete `O(N)` 4-pass `VSP1` v1 validator (matched 1-to-1 by QBE-IR `verilog_span_check`). -/
-def checkVerilogSpanWire (nlBs elagBs witBs : List UInt8) : Bool :=
+@[expose] def checkVerilogSpanWire (nlBs elagBs witBs : List UInt8) : Bool :=
   if elagBs.length < 32 || witBs.length < 40 then false
   else if rdWord elagBs 0 != elabAigMagic || rdWord elagBs 1 != elabAigVersion then false
   else if rdWord witBs 0 != vspMagic || rdWord witBs 1 != vspVersion then false

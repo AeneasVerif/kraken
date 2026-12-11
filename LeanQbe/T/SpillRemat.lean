@@ -849,15 +849,31 @@ private def blockUsedGpr {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
   let lv := (c.lTrie.getD l []).filter (!natMem · evL)
   (dedup (gprHomes home (lv ++ ps.map Prod.fst))).length
 
+private def blockUsedVec {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
+    (l : Nat) (ps : List (Nat × Ty)) : Nat :=
+  let evL := c.forceEv.getD l []
+  let lv := (c.lTrie.getD l []).filter (!natMem · evL)
+  (dedup (vecHomes home (lv ++ ps.map Prod.fst))).length
+
 /-- Number of block parameters `ps` needing a fresh GPR in `pickPlocs`, given `useSlot p` (whether
 `.slot _ .w64` keeps its slot directly). -/
 def countPlocGprs {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
     (useSlot : Nat → Bool) (ps : List (Nat × Ty)) : Nat :=
   ps.foldl (fun n (p, _) =>
-    match home.getD p .none with
-    | .flag _ | .gpr _ | .vec _ => n
-    | .slot _ .w64 => if (c.banks.getD p .gpr).isVec || useSlot p then n else n + 1
-    | _ => if (c.banks.getD p .gpr).isVec then n else n + 1) 0
+    if (c.banks.getD p .gpr).isVec then n
+    else match home.getD p .none with
+      | .flag _ | .gpr _ | .vec _ => n
+      | .slot _ .w64 => if useSlot p then n else n + 1
+      | _ => n + 1) 0
+
+def countPlocVecs {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
+    (useSlot : Nat → Bool) (ps : List (Nat × Ty)) : Nat :=
+  ps.foldl (fun n (p, _) =>
+    if !(c.banks.getD p .gpr).isVec then n
+    else match home.getD p .none with
+      | .flag _ | .gpr _ | .vec _ => n
+      | .slot _ w => if isDirectSlotWidth w && useSlot p then n else n + 1
+      | _ => n + 1) 0
 
 /-- Enforce `usedG + needPloc <= nGpr + csIds.length` at every block entry by forcing
 lowest-weight `bk` live-ins into `forceEv` or demoting lowest-weight non-param GPR live-ins
@@ -879,8 +895,9 @@ def fitBlockGprs {I : Isa} (c : Ctx I) (wTrie : Trie Nat) (bk : Trie (Nat × Slo
   fitBlockGprsFast c nv nl (trieToArrD nv .gpr c.banks) wTrie bk usedCs nslots0 home0 fe0 t
     tBlocks
 
-/-- Determine which slot-homed GPR block parameters can safely use `.slot s .w64` directly as their
-`Entry.ploc` (avoiding jump-edge reload + block-entry store round-trips). -/
+/-- Determine which slot-homed GPR and `.w64`/`.w128`/`.w256` vector block parameters can safely use
+`.slot s w` directly as their `Entry.ploc` (avoiding jump-edge reload + block-entry store
+round-trips). -/
 def slotPlocMap {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
     (bk : Trie (Nat × SlotWidth × Bool)) (usedCs : List Nat) (defWT : Trie Nat) (t : Tree)
     (tBlocks : List (Nat × List (Nat × Ty) × Tree) := t.blocks) :
@@ -888,22 +905,37 @@ def slotPlocMap {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
   let bad := scanSlotPlocBad c home bk usedCs .empty t
   let ident := if c.cfg.joinGuard then scanSlotIdent c.bparams home .empty t else .empty
   let cap := c.nGpr + c.csIds.length
+  let vCap := c.nVec
   let rec markOk (ok : Trie Bool) : List (Nat × List (Nat × Ty) × Tree) → Trie Bool
     | [] => ok
     | (l, ps, b) :: rest =>
       let usedG := blockUsedGpr c home l ps
       let fixedNeed := countPlocGprs c home (fun p => !bad.getD p false) ps
-      let (ok', _) := ps.foldl (fun (o, rem) (p, _) =>
-        match home.getD p .none with
-        | .slot _ .w64 =>
-          if (c.banks.getD p .gpr).isVec || bad.getD p false then (o, rem)
-          else
-            let wB := defWT.getD p baseMult
-            let hot := c.cfg.joinGuard && !ident.getD p false &&
-              Nat.ble wB (2 * firstUseW c p wB b)
-            if hot && Nat.ble 1 rem then (o, rem - 1)
-            else (o.insert p true, rem)
-        | _ => (o, rem)) (ok, cap - (usedG + fixedNeed))
+      let usedV := blockUsedVec c home l ps
+      let fixedNeedV := countPlocVecs c home (fun p => !bad.getD p false) ps
+      let (ok', _, _) := ps.foldl (fun (o, remG, remV) (p, _) =>
+        if (c.banks.getD p .gpr).isVec then
+          match home.getD p .none with
+          | .slot _ w =>
+            if !isDirectSlotWidth w || bad.getD p false then (o, remG, remV)
+            else
+              let wB := defWT.getD p baseMult
+              let hot := c.cfg.joinGuard && !ident.getD p false &&
+                Nat.ble wB (2 * firstUseW c p wB b)
+              if hot && Nat.ble 1 remV then (o, remG, remV - 1)
+              else (o.insert p true, remG, remV)
+          | _ => (o, remG, remV)
+        else
+          match home.getD p .none with
+          | .slot _ .w64 =>
+            if bad.getD p false then (o, remG, remV)
+            else
+              let wB := defWT.getD p baseMult
+              let hot := c.cfg.joinGuard && !ident.getD p false &&
+                Nat.ble wB (2 * firstUseW c p wB b)
+              if hot && Nat.ble 1 remG then (o, remG - 1, remV)
+              else (o.insert p true, remG, remV)
+          | _ => (o, remG, remV)) (ok, cap - (usedG + fixedNeed), vCap - (usedV + fixedNeedV))
       markOk ok' rest
   markOk .empty tBlocks
 

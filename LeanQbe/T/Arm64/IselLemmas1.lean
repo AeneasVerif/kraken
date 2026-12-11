@@ -22,7 +22,7 @@ private theorem Reg64s_getXReg_setSP' (regs : Reg64s) (v : UInt64) (x : XReg) :
 
 public theorem armUnscaledAddr?_spec {scale : Nat} {addr : AddrExpr} {u : UnscaledAddrExpr}
     (h : armUnscaledAddr? scale addr = some u) :
-    u.base = addr.base ∧ ∀ [Labels] (s : MachineData) (p : Std.Rco Int64),
+    u.base = addr.base ∧ ∀ [Kraken.Labels] (s : MachineData) (p : Std.Rco Int64),
       u.eval s p = (addr.eval s p).1 := by
   rcases addr with ⟨base, off⟩; cases off with
   | reg _ => cases h
@@ -36,7 +36,7 @@ public theorem armUnscaledAddr?_spec {scale : Nat} {addr : AddrExpr} {u : Unscal
         rw [hcond] at h <;> cases h
       exact ⟨rfl, fun _ _ => rfl⟩
 
-private theorem unscaled_interpLoad_eq [Labels] {scale : Nat} {addr : AddrExpr}
+private theorem unscaled_interpLoad_eq [Kraken.Labels] {scale : Nat} {addr : AddrExpr}
     {u : UnscaledAddrExpr} {a : BitVec 64} {rx : XReg} {s : MachineData} {p : Std.Rco Int64}
     {mw : MemWidth} (hu : armUnscaledAddr? scale addr = some u)
     (hrx : addr.base = .low (.reg rx) .W64) (heval : addr.eval s p = (a, s))
@@ -47,7 +47,7 @@ private theorem unscaled_interpLoad_eq [Labels] {scale : Nat} {addr : AddrExpr}
     UnscaledAddrExpr.checkSPAlignment, AddrExpr.checkSPAlignment]
   rw [hb, hrx, he s p, heval]
 
-private theorem unscaled_interpStore_eq [Labels] {scale : Nat} {addr : AddrExpr}
+private theorem unscaled_interpStore_eq [Kraken.Labels] {scale : Nat} {addr : AddrExpr}
     {u : UnscaledAddrExpr} {a : BitVec 64} {rx : XReg} {s : MachineData} {p : Std.Rco Int64}
     {mw : MemWidth} (hu : armUnscaledAddr? scale addr = some u)
     (hrx : addr.base = .low (.reg rx) .W64) (heval : addr.eval s p = (a, s))
@@ -61,7 +61,7 @@ private theorem unscaled_interpStore_eq [Labels] {scale : Nat} {addr : AddrExpr}
 public theorem armLoadDir_wp [Host] {t : Ty} {d : XReg} {addr : AddrExpr} {a : BitVec 64}
     {v : Val t} {s : MachineData} {dir : Instr}
     (hdir : armLoadDirI t d addr = some dir) (hnoSp : ∃ rx, addr.base = .low (.reg rx) .W64)
-    (heval : ∀ [Labels] p, addr.eval s p = (a, s)) (hload : loadVal s.dmem t a = some v) :
+    (heval : ∀ [Kraken.Labels] p, addr.eval s p = (a, s)) (hload : loadVal s.dmem t a = some v) :
     _root_.Program.wp [.instr dir] (fun s' =>
       ∃ w64 : BitVec 64, s' = wr s d w64 ∧ AbiGprHolds w64 t v) (fun _ _ => False) s := by
   obtain ⟨rx, hrx⟩ := hnoSp
@@ -84,8 +84,10 @@ public theorem armLoadDir_wp [Host] {t : Ty} {d : XReg} {addr : AddrExpr} {a : B
         dsimp only [Directive.interp, Instr.interp, Operation.interp]
         try rw [unscaled_interpLoad_eq huns hrx (heval p)]
         dsimp only [AddrExpr.interpLoad, AddrExpr.checkSPAlignment, MachineData.load,
-          MemWidth.bytes, MachineData.setRegOrZr, MemWidth.bits, RegWidth.bits, Effects.All]
-        rw [hrx, heval p]; dsimp only; rw [hi]; dsimp only; rw [setRegOrZr_zr]
+          MemWidth.bytes, MachineData.setRegOrZr, MemWidth.bits, RegWidth.bits,
+          Kraken.Effects.All]
+        rw [hrx, heval p]; dsimp only
+        rw [Kraken.Effects.All_require_read_access, hi]; dsimp only; rw [setRegOrZr_zr]
         exact hk _ ⟨_, rfl, habi⟩))
   | bits n =>
     have hns : (n = 8 ∨ n = 16) ∨ (n = 32 ∨ n = 64) := by
@@ -110,8 +112,9 @@ public theorem armLoadDir_wp [Host] {t : Ty} {d : XReg} {addr : AddrExpr} {a : B
           try rw [unscaled_interpLoad_eq huns hrx (heval p)]
           try dsimp only [AddrOrLit.interpLoad]
           dsimp only [AddrExpr.interpLoad, AddrExpr.checkSPAlignment, MachineData.load,
-            MemWidth.bytes, MachineData.setRegOrZr, MemWidth.bits, Effects.All]
-          rw [hrx, heval p]; dsimp only; rw [hi]; dsimp only; rw [setRegOrZr_zr]
+            MemWidth.bytes, MachineData.setRegOrZr, MemWidth.bits, Kraken.Effects.All]
+          rw [hrx, heval p]; dsimp only
+          rw [Kraken.Effects.All_require_read_access, hi]; dsimp only; rw [setRegOrZr_zr]
           refine hk _ ⟨_, rfl, by decide, ?_⟩
           first
           | (rw [BitVec.zeroExtend]; exact (BitVec.setWidth_setWidth_of_le _ (by decide)).symm)
@@ -142,7 +145,7 @@ private theorem armLoadTailAddrScr_wp {h : Host} {k : Nat}
     (hrd : rd ∉ armScratch)
     (hnoSp : ∃ rx, addr.base = .low (.reg rx) .W64)
     (hwpSetup : _root_.Program.wp (emitClean setup) (fun s' =>
-      (∀ [Labels] p, addr.eval s' p = (effAddr, s')) ∧
+      (∀ [Kraken.Labels] p, addr.eval s' p = (effAddr, s')) ∧
       (∀ x, x ≠ .X16 → s'.regs.getXReg x = s.regs.getXReg x) ∧
       s'.regs.SP = s.regs.SP ∧ s'.dmem = s.dmem ∧ s'.status = s.status ∧
       armMach.Frame armCondReads s s' [.reg .X16] [] maskNone ∧
@@ -418,7 +421,8 @@ public theorem armLoad_zero32 {h : Host} {k : Nat} {rd : Reg} {a : AddrArg Reg}
 public theorem armLoadSextDir_wp [Host] {m : Nat} {d : XReg} {addr : AddrExpr} {a : BitVec 64}
     {v : BitVec m} {s : MachineData} {dir : Instr}
     (hdir : armLoadSextDirI m d addr = some dir) (hnoSp : ∃ rx, addr.base = .low (.reg rx) .W64)
-    (heval : ∀ [Labels] p, addr.eval s p = (a, s)) (hload : loadVal s.dmem (.bits m) a = some v) :
+    (heval : ∀ [Kraken.Labels] p, addr.eval s p = (a,
+      s)) (hload : loadVal s.dmem (.bits m) a = some v) :
     _root_.Program.wp [.instr dir]
       (fun s' => s' = wr s d (v.signExtend 64)) (fun _ _ => False) s := by
   obtain ⟨rx, hrx⟩ := hnoSp
@@ -449,8 +453,9 @@ public theorem armLoadSextDir_wp [Host] {m : Nat} {d : XReg} {addr : AddrExpr} {
         try rw [unscaled_interpLoad_eq huns hrx (heval p)]
         try dsimp only [AddrOrLit.interpLoad]
         dsimp only [AddrExpr.interpLoad, AddrExpr.checkSPAlignment, MachineData.load,
-          MemWidth.bytes, MachineData.setRegOrZr, MemWidth.bits, Effects.All]
-        rw [hrx, heval p]; dsimp only; rw [hi]; dsimp only; rw [setRegOrZr_zr]
+          MemWidth.bytes, MachineData.setRegOrZr, MemWidth.bits, Kraken.Effects.All]
+        rw [hrx, heval p]; dsimp only
+        rw [Kraken.Effects.All_require_read_access, hi]; dsimp only; rw [setRegOrZr_zr]
         exact hk _ rfl))
 
 private theorem armLoadSextTailAddrScr_wp {h : Host} {k m : Nat}
@@ -464,7 +469,7 @@ private theorem armLoadSextTailAddrScr_wp {h : Host} {k m : Nat}
     (hrd : rd ∉ armScratch)
     (hnoSp : ∃ rx, addr.base = .low (.reg rx) .W64)
     (hwpSetup : _root_.Program.wp (emitClean setup) (fun s' =>
-      (∀ [Labels] p, addr.eval s' p = (effAddr, s')) ∧
+      (∀ [Kraken.Labels] p, addr.eval s' p = (effAddr, s')) ∧
       (∀ x, x ≠ .X16 → s'.regs.getXReg x = s.regs.getXReg x) ∧
       s'.regs.SP = s.regs.SP ∧ s'.dmem = s.dmem ∧ s'.status = s.status ∧
       armMach.Frame armCondReads s s' [.reg .X16] [] maskNone ∧
@@ -779,7 +784,7 @@ public theorem armStoreValIn_wp [Host] {t : Ty} {pa : PArg Reg Empty ArmCond t}
 public theorem armStoreDir_wp [Host] {t : Ty} {rx : XRegOrXzr} {addr : AddrExpr} {a : BitVec 64}
     {v : Val t} {s : MachineData} {dir : Instr}
     (hdir : armStoreDirI t rx addr = some dir) (hnoSp : ∃ r, addr.base = .low (.reg r) .W64)
-    (heval : ∀ [Labels] p, addr.eval s p = (a, s))
+    (heval : ∀ [Kraken.Labels] p, addr.eval s p = (a, s))
     (hval : GprHolds (s.regs.getRegOrZr (.low rx .W64)) t v)
     (hok : storeOk s.dmem t a) :
     _root_.Program.wp [.instr dir] (fun s' =>
@@ -799,8 +804,9 @@ public theorem armStoreDir_wp [Host] {t : Ty} {rx : XRegOrXzr} {addr : AddrExpr}
         dsimp only [Directive.interp, Instr.interp, Operation.interp]
         try rw [unscaled_interpStore_eq huns hr (heval p)]
         dsimp only [AddrExpr.interpStore, AddrExpr.checkSPAlignment, MachineData.store,
-          MemWidth.bytes, Effects.All]
-        rw [hr, heval p]; dsimp only; rw [hi]; refine hk _ ⟨rfl, rfl, ?_⟩
+          MemWidth.bytes, Kraken.Effects.All]
+        rw [hr, heval p]; dsimp only
+        rw [Kraken.Effects.All_require_write_access, hi]; refine hk _ ⟨rfl, rfl, ?_⟩
         dsimp only [storeMem, Ty.bytes, Ty.size, toBits, GprHolds] at hval ⊢
         rw [h32, take_setWidth_32_low (by decide : 8 ≤ 32), hval]
         congr 2; cases v <;> rfl))
@@ -822,8 +828,9 @@ public theorem armStoreDir_wp [Host] {t : Ty} {rx : XRegOrXzr} {addr : AddrExpr}
           dsimp only [Directive.interp, Instr.interp, Operation.interp]
           try rw [unscaled_interpStore_eq huns hr (heval p)]
           dsimp only [AddrExpr.interpStore, AddrExpr.checkSPAlignment,
-            MachineData.store, MemWidth.bytes, Effects.All]
-          rw [hr, heval p]; dsimp only; rw [hi]; refine hk _ ⟨rfl, rfl, ?_⟩
+            MachineData.store, MemWidth.bytes, Kraken.Effects.All]
+          rw [hr, heval p]; dsimp only
+          rw [Kraken.Effects.All_require_write_access, hi]; refine hk _ ⟨rfl, rfl, ?_⟩
           dsimp only [storeMem, Ty.bytes, Ty.size, toBits, GprHolds] at hval ⊢
           try rw [h32]
           try rw [take_setWidth_32_low (by decide : _ ≤ 32)]
@@ -900,7 +907,7 @@ private theorem armStoreDirTail_wp [Host] {t : Ty} {rx : XRegOrXzr} {addr : Addr
     {effAddr w64 : BitVec 64} {v : Val t} {dir : Instr}
     {scr2 : List (Reg × BitVec 64)} {sa2 : Option (ScrAddr Reg)} {s s₁ s₂ : MachineData}
     (hdir : armStoreDirI t rx addr = some dir) (hnoSp : ∃ r, addr.base = .low (.reg r) .W64)
-    (heval₂ : ∀ [Labels] p, addr.eval s₂ p = (effAddr, s₂))
+    (heval₂ : ∀ [Kraken.Labels] p, addr.eval s₂ p = (effAddr, s₂))
     (hrx16 : rx ≠ .reg .X16) (hrx₁ : s₁.regs.getRegOrZr (.low rx .W64) = w64)
     (hw64 : GprHolds w64 t v)
     (hx₁ : ∀ x, x ≠ .X17 → s₁.regs.getXReg x = s.regs.getXReg x) (hsp₁ : s₁.regs.SP = s.regs.SP)

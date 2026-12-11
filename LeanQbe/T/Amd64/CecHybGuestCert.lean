@@ -24,7 +24,8 @@ public section
 namespace LeanQbe.T.Amd64.CecHybGuestCert
 
 open Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Amd64 Kraken
+open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Amd64
+open Kraken (Labels)
 open LeanQbe.T.Amd64.AriscaCertWasmFull
 open LeanQbe.T.Amd64.AriscaCertWasmGuest
 open LeanQbe.T.Examples.Arisca.Build.GuestWm
@@ -113,7 +114,7 @@ theorem cecHyb_x64_guest_sound_of_host (k_g k_h : Nat)
             region (s.regs.get64 .rsp -
                 BitVec.ofNat 64 (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid"))
               (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid" + 8) ⋆ R))
-      ⟨s, Labels.label "cec_check_bytes_hybrid"⟩ :=
+      ⟨s, Labels.label! "cec_check_bytes_hybrid"⟩ :=
   cec_check_bytes_hybrid_sound_of_validate_renorm x64BenchAbi guestWm_valid guestWm_auxBytes
     guestTopoFlatMod_renorm_ok guestWmEntryWf_mem guestWmEntryWf_name guestWm_mem_isSome
     guestWmEntryWf_type guestTopoFlatMod_entry_mem guestX64CertScc guestX64_acyc
@@ -162,7 +163,7 @@ theorem cecHyb_x64_guest_accept_sound (k_g k_h : Nat)
             region (s.regs.get64 .rsp -
                 BitVec.ofNat 64 (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid"))
               (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid" + 8) ⋆ R))
-      ⟨s, Labels.label "cec_check_bytes_hybrid"⟩ :=
+      ⟨s, Labels.label! "cec_check_bytes_hybrid"⟩ :=
   cec_check_bytes_hybrid_accept_sound_of_validate_renorm x64BenchAbi guestWm_valid guestWm_auxBytes
     guestTopoFlatMod_renorm_ok guestWmEntryWf_mem guestWmEntryWf_name guestWm_mem_isSome
     guestWmEntryWf_type guestTopoFlatMod_entry_mem guestX64CertScc guestX64_acyc
@@ -211,7 +212,7 @@ theorem cecHyb_x64_guest_cex_sound (k_g k_h : Nat)
             region (s.regs.get64 .rsp -
                 BitVec.ofNat 64 (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid"))
               (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid" + 8) ⋆ R))
-      ⟨s, Labels.label "cec_check_bytes_hybrid"⟩ :=
+      ⟨s, Labels.label! "cec_check_bytes_hybrid"⟩ :=
   cec_check_bytes_hybrid_cex_sound_of_validate_renorm x64BenchAbi guestWm_valid guestWm_auxBytes
     guestTopoFlatMod_renorm_ok guestWmEntryWf_mem guestWmEntryWf_name guestWm_mem_isSome
     guestWmEntryWf_type guestTopoFlatMod_entry_mem guestX64CertScc guestX64_acyc

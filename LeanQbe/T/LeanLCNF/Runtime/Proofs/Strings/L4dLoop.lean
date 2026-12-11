@@ -4,8 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.Base
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.r2b_str_alloc_cap
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4dHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4bHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
@@ -47,11 +46,22 @@ open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
 local macro "l4d_lets" : tactic => `(tactic| (
   try dsimp only [Blocks.get_here, Blocks.get_there, vals]
-  repeat (
-    rw [wp_let]
-    dsimp only [Op.wp, OpCode.wp, Ty.hasFloat, List.any, i64, Ty.bool, vals,
-      Arg.val_var, Arg.val_imm, lift2, liftCmp, CmpOp.evalBits, CmpOp.evalBool]
-    try rw [ite_eq_right (by decide)])
+  repeat (first
+    | (rw [wp_let_add_eq]; dsimp only [lift2, Arg.val_var, Arg.val_imm])
+    | (rw [wp_let_sub_eq]; dsimp only [lift2, Arg.val_var, Arg.val_imm])
+    | (rw [wp_let_mul_eq]; dsimp only [lift2, Arg.val_var, Arg.val_imm])
+    | (rw [wp_let_and_eq]; dsimp only [lift2, Arg.val_var, Arg.val_imm])
+    | (rw [wp_let_or_eq]; dsimp only [lift2, Arg.val_var, Arg.val_imm])
+    | (rw [wp_let_shl_eq]; dsimp only [lift2, Arg.val_var, Arg.val_imm])
+    | (rw [wp_let_lshr_eq]; dsimp only [lift2, Arg.val_var, Arg.val_imm])
+    | (rw [wp_let_zext_eq]; dsimp only [Arg.val_var, Arg.val_imm])
+    | (rw [wp_let_sext_eq]; dsimp only [Arg.val_var, Arg.val_imm])
+    | (rw [wp_let_trunc_eq]; dsimp only [Arg.val_var, Arg.val_imm])
+    | (rw [wp_let_cmp_eq]; try rw [cast_eq]
+       dsimp only [liftCmp, CmpOp.evalBits, CmpOp.evalBool, Arg.val_var, Arg.val_imm])
+    | (rw [wp_let]
+       dsimp only [Op.wp, OpCode.wp, List.any, i64, Ty.bool, vals,
+         Arg.val_var, Arg.val_imm, lift2, liftCmp, CmpOp.evalBits, CmpOp.evalBool]))
   try dsimp only [lift2, Arg.val_var, Arg.val_imm]))
 
 /-! ## 1. Boxed (`n &&& 1 ≠ 0`) Path & Digit Fill Loops -/
@@ -183,8 +193,9 @@ private theorem nat_to_str_boxed_fill_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
         exact Eq.trans (by congr 1; omega) hgetDec
       repeat rw [wp_let]
       dsimp only [Op.wp, vals, Arg.val_var, Arg.val_imm, lift2]
-      refine ⟨by decide, by decide, by decide, ?_⟩
-      dsimp only [vals, Arg.val_var, Arg.val_imm, lift2]
+      refine ⟨by decide, by decide, ?_⟩
+      dsimp only
+      repeat (rw [wp_let]; dsimp only [Op.wp, OpCode.wp, vals, Arg.val_var, Arg.val_imm, lift2])
       rw [show (32 : BitVec 64) = 32#64 from rfl, show (1 : BitVec 64) = 1#64 from rfl,
         show (48 : BitVec 64) = 48#64 from rfl, show (10 : BitVec 64) = 10#64 from rfl]
       let byteV : BitVec 8 := BitVec.setWidth 8 (48#64 + v % 10#64)
@@ -383,7 +394,6 @@ public theorem nat_to_str_zero_store_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
           region (s + 32#64 + 1#64 + 1#64) (strAllocBytes 2 - (32 + 1 + 1)) ⋆ R)) m1 := by
     framecalc [-FC.cell64_eq_bytes]
   l4d_lets
-  refine ⟨by decide, ?_⟩
   rw [show BitVec.setWidth 8 48 = (48#8 : BitVec 8) from by decide,
     show (32 : BitVec 64) = 32#64 from rfl]
   let b48 : BitVec 8 := 48#8
@@ -418,7 +428,6 @@ public theorem nat_to_str_boxed_wp (Γ : Env)
   unfold boxedExpr
   have hsext : (BitVec.signExtend 64 (1 : BitVec 32)).toNat % 64 = 1 := by decide
   rw [wp_let]; dsimp only [Op.wp, OpCode.wp, vals, Arg.val_imm]
-  refine ⟨by decide, ?_⟩
   rw [wp_let]; dsimp only [Op.wp, OpCode.wp, vals, Arg.val_var, lift2]
   rw [hsext]
   rw [wp_let]
@@ -702,8 +711,7 @@ private theorem nat_to_str_inner_div10_wp (Γ : Env) {Q : Post [i64]} {X : XPost
       refine FC.C0Stepper.wp_load_of _ _ _ i64 _ _ _ (tmpXs[(j - 1#64).toNat])
         (by simpa [Arg.val_var, lift2] using hld) ?_
       repeat rw [wp_let]; dsimp only [Op.wp, vals, Arg.val_var, Arg.val_imm, lift2]
-      refine ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide,
-        by decide, ?_⟩
+      refine ⟨by decide, by decide, by decide, by decide, ?_⟩
       l4d_lets
       have h32s : (BitVec.signExtend 64 (32 : BitVec 32)).toNat % 64 = 32 := by decide
       try rw [h32s]
@@ -865,7 +873,6 @@ public theorem nat_to_str_outer_div_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
         omega
       refine ⟨fun _ => ?_, fun hbad => by simp [hultTrue] at hbad⟩
       l4d_lets
-      refine ⟨by decide, ?_⟩
       rw [show (24 : BitVec 64) = 24#64 from rfl, show (48 : BitVec 64) = 48#64 from rfl,
         show (1 : BitVec 64) = 1#64 from rfl]
       have hmB : (bytes (buf + 24#64) bufBs ⋆ (array64 (tmp + 16#64) tmpXs1 ⋆ R)) m1 :=

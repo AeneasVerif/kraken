@@ -154,7 +154,7 @@ private theorem evCoreOk_set_ht_keep {maxA : Nat} {F0 : CNF Nat} {F_cur : List (
         ArrVals.get_set_self vs .scratch_buf scr']
       exact show scr'.length = h.scratch_cap.toNat by simp [scr', hlen]
     · rw [hun a hs]; exact hst.arr_lens a ha
-  have hcore' := cg_congDenseCore_congr hst.core rfl rfl rfl rfl rfl
+  have hcore' := cg_congDenseCore_congr hst.core rfl rfl rfl rfl rfl rfl
     hst.core.cur_level_zero rfl rfl hst.core.witness.inconsistent_sound
     (hun .values (by decide)) (hun .level (by decide)) (hun .reason (by decide))
     (hun .trail (by decide)) (hun .trail_pos (by decide)) (hun .frame_trail (by decide))

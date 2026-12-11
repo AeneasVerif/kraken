@@ -50,7 +50,8 @@ set_option autoImplicit false
 namespace LeanQbe.Claims.Arm64.WasmSfi
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Arm64 Kraken
+open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Arm64
+open Kraken (Labels)
 open LeanQbe.Claims.Core.WasmSfi
 
 public section
@@ -133,7 +134,7 @@ theorem arm_wasm_sum_safe [hh : Host] (k₀ : Nat)
           ((st.data.regs.getXReg .X0).toBitVec).truncate 32 = status ∧
           (st.data.regs.getXReg .X1).toBitVec = remFuel ∧
           ((st.data.regs.getXReg .X2).toBitVec).truncate 32 = res)
-      ⟨s, Labels.label "sum_mix"⟩ :=
+      ⟨s, Labels.label! "sum_mix"⟩ :=
   wasm_of_returns_ret1_i32 (T := armTarget) rfl
     (arm64_of_returns
       (wasm_fnSpec_wf armWasmCert wasmAuditMod_valid rfl wasmQbeMod_acyclic arm_wasm_legalSig
@@ -172,7 +173,7 @@ theorem arm_wasm_write_safe [hh : Host] (k₀ : Nat)
           ((st.data.regs.getXReg .X0).toBitVec).truncate 32 = status ∧
           (st.data.regs.getXReg .X1).toBitVec = remFuel ∧
           ((st.data.regs.getXReg .X2).toBitVec).truncate 32 = res)
-      ⟨s, Labels.label "write_hash"⟩ :=
+      ⟨s, Labels.label! "write_hash"⟩ :=
   wasm_of_returns_ret1_i32 (T := armTarget) rfl
     (arm64_of_returns
       (wasm_fnSpec_wf armWasmCert wasmAuditMod_valid rfl wasmQbeMod_acyclic arm_wasm_legalSig
@@ -206,7 +207,7 @@ theorem arm_wasm_oob_safe [hh : Host] (k₀ : Nat)
         ∃ status : BitVec 32,
           (status = 0#32 ∨ status = 1#32 ∨ status = 2#32) ∧
           ((st.data.regs.getXReg .X0).toBitVec).truncate 32 = status)
-      ⟨s, Labels.label "sum_mix"⟩ := by
+      ⟨s, Labels.label! "sum_mix"⟩ := by
   refine eventually_weaken _ _ _ _ ?_
     (arm_wasm_sum_safe k₀ hc hu vmCtx memBase 4#64 memCap fuel 0#32 16#32 s ra m₀ R
       hx0 hx1 hx2 hx3 hra hsp hm₀ hmem)

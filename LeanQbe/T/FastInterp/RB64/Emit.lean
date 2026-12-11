@@ -322,7 +322,7 @@ def emitSignedDiv (depth n : Nat) (a b : Arg K (.bits n))
 
 /-- Lower one supported `Op K ts` at value depth `depth`. -/
 def emitOp (depth : Nat) : {ts : List Ty} → Op K ts → List RB64.Instr
-  | _, ⟨.copy _, (a, ())⟩ => emitMoveArg depth a
+  | _, ⟨.copy _, (a, ())⟩ | _, ⟨.declassify _, (a, ())⟩ => emitMoveArg depth a
   | _, ⟨.add .bool, (a, b, ())⟩ => emitBinComm depth a b .xor .xori
   | _, ⟨.add (.bits n), (a, b, ())⟩ =>
     let d := UInt16.ofNat depth
@@ -500,12 +500,13 @@ def emitOp (depth : Nat) : {ts : List Ty} → Op K ts → List RB64.Instr
           .movi tn n.toUInt64, .uremt tamt sb tn, .sub trsh tn tamt,
           .srl tlo sa tamt, .sll d sa trsh, .or d tlo d, .andi d d (widthMask n)
         ]
+  | _, ⟨.bswap .bool, (a, ())⟩ => emitMoveArg depth a
   | _, ⟨.bswap (.bits n), (a, ())⟩ =>
     let d := UInt16.ofNat depth
-    if n % 8 != 0 then [.trap]
-    else if n == 0 then [.movi d 0]
-    else if n == 64 then emitUnary depth a .rev8
-    else emitUnary depth a (fun dst sa => .opt (.bswapw dst sa (UInt8.ofNat (64 - n))))
+    let nb := 8 * (n / 8)
+    if nb == 0 then [.movi d 0]
+    else if nb == 64 then emitUnary depth a .rev8
+    else emitUnary depth a (fun dst sa => .opt (.bswapw dst sa (UInt8.ofNat (64 - nb))))
   | _, ⟨.bswap _, _⟩ => [.trap]
   | _, ⟨.clz n, (a, ())⟩ =>
     let d := UInt16.ofNat depth
@@ -524,10 +525,17 @@ def emitOp (depth : Nat) : {ts : List Ty} → Op K ts → List RB64.Instr
   | _, ⟨.cmp o (.bits n) _ _, (a, b, ())⟩ => emitCmp depth o n a b
   | _, ⟨.select _, (c, a, b, ())⟩ => emitTern depth c a b .select
   | _, ⟨.zext m n, (a, ())⟩ =>
-    if m ≤ n then emitMoveArg depth a else [.trap]
+    let d := UInt16.ofNat depth
+    if m ≤ n then emitMoveArg depth a
+    else if n == 0 then [.movi d 0]
+    else if n == 32 then emitUnary depth a .zextw
+    else emitUnary depth a (fun dst sa => .andi dst sa (widthMask n))
   | _, ⟨.sext m n, (a, ())⟩ =>
     let d := UInt16.ofNat depth
-    if !(m ≤ n) then [.trap]
+    if !(m ≤ n) then
+      if n == 0 then [.movi d 0]
+      else if n == 32 then emitUnary depth a .zextw
+      else emitUnary depth a (fun dst sa => .andi dst sa (widthMask n))
     else if m == 0 then [.movi d 0]
     else if m == n then emitMoveArg depth a
     else
@@ -536,7 +544,7 @@ def emitOp (depth : Nat) : {ts : List Ty} → Op K ts → List RB64.Instr
       pre ++ ext ++ emitMaskTo d n
   | _, ⟨.trunc m n, (a, ())⟩ =>
     let d := UInt16.ofNat depth
-    if !(n ≤ m) then [.trap]
+    if !(n ≤ m) then emitMoveArg depth a
     else if n == 0 then [.movi d 0]
     else if n == m || n == 64 then emitMoveArg depth a
     else if n == 32 then emitUnary depth a .zextw

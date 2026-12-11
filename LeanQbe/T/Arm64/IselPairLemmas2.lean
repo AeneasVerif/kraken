@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Arm64.IselPairLemmas
-import Kraken.AArch64.Regs
+import LeanQbe.T.Arm64.Regs
 meta import Lean.Elab.Tactic
 
 /-!
@@ -137,7 +137,7 @@ private theorem getRegOrSp64_setRegOrZr_of_not_in {w : RegWidth} (regs : Reg64s)
     | W64 => exact getRegOrSp64_setXReg_of_ne regs r rx v hne
     | W32 => exact getRegOrSp64_setXReg_of_ne regs r rx (v.zeroExtend 64) hne
 
-private theorem cand_comm_alu_iff [Labels] {c : PairCand} {d : Directive}
+private theorem cand_comm_alu_iff [Kraken.Labels] {c : PairCand} {d : Directive}
     {rds : List XRegOrSp} {wr? : Option XReg} (ha : aluRW? d = some (rds, wr?))
     (hcond : (match c with
       | .store _ src base _ =>
@@ -168,7 +168,7 @@ private theorem cand_comm_alu_iff [Labels] {c : PairCand} {d : Directive}
       fun v => aluSpec_comm_setRegOrZr sp s dst v hnr hnd
     simp only [sp.interp_iff, sp.dmem_eq, sp.sp_eq, aluSpec_getRegOrSp sp s b hnb, hcomm]
 
-private theorem cand_comm_cand_iff [Labels] {c1 c2 : PairCand}
+private theorem cand_comm_cand_iff [Kraken.Labels] {c1 c2 : PairCand}
     (hcond : (match c1, c2 with
       | .load _ r1 b1 _, .load _ r2 b2 _ =>
         !regOrZrConflictsBase r1 b2 && !regOrZrConflictsBase r2 b1 && !regOrZrConflictsReg r1 r2
@@ -258,7 +258,7 @@ private theorem cand_comm_cand_iff [Labels] {c1 c2 : PairCand}
       · rintro ⟨hsp, h1, _, i2, hi2, hp⟩; exact ⟨hsp, i2, hi2, hsp, h1, hp⟩
       · rintro ⟨hsp, i2, hi2, _, h1, hp⟩; exact ⟨hsp, h1, hsp, i2, hi2, hp⟩
 
-private theorem cand_comm_pairMem_iff [Labels] {c : PairCand} {pm : PairMemPair}
+private theorem cand_comm_pairMem_iff [Kraken.Labels] {c : PairCand} {pm : PairMemPair}
     (hcond : (match c, pm with
       | .load _ r1 b1 _, .ldp _ t1 t2 b2 _ =>
         !regOrZrConflictsBase r1 b2 && !regOrZrConflictsBase t1 b1 &&
@@ -383,7 +383,7 @@ private theorem cand_comm_pairMem_iff [Labels] {c : PairCand} {pm : PairMemPair}
       · rintro ⟨hsp, h1, _, i1, hi1, i2, hi2, hp⟩; exact ⟨hsp, i1, hi1, i2, hi2, hsp, h1, hp⟩
       · rintro ⟨hsp, i1, hi1, i2, hi2, _, h1, hp⟩; exact ⟨hsp, h1, hsp, i1, hi1, i2, hi2, hp⟩
 
-private theorem cand_comm_otherLoad_iff [Labels] {w : RegWidth} {r1 : RegOrZr w}
+private theorem cand_comm_otherLoad_iff [Kraken.Labels] {w : RegWidth} {r1 : RegOrZr w}
     {b1 : RegOrSp .W64} {o1 : Int64} {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
     (ho : otherLoadRW? d = some (rds, wr?))
     (hnr : zrInReads r1 rds = false)
@@ -429,7 +429,7 @@ private theorem cand_comm_otherLoad_iff [Labels] {w : RegWidth} {r1 : RegOrZr w}
     · rintro ⟨hsp2, i2, hi2, hsp1, i1, hi1, hp⟩
       exact ⟨hsp1, i1, hi1, hsp2, i2, hi2, by rwa [hcomm]⟩
 
-public theorem dirCommutesWithCand_effects_iff [Labels] {c : PairCand} {d : Directive}
+public theorem dirCommutesWithCand_effects_iff [Kraken.Labels] {c : PairCand} {d : Directive}
     (h : dirCommutesWithCand c d = true) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -468,7 +468,7 @@ public theorem dirCommutesWithCand_effects_iff [Labels] {c : PairCand} {d : Dire
             simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
             exact cand_comm_otherLoad_iff ho h.1.1 h.1.2 h.2 s p next jmp post
 
-public theorem pairCand_comm_list_iff [Labels] {c : PairCand} {mid : List Directive}
+public theorem pairCand_comm_list_iff [Kraken.Labels] {c : PairCand} {mid : List Directive}
     (h : ∀ d ∈ mid, dirCommutesWithCand c d = true) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -486,7 +486,7 @@ public theorem pairCand_comm_list_iff [Labels] {c : PairCand} {mid : List Direct
     exact isPureDir_all_iff (dirCommutesWithCand_isPureDir hd) s p p _ _ jmp jmp post post
       fun s' => ih hrest s'
 
-public theorem pairGapSplit_effects_iff [Labels] {orig : List Directive} {sink : Bool}
+public theorem pairGapSplit_effects_iff [Kraken.Labels] {orig : List Directive} {sink : Bool}
     {dp : Directive} {mid : List Directive} (h : pairGapSplit? orig = some (sink, dp, mid))
     (s : MachineData) (p : Std.Rco Int64) (next : MachineData → Effects)
     (jmp : Int64 → MachineData → Effects) (post : MachineState → Prop) :
@@ -554,7 +554,7 @@ public theorem pairGapSplit_effects_iff [Labels] {orig : List Directive} {sink :
                 dsimp only [interpList]
                 exact pairStep_effects_iff hs p p p s1 next jmp jmp jmp post
 
-public theorem pairLocalAux_effects_iff [Labels] (fuel : Nat) (ds : List Directive)
+public theorem pairLocalAux_effects_iff [Kraken.Labels] (fuel : Nat) (ds : List Directive)
     (hp : ∀ d ∈ ds, isPureDir d = true) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -625,7 +625,7 @@ public theorem pairLocalAux_effects_iff [Labels] (fuel : Nat) (ds : List Directi
                     s1 next
           · rw [ite_eq_right hlen]; exact hrec
 
-public theorem pairLocal_effects_iff [Labels] (ds : List Directive)
+public theorem pairLocal_effects_iff [Kraken.Labels] (ds : List Directive)
     (hp : ∀ d ∈ ds, isPureDir d = true) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -633,7 +633,7 @@ public theorem pairLocal_effects_iff [Labels] (ds : List Directive)
       (interpList (pairLocal ds) s p next jmp).All post :=
   pairLocalAux_effects_iff ds.length ds hp s p next jmp post
 
-public theorem pairLocal2_effects_iff [Labels] (ds : List Directive)
+public theorem pairLocal2_effects_iff [Kraken.Labels] (ds : List Directive)
     (hp : ∀ d ∈ ds, isPureDir d = true) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -643,7 +643,7 @@ public theorem pairLocal2_effects_iff [Labels] (ds : List Directive)
     pairLocal_effects_iff (pairLocal ds) (pairLocal_isPureDir ds hp)]
   rfl
 
-public theorem pairWindow_effects_iff [Labels] {orig out : List Directive}
+public theorem pairWindow_effects_iff [Kraken.Labels] {orig out : List Directive}
     (h : pairWindow? orig = some out) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -666,7 +666,7 @@ public theorem pairWindow_effects_iff [Labels] {orig out : List Directive}
 
 /-! ## 2. Duplicate Indexed-Address CSE (`pairDupAddIdx?`) Soundness -/
 
-public theorem addIdxExpr_all_iff [Labels] {d : Directive} {rd rb ri : XReg} {zext : Bool}
+public theorem addIdxExpr_all_iff [Kraken.Labels] {d : Directive} {rd rb ri : XReg} {zext : Bool}
     {amt : MemExtendAmount} (h : addIdxExpr? d = some (rd, rb, ri, zext, amt))
     (s : MachineData) (p : Std.Rco Int64) (next : MachineData → Effects)
     (jmp : Int64 → MachineData → Effects) (post : MachineState → Prop) :
@@ -714,7 +714,7 @@ public theorem addIdxExpr_all_iff [Labels] {d : Directive} {rd rb ri : XReg} {ze
         dsimp_op_interp
         dsimp only [ShiftRegExpr.interp, MachineData.setRegOrZr, idxAddrVal, wr]
         simp only [Reg64s.setRegOrZr_reg64, Reg64s.getRegOrZr_reg64,
-          Effects.All, Bool.false_eq_true, ↓reduceIte]
+          Kraken.Effects.All, Bool.false_eq_true, ↓reduceIte]
       · rw [show (Int64.toInt 0).toNat = 0 from rfl, BitVec.shiftLeft_zero, hsh0]
       · rw [show (Int64.toInt 1).toNat = 1 from rfl, hsh]
       · rw [show (Int64.toInt 2).toNat = 2 from rfl, hsh]
@@ -744,10 +744,10 @@ public theorem addIdxExpr_all_iff [Labels] {d : Directive} {rd rb ri : XReg} {ze
               MachineData.setRegOrSp, Reg64s.getRegOrZr64, RegOrZr.base, RegWidth.bits,
               MemWidth.bits, idxAddrVal, wr]
             simp only [Reg64s.setRegOrSp_reg64, Reg64s.getRegOrSp_reg64,
-              Effects.All, ↓reduceIte, hext]
+              Kraken.Effects.All, ↓reduceIte, hext]
     | _ => first | exact opt_none_ne_some h | (cases ‹RegWidth› <;> exact opt_none_ne_some h)
 
-public theorem mkMov64_all_iff [Labels] (rd rs : XReg) (s : MachineData) (p : Std.Rco Int64)
+public theorem mkMov64_all_iff [Kraken.Labels] (rd rs : XReg) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
     ((mkMov64 rd rs).interp s p next jmp).All post ↔
@@ -755,11 +755,11 @@ public theorem mkMov64_all_iff [Labels] (rd rs : XReg) (s : MachineData) (p : St
   dsimp only [mkMov64, _root_.Directive.interp, Instr.interp]
   dsimp_op_interp
   dsimp only [ShiftRegExpr.interp, MachineData.setRegOrZr, wr]
-  simp only [Reg64s.setRegOrZr_reg64, Reg64s.getRegOrZr_reg64, Effects.All]
+  simp only [Reg64s.setRegOrZr_reg64, Reg64s.getRegOrZr_reg64, Kraken.Effects.All]
   have hxzr : s.regs.getRegOrZr (.low .XZR .W64) = 0#64 := rfl
   rw [hxzr, show (Int64.toInt 0).toNat = 0 from rfl, BitVec.shiftLeft_zero, BitVec.zero_or]
 
-public theorem dirNoWriteReg_interp_inv [Labels] {d : Directive} {xs : List XReg}
+public theorem dirNoWriteReg_interp_inv [Kraken.Labels] {d : Directive} {xs : List XReg}
     (h : ∀ x ∈ xs, dirNoWriteReg d x = true) (hne : xs ≠ [])
     (s : MachineData) (p : Std.Rco Int64)
     (next1 next2 : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
@@ -853,7 +853,7 @@ public theorem dirNoWriteReg_interp_inv [Labels] {d : Directive} {xs : List XReg
           · rintro ⟨h1, i, hi, hp⟩; exact ⟨h1, i, hi, (hnext _ (hpres _)).mp hp⟩
           · rintro ⟨h1, i, hi, hp⟩; exact ⟨h1, i, hi, (hnext _ (hpres _)).mpr hp⟩
 
-private theorem interpList_noWrite_inv [Labels] {ds : List Directive} {xs : List XReg}
+private theorem interpList_noWrite_inv [Kraken.Labels] {ds : List Directive} {xs : List XReg}
     (h : ∀ d ∈ ds, ∀ x ∈ xs, dirNoWriteReg d x = true) (hne : xs ≠ [])
     (s : MachineData) (p : Std.Rco Int64)
     (next1 next2 : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
@@ -883,7 +883,7 @@ private theorem setRegOrZr_setXReg_same_of_conflict {w : RegWidth} (regs : Reg64
     | W64 => exact Reg64s.setXReg_setXReg_same regs r v1 v2
     | W32 => exact Reg64s.setXReg_setXReg_same regs r v1 (v2.zeroExtend 64)
 
-public theorem pairDupAddIdx_effects_iff [Labels] {orig out : List Directive}
+public theorem pairDupAddIdx_effects_iff [Kraken.Labels] {orig out : List Directive}
     (h : pairDupAddIdx? orig = some out) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -1186,7 +1186,7 @@ private theorem wr_setXReg_self (s : MachineData) (x : XReg) :
   simp only [wr, MachineData.mk.injEq, and_true]
   exact Reg64s.setXReg_getXReg_self regs x
 
-private theorem dirNoReadReg_eq_except [Labels] {d : Directive} {ra : XReg}
+private theorem dirNoReadReg_eq_except [Kraken.Labels] {d : Directive} {ra : XReg}
     (h : dirNoReadReg d ra = true) (s : MachineData) (v : BitVec 64) (p : Std.Rco Int64)
     (next1 next2 : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop)
@@ -1331,7 +1331,7 @@ private theorem dirNoReadReg_eq_except [Labels] {d : Directive} {ra : XReg}
               · rintro ⟨h1, i, hi, hp⟩; exact ⟨h1, i, hi, (hnext _ v).mp hp⟩
               · rintro ⟨h1, i, hi, hp⟩; exact ⟨h1, i, hi, (hnext _ v).mpr hp⟩
 
-private theorem interpList_noReadReg_eq_except [Labels] {mid : List Directive} {ra : XReg}
+private theorem interpList_noReadReg_eq_except [Kraken.Labels] {mid : List Directive} {ra : XReg}
     (h : ∀ d ∈ mid, dirNoReadReg d ra = true) (s : MachineData) (v : BitVec 64)
     (p : Std.Rco Int64) (next1 next2 : MachineData → Effects)
     (jmp : Int64 → MachineData → Effects) (post : MachineState → Prop)
@@ -1345,7 +1345,7 @@ private theorem interpList_noReadReg_eq_except [Labels] {mid : List Directive} {
     exact dirNoReadReg_eq_except (h d List.mem_cons_self) s v p _ _ jmp post fun s1 v1 =>
       ih (fun x hx => h x (List.mem_cons_of_mem _ hx)) s1 v1
 
-private theorem dirKillsReg_sim [Labels] {d : Directive} {ra : XReg}
+private theorem dirKillsReg_sim [Kraken.Labels] {d : Directive} {ra : XReg}
     (h : dirKillsReg d ra = true) (s : MachineData) (v : BitVec 64) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -1424,7 +1424,8 @@ private theorem dirKillsReg_sim [Labels] {d : Directive} {ra : XReg}
                 (fun e => not_mem_of_contains_xregOrSp_false hnr (e ▸ hr))
           simp only [hsp, haddr, wr, Reg64s.setXReg_setXReg_same]
 
-private theorem shiftAnchorDir_sim_other [Labels] {ra xb : XReg} {anchor : Int64} {d : Directive}
+private theorem shiftAnchorDir_sim_other [Kraken.Labels] {ra xb : XReg} {anchor : Int64} {d :
+  Directive}
     (_hne : ra ≠ xb) (hval : validAnchorElem xb anchor d = true) (hnt : dirNoTouchReg d ra = true)
     (s : MachineData) (p : Std.Rco Int64) (next : MachineData → Effects)
     (jmp : Int64 → MachineData → Effects) (post : MachineState → Prop) :
@@ -1489,7 +1490,7 @@ private theorem shiftAnchorDir_sim_other [Labels] {ra xb : XReg} {anchor : Int64
         aluSpec_comm_setXReg sp s ra _ (Bool.not_eq_true' _ |>.mp hnr) (ne_of_bne_optXReg hnw),
         sp.other_reg s xb (ne_of_bne_optXReg hval)]
 
-private theorem shiftAnchorList_sim_other [Labels] {ra xb : XReg} {anchor : Int64}
+private theorem shiftAnchorList_sim_other [Kraken.Labels] {ra xb : XReg} {anchor : Int64}
     {ds : List Directive} (hne : ra ≠ xb)
     (hval : ∀ d ∈ ds, validAnchorElem xb anchor d = true)
     (hnt : ∀ d ∈ ds, dirNoTouchReg d ra = true)
@@ -1521,7 +1522,7 @@ private theorem validAnchorSelfElem_isPureDir {xb : XReg} {anchor : Int64} {d : 
     | some _ => exact aluRW_isPureDir halu
     | none => rw [halu] at hok; exact bool_false_ne_true hok
 
-private theorem shiftAnchorDir_sim_self [Labels] {xb : XReg} {anchor : Int64} {d : Directive}
+private theorem shiftAnchorDir_sim_self [Kraken.Labels] {xb : XReg} {anchor : Int64} {d : Directive}
     (hok : validAnchorSelfElem xb anchor d = true)
     (s : MachineData) (p : Std.Rco Int64) (next : MachineData → Effects)
     (jmp : Int64 → MachineData → Effects) (post : MachineState → Prop) :
@@ -1570,7 +1571,7 @@ private theorem shiftAnchorDir_sim_self [Labels] {xb : XReg} {anchor : Int64} {d
       rw [sp.interp_iff, sp.interp_iff,
         aluSpec_comm_setXReg sp s xb _ hok.1 hne, sp.other_reg s xb hne]
 
-private theorem shiftAnchorList_sim_self [Labels] {xb : XReg} {anchor : Int64}
+private theorem shiftAnchorList_sim_self [Kraken.Labels] {xb : XReg} {anchor : Int64}
     {ds : List Directive} (hds : ∀ d ∈ ds, validAnchorSelfElem xb anchor d = true)
     (s : MachineData) (p : Std.Rco Int64) (next : MachineData → Effects)
     (jmp : Int64 → MachineData → Effects) (post : MachineState → Prop) :
@@ -1590,7 +1591,7 @@ private theorem shiftAnchorList_sim_self [Labels] {xb : XReg} {anchor : Int64}
     exact isPureDir_all_iff hd_p s p p _ _ jmp jmp post post fun s1 =>
       ih (fun x hx => hds x (List.mem_cons_of_mem _ hx)) s1 next
 
-public theorem pairAnchorSelf_effects_iff [Labels] {orig out : List Directive}
+public theorem pairAnchorSelf_effects_iff [Kraken.Labels] {orig out : List Directive}
     (h : pairAnchorSelf? orig = some out) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -1744,7 +1745,7 @@ public theorem pairAnchorSelf_effects_iff [Labels] {orig out : List Directive}
                   · cases h
   · cases h
 
-private theorem pairAnchorKilledAux_effects_iff [Labels] {pref : List Directive}
+private theorem pairAnchorKilledAux_effects_iff [Kraken.Labels] {pref : List Directive}
     {killDir : Directive} {tail out : List Directive}
     (h : pairAnchorKilledAux? pref killDir tail = some out)
     (s : MachineData) (p : Std.Rco Int64) (next : MachineData → Effects)
@@ -1804,7 +1805,7 @@ private theorem pairAnchorKilledAux_effects_iff [Labels] {pref : List Directive}
             · cases h
         · cases h
 
-public theorem pairAnchorKilled_effects_iff [Labels] {orig out : List Directive}
+public theorem pairAnchorKilled_effects_iff [Kraken.Labels] {orig out : List Directive}
     (h : pairAnchorKilled? orig = some out) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -1834,7 +1835,7 @@ public theorem pairAnchorKilled_effects_iff [Labels] {orig out : List Directive}
       · cases h
   · cases h
 
-public theorem pairAnchorRev_effects_iff [Labels] {orig out : List Directive}
+public theorem pairAnchorRev_effects_iff [Kraken.Labels] {orig out : List Directive}
     (h : pairAnchorRev? orig = some out) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -1894,7 +1895,7 @@ private theorem getRegOrZr_reg (regs : Reg64s) (r : XReg) (w : RegWidth) :
 private theorem getRegOrSp_reg (regs : Reg64s) (r : XReg) (w : RegWidth) :
     regs.getRegOrSp (.low (.reg r) w) = (regs.getXReg r).toBitVec.take w.bits := rfl
 
-private theorem ubfm_add_eq_add [Labels] (w : RegWidth) (rd1 rn1 rd2 : XReg)
+private theorem ubfm_add_eq_add [Kraken.Labels] (w : RegWidth) (rd1 rn1 rd2 : XReg)
     (immr imms : Nat) (imv : Int64) (sh : ImmShift) (s : MachineData) (p : Std.Rco Int64)
     (heq : s.regs.getRegOrZr (.low (.reg rd1) w) =
       evalUBFM (w := w) (s.regs.getRegOrZr (.low (.reg rn1) w)) immr imms)
@@ -1915,7 +1916,7 @@ private theorem ubfm_add_eq_add [Labels] (w : RegWidth) (rd1 rn1 rd2 : XReg)
     dsimp only [ExtOrImmReg.interp, ConstExpr.interp!, MachineData.setRegOrZr,
       MachineData.setRegOrSp, Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Reg64s.setRegOrSp,
       Reg64s.setRegOrSp64, RegWidth.bits, MemWidth.bits] at heq ⊢
-    simp only [getRegOrSp_reg, getRegOrZr_reg, Effects.All,
+    simp only [getRegOrSp_reg, getRegOrZr_reg, Kraken.Effects.All,
       Reg64s.getXReg_setXReg_same, Reg64s.setXReg_setXReg_same, UInt64.toBitVec_ofBitVec] at heq ⊢
     have hlo : (BitVec.zeroExtend 64
         (evalUBFM (w := .W32) ((s.regs.getXReg rn1).toBitVec.take 32) immr imms)).take 32 =
@@ -1928,7 +1929,7 @@ private theorem ubfm_add_eq_add [Labels] (w : RegWidth) (rd1 rn1 rd2 : XReg)
     dsimp only [ExtOrImmReg.interp, ConstExpr.interp!, MachineData.setRegOrZr,
       MachineData.setRegOrSp, Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Reg64s.setRegOrSp,
       Reg64s.setRegOrSp64, RegWidth.bits, MemWidth.bits] at heq ⊢
-    simp only [getRegOrSp_reg, getRegOrZr_reg, Effects.All,
+    simp only [getRegOrSp_reg, getRegOrZr_reg, Kraken.Effects.All,
       Reg64s.getXReg_setXReg_same, Reg64s.setXReg_setXReg_same, UInt64.toBitVec_ofBitVec] at heq ⊢
     have hlo : (evalUBFM (w := .W64) ((s.regs.getXReg rn1).toBitVec.take 64) immr imms).take 64 =
         (s.regs.getXReg rd1).toBitVec.take 64 := by
@@ -1946,7 +1947,7 @@ private theorem setXReg_getXReg_eq (r : Reg64s) (x : XReg) :
     r.setXReg x (r.getXReg x).toBitVec = r := by
   cases r; cases x <;> rfl
 
-private theorem pairDupAddIdxClob_effects_iff [Labels] {orig out : List Directive}
+private theorem pairDupAddIdxClob_effects_iff [Kraken.Labels] {orig out : List Directive}
     (h : pairDupAddIdxClob? orig = some out) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -1986,7 +1987,7 @@ private theorem pairDupAddIdxClob_isPureDir {orig out : List Directive}
     · exact addIdxExpr_isPureDir ha2
     · exact pairStep_dp_isPureDir hps
 
-private theorem dupAddIdxSame_drop_iff [Labels] {dAdd1 dAdd2 dLast : Directive}
+private theorem dupAddIdxSame_drop_iff [Kraken.Labels] {dAdd1 dAdd2 dLast : Directive}
     {mid : List Directive} {rd rb ri : XReg} {z : Bool} {a : MemExtendAmount}
     (ha1 : addIdxExpr? dAdd1 = some (rd, rb, ri, z, a))
     (ha2 : addIdxExpr? dAdd2 = some (rd, rb, ri, z, a)) (h1b : rd ≠ rb) (h1i : rd ≠ ri)
@@ -2017,7 +2018,7 @@ private theorem dupAddIdxSame_drop_iff [Labels] {dAdd1 dAdd2 dLast : Directive}
     cases s1; dsimp only [wr] at hrd ⊢; rw [← hrd, setXReg_getXReg_eq]
   rw [hsame]
 
-private theorem pairDupAddIdxSame_effects_iff [Labels] {orig out : List Directive}
+private theorem pairDupAddIdxSame_effects_iff [Kraken.Labels] {orig out : List Directive}
     (h : pairDupAddIdxSame? orig = some out) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -2070,7 +2071,7 @@ private theorem pairDupAddIdxSame_isPureDir {orig out : List Directive}
       · exact dirNoWriteReg_isPureDir (hmid d (by simp [hp])).1
       · exact pairStep_dp_isPureDir hps
 
-private theorem pairDupUbfmAdd_effects_iff [Labels] {orig out : List Directive}
+private theorem pairDupUbfmAdd_effects_iff [Kraken.Labels] {orig out : List Directive}
     (h : pairDupUbfmAdd? orig = some out) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -2094,7 +2095,7 @@ private theorem pairDupUbfmAdd_effects_iff [Labels] {orig out : List Directive}
       dsimp_op_interp
       dsimp only [MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64,
         RegWidth.bits, MemWidth.bits]
-      simp only [getRegOrZr_reg, Effects.All]
+      simp only [getRegOrZr_reg, Kraken.Effects.All]
       refine hk _ ?_
       simp only [getRegOrZr_reg, RegWidth.bits, MemWidth.bits,
         Reg64s.getXReg_setXReg_same, Reg64s.getXReg_setXReg_of_ne _ _ _ _ hne,
@@ -2104,7 +2105,7 @@ private theorem pairDupUbfmAdd_effects_iff [Labels] {orig out : List Directive}
       dsimp_op_interp
       dsimp only [MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64,
         RegWidth.bits, MemWidth.bits]
-      simp only [getRegOrZr_reg, Effects.All]
+      simp only [getRegOrZr_reg, Kraken.Effects.All]
       refine hk _ ?_
       simp only [getRegOrZr_reg, RegWidth.bits, MemWidth.bits,
         Reg64s.getXReg_setXReg_same, Reg64s.getXReg_setXReg_of_ne _ _ _ _ hne,
@@ -2135,7 +2136,7 @@ private theorem pairDupUbfmAdd_isPureDir {orig out : List Directive}
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
     rcases hd with rfl | rfl | rfl | rfl <;> first | rfl | exact hmid | exact hd5
 
-public theorem pairBlock_effects_iff [Labels] {orig out : List Directive}
+public theorem pairBlock_effects_iff [Kraken.Labels] {orig out : List Directive}
     (h : pairBlock? orig = some out) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :

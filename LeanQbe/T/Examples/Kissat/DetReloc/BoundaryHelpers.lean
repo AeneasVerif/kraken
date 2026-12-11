@@ -481,8 +481,8 @@ public theorem searchSparseInvW_relocate {F0 : CNF Nat} {F_cur : List (List Nat)
     (hw : SearchSparseInvW F0 F_cur h vs) :
     SearchSparseInvW F0 F_cur (relocateFullHdr h δ_in δ_data) vs :=
   ⟨coreWitnessInv_relocate h δ_in δ_data hw.witness, hw.watch_ok, hw.frame_dec_ok,
-   hw.marks_clear, hw.arena_nodup, hw.last_learned, hw.extend_len_le, hw.dense_zero,
-   hw.swp_sched_len_le⟩
+   hw.marks_clear, hw.arena_nodup, hw.last_learned, hw.first_red_ok, hw.extend_len_le,
+   hw.dense_zero, hw.swp_sched_len_le⟩
 
 public theorem searchSparseInv_relocate {F0 : CNF Nat}
     (h : FullHdr) (δ_in δ_data : BitVec 64) {vs : ArrVals}
@@ -496,7 +496,8 @@ public theorem parseSparseInvW_relocate {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hw : ParseSparseInvW F0 F_cur h vs) :
     ParseSparseInvW F0 F_cur (relocateFullHdr h δ_in δ_data) vs :=
   ⟨coreWitnessInv_relocate h δ_in δ_data hw.witness, hw.watch_ok, hw.cur_level_zero,
-   hw.marks_clear, hw.arena_nodup, hw.last_learned, hw.extend_len_le, hw.dense_zero⟩
+   hw.marks_clear, hw.arena_nodup, hw.last_learned, hw.first_red_ok, hw.extend_len_le,
+   hw.dense_zero⟩
 
 public theorem parseSparseInv_relocate {F0 : CNF Nat}
     (h : FullHdr) (δ_in δ_data : BitVec 64) {vs : ArrVals}

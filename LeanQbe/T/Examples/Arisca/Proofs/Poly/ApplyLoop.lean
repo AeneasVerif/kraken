@@ -62,7 +62,7 @@ private theorem wp_assert_mem {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPo
     Expr Val Cont [.bool] → Expr Val Cont [.bool]
   | e@(.group _ _) => e
   | e@(.jnz _ _ _) => e
-  | e@(.call _ _ _) => e
+  | e@(.call _ _ _ _) => e
   | e@(.let_ _ _) => match n with | 0 => e | m + 1 => appSkipToGrp m l8 l32 l64 (appStepPure e)
   | @Expr.load _ _ _ (.bits 8) _ k =>
     match n, l8 with
@@ -113,7 +113,7 @@ private theorem wp_assert_mem {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPo
             match appSkipToGrp 15 [0#8] [] [0#64] (kJJ (fun _ _ => False, ())) with
             | .jnz _ t2 _ =>
               match appSkipToGrp 25 [] [] [rl, rh] t2 with
-              | @Expr.call _ _ _ _ _ [.bits 64, .bits 64] _ k =>
+              | @Expr.call _ _ _ _ _ [.bits 64, .bits 64] _ k _ =>
                 match appSkipToGrp 15 [] [] [] (k (l, h, ())) with
                 | @Expr.group _ _ _ [[.bits 32, .bits 64]] _ kJs => kJs (Js, ())
                 | _ => .ret (Arg.imm false, ())

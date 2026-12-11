@@ -39,7 +39,8 @@ section
 namespace LeanQbeTest.T.MainCertArm64Test
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.Arm64 Kraken
+open LeanQbe.T LeanQbe.T.Arm64
+open Kraken (Labels)
 open LeanQbeTest.T.Common.Fixtures
 
 def extCalleesSample : List (SigEntry × Nat) := extCalleesSampleArm
@@ -129,7 +130,7 @@ theorem arm_main_eventually [hh : Host] (k₀ : Nat)
         (st.data.dmem =⋆ cell64 p (pairMem v d) ⋆
           region (s.regs.SP.toBitVec - BitVec.ofNat 64 (armCert3.bound "main_entry"))
             (armCert3.bound "main_entry") ⋆ R))
-      ⟨s, Labels.label "main_entry"⟩ := by
+      ⟨s, Labels.label! "main_entry"⟩ := by
   obtain ⟨m, hm, hmEq⟩ := BenchmarkCertKit.sep_extract_eq hmem
   have hfn : armTarget.FnSpec hh "main_entry" mainSpec (armCert3.bound "main_entry") 0 :=
     (arm_module_fnspec k₀ hc hu (f := fnMain) fnMain_mem_certMod).2

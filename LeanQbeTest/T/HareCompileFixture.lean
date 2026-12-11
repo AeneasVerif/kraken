@@ -313,7 +313,7 @@ def uintptrToPtrMod : QMod := uintptrToPtrFn.toModule "uintptr_to_ptr"
 def harePipelineTMod : QMod := harePipelineMod.toT
 
 def hareCount64T : Fn := hareCount64Fn.toFn "hare_count"
-def hareCount64Mod : QMod := ⟨[hareCount64T], [], []⟩
+def hareCount64Mod : QMod := ⟨[hareCount64T], [], [], []⟩
 def hareCount64Env : LeanQbe.T.Env := fnEnv "hare_count" hareCount64Fn.wp
 
 def allCompiledHareMods : List QMod :=

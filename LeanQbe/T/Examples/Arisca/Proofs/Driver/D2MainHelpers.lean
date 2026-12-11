@@ -162,8 +162,8 @@ public theorem main_even_apply (Γ : LeanQbe.T.Env)
         cmArenaMem sB s0 top0 { t with flippedArr := flL } dB ⋆ bytes aig aigBytes ⋆ R) mB →
       wp Γ Q X kNext mB) :
     wp Γ Q X (@Expr.call Val Cont [.bool] "ar_apply" [i64, i32] [.bool]
-      (Arg.var cx, Arg.var sym, ()) fun p =>
-      Expr.jnz (Arg.var p.fst) kNext (Expr.ret (Arg.imm false, ())) ) mR := by
+      (Arg.var cx, Arg.var sym, ())
+      (fun p => Expr.jnz (Arg.var p.fst) kNext (Expr.ret (Arg.imm false, ()))) .auto) mR := by
   rcases hR_cases with ⟨hfl0, hcm, hcl, hch, hcp, hcnr⟩ |
       ⟨hcm, hcl, hch, hcp, hCurR', hCurSort', hCurOk', hCurTot'⟩
   · let off := (t.ruleOff.getD v.toNat 0#32).toNat
@@ -528,8 +528,8 @@ public theorem main_odd_flip_apply (Γ : LeanQbe.T.Env)
                 args := (Arg.imm 1, ()) } fun pv =>
               Expr.store (Arg.var pv.fst) (Arg.var p.fst) (Expr.jump J ())
     wp Γ Q X (@Expr.call Val Cont [.bool] "ar_apply" [i64, i32] [.bool]
-      (Arg.var cx, Arg.var (2#32 * v), ()) fun p =>
-      Expr.jnz (Arg.var p.fst) kTrue (Expr.ret (Arg.imm false, ())) ) mF := by
+      (Arg.var cx, Arg.var (2#32 * v), ())
+      (fun p => Expr.jnz (Arg.var p.fst) kTrue (Expr.ret (Arg.imm false, ()))) .auto) mF := by
   have hrm_l16 : 16 ≤ dL.rm.length := by rw [CmDynArrs.len_rm hdL]; exact hb.cap_lo
   have hrl_l16 : 16 ≤ dL.rl.length := by rw [CmDynArrs.len_rl hdL]; exact hb.cap_lo
   have hrh_l16 : 16 ≤ dL.rh.length := by rw [CmDynArrs.len_rh hdL]; exact hb.cap_lo

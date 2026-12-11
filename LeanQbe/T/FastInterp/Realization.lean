@@ -624,6 +624,7 @@ private theorem qbeCallSpec_vm_eval {U : QbeUnit} (fi : FastInterpRealization U)
             rw [hsplit, List.map_append]; exact List.mem_append_left _ hp)
         · exact List.mem_append_right _ he, hg⟩)
       m0 hwp0
+  haveI := fi.verified.noStackAlloc
   obtain ⟨fuel, rets, m', hrun, outs, hro, hpost⟩ :=
     interpFn_terminates_of_wp U.modOk fi.noExterns hmemFn hwpMod
   obtain ⟨steps, hrunAVM⟩ := fi.verified.compileSound hmemFn hrun
@@ -876,6 +877,7 @@ public theorem FastInterpRealization.mayReturn_iff_of_fit {U : QbeUnit}
           subst heq; exact hdom) (P.spec.mono (fun _ _ _ _ => trivial))
       let P1 : NativeProc :=
         ⟨P.unit, P.fn, P.abi, (fun ins' => decide (ins' = ins)), (fun _ _ => True), hspec1⟩
+      haveI : ModuleNoStackAlloc P1.unit.mod := fi.verified.noStackAlloc
       obtain ⟨obs, hret, _⟩ := interpModule_exists_returns (P := P1) (ins := ins)
         fi.noExterns (by simp [P1])
       exact ⟨obs, Or.inr ⟨hFit, hspec1, hret⟩⟩
@@ -957,7 +959,7 @@ private def checkInstrSafe (P : Prog) (s : VM.State) (hhi : s.hi.size < USize.si
   | .clz d a _ | .ctz d a _ | .popcnt d a | .bswap d a _
   | .jeq d a _ | .jne d a _ | .jult d a _ | .juge d a _ | .incjlt d a _ =>
     if h : Frame.SlotOk s.hi d ∧ Frame.SlotOk s.hi a then some ⟨h⟩ else none
-  | .movI d _ | .jnz d _ | .jeqI d _ _ | .jneI d _ _
+  | .movI d _ | .stackAddr d _ | .jnz d _ | .jeqI d _ _ | .jneI d _ _
   | .jtst d _ _ | .jntst d _ _ | .jsgt8 d _ | .jslt8 d _ =>
     if h : Frame.SlotOk s.hi d then some ⟨h⟩ else none
   | .select d c a b | .umulw d c a b _ _ | .smulw d c a b _ _ _ =>
@@ -1144,6 +1146,32 @@ private def checkInstrSafe (P : Prog) (s : VM.State) (hhi : s.hi.size < USize.si
           some ⟨⟨hfn, fun _ => ⟨hsl, har⟩⟩⟩
         else none
       | none => none
+    else none
+  | .callTable tblIdx idxSlot argBase _ arity retCount =>
+    if hidx : Frame.SlotOk s.hi idxSlot then
+      if htbl : tblIdx.toNat < P.callTables.size then
+        let vidx := Frame.get s.hi idxSlot hidx hhi
+        let tbl := P.callTables[tblIdx.toNat]
+        if hv32 : vidx.toNat < 2 ^ 32 then
+          if hv : vidx.toNat < tbl.size then
+            let fnIdx := tbl[vidx.toNat]
+            if hfn : fnIdx.toNat < P.fns.size then
+              let callee := P.fns[fnIdx.toNat]
+              if harEq : callee.arity = arity then
+                if hrcEq : callee.retCount = retCount then
+                  match checkSliceOk s.hi argBase callee.arity with
+                  | some ⟨hsl⟩ =>
+                    if har : callee.arity.toNat ≤ callee.numSlots.toNat then
+                      some ⟨⟨hidx, htbl, fun _ _ _ =>
+                        ⟨hv32, hv, fun _ => ⟨hfn, fun _ => ⟨harEq, hrcEq, hsl, har⟩⟩⟩⟩⟩
+                    else none
+                  | none => none
+                else none
+              else none
+            else none
+          else none
+        else none
+      else none
     else none
   | .ret resBase =>
     match checkSliceOk s.hi resBase s.retCount with

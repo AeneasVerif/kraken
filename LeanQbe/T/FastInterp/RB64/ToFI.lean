@@ -313,7 +313,8 @@ def Instr.fromFI? : FastInterp.Instr → Option Instr
   | .jsgt8 a tgt => some (.fbr (.jsgt8 a tgt))
   | .jslt8 a tgt => some (.fbr (.jslt8 a tgt))
   | .incjlt i lim tgt => some (.fbr (.incjlt i lim tgt))
-  | .rotlI _ _ _ _ _ | .zext _ _ | .smulw _ _ _ _ _ _ _ | .ldBool _ _ => none
+  | .rotlI _ _ _ _ _ | .zext _ _ | .smulw _ _ _ _ _ _ _ | .ldBool _ _
+  | .callTable _ _ _ _ _ _ | .stackAddr _ _ => none
 
 /-! ## Thin Compatibility Lowering Facade (Direct `Prog.toFI`, Zero Window Pass) -/
 

@@ -310,7 +310,7 @@ partial def inferExprType (env : LayoutEnv) (lookupVar : String → Except Strin
   | .floatLit _ => pure .f64
   | .boolLit _ => pure (if forSizeof then .i32 else .bool)
   | .null => pure (.ptr .void)
-  | .var nm => lookupVar nm
+  | .var nm => pure (maybeDecay (← lookupVar nm))
   | .cast ty _ => resolveType env ty
   | .sizeofTy _ | .sizeofExpr _ | .offsetof _ _ => pure .u64
   | .unary .pos sub | .unary .neg sub | .unary .bitnot sub =>
@@ -416,10 +416,12 @@ partial def evalConstIntExpr (env : LayoutEnv) (consts : Std.HashMap String Int 
     Expr → Except String Int :=
   evalConstIntExprWithVars env consts (fun _ => none)
 
-/-- Resolve and validate a top-level `static const` inline lookup table declaration.
-Enforces `total_bits ≤ 64` (bit-packed) or `len ≤ 16` (inline `.ult` tree). -/
+/-- Resolve and validate a top-level `static const` lookup table declaration.
+When `allowRodata := false` (default), enforces inline bounds `total_bits ≤ 64` (bit-packed)
+or `len ≤ 16` (inline `.ult` tree). When `allowRodata := true`, accepts arbitrary-length
+byte/word/bool tables for first-class `Module.rodata` emission. -/
 def resolveConstTable (env : LayoutEnv) (consts : Std.HashMap String Int)
-    (td : ConstTableDecl) : Except String ResolvedConstTable := do
+    (td : ConstTableDecl) (allowRodata : Bool := false) : Except String ResolvedConstTable := do
   let elemTy ← resolveType env td.elemTy
   let (elemBits, signed, isBool) ← match elemTy with
     | .bool => pure (1, false, true)
@@ -461,14 +463,15 @@ def resolveConstTable (env : LayoutEnv) (consts : Std.HashMap String Int)
   if vals.isEmpty then
     throw s!"constant table '{td.name}' cannot be empty"
   let totalBits := vals.length * elemBits
-  if totalBits > 64 && vals.length > 16 then
+  if !allowRodata && totalBits > 64 && vals.length > 16 then
     throw s!"inline constant table '{td.name}' ({vals.length} entries, {totalBits} bits) {
       ""}exceeds limit (total_bits ≤ 64 or len ≤ 16); use c0_rodata_blob!"
   pure { name := td.name, elemTy, elemBits, signed, isBool, vals }
 
 /-- Build a `LayoutEnv` from all `typedef`, `struct`/`union`, and `enum` declarations
 in a `TranslationUnit`, checking top-level `static const` tables and `_Static_assert`s. -/
-def buildLayoutEnv (tu : TranslationUnit) : Except String LayoutEnv := do
+def buildLayoutEnv (tu : TranslationUnit) (allowRodata : Bool := false) :
+    Except String LayoutEnv := do
   let mut env : LayoutEnv := {}
   let mut constMap : Std.HashMap String Int := {}
   let mut tblMap : Std.HashMap String ResolvedConstTable := {}
@@ -488,7 +491,7 @@ def buildLayoutEnv (tu : TranslationUnit) : Except String LayoutEnv := do
     | .constTable td =>
       if constMap.contains td.name || tblMap.contains td.name then
         throw s!"duplicate top-level constant '{td.name}'"
-      let r ← resolveConstTable env constMap td
+      let r ← resolveConstTable env constMap td allowRodata
       tblMap := tblMap.insert td.name r
     | .staticAssert cond msg =>
       let tblTy? := fun nm =>
@@ -499,8 +502,8 @@ def buildLayoutEnv (tu : TranslationUnit) : Except String LayoutEnv := do
     | _ => pure ()
   pure env
 
-/-- Collect all resolved inline `static const` tables in a `TranslationUnit` in order. -/
-def buildConstTables (env : LayoutEnv) (tu : TranslationUnit) :
+/-- Collect all resolved `static const` tables in a `TranslationUnit` in order. -/
+def buildConstTables (env : LayoutEnv) (tu : TranslationUnit) (allowRodata : Bool := false) :
     Except String (List ResolvedConstTable) := do
   let mut constMap : Std.HashMap String Int := {}
   let mut seen : Std.HashSet String := {}
@@ -513,7 +516,7 @@ def buildConstTables (env : LayoutEnv) (tu : TranslationUnit) :
     | .constTable td =>
       if constMap.contains td.name || seen.contains td.name then
         throw s!"duplicate top-level constant '{td.name}'"
-      let r ← resolveConstTable env constMap td
+      let r ← resolveConstTable env constMap td allowRodata
       seen := seen.insert td.name
       out := out ++ [r]
     | _ => pure ()
@@ -643,5 +646,128 @@ partial def stmtMutatedLocals (onlyBackEdge inNestedBreakScope : Bool) (s : Stmt
 /-- Pack canonical natural-number table entries into a 64-bit word (`w` bits per entry). -/
 @[expose] def packBvListNat (w : Nat) (vals : List Nat) : BitVec 64 :=
   packBvList w (vals.map (BitVec.ofNat w))
+
+/-- Validate that a stack array type has explicit positive constant lengths on all dimensions. -/
+partial def validateFixedArrayDims (env : LayoutEnv) (ty : C0Type) : Except String Unit := do
+  match ← resolveType env ty with
+  | .array elem (some n) =>
+    if n == 0 then throw "zero-length stack array is not supported"
+    validateFixedArrayDims env elem
+  | .array _ none => throw "incomplete stack array without explicit length is not supported"
+  | .void => throw "array element type cannot be 'void'"
+  | _ => pure ()
+
+/-- True if aggregate `ty` cannot live in a single packed integer SSA register (`size ∉ {1,2,4,8}`
+or recursively contains a fixed array, `f64`, or non-register sub-aggregate). -/
+partial def aggregateNeedsStackMem (env : LayoutEnv) (ty : C0Type)
+    (fuel : Nat := 32) : Except String Bool := do
+  if fuel == 0 then return true
+  let rty ← resolveType env ty
+  let lay ← getAggregateLayout env rty
+  if lay.size != 1 && lay.size != 2 && lay.size != 4 && lay.size != 8 then
+    return true
+  for (_, loc) in lay.fields do
+    match loc with
+    | .regular _ fty _ =>
+      let rf ← resolveType env fty
+      match rf with
+      | .array _ _ | .f64 => return true
+      | .structRef _ | .unionRef _ | .anonAggregate _ _ =>
+        if ← aggregateNeedsStackMem env rf (fuel - 1) then return true
+      | _ => pure ()
+    | .bitfield _ _ _ _ _ => pure ()
+  return false
+
+/-- True if a local declaration of type `ty` is inherently `.memOnly` (stack-allocated via
+`Expr.stackalloc`): fixed-size arrays or aggregates failing `aggregateNeedsStackMem`. -/
+def isMemOnlyLocalType (env : LayoutEnv) (ty : C0Type) : Except String Bool := do
+  let rty ← resolveType env ty
+  match rty with
+  | .array _ _ =>
+    validateFixedArrayDims env rty
+    pure true
+  | .structRef _ | .unionRef _ | .anonAggregate _ _ =>
+    aggregateNeedsStackMem env rty
+  | _ => pure false
+
+private partial def addrTargetRootsAtVar (nm : String) : Expr → Bool
+  | .var x => x == nm
+  | .field b _ => addrTargetRootsAtVar nm b
+  | .index a _ => addrTargetRootsAtVar nm a
+  | _ => false
+
+/-- True if expression `e` takes `&nm` (or `&nm.fld...` / `&nm[...]`). -/
+partial def exprTakesAddrOfLocal (nm : String) : Expr → Bool
+  | .unary .addrOf sub => addrTargetRootsAtVar nm sub || exprTakesAddrOfLocal nm sub
+  | .unary _ sub | .cast _ sub | .sizeofExpr sub | .field sub _ | .arrow sub _ =>
+    exprTakesAddrOfLocal nm sub
+  | .binary _ l r | .index l r => exprTakesAddrOfLocal nm l || exprTakesAddrOfLocal nm r
+  | .ternary c t f =>
+    exprTakesAddrOfLocal nm c || exprTakesAddrOfLocal nm t || exprTakesAddrOfLocal nm f
+  | .call _ args => args.any (exprTakesAddrOfLocal nm)
+  | _ => false
+
+private partial def lvalTakesAddrOfLocal (nm : String) : LVal → Bool
+  | .var _ => false
+  | .deref p | .arrow p _ => exprTakesAddrOfLocal nm p
+  | .index a i => exprTakesAddrOfLocal nm a || exprTakesAddrOfLocal nm i
+  | .dot b _ => lvalTakesAddrOfLocal nm b
+
+mutual
+  /-- True if statement list `ss` takes the address of `nm` before `nm` is shadowed. -/
+  partial def stmtsTakeAddrOfLocal (nm : String) : List Stmt → Bool
+    | [] => false
+    | s :: rest =>
+      match s with
+      | .decl _ dnm init =>
+        let inInit := match init with
+          | .zeroInit => false
+          | .expr e => exprTakesAddrOfLocal nm e
+        if dnm == nm then inInit else inInit || stmtsTakeAddrOfLocal nm rest
+      | .callStmt lhs _ args =>
+        let inArgs := args.any (exprTakesAddrOfLocal nm)
+        let inLhs := lhs.any fun
+          | .lval lv => lvalTakesAddrOfLocal nm lv
+          | _ => false
+        let shadows := lhs.any fun
+          | .decl _ dnm => dnm == nm
+          | _ => false
+        if shadows then inArgs || inLhs
+        else inArgs || inLhs || stmtsTakeAddrOfLocal nm rest
+      | _ => stmtTakesAddrOfLocal nm s || stmtsTakeAddrOfLocal nm rest
+
+  /-- True if single statement `s` takes the address of `nm` (respecting inner shadowing). -/
+  partial def stmtTakesAddrOfLocal (nm : String) : Stmt → Bool
+    | .empty | .breakStmt | .continueStmt | .gotoStmt _ | .staticAssertStmt _ _ => false
+    | .block ss => stmtsTakeAddrOfLocal nm ss
+    | .decl _ _ .zeroInit => false
+    | .decl _ _ (.expr e) => exprTakesAddrOfLocal nm e
+    | .assign lv _ rhs => lvalTakesAddrOfLocal nm lv || exprTakesAddrOfLocal nm rhs
+    | .incDec lv _ => lvalTakesAddrOfLocal nm lv
+    | .callStmt lhs _ args =>
+      args.any (exprTakesAddrOfLocal nm) || lhs.any fun
+        | .lval lv => lvalTakesAddrOfLocal nm lv
+        | _ => false
+    | .ifStmt c t e? =>
+      exprTakesAddrOfLocal nm c || stmtTakesAddrOfLocal nm t ||
+        (e?.map (stmtTakesAddrOfLocal nm) |>.getD false)
+    | .whileStmt c b | .doWhileStmt b c =>
+      exprTakesAddrOfLocal nm c || stmtTakesAddrOfLocal nm b
+    | .forStmt init? cond? step? b =>
+      let initList := match init? with
+        | none => []
+        | some (.block ss) => ss
+        | some st => [st]
+      let tailStmts : List Stmt :=
+        (match cond? with | some c => [.assumeStmt c] | none => []) ++
+        (match step? with | some st => [st] | none => []) ++
+        [b]
+      stmtsTakeAddrOfLocal nm (initList ++ tailStmts)
+    | .switchStmt sc arms =>
+      exprTakesAddrOfLocal nm sc || arms.any fun a => stmtsTakeAddrOfLocal nm a.body
+    | .retStmt es => es.any (exprTakesAddrOfLocal nm)
+    | .labelStmt _ inner => stmtTakesAddrOfLocal nm inner
+    | .assumeStmt c | .checkStmt c _ | .assertStmt c _ => exprTakesAddrOfLocal nm c
+end
 
 end LeanQbe.T.Frontend.C0

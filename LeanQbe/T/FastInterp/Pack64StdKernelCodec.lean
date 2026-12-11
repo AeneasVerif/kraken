@@ -755,28 +755,30 @@ def decodeStdKernelEntry (b : ByteArray) (o : Nat) : Option (StdKernelEntry × N
     }⟩, o)
   | 10 =>
     let (fl, o) ← skRdU8 b o
-    let (sIdx, o) ← skRdU16 b o
-    let (sDstIdx, o) ← skRdU16 b o
-    let (sLim, o) ← skRdU16 b o
-    let (limImm, o) ← skRdU64 b o
-    let (hdr, o) ← skRdU32 b o
-    let (body, o) ← skRdU32 b o
-    let (ex, o) ← skRdU32 b o
-    let (s0, o) ← decSoaStream b o
-    let (s1, o) ← decSoaStream b o
-    let (s2?, o) ← if (fl &&& 32) != 0 then
-      (decSoaStream b o).map fun (s, o') => (some s, o')
-    else some (none, o)
-    let (s3?, o) ← if (fl &&& 64) != 0 then
-      (decSoaStream b o).map fun (s, o') => (some s, o')
-    else some (none, o)
-    pure (⟨fnIdx, .memSoa {
-      s0 := s0, s1 := s1, s2? := s2?, s3? := s3?
-      sIdx := sIdx, sDstIdx? := if (fl &&& 8) != 0 then some sDstIdx else none
-      lim := if (fl &&& 16) != 0 then .imm limImm else .slot sLim
-      inclusive := (fl &&& 1) != 0, idx32 := (fl &&& 2) != 0, isRotated := (fl &&& 4) != 0
-      headerOff := hdr.toNat, bodyOff := body.toNat, exitOff := ex.toNat
-    }⟩, o)
+    if (fl &&& 64) != 0 && (fl &&& 32) == 0 then none
+    else
+      let (sIdx, o) ← skRdU16 b o
+      let (sDstIdx, o) ← skRdU16 b o
+      let (sLim, o) ← skRdU16 b o
+      let (limImm, o) ← skRdU64 b o
+      let (hdr, o) ← skRdU32 b o
+      let (body, o) ← skRdU32 b o
+      let (ex, o) ← skRdU32 b o
+      let (s0, o) ← decSoaStream b o
+      let (s1, o) ← decSoaStream b o
+      let (s2?, o) ← if (fl &&& 32) != 0 then
+        (decSoaStream b o).map fun (s, o') => (some s, o')
+      else some (none, o)
+      let (s3?, o) ← if (fl &&& 64) != 0 then
+        (decSoaStream b o).map fun (s, o') => (some s, o')
+      else some (none, o)
+      pure (⟨fnIdx, .memSoa {
+        s0 := s0, s1 := s1, s2? := s2?, s3? := s3?
+        sIdx := sIdx, sDstIdx? := if (fl &&& 8) != 0 then some sDstIdx else none
+        lim := if (fl &&& 16) != 0 then .imm limImm else .slot sLim
+        inclusive := (fl &&& 1) != 0, idx32 := (fl &&& 2) != 0, isRotated := (fl &&& 4) != 0
+        headerOff := hdr.toNat, bodyOff := body.toNat, exitOff := ex.toNat
+      }⟩, o)
   | _ => none
 
 /-- Decode `cnt` sequential `StdKernelEntry` records starting at offset `o`. -/

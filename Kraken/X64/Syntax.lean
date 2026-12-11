@@ -178,9 +178,8 @@ inductive ShiftCountExpr | cl | imm8 (v : ConstExpr)
 inductive RelRegOrMem | rel (_ : ConstExpr) | reg (r : Reg .W64) | mem (_ : AddrExpr)
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
 
-/-- Cache locality hint for x86-64 non-faulting `prefetcht0`/`prefetcht1`. -/
-inductive PrefetchLevel | t0 | t1
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr, Inhabited
+inductive PrefetchLevel | t0 | t1 | t2 | nta
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
 
 inductive Operation (w : Width)
   -- Data movement
@@ -212,7 +211,6 @@ inductive Operation (w : Width)
   -- syntax level `imul` instruction, where imul1 is the 1-operand case
   | imul1 (src : RegOrMem w)
   | imul (_ : Option (Dst w)) (src1 : RegOrMem w) (src2 : Operand w)
-  -- div and idiv divide ah:al (8 bits), dx:ax, edx:eax or rdx:rax by src
   | div  (src : RegOrMem w)
   | idiv (src : RegOrMem w)
   -- Bitwise
@@ -231,13 +229,16 @@ inductive Operation (w : Width)
   | rcl  (_ : Dst w) (_ : ShiftCountExpr)
   | rcr  (_ : Dst w) (_ : ShiftCountExpr)
   | bswap  (dst : Reg w) -- (_ : w = .W32 ∨ w = .W64)
-  | lzcnt  (dst : Reg w) (src : RegOrMem w) -- {_ : 16 <= w.bits}
-  | tzcnt  (dst : Reg w) (src : RegOrMem w) -- {_ : 16 <= w.bits}
-  | popcnt (dst : Reg w) (src : RegOrMem w) -- {_ : 16 <= w.bits}
-  | shlx   (dst : Reg w) (src1 : RegOrMem w) (src2 : Reg w) -- {_ : 32 <= w.bits}
-  | shrx   (dst : Reg w) (src1 : RegOrMem w) (src2 : Reg w) -- {_ : 32 <= w.bits}
-  | sarx   (dst : Reg w) (src1 : RegOrMem w) (src2 : Reg w) -- {_ : 32 <= w.bits}
-  | rorx   (dst : Reg w) (src : RegOrMem w) (imm : ConstExpr) -- {_ : 32 <= w.bits}
+  | tzcnt (_ : Reg w) (src : RegOrMem w)
+  | lzcnt (_ : Reg w) (src : RegOrMem w)
+  | bsr (_ : Reg w) (src : RegOrMem w)
+  | popcnt (_ : Reg w) (src : RegOrMem w)
+  | btc (_ : Dst w) (src : Operand w)
+  | xchg (_ : Dst w) (src : Reg w)
+  | rorx (_ : Reg w) (src : RegOrMem w) (imm : ConstExpr)
+  | shlx (_ : Reg w) (src : RegOrMem w) (cnt : Reg w)
+  | shrx (_ : Reg w) (src : RegOrMem w) (cnt : Reg w)
+  | sarx (_ : Reg w) (src : RegOrMem w) (cnt : Reg w)
   -- Flag control
   | cld
   | std
@@ -250,7 +251,6 @@ inductive Operation (w : Width)
   -- TODO: optiona third argument, with the caveat that `.align 16,,0` is valid
   -- syntax
   | nopalign (alignment : Nat) (pad : Option Nat)
-  -- Non-faulting cache prefetch hint (`prefetcht0`, `prefetcht1`).
   | prefetch (hint : PrefetchLevel) (src : AddrExpr)
   deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
@@ -260,6 +260,8 @@ inductive AvxOperation (w : AvxWidth)
   | movups (_ : AvxDst w) (src : AvxRegOrMem w)
   | vmovups (_ : AvxDst w) (src : AvxRegOrMem w)
   | movaps (_ : AvxDst w) (src : AvxRegOrMem w)
+  | vmovaps (_ : AvxDst w) (src : AvxRegOrMem w)
+  | vmovdqa (_ : AvxDst w) (src : AvxRegOrMem w)
   | subps (_ : AvxDst w) (src : AvxRegOrMem w)
   | addps (_ : AvxDst w) (src : AvxRegOrMem w)
   -- SSE2, SSSE3, and SSE4.1 integer operations
@@ -278,9 +280,9 @@ inductive AvxOperation (w : AvxWidth)
   | vmovq (_ : AvxReg w) (src : AvxReg w)
   | vzeroupper
   -- SHA extensions
-  | sha256rnds2 (_ : AvxDst w) (src : AvxRegOrMem w)  -- reads xmm0 implicitly
-  | sha256msg1 (_ : AvxDst w) (src : AvxRegOrMem w)
-  | sha256msg2 (_ : AvxDst w) (src : AvxRegOrMem w)
+  | sha256rnds2 (_ : AvxDst .W128) (src : AvxRegOrMem .W128)  -- reads xmm0 implicitly
+  | sha256msg1 (_ : AvxDst .W128) (src : AvxRegOrMem .W128)
+  | sha256msg2 (_ : AvxDst .W128) (src : AvxRegOrMem .W128)
   -- AVX-512 integer operations, without write-masking
   | vmovdqu32 (_ : AvxDst w) (src : AvxRegOrMem w)
   | vmovdqa32 (_ : AvxDst w) (src : AvxRegOrMem w)
@@ -288,6 +290,11 @@ inductive AvxOperation (w : AvxWidth)
   | vprord (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
   | vpsrld (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
   | vpternlogd (_ : AvxDst w) (src2 src3 : AvxRegOrMem w) (imm : ConstExpr)
+  | vpshufb (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vshufps (_ : AvxDst w) (src1 src2 : AvxRegOrMem w) (imm : ConstExpr)
+  | vpermi2q (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vpermi2d (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vinserti64x4 (_ : AvxDst w) (src1 : AvxRegOrMem w) (src2 : AvxRegOrMem .W256) (imm : ConstExpr)
   -- AVX / FMA3 scalar IEEE-754 binary64 (f64) operations (VEX128)
   | vaddsd (dst src1 : AvxReg w) (src2 : AvxRegOrMem w)
   | vsubsd (dst src1 : AvxReg w) (src2 : AvxRegOrMem w)

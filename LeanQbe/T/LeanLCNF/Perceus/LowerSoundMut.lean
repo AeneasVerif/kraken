@@ -46,25 +46,19 @@ open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtCommon
 open Std.ExtHashMap
 
-@[expose] public section
-
 /-- Index of `fn` by name in `xs` (used for `rtC0CoreMod` prefix indexing in `ModuleSccOk`). -/
-def posFnMut (xs : List Fn) (fn : Fn) : Nat :=
+private def posFnMut (xs : List Fn) (fn : Fn) : Nat :=
   match xs with
   | [] => 0
   | x :: rest => if x.name == fn.name then 0 else 1 + posFnMut rest fn
 
 /-- Heap-object well-formedness preservation predicate on Tier-H call environments `Δ`. -/
-def HEnvPreservesObjsWf (decls : List LcDecl) (Δ : HEnv) : Prop :=
+private def HEnvPreservesObjsWf (decls : List LcDecl) (Δ : HEnv) : Prop :=
   ∀ f, (decls.find? (·.name == f)).isSome = true →
     ∀ ws σ P E, (∀ o ∈ σ.objs, o.Wf) → Δ f ws σ P E →
       Δ f ws σ (fun r σ' => (∀ o ∈ σ'.objs, o.Wf) ∧ P r σ') E
 
-end
-
 /-! ## 1. `lowerModule`, Declaration, `ModuleOk`, and `semScc` Soundness -/
-
-public section
 
 mutual
 private theorem codeMut_no_closures_and_lits {decls : List LcDecl} :
@@ -72,37 +66,50 @@ private theorem codeMut_no_closures_and_lits {decls : List LcDecl} :
       c.inFirstOrderMut decls jps = true →
       c.refs.2.1 = [] ∧ c.refs.2.2 = 0 ∧ c.lits = ([], [])
   | _, .let_ _ _ v k, h => by
-    simp only [LcCode.inFirstOrderMut, Bool.and_eq_true] at h
+    dsimp only [LcCode.inFirstOrderMut] at h; rw [Bool.and_eq_true] at h
     obtain ⟨ihP, ihA, ihL⟩ := codeMut_no_closures_and_lits k h.2
     cases v with
-    | isShared _ => simp [LcCode.refs, LcCode.lits, ihP, ihA, ihL]
-    | pap _ _ | ap _ _ => simp [LcVal.inFirstOrderMut, LcVal.inFirstOrder] at h
+    | isShared _ =>
+      dsimp only [LcCode.refs, LcCode.lits]
+      rw [ihP, ihA, ihL]; exact ⟨rfl, rfl, rfl⟩
+    | pap _ _ | ap _ _ => cases h.1
     | lit l =>
       cases l with
       | nat n =>
-        simp only [LcVal.inFirstOrderMut, LcVal.inFirstOrder, Bool.and_eq_true,
-          decide_eq_true_eq] at h
-        simp [LcCode.refs, LcCode.lits, ihP, ihA, ihL, h.1.1]
-      | scalar _ => simp [LcCode.refs, LcCode.lits, ihP, ihA, ihL]
-      | str _ => simp [LcVal.inFirstOrderMut, LcVal.inFirstOrder] at h
-    | _ => simp [LcCode.refs, LcCode.lits, ihP, ihA, ihL]
+        dsimp only [LcVal.inFirstOrderMut, LcVal.inFirstOrder] at h
+        have hlt : n < 2 ^ 63 := of_decide_eq_true (Bool.and_eq_true _ _ |>.mp h.1).1
+        dsimp only [LcCode.refs, LcCode.lits]
+        rw [ihP, ihA, ihL, ite_eq_left hlt]
+        exact ⟨rfl, rfl, rfl⟩
+      | scalar _ =>
+        dsimp only [LcCode.refs, LcCode.lits]
+        rw [ihP, ihA, ihL]; exact ⟨rfl, rfl, rfl⟩
+      | str _ => cases h.1
+    | erased | ctor _ _ | oproj _ _ | uproj _ _ | sproj _ _ _
+    | fap _ _ | reset _ _ | reuse _ _ _ _ | box _ _ | unbox _ =>
+      dsimp only [LcCode.refs, LcCode.lits]
+      rw [ihP, ihA, ihL]; exact ⟨rfl, rfl, rfl⟩
   | _, .jp _ _ b k, h => by
-    simp only [LcCode.inFirstOrderMut, Bool.and_eq_true] at h
+    dsimp only [LcCode.inFirstOrderMut] at h; rw [Bool.and_eq_true] at h
     obtain ⟨p1, a1, l1⟩ := codeMut_no_closures_and_lits b h.1
     obtain ⟨p2, a2, l2⟩ := codeMut_no_closures_and_lits k h.2
-    simp [LcCode.refs, LcCode.lits, p1, a1, l1, p2, a2, l2]
+    dsimp only [LcCode.refs, LcCode.lits]
+    rw [p1, a1, l1, p2, a2, l2]; exact ⟨rfl, rfl, rfl⟩
   | _, .cases _ alts, h => altsMut_no_closures_and_lits alts h
   | _, .jmp _ _, _ | _, .ret _, _ | _, .unreach, _ => ⟨rfl, rfl, rfl⟩
   | _, .oset _ _ _ k, h | _, .uset _ _ _ k, h | _, .inc _ _ _ k, h
   | _, .dec _ _ _ k, h | _, .del _ k, h => by
-    simp only [LcCode.inFirstOrderMut] at h
-    simpa [LcCode.refs, LcCode.lits] using codeMut_no_closures_and_lits k h
+    dsimp only [LcCode.inFirstOrderMut] at h
+    dsimp only [LcCode.refs, LcCode.lits]
+    exact codeMut_no_closures_and_lits k h
   | _, .sset _ _ _ _ _ k, h => by
-    simp only [LcCode.inFirstOrderMut, Bool.and_eq_true] at h
-    simpa [LcCode.refs, LcCode.lits] using codeMut_no_closures_and_lits k h.2
+    dsimp only [LcCode.inFirstOrderMut] at h; rw [Bool.and_eq_true] at h
+    dsimp only [LcCode.refs, LcCode.lits]
+    exact codeMut_no_closures_and_lits k h.2
   | _, .setTag _ _ k, h => by
-    simp only [LcCode.inFirstOrderMut, Bool.and_eq_true] at h
-    simpa [LcCode.refs, LcCode.lits] using codeMut_no_closures_and_lits k h.2
+    dsimp only [LcCode.inFirstOrderMut] at h; rw [Bool.and_eq_true] at h
+    dsimp only [LcCode.refs, LcCode.lits]
+    exact codeMut_no_closures_and_lits k h.2
 
 private theorem altsMut_no_closures_and_lits {decls : List LcDecl} :
     ∀ {jps : List (Nat × List LcTy)} (alts : List (LcPat × LcCode)),
@@ -111,13 +118,14 @@ private theorem altsMut_no_closures_and_lits {decls : List LcDecl} :
         LcCode.altsLits alts = ([], [])
   | _, [], _ => ⟨rfl, rfl, rfl⟩
   | _, (_, b) :: rest, h => by
-    simp only [LcAlts.inFirstOrderMut, Bool.and_eq_true] at h
+    dsimp only [LcAlts.inFirstOrderMut] at h; simp only [Bool.and_eq_true] at h
     obtain ⟨p1, a1, l1⟩ := codeMut_no_closures_and_lits b h.1.2
     obtain ⟨p2, a2, l2⟩ := altsMut_no_closures_and_lits rest h.2
-    simp [LcCode.altsRefs, LcCode.altsLits, p1, a1, l1, p2, a2, l2]
+    dsimp only [LcCode.altsRefs, LcCode.altsLits]
+    rw [p1, a1, l1, p2, a2, l2]; exact ⟨rfl, rfl, rfl⟩
 end
 
-theorem lowerModule_firstOrderMut_decls {m : LcModule} {tfs : List Frontend.C0.TFlatFn}
+private theorem lowerModule_firstOrderMut_decls {m : LcModule} {tfs : List Frontend.C0.TFlatFn}
     (hfrag : m.inFirstOrderMutFragment = true) (hlow : lowerModule m = .ok tfs) :
     m.decls.mapM (lowerDecl (firstOrderLEnv m)) = .ok tfs := by
   simp only [LcModule.inFirstOrderMutFragment, Bool.and_eq_true, List.all_eq_true] at hfrag
@@ -168,7 +176,7 @@ theorem lowerModule_firstOrderMut_decls {m : LcModule} {tfs : List Frontend.C0.T
   simp only [Bind.bind, Except.bind, hconsts, hlits1, hlits2, hpap, hmax, dedupStr, dedupNat,
     List.zip_nil_left, List.foldl_nil, List.length_nil, List.isEmpty_nil, List.range_zero,
     List.mapM_nil, List.append_nil, ↓reduceIte, Pure.pure, Except.pure] at hlow
-  have h0lt : ¬(0 + 0 + 0 > rtGlobalSlots) := by decide
+  have h0lt : ¬(0 + 0 + 0 > rtMaxGlobalSlots) := by decide
   rw [ite_eq_right h0lt] at hlow
   unfold firstOrderLEnv
   cases hmap : m.decls.mapM (lowerDecl
@@ -240,7 +248,7 @@ private theorem varRel_bindAll_of_evalArgs_mut :
   | _ :: _, [], _, _, _, _, _, h => by cases h
   | p :: ps, a :: as, (x, xs), c, ρH, ρL, hvr, h => by
     obtain ⟨ha, has⟩ := evalArgs_cons_eq_some_mut (t := p.ty.toTTy) (ts := ps.map (·.ty.toTTy)) h
-    simp only [LCtx.bindAll, List.zip_cons_cons, List.foldl_cons, HValEnv.bindAll, wordsOfTup]
+    dsimp only [LCtx.bindAll, List.zip_cons_cons, List.foldl_cons, HValEnv.bindAll, wordsOfTup]
     exact varRel_bindAll_of_evalArgs_mut
       (hvr.bind_lcVar (x := p.id) (a := a) (ty := p.ty) (w := ⟨p.ty.toTTy, x⟩) rfl ha) has
 
@@ -404,7 +412,7 @@ private theorem func_wp_cast_roundtrip_mut {Γ : Env} {as1 as2 rs1 rs2 : List Ty
   subst ha; subst hr; exact hwp
 
 /-- Spec-parametric declaration lowering soundness for non-self-tail FBIP functions. -/
-theorem lowerDeclMut_sound_spec {m : LcModule} {d : LcDecl} {fn : Frontend.C0.TFlatFn}
+private theorem lowerDeclMut_sound_spec {m : LcModule} {d : LcDecl} {fn : Frontend.C0.TFlatFn}
     {Δ : HEnv} {Γ : Env} {S : HSpec}
     (hfrag : m.inFirstOrderMutFragment = true)
     (hΓ : HCallEnvOk m Δ Γ)
@@ -459,7 +467,7 @@ theorem lowerDeclMut_sound_spec {m : LcModule} {d : LcDecl} {fn : Frontend.C0.TF
       hinv hm (hwpMut_cast_retTy hRetEq hwpH))
 
 /-- Per-declaration lowering soundness for non-self-tail FBIP functions. -/
-theorem lowerDeclMut_sound {m : LcModule} {d : LcDecl} {fn : Frontend.C0.TFlatFn}
+public theorem lowerDeclMut_sound {m : LcModule} {d : LcDecl} {fn : Frontend.C0.TFlatFn}
     {Δ : HEnv} {Γ : Env}
     (hfrag : m.inFirstOrderMutFragment = true)
     (hΓ : HCallEnvOk m Δ Γ)
@@ -479,7 +487,7 @@ theorem lowerDeclMut_sound {m : LcModule} {d : LcDecl} {fn : Frontend.C0.TFlatFn
   lowerDeclMut_sound_spec hfrag hΓ hret hd hnoLoop hlow hbody hs ha hr
 
 /-- Declaration lowering soundness for self-tail loop FBIP functions. -/
-theorem lowerDeclMut_sound_loop {m : LcModule} {d : LcDecl} {fn : Frontend.C0.TFlatFn}
+public theorem lowerDeclMut_sound_loop {m : LcModule} {d : LcDecl} {fn : Frontend.C0.TFlatFn}
     {Δ : Nat → HEnv} {Γ : Env} {k : Nat}
     (hfrag : m.inFirstOrderMutFragment = true)
     (hrt : Env.le rtCoreCallEnv Γ)
@@ -807,7 +815,7 @@ private theorem HEnv.le_of_step_mut {Δ : Nat → HEnv} (hstep : ∀ k, (Δ k).l
 
 /-- Whole-module `ModuleOk` soundness for loop-free acyclic FBIP `inFirstOrderMutFragment`
 modules linked against `rtC0CoreMod`. -/
-theorem lowerModuleMut_moduleOk {m : LcModule} {progTfs : List Frontend.C0.TFlatFn}
+public theorem lowerModuleMut_moduleOk {m : LcModule} {progTfs : List Frontend.C0.TFlatFn}
     {Δ : HEnv}
     (hfrag : m.inFirstOrderMutFragment = true)
     (hlow : lowerModule m = .ok progTfs)
@@ -831,7 +839,7 @@ theorem lowerModuleMut_moduleOk {m : LcModule} {progTfs : List Frontend.C0.TFlat
 
 /-- Whole-module `ModuleOk` soundness for acyclic FBIP `inFirstOrderMutFragment` modules
 including self-tail loop declarations, via indexed `HModuleMutOkIdx Δ m`. -/
-theorem lowerModuleMut_moduleOk_idx {m : LcModule} {progTfs : List Frontend.C0.TFlatFn}
+public theorem lowerModuleMut_moduleOk_idx {m : LcModule} {progTfs : List Frontend.C0.TFlatFn}
     {Δ : Nat → HEnv}
     (hfrag : m.inFirstOrderMutFragment = true)
     (hlow : lowerModule m = .ok progTfs)
@@ -882,7 +890,7 @@ private theorem posFnMut_lt_length :
     ∀ {xs : List Fn} {fn : Fn}, fn ∈ xs → posFnMut xs fn < xs.length
   | [], _, hfn => by cases hfn
   | x :: rest, fn, hfn => by
-    simp only [posFnMut, List.length_cons]
+    dsimp only [posFnMut, List.length_cons]
     by_cases hbeq : (x.name == fn.name) = true
     · simp only [hbeq, ↓reduceIte]; omega
     · simp only [hbeq, Bool.false_eq_true, ↓reduceIte]
@@ -896,7 +904,7 @@ private theorem mem_take_succ_posFnMut :
   | [], _, _, hfn => by cases hfn
   | x :: rest, hn, fn, hfn => by
     simp only [List.map_cons, List.nodup_cons] at hn
-    simp only [posFnMut]
+    dsimp only [posFnMut]
     by_cases hbeq : (x.name == fn.name) = true
     · simp only [hbeq, ↓reduceIte, List.take_succ_cons]
       have hnm : x.name = fn.name := beq_iff_eq.mp hbeq
@@ -915,7 +923,7 @@ private theorem split_at_posFnMut :
   | [], _, _, hfn => by cases hfn
   | x :: rest, hn, fn, hfn => by
     simp only [List.map_cons, List.nodup_cons] at hn
-    simp only [posFnMut]
+    dsimp only [posFnMut]
     by_cases hbeq : (x.name == fn.name) = true
     · simp only [hbeq, ↓reduceIte, List.take_zero, List.drop_succ_cons, List.drop_zero,
         List.nil_append]
@@ -935,7 +943,7 @@ private theorem not_mem_take_of_lt_posFnMut :
       i < posFnMut xs fn → fn.name ∉ (xs.take (i + 1)).map Fn.name
   | [], _, hfn, _, _ => by cases hfn
   | x :: rest, fn, hfn, i, hi => by
-    simp only [posFnMut] at hi
+    dsimp only [posFnMut] at hi
     by_cases hbeq : (x.name == fn.name) = true
     · simp only [hbeq, ↓reduceIte] at hi; omega
     · simp only [hbeq, Bool.false_eq_true, ↓reduceIte] at hi
@@ -957,7 +965,7 @@ private theorem mem_take_posFnMut_lt :
   | [], _, _, _, hg => by simp at hg
   | x :: rest, hn, fn, g, hg => by
     simp only [List.map_cons, List.nodup_cons] at hn
-    simp only [posFnMut] at hg ⊢
+    dsimp only [posFnMut] at hg ⊢
     by_cases hbeq : (x.name == fn.name) = true
     · simp only [hbeq, ↓reduceIte, List.take_zero] at hg
       cases hg
@@ -1031,7 +1039,7 @@ private theorem liftEnv_le_sccStep_mut {m : LcModule}
 
 /-- Whole-module `LinkScc.ModuleSccOk` soundness for arbitrary cyclic/mutually-recursive FBIP
 `inFirstOrderMutFragment` modules linked against `rtC0CoreMod`. -/
-theorem lowerModuleMut_moduleSccOk {m : LcModule}
+public theorem lowerModuleMut_moduleSccOk {m : LcModule}
     {progTfs : List Frontend.C0.TFlatFn} {Δ : Nat → HEnv}
     (hfrag : m.inFirstOrderMutFragment = true)
     (hlow : lowerModule m = .ok progTfs)
@@ -1157,7 +1165,7 @@ theorem lowerModuleMut_moduleSccOk {m : LcModule}
 
 /-- Fixed-point `Env.semScc` soundness for arbitrary cyclic/mutually-recursive FBIP
 `inFirstOrderMutFragment` modules linked against `rtC0CoreMod`. -/
-theorem lowerModuleMut_semScc {m : LcModule}
+public theorem lowerModuleMut_semScc {m : LcModule}
     {progTfs : List Frontend.C0.TFlatFn} {Δ : Nat → HEnv}
     (hfrag : m.inFirstOrderMutFragment = true)
     (hlow : lowerModule m = .ok progTfs)
@@ -1250,68 +1258,68 @@ theorem lowerModuleMut_semScc {m : LcModule}
 
 mutual
 /-- On code whose mutations use only `.isShared` and `.oset`, `HWp` implies `HWpMut` directly. -/
-theorem hwp_to_hwpMut_of_osetOnly {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy} :
+private theorem hwp_to_hwpMut_of_osetOnly {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy} :
     ∀ (c : LcCode) {J₁ J₂ : HJEnv} {ρ : HValEnv} {Q : HPost} {X : HXPost} {σ : HState},
       c.isOsetOnlyMut = true →
       HJEnv.le J₁ J₂ →
       HWp Δ rt retTy J₁ ρ Q X c σ →
       HWpMut Δ rt retTy J₂ ρ Q X c σ
   | .let_ x ty v k, _, _, ρ, Q, X, σ, hc, hJ, hwp => by
-    rw [LcCode.isOsetOnlyMut] at hc
-    rw [HWp.eq_1] at hwp
-    rw [HWpMut]
+    dsimp only [LcCode.isOsetOnlyMut] at hc
+    dsimp only [HWp] at hwp
+    dsimp only [HWpMut]
     exact HVal.wp_conseq (fun _ _ _ _ _ h => h)
       (fun r σ' hr => hwp_to_hwpMut_of_osetOnly k hc hJ hr)
       (fun _ _ hx => hx) hwp
   | .jp j ps body k, J₁, J₂, ρ, Q, X, σ, hc, hJ, hwp => by
-    rw [LcCode.isOsetOnlyMut, Bool.and_eq_true] at hc
-    rw [HWp.eq_2] at hwp
-    rw [HWpMut]
+    dsimp only [LcCode.isOsetOnlyMut] at hc; rw [Bool.and_eq_true] at hc
+    dsimp only [HWp] at hwp
+    dsimp only [HWpMut]
     intro Jj hJj
     have hJ' : HJEnv.le (J₁.set j Jj) (J₂.set j Jj) := HJEnv.le_set hJ j Jj
     refine hwp_to_hwpMut_of_osetOnly k hc.2 hJ' (hwp Jj fun as σ' hpm hb => ?_)
     exact hJj as σ' hpm (hwp_to_hwpMut_of_osetOnly body hc.1 hJ' hb)
   | .jmp j as, _, _, ρ, _, _, σ, _, hJ, hwp => by
-    rw [HWp.eq_3] at hwp; rw [HWpMut]
+    dsimp only [HWp] at hwp; dsimp only [HWpMut]
     cases hev : ρ.evalArgsOwn as with
-    | none => simp [hev] at hwp
-    | some ws => simp only [hev] at hwp ⊢; exact hJ j ws σ hwp
+    | none => rw [hev] at hwp; exact False.elim hwp
+    | some ws => rw [hev] at hwp; exact hJ j ws σ hwp
   | .cases x alts, _, _, ρ, Q, X, σ, hc, hJ, hwp => by
-    rw [LcCode.isOsetOnlyMut] at hc
-    rw [HWp.eq_4] at hwp; rw [HWpMut]
+    dsimp only [LcCode.isOsetOnlyMut] at hc
+    dsimp only [HWp] at hwp; dsimp only [HWpMut]
     rcases hwp with ⟨tag, htag, halts⟩
     obtain ⟨hd, hcAlts⟩ := hwpAlts_to_hwpMutAlts_of_osetOnly tag alts hc hJ
     exact ⟨tag, htag, hcAlts (fun σ' h => hd σ' h) σ halts⟩
-  | .ret _, _, _, _, _, _, _, _, _, hwp => by rw [HWp.eq_5] at hwp; rw [HWpMut]; exact hwp
-  | .unreach, _, _, _, _, _, _, _, _, hwp => by rw [HWp.eq_6] at hwp; rw [HWpMut]; exact hwp
+  | .ret _, _, _, _, _, _, _, _, _, hwp => hwp
+  | .unreach, _, _, _, _, _, _, _, _, hwp => hwp
   | .oset x i y k, _, _, ρ, Q, X, σ, hc, hJ, hwp => by
-    rw [LcCode.isOsetOnlyMut] at hc
-    rw [HWp.eq_7] at hwp; rw [HWpMut]
+    dsimp only [LcCode.isOsetOnlyMut] at hc
+    dsimp only [HWp] at hwp; dsimp only [HWpMut]
     cases hgx : ρ.getBV64? x with
-    | none => simp [hgx] at hwp
+    | none => rw [hgx] at hwp; exact False.elim hwp
     | some addr =>
       cases hgy : (ρ.evalArgAt y .tobject).bind Word.toBV64? with
-      | none => simp [hgx, hgy] at hwp
+      | none => rw [hgx, hgy] at hwp; exact False.elim hwp
       | some yv =>
-        simp only [hgx, hgy] at hwp ⊢
+        rw [hgx, hgy] at hwp; dsimp only at hwp ⊢
         rcases hwp with ⟨idx, hidx, ha, ht, hi, hk⟩
         exact ⟨idx, hidx, ha, ht, hi, hwp_to_hwpMut_of_osetOnly k hc hJ hk⟩
-  | .uset _ _ _ _, _, _, _, _, _, _, hc, _, _ => by simp [LcCode.isOsetOnlyMut] at hc
-  | .sset _ _ _ _ _ _, _, _, _, _, _, _, hc, _, _ => by simp [LcCode.isOsetOnlyMut] at hc
-  | .setTag _ _ _, _, _, _, _, _, _, hc, _, _ => by simp [LcCode.isOsetOnlyMut] at hc
-  | .del _ _, _, _, _, _, _, _, hc, _, _ => by simp [LcCode.isOsetOnlyMut] at hc
+  | .uset _ _ _ _, _, _, _, _, _, _, hc, _, _ => by cases hc
+  | .sset _ _ _ _ _ _, _, _, _, _, _, _, hc, _, _ => by cases hc
+  | .setTag _ _ _, _, _, _, _, _, _, hc, _, _ => by cases hc
+  | .del _ _, _, _, _, _, _, _, hc, _, _ => by cases hc
   | .inc x n chk k, _, _, ρ, Q, X, σ, hc, hJ, hwp => by
-    rw [LcCode.isOsetOnlyMut] at hc
-    rw [HWp.eq_11] at hwp; rw [HWpMut]
+    dsimp only [LcCode.isOsetOnlyMut] at hc
+    dsimp only [HWp] at hwp; dsimp only [HWpMut]
     cases h : ρ.getTypedBV64? x with
-    | none => simp [h] at hwp
+    | none => rw [h] at hwp; exact False.elim hwp
     | some p =>
       rcases p with ⟨ty, addr⟩
-      simp only [h] at hwp ⊢
+      rw [h] at hwp; dsimp only at hwp ⊢
       by_cases h1 : (!ty.needsRc || n == 0) = true
-      · simp only [h1, ↓reduceIte] at hwp ⊢
+      · rw [ite_eq_left h1] at hwp ⊢
         exact hwp_to_hwpMut_of_osetOnly k hc hJ hwp
-      · simp only [h1, Bool.false_eq_true, ↓reduceIte] at hwp ⊢
+      · rw [ite_eq_right h1] at hwp ⊢
         by_cases h2 : (addr &&& 1#64) ≠ 0#64
         · rw [ite_eq_left h2] at hwp ⊢
           exact ⟨hwp.1, hwp.2.1, hwp_to_hwpMut_of_osetOnly k hc hJ hwp.2.2⟩
@@ -1319,16 +1327,16 @@ theorem hwp_to_hwpMut_of_osetOnly {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy} :
           rcases hwp with ⟨idx, hidx, ha, hwf, hrc, hk⟩
           exact ⟨idx, hidx, ha, hwf, hrc, hwp_to_hwpMut_of_osetOnly k hc hJ hk⟩
   | .dec x n chk k, _, _, ρ, Q, X, σ, hc, hJ, hwp => by
-    rw [LcCode.isOsetOnlyMut] at hc
-    rw [HWp.eq_12] at hwp; rw [HWpMut]
+    dsimp only [LcCode.isOsetOnlyMut] at hc
+    dsimp only [HWp] at hwp; dsimp only [HWpMut]
     cases h : ρ.getTypedBV64? x with
-    | none => simp [h] at hwp
+    | none => rw [h] at hwp; exact False.elim hwp
     | some p =>
       rcases p with ⟨ty, addr⟩
-      simp only [h] at hwp ⊢
+      rw [h] at hwp; dsimp only at hwp ⊢
       exact HDecN_mono (fun _ hk => hwp_to_hwpMut_of_osetOnly k hc hJ hk) n σ hwp
 
-theorem hwpAlts_to_hwpMutAlts_of_osetOnly {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy}
+private theorem hwpAlts_to_hwpMutAlts_of_osetOnly {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy}
     {J₁ J₂ : HJEnv} {ρ : HValEnv} {Q : HPost} {X : HXPost} (tag : Nat) :
     ∀ (alts : List (LcPat × LcCode)),
       LcAlts.isOsetOnlyMut alts = true →
@@ -1340,7 +1348,7 @@ theorem hwpAlts_to_hwpMutAlts_of_osetOnly {Δ : HEnv} {rt : BitVec 64} {retTy : 
           HWpMutCtorAlts Δ rt retTy J₂ ρ Q X tag alts k2 σ'
   | [], _, _ => ⟨fun _ h => h, fun hk σ' h => hk σ' h⟩
   | (p, b) :: rest, hc, hJ => by
-    simp only [LcAlts.isOsetOnlyMut, Bool.and_eq_true] at hc
+    dsimp only [LcAlts.isOsetOnlyMut] at hc; rw [Bool.and_eq_true] at hc
     obtain ⟨hd, hcRest⟩ := hwpAlts_to_hwpMutAlts_of_osetOnly tag rest hc.2 hJ
     constructor
     · intro σ' h
@@ -1351,16 +1359,16 @@ theorem hwpAlts_to_hwpMutAlts_of_osetOnly {Δ : HEnv} {rt : BitVec 64} {retTy : 
       cases p with
       | dflt => exact hcRest hk σ' h
       | ctor ci _ =>
-        simp only [HWpCtorAlts, HWpMutCtorAlts] at h ⊢
+        dsimp only [HWpCtorAlts, HWpMutCtorAlts] at h ⊢
         by_cases hci : ci = tag
-        · simp only [hci, ↓reduceIte] at h ⊢
+        · rw [ite_eq_left hci] at h ⊢
           exact hwp_to_hwpMut_of_osetOnly b hc.1 hJ h
-        · simp only [hci, ↓reduceIte] at h ⊢
+        · rw [ite_eq_right hci] at h ⊢
           exact hcRest hk σ' h
 end
 
 /-- Bridge from `HModuleOk` to `HModuleMutOk` for `.isShared` + `.oset` modules. -/
-theorem hModuleOk_to_hModuleMutOk_of_osetOnly {Δ : HEnv} {m : LcModule}
+public theorem hModuleOk_to_hModuleMutOk_of_osetOnly {Δ : HEnv} {m : LcModule}
     (hoset : m.isOsetOnlyMut = true) (hok : HModuleOk Δ m) :
     HModuleMutOk Δ m := by
   intro d hd rt as σ Q X hinv hpm hΔ
@@ -1369,7 +1377,7 @@ theorem hModuleOk_to_hModuleMutOk_of_osetOnly {Δ : HEnv} {m : LcModule}
     (hok d hd rt as σ Q X hinv hpm hΔ)
 
 /-- Bridge from `HModuleOkIdx` to `HModuleMutOkIdx` for `.isShared` + `.oset` modules. -/
-theorem hModuleOkIdx_to_hModuleMutOkIdx_of_osetOnly {Δ : Nat → HEnv} {m : LcModule}
+public theorem hModuleOkIdx_to_hModuleMutOkIdx_of_osetOnly {Δ : Nat → HEnv} {m : LcModule}
     (hoset : m.isOsetOnlyMut = true) (hok : HModuleOkIdx Δ m) :
     HModuleMutOkIdx Δ m := by
   simp only [LcModule.isOsetOnlyMut, List.all_eq_true] at hoset
@@ -1509,6 +1517,59 @@ private theorem hDecN_objsWf_step {addr : BitVec 64} {ty : LcTy} {chk : Bool}
           split <;> omega
         · exact fun o' ho' => (hcold.2.2.2.2.1 o' ho').1
 
+private theorem dite_opt_some_mut {α : Type} {c : Prop} [Decidable c]
+    {t : c → Option α} {e : ¬c → Option α} {v : α} {P : Prop}
+    (ht : ∀ hc : c, t hc = some v → P) (he : ∀ hnc : ¬c, e hnc = some v → P)
+    (h : dite c t e = some v) : P := by
+  by_cases hc : c
+  · rw [dite_eq_left hc] at h; exact ht hc h
+  · rw [dite_eq_right hc] at h; exact he hc h
+
+private theorem uintWidth?_cases_mut {ty : String} {w : Nat} (hw : uintWidth? ty = some w) :
+    (ty = "UInt8" ∧ w = 8) ∨ (ty = "UInt16" ∧ w = 16) ∨
+    (ty = "UInt32" ∧ w = 32) ∨ (ty = "UInt64" ∧ w = 64) ∨
+    (ty = "USize" ∧ w = 64) := by
+  unfold uintWidth? uintWidth?.match_1 at hw
+  exact dite_opt_some_mut (fun h hw => by subst h; cases hw; exact Or.inl ⟨rfl, rfl⟩) (fun _ =>
+    dite_opt_some_mut (fun h hw => by subst h; cases hw; exact Or.inr (Or.inl ⟨rfl, rfl⟩)) (fun _ =>
+    dite_opt_some_mut (fun h hw => by
+      subst h; cases hw; exact Or.inr (Or.inr (Or.inl ⟨rfl, rfl⟩))) (fun _ =>
+    dite_opt_some_mut (fun h hw => by
+      subst h; cases hw; exact Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, rfl⟩)))) (fun _ =>
+    dite_opt_some_mut (fun h hw => by
+      subst h; cases hw; exact Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, rfl⟩))))
+      (fun _ hw => by cases hw))))) hw
+
+private theorem isObjsWfSafePrim_cases {f : String} {n : Nat}
+    (h : isObjsWfSafePrim f n = true) :
+    splitDot f = ["System", "Platform", "getNumBits"] ∨
+    splitDot f = ["getObjTagNat"] ∨
+    splitDot f = ["outOfBounds", "_redArg"] ∨
+    ∃ ty op w, splitDot f = [ty, op] ∧ uintWidth? ty = some w ∧
+      op ≠ "ofNat" ∧ op ≠ "ofNatLT" ∧ op ≠ "ofBitVec" ∧
+      op ≠ "repr" ∧ op ≠ "toNat" ∧ op ≠ "toBitVec" := by
+  unfold isObjsWfSafePrim at h
+  rcases hsp : splitDot f with _ | ⟨p0, _ | ⟨p1, _ | ⟨p2, _ | _⟩⟩⟩ <;>
+    rw [hsp] at h <;> dsimp only at h
+  · cases h
+  · simp only [Bool.and_eq_true, beq_iff_eq] at h
+    exact Or.inr (Or.inl (h.1 ▸ rfl))
+  · by_cases hob : (p0 == "outOfBounds" && p1 == "_redArg") = true
+    · simp only [ Bool.and_eq_true, beq_iff_eq] at hob
+      exact Or.inr (Or.inr (Or.inl (hob.1 ▸ hob.2 ▸ rfl)))
+    · simp only [hob, Bool.false_eq_true, ↓reduceIte] at h
+      cases hu : uintWidth? p0 with
+      | none => rw [hu] at h; cases h
+      | some w =>
+        rw [hu] at h; dsimp only at h
+        simp only [Bool.and_eq_true, bne_iff_ne] at h
+        rcases h with ⟨⟨⟨⟨⟨c1, c2⟩, c3⟩, c4⟩, c5⟩, c6⟩
+        exact Or.inr (Or.inr (Or.inr ⟨p0, p1, w, rfl, hu, c1, c2, c3, c4, c5, c6⟩))
+  · simp only [Bool.and_eq_true, beq_iff_eq] at h
+    rcases h with ⟨⟨⟨rfl, rfl⟩, rfl⟩, _⟩
+    exact Or.inl rfl
+  · cases h
+
 private theorem hUintPrimWp_pure_objsWf {rt : BitVec 64} {w : Nat} {op : String}
     {ws : List Word} {K : HPost} {σ : HState}
     (h1 : op ≠ "ofNat") (h2 : op ≠ "ofNatLT") (h3 : op ≠ "ofBitVec")
@@ -1518,32 +1579,14 @@ private theorem hUintPrimWp_pure_objsWf {rt : BitVec 64} {w : Nat} {op : String}
     HUintPrimWp rt w op ws (fun r σ' => (∀ o ∈ σ'.objs, o.Wf) ∧ K r σ') σ := by
   unfold HUintPrimWp at hwp ⊢
   cases hpure : uintPure? w op ws with
-  | some r => simp only [hpure] at hwp ⊢; exact ⟨hwf, hwp⟩
+  | some r => dsimp only; exact ⟨hwf, by rw [hpure] at hwp; exact hwp⟩
   | none =>
-    simp only [hpure] at hwp
-    split at hwp
-    · exact False.elim (h1 rfl)
-    · exact False.elim (h2 rfl)
-    · exact False.elim (h2 rfl)
-    · exact False.elim (h3 rfl)
-    · exact False.elim (h5 rfl)
-    · exact False.elim (h6 rfl)
-    · exact False.elim hwp
-
-private theorem not_isObjsWfSafePrim_of_split2 {f ty op : String} {n : Nat}
-    (hsp : splitDot f = [ty, op]) (hno : ty ≠ "outOfBounds") (hu : uintWidth? ty = none) :
-    isObjsWfSafePrim f n = false := by
-  unfold isObjsWfSafePrim
-  rw [hsp]
-  split
-  · rename_i h; cases h
-  · rename_i h; cases h
-  · rename_i h; injection h with h1; exact absurd h1 hno
-  · rename_i _ ty' op' _ heq
-    injection heq with h1 _
-    subst h1
-    rw [hu]
-  · rfl
+    rw [hpure] at hwp
+    dsimp only at hwp
+    unfold HUintPrimWp.match_3 at hwp
+    rw [dite_eq_right h1, dite_eq_right h2, dite_eq_right h3,
+      dite_eq_right h5, dite_eq_right h6] at hwp
+    exact False.elim hwp
 
 private theorem hPrim_objsWfSafe_step {rt : BitVec 64} {f : String} {ws : List Word}
     {K : HPost} {X : HXPost} {σ : HState}
@@ -1551,37 +1594,13 @@ private theorem hPrim_objsWfSafe_step {rt : BitVec 64} {f : String} {ws : List W
     (hwf : ∀ o ∈ σ.objs, o.Wf)
     (hwp : HPrim.wp rt f ws K X σ) :
     HPrim.wp rt f ws (fun r σ' => (∀ o ∈ σ'.objs, o.Wf) ∧ K r σ') X σ := by
-  revert hwp
-  unfold HPrim.wp
-  split
-  · rename_i op hsp
-    rw [not_isObjsWfSafePrim_of_split2 hsp (by decide) rfl] at hprim; cases hprim
-  · rename_i op hsp
-    rw [not_isObjsWfSafePrim_of_split2 hsp (by decide) rfl] at hprim; cases hprim
-  · rename_i rest hsp
-    unfold isObjsWfSafePrim at hprim
-    rw [hsp] at hprim
-    split at hprim
-    · rename_i h; injection h with h1; exact absurd h1 (by decide)
-    · rename_i h; injection h with h1; exact absurd h1 (by decide)
-    · rename_i h; injection h with h1; exact absurd h1 (by decide)
-    · rename_i _ ty op _ heq
-      injection heq with h1 _
-      subst h1
-      have hnone : uintWidth? "String" = none := rfl
-      rw [hnone] at hprim
-      cases hprim
-    · cases hprim
-  · rename_i op hsp
-    rw [not_isObjsWfSafePrim_of_split2 hsp (by decide) rfl] at hprim; cases hprim
-  · rename_i op hsp
-    rw [not_isObjsWfSafePrim_of_split2 hsp (by decide) rfl] at hprim; cases hprim
-  · rename_i op hsp
-    rw [not_isObjsWfSafePrim_of_split2 hsp (by decide) rfl] at hprim; cases hprim
-  · rename_i op hsp
-    rw [not_isObjsWfSafePrim_of_split2 hsp (by decide) rfl] at hprim; cases hprim
-  · intro hwp; exact ⟨hwf, hwp⟩
-  · intro hwp
+  rcases isObjsWfSafePrim_cases hprim with
+    hsp | hsp | hsp | ⟨ty, op, w, hsp, hu, c1, c2, c3, c4, c5, c6⟩
+  · unfold HPrim.wp at hwp ⊢
+    rw [hsp] at hwp ⊢
+    exact ⟨hwf, hwp⟩
+  · unfold HPrim.wp at hwp ⊢
+    rw [hsp] at hwp ⊢
     have hstep : ∀ wx? : Option Word,
         (match wx?.bind Word.toBV64? with
          | some x =>
@@ -1598,33 +1617,35 @@ private theorem hPrim_objsWfSafe_step {rt : BitVec 64} {f : String} {ws : List W
          | none => False) := by
       intro wx? h'
       cases hw : wx?.bind Word.toBV64? with
-      | none => simp [hw] at h'
+      | none => rw [hw] at h'; exact False.elim h'
       | some x =>
-        simp only [hw] at h' ⊢
+        rw [hw] at h'; dsimp only at h' ⊢
         by_cases hsc : (x &&& 1#64) ≠ 0#64
         · rw [ite_eq_left hsc] at h' ⊢; exact ⟨hwf, h'⟩
         · rw [ite_eq_right hsc] at h' ⊢
           rcases h' with ⟨o, hm, ha, how, hk⟩
           exact ⟨o, hm, ha, how, hwf, hk⟩
     exact hstep _ hwp
-  · intro hwp
+  · unfold HPrim.wp at hwp ⊢
+    rw [hsp] at hwp ⊢
     cases ws with
     | nil => exact False.elim hwp
-    | cons w rest =>
+    | cons w0 rest =>
       cases rest with
       | cons _ _ => exact False.elim hwp
       | nil =>
-        cases hv : w.toBV64? with
-        | none => simp [hv] at hwp
+        change (match w0.toBV64? with | none => False | some v => _) at hwp ⊢
+        cases hv : w0.toBV64? with
+        | none => rw [hv] at hwp; exact False.elim hwp
         | some v =>
-          simp only [hv] at hwp ⊢
+          rw [hv] at hwp; dsimp only at hwp ⊢
           refine ⟨hwp.1, ?_, hwp.2⟩
           by_cases hsc : v = 0#64 ∨ (v &&& 1#64) ≠ 0#64
-          · simp only [hsc, ↓reduceIte]; exact hwf
-          · simp only [hsc, ↓reduceIte, List.mem_map]
+          · rw [ite_eq_left hsc]; exact hwf
+          · rw [ite_eq_right hsc]; simp only [List.mem_map]
             rintro _ ⟨o, ho, rfl⟩
             by_cases ha : o.addr = v
-            · simp only [ha, ↓reduceIte]
+            · rw [ite_eq_left ha]
               unfold incRcVal
               by_cases hrc : 0 < o.rc.toInt ∧ o.rc.toInt < 2147483647
               · rw [ite_eq_left hrc]
@@ -1638,35 +1659,17 @@ private theorem hPrim_objsWfSafe_step {rt : BitVec 64} {f : String} {ws : List W
                 split <;> omega
               · rw [ite_eq_right hrc]
                 exact hwf o ho
-            · simp only [ha, ↓reduceIte]
+            · rw [ite_eq_right ha]
               exact hwf o ho
-  · rename_i _ ty op _ _ _ _ _ _ _ _ hsp
-    cases hu : uintWidth? ty with
-    | none => exact False.elim
-    | some w =>
-      have hp' : op ≠ "ofNat" ∧ op ≠ "ofNatLT" ∧ op ≠ "ofBitVec" ∧
-          op ≠ "repr" ∧ op ≠ "toNat" ∧ op ≠ "toBitVec" := by
-        unfold isObjsWfSafePrim at hprim
-        rw [hsp] at hprim
-        split at hprim
-        · rename_i h; cases h
-        · rename_i h; cases h
-        · rename_i heq; injection heq with h1 _; subst h1; simp [uintWidth?] at hu
-        · rename_i _ ty' op' _ heq
-          injection heq with h1 h2
-          injection h2 with h2 _
-          subst h1; subst h2
-          rw [hu] at hprim
-          simp only [Bool.and_eq_true, bne_iff_ne] at hprim
-          rcases hprim with ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩
-          exact ⟨h1, h2, h3, h4, h5, h6⟩
-        · cases hprim
-      have hr : (op == "repr") = false := beq_false_of_ne hp'.2.2.2.1
-      simp only [hr, Bool.false_eq_true, ↓reduceIte]
-      intro hwp
-      exact hUintPrimWp_pure_objsWf hp'.1 hp'.2.1 hp'.2.2.1 hp'.2.2.2.2.1 hp'.2.2.2.2.2
-        hwf hwp
-  · exact False.elim
+  · have hr : (op == "repr") = false := beq_false_of_ne c4
+    have hEq : ∀ K', HPrim.wp rt f ws K' X σ = HUintPrimWp rt w op ws K' σ := fun K' => by
+      unfold HPrim.wp; rw [hsp]
+      rcases uintWidth?_cases_mut hu with
+        ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+        (change (if op == "repr" then _ else HUintPrimWp rt _ op ws K' σ) = _
+         rw [hr]; rfl)
+    rw [hEq] at hwp ⊢
+    exact hUintPrimWp_pure_objsWf c1 c2 c3 c5 c6 hwf hwp
 
 private theorem hVal_objsWfSafe_step {decls : List LcDecl} {Δ : HEnv} {rt : BitVec 64}
     {ρ : HValEnv} {ty : LcTy} {v : LcVal} {K : HPost} {X : HXPost} {σ : HState}
@@ -1709,9 +1712,9 @@ private theorem hVal_objsWfSafe_step {decls : List LcDecl} {Δ : HEnv} {rt : Bit
     · simp only [hsc, ↓reduceIte] at hwp ⊢; exact ⟨hwf, hwp⟩
     · simp only [hsc, Bool.false_eq_true, ↓reduceIte] at hwp ⊢
       cases hev : ρ.evalObjArgs as with
-      | none => simp [hev] at hwp
+      | none => rw [hev] at hwp; exact False.elim hwp
       | some vs =>
-        simp only [hev] at hwp ⊢
+        rw [hev] at hwp; dsimp only at hwp ⊢
         rcases hwp with ⟨h1, h2, h3, h4, h5, h6, hk⟩
         refine ⟨h1, h2, h3, h4, h5, h6, fun p st' scal a1 a2 a3 a4 a5 a6 a7 =>
           ⟨?_, hk p st' scal a1 a2 a3 a4 a5 a6 a7⟩⟩
@@ -1722,33 +1725,33 @@ private theorem hVal_objsWfSafe_step {decls : List LcDecl} {Δ : HEnv} {rt : Bit
   | oproj _ x =>
     dsimp only [HVal.wp] at hwp ⊢
     cases hgx : ρ.getBV64? x with
-    | none => simp [hgx] at hwp
+    | none => rw [hgx] at hwp; exact False.elim hwp
     | some addr =>
-      simp only [hgx] at hwp ⊢
+      rw [hgx] at hwp; dsimp only at hwp ⊢
       rcases hwp with ⟨o, ho, ha, ht, hi, hk⟩
       exact ⟨o, ho, ha, ht, hi, hwf, hk⟩
   | uproj _ x =>
     dsimp only [HVal.wp] at hwp ⊢
     cases hgx : ρ.getBV64? x with
-    | none => simp [hgx] at hwp
+    | none => rw [hgx] at hwp; exact False.elim hwp
     | some addr =>
-      simp only [hgx] at hwp ⊢
+      rw [hgx] at hwp; dsimp only at hwp ⊢
       rcases hwp with ⟨o, ho, ha, how, ht, hle, hoff, hk⟩
       exact ⟨o, ho, ha, how, ht, hle, hoff, hwf, hk⟩
   | sproj _ _ x =>
     dsimp only [HVal.wp] at hwp ⊢
     cases hgx : ρ.getBV64? x with
-    | none => simp [hgx] at hwp
+    | none => rw [hgx] at hwp; exact False.elim hwp
     | some addr =>
-      simp only [hgx] at hwp ⊢
+      rw [hgx] at hwp; dsimp only at hwp ⊢
       rcases hwp with ⟨o, ho, ha, how, ht, hle, hoff, hk⟩
       exact ⟨o, ho, ha, how, ht, hle, hoff, hwf, hk⟩
   | unbox x =>
     dsimp only [HVal.wp] at hwp ⊢
     cases hgx : ρ.getBV64? x with
-    | none => simp [hgx] at hwp
+    | none => rw [hgx] at hwp; exact False.elim hwp
     | some addr =>
-      simp only [hgx] at hwp ⊢
+      rw [hgx] at hwp; dsimp only at hwp ⊢
       cases ty <;> try exact ⟨hwf, hwp⟩
       all_goals
         rcases hwp with ⟨o, ho, ha, how, ht, hf, hs, hk⟩
@@ -1756,29 +1759,29 @@ private theorem hVal_objsWfSafe_step {decls : List LcDecl} {Δ : HEnv} {rt : Bit
   | isShared x =>
     dsimp only [HVal.wp] at hwp ⊢
     cases hgx : ρ.getBV64? x with
-    | none => simp [hgx] at hwp
+    | none => rw [hgx] at hwp; exact False.elim hwp
     | some addr =>
-      simp only [hgx] at hwp ⊢
+      rw [hgx] at hwp; dsimp only at hwp ⊢
       rcases hwp with ⟨o, ho, ha, hk⟩
       exact ⟨o, ho, ha, hwf, hk⟩
   | box t x =>
     dsimp only [HVal.wp] at hwp ⊢
     cases hev : ρ.evalArgAt (.var x) t with
-    | none => simp [hev] at hwp
+    | none => rw [hev] at hwp; exact False.elim hwp
     | some w =>
-      simp only [hev] at hwp ⊢
+      rw [hev] at hwp; dsimp only at hwp ⊢
       cases t <;> try exact ⟨hwf, hwp⟩
       case uint8 | uint16 | uint32 =>
         dsimp only at hwp ⊢
         cases hw : (w.toWidth 64).bind Word.toBV64? with
-        | none => simp [hw] at hwp
-        | some x64 => simp only [hw] at hwp ⊢; exact ⟨hwf, hwp⟩
+        | none => rw [hw] at hwp; exact False.elim hwp
+        | some x64 => rw [hw] at hwp; exact ⟨hwf, hwp⟩
       case uint64 | usize | float =>
         dsimp only at hwp ⊢
         cases hw : w.toBV64? with
-        | none => simp [hw] at hwp
+        | none => rw [hw] at hwp; exact False.elim hwp
         | some v =>
-          simp only [hw] at hwp ⊢
+          rw [hw] at hwp; dsimp only at hwp ⊢
           rcases hwp with ⟨h1, hk⟩
           refine ⟨h1, fun p st' a1 a2 a3 a4 a5 a6 => ⟨?_, hk p st' a1 a2 a3 a4 a5 a6⟩⟩
           intro o ho
@@ -1789,21 +1792,21 @@ private theorem hVal_objsWfSafe_step {decls : List LcDecl} {Δ : HEnv} {rt : Bit
     dsimp only [LcVal.objsWfSafe] at hv
     dsimp only [HVal.wp] at hwp ⊢
     cases hev : ρ.evalArgsOwn as with
-    | none => simp [hev] at hwp
+    | none => rw [hev] at hwp; exact False.elim hwp
     | some ws =>
-      simp only [hev] at hwp ⊢
+      rw [hev] at hwp; dsimp only at hwp ⊢
       by_cases hfind : (decls.find? (·.name == f)).isSome = true
-      · simp only [hfind, ↓reduceIte, Bool.not_eq_true'] at hv
-        simp only [hv, Bool.false_eq_true, ↓reduceIte] at hwp ⊢
+      · rw [ite_eq_left hfind, Bool.not_eq_true'] at hv
+        rw [hv] at hwp ⊢; simp only [Bool.false_eq_true, ↓reduceIte] at hwp ⊢
         by_cases hreg : as.length ≤ regArgs
-        · simp only [hreg, ↓reduceIte] at hwp ⊢
+        · rw [ite_eq_left hreg] at hwp ⊢
           rcases hwp with ⟨P, E, hcall, hP, hE⟩
           refine ⟨fun r σ' => (∀ o ∈ σ'.objs, o.Wf) ∧ P r σ', E,
             hΔ f hfind ws σ P E hwf hcall, ?_, hE⟩
           intro r σ' ⟨hwf', hrP⟩
           obtain ⟨r', hrw, hK⟩ := hP r σ' hrP
           exact ⟨r', hrw, hwf', hK⟩
-        · simp only [hreg, ↓reduceIte] at hwp ⊢
+        · rw [ite_eq_right hreg] at hwp ⊢
           intro extraArgs' hlen
           obtain ⟨P, E, hcall, hP, hE⟩ := hwp extraArgs' hlen
           refine ⟨fun r σ' => (∀ o ∈ σ'.objs, o.Wf) ∧ P r σ', E,
@@ -1811,46 +1814,25 @@ private theorem hVal_objsWfSafe_step {decls : List LcDecl} {Δ : HEnv} {rt : Bit
           intro r σ' ⟨hwf', hrP⟩
           obtain ⟨r', hrw, hK⟩ := hP r σ' hrP
           exact ⟨r', hrw, hwf', hK⟩
-      · simp only [hfind, Bool.false_eq_true, ↓reduceIte] at hv
+      · rw [ite_eq_right hfind] at hv
         have hisPrim : isPrimName f = true := by
-          unfold isObjsWfSafePrim at hv
-          unfold isPrimName
-          generalize splitDot f = parts at hv ⊢
-          rcases parts with _ | ⟨p0, _ | ⟨p1, _ | ⟨p2, _ | _⟩⟩⟩ <;> try simp at hv
-          · by_cases hg : p0 = "getObjTagNat"
-            · subst hg; rfl
-            · simp [hg] at hv
-          · by_cases hoob : p0 = "outOfBounds" ∧ p1 = "_redArg"
-            · rcases hoob with ⟨rfl, rfl⟩; rfl
-            · cases hu : uintWidth? p0 with
-              | none =>
-                by_cases ho1 : p0 = "outOfBounds"
-                · subst ho1
-                  have ho2 : p1 ≠ "_redArg" := fun h => hoob ⟨rfl, h⟩
-                  simp [ho2, uintWidth?] at hv
-                · simp [ho1, hu] at hv
-              | some _ =>
-                rcases uintWidth?_tags hu with rfl | rfl | rfl | rfl | rfl <;> rfl
-          · by_cases h1 : p0 = "System"
-            · subst h1
-              by_cases h2 : p1 = "Platform"
-              · subst h2
-                by_cases h3 : p2 = "getNumBits"
-                · subst h3; rfl
-                · simp [h3] at hv
-              · simp [h2] at hv
-            · simp [h1] at hv
+          rcases isObjsWfSafePrim_cases hv with hsp | hsp | hsp | ⟨ty, op, w, hsp, hu, _⟩
+          · unfold isPrimName; rw [hsp]; rfl
+          · unfold isPrimName; rw [hsp]; rfl
+          · unfold isPrimName; rw [hsp]; rfl
+          · unfold isPrimName; rw [hsp]
+            rcases uintWidth?_cases_mut hu with
+              ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rfl
         have hlenEq : ws.length = as.length := evalArgsOwn_length_mut hev
-        simp only [hisPrim, ↓reduceIte] at hwp ⊢
+        rw [ite_eq_left hisPrim] at hwp ⊢
         exact hPrim_objsWfSafe_step (hlenEq.symm ▸ hv) hwf hwp
-  | ap _ _ | pap _ _ | reset _ _ | reuse _ _ _ _ =>
-    simp [LcVal.objsWfSafe] at hv
+  | ap _ _ | pap _ _ | reset _ _ | reuse _ _ _ _ => cases hv
 
 mutual
 /-- For any `c.objsWfSafe decls = true` code running from a heap satisfying `∀ o ∈ σ.objs, o.Wf`
 under a `HEnvPreservesObjsWf` call environment, `HWp` implies `HWpMut` across all 6 FBIP ops
 (`.isShared`, `.oset`, `.uset`, `.sset`, `.setTag`, `.del`). -/
-theorem hwp_to_hwpMut_of_objsWf {decls : List LcDecl} {Δ : HEnv}
+private theorem hwp_to_hwpMut_of_objsWf {decls : List LcDecl} {Δ : HEnv}
     (hΔ : HEnvPreservesObjsWf decls Δ) {rt : BitVec 64} {retTy : LcTy} :
     ∀ (c : LcCode) {J₁ J₂ : HJEnv} {ρ : HValEnv} {Q : HPost} {X : HXPost} {σ : HState},
       c.objsWfSafe decls = true →
@@ -1859,15 +1841,15 @@ theorem hwp_to_hwpMut_of_objsWf {decls : List LcDecl} {Δ : HEnv}
       HWp Δ rt retTy J₁ ρ Q X c σ →
       HWpMut Δ rt retTy J₂ ρ Q X c σ
   | .let_ x ty v k, _, _, ρ, Q, X, σ, hc, hJ, hwf, hwp => by
-    rw [LcCode.objsWfSafe, Bool.and_eq_true] at hc
-    rw [HWp.eq_1] at hwp; rw [HWpMut]
+    dsimp only [LcCode.objsWfSafe] at hc; rw [Bool.and_eq_true] at hc
+    dsimp only [HWp] at hwp; dsimp only [HWpMut]
     have hstep := hVal_objsWfSafe_step hΔ hc.1 hwf hwp
     exact HVal.wp_conseq (HEnv.le_refl Δ)
       (fun r σ' ⟨hwf', hk⟩ => hwp_to_hwpMut_of_objsWf hΔ k hc.2 hJ hwf' hk)
       (fun _ _ hx => hx) hstep
   | .jp j ps body k, J₁, J₂, ρ, Q, X, σ, hc, hJ, hwf, hwp => by
-    rw [LcCode.objsWfSafe, Bool.and_eq_true] at hc
-    rw [HWp.eq_2] at hwp; rw [HWpMut]
+    dsimp only [LcCode.objsWfSafe] at hc; rw [Bool.and_eq_true] at hc
+    dsimp only [HWp] at hwp; dsimp only [HWpMut]
     intro Jj hJj
     let Jj_src : List Word → HState → Prop := fun as σ' =>
       (∀ o ∈ σ'.objs, o.Wf) → Jj as σ'
@@ -1881,85 +1863,85 @@ theorem hwp_to_hwpMut_of_objsWf {decls : List LcDecl} {Δ : HEnv}
     refine hwp_to_hwpMut_of_objsWf hΔ k hc.2 hJ' hwf (hwp Jj_src fun as σ' hpm hb hwf' => ?_)
     exact hJj as σ' hpm (hwp_to_hwpMut_of_objsWf hΔ body hc.1 hJ' hwf' hb)
   | .jmp j as, _, _, ρ, _, _, σ, _, hJ, hwf, hwp => by
-    rw [HWp.eq_3] at hwp; rw [HWpMut]
+    dsimp only [HWp] at hwp; dsimp only [HWpMut]
     cases hev : ρ.evalArgsOwn as with
-    | none => simp [hev] at hwp
-    | some ws => simp only [hev] at hwp ⊢; exact hJ j ws σ hwp hwf
+    | none => rw [hev] at hwp; exact False.elim hwp
+    | some ws => rw [hev] at hwp; exact hJ j ws σ hwp hwf
   | .cases x alts, _, _, ρ, Q, X, σ, hc, hJ, hwf, hwp => by
-    rw [LcCode.objsWfSafe] at hc
-    rw [HWp.eq_4] at hwp; rw [HWpMut]
+    dsimp only [LcCode.objsWfSafe] at hc
+    dsimp only [HWp] at hwp; dsimp only [HWpMut]
     rcases hwp with ⟨tag, htag, halts⟩
     obtain ⟨hd, hcAlts⟩ := hwpAlts_to_hwpMutAlts_of_objsWf hΔ tag alts hc hJ
     exact ⟨tag, htag, hcAlts (fun σ' hwf' h => hd σ' hwf' h) σ hwf halts⟩
-  | .ret _, _, _, _, _, _, _, _, _, _, hwp => by rw [HWp.eq_5] at hwp; rw [HWpMut]; exact hwp
-  | .unreach, _, _, _, _, _, _, _, _, _, hwp => by rw [HWp.eq_6] at hwp; rw [HWpMut]; exact hwp
+  | .ret _, _, _, _, _, _, _, _, _, _, hwp => hwp
+  | .unreach, _, _, _, _, _, _, _, _, _, hwp => hwp
   | .oset x i y k, _, _, ρ, Q, X, σ, hc, hJ, hwf, hwp => by
-    rw [LcCode.objsWfSafe] at hc
-    rw [HWp.eq_7] at hwp; rw [HWpMut]
+    dsimp only [LcCode.objsWfSafe] at hc
+    dsimp only [HWp] at hwp; dsimp only [HWpMut]
     cases hgx : ρ.getBV64? x with
-    | none => simp [hgx] at hwp
+    | none => rw [hgx] at hwp; exact False.elim hwp
     | some addr =>
       cases hgy : (ρ.evalArgAt y .tobject).bind Word.toBV64? with
-      | none => simp [hgx, hgy] at hwp
+      | none => rw [hgx, hgy] at hwp; exact False.elim hwp
       | some yv =>
-        simp only [hgx, hgy] at hwp ⊢
+        rw [hgx, hgy] at hwp; dsimp only at hwp ⊢
         rcases hwp with ⟨idx, hidx, ha, ht, hi, hk⟩
         have hoWf := hwf _ (List.getElem_mem hidx)
         have hwf' := objs_wf_set hwf idx (lcnfObj_wf_set_fields hoWf i yv)
         exact ⟨idx, hidx, ha, ht, hi, hwp_to_hwpMut_of_objsWf hΔ k hc hJ hwf' hk⟩
   | .uset x i y k, _, _, ρ, Q, X, σ, hc, hJ, hwf, hwp => by
-    rw [LcCode.objsWfSafe] at hc
-    rw [HWp.eq_8] at hwp; rw [HWpMut]
+    dsimp only [LcCode.objsWfSafe] at hc
+    dsimp only [HWp] at hwp; dsimp only [HWpMut]
     cases hgx : ρ.getBV64? x with
-    | none => simp [hgx] at hwp
+    | none => rw [hgx] at hwp; exact False.elim hwp
     | some addr =>
       cases hgy : ρ.getBV64? y with
-      | none => simp [hgx, hgy] at hwp
+      | none => rw [hgx, hgy] at hwp; exact False.elim hwp
       | some yv =>
-        simp only [hgx, hgy] at hwp ⊢
+        rw [hgx, hgy] at hwp; dsimp only at hwp ⊢
         rcases hwp with ⟨idx, hidx, ha, ht, hle, hoff, hk⟩
         have hoWf := hwf _ (List.getElem_mem hidx)
         have hwf' := objs_wf_set hwf idx
           (lcnfObj_wf_set_scalar hoWf (by rw [writeNatLE_length yv.toNat 8]; exact hoff))
         exact ⟨idx, hidx, hoWf, ha, ht, hle, hoff, hwp_to_hwpMut_of_objsWf hΔ k hc hJ hwf' hk⟩
   | .sset x mOff off y ty k, _, _, ρ, Q, X, σ, hc, hJ, hwf, hwp => by
-    rw [LcCode.objsWfSafe] at hc
-    rw [HWp.eq_9] at hwp; rw [HWpMut]
+    dsimp only [LcCode.objsWfSafe] at hc
+    dsimp only [HWp] at hwp; dsimp only [HWpMut]
     cases hgx : ρ.getBV64? x with
-    | none => simp [hgx] at hwp
+    | none => rw [hgx] at hwp; exact False.elim hwp
     | some addr =>
       cases hgy : (ρ.evalArgAt (.var y) ty).bind Word.toNat? with
-      | none => simp [hgx, hgy] at hwp
+      | none => rw [hgx, hgy] at hwp; exact False.elim hwp
       | some yNat =>
-        simp only [hgx, hgy] at hwp ⊢
+        rw [hgx, hgy] at hwp; dsimp only at hwp ⊢
         rcases hwp with ⟨idx, hidx, ha, ht, hle, hoff, hk⟩
         have hoWf := hwf _ (List.getElem_mem hidx)
         have hwf' := objs_wf_set hwf idx
           (lcnfObj_wf_set_scalar hoWf (by rw [writeNatLE_length yNat ty.toTTy.bytes]; exact hoff))
         exact ⟨idx, hidx, hoWf, ha, ht, hle, hoff, hwp_to_hwpMut_of_objsWf hΔ k hc hJ hwf' hk⟩
   | .setTag x cidx k, _, _, ρ, Q, X, σ, hc, hJ, hwf, hwp => by
-    rw [LcCode.objsWfSafe] at hc
-    rw [HWp.eq_10] at hwp; rw [HWpMut]
+    dsimp only [LcCode.objsWfSafe] at hc
+    dsimp only [HWp] at hwp; dsimp only [HWpMut]
     cases hgx : ρ.getBV64? x with
-    | none => simp [hgx] at hwp
+    | none => rw [hgx] at hwp; exact False.elim hwp
     | some addr =>
-      simp only [hgx] at hwp ⊢
+      rw [hgx] at hwp; dsimp only at hwp ⊢
       rcases hwp with ⟨idx, hidx, ha, ht, hcidx, hk⟩
       have hoWf := hwf _ (List.getElem_mem hidx)
       have hwf' := objs_wf_set hwf idx (lcnfObj_wf_set_tag hoWf ht hcidx)
       exact ⟨idx, hidx, hoWf, ha, ht, hcidx, hwp_to_hwpMut_of_objsWf hΔ k hc hJ hwf' hk⟩
   | .inc x n chk k, _, _, ρ, Q, X, σ, hc, hJ, hwf, hwp => by
-    rw [LcCode.objsWfSafe] at hc
-    rw [HWp.eq_11] at hwp; rw [HWpMut]
+    dsimp only [LcCode.objsWfSafe] at hc
+    dsimp only [HWp] at hwp; dsimp only [HWpMut]
     cases h : ρ.getTypedBV64? x with
-    | none => simp [h] at hwp
+    | none => rw [h] at hwp; exact False.elim hwp
     | some p =>
       rcases p with ⟨ty, addr⟩
-      simp only [h] at hwp ⊢
+      rw [h] at hwp; dsimp only at hwp ⊢
       by_cases h1 : (!ty.needsRc || n == 0) = true
-      · simp only [h1, ↓reduceIte] at hwp ⊢
+      · rw [ite_eq_left h1] at hwp ⊢
         exact hwp_to_hwpMut_of_objsWf hΔ k hc hJ hwf hwp
-      · simp only [h1, Bool.false_eq_true, ↓reduceIte] at hwp ⊢
+      · rw [ite_eq_right h1] at hwp ⊢
         by_cases h2 : (addr &&& 1#64) ≠ 0#64
         · rw [ite_eq_left h2] at hwp ⊢
           exact ⟨hwp.1, hwp.2.1, hwp_to_hwpMut_of_objsWf hΔ k hc hJ hwf hwp.2.2⟩
@@ -1980,22 +1962,22 @@ theorem hwp_to_hwpMut_of_objsWf {decls : List LcDecl} {Δ : HEnv}
           have hwf' := objs_wf_set hwf idx (lcnfObjWf_withRc how hrcGe0)
           exact ⟨idx, hidx, ha, how, hrc, hwp_to_hwpMut_of_objsWf hΔ k hc hJ hwf' hk⟩
   | .dec x n chk k, _, _, ρ, Q, X, σ, hc, hJ, hwf, hwp => by
-    rw [LcCode.objsWfSafe] at hc
-    rw [HWp.eq_12] at hwp; rw [HWpMut]
+    dsimp only [LcCode.objsWfSafe] at hc
+    dsimp only [HWp] at hwp; dsimp only [HWpMut]
     cases h : ρ.getTypedBV64? x with
-    | none => simp [h] at hwp
+    | none => rw [h] at hwp; exact False.elim hwp
     | some p =>
       rcases p with ⟨ty, addr⟩
-      simp only [h] at hwp ⊢
+      rw [h] at hwp; dsimp only at hwp ⊢
       exact hDecN_objsWf_step
         (fun _ hwf' hk => hwp_to_hwpMut_of_objsWf hΔ k hc hJ hwf' hk) n hwf hwp
   | .del x k, _, _, ρ, Q, X, σ, hc, hJ, hwf, hwp => by
-    rw [LcCode.objsWfSafe] at hc
-    rw [HWp.eq_13] at hwp; rw [HWpMut]
+    dsimp only [LcCode.objsWfSafe] at hc
+    dsimp only [HWp] at hwp; dsimp only [HWpMut]
     cases hgx : ρ.getBV64? x with
-    | none => simp [hgx] at hwp
+    | none => rw [hgx] at hwp; exact False.elim hwp
     | some addr =>
-      simp only [hgx] at hwp ⊢
+      rw [hgx] at hwp; dsimp only at hwp ⊢
       by_cases hsc : (addr &&& 1#64) ≠ 0#64
       · rw [ite_eq_left hsc] at hwp ⊢
         exact hwp_to_hwpMut_of_objsWf hΔ k hc hJ hwf hwp
@@ -2004,7 +1986,7 @@ theorem hwp_to_hwpMut_of_objsWf {decls : List LcDecl} {Δ : HEnv}
         exact ⟨idx, hidx, hwf _ (List.getElem_mem hidx), ha, fun st' hpm hrem hwb =>
           hwp_to_hwpMut_of_objsWf hΔ k hc hJ (objs_wf_eraseIdx hwf idx) (hk st' hpm hrem hwb)⟩
 
-theorem hwpAlts_to_hwpMutAlts_of_objsWf {decls : List LcDecl} {Δ : HEnv}
+private theorem hwpAlts_to_hwpMutAlts_of_objsWf {decls : List LcDecl} {Δ : HEnv}
     (hΔ : HEnvPreservesObjsWf decls Δ) {rt : BitVec 64} {retTy : LcTy}
     {J₁ J₂ : HJEnv} {ρ : HValEnv} {Q : HPost} {X : HXPost} (tag : Nat) :
     ∀ (alts : List (LcPat × LcCode)),
@@ -2017,7 +1999,7 @@ theorem hwpAlts_to_hwpMutAlts_of_objsWf {decls : List LcDecl} {Δ : HEnv}
           HWpMutCtorAlts Δ rt retTy J₂ ρ Q X tag alts k2 σ'
   | [], _, _ => ⟨fun _ _ h => h, fun hk σ' hwf' h => hk σ' hwf' h⟩
   | (p, b) :: rest, hc, hJ => by
-    simp only [LcAlts.objsWfSafe, Bool.and_eq_true] at hc
+    dsimp only [LcAlts.objsWfSafe] at hc; rw [Bool.and_eq_true] at hc
     obtain ⟨hd, hcRest⟩ := hwpAlts_to_hwpMutAlts_of_objsWf hΔ tag rest hc.2 hJ
     constructor
     · intro σ' hwf' h
@@ -2028,31 +2010,31 @@ theorem hwpAlts_to_hwpMutAlts_of_objsWf {decls : List LcDecl} {Δ : HEnv}
       cases p with
       | dflt => exact hcRest hk σ' hwf' h
       | ctor ci _ =>
-        simp only [HWpCtorAlts, HWpMutCtorAlts] at h ⊢
+        dsimp only [HWpCtorAlts, HWpMutCtorAlts] at h ⊢
         by_cases hci : ci = tag
-        · simp only [hci, ↓reduceIte] at h ⊢
+        · rw [ite_eq_left hci] at h ⊢
           exact hwp_to_hwpMut_of_objsWf hΔ b hc.1 hJ hwf' h
-        · simp only [hci, ↓reduceIte] at h ⊢
+        · rw [ite_eq_right hci] at h ⊢
           exact hcRest hk σ' hwf' h
 end
 
 /-- `hOfP m Δp` preserves `∀ o ∈ σ'.objs, o.Wf` across every user call return (`HeapClean`). -/
-theorem hOfP_preservesObjsWf (m : LcModule) (Δp : PEnv) :
+private theorem hOfP_preservesObjsWf (m : LcModule) (Δp : PEnv) :
     HEnvPreservesObjsWf m.decls (hOfP m Δp) := by
-  intro f _ ws σ P E _
-    ⟨rt, d, Δr, pvs, extH, ghostH, rem₀, wr₀, rcr₀, Qp, Xp, Pr, Er,
-      hd, hnm, hres, hrc, hhih, hrsi, hlen, hdp, hdr, hq, hx⟩
+  intro f _ ws σ P E _ h
+  rcases h with ⟨rt, d, Δr, pvs, extH, ghostH, rem₀, wr₀, rcr₀, Qp, Xp, Pr, Er,
+    hd, hnm, hres, hrc, hhih, hrsi, hlen, hdp, hdr, hq, hx⟩
   exact ⟨rt, d, Δr, pvs, extH, ghostH, rem₀, wr₀, rcr₀, Qp, Xp, Pr, Er,
     hd, hnm, hres, hrc, hhih, hrsi, hlen, hdp, hdr,
     fun r rw σ' rem' wr' rcr' hqp hpr hc' hres' hvr hno hsnd hcp =>
       ⟨hc'.1.2.1, hq r rw σ' rem' wr' rcr' hqp hpr hc' hres' hvr hno hsnd hcp⟩, hx⟩
 
 /-- `hOfPIdx m Δp k` preserves `∀ o ∈ σ'.objs, o.Wf` across every user call return. -/
-theorem hOfPIdx_preservesObjsWf (m : LcModule) (Δp : Nat → PEnv) (k : Nat) :
+private theorem hOfPIdx_preservesObjsWf (m : LcModule) (Δp : Nat → PEnv) (k : Nat) :
     HEnvPreservesObjsWf m.decls (hOfPIdx m Δp k) := by
-  intro f _ ws σ P E _
-    ⟨rt, d, Δr, pvs, extH, ghostH, rem₀, wr₀, rcr₀, Qp, Xp, Pr, Er,
-      hd, hnm, hres, hrc, hhih, hrsi, hlen, hdp, hdr, hq, hx⟩
+  intro f _ ws σ P E _ h
+  rcases h with ⟨rt, d, Δr, pvs, extH, ghostH, rem₀, wr₀, rcr₀, Qp, Xp, Pr, Er,
+    hd, hnm, hres, hrc, hhih, hrsi, hlen, hdp, hdr, hq, hx⟩
   exact ⟨rt, d, Δr, pvs, extH, ghostH, rem₀, wr₀, rcr₀, Qp, Xp, Pr, Er,
     hd, hnm, hres, hrc, hhih, hrsi, hlen, hdp, hdr,
     fun r rw σ' rem' wr' rcr' hqp hpr hc' hres' hvr hno hsnd hcp =>
@@ -2060,7 +2042,7 @@ theorem hOfPIdx_preservesObjsWf (m : LcModule) (Δp : Nat → PEnv) (k : Nat) :
 
 /-- Bridge from `HModuleOk (hOfP m Δp) m` to `HModuleMutOk (hOfP m Δp) m` for any `m.objsWfSafe`
 module (covering `.isShared`, `.oset`, `.uset`, `.sset`, `.setTag`, and `.del`). -/
-theorem hModuleOk_hOfP_to_hModuleMutOk {m : LcModule} {Δp : PEnv}
+public theorem hModuleOk_hOfP_to_hModuleMutOk {m : LcModule} {Δp : PEnv}
     (hsafe : m.objsWfSafe = true) (hok : HModuleOk (hOfP m Δp) m) :
     HModuleMutOk (hOfP m Δp) m := by
   intro d hd rt as σ Q X hinv hpm hspec
@@ -2073,7 +2055,7 @@ theorem hModuleOk_hOfP_to_hModuleMutOk {m : LcModule} {Δp : PEnv}
 
 /-- Bridge from `HModuleOkIdx (hOfPIdx m Δp) m` to `HModuleMutOkIdx (hOfPIdx m Δp) m` for any
 `m.objsWfSafe` module. -/
-theorem hModuleOkIdx_hOfPIdx_to_hModuleMutOkIdx {m : LcModule} {Δp : Nat → PEnv}
+public theorem hModuleOkIdx_hOfPIdx_to_hModuleMutOkIdx {m : LcModule} {Δp : Nat → PEnv}
     (hsafe : m.objsWfSafe = true) (hok : HModuleOkIdx (hOfPIdx m Δp) m) :
     HModuleMutOkIdx (hOfPIdx m Δp) m := by
   simp only [LcModule.objsWfSafe, List.all_eq_true] at hsafe
@@ -2102,12 +2084,12 @@ private theorem valRep_word_toTTy {ty : LcTy} {pv : PVal} {rw : Word} {objs : Li
 
 /-- `hOfP m Δp` automatically satisfies `HEnv.RetTyped m (hOfP m Δp)` whenever `m.decls` has
 distinct declaration names. -/
-theorem hOfP_retTyped {m : LcModule} (hnd : symsNodup (m.decls.map (·.name)) = true)
+public theorem hOfP_retTyped {m : LcModule} (hnd : symsNodup (m.decls.map (·.name)) = true)
     (Δp : PEnv) : HEnv.RetTyped m (hOfP m Δp) := by
   have hnodup := nodup_of_symsNodup hnd
-  intro d hd as σ Q₁ Q₂ X₁ X₂ hQ hX
-    ⟨rt, d', Δr, pvs, extH, ghostH, rem₀, wr₀, rcr₀, Qp, Xp, Pr, Er,
-      hd', hnm, hres, hrc, hhih, hrsi, hlen, hdp, hdr, hq, hx⟩
+  intro d hd as σ Q₁ Q₂ X₁ X₂ hQ hX h
+  rcases h with ⟨rt, d', Δr, pvs, extH, ghostH, rem₀, wr₀, rcr₀, Qp, Xp, Pr, Er,
+    hd', hnm, hres, hrc, hhih, hrsi, hlen, hdp, hdr, hq, hx⟩
   have hdEq : d' = d := eq_of_map_eq_nodup_mut (·.name) hnodup hd' hd hnm
   subst hdEq
   exact ⟨rt, d', Δr, pvs, extH, ghostH, rem₀, wr₀, rcr₀, Qp, Xp, Pr, Er,
@@ -2119,12 +2101,12 @@ theorem hOfP_retTyped {m : LcModule} (hnd : symsNodup (m.decls.map (·.name)) = 
 
 /-- `hOfPIdx m Δp k` automatically satisfies `HEnv.RetTyped m (hOfPIdx m Δp k)` whenever `m.decls`
 has distinct declaration names. -/
-theorem hOfPIdx_retTyped {m : LcModule} (hnd : symsNodup (m.decls.map (·.name)) = true)
+public theorem hOfPIdx_retTyped {m : LcModule} (hnd : symsNodup (m.decls.map (·.name)) = true)
     (Δp : Nat → PEnv) (k : Nat) : HEnv.RetTyped m (hOfPIdx m Δp k) := by
   have hnodup := nodup_of_symsNodup hnd
-  intro d hd as σ Q₁ Q₂ X₁ X₂ hQ hX
-    ⟨rt, d', Δr, pvs, extH, ghostH, rem₀, wr₀, rcr₀, Qp, Xp, Pr, Er,
-      hd', hnm, hres, hrc, hhih, hrsi, hlen, hdp, hdr, hq, hx⟩
+  intro d hd as σ Q₁ Q₂ X₁ X₂ hQ hX h
+  rcases h with ⟨rt, d', Δr, pvs, extH, ghostH, rem₀, wr₀, rcr₀, Qp, Xp, Pr, Er,
+    hd', hnm, hres, hrc, hhih, hrsi, hlen, hdp, hdr, hq, hx⟩
   have hdEq : d' = d := eq_of_map_eq_nodup_mut (·.name) hnodup hd' hd hnm
   subst hdEq
   exact ⟨rt, d', Δr, pvs, extH, ghostH, rem₀, wr₀, rcr₀, Qp, Xp, Pr, Er,
@@ -2133,7 +2115,5 @@ theorem hOfPIdx_retTyped {m : LcModule} (hnd : symsNodup (m.decls.map (·.name))
       hQ rw σ' (valRep_word_toTTy hvr)
         (hq r rw σ' rem' wr' rcr' hqp hpr hc' hres' hvr hno hsnd hcp),
     fun c rem' wr' rcr' σ' hxp her => hX _ σ' (hx c rem' wr' rcr' σ' hxp her)⟩
-
-end
 
 end LeanQbe.T.LeanLCNF.Perceus

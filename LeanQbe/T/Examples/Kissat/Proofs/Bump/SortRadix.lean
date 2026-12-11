@@ -226,7 +226,7 @@ private theorem sort_radix_pack_hibits_wp {Γ : Env} {Q : Post []} {X : XPost}
     refine bv_load_u32 hm1_ana hi_ana <| bv_tarjan_join _ hm1_qs hcv_qs _ fun q => ?_
     rw [wp_let_xor_eq]; refine rdx_zext_32_64 ?_; rw [wp_let_or_eq]
     refine rdx_addr_u64 <| rdx_zext_32_64 <| rdx_sext_32_64 ?_
-    rw [wp_let_shl_eq, ite_eq_right (by decide)]
+    rw [wp_let_shl_eq]
     refine rdx_zext_32_64 ?_; rw [wp_let_or_eq]; dsimp only [lift2, Arg.val]
     have hsh32 : ((32 : BitVec 32).signExtend 64).toNat % 64 = 32 := rfl
     refine rdx_store_at_u64 hm1_rk hi_rk1 fun m2 hm2 => ?_
@@ -315,7 +315,7 @@ public theorem sort_ana_radix_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : Bi
             change shift.toNat < 64 at hsh_lt
             have hsh_sub : (shift - 32#64).toNat < 64 := by
               rw [bv64_sub_off_toNat 32 (by decide) hsh_ge]; pruned_omega
-            refine bv_sub_u64 ?_; rw [wp_let_lshr_eq, ite_eq_right (by decide)]
+            refine bv_sub_u64 ?_; rw [wp_let_lshr_eq]
             refine rdx_jnz_ne (fun _ => ?_) (fun _ => hex)
             refine wp_join_group (ts := [i64, i64, i64])
               (fun (_, s_arro, d_arro, ()) m_out => PassPost s_arro d_arro m_out) ?_ ?_
@@ -359,7 +359,7 @@ public theorem sort_ana_radix_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : Bi
                   dsimp only [bvi, f]; rw [List.getElem?_eq_getElem hi_sl, Option.getD_some]
                 refine rdx_load_u64 (brm_src hm4) hi_sl <| rdx_byte64 hsh_lt <| rdx_addr_u32 <|
                   bv_load_u32 (brm_cnt hm4) hbvi_len ?_
-                rw [wp_let_add_eq, ite_eq_right (by decide)]; dsimp only [lift2, Arg.val]
+                rw [wp_let_add_eq]; dsimp only [lift2, Arg.val]
                 refine rdx_store_at_u32 (brm_cnt hm4) hbvi_len fun m5 hm5 => ?_
                 rw [wp_let_add_eq, wp_jump]
                 exact ihh (ic + 1#64, cnt4.set bvi.toNat (cnt4[bvi.toNat]'hbvi_len + 1#32)) m5
@@ -419,7 +419,7 @@ public theorem sort_ana_radix_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : Bi
                   let p32 := cnt6[bvi.toNat]'hbvi_len
                   refine rdx_load_u64 (brm_src hm6) hi_sl <| rdx_byte64 hsh_lt <|
                     bv_load_u32 (brm_cnt hm6) hbvi_len <| rdx_addr_u32 ?_
-                  rw [wp_let_add_eq, ite_eq_right (by decide)]; dsimp only [lift2, Arg.val]
+                  rw [wp_let_add_eq]; dsimp only [lift2, Arg.val]
                   refine rdx_store_at_u32 (brm_cnt hm6) hbvi_len fun m7 hm7 => ?_
                   refine rdx_zext_store_u64 (brm_dst (brm_of_cnt hm7)) hp_lt_d fun m8 hm8 => ?_
                   rw [wp_let_add_eq, wp_jump]

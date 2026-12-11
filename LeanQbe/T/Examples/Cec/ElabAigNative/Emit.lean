@@ -37,7 +37,7 @@ open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Seq
 open LeanQbe.T.Examples.Cec.Netlist
 
-@[expose] public section
+public section
 
 /-! ## 1. Linear-Time `ELAG` v1 Witness Lowering State & Primitive Emitters -/
 

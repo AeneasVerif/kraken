@@ -32,7 +32,8 @@ public section
 namespace LeanQbe.T.Amd64.BitblastFidelityParam
 
 open Std Std.ExtHashMap Std.Tactic.BVDecide
-open LeanQbe.T LeanQbe.T.Amd64 Kraken
+open LeanQbe.T LeanQbe.T.Amd64
+open Kraken (Labels)
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Ref.BVProg
@@ -87,7 +88,7 @@ theorem bitblast_fid_x64_unsat_of_compile_optInline
             st.data.regs.get64 .rax = 20#64) ∧
           (st.data.dmem =⋆ Eq m' ⋆
             region (s.regs.get64 .rsp - BitVec.ofNat 64 b) (b + 8) ⋆ R))
-      ⟨s, Labels.label "bv_solve_bytes"⟩ := by
+      ⟨s, Labels.label! "bv_solve_bytes"⟩ := by
   refine eventually_weaken _ _ _ _ (fun _ ⟨hpc, ⟨hcal, hrsp⟩, hrest⟩ => ⟨hpc, hcal, hrsp, hrest⟩)
     (bv_solve_bytes_unsat_of_compile_optInline x64KissatAbi P
       hEntry hExt hEx hDisj rfl rfl policy hints code bounds hcm hb hh k₀ hc hu
@@ -133,7 +134,7 @@ theorem bitblast_fid_x64_unsat_of_compile
             st.data.regs.get64 .rax = 20#64) ∧
           (st.data.dmem =⋆ Eq m' ⋆
             region (s.regs.get64 .rsp - BitVec.ofNat 64 b) (b + 8) ⋆ R))
-      ⟨s, Labels.label "bv_solve_bytes"⟩ := by
+      ⟨s, Labels.label! "bv_solve_bytes"⟩ := by
   refine eventually_weaken _ _ _ _ (fun _ ⟨hpc, ⟨hcal, hrsp⟩, hrest⟩ => ⟨hpc, hcal, hrsp, hrest⟩)
     (bv_solve_bytes_unsat_of_compile_inl x64KissatAbi P
       hEntry hExt hEx hDisj rfl rfl hints code bounds hcm hb hh k₀ hc hu
@@ -191,7 +192,7 @@ theorem bitblast_fid_x64_unsat_of_cert
           (st.data.dmem =⋆ Eq m' ⋆
             region (s.regs.get64 .rsp - BitVec.ofNat 64 (cert.bound "bv_solve_bytes"))
               (cert.bound "bv_solve_bytes" + 8) ⋆ R))
-      ⟨s, Labels.label "bv_solve_bytes"⟩ := by
+      ⟨s, Labels.label! "bv_solve_bytes"⟩ := by
   refine eventually_weaken _ _ _ _ (fun _ ⟨hpc, ⟨hcal, hrsp⟩, hrest⟩ => ⟨hpc, hcal, hrsp, hrest⟩)
     (bv_solve_bytes_unsat_of_cert x64KissatAbi P
       hEntry hExt hEx hDisj rfl rfl cert hh k₀ hc hu

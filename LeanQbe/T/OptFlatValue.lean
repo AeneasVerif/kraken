@@ -44,11 +44,14 @@ def peekFlagsFlat {rs : List Ty}
     stepFlags op.code (tupMapArg (fun _ => Arg.fkey) argsW) |||
       peekFlagsFlat stepFlags fuel (nk + ts.length) (inD + ts.length)
         (insertTupEnv inD inE (dummyFVals ts nk)) k
+  | fuel + 1, nk, inD, inE, .roAddr _ k =>
+    peekFlagsFlat stepFlags fuel (nk + 1) (inD + 1) (inE.insert inD ⟨i64, dummyFVal nk⟩) k
   | fuel + 1, nk, inD, inE, .load t _ k =>
     peekFlagsFlat stepFlags fuel (nk + 1) (inD + 1) (inE.insert inD ⟨t, dummyFVal nk⟩) k
   | fuel + 1, nk, inD, inE, .store _ _ k =>
     peekFlagsFlat stepFlags fuel nk inD inE k
-  | fuel + 1, nk, inD, inE, .call _ bs _ k =>
+  | fuel + 1, nk, inD, inE, .call _ bs _ k _
+  | fuel + 1, nk, inD, inE, .callTable _ bs _ _ k =>
     peekFlagsFlat stepFlags fuel (nk + bs.length) (inD + bs.length)
       (insertTupEnv inD inE (dummyFVals bs nk)) k
   | _, _, _, _, _ => 0
@@ -102,6 +105,9 @@ def foldFlatRun {rs : List Ty} : TFlat rs → Nat → Trie ((t : Ty) × FVal K t
           (foldFlatRun k (inD + ts.length)
             (insertTupEnv inD inE (step.wrap (Tup.levels step.ts' outD)))
             (outD + step.ts'.length))
+  | .roAddr sym k, inD, inE, outD =>
+    .roAddr sym
+      (foldFlatRun k (inD + 1) (inE.insert inD ⟨i64, FVal.fresh outD outD⟩) (outD + 1))
   | .load t a k, inD, inE, outD =>
     let a' := (resolveEnvArg inD inE a).fout
     .load t (idxArg outD a')
@@ -110,11 +116,31 @@ def foldFlatRun {rs : List Ty} : TFlat rs → Nat → Trie ((t : Ty) × FVal K t
     let v' := (resolveEnvArg inD inE v).fout
     let a' := (resolveEnvArg inD inE a).fout
     .store (idxArg outD v') (idxArg outD a') (foldFlatRun k inD inE outD)
-  | .call f bs args k, inD, inE, outD =>
+  | .call f bs (hint := h) args k, inD, inE, outD =>
     let args' := mapArgTup Arg.fout (resolveEnvArgs inD inE args)
-    .call f bs (idxArgs outD args')
+    .call f bs (hint := h) (idxArgs outD args')
       (foldFlatRun k (inD + bs.length)
         (insertTupEnv inD inE (freshFVals bs (Tup.levels bs outD) outD)) (outD + bs.length))
+  | .callTable tbl bs idx args k, inD, inE, outD =>
+    match (resolveEnvArg inD inE idx).fout with
+    | .imm c =>
+      match tbl.targets[c.toNat]? with
+      | some f =>
+        let args' := mapArgTup Arg.fout (resolveEnvArgs inD inE args)
+        .call f bs (idxArgs outD args')
+          (foldFlatRun k (inD + bs.length)
+            (insertTupEnv inD inE (freshFVals bs (Tup.levels bs outD) outD)) (outD + bs.length))
+      | none => .hlt
+    | .var v =>
+      let args' := mapArgTup Arg.fout (resolveEnvArgs inD inE args)
+      .callTable tbl bs (idxArg outD (.var v)) (idxArgs outD args')
+        (foldFlatRun k (inD + bs.length)
+          (insertTupEnv inD inE (freshFVals bs (Tup.levels bs outD) outD)) (outD + bs.length))
+  | .stackalloc size align ts body k, inD, inE, outD =>
+    .stackalloc size align ts
+      (foldFlatRun body (inD + 1) (inE.insert inD ⟨i64, FVal.fresh outD outD⟩) (outD + 1))
+      (foldFlatRun k (inD + ts.length)
+        (insertTupEnv inD inE (freshFVals ts (Tup.levels ts outD) outD)) (outD + ts.length))
   | .jnz c t e, inD, inE, outD =>
     match (resolveEnvArg inD inE c).fout with
     | .imm true => foldFlatRun t inD inE outD

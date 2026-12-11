@@ -13,20 +13,22 @@ Self-contained C/Python harness implementing **CryptOpt Appendix A (Algorithm 3)
 - `measure.h`: Cycle counters (`lfence; rdtsc; lfence` serialized on x86-64 with 1-cycle `add` TSC/core clock ratio calibration; Linux `perf_event_open` `PERF_COUNT_HW_CPU_CYCLES` on AArch64 with explicit `CLOCK_MONOTONIC` ns/op fallback warning), batch-size calibration to ~10,000 cycles, `nob = 31` randomly interleaved batches, and SysV x86-64 / AAPCS64 callee-saved ABI probes.
 - `fiat_bench.c`: C11 harness with dynamic (`--cand` / `dlopen`) and compile-time (`-DCANDIDATE_MUL_SYM=...`) C ABI candidate slots, optional OpenSSL `libcrypto` `BN_mod_mul_montgomery` benchmark (`-DHAVE_OPENSSL_LIBCRYPTO`), `2^20` PRNG parity (`xoshiro256**`), edge/single-bit/aliasing/immutability checks, and involuntary context-switch / hypervisor-steal filtering across trials.
 - `vectors.py`: Independent arbitrary-precision Python reference specs (`mod p` and Montgomery reduction), deterministic test vector generator, and shared-object sanity verifier.
-- `fetch_refs.sh`: Sparse checkout script fetching pinned upstream baselines into gitignored `bench/fiat/vendor/` (`VERSIONS.json`):
-  - `mit-plv/fiat-crypto` `5899c99a657329d6453530345e23d5898f96dcf4` (`fiat-c/src/` + 260 `fiat-amd64/` `.asm` kernels)
-  - `openssl/openssl` `c8bd5a57108599ac650bbae77fcabe3109dab2e8` (`openssl-3.6.5` `ecp_nistz256-x86_64.pl` + `x25519-x86_64.pl`)
-- `run_fiat_bench.py`: Orchestrator that builds `fiat-c` (`clang` and `gcc` `-O3 -march=native`), mechanically translates NASM `fiat-amd64` `.asm` files to GAS `.intel_syntax noprefix`, compiles OpenSSL perlasm, verifies `vectors.py` parity + `2^20` C parity across all 308 candidates, runs 3 independent pairwise-interleaved CryptOpt runs across verified-uncontended physical cores (`<= ±1%` median stability), and writes `baseline_zen3.json`.
-- `baseline_zen3.json`: Pinned AMD EPYC 7B13 (Zen 3) baseline measurements (all 308 candidates, `323,316,260` parity checks, max 3-run median deviation `0.983%`).
+- `fetch_refs.sh [--force]`: sparse-checks out pinned upstream baselines into the git-ignored directory bench/fiat/vendor/, which is not in the repository until this script runs. It also writes vendor/VERSIONS.json there, recording the pins. `run_fiat_bench.py --fetch` does the same checkout. The pins are:
+  - upstream mit-plv/fiat-crypto at `5899c99a657329d6453530345e23d5898f96dcf4` (its fiat-c/src directory and the CryptOpt fiat-amd64 kernel directories for curve25519, p256, poly1305, and secp256k1; 260 `.asm` kernels are benchmarked)
+  - upstream openssl/openssl at `openssl-3.6.5` = `c8bd5a57108599ac650bbae77fcabe3109dab2e8` (crypto/ec/asm and crypto/perlasm, used for `ecp_nistz256-x86_64.pl` and `x25519-x86_64.pl`)
+- `run_fiat_bench.py`: Orchestrator that builds `fiat-c` (`clang` and `gcc` `-O3 -march=native`) into the git-ignored bench/fiat/build/, mechanically translates NASM `fiat-amd64` `.asm` files to GAS `.intel_syntax noprefix`, compiles OpenSSL perlasm, verifies `vectors.py` parity + `2^20` C parity across all 308 candidates, runs 3 independent pairwise-interleaved CryptOpt runs across verified-uncontended physical cores (`<= ±1%` median stability), and writes `baseline_zen3.json` by default (`--out`).
+- `baseline_zen3.json`: Pinned AMD EPYC 7B13 (Zen 3) baseline measurements, timestamp `2026-12-07T09:16:02Z` (all 308 candidates, `323,316,260` parity checks, max 3-run median deviation `0.983%`). The table below is taken from this file.
 
 ## Quick Start
 
-### 1. Re-run full baseline suite (generates `baseline_<host>.json`)
+### 1. Re-run full baseline suite
 
 ```bash
 bash bench/fiat/fetch_refs.sh
-python3 bench/fiat/run_fiat_bench.py --out bench/fiat/baseline_zen3.json
+python3 bench/fiat/run_fiat_bench.py --out bench/fiat/baseline_myhost.json
 ```
+
+Other `run_fiat_bench.py` options: `--fetch`, `--cpu`, `--nob`, `--trials`, `--cores`, `--clean-cores`, `--only family:op,...`, `--cycle-goal`, `--parity-iters`, `--runs`, `--scratch-copy`.
 
 ### 2. Evaluate a LeanQbe candidate `.s` / `.o` / `.so`
 
@@ -40,9 +42,11 @@ python3 bench/fiat/run_fiat_bench.py \
   --family p256_mont --op mul --symbol leanqbe_p256_mul
 ```
 
-Pass `--parity-mode canon` if a candidate uses a different redundant carry schedule that preserves canonical residue `mod p`. Pass `--no-alias` only if evaluating third-party assembly (such as `fiat-amd64` CryptOpt `.asm` kernels) that requires disjoint `out, a, b` buffers (`alias_ok` is still recorded as metadata).
+Pass `--parity-mode canon` if a candidate uses a different redundant carry schedule that preserves canonical residue `mod p`. Pass `--no-alias` only if evaluating third-party assembly (such as `fiat-amd64` CryptOpt `.asm` kernels) that requires disjoint `out, a, b` buffers: alias failures are then recorded as `alias_ok` metadata instead of failing parity.
 
 ### 3. Direct C harness invocation (x86-64 / AArch64)
+
+The `--ref` example below loads the shared object bench/fiat/build/fiat_c_clang.so. That file is a build output of `run_fiat_bench.py` and is not checked in.
 
 ```bash
 clang -std=c11 -O3 -march=native -DHAVE_OPENSSL_LIBCRYPTO bench/fiat/fiat_bench.c -ldl -lm -lcrypto -o /tmp/fiat_bench

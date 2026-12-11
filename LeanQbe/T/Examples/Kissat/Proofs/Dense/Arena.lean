@@ -603,6 +603,14 @@ public theorem arenaClausesInv_markGarb {F_cur : List (List Nat)} {cur_vars alen
     exact hnd r hr hng
   · rw [hrefs]; exact hll i hi
 
+public theorem firstReducibleOk_of_refs {alen alen' : Nat} {fred : BitVec 64}
+    {ar ar' : List (BitVec 32)}
+    (hrefs : arenaClauseRefs ar' alen' = arenaClauseRefs ar alen)
+    (hfrok : FirstReducibleOk alen fred ar) :
+    FirstReducibleOk alen' fred ar' := by
+  unfold FirstReducibleOk at hfrok ⊢
+  rwa [hrefs]
+
 public theorem arenaLargeSrchOk_markGarb {F_cur : List (List Nat)} {cur_vars alen : Nat}
     {ar : List (BitVec 32)} (halen : alen ≤ ar.length) (ha : ArenaClausesInv F_cur cur_vars alen ar)
     {cref : Nat} (href : cref ∈ arenaClauseRefs ar alen)

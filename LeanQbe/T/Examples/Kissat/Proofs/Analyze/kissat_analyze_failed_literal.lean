@@ -54,7 +54,7 @@ private theorem fl_early_ret {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat
       lengths := hpre.lengths, ret_cases := Or.inl rfl
       cur_vars_eq := rfl, arena_len_eq := rfl, wlen_eq := rfl, fuel_eq := rfl
       probing_eq := rfl, dense_mode_eq := rfl, oom_eq := rfl, extend_len_eq := rfl
-      arena_eq := rfl, frame_dec_eq := rfl, mrk_zero := hpre.mrk_zero
+      first_reducible_eq := rfl, arena_eq := rfl, frame_dec_eq := rfl, mrk_zero := hpre.mrk_zero
       cur_level_le := Nat.le_refl _, on_20 := (fun h => by cases h)
       on_0 := fun _ => hpre.core.toFailedLitOtfsCoreInvW, on_1 := (fun h => by cases h) }
     (by rwa [← flFocusMem_eq_failedLitMem rfl])

@@ -232,6 +232,7 @@ private structure CollectInv (F0 : CNF Nat) (F_cur : List (List Nat))
   dm0 : h.dense_mode = 0#64
   cv : h.cur_vars = h0.cur_vars
   alen : h.arena_len = h0.arena_len
+  fred : h.first_reducible = h0.first_reducible
   prob : h.probing = h0.probing
   fuel : h.fuel = h0.fuel
   tl : h.tmp_len = h0.tmp_len
@@ -316,6 +317,7 @@ private theorem CollectInv.of_simplify {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hcw' : CoreWitnessInv F0 F_cur h' vs') (hnd' : ArenaVarsNodup h'.arena_len.toNat vs'.arena)
     (hl0' : h'.cur_level = 0#64) (hdm' : h'.dense_mode = 0#64)
     (hcv' : h'.cur_vars = h.cur_vars) (hal' : h'.arena_len = h.arena_len)
+    (hfr' : h'.first_reducible = h.first_reducible)
     (hpr' : h'.probing = h.probing) (hfl' : h'.fuel = h.fuel)
     (htl' : h'.tmp_len = h.tmp_len) (hmcl' : h'.min_clr_len = h.min_clr_len)
     (hext' : h'.extend_len = h.extend_len)
@@ -336,6 +338,7 @@ private theorem CollectInv.of_simplify {F0 : CNF Nat} {F_cur : List (List Nat)}
     dm0 := hdm'
     cv := hcv'.trans hi.cv
     alen := hal'.trans hi.alen
+    fred := hfr'.trans hi.fred
     prob := hpr'.trans hi.prob
     fuel := hfl'.trans hi.fuel
     tl := htl'.trans hi.tl
@@ -411,7 +414,8 @@ private abbrev CollectPost (F0 : CNF Nat) (F_cur : List (List Nat))
     h0.CfgEq h' → DenseHdrBounds h' → ArrLensOk h' vivCollectArrs vs' →
     CoreWitnessInv F0 F_cur h' vs' → ArenaVarsNodup h'.arena_len.toNat vs'.arena →
     h'.cur_level = 0#64 → h'.dense_mode = 0#64 → h'.cur_vars = h0.cur_vars →
-    h'.arena_len = h0.arena_len → h'.probing = h0.probing → h'.fuel = h0.fuel →
+    h'.arena_len = h0.arena_len → h'.first_reducible = h0.first_reducible →
+    h'.probing = h0.probing → h'.fuel = h0.fuel →
     h'.tmp_len = h0.tmp_len → h'.min_clr_len = h0.min_clr_len →
     h'.extend_len = h0.extend_len → bn'.toNat ≤ h0.red_cap.toNat →
     (BinOnlyWatchesInv F_cur h0.cur_vars.toNat h0.wlen.toNat vs0.watch_vec vs0.watch_stk →
@@ -433,8 +437,8 @@ private theorem CollectInv.to_post {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hQ : CollectPost F0 F_cur hp h0 vs0 R Q)
     (hm : (Eq (h.At hp) ⋆ ArrSet h vivCollectArrs vs ⋆ R) m) :
     Q (bn, ()) m :=
-  hQ bn h vs m hi.cfg hi.bounds hi.lens hi.core hi.nodup hi.lvl0 hi.dm0 hi.cv hi.alen hi.prob
-    hi.fuel hi.tl hi.mcl hi.extl hi.bn_le hi.bin_pres
+  hQ bn h vs m hi.cfg hi.bounds hi.lens hi.core hi.nodup hi.lvl0 hi.dm0 hi.cv hi.alen hi.fred
+    hi.prob hi.fuel hi.tl hi.mcl hi.extl hi.bn_le hi.bin_pres
     (fun hinc => hi.core.ext_sound.2 (hi.core.inconsistent_sound hinc))
     (fun _ _ => hi.rr_mem) hi.refs hi.unowned hi.gu23 hm
 
@@ -460,7 +464,8 @@ private theorem CollectInv.set_inconsistent_post {F0 : CNF Nat} {F_cur : List (L
   exact hQ 0#64 h' vs m (FullHdr.CfgEq.trans hi.cfg hcfg) hb'
     (viv_arrLensOk_of_cfgEq hcfg hi.lens) hcw' (by cases h; exact hi.nodup)
     (by cases h; exact hi.lvl0) (by cases h; exact hi.dm0) (by cases h; exact hi.cv)
-    (by cases h; exact hi.alen) (by cases h; exact hi.prob) (by cases h; exact hi.fuel)
+    (by cases h; exact hi.alen) (by cases h; exact hi.fred) (by cases h; exact hi.prob)
+    (by cases h; exact hi.fuel)
     (by cases h; exact hi.tl) (by cases h; exact hi.mcl) (by cases h; exact hi.extl)
     (Nat.zero_le _) (by cases h; exact hi.bin_pres)
     (fun _ => hi.core.ext_sound.2 huns_cur)
@@ -490,7 +495,8 @@ private theorem CollectInv.set_oom_post {F0 : CNF Nat} {F_cur : List (List Nat)}
   exact hQ 0#64 h' vs m (FullHdr.CfgEq.trans hi.cfg hcfg) hb'
     (viv_arrLensOk_of_cfgEq hcfg hi.lens) hcw' (by cases h; exact hi.nodup)
     (by cases h; exact hi.lvl0) (by cases h; exact hi.dm0) (by cases h; exact hi.cv)
-    (by cases h; exact hi.alen) (by cases h; exact hi.prob) (by cases h; exact hi.fuel)
+    (by cases h; exact hi.alen) (by cases h; exact hi.fred) (by cases h; exact hi.prob)
+    (by cases h; exact hi.fuel)
     (by cases h; exact hi.tl) (by cases h; exact hi.mcl) (by cases h; exact hi.extl)
     (Nat.zero_le _) (by cases h; exact hi.bin_pres)
     (fun hinc => hcw'.ext_sound.2 (hcw'.inconsistent_sound hinc))
@@ -713,7 +719,7 @@ public theorem kissat_vivify_collect_wp (Γ : Env)
     hlen0 .tarjan_reach (by decide)
   have hinv0 : CollectInv F0 F_cur h0 vs0 h0 vs0 0#64 :=
     ⟨FullHdr.CfgEq.refl h0, hb0, hlen0, hcw0, hnd0, hl0, hdm0, rfl, rfl, rfl, rfl, rfl, rfl,
-      rfl, Nat.zero_le _, fun h => h, fun _ hk => absurd hk (Nat.not_lt_zero _), rfl,
+      rfl, rfl, Nat.zero_le _, fun h => h, fun _ hk => absurd hk (Nat.not_lt_zero _), rfl,
       fun _ _ => rfl, rfl⟩
   let InvZero : BitVec 64 × List (BitVec 32) → Mem 64 → Prop := fun (l, tr) mz =>
     l.toNat ≤ 2 * h0.cur_vars.toNat ∧ tr.length = 2 * h0.max_vars.toNat ∧
@@ -758,7 +764,7 @@ public theorem kissat_vivify_collect_wp (Γ : Env)
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                    have hpass_lt : pass.toNat < 2 := by grind (instances := 0)
+                    have hpass_lt : pass.toNat < 2 := by bv_omega
                     refine wp_while_state (ts := [i64, .bool, i64])
                       (fun (bn', ap', p, _, _) => (bn', ap', p, ()))
                       (fun (_, _, p, h, _) => h.arena_len.toNat - p.toNat) Inv2 ?_ ?_
@@ -774,7 +780,7 @@ public theorem kissat_vivify_collect_wp (Γ : Env)
                       sym =>
                         fsteps_nogrp
                         · ftactic =>
-                            have hp_lt : p.toNat < h2.arena_len.toNat := by grind (instances := 0)
+                            have hp_lt : p.toNat < h2.arena_len.toNat := by bv_omega
                             have hp_mem : p.toNat ∈ arenaClauseRefs vs2.arena h2.arena_len.toNat :=
                               hp_in.resolve_left (by omega)
                             have hwf2 := hinv2.core.arena.refs_wf p.toNat hp_mem
@@ -819,7 +825,10 @@ public theorem kissat_vivify_collect_wp (Γ : Env)
                                   (p.truncate 32).toNat)).setWidth 64
                               have hnp_eq : np.toNat =
                                   arenaNextOff vs2.arena h2.arena_len.toNat p.toNat := by
-                                dsimp only [np]; rw [hp32]; grind (instances := 0)
+                                dsimp only [np]
+                                rw [hp32, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
+                                  Nat.mod_eq_of_lt hnxt_lt32]
+                                exact Nat.mod_eq_of_lt (Nat.lt_trans hnxt_lt32 (by decide))
                               let hdr := vs2.arena[p.toNat]'hp_len
                               let JoinP : Tup Val [i64, .bool] → Mem 64 → Prop :=
                                 fun (bn3, _, ()) m3 => ∃ h3 vs3,
@@ -832,8 +841,7 @@ public theorem kissat_vivify_collect_wp (Γ : Env)
                                 · intro _ ⟨bn3, ap3, ⟨⟩⟩ m3 ⟨h3, vs3, hi3, hr3, hm3⟩
                                   rw [Blocks.get_here]; dsimp only
                                   refine hLoop2 (bn3, ap3, np, h3, vs3) m3
-                                    (by dsimp only; rw [hi3.alen, ← hinv2.alen]
-                                        grind (instances := 0))
+                                    (by dsimp only; rw [hi3.alen, ← hinv2.alen, hnp_eq]; omega)
                                     ⟨by rw [hr3, hi3.alen, ← hinv2.alen]
                                         rcases hnxt_mem with hdone | hmore
                                         · exact Or.inl (hnp_eq.trans hdone)
@@ -895,17 +903,17 @@ public theorem kissat_vivify_collect_wp (Γ : Env)
                                                                 viv_carve hsub vivCollectArrs_nodup
                                                                   vivSimplifyArrs_nodup hm_cnt,
                                                                 fun sr h3 vs3 m3 hcfg23 hb3 hlen3
-                                                                  hcw3 hnd3 hl3 hdm3 hcv3 hal3 hpr3
-                                                                  hfl3 htl3 hmcl3 hext3 _ _ hbin3
-                                                                  hrefs3 hun3 hgu3 _ h20_3 _ hm3 =>
-                                                                  ?_⟩)
+                                                                  hcw3 hnd3 hl3 hdm3 hcv3 hal3 hfr3
+                                                                  hpr3 hfl3 htl3 hmcl3 hext3 _ _
+                                                                  hbin3 hrefs3 hun3 hgu3 _ h20_3 _
+                                                                  hm3 => ?_⟩)
                                                           have hm3' := viv_merge hsub
                                                             vivCollectArrs_nodup
                                                             vivSimplifyArrs_nodup hcfg23 hun3 hm3
                                                           have hinv3 := hinv2c.of_simplify hcfg23
                                                             hb3 hlen3 hcw3 hnd3 hl3 hdm3 hcv3 hal3
-                                                            hpr3 hfl3 htl3 hmcl3 hext3 hbin3 hrefs3
-                                                            hun3 hgu3
+                                                            hfr3 hpr3 hfl3 htl3 hmcl3 hext3 hbin3
+                                                            hrefs3 hun3 hgu3
                                                           sym =>
                                                             fsteps_nogrp
                                                             · ftactic =>
@@ -942,7 +950,7 @@ public theorem kissat_vivify_collect_wp (Γ : Env)
                                                                     · ftactic =>
                                                                         have hbn2_lt : bn2.toNat <
                                                                             h0.red_cap.toNat := by
-                                                                          grind (instances := 0)
+                                                                          bv_omega
                                                                         have hrr3_ptr :
                                                                             h3.red_refs =
                                                                               h0.red_refs :=
@@ -1081,8 +1089,10 @@ public theorem kissat_vivify_collect_wp (Γ : Env)
                                                   by rw [hvs_id]; exact hm2'⟩
                                     · ftactic => exact ⟨h2, vs2, hinv2, rfl, hm2'⟩
                         · ftactic =>
+                            have hpass1 : (pass + 1#64).toNat = pass.toNat + 1 := by bv_omega
                             exact hLoop1 (bn2, ap2, pass + 1#64, h2, vs2) m2
-                              (by grind (instances := 0)) ⟨by grind (instances := 0), hinv2, hm2⟩
+                              (by dsimp only; rw [hpass1]; omega)
+                              ⟨by rw [hpass1]; omega, hinv2, hm2⟩
                 · ftactic => exact collect_mark_viv_wp hinv1 hQ hm1
 
 end LeanQbe.T.Examples.Kissat.Proofs.Vivify

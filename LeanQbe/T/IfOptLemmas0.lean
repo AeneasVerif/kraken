@@ -33,61 +33,23 @@ theorem OpCode.wp_isSafeOp_iff {sig rs : List Ty} (code : OpCode sig rs)
     (hs : isSafeOp code = true) (args : Tup Val sig) :
     ∃ v : Tup Val rs, ∀ (P : Tup Val rs → Prop), code.wp args P ↔ P v := by
   cases code with
-  | copy _ => exact ⟨_, fun _ => Iff.rfl⟩
-  | add t | sub t | mul t | shl t | lshr t | ashr t | rotl t | rotr t =>
-    rcases args with ⟨a, b, ⟨⟩⟩
-    dsimp only [isSafeOp] at hs
-    have hf : t.hasFloat = false := by cases h : t.hasFloat <;> simp_all
-    dsimp only [OpCode.wp]; simp only [hf, Bool.false_eq_true, ↓reduceIte]
-    exact ⟨_, fun _ => Iff.rfl⟩
-  | neg t =>
-    rcases args with ⟨a, ⟨⟩⟩
-    dsimp only [isSafeOp] at hs
-    have hf : t.hasFloat = false := by cases h : t.hasFloat <;> simp_all
-    dsimp only [OpCode.wp]; simp only [hf, Bool.false_eq_true, ↓reduceIte]
-    exact ⟨_, fun _ => Iff.rfl⟩
-  | cmp o t m h =>
-    subst h
-    rcases args with ⟨a, b, ⟨⟩⟩
-    dsimp only [isSafeOp] at hs
-    have hf : t.hasFloat = false := by cases h : t.hasFloat <;> simp_all
-    dsimp only [OpCode.wp]; simp only [hf, Bool.false_eq_true, ↓reduceIte]
-    exact ⟨_, fun _ => Iff.rfl⟩
-  | zext m n | sext m n =>
-    rcases args with ⟨a, ⟨⟩⟩
-    dsimp only [isSafeOp] at hs
-    have hle : m ≤ n := of_decide_eq_true hs
-    exact ⟨_, fun P => ⟨fun hw => hw.2, fun hp => ⟨hle, hp⟩⟩⟩
-  | trunc m n =>
-    rcases args with ⟨a, ⟨⟩⟩
-    dsimp only [isSafeOp] at hs
-    have hle : n ≤ m := of_decide_eq_true hs
-    exact ⟨_, fun P => ⟨fun hw => hw.2, fun hp => ⟨hle, hp⟩⟩⟩
-  | and _ | or _ | xor _ | not _ | ternlog _ _ | fshl _ | fshr _
+  | copy _ | add _ | sub _ | mul _ | neg _ | and _ | or _ | xor _ | not _ | ternlog _ _
+  | shl _ | lshr _ | ashr _ | rotl _ | rotr _ | fshl _ | fshr _ | bswap _
   | clz _ | cls _ | rbit _ | ctz _ | popcnt _ | select _
-  | ofBool _ | addc _ | subb _ | umulw _ | smulw _
-  | mkpair _ _ | unpair _ _ | bitcast _ _ _ | sha256rnds2 | sha256msg1 | sha256msg2 =>
+  | zext _ _ | sext _ _ | trunc _ _ | ofBool _ | addc _ | subb _ | umulw _ | smulw _
+  | mkpair _ _ | unpair _ _ | bitcast _ _ _ | shufd _ _ | shufb _ | alignr _ _ | blendw _ _
+  | sha256rnds2 | sha256msg1 | sha256msg2
+  | pcmpMask _ _ | vmovemask _ | splat _ _ | insertLane _ _ _
+  | extractLane _ _ _ | perm128 _ _ | permd _ _ =>
     exact ⟨_, fun _ => Iff.rfl⟩
+  | cmp _ _ _ h =>
+    subst h; exact ⟨_, fun _ => Iff.rfl⟩
   | blend _ _ _ =>
     exact ⟨_, fun P => by rw [OpCode.wp_blend]⟩
-  | bswap t =>
-    rcases args with ⟨a, ⟨⟩⟩
-    dsimp only [isSafeOp] at hs
-    dsimp only [OpCode.wp]; simp only [hs, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    exact ⟨_, fun _ => Iff.rfl⟩
-  | shufd t _ =>
-    rcases args with ⟨a, ⟨⟩⟩
-    dsimp only [isSafeOp] at hs
-    simp only [Bool.and_eq_true, bne_iff_ne, beq_iff_eq] at hs
-    exact ⟨_, fun P => ⟨fun hw => hw.2.2, fun hp => ⟨hs.1, hs.2, hp⟩⟩⟩
-  | shufb t | alignr t _ | blendw t _ =>
-    rcases args with ⟨a, b, ⟨⟩⟩
-    dsimp only [isSafeOp] at hs
-    simp only [Bool.and_eq_true, bne_iff_ne, beq_iff_eq] at hs
-    exact ⟨_, fun P => ⟨fun hw => hw.2.2, fun hp => ⟨hs.1, hs.2, hp⟩⟩⟩
   | udiv _ | sdiv _ | urem _ | srem _ | udiv0 _ | sdiv0 _ | urem0 _ | srem0 _
   | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _ | fabs _ | fcmp _ _ _ _
-  | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ | prefetch _ =>
+  | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _
+  | prefetch _ | declassify _ =>
     dsimp only [isSafeOp] at hs; cases hs
 
 theorem OpCode.wp_of_isSafeOp {sig rs : List Ty} (code : OpCode sig rs)
@@ -794,7 +756,7 @@ theorem emitSelectTup_wf {rs : List Ty} {G' : Ctx V₁ V₂} {D' : Ctx L₁ L₂
   | .let_ rest, .let_ _ k => ∀ xs, HasDiamondShape jTs rest (k xs)
   | .load rest, .load _ _ k => ∀ v, HasDiamondShape jTs rest (k v)
   | .store rest, .store _ _ k => HasDiamondShape jTs rest k
-  | .call rest, .call _ _ k => ∀ xs, HasDiamondShape jTs rest (k xs)
+  | .call rest, .call _ _ k _ => ∀ xs, HasDiamondShape jTs rest (k xs)
   | _, _ => False
 
 @[expose] def IKeyEq {V₁ V₂ : Ty → Type} (G : Ctx (IVal V₁) (IVal V₂)) : Prop :=
@@ -944,7 +906,8 @@ theorem checkArm_eq_of_wf {G : Ctx (IVal V₁) (IVal V₂)} {D : Ctx (JLabel L�
       | some res => dsimp only; rw [ihe hD jnzFuel' res.2 next]
   | ret _ =>
     intro _ _ _ _; unfold checkArm; rfl
-  | load _ _ _ | store _ _ _ | call _ _ _ | exit _ _ | hlt | group _ _ =>
+  | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | stackalloc _ _ _ _
+  | exit _ _ | hlt | group _ _ =>
     intro _ _ _ _; unfold checkArm; rfl
 
 theorem checkStoreTail_eq_of_wf {G : Ctx (IVal V₁) (IVal V₂)} {D : Ctx (JLabel L₁) (JLabel L₂)}
@@ -976,7 +939,9 @@ theorem checkStoreTail_eq_of_wf {G : Ctx (IVal V₁) (IVal V₂)} {D : Ctx (JLab
     dsimp only at hjl
     cases j₁ <;> cases j₂ <;> cases tgt <;> simp_all [checkStoreTail]
   | ret _ => intro _ _; unfold checkStoreTail; rfl
-  | jnz _ _ _ | load _ _ _ | store _ _ _ | call _ _ _ | exit _ _ | hlt | group _ _ =>
+  | jnz _ _ _ | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _
+  | stackalloc _ _ _ _
+  | exit _ _ | hlt | group _ _ =>
     intro _ _; unfold checkStoreTail; rfl
 
 theorem checkStoreArm_eq_of_wf {G : Ctx (IVal V₁) (IVal V₂)} {D : Ctx (JLabel L₁) (JLabel L₂)}
@@ -1034,7 +999,8 @@ theorem checkStoreArm_eq_of_wf {G : Ctx (IVal V₁) (IVal V₂)} {D : Ctx (JLabe
     intro hG hD letFuel _ tbl hits
     unfold checkStoreArm
     rw [argRel_ikey_of_iKeyEq hG ha, checkStoreTail_eq_of_wf tgt hk hD letFuel]
-  | call _ _ _ | jnz _ _ _ | jump _ _ | ret _ | exit _ _ | hlt | group _ _ =>
+  | roAddr _ _ | call _ _ _ | callTable _ _ _ _ | stackalloc _ _ _ _ | jnz _ _ _ | jump _ _ | ret _
+  | exit _ _ | hlt | group _ _ =>
     intro _ _ _ _ _ _; unfold checkStoreArm; rfl
 
 theorem checkStoreArms_eq_of_wf {G : Ctx (IVal V₁) (IVal V₂)} {D : Ctx (JLabel L₁) (JLabel L₂)}
@@ -1090,8 +1056,9 @@ theorem checkDiamond_eq_of_wf {G : Ctx (IVal V₁) (IVal V₂)}
     rw [checkArm_eq_of_wf (.loc jId jTs) ht hD 2 4 next,
         checkArm_eq_of_wf (.loc jId jTs) he hD 2 4 next,
         checkStoreArms_eq_of_wf bitsOnly (.loc jId jTs) next ht he hG hD]
-  | _, _, _, _, .jump _ _ | _, _, _, _, .ret _ | _, _, _, _, .exit _ _
-  | _, _, _, _, .hlt | _, _, _, _, .group _ _ => rfl
+  | _, _, _, _, .roAddr _ _ | _, _, _, _, .callTable _ _ _ _ | _, _, _, _, .stackalloc _ _ _ _
+  | _, _, _, _, .jump _ _
+  | _, _, _, _, .ret _ | _, _, _, _, .exit _ _ | _, _, _, _, .hlt | _, _, _, _, .group _ _ => rfl
 
 theorem checkArm_peel {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     (tgt : ArmTarget) {D : Ctx (JLabel L₁) L₂}
@@ -1172,7 +1139,8 @@ theorem checkArm_peel {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {
       simp only [pure, Option.some.injEq, Prod.mk.injEq] at hret'
       rcases hret' with ⟨rfl, _⟩
       exact hjnz (iht hjump h1) (ihe hjump h2)
-  | load _ _ _ | store _ _ _ | call _ _ _ | exit _ _ | hlt | group _ _ =>
+  | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | stackalloc _ _ _ _
+  | exit _ _ | hlt | group _ _ =>
     intro _ _ _ _ _ hc; unfold checkArm at hc; cases hc
 
 theorem hasArmShape_of_checkArm {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
@@ -1249,7 +1217,9 @@ theorem checkStoreTail_peel {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → T
     intro _ _ hc
     cases tgt <;> simp [checkStoreTail] at hc
     subst hc; exact hret rfl
-  | jnz _ _ _ | load _ _ _ | store _ _ _ | call _ _ _ | exit _ _ | hlt | group _ _ =>
+  | jnz _ _ _ | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _
+  | stackalloc _ _ _ _
+  | exit _ _ | hlt | group _ _ =>
     intro _ _ hc; simp [checkStoreTail] at hc
 
 theorem hasStoreTailShape_of_checkStoreTail {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
@@ -1314,7 +1284,8 @@ theorem hasStoreStepShape_of_checkStoreArm {V₁ V₂ : Ty → Type} {L₁ L₂ 
     rcases hc with ⟨tp, htp, heq⟩
     cases heq
     exact ⟨rfl, hasStoreTailShape_of_checkStoreTail tgt hk htp⟩
-  | call _ _ _ | jnz _ _ _ | jump _ _ | ret _ | exit _ _ | hlt | group _ _ =>
+  | roAddr _ _ | call _ _ _ | callTable _ _ _ _ | stackalloc _ _ _ _ | jnz _ _ _ | jump _ _ | ret _
+  | exit _ _ | hlt | group _ _ =>
     simp [checkStoreArm] at hc
 
 theorem hasStoreStepShapes_of_checkStoreArms {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
@@ -1367,9 +1338,9 @@ theorem checkDiamond_peel_of_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty �
       P next G (.load rest) (.load t a k))
     (hstore : ∀ {next G rest t v a k}, P next G rest k →
       P next G (.store rest) (.store (t := t) v a k))
-    (hcall : ∀ {next G rest f as bs args k},
+    (hcall : ∀ {next G rest f as bs hint args k},
       (∀ xs, P (next + bs.length) (Tup.zip (dummyIVals bs next) xs ++ G) rest (k xs)) →
-      P next G (.call rest) (.call f (as := as) (bs := bs) args k))
+      P next G (.call rest) (.call f (as := as) (bs := bs) (hint := hint) args k))
     (hjnz : ∀ {pT pE c next G} {t₁ e₁ : Expr (IVal V₁) (JLabel L₁) rs}
       {t₂ e₂ : Expr V₂ L₂ rs},
       Wf G D t₁ t₂ → Wf G D e₁ e₂ →
@@ -1432,6 +1403,8 @@ theorem checkDiamond_peel_of_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty �
           rw [h1, h2] at hc; dsimp only at hc
           cases hc
           exact hjnz ht he hsel ⟨resT.2, resE.2, h1, h2⟩
+  | _, _, _, _, _, .roAddr _ _, hc | _, _, _, _, _, .callTable _ _ _ _, hc
+  | _, _, _, _, _, .stackalloc _ _ _ _, hc
   | _, _, _, _, _, .jump _ _, hc | _, _, _, _, _, .ret _, hc
   | _, _, _, _, _, .exit _ _, hc | _, _, _, _, _, .hlt, hc
   | _, _, _, _, _, .group _ _, hc => by

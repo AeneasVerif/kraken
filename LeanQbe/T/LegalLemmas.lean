@@ -4,6 +4,7 @@ public import LeanQbe.T.LegalWfBaseLemmas
 public import LeanQbe.T.LegalWfOpsLemmas
 public import LeanQbe.T.LegalWpBaseLemmas
 public import LeanQbe.T.LegalWpSimdLemmas
+public import LeanQbe.T.LegalWpSimd1Lemmas
 public import LeanQbe.T.LegalOpWpLemmas1
 public import LeanQbe.T.LegalOpWpLemmas2
 public import LeanQbe.T.LegalMemLemmas

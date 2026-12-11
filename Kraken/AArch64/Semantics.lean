@@ -3,6 +3,8 @@ module
 public import Kraken.AArch64.Syntax
 meta import Kraken.AArch64.Syntax
 import Kraken.Attribute
+public import Kraken.Effects
+meta import Kraken.Effects
 public import Kraken.Mem
 meta import Kraken.Mem
 public import Lean.ToExpr
@@ -19,9 +21,6 @@ instance : Coe Bool Nat where coe := Bool.toNat
 @[kstep] def BitVec.signed {w} (x : BitVec w) : Int := x.toInt
 @[kstep] def BitVec.take {w} (x : BitVec w) (n : Nat) : BitVec n := x.extractLsb' 0 n
 @[kstep] def BitVec.drop {w} (x : BitVec w) (n : Nat) : BitVec (w - n) := x.extractLsb' n (w-n)
-@[kstep] def BitVec.lane {w} (c i : Nat) (x : BitVec w) : BitVec c := x.extractLsb' (c * i) c
-@[kstep] def BitVec.ofLanes (w c : Nat) (f : Nat → BitVec c) : BitVec w :=
-  (List.range (w / c)).foldl (fun acc i => acc ||| ((f i).setWidth w <<< (c * i))) 0#w
 
 attribute [kstep]
   BitVec.ofInt_add
@@ -136,70 +135,6 @@ structure Reg64s where
   | .low r .W64 => s.setRegOrZr64 r v
   | .low r .W32 => s.setRegOrZr64 r (v.zeroExtend _)
 
-/-- AArch64 128-bit NEON / FP vector register file (`V0`–`V31`). -/
-structure RegVs where
-  V0  : BitVec 128 := 0#128
-  V1  : BitVec 128 := 0#128
-  V2  : BitVec 128 := 0#128
-  V3  : BitVec 128 := 0#128
-  V4  : BitVec 128 := 0#128
-  V5  : BitVec 128 := 0#128
-  V6  : BitVec 128 := 0#128
-  V7  : BitVec 128 := 0#128
-  V8  : BitVec 128 := 0#128
-  V9  : BitVec 128 := 0#128
-  V10 : BitVec 128 := 0#128
-  V11 : BitVec 128 := 0#128
-  V12 : BitVec 128 := 0#128
-  V13 : BitVec 128 := 0#128
-  V14 : BitVec 128 := 0#128
-  V15 : BitVec 128 := 0#128
-  V16 : BitVec 128 := 0#128
-  V17 : BitVec 128 := 0#128
-  V18 : BitVec 128 := 0#128
-  V19 : BitVec 128 := 0#128
-  V20 : BitVec 128 := 0#128
-  V21 : BitVec 128 := 0#128
-  V22 : BitVec 128 := 0#128
-  V23 : BitVec 128 := 0#128
-  V24 : BitVec 128 := 0#128
-  V25 : BitVec 128 := 0#128
-  V26 : BitVec 128 := 0#128
-  V27 : BitVec 128 := 0#128
-  V28 : BitVec 128 := 0#128
-  V29 : BitVec 128 := 0#128
-  V30 : BitVec 128 := 0#128
-  V31 : BitVec 128 := 0#128
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
-
-@[kstep] def RegVs.get128 (s : RegVs) (r : VReg) : BitVec 128 := match r with
-  |  .V0 =>  s.V0 |  .V1 =>  s.V1 |  .V2 =>  s.V2 |  .V3 =>  s.V3
-  |  .V4 =>  s.V4 |  .V5 =>  s.V5 |  .V6 =>  s.V6 |  .V7 =>  s.V7
-  |  .V8 =>  s.V8 |  .V9 =>  s.V9 | .V10 => s.V10 | .V11 => s.V11
-  | .V12 => s.V12 | .V13 => s.V13 | .V14 => s.V14 | .V15 => s.V15
-  | .V16 => s.V16 | .V17 => s.V17 | .V18 => s.V18 | .V19 => s.V19
-  | .V20 => s.V20 | .V21 => s.V21 | .V22 => s.V22 | .V23 => s.V23
-  | .V24 => s.V24 | .V25 => s.V25 | .V26 => s.V26 | .V27 => s.V27
-  | .V28 => s.V28 | .V29 => s.V29 | .V30 => s.V30 | .V31 => s.V31
-
-@[kstep] def RegVs.set128 (s : RegVs) (r : VReg) (v : BitVec 128) : RegVs := match r with
-  |  .V0 => { s with  V0 := v } |  .V1 => { s with  V1 := v }
-  |  .V2 => { s with  V2 := v } |  .V3 => { s with  V3 := v }
-  |  .V4 => { s with  V4 := v } |  .V5 => { s with  V5 := v }
-  |  .V6 => { s with  V6 := v } |  .V7 => { s with  V7 := v }
-  |  .V8 => { s with  V8 := v } |  .V9 => { s with  V9 := v }
-  | .V10 => { s with V10 := v } | .V11 => { s with V11 := v }
-  | .V12 => { s with V12 := v } | .V13 => { s with V13 := v }
-  | .V14 => { s with V14 := v } | .V15 => { s with V15 := v }
-  | .V16 => { s with V16 := v } | .V17 => { s with V17 := v }
-  | .V18 => { s with V18 := v } | .V19 => { s with V19 := v }
-  | .V20 => { s with V20 := v } | .V21 => { s with V21 := v }
-  | .V22 => { s with V22 := v } | .V23 => { s with V23 := v }
-  | .V24 => { s with V24 := v } | .V25 => { s with V25 := v }
-  | .V26 => { s with V26 := v } | .V27 => { s with V27 := v }
-  | .V28 => { s with V28 := v } | .V29 => { s with V29 := v }
-  | .V30 => { s with V30 := v } | .V31 => { s with V31 := v }
-
 structure StatusFlags where
   n : Bool
   z : Bool
@@ -207,49 +142,21 @@ structure StatusFlags where
   v : Bool
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
 
-abbrev DataMem := Mem 64
-instance : Repr DataMem where reprPrec _ _ := "<opaque memory>"
 structure MachineData where -- does not include code or program position
   regs : Reg64s := {}
-  vregs : RegVs := {}
   status : StatusFlags := .mk false false false false
   dmem : DataMem := ∅
   deriving Repr, BEq, DecidableEq
 
--- We only allow nondeterministic choices for a fixed set of types.
-class inductive NondetSupportingType : Type -> Type
-  | bitvec (w : RegWidth) : NondetSupportingType w.type
-  | bool : NondetSupportingType Bool
-  | statusFlags : NondetSupportingType StatusFlags
+open Kraken (NondetSupportingType require_access)
 
-def NondetSupportingType.from_hash {α} [t : NondetSupportingType α] (h : UInt64) : α :=
-  match t with
-  | .bool => h % 2 != 0
-  | .statusFlags => let h := h.toBitVec; (.mk h[0] h[1] h[2] h[3])
-  | .bitvec w => h.toBitVec.setWidth w.bits
+instance : NondetSupportingType StatusFlags where
+  from_hash h := let h := h.toBitVec; (.mk h[0] h[1] h[2] h[3])
 
-instance (w : RegWidth) : NondetSupportingType w.type := .bitvec w
-instance : NondetSupportingType Bool := .bool
-instance : NondetSupportingType StatusFlags := .statusFlags
+abbrev MachineState := Kraken.MachineState MachineData
 
-structure MachineState where
-  data : MachineData
-  pc : Int64
-
-inductive Effects
-  | done (a : MachineState)
-  | unimplemented (msg : String)
-  -- loads and stores *outside* the data memory, eg. MMIO, might still affect the data memory:
-  -- for instance, MMIO reads/writes at certain device register addresses might change what
-  -- data memory the process logically owns vs what memory is owned by devices
-  | nonmem_load (dmem : DataMem) (addr : BitVec 64) (w : MemWidth) (ret : w.type → DataMem → Effects)
-  | nonmem_store (dmem : DataMem) (addr : BitVec 64) {w : MemWidth} (v : w.type) (ret: DataMem → Effects)
-  | undefined {α : Type} [NondetSupportingType α] (ret : α → Effects)
-  | require_read_access (addr : BitVec 64) (w : MemWidth) (ok : Unit → Effects)
-  | require_write_access (addr : BitVec 64) (w : MemWidth) (ok : Unit → Effects)
-  | require_exec_access (p: Std.Rco Int64) (ok : Unit → Effects)
-  | unaligned_sp {w : RegWidth} (sp : w.type)
-export Effects (unimplemented nonmem_load nonmem_store undefined require_read_access require_write_access require_exec_access)
+abbrev Effects := Kraken.Effects MachineData
+export Kraken.Effects (unimplemented nonmem_load nonmem_store undefined require_read_access require_write_access require_exec_access)
 
 -- the unused `Std.Rco Int64` argument and the unmodified `MachineData` return
 -- value are present for uniformity with RegOrMem.interp
@@ -276,48 +183,19 @@ def RegOrZr.interp {w} (r : RegOrZr w) (s : MachineData) (_ : Std.Rco Int64)
 def MachineData.load
   (s : MachineData) (addr : BitVec 64) (w : MemWidth)
   (ret : w.type → MachineData → Effects): Effects :=
-  require_read_access addr w (fun _unit =>
+  require_access require_read_access addr (BitVec.ofNat 64 w.bytes) (fun _unit =>
     match Mem.loadInt s.dmem addr w.bytes with
     | .some i => ret (.ofInt _ i) s
-    | .none => nonmem_load s.dmem addr w (fun v dmem => ret v { s with dmem }))
+    | .none => nonmem_load s.dmem addr w.bits (fun v dmem => ret v { s with dmem }))
 
 def MachineData.store (s : MachineData) (addr : BitVec 64) {w : MemWidth} (v : w.type) (ret: MachineData → Effects) : Effects :=
-  require_write_access addr w (fun _unit =>
+  require_access require_write_access addr (BitVec.ofNat 64 w.bytes) (fun _unit =>
     match Mem.loadInt s.dmem addr w.bytes with
     | .some _ =>
         ret { s with dmem := Mem.storeInt s.dmem addr w.bytes v.toInt }
     | .none => nonmem_store s.dmem addr v (fun dmem' => ret { s with dmem := dmem' }))
 
-class Labels where label? : Label → Option Int64
-export Labels (label?)
-
-def Labels.label! [Labels] (l : Label) : Int64 :=
-  match label? l with
-  | .some a => a
-  | .none => panic! s!"unresolved label: {l}"
-export Labels (label!)
-
-@[grind =]
-theorem Labels.label!_eq_get!_label? {_ : Labels} (l : Label) :
-    label! l = (label? l).get! := by
-  simp only [label!, Option.get!]
-  cases label? l <;> rfl
-
-@[simp]
-theorem Labels.label!_of_label? {_ : Labels} {l : Label} {a : Int64} (h : label? l = some a) :
-    label! l = a := by
-  simp [label!, h]
-
-@[reducible]
-def Labels.label [Labels] (l : Label) : Int64 := label! l
-
-export Labels (label)
-
-@[simp]
-theorem Labels.label_eq_of_label? {_ : Labels} {l : Label} {a : Int64} (h : label? l = some a) :
-    label l = a :=
-  label!_of_label? h
-
+open Kraken (Labels label!)
 @[kstep] def ConstExpr.interp! [Labels] : ConstExpr → Std.Rco Int64 → Int64
   | .label l, _ => label! l
   | .int64 i, _ => i
@@ -573,96 +451,6 @@ def StatusFlags.ofNat (nzcv : Nat) : StatusFlags :=
     (dst &&& ~~~mask) ||| field
 
 set_option maxHeartbeats 1000000
-/-- ARMv8-A operational semantics for Phase-1 NEON 128-bit vector operations. -/
-@[kstep] def NeonOp.interp [Labels] (op : NeonOp) (p : Std.Rco Int64) (s : MachineData)
-    (next : MachineData → Effects) : Effects :=
-  match op with
-  | .VLDR .w128 vt src =>
-    src.interpLoad (w := .W128) s p fun val s' =>
-      next { s' with vregs := s'.vregs.set128 vt val }
-  | .VLDR .w64 vt src =>
-    src.interpLoad (w := .W64) s p fun val s' =>
-      next { s' with vregs := s'.vregs.set128 vt (val.zeroExtend 128) }
-  | .VSTR .w128 vt dst =>
-    dst.interpStore (w := .W128) s p (s.vregs.get128 vt) next
-  | .VSTR .w64 vt dst =>
-    dst.interpStore (w := .W64) s p ((s.vregs.get128 vt).take 64) next
-  | .VLDUR .w128 vt src =>
-    src.interpLoad (w := .W128) s p fun val s' =>
-      next { s' with vregs := s'.vregs.set128 vt val }
-  | .VLDUR .w64 vt src =>
-    src.interpLoad (w := .W64) s p fun val s' =>
-      next { s' with vregs := s'.vregs.set128 vt (val.zeroExtend 128) }
-  | .VSTUR .w128 vt dst =>
-    dst.interpStore (w := .W128) s p (s.vregs.get128 vt) next
-  | .VSTUR .w64 vt dst =>
-    dst.interpStore (w := .W64) s p ((s.vregs.get128 vt).take 64) next
-  | .VADD arr vd vn vm =>
-    let c := arr.laneBits
-    let res := BitVec.ofLanes 128 c fun i =>
-      (s.vregs.get128 vn).lane c i + (s.vregs.get128 vm).lane c i
-    next { s with vregs := s.vregs.set128 vd res }
-  | .VSUB arr vd vn vm =>
-    let c := arr.laneBits
-    let res := BitVec.ofLanes 128 c fun i =>
-      (s.vregs.get128 vn).lane c i - (s.vregs.get128 vm).lane c i
-    next { s with vregs := s.vregs.set128 vd res }
-  | .VBIT2 bitOp vd vn vm =>
-    let a := s.vregs.get128 vn
-    let b := s.vregs.get128 vm
-    let res := match bitOp with
-      | .and => a &&& b
-      | .orr => a ||| b
-      | .eor => a ^^^ b
-    next { s with vregs := s.vregs.set128 vd res }
-  | .VMVN vd vn =>
-    next { s with vregs := s.vregs.set128 vd (~~~(s.vregs.get128 vn)) }
-  | .SHL_I arr vd vn shift =>
-    if shift < arr.laneBits then
-      let c := arr.laneBits
-      let res := BitVec.ofLanes 128 c fun i => (s.vregs.get128 vn).lane c i <<< shift
-      next { s with vregs := s.vregs.set128 vd res }
-    else .unimplemented s!"SHL_I shift {shift} out of range"
-  | .USHR_I arr vd vn shift =>
-    if 1 ≤ shift ∧ shift ≤ arr.laneBits then
-      let c := arr.laneBits
-      let res := BitVec.ofLanes 128 c fun i => (s.vregs.get128 vn).lane c i >>> shift
-      next { s with vregs := s.vregs.set128 vd res }
-    else .unimplemented s!"USHR_I shift {shift} out of range"
-  | .FMOV_D_X vd xn =>
-    let x := s.regs.getRegOrZr xn
-    next { s with vregs := s.vregs.set128 vd (x.zeroExtend 128) }
-  | .FMOV_X_D xd vn =>
-    s.setRegOrZr xd ((s.vregs.get128 vn).take 64) next
-  | .INS_D1_X vd xn =>
-    let lo := (s.vregs.get128 vd).take 64
-    let hi := s.regs.getRegOrZr xn
-    next { s with vregs := s.vregs.set128 vd (hi ++ lo) }
-  | .UMOV_W_S xd vn idx =>
-    if idx < 4 then
-      s.setRegOrZr xd ((s.vregs.get128 vn).lane 32 idx) next
-    else .unimplemented s!"UMOV_W_S index {idx} out of range"
-  | .UMOV_X_D1 xd vn =>
-    s.setRegOrZr xd ((s.vregs.get128 vn).lane 64 1) next
-  | .ZIP1_2D vd vn vm =>
-    let lo := (s.vregs.get128 vn).take 64
-    let hi := (s.vregs.get128 vm).take 64
-    next { s with vregs := s.vregs.set128 vd (hi ++ lo) }
-  | .EXT_16B vd vn vm imm4 =>
-    if imm4 < 16 then
-      let vnVal := s.vregs.get128 vn
-      let vmVal := s.vregs.get128 vm
-      let res := BitVec.ofLanes 128 8 fun i =>
-        if i + imm4 < 16 then vnVal.lane 8 (i + imm4)
-        else vmVal.lane 8 (i + imm4 - 16)
-      next { s with vregs := s.vregs.set128 vd res }
-    else .unimplemented s!"EXT_16B imm4 {imm4} out of range"
-  | .BSL_16B vd vn vm =>
-    let mask := s.vregs.get128 vd
-    let a := s.vregs.get128 vn
-    let b := s.vregs.get128 vm
-    next { s with vregs := s.vregs.set128 vd ((a &&& mask) ||| (b &&& ~~~mask)) }
-
 @[kstep] def Operation.interp [Labels]
   {w} (i : Operation w) (p : Std.Rco Int64) (s : MachineData)
   (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) : Effects :=
@@ -1095,18 +883,30 @@ set_option maxHeartbeats 1000000
     jmp target_val s
   | .CBZ reg target =>
     let val := s.regs.getRegOrZr reg
-    if val == 0 then jmp (target.evalBranchTarget p) s else next s
+    if val == 0 then
+      jmp (target.evalBranchTarget p) s
+    else
+      next s
   | .CBNZ reg target =>
     let val := s.regs.getRegOrZr reg
-    if val != 0 then jmp (target.evalBranchTarget p) s else next s
+    if val != 0 then
+      jmp (target.evalBranchTarget p) s
+    else
+      next s
   | .TBZ reg bit target =>
     let val := s.regs.getRegOrZr reg
-    if val.getLsbD bit == false then jmp (target.evalBranchTarget p) s else next s
+    if val.getLsbD bit == false then
+      jmp (target.evalBranchTarget p) s
+    else
+      next s
   | .TBNZ reg bit target =>
     let val := s.regs.getRegOrZr reg
-    if val.getLsbD bit == true then jmp (target.evalBranchTarget p) s else next s
-  | .NOP | .PRFM _ _ => next s
-  | .NEON op => op.interp p s next
+    if val.getLsbD bit == true then
+      jmp (target.evalBranchTarget p) s
+    else
+      next s
+  | .NOP => next s
+  | .PRFM _ _ => next s
 
 @[kstep] def Instr.interp [Labels]
   (i : Instr) (s : MachineData) (p : Std.Rco Int64)
@@ -1149,34 +949,19 @@ theorem inert_of_size_zero {prog : Program} [layout : Layout prog] [Labels] {i :
   | byteArray bs => simp [Directive.interp, ByteArray.isEmpty, show bs.size = 0 from hz]
   | word bytes _ => simp [Directive.interp, show bytes = 0 from hz]
 
-@[instance_reducible]
-def Executable.labels (e : Executable) : Labels :=
-  { label? l := e.withAddresses.findSome?
-      (fun {directive, addr, ..} => if directive = .label l then .some addr else .none) }
-
 def Executable.directivesFromLabel (e : Executable) (l : Label) : List (Kraken.Sized Directive) :=
   e.program.dropWhile (·.directive != .label l)
 
 def Executable.step (e : Executable) (s : MachineState) (ret : MachineState → Effects) : Effects :=
-  let := Executable.labels e
+  let := e.labels
   Directives.interp (e.directivesAtAddress s.pc) s.data s.pc (fun pc s => ret ⟨s, pc⟩)
 
 -- -- Concrete evaluators for expedient testing
 
 partial def Executable.eval (e : Executable) (s : MachineState) (until_ : MachineState → Bool) : Except String (MachineState) :=
-  if until_ s then .ok s else handleEffects (Executable.step e s .done)
-where
-  handleEffects es :=
-    match es with
-    | .done s => eval e s until_
-    | .unimplemented msg => .error msg
-    | .require_read_access _ _ ok => handleEffects (ok ())
-    | .require_write_access _ _ ok => handleEffects (ok ())
-    | .require_exec_access _ ok => handleEffects (ok ())
-    | .nonmem_load _ addr _ _ => .error s!"Load at unmapped address {repr addr}"
-    | .nonmem_store _ addr _ _ => .error s!"Store at unmapped address {repr addr}"
-    | .unaligned_sp sp => .error s!"SP={sp} (is not 16-byte aligned)"
-    | @Effects.undefined _ t cont => handleEffects (cont (t.from_hash (hash s.1.regs)))
+  if until_ s then .ok s else do
+    let s' ← (Executable.step e s .done).run (hash s.1.regs)
+    eval e s' until_
 
 def Instr.fakeSize (_ : Instr) : Nat := 4
 

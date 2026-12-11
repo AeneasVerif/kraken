@@ -254,7 +254,7 @@ def run_merge_driver(args: list[str]) -> int:
 ARCH_CORE_EXCLUDE_RE = re.compile(
     r"^(?:Aiger(?:Witness|Bmc)Cert.*|Arisca(?:Cert.*)?|Bitblast(?:FidelityParam|PlanFidelity|Arisca(?:Native)?Cert|KbNv.*)"
     r"|Cec(?:FrontDoor(?:19)?)?(?:Cert.*|Hyb(?:Guest)?Cert.*|NvTier2.*)?|Determinism"
-    r"|Examples\.Native(?:AriscaCheck|AriscaWasm.*|Cec.*|HmacHkdf|SundanceCheck.*)|Kissat.*|LcnfC0.*Cert.*)$"
+    r"|Examples\.Native(?:AriscaCheck|AriscaWasm.*|Cec.*|CheckCoreExt.*|HmacHkdf|SundanceCheck.*)|Kissat.*|LcnfC0.*Cert.*)$"
 )
 
 CORE_LIBS: tuple[str, ...] = (
@@ -338,6 +338,11 @@ def verify_lakefile(
             errors.append("lakefile.toml missing [[lean_lib]] target: LeanQbeXed")
         elif "LeanQbeXed" in data.get("defaultTargets", []):
             errors.append("lakefile.toml LeanQbeXed must not be in defaultTargets")
+    if tracked and any(m.startswith("LeanQbe.T.Rv32.") for m in tracked):
+        if "LeanQbeRv32" not in entries:
+            errors.append("lakefile.toml missing [[lean_lib]] target: LeanQbeRv32")
+        elif "LeanQbeRv32" in data.get("defaultTargets", []):
+            errors.append("lakefile.toml LeanQbeRv32 must not be in defaultTargets")
     if tracked and any(m.startswith("LeanQbe.Bedrock2.") for m in tracked):
         if "LeanQbeBedrock2" not in entries:
             errors.append("lakefile.toml missing [[lean_lib]] target: LeanQbeBedrock2")
@@ -468,6 +473,8 @@ def classify_module(mod: str) -> str | None:
     if mod.startswith("LeanQbe.Bedrock2."):
         return None
     if mod.startswith("LeanQbe.T.Examples.Xed."):
+        return None
+    if mod.startswith("LeanQbe.T.Rv32."):
         return None
     if mod in EXAMPLE_EXE_MODULES:
         return "LeanQbe.T.Examples.Hub"

@@ -101,7 +101,7 @@ def seg1Specs : List SpecEntry := [call0Row, call1Row]
 
 def toyFns : List Fn := seg0Fns ++ seg1Fns
 def toyTbl : List SpecEntry := seg0Specs ++ seg1Specs
-def toyMod : LeanQbe.T.Module := ⟨toyFns, [], []⟩
+def toyMod : LeanQbe.T.Module := ⟨toyFns, [], [], []⟩
 
 theorem seg0_sigs : seg0Specs.map SpecEntry.sig = seg0Fns.map Fn.sig := by rfl
 theorem seg1_sigs : seg1Specs.map SpecEntry.sig = seg1Fns.map Fn.sig := by rfl
@@ -417,7 +417,7 @@ private def gen410Gate (ns : String) (segSizes : List Nat) : CommandElabM Unit :
 
   elabCommand (← `(command| def $fnsNm : List Fn := $allFnsTerm))
   elabCommand (← `(command| def $tblNm : List SpecEntry := $allSpecsTerm))
-  elabCommand (← `(command| def $modNm : LeanQbe.T.Module := ⟨$fnsNm, [], []⟩))
+  elabCommand (← `(command| def $modNm : LeanQbe.T.Module := ⟨$fnsNm, [], [], []⟩))
 
   for s in [:numSegs] do
     let segWfNm := mkIdent (Name.mkSimple s!"{ns}_seg{s}_wf")

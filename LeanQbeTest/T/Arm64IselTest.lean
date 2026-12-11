@@ -758,7 +758,7 @@ theorem sp_corner_witness {s : MachineData}
     rw [hfr5.1 _ (by simp [armScratch])]; exact hx1_4
   have hlbl : armMach.labelAddr spHost "L_taken" = armMach.addrOf spHost (spProg.length - 1) :=
     letI := spHost
-    Host.label_eq_addrOf rfl ((Host.labelsUnique_of_nodup (by decide)).first rfl)
+    Host.label!_eq_addrOf rfl ((Host.labelsUnique_of_nodup (by decide)).first rfl)
   refine armGprSpec.jnzGpr_spec (r := .SP) (l := "L_taken") (b := true)
     h5 hlbl (by simp [armScratch]) hsp_true ?_
   rintro s6 hfr6 _
@@ -795,7 +795,7 @@ theorem jnzGpr_false_witness {s : MachineData}
     rw [hx2]; rfl
   have hlbl : armMach.labelAddr jnzFalseHost "L_taken" = armMach.addrOf jnzFalseHost 2 :=
     letI := jnzFalseHost
-    Host.label_eq_addrOf rfl ((Host.labelsUnique_of_nodup (by decide)).first rfl)
+    Host.label!_eq_addrOf rfl ((Host.labelsUnique_of_nodup (by decide)).first rfl)
   refine armGprSpec.jnzGpr_spec (r := .reg .X2) (l := "L_taken") (b := false)
     h0 hlbl (by simp [armScratch]) gx2 ?_
   rintro s1 hfr1 _

@@ -133,6 +133,19 @@ private def evalCondCode? (e : Expr) : Option CondCode :=
   | CondCode.AL => some .AL | CondCode.NV => some .NV
   | _           => none
 
+private def evalPrefetchOp? (e : Expr) : Option PrefetchOp :=
+  match_expr e with
+  | PrefetchOp.pldl1keep => some .pldl1keep | PrefetchOp.pldl1strm => some .pldl1strm
+  | PrefetchOp.pldl2keep => some .pldl2keep | PrefetchOp.pldl2strm => some .pldl2strm
+  | PrefetchOp.pldl3keep => some .pldl3keep | PrefetchOp.pldl3strm => some .pldl3strm
+  | PrefetchOp.plil1keep => some .plil1keep | PrefetchOp.plil1strm => some .plil1strm
+  | PrefetchOp.plil2keep => some .plil2keep | PrefetchOp.plil2strm => some .plil2strm
+  | PrefetchOp.plil3keep => some .plil3keep | PrefetchOp.plil3strm => some .plil3strm
+  | PrefetchOp.pstl1keep => some .pstl1keep | PrefetchOp.pstl1strm => some .pstl1strm
+  | PrefetchOp.pstl2keep => some .pstl2keep | PrefetchOp.pstl2strm => some .pstl2strm
+  | PrefetchOp.pstl3keep => some .pstl3keep | PrefetchOp.pstl3strm => some .pstl3strm
+  | _                    => none
+
 -- ============================================================================
 -- Identifiers, Labels, Immediates, Constants & Condition Codes
 -- ============================================================================
@@ -240,6 +253,13 @@ def delabCond : DelabM (TSyntax `aarch64_cond) := do
   else
     let t ← delab
     annotateStx (← `(aarch64_cond| ❰ $t ❱))
+
+def delabPrefetchOp : DelabM (TSyntax `aarch64_prfop) := do
+  if let some op := evalPrefetchOp? (← getExpr) then
+    annotateStx (mkSuffixed `aarch64_prfop "" (toString op))
+  else
+    let t ← delab
+    annotateStx (← `(aarch64_prfop| ❰ $t ❱))
 
 -- ============================================================================
 -- Registers
@@ -423,7 +443,8 @@ private def isZeroConst (e : Expr) : Bool :=
 
 /-- Delaborate an `AddrExpr` of a single-register scaled load/store with access size `scale?` into an
     `aarch64_mem`, falling back to `❰t❱` for open terms. -/
-def delabScaledAddr (scale? : Option Nat) : DelabM (TSyntax `aarch64_mem) := do
+def delabScaledAddr (scale? : Option Nat) (allowIndexed : Bool := true) :
+    DelabM (TSyntax `aarch64_mem) := do
   try
     let stx ← match_expr ← getExpr with
       | AddrExpr.mk _ offExpr =>
@@ -445,6 +466,7 @@ def delabScaledAddr (scale? : Option Nat) : DelabM (TSyntax `aarch64_mem) := do
                 let off ← withNaryArg 1 (withAppArg (withNaryArg 0 delabConstExpr))
                 `(aarch64_mem| [$base:aarch64_reg, $off:aarch64_const])
             | Option.some _ idxExpr =>
+              unless allowIndexed do failure
               let imm ← withNaryArg 1 (withAppArg (withNaryArg 0 delabImmConst))
               let off ← `(aarch64_const| $imm:aarch64_imm)
               match_expr idxExpr with
@@ -871,13 +893,9 @@ private def delabCondBranchOp (w? : Option RegWidth) : DelabM (TSyntax `aarch64_
   | Operation.NOP _ =>
     unless w? == some .W64 do failure
     `(aarch64_instr| nop)
-  | Operation.PRFM prfopExpr _ =>
-    unless w? == some .W64 do failure
-    let prf ← match_expr prfopExpr with
-      | PrefetchOp.pldl1keep => `(aarch64_prfop| pldl1keep)
-      | PrefetchOp.pldl2keep => `(aarch64_prfop| pldl2keep)
-      | _ => failure
-    let m ← withNaryArg 1 (delabScaledAddr (some 8))
+  | Operation.PRFM _ _ =>
+    let prf ← withNaryArg 0 delabPrefetchOp
+    let m ← withNaryArg 1 (delabScaledAddr (some 8) (allowIndexed := false))
     `(aarch64_instr| prfm $prf:aarch64_prfop, $m:aarch64_mem)
   | _ => failure
 

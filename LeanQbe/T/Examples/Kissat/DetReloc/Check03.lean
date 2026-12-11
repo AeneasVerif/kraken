@@ -44,29 +44,6 @@ public section
             kScal])
         |>.insert 5 [kDataPtr, kScal])
         |>.insert 8 [kDataPtr, kScal, kScal, kScal, kScal])
-        |>.insert 11 [kDataPtr, kScal, kScal, kScal])
-        |>.insert 13 [kDataPtr, .scal (.range 0 2 1), kScal, kScal])
-        |>.insert 16 [.scal (.range 0 2 1)])
-        |>.insert 19
-          [kScal, kScal, kScal, kScal, .scal (.range 0 4294967295 1), kScal, kScal, kScal,
-            kScal, .scal (.range 0 1 1), kScal])
-        |>.insert 20
-          [kScal, kScal, kScal, kScal, kScal, kScal, kScal, .scal (.range 0 1 1), kScal, kScal,
-            kScal, kScal, kScal])
-        |>.insert 21
-          [.scal (.range 0 4294967295 1), kScal, kScal, kScal, kScal, .scal (.range 0 1 1)])
-        |>.insert 24 [.scal (.range 0 4294967295 1), kScal, kScal, kScal])
-        |>.insert 31 [kScal, .scal (.range 0 4294967295 1), kScal])
-        |>.insert 32 [kScal, .scal (.range 0 4294967295 1), kScal])
-        |>.insert 41 [kScal, .scal (.range 0 4294967295 1), kScal])
-  | "kissat_search_propagate" =>
-      ((((((((((((((Trie.empty
-        |>.insert 1 [kScal, kScal, kDataPtr, kScal, kScal, kScal, kScal])
-        |>.insert 2
-          [kScal, kScal, kScal, kScal, kScal, kScal, kScal, kScal, kScal, .scal (.range 0 2 1),
-            kScal])
-        |>.insert 5 [kDataPtr, kScal])
-        |>.insert 9 [kDataPtr, kScal, kScal, kScal, kScal])
         |>.insert 12 [kDataPtr, kScal, kScal, kScal])
         |>.insert 14 [kDataPtr, .scal (.range 0 2 1), kScal, kScal])
         |>.insert 17 [.scal (.range 0 2 1)])
@@ -79,9 +56,32 @@ public section
         |>.insert 22
           [.scal (.range 0 4294967295 1), kScal, kScal, kScal, kScal, .scal (.range 0 1 1)])
         |>.insert 25 [.scal (.range 0 4294967295 1), kScal, kScal, kScal])
-        |>.insert 31 [kScal, .scal (.range 0 4294967295 1), kScal])
-        |>.insert 32 [kScal, .scal (.range 0 4294967295 1), kScal])
-        |>.insert 39 [kScal, .scal (.range 0 4294967295 1), kScal])
+        |>.insert 33 [kScal, .scal (.range 0 4294967295 1), kScal])
+        |>.insert 34 [kScal, .scal (.range 0 4294967295 1), kScal])
+        |>.insert 43 [kScal, .scal (.range 0 4294967295 1), kScal])
+  | "kissat_search_propagate" =>
+      ((((((((((((((Trie.empty
+        |>.insert 1 [kScal, kScal, kDataPtr, kScal, kScal, kScal, kScal])
+        |>.insert 2
+          [kScal, kScal, kScal, kScal, kScal, kScal, kScal, kScal, kScal, .scal (.range 0 2 1),
+            kScal])
+        |>.insert 5 [kDataPtr, kScal])
+        |>.insert 9 [kDataPtr, kScal, kScal, kScal, kScal])
+        |>.insert 13 [kDataPtr, kScal, kScal, kScal])
+        |>.insert 15 [kDataPtr, .scal (.range 0 2 1), kScal, kScal])
+        |>.insert 18 [.scal (.range 0 2 1)])
+        |>.insert 21
+          [kScal, kScal, kScal, kScal, .scal (.range 0 4294967295 1), kScal, kScal, kScal,
+            kScal, .scal (.range 0 1 1), kScal])
+        |>.insert 22
+          [kScal, kScal, kScal, kScal, kScal, kScal, kScal, .scal (.range 0 1 1), kScal, kScal,
+            kScal, kScal, kScal])
+        |>.insert 23
+          [.scal (.range 0 4294967295 1), kScal, kScal, kScal, kScal, .scal (.range 0 1 1)])
+        |>.insert 26 [.scal (.range 0 4294967295 1), kScal, kScal, kScal])
+        |>.insert 33 [kScal, .scal (.range 0 4294967295 1), kScal])
+        |>.insert 34 [kScal, .scal (.range 0 4294967295 1), kScal])
+        |>.insert 41 [kScal, .scal (.range 0 4294967295 1), kScal])
   | "kissat_propagate_beyond_conflicts" =>
       ((((((((((Trie.empty
         |>.insert 0 [kScal, kScal, kDataPtr, kScal, kScal, kScal, kScal])
@@ -90,14 +90,14 @@ public section
             kScal])
         |>.insert 5 [kDataPtr, kScal])
         |>.insert 8 [kDataPtr, kScal, kScal, kScal, kScal])
-        |>.insert 11 [kDataPtr, kScal, kScal, kScal])
-        |>.insert 13 [kDataPtr, .scal (.range 0 2 2), kScal, kScal])
-        |>.insert 16 [.scal (.range 0 2 2)])
-        |>.insert 19
+        |>.insert 12 [kDataPtr, kScal, kScal, kScal])
+        |>.insert 14 [kDataPtr, .scal (.range 0 2 2), kScal, kScal])
+        |>.insert 17 [.scal (.range 0 2 2)])
+        |>.insert 20
           [kScal, kScal, kScal, kScal, .scal (.range 0 4294967295 1), kScal, kScal, kScal,
             kScal, kScal])
-        |>.insert 21 [.scal (.range 0 4294967295 1), kScal, kScal, kScal, kScal, kScal])
-        |>.insert 24 [.scal (.range 0 4294967295 1), kScal, kScal, kScal])
+        |>.insert 22 [.scal (.range 0 4294967295 1), kScal, kScal, kScal, kScal, kScal])
+        |>.insert 25 [.scal (.range 0 4294967295 1), kScal, kScal, kScal])
   | "kissat_sort_reducibles" =>
       (((Trie.empty
         |>.insert 4 [kScal, kDataPtr, kDataPtr, kScal])

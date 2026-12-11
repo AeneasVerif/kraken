@@ -27,10 +27,10 @@ namespace LeanQbe.T.Examples.Cec.ElabAigNative
 
 open LeanQbe.T
 
-@[expose] public section
+public section
 
 /-- Read 32-bit unsigned little-endian word `idx` at `buf + 4 * idx`. -/
-def elabAigRd32Fn : Fn := tqbe $elab_aig_rd32(%buf:l, %idx:l) -> l {
+@[expose] def elabAigRd32Fn : Fn := tqbe $elab_aig_rd32(%buf:l, %idx:l) -> l {
   %off:l = shl %idx, 2
   %p:l = add %buf, %off
   %w:w = load %p
@@ -39,7 +39,7 @@ def elabAigRd32Fn : Fn := tqbe $elab_aig_rd32(%buf:l, %idx:l) -> l {
 }
 
 /-- Check strashed/constant-folded AIG conjunction `outLit = la ∧ lb`. -/
-def elabAigCheckAndFn : Fn :=
+@[expose] def elabAigCheckAndFn : Fn :=
   tqbe $elab_aig_check_and(%buf:l, %baseLits:l, %nAnd:l, %outLit:l, %la:l, %lb:l) -> l {
     %la0:b = ceql %la, 0
     jnz %la0, {
@@ -123,7 +123,8 @@ def elabAigCheckAndFn : Fn :=
   }
 
 /-- Section 1: check every AIG AND gate `k < nAnd` satisfies `a < lhs ∧ b < lhs`. -/
-def elabAigCheckAndsFn : Fn := tqbe $elab_aig_check_ands(%buf:l, %baseLits:l, %nAnd:l) -> l {
+@[expose] def elabAigCheckAndsFn : Fn :=
+  tqbe $elab_aig_check_ands(%buf:l, %baseLits:l, %nAnd:l) -> l {
   loop @lp(%k:l = 0) {
     %done:b = cugel %k, %nAnd
     jnz %done, { ret 1 }, {
@@ -146,7 +147,7 @@ def elabAigCheckAndsFn : Fn := tqbe $elab_aig_check_ands(%buf:l, %baseLits:l, %n
 }
 
 /-- Section 2: check every `netToLit[id] < maxLit` for `id < numNets`. -/
-def elabAigCheckNetsFn : Fn :=
+@[expose] def elabAigCheckNetsFn : Fn :=
   tqbe $elab_aig_check_nets(%buf:l, %oN:l, %numNets:l, %maxLit:l) -> l {
     loop @lp(%id:l = 0) {
       %done:b = cugel %id, %numNets
@@ -163,7 +164,7 @@ def elabAigCheckNetsFn : Fn :=
   }
 
 /-- Section 3: check every PI `i < nPi` satisfies `pid < numNets ∧ netToLit[pid] = 2*(i+1)`. -/
-def elabAigCheckPisFn : Fn :=
+@[expose] def elabAigCheckPisFn : Fn :=
   tqbe $elab_aig_check_pis(%buf:l, %oN:l, %oP:l, %numNets:l, %nPi:l) -> l {
     loop @lp(%i:l = 0) {
       %done:b = cugel %i, %nPi
@@ -184,7 +185,7 @@ def elabAigCheckPisFn : Fn :=
   }
 
 /-- Section 4: check every flop `j < nFlop` binds `qId`, `nextId`, and `nextLit`. -/
-def elabAigCheckFlopsFn : Fn :=
+@[expose] def elabAigCheckFlopsFn : Fn :=
   tqbe $elab_aig_check_flops(%buf:l, %oN:l, %oF:l, %numNets:l, %nPi:l, %nFlop:l) -> l {
     loop @lp(%j:l = 0) {
       %done:b = cugel %j, %nFlop
@@ -222,7 +223,7 @@ def elabAigCheckFlopsFn : Fn :=
   }
 
 /-- Section 5: check every PO `k < nPo` binds `poId < numNets ∧ netToLit[poId] = poLit`. -/
-def elabAigCheckPosFn : Fn :=
+@[expose] def elabAigCheckPosFn : Fn :=
   tqbe $elab_aig_check_pos(%buf:l, %oN:l, %oO:l, %numNets:l, %nPo:l) -> l {
     loop @lp(%k:l = 0) {
       %done:b = cugel %k, %nPo
@@ -248,7 +249,7 @@ def elabAigCheckPosFn : Fn :=
 
 /-- Section 6: check every primitive op `k < nOp` (`CONST`, `COPY/NOT`, `AND`, `OR`).
 Computes `oN = 8 + 2 * nAnd` locally to stay within `6` register arguments. -/
-def elabAigCheckOpsFn : Fn :=
+@[expose] def elabAigCheckOpsFn : Fn :=
   tqbe $elab_aig_check_ops(%buf:l, %baseLits:l, %nAnd:l, %oOp:l, %numNets:l, %nOp:l) -> l {
     %nAnd2:l = shl %nAnd, 1
     %oN:l = add %nAnd2, 8
@@ -337,7 +338,7 @@ def elabAigCheckOpsFn : Fn :=
 
 /-- Top-level `ELAG` v1 wire validator (`elab_aig_check_bytes(buf, len) -> l`).
 Returns `1` iff `buf[0..len)` is a valid `ELAG` v1 buffer satisfying `Spec.checkElabAigWire`. -/
-def elabAigCheckBytesFn : Fn := tqbe $elab_aig_check_bytes(%buf:l, %len:l) -> l {
+@[expose] def elabAigCheckBytesFn : Fn := tqbe $elab_aig_check_bytes(%buf:l, %len:l) -> l {
   %tooSmall:b = cultl %len, 32
   jnz %tooSmall, { ret 0 }, {
     %magic:l = call $elab_aig_rd32(%buf, 0:l)
@@ -402,7 +403,7 @@ def elabAigCheckBytesFn : Fn := tqbe $elab_aig_check_bytes(%buf:l, %len:l) -> l 
 }
 
 /-- Constant-folding / identity fallback for `cec2_check_and`. -/
-def cec2CheckAndFoldFn : Fn := tqbe $cec2_check_and_fold(%outLit:l, %la:l, %lb:l) -> l {
+@[expose] def cec2CheckAndFoldFn : Fn := tqbe $cec2_check_and_fold(%outLit:l, %la:l, %lb:l) -> l {
   %la0:b = ceql %la, 0
   jnz %la0, {
     %o0:b = ceql %outLit, 0
@@ -450,7 +451,7 @@ def cec2CheckAndFoldFn : Fn := tqbe $cec2_check_and_fold(%outLit:l, %la:l, %lb:l
 /-- Verify `outLit = la ∧ lb` inside a `CEC2` AIG stored at word offset `5` (`offCec2Gates`) of
 `origBuf`: checks direct gate lookup FIRST (handling unfolded `piConsts` gates), then constant
 folding and identities (`MiterLinkSpec.checkCec2AndEqWords`). -/
-def cec2CheckAndFn : Fn := tqbe $cec2_check_and(
+@[expose] def cec2CheckAndFn : Fn := tqbe $cec2_check_and(
     %origBuf:l, %origBase:l, %origNGates:l, %outLit:l, %la:l, %lb:l) -> l {
   %ltBase:b = cultl %outLit, %origBase
   jnz %ltBase, {
@@ -511,7 +512,7 @@ def cec2CheckAndFn : Fn := tqbe $cec2_check_and(
 
 /-- Remap an `ELAG` literal `lit` through `EMAP` v1 buffer `mapBuf` (`piMap`, `flopMap`,
 `gateMap`), returning `0xFFFFFFFF` (`4294967295`) if out of range or dead. -/
-def emapRemapLitFn : Fn := tqbe $emap_remap_lit(
+@[expose] def emapRemapLitFn : Fn := tqbe $emap_remap_lit(
     %mapBuf:l, %nPi:l, %nFlop:l, %oGate:l, %nAnd:l, %lit:l) -> l {
   %isConst:b = cultl %lit, 2
   jnz %isConst, { ret %lit }, {
@@ -560,7 +561,7 @@ def emapRemapLitFn : Fn := tqbe $emap_remap_lit(
 }
 
 /-- Check `piMap` entries in `mapBuf[6 .. 6 + nPi)`: each is `< maxOrigLit` or `0xFFFFFFFF`. -/
-def emapCheckPisFn : Fn := tqbe $emap_check_pis(%mapBuf:l, %nPi:l, %maxOrigLit:l) -> l {
+@[expose] def emapCheckPisFn : Fn := tqbe $emap_check_pis(%mapBuf:l, %nPi:l, %maxOrigLit:l) -> l {
   loop @lp(%i:l = 0) {
     %done:b = cugel %i, %nPi
     jnz %done, { ret 1 }, {
@@ -582,7 +583,7 @@ def emapCheckPisFn : Fn := tqbe $emap_check_pis(%mapBuf:l, %nPi:l, %maxOrigLit:l
 }
 
 /-- Check every active `ELAG` AND gate `k < nAnd` maps soundly into `origBuf` (`CEC2`). -/
-def emapCheckGatesFn : Fn := tqbe $emap_check_gates(
+@[expose] def emapCheckGatesFn : Fn := tqbe $emap_check_gates(
     %elabBuf:l, %origBuf:l, %mapBuf:l, %origBase:l, %origNGates:l, %maxOrigLit:l) -> l {
   %nPi:l = call $elab_aig_rd32(%mapBuf, 2:l)
   %nFlop:l = call $elab_aig_rd32(%mapBuf, 3:l)
@@ -629,7 +630,7 @@ def emapCheckGatesFn : Fn := tqbe $emap_check_gates(
 }
 
 /-- Check every connected PO `j < nConnPo`: `remap(w.poLits[poMap[j]]) == orig.outs[j].2`. -/
-def emapCheckPosFn : Fn := tqbe $emap_check_pos(
+@[expose] def emapCheckPosFn : Fn := tqbe $emap_check_pos(
     %elabBuf:l, %origBuf:l, %mapBuf:l, %offElabPo:l, %offOrigOuts:l, %maxOrigLit:l) -> l {
   %nPi:l = call $elab_aig_rd32(%mapBuf, 2:l)
   %nFlop:l = call $elab_aig_rd32(%mapBuf, 3:l)
@@ -666,7 +667,7 @@ def emapCheckPosFn : Fn := tqbe $emap_check_pos(
 
 /-- Check every flop next-state `u < nFlop`: `remap(w.flopNextLits[u]) == orig.outs[nConnPo+u].2`.
 -/
-def emapCheckNextsFn : Fn := tqbe $emap_check_nexts(
+@[expose] def emapCheckNextsFn : Fn := tqbe $emap_check_nexts(
     %elabBuf:l, %origBuf:l, %mapBuf:l, %offElabFlop:l, %offOrigLatchOuts:l, %maxOrigLit:l) -> l {
   %nPi:l = call $elab_aig_rd32(%mapBuf, 2:l)
   %nFlop:l = call $elab_aig_rd32(%mapBuf, 3:l)
@@ -701,7 +702,7 @@ def emapCheckNextsFn : Fn := tqbe $emap_check_nexts(
 
 /-- Top-level `ELAG → CEC2` miter-linkage validator (`elab_to_miter_check`).
 Returns `1` iff `(elabBuf, origBuf, mapBuf)` satisfy `MiterLinkSpec.checkElabToMiterWire`. -/
-def elabToMiterCheckFn : Fn := tqbe $elab_to_miter_check(
+@[expose] def elabToMiterCheckFn : Fn := tqbe $elab_to_miter_check(
     %elabBuf:l, %elabLen:l, %origBuf:l, %origLen:l, %mapBuf:l, %mapLen:l) -> l {
   %eSmall:b = cultl %elabLen, 32
   jnz %eSmall, { ret 0 }, {
@@ -846,16 +847,16 @@ def elabToMiterCheckFn : Fn := tqbe $elab_to_miter_check(
 }
 
 /-- Base `9`-function `ELAG` v1 list (`elab_aig_check_bytes`). -/
-def elabAigBaseFns : List Fn :=
+@[expose] def elabAigBaseFns : List Fn :=
   [ elabAigRd32Fn, elabAigCheckAndFn, elabAigCheckAndsFn, elabAigCheckNetsFn
   , elabAigCheckPisFn, elabAigCheckFlopsFn, elabAigCheckPosFn, elabAigCheckOpsFn
   , elabAigCheckBytesFn ]
 
 /-- Complete `17`-function QBE-IR module for `ELAG` v1 + `EMAP` v1 (`0` externs, `0` exits). -/
-def elabAigMod : Module :=
+@[expose] def elabAigMod : Module :=
   ⟨elabAigBaseFns ++
     [ cec2CheckAndFoldFn, cec2CheckAndFn, emapRemapLitFn, emapCheckPisFn, emapCheckGatesFn
-    , emapCheckPosFn, emapCheckNextsFn, elabToMiterCheckFn ], [], []⟩
+    , emapCheckPosFn, emapCheckNextsFn, elabToMiterCheckFn ], [], [], []⟩
 
 end
 

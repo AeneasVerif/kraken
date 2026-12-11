@@ -119,8 +119,7 @@ private theorem sched_load_viv_cmp {Γ : Env} {Q : Post []} {X : XPost}
        .let_ { sig := [i32, i32], code := .and i32, args := (.var ld, .imm 1048576, ()) } fun p =>
        .let_ { sig := [i32, i32], code := .cmp op i32 .bool rfl,
                args := (.var p.1, .imm 0, ()) } fun p => .jnz (.var p.1) e₁ e₂) m := by
-  rw [wp_let_zext_eq]; refine ⟨by decide, ?_⟩
-  rw [wp_let_mul_eq, wp_let_add_eq]; dsimp only
+  rw [wp_let_zext_eq, wp_let_mul_eq, wp_let_add_eq]; dsimp only
   have hmul : cr.setWidth 64 * 4 = BitVec.ofNat 64 (4 * cr.toNat) := by
     rw [bv_OfNat_eq, ← bv64_mul4_eq, bv32_zext64_toNat]
   refine wp_load_array (i := cr.toNat) (by decide) (congrArg (base + ·) hmul) hi hm ?_

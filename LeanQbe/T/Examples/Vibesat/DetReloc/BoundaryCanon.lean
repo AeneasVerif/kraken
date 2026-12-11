@@ -898,9 +898,10 @@ private theorem vibesat_solve_bytes_wasm_eq_of_iw_eq {wm : WModule} {topoMod : M
       rw [hpad0, show (0 : BitVec 64) + 3456 = 3456 from rfl]; exact hka_lt
     have h2 := h2.2 (by simp only [Arg.val, liftCmp, lift2, CmpOp.evalBits]; exact hlt_a)
     refine wp_jnz_false hlt_a ?_; unfold_h2
-    simp only [LeanQbe.T.wp, LeanQbe.T.Op.wp, LeanQbe.T.OpCode.wp, LeanQbe.T.vals_cons,
-      LeanQbe.T.vals_nil, LeanQbe.T.Arg.val_var, LeanQbe.T.Arg.val_imm, LeanQbe.T.Ty.hasFloat,
-      Bool.false_eq_true, ite_false, LeanQbe.T.lift2, hpad0,
+    dsimp only [LeanQbe.T.wp, LeanQbe.T.Op.wp, LeanQbe.T.OpCode.wp, LeanQbe.T.Ty.hasFloat,
+      LeanQbe.T.lift2] at h2
+    simp only [LeanQbe.T.vals_cons, LeanQbe.T.vals_nil, LeanQbe.T.Arg.val_var,
+      LeanQbe.T.Arg.val_imm, hpad0,
       show workPtr + (0 : BitVec 64) = workPtr from BitVec.add_zero workPtr,
       show BitVec.ofNat 64 ka - (0 : BitVec 64) = BitVec.ofNat 64 ka from BitVec.sub_zero _] at h2
     c0_hstraight

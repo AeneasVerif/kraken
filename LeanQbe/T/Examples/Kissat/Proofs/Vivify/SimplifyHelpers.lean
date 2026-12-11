@@ -934,6 +934,7 @@ public theorem viv_arrLensOk_set_arena {h : FullHdr} {as : List ArrayFieldTag} {
   CoreWitnessInv F0 F_cur h' vs' → ArenaVarsNodup h'.arena_len.toNat vs'.arena →
   h'.cur_level = 0#64 → h'.dense_mode = 0#64 →
   h'.cur_vars = h0.cur_vars → h'.arena_len = h0.arena_len →
+  h'.first_reducible = h0.first_reducible →
   h'.probing = h0.probing → h'.fuel = h0.fuel →
   h'.tmp_len = h0.tmp_len → h'.min_clr_len = h0.min_clr_len →
   h'.extend_len = h0.extend_len →
@@ -1114,6 +1115,7 @@ public theorem viv_assign_unit_call_wp {Γ : Env}
       h'.dense_mode = h.dense_mode →
       h'.cur_vars = h.cur_vars →
       h'.arena_len = h.arena_len →
+      h'.first_reducible = h.first_reducible →
       h'.probing = h.probing →
       h'.fuel = h.fuel →
       h'.tmp_len = h.tmp_len →
@@ -1172,7 +1174,7 @@ public theorem viv_assign_unit_call_wp {Γ : Env}
     intro hbin; rw [hwv_eq, hws_eq]; exact hbin
   have hgu_eq : vs_au.glue_used = vs.glue_used := hpost.unowned_eq .glue_used (by decide)
   have hm_m := viv_merge hsub has_nd (by decide) hcfg hpost.unowned_eq hm'
-  exact hK ok h' vs_au m' hcfg hb' hlen' hcw' hpost.cur_level_zero rfl rfl rfl rfl rfl
+  exact hK ok h' vs_au m' hcfg hb' hlen' hcw' hpost.cur_level_zero rfl rfl rfl rfl rfl rfl
     rfl rfl rfl rfl hdw' hbin' har_eq hgu_eq
     (fun a ha => hpost.unowned_eq a (fun hm => ha (hsub hm)))
     (hpost.on_false_lt hlit_lt) hm_m
@@ -1200,6 +1202,7 @@ public theorem viv_add_bin_call_wp {Γ : Env}
       h'.dense_mode = 0#64 →
       h'.cur_vars = h.cur_vars →
       h'.arena_len = h.arena_len →
+      h'.first_reducible = h.first_reducible →
       h'.probing = h.probing →
       h'.fuel = h.fuel →
       h'.tmp_len = h.tmp_len →
@@ -1274,7 +1277,7 @@ public theorem viv_add_bin_call_wp {Γ : Env}
       BinOnlyWatchesInv F_cur h'.cur_vars.toNat h'.wlen.toNat vs_ab.watch_vec vs_ab.watch_stk :=
     fun hbin => viv_binOnlyWatchesInv_of_bin_extend hbin rfl hok'.layout hpost.watch_ext
   have hm_m := viv_merge hsub has_nd (by decide) hcfg hpost.unowned_eq hm'
-  exact hK r h' vs_ab m' hcfg hb' hlen' hok'.trail_ok hok'.cur_level_zero hdm rfl rfl rfl rfl
+  exact hK r h' vs_ab m' hcfg hb' hlen' hok'.trail_ok hok'.cur_level_zero hdm rfl rfl rfl rfl rfl
     rfl rfl rfl hdw' hbin' hpairs_eq har_eq hmw'
     (fun a ha => hpost.unowned_eq a (fun hm => ha (hsub hm)))
     hpost.glue_used_23_eq hpost.ret hpost.on_20 hpost.on_2 hm_m

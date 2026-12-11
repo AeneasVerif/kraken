@@ -15,7 +15,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Arm64.Native
 
-open Std Std.ExtHashMap Kraken
+open Std Std.ExtHashMap
+open Kraken (Labels)
 open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2
 open LeanQbe.T.Arm64.AsmV2.NativeBridge LeanQbe.T.Native
 
@@ -384,7 +385,7 @@ public theorem ctLowEq_writeStackSlot
     callerStackPres_of_inFrame_store d₁.dmem d₂.dmem v₁.toInt v₂.toInt hspEq hdepth hoff⟩
   cases w with
   | W64 => exact ⟨rfl, v₁, v₂, rfl, rfl, by simpa using hv64 rfl⟩
-  | W32 | W16 | W8 | W128 => cases hw
+  | W32 | W16 | W8 => cases hw
 
 public theorem store_scrPtr_preserves
     (hspEq : sp₀ = spTop + BitVec.ofInt 64 depthOff)
@@ -588,8 +589,8 @@ public theorem checkStoreAt_sound
     (htr₁ : arm64EffectsTrace tr₁ st₁' (d₁.store addr (w := w) v₁ ret₁))
     (htr₂ : arm64EffectsTrace tr₂ st₂' (d₂.store addr (w := w) v₂ ret₂)) :
     ∃ (tr₁' tr₂' : LeakTrace) (d₁' d₂' : MachineData),
-      tr₁ = .write addr.toNat w.bytes :: tr₁' ∧
-      tr₂ = .write addr.toNat w.bytes :: tr₂' ∧
+      tr₁ = accessEvents true addr (BitVec.ofNat 64 w.bytes) ++ tr₁' ∧
+      tr₂ = accessEvents true addr (BitVec.ofNat 64 w.bytes) ++ tr₂' ∧
       CtLowEq sp₀ (scrBufs.map Prod.fst) curRa env' d₁' d₂' ∧
       (∀ q ∈ env'.slots, CtEnv.slotInFrame frameBound q.1 = true) ∧
       CallerStackPres spTop depthOff d₁.dmem d₂.dmem d₁'.dmem d₂'.dmem ∧
@@ -638,10 +639,11 @@ public theorem checkStoreAt_sound
     (scrBufs : List (BitVec 64 × List UInt8)) (curRa : Int64) (frameBound : Nat)
     (env : CtEnv) (d₁ d₂ : MachineData) (p : Std.Rco Int64)
     (st₁' st₂' : MachineState) : InstrStepResult → Prop :=
-  StepPostGen (topHi := 0) MachineState.pc MachineState.data MachineData.dmem CtEnv.slots
-    CtEnv.slotInFrame CtLowEq Labels.label
+  StepPostGen (topHi := 0) Kraken.MachineState.pc Kraken.MachineState.data MachineData.dmem
+    CtEnv.slots
+    CtEnv.slotInFrame CtLowEq Labels.label!
     (fun callee spOff envBefore =>
-      envBefore = env ∧ st₁'.pc = Labels.label callee ∧ st₂'.pc = Labels.label callee ∧
+      envBefore = env ∧ st₁'.pc = Labels.label! callee ∧ st₂'.pc = Labels.label! callee ∧
       st₁'.data.regs.SP.toBitVec = sp₀ + spOff.toBitVec ∧
       st₂'.data.regs.SP.toBitVec = sp₀ + spOff.toBitVec ∧
       (st₁'.data.regs.getXReg .X30).toBitVec = p.upper.toBitVec ∧

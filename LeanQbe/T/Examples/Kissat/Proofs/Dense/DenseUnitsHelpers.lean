@@ -341,7 +341,8 @@ public theorem dfu_dec_clause_count_pres {F0 : CNF Nat} {F_cur : List (List Nat)
       (hL.set_num_redundant x).cur_level = hL.cur_level := fun x =>
     ⟨⟨hfrL.hdr.trans (by simp [FullHdr.set_num_redundant]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl,
         rfl, rfl⟩),
-      hfrL.arena_len, hfrL.wlen, hfrL.fuel, hfrL.dense_mode, hfrL.arena_refs⟩,
+      hfrL.arena_len, hfrL.first_reducible, hfrL.wlen, hfrL.fuel, hfrL.dense_mode,
+      hfrL.arena_refs⟩,
       { hbL with }, { hwL with cur_level_le := hwL.cur_level_le }, rfl, rfl, rfl⟩
   have hirr : ∀ x, DenseFlushFrame h (hL.set_num_irred x) vs vsL ∧
       DenseHdrBounds (hL.set_num_irred x) ∧
@@ -351,7 +352,8 @@ public theorem dfu_dec_clause_count_pres {F0 : CNF Nat} {F_cur : List (List Nat)
       (hL.set_num_irred x).cur_level = hL.cur_level := fun x =>
     ⟨⟨hfrL.hdr.trans (by simp [FullHdr.set_num_irred]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl,
         rfl, rfl⟩),
-      hfrL.arena_len, hfrL.wlen, hfrL.fuel, hfrL.dense_mode, hfrL.arena_refs⟩,
+      hfrL.arena_len, hfrL.first_reducible, hfrL.wlen, hfrL.fuel, hfrL.dense_mode,
+      hfrL.arena_refs⟩,
       { hbL with }, { hwL with cur_level_le := hwL.cur_level_le }, rfl, rfl, rfl⟩
   have ⟨hfrD, hbD, hwD, halD, hteD, hclD⟩ :
       DenseFlushFrame h hD vs vsL ∧ DenseHdrBounds hD ∧
@@ -396,7 +398,7 @@ public theorem dfu_mark_garb_step {F0 : CNF Nat} {F_cur : List (List Nat)}
     Goal m1 := by
   have har_len : vsL.arena.length = hL.arena_cap.toNat := hlenL .arena (by decide)
   have halen : hL.arena_len.toNat ≤ vsL.arena.length := by have := hbL.arena_len_le; omega
-  obtain ⟨hrefs, hw1, hnd1, _⟩ :=
+  obtain ⟨hrefs, hw1, hnd1, _, _⟩ :=
     coreWitnessInv_markGarb_level0 (vs := { vsL with watch_stk := wstk0 })
       halen hwL hl0L hcr_mem ag' hL.num_irred
   have hhdr : arenaHdr vsL.arena cr.toNat = vsL.arena[cr.toNat]'hcr_ar := by
@@ -407,8 +409,8 @@ public theorem dfu_mark_garb_step {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hw1' : CoreWitnessInv F0 F_cur h1 { vs1 with watch_stk := wstk0 } :=
     { hw1 with cur_level_le := hw1.cur_level_le }
   have hfr1 : DenseFlushFrame h h1 vs vs1 :=
-    ⟨{ hfrL.hdr with cfg := hfrL.hdr.cfg }, hfrL.arena_len, hfrL.wlen, hfrL.fuel,
-      hfrL.dense_mode, hrefs.trans hfrL.arena_refs⟩
+    ⟨{ hfrL.hdr with cfg := hfrL.hdr.cfg }, hfrL.arena_len, hfrL.first_reducible, hfrL.wlen,
+      hfrL.fuel, hfrL.dense_mode, hrefs.trans hfrL.arena_refs⟩
   have hlen1 : ArrLensOk h1 denseUnitArrs vs1 := fun a ha => by
     cases a with
     | arena =>
@@ -679,8 +681,8 @@ public theorem dfu_mark_elim_wp (Γ : Env) (Q : Post [.bool]) (X : XPost) (hp : 
                     hrest_eq, hflS_len, hlenS, hwS, hmS⟩
       · ftactic =>
           have hfrS : DenseFlushFrame h hD vs vsS :=
-            ⟨hfrD.hdr, hfrD.arena_len, hfrD.wlen, hfrD.fuel, hfrD.dense_mode,
-              by rw [har_eq]; exact hfrD.arena_refs⟩
+            ⟨hfrD.hdr, hfrD.arena_len, hfrD.first_reducible, hfrD.wlen, hfrD.fuel,
+              hfrD.dense_mode, by rw [har_eq]; exact hfrD.arena_refs⟩
           rw [hfl_ptr] at hmS
           exact hDone vsS ml htr_eq hwv_eq hws_eq har_eq hfrS hlenS hwS
             (by rw [har_eq]; exact hndD) hmS

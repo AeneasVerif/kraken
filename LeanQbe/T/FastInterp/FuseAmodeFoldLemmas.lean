@@ -104,13 +104,13 @@ public theorem memStore_and_mask (mem : Mem 64) (addr x m : UInt64) (bytes : Nat
     exact_mod_cast hnat
 
 /-- Evaluate symbolic address expression `e` against abstract frame `f`. -/
-def evalAddrExpr (f : List UInt64) : AddrExpr → UInt64
+private def evalAddrExpr (f : List UInt64) : AddrExpr → UInt64
   | .scaled i sh d => (AVM.frameGet f i <<< sh.toUInt64) + d
   | .disp b off => AVM.frameGet f b + off
   | .baseIdx b i sh off => AVM.frameGet f b + (AVM.frameGet f i <<< sh.toUInt64) + off
 
 /-- Validity invariant: every symbolic binding `env[r] = some e` accurately predicts `f[r]`. -/
-def EnvValid (ns : Nat) (env : Array (Option AddrExpr)) (f : List UInt64) : Prop :=
+private def EnvValid (ns : Nat) (env : Array (Option AddrExpr)) (f : List UInt64) : Prop :=
   env.size = ns ∧ f.length = ns ∧
   ∀ (s : Slot) (e : AddrExpr), s.toNat < ns → env.getD s.toNat none = some e →
     e.valid ns = true ∧ AVM.frameGet f s = evalAddrExpr f e
@@ -151,15 +151,20 @@ private theorem foldInstrWithEnv_dstep {P P' : Prog} {ns : Nat}
           · cases hfold; dsimp only [Instr.sem, AVM.dstep]; rw [handleDisp p b off hg]
           · cases hfold
         | baseIdx b i sh off =>
+          first
+          | unfold foldInstrWithEnv.match_1 at hfold
+          | unfold foldInstrWithEnv.match_4 at hfold
+          | unfold foldInstrWithEnv.match_6 at hfold
+          unfold amodeNewDef?._sparseCasesOn_3 foldInstrWithEnv._sparseCasesOn_1 at hfold
+          dsimp only at hfold
           split at hfold
-          · next _ b' i' off' heq =>
-            cases heq
+          · next hsh =>
+            subst hsh
             split at hfold
             · cases hfold; dsimp only [Instr.sem, AVM.dstep]
               rw [handleBaseIdx p b i _ off hg]
               rfl
             · cases hfold
-          · next _ _ _ heq => cases heq
           · cases hfold
     · cases hfold
   case ld8d d p off0 m | ld4d d p off0 m | ld1d d p off0 m
@@ -177,16 +182,21 @@ private theorem foldInstrWithEnv_dstep {P P' : Prog} {ns : Nat}
             rw [handleDisp p b off hg, UInt64.add_assoc]
           · cases hfold
         | baseIdx b i sh off =>
+          first
+          | unfold foldInstrWithEnv.match_1 at hfold
+          | unfold foldInstrWithEnv.match_4 at hfold
+          | unfold foldInstrWithEnv.match_6 at hfold
+          unfold amodeNewDef?._sparseCasesOn_3 foldInstrWithEnv._sparseCasesOn_1 at hfold
+          dsimp only at hfold
           split at hfold
-          · next _ b' i' off' heq =>
-            cases heq
+          · next hsh =>
+            subst hsh
             split at hfold
             · cases hfold; dsimp only [Instr.sem, AVM.dstep]
               rw [handleBaseIdx p b i _ off hg]
               rw [UInt64.add_assoc _ off off0]
               rfl
             · cases hfold
-          · next _ _ _ heq => cases heq
           · cases hfold
     · cases hfold
 
@@ -255,12 +265,13 @@ private theorem descr_nonBarrier_frame_pres {P : Prog} {s s₁ : AVM.State} {ins
       AVM.frameGet s₁.frame u = AVM.frameGet s.frame u := by
   simp only [ins_def_descr]
   have hnotCtrl : match ins.sem with
-      | .br .. | .brc .. | .brcI .. | .brv .. | .incbr .. | .call .. | .ret _ | .trap => False
+      | .br .. | .brc .. | .brcI .. | .brv .. | .incbr ..
+      | .call .. | .callTable .. | .ret _ | .trap => False
       | _ => True := by
     cases ins <;> first | exact Bool.noConfusion hnb | trivial
   generalize hsem : ins.sem = d at hd hnotCtrl ⊢
   cases d <;> try (exact False.elim hnotCtrl)
-  case const _ _ | un _ _ _ | bin _ _ _ _ | binI _ _ _ _ | tern _ _ _ _ _ =>
+  case const _ _ | stackAddr _ _ | un _ _ _ | bin _ _ _ _ | binI _ _ _ _ | tern _ _ _ _ _ =>
     dsimp only [AVM.dstep] at hd; cases hd
     dsimp only [descrDef]; exact frame_pres_set1
   case bin2 _ _ _ _ _ | tern2 _ _ _ _ _ _ =>
@@ -633,13 +644,13 @@ private theorem amodeStepEnv_valid {P : Prog} {ns : Nat}
       · exact hkill
 
 /-- Low-byte mask associated with `TruncExpr.width` (`1 ↦ 0xff`, `4 ↦ 0xffffffff`). -/
-def truncWidthMask : UInt8 → UInt64
+private def truncWidthMask : UInt8 → UInt64
   | 1 => 0xff
   | _ => 0xffffffff
 
 /-- Validity invariant for `tenv`: every binding `tenv[r] = some e` accurately predicts
 `f[r] = f[e.src] &&& truncWidthMask e.width`. -/
-def TruncEnvValid (ns : Nat) (tenv : Array (Option TruncExpr)) (f : List UInt64) : Prop :=
+private def TruncEnvValid (ns : Nat) (tenv : Array (Option TruncExpr)) (f : List UInt64) : Prop :=
   tenv.size = ns ∧ f.length = ns ∧
   ∀ (s : Slot) (e : TruncExpr), s.toNat < ns → tenv.getD s.toNat none = some e →
     e.valid ns = true ∧ AVM.frameGet f s = (AVM.frameGet f e.src &&& truncWidthMask e.width)
@@ -805,7 +816,7 @@ private theorem sext64_56_and_ff (imm : UInt64) :
       _ = (imm.toNat % 256) * 2 ^ 56 % 2 ^ 64 := by rw [Nat.add_mul_mod_self_left]
   unfold sext64; dsimp only; rw [hshl]
 
-public theorem evalJs8CmpKind?_sound {o : CmpCode} {imm : UInt64} {isSgt inv : Bool}
+private theorem evalJs8CmpKind?_sound {o : CmpCode} {imm : UInt64} {isSgt inv : Bool}
     (hk : evalJs8CmpKind? o imm = some (isSgt, inv)) (x : UInt64) :
     evalCmpBool o 56 x imm = ((if isSgt then isSgt8 x else isSlt8 x) != inv) := by
   have hs0 : (sext64 56 0).toInt = 0 := by decide
@@ -881,20 +892,26 @@ private theorem amodeZeroBr?_cases {ins : Instr} {c : Slot} {pos : Bool} {tgt : 
     (ins = .jnz c tgt ∧ pos = true) ∨
     (ins = .jneI c 0 tgt ∧ pos = true) ∨
     (ins = .jeqI c 0 tgt ∧ pos = false) := by
-  unfold amodeZeroBr? at h
-  split at h
-  · cases h; exact Or.inl ⟨rfl, rfl⟩
-  · cases h; exact Or.inr (Or.inl ⟨rfl, rfl⟩)
-  · cases h; exact Or.inr (Or.inr ⟨rfl, rfl⟩)
-  · cases h
+  cases ins <;> dsimp only [amodeZeroBr?] at h <;> try cases h
+  case jnz => exact Or.inl ⟨rfl, rfl⟩
+  case jneI c' imm tgt' =>
+    unfold amodeZeroBr?.match_1 amodeZeroBr?._sparseCasesOn_1 at h; dsimp only at h
+    by_cases h0 : imm = 0
+    · subst h0; simp only [↓reduceDIte] at h; cases h; exact Or.inr (Or.inl ⟨rfl, rfl⟩)
+    · simp only [h0, ↓reduceDIte] at h; cases h
+  case jeqI c' imm tgt' =>
+    unfold amodeZeroBr?.match_1 amodeZeroBr?._sparseCasesOn_1 at h; dsimp only at h
+    by_cases h0 : imm = 0
+    · subst h0; simp only [↓reduceDIte] at h; cases h; exact Or.inr (Or.inr ⟨rfl, rfl⟩)
+    · simp only [h0, ↓reduceDIte] at h; cases h
 
 /-- Evaluate a symbolic `Cmp8Expr` binding to `0` or `1` in `f`. -/
-def evalCmp8Val (f : List UInt64) (e : Cmp8Expr) : UInt64 :=
+private def evalCmp8Val (f : List UInt64) (e : Cmp8Expr) : UInt64 :=
   if ((if e.isSgt then isSgt8 (AVM.frameGet f e.src) else isSlt8 (AVM.frameGet f e.src)) != e.inv)
   then 1 else 0
 
 /-- Validity invariant for `cenv`: every binding `cenv[r] = some e` predicts `f[r]`. -/
-def Cmp8EnvValid (ns : Nat) (cenv : Array (Option Cmp8Expr)) (f : List UInt64) : Prop :=
+private def Cmp8EnvValid (ns : Nat) (cenv : Array (Option Cmp8Expr)) (f : List UInt64) : Prop :=
   cenv.size = ns ∧ f.length = ns ∧
   ∀ (s : Slot) (e : Cmp8Expr), s.toNat < ns → cenv.getD s.toNat none = some e →
     e.valid ns = true ∧ AVM.frameGet f s = evalCmp8Val f e
@@ -944,7 +961,7 @@ private theorem foldBrCmp8WithEnv_dstep {P P' : Prog} {ns : Nat}
         by_cases hb2 : isSgt8 (AVM.frameGet s.frame src) = true <;>
         (rcases amodeZeroBr?_cases hbr with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
           (cases isSgt <;> cases inv <;> try cases hpos) <;>
-          simp [Instr.sem, AVM.dstep, hceq, hb1, hb2])
+          (dsimp only [Instr.sem, AVM.dstep]; simp [hceq, hb1, hb2]))
       · cases hfold
 
 private theorem killCmp8Defs_valid {P : Prog} {ns : Nat}
@@ -989,20 +1006,21 @@ private theorem cmp8NewDef?_eval {P : Prog} {ns : Nat}
   have hne : e.src.toNat ≠ d.toNat := fun h => hnoSelf (UInt16.toNat.inj h)
   cases ins <;> dsimp only [cmp8NewDef?] at hnd <;> try cases hnd
   case cmpI o d0 a imm sh =>
-    split at hnd <;> try cases hnd
-    next o' d' a' imm' heq =>
-    cases heq
-    split at hnd
-    · cases hkind : evalJs8CmpKind? o imm with
-      | none => rw [hkind] at hnd; cases hnd
-      | some ki =>
-        rcases ki with ⟨isSgt, inv⟩
-        rw [hkind] at hnd; cases hnd
-        dsimp only [Instr.sem, AVM.dstep, evalCmp] at hstep; cases hstep
-        rw [frameSet_get_eq _ _ _ hd_flen, evalJs8CmpKind?_sound hkind]
-        unfold evalCmp8Val
-        rw [frameSet_get_ne _ _ _ _ hne]
-    · cases hnd
+    unfold cmp8NewDef?.match_3 cmp8NewDef?._sparseCasesOn_3 at hnd; dsimp only at hnd
+    by_cases hsh : sh = 56
+    · subst hsh; simp only [↓reduceDIte] at hnd
+      split at hnd
+      · cases hkind : evalJs8CmpKind? o imm with
+        | none => rw [hkind] at hnd; cases hnd
+        | some ki =>
+          rcases ki with ⟨isSgt, inv⟩
+          rw [hkind] at hnd; cases hnd
+          dsimp only [Instr.sem, AVM.dstep, evalCmp] at hstep; cases hstep
+          rw [frameSet_get_eq _ _ _ hd_flen, evalJs8CmpKind?_sound hkind]
+          unfold evalCmp8Val
+          rw [frameSet_get_ne _ _ _ _ hne]
+      · cases hnd
+    · simp only [hsh, ↓reduceDIte] at hnd; cases hnd
 
 private theorem cmp8StepEnv_barrier {fns : Array FnInfo} {ns : Nat}
     {cenv : Array (Option Cmp8Expr)} {ins : Instr} (h : isAmodeBarrier ins = true) :
@@ -1062,13 +1080,19 @@ private theorem optStepReach_dstep {P' : Prog} {s : AVM.State} {ins' : Instr}
 private theorem checkFoldInstrAt_dstep {P P' : Prog} {ns : Nat}
     {env : Array (Option AddrExpr)} {tenv : Array (Option TruncExpr)}
     {cenv : Array (Option Cmp8Expr)} {s : AVM.State} {ins ins' : Instr}
-    (hfns_eq : P'.fns = P.fns)
+    (hfns_eq : P'.fns = P.fns) (hct_eq : P'.callTables = P.callTables)
+    (hfsb_eq : P'.fnStackBytes = P.fnStackBytes) (hspi_eq : P'.spInit = P.spInit)
     (hev : EnvValid ns env s.frame) (htev : TruncEnvValid ns tenv s.frame)
     (hcev : Cmp8EnvValid ns cenv s.frame)
     (hchk : checkFoldInstrAt env tenv cenv ins ins' = true) :
     AVM.dstep P' ins'.sem s = AVM.dstep P ins.sem s := by
   have heq_p : AVM.dstep P' ins.sem s = AVM.dstep P ins.sem s := by
-    cases ins.sem <;> first | rfl | (dsimp only [AVM.dstep]; rw [hfns_eq])
+    cases hd : ins.sem with
+    | br oc _ => cases oc <;> rfl
+    | call _ _ _ => dsimp only [AVM.dstep]; rw [hfns_eq]
+    | callTable _ _ _ _ _ _ => dsimp only [AVM.dstep]; rw [hct_eq, hfns_eq]
+    | stackAddr _ _ => dsimp only [AVM.dstep, Prog.evalSp]; rw [hfns_eq, hfsb_eq, hspi_eq]
+    | _ => rfl
   rw [← heq_p]
   unfold checkFoldInstrAt at hchk
   apply optStepReach_dstep (foldInstrWithEnv env) _
@@ -1570,6 +1594,7 @@ private theorem prog_fn_last_term {P : Prog} (hcl : P.closed = true) {idx : Nat}
 
 private theorem checkFoldProg_step {P P' : Prog}
     (hwf : P.wf = true) (hcl : P.closed = true) (hfold : checkFoldProg P P' = true)
+    (hfsb_eq : P'.fnStackBytes = P.fnStackBytes) (hspi_eq : P'.spInit = P.spInit)
     {s : AVM.State} {idx : Nat} (hidx : idx < P.fns.size) {k : Nat}
     (hk : k < P.fns[idx].codeLen.toNat) (hpc : s.pc = P.fns[idx].entry.toNat + k)
     (hrc : s.retCount = P.fns[idx].retCount.toNat)
@@ -1598,7 +1623,7 @@ private theorem checkFoldProg_step {P P' : Prog}
         FoldStackOk P s₁.retCount s₁.stk := by
   unfold checkFoldProg at hfold
   simp only [Bool.and_eq_true, beq_iff_eq] at hfold
-  obtain ⟨⟨⟨hfns_eq, _⟩, hcsz_eq⟩, hall⟩ := hfold
+  obtain ⟨⟨⟨⟨hfns_eq, _⟩, hct_eq⟩, hcsz_eq⟩, hall⟩ := hfold
   have hchkSlice := (allBelow_iff P.fns.size _).mp hall idx hidx
   rw [Array.getElem?_eq_getElem hidx] at hchkSlice
   dsimp only [checkFoldSlice] at hchkSlice
@@ -1626,7 +1651,7 @@ private theorem checkFoldProg_step {P P' : Prog}
   have hstep_eq : AVM.step P' s = AVM.step P s := by
     unfold AVM.step
     rw [hpc, hcode', hcode]
-    exact checkFoldInstrAt_dstep hfns_eq hev htev hcev hk_ok
+    exact checkFoldInstrAt_dstep hfns_eq hct_eq hfsb_eq hspi_eq hev htev hcev hk_ok
   refine ⟨hstep_eq, fun s₁ hs₁ => ?_⟩
   unfold AVM.step at hs₁
   rw [hpc, hcode] at hs₁
@@ -1865,6 +1890,66 @@ private theorem checkFoldProg_step {P P' : Prog}
             (hnext_empty (k + 1) hk1 (Or.inr (Or.inr rfl)))
             (hnext_tempty (k + 1) hk1 (Or.inr (Or.inr rfl)))
             (hnext_cempty (k + 1) hk1 (Or.inr (Or.inr rfl))) hstk
+    case callTable tblIdx idxSlot ab rb arity retCount =>
+      dsimp only [Instr.sem, AVM.dstep] at hs₁
+      by_cases hv32 : (AVM.frameGet s.frame idxSlot).toNat < 2 ^ 32
+      · simp only [hv32, ↓reduceIte] at hs₁
+        cases htbl : P.callTables[tblIdx.toNat]? with
+        | none => rw [htbl] at hs₁; cases hs₁
+        | some tbl =>
+          rw [htbl] at hs₁; dsimp only at hs₁
+          cases hfnI : tbl[(AVM.frameGet s.frame idxSlot).toNat]? with
+          | none => rw [hfnI] at hs₁; cases hs₁
+          | some fnIdx =>
+            rw [hfnI] at hs₁; dsimp only at hs₁
+            cases hcf : P.fns[fnIdx.toNat]? with
+            | none => rw [hcf] at hs₁; cases hs₁
+            | some callee =>
+              rw [hcf] at hs₁; dsimp only at hs₁
+              by_cases hsig : (callee.arity == arity && callee.retCount == retCount) = true
+              · simp only [hsig, ↓reduceIte] at hs₁
+                cases hs₁
+                have hcIdx : fnIdx.toNat < P.fns.size := (Array.getElem?_eq_some_iff.mp hcf).1
+                have hcal_eq : P.fns[fnIdx.toNat]'hcIdx = callee :=
+                  (Array.getElem?_eq_some_iff.mp hcf).2
+                have ⟨hcPos, _, hcAr, _⟩ := prog_fn_wf hwf hcIdx
+                have hk1 := hft_lt rfl
+                have hs0 := computeAmodeEnvs_spec P.fns P.fns[fnIdx.toNat]
+                  (extractSlice P.code P.fns[fnIdx.toNat])
+                have hts0 := computeTruncEnvs_spec P.fns P.fns[fnIdx.toNat]
+                  (extractSlice P.code P.fns[fnIdx.toNat])
+                have hcs0 := computeCmp8Envs_spec P.fns P.fns[fnIdx.toNat]
+                  (extractSlice P.code P.fns[fnIdx.toNat])
+                have henv0 : (computeAmodeEnvs P.fns P.fns[fnIdx.toNat]
+                    (extractSlice P.code P.fns[fnIdx.toNat])).getD 0 #[] =
+                    Array.replicate P.fns[fnIdx.toNat].numSlots.toNat none :=
+                  (hs0.2 0 (by rw [extractSlice_size]; exact hcPos)).1 (Or.inl rfl)
+                have htenv0 : (computeTruncEnvs P.fns P.fns[fnIdx.toNat]
+                    (extractSlice P.code P.fns[fnIdx.toNat])).getD 0 #[] =
+                    Array.replicate P.fns[fnIdx.toNat].numSlots.toNat none :=
+                  (hts0.2 0 (by rw [extractSlice_size]; exact hcPos)).1 (Or.inl rfl)
+                have hcenv0 : (computeCmp8Envs P.fns P.fns[fnIdx.toNat]
+                    (extractSlice P.code P.fns[fnIdx.toNat])).getD 0 #[] =
+                    Array.replicate P.fns[fnIdx.toNat].numSlots.toNat none :=
+                  (hcs0.2 0 (by rw [extractSlice_size]; exact hcPos)).1 (Or.inl rfl)
+                have hinitLen : (AVM.initFrame callee.numSlots.toNat
+                    (AVM.readSlice s.frame ab.toNat callee.arity.toNat)).length =
+                    callee.numSlots.toNat := by
+                  unfold AVM.initFrame
+                  rw [List.length_append, List.length_take, readSlice_length, List.length_replicate]
+                  have : callee.arity.toNat ≤ callee.numSlots.toNat := hcal_eq ▸ hcAr
+                  omega
+                refine ⟨fnIdx.toNat, hcIdx, 0, hcPos, by dsimp only; rw [hcal_eq]; omega,
+                  by dsimp only; rw [hcal_eq], ?_, ?_, ?_, ?_⟩
+                · rw [henv0]; exact envValid_empty (hcal_eq ▸ hinitLen)
+                · rw [htenv0]; exact truncEnvValid_empty (hcal_eq ▸ hinitLen)
+                · rw [hcenv0]; exact cmp8EnvValid_empty (hcal_eq ▸ hinitLen)
+                · exact .cons idx hidx (k + 1) hk1 (by dsimp only; rw [hpc]; omega) hrc hev.2.1
+                    (hnext_empty (k + 1) hk1 (Or.inr (Or.inr rfl)))
+                    (hnext_tempty (k + 1) hk1 (Or.inr (Or.inr rfl)))
+                    (hnext_cempty (k + 1) hk1 (Or.inr (Or.inr rfl))) hstk
+              · simp only [hsig] at hs₁; cases hs₁
+      · simp only [hv32, ↓reduceIte] at hs₁; cases hs₁
     case ret resBase =>
       dsimp only [Instr.sem, AVM.dstep] at hs₁
       generalize hstk_eq : s.stk = stk0 at hs₁ hstk
@@ -1878,7 +1963,8 @@ private theorem checkFoldProg_step {P P' : Prog}
         · rw [hcenvC]; exact cmp8EnvValid_empty (by rw [writeSlice_length]; exact hlenC)
 
 private theorem checkFoldProg_run_eq {P P' : Prog}
-    (hwf : P.wf = true) (hcl : P.closed = true) (hfold : checkFoldProg P P' = true) :
+    (hwf : P.wf = true) (hcl : P.closed = true) (hfold : checkFoldProg P P' = true)
+    (hfsb_eq : P'.fnStackBytes = P.fnStackBytes) (hspi_eq : P'.spInit = P.spInit) :
     ∀ n (s : AVM.State) (idx : Nat) (hidx : idx < P.fns.size) (k : Nat),
       k < P.fns[idx].codeLen.toNat → s.pc = P.fns[idx].entry.toNat + k →
       s.retCount = P.fns[idx].retCount.toNat →
@@ -1895,7 +1981,8 @@ private theorem checkFoldProg_run_eq {P P' : Prog}
   | zero => intro _ _ _ _ _ _ _ _ _ _ _; rfl
   | succ m ih =>
     intro s idx hidx k hk hpc hrc hev htev hcev hstk
-    obtain ⟨hstep_eq, hnext⟩ := checkFoldProg_step hwf hcl hfold hidx hk hpc hrc hev htev hcev hstk
+    obtain ⟨hstep_eq, hnext⟩ :=
+      checkFoldProg_step hwf hcl hfold hfsb_eq hspi_eq hidx hk hpc hrc hev htev hcev hstk
     dsimp only [AVM.run]
     rw [hstep_eq]
     cases hs : AVM.step P s with
@@ -1988,7 +2075,7 @@ public theorem foldAmodeProg_sound {P : Prog} {prot : Array (Array Bool)} {whole
         unfold checkFoldProg at hfp
         simp only [Bool.and_eq_true, beq_iff_eq] at hfp; exact hfp.1.2
       have hinit_eq : AVM.init { P with code := code' } fn args m = AVM.init P fn args m := by
-        simp [AVM.init, Prog.findFn, hcsz]
+        unfold AVM.init Prog.findFn; simp only [hcsz]
       rw [hinit_eq]
       unfold AVM.init at hrun ⊢
       rw [hfind] at hrun ⊢
@@ -1998,7 +2085,10 @@ public theorem foldAmodeProg_sound {P : Prog} {prot : Array (Array Bool)} {whole
         rw [hfn] at hrun
         cases n with
         | zero => cases hrun
-        | succ _ => simp [AVM.run, AVM.step] at hrun
+        | succ _ =>
+          dsimp only [AVM.run, AVM.step] at hrun
+          rw [Array.getElem?_eq_none (Nat.le_refl _)] at hrun
+          cases hrun
       | some info =>
         have hidx : idx < P.fns.size := (Array.getElem?_eq_some_iff.mp hfn).1
         have hinfo_eq : P.fns[idx]'hidx = info := (Array.getElem?_eq_some_iff.mp hfn).2
@@ -2024,7 +2114,7 @@ public theorem foldAmodeProg_sound {P : Prog} {prot : Array (Array Bool)} {whole
         rw [hfn] at hrun
         dsimp only at hrun ⊢
         refine ⟨n, ?_⟩
-        rw [checkFoldProg_run_eq hwf hcl hfp n _ idx hidx 0 hpos
+        rw [checkFoldProg_run_eq hwf hcl hfp rfl rfl n _ idx hidx 0 hpos
           (by dsimp only; rw [hinfo_eq]; omega) (by dsimp only; rw [hinfo_eq])
           (by rw [henv0]; exact envValid_empty (hinfo_eq ▸ hinitLen))
           (by rw [htenv0]; exact truncEnvValid_empty (hinfo_eq ▸ hinitLen))
@@ -2042,7 +2132,7 @@ public abbrev amodeDescrMapTgt (f : UInt32 → UInt32) : Descr → Descr
   | .incbr i lim tgt => .incbr i lim (f tgt)
   | other => other
 
-public theorem computeTargets_size (entry : Nat) (slice : Array Instr) :
+private theorem computeTargets_size (entry : Nat) (slice : Array Instr) :
     (computeTargets entry slice).size = slice.size := by
   have hstep : ∀ (xs : List Instr) (acc : Array Bool),
       acc.size = slice.size →
@@ -2071,25 +2161,33 @@ private theorem isSelfJs8BrPair_cases {ins1 ins2 : Instr} {d : Slot} {repBr : In
       evalJs8CmpKind? o imm = some (isSgt, inv) ∧
       (pos != inv) = true ∧
       repBr = (if isSgt then .jsgt8 d tgt else .jslt8 d tgt) := by
-  unfold isSelfJs8BrPair at h
-  split at h
-  · next _ _ o d0 a imm c pos tgt0 h2 =>
-    split at h
-    · rename_i hc
-      simp only [Bool.and_eq_true, beq_iff_eq] at hc
-      obtain ⟨⟨rfl, rfl⟩, hreg⟩ := hc
-      cases hk : evalJs8CmpKind? o imm with
-      | none => rw [hk] at h; cases h
-      | some ki =>
-        rcases ki with ⟨isSgt, inv⟩
-        rw [hk] at h; dsimp only at h
+  cases ins1 <;> dsimp only [isSelfJs8BrPair] at h <;> try cases h
+  case cmpI o d0 a imm sh =>
+    unfold isSelfJs8BrPair.match_1 cmp8NewDef?._sparseCasesOn_3 at h; dsimp only at h
+    by_cases hsh : sh = 56
+    · subst hsh; simp only [↓reduceDIte] at h
+      cases h2 : amodeZeroBr? ins2 with
+      | none => rw [h2] at h; unfold amodeNewDef?._sparseCasesOn_3 at h; cases h
+      | some cpt =>
+        rcases cpt with ⟨c, pos, tgt0⟩
+        rw [h2] at h
+        unfold amodeNewDef?._sparseCasesOn_3 at h; dsimp only at h
         split at h
-        · rename_i hp
-          cases h
-          exact ⟨o, imm, pos, isSgt, inv, rfl, h2, hreg, hk, hp, rfl⟩
+        · rename_i hc
+          simp only [Bool.and_eq_true, beq_iff_eq] at hc
+          obtain ⟨⟨rfl, rfl⟩, hreg⟩ := hc
+          cases hk : evalJs8CmpKind? o imm with
+          | none => rw [hk] at h; cases h
+          | some ki =>
+            rcases ki with ⟨isSgt, inv⟩
+            rw [hk] at h; dsimp only at h
+            split at h
+            · rename_i hp
+              cases h
+              exact ⟨o, imm, pos, isSgt, inv, rfl, rfl, hreg, hk, hp, rfl⟩
+            · cases h
         · cases h
-    · cases h
-  · cases h
+    · simp only [hsh, ↓reduceDIte] at h; cases h
 
 public theorem isValidSelfJs8At_false_of_target {s0 out : Array Instr}
     {liveIn : Array (Array Bool)} {pcMap : Array Nat} {t : Nat}
@@ -2107,7 +2205,7 @@ public theorem isValidSelfJs8At_false_of_target {s0 out : Array Instr}
     simp [hgt]
   · simp [hpos]
 
-public theorem isValidSelfJs8At_false_of_next_zeroBr {s0 out : Array Instr}
+private theorem isValidSelfJs8At_false_of_next_zeroBr {s0 out : Array Instr}
     {targets : Array Bool} {liveIn : Array (Array Bool)} {pcMap : Array Nat} {k : Nat}
     {c : Slot} {pos : Bool} {tgt : UInt32}
     (hk1 : k + 1 < s0.size)
@@ -2238,7 +2336,96 @@ public theorem isSelfJs8BrPair_sim {fns : Array FnInfo} {fn : FnInfo}
     by_cases hb2 : isSgt8 (AVM.frameGet s'.frame d) = true <;>
     (rcases amodeZeroBr?_cases hbr with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
       (cases isSgt <;> cases inv <;> try cases hpos) <;>
-      simp [Instr.sem, amodeDescrMapTgt, AVM.dstep, hget_d, hb1, hb2])
-  · cases isSgt <;> simp [Instr.sem, amodeDescrMapTgt, AVM.dstep]
+      (dsimp only [Instr.sem, amodeDescrMapTgt, AVM.dstep]; simp [hget_d, hb1, hb2]))
+  · cases isSgt <;> dsimp only [Instr.sem, amodeDescrMapTgt, AVM.dstep] <;>
+      first
+      | (cases isSgt8 (AVM.frameGet s'.frame d) <;> rfl)
+      | (cases isSlt8 (AVM.frameGet s'.frame d) <;> rfl)
+
+public theorem amodeRemapFnSlice_eq (slice : Array Instr) (oldEntry newEntry : Nat) :
+    amodeRemapFnSlice slice oldEntry newEntry = remapFnSlice slice oldEntry newEntry := by
+  unfold amodeRemapFnSlice remapFnSlice
+  by_cases he : (oldEntry == newEntry) = true
+  · rw [ite_eq_left he, ite_eq_left he]
+  · rw [ite_eq_right he, ite_eq_right he]
+    congr 1; funext ins
+    cases ins with
+    | jmp tgt | jnz _ tgt | jeq _ _ tgt | jne _ _ tgt | jult _ _ tgt | juge _ _ tgt
+    | jeqI _ _ tgt | jneI _ _ tgt | jtst _ _ tgt | jntst _ _ tgt | jvgt _ _ tgt
+    | jvge _ _ tgt | jsgt8 _ tgt | jslt8 _ tgt | incjlt _ _ tgt =>
+      dsimp only [instrTgt?, jmpTgtLocal?]
+      by_cases hc : (tgt.toNat ≥ oldEntry && tgt.toNat - oldEntry < slice.size) = true
+      · rw [ite_eq_left hc, ite_eq_left hc]; rfl
+      · rw [ite_eq_right hc, ite_eq_right hc]
+    | _ => rfl
+
+public theorem amodePackSlices0_eq (fnNames : Array String) (fns : Array FnInfo)
+    (slices : Array (Array Instr)) (callTables : Array (Array UInt32)) :
+    amodePackSlices0 fnNames fns slices callTables =
+      packSlicesZero fnNames fns slices callTables := by
+  unfold amodePackSlices0 packSlicesZero
+  suffices h : ∀ i newEntry codeAcc fnsAcc,
+      amodePackSlices0.go fnNames fns slices callTables i newEntry codeAcc fnsAcc =
+      packSlicesZero.go fnNames fns slices callTables i newEntry codeAcc fnsAcc from h 0 0 _ _
+  intro i
+  induction hn : fns.size - i generalizing i with
+  | zero =>
+    intro _ _ _; unfold amodePackSlices0.go packSlicesZero.go
+    have hge : ¬(i < fns.size) := by omega
+    simp [hge]
+  | succ d ih =>
+    intro _ _ _; unfold amodePackSlices0.go packSlicesZero.go
+    have hi : i < fns.size := by omega
+    simp only [hi, ↓reduceDIte, amodeRemapFnSlice_eq]; exact ih (i + 1) (by omega) _ _ _
+
+private theorem packSlicesZero_go_stackMeta (fnNames : Array String) (fns : Array FnInfo)
+    (slices : Array (Array Instr)) (callTables : Array (Array UInt32))
+    (i newEntry : Nat) (codeAcc : Array Instr) (fnsAcc : Array FnInfo) :
+    (packSlicesZero.go fnNames fns slices callTables i newEntry codeAcc fnsAcc).fnStackBytes =
+      #[] ∧
+    (packSlicesZero.go fnNames fns slices callTables i newEntry codeAcc fnsAcc).spInit = 0 := by
+  unfold packSlicesZero.go
+  split
+  · exact packSlicesZero_go_stackMeta fnNames fns slices callTables (i + 1) _ _ _
+  · exact ⟨rfl, rfl⟩
+termination_by fns.size - i
+
+public theorem packSlicesZero_stackMeta (fnNames : Array String) (fns : Array FnInfo)
+    (slices : Array (Array Instr)) (callTables : Array (Array UInt32) := #[]) :
+    (packSlicesZero fnNames fns slices callTables).fnStackBytes = #[] ∧
+    (packSlicesZero fnNames fns slices callTables).spInit = 0 :=
+  packSlicesZero_go_stackMeta fnNames fns slices callTables 0 0 _ _
+
+public theorem packSlicesFor_eq_zero_of_empty {P : Prog} (hns : P.fnStackBytes = #[])
+    (slices : Array (Array Instr)) :
+    packSlicesFor P slices = packSlicesZero P.fnNames P.fns slices P.callTables := by
+  have hsm := packSlicesZero_stackMeta P.fnNames P.fns slices P.callTables
+  cases hq : packSlicesZero P.fnNames P.fns slices P.callTables with
+  | mk code fns fnNames ct fsb sp =>
+    rw [hq] at hsm; dsimp only at hsm
+    rcases hsm with ⟨rfl, rfl⟩
+    simp [packSlicesFor, Prog.copyStackMeta, Prog.stackActive, stackLayoutOk, hns, hq]
+
+public theorem foldAmodeProg_fnStackBytes_empty (P : Prog) (prot : Array (Array Bool))
+    (wholeFn : Array Bool) (hns : P.fnStackBytes = #[]) :
+    (foldAmodeProg P prot wholeFn).fnStackBytes = #[] := by
+  rcases foldAmodeProg_cases P prot wholeFn with h | ⟨_, heq, _⟩
+  · rw [h]; exact hns
+  · rw [heq]; exact hns
+
+public theorem elimDeadProg1_fnStackBytes_empty (P : Prog) (prot : Array (Array Bool))
+    (wholeFn : Array Bool) (hns : P.fnStackBytes = #[]) :
+    (elimDeadProg1 P prot wholeFn).1.fnStackBytes = #[] := by
+  unfold elimDeadProg1
+  split
+  · exact hns
+  · dsimp only
+    split
+    · exact hns
+    · split
+      · rw [amodePackSlices0_eq]
+        exact (packSlicesZero_stackMeta P.fnNames P.fns
+          (elimDeadSlices0 P prot wholeFn) P.callTables).1
+      · exact hns
 
 end LeanQbe.T.FastInterp

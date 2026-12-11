@@ -112,12 +112,12 @@ private def watchScanFn : Fn :=
           .let_ (op2 (.sub i64) (.var nWatches) (.var nWatches)) fun (zeroI, ()) =>
           .jump lp (.var zeroI, .var zeroI, ()))⟩
 
-private def kissatWatchMod : Module := ⟨[watchScoreFn, watchScanFn], [], []⟩
+private def kissatWatchMod : Module := ⟨[watchScoreFn, watchScanFn], [], [], []⟩
 private def watchFnTbl : List FnEntry :=
   [("watch_score", 0, [i64, i64], [i64]), ("watch_scan", 1, [i64, i64, i64, i64], [i64])]
 private def watchCode : List Instr :=
-  emit 0 ⟨2, [], watchFnTbl⟩ (reifyFunc watchScoreFn.body) ++
-  emit 3 ⟨4, [], watchFnTbl⟩ (reifyFunc watchScanFn.body)
+  emit 0 ⟨2, [], watchFnTbl, []⟩ (reifyFunc watchScoreFn.body) ++
+  emit 3 ⟨4, [], watchFnTbl, []⟩ (reifyFunc watchScanFn.body)
 private def watchP : Prog := {
   code := watchCode.toArray
   fns := #[⟨0, 3, 2, 1, 4⟩, ⟨3, 70, 4, 1, 27⟩]

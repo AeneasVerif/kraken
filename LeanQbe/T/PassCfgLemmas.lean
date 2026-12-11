@@ -154,6 +154,7 @@ theorem fn_midWithPassCfg_ctSafe_spec {lt : LegalTarget} {f : Fn} (hwf : f.Wf)
   have hleg := Func.legal_spec lt (Func.earlyCtSafe true f.body) hwf₁ hsupp' Γ xs m P E hopt
   have hmono := Func.spec_mono (legalEnv lt Γ) (Func.legal lt (Func.earlyCtSafe true f.body))
     (encodeTup lt f.as xs) m (legalPost lt P) Q' (legalXPost lt E) X' hQ hX hleg
+  dsimp only [Fn.midWithPassCfg, PassCfg.ctSafe, Fn.earlyWithPassCfg, Fn.legal]
   exact Func.lateCtSafe_spec (Func.legal_wf lt hwf₁) hmono
 
 /-- End-to-end WP refinement across `PassCfg.legalOnly`. -/

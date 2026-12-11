@@ -383,10 +383,12 @@ public theorem viv_commit_shrink_post {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hcfg02 : h0.CfgEq h2) (hcfg2e : h2.CfgEq h_end)
     (hdm_end : h_end.dense_mode = 0#64)
     (hcv2 : h2.cur_vars = h0.cur_vars) (hal2 : h2.arena_len = h0.arena_len)
+    (hfr2 : h2.first_reducible = h0.first_reducible)
     (hpr2 : h2.probing = h0.probing) (hfl2 : h2.fuel = h0.fuel)
     (htl2 : h2.tmp_len = h0.tmp_len) (hmcl2 : h2.min_clr_len = h0.min_clr_len)
     (hext2 : h2.extend_len = h0.extend_len)
     (hcv_e : h_end.cur_vars = h2.cur_vars) (hal_e : h_end.arena_len = h2.arena_len)
+    (hfr_e : h_end.first_reducible = h2.first_reducible)
     (hpr_e : h_end.probing = h2.probing) (hfl_e : h_end.fuel = h2.fuel)
     (hcl_e : h_end.cur_level.toNat ≤ h0.cur_level.toNat)
     (htl_e : h_end.tmp_len = h2.tmp_len) (hmcl_e : h_end.min_clr_len = h2.min_clr_len)
@@ -402,7 +404,7 @@ public theorem viv_commit_shrink_post {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hm' : (Eq (h_end.At hp) ⋆ ArrSet h_end vivCommitArrs vs_end ⋆ R) m_end) :
     Q (r, PUnit.unit) m_end :=
   hQ r h_end vs_end m_end (hcfg02.trans hcfg2e) hb_end hlen_end hcw_end hfd_end hnd_end hdm_end
-    (hcv_e.trans hcv2) (hal_e.trans hal2) (hpr_e.trans hpr2)
+    (hcv_e.trans hcv2) (hal_e.trans hal2) (hfr_e.trans hfr2) (hpr_e.trans hpr2)
     (by rw [hfl_e, hfl2]; exact Nat.le_refl _) hcl_e
     (htl_e.trans htl2) (hmcl_e.trans hmcl2) (hext_e.trans hext2) hdw_e
     hrefs_eq (viv_unowned_trans hun2 hun_e) hgu_e hr hr20 hm'
@@ -1003,6 +1005,7 @@ public theorem viv_commit_push_two_wp {Γ : Env}
     (hnd3 : ArenaVarsNodup h3.arena_len.toNat vs3.arena)
     (hcfg03 : h0.CfgEq h3) (hdm3 : h3.dense_mode = 0#64)
     (hcv3 : h3.cur_vars = h0.cur_vars) (hal3 : h3.arena_len = h0.arena_len)
+    (hfr3 : h3.first_reducible = h0.first_reducible)
     (hpr3 : h3.probing = h0.probing) (hfl3 : h3.fuel = h0.fuel)
     (hcl3 : h3.cur_level.toNat ≤ h0.cur_level.toNat)
     (htl3 : h3.tmp_len = h0.tmp_len) (hmcl3 : h3.min_clr_len = h0.min_clr_len)
@@ -1070,7 +1073,8 @@ public theorem viv_commit_push_two_wp {Γ : Env}
           h3.CfgEq h_o ∧ DenseHdrBounds h_o ∧ ArrLensOk h_o vivCommitArrs vs_o ∧
           CoreWitnessInv F0 F_cur h_o vs_o ∧ ArenaVarsNodup h_o.arena_len.toNat vs_o.arena ∧
           h_o.dense_mode = 0#64 ∧ h_o.cur_vars = h3.cur_vars ∧
-          h_o.arena_len = h3.arena_len ∧ h_o.probing = h3.probing ∧ h_o.fuel = h3.fuel ∧
+          h_o.arena_len = h3.arena_len ∧ h_o.first_reducible = h3.first_reducible ∧
+          h_o.probing = h3.probing ∧ h_o.fuel = h3.fuel ∧
           h_o.tmp_len = h3.tmp_len ∧ h_o.min_clr_len = h3.min_clr_len ∧
           h_o.extend_len = h3.extend_len ∧
           (DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk (h_o.set_oom 1#64) vs_o) ∧
@@ -1080,7 +1084,8 @@ public theorem viv_commit_push_two_wp {Γ : Env}
           vs_o.glue_used = vs3.glue_used ∧
           (Eq (h_o.At hp) ⋆ ArrSet h_o vivCommitArrs vs_o ⋆ R) m_o) ?_ ?_
       · intro _ _ m_o ⟨h_o, vs_o, hcfg_o, hb_o, hlen_o, hcw_o, hnd_o, hdm_o,
-          hcv_o, hal_o, hpr_o, hfl_o, htl_o, hmcl_o, hext_o, hdw_o, hrefs_o, hun_o, hgu_o, hm_o⟩
+          hcv_o, hal_o, hfr_o, hpr_o, hfl_o, htl_o, hmcl_o, hext_o, hdw_o, hrefs_o, hun_o, hgu_o,
+          hm_o⟩
         rw [Blocks.get_here]
         sym =>
           fsteps_nogrp
@@ -1105,7 +1110,9 @@ public theorem viv_commit_push_two_wp {Γ : Env}
                 CoreWitnessInv F0 F_cur h_fin vs_fin ∧
                 h_fin.cur_level = 0#64 ∧
                 h_fin.dense_mode = 0#64 ∧ h_fin.cur_vars = h_oom.cur_vars ∧
-                h_fin.arena_len = h_oom.arena_len ∧ h_fin.probing = h_oom.probing ∧
+                h_fin.arena_len = h_oom.arena_len ∧
+                h_fin.first_reducible = h_oom.first_reducible ∧
+                h_fin.probing = h_oom.probing ∧
                 h_fin.fuel = h_oom.fuel ∧ h_fin.tmp_len = h_oom.tmp_len ∧
                 h_fin.min_clr_len = h_oom.min_clr_len ∧ h_fin.extend_len = h_oom.extend_len ∧
                 (DenseWatchLargeOk h_oom vs_o → DenseWatchLargeOk h_fin vs_fin) ∧
@@ -1113,7 +1120,7 @@ public theorem viv_commit_push_two_wp {Γ : Env}
                 (∀ a, a ∉ vivCommitArrs → vs_fin a = vs_o a) ∧
                 (Eq (h_fin.At hp) ⋆ ArrSet h_fin vivCommitArrs vs_fin ⋆ R) m_fin) ?_ ?_
             · intro _ m_fin ⟨h_fin, vs_fin, hcfg_fin, hb_fin, hlen_fin, hcw_fin, hl_fin,
-                hdm_fin, hcv_fin, hal_fin, hpr_fin, hfl_fin, htl_fin, hmcl_fin, hext_fin,
+                hdm_fin, hcv_fin, hal_fin, hfr_fin, hpr_fin, hfl_fin, htl_fin, hmcl_fin, hext_fin,
                 hdw_fin, har_fin, hgu_fin, hun_fin, hm_fin⟩
               rw [Blocks.get_here]
               sym =>
@@ -1127,9 +1134,10 @@ public theorem viv_commit_push_two_wp {Γ : Env}
                   exact viv_commit_shrink_post hb_fin hlen_fin hcw_fin
                     (fun _ => viv_frameDecOk_of_curLevel_zero hl_fin) hnd_fin hcfg03
                     (FullHdr.CfgEq.trans (FullHdr.CfgEq.trans hcfg_o hcfg_oom) hcfg_fin)
-                    hdm_fin hcv3 hal3 hpr3 hfl3
+                    hdm_fin hcv3 hal3 hfr3 hpr3 hfl3
                     htl3 hmcl3 hext3
-                    (hcv_fin.trans hcv_o) (hal_fin.trans hal_o) (hpr_fin.trans hpr_o)
+                    (hcv_fin.trans hcv_o) (hal_fin.trans hal_o) (hfr_fin.trans hfr_o)
+                    (hpr_fin.trans hpr_o)
                     (hfl_fin.trans hfl_o) (by rw [hl_fin]; exact Nat.zero_le _)
                     (htl_fin.trans htl_o) (hmcl_fin.trans hmcl_o)
                     (hext_fin.trans hext_o) (fun hdw0 => hdw_fin (hdw_o hdw0))
@@ -1140,10 +1148,10 @@ public theorem viv_commit_push_two_wp {Γ : Env}
               refine viv_commit_backtrack_zero_wp hBt (Or.inl rfl) hb_oom hlen_oom hcw_oom
                 hm_oom' ?_
               intro h_fin vs_fin m_fin hcfg_fin hb_fin hlen_fin hcw_fin hl_fin hdm_fin hcv_fin
-                hal_fin hpr_fin hfl_fin htl_fin hmcl_fin hext_fin _ hdw_fin _
+                hal_fin hfr_fin hpr_fin hfl_fin htl_fin hmcl_fin hext_fin _ hdw_fin _
                 har_fin _ hgu_fin hun_fin hm_fin
               exact hJs_bt m_fin ⟨h_fin, vs_fin, hcfg_fin, hb_fin, hlen_fin, hcw_fin, hl_fin,
-                hdm_fin.trans hdm_o, hcv_fin, hal_fin, hpr_fin, hfl_fin,
+                hdm_fin.trans hdm_o, hcv_fin, hal_fin, hfr_fin, hpr_fin, hfl_fin,
                 htl_fin, hmcl_fin, hext_fin, hdw_fin, har_fin, hgu_fin, hun_fin, hm_fin⟩
       · intro Js hJs
         sym =>
@@ -1184,7 +1192,7 @@ public theorem viv_commit_push_two_wp {Γ : Env}
                 fsteps_nogrp
                 ftactic =>
                   exact ⟨h4, vs4, hcfg34, hb4, hlen4, hcw4, hnd3, hdm4,
-                    rfl, rfl, rfl, rfl, rfl, rfl, rfl, hdw_o1, hrefs3, hun4, rfl, hm4⟩
+                    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hdw_o1, hrefs3, hun4, rfl, hm4⟩
             · have hpw1_t : Dense.PushWatchPost h3 vs3.watch_vec vs3.watch_stk l0
                   (l1 &&& 0x7FFFFFFF#32) cref 2#32 true h4.wlen vs4.watch_vec vs4.watch_stk
                   vs4.wsort :=
@@ -1246,8 +1254,8 @@ public theorem viv_commit_push_two_wp {Γ : Env}
                       fsteps_nogrp
                       ftactic =>
                         exact ⟨h5, vs5, hcfg34.trans hcfg45, hb5, hlen5, hcw5,
-                          hnd3, hdm5, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hdw_o2, hrefs3, hun5, rfl,
-                          hm5⟩
+                          hnd3, hdm5, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hdw_o2, hrefs3, hun5,
+                          rfl, hm5⟩
                   · have hpw2_t : Dense.PushWatchPost h4 vs4.watch_vec vs4.watch_stk l1
                         (l0 &&& 0x7FFFFFFF#32) cref 2#32 true h5.wlen vs5.watch_vec vs5.watch_stk
                         vs5.wsort :=
@@ -1266,9 +1274,9 @@ public theorem viv_commit_push_two_wp {Γ : Env}
                           (fun hfd => viv_frameDecOk_congr (hfd3 hfd) (Nat.le_refl _) rfl rfl rfl
                             rfl rfl)
                           hnd3 hcfg03
-                          (FullHdr.CfgEq.trans hcfg34 hcfg45) hdm5 hcv3 hal3 hpr3 hfl3 htl3 hmcl3
-                          hext3
-                          rfl rfl rfl rfl hcl3 rfl rfl rfl hdw_ok2
+                          (FullHdr.CfgEq.trans hcfg34 hcfg45) hdm5 hcv3 hal3 hfr3 hpr3 hfl3 htl3
+                          hmcl3 hext3
+                          rfl rfl rfl rfl rfl hcl3 rfl rfl rfl hdw_ok2
                           hrefs3 hun3 hun5 hgu3 (Or.inl rfl) (fun h20 => False.elim (by cases h20))
                           hQ hm5
 
@@ -1288,6 +1296,7 @@ public theorem viv_commit_nhdr_flags_wp {Γ : Env}
     (hna2 : NonActiveReason h2 vs2 cref.toNat)
     (hcfg02 : h0.CfgEq h2) (hdm2 : h2.dense_mode = 0#64)
     (hcv2 : h2.cur_vars = h0.cur_vars) (hal2 : h2.arena_len = h0.arena_len)
+    (hfr2 : h2.first_reducible = h0.first_reducible)
     (hpr2 : h2.probing = h0.probing) (hfl2 : h2.fuel = h0.fuel)
     (hcl2 : h2.cur_level.toNat ≤ h0.cur_level.toNat)
     (htl2 : h2.tmp_len = h0.tmp_len) (hmcl2 : h2.min_clr_len = h0.min_clr_len)
@@ -1533,7 +1542,7 @@ public theorem viv_commit_nhdr_flags_wp {Γ : Env}
           exact viv_commit_push_two_wp hBt hPush hb2 hlen3 hcw3
             (fun hfd => viv_frameDecOk_congr (hfd2 hfd) (Nat.le_refl _) rfl rfl rfl rfl rfl)
             hnd3 hcfg02 hdm2
-            hcv2 hal2 hpr2 hfl2 hcl2 htl2 hmcl2 hext2 hoom2 hdw3 habs2
+            hcv2 hal2 hfr2 hpr2 hfl2 hcl2 htl2 hmcl2 hext2 hoom2 hdw3 habs2
             (hlits_lt 0 (by omega)) (hlits_lt 1 (by omega))
             harf_slot0 harf_slot1 hne_lits2 hgarb3
             rfl hrefs3 hun3 hgu2 hcref_ne hcref_lt' href3 hmv_pos hQ hm3
@@ -1612,6 +1621,7 @@ public theorem viv_commit_shrink_wp {Γ : Env}
     (hna2 : NonActiveReason h2 vs2 cref.toNat)
     (hcfg02 : h0.CfgEq h2) (hdm2 : h2.dense_mode = 0#64)
     (hcv2 : h2.cur_vars = h0.cur_vars) (hal2 : h2.arena_len = h0.arena_len)
+    (hfr2 : h2.first_reducible = h0.first_reducible)
     (hpr2 : h2.probing = h0.probing) (hfl2 : h2.fuel = h0.fuel)
     (hcl2 : h2.cur_level.toNat ≤ h0.cur_level.toNat)
     (htl2 : h2.tmp_len = h0.tmp_len) (hmcl2 : h2.min_clr_len = h0.min_clr_len)
@@ -1723,7 +1733,7 @@ public theorem viv_commit_shrink_wp {Γ : Env}
       exact viv_commit_nhdr_flags_wp hBt hPush hb2 hlen_base hcw_base
         (fun hfd => viv_frameDecOk_congr (hfd2 hfd) (Nat.le_refl _) rfl rfl rfl rfl rfl)
         hnd2 hna2 hcfg02 hdm2
-        hcv2 hal2 hpr2 hfl2 hcl2 htl2 hmcl2 hext2 hoom2 hdw_base habs2
+        hcv2 hal2 hfr2 hpr2 hfl2 hcl2 htl2 hmcl2 hext2 hoom2 hdw_base habs2
         rfl hws2_ptr hrefs2 hun_base (hgu23_ma.trans hgu2) hcref_lt hcref_bd href2 hgarb2
         hhdr0 hszo holen3 holen_lt holen_mv harL_len houtL hprefL rfl
         hlits_lt hlits_nd hlits_ent hQ (by simpa only [sep_assoc] using hmL2)

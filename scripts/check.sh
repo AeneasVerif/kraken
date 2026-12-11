@@ -46,8 +46,9 @@
 #     and native-code tactics (`bv_decide`, `native_decide`, `decide +native`, `ofReduceBool`,
 #     `ofReduceNat`) outside comments and string/char literals.
 #  3. Checks import closures (`LeanQbe` arch-free, `LeanQbeAmd64` / `LeanQbeBootstrap0` /
-#     `LeanQbeBootstrap0Test` no AArch64, `LeanQbeArm64` no X64, reachability of `LeanQbe/T/`
-#     from `LeanQbe`, `LeanQbe{Amd64,Arm64}`, and `LeanQbeBootstrap0`; no retired untyped files).
+#     `LeanQbeBootstrap0Test` no AArch64, `LeanQbeArm64` no X64, `LeanQbeRv32` / `LeanQbeXed`
+#     arch-free, reachability of `LeanQbe/T/` from `LeanQbe`, `LeanQbe{Amd64,Arm64,Rv32,Xed}`,
+#     and `LeanQbeBootstrap0`; no retired untyped files).
 #  3b. Incrementality firewall (`check_firewall.py --require-isa --data-proof --purity-ref --modsys`)
 #      and barrel/hub lint (`sync_hubs.py --check --strict`).
 #  4. Single-session compiled `.olean` axiom & `isUnsafe` audit (`audit_axioms --strict-std3`
@@ -385,7 +386,7 @@ fi
 
 # Determine scoped Step 1 build targets
 if [ "$RESOLVED_SCOPE" = "full" ]; then
-  TARGETS=(LeanQbe LeanQbeAmd64 LeanQbeArm64 LeanQbeClaimsCore LeanQbeClaimsX64 LeanQbeClaimsArm64 LeanQbeTest LeanQbeBootstrap0 LeanQbeBootstrap0Test LeanQbeXed leanqbe leanqbe-arm64)
+  TARGETS=(LeanQbe LeanQbeAmd64 LeanQbeArm64 LeanQbeClaimsCore LeanQbeClaimsX64 LeanQbeClaimsArm64 LeanQbeTest LeanQbeBootstrap0 LeanQbeBootstrap0Test LeanQbeXed KrakenRISCV LeanQbeRv32 leanqbe leanqbe-arm64)
 elif [ "$RESOLVED_SCOPE" = "rdeps" ]; then
   printf '%s\n' "$CHANGED_FILES" >"$TMP/changed_files.txt"
   if mapfile -t TARGETS < <(
@@ -399,10 +400,10 @@ elif [ "$RESOLVED_SCOPE" = "rdeps" ]; then
   else
     echo "   rdeps exceeded cap or hit core/deleted file; failing closed to full"
     RESOLVED_SCOPE="full"
-    TARGETS=(LeanQbe LeanQbeAmd64 LeanQbeArm64 LeanQbeClaimsCore LeanQbeClaimsX64 LeanQbeClaimsArm64 LeanQbeTest LeanQbeBootstrap0 LeanQbeBootstrap0Test LeanQbeXed leanqbe leanqbe-arm64)
+    TARGETS=(LeanQbe LeanQbeAmd64 LeanQbeArm64 LeanQbeClaimsCore LeanQbeClaimsX64 LeanQbeClaimsArm64 LeanQbeTest LeanQbeBootstrap0 LeanQbeBootstrap0Test LeanQbeXed KrakenRISCV LeanQbeRv32 leanqbe leanqbe-arm64)
   fi
 else
-  TARGETS=(LeanQbe LeanQbeClaimsCore LeanQbeXed)
+  TARGETS=(LeanQbe LeanQbeClaimsCore LeanQbeXed KrakenRISCV LeanQbeRv32)
   if [ "$RESOLVED_SCOPE" = "x64" ]; then
     TARGETS+=(LeanQbeAmd64 LeanQbeClaimsX64 LeanQbeBootstrap0 LeanQbeBootstrap0Test leanqbe)
   else

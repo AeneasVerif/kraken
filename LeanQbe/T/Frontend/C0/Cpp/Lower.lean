@@ -23,6 +23,9 @@ public import LeanQbe.T.Frontend.C0.Cpp.Cxx17Sugar
 public import LeanQbe.T.Frontend.C0.Cpp.MonoTemplates
 public import LeanQbe.T.Frontend.C0.Cpp.BoringContainers
 public import LeanQbe.T.Frontend.C0.Cpp.MoveSem
+public import LeanQbe.T.Frontend.C0.Cpp.Obj.Hierarchy
+public import LeanQbe.T.Frontend.C0.Cpp.Obj.VTable
+public import LeanQbe.T.Frontend.C0.Cpp.Obj.ObjLower
 public import LeanQbe.T.Frontend.C0.Cpp.LambdaDesugar
 public import LeanQbe.T.Frontend.C0.Cpp.FnPtrLower
 public import Std.Data.HashMap
@@ -145,17 +148,20 @@ private def resolveStdArgClassMethod? (chk : CheckExprFn) (ctx : CheckCtx) (recv
       match classNameOfQualType? ctx.sym bVal with
       | some c => pure (c, bVal.isConst)
       | none => return none
-  let some ci := ctx.sym.classes.get? clsCanon | return none
-  let cands := ci.methods.getD meth []
+  let some recvCi := ctx.sym.classes.get? clsCanon | return none
+  if meth.startsWith "~" || (meth.splitOn "::").length > 1 then
+    return none
+  let some (declCls, declCi, cands) := lookupClassMethodsInHierarchy ctx.sym clsCanon meth
+    | return none
   if !cands.any (fun m => methodHasStdParam m.params) then
     return none
   let filtered := cands.filter fun m =>
     if recvIsConst then m.isConst || m.isStatic else true
   if filtered.isEmpty then
-    throw s!"cannot call non-const method '{clsCanon}::{meth}' on const object"
+    throw s!"cannot call non-const method '{declCls}::{meth}' on const object"
   let mut ranked : List (Nat × MethodInfo) := []
   for m in filtered do
-    if let some r := scoreStdMethodParams ctx.sym ci m targs then
+    if let some r := scoreStdMethodParams ctx.sym declCi m targs then
       ranked := ranked ++ [(r, m)]
   if ranked.isEmpty then
     return none
@@ -167,20 +173,22 @@ private def resolveStdArgClassMethod? (chk : CheckExprFn) (ctx : CheckCtx) (recv
       if !recvIsConst && w1.isConst != w2.isConst && w1.params.length == w2.params.length then
         pure (if !w1.isConst then w1 else w2)
       else
-        throw s!"ambiguous call to overloaded method '{clsCanon}::{meth}'"
-    | _ => throw s!"ambiguous call to overloaded method '{clsCanon}::{meth}'"
-  if winner.access == .private_ && !hasClassAccess ctx.sym ctx.enclosingClass ci.canonName then
-    throw s!"cannot access private method '{clsCanon}::{meth}' outside class '{clsCanon}'"
+        throw s!"ambiguous call to overloaded method '{declCls}::{meth}'"
+    | _ => throw s!"ambiguous call to overloaded method '{declCls}::{meth}'"
+  checkMemberAccess ctx.sym ctx.enclosingClass declCls winner.access
+    s!"method '{declCls}::{meth}'"
   if !isArrow && !winner.isConst && !winner.isStatic then
     if !recv.isLVal then
-      throw s!"cannot call mutating method '{clsCanon}::{meth}' on rvalue"
+      throw s!"cannot call mutating method '{declCls}::{meth}' on rvalue"
     ctx.checkNotFrozenExpr recv.expr
   if isArrow && recv.expr == .thisExpr && !winner.isConst && !winner.isStatic then
     ctx.checkNotFrozenVar "this"
   let mut paddedArgs : List TypedExpr := targs
   for p in winner.params.drop targs.length do
     let some defE := p.defaultVal | throw "internal error: missing default method argument"
-    let defCtx := { ctx with curNs := ci.nsPath, curUsings := clsScopeUsingsFull ctx.sym ci }
+    let defCtx := {
+      ctx with curNs := declCi.nsPath, curUsings := clsScopeUsingsFull ctx.sym declCi
+    }
     let td ← chk defCtx defE
     paddedArgs := paddedArgs ++ [td]
   let mut finalExprs : List CppExpr := []
@@ -191,9 +199,9 @@ private def resolveStdArgClassMethod? (chk : CheckExprFn) (ctx : CheckCtx) (recv
     let abi? := match p.ty.ty with
       | .ref inner => some (fnParamRefAbiAt ctx.sym winner.mangledName fullIdx inner)
       | _ => none
-    let ce ← checkStdOrBaseCompat ctx.sym p.ty a s!"argument to '{clsCanon}::{meth}'" abi?
+    let ce ← checkStdOrBaseCompat ctx.sym p.ty a s!"argument to '{declCls}::{meth}'" abi?
     if !p.ty.isAnyRef then
-      checkValueInitMoveCopy ctx.sym p.ty a s!"argument to '{clsCanon}::{meth}'"
+      checkValueInitMoveCopy ctx.sym p.ty a s!"argument to '{declCls}::{meth}'"
       classHooks.checkCopyable ctx p.ty
     finalExprs := finalExprs ++ [ce]
   if winner.isStatic then
@@ -202,13 +210,42 @@ private def resolveStdArgClassMethod? (chk : CheckExprFn) (ctx : CheckCtx) (recv
       ty := winner.retTy, isLVal := winner.retTy.isRef, isMemBacked := winner.retTy.isRef
     })
   else
-    let callExpr :=
-      if isArrow then CppExpr.arrowMethodCall recv.expr winner.mangledName finalExprs
-      else CppExpr.methodCall recv.expr winner.mangledName finalExprs
-    pure (some {
-      expr := callExpr, ty := winner.retTy
-      isLVal := winner.retTy.isRef, isMemBacked := winner.retTy.isRef
-    })
+    let isThisCtorDtor := isArrow && recv.expr == .thisExpr && ctx.inCtorOrDtor
+    let canDevirt :=
+      !winner.isVirtual || recvCi.isFinal || winner.isFinal || isThisCtorDtor ||
+        (!isArrow && !recv.ty.isRef)
+    if canDevirt then
+      if winner.isPureVirtual then
+        throw (s!"cannot call pure virtual method '{declCls}::{meth}' statically " ++
+          "(e.g. inside constructor or destructor)")
+      let projRecv : CppExpr :=
+        if clsCanon == declCls || recv.expr == .thisExpr then recv.expr
+        else
+          match baseChainDepth ctx.sym clsCanon declCls with
+          | some (d + 1) =>
+            if isArrow then
+              let b0 := CppExpr.arrow recv.expr "__base"
+              let bk := (List.range d).foldl (fun acc _ => .field acc "__base") b0
+              .unary .addrOf bk
+            else
+              (List.range (d + 1)).foldl (fun acc _ => .field acc "__base") recv.expr
+          | _ => recv.expr
+      let callExpr :=
+        if isArrow then CppExpr.arrowMethodCall projRecv winner.mangledName finalExprs
+        else CppExpr.methodCall projRecv winner.mangledName finalExprs
+      pure (some {
+        expr := callExpr, ty := winner.retTy
+        isLVal := winner.retTy.isRef, isMemBacked := winner.retTy.isRef
+      })
+    else
+      let vtag := mkVirtDispatchTag clsCanon winner.mangledName
+      let callExpr :=
+        if isArrow then CppExpr.arrowMethodCall recv.expr vtag finalExprs
+        else CppExpr.methodCall recv.expr vtag finalExprs
+      pure (some {
+        expr := callExpr, ty := winner.retTy
+        isLVal := winner.retTy.isRef, isMemBacked := winner.retTy.isRef
+      })
 
 /-- Build the unified Pass-3 `ResolveHooks` combining PR-CPP-2 (`classHooks`) and PR-CPP-3
 (`overloadHooks`) with exact precedence:
@@ -222,7 +259,8 @@ private def resolveStdArgClassMethod? (chk : CheckExprFn) (ctx : CheckCtx) (recv
 * `resolveBinaryOp`, `resolveUnaryOp`, `resolveIndex`, `resolveCondConv`, `checkFieldAccess`:
   `overloadHooks` + `classHooks`.
 * `checkCopyable`: runs BOTH hooks. -/
-partial def buildFullHooks (extra : ResolveHooks := {}) : ResolveHooks :=
+partial def buildFullHooks (extra0 : ResolveHooks := {}) : ResolveHooks :=
+  let extra := ResolveHooks.compose objHooks extra0
   let ov := mkOverloadHooks classHooks
   let rec selfHooks : ResolveHooks := {
     resolveUnqualIdent := fun ctx nm => do
@@ -606,7 +644,9 @@ def mergeC0TranslationUnits (tus : List TranslationUnit) : Except String Transla
     for d in tu.decls do
       if let .fnDef fd := d then
         if let some prev := definedFns.get? fd.name then
-          if !(fd.isInline && prev.isInline && prev == fd) then
+          let isIdenticalVThunk :=
+            (fd.name.endsWith "__vthunk" || fd.name.endsWith "__vdtor") && prev == fd
+          if !((fd.isInline && prev.isInline && prev == fd) || isIdenticalVThunk) then
             throw s!"duplicate definition of function '{fd.name}' across C++0 translation units"
         else
           definedFns := definedFns.insert fd.name fd
@@ -675,7 +715,17 @@ def mergeC0TranslationUnits (tus : List TranslationUnit) : Except String Transla
           bodyDecls := bodyDecls ++ [.staticAssert c msg]
       | .pragma p =>
         bodyDecls := bodyDecls ++ [.pragma p]
-  pure { decls := typeDecls ++ externDecls ++ bodyDecls }
+  let mut seenCallTables : Std.HashMap String CallTableDecl := {}
+  let mut mergedCallTables : List CallTableDecl := []
+  for tu in tus do
+    for ct in tu.callTables do
+      if let some prev := seenCallTables.get? ct.name then
+        if prev != ct then
+          throw s!"conflicting call_table '{ct.name}' across translation units"
+      else
+        seenCallTables := seenCallTables.insert ct.name ct
+        mergedCallTables := mergedCallTables ++ [ct]
+  pure { decls := typeDecls ++ externDecls ++ bodyDecls, callTables := mergedCallTables }
 
 /-! ## Public 7-Pass Compilation Entry Points -/
 
@@ -699,10 +749,11 @@ private def compileCpp0ToC0AtIdx (tuIdx : Nat) (src : String)
   let unit1b ← pruneConstexprAndAsserts sym1L ceFns unit1L
   -- Pass 1c: Unroll local `InplaceVector<T, N>` & monomorphize `UniquePtr<T>` / `Array<T>`
   let (unit1, sym1, boringReg) ← lowerBoringContainers sym1L unit1b
-  -- Pass 1d: Classes + Move Semantics metadata + Overloads/Operators
-  let sym2 ← collectClasses unit1 sym1
-  let unit1m ← resolveAndMergeClasses sym2 unit1
-  let (unit1mv, sym2b, moveTbl) ← collectMoveSemantics unit1m sym2
+  -- Pass 1d: Hierarchy/VTables + Classes + Move Semantics metadata + Overloads/Operators
+  let (unit1m, sym1h, hPlan) ← buildClassHierarchies unit1 sym1
+  let sym2 ← collectClassesWithPlan hPlan unit1m sym1h
+  let (sym2v, vtables) ← registerVirtualTables hPlan sym2
+  let (unit1mv, sym2b, moveTbl) ← collectMoveSemantics unit1m sym2v
   let (unit1c, sym3) ← collectOperators unit1mv sym2b
   -- Pass 2: Sugar expansion (`TRY`, `TRY_VOID`, range-`for`, `std::swap`) BEFORE Pass 3 & 4 RAII
   let unit2 ← expandSugar sym3 unit1c
@@ -713,7 +764,7 @@ private def compileCpp0ToC0AtIdx (tuIdx : Nat) (src : String)
   let unit3a ← checkAndResolveBodies hooks sym3 unit2
   let unit3b ← checkClassBodies hooks sym3 unit3a
   let (unit3c0, sym3b0) ← checkAndLowerMoves hooks sym3 moveTbl unit3b
-  -- Pass 3.5: Closed-world function-pointer & stateless-lambda tag synthesis
+  -- Pass 3.5: Closed-world function-pointer & stateless-lambda `call_table` synthesis
   let (unit3c, sym3b, fnTables) ← resolveFnPtrTables tuIdx sym3b0 unit3c0
   -- Pass 4: Deterministic lexical-scope RAII destructors + moved-from destructor suppression
   let unit4a ← insertRaiiDtors sym3b unit3c
@@ -721,11 +772,12 @@ private def compileCpp0ToC0AtIdx (tuIdx : Nat) (src : String)
   -- Pass 5a: Lower classes, methods, ctors, dtors & SROA class locals (shielding std exprs)
   let (unit4Sh, shieldTbl) := shieldStdExprs unit4
   let (unit5aSh, sym4a) ← lowerClassesAndSroaWithSym sym3b unit4Sh
-  let unit5a ← unshieldStdExprs shieldTbl unit5aSh
+  let unit5a0 ← unshieldStdExprs shieldTbl unit5aSh
+  let (unit5a1, sym4v) ← emitVThunks hPlan sym4a unit5a0
+  let (unit5a, sym4) ← expandObjHelperCalls sym4v unit5a1
   -- Pass 5b: Lower optional/expected/span SROA tuples, wrapper structs & lazy std helpers
-  let (unit5b0, sym5a) ← lowerStdTypesWithSym sym4a unit5a
-  -- Pass 5c: Synthesize closed-world function-pointer dispatchers & topologically sort functions
-  let (unit5b, sym5) ← finalizeFnPtrTables fnTables sym5a unit5b0
+  let (unit5b0, sym5a) ← lowerStdTypesWithSym sym4 unit5a
+  let (unit5b, sym5) ← finalizeCallTablesAndTopoSort (vtables ++ fnTables) sym5a unit5b0
   -- Pass 6: Lower two-tier T& / const T& references & emit pure C0.TranslationUnit
   lowerRefsAndEmitC0 sym5 unit5b
 

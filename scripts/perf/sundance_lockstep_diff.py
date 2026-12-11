@@ -47,10 +47,16 @@ for _p in (
 import asm_census as ac  # noqa: E402
 import curate_smtlib  # noqa: E402
 import link_native  # noqa: E402
-
-FNV64_OFFSET_BASIS = 0xCBF29CE484222325
-FNV64_PRIME = 0x00000100000001B3
-MASK64 = 0xFFFFFFFFFFFFFFFF
+from _lockstep_common import (  # noqa: E402
+    FNV64_OFFSET_BASIS,
+    FNV64_PRIME,
+    MASK64,
+    c_fnv1a_64_helpers,
+    diff_record_fields,
+    fnv1a_64_bytes,
+    fnv1a_64_u64,
+    parse_kv_trace_line,
+)
 
 DEFAULT_CACHE_DIR = pathlib.Path(
     os.environ.get("SUNDANCE_LOCKSTEP_CACHE") or "/tmp/sundance_lockstep_cache_v1"
@@ -86,37 +92,24 @@ TRACED_BOUNDARY_SPECS: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     ),
     ("LIRA_STEP_AUX", "sundance_lira_emit_step_aux", ("uint64_t",) * 5, "uint64_t"),
     ("LIRA_CPCP", "sundance_lira_solve_cpcp", ("uint64_t",) * 6, "uint64_t"),
-    ("CHK_TSEITIN", "sc_check_tseitin", ("uint64_t", "uint64_t"), "uint64_t"),
-    ("CHK_DT_QUANT", "sc_check_dt_quant", ("uint64_t", "uint64_t"), "uint64_t"),
-    ("CHK_SUB_CC", "sc_check_sub_cc", ("uint64_t", "uint64_t"), "uint64_t"),
-    ("CHK_SUB_LFK", "sc_check_sub_lfk", ("uint64_t", "uint64_t"), "uint64_t"),
-    ("CHK_SUB_BVP", "sc_check_sub_bvp", ("uint64_t", "uint64_t"), "uint64_t"),
-    ("CHK_SUB_LIA", "sc_check_sub_lia_bb", ("uint64_t", "uint64_t"), "uint64_t"),
-    ("CHK_SUB_LRAT", "sc_check_sub_lrat", ("uint64_t", "uint64_t"), "uint64_t"),
-    ("CHK_DONE", "sundance_check_bytes", ("uint64_t",) * 6, "uint64_t"),
+    ("CHK_TSEITIN", "cpc_check_tseitin", ("uint64_t",) * 3, "uint64_t"),
+    ("CHK_DT_QUANT", "cpc_check_dt_quant", ("uint64_t",) * 3, "uint64_t"),
+    ("CHK_ARRAY", "cpc_check_array", ("uint64_t",) * 3, "uint64_t"),
+    ("CHK_SUB_CC", "cpc_check_sub_cc", ("uint64_t", "uint64_t"), "uint64_t"),
+    ("CHK_SUB_LFK", "cpc_check_sub_lfk", ("uint64_t",) * 3, "uint64_t"),
+    ("CHK_SUB_BVP", "cpc_check_sub_bvp", ("uint64_t", "uint64_t"), "uint64_t"),
+    ("CHK_SUB_LIA", "cpc_check_sub_lia_bb", ("uint64_t", "uint64_t"), "uint64_t"),
+    ("CHK_SUB_ART", "cpc_check_sub_art", ("uint64_t", "uint64_t"), "uint64_t"),
+    ("CHK_SUB_LRAT", "cpc_check_sub_lrat", ("uint64_t", "uint64_t"), "uint64_t"),
+    ("CHK_DONE", "cpc_check_sundance_core_bytes", ("uint64_t",) * 6, "uint64_t"),
     ("MDL_VALID", "sundance_validate_model_bytes", ("uint64_t",) * 6, "uint64_t"),
     ("SUND_DONE", "sundance_solve_and_check", ("uint64_t",) * 6, "uint64_t"),
 )
 
 COMPARE_FIELDS: tuple[str, ...] = ("ev", "rc", "a0", "a1", "h_pay", "h_run")
-
-
-def fnv1a_64_bytes(data: bytes, h: int = FNV64_OFFSET_BASIS) -> int:
-    """Compute 64-bit FNV-1a over raw bytes (matching `sun_fnv_bytes` in C)."""
-    cur = h & MASK64
-    for b in data:
-        cur = ((cur ^ b) * FNV64_PRIME) & MASK64
-    return cur
-
-
-def fnv1a_64_u64(val: int, h: int = FNV64_OFFSET_BASIS) -> int:
-    """Compute 64-bit FNV-1a over one little-endian uint64_t (matching `sun_fnv_u64` in C)."""
-    v = val & MASK64
-    cur = h & MASK64
-    for _ in range(8):
-        cur = ((cur ^ (v & 0xFF)) * FNV64_PRIME) & MASK64
-        v >>= 8
-    return cur
+_SUN_INT_FIELDS: frozenset[str] = frozenset({"seq", "rc", "a0", "a1"})
+_SUN_LOWER_FIELDS: frozenset[str] = frozenset({"h_pay", "h_run"})
+_SUN_ALLOWED_FIELDS: frozenset[str] = _SUN_INT_FIELDS | _SUN_LOWER_FIELDS | frozenset({"ev"})
 
 
 def classify_subsystem(ev: str) -> str:
@@ -140,23 +133,14 @@ def classify_subsystem(ev: str) -> str:
 
 def parse_trace_line(line: str) -> dict[str, Any] | None:
     """Parse one `SUN1\\t...` trace line into a typed dictionary; ignore non-trace lines."""
-    s = line.strip()
-    if not s.startswith("SUN1\t"):
-        return None
-    parts = s.split("\t")
-    rec: dict[str, Any] = {}
-    for tok in parts[1:]:
-        if "=" not in tok:
-            continue
-        k, v = tok.split("=", 1)
-        if k in ("seq", "rc", "a0", "a1"):
-            rec[k] = int(v, 10)
-        elif k in ("ev", "h_pay", "h_run"):
-            rec[k] = v.lower() if k.startswith("h_") else v
-    for req in ("seq", *COMPARE_FIELDS):
-        if req not in rec:
-            return None
-    return rec
+    return parse_kv_trace_line(
+        line,
+        prefix="SUN1\t",
+        int_fields=_SUN_INT_FIELDS,
+        lower_fields=_SUN_LOWER_FIELDS,
+        allowed_fields=_SUN_ALLOWED_FIELDS,
+        required_fields=("seq", *COMPARE_FIELDS),
+    )
 
 
 def compare_trace_records(
@@ -166,13 +150,7 @@ def compare_trace_records(
     cand_label: str = "cand",
 ) -> list[dict[str, Any]]:
     """Return field-level differences between two parsed `SUN1` records."""
-    diffs: list[dict[str, Any]] = []
-    for fld in COMPARE_FIELDS:
-        rv = ref_rec.get(fld)
-        cv = cand_rec.get(fld)
-        if rv != cv:
-            diffs.append({"field": fld, ref_label: rv, cand_label: cv})
-    return diffs
+    return diff_record_fields(ref_rec, cand_rec, COMPARE_FIELDS, ref_label, cand_label)
 
 
 def bisect_first_divergence(
@@ -367,9 +345,15 @@ private def numShards : Nat := {NUM_SHARDS}
 mutual
 private def mapTFlatSyms (m : Sym → Sym) {{rs : List Ty}} : TFlat rs → TFlat rs
   | .let_ op k => .let_ op (mapTFlatSyms m k)
+  | .roAddr sym k => .roAddr (m sym) (mapTFlatSyms m k)
   | .load t a k => .load t a (mapTFlatSyms m k)
   | .store v a k => .store v a (mapTFlatSyms m k)
   | .call f bs args k => .call (m f) bs args (mapTFlatSyms m k)
+  | .callTable tbl bs idx args k =>
+    .callTable {{ tbl with name := m tbl.name, targets := tbl.targets.map m }} bs idx args
+      (mapTFlatSyms m k)
+  | .stackalloc sz al ts body k =>
+    .stackalloc sz al ts (mapTFlatSyms m body) (mapTFlatSyms m k)
   | .jnz c t e => .jnz c (mapTFlatSyms m t) (mapTFlatSyms m e)
   | .jump j args => .jump j args
   | .ret vs => .ret vs
@@ -442,7 +426,8 @@ def main (args : List String) : IO Unit := do
 """
 
 
-SUN_TRACE_HOOKS_C = r"""
+SUN_TRACE_HOOKS_C = (
+    r"""
 #define _POSIX_C_SOURCE 200809L
 #include <inttypes.h>
 #include <stdint.h>
@@ -474,32 +459,9 @@ static char g_fault_field[16];
 static unsigned g_fault_bit = 0u;
 static uint64_t g_fault_seen = 0ULL;
 
-static inline uint64_t sun_fnv_init(void) {
-  return 14695981039346656037ULL;
-}
-
-static inline uint64_t sun_fnv_bytes(uint64_t h, const void *ptr, size_t len) {
-  const uint8_t *p = (const uint8_t *)ptr;
-  for (size_t i = 0; i < len; i++) {
-    h ^= (uint64_t)p[i];
-    h *= 1099511628211ULL;
-  }
-  return h;
-}
-
-static inline uint64_t sun_fnv_u64(uint64_t h, uint64_t v) {
-  for (int b = 0; b < 8; b++) {
-    h ^= (v & 0xFFULL);
-    h *= 1099511628211ULL;
-    v >>= 8;
-  }
-  return h;
-}
-
-static inline uint64_t sun_fnv_str(uint64_t h, const char *s) {
-  return sun_fnv_bytes(h, s, strlen(s));
-}
-
+"""
+    + c_fnv1a_64_helpers("sun")
+    + r"""
 static inline uint32_t sun_rd32(const uint8_t *p, size_t o) {
   return (uint32_t)p[o] | ((uint32_t)p[o + 1u] << 8) |
          ((uint32_t)p[o + 2u] << 16) | ((uint32_t)p[o + 3u] << 24);
@@ -615,14 +577,16 @@ extern uint64_t __real_sundance_lira_check_lira(uint64_t);
 extern uint32_t __real_sundance_lira_extract_conflict_lits(uint64_t,uint64_t,uint32_t);
 extern uint64_t __real_sundance_lira_emit_step_aux(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
 extern uint64_t __real_sundance_lira_solve_cpcp(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
-extern uint64_t __real_sc_check_tseitin(uint64_t,uint64_t);
-extern uint64_t __real_sc_check_dt_quant(uint64_t,uint64_t);
-extern uint64_t __real_sc_check_sub_cc(uint64_t,uint64_t);
-extern uint64_t __real_sc_check_sub_lfk(uint64_t,uint64_t);
-extern uint64_t __real_sc_check_sub_bvp(uint64_t,uint64_t);
-extern uint64_t __real_sc_check_sub_lia_bb(uint64_t,uint64_t);
-extern uint64_t __real_sc_check_sub_lrat(uint64_t,uint64_t);
-extern uint64_t __real_sundance_check_bytes(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
+extern uint64_t __real_cpc_check_tseitin(uint64_t,uint64_t,uint64_t);
+extern uint64_t __real_cpc_check_dt_quant(uint64_t,uint64_t,uint64_t);
+extern uint64_t __real_cpc_check_array(uint64_t,uint64_t,uint64_t);
+extern uint64_t __real_cpc_check_sub_cc(uint64_t,uint64_t);
+extern uint64_t __real_cpc_check_sub_lfk(uint64_t,uint64_t,uint64_t);
+extern uint64_t __real_cpc_check_sub_bvp(uint64_t,uint64_t);
+extern uint64_t __real_cpc_check_sub_lia_bb(uint64_t,uint64_t);
+extern uint64_t __real_cpc_check_sub_art(uint64_t,uint64_t);
+extern uint64_t __real_cpc_check_sub_lrat(uint64_t,uint64_t);
+extern uint64_t __real_cpc_check_sundance_core_bytes(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
 extern uint64_t __real_sundance_validate_model_bytes(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
 extern uint64_t __real_sundance_solve_and_check(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
 
@@ -838,28 +802,59 @@ uint64_t sundance_lira_solve_cpcp(uint64_t p0, uint64_t p1, uint64_t p2, uint64_
   return rc;
 }
 
-#define WRAP_CHK_STEP(EV_STR, FN_SYM) \
+static inline uint64_t sun_step_word_off(uint64_t work_ptr, uint64_t step_ptr) {
+  if (work_ptr == 0ULL || step_ptr == 0ULL) return 0ULL;
+  const uint8_t *st = (const uint8_t *)(uintptr_t)work_ptr;
+  uint64_t cert_ptr = (uint64_t)sun_rd32(st, 16u) | ((uint64_t)sun_rd32(st, 20u) << 32);
+  return (step_ptr >= cert_ptr) ? ((step_ptr - cert_ptr) >> 2) : 0ULL;
+}
+
+#define WRAP_CHK_RULE3(EV_STR, FN_SYM) \
+  uint64_t FN_SYM(uint64_t p0, uint64_t p1, uint64_t p2) { \
+    int fh = sun_check_fault_hit(EV_STR); \
+    uint64_t ok = __real_##FN_SYM(p0, p1, p2); \
+    if (fh && strcmp(g_fault_field, "ret") == 0) ok ^= (1ULL << g_fault_bit); \
+    uint64_t h = sun_fnv_u64(sun_fnv_u64(sun_fnv_init(), p2), ok); \
+    sun_emit_ev(EV_STR, ok, p2, ok, h, fh); \
+    return ok; \
+  }
+
+#define WRAP_CHK_SUB2(EV_STR, FN_SYM) \
   uint64_t FN_SYM(uint64_t p0, uint64_t p1) { \
     int fh = sun_check_fault_hit(EV_STR); \
     uint64_t ok = __real_##FN_SYM(p0, p1); \
     if (fh && strcmp(g_fault_field, "ret") == 0) ok ^= (1ULL << g_fault_bit); \
-    uint64_t h = sun_fnv_u64(sun_fnv_u64(sun_fnv_init(), p1), ok); \
-    sun_emit_ev(EV_STR, ok, p1, ok, h, fh); \
+    uint64_t woff = sun_step_word_off(p0, p1); \
+    uint64_t h = sun_fnv_u64(sun_fnv_u64(sun_fnv_init(), woff), ok); \
+    sun_emit_ev(EV_STR, ok, woff, ok, h, fh); \
     return ok; \
   }
 
-WRAP_CHK_STEP("CHK_TSEITIN",  sc_check_tseitin)
-WRAP_CHK_STEP("CHK_DT_QUANT", sc_check_dt_quant)
-WRAP_CHK_STEP("CHK_SUB_CC",   sc_check_sub_cc)
-WRAP_CHK_STEP("CHK_SUB_LFK",  sc_check_sub_lfk)
-WRAP_CHK_STEP("CHK_SUB_BVP",  sc_check_sub_bvp)
-WRAP_CHK_STEP("CHK_SUB_LIA",  sc_check_sub_lia_bb)
-WRAP_CHK_STEP("CHK_SUB_LRAT", sc_check_sub_lrat)
+#define WRAP_CHK_SUB3(EV_STR, FN_SYM) \
+  uint64_t FN_SYM(uint64_t p0, uint64_t p1, uint64_t p2) { \
+    int fh = sun_check_fault_hit(EV_STR); \
+    uint64_t ok = __real_##FN_SYM(p0, p1, p2); \
+    if (fh && strcmp(g_fault_field, "ret") == 0) ok ^= (1ULL << g_fault_bit); \
+    uint64_t woff = sun_step_word_off(p0, p1); \
+    uint64_t h = sun_fnv_u64(sun_fnv_u64(sun_fnv_u64(sun_fnv_init(), woff), p2), ok); \
+    sun_emit_ev(EV_STR, ok, woff, p2, h, fh); \
+    return ok; \
+  }
 
-uint64_t sundance_check_bytes(uint64_t p0, uint64_t p1, uint64_t p2, uint64_t p3,
-                              uint64_t p4, uint64_t p5) {
+WRAP_CHK_RULE3("CHK_TSEITIN",  cpc_check_tseitin)
+WRAP_CHK_RULE3("CHK_DT_QUANT", cpc_check_dt_quant)
+WRAP_CHK_RULE3("CHK_ARRAY",    cpc_check_array)
+WRAP_CHK_SUB2("CHK_SUB_CC",    cpc_check_sub_cc)
+WRAP_CHK_SUB3("CHK_SUB_LFK",   cpc_check_sub_lfk)
+WRAP_CHK_SUB2("CHK_SUB_BVP",   cpc_check_sub_bvp)
+WRAP_CHK_SUB2("CHK_SUB_LIA",   cpc_check_sub_lia_bb)
+WRAP_CHK_SUB2("CHK_SUB_ART",   cpc_check_sub_art)
+WRAP_CHK_SUB2("CHK_SUB_LRAT",  cpc_check_sub_lrat)
+
+uint64_t cpc_check_sundance_core_bytes(uint64_t p0, uint64_t p1, uint64_t p2, uint64_t p3,
+                                       uint64_t p4, uint64_t p5) {
   int fh = sun_check_fault_hit("CHK_DONE");
-  uint64_t rc = __real_sundance_check_bytes(p0, p1, p2, p3, p4, p5);
+  uint64_t rc = __real_cpc_check_sundance_core_bytes(p0, p1, p2, p3, p4, p5);
   if (fh && strcmp(g_fault_field, "ret") == 0) rc ^= (1ULL << g_fault_bit);
   uint64_t h = sun_fnv_u64(sun_fnv_init(), rc);
   if (p0 != 0ULL && p1 > 0ULL) h = sun_fnv_bytes(h, (const void *)(uintptr_t)p0, (size_t)p1);
@@ -962,6 +957,7 @@ int main(int argc, char **argv) {
   return 0;
 }
 """
+)
 
 
 DEFAULT_LANES: str = (
@@ -1007,7 +1003,7 @@ def _sundance_source_fingerprint(root: pathlib.Path) -> str:
     h = hashlib.sha256()
     h.update(_build_emitter_lean_source("x86_64").encode("utf-8"))
     h.update(_build_emitter_lean_source("aarch64").encode("utf-8"))
-    for sub in ("LeanQbe/T/Examples/Sundance/Src", "LeanQbe/T/Examples/Sundance/Check"):
+    for sub in ("LeanQbe/T/Examples/Sundance/Src", "LeanQbe/T/Examples/Cpc/CheckCore/Src"):
         d = root / sub
         if d.is_dir():
             for fp in sorted(d.glob("*.lean")):

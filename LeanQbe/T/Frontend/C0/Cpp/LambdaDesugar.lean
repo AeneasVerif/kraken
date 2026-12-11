@@ -75,8 +75,8 @@ private structure LambdaState : Type where
 private abbrev LambdaM := StateT LambdaState (Except String)
 
 private def resolveBaseCanon? (sym : SymbolTable) (curNs : List String) (usings : ScopeUsings)
-    (isGlobal : Bool) (basePath : List String) : Option String :=
-  match resolveClassInScope sym curNs usings basePath isGlobal with
+    (b : BaseSpec) : Option String :=
+  match resolveClassInScope sym curNs usings b.basePath b.isGlobal with
   | .ok v => v
   | .error _ => none
 
@@ -89,10 +89,11 @@ private partial def lookupPreField? (env : LambdaEnv) (clsCanon : String) (fld :
       some fi.ty
     else
       let cd ← env.clsDecls.get? clsCanon
-      let (isG, bPath) ← cd.baseClass
-      let cUs := (env.sym.activeUsings ci.nsPath).merge { typeAliases := ci.typeAliases }
-      let baseCanon ← resolveBaseCanon? env.sym ci.nsPath cUs isG bPath
-      lookupPreField? env baseCanon fld (fuel - 1)
+      cd.bases.findSome? fun b =>
+        let cUs := (env.sym.activeUsings ci.nsPath).merge { typeAliases := ci.typeAliases }
+        match resolveBaseCanon? env.sym ci.nsPath cUs b with
+        | some baseCanon => lookupPreField? env baseCanon fld (fuel - 1)
+        | none => none
 
 private partial def lookupPreMethod? (env : LambdaEnv) (clsCanon : String) (meth : String)
     (fuel : Nat := 16) : Option MethodDecl := do
@@ -103,10 +104,11 @@ private partial def lookupPreMethod? (env : LambdaEnv) (clsCanon : String) (meth
       some md
     else
       let ci ← env.sym.classes.get? clsCanon
-      let (isG, bPath) ← cd.baseClass
-      let cUs := (env.sym.activeUsings ci.nsPath).merge { typeAliases := ci.typeAliases }
-      let baseCanon ← resolveBaseCanon? env.sym ci.nsPath cUs isG bPath
-      lookupPreMethod? env baseCanon meth (fuel - 1)
+      cd.bases.findSome? fun b =>
+        let cUs := (env.sym.activeUsings ci.nsPath).merge { typeAliases := ci.typeAliases }
+        match resolveBaseCanon? env.sym ci.nsPath cUs b with
+        | some baseCanon => lookupPreMethod? env baseCanon meth (fuel - 1)
+        | none => none
 
 private partial def isMoveOnlyQualTy (env : LambdaEnv) (qt : QualType) (fuel : Nat := 8) : Bool :=
   if fuel == 0 || qt.isAnyRef then false
@@ -464,6 +466,14 @@ private partial def inferPreType (env : LambdaEnv) (e : CppExpr) : Except String
         | some a => do pure { (← inferPreType env a).stripRef with isConst := false }
         | none => throw s!"std::{fn} expects arguments"
     | "find" => pure (QualType.plain (.optional (QualType.plain CppType.u64)))
+    | "cpp0::is_a" => pure (QualType.plain .bool)
+    | "cpp0::dyn_cast" =>
+      let [sub] := tyArgs | throw "cpp0::dyn_cast expects 1 type argument"
+      let rSub ← resTy sub
+      let p0 ← match args.head? with | some a => inferPreType env a | none => pure rSub
+      let srcC := match p0.stripRef.ty with | .ptr inn => inn.isConst | _ => false
+      pure (QualType.plain (.ptr { rSub with isConst := srcC || rSub.isConst }))
+    | "cpp0::destroy" => pure (QualType.plain .void)
     | _ => throw s!"unknown std utility '{fn}'"
   | .methodCall obj meth _ | .arrowMethodCall obj meth _ =>
     let isArr := e matches .arrowMethodCall _ _ _

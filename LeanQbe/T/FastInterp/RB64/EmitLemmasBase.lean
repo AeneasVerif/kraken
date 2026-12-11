@@ -1574,6 +1574,10 @@ theorem opReqSlots_copy (depth : Nat) {t : Ty} (a : Arg K t) :
     QbeToRB64.opReqSlots depth ⟨.copy t, (a, ())⟩ = depth + 1 := by
   cases t with | bits n => prove_opReq_bits n | bool | float _ | pair _ _ => rfl
 
+theorem opReqSlots_declassify (depth : Nat) {t : Ty} (a : Arg K t) :
+    QbeToRB64.opReqSlots depth ⟨.declassify t, (a, ())⟩ = depth + 1 := by
+  cases t with | bits n => prove_opReq_bits n | bool | float _ | pair _ _ => rfl
+
 theorem opReqSlots_add (depth : Nat) {t : Ty} (a b : Arg K t) :
     QbeToRB64.opReqSlots depth ⟨.add t, (a, b, ())⟩ = depth + 1 := by
   cases t with | bits n => prove_opReq_bits n | bool | float _ | pair _ _ => rfl

@@ -130,6 +130,7 @@ structure SearchSparseInvW (F0 : CNF Nat) (F_cur : List (List Nat))
   marks_clear : MarksClear h vs
   arena_nodup : ArenaVarsNodup h.arena_len.toNat vs.arena
   last_learned : LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned
+  first_red_ok : FirstReducibleOk h.arena_len.toNat h.first_reducible vs.arena
   extend_len_le : h.extend_len.toNat ≤ h.extend_cap.toNat
   dense_zero : h.dense_mode = 0#64
   swp_sched_len_le : (vs.glue_used[23]?.getD 0#32).toNat ≤ h.max_vars.toNat + 1

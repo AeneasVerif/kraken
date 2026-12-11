@@ -175,7 +175,7 @@ theorem emitTern2_length (depth : Nat) {t0 t1 t2 : Ty} (a0 : Arg K t0) (a1 : Arg
 private theorem emitOp_length_aux (depth : Nat) :
     {ts : List Ty} → (op : Op K ts) →
     (emitOp depth op).length = (emitOp 0 op).length
-  | _, ⟨.copy _, (_, ())⟩ => rfl
+  | _, ⟨.copy _, (_, ())⟩ | _, ⟨.declassify _, (_, ())⟩ => rfl
   | _, ⟨.add t, (a, b, ())⟩ => by
     cases t <;> cases a <;> cases b <;> rfl
   | _, ⟨.sub t, (a, b, ())⟩ => by
@@ -214,12 +214,12 @@ private theorem emitOp_length_aux (depth : Nat) :
     | _ => rfl
   | _, ⟨.bswap t, (a, ())⟩ => by
     cases t with
+    | bool => cases a <;> rfl
     | bits n =>
       cases a <;> (
-        change List.length (if n % 8 != 0 then _ else if n == 0 then _ else _) =
-            List.length (if n % 8 != 0 then _ else if n == 0 then _ else _)
-        split <;> try split
-        all_goals rfl)
+        change List.length (if 8 * (n / 8) == 0 then _ else _) =
+            List.length (if 8 * (n / 8) == 0 then _ else _)
+        split <;> rfl)
     | _ => rfl
   | _, ⟨.clz n, (a, ())⟩ => by
     cases n <;> cases a <;> rfl
@@ -277,6 +277,11 @@ private theorem emitOp_length_aux (depth : Nat) :
   | _, ⟨.ffma t, _⟩ | _, ⟨.fsqrt t, _⟩ | _, ⟨.fneg t, _⟩ | _, ⟨.fabs t, _⟩
   | _, ⟨.fcmp _ t _ _, _⟩ => by
     cases t <;> rfl
+  | _, ⟨.pcmpMask _ t, (_, _, ())⟩ | _, ⟨.perm128 t _, (_, _, ())⟩
+  | _, ⟨.vmovemask t, (_, ())⟩ => by cases t <;> rfl
+  | _, ⟨.insertLane u t _, (_, _, ())⟩ | _, ⟨.permd u t, (_, _, ())⟩
+  | _, ⟨.splat u t, (_, ())⟩ | _, ⟨.extractLane u t _, (_, ())⟩ => by
+    cases u <;> cases t <;> rfl
   | _, ⟨.fshl _, _⟩ | _, ⟨.fshr _, _⟩
   | _, ⟨.cls _, _⟩ | _, ⟨.rbit _, _⟩
   | _, ⟨.sha256rnds2, _⟩ | _, ⟨.sha256msg1, _⟩ | _, ⟨.sha256msg2, _⟩
@@ -356,6 +361,7 @@ theorem emit_length (base : Nat) (ctx : Ctx) {rs : List Ty} :
     dsimp only [emit, size]
     rw [List.length_append, emitOp_length, emit_length _ (ctx.pushDepth _) k]
     rfl
+  | .roAddr _ _ => rfl
   | .load t a k => by
     dsimp only [emit, size]
     rw [List.length_append, emitLoad_length, emit_length _ (ctx.pushDepth 1) k]
@@ -363,11 +369,19 @@ theorem emit_length (base : Nat) (ctx : Ctx) {rs : List Ty} :
   | .store v a k => by
     dsimp only [emit, size]
     rw [List.length_append, emitStore_length, emit_length _ ctx k]
-  | .call f bs args k => by
+  | .call f bs args k _ => by
     dsimp only [emit, size]
     simp only [List.length_append, List.length_singleton, emitArgsTo_length]
     rw [emit_length _ (ctx.pushDepth bs.length) k]
     rfl
+  | .callTable _ bs idx _ k => by
+    dsimp only [emit, size]
+    simp only [List.length_append, List.length_singleton, emitArgsTo_length]
+    rw [show (materializeArg ctx.depth (ctx.depth + _) idx).1.length = argImmCost idx by
+          cases idx <;> rfl]
+    rw [emit_length _ (ctx.pushDepth bs.length) k]
+    rfl
+  | .stackalloc _ _ _ _ _ => rfl
   | .jnz (.imm true) t _ => emit_length base ctx t
   | .jnz (.imm false) _ e => emit_length base ctx e
   | .jnz (.var _) t e => by
@@ -407,9 +421,12 @@ end
 theorem size_pos (dctx : DepthCtx) {rs : List Ty} : (tf : TFlat rs) → 0 < size dctx tf
   | .let_ (ts := ts) _ k => by
     dsimp only [size]; have := size_pos (dctx.pushDepth ts.length) k; omega
+  | .roAddr _ _ => by dsimp only [size]; omega
   | .load _ _ _ => by dsimp only [size]; omega
   | .store _ _ _ => by dsimp only [size]; omega
-  | .call _ _ _ _ => by dsimp only [size]; omega
+  | .call _ _ _ _ _ => by dsimp only [size]; omega
+  | .callTable _ _ _ _ _ => by dsimp only [size]; omega
+  | .stackalloc _ _ _ _ _ => by simp [size]
   | .jnz (.imm true) t _ => size_pos dctx t
   | .jnz (.imm false) _ e => size_pos dctx e
   | .jnz (.var _) _ _ => by dsimp only [size]; omega
@@ -451,8 +468,9 @@ theorem codeAt_store {P : Prog} {pc : Nat} {ctx : Ctx} {rs : List Ty}
   exact ⟨codeSliceAt_append_left h, codeSliceAt_append_right h⟩
 
 theorem codeAt_call {P : Prog} {pc : Nat} {ctx : Ctx} {rs : List Ty}
-    {f : Sym} {as : List Ty} {bs : List Ty} {args : Tup (Arg K) as} {k : TFlat rs}
-    (h : CodeAt P pc ctx (.call f bs args k)) :
+    {f : Sym} {as : List Ty} {bs : List Ty} {hint : InlineHint}
+    {args : Tup (Arg K) as} {k : TFlat rs}
+    (h : CodeAt P pc ctx (.call f bs (hint := hint) args k)) :
     let pre := emitArgsTo ctx.depth ctx.depth args
     let callIns := match lookupFnIdx ctx.fnTable f as bs with
       | some idx => .call (UInt32.ofNat idx) (UInt16.ofNat ctx.depth) (UInt16.ofNat ctx.depth)
@@ -467,6 +485,32 @@ theorem codeAt_call {P : Prog} {pc : Nat} {ctx : Ctx} {rs : List Ty}
   have h2 := codeSliceAt_append_right h12
   simp only [List.length_append, List.length_singleton] at h3
   exact ⟨h1, codeSliceAt_singleton_get h2, h3⟩
+
+theorem codeAt_callTable {P : Prog} {pc : Nat} {ctx : Ctx} {rs : List Ty}
+    {tbl : CallTable} {as : List Ty} {bs : List Ty}
+    {idx : Arg K i32} {args : Tup (Arg K) as} {k : TFlat rs}
+    (h : CodeAt P pc ctx (.callTable tbl bs idx args k)) :
+    let preArgs := emitArgsTo ctx.depth ctx.depth args
+    let mIdx := materializeArg ctx.depth (ctx.depth + as.length) idx
+    let callIns := match lookupCallTableIdx ctx.ctTable tbl as bs with
+      | some tblIdx =>
+        .callTable (UInt32.ofNat tblIdx) mIdx.2.1
+          (UInt16.ofNat ctx.depth) (UInt16.ofNat ctx.depth)
+          (UInt16.ofNat as.length) (UInt16.ofNat bs.length)
+      | none => .trap
+    CodeSliceAt P.code pc preArgs ∧
+      CodeSliceAt P.code (pc + preArgs.length) mIdx.1 ∧
+      P.code[pc + preArgs.length + mIdx.1.length]? = some callIns ∧
+      CodeAt P (pc + preArgs.length + mIdx.1.length + 1) (ctx.pushDepth bs.length) k := by
+  dsimp only [CodeAt, emit] at h ⊢
+  have h123 := codeSliceAt_append_left h
+  have h4 := codeSliceAt_append_right h
+  have h12 := codeSliceAt_append_left h123
+  have h3 := codeSliceAt_append_right h123
+  have h1 := codeSliceAt_append_left h12
+  have h2 := codeSliceAt_append_right h12
+  simp only [List.length_append, List.length_singleton, ← Nat.add_assoc] at h3 h4
+  exact ⟨h1, h2, codeSliceAt_singleton_get h3, h4⟩
 
 theorem codeAt_jnz_imm_true {P : Prog} {pc : Nat} {ctx : Ctx} {rs : List Ty}
     {t e : TFlat rs} (h : CodeAt P pc ctx (.jnz (.imm true) t e)) :

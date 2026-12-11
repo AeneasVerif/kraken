@@ -103,17 +103,12 @@ public theorem opCode_wp_totalPure_det : {as rs : List Ty} → (c : OpCode as rs
     c.wp args p →
     ∃ v : Tup Val rs, ∀ q : Tup Val rs → Prop, (q v → c.wp args q) ∧ (c.wp args q → q v)
   | _, _, .copy _, _, (_, ()), p, hp => ⟨_, fun _ => ⟨id, id⟩⟩
-  | _, _, .add t, htot, (_, _, ()), p, hp | _, _, .sub t, htot, (_, _, ()), p, hp
-  | _, _, .mul t, htot, (_, _, ()), p, hp | _, _, .shl t, htot, (_, _, ()), p, hp
-  | _, _, .lshr t, htot, (_, _, ()), p, hp | _, _, .ashr t, htot, (_, _, ()), p, hp
-  | _, _, .rotl t, htot, (_, _, ()), p, hp | _, _, .rotr t, htot, (_, _, ()), p, hp => by
-    dsimp only [isTotalPureOp] at htot
-    have hf : t.hasFloat = false := by cases ht : t.hasFloat <;> simp_all
-    dsimp only [OpCode.wp] at hp ⊢; rw [hf] at hp ⊢; exact ⟨_, fun _ => ⟨id, id⟩⟩
-  | _, _, .neg t, htot, (_, ()), p, hp => by
-    dsimp only [isTotalPureOp] at htot
-    have hf : t.hasFloat = false := by cases ht : t.hasFloat <;> simp_all
-    dsimp only [OpCode.wp] at hp ⊢; rw [hf] at hp ⊢; exact ⟨_, fun _ => ⟨id, id⟩⟩
+  | _, _, .add _, _, (_, _, ()), _, _ | _, _, .sub _, _, (_, _, ()), _, _
+  | _, _, .mul _, _, (_, _, ()), _, _ | _, _, .shl _, _, (_, _, ()), _, _
+  | _, _, .lshr _, _, (_, _, ()), _, _ | _, _, .ashr _, _, (_, _, ()), _, _
+  | _, _, .rotl _, _, (_, _, ()), _, _ | _, _, .rotr _, _, (_, _, ()), _, _ =>
+    ⟨_, fun _ => ⟨id, id⟩⟩
+  | _, _, .neg _, _, (_, ()), _, _ => ⟨_, fun _ => ⟨id, id⟩⟩
   | _, _, .and _, _, (_, _, ()), p, hp => ⟨_, fun _ => ⟨id, id⟩⟩
   | _, _, .or _, _, (_, _, ()), p, hp => ⟨_, fun _ => ⟨id, id⟩⟩
   | _, _, .xor _, _, (_, _, ()), p, hp => ⟨_, fun _ => ⟨id, id⟩⟩
@@ -126,15 +121,12 @@ public theorem opCode_wp_totalPure_det : {as rs : List Ty} → (c : OpCode as rs
   | _, _, .rbit _, _, (_, ()), p, hp => ⟨_, fun _ => ⟨id, id⟩⟩
   | _, _, .ctz _, _, (_, ()), p, hp => ⟨_, fun _ => ⟨id, id⟩⟩
   | _, _, .popcnt _, _, (_, ()), p, hp => ⟨_, fun _ => ⟨id, id⟩⟩
-  | _, _, .cmp _ t _ rfl, htot, (_, _, ()), p, hp => by
-    dsimp only [isTotalPureOp] at htot
-    have hf : t.hasFloat = false := by cases ht : t.hasFloat <;> simp_all
-    dsimp only [OpCode.wp] at hp ⊢; rw [hf] at hp ⊢; exact ⟨_, fun _ => ⟨id, id⟩⟩
+  | _, _, .cmp _ _ _ rfl, _, (_, _, ()), _, _ => ⟨_, fun _ => ⟨id, id⟩⟩
   | _, _, .select _, _, (_, _, _, ()), p, hp => ⟨_, fun _ => ⟨id, id⟩⟩
   | _, _, .blend _ _ rfl, _, (_, _, _, ()), p, hp => ⟨_, fun _ => ⟨id, id⟩⟩
-  | _, _, .zext _ _, _, (_, ()), p, hp => ⟨_, fun _ => ⟨fun h => ⟨hp.1, h⟩, fun h => h.2⟩⟩
-  | _, _, .sext _ _, _, (_, ()), p, hp => ⟨_, fun _ => ⟨fun h => ⟨hp.1, h⟩, fun h => h.2⟩⟩
-  | _, _, .trunc _ _, _, (_, ()), p, hp => ⟨_, fun _ => ⟨fun h => ⟨hp.1, h⟩, fun h => h.2⟩⟩
+  | _, _, .zext _ _, _, (_, ()), _, _ => ⟨_, fun _ => ⟨id, id⟩⟩
+  | _, _, .sext _ _, _, (_, ()), _, _ => ⟨_, fun _ => ⟨id, id⟩⟩
+  | _, _, .trunc _ _, _, (_, ()), _, _ => ⟨_, fun _ => ⟨id, id⟩⟩
   | _, _, .ofBool _, _, (_, ()), p, hp => ⟨_, fun _ => ⟨id, id⟩⟩
   | _, _, .addc _, _, (_, _, _, ()), p, hp => ⟨_, fun _ => ⟨id, id⟩⟩
   | _, _, .subb _, _, (_, _, _, ()), p, hp => ⟨_, fun _ => ⟨id, id⟩⟩
@@ -158,7 +150,12 @@ public theorem opCode_wp_totalPure_det : {as rs : List Ty} → (c : OpCode as rs
   | _, _, .fptoui _ _, htot, _, _, _ | _, _, .fptosi _ _, htot, _, _, _
   | _, _, .uitofp _ _, htot, _, _, _ | _, _, .sitofp _ _, htot, _, _, _
   | _, _, .fcvt _ _, htot, _, _, _ | _, _, .prefetch _, htot, _, _, _
-  | _, _, .urem0 _, htot, _, _, _ | _, _, .srem0 _, htot, _, _, _ => by cases htot
+  | _, _, .urem0 _, htot, _, _, _ | _, _, .srem0 _, htot, _, _, _
+  | _, _, .pcmpMask _ _, htot, _, _, _ | _, _, .vmovemask _, htot, _, _, _
+  | _, _, .splat _ _, htot, _, _, _ | _, _, .insertLane _ _ _, htot, _, _, _
+  | _, _, .extractLane _ _ _, htot, _, _, _ | _, _, .perm128 _ _, htot, _, _, _
+  | _, _, .permd _ _, htot, _, _, _
+  | _, _, .declassify _, htot, _, _, _ => by cases htot
 
 public theorem totalPure_let_wp_step
     {vsOuter : List ((t : Ty) × Val t)} {is32 : Bool}
@@ -355,7 +352,8 @@ public theorem checkJoinEntry0_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
           | bool | float _ | pair _ _ => cases hc
         · simp at hc
       · rw [ite_eq_right hjT] at hc; cases hc
-  | .call _ _ _ _, _, _, _, _, _, _, _, _, hc, _, _ | .ret _, _, _, _, _, _, _, _, _, hc, _, _
+  | .roAddr _ _, _, _, _, _, _, _, _, _, hc, _, _
+  | .call _ _ _ _ _, _, _, _, _, _, _, _, _, hc, _, _ | .ret _, _, _, _, _, _, _, _, _, hc, _, _
   | .exit _ _, _, _, _, _, _, _, _, _, hc, _, _ | .hlt, _, _, _, _, _, _, _, _, hc, _, _
   | .group _ _, _, _, _, _, _, _, _, _, hc, _, _ => by
     dsimp only [checkJoinEntry0] at hc; cases hc
@@ -568,14 +566,17 @@ public theorem checkTrueArmCounted_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X
     exact checkJoinEntry0_wp hNext k hJ12 lsMid hc.2 hEnv hwp
   | .group .nil _, _, _, _, _, hc, _, _
   | .group (.cons _ (.cons _ _)) _, _, _, _, _, hc, _, _
-  | .call _ _ _ _, _, _, _, _, hc, _, _ | .ret _, _, _, _, _, hc, _, _
+  | .roAddr _ _, _, _, _, _, hc, _, _
+  | .call _ _ _ _, _, _, _, _, hc, _, _ | .callTable _ _ _ _ _, _, _, _, _, hc, _, _
+  | .ret _, _, _, _, _, hc, _, _
   | .exit _ _, _, _, _, _, hc, _, _ | .hlt, _, _, _, _, hc, _, _ => by
     change false = true at hc; cases hc
 
 mutual
 public theorem zpJumps_shiftLabelsTFlat {rs : List Ty} (l dl nl : Nat) (hl : l ≤ dl) :
     (tf : TFlat rs) → zpJumps l (shiftLabelsTFlat (dl + 1) nl tf) = zpJumps l tf
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => by
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
+  | .callTable _ _ _ _ k | .stackalloc _ _ _ _ k => by
     unfold shiftLabelsTFlat zpJumps; exact zpJumps_shiftLabelsTFlat l dl nl hl k
   | .jnz _ t e => by
     unfold shiftLabelsTFlat zpJumps
@@ -624,7 +625,8 @@ public theorem checkJoinEntry0_shiftLabels {rs : List Ty} (is32 : Bool) (dl nl :
       simp [beq_false_of_ne (by omega : j + nl ≠ 0), beq_false_of_ne (by omega : j + nl ≠ dl),
         beq_false_of_ne (by omega : j ≠ 0), beq_false_of_ne (by omega : j ≠ dl)]
     · rfl
-  | .call _ _ _ _, _ | .ret _, _ | .exit _ _, _ | .hlt, _ | .group _ _, _ => by
+  | .roAddr _ _, _ | .call _ _ _ _ _, _ | .callTable _ _ _ _ _, _ | .stackalloc _ _ _ _ _, _
+  | .ret _, _ | .exit _ _, _ | .hlt, _ | .group _ _, _ => by
     unfold shiftLabelsTFlat checkJoinEntry0; rfl
 
 public theorem checkTrueArmCounted_shiftLabels {rs : List Ty} (is32 : Bool) (dl nl : Nat) :
@@ -663,8 +665,9 @@ public theorem checkTrueArmCounted_shiftLabels {rs : List Ty} (is32 : Bool) (dl 
     rw [h1, zpJumps_shiftLabelsTFlat 0 (dl + 1) nl (by omega),
       checkTrueArmCounted_shiftLabels is32 (dl + 1) nl b1,
       checkJoinEntry0_shiftLabels is32 (dl + 1) nl (by omega) k1]
-  | .group .nil _, _ | .group (.cons _ (.cons _ _)) _, _
-  | .call _ _ _ _, _ | .ret _, _ | .exit _ _, _ | .hlt, _ => by
+  | .group .nil _, _ | .group (.cons _ (.cons _ _)) _, _ | .roAddr _ _, _
+  | .call _ _ _ _ _, _ | .callTable _ _ _ _ _, _ | .stackalloc _ _ _ _ _, _
+  | .ret _, _ | .exit _ _, _ | .hlt, _ => by
     unfold shiftLabelsTFlat; try unfold shiftLabelsTBlocks
     rfl
 
@@ -1239,7 +1242,8 @@ private theorem checkJump0Inc1Ext_checkTrueArm {rs : List Ty} {is32 : Bool} :
           exact h
         | bool | float _ | pair _ _ => cases h
       · simp [checkJump0Inc1Ext] at h
-  | .load _ _ _, _, h | .store _ _ _, _, h | .call _ _ _ _, _, h | .jnz _ _ _, _, h
+  | .roAddr _ _, _, h
+  | .load _ _ _, _, h | .store _ _ _, _, h | .call _ _ _ _ _, _, h | .jnz _ _ _, _, h
   | .ret _, _, h | .exit _ _, _, h | .hlt, _, h | .group _ _, _, h => by cases h
 
 private theorem matchMultiBodyTail_checkTrueArm {rs : List Ty} {is32 : Bool}
@@ -1270,7 +1274,8 @@ private theorem matchMultiBodyTail_checkTrueArm {rs : List Ty} {is32 : Bool}
             simp only [hs, ha] at h; split at h
             · next hc => exact checkJump0Inc1Ext_checkTrueArm cont env hc
             · exact matchMultiBodyTail_checkTrueArm cont env _ h
-  | .load _ _ _, _, _, h | .call _ _ _ _, _, _, h | .jnz _ _ _, _, _, h
+  | .roAddr _ _, _, _, h
+  | .load _ _ _, _, _, h | .call _ _ _ _ _, _, _, h | .jnz _ _ _, _, _, h
   | .jump _ _, _, _, h | .ret _, _, _, h | .exit _ _, _, _, h
   | .hlt, _, _, h | .group _ _, _, _, h => by cases h
 
@@ -1291,7 +1296,8 @@ private theorem matchMultiFillBody_checkTrueArm {rs : List Ty} {is32 : Bool}
     cases hc : argToSym is32 env c <;> rw [hc] at h <;> first
       | cases h
       | (cases is32 <;> simp at h; exact matchMultiBodyTail_checkTrueArm t env [] h.1)
-  | .load _ _ _, _, h | .store _ _ _, _, h | .call _ _ _ _, _, h | .jump _ _, _, h
+  | .roAddr _ _, _, h
+  | .load _ _ _, _, h | .store _ _ _, _, h | .call _ _ _ _ _, _, h | .jump _ _, _, h
   | .ret _, _, h | .exit _ _, _, h | .hlt, _, h | .group _ _, _, h => by cases h
 
 public theorem matchMultiFillBody_stripJnz_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -1353,8 +1359,9 @@ public theorem matchMultiFillBody_stripJnz_wp {Γ : Env} {rs : List Ty} {Q : Pos
                dsimp only [cmpBoundOk] at hC; rw [sigma_val_eq hCEq]; exact hC),
              fun hC => hwp.2 (Bool.eq_false_iff.mpr (by
                dsimp only [cmpBoundOk] at hC; rw [sigma_val_eq hCEq]; exact hC))⟩)
+  | .roAddr _ _, _, _, _, _, hm, _
   | .load _ _ _, _, _, _, _, hm, _ | .store _ _ _, _, _, _, _, hm, _
-  | .call _ _ _ _, _, _, _, _, hm, _ | .jump _ _, _, _, _, _, hm, _
+  | .call _ _ _ _ _, _, _, _, _, hm, _ | .jump _ _, _, _, _, _, hm, _
   | .ret _, _, _, _, _, hm, _ | .exit _ _, _, _, _, _, hm, _
   | .hlt, _, _, _, _, hm, _ | .group _ _, _, _, _, _, hm, _ => by
     dsimp only [matchMultiFillBody] at hm; cases hm
@@ -1730,7 +1737,8 @@ private theorem wfCheck_checkJoinEntry0 {rs : List Ty} {GOuter : List Ty} {is32 
             listGet?_cons_zero_eq]
         rw [hL1] at hwf; rw [hL2]; exact hwf
       · rw [ite_eq_right (by simp [hjT])] at hc; cases hc
-  | .call _ _ _ _, _, _, _, _, _, _, hc, _ | .ret _, _, _, _, _, _, _, hc, _
+  | .roAddr _ _, _, _, _, _, _, _, hc, _
+  | .call _ _ _ _ _, _, _, _, _, _, _, hc, _ | .ret _, _, _, _, _, _, _, hc, _
   | .exit _ _, _, _, _, _, _, _, hc, _ | .hlt, _, _, _, _, _, _, hc, _
   | .group _ _, _, _, _, _, _, _, hc, _ => by
     dsimp only [checkJoinEntry0] at hc; cases hc
@@ -1791,7 +1799,8 @@ public theorem wfCheck_checkTrueArmCounted {rs : List Ty} {GOuter : List Ty} {is
     exact ⟨hb, by simpa [pushTypes] using hk⟩
   | .group .nil _, _, _, _, _, _, hc, _
   | .group (.cons _ (.cons _ _)) _, _, _, _, _, _, hc, _
-  | .call _ _ _ _, _, _, _, _, _, hc, _ | .ret _, _, _, _, _, _, hc, _
+  | .roAddr _ _, _, _, _, _, _, hc, _
+  | .call _ _ _ _ _, _, _, _, _, _, hc, _ | .ret _, _, _, _, _, _, hc, _
   | .exit _ _, _, _, _, _, _, hc, _ | .hlt, _, _, _, _, _, hc, _ => by
     change false = true at hc; cases hc
 
@@ -1890,7 +1899,8 @@ private theorem wfCheck_checkJoinEntry0_elim {rs : List Ty} {GOuter : List Ty} {
           | bool | float _ | pair _ _ => cases hc
         · simp at hc
       · rw [ite_eq_right hjT] at hc; cases hc
-  | .call _ _ _ _, _, _, _, _, hc, _ | .ret _, _, _, _, _, hc, _
+  | .roAddr _ _, _, _, _, _, hc, _
+  | .call _ _ _ _ _, _, _, _, _, hc, _ | .ret _, _, _, _, _, hc, _
   | .exit _ _, _, _, _, _, hc, _ | .hlt, _, _, _, _, hc, _
   | .group _ _, _, _, _, _, hc, _ => by
     dsimp only [checkJoinEntry0] at hc; cases hc
@@ -1968,7 +1978,8 @@ private theorem wfCheck_checkTrueArmCounted_elim {rs : List Ty} {GOuter : List T
     exact ⟨by simpa [pushTypes] using hb, by simpa [pushTypes] using hk⟩
   | .group .nil _, _, _, _, hc, _
   | .group (.cons _ (.cons _ _)) _, _, _, _, hc, _
-  | .call _ _ _ _, _, _, _, hc, _ | .ret _, _, _, _, hc, _
+  | .roAddr _ _, _, _, _, hc, _
+  | .call _ _ _ _ _, _, _, _, hc, _ | .ret _, _, _, _, hc, _
   | .exit _ _, _, _, _, hc, _ | .hlt, _, _, _, hc, _ => by
     change false = true at hc; cases hc
 

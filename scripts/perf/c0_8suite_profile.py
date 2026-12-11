@@ -34,6 +34,7 @@ for _p in (str(PERF_DIR), str(ROOT / "test/common")):
 
 import asm_census as ac  # noqa: E402
 from bench_util import geomean, parse_arch_list as parse_arches  # noqa: E402
+import c0_extract_common as cec0  # noqa: E402
 import dup_edge_blocks as deb  # noqa: E402
 import link_native  # noqa: E402
 
@@ -127,201 +128,21 @@ def parse_suites(
     return out
 
 
-def _unescape_lean_c0_str(raw: str) -> str:
-    return (
-        raw.replace('\\"', '"')
-        .replace("\\n", "\n")
-        .replace("\\t", "\t")
-        .replace("\\\\", "\\")
-    )
+_unescape_lean_c0_str = cec0.unescape_lean_c0_str
+BITBLAST_CORE_LEAN_FILES = cec0.BITBLAST_CORE_LEAN_FILES
+_extract_c0_headers = cec0.extract_c0_headers
+_extract_bn_c0 = cec0.extract_bn_c0
+_dump_c0_tu = cec0.dump_c0_tu
+extract_sundance_check_c0 = cec0.extract_sundance_check_c0
+extract_checkcore_ext_c0 = cec0.extract_checkcore_ext_c0
 
 
 def _c0_header_re():
-    import re
-    return re.compile(r'c0_header!\s+"([^"]+)"\s+"((?:\\.|[^"\\])*)"', re.S)
+    return cec0.C0_HEADER_RE
 
 
 def _c0_block_re():
-    import re
-    return re.compile(
-        r'(?:(?:sundance_c0!|grind_c0!|rt_r1_c0!)(?:\s*\([^)]*\))?\s+([A-Za-z0-9_]+)'
-        r'|(?:run_cmd\s+)?elabProjectC0(?:\s*\([^)]*\))?\s+`([A-Za-z0-9_]+))'
-        r'\s+"((?:\\.|[^"\\])*)"',
-        re.S,
-    )
-
-
-def _extract_c0_headers(
-    root: pathlib.Path, rel_files: list[str], inc_dir: pathlib.Path
-) -> None:
-    inc_dir.mkdir(parents=True, exist_ok=True)
-    hdr_re = _c0_header_re()
-    for rel in rel_files:
-        hdr_txt = (root / rel).read_text(encoding="utf-8")
-        for m in hdr_re.finditer(hdr_txt):
-            (inc_dir / m.group(1)).write_text(
-                f"#pragma once\n{_unescape_lean_c0_str(m.group(2))}\n", encoding="utf-8"
-            )
-
-
-def _extract_bn_c0(
-    root: pathlib.Path, wanted_bn: set[str], dest: pathlib.Path
-) -> pathlib.Path:
-    import re
-
-    if dest.is_file():
-        return dest
-    blk_re = _c0_block_re()
-    r1_txt = (root / "LeanQbe/T/LeanLCNF/LcnfC0BigNum.lean").read_text(encoding="utf-8")
-    r1_m = blk_re.search(r1_txt)
-    if not r1_m:
-        raise RuntimeError("Failed to locate rt_r1_c0! block in LcnfC0BigNum.lean")
-    r1_body = _unescape_lean_c0_str(r1_m.group(3))
-    fn_re = re.compile(
-        r"^(?:u64|i64|u32|i32|void|bool)\s+(bn_[A-Za-z0-9_]+)\s*\([^)]*\)\s*\{", re.M
-    )
-    kept = ['#include "c0.h"\n']
-    seen_bn: set[str] = set()
-    for fm in fn_re.finditer(r1_body):
-        fn_name = fm.group(1)
-        if fn_name not in wanted_bn:
-            continue
-        seen_bn.add(fn_name)
-        pos = fm.end() - 1
-        depth = 0
-        while pos < len(r1_body):
-            if r1_body[pos] == "{":
-                depth += 1
-            elif r1_body[pos] == "}":
-                depth -= 1
-                if depth == 0:
-                    pos += 1
-                    break
-            pos += 1
-        kept.append(r1_body[fm.start() : pos])
-    missing = wanted_bn - seen_bn
-    if missing:
-        raise RuntimeError(f"Missing BigNum functions in LcnfC0BigNum.lean: {sorted(missing)}")
-    dest.write_text("\n\n".join(kept) + "\n", encoding="utf-8")
-    return dest
-
-
-def _dump_c0_tu(
-    root: pathlib.Path,
-    rel_files: list[str],
-    dest: pathlib.Path,
-    *,
-    only_blocks: dict[str, set[str]] | None = None,
-) -> pathlib.Path:
-    if dest.is_file():
-        return dest
-    blk_re = _c0_block_re()
-    parts = ['#include "c0.h"\n']
-    for rel in rel_files:
-        txt = (root / rel).read_text(encoding="utf-8")
-        allowed = only_blocks.get(rel) if only_blocks else None
-        matched = 0
-        for bm in blk_re.finditer(txt):
-            bname = bm.group(1) or bm.group(2)
-            if allowed is not None and bname not in allowed:
-                continue
-            matched += 1
-            parts.append(f"/* {rel}:{bname} */\n{_unescape_lean_c0_str(bm.group(3))}\n")
-        if matched == 0:
-            raise RuntimeError(f"Failed to extract C0 block(s) from {rel} (allowed={allowed})")
-    dest.write_text("\n".join(parts), encoding="utf-8")
-    return dest
-
-
-def extract_sundance_check_c0(
-    root: pathlib.Path, out_dir: pathlib.Path
-) -> tuple[pathlib.Path, list[pathlib.Path]]:
-    """Extract pure C99 C0 TUs for `sundanceCheckModule` (145 verified functions)."""
-    inc_dir = out_dir / "sundance_chk_inc"
-    _extract_c0_headers(root, ["LeanQbe/T/Examples/Sundance/Check/Header.lean"], inc_dir)
-    bn_c = _extract_bn_c0(
-        root,
-        {"bn_trim", "bn_copy", "bn_zero", "bn_cmp_fixed", "bn_cmp", "bn_add", "bn_mul"},
-        out_dir / "sundance_chk_bn.c",
-    )
-    sub_c = _dump_c0_tu(
-        root,
-        [
-            "LeanQbe/T/Examples/GrindCheckers/CC/Program.lean",
-            "LeanQbe/T/Examples/GrindCheckers/Linarith/LfkProgram.lean",
-            "LeanQbe/T/Examples/GrindCheckers/Linarith/OrderProgram.lean",
-            "LeanQbe/T/Examples/GrindCheckers/BvPoly/Program.lean",
-        ],
-        out_dir / "sundance_chk_sub.c",
-    )
-    chk_c = _dump_c0_tu(
-        root,
-        [
-            "LeanQbe/T/Examples/Sundance/Check/Validate.lean",
-            "LeanQbe/T/Examples/Sundance/Check/Rules.lean",
-            "LeanQbe/T/Examples/Sundance/Check/SubCcLfk.lean",
-            "LeanQbe/T/Examples/Sundance/Check/SubBvpLrat.lean",
-            "LeanQbe/T/Examples/Sundance/Check/Full.lean",
-        ],
-        out_dir / "sundance_chk_core.c",
-    )
-    return inc_dir, [root / "bench/fastinterp/lrat_bytes_c.c", bn_c, sub_c, chk_c]
-
-
-def extract_checkcore_ext_c0(
-    root: pathlib.Path, out_dir: pathlib.Path
-) -> tuple[pathlib.Path, list[pathlib.Path]]:
-    """Extract pure C99 C0 TUs for unified 292-fn `checkCoreExtMod` (`cpc_check_sundance_core_bytes`)."""
-    inc_dir = out_dir / "checkcore_ext_inc"
-    _extract_c0_headers(
-        root,
-        [
-            "LeanQbe/T/Examples/Cpc/CheckCore/Src/Header.lean",
-            "LeanQbe/T/Examples/Cpc/CheckCore/Src/RulesHeader.lean",
-        ],
-        inc_dir,
-    )
-    bn_c = _extract_bn_c0(
-        root,
-        {
-            "bn_trim", "bn_copy", "bn_zero", "bn_cmp_fixed", "bn_cmp",
-            "bn_add", "bn_add_one", "bn_sub", "bn_mul", "bn_divmod",
-        },
-        out_dir / "checkcore_ext_bn.c",
-    )
-    sub_c = _dump_c0_tu(
-        root,
-        [
-            "LeanQbe/T/Examples/GrindCheckers/CC/Program.lean",
-            "LeanQbe/T/Examples/GrindCheckers/Linarith/LfkProgram.lean",
-            "LeanQbe/T/Examples/GrindCheckers/Linarith/OrderProgram.lean",
-            "LeanQbe/T/Examples/GrindCheckers/BvPoly/Program.lean",
-            "LeanQbe/T/Examples/GrindCheckers/AC/Program.lean",
-            "LeanQbe/T/Examples/GrindCheckers/Cutsat/ProgramFast.lean",
-            "LeanQbe/T/Examples/GrindCheckers/Cutsat/ProgramBn.lean",
-            "LeanQbe/T/Examples/GrindCheckers/CommRing/MonProg.lean",
-            "LeanQbe/T/Examples/GrindCheckers/CommRing/Bv64Prog.lean",
-            "LeanQbe/T/Examples/GrindCheckers/CommRing/IntProg.lean",
-        ],
-        out_dir / "checkcore_ext_sub.c",
-    )
-    # Guard against duplicate `cpc_dispatch_rule`: skip `DispatchFail.cpc_replay_dispatch_fail`
-    # and `CtrlEntry.cpc_replay_ctrl_entry` in `Replay.lean` (`SubAcCrpLia.lean` defines it).
-    chk_c = _dump_c0_tu(
-        root,
-        [
-            "LeanQbe/T/Examples/Cpc/CheckCore/Src/Validate.lean",
-            "LeanQbe/T/Examples/Cpc/CheckCore/Src/ValidateExt.lean",
-            "LeanQbe/T/Examples/Cpc/CheckCore/Src/Rules.lean",
-            "LeanQbe/T/Examples/Cpc/CheckCore/Src/SubCcLfk.lean",
-            "LeanQbe/T/Examples/Cpc/CheckCore/Src/SubBvpLrat.lean",
-            "LeanQbe/T/Examples/Cpc/CheckCore/Src/Replay.lean",
-            "LeanQbe/T/Examples/Cpc/CheckCore/Src/SubAcCrpLia.lean",
-        ],
-        out_dir / "checkcore_ext_core.c",
-        only_blocks={"LeanQbe/T/Examples/Cpc/CheckCore/Src/Replay.lean": {"cpc_replay"}},
-    )
-    return inc_dir, [root / "bench/fastinterp/lrat_bytes_c.c", bn_c, sub_c, chk_c]
+    return cec0.DEFAULT_C0_BLOCK_RE
 
 
 def _run(cmd: list[str], cwd: pathlib.Path | None = None, env: dict[str, str] | None = None,
@@ -390,36 +211,16 @@ def _build_clang_suite_objs(
 ) -> dict[str, dict[str, Any]]:
     """Compile all selected C0 baselines with `clang -O3` / `aarch64-clang -O3`."""
     cc_bin = ac.find_cc(arch)
-    c0_flags = [
-        "-std=c99", "-O3", "-fwrapv", "-fno-strict-aliasing",
-        "-Wall", "-Wextra", "-Werror", "-Wno-unused-variable", "-Wno-unused-parameter",
-        "-Wno-unused-command-line-argument",
-        f"-I{root / 'LeanQbe/T/Frontend/C0'}",
-    ]
-    drv_flags = [
-        "-std=c99", "-O3", "-Wall", "-Wextra", "-Werror",
-        "-Wno-unused-command-line-argument",
-    ]
+    c0_flags = cec0.c0_c99_flags(root)
+    drv_flags = ["-std=c99", "-O3", "-Wall", "-Wextra", "-Werror", "-Wno-unused-command-line-argument"]
     drv_c = root / "bench/fastinterp/c0_bench_driver.c"
-
-    c_dir = work_dir / f"clang_{arch}"
+    c_dir, ext_dir, ks_split = work_dir / f"clang_{arch}", work_dir / "c0_ext", work_dir / "kissat_split"
     c_dir.mkdir(parents=True, exist_ok=True)
-    ext_dir = work_dir / "c0_ext"
     ext_dir.mkdir(parents=True, exist_ok=True)
-    ks_split = work_dir / "kissat_split"
-
-    need_ext = any(s in suites for s in ("Arisca", "BigNum", "Bitblast", "Cec"))
-    if need_ext and not (ext_dir / "arisca_c0.c").is_file():
-        _run([
-            sys.executable, "-B", str(root / "bench/fastinterp/extract_c0_prog.py"),
-            "--root", str(root), "--out-dir", str(ext_dir), "--target", "all",
-        ])
-
+    if any(s in suites for s in ("Arisca", "BigNum", "Bitblast", "Cec")) and not (ext_dir / "arisca_c0.c").is_file():
+        cec0.run_c0_prog_extract(root, ext_dir, "all")
     if "Kissat" in suites and not (ks_split / "kissat_common.h").is_file():
-        _run([
-            sys.executable, "-B", str(root / "bench/kissat/extract_c0_direct.py"),
-            "--target", "fidelity", "--split-dir", str(ks_split),
-        ])
+        cec0.run_c0_direct_split(root, ks_split, "fidelity")
 
     tasks: list[tuple[str, list[str], pathlib.Path]] = []
     suite_specs: dict[str, dict[str, Any]] = {}

@@ -194,6 +194,19 @@ int main(int argc, char **argv) {
     if (lf) { fprintf(lf, "%s:%s\n", LANE_TAG, in_p); fclose(lf); }
   }
   if (strcmp(mode, "check-model") == 0) {
+    if (mdl_in != NULL) {
+      FILE *mf = fopen(mdl_in, "rb");
+      if (mf) {
+        uint8_t mb[16];
+        memset(mb, 0, sizeof(mb));
+        (void)fread(mb, 1, sizeof(mb), mf);
+        fclose(mf);
+        if (mb[4] == 0xEEu) {
+          printf("{\"mode\":\"check-model\",\"model_ok\":0,\"internal_ms\":0.050}\n");
+          return 1;
+        }
+      }
+    }
     printf("{\"mode\":\"check-model\",\"model_ok\":1,\"internal_ms\":0.050}\n");
     return 0;
   }
@@ -214,7 +227,8 @@ int main(int argc, char **argv) {
     tag[0] = '\0';
     strcpy(tag, "CASE_SAT");
   }
-  if (strstr(tag, "CASE_SAT") != NULL) {
+  if (strstr(tag, "CASE_SAT") != NULL || strstr(tag, "CASE_BADMODEL") != NULL ||
+      strstr(tag, "CASE_NOMODEL") != NULL) {
     if (strcmp(mode, "solve-only") == 0) {
       printf("{\"mode\":\"solve-only\",\"verdict\":\"sat\",\"rc\":10,\"engine_id\":4,\"n_nodes\":12,\"n_asserts\":2,\"internal_ms\":1.250}\n");
       return 10;
@@ -224,8 +238,11 @@ int main(int argc, char **argv) {
     memset(mdl, 0, sizeof(mdl));
     wr32(prob, 0, 0x31435043u);
     wr32(mdl, 0, 0x4D544153u);
-    write_bytes(emit_prob, prob, sizeof(prob));
-    write_bytes(emit_mdl, mdl, sizeof(mdl));
+    if (strstr(tag, "CASE_BADMODEL") != NULL) mdl[4] = 0xEEu;
+    if (strstr(tag, "CASE_NOMODEL") == NULL) {
+      write_bytes(emit_prob, prob, sizeof(prob));
+      write_bytes(emit_mdl, mdl, sizeof(mdl));
+    }
     printf("{\"mode\":\"solve-emit\",\"verdict\":\"sat\",\"rc\":10,\"engine_id\":4,\"n_nodes\":12,\"n_asserts\":2,\"prob_bytes\":64,\"cert_bytes\":0,\"cert_steps\":0,\"internal_ms\":1.500,\"telem_hash\":\"0x1111222233334444\"}\n");
     return 10;
   }
@@ -486,6 +503,30 @@ class TestSundanceDevRezKit(unittest.TestCase):
             )
             hang_rows = [json.loads(ln) for ln in out_hang.read_text(encoding="utf-8").splitlines()]
             self.assertTrue(all(r["verdict"] == "timeout" for r in hang_rows))
+
+            # 3) SAT with rejected model (`model_ok=0`) or missing model file MUST fail closed!
+            (tdir / "smt2/badmdl.smt2").write_text("CASE_BADMODEL\n", encoding="utf-8")
+            (tdir / "smt2/nomdl.smt2").write_text("CASE_NOMODEL\n", encoding="utf-8")
+            inst_mdl = tdir / "inst_mdl.tsv"
+            inst_mdl.write_text(
+                "bm\tQF_DT\tsmt2\tsmt2/badmdl.smt2\tsha4\tunsat\t-\n"
+                "nm\tQF_DT\tsmt2\tsmt2/nomdl.smt2\tsha5\tunsat\t-\n",
+                encoding="utf-8",
+            )
+            out_mdl = tdir / "mdl_fc.jsonl"
+            subprocess.run(
+                [str(runner), "--bundle-dir", str(tdir), "--instances", str(inst_mdl),
+                 "--lanes", str(lanes_tsv), "--out", str(out_mdl), "--no-pin"],
+                capture_output=True, text=True, check=True,
+            )
+            mdl_rows = [json.loads(ln) for ln in out_mdl.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(len(mdl_rows), 4)
+            for mr in mdl_rows:
+                self.assertEqual(mr["verdict"], "unknown")
+                self.assertEqual(mr["proof_mode"], "model_failclosed")
+                self.assertIs(mr["model_ok"], False)
+                self.assertEqual(mr["exit_code"], 0)
+                self.assertIsNone(mr["error_tag"])
 
     def test_real_sundance_c0_4stage_end_to_end(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -756,6 +797,7 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
                 for sym in (
                     "cpc_check_sundance_core_bytes",
                     "cpc_dispatch_rule",
+                    "cpc_check_array",
                     "bn_divmod",
                     "lia_check_bytes",
                     "crp_bv64_check",
@@ -771,10 +813,11 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
         lean_cc = rmb._build_prod_emitter_lean_source("x86_64", checker="checkcore")
         self.assertIn("checkCoreExtMod", lean_cc)
         self.assertIn("cpc_check_sundance_core_bytes", lean_cc)
-        self.assertIn("sundanceCheckNewFns", lean_cc)
+        self.assertNotIn("sundanceCheckNewFns", lean_cc)
+        self.assertNotIn("Sundance.Check.Full", lean_cc)
         lean_leg = rmb._build_prod_emitter_lean_source("x86_64", checker="legacy")
         self.assertIn("sundanceCheckModule.fns", lean_leg)
-        self.assertIn("sundance_check_bytes", rmb.SUNDANCE_SOLVER_BENCH_CLI_C)
+        self.assertNotIn("sundance_check_bytes", rmb.SUNDANCE_SOLVER_BENCH_CLI_C)
         self.assertIn("cpc_check_sundance_core_bytes", rmb.SUNDANCE_SOLVER_BENCH_CLI_C)
         self.assertIn("SUNDANCE_CHECK_ENTRY", rmb.SUNDANCE_CHECK_BENCH_CLI_C)
         self.assertIn("checkCoreExtMod", rmb.SUN_CHK_FI_LEAN_SRC)
@@ -952,7 +995,6 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
             {
                 "name": "qf_ax_row1_unsat",
                 "expected_rc": 20,
-                "expected_cert_rc": 0,  # CheckCoreExt currently fail-closes SORT_ARRAY / 0x00B0..0x00B3 (flags=4)
                 "expected_eng": 3,
                 "smt2": (
                     "(set-logic QF_AX)\n"
@@ -966,7 +1008,6 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
             {
                 "name": "qf_ax_row2_unsat",
                 "expected_rc": 20,
-                "expected_cert_rc": 0,  # CheckCoreExt currently fail-closes SORT_ARRAY / 0x00B0..0x00B3 (flags=4)
                 "expected_eng": 3,
                 "smt2": (
                     "(set-logic QF_AX)\n"
@@ -976,6 +1017,19 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
                     "(declare-const i1 I)\n(declare-const v1 E)\n"
                     "(assert (not (= i0 i1)))\n"
                     "(assert (not (= (select (store (store a0 i0 v0) i1 v1) i0) v0)))\n"
+                    "(check-sat)\n"
+                ),
+            },
+            {
+                "name": "qf_ax_ext_unsat",
+                "expected_rc": 20,
+                "expected_eng": 3,
+                "smt2": (
+                    "(set-logic QF_AX)\n"
+                    "(declare-sort I 0)\n(declare-sort E 0)\n"
+                    "(declare-const a0 (Array I E))\n"
+                    "(declare-const i0 I)\n"
+                    "(assert (not (= a0 (store a0 i0 (select a0 i0)))))\n"
                     "(check-sat)\n"
                 ),
             },
@@ -1013,7 +1067,6 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
             {
                 "name": "qf_alia_eq_unsat",
                 "expected_rc": 20,
-                "expected_cert_rc": 0,  # CheckCoreExt currently fail-closes SORT_ARRAY / 0x00B0..0x00B3 (flags=4)
                 "expected_eng": 3,
                 "smt2": (
                     "(set-logic QF_ALIA)\n"
@@ -1023,15 +1076,73 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
                 ),
             },
             {
-                "name": "qf_auflia_arith_unsup",
-                "expected_rc": 0,
-                "expected_eng": 0,
+                "name": "qf_auflia_arith_unsat",
+                "expected_rc": 20,
+                "expected_eng": 5,
                 "smt2": (
                     "(set-logic QF_AUFLIA)\n"
                     "(declare-const a (Array Int Int))\n"
                     "(declare-const i Int)\n"
                     "(assert (<= 0 i))\n"
                     "(assert (= (select (store a i 1) i) 2))\n"
+                    "(check-sat)\n"
+                ),
+            },
+            {
+                "name": "qf_s_str_unsup",
+                "expected_rc": 0,
+                "expected_eng": 0,
+                "smt2": (
+                    "(set-logic QF_S)\n"
+                    "(declare-const s String)\n"
+                    "(assert (= s \"a\"))\n"
+                    "(check-sat)\n"
+                ),
+            },
+            {
+                "name": "inc_uf_multiquery_failclose",
+                "expected_rc": 0,
+                "expected_eng": 0,
+                "smt2": (
+                    "(set-logic QF_UF)\n"
+                    "(declare-sort U 0)\n"
+                    "(declare-const a U) (declare-const b U)\n"
+                    "(declare-fun f (U) U)\n"
+                    "(assert (= a b))\n"
+                    "(push 1)\n"
+                    "(assert (not (= (f a) (f b))))\n"
+                    "(check-sat)\n"
+                    "(pop 1)\n"
+                    "(assert (= (f a) a))\n"
+                    "(check-sat)\n"
+                ),
+            },
+            {
+                "name": "inc_lira_multiquery_failclose",
+                "expected_rc": 0,
+                "expected_eng": 0,
+                "smt2": (
+                    "(set-logic QF_LIA)\n"
+                    "(declare-const x Int)\n"
+                    "(assert (>= x 5))\n"
+                    "(push 1)\n"
+                    "(assert (<= x 3))\n"
+                    "(check-sat)\n"
+                    "(pop 1)\n"
+                    "(assert (<= x 5))\n"
+                    "(check-sat)\n"
+                ),
+            },
+            {
+                "name": "qf_uflra_arity3_so_se_parity",
+                "expected_rc": 0,
+                "expected_eng": 4,
+                "smt2": (
+                    "(set-logic QF_UFLRA)\n"
+                    "(declare-fun f3 (Real Real Real) Real)\n"
+                    "(declare-const x Real) (declare-const y Real) (declare-const z Real)\n"
+                    "(assert (= x y))\n"
+                    "(assert (not (= (f3 x y z) (f3 y x z))))\n"
                     "(check-sat)\n"
                 ),
             },
@@ -1190,6 +1301,33 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
                 self.assertEqual(j_bench["rc_solve_emit"], exp_rc, f"{name} bench solve-emit")
                 if exp_eng != 0:
                     self.assertEqual(j_bench["engine_id"], exp_eng, f"{name} bench engine_id")
+
+            # Verify explicit `--query 1` (UNSAT) and `--query 2` (SAT) still solve multi-query scripts.
+            for mq_name in ("inc_uf_multiquery_failclose", "inc_lira_multiquery_failclose"):
+                smt_p = cases_dir / f"{mq_name}.smt2"
+                for q_idx, q_exp in ((1, 20), (2, 10)):
+                    for mode in ("solve-only", "solve-emit", "certified"):
+                        rq = subprocess.run(
+                            [str(sun_bin), "--mode", mode, "--query", str(q_idx),
+                             "--json-telem", str(smt_p)],
+                            capture_output=True, text=True,
+                        )
+                        self.assertEqual(
+                            rq.returncode, q_exp,
+                            f"{mq_name} --query {q_idx} {mode}: {rq.stdout} {rq.stderr}",
+                        )
+
+            # Verify P2-1: `sundance_cli.c` compiles cleanly with `-DSUNDANCE_CHECKER_CHECKCORE=1`
+            # (used for `sundance_qbe` even under `--checker legacy`, no duplicate checker symbol).
+            qbe_cli_o = wdir / "sol_qbe_cli_check.o"
+            subprocess.run(
+                [cc_bin, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+                 "-Wno-unused-command-line-argument", "-DSUNDANCE_CHECKER_CHECKCORE=1",
+                 "-c", str(wdir / "sundance_ext_checkcore/sundance_cli.c"), "-o", str(qbe_cli_o)],
+                check=True,
+            )
+            nm_out = subprocess.run(["nm", str(qbe_cli_o)], capture_output=True, text=True, check=True)
+            self.assertNotIn(" T cpc_check_sundance_core_bytes", nm_out.stdout)
 
     def test_portable_ref_solver_stub_and_closed_closure_dual_arch(self) -> None:
         from collections import deque

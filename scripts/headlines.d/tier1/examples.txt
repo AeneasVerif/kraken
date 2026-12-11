@@ -2,9 +2,9 @@
 GROUP tier1_examples TIER1_ATTEST_OBS
 Examples.NativeCollatz CollatzDemo.collatz_27
 Examples.NativeCollatz CollatzDemo.collatz_837799
-LratDemo LratDemo.rup_del_unsat
-LratDemo LratDemo.non_rup_rat_bytes_unsat
-LratDemo LratDemo.nvRatCnf_unsat_attested
+Examples.NativeLrat LratDemo.rup_del_unsat
+Examples.NativeLrat LratDemo.non_rup_rat_bytes_unsat
+Examples.NativeLrat LratDemo.nvRatCnf_unsat_attested
 Examples.NativeLimbs LimbsDemo.curve25519_mul4x4_255_193_attested
 Examples.NativeLimbs LimbsDemo.curve25519_mul4x4_255_65_attested
 Examples.NativeLimbs LimbsDemo.curve25519_addMod25519_wrap_attested

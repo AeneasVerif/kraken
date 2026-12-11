@@ -112,6 +112,17 @@ private def inferFlatHints (cfg : RelocCfg) (sigs : SigLookup) (hints : BlockHin
     let hid1 := hid + sig.length
     let (h1, hid2) := inferBlocksHints cfg sigs hints ls' nv env hid hid1 bodies
     inferFlatHints cfg sigs h1 ls' nv env hid2 k
+  | .roAddr _ k =>
+    inferFlatHints cfg sigs hints ls (nv + 1) (env.insert nv (.ofKind (.scal .any))) hid k
+  | .callTable _ bs _ _ k =>
+    let rks := bs.map fun _ => .scal .any
+    inferFlatHints cfg sigs hints ls (nv + bs.length) (insertRKinds env nv rks) hid k
+  | .stackalloc _ _ ts body k =>
+    let (h1, hid1) :=
+      inferFlatHints cfg sigs hints [(hid, ts)] (nv + 1)
+        (env.insert nv (.ofKind (.scal .any))) (hid + 1) body
+    let rks := ts.map fun _ => .scal .any
+    inferFlatHints cfg sigs h1 ls (nv + ts.length) (insertRKinds env nv rks) hid1 k
 
 private def inferBlocksHints (cfg : RelocCfg) (sigs : SigLookup) (hints : BlockHints)
     {rs : List Ty} (ls : List (Nat × List Ty)) (nv : Nat) (env : Trie VarInfo)

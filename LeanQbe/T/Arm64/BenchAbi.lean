@@ -17,7 +17,7 @@ public section
 
 namespace LeanQbe.T.Arm64
 
-open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.BenchmarkCertKit Kraken
+open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.BenchmarkCertKit
 
 /-- Read the `i`-th AAPCS64 `i64` argument GPR (`X0..X5`) as a 64-bit `BitVec`. -/
 @[expose, reducible] def armArgAt (i : Fin 6) (s : MachineData) : BitVec 64 :=

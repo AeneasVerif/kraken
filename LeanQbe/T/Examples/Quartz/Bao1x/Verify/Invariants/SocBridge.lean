@@ -109,14 +109,15 @@ theorem csrSubsys_both_quiescent
   subst h6a; subst h6b; subst h6c; subst h7; subst h8a; subst h8b; subst h9; subst h10; subst h11
   rfl
 
-/-- `qCrossbarAsyncRst` agrees identically with `AxiFabric.crossbarAsyncRst`. -/
+/-- `crossbarAsyncRstFn` agrees identically with `AxiFabric.crossbarAsyncRst`. -/
 theorem qCrossbarAsyncRst_eq_crossbarAsyncRst (cb : CrossbarState.qtype.interp) :
-    (qCrossbarAsyncRst.body QType.interp QType.interpFn).interp cb =
+    (crossbarAsyncRstFn QType.interp QType.interpFn).interp cb =
       (crossbarAsyncRst (var := QType.interp) (fn := QType.interpFn) (.const cb)).interp := by
   rcases cb with ⟨⟨rS, rArb, rD, rM, ⟨⟩⟩, ⟨wA, wV, wB, wS, wM, ⟨⟩⟩, ⟨⟩⟩
   match rM, wM with
   | .cons rm0 (.cons rm1 (.cons rm2 .nil)), .cons wm0 (.cons wm1 (.cons wm2 .nil)) =>
-    dsimp only [qCrossbarAsyncRst, mkCombE, crossbarAsyncRst, qMapArray,
+    dsimp only [crossbarAsyncRstFn, crossbarAsyncRst, qMapArray, qMapArrayGo,
+      arrayIdxWidth,
       CrossbarState.qtype, CrossbarRdState.qtype, CrossbarWrState.qtype,
       CrossbarRdMasterState.qtype, CrossbarWrMasterState.qtype, CrossbarWrMasterOwnState.qtype,
       QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
@@ -221,7 +222,7 @@ theorem qCramAxiSoc_mboxSram_obs_irrelevant_tuple
     exact qRam1w1rs_obs_irrelevant geom1024x32 "ram_1024x32_unmasked" o1 o2 tk wC rC cmd t rA rB rT
       q
   generalize (qAxiCrossbar.step QType.interp QType.interpFn).interp = cbFn
-  generalize (qCrossbarAsyncRst.body QType.interp QType.interpFn).interp = cbAsyncFn
+  generalize (crossbarAsyncRstFn QType.interp QType.interpFn).interp = cbAsyncFn
   generalize (qAxiAxilAdapter.step QType.interp QType.interpFn).interp = adFn
   generalize (qFdreCosim.step QType.interp QType.interpFn).interp = fdFn
   generalize (LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.CsrBus.csrBridgeFn QType.interp
@@ -305,12 +306,20 @@ theorem qCramAxiSoc_asyncRst_exact_1210_3
   subst hPos; subst hAon; subst hNeg; subst hRst
   dsimp only [QSeqModule.stepFn, qCramAxiSoc, mkSeq, cramAxiSocStepFn, QPath.get, QType.structGetAt]
   repeat rw [bindQFns_interp]
+  generalize (qAxiCrossbar.step QType.interp QType.interpFn).interp = fXbar
+  generalize hCbEq : (crossbarAsyncRstFn QType.interp QType.interpFn).interp = fCbAsync
+  generalize (qAxiAxilAdapter.step QType.interp QType.interpFn).interp = fAdp
+  generalize (qFdreCosim.step QType.interp QType.interpFn).interp = fFdre
+  generalize (qRam1024x32Unmasked.step QType.interp QType.interpFn).interp = fRam
+  generalize (Soc.CsrBus.csrBridgeFn QType.interp QType.interpFn).interp = fBr
+  generalize hCsrEq : (qCsrSubsys.step QType.interp QType.interpFn).interp = fCsr
   dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
-    QType.default, QType.defaultStruct, QType.interp]
+    QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt]
   refine ⟨?_, rfl, rfl, rfl, rfl, rfl, ?_⟩
-  · exact qCrossbarAsyncRst_eq_crossbarAsyncRst st.1
-  · exact csrSubsys_both_quiescent qget(st.csrSubsys) _ rfl rfl
+  · rw [← hCbEq]
+    exact qCrossbarAsyncRst_eq_crossbarAsyncRst st.1
+  · rw [← hCsrEq]
+    exact csrSubsys_both_quiescent qget(st.csrSubsys) _ rfl rfl
 
 /-! ## 3. Full 3-Domain Clock Quiescence (`4,313 aclk↑` + `1,362 always_on↑` + `128 aclk↓`) -/
 
@@ -360,9 +369,15 @@ theorem cramAxiSoc_csr_step_exists (st : CramAxiSocState.interp)
         (qCsrSubsys.stepFn qget(st.csrSubsys) csrIn).1 := by
   dsimp only [QSeqModule.stepFn, qCramAxiSoc, mkSeq, cramAxiSocStepFn, QPath.get, QType.structGetAt]
   repeat rw [bindQFns_interp]
+  generalize (qAxiCrossbar.step QType.interp QType.interpFn).interp = fXbar
+  generalize (crossbarAsyncRstFn QType.interp QType.interpFn).interp = fCbAsync
+  generalize (qAxiAxilAdapter.step QType.interp QType.interpFn).interp = fAdp
+  generalize (qFdreCosim.step QType.interp QType.interpFn).interp = fFdre
+  generalize (qRam1024x32Unmasked.step QType.interp QType.interpFn).interp = fRam
+  generalize (Soc.CsrBus.csrBridgeFn QType.interp QType.interpFn).interp = fBr
+  generalize (qCsrSubsys.step QType.interp QType.interpFn).interp = fCsr
   dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
-    QType.default, QType.defaultStruct, QType.interp]
+    QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt]
   refine ⟨_, ?_, ?_, rfl⟩
   · rfl
   · rfl

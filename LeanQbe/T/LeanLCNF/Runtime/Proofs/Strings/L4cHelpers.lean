@@ -4,9 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.Base
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.r2_inc_obj
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.r2_dec_obj
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4aHelpers
@@ -456,7 +455,7 @@ public theorem l4c_wp_call_r2_inc_obj {Γ : Env} (hinc : Γ.Has "r2_inc_obj" r2I
     {R : Mem 64 → Prop} {m : Mem 64} {k : Tup Val [] → Expr Val Cont rs}
     (hm : (lcnfHeap objs ⋆ R) m)
     (hcont : ∀ m', (lcnfHeap (incObjList v objs) ⋆ R) m' → wp Γ Q X (k ()) m') :
-    wp Γ Q X (@Expr.call Val Cont rs "r2_inc_obj" [i64] [] (Arg.var v, ()) k) m := by
+    wp Γ Q X (@Expr.call Val Cont rs "r2_inc_obj" [i64] [] (Arg.var v, ()) k .auto) m := by
   apply @wp_call_of_spec _ _ _ _ _ _ [i64] []
   apply hinc
   dsimp only [r2IncObjSpec, vals, Arg.val_var]
@@ -504,7 +503,7 @@ public theorem l4c_wp_call_r2_dec_obj {Γ : Env} (hdec : Γ.Has "r2_dec_obj" r2D
       DecObjRel o objs objs' → (rtC0Inv rt st' ⋆ lcnfHeap objs' ⋆ R) m' →
       wp Γ Q X (k ()) m') :
     wp Γ Q X (@Expr.call Val Cont rs "r2_dec_obj" [i64, i64] []
-      (Arg.var rt, Arg.var o, ()) k) m := by
+      (Arg.var rt, Arg.var o, ()) k .auto) m := by
   apply @wp_call_of_spec _ _ _ _ _ _ [i64, i64] []
   apply hdec
   dsimp only [r2DecObjSpec, vals, Arg.val_var]

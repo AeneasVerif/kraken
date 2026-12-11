@@ -57,10 +57,12 @@ mutual
 private def countBoolOrAndT : {rs : List Ty} → TFlat rs → Nat
   | _, .let_ (ts := [.bool]) ⟨.or .bool, _⟩ k => 1 + countBoolOrAndT k
   | _, .let_ (ts := [.bool]) ⟨.and .bool, _⟩ k => 1 + countBoolOrAndT k
-  | _, .let_ _ k | _, .load _ _ k | _, .store _ _ k | _, .call _ _ _ k => countBoolOrAndT k
+  | _, .let_ _ k | _, .load _ _ k | _, .store _ _ k | _, .call _ _ _ k _ => countBoolOrAndT k
   | _, .jnz _ t e => countBoolOrAndT t + countBoolOrAndT e
   | _, .jump _ _ | _, .ret _ | _, .exit _ _ | _, .hlt => 0
   | _, .group bs k => countBoolOrAndB bs + countBoolOrAndT k
+  | _, .roAddr _ k | _, .callTable _ _ _ _ k => countBoolOrAndT k
+  | _, .stackalloc _ _ _ body k => countBoolOrAndT body + countBoolOrAndT k
 
 private def countBoolOrAndB : {rs : List Ty} → {sig : List (List Ty)} → TBlocks rs sig → Nat
   | _, _, .nil => 0
@@ -69,10 +71,12 @@ end
 
 mutual
 private def countJnzT : {rs : List Ty} → TFlat rs → Nat
-  | _, .let_ _ k | _, .load _ _ k | _, .store _ _ k | _, .call _ _ _ k => countJnzT k
+  | _, .let_ _ k | _, .load _ _ k | _, .store _ _ k | _, .call _ _ _ k _ => countJnzT k
   | _, .jnz _ t e => 1 + countJnzT t + countJnzT e
   | _, .jump _ _ | _, .ret _ | _, .exit _ _ | _, .hlt => 0
   | _, .group bs k => countJnzB bs + countJnzT k
+  | _, .roAddr _ k | _, .callTable _ _ _ _ k => countJnzT k
+  | _, .stackalloc _ _ _ body k => countJnzT body + countJnzT k
 
 private def countJnzB : {rs : List Ty} → {sig : List (List Ty)} → TBlocks rs sig → Nat
   | _, _, .nil => 0
@@ -81,10 +85,12 @@ end
 
 mutual
 private def countGroupsT : {rs : List Ty} → TFlat rs → Nat
-  | _, .let_ _ k | _, .load _ _ k | _, .store _ _ k | _, .call _ _ _ k => countGroupsT k
+  | _, .let_ _ k | _, .load _ _ k | _, .store _ _ k | _, .call _ _ _ k _ => countGroupsT k
   | _, .jnz _ t e => countGroupsT t + countGroupsT e
   | _, .jump _ _ | _, .ret _ | _, .exit _ _ | _, .hlt => 0
   | _, .group bs k => 1 + countGroupsB bs + countGroupsT k
+  | _, .roAddr _ k | _, .callTable _ _ _ _ k => countGroupsT k
+  | _, .stackalloc _ _ _ body k => countGroupsT body + countGroupsT k
 
 private def countGroupsB : {rs : List Ty} → {sig : List (List Ty)} → TBlocks rs sig → Nat
   | _, _, .nil => 0

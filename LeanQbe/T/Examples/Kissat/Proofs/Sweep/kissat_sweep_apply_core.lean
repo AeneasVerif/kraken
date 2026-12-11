@@ -737,7 +737,7 @@ public theorem kissat_sweep_apply_core_wp (Γ : Env)
   have hcv_le : h.cur_vars.toNat ≤ h.max_vars.toNat := hk.1.dense.cur_vars_le
   have hmv_eq : (BitVec.ofNat 64 (kittenMaxVars h.scratch_cap.toNat)).setWidth 32 = L.mv32 :=
     hL_eq ▸ sim_mv32_eq hk.2
-  have hfr0 : SweepDenseFrame h h := ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl,
+  have hfr0 : SweepDenseFrame h h := ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl,
     hw.cur_level_zero⟩
   unfold Func.wp kissat_sweep_apply_core_body
   have hEarlyRet : ∀ (b : Bool), (b = true ↔ h.inconsistent = 0#64) → Q (b, ()) m := by

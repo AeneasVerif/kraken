@@ -151,7 +151,7 @@ private def frameExistential (memId : MVarId) (roots : List MVarId) (packMvs : A
   let mut contRoots := #[]
   for g in sharing do
     let t ← instantiateMVars (← g.mvarId.getType)
-    if t.isAppOf `Effects.All then
+    if t.isAppOf `Kraken.Effects.All then
       roots := roots ++ [g.mvarId]
       contRoots := contRoots.push g.mvarId
     else if let some g' ← Elab.Tactic.Grind.liftGrindM (simpGoal g.mvarId simpMethods) then

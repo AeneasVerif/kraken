@@ -93,12 +93,14 @@ def forEachUse (fns : Array FnInfo) (caller : FnInfo) (ins : Instr) (p : Nat →
   | .addc _ _ a b c _ _ | .subb _ _ a b c _
   | .st4x a b c _ | .st1x a b c _ | .st8x a b c _ =>
     p a.toNat && p b.toNat && p c.toNat
-  | .movI _ _ | .jmp _ | .trap =>
+  | .movI _ _ | .stackAddr _ _ | .jmp _ | .trap =>
     true
   | .call fnIdx argBase _ =>
     match fns[fnIdx.toNat]? with
     | none => false
     | some callee => rangeAll argBase.toNat callee.arity.toNat p
+  | .callTable _ idxSlot argBase _ arity _ =>
+    p idxSlot.toNat && rangeAll argBase.toNat arity.toNat p
   | .ret resBase =>
     rangeAll resBase.toNat caller.retCount.toNat p
 
@@ -115,7 +117,7 @@ def isDefSlot (fns : Array FnInfo) (ins : Instr) (v : Nat) : Bool :=
   | .clz d .. | .ctz d .. | .popcnt d .. | .bswap d ..
   | .ld1 d .. | .ld2 d .. | .ld4 d .. | .ld8 d .. | .ldBool d ..
   | .ld4x d .. | .ld1x d .. | .ld8d d .. | .ld8x d .. | .ld4d d .. | .ld1d d ..
-  | .incjlt d .. =>
+  | .incjlt d .. | .stackAddr d .. =>
     v == d.toNat
   | .addc d0 d1 .. | .subb d0 d1 .. | .umulw d0 d1 .. | .smulw d0 d1 .. =>
     v == d0.toNat || v == d1.toNat
@@ -123,6 +125,8 @@ def isDefSlot (fns : Array FnInfo) (ins : Instr) (v : Nat) : Bool :=
     match fns[fnIdx.toNat]? with
     | none => false
     | some callee => inRange retBase.toNat callee.retCount.toNat v
+  | .callTable _ _ _ retBase _ retCount =>
+    inRange retBase.toNat retCount.toNat v
   | .st1 .. | .st2 .. | .st4 .. | .st8 .. | .st4x .. | .st1x .. | .st8d ..
   | .st8x .. | .st4d .. | .st1d ..
   | .jmp _ | .jnz .. | .ret _ | .trap
@@ -230,12 +234,14 @@ def addUseBits (fns : Array FnInfo) (caller : FnInfo) (ins : Instr)
   | .addc _ _ a b c _ _ | .subb _ _ a b c _
   | .st4x a b c _ | .st1x a b c _ | .st8x a b c _ =>
     setBit (setBit (setBit row a) b) c
-  | .movI _ _ | .jmp _ | .trap =>
+  | .movI _ _ | .stackAddr _ _ | .jmp _ | .trap =>
     row
   | .call fnIdx argBase _ =>
     match fns[fnIdx.toNat]? with
     | none => row
     | some callee => setRange row argBase.toNat callee.arity.toNat
+  | .callTable _ idxSlot argBase _ arity _ =>
+    setRange (setBit row idxSlot) argBase.toNat arity.toNat
   | .ret resBase =>
     setRange row resBase.toNat caller.retCount.toNat
 
@@ -374,12 +380,14 @@ def addUseWordBits (fns : Array FnInfo) (caller : FnInfo) (ins : Instr)
   | .addc _ _ a b c _ _ | .subb _ _ a b c _
   | .st4x a b c _ | .st1x a b c _ | .st8x a b c _ =>
     liveBitSet (liveBitSet (liveBitSet row a.toNat) b.toNat) c.toNat
-  | .movI _ _ | .jmp _ | .trap =>
+  | .movI _ _ | .stackAddr _ _ | .jmp _ | .trap =>
     row
   | .call fnIdx argBase _ =>
     match fns[fnIdx.toNat]? with
     | none => row
     | some callee => liveBitSetRange row argBase.toNat callee.arity.toNat
+  | .callTable _ idxSlot argBase _ arity _ =>
+    liveBitSetRange (liveBitSet row idxSlot.toNat) argBase.toNat arity.toNat
   | .ret resBase =>
     liveBitSetRange row resBase.toNat caller.retCount.toNat
 
@@ -397,7 +405,7 @@ def clearDefWordBits (fns : Array FnInfo) (ins : Instr)
   | .clz d .. | .ctz d .. | .popcnt d .. | .bswap d ..
   | .ld1 d .. | .ld2 d .. | .ld4 d .. | .ld8 d .. | .ldBool d ..
   | .ld4x d .. | .ld1x d .. | .ld8d d .. | .ld8x d .. | .ld4d d .. | .ld1d d ..
-  | .incjlt d .. =>
+  | .incjlt d .. | .stackAddr d .. =>
     liveBitClear row d.toNat
   | .addc d0 d1 .. | .subb d0 d1 .. | .umulw d0 d1 .. | .smulw d0 d1 .. =>
     liveBitClear (liveBitClear row d0.toNat) d1.toNat
@@ -405,6 +413,8 @@ def clearDefWordBits (fns : Array FnInfo) (ins : Instr)
     match fns[fnIdx.toNat]? with
     | none => row
     | some callee => liveBitClearRange row retBase.toNat callee.retCount.toNat
+  | .callTable _ _ _ retBase _ retCount =>
+    liveBitClearRange row retBase.toNat retCount.toNat
   | .st1 .. | .st2 .. | .st4 .. | .st8 .. | .st4x .. | .st1x .. | .st8d ..
   | .st8x .. | .st4d .. | .st1d ..
   | .jmp _ | .jnz .. | .ret _ | .trap

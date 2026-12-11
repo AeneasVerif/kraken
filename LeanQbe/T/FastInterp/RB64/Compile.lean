@@ -34,7 +34,10 @@ def size (dctx : DepthCtx) {rs : List Ty} : TFlat rs → Nat
   | .let_ (ts := ts) op k => sizeOp op + size (dctx.pushDepth ts.length) k
   | .load t a k => sizeLoad t a + size (dctx.pushDepth 1) k
   | .store v a k => sizeStore v a + size dctx k
-  | .call _ (as := as) bs _ k => as.length + 1 + size (dctx.pushDepth bs.length) k
+  | .call _ (as := as) bs _ k _ => as.length + 1 + size (dctx.pushDepth bs.length) k
+  | .callTable _ _ _ _ _ => 1
+  | .roAddr _ _ => 1
+  | .stackalloc _ _ _ _ _ => 1
   | .jnz (.imm true) t _ => size dctx t
   | .jnz (.imm false) _ e => size dctx e
   | .jnz (.var _) t e => 1 + size dctx e + size dctx t
@@ -65,8 +68,11 @@ def reqSlotsTFlat (dctx : DepthCtx) {rs : List Ty} : TFlat rs → Nat
     max (dctx.depth + 1) (reqSlotsTFlat (dctx.pushDepth 1) k)
   | .store _ _ k =>
     max (dctx.depth + 2) (reqSlotsTFlat dctx k)
-  | .call _ (as := as) bs _ k =>
+  | .call _ (as := as) bs _ k _ =>
     max (dctx.depth + max as.length bs.length) (reqSlotsTFlat (dctx.pushDepth bs.length) k)
+  | .callTable _ _ _ _ _ => dctx.depth
+  | .roAddr _ _ => dctx.depth
+  | .stackalloc _ _ _ _ _ => dctx.depth
   | .jnz (.imm true) t _ => reqSlotsTFlat dctx t
   | .jnz (.imm false) _ e => reqSlotsTFlat dctx e
   | .jnz (.var _) t e => max dctx.depth (max (reqSlotsTFlat dctx e) (reqSlotsTFlat dctx t))
@@ -114,12 +120,15 @@ def emit (base : Nat) (ctx : Ctx) {rs : List Ty} : TFlat rs → List RB64.Instr
   | .store v a k =>
     let codeSt := emitStore ctx.depth v a
     codeSt ++ emit (base + codeSt.length) ctx k
-  | .call f (as := as) bs args k =>
+  | .call f (as := as) bs args k _ =>
     let pre := emitArgsTo ctx.depth ctx.depth args
     let callIns : RB64.Instr := match lookupFnIdx ctx.fnTable f as bs with
       | some idx => .bcall (UInt32.ofNat idx) (UInt16.ofNat ctx.depth) (UInt16.ofNat ctx.depth)
       | none => .trap
     pre ++ [callIns] ++ emit (base + pre.length + 1) (ctx.pushDepth bs.length) k
+  | .callTable _ _ _ _ _ => [.trap]
+  | .roAddr _ _ => [.trap]
+  | .stackalloc _ _ _ _ _ => [.trap]
   | .jnz (.imm true) t _ => emit base ctx t
   | .jnz (.imm false) _ e => emit base ctx e
   | .jnz (.var i) t e =>
@@ -197,7 +206,7 @@ def compileModule (M : Module) : Except CompileError RB64.Prog :=
     .error .duplicateFnNames
   else
     let sigs := M.fns.map Fn.sig
-    match reifyCheckFns sigs M.fns with
+    match reifyCheckFnsNoCallTable sigs M.fns with
     | .error e => .error e
     | .ok flatFns =>
       let fnTable := flatFns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)
@@ -288,7 +297,7 @@ def parMapListCert {α : Type u} {β : Type v} (workers threshold : Nat) (g : α
 
 /-- Reify, validate, and compute emitted RB64 code size for one function. -/
 def checkAndSizeFn (sigs : List SigEntry) (fn : Fn) : Except CompileError (TFlatFn × Nat) :=
-  match reifyCheckFnErr sigs fn with
+  match reifyCheckFnErrNoCallTable sigs fn with
   | .error e => .error e
   | .ok ff => .ok (ff, size { depth := ff.as.length, lbls := [] } ff.body)
 

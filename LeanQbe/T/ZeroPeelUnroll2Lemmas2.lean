@@ -705,7 +705,7 @@ private theorem matchScan4Tail_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
       refine ⟨bA, oVal, tgtA, v, hdb, hdo, hdt, hld, ?_⟩
       rw [← mkPairVal_eta 32 .bool ivIsSecond (vals vArgs), hStep, ← hAccEq, hValEq] at hwp
       exact hwp
-  | .store _ _ _, _, _, _, _, _, hm, _ | .call _ _ _ _, _, _, _, _, _, hm, _
+  | .store _ _ _, _, _, _, _, _, hm, _ | .call _ _ _ _ _, _, _, _, _, _, hm, _
   | .jnz _ _ _, _, _, _, _, _, hm, _ | .jump (_ + 1) _, _, _, _, _, _, hm, _
   | .ret _, _, _, _, _, _, hm, _ | .exit _ _, _, _, _, _, _, hm, _
   | .hlt, _, _, _, _, _, hm, _ | .group _ _, _, _, _, _, _, hm, _ => by cases hm
@@ -757,7 +757,7 @@ private theorem matchScan4Body_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
         rw [hC, ← hLtEq]; exact hCmp
       exact matchScan4Tail_spec t hEnv hm' (hwp.1 hcTrue)
   | .load _ _ _, _, _, _, hm, _ | .store _ _ _, _, _, _, hm, _
-  | .call _ _ _ _, _, _, _, hm, _ | .jump _ _, _, _, _, hm, _
+  | .call _ _ _ _ _, _, _, _, hm, _ | .jump _ _, _, _, _, hm, _
   | .ret _, _, _, _, hm, _ | .exit _ _, _, _, _, hm, _
   | .hlt, _, _, _, hm, _ | .group _ _, _, _, _, hm, _ => by cases hm
 
@@ -805,7 +805,7 @@ private theorem stripJnzTrue_of_matchScan4 {Γ : Env} {rs : List Ty} {Q : Post r
       exact hwp.1 (by
         have hC := sigma_val_eq hEqC; change cV.val = _ at hC; rw [hC, ← hLtEq]; exact hCmp)
   | .load _ _ _, _, _, _, hm, _ | .store _ _ _, _, _, _, hm, _
-  | .call _ _ _ _, _, _, _, hm, _ | .jump _ _, _, _, _, hm, _
+  | .call _ _ _ _ _, _, _, _, hm, _ | .jump _ _, _, _, _, hm, _
   | .ret _, _, _, _, hm, _ | .exit _ _, _, _, _, hm, _
   | .hlt, _, _, _, hm, _ | .group _ _, _, _, _, hm, _ => by cases hm
 
@@ -853,7 +853,7 @@ private theorem stripJnzFalse_of_matchScan4 {Γ : Env} {rs : List Ty} {Q : Post 
       exact hwp.2 (Bool.eq_false_iff.mpr
         (by have hC := sigma_val_eq hEqC; change cV.val = _ at hC; rw [hC, ← hLtEq]; exact hNotCmp))
   | .load _ _ _, _, _, _, hm, _ | .store _ _ _, _, _, _, hm, _
-  | .call _ _ _ _, _, _, _, hm, _ | .jump _ _, _, _, _, hm, _
+  | .call _ _ _ _ _, _, _, _, hm, _ | .jump _ _, _, _, _, hm, _
   | .ret _, _, _, _, hm, _ | .exit _ _, _, _, _, hm, _
   | .hlt, _, _, _, hm, _ | .group _ _, _, _, _, hm, _ => by cases hm
 
@@ -1204,7 +1204,7 @@ public theorem mkScan4Wrapper_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
         some (.var (t := i64) (iv.setWidth 64 + oVal)) := by
       simpa using denoteArg_var_append (vsPre := []) (vsMid := vsIdx) (vsRest := vsW) hHeadI
     rw [hdI0]; change (OpCode.shl i64).wp (iv.setWidth 64 + oVal, 2#64, ()) _
-    dsimp only [OpCode.wp, Ty.hasFloat, lift2]; simp only [Bool.false_eq_true, ↓reduceIte]
+    dsimp only [OpCode.wp, lift2]
     rw [pushTup_singleton (t := i64)]
     have hShMod : (2#64).toNat % 64 = 2 := rfl
     rw [hShMod, wp_let_op2]
@@ -1218,7 +1218,7 @@ public theorem mkScan4Wrapper_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
       rw [hLen] at h; simpa [Nat.add_assoc, List.append_assoc] using h
     rw [hdBP, denoteArg_var0]
     change (OpCode.add i64).wp (basePtr, (iv.setWidth 64 + oVal) <<< 2, ()) _
-    dsimp only [OpCode.wp, Ty.hasFloat, lift2]; simp only [Bool.false_eq_true, ↓reduceIte]
+    dsimp only [OpCode.wp, lift2]
     rw [pushTup_singleton (t := i64)]
     have hPtrEq : basePtr + ((iv.setWidth 64 + oVal) <<< 2) = ptr0 := rfl
     rw [hPtrEq]
@@ -1250,7 +1250,7 @@ public theorem mkScan4Wrapper_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
     have hBase1 := denoteArg_pairIvIdx (tAcc := .bool) (ivIsSecond := ivIsSecond)
       [⟨.bool, cCan4⟩] (vs5 ++ vs) iv acc
     cases ivIsSecond <;> simpa [pairIvIdx, ivIdx0] using hBase1
-  rw [hdIv1]; dsimp only [OpCode.wp]; refine ⟨by decide, ?_⟩
+  rw [hdIv1]; dsimp only [OpCode.wp]
   rw [pushTup_singleton (t := i64)]
   change wp Γ Q X (denote Val Cont _ (⟨i64, iv.setWidth 64⟩ :: ⟨.bool, cCan4⟩ :: vsW)
     (⟨sig, JWide⟩ :: ls2)) m'

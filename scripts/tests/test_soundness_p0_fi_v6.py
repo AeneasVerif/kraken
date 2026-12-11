@@ -115,40 +115,45 @@ static lean_object *mk_packed_prog_ex(
     lean_object *words, lean_object *consts, lean_object *cold,
     lean_object *fns, lean_object *std_arr) {
   lean_object *empty_arr = lean_alloc_array(0, 0);
-  lean_object *pp = lean_alloc_ctor(0, 7, 0);
+  lean_object *pp = lean_alloc_ctor(0, 8, 8);
   lean_ctor_set(pp, 0, words);
   lean_ctor_set(pp, 1, consts);
   lean_ctor_set(pp, 2, cold);
   lean_ctor_set(pp, 3, fns);
   lean_ctor_set(pp, 4, empty_arr);
-  lean_inc_ref(empty_arr); lean_ctor_set(pp, 5, empty_arr);
   if (!std_arr) { lean_inc_ref(empty_arr); std_arr = empty_arr; }
-  lean_ctor_set(pp, 6, std_arr);
+  lean_ctor_set(pp, 5, std_arr);
+  lean_inc_ref(empty_arr); lean_ctor_set(pp, 6, empty_arr);
+  lean_inc_ref(empty_arr); lean_ctor_set(pp, 7, empty_arr);
+  lean_ctor_set_uint64(pp, sizeof(void*) * 8, 0ULL);
   return pp;
 }
 
 static lean_object *mk_pack_env(
     lean_object *consts, lean_object *cold, lean_object *fns, lean_object *std_arr) {
   lean_object *empty_arr = lean_alloc_array(0, 0);
-  lean_object *env = lean_alloc_ctor(0, 5, 0);
+  lean_object *env = lean_alloc_ctor(0, 6, sizeof(size_t));
   lean_ctor_set(env, 0, fns);
   lean_ctor_set(env, 1, consts);
   lean_ctor_set(env, 2, cold);
-  lean_ctor_set(env, 3, empty_arr);
   if (!std_arr) { lean_inc_ref(empty_arr); std_arr = empty_arr; }
-  lean_ctor_set(env, 4, std_arr);
+  lean_ctor_set(env, 3, std_arr);
+  lean_inc_ref(empty_arr); lean_ctor_set(env, 4, empty_arr);
+  lean_inc_ref(empty_arr); lean_ctor_set(env, 5, empty_arr);
+  lean_ctor_set_usize(env, 6, 8);
   return env;
 }
 
 static lean_object *mk_call_bank(uint16_t rc) {
   lean_object *empty_arr = lean_alloc_array(0, 0);
   lean_object *empty_ba = lean_alloc_sarray(1, 0, 0);
-  lean_object *bank = lean_alloc_ctor(0, 3, sizeof(size_t) + 2);
+  lean_object *bank = lean_alloc_ctor(0, 3, sizeof(size_t) + 10);
   lean_ctor_set(bank, 0, empty_arr);
   lean_ctor_set(bank, 1, empty_ba);
   lean_ctor_set(bank, 2, lean_box(0)); /* overflow = [] */
   lean_ctor_set_usize(bank, 3, 0);     /* depth = 0 */
-  lean_ctor_set_uint16(bank, sizeof(void*) * 4, rc);
+  lean_ctor_set_uint64(bank, sizeof(void*) * 4, 0ULL);
+  lean_ctor_set_uint16(bank, sizeof(void*) * 4 + 8, rc);
   return bank;
 }
 

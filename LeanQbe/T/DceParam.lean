@@ -75,6 +75,15 @@ def wrapLabels {L : List Ty → Type} :
   | [], _, _ => ()
   | _ :: sig, (m, ms), (j, js) => (.mk m j, wrapLabels sig ms js)
 
+/-- The all-keep mask `maskOf ts []` preserves `ts`. -/
+theorem narrow_maskOf_nil : (ts : List Ty) → narrow ts (maskOf ts []) = ts
+  | [] => rfl
+  | _ :: ts => congrArg (_ :: ·) (narrow_maskOf_nil ts)
+
+/-- Wrap a non-narrowed label `d : L ts` into `NLabel L ts` using the all-keep mask. -/
+def NLabel.keepAll {L : List Ty → Type} {ts : List Ty} (d : L ts) : NLabel L ts :=
+  .mk (maskOf ts []) ((narrow_maskOf_nil ts).symm ▸ d)
+
 /-- Pre-scan label representation: guessed keep-mask for the block's parameters. -/
 abbrev KLM : List Ty → Type := Mask
 
@@ -169,6 +178,9 @@ def liveVarsP (dropLets dropLoads : Bool) {rs : List Ty} (g : PTree) (b : Nat) :
     if !dropLets || op.code.isEffectful || anyLive b ts.length s then
       (addArgKeys op.args s, .letNode true kt, ok)
     else (s, .letNode false kt, ok)
+  | .roAddr _ k =>
+    let (s, kt, ok) := liveVarsP dropLets dropLoads g.sub1 (b + 1) (k b)
+    (s, .node1 kt, ok)
   | .load _ a k =>
     let (s, kt, ok) := liveVarsP dropLets dropLoads g.sub1 (b + 1) (k b)
     if !dropLoads || (s.find? b).isSome then (addArgKey a s, .letNode true kt, ok)
@@ -176,10 +188,19 @@ def liveVarsP (dropLets dropLoads : Bool) {rs : List Ty} (g : PTree) (b : Nat) :
   | .store v a k =>
     let (s, kt, ok) := liveVarsP dropLets dropLoads g.sub1 b k
     (addArgKey v (addArgKey a s), .node1 kt, ok)
-  | .call _ (bs := bs) args k =>
+  | .call _ (bs := bs) args k _ =>
     let (s, kt, ok) :=
       liveVarsP dropLets dropLoads g.sub1 (b + bs.length) (k (Tup.levels bs b))
     (addArgKeys args s, .node1 kt, ok)
+  | .callTable _ (bs := bs) idx args k =>
+    let (s, kt, ok) :=
+      liveVarsP dropLets dropLoads g.sub1 (b + bs.length) (k (Tup.levels bs b))
+    (addArgKey idx (addArgKeys args s), .node1 kt, ok)
+  | .stackalloc _ _ (ts := ts) body k =>
+    let (sb, ktb, okb) := liveVarsP dropLets dropLoads g.subT (b + 1) (body b (maskOf ts []))
+    let (sk, ktk, okk) :=
+      liveVarsP dropLets dropLoads g.subE (b + ts.length) (k (Tup.levels ts b))
+    (trieUnion sb sk, .node2 ktb ktk, okb && okk)
   | .jnz c t e =>
     let (st, ktt, okt) := liveVarsP dropLets dropLoads g.subT b t
     let (se, kte, oke) := liveVarsP dropLets dropLoads g.subE b e
@@ -218,6 +239,10 @@ def dceSweepP {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
       .let_ ⟨op.code, argsSweep op.args⟩ (fun xs => dceSweepP kt' (k (someTup ts xs)))
     | .letNode false kt' => dceSweepP kt' (k (noneTup ts))
     | _ => .hlt
+  | .roAddr sym k =>
+    match kt with
+    | .node1 kt' => .roAddr sym (fun p => dceSweepP kt' (k (some p)))
+    | _ => .hlt
   | .load t a k =>
     match kt with
     | .letNode true kt' => .load t (argSweep a) (fun v => dceSweepP kt' (k (some v)))
@@ -227,9 +252,23 @@ def dceSweepP {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     match kt with
     | .node1 kt' => .store (argSweep v) (argSweep a) (dceSweepP kt' k)
     | _ => .hlt
-  | .call f (bs := bs) args k =>
+  | .call f (bs := bs) (hint := h) args k =>
     match kt with
-    | .node1 kt' => .call f (argsSweep args) (fun xs => dceSweepP kt' (k (someTup bs xs)))
+    | .node1 kt' =>
+      .call f (hint := h) (argsSweep args) (fun xs => dceSweepP kt' (k (someTup bs xs)))
+    | _ => .hlt
+  | .callTable tbl (bs := bs) idx args k =>
+    match kt with
+    | .node1 kt' =>
+      .callTable tbl (argSweep idx) (argsSweep args)
+        (fun xs => dceSweepP kt' (k (someTup bs xs)))
+    | _ => .hlt
+  | .stackalloc size align (ts := ts) body k =>
+    match kt with
+    | .node2 ktb ktk =>
+      .stackalloc size align
+        (fun p d => dceSweepP ktb (body (some p) (NLabel.keepAll d)))
+        (fun xs => dceSweepP ktk (k (someTup ts xs)))
     | _ => .hlt
   | .jnz c t e =>
     match kt with

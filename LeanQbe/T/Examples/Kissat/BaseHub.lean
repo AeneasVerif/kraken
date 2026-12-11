@@ -835,6 +835,9 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Learn.kissat_learn_clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Learn.kissat_one_literal_on_conflict_level
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAutoLemmas
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAutoSyntax
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAutoTactics
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetSimpAttr
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex

@@ -64,6 +64,7 @@ private abbrev EdArenaRest : List ArrayFieldTag :=
       (h.oom = 0#64 → DenseWatchLargeOk h vs) ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned ∧
+      FirstReducibleOk h.arena_len.toNat h.first_reducible vs.arena ∧
       (h.dense_mode ≠ 0#64 → h.oom = 0#64) ∧
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h enterDenseArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (ok : Bool) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
@@ -71,6 +72,7 @@ private abbrev EdArenaRest : List ArrayFieldTag :=
         HFr h h' → DenseHdrBounds h' → ArrLensOk h' enterDenseArrs vs' →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
         LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
+        FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena →
         h'.fuel.toNat ≤ h.fuel.toNat → h'.cur_level = 0#64 →
         (∃ F_cur', CoreWitnessInv F0 F_cur' h' vs') →
         (ok = true → h'.dense_mode ≠ 0#64) → (ok = false → h'.dense_mode = 0#64) →
@@ -86,24 +88,24 @@ public theorem enterDenseOptsSpec_le_framed :
     enterDenseModeOptsSpec.Le
       (enterDenseOptsSpecWith DenseHdrFrame M6ExtW2aRel denseEmpFrame) := by
   rintro ⟨hp, cl, fb, ⟨⟩⟩ m Q X
-    ⟨h, F0, ext, vs, R, hm6g, hb, hm6c, hlen, hw, hwat, hnd, hll, hdm, hm, hQ⟩
-  exact ⟨h, F0, ext, vs, R, hm6g, hb, hm6c, hlen, hw, hwat, hnd, hll, hdm,
+    ⟨h, F0, ext, vs, R, hm6g, hb, hm6c, hlen, hw, hwat, hnd, hll, hfrok, hdm, hm, hQ⟩
+  exact ⟨h, F0, ext, vs, R, hm6g, hb, hm6c, hlen, hw, hwat, hnd, hll, hfrok, hdm,
     by simpa only [denseEmpFrame, sep_emp, sep_assoc] using hm,
-    fun ok h' ext' vs' m' hm6g' hm6r' hfr hb' hlen' hnd' hll' hfl' hl0' hw' htt hff hwat'
+    fun ok h' ext' vs' m' hm6g' hm6r' hfr hb' hlen' hnd' hll' hfrok' hfl' hl0' hw' htt hff hwat'
         hgu hlm hm' =>
-      hQ ok h' ext' vs' m' hm6g' hm6r' hfr hb' hlen' hnd' hll' hfl' hl0' hw' htt hff hwat'
+      hQ ok h' ext' vs' m' hm6g' hm6r' hfr hb' hlen' hnd' hll' hfrok' hfl' hl0' hw' htt hff hwat'
         hgu hlm (by simpa only [denseEmpFrame, sep_emp, sep_assoc] using hm')⟩
 
 public theorem enterDenseOptsSpecWith_le_spec :
     (enterDenseOptsSpecWith DenseHdrFrame M6ExtW2aRel denseEmpFrame).Le
       enterDenseModeOptsSpec := by
   rintro ⟨hp, cl, fb, ⟨⟩⟩ m Q X
-    ⟨h, F0, ext, vs, R, hm6g, hb, hm6c, hlen, hw, hwat, hnd, hll, hdm, hm, hQ⟩
-  exact ⟨h, F0, ext, vs, R, hm6g, hb, hm6c, hlen, hw, hwat, hnd, hll, hdm,
+    ⟨h, F0, ext, vs, R, hm6g, hb, hm6c, hlen, hw, hwat, hnd, hll, hfrok, hdm, hm, hQ⟩
+  exact ⟨h, F0, ext, vs, R, hm6g, hb, hm6c, hlen, hw, hwat, hnd, hll, hfrok, hdm,
     by simpa only [denseEmpFrame, sep_emp, sep_assoc] using hm,
-    fun ok h' ext' vs' m' hm6g' hm6r' hfr hb' hlen' hnd' hll' hfl' hl0' hw' htt hff hwat'
+    fun ok h' ext' vs' m' hm6g' hm6r' hfr hb' hlen' hnd' hll' hfrok' hfl' hl0' hw' htt hff hwat'
         hgu hlm hm' =>
-      hQ ok h' ext' vs' m' hm6g' hm6r' hfr hb' hlen' hnd' hll' hfl' hl0' hw' htt hff hwat'
+      hQ ok h' ext' vs' m' hm6g' hm6r' hfr hb' hlen' hnd' hll' hfrok' hfl' hl0' hw' htt hff hwat'
         hgu hlm (by simpa only [denseEmpFrame, sep_emp, sep_assoc] using hm')⟩
 
 /-- Framed `enterDenseArrs` contract for `kissat_flush_large_watches_dedup(h)`. -/
@@ -119,7 +121,8 @@ public theorem enterDenseOptsSpecWith_le_spec :
         DenseWatchesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat h'.wlen.toNat
           vs'.arena vs'.watch_vec vs'.watch_stk →
         h'.cur_level = 0#64 → h'.dense_mode = 0#64 → h'.fuel = h.fuel →
-        h'.arena_len = h.arena_len → vs'.arena = vs.arena →
+        h'.arena_len = h.arena_len → h'.first_reducible = h.first_reducible →
+        vs'.arena = vs.arena →
         vs'.last_learned = vs.last_learned →
         vs'.glue_used[23]? = vs.glue_used[23]? →
         ((∀ l < 2 * h.max_vars.toNat, vs.lit_mark[l]?.getD 0#8 = 0#8) →
@@ -209,7 +212,7 @@ private theorem ed_flushDedupSpecWith_of_spec :
     · exact hlm0 l hcv
     · rw [hlmge l (by omega)]; exact hl0 l hl
   refine hQ h' vs' m' ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hb' hlen'' hw' hdw'
-    hcl0 hdm rfl rfl rfl rfl rfl hlm_pres ?_
+    hcl0 hdm rfl rfl rfl rfl rfl rfl hlm_pres ?_
   rw [ArrSet.carve (h := h') (as := enterDenseArrs) (vs := vs')
     collectFlushLargeDedupArrs hsub enterDenseArrs_nodup hnd, hrest]
   simp only [denseEmpFrame, sep_emp, sep_assoc]
@@ -309,6 +312,7 @@ private theorem ed_mark_garb_upd {HFr : FullHdr → FullHdr → Prop}
       vsL.arena vsL.watch_vec vsL.watch_stk)
     (hndL : ArenaVarsNodup hL.arena_len.toNat vsL.arena)
     (hllL : LastLearnedWf hL.arena_len.toNat vsL.arena vsL.last_learned)
+    (hfrokL : FirstReducibleOk hL.arena_len.toNat hL.first_reducible vsL.arena)
     (hl0L : hL.cur_level = 0#64)
     (hp_mem : p.toNat ∈ arenaClauseRefs vsL.arena hL.arena_len.toNat)
     (hp_lt : p.toNat < vsL.arena.length)
@@ -327,6 +331,7 @@ private theorem ed_mark_garb_upd {HFr : FullHdr → FullHdr → Prop}
       vs'.arena vs'.watch_vec vs'.watch_stk ∧
     ArenaVarsNodup h'.arena_len.toNat vs'.arena ∧
     LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned ∧
+    FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena ∧
     arenaClauseRefs vs'.arena hL.arena_len.toNat =
       arenaClauseRefs vsL.arena hL.arena_len.toNat ∧
     (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) extL ⋆ ArrSet h' enterDenseArrs vs' ⋆
@@ -335,7 +340,7 @@ private theorem ed_mark_garb_upd {HFr : FullHdr → FullHdr → Prop}
   have har_len : vsL.arena.length = hL.arena_cap.toNat := hlenL .arena (by decide)
   have hfl_len : vsL.flags.length = hL.max_vars.toNat := hlenL .flags (by decide)
   have halen : hL.arena_len.toNat ≤ vsL.arena.length := by have := hbL.arena_len_le; omega
-  obtain ⟨hrefs, hw', hnd', hll'⟩ :=
+  obtain ⟨hrefs, hw', hnd', hll', hfrok'⟩ :=
     coreWitnessInv_markGarb_level0 halen hwL hl0L hp_mem ag' ni'
   have hw'' : CoreWitnessInv F0 F_cur h' vs' :=
     { hw' with }
@@ -348,7 +353,7 @@ private theorem ed_mark_garb_upd {HFr : FullHdr → FullHdr → Prop}
         (fun r hr => hrefs.symm ▸ hr) (fun _ _ => rfl) (hdwL.slices l hl)⟩
   refine ⟨hHFr.trans hfrL (hHFr.of_dense ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩),
     { hbL with }, { hm6cL with }, ?_, hw'', hdw',
-    hnd' hndL, hll' hllL, hrefs, ?_⟩
+    hnd' hndL, hll' hllL, hfrok' hfrokL, hrefs, ?_⟩
   · intro a ha
     cases a with
     | arena =>
@@ -384,6 +389,7 @@ private abbrev EdDenseReady (HFr : FullHdr → FullHdr → Prop)
     vsD.arena vsD.watch_vec vsD.watch_stk ∧
   ArenaVarsNodup hD.arena_len.toNat vsD.arena ∧
   LastLearnedWf hD.arena_len.toNat vsD.arena vsD.last_learned ∧
+  FirstReducibleOk hD.arena_len.toNat hD.first_reducible vsD.arena ∧
   hD.fuel.toNat ≤ h.fuel.toNat ∧ hD.cur_level = 0#64 ∧ hD.dense_mode = 0#64 ∧
   vsD.glue_used[23]? = vs.glue_used[23]? ∧
   ((∀ l < 2 * h.max_vars.toNat, vs.lit_mark[l]?.getD 0#8 = 0#8) →
@@ -580,6 +586,7 @@ private theorem ed_push_loop_wp (Γ : Env)
       M6Geom hp ext' → ExtRel ext ext' → HFr h h' → DenseHdrBounds h' →
       ArrLensOk h' enterDenseArrs vs' → ArenaVarsNodup h'.arena_len.toNat vs'.arena →
       LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
+      FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena →
       h'.fuel.toNat ≤ h.fuel.toNat → h'.cur_level = 0#64 →
       (∃ F_cur', CoreWitnessInv F0 F_cur' h' vs') →
       (ok = true → h'.dense_mode ≠ 0#64) → (ok = false → h'.dense_mode = 0#64) →
@@ -608,7 +615,9 @@ private theorem ed_push_loop_wp (Γ : Env)
         exact hPLoop (0#32, hL, vsL) mS
           ⟨by change 0 ≤ sz.toNat; omega, hreadyL, halL, hacL, hcvL, hmvL, hvpL, hapL, rfl⟩
   · rintro _ ⟨kk, hP, vsP⟩ mP
-      ⟨hkk_le, ⟨hfrP, hbP, hm6cP, hlenP, hwP, hdwP, hndP, hllP, hflP, hl0P, hdmP, hguP, hlmP, hmP⟩,
+      ⟨hkk_le,
+        ⟨hfrP, hbP, hm6cP, hlenP, hwP, hdwP, hndP, hllP, hfrokP, hflP, hl0P, hdmP, hguP, hlmP,
+          hmP⟩,
         halP, hacP, hcvP, hmvP, hvpP, hapP, harP⟩ hPLoop
     rw [Blocks.get_here]
     by_cases hkk_lt : kk.toNat < sz.toNat
@@ -649,8 +658,8 @@ private theorem ed_push_loop_wp (Γ : Env)
                 exact hPLoop (kk + 1, hP1, vsP1) mP1
                   (by change sz.toNat - (kk + 1).toNat < sz.toNat - kk.toNat; omega)
                   ⟨by rw [hnk]; omega,
-                    ⟨hfrP1, hbP1, hm6cP1, hlenP1, hwP1, hdwP1, hndP, hllP, hflP, hl0P, hdmP,
-                      hguP, hlmP, by dsimp only [hP1, vsP1]; framecalc⟩,
+                    ⟨hfrP1, hbP1, hm6cP1, hlenP1, hwP1, hdwP1, hndP, hllP, hfrokP, hflP, hl0P,
+                      hdmP, hguP, hlmP, by dsimp only [hP1, vsP1]; framecalc⟩,
                     halP, hacP, hcvP, hmvP, hvpP, hapP, harP⟩
             · ftactic =>
                 let hP2 := hP1.set_oom 1#64
@@ -664,22 +673,22 @@ private theorem ed_push_loop_wp (Γ : Env)
                   (by rw [← ArrSet.congr_hdr (h := hP1) (h' := hP2) rfl,
                         ← hF hp hP1 hP2 ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl rfl rfl]
                       dsimp only [hP1, vsP1]; framecalc), ?_⟩
-                intro _ hC vsC mC hfrC hbC hlenC hwC hwatC hndC hllC hl0C hdmC hflC _ _
+                intro _ hC vsC mC hfrC hbC hlenC hwC hwatC hndC hllC hfrokC hl0C hdmC hflC _ _
                   hguC hlmC hmC
                 have hmv_C : hC.max_vars = hP.max_vars :=
                   congrArg FullHdrCfg.max_vars (hHFr.cfg hfrC)
                 exact hQ false hC ext3 vsC mC hm6g3 hm6r3
                   (hHFr.trans (hHFr.trans hfrP1 (hHFr.of_dense (h1 := hP1) (h2 := hP2)
                     ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)) hfrC)
-                  hbC hlenC hndC hllC (by rw [hflC]; exact hflP) hl0C ⟨F_cur3, hwC⟩
+                  hbC hlenC hndC hllC hfrokC (by rw [hflC]; exact hflP) hl0C ⟨F_cur3, hwC⟩
                   (fun hf => by cases hf) (fun _ => hdmC) (fun _ _ => hwatC)
                   (hguC.trans hguP)
                   (fun hl0 l hl => by rw [hlmC]; exact hlmP hl0 l (hmv_C ▸ hl)) (by framecalc)
     · sym =>
         fsteps_nogrp
         ftactic =>
-          exact ⟨hP, vsP, ⟨hfrP, hbP, hm6cP, hlenP, hwP, hdwP, hndP, hllP, hflP, hl0P, hdmP,
-            hguP, hlmP, hmP⟩, halP, hacP, hcvP, hmvP, hvpP, hapP, by rw [harP]⟩
+          exact ⟨hP, vsP, ⟨hfrP, hbP, hm6cP, hlenP, hwP, hdwP, hndP, hllP, hfrokP, hflP, hl0P,
+            hdmP, hguP, hlmP, hmP⟩, halP, hacP, hcvP, hmvP, hvpP, hapP, by rw [harP]⟩
 
 private theorem ed_arena_next_pre {HFr : FullHdr → FullHdr → Prop}
     {F : BitVec 64 → FullHdr → Mem 64 → Prop}
@@ -698,7 +707,7 @@ private theorem ed_arena_next_pre {HFr : FullHdr → FullHdr → Prop}
         (np32.setWidth 64).toNat ∈ arenaClauseRefs vsN.arena h4.arena_len.toNat) →
       Q (np32, ()) mN) :
     arenaNextSpec (hp, p.setWidth 32, ()) mN Q X := by
-  obtain ⟨_, hbN, _, hlenN, hwN, _, _, _, _, _, _, _, _, hmN⟩ := hreadyN
+  obtain ⟨_, hbN, _, hlenN, hwN, _, _, _, _, _, _, _, _, _, hmN⟩ := hreadyN
   have hp_memN : p.toNat ∈ arenaClauseRefs vsN.arena hN.arena_len.toNat := by
     rw [halN, hrefN]; exact hp_mem
   have hpwfN := hwN.arena.refs_wf p.toNat hp_memN
@@ -983,6 +992,7 @@ private theorem ed_connect_loop_wp (Γ : Env)
       M6Geom hp ext' → ExtRel ext ext' → HFr h h' → DenseHdrBounds h' →
       ArrLensOk h' enterDenseArrs vs' → ArenaVarsNodup h'.arena_len.toNat vs'.arena →
       LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
+      FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena →
       h'.fuel.toNat ≤ h.fuel.toNat → h'.cur_level = 0#64 →
       (∃ F_cur', CoreWitnessInv F0 F_cur' h' vs') →
       (ok = true → h'.dense_mode ≠ 0#64) → (ok = false → h'.dense_mode = 0#64) →
@@ -1015,7 +1025,8 @@ private theorem ed_connect_loop_wp (Γ : Env)
           · exact Or.inr (arenaClauseRefs_zero_mem hready4.2.2.2.2.1.arena (by omega))
         exact hLoop (0#64, h4, vs4) m4 ⟨hready4, rfl, rfl, rfl, rfl, rfl, rfl, hmem0⟩
   · rintro _ ⟨p, hL, vsL⟩ ml
-      ⟨⟨hfrL, hbL, hm6cL, hlenL, hwL, hdwL, hndL, hllL, hflL, hl0L, hdmL, hguL, hlmL, hmL⟩,
+      ⟨⟨hfrL, hbL, hm6cL, hlenL, hwL, hdwL, hndL, hllL, hfrokL, hflL, hl0L, hdmL, hguL, hlmL,
+          hmL⟩,
         halL, hacL, hcvL, hmvL, hvpL, hapL, hpL⟩ hLoop
     have hmv_lt := hbL.max_vars_lt
     have hac_lt := hbL.arena_cap_lt
@@ -1067,7 +1078,8 @@ private theorem ed_connect_loop_wp (Γ : Env)
                           ⟨hreadyN, halN, hacN, hcvN, hmvN, hvpN, hapN, hmem⟩
               · intro _ hAfterClause
                 have hreadyL : DenseReady hL vsL ml :=
-                  ⟨hfrL, hbL, hm6cL, hlenL, hwL, hdwL, hndL, hllL, hflL, hl0L, hdmL, hguL, hlmL,
+                  ⟨hfrL, hbL, hm6cL, hlenL, hwL, hdwL, hndL, hllL, hfrokL, hflL, hl0L, hdmL,
+                    hguL, hlmL,
                     by rw [arrSet_carve_enterDense_scan, hvpL, hapL]
                        simpa only [sep_assoc] using hmL_s⟩
                 have hskipC : PostC ml :=
@@ -1176,10 +1188,12 @@ private theorem ed_connect_loop_wp (Γ : Env)
                                       · rintro _ ⟨⟩ mG ⟨ni', hmG⟩
                                         rw [Blocks.get_here]
                                         obtain ⟨hfr', hb', hm6c', hlen', hw', hdw', hnd', hll',
-                                          hrefs', hm'⟩ := ed_mark_garb_upd hHFr hF hfrL hbL hm6cL
-                                          hlenL hwL hdwL hndL hllL hl0L hp_mem hp_ar hflM_len hmG
+                                          hfrok', hrefs', hm'⟩ :=
+                                          ed_mark_garb_upd hHFr hF hfrL hbL hm6cL hlenL hwL hdwL
+                                            hndL hllL hfrokL hl0L hp_mem hp_ar hflM_len hmG
                                         exact hAfterP _ mG ⟨_, _, ⟨hfr', hb', hm6c', hlen', hw',
-                                          hdw', hnd', hll', hflL, hl0L, hdmL, hguL, hlmL, hm'⟩,
+                                          hdw', hnd', hll', hfrok', hflL, hl0L, hdmL, hguL, hlmL,
+                                          hm'⟩,
                                           halL, hacL, hcvL, hmvL, hvpL, hapL,
                                           by rw [← halL]; exact hrefs'⟩
                                       · intro _ hNi
@@ -1212,7 +1226,7 @@ private theorem ed_connect_loop_wp (Γ : Env)
                           Js h4.cur_vars.toNat vsL.arena vsL.values _ ml hnlits
                           (by rw [← hcvL]; omega) (by omega) (by omega) (by framecalc) hSatDone
       · ftactic =>
-          exact ⟨hL, vsL, hfrL, hbL, hm6cL, hlenL, hwL, hdwL, hndL, hllL, hflL, hl0L,
+          exact ⟨hL, vsL, hfrL, hbL, hm6cL, hlenL, hwL, hdwL, hndL, hllL, hfrokL, hflL, hl0L,
             hdmL, hguL, hlmL, hmL⟩
 where
   ed_idx_add_mul4 (p : BitVec 64) (k : Nat) (hp : p.toNat + k < 2 ^ 61) :
@@ -1241,13 +1255,15 @@ public theorem kissat_enter_dense_mode_opts_wp_framed (Γ : Env)
     ∀ a m Q X, enterDenseOptsSpecWith HFr ExtRel F a m Q X →
       Func.wp Γ kissat_enter_dense_mode_opts_body a m Q X := by
   rintro ⟨hp, connect_large, flush_bins, ⟨⟩⟩ m Q X
-    ⟨h, F0, ext, vs, R, hm6g0, hb0, hm6c0, hlen0, ⟨F_cur0, hw0⟩, hwat0, hnd0, hll0, hoom0, hm0, hQ⟩
+    ⟨h, F0, ext, vs, R, hm6g0, hb0, hm6c0, hlen0, ⟨F_cur0, hw0⟩, hwat0, hnd0, hll0, hfrok0,
+      hoom0, hm0, hQ⟩
   let PreOk (hS : FullHdr) (extS : List (BitVec 64)) (vsS : ArrVals) (mS : Mem 64) : Prop :=
     M6Geom hp extS ∧ ExtRel ext extS ∧ HFr h hS ∧ DenseHdrBounds hS ∧
     DenseM6CapBounds hS ∧ ArrLensOk hS enterDenseArrs vsS ∧
     (∃ F_curS, CoreWitnessInv F0 F_curS hS vsS) ∧ (hS.oom = 0#64 → DenseWatchLargeOk hS vsS) ∧
     ArenaVarsNodup hS.arena_len.toNat vsS.arena ∧
     LastLearnedWf hS.arena_len.toNat vsS.arena vsS.last_learned ∧
+    FirstReducibleOk hS.arena_len.toNat hS.first_reducible vsS.arena ∧
     hS.fuel.toNat ≤ h.fuel.toNat ∧ hS.cur_level = 0#64 ∧
     vsS.glue_used[23]? = vs.glue_used[23]? ∧
     ((∀ l < 2 * h.max_vars.toNat, vs.lit_mark[l]?.getD 0#8 = 0#8) →
@@ -1260,7 +1276,7 @@ public theorem kissat_enter_dense_mode_opts_wp_framed (Γ : Env)
       refine wp_join_group (ts := []) (fun _ m1 =>
         ∃ h1 vs1, PreOk h1 ext vs1 m1 ∧ (h1.dense_mode ≠ 0#64 → h1.oom = 0#64)) ?_ ?_
       · rintro _ ⟨⟩ m1 ⟨h1, vs1, ⟨hm6g1, hm6r1, hfr1, hb1, hm6c1, hlen1, hw1, hwat1, hnd1, hll1,
-          hfl1, hl01, hgu1, hlm1, hm1⟩, hoom1⟩
+          hfrok1, hfl1, hl01, hgu1, hlm1, hm1⟩, hoom1⟩
         rw [Blocks.get_here]
         sym =>
           fsteps_nogrp
@@ -1270,21 +1286,21 @@ public theorem kissat_enter_dense_mode_opts_wp_framed (Γ : Env)
                 by_cases hdm : h1.dense_mode = 0#64
                 · exact hdm
                 · exact absurd (hoom1 hdm) hoom_ne
-              exact hQ false h1 ext vs1 m1 hm6g1 hm6r1 hfr1 hb1 hlen1 hnd1 hll1 hfl1 hl01 hw1
-                (fun hf => by cases hf) (fun _ => hdm_z) (fun _ hoom1' => absurd hoom1' hoom_ne)
-                hgu1 hlm1 hm1
+              exact hQ false h1 ext vs1 m1 hm6g1 hm6r1 hfr1 hb1 hlen1 hnd1 hll1 hfrok1 hfl1 hl01
+                hw1 (fun hf => by cases hf) (fun _ => hdm_z)
+                (fun _ hoom1' => absurd hoom1' hoom_ne) hgu1 hlm1 hm1
           · ftactic =>
-              exact hQ true h1 ext vs1 m1 hm6g1 hm6r1 hfr1 hb1 hlen1 hnd1 hll1 hfl1 hl01 hw1
-                (fun _ => by assumption) (fun hf => by cases hf) (fun hf => by cases hf)
+              exact hQ true h1 ext vs1 m1 hm6g1 hm6r1 hfr1 hb1 hlen1 hnd1 hll1 hfrok1 hfl1 hl01
+                hw1 (fun _ => by assumption) (fun hf => by cases hf) (fun hf => by cases hf)
                 hgu1 hlm1 hm1
           · ftactic =>
               have hdm1 : h1.dense_mode = 0#64 := by assumption
               refine wp_call_of_spec _ _ (hFlush _ m1 _ X ?_)
               dsimp only [flushTrailSpecWith, vals, Arg.val]
               refine ⟨h1, F0, ext, vs1, R, hm6g1, hb1, hm6c1, hlen1, hw1, hwat1 (by assumption),
-                hnd1, hll1, hl01, hdm1, hm1, ?_⟩
-              intro fr1 h2 ext2 vs2 m2 hm6g2 hm6r2 hfr2 hb2 hlen2 hw2 hwat2 hnd2 hll2 hl02 hdm2
-                hfl2 hgu2 hlm2 hm2
+                hnd1, hll1, hfrok1, hl01, hdm1, hm1, ?_⟩
+              intro fr1 h2 ext2 vs2 m2 hm6g2 hm6r2 hfr2 hb2 hlen2 hw2 hwat2 hnd2 hll2 hfrok2
+                hl02 hdm2 hfl2 hgu2 hlm2 hm2
               have hfr02 := hHFr.trans hfr1 hfr2
               have hm6c2 := ed_m6cap_of_cfg hm6c1 (hHFr.cfg hfr2)
               have hfl02 : h2.fuel.toNat ≤ h.fuel.toNat := Nat.le_trans hfl2 hfl1
@@ -1296,9 +1312,9 @@ public theorem kissat_enter_dense_mode_opts_wp_framed (Γ : Env)
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                    exact hQ false h2 ext2 vs2 m2 hm6g2 hm6r2 hfr02 hb2 hlen2 hnd2 hll2 hfl02 hl02
-                      hw2 (fun hf => by cases hf) (fun _ => hdm2) (fun _ _ => hwat2) hgu02 hlm02
-                      hm2
+                    exact hQ false h2 ext2 vs2 m2 hm6g2 hm6r2 hfr02 hb2 hlen2 hnd2 hll2 hfrok2
+                      hfl02 hl02 hw2 (fun hf => by cases hf) (fun _ => hdm2) (fun _ _ => hwat2)
+                      hgu02 hlm02 hm2
                 · ftactic =>
                     obtain ⟨F_cur2, hw2'⟩ := hw2
                     let DenseReady := EdDenseReady HFr F F0 F_cur2 hp h vs ext2 R
@@ -1312,7 +1328,7 @@ public theorem kissat_enter_dense_mode_opts_wp_framed (Γ : Env)
                           refine wp_join_group (ts := [])
                             (fun _ mF => ∃ hF' vsF, DenseReady hF' vsF mF) ?_ ?_
                           · rintro _ ⟨⟩ mF ⟨hF', vsF, hfrF, hbF, _, hlenF, hwF, hdwF, hndF,
-                              hllF, hflF, hl0F, _, hguF, hlmF, hmF⟩
+                              hllF, hfrokF, hflF, hl0F, _, hguF, hlmF, hmF⟩
                             rw [Blocks.get_here]
                             sym =>
                               fsteps_nogrp
@@ -1329,7 +1345,7 @@ public theorem kissat_enter_dense_mode_opts_wp_framed (Γ : Env)
                                   (fun a ha => by
                                     rw [expectedArrLen_congr_hdr (h := hF') (h' := hD) rfl]
                                     exact hlenF a ha)
-                                  hndF hllF hflF hl0F ⟨F_cur2, { hwF with watches := hmwD }⟩
+                                  hndF hllF hfrokF hflF hl0F ⟨F_cur2, { hwF with watches := hmwD }⟩
                                   (fun _ => by change (1#64 : BitVec 64) ≠ 0#64; decide)
                                   (fun hf => by cases hf) (fun hf => by cases hf) hguF hlmF ?_
                                 rw [← ArrSet.congr_hdr (h := hF') (h' := hD) rfl,
@@ -1340,7 +1356,7 @@ public theorem kissat_enter_dense_mode_opts_wp_framed (Γ : Env)
                             sym =>
                               fsteps_nogrp
                               · ftactic =>
-                                  have hm3 := hready3.2.2.2.2.2.2.2.2.2.2.2.2.2
+                                  have hm3 := hready3.2.2.2.2.2.2.2.2.2.2.2.2.2.2
                                   sym =>
                                     fsteps_nogrp
                                     ftactic =>
@@ -1356,19 +1372,21 @@ public theorem kissat_enter_dense_mode_opts_wp_framed (Γ : Env)
                             dsimp only [flushBinaryWatchesSpecWith, vals, Arg.val]
                             refine ⟨h2, F0, F_cur2, vs2, array64 (hp - 2304#64) ext2 ⋆ R,
                               hb2, hlen2, hw2', hwat2, hl02, hdm2, by framecalc, ?_⟩
-                            intro h3 vs3 m3 hfr3 hb3 hlen3 hw3 hdw3 hl03 hdm3 hfl3 hal3 har3
-                              hll3' hgu3 hlm3 hm3
+                            intro h3 vs3 m3 hfr3 hb3 hlen3 hw3 hdw3 hl03 hdm3 hfl3 hal3 hfred3
+                              har3 hll3' hgu3 hlm3 hm3
                             have hfr03 := hHFr.trans hfr02 (hHFr.of_dense hfr3)
                             have hm6c3 := ed_m6cap_of_cfg hm6c2 hfr3.cfg
                             have hnd3 : ArenaVarsNodup h3.arena_len.toNat vs3.arena := by
                               rw [hal3, har3]; exact hnd2
                             have hll3 : LastLearnedWf h3.arena_len.toNat vs3.arena
                                 vs3.last_learned := by rw [hal3, har3, hll3']; exact hll2
+                            have hfrok3 : FirstReducibleOk h3.arena_len.toNat h3.first_reducible
+                                vs3.arena := by rw [hal3, hfred3, har3]; exact hfrok2
                             have hfl03 : h3.fuel.toNat ≤ h.fuel.toNat := by rw [hfl3]; exact hfl02
                             have hmv03 : h3.max_vars = h2.max_vars :=
                               congrArg FullHdrCfg.max_vars hfr3.cfg
                             exact hAfterFl () m3 ⟨h3, vs3, hfr03, hb3, hm6c3, hlen3, hw3, hdw3,
-                              hnd3, hll3, hfl03, hl03, hdm3, hgu3.trans hgu02,
+                              hnd3, hll3, hfrok3, hfl03, hl03, hdm3, hgu3.trans hgu02,
                               (fun hl0 l hl => by rw [hlm3]; exact hlm02 hl0 l (hmv03 ▸ hl)),
                               by framecalc⟩
                         · ftactic =>
@@ -1376,17 +1394,19 @@ public theorem kissat_enter_dense_mode_opts_wp_framed (Γ : Env)
                             dsimp only [flushDedupSpecWith, vals, Arg.val]
                             refine ⟨h2, F0, F_cur2, vs2, array64 (hp - 2304#64) ext2 ⋆ R,
                               hb2, hlen2, hw2', hl02, hdm2, by framecalc, ?_⟩
-                            intro h3 vs3 m3 hfr3 hb3 hlen3 hw3 hdw3 hl03 hdm3 hfl3 hal3 har3
-                              hll3' hgu3 hlm3 hm3
+                            intro h3 vs3 m3 hfr3 hb3 hlen3 hw3 hdw3 hl03 hdm3 hfl3 hal3 hfred3
+                              har3 hll3' hgu3 hlm3 hm3
                             have hfr03 := hHFr.trans hfr02 (hHFr.of_dense hfr3)
                             have hm6c3 := ed_m6cap_of_cfg hm6c2 hfr3.cfg
                             have hnd3 : ArenaVarsNodup h3.arena_len.toNat vs3.arena := by
                               rw [hal3, har3]; exact hnd2
                             have hll3 : LastLearnedWf h3.arena_len.toNat vs3.arena
                                 vs3.last_learned := by rw [hal3, har3, hll3']; exact hll2
+                            have hfrok3 : FirstReducibleOk h3.arena_len.toNat h3.first_reducible
+                                vs3.arena := by rw [hal3, hfred3, har3]; exact hfrok2
                             have hfl03 : h3.fuel.toNat ≤ h.fuel.toNat := by rw [hfl3]; exact hfl02
                             exact hAfterFl () m3 ⟨h3, vs3, hfr03, hb3, hm6c3, hlen3, hw3, hdw3,
-                              hnd3, hll3, hfl03, hl03, hdm3, hgu3.trans hgu02,
+                              hnd3, hll3, hfrok3, hfl03, hl03, hdm3, hgu3.trans hgu02,
                               (fun hl0 => hlm3 (hlm02 hl0)), by framecalc⟩
       · intro _ hAfterBt
         sym =>
@@ -1396,19 +1416,21 @@ public theorem kissat_enter_dense_mode_opts_wp_framed (Γ : Env)
               dsimp only [backtrackSpecWith, vals, Arg.val]
               refine ⟨h, F0, F_cur0, vs, array64 (hp - 2304#64) ext ⋆ R, hb0, hlen0, hw0,
                 hwat0, rfl, by assumption, by framecalc, ?_⟩
-              intro h1 vs1 m1 hfr1 hb1 hlen1 hw1 hwat1 hl01 hdm1 hoom1 hfl1 hal1 har1 hll1
+              intro h1 vs1 m1 hfr1 hb1 hlen1 hw1 hwat1 hl01 hdm1 hoom1 hfl1 hal1 hfred1 har1 hll1
                 hgu1 hlm1 hm1
               have hmv01 : h1.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hfr1.cfg
               exact hAfterBt () m1 ⟨h1, vs1, ⟨hm6g0, hExtRefl ext, hHFr.of_dense hfr1, hb1,
                 ed_m6cap_of_cfg hm6c0 hfr1.cfg, hlen1, ⟨F_cur0, hw1⟩, hwat1,
                 by rw [hal1, har1]; exact hnd0, by rw [hal1, har1, hll1]; exact hll0,
+                by rw [hal1, hfred1, har1]; exact hfrok0,
                 by rw [hfl1]; exact Nat.le_refl _, hl01, hgu1,
                 (fun hl0 l hl => by rw [hlm1]; exact hl0 l (hmv01 ▸ hl)),
                 by framecalc⟩,
                 by rw [hdm1, hoom1]; exact hoom0⟩
           · ftactic =>
               exact ⟨h, vs, ⟨hm6g0, hExtRefl ext, hHFr.refl h, hb0, hm6c0, hlen0,
-                ⟨F_cur0, hw0⟩, hwat0, hnd0, hll0, Nat.le_refl _, by assumption, rfl, id, hm0⟩,
+                ⟨F_cur0, hw0⟩, hwat0, hnd0, hll0, hfrok0, Nat.le_refl _, by assumption, rfl, id,
+                hm0⟩,
                 hoom0⟩
 
 /-- Unframed small-footprint WP soundness proof for `kissat_enter_dense_mode_opts`. -/

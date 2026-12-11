@@ -49,7 +49,8 @@ section
 namespace LratAuditArm64
 
 open Std Std.ExtHashMap Std.Sat
-open LeanQbe.T LeanQbe.T.Examples.LratBytes LeanQbe.T.Arm64 Kraken
+open LeanQbe.T LeanQbe.T.Examples.LratBytes LeanQbe.T.Arm64
+open Kraken (Labels)
 
 theorem audit_compile :
     checkCompile armTarget armLayout armLegalTarget [] [] 0
@@ -91,7 +92,7 @@ theorem audit_correct [hh : Host] (k₀ : Nat)
           region (s.regs.SP.toBitVec -
               BitVec.ofNat 64 (Arm64.LratBytes.compiled.bound "lrat_check_bytes"))
             (Arm64.LratBytes.compiled.bound "lrat_check_bytes") ⋆ R))
-      ⟨s, Labels.label "lrat_check_bytes"⟩ :=
+      ⟨s, Labels.label! "lrat_check_bytes"⟩ :=
   Arm64.LratBytes.lrat_check_bytes_arm64_correct (hh := hh) k₀ hc hu
     cnf_ptr prf_ptr work_ptr cnfBytes prfBytes work_len
     hcnf hprf hwork s ra R hx0 hx1 hx2 hx3 hx4 hx5 hra hsp hmem
@@ -124,7 +125,7 @@ theorem audit_unsat [hh : Host] (k₀ : Nat)
         ((st.data.regs.getXReg .X0).toBitVec = 0 ∨
           (st.data.regs.getXReg .X0).toBitVec = 1) ∧
         ((st.data.regs.getXReg .X0).toBitVec = 1 → cnf.Unsat))
-      ⟨s, Labels.label "lrat_check_bytes"⟩ :=
+      ⟨s, Labels.label! "lrat_check_bytes"⟩ :=
   Arm64.LratBytes.lrat_check_bytes_arm64_unsat (hh := hh) k₀ hc hu cnf hvalid
     cnf_ptr prf_ptr work_ptr prfBytes work_len
     hcnf hprf hwork s ra R hx0 hx1 hx2 hx3 hx4 hx5 hra hsp hmem
@@ -134,14 +135,14 @@ theorem audit_accepts :
     Eventually (step1 Host.exe)
       (fun st =>
         st.pc = 0x1234 ∧ (st.data.regs.getXReg .X0).toBitVec = 1 ∧ nvBytesCnf.Unsat)
-      ⟨Arm64.LratBytes.lratBytesAcceptState0, Labels.label "lrat_check_bytes"⟩ :=
+      ⟨Arm64.LratBytes.lratBytesAcceptState0, Labels.label! "lrat_check_bytes"⟩ :=
   Arm64.LratBytes.lrat_check_bytes_arm64_accepts
 
 attribute [local instance] Arm64.LratBytes.lratBytesHost in
 theorem audit_rejects :
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧ (st.data.regs.getXReg .X0).toBitVec = 0)
-      ⟨Arm64.LratBytes.lratBytesRejectState0, Labels.label "lrat_check_bytes"⟩ :=
+      ⟨Arm64.LratBytes.lratBytesRejectState0, Labels.label! "lrat_check_bytes"⟩ :=
   Arm64.LratBytes.lrat_check_bytes_arm64_rejects
 
 /-! ## Logical Foundations Audit (`#print axioms`) -/

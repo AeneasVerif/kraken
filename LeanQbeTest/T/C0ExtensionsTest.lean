@@ -54,9 +54,9 @@ private def tflatBeq {rs : List Ty} : TFlat rs → TFlat rs → Bool
     t1 == t2 && decide (a1 = a2) && tflatBeq k1 k2
   | @TFlat.store _ t1 v1 a1 k1, @TFlat.store _ t2 v2 a2 k2 =>
     if h : t1 = t2 then decide ((h ▸ v1) = v2) && decide (a1 = a2) && tflatBeq k1 k2 else false
-  | @TFlat.call _ f1 as1 bs1 args1 k1, @TFlat.call _ f2 as2 bs2 args2 k2 =>
+  | @TFlat.call _ f1 as1 bs1 args1 k1 h1, @TFlat.call _ f2 as2 bs2 args2 k2 h2 =>
     if ha : as1 = as2 then
-      f1 == f2 && bs1 == bs2 && tupArgBeq (ha ▸ args1) args2 && tflatBeq k1 k2
+      f1 == f2 && bs1 == bs2 && h1 == h2 && tupArgBeq (ha ▸ args1) args2 && tflatBeq k1 k2
     else false
   | .jnz c1 t1 e1, .jnz c2 t2 e2 =>
     decide (c1 = c2) && tflatBeq t1 t2 && tflatBeq e1 e2

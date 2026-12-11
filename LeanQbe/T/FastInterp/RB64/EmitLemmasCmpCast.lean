@@ -1259,145 +1259,32 @@ theorem emitOp_cast_sound {R : RB64.Prog} {info : RB64.FnInfo} (h65 : info.numSl
     dsimp only [evalWord, encWordTup] at hsim
     dsimp only [opRB64Supported, opCodeFiSupported] at hsup
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hsup
-    simp only [hsup.1, hsup.2] at hsim
-    split at hsim <;> try cases hsim
-    rename_i hmn
-    have hmn' : m ≤ n := of_decide_eq_true hmn
-    simp only [Option.some.injEq, Prod.mk.injEq] at hsim
+    simp only [hsup.1, hsup.2, decide_true, Bool.and_true, ↓reduceIte, Option.some.injEq,
+      Prod.mk.injEq] at hsim
     rw [opReqSlots_zext] at hreq
-    let code : List RB64.Instr := if m ≤ n then QbeToRB64.emitMoveArg vs.length a else [.trap]
-    change RB64.CodeSliceAt R.code s.pc code at hcode
-    change ∃ frame', RB64.ReachIn R code.length s
-      { s with pc := s.pc + code.length, frame := frame' } ∧ _
-    dsimp only [code] at hcode ⊢
-    simp only [hmn', ↓reduceIte] at hcode ⊢
-    have hval : encVal vr = encVal va := by rw [encVal_eq_enc, encVal_eq_enc, hsim.1]
-    exact reachIn_emitMoveArg h65 s vs a va vr hval hcode hrel hreq hlen ha
-  | sext m n =>
-    clear hc
-    rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
-    have ha := evalArgs_one hxs
-    dsimp only [evalWord, encWordTup] at hsim
-    dsimp only [opRB64Supported, opCodeFiSupported] at hsup
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hsup
-    simp only [hsup.1, hsup.2] at hsim
-    split at hsim <;> try cases hsim
-    rename_i hmn
-    have hmn' : m ≤ n := of_decide_eq_true hmn
-    simp only [Option.some.injEq, Prod.mk.injEq] at hsim
-    rw [opReqSlots_sext] at hreq
     let code : List RB64.Instr :=
       let d := UInt16.ofNat vs.length
-      if !(m ≤ n) then [.trap]
-      else if m == 0 then [.movi d 0]
-      else if m == n then QbeToRB64.emitMoveArg vs.length a
-      else
-        let (pre, sa, _) := QbeToRB64.materializeArg vs.length vs.length a
-        let (ext, _) := QbeToRB64.emitSextFixed d sa m
-        pre ++ ext ++ QbeToRB64.emitMaskTo d n
-    change RB64.CodeSliceAt R.code s.pc code at hcode
-    change ∃ frame', RB64.ReachIn R code.length s
-      { s with pc := s.pc + code.length, frame := frame' } ∧ _
-    dsimp only [code] at hcode ⊢
-    simp only [hmn'] at hcode ⊢
-    by_cases hm0 : m = 0
-    · subst hm0
-      simp only [beq_self_eq_true, ↓reduceIte] at hcode ⊢
-      have hvr : 0 = encVal vr := by
-        have h0 : sextWord 0 n (enc (.bits 0) va) = enc (.bits n) vr := hsim.1
-        rw [encVal_eq_enc, ← h0]; rfl
-      exact reachIn_emitMovi h65 s vs vr 0 hvr hcode hrel hreq hlen
-    · have hpos : 0 < m := Nat.pos_of_ne_zero hm0
-      have hne0 : (m == 0) = false := beq_false_of_ne hm0
-      simp only [hne0, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
-      by_cases hmeq : m = n
-      · subst hmeq
-        simp only [beq_self_eq_true, ↓reduceIte] at hcode ⊢
-        have hval : encVal vr = encVal va := by
-          rw [encVal_eq_enc, encVal_eq_enc, ← hsim.1, sextWord_eq_enc hsup.1 hsup.2 (Nat.le_refl m)]
-          simp
-        exact reachIn_emitMoveArg h65 s vs a va vr hval hcode hrel hreq hlen ha
-      · have hnem : (m == n) = false := beq_false_of_ne hmeq
-        simp only [hnem, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
-        have hm64 : m ≠ 64 := by omega
-        have hca := argImmCost_le_one a
-        have hdu : (UInt16.ofNat vs.length).toNat = vs.length := u16_toNat_ofNat_lt (by omega)
-        let m1 := QbeToRB64.materializeArg vs.length vs.length a
-        let ext := QbeToRB64.emitSextFixed (UInt16.ofNat vs.length) m1.2.1 m
-        have hc12 := codeSliceAt_append_left hcode
-        have hc3 := codeSliceAt_append_right hcode
-        rw [List.length_append] at hc3
-        rcases reachIn_materializeArg (codeSliceAt_append_left hc12) hrel ha (Nat.le_refl _)
-            (by omega) h65 hlen with ⟨f1, hr1, hflen1, _, hpres1, hga, _, _⟩
-        let s1 : AVM.State := { s with pc := s.pc + m1.1.length, frame := f1 }
-        rcases reachIn_emitSextFixed (s := s1) (UInt16.ofNat vs.length) m1.2.1 m hpos hsup.1
-            (by rw [show s1.frame = f1 from rfl, hflen1]; omega)
-            (codeSliceAt_append_right hc12) with ⟨f2, hr2, hflen2, hpres2, _, htmp2⟩
-        rw [show s1.frame = f1 from rfl, hga] at htmp2
-        have hr12 : RB64.ReachIn R (m1.1 ++ ext.1).length s
-            { s with pc := s.pc + (m1.1 ++ ext.1).length, frame := f2 } := by
-          rw [List.length_append]; simpa only [s1, Nat.add_assoc] using reachIn_trans hr1 hr2
-        have hpres12 : ∀ k, k < vs.length → f2[k]? = s.frame[k]? := fun k hk =>
-          (hpres2 k (by omega)).trans (hpres1 k hk)
-        have hv2 : f2[vs.length]? = some (sext64 (UInt8.ofNat (64 - m)) (encVal va)).toUInt64 := by
-          have h := (htmp2 hm64).2
-          rwa [hdu] at h
-        rcases reachIn_emitMaskTo h65 s vs hsup.2 hr12 (hflen2.trans hflen1) hpres12 hv2 hreq
-            (by rw [List.length_append]; exact hc3) with ⟨f3, hr3, hflen3, hpres3, hv3⟩
-        have hres : (sext64 (UInt8.ofNat (64 - m)) (encVal va)).toUInt64 &&& widthMask n =
-            encVal vr := by
-          have h0 := evalSext_eq_sextWord hpos hsup.1 hsup.2 va
-          rw [hsim.1, ← encVal_eq_enc vr, ← encVal_eq_enc va] at h0
-          exact h0
-        rw [hres] at hv3
-        exact ⟨f3, hr3, hflen3, hreq,
-          envRel_push1 hrel (by omega) (by omega) (by omega) hpres3 vr hv3, hpres3⟩
-  | trunc m n =>
-    clear hc
-    rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
-    have ha := evalArgs_one hxs
-    dsimp only [evalWord, encWordTup] at hsim
-    dsimp only [opRB64Supported, opCodeFiSupported] at hsup
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hsup
-    simp only [hsup.1, hsup.2] at hsim
-    split at hsim <;> try cases hsim
-    rename_i hnm
-    have hnm' : n ≤ m := of_decide_eq_true hnm
-    simp only [Option.some.injEq, Prod.mk.injEq] at hsim
-    rw [opReqSlots_trunc] at hreq
-    have hf : encVal va &&& widthMask n = encVal vr := by
-      rw [widthMask_eq_mask64 hsup.2, encVal_eq_enc, encVal_eq_enc]; exact hsim.1
-    let code : List RB64.Instr :=
-      let d := UInt16.ofNat vs.length
-      if !(n ≤ m) then [.trap]
+      if m ≤ n then QbeToRB64.emitMoveArg vs.length a
       else if n == 0 then [.movi d 0]
-      else if n == m || n == 64 then QbeToRB64.emitMoveArg vs.length a
       else if n == 32 then QbeToRB64.emitUnary vs.length a .zextw
       else QbeToRB64.emitUnary vs.length a (fun dst sa => .andi dst sa (widthMask n))
     change RB64.CodeSliceAt R.code s.pc code at hcode
     change ∃ frame', RB64.ReachIn R code.length s
       { s with pc := s.pc + code.length, frame := frame' } ∧ _
     dsimp only [code] at hcode ⊢
-    simp only [hnm'] at hcode ⊢
-    by_cases hn0 : n = 0
-    · subst hn0
-      simp only [beq_self_eq_true, ↓reduceIte] at hcode ⊢
-      exact reachIn_emitMovi h65 s vs vr 0 (bv0_encVal_eq_zero vr).symm hcode hrel hreq hlen
-    · have hne0 : (n == 0) = false := beq_false_of_ne hn0
-      simp only [hne0, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
-      by_cases htriv : (n == m || n == 64) = true
-      · simp only [htriv, ↓reduceIte] at hcode ⊢
-        have hval : encVal vr = encVal va := by
-          rw [← hf, widthMask_eq_mask64 hsup.2]
-          apply and_mask64_eq_of_lt hsup.2
-          rw [encVal_bits_toNat hsup.1]
-          simp only [Bool.or_eq_true, beq_iff_eq] at htriv
-          rcases htriv with rfl | rfl
-          · exact va.isLt
-          · exact Nat.lt_of_lt_of_le va.isLt (Nat.pow_le_pow_right (by decide) hsup.1)
-        exact reachIn_emitMoveArg h65 s vs a va vr hval hcode hrel hreq hlen ha
-      · have htrivf : (n == m || n == 64) = false := Bool.eq_false_iff.mpr htriv
-        simp only [htrivf, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
+    by_cases hmn' : m ≤ n
+    · simp only [hmn', ↓reduceIte] at hsim hcode ⊢
+      have hval : encVal vr = encVal va := by rw [encVal_eq_enc, encVal_eq_enc, hsim.1]
+      exact reachIn_emitMoveArg h65 s vs a va vr hval hcode hrel hreq hlen ha
+    · simp only [hmn', ↓reduceIte] at hsim hcode ⊢
+      have hf : encVal va &&& widthMask n = encVal vr := by
+        rw [widthMask_eq_mask64 hsup.2, encVal_eq_enc, encVal_eq_enc]; exact hsim.1
+      by_cases hn0 : n = 0
+      · subst hn0
+        simp only [beq_self_eq_true, ↓reduceIte] at hcode ⊢
+        exact reachIn_emitMovi h65 s vs vr 0 (bv0_encVal_eq_zero vr).symm hcode hrel hreq hlen
+      · have hne0 : (n == 0) = false := beq_false_of_ne hn0
+        simp only [hne0, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
         by_cases h32 : n = 32
         · subst h32
           simp only [beq_self_eq_true, ↓reduceIte] at hcode ⊢
@@ -1409,6 +1296,166 @@ theorem emitOp_cast_sound {R : RB64.Prog} {info : RB64.FnInfo} (h65 : info.numSl
           exact reachIn_emitUnary h65 s vs a va vr (fun dst sa => .andi dst sa (widthMask n))
             (· &&& widthMask n) (fun _ _ _ hg => step_of_codeAt_andi hg) hf hcode hrel hreq
             hlen ha
+  | sext m n =>
+    clear hc
+    rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
+    have ha := evalArgs_one hxs
+    dsimp only [evalWord, encWordTup] at hsim
+    dsimp only [opRB64Supported, opCodeFiSupported] at hsup
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hsup
+    simp only [hsup.1, hsup.2, decide_true, Bool.and_true, ↓reduceIte, Option.some.injEq,
+      Prod.mk.injEq] at hsim
+    rw [opReqSlots_sext] at hreq
+    let code : List RB64.Instr :=
+      let d := UInt16.ofNat vs.length
+      if !(m ≤ n) then
+        if n == 0 then [.movi d 0]
+        else if n == 32 then QbeToRB64.emitUnary vs.length a .zextw
+        else QbeToRB64.emitUnary vs.length a (fun dst sa => .andi dst sa (widthMask n))
+      else if m == 0 then [.movi d 0]
+      else if m == n then QbeToRB64.emitMoveArg vs.length a
+      else
+        let (pre, sa, _) := QbeToRB64.materializeArg vs.length vs.length a
+        let (ext, _) := QbeToRB64.emitSextFixed d sa m
+        pre ++ ext ++ QbeToRB64.emitMaskTo d n
+    change RB64.CodeSliceAt R.code s.pc code at hcode
+    change ∃ frame', RB64.ReachIn R code.length s
+      { s with pc := s.pc + code.length, frame := frame' } ∧ _
+    dsimp only [code] at hcode ⊢
+    by_cases hmn' : m ≤ n
+    · simp only [hmn', ↓reduceIte] at hsim hcode ⊢
+      by_cases hm0 : m = 0
+      · subst hm0
+        simp only [beq_self_eq_true, ↓reduceIte] at hcode ⊢
+        have hvr : 0 = encVal vr := by
+          have h0 : sextWord 0 n (enc (.bits 0) va) = enc (.bits n) vr := hsim.1
+          rw [encVal_eq_enc, ← h0]; rfl
+        exact reachIn_emitMovi h65 s vs vr 0 hvr hcode hrel hreq hlen
+      · have hpos : 0 < m := Nat.pos_of_ne_zero hm0
+        have hne0 : (m == 0) = false := beq_false_of_ne hm0
+        simp only [hne0, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
+        by_cases hmeq : m = n
+        · subst hmeq
+          simp only [beq_self_eq_true, ↓reduceIte] at hcode ⊢
+          have hval : encVal vr = encVal va := by
+            rw [encVal_eq_enc, encVal_eq_enc, ← hsim.1,
+              sextWord_eq_enc hsup.1 hsup.2 (Nat.le_refl m)]
+            simp
+          exact reachIn_emitMoveArg h65 s vs a va vr hval hcode hrel hreq hlen ha
+        · have hnem : (m == n) = false := beq_false_of_ne hmeq
+          simp only [hnem, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
+          have hm64 : m ≠ 64 := by omega
+          have hca := argImmCost_le_one a
+          have hdu : (UInt16.ofNat vs.length).toNat = vs.length := u16_toNat_ofNat_lt (by omega)
+          let m1 := QbeToRB64.materializeArg vs.length vs.length a
+          let ext := QbeToRB64.emitSextFixed (UInt16.ofNat vs.length) m1.2.1 m
+          have hc12 := codeSliceAt_append_left hcode
+          have hc3 := codeSliceAt_append_right hcode
+          rw [List.length_append] at hc3
+          rcases reachIn_materializeArg (codeSliceAt_append_left hc12) hrel ha (Nat.le_refl _)
+              (by omega) h65 hlen with ⟨f1, hr1, hflen1, _, hpres1, hga, _, _⟩
+          let s1 : AVM.State := { s with pc := s.pc + m1.1.length, frame := f1 }
+          rcases reachIn_emitSextFixed (s := s1) (UInt16.ofNat vs.length) m1.2.1 m hpos hsup.1
+              (by rw [show s1.frame = f1 from rfl, hflen1]; omega)
+              (codeSliceAt_append_right hc12) with ⟨f2, hr2, hflen2, hpres2, _, htmp2⟩
+          rw [show s1.frame = f1 from rfl, hga] at htmp2
+          have hr12 : RB64.ReachIn R (m1.1 ++ ext.1).length s
+              { s with pc := s.pc + (m1.1 ++ ext.1).length, frame := f2 } := by
+            rw [List.length_append]; simpa only [s1, Nat.add_assoc] using reachIn_trans hr1 hr2
+          have hpres12 : ∀ k, k < vs.length → f2[k]? = s.frame[k]? := fun k hk =>
+            (hpres2 k (by omega)).trans (hpres1 k hk)
+          have hv2 : f2[vs.length]? =
+              some (sext64 (UInt8.ofNat (64 - m)) (encVal va)).toUInt64 := by
+            have h := (htmp2 hm64).2
+            rwa [hdu] at h
+          rcases reachIn_emitMaskTo h65 s vs hsup.2 hr12 (hflen2.trans hflen1) hpres12 hv2 hreq
+              (by rw [List.length_append]; exact hc3) with ⟨f3, hr3, hflen3, hpres3, hv3⟩
+          have hres : (sext64 (UInt8.ofNat (64 - m)) (encVal va)).toUInt64 &&& widthMask n =
+              encVal vr := by
+            have h0 := evalSext_eq_sextWord hpos hsup.1 hsup.2 va
+            rw [hsim.1, ← encVal_eq_enc vr, ← encVal_eq_enc va] at h0
+            exact h0
+          rw [hres] at hv3
+          exact ⟨f3, hr3, hflen3, hreq,
+            envRel_push1 hrel (by omega) (by omega) (by omega) hpres3 vr hv3, hpres3⟩
+    · simp only [hmn', ↓reduceIte] at hsim hcode ⊢
+      have hf : encVal va &&& widthMask n = encVal vr := by
+        rw [widthMask_eq_mask64 hsup.2, encVal_eq_enc, encVal_eq_enc]; exact hsim.1
+      by_cases hn0 : n = 0
+      · subst hn0
+        simp only [beq_self_eq_true, ↓reduceIte] at hcode ⊢
+        exact reachIn_emitMovi h65 s vs vr 0 (bv0_encVal_eq_zero vr).symm hcode hrel hreq hlen
+      · have hne0 : (n == 0) = false := beq_false_of_ne hn0
+        simp only [hne0, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
+        by_cases h32 : n = 32
+        · subst h32
+          simp only [beq_self_eq_true, ↓reduceIte] at hcode ⊢
+          rw [widthMask_32] at hf
+          exact reachIn_emitUnary h65 s vs a va vr .zextw zext32
+            (fun _ _ _ hg => step_of_codeAt_zextw hg) hf hcode hrel hreq hlen ha
+        · have h32f : (n == 32) = false := beq_false_of_ne h32
+          simp only [h32f, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
+          exact reachIn_emitUnary h65 s vs a va vr (fun dst sa => .andi dst sa (widthMask n))
+            (· &&& widthMask n) (fun _ _ _ hg => step_of_codeAt_andi hg) hf hcode hrel hreq
+            hlen ha
+  | trunc m n =>
+    clear hc
+    rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
+    have ha := evalArgs_one hxs
+    dsimp only [evalWord, encWordTup] at hsim
+    dsimp only [opRB64Supported, opCodeFiSupported] at hsup
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hsup
+    simp only [hsup.1, hsup.2, decide_true, Bool.and_true, ↓reduceIte, Option.some.injEq,
+      Prod.mk.injEq] at hsim
+    rw [opReqSlots_trunc] at hreq
+    let code : List RB64.Instr :=
+      let d := UInt16.ofNat vs.length
+      if !(n ≤ m) then QbeToRB64.emitMoveArg vs.length a
+      else if n == 0 then [.movi d 0]
+      else if n == m || n == 64 then QbeToRB64.emitMoveArg vs.length a
+      else if n == 32 then QbeToRB64.emitUnary vs.length a .zextw
+      else QbeToRB64.emitUnary vs.length a (fun dst sa => .andi dst sa (widthMask n))
+    change RB64.CodeSliceAt R.code s.pc code at hcode
+    change ∃ frame', RB64.ReachIn R code.length s
+      { s with pc := s.pc + code.length, frame := frame' } ∧ _
+    dsimp only [code] at hcode ⊢
+    by_cases hnm' : n ≤ m
+    · simp only [hnm', ↓reduceIte] at hsim hcode ⊢
+      have hf : encVal va &&& widthMask n = encVal vr := by
+        rw [widthMask_eq_mask64 hsup.2, encVal_eq_enc, encVal_eq_enc]; exact hsim.1
+      by_cases hn0 : n = 0
+      · subst hn0
+        simp only [beq_self_eq_true, ↓reduceIte] at hcode ⊢
+        exact reachIn_emitMovi h65 s vs vr 0 (bv0_encVal_eq_zero vr).symm hcode hrel hreq hlen
+      · have hne0 : (n == 0) = false := beq_false_of_ne hn0
+        simp only [hne0, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
+        by_cases htriv : (n == m || n == 64) = true
+        · simp only [htriv, ↓reduceIte] at hcode ⊢
+          have hval : encVal vr = encVal va := by
+            rw [← hf, widthMask_eq_mask64 hsup.2]
+            apply and_mask64_eq_of_lt hsup.2
+            rw [encVal_bits_toNat hsup.1]
+            simp only [Bool.or_eq_true, beq_iff_eq] at htriv
+            rcases htriv with rfl | rfl
+            · exact va.isLt
+            · exact Nat.lt_of_lt_of_le va.isLt (Nat.pow_le_pow_right (by decide) hsup.1)
+          exact reachIn_emitMoveArg h65 s vs a va vr hval hcode hrel hreq hlen ha
+        · have htrivf : (n == m || n == 64) = false := Bool.eq_false_iff.mpr htriv
+          simp only [htrivf, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
+          by_cases h32 : n = 32
+          · subst h32
+            simp only [beq_self_eq_true, ↓reduceIte] at hcode ⊢
+            rw [widthMask_32] at hf
+            exact reachIn_emitUnary h65 s vs a va vr .zextw zext32
+              (fun _ _ _ hg => step_of_codeAt_zextw hg) hf hcode hrel hreq hlen ha
+          · have h32f : (n == 32) = false := beq_false_of_ne h32
+            simp only [h32f, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
+            exact reachIn_emitUnary h65 s vs a va vr (fun dst sa => .andi dst sa (widthMask n))
+              (· &&& widthMask n) (fun _ _ _ hg => step_of_codeAt_andi hg) hf hcode hrel hreq
+              hlen ha
+    · simp only [hnm', ↓reduceIte] at hsim hcode ⊢
+      have hval : encVal vr = encVal va := by rw [encVal_eq_enc, encVal_eq_enc, hsim.1]
+      exact reachIn_emitMoveArg h65 s vs a va vr hval hcode hrel hreq hlen ha
   | ofBool n =>
     clear hc
     rcases args with ⟨c0, ⟨⟩⟩; rcases xs with ⟨vc, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩

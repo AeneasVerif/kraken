@@ -117,7 +117,7 @@ def toyIdFn : Fn := ⟨"toy_id", [i64], [i64], fun _ _ xs => .ret (.var xs.1, ()
 /-- `toy_seven() = 7`. -/
 def toySevenFn : Fn := ⟨"toy_seven", [], [i64], fun _ _ _ => .ret (.imm 7#64, ())⟩
 
-def toyMod : Module := ⟨[toyIdFn, toySevenFn], [], []⟩
+def toyMod : Module := ⟨[toyIdFn, toySevenFn], [], [], []⟩
 
 /-- No contracts are needed: `QbeCallSpec` speaks about function bodies directly. -/
 def toyEnv : Env := fun _ _ _ _ _ _ _ => False

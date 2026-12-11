@@ -24,7 +24,8 @@ namespace LeanQbe.T.Amd64.LinkRec
 
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.LinkRec LeanQbe.T.BenchmarkCertKit
-open LeanQbe.T.Examples.BenchmarkCertKit LeanQbe.T.Amd64 Kraken
+open LeanQbe.T.Examples.BenchmarkCertKit LeanQbe.T.Amd64
+open Kraken (Labels)
 
 /-! ## 1. Hint Splicing and Kernel-Certified `CompiledRec` Bundles -/
 
@@ -171,7 +172,7 @@ theorem isEven_x64_correct (k₀ : Nat)
         (st.data.dmem =⋆
           region (s.regs.get64 .rsp - BitVec.ofNat 64 (evenOddCompiled.boundAt k))
             (evenOddCompiled.boundAt k + 8) ⋆ R))
-      ⟨s, Labels.label "isEven"⟩ :=
+      ⟨s, Labels.label! "isEven"⟩ :=
   linkrec_evenOdd_abi_correct x64BenchAbi hh evenOddCompiled
     (fun _ hf => List.all_eq_true.mp evenOdd_supports_all _ hf) k₀ hc hu hk
     List.mem_cons_self ⟨rfl, rfl⟩ (spec := isEvenSpec k) rfl (valFn := isEvenVal)
@@ -196,7 +197,7 @@ theorem isOdd_x64_correct (k₀ : Nat)
         (st.data.dmem =⋆
           region (s.regs.get64 .rsp - BitVec.ofNat 64 (evenOddCompiled.boundAt k))
             (evenOddCompiled.boundAt k + 8) ⋆ R))
-      ⟨s, Labels.label "isOdd"⟩ :=
+      ⟨s, Labels.label! "isOdd"⟩ :=
   linkrec_evenOdd_abi_correct x64BenchAbi hh evenOddCompiled
     (fun _ hf => List.all_eq_true.mp evenOdd_supports_all _ hf) k₀ hc hu hk
     (List.mem_cons_of_mem _ List.mem_cons_self) ⟨rfl, rfl⟩ (spec := isOddSpec k) rfl
@@ -223,9 +224,9 @@ theorem recSum_x64_correct (k₀ : Nat)
             st.data.regs.get64 r = s.regs.get64 r) ∧
           st.data.regs.get64 .rsp = s.regs.get64 .rsp + 8#64) ∨
         (∃ rem, recSumOutcome n f.toNat = .inr rem ∧
-          st.pc = Labels.label "out_of_fuel" ∧ st.data.regs.get64 .rdi = rem ∧
+          st.pc = Labels.label! "out_of_fuel" ∧ st.data.regs.get64 .rdi = rem ∧
           (st.data.regs.get64 .rsp + 8#64).toNat % 16 = 0))
-      ⟨s, Labels.label "recSum"⟩ :=
+      ⟨s, Labels.label! "recSum"⟩ :=
   linkrec_recSum_abi_correct x64BenchAbi hh recSumCompiled
     (fun _ hf => List.all_eq_true.mp recSum_supports_all _ hf) k₀ hc hu hexit hk
     n f hf s ra R hrdi hrsi hsp hmem
@@ -242,7 +243,7 @@ attribute [local instance] evenOddHost in
 theorem isEven_4_x64_nonvacuous :
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧ st.data.regs.get64 .rax = 1#64)
-      ⟨evenOddState 4 4#64, Labels.label "isEven"⟩ :=
+      ⟨evenOddState 4 4#64, Labels.label! "isEven"⟩ :=
   evenOdd_target_nonvacuous x64Init evenOddCompiled "isEven" (by decide : 4 ≤ 32)
     (evenOdd_module_fnspec 0 evenOddCompiled.code_infix_host evenOddCompiled.labelsUnique
       (by decide : 4 ≤ 32) List.mem_cons_self).2 rfl ⟨by decide, rfl⟩
@@ -251,7 +252,7 @@ attribute [local instance] evenOddHost in
 theorem isEven_5_x64_nonvacuous :
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧ st.data.regs.get64 .rax = 0#64)
-      ⟨evenOddState 5 5#64, Labels.label "isEven"⟩ :=
+      ⟨evenOddState 5 5#64, Labels.label! "isEven"⟩ :=
   evenOdd_target_nonvacuous x64Init evenOddCompiled "isEven" (by decide : 5 ≤ 32)
     (evenOdd_module_fnspec 0 evenOddCompiled.code_infix_host evenOddCompiled.labelsUnique
       (by decide : 5 ≤ 32) List.mem_cons_self).2 rfl ⟨by decide, rfl⟩
@@ -260,7 +261,7 @@ attribute [local instance] evenOddHost in
 theorem isOdd_4_x64_nonvacuous :
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧ st.data.regs.get64 .rax = 0#64)
-      ⟨evenOddState 4 4#64, Labels.label "isOdd"⟩ :=
+      ⟨evenOddState 4 4#64, Labels.label! "isOdd"⟩ :=
   evenOdd_target_nonvacuous x64Init evenOddCompiled "isOdd" (by decide : 4 ≤ 32)
     (evenOdd_module_fnspec 0 evenOddCompiled.code_infix_host evenOddCompiled.labelsUnique
       (by decide : 4 ≤ 32) (List.mem_cons_of_mem _ List.mem_cons_self)).2 rfl ⟨by decide, rfl⟩
@@ -269,7 +270,7 @@ attribute [local instance] evenOddHost in
 theorem isOdd_5_x64_nonvacuous :
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧ st.data.regs.get64 .rax = 1#64)
-      ⟨evenOddState 5 5#64, Labels.label "isOdd"⟩ :=
+      ⟨evenOddState 5 5#64, Labels.label! "isOdd"⟩ :=
   evenOdd_target_nonvacuous x64Init evenOddCompiled "isOdd" (by decide : 5 ≤ 32)
     (evenOdd_module_fnspec 0 evenOddCompiled.code_infix_host evenOddCompiled.labelsUnique
       (by decide : 5 ≤ 32) (List.mem_cons_of_mem _ List.mem_cons_self)).2 rfl ⟨by decide, rfl⟩
@@ -282,15 +283,15 @@ attribute [local instance] recSumHost in
 theorem recSum_normal_x64_nonvacuous :
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧ st.data.regs.get64 .rax = 6#64)
-      ⟨recSumState 5 3#64 5#64, Labels.label "recSum"⟩ :=
+      ⟨recSumState 5 3#64 5#64, Labels.label! "recSum"⟩ :=
   linkrec_recSum_normal_abi_nv x64BenchAbi recSumCompiled
     (fun _ hf => List.all_eq_true.mp recSum_supports_all _ hf)
 
 attribute [local instance] recSumHost in
 theorem recSum_out_of_fuel_x64_nonvacuous :
     Eventually (step1 Host.exe)
-      (fun st => st.pc = Labels.label "out_of_fuel" ∧ st.data.regs.get64 .rdi = 3#64)
-      ⟨recSumState 2 5#64 2#64, Labels.label "recSum"⟩ :=
+      (fun st => st.pc = Labels.label! "out_of_fuel" ∧ st.data.regs.get64 .rdi = 3#64)
+      ⟨recSumState 2 5#64 2#64, Labels.label! "recSum"⟩ :=
   linkrec_recSum_exit_abi_nv x64BenchAbi recSumCompiled
     (fun _ hf => List.all_eq_true.mp recSum_supports_all _ hf)
 

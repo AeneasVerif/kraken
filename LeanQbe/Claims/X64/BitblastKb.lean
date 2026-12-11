@@ -47,7 +47,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.Claims.X64.BitblastKb
 
-open Std.Sat Std.Tactic.BVDecide Std.ExtHashMap Kraken LeanQbe.T LeanQbe.T.Amd64
+open Std.Sat Std.Tactic.BVDecide Std.ExtHashMap LeanQbe.T LeanQbe.T.Amd64
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Proofs.FullNvKb

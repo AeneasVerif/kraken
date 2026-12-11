@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Bitblast.Ref.Aig
 
-@[expose] public section
+public section
 
 /-!
 # Pure-Lean AIG Sub-Circuit Cut/Substitution Specification & Soundness
@@ -44,10 +44,10 @@ open LeanQbe.T.Examples.Bitblast.Ref
 
 /-- Upper bound `2^28` on all counts in a `MulCutProblem` header (guarantees zero `u32`/`u64`
 overflow in `4 * idx` byte offsets and `2 * node` literal encodings). -/
-def mulCutMaxCount : Nat := 268435456
+@[expose] def mulCutMaxCount : Nat := 268435456
 
 /-- Read a little-endian `BitVec 32` word at word index `idx` (byte offset `4 * idx`) from `bs`. -/
-def word32AtBv (bs : List UInt8) (idx : Nat) : BitVec 32 :=
+@[expose] def word32AtBv (bs : List UInt8) (idx : Nat) : BitVec 32 :=
   let off := 4 * idx
   BitVec.ofNat 32 (bs.getD off 0).toNat |||
     (BitVec.ofNat 32 (bs.getD (off + 1) 0).toNat <<< 8) |||
@@ -55,18 +55,18 @@ def word32AtBv (bs : List UInt8) (idx : Nat) : BitVec 32 :=
     (BitVec.ofNat 32 (bs.getD (off + 3) 0).toNat <<< 24)
 
 /-- Read a little-endian `UInt32` word at word index `idx` from `bs`. -/
-def word32At (bs : List UInt8) (idx : Nat) : UInt32 :=
+@[expose] def word32At (bs : List UInt8) (idx : Nat) : UInt32 :=
   UInt32.ofBitVec (word32AtBv bs idx)
 
 /-- Encode a single `UInt32` into 4 little-endian bytes. -/
-def u32ToBytesLE (w : UInt32) : List UInt8 :=
+@[expose] def u32ToBytesLE (w : UInt32) : List UInt8 :=
   [ UInt8.ofNat (w.toNat % 256)
   , UInt8.ofNat ((w.toNat / 256) % 256)
   , UInt8.ofNat ((w.toNat / 65536) % 256)
   , UInt8.ofNat ((w.toNat / 16777216) % 256) ]
 
 /-- Encode a list of `UInt32` words into contiguous little-endian bytes. -/
-def wordsToBytesLE (ws : List UInt32) : List UInt8 :=
+@[expose] def wordsToBytesLE (ws : List UInt32) : List UInt8 :=
   ws.flatMap u32ToBytesLE
 
 /-- Complete AIG sub-circuit cut/substitution problem with node-correspondence witnesses. -/
@@ -85,33 +85,34 @@ structure MulCutProblem where
 
 /-- Total `UInt32` word count of the flat wire encoding for dimensions
 `(nPi, nCut, nOut, nTgt, nLane, nShell)`. -/
-def mulCutTotalWords (nCut nOut nTgt nLane nShell : Nat) : Nat :=
+@[expose] def mulCutTotalWords (nCut nOut nTgt nLane nShell : Nat) : Nat :=
   6 + 2 * nTgt + nOut + 2 * nLane + nCut + nLane + 2 * nShell + nOut + nShell
 
 /-- Word offsets of all 8 payload sections in the flat `UInt32` wire format. -/
-def offTgtAnds   : Nat := 6
-def offTgtOuts   (nTgt : Nat) : Nat := 6 + 2 * nTgt
-def offLaneAnds  (nTgt nOut : Nat) : Nat := 6 + 2 * nTgt + nOut
-def offLaneOuts  (nTgt nOut nLane : Nat) : Nat := 6 + 2 * nTgt + nOut + 2 * nLane
-def offLaneMap   (nTgt nOut nLane nCut : Nat) : Nat := 6 + 2 * nTgt + nOut + 2 * nLane + nCut
-def offShellAnds (nTgt nOut nLane nCut : Nat) : Nat :=
+@[expose] def offTgtAnds   : Nat := 6
+@[expose] def offTgtOuts   (nTgt : Nat) : Nat := 6 + 2 * nTgt
+@[expose] def offLaneAnds  (nTgt nOut : Nat) : Nat := 6 + 2 * nTgt + nOut
+@[expose] def offLaneOuts  (nTgt nOut nLane : Nat) : Nat := 6 + 2 * nTgt + nOut + 2 * nLane
+@[expose] def offLaneMap (nTgt nOut nLane nCut : Nat) : Nat :=
+  6 + 2 * nTgt + nOut + 2 * nLane + nCut
+@[expose] def offShellAnds (nTgt nOut nLane nCut : Nat) : Nat :=
   6 + 2 * nTgt + nOut + 2 * nLane + nCut + nLane
-def offShellOuts (nTgt nOut nLane nCut nShell : Nat) : Nat :=
+@[expose] def offShellOuts (nTgt nOut nLane nCut nShell : Nat) : Nat :=
   6 + 2 * nTgt + nOut + 2 * nLane + nCut + nLane + 2 * nShell
-def offShellMap  (nTgt nOut nLane nCut nShell : Nat) : Nat :=
+@[expose] def offShellMap  (nTgt nOut nLane nCut nShell : Nat) : Nat :=
   6 + 2 * nTgt + nOut + 2 * nLane + nCut + nLane + 2 * nShell + nOut
 
 /-- Read `count` consecutive `(UInt32 × UInt32)` AND-gate pairs starting at word index `off`. -/
-def readAndPairs (bs : List UInt8) (off count : Nat) : Array (UInt32 × UInt32) :=
+@[expose] def readAndPairs (bs : List UInt8) (off count : Nat) : Array (UInt32 × UInt32) :=
   Array.ofFn (n := count) fun i =>
     (word32At bs (off + 2 * i.val), word32At bs (off + 2 * i.val + 1))
 
 /-- Read `count` consecutive `UInt32` words starting at word index `off`. -/
-def readWords (bs : List UInt8) (off count : Nat) : Array UInt32 :=
+@[expose] def readWords (bs : List UInt8) (off count : Nat) : Array UInt32 :=
   Array.ofFn (n := count) fun i => word32At bs (off + i.val)
 
 /-- Parse a `MulCutProblem` directly from the flat little-endian `UInt32` byte buffer. -/
-def parseMulCutProblem (bs : List UInt8) : Option MulCutProblem :=
+@[expose] def parseMulCutProblem (bs : List UInt8) : Option MulCutProblem :=
   if bs.length < 24 then none
   else
     let nPi    := (word32At bs 0).toNat
@@ -147,11 +148,11 @@ def parseMulCutProblem (bs : List UInt8) : Option MulCutProblem :=
     else none
 
 /-- Flatten a list of `(UInt32 × UInt32)` AND-gate pairs into `[a0, b0, a1, b1, ...]`. -/
-def flattenAndPairs (ands : Array (UInt32 × UInt32)) : List UInt32 :=
+@[expose] def flattenAndPairs (ands : Array (UInt32 × UInt32)) : List UInt32 :=
   ands.toList.flatMap fun p => [p.1, p.2]
 
 /-- Encode a `MulCutProblem` into the flat little-endian `UInt32` wire format. -/
-def encodeMulCutProblem (p : MulCutProblem) : List UInt8 :=
+@[expose] def encodeMulCutProblem (p : MulCutProblem) : List UInt8 :=
   let hdr : List UInt32 :=
     [ UInt32.ofNat p.nPi, UInt32.ofNat p.nCut, UInt32.ofNat p.nOut
     , UInt32.ofNat p.tgt.nodes.size, UInt32.ofNat p.lanes.nodes.size
@@ -171,20 +172,20 @@ def encodeMulCutProblem (p : MulCutProblem) : List UInt8 :=
 
 /-- Composed input valuation for `shell`: regular PIs `1..nPi` evaluate via `ρ`, while cut-point
 PIs `nPi + 1 .. nPi + nCut` evaluate via `lanes.evalLit ρ laneOuts[p - nPi - 1]`. -/
-def substEnv (nPi : Nat) (lanes : Aig) (laneOuts : Array UInt32) (ρ : Nat → Bool)
+@[expose] def substEnv (nPi : Nat) (lanes : Aig) (laneOuts : Array UInt32) (ρ : Nat → Bool)
     (p : Nat) : Bool :=
   if p ≤ nPi then ρ p
   else lanes.evalLit ρ (laneOuts.getD (p - nPi - 1) 0)
 
 /-- Map a literal of `lanes` into its witness target literal in `tgt`. -/
-def mapLaneLit (nPi : Nat) (laneToTgt : Array UInt32) (l : UInt32) : UInt32 :=
+@[expose] def mapLaneLit (nPi : Nat) (laneToTgt : Array UInt32) (l : UInt32) : UInt32 :=
   let v := (l >>> 1).toNat
   if v ≤ nPi then l
   else (laneToTgt.getD (v - nPi - 1) 0) ^^^ (l &&& 1)
 
 /-- Map a literal of `shell` into its witness target literal in `tgt`, substituting cut-point PIs
 `nPi + 1 .. nPi + nCut` via `mapLaneLit` on `laneOuts`. -/
-def mapShellLit (nPi nCut : Nat) (laneToTgt laneOuts shellToTgt : Array UInt32)
+@[expose] def mapShellLit (nPi nCut : Nat) (laneToTgt laneOuts shellToTgt : Array UInt32)
     (l : UInt32) : UInt32 :=
   let v := (l >>> 1).toNat
   if v ≤ nPi then l
@@ -196,7 +197,7 @@ def mapShellLit (nPi nCut : Nat) (laneToTgt laneOuts shellToTgt : Array UInt32)
 /-- Check that target literal `tl` semantically equals `AND(ma, mb)` in `tgt` (covering constant
 folding, idempotence, and exact structural AND gate lookup with optional operand swap — allowing
 exact unstrashed target gates even when an input is constant `0`/`1` or equal). -/
-def gateMatch (tgt : Aig) (nPi : Nat) (ma mb tl : UInt32) : Bool :=
+@[expose] def gateMatch (tgt : Aig) (nPi : Nat) (ma mb tl : UInt32) : Bool :=
   if ((ma == 0 || mb == 0) && tl == 0) ||
      (ma == 1 && tl == mb) ||
      (mb == 1 && tl == ma) ||
@@ -210,14 +211,14 @@ def gateMatch (tgt : Aig) (nPi : Nat) (ma mb tl : UInt32) : Bool :=
   else false
 
 /-- Check `0 ≤ i < g.nodes.size` acyclicity (`g.Wf`). -/
-def checkAigWf (g : Aig) : Bool :=
+@[expose] def checkAigWf (g : Aig) : Bool :=
   (List.range g.nodes.size).all fun i =>
     let (a, b) := g.nodes.getD i (0, 0)
     decide ((a >>> 1).toNat < g.A + 1 + i) && decide ((b >>> 1).toNat < g.A + 1 + i)
 
 /-- Complete one-pass linear structural cut/substitution verifier (`O(|tgt| + |lanes| + |shell|)`).
 Matches the exact checks performed by the verified QBE-IR procedure `mul_cut_check`. -/
-def checkAigCutSubst (p : MulCutProblem) : Bool :=
+@[expose] def checkAigCutSubst (p : MulCutProblem) : Bool :=
   let nLane  := p.lanes.nodes.size
   let nShell := p.shell.nodes.size
   decide (p.tgt.A = p.nPi) &&

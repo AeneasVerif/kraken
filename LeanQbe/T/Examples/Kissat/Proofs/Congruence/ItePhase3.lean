@@ -108,7 +108,7 @@ public abbrev phase3PairPreAst (Jstep3 : Cont [i64, i32])
                   (fun p_3 =>
                     @Expr.call Val Cont [i32] "kissat_congruence_copy_condbin"
                       [i64, i32, i64, i64] [i64]
-                      (.var hp, .var p_3.1, .var wsortPtr, .var mv, ()) fun p_4 =>
+                      (.var hp, .var p_3.1, .var wsortPtr, .var mv, ()) (fun p_4 =>
                     Expr.group (sig := [[i32]])
                       (fun _Js_3 =>
                         Blocks.cons (fun p_5 => Expr.jump Js_sz.1 (tk_c, .var p_5.1, ()))
@@ -118,7 +118,7 @@ public abbrev phase3PairPreAst (Jstep3 : Cont [i64, i32])
                         Expr.jnz c_m0
                           (@Expr.call Val Cont [i32] "kissat_congruence_extract_condeq"
                             [i64, i64, i64, i64] [i64]
-                            (.var wsortPtr, .var p_4.1, .var p_3.2.2.1, .var mv, ()) fun p_n0 =>
+                            (.var wsortPtr, .var p_4.1, .var p_3.2.2.1, .var mv, ()) (fun p_n0 =>
                            Expr.group (sig := [[i32]])
                              (fun _Js_3 =>
                                Blocks.cons (fun p_5 => Expr.jump Js_g.1 (.var p_5.1, ()))
@@ -128,7 +128,7 @@ public abbrev phase3PairPreAst (Jstep3 : Cont [i64, i32])
                              Expr.jnz c_n0
                                (@Expr.call Val Cont [i32] "kissat_congruence_copy_condbin"
                                  [i64, i32, i64, i64] [i64]
-                                 (.var hp, .var p_3.2.1, .var wsortPtr, .var mv, ()) fun p_6 =>
+                                 (.var hp, .var p_3.2.1, .var wsortPtr, .var mv, ()) (fun p_6 =>
                                 Expr.group (sig := [[i32]])
                                   (fun _Js_3 =>
                                     Blocks.cons (fun p_5 => Expr.jump Js_g1.1 (.var p_5.1, ()))
@@ -139,16 +139,16 @@ public abbrev phase3PairPreAst (Jstep3 : Cont [i64, i32])
                                     (@Expr.call Val Cont [i32] "kissat_congruence_extract_condeq"
                                       [i64, i64, i64, i64] [i64]
                                       (.var wsortPtr, .var p_6.1, .var p_3.2.2.2.1, .var mv, ())
-                                      fun p_8 =>
+                                      (fun p_8 =>
                                      Expr.group (sig := [[i32]])
                                        (fun _Js_3 =>
                                          Blocks.cons
                                            (fun p_5 => Expr.jump Js_g2.1 (.var p_5.1, ()))
                                            Blocks.nil)
-                                       fun Js_g3 => contMerge Js_g3 p_3 p_n0 p_8 p_l0)
-                                    (Expr.jump Js_g2.1 (.var gl3, ())))
-                               (Expr.jump Js_g1.1 (.var gl3, ())))
-                          (Expr.jump Js_g.1 (.var gl3, ())))
+                                       fun Js_g3 => contMerge Js_g3 p_3 p_n0 p_8 p_l0) .auto)
+                                    (Expr.jump Js_g2.1 (.var gl3, ()))) .auto)
+                               (Expr.jump Js_g1.1 (.var gl3, ()))) .auto)
+                          (Expr.jump Js_g.1 (.var gl3, ()))) .auto)
                       Blocks.nil)
                   fun Js_p =>
                   qC32 .ult (.var sz1) (.var sz0) fun c_flp =>
@@ -206,11 +206,11 @@ public abbrev phase3MergeAst (hp : BitVec 64) (g_cap gl3 : BitVec 32)
         (@Expr.call Val Cont [i32] "kissat_congruence_merge_condeq"
           [i64, i32, i64, i64, i32, i32] [i32]
           (.var hp, .var p_l0.1, .var p_n0.1, .var p_8.1, .var gl3, .var g_cap, ())
-          fun p => Expr.jump Js_g5.1 (.var p.1, ()))
+          (fun p => Expr.jump Js_g5.1 (.var p.1, ())) .auto)
         (@Expr.call Val Cont [i32] "kissat_congruence_merge_condeq"
           [i64, i32, i64, i64, i32, i32] [i32]
           (.var hp, .var p_l0.1, .var p_8.1, .var p_n0.1, .var gl3, .var g_cap, ())
-          fun p => Expr.jump Js_g5.1 (.var p.1, ())))
+          (fun p => Expr.jump Js_g5.1 (.var p.1, ())) .auto))
     (Expr.jump Js_g3.1 (.var gl3, ()))
 
 @[expose] public def phase3PairAst (Jstep3 : Cont [i64, i32])
@@ -393,7 +393,7 @@ private theorem phase3Merge_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
               (@Expr.call Val Cont [i32] "kissat_congruence_merge_condeq"
                 [i64, i32, i64, i64, i32, i32] [i32]
                 (.var hp, .var lit0, .var pn, .var nn, .var gl3, .var g_cap, ())
-                fun p => Expr.jump Js_g5 (.var p.1, ())) m8 := by
+                (fun p => Expr.jump Js_g5 (.var p.1, ())) .auto) m8 := by
           intro pn nn wk1 wk2 hpn hnn hw1 hw2 hpok hnok hm_in h_out
           refine wp_call_of_spec _ _
             (hMerge (hp, lit0, pn, nn, gl3, g_cap, ()) m8 _ X
@@ -445,7 +445,7 @@ private abbrev phase3Pair2Ast (Js_g1 : Cont [i32])
     (la lb : BitVec 32) (da db : BitVec 64) (flp : Bool) (n0 : BitVec 64) :
     Expr Val Cont [i32] :=
   @Expr.call Val Cont [i32] "kissat_congruence_copy_condbin" [i64, i32, i64, i64] [i64]
-    (.var hp, .var lb, .var wsortPtr, .var mv, ()) fun p_6 =>
+    (.var hp, .var lb, .var wsortPtr, .var mv, ()) (fun p_6 =>
     Expr.group (sig := [[i32]])
       (fun _Js_5 => Blocks.cons (fun p => Expr.jump Js_g1 (.var p.1, ())) Blocks.nil)
       fun Js_g2 =>
@@ -453,13 +453,13 @@ private abbrev phase3Pair2Ast (Js_g1 : Cont [i32])
       Expr.jnz r_2
         (@Expr.call Val Cont [i32] "kissat_congruence_extract_condeq"
           [i64, i64, i64, i64] [i64]
-          (.var wsortPtr, .var p_6.1, .var db, .var mv, ()) fun p_8 =>
+          (.var wsortPtr, .var p_6.1, .var db, .var mv, ()) (fun p_8 =>
           Expr.group (sig := [[i32]])
             (fun _Js_5 => Blocks.cons (fun p => Expr.jump Js_g2.1 (.var p.1, ())) Blocks.nil)
             fun Js_g3 =>
             phase3MergeAst hp g_cap gl3 Js_g3
-              (la, lb, da, db, flp, ()) (n0, ()) p_8 (lit0, ()))
-        (Expr.jump Js_g2.1 (.var gl3, ()))
+              (la, lb, da, db, flp, ()) (n0, ()) p_8 (lit0, ())) .auto)
+        (Expr.jump Js_g2.1 (.var gl3, ()))) .auto
 
 private theorem phase3Pair2_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     {Js_g1 : Cont [i32]}

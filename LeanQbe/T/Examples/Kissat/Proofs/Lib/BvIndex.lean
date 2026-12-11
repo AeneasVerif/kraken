@@ -434,7 +434,7 @@ public theorem bv_load_ar_off {base : BitVec 64} {cr : BitVec 32} {off : Nat}
       .let_ { sig := [i64, i64], code := .mul i64, args := (.var p.1, .imm 4, ()) } fun p =>
       .let_ { sig := [i64, i64], code := .add i64, args := (.var base, .var p.1, ()) } fun p =>
       .load i32 (.var p.1) k) m := by
-  rw [wp_let_zext_eq]; refine ⟨by decide, ?_⟩
+  rw [wp_let_zext_eq]
   rw [wp_let_add_eq, wp_let_mul_eq, wp_let_add_eq]; dsimp only
   have hsum : (cr.setWidth 64 + BitVec.ofNat 64 off).toNat = cr.toNat + off := by
     rw [BitVec.toNat_add, bv32_zext64_toNat, BitVec.toNat_ofNat,
@@ -454,8 +454,8 @@ public theorem bv_load_ar3_j {base : BitVec 64} {cr j : BitVec 32} {ar : List (B
       .let_ { sig := [i64, i64], code := .mul i64, args := (.var p3.1, .imm 4, ()) } fun p4 =>
       .let_ { sig := [i64, i64], code := .add i64, args := (.var base, .var p4.1, ()) } fun p5 =>
       .load i32 (.var p5.1) k) m := by
-  rw [wp_let_zext_eq]; refine ⟨by decide, ?_⟩
-  rw [wp_let_add_eq, wp_let_zext_eq]; refine ⟨by decide, ?_⟩
+  rw [wp_let_zext_eq]
+  rw [wp_let_add_eq, wp_let_zext_eq]
   rw [wp_let_add_eq, wp_let_mul_eq, wp_let_add_eq]; dsimp only
   have hsum : (cr.setWidth 64 + 3#64 + j.setWidth 64).toNat = cr.toNat + 3 + j.toNat := by
     have h3 : (cr.setWidth 64 + 3#64).toNat = cr.toNat + 3 := by
@@ -480,7 +480,7 @@ public theorem bv_load_viv {base : BitVec 64} {cr : BitVec 32} {ar : List (BitVe
       .let_ { sig := [i32, i32], code := .and i32, args := (.var ld, .imm 1048576, ()) } fun p =>
       .let_ { sig := [i32, i32], code := .cmp .ne i32 .bool rfl,
               args := (.var p.1, .imm 0, ()) } k) m := by
-  rw [wp_let_zext_eq]; refine ⟨by decide, ?_⟩
+  rw [wp_let_zext_eq]
   rw [wp_let_mul_eq, wp_let_add_eq]; dsimp only
   have hmul : cr.setWidth 64 * 4 = BitVec.ofNat 64 (4 * cr.toNat) := by
     rw [bv_OfNat_eq, ← bv64_mul4_eq, bv32_zext64_toNat]
@@ -504,9 +504,9 @@ public theorem bv_tarjan_join {cntPtr nlits : BitVec 64} {cnt : List (BitVec 32)
         (.jump J.1 (.imm 0, ()))) m := by
   refine wp_join_state_pure (ts := [i32]) (α := BitVec 32) (fun v => (v, ())) (fun _ => True)
     (fun _ v _ => by rw [Blocks.get_here]; exact hk v) (fun J hJ => ?_)
-  rw [wp_let_zext_eq]; refine ⟨by decide, ?_⟩
+  rw [wp_let_zext_eq]
   refine bv_jnz_ult (fun hlt => ?_) (fun _ => by rw [wp_jump]; exact hJ 0#32 trivial)
-  rw [wp_let_zext_eq]; refine ⟨by decide, ?_⟩
+  rw [wp_let_zext_eq]
   exact bv_load_u32 hm (Nat.lt_of_lt_of_le hlt hcnt) (by rw [wp_jump]; exact hJ _ trivial)
 
 end BvComb

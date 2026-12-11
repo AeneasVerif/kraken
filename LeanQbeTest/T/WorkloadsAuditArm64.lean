@@ -53,7 +53,8 @@ section
 namespace WorkloadsAuditArm64
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.Arm64 Kraken
+open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.Arm64
+open Kraken (Labels)
 open LeanQbe.T.Examples
 
 /-! ## 1. ChaCha20 Block (Scalarized) on AArch64 -/
@@ -81,7 +82,7 @@ theorem audit_chacha [hh : Host] (k₀ : Nat)
           region (s.regs.SP.toBitVec -
               BitVec.ofNat 64 (Arm64.ChaCha.compiled.bound "chacha20Block"))
             (Arm64.ChaCha.compiled.bound "chacha20Block") ⋆ R))
-      ⟨s, Labels.label "chacha20Block"⟩ :=
+      ⟨s, Labels.label! "chacha20Block"⟩ :=
   Arm64.ChaCha.chacha20Block_arm64_correct (hh := hh) k₀ hc hu out inp init old hold s ra R
     hout hinp hra hsp hmem
 
@@ -99,7 +100,7 @@ theorem audit_chacha_rfc :
             region (0x1000#64 -
                 BitVec.ofNat 64 (Arm64.ChaCha.compiled.bound "chacha20Block"))
               (Arm64.ChaCha.compiled.bound "chacha20Block") ⋆ emp))
-      ⟨Arm64.ChaCha.chachaState0, Labels.label "chacha20Block"⟩ :=
+      ⟨Arm64.ChaCha.chachaState0, Labels.label! "chacha20Block"⟩ :=
   Arm64.ChaCha.rfc8439_vector_arm64_nonvacuous
 
 /-! ## 2. Curve25519 Bignum Kernels on AArch64 -/
@@ -129,7 +130,7 @@ theorem audit_mul4x4 [hh : Host] (k₀ : Nat)
           region (s.regs.SP.toBitVec -
               BitVec.ofNat 64 (Arm64.Bignum.mul4x4Compiled.bound "mul4x4"))
             (Arm64.Bignum.mul4x4Compiled.bound "mul4x4") ⋆ R))
-      ⟨s, Labels.label "mul4x4"⟩ :=
+      ⟨s, Labels.label! "mul4x4"⟩ :=
   Arm64.Bignum.mul4x4_arm64_correct (hh := hh) k₀ hc hu out pa pb as bs out0 has hbs hout
     s ra R hout_reg hpa hpb hra hsp hmem
 
@@ -160,7 +161,7 @@ theorem audit_add25519 [hh : Host] (k₀ : Nat)
           region (s.regs.SP.toBitVec -
               BitVec.ofNat 64 (Arm64.Bignum.addMod25519Compiled.bound "addMod25519"))
             (Arm64.Bignum.addMod25519Compiled.bound "addMod25519") ⋆ R))
-      ⟨s, Labels.label "addMod25519"⟩ :=
+      ⟨s, Labels.label! "addMod25519"⟩ :=
   Arm64.Bignum.addMod25519_arm64_correct (hh := hh) k₀ hc hu out pa pb as bs out0 has hbs hout
     ha_lt hb_lt s ra R hout_reg hpa hpb hra hsp hmem
 
@@ -192,7 +193,7 @@ theorem audit_sub25519 [hh : Host] (k₀ : Nat)
           region (s.regs.SP.toBitVec -
               BitVec.ofNat 64 (Arm64.Bignum.subMod25519Compiled.bound "subMod25519"))
             (Arm64.Bignum.subMod25519Compiled.bound "subMod25519") ⋆ R))
-      ⟨s, Labels.label "subMod25519"⟩ :=
+      ⟨s, Labels.label! "subMod25519"⟩ :=
   Arm64.Bignum.subMod25519_arm64_correct (hh := hh) k₀ hc hu out pa pb as bs out0 has hbs hout
     ha_lt hb_lt s ra R hout_reg hpa hpb hra hsp hmem
 
@@ -208,7 +209,7 @@ theorem audit_mul4x4_nv :
           region (0x1000#64 -
               BitVec.ofNat 64 (Arm64.Bignum.mul4x4Compiled.bound "mul4x4"))
             (Arm64.Bignum.mul4x4Compiled.bound "mul4x4") ⋆ emp))
-      ⟨Arm64.Bignum.mul4x4State0, Labels.label "mul4x4"⟩ :=
+      ⟨Arm64.Bignum.mul4x4State0, Labels.label! "mul4x4"⟩ :=
   Arm64.Bignum.mul4x4_arm64_nonvacuous
 
 attribute [local instance] Arm64.Bignum.addMod25519Host in
@@ -222,7 +223,7 @@ theorem audit_add_nv :
           region (0x1000#64 -
               BitVec.ofNat 64 (Arm64.Bignum.addMod25519Compiled.bound "addMod25519"))
             (Arm64.Bignum.addMod25519Compiled.bound "addMod25519") ⋆ emp))
-      ⟨Arm64.Bignum.addMod25519State0, Labels.label "addMod25519"⟩ :=
+      ⟨Arm64.Bignum.addMod25519State0, Labels.label! "addMod25519"⟩ :=
   Arm64.Bignum.addMod25519_arm64_nonvacuous
 
 attribute [local instance] Arm64.Bignum.subMod25519Host in
@@ -237,7 +238,7 @@ theorem audit_sub_nv :
           region (0x1000#64 -
               BitVec.ofNat 64 (Arm64.Bignum.subMod25519Compiled.bound "subMod25519"))
             (Arm64.Bignum.subMod25519Compiled.bound "subMod25519") ⋆ emp))
-      ⟨Arm64.Bignum.subMod25519State0, Labels.label "subMod25519"⟩ :=
+      ⟨Arm64.Bignum.subMod25519State0, Labels.label! "subMod25519"⟩ :=
   Arm64.Bignum.subMod25519_arm64_nonvacuous
 
 /-! ## 3. Union-Find (`find`, `union`, `unionInline`) on AArch64 -/
@@ -261,7 +262,7 @@ theorem audit_uf_find [hh : Host] (k₀ : Nat)
           region (s.regs.SP.toBitVec -
               BitVec.ofNat 64 (Arm64.UnionFind.compiled.bound "find"))
             (Arm64.UnionFind.compiled.bound "find") ⋆ R))
-      ⟨s, Labels.label "find"⟩ :=
+      ⟨s, Labels.label! "find"⟩ :=
   Arm64.UnionFind.find_arm64_correct (hh := hh) k₀ hc hu p x n rep hx s ra R hp hxx hra hsp hmem
 
 theorem audit_uf_union [hh : Host] (k₀ : Nat)
@@ -284,7 +285,7 @@ theorem audit_uf_union [hh : Host] (k₀ : Nat)
           region (s.regs.SP.toBitVec -
               BitVec.ofNat 64 (Arm64.UnionFind.compiled.bound "union"))
             (Arm64.UnionFind.compiled.bound "union") ⋆ R))
-      ⟨s, Labels.label "union"⟩ :=
+      ⟨s, Labels.label! "union"⟩ :=
   Arm64.UnionFind.union_arm64_correct (hh := hh) k₀ hc hu p x y n rep hx hy s ra R
     hp hxx hyy hra hsp hmem
 
@@ -308,7 +309,7 @@ theorem audit_union_in [hh : Host] (k₀ : Nat)
           region (s.regs.SP.toBitVec -
               BitVec.ofNat 64 (Arm64.UnionFind.compiled.bound "unionInline"))
             (Arm64.UnionFind.compiled.bound "unionInline") ⋆ R))
-      ⟨s, Labels.label "unionInline"⟩ :=
+      ⟨s, Labels.label! "unionInline"⟩ :=
   Arm64.UnionFind.unionInline_arm64_correct (hh := hh) k₀ hc hu p x y n rep hx hy s ra R
     hp hxx hyy hra hsp hmem
 
@@ -319,7 +320,7 @@ theorem audit_uf_nv :
         (st.data.dmem =⋆ UnionFind.uf 0x1000#64 4 id ⋆
           region (0x1000#64 - BitVec.ofNat 64 (Arm64.UnionFind.compiled.bound "find"))
             (Arm64.UnionFind.compiled.bound "find") ⋆ emp))
-      ⟨Arm64.UnionFind.findState0, Labels.label "find"⟩ ∧
+      ⟨Arm64.UnionFind.findState0, Labels.label! "find"⟩ ∧
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧
         (st.data.dmem =⋆ UnionFind.uf 0x1000#64 4 (UnionFind.merge id 1 2) ⋆
@@ -327,7 +328,7 @@ theorem audit_uf_nv :
             (Arm64.UnionFind.compiled.bound "union") ⋆ emp) ∧
         UnionFind.merge id 1 2 1 = UnionFind.merge id 1 2 2 ∧
         UnionFind.merge id 1 2 0 ≠ UnionFind.merge id 1 2 1)
-      ⟨Arm64.UnionFind.unionState0, Labels.label "union"⟩ ∧
+      ⟨Arm64.UnionFind.unionState0, Labels.label! "union"⟩ ∧
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧
         (st.data.dmem =⋆ UnionFind.uf 0x1000#64 4 (UnionFind.merge id 1 2) ⋆
@@ -335,7 +336,7 @@ theorem audit_uf_nv :
             (Arm64.UnionFind.compiled.bound "unionInline") ⋆ emp) ∧
         UnionFind.merge id 1 2 1 = UnionFind.merge id 1 2 2 ∧
         UnionFind.merge id 1 2 0 ≠ UnionFind.merge id 1 2 1)
-      ⟨Arm64.UnionFind.unionInlineState0, Labels.label "unionInline"⟩ :=
+      ⟨Arm64.UnionFind.unionInlineState0, Labels.label! "unionInline"⟩ :=
   ⟨Arm64.UnionFind.find_arm64_nonvacuous,
    Arm64.UnionFind.union_arm64_nonvacuous,
    Arm64.UnionFind.unionInline_arm64_nonvacuous⟩

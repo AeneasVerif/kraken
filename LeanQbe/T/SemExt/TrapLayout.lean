@@ -1,6 +1,6 @@
 module
 
-public import Kraken.LayoutSpec
+public import LeanQbe.T.CodeLayout
 
 /-!
 # Generic Same-Address Sentinel Trap Layout (`sem-ext` `Host.trapAt` Core)
@@ -108,13 +108,13 @@ private theorem apply_program_getElem? {l : Kraken.LayoutSpec Instr Const}
     (l.apply p).program[i]? = p[i]?.map (fun d => { directive := d, size := l.size d i }) :=
   Kraken.LayoutSpec.apply_getElem? l p i
 
-theorem trapProgAtAddr_findLabel [DecidableEq Instr] [DecidableEq Const]
+theorem trapProgAtAddr_findLabel
     {l : Kraken.LayoutSpec Instr Const} (zeroConst : Const)
     (prog : Kraken.Program Instr Const) (targetAddr : Int64) (lab : Kraken.Label) :
     ((l.apply (trapProgAtAddr (l := l) zeroConst prog targetAddr)).withAddresses.findSome?
-      fun {directive, addr, ..} => if directive = .label lab then some addr else none) =
+      fun {directive, addr, ..} => if directive.isLabel lab then some addr else none) =
     ((l.apply prog).withAddresses.findSome?
-      fun {directive, addr, ..} => if directive = .label lab then some addr else none) := by
+      fun {directive, addr, ..} => if directive.isLabel lab then some addr else none) := by
   apply findSome?_eq_of_map_eq
   apply List.ext_getElem?
   intro i
@@ -128,11 +128,15 @@ theorem trapProgAtAddr_findLabel [DecidableEq Instr] [DecidableEq Const]
     by_cases hlab : d = .label lab
     · subst hlab
       have hsz : l.size (.label lab : Kraken.Directive Instr Const) i = 0 := rfl
-      simp [hsz]
-    · simp only [hlab, ↓reduceIte]
+      simp [hsz, Kraken.Directive.isLabel_iff]
+    · have his : d.isLabel lab = false := by
+        cases h : d.isLabel lab
+        · rfl
+        · exact absurd (Kraken.Directive.isLabel_iff.mp h) hlab
+      simp only [his, Bool.false_eq_true, ↓reduceIte]
       split
-      · simp
-      · rfl
+      · simp [Kraken.Directive.isLabel]
+      · simp [his]
 
 private inductive AddrMatchExcept (a : Int64) {D : Type} :
     List (Kraken.Addressable D) → List (Kraken.Addressable D) → Prop

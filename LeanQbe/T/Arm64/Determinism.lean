@@ -32,7 +32,8 @@ public section
 
 namespace LeanQbe.T.Arm64.Determinism
 
-open Std.ExtHashMap Kraken
+open Std.ExtHashMap
+open Kraken (Labels)
 open LeanQbe.T LeanQbe.T.Arm64
 open LeanQbe.T.Examples.Kissat.Build.Arm64.Full
 open LeanQbe.T.Examples.Kissat.DetReloc
@@ -124,7 +125,7 @@ theorem kissat_solve_bytes_det_arm64 :
                   region (s.regs.SP.toBitVec -
                     BitVec.ofNat 64 (fullCert.bound "kissat_solve_bytes"))
                     (fullCert.bound "kissat_solve_bytes") ⋆ R) st.data.dmem)
-            ⟨s, Labels.label "kissat_solve_bytes"⟩ := by
+            ⟨s, Labels.label! "kissat_solve_bytes"⟩ := by
   obtain ⟨solveDet, hdet⟩ := kissat_solve_bytes_det_of_cert fullCert KissatFidelity.legalSigAll
   let F : List UInt8 → List UInt8 → BitVec 64 → BitVec 64 × List UInt8 × List UInt8 :=
     fun cb wi fl =>
@@ -189,7 +190,7 @@ theorem kissat_solve_bytes_zero_work_det_arm64 :
                   region (s.regs.SP.toBitVec -
                     BitVec.ofNat 64 (fullCert.bound "kissat_solve_bytes"))
                     (fullCert.bound "kissat_solve_bytes") ⋆ R) st.data.dmem)
-            ⟨s, Labels.label "kissat_solve_bytes"⟩ := by
+            ⟨s, Labels.label! "kissat_solve_bytes"⟩ := by
   obtain ⟨F0, hdet⟩ := kissat_solve_bytes_det_arm64
   refine ⟨fun cb wl fl =>
       ((F0 cb (List.replicate wl 0) fl).1, (F0 cb (List.replicate wl 0) fl).2.1),
@@ -239,7 +240,7 @@ theorem bv_solve_bytes_det_arm64 :
                   region (s.regs.SP.toBitVec -
                     BitVec.ofNat 64 (KLinked.kbCert.bound "bv_solve_bytes"))
                     (KLinked.kbCert.bound "bv_solve_bytes") ⋆ R) st.data.dmem)
-            ⟨s, Labels.label "bv_solve_bytes"⟩ := by
+            ⟨s, Labels.label! "bv_solve_bytes"⟩ := by
   obtain ⟨F, hdet⟩ := bv_solve_bytes_det_of_cert KLinked.kbCert
     BitblastPlanFidelity.kb_arm64_legalSigAll
   refine ⟨F, fun [hh : Host] k₀ hc hu progPtr workPtr fuel progBytes workInit s ra R hbuf
@@ -288,7 +289,7 @@ theorem bv_solve_bytes_zero_work_det_arm64 :
                   region (s.regs.SP.toBitVec -
                     BitVec.ofNat 64 (KLinked.kbCert.bound "bv_solve_bytes"))
                     (KLinked.kbCert.bound "bv_solve_bytes") ⋆ R) st.data.dmem)
-            ⟨s, Labels.label "bv_solve_bytes"⟩ := by
+            ⟨s, Labels.label! "bv_solve_bytes"⟩ := by
   obtain ⟨F0, hdet⟩ := bv_solve_bytes_det_arm64
   refine ⟨fun pb wl fl => F0 pb (List.replicate wl 0) fl,
     fun [hh : Host] k₀ hc hu progPtr workPtr fuel progBytes wlen s ra R hbuf hx0 hx1 hx2 hx3 hx4

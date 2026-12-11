@@ -26,7 +26,8 @@ open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Examples.Kissat LeanQbe.T.Examples.Kissat.Plain
 open LeanQbe.T.Examples.Kissat.KissatCertCommon
 open LeanQbe.T.Examples.Kissat.KissatPlainCertCommon
-open LeanQbe.T.Arm64 Kraken
+open LeanQbe.T.Arm64
+open Kraken (Labels)
 open LeanQbe.T.Arm64.KissatPlainCert1 LeanQbe.T.Arm64.KissatPlainCert2
 open LeanQbe.T.Arm64.KissatPlainCert3 LeanQbe.T.Arm64.KissatPlainCert4
 open LeanQbe.T.Arm64.KissatPlainCert5 LeanQbe.T.Arm64.KissatPlainCert6
@@ -85,7 +86,7 @@ theorem solve_arm64_of_fnspec {b : Nat}
         ∃ m', Q ((st.data.regs.getXReg .X0).toBitVec, ()) m' ∧
           (st.data.dmem =⋆ Eq m' ⋆
             region (s.regs.SP.toBitVec - BitVec.ofNat 64 b) b ⋆ R))
-      ⟨s, Labels.label "kissat_solve_bytes"⟩ := by
+      ⟨s, Labels.label! "kissat_solve_bytes"⟩ := by
   refine eventually_weaken _ _ _ _ (fun _ ⟨hpc, ⟨hcs, hsp'⟩, m', hQ, hm'⟩ =>
       ⟨hpc, hcs, hsp', m', hQ, hm'⟩)
     (solve_of_abi_fnspec arm64KissatAbi hh "kissat_solve_bytes" hfnspec

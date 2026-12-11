@@ -209,4 +209,93 @@ def extractRecStep {D : Type} : Except String (List D × Nat × Nat) → Nat
 
 attribute [irreducible] extractRecCode extractRecBase extractRecStep
 
+/-! ## 4. Table-Aware (`*Tables`) Cyclic & Mutual-Recursion Compilation (`IC-4a`) -/
+
+/-- Compute `(baseBound_f, stepBound_f)` for `f` under `f.midTables lt` and hints `h`. -/
+def checkAndBoundRecTables (I : Isa) (lt : LegalTarget) (raBytes : Nat) (recSigs : List SigEntry)
+    (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
+    (f : Fn) (h : I.Hints) : Option (Nat × Nat) :=
+  checkAndBoundRecMid I raBytes recSigs extCallees exits nX h (f.midTables lt)
+
+/-- Compile a potentially cyclic list of functions `fs` with `.callTable` indirect dispatch
+against declared `tables`, `recSigs`, and `extCallees` (before appending `emitTables I tables`). -/
+def compileModuleRecTablesAux (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+    (recSigs : List SigEntry) (extCallees : List (SigEntry × Nat))
+    (exits : List Sym) (nX : Nat) (tables : List CallTable) :
+    List Fn → List I.Hints → Except String (List I.Directive × Nat × Nat)
+  | [], [] => .ok ([], 0, 0)
+  | f :: fs, h :: hs =>
+    let mf := f.midTables lt
+    let ext := mf.ext
+    let ftbls := mf.tables
+    if checkTablesIn ftbls tables then
+      match Rega.lowerFn I h ext mf ftbls,
+            checkAndBoundRecExt I raBytes recSigs extCallees exits nX h ext with
+      | .ok c, some (bf, sf) =>
+        match compileModuleRecTablesAux I lt raBytes recSigs extCallees exits nX tables fs hs with
+        | .ok (cs, brest, srest) =>
+          .ok (I.postPair c ++ cs, Nat.max bf brest, Nat.max sf srest)
+        | .error e => .error e
+      | .error e, _ => .error s!"{f.name}: {e}"
+      | _, none => .error s!"{f.name}: unknown callee or undeclared exit"
+    else
+      .error s!"{f.name}: undeclared call table"
+  | _, _ => .error "compileModuleRecTables: fn/hints length mismatch"
+
+/-- Compile and validate a cyclic/mutually-recursive module `fs` with `.callTable` dispatch
+against `tables`, appending `.text` trampoline tables `emitTables I tables` and verifying
+`baseBound + fuel * stepBound ≤ maxBound ≤ 2^64` (plus `+ raBytes ≤ 2^64`). -/
+def compileModuleRecTables (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+    (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX fuel maxBound : Nat)
+    (tables : List CallTable) (fs : List Fn) (hints : List I.Hints) :
+    Except String (List I.Directive × Nat × Nat) :=
+  let recSigs := fs.map (fun f => (f.name, lt.legalSig f.as, lt.legalSig f.rs))
+  if extCallees.any (fun p => fs.any (fun f => f.name == p.1.1)) then
+    .error "compileModuleRecTables: external callee collides with module function"
+  else
+    match compileModuleRecTablesAux I lt raBytes recSigs extCallees exits nX tables fs hints with
+    | .error e => .error e
+    | .ok (fnCode, baseBound, stepBound) =>
+      let totalBound := baseBound + fuel * stepBound
+      if Nat.ble totalBound maxBound &&
+         Nat.ble maxBound (2 ^ 64) &&
+         Nat.ble (totalBound + raBytes) (2 ^ 64) then
+        .ok (fnCode ++ emitTables I tables, baseBound, stepBound)
+      else
+        .error s!"compileModuleRecTables: stack bound overflow ({totalBound} > {maxBound})"
+
+/-- Structural result checker for `compileModuleRecTables` validating `fnNameOk` and pairwise
+distinctness across `fnNames ++ tableNames ++ exits`. -/
+def checkCompileRecTablesResult {D : Type} (label : Sym → D) (progSmall : List D → Bool)
+    (res : Except String (List D × Nat × Nat)) (fnNames tableNames exits : List Sym) : Bool :=
+  match res with
+  | .error _ => false
+  | .ok (code, _, _) =>
+    let prog := code ++ exits.map label
+    fnNames.all fnNameOk &&
+    tableNames.all fnNameOk &&
+    exits.all fnNameOk &&
+    stringsNodup (fnNames ++ tableNames ++ exits) &&
+    progSmall prog
+
+/-- Variant of `checkCompileRecTablesResult` using an explicit `labelsNodup` directive checker. -/
+def checkCompileRecTablesResultWithLabels {D : Type} (label : Sym → D)
+    (labelsNodup progSmall : List D → Bool)
+    (res : Except String (List D × Nat × Nat))
+    (fnNames tableNames exits : List Sym) : Bool :=
+  match res with
+  | .error _ => false
+  | .ok (code, _, _) =>
+    let prog := code ++ exits.map label
+    stringsNodup (fnNames ++ tableNames ++ exits) &&
+    labelsNodup prog &&
+    progSmall prog
+
 end LeanQbe.T.LinkRec
+
+namespace LeanQbe.T
+
+/-- Top-level alias of `LinkRec.compileModuleRecTables`. -/
+abbrev compileModuleRecTables := @LinkRec.compileModuleRecTables
+
+end LeanQbe.T

@@ -958,7 +958,7 @@ public theorem armOp_spec {h : Host} {k : Nat} {sig rs : List Ty} {code : OpCode
   letI := h
   obtain ⟨ci, hc, rfl⟩ := emitCleanPair_eq_some.mp hc_in
   cases code with
-  | copy t =>
+  | copy t | declassify t =>
     rcases dsts with ⟨⟨r | _⟩ | _ | vr, ⟨⟩⟩ <;> try exact False.elim vr.elim
     all_goals try cases t
     all_goals try (dsimp only [armOpIns] at hc; cases hc)
@@ -1010,17 +1010,32 @@ public theorem armOp_spec {h : Host} {k : Nat} {sig rs : List Ty} {code : OpCode
     rcases dsts with ⟨⟨r | _⟩ | _ | vr, ⟨⟩⟩ <;> try exact False.elim vr.elim
     all_goals try (dsimp only [armOpIns] at hc; cases hc)
     rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
-    exact armOp_fallsTo_bits (armZextOp_wp pa _ hc (trel1_inv hrel) hwp.1) hwp.2
+    have hmn : m ≤ n := by
+      dsimp only [armOpIns, armZextOpIns] at hc; split at hc
+      · simp at hc
+      · rename_i hok; replace hok := not_not_eq_true hok
+        simp only [Bool.and_eq_true] at hok; exact Nat.le_of_ble_eq_true hok.2
+    exact armOp_fallsTo_bits (armZextOp_wp pa _ hc (trel1_inv hrel) hmn) hwp
   | sext m n =>
     rcases dsts with ⟨⟨r | _⟩ | _ | vr, ⟨⟩⟩ <;> try exact False.elim vr.elim
     all_goals try (dsimp only [armOpIns] at hc; cases hc)
     rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
-    exact armOp_fallsTo_bits (armSextOp_wp pa _ hc (trel1_inv hrel) hwp.1) hwp.2
+    have hmn : m ≤ n := by
+      dsimp only [armOpIns, armSextOpIns] at hc; split at hc
+      · simp at hc
+      · rename_i hok; replace hok := not_not_eq_true hok
+        simp only [Bool.and_eq_true] at hok; exact Nat.le_of_ble_eq_true hok.2
+    exact armOp_fallsTo_bits (armSextOp_wp pa _ hc (trel1_inv hrel) hmn) hwp
   | trunc m n =>
     rcases dsts with ⟨⟨r | _⟩ | _ | vr, ⟨⟩⟩ <;> try exact False.elim vr.elim
     all_goals try (dsimp only [armOpIns] at hc; cases hc)
     rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
-    exact armOp_fallsTo_bits (armTruncOp_wp pa _ hc (trel1_inv hrel) hwp.1) hwp.2
+    have hnm : n ≤ m := by
+      dsimp only [armOpIns, armTruncOpIns] at hc; split at hc
+      · simp at hc
+      · rename_i hok; replace hok := not_not_eq_true hok
+        simp only [Bool.and_eq_true] at hok; exact Nat.le_of_ble_eq_true hok.2
+    exact armOp_fallsTo_bits (armTruncOp_wp pa _ hc (trel1_inv hrel) hnm) hwp
   | ofBool n =>
     rcases dsts with ⟨⟨r | _⟩ | _ | vr, ⟨⟩⟩ <;> try exact False.elim vr.elim
     all_goals try (dsimp only [armOpIns] at hc; cases hc)
@@ -1187,13 +1202,15 @@ public theorem armOp_spec {h : Host} {k : Nat} {sig rs : List Ty} {code : OpCode
     refine armWp_append (armArgIn_wp (by decide) harg (trel1_inv hrel)) ?_
     rintro s1 ⟨_, hm1, _, hfr1⟩
     refine _root_.Program.wp_singleton fun _ _ => ?_
-    simp only [t_step_simp, Effects.All]
+    simp only [t_step_simp, Kraken.Effects.All]
     refine Or.inl ⟨trivial, ⟨⟨(), hwp, .nil⟩, hm1⟩, ?_⟩
     exact hfr1.weaken (fun r hr => by
       simp only [List.mem_singleton] at hr; subst hr
       simp [tupDstGprs, armScratch]) (fun _ hf => hf) (by simp)
   | ternlog _ _ | popcnt _ | blend _ _ _ | mkpair _ _ | unpair _ _
   | shufd _ _ | shufb _ | alignr _ _ | blendw _ _ | sha256rnds2 | sha256msg1 | sha256msg2
+  | pcmpMask _ _ | vmovemask _ | splat _ _ | insertLane _ _ _
+  | extractLane _ _ _ | perm128 _ _ | permd _ _
   | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _ | fabs _
   | fcmp _ _ _ _ | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ =>
     dsimp only [armOpIns] at hc; cases hc
@@ -1221,7 +1238,7 @@ public theorem armOp_zero32 {h : Host} {k : Nat} {sig : List Ty} {code : OpCode 
     obtain ⟨ci, hc, rfl⟩ := emitCleanPair_eq_some.mp hc_in
     have _ := hrd
     cases code with
-    | copy _ =>
+    | copy _ | declassify _ =>
       rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
       dsimp only [armOpIns] at hc
       exact armOp_zero32_fallsTo (armCopyBits_wp (by decide) d hc (trel1_inv hrel)) hwp
@@ -1237,15 +1254,30 @@ public theorem armOp_zero32 {h : Host} {k : Nat} {sig : List Ty} {code : OpCode 
     | zext m _ =>
       rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
       dsimp only [armOpIns] at hc
-      exact armOp_zero32_fallsTo (armZextOp_wp pa d hc (trel1_inv hrel) hwp.1) hwp.2
+      have hmn : m ≤ 32 := by
+        dsimp only [armZextOpIns] at hc; split at hc
+        · simp at hc
+        · rename_i hok; replace hok := not_not_eq_true hok
+          simp only [Bool.and_eq_true] at hok; exact Nat.le_of_ble_eq_true hok.2
+      exact armOp_zero32_fallsTo (armZextOp_wp pa d hc (trel1_inv hrel) hmn) hwp
     | sext m _ =>
       rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
       dsimp only [armOpIns] at hc
-      exact armOp_zero32_fallsTo (armSextOp_wp pa d hc (trel1_inv hrel) hwp.1) hwp.2
+      have hmn : m ≤ 32 := by
+        dsimp only [armSextOpIns] at hc; split at hc
+        · simp at hc
+        · rename_i hok; replace hok := not_not_eq_true hok
+          simp only [Bool.and_eq_true] at hok; exact Nat.le_of_ble_eq_true hok.2
+      exact armOp_zero32_fallsTo (armSextOp_wp pa d hc (trel1_inv hrel) hmn) hwp
     | trunc m _ =>
       rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
       dsimp only [armOpIns] at hc
-      exact armOp_zero32_fallsTo (armTruncOp_wp pa d hc (trel1_inv hrel) hwp.1) hwp.2
+      have hnm : 32 ≤ m := by
+        dsimp only [armTruncOpIns] at hc; split at hc
+        · simp at hc
+        · rename_i hok; replace hok := not_not_eq_true hok
+          simp only [Bool.and_eq_true] at hok; exact Nat.le_of_ble_eq_true hok.2
+      exact armOp_zero32_fallsTo (armTruncOp_wp pa d hc (trel1_inv hrel) hnm) hwp
     | ofBool _ =>
       rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨b, ⟨⟩⟩
       dsimp only [armOpIns] at hc
@@ -1363,6 +1395,7 @@ public theorem armOp_zero32 {h : Host} {k : Nat} {sig : List Ty} {code : OpCode 
     | cmp _ t _ hm =>
       cases t <;> cases hm <;> dsimp only [armOpIns] at hc <;> cases hc
     | ternlog _ _ | popcnt _ | blend _ _ _ | shufd _ _ | shufb _ | alignr _ _
+    | pcmpMask _ _ | splat _ _ | insertLane _ _ _ | extractLane _ _ _ | perm128 _ _ | permd _ _
     | blendw _ _ | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _
     | fsqrt _ | fneg _ | fabs _ | fcmp _ _ _ _ | fptoui _ _ | fptosi _ _ =>
       dsimp only [armOpIns] at hc; cases hc
@@ -2206,7 +2239,7 @@ public theorem armOpIns_pure {sig rs} {code : OpCode sig rs} {pas dsts vh ci cl}
     (h : armOpIns code pas dsts vh = some (ci, cl)) : PureIns 16 ci := by
   dsimp only [armOpIns] at h
   cases code with
-  | copy t | and t | or t | xor t =>
+  | copy t | declassify t | and t | or t | xor t =>
     cases t <;> try cases h
     all_goals arm_op_dst1 dsts h
   | not t | neg t =>

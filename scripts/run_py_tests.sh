@@ -135,7 +135,7 @@ done
 collect_scripts_core_modules() {
   # Schedule known slowest core test files first to minimize parallel tail latency,
   # then remaining top-level `scripts/test_*.py` files in descending byte-size order.
-  local -a priority=(test_opt_pack64_c test_check_pack64_vm test_l2_train_tools test_infra_speedup test_preflight_guards test_lean_lexer test_param_firewall)
+  local -a priority=(test_opt_pack64_c test_check_pack64_vm test_l2_train_tools test_infra_speedup test_preflight_guards test_lean_lexer)
   local -a rest=()
   local f mod p skip
   for p in "${priority[@]}"; do

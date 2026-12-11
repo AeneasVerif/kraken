@@ -124,47 +124,6 @@ private theorem sel_ne0 {P : Prop} [Decidable P] (h : (if P then 1#64 else 0#64)
   · exact hP
   · simp [hP] at h
 
-private theorem ult_true_iff {a b : BitVec 64} : (a.ult b = true) ↔ a.toNat < b.toNat := by
-  simp [BitVec.ult]
-
-private theorem ult_false_iff {a b : BitVec 64} : (a.ult b = false) ↔ b.toNat ≤ a.toNat := by
-  simp [BitVec.ult]
-
-private theorem ule_true_iff {a b : BitVec 64} : (a.ule b = true) ↔ a.toNat ≤ b.toNat := by
-  simp [BitVec.ule]
-
-private theorem ule_false_iff {a b : BitVec 64} : (a.ule b = false) ↔ b.toNat < a.toNat := by
-  simp [BitVec.ule]
-
-private theorem wp_call_elab {f : Sym} {as rs : List Ty} {Q : Post [i64]} {X : XPost}
-    {args : Tup (Arg Val) as} {k : Tup Val rs → Expr Val Cont [i64]} {m : Mem 64}
-    (h : elabAigEnv f as rs (vals args) m (fun r m' => wp elabAigEnv Q X (k r) m') X) :
-    wp elabAigEnv Q X (.call f args k) m := by
-  simp only [wp]
-  exact ⟨_, X, h, fun _ _ hr => hr, fun _ _ _ _ hx => hx⟩
-
-private theorem wp_call_rd32 {Q : Post [i64]} {X : XPost} {buf idx : BitVec 64}
-    {k : Tup Val [i64] → Expr Val Cont [i64]} {bs : List UInt8}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hnw : buf.toNat + bs.length < 2 ^ 64)
-    (hin : 4 * idx.toNat + 4 ≤ bs.length)
-    (hm : (Eq (bs.At buf) ⋆ R) m)
-    (hk : wp elabAigEnv Q X (k (BitVec.ofNat 64 (rdWord bs idx.toNat), ())) m) :
-    wp elabAigEnv Q X
-      (.call (as := [i64, i64]) (bs := [i64]) "elab_aig_rd32" (.var buf, .var idx, ()) k) m :=
-  wp_call_elab ⟨bs, R, hnw, hin, hm, hk⟩
-
-private theorem wp_call_rd32_imm {Q : Post [i64]} {X : XPost} {buf idx : BitVec 64}
-    {k : Tup Val [i64] → Expr Val Cont [i64]} {bs : List UInt8}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hnw : buf.toNat + bs.length < 2 ^ 64)
-    (hin : 4 * idx.toNat + 4 ≤ bs.length)
-    (hm : (Eq (bs.At buf) ⋆ R) m)
-    (hk : wp elabAigEnv Q X (k (BitVec.ofNat 64 (rdWord bs idx.toNat), ())) m) :
-    wp elabAigEnv Q X
-      (.call (as := [i64, i64]) (bs := [i64]) "elab_aig_rd32" (.var buf, .imm idx, ()) k) m :=
-  wp_call_elab ⟨bs, R, hnw, hin, hm, hk⟩
-
 /-! ## 2. Well-Formedness & Acyclicity (`<= std3`) -/
 
 private theorem cec2CheckAndFold_wf : Fn.Wf cec2CheckAndFoldFn := by t_wf_reify

@@ -49,7 +49,7 @@ theorem mem_load_lcnfObj_tag {rt addr : BitVec 64} {σ : HState}
     {k : LArg → LM LExpr} (hk : ∀ r, LMMono (k r)) :
     LMMono (callFn rt sym args ret k) := by
   dsimp only [callFn]
-  by_cases hlen : args.length > regArgs + rtExtraSlots
+  by_cases hlen : args.length > regArgs + rtMaxExtraSlots
   · rw [ite_eq_left hlen]; grind
   · rw [ite_eq_right hlen]; grind
 

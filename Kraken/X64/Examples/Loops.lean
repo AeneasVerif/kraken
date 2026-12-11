@@ -23,14 +23,13 @@ start:
 _end:
   nop⸩
 
-theorem repeatedSquaring_correct [layout : WellFormedLayout repeatedSquaring] (s : MachineData)
-    (h_bounds : 2 ^ 2 ^ s.regs.rbx.toNat < 2 ^ 64) :
-    Eventually (step1 repeatedSquaring.toExecutable)
-      (fun s' =>
-        s'.pc = repeatedSquaring.toExecutable.addrOf repeatedSquaring.length ∧
-        s'.data.regs.rdx.toNat = 2 ^ 2 ^ s.regs.rbx.toNat ∧
-        (0 < s.regs.rbx.toNat → s'.data.regs.rax = 0))
-      ⟨s, layout.start⟩ := by
+theorem repeatedSquaring_correct [WellFormedLayout repeatedSquaring] :
+    FragmentSpec repeatedSquaring
+      (fun s => 2 ^ 2 ^ s.regs.rbx.toNat < 2 ^ 64)
+      (fun s s' =>
+        s'.regs.rdx.toNat = 2 ^ 2 ^ s.regs.rbx.toNat ∧
+        (0 < s.regs.rbx.toNat → s'.regs.rax = 0)) := by
+  intro s h_bounds
   change Eventually (step1 repeatedSquaring.toExecutable) _
     ⟨s, repeatedSquaring.toExecutable.startAddr⟩
   rw [← Kraken.Executable.addrOf_zero]

@@ -347,6 +347,7 @@ public structure AnalyzeCutInvW (F0 : CNF Nat) (F_cur : List (List Nat)) (cut : 
   lengths : AnalyzeLengthsOk h vs
   core : LearnCutCoreInvW F0 F_cur cut h vs
   last_learned : LastLearnedWf h vs.arena vs.last_learned
+  first_red_ok : FirstReducibleOk h vs.arena
   frame_dec_ok : FrameDecOk h vs.frame_dec
   mrk_zero : MrkZero h vs.mark
   lit_mark_zero : LitMarkZero h vs.lit_mark
@@ -358,14 +359,14 @@ public theorem AnalyzeSparseInvW.toCut {F0 : CNF Nat} {F_cur : List (List Nat)} 
   let hs := ReduceSparseCoreInvW.toLearnSparse hi.core
   ⟨hi.m6, hi.lengths,
    ⟨hs.toLearnOtfsCoreInvW, Nat.le_refl _, hs.reason_inv, hs.reason_lit_mem⟩,
-   hi.core.last_learned, hi.frame_dec_ok, hi.mrk_zero, hi.lit_mark_zero⟩
+   hi.core.last_learned, hi.first_red_ok, hi.frame_dec_ok, hi.mrk_zero, hi.lit_mark_zero⟩
 
 public theorem AnalyzeCutInvW.toOtfs {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat}
     {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
     (hi : AnalyzeCutInvW F0 F_cur cut hp h ext vs) :
     AnalyzeOtfsInvW F0 F_cur hp h ext vs :=
-  ⟨hi.m6, hi.lengths, hi.core.toLearnOtfsCoreInvW, hi.last_learned, hi.frame_dec_ok,
-   hi.mrk_zero, hi.lit_mark_zero⟩
+  ⟨hi.m6, hi.lengths, hi.core.toLearnOtfsCoreInvW, hi.last_learned, hi.first_red_ok,
+   hi.frame_dec_ok, hi.mrk_zero, hi.lit_mark_zero⟩
 
 public theorem AnalyzeCutInvW.toFailedLitPre {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat}
     {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
@@ -733,6 +734,11 @@ public theorem lastLearnedWf_congr_hdr {h h' : FullHdr} {ar ll : List (BitVec 32
     LastLearnedWf h' ar ll := by
   unfold LastLearnedWf arenaClauseRefs at hll ⊢; rw [hal]; exact hll
 
+public theorem firstReducibleOk_congr_hdr {h h' : FullHdr} {ar : List (BitVec 32)}
+    (hal : h'.arena_len = h.arena_len) (hfr : h'.first_reducible = h.first_reducible)
+    (hf : FirstReducibleOk h ar) : FirstReducibleOk h' ar := by
+  unfold FirstReducibleOk arenaClauseRefs at hf ⊢; rw [hal, hfr]; exact hf
+
 public theorem sparseWatchesInv_congr_hdr {F_cur : List (List Nat)} {h h' : FullHdr}
     {ar wvec wstk : List (BitVec 32)}
     (hcv : h'.cur_vars = h.cur_vars) (hal : h'.arena_len = h.arena_len)
@@ -961,10 +967,13 @@ public theorem analyzeCutInvW_congr_hdr {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hf.cfg
   have hcv : h'.cur_vars = h.cur_vars := congrArg CoreHdrExceptMcl.cur_vars hf.core
   have hal : h'.arena_len = h.arena_len := congrArg CoreHdrExceptMcl.arena_len hf.core
+  have hfr : h'.first_reducible = h.first_reducible :=
+    congrArg CoreHdrExceptMcl.first_reducible hf.core
   have hcl : h'.cur_level = h.cur_level := congrArg CoreHdrExceptMcl.cur_level hf.core
   exact ⟨hm6, analyzeLengthsOk_congr_hdr hf hmcl hi.lengths,
     learnCutCoreInvW_congr_hdr hf.core hi.core,
     lastLearnedWf_congr_hdr hal hi.last_learned,
+    firstReducibleOk_congr_hdr hal hfr hi.first_red_ok,
     fun L h1 hle => hcv.symm ▸ hi.frame_dec_ok L h1 (hcl ▸ hle),
     fun v hv => hi.mrk_zero v (hmv ▸ hv),
     fun l hl => hi.lit_mark_zero l (hmv ▸ hl)⟩
@@ -977,10 +986,13 @@ public theorem analyzeOtfsInvW_congr_hdr {F0 : CNF Nat} {F_cur : List (List Nat)
   have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hf.cfg
   have hcv : h'.cur_vars = h.cur_vars := congrArg CoreHdrExceptMcl.cur_vars hf.core
   have hal : h'.arena_len = h.arena_len := congrArg CoreHdrExceptMcl.arena_len hf.core
+  have hfr : h'.first_reducible = h.first_reducible :=
+    congrArg CoreHdrExceptMcl.first_reducible hf.core
   have hcl : h'.cur_level = h.cur_level := congrArg CoreHdrExceptMcl.cur_level hf.core
   exact ⟨hm6, analyzeLengthsOk_congr_hdr hf hmcl hi.lengths,
     learnOtfsCoreInvW_congr_hdr hf.core hi.core,
     lastLearnedWf_congr_hdr hal hi.last_learned,
+    firstReducibleOk_congr_hdr hal hfr hi.first_red_ok,
     fun L h1 hle => hcv.symm ▸ hi.frame_dec_ok L h1 (hcl ▸ hle),
     fun v hv => hi.mrk_zero v (hmv ▸ hv),
     fun l hl => hi.lit_mark_zero l (hmv ▸ hl)⟩
@@ -992,9 +1004,13 @@ public theorem analyzeSparseInvW_congr_hdr {F0 : CNF Nat} {F_cur : List (List Na
     AnalyzeSparseInvW F0 F_cur hp h' ext' vs := by
   have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hf.cfg
   have hcv : h'.cur_vars = h.cur_vars := congrArg CoreHdrExceptMcl.cur_vars hf.core
+  have hal : h'.arena_len = h.arena_len := congrArg CoreHdrExceptMcl.arena_len hf.core
+  have hfr : h'.first_reducible = h.first_reducible :=
+    congrArg CoreHdrExceptMcl.first_reducible hf.core
   have hcl : h'.cur_level = h.cur_level := congrArg CoreHdrExceptMcl.cur_level hf.core
   exact ⟨hm6, analyzeLengthsOk_congr_hdr hf hmcl hi.lengths,
     reduceSparseCoreInvW_congr_hdr hf.core hi.core,
+    firstReducibleOk_congr_hdr hal hfr hi.first_red_ok,
     fun L h1 hle => hcv.symm ▸ hi.frame_dec_ok L h1 (hcl ▸ hle),
     fun v hv => hi.mrk_zero v (hmv ▸ hv),
     fun l hl => hi.lit_mark_zero l (hmv ▸ hl)⟩

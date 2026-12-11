@@ -43,7 +43,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.Claims.X64.CecHybridGuest
 
-open Std.ExtHashMap Kraken LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Amd64
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Amd64
+open Kraken (Labels)
 open LeanQbe.T.Amd64.CecHybCert LeanQbe.T.Amd64.CecHybGuestCert
 open LeanQbe.T.Amd64.AriscaCertWasmFull LeanQbe.T.Amd64.AriscaCertWasmGuest
 open LeanQbe.T.Examples.Arisca.Build.GuestWm LeanQbe.T.Examples.Arisca.Build.GuestWmWasm
@@ -163,7 +164,7 @@ theorem cecHyb_x64_guest_sound_of_host [hh : Host] (k_g k_h : Nat)
             region (s.regs.get64 .rsp -
                 BitVec.ofNat 64 (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid"))
               (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid" + 8) ⋆ R))
-      ⟨s, Labels.label "cec_check_bytes_hybrid"⟩ :=
+      ⟨s, Labels.label! "cec_check_bytes_hybrid"⟩ :=
   LeanQbe.T.Amd64.CecHybGuestCert.cecHyb_x64_guest_sound_of_host k_g k_h hc_g hc_h hu probPtr
     probLen hintsPtr hintsLen vmCtx hdPtr d probBs hintsBs workBs memBase memCap m Rm R s ra
     hplen hhlen hwlen hm hrdi hrsi hrdx hrcx hr8 hr9 hsp hmemS
@@ -205,7 +206,7 @@ theorem cecHyb_x64_guest_accept_sound [hh : Host] (k_g k_h : Nat)
             region (s.regs.get64 .rsp -
                 BitVec.ofNat 64 (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid"))
               (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid" + 8) ⋆ R))
-      ⟨s, Labels.label "cec_check_bytes_hybrid"⟩ :=
+      ⟨s, Labels.label! "cec_check_bytes_hybrid"⟩ :=
   LeanQbe.T.Amd64.CecHybGuestCert.cecHyb_x64_guest_accept_sound k_g k_h hc_g hc_h hu probPtr probLen
     hintsPtr hintsLen vmCtx hdPtr d probBs hintsBs workBs memBase memCap m Rm R s ra hplen hhlen
     hwlen hm hrdi hrsi hrdx hrcx hr8 hr9 hsp hmemS
@@ -247,7 +248,7 @@ theorem cecHyb_x64_guest_cex_sound [hh : Host] (k_g k_h : Nat)
             region (s.regs.get64 .rsp -
                 BitVec.ofNat 64 (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid"))
               (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid" + 8) ⋆ R))
-      ⟨s, Labels.label "cec_check_bytes_hybrid"⟩ :=
+      ⟨s, Labels.label! "cec_check_bytes_hybrid"⟩ :=
   LeanQbe.T.Amd64.CecHybGuestCert.cecHyb_x64_guest_cex_sound k_g k_h hc_g hc_h hu probPtr probLen
     hintsPtr hintsLen vmCtx hdPtr d probBs hintsBs workBs memBase memCap m Rm R s ra hplen hhlen
     hwlen hm hrdi hrsi hrdx hrcx hr8 hr9 hsp hmemS

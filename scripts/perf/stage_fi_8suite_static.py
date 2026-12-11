@@ -205,6 +205,31 @@ def resolve_arm64_target_flags(
     return [f"-mcpu={arm64_mcpu}"]
 
 
+def pack64_noinline_mllvm_flags(raw_vm_c: pathlib.Path) -> tuple[list[str], list[str]]:
+    """Return compile/link LLVM `-force-attribute=<sym>:noinline` flags for `stepPackLimbStdK*`.
+
+    Lean 4's `@[noinline]` does not emit `__attribute__((noinline))` in generated C. After W1-2
+    shrank `stepPackLimbStdK` to a 76 B `pb1` router, ThinLTO + `-fno-semantic-interposition`
+    inlines `stepPackLimbStdKNext` -> `stepPackLimbStdK` -> 4 cold bulk-kernel handlers directly
+    into `runPackedLoop___redArg` (bloating it from ~19.4 KiB to 38.1 KiB and adding a 2nd `jmp*`).
+    """
+    txt = raw_vm_c.read_text(encoding="utf-8", errors="ignore")
+    syms = sorted({
+        m.group(0)
+        for m in re.finditer(
+            r"\blp_LeanQbe_LeanQbe_T_FastInterp_stepPackLimbStdK(?:Next)?___at___\w+",
+            txt,
+        )
+        if not m.group(0).endswith("___boxed")
+    })
+    cc_flags: list[str] = []
+    ld_flags: list[str] = []
+    for sym in syms:
+        cc_flags.extend(["-mllvm", f"-force-attribute={sym}:noinline"])
+        ld_flags.append(f"-Wl,-mllvm,-force-attribute={sym}:noinline")
+    return cc_flags, ld_flags
+
+
 def resolve_vm_flags(
     arch: str,
     mode: str,
@@ -1218,6 +1243,7 @@ def compile_static_fi_pack64(
     vm_extra = resolve_vm_flags(arch, vm_flags_mode, arm64_mcpu=arm64_mcpu, vm_engine=vm_engine)
     arm64_target_flags = resolve_arm64_target_flags(arch, arm64_mcpu)
     raw_lto_flags = ["-flto=thin", "-fno-semantic-interposition"] if is_raw else []
+    vm_noinline_cc, vm_noinline_ld = pack64_noinline_mllvm_flags(raw_vm_c) if is_raw else ([], [])
     if arch == "aarch64":
         if not DEFAULT_GRTE_ARM_SYSROOT.is_dir():
             raise FileNotFoundError(f"Missing AArch64 sysroot at {DEFAULT_GRTE_ARM_SYSROOT}")
@@ -1274,6 +1300,8 @@ def compile_static_fi_pack64(
             compile_tasks.append((stem, [str(clang23), *v6_vm_flags, "-c", str(c_src), "-o", str(o_out)], o_out))
         else:
             xfl = vm_extra if stem in ("Pack64VM", "Pack64VMStep") else arm64_target_flags
+            if stem == "Pack64VM" and vm_noinline_cc:
+                xfl = [*xfl, *vm_noinline_cc]
             compile_tasks.append((stem, [str(clang23), *common_flags, *xfl, "-c", str(c_src), "-o", str(o_out)], o_out))
 
     loader_o = obj_dir / "FiPack64Loader.o"
@@ -1388,6 +1416,29 @@ LEAN_EXPORT lean_object *lean_nat_big_div(lean_object *a1, lean_object *a2) {
   return fi_compat_box_u128(fi_compat_unbox_u128(a1) / v2);
 }
 
+LEAN_EXPORT lean_object *l_List_reverse___redArg(lean_object *xs) {
+  lean_object *acc = lean_box(0u);
+  while (!lean_is_scalar(xs)) {
+    lean_object *next = lean_ctor_get(xs, 1);
+    if (lean_is_exclusive(xs)) {
+      lean_ctor_set(xs, 1, acc);
+      acc = xs;
+      xs = next;
+    } else {
+      lean_object *val = lean_ctor_get(xs, 0);
+      lean_inc(val);
+      lean_inc(next);
+      lean_dec_ref(xs);
+      lean_object *cell = lean_alloc_ctor(1u, 2u, 0u);
+      lean_ctor_set(cell, 0, val);
+      lean_ctor_set(cell, 1, acc);
+      acc = cell;
+      xs = next;
+    }
+  }
+  return acc;
+}
+
 LEAN_EXPORT lean_object *lean_apply_1(lean_object *f, lean_object *a1) {
   lean_closure_object *c = lean_to_closure(f);
   unsigned arity = c->m_arity;
@@ -1473,6 +1524,7 @@ LEAN_EXPORT lean_object *lean_apply_1(lean_object *f, lean_object *a1) {
             "-fno-semantic-interposition",
             "-Wno-unused-command-line-argument",
             *lto_mllvm_link_flags,
+            *vm_noinline_ld,
             "-static",
         ]
         if arch == "x86_64":

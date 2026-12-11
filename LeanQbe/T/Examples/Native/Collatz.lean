@@ -62,7 +62,7 @@ open LeanQbe.T LeanQbe.T.Native
             continue @lp(%nx, %f1)
           } } } } } }
 
-@[expose] public def collatzMod : Module := ⟨[collatzCheckFn], [], []⟩
+@[expose] public def collatzMod : Module := ⟨[collatzCheckFn], [], [], []⟩
 
 @[expose] public def collatzEnv : Env
   | "collatz_check", [.bits 64, .bits 64], [.bits 64] => fun (n, fuel, ()) m Q _ =>

@@ -11,12 +11,8 @@ public import LeanQbe.T.LeanLCNF.LcnfC0BigNum
 public import LeanQbe.T.Std.Alloc.Src.Slab
 public import LeanQbe.T.Std.BigNum.Src.BigInt
 public import LeanQbe.T.Std.BigNum.Src.BigRat
-public import LeanQbe.T.Examples.LratBytesProg
-public import LeanQbe.T.Examples.GrindCheckers.CC.Program
-public import LeanQbe.T.Examples.GrindCheckers.Linarith.LfkProgram
-public import LeanQbe.T.Examples.GrindCheckers.Linarith.OrderProgram
-public import LeanQbe.T.Examples.GrindCheckers.BvPoly.Program
-public import LeanQbe.T.Examples.Sundance.Check.Full
+public import LeanQbe.T.Examples.Bitblast.Src.Split
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia
 public import LeanQbe.T.Examples.Sundance.Src.Cnf
 public import LeanQbe.T.Examples.Sundance.Src.KissatBridge
 public import LeanQbe.T.Examples.Sundance.Src.CdclT
@@ -28,12 +24,8 @@ meta import LeanQbe.T.LeanLCNF.LcnfC0BigNum
 meta import LeanQbe.T.Std.Alloc.Src.Slab
 meta import LeanQbe.T.Std.BigNum.Src.BigInt
 meta import LeanQbe.T.Std.BigNum.Src.BigRat
-meta import LeanQbe.T.Examples.LratBytesProg
-meta import LeanQbe.T.Examples.GrindCheckers.CC.Program
-meta import LeanQbe.T.Examples.GrindCheckers.Linarith.LfkProgram
-meta import LeanQbe.T.Examples.GrindCheckers.Linarith.OrderProgram
-meta import LeanQbe.T.Examples.GrindCheckers.BvPoly.Program
-meta import LeanQbe.T.Examples.Sundance.Check.Full
+meta import LeanQbe.T.Examples.Bitblast.Src.Split
+meta import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia
 meta import LeanQbe.T.Examples.Sundance.Src.Header
 meta import LeanQbe.T.Examples.Sundance.Src.Cnf
 meta import LeanQbe.T.Examples.Sundance.Src.KissatBridge
@@ -64,8 +56,8 @@ Architecture:
    - `QF_UF` / `QF_DT` / `Quant` -> `CdclT` (`Egraph + DtQuant + Ematch -> subLrat` / `UFMD`/`DTMD`)
    - `QF_LRA` / `QF_RDL` / `QF_IDL` / `QF_LIA` / `QF_LIRA` -> `LiraSmt2` (`subLfk`/`subLia ->
      subLrat` / `LRMD`)
-3. **Fail-Closed Verified `UNSAT` Gate**: invokes verified `sundance_check_bytes == 1` on every
-   candidate `(prob, cert)` pair before emitting `UNSAT (20)`; degrades to `UNKNOWN (0)` with
+3. **Fail-Closed Verified `UNSAT` Gate**: invokes verified `cpc_check_sundance_core_bytes == 1` on
+   every candidate `(prob, cert)` pair before emitting `UNSAT (20)`; degrades to `UNKNOWN (0)` with
    `SUND_FLAG_CERT_FAILCLOSE` if verification fails!
 4. **Fail-Closed `SAT` Model Validator**: evaluates every `PROB` assertion bottom-up against the
    emitted `SATM` / `BVMD` / `LRMD` / `UFMD` / `DTMD` model before emitting `SAT (10)`; degrades
@@ -77,28 +69,23 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Sundance.Src.Driver
 
-open LeanQbe.T
-open LeanQbe.T.Frontend.C0
-open LeanQbe.T.Frontend.C0.Cpp
-open LeanQbe.T.Std.Alloc.Src
-open LeanQbe.T.Std.BigNum.Src
+open LeanQbe.T LeanQbe.T.Frontend.C0 LeanQbe.T.Frontend.C0.Cpp
+open LeanQbe.T.Std.Alloc.Src LeanQbe.T.Std.BigNum.Src
 open LeanQbe.T.Examples.LratBytes
-open LeanQbe.T.Examples.GrindCheckers.CC
-open LeanQbe.T.Examples.GrindCheckers.Linarith
-open LeanQbe.T.Examples.GrindCheckers.BvPoly
+open LeanQbe.T.Examples.GrindCheckers.CC LeanQbe.T.Examples.GrindCheckers.Linarith
+open LeanQbe.T.Examples.GrindCheckers.BvPoly LeanQbe.T.Examples.GrindCheckers.AC
+open LeanQbe.T.Examples.GrindCheckers.Cutsat LeanQbe.T.Examples.GrindCheckers.CommRing
 open LeanQbe.T.Examples.Kissat.Src.Full
-open LeanQbe.T.Examples.Bitblast.Src.Full
-open LeanQbe.T.Examples.Sundance.Check
-open LeanQbe.T.Examples.Sundance.Src
-open LeanQbe.T.Examples.Sundance.Src.BvLower
-open LeanQbe.T.Examples.Sundance.Src.BvPolyEmit
-open LeanQbe.T.Examples.Sundance.Src.KissatBridge
-open LeanQbe.T.Examples.Sundance.Src.LiraTableau
-open LeanQbe.T.Examples.Sundance.Src.LraSimplex
-open LeanQbe.T.Examples.Sundance.Src.LiraBb
-open LeanQbe.T.Examples.Sundance.Src.FarkasEmit
-open LeanQbe.T.Examples.Sundance.Src.LiraSmt2
-open LeanQbe.T.Examples.Sundance.Src.NopCombine
+open LeanQbe.T.Examples.Bitblast.Src.Full LeanQbe.T.Examples.Bitblast.Src.Split
+open LeanQbe.T.Examples.Cpc.CheckCore.Src LeanQbe.T.Examples.Cpc.CheckCore.Src.ValidateExt
+open LeanQbe.T.Examples.Cpc.CheckCore.Src.Rules LeanQbe.T.Examples.Cpc.CheckCore.Src.SubCcLfk
+open LeanQbe.T.Examples.Cpc.CheckCore.Src.RulesArray LeanQbe.T.Examples.Cpc.CheckCore.Src.SubBvpLrat
+open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubArt LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia
+open LeanQbe.T.Examples.Sundance.Src LeanQbe.T.Examples.Sundance.Src.BvLower
+open LeanQbe.T.Examples.Sundance.Src.BvPolyEmit LeanQbe.T.Examples.Sundance.Src.KissatBridge
+open LeanQbe.T.Examples.Sundance.Src.LiraTableau LeanQbe.T.Examples.Sundance.Src.LraSimplex
+open LeanQbe.T.Examples.Sundance.Src.LiraBb LeanQbe.T.Examples.Sundance.Src.FarkasEmit
+open LeanQbe.T.Examples.Sundance.Src.LiraSmt2 LeanQbe.T.Examples.Sundance.Src.NopCombine
 
 @[expose] public section
 
@@ -144,8 +131,8 @@ u64 sundance_lira_solve_cpcp(u64 in_ptr, u64 in_len_and_query,
                              u64 out_ptr, u64 out_cap, u64 heap_ptr, u64 heap_cap);
 u64 sundance_nop_solve_fe_bytes(const u8 *fe_ptr, u64 fe_len_and_fuel,
                                 u8 *out_ptr, u64 out_cap, u8 *work_ptr, u64 work_cap);
-u64 sundance_check_bytes(u64 prob_ptr, u64 prob_len, u64 cert_ptr, u64 cert_len,
-                         u64 work_ptr, u64 work_len);
+u64 cpc_check_sundance_core_bytes(u64 prob_ptr, u64 prob_len, u64 cert_ptr, u64 cert_len,
+                                  u64 work_ptr, u64 work_len);
 }
 
 namespace sundance::drv {
@@ -289,17 +276,19 @@ static inline u64 pv_lit(DrvProbView const &pv, u32 i) {
   return drv_rd64(pv.base, pv.lit_off + static_cast<u64>(i) * 8ULL);
 }
 static inline u32 pv_nch(DrvProbView const &pv, u32 i) {
-  u32 ar = pv_node_oa(pv, i) >> 16;
+  u32 oa = pv_node_oa(pv, i); u32 ar = oa >> 16;
   if (ar == 1u) { return 1u; }
-  if (ar == 2u) { return 2u; }
+  if (ar == 2u) { return ((oa & 0xFFFFu) == 0x00A3u) ? 1u : 2u; }
   if (ar == 3u) { return pv_node_a1(pv, i); }
   if (ar == 6u) { u32 a1 = pv_node_a1(pv, i); return (a1 >= 1u) ? (a1 - 1u) : 0u; }
   return 0u;
 }
 static inline u32 pv_ch(DrvProbView const &pv, u32 i, u32 k) {
-  u32 ar = pv_node_oa(pv, i) >> 16;
+  u32 oa = pv_node_oa(pv, i); u32 ar = oa >> 16;
   if (ar == 1u) { return pv_node_a0(pv, i); }
-  if (ar == 2u) { return (k == 0u) ? pv_node_a0(pv, i) : pv_node_a1(pv, i); }
+  if (ar == 2u) {
+    return (k == 0u && (oa & 0xFFFFu) != 0x00A3u) ? pv_node_a0(pv, i) : pv_node_a1(pv, i);
+  }
   if (ar == 3u) { return pv_pool(pv, pv_node_a0(pv, i) + k); }
   if (ar == 6u) { return pv_pool(pv, pv_node_a0(pv, i) + 1u + k); }
   return CPC_NONE_ID;
@@ -359,7 +348,10 @@ bool drv_parse_prob(const u8 *p, u64 plen, DrvProbView &pv) {
     u32 a0 = pv_node_a0(pv, i); u32 a1 = pv_node_a1(pv, i);
     if (pv_node_sid(pv, i) >= ns || ar > 6u) { return false; }
     if (ar == 1u && a0 >= i) { return false; }
-    if (ar == 2u && (a0 >= i || a1 >= i)) { return false; }
+    if (ar == 2u) {
+      if (op == 0x00A3u) { if (a0 >= nsy || a1 >= i) { return false; } }
+      else if (a0 >= i || a1 >= i) { return false; }
+    }
     if (ar == 3u) {
       if (static_cast<u64>(a0) + static_cast<u64>(a1) > np) { return false; }
       if (op != 0x00A0u && op != 0x00A1u) {
@@ -1687,13 +1679,13 @@ static void drv_eval_ground_node(DrvEvalWs &ws, u32 tid) {
     }
     return;
   }
-  if (op == 0x00A3u && ar == 1u) {
-    DrvVal const &v0 = ws.vals[pv_node_a0(ws.pv, tid)];
+  if (op == 0x00A3u && ar == 2u) {
+    DrvVal const &v0 = ws.vals[pv_node_a1(ws.pv, tid)];
     if (v0.kind != DVAL_DOM) { return; }
     u32 ci = drv_find_dt_cls(ws, v0.aux);
     if (ci != CPC_NONE_ID && ws.dt_csym[ci] != CPC_NONE_ID) {
       ws.vals[tid].kind = DVAL_BOOL;
-      ws.vals[tid].aux = (ws.dt_csym[ci] == pv_node_a1(ws.pv, tid)) ? 1u : 0u;
+      ws.vals[tid].aux = (ws.dt_csym[ci] == pv_node_a0(ws.pv, tid)) ? 1u : 0u;
     }
     return;
   }
@@ -2025,14 +2017,11 @@ static u64 drv_solve_bv_prob_to_scpr(const u8 *prob_ptr, u64 prob_len_and_fuel,
                               : drv_cert_exact_bytes(pay, pay_cap);
   if (pay_len == 0ULL || pay_len > pay_cap) { return 0ULL; }
   u32 n_steps = (rc == 20ULL) ? drv_rd32(pay, 28ULL) : 0u;
-  drv_wr32(scpr_out, 0ULL,  SCPR_MAGIC_U32);
-  drv_wr32(scpr_out, 4ULL,  static_cast<u32>(rc));
-  drv_wr32(scpr_out, 8ULL,  32u);
-  drv_wr32(scpr_out, 12ULL, static_cast<u32>(plen));
+  drv_wr32(scpr_out, 0ULL, SCPR_MAGIC_U32); drv_wr32(scpr_out, 4ULL, static_cast<u32>(rc));
+  drv_wr32(scpr_out, 8ULL, 32u);            drv_wr32(scpr_out, 12ULL, static_cast<u32>(plen));
   drv_wr32(scpr_out, 16ULL, static_cast<u32>(pay_off));
   drv_wr32(scpr_out, 20ULL, static_cast<u32>(pay_len));
-  drv_wr32(scpr_out, 24ULL, n_steps);
-  drv_wr32(scpr_out, 28ULL, (rc == 20ULL) ? 2u : 0u);
+  drv_wr32(scpr_out, 24ULL, n_steps);       drv_wr32(scpr_out, 28ULL, (rc == 20ULL) ? 2u : 0u);
   return rc;
 }
 
@@ -2051,75 +2040,133 @@ static void drv_copy_prob_to_sund(u8 *out_ptr, u64 out_cap, const u8 *prob_ptr, 
   }
 }
 
+static bool drv_bytes_eq(const u8 *a, const u8 *b, u64 n) {
+  for (u64 i = 0ULL; i < n; i = i + 1ULL) { if (a[i] != b[i]) { return false; } }
+  return true;
+}
+
+static bool drv_prob_hdr_ok(const u8 *p, u64 plen) {
+  if (p == nullptr || plen < 64ULL || drv_rd32(p, 0ULL) != CPC_PROB_MAGIC ||
+      drv_rd32(p, 4ULL) != CPC_WIRE_VERSION || drv_rd32(p, 48ULL) != 0u ||
+      drv_rd32(p, 52ULL) != 0u || drv_rd32(p, 56ULL) != 0u || drv_rd32(p, 60ULL) != 0u) {
+    return false;
+  }
+  u64 off = 64ULL;
+  for (u32 k = 0u; k < 8u; k = k + 1u) {
+    u32 ck = drv_rd32(p, 8ULL + static_cast<u64>(k) * 4ULL);
+    if (ck > ((k == 3u || k == 4u) ? 0x400000u : 0x100000u)) { return false; }
+    u64 esz = (k < 3u) ? 16ULL : ((k == 4u) ? 8ULL : 4ULL);
+    off = align8_u64(off + static_cast<u64>(ck) * esz);
+  }
+  return off <= plen && static_cast<u64>(drv_rd32(p, 40ULL)) == off;
+}
+
+static bool drv_prob_matches_orig(const u8 *orig, u64 orig_len, const u8 *ext, u64 ext_len) {
+  if (!drv_prob_hdr_ok(orig, orig_len) || !drv_prob_hdr_ok(ext, ext_len) ||
+      drv_rd32(orig, 44ULL) != drv_rd32(ext, 44ULL)) { return false; }
+  u64 oo = 64ULL; u64 eo = 64ULL;
+  u64 o_syo = 0ULL; u64 o_no = 0ULL; u64 o_ao = 0ULL; u64 e_syo = 0ULL;
+  for (u32 k = 0u; k < 8u; k = k + 1u) {
+    u32 oc = drv_rd32(orig, 8ULL + static_cast<u64>(k) * 4ULL);
+    u32 ec = drv_rd32(ext,  8ULL + static_cast<u64>(k) * 4ULL);
+    if ((k < 5u) ? (ec < oc) : (ec != oc)) { return false; }
+    u64 esz = (k < 3u) ? 16ULL : ((k == 4u) ? 8ULL : 4ULL);
+    if (!drv_bytes_eq(orig + oo, ext + eo, static_cast<u64>(oc) * esz)) { return false; }
+    if (k == 1u) { o_syo = oo; e_syo = eo; }
+    if (k == 2u) { o_no = oo; }
+    if (k == 5u) { o_ao = oo; }
+    oo = align8_u64(oo + static_cast<u64>(oc) * esz);
+    eo = align8_u64(eo + static_cast<u64>(ec) * esz);
+  }
+  u32 o_ns = drv_rd32(orig, 8ULL);  u32 e_ns = drv_rd32(ext, 8ULL);
+  u32 o_nsy = drv_rd32(orig, 12ULL); u32 e_nsy = drv_rd32(ext, 12ULL);
+  u32 o_nn = drv_rd32(orig, 16ULL); u32 o_np = drv_rd32(orig, 20ULL);
+  u32 o_nl = drv_rd32(orig, 24ULL); u32 o_na = drv_rd32(orig, 28ULL);
+  for (u32 s = o_ns; s < e_ns; s = s + 1u) {
+    if (drv_rd32(ext, 64ULL + static_cast<u64>(s) * 16ULL + 4ULL) == 9u) { return false; }
+  }
+  for (u32 y = 0u; y < o_nsy; y = y + 1u) {
+    u32 ar = drv_rd32(orig, o_syo + static_cast<u64>(y) * 16ULL + 4ULL) >> 8u;
+    u32 po = drv_rd32(orig, o_syo + static_cast<u64>(y) * 16ULL + 12ULL);
+    if (static_cast<u64>(po) + static_cast<u64>(ar) > static_cast<u64>(o_np)) { return false; }
+  }
+  for (u32 y = o_nsy; y < e_nsy; y = y + 1u) {
+    u32 sk = drv_rd32(ext, e_syo + static_cast<u64>(y) * 16ULL + 4ULL) & 0xFFu;
+    if (sk != 0u && sk != 1u) { return false; }
+  }
+  for (u32 i = 0u; i < o_nn; i = i + 1u) {
+    u64 no = o_no + static_cast<u64>(i) * 16ULL;
+    u32 a0 = drv_rd32(orig, no); u32 a1 = drv_rd32(orig, no + 4ULL);
+    u32 ar = drv_rd32(orig, no + 8ULL) >> 16u;
+    if ((ar == 3u || ar == 6u) &&
+        static_cast<u64>(a0) + static_cast<u64>(a1) > static_cast<u64>(o_np)) { return false; }
+    if (ar == 4u &&
+        static_cast<u64>(a0) + static_cast<u64>(a1) > static_cast<u64>(o_nl)) { return false; }
+  }
+  for (u32 a = 0u; a < o_na; a = a + 1u) {
+    if (drv_rd32(orig, o_ao + static_cast<u64>(a) * 4ULL) >= o_nn) { return false; }
+  }
+  return true;
+}
+
 static u64 drv_gate_scpr_core(const u8 *scpr, u64 scpr_len, u64 meta_packed,
                               u8 *out_ptr, u64 out_cap, u64 *work_pair2) {
-  u32 eng   = static_cast<u32>(meta_packed & 0xFFULL);
+  u32 eng = static_cast<u32>(meta_packed & 0xFFULL);
   u32 tmask = static_cast<u32>((meta_packed >> 8) & 0xFFFFFFULL);
-  u32 lid   = static_cast<u32>(meta_packed >> 32);
-  u8 *wptr  = reinterpret_cast<u8 *>(work_pair2[0]);
-  u64 wcap  = work_pair2[1];
+  u32 lid = static_cast<u32>(meta_packed >> 32);
+  u8 *wptr = reinterpret_cast<u8 *>(work_pair2[0]); u64 wcap = work_pair2[1];
+  const u8 *orig_prob = reinterpret_cast<const u8 *>(work_pair2[2]);
+  u64 orig_plen = work_pair2[3];
   drv_reset_sund_hdr(out_ptr, eng, 0u, tmask, lid);
+  if (orig_prob != nullptr && orig_plen > 0ULL) {
+    drv_copy_prob_to_sund(out_ptr, out_cap, orig_prob, orig_plen);
+  }
   if (scpr == nullptr || scpr_len < 32ULL || drv_rd32(scpr, 0ULL) != SCPR_MAGIC_U32) {
     return 0ULL;
   }
   u32 verdict = drv_rd32(scpr, 4ULL);
-  u64 p_off   = static_cast<u64>(drv_rd32(scpr, 8ULL));
-  u64 p_len   = static_cast<u64>(drv_rd32(scpr, 12ULL));
+  u64 p_off = static_cast<u64>(drv_rd32(scpr, 8ULL));
+  u64 p_len = static_cast<u64>(drv_rd32(scpr, 12ULL));
   u64 pay_off = static_cast<u64>(drv_rd32(scpr, 16ULL));
   u64 pay_len = static_cast<u64>(drv_rd32(scpr, 20ULL));
   u32 n_steps = drv_rd32(scpr, 24ULL);
   if (p_off != 32ULL || p_len == 0ULL || pay_len == 0ULL ||
-      p_off + p_len > pay_off || pay_off + pay_len > scpr_len) {
+      p_off + p_len > pay_off || pay_off + pay_len > scpr_len) { return 0ULL; }
+  const u8 *prob = scpr + p_off; const u8 *pay = scpr + pay_off;
+  if ((orig_prob != nullptr || orig_plen != 0ULL) &&
+      !drv_prob_matches_orig(orig_prob, orig_plen, prob, p_len)) {
+    drv_wr32(out_ptr, 16ULL,
+             (verdict == SUND_SAT) ? SUND_FLAG_MODEL_FAILCLOSE : SUND_FLAG_CERT_FAILCLOSE);
     return 0ULL;
   }
-  const u8 *prob = scpr + p_off;
-  const u8 *pay  = scpr + pay_off;
   drv_copy_prob_to_sund(out_ptr, out_cap, prob, p_len);
   u64 out_pay_off = align8_u64(64ULL + p_len);
-
   if (verdict == SUND_UNSAT) {
-    u64 chk = sundance_check_bytes(reinterpret_cast<u64>(prob), p_len,
-                                   reinterpret_cast<u64>(pay), pay_len,
-                                   reinterpret_cast<u64>(wptr), wcap);
-    if (chk != 1ULL) {
-      drv_wr32(out_ptr, 16ULL, SUND_FLAG_CERT_FAILCLOSE);
-      return 0ULL;
-    }
-    if (out_pay_off + pay_len > out_cap || out_pay_off + pay_len > 0xFFFFFFFFULL) {
-      return 0ULL;
-    }
+    u64 chk = cpc_check_sundance_core_bytes(reinterpret_cast<u64>(prob), p_len,
+                                            reinterpret_cast<u64>(pay), pay_len,
+                                            reinterpret_cast<u64>(wptr), wcap);
+    if (chk != 1ULL) { drv_wr32(out_ptr, 16ULL, SUND_FLAG_CERT_FAILCLOSE); return 0ULL; }
+    if (out_pay_off + pay_len > out_cap || out_pay_off + pay_len > 0xFFFFFFFFULL) { return 0ULL; }
     for (u64 z = 64ULL + p_len; z < out_pay_off; z = z + 1ULL) { out_ptr[z] = 0u; }
     for (u64 i = 0ULL; i < pay_len; i = i + 1ULL) { out_ptr[out_pay_off + i] = pay[i]; }
-    drv_wr32(out_ptr, 8ULL,  SUND_UNSAT);
-    drv_wr32(out_ptr, 16ULL, SUND_FLAG_CERT_CHECKED);
-    drv_wr32(out_ptr, 28ULL, 1u);
-    drv_wr32(out_ptr, 44ULL, static_cast<u32>(out_pay_off));
-    drv_wr32(out_ptr, 48ULL, static_cast<u32>(pay_len));
-    drv_wr32(out_ptr, 60ULL, n_steps);
+    drv_wr32(out_ptr, 8ULL, SUND_UNSAT); drv_wr32(out_ptr, 16ULL, SUND_FLAG_CERT_CHECKED);
+    drv_wr32(out_ptr, 28ULL, 1u); drv_wr32(out_ptr, 44ULL, static_cast<u32>(out_pay_off));
+    drv_wr32(out_ptr, 48ULL, static_cast<u32>(pay_len)); drv_wr32(out_ptr, 60ULL, n_steps);
     return 20ULL;
   }
-
   if (verdict == SUND_SAT) {
     u64 mok = (pay_len >= 4ULL && drv_rd32(pay, 0ULL) == 0x4D564241u)
                 ? sundance_validate_abv_model(prob, p_len, pay, pay_len, wptr, wcap)
                 : sundance_validate_model_bytes(prob, p_len, pay, pay_len, wptr, wcap);
-    if (mok != 1ULL) {
-      drv_wr32(out_ptr, 16ULL, SUND_FLAG_MODEL_FAILCLOSE);
-      return 0ULL;
-    }
-    if (out_pay_off + pay_len > out_cap || out_pay_off + pay_len > 0xFFFFFFFFULL) {
-      return 0ULL;
-    }
+    if (mok != 1ULL) { drv_wr32(out_ptr, 16ULL, SUND_FLAG_MODEL_FAILCLOSE); return 0ULL; }
+    if (out_pay_off + pay_len > out_cap || out_pay_off + pay_len > 0xFFFFFFFFULL) { return 0ULL; }
     for (u64 z = 64ULL + p_len; z < out_pay_off; z = z + 1ULL) { out_ptr[z] = 0u; }
     for (u64 i = 0ULL; i < pay_len; i = i + 1ULL) { out_ptr[out_pay_off + i] = pay[i]; }
-    drv_wr32(out_ptr, 8ULL,  SUND_SAT);
-    drv_wr32(out_ptr, 16ULL, SUND_FLAG_MODEL_CHECKED);
-    drv_wr32(out_ptr, 32ULL, 1u);
-    drv_wr32(out_ptr, 52ULL, static_cast<u32>(out_pay_off));
+    drv_wr32(out_ptr, 8ULL, SUND_SAT); drv_wr32(out_ptr, 16ULL, SUND_FLAG_MODEL_CHECKED);
+    drv_wr32(out_ptr, 32ULL, 1u); drv_wr32(out_ptr, 52ULL, static_cast<u32>(out_pay_off));
     drv_wr32(out_ptr, 56ULL, static_cast<u32>(pay_len));
     return 10ULL;
   }
-
   return 0ULL;
 }
 
@@ -2130,71 +2177,78 @@ extern \"C\" u64 sundance_certify_scpr_bytes(const u8 *scpr_ptr, u64 scpr_len,
     return 0ULL;
   }
   u64 waddr = (reinterpret_cast<u64>(work_ptr) + 7ULL) & ~7ULL;
-  u64 pad = waddr - reinterpret_cast<u64>(work_ptr);
   u64 *wp2 = reinterpret_cast<u64 *>(waddr);
-  wp2[0] = waddr + 16ULL;
-  wp2[1] = work_cap - pad - 16ULL;
+  wp2[0] = waddr + 32ULL; wp2[1] = work_cap - (waddr - reinterpret_cast<u64>(work_ptr)) - 32ULL;
+  wp2[2] = 0ULL; wp2[3] = 0ULL;
   return drv_gate_scpr_core(scpr_ptr, scpr_len, 0ULL, out_ptr, out_cap, wp2);
+}
+
+extern \"C\" u64 sundance_certify_scpr_for_prob(const u8 *in_ptr, u64 in_len,
+                                                u8 *out_ptr, u64 out_cap,
+                                                u8 *work_ptr, u64 work_cap) {
+  if (out_ptr == nullptr || out_cap < 64ULL || work_ptr == nullptr || work_cap < 32768ULL) {
+    return 0ULL;
+  }
+  drv_reset_sund_hdr(out_ptr, ENG_NONE, 0u, 0u, 0u);
+  if (in_ptr == nullptr || in_len < 16ULL || drv_rd32(in_ptr, 0ULL) != 0x50435347u) {
+    return 0ULL;
+  }
+  u64 orig_plen = static_cast<u64>(drv_rd32(in_ptr, 4ULL));
+  u64 scpr_off = static_cast<u64>(drv_rd32(in_ptr, 8ULL));
+  u64 scpr_len = static_cast<u64>(drv_rd32(in_ptr, 12ULL));
+  if (orig_plen < 64ULL || 16ULL + orig_plen > scpr_off || scpr_off + scpr_len > in_len) {
+    return 0ULL;
+  }
+  u64 waddr = (reinterpret_cast<u64>(work_ptr) + 7ULL) & ~7ULL;
+  u64 *wp2 = reinterpret_cast<u64 *>(waddr);
+  wp2[0] = waddr + 32ULL; wp2[1] = work_cap - (waddr - reinterpret_cast<u64>(work_ptr)) - 32ULL;
+  wp2[2] = reinterpret_cast<u64>(in_ptr + 16ULL); wp2[3] = orig_plen;
+  return drv_gate_scpr_core(in_ptr + scpr_off, scpr_len, 0ULL, out_ptr, out_cap, wp2);
 }
 
 extern \"C\" u64 sundance_solve_and_check(const u8 *in_ptr, u64 in_len_and_query,
                                           u8 *out_ptr, u64 out_cap_and_fuel,
                                           u8 *work_ptr, u64 work_cap) {
   u64 out_cap = out_cap_and_fuel & 0xFFFFFFFFULL;
-  u32 fuel32  = static_cast<u32>(out_cap_and_fuel >> 32);
+  u32 fuel32 = static_cast<u32>(out_cap_and_fuel >> 32);
   if (out_ptr == nullptr || out_cap < 128ULL) { return 0ULL; }
   drv_reset_sund_hdr(out_ptr, ENG_NONE, 0u, 0u, 0u);
   if (in_ptr == nullptr || work_ptr == nullptr) { return 0ULL; }
   u64 in_len = in_len_and_query & 0xFFFFFFFFULL;
-  u32 q_enc  = static_cast<u32>(in_len_and_query >> 32);
+  u32 q_enc = static_cast<u32>(in_len_and_query >> 32);
   if (in_len > 0x7FFFFFFFULL) {
-    drv_wr32(out_ptr, 16ULL, SUND_FLAG_UNSUP_FAILCLOSE);
-    return 0ULL;
+    drv_wr32(out_ptr, 16ULL, SUND_FLAG_UNSUP_FAILCLOSE); return 0ULL;
   }
   u64 waddr = (reinterpret_cast<u64>(work_ptr) + 7ULL) & ~7ULL;
   u64 pad = waddr - reinterpret_cast<u64>(work_ptr);
   if (work_cap <= pad + 524288ULL) { return 0ULL; }
-  u8 *wbase = reinterpret_cast<u8 *>(waddr);
-  u64 *wp2 = reinterpret_cast<u64 *>(wbase);
-  u8 *pool_base = wbase + 32ULL;
-  u64 avail = work_cap - pad - 32ULL;
-
-  u64 fe_cap = align8_u64(avail >> 3);
-  u64 want_scpr = align8_u64(out_cap + 64ULL);
+  u8 *wbase = reinterpret_cast<u8 *>(waddr); u64 *wp2 = reinterpret_cast<u64 *>(wbase);
+  u8 *pool_base = wbase + 32ULL; u64 avail = work_cap - pad - 32ULL;
+  u64 fe_cap = align8_u64(avail >> 3); u64 want_scpr = align8_u64(out_cap + 64ULL);
   u64 qtr_avail = align8_u64(avail >> 2);
   u64 scpr_cap = (want_scpr < qtr_avail) ? ((want_scpr < 65536ULL) ? 65536ULL : want_scpr)
                                          : qtr_avail;
   if (fe_cap < 32768ULL || avail <= fe_cap + scpr_cap + 327680ULL) { return 0ULL; }
-  u8 *fe_buf   = pool_base;
-  u8 *scpr_buf = pool_base + fe_cap;
-  u8 *eng_work = scpr_buf + scpr_cap;
-  u64 eng_wcap = avail - fe_cap - scpr_cap;
-
+  u8 *fe_buf = pool_base; u8 *scpr_buf = pool_base + fe_cap;
+  u8 *eng_work = scpr_buf + scpr_cap; u64 eng_wcap = avail - fe_cap - scpr_cap;
   u32 q_arg = (q_enc == 0u) ? CPC_NONE_ID : (q_enc - 1u);
-  u64 fe_query = in_len | (static_cast<u64>(q_arg) << 32);
-  if (sundance_frontend_query_bytes(in_ptr, fe_query, fe_buf, fe_cap,
-                                    eng_work, eng_wcap) != 1ULL ||
+  if (sundance_frontend_query_bytes(in_ptr, in_len | (static_cast<u64>(q_arg) << 32), fe_buf,
+                                    fe_cap, eng_work, eng_wcap) != 1ULL ||
       drv_rd32(fe_buf, 0ULL) != 1u) {
-    drv_wr32(out_ptr, 16ULL, SUND_FLAG_UNSUP_FAILCLOSE);
-    return 0ULL;
+    drv_wr32(out_ptr, 16ULL, SUND_FLAG_UNSUP_FAILCLOSE); return 0ULL;
   }
-  u32 tmask    = drv_rd32(fe_buf, 40ULL);
-  u64 fe_poff  = static_cast<u64>(drv_rd32(fe_buf, 48ULL));
-  u64 fe_plen  = static_cast<u64>(drv_rd32(fe_buf, 52ULL));
-  u32 lid      = drv_rd32(fe_buf, 80ULL);
-  u32 unsup    = drv_rd32(fe_buf, 84ULL);
+  u32 tmask = drv_rd32(fe_buf, 40ULL);
+  u64 fe_poff = static_cast<u64>(drv_rd32(fe_buf, 48ULL));
+  u64 fe_plen = static_cast<u64>(drv_rd32(fe_buf, 52ULL));
+  u32 lid = drv_rd32(fe_buf, 80ULL); u32 unsup = drv_rd32(fe_buf, 84ULL);
+  u32 n_cs = drv_rd32(fe_buf, 96ULL);
   drv_reset_sund_hdr(out_ptr, ENG_NONE, 0u, tmask, lid);
   if (fe_plen == 0ULL || fe_poff + fe_plen > fe_cap) { return 0ULL; }
   drv_copy_prob_to_sund(out_ptr, out_cap, fe_buf + fe_poff, fe_plen);
-
-  if ((unsup & ~UNSUP_ARRAY) != 0u) {
-    drv_wr32(out_ptr, 16ULL, SUND_FLAG_UNSUP_FAILCLOSE);
-    return 0ULL;
+  if ((unsup & ~UNSUP_ARRAY) != 0u || (q_enc == 0u && n_cs > 1u)) {
+    drv_wr32(out_ptr, 16ULL, SUND_FLAG_UNSUP_FAILCLOSE); return 0ULL;
   }
-
-  u32 eng = ENG_NONE;
-  u64 rc  = 0ULL;
-  u64 fuel_hi = static_cast<u64>(fuel32) << 32;
+  u32 eng = ENG_NONE; u64 rc = 0ULL; u64 fuel_hi = static_cast<u64>(fuel32) << 32;
   if (tmask == 0u) {
     eng = ENG_PROP;
     u64 pk_fe = (fe_cap > 0xFFFFFFFFULL ? 0xFFFFFFFFULL : fe_cap) | fuel_hi;
@@ -2204,17 +2258,13 @@ extern \"C\" u64 sundance_solve_and_check(const u8 *in_ptr, u64 in_len_and_query
     if ((tmask & ~(THEORY_BV | THEORY_LIA)) == 0u &&
         sundance_bv_can_route_prob(fp, fe_plen, eng_work, eng_wcap) != 0ULL) {
       eng = ENG_BV;
-      rc = drv_solve_bv_prob_to_scpr(fp, fe_plen | fuel_hi, scpr_buf, scpr_cap,
-                                     eng_work, eng_wcap);
+      rc = drv_solve_bv_prob_to_scpr(fp, fe_plen | fuel_hi, scpr_buf, scpr_cap, eng_work, eng_wcap);
     } else if ((tmask & ~(THEORY_BV | THEORY_LIA | THEORY_ARRAY | THEORY_UF)) == 0u &&
                sundance_bv_elim_can_route(fp, fe_plen, eng_work, eng_wcap) != 0ULL) {
       eng = ENG_BV;
       rc = sundance_bv_elim_solve_scpr(fp, fe_plen | fuel_hi, scpr_buf, scpr_cap,
                                        eng_work, eng_wcap);
-    } else {
-      drv_wr32(out_ptr, 16ULL, SUND_FLAG_UNSUP_FAILCLOSE);
-      return 0ULL;
-    }
+    } else { drv_wr32(out_ptr, 16ULL, SUND_FLAG_UNSUP_FAILCLOSE); return 0ULL; }
   } else if ((tmask & ~(THEORY_UF | THEORY_DT | THEORY_QUANT | THEORY_ARRAY)) == 0u ||
              ((tmask & (THEORY_DT | THEORY_QUANT | THEORY_ARRAY)) != 0u &&
               (tmask & ~(THEORY_UF | THEORY_DT | THEORY_QUANT | THEORY_ARRAY | THEORY_LIA)) == 0u &&
@@ -2222,8 +2272,9 @@ extern \"C\" u64 sundance_solve_and_check(const u8 *in_ptr, u64 in_len_and_query
     eng = ENG_CDCLT;
     u64 pk_fe = (fe_cap > 0xFFFFFFFFULL ? 0xFFFFFFFFULL : fe_cap) | fuel_hi;
     rc = sundance_cdclt_solve_fe_bytes(fe_buf, pk_fe, scpr_buf, scpr_cap, eng_work, eng_wcap);
-    if ((tmask & THEORY_LIA) != 0u && (tmask & THEORY_DT) == 0u &&
+    if ((tmask & THEORY_LIA) != 0u &&
         (rc == 0ULL || (rc == 10ULL && drv_rd32(scpr_buf, 0ULL) == SCPR_MAGIC_U32 &&
+          32ULL + static_cast<u64>(drv_rd32(scpr_buf, 12ULL)) <= scpr_cap &&
           static_cast<u64>(drv_rd32(scpr_buf, 16ULL)) +
             static_cast<u64>(drv_rd32(scpr_buf, 20ULL)) <= scpr_cap &&
           sundance_validate_model_bytes(scpr_buf + 32ULL, drv_rd32(scpr_buf, 12ULL),
@@ -2234,25 +2285,22 @@ extern \"C\" u64 sundance_solve_and_check(const u8 *in_ptr, u64 in_len_and_query
     }
   } else if ((tmask & ~(THEORY_LIA | THEORY_LRA | THEORY_UF)) == 0u) {
     eng = ENG_LIRA;
-    rc = sundance_lira_solve_cpcp(reinterpret_cast<u64>(in_ptr), in_len_and_query,
+    rc = sundance_lira_solve_cpcp(reinterpret_cast<u64>(fe_buf + fe_poff), fe_plen,
                                   reinterpret_cast<u64>(scpr_buf), scpr_cap,
                                   reinterpret_cast<u64>(eng_work), eng_wcap);
-  } else if ((tmask & ~(THEORY_LIA | THEORY_LRA | THEORY_UF | THEORY_ARRAY | THEORY_QUANT)) == 0u) {
+  } else if ((tmask & ~(THEORY_LIA | THEORY_LRA | THEORY_UF | THEORY_ARRAY |
+                        THEORY_QUANT | THEORY_DT)) == 0u) {
     eng = ENG_NOP;
     u64 pk_fe = (fe_cap > 0xFFFFFFFFULL ? 0xFFFFFFFFULL : fe_cap) | fuel_hi;
     rc = sundance_nop_solve_fe_bytes(fe_buf, pk_fe, scpr_buf, scpr_cap, eng_work, eng_wcap);
-  } else {
-    drv_wr32(out_ptr, 16ULL, SUND_FLAG_UNSUP_FAILCLOSE);
-    return 0ULL;
-  }
-
+  } else { drv_wr32(out_ptr, 16ULL, SUND_FLAG_UNSUP_FAILCLOSE); return 0ULL; }
   drv_wr32(out_ptr, 12ULL, eng);
   if (rc != 10ULL && rc != 20ULL) { return 0ULL; }
   u64 scpr_tot = static_cast<u64>(drv_rd32(scpr_buf, 16ULL)) +
                  static_cast<u64>(drv_rd32(scpr_buf, 20ULL));
   if (scpr_tot > scpr_cap) { return 0ULL; }
-  wp2[0] = reinterpret_cast<u64>(eng_work);
-  wp2[1] = eng_wcap;
+  wp2[0] = reinterpret_cast<u64>(eng_work); wp2[1] = eng_wcap;
+  wp2[2] = reinterpret_cast<u64>(fe_buf + fe_poff); wp2[3] = fe_plen;
   u64 meta = static_cast<u64>(eng) | (static_cast<u64>(tmask & 0xFFFFFFu) << 8) |
              (static_cast<u64>(lid) << 32);
   return drv_gate_scpr_core(scpr_buf, scpr_tot, meta, out_ptr, out_cap, wp2);
@@ -2263,8 +2311,7 @@ extern \"C\" u64 sundance_solve_smt2_bytes(const u8 *in_ptr, u64 in_len,
                                            u8 *work_ptr, u64 work_cap) {
   if (out_ptr == nullptr || out_cap < 128ULL) { return 0ULL; }
   if (in_len > 0x7FFFFFFFULL) {
-    drv_reset_sund_hdr(out_ptr, ENG_NONE, SUND_FLAG_UNSUP_FAILCLOSE, 0u, 0u);
-    return 0ULL;
+    drv_reset_sund_hdr(out_ptr, ENG_NONE, SUND_FLAG_UNSUP_FAILCLOSE, 0u, 0u); return 0ULL;
   }
   u64 capped_out = (out_cap > 0xFFFFFFFFULL) ? 0xFFFFFFFFULL : out_cap;
   return sundance_solve_and_check(in_ptr, in_len, out_ptr, capped_out, work_ptr, work_cap);
@@ -2280,42 +2327,20 @@ def sundanceDriverFns : List Fn :=
   drv_prob_loader_fns ++ drv_ufdt_loader_fns ++ drv_bv_ops_fns ++ drv_bv_preds_fns ++
   drv_arith_eval_fns ++ drv_arr_eval_fns ++ drv_dag_eval_fns ++ drv_router_gate_fns
 
-/-- Deduplicated callee-first topological function list uniting `C0Alloc` (`27`), `Std.BigNum` +
-`bn_mul` (`45`), verified sub-checkers (`LratBytes` `8` + `CC` `14` + `LfkCore` `10` + `Order` `4`
-+ `BvPoly` `16`), verified `Sundance.Check` (`68`), `Sundance.Src` frontend (`Header` + `Arena` +
-`Parser` + `Cnf`), `Kissat` (`418`) + `Bitblast` (`64`) + `BvLower` + `BvPolyEmit` +
-`KissatBridge`, `CdclT` (`Egraph` + `ProofForest` + `Ematch` + `DtQuant` + `CdclT`),
-`LiraSmt2` (`LiraTableau` + `LraSimplex` + `LiraBb` + `FarkasEmit` + `LiraSmt2`), and
-`sundanceDriverFns`. -/
+/-- Deduplicated callee-first topological function list uniting `C0Alloc` (`27`), unified verified
+`CheckCoreExt` (`checkCoreExtMod` `398` fns, supplying `liaBnPrims` `10`, all 10 verified
+sub-checkers including `bbCoreFns` `63`, `Rules`/`RulesArray`/`SubArt`, and
+`cpc_check_sundance_core_bytes`), `Std.BigNum` (`biLimbOps` + `biCore` + `brCore` `36`),
+`Sundance.Src` frontend (`Header` + `Arena` + `Parser` + `Cnf`), `Kissat` (`418`) +
+`bv_solve_bytes` (`1`) + `BvLower` + `BvPolyEmit` + `KissatBridge`, `CdclT` + `BvTheoryElim`,
+`LiraSmt2` + `NopCombine`, and `sundanceDriverFns`. -/
 def sundanceSolverFns : List Fn :=
-  Slab.c0AllocMod.fns
-  ++ BigRat.bigNumMod.fns
-  ++ [LeanQbe.T.LeanLCNF.bn_mul]
-  ++ lratBytesFns
-  ++ cc_fns
-  ++ lfkCore_fns
-  ++ ordC0_fns
-  ++ bvpoly_fns
-  ++ sundanceCheckNewFns
-  ++ Header.sd_header_fns
-  ++ Arena.sd_arena_fns
-  ++ Parser.sd_parser_fns
-  ++ Cnf.sd_cnf_fns
-  ++ kissatFns
-  ++ bitblastFns
-  ++ bvLowerFns
-  ++ bvPolyEmitFns
-  ++ kissatBridgeFns
-  ++ kissat_prop_driver_fns
-  ++ cdclTFullFns
-  ++ bvTheoryElimFns
-  ++ liraTableauFns
-  ++ lraSimplexFns
-  ++ liraBbFns
-  ++ farkasEmitFns
-  ++ liraSmt2Fns
-  ++ nopCombineFns
-  ++ sundanceDriverFns
+  Slab.c0AllocMod.fns ++ checkCoreExtMod.fns ++ BigInt.biLimbOps_fns ++ BigInt.biCore_fns ++
+  BigRat.brCore_fns ++ Header.sd_header_fns ++ Arena.sd_arena_fns ++ Parser.sd_parser_fns ++
+  Cnf.sd_cnf_fns ++ kissatFns ++ [bvSolveBytesFn] ++ bvLowerFns ++ bvPolyEmitFns ++
+  kissatBridgeFns ++ kissat_prop_driver_fns ++ cdclTFullFns ++ bvTheoryElimFns ++
+  liraTableauFns ++ lraSimplexFns ++ liraBbFns ++ farkasEmitFns ++ liraSmt2Fns ++
+  nopCombineFns ++ sundanceDriverFns
 
 /-- Closed, acyclic, `0`-extern, `0`-exit unified self-certifying Sundance SMT-LIB2 / `CPC1`
 solver + verified proof checker module. -/
@@ -2337,152 +2362,133 @@ private theorem append_wf {xs ys : List Fn}
     ∀ f ∈ xs ++ ys, f.Wf := fun f hf =>
   (List.mem_append.mp hf).elim (hx f) (hy f)
 
-private theorem lb_wf_0 : Func.Wf lbParseDimacsHeader := c0_wf_of_reify rfl
-private theorem lb_wf_1 : Func.Wf lbParseDimacsBody := c0_wf_of_reify rfl
-private theorem lb_wf_2 : Func.Wf lbReadAddLits := c0_wf_of_reify rfl
-private theorem lb_wf_3 : Func.Wf lbRatExhaustive := c0_wf_of_reify rfl
-private theorem lb_wf_4 : Func.Wf lbRatCheck := c0_wf_of_reify rfl
-private theorem lb_wf_5 : Func.Wf lbRupCheck := c0_wf_of_reify rfl
-private theorem lb_wf_6 : Func.Wf lbCheckPrf := c0_wf_of_reify rfl
-private theorem lb_wf_7 : Func.Wf lratCheckBytes := c0_wf_of_reify rfl
+private theorem wn : ∀ f ∈ ([] : List Fn), f.Wf := fun _ h => nomatch h
 
-private theorem lratBytesFns_wf_local : ∀ f ∈ lratBytesFns, f.Wf := by
-  intro f hf
-  simp only [lratBytesFns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact lb_wf_0
-  · exact lb_wf_1
-  · exact lb_wf_2
-  · exact lb_wf_3
-  · exact lb_wf_4
-  · exact lb_wf_5
-  · exact lb_wf_6
-  · exact lb_wf_7
+private theorem wc {g : Fn} {gs : List Fn} (hg : g.Wf) (hgs : ∀ f ∈ gs, f.Wf) :
+    ∀ f ∈ g :: gs, f.Wf :=
+  fun _ hf => (List.mem_cons.mp hf).elim (fun h => h ▸ hg) (hgs _)
 
-private theorem ccFns_wf_local : ∀ f ∈ cc_fns, f.Wf := by
-  intro f hf
-  simp only [cc_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-                 rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact cc_init_arrays_wf
-  · exact cc_push_use_wf
-  · exact cc_build_uses_wf
-  · exact cc_find_wf
-  · exact cc_merge_wf
-  · exact cc_sig_unlink_wf
-  · exact cc_sig_probe_wf
-  · exact cc_drain_wl_wf
-  · exact cc_check_nodes_wf
-  · exact cc_check_pairs_wf
-  · exact cc_run_closure_wf
-  · exact cc_check_queries_wf
-  · exact cc_solve_words_wf
-  · exact cc_solve_bytes_wf
+private theorem lratBytesFns_wf_local : ∀ f ∈ lratBytesFns, f.Wf :=
+  wc (c0_wf_of_reify (f := lbParseDimacsHeader) rfl) <|
+  wc (c0_wf_of_reify (f := lbParseDimacsBody) rfl) <|
+  wc (c0_wf_of_reify (f := lbReadAddLits) rfl) <|
+  wc (c0_wf_of_reify (f := lbRatExhaustive) rfl) <|
+  wc (c0_wf_of_reify (f := lbRatCheck) rfl) <|
+  wc (c0_wf_of_reify (f := lbRupCheck) rfl) <|
+  wc (c0_wf_of_reify (f := lbCheckPrf) rfl) <|
+  wc (c0_wf_of_reify (f := lratCheckBytes) rfl) wn
 
-private theorem lfkCoreFns_wf_local :
-    ∀ f ∈ [LeanQbe.T.LeanLCNF.bn_mul] ++ lfkCore_fns, f.Wf := by
-  intro f hf
-  simp only [lfkCore_fns, List.cons_append, List.nil_append,
-    List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact LeanQbe.T.LeanLCNF.bn_mul_wf
-  · exact lfk_add128_pair_wf
-  · exact lfk_accum_hyp_i128_wf
-  · exact lfk_check_eq_i128_wf
-  · exact lfk_accum_i128_wf
-  · exact lfk_bn_add_acc_wf
-  · exact lfk_accum_hyp_bn_wf
-  · exact lfk_check_eq_bn_wf
-  · exact lfk_accum_bn_wf
-  · exact lfk_check_words_wf
-  · exact lfk_check_bytes_wf
+private theorem ccFns_wf_local : ∀ f ∈ cc_fns, f.Wf :=
+  wc cc_init_arrays_wf <| wc cc_push_use_wf <| wc cc_build_uses_wf <| wc cc_find_wf <|
+  wc cc_merge_wf <| wc cc_sig_unlink_wf <| wc cc_sig_probe_wf <| wc cc_drain_wl_wf <|
+  wc cc_check_nodes_wf <| wc cc_check_pairs_wf <| wc cc_run_closure_wf <|
+  wc cc_check_queries_wf <| wc cc_solve_words_wf <| wc cc_solve_bytes_wf wn
 
-private theorem ordFns_wf_local : ∀ f ∈ ordC0_fns, f.Wf := by
-  intro f hf
-  simp only [ordC0_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl
-  · exact order_zero_wf
-  · exact order_relax_pass_wf
-  · exact order_check_words_wf
-  · exact order_check_unsat_bytes_wf
+private theorem lfkCoreFns_wf_local : ∀ f ∈ lfkCore_fns, f.Wf :=
+  wc lfk_add128_pair_wf <| wc lfk_accum_hyp_i128_wf <| wc lfk_check_eq_i128_wf <|
+  wc lfk_accum_i128_wf <| wc lfk_bn_add_acc_wf <| wc lfk_accum_hyp_bn_wf <|
+  wc lfk_check_eq_bn_wf <| wc lfk_accum_bn_wf <| wc lfk_check_words_wf <|
+  wc lfk_check_bytes_wf wn
 
-private theorem bvpolyFns_wf_local : ∀ f ∈ bvpoly_fns, f.Wf := by
-  intro f hf
-  simp only [bvpoly_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-                 rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact bvpoly_copy_range_wf
-  · exact bvpoly_monom_le_wf
-  · exact bvpoly_merge_run_wf
-  · exact bvpoly_merge_pass_wf
-  · exact bvpoly_sort_wf
-  · exact bvpoly_check_zero_wf
-  · exact bvpoly_poly_end_wf
-  · exact bvpoly_mul_row_wf
-  · exact bvpoly_mul_acc_wf
-  · exact bvpoly_width_mask_wf
-  · exact bvpoly_mode_ok_wf
-  · exact bvpoly_init_acc_wf
-  · exact bvpoly_acc_pairs_wf
-  · exact bvpoly_acc_hyps_wf
-  · exact bvpoly_check_words_wf
-  · exact bvpoly_check_bytes_wf
+private theorem ordFns_wf_local : ∀ f ∈ ordC0_fns, f.Wf :=
+  wc order_zero_wf <| wc order_relax_pass_wf <| wc order_check_words_wf <|
+  wc order_check_unsat_bytes_wf wn
 
-private theorem allocAndBigNum_wf_local :
-    ∀ f ∈ Slab.c0AllocMod.fns ++ BigRat.bigNumMod.fns, f.Wf := fun f hf =>
+private theorem bvpolyFns_wf_local : ∀ f ∈ bvpoly_fns, f.Wf :=
+  wc bvpoly_copy_range_wf <| wc bvpoly_monom_le_wf <| wc bvpoly_merge_run_wf <|
+  wc bvpoly_merge_pass_wf <| wc bvpoly_sort_wf <| wc bvpoly_check_zero_wf <|
+  wc bvpoly_poly_end_wf <| wc bvpoly_mul_row_wf <| wc bvpoly_mul_acc_wf <|
+  wc bvpoly_width_mask_wf <| wc bvpoly_mode_ok_wf <| wc bvpoly_init_acc_wf <|
+  wc bvpoly_acc_pairs_wf <| wc bvpoly_acc_hyps_wf <| wc bvpoly_check_words_wf <|
+  wc bvpoly_check_bytes_wf wn
+
+private theorem acFns_wf_local : ∀ f ∈ ac_fns, f.Wf :=
+  wc ac_copy_u32_wf <| wc ac_flatten_rpn_wf <| wc ac_erase0_wf <| wc ac_merge_run_wf <|
+  wc ac_merge_pass_wf <| wc ac_sort_u32_wf <| wc ac_erase_dup_wf <| wc ac_norm_seq_wf <|
+  wc ac_seq_eq_wf <| wc ac_scan_hyps_wf <| wc ac_build_framed_wf <| wc ac_check_mode0_wf <|
+  wc ac_step_mode1_wf <| wc ac_check_mode1_wf <| wc ac_check_bytes_wf wn
+
+private theorem crpMonFns_wf_local : ∀ f ∈ crpMon_fns, f.Wf :=
+  wc crp_min_wf <| wc crp_mon_cmp_wf <| wc crp_mon_mul_wf <| wc crp_merge_pass_wf <|
+  wc crp_sort_ix_wf wn
+
+private theorem crpBv64CoreFns_wf_local : ∀ f ∈ crpBv64Core_fns, f.Wf :=
+  wc crp_bv64_copy_terms_wf <| wc crp_bv64_scan_group_wf <| wc crp_bv64_combine_wf <|
+  wc crp_bv64_op_neg_wf <| wc crp_bv64_op_addsub_wf <| wc crp_bv64_mul_row_wf <|
+  wc crp_bv64_mul_slices_wf <| wc crp_bv64_pow_step_wf <| wc crp_bv64_op_pow_wf <|
+  wc crp_bv64_eval_step_wf <| wc crp_bv64_eval_rpn_wf <| wc crp_bv64_load_hyps_wf <|
+  wc crp_bv64_eval_diff_wf <| wc crp_bv64_check_cert_eq_wf <|
+  wc crp_bv64_check_cert_unsat_wf <| wc crp_bv64_check_words_wf <| wc crp_bv64_check_wf wn
+
+private theorem crpIntCoreFns_wf_local : ∀ f ∈ crpIntCore_fns, f.Wf :=
+  wc crp_bn_pack_wf <| wc crp_bn_unpack_wf <| wc crp_int_neg_wf <| wc crp_int_add_wf <|
+  wc crp_int_mul_wf <| wc crp_int_copy_terms_wf <| wc crp_int_scan_group_wf <|
+  wc crp_int_combine_wf <| wc crp_int_op_neg_wf <| wc crp_int_op_addsub_wf <|
+  wc crp_int_mul_row_wf <| wc crp_int_mul_slices_wf <| wc crp_int_pow_step_wf <|
+  wc crp_int_op_pow_wf <| wc crp_int_eval_step_wf <| wc crp_int_eval_rpn_wf <|
+  wc crp_int_load_hyps_wf <| wc crp_int_eval_diff_wf <| wc crp_int_check_cert_eq_wf <|
+  wc crp_int_check_cert_unsat_wf <| wc crp_int_check_words_wf <| wc crp_int_check_wf wn
+
+private theorem bigNumMod_wf_local : ∀ f ∈ BigRat.bigNumMod.fns, f.Wf := fun f hf =>
   sundanceLiraCoreMod_wf f (by
     simp only [sundanceLiraCoreMod, sundanceLiraCoreFns, List.mem_append] at hf ⊢
-    rcases hf with h1 | h2
-    · exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl h1))))
-    · exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inr h2)))))
+    exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inr hf)))))
+
+private theorem sharedSubCheckerFns_wf_local : ∀ f ∈ sharedSubCheckerFns, f.Wf :=
+  let h : ∀ f ∈ liaBnPrims, f.Wf :=
+    fun f hf => liaModule_wf f (List.mem_append_left _ (List.mem_append_left _ hf))
+  let h := append_wf h lratBytesFns_wf_local; let h := append_wf h ccFns_wf_local
+  let h := append_wf h lfkCoreFns_wf_local; let h := append_wf h ordFns_wf_local
+  let h := append_wf h bvpolyFns_wf_local; let h := append_wf h acFns_wf_local
+  let h := append_wf h liaFast_fns_wf; let h := append_wf h liaBn_fns_wf
+  let h := append_wf h crpMonFns_wf_local; let h := append_wf h crpBv64CoreFns_wf_local
+  let h := append_wf h crpIntCoreFns_wf_local; append_wf h bbCoreModule_wf
+
+private theorem checkCoreExtMod_wf_local : ∀ f ∈ checkCoreExtMod.fns, f.Wf :=
+  let rWf := LeanQbe.T.Examples.Cpc.CheckCore.Src.Replay.fns_wf
+  let h := append_wf sharedSubCheckerFns_wf_local cpcValidateExtMod_wf
+  let h := append_wf h cpcRulesFns_wf; let h := append_wf h cpcSubCcLfkFns_wf
+  let h := append_wf h cpcRulesArrayFns_wf; let h := append_wf h cpcSubBvpLratFns_wf
+  let h := append_wf h cpcSubArtFns_wf; let h := append_wf h (wc (rWf _ List.mem_cons_self) wn)
+  let h := append_wf h cpcSubAcCrpLiaFns_wf
+  let h := append_wf h (wc (rWf _ (List.mem_cons_of_mem _ List.mem_cons_self))
+    (wc (rWf _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))) wn))
+  append_wf h cpcCoreEntryFns_wf
+
+private theorem bvSolveBytesFn_wf_local : ∀ f ∈ [bvSolveBytesFn], f.Wf :=
+  wc (bitblastModule_wf bvSolveBytesFn (by
+    rw [bitblastModule_fns, bitblastFns_split]
+    exact List.mem_append_right _ List.mem_cons_self)) wn
 
 /-- Every function elaborated in `Sundance.Src.Driver` is PHOAS well-formed (`Func.Wf`, `<= std3`).
 -/
-theorem sundanceDriverFns_wf : ∀ f ∈ sundanceDriverFns, f.Wf := by
-  have h := append_wf drv_prob_loader_fns_wf drv_ufdt_loader_fns_wf
-  have h := append_wf h drv_bv_ops_fns_wf
-  have h := append_wf h drv_bv_preds_fns_wf
-  have h := append_wf h drv_arith_eval_fns_wf
-  have h := append_wf h drv_arr_eval_fns_wf
-  have h := append_wf h drv_dag_eval_fns_wf
-  exact append_wf h drv_router_gate_fns_wf
+theorem sundanceDriverFns_wf : ∀ f ∈ sundanceDriverFns, f.Wf :=
+  let h := append_wf drv_prob_loader_fns_wf drv_ufdt_loader_fns_wf
+  let h := append_wf h drv_bv_ops_fns_wf; let h := append_wf h drv_bv_preds_fns_wf
+  let h := append_wf h drv_arith_eval_fns_wf; let h := append_wf h drv_arr_eval_fns_wf
+  let h := append_wf h drv_dag_eval_fns_wf; append_wf h drv_router_gate_fns_wf
 
 /-- Every function in the unified `sundanceSolverMod` is PHOAS well-formed (`Func.Wf`, `<= std3`).
 -/
-theorem sundanceSolverMod_wf : ∀ f ∈ sundanceSolverMod.fns, f.Wf := by
-  intro f hf
-  simp only [sundanceSolverMod, sundanceSolverFns, List.mem_append] at hf
-  rcases hf with (((((((((((((((((((((((((((h1 | h2) | h3) | h4) | h5) | h6) | h7) | h8) | h9) |
-    h10) | h11) | h12) | h13) | h14) | h15) | h16) | h17) | h18) | h19) | h20) | h21) | h22) |
-    h23) | h24) | h25) | h26) | h27) | h28)
-  · exact allocAndBigNum_wf_local f (List.mem_append_left _ h1)
-  · exact allocAndBigNum_wf_local f (List.mem_append_right _ h2)
-  · exact lfkCoreFns_wf_local f (List.mem_append_left _ h3)
-  · exact lratBytesFns_wf_local f h4
-  · exact ccFns_wf_local f h5
-  · exact lfkCoreFns_wf_local f (List.mem_append_right _ h6)
-  · exact ordFns_wf_local f h7
-  · exact bvpolyFns_wf_local f h8
-  · exact sundanceCheckNewFns_wf f h9
-  · exact Header.sd_header_fns_wf f h10
-  · exact Arena.sd_arena_fns_wf f h11
-  · exact Parser.sd_parser_fns_wf f h12
-  · exact Cnf.sd_cnf_fns_wf f h13
-  · exact kissatModule_wf f h14
-  · exact bitblastModule_wf f h15
-  · exact bvLowerModule_wf f h16
-  · exact bvPolyEmitModule_wf f h17
-  · exact kissatBridgeModule_wf f h18
-  · exact kissat_prop_driver_fns_wf f h19
-  · exact cdclTFull_fns_wf f h20
-  · exact bvTheoryElimFns_wf f h21
-  · exact liraTableauFns_wf f h22
-  · exact lraSimplexFns_wf f h23
-  · exact liraBbFns_wf f h24
-  · exact farkasEmitFns_wf f h25
-  · exact liraSmt2Fns_wf f h26
-  · exact nopCombineFns_wf f h27
-  · exact sundanceDriverFns_wf f h28
+theorem sundanceSolverMod_wf : ∀ f ∈ sundanceSolverMod.fns, f.Wf :=
+  let hOps : ∀ f ∈ BigInt.biLimbOps_fns, f.Wf := fun f hf => bigNumMod_wf_local f
+    (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hf)))
+  let hBi : ∀ f ∈ BigInt.biCore_fns, f.Wf :=
+    fun f hf => bigNumMod_wf_local f (List.mem_append_left _ (List.mem_append_right _ hf))
+  let hBr : ∀ f ∈ BigRat.brCore_fns, f.Wf :=
+    fun f hf => bigNumMod_wf_local f (List.mem_append_right _ hf)
+  let h := append_wf Slab.c0AllocMod_wf checkCoreExtMod_wf_local
+  let h := append_wf h hOps; let h := append_wf h hBi; let h := append_wf h hBr
+  let h := append_wf h Header.sd_header_fns_wf; let h := append_wf h Arena.sd_arena_fns_wf
+  let h := append_wf h Parser.sd_parser_fns_wf; let h := append_wf h Cnf.sd_cnf_fns_wf
+  let h := append_wf h kissatModule_wf; let h := append_wf h bvSolveBytesFn_wf_local
+  let h := append_wf h bvLowerModule_wf; let h := append_wf h bvPolyEmitModule_wf
+  let h := append_wf h kissatBridgeModule_wf; let h := append_wf h kissat_prop_driver_fns_wf
+  let h := append_wf h cdclTFull_fns_wf; let h := append_wf h bvTheoryElimFns_wf
+  let h := append_wf h liraTableauFns_wf; let h := append_wf h lraSimplexFns_wf
+  let h := append_wf h liraBbFns_wf; let h := append_wf h farkasEmitFns_wf
+  let h := append_wf h liraSmt2Fns_wf; let h := append_wf h nopCombineFns_wf
+  append_wf h sundanceDriverFns_wf
 
 theorem sundanceSolverMod_externs : sundanceSolverMod.externs = [] := rfl
 

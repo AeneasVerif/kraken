@@ -500,6 +500,27 @@ private theorem probe_ll_owned {sub : List ArrayFieldTag} {h' : FullHdr} {vs vs'
     Proofs.Probe.mergeArrVals_mem hll_in
   rwa [har_eq, hll_eq]
 
+private theorem probe_fr_unowned {sub : List ArrayFieldTag} {h h' : FullHdr} {vs vs' : ArrVals}
+    (har_in : .arena ∈ sub) (hfr_eq : h'.first_reducible = h.first_reducible)
+    (hrefs : ∀ r, r ∈ Spec.Dense.arenaClauseRefs vs.arena h.arena_len.toNat →
+      r ∈ Spec.Dense.arenaClauseRefs vs'.arena h'.arena_len.toNat)
+    (hfr : Spec.Dense.FirstReducibleOk h.arena_len.toNat h.first_reducible vs.arena) :
+    Spec.Dense.FirstReducibleOk h'.arena_len.toNat h'.first_reducible
+      (Proofs.Probe.mergeArrVals sub vs' vs).arena := by
+  have har_eq : (Proofs.Probe.mergeArrVals sub vs' vs).arena = vs'.arena :=
+    Proofs.Probe.mergeArrVals_mem har_in
+  rw [Spec.Dense.FirstReducibleOk, har_eq, hfr_eq]
+  exact hfr.imp id (fun hr => hrefs _ hr)
+
+private theorem probe_fr_owned {sub : List ArrayFieldTag} {h' : FullHdr} {vs vs' : ArrVals}
+    (har_in : .arena ∈ sub)
+    (hfr' : Spec.Dense.FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena) :
+    Spec.Dense.FirstReducibleOk h'.arena_len.toNat h'.first_reducible
+      (Proofs.Probe.mergeArrVals sub vs' vs).arena := by
+  have har_eq : (Proofs.Probe.mergeArrVals sub vs' vs).arena = vs'.arena :=
+    Proofs.Probe.mergeArrVals_mem har_in
+  rwa [Spec.Dense.FirstReducibleOk, har_eq]
+
 private theorem probe_denseInv_build {sub : List ArrayFieldTag}
     {F0 : Std.Sat.CNF Nat} {F_cur' : List (List Nat)} {h' : FullHdr} {vs vs' : ArrVals}
     (hlm_in : .lit_mark ∈ sub) (har_in : .arena ∈ sub) (hgu_in : .glue_used ∈ sub)
@@ -512,6 +533,8 @@ private theorem probe_denseInv_build {sub : List ArrayFieldTag}
     (hll' : Spec.Dense.LastLearnedWf h'.arena_len.toNat
       (Proofs.Probe.mergeArrVals sub vs' vs).arena
       (Proofs.Probe.mergeArrVals sub vs' vs).last_learned)
+    (hfr' : Spec.Dense.FirstReducibleOk h'.arena_len.toNat h'.first_reducible
+      (Proofs.Probe.mergeArrVals sub vs' vs).arena)
     (hgu' : (vs'.glue_used[23]?.getD 0#32).toNat ≤ h'.max_vars.toNat + 1) :
     Proofs.Probe.ProbeDenseInv F0 h' (Proofs.Probe.mergeArrVals sub vs' vs) :=
   have hlm_eq : (Proofs.Probe.mergeArrVals sub vs' vs).lit_mark = vs'.lit_mark :=
@@ -527,6 +550,7 @@ private theorem probe_denseInv_build {sub : List ArrayFieldTag}
     marks_clear := ⟨hmrk', fun l hl => by rw [hlm_eq]; exact hlm' l hl⟩
     arena_nodup := har_eq ▸ hnd'
     last_learned := hll'
+    first_red_ok := hfr'
     dense_nz := hdnz
     swp_sched_len_le := by rw [hgu_eq]; exact hgu' }⟩
 
@@ -545,6 +569,8 @@ private theorem probe_sparseInv_build {sub : List ArrayFieldTag}
     (hll' : Spec.Dense.LastLearnedWf h'.arena_len.toNat
       (Proofs.Probe.mergeArrVals sub vs' vs).arena
       (Proofs.Probe.mergeArrVals sub vs' vs).last_learned)
+    (hfr' : Spec.Dense.FirstReducibleOk h'.arena_len.toNat h'.first_reducible
+      (Proofs.Probe.mergeArrVals sub vs' vs).arena)
     (hgu' : (vs'.glue_used[23]?.getD 0#32).toNat ≤ h'.max_vars.toNat + 1) :
     Spec.Probe.ProbeSparseInv F0 h' (Proofs.Probe.mergeArrVals sub vs' vs) :=
   have hlm_eq : (Proofs.Probe.mergeArrVals sub vs' vs).lit_mark = vs'.lit_mark :=
@@ -567,6 +593,7 @@ private theorem probe_sparseInv_build {sub : List ArrayFieldTag}
     marks_clear := ⟨hmrk', fun l hl => by rw [hlm_eq]; exact hlm' l hl⟩
     arena_nodup := har_eq ▸ hnd'
     last_learned := hll'
+    first_red_ok := hfr'
     dense_zero := hdm0
     swp_sched_len_le := by rw [hgu_eq]; exact hgu' }⟩
 
@@ -582,7 +609,7 @@ public theorem probe_congruence_le :
       Spec.swpSchedRegion h ⋆ Proofs.Probe.probeEmpFrame hp h ⋆ R,
     fun a ha => hlen a (hsub ha),
     ⟨hb.dense, ⟨hb.caps.scratch_cap_lt, hb.red_cap_lt⟩, hw.witness,
-      hw.arena_nodup, hw.cur_level_zero, hw.dense_nz⟩,
+      hw.arena_nodup, hw.first_red_ok, hw.cur_level_zero, hw.dense_nz⟩,
     hw.marks_clear.2, sep_cast hm1 (by ac_rfl), ?_⟩
   intro r F_cur' h' vs' m' hcfg hlen' hcore hlm' hcv hfl _harl htl hmcl hel _hdl _hd har hr
     hunsat hgu23 hm'
@@ -592,6 +619,7 @@ public theorem probe_congruence_le :
     hcore.cur_level_zero hcore.dense_nonzero
     (probe_mark_unowned (by decide) hcfg hw.marks_clear.1) hlm' hcore.nodup
     (probe_ll_unowned (by decide) (by decide) (fun _ hr => har ▸ hr) hw.last_learned)
+    (probe_fr_owned (by decide) hcore.first_red_ok)
     (by rw [hgu23, hmax]; exact hw.swp_sched_len_le)
   exact hQ r h' _ m' hcfg (probe_hdrBounds_keep_lens hcfg hb hcore.bounds htl hmcl hel)
     (Proofs.Probe.arrLensOk_merge_sub hcfg hlen' hlen) hdn'
@@ -610,7 +638,8 @@ public theorem probe_substitute_le :
       Spec.swpSchedRegion h ⋆ Proofs.Probe.probeEmpFrame hp h ⋆ R,
     hg, ⟨hb.dense, hb.caps, hb.tmp_len_le, hb.min_clr_len_le, hb.extend_cap_lt, hb.extend_len_le⟩,
     fun a ha => hlen a (hsub ha),
-    ⟨F_cur, ⟨hw.witness, hw.marks_clear.2, hw.arena_nodup, hw.last_learned, hw.dense_zero⟩⟩,
+    ⟨F_cur, ⟨hw.witness, hw.marks_clear.2, hw.arena_nodup, hw.last_learned, hw.first_red_ok,
+      hw.dense_zero⟩⟩,
     (fun h => h.elim hw.watch_ok (fun hne => absurd hw.cur_level_zero hne)),
     by dsimp only [Spec.Substitute.SubstM6Mem]; exact sep_cast hm1 (by ac_rfl), ?_⟩
   intro r h' ext' vs' m' hg' _hw2a hfrm hb' hlen' ⟨F_cur', hsw'⟩ hwok' hl0' hfl' hr hunsat
@@ -621,6 +650,7 @@ public theorem probe_substitute_le :
     probe_sparseInv_build (by decide) (by decide) (by decide) hsw'.witness (hwok' hr1)
       hl0' hsw'.dense_zero (probe_mark_unowned (by decide) hfrm.cfg hw.marks_clear.1)
       hsw'.lit_mark_zero hsw'.arena_nodup (probe_ll_owned (by decide) (by decide) hsw'.last_learned)
+      (probe_fr_owned (by decide) hsw'.first_red_ok)
       (by rw [hgu23, hmax]; exact hw.swp_sched_len_le)
   dsimp only [Spec.Substitute.SubstM6Mem] at hm'
   exact hQ r h' ext' _ m' hg' hfrm.cfg
@@ -640,7 +670,8 @@ public theorem probe_backbone_le :
       ArrSet h (Spec.Probe.probeArrs.filter (· ∉ Spec.Backbone.bbTopArrs)) vs ⋆
       Spec.swpSchedRegion h ⋆ Proofs.Probe.probeEmpFrame hp h ⋆ R,
     ⟨hg, hb.dense, hb.caps, fun a ha => hlen a (hsub ha), ⟨F_cur, hw.witness⟩,
-      hw.watch_ok, hw.marks_clear.1, hw.arena_nodup, hw.last_learned, hw.dense_zero⟩,
+      hw.watch_ok, hw.marks_clear.1, hw.arena_nodup, hw.last_learned, hw.first_red_ok,
+      hw.dense_zero⟩,
     sep_cast hm1 (by ac_rfl), ?_⟩
   rintro r h' ext' vs' m' ⟨tok, hfr, _hext, hl0, _hpr, hfl, hlm_eq, hgu_eq, hr, h20⟩ hm'
   rcases tok.witness with ⟨F_cur', hcw'⟩
@@ -650,6 +681,7 @@ public theorem probe_backbone_le :
     (probe_mark_owned (by decide) tok.mrk_zero)
     (fun l hl => by rw [hlm_eq]; exact hw.marks_clear.2 l (hmax ▸ hl))
     tok.arena_nodup (probe_ll_owned (by decide) (by decide) tok.last_learned_wf)
+    (probe_fr_owned (by decide) tok.first_red_ok)
     (by rw [hgu_eq, hmax]; exact hw.swp_sched_len_le)
   exact hQ r h' ext' _ m' tok.m6_geom hfr.cfg
     (probe_hdrBounds_keep_lens hfr.cfg hb tok.bounds hfr.tmp_len hfr.min_clr_len hfr.extend_len)
@@ -670,12 +702,13 @@ public theorem probe_vivify_le :
     fun a ha => hlen a (hsub ha), hw.witness, hw.arena_nodup, hw.watch_ok,
     hw.marks_clear.2, hw.marks_clear.1, hw.dense_zero, sep_cast hm1 (by ac_rfl), ?_⟩
   intro r ext' h' vs' m' hcfg hg' _hm6 hdb' hlen' ⟨F_cur', hcw'⟩ hnd' hlm' hmrk' hdm' hcl' _hpr
-    hfl' htl' hmcl' hext' _har' hrefs' hdw' _hun hr h20 hgu23 hm'
+    hfl' htl' hmcl' hext' _har' hfr_eq hrefs' hdw' _hun hr h20 hgu23 hm'
   have hmax : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hcfg
   have hsp'' := probe_sparseInv_build (sub := Spec.Vivify.vivFullArrs) (vs := vs)
     (by decide) (by decide) (by decide) hcw' (hdw' hw.watch_ok) hcl' hdm'
     (probe_mark_owned (by decide) hmrk') hlm' hnd'
     (probe_ll_unowned (by decide) (by decide) (fun _ hr => hrefs' ▸ hr) hw.last_learned)
+    (probe_fr_unowned (by decide) hfr_eq (fun _ hr => hrefs' ▸ hr) hw.first_red_ok)
     (by rw [hgu23, hmax]; exact hw.swp_sched_len_le)
   exact hQ r h' ext' _ m' hg' hcfg
     (probe_hdrBounds_keep_lens hcfg hb hdb' htl' hmcl' hext')
@@ -702,7 +735,9 @@ public theorem probe_sweep_le :
     (by decide) (by decide) (by decide) (probe_cw_merge (by decide) hw'.witness)
     hw'.cur_level_zero hw'.dense_nz (probe_mark_unowned (by decide) hcfg hw.marks_clear.1)
     hw'.lit_marks_clear hw'.arena_nodup
-    (probe_ll_unowned (by decide) (by decide) (fun _ hr => hrefs ▸ hr) hw.last_learned) hgu'
+    (probe_ll_unowned (by decide) (by decide) (fun _ hr => hrefs ▸ hr) hw.last_learned)
+    (probe_fr_unowned (by decide) hfr.first_reducible (fun _ hr => hrefs ▸ hr) hw.first_red_ok)
+    hgu'
   rw [Spec.swpSchedRegion_cfgEq hcfg] at hm'
   exact hQ r h' _ m' hcfg
     (probe_hdrBounds_of_cfg hcfg hb hg'.dense hg'.tmp_len_le hg'.min_clr_len_le
@@ -743,6 +778,7 @@ public theorem probe_factor_le :
     (by decide) (by decide) (by decide) (probe_l0_merge (by decide) hl0w').toCore0
     hl0w'.cur_level_zero hdnz' (probe_mark_owned (by decide) hmz') hlz' hnd'
     (probe_ll_unowned (by decide) (by decide) (fun _ hr => har_mono _ hr) hw.last_learned)
+    (probe_fr_unowned (by decide) (by cases h; rfl) (fun _ hr => har_mono _ hr) hw.first_red_ok)
     (by rw [hgu23, hmax']; exact hw.swp_sched_len_le)
   exact hQ res h' _ m' hcfg
     (probe_hdrBounds_keep_lens hcfg hb hfb'.toDenseHdrBounds htmp' hmcl' hexl')

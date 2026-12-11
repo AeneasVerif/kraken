@@ -724,4 +724,347 @@ theorem weakenNoExit_numChunks {T : Target} {L : TargetLayout T} {lt : LegalTarg
 
 end LinkedCert
 
+/-! ## 6. Table-Aware `LinkedCertTables` Data & Shape Interface (`IC-4a`) -/
+
+mutual
+private theorem tflat_supportsSourceTables_of_supportsSource (lt : LegalTarget) {rs : List Ty} :
+    ∀ (e : TFlat rs), e.supportsSource lt = true → e.supportsSourceTables lt = true
+  | .roAddr _ k, h => tflat_supportsSourceTables_of_supportsSource lt k h
+  | .let_ _ k, h | .load _ _ k, h | .store _ _ k, h | .call _ _ _ k _, h => by
+    simp only [TFlat.supportsSource, TFlat.supportsSourceTables, Bool.and_eq_true] at h ⊢
+    exact ⟨h.1, tflat_supportsSourceTables_of_supportsSource lt k h.2⟩
+  | .callTable _ _ _ _ _, h => by simp [TFlat.supportsSource] at h
+  | .stackalloc _ _ _ body k, h => by
+    simp only [TFlat.supportsSource, TFlat.supportsSourceTables, Bool.and_eq_true] at h ⊢
+    exact ⟨⟨h.1.1, tflat_supportsSourceTables_of_supportsSource lt body h.1.2⟩,
+      tflat_supportsSourceTables_of_supportsSource lt k h.2⟩
+  | .jnz _ t e, h => by
+    simp only [TFlat.supportsSource, TFlat.supportsSourceTables, Bool.and_eq_true] at h ⊢
+    exact ⟨tflat_supportsSourceTables_of_supportsSource lt t h.1,
+      tflat_supportsSourceTables_of_supportsSource lt e h.2⟩
+  | .jump _ _, h | .ret _, h | .exit _ _, h | .hlt, h => h
+  | .group bodies k, h => by
+    simp only [TFlat.supportsSource, TFlat.supportsSourceTables, Bool.and_eq_true] at h ⊢
+    exact ⟨⟨h.1.1, tblocks_supportsSourceTables_of_supportsSource lt bodies h.1.2⟩,
+      tflat_supportsSourceTables_of_supportsSource lt k h.2⟩
+
+private theorem tblocks_supportsSourceTables_of_supportsSource (lt : LegalTarget) {rs : List Ty} :
+    ∀ {sig : List (List Ty)} (bs : TBlocks rs sig),
+      bs.supportsSource lt = true → bs.supportsSourceTables lt = true
+  | _, .nil, h => h
+  | _, .cons b bs, h => by
+    simp only [TBlocks.supportsSource, TBlocks.supportsSourceTables, Bool.and_eq_true] at h ⊢
+    exact ⟨⟨h.1.1, tflat_supportsSourceTables_of_supportsSource lt b h.1.2⟩,
+      tblocks_supportsSourceTables_of_supportsSource lt bs h.2⟩
+end
+
+theorem Func.supportsSourceTables_of_supportsSource {lt : LegalTarget} {as rs : List Ty}
+    {f : Func as rs} (h : f.supportsSource lt = true) : f.supportsSourceTables lt = true := by
+  simp only [Func.supportsSource, Func.supportsSourceTables, Bool.and_eq_true] at h ⊢
+  exact ⟨h.1, tflat_supportsSourceTables_of_supportsSource lt _ h.2⟩
+
+@[expose] def checkSupportsChunkTables (lt : LegalTarget) (fs : List Fn) : Bool :=
+  fs.all (fun f => (f.earlyOpt).body.supportsSourceTables lt)
+
+theorem supportsTablesAll_nil {lt : LegalTarget} :
+    ∀ f ∈ ([] : List Fn), (f.earlyOpt).body.supportsSourceTables lt = true :=
+  fun _ h => nomatch h
+
+theorem supportsTablesAll_of_all {lt : LegalTarget} {fs : List Fn}
+    (h : checkSupportsChunkTables lt fs = true) :
+    ∀ f ∈ fs, (f.earlyOpt).body.supportsSourceTables lt = true :=
+  fun f hf => List.all_eq_true.mp h f hf
+
+theorem supportsTablesAll_append {lt : LegalTarget} {fs₁ fs₂ : List Fn}
+    (h₁ : checkSupportsChunkTables lt fs₁ = true)
+    (h₂ : ∀ f ∈ fs₂, (f.earlyOpt).body.supportsSourceTables lt = true) :
+    ∀ f ∈ fs₁ ++ fs₂, (f.earlyOpt).body.supportsSourceTables lt = true := fun f hf =>
+  (List.mem_append.mp hf).elim (fun h => List.all_eq_true.mp h₁ f h) (h₂ f)
+
+theorem supportsTablesAll_append_pred {lt : LegalTarget} {fs₁ fs₂ : List Fn}
+    (h₁ : ∀ f ∈ fs₁, (f.earlyOpt).body.supportsSourceTables lt = true)
+    (h₂ : ∀ f ∈ fs₂, (f.earlyOpt).body.supportsSourceTables lt = true) :
+    ∀ f ∈ fs₁ ++ fs₂, (f.earlyOpt).body.supportsSourceTables lt = true := fun f hf =>
+  (List.mem_append.mp hf).elim (h₁ f) (h₂ f)
+
+theorem supportsTablesAll_of_eq {lt : LegalTarget} {fs₁ fs₂ : List Fn} (heq : fs₁ = fs₂)
+    (h : ∀ f ∈ fs₂, (f.earlyOpt).body.supportsSourceTables lt = true) :
+    ∀ f ∈ fs₁, (f.earlyOpt).body.supportsSourceTables lt = true := heq ▸ h
+
+theorem supportsTablesAll_of_supportsAll {lt : LegalTarget} {fs : List Fn}
+    (h : ∀ f ∈ fs, (f.earlyOpt).body.supportsSource lt = true) :
+    ∀ f ∈ fs, (f.earlyOpt).body.supportsSourceTables lt = true :=
+  fun f hf => Func.supportsSourceTables_of_supportsSource (h f hf)
+
+theorem supportsTablesAll_of_chunks {T : Target} {lt : LegalTarget} {tables : List CallTable}
+    {exits : List Sym} {nX : Nat} :
+    ∀ (cs : List (CompiledChunkTables T lt tables exits nX)),
+      ∀ f ∈ chunksFnsTables cs, (f.earlyOpt).body.supportsSourceTables lt = true
+  | [], _, hf => nomatch hf
+  | c :: cs, f, hf =>
+    (List.mem_append.mp hf).elim (c.supportsSourceTables f) (supportsTablesAll_of_chunks cs f)
+
+theorem chunksMaxBoundTables_nil {T : Target} {lt : LegalTarget} {tables : List CallTable}
+    {exits : List Sym} {nX B : Nat} :
+    chunksMaxBoundTables ([] : List (CompiledChunkTables T lt tables exits nX)) ≤ B :=
+  Nat.zero_le B
+
+theorem chunksMaxBoundTables_cons {T : Target} {lt : LegalTarget} {tables : List CallTable}
+    {exits : List Sym} {nX B : Nat} {c : CompiledChunkTables T lt tables exits nX}
+    {cs : List (CompiledChunkTables T lt tables exits nX)}
+    (hc : c.maxBound ≤ B) (hcs : chunksMaxBoundTables cs ≤ B) :
+    chunksMaxBoundTables (c :: cs) ≤ B := Nat.max_le.mpr ⟨hc, hcs⟩
+
+theorem chunksFnsTables_append {T : Target} {lt : LegalTarget} {tables : List CallTable}
+    {exits : List Sym} {nX : Nat} :
+    ∀ (cs₁ cs₂ : List (CompiledChunkTables T lt tables exits nX)),
+      chunksFnsTables (cs₁ ++ cs₂) = chunksFnsTables cs₁ ++ chunksFnsTables cs₂
+  | [], _ => rfl
+  | c :: cs₁, cs₂ => by
+    show c.fs ++ chunksFnsTables (cs₁ ++ cs₂) = (c.fs ++ chunksFnsTables cs₁) ++ chunksFnsTables cs₂
+    rw [chunksFnsTables_append cs₁ cs₂, List.append_assoc]
+
+theorem chunksMaxBoundTables_append {T : Target} {lt : LegalTarget} {tables : List CallTable}
+    {exits : List Sym} {nX : Nat} :
+    ∀ (cs₁ cs₂ : List (CompiledChunkTables T lt tables exits nX)),
+      chunksMaxBoundTables (cs₁ ++ cs₂) =
+        Nat.max (chunksMaxBoundTables cs₁) (chunksMaxBoundTables cs₂)
+  | [], _ => rfl
+  | c :: cs₁, cs₂ => by
+    show Nat.max c.maxBound (chunksMaxBoundTables (cs₁ ++ cs₂)) =
+      Nat.max (Nat.max c.maxBound (chunksMaxBoundTables cs₁)) (chunksMaxBoundTables cs₂)
+    rw [chunksMaxBoundTables_append cs₁ cs₂]
+    exact (Nat.max_assoc c.maxBound (chunksMaxBoundTables cs₁) (chunksMaxBoundTables cs₂)).symm
+
+theorem chunksMaxBoundTables_append_le {T : Target} {lt : LegalTarget} {tables : List CallTable}
+    {exits : List Sym} {nX maxB₁ maxB₂ : Nat}
+    {cs₁ cs₂ : List (CompiledChunkTables T lt tables exits nX)}
+    (h₁ : chunksMaxBoundTables cs₁ ≤ maxB₁) (h₂ : chunksMaxBoundTables cs₂ ≤ maxB₂) :
+    chunksMaxBoundTables (cs₁ ++ cs₂) ≤ Nat.max maxB₁ maxB₂ := by
+  rw [chunksMaxBoundTables_append]
+  exact Nat.max_le.mpr
+    ⟨Nat.le_trans h₁ (Nat.le_max_left _ _), Nat.le_trans h₂ (Nat.le_max_right _ _)⟩
+
+theorem linkedCertTables_fns_eq_append {T : Target} {lt : LegalTarget} {tables : List CallTable}
+    {exits : List Sym} {nX : Nat} {mod₁ mod₂ mod : Module}
+    {cs₁ cs₂ : List (CompiledChunkTables T lt tables exits nX)}
+    (hmod : mod.fns = mod₁.fns ++ mod₂.fns)
+    (h₁ : mod₁.fns = chunksFnsTables cs₁) (h₂ : mod₂.fns = chunksFnsTables cs₂) :
+    mod.fns = chunksFnsTables (cs₁ ++ cs₂) := by
+  rw [hmod, h₁, h₂, chunksFnsTables_append]
+
+@[expose] def weakenChunksTables {T : Target} {lt : LegalTarget} {tables tables' : List CallTable}
+    {exits : List Sym} {nX : Nat} (hsub : ∀ t ∈ tables, t ∈ tables') :
+    List (CompiledChunkTables T lt tables exits nX) →
+    List (CompiledChunkTables T lt tables' exits nX)
+  | [] => []
+  | c :: cs => c.weakenTables hsub :: weakenChunksTables hsub cs
+
+theorem chunksFnsTables_weakenChunksTables {T : Target} {lt : LegalTarget}
+    {tables tables' : List CallTable} {exits : List Sym} {nX : Nat}
+    (hsub : ∀ t ∈ tables, t ∈ tables') :
+    ∀ (cs : List (CompiledChunkTables T lt tables exits nX)),
+      chunksFnsTables (weakenChunksTables hsub cs) = chunksFnsTables cs
+  | [] => rfl
+  | _ :: cs => congrArg (_ ++ ·) (chunksFnsTables_weakenChunksTables hsub cs)
+
+theorem chunksMaxBoundTables_weakenChunksTables {T : Target} {lt : LegalTarget}
+    {tables tables' : List CallTable} {exits : List Sym} {nX : Nat}
+    (hsub : ∀ t ∈ tables, t ∈ tables') :
+    ∀ (cs : List (CompiledChunkTables T lt tables exits nX)),
+      chunksMaxBoundTables (weakenChunksTables hsub cs) = chunksMaxBoundTables cs
+  | [] => rfl
+  | _ :: cs => congrArg (Nat.max _) (chunksMaxBoundTables_weakenChunksTables hsub cs)
+
+/-- Chunked, literal-backed native compilation and linking certificate for an acyclic `Module`
+with `.text` jump-table trampolines (`tables`), emitting `emitTables T.toIsa tables` once across
+all chunks (`Ruling Q1` sibling of `LinkedCert`). -/
+structure LinkedCertTables (T : Target) (L : TargetLayout T) (lt : LegalTarget)
+    (_hcl : Rega.LabelClean T.toIsa) (mod : Module) (tables : List CallTable := [])
+    (ext₀ : List (SigEntry × Nat) := []) (exits : List Sym := []) (nX : Nat := 0)
+    (maxBound : Nat := 2048) where
+  chunks : List (CompiledChunkTables T lt tables exits nX)
+  linkCheck : checkLinkListTables L tables ext₀ chunks = true
+  labelsUnique_pf : T.LabelsUnique (L.layoutOf
+    ((chunksCodeTables chunks ++ emitTables T.toIsa tables) ++ exits.map T.frame.label)
+    (checkLinkListTables_parts linkCheck).2.2.2.2.2)
+  fns_eq : mod.fns = chunksFnsTables chunks
+  supportsAll : ∀ f ∈ mod.fns, (f.earlyOpt).body.supportsSourceTables lt = true
+  maxBound_le : chunksMaxBoundTables chunks ≤ maxBound
+
+namespace LinkedCertTables
+
+variable {T : Target} {L : TargetLayout T} {lt : LegalTarget}
+  {hcl : Rega.LabelClean T.toIsa} {mod : Module} {tables : List CallTable}
+  {ext₀ : List (SigEntry × Nat)} {exits : List Sym} {nX maxBound : Nat}
+
+/-- Build `LinkedCertTables` using structural `hcl` + `htcl : EmitTableClean T.toIsa`. -/
+@[expose] noncomputable def ofClean (htcl : EmitTableClean T.toIsa)
+    (chunks : List (CompiledChunkTables T lt tables exits nX))
+    (linkCheck : checkLinkListTables L tables ext₀ chunks = true)
+    (fns_eq : mod.fns = chunksFnsTables chunks)
+    (supportsAll : ∀ f ∈ mod.fns, (f.earlyOpt).body.supportsSourceTables lt = true)
+    (maxBound_le : chunksMaxBoundTables chunks ≤ maxBound) :
+    LinkedCertTables T L lt hcl mod tables ext₀ exits nX maxBound :=
+  ⟨chunks, linkCheck, linkCompiledListTables_labelsUnique L hcl htcl ext₀ chunks linkCheck,
+    fns_eq, supportsAll, maxBound_le⟩
+
+/-- Build `LinkedCertTables` for `tables = []` using structural `hcl` alone. -/
+@[expose] noncomputable def ofNil
+    (chunks : List (CompiledChunkTables T lt [] exits nX))
+    (linkCheck : checkLinkListTables L [] ext₀ chunks = true)
+    (fns_eq : mod.fns = chunksFnsTables chunks)
+    (supportsAll : ∀ f ∈ mod.fns, (f.earlyOpt).body.supportsSourceTables lt = true)
+    (maxBound_le : chunksMaxBoundTables chunks ≤ maxBound) :
+    LinkedCertTables T L lt hcl mod [] ext₀ exits nX maxBound :=
+  ⟨chunks, linkCheck, linkCompiledListTables_nil_labelsUnique L hcl ext₀ chunks linkCheck,
+    fns_eq, supportsAll, maxBound_le⟩
+
+/-- Build `LinkedCertTables` using `L.labelsNodup` (`x64Layout`, `armLayout`, binary layouts). -/
+@[expose] noncomputable def ofLabelsNodup
+    (chunks : List (CompiledChunkTables T lt tables exits nX))
+    (linkCheck : checkLinkListTables L tables ext₀ chunks = true)
+    (hnodup : L.labelsNodup
+      ((chunksCodeTables chunks ++ emitTables T.toIsa tables) ++ exits.map T.frame.label) = true)
+    (fns_eq : mod.fns = chunksFnsTables chunks)
+    (supportsAll : ∀ f ∈ mod.fns, (f.earlyOpt).body.supportsSourceTables lt = true)
+    (maxBound_le : chunksMaxBoundTables chunks ≤ maxBound) :
+    LinkedCertTables T L lt hcl mod tables ext₀ exits nX maxBound :=
+  ⟨chunks, linkCheck, L.labelsUnique_layoutOf _ hnodup, fns_eq, supportsAll, maxBound_le⟩
+
+@[expose] noncomputable def compiled
+    (cert : LinkedCertTables T L lt hcl mod tables ext₀ exits nX maxBound) :
+    CompiledTables T lt ext₀ exits nX tables (chunksFnsTables cert.chunks)
+      (chunksHintsTables cert.chunks) (chunksMaxBoundTables cert.chunks) :=
+  linkCompiledListTablesOfUnique L ext₀ cert.chunks cert.linkCheck cert.labelsUnique_pf
+
+@[expose] noncomputable def host
+    (cert : LinkedCertTables T L lt hcl mod tables ext₀ exits nX maxBound) : T.mach.Host :=
+  cert.compiled.host
+
+@[expose] noncomputable def code
+    (cert : LinkedCertTables T L lt hcl mod tables ext₀ exits nX maxBound) : List T.Directive :=
+  cert.compiled.code
+
+@[expose] noncomputable def fnCode
+    (cert : LinkedCertTables T L lt hcl mod tables ext₀ exits nX maxBound) : List T.Directive :=
+  chunksCodeTables cert.chunks
+
+@[expose] def tablesList
+    (_cert : LinkedCertTables T L lt hcl mod tables ext₀ exits nX maxBound) : List CallTable :=
+  tables
+
+@[expose] noncomputable def bounds
+    (cert : LinkedCertTables T L lt hcl mod tables ext₀ exits nX maxBound) : List (Sym × Nat) :=
+  cert.compiled.bounds
+
+@[expose] noncomputable def bound
+    (cert : LinkedCertTables T L lt hcl mod tables ext₀ exits nX maxBound) (nm : Sym) : Nat :=
+  cert.compiled.bound nm
+
+theorem bounds_names (cert : LinkedCertTables T L lt hcl mod tables ext₀ exits nX maxBound) :
+    cert.bounds.map Prod.fst = mod.fns.map Fn.name := by
+  have hb := compileModuleTables_bounds_names cert.compiled.compileModuleTables_eq
+  rw [show cert.bounds = cert.compiled.bounds from rfl, hb,
+    congrArg (List.map Fn.name) cert.fns_eq.symm]
+
+theorem bounds_nodup (cert : LinkedCertTables T L lt hcl mod tables ext₀ exits nX maxBound)
+    (hnd : (mod.fns.map Fn.name).Nodup) : (cert.bounds.map Prod.fst).Nodup := by
+  rw [cert.bounds_names]; exact hnd
+
+theorem bounds_length (cert : LinkedCertTables T L lt hcl mod tables ext₀ exits nX maxBound) :
+    cert.bounds.length = mod.fns.length := by
+  have h := congrArg List.length cert.bounds_names
+  rwa [List.length_map, List.length_map] at h
+
+theorem bounds_getElem_fst (cert : LinkedCertTables T L lt hcl mod tables ext₀ exits nX maxBound)
+    {i : Nat} (hi : i < mod.fns.length) :
+    (cert.bounds[i]'(by rw [cert.bounds_length]; exact hi)).1 = mod.fns[i].name := by
+  have hi_b : i < cert.bounds.length := by rw [cert.bounds_length]; exact hi
+  have h := congrArg (fun (l : List Sym) => l[i]?) cert.bounds_names
+  rw [List.getElem?_eq_getElem (by rw [List.length_map]; exact hi_b),
+      List.getElem?_eq_getElem (by rw [List.length_map]; exact hi),
+      List.getElem_map, List.getElem_map] at h
+  exact Option.some.inj h
+
+theorem bound_at_idx (cert : LinkedCertTables T L lt hcl mod tables ext₀ exits nX maxBound)
+    (hnd : (cert.bounds.map Prod.fst).Nodup) {i : Nat} (hi : i < cert.bounds.length) :
+    cert.bound cert.bounds[i].1 = cert.bounds[i].2 := by
+  have h := lookupFnBound_getElem_nodup (bs := cert.bounds) hnd hi
+  dsimp only [bound, CompiledTables.bound]
+  rw [show cert.compiled.bounds = cert.bounds from rfl, h]; rfl
+
+theorem bound_at_fn_idx (cert : LinkedCertTables T L lt hcl mod tables ext₀ exits nX maxBound)
+    (hnd : (mod.fns.map Fn.name).Nodup) {i : Nat} (hi : i < mod.fns.length) :
+    cert.bound mod.fns[i].name = (cert.bounds[i]'(by rw [cert.bounds_length]; exact hi)).2 := by
+  have hi_b : i < cert.bounds.length := by rw [cert.bounds_length]; exact hi
+  have h_idx := cert.bound_at_idx (cert.bounds_nodup hnd) hi_b
+  rwa [cert.bounds_getElem_fst hi] at h_idx
+
+@[expose] def numChunks
+    (cert : LinkedCertTables T L lt hcl mod tables ext₀ exits nX maxBound) : Nat :=
+  cert.chunks.length
+
+/-- Zero-recompilation weakening of `tables ⊆ tables'` on `LinkedCertTables`. -/
+@[expose] noncomputable def weakenTables {tables' : List CallTable}
+    (cert : LinkedCertTables T L lt hcl mod tables ext₀ exits nX maxBound)
+    (hsub : ∀ t ∈ tables, t ∈ tables')
+    (hchk : checkLinkListTables L tables' ext₀ (weakenChunksTables hsub cert.chunks) = true)
+    (hu : T.LabelsUnique (L.layoutOf
+      ((chunksCodeTables (weakenChunksTables hsub cert.chunks) ++ emitTables T.toIsa tables') ++
+        exits.map T.frame.label)
+      (checkLinkListTables_parts hchk).2.2.2.2.2)) :
+    LinkedCertTables T L lt hcl mod tables' ext₀ exits nX maxBound where
+  chunks := weakenChunksTables hsub cert.chunks
+  linkCheck := hchk
+  labelsUnique_pf := hu
+  fns_eq := by rw [chunksFnsTables_weakenChunksTables]; exact cert.fns_eq
+  supportsAll := cert.supportsAll
+  maxBound_le := by rw [chunksMaxBoundTables_weakenChunksTables]; exact cert.maxBound_le
+
+/-- Compositionally link two pre-verified `LinkedCertTables` over shared `tables` with single
+whole-module `.text` trampoline emission. -/
+@[expose] noncomputable def append {mod₁ mod₂ mod : Module} {ext₂ : List (SigEntry × Nat)}
+    {maxB₁ maxB₂ : Nat}
+    (c₁ : LinkedCertTables T L lt hcl mod₁ tables ext₀ exits nX maxB₁)
+    (c₂ : LinkedCertTables T L lt hcl mod₂ tables ext₂ exits nX maxB₂)
+    (hmod : mod.fns = mod₁.fns ++ mod₂.fns)
+    (hchk : checkLinkListTables L tables ext₀ (c₁.chunks ++ c₂.chunks) = true)
+    (hu : T.LabelsUnique (L.layoutOf
+      ((chunksCodeTables (c₁.chunks ++ c₂.chunks) ++ emitTables T.toIsa tables) ++
+        exits.map T.frame.label)
+      (checkLinkListTables_parts hchk).2.2.2.2.2)) :
+    LinkedCertTables T L lt hcl mod tables ext₀ exits nX (Nat.max maxB₁ maxB₂) where
+  chunks := c₁.chunks ++ c₂.chunks
+  linkCheck := hchk
+  labelsUnique_pf := hu
+  fns_eq := linkedCertTables_fns_eq_append hmod c₁.fns_eq c₂.fns_eq
+  supportsAll := supportsTablesAll_of_eq hmod
+    (supportsTablesAll_append_pred c₁.supportsAll c₂.supportsAll)
+  maxBound_le := chunksMaxBoundTables_append_le c₁.maxBound_le c₂.maxBound_le
+
+@[expose] noncomputable def appendOfClean {mod₁ mod₂ mod : Module} {ext₂ : List (SigEntry × Nat)}
+    {maxB₁ maxB₂ : Nat} (htcl : EmitTableClean T.toIsa)
+    (c₁ : LinkedCertTables T L lt hcl mod₁ tables ext₀ exits nX maxB₁)
+    (c₂ : LinkedCertTables T L lt hcl mod₂ tables ext₂ exits nX maxB₂)
+    (hmod : mod.fns = mod₁.fns ++ mod₂.fns)
+    (hchk : checkLinkListTables L tables ext₀ (c₁.chunks ++ c₂.chunks) = true) :
+    LinkedCertTables T L lt hcl mod tables ext₀ exits nX (Nat.max maxB₁ maxB₂) :=
+  c₁.append c₂ hmod hchk
+    (linkCompiledListTables_labelsUnique L hcl htcl ext₀ (c₁.chunks ++ c₂.chunks) hchk)
+
+@[expose] noncomputable def appendOfNodup {mod₁ mod₂ mod : Module} {ext₂ : List (SigEntry × Nat)}
+    {maxB₁ maxB₂ : Nat}
+    (c₁ : LinkedCertTables T L lt hcl mod₁ tables ext₀ exits nX maxB₁)
+    (c₂ : LinkedCertTables T L lt hcl mod₂ tables ext₂ exits nX maxB₂)
+    (hmod : mod.fns = mod₁.fns ++ mod₂.fns)
+    (hchk : checkLinkListTables L tables ext₀ (c₁.chunks ++ c₂.chunks) = true)
+    (hnodup : L.labelsNodup
+      ((chunksCodeTables (c₁.chunks ++ c₂.chunks) ++ emitTables T.toIsa tables) ++
+        exits.map T.frame.label) = true) :
+    LinkedCertTables T L lt hcl mod tables ext₀ exits nX (Nat.max maxB₁ maxB₂) :=
+  c₁.append c₂ hmod hchk (L.labelsUnique_layoutOf _ hnodup)
+
+end LinkedCertTables
+
 end LeanQbe.T

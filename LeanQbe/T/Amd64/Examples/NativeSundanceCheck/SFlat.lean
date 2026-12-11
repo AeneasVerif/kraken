@@ -126,10 +126,11 @@ run_cmd do
     let allFnE := catExpr 1 fnTy nilFnE fnParts
     let allSrcE := catExpr 1 fnTy nilFnE srcParts
     addCertDef fnsNm listFlatTy allFlatE false
-    let modVal := mkApp3 (Lean.mkConst ``LeanQbe.T.Module.mk)
+    let modVal := mkApp4 (Lean.mkConst ``LeanQbe.T.Module.mk)
       allFnE
       (mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.Extern))
       (mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.Sym))
+      (mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.RodataDef))
     addCertDef modNm modTy modVal false
     let mut catProof := mkApp2 (Lean.mkConst ``Eq.refl [2]) listFnTy nilFnE
     let mut accFlat := nilFnE

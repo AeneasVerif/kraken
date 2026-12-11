@@ -185,7 +185,7 @@ def fnNegBigDispX64 : Fn :=
 /-! ## Dual-Mode `(flat := false)` vs `(flat := true)` Parity -/
 
 def rematX64SrcMod : Module :=
-  ⟨[fnBcpRematX64, fnRematCmpAddX64, fnNegRedefBaseX64, fnNegBigDispX64], [], []⟩
+  ⟨[fnBcpRematX64, fnRematCmpAddX64, fnNegRedefBaseX64, fnNegBigDispX64], [], [], []⟩
 
 inline_mod! rematX64Mod rematX64SrcMod {} (compile := false)
 

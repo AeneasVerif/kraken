@@ -6,20 +6,29 @@ module
 
 public import BvDecideQbe
 public import BvDecideQbe.AriscaRunExecBridge
+public import BvDecideQbe.AriscaCheckInterp
+public import BvDecideQbe.CecFFI
 public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.Examples.Native.AriscaWasmShipped
+public import LeanQbe.T.Examples.Native.AriscaCheck
+public import BvDecideQbeHost
 public import Tier1.Host
-public import Tier1.Host.AriscaWasmX64
+public import Tier1.PostKit
 public import LeanQbeAttest
 public meta import Lean
 public meta import Std.Sync.Mutex
+public meta import BvDecideQbe.InterpFast
+public meta import BvDecideQbe.AriscaCheckInterp
 public meta import LeanQbeAttest
 public meta import LeanQbe.T.Native.ExecConfig
+public meta import LeanQbe.T.FastInterp.Realization
 public meta import LeanQbe.T.Examples.Native.AriscaWasmShipped
+public meta import LeanQbe.T.Examples.Native.AriscaCheck
+public meta import BvDecideQbeHost
 public meta import Tier1.Host
-public meta import Tier1.Host.AriscaWasmX64
+public meta import Tier1.PostKit
 public meta import BvDecideQbe.AriscaRunExecBridge
-public meta import BvDecideQbe.AriscaFFI
+public meta import BvDecideQbe.CecFFI
 public meta import BvDecideQbe.FFI
 public meta import BvDecideQbe.Encode
 public meta import BvDecideQbe.CecEncode
@@ -35,17 +44,17 @@ public meta import Lean.Elab.Tactic.Grind.Basic
 /-!
 # `runExec`-Backed ARiSCA Wasm Tactic & `bv_decide_qbe.arisca` Hook (`BvDecideQbe.AriscaRunExec`)
 
-Routes both `arisca_wasm_decide` and `bv_decide_qbe`'s ARiSCA miter dispatch through
-`LeanQbe.Attest.runExec` over the closed `425`-fn `shippedAriscaWasmUnit` (and pure-kernel
-`<= std3` verification under `.kernelOnly`), eliminating ad-hoc per-goal conclusion axioms
-(`0` axiom minting sites in this module):
-- `.auto`: uses the host `@[native_realization]` for `shippedAriscaWasmUnit` directly via
-  `LeanQbe.Attest.runExec` (`shippedAriscaRealX64 : Realization byteSem shippedAriscaWasmUnit`
-  on Linux x86-64, minting `<= std3` + `_native_obs` with zero `AriscaFFI`/hook TCB); on hosts
-  without a registered `@[native_realization]`, falls back cleanly to pure verified Lean
-  `interpFlatCallBA` over Tier-0/0b (`<= std3` + `_interp_obs`).
-- `.interpOnly`: executes strictly in pure verified Lean `interpFlatCallBA` over
-  `shippedAriscaWasmUnit` (`0` FFI, `0` `Code.load`, only `<= std3` + `_interp_obs`).
+Routes `arisca_wasm_decide`, `bv_decide_qbe`'s ARiSCA miter dispatch, and `T2a`
+`checkBvpAriscaCertWithStats` (`arisca_check_bytes`) exclusively through `LeanQbe.Attest.runExec`
+over `shippedAriscaWasmUnit` (`425` fns) and `ariscaUnit` (`45` fns), plus pure-kernel `<= std3`
+verification under `.kernelOnly` (`0` axiom minting sites in this module):
+- `.auto`: uses the host `@[native_realization]` directly via `LeanQbe.Attest.runExec`
+  (`shippedAriscaRealX64` on Linux x86-64; `ariscaReal` on Linux x86-64 / AArch64; `cecRealX64` /
+  `cecRealArm64` via `BvDecideQbe.CecFFI`, minting `<= std3` + `_native_obs`); on hosts without a
+  registered `@[native_realization]`, falls back cleanly to pure verified Lean `interpFlatCallBA`
+  over Tier-0/0b (`<= std3` + `_interp_obs`).
+- `.interpOnly`: executes strictly in pure verified Lean `interpFlatCallBA` (`0` FFI, `0`
+  `Code.load`, only `<= std3` + `_interp_obs`).
 - `.kernelOnly`: pure kernel `<= std3` (`0` custom axioms) via `Cec.unsat_of_verifyBvpFraig`
   (strictly fail-closed: never mints any observation or conclusion axiom).
 - `.nativeOnly`: fail-closed `LeanQbe.Attest.runExec` `.nativeOnly` (`0` axioms on rejection).
@@ -93,15 +102,48 @@ open Lean.Elab.Tactic.BVDecide
 open Lean.Meta.Tactic.BVDecide
 open Std.Tactic.BVDecide
 open LeanQbe.T.Native
+open LeanQbe.T.Exec
+open LeanQbe.T.FastInterp
 open LeanQbe.T.Examples.Native.AriscaWasm
 open LeanQbe.T.Examples.Native.AriscaWasmShipped
+open LeanQbe.T.Examples.Native.AriscaCheck
 open BvDecideQbe
 open BvDecideQbe.AriscaRunExecBridge
 
+@[inline] private def withUnlimitedHeartbeats {α : Type} (act : MetaM α) : MetaM α :=
+  withTheReader Core.Context (fun ctx => { ctx with maxHeartbeats := 0 }) act
+
+@[inline] private def readU32LE (ba : ByteArray) (off : Nat) : UInt32 :=
+  if off + 4 ≤ ba.size then
+    let b0 := (ba.get! off).toUInt32
+    let b1 := (ba.get! (off + 1)).toUInt32
+    let b2 := (ba.get! (off + 2)).toUInt32
+    let b3 := (ba.get! (off + 3)).toUInt32
+    b0 ||| (b1 <<< 8) ||| (b2 <<< 16) ||| (b3 <<< 24)
+  else
+    0
+
+private def pushU64LE (ba : ByteArray) (v : UInt64) : ByteArray :=
+  (((((((ba.push v.toUInt8)
+    |>.push (v >>> 8).toUInt8)
+    |>.push (v >>> 16).toUInt8)
+    |>.push (v >>> 24).toUInt8)
+    |>.push (v >>> 32).toUInt8)
+    |>.push (v >>> 40).toUInt8)
+    |>.push (v >>> 48).toUInt8)
+    |>.push (v >>> 56).toUInt8
+
+private def padTo8 (ba : ByteArray) : ByteArray := Id.run do
+  let rem := ba.size % 8
+  if rem == 0 then return ba
+  let mut out := ba
+  for _ in [:8 - rem] do
+    out := out.push 0
+  return out
+
 private initialize gShippedAriscaFm : Std.Mutex (Option FlatModule) ← Std.Mutex.new none
 
-/-- Lazily flatten and cache `shippedAriscaWasmUnit.mod` (`425` fns) once per Lean process
-(guarded by `Std.Mutex` against parallel elaboration threads). -/
+/-- Lazily decode and cache `shippedAriscaWasmUnit.mod` (`425` fns) once per Lean process. -/
 def getShippedAriscaFm : IO FlatModule :=
   gShippedAriscaFm.atomically do
     match ← get with
@@ -110,6 +152,55 @@ def getShippedAriscaFm : IO FlatModule :=
       let fm := FlatModule.ofModule shippedAriscaWasmUnit.mod
       set (some fm)
       return fm
+
+private def ariscaWasmFiGuard : FiProcGuard shippedAriscaWasmUnit where
+  fn := "bv_solve_bytes_arisca_native"
+  check abi inputs :=
+    if hsz : abi.scratch.size = 2 then
+      let wm := abi.scratch[0]'(by omega)
+      let wk := abi.scratch[1]'(by omega)
+      let P := shippedAriscaProc wm wk
+      if habi : abi = P.abi then
+        if hba : nativeArenaDomBA P.abi inputs maxNativeArenaBytes = true then
+          have hdom : P.dom (baInputs inputs) = true := nativeArenaDom_of_ba hba
+          some ⟨habi ▸ QbeCallSpec.monoDom (fun _ hd => by
+            have heq := of_decide_eq_true hd; subst heq; exact hdom)
+            (P.spec.mono (fun _ _ _ _ => trivial))⟩
+        else none
+      else none
+    else none
+
+private def ariscaWasmPadFiGuard : FiProcGuard shippedAriscaWasmUnit where
+  fn := "bv_solve_bytes_arisca_native"
+  check abi inputs :=
+    if hsz : abi.scratch.size = 2 then
+      let wm := abi.scratch[0]'(by omega)
+      let wk := abi.scratch[1]'(by omega)
+      if habi : abi = ariscaWasmPadAbi wm wk then
+        if hba : nativeArenaDomBA (ariscaWasmPadAbi wm wk) inputs maxNativeArenaBytes = true then
+          have hdom : ariscaWasmPadDom wm wk (baInputs inputs) = true := nativeArenaDom_of_ba hba
+          some ⟨habi ▸ QbeCallSpec.monoDom (fun _ hd => by
+            have heq := of_decide_eq_true hd; subst heq; exact hdom)
+            (shippedAriscaWasmPad_callSpec wm wk)⟩
+        else none
+      else none
+    else none
+
+private initialize gShippedAriscaFi : Std.Mutex (Option CompiledProgram) ← Std.Mutex.new none
+
+/-- Lazily compile and cache `Pack64VM` `CompiledProgram` for `shippedAriscaWasmUnit`. -/
+private def getShippedAriscaFi : IO CompiledProgram :=
+  gShippedAriscaFi.atomically do
+    match ← get with
+    | some cp => return cp
+    | none =>
+      match ← loadFastInterpProgram shippedAriscaWasmUnit shippedAriscaWasmUnit_externs
+          {} #[ariscaWasmFiGuard, ariscaWasmPadFiGuard] 500_000_000 with
+      | .ok cp =>
+        set (some cp)
+        return cp
+      | .error e =>
+        throw (IO.userError s!"AriscaRunExec: FastInterp compile failed: {repr e}")
 
 private def findAttestObsAxiom (hPost : Expr) : Name :=
   (hPost.getUsedConstants.find? fun c =>
@@ -139,7 +230,7 @@ private def buildPackedAriscaUnsatProof (words : Array Nat) (hPost : Expr)
 private def runExecAttested (wmemCap workCap : Nat) (progBA : ByteArray)
     (policy : ExecPolicy) : MetaM (ExecResult × Expr) :=
   let procE := mkApp2 (mkConst ``shippedAriscaProc) (mkNatLit wmemCap) (mkNatLit workCap)
-  LeanQbe.Attest.runExec procE #[progBA] { policy := some policy }
+  withUnlimitedHeartbeats <| LeanQbe.Attest.runExec procE #[progBA] { policy := some policy }
 
 private def mkRunExecWitness (words : Array Nat) (wmemCap workCap : Nat) (progBA : ByteArray)
     (policy : ExecPolicy) : UnsatWitness :=
@@ -171,50 +262,228 @@ private def tryPureInterpTiers (progBA : ByteArray) (tiers : List (Nat × Nat)) 
 def hostHasNativeAriscaRealization : MetaM Bool :=
   Tier1.Host.hostHasNativeRealization ``shippedAriscaWasmUnit
 
-/-- Probe `shippedAriscaProc` across native `(wmemCap, workCap)` tiers via `probeExec` (`0` axioms)
-and attest only accepted `rc == 20` runs via `LeanQbe.Attest.runExec`. -/
-private def runNativeAriscaTiers (pol : ExecPolicy) (words : Array Nat) (progBA : ByteArray)
-    (maxWorkBytes : UInt64) : MetaM (Option (UnsatWitness × ExecMechanism × Nat × Nat)) := do
+/-- Candidate native `(wmemCap, workCap)` tiers for `shippedAriscaProc` capped by `maxWorkBytes`. -/
+def candidateNativeAriscaTiers (maxWorkBytes : UInt64) : Array (Nat × Nat) := Id.run do
   let cap := maxWorkBytes.toNat
   let mut tiers : Array (Nat × Nat) := #[]
   if cap >= tier0WorkCap then
     tiers := tiers.push (tier0WmemCap, tier0WorkCap)
   if cap >= tier0bWorkCap then
     tiers := tiers.push (tier0bWmemCap, tier0bWorkCap)
-  for t in AriscaFFI.cappedAriscaTiers maxWorkBytes do
-    let wk := min AriscaFFI.maxWasmMemCap.toNat (t.workBytes.toNat + 64)
+  for t in cappedAriscaTiers maxWorkBytes do
+    let wk := min maxWasmMemCap.toNat t.workBytes.toNat
     tiers := tiers.push (t.memCapBytes.toNat, wk)
   if tiers.isEmpty then
     tiers := #[(tier1WmemCap, tier1WorkCap)]
+  return tiers
+
+/-- Candidate `Pack64VM` `(wmemCap, workCap, fuel)` tiers for fast in-process probing and
+untrusted `ART v1.5` certificate extraction capped by `maxWorkBytes`. -/
+private def candidateFiAriscaTiers (maxWorkBytes : UInt64) : Array (Nat × Nat × UInt64) := Id.run do
+  let cap := maxWorkBytes.toNat
+  let mut tiers : Array (Nat × Nat × UInt64) := #[]
+  let fastWm := 8 * 1024 * 1024
+  let fastWk := 4 * 1024 * 1024
+  if cap >= fastWm then
+    tiers := tiers.push (fastWm, fastWk, 500_000_000)
+  for t in cappedAriscaTiers maxWorkBytes do
+    let wk := min maxWasmMemCap.toNat t.workBytes.toNat
+    let wm := t.memCapBytes.toNat
+    if tiers.all (fun (wm0, wk0, _) => wm0 != wm || wk0 != wk) then
+      tiers := tiers.push (wm, wk, t.fuel)
+  if tiers.isEmpty && cap >= tier0bWmemCap then
+    tiers := #[(tier0bWmemCap, tier0bWorkCap, 500_000_000)]
+  return tiers
+
+/-- Probe `shippedAriscaProc` on `progBA` via `probeExec` (or `Pack64VM` / `.interp` fallback)
+without minting any axioms. Returns `(accepted, workBytesUsed, attempts)`. -/
+def probeAriscaBytesWithStats (progBA : ByteArray)
+    (maxWorkBytes : UInt64 := BvDecideQbe.defaultMaxWorkBytes)
+    (policyOverride? : Option ExecPolicy := none) : MetaM (Bool × Nat × Nat) := do
+  let (pol, fuel) ← resolvePolicyFuel { policy := policyOverride? }
+  let hasNat ← hostHasNativeAriscaRealization
+  if pol == .nativeOnly || (pol == .auto && hasNat) then
+    let tiers := candidateNativeAriscaTiers maxWorkBytes
+    let mut attempts : Nat := 0
+    let mut lastWork : Nat := 0
+    for (wm, wk) in tiers do
+      attempts := attempts + 1
+      lastWork := wk
+      let procE := mkApp2 (mkConst ``shippedAriscaProc) (mkNatLit wm) (mkNatLit wk)
+      let res ← withUnlimitedHeartbeats <|
+        LeanQbe.Attest.probeExec procE #[progBA] #[] { policy := some pol }
+      if res.rc == 20 then
+        return (true, wk, attempts)
+    return (false, lastWork, attempts)
+  else if pol == .auto then
+    let cp ← (getShippedAriscaFi : IO _)
+    let pad0 := ByteArray.mk #[0, 0, 0, 0, 0, 0, 0, 0]
+    let tiers := candidateFiAriscaTiers maxWorkBytes
+    let mut attempts : Nat := 0
+    let mut lastWork : Nat := 0
+    for (wm, wk, _) in tiers do
+      attempts := attempts + 1
+      lastWork := wk
+      match ← (cp.runRaw "bv_solve_bytes_arisca_native"
+          (ariscaWasmPadAbi wm wk) #[pad0, progBA] none : IO _) with
+      | .ok out =>
+        if out.rc == 20 then
+          return (true, wk, attempts)
+      | .error _ => pure ()
+    return (false, lastWork, attempts)
+  else if pol == .interpOnly then
+    let cap := maxWorkBytes.toNat
+    let mut tiers : List (Nat × Nat) := []
+    if cap >= tier0bWorkCap then
+      tiers := tiers ++ [(tier0bWmemCap, tier0bWorkCap)]
+    if cap >= tier0WorkCap then
+      tiers := tiers ++ [(tier0WmemCap, tier0WorkCap)]
+    match ← (tryPureInterpTiers progBA tiers fuel : IO _) with
+    | some (_, wk, attempts) => return (true, wk, attempts)
+    | none => return (false, 0, tiers.length)
+  else
+    return (false, 0, 0)
+
+/-- Probe `shippedAriscaProc` across native `(wmemCap, workCap)` tiers via `probeExec` (`0` axioms)
+and attest only accepted `rc == 20` runs via `LeanQbe.Attest.runExec`. -/
+private def runNativeAriscaTiers (pol : ExecPolicy) (words : Array Nat) (progBA : ByteArray)
+    (maxWorkBytes : UInt64) : MetaM (Option (UnsatWitness × ExecMechanism × Nat × Nat)) := do
+  let tiers := candidateNativeAriscaTiers maxWorkBytes
   let mut attempts : Nat := 0
   for (wm, wk) in tiers do
     attempts := attempts + 1
     let procE := mkApp2 (mkConst ``shippedAriscaProc) (mkNatLit wm) (mkNatLit wk)
-    let res ← LeanQbe.Attest.probeExec procE #[progBA] #[] { policy := some pol }
+    let res ← withUnlimitedHeartbeats <|
+      LeanQbe.Attest.probeExec procE #[progBA] #[] { policy := some pol }
     if res.rc == 20 then
       return some (mkRunExecWitness words wm wk progBA pol, res.mechanism, wk, attempts)
   return none
 
-/-- Probe pure verified Lean `interpFlatCallBA` over Tier-0/0b and attest through `runExec`. -/
+/-- Probe pure verified Lean `interpFlatCallBA` over Tier-0b/0 and attest through `runExec`. -/
 private def runPureInterpAriscaTiers (pol : ExecPolicy) (words : Array Nat) (progBA : ByteArray)
     (maxWorkBytes : UInt64) (fuel : Nat) :
     MetaM (Option (UnsatWitness × ExecMechanism × Nat × Nat)) := do
   let cap := maxWorkBytes.toNat
   let mut tiers : List (Nat × Nat) := []
-  if cap >= tier0WorkCap then
-    tiers := tiers ++ [(tier0WmemCap, tier0WorkCap)]
   if cap >= tier0bWorkCap then
     tiers := tiers ++ [(tier0bWmemCap, tier0bWorkCap)]
+  if cap >= tier0WorkCap then
+    tiers := tiers ++ [(tier0WmemCap, tier0WorkCap)]
   match ← (tryPureInterpTiers progBA tiers fuel : IO _) with
   | some (wm, wk, attempts) =>
     return some (mkRunExecWitness words wm wk progBA pol, .interp, wk, attempts)
   | none => return none
 
+private initialize gFiArtCache :
+    Std.Mutex (Array (ByteArray × ByteArray × Nat)) ← Std.Mutex.new #[]
+
+/-- Generate an untrusted `ART v1.5` certificate for `aigBA = encodeBvpWordsToAigerMiter words`
+using `arisca_full_solve_and_check_bytes` in `Pack64VM`. Returns `some (artBA, wk, attempts)`. -/
+private def extractFiArtCertForAiger (aigBA : ByteArray) (maxWorkBytes : UInt64) :
+    IO (Option (ByteArray × Nat × Nat)) := do
+  let cached? ← gFiArtCache.atomically do
+    return (← get).find? fun (k, _, wk) => k == aigBA && wk ≤ maxWorkBytes.toNat
+  if let some (_, artBA, wk) := cached? then
+    return some (artBA, wk, 1)
+  let cp ← getShippedAriscaFi
+  let pad0 := ByteArray.mk #[0, 0, 0, 0, 0, 0, 0, 0]
+  let aigPad := padTo8 aigBA
+  let bdescOff := 8 + aigPad.size
+  let vmCtxOff := bdescOff + 24
+  let wmemOff := vmCtxOff + 24
+  let bdescBA := pushU64LE (pushU64LE (pushU64LE ByteArray.empty 8) aigBA.size.toUInt64) 2
+  let tiers := candidateFiAriscaTiers maxWorkBytes
+  let mut attempts : Nat := 0
+  for (wm, wk, tfuel) in tiers do
+    if wm > 0x110000 + 128 then
+      attempts := attempts + 1
+      let vmCtxBA := pushU64LE (pushU64LE (pushU64LE ByteArray.empty wmemOff.toUInt64)
+        wm.toUInt64) wm.toUInt64
+      let abi := NativeAbi.ofArgs
+        #[.ptr 2, .ptr 3, .imm tfuel, .scratchPtr 1, .scratchLen 1] #[wm, wk]
+      let probeLen := min (wm - 0x110000) (32 * 1024 * 1024)
+      match ← cp.runRaw "arisca_full_solve_and_check_bytes" abi
+          #[pad0, aigPad, bdescBA, vmCtxBA] (some #[(0, 0x110000, probeLen)]) with
+      | .ok out =>
+        if out.rc == 20 && out.outputs.size == 1 then
+          let slice := out.outputs[0]!
+          if readU32LE slice 0 == 0x30474941 then
+            let nI := (readU32LE slice 8).toNat
+            let nA := (readU32LE slice 12).toNat
+            let nO := (readU32LE slice 16).toNat
+            let artOff := (((32 + 8 * (nI + nA + 1) + 4 * nO) + 7) / 8) * 8
+            if artOff + 40 ≤ slice.size && readU32LE slice artOff == 0x31545241 then
+              let nw := (readU32LE slice (artOff + 36)).toNat
+              let artLen := 4 * nw
+              if artLen >= 40 && artOff + artLen ≤ slice.size then
+                let artBA := slice.extract artOff (artOff + artLen)
+                gFiArtCache.atomically <| modify (·.push (aigBA, artBA, wk))
+                return some (artBA, wk, attempts)
+      | .error _ => pure ()
+  return none
+
+/-- Certify `(words, aigBA, art)` via `LeanQbe.Attest.runExec` over `ariscaProc` (`45`-fn
+`ariscaUnit`, zero Wasm execution in the verifier), returning `(witness, mechanism, workLen)` on
+acceptance (`rc == 20`, `SPEC_MITER = 2`) and `0` axioms on rejection. -/
+def checkAigerAriscaCertCore (words : Array Nat) (aigBA art : ByteArray)
+    (workBytes : UInt64 := 4 * 1024 * 1024) (cfg : ExecConfig := {}) :
+    MetaM (Option (UnsatWitness × ExecMechanism × Nat)) := do
+  if art.size < 12 || readU32LE art 8 != 2 then
+    return none
+  let (pol, _) ← resolvePolicyFuel cfg
+  let hasNat ← Tier1.Host.hostHasNativeRealization ``ariscaUnit
+  let useInterp := pol == .interpOnly || (pol == .auto && !hasNat)
+  let maxCap := max BvDecideQbe.AriscaRunExecBridge.minWorkBytes workBytes.toNat
+  let initLen :=
+    if useInterp then
+      min maxCap (max (256 * 1024) (64 * (aigBA.size + art.size)))
+    else
+      maxCap
+  let mut curLen := initLen
+  let mut acceptedMech? : Option ExecMechanism := none
+  for _ in [:5] do
+    let procE := mkApp (mkConst ``ariscaProc) (mkNatLit curLen)
+    let probeRes ← withUnlimitedHeartbeats <|
+      LeanQbe.Attest.probeExec procE #[aigBA, art] #[] cfg
+    if probeRes.rc == 20 then
+      acceptedMech? := some probeRes.mechanism
+      break
+    if curLen >= maxCap then
+      break
+    curLen := min maxCap (curLen * 2)
+  let some mech := acceptedMech? | return none
+  let workLen := curLen
+  let procE := mkApp (mkConst ``ariscaProc) (mkNatLit workLen)
+  let wit := mkAttestedWitness words fun reflectedExpr _ => do
+    let (res, hPost) ← withUnlimitedHeartbeats <|
+      LeanQbe.Attest.runExec procE #[aigBA, art] cfg
+    unless res.rc == 20 do
+      throwError "arisca_check: runExec returned rc={res.rc} (expected 20)"
+    let parts ← Tier1.PostKit.destructNativePost hPost 2
+    let (sbAig, sbArt, outsE) := (parts.inSbs[0]!, parts.inSbs[1]!, parts.outsE)
+    let wcE := mkRawNatLit words.size
+    let pkE := mkRawNatLit (packU32WordsArray words)
+    let bvLogTy := mkConst ``BVLogicalExpr []
+    let optBvLogTy := mkApp (mkConst ``Option [0]) bvLogTy
+    let someExpr := mkApp2 (mkConst ``Option.some [0]) bvLogTy reflectedExpr
+    let hparse := mkApp2 (mkConst ``Eq.refl [1]) optBvLogTy someExpr
+    let sbTy := mkConst ``SizedBytes []
+    let optSbTy := mkApp (mkConst ``Option [0]) sbTy
+    let someSbAig := mkApp2 (mkConst ``Option.some [0]) sbTy sbAig
+    let haig := mkApp2 (mkConst ``Eq.refl [1]) optSbTy someSbAig
+    let hlen := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool []) (mkConst ``Bool.true [])
+    let hspec := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Nat []) (mkRawNatLit 2)
+    let prf := mkAppN (mkConst ``unsat_of_arisca_check_packed [])
+      #[wcE, pkE, reflectedExpr, sbAig, sbArt, outsE, hPost, hparse, haig, hlen, hspec]
+    return (findAttestObsAxiom hPost, prf)
+  return some (wit, mech, workLen)
+
 /-- Solve a packed `BVP1` miter word array via `LeanQbe.Attest.runExec` over
-`shippedAriscaWasmUnit` (or pure-kernel `<= std3` under `.kernelOnly`). Returns
+`shippedAriscaWasmUnit` / `ariscaUnit` (or pure-kernel `<= std3` under `.kernelOnly`). Returns
 `some (witness, mechanism, workBytesUsed, attempts)` iff accepted; never mints any axiom
 on rejection or during probing. -/
-def trySolveAriscaRunExec (words : Array Nat) (maxWorkBytes : UInt64 := defaultMaxWorkBytes)
+def trySolveAriscaRunExec (words : Array Nat)
+    (maxWorkBytes : UInt64 := BvDecideQbe.defaultMaxWorkBytes)
     (policyOverride? : Option ExecPolicy := none) :
     MetaM (Option (UnsatWitness × ExecMechanism × Nat × Nat)) := do
   let some progBA := packWordsArrayU32LE words | return none
@@ -234,11 +503,15 @@ def trySolveAriscaRunExec (words : Array Nat) (maxWorkBytes : UInt64 := defaultM
   | .interpOnly =>
     runPureInterpAriscaTiers .interpOnly words progBA maxWorkBytes fuel
   | .auto =>
-    -- Prefer a registered host `@[native_realization]` (e.g. `shippedAriscaRealX64` on x86-64);
-    -- on hosts without one, fall back to pure verified `interpFlatCallBA` over Tier-0/0b.
     if ← hostHasNativeAriscaRealization then
       runNativeAriscaTiers .auto words progBA maxWorkBytes
     else
+      if let some aigBA := encodeBvpWordsToAigerMiter words then
+        if let some (artBA, wk, attempts) ←
+            (extractFiArtCertForAiger aigBA maxWorkBytes : IO _) then
+          if let some (wit, mech, _) ←
+              checkAigerAriscaCertCore words aigBA artBA wk.toUInt64 { policy := some .auto } then
+            return some (wit, mech, wk, attempts)
       runPureInterpAriscaTiers .auto words progBA maxWorkBytes fuel
 
 /-- `Prover.AriscaRunExecHook` implementation routing `bv_decide_qbe (arisca := true)` /
@@ -249,15 +522,17 @@ def ariscaRunExecProverHook : AriscaRunExecHook := fun words maxWorkBytes => do
   | some (witness, _, workUsed, attempts) => return some (witness, workUsed, attempts)
   | none => return none
 
-/-! ## `bv_decide_qbe` Tactic Wrappers Activating `runExec` ARiSCA Dispatch -/
+/-! ## `bv_decide_qbe` Tactic Wrappers Activating Both CEC & ARiSCA `runExec` Dispatch -/
 
 @[tactic bvDecideQbeStx]
 def evalBvDecideQbeRunExec : Tactic := fun stx =>
-  withAriscaRunExecHook ariscaRunExecProverHook (evalBvDecideQbe stx)
+  withCecRunExecHook cecRunExecProverHook <|
+    withAriscaRunExecHook ariscaRunExecProverHook (evalBvDecideQbe stx)
 
 @[grind_tactic bvDecideQbeGrindStx]
 def evalBvDecideQbeGrindRunExec : Grind.GrindTactic := fun stx =>
-  withAriscaRunExecHook ariscaRunExecProverHook (evalBvDecideQbeGrind stx)
+  withCecRunExecHook cecRunExecProverHook <|
+    withAriscaRunExecHook ariscaRunExecProverHook (evalBvDecideQbeGrind stx)
 
 /-! ## `arisca_wasm_decide` Tactic Elaborator (`runExec` / `LeanQbeAttest`) -/
 
@@ -352,5 +627,47 @@ def evalAriscaWasmDecide : Tactic := fun
   | _ => throwUnsupportedSyntax
 
 end BvDecideQbe.AriscaRunExec
+
+namespace BvDecideQbe
+
+open Lean
+open Lean.Meta
+open LeanQbe.T.Native
+open BvDecideQbe.AriscaRunExecBridge
+open BvDecideQbe.AriscaRunExec
+
+/-- Shared `T2a` `arisca_check_bytes` certification entrypoint routed through
+`LeanQbe.Attest.runExec` over `ariscaProc` (`45`-fn `ariscaUnit`, zero Wasm execution, zero
+per-goal conclusion axioms). Encodes `words` into canonical binary AIGER via
+`encodeBvpWordsToAigerMiter`, probes `(aigBA, art)` via `probeExec` (`0` axioms on rejection),
+and on acceptance (`20` with `SPEC_MITER = 2`) returns an `UnsatWitness` closing via
+`unsat_of_arisca_check_packed` (`<= std3 + LeanQbeAttest`). -/
+def checkBvpAriscaCertWithStats (words : Array Nat) (art : ByteArray)
+    (workBytes : UInt64 := 4 * 1024 * 1024) (cfg : ExecConfig := {}) :
+    MetaM (Option (UnsatWitness × Nat × Nat)) := do
+  let some aigBA := encodeBvpWordsToAigerMiter words
+    | return none
+  match ← checkAigerAriscaCertCore words aigBA art workBytes cfg with
+  | some (wit, _, workLen) => return some (wit, workLen, 1)
+  | none => return none
+
+/-- Certify a `BVP1` miter `Array Nat` word stream via `LeanQbe.Attest.runExec` over
+`shippedAriscaWasmUnit` (`0` `_leanqbe.bv_solve.ax`). -/
+def solveBVProgArrayAriscaWithStats (words : Array Nat)
+    (maxWorkBytes : UInt64 := defaultMaxWorkBytes)
+    (policyOverride? : Option ExecPolicy := none) :
+    MetaM (Option (UnsatWitness × Nat × Nat)) := do
+  match ← trySolveAriscaRunExec words maxWorkBytes policyOverride? with
+  | some (wit, _, workUsed, attempts) => return some (wit, workUsed, attempts)
+  | none => return none
+
+/-- Certify a `BVP1` miter `List Nat` word stream via `LeanQbe.Attest.runExec` over
+`shippedAriscaWasmUnit` (`0` `_leanqbe.bv_solve.ax`). -/
+def solveBVProgArisca (words : List Nat)
+    (maxWorkBytes : UInt64 := defaultMaxWorkBytes)
+    (policyOverride? : Option ExecPolicy := none) : MetaM (Option UnsatWitness) := do
+  return (·.1) <$> (← solveBVProgArrayAriscaWithStats words.toArray maxWorkBytes policyOverride?)
+
+end BvDecideQbe
 
 end

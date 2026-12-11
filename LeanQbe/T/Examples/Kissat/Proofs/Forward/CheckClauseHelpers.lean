@@ -373,7 +373,7 @@ public theorem cc_mark_garb_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
   subst hhdr
   have hmg := arenaClausesInv_markGarb hal' hw.arena href
   have hfr' : ForwardDenseFrame h0 h' := hfr.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩,
-    rfl, rfl, rfl, hfr.cur_level_zero⟩
+    rfl, rfl, rfl, rfl, hfr.cur_level_zero⟩
   have hb' : DenseHdrBounds h' := { hb with max_vars_lt := hb.max_vars_lt }
   have hlen' : ArrLensOk h' checkClauseArrs vs' := fun a ha => by
     rw [expectedArrLen_congr_hdr (h := h) (h' := h') rfl]
@@ -429,7 +429,8 @@ public theorem cc_set_fwd_str_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
     CcStateOk F0 F_cur h0 refs0 gu23 (h.set_fwd_str_cnt fsc') vs := by
   obtain ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs, hgu23⟩ := hok
   let h' := h.set_fwd_str_cnt fsc'
-  exact ⟨hfr.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, hfr.cur_level_zero⟩,
+  exact ⟨hfr.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl,
+      hfr.cur_level_zero⟩,
     { hb with max_vars_lt := hb.max_vars_lt },
     fun a ha => by rw [expectedArrLen_congr_hdr (h := h) (h' := h') rfl]; exact hlen a ha,
     coreWitnessInv_congr (h' := h') (vs' := vs) hw rfl rfl rfl rfl rfl rfl hw.inconsistent_sound
@@ -443,7 +444,8 @@ public theorem cc_set_fwd_sub_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
     CcStateOk F0 F_cur h0 refs0 gu23 (h.set_fwd_sub_cnt fsc') vs := by
   obtain ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs, hgu23⟩ := hok
   let h' := h.set_fwd_sub_cnt fsc'
-  exact ⟨hfr.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, hfr.cur_level_zero⟩,
+  exact ⟨hfr.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl,
+      hfr.cur_level_zero⟩,
     { hb with max_vars_lt := hb.max_vars_lt },
     fun a ha => by rw [expectedArrLen_congr_hdr (h := h) (h' := h') rfl]; exact hlen a ha,
     coreWitnessInv_congr (h' := h') (vs' := vs) hw rfl rfl rfl rfl rfl rfl hw.inconsistent_sound
@@ -456,7 +458,8 @@ public theorem cc_set_inc_unsat_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
     CcStateOk F0 F_cur h0 refs0 gu23 (h.set_inconsistent 1#64) vs ∧ F0.Unsat := by
   obtain ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs, hgu23⟩ := hok
   let h' := h.set_inconsistent 1#64
-  refine ⟨⟨hfr.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, hfr.cur_level_zero⟩,
+  refine ⟨⟨hfr.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl,
+      hfr.cur_level_zero⟩,
     denseHdrBounds_set_inconsistent hb 1#64,
     fun a ha => by rw [expectedArrLen_congr_hdr (h := h) (h' := h') rfl]; exact hlen a ha,
     coreWitnessInv_congr (h' := h') (vs' := vs) hw rfl rfl rfl rfl rfl rfl (fun _ => huns)
@@ -474,7 +477,7 @@ public theorem cc_dec_count_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
   · exact ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs, hgu23⟩
   · split
     · split
-      · refine ⟨hfr.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl,
+      · refine ⟨hfr.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl,
             hfr.cur_level_zero⟩,
           { hb with max_vars_lt := hb.max_vars_lt },
           fun a ha => by
@@ -485,7 +488,7 @@ public theorem cc_dec_count_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
           hlm, hnd, hrefs, hgu23⟩
       · exact ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs, hgu23⟩
     · split
-      · refine ⟨hfr.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl,
+      · refine ⟨hfr.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl,
             hfr.cur_level_zero⟩,
           { hb with max_vars_lt := hb.max_vars_lt },
           fun a ha => by
@@ -752,7 +755,7 @@ public theorem cc_nsz2_garb_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
   obtain ⟨ha', hnd', hrefs'⟩ := arenaClausesInv_markGarb_sub_b01 (b0 := b0) (b1 := b1) hal hw.arena
     hnd href
   have hfr' : ForwardDenseFrame h0 h' := hfr.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩,
-    rfl, rfl, rfl, hfr.cur_level_zero⟩
+    rfl, rfl, rfl, rfl, hfr.cur_level_zero⟩
   have hlen' : ArrLensOk h' checkClauseArrs vs' := fun a ha => by
     rw [expectedArrLen_congr_hdr (h := h) (h' := h') rfl]
     cases a with
@@ -1013,7 +1016,7 @@ public theorem cc_scan_loop_init {F0 : CNF Nat} {F_cur : List (List Nat)}
   let h' := h_st.set_ant_sz ant'
   let vs' := { vs_st with lit_mark := lm' }
   have hfr' : ForwardDenseFrame h0 h' := hfr.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩,
-    rfl, rfl, rfl, hfr.cur_level_zero⟩
+    rfl, rfl, rfl, rfl, hfr.cur_level_zero⟩
   have hlen' : ArrLensOk h' checkClauseArrs vs' := fun a ha => by
     rw [expectedArrLen_congr_hdr (h := h_st) (h' := h') rfl]
     cases a with
@@ -1051,7 +1054,7 @@ public theorem cc_scan_loop_step {F0 : CNF Nat} {F_cur : List (List Nat)}
   intro h' vs'
   obtain ⟨hfr, hb, hlen, hw, _, hrefs, hval, hlm, hhdr, _, hsz, hlits, hgu23⟩ := hs
   have hfr' : ForwardDenseFrame h0 h' := hfr.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩,
-    rfl, rfl, rfl, hfr.cur_level_zero⟩
+    rfl, rfl, rfl, rfl, hfr.cur_level_zero⟩
   have hb' : DenseHdrBounds h' :=
     { denseHdrBounds_set_ant_sz (denseHdrBounds_set_wusable
         (denseHdrBounds_set_arena_garbage hb ag') wu') ant' with max_vars_lt := hb.max_vars_lt }

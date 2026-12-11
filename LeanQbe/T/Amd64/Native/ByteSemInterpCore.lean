@@ -18,7 +18,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64.Native
 
-open Std Kraken
+open Std
 open LeanQbe.T
 open LeanQbe.T.Amd64.AsmV2
 
@@ -450,6 +450,10 @@ public theorem xedDecodes_deterministic {bytes : ByteArray} {x₁ x₂ : XedDeco
 
 /-! ## 2. Constructive Kraken Decoder (`decodeToKrakenBody` & `decodeToKraken`) -/
 
+/-- Decode a pure memory operand `op` into a Kraken `AddrExpr` (`op.mem? >>= decodeAddr?`). -/
+@[expose] public def decodeMem? (op : XedDecOp) : Option AddrExpr :=
+  op.mem?.bind decodeAddr?
+
 /-- Internal iclass/operand-parameterized dispatch for `decodeToKrakenBody` so proofs rewrite
 `iclass`/`ops`/`osz`/`p66`/`eosz` before unfolding the match table. -/
 @[expose] public def decodeToKrakenCore (ic : String) (x : XedDecodedInst) (ops : List XedDecOp)
@@ -595,17 +599,13 @@ public theorem xedDecodes_deterministic {bytes : ByteArray} {x₁ x₂ : XedDeco
   else if ic == "PREFETCHT0" then
     if osz == 0 then
       match ops with
-      | [o0] =>
-        if o0.mem?.isSome then some (wrap (w := .W64) (.prefetch .t0 ⟨none, none, .int64 0⟩))
-        else none
+      | [o0] => do let a ← decodeMem? o0; some (wrap (w := .W64) (.prefetch .t0 a))
       | _ => none
     else none
   else if ic == "PREFETCHT1" then
     if osz == 0 then
       match ops with
-      | [o0] =>
-        if o0.mem?.isSome then some (wrap (w := .W64) (.prefetch .t1 ⟨none, none, .int64 0⟩))
-        else none
+      | [o0] => do let a ← decodeMem? o0; some (wrap (w := .W64) (.prefetch .t1 a))
       | _ => none
     else none
   else if ic == "NOP" then

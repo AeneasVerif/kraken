@@ -10,9 +10,11 @@ consumes.
 | [WordLoopQbeCollatz.lean](WordLoopQbeCollatz.lean) | the Collatz example as a verified `LeanQbe.T` module |
 | [WordLoopQbeConst.lean](WordLoopQbeConst.lean) | a verified `WordLoop` module with chained `letconst` bindings |
 | [WordLoopQbeExec.lean](WordLoopQbeExec.lean) | running the compiled Collatz checker inside a proof |
-| [WordLoopHost.lean](WordLoopHost.lean) | compiles the example for the build machine via `tier1/` (`Tier1.Host.QbeCompiler`), or does nothing on `host/none` |
+| [WordLoopHost.lean](WordLoopHost.lean) | `qbe_realize collatzUnitT`: compiles the example for the build machine through the `QbeCompiler` library (see below) |
 
-Build with `lake build` in this directory.
+Build with `lake build` in this directory. The default targets are `WordLoopQbe`,
+`WordLoopQbeCollatz`, `WordLoopQbeConst`, and `WordLoopQbeExec`, which imports `WordLoopHost`. The
+package requires `LeanQbe`, `leanqbe_attest`, `tier1`, and `../wordloop`.
 
 ## The translation
 
@@ -22,20 +24,23 @@ labels, and functions become symbol names.
 
 - `Body.toT` translates a function body, constructor for constructor. A `loop` becomes a group of
   two join points. Comparisons produce an IR `bool`, which is widened back to a word.
-- `Module.toT` names the functions by position, evaluates `letconst` chains via `Op.evalT`
-  (materializing constant bindings via `Op.toT`), and collects them into a `LeanQbe.T` module.
+- `Module.toT` takes a list of symbol names, names the functions by position, evaluates `letconst`
+  chains via `Op.evalT` (materializing constant bindings via `Op.toT`), and collects them into a
+  `LeanQbe.T` module.
 
 ## The theorems
 
 - `Body.toT_wp`: a `Body.Wp` proof of a body is a `LeanQbe.T.wp` proof of its translation.
-- `Module.toT_ok`: a module with a `Module.Wp` proof translates to a module that satisfies
-  `LeanQbe.T.ModuleOk`, and its exported symbols meet the module's specs.
+- `Module.toT_ok`: a module with a `Module.WpWith` proof (a `Module.Wp` proof with the function
+  specs listed) translates to a module that satisfies `LeanQbe.T.ModuleOk`, and its exported
+  symbols meet the module's specs. `Module.toT_ok_of_wp` obtains the `Module.WpWith` form from a
+  plain `Module.Wp` proof.
 
 `Module.toT_ok` has side conditions. Each is checked per module, in one line:
 
 | Hypothesis | Says | Proved by |
 |---|---|---|
-| `hw` | the module's `Wp` proof, with the function specs listed | the `Wp` proof itself |
+| `hw` | the module's `Module.WpWith` proof, with the function specs listed | the `Wp` proof itself |
 | `hsim` | the program is parametric | `sim_auto` |
 | `hwf` | `LeanQbe.T`'s well-formedness of each function | `t_wf_reify` |
 | `hacyc` | names are distinct and calls go to earlier functions | `t_kernel_rfl` |
@@ -49,11 +54,14 @@ execution requires of a function.
 
 ## Running the compiled code
 
-`WordLoopHost` compiles the translated module with LeanQbe's verified compiler (`qbe_realize` via
-`Tier1.Host.QbeCompiler` in `tier1/`), which selects x86-64 Linux, AArch64 Linux, or a no-op `none`.
+`WordLoopHost` compiles the translated module with LeanQbe's verified compiler
+(`qbe_realize collatzUnitT exports ["collatz_check"]`). The lakefile's `QbeCompiler` library
+re-exports `Tier1.Host.QbeCompiler.{X64,Arm64,None}` from `tier1/host/{x64,arm64,none}/`, chosen by
+`LEANQBE_NATIVE_HOST` (`none`, `x64`, `arm64`) or else by the build platform. Under `none`,
+`qbe_realize` registers nothing.
 
 `WordLoopQbeExec.lean` then proves Collatz statements with the tactic `qbe_collatz`, which runs
-`collatz_check` through LeanQbe's attestation hook:
+`collatz_check` through `LeanQbe.Attest.runExec`:
 
 ```lean
 theorem collatz_837799 : collatzReachesOne 1000 837799 := by qbe_collatz
@@ -67,8 +75,10 @@ theorem collatz_837799 : collatzReachesOne 1000 837799 := by qbe_collatz
 The axiom states what the run returned. Compare this with `word_exec` in the WordLoop package,
 which needs no axiom but evaluates in the Lean kernel.
 
-With `-Dleanqbe.exec.policy=kernel` LeanQbe evaluates in the kernel instead and adds no axiom. That
-proves `collatz_27`, but `collatz_837799` runs out of heartbeats.
+With `-Dleanqbe.exec.policy=kernel` LeanQbe evaluates in the kernel instead and adds no axiom.
+
+Step 9 of `scripts/native_ci.sh` builds this package and runs `WordLoopQbeExec.lean` in the auto,
+forced-interp, and host/none modes.
 
 ## Limits
 

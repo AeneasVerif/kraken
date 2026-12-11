@@ -229,6 +229,11 @@ theorem qVexRiscvCore_stepFn_eq
   dsimp only [QSeqModule.stepFn, qVexRiscvCore, mkSeq, combEval]
   rw [FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp,
       FastWf.bindQFns_interp, FastWf.bindQFns_interp]
+  generalize (Debug.debugAclkMooreOut.body QType.interp QType.interpFn).interp = fDbgM
+  generalize (stepCpuAclk.body QType.interp QType.interpFn).interp = fCpu
+  generalize (Debug.stepDebugAclk.body QType.interp QType.interpFn).interp = fDbgA
+  generalize (Debug.stepJtagTckPos.body QType.interp QType.interpFn).interp = fTckP
+  generalize (Debug.stepJtagTckNeg.body QType.interp QType.interpFn).interp = fTckN
   rfl
 
 /-- Per-domain quiescence: when `tickAclkPos = 0`, both `cpuAclk` (`4,213` FF) and `debugAclk`
@@ -307,26 +312,39 @@ theorem qVexRiscvCore_debugIdle_decouples_cpu
     (∀ pc : BitVec 32,
       (Debug.anyBpHit (var := QType.interp) (fn := QType.interpFn)
         (.const qget(dbgMoore.breakpoints)) (.const pc)).interp = 0#1) := by
-  rcases st with ⟨cpuSt, dbgSt, tckPosSt, tckNegSt, ⟨⟩⟩
+  rcases st with ⟨cpuSt, dbgSt, tckPosSt, ⟨tdoReg, ⟨⟩⟩, ⟨⟩⟩
   rcases inp with ⟨⟨tickTckPos, tickTckNeg, tickAclkPos, ⟨⟩⟩, rst, debugReset, resetVec, extIrq,
                    jtag, ibusRsp, dbusAxi, sramRd, ⟨⟩⟩
-  dsimp only [QPath.get, QType.structGetAt] at hIdle hTickAclk hFccQuiescent hNoEbreak
+  dsimp only [QPath.get, QType.structGetAt] at hIdle hTickAclk hFccQuiescent
   subst hTickAclk
-  let cpuOut := combEval stepCpuAclk
-    (cpuSt, (rst, resetVec, extIrq, ibusRsp, dbusAxi, sramRd,
-      combEval Debug.debugAclkMooreOut dbgSt, qget(tckNegSt.tdoReg), ()))
-  have hStep := qVexRiscvCore_stepFn_eq (cpuSt, dbgSt, tckPosSt, tckNegSt, ())
+  have hStep := qVexRiscvCore_stepFn_eq (cpuSt, dbgSt, tckPosSt, (tdoReg, ()), ())
     ((tickTckPos, tickTckNeg, 1#1, ()), rst, debugReset, resetVec, extIrq, jtag, ibusRsp, dbusAxi,
       sramRd, ())
-  have hDbg := stepDebugAclk_preserves_debugIdle dbgSt
-    (rst, debugReset, qget(tckPosSt.flowCcSrc), qget(cpuOut.dbgTap),
-      qget(cpuOut.decIsStuck), qget(cpuOut.decIsFiring), ())
-    hIdle hFccQuiescent hNoEbreak
   obtain ⟨hCtrl, hRst, hBus, hInj, _, hBp⟩ := debugAclkMooreOut_quiescent dbgSt hIdle
-  dsimp only [cpuOut, QPath.get, QType.structGetAt] at hStep hDbg hCtrl hRst hBus hInj hBp ⊢
+  dsimp only [QPath.get, QType.structGetAt] at hStep hCtrl hRst hBus hInj hBp
+  have hAux : ∀ (cpuOut : CpuAclkStepOut.interp),
+      qget(cpuOut.dbgTap.pipe.execEbreak) = 0#1 →
+      let (cpuNext, coreOut, dbgTap, decStuck, decFiring, ()) := cpuOut
+      DebugAclkIdle
+        (combEval Debug.stepDebugAclk
+          (dbgSt, (rst, debugReset, tckPosSt.2.1, dbgTap, decStuck, decFiring, ()))).1 ∧
+      cpuNext = qget(cpuOut.cpuNext) ∧
+      coreOut = qget(cpuOut.coreOut) := by
+    intro ⟨cpuNext, coreOut, dbgTap, decStuck, decFiring, ⟨⟩⟩ hEb
+    dsimp only [QPath.get, QType.structGetAt] at hEb ⊢
+    have hDbg := stepDebugAclk_preserves_debugIdle dbgSt
+      (rst, debugReset, qget(tckPosSt.flowCcSrc), dbgTap, decStuck, decFiring, ())
+      hIdle hFccQuiescent hEb
+    exact ⟨hDbg.1, rfl, rfl⟩
+  have hRes := hAux
+    (combEval stepCpuAclk
+      (cpuSt, (rst, resetVec, extIrq, ibusRsp, dbusAxi, sramRd,
+        combEval Debug.debugAclkMooreOut dbgSt, tdoReg, ())))
+    hNoEbreak
+  dsimp only
   rw [hStep]
   simp only [show ((1#1 : BitVec 1) != 0#1) = true by rfl, ↓reduceIte]
-  exact ⟨hDbg.1, rfl, rfl, hCtrl, hRst, hBus, hInj, hBp⟩
+  exact ⟨hRes.1, hRes.2.1, hRes.2.2, hCtrl, hRst, hBus, hInj, hBp⟩
 
 /-- **Per-Domain Tick Quiescence on Live `Core.qVexRiscvCore`:**
     1. `tickAclkPos = 0#1 → cpuAclk' = cpuAclk ∧ debugAclk' = debugAclk`,

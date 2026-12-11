@@ -6,7 +6,7 @@ import Kraken.X64.Parser
 meta import Kraken.X64.Semantics
 public import Kraken.X64.Sep
 
-open Kraken (WellFormedLayout)
+open Kraken (WellFormedLayout Labels label! label?_eq_some_addrOf)
 open Kraken.X64.Parser
 
 public section
@@ -25,18 +25,17 @@ size:
 done:
 ⸩
 
-theorem ripRelativeData_correct [layout : WellFormedLayout ripRelativeData] (s : MachineData)
-    (R : DataMem → Prop)
-    (h_mem : let := Executable.labels ripRelativeData.toExecutable
-      s.dmem =⋆
-        Eq ((Int.toBytes 4 (label! "end" - label! "start").toInt).At (label! "size").toBitVec)
-          ⋆ R) :
-    Eventually (step1 ripRelativeData.toExecutable)
-      (fun s' => let := Executable.labels ripRelativeData.toExecutable
-        s'.pc = ripRelativeData.toExecutable.addrOf ripRelativeData.length ∧
-        s'.data.regs.rax =
-          UInt64.ofBitVec (((label! "end" - label! "start").toBitVec.setWidth 32).setWidth 64))
-      ⟨s, layout.start⟩ := by
+theorem ripRelativeData_correct [WellFormedLayout ripRelativeData] (R : DataMem → Prop) :
+    FragmentSpec ripRelativeData
+      (fun s => let := ripRelativeData.toExecutable.labels
+        s.dmem =⋆
+          Eq ((Int.toBytes 4 (label! "end" - label! "start").toInt).At (label! "size").toBitVec)
+            ⋆ R)
+      (fun _ s' => let := ripRelativeData.toExecutable.labels
+        s'.regs.rax =
+          UInt64.ofBitVec
+            (((label! "end" - label! "start").toBitVec.setWidth 32).setWidth 64)) := by
+  intro s h_mem
   have h_addr (X Y : Int64) :
       (BitVec.ofInt 64 X.toInt + BitVec.ofInt 64 0 + BitVec.ofInt 64 (Y - X).toInt).setWidth 64 =
         Y.toBitVec := by

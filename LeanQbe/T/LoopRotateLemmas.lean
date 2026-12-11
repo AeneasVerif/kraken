@@ -336,6 +336,10 @@ private theorem rewriteRotWith_wf : (allowHdr : Bool) → (plan : RotPlan) →
     | _ => dsimp only [rewriteRotWith]; exact .hlt
   | allowHdr, .loadP p => fun hG hD hwf => by
     cases hwf with
+    | roAddr sym hk =>
+      dsimp only [rewriteRotWith]; exact .roAddr sym fun v₁ v₂ =>
+        rewriteRotWith_wf allowHdr p (OptWfRel.cons_var hG v₁ v₂)
+          (RotLRel.weaken (fun _ hp => List.mem_cons_of_mem _ hp) (fun _ h => h) hD) (hk _ _)
     | load t ha hk =>
       dsimp only [rewriteRotWith]; exact .load t (flatOptArg_argRel hG ha) fun v₁ v₂ =>
         rewriteRotWith_wf allowHdr p (OptWfRel.cons_var hG v₁ v₂)
@@ -353,9 +357,22 @@ private theorem rewriteRotWith_wf : (allowHdr : Bool) → (plan : RotPlan) →
       dsimp only [rewriteRotWith]; exact .call f (flatOptArgs_trel hG hargs) fun x₁ x₂ =>
         rewriteRotWith_wf allowHdr p (OptWfRel.append_someVars hG x₁ x₂)
           (RotLRel.weaken (fun _ hp => List.mem_append_right _ hp) (fun _ h => h) hD) (hk _ _)
+    | callTable tbl hidx hargs hk =>
+      dsimp only [rewriteRotWith]
+      exact .callTable tbl (flatOptArg_argRel hG hidx) (flatOptArgs_trel hG hargs) fun x₁ x₂ =>
+        rewriteRotWith_wf allowHdr p (OptWfRel.append_someVars hG x₁ x₂)
+          (RotLRel.weaken (fun _ hp => List.mem_append_right _ hp) (fun _ h => h) hD) (hk _ _)
     | _ => dsimp only [rewriteRotWith]; exact .hlt
   | allowHdr, .jnzP tp ep => fun hG hD hwf => by
     cases hwf with
+    | stackalloc size align hbody hk =>
+      dsimp only [rewriteRotWith]
+      exact .stackalloc size align
+        (fun p₁ p₂ d₁ d₂ => rewriteRotWith_wf false tp (OptWfRel.cons_var hG p₁ p₂)
+          (CtxPred.cons (.keep List.mem_cons_self) (CtxPred.nil _))
+          (hbody (some (.var p₁)) (some (.var p₂)) (.keep d₁) (.keep d₂)))
+        (fun x₁ x₂ => rewriteRotWith_wf allowHdr ep (OptWfRel.append_someVars hG x₁ x₂)
+          (RotLRel.weaken (fun _ hp => List.mem_append_right _ hp) (fun _ h => h) hD) (hk _ _))
     | jnz hc ht he =>
       dsimp only [rewriteRotWith]; exact .jnz (flatOptArg_argRel hG hc)
         (rewriteRotWith_wf allowHdr tp hG hD ht) (rewriteRotWith_wf allowHdr ep hG hD he)
@@ -600,7 +617,8 @@ private theorem groupRotJoin_wp_case (allowHdr dir : Bool) (hdr : HdrPlan)
         let nv0 := nv + ts.length
         dsimp only [validateRotPlanWith] at hval
         cases hbt : (bk (true, ())).get .here xsLvls with
-        | let_ | load | store | call | jnz | jump | ret | exit | hlt =>
+        | let_ | roAddr | load | store | call | callTable | stackalloc | jnz | jump | ret
+        | exit | hlt =>
           rw [show (bk (true, ())).get .here (Tup.levels ts nv) = _ from hbt] at hval; simp at hval
         | @group sigT joinBsT hdrBodyT =>
           rw [show (bk (true, ())).get .here (Tup.levels ts nv) = _ from hbt] at hval
@@ -611,7 +629,9 @@ private theorem groupRotJoin_wp_case (allowHdr dir : Bool) (hdr : HdrPlan)
             | cons _ _ => simp at hval
             | nil =>
               cases hbf : (bk (false, ())).get .here xsLvls with
-              | let_ | load | store | call | jnz | jump | ret | exit | hlt =>
+              | let_ | roAddr | load | store | call | callTable | stackalloc | jnz | jump | ret
+              | exit
+              | hlt =>
                 rw [show (bk (false, ())).get .here (Tup.levels ts nv) = _ from hbf] at hval
                 simp at hval
               | @group sigF joinBsF hdrBodyF =>
@@ -1028,6 +1048,7 @@ private theorem rewriteRotWith_wp : (allowHdr : Bool) → (plan : RotPlan) →
     | _ => cases hwk <;> (dsimp only [validateRotPlanWith] at hval; cases hval)
   | allowHdr, .loadP p => fun hwk hwk_diag hwf hval hnd hG hdiag hDk hD m hw2 => by
     cases hwf with
+    | roAddr _ _ => exact False.elim hw2
     | load _ ha hk =>
       rcases hwk.rhs_load with ⟨_, _, rfl, hak, hkk⟩; rcases hwk_diag.load_inv with ⟨_, hkkd⟩
       dsimp only [validateRotPlanWith] at hval
@@ -1052,7 +1073,7 @@ private theorem rewriteRotWith_wp : (allowHdr : Bool) → (plan : RotPlan) →
     | _ => cases hwk <;> (dsimp only [validateRotPlanWith] at hval; cases hval)
   | allowHdr, .callP p => fun hwk hwk_diag hwf hval hnd hG hdiag hDk hD _ hw2 => by
     cases hwf with
-    | @call _ _ _ _ _ _ _ _ _ hargs hk =>
+    | @call _ _ _ _ _ _ _ _ _ _ hargs hk =>
       rcases hwk.rhs_call with ⟨argsk, _, rfl, hargsk, hkk⟩
       rcases hwk_diag.call_inv with ⟨_, hkkd⟩; dsimp only [validateRotPlanWith] at hval
       rcases Option.bind_eq_some_iff.1 hval with ⟨sk, hvk, ⟨⟩⟩
@@ -1062,9 +1083,44 @@ private theorem rewriteRotWith_wp : (allowHdr : Bool) → (plan : RotPlan) →
         hvk (NoneDeadOpt.append_someVars (NoneDeadOpt.sub (TrieSub.addArgKeys argsk sk) hnd) _ _)
         (SomeValEq.append_someVars hG r) (DiagCtx.append (DiagCtx.zip_self _) hdiag) hDk hD m'
         (hP r m' hp), hE⟩
+    | @callTable _ _ _ _ _ _ _ _ _ _ _ hidx hargs hk =>
+      rcases hwk.rhs_callTable with ⟨idxk, argsk, _, rfl, hidxk, hargsk, hkk⟩
+      rcases hwk_diag.callTable_inv with ⟨_, _, hkkd⟩; dsimp only [validateRotPlanWith] at hval
+      rcases Option.bind_eq_some_iff.1 hval with ⟨sk, hvk, ⟨⟩⟩
+      rcases hw2 with ⟨f, hf, P, E, hΓ, hP, hE⟩; dsimp only [rewriteRotWith]; simp only [wp]
+      rw [flatOptArg_val_of_inSet hnd hG hidxk hidx (Arg.InSet.addArgKey _ _),
+        flatOptArgs_vals_of_inSet hnd hG hargsk hargs
+          ((ArgsInSet.addArgKeys _ _).mono (TrieSub.addArgKey _ _))]
+      exact ⟨f, hf, P, E, hΓ, fun r m' hp => rewriteRotWith_wp allowHdr p (hkk _ _) (hkkd _ _)
+        (hk _ r) hvk (NoneDeadOpt.append_someVars
+          (NoneDeadOpt.sub ((TrieSub.addArgKeys argsk sk).trans (TrieSub.addArgKey idxk _)) hnd)
+          _ _)
+        (SomeValEq.append_someVars hG r) (DiagCtx.append (DiagCtx.zip_self _) hdiag) hDk hD m'
+        (hP r m' hp), hE⟩
     | _ => cases hwk <;> (dsimp only [validateRotPlanWith] at hval; cases hval)
   | allowHdr, .jnzP tp ep => fun hwk hwk_diag hwf hval hnd hG hdiag hDk hD m hw2 => by
     cases hwf with
+    | @stackalloc _ _ size align ts _ _ _ _ hbody hk =>
+      rcases hwk.rhs_stackalloc with ⟨bodyk, kk, rfl, hbodyk, hkk⟩
+      rcases hwk_diag.stackalloc_inv with ⟨hbodykd, hkkd⟩
+      dsimp only [validateRotPlanWith] at hval
+      rcases Option.bind_eq_some_iff.1 hval with ⟨sb, hvb, hr⟩
+      rcases Option.bind_eq_some_iff.1 hr with ⟨sk, hvk, ⟨⟩⟩
+      dsimp only [rewriteRotWith]; simp only [wp] at hw2 ⊢
+      refine ⟨hw2.1, fun p bs hal hlen m_all hsep done hd₂ => ?_⟩
+      exact rewriteRotWith_wp false tp (hbodyk _ _ true _) (hbodykd _ _ true true)
+        (hbody (some (.var p)) p (.keep done) done) hvb
+        (NoneDeadOpt.cons_some (NoneDeadOpt.sub (TrieSub.union_left sb sk) hnd) _
+          (t := i64) (.var p))
+        (SomeValCtx.cons_some (t := i64) (a := .var p) rfl hG)
+        (DiagCtx.cons hdiag) (CtxPred.cons (fun _ => rfl) (CtxPred.nil _))
+        (CtxPred.cons rfl (CtxPred.nil _)) m_all
+        (hw2.2 p bs hal hlen m_all hsep done fun res m_out ⟨m', hm', hk'⟩ =>
+          hd₂ res m_out ⟨m', hm',
+            rewriteRotWith_wp allowHdr ep (hkk _ _) (hkkd _ _) (hk _ res) hvk
+              (NoneDeadOpt.append_someVars (NoneDeadOpt.sub (TrieSub.union_right sb sk) hnd) _ _)
+              (SomeValEq.append_someVars hG res) (DiagCtx.append (DiagCtx.zip_self _) hdiag)
+              hDk hD m' hk'⟩)
     | jnz hc ht he =>
       rcases hwk.rhs_jnz with ⟨ck, _, _, rfl, hck, htk, hek⟩; rcases hwk_diag.jnz_inv with ⟨_, htkd,
         hekd⟩; dsimp only [validateRotPlanWith] at hval
@@ -1389,7 +1445,9 @@ private theorem groupRotJoin_callsOk_case {allowed : List SigEntry} {exits : Lis
           Blocks.callsOk_get hc.1 .here
         dsimp only [rewriteRotWith]
         cases h0 : (b₁ (.dead, ())).get .here (tupAllNone ts) with
-        | let_ | load | store | call | jnz | jump | ret | exit | hlt => trivial
+        | let_ | roAddr | load | store | call | callTable | stackalloc | jnz | jump | ret
+        | exit | hlt =>
+          trivial
         | @group jSig _ _ =>
           cases jSig with
           | nil => trivial
@@ -1405,7 +1463,9 @@ private theorem groupRotJoin_callsOk_case {allowed : List SigEntry} {exits : Lis
                 cases h1 : (b₁ (.dead, ())).get .here (tupWiden ts joinMask
                     (tupSplit (filterTys ts joinMask)
                       (Tup.units (filterTys ts joinMask ++ tsJoin))).1) with
-                | let_ | load | store | call | jnz | jump | ret | exit | hlt => trivial
+                | let_ | roAddr | load | store | call | callTable | stackalloc | jnz | jump | ret
+                | exit
+                | hlt => trivial
                 | @group sigJ joinBs _ =>
                   cases sigJ with
                   | nil => trivial
@@ -1444,7 +1504,9 @@ private theorem groupRotJoin_callsOk_case {allowed : List SigEntry} {exits : Lis
                     e₂_u.callsOk allowed exits := by
                 have hwf_u := (hb (j, ()) ((), ())).get .here xsOpt (Tup.units ts)
                 cases h1 : (b₁ (j, ())).get .here xsOpt with
-                | let_ | load | store | call | jnz | jump | ret | exit | hlt =>
+                | let_ | roAddr | load | store | call | callTable | stackalloc | jnz | jump | ret
+                | exit
+                | hlt =>
                   dsimp only [unwrapJoinBody, unwrapJoinExpr]; rw [h1]
                   exact ⟨[], .hlt, .hlt, trivial⟩
                 | @group sigU _ b₁_u =>
@@ -1561,6 +1623,8 @@ private theorem rewriteRotWith_callsOk {allowed : List SigEntry} {exits : List S
     | _ => dsimp only [rewriteRotWith]; trivial
   | allowHdr, .loadP p => fun hwf hD hc => by
     cases hwf with
+    | roAddr _ hk =>
+      dsimp only [rewriteRotWith]; exact rewriteRotWith_callsOk allowHdr p (hk _ ()) hD hc
     | load _ _ hk =>
       dsimp only [rewriteRotWith]; exact rewriteRotWith_callsOk allowHdr p (hk _ ()) hD hc
     | _ => dsimp only [rewriteRotWith]; trivial
@@ -1572,9 +1636,16 @@ private theorem rewriteRotWith_callsOk {allowed : List SigEntry} {exits : List S
     cases hwf with
     | call _ _ hk =>
       dsimp only [rewriteRotWith]; exact ⟨hc.1, rewriteRotWith_callsOk allowHdr p (hk _ _) hD hc.2⟩
+    | callTable _ _ _ hk =>
+      dsimp only [rewriteRotWith]; exact ⟨hc.1, rewriteRotWith_callsOk allowHdr p (hk _ _) hD hc.2⟩
     | _ => dsimp only [rewriteRotWith]; trivial
   | allowHdr, .jnzP tp ep => fun hwf hD hc => by
     cases hwf with
+    | stackalloc _ _ hbody hk =>
+      dsimp only [rewriteRotWith]
+      exact ⟨rewriteRotWith_callsOk false tp (hbody (some (.var ())) () (.keep ()) ())
+        (CtxPred.cons trivial (CtxPred.nil _)) hc.1,
+        rewriteRotWith_callsOk allowHdr ep (hk _ _) hD hc.2⟩
     | jnz _ ht he =>
       dsimp only [rewriteRotWith]; exact ⟨rewriteRotWith_callsOk allowHdr tp ht hD hc.1,
         rewriteRotWith_callsOk allowHdr ep he hD hc.2⟩

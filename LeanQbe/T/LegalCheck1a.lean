@@ -85,6 +85,10 @@ theorem checkLegalArgs_triple (Γ : List (Ty × VarKind)) {t₁ t₂ t₃ : Ty}
       .let_ { sig := op.sig, code := op.code, args := idxArgs nv op.args }
         (toTFlat (k (Tup.levels ts nv)) (nv + ts.length) nl) := rfl
 
+@[simp] theorem toTFlat_roAddr {rs : List Ty} (sym : Sym) (k : K i64 → Expr K KL rs)
+  (nv nl : Nat) :
+    toTFlat (.roAddr sym k) nv nl = .roAddr sym (toTFlat (k nv) (nv + 1) nl) := rfl
+
 @[simp] theorem toTFlat_load {rs : List Ty} (t : Ty) (a : Arg K i64) (k : K t → Expr K KL rs)
   (nv nl : Nat) :
     toTFlat (.load t a k) nv nl = .load t (idxArg nv a) (toTFlat (k nv) (nv + 1) nl) := rfl
@@ -93,10 +97,23 @@ theorem checkLegalArgs_triple (Γ : List (Ty × VarKind)) {t₁ t₂ t₃ : Ty}
   (k : Expr K KL rs) (nv nl : Nat) :
     toTFlat (.store v a k) nv nl = .store (idxArg nv v) (idxArg nv a) (toTFlat k nv nl) := rfl
 
-@[simp] theorem toTFlat_call {rs : List Ty} (f : String) {as bs : List Ty}
+@[simp] theorem toTFlat_call {rs : List Ty} (f : String) {as bs : List Ty} {hint : InlineHint}
     (args : Tup (Arg K) as) (k : Tup K bs → Expr K KL rs) (nv nl : Nat) :
-    toTFlat (.call (bs := bs) f args k) nv nl =
-      .call f bs (idxArgs nv args) (toTFlat (k (Tup.levels bs nv)) (nv + bs.length) nl) := rfl
+    toTFlat (.call (bs := bs) (hint := hint) f args k) nv nl =
+      .call f bs (hint := hint) (idxArgs nv args)
+        (toTFlat (k (Tup.levels bs nv)) (nv + bs.length) nl) := rfl
+
+@[simp] theorem toTFlat_callTable {rs : List Ty} (tbl : CallTable) {as bs : List Ty}
+    (idx : Arg K i32) (args : Tup (Arg K) as) (k : Tup K bs → Expr K KL rs) (nv nl : Nat) :
+    toTFlat (.callTable (bs := bs) tbl idx args k) nv nl =
+      .callTable tbl bs (idxArg nv idx) (idxArgs nv args)
+        (toTFlat (k (Tup.levels bs nv)) (nv + bs.length) nl) := rfl
+
+@[simp] theorem toTFlat_stackalloc {rs ts : List Ty} (size align : Nat)
+    (body : K i64 → KL ts → Expr K KL rs) (k : Tup K ts → Expr K KL rs) (nv nl : Nat) :
+    toTFlat (.stackalloc size align (ts := ts) body k) nv nl =
+      .stackalloc size align ts (toTFlat (body nv 0) (nv + 1) 1)
+        (toTFlat (k (Tup.levels ts nv)) (nv + ts.length) nl) := rfl
 
 @[simp] theorem toTFlat_jnz {rs : List Ty} (c : Arg K .bool) (t e : Expr K KL rs) (nv nl : Nat) :
     toTFlat (.jnz c t e) nv nl = .jnz (idxArg nv c) (toTFlat t nv nl) (toTFlat e nv nl) := rfl
@@ -161,6 +178,12 @@ theorem TFlat.isLegal_let_mkpair (target : LegalTarget) (Γ : List (Ty × VarKin
           ((.pair a b, if target.isLegalTy (.pair a b) then .normal else .packedBridge) :: Γ) Δ) :=
           rfl
 
+@[simp] theorem TFlat.isLegal_roAddr (target : LegalTarget) (Γ : List (Ty × VarKind))
+  (Δ : List (List Ty))
+    {rs : List Ty} (sym : Sym) (k : TFlat rs) :
+    (TFlat.roAddr sym k).isLegal target Γ Δ =
+      (target.isLegalTy i64 && k.isLegal target ((i64, .normal) :: Γ) Δ) := rfl
+
 @[simp] theorem TFlat.isLegal_load (target : LegalTarget) (Γ : List (Ty × VarKind))
   (Δ : List (List Ty))
     {rs : List Ty} (t : Ty) (a : Arg K i64) (k : TFlat rs) :
@@ -176,10 +199,27 @@ theorem TFlat.isLegal_let_mkpair (target : LegalTarget) (Γ : List (Ty × VarKin
 
 @[simp] theorem TFlat.isLegal_call (target : LegalTarget) (Γ : List (Ty × VarKind))
   (Δ : List (List Ty))
-    {rs as : List Ty} (f : String) (bs : List Ty) (args : Tup (Arg K) as) (k : TFlat rs) :
-    (TFlat.call f bs args k).isLegal target Γ Δ =
+    {rs as : List Ty} {hint : InlineHint} (f : String) (bs : List Ty)
+    (args : Tup (Arg K) as) (k : TFlat rs) :
+    (TFlat.call f bs (hint := hint) args k).isLegal target Γ Δ =
       (target.isLegalSig as && target.isLegalSig bs && checkLegalArgs Γ args &&
         k.isLegal target (pushNormal bs Γ) Δ) := rfl
+
+@[simp] theorem TFlat.isLegal_callTable (target : LegalTarget) (Γ : List (Ty × VarKind))
+    (Δ : List (List Ty))
+    {rs as : List Ty} (tbl : CallTable) (bs : List Ty) (idx : Arg K i32)
+    (args : Tup (Arg K) as) (k : TFlat rs) :
+    (TFlat.callTable tbl bs idx args k).isLegal target Γ Δ =
+      (target.isLegalTy i32 && target.isLegalSig as && target.isLegalSig bs &&
+        checkLegalArg Γ i32 idx && checkLegalArgs Γ args &&
+        k.isLegal target (pushNormal bs Γ) Δ) := rfl
+
+@[simp] theorem TFlat.isLegal_stackalloc (target : LegalTarget) (Γ : List (Ty × VarKind))
+    (Δ : List (List Ty)) {rs : List Ty} (size align : Nat) (ts : List Ty) (body k : TFlat rs) :
+    (TFlat.stackalloc size align ts body k).isLegal target Γ Δ =
+      (target.isLegalTy i64 && target.isLegalSig ts &&
+        body.isLegal target ((i64, .normal) :: Γ) [ts] &&
+        k.isLegal target (pushNormal ts Γ) Δ) := rfl
 
 @[simp] theorem TFlat.isLegal_jnz (target : LegalTarget) (Γ : List (Ty × VarKind))
   (Δ : List (List Ty))

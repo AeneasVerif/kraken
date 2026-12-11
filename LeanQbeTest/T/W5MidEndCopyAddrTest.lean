@@ -149,10 +149,12 @@ private def outerBaseDispLoop : Func [i64, i32] [i32] := fun _ _ (base, n, ()) =
 
 private def countOuterLets {rs : List Ty} : TFlat rs → Nat
   | .let_ _ k => 1 + countOuterLets k
-  | .load _ _ k | .store _ _ k | .call _ _ _ k => countOuterLets k
+  | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ | .callTable _ _ _ _ k =>
+      countOuterLets k
   | .jnz _ t e => countOuterLets t + countOuterLets e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group _ k => countOuterLets k
+  | .stackalloc _ _ _ body k => countOuterLets body + countOuterLets k
 
 -- `addrRangeOptFlatWith true` does NOT destroy outer-invariant `(base + 0x2dc) + (iv <<< 2)`.
 theorem outerBaseDispLoop_unchanged :
@@ -184,10 +186,12 @@ private def isCmpCode : {sig ts : List Ty} → OpCode sig ts → Bool
 
 private def countCmpOps {rs : List Ty} : TFlat rs → Nat
   | .let_ op k => (if isCmpCode op.code then 1 else 0) + countCmpOps k
-  | .load _ _ k | .store _ _ k | .call _ _ _ k => countCmpOps k
+  | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ | .callTable _ _ _ _ k =>
+      countCmpOps k
   | .jnz _ t e => countCmpOps t + countCmpOps e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group _ k => countCmpOps k
+  | .stackalloc _ _ _ body k => countCmpOps body + countCmpOps k
 
 private def selectCmpFn (o : CmpOp) (swapSides : Bool) (k1 k2 k3 : BitVec 32) :
     Func [.bool] [.bool] := fun _ _ (c, ()) =>

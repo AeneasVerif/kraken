@@ -958,12 +958,12 @@ private theorem PureBuilderSim.convW {P : EnvPred} {n₁ n₂ : Nat} (m n : Nat)
     by_cases h2 : m < n
     · simp only [h2, ↓reduceIte]
       exact PureBuilderSim.op1 (.bits n) (.zext m n) (fun ⟨a, ()⟩ => a.setWidth n)
-        (fun ⟨_, ()⟩ _ ⟨hc, hp⟩ => ⟨fun _ hq => ⟨hc, hq⟩, hp⟩) (ArgsSim.one hx)
+        (fun ⟨_, ()⟩ _ hp => ⟨fun _ hq => hq, hp⟩) (ArgsSim.one hx)
         fun q₂ hq₂ P' hA hr =>
           hf (n₁ + 1) (q₂ + 1) P' _ _ (Nat.le_succ _) (Nat.le_trans hq₂ (Nat.le_succ _)) hA hr
     · simp only [h2, ↓reduceIte]
       exact PureBuilderSim.op1 (.bits n) (.trunc m n) (fun ⟨a, ()⟩ => a.setWidth n)
-        (fun ⟨_, ()⟩ _ ⟨hc, hp⟩ => ⟨fun _ hq => ⟨hc, hq⟩, hp⟩) (ArgsSim.one hx)
+        (fun ⟨_, ()⟩ _ hp => ⟨fun _ hq => hq, hp⟩) (ArgsSim.one hx)
         fun q₂ hq₂ P' hA hr =>
           hf (n₁ + 1) (q₂ + 1) P' _ _ (Nat.le_succ _) (Nat.le_trans hq₂ (Nat.le_succ _)) hA hr
 

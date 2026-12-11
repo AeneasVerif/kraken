@@ -17,7 +17,7 @@ public section
 
 namespace LeanQbe.T.Amd64
 
-open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.BenchmarkCertKit Kraken
+open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.BenchmarkCertKit
 
 /-- Read the `i`-th SysV x64 `i64` argument GPR (`rdi, rsi, rdx, rcx, r8, r9`). -/
 @[expose, reducible] def x64ArgAt (i : Fin 6) (s : MachineData) : BitVec 64 :=

@@ -285,27 +285,28 @@ private def resolveQType (stx : Term) : TermElabM Expr :=
         restoreState saved2
         pure none
       else
-        let head := tyE.getAppFn
-        let args := tyE.getAppArgs
-        if let .const typeName _ := head then
-          let env ← getEnv
-          let qtypeNm? :=
-            let cand := Name.str typeName "qtype"
-            if env.contains cand then some cand
-            else
-              let priv := mkPrivateName env cand
-              if env.contains priv then some priv else none
-          if let some qtypeNm := qtypeNm? then
-            let res := mkAppN (mkConst qtypeNm) args
-            if ← isDefEq (← inferType res) (mkConst ``QType) then
-              Core.setMessageLog (initMsgs2 ++ newMsgs)
-              pure (some res)
-            else
-              restoreState saved2
-              pure none
-          else
-            restoreState saved2
-            pure none
+        let tryResolveStructQType (e : Expr) : TermElabM (Option Expr) := do
+          let head := e.getAppFn
+          let args := e.getAppArgs
+          if let .const typeName _ := head then
+            let env ← getEnv
+            let qtypeNm? :=
+              let cand := Name.str typeName "qtype"
+              if env.contains cand then some cand
+              else
+                let priv := mkPrivateName env cand
+                if env.contains priv then some priv else none
+            if let some qtypeNm := qtypeNm? then
+              let res := mkAppN (mkConst qtypeNm) args
+              if ← isDefEq (← inferType res) (mkConst ``QType) then
+                return some res
+          return none
+        let resolved? ← match ← tryResolveStructQType tyE with
+          | some r => pure (some r)
+          | none => tryResolveStructQType (← whnf tyE)
+        if let some res := resolved? then
+          Core.setMessageLog (initMsgs2 ++ newMsgs)
+          pure (some res)
         else
           restoreState saved2
           pure none

@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Native.InterpVM
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia
 public import LeanQbe.T.Examples.Sundance.Src.Driver
 public import Lean.Data.Options
 import Std.Sync.Mutex
@@ -115,10 +116,16 @@ def parseBundle (o : ByteArray) : SolveResult :=
     | 0 => .unknown fl s!"solver returned UNKNOWN (flags: {flagsToString fl})"
     | v => .unknown fl s!"solver returned unexpected verdict {v}"
 
+/-- Unified untrusted solver module (`Driver.sundanceSolverMod`, which directly links the
+398-function `CheckCoreExt` checker `cpc_check_sundance_core_bytes` — including `0x0088`
+`StepOp.subArt` and `0x00B2` `RulesArray` — as its internal `UNSAT` self-check gate). -/
+def solverMod : Module :=
+  LeanQbe.T.Examples.Sundance.Src.Driver.sundanceSolverMod
+
 /-- The solver module, flattened once per process (closed term: computed on first use and then
 shared). -/
 def solverFm : FlatModule :=
-  FlatModule.ofModule LeanQbe.T.Examples.Sundance.Src.Driver.sundanceSolverMod
+  FlatModule.ofModule solverMod
 
 /-- 6-argument driver ABI `(in, in_len, out, out_cap, work, work_cap)`; reads back `out`. -/
 def driverAbi (outCap workCap : Nat) : NativeAbi :=
@@ -286,12 +293,19 @@ def solveNative (input : ByteArray) (cfg : SolveConfig := {}) : IO SolveResult :
 def nativeAvailable (cfg : SolveConfig := {}) : IO Bool := do
   (← resolveNativeBin cfg).pathExists
 
+@[noinline] private def solveInterpIO (input : ByteArray) (cfg : SolveConfig) : IO SolveResult :=
+  return solveInterp input cfg
+
+private def runSolveInterp (input : ByteArray) (cfg : SolveConfig) : IO SolveResult := do
+  IO.ofExcept (← IO.wait (← IO.asTask (prio := .dedicated) (solveInterpIO input cfg)))
+
 /-- Run the untrusted Sundance solver on `input` (`CPC1` `PROB` bytes or SMT-LIB2 text). -/
 def solve (input : ByteArray) (cfg : SolveConfig := {}) : IO SolveResult := do
   match cfg.backend with
-  | .interp => return solveInterp input cfg
+  | .interp => runSolveInterp input cfg
   | .native => solveNative input cfg
-  | .auto => if ← nativeAvailable cfg then solveNative input cfg else return solveInterp input cfg
+  | .auto =>
+    if ← nativeAvailable cfg then solveNative input cfg else runSolveInterp input cfg
 
 end -- public section
 

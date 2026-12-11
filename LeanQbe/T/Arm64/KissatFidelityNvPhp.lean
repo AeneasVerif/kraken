@@ -22,7 +22,7 @@ public section
 
 namespace LeanQbe.T.Arm64.KissatFidelityNvPhp
 
-open Std Std.Sat Std.ExtHashMap Kraken
+open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Arm64.KissatFidelity
 open LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Kissat.Build.Arm64.Full

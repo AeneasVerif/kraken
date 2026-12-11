@@ -83,11 +83,11 @@ def x64LegalTargetFor (prof : X64FeatureProfile) : LegalTarget :=
     vecIntOpSupported := fun {_ _} code t uniformImm =>
       if x64IsF64Vec t then
         match code with
-        | .copy _ | .and _ | .xor _ => true
+        | .copy _ | .declassify _ | .and _ | .xor _ => true
         | _ => false
       else
         match code with
-        | .copy _ => true
+        | .copy _ | .declassify _ => true
         | .add _ => isI32Vec t
         | .and _ | .or _ | .xor _ | .not _ | .ternlog _ _ => true
         | .rotr _ | .lshr _ => isI32Vec t && uniformImm

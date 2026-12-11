@@ -461,6 +461,7 @@ structure AnalyzeOtfsInvW (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 
   lengths : AnalyzeLengthsOk h vs
   core : LearnOtfsCoreInvW F0 F_cur h vs
   last_learned : LastLearnedWf h vs.arena vs.last_learned
+  first_red_ok : FirstReducibleOk h vs.arena
   frame_dec_ok : FrameDecOk h vs.frame_dec
   mrk_zero : MrkZero h vs.mark
   lit_mark_zero : LitMarkZero h vs.lit_mark
@@ -472,6 +473,7 @@ structure AnalyzeSparseInvW (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVe
   m6 : M6Geom hp ext
   lengths : AnalyzeLengthsOk h vs
   core : ReduceSparseCoreInvW F0 F_cur h vs
+  first_red_ok : FirstReducibleOk h vs.arena
   frame_dec_ok : FrameDecOk h vs.frame_dec
   mrk_zero : MrkZero h vs.mark
   lit_mark_zero : LitMarkZero h vs.lit_mark
@@ -480,21 +482,22 @@ theorem AnalyzeOtfsInvW.toLearnClause {F0 : CNF Nat} {F_cur : List (List Nat)} {
     {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
     (hi : AnalyzeOtfsInvW F0 F_cur hp h ext vs) :
     LearnClauseOtfsInvW F0 F_cur hp h ext vs :=
-  ⟨hi.m6, hi.lengths.toLearnClauseLengthsOk, hi.core, hi.last_learned, hi.frame_dec_ok,
-   hi.lit_mark_zero⟩
+  ⟨hi.m6, hi.lengths.toLearnClauseLengthsOk, hi.core, hi.last_learned, hi.first_red_ok,
+   hi.frame_dec_ok, hi.lit_mark_zero⟩
 
 theorem AnalyzeSparseInvW.toLearnClause {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
     {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
     (hi : AnalyzeSparseInvW F0 F_cur hp h ext vs) :
     LearnClauseSparseInvW F0 F_cur hp h ext vs :=
-  ⟨hi.m6, hi.lengths.toLearnClauseLengthsOk, hi.core, hi.frame_dec_ok, hi.lit_mark_zero⟩
+  ⟨hi.m6, hi.lengths.toLearnClauseLengthsOk, hi.core, hi.first_red_ok, hi.frame_dec_ok,
+   hi.lit_mark_zero⟩
 
 theorem AnalyzeSparseInvW.toOtfs {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
     {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
     (hi : AnalyzeSparseInvW F0 F_cur hp h ext vs) :
     AnalyzeOtfsInvW F0 F_cur hp h ext vs :=
   ⟨hi.m6, hi.lengths, (ReduceSparseCoreInvW.toLearnSparse hi.core).toLearnOtfsCoreInvW,
-   hi.core.last_learned, hi.frame_dec_ok, hi.mrk_zero, hi.lit_mark_zero⟩
+   hi.core.last_learned, hi.first_red_ok, hi.frame_dec_ok, hi.mrk_zero, hi.lit_mark_zero⟩
 
 /-! ## 7. Factored Pre / Post Packages for All `5` Functions -/
 
@@ -526,6 +529,7 @@ structure FailedLitPost (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 64
   dense_mode_eq : h'.dense_mode = h.dense_mode
   oom_eq : h'.oom = h.oom
   extend_len_eq : h'.extend_len = h.extend_len
+  first_reducible_eq : h'.first_reducible = h.first_reducible
   arena_eq : vs'.arena = vs.arena
   frame_dec_eq : vs'.frame_dec = vs.frame_dec
   mrk_zero : MrkZero h' vs'.mark

@@ -444,7 +444,7 @@ bool build_dag_polys(BvPolyCtx & ctx) {
     u32 op = ctx.pv.node_op(idx);
     u32 nc = ctx.pv.child_count(idx);
     if (op == NOP_PURIFY || op == NOP_BVNEG || op == NOP_BVADD ||
-        op == NOP_BVSUB || op == NOP_BVMUL || op == NOP_BVSHL) {
+        op == NOP_BVSUB || op == NOP_BVMUL) {
       for (u32 k = 0u; k < nc; k = k + 1u) {
         ctx.node_reach[ctx.pv.child_at(idx, k)] = 1u;
       }
@@ -503,19 +503,6 @@ bool build_dag_polys(BvPolyCtx & ctx) {
       } else {
         ctx.oom = 0u;
         ctx.pool_len = saved_pool;
-      }
-    } else if (op == NOP_BVSHL && nc == 2u && children_bv_ok) {
-      u32 rhs = ctx.pv.child_at(i, 1u);
-      if (ctx.pv.node_op(rhs) == NOP_BV_LIT && ctx.pv.node_ar(rhs) == AR_LITERAL) {
-        u64 sh = (ctx.pv.node_a1(rhs) == 0u)
-                     ? 0ULL
-                     : (ctx.pv.get_lit(ctx.pv.node_a0(rhs)) & ctx.mask);
-        if (sh >= static_cast<u64>(ctx.width)) {
-          ctx.node_poly[i] = empty_poly();
-        } else {
-          ctx.node_poly[i] = poly_scale(ctx, ctx.node_poly[ctx.pv.child_at(i, 0u)], 1ULL << sh);
-        }
-        handled = true;
       }
     }
     if (!handled) {

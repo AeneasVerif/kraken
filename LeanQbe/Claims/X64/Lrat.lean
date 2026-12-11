@@ -48,7 +48,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.Claims.X64.Lrat
 
-open Std.Sat Std.ExtHashMap Kraken
+open Std.Sat Std.ExtHashMap
+open Kraken (Labels)
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Amd64.LratBytes
 open LeanQbe.T.Examples.LratBytes
 
@@ -163,7 +164,7 @@ theorem lrat_check_bytes_x64_correct [hh : Host] (k₀ : Nat)
           (Eq (cnfBytes.At cnf_ptr) ⋆ Eq (prfBytes.At prf_ptr) ⋆ region work_ptr work_len) ⋆
           region (s.regs.get64 .rsp - BitVec.ofNat 64 (compiled.bound "lrat_check_bytes"))
             (compiled.bound "lrat_check_bytes" + 8) ⋆ R))
-      ⟨s, Labels.label "lrat_check_bytes"⟩ :=
+      ⟨s, Labels.label! "lrat_check_bytes"⟩ :=
   LeanQbe.T.Amd64.LratBytes.lrat_check_bytes_x64_correct k₀ hc hu cnf_ptr prf_ptr work_ptr
     cnfBytes prfBytes work_len hcnf hprf hwork s ra R hrdi hrsi hrdx hrcx hr8 hr9 hsp hmem
 
@@ -191,7 +192,7 @@ theorem lrat_check_bytes_x64_unsat [hh : Host] (k₀ : Nat)
     Eventually (step1 Host.exe)
       (fun st => st.pc = ra ∧ (st.data.regs.get64 .rax = 0 ∨ st.data.regs.get64 .rax = 1) ∧
         (st.data.regs.get64 .rax = 1 → cnf.Unsat))
-      ⟨s, Labels.label "lrat_check_bytes"⟩ :=
+      ⟨s, Labels.label! "lrat_check_bytes"⟩ :=
   LeanQbe.T.Amd64.LratBytes.lrat_check_bytes_x64_unsat k₀ hc hu cnf hvalid cnf_ptr prf_ptr
     work_ptr prfBytes work_len hcnf hprf hwork s ra R hrdi hrsi hrdx hrcx hr8 hr9 hsp hmem
 
@@ -200,7 +201,7 @@ theorem lrat_check_bytes_x64_accepts :
     letI : Host := compiled.host
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧ st.data.regs.get64 .rax = 1 ∧ nvBytesCnf.Unsat)
-      ⟨lratBytesAcceptState0, Labels.label "lrat_check_bytes"⟩ :=
+      ⟨lratBytesAcceptState0, Labels.label! "lrat_check_bytes"⟩ :=
   LeanQbe.T.Amd64.LratBytes.lrat_check_bytes_x64_accepts
 
 /-- Unconditional concrete rejecting execution on `compiled.host` (`%rax = 0`). -/
@@ -208,7 +209,7 @@ theorem lrat_check_bytes_x64_rejects :
     letI : Host := compiled.host
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧ st.data.regs.get64 .rax = 0)
-      ⟨lratBytesRejectState0, Labels.label "lrat_check_bytes"⟩ :=
+      ⟨lratBytesRejectState0, Labels.label! "lrat_check_bytes"⟩ :=
   LeanQbe.T.Amd64.LratBytes.lrat_check_bytes_x64_rejects
 
 end

@@ -5,12 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0Strings
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.lcnf_nat_to_str
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.r2b_str_alloc_cap
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.r2b_alloc_mpz
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.r2_alloc_sarray
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.r2_dec_obj
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt.lcnf_free_obj
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4bHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4cHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4dHelpers
@@ -574,7 +571,6 @@ public theorem lcnf_nat_to_str_wp (Γ : Env)
     refine FC.C0Stepper.wp_load_of _ _ _ i64 _ _ _ nObj.mpzMeta
       (by simpa [Arg.val_var, lift2] using hldMeta) ?_
     repeat rw [wp_let]; dsimp only [Op.wp, OpCode.wp, vals, Arg.val_var, Arg.val_imm, lift2]
-    refine ⟨by decide, ?_⟩
     have h32s : (BitVec.signExtend 64 (32 : BitVec 32)).toNat % 64 = 32 := by decide
     rw [h32s, lcnfObjMem_mpz_meta_shift hcanon]
     have hszVal : (BitVec.ofNat 64 nObj.arrSize).toNat = nObj.arrSize := by

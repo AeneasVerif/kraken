@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.SramWrappers
 import LeanQbe.T.Examples.Quartz.Elab.Notation
 meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 
-@[expose] public section
+public section
 
 /-!
 # Behavioral 1W1RS SRAM Primitive & Wrapper Transparency
@@ -85,16 +85,16 @@ abbrev ramMacBDb   {a d w : Nat} (mb : (RamMacroPortB a d w).interp) : BitVec d 
 /-! ## 2. Mask Expansion Helpers & Behavioral 1W1RS SRAM Primitive -/
 
 /-- Expand a 4-bit byte-write mask into a 32-bit bit-write mask (matching `qByteExpand4`). -/
-def expandByteMask4 (m : BitVec 4) : BitVec 32 :=
+@[expose] def expandByteMask4 (m : BitVec 4) : BitVec 32 :=
   let b (i : Nat) : BitVec 8 := if m.getLsbD i then 0xff#8 else 0x00#8
   ((b 3 ++ b 2) ++ b 1) ++ b 0
 
 /-- Full-word unmasked write mask (all `dataW` bits enabled). -/
-def expandUnmasked {dataW maskW : Nat} (_ : BitVec maskW) : BitVec dataW :=
+@[expose] def expandUnmasked {dataW maskW : Nat} (_ : BitVec maskW) : BitVec dataW :=
   ~~~0#dataW
 
 /-- Identity bit-level write mask (`maskW = dataW`). -/
-def expandBitMask {dataW : Nat} (m : BitVec dataW) : BitVec dataW := m
+@[expose] def expandBitMask {dataW : Nat} (m : BitVec dataW) : BitVec dataW := m
 
 /-- Plain-Lean behavioral state of a synchronous 1W1RS SRAM macro (`mem` + registered `rdReg`). -/
 structure SyncRamState (addrW dataW : Nat) where
@@ -102,7 +102,8 @@ structure SyncRamState (addrW dataW : Nat) where
   rdReg : BitVec dataW
 
 /-- Simultaneous read-during-write hazard condition on the same address. -/
-def isRdwHazard {addrW dataW maskW : Nat} (cmd : (Ram1w1rsCmd addrW dataW maskW).interp) : Prop :=
+@[expose] def isRdwHazard {addrW dataW maskW : Nat}
+    (cmd : (Ram1w1rsCmd addrW dataW maskW).interp) : Prop :=
   ramRdEn (ramCmdRd cmd) = 1#1 ∧
   ramWrEn (ramCmdWr cmd) = 1#1 ∧
   ramRdAddr (ramCmdRd cmd) = ramWrAddr (ramCmdWr cmd)
@@ -112,7 +113,7 @@ def isRdwHazard {addrW dataW maskW : Nat} (cmd : (Ram1w1rsCmd addrW dataW maskW)
 - Registered read output holds `rdReg` when `rd_en = 0#1`.
 - Exact read `s'.rdReg = s.mem cmd.rd.rd_addr` when `rd_en = 1#1` and not `isRdwHazard`.
 - Arbitrary `s'.rdReg` under simultaneous RDW (`rd_en = 1#1 ∧ wr_en = 1#1 ∧ rd_addr = wr_addr`). -/
-def SyncRamStep {addrW dataW maskW : Nat}
+@[expose] def SyncRamStep {addrW dataW maskW : Nat}
     (expandMask : BitVec maskW → BitVec dataW)
     (cmd : (Ram1w1rsCmd addrW dataW maskW).interp)
     (s s' : SyncRamState addrW dataW) : Prop :=
@@ -176,7 +177,7 @@ theorem SyncRamStep.deterministic_no_rdw {addrW dataW maskW : Nat}
 /-! ## 3. Functional-Mode Wrapper Transparency (`qRam1w1rs_functional_transparent`) -/
 
 /-- Functional active-low bit-write-enable mask produced by `qRam1w1rs g` on Port B. -/
-def funcWenBSpec (g : SramGeom) (wrMask : BitVec g.maskW) : BitVec g.wenbW :=
+@[expose] def funcWenBSpec (g : SramGeom) (wrMask : BitVec g.maskW) : BitVec g.wenbW :=
   match g.wenbW with
   | 0 => 0#0
   | w + 1 =>
@@ -228,7 +229,9 @@ theorem qRam1w1rs_functional_transparent (g : SramGeom) (modName : String)
       ramMacBCenb, ramMacBAb, ramMacBDb, ramMacBWenb,
       ramInCmBist, ramInCmAtpg, ramInBbOutQa, ramInRd, ramInWr, ramInCmd, ramCmdRd, ramCmdWr,
       ramRdEn, ramRdAddr, ramWrEn, ramWrMask, ramWrAddr, ramWrData] at *
-    simp [hAtpg, hBist, isZero_eq_not, QExpr.interp, QUnop.interp, QPath.get, QType.structGetAt]
+    simp [hAtpg, hBist, isZero_eq_not]
+    try dsimp only [QExpr.interp, QUnop.interp, QPath.get, QType.structGetAt]
+    try simp
     try rw [qByteExpand4_val_eq]
 
 /-- **Complete ATPG Flop Unobservability (`qRam1w1rs_obs_irrelevant`):**
@@ -282,7 +285,7 @@ structure CacheRams16Cmd where
   dcacheData  : Fin 4 → DataRamCmd.interp
 
 /-- Product transition relation for all `16` CPU cache SRAMs. -/
-def CacheRams16Step (cmd : CacheRams16Cmd) (s s' : CacheRams16) : Prop :=
+@[expose] def CacheRams16Step (cmd : CacheRams16Cmd) (s s' : CacheRams16) : Prop :=
   (∀ w : Fin 4,
     SyncRamStep expandUnmasked  (cmd.icacheBanks w) (s.icacheBanks w) (s'.icacheBanks w)) ∧
   (∀ w : Fin 4,
@@ -303,7 +306,7 @@ structure ChipRams18Cmd where
   mbox  : Fin 2 → MboxRamCmd.interp
 
 /-- Product transition relation for all `18` Baochip-1x SRAMs. -/
-def ChipRams18Step (cmd : ChipRams18Cmd) (s s' : ChipRams18) : Prop :=
+@[expose] def ChipRams18Step (cmd : ChipRams18Cmd) (s s' : ChipRams18) : Prop :=
   CacheRams16Step cmd.cache s.cache s'.cache ∧
   (∀ c : Fin 2, SyncRamStep expandUnmasked (cmd.mbox c) (s.mbox c) (s'.mbox c))
 

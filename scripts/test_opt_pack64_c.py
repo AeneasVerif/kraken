@@ -455,11 +455,13 @@ class OptPack64CTests(unittest.TestCase):
         self.assertIsNotNone(m_instr)
         assert m_instr is not None
         instr_ctors = re.findall(r"^\s*\|\s*([A-Za-z0-9_]+)\b", m_instr.group(1), re.M)
-        self.assertEqual(len(instr_ctors), 85)
-        self.assertEqual(instr_ctors[58], "ret")
-        self.assertEqual(instr_ctors[66], "ld8x")
-        self.assertEqual(instr_ctors[72], "jeq")
-        self.assertEqual(instr_ctors[84], "incjlt")
+        self.assertEqual(len(instr_ctors), 87)
+        self.assertEqual(instr_ctors[58], "callTable")
+        self.assertEqual(instr_ctors[59], "ret")
+        self.assertEqual(instr_ctors[67], "ld8x")
+        self.assertEqual(instr_ctors[73], "jeq")
+        self.assertEqual(instr_ctors[85], "incjlt")
+        self.assertEqual(instr_ctors[86], "stackAddr")
         self.assertIn("RT_LIMB_KERN = 85, RT_COUNT = 86", rt_src)
 
 

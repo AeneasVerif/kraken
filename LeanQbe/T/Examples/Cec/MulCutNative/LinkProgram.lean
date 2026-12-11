@@ -10,7 +10,7 @@ public import LeanQbe.T.Examples.Cec.MulCutNative.LinkSpec
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.WfLemmas
 
-@[expose] public section
+public section
 
 /-!
 # Verified Read-Only QBE-IR `MulCutNative` v2 Linkage Checker
@@ -31,7 +31,7 @@ open LeanQbe.T
 /-! ## 1. `CEC2` & `MulCutProblem` Header / Target Equality Checkers -/
 
 /-- Check `CEC2` gate acyclicity over `0 ≤ g < nGates` (gates start at word offset `5`). -/
-def mulCutLinkCheckCec2GatesFn : Fn :=
+@[expose] def mulCutLinkCheckCec2GatesFn : Fn :=
   tqbe $mul_cut_link_check_cec2_gates(%buf:l, %nPi:l, %nGates:l) -> l {
     %lim0 =l add %nPi, 1
     loop @lpCg(%g:l = 0) {
@@ -57,7 +57,7 @@ def mulCutLinkCheckCec2GatesFn : Fn :=
   }
 
 /-- Check `CEC2` output-pair literal bounds (`< origLen`) over `0 ≤ o < nOut`. -/
-def mulCutLinkCheckCec2OutsFn : Fn :=
+@[expose] def mulCutLinkCheckCec2OutsFn : Fn :=
   tqbe $mul_cut_link_check_cec2_outs(%buf:l, %offOuts:l, %nOut:l, %origLen:l) -> l {
     loop @lpCo(%o:l = 0) {
       %done =b cugel %o, %nOut
@@ -81,7 +81,7 @@ def mulCutLinkCheckCec2OutsFn : Fn :=
   }
 
 /-- Validate a complete `CEC2` buffer `(buf, len)` matching `LinkSpec.cec2ValidBs`. -/
-def mulCutLinkCheckCec2Fn : Fn :=
+@[expose] def mulCutLinkCheckCec2Fn : Fn :=
   tqbe $mul_cut_link_check_cec2(%buf:l, %len:l) -> l {
     %ge20 =b cugel %len, 20
     %al =l and %len, 3
@@ -124,7 +124,7 @@ def mulCutLinkCheckCec2Fn : Fn :=
   }
 
 /-- Check `MulCutProblem` header bounds and exact byte length (`parseMulCutProblem`). -/
-def mulCutLinkCheckCutHdrFn : Fn :=
+@[expose] def mulCutLinkCheckCutHdrFn : Fn :=
   tqbe $mul_cut_link_check_cut_hdr(%buf:l, %len:l) -> l {
     %ge24 =b cugel %len, 24
     %al =l and %len, 3
@@ -170,7 +170,7 @@ def mulCutLinkCheckCutHdrFn : Fn :=
 
 /-- Check exact word-for-word equality of `mul1SubProb.orig.nodes` (`sub[5..]`) vs
 `p.tgt.nodes` (`cut[6..]`) over `0 ≤ k < 2 * nGates`. -/
-def mulCutLinkCheckTgtGatesFn : Fn :=
+@[expose] def mulCutLinkCheckTgtGatesFn : Fn :=
   tqbe $mul_cut_link_check_tgt_gates(%subBuf:l, %cutBuf:l, %nGates:l) -> l {
     %nW =l shl %nGates, 1
     loop @lpTg(%k:l = 0) {
@@ -191,7 +191,7 @@ def mulCutLinkCheckTgtGatesFn : Fn :=
 
 /-- Check exact equality of `mul1SubProb.outs[o]` (side `0` = `.1`, `1` = `.2`) vs
 `p.tgtOuts[o]` over `0 ≤ o < nOut`. -/
-def mulCutLinkCheckTgtOutsFn : Fn :=
+@[expose] def mulCutLinkCheckTgtOutsFn : Fn :=
   tqbe $mul_cut_link_check_tgt_outs(%subBuf:l, %cutBuf:l, %nGates:l, %nOut:l, %side:l) -> l {
     %nG2 =l shl %nGates, 1
     %subOff =l add 5, %nG2
@@ -217,7 +217,7 @@ def mulCutLinkCheckTgtOutsFn : Fn :=
 /-! ## 2. Shell `CEC2` Embedding Checkers (`hMul1Shell`) -/
 
 /-- Validate `(shellPiToCec, cecPiToShell)` left-inverse table over `0 ≤ i < nShellPi`. -/
-def mulCutLinkCheckShellPiMapFn : Fn :=
+@[expose] def mulCutLinkCheckShellPiMapFn : Fn :=
   tqbe $mul_cut_link_check_shell_pimap(%witBuf:l, %offPiToCec:l, %offCecToPi:l,
       %nShellPi:l, %cecNPi:l) -> l {
     loop @lpSp(%i:l = 0) {
@@ -254,7 +254,7 @@ def mulCutLinkCheckShellPiMapFn : Fn :=
   }
 
 /-- Check `Spec.gateMatch` against a `CEC2` buffer whose AND gates start at word offset `5`. -/
-def mulCutLinkCecGateMatchFn : Fn :=
+@[expose] def mulCutLinkCecGateMatchFn : Fn :=
   tqbe $mul_cut_link_cec_gate_match(%cecBuf:l, %nPi:l, %nGates:l, %ma:l, %mb:l, %tl:l) -> l {
     %ma0 =b ceql %ma, 0
     %mb0 =b ceql %mb, 0
@@ -305,7 +305,7 @@ def mulCutLinkCecGateMatchFn : Fn :=
 
 /-- Map a shell literal `%lit` through `(shellPiToCec, shellGateMap)` into `mul1ShellProb`
 (`0xFFFFFFFF` if an unmapped PI is referenced). -/
-def mulCutLinkMapShellLitFn : Fn :=
+@[expose] def mulCutLinkMapShellLitFn : Fn :=
   tqbe $mul_cut_link_map_shell_lit(%witBuf:l, %offPiToCec:l, %offGateMap:l,
       %nShellPi:l, %lit:l) -> l {
     %v =l lshr %lit, 1
@@ -335,7 +335,7 @@ def mulCutLinkMapShellLitFn : Fn :=
   }
 
 /-- Check structural gate embedding of `cutBuf`'s `shell` AIG into `shellCecBuf`. -/
-def mulCutLinkCheckShellGatesFn : Fn :=
+@[expose] def mulCutLinkCheckShellGatesFn : Fn :=
   tqbe $mul_cut_link_check_shell_gates(%shellCecBuf:l, %cutBuf:l, %witBuf:l,
       %offPiToCec:l, %offGateMap:l) -> l {
     %nPi =l call $mul_cut_read_u32(%cutBuf, 0:l)
@@ -391,7 +391,7 @@ def mulCutLinkCheckShellGatesFn : Fn :=
   }
 
 /-- Check shell output-literal correspondence against `shellCecBuf.outs[o]` (`side = 0/1`). -/
-def mulCutLinkCheckShellOutsFn : Fn :=
+@[expose] def mulCutLinkCheckShellOutsFn : Fn :=
   tqbe $mul_cut_link_check_shell_outs(%shellCecBuf:l, %cutBuf:l, %witBuf:l,
       %offPiToCec:l, %offGateMap:l, %side:l) -> l {
     %nPi =l call $mul_cut_read_u32(%cutBuf, 0:l)
@@ -444,7 +444,7 @@ def mulCutLinkCheckShellOutsFn : Fn :=
 /-! ## 3. `BVP1` Lane Well-Formedness & Embedding Checkers (`hMul1Lanes`) -/
 
 /-- Check `BVP1` variable table `[0, 1, 1, 1, ..., nVars-1, 1]` starting at word offset `8`. -/
-def mulCutLinkCheckBvpVarsFn : Fn :=
+@[expose] def mulCutLinkCheckBvpVarsFn : Fn :=
   tqbe $mul_cut_link_check_bvp_vars(%bvpBuf:l, %nVars:l) -> l {
     loop @lpBv(%k:l = 0) {
       %done =b cugel %k, %nVars
@@ -466,7 +466,7 @@ def mulCutLinkCheckBvpVarsFn : Fn :=
   }
 
 /-- Check `BVP1` 1-bit core pairs `(2*m, 2*m+1)` for `2 ≤ id < nCore`. -/
-def mulCutLinkCheckBvpCoreFn : Fn :=
+@[expose] def mulCutLinkCheckBvpCoreFn : Fn :=
   tqbe $mul_cut_link_check_bvp_core(%bvpBuf:l, %nodesOff:l, %nVars:l, %nCore:l) -> l {
     loop @lpBc(%id:l = 2) {
       %done =b cugel %id, %nCore
@@ -528,7 +528,7 @@ def mulCutLinkCheckBvpCoreFn : Fn :=
   }
 
 /-- Check `BVP1` LHS & RHS `opAppend` chains (`sliceLen ≥ 2`) over `1 ≤ j < sliceLen`. -/
-def mulCutLinkCheckBvpChainsFn : Fn :=
+@[expose] def mulCutLinkCheckBvpChainsFn : Fn :=
   tqbe $mul_cut_link_check_bvp_chains(%bvpBuf:l, %nodesOff:l, %nCore:l, %sliceLen:l) -> l {
     %sm1 =l sub %sliceLen, 1
     %baseB =l add %nCore, %sm1
@@ -611,7 +611,7 @@ def mulCutLinkCheckBvpChainsFn : Fn :=
   }
 
 /-- Check `BVP1` tail nodes (`opEq` + `opBNot` root) and optional `opAppend` chains. -/
-def mulCutLinkCheckBvpTailFn : Fn :=
+@[expose] def mulCutLinkCheckBvpTailFn : Fn :=
   tqbe $mul_cut_link_check_bvp_tail(%bvpBuf:l, %nodesOff:l, %nNodes:l, %nCore:l, %sliceLen:l) -> l {
     %eqIdx =l sub %nNodes, 2
     %eq4 =l shl %eqIdx, 2
@@ -677,7 +677,7 @@ def mulCutLinkCheckBvpTailFn : Fn :=
   }
 
 /-- Validate a complete `BVP1` lane buffer `(bvpBuf, bvpLen)` matching `LinkSpec.bvpLaneValidBs`. -/
-def mulCutLinkCheckBvpWfFn : Fn :=
+@[expose] def mulCutLinkCheckBvpWfFn : Fn :=
   tqbe $mul_cut_link_check_bvp_wf(%bvpBuf:l, %bvpLen:l, %sliceLen:l) -> l {
     %s1 =b cugel %sliceLen, 1
     %s2 =b culel %sliceLen, 128
@@ -796,7 +796,7 @@ def mulCutLinkCheckBvpWfFn : Fn :=
   }
 
 /-- Check `LinkSpec.bvpGateMatch` on a valid `BVP1` core region. -/
-def mulCutLinkBvpGateMatchFn : Fn :=
+@[expose] def mulCutLinkBvpGateMatchFn : Fn :=
   tqbe $mul_cut_link_bvp_gate_match(%bvpBuf:l, %nodesOff:l, %nCore:l, %ma:l, %mb:l, %tl:l) -> l {
     %ma0 =b ceql %ma, 0
     %mb0 =b ceql %mb, 0
@@ -861,7 +861,7 @@ def mulCutLinkBvpGateMatchFn : Fn :=
   }
 
 /-- Check `bvpVarToPi` bounds (`1 ≤ varToPi[k] ≤ nPi`) over `0 ≤ k < nVars`. -/
-def mulCutLinkCheckBvpVarBoundsFn : Fn :=
+@[expose] def mulCutLinkCheckBvpVarBoundsFn : Fn :=
   tqbe $mul_cut_link_check_bvp_var_bounds(%witBuf:l, %offVarToPi:l, %nVars:l, %nPi:l) -> l {
     loop @lpVb(%k:l = 0) {
       %done =b cugel %k, %nVars
@@ -881,7 +881,7 @@ def mulCutLinkCheckBvpVarBoundsFn : Fn :=
 
 /-- Check `BvpPiMapOk` (`bvpVarToPi` bounds + `piToBvp` points to `opVar k` with
 `varToPi[k] = v+1`). -/
-def mulCutLinkCheckBvpPiMapFn : Fn :=
+@[expose] def mulCutLinkCheckBvpPiMapFn : Fn :=
   tqbe $mul_cut_link_check_bvp_pimap(%bvpBuf:l, %witBuf:l, %offVarToPi:l,
       %offPiToBvp:l, %nPi:l, %nCore:l) -> l {
     %nVars =l call $mul_cut_read_u32(%bvpBuf, 2:l)
@@ -935,7 +935,7 @@ def mulCutLinkCheckBvpPiMapFn : Fn :=
 
 /-- Map a lane literal `%lit` through `(piToBvp, laneMap)` into a `BVP1` core node
 (`0xFFFFFFFF` if an unmapped PI or out-of-COI gate is referenced). -/
-def mulCutLinkMapBvpLitFn : Fn :=
+@[expose] def mulCutLinkMapBvpLitFn : Fn :=
   tqbe $mul_cut_link_map_bvp_lit(%witBuf:l, %offPiToBvp:l, %offLaneMap:l, %nPi:l, %lit:l) -> l {
     %v =l lshr %lit, 1
     %inv =l and %lit, 1
@@ -966,7 +966,7 @@ def mulCutLinkMapBvpLitFn : Fn :=
   }
 
 /-- Check structural gate embedding of active COI gates of `cutBuf.lanes` into `bvpBuf`. -/
-def mulCutLinkCheckLaneGatesFn : Fn :=
+@[expose] def mulCutLinkCheckLaneGatesFn : Fn :=
   tqbe $mul_cut_link_check_lane_gates(%bvpBuf:l, %cutBuf:l, %witBuf:l,
       %offPiToBvp:l, %offLaneMap:l, %nCore:l) -> l {
     %nPi =l call $mul_cut_read_u32(%cutBuf, 0:l)
@@ -1026,7 +1026,7 @@ def mulCutLinkCheckLaneGatesFn : Fn :=
 
 /-- Check slice output correspondence of `cutBuf.laneOuts[lo .. lo+sliceLen)` against `bvpBuf`
 (`packed = (lo <<< 16) ||| (sliceLen <<< 1) ||| side`). -/
-def mulCutLinkCheckLaneOutsFn : Fn :=
+@[expose] def mulCutLinkCheckLaneOutsFn : Fn :=
   tqbe $mul_cut_link_check_lane_outs(%bvpBuf:l, %cutBuf:l, %witBuf:l,
       %offPiToBvp:l, %offLaneMap:l, %packed:l) -> l {
     %side =l and %packed, 1
@@ -1116,7 +1116,7 @@ def mulCutLinkCheckLaneOutsFn : Fn :=
 
 /-- Check one `BVP1` lane's PI-map + Gold & Impl lane embeddings
 (`slicePacked = (lo <<< 16) ||| len`). -/
-def mulCutLinkCheckOneLaneFn : Fn :=
+@[expose] def mulCutLinkCheckOneLaneFn : Fn :=
   tqbe $mul_cut_link_check_one_lane(%bvpPtr:l, %goldBuf:l, %implBuf:l,
       %witBuf:l, %witCur:l, %slicePacked:l) -> l {
     %lo =l lshr %slicePacked, 16
@@ -1164,7 +1164,7 @@ def mulCutLinkCheckOneLaneFn : Fn :=
 
 /-- Validate `laneSlices` bounds (`1 ≤ len_m ≤ 128`, `lo_m + len_m ≤ nCut`) over
 `0 ≤ m < nLanes`. -/
-def mulCutLinkCheckSlicesFn : Fn :=
+@[expose] def mulCutLinkCheckSlicesFn : Fn :=
   tqbe $mul_cut_link_check_slices(%witBuf:l, %offSlices:l, %nCut:l, %nLanes:l) -> l {
     loop @lpSl(%m:l = 0) {
       %done =b cugel %m, %nLanes
@@ -1189,7 +1189,7 @@ def mulCutLinkCheckSlicesFn : Fn :=
   }
 
 /-- Validate `cutToLane[c]` covers every `0 ≤ c < nCut` via `laneSlices`. -/
-def mulCutLinkCheckCutCoverFn : Fn :=
+@[expose] def mulCutLinkCheckCutCoverFn : Fn :=
   tqbe $mul_cut_link_check_cut_cover(%witBuf:l, %offCutToLane:l, %offSlices:l,
       %nCut:l, %nLanes:l) -> l {
     %rs =l call $mul_cut_link_check_slices(%witBuf, %offSlices, %nCut, %nLanes)
@@ -1223,7 +1223,7 @@ def mulCutLinkCheckCutCoverFn : Fn :=
 
 /-- Walk all `nLanes` framed `BVP1` lane buffers in `(bvpBuf, bvpLen)` and per-lane witness records
 in `(witBuf, witWords)`, checking exact framing exhaustion on both streams. -/
-def mulCutLinkCheckAllLanesFn : Fn :=
+@[expose] def mulCutLinkCheckAllLanesFn : Fn :=
   tqbe $mul_cut_link_check_all_lanes(%bvpBuf:l, %bvpLen:l, %witBuf:l, %witWords:l,
       %goldBuf:l, %implBuf:l) -> l {
     %nPi =l call $mul_cut_read_u32(%goldBuf, 0:l)
@@ -1297,7 +1297,7 @@ def mulCutLinkCheckAllLanesFn : Fn :=
 
 /-- Check all `16` cross-buffer dimension equalities, witness magic/version, and witness-section
 bounds (`dimsOk`) across `subBs`, `shellBs`, `goldBs`, `implBs`, and `witBuf`. -/
-def mulCutLinkCheckDimsFn : Fn :=
+@[expose] def mulCutLinkCheckDimsFn : Fn :=
   tqbe $mul_cut_link_check_dims(%pSub:l, %pShell:l, %pGold:l, %pImpl:l,
       %buf2:l, %witWords:l) -> l {
     %subNPi =l call $mul_cut_read_u32(%pSub, 2:l)
@@ -1363,7 +1363,7 @@ def mulCutLinkCheckDimsFn : Fn :=
   }
 
 /-- Check Gold & Impl target gates and outputs against `subBs` (`hMul1Link`). -/
-def mulCutLinkCheckTgtPartFn : Fn :=
+@[expose] def mulCutLinkCheckTgtPartFn : Fn :=
   tqbe $mul_cut_link_check_tgt_part(%pSub:l, %pGold:l, %pImpl:l, %subNG:l, %subNO:l) -> l {
     %rt0 =l call $mul_cut_link_check_tgt_gates(%pSub, %pGold, %subNG)
     %rt1 =l call $mul_cut_link_check_tgt_gates(%pSub, %pImpl, %subNG)
@@ -1381,7 +1381,7 @@ def mulCutLinkCheckTgtPartFn : Fn :=
   }
 
 /-- Check shell PI bijection and Gold & Impl shell gate/output embeddings (`hMul1Shell`). -/
-def mulCutLinkCheckShellPartFn : Fn :=
+@[expose] def mulCutLinkCheckShellPartFn : Fn :=
   tqbe $mul_cut_link_check_shell_part(%pShell:l, %pGold:l, %pImpl:l, %buf2:l,
       %nShellPi:l, %shNPi:l) -> l {
     %gNSh =l call $mul_cut_read_u32(%pGold, 5:l)
@@ -1408,7 +1408,7 @@ def mulCutLinkCheckShellPartFn : Fn :=
 
 /-- **Top-Level Exported `MulCutNative` v2 Linkage Checker:**
 `mul_cut_link_check(%buf0, %len0, %buf1, %len1, %buf2, %len2) -> l` (`1` iff `MulCutLinkOk`). -/
-def mulCutLinkCheckFn : Fn :=
+@[expose] def mulCutLinkCheckFn : Fn :=
   tqbe $mul_cut_link_check(%buf0:l, %len0:l, %buf1:l, %len1:l, %buf2:l, %len2:l) -> l {
     %a0 =l and %len0, 3
     %a1 =l and %len1, 3
@@ -1519,7 +1519,7 @@ def mulCutLinkCheckFn : Fn :=
   }
 
 /-- All `30` QBE functions implementing `mul_cut_link_check`. -/
-def mulCutLinkFns : List Fn :=
+@[expose] def mulCutLinkFns : List Fn :=
   [ mulCutLinkCheckCec2GatesFn, mulCutLinkCheckCec2OutsFn, mulCutLinkCheckCec2Fn
   , mulCutLinkCheckCutHdrFn, mulCutLinkCheckTgtGatesFn, mulCutLinkCheckTgtOutsFn
   , mulCutLinkCheckShellPiMapFn, mulCutLinkCecGateMatchFn, mulCutLinkMapShellLitFn

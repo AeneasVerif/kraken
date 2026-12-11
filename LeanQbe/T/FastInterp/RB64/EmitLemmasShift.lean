@@ -2082,50 +2082,51 @@ theorem emitOp_bit_sound {R : RB64.Prog} {info : RB64.FnInfo} (h65 : info.numSlo
     dsimp only [evalWord, encWordTup] at hsim
     dsimp only [opRB64Supported, opCodeFiSupported] at hsup; simp only [tyFiSupported_eq] at hsup
     cases t with
+    | bool =>
+      simp only [Ty.wordSupported, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
+      have hval : encVal vr = encVal va := by rw [encVal_eq_enc, encVal_eq_enc, hsim.1]
+      exact reachIn_emitMoveArg h65 s vs a va vr hval hcode hrel hreq hlen ha
     | bits n =>
       rw [opReqSlots_bswap] at hreq
       simp only [Ty.wordSupported, decide_eq_true_eq] at hsup
-      simp only [Ty.wordSupported, Ty.bswapOk, hsup] at hsim
-      split at hsim <;> try cases hsim
-      rename_i h8
-      have h8' : n % 8 = 0 := beq_iff_eq.mp h8
-      have hnb : (n % 8 != 0) = false := Bool.eq_false_iff.mpr (by simp [h8'])
+      simp only [Ty.wordSupported, hsup, decide_true, ↓reduceIte, Option.some.injEq,
+        Prod.mk.injEq] at hsim
+      let nb := 8 * (n / 8)
       let code : List RB64.Instr :=
         let d := UInt16.ofNat vs.length
-        if n % 8 != 0 then [.trap]
-        else if n == 0 then [.movi d 0]
-        else if n == 64 then QbeToRB64.emitUnary vs.length a .rev8
+        if nb == 0 then [.movi d 0]
+        else if nb == 64 then QbeToRB64.emitUnary vs.length a .rev8
         else QbeToRB64.emitUnary vs.length a
-          (fun dst sa => .opt (.bswapw dst sa (UInt8.ofNat (64 - n))))
+          (fun dst sa => .opt (.bswapw dst sa (UInt8.ofNat (64 - nb))))
       change RB64.CodeSliceAt R.code s.pc code at hcode
       change ∃ frame', RB64.ReachIn R code.length s
         { s with pc := s.pc + code.length, frame := frame' } ∧ _
       dsimp only [code] at hcode ⊢
-      simp only [hnb, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
-      by_cases hn0 : n = 0
-      · subst hn0
-        simp only [beq_self_eq_true, ↓reduceIte] at hcode ⊢
-        exact reachIn_emitMovi h65 s vs vr 0 (bv0_encVal_eq_zero vr).symm hcode hrel hreq hlen
-      · have hpos : 0 < n := Nat.pos_of_ne_zero hn0
-        have hne0 : (n == 0) = false := beq_false_of_ne hn0
+      by_cases hnb0 : nb = 0
+      · have hdiv0 : n / 8 = 0 := by omega
+        simp only [hnb0, beq_self_eq_true, ↓reduceIte] at hcode ⊢
+        have hvr : 0 = encVal vr := by
+          rw [encVal_eq_enc, ← hsim.1]; simp [bswapWord, Ty.wordWidth, hdiv0, bswapBytes]
+        exact reachIn_emitMovi h65 s vs vr 0 hvr hcode hrel hreq hlen
+      · have hnbpos : 0 < nb := Nat.pos_of_ne_zero hnb0
+        have hne0 : (nb == 0) = false := beq_false_of_ne hnb0
         simp only [hne0, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
-        simp only [Option.some.injEq, Prod.mk.injEq] at hsim
-        have hx : bswap64 (encVal va) >>> (UInt8.ofNat (64 - n)).toUInt64 = encVal vr := by
-          rw [encVal_eq_enc, encVal_eq_enc, bswap64_shr_eq_bswapWord hpos hsup h8' va]
+        have hx : bswap64 (encVal va) >>> (UInt8.ofNat (64 - nb)).toUInt64 = encVal vr := by
+          rw [encVal_eq_enc, encVal_eq_enc, bswap64_shr_eq_bswapWord hnbpos hsup va]
           exact hsim.1
-        by_cases hn64 : n = 64
-        · subst hn64
-          simp only [beq_self_eq_true, ↓reduceIte] at hcode ⊢
-          rw [show (UInt8.ofNat 0).toUInt64 = 0 by decide, UInt64.shiftRight_zero] at hx
+        by_cases hnb64 : nb = 64
+        · simp only [hnb64, beq_self_eq_true, ↓reduceIte] at hcode ⊢
+          rw [hnb64, show (UInt8.ofNat (64 - 64)).toUInt64 = 0 by decide,
+            UInt64.shiftRight_zero] at hx
           exact reachIn_emitUnary h65 s vs a va vr .rev8 bswap64
             (fun _ _ _ hg => step_of_codeAt_rev8 hg) hx hcode hrel hreq hlen ha
-        · have hne64 : (n == 64) = false := beq_false_of_ne hn64
+        · have hne64 : (nb == 64) = false := beq_false_of_ne hnb64
           simp only [hne64, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
           exact reachIn_emitUnary h65 s vs a va vr
-            (fun dst sa => .opt (.bswapw dst sa (UInt8.ofNat (64 - n))))
-            (fun x => bswap64 x >>> (UInt8.ofNat (64 - n)).toUInt64)
+            (fun dst sa => .opt (.bswapw dst sa (UInt8.ofNat (64 - nb))))
+            (fun x => bswap64 x >>> (UInt8.ofNat (64 - nb)).toUInt64)
             (fun _ _ _ hg => step_of_codeAt_bswapw hg) hx hcode hrel hreq hlen ha
-    | bool | float _ | pair _ _ => simp [Ty.wordSupported, Ty.bswapOk] at hsup hsim
+    | float _ | pair _ _ => simp [Ty.wordSupported] at hsup
   | clz n =>
     clear hc
     rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩

@@ -115,10 +115,12 @@ def multiDispGuardLoop : Func [i64, i32, i32] [i64] := fun _ _ (base, inv, n, ()
 mutual
 def countOuterLets {rs : List Ty} : TFlat rs → Nat
   | .let_ _ k => 1 + countOuterLets k
-  | .load _ _ k | .store _ _ k | .call _ _ _ k => countOuterLets k
+  | .load _ _ k | .store _ _ k | .call _ _ _ k _ => countOuterLets k
   | .jnz _ t e => countOuterLets t + countOuterLets e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group _ k => countOuterLets k
+  | .roAddr _ k | .callTable _ _ _ _ k => countOuterLets k
+  | .stackalloc _ _ _ body k => countOuterLets body + countOuterLets k
 end
 
 def funcOuterLets {as rs : List Ty} (f : Func as rs) : Nat :=

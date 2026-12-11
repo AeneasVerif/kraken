@@ -514,7 +514,7 @@ u64 crp_bv64_check(u64 *prob, u64 prob_len, u64 *cert, u64 cert_len, u64 *work, 
 /-- Linked Profile A (`BitVec 64`) module: shared `crpMon` + `crpBv64Core` (`0` externs!). -/
 def crpBv64Fns : List Fn := crpMon_fns ++ crpBv64Core_fns
 
-def crpBv64Module : Module := ⟨crpBv64Fns, [], []⟩
+def crpBv64Module : Module := ⟨crpBv64Fns, [], [], []⟩
 
 /-! ## Profile A Workspace State Invariant & Contracts -/
 

@@ -193,7 +193,7 @@ theorem armMovImm_wp [Host] (d : XReg) (c : BitVec 64) (s : MachineData) :
 
 theorem armImm12_some {n : Nat} {c : BitVec n} {ei : ExtOrImmReg}
     (_hn : n ≤ 64) (h : armImm12? c = some ei) :
-    ∀ w : RegWidth, ∀ [Labels] (p : Std.Rco Int64) (regs : Reg64s),
+    ∀ w : RegWidth, ∀ [Kraken.Labels] (p : Std.Rco Int64) (regs : Reg64s),
       ExtOrImmReg.interp (w := w) ei regs p = (c.setWidth n).setWidth w.bits := by
   dsimp only [armImm12?] at h
   split at h
@@ -667,7 +667,7 @@ theorem armJmp_spec {h : Host} {k j : Nat} {l : Sym} {s : MachineData}
   letI := h
   refine Host.eventually_of_interp_cps (List.isInfixAt_singleton.mp hc) ?_
   simp only [t_step_simp]
-  have hl' : Labels.label! l = Host.addrOf j := hl
+  have hl' : Kraken.Labels.label! l = Host.addrOf j := hl
   rw [hl']
   exact hk s (Machine.Frame.refl (M := armMach) armCondReads s armScratch [] FlagMask.none) rfl
 
@@ -685,11 +685,11 @@ theorem armJcc_spec {h : Host} {k j : Nat} {c : ArmCond} {l : Sym} {s : MachineD
   simp only [t_step_simp]
   have hrun := hk s
     (Machine.Frame.refl (M := armMach) armCondReads s armScratch [] FlagMask.none) rfl
-  have hl' : Labels.label! l = Host.addrOf j := hl
+  have hl' : Kraken.Labels.label! l = Host.addrOf j := hl
   cases hev : c.interp s.status
-  · simp only [hev, Bool.false_eq_true, ↓reduceIte, Effects.All]
+  · simp only [hev, Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All]
     exact hrun.2 hev
-  · simp only [hev, ↓reduceIte, Effects.All]
+  · simp only [hev, ↓reduceIte, Kraken.Effects.All]
     rw [hl']
     exact hrun.1 hev
 
@@ -711,7 +711,7 @@ theorem armJnzGpr_spec {h : Host} {k j : Nat} {r : Reg} {l : Sym} {b : Bool} {s 
       (b = false → armMach.Run h (k + (armJnzGpr r l).1.length) s' post)) :
     armMach.Run h k s post := by
   letI := h
-  have hl' : Labels.label! l = Host.addrOf j := hl
+  have hl' : Kraken.Labels.label! l = Host.addrOf j := hl
   cases r with
   | reg x =>
     refine Host.eventually_of_interp_cps (List.isInfixAt_singleton.mp hc) ?_
@@ -749,7 +749,7 @@ theorem armJnzGpr_spec {h : Host} {k j : Nat} {r : Reg} {l : Sym} {b : Bool} {s 
       · simp only [hbit]; rw [hl']; exact hrun.1 rfl
     · exact False.elim hf
 
-private theorem armAtDisp_eval [Labels] (s : MachineData) (rb : XReg) (disp : Int64)
+private theorem armAtDisp_eval [Kraken.Labels] (s : MachineData) (rb : XReg) (disp : Int64)
     (p : Std.Rco Int64) :
     (armAtDisp rb disp).eval s p = ((s.regs.getXReg rb).toBitVec + disp.toBitVec, s) := by
   simp only [AddrExpr.eval, ConstExpr.interp!, Reg64s.getRegOrSp_reg64, BitVec.signed,
@@ -757,19 +757,20 @@ private theorem armAtDisp_eval [Labels] (s : MachineData) (rb : XReg) (disp : In
   rw [← Int64.toInt_toBitVec]
   simp
 
-private theorem armAtIdx_eval [Labels] (s : MachineData) (rb idx : XReg) (p : Std.Rco Int64) :
+private theorem armAtIdx_eval [Kraken.Labels] (s : MachineData) (rb idx : XReg) (p :
+  Std.Rco Int64) :
     (armAtIdx rb idx).eval s p =
       ((s.regs.getXReg rb).toBitVec + (s.regs.getXReg idx).toBitVec, s) := by
   simp only [AddrExpr.eval, MemExtRegExpr.interp, BitVec.apply_mem_extend,
     Reg64s.getRegOrSp_reg64, Reg64s.getRegOrZr64, RegOrZr.base, BitVec.signed]
   exact congrArg (·, s) (ofInt_toInt_add_toNat _ _)
 
-private theorem armAtReg_eval [Labels] (s : MachineData) (rb : XReg) (p : Std.Rco Int64) :
+private theorem armAtReg_eval [Kraken.Labels] (s : MachineData) (rb : XReg) (p : Std.Rco Int64) :
     (atReg rb).eval s p = ((s.regs.getXReg rb).toBitVec, s) := by
   simp only [AddrExpr.eval, ConstExpr.interp!, Int64.toInt_zero, Reg64s.getRegOrSp_reg64,
     BitVec.signed, Int.add_zero, BitVec.ofInt_toInt]
 
-theorem armAtIdxExtScale_eval [Labels] (zextIdx : Bool) (s : MachineData)
+theorem armAtIdxExtScale_eval [Kraken.Labels] (zextIdx : Bool) (s : MachineData)
     (rb ri : XReg) {scale : Nat} {sc : AddrScale} {amt : MemExtendAmount}
     (hamt : armMemExtendAmount scale sc = some amt) (p : Std.Rco Int64) :
     (armAtIdxExtScale zextIdx rb ri amt).eval s p =
@@ -951,7 +952,7 @@ theorem armSetupIdxDispAddrScr_wp [Host] (scr : List (Reg × BitVec 64))
     let (setup, addr, scr', sa') := armSetupIdxDispAddrScr scr sa zextIdx scale rb ri sc disp
     (∃ rx, addr.base = .low (.reg rx) .W64) ∧
     _root_.Program.wp (emitClean setup) (fun s' =>
-      (∀ [Labels] p, addr.eval s' p =
+      (∀ [Kraken.Labels] p, addr.eval s' p =
         ((s.regs.getXReg rb).toBitVec +
           ((if zextIdx then ((s.regs.getXReg ri).toBitVec.setWidth 32).setWidth 64
             else (s.regs.getXReg ri).toBitVec) <<< sc.shift) + disp.toBitVec, s')) ∧
@@ -1068,7 +1069,7 @@ theorem armSetupAddrScr2_wp [Host] (scr : List (Reg × BitVec 64))
     let (setup, addr, scr', sa') := armSetupAddrScr2 scr sa scale a
     (∃ rx, addr.base = .low (.reg rx) .W64) ∧
     _root_.Program.wp (emitClean setup) (fun s' =>
-      (∀ [Labels] p, addr.eval s' p = (a.eval (get s), s')) ∧
+      (∀ [Kraken.Labels] p, addr.eval s' p = (a.eval (get s), s')) ∧
       (∀ x, x ≠ .X16 → s'.regs.getXReg x = s.regs.getXReg x) ∧
       s'.regs.SP = s.regs.SP ∧ s'.dmem = s.dmem ∧ s'.status = s.status ∧
       armMach.Frame armCondReads s s' [.reg .X16] [] maskNone ∧
@@ -1221,7 +1222,7 @@ theorem armSetupIdxDisp_wp [Host] (zextIdx : Bool) (scale : Nat) (rb ri : XReg)
     let (setup, addr) := armSetupIdxDispIns zextIdx scale rb ri sc disp
     (∃ rx, addr.base = .low (.reg rx) .W64) ∧
     _root_.Program.wp (emitClean setup) (fun s' =>
-      (∀ [Labels] p, addr.eval s' p =
+      (∀ [Kraken.Labels] p, addr.eval s' p =
         ((s.regs.getXReg rb).toBitVec +
           ((if zextIdx then ((s.regs.getXReg ri).toBitVec.setWidth 32).setWidth 64
             else (s.regs.getXReg ri).toBitVec) <<< sc.shift) + disp.toBitVec, s')) ∧
@@ -1239,7 +1240,7 @@ theorem armSetupAddrZext_wp [Host] (scale : Nat) (base idx : Reg) (sc : AddrScal
     ∃ (rb ri : XReg), base = .reg rb ∧ idx = .reg ri ∧
       (∃ rx, addr.base = .low (.reg rx) .W64) ∧
       _root_.Program.wp (emitClean setup) (fun s' =>
-        (∀ [Labels] p, addr.eval s' p =
+        (∀ [Kraken.Labels] p, addr.eval s' p =
           ((s.regs.getXReg rb).toBitVec +
             (((s.regs.getXReg ri).toBitVec.setWidth 32).setWidth 64 <<< sc.shift) +
             disp.toBitVec, s')) ∧
@@ -1269,7 +1270,7 @@ theorem armSetupAddr_wp [Host] (scale : Nat) (a : AddrArg Reg) (s : MachineData)
     let (setup, addr) := armSetupAddrIns scale a
     (∃ rx, addr.base = .low (.reg rx) .W64) ∧
     _root_.Program.wp (emitClean setup) (fun s' =>
-      (∀ [Labels] p, addr.eval s' p = (a.eval (get s), s')) ∧
+      (∀ [Kraken.Labels] p, addr.eval s' p = (a.eval (get s), s')) ∧
       (∀ x, x ≠ .X16 → s'.regs.getXReg x = s.regs.getXReg x) ∧
       s'.regs.SP = s.regs.SP ∧ s'.dmem = s.dmem ∧ s'.status = s.status ∧
       armMach.Frame armCondReads s s' [.reg .X16] [] maskNone) (fun _ _ => False) s := by

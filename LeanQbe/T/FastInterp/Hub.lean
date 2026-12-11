@@ -19,6 +19,9 @@ public import LeanQbe.T.FastInterp.Compile
 public import LeanQbe.T.FastInterp.CompileSound
 public import LeanQbe.T.FastInterp.CompileSoundCall
 public import LeanQbe.T.FastInterp.CompileSoundCommon
+public import LeanQbe.T.FastInterp.CompileStack
+public import LeanQbe.T.FastInterp.CompileStackSound
+public import LeanQbe.T.FastInterp.CompileStackWfLemmas
 public import LeanQbe.T.FastInterp.CompileWfLemmas
 public import LeanQbe.T.FastInterp.Core.AVMState
 public import LeanQbe.T.FastInterp.Core.Slot
@@ -49,6 +52,7 @@ public import LeanQbe.T.FastInterp.IndirectScanKernelPathLemmas
 public import LeanQbe.T.FastInterp.Instr
 public import LeanQbe.T.FastInterp.IrPrepass
 public import LeanQbe.T.FastInterp.IrPrepassLemmas
+public import LeanQbe.T.FastInterp.KernelMatchKit
 public import LeanQbe.T.FastInterp.KernelProofBase
 public import LeanQbe.T.FastInterp.LayoutLemmas
 public import LeanQbe.T.FastInterp.Leb128Kernel
@@ -146,6 +150,7 @@ public import LeanQbe.T.FastInterp.SlotAlloc
 public import LeanQbe.T.FastInterp.SlotAllocCopyProp
 public import LeanQbe.T.FastInterp.SlotAllocCopyPropLemmas
 public import LeanQbe.T.FastInterp.SlotAllocFastCertLemmas
+public import LeanQbe.T.FastInterp.SlotAllocHeuristics
 public import LeanQbe.T.FastInterp.SlotAllocLemmas
 public import LeanQbe.T.FastInterp.SlotAllocSpecLemmas
 public import LeanQbe.T.FastInterp.SlotAllocWfLemmas

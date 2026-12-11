@@ -202,6 +202,15 @@ theorem rewriteExpr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} 
           (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG)
           (hD.weaken (fun _ h => List.mem_append_right _ h) (fun _ h => h))
     | _ => exact .hlt
+  | roAddr sym _ ih =>
+    intro G' D' plan hG hD
+    cases plan with
+    | node1 pk =>
+      exact .roAddr sym fun v₁ v₂ =>
+        ih (.var v₁) (.var v₂) pk
+          (ctx_argRel_cons_var hG v₁ v₂)
+          (hD.weaken (fun _ h => List.mem_cons_of_mem _ h) (fun _ h => h))
+    | _ => exact .hlt
   | load t ha _ ih =>
     intro G' D' plan hG hD
     cases plan with
@@ -222,6 +231,28 @@ theorem rewriteExpr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} 
     | node1 pk =>
       exact .call f (TRel.flattenArgs hG hargs) fun xs₁ xs₂ =>
         ih (toArgTup xs₁) (toArgTup xs₂) pk
+          (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG)
+          (hD.weaken (fun _ h => List.mem_append_right _ h) (fun _ h => h))
+    | _ => exact .hlt
+  | callTable tbl hidx hargs _ ih =>
+    intro G' D' plan hG hD
+    cases plan with
+    | node1 pk =>
+      exact .callTable tbl (hidx.flattenArg hG) (TRel.flattenArgs hG hargs) fun xs₁ xs₂ =>
+        ih (toArgTup xs₁) (toArgTup xs₂) pk
+          (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG)
+          (hD.weaken (fun _ h => List.mem_append_right _ h) (fun _ h => h))
+    | _ => exact .hlt
+  | stackalloc size align _ _ ihb ihk =>
+    intro G' D' plan hG hD
+    cases plan with
+    | node2 pb pk =>
+      refine .stackalloc size align (fun p₁ p₂ d₁ d₂ => ?_) (fun xs₁ xs₂ => ?_)
+      · exact ihb (.var p₁) (.var p₂) (.keep d₁) (.keep d₂) pb
+          (ctx_argRel_cons_var hG p₁ p₂)
+          (fun q hq => by
+            cases hq with | head => exact .keep List.mem_cons_self | tail _ h' => exact nomatch h')
+      · exact ihk (toArgTup xs₁) (toArgTup xs₂) pk
           (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG)
           (hD.weaken (fun _ h => List.mem_append_right _ h) (fun _ h => h))
     | _ => exact .hlt
@@ -440,6 +471,11 @@ theorem rewriteExpr_callsOk {allowed : List SigEntry} {exits : List Sym} {rs : L
     cases p with
     | node1 pk => exact ih (toArgTup (Tup.units _)) (Tup.units _) pk hD hc
     | _ => trivial
+  | roAddr _ _ ih =>
+    intro p hD hc
+    cases p with
+    | node1 pk => exact ih (.var ()) () pk hD hc
+    | _ => trivial
   | load _ _ _ ih =>
     intro p hD hc
     cases p with
@@ -454,6 +490,22 @@ theorem rewriteExpr_callsOk {allowed : List SigEntry} {exits : List Sym} {rs : L
     intro p hD ⟨hf, hc⟩
     cases p with
     | node1 pk => exact ⟨hf, ih (toArgTup (Tup.units _)) (Tup.units _) pk hD hc⟩
+    | _ => trivial
+  | callTable _ _ _ _ ih =>
+    intro p hD ⟨hf, hc⟩
+    cases p with
+    | node1 pk => exact ⟨hf, ih (toArgTup (Tup.units _)) (Tup.units _) pk hD hc⟩
+    | _ => trivial
+  | @stackalloc _ _ _ _ ts _ _ _ _ _ _ ihb ihk =>
+    intro p hD ⟨hb, hk⟩
+    cases p with
+    | node2 pb pk =>
+      have hDb : DupCallsOkD allowed exits
+          ([⟨ts, (.keep () : DupL UnitV (fun _ => Unit) rs ts), ()⟩] :
+            Ctx (DupL UnitV (fun _ => Unit) rs) (fun _ => Unit)) := fun q hq => by
+        cases hq with | head => trivial | tail _ h' => exact nomatch h'
+      exact ⟨ihb (.var ()) () (.keep ()) () pb hDb hb,
+        ihk (toArgTup (Tup.units _)) (Tup.units _) pk hD hk⟩
     | _ => trivial
   | jnz _ _ _ iht ihe =>
     intro p hD ⟨ht, he⟩
@@ -534,6 +586,10 @@ theorem denote_toTFlat_callsOk {allowed : List SigEntry} {exits : List Sym} {rs 
     cases denoteArgs vs (idxArgs nv op₁.args) with
     | none => trivial
     | some _ => exact ih (Tup.levels ts nv) (Tup.units ts) (nv + ts.length) nl _ ls hc
+  | roAddr _ _ ih =>
+    intro nv nl vs ls hc
+    dsimp only [toTFlat, denote]
+    exact ih nv () (nv + 1) nl _ ls hc
   | load _ _ _ ih =>
     intro nv nl vs ls hc
     dsimp only [toTFlat, denote]
@@ -550,6 +606,16 @@ theorem denote_toTFlat_callsOk {allowed : List SigEntry} {exits : List Sym} {rs 
     cases denoteArgs vs _ with
     | none => trivial
     | some _ => exact ⟨hf, ih (Tup.levels _ nv) (Tup.units _) (nv + _) nl _ ls hc⟩
+  | callTable _ _ _ _ ih =>
+    intro nv nl vs ls ⟨hf, hc⟩
+    dsimp only [toTFlat, denote]
+    cases denoteArg vs _ <;> cases denoteArgs vs _ <;>
+      first | trivial | exact ⟨hf, ih (Tup.levels _ nv) (Tup.units _) (nv + _) nl _ ls hc⟩
+  | stackalloc _ _ _ _ ihb ihk =>
+    intro nv nl vs ls ⟨hb, hk⟩
+    dsimp only [toTFlat, denote, Expr.callsOk]
+    exact ⟨ihb nv () 0 () (nv + 1) 1 (⟨i64, ()⟩ :: vs) [⟨_, ()⟩] hb,
+      ihk (Tup.levels _ nv) (Tup.units _) (nv + _) nl (pushTup (Tup.units _) vs) ls hk⟩
   | jnz _ _ _ iht ihe =>
     intro nv nl vs ls ⟨ht, he⟩
     dsimp only [toTFlat, denote]

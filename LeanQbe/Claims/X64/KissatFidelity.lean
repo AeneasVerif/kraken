@@ -39,7 +39,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.Claims.X64.KissatFidelity
 
-open Std.Sat Std.ExtHashMap Kraken LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Amd64.KissatFidelity
+open Std.Sat Std.ExtHashMap LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Amd64.KissatFidelity
+open Kraken (Labels)
 open LeanQbe.T.Examples.Kissat.Src.Full LeanQbe.T.Examples.Kissat.Build.Amd64.Full
 open LeanQbe.T.Examples.Kissat.Proofs.Full LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Lib LeanQbe.T.Examples.Kissat.Spec.Solver
@@ -165,7 +166,7 @@ theorem solve_bytes_unsat_x64 [hh : Host] (k₀ : Nat) (hc : fullCert.code.IsInf
         (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆
           region (s.regs.get64 .rsp - BitVec.ofNat 64 (fullCert.bound "kissat_solve_bytes"))
             (fullCert.bound "kissat_solve_bytes" + 8) ⋆ R) st.data.dmem)
-      ⟨s, Labels.label "kissat_solve_bytes"⟩ :=
+      ⟨s, Labels.label! "kissat_solve_bytes"⟩ :=
   LeanQbe.T.Amd64.KissatFidelity.solve_bytes_unsat_x64 k₀ hc hu cnf_ptr work_ptr fuel cnfBytes
     wlen hcfit hwfit s ra R hrdi hrsi hrdx hrcx hr8 hsp hmem
 
@@ -188,7 +189,7 @@ theorem unsat_correct [hh : Host] (k₀ : Nat) (hc : fullCert.code.IsInfixAt Hos
           st.data.regs.get64 .rax = 20#64) ∧
         (st.data.regs.get64 .rax = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) ∧
         (st.data.regs.get64 .rax = 10#64 → ∃ cnf α, parseDimacs cnfBytes = some cnf ∧ cnf.Sat α))
-      ⟨s, Labels.label "kissat_solve_bytes"⟩ :=
+      ⟨s, Labels.label! "kissat_solve_bytes"⟩ :=
   LeanQbe.T.Amd64.KissatFidelity.unsat_correct k₀ hc hu cnf_ptr work_ptr fuel cnfBytes wlen
     hcfit hwfit s ra R hrdi hrsi hrdx hrcx hr8 hsp hmem
 

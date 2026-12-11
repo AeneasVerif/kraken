@@ -39,7 +39,8 @@ section
 namespace LeanQbeTest.T.MainCertTest
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.Amd64 Kraken
+open LeanQbe.T LeanQbe.T.Amd64
+open Kraken (Labels)
 open LeanQbeTest.T.Common.Fixtures
 
 theorem certMod_legalSig : LegalSigAll x64LegalTarget certMod.fns :=
@@ -147,7 +148,7 @@ theorem x64_main_eventually [hh : Host] (k₀ : Nat)
         (st.data.dmem =⋆ cell64 p (pairMem v d) ⋆
           region (s.regs.get64 .rsp - BitVec.ofNat 64 (x64Cert3.bound "main_entry"))
             (x64Cert3.bound "main_entry" + 8) ⋆ R))
-      ⟨s, Labels.label "main_entry"⟩ := by
+      ⟨s, Labels.label! "main_entry"⟩ := by
   obtain ⟨m, hm, hmEq⟩ := BenchmarkCertKit.sep_extract_eq hmem
   have hfn : x64Target.FnSpec hh "main_entry" mainSpec (x64Cert3.bound "main_entry") 0 :=
     (x64_module_fnspec k₀ hc hu (f := fnMain) fnMain_mem_certMod).2

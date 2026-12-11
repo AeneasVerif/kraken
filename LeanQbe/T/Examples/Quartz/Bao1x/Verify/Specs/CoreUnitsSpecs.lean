@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.DataCache
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.MulDiv
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.AesZkn
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
+import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CacheSpecs
 
 @[expose] public section
 
@@ -253,7 +254,7 @@ private theorem updateBank_clearAll
       (.var (rst, clearAll, ctxSw, doRefill, refEnt, bank, ())))).1 k).1.1 = 0#1 := by
   subst hClr
   rcases bank with ⟨ways, repl, ⟨⟩⟩
-  dsimp only [updateBankBody, qMapArray,
+  dsimp only [updateBankBody, qMapArray, qMapArrayGo, arrayIdxWidth,
     QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
     QType.default, QType.defaultStruct, QType.interp,
@@ -379,46 +380,30 @@ section CacheSpecs
 
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.ICache
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.DataCache
-open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.CacheCommon
 
 /-- **ICache Reset Certificate:** asserting `rst = 1#1` clears `loader.valid`, `hadError`,
 `cmdSent`, `wayToAllocate = 0#2`, `wordIndex = 0#2`, and sets `flushPending = 1#1`. -/
 theorem icache_reset_establishes
     (st : ICacheState.interp) (hit : ICacheHitOut.interp)
     (mmu : ICacheMmuLatch.interp) (ctrl : ICacheNextCtrlIn.interp) :
-    let ldr' := (qICacheNext.eval (1#1, st, hit, mmu, ctrl, ())).1.2.1
+    let ldr' := (evalQFns icacheNextFn (1#1, st, hit, mmu, ctrl, ())).1.2.1
     ldr'.1 = 0#1 ∧
     ldr'.2.2.1 = 0#1 ∧
     ldr'.2.2.2.1 = 1#1 ∧
     ldr'.2.2.2.2.2.2.1 = 0#1 ∧
     ldr'.2.2.2.2.2.2.2.1 = 0#2 ∧
     ldr'.2.2.2.2.2.2.2.2.1 = 0#2 := by
-  dsimp only [QCombModule.eval, qICacheNext, mkCombE, icacheNext,
-    victimStep, beatStep, icacheCfg,
-    QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
-    QType.default, QType.defaultStruct, QType.interp,
-    ICacheNextModIn, ICacheState, ICacheStateRec.qtype,
-    ICacheLoaderState, ICacheLoaderStateRec.qtype]
-  refine ⟨?_, ?_, ?_, ?_, rfl, rfl⟩
-  all_goals simp [BitVec.ofBool, bv1_one_or]
+  have ⟨hfp, hv, hhe, hcs, hwa, hwi⟩ :=
+    Specs.CacheSpecs.icache_reset_establishes (1#1, st, hit, mmu, ctrl, ()) rfl
+  exact ⟨hv, hhe, hfp, hcs, hwa, hwi⟩
 
 /-- **ICache Tag-Flusher Prefetch Halt:** while the hardware tag-flusher is active
 (`flushCounter[7] = 0#1`), `qICacheLookup` unconditionally asserts `prefetchHalt = 1#1`. -/
 theorem icache_flushing_halts_prefetch
     (inp : ICacheLookupIn.interp)
     (hFlush : inp.1.2.1.2.2.2.2.1.extractLsb' 7 1 = 0#1) :
-    (qICacheLookup.eval inp).1 = 1#1 := by
-  rcases inp with ⟨⟨dec, ⟨lv, la, he, fp, fc, frp, cs, wa, wi, ⟨⟩⟩, ⟨⟩⟩, fl, fpc, mmu, brd, trd, ⟨⟩⟩
-  dsimp only at hFlush
-  dsimp only [QCombModule.eval, qICacheLookup, mkCombE, icacheLookup,
-    QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
-    QType.default, QType.defaultStruct, QType.interp,
-    ICacheLookupIn, ICacheLookupOut, ICacheLookupOutRec.qtype,
-    ICacheState, ICacheStateRec.qtype, ICacheLoaderState, ICacheLoaderStateRec.qtype]
-  rw [hFlush]
-  simp [BitVec.ofBool, bv1_one_or, bv1_or_one]
+    (evalQFns icacheLookupFn inp).1 = 1#1 :=
+  Specs.CacheSpecs.icache_flushing_halts_prefetch inp hFlush
 
 /-- **DataCache Reset Certificate:** asserting `rst = 1#1` clears `flusherWaitDone`,
 `flusherCounter = 0#8`, `lrScReserved`, `memCmdSent`, `loaderValid`, `loaderCounter = 0#3`,
@@ -438,48 +423,23 @@ theorem dataCache_reset_establishes
     ctrl'.2.2.2.2.2.2.2.1 = 0#1 ∧
     ctrl'.2.2.2.2.2.2.2.2.1 = 0#3 ∧
     ctrl'.2.2.2.2.2.2.2.2.2.1 = 1#4 ∧
-    ctrl'.2.2.2.2.2.2.2.2.2.2.1 = 0#1 := by
-  dsimp only [QCombModule.eval, dcacheNextMod, dcacheNextFn, dcacheNextBody,
-    stepFlushCounter, beatStep, victimStep, dcacheCfg,
-    QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
-    QType.default, QType.defaultStruct, QType.interp,
-    DCacheNextIn, DCacheNextInRec.qtype, DCacheNextOut,
-    DataCacheState, DataCacheStateRec.qtype, DCacheCtrl, DCacheCtrlRec.qtype]
-  refine ⟨?_, rfl, ?_, ?_, ?_, ?_, rfl, rfl, ?_⟩
-  all_goals simp [BitVec.ofBool, bv1_one_or]
+    ctrl'.2.2.2.2.2.2.2.2.2.2.1 = 0#1 :=
+  Specs.CacheSpecs.dcache_reset_establishes
+    (1#1, st, wbComb, exec, memStage, wb, flushMem, sramRd, ()) rfl
 
 /-- **DataCache Tag-Flusher Execute Halt:** while `flusherCounter[7] = 0#1`, `dcacheWbCombMod`
 unconditionally asserts `cpu.execHaltIt = 1#1`. -/
 theorem dataCache_flushing_halts_execute
     (inp : DCacheWbCombIn.interp)
     (hFlush : inp.1.2.2.2.1.2.2.2.1.extractLsb' 7 1 = 0#1) :
-    (dcacheWbCombMod.eval inp).1.1 = 1#1 := by
-  rcases inp with ⟨⟨sA, sBMmu, sB, ⟨ar, av, fwd, fc, fs, lr, ms, lv, lc, lw, le, lvp, ⟨⟩⟩, ⟨⟩⟩,
-    wbV, wbSd, mcR, mrV, mrD, mrE, ⟨⟩⟩
-  dsimp only at hFlush
-  dsimp only [QCombModule.eval, dcacheWbCombMod, dcacheWbCombFn, dcacheWbCombBody,
-    QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
-    QType.default, QType.defaultStruct, QType.interp,
-    DCacheWbCombIn, DCacheWbCombInRec.qtype, DCacheWbCombOut, DCacheWbCombOutRec.qtype,
-    DCacheCpuOut, DCacheCpuOutRec.qtype, DataCacheState, DataCacheStateRec.qtype,
-    DCacheCtrl, DCacheCtrlRec.qtype]
-  rw [hFlush]
-  rfl
+    (dcacheWbCombMod.eval inp).1.1 = 1#1 :=
+  Specs.CacheSpecs.dcache_flushing_halts_execute inp hFlush
 
 /-- **DataCache AMO Valid Latch Identity:** `ctrl'.amoResultValid` is unconditionally equal to
 the current cycle's `wb.isStuck`. -/
 theorem dataCache_amoResultValid_prev_wbStuck (arg : DCacheNextIn.interp) :
-    (dcacheNextMod.eval arg).1.2.2.2.1.2.1 = arg.2.2.2.2.2.1.2.1 := by
-  rcases arg with ⟨rst, st, wbComb, exec, memStage, ⟨wbV, wbS, wbF, wbSd, ⟨⟩⟩, flushMem, sramRd, ⟨⟩⟩
-  dsimp only [QCombModule.eval, dcacheNextMod, dcacheNextFn, dcacheNextBody,
-    QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
-    QType.default, QType.defaultStruct, QType.interp,
-    DCacheNextIn, DCacheNextInRec.qtype, DCacheNextOut,
-    DataCacheState, DataCacheStateRec.qtype, DCacheCtrl, DCacheCtrlRec.qtype,
-    DCacheWbCtrlIn, DCacheWbCtrlInRec.qtype]
+    (dcacheNextMod.eval arg).1.2.2.2.1.2.1 = arg.2.2.2.2.2.1.2.1 :=
+  Specs.CacheSpecs.dcache_amoResultValid_prev_wbStuck arg
 
 end CacheSpecs
 
@@ -741,10 +701,10 @@ private theorem qRomSeq_hi_eq_fips (curRom : BitVec 32) (b : BitVec 8) :
   exact qInvMixCol_eq_fips _
 
 private theorem qAesPost_eq_rotl_xor (op : AesOp) (bs : BitVec 2) (rs1 rom : BitVec 32) :
-    qAesPost.eval (op.toQ, bs, rs1, rom, ()) =
-      rotl32BytesRef bs (qAesPost.eval (op.toQ, 0#2, 0#32, rom, ())) ^^^ rs1 := by
+    evalQFns aesPostFn (op.toQ, bs, rs1, rom, ()) =
+      rotl32BytesRef bs (evalQFns aesPostFn (op.toQ, 0#2, 0#32, rom, ())) ^^^ rs1 := by
   have hPost : ∀ (op : AesOp) (bs' : BitVec 2) (rs1' : BitVec 32),
-      qAesPost.eval (op.toQ, bs', rs1', rom, ()) =
+      evalQFns aesPostFn (op.toQ, bs', rs1', rom, ()) =
         rotl32BytesRef bs' (match op with
           | .esi  => 0#24 ++ rom.extractLsb' 0 8
           | .dsi  => 0#24 ++ rom.extractLsb' 24 8
@@ -757,7 +717,7 @@ private theorem qAesPost_eq_rotl_xor (op : AesOp) (bs : BitVec 2) (rs1 rom : Bit
       (match hbs' : bs'.toNat with
        | 0 | 1 | 2 | 3 =>
          have he2 := bv_eq_ofNat bs'; rw [he2, hbs']
-         dsimp only [QCombModule.eval, qAesPost, withRotl32Bytes, aesPostBody, rotl32BytesRef,
+         dsimp only [evalQFns, aesPostFn, withRotl32Bytes, aesPostBody, rotl32BytesRef,
            QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
            QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
            QType.default, QType.defaultStruct, QType.interp, QExpr.bfalse, QExpr.btrue,
@@ -794,7 +754,7 @@ private theorem bv32_bytes_extract_left (b3 b2 b1 b0 : BitVec 8) :
 
 private theorem qAesPost_zero_bs_rom_eq_col (op : AesOp) (curRom : BitVec 32) (b : BitVec 8) :
     let flag : BitVec 1 := BitVec.ofBool (match op with | .dsmi => true | _ => false)
-    qAesPost.eval (op.toQ, 0#2, 0#32, (qRomSeq.stepFn curRom (flag ++ b)).1, ()) =
+    evalQFns aesPostFn (op.toQ, 0#2, 0#32, (qRomSeq.stepFn curRom (flag ++ b)).1, ()) =
       aesZknColSpec op b := by
   cases op with
   | esi =>
@@ -805,9 +765,9 @@ private theorem qAesPost_zero_bs_rom_eq_col (op : AesOp) (curRom : BitVec 32) (b
     have ⟨h0, _, _, _⟩ := bv32_bytes_extract_right (fipsInvSBox b) (fipsGfMul 0x03#8 (fipsSBox b))
       (fipsGfMul 0x02#8 (fipsSBox b)) (fipsSBox b)
     have hPost : ∀ rom : BitVec 32,
-        qAesPost.eval (AesOp.esi.toQ, 0#2, 0#32, rom, ()) = 0#24 ++ rom.extractLsb' 0 8 := by
+        evalQFns aesPostFn (AesOp.esi.toQ, 0#2, 0#32, rom, ()) = 0#24 ++ rom.extractLsb' 0 8 := by
       intro rom
-      dsimp only [QCombModule.eval, qAesPost, withRotl32Bytes, aesPostBody,
+      dsimp only [evalQFns, aesPostFn, withRotl32Bytes, aesPostBody,
         QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
         QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
         QType.default, QType.defaultStruct, QType.interp, QExpr.bfalse, QExpr.btrue,
@@ -822,9 +782,9 @@ private theorem qAesPost_zero_bs_rom_eq_col (op : AesOp) (curRom : BitVec 32) (b
     have ⟨_, _, _, h3⟩ := bv32_bytes_extract_right (fipsInvSBox b) (fipsGfMul 0x03#8 (fipsSBox b))
       (fipsGfMul 0x02#8 (fipsSBox b)) (fipsSBox b)
     have hPost : ∀ rom : BitVec 32,
-        qAesPost.eval (AesOp.dsi.toQ, 0#2, 0#32, rom, ()) = 0#24 ++ rom.extractLsb' 24 8 := by
+        evalQFns aesPostFn (AesOp.dsi.toQ, 0#2, 0#32, rom, ()) = 0#24 ++ rom.extractLsb' 24 8 := by
       intro rom
-      dsimp only [QCombModule.eval, qAesPost, withRotl32Bytes, aesPostBody,
+      dsimp only [evalQFns, aesPostFn, withRotl32Bytes, aesPostBody,
         QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
         QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
         QType.default, QType.defaultStruct, QType.interp, QExpr.bfalse, QExpr.btrue,
@@ -839,11 +799,11 @@ private theorem qAesPost_zero_bs_rom_eq_col (op : AesOp) (curRom : BitVec 32) (b
     have ⟨h0, h1, h2, _⟩ := bv32_bytes_extract_right (fipsInvSBox b) (fipsGfMul 0x03#8 (fipsSBox b))
       (fipsGfMul 0x02#8 (fipsSBox b)) (fipsSBox b)
     have hPost : ∀ rom : BitVec 32,
-        qAesPost.eval (AesOp.esmi.toQ, 0#2, 0#32, rom, ()) =
+        evalQFns aesPostFn (AesOp.esmi.toQ, 0#2, 0#32, rom, ()) =
           (rom.extractLsb' 16 8 ++ (rom.extractLsb' 0 8 ++ rom.extractLsb' 0 8)) ++
             rom.extractLsb' 8 8 := by
       intro rom
-      dsimp only [QCombModule.eval, qAesPost, withRotl32Bytes, aesPostBody,
+      dsimp only [evalQFns, aesPostFn, withRotl32Bytes, aesPostBody,
         QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
         QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
         QType.default, QType.defaultStruct, QType.interp, QExpr.bfalse, QExpr.btrue,
@@ -876,10 +836,10 @@ private theorem qAesPost_zero_bs_rom_eq_col (op : AesOp) (curRom : BitVec 32) (b
       from rfl, qRomSeq_hi_eq_fips]
     dsimp only [romExpectedHi]
     have hPost : ∀ rom : BitVec 32,
-        qAesPost.eval (AesOp.dsmi.toQ, 0#2, 0#32, rom, ()) =
+        evalQFns aesPostFn (AesOp.dsmi.toQ, 0#2, 0#32, rom, ()) =
           rom.extractLsb' 8 24 ++ rom.extractLsb' 0 8 := by
       intro rom
-      dsimp only [QCombModule.eval, qAesPost, withRotl32Bytes, aesPostBody,
+      dsimp only [evalQFns, aesPostFn, withRotl32Bytes, aesPostBody,
         QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
         QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
         QType.default, QType.defaultStruct, QType.interp, QExpr.bfalse, QExpr.btrue,
@@ -894,17 +854,17 @@ ISA specification `aesZknIsaSpec op bs rs1 rs2` for EVERY `op : AesOp`, `bs : Bi
 and arbitrary 32-bit `rs1`, `rs2`, `curRom`. -/
 theorem aesZkn_pipelineComb_eq_isa
     (op : AesOp) (bs : BitVec 2) (rs1 rs2 curRom : BitVec 32) :
-    let addr := qRomAddr.eval (op.toQ, bs, rs2, ())
+    let addr := evalQFns romAddrFn (op.toQ, bs, rs2, ())
     let romWord := (qRomSeq.stepFn curRom addr).1
-    qAesPost.eval (op.toQ, bs, rs1, romWord, ()) =
+    evalQFns aesPostFn (op.toQ, bs, rs1, romWord, ()) =
       aesZknIsaSpec op bs rs1 rs2 := by
-  have hAddr : qRomAddr.eval (op.toQ, bs, rs2, ()) =
+  have hAddr : evalQFns romAddrFn (op.toQ, bs, rs2, ()) =
       BitVec.ofBool (match op with | .dsmi => true | _ => false) ++ selectByte32Ref bs rs2 := by
     cases op <;>
       (match hbs : bs.toNat with
        | 0 | 1 | 2 | 3 =>
          have hbe := bv_eq_ofNat bs; rw [hbe, hbs]
-         dsimp only [QCombModule.eval, qRomAddr, mkComb, romAddrExpr, selectByte32, selectByte32Ref,
+         dsimp only [evalQFns, romAddrFn, romAddrExpr, selectByte32, selectByte32Ref,
            qMux4, QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
            QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
            QType.default, QType.defaultStruct, QType.interp, AesRomAddrIn.qtype, AesOp.qtype,

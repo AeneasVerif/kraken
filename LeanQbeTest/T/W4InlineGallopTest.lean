@@ -172,6 +172,12 @@ private def countPrefetchT0 {rs : List Ty} (nv : Nat) (sgtLvls : List Nat)
       let (a1, b1, c1, e1) := countPrefetchT0Blocks nv sgtLvls inSgtT inSgtF bodies
       let (a2, b2, c2, e2) := countPrefetchT0 nv sgtLvls inSgtT inSgtF k
       (a1 + a2, b1 + b2, c1 + c2, e1 + e2)
+  | .roAddr _ k => countPrefetchT0 (nv + 1) sgtLvls inSgtT inSgtF k
+  | .callTable _ bs _ _ k => countPrefetchT0 (nv + bs.length) sgtLvls inSgtT inSgtF k
+  | .stackalloc _ _ ts body k =>
+      let (a1, b1, c1, e1) := countPrefetchT0 (nv + 1) sgtLvls inSgtT inSgtF body
+      let (a2, b2, c2, e2) := countPrefetchT0 (nv + ts.length) sgtLvls inSgtT inSgtF k
+      (a1 + a2, b1 + b2, c1 + c2, e1 + e2)
 
 private def countPrefetchT0Blocks {rs : List Ty} (nv : Nat) (sgtLvls : List Nat)
     (inSgtT inSgtF : Bool) : {sig : List (List Ty)} → TBlocks rs sig → Nat × Nat × Nat × Nat

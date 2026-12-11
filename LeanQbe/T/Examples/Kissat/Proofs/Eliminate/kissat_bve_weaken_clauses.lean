@@ -231,13 +231,14 @@ private theorem wcls_arrLens_push {h : FullHdr} {vs : ArrVals}
 private theorem wcls_frame_ext {h0 hL : FullHdr} {el' : BitVec 64}
     (hfr : BveWeakenFrame h0 hL) (hel : el'.toNat ≤ hL.extend_cap.toNat) :
     BveWeakenFrame h0 (hL.set_extend_len el') :=
-  hfr.trans ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hel⟩
+  hfr.trans ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hel,
+    rfl⟩
 
 private theorem wcls_frame_delBin {h0 hL : FullHdr} {wu' nb' : BitVec 64}
     (hfr : BveWeakenFrame h0 hL) :
     BveWeakenFrame h0 ((hL.set_wusable wu').set_num_binary nb') :=
   hfr.trans ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    hfr.extend_len_le⟩
+    hfr.extend_len_le, rfl⟩
 
 private theorem wcls_frame_dec {h0 hL : FullHdr} {hdr : BitVec 32}
     (hfr : BveWeakenFrame h0 hL) :
@@ -249,11 +250,11 @@ private theorem wcls_frame_dec {h0 hL : FullHdr} {hdr : BitVec 32}
     · split
       · split
         · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-            hfr.extend_len_le⟩
+            hfr.extend_len_le, rfl⟩
         · exact BveWeakenFrame.refl hfr.extend_len_le
       · split
         · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-            hfr.extend_len_le⟩
+            hfr.extend_len_le, rfl⟩
         · exact BveWeakenFrame.refl hfr.extend_len_le
   exact hfr.trans hstep
 
@@ -261,7 +262,7 @@ private theorem wcls_frame_garb {h0 hL : FullHdr} {ag' : BitVec 64}
     (hfr : BveWeakenFrame h0 hL) :
     BveWeakenFrame h0 (hL.set_arena_garbage ag') :=
   hfr.trans ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    hfr.extend_len_le⟩
+    hfr.extend_len_le, rfl⟩
 
 private theorem wcls_bveHeapIdx_eq {h0 hL : FullHdr} (hcfg : h0.CfgEq hL) :
     bveHeapIdx hL = bveHeapIdx h0 := by

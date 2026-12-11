@@ -237,9 +237,10 @@ def regFileNext {var : QType → Type} {fn : QType → QType → Type}
 
 -- 5. Standalone Module Wrappers (`QCombModule` / `QSeqModule`)
 
-/-- Standalone WriteBack stage combinational unit (`QCombModule`). -/
-def qWbStageComb : QCombModule WbStageIn WbStageOut :=
-  mkCombE "vex_wb_stage_comb" fun inpVar => (quartz|
+/-- Standalone WriteBack stage combinational unit (`QFns`). -/
+def wbStageCombFn (var : QType → Type) (fn : QType → QType → Type) :
+    QFns var fn WbStageIn WbStageOut :=
+  .retFn "vex_wb_stage_comb" "inp" fun inpVar => (quartz|
     let i : WbStageIn := $(.var inpVar)
     $wbStageComb(i))
 
@@ -268,7 +269,7 @@ theorem regFileState_dims :
     RegFileState.hasNoPadding = true ∧
     WbBypassBuf.hasNoPadding = true := by decide
 
-theorem qWbStageComb_wf : qWbStageComb.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem wbStageCombFn_wf : QFns.Wf wbStageCombFn := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 theorem resolveOperand_wf : resolveOperand.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 theorem qRegFileNext_wf : qRegFileNext.Wf :=
   QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)

@@ -170,6 +170,7 @@ theorem transSortOk_of_bounds {h : FullHdr} {vs : ArrVals} {n : BitVec 64}
 structure TransLitFrame (h h' : FullHdr) : Prop where
   hdr : DenseHdrFrame h h'
   arena_len : h'.arena_len = h.arena_len
+  first_reducible : h'.first_reducible = h.first_reducible
   wlen : h'.wlen = h.wlen
   fuel : h'.fuel = h.fuel
   probing : h'.probing = h.probing
@@ -181,11 +182,12 @@ namespace TransLitFrame
 
 theorem refl {h : FullHdr} (hdm : h.dense_mode = 0#64) (hl0 : h.cur_level = 0#64) :
     TransLitFrame h h :=
-  ⟨DenseHdrFrame.refl h, rfl, rfl, rfl, rfl, rfl, hdm, hl0⟩
+  ⟨DenseHdrFrame.refl h, rfl, rfl, rfl, rfl, rfl, rfl, hdm, hl0⟩
 
 theorem trans {h₁ h₂ h₃ : FullHdr}
     (h₁₂ : TransLitFrame h₁ h₂) (h₂₃ : TransLitFrame h₂ h₃) : TransLitFrame h₁ h₃ :=
-  ⟨h₁₂.hdr.trans h₂₃.hdr, h₂₃.arena_len.trans h₁₂.arena_len, h₂₃.wlen.trans h₁₂.wlen,
+  ⟨h₁₂.hdr.trans h₂₃.hdr, h₂₃.arena_len.trans h₁₂.arena_len,
+   h₂₃.first_reducible.trans h₁₂.first_reducible, h₂₃.wlen.trans h₁₂.wlen,
    h₂₃.fuel.trans h₁₂.fuel, h₂₃.probing.trans h₁₂.probing, h₂₃.oom.trans h₁₂.oom,
    h₂₃.dense_mode, h₂₃.cur_level_zero⟩
 
@@ -197,6 +199,7 @@ end TransLitFrame
 structure TransReductionFrame (h h' : FullHdr) : Prop where
   hdr : DenseHdrFrame h h'
   arena_len : h'.arena_len = h.arena_len
+  first_reducible : h'.first_reducible = h.first_reducible
   probing : h'.probing = h.probing
   dense_mode : h'.dense_mode = 0#64
   cur_level_zero : h'.cur_level = 0#64
@@ -206,17 +209,18 @@ namespace TransReductionFrame
 
 theorem refl {h : FullHdr} (hdm : h.dense_mode = 0#64) (hl0 : h.cur_level = 0#64) :
     TransReductionFrame h h :=
-  ⟨DenseHdrFrame.refl h, rfl, rfl, hdm, hl0, Nat.le_refl _⟩
+  ⟨DenseHdrFrame.refl h, rfl, rfl, rfl, hdm, hl0, Nat.le_refl _⟩
 
 theorem trans {h₁ h₂ h₃ : FullHdr}
     (h₁₂ : TransReductionFrame h₁ h₂) (h₂₃ : TransReductionFrame h₂ h₃) :
     TransReductionFrame h₁ h₃ :=
-  ⟨h₁₂.hdr.trans h₂₃.hdr, h₂₃.arena_len.trans h₁₂.arena_len, h₂₃.probing.trans h₁₂.probing,
+  ⟨h₁₂.hdr.trans h₂₃.hdr, h₂₃.arena_len.trans h₁₂.arena_len,
+   h₂₃.first_reducible.trans h₁₂.first_reducible, h₂₃.probing.trans h₁₂.probing,
    h₂₃.dense_mode, h₂₃.cur_level_zero, Nat.le_trans h₂₃.fuel_le h₁₂.fuel_le⟩
 
 theorem of_transLitFrame {h h' : FullHdr} (hf : TransLitFrame h h') :
     TransReductionFrame h h' :=
-  ⟨hf.hdr, hf.arena_len, hf.probing, hf.dense_mode, hf.cur_level_zero,
+  ⟨hf.hdr, hf.arena_len, hf.first_reducible, hf.probing, hf.dense_mode, hf.cur_level_zero,
    hf.fuel ▸ Nat.le_refl _⟩
 
 end TransReductionFrame

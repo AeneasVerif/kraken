@@ -45,7 +45,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.Claims.X64.Compiler
 
-open Std.ExtHashMap Kraken LeanQbe.T LeanQbe.T.Amd64
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.Amd64
+open Kraken (Labels)
 
 public section
 
@@ -223,7 +224,7 @@ theorem isEven_x64_correct [hh : Host] (k₀ : Nat)
         st.data.regs.get64 .rsp = s.regs.get64 .rsp + 8#64 ∧ (st.data.dmem =⋆
           region (s.regs.get64 .rsp - BitVec.ofNat 64 (LinkRec.evenOddCompiled.boundAt k))
             (LinkRec.evenOddCompiled.boundAt k + 8) ⋆ R))
-      ⟨s, Labels.label "isEven"⟩ :=
+      ⟨s, Labels.label! "isEven"⟩ :=
   LinkRec.isEven_x64_correct k₀ hc hu hk n hn s ra R hrdi hsp hmem
 
 /-- Arbitrary-`Host` heap-mutating `tracer` correctness (`%rax = a + b`, `*p := a + b`). -/
@@ -240,34 +241,34 @@ theorem tracer_x64_correct [hh : Host] (k₀ : Nat)
         st.data.regs.get64 .rsp = s.regs.get64 .rsp + 8#64 ∧ (st.data.dmem =⋆ cell64 p (a + b) ⋆
           region (s.regs.get64 .rsp - BitVec.ofNat 64 (Litmus.tracerCompiled.bound "tracer"))
             (Litmus.tracerCompiled.bound "tracer" + 8) ⋆ R))
-      ⟨s, Labels.label "tracer"⟩ :=
+      ⟨s, Labels.label! "tracer"⟩ :=
   Litmus.tracer_x64_correct k₀ hc hu a b p v0 s ra R ha hb hpp hsp hmem
 
 /-- Unconditional concrete run: `isEven(4) = 1`. -/
 theorem isEven_4_x64_nonvacuous :
     letI : Host := LinkRec.evenOddCompiled.host
     Eventually (step1 Host.exe) (fun st => st.pc = 0x1234 ∧ st.data.regs.get64 .rax = 1#64)
-      ⟨LinkRec.evenOddState 4 4#64, Labels.label "isEven"⟩ := LinkRec.isEven_4_x64_nonvacuous
+      ⟨LinkRec.evenOddState 4 4#64, Labels.label! "isEven"⟩ := LinkRec.isEven_4_x64_nonvacuous
 
 /-- Unconditional concrete run: `isEven(5) = 0`. -/
 theorem isEven_5_x64_nonvacuous :
     letI : Host := LinkRec.evenOddCompiled.host
     Eventually (step1 Host.exe) (fun st => st.pc = 0x1234 ∧ st.data.regs.get64 .rax = 0#64)
-      ⟨LinkRec.evenOddState 5 5#64, Labels.label "isEven"⟩ := LinkRec.isEven_5_x64_nonvacuous
+      ⟨LinkRec.evenOddState 5 5#64, Labels.label! "isEven"⟩ := LinkRec.isEven_5_x64_nonvacuous
 
 /-- Unconditional concrete run: `recSum(3, 5) = 6`. -/
 theorem recSum_normal_x64_nonvacuous :
     letI : Host := LinkRec.recSumCompiled.host
     Eventually (step1 Host.exe) (fun st => st.pc = 0x1234 ∧ st.data.regs.get64 .rax = 6#64)
-      ⟨LinkRec.recSumState 5 3#64 5#64, Labels.label "recSum"⟩ :=
+      ⟨LinkRec.recSumState 5 3#64 5#64, Labels.label! "recSum"⟩ :=
   LinkRec.recSum_normal_x64_nonvacuous
 
 /-- Unconditional concrete run: `recSum(5, 2)` exits via `out_of_fuel(3)`. -/
 theorem recSum_out_of_fuel_x64_nonvacuous :
     letI : Host := LinkRec.recSumCompiled.host
     Eventually (step1 Host.exe)
-      (fun st => st.pc = Labels.label "out_of_fuel" ∧ st.data.regs.get64 .rdi = 3#64)
-      ⟨LinkRec.recSumState 2 5#64 2#64, Labels.label "recSum"⟩ :=
+      (fun st => st.pc = Labels.label! "out_of_fuel" ∧ st.data.regs.get64 .rdi = 3#64)
+      ⟨LinkRec.recSumState 2 5#64 2#64, Labels.label! "recSum"⟩ :=
   LinkRec.recSum_out_of_fuel_x64_nonvacuous
 
 /-- Unconditional concrete run: `tracer(40, 2, 0x1000) = 42`. -/
@@ -277,7 +278,7 @@ theorem tracer_x64_nonvacuous :
         (st.data.dmem =⋆ cell64 0x1000#64 42#64 ⋆
           region (0x0ff8#64 - BitVec.ofNat 64 (Litmus.tracerCompiled.bound "tracer"))
             (Litmus.tracerCompiled.bound "tracer" + 8) ⋆ emp))
-      ⟨Litmus.tracerState0, Labels.label "tracer"⟩ := Litmus.tracer_x64_nonvacuous
+      ⟨Litmus.tracerState0, Labels.label! "tracer"⟩ := Litmus.tracer_x64_nonvacuous
 
 end
 

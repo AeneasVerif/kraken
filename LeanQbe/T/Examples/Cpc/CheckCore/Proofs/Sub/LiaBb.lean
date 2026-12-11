@@ -98,47 +98,6 @@ open scoped LeanQbe.T.FC
              else d.nodeSortExt vt.toNat = .int ∨ d.nodeSortExt vt.toNat = .real)) →
         Q (r, ()) m
 
-/-- `cpcJustifyLfkHypSpec` with `nVars ≤ 67108865` (`CPC_MAX_SUB_COUNT + 1`). -/
-@[expose] public def cpcJustifyLfkHypCapSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
-  fun (workPtr, stepPtr, vmapPtr, nvAndSort, hypPtr, scratchPtr, ()) m Q _ =>
-    ∃ (wfMode : WfMode) (in0Ptr in0Len certPtr certLen workLen : BitVec 64)
-      (in0 cert : List UInt8) (p : Prob) (rom : List UInt8) (c : Cert)
-      (allSorts : Array SmtSort) (allSyms : Array (SymKind × FunSig))
-      (allNodes : Array ValidNodeInfo) (stepIdx pos : Nat)
-      (ws : CpcWork) (s : StepRec) (premTerms : List TermId)
-      (vmapOff : Nat) (hypBs : List UInt8) (h : Linarith.LinHyp)
-      (scrLen : Nat) (R_hyp F : Mem 64 → Prop),
-      let d : DagView := ⟨p, c⟩; let wl := computeWorkLayout p.header.nNodes.toNat c.header
-      let nVars := (nvAndSort &&& 0xFFFFFFFF#64).toNat; let arithSort := (nvAndSort >>> 32).toNat
-      let auxOff := c.header.layout.auxOff
-      stepPtr = certPtr + BitVec.ofNat 64 (c.header.layout.stepOff + 4 * pos) ∧
-      RawStepRuleActiveCtx wfMode in0Ptr in0Len certPtr certLen workPtr workLen
-        in0 cert p rom c allSorts allSyms allNodes stepIdx pos ws s premTerms ∧
-      0 < nVars ∧ nVars ≤ 67108865 ∧ arithSort ≤ 1 ∧
-      vmapPtr = certPtr + BitVec.ofNat 64 (auxOff + vmapOff) ∧
-      auxOff + vmapOff + 4 * (1 + nVars) ≤ cert.length ∧ decodeOneLfkHyp? hypBs = some h ∧
-      8 * nVars + 64 ≤ scrLen ∧ scratchPtr.toNat ≥ workPtr.toNat + wl.scratchOff ∧
-      scratchPtr.toNat + scrLen = workPtr.toNat + workLen.toNat ∧
-      ((hypPtr.toNat + hypBs.length < 2 ^ 64 ∧ R_hyp = bytes hypPtr hypBs) ∨
-       (∃ hypOff : Nat,
-          R_hyp = emp ∧ hypPtr = certPtr + BitVec.ofNat 64 (auxOff + hypOff) ∧
-          auxOff + hypOff + hypBs.length ≤ cert.length ∧
-          hypBs = (cert.drop (auxOff + hypOff)).take hypBs.length)) ∧
-      (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆
-        bytes workPtr ws.state.toBytes ⋆
-        array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆
-        R_hyp ⋆ region scratchPtr scrLen ⋆ F) m ∧
-      ∀ (r : BitVec 64) (m' : Mem 64),
-        (r = 0#64 ∨ r = 1#64) →
-        (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆
-          bytes workPtr ws.state.toBytes ⋆
-          array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆
-          R_hyp ⋆ region scratchPtr scrLen ⋆ F) m' →
-        (r = 1#64 →
-          let vmapTids := auxVmapTids (cert.drop (auxOff + vmapOff)) 1 (nVars - 1)
-          DagLinHypJustified d premTerms s.header.concl arithSort vmapTids h) →
-        Q (r, ()) m'
-
 /-! ## 2. Shared Arithmetic, Bit-Packing & C0 Stepper Helpers -/
 
 private theorem eq_of_bne_false {α : Type} [BEq α] [LawfulBEq α] {a b : α}
@@ -925,7 +884,7 @@ public theorem cpc_check_bb_leaf_wp (Γ : Env)
     (hAuxRd32 : Γ.Has "cpc_aux_rd32" cpcAuxRd32Spec)
     (hAuxRd64 : Γ.Has "cpc_aux_rd64" cpcAuxRd64Spec)
     (hVmap : Γ.Has "cpc_validate_vmap" cpcValidateVmapCapSpec)
-    (hJust : Γ.Has "cpc_justify_lfk_hyp" cpcJustifyLfkHypCapSpec)
+    (hJust : Γ.Has "cpc_justify_lfk_hyp" cpcJustifyLfkHypSpec)
     (hPath : Γ.Has "cpc_match_bb_path_bound" cpcMatchBbPathBoundCapSpec)
     (hLfk : Γ.Has "lfk_check_bytes" lfkCheckBytesSpec) :
     ∀ xs m Q X, cpcCheckBbLeafSpec xs m Q X →
@@ -1106,8 +1065,15 @@ public theorem cpc_check_bb_leaf_wp (Γ : Env)
   have hnvLo : (nVarsBv &&& 0xFFFFFFFF#64).toNat = nVarsBv.toNat := by
     rw [BitVec.toNat_and, show (0xFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 32 - 1 from rfl,
       Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt hnv32]
-  have hnvHi : (nVarsBv >>> 32).toNat = 0 := by
-    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.div_eq_of_lt hnv32]
+  have hnvHi : ((nVarsBv >>> 32) &&& 1#64).toNat = 0 := by
+    have h0 : nVarsBv >>> 32 = 0#64 := BitVec.eq_of_toNat_eq
+      (by rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.div_eq_of_lt hnv32]; rfl)
+    rw [h0]; rfl
+  have hnvFm : ((nVarsBv >>> 33) &&& 1#64) = 0#64 := by
+    have h0 : nVarsBv >>> 33 = 0#64 := BitVec.eq_of_toNat_eq
+      (by rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
+            Nat.div_eq_of_lt (Nat.lt_trans hnv32 (by decide))]; rfl)
+    rw [h0]; rfl
   refine wp_loop_inv (ts := [i64, i64])
     (fun (posW, hi, ()) ml =>
       hi.toNat ≤ nHypsBv.toNat ∧ posW.toNat ≤ plenWBv.toNat ∧
@@ -1240,6 +1206,8 @@ public theorem cpc_check_bb_leaf_wp (Γ : Env)
         exact ⟨hposLt, hntLt24, hntEq, hkindLe, hfitPlen, hyp, hhypDec, hhypOk⟩
     · c0_hstraight; refine wp_jnz_split' (fun _ => ?_) (fun hhoNeB => ?_)
       · sapply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hJust
+        unfold cpcJustifyLfkHypSpec; dsimp only
+        rw [ite_eq_left_of_eq_true _ _ (eq_true hnvFm)]
         refine ⟨wfMode, in0Ptr, in0Len, certPtr, certLen, workLen, in0, cert, p, rom, c,
           allSorts, allSyms, allNodes, stepIdx, pos, ws, s, premTerms, vmapOffBv.toNat,
           (cert.drop (auxOff + lpOffBv.toNat + 8 * posW.toNat)).take

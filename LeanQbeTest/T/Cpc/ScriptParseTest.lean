@@ -27,8 +27,8 @@ End-to-end verification of `LeanQbe.T.Examples.Cpc.Script.{Ast,Parse,Print}`:
 3. Fail-closed negative diagnostic tests (`errContains`) rejecting malformed tokens, leading-zero
    numerals, backslashes in quoted symbols, malformed S-expressions/commands, and unknown commands.
 4. Full real cvc5 `smtlib-cpc-0.1.0` corpus parse + `parse ∘ print` round-trip + printer fixpoint
-   check across 100% (`352/352`) of `Cpc/corpus` `.cpc` proofs and `174/174` `.smt2` scripts
-   (plus `9/9` `examples/*.cpc` and `1/1` `examples/*.smt2`).
+   check across 100% of checked-in `test/cpc/corpus` (`246/246` `.cpc` + `151/151` `.smt2`)
+   or external `Cpc/corpus` (`352` `.cpc` + `174` `.smt2`, plus `9/9` examples & `1/1` `.smt2`).
 5. Strict `<= std3` axiom audit and zero-compiler-import isolation check.
 -/
 
@@ -354,8 +354,8 @@ private meta def verifyOneCorpusFile (p : System.FilePath) : IO Nat := do
     throw (IO.userError s!"[PRINTER FIXPOINT MISMATCH] {p}")
   return s1.cmds.length
 
-/-- Run full corpus parse + round-trip verification across `Cpc/corpus` (352 `.cpc` + 174 `.smt2`)
-and any top-level `examples/` scripts. -/
+/-- Run full corpus parse + round-trip verification across `test/cpc/corpus` (246 `.cpc` + 151
+`.smt2`) or external `Cpc/corpus` (352 `.cpc` + 174 `.smt2`) and any `examples/` scripts. -/
 private meta def runCorpusVerification : IO Unit := do
   let some root ← resolveCorpusRoot?
     | throw (IO.userError
@@ -364,12 +364,12 @@ private meta def runCorpusVerification : IO Unit := do
   let hasSubCorpus ← subCorpus.pathExists
   let primaryDir := if hasSubCorpus then subCorpus else root
   let (corpusCpcs, corpusSmt2s) ← collectCorpusFiles primaryDir 16
-  if corpusCpcs.size < 352 then
+  if corpusCpcs.size < 246 then
     throw (IO.userError
-      s!"expected at least 352 .cpc files in {primaryDir}, found {corpusCpcs.size}")
-  if corpusSmt2s.size < 174 then
+      s!"expected at least 246 .cpc files in {primaryDir}, found {corpusCpcs.size}")
+  if corpusSmt2s.size < 151 then
     throw (IO.userError
-      s!"expected at least 174 .smt2 files in {primaryDir}, found {corpusSmt2s.size}")
+      s!"expected at least 151 .smt2 files in {primaryDir}, found {corpusSmt2s.size}")
   let mut cpcCmds : Nat := 0
   for f in corpusCpcs do
     cpcCmds := cpcCmds + (← verifyOneCorpusFile f)

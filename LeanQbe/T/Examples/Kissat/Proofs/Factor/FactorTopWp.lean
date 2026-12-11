@@ -1523,8 +1523,7 @@ public theorem fac_touch_scan_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
             fstep
             · ftactic =>
                 rw [wp_let_sub_eq]
-                simp only [Ty.hasFloat, Bool.false_eq_true, ite_false, lift2, Arg.val_var,
-                  Arg.val_imm]
+                simp only [lift2, Arg.val_var, Arg.val_imm]
                 have hidx_pos : 0 < idx.toNat := by
                   simpa using (by assumption : BitVec.toNat 0 < idx.toNat)
                 have hidx1 : (idx - 1).toNat = idx.toNat - 1 := by

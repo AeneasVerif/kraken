@@ -139,19 +139,23 @@ private def countUmulw : {rs : List Ty} → TFlat rs → Nat
   | _, .let_ op k => isUmulwCode op.code + countUmulw k
   | _, .load _ _ k => countUmulw k
   | _, .store _ _ k => countUmulw k
-  | _, .call _ _ _ k => countUmulw k
+  | _, .call _ _ _ k _ => countUmulw k
   | _, .jnz _ t e => countUmulw t + countUmulw e
   | _, .jump _ _ | _, .ret _ | _, .exit _ _ | _, .hlt => 0
   | _, .group _ k => countUmulw k
+  | _, .roAddr _ k | _, .callTable _ _ _ _ k => countUmulw k
+  | _, .stackalloc _ _ _ body k => countUmulw body + countUmulw k
 
 private def countJnz : {rs : List Ty} → TFlat rs → Nat
   | _, .let_ _ k => countJnz k
   | _, .load _ _ k => countJnz k
   | _, .store _ _ k => countJnz k
-  | _, .call _ _ _ k => countJnz k
+  | _, .call _ _ _ k _ => countJnz k
   | _, .jnz _ t e => 1 + countJnz t + countJnz e
   | _, .jump _ _ | _, .ret _ | _, .exit _ _ | _, .hlt => 0
   | _, .group _ k => countJnz k
+  | _, .roAddr _ k | _, .callTable _ _ _ _ k => countJnz k
+  | _, .stackalloc _ _ _ body k => countJnz body + countJnz k
 
 /-- Normative structural IR check: `p256Mul` reifies to exactly `20` `umulw` and `0` `jnz`. -/
 theorem p256Mul_ir_counts :

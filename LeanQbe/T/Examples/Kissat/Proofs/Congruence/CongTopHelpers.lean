@@ -221,11 +221,12 @@ public theorem cg_core_congr_set_hdr {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hdc : CongDenseCore F0 F_cur h vs) (hhdr : UnitHdrFrame h h')
     (hwl : h'.wlen = h.wlen) (hdm : h'.dense_mode = h.dense_mode)
     (hpr : h'.propagated = h.propagated) (hte : h'.trail_end = h.trail_end)
-    (hinc : h'.inconsistent = h.inconsistent) (hcl : h'.cur_level = h.cur_level) :
+    (hinc : h'.inconsistent = h.inconsistent) (hcl : h'.cur_level = h.cur_level)
+    (hfr : h'.first_reducible = h.first_reducible) :
     CongDenseCore F0 F_cur h' vs := by
   have hinc_s : h'.inconsistent ≠ 0#64 → (cnfOfClauses F_cur).Unsat := by
     rw [hinc]; exact hdc.witness.inconsistent_sound
-  exact cg_congDenseCore_congr hdc hhdr.cfg hhdr.cur_vars hhdr.arena_len hwl hdm
+  exact cg_congDenseCore_congr hdc hhdr.cfg hhdr.cur_vars hhdr.arena_len hfr hwl hdm
     (hcl ▸ hdc.cur_level_zero) hte hpr hinc_s
     rfl rfl rfl rfl rfl rfl rfl rfl rfl
 
@@ -238,7 +239,7 @@ public theorem cg_coreState_with_ant_res {F0 : CNF Nat} {F_cur : List (List Nat)
   have hhdr : UnitHdrFrame h h' := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hlen' : ArrLensOk h' congAllArrs vs := fun a ha => by
     rw [expectedArrLen_congr_hdr hhdr.cfg a]; exact hst.arr_lens a ha
-  have hcore' := cg_core_congr_set_hdr hst.core hhdr rfl rfl rfl rfl rfl rfl
+  have hcore' := cg_core_congr_set_hdr hst.core hhdr rfl rfl rfl rfl rfl rfl rfl
   exact ⟨hlen', hcore', hst.hdr.trans hhdr, hst.arena_refs, hst.repr_inv, hst.glue_used23_eq⟩
 
 public theorem cg_coreState_with_oom {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -249,7 +250,7 @@ public theorem cg_coreState_with_oom {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hhdr : UnitHdrFrame h h' := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hlen' : ArrLensOk h' congAllArrs vs := fun a ha => by
     rw [expectedArrLen_congr_hdr hhdr.cfg a]; exact hst.arr_lens a ha
-  have hcore' := cg_core_congr_set_hdr hst.core hhdr rfl rfl rfl rfl rfl rfl
+  have hcore' := cg_core_congr_set_hdr hst.core hhdr rfl rfl rfl rfl rfl rfl rfl
   exact ⟨hlen', hcore', hst.hdr.trans hhdr, hst.arena_refs, hst.repr_inv, hst.glue_used23_eq⟩
 
 public theorem cg_coreState_with_num_red {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -260,7 +261,7 @@ public theorem cg_coreState_with_num_red {F0 : CNF Nat} {F_cur : List (List Nat)
   have hhdr : UnitHdrFrame h h' := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hlen' : ArrLensOk h' congAllArrs vs := fun a ha => by
     rw [expectedArrLen_congr_hdr hhdr.cfg a]; exact hst.arr_lens a ha
-  have hcore' := cg_core_congr_set_hdr hst.core hhdr rfl rfl rfl rfl rfl rfl
+  have hcore' := cg_core_congr_set_hdr hst.core hhdr rfl rfl rfl rfl rfl rfl rfl
   exact ⟨hlen', hcore', hst.hdr.trans hhdr, hst.arena_refs, hst.repr_inv, hst.glue_used23_eq⟩
 
 public theorem cg_coreState_with_num_irred {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -271,7 +272,7 @@ public theorem cg_coreState_with_num_irred {F0 : CNF Nat} {F_cur : List (List Na
   have hhdr : UnitHdrFrame h h' := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hlen' : ArrLensOk h' congAllArrs vs := fun a ha => by
     rw [expectedArrLen_congr_hdr hhdr.cfg a]; exact hst.arr_lens a ha
-  have hcore' := cg_core_congr_set_hdr hst.core hhdr rfl rfl rfl rfl rfl rfl
+  have hcore' := cg_core_congr_set_hdr hst.core hhdr rfl rfl rfl rfl rfl rfl rfl
   exact ⟨hlen', hcore', hst.hdr.trans hhdr, hst.arena_refs, hst.repr_inv, hst.glue_used23_eq⟩
 
 public theorem cg_coreState_with_cong_cnt {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -282,7 +283,7 @@ public theorem cg_coreState_with_cong_cnt {F0 : CNF Nat} {F_cur : List (List Nat
   have hhdr : UnitHdrFrame h h' := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hlen' : ArrLensOk h' congAllArrs vs := fun a ha => by
     rw [expectedArrLen_congr_hdr hhdr.cfg a]; exact hst.arr_lens a ha
-  have hcore' := cg_core_congr_set_hdr hst.core hhdr rfl rfl rfl rfl rfl rfl
+  have hcore' := cg_core_congr_set_hdr hst.core hhdr rfl rfl rfl rfl rfl rfl rfl
   exact ⟨hlen', hcore', hst.hdr.trans hhdr, hst.arena_refs, hst.repr_inv, hst.glue_used23_eq⟩
 
 public theorem cg_coreState_rebase {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -309,7 +310,7 @@ public theorem cg_coreState_set_arr {F0 : CNF Nat} {F_cur : List (List Nat)}
     intro b hb he; subst he
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hna
     rcases hna with rfl | rfl <;> revert hb <;> decide
-  have hcore' := cg_congDenseCore_congr hst.core rfl rfl rfl rfl rfl hst.core.cur_level_zero
+  have hcore' := cg_congDenseCore_congr hst.core rfl rfl rfl rfl rfl rfl hst.core.cur_level_zero
     rfl rfl hst.core.witness.inconsistent_sound
     (hun .values (hne .values (by decide))) (hun .level (hne .level (by decide)))
     (hun .reason (hne .reason (by decide))) (hun .trail (hne .trail (by decide)))
@@ -348,7 +349,7 @@ public theorem cg_coreState_of_extractGates {F0 : CNF Nat} {F_cur : List (List N
   have hwv_m : vs_m.watch_vec = vs.watch_vec := (heq .watch_vec (by decide)).trans hwv
   have hws_m : vs_m.watch_stk = vs.watch_stk := (heq .watch_stk (by decide)).trans hws
   have hrp_m : vs_m.repr = vs.repr := hne .repr (by decide)
-  have hcore' := cg_congDenseCore_congr hst.core hhdr.cfg rfl rfl rfl rfl
+  have hcore' := cg_congDenseCore_congr hst.core hhdr.cfg rfl rfl rfl rfl rfl
     hst.core.cur_level_zero rfl rfl hst.core.witness.inconsistent_sound
     hva_m (hne .level (by decide)) (hne .reason (by decide))
     (hne .trail (by decide)) (hne .trail_pos (by decide))
@@ -426,6 +427,7 @@ public theorem cg_coreState_of_extractItes {F0 : CNF Nat} {F_cur : List (List Na
       caps := cg_congCapBounds_of_cfgEq hst.core.caps hhdr.cfg
       witness := hw'
       nodup := by rw [har_m]; exact hst.core.nodup
+      first_red_ok := by rw [har_m]; exact hst.core.first_red_ok
       cur_level_zero := hst.core.cur_level_zero
       dense_nonzero := hst.core.dense_nonzero }
   have hrefs' : arenaClauseRefs vs_m.arena h'.arena_len.toNat =
@@ -456,7 +458,7 @@ public theorem cg_coreState_of_sub_cong {F0 : CNF Nat} {F_cur : List (List Nat)}
   have heq : ∀ a ∈ sub, vs_m a = vs' a := fun a ha => cgOverlay_mem ha
   have har_m : vs_m.arena = vs'.arena := heq .arena h_ar
   have hrp_m : vs_m.repr = vs'.repr := heq .repr h_rp
-  have hcore_m := cg_congDenseCore_congr hcore' rfl rfl rfl rfl rfl hcore'.cur_level_zero
+  have hcore_m := cg_congDenseCore_congr hcore' rfl rfl rfl rfl rfl rfl hcore'.cur_level_zero
     rfl rfl hcore'.witness.inconsistent_sound
     (heq .values h_vals) (heq .level h_lvl) (heq .reason h_rsn)
     (heq .trail h_trl) (heq .trail_pos h_tp) (heq .frame_trail h_ft)
@@ -543,8 +545,12 @@ public theorem cg_coreState_markGarb {F0 : CNF Nat} {F_cur : List (List Nat)}
       srch_ok := hsrch' }
   have hb' := cg_denseHdrBounds_of_same hst.core.bounds hhdr.cfg rfl rfl rfl rfl rfl
   have hcore' : CongDenseCore F0 F_cur h' vs' :=
-    ⟨hb', cg_congCapBounds_of_cfgEq hst.core.caps hhdr.cfg, hw', hnd', hst.core.cur_level_zero,
-      hst.core.dense_nonzero⟩
+    ⟨hb', cg_congCapBounds_of_cfgEq hst.core.caps hhdr.cfg, hw', hnd',
+      by
+        unfold FirstReducibleOk
+        rw [show h'.first_reducible = h.first_reducible from rfl, hrefs_eq]
+        exact hst.core.first_red_ok,
+      hst.core.cur_level_zero, hst.core.dense_nonzero⟩
   have hrepr' : CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr := hst.repr_inv
   exact ⟨hlen', hcore', hst.hdr.trans hhdr, hrefs_eq.trans hst.arena_refs, hrepr',
     hst.glue_used23_eq⟩
@@ -643,6 +649,7 @@ public theorem cg_coreState_of_pushWatch {F0 : CNF Nat} {F_cur : List (List Nat)
       caps := cg_congCapBounds_of_cfgEq hst.core.caps hhdr.cfg
       witness := hw'
       nodup := by rw [har']; exact hst.core.nodup
+      first_red_ok := by rw [har']; exact hst.core.first_red_ok
       cur_level_zero := hst.core.cur_level_zero
       dense_nonzero := hst.core.dense_nonzero }
   have hrefs' : arenaClauseRefs vs'.arena h'.arena_len.toNat =
@@ -786,7 +793,7 @@ public theorem cg_coreState_shrink_slice {F0 : CNF Nat} {F_cur : List (List Nat)
   have hb' := cg_denseHdrBounds_of_same hst.core.bounds hhdr.cfg rfl rfl rfl rfl rfl
   have hcore' : CongDenseCore F0 F_cur h' vs' :=
     ⟨hb', cg_congCapBounds_of_cfgEq hst.core.caps hhdr.cfg, hw', hst.core.nodup,
-      hst.core.cur_level_zero, hst.core.dense_nonzero⟩
+      hst.core.first_red_ok, hst.core.cur_level_zero, hst.core.dense_nonzero⟩
   exact ⟨hlen', hcore', hst.hdr.trans hhdr, hst.arena_refs, hst.repr_inv, hst.glue_used23_eq⟩
 
 public theorem cg_coreState_of_defrag {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -861,6 +868,7 @@ public theorem cg_coreState_of_defrag {F0 : CNF Nat} {F_cur : List (List Nat)}
       caps := cg_congCapBounds_of_cfgEq hst.core.caps hhdr.cfg
       witness := hw'
       nodup := by rw [har']; exact hst.core.nodup
+      first_red_ok := by rw [har']; exact hst.core.first_red_ok
       cur_level_zero := hst.core.cur_level_zero
       dense_nonzero := hst.core.dense_nonzero }
   have hrefs' : arenaClauseRefs vs'.arena h'.arena_len.toNat =
@@ -1137,8 +1145,11 @@ public theorem cg_coreState_of_saveBins {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hb' : DenseHdrBounds h' :=
     { hst.core.bounds with wlen_le := hwlen_le }
   have hcore' : CongDenseCore F0 F_cur h' vs' :=
-    ⟨hb', cg_congCapBounds_of_cfgEq hst.core.caps hhdr.cfg, hw', hnd', hst.core.cur_level_zero,
-      hst.core.dense_nonzero⟩
+    ⟨hb', cg_congCapBounds_of_cfgEq hst.core.caps hhdr.cfg, hw', hnd',
+      by
+        change FirstReducibleOk h.arena_len.toNat h.first_reducible vs'.arena
+        unfold FirstReducibleOk; rw [hrefs_eq]; exact hst.core.first_red_ok,
+      hst.core.cur_level_zero, hst.core.dense_nonzero⟩
   exact ⟨hlen', hcore', hst.hdr.trans hhdr, hrefs_eq.trans hst.arena_refs,
     by rw [hrp_e]; exact hst.repr_inv, by rw [hgu_e]; exact hst.glue_used23_eq⟩
 
@@ -1148,6 +1159,7 @@ public theorem cg_coreState_of_restoreBins {F0 : CNF Nat} {F_cur : List (List Na
     (hhdr : UnitHdrFrame h h') (hdb' : DenseHdrBounds h')
     (hlen_rb : ArrLensOk h' (congRestoreBinsArrs ++ [.wsort]) vs')
     (hcl0' : h'.cur_level = 0#64) (hdm' : h'.dense_mode = h.dense_mode)
+    (hfr' : h'.first_reducible = h.first_reducible)
     (htr' : ClauseTrailOk F0 F_cur h' vs')
     (hmw' : ModeWatchesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat h'.wlen.toNat h'.dense_mode
       vs.arena vs'.watch_vec vs'.watch_stk) :
@@ -1202,6 +1214,7 @@ public theorem cg_coreState_of_restoreBins {F0 : CNF Nat} {F_cur : List (List Na
       caps := cg_congCapBounds_of_cfgEq hst.core.caps hhdr.cfg
       witness := hw_m
       nodup := by rw [hhdr.arena_len, har_m]; exact hst.core.nodup
+      first_red_ok := by rw [hhdr.arena_len, hfr', har_m]; exact hst.core.first_red_ok
       cur_level_zero := hcl0'
       dense_nonzero := hdm' ▸ hst.core.dense_nonzero }
   have hrefs_m : arenaClauseRefs vs_m.arena h'.arena_len.toNat =
@@ -1295,6 +1308,7 @@ public theorem cg_coreState_of_flushBins {F0 : CNF Nat} {F_cur : List (List Nat)
       caps := cg_congCapBounds_of_cfgEq hst.core.caps hhdr.cfg
       witness := hw'
       nodup := by rw [har']; exact hst.core.nodup
+      first_red_ok := by rw [har']; exact hst.core.first_red_ok
       cur_level_zero := hst.core.cur_level_zero
       dense_nonzero := hst.core.dense_nonzero }
   exact ⟨hlen', hcore'', hst.hdr.trans hhdr, by rw [har']; exact hst.arena_refs,

@@ -78,6 +78,7 @@ private structure VivTopInv (F0 : CNF Nat) (hp : BitVec 64) (h0 : FullHdr)
   mcl : h.min_clr_len = h0.min_clr_len
   extl : h.extend_len = h0.extend_len
   alen : h.arena_len = h0.arena_len
+  fred : h.first_reducible = h0.first_reducible
   refs : arenaClauseRefs vs.arena h.arena_len.toNat =
     arenaClauseRefs vs0.arena h0.arena_len.toNat
   dw : (h0.oom = 0#64 → DenseWatchLargeOk h0 vs0) → h.oom = 0#64 → DenseWatchLargeOk h vs
@@ -113,13 +114,13 @@ private theorem viv_top_bt0_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
       wp Γ Q X (k ()) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_backtrack" [i64, i64] []
-      (Arg.var hp, Arg.imm 0#64, ()) k) m := by
+      (Arg.var hp, Arg.imm 0#64, ()) k .auto) m := by
   refine viv_tier_bt0_call hBt hdb hcb hlen hw hnd hlm hmrk hdm hne0 hm k ?_
-  intro h' vs' m' hcfg hdb' hcb' hlen' hw' hnd' hlm' hmrk' hdm' hcl' hprob' hfl' hal' htl' hmcl'
-    hext' hoom' hdw' har' _ hgu' hun' hm'
+  intro h' vs' m' hcfg hdb' hcb' hlen' hw' hnd' hlm' hmrk' hdm' hcl' hprob' hfl' hal' hfr' htl'
+    hmcl' hext' hoom' hdw' har' _ hgu' hun' hm'
   exact hk h' vs' m'
     ⟨hcfg, hm6, vivM6Rel_refl ext, hdb', hcb', hlen', ⟨F_cur, hw'⟩, hnd', hlm', hmrk',
-      hdm', hcl', hprob', by rw [hfl']; exact Nat.le_refl _, htl', hmcl', hext', hal',
+      hdm', hcl', hprob', by rw [hfl']; exact Nat.le_refl _, htl', hmcl', hext', hal', hfr',
       by rw [hal', har'], fun hdw0 hoom_r => hdw' (hdw0 (hoom'.symm ▸ hoom_r)),
       hun', by rw [hgu']⟩ hm'
 
@@ -135,6 +136,7 @@ private theorem viv_top_of_hdr_ext {F0 : CNF Nat} {hp : BitVec 64} {h0 h h' : Fu
     (hinv : VivTopInv F0 hp h0 vs0 ext0 ext h vs)
     (hcfg : h.CfgEq h') (hm6' : M6Geom hp ext') (hrel' : VivM6Rel ext0 ext')
     (hcv : h'.cur_vars = h.cur_vars) (hal : h'.arena_len = h.arena_len)
+    (hfr : h'.first_reducible = h.first_reducible)
     (hwl : h'.wlen = h.wlen) (hte : h'.trail_end = h.trail_end)
     (hpr : h'.propagated = h.propagated) (hdm : h'.dense_mode = h.dense_mode)
     (hcl : h'.cur_level = h.cur_level) (hinc : h'.inconsistent = h.inconsistent)
@@ -175,6 +177,7 @@ private theorem viv_top_of_hdr_ext {F0 : CNF Nat} {hp : BitVec 64} {h0 h h' : Fu
     mcl := hmcl.trans hinv.mcl
     extl := hext.trans hinv.extl
     alen := hal.trans hinv.alen
+    fred := hfr.trans hinv.fred
     refs := by rw [hal]; exact hinv.refs
     dw := fun hdw0 hoom' => viv_denseWatchLargeOk_of_arenaKeep (hinv.dw hdw0 (hoom ▸ hoom'))
       hdm hcv hal (fun ho => hoom.symm.trans ho) rfl rfl (by rw [hal]) (fun _ _ => ⟨rfl, rfl, rfl⟩)
@@ -196,6 +199,7 @@ private theorem viv_top_ret_done {F0 : CNF Nat} {hp res : BitVec 64} {h0 h : Ful
       h'.cur_level = 0#64 → h'.probing = h0.probing → h'.fuel.toNat ≤ h0.fuel.toNat →
       h'.tmp_len = h0.tmp_len → h'.min_clr_len = h0.min_clr_len →
       h'.extend_len = h0.extend_len → h'.arena_len = h0.arena_len →
+      h'.first_reducible = h0.first_reducible →
       arenaClauseRefs vs'.arena h'.arena_len.toNat =
         arenaClauseRefs vs0.arena h0.arena_len.toNat →
       ((h0.oom = 0#64 → DenseWatchLargeOk h0 vs0) → h'.oom = 0#64 → DenseWatchLargeOk h' vs') →
@@ -208,7 +212,7 @@ private theorem viv_top_ret_done {F0 : CNF Nat} {hp res : BitVec 64} {h0 h : Ful
     Q (res, ()) m :=
   hQ res ext h vs m hinv.cfg hinv.m6 hinv.m6_rel hinv.bounds hinv.lens hinv.core
     hinv.nodup hinv.lm hinv.mrk hinv.dm hinv.cl0 hinv.prob hinv.fuel hinv.tl hinv.mcl hinv.extl
-    hinv.alen hinv.refs hinv.dw hinv.unowned hres huns hinv.gu23 hm
+    hinv.alen hinv.fred hinv.refs hinv.dw hinv.unowned hres huns hinv.gu23 hm
 
 private theorem viv_top_delay_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {F0 : CNF Nat} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -222,7 +226,7 @@ private theorem viv_top_delay_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h vivFullArrs vs ⋆ R) m' →
       wp Γ Q X (k (r, ())) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_delaying" [i64, i64] [.bool]
-      (Arg.var hp, Arg.imm 3#64, ()) k) m := by
+      (Arg.var hp, Arg.imm 3#64, ()) k .auto) m := by
   refine wp_call_of_spec _ _ (hDelay (hp, 3#64, ()) m _ X
     ⟨h, ext, ArrSet h vivFullArrs vs ⋆ R, hinv.m6, by framecalc using hm,
       fun r ext' m' hm6' hrel' hm' => ?_⟩)
@@ -242,7 +246,7 @@ private theorem viv_top_getWm_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h vivFullArrs vs ⋆ R) m' →
       wp Γ Q X (k (r, ())) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_get_watermark" [i64, i64] [i64]
-      (Arg.var hp, Arg.imm wmId, ()) k) m := by
+      (Arg.var hp, Arg.imm wmId, ()) k .auto) m := by
   have hm_wm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
       (ArrSet h vivFullArrs vs ⋆ R)) m := by framecalc using hm
   rw [Proofs.Tiers.hdr_ext_to_wmMem_false h hp ext (ArrSet h vivFullArrs vs ⋆ R)] at hm_wm
@@ -273,13 +277,14 @@ private theorem viv_top_tier_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
       wp Γ Q X (k (r, ())) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_vivify_tier" [i64, i64, i64, i64] [i64]
-      (Arg.var hp, Arg.imm tier_mode, Arg.var budget, Arg.var tick_lim, ()) k) m := by
+      (Arg.var hp, Arg.imm tier_mode, Arg.var budget, Arg.var tick_lim, ()) k .auto) m := by
   have ⟨F_cur, hw⟩ := hinv.core
   refine wp_call_of_spec _ _ (hTier (hp, tier_mode, budget, tick_lim, ()) m _ X
     ⟨F0, F_cur, ext, h, vs, R, hinv.m6, hinv.bounds, hinv.cap, hinv.lens, hw,
       hinv.nodup, hinv.dw hdw0, hinv.lm, hinv.mrk, hinv.dm, hm,
       fun r ext' h' vs' m' hcfg hm6' hrel' hdb' hlen' ⟨F_cur', hw'⟩ hnd' hlm' hmrk' hdm'
-        hcl0' hprob' _ hfl' htl' hmcl' hext' hal' harefs' hdw' hun' hgu' hret' huns' hm' => ?_⟩)
+        hcl0' hprob' _ hfl' htl' hmcl' hext' hal' hfr' harefs' hdw' hun' hgu' hret' huns'
+        hm' => ?_⟩)
   exact hk r ext' h' vs' m'
     { cfg := hinv.cfg.trans hcfg
       m6 := hm6'
@@ -299,6 +304,7 @@ private theorem viv_top_tier_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       mcl := hmcl'.trans hinv.mcl
       extl := hext'.trans hinv.extl
       alen := hal'.trans hinv.alen
+      fred := hfr'.trans hinv.fred
       refs := harefs'.trans hinv.refs
       dw := fun hdw0 => hdw' (hinv.dw hdw0)
       unowned := fun a ha => (hun' a ha).trans (hinv.unowned a ha)
@@ -317,7 +323,7 @@ private theorem viv_top_bump_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h vivFullArrs vs ⋆ R) m' →
       wp Γ Q X (k ()) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_bump_delay" [i64, i64] []
-      (Arg.var hp, Arg.imm 3#64, ()) k) m := by
+      (Arg.var hp, Arg.imm 3#64, ()) k .auto) m := by
   refine wp_call_of_spec _ _ (hBump (hp, 3#64, ()) m _ X
     ⟨h, ext, ArrSet h vivFullArrs vs ⋆ R, hinv.m6, by framecalc using hm,
       fun ext' m' hm6' hrel' hm' => ?_⟩)
@@ -336,7 +342,7 @@ private theorem viv_top_reduce_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h vivFullArrs vs ⋆ R) m' →
       wp Γ Q X (k ()) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_reduce_delay" [i64, i64] []
-      (Arg.var hp, Arg.imm 3#64, ()) k) m := by
+      (Arg.var hp, Arg.imm 3#64, ()) k .auto) m := by
   refine wp_call_of_spec _ _ (hReduce (hp, 3#64, ()) m _ X
     ⟨h, ext, ArrSet h vivFullArrs vs ⋆ R, hinv.m6, by framecalc using hm,
       fun ext' m' hm6' hrel' hm' => ?_⟩)
@@ -355,7 +361,7 @@ private theorem viv_top_sync_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' vivFullArrs vs ⋆ R) m' →
       wp Γ Q X (k ()) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_sync_tier_limits" [i64] []
-      (Arg.var hp, ()) k) m := by
+      (Arg.var hp, ()) k .auto) m := by
   refine wp_call_of_spec _ _ (hSync (hp, ()) m _ X
     ⟨h, ext, ArrSet h vivFullArrs vs ⋆ R, hinv.m6, by framecalc using hm, fun m' hm' => ?_⟩)
   obtain ⟨hm6', hrel'⟩ := viv_top_m6Rel_ensure (sw := h.switched) hinv.m6 hinv.m6_rel
@@ -363,6 +369,7 @@ private theorem viv_top_sync_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
   have hcfg : h.CfgEq h' := by cases h; dsimp [h', syncTierHdr]; split <;> rfl
   have hinv' : VivTopInv F0 hp h0 vs0 ext0 (m6Ensure h.switched ext) h' vs :=
     viv_top_of_hdr_ext hinv hcfg hm6' hrel'
+      (by cases h; dsimp [h', syncTierHdr]; split <;> rfl)
       (by cases h; dsimp [h', syncTierHdr]; split <;> rfl)
       (by cases h; dsimp [h', syncTierHdr]; split <;> rfl)
       (by cases h; dsimp [h', syncTierHdr]; split <;> rfl)
@@ -390,7 +397,7 @@ private theorem viv_top_set_tier1 {F0 : CNF Nat} {hp : BitVec 64} {h0 h : FullHd
   let h' := h.set_tier1 v
   have hcfg : h.CfgEq h' := by cases h; rfl
   ⟨viv_top_of_hdr_ext hinv hcfg hm6' hrel'
-      (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
+      (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
       (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
       (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
       (by cases h; rfl) (by cases h; rfl),
@@ -403,7 +410,7 @@ private theorem viv_top_set_tier2_same {F0 : CNF Nat} {hp : BitVec 64} {h0 h : F
   let h' := h.set_tier2 v
   have hcfg : h.CfgEq h' := by cases h; rfl
   ⟨viv_top_of_hdr_ext hinv hcfg hinv.m6 hinv.m6_rel
-      (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
+      (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
       (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
       (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
       (by cases h; rfl) (by cases h; rfl),
@@ -450,7 +457,7 @@ private theorem viv_top_set_tier2 {F0 : CNF Nat} {hp : BitVec 64} {h0 h : FullHd
   let h' := h.set_tier2 v
   have hcfg : h.CfgEq h' := by cases h; rfl
   ⟨viv_top_of_hdr_ext hinv hcfg hm6' hrel'
-      (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
+      (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
       (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
       (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
       (by cases h; rfl) (by cases h; rfl),
@@ -472,7 +479,7 @@ private theorem viv_top_flush_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
       wp Γ Q X (k (r, ())) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_flush_trail" [i64] [i64]
-      (Arg.var hp, ()) k) m := by
+      (Arg.var hp, ()) k .auto) m := by
   have hsub : flushTrailArrs ⊆ vivFullArrs := by decide
   obtain ⟨F_cur, hw⟩ := hinv.core
   have hpsb : PropSearchHdrBounds h :=
@@ -511,6 +518,7 @@ private theorem viv_top_flush_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       mcl := hdf.min_clr_len.trans hinv.mcl
       extl := hdf.extend_len.trans hinv.extl
       alen := hpres.arena_len.trans hinv.alen
+      fred := (by rw [hpres.exact_eq]; rfl : h'.first_reducible = h.first_reducible).trans hinv.fred
       refs := by rw [hpres.arena_len, hperm.1]; exact hinv.refs
       dw := fun _ hoom' => hdw_f.2 hoom'
       unowned := fun a ha => (hun_f a (fun hs => ha (hsub hs))).trans (hinv.unowned a ha)
@@ -537,7 +545,7 @@ private theorem viv_top_tier_budget_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
         (fun _ => Blocks.cons (fun p =>
           @Expr.call Val Cont rs "kissat_vivify_tier" [i64, i64, i64, i64] [i64]
             (Arg.var hp, Arg.imm tier_mode, Arg.imm 4294967295#64, Arg.var p.fst, ())
-            fun p_r => Expr.jump J (Arg.var p_r.fst, Arg.var p.fst, ())) Blocks.nil)
+            (fun p_r => Expr.jump J (Arg.var p_r.fst, Arg.var p.fst, ())) .auto) Blocks.nil)
         (fun Js =>
           tLet (OpCode.not i64) (Arg.imm 0#64, ()) fun p_not =>
           tLet (OpCode.sub i64) (Arg.var p_not.fst, Arg.var bud, ()) fun p_max =>
@@ -591,7 +599,7 @@ private theorem viv_top_mode0_delay_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
                  @Expr.group Val Cont rs [[]]
                    (fun _ => Blocks.cons (fun _ =>
                      @Expr.call Val Cont rs "kissat_bump_delay" [i64, i64] []
-                       (Arg.var hp, Arg.imm 3#64, ()) fun _ => Expr.jump Js_a.fst ())
+                       (Arg.var hp, Arg.imm 3#64, ()) (fun _ => Expr.jump Js_a.fst ()) .auto)
                      Blocks.nil)
                    (fun Js_b =>
                      tLet (OpCode.cmp CmpOp.eq i64) (Arg.var h10.res_sz, Arg.imm 0#64, ())
@@ -602,8 +610,8 @@ private theorem viv_top_mode0_delay_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
                          fun p_lt =>
                        Expr.jnz (Arg.var p_lt.fst) (Expr.jump Js_b.fst ())
                          (@Expr.call Val Cont rs "kissat_reduce_delay" [i64, i64] []
-                           (Arg.var hp, Arg.imm 3#64, ()) fun _ =>
-                           Expr.jump Js_a.fst ())))))
+                           (Arg.var hp, Arg.imm 3#64, ()) (fun _ =>
+                           Expr.jump Js_a.fst ()) .auto)))))
             (Expr.jump Js.fst ()))) m10 := by
   let InvD : List (BitVec 64) → Mem 64 → Prop := fun extd md =>
     VivTopInv F0 hp h0 vs0 ext0 extd h10 vs10 ∧
@@ -665,6 +673,7 @@ private theorem viv_top_flush_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       h'.cur_level = 0#64 → h'.probing = h0.probing → h'.fuel.toNat ≤ h0.fuel.toNat →
       h'.tmp_len = h0.tmp_len → h'.min_clr_len = h0.min_clr_len →
       h'.extend_len = h0.extend_len → h'.arena_len = h0.arena_len →
+      h'.first_reducible = h0.first_reducible →
       arenaClauseRefs vs'.arena h'.arena_len.toNat =
         arenaClauseRefs vs0.arena h0.arena_len.toNat →
       ((h0.oom = 0#64 → DenseWatchLargeOk h0 vs0) → h'.oom = 0#64 → DenseWatchLargeOk h' vs') →
@@ -700,12 +709,12 @@ private theorem viv_top_flush_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                             Blocks.nil)
                           (fun Js2 =>
                             @Expr.call Val Cont [i64] "kissat_flush_trail" [i64] [i64]
-                              (Arg.var hp, ()) fun p10 =>
+                              (Arg.var hp, ()) (fun p10 =>
                             tLet (OpCode.cmp CmpOp.eq i64) (Arg.var p10.fst, Arg.imm 20#64, ())
                               fun p11 =>
                             Expr.jnz (Arg.var p11.fst)
                               (Expr.jump Js2.fst (Arg.imm 20#64, ()))
-                              (Expr.jump Js2.fst (Arg.var r4, ()))))
+                              (Expr.jump Js2.fst (Arg.var r4, ()))) .auto))
                         (Expr.jump Js.fst (Arg.var r4, ())))
                      (Expr.jump Js.fst (Arg.var r4, ())))
                   (Expr.jump Js.fst (Arg.var r4, ())))
@@ -944,7 +953,7 @@ public theorem kissat_vivify_wp (Γ : Env)
       · ftactic =>
           exact hJbt (h, vs) m
             ⟨⟨rfl, hm6, vivM6Rel_refl ext, hdb, hcb, hlen, ⟨F_cur, hw⟩, hnd, hlm, hmrk,
-              hdm, by grind (instances := 0), rfl, Nat.le_refl _, rfl, rfl, rfl, rfl, rfl, id,
+              hdm, by grind (instances := 0), rfl, Nat.le_refl _, rfl, rfl, rfl, rfl, rfl, rfl, id,
               (fun _ _ => rfl), rfl⟩, hm⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Vivify

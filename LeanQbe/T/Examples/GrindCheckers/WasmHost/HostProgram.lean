@@ -146,9 +146,17 @@ mutual
 def renameCallsExpr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (ren : Sym → Sym) : Expr V L rs → Expr V L rs
   | .let_ op k => .let_ op (fun r => renameCallsExpr ren (k r))
+  | .roAddr sym k => .roAddr sym (fun p => renameCallsExpr ren (k p))
   | .load t a k => .load t a (fun v => renameCallsExpr ren (k v))
   | .store v a k => .store v a (renameCallsExpr ren k)
-  | .call f args k => .call (ren f) args (fun r => renameCallsExpr ren (k r))
+  | .call f (hint := h) args k =>
+    .call (ren f) (hint := h) args (fun r => renameCallsExpr ren (k r))
+  | .callTable tbl idx args k =>
+    .callTable { tbl with targets := tbl.targets.map ren } idx args
+      (fun r => renameCallsExpr ren (k r))
+  | .stackalloc size align body k =>
+    .stackalloc size align (fun p d => renameCallsExpr ren (body p d))
+      (fun r => renameCallsExpr ren (k r))
   | .jnz c t e => .jnz c (renameCallsExpr ren t) (renameCallsExpr ren e)
   | .jump j args => .jump j args
   | .ret vs => .ret vs

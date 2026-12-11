@@ -235,7 +235,7 @@ quartz_struct! RespArb4Out where
 -- Clean `axi_axil_adapter` schemas (`248` FF = `120` Rd + `128` Wr; explicit `rst`, Decision
 -- 13).
 quartz_struct! AdapterRdState where
-  state     : BitVec 1
+  state     : AdapterRdFsm
   id        : BitVec 1
   addr      : BitVec 32
   burst     : BitVec 8
@@ -768,17 +768,18 @@ def stepAdapterRd
   (quartz|
     let s         := $st
     let ar        := $sAr
-    let stateReg  := s.state
+    let isIdle    := s.state == AdapterRdFsm.idle
+    let isBurst   := s.state == AdapterRdFsm.burst
     let arAccept  := s.sArready && ar.valid
     let rAccept   := s.mRready && ($mR).valid
     let burstZero := s.burst == 0#8
     let addrIncr  := s.addr + $qBurstStepBytes(s.burstSize)
-    let idleTake  := !stateReg && arAccept
-    let dataBeat  := stateReg && rAccept
+    let idleTake  := isIdle && arAccept
+    let dataBeat  := isBurst && rAccept
     let nextBeat  := dataBeat && !burstZero
     let notMArval := !s.mAr.valid
-    let addrComb  := if stateReg then (if rAccept then addrIncr else s.addr)
-                                 else (if arAccept then ar.addr else s.addr)
+    let addrComb  := if isBurst then (if rAccept then addrIncr else s.addr)
+                                else (if arAccept then ar.addr else s.addr)
     let sRNext : AxiRNoUserChan :=
       { s.sR with
         rid    := if dataBeat then s.id else s.sR.rid,
@@ -787,24 +788,28 @@ def stepAdapterRd
         rlast  := if dataBeat then burstZero else s.sR.rlast,
         rvalid := if dataBeat then true else (s.sR.rvalid && !$sRready) }
     let mArNext : AxiLiteAddr :=
-      { addr  := if stateReg then (if nextBeat then addrIncr else s.mAr.addr)
-                             else (if arAccept then ar.addr else s.mAr.addr),
+      { addr  := if isBurst then (if nextBeat then addrIncr else s.mAr.addr)
+                            else (if arAccept then ar.addr else s.mAr.addr),
         prot  := if idleTake then ar.prot else s.mAr.prot,
         valid :=
-          if (nextBeat || (!stateReg && arAccept)) then true else (s.mAr.valid && !$mArready) }
+          if (nextBeat || idleTake) then true else (s.mAr.valid && !$mArready) }
+    let stateNext :=
+      if isBurst then (if rAccept then (if burstZero then AdapterRdFsm.idle else AdapterRdFsm.burst)
+                       else AdapterRdFsm.burst)
+      else (if arAccept then AdapterRdFsm.burst else AdapterRdFsm.idle)
     $(qResetIf AdapterRdState.qtype rst (quartz|
-      { state     := if stateReg then (if rAccept then !burstZero else true) else arAccept,
+      { state     := stateNext,
         id        := if idleTake then ar.id else s.id,
         addr      := addrComb,
-        burst     := if stateReg then (if rAccept then (s.burst - 1#8) else s.burst)
-                                 else (if arAccept then ar.len else s.burst),
+        burst     := if isBurst then (if rAccept then (s.burst - 1#8) else s.burst)
+                                else (if arAccept then ar.len else s.burst),
         burstSize := if idleTake then ar.size else s.burstSize,
-        sArready  := if stateReg then (if (rAccept && burstZero) then notMArval else false)
-                                 else (if arAccept then false else notMArval),
+        sArready  := if isBurst then (if (rAccept && burstZero) then notMArval else false)
+                                else (if arAccept then false else notMArval),
         sR        := sRNext,
         mAr       := mArNext,
-        mRready   := if stateReg then (if rAccept then false else (!s.sR.rvalid && notMArval))
-                                 else false })))
+        mRready   := if isBurst then (if rAccept then false else (!s.sR.rvalid && notMArval))
+                                else false })))
 
 def stepAdapterWr
     (rst : QExpr var fn .bool) (sAw : QExpr var fn AxiAdapterAddrChan.qtype)

@@ -51,10 +51,12 @@ open LeanQbe.T.Examples.Kissat.Plain
 mutual
 /-- Maximum `.group` nesting depth of a `TFlat`. -/
 def tflatGroupDepth {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => tflatGroupDepth k
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ => tflatGroupDepth k
   | .jnz _ t e => max (tflatGroupDepth t) (tflatGroupDepth e)
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group bs k => 1 + max (tblocksGroupDepth bs) (tflatGroupDepth k)
+  | .roAddr _ k | .callTable _ _ _ _ k => tflatGroupDepth k
+  | .stackalloc _ _ _ body k => max (tflatGroupDepth body) (tflatGroupDepth k)
 
 def tblocksGroupDepth {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
   | _, .nil => 0
@@ -64,10 +66,12 @@ end
 mutual
 /-- Total number of `.group` nodes in a `TFlat`. -/
 def tflatGroupCount {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => tflatGroupCount k
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ => tflatGroupCount k
   | .jnz _ t e => tflatGroupCount t + tflatGroupCount e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group bs k => 1 + tblocksGroupCount bs + tflatGroupCount k
+  | .roAddr _ k | .callTable _ _ _ _ k => tflatGroupCount k
+  | .stackalloc _ _ _ body k => tflatGroupCount body + tflatGroupCount k
 
 def tblocksGroupCount {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
   | _, .nil => 0
@@ -80,7 +84,8 @@ def injectDeepCliff {rs : List Ty} : TFlat rs → TFlat rs × Bool
   | .let_ op k => let (k', ok) := injectDeepCliff k; (.let_ op k', ok)
   | .load t a k => let (k', ok) := injectDeepCliff k; (.load t a k', ok)
   | .store v a k => let (k', ok) := injectDeepCliff k; (.store v a k', ok)
-  | .call f bs args k => let (k', ok) := injectDeepCliff k; (.call f bs args k', ok)
+  | .call f bs (hint := h) args k =>
+    let (k', ok) := injectDeepCliff k; (.call f bs (hint := h) args k', ok)
   | .jnz c t e =>
     if tflatGroupDepth t ≥ tflatGroupDepth e then
       let (t', ok) := injectDeepCliff t

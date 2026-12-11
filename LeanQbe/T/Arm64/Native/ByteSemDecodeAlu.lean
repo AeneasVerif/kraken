@@ -16,7 +16,6 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Arm64.Native
 
-open Kraken
 open LeanQbe.T
 open LeanQbe.T.Arm64.AsmV2
 open LeanQbe.T.Arm64.AsmV2.NativeBridge
@@ -29,7 +28,39 @@ open LeanQbe.T.Arm64.AsmV2.NativeBridge
   | ⟨_, .LDR _ (.lit (.addr _))⟩ => false
   | ⟨_, .LDRSW _ (.lit (.addr _))⟩ => false
   | ⟨_, .ADRP _ (.label _)⟩ => false
+  | ⟨_, .ADD_e _ _ (.imm ⟨.lo12 (.label _), _⟩)⟩ => false
   | _ => true
+
+/-- True iff `ins` is valid for 4 KiB page-aligned AArch64 NX `byteSemRo`: rules out PC-relative
+data-memory `.lit (.addr _)` while permitting `ADRP (.label sym)` and `ADD :lo12:sym` (`.S0`). -/
+@[expose] public def noLitAddrInstrRo : _root_.Instr → Bool
+  | ⟨_, .LDR _ (.lit (.addr _))⟩ => false
+  | ⟨_, .LDRSW _ (.lit (.addr _))⟩ => false
+  | ⟨_, .ADD_e _ _ (.imm ⟨.lo12 (.label _), .S12⟩)⟩ => false
+  | _ => true
+
+/-- True iff directive `d` is valid for AArch64 NX `byteSemRo` code sections. -/
+@[expose] public def noLitAddrDirRo : _root_.Directive → Bool
+  | .instr ins => noLitAddrInstrRo ins && opClean ins.operation
+  | .label _ => true
+  | .byteArray bs => bs.size % 4 == 0
+  | .word n _ => n % 4 == 0
+
+/-- True iff every directive in `prog` satisfies `noLitAddrDirRo`. -/
+@[expose] public def noLitAddrProgRo (prog : _root_.Program) : Bool :=
+  prog.all noLitAddrDirRo
+
+public theorem noLitAddrInstrRo_of_getElem? {prog : _root_.Program}
+    (h : noLitAddrProgRo prog = true) {k : Nat} {ins : _root_.Instr}
+    (hk : prog[k]? = some (.instr ins)) : noLitAddrInstrRo ins = true := by
+  have hd := List.all_eq_true.mp h (.instr ins) (List.mem_of_getElem? hk)
+  exact (Bool.and_eq_true _ _).mp hd |>.1
+
+public theorem opClean_of_noLitAddrProgRo_getElem? {prog : _root_.Program}
+    (h : noLitAddrProgRo prog = true) {k : Nat} {ins : _root_.Instr}
+    (hk : prog[k]? = some (.instr ins)) : opClean ins.operation = true := by
+  have hd := List.all_eq_true.mp h (.instr ins) (List.mem_of_getElem? hk)
+  exact (Bool.and_eq_true _ _).mp hd |>.2
 
 /-- True iff directive `d` is valid for AArch64 `byteSem`: no `.lit (.addr _)` / `.ADRP (.label _)`,
 ABI-clean (`opClean`, ruling out `x18`/`d8–d15` writes), and 4-byte aligned size for data blocks. -/
@@ -119,18 +150,6 @@ public theorem dirSize_mod4_of_noLitAddrProg {prog : _root_.Program}
 @[expose] public def decRegOrZr (w : RegWidth) (n : Nat) : RegOrZr w :=
   .low (decXRegOrXzr n) w
 
-/-- Decode a 5-bit SIMD/FP vector register index `0..31` into `VReg` (defaulting to `.V0`). -/
-@[expose] public def decVReg : Nat → VReg
-  | 0 => .V0   | 1 => .V1   | 2 => .V2   | 3 => .V3
-  | 4 => .V4   | 5 => .V5   | 6 => .V6   | 7 => .V7
-  | 8 => .V8   | 9 => .V9   | 10 => .V10 | 11 => .V11
-  | 12 => .V12 | 13 => .V13 | 14 => .V14 | 15 => .V15
-  | 16 => .V16 | 17 => .V17 | 18 => .V18 | 19 => .V19
-  | 20 => .V20 | 21 => .V21 | 22 => .V22 | 23 => .V23
-  | 24 => .V24 | 25 => .V25 | 26 => .V26 | 27 => .V27
-  | 28 => .V28 | 29 => .V29 | 30 => .V30 | 31 => .V31
-  | _ => .V0
-
 /-- Decode a 4-bit condition code. -/
 @[expose] public def decCondCode : Nat → CondCode
   | 0 => .EQ  | 1 => .NE  | 2 => .CS  | 3 => .CC
@@ -174,7 +193,7 @@ public theorem dirSize_mod4_of_noLitAddrProg {prog : _root_.Program}
   | 2 => some .UXTW | 3 => some .UXTX | 6 => some .SXTW | 7 => some .SXTX
   | _ => none
 
-/-- Decode the `S` bit for register-offset memory ops at access scale `1, 2, 4, 8, 16`. -/
+/-- Decode the `S` bit for register-offset memory ops at access scale `1, 2, 4, 8`. -/
 @[expose] public def decMemExtendAmt (scale sBit : Nat) : Option MemExtendAmount :=
   match scale, sBit with
   | 1, 0 => some .E0
@@ -185,7 +204,6 @@ public theorem dirSize_mod4_of_noLitAddrProg {prog : _root_.Program}
   | 4, 1 => some .E2
   | 8, 0 => some .E0
   | 8, 1 => some .E3
-  | 16, 0 => some .E0
   | _, _ => none
 
 @[scoped grind =] public theorem decRegOrSp_regSpCode {w : RegWidth} (r : RegOrSp w) :
@@ -201,10 +219,6 @@ public theorem dirSize_mod4_of_noLitAddrProg {prog : _root_.Program}
   cases rx with
   | reg x => cases x <;> rfl
   | XZR => rfl
-
-@[scoped grind =] public theorem decVReg_vRegCode (v : VReg) :
-    decVReg (vRegCode v) = v := by
-  cases v <;> rfl
 
 @[scoped grind =] public theorem decCondCode_condCode (c : CondCode) :
     decCondCode (condCode c) = c := by
@@ -268,8 +282,15 @@ public theorem decMemExtendAmt_of_matches
 
 @[expose] public def decPrefetchOp (rt : Nat) : Option PrefetchOp :=
   match rt with
-  | 0 => some .pldl1keep
-  | 2 => some .pldl2keep
+  | 0  => some .pldl1keep | 1  => some .pldl1strm
+  | 2  => some .pldl2keep | 3  => some .pldl2strm
+  | 4  => some .pldl3keep | 5  => some .pldl3strm
+  | 8  => some .plil1keep | 9  => some .plil1strm
+  | 10 => some .plil2keep | 11 => some .plil2strm
+  | 12 => some .plil3keep | 13 => some .plil3strm
+  | 16 => some .pstl1keep | 17 => some .pstl1strm
+  | 18 => some .pstl2keep | 19 => some .pstl2strm
+  | 20 => some .pstl3keep | 21 => some .pstl3strm
   | _ => none
 
 @[expose] public def decMemScalar (pos : Bool) (op : ArmXmlOp) (w : RegWidth) (rt : Nat)
@@ -295,14 +316,6 @@ public theorem decMemExtendAmt_of_matches
       | some p => some ⟨.W64, .PRFM p a⟩
       | none => none
     else none
-  else if hit .vldr64Pos .vldr64Reg then
-    if w == .W64 then some ⟨.W64, .NEON (.VLDR .w64 (decVReg rt) a)⟩ else none
-  else if hit .vldr128Pos .vldr128Reg then
-    if w == .W64 then some ⟨.W64, .NEON (.VLDR .w128 (decVReg rt) a)⟩ else none
-  else if hit .vstr64Pos .vstr64Reg then
-    if w == .W64 then some ⟨.W64, .NEON (.VSTR .w64 (decVReg rt) a)⟩ else none
-  else if hit .vstr128Pos .vstr128Reg then
-    if w == .W64 then some ⟨.W64, .NEON (.VSTR .w128 (decVReg rt) a)⟩ else none
   else none
 
 @[expose] public def decMemUnscaled (op : ArmXmlOp) (w : RegWidth) (rt : Nat)
@@ -316,14 +329,6 @@ public theorem decMemExtendAmt_of_matches
   else if op == .sturh then if w == .W32 then some ⟨.W32, .STURH (decRegOrZr .W32 rt) u⟩ else none
   else if op == .ldursh then some ⟨w, .LDURSH (decRegOrZr w rt) u⟩
   else if op == .ldursw then if w == .W64 then some ⟨.W64, .LDURSW (decRegOrZr .W64 rt) u⟩ else none
-  else if op == .vldur64 then
-    if w == .W64 then some ⟨.W64, .NEON (.VLDUR .w64 (decVReg rt) u)⟩ else none
-  else if op == .vldur128 then
-    if w == .W64 then some ⟨.W64, .NEON (.VLDUR .w128 (decVReg rt) u)⟩ else none
-  else if op == .vstur64 then
-    if w == .W64 then some ⟨.W64, .NEON (.VSTUR .w64 (decVReg rt) u)⟩ else none
-  else if op == .vstur128 then
-    if w == .W64 then some ⟨.W64, .NEON (.VSTUR .w128 (decVReg rt) u)⟩ else none
   else none
 
 @[expose] public def scaleOfScalarMemOp (w : RegWidth) (op : ArmXmlOp) : Option Nat :=
@@ -334,9 +339,6 @@ public theorem decMemExtendAmt_of_matches
       op == .ldrshPos || op == .ldrshReg then some 2
   else if op == .ldrswPos || op == .ldrswReg then some 4
   else if op == .prfmPos || op == .prfmReg then some 8
-  else if op == .vldr64Pos || op == .vldr64Reg || op == .vstr64Pos || op == .vstr64Reg then some 8
-  else if op == .vldr128Pos || op == .vldr128Reg || op == .vstr128Pos || op == .vstr128Reg then
-    some 16
   else none
 
 @[expose] public def decShiftOp (op : ArmXmlOp) (w : RegWidth) (rd rn : Nat)
@@ -386,9 +388,6 @@ public theorem decMemExtendAmt_of_matches
     let a : AddrExpr := { base := decRegOrSp .W64 rn, off := .imm { imm, index := idx } }
     some ⟨w, if isLoad then .LDP (decRegOrZr w rt) (decRegOrZr w rt2) a
              else .STP (decRegOrZr w rt) (decRegOrZr w rt2) a⟩
-
-@[expose] public def wrapNeon64 (w : RegWidth) (nop : NeonOp) : Option _root_.Instr :=
-  if w == .W64 then some ⟨.W64, .NEON nop⟩ else none
 
 /-- Constructively decode `dec : ArmXmlDecoded` into a canonical `Kraken.AArch64.Instr`,
 parameterized by a literal-pool oracle `readPool : Nat → Option UInt64` on `imm19`. -/
@@ -482,14 +481,12 @@ parameterized by a literal-pool oracle `readPool : Nat → Option UInt64` on `im
   | .stpPre => decPairMemInstr false true (some .Pre) dec
   | .stpPost => decPairMemInstr false true (some .Post) dec
   | .ldrPos | .strPos | .ldrbPos | .strbPos | .ldrsbPos
-  | .ldrhPos | .strhPos | .ldrshPos | .ldrswPos | .prfmPos
-  | .vldr64Pos | .vldr128Pos | .vstr64Pos | .vstr128Pos => do
+  | .ldrhPos | .strhPos | .ldrshPos | .ldrswPos | .prfmPos => do
     let sc ← scaleOfScalarMemOp w dec.op
     let imm : ConstExpr := .int64 (Int64.ofNat (dec.vals.fget .imm12 * sc))
     decMemScalar true dec.op w rt { base := decRegOrSp .W64 rn, off := .imm { imm, index := none } }
   | .ldrReg | .strReg | .ldrbReg | .strbReg | .ldrsbReg
-  | .ldrhReg | .strhReg | .ldrshReg | .ldrswReg | .prfmReg
-  | .vldr64Reg | .vldr128Reg | .vstr64Reg | .vstr128Reg => do
+  | .ldrhReg | .strhReg | .ldrshReg | .ldrswReg | .prfmReg => do
     let sc ← scaleOfScalarMemOp w dec.op
     let extType ← decMemExtendType (dec.vals.fget .option)
     let amt ← decMemExtendAmt sc (dec.vals.fget .sBit)
@@ -498,8 +495,7 @@ parameterized by a literal-pool oracle `readPool : Nat → Option UInt64` on `im
       base := decRegOrSp .W64 rn
       off := .reg { reg := ⟨regW, decRegOrZr regW rm⟩, ext := ⟨extType, amt⟩ }
     }
-  | .ldur | .stur | .ldurb | .sturb | .ldursb | .ldurh | .sturh | .ldursh | .ldursw
-  | .vldur64 | .vldur128 | .vstur64 | .vstur128 =>
+  | .ldur | .stur | .ldurb | .sturb | .ldursb | .ldurh | .sturh | .ldursh | .ldursw =>
     let imm : ConstExpr := .int64 (Int64.ofInt (signedUnscaledImm (dec.vals.fget .imm9)))
     decMemUnscaled dec.op w rt { base := decRegOrSp .W64 rn, imm }
   | .addSh | .addsSh | .subSh | .subsSh =>
@@ -573,47 +569,6 @@ parameterized by a literal-pool oracle `readPool : Nat → Option UInt64` on `im
     if w == .W64 then
       some ⟨.W64, .UMULH (decRegOrZr .W64 rd) (decRegOrZr .W64 rn) (decRegOrZr .W64 rm)⟩
     else none
-  | .vadd4s => wrapNeon64 w (.VADD .v4s (decVReg rd) (decVReg rn) (decVReg rm))
-  | .vadd2d => wrapNeon64 w (.VADD .v2d (decVReg rd) (decVReg rn) (decVReg rm))
-  | .vsub4s => wrapNeon64 w (.VSUB .v4s (decVReg rd) (decVReg rn) (decVReg rm))
-  | .vsub2d => wrapNeon64 w (.VSUB .v2d (decVReg rd) (decVReg rn) (decVReg rm))
-  | .vand16b => wrapNeon64 w (.VBIT2 .and (decVReg rd) (decVReg rn) (decVReg rm))
-  | .vorr16b => wrapNeon64 w (.VBIT2 .orr (decVReg rd) (decVReg rn) (decVReg rm))
-  | .veor16b => wrapNeon64 w (.VBIT2 .eor (decVReg rd) (decVReg rn) (decVReg rm))
-  | .vmvn16b => wrapNeon64 w (.VMVN (decVReg rd) (decVReg rn))
-  | .vshl4s =>
-    let sh := dec.vals.fget .imm5
-    if w == .W64 ∧ sh < 32 then some ⟨.W64, .NEON (.SHL_I .v4s (decVReg rd) (decVReg rn) sh)⟩
-    else none
-  | .vshl2d =>
-    let sh := dec.vals.fget .imm6
-    if w == .W64 ∧ sh < 64 then some ⟨.W64, .NEON (.SHL_I .v2d (decVReg rd) (decVReg rn) sh)⟩
-    else none
-  | .vushr4s =>
-    let imm5 := dec.vals.fget .imm5
-    if w == .W64 ∧ imm5 < 32 then
-      some ⟨.W64, .NEON (.USHR_I .v4s (decVReg rd) (decVReg rn) (32 - imm5))⟩
-    else none
-  | .vushr2d =>
-    let imm6 := dec.vals.fget .imm6
-    if w == .W64 ∧ imm6 < 64 then
-      some ⟨.W64, .NEON (.USHR_I .v2d (decVReg rd) (decVReg rn) (64 - imm6))⟩
-    else none
-  | .fmovDX => wrapNeon64 w (.FMOV_D_X (decVReg rd) (decRegOrZr .W64 rn))
-  | .fmovXD => wrapNeon64 w (.FMOV_X_D (decRegOrZr .W64 rd) (decVReg rn))
-  | .insD1X => wrapNeon64 w (.INS_D1_X (decVReg rd) (decRegOrZr .W64 rn))
-  | .umovWS =>
-    let idx := dec.vals.fget .idx2
-    if w == .W64 ∧ idx < 4 then some ⟨.W64, .NEON (.UMOV_W_S (decRegOrZr .W32 rd) (decVReg rn) idx)⟩
-    else none
-  | .umovXD1 => wrapNeon64 w (.UMOV_X_D1 (decRegOrZr .W64 rd) (decVReg rn))
-  | .zip12d => wrapNeon64 w (.ZIP1_2D (decVReg rd) (decVReg rn) (decVReg rm))
-  | .ext16b =>
-    let imm4 := dec.vals.fget .imm4
-    if w == .W64 ∧ imm4 < 16 then
-      some ⟨.W64, .NEON (.EXT_16B (decVReg rd) (decVReg rn) (decVReg rm) imm4)⟩
-    else none
-  | .bsl16b => wrapNeon64 w (.BSL_16B (decVReg rd) (decVReg rn) (decVReg rm))
 
 /-- Constructively decode `dec` at byte offset `pcOff` in image bytes `text`. -/
 @[expose] public def decodeToKraken (text : ByteArray) (pcOff : Nat) (dec : ArmXmlDecoded) :
@@ -668,13 +623,6 @@ parameterized by a literal-pool oracle `readPool : Nat → Option UInt64` on `im
       let u := UInt64.ofBitVec (BitVec.ofInt 64 v)
       some (.pool { expr := .int64 (Int64.ofBitVec u.toBitVec) })
     | .error _ => none
-
-@[expose] public def normNeonOp : NeonOp → Option NeonOp
-  | .VLDR mw vt a => do some (.VLDR mw vt (← normAddrExpr a))
-  | .VSTR mw vt a => do some (.VSTR mw vt (← normAddrExpr a))
-  | .VLDUR mw vt u => do some (.VLDUR mw vt (← normUnscaledAddrExpr u))
-  | .VSTUR mw vt u => do some (.VSTUR mw vt (← normUnscaledAddrExpr u))
-  | op => some op
 
 /-- Normalize a Kraken `Instr` at byte offset `pcOff` into canonical form: pure integer
 `ConstExpr`s become `.int64`, branch targets become `.int64` PC-relative deltas via `labelsNat`,
@@ -771,7 +719,6 @@ Returns `none` for `.lit (.addr _)` and unsupported directives. -/
   | ⟨_, .SMULH rd rn rm⟩ => some ⟨.W64, .SMULH rd rn rm⟩
   | ⟨_, .UMULH rd rn rm⟩ => some ⟨.W64, .UMULH rd rn rm⟩
   | ⟨_, .PRFM prfop a⟩ => do some ⟨.W64, .PRFM prfop (← normAddrExpr a)⟩
-  | ⟨.W64, .NEON op⟩ => do some ⟨.W64, .NEON (← normNeonOp op)⟩
   | _ => none
 
 private theorem addrClean_of_normAddrExpr {a a' : AddrExpr} (h : normAddrExpr a = some a') :
@@ -844,24 +791,6 @@ public theorem opClean_of_normInstr {pcOff : Nat} {labelsNat : String → Option
     cases tgt <;> dsimp only [normInstr] at h
     case int64 => simp only [Option.some.injEq] at h; subst h; rfl
     all_goals cases h
-  | NEON nop =>
-    cases nop with
-    | VLDR mw vt a | VSTR mw vt a =>
-      dsimp only [normInstr, normNeonOp, bind, Option.bind] at h
-      cases ha : normAddrExpr a with
-      | none => rw [ha] at h; cases h
-      | some a' =>
-        rw [ha] at h; dsimp only at h; simp only [Option.some.injEq] at h; subst h
-        dsimp only [opClean, neonOpClean]; rw [addrClean_of_normAddrExpr ha]
-    | VLDUR mw vt u | VSTUR mw vt u =>
-      dsimp only [normInstr, normNeonOp, bind, Option.bind] at h
-      cases hu : normUnscaledAddrExpr u with
-      | none => rw [hu] at h; cases h
-      | some u' =>
-        rw [hu] at h; dsimp only at h; simp only [Option.some.injEq] at h; subst h; rfl
-    | _ =>
-      dsimp only [normInstr, normNeonOp, bind, Option.bind] at h
-      simp only [Option.some.injEq] at h; subst h; rfl
   | _ =>
     dsimp only [normInstr] at h
     first

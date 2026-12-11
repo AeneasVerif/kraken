@@ -185,6 +185,7 @@ private abbrev PostMoveInv (hp : BitVec 64) (F0 : CNF Nat) (F_cur : List (List N
       vsM.values = vs0.values ∧ vsM.level = vs0.level ∧ vsM.trail = vs0.trail ∧
       vsM.trail_pos = vs0.trail_pos ∧ hM.trail_end = h0.trail_end ∧
       hM.unflushed = h0.unflushed) ∧
+    FirstReducibleOk dst.toNat fredOut vsM.arena ∧
     (Eq ((hM.set_first_reducible fredOut).At hp) ⋆
       ArrSet (hM.set_first_reducible fredOut) sparseCollectArrs vsM ⋆ R) mM
 
@@ -334,6 +335,7 @@ private theorem postMoveRewatch_wp (Γ : Env)
       vsM.values = vs0.values ∧ vsM.level = vs0.level ∧ vsM.trail = vs0.trail ∧
       vsM.trail_pos = vs0.trail_pos ∧ hM.trail_end = h0.trail_end ∧
       hM.unflushed = h0.unflushed)
+    (hfrM : FirstReducibleOk dst.toNat fredOut vsM.arena)
     (hll_l : llL.length = 16) (hll_pre : ∀ k < 16, llL[k]? = some 0xFFFFFFFF#32)
     (hm_pk : (Eq ((sparseCollectOutHdr hM dst (BitVec.ofNat 64 pre_garb) fredOut irred redd
         hM.wlen hM.wusable hM.oom).At hp) ⋆
@@ -344,6 +346,7 @@ private theorem postMoveRewatch_wp (Γ : Env)
       (∀ a, a ∉ sparseCollectArrs → vs' a = vs0 a) →
       (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 3#64) →
       LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
+      FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena →
       CoreWitnessInv F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
       ArenaVarsNodup h'.arena_len.toNat vs'.arena →
       h'.arena_garbage.toNat ≤ h'.arena_len.toNat →
@@ -488,9 +491,9 @@ private theorem postMoveRewatch_wp (Γ : Env)
         have hpost := post_rewatch_exit hbM hrelM_exact hdm0 hdst_capM hpg_le hpg_0
           hll_l hll_pre hwEnd_ll _hcmpM.nodup hunitM hposM
           hbW hlenW haW hwatW hpermW hsrchW hwokW hok_f (fun ht => (hok_t ht).trans
-            (by dsimp only [hS, sparseCollectOutHdr]; cases hM; exact hoom_0))
+            (by dsimp only [hS, sparseCollectOutHdr]; cases hM; exact hoom_0)) hfrM
         rw [hS_fin] at hm
-        obtain ⟨hscf', hb', hlen', hunw', hr_or, hll', hw', hdwl', hnd', hpg', hpg0',
+        obtain ⟨hscf', hb', hlen', hunw', hr_or, hll', hfrok', hw', hdwl', hnd', hpg', hpg0',
           hcl', hoom', hpos', hr1', hte0', hvm', hr1v', hr2', hr3'⟩ := hpost
         sym =>
           fsteps_nogrp
@@ -505,7 +508,7 @@ private theorem postMoveRewatch_wp (Γ : Env)
                   exact hQ (if new_unit then 1#64 else 0#64) _
                     (((((vsM.set .last_learned llL).set .arena arW).set
                       .watch_vec wvecW).set .watch_stk wstkW).set .wsort wsortW) mW
-                    hscf' hb' hlen' hunw' hr_or hll' hw' hdwl' hnd' hpg' hpg0' hcl'
+                    hscf' hb' hlen' hunw' hr_or hll' hfrok' hw' hdwl' hnd' hpg' hpg0' hcl'
                     hoom' hpos' hte0' hr1' hvm' hr1v' hr2' hr3' (by framecalc using hm)
               · intro _ _
                 sym =>
@@ -523,7 +526,7 @@ private theorem postMoveRewatch_wp (Γ : Env)
               exact hQ 3#64 _
                 (((((vsM.set .last_learned llL).set .arena arW).set
                   .watch_vec wvecW).set .watch_stk wstkW).set .wsort wsortW)
-                mW hscf' hb' hlen' hunw' (Or.inr (Or.inr (Or.inr rfl))) hll' hw' hdwl'
+                mW hscf' hb' hlen' hunw' (Or.inr (Or.inr (Or.inr rfl))) hll' hfrok' hw' hdwl'
                 hnd' hpg' hpg0' hcl' hoom' hpos' hte0' (fun h => absurd h (by decide))
                 hvm' (fun h => absurd h (by decide)) hr2' (fun _ => hr3' rfl)
                 (by framecalc using hm)
@@ -587,6 +590,7 @@ private theorem postMoveJoin_wp (Γ : Env)
       (∀ a, a ∉ sparseCollectArrs → vs' a = vs0 a) →
       (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 3#64) →
       LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
+      FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena →
       CoreWitnessInv F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
       ArenaVarsNodup h'.arena_len.toNat vs'.arena →
       h'.arena_garbage.toNat ≤ h'.arena_len.toNat →
@@ -610,7 +614,7 @@ private theorem postMoveJoin_wp (Γ : Env)
     wp Γ Q X (postMoveJoinAst hp (BitVec.ofNat 64 start) dst (BitVec.ofNat 64 pre_garb) irred redd
       unsat new_unit) mM := by
   obtain ⟨hpg_le, hpg_0, hM, vsM, hbM, hlenM, hrelM, hoomM, hunsatM, hwEnd, hwokM, hltM, _hcmpM,
-    hst_inM, hrootM, hnu_rootM, hposM, hmM⟩ := hpostM
+    hst_inM, hrootM, hnu_rootM, hposM, hfrM, hmM⟩ := hpostM
   have hdb : dimacsBound = 2 ^ 28 := rfl
   have hcap_lt : h0.arena_cap.toNat < 2 ^ 29 := by have := hb0.arena_cap_lt; omega
   have hdst_cap : dst.toNat ≤ h0.arena_cap.toNat := Nat.le_trans hdst_al hb0.arena_len_le
@@ -701,11 +705,12 @@ private theorem postMoveJoin_wp (Γ : Env)
                 (pre_garb := pre_garb) (use_first_red := use_first_red) hbM hlenM hrelM
                 hdst_capM hpg_le hpg_0 hll_l hll_pre hwEnd hwokM _hcmpM.nodup
                 (fun hp0 => (hposM hp0).2) (Or.inl rfl)
-                (fun _ => hunsatM huns_t) (fun h => absurd h (by decide))
-              obtain ⟨hscf', hb', hlen', hunw', hr_or, hll', hw', hdwl', hnd', hpg', hpg0', hcl',
-                hoom', hpos', hte0', hr1', hvm', hr1v', hr2', hr3'⟩ := hpost
-              exact hQ 2#64 hS (vsM.set .last_learned llL) mL hscf' hb' hlen' hunw' hr_or hll' hw'
-                hdwl' hnd' hpg' hpg0' hcl' hoom' hpos' hte0' hr1' hvm' hr1v' hr2' hr3' hm_pk
+                (fun _ => hunsatM huns_t) (fun h => absurd h (by decide)) hfrM
+              obtain ⟨hscf', hb', hlen', hunw', hr_or, hll', hfrok', hw', hdwl', hnd', hpg', hpg0',
+                hcl', hoom', hpos', hte0', hr1', hvm', hr1v', hr2', hr3'⟩ := hpost
+              exact hQ 2#64 hS (vsM.set .last_learned llL) mL hscf' hb' hlen' hunw' hr_or hll'
+                hfrok' hw' hdwl' hnd' hpg' hpg0' hcl' hoom' hpos' hte0' hr1' hvm' hr1v' hr2'
+                hr3' hm_pk
           · ftactic =>
               have hj_eq : j = 16 := by bv_omega
               subst hj_eq
@@ -715,11 +720,12 @@ private theorem postMoveJoin_wp (Γ : Env)
                 (pre_garb := pre_garb) (use_first_red := use_first_red) hbM hlenM hrelM
                 hdst_capM hpg_le hpg_0 hll_l hll_pre hwEnd hwokM _hcmpM.nodup
                 (fun hp0 => (hposM hp0).2) (Or.inr rfl)
-                (fun h => absurd h (by decide)) (fun _ => hM_oom)
-              obtain ⟨hscf', hb', hlen', hunw', hr_or, hll', hw', hdwl', hnd', hpg', hpg0', hcl',
-                hoom', hpos', hte0', hr1', hvm', hr1v', hr2', hr3'⟩ := hpost
-              exact hQ 3#64 hS (vsM.set .last_learned llL) mL hscf' hb' hlen' hunw' hr_or hll' hw'
-                hdwl' hnd' hpg' hpg0' hcl' hoom' hpos' hte0' hr1' hvm' hr1v' hr2' hr3' hm_pk
+                (fun h => absurd h (by decide)) (fun _ => hM_oom) hfrM
+              obtain ⟨hscf', hb', hlen', hunw', hr_or, hll', hfrok', hw', hdwl', hnd', hpg', hpg0',
+                hcl', hoom', hpos', hte0', hr1', hvm', hr1v', hr2', hr3'⟩ := hpost
+              exact hQ 3#64 hS (vsM.set .last_learned llL) mL hscf' hb' hlen' hunw' hr_or hll'
+                hfrok' hw' hdwl' hnd' hpg' hpg0' hcl' hoom' hpos' hte0' hr1' hvm' hr1v' hr2'
+                hr3' hm_pk
           · ftactic =>
               have hj_eq : j = 16 := by bv_omega
               subst hj_eq
@@ -727,7 +733,7 @@ private theorem postMoveJoin_wp (Γ : Env)
               exact postMoveRewatch_wp Γ hRewatch hp mL Q X h0 hM F0 F_cur vs0 vsM llL R start
                 dst fredOut irred redd pre_garb use_first_red new_unit hb0 hdm0 hst_dst hdst_al
                 hpg_le hpg_0 hbM hlenM hrelM hoomM hoom_0 hwEnd hwokM hltM _hcmpM hst_inM hunitM
-                hposM hll_l hll_pre (hS_pack_ll llL mL hmL) hQ
+                hposM hfrM hll_l hll_pre (hS_pack_ll llL mL hmL) hQ
 
 /-! ## 3. Post-Sweep Move & Clear WP (`postSweep_wp`) -/
 
@@ -809,6 +815,7 @@ private theorem postSweep_move_witness
           (watchOff vsM.watch_vec l) (watchSize vsM.watch_vec l),
         pr.2.toNat < start) ∧
     CompactRangeOk F_cur h0.cur_vars.toNat start dst.toNat arM ∧
+    first_red.toNat ∈ arenaClauseRefs arM dst.toNat ∧
     (start < dst.toNat → start ∈ arenaClauseRefs vsM.arena dst.toNat) ∧
     (hE.cur_level = 0#64 →
       new_unit = true → (h0.cur_level = 0#64 → h0.trail_end.toNat < hE.trail_end.toNat) ∧
@@ -950,7 +957,7 @@ private theorem postSweep_move_witness
         pr.2.toNat < start := fun l hl pr hpr => by
     rw [hmwv, hmws] at hpr
     exact sc_wlp_lt_of_watchSliceLtOk (hltE l (by rw [hrelE_ex.cf.cur_vars]; exact hl)) pr hpr
-  exact ⟨hlenM, hrelM, hwEndM, hwokM, hltM_out, hcmp_rsm.1, hst_inM,
+  exact ⟨hlenM, hrelM, hwEndM, hwokM, hltM_out, hcmp_rsm.1, hcmp_rsm.2.1, hst_inM,
     fun hc0 hnu => by
       obtain ⟨hte, l, hl_lt, hv1, hv0⟩ := (hrootE hc0).2 hnu
       have hvsM_v : vsM.values = vsE.values := hvsM_unw .values (by decide)
@@ -1050,6 +1057,7 @@ private theorem postSweep_clr_to_moveInv
     (hrmL : 0 < hC.cur_level.toNat →
       SweepReasonMapInv F_cur h0.cur_vars.toNat hPre.trail_end.toNat hPre.arena_len.toNat
         dst.toNat vsPre.trail vsPre.reason vsPre.arena vsC.reason arL vsPre.level vsPre.values)
+    (hfrL : FirstReducibleOk dst.toNat first_red arL)
     (hmL : (Eq ((hC.set_first_reducible first_red).At hp) ⋆
       ArrSet (hC.set_first_reducible first_red) sparseCollectArrs (vsC.set .arena arL) ⋆ R) mL) :
     PostMoveInv hp F0 F_cur h0 vs0 R start dst first_red pre_garb use_first_red unsat
@@ -1155,7 +1163,7 @@ private theorem postSweep_clr_to_moveInv
     fun hu => ⟨hunsatC hu, hunsat_F0 hu⟩, hwEndL, hwokL_dst, hltL_out, hcmpL, hstL,
     fun hc0 hnu => (hrootC hc0).2 hnu, hnu_rootC, fun hp0 => by
       obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, _⟩ := hposC hp0
-      exact ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩, hmL⟩
+      exact ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩, hfrL, hmL⟩
 
 private theorem postSweep_clr_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {hp arPtr : BitVec 64} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -1184,6 +1192,7 @@ private theorem postSweep_clr_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       (0 < hC.cur_level.toNat →
         SweepReasonMapInv F_cur h0.cur_vars.toNat hPre.trail_end.toNat hPre.arena_len.toNat
           dst.toNat vsPre.trail vsPre.reason vsPre.arena vsC.reason arL vsPre.level vsPre.values) →
+      FirstReducibleOk dst.toNat first_red arL →
       (Eq ((hC.set_first_reducible first_red).At hp) ⋆
         ArrSet (hC.set_first_reducible first_red) sparseCollectArrs (vsC.set .arena arL) ⋆ R) mL →
       PostMoveInv hp F0 F_cur h0 vs0 R start dst first_red pre_garb use_first_red unsat
@@ -1293,7 +1302,8 @@ private theorem postSweep_clr_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             have hstL : start < dst.toNat → start ∈ arenaClauseRefs arL dst.toNat :=
               fun hlt_s => hrefsL.symm ▸ hst_inC hlt_s
             exact hJs_ex () mL (hclr_pre arL mL harL_l
-              (fun i hi => hpreL i (by omega)) hcmpL hstL hrmL (pack_arC arL mL hmL))
+              (fun i hi => hpreL i (by omega)) hcmpL hstL hrmL (Or.inr (hrefsL.symm ▸ hfr_inC))
+              (pack_arC arL mL hmL))
 
 public theorem postSweep_wp (Γ : Env)
     (hMoveRed : Γ.Has "kissat_move_redundant_clauses_to_end" moveEndSpec)
@@ -1317,6 +1327,7 @@ public theorem postSweep_wp (Γ : Env)
       (∀ a, a ∉ sparseCollectArrs → vs' a = vs0 a) →
       (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 3#64) →
       LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
+      FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena →
       CoreWitnessInv F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
       ArenaVarsNodup h'.arena_len.toNat vs'.arena →
       h'.arena_garbage.toNat ≤ h'.arena_len.toNat →
@@ -1383,6 +1394,10 @@ public theorem postSweep_wp (Γ : Env)
             sym => fsteps_nogrp; ftactic => exact hJs first_red mM hM
           · intro Js_ex hJs_ex
             have hvs_id : vsC.set .arena vsC.arena = vsC := by cases vsC; rfl
+            have hfrC_ok : FirstReducibleOk dst.toNat first_red vsC.arena := by
+              cases hfrC with
+              | none heq => exact Or.inl heq
+              | some hs => exact Or.inr hs.2.2.2.2.2.1
             sym =>
               fsteps_nogrp
               · ftactic =>
@@ -1391,7 +1406,7 @@ public theorem postSweep_wp (Γ : Env)
                     hcmpCD hst_inC (fun hp0 => by
                       have hcl0 := hat_rootC hat_t
                       rw [hcl0] at hp0; exact absurd hp0 (Nat.lt_irrefl _))
-                    (by rw [hvs_id]; framecalc))
+                    hfrC_ok (by rw [hvs_id]; framecalc))
               · ftactic =>
                   have hfr_lt : first_red.toNat < dst.toNat := by bv_omega
                   exact postSweep_clr_loop_wp harPtr hb0 hdst_cap hcapC harC_l hrelC hcmpCD
@@ -1400,7 +1415,7 @@ public theorem postSweep_wp (Γ : Env)
               · ftactic =>
                   exact hJs_ex () _ (hclr_pre vsC.arena _ harC_l (fun _ _ => rfl)
                     hcmpCD hst_inC (fun hp0 => (hposC hp0).2.2.2.2.2.2.2.2)
-                    (by rw [hvs_id]; framecalc))
+                    hfrC_ok (by rw [hvs_id]; framecalc))
     · intro Js_1 hJs1
       sym =>
         fsteps_nogrp
@@ -1462,15 +1477,17 @@ public theorem postSweep_wp (Γ : Env)
               sym =>
                 fcall (moveEndSparseSpec_of_spec hMoveRed)
                 · ftactic =>
-                    rename_i arM scrM rsnsM fredM rwOut mM hpostM
+                    rename_i arM scrM rsnsM fredM rwOut mM hpostM hfredM
                     let vsM := ((vsE.set .arena arM).set .scratch_buf scrM).set .reason rsnsM
                     obtain ⟨harM_l, hscrM_l, hrsnM_l, hpreM, hmvM, hblkM, hrsnsM⟩ := hpostM
-                    obtain ⟨hlenM, hrelM, hwEndM, hwokM, hltM, hcmpM, hst_inM, hrootM, hnuM,
-                      hposM⟩ :=
+                    obtain ⟨hlenM, hrelM, hwEndM, hwokM, hltM, hcmpM, hfr_inM, hst_inM, hrootM,
+                      hnuM, hposM⟩ :=
                       postSweep_move_witness hb0 hwPre hpre_cv hpre_al hpre_cl hpre_inc hpre_ft hdm0
                         hpre_pos hst_dst hdst_al hbE hlenE hrelE_ex hcmpD hcmpS hlayE hltE hwokE
                         hst_inE hrootE hnu_rootE hposE hfr_lt hs_fr hcmpE_fr hmvE hfr_inE hrmkE
                         hcapE harE_l harM_l hscrM_l hrsnM_l hpreM hmvM hblkM hrsnsM
+                    have hfredM_ok : FirstReducibleOk dst.toNat fredM vsM.arena :=
+                      hfredM.imp id (fun hrc => refInChain_in_refs hcmpM.arena hfr_inM hrc)
                     sym =>
                       fsteps_nogrp
                       ftactic =>
@@ -1478,7 +1495,7 @@ public theorem postSweep_wp (Γ : Env)
                           { hrelM with cf := hrelE.cf, oom_eq := by cases hE; rfl },
                           Or.inl hrelM.oom_eq,
                           fun hu => ⟨hunsat_cl0 hu, hunsat_F0 hu⟩, hwEndM, hwokM, hltM, hcmpM,
-                          hst_inM, hrootM, hnuM, hposM, by framecalc⟩
+                          hst_inM, hrootM, hnuM, hposM, hfredM_ok, by framecalc⟩
         · ftactic =>
             exact hJs1 () mE ⟨hE, vsE, rwE, hbE, hlenE, hrelE, hoomE, hcmpD, hcmpS,
               hlayE, hltE, hwokE, hst_inE, hfrE, hunsat_cl0, hat_rootE, hrootE, hnu_rootE, hposE,

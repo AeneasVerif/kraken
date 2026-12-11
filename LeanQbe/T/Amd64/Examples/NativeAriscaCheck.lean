@@ -33,7 +33,6 @@ set_option autoImplicit false
 namespace LeanQbe.T.Amd64.Examples.NativeAriscaCheck
 
 open Std Std.ExtHashMap
-open Kraken
 open LeanQbe.T LeanQbe.T.Native
 open LeanQbe.T.Examples.Arisca
 open LeanQbe.T.Examples.Arisca.Proofs.Full

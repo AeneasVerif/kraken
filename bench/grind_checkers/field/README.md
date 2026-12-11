@@ -1,18 +1,25 @@
-# 4-Way Empirical Benchmark: `GrindCheckers.Field` (`field_rat_eq_bytes`, `<= std3`)
+# 4-Way Empirical Benchmark: `GrindCheckers.Field` (`field_rat_eq_bytes`)
 
-Reproducible 4-way pinned single-core benchmark comparing Lean 4 `grind` (`FieldNormNum` &
-`FieldSolver`) against the verified 27-function C0 direct rational (`Rat` RPN) and multivariate
-common-denominator (`PolyQ`) equality solver (`LeanQbe/T/Examples/GrindCheckers/Field/`):
+A pinned single-core benchmark that compares Lean 4 `grind` with the verified 27-function C0
+solver `field_rat_eq_bytes` in `LeanQbe/T/Examples/GrindCheckers/Field/`. The solver checks direct
+rational equalities (`Rat` RPN, mode 0) and multivariate common-denominator `PolyQ` equalities
+(mode 1). It consists of 18 functions in `Program.lean` plus the 9 `bn_*` primitives of
+`LeanQbe/T/LeanLCNF/LcnfC0BigNum.lean`. The four lanes are:
 
-1. **Lean 4 `grind`** (`Init.Grind.FieldNormNum` / `Init.Grind.Ring.FieldSolver`): full tactic time
-   plus pure C++ kernel verification time (`Environment.addDeclCore` best-of-5 on clean base env).
-2. **Verified pure-Lean `FastInterp`** (`Pack64` + `SlotAlloc` + `Fuse` + `LimbKernel`, `<= std3`):
-   compiled native execution time plus C0 `denoteK` C++ kernel verification time.
-3. **Verified `LeanQbeNative` W^X SysV x86-64 JIT** (`buildFieldX64Image` + `Code.load .x86_64` +
-   per-call isolated `mmap`/`munmap` `Code.run`): JIT execution time plus C0 `denoteK` C++ kernel
-   verification time.
-4. **Extracted C99 `field_rat_eq_bytes` (`clang -O3`)**: standalone native C baseline compiled from
-   the exact C0 sources (`LcnfC0BigNum.lean` + `Program.lean`).
+1. **Lean 4 `grind`**: the full tactic time, plus the C++ kernel check of the resulting
+   declaration (best of `R` via `Common.MetaBench`), in
+   `tier1/Bench/GrindCheckers/field/GrindKernelBench.lean`.
+2. **Verified `FastInterp` `Pack64`** (`Common.ExecJit.loadFastInterpPolyProgram`): compiled
+   execution time, plus the kernel check of the C0 `denoteK` statement
+   (`denoteRpnLhsK` / `denotePolyQOfNatLhsK`).
+3. **Verified `LeanQbeNative` W^X x86-64 JIT** (`Common.ExecJit.loadX64ModuleProgram`:
+   `compileX64ModuleImage` + `Code.load .x86_64`): execution time, plus the same kernel check.
+4. **Extracted C99 `field_rat_eq_bytes`** (`clang -O3`): `extract_field_c0.py`, a wrapper for
+   `../extract_cutsat_c0.py --suite field`, extracts the C0 sources from `Program.lean` and
+   `LcnfC0BigNum.lean`, and they are linked with `c_field_bench.c`.
+
+Lanes 2 and 3 are run by `tier1/Bench/GrindCheckers/field/FieldBench.lean`, which is the
+`lean_exe field_bench` in `tier1/lakefile.toml`.
 
 ## Reproduce
 
@@ -20,10 +27,18 @@ common-denominator (`PolyQ`) equality solver (`LeanQbe/T/Examples/GrindCheckers/
 bash bench/grind_checkers/field/run_bench.sh
 ```
 
-All temporary Lake build artifacts and `.frat` binary payloads are placed in `$TMPDIR` and cleaned
-up automatically on exit.
+Environment knobs: `FIELD_BENCH_REPS` (default 5), `FIELD_BENCH_CPU` (default `auto`, the idlest
+allowed core), and `BENCH_TIMEOUT` (default 1200 s). The script builds
+`LeanQbe.T.Examples.GrindCheckers.Field.Proc` and `native/` if their `.olean`s are missing. It then
+runs `lake build --wfail Common field_bench` in `tier1/`. The 16 `.frat` payloads and the other
+temporaries go in a `mktemp -d` directory under `$TMPDIR`, which is removed on exit.
+`bash scripts/tier1_check.sh --suite bench` also builds `field_bench` on x86-64.
 
-## Pinned Single-Core Results (x86-64 Linux, best-of-5)
+## Results (x86-64 Linux, best-of-5)
+
+These numbers come from the run reported with the solver in f6ab0c535. Since then the harness was
+refactored onto `LeanQbe.T.Exec` (5950a2114, 44903aa42) and moved into `tier1/` (7f46b7284). The
+numbers have not been re-measured.
 
 One-time setup:
 * `FastInterp` (`compile` + `slotAlloc` + `fuse` + `pack64` + `checkPacked`): `75.054 ms`

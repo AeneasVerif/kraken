@@ -70,7 +70,7 @@ DEFAULT_LEANC_ARGS = [
 ]
 V6_LEANC_ARGS = ["-Os", "-DNDEBUG"]
 
-KNOWN_V6_OPCODES: frozenset[int] = frozenset([*range(127), *range(128, 156), 255])
+KNOWN_V6_OPCODES: frozenset[int] = frozenset([*range(127), *range(128, 174), 255])
 
 FUNC_DEF_RE = re.compile(
     r"LEAN_EXPORT\s+lean_object\*\s+"
@@ -94,8 +94,13 @@ NESTED_RUNG_RE = re.compile(
     r"if\s*\(\s*(?P=eqvar)\s*==\s*0\s*\)\s*\{"
 )
 ELSE_OPEN_RE = re.compile(r"\s*else\s*\{")
+_PURE_PC_STEP_STMT_RE_S = (
+    r"[A-Za-z_][A-Za-z0-9_]*\s*=\s*(?:\(\s*\(\s*size_t\s*\)\s*[0-9]+ULL\s*\)"
+    r"|lean_usize_add\(\s*[A-Za-z_][A-Za-z0-9_]*\s*,\s*[A-Za-z_][A-Za-z0-9_]*\s*\))"
+)
 SWITCH_DISPATCH_RE = re.compile(
     r"(?:(?P<t>\w+)\s*=\s*(?P<f>\w*(?:packOpOfByte|PackOp_ofByte))\(\s*(?P<o>\w+)\s*\)\s*;\s*"
+    rf"(?P<pre>(?:{_PURE_PC_STEP_STMT_RE_S}\s*;\s*)*)"
     r"switch\s*\(\s*(?P=t)\s*\)|switch\s*\(\s*(?:\(\s*uint(?:8|16)_t\s*\)\s*)?(?P<o2>\w+)\s*\))\s*\{"
 )
 
@@ -163,7 +168,7 @@ def _parse_packop_tag_map(src: str, fn: str, src_path: Path | None = None) -> di
     fb = tsrc[m.end() : _find_matching_brace(tsrc, m.end() - 1)]
     if not FIRST_RUNG_RE.search(fb):
         raise ValueError(f"cannot verify `{fn}` tag map: expected C ladder in {loc}")
-    _, _, _, arms, rem = _parse_dispatch_ladder(fb, 1)
+    _, _, _, arms, rem, _ = _parse_dispatch_ladder(fb, 1)
     rr = re.compile(r"(?:=\s*([0-9]+)\s*;\s*return\s+\w+|\breturn\s+([0-9]+))\s*;")
     tm: dict[int, int] = {}
     for b, a in arms.items():
@@ -180,13 +185,14 @@ def _parse_packop_tag_map(src: str, fn: str, src_path: Path | None = None) -> di
 
 def _parse_switch_dispatch(
     src: str, body: str, min_arms: int, src_path: Path | None = None
-) -> tuple[int, int, str, dict[int, str], str]:
+) -> tuple[int, int, str, dict[int, str], str, str]:
     """Parse `packOpOfByte` + `switch(tag)` or direct `switch(op)` opcode dispatch."""
     cands = sorted(SWITCH_DISPATCH_RE.finditer(body), key=lambda m: (not m.group("f"), m.start()))
     if not cands: raise ValueError("could not locate `lean_uint8_dec_eq` or `switch`")
     lbl_re, brk_re, err = re.compile(r"\b(?:case\s+([0-9]+)|default)\s*:"), re.compile(r"(?:(?<=;)|(?<=\})|^)\s*break\s*;\s*$"), None
     for ms in cands:
         op, fn, tv = ms.group("o") or ms.group("o2"), ms.group("f") or "", ms.group("t") or ""
+        pre = (ms.group("pre") or "").strip()
         sc = _find_matching_brace(body, ms.end() - 1)
         sw, tm, i, hits = body[ms.end() : sc], (_parse_packop_tag_map(src, fn, src_path) if fn else {}), 0, []
         while i < len(sw):
@@ -210,14 +216,14 @@ def _parse_switch_dispatch(
                     if (kv := tm[ix] if fn else ix) in arms: raise ValueError(f"duplicate opcode {kv}")
                     arms[kv] = f"{tv} = {x};\n{arm}" if tv and re.search(rf"\b{re.escape(tv)}\b", arm) else arm
             lbls = []
-        if len(arms) >= min_arms: return ms.start(), sc + 1, op, arms, fb
+        if len(arms) >= min_arms: return ms.start(), sc + 1, op, arms, fb, pre
         err = ValueError(f"dispatch switch has only {len(arms)} arms (< required {min_arms})")
     raise err  # type: ignore[misc]
 
 
 def _parse_dispatch_ladder(
     body: str, min_arms: int, src: str = "", src_path: Path | None = None
-) -> tuple[int, int, str, dict[int, str], str]:
+) -> tuple[int, int, str, dict[int, str], str, str]:
     m0 = FIRST_RUNG_RE.search(body)
     if not m0:
         return _parse_switch_dispatch(src, body, min_arms, src_path)
@@ -260,7 +266,7 @@ def _parse_dispatch_ladder(
         known[kvar], known[eqvar] = kv, 1
         arms[kv] = _materialize_ladder_consts(arm_body, known, outer_declared)
         known[eqvar] = 0
-    return span_start, span_end, op_var, arms, _materialize_ladder_consts(fallback_body, known, outer_declared)
+    return span_start, span_end, op_var, arms, _materialize_ladder_consts(fallback_body, known, outer_declared), ""
 
 
 def _materialize_ladder_consts(
@@ -359,7 +365,7 @@ def _build_switch_256(op_var: str, arms: dict[int, str], fallback_body: str) -> 
 
 
 def _build_threaded_256(
-    op_var: str, w_var: str, pc_expr: str, arms: dict[int, str], fallback_body: str
+    op_var: str, w_var: str, pc_expr: str, arms: dict[int, str], fallback_body: str, pre_stmts: str = ""
 ) -> tuple[str, bool]:
     bad = sorted(k for k in arms if k < 0 or k > 255)
     if bad:
@@ -367,14 +373,16 @@ def _build_threaded_256(
     default_body = fallback_body or "goto _start;"
     missing_slots = [k for k in range(256) if k not in arms]
     jt_entries = ", ".join(f"&&_p64_op_{k}" if k in arms else "&&_p64_def" for k in range(256))
+    pre_flat = (" ".join(pre_stmts.split()) + " ") if pre_stmts else ""
     lines = [
         OPT_MARKER_THREADED_256,
+        *([pre_stmts] if pre_stmts else []),
         "#if defined(__GNUC__) || defined(__clang__)",
         "#define _P64_CASE(k) _p64_op_##k:",
         "#define _P64_DEFAULT _p64_def:",
         "#define _P64_BREAK",
         f"#define _P64_DISPATCH() do {{ {op_var} = lean_byte_array_uget({w_var}, {pc_expr}); "
-        f"goto *_p64_jt[(uint8_t)({op_var})]; }} while (0)",
+        f"{pre_flat}goto *_p64_jt[(uint8_t)({op_var})]; }} while (0)",
         f"static const void * const _p64_jt[256] = {{ {jt_entries} }};",
         f"goto *_p64_jt[(uint8_t)({op_var})];",
         "#else",
@@ -1730,9 +1738,10 @@ def transform_pack64_c(
     close_brace = _find_matching_brace(src, open_brace)
 
     func_body = src[open_brace + 1 : close_brace]
-    span_start, span_end, op_var, arms, fallback_body = _parse_dispatch_ladder(
+    span_start, span_end, op_var, arms, fallback_body, pre_stmts = _parse_dispatch_ladder(
         func_body, min_arms=min_arms, src=src, src_path=src_path
     )
+    pre_prefix = (pre_stmts + "\n") if pre_stmts else ""
 
     params = _parse_params(param_str)
     pc_param_name = params[2][1]
@@ -1746,7 +1755,7 @@ def transform_pack64_c(
             raise ValueError(f"Pack64VM.c contains opcode(s) {unknown} unsupported by V6 decoder")
         switch_code, has_cold_255 = _build_switch_256(op_var, arms, fallback_body)
         fb_body, inlined_jps = _inline_shared_tail_jps(
-            func_body[:span_start] + switch_code + func_body[span_end:]
+            func_body[:span_start] + pre_prefix + switch_code + func_body[span_end:]
         )
         fb_def = (
             'static __attribute__((section(".text.vm_cold"), noinline, cold)) '
@@ -1808,14 +1817,16 @@ def transform_pack64_c(
                 continue
             raise ValueError(f"threaded256 rejected impure `_start` prologue statement `{stmt}`")
         w_var, pc_expr = m_uget.group(1).strip(), m_uget.group(2).strip()
-        switch_code, has_cold_255 = _build_threaded_256(op_var, w_var, pc_expr, arms, fallback_body)
+        switch_code, has_cold_255 = _build_threaded_256(
+            op_var, w_var, pc_expr, arms, fallback_body, pre_stmts=pre_stmts
+        )
         table_size = 256
     elif mode == "128":
-        switch_code, has_cold_255 = _build_switch_128(op_var, arms, fallback_body)
-        table_size = 128
+        sw_raw, has_cold_255 = _build_switch_128(op_var, arms, fallback_body)
+        switch_code, table_size = pre_prefix + sw_raw, 128
     else:
-        switch_code, has_cold_255 = _build_switch_256(op_var, arms, fallback_body)
-        table_size = 256
+        sw_raw, has_cold_255 = _build_switch_256(op_var, arms, fallback_body)
+        switch_code, table_size = pre_prefix + sw_raw, 256
 
     new_body = func_body[:span_start] + switch_code + func_body[span_end:]
     new_body, inlined_jps = _inline_shared_tail_jps(new_body)

@@ -23,7 +23,8 @@ namespace LeanQbe.T.Arm64.Litmus
 
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Examples.Litmus LeanQbe.T.BenchmarkCertKit
-open LeanQbe.T.Examples.BenchmarkCertKit LeanQbe.T.Arm64 Kraken
+open LeanQbe.T.Examples.BenchmarkCertKit LeanQbe.T.Arm64
+open Kraken (Labels)
 
 open scoped LeanQbe.T
 
@@ -291,7 +292,7 @@ theorem tracer_arm64_correct (k₀ : Nat) (hc : tracerCompiled.code.IsInfixAt Ho
         (st.data.dmem =⋆ cell64 p (a + b) ⋆
           region (s.regs.SP.toBitVec - BitVec.ofNat 64 (tracerCompiled.bound "tracer"))
             (tracerCompiled.bound "tracer") ⋆ R))
-      ⟨s, Labels.label "tracer"⟩ :=
+      ⟨s, Labels.label! "tracer"⟩ :=
   litmus_tracer_abi_correct arm64BenchAbi hh tracerCompiled
     allFns_supportsSource k₀ hc hu a b p v0 s ra R
     ha hb hpp ⟨hra, hsp⟩ hmem
@@ -313,7 +314,7 @@ theorem sumto_arm64_correct (k₀ : Nat) (hc : sumtoCompiled.code.IsInfixAt Host
         (st.data.dmem =⋆
           region (s.regs.SP.toBitVec - BitVec.ofNat 64 (sumtoCompiled.bound "sumto"))
             (sumtoCompiled.bound "sumto") ⋆ R))
-      ⟨s, Labels.label "sumto"⟩ :=
+      ⟨s, Labels.label! "sumto"⟩ :=
   litmus_ret1_abi_correct arm64BenchAbi hh (sumto_fnspec k₀ hc hu).2
     ⟨hn, rfl, emp_iff.mpr rfl⟩ s ra R hx0 ⟨hra, hsp⟩ hmem
 
@@ -334,7 +335,7 @@ theorem callinc_arm64_correct (k₀ : Nat)
         (st.data.dmem =⋆
           region (s.regs.SP.toBitVec - BitVec.ofNat 64 (callincCompiled.bound "callinc"))
             (callincCompiled.bound "callinc") ⋆ R))
-      ⟨s, Labels.label "callinc"⟩ :=
+      ⟨s, Labels.label! "callinc"⟩ :=
   litmus_ret2_abi_correct arm64BenchAbi hh
     (sym := "callinc") (b := callincCompiled.bound "callinc") (spec := callincContract)
     (callinc_module_fnspec k₀ hc hu (fn := callinc) (by simp [callincModule])).2
@@ -356,11 +357,11 @@ theorem twice_arm64_correct (k₀ : Nat)
           (∀ r ∈ [XReg.X19, .X20, .X21, .X22, .X23, .X24, .X25, .X26, .X27, .X28, .X29],
             st.data.regs.getXReg r = s.regs.getXReg r) ∧
           st.data.regs.SP = s.regs.SP) ∨
-        ((¬Truthy a ∧ st.pc = Labels.label "fail" ∧ (st.data.regs.getXReg .X0).toBitVec = a ∧
+        ((¬Truthy a ∧ st.pc = Labels.label! "fail" ∧ (st.data.regs.getXReg .X0).toBitVec = a ∧
           st.data.regs.SP.toNat % 16 = 0) ∨
-         (Truthy a ∧ ¬Truthy b ∧ st.pc = Labels.label "fail" ∧
+         (Truthy a ∧ ¬Truthy b ∧ st.pc = Labels.label! "fail" ∧
           (st.data.regs.getXReg .X0).toBitVec = b ∧ st.data.regs.SP.toNat % 16 = 0)))
-      ⟨s, Labels.label "twice"⟩ :=
+      ⟨s, Labels.label! "twice"⟩ :=
   litmus_twice_abi_correct arm64BenchAbi hh twiceCompiled
     allFns_supportsSource k₀ hc hfail hu a b s ra R
     ha hb ⟨hra, hsp⟩ hmem
@@ -382,7 +383,7 @@ theorem spill10_arm64_correct (k₀ : Nat) (hc : spill10Compiled.code.IsInfixAt 
         (st.data.dmem =⋆
           region (s.regs.SP.toBitVec - BitVec.ofNat 64 (spill10Compiled.bound "spill10"))
             (spill10Compiled.bound "spill10") ⋆ R))
-      ⟨s, Labels.label "spill10"⟩ :=
+      ⟨s, Labels.label! "spill10"⟩ :=
   litmus_ret2_abi_correct arm64BenchAbi hh (spill10_fnspec k₀ hc hu).2
     ⟨rfl, emp_iff.mpr rfl⟩ s ra R ha hb ⟨hra, hsp⟩ hmem
 
@@ -404,7 +405,7 @@ theorem sumcall_arm64_correct (k₀ : Nat)
         (st.data.dmem =⋆
           region (s.regs.SP.toBitVec - BitVec.ofNat 64 (sumcallCompiled.bound "sumcall"))
             (sumcallCompiled.bound "sumcall") ⋆ R))
-      ⟨s, Labels.label "sumcall"⟩ :=
+      ⟨s, Labels.label! "sumcall"⟩ :=
   litmus_ret2_abi_correct arm64BenchAbi hh
     (sym := "sumcall") (b := sumcallCompiled.bound "sumcall") (spec := sumcallContract)
     (sumcall_module_fnspec k₀ hc hu (fn := sumcall) (by simp [sumcallModule])).2
@@ -428,7 +429,7 @@ theorem tracer_arm64_nonvacuous :
         (st.data.dmem =⋆ cell64 0x1000#64 42#64 ⋆
           region (0x1000#64 - BitVec.ofNat 64 (tracerCompiled.bound "tracer"))
             (tracerCompiled.bound "tracer") ⋆ emp))
-      ⟨tracerState0, Labels.label "tracer"⟩ :=
+      ⟨tracerState0, Labels.label! "tracer"⟩ :=
   abi_run_ret1_sep_i64 arm64BenchAbi tracerCompiled
     (tracer_fnspec 0 tracerCompiled.code_infix_host tracerCompiled.labelsUnique).2
     zeros8 (40#64, 2#64, 0x1000#64, ()) 42#64 (cell64 0x1000#64 42#64) (by decide)
@@ -443,7 +444,7 @@ attribute [local instance] sumtoHost in
 theorem sumto_arm64_nonvacuous :
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧ (st.data.regs.getXReg .X0).toBitVec = 6#64)
-      ⟨sumtoState, Labels.label "sumto"⟩ :=
+      ⟨sumtoState, Labels.label! "sumto"⟩ :=
   abi_run_ret1_i64 arm64BenchAbi sumtoCompiled
     (sumto_fnspec 0 sumtoCompiled.code_infix_host sumtoCompiled.labelsUnique).2
     [] (3#64, ()) 6#64 (by decide) (arm64BenchAbi.assignArgs_i64 1 (by decide))
@@ -457,7 +458,7 @@ attribute [local instance] callincHost in
 theorem callinc_arm64_nonvacuous :
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧ (st.data.regs.getXReg .X0).toBitVec = 42#64)
-      ⟨callincState, Labels.label "callinc"⟩ :=
+      ⟨callincState, Labels.label! "callinc"⟩ :=
   abi_run_ret1_i64 arm64BenchAbi callincCompiled
     (callinc_module_fnspec 0 callincCompiled.code_infix_host callincCompiled.labelsUnique
       (fn := callinc) (by simp [callincModule])).2
@@ -471,8 +472,8 @@ abbrev twiceHost : Host := twiceCompiled.host
 attribute [local instance] twiceHost in
 theorem twice_arm64_nonvacuous_exit :
     Eventually (step1 Host.exe)
-      (fun st => st.pc = Labels.label "fail" ∧ (st.data.regs.getXReg .X0).toBitVec = 0#64)
-      ⟨twiceState 20#64 0#64, Labels.label "twice"⟩ :=
+      (fun st => st.pc = Labels.label! "fail" ∧ (st.data.regs.getXReg .X0).toBitVec = 0#64)
+      ⟨twiceState 20#64 0#64, Labels.label! "twice"⟩ :=
   litmus_twice_exit_abi_nonvacuous arm64BenchAbi twiceCompiled
     allFns_supportsSource
 
@@ -484,7 +485,7 @@ attribute [local instance] spill10Host in
 theorem spill10_arm64_nonvacuous :
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧ (st.data.regs.getXReg .X0).toBitVec = spill10Val 10#64 7#64)
-      ⟨spill10State, Labels.label "spill10"⟩ :=
+      ⟨spill10State, Labels.label! "spill10"⟩ :=
   abi_run_ret1_i64 arm64BenchAbi spill10Compiled
     (spill10_fnspec 0 spill10Compiled.code_infix_host spill10Compiled.labelsUnique).2
     [] (10#64, 7#64, ()) (spill10Val 10#64 7#64) (by decide)
@@ -499,7 +500,7 @@ attribute [local instance] sumcallHost in
 theorem sumcall_arm64_nonvacuous :
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧ (st.data.regs.getXReg .X0).toBitVec = 19#64)
-      ⟨sumcallState, Labels.label "sumcall"⟩ :=
+      ⟨sumcallState, Labels.label! "sumcall"⟩ :=
   abi_run_ret1_i64 arm64BenchAbi sumcallCompiled
     (sumcall_module_fnspec 0 sumcallCompiled.code_infix_host sumcallCompiled.labelsUnique
       (fn := sumcall) (by simp [sumcallModule])).2

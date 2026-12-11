@@ -119,6 +119,9 @@ theorem armLabelClean : Rega.LabelClean armTarget.toIsa where
   leaveFn := fun _ nslots saved h l => by cases h; exact armLeaveFn_noLab nslots saved l
   canonAbi := armCanonAbi_noLab
   call := armCall_noLab
+  callTable := fun _ tblName hr l => by cases hr; exact armCallTable_noLab tblName (.reg .X9) l
+  roAddr := fun _ rd sym hfn l => by cases hfn; exact armSymAddrReg_noLab sym rd l
+  spOff := fun _ rd off h l => by cases h; exact armSpOff_noLab rd off l
   exitJmp := armExitJmp_noLab
   ret := armRet_noLab
   postPair_label_mem := fun ds fn l h0 h =>
@@ -131,6 +134,42 @@ instance armPostPairOk : PostPairOk armTarget where
   label_mem _ ds l h :=
     (label_mem_pairDirs_iff (armLayoutDirs ds) l).mpr (armLayoutDirs_label_mem_of_mem ds l h)
   lowerFn_correct _ := arm_lowerFn_layout_pair_correct armLabelClean
+
+/-- Post-lowering `pairDirs ∘ armLayoutDirs` soundness with indirect jump tables (`armTarget`). -/
+theorem armPostPair_lowerFn_tables_correct
+    (host : armMach.Host) (hints : armTarget.toIsa.Hints) (E : Rega.Ext) (tables : List CallTable)
+    (f : Fn) (Γ : Env) (n nX : Nat) (bound : Sym → Nat) {origCode : List Directive} {k₀ : Nat}
+    (hwf : f.Wf) (hl : Rega.lowerFn armTarget.toIsa hints E f tables = .ok origCode)
+    (hc : (armTarget.toIsa.postPair origCode).IsInfixAt (armMach.prog host) k₀)
+    (hu : armTarget.LabelsUnique host) (hfr : Rega.effFrame armTarget.toIsa hints E tables ≤ n)
+    (hn : n + armFrame.raBytes ≤ 2 ^ 64)
+    (hcal : ∀ (g : Sym) (as bs : List Ty), (g, as, bs) ∈ E.callees →
+      armTarget.FnSpec host g (Γ g as bs) (bound g) nX ∧
+        Rega.effFrame armTarget.toIsa hints E tables + armFrame.raBytes + bound g ≤ n)
+    (hex : ∀ (g : Sym), g ∈ E.exits → armTarget.Defined host g ∧ nX ≤ n)
+    (htables : armTarget.TablesOk host tables) :
+    armTarget.FnSpec host f.name (Func.spec Γ f.body) n nX :=
+  arm_lowerFn_layout_pair_tables_correct armLabelClean host hints E tables f Γ n nX bound
+    hwf hl hc hu hfr hn hcal hex htables
+
+/-- Post-lowering `pairDirs ∘ armLayoutDirs` soundness with indirect jump tables and SLRO `.rodata`
+(`armTarget`). -/
+theorem armPostPair_lowerFn_tables_ro_correct
+    (host : armMach.Host) (hints : armTarget.toIsa.Hints) (E : Rega.Ext) (tables : List CallTable)
+    (ro : RoState) (f : Fn) (Γ : Env) (n nX : Nat) (bound : Sym → Nat)
+    {origCode : List Directive} {k₀ : Nat}
+    (hwf : f.Wf) (hl : Rega.lowerFn armTarget.toIsa hints E f tables = .ok origCode)
+    (hc : (armTarget.toIsa.postPair origCode).IsInfixAt (armMach.prog host) k₀)
+    (hu : armTarget.LabelsUnique host) (hfr : Rega.effFrame armTarget.toIsa hints E tables ≤ n)
+    (hn : n + armFrame.raBytes ≤ 2 ^ 64)
+    (hcal : ∀ (g : Sym) (as bs : List Ty), (g, as, bs) ∈ E.callees →
+      armTarget.FnSpecRo host ro g (Γ g as bs) (bound g) nX ∧
+        Rega.effFrame armTarget.toIsa hints E tables + armFrame.raBytes + bound g ≤ n)
+    (hex : ∀ (g : Sym), g ∈ E.exits → armTarget.Defined host g ∧ nX ≤ n)
+    (htables : armTarget.TablesOk host tables) (hro : armTarget.RoAddrOk host ro) :
+    armTarget.FnSpecRo host ro f.name (Func.specRo ro Γ f.body) n nX :=
+  arm_lowerFn_layout_pair_tables_ro_correct armLabelClean host hints E tables ro f Γ n nX bound
+    hwf hl hc hu hfr hn hcal hex htables hro
 
 /-! ## 2. Concrete Kraken AArch64 `TargetLayout` -/
 
@@ -193,6 +232,17 @@ theorem armUniformLayout_small (p : List Directive) (h : armProgSmall p = true) 
   labelsUnique_layoutOf {prog} h hnd :=
     letI : Host := .ofLayout prog armUniformLayout (armUniformLayout_small prog h)
     Host.labelsUnique_of_nodup (labelsNodupBy_nodup armLabelOf? hnd)
+
+/-- Discharge `armTarget.TablesOk` on `armLayout.layoutOf prog hsmall` whenever `prog` has
+unique labels and contains each `armFrame.emitTable tbl`. -/
+theorem armLayout_tablesOk {prog : List Directive} (hsmall : armLayout.progSmall prog = true)
+    (hnd : armLayout.labelsNodup prog = true) {tables : List CallTable}
+    (htbl : ∀ tbl ∈ tables, ∃ k : Nat, (armFrame.emitTable tbl).IsInfixAt prog k) :
+    armTarget.TablesOk (armLayout.layoutOf prog hsmall) tables :=
+  armEmitTable_tablesOk (armLayout.layoutOf prog hsmall)
+    (armLayout.labelsUnique_layoutOf hsmall hnd) fun tbl hmem =>
+      let ⟨k, hk⟩ := htbl tbl hmem
+      ⟨k, hk, fun _ _ => rfl⟩
 
 /-! ## 3. Concrete Initial Machine State (`armInit : TargetInit armTarget 2048 8192`) -/
 
@@ -506,12 +556,12 @@ theorem arm64_of_call [hh : Host] {sym : Sym} {b nX : Nat} {as bs : List Ty}
             (st.data.dmem =⋆ Eq m' ⋆
               region (s.regs.SP.toBitVec - BitVec.ofNat 64 b) b ⋆ R)) ∨
         (∃ (sym' : Sym) (cs : List Ty) (xs : Tup Val cs) (m' : Mem 64),
-          X sym' cs xs m' ∧ armTarget.Defined hh sym' ∧ st.pc = Labels.label sym' ∧
+          X sym' cs xs m' ∧ armTarget.Defined hh sym' ∧ st.pc = Kraken.Labels.label! sym' ∧
           armTarget.ArgsIn xs st.data ∧ st.data.regs.SP.toNat % 16 = 0 ∧
           ∃ (ra' : Int64) (n' : Nat) (F : Mem 64 → Prop), nX ≤ n' ∧
             (st.data.dmem =⋆ Eq m' ⋆
               armTarget.Entry (get st.data .SP) ra' n' ⋆ F ⋆ R)))
-      ⟨s, Labels.label sym⟩ := by
+      ⟨s, Kraken.Labels.label! sym⟩ := by
   have hra' : armTarget.frameSpec.raReg s ra := by
     change s.regs.X30.toBitVec = ra.toBitVec
     rw [hra]; rfl
@@ -546,9 +596,9 @@ theorem arm64_of_call_emp [hh : Host] {sym : Sym} {b nX : Nat} {as bs : List Ty}
             (st.data.dmem =⋆ Eq m' ⋆
               region (s.regs.SP.toBitVec - BitVec.ofNat 64 b) b ⋆ R)) ∨
         (∃ (sym' : Sym) (cs : List Ty) (xs : Tup Val cs) (m' : Mem 64),
-          X sym' cs xs m' ∧ armTarget.Defined hh sym' ∧ st.pc = Labels.label sym' ∧
+          X sym' cs xs m' ∧ armTarget.Defined hh sym' ∧ st.pc = Kraken.Labels.label! sym' ∧
           armTarget.ArgsIn xs st.data ∧ st.data.regs.SP.toNat % 16 = 0))
-      ⟨s, Labels.label sym⟩ := by
+      ⟨s, Kraken.Labels.label! sym⟩ := by
   refine eventually_weaken _ _ _ _ ?_ (arm64_of_call hfn hspec s ra R hargs hra hsp hmem)
   rintro st (hret | ⟨sym', cs, xs, m', hX, hdef, hpc, has, hspE, _⟩)
   · exact Or.inl hret
@@ -572,7 +622,7 @@ theorem arm64_of_returns [hh : Host] {sym : Sym} {b nX : Nat} {as bs : List Ty}
         ∃ rets m', Q rets m' ∧ armTarget.RetsIn rets st.data ∧
           (st.data.dmem =⋆ Eq m' ⋆
             region (s.regs.SP.toBitVec - BitVec.ofNat 64 b) b ⋆ R))
-      ⟨s, Labels.label sym⟩ := by
+      ⟨s, Kraken.Labels.label! sym⟩ := by
   refine eventually_weaken _ _ _ _ ?_ (arm64_of_call hfn hspec s ra R hargs hra hsp hmem)
   rintro st (hret | ⟨_, _, _, _, hX, _⟩)
   · exact hret
@@ -596,7 +646,7 @@ theorem arm64_of_returns_emp [hh : Host] {sym : Sym} {b nX : Nat} {as bs : List 
         st.data.regs.SP = s.regs.SP ∧
         ∃ rets, armTarget.RetsIn rets st.data ∧ Q' rets ∧
           (st.data.dmem =⋆ region (s.regs.SP.toBitVec - BitVec.ofNat 64 b) b ⋆ R))
-      ⟨s, Labels.label sym⟩ := by
+      ⟨s, Kraken.Labels.label! sym⟩ := by
   have hmem' : s.dmem =⋆ Eq (∅ : Mem 64) ⋆
       region (s.regs.SP.toBitVec - BitVec.ofNat 64 b) b ⋆ R := by
     rw [eq_empty_eq_emp, Std.ExtHashMap.emp_sep]; exact hmem

@@ -131,7 +131,7 @@ public theorem BbRoundLoopHdrRel.hdrOk {h0 h_cur : FullHdr} {vs : ArrVals}
 public theorem BbRoundLoopHdrRel.to_hdrFrame {h0 h_cur : FullHdr}
     (hr : BbRoundLoopHdrRel h0 h_cur) : BbHdrFrame h0 h_cur := by
   rcases hr with ⟨te', cl', asz', c0', c1', rsz', st', rfl⟩
-  cases h0; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  cases h0; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 public theorem BbTrailInv.tighten_max {F_cur : List (List Nat)}
     {cur_vars saved0 max_lvl new_max : Nat}
@@ -1400,7 +1400,7 @@ public theorem bb_round_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 change h_f.trail_end.toNat ≤ h_f.cur_vars.toNat; exact hok_f.trail_end_le
               have hcfg_fin : h_f.CfgEq (h_f.set_res_sz (ucnt ||| mask)) := by cases h_f; rfl
               have hfr_fin : BbHdrFrame h_f (h_f.set_res_sz (ucnt ||| mask)) := by
-                cases h_f; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+                cases h_f; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
               have hok_fin := bbRoundHdrOk_congr hcfg_fin rfl rfl hte_fin hok_f
               sym =>
                 fsteps_nogrp

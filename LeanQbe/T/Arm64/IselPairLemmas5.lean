@@ -195,6 +195,26 @@ theorem pairFrameSpec :
     | real a' =>
       exact pair_fallsTo_of_arm (armLeaveFn_pureB hnd hcs)
         (fun {h k' post'} => armTarget.frameSpec.spec.leaveFn_spec rfl hnd hcs hsp hbd hmem)
+  callIdxReg_disj := armTarget.frameSpec.spec.callIdxReg_disj
+  callTable_spec {hp k tblName r idx s G post} hr hc hidx hmem hcont := by
+    refine lift_local_run hc (armCallTable_nonpair tblName hr) fun hiff hc' _ hend => ?_
+    refine armTarget.frameSpec.spec.callTable_spec hr hc' hidx hmem fun s' hsp hfr hra hm => ?_
+    refine Eventually.done _ ((hiff _).mpr ?_)
+    dsimp only [pairMach] at hcont ⊢
+    exact hcont s' hsp hfr (by rw [hend]; exact hra) (by rw [hend]; exact hm)
+  roAddr_spec {fn hp k rd sym s post} hfn hns hnsp hc hcont := by
+    cases hfn
+    refine lift_local_run hc (armSymAddrReg_nonpair sym rd hnsp) fun hiff hc' _ hend => ?_
+    refine armTarget.frameSpec.spec.roAddr_spec rfl hns hnsp hc' fun s' hq hfr => ?_
+    refine Eventually.done _ ((hiff _).mpr ?_)
+    dsimp only [pairMach] at hcont ⊢
+    rw [← hend]
+    exact hcont s' hq hfr
+  spOff_spec hfn hrd hsp := by
+    cases hfn
+    exact pair_fallsTo_of_arm (armSpOff_pureB _ _)
+      (fun {h k' post'} => armTarget.frameSpec.spec.spOff_spec rfl hrd hsp)
+  spFrame_aligned := armTarget.frameSpec.spec.spFrame_aligned
 
 theorem pairGprSpec : GprTarget pairMach armGpr armScratch where
   negCond_reads := armTarget.gprSpec.negCond_reads
@@ -577,6 +597,67 @@ theorem arm_fnSpec_of_pair {hp : PairHost} {g : Sym} {as bs : List Ty}
       | real a' => right; exact ⟨sym', cs', xs', m', hX, pair_defined_iff.mp hdef, rfl, hxa, hxsp,
           a', n', F, hle, hbd, hxra, hxmem⟩
 
+theorem pair_fnSpecRo_of_arm {hp : PairHost} {ro : RoState} {g : Sym} {as bs : List Ty}
+    {spec : Tup Val as → Mem 64 → Post bs → XPost → Prop} {n nX : Nat}
+    (h : armTarget.FnSpecRo hp.base ro g spec n nX) :
+    pairTarget.FnSpecRo hp ro g spec n nX := by
+  intro args m Q X hsp s ra R hargs hra hentry hmem
+  cases ra with
+  | mid _ _ | mid3_1 _ _ | mid3_2 _ _ => exact False.elim hra
+  | real a =>
+    have hev := eventually_pair_of_arm hp (h args m Q X hsp s a R hargs hra hentry hmem)
+    dsimp only [pairTarget, pairMach] at hev ⊢
+    refine eventually_mono hev fun ⟨sd, pc⟩ hst => ?_
+    cases pc with
+    | mid _ _ | mid3_1 _ _ | mid3_2 _ _ => exact False.elim hst
+    | real pc' =>
+      dsimp only [PairPost] at hst
+      rcases hst with ⟨rfl, hret⟩ | ⟨sym', cs', xs', m', hX, hdef, rfl, hxa, hxsp, ra', n', F,
+          hle, hbd, hxra, hxmem⟩
+      · left; exact ⟨rfl, hret⟩
+      · right; exact ⟨sym', cs', xs', m', hX, pair_defined_iff.mpr hdef, rfl, hxa, hxsp,
+          PairAddr.real ra', n', F, hle, hbd, hxra, hxmem⟩
+
+theorem arm_fnSpecRo_of_pair {hp : PairHost} {ro : RoState} {g : Sym} {as bs : List Ty}
+    {spec : Tup Val as → Mem 64 → Post bs → XPost → Prop} {n nX : Nat}
+    (h : pairTarget.FnSpecRo hp ro g spec n nX) :
+    armTarget.FnSpecRo hp.base ro g spec n nX := by
+  intro args m Q X hsp s a R hargs hra hentry hmem
+  have hpair := h args m Q X hsp s (PairAddr.real a) R hargs hra hentry hmem
+  dsimp only [pairTarget, pairMach] at hpair
+  refine arm_of_eventually_pair hp (eventually_mono hpair fun ⟨sd, pc⟩ hst => ?_)
+  cases pc with
+  | mid _ _ | mid3_1 _ _ | mid3_2 _ _ =>
+    rcases hst with ⟨heq, _⟩ | ⟨_, _, _, _, _, _, heq, _⟩ <;> cases heq
+  | real pc' =>
+    dsimp only [PairPost]
+    rcases hst with ⟨heq, hret⟩ | ⟨sym', cs', xs', m', hX, hdef, heq, hxa, hxsp, ra', n', F,
+        hle, hbd, hxra, hxmem⟩
+    · cases heq; left; exact ⟨rfl, hret⟩
+    · cases heq; cases ra' with
+      | mid _ _ | mid3_1 _ _ | mid3_2 _ _ => exact False.elim hxra
+      | real a' => right; exact ⟨sym', cs', xs', m', hX, pair_defined_iff.mp hdef, rfl, hxa, hxsp,
+          a', n', F, hle, hbd, hxra, hxmem⟩
+
+theorem pair_roAddrOk_of_arm {hp : PairHost} {ro : RoState}
+    (hro : armTarget.RoAddrOk hp.base ro) :
+    pairTarget.RoAddrOk hp ro :=
+  fun sym p hpAddr => hro sym p hpAddr
+
+theorem pair_tablesOk_of_arm {hp : PairHost} {tables : List CallTable}
+    (ht : armTarget.TablesOk hp.base tables) :
+    pairTarget.TablesOk hp tables := by
+  dsimp only [Target.TablesOk]
+  intro tbl hmem i f hget s
+  have hev := eventually_pair_of_arm hp (ht tbl hmem i f hget s)
+  dsimp only [pairTarget, pairMach] at hev ⊢
+  refine eventually_mono hev fun ⟨sd, pc⟩ hst => ?_
+  cases pc with
+  | mid _ _ | mid3_1 _ _ | mid3_2 _ _ => exact False.elim hst
+  | real pc' =>
+    dsimp only [PairPost] at hst
+    exact ⟨congrArg PairAddr.real hst.1, hst.2⟩
+
 theorem pairDirs_ne_nil_of_ne_nil {ds : List Directive} (h : ds ≠ []) :
     pairDirs ds ≠ [] := by
   cases ds with
@@ -612,7 +693,8 @@ theorem pairDirs_ne_nil_of_ne_nil {ds : List Directive} (h : ds ≠ []) :
             · simp
 
 theorem lowerFn_pairDirs_ne_nil {hints : armIsa.Hints} {E : Rega.Ext} {f : Fn}
-    {origCode : List Directive} (hl : Rega.lowerFn armIsa hints E f = .ok origCode) :
+    {tables : List CallTable} {origCode : List Directive}
+    (hl : Rega.lowerFn armIsa hints E f tables = .ok origCode) :
     pairDirs origCode ≠ [] := by
   dsimp only [Rega.lowerFn] at hl
   split at hl
@@ -622,25 +704,27 @@ theorem lowerFn_pairDirs_ne_nil {hints : armIsa.Hints} {E : Rega.Ext} {f : Fn}
     all_goals try cases hl
     cases h3 : Rega.bindAbiParams _ _ _ _ <;> rw [h3] at hl <;> dsimp only at hl
     · cases hl
-    · cases h4 : Rega.lowerExpr _ _ _ _ _ _ _ _ _ _ <;> rw [h4] at hl <;> dsimp only at hl
-      · cases hl
+    · split at hl
       · simp only [Except.ok.injEq] at hl; subst hl
         exact pairDirs_ne_nil_of_ne_nil (List.cons_ne_nil _ _)
+      · cases hl
 
-/-- End-to-end Arm64 lowering soundness after the `pairDirs` (`stp`/`ldp`) peephole pass:
-if `Rega.lowerFn` emits `origCode` and `pairDirs origCode` appears at `k₀` inside `host`, then
-the paired machine code in `host` satisfies `Func.spec Γ f.body`. -/
-theorem lowerFn_pair_correct (host : armMach.Host) (hints : armIsa.Hints) (E : Rega.Ext)
-    (f : Fn) (Γ : Env) (n nX : Nat) (bound : Sym → Nat)
+/-- End-to-end Arm64 lowering soundness after the `pairDirs` (`stp`/`ldp`) peephole pass
+(with indirect jump tables `tables`): if `Rega.lowerFn` emits `origCode` and `pairDirs origCode`
+appears at `k₀` inside `host`, then the paired machine code in `host` satisfies
+`Func.spec Γ f.body`. -/
+theorem lowerFn_pair_tables_correct (host : armMach.Host) (hints : armIsa.Hints) (E : Rega.Ext)
+    (tables : List CallTable) (f : Fn) (Γ : Env) (n nX : Nat) (bound : Sym → Nat)
     {origCode : List Directive} {k₀ : Nat}
-    (hwf : f.Wf) (hl : Rega.lowerFn armIsa hints E f = .ok origCode)
+    (hwf : f.Wf) (hl : Rega.lowerFn armIsa hints E f tables = .ok origCode)
     (hc : (pairDirs origCode).IsInfixAt (armMach.prog host) k₀)
-    (hu : armTarget.LabelsUnique host) (hfr : Rega.effFrame armIsa hints E ≤ n)
+    (hu : armTarget.LabelsUnique host) (hfr : Rega.effFrame armIsa hints E tables ≤ n)
     (hn : n + armFrame.raBytes ≤ 2 ^ 64)
     (hcal : ∀ (g : Sym) (as bs : List Ty), (g, as, bs) ∈ E.callees →
       armTarget.FnSpec host g (Γ g as bs) (bound g) nX ∧
-        Rega.effFrame armIsa hints E + armFrame.raBytes + bound g ≤ n)
-    (hex : ∀ (g : Sym), g ∈ E.exits → armTarget.Defined host g ∧ nX ≤ n) :
+        Rega.effFrame armIsa hints E tables + armFrame.raBytes + bound g ≤ n)
+    (hex : ∀ (g : Sym), g ∈ E.exits → armTarget.Defined host g ∧ nX ≤ n)
+    (htables : armTarget.TablesOk host tables) :
     armTarget.FnSpec host f.name (Func.spec Γ f.body) n nX := by
   have hne : pairDirs origCode ≠ [] := lowerFn_pairDirs_ne_nil hl
   have hdrop : (armMach.prog host).drop k₀ ≠ [] := by
@@ -659,10 +743,29 @@ theorem lowerFn_pair_correct (host : armMach.Host) (hints : armIsa.Hints) (E : R
     rw [List.append_assoc, List.drop_append_of_le_length (Nat.le_of_eq htake.symm),
       List.drop_of_length_le (Nat.le_of_eq htake), List.nil_append]
     exact ⟨_, rfl⟩
-  have hpair := Rega.lowerFn_correct pairTarget hp hints E f Γ n nX bound
+  have hpair := Rega.lowerFn_tables_correct pairTarget hp hints E tables f Γ n nX bound
     hwf hl hcOrig (pair_labelsUnique hu) hfr hn
     (fun g as bs hmem => ⟨pair_fnSpec_of_arm (hcal g as bs hmem).1, (hcal g as bs hmem).2⟩)
     (fun g hmem => ⟨pair_defined_iff.mpr (hex g hmem).1, (hex g hmem).2⟩)
+    (pair_tablesOk_of_arm htables)
   exact arm_fnSpec_of_pair hpair
+
+/-- End-to-end Arm64 lowering soundness after the `pairDirs` (`stp`/`ldp`) peephole pass:
+if `Rega.lowerFn` emits `origCode` and `pairDirs origCode` appears at `k₀` inside `host`, then
+the paired machine code in `host` satisfies `Func.spec Γ f.body`. -/
+theorem lowerFn_pair_correct (host : armMach.Host) (hints : armIsa.Hints) (E : Rega.Ext)
+    (f : Fn) (Γ : Env) (n nX : Nat) (bound : Sym → Nat)
+    {origCode : List Directive} {k₀ : Nat}
+    (hwf : f.Wf) (hl : Rega.lowerFn armIsa hints E f = .ok origCode)
+    (hc : (pairDirs origCode).IsInfixAt (armMach.prog host) k₀)
+    (hu : armTarget.LabelsUnique host) (hfr : Rega.effFrame armIsa hints E ≤ n)
+    (hn : n + armFrame.raBytes ≤ 2 ^ 64)
+    (hcal : ∀ (g : Sym) (as bs : List Ty), (g, as, bs) ∈ E.callees →
+      armTarget.FnSpec host g (Γ g as bs) (bound g) nX ∧
+        Rega.effFrame armIsa hints E + armFrame.raBytes + bound g ≤ n)
+    (hex : ∀ (g : Sym), g ∈ E.exits → armTarget.Defined host g ∧ nX ≤ n) :
+    armTarget.FnSpec host f.name (Func.spec Γ f.body) n nX :=
+  lowerFn_pair_tables_correct host hints E [] f Γ n nX bound hwf hl hc hu hfr hn hcal hex
+    (armTarget.TablesOk_nil host)
 
 end LeanQbe.T.Arm64

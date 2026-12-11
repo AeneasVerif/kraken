@@ -244,10 +244,10 @@ def remapTail {rs : List Ty} (totD : Nat) (fwdMap : Trie Nat) (extra : Nat) :
           remapTail totD fwdMap extra k with
     | some v', some a', some k' => some (.store v' a' k')
     | _, _, _ => none
-  | .call f bs args k =>
+  | .call f bs (hint := h) args k =>
     match remapTailArgs totD fwdMap extra args,
           remapTail totD fwdMap (extra + bs.length) k with
-    | some args', some k' => some (.call f bs args' k')
+    | some args', some k' => some (.call f bs (hint := h) args' k')
     | _, _ => none
   | .jnz c t e =>
     match remapTailArg totD fwdMap extra c,

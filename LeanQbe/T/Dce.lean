@@ -58,6 +58,9 @@ def liveVarsWith (dropLets dropLoads : Bool) {rs : List Ty} (b : Nat) :
       (addArgKeys op.args s, .letNode true kt)
     else
       (s, .letNode false kt)
+  | .roAddr _ k =>
+    let (s, kt) := liveVarsWith dropLets dropLoads (b + 1) (k b)
+    (s, .node1 kt)
   | .load _ a k =>
     let (s, kt) := liveVarsWith dropLets dropLoads (b + 1) (k b)
     if !dropLoads || (s.find? b).isSome then
@@ -67,9 +70,16 @@ def liveVarsWith (dropLets dropLoads : Bool) {rs : List Ty} (b : Nat) :
   | .store v a k =>
     let (s, kt) := liveVarsWith dropLets dropLoads b k
     (addArgKey v (addArgKey a s), .node1 kt)
-  | .call _ (bs := bs) args k =>
+  | .call _ (bs := bs) args k _ =>
     let (s, kt) := liveVarsWith dropLets dropLoads (b + bs.length) (k (Tup.levels bs b))
     (addArgKeys args s, .node1 kt)
+  | .callTable _ (bs := bs) idx args k =>
+    let (s, kt) := liveVarsWith dropLets dropLoads (b + bs.length) (k (Tup.levels bs b))
+    (addArgKey idx (addArgKeys args s), .node1 kt)
+  | .stackalloc _ _ (ts := ts) body k =>
+    let (sb, ktb) := liveVarsWith dropLets dropLoads (b + 1) (body b ())
+    let (sk, ktk) := liveVarsWith dropLets dropLoads (b + ts.length) (k (Tup.levels ts b))
+    (trieUnion sb sk, .node2 ktb ktk)
   | .jnz c t e =>
     let (st, ktt) := liveVarsWith dropLets dropLoads b t
     let (se, kte) := liveVarsWith dropLets dropLoads b e
@@ -103,6 +113,10 @@ def dceSweep {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     | .letNode false kt' =>
       dceSweep kt' (k (noneTup ts))
     | _ => .hlt
+  | .roAddr sym k =>
+    match kt with
+    | .node1 kt' => .roAddr sym (fun p => dceSweep kt' (k (some p)))
+    | _ => .hlt
   | .load t a k =>
     match kt with
     | .letNode true kt' => .load t (argSweep a) (fun v => dceSweep kt' (k (some v)))
@@ -112,10 +126,22 @@ def dceSweep {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     match kt with
     | .node1 kt' => .store (argSweep v) (argSweep a) (dceSweep kt' k)
     | _ => .hlt
-  | .call f (bs := bs) args k =>
+  | .call f (bs := bs) (hint := h) args k =>
     match kt with
     | .node1 kt' =>
-      .call f (argsSweep args) (fun xs => dceSweep kt' (k (someTup bs xs)))
+      .call f (hint := h) (argsSweep args) (fun xs => dceSweep kt' (k (someTup bs xs)))
+    | _ => .hlt
+  | .callTable tbl (bs := bs) idx args k =>
+    match kt with
+    | .node1 kt' =>
+      .callTable tbl (argSweep idx) (argsSweep args) (fun xs => dceSweep kt' (k (someTup bs xs)))
+    | _ => .hlt
+  | .stackalloc size align (ts := ts) body k =>
+    match kt with
+    | .node2 ktb ktk =>
+      .stackalloc size align
+        (fun p d => dceSweep ktb (body (some p) d))
+        (fun xs => dceSweep ktk (k (someTup ts xs)))
     | _ => .hlt
   | .jnz c t e =>
     match kt with

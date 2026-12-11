@@ -487,6 +487,7 @@ public theorem flushLargeConnectedSpecWith_emp_of_spec {Γ : Env}
         alen'.toNat ≤ h.arena_cap.toNat → ArrLensOk h' collectDenseArrs vs' →
         ArenaClausesInv F_cur h.cur_vars.toNat alen'.toNat ar' →
         ArenaVarsNodup alen'.toNat ar' → LastLearnedWf alen'.toNat ar' ll' →
+        FirstReducibleOk alen'.toNat fred' ar' →
         (Arena.arenaLargeSrchOk (arenaClauseRefs vs.arena h.arena_len.toNat) vs.arena →
           Arena.arenaLargeSrchOk (arenaClauseRefs ar' alen'.toNat) ar') →
         (∀ r ∈ arenaClauseRefs ar' alen'.toNat,
@@ -501,8 +502,8 @@ public theorem denseCollectSpecWith_emp_of_spec {Γ : Env}
   exact h (hp, ()) m Q X
     ⟨hd, F_cur, vs, R, h1, h2, h3, h4, hl, ha, hnd,
       by simpa only [elimEmpFrame, sep_emp] using hm,
-      fun alen' fred' ni' nr' ar' ll' m' hal' hl' ha' hnd' hll' hsrch' hng' hm' =>
-        hQ alen' fred' ni' nr' ar' ll' m' hal' hl' ha' hnd' hll' hsrch' hng'
+      fun alen' fred' ni' nr' ar' ll' m' hal' hl' ha' hnd' hll' hfrok' hsrch' hng' hm' =>
+        hQ alen' fred' ni' nr' ar' ll' m' hal' hl' ha' hnd' hll' hfrok' hsrch' hng'
           (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
 
 @[expose] public def enterDenseModeExtendedSpecWith (F : ElimExtraFrame) :
@@ -515,6 +516,7 @@ public theorem denseCollectSpecWith_emp_of_spec {Γ : Env}
       (h.oom = 0#64 → DenseWatchLargeOk h vs) ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned ∧
+      FirstReducibleOk h.arena_len.toNat h.first_reducible vs.arena ∧
       (h.dense_mode ≠ 0#64 → h.oom = 0#64) ∧
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h enterDenseArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (ok : Bool) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
@@ -523,6 +525,7 @@ public theorem denseCollectSpecWith_emp_of_spec {Γ : Env}
         ArrLensOk h' enterDenseArrs vs' →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
         LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
+        FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena →
         h'.fuel.toNat ≤ h.fuel.toNat →
         h'.cur_level = 0#64 →
         (∃ F_cur', CoreWitnessInv F0 F_cur' h' vs') →
@@ -540,12 +543,13 @@ public theorem enterDenseModeExtendedSpecWith_emp_of_spec {Γ : Env}
     (h : Γ.Has "kissat_enter_dense_mode_extended" enterDenseModeExtendedSpec) :
     Γ.Has "kissat_enter_dense_mode_extended" (enterDenseModeExtendedSpecWith elimEmpFrame) := by
   rintro ⟨hp, cl, ⟨⟩⟩ m Q X
-    ⟨hdr, F0, ext, vs, R, hmg, hb, hcap, hl, hw, hwat, hnd, hll, hdm, hm, hQ⟩
+    ⟨hdr, F0, ext, vs, R, hmg, hb, hcap, hl, hw, hwat, hnd, hll, hfrok, hdm, hm, hQ⟩
   exact h (hp, cl, ()) m Q X
-    ⟨hdr, F0, ext, vs, R, hmg, hb, hcap, hl, hw, hwat, hnd, hll, hdm,
+    ⟨hdr, F0, ext, vs, R, hmg, hb, hcap, hl, hw, hwat, hnd, hll, hfrok, hdm,
       by simpa only [elimEmpFrame, sep_emp] using hm,
-      fun ok h' ext' vs' m' hmg' hr' hfr hb' hl' hnd' hll' hfl hl0' hw' ht hf hwat' hgu hlm hm' =>
-        hQ ok h' ext' vs' m' hmg' hr' hfr hb' hl' hnd' hll' hfl hl0' hw' ht hf hwat' hgu hlm
+      fun ok h' ext' vs' m' hmg' hr' hfr hb' hl' hnd' hll' hfrok' hfl hl0' hw' ht hf hwat' hgu hlm
+          hm' =>
+        hQ ok h' ext' vs' m' hmg' hr' hfr hb' hl' hnd' hll' hfrok' hfl hl0' hw' ht hf hwat' hgu hlm
           (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
 
 @[expose] public def resumeSparseModeSpecWith (F : ElimExtraFrame) : Spec [i64] [i64] :=
@@ -556,6 +560,7 @@ public theorem enterDenseModeExtendedSpecWith_emp_of_spec {Γ : Env}
       (∃ F_cur, Level0WitnessInv F0 F_cur h vs) ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned ∧
+      FirstReducibleOk h.arena_len.toNat h.first_reducible vs.arena ∧
       h.dense_mode ≠ 0#64 ∧
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h resumeSparseArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
@@ -565,6 +570,7 @@ public theorem enterDenseModeExtendedSpecWith_emp_of_spec {Γ : Env}
         (∃ F_cur', Level0WitnessInv F0 F_cur' h' vs') →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
         LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
+        FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena →
         h'.dense_mode = 0#64 →
         (r ≠ 20#64 → h'.oom = 0#64 → DenseWatchLargeOk h' vs') →
         h'.fuel.toNat ≤ h.fuel.toNat →
@@ -579,13 +585,13 @@ public theorem resumeSparseModeSpecWith_emp_of_spec {Γ : Env}
     (h : Γ.Has "kissat_resume_sparse_mode" resumeSparseModeSpec) :
     Γ.Has "kissat_resume_sparse_mode" (resumeSparseModeSpecWith elimEmpFrame) := by
   rintro ⟨hp, ⟨⟩⟩ m Q X
-    ⟨hdr, F0, ext, vs, R, hmg, hb, hcap, hl, hw, hnd, hll, hdm, hm, hQ⟩
+    ⟨hdr, F0, ext, vs, R, hmg, hb, hcap, hl, hw, hnd, hll, hfrok, hdm, hm, hQ⟩
   exact h (hp, ()) m Q X
-    ⟨hdr, F0, ext, vs, R, hmg, hb, hcap, hl, hw, hnd, hll, hdm,
+    ⟨hdr, F0, ext, vs, R, hmg, hb, hcap, hl, hw, hnd, hll, hfrok, hdm,
       by simpa only [elimEmpFrame, sep_emp] using hm,
-      fun r h' ext' vs' m' hmg' hr' hfr hb' hl' hw' hnd' hll' hdm' hwat' hfl hrdom huns hgu
+      fun r h' ext' vs' m' hmg' hr' hfr hb' hl' hw' hnd' hll' hfrok' hdm' hwat' hfl hrdom huns hgu
           hm' =>
-        hQ r h' ext' vs' m' hmg' hr' hfr hb' hl' hw' hnd' hll' hdm' hwat' hfl hrdom huns hgu
+        hQ r h' ext' vs' m' hmg' hr' hfr hb' hl' hw' hnd' hll' hfrok' hdm' hwat' hfl hrdom huns hgu
           (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
 
 @[expose] public def weakenBinarySpecWith (F : ElimExtraFrame) :
@@ -1059,16 +1065,18 @@ public theorem eliminateVariableSpecWith_emp_of_spec {Γ : Env}
       TmkZeroArr vs.tarjan_mark h.cur_vars.toNat ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned ∧
+      FirstReducibleOk h.arena_len.toNat h.first_reducible vs.arena ∧
       h.cur_level = 0#64 ∧ h.dense_mode ≠ 0#64 ∧
       (Eq (h.At hp) ⋆ ArrSet h elimVarsArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-        ElimVarFrame h h' → DenseHdrBounds h' →
+        ElimVarsFrame h h' → DenseHdrBounds h' →
         ArrLensOk h' elimVarsArrs vs' →
         CoreWitnessInv F0 F_cur h' vs' →
         LitMarksClear h'.max_vars.toNat vs'.lit_mark →
         TmkZeroArr vs'.tarjan_mark h'.cur_vars.toNat →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
         LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
+        FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena →
         (r = 1#64 ∨ r = 20#64) →
         (r = 20#64 → F0.Unsat) →
         vs'.glue_used[23]? = vs.glue_used[23]? →
@@ -1079,12 +1087,12 @@ public theorem eliminateVariablesSpecWith_emp_of_spec {Γ : Env}
     (h : Γ.Has "kissat_eliminate_variables" eliminateVariablesSpec) :
     Γ.Has "kissat_eliminate_variables" (eliminateVariablesSpecWith elimEmpFrame) := by
   rintro ⟨hp, lim, ⟨⟩⟩ m Q X
-    ⟨hdr, F0, F_cur, vs, R, hb, hcap, hl, hw, hlm, htmk, hnd, hll, hl0, hdm, hm, hQ⟩
+    ⟨hdr, F0, F_cur, vs, R, hb, hcap, hl, hw, hlm, htmk, hnd, hll, hfrok, hl0, hdm, hm, hQ⟩
   exact h (hp, lim, ()) m Q X
-    ⟨hdr, F0, F_cur, vs, R, hb, hcap, hl, hw, hlm, htmk, hnd, hll, hl0, hdm,
+    ⟨hdr, F0, F_cur, vs, R, hb, hcap, hl, hw, hlm, htmk, hnd, hll, hfrok, hl0, hdm,
       by simpa only [elimEmpFrame, sep_emp] using hm,
-      fun r h' vs' m' hfr hb' hl' hw' hlm' htmk' hnd' hll' hrdom huns hgu23 hm' =>
-        hQ r h' vs' m' hfr hb' hl' hw' hlm' htmk' hnd' hll' hrdom huns hgu23
+      fun r h' vs' m' hfr hb' hl' hw' hlm' htmk' hnd' hll' hfrok' hrdom huns hgu23 hm' =>
+        hQ r h' vs' m' hfr hb' hl' hw' hlm' htmk' hnd' hll' hfrok' hrdom huns hgu23
           (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
 
 @[expose] public def eliminateSpecWith (F : ElimExtraFrame) : Spec [i64, .bool] [i64] :=
@@ -1097,6 +1105,7 @@ public theorem eliminateVariablesSpecWith_emp_of_spec {Γ : Env}
       LitMarksClear h.max_vars.toNat vs.lit_mark ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned ∧
+      FirstReducibleOk h.arena_len.toNat h.first_reducible vs.arena ∧
       h.cur_level = 0#64 ∧ h.dense_mode = 0#64 ∧
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h eliminateArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
@@ -1108,6 +1117,7 @@ public theorem eliminateVariablesSpecWith_emp_of_spec {Γ : Env}
         LitMarksClear h'.max_vars.toNat vs'.lit_mark →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
         LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
+        FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena →
         (r = 1#64 ∨ r = 20#64) →
         (r = 20#64 → F0.Unsat) →
         vs'.glue_used[23]? = vs.glue_used[23]? →

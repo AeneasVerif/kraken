@@ -7,13 +7,7 @@ module
 public import LeanQbe.T.Examples.GrindCheckers.Linarith.Bytes
 public import LeanQbe.T.Frontend.C0
 public import LeanQbe.T.LeanLCNF.LcnfC0BigNum
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_trim
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_copy
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_zero
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_cmp_fixed
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_cmp
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_add
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_mul
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Module
@@ -307,7 +301,7 @@ def lfkFns : List Fn :=
   [bn_trim, bn_copy, bn_zero, bn_cmp_fixed, bn_cmp, bn_add, bn_mul] ++ lfkCore_fns
 
 /-- Complete self-contained `LFK1` QBE module (`0` externs, `0` exits, acyclic). -/
-def lfkModule : Module := ⟨lfkFns, [], []⟩
+def lfkModule : Module := ⟨lfkFns, [], [], []⟩
 
 /-! ## Specifications & Contracts -/
 

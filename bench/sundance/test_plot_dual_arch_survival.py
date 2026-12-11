@@ -21,17 +21,20 @@ sys.dont_write_bytecode = True
 BENCH_DIR = Path(__file__).resolve().parent
 REPO_ROOT = BENCH_DIR.parents[1]
 SCRIPT_PATH = BENCH_DIR / "plot_dual_arch_survival.py"
-if str(BENCH_DIR) not in sys.path:
-    sys.path.insert(0, str(BENCH_DIR))
+SCRIPTS_PERF_DIR = REPO_ROOT / "scripts" / "perf"
+for _p in (str(BENCH_DIR), str(SCRIPTS_PERF_DIR)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 import analyze_sundance_bench as asb  # noqa: E402
 import plot_dual_arch_survival as pda  # noqa: E402
 import plot_sundance_survival as pss  # noqa: E402
+import plot_survival_kit as psk  # noqa: E402
 
-SVG_NS = "http://www.w3.org/2000/svg"
-FORBIDDEN_AXION_RE = re.compile(r"a" r"xion", re.IGNORECASE)
-FORBIDDEN_BAREMETAL_RE = re.compile(r"bare[- ]?metal", re.IGNORECASE)
-UNLABELED_RATIO_RE = re.compile(r"(?<![WI-])\b(?:GM|AM)\b")
+SVG_NS = psk.SVG_NS
+FORBIDDEN_AXION_RE = psk._FORBIDDEN_TERM_PATTERNS[0][1]
+FORBIDDEN_BAREMETAL_RE = psk._FORBIDDEN_TERM_PATTERNS[1][1]
+UNLABELED_RATIO_RE = psk._UNLABELED_RATIO_RE
 
 
 def assert_strict_2x2_svg(
@@ -42,44 +45,15 @@ def assert_strict_2x2_svg(
     expect_checker: bool = True,
     max_curve_vertices: int = 400,
 ) -> dict[str, object]:
-    raw_bytes = svg_text.encode("utf-8")
-    test.assertLess(len(raw_bytes), 40 * 1024, f"SVG exceeded 40 KB: {len(raw_bytes)} B")
-    test.assertIsNone(FORBIDDEN_AXION_RE.search(svg_text))
-    test.assertIsNone(FORBIDDEN_BAREMETAL_RE.search(svg_text))
-
-    root = ET.fromstring(svg_text)
-    bg_rects = [
-        el
-        for el in root.findall(f"{{{SVG_NS}}}rect")
-        if el.get("width") == "100%" and el.get("height") == "100%" and el.get("fill") == "#ffffff"
-    ]
-    test.assertTrue(bg_rects, "Expected opaque #ffffff background rect")
-
-    all_text = "\n".join("".join(el.itertext()) for el in root.iter(f"{{{SVG_NS}}}text"))
-    test.assertIn("AMD EPYC Zen 5", all_text)
-    if expect_dual:
-        test.assertIn("Arm Neoverse-V2", all_text)
-    if expect_checker:
-        test.assertIn("CheckCoreExt", all_text)
-        test.assertIn("Verified Checker", all_text)
-    test.assertIn("W-GM", all_text)
-    test.assertIn("W-AM", all_text)
-    for el in root.iter(f"{{{SVG_NS}}}text"):
-        txt = "".join(el.itertext())
-        test.assertIsNone(UNLABELED_RATIO_RE.search(txt), f"Unlabeled GM/AM in SVG text: {txt!r}")
-
-    curve_vertices: list[int] = []
-    panels_seen: set[str] = set()
-    for el in root.iter(f"{{{SVG_NS}}}path"):
-        if el.get("data-survival-curve") == "1":
-            d = el.get("d", "")
-            v_cnt = len(re.findall(r"[MLHVmlhv]", d))
-            curve_vertices.append(v_cnt)
-            test.assertLessEqual(v_cnt, max_curve_vertices)
-            if el.get("data-panel"):
-                panels_seen.add(el.get("data-panel", ""))
-    test.assertGreater(len(curve_vertices), 0)
-    return {"bytes": len(raw_bytes), "curve_vertices": curve_vertices, "panels": panels_seen}
+    return psk.assert_strict_svg_invariants(
+        test,
+        svg_text,
+        expect_x64_label=True,
+        expect_arm64_label=expect_dual,
+        expect_checker=expect_checker,
+        max_curve_vertices=max_curve_vertices,
+        collect_panels=True,
+    )
 
 
 def _mk_sundance_rec(

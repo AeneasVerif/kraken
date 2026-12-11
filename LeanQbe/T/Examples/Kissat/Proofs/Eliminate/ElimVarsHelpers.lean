@@ -88,7 +88,7 @@ public theorem elimVars_bveHeapIdx_cases {h : FullHdr} {hidx : BitVec 32}
 public structure ElimVarsInv (F : ElimExtraFrame) (F0 : CNF Nat) (F_cur : List (List Nat))
     (hp : BitVec 64) (h0 : FullHdr) (vs0 : ArrVals) (R : Mem 64 → Prop)
     (h : FullHdr) (vs : ArrVals) (m : Mem 64) : Prop where
-  frame : ElimVarFrame h0 h
+  frame : ElimVarsFrame h0 h
   bounds : DenseHdrBounds h
   cap : ElimVarsCapBounds h
   lens : ArrLensOk h elimVarsArrs vs
@@ -97,6 +97,7 @@ public structure ElimVarsInv (F : ElimExtraFrame) (F0 : CNF Nat) (F_cur : List (
   tmk : TmkZeroArr vs.tarjan_mark h.cur_vars.toNat
   nodup : ArenaVarsNodup h.arena_len.toNat vs.arena
   ll : LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned
+  frok : FirstReducibleOk h.arena_len.toNat h.first_reducible vs.arena
   dense : h.dense_mode ≠ 0#64
   gu23 : vs.glue_used[23]? = vs0.glue_used[23]?
   mem : (Eq (h.At hp) ⋆ ArrSet h elimVarsArrs vs ⋆ F hp h ⋆ R) m
@@ -112,19 +113,20 @@ public theorem elimVars_finish {F : ElimExtraFrame} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]}
     (hQ : ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-      ElimVarFrame h0 h' → DenseHdrBounds h' →
+      ElimVarsFrame h0 h' → DenseHdrBounds h' →
       ArrLensOk h' elimVarsArrs vs' → CoreWitnessInv F0 F_cur h' vs' →
       LitMarksClear h'.max_vars.toNat vs'.lit_mark →
       TmkZeroArr vs'.tarjan_mark h'.cur_vars.toNat →
       ArenaVarsNodup h'.arena_len.toNat vs'.arena →
       LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
+      FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena →
       (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       vs'.glue_used[23]? = vs0.glue_used[23]? →
       (Eq (h'.At hp) ⋆ ArrSet h' elimVarsArrs vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m')
     (hs : ElimVarsInv F F0 F_cur hp h0 vs0 R h vs m)
     (r : BitVec 64) (hr : r = 1#64 ∨ r = 20#64) (huns : r = 20#64 → F0.Unsat) :
     Q (r, ()) m :=
-  hQ r h vs m hs.frame hs.bounds hs.lens hs.wit hs.lm hs.tmk hs.nodup hs.ll hr huns
+  hQ r h vs m hs.frame hs.bounds hs.lens hs.wit hs.lm hs.tmk hs.nodup hs.ll hs.frok hr huns
     hs.gu23 hs.mem
 
 public theorem elimVars_carve_mclr {F : ElimExtraFrame} {F0 : CNF Nat}
@@ -193,6 +195,7 @@ public theorem elimVars_set_scalar {F : ElimExtraFrame} (hF : ElimFrameOk F)
     (hmcl : h'.min_clr_len = h.min_clr_len) (hdel : h'.delayed_len = h.delayed_len)
     (hel : h'.extend_len = h.extend_len) (htl : h'.tmp_len = h.tmp_len)
     (hdc : h'.d.cur = h.d.cur) (hdv : h'.d.val = h.d.val)
+    (hfr : h'.first_reducible = h.first_reducible)
     (hm' : (Eq (h'.At hp) ⋆ (ArrSet h elimVarsArrs vs ⋆ (F hp h ⋆ R))) m') :
     ElimVarsInv F F0 F_cur hp h0 vs0 R h' vs m' := by
   have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hcfg
@@ -223,6 +226,7 @@ public theorem elimVars_set_scalar {F : ElimExtraFrame} (hF : ElimFrameOk F)
       (by rw [hinc]; exact hs.wit.inconsistent_sound) rfl rfl rfl rfl rfl rfl rfl rfl rfl,
     by rw [hmv]; exact hs.lm, by rw [hcv]; exact hs.tmk,
     by rw [hal]; exact hs.nodup, by rw [hal]; exact hs.ll,
+    by rw [hal, hfr]; exact hs.frok,
     by rw [hdm]; exact hs.dense, hs.gu23,
     by rw [← hF hp h h' hcfg]; framecalc⟩
 
@@ -237,7 +241,7 @@ public theorem elimVars_update_mclr {F : ElimExtraFrame} {F0 : CNF Nat}
   ⟨hs.frame, hs.bounds, hs.cap, arrLensOk_set hs.lens .min_clr mc' hlen,
    coreWitnessInv_congr hs.wit rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
      rfl rfl rfl rfl rfl rfl rfl rfl rfl,
-   hs.lm, hs.tmk, hs.nodup, hs.ll, hs.dense, hs.gu23,
+   hs.lm, hs.tmk, hs.nodup, hs.ll, hs.frok, hs.dense, hs.gu23,
    by fcarve [.min_clr]; simp only [ArrSet.cons, ArrSet.nil, arrset_simp]; framecalc⟩
 
 public theorem elimVars_update_ws1 {F : ElimExtraFrame} {F0 : CNF Nat}
@@ -251,7 +255,7 @@ public theorem elimVars_update_ws1 {F : ElimExtraFrame} {F0 : CNF Nat}
   ⟨hs.frame, hs.bounds, hs.cap, arrLensOk_set hs.lens .work_stk1 ws1' hlen,
    coreWitnessInv_congr hs.wit rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
      rfl rfl rfl rfl rfl rfl rfl rfl rfl,
-   hs.lm, hs.tmk, hs.nodup, hs.ll, hs.dense, hs.gu23,
+   hs.lm, hs.tmk, hs.nodup, hs.ll, hs.frok, hs.dense, hs.gu23,
    by fcarve [.work_stk1]; simp only [ArrSet.cons, ArrSet.nil, arrset_simp]; framecalc⟩
 
 public theorem elimVars_update_ws2 {F : ElimExtraFrame} {F0 : CNF Nat}
@@ -267,7 +271,7 @@ public theorem elimVars_update_ws2 {F : ElimExtraFrame} {F0 : CNF Nat}
   ⟨hs.frame, hs.bounds, hs.cap, arrLensOk_set hs.lens .work_stk2 ws2' hlen,
    coreWitnessInv_congr hs.wit rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
      rfl rfl rfl rfl rfl rfl rfl rfl rfl,
-   hs.lm, hs.tmk, hs.nodup, hs.ll, hs.dense, hs.gu23,
+   hs.lm, hs.tmk, hs.nodup, hs.ll, hs.frok, hs.dense, hs.gu23,
    by fcarve [.watch_vec, .watch_stk, .work_stk2]
       simp only [ArrSet.cons, ArrSet.nil, arrset_simp]; framecalc⟩
 
@@ -282,7 +286,7 @@ public theorem elimVars_update_flags {F : ElimExtraFrame} {F0 : CNF Nat}
   ⟨hs.frame, hs.bounds, hs.cap, arrLensOk_set hs.lens .flags fl' hlen,
    coreWitnessInv_congr hs.wit rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
      rfl rfl rfl rfl rfl rfl rfl rfl rfl,
-   hs.lm, hs.tmk, hs.nodup, hs.ll, hs.dense, hs.gu23,
+   hs.lm, hs.tmk, hs.nodup, hs.ll, hs.frok, hs.dense, hs.gu23,
    by fcarve [.flags]; simp only [ArrSet.cons, ArrSet.nil, arrset_simp]; framecalc⟩
 
 public theorem elimVars_update_scr {F : ElimExtraFrame} {F0 : CNF Nat}
@@ -297,7 +301,7 @@ public theorem elimVars_update_scr {F : ElimExtraFrame} {F0 : CNF Nat}
   ⟨hs.frame, hs.bounds, hs.cap, arrLensOk_set hs.lens .scratch_buf scr' hlen,
    coreWitnessInv_congr hs.wit rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
      rfl rfl rfl rfl rfl rfl rfl rfl rfl,
-   hs.lm, hs.tmk, hs.nodup, hs.ll, hs.dense, hs.gu23,
+   hs.lm, hs.tmk, hs.nodup, hs.ll, hs.frok, hs.dense, hs.gu23,
    by fcarve [.scratch_buf]; simp only [ArrSet.cons, ArrSet.nil, arrset_simp]; framecalc⟩
 
 public theorem elimVars_update_flags_fuel {F : ElimExtraFrame} (hF : ElimFrameOk F)
@@ -324,7 +328,7 @@ public theorem elimVars_update_flags_fuel {F : ElimExtraFrame} (hF : ElimFrameOk
     arrLensOk_subset_congr_hdr hcfg (fun _ x => x) (arrLensOk_set hs.lens .flags fl' hlen),
     coreWitnessInv_congr hs.wit rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
       rfl rfl rfl rfl rfl rfl rfl rfl rfl,
-    hs.lm, hs.tmk, hs.nodup, hs.ll, hs.dense, hs.gu23,
+    hs.lm, hs.tmk, hs.nodup, hs.ll, hs.frok, hs.dense, hs.gu23,
     by rw [← hF hp h h' hcfg]; fcarve [.flags, .values]
        simp only [ArrSet.cons, ArrSet.nil, arrset_simp]; framecalc⟩
 
@@ -374,6 +378,9 @@ public theorem elimVars_call_fwd {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat}
      hlm', by rw [hfr'.hdr.cur_vars]; exact hs.tmk, hnd',
      lastLearnedWf_mono hs.ll
        (fun cr hcr => by change cr ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat; rwa [hmono]),
+     by change FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena
+        rw [hfr'.first_reducible]
+        exact firstReducibleOk_mono hs.frok fun cr hcr => by rwa [hmono],
      by rw [hfr'.dense_mode]; exact hs.dense, hgu23'.trans hs.gu23,
      by rw [← ArrSetAuto.arrSet_merge_ofFn hcfg (by decide) (by decide) (by decide)]; framecalc⟩
     huns
@@ -427,6 +434,9 @@ public theorem elimVars_call_flush_connected {Γ : Env} {F : ElimExtraFrame} {F0
      by change TmkZeroArr vs.tarjan_mark _; rw [hfr'.cur_vars]; exact hs.tmk, hnd',
      lastLearnedWf_mono hs.ll
        (fun cr hcr => by change cr ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat; rwa [hrefs']),
+     by change FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena
+        rw [hfr'.first_reducible]
+        exact firstReducibleOk_mono hs.frok fun cr hcr => by rwa [hrefs'],
      by rw [hfr'.dense_mode]; exact hs.dense, hs.gu23,
      by rw [← ArrSetAuto.arrSet_merge_ofFn hcfg (by decide) (by decide) (by decide)]; framecalc⟩
     (fun hht h2048 => (hhi_post hht (by rw [← hsc]; exact h2048)).2) huns hfr'.fuel
@@ -467,7 +477,7 @@ public theorem elimVars_call_push {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat}
      arrLensOk_set (arrLensOk_set hs.lens .work_stk1 ws1' hws1) .sim_sig ss' hss,
      coreWitnessInv_congr hs.wit rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
        rfl rfl rfl rfl rfl rfl rfl rfl rfl,
-     hs.lm, hs.tmk, hs.nodup, hs.ll, hs.dense, hs.gu23,
+     hs.lm, hs.tmk, hs.nodup, hs.ll, hs.frok, hs.dense, hs.gu23,
      by dsimp only [bveOccFrame] at hm'
         fcarve [.watch_vec, .watch_stk, .q_stamp, .score, .work_stk1, .work_stk2, .sim_sig]
         simp only [vs', arrset_simp, ArrSet.cons, ArrSet.nil]; framecalc⟩ rfl
@@ -494,7 +504,7 @@ public theorem elimVars_call_pop {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat}
     ⟨hs.frame, hs.bounds, hs.cap, arrLensOk_set hs.lens .work_stk1 ws1' hws1,
      coreWitnessInv_congr hs.wit rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
        rfl rfl rfl rfl rfl rfl rfl rfl rfl,
-     hs.lm, hs.tmk, hs.nodup, hs.ll, hs.dense, hs.gu23,
+     hs.lm, hs.tmk, hs.nodup, hs.ll, hs.frok, hs.dense, hs.gu23,
      by fcarve [.work_stk1, .sim_sig]
         simp only [arrset_simp, ArrSet.cons, ArrSet.nil]; framecalc⟩
 
@@ -527,7 +537,7 @@ public theorem elimVars_call_elimVar {Γ : Env} {F : ElimExtraFrame} {F0 : CNF N
   have hec : h'.extend_cap = h.extend_cap := congrArg FullHdrCfg.extend_cap hcfg
   have hrc : h'.red_cap = h.red_cap := congrArg FullHdrCfg.red_cap hcfg
   exact hK st h' vsU m'
-    ⟨hs.frame.trans hfr', hb',
+    ⟨hs.frame.trans hfr'.toVarsFrame, hb',
      ⟨⟨by rw [hsc]; exact hs.cap.elim.scratch_cap_lt,
        by rw [hec]; exact hs.cap.elim.extend_cap_lt,
        hfr'.extend_len_le, hfr'.tmp_len_le⟩,
@@ -536,6 +546,8 @@ public theorem elimVars_call_elimVar {Γ : Env} {F : ElimExtraFrame} {F0 : CNF N
      coreWitnessInv_congr hw' rfl rfl rfl rfl rfl rfl hw'.inconsistent_sound
        rfl rfl rfl rfl rfl rfl rfl rfl rfl,
      hlm', htmk', hnd', lastLearnedWf_mono hs.ll hmono,
+     by change FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena
+        rw [hfr'.first_reducible]; exact firstReducibleOk_mono hs.frok hmono,
      by rw [hfr'.dense_mode]; exact hs.dense, hgu23'.trans hs.gu23,
      by rw [← ArrSetAuto.arrSet_merge_ofFn hcfg (by decide) (by decide) (by decide)]; framecalc⟩
     hhi' huns hfr'.fuel_le
@@ -588,7 +600,7 @@ public theorem elimVars_call_flush_and_collect {Γ : Env} {F : ElimExtraFrame} {
     hs.bounds.max_vars_lt, hs.bounds.arena_cap_lt, hs.bounds.cur_vars_le, hs.bounds.arena_len_le,
     arrLensOk_subset collectDenseArrs_subset_elimVarsArrs hl1_all,
     hs.wit.arena, hs.nodup, by framecalc,
-    fun alen2 fred2 ni2 nr2 ar2 ll2 m2 hal2 hl2 ha2 hnd2 hll2 hsrch2 _ hm2 => ?_⟩
+    fun alen2 fred2 ni2 nr2 ar2 ll2 m2 hal2 hl2 ha2 hnd2 hll2 hfrok2 hsrch2 _ hm2 => ?_⟩
   let h2 := ((((h1.set_arena_len alen2).set_arena_garbage 0#64).set_first_reducible
     fred2).set_num_irred ni2).set_num_redundant nr2
   let vs2 : ArrVals :=
@@ -620,7 +632,7 @@ public theorem elimVars_call_flush_and_collect {Γ : Env} {F : ElimExtraFrame} {
      coreWitnessInv_update_arena_watches_lvl0 hs.wit hs.frame.cur_level_zero rfl
        hs.frame.cur_level_zero rfl hs.wit.inconsistent_sound rfl rfl rfl rfl rfl rfl
        ha2 hwat2 (hsrch2 hs.wit.srch_ok),
-     hs.lm, hs.tmk, hnd2, hll2, hs.dense, hs.gu23,
+     hs.lm, hs.tmk, hnd2, hll2, hfrok2, hs.dense, hs.gu23,
      by rw [ArrSet.carve collectDenseArrs (by decide) (by decide) (by decide), hrem2, hsub2]
         framecalc⟩
 

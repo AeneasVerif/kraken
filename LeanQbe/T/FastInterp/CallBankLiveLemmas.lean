@@ -173,6 +173,9 @@ private theorem liveBitGet_clearDef_ne (fns : Array FnInfo) (ins : Instr) (row :
     | some callee =>
       rw [hf] at hnd
       exact liveBitGet_clearRange_ne row retBase.toNat callee.retCount.toNat hnd
+  | callTable _ _ _ retBase _ retCount =>
+    dsimp only [isDefSlot, clearDefWordBits] at hnd ⊢
+    exact liveBitGet_clearRange_ne row retBase.toNat retCount.toNat hnd
   | _ =>
     dsimp only [isDefSlot, clearDefWordBits] at hnd ⊢
     try rfl
@@ -215,6 +218,10 @@ private theorem forEachUse_mono (fns : Array FnInfo) (caller : FnInfo) (ins : In
     cases hf : fns[fnIdx.toNat]? with
     | none => rw [hf] at hp; exact hp
     | some callee => rw [hf] at hp; exact rangeAll_mono _ _ p q h hp
+  | callTable _ idxSlot argBase _ arity _ =>
+    dsimp only [forEachUse] at hp ⊢
+    simp only [Bool.and_eq_true] at hp ⊢
+    exact ⟨h _ hp.1, rangeAll_mono _ _ p q h hp.2⟩
   | ret resBase =>
     exact rangeAll_mono _ _ p q h hp
   | _ =>
@@ -338,7 +345,7 @@ public theorem ProgLiveGate.fn_live_entry {P : Prog} (hg : ProgLiveGate P) {idx 
   have htab : fnLiveTable P idx =
       (computeLiveHintsBits P.fns P.fns[idx] (extractSlice P.code P.fns[idx])).map
         (bitsToRow P.fns[idx].numSlots.toNat) := by
-    simp [fnLiveTable, Array.getElem?_eq_getElem hidx]
+    dsimp only [fnLiveTable]; rw [Array.getElem?_eq_getElem hidx]
   rw [htab]
   exact checkFnLiveEntryBits_sound hall
 
@@ -369,7 +376,7 @@ public theorem ProgLiveGate.fnLiveRow_getD_eq_liveBitGet {P : Prog} (hg : ProgLi
   have htab : fnLiveTable P idx =
       (computeLiveHintsBits P.fns P.fns[idx] (extractSlice P.code P.fns[idx])).map
         (bitsToRow P.fns[idx].numSlots.toNat) := by
-    simp [fnLiveTable, Array.getElem?_eq_getElem hidx]
+    dsimp only [fnLiveTable]; rw [Array.getElem?_eq_getElem hidx]
   have hsz : (computeLiveHintsBits P.fns P.fns[idx] (extractSlice P.code P.fns[idx])).size =
       P.fns[idx].codeLen.toNat := by
     have h1 := hl.1
@@ -484,6 +491,14 @@ public inductive LiveStackRel (P : Prog) :
       LiveStackRel P P.fns[idx].retCount ra rb →
       LiveStackRel P calleeRC (sa :: ra) (sb :: rb)
 
+public theorem LiveStackRel.map_pc {P : Prog} {rc : UInt16} {stkA stkB : List VM.SavedFrame}
+    (h : LiveStackRel P rc stkA stkB) :
+    stkA.map (·.pc.toNat) = stkB.map (·.pc.toNat) := by
+  induction h with
+  | nil => rfl
+  | cons _ _ _ _ hpc _ _ _ _ _ _ _ _ ih =>
+    simp only [List.map_cons, hpc, ih]
+
 /-- Liveness-gated simulation relation between `VM.State` (`runSafeSlow`, zero-filled frames) and
 `BankCfg` (`CallBank`, dirty recycled frames permitted). -/
 @[expose] public def LiveStateRel (P : Prog) (s : VM.State) (c : BankCfg) : Prop :=
@@ -525,7 +540,7 @@ private theorem instrSafe_of_live {P : Prog} {s : VM.State} {c : BankCfg}
     fun sl hsl hlv ha hb => hag.get_eq hsl hlv ha hb hhiA hhiB
   cases ins <;> dsimp only [VM.InstrSafe, Instr.wf, forEachUse] at hwf huse hins ⊢
   all_goals try simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf huse
-  case movI => exact hslot _ hwf
+  case movI | stackAddr => exact hslot _ hwf
   case jnz | jeqI | jneI | jtst | jntst | jsgt8 | jslt8 => exact hslot _ hwf.1
   case negM | notM | addI | subI | mulI | andI | orI | xorI
      | mov | zext | trunc | popcnt =>
@@ -583,6 +598,16 @@ private theorem instrSafe_of_live {P : Prog} {s : VM.State} {c : BankCfg}
     rw [Array.getElem?_eq_getElem hfn] at hwf
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
     exact ⟨hag.sliceOk_right hwf.1, (hins.2 hfn).2⟩
+  case callTable tblIdx idxSlot argBase retBase arity retCount =>
+    refine ⟨hslot idxSlot hwf.1.1, hins.2.1, fun _ hidxB htbl => ?_⟩
+    rw [hg idxSlot hwf.1.1 huse.1 hins.1 hidxB]
+    have hsub := hins.2.2 hhiA hins.1 htbl
+    refine ⟨hsub.1, hsub.2.1, fun hv => ?_⟩
+    have hsub2 := hsub.2.2 hv
+    refine ⟨hsub2.1, fun hfn => ?_⟩
+    have hsub3 := hsub2.2 hfn
+    refine ⟨hsub3.1, hsub3.2.1, ?_, hsub3.2.2.2⟩
+    rw [hsub3.1]; exact hag.sliceOk_right hwf.1.2
   case ret resBase =>
     rw [hrc_eq, hfn_rc]
     refine ⟨hag.sliceOk_right hwf, ?_⟩
@@ -637,6 +662,25 @@ private def LiveStepGoal (P : Prog) (idx : Nat) (hidx : idx < P.fns.size)
     FrameLiveAgree P.fns[idx].numSlots
       (fnLiveRow P idx (pcA.toNat - P.fns[idx].entry.toNat)) hiA' hiB'
   | _, _ => False
+
+private theorem ite_liveStepGoal {P : Prog} {idx : Nat} {hidx : idx < P.fns.size}
+    {c : Prop} [Decidable c] {pcT pcF : USize} {hiA hiB mem : ByteArray}
+    (ht : P.fns[idx].entry.toNat ≤ pcT.toNat ∧
+      pcT.toNat < P.fns[idx].entry.toNat + P.fns[idx].codeLen.toNat ∧
+      FrameLiveAgree P.fns[idx].numSlots
+        (fnLiveRow P idx (pcT.toNat - P.fns[idx].entry.toNat)) hiA hiB)
+    (hf : P.fns[idx].entry.toNat ≤ pcF.toNat ∧
+      pcF.toNat < P.fns[idx].entry.toNat + P.fns[idx].codeLen.toNat ∧
+      FrameLiveAgree P.fns[idx].numSlots
+        (fnLiveRow P idx (pcF.toNat - P.fns[idx].entry.toNat)) hiA hiB) :
+    (if c then pcT else pcF) = (if c then pcT else pcF) ∧ mem = mem ∧
+    P.fns[idx].entry.toNat ≤ (if c then pcT else pcF).toNat ∧
+    (if c then pcT else pcF).toNat < P.fns[idx].entry.toNat + P.fns[idx].codeLen.toNat ∧
+    FrameLiveAgree P.fns[idx].numSlots
+      (fnLiveRow P idx ((if c then pcT else pcF).toNat - P.fns[idx].entry.toNat)) hiA hiB := by
+  by_cases hc : c <;> simp only [hc, ↓reduceIte]
+  · exact ⟨trivial, trivial, ht⟩
+  · exact ⟨trivial, trivial, hf⟩
 
 private theorem mem_instrSuccs_fallthrough {entry codeLen k : Nat} {ins : Instr}
     (hnt : isTerm ins = false) (hk1 : k + 1 < codeLen) :
@@ -1029,9 +1073,9 @@ private theorem stepMem_live {P : Prog} {idx : Nat} (hg : ProgLiveGate P)
       (by
         dsimp only [instrSuccs]; simp only [hk1, ↓reduceIte]
         exact List.mem_cons_of_mem _ List.mem_cons_self)
-    split
-    · exact ⟨rfl, rfl, ht1, ht2, hag.mono hszT fun v hv hr' => hpropT v hv hr' rfl⟩
-    · refine ⟨rfl, rfl, by omega, by omega, ?_⟩
+    refine ite_liveStepGoal ?_ ?_
+    · exact ⟨ht1, ht2, hag.mono hszT fun v hv hr' => hpropT v hv hr' rfl⟩
+    · refine ⟨by omega, by omega, ?_⟩
       rw [hoff]
       exact hag.mono hsz' fun v hv hr' => hprop v hv hr' rfl
   case incjlt i lim tgt =>
@@ -1114,7 +1158,7 @@ private theorem stepSafeAux_nonCallRet_live {P : Prog} {idx : Nat} (hg : ProgLiv
       (ha : Frame.SlotOk hiA sl) (hb : Frame.SlotOk hiB sl) =>
     hag.get_eq hsl hlv ha hb hhiA hhiB
   cases ins
-  case call | ret => simp [isCallOrRet] at hcr
+  case call | callTable | ret | stackAddr => simp [isCallOrRet] at hcr
   case trap => exact False.elim hinsA
   case ashr | rotl | rotr | rotlI | rotrI | udiv | sdiv | urem | srem
      | udiv0 | sdiv0 | clz | ctz | popcnt | bswap =>
@@ -1146,10 +1190,10 @@ private theorem stepSafeAux_nonCallRet_live {P : Prog} {idx : Nat} (hg : ProgLiv
       (by
         dsimp only [instrSuccs]; simp only [hk1, ↓reduceIte]
         exact List.mem_cons_of_mem _ List.mem_cons_self)
-    split
-    · exact ⟨rfl, rfl, ht1, ht2, hag.mono hszT fun v hv hr' => hpropT v hv hr' rfl⟩
+    refine ite_liveStepGoal ?_ ?_
+    · exact ⟨ht1, ht2, hag.mono hszT fun v hv hr' => hpropT v hv hr' rfl⟩
     · have hoff : (pc + 1).toNat - P.fns[idx].entry.toNat = k + 1 := by omega
-      refine ⟨rfl, rfl, by omega, by omega, ?_⟩
+      refine ⟨by omega, by omega, ?_⟩
       rw [hoff]
       exact hag.mono hsz1 fun v hv hr' => hprop1 v hv hr' rfl
   case jeq a b tgt | jne a b tgt | jult a b tgt | juge a b tgt =>
@@ -1161,10 +1205,10 @@ private theorem stepSafeAux_nonCallRet_live {P : Prog} {idx : Nat} (hg : ProgLiv
       (by
         dsimp only [instrSuccs]; simp only [hk1, ↓reduceIte]
         exact List.mem_cons_of_mem _ List.mem_cons_self)
-    split
-    · exact ⟨rfl, rfl, ht1, ht2, hag.mono hszT fun v hv hr' => hpropT v hv hr' rfl⟩
+    refine ite_liveStepGoal ?_ ?_
+    · exact ⟨ht1, ht2, hag.mono hszT fun v hv hr' => hpropT v hv hr' rfl⟩
     · have hoff : (pc + 1).toNat - P.fns[idx].entry.toNat = k + 1 := by omega
-      refine ⟨rfl, rfl, by omega, by omega, ?_⟩
+      refine ⟨by omega, by omega, ?_⟩
       rw [hoff]
       exact hag.mono hsz1 fun v hv hr' => hprop1 v hv hr' rfl
   case negM | notM | addI | subI | mulI | andI | orI | xorI | mov | zext | trunc =>
@@ -1307,6 +1351,7 @@ private theorem stepBankAux_preserves_live {P : Prog} (hg : ProgLiveGate P)
     (bank : CallBank) (hmem : mem.size < USize.size) (hhiA : hiA.size < USize.size)
     (hhiB : hiB.size < USize.size) (hrc_eq : bank.retCount = rc) (hbankOk : CallBankOk bank)
     (hstk : LiveStackRel P rc stkA bank.toStack)
+    (hsp_eq : bank.sp = P.evalSp pc.toNat (stkA.map (·.pc.toNat)))
     {idx : Nat} (hidx : idx < P.fns.size) {k : Nat} (hk : k < P.fns[idx].codeLen.toNat)
     (hpc_k : pc.toNat = P.fns[idx].entry.toNat + k) (hfn_rc : rc = P.fns[idx].retCount)
     (hag : FrameLiveAgree P.fns[idx].numSlots (fnLiveRow P idx k) hiA hiB)
@@ -1316,7 +1361,8 @@ private theorem stepBankAux_preserves_live {P : Prog} (hg : ProgLiveGate P)
     (hinsB : VM.InstrSafe P ⟨pc, hiB, mem, bank.toStack, bank.retCount⟩ ins) :
     match (VM.stepSafeAux P P.fns rfl pc hiA mem ⟨stkA, [], rc, 0⟩ hmem hhiA
             (fun _ hx => by cases hx) false (fun h => Bool.noConfusion h) ins hinsA).toStepOut,
-          stepBankAux P P.fns rfl pc hiB mem bank hmem hhiB hbankOk ins hinsB with
+          stepBankAux P P.fns rfl P.callTables rfl P.fnStackBytes rfl
+            pc hiB mem bank hmem hhiB hbankOk ins hinsB with
     | .done rsA memA, .done rsB memB => rsB = rsA ∧ memB = memA
     | .next s', .next pc' hi' mem' bank' => LiveStateRel P s' ⟨pc', hi', mem', bank'⟩
     | _, _ => False := by
@@ -1324,11 +1370,12 @@ private theorem stepBankAux_preserves_live {P : Prog} (hg : ProgLiveGate P)
   have huse_ins :
       forEachUse P.fns P.fns[idx] ins (fun u => (fnLiveRow P idx k).getD u false) = true :=
     hins_eq ▸ hg.live_use hidx hk
-  unfold stepBankAux
   by_cases hcr : isCallOrRet ins = false
-  · simp only [hcr, ↓reduceDIte]
+  · unfold stepBankAux
+    simp only [hcr, ↓reduceDIte]
     have h1 : VM.InstrSafe P ⟨pc, hiA, mem, [], 0⟩ ins := instrSafe_nonCallRet_irrel hcr hinsA
     have h2 : VM.InstrSafe P ⟨pc, hiB, mem, [], 0⟩ ins := instrSafe_nonCallRet_irrel hcr hinsB
+    rw [stepBankNonCall_eq_stepSafeAux P P.fns rfl pc hiB mem hmem hhiB ins hcr h2]
     obtain ⟨pcA, hiA', memA, hA1, hA2⟩ := stepSafeAux_nonCallRet_next pc hiA mem
       ⟨stkA, [], rc, 0⟩ ⟨[], [], 0, 0⟩ hmem hhiA (fun _ hx => by cases hx) (fun _ hx => by cases hx)
       ins hcr hinsA h1
@@ -1342,10 +1389,10 @@ private theorem stepBankAux_preserves_live {P : Prog} (hg : ProgLiveGate P)
     rw [hA1, hB1]
     exact ⟨hlive_step.1, hlive_step.2.1, hrc_eq, hbankOk, hstk,
       idx, hidx, hlive_step.2.2.1, hlive_step.2.2.2.1, hfn_rc, hlive_step.2.2.2.2⟩
-  · simp only [hcr]
-    cases ins with
+  · cases ins with
     | call fnIdx argBase retBase =>
-      simp only [Bool.true_eq_false, ↓reduceDIte]
+      unfold stepBankAux
+      simp only [isCallOrRet, Bool.true_eq_false, ↓reduceDIte]
       dsimp only [VM.stepSafeAux]
       rw [VM.execCall_nil_toStepOut]
       have hk1 : k + 1 < P.fns[idx].codeLen.toNat :=
@@ -1356,17 +1403,18 @@ private theorem stepBankAux_preserves_live {P : Prog} (hg : ProgLiveGate P)
       have hpc1_lt61 : (pc + 1).toNat < 2 ^ 61 := by
         have hcs : P.code.size < 2 ^ 32 := hg.code_lt
         omega
-      have hspec := CallBank.execCall_spec P.fns pc hiB bank fnIdx argBase retBase
+      have hspec := CallBank.execCallSp_spec P.fns P.fnStackBytes pc hiB bank fnIdx argBase retBase
         hhiB hbankOk hpc1_lt61 hinsB.1 (hinsB.2 hinsB.1).1 (hinsB.2 hinsB.1).2
       dsimp only at hspec
-      rcases hspec with ⟨hpc', hok', hrc', hts', callee0, hcal_ge, hcal_lt, hhi'⟩
+      rcases hspec with ⟨hpc', hok', hrc', hts', _, _, callee0, hcal_ge, hcal_lt, hhi'⟩
       have hfn_idx : fnIdx.toNat < P.fns.size := hinsB.1
       let callee := P.fns[fnIdx.toNat]'hfn_idx
       have hcal_wf := hg.fn_wf hfn_idx
       obtain ⟨hrow0_sz, hrow0_uninit⟩ := hg.entry_uninit hfn_idx
       have hwf_c := hwf_ins
-      simp only [Instr.wf, Array.getElem?_eq_getElem hfn_idx, Bool.and_eq_true,
-        decide_eq_true_eq] at hwf_c
+      dsimp only [Instr.wf] at hwf_c
+      rw [Array.getElem?_eq_getElem hfn_idx] at hwf_c
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf_c
       have huse_c := huse_ins
       dsimp only [forEachUse] at huse_c; rw [Array.getElem?_eq_getElem hfn_idx] at huse_c
       have harg_live := (rangeAll_iff argBase.toNat callee.arity.toNat _).mp huse_c
@@ -1407,18 +1455,128 @@ private theorem stepBankAux_preserves_live {P : Prog} (hg : ProgLiveGate P)
       · rw [UInt32.toNat_toUSize]; exact Nat.le_refl _
       · rw [UInt32.toNat_toUSize]; omega
       · rw [UInt32.toNat_toUSize, Nat.sub_self]; exact hag_cal
+    | callTable tblIdx idxSlot argBase retBase arity retCount =>
+      rw [stepBankAux_callTable_eq]
+      dsimp only [VM.stepSafeAux]
+      rw [VM.execCallTable_nil_toStepOut]
+      have hwf_c := hwf_ins
+      dsimp only [Instr.wf] at hwf_c
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf_c
+      have huse_c := huse_ins
+      dsimp only [forEachUse] at huse_c
+      simp only [Bool.and_eq_true] at huse_c
+      have hv_eq : Frame.get hiB idxSlot hinsB.1 hhiB = Frame.get hiA idxSlot hinsA.1 hhiA :=
+        hag.get_eq hwf_c.1.1 huse_c.1 hinsA.1 hinsB.1 hhiA hhiB
+      have hvA := hinsA.2.2 hhiA hinsA.1 hinsA.2.1
+      have hvB := hinsB.2.2 hhiB hinsB.1 hinsB.2.1
+      let fnIdxA := (P.callTables[tblIdx.toNat]'hinsA.2.1)[
+        (Frame.get hiA idxSlot hinsA.1 hhiA).toNat]'hvA.2.1
+      let fnIdxB := (P.callTables[tblIdx.toNat]'hinsB.2.1)[
+        (Frame.get hiB idxSlot hinsB.1 hhiB).toNat]'hvB.2.1
+      have hfnIdx_eq : fnIdxB = fnIdxA := by
+        dsimp only [fnIdxA, fnIdxB]; congr 1; exact congrArg UInt64.toNat hv_eq
+      have hfsA := hvA.2.2 hvA.2.1
+      have hcalA := hfsA.2 hfsA.1
+      have hfsB := hvB.2.2 hvB.2.1
+      have hcalB := hfsB.2 hfsB.1
+      have hargB' : Frame.SliceOk hiB argBase (P.fns[fnIdxA.toNat]'hfsA.1).arity := by
+        rw [hcalA.1]; exact hag.sliceOk_right hwf_c.1.2
+      have hcall_eq :
+          CallBank.execCallSp P.fns P.fnStackBytes pc hiB bank fnIdxB argBase retBase
+            hhiB hbankOk hfsB.1 hcalB.2.2.1 hcalB.2.2.2 =
+          CallBank.execCallSp P.fns P.fnStackBytes pc hiB bank fnIdxA argBase retBase
+            hhiB hbankOk hfsA.1 hargB' hcalA.2.2.2 := by
+        have hcongr : ∀ (f1 f2 : UInt32) (hf : f1 = f2)
+            (h1 : f1.toNat < P.fns.size) (h2 : f2.toNat < P.fns.size)
+            (ha1 : Frame.SliceOk hiB argBase (P.fns[f1.toNat]'h1).arity)
+            (ha2 : Frame.SliceOk hiB argBase (P.fns[f2.toNat]'h2).arity)
+            (hr1 : (P.fns[f1.toNat]'h1).arity.toNat ≤ (P.fns[f1.toNat]'h1).numSlots.toNat)
+            (hr2 : (P.fns[f2.toNat]'h2).arity.toNat ≤ (P.fns[f2.toNat]'h2).numSlots.toNat),
+            CallBank.execCallSp P.fns P.fnStackBytes pc hiB bank f1 argBase retBase
+              hhiB hbankOk h1 ha1 hr1 =
+            CallBank.execCallSp P.fns P.fnStackBytes pc hiB bank f2 argBase retBase
+              hhiB hbankOk h2 ha2 hr2 := by
+          intro f1 f2 hf _ _ _ _ _ _; subst hf; rfl
+        exact hcongr fnIdxB fnIdxA hfnIdx_eq hfsB.1 hfsA.1 hcalB.2.2.1 hargB' hcalB.2.2.2
+          hcalA.2.2.2
+      have hk1 : k + 1 < P.fns[idx].codeLen.toNat :=
+        hg.nonTerm_next_lt hidx hk (by rw [← hins_eq]; rfl)
+      have hfn_wf := hg.fn_wf hidx
+      have hpc1 : (pc + 1).toNat = P.fns[idx].entry.toNat + (k + 1) := by
+        have := hg.pc_add1_toNat (pc := pc) (by omega); omega
+      have hpc1_lt61 : (pc + 1).toNat < 2 ^ 61 := by
+        have hcs : P.code.size < 2 ^ 32 := hg.code_lt
+        omega
+      have hspec := CallBank.execCallSp_spec P.fns P.fnStackBytes pc hiB bank fnIdxA argBase retBase
+        hhiB hbankOk hpc1_lt61 hfsA.1 hargB' hcalA.2.2.2
+      dsimp only at hspec
+      rcases hspec with ⟨hpc', hok', hrc', hts', _, _, callee0, hcal_ge, hcal_lt, hhi'⟩
+      let callee := P.fns[fnIdxA.toNat]'hfsA.1
+      have hcal_wf := hg.fn_wf hfsA.1
+      obtain ⟨hrow0_sz, hrow0_uninit⟩ := hg.entry_uninit hfsA.1
+      have harg_live := (rangeAll_iff argBase.toNat arity.toNat _).mp huse_c.2
+      have hsucc_mem : k + 1 ∈ instrSuccs P.fns[idx].entry.toNat P.fns[idx].codeLen.toNat k
+          ((extractSlice P.code P.fns[idx])[k]'(by rw [extractSlice_size]; exact hk)) := by
+        rw [← hins_eq]; dsimp only [instrSuccs]; simp only [hk1, ↓reduceIte]
+        exact List.mem_cons_self
+      obtain ⟨_, _, hpost⟩ := hg.live_succ hidx hk hsucc_mem
+      have hag_cal : FrameLiveAgree callee.numSlots (fnLiveRow P fnIdxA.toNat 0)
+          (Frame.copySlice hiA argBase (Frame.initRegs callee.numSlots) 0 callee.arity
+            hcalA.2.2.1 (VM.callee_slice_ok callee hcalA.2.2.2) hhiA
+            (Frame.initRegs_lt_usize callee.numSlots))
+          (Frame.copySlice hiB argBase callee0 0 callee.arity
+            hargB' (VM.callee_slice_ok_of_size callee0 callee hcal_ge hcalA.2.2.2)
+            hhiB hcal_lt) := by
+        rw [← Frame.copyArgsFast_eq, ← Frame.copyArgsFast_eq]
+        exact FrameLiveAgree.initDirty_call argBase hag hcal_ge hcal_lt hrow0_sz hrow0_uninit
+          hcalA.2.2.1 hargB'
+          (VM.callee_slice_ok callee hcalA.2.2.2)
+          (VM.callee_slice_ok_of_size callee0 callee hcal_ge hcalA.2.2.2)
+          hhiA hhiB (by dsimp only [callee]; rw [hcalA.1]; exact hwf_c.1.2) hcalA.2.2.2
+          (fun j hj => by
+            dsimp only [callee] at hj
+            rw [hcalA.1] at hj
+            exact harg_live (argBase.toNat + j) (by omega) (by omega))
+      change LiveStateRel P _
+        ⟨(CallBank.execCallSp P.fns P.fnStackBytes pc hiB bank fnIdxB argBase retBase
+            hhiB hbankOk hfsB.1 hcalB.2.2.1 hcalB.2.2.2).1,
+         (CallBank.execCallSp P.fns P.fnStackBytes pc hiB bank fnIdxB argBase retBase
+            hhiB hbankOk hfsB.1 hcalB.2.2.1 hcalB.2.2.2).2.1,
+         mem,
+         (CallBank.execCallSp P.fns P.fnStackBytes pc hiB bank fnIdxB argBase retBase
+            hhiB hbankOk hfsB.1 hcalB.2.2.1 hcalB.2.2.2).2.2⟩
+      rw [hcall_eq]
+      dsimp only [LiveStateRel]
+      rw [hpc', hhi']
+      refine ⟨rfl, rfl, hrc', hok', ?_, fnIdxA.toNat, hfsA.1, ?_, ?_, rfl, ?_⟩
+      · rw [hts']
+        refine LiveStackRel.cons idx hidx k hk1 rfl hpc1 rfl hrc_eq.symm hfn_rc
+          (by dsimp only [callee]; rw [hcalA.2.1]; exact hwf_c.2) hag
+          (fun v hv hr' hout => hpost v hv hr' ?_) (hfn_rc ▸ hstk)
+        rw [← hins_eq]
+        dsimp only [isDefSlot, inRange]
+        simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]
+        by_cases h1 : retBase.toNat ≤ v
+        · exact Or.inr (fun h2 => hout ⟨h1, by dsimp only [callee]; rw [hcalA.2.1]; exact h2⟩)
+        · exact Or.inl h1
+      · rw [UInt32.toNat_toUSize]; exact Nat.le_refl _
+      · rw [UInt32.toNat_toUSize]; dsimp only [fnIdxA]; exact Nat.lt_add_of_pos_right hcal_wf.1
+      · rw [UInt32.toNat_toUSize, Nat.sub_self]; exact hag_cal
     | ret resBase =>
-      simp only [Bool.true_eq_false, ↓reduceDIte]
+      unfold stepBankAux
+      simp only [isCallOrRet, Bool.true_eq_false, ↓reduceDIte]
       dsimp only [VM.stepSafeAux]
       have hwf_r := hwf_ins
-      simp only [Instr.wf, decide_eq_true_eq] at hwf_r
+      dsimp only [Instr.wf] at hwf_r
+      simp only [decide_eq_true_eq] at hwf_r
       have huse_r := huse_ins
       dsimp only [forEachUse] at huse_r
       have hres_live := (rangeAll_iff resBase.toNat P.fns[idx].retCount.toNat _).mp huse_r
       generalize htsB : bank.toStack = tsB at hstk
       cases hstk with
       | nil =>
-        have hret := CallBank.execRet_nil hiB mem bank resBase hhiB hbankOk hinsB.1 hinsB.2 htsB
+        have hret := CallBank.execRetSp_nil P.fns P.fnStackBytes pc hiB mem bank resBase
+          hhiB hbankOk hinsB.1 hinsB.2 htsB
         rw [hret]
         unfold VM.execRet
         dsimp only [VM.LoopOut.toStepOut]
@@ -1433,8 +1591,9 @@ private theorem stepBankAux_preserves_live {P : Prog} (hg : ProgLiveGate P)
           (fun j hj => hres_live (resBase.toNat + j) (by omega) (by rw [← hfn_rc]; omega))
       | cons cidx hcidx ck hck1 hspc hspc_eq hsrb hsrc hcfn_rc hcrb_le hsag hcpost hrest =>
         rename_i sa sb ra rb
-        obtain ⟨bank', hret, hok', hrc', hts'⟩ :=
-          CallBank.execRet_cons hiB mem bank resBase hhiB hbankOk hinsB.1 hinsB.2 htsB
+        obtain ⟨bank', hret, hok', hrc', hts', _⟩ :=
+          CallBank.execRetSp_cons P.fns P.fnStackBytes pc hiB mem bank resBase
+            hhiB hbankOk hinsB.1 hinsB.2 htsB
         rw [hret]
         unfold VM.execRet
         dsimp only [VM.LoopOut.toStepOut]
@@ -1462,13 +1621,27 @@ private theorem stepBankAux_preserves_live {P : Prog} (hg : ProgLiveGate P)
           by dsimp only; omega, hcfn_rc, ?_⟩
         dsimp only
         rw [hoff_c]; exact hag_ret
+    | stackAddr d off =>
+      unfold stepBankAux
+      simp only [isCallOrRet, Bool.true_eq_false, ↓reduceDIte]
+      dsimp only [VM.stepSafeAux, VM.stepCold, VM.LoopOut.toStepOut]
+      obtain ⟨hk1, hpc1, hsz', hprop⟩ := nonTerm_live_step hg hidx hk hpc_k hins_eq rfl
+      have hoff : (pc + 1).toNat - P.fns[idx].entry.toNat = k + 1 := by omega
+      rw [hsp_eq]
+      refine ⟨rfl, rfl, hrc_eq, hbankOk, hstk, idx, hidx,
+        by dsimp only; omega, by dsimp only; omega, hfn_rc, ?_⟩
+      dsimp only
+      rw [hoff]
+      exact hag.set hsz' _ hinsA hinsB hhiA hhiB fun v hv hr' hne =>
+        hprop v hv hr' (by dsimp only [isDefSlot]; exact beq_false_of_ne hne)
     | _ => simp [isCallOrRet] at hcr
 
 /-- Single-step lockstep simulation for `CallBank` in dirty-frame mode (`ProgLiveGate P` +
 `LiveStateRel P`), allowing unzeroed recycled frames on `call` via `Fuse.checkFnLiveEntry`. -/
 public theorem stepBank_preserves_live {P : Prog} (hg : ProgLiveGate P)
     {s : VM.State} {c : BankCfg}
-    (hs : VM.SafeStep P s) (hlive : LiveStateRel P s c) :
+    (hs : VM.SafeStep P s) (hlive : LiveStateRel P s c)
+    (hsp_eq : c.bank.sp = P.evalSp c.pc.toNat (c.bank.toStack.map (·.pc.toNat))) :
     ∃ (hc : BankSafe P c),
       match VM.stepSafe P s hs, stepBank P c hc with
       | .done rsA memA, .done rsB memB => rsB = rsA ∧ memB = memA
@@ -1499,10 +1672,12 @@ public theorem stepBank_preserves_live {P : Prog} (hg : ProgLiveGate P)
   refine ⟨hc, ?_⟩
   rcases s with ⟨pc, hiA, mem, stkA, rc⟩
   rcases c with ⟨pcB, hiB, memB, bank⟩
-  dsimp only [BankCfg.toState] at hpc_eq hmem_eq hrc_eq hbankOk hstk hge hlt hfn_rc hag hc ⊢
+  dsimp only [BankCfg.toState] at hpc_eq hmem_eq hrc_eq hbankOk hstk hge hlt hfn_rc hag hc hsp_eq ⊢
   subst pcB; subst memB
+  rw [← hstk.map_pc] at hsp_eq
   exact stepBankAux_preserves_live hg pc hiA hiB mem stkA rc bank hs.hmem hs.hhi hc.hhi
-    hrc_eq hbankOk hstk hidx hk hpc_k hfn_rc hag (P.code[pc.toNat]'hs.hpc) hcode_eq hs.hins hc.hins
+    hrc_eq hbankOk hstk hsp_eq hidx hk hpc_k hfn_rc hag
+    (P.code[pc.toNat]'hs.hpc) hcode_eq hs.hins hc.hins
 
 /-- Single-step lockstep simulation for a non-call/non-ret instruction in dirty-frame mode,
 preserving the exact function index `idx` inside `LiveStateRel`. -/
@@ -1558,6 +1733,7 @@ public theorem stepBank_preserves_live_nonCallRet {P : Prog} (hg : ProgLiveGate 
   unfold VM.stepSafe stepBank stepBankAux
   dsimp only [Array.uget]
   simp only [hcr, ↓reduceDIte]
+  rw [stepBankNonCall_eq_stepSafeAux P P.fns rfl pc hiB mem hs.hmem hc.hhi _ hcr]
   have h1 : VM.InstrSafe P ⟨pc, hiA, mem, [], 0⟩ (P.code[pc.toNat]'hs.hpc) :=
     instrSafe_nonCallRet_irrel hcr hs.hins
   have h2 : VM.InstrSafe P ⟨pc, hiB, mem, [], 0⟩ (P.code[pc.toNat]'hs.hpc) :=
@@ -1579,23 +1755,24 @@ public theorem stepBank_preserves_live_nonCallRet {P : Prog} (hg : ProgLiveGate 
 
 public theorem bankHaltsIn_of_safeHaltsIn_live {P : Prog} (hg : ProgLiveGate P) :
     ∀ {n : Nat} {s : VM.State} {c : BankCfg},
-      VM.SafeHaltsIn P n s → LiveStateRel P s c → BankHaltsIn P n c
-  | 0, s, c, .zero hs hdone, hl => by
+      VM.SafeHaltsIn P n s → LiveStateRel P s c → BankSpRel P c → BankHaltsIn P n c
+  | 0, s, c, .zero hs hdone, hl, hspRel => by
     obtain ⟨rs, mem, hd⟩ := hdone
-    obtain ⟨hc, hmatch⟩ := stepBank_preserves_live hg hs hl
+    obtain ⟨hc, hmatch⟩ := stepBank_preserves_live hg hs hl hspRel.sp_eq
     rw [hd] at hmatch
     cases hB : stepBank P c hc with
     | next _ _ _ _ => rw [hB] at hmatch; exact False.elim hmatch
     | done rsB memB => exact .zero hc ⟨rsB, memB, hB⟩
-  | n + 1, s, c, .succ hs hnext, hl => by
-    obtain ⟨hc, hmatch⟩ := stepBank_preserves_live hg hs hl
+  | n + 1, s, c, .succ hs hnext, hl, hspRel => by
+    obtain ⟨hc, hmatch⟩ := stepBank_preserves_live hg hs hl hspRel.sp_eq
+    have hspNext := stepBank_preserves_bankSpRel hc hspRel
     refine .succ hc fun pc' hi' mem' bank' hB => ?_
-    rw [hB] at hmatch
+    rw [hB] at hmatch hspNext
     cases hA : VM.stepSafe P s hs with
     | done _ _ => rw [hA] at hmatch; exact False.elim hmatch
     | next s' =>
       rw [hA] at hmatch
-      exact bankHaltsIn_of_safeHaltsIn_live hg (hnext s' hA) hmatch
+      exact bankHaltsIn_of_safeHaltsIn_live hg (hnext s' hA) hmatch hspNext
 
 /-- Construct initial `LiveStateRel` for dirty-frame execution starting with an empty call stack
 inside a valid function `P.fns[idx]`. -/
@@ -1606,12 +1783,12 @@ public theorem LiveStateRel.of_init_empty {P : Prog} (hg : ProgLiveGate P)
     (hlt : pc.toNat < P.fns[idx].entry.toNat + P.fns[idx].codeLen.toNat)
     (hrc : retCount = P.fns[idx].retCount)
     (hhi_ge : P.fns[idx].numSlots.toNat * 8 ≤ hi.size)
-    (hhi_lt : hi.size < USize.size) :
+    (hhi_lt : hi.size < USize.size) (sp : UInt64 := 0) :
     LiveStateRel P ⟨pc, hi, mem, [], retCount⟩
-      ⟨pc, hi, mem, CallBank.initEmpty retCount⟩ := by
+      ⟨pc, hi, mem, CallBank.initEmpty retCount sp⟩ := by
   have hk : pc.toNat - P.fns[idx].entry.toNat < P.fns[idx].codeLen.toNat := by omega
-  refine ⟨rfl, rfl, rfl, CallBank.initEmpty_ok retCount,
-    by rw [CallBank.initEmpty_toStack]; exact .nil retCount,
+  refine ⟨rfl, rfl, rfl, CallBank.initEmpty_ok retCount sp,
+    by dsimp only; rw [CallBank.initEmpty_toStack retCount sp]; exact .nil retCount,
     idx, hidx, hge, hlt, hrc,
     FrameLiveAgree.of_refl hhi_ge hhi_lt (hg.row_sz hidx hk)⟩
 
@@ -1622,19 +1799,23 @@ public theorem BankHalts.of_safeHalts_live {P : Prog} (hg : ProgLiveGate P)
     (hlt : pc.toNat < P.fns[idx].entry.toNat + P.fns[idx].codeLen.toNat)
     (hrc : retCount = P.fns[idx].retCount)
     (hhi_ge : P.fns[idx].numSlots.toNat * 8 ≤ hi.size)
-    (h : VM.SafeHalts P ⟨pc, hi, mem, [], retCount⟩) :
+    (h : VM.SafeHalts P ⟨pc, hi, mem, [], retCount⟩)
+    (hfsb0 : P.fnStackBytes = #[] := by rfl) :
     BankHalts P ⟨pc, hi, mem, CallBank.initEmpty retCount⟩ := by
   obtain ⟨n, hn⟩ := h
-  exact ⟨n, bankHaltsIn_of_safeHaltsIn_live hg hn
+  refine ⟨n, bankHaltsIn_of_safeHaltsIn_live hg hn
     (LiveStateRel.of_init_empty hg hidx hge hlt hrc hhi_ge
-      (VM.SafeHalts.safeStep ⟨n, hn⟩).hhi)⟩
+      (VM.SafeHalts.safeStep ⟨n, hn⟩).hhi) ?_⟩
+  exact Or.inl ⟨by simp [Prog.stackActive, stackLayoutOk, hfsb0], hfsb0, rfl,
+    fun _ hk => absurd hk (by simp [CallBank.initEmpty, flatDepth])⟩
 
 /-! ## 5. Unified `PackStateRel` -/
 
 /-- Liveness-gated refinement relation between `VM.State` (`runSafeSlow`) and `BankCfg`
-(`Pack64VM` / `CallBank`): unconditionally requires `ProgLiveGate P` and `LiveStateRel P s c`. -/
+(`Pack64VM` / `CallBank`): pairs `BankSpRel P c` (guest stack-pointer tracking) with
+`ProgLiveGate P` and `LiveStateRel P s c`. -/
 @[expose] public def PackStateRel (P : Prog) (s : VM.State) (c : BankCfg) : Prop :=
-  ProgLiveGate P ∧ LiveStateRel P s c
+  BankSpRel P c ∧ ProgLiveGate P ∧ LiveStateRel P s c
 
 public theorem stepBank_preserves_packStateRel {P : Prog} {s : VM.State} {c : BankCfg}
     (hs : VM.SafeStep P s) (hrel : PackStateRel P s c) :
@@ -1643,8 +1824,9 @@ public theorem stepBank_preserves_packStateRel {P : Prog} {s : VM.State} {c : Ba
       | .done rsA memA, .done rsB memB => rsB = rsA ∧ memB = memA
       | .next s', .next pc' hi' mem' bank' => PackStateRel P s' ⟨pc', hi', mem', bank'⟩
       | _, _ => False := by
-  obtain ⟨hg, hlive⟩ := hrel
-  obtain ⟨hc, hmatch⟩ := stepBank_preserves_live hg hs hlive
+  obtain ⟨hspRel, hg, hlive⟩ := hrel
+  obtain ⟨hc, hmatch⟩ := stepBank_preserves_live hg hs hlive hspRel.sp_eq
+  have hspNext := stepBank_preserves_bankSpRel hc hspRel
   refine ⟨hc, ?_⟩
   cases hA : VM.stepSafe P s hs with
   | done _ _ =>
@@ -1655,6 +1837,7 @@ public theorem stepBank_preserves_packStateRel {P : Prog} {s : VM.State} {c : Ba
     cases hB : stepBank P c hc with
     | done _ _ => rw [hA, hB] at hmatch; exact hmatch
     | next pc' hi' mem' bank' =>
-      rw [hA, hB] at hmatch; exact ⟨hg, hmatch⟩
+      rw [hA, hB] at hmatch; rw [hB] at hspNext; dsimp only at hmatch hspNext ⊢
+      exact ⟨hspNext, hg, hmatch⟩
 
 end LeanQbe.T.FastInterp

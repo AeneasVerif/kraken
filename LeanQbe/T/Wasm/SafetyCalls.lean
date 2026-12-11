@@ -27,11 +27,11 @@ private theorem emitBrTable_callsOk (allowed : List SigEntry) (exits : List Sym)
     (ba : Tup (Arg (fun _ => Unit)) (defLbl.argTys.map WValTy.toTy)) (i : Nat) (ts : List Nat) :
     (emitBrTable locTys retTys labs locs f idx defLbl ba i ts).callsOk allowed exits := by
   induction ts generalizing i with
-  | nil => simp only [emitBrTable, Expr.callsOk]
+  | nil => exact trivial
   | cons t _ ih =>
-    simp only [emitBrTable]; cases labs[t]? with | none => exact trivial | some l =>
+    dsimp only [emitBrTable]; cases labs[t]? with | none => exact trivial | some l =>
     by_cases hlt : l.argTys = defLbl.argTys
-    · simp only [hlt, ↓reduceDIte, Expr.callsOk]; exact ⟨trivial, ih (i + 1)⟩
+    · simp only [hlt, ↓reduceDIte]; dsimp only [Expr.callsOk]; exact ⟨trivial, ih (i + 1)⟩
     · simp only [hlt, ↓reduceDIte]; exact trivial
 
 private theorem emitMemAccess_callsOk (allowed : List SigEntry) (exits : List Sym)
@@ -43,7 +43,7 @@ private theorem emitMemAccess_callsOk (allowed : List SigEntry) (exits : List Sy
     (hk : ∀ p cb, (k p cb).callsOk allowed exits) :
     (emitMemAccess ctx vc mb ml0 f idx orig stkAfter checked rest arg bytes isLoad k).callsOk
       allowed exits := by
-  cases idx <;> (try cases orig) <;> simp only [emitMemAccess] <;> (try split)
+  cases idx <;> (try cases orig) <;> dsimp only [emitMemAccess] <;> (try split)
   all_goals first
     | exact emitMemAddrUnchecked_callsOk allowed exits mb _ arg _ fun p => hk p _
     | exact emitMemBounds_callsOk allowed exits ctx.retTys vc mb ml0 f _ arg _ _ fun p => hk p _
@@ -69,13 +69,17 @@ private theorem wasmInstrCallsPred_true (i : WInstr) :
   cases i with
   | block _ body => exact wasmSeqCallsPred_true body
   | loop _ body => exact wasmSeqCallsPred_true body
-  | if_ _ t e => simp [wasmInstrCallsPred, wasmSeqCallsPred_true t, wasmSeqCallsPred_true e]
+  | if_ _ t e =>
+    dsimp only [wasmInstrCallsPred]
+    rw [wasmSeqCallsPred_true t, wasmSeqCallsPred_true e]; rfl
   | _ => rfl
 
 private theorem wasmSeqCallsPred_true :
     ∀ is : List WInstr, wasmSeqCallsPred (fun _ => true) is = true
   | [] => rfl
-  | i :: rest => by simp [wasmSeqCallsPred, wasmInstrCallsPred_true i, wasmSeqCallsPred_true rest]
+  | i :: rest => by
+    dsimp only [wasmSeqCallsPred]
+    rw [wasmInstrCallsPred_true i, wasmSeqCallsPred_true rest]; rfl
 end
 
 private theorem lowerSimpleInstr_callsOk (ctx : WLowerCtx) (allowed : List SigEntry)
@@ -92,19 +96,25 @@ private theorem lowerSimpleInstr_callsOk (ctx : WLowerCtx) (allowed : List SigEn
     (hk : ∀ f' l' s' c', (k f' l' s' c').callsOk allowed exits) :
     (lowerSimpleInstr ctx vc mb ml0 ab f locs stk labs checked rest instr k).callsOk
       allowed exits := by
-  wasm_dispatch! instr, (first
-    | (with_reducible apply emitMemSize_callsOk; exact fun _ => hk f locs _ _)
-    | (with_reducible apply emitMemGrow_callsOk; exact fun f' r => hk f' locs (.i32 r none :: _) _)
-    | (with_reducible apply emitMemFill_callsOk; exact fun f' => hk f' locs _ _)
-    | (with_reducible apply emitMemCopy_callsOk; exact fun f' => hk f' locs _ _)
-    | (with_reducible apply emitMemAccess_callsOk; intro _ cb; first
-        | (cases ‹WValTy› <;> cases ‹WMemWidth› <;> cases ‹Bool› <;>
-            simp only [emitLoadCast, Expr.callsOk] <;> first | exact trivial | exact hk _ _ _ _)
-        | (cases ‹WValTy› <;> cases ‹WMemWidth› <;>
-            simp only [emitStoreCast, Expr.callsOk] <;> first | exact trivial | exact hk _ _ _ _))
-    | exact trivial
-    | exact hk f locs _ _
-    | exact hk f _ _ _)
+  cases instr <;> dsimp only [lowerSimpleInstr] <;> (try wasm_trap) <;> try (
+    wasm_pop_all
+    (first
+      | (with_reducible apply emitMemSize_callsOk; exact fun _ => hk f locs _ _)
+      | (with_reducible apply emitMemGrow_callsOk
+         exact fun f' r => hk f' locs (.i32 r none :: _) _)
+      | (with_reducible apply emitMemFill_callsOk; exact fun f' => hk f' locs _ _)
+      | (with_reducible apply emitMemCopy_callsOk; exact fun f' => hk f' locs _ _)
+      | (with_reducible apply emitMemAccess_callsOk; intro _ cb; first
+          | (cases ‹WValTy› <;> cases ‹WMemWidth› <;> cases ‹Bool› <;>
+              dsimp only [emitLoadCast, Expr.callsOk] <;>
+              first | exact trivial | exact hk _ _ _ _)
+          | (cases ‹WValTy› <;> cases ‹WMemWidth› <;>
+              dsimp only [emitStoreCast, Expr.callsOk] <;>
+              first | exact trivial | exact hk _ _ _ _))
+      | exact trivial
+      | exact hk f locs _ _
+      | exact hk f _ _ _)
+    done)
   case aux_load resTy arg =>
     by_cases hpos : 0 < ctx.auxBytes
     · simp only [hpos, ↓reduceIte]; wasm_pop_all
@@ -116,29 +126,29 @@ private theorem lowerSimpleInstr_callsOk (ctx : WLowerCtx) (allowed : List SigEn
       exact emitAuxBounds_callsOk _ _ _ _ _ _ _ _ _ _ fun _ => hk f locs _ _
     · simp only [hpos, ↓reduceIte]; exact trivial
   case br_if depth =>
-    simp only [emitBrIfBranch]; wasm_pop_all; exact ⟨trivial, hk f locs _ _⟩
+    dsimp only [emitBrIfBranch]; wasm_pop_all; exact ⟨trivial, hk f locs _ _⟩
   case call fnIdx =>
     wasm_pop_all
     exact ⟨trivial, hcal _ _ _ hp (by with_reducible assumption) (by with_reducible assumption),
       hk _ locs _ _, trivial⟩
   case select =>
     wasm_pop_all
-    cases ‹SVal (fun _ => Unit)› <;> cases ‹SVal (fun _ => Unit)› <;> simp only [Expr.callsOk] <;>
+    cases ‹SVal (fun _ => Unit)› <;> cases ‹SVal (fun _ => Unit)› <;> dsimp only [Expr.callsOk] <;>
       first | exact trivial | exact hk f locs _ _
   case eqz w =>
     cases w <;> cases stk with | nil => exact trivial | cons x _ =>
     cases x <;> first | exact trivial | exact hk f locs _ _
   case unop w op =>
     wasm_pop_all
-    cases w <;> cases op <;> simp only [emitUnOp, emitPopcnt, emitPopcntCore, Expr.callsOk] <;>
+    cases w <;> cases op <;> dsimp only [emitUnOp, emitPopcnt, emitPopcntCore, Expr.callsOk] <;>
       first | exact trivial | exact hk f locs _ _
   case binop w op =>
     wasm_pop_all
-    cases op <;> cases w <;> simp only [emitBinOp, emitDivRemCore, Expr.callsOk] <;>
+    cases op <;> cases w <;> dsimp only [emitBinOp, emitDivRemCore, Expr.callsOk] <;>
       repeat first | exact trivial | apply And.intro | exact hk f locs _ _
   case relop w op =>
     wasm_pop_all
-    cases w <;> simp only [Expr.callsOk] <;> exact hk f locs _ _
+    cases w <;> dsimp only [Expr.callsOk] <;> exact hk f locs _ _
 
 private theorem lowerGroupJoin_callsOk (ctx : WLowerCtx) (allowed : List SigEntry)
     (exits : List Sym) (ft : WFuncTy) (modMask : List Bool)
@@ -167,13 +177,13 @@ private theorem orCmpFlag_callsOk (allowed : List SigEntry) (exits : List Sym)
   cases instr with
   | eqz w =>
     cases w <;> cases stk with | nil => exact htrap | cons x r =>
-    cases x <;> simp only [orCmpFlag, Expr.callsOk] <;>
+    cases x <;> dsimp only [orCmpFlag, Expr.callsOk] <;>
       first | exact htrap | exact hk _ _
   | relop w op =>
-    simp only [orCmpFlag]
+    dsimp only [orCmpFlag]
     cases popExpectS w stk with | none => exact htrap | some p1 =>
     dsimp only; cases popExpectS w p1.2 with | none => exact htrap | some p2 =>
-    cases w <;> simp only [Expr.callsOk] <;> exact hk _ _
+    cases w <;> dsimp only [Expr.callsOk] <;> exact hk _ _
   | _ => exact hfb
 
 private theorem emitBrIfBranch_callsOk (ctx : WLowerCtx) (allowed : List SigEntry)
@@ -189,7 +199,7 @@ private theorem emitBrIfBranch_callsOk (ctx : WLowerCtx) (allowed : List SigEntr
     {k : WCont (fun _ => Unit) (fun _ => Unit) ctx.locTys ctx.retTys}
     (hk : (k f locs stk1 checked).callsOk allowed exits) :
     (emitBrIfBranch ctx f locs stk1 labs checked depth mc k).callsOk allowed exits := by
-  simp only [emitBrIfBranch]; wasm_pop_all
+  dsimp only [emitBrIfBranch]; wasm_pop_all
   exact hmc _ fun _ => ⟨trivial, hk⟩
 
 private theorem lowerResolvedIf_callsOk (ctx : WLowerCtx) (allowed : List SigEntry)
@@ -212,7 +222,7 @@ private theorem lowerResolvedIf_callsOk (ctx : WLowerCtx) (allowed : List SigEnt
     (hafter : ∀ f' l' s' c', (after f' l' s' c').callsOk allowed exits) :
     (lowerResolvedIf ctx f locs stk1 checked ft thenBody elseBody mc bt be after).callsOk allowed
       exits := by
-  simp only [lowerResolvedIf]; wasm_pop_all
+  dsimp only [lowerResolvedIf]; wasm_pop_all
   refine lowerGroupJoin_callsOk ctx allowed exits ft _ locs _ checked _ _ (fun _ fall hfall =>
     hmc _ fun _ => ⟨hbt _ _ fall hfall, hbe _ _ fall hfall⟩) hafter
 
@@ -233,9 +243,10 @@ private theorem lowerSeq_callsOk_aux (ctx : WLowerCtx) (allowed : List SigEntry)
   intro sz; induction sz using Nat.strongRecOn with | _ sz ih =>
   intro vc mb ml0 ab f locs stk labs checked instrs hsz hp k hk
   cases instrs with
-  | nil => simp only [lowerSeq]; exact hk f locs stk checked
+  | nil => rw [lowerSeq.eq_def]; dsimp only; exact hk f locs stk checked
   | cons i rest =>
-    simp only [wasmSeqCallsPred, Bool.and_eq_true] at hp
+    dsimp only [wasmSeqCallsPred] at hp
+    rw [Bool.and_eq_true] at hp
     rcases hp with ⟨hi, hrest⟩
     have hlt {b : List WInstr} (h : sizeOf b < sizeOf (i :: rest)) : sizeOf b < sz :=
       Nat.lt_of_lt_of_le h hsz
@@ -248,7 +259,8 @@ private theorem lowerSeq_callsOk_aux (ctx : WLowerCtx) (allowed : List SigEntry)
         lowerSimpleInstr_callsOk ctx allowed exits p hcal vc mb ml0 ab f0 locs stk labs checked
           rest i hi _ hafter
       wasm_seq_fused! hfb, rest, rest', (
-        simp only [wasmSeqCallsPred, Bool.and_eq_true] at hrest
+        dsimp only [wasmSeqCallsPred] at hrest
+        rw [Bool.and_eq_true] at hrest
         rcases hrest with ⟨hnext, hrest'⟩
         let hafter' := fun (f' : Arg (fun _ => Unit) T.i64) l' s' c' =>
           ih _ (hlt (by simp +arith)) vc mb ml0 ab f' l' s' labs c' rest' (Nat.le_refl _) hrest'
@@ -260,9 +272,10 @@ private theorem lowerSeq_callsOk_aux (ctx : WLowerCtx) (allowed : List SigEntry)
             (fun _ hk' => hk' b) (hafter' f locs s1 checked)
         | (wasm_pop_all
            cases ‹SVal (fun _ => Unit)› <;> cases ‹SVal (fun _ => Unit)› <;>
-             simp only [Expr.callsOk] <;> first | exact trivial | exact hafter' f locs _ checked)
+             dsimp only [Expr.callsOk] <;> first | exact trivial | exact hafter' f locs _ checked)
         | (wasm_pop_all
-           simp only [wasmInstrCallsPred, Bool.and_eq_true] at hnext
+           dsimp only [wasmInstrCallsPred] at hnext
+           rw [Bool.and_eq_true] at hnext
            refine lowerResolvedIf_callsOk ctx allowed exits f locs s1 checked ‹_› _ _
              (fun _ hk' => hk' b) ?_ ?_ hafter'
            · exact fun _ _ fall hfall =>
@@ -272,31 +285,32 @@ private theorem lowerSeq_callsOk_aux (ctx : WLowerCtx) (allowed : List SigEntry)
                ih _ (hlt (by simp +arith)) vc mb ml0 ab f locs _ _ checked _ (Nat.le_refl _)
                  hnext.2 fall hfall))
     cases i with
-    | unreachable => simp only [lowerSeq]; exact trivial
-    | br depth => simp only [lowerSeq]; wasm_pop_all; exact trivial
+    | unreachable => rw [lowerSeq.eq_def]; dsimp only; exact trivial
+    | br depth => rw [lowerSeq.eq_def]; dsimp only; wasm_pop_all; exact trivial
     | br_table targets defTarget =>
-      simp only [lowerSeq]; wasm_pop_all
+      rw [lowerSeq.eq_def]; dsimp only; wasm_pop_all
       exact emitBrTable_callsOk allowed exits ctx.locTys ctx.retTys labs locs f _ _ _ 0 targets
-    | return_ => simp only [lowerSeq]; wasm_pop_all; exact trivial
+    | return_ => rw [lowerSeq.eq_def]; dsimp only; wasm_pop_all; exact trivial
     | block bt body =>
-      simp only [lowerSeq]; wasm_pop_all
+      rw [lowerSeq.eq_def]; dsimp only; wasm_pop_all
       exact lowerGroupJoin_callsOk ctx allowed exits ‹_› (writtenLocals ctx.locTys.length body)
         locs _ checked _ _
         (fun _ fall hfall => ih _ (hlt (by simp +arith)) vc mb ml0 ab f locs _ _ checked body
           (Nat.le_refl _) hi fall hfall)
         hafter
     | loop bt body =>
-      simp only [lowerSeq]; wasm_pop_all
+      rw [lowerSeq.eq_def]; dsimp only; wasm_pop_all
       refine lowerGroupJoin_callsOk ctx allowed exits ‹_› (writtenLocals ctx.locTys.length body)
         locs _ checked _ _ (fun _ fall hfall => ?_) hafter
       exact ⟨⟨⟨trivial, ih _ (hlt (by simp +arith)) vc mb ml0 ab _ _ _ _ _ body (Nat.le_refl _)
         hi fall hfall⟩, trivial⟩, trivial⟩
     | if_ bt thenBody elseBody =>
-      simp only [wasmInstrCallsPred, Bool.and_eq_true] at hi
-      simp only [lowerSeq]; wasm_pop_all
+      dsimp only [wasmInstrCallsPred] at hi
+      rw [Bool.and_eq_true] at hi
+      rw [lowerSeq.eq_def]; dsimp only; wasm_pop_all
       refine lowerResolvedIf_callsOk ctx allowed exits f locs _ checked ‹_› thenBody elseBody
         ?_ ?_ ?_ hafter
-      · exact fun _ hk' => by simp only [Expr.callsOk]; exact hk' _
+      · exact fun _ hk' => by dsimp only [Expr.callsOk]; exact hk' _
       · exact fun _ _ fall hfall =>
           ih _ (hlt (by simp +arith)) vc mb ml0 ab f locs _ _ checked thenBody (Nat.le_refl _)
             hi.1 fall hfall
@@ -315,7 +329,7 @@ private theorem lowerFuncBodyCore_callsOk (ctx : WLowerCtx) (allowed : List SigE
     (hp : wasmSeqCallsPred p body = true) :
     (lowerFuncBodyCore (L := fun _ => Unit) ctx vc mb ml0 ab f locs body).callsOk allowed
       exits := by
-  simp only [Expr.callsOk, Blocks.callsOk]; refine ⟨⟨trivial, trivial⟩, ?_⟩
+  dsimp only [Expr.callsOk, Blocks.callsOk]; refine ⟨⟨trivial, trivial⟩, ?_⟩
   refine lowerSeq_callsOk_aux ctx allowed exits p hcal (sizeOf body) vc mb ml0 ab f locs [] _
     CheckedBnd.empty body (Nat.le_refl _) hp _ fun _ _ s' _ => by
       cases popArgsAux ctx.retTys s' with | none => exact trivial | some _ => exact trivial
@@ -328,7 +342,7 @@ theorem lowerFn_callsOk_pred (m : WModule) (f : WFunc) (p : Nat → Bool)
       m.funcs[fnIdx]? = some callee → m.types[callee.typeIdx]? = some ft →
       (callee.name, wasmAbiParams ft, wasmAbiResults ft) ∈ allowed) :
     (lowerFn m f).callsOk allowed exits := by
-  simp only [Fn.callsOk, lowerFn, lowerFuncBody]
+  dsimp only [Fn.callsOk, lowerFn, lowerFuncBody]
   let ft := (m.types[f.typeIdx]?).getD {}
   let ctx : WLowerCtx :=
     { types := m.types, funcs := m.funcs, hasMem := m.memory.isSome,
@@ -348,7 +362,7 @@ theorem lowerFn_callsOk (m : WModule) (f : WFunc) :
   intro _ callee cft _ hc hft
   have hsig : (lowerFn m callee).sig ∈ (lowerModule m).fns.map Fn.sig :=
     List.mem_map.mpr ⟨_, List.mem_map.mpr ⟨_, List.mem_of_getElem? hc, rfl⟩, rfl⟩
-  have hceq : (m.types[callee.typeIdx]?).getD {} = cft := by simp [hft]
-  simp only [Fn.sig, lowerFn] at hsig; rw [hceq] at hsig; exact List.mem_append_left _ hsig
+  have hceq : (m.types[callee.typeIdx]?).getD {} = cft := by rw [hft]; rfl
+  dsimp only [Fn.sig, lowerFn] at hsig; rw [hceq] at hsig; exact List.mem_append_left _ hsig
 
 end LeanQbe.T.Wasm

@@ -53,7 +53,7 @@ public theorem ev_set_oom {F : ElimExtraFrame} (hF : ElimFrameOk F) {F0 : CNF Na
     (hm' : (Eq ((h.set_oom 1#64).At hp) ⋆ (ArrSet h elimVarArrs vs ⋆ (F hp h ⋆ R))) m') :
     ElimVarInv F F0 F_cur hp h0 vs0 R (h.set_oom 1#64) vs m' :=
   elimVar_set_scalar hF hs rfl rfl rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
-    (Nat.le_refl _) rfl rfl hs.cap.extend_len_le hs.cap.tmp_len_le rfl rfl hm'
+    (Nat.le_refl _) rfl rfl hs.cap.extend_len_le hs.cap.tmp_len_le rfl rfl rfl hm'
 
 public theorem ev_set_bve_cnt {F : ElimExtraFrame} (hF : ElimFrameOk F) {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -62,7 +62,7 @@ public theorem ev_set_bve_cnt {F : ElimExtraFrame} (hF : ElimFrameOk F) {F0 : CN
     (hm' : (Eq ((h.set_bve_cnt v).At hp) ⋆ (ArrSet h elimVarArrs vs ⋆ (F hp h ⋆ R))) m') :
     ElimVarInv F F0 F_cur hp h0 vs0 R (h.set_bve_cnt v) vs m' :=
   elimVar_set_scalar hF hs rfl rfl rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
-    (Nat.le_refl _) rfl rfl hs.cap.extend_len_le hs.cap.tmp_len_le rfl rfl hm'
+    (Nat.le_refl _) rfl rfl hs.cap.extend_len_le hs.cap.tmp_len_le rfl rfl rfl hm'
 
 private theorem ev_set_num_binary {F : ElimExtraFrame} (hF : ElimFrameOk F) {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -71,7 +71,7 @@ private theorem ev_set_num_binary {F : ElimExtraFrame} (hF : ElimFrameOk F) {F0 
     (hm' : (Eq ((h.set_num_binary v).At hp) ⋆ (ArrSet h elimVarArrs vs ⋆ (F hp h ⋆ R))) m') :
     ElimVarInv F F0 F_cur hp h0 vs0 R (h.set_num_binary v) vs m' :=
   elimVar_set_scalar hF hs rfl rfl rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
-    (Nat.le_refl _) rfl rfl hs.cap.extend_len_le hs.cap.tmp_len_le rfl rfl hm'
+    (Nat.le_refl _) rfl rfl hs.cap.extend_len_le hs.cap.tmp_len_le rfl rfl rfl hm'
 
 public theorem ev_set_res_sz {F : ElimExtraFrame} (hF : ElimFrameOk F) {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -80,7 +80,7 @@ public theorem ev_set_res_sz {F : ElimExtraFrame} (hF : ElimFrameOk F) {F0 : CNF
     (hm' : (Eq ((h.set_res_sz v).At hp) ⋆ (ArrSet h elimVarArrs vs ⋆ (F hp h ⋆ R))) m') :
     ElimVarInv F F0 F_cur hp h0 vs0 R (h.set_res_sz v) vs m' :=
   elimVar_set_scalar hF hs rfl rfl rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
-    (Nat.le_refl _) rfl rfl hs.cap.extend_len_le hs.cap.tmp_len_le rfl rfl hm'
+    (Nat.le_refl _) rfl rfl hs.cap.extend_len_le hs.cap.tmp_len_le rfl rfl rfl hm'
 
 public theorem ev_set_res_sz_inc {F : ElimExtraFrame} (hF : ElimFrameOk F) {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -90,7 +90,7 @@ public theorem ev_set_res_sz_inc {F : ElimExtraFrame} (hF : ElimFrameOk F) {F0 :
       (ArrSet h elimVarArrs vs ⋆ (F hp h ⋆ R))) m') :
     ElimVarInv F F0 F_cur hp h0 vs0 R ((h.set_res_sz v).set_inconsistent 1#64) vs m' :=
   elimVar_set_scalar hF hs rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => huns)
-    (Nat.le_refl _) rfl rfl hs.cap.extend_len_le hs.cap.tmp_len_le rfl rfl hm'
+    (Nat.le_refl _) rfl rfl hs.cap.extend_len_le hs.cap.tmp_len_le rfl rfl rfl hm'
 
 public theorem wp_ternary_u32 {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     (b : Bool) (t f : BitVec 32) (k : Tup Val [i32] → Expr Val Cont [i64])
@@ -181,14 +181,16 @@ public theorem elimVar_call_dec_clause {Γ : Env} {F : ElimExtraFrame} (hF : Eli
       hD.cur_level = h.cur_level ∧ hD.dense_mode = h.dense_mode ∧
       hD.inconsistent = h.inconsistent ∧ hD.fuel = h.fuel ∧ hD.min_clr_len = h.min_clr_len ∧
       hD.delayed_len = h.delayed_len ∧ hD.extend_len = h.extend_len ∧ hD.tmp_len = h.tmp_len ∧
-      hD.d.cur = h.d.cur ∧ hD.d.val = h.d.val) := by
+      hD.d.cur = h.d.cur ∧ hD.d.val = h.d.val ∧
+      hD.first_reducible = h.first_reducible) := by
     dsimp only [hD, decClauseCountHdr]
     split <;> first
-      | exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      | exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
       | (split <;> split <;>
-          exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
+          exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+            rfl⟩)
   rcases hcases with
-    ⟨hcfg, hcv, hal, hwl, hte, hpr, hcl, hdm, hinc, hfu, hmcl, hdel, hel, htl, hdc, hdv⟩
+    ⟨hcfg, hcv, hal, hwl, hte, hpr, hcl, hdm, hinc, hfu, hmcl, hdel, hel, htl, hdc, hdv, hfr⟩
   have hsc : hD.scratch_cap = h.scratch_cap := congrArg FullHdrCfg.scratch_cap hcfg
   have hec : hD.extend_cap = h.extend_cap := congrArg FullHdrCfg.extend_cap hcfg
   have hmv : hD.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hcfg
@@ -196,7 +198,7 @@ public theorem elimVar_call_dec_clause {Γ : Env} {F : ElimExtraFrame} (hF : Eli
     (elimVar_set_scalar hF hs hcfg hcv hal hwl hte hpr hcl hdm
       (fun hi => hs.wit.inconsistent_sound (hinc ▸ hi)) (by rw [hfu]; exact Nat.le_refl _)
       hmcl hdel (by rw [hel, hec]; exact hs.cap.extend_len_le)
-      (by rw [htl, hmv]; exact hs.cap.tmp_len_le) hdc hdv
+      (by rw [htl, hmv]; exact hs.cap.tmp_len_le) hdc hdv hfr
       (by rw [← hF hp h hD hcfg] at hm'; framecalc))
     hcv hal hsc hel hec hcfg.symm
 

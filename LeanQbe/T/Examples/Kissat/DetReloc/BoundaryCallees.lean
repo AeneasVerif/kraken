@@ -797,13 +797,13 @@ private theorem cal_extend {ρ₁ ρ₂ : Placement}
   let h' := relocateFullHdr h (ρ₁.delta ρ 0) (ρ₁.delta ρ 2)
   have hlen_vals : i8.bytes * vals.length = ArrayFieldTag.values.elemTy.bytes *
       expectedArrLen h .values := by
-    simp [expectedArrLen, ArrayFieldTag.elemTy, hok.vals_len]
+    dsimp only [expectedArrLen, ArrayFieldTag.elemTy]; rw [hok.vals_len]
   have hlen_fl : i32.bytes * fl.length = ArrayFieldTag.flags.elemTy.bytes *
       expectedArrLen h .flags := by
-    simp [expectedArrLen, ArrayFieldTag.elemTy, hok.fl_len]
+    dsimp only [expectedArrLen, ArrayFieldTag.elemTy]; rw [hok.fl_len]
   have hlen_ext : i32.bytes * ext.length = ArrayFieldTag.extend_stk.elemTy.bytes *
       expectedArrLen h .extend_stk := by
-    simp [expectedArrLen, ArrayFieldTag.elemTy, hok.ext_len]
+    dsimp only [expectedArrLen, ArrayFieldTag.elemTy]; rw [hok.ext_len]
   obtain ⟨r2, s1, hr2, hm2_1, hrel1⟩ :=
     strip_arr_tag hvp hrel0 .values (hAll .values) rfl vals hlen_vals hr1
   obtain ⟨r3, s2, hr3, hm2_2, hrel2⟩ :=

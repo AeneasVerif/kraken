@@ -176,7 +176,10 @@ public theorem isTotalPureOp_eq : ∀ {as rs : List Ty} (c : OpCode as rs),
   | _, _, .fadd _ | _, _, .fsub _ | _, _, .fmul _ | _, _, .fdiv _ | _, _, .ffma _
   | _, _, .fsqrt _ | _, _, .fneg _ | _, _, .fabs _ | _, _, .fcmp _ _ _ _
   | _, _, .fptoui _ _ | _, _, .fptosi _ _ | _, _, .uitofp _ _ | _, _, .sitofp _ _
-  | _, _, .fcvt _ _ | _, _, .prefetch _ | _, _, .urem0 _ | _, _, .srem0 _ => rfl
+  | _, _, .fcvt _ _ | _, _, .prefetch _ | _, _, .urem0 _ | _, _, .srem0 _
+  | _, _, .pcmpMask _ _ | _, _, .vmovemask _ | _, _, .splat _ _ | _, _, .insertLane _ _ _
+  | _, _, .extractLane _ _ _ | _, _, .perm128 _ _ | _, _, .permd _ _
+  | _, _, .declassify _ => rfl
 
 public theorem opCode_wp_totalPure2_det {as rs : List Ty} (code : OpCode as rs)
     (htot : ZeroPeelUnroll2.isTotalPureOp code = true) (xs : Tup Val as) (P : Tup Val rs → Prop)
@@ -560,15 +563,15 @@ public theorem evalSym2Op1_correct {vsOuter : List ((t : Ty) × Val t)} {m0 : Me
       dsimp only [OpCode.wp, vals] at hw; cases hw; exact argToSym2_correct hm a ha)
     (fun a h32 hsa ht vA hd hw => by
       cases ht; subst h32; obtain ⟨aV, ha, rfl⟩ := denoteArgs_1 hd
-      dsimp only [OpCode.wp, vals] at hw; obtain ⟨_, hEq⟩ := hw; cases hEq
+      dsimp only [OpCode.wp, vals] at hw; cases hw
       have hr := argToSym2_correct hm a ha; rw [hsa] at hr; exact ⟨rfl, by rw [sigma_val_eq hr]⟩)
     (fun a b ht vA hd hw => by
       cases ht; obtain ⟨aV, bV, ha, hb, rfl⟩ := denoteArgs_2 hd
-      dsimp only [OpCode.wp, vals, Ty.hasFloat, lift2] at hw; cases hw
+      dsimp only [OpCode.wp, vals, lift2] at hw; cases hw
       exact ⟨aV.val, bV.val, argToSym2_correct hm a ha, argToSym2_correct hm b hb, rfl⟩)
     (fun a b bd dp of? hOr ht vA hd hw => by
       cases ht; obtain ⟨aV, bV, ha, hb, rfl⟩ := denoteArgs_2 hd
-      dsimp only [OpCode.wp, vals, Ty.hasFloat, lift2] at hw; cases hw
+      dsimp only [OpCode.wp, vals, lift2] at hw; cases hw
       have hra := argToSym2_correct hm a ha; have hrb := argToSym2_correct hm b hb
       rcases hOr with ⟨h1, h2⟩ | ⟨h1, h2⟩
       · rw [h1] at hra; rw [h2] at hrb; obtain ⟨bA, oVal, v, hdb, hdo, hld, hv⟩ := hrb
@@ -837,7 +840,7 @@ public theorem checkTrueArm2_inline_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
             (pushTup (vals (ts := [tAcc, tw]) (v0, v1, ())) vsOuter) _) m
           rw [hShL, hPairEq]; exact hN
     else rw [dite_eq_right hTs] at hc; cases hc
-  | .jump (_ + 1) _, _, _, _, _, hc, _ | .call _ _ _ _, _, _, _, _, hc, _
+  | .jump (_ + 1) _, _, _, _, _, hc, _ | .call _ _ _ _ _, _, _, _, _, hc, _
   | .jnz _ _ _, _, _, _, _, hc, _ | .ret _, _, _, _, _, hc, _
   | .exit _ _, _, _, _, _, hc, _ | .hlt, _, _, _, _, hc, _
   | .group _ _, _, _, _, _, hc, _ => by cases hc
@@ -909,7 +912,7 @@ public theorem stripJnzTrue_of_matchCounted2 {Γ : Env} {rs : List Ty} {Q : Post
       · cases hFb; rw [hsc] at hRel; rcases hRel with ⟨_, bndA', hBnd', hCEq⟩
         rw [hBnd] at hBnd'; cases hBnd'; exact hwp.1 (by rw [sigma_val_eq hCEq]; exact hCmp)
   | .load _ _ _, _, _, _, _, hm, _ | .store _ _ _, _, _, _, _, hm, _
-  | .call _ _ _ _, _, _, _, _, hm, _ | .jump _ _, _, _, _, _, hm, _
+  | .call _ _ _ _ _, _, _, _, _, hm, _ | .jump _ _, _, _, _, _, hm, _
   | .ret _, _, _, _, _, hm, _ | .exit _ _, _, _, _, _, hm, _
   | .hlt, _, _, _, _, hm, _ | .group _ _, _, _, _, _, hm, _ => by cases hm
 
@@ -957,7 +960,7 @@ public theorem stripJnzFalse_of_matchCounted2 {Γ : Env} {rs : List Ty} {Q : Pos
         rw [hBnd] at hBnd'; cases hBnd'
         exact hwp.2 (Bool.eq_false_iff.mpr (by rw [sigma_val_eq hCEq]; exact hCmp))
   | .load _ _ _, _, _, _, _, hm, _ | .store _ _ _, _, _, _, _, hm, _
-  | .call _ _ _ _, _, _, _, _, hm, _ | .jump _ _, _, _, _, _, hm, _
+  | .call _ _ _ _ _, _, _, _, _, hm, _ | .jump _ _, _, _, _, _, hm, _
   | .ret _, _, _, _, _, hm, _ | .exit _ _, _, _, _, _, hm, _
   | .hlt, _, _, _, _, hm, _ | .group _ _, _, _, _, _, hm, _ => by cases hm
 
@@ -986,7 +989,7 @@ private theorem checkTrueArm2_shiftLabels {rs : List Ty} (is32 ivIsSecond : Bool
     rw [shiftLabelsTFlat.eq_def]; dsimp only
     rw [checkTrueArm2_store] at h ⊢; exact checkTrueArm2_shiftLabels is32 ivIsSecond tAcc k _ h
   | .jump 0 _, _, h => by rw [shiftLabelsTFlat.eq_def]; exact h
-  | .jump (_ + 1) _, _, h | .call _ _ _ _, _, h | .jnz _ _ _, _, h | .ret _, _, h
+  | .jump (_ + 1) _, _, h | .call _ _ _ _ _, _, h | .jnz _ _ _, _, h | .ret _, _, h
   | .exit _ _, _, h | .hlt, _, h | .group _ _, _, h => by cases h
 
 public theorem mkDoWhileTail2_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}

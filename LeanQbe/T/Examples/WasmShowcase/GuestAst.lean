@@ -22,19 +22,20 @@ def lz4CoreFn0 : WFunc :=
       .store .i32 .w32 { offset := 0, align := 2 }
     ] }
 
-def lz4CoreFn1 : WFunc :=
-  { name := "lz4_compress_block"
-    typeIdx := 1
-    locals := [.i32, .i32, .i32, .i32, .i32, .i32, .i32, .i32, .i32, .i32,
-      .i32, .i32, .i32, .i32, .i32, .i32, .i64, .i64, .i32]
-    body := [
-      .block (.empty) [
-        .i32_const (0x3f8#32), .load .i32 .w32 false { offset := 0, align := 2 }, .br_if 0,
-        .call 0
-      ],
-      .i32_const (0x3fc#32), .load .i32 .w32 false { offset := 0, align := 2 },
-      .i32_const (0x4000#32), .binop .i32 .sub, .local_tee 4, .local_set 22,
-      .i32_const (0x3fc#32), .local_get 22, .store .i32 .w32 { offset := 0, align := 2 },
+/-- One-shot `__init_data` guard prepended to non-isolated entry points. -/
+def lz4InitGuard : WInstr :=
+  .block (.empty) [
+    .i32_const (0x3f8#32), .load .i32 .w32 false { offset := 0, align := 2 }, .br_if 0,
+    .call 0
+  ]
+
+/-- Stack-pointer reset sequence (`0x3fc := 0x9000`) for non-isolated entry points. -/
+def lz4SpReset : List WInstr :=
+  [.i32_const (0x3fc#32), .i32_const (0x9000#32),
+   .store .i32 .w32 { offset := 0, align := 2 }]
+
+/-- Shared inner body of `lz4_compress_block` across standard and isolated-aux builds. -/
+def lz4CompressCore : WInstr :=
       .block (.empty) [
         .block (.empty) [
           .local_get 1, .br_if 0, .i32_const (0#32), .local_set 5, .br 1
@@ -340,22 +341,31 @@ def lz4CoreFn1 : WFunc :=
         ],
         .local_get 6, .local_get 15, .binop .i32 .add, .local_get 2, .binop .i32 .sub,
         .local_set 5
-      ],
-      .local_get 4, .i32_const (0x4000#32), .binop .i32 .add, .local_set 22,
-      .i32_const (0x3fc#32), .local_get 22, .store .i32 .w32 { offset := 0, align := 2 },
-      .local_get 5
-    ] }
+      ]
 
-def lz4CoreFn2 : WFunc :=
-  { name := "lz4_decompress_block"
-    typeIdx := 1
+/-- Parameterized `lz4_compress_block` builder (`iso := true` uses isolated aux memory). -/
+def mkLz4CompressFn (iso : Bool) : WFunc :=
+  let spLoad : List WInstr :=
+    if iso then [.i32_const (0#32), .aux_load .i32 {}]
+    else [.i32_const (0x3fc#32), .load .i32 .w32 false { offset := 0, align := 2 }]
+  let spStore : List WInstr :=
+    if iso then [.i32_const (0#32), .local_get 22, .aux_store .i32 {}]
+    else [.i32_const (0x3fc#32), .local_get 22, .store .i32 .w32 { offset := 0, align := 2 }]
+  let guard : List WInstr := if iso then [] else [lz4InitGuard]
+  { name := "lz4_compress_block"
+    typeIdx := if iso then 0 else 1
     locals := [.i32, .i32, .i32, .i32, .i32, .i32, .i32, .i32, .i32, .i32,
-      .i32]
-    body := [
-      .block (.empty) [
-        .i32_const (0x3f8#32), .load .i32 .w32 false { offset := 0, align := 2 }, .br_if 0,
-        .call 0
-      ],
+      .i32, .i32, .i32, .i32, .i32, .i32, .i64, .i64, .i32]
+    body := guard ++ spLoad ++
+      [.i32_const (0x4000#32), .binop .i32 .sub, .local_tee 4, .local_set 22] ++
+      spStore ++ [lz4CompressCore] ++
+      [.local_get 4, .i32_const (0x4000#32), .binop .i32 .add, .local_set 22] ++
+      spStore ++ [.local_get 5] }
+
+def lz4CoreFn1 : WFunc := mkLz4CompressFn false
+
+/-- Shared inner body of `lz4_decompress_block` across standard and isolated-aux builds. -/
+def lz4DecompressCore : List WInstr := [
       .block (.empty) [
         .local_get 1, .br_if 0, .i32_const (0#32), .return_
       ],
@@ -604,20 +614,21 @@ def lz4CoreFn2 : WFunc :=
         .local_get 7, .local_get 2, .binop .i32 .sub, .local_set 4
       ],
       .local_get 4
-    ] }
+    ]
 
-def lz4CoreFn3 : WFunc :=
-  { name := "lz4_decompress_hostile"
-    typeIdx := 1
+/-- Parameterized `lz4_decompress_block` builder (`iso := true` drops guard). -/
+def mkLz4DecompressFn (iso : Bool) : WFunc :=
+  { name := "lz4_decompress_block"
+    typeIdx := if iso then 0 else 1
     locals := [.i32, .i32, .i32, .i32, .i32, .i32, .i32, .i32, .i32, .i32,
       .i32]
-    body := [
-      .block (.empty) [
-        .i32_const (0x3f8#32), .load .i32 .w32 false { offset := 0, align := 2 }, .br_if 0,
-        .call 0
-      ],
-      .i32_const (0x3fc#32), .i32_const (0x9000#32),
-      .store .i32 .w32 { offset := 0, align := 2 }, .local_get 2, .local_set 4,
+    body := (if iso then [] else [lz4InitGuard]) ++ lz4DecompressCore }
+
+def lz4CoreFn2 : WFunc := mkLz4DecompressFn false
+
+/-- Shared inner body of `lz4_decompress_hostile` across standard and isolated-aux builds. -/
+def lz4DecompressHostileCore : List WInstr := [
+      .local_get 2, .local_set 4,
       .block (.empty) [
         .local_get 1, .eqz .i32, .br_if 0, .local_get 0, .local_get 1, .binop .i32 .add,
         .local_set 5, .local_get 2, .local_set 4,
@@ -723,17 +734,20 @@ def lz4CoreFn3 : WFunc :=
         ]
       ],
       .local_get 4, .local_get 2, .binop .i32 .sub
-    ] }
+    ]
 
-def lz4CoreFn4 : WFunc :=
-  { name := "lz4_crc32"
-    typeIdx := 2
-    locals := [.i32, .i32, .i32]
-    body := [
-      .block (.empty) [
-        .i32_const (0x3f8#32), .load .i32 .w32 false { offset := 0, align := 2 }, .br_if 0,
-        .call 0
-      ],
+/-- Parameterized `lz4_decompress_hostile` builder (`iso := true` omits SP reset & guard). -/
+def mkLz4DecompressHostileFn (iso : Bool) : WFunc :=
+  { name := "lz4_decompress_hostile"
+    typeIdx := if iso then 0 else 1
+    locals := [.i32, .i32, .i32, .i32, .i32, .i32, .i32, .i32, .i32, .i32,
+      .i32]
+    body := (if iso then [] else lz4InitGuard :: lz4SpReset) ++ lz4DecompressHostileCore }
+
+def lz4CoreFn3 : WFunc := mkLz4DecompressHostileFn false
+
+/-- Shared inner body of `lz4_crc32` across standard and isolated-aux builds. -/
+def lz4Crc32Core : List WInstr := [
       .block (.empty) [
         .local_get 1, .br_if 0, .i32_const (0#32), .return_
       ],
@@ -763,29 +777,39 @@ def lz4CoreFn4 : WFunc :=
         .binop .i32 .add, .local_tee 1, .br_if 0
       ],
       .local_get 2, .i32_const (0xffffffff#32), .binop .i32 .xor
-    ] }
+    ]
 
-def lz4CoreFn5 : WFunc :=
-  { name := "lz4_roundtrip_check"
-    typeIdx := 1
+/-- Parameterized `lz4_crc32` builder (`iso := true` omits `__init_data` guard). -/
+def mkLz4Crc32Fn (iso : Bool) : WFunc :=
+  { name := "lz4_crc32"
+    typeIdx := if iso then 1 else 2
     locals := [.i32, .i32, .i32]
-    body := [
-      .block (.empty) [
-        .i32_const (0x3f8#32), .load .i32 .w32 false { offset := 0, align := 2 }, .br_if 0,
-        .call 0
-      ],
-      .i32_const (0x3fc#32), .i32_const (0x9000#32),
-      .store .i32 .w32 { offset := 0, align := 2 }, .i32_const (0xffffffff#32), .local_set 4,
+    body := (if iso then [] else [lz4InitGuard]) ++ lz4Crc32Core }
+
+def lz4CoreFn4 : WFunc := mkLz4Crc32Fn false
+
+/-- Parameterized `lz4_roundtrip_check` builder (`iso` shifts callees, drops guard). -/
+def mkLz4RoundtripFn (iso : Bool) : WFunc :=
+  let cOff : Nat := if iso then 0 else 1
+  { name := "lz4_roundtrip_check"
+    typeIdx := if iso then 0 else 1
+    locals := [.i32, .i32, .i32]
+    body := (if iso then [] else lz4InitGuard :: lz4SpReset) ++ [
+      .i32_const (0xffffffff#32), .local_set 4,
       .block (.empty) [
         .local_get 0, .local_get 1, .local_get 2, .local_get 3, .i32_const (0x1#32),
-        .binop .i32 .shr_u, .local_tee 3, .call 1, .local_tee 5, .i32_const (0xffffffff#32),
-        .relop .i32 .eq, .br_if 0, .local_get 2, .local_get 5, .local_get 3, .local_get 2,
-        .binop .i32 .add, .local_tee 6, .local_get 3, .call 2, .local_get 1, .relop .i32 .ne,
-        .br_if 0, .local_get 5, .i32_const (0xffffffff#32), .local_get 0, .local_get 1, .call 4,
-        .local_get 6, .local_get 1, .call 4, .relop .i32 .eq, .select, .local_set 4
+        .binop .i32 .shr_u, .local_tee 3, .call cOff, .local_tee 5,
+        .i32_const (0xffffffff#32), .relop .i32 .eq, .br_if 0, .local_get 2,
+        .local_get 5, .local_get 3, .local_get 2, .binop .i32 .add, .local_tee 6,
+        .local_get 3, .call (cOff + 1), .local_get 1, .relop .i32 .ne, .br_if 0,
+        .local_get 5, .i32_const (0xffffffff#32), .local_get 0, .local_get 1,
+        .call (cOff + 3), .local_get 6, .local_get 1, .call (cOff + 3),
+        .relop .i32 .eq, .select, .local_set 4
       ],
       .local_get 4
     ] }
+
+def lz4CoreFn5 : WFunc := mkLz4RoundtripFn false
 
 def lz4CoreTypes : List WFuncTy :=
   [⟨[], []⟩,

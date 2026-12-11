@@ -18,11 +18,13 @@ Data-pure, acyclic `C0++` incremental Dual Simplex engine over `Std.BigNum`'s `Q
 - Canonical coprime slack-row sharing (`lra_assert_hyp`), immediate $O(1)$ opposite-bound cross
   conflict detection, and LIFO `bound_trail` `lra_push_level` / `lra_backtrack` ($O(\Delta)$ with
   zero tableau copying and deterministic RAII `SimplexScopeGuard`).
-- Bland's minimum-index anti-cycling rule for both leaving basic variables and entering non-basic
-  columns (exploiting sorted sparse row columns in $O(\text{nnz})$).
+- Minimum-index leaving basic variables; sparsest (fewest column entries) entering columns for the
+  first `n_rows` pivots of a check, then Bland's minimum-index anti-cycling rule (exploiting
+  sorted sparse row columns in $O(\text{nnz})$).
 - Exact infeasible basic-row `SimplexConflict` extraction (`lra_extract_row_conflict`) mapping bound
   multipliers back through `LiraTableau` provenance to the original input hypotheses, plus concrete
-  rational $\delta^* > 0$ model materialization (`lra_materialize_model`).
+  rational $\delta^* > 0$ model materialization (`lra_materialize_model`), run only when a final
+  model is requested rather than on every `lra_simplex_check`.
 -/
 
 set_option autoImplicit false
@@ -526,6 +528,21 @@ bool lra_materialize_model(LiraTableau *tab) {
   return lira_eq_elim_reconstruct_model(tab);
 }
 
+// Whether non-basic `nb` may move up (`up`) or down within its bounds: 1 yes, 0 no, -1 OOM.
+static inline i32 lra_nb_can_move(LiraTableau *tab, u32 nb, bool up) {
+  if (up) {
+    if (tab->has_ub[nb] == static_cast<u8>(0u)) { return 1; }
+    i64 c = qd_cmp(tab->pool, &tab->val[nb], &tab->ub[nb]);
+    if (c == -2) { return -1; }
+    return (c < 0) ? 1 : 0;
+  }
+  if (tab->has_lb[nb] == static_cast<u8>(0u)) { return 1; }
+  i64 c = qd_cmp(tab->pool, &tab->val[nb], &tab->lb[nb]);
+  if (c == -2) { return -1; }
+  return (c > 0) ? 1 : 0;
+}
+
+// Feasibility only: `lira_bb_solve` materializes `model_val[]` when it returns SAT.
 u64 lra_simplex_check(LiraTableau *tab, u32 max_pivots) {
   if (tab->oom_flag != 0u) { return LIRA_UNKNOWN; }
   if (tab->has_conflict != 0u) { return LIRA_UNSAT; }
@@ -557,45 +574,30 @@ u64 lra_simplex_check(LiraTableau *tab, u32 max_pivots) {
       }
     }
 
-    if (viol_b == LIRA_NONE) {
-      if (!lra_materialize_model(tab)) { return LIRA_UNKNOWN; }
-      return LIRA_SAT;
-    }
+    if (viol_b == LIRA_NONE) { return LIRA_SAT; }
 
     u32 r = tab->var_row[viol_b];
     u32 rlen = tab->row_len[r];
     const u32 *cols = reinterpret_cast<const u32 *>(tab->row_cols[r]);
     BigRat *rats = reinterpret_cast<BigRat *>(tab->row_coeffs[r]);
     u32 entering = LIRA_NONE;
+    // Sparsest eligible column (a pivot rewrites each of its rows) for the first `n_rows`
+    // pivots, then Bland's minimum index (rows are sorted) to guarantee termination.
+    bool bland = pivots >= tab->n_rows;
+    u32 best_len = 0u;
 
     for (u32 k = 0u; k < rlen; k = k + 1u) {
       u32 nb = cols[k];
       bool a_pos = br_is_pos(pool, &rats[k]);
-      bool a_neg = br_is_neg(pool, &rats[k]);
-      if (viol_dir < 0) {
-        if (a_pos) {
-          if (tab->has_ub[nb] == static_cast<u8>(0u)) { entering = nb; break; }
-          i64 c = qd_cmp(pool, &tab->val[nb], &tab->ub[nb]);
-          if (c == -2) { tab->oom_flag = 1u; return LIRA_UNKNOWN; }
-          if (c < 0) { entering = nb; break; }
-        } else if (a_neg) {
-          if (tab->has_lb[nb] == static_cast<u8>(0u)) { entering = nb; break; }
-          i64 c = qd_cmp(pool, &tab->val[nb], &tab->lb[nb]);
-          if (c == -2) { tab->oom_flag = 1u; return LIRA_UNKNOWN; }
-          if (c > 0) { entering = nb; break; }
-        }
-      } else {
-        if (a_neg) {
-          if (tab->has_ub[nb] == static_cast<u8>(0u)) { entering = nb; break; }
-          i64 c = qd_cmp(pool, &tab->val[nb], &tab->ub[nb]);
-          if (c == -2) { tab->oom_flag = 1u; return LIRA_UNKNOWN; }
-          if (c < 0) { entering = nb; break; }
-        } else if (a_pos) {
-          if (tab->has_lb[nb] == static_cast<u8>(0u)) { entering = nb; break; }
-          i64 c = qd_cmp(pool, &tab->val[nb], &tab->lb[nb]);
-          if (c == -2) { tab->oom_flag = 1u; return LIRA_UNKNOWN; }
-          if (c > 0) { entering = nb; break; }
-        }
+      if (!a_pos && !br_is_neg(pool, &rats[k])) { continue; }
+      i32 ok = lra_nb_can_move(tab, nb, (viol_dir < 0) == a_pos);
+      if (ok < 0) { tab->oom_flag = 1u; return LIRA_UNKNOWN; }
+      if (ok == 0) { continue; }
+      if (bland) { entering = nb; break; }
+      u32 len = tab->col_len[nb];
+      if (entering == LIRA_NONE || len < best_len) {
+        entering = nb;
+        best_len = len;
       }
     }
 

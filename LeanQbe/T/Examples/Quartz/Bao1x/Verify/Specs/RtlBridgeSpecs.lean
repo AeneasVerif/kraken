@@ -66,19 +66,17 @@ For EVERY geometry `g`, ANY `RamObsState` `obs`, and ANY input with `cmBist = 0#
 1. `out.rdData = bbOutQa`,
 2. `out.macroA = (rdClk &&& rdEn, !rdEn, rdAddr)`,
 3. `out.macroB = (rdClk &&& wrEn, !wrEn, SramModel.funcWenBSpec g wrMask, wrAddr, wrData)`. -/
-theorem qRam1w1rs_functional_transparent (g
-  : LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.SramWrappers.SramGeom) (modName : String)
-    (obs : (LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.SramWrappers.RamObsState g.dataW).interp)
+theorem qRam1w1rs_functional_transparent (g : SramGeom) (modName : String)
+    (obs : (RamObsState g.dataW).interp)
     (tickRdClkNeg wrClk rdClk : BitVec 1)
     (wrEn : BitVec 1) (wrMask : BitVec g.maskW) (wrAddr : BitVec g.addrW) (wrData : BitVec g.dataW)
     (rdEn : BitVec 1) (rdAddr : BitVec g.addrW)
     (sramTrm : BitVec 3)
-    (rbsA rbsB
-      : (LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.SramWrappers.RbsPort g.addrW g.dataW).interp)
+    (rbsA rbsB : (RbsPort g.addrW g.dataW).interp)
     (rbsRamTrm : BitVec 16) (bbOutQa : BitVec g.dataW) :
     let cmd : (Ram1w1rsCmd g.addrW g.dataW g.maskW).interp :=
       ((wrEn, wrMask, wrAddr, wrData, ()), (rdEn, rdAddr, ()), ())
-    let inp : (LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.SramWrappers.RamIn g).interp :=
+    let inp : (RamIn g).interp :=
       (tickRdClkNeg, wrClk, rdClk, cmd, sramTrm, rbsA, rbsB, rbsRamTrm, 0#1, 0#1, bbOutQa, ())
     let out := ((qRam1w1rs g modName).stepFn obs inp).2
     out.1 = bbOutQa ∧
@@ -104,16 +102,14 @@ theorem qRam1w1rs_functional_transparent (g
 /-- **ATPG Flop Erasure on SRAM Wrappers (`1,248` FF erased):**
 In functional mode (`cmBist = 0#1 ∧ cmAtpg = 0#1`), `RamObsState` (`undftQa`, `undftQb`) is
 completely unobservable on ALL outputs of `qRam1w1rs g` for every geometry `g`. -/
-theorem qRam1w1rs_obs_irrelevant (g
-  : LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.SramWrappers.SramGeom) (modName : String)
-    (obs1 obs2 : (LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.SramWrappers.RamObsState g.dataW).interp)
+theorem qRam1w1rs_obs_irrelevant (g : SramGeom) (modName : String)
+    (obs1 obs2 : (RamObsState g.dataW).interp)
     (tickRdClkNeg wrClk rdClk : BitVec 1)
     (cmd : (Ram1w1rsCmd g.addrW g.dataW g.maskW).interp)
     (sramTrm : BitVec 3)
-    (rbsA rbsB
-      : (LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.SramWrappers.RbsPort g.addrW g.dataW).interp)
+    (rbsA rbsB : (RbsPort g.addrW g.dataW).interp)
     (rbsRamTrm : BitVec 16) (bbOutQa : BitVec g.dataW) :
-    let inp : (LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.SramWrappers.RamIn g).interp :=
+    let inp : (RamIn g).interp :=
       (tickRdClkNeg, wrClk, rdClk, cmd, sramTrm, rbsA, rbsB, rbsRamTrm, 0#1, 0#1, bbOutQa, ())
     ((qRam1w1rs g modName).stepFn obs1 inp).2 =
     ((qRam1w1rs g modName).stepFn obs2 inp).2 :=
@@ -122,17 +118,14 @@ theorem qRam1w1rs_obs_irrelevant (g
 /-- **`qFdreCosim` async-reset clearing spec:**
 `fdreAsyncRst` evaluates to `{ q := 0#1 }`, and stepping `qFdreCosim` with `rst = 1#1`
 transitions ANY state `st` to `fdreAsyncRst`. -/
-theorem qFdreCosim_asyncRst_clears (st
-  : LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.SramWrappers.FdreState.qtype.interp)
+theorem qFdreCosim_asyncRst_clears (st : FdreState.qtype.interp)
     (ce d : BitVec 1) :
-    LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.SramWrappers.FdreState.ofQ ((fdreAsyncRst (var :=
-      QType.interp) (fn := QType.interpFn)).interp) =
+    FdreState.ofQ ((fdreAsyncRst (var := QType.interp) (fn := QType.interpFn)).interp) =
       { q := 0#1 } ∧
     (qFdreCosim.stepFn st (1#1, ce, d, ())).1 =
       (fdreAsyncRst (var := QType.interp) (fn := QType.interpFn)).interp := by
   dsimp only [QSeqModule.stepFn, qFdreCosim, mkSeq, fdreAsyncRst,
-    LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.SramWrappers.FdreState.ofQ,
-      LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.SramWrappers.FdreState.qtype,
+    FdreState.ofQ, FdreState.qtype,
     QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
     QType.default, QType.defaultStruct, QType.interp, QExpr.bfalse]
@@ -252,8 +245,8 @@ theorem dbusAxi_write_before_read_fence (st : DbusAxiStateRec)
   have hNe : (pend == 0#3) = false := beq_eq_false_iff_ne.mpr hPend
   dsimp only [dbusAxiFullOutEval, dbusAxiFullOut, mkCombE, dbusAxiFullOutBody, haltWhen,
     DbusAxiStateRec.toQ, DbusCmdStageRec.toQ, DbusCmdPayloadRec.toQ,
-    DbusAxiOutRec.ofQ, DbusAxiAddrOutRec.ofQ,
-    DbusAxiOut, DbusAxiOutRec.qtype, DbusAxiAddrOut, DbusAxiAddrOutRec.qtype,
+    DbusAxiOutRec.ofQ, Soc.AxiTypes.AxiSlaveAddrChan.ofQ,
+    DbusAxiOut, DbusAxiOutRec.qtype, Soc.AxiTypes.AxiSlaveAddrChan.qtype,
     QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
     QType.default, QType.defaultStruct, QType.interp, QExpr.bfalse, QExpr.btrue]
@@ -270,8 +263,8 @@ theorem dbusAxi_aw_ar_mutex (st : DbusAxiStateRec) :
   rcases st with ⟨⟨mv, mp⟩, ⟨sv, ⟨swr, saddr, sdat, smask, ssz, slast⟩⟩, pend, inB, fa, fd, rsp⟩
   dsimp only [dbusAxiFullOutEval, dbusAxiFullOut, mkCombE, dbusAxiFullOutBody, haltWhen,
     DbusAxiStateRec.toQ, DbusCmdStageRec.toQ, DbusCmdPayloadRec.toQ,
-    DbusAxiOutRec.ofQ, DbusAxiAddrOutRec.ofQ,
-    DbusAxiOut, DbusAxiOutRec.qtype, DbusAxiAddrOut, DbusAxiAddrOutRec.qtype,
+    DbusAxiOutRec.ofQ, Soc.AxiTypes.AxiSlaveAddrChan.ofQ,
+    DbusAxiOut, DbusAxiOutRec.qtype, Soc.AxiTypes.AxiSlaveAddrChan.qtype,
     QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
     QType.default, QType.defaultStruct, QType.interp, QExpr.bfalse, QExpr.btrue]

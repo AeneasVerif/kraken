@@ -207,9 +207,9 @@ public structure CmBase (s0 : ArCtxState) (g : Aig) (top0 : Nat)
     Expr Val Cont [.bool] :=
   match cmJnzF (cmStepB (cmLoad32 (cmStep64 (cmGrpHere (cmJnzF (cmStepB (cmLoad32
       (cmStep64 (cmAig1 cx art artLen))))))))) with
-  | @Expr.call _ _ _ _ _ [.bool] _ k2 =>
+  | @Expr.call _ _ _ _ _ [.bool] _ k2 _ =>
     match k2 (true, ()) with
-    | .jnz _ (@Expr.call _ _ _ _ _ [.bool] _ k3) _ =>
+    | .jnz _ (@Expr.call _ _ _ _ _ [.bool] _ k3 _) _ =>
       match k3 (true, ()) with
       | .jnz _ e _ => cmStep32 (cmStep32 (cmLoad32 (cmStep64 e)))
       | _ => .ret (Arg.imm false, ())
@@ -235,7 +235,7 @@ public structure CmBase (s0 : ArCtxState) (g : Aig) (top0 : Nat)
 @[expose, irreducible] public def cmMainExpr (cx aig aigLen art artLen : Val i64) :
     Expr Val Cont [.bool] :=
   match cmSp0Expr cx aig aigLen art artLen with
-  | @Expr.call _ _ _ _ _ [.bool] _ k =>
+  | @Expr.call _ _ _ _ _ [.bool] _ k _ =>
     match k (true, ()) with
     | .jnz _ e _ => e
     | _ => .ret (Arg.imm false, ())

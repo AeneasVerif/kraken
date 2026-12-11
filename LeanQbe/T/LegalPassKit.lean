@@ -62,6 +62,11 @@ theorem TFlat.supportsSource_let {target : LegalTarget} {rs ts : List Ty}
       target.supportsOpCode op.code = true ∧ k.supportsSource target = true := by
   simp [TFlat.supportsSource]
 
+theorem TFlat.supportsSource_roAddr {target : LegalTarget} {rs : List Ty}
+    {sym : Sym} {k : TFlat rs} :
+    (TFlat.roAddr sym k).supportsSource target = true ↔ k.supportsSource target = true := by
+  simp [TFlat.supportsSource]
+
 theorem TFlat.supportsSource_load {target : LegalTarget} {rs : List Ty}
     {t : Ty} {a : Arg K i64} {k : TFlat rs} :
     (TFlat.load t a k).supportsSource target = true ↔
@@ -75,11 +80,26 @@ theorem TFlat.supportsSource_store {target : LegalTarget} {rs : List Ty}
   simp [TFlat.supportsSource, Bool.and_assoc, and_assoc]
 
 theorem TFlat.supportsSource_call {target : LegalTarget} {rs : List Ty}
-    {f : Sym} {as bs : List Ty} {args : Tup (Arg K) as} {k : TFlat rs} :
-    (TFlat.call f bs args k).supportsSource target = true ↔
+    {f : Sym} {as bs : List Ty} {hint : InlineHint} {args : Tup (Arg K) as} {k : TFlat rs} :
+    (TFlat.call f bs (hint := hint) args k).supportsSource target = true ↔
       (as.all target.supportsTy = true ∧ bs.all target.supportsTy = true) ∧
         k.supportsSource target = true := by
   simp [TFlat.supportsSource, Bool.and_assoc, and_assoc]
+
+theorem TFlat.supportsSourceTables_callTable {target : LegalTarget} {rs : List Ty}
+    {tbl : CallTable} {as bs : List Ty} {idx : Arg K i32} {args : Tup (Arg K) as}
+    {k : TFlat rs} :
+    (TFlat.callTable tbl bs idx args k).supportsSourceTables target = true ↔
+      (32 ∈ target.bitWidths ∧ as.all target.supportsTy = true ∧ bs.all target.supportsTy = true) ∧
+        k.supportsSourceTables target = true := by
+  simp [TFlat.supportsSourceTables, Bool.and_assoc, and_assoc]
+
+theorem TFlat.supportsSource_stackalloc {target : LegalTarget} {rs : List Ty}
+    {size align : Nat} {ts : List Ty} {body k : TFlat rs} :
+    (TFlat.stackalloc size align ts body k).supportsSource target = true ↔
+      ts.all target.supportsTy = true ∧ body.supportsSource target = true ∧
+        k.supportsSource target = true := by
+  simp [TFlat.supportsSource, Bool.and_assoc]
 
 theorem TFlat.supportsSource_jnz {target : LegalTarget} {rs : List Ty}
     {c : Arg K .bool} {t e : TFlat rs} :
@@ -101,6 +121,12 @@ theorem toTFlat_supportsSource_let {target : LegalTarget} {rs ts : List Ty}
         (toTFlat (k (Tup.levels ts nv)) (nv + ts.length) nl).supportsSource target = true :=
   TFlat.supportsSource_let
 
+theorem toTFlat_supportsSource_roAddr {target : LegalTarget} {rs : List Ty}
+    {sym : Sym} {k : K i64 → Expr K KL rs} {nv nl : Nat} :
+    (toTFlat (.roAddr sym k) nv nl).supportsSource target = true ↔
+      (toTFlat (k nv) (nv + 1) nl).supportsSource target = true :=
+  TFlat.supportsSource_roAddr
+
 theorem toTFlat_supportsSource_load {target : LegalTarget} {rs : List Ty}
     {t : Ty} {a : Arg K i64} {k : K t → Expr K KL rs} {nv nl : Nat} :
     (toTFlat (.load t a k) nv nl).supportsSource target = true ↔
@@ -116,12 +142,29 @@ theorem toTFlat_supportsSource_store {target : LegalTarget} {rs : List Ty}
   TFlat.supportsSource_store
 
 theorem toTFlat_supportsSource_call {target : LegalTarget} {rs : List Ty}
-    {f : Sym} {as bs : List Ty} {args : Tup (Arg K) as}
+    {f : Sym} {as bs : List Ty} {hint : InlineHint} {args : Tup (Arg K) as}
     {k : Tup K bs → Expr K KL rs} {nv nl : Nat} :
-    (toTFlat (.call f (bs := bs) args k) nv nl).supportsSource target = true ↔
+    (toTFlat (.call f (bs := bs) (hint := hint) args k) nv nl).supportsSource target = true ↔
       (as.all target.supportsTy = true ∧ bs.all target.supportsTy = true) ∧
         (toTFlat (k (Tup.levels bs nv)) (nv + bs.length) nl).supportsSource target = true :=
   TFlat.supportsSource_call
+
+theorem toTFlat_supportsSourceTables_callTable {target : LegalTarget} {rs : List Ty}
+    {tbl : CallTable} {as bs : List Ty} {idx : Arg K i32} {args : Tup (Arg K) as}
+    {k : Tup K bs → Expr K KL rs} {nv nl : Nat} :
+    (toTFlat (.callTable tbl (bs := bs) idx args k) nv nl).supportsSourceTables target = true ↔
+      (32 ∈ target.bitWidths ∧ as.all target.supportsTy = true ∧ bs.all target.supportsTy = true) ∧
+        (toTFlat (k (Tup.levels bs nv)) (nv + bs.length) nl).supportsSourceTables target = true :=
+  TFlat.supportsSourceTables_callTable
+
+theorem toTFlat_supportsSource_stackalloc {target : LegalTarget} {rs ts : List Ty}
+    {size align : Nat} {body : K i64 → KL ts → Expr K KL rs}
+    {k : Tup K ts → Expr K KL rs} {nv nl : Nat} :
+    (toTFlat (.stackalloc size align (ts := ts) body k) nv nl).supportsSource target = true ↔
+      ts.all target.supportsTy = true ∧
+        (toTFlat (body nv 0) (nv + 1) 1).supportsSource target = true ∧
+        (toTFlat (k (Tup.levels ts nv)) (nv + ts.length) nl).supportsSource target = true :=
+  TFlat.supportsSource_stackalloc
 
 theorem toTFlat_supportsSource_jnz {target : LegalTarget} {rs : List Ty}
     {c : Arg K .bool} {t e : Expr K KL rs} {nv nl : Nat} :

@@ -16,6 +16,7 @@ import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Det.FlatInterpDet
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
@@ -125,13 +126,19 @@ public theorem bvPolyDom_empty {workLen : Nat} (hw : workLen ≤ maxNativeArenaB
 /-- Consistency: `bvPoly_callSpec` is non-vacuous at every valid `workLen`. -/
 public theorem bvPolyProc_consistent {workLen : Nat} (hw : workLen ≤ maxNativeArenaBytes) :
     ¬ QbeCallSpec bvPolyUnit "bvpoly_check_bytes" (bvPolyAbi workLen) (bvPolyDom workLen)
-      (fun _ _ => False) :=
-  (nativeProc_consistent_closed (P := bvPolyProc workLen) (ins := #[ [], [] ])
+      (fun _ _ => False) := by
+  haveI : ModuleNoStackAlloc (bvPolyProc workLen).unit.mod :=
+    .of_opsDet (Module.opsDet_of_exprOpsDet (fun _ hfn => bvPolyModule_ok.wf_mem hfn)
+      (by t_kernel_rfl))
+  exact (nativeProc_consistent_closed (P := bvPolyProc workLen) (ins := #[ [], [] ])
     bvpoly_module_externs (bvPolyDom_empty hw)).1
 
 /-- Totality: every valid `workLen` has a verified `bvPolyProc` run satisfying `bvPolyPost`. -/
 public theorem bvPolyProc_exists_returns {workLen : Nat} (hw : workLen ≤ maxNativeArenaBytes) :
     ∃ obs, (bvPolyProc workLen).Returns #[ [], [] ] obs ∧ bvPolyPost #[ [], [] ] obs := by
+  haveI : ModuleNoStackAlloc (bvPolyProc workLen).unit.mod :=
+    .of_opsDet (Module.opsDet_of_exprOpsDet (fun _ hfn => bvPolyModule_ok.wf_mem hfn)
+      (by t_kernel_rfl))
   obtain ⟨obs, hret, hpost⟩ :=
     interpModule_exists_returns (P := bvPolyProc workLen) (ins := #[ [], [] ])
       bvpoly_module_externs (bvPolyDom_empty hw)

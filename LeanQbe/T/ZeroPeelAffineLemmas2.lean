@@ -464,7 +464,7 @@ private theorem evalSymAff_wp {vsOuter : List ((t : Ty) × Val t)} {is32 : Bool}
           cases is32
           · exact hNone hwp (by dsimp only [evalSymAff1]; rw [dite_eq_left rfl, hsa]; rfl)
           · rw [OpCode.wp_zext] at hwp; dsimp only [vals, Arg.val] at hwp
-            refine ⟨(va.val.setWidth 64, ()), hwp.2, ?_⟩
+            refine ⟨(va.val.setWidth 64, ()), hwp, ?_⟩
             have hEval : evalSymAff true env ⟨.zext 32 64, (a, ())⟩ = [SymAff.loopZext64] := by
               dsimp only [evalSymAff, evalSymAff1]; rw [dite_eq_left rfl, hsa]; rfl
             rw [hEval]
@@ -485,7 +485,7 @@ private theorem evalSymAff_wp {vsOuter : List ((t : Ty) × Val t)} {is32 : Bool}
         · cases hsa : argToSymAff false env a with
           | loopI =>
             rw [OpCode.wp_trunc] at hwp; dsimp only [vals, Arg.val] at hwp
-            refine ⟨(va.val.truncate 32, ()), hwp.2, ?_⟩
+            refine ⟨(va.val.truncate 32, ()), hwp, ?_⟩
             have hEval : evalSymAff false env ⟨.trunc 64 32, (a, ())⟩ =
                 [SymAff.aff32 1#32 none 0#32] := by
               dsimp only [evalSymAff, evalSymAff1]; rw [dite_eq_left rfl, hsa]; rfl
@@ -495,7 +495,7 @@ private theorem evalSymAff_wp {vsOuter : List ((t : Ty) × Val t)} {is32 : Bool}
             rw [ZeroPeel.sigma_val_eq hRel, BitVec.one_mul, BitVec.add_zero, BitVec.add_zero]; rfl
           | const64 c =>
             rw [OpCode.wp_trunc] at hwp; dsimp only [vals, Arg.val] at hwp
-            refine ⟨(va.val.truncate 32, ()), hwp.2, ?_⟩
+            refine ⟨(va.val.truncate 32, ()), hwp, ?_⟩
             have hEval : evalSymAff false env ⟨.trunc 64 32, (a, ())⟩ =
                 [SymAff.const32 (c.truncate 32)] := by
               dsimp only [evalSymAff, evalSymAff1]; rw [dite_eq_left rfl, hsa]; rfl
@@ -512,7 +512,7 @@ private theorem evalSymAff_wp {vsOuter : List ((t : Ty) × Val t)} {is32 : Bool}
               cases sb with
               | const64 c =>
                 rw [OpCode.wp_trunc] at hwp; dsimp only [vals, Arg.val] at hwp
-                refine ⟨(va.val.truncate 32, ()), hwp.2, ?_⟩
+                refine ⟨(va.val.truncate 32, ()), hwp, ?_⟩
                 have hEval : evalSymAff false env ⟨.trunc 64 32, (a, ())⟩ =
                     [SymAff.aff32 1#32 none (c.truncate 32)] := by
                   dsimp only [evalSymAff, evalSymAff1]; rw [dite_eq_left rfl, hsa]; rfl
@@ -529,7 +529,7 @@ private theorem evalSymAff_wp {vsOuter : List ((t : Ty) × Val t)} {is32 : Bool}
               cases sb with
               | loopI =>
                 rw [OpCode.wp_trunc] at hwp; dsimp only [vals, Arg.val] at hwp
-                refine ⟨(va.val.truncate 32, ()), hwp.2, ?_⟩
+                refine ⟨(va.val.truncate 32, ()), hwp, ?_⟩
                 have hEval : evalSymAff false env ⟨.trunc 64 32, (a, ())⟩ =
                     [SymAff.aff32 1#32 none (c.truncate 32)] := by
                   dsimp only [evalSymAff, evalSymAff1]; rw [dite_eq_left rfl, hsa]; rfl
@@ -978,7 +978,7 @@ private theorem checkJump0Inc1Aff_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
                   (argToSymAff_correct hm nextArg (denoteArgs_singleton_some hda)) hc.2
                 exact hInc ▸ hwp
   | .load _ _ _, _, _, _, _, hc, _, _ | .store _ _ _, _, _, _, _, hc, _, _
-  | .call _ _ _ _, _, _, _, _, hc, _, _ | .jnz _ _ _, _, _, _, _, hc, _, _
+  | .call _ _ _ _ _, _, _, _, _, hc, _, _ | .jnz _ _ _, _, _, _, _, hc, _, _
   | .ret _, _, _, _, _, hc, _, _ | .exit _ _, _, _, _, _, hc, _, _
   | .hlt, _, _, _, _, hc, _, _ | .group _ _, _, _, _, _, hc, _, _ => by
     dsimp only [checkJump0Inc1Aff] at hc; cases hc
@@ -1136,7 +1136,7 @@ private theorem matchAffineBodyTail_spec {Γ : Env} {rs : List Ty} {Q : Post rs}
               obtain ⟨hOkRest, hJ⟩ := hCont vsLocal iVal _ hEnv hNext
               exact ⟨⟨hOk1, hOkRest⟩, hJ⟩
       · cases hm
-  | .load _ _ _, _, _, _, _, _, _, hm, _ | .call _ _ _ _, _, _, _, _, _, _, hm, _
+  | .load _ _ _, _, _, _, _, _, _, hm, _ | .call _ _ _ _ _, _, _, _, _, _, _, hm, _
   | .jnz _ _ _, _, _, _, _, _, _, hm, _ | .jump _ _, _, _, _, _, _, _, hm, _
   | .ret _, _, _, _, _, _, _, hm, _ | .exit _ _, _, _, _, _, _, _, hm, _
   | .hlt, _, _, _, _, _, _, hm, _ | .group _ _, _, _, _, _, _, _, hm, _ => by
@@ -1272,7 +1272,7 @@ public theorem matchAffineBody_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
     | add64 _ _ | shlConst64 _ _ | other =>
       rw [hc] at hm; cases hm
   | .load _ _ _, _, _, _, _, _, hm | .store _ _ _, _, _, _, _, _, hm
-  | .call _ _ _ _, _, _, _, _, _, hm | .jump _ _, _, _, _, _, _, hm
+  | .call _ _ _ _ _, _, _, _, _, _, hm | .jump _ _, _, _, _, _, _, hm
   | .ret _, _, _, _, _, _, hm | .exit _ _, _, _, _, _, _, hm
   | .hlt, _, _, _, _, _, hm | .group _ _, _, _, _, _, _, hm => by
     dsimp only [matchAffineBody] at hm; cases hm

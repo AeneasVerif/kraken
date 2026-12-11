@@ -109,6 +109,21 @@ info: ⸨prog|
 #check ⸨prog| movq (%rsi, %r15, 8), %rax ⸩
 -- Expected: [.Instr { address_size := .W64, operation_size := .W64, operation := .mov (.Reg (.low .rax .W64)) (.mem .rsi (some .r15) 8 0) }]
 
+-- Test: a leading 0 marks an octal number, as in GNU as
+/--
+info: ⸨prog|
+  movq $27, %rax⸩ : List _root_.Directive
+-/
+#guard_msgs (whitespace := lax) in
+#check ⸨prog| movq $033, %rax ⸩
+
+/--
+info: ⸨prog|
+  movq -8(%rsi, %r15, 8), %rax⸩ : List _root_.Directive
+-/
+#guard_msgs (whitespace := lax) in
+#check ⸨prog| movq -010(%rsi, %r15, 010), %rax ⸩
+
 -- Test: movsx/movzx with a memory source, movslq and movsxd
 /--
 info: ⸨prog|
@@ -340,91 +355,6 @@ info: ⸨prog|
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| mulxq %r8, %r9, %r10 ⸩
 
--- Test: div and idiv, width from the suffix or the register
-/--
-info: ⸨prog|
-  divq %rcx⸩ : List _root_.Directive
--/
-#guard_msgs (whitespace := lax) in
-#check ⸨prog| divq %rcx ⸩
-
-/--
-info: ⸨prog|
-  idivb 8(%rsp)⸩ : List _root_.Directive
--/
-#guard_msgs (whitespace := lax) in
-#check ⸨prog| idivb 8(%rsp) ⸩
-
-/--
-info: ⸨prog|
-  idivw %r9w⸩ : List _root_.Directive
--/
-#guard_msgs (whitespace := lax) in
-#check ⸨prog| idiv %r9w ⸩
-
--- Test: lzcnt, tzcnt, and popcnt (16/32/64-bit, reg and mem, optional wlq suffixes)
-/--
-info: ⸨prog|
-  lzcnt %rax, %rbx
-  lzcnt (%rsp), %ecx
-  lzcnt %ax, %dx
-  tzcnt 8(%rsp), %rbx
-  tzcnt %eax, %ecx
-  tzcnt %r8w, %r9w
-  popcnt %rax, %rbx
-  popcnt (%rsp), %ecx
-  popcnt %ax, %dx⸩ : List _root_.Directive
--/
-#guard_msgs (whitespace := lax) in
-#check ⸨prog|
-  lzcntq %rax, %rbx
-  lzcntl (%rsp), %ecx
-  lzcntw %ax, %dx
-  tzcntq 8(%rsp), %rbx
-  tzcnt %eax, %ecx
-  tzcntw %r8w, %r9w
-  popcntq %rax, %rbx
-  popcntl (%rsp), %ecx
-  popcntw %ax, %dx
-⸩
-
-example : ⸨prog|
-  lzcnt %rsi, %rdi
-  tzcntw (%rsp), %bx
-  popcntl %eax, %ecx ⸩ =
-  [.instr (.regular .W64 .W64 (.lzcnt .rdi (.reg .rsi))),
-   .instr (.regular .W64 .W16 (.tzcnt .bx (.mem { base := some (.reg .rsp), idx := none }))),
-   .instr (.regular .W64 .W32 (.popcnt .ecx (.reg .eax)))] := rfl
-
--- Test: BMI2 flagless shifts and rotate (shlx, shrx, sarx, rorx)
-/--
-info: ⸨prog|
-  shlx %rcx, %rax, %rbx
-  shrx %ecx, (%rsp), %edx
-  sarx %r8, 8(%rsp), %r9
-  rorx $7, %rax, %rbx
-  rorx $31, (%rsp), %eax⸩ : List _root_.Directive
--/
-#guard_msgs (whitespace := lax) in
-#check ⸨prog|
-  shlxq %rcx, %rax, %rbx
-  shrxl %ecx, (%rsp), %edx
-  sarx %r8, 8(%rsp), %r9
-  rorxq $7, %rax, %rbx
-  rorxl $31, (%rsp), %eax
-⸩
-
-example : ⸨prog|
-  shlxl %ecx, (%rsp), %edx
-  shrxq %r8, %rax, %rbx
-  sarxq %rcx, %rsi, %rdi
-  rorx $0xff, (%rsp), %r9 ⸩ =
-  [.instr (.regular .W64 .W32 (.shlx .edx (.mem { base := some (.reg .rsp), idx := none }) .ecx)),
-   .instr (.regular .W64 .W64 (.shrx .rbx (.reg .rax) .r8)),
-   .instr (.regular .W64 .W64 (.sarx .rdi (.reg .rsi) .rcx)),
-   .instr (.regular .W64 .W64
-     (.rorx .r9 (.mem { base := some (.reg .rsp), idx := none }) (.int64 255)))] := rfl
-
 -- Test: xor for zeroing
 /--
 info: ⸨prog|
@@ -583,23 +513,6 @@ local elab "elabX64% " s:str : term => elabX64 s.getString
 #guard_msgs in
 #check elabX64% "xorq %rax, %unlikely"
 
--- adcx/adox remain lq-only (reject the 16-bit w suffix)
-/-- error: <input>:1:0: expected end of input -/
-#guard_msgs in
-#check elabX64% "adcxw %ax, %bx"
-
-/-- error: <input>:1:0: expected end of input -/
-#guard_msgs in
-#check elabX64% "adoxw %ax, %bx"
-
-/-- error: <input>:1:0: expected end of input -/
-#guard_msgs in
-#check elabX64% "shlxw %cx, %ax, %bx"
-
-/-- error: <input>:1:0: expected end of input -/
-#guard_msgs in
-#check elabX64% "rorxw $1, %ax, %bx"
-
 /-- error: type error: w64 != w32 -/
 #guard_msgs in
 #check ⸨prog| mov (%rax, %ebx), %rax ⸩
@@ -702,6 +615,43 @@ info: ⸨prog|
 #guard_msgs (whitespace := lax) in
 variable {p : Program} [l : Kraken.Layout p] in
 #check ({directive := ⸨dir| addq $1, %rax ⸩, size := l.size 1} : Sized _root_.Directive)
+
+/--
+info: ⸨prog|
+  tzcnt %rax, %rbx
+  lzcnt %rax, %rcx
+  bsr %eax, %ecx
+  popcnt %rax, %rbx
+  btcq $3, %rax
+  xchgq %rax, (%rsp)
+  xchgq %rax, (%rsp)
+  rorx $7, %rax, %rbx
+  shlx %rcx, (%rsp), %rax
+  shrx %ecx, %eax, %edx
+  sarx %rcx, %rax, %rbx
+  vmovaps %ymm0, %ymm1
+  vmovdqa %ymm3, %ymm4
+  vmovdqu (%rsp), %zmm6
+  vzeroupper⸩ : List _root_.Directive
+-/
+#guard_msgs (whitespace := lax) in
+#check ⸨prog|
+  tzcnt %rax, %rbx
+  lzcnt %rax, %rcx
+  bsr %eax, %ecx
+  popcnt %rax, %rbx
+  btcq $3, %rax
+  xchgq %rax, (%rsp)
+  xchgq (%rsp), %rax
+  rorx $7, %rax, %rbx
+  shlx %rcx, (%rsp), %rax
+  shrx %ecx, %eax, %edx
+  sarx %rcx, %rax, %rbx
+  vmovaps %ymm0, %ymm1
+  vmovdqa %ymm3, %ymm4
+  vmovdqu (%rsp), %zmm6
+  vzeroupper
+⸩
 
 end syntax_cat_and_include
 
@@ -1065,6 +1015,16 @@ vprord $7, %zmm7, %zmm8
 vpsrld $3, %xmm9, %xmm10
 vpternlogd $0xca, %zmm11, %zmm12, %zmm13
 vpternlogd $0x96, 64(%rsp), %zmm14, %zmm31
+⸩,
+    ⸨prog|
+vpshufb %zmm0, %zmm1, %zmm2
+vpshufb (%rax), %ymm3, %ymm4
+vshufps $0x44, %zmm5, %zmm6, %zmm7
+vshufps $0xdd, 64(%rsp), %xmm8, %xmm9
+vpermi2q %zmm10, %zmm11, %zmm12
+vpermi2d (%rsp), %zmm13, %zmm24
+vinserti64x4 $1, %ymm14, %zmm15, %zmm16
+vinserti64x4 $0, 32(%rsp), %zmm17, %zmm18
 ⸩
   ].allM agreesWithCombinatorParser
 
@@ -1075,6 +1035,24 @@ vpternlogd $0x96, 64(%rsp), %zmm14, %zmm31
 /-- error: the implicit operand of sha256rnds2 is %xmm0 -/
 #guard_msgs in
 #check ⸨prog| sha256rnds2 %xmm1, %xmm2, %xmm3 ⸩
+
+/-- error: type error: w128 != w256 -/
+#guard_msgs in
+#check ⸨prog| sha256msg1 %ymm1, %ymm2 ⸩
+
+-- An operation width other than the SHA operands' 128 bits is not canonical and prints as a term.
+/--
+info: ⸨prog|
+  ❰Directive.instr
+      (avx Width.W64 AvxWidth.W256
+        (AvxOperation.sha256msg1 ↑(⸨reg| %xmm1 ⸩) ↑(⸨reg| %xmm2 ⸩)))❱⸩ : List _root_.Directive
+-/
+#guard_msgs in
+#check ([.instr (.avx .W64 .W256 (.sha256msg1 (.avx (.xmm .mm1)) (.avx (.xmm .mm2))))] : Program)
+
+/-- error: type error: w256 != w512 -/
+#guard_msgs in
+#check ⸨prog| vinserti64x4 $1, %zmm14, %zmm15, %zmm16 ⸩
 
 /--
 info: ⸨prog|
@@ -1090,7 +1068,9 @@ info: ⸨prog|
   vpaddd %zmm2, %zmm3, %zmm4
   vprord $7, %zmm7, %zmm8
   vpsrld $3, %xmm9, %xmm10
-  vpternlogd $202, %zmm11, %zmm12, %zmm13⸩ : List _root_.Directive
+  vpternlogd $202, %zmm11, %zmm12, %zmm13
+  vpermi2q %zmm10, %zmm11, %zmm12
+  vinserti64x4 $1, 32(%rsp), %zmm15, %zmm16⸩ : List _root_.Directive
 -/
 #guard_msgs in
 #check ⸨prog|
@@ -1107,6 +1087,8 @@ info: ⸨prog|
   vprord $7, %zmm7, %zmm8
   vpsrld $3, %xmm9, %xmm10
   vpternlogd $0xca, %zmm11, %zmm12, %zmm13
+  vpermi2q %zmm10, %zmm11, %zmm12
+  vinserti64x4 $1, 32(%rsp), %zmm15, %zmm16
 ⸩
 
 variable (rest : List _root_.Directive) in
@@ -1120,145 +1102,156 @@ info: ⸨prog|
 
 end sse_and_vex
 
-end Tests
+section prefetch_instructions
 
-example : ⸨prog|
-  setge %al
-  setg %bl
-  setnl %cl
-  setnle %dl
-  seto %r8b
-  setno %r9b
-  sets %r10b
-  setns %r11b
-  setp %r12b
-  setnp %r13b
-  setpe %r14b
-  setpo %r15b ⸩ =
-  [.instr (.regular .W64 .W8 (.setcc .ge (.reg (.low .rax .W8)))),
-   .instr (.regular .W64 .W8 (.setcc .g (.reg (.low .rbx .W8)))),
-   .instr (.regular .W64 .W8 (.setcc .ge (.reg (.low .rcx .W8)))),
-   .instr (.regular .W64 .W8 (.setcc .g (.reg (.low .rdx .W8)))),
-   .instr (.regular .W64 .W8 (.setcc .o (.reg (.low .r8 .W8)))),
-   .instr (.regular .W64 .W8 (.setcc .no (.reg (.low .r9 .W8)))),
-   .instr (.regular .W64 .W8 (.setcc .s (.reg (.low .r10 .W8)))),
-   .instr (.regular .W64 .W8 (.setcc .ns (.reg (.low .r11 .W8)))),
-   .instr (.regular .W64 .W8 (.setcc .p (.reg (.low .r12 .W8)))),
-   .instr (.regular .W64 .W8 (.setcc .np (.reg (.low .r13 .W8)))),
-   .instr (.regular .W64 .W8 (.setcc .p (.reg (.low .r14 .W8)))),
-   .instr (.regular .W64 .W8 (.setcc .np (.reg (.low .r15 .W8))))] := rfl
+#guard ⸨prog|
+    prefetcht0 (%rax)
+    prefetcht1 64(%rsi, %rcx, 4)
+    prefetcht2 (%eax)
+    prefetchnta sym(%rip)
+    prefetcht0 16(, %rdx, 8)
+    prefetchnta 4096
+  ⸩ = [
+    .instr (.regular .W64 .W64 (.prefetch .t0 ⟨some (.reg .rax), none, .int64 0⟩)),
+    .instr (.regular .W64 .W64 (.prefetch .t1 ⟨some (.reg .rsi), some ⟨.rcx, .W32⟩, .int64 64⟩)),
+    .instr (.regular .W32 .W64 (.prefetch .t2 ⟨some (.reg .rax), none, .int64 0⟩)),
+    .instr (.regular .W64 .W64
+      (.prefetch .nta ⟨some .rip, none, .sub (.label "sym") .after_current_instruction⟩)),
+    .instr (.regular .W64 .W64 (.prefetch .t0 ⟨none, some ⟨.rdx, .W64⟩, .int64 16⟩)),
+    .instr (.regular .W64 .W64 (.prefetch .nta ⟨none, none, .int64 4096⟩))
+  ]
 
-example : ⸨prog|
-  jge L
-  jg L
-  jnl L
-  jnle L
-  jo L
-  jno L
-  js L
-  jns L
-  jp L
-  jnp L
-  jpe L
-  jpo L ⸩ =
-  [.instr (.regular .W64 .W64 (.jcc .ge "L")),
-   .instr (.regular .W64 .W64 (.jcc .g "L")),
-   .instr (.regular .W64 .W64 (.jcc .ge "L")),
-   .instr (.regular .W64 .W64 (.jcc .g "L")),
-   .instr (.regular .W64 .W64 (.jcc .o "L")),
-   .instr (.regular .W64 .W64 (.jcc .no "L")),
-   .instr (.regular .W64 .W64 (.jcc .s "L")),
-   .instr (.regular .W64 .W64 (.jcc .ns "L")),
-   .instr (.regular .W64 .W64 (.jcc .p "L")),
-   .instr (.regular .W64 .W64 (.jcc .np "L")),
-   .instr (.regular .W64 .W64 (.jcc .p "L")),
-   .instr (.regular .W64 .W64 (.jcc .np "L"))] := rfl
+run_meta do
+  let p : Program := ⸨prog|
+    prefetcht0 (%rax)
+    prefetcht1 64(%rsi, %rcx, 4)
+    prefetcht2 (%eax)
+    prefetchnta sym(%rip)
+    prefetcht0 16(, %rdx, 8)
+    prefetchnta 4096
+  ⸩
+  assert! ← agreesWithCombinatorParser p
+  let printed := (← PrettyPrinter.ppExpr (toExpr p)).pretty
+  assert! printed == "⸨prog|\n  prefetcht0 (%rax)\n  prefetcht1 64(%rsi, %rcx, 4)\n  prefetcht2 (%eax)\n  prefetchnta sym(%rip)\n  prefetcht0 16(, %rdx, 8)\n  prefetchnta 4096⸩"
 
-example : ⸨prog|
-  cmovgeq %rax, %rbx
-  cmovgq %rax, %rbx
-  cmovnlq %rax, %rbx
-  cmovnleq %rax, %rbx
-  cmovoq %rax, %rbx
-  cmovnoq %rax, %rbx
-  cmovsq %rax, %rbx
-  cmovnsq %rax, %rbx
-  cmovpq %rax, %rbx
-  cmovnpq %rax, %rbx
-  cmovpeq %rax, %rbx
-  cmovpoq %rax, %rbx
-  cmovpe %eax, %ebx
-  cmovpo %ax, %bx ⸩ =
-  [.instr (.regular .W64 .W64 (.cmovcc .ge .rbx (.reg .rax))),
-   .instr (.regular .W64 .W64 (.cmovcc .g .rbx (.reg .rax))),
-   .instr (.regular .W64 .W64 (.cmovcc .ge .rbx (.reg .rax))),
-   .instr (.regular .W64 .W64 (.cmovcc .g .rbx (.reg .rax))),
-   .instr (.regular .W64 .W64 (.cmovcc .o .rbx (.reg .rax))),
-   .instr (.regular .W64 .W64 (.cmovcc .no .rbx (.reg .rax))),
-   .instr (.regular .W64 .W64 (.cmovcc .s .rbx (.reg .rax))),
-   .instr (.regular .W64 .W64 (.cmovcc .ns .rbx (.reg .rax))),
-   .instr (.regular .W64 .W64 (.cmovcc .p .rbx (.reg .rax))),
-   .instr (.regular .W64 .W64 (.cmovcc .np .rbx (.reg .rax))),
-   .instr (.regular .W64 .W64 (.cmovcc .p .rbx (.reg .rax))),
-   .instr (.regular .W64 .W64 (.cmovcc .np .rbx (.reg .rax))),
-   .instr (.regular .W64 .W32 (.cmovcc .p .ebx (.reg .eax))),
-   .instr (.regular .W64 .W16 (.cmovcc .np .bx (.reg .ax)))] := rfl
+end prefetch_instructions
+
+#guard ⸨instr| divq %rcx ⸩ = Instr.regular .W64 .W64 (.div (.reg (.low .rcx .W64)))
+#guard ⸨instr| idivb 8(%rsp) ⸩ = Instr.regular .W64 .W8 (.idiv (.mem { base := some (.reg .rsp), idx := none, disp := .int64 8 }))
+#guard ⸨instr| idiv %r9w ⸩ = Instr.regular .W64 .W16 (.idiv (.reg (.low .r9 .W16)))
+
+run_meta do
+  let checkDelab (stx : TSyntax `term) (expected : String) : Elab.Term.TermElabM Unit := do
+    let e ← Elab.Term.elabTerm stx none
+    assert! (← PrettyPrinter.ppExpr e).pretty == expected
+  Elab.Term.TermElabM.run' do
+    checkDelab (← `(⸨prog| divq %rcx ⸩)) "⸨prog|\n  divq %rcx⸩"
+    checkDelab (← `(⸨prog| idivb 8(%rsp) ⸩)) "⸨prog|\n  idivb 8(%rsp)⸩"
+    checkDelab (← `(⸨prog| idiv %r9w ⸩)) "⸨prog|\n  idivw %r9w⸩"
+  assert! ← [⸨prog|
+    divq %rcx
+    divl %eax
+    divw 8(%rsp)
+    divb %ah
+    idivq (%rsp)
+    idiv %r9w
+    idivb 8(%rsp)
+  ⸩].allM agreesWithCombinatorParser
+  for text in ["divq %esi", "divl %rsi", "idivq %esi", "idivw %al"] do
+    let accepted ← try
+      let _ ← Kraken.X64.Parser.Meta.parse text
+      pure true
+    catch _ => pure false
+    assert! !accepted
 
 section starred_indirect_targets
 
 example : ⸨prog|
   call *%rax
   callq *(%rsp)
+  call *foo(%rip)
   jmp *%r11
   jmpq *8(%rax)
+  jmp *-8(%rsp)
+  jmp *(, %rax, 8)
+  jmp *(%eax)
   jmp *4096
   jmp *sym ⸩ =
   [.instr (.regular .W64 .W64 (.call (.reg .rax))),
    .instr (.regular .W64 .W64 (.call (.mem ⟨some (.reg .rsp), none, .int64 0⟩))),
+   .instr (.regular .W64 .W64 (.call (.mem ⟨some .rip, none, .sub (.label "foo") .after_current_instruction⟩))),
    .instr (.regular .W64 .W64 (.jmp (.reg .r11))),
    .instr (.regular .W64 .W64 (.jmp (.mem ⟨some (.reg .rax), none, .int64 8⟩))),
+   .instr (.regular .W64 .W64 (.jmp (.mem ⟨some (.reg .rsp), none, .int64 (-8)⟩))),
+   .instr (.regular .W64 .W64 (.jmp (.mem ⟨none, some ⟨.rax, .W64⟩, .int64 0⟩))),
+   .instr (.regular .W32 .W64 (.jmp (.mem ⟨some (.reg .rax), none, .int64 0⟩))),
    .instr (.regular .W64 .W64 (.jmp (.mem ⟨none, none, .int64 4096⟩))),
    .instr (.regular .W64 .W64 (.jmp (.mem ⟨none, none, .label "sym"⟩)))] := rfl
 
-/--
-info: ⸨prog|
-  call *%rax
-  call *(%rsp)
-  jmp *%r11
-  jmp *8(%rax)
-  jmp *4096
-  jmp *sym⸩ : List Directive
--/
-#guard_msgs (whitespace := lax) in
-#check ⸨prog|
+example : ⸨prog|
   call %rax
   callq (%rsp)
+  call foo(%rip)
   jmp %r11
   jmpq 8(%rax)
-  jmp *4096
-  jmp *sym ⸩
+  jmp -8(%rsp)
+  jmp (, %rax, 8) ⸩ = ⸨prog|
+  call *%rax
+  call *(%rsp)
+  call *foo(%rip)
+  jmp *%r11
+  jmp *8(%rax)
+  jmp *-8(%rsp)
+  jmp *(, %rax, 8) ⸩ := rfl
+
+run_meta do
+  let e ← (elabX64 "
+    call %rax
+    callq (%rsp)
+    call foo(%rip)
+    jmp %r11
+    jmpq 8(%rax)
+    jmp *-8(%rsp)
+    jmp (, %rax, 8)
+    jmp *(%eax)
+    jmp *4096
+    jmp *sym
+    call sym
+    jmp sym
+  ").run'
+  let actual := (← PrettyPrinter.ppExpr e).pretty
+  let expected := "⸨prog|\n  call *%rax\n  call *(%rsp)\n  call *foo(%rip)\n  jmp *%r11\n  jmp *8(%rax)\n  jmp *-8(%rsp)\n  jmp *(, %rax, 8)\n  jmp *(%eax)\n  jmp *4096\n  jmp *sym\n  call sym\n  jmp sym⸩"
+  unless actual == expected do
+    throwError s!"unexpected delaboration:\n{actual}"
+
+run_meta do
+  for (src, expected) in [
+    ("call 0x10", "absolute branch targets are not supported"),
+    ("jmp 0x10", "absolute branch targets are not supported"),
+    ("jmp *%eax", "expected a 64-bit register in relative addressing position")
+  ] do
+    let err? ← try
+      let _ ← (elabX64 src).run'
+      pure none
+    catch e =>
+      pure (some (← e.toMessageData.toString))
+    unless err? == some expected do
+      throwError s!"{src}: expected {repr expected}, got {repr err?}"
+
+run_meta do
+  assert! ← [⸨prog|
+    call *%rax
+    call *(%rsp)
+    call *foo(%rip)
+    jmp *%r11
+    jmp *8(%rax)
+    jmp *-8(%rsp)
+    jmp *(, %rax, 8)
+    jmp *(%eax)
+    jmp *4096
+    jmp *sym
+  ⸩].allM agreesWithCombinatorParser
 
 end starred_indirect_targets
 
-section prefetch_instructions
-
-theorem test_prefetch_parse :
-  ⸨prog|
-    prefetcht0 (%rax)
-    prefetcht1 64(%rsi, %rcx, 4)
-  ⸩ = [
-    .instr (.regular .W64 .W64 (.prefetch .t0 ⟨some (.reg .rax), none, .int64 0⟩)),
-    .instr (.regular .W64 .W64 (.prefetch .t1 ⟨some (.reg .rsi), some ⟨.rcx, .W32⟩, .int64 64⟩))
-  ] := rfl
-
-/--
-info: ⸨prog|
-  prefetcht0 (%rax)
-  prefetcht1 64(%rsi, %rcx, 4)⸩ : List Directive
--/
-#guard_msgs (whitespace := lax) in
-#check ⸨prog|
-  prefetcht0 (%rax)
-  prefetcht1 64(%rsi, %rcx, 4) ⸩
-
-end prefetch_instructions
+end Tests

@@ -192,6 +192,12 @@ public theorem vmEvalCmp_eq (o : CmpCode) (sh : UInt8) (a b : UInt64) :
 public theorem u32_toUSize_toNat (x : UInt32) : x.toUSize.toNat = x.toNat :=
   UInt32.toNat_toUSize x
 
+public theorem u64_toUSize_toNat_of_lt {x : UInt64} (h : x.toNat < 2 ^ 32) :
+    x.toUSize.toNat = x.toNat := by
+  have h32 : 2 ^ 32 ≤ USize.size := USize.le_size
+  rw [UInt64.toNat_toUSize]
+  exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le h h32)
+
 public theorem callee_slice_ok_of_size (hi0 : ByteArray) (callee : FnInfo)
     (hsz : callee.numSlots.toNat * 8 ≤ hi0.size)
     (har : callee.arity.toNat ≤ callee.numSlots.toNat) :
@@ -286,7 +292,128 @@ public theorem execCall_nil_toStepOut (fns : Array FnInfo)
     intro c1 c2 hc ha1 ha2 hs1 hs2; subst hc; rfl
   exact hcongr _ _ hu _ harg (fns_uget_eq fns fnIdx hfn hfn' ▸ har) har
 
-/-- Cold `ret` transition helper copying return values back to the caller frame. -/
+public theorem uget_eq_getElem {α : Type} (xs : Array α) (i : USize) {n : Nat}
+    (heq : i.toNat = n) (h1 : i.toNat < xs.size) (h2 : n < xs.size) :
+    xs.uget i h1 = xs[n]'h2 := by
+  change xs[i.toNat]'h1 = xs[n]'h2
+  congr 1
+
+public theorem array_getElem_congr {α : Type} {a b : Array α} {i j : Nat}
+    (hab : a = b) (hij : i = j) (ha : i < a.size) (hb : j < b.size) :
+    a[i]'ha = b[j]'hb := by
+  subst hab; subst hij; rfl
+
+/-- Cold `callTable` transition helper: resolves `fnIdx = callTables[tblIdx][hi[idxSlot]]` via
+inline `Array.uget` and delegates to `execCall`. -/
+@[expose, noinline] public def execCallTable (fns : Array FnInfo)
+    (callTables : Array (Array UInt32))
+    (pc : USize) (hi mem : ByteArray) (ctl : CallStk)
+    (tblIdx : UInt32) (idxSlot argBase retBase : Slot)
+    (hhi : hi.size < USize.size)
+    (hpool : PoolOk ctl.pool)
+    (hidx : Frame.SlotOk hi idxSlot)
+    (htbl : tblIdx.toNat < callTables.size)
+    (hv32 : (Frame.get hi idxSlot hidx hhi).toNat < 2 ^ 32)
+    (hv : (Frame.get hi idxSlot hidx hhi).toNat < (callTables[tblIdx.toNat]'htbl).size)
+    (hfn : ((callTables[tblIdx.toNat]'htbl)[(Frame.get hi idxSlot hidx hhi).toNat]'hv).toNat <
+      fns.size)
+    (harg :
+      let fi := (callTables[tblIdx.toNat]'htbl)[(Frame.get hi idxSlot hidx hhi).toNat]'hv
+      Frame.SliceOk hi argBase (fns[fi.toNat]'hfn).arity)
+    (har :
+      let fi := (callTables[tblIdx.toNat]'htbl)[(Frame.get hi idxSlot hidx hhi).toNat]'hv
+      (fns[fi.toNat]'hfn).arity.toNat ≤ (fns[fi.toNat]'hfn).numSlots.toNat) :
+    LoopOut :=
+  have htbl' : tblIdx.toUSize.toNat < callTables.size := by rw [u32_toUSize_toNat]; exact htbl
+  let tbl := callTables.uget tblIdx.toUSize htbl'
+  have htblEq : tbl = callTables[tblIdx.toNat]'htbl :=
+    uget_eq_getElem callTables tblIdx.toUSize (u32_toUSize_toNat tblIdx) htbl' htbl
+  let vidx := Frame.get hi idxSlot hidx hhi
+  have hv' : vidx.toUSize.toNat < tbl.size := by
+    rw [u64_toUSize_toNat_of_lt hv32, htblEq]; exact hv
+  let fnIdx := tbl.uget vidx.toUSize hv'
+  have hfnEq : fnIdx = (callTables[tblIdx.toNat]'htbl)[vidx.toNat]'hv :=
+    (uget_eq_getElem tbl vidx.toUSize (u64_toUSize_toNat_of_lt hv32) hv' (htblEq ▸ hv)).trans
+      (array_getElem_congr htblEq rfl (htblEq ▸ hv) hv)
+  have hfn' : fnIdx.toNat < fns.size := by rw [hfnEq]; exact hfn
+  have hcalEq : fns[fnIdx.toNat]'hfn' =
+      fns[((callTables[tblIdx.toNat]'htbl)[vidx.toNat]'hv).toNat]'hfn :=
+    array_getElem_congr rfl (congrArg UInt32.toNat hfnEq) hfn' hfn
+  execCall fns pc hi mem ctl fnIdx argBase retBase hhi hpool hfn'
+    (by rw [hcalEq]; exact harg) (by rw [hcalEq]; exact har)
+
+public theorem execCallTable_eq_execCall (fns : Array FnInfo)
+    (callTables : Array (Array UInt32))
+    (pc : USize) (hi mem : ByteArray) (ctl : CallStk)
+    (tblIdx : UInt32) (idxSlot argBase retBase : Slot)
+    (hhi : hi.size < USize.size) (hpool : PoolOk ctl.pool)
+    (hidx : Frame.SlotOk hi idxSlot) (htbl : tblIdx.toNat < callTables.size)
+    (hv32 : (Frame.get hi idxSlot hidx hhi).toNat < 2 ^ 32)
+    (hv : (Frame.get hi idxSlot hidx hhi).toNat < (callTables[tblIdx.toNat]'htbl).size)
+    (hfn : ((callTables[tblIdx.toNat]'htbl)[(Frame.get hi idxSlot hidx hhi).toNat]'hv).toNat <
+      fns.size)
+    (harg :
+      let fi := (callTables[tblIdx.toNat]'htbl)[(Frame.get hi idxSlot hidx hhi).toNat]'hv
+      Frame.SliceOk hi argBase (fns[fi.toNat]'hfn).arity)
+    (har :
+      let fi := (callTables[tblIdx.toNat]'htbl)[(Frame.get hi idxSlot hidx hhi).toNat]'hv
+      (fns[fi.toNat]'hfn).arity.toNat ≤ (fns[fi.toNat]'hfn).numSlots.toNat) :
+    execCallTable fns callTables pc hi mem ctl tblIdx idxSlot argBase retBase
+      hhi hpool hidx htbl hv32 hv hfn harg har =
+    execCall fns pc hi mem ctl
+      ((callTables[tblIdx.toNat]'htbl)[(Frame.get hi idxSlot hidx hhi).toNat]'hv)
+      argBase retBase hhi hpool hfn harg har := by
+  unfold execCallTable
+  dsimp only
+  have hcongr : ∀ (f1 f2 : UInt32) (heq : f1 = f2)
+      (h1 : f1.toNat < fns.size) (h2 : f2.toNat < fns.size)
+      (ha1 : Frame.SliceOk hi argBase (fns[f1.toNat]'h1).arity)
+      (ha2 : Frame.SliceOk hi argBase (fns[f2.toNat]'h2).arity)
+      (hr1 : (fns[f1.toNat]'h1).arity.toNat ≤ (fns[f1.toNat]'h1).numSlots.toNat)
+      (hr2 : (fns[f2.toNat]'h2).arity.toNat ≤ (fns[f2.toNat]'h2).numSlots.toNat),
+      execCall fns pc hi mem ctl f1 argBase retBase hhi hpool h1 ha1 hr1 =
+      execCall fns pc hi mem ctl f2 argBase retBase hhi hpool h2 ha2 hr2 := by
+    intro f1 f2 heq h1 h2 ha1 ha2 hr1 hr2; subst heq; rfl
+  refine hcongr _ _ ?_ _ _ _ _ _ _
+  have htbl' : tblIdx.toUSize.toNat < callTables.size := by rw [u32_toUSize_toNat]; exact htbl
+  have htblEq : callTables.uget tblIdx.toUSize htbl' = callTables[tblIdx.toNat]'htbl :=
+    uget_eq_getElem callTables tblIdx.toUSize (u32_toUSize_toNat tblIdx) htbl' htbl
+  have h1 := uget_eq_getElem (callTables.uget tblIdx.toUSize htbl')
+    (Frame.get hi idxSlot hidx hhi).toUSize (u64_toUSize_toNat_of_lt hv32)
+    (by rw [u64_toUSize_toNat_of_lt hv32, htblEq]; exact hv) (htblEq ▸ hv)
+  exact h1.trans (array_getElem_congr htblEq rfl (htblEq ▸ hv) hv)
+
+public theorem execCallTable_nil_toStepOut (fns : Array FnInfo)
+    (callTables : Array (Array UInt32))
+    (pc : USize) (hi mem : ByteArray) (stk : List SavedFrame) (retCount : UInt16)
+    (tblIdx : UInt32) (idxSlot argBase retBase : Slot)
+    (hhi : hi.size < USize.size) (hidx : Frame.SlotOk hi idxSlot)
+    (htbl : tblIdx.toNat < callTables.size)
+    (hv32 : (Frame.get hi idxSlot hidx hhi).toNat < 2 ^ 32)
+    (hv : (Frame.get hi idxSlot hidx hhi).toNat < (callTables[tblIdx.toNat]'htbl).size)
+    (hfn : ((callTables[tblIdx.toNat]'htbl)[(Frame.get hi idxSlot hidx hhi).toNat]'hv).toNat <
+      fns.size)
+    (harg :
+      let fi := (callTables[tblIdx.toNat]'htbl)[(Frame.get hi idxSlot hidx hhi).toNat]'hv
+      Frame.SliceOk hi argBase (fns[fi.toNat]'hfn).arity)
+    (har :
+      let fi := (callTables[tblIdx.toNat]'htbl)[(Frame.get hi idxSlot hidx hhi).toNat]'hv
+      (fns[fi.toNat]'hfn).arity.toNat ≤ (fns[fi.toNat]'hfn).numSlots.toNat) :
+    (execCallTable fns callTables pc hi mem ⟨stk, [], retCount, 0⟩ tblIdx idxSlot argBase retBase
+      hhi (fun _ hx => by cases hx) hidx htbl hv32 hv hfn harg har).toStepOut =
+    let fi := (callTables[tblIdx.toNat]'htbl)[(Frame.get hi idxSlot hidx hhi).toNat]'hv
+    let callee := fns[fi.toNat]'hfn
+    let hi0 := Frame.initRegs callee.numSlots
+    let hi' := Frame.copySlice hi argBase hi0 0 callee.arity
+      harg (callee_slice_ok callee har) hhi (Frame.initRegs_lt_usize callee.numSlots)
+    let saved : SavedFrame := ⟨pc + 1, hi, retBase, retCount⟩
+    .next ⟨callee.entry.toUSize, hi', mem, saved :: stk, callee.retCount⟩ := by
+  have hct := execCallTable_eq_execCall fns callTables pc hi mem ⟨stk, [], retCount, 0⟩
+    tblIdx idxSlot argBase retBase hhi (fun _ hx => by cases hx) hidx htbl hv32 hv hfn harg har
+  exact (congrArg LoopOut.toStepOut hct).trans (execCall_nil_toStepOut ..)
+
+/-- Cold `ret` transition helper: specializes fixed-arity `0..1` return copies and pushes the
+dead callee frame `hi` back onto `pool` (capped at `poolLen < 64`, `0 < hi.size ≤ 2048`). -/
 @[expose, noinline] public def execRet
     (hi mem : ByteArray) (ctl : CallStk) (resBase : Slot)
     (hhi : hi.size < USize.size)
@@ -629,8 +756,17 @@ points). -/
   | .call fnIdx argBase retBase, h =>
     execCall fns pc hi mem ctl fnIdx argBase retBase hhi hpool
       (hfns ▸ h.1) (hfns ▸ (h.2 h.1).1) (hfns ▸ (h.2 h.1).2)
+  | .callTable tblIdx idxSlot argBase retBase _ _, h =>
+    have hv := h.2.2 hhi h.1 h.2.1
+    have hfs := hv.2.2 hv.2.1
+    have hcal := hfs.2 hfs.1
+    execCallTable fns P.callTables pc hi mem ctl tblIdx idxSlot argBase retBase
+      hhi hpool h.1 h.2.1 hv.1 hv.2.1 (hfns ▸ hfs.1)
+      (by subst hfns; exact hcal.2.2.1) (by subst hfns; exact hcal.2.2.2)
   | .ret resBase, h =>
     execRet hi mem ctl resBase hhi hpool h.1 h.2
+  | .stackAddr d off, h =>
+    set1 d (P.evalSp pc.toNat (ctl.stk.map (·.pc.toNat)) + off.toUInt64) h
   | .trap, h =>
     False.elim h
   | .ld4x d b i disp m, h =>
@@ -821,6 +957,11 @@ private theorem stepSafeAux_mem_size (P : Prog) (fns : Array FnInfo) (hfns : fns
     dsimp only [stepSafeAux]
     exact execCall_mem_size P.fns pc hi mem ctl fnIdx argBase retBase hhi hpool
       hins.1 (hins.2 hins.1).1 (hins.2 hins.1).2
+  case callTable tblIdx idxSlot argBase retBase arity retCount =>
+    dsimp only [stepSafeAux]
+    unfold execCallTable execCall
+    rcases ctl with ⟨stk, pool, rc, poolLen⟩
+    rfl
   case ret =>
     dsimp only [stepSafeAux]
     exact execRet_mem_size ..

@@ -59,10 +59,12 @@ public theorem slotOk_of_lt {ns : Nat} {hi : ByteArray} (hns : ns * 8 ≤ hi.siz
 private theorem stepBank_nonCallRet_aux {P : Prog} {c : BankCfg} {ins0 ins : Instr}
     (hmem : c.mem.size < USize.size) (hhi : c.hi.size < USize.size) (hbank : CallBankOk c.bank)
     (hins0 : VM.InstrSafe P c.toState ins0) (heq : ins0 = ins) (hcr : isCallOrRet ins = false) :
-    stepBankAux P P.fns rfl c.pc c.hi c.mem c.bank hmem hhi hbank ins0 hins0 =
+    stepBankAux P P.fns rfl P.callTables rfl P.fnStackBytes rfl
+      c.pc c.hi c.mem c.bank hmem hhi hbank ins0 hins0 =
       BankOut.ofLoopOut c.bank (vmStep0 P c.pc c.hi c.mem hmem hhi ins
         (instrSafe_nonCallRet_irrel hcr (heq ▸ hins0))) := by
   subst heq; unfold stepBankAux; simp only [hcr, ↓reduceDIte]
+  rw [stepBankNonCall_eq_stepSafeAux P P.fns rfl c.pc c.hi c.mem hmem hhi _ hcr]
 
 /-- Lift a single `vmStep0` non-call/non-ret step into `PackedStepRel`. -/
 public theorem packedStepRel_one_nonCallRet {P : Prog} {c : BankCfg} {ins : Instr}

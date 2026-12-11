@@ -150,14 +150,6 @@ structure MrProgram where
   entry : FnName
   deriving Repr, Inhabited
 
-namespace MrProgram
-
-/-- Look up a function by symbol name. -/
-def findFunc (p : MrProgram) (name : FnName) : Option MrFunc :=
-  p.funcs.find? (fun f => f.name == name)
-
-end MrProgram
-
 end
 
 end LeanQbe.T.Frontend.MiniRust

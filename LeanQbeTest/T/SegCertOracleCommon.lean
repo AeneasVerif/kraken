@@ -213,6 +213,14 @@ private def fmtOpCodeStr {sig rs : List Ty} : OpCode sig rs → String
   | .sitofp n f => s!".sitofp {n} {fmtFmt f}"
   | .fcvt f g => s!".fcvt {fmtFmt f} {fmtFmt g}"
   | .prefetch h => ".prefetch " ++ fmtPrefetchHint h
+  | .declassify t => ".declassify " ++ fmtTyStr t
+  | .pcmpMask o t => s!".pcmpMask {fmtCmpOp o} {fmtTyStr t}"
+  | .vmovemask t => ".vmovemask " ++ fmtTyStr t
+  | .splat s v => s!".splat {fmtTyStr s} {fmtTyStr v}"
+  | .insertLane v e i => s!".insertLane {fmtTyStr v} {fmtTyStr e} {i}"
+  | .extractLane v e i => s!".extractLane {fmtTyStr v} {fmtTyStr e} {i}"
+  | .perm128 t i => s!".perm128 {fmtTyStr t} (BitVec.ofNat 8 {i.toNat})"
+  | .permd idxTy t => s!".permd {fmtTyStr idxTy} {fmtTyStr t}"
 
 private def mkIndent (n : Nat) : String :=
   String.ofList (List.replicate (min n 12) ' ')
@@ -350,6 +358,27 @@ private def fmtTFlatLines (depth : Nat) (sfx : String) {rs : List Ty} :
       else fmtListLines (s!"{ind}TFlat.group (sig := ") ")" subInd (sig.map fmtTyListStr)
     let bLines := wrapParenLines subInd (fmtTBlocksLines (depth + 2) "" bodies) " <|"
     hdLines ++ bLines ++ fmtTFlatLines depth sfx k
+  | .roAddr sym k =>
+    let ind := mkIndent depth
+    [s!"{ind}TFlat.roAddr {fmtStr sym} <|"] ++ fmtTFlatLines depth sfx k
+  | .callTable tbl (as := as) bs idx args k =>
+    let ind := mkIndent depth
+    let subInd := mkIndent (depth + 2)
+    let tgtsS := "[" ++ String.intercalate ", " (tbl.targets.map fmtStr) ++ "]"
+    let tblS := s!"⟨{fmtStr tbl.name}, {tgtsS}⟩"
+    let asS := fmtTyListStr as
+    let bsS := fmtTyListStr bs
+    let idxS := fmtArgKAtom i32 idx
+    [s!"{ind}TFlat.callTable {tblS}",
+     s!"{subInd}(as := {asS}) {bsS} {idxS}"] ++
+      fmtTupArgKLines subInd " <|" (subInd ++ "  ") as args ++
+      fmtTFlatLines depth sfx k
+  | .stackalloc size align ts body k =>
+    let ind := mkIndent depth
+    let subInd := mkIndent (depth + 2)
+    let tsS := fmtTyListStr ts
+    let bLines := wrapParenLines subInd (fmtTFlatLines (depth + 2) "" body) " <|"
+    [s!"{ind}TFlat.stackalloc {size} {align} {tsS}"] ++ bLines ++ fmtTFlatLines depth sfx k
 
 private def fmtTBlocksLines (depth : Nat) (sfx : String) {rs : List Ty} :
     {sig : List (List Ty)} → TBlocks rs sig → List String

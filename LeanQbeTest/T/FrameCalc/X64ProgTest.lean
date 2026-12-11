@@ -86,8 +86,8 @@ theorem stack_sib_rmw_prog_correct [layout : WellFormedLayout stack_sib_rmw_prog
   kstep
   kframe
   tactic =>
-  rw [Effects.All_require_write_access]
-  dsimp only [Effects.All]
+  rw [Kraken.Effects.All_require_write_access]
+  dsimp only [Kraken.Effects.All]
   apply Eventually.done
   show UInt64.ofBitVec (rsp.toBitVec - 8#64 + 8#64) = rsp
   simp [BitVec.sub_add_cancel]
@@ -118,9 +118,11 @@ theorem symreg_store_region_correct (r : Reg64) (a : BitVec 64) {R : DataMem →
     (h_mem : (region a 8 ⋆ R) s.dmem)
     (hk : ∀ s' : MachineData,
       (cell64 a (s.regs.get64 r) ⋆ R) s'.dmem → post ⟨s', p.upper⟩) :
-    (MachineData.store s a (s.regs.get64 r) fun s' => Effects.done ⟨s', p.upper⟩).All post := by
+    (MachineData.store s a (s.regs.get64 r) fun s' =>
+      Kraken.Effects.done ⟨s', p.upper⟩).All post := by
   sym => kstep; kframe; kstep; tactic =>
-  exact hk _ (by framecalc)
+  change post ⟨{ s with dmem := Mem.storeInt s.dmem a 8 (s.regs.get64 r).toInt }, p.upper⟩
+  exact hk _ (by dsimp only; framecalc)
 
 #assert_std3 sib_prog_correct
 #assert_std3 stack_sib_rmw_prog_correct

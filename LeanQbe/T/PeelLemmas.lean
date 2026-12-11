@@ -580,6 +580,8 @@ private theorem peelAuxFlat_callsOk {a : List SigEntry} {x : List Sym} {rs : Lis
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [peelAuxFlat, PassFlatKit.callsOkTF]
     exact peelAuxFlat_callsOk k budget depth _ _ _ _ _ _ hΔ hwf.2 hL hc
+  | .roAddr _ k, budget, depth, inVD, outVD, inLD, outLD, inVE, inLE, _, _, hΔ, hwf, hL, hc =>
+    peelAuxFlat_callsOk k budget depth _ _ _ _ _ _ hΔ hwf hL hc
   | .load _ _ k, budget, depth, inVD, outVD, inLD, outLD, inVE, inLE, _, _, hΔ, hwf, hL, hc => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [peelAuxFlat, PassFlatKit.callsOkTF]
@@ -588,11 +590,26 @@ private theorem peelAuxFlat_callsOk {a : List SigEntry} {x : List Sym} {rs : Lis
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [peelAuxFlat, PassFlatKit.callsOkTF]
     exact peelAuxFlat_callsOk k budget depth _ _ _ _ _ _ hΔ hwf.2 hL hc
-  | .call _ _ _ k, budget, depth, inVD, outVD, inLD, outLD, inVE, inLE, _, _, hΔ, hwf,
+  | .call _ _ _ k _, budget, depth, inVD, outVD, inLD, outLD, inVE, inLE, _, _, hΔ, hwf,
       hL, hc => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [peelAuxFlat, PassFlatKit.callsOkTF] at hc ⊢
     exact ⟨hc.1, peelAuxFlat_callsOk k budget depth _ _ _ _ _ _ hΔ hwf.2 hL hc.2⟩
+  | .callTable _ _ _ _ k, budget, depth, inVD, outVD, inLD, outLD, inVE, inLE, _, _, hΔ, hwf,
+      hL, hc => by
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    dsimp only [peelAuxFlat, PassFlatKit.callsOkTF] at hc ⊢
+    exact ⟨hc.1, peelAuxFlat_callsOk k budget depth _ _ _ _ _ _ hΔ hwf.2 hL hc.2⟩
+  | .stackalloc _ _ ts body k, budget, depth, inVD, outVD, inLD, outLD, inVE, inLE, _, _, hΔ, hwf,
+      hL, hc => by
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    dsimp only [peelAuxFlat, PassFlatKit.callsOkTF] at hc ⊢
+    have hLb : PeelLblCalls (rs := rs) a x 1
+        (Trie.empty.insert 0 ⟨ts, (.outer 0 : PeelLFlat rs ts)⟩) :=
+      peelLblCalls_insert (rs := rs) (inLD := 0) (inLE := .empty)
+        (fun _ h0 => absurd h0 (Nat.not_lt_zero _)) (ts := ts) (.outer 0) trivial
+    exact ⟨peelAuxFlat_callsOk body budget depth _ _ _ _ _ _ rfl hwf.1 hLb hc.1,
+      peelAuxFlat_callsOk k budget depth _ _ _ _ _ _ hΔ hwf.2 hL hc.2⟩
   | .jnz _ t e, budget, depth, inVD, outVD, inLD, outLD, inVE, inLE, _, _, hΔ, hwf, hL, hc => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [peelAuxFlat, PassFlatKit.callsOkTF] at hc ⊢
@@ -814,6 +831,10 @@ private theorem peelAuxFlat_wfCheck {rs : List Ty} :
     refine ⟨checkArgs_resolveEnvArgs hV hwf.1, ?_⟩
     rw [insertFreshWith_var_eq]
     exact peelAuxFlat_wfCheck k budget depth (hV.pushTup_fresh ts) (hL.push_Vout ts) hwf.2
+  | .roAddr _ k, budget, depth, _, _, _, _, _, _, _, _, _, _, hV, hL, hwf =>
+    peelAuxFlat_wfCheck k budget depth
+      (by simpa [Tup.levels, toArgTup, pushTypes, insertTupEnv] using hV.pushTup_fresh [i64])
+      (by simpa [pushTypes] using hL.push_Vout [i64]) hwf
   | .load t _ k, budget, depth, _, _, _, _, _, _, _, _, _, _, hV, hL, hwf => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [peelAuxFlat, TFlat.wfCheck]; simp only [Bool.and_eq_true]
@@ -826,12 +847,31 @@ private theorem peelAuxFlat_wfCheck {rs : List Ty} :
     dsimp only [peelAuxFlat, TFlat.wfCheck]; simp only [Bool.and_eq_true]
     exact ⟨⟨checkArg_resolveEnvArg hV hwf.1.1, checkArg_resolveEnvArg hV hwf.1.2⟩,
       peelAuxFlat_wfCheck k budget depth hV hL hwf.2⟩
-  | .call _ bs _ k, budget, depth, _, _, _, _, _, _, _, _, _, _, hV, hL, hwf => by
+  | .call _ bs _ k _, budget, depth, _, _, _, _, _, _, _, _, _, _, hV, hL, hwf => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [peelAuxFlat, TFlat.wfCheck]; simp only [Bool.and_eq_true]
     refine ⟨checkArgs_resolveEnvArgs hV hwf.1, ?_⟩
     rw [insertFreshWith_var_eq]
     exact peelAuxFlat_wfCheck k budget depth (hV.pushTup_fresh bs) (hL.push_Vout bs) hwf.2
+  | .callTable _ bs _ _ k, budget, depth, _, _, _, _, _, _, _, _, _, _, hV, hL, hwf => by
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    dsimp only [peelAuxFlat, TFlat.wfCheck]; simp only [Bool.and_eq_true]
+    refine ⟨⟨checkArg_resolveEnvArg hV hwf.1.1, checkArgs_resolveEnvArgs hV hwf.1.2⟩, ?_⟩
+    rw [insertFreshWith_var_eq]
+    exact peelAuxFlat_wfCheck k budget depth (hV.pushTup_fresh bs) (hL.push_Vout bs) hwf.2
+  | .stackalloc _ _ ts body k, budget, depth, Γ, Γ', _, _, inVD, outVD, _, _, inVE, _,
+      hV, hL, hwf => by
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    dsimp only [peelAuxFlat, TFlat.wfCheck]; simp only [Bool.and_eq_true]
+    have hVb : VEnvWf (i64 :: Γ) (i64 :: Γ') (inVD + 1) (outVD + 1)
+        (inVE.insert inVD ⟨i64, .var outVD⟩) := by
+      simpa [Tup.levels, toArgTup, pushTypes, insertTupEnv] using hV.pushTup_fresh [i64]
+    have hL0 : LEnvWf (rs := rs) (i64 :: Γ') [] [ts] 0 1 .empty :=
+      ⟨rfl, rfl, fun _ _ h0 _ => absurd h0 (Nat.not_lt_zero _)⟩
+    have hLb := hL0.cons (.outer 0) ⟨Nat.zero_lt_one, rfl⟩
+    refine ⟨peelAuxFlat_wfCheck body budget depth hVb hLb hwf.1, ?_⟩
+    rw [insertFreshWith_var_eq]
+    exact peelAuxFlat_wfCheck k budget depth (hV.pushTup_fresh ts) (hL.push_Vout ts) hwf.2
   | .jnz _ t e, budget, depth, _, _, _, _, _, _, _, _, _, _, hV, hL, hwf => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [peelAuxFlat, TFlat.wfCheck]; simp only [Bool.and_eq_true]
@@ -1013,6 +1053,7 @@ private theorem denote_wp_mono (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X : X
     cases hda : denoteArgs vs _
     · rw [hda] at h; exact h
     · rw [hda] at h; exact OpCode.wp_mono _ _ (fun xs hxs => denote_wp_mono Γ₀ Q X k hmono m hxs) h
+  | .roAddr _ _, _, _, _, _, _, h => False.elim h
   | .load _ a k, vs, _, _, hmono, m, h => by
     dsimp only [denote] at h ⊢
     cases hda : denoteArg vs a
@@ -1029,12 +1070,26 @@ private theorem denote_wp_mono (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X : X
       | some a' =>
         rw [hdv, hda] at h
         exact ⟨h.1, denote_wp_mono Γ₀ Q X k hmono _ h.2⟩
-  | .call _ _ args k, vs, _, _, hmono, m, h => by
+  | .call _ _ args k _, vs, _, _, hmono, m, h => by
     dsimp only [denote] at h ⊢
     cases hda : denoteArgs vs args
     · rw [hda] at h; exact h
     · rw [hda] at h; obtain ⟨P, E, hG, hP, hE⟩ := h
       exact ⟨P, E, hG, fun r m' hr => denote_wp_mono Γ₀ Q X k hmono m' (hP r m' hr), hE⟩
+  | .callTable _ _ idx args k, vs, _, _, hmono, m, h => by
+    dsimp only [denote] at h ⊢
+    cases hdi : denoteArg vs idx with
+    | none => rw [hdi] at h; exact h
+    | some _ =>
+      cases hda : denoteArgs vs args with
+      | none => rw [hdi, hda] at h; exact h
+      | some _ =>
+        rw [hdi, hda] at h; obtain ⟨f, hf, P, E, hG, hP, hE⟩ := h
+        exact ⟨f, hf, P, E, hG, fun r m' hr => denote_wp_mono Γ₀ Q X k hmono m' (hP r m' hr), hE⟩
+  | .stackalloc size align ts body k, vs, _, _, hmono, m, ⟨hok, h⟩ =>
+    ⟨hok, fun p bs hal hlen m_all hsep done hd₂ =>
+      h p bs hal hlen m_all hsep done fun res m_out ⟨m', hm', hk⟩ =>
+        hd₂ res m_out ⟨m', hm', denote_wp_mono Γ₀ Q X k hmono m' hk⟩⟩
   | .jnz c t e, vs, _, _, hmono, m, h => by
     dsimp only [denote] at h ⊢
     cases hdc : denoteArg vs c
@@ -1264,6 +1319,7 @@ private theorem peelAuxFlat_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X : X
     refine OpCode.wp_mono code _ (fun xs hxs => ?_) h
     rw [insertFreshWith_var_eq]
     exact peelAuxFlat_wp Γ₀ Q X k budget depth (hV.pushTup_fresh xs) (hL.push_Vout xs) hwf.2 m hxs
+  | .roAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, h => False.elim h
   | .load t a k, budget, depth, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hV, hL, hwf, m, h => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     obtain ⟨a', hda⟩ := denoteArg_eq_of_checkArg_isSome hV.2.1 hwf.1
@@ -1289,7 +1345,7 @@ private theorem peelAuxFlat_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X : X
     dsimp only [wp] at h ⊢
     rw [hvv, hva]
     exact ⟨h.1, peelAuxFlat_wp Γ₀ Q X k budget depth hV hL hwf.2 _ h.2⟩
-  | .call _ _ args k, budget, depth, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+  | .call _ _ args k _, budget, depth, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
       hV, hL, hwf, _, h => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     obtain ⟨args', hda⟩ := denoteArgs_eq_of_checkArgs_isSome hV.2.1 hwf.1
@@ -1303,6 +1359,49 @@ private theorem peelAuxFlat_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X : X
     rw [insertFreshWith_var_eq]
     exact peelAuxFlat_wp Γ₀ Q X k budget depth (hV.pushTup_fresh r) (hL.push_Vout r)
       hwf.2 m' (hP r m' hr)
+  | .callTable _ _ idx args k, budget, depth, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+      hV, hL, hwf, _, h => by
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    obtain ⟨idx', hdi⟩ := denoteArg_eq_of_checkArg_isSome hV.2.1 hwf.1.1
+    obtain ⟨args', hda⟩ := denoteArgs_eq_of_checkArgs_isSome hV.2.1 hwf.1.2
+    obtain ⟨idx'', hdi', hvi⟩ := denoteArg_resolveEnvArg_val hV hwf.1.1 idx' hdi
+    obtain ⟨args'', hda', hv⟩ := denoteArgs_resolveEnvArgs_vals hV hwf.1.2 args' hda
+    dsimp only [peelAuxFlat, denote] at h ⊢
+    rw [hdi, hda] at h; rw [hdi', hda']
+    dsimp only [wp] at h ⊢
+    rw [hvi, hv]
+    rcases h with ⟨f, hf, P, E, hG, hP, hE⟩
+    refine ⟨f, hf, P, E, hG, fun r m' hr => ?_, hE⟩
+    rw [insertFreshWith_var_eq]
+    exact peelAuxFlat_wp Γ₀ Q X k budget depth (hV.pushTup_fresh r) (hL.push_Vout r)
+      hwf.2 m' (hP r m' hr)
+  | .stackalloc size align ts body k, budget, depth, Γ, Γ', _, _, inVD, outVD, _, _, inVE, _,
+      vs, vs', ls, _, hV, hL, hwf, _, h => by
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    dsimp only [peelAuxFlat, denote, wp] at h ⊢
+    refine ⟨h.1, fun p bs hal hlen m_all hsep done hd₂ => ?_⟩
+    have hd₁ : ∀ res m_out,
+        (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧
+          wp Γ₀ Q X (denote Val Cont k (pushTup res vs) ls) m') → done res m_out := by
+      intro res m_out ⟨m', hm', hk⟩
+      refine hd₂ res m_out ⟨m', hm', ?_⟩
+      rw [insertFreshWith_var_eq]
+      exact peelAuxFlat_wp Γ₀ Q X k budget depth (hV.pushTup_fresh res) (hL.push_Vout res)
+        hwf.2 m' hk
+    have hVb : VEnvOk (i64 :: Γ) (i64 :: Γ') (inVD + 1) (outVD + 1)
+        (inVE.insert inVD ⟨i64, .var outVD⟩) (⟨i64, p⟩ :: vs) (⟨i64, p⟩ :: vs') := by
+      simpa only [pushTypes, pushTup, Tup.levels, toArgTup, insertTupEnv, List.length_singleton,
+        Nat.zero_add] using hV.pushTup_fresh (ts := [i64]) (p, ())
+    let Q' : Post rs := fun r m_out =>
+      ∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ Q r m'
+    let X' : XPost := fun g cs xs m_out => (Std.ExtHashMap.sep (X g cs xs) (region p size)) m_out
+    have hL0 : LEnvWp Γ₀ Q' X' (i64 :: Γ') (⟨i64, p⟩ :: vs') [] [ts] 0 1 .empty [] [⟨ts, done⟩] :=
+      ⟨rfl, .nil, rfl, .cons .nil, fun _ _ h0 _ => absurd h0 (Nat.not_lt_zero _)⟩
+    have hLb := hL0.cons (.outer 0) done ⟨Nat.zero_lt_one, rfl, done, by
+      dsimp only [lookupL, listGet?]; exact PassFlatKit.castListTy_self ts done,
+      fun _ _ hx => hx⟩
+    exact peelAuxFlat_wp Γ₀ Q' X' body budget depth hVb hLb hwf.1 m_all
+      (h.2 p bs hal hlen m_all hsep done hd₁)
   | .jnz c t e, budget, depth, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hV, hL, hwf, m, h => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     obtain ⟨c', hdc⟩ := denoteArg_eq_of_checkArg_isSome hV.2.1 hwf.1.1

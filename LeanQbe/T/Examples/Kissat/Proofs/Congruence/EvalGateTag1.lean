@@ -565,7 +565,7 @@ private theorem ev_unit_garb_wp (Γ : Env)
   have hlen_uf : ArrLensOk h congUnitFoldArrs vs := fun a ha => by
     rw [← hun_uf a ha]; exact hok_g.1.arr_lens a (congUnitFoldArrs_sub_evalGate ha)
   have hcore_vs : CongDenseCore F0 F_cur h vs :=
-    cg_congDenseCore_congr hok_g.1.core rfl rfl rfl rfl rfl hok_g.1.core.cur_level_zero rfl rfl
+    cg_congDenseCore_congr hok_g.1.core rfl rfl rfl rfl rfl rfl hok_g.1.core.cur_level_zero rfl rfl
       hok_g.1.core.witness.inconsistent_sound
       (hun_uf .values (by decide)).symm (hun_uf .level (by decide)).symm
       (hun_uf .reason (by decide)).symm (hun_uf .trail (by decide)).symm
@@ -684,7 +684,7 @@ private theorem ev_equiv_garb_wp (Γ : Env)
     · subst hs; exact hsc_len_vs
     · rw [← hun_ee c hs]; exact hok_g.1.arr_lens c (congEvalEquivArrs_sub_evalGate hc)
   have hcore_vs : CongDenseCore F0 F_cur h vs :=
-    cg_congDenseCore_congr hok_g.1.core rfl rfl rfl rfl rfl hok_g.1.core.cur_level_zero rfl rfl
+    cg_congDenseCore_congr hok_g.1.core rfl rfl rfl rfl rfl rfl hok_g.1.core.cur_level_zero rfl rfl
       hok_g.1.core.witness.inconsistent_sound
       (hun_ee .values (by decide)).symm (hun_ee .level (by decide)).symm
       (hun_ee .reason (by decide)).symm (hun_ee .trail (by decide)).symm
@@ -724,7 +724,7 @@ private theorem ev_equiv_garb_wp (Γ : Env)
         · have h1 := hlen_ee' c hc
           cases c <;> first | exact absurd rfl hs | exact h1
       have hcore_eeg : CongDenseCore F0 F_cur h' vs_ee_g :=
-        cg_congDenseCore_congr hdc' rfl rfl rfl rfl rfl hdc'.cur_level_zero rfl rfl
+        cg_congDenseCore_congr hdc' rfl rfl rfl rfl rfl rfl hdc'.cur_level_zero rfl rfl
           hdc'.witness.inconsistent_sound
           (ArrVals.get_set_ne (b := .values) vs_ee (by decide) _)
           (ArrVals.get_set_ne (b := .level) vs_ee (by decide) _)

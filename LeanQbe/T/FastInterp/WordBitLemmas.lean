@@ -773,31 +773,30 @@ private theorem bswapBytes_testBit :
         simp [hlt1, show i - 8 * k < 64 by omega, hle8,
           show i - 8 * k - 8 = i - 8 * (k + 1) by omega, hff]
 
-theorem bswap64_shr_eq_bswapWord {n : Nat} (hn0 : 0 < n) (hn : n ≤ 64) (h8 : n % 8 = 0)
+theorem bswap64_shr_eq_bswapWord {n : Nat} (hnb : 0 < 8 * (n / 8)) (hn : n ≤ 64)
     (a : BitVec n) :
-    bswap64 (enc (.bits n) a) >>> (UInt8.ofNat (64 - n)).toUInt64 =
+    bswap64 (enc (.bits n) a) >>> (UInt8.ofNat (64 - 8 * (n / 8))).toUInt64 =
       bswapWord n (enc (.bits n) a) := by
   apply UInt64.toNat.inj
   apply Nat.eq_of_testBit_eq
   intro i
   by_cases hi : i < 64
-  · have hsh : (UInt8.ofNat (64 - n)).toUInt64 = UInt64.ofNat (64 - n) := by
+  · have hsh : (UInt8.ofNat (64 - 8 * (n / 8))).toUInt64 = UInt64.ofNat (64 - 8 * (n / 8)) := by
       apply UInt64.toNat.inj
       rw [UInt8.toNat_toUInt64, UInt8.toNat_ofNat', UInt64.toNat_ofNat',
-        Nat.mod_eq_of_lt (by omega : 64 - n < 2 ^ 8),
-        Nat.mod_eq_of_lt (by omega : 64 - n < 2 ^ 64)]
-    rw [hsh, u64_testBit_shr (by omega : 64 - n < 64)]
+        Nat.mod_eq_of_lt (by omega : 64 - 8 * (n / 8) < 2 ^ 8),
+        Nat.mod_eq_of_lt (by omega : 64 - 8 * (n / 8) < 2 ^ 64)]
+    rw [hsh, u64_testBit_shr (by omega : 64 - 8 * (n / 8) < 64)]
     dsimp only [bswapWord]
     rw [bswapBytes_testBit (n / 8) (by omega) (enc (.bits n) a) (0 : UInt64) hi]
-    by_cases hin : i < n
-    · rw [bswap64_testBit (enc (.bits n) a) (by omega : i + (64 - n) < 64)]
-      simp only [show i < 8 * (n / 8) by omega, ↓reduceIte]
-      have hidx : 8 * (7 - (i + (64 - n)) / 8) + (i + (64 - n)) % 8 =
+    by_cases hin : i < 8 * (n / 8)
+    · rw [bswap64_testBit (enc (.bits n) a) (by omega : i + (64 - 8 * (n / 8)) < 64)]
+      simp only [hin, ↓reduceIte]
+      have hidx : 8 * (7 - (i + (64 - 8 * (n / 8))) / 8) + (i + (64 - 8 * (n / 8))) % 8 =
           8 * (n / 8 - 1 - i / 8) + i % 8 := by omega
       rw [hidx]
-    · simp only [show ¬ (i < 8 * (n / 8)) by omega, ↓reduceIte, UInt64.toNat_zero,
-        Nat.zero_testBit]
-      have hge64 : 64 ≤ i + (64 - n) := by omega
+    · simp only [hin, ↓reduceIte, UInt64.toNat_zero, Nat.zero_testBit]
+      have hge64 : 64 ≤ i + (64 - 8 * (n / 8)) := by omega
       exact u64_testBit_lt hge64
   · rw [u64_testBit_lt (by omega), u64_testBit_lt (by omega)]
 

@@ -233,6 +233,10 @@ theorem validateBoolL_eq {rs : List Ty} (plan : BoolLPlan GroupBoolSpec) :
     obtain ⟨_, ha⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.1)
     cases plan <;> simp [denote, ha, validateBoolLPhoas, validateBoolLFlat]
     exact validateBoolL_eq _ k (ctxTypes_pushTup_rev (Tup.units ts) hΓ) hΔ hmL hwf.2
+  | .roAddr _ k, _, _, _, _, _, _, hΓ, hΔ, hmL, hwf => by
+    dsimp only [TFlat.wfCheck] at hwf
+    cases plan <;> simp [denote, validateBoolLPhoas, validateBoolLFlat]
+    exact validateBoolL_eq _ k (.cons hΓ) hΔ hmL hwf
   | .load _ _ k, _, _, _, _, _, _, hΓ, hΔ, hmL, hwf => by
     simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
     obtain ⟨_, ha⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1)
@@ -244,11 +248,27 @@ theorem validateBoolL_eq {rs : List Ty} (plan : BoolLPlan GroupBoolSpec) :
     obtain ⟨_, ha⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1.2)
     cases plan <;> simp [denote, hv, ha, validateBoolLPhoas, validateBoolLFlat]
     exact validateBoolL_eq _ k hΓ hΔ hmL hwf.2
-  | .call _ bs _ k, _, _, _, _, _, _, hΓ, hΔ, hmL, hwf => by
+  | .call _ bs _ k _, _, _, _, _, _, _, hΓ, hΔ, hmL, hwf => by
     simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
     obtain ⟨_, ha⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.1)
     cases plan <;> simp [denote, ha, validateBoolLPhoas, validateBoolLFlat]
     exact validateBoolL_eq _ k (ctxTypes_pushTup_rev (Tup.units bs) hΓ) hΔ hmL hwf.2
+  | .callTable _ bs _ _ k, _, _, _, _, _, _, hΓ, hΔ, hmL, hwf => by
+    simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
+    obtain ⟨_, hi⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1.1)
+    obtain ⟨_, ha⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.1.2)
+    cases plan <;> simp [denote, hi, ha, validateBoolLPhoas, validateBoolLFlat]
+    exact validateBoolL_eq _ k (ctxTypes_pushTup_rev (Tup.units bs) hΓ) hΔ hmL hwf.2
+  | .stackalloc _ _ ts body k, _, _, _, _, _, _, hΓ, hΔ, hmL, hwf => by
+    simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
+    cases plan <;> simp [denote, validateBoolLPhoas, validateBoolLFlat]
+    have hmL' : TrieCtxMatch 1 (Trie.empty.insert 0 ⟨ts, (true : SgpImpl.BoolL ts)⟩)
+        ([⟨ts, (true : SgpImpl.BoolL ts)⟩] : List ((ts : List Ty) × SgpImpl.BoolL ts)) := by
+      simpa only [insertTupEnv, pushTup, List.length_singleton, Nat.zero_add] using
+        trieCtxMatch_insertTupEnv (TrieCtxMatch.empty (f := SgpImpl.BoolL))
+          (ts := [ts]) ((true : SgpImpl.BoolL ts), ())
+    rw [validateBoolL_eq _ body (.cons hΓ) (.cons .nil) hmL' hwf.1,
+      validateBoolL_eq _ k (ctxTypes_pushTup_rev (Tup.units ts) hΓ) hΔ hmL hwf.2]
   | .jnz _ t e, _, _, _, _, _, _, hΓ, hΔ, hmL, hwf => by
     simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
     obtain ⟨_, hc⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1.1)

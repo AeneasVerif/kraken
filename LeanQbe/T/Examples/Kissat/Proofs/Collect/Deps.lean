@@ -987,6 +987,7 @@ public theorem flushBinRangeSparseSpec_of_spec {Γ : Env}
         let h' := h.set_first_reducible fred'
         let vs' := ((vs.set .arena ar').set .scratch_buf scr').set .reason rsns'
         MoveEndPost h vs.arena ar' scr' vs.reason rsns' vs.values first_red.toNat dst.toNat rwOut →
+        (fred' = 0xFFFFFFFF#64 ∨ RefInChain ar' first_red.toNat dst.toNat fred'.toNat) →
         (Eq (h'.At hp) ⋆ ArrSet h' sparseCollectArrs vs' ⋆ R) m' →
         Q () m'
 
@@ -1001,7 +1002,7 @@ public theorem moveEndSparseSpec_of_spec {Γ : Env}
   refine hMove (hp, first_red, dst, ()) m Q X
     ⟨h, vs.arena, vs.scratch_buf, vs.reason, vs.values, rw0,
       ArrSet h (sparseCollectArrs.filter (· ∉ collectMoveEndArrs)) vs ⋆ R, hpre,
-      sep_cast hm1 (by ac_rfl), fun ar' scr' rsns' fred' rwOut m' hpost hm' => ?_⟩
+      sep_cast hm1 (by ac_rfl), fun ar' scr' rsns' fred' rwOut m' hpost hfr hm' => ?_⟩
   let h' := h.set_first_reducible fred'
   have hc : h.CfgEq h' := rfl
   have hunw : ∀ a ∉ collectMoveEndArrs,
@@ -1009,7 +1010,7 @@ public theorem moveEndSparseSpec_of_spec {Γ : Env}
     intro a ha
     exact arrVals_set3_ne (fun h => ha (h ▸ by decide)) (fun h => ha (h ▸ by decide))
       (fun h => ha (h ▸ by decide))
-  refine hQ ar' scr' rsns' fred' rwOut m' hpost ?_
+  refine hQ ar' scr' rsns' fred' rwOut m' hpost hfr ?_
   refine arrSet_merge_wrap hc collectMoveEndArrs_sub_sparse sparseCollectArrs_nodup
     collectMoveEndArrs_nodup (fun a ha => by
       rcases (by simpa [collectMoveEndArrs] using ha :

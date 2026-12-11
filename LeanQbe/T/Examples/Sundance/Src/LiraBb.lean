@@ -20,7 +20,10 @@ Data-pure, acyclic `C0++` (`0` recursion, `0` stack `alloca`) integer/mixed LIRA
 and Nelson-Oppen theory combination coordinator:
 - Explicit heap-allocated `BranchFrame` stack machine branching on `x <= qd_floor(val[x])` vs
   `qd_floor(val[x]) + 1 <= x` whenever an integer-sorted variable has a fractional or non-zero
-  $\delta$ `QDelta` assignment (preserving integrality independent of Real $\delta^* > 0$ in LIRA).
+  $\delta$ `QDelta` assignment (preserving integrality independent of Real $\delta^* > 0$ in LIRA),
+  exploring the branch nearer to `val[x]` first (the ceiling side when its fractional part exceeds
+  `1/2`) while recording the split tree in canonical floor-left / ceiling-right order.
+- Final-model materialization (`lra_materialize_model`) only on an integral SAT leaf.
 - Conflict-directed B&B pruning on both left and right branches whenever a leaf/subtree refutation
   does not depend on the branch split hypothesis, followed by iterative post-order topological
   compaction (`left_idx < self`, `right_idx < self`, `root = n_final_nodes - 1`).
@@ -51,15 +54,18 @@ namespace sundance::lira {
 static constexpr u32 BB_RAW_LEAF  = 0u;
 static constexpr u32 BB_RAW_SPLIT = 1u;
 
+// `ceil_first` frames explore the `ceil_bi <= x` branch before `x <= floor_bi`;
+// `first_raw_idx` is the refutation of whichever branch ran first.
 struct BranchFrame {
   u64 floor_bi;
-  u64 ceil_bi;
+  u32 ceil_first;
+  u32 frame_pad;
   u32 split_var;
   u32 simplex_lvl;
   u32 left_hyp_id;
   u32 right_hyp_id;
   u32 phase;
-  u32 left_raw_idx;
+  u32 first_raw_idx;
 };
 
 struct BbRawNode {
@@ -269,11 +275,12 @@ u32 lira_bb_record_leaf(LiraBbState *bb) {
     u32 oc = bb->cap_leaf_entries;
     u32 nc_cap = oc * 2u;
     while (nc_cap < bb->n_leaf_entries + nc) { nc_cap = nc_cap * 2u; }
-    u64 ph = grow_arr(tab->heap, reinterpret_cast<u64>(bb->leaf_hyps), oc, nc_cap, 4ULL);
-    u64 pw = grow_arr(tab->heap, reinterpret_cast<u64>(bb->leaf_weights),
-                      oc, nc_cap, sizeof(BigRat));
-    if (ph == 0ULL || pw == 0ULL) { tab->oom_flag = 1u; return LIRA_NONE; }
+    C0Heap *h = tab->heap;
+    u64 ph = grow_arr(h, reinterpret_cast<u64>(bb->leaf_hyps), oc, nc_cap, 4ULL);
+    if (ph == 0ULL) { tab->oom_flag = 1u; return LIRA_NONE; }
     bb->leaf_hyps = reinterpret_cast<u32 *>(ph);
+    u64 pw = grow_arr(h, reinterpret_cast<u64>(bb->leaf_weights), oc, nc_cap, sizeof(BigRat));
+    if (pw == 0ULL) { tab->oom_flag = 1u; return LIRA_NONE; }
     bb->leaf_weights = reinterpret_cast<BigRat *>(pw);
     bb->cap_leaf_entries = nc_cap;
   }
@@ -357,9 +364,10 @@ bool lira_bb_compact_postorder(LiraBbState *bb, u32 root_raw_idx) {
     u32 nc = oc * 2u;
     while (nc < nr) { nc = nc * 2u; }
     u64 pm = grow_arr(h, reinterpret_cast<u64>(bb->compact_map), oc, nc, 4ULL);
-    u64 ps = grow_arr(h, reinterpret_cast<u64>(bb->compact_stk), oc * 2u, nc * 2u, 4ULL);
-    if (pm == 0ULL || ps == 0ULL) { bb->tab->oom_flag = 1u; return false; }
+    if (pm == 0ULL) { bb->tab->oom_flag = 1u; return false; }
     bb->compact_map = reinterpret_cast<u32 *>(pm);
+    u64 ps = grow_arr(h, reinterpret_cast<u64>(bb->compact_stk), oc * 2u, nc * 2u, 4ULL);
+    if (ps == 0ULL) { bb->tab->oom_flag = 1u; return false; }
     bb->compact_stk = reinterpret_cast<u32 *>(ps);
     bb->cap_compact = nc;
   }
@@ -693,13 +701,34 @@ cpp0_decl! (wf := true, prune_inline := true) lira_bb_loop_and_no "
 
 namespace sundance::lira {
 
+// Whether `val[v]` lies strictly above `floor_bi + 1/2` (explore the nearer, ceiling side first).
+static inline i32 bb_prefer_ceil(LiraTableau *tab, u32 v, u64 floor_bi) {
+  BiPool *pool = tab->pool;
+  BigRat *fl_r = &tab->rat_scr[42];
+  BigRat *frac = &tab->rat_scr[43];
+  BigRat *half = &tab->rat_scr[44];
+  fl_r->num = floor_bi;
+  fl_r->den = BI_ONE;
+  if (br_sub(pool, frac, &tab->val[v].rat, fl_r) == 0ULL ||
+      br_from_i64_pair(pool, half, 1, 2) == 0ULL) {
+    return -1;
+  }
+  i64 c = br_cmp(pool, frac, half);
+  if (c == -2) { return -1; }
+  return (c > 0) ? 1 : 0;
+}
+
 static inline bool bb_open_split_frame(LiraBbState *bb, u32 frame_idx,
                                        u32 split_var, u64 floor_bi) {
   LiraTableau *tab = bb->tab;
   BiPool *pool = tab->pool;
   u64 ceil_bi = bi_add(pool, floor_bi, BI_ONE);
   u64 neg_fl  = bi_neg(pool, floor_bi);
-  if (ceil_bi == BI_OOM || neg_fl == BI_OOM) { tab->oom_flag = 1u; return false; }
+  i32 ceil_first = bb_prefer_ceil(tab, split_var, floor_bi);
+  if (ceil_bi == BI_OOM || neg_fl == BI_OOM || ceil_first < 0) {
+    tab->oom_flag = 1u;
+    return false;
+  }
 
   // Left hypothesis: 1 * x_v + (-floor_bi) <= 0
   tab->col_snap[0u] = split_var;
@@ -715,17 +744,18 @@ static inline bool bb_open_split_frame(LiraBbState *bb, u32 frame_idx,
 
   u32 saved_lvl = tab->decision_level;
   if (!lra_push_level(tab)) { return false; }
-  if (!lra_assert_hyp(tab, l_hid)) { return false; }
+  if (!lra_assert_hyp(tab, (ceil_first != 0) ? r_hid : l_hid)) { return false; }
 
   BranchFrame *fr = &bb->frames[frame_idx];
   fr->floor_bi = floor_bi;
-  fr->ceil_bi = ceil_bi;
+  fr->ceil_first = static_cast<u32>(ceil_first);
+  fr->frame_pad = 0u;
   fr->split_var = split_var;
   fr->simplex_lvl = saved_lvl;
   fr->left_hyp_id = l_hid;
   fr->right_hyp_id = r_hid;
   fr->phase = 0u;
-  fr->left_raw_idx = LIRA_NONE;
+  fr->first_raw_idx = LIRA_NONE;
   bb->stat_bb_splits = bb->stat_bb_splits + 1ULL;
   return true;
 }
@@ -757,7 +787,8 @@ u64 lira_bb_solve(LiraBbState *bb) {
 
   u32 fv0 = lira_find_fractional_var(tab);
   if (fv0 == LIRA_NONE) {
-    return (tab->oom_flag != 0u) ? LIRA_UNKNOWN : LIRA_SAT;
+    if (tab->oom_flag != 0u || !lra_materialize_model(tab)) { return LIRA_UNKNOWN; }
+    return LIRA_SAT;
   }
   u64 fl0 = tab->limb_scr[0u];
   if (lira_check_row_eq_gcd(tab)) {
@@ -787,11 +818,12 @@ u64 lira_bb_solve(LiraBbState *bb) {
     if (rc == LIRA_SAT) {
       u32 fv = lira_find_fractional_var(tab);
       if (fv == LIRA_NONE) {
-        if (tab->oom_flag != 0u) {
+        if (tab->oom_flag != 0u || !lra_materialize_model(tab)) {
           lra_backtrack(tab, base_lvl);
           return LIRA_UNKNOWN;
         }
-        // model_val[] already materialized at integer solution; unwind temporary B&B bounds
+        // Materialized under the B&B bounds (any delta valid there stays valid once they are
+        // removed); unwind the temporary B&B bounds.
         lra_backtrack(tab, base_lvl);
         return LIRA_SAT;
       }
@@ -819,32 +851,36 @@ u64 lira_bb_solve(LiraBbState *bb) {
       return LIRA_UNKNOWN;
     }
 
-    bool switched_to_right = false;
+    bool switched_branch = false;
     while (sp > 0u) {
       BranchFrame *top = &bb->frames[sp - 1u];
       lra_backtrack(tab, top->simplex_lvl);
+      u32 first_hid = (top->ceil_first != 0u) ? top->right_hyp_id : top->left_hyp_id;
+      u32 second_hid = (top->ceil_first != 0u) ? top->left_hyp_id : top->right_hyp_id;
       if (top->phase == 0u) {
-        if (!lira_bb_subtree_uses_hyp(bb, child_idx, top->left_hyp_id)) {
+        if (!lira_bb_subtree_uses_hyp(bb, child_idx, first_hid)) {
           bb->stat_bb_pruned = bb->stat_bb_pruned + 1ULL;
           sp = sp - 1u;
           continue;
         }
-        top->left_raw_idx = child_idx;
+        top->first_raw_idx = child_idx;
         top->phase = 1u;
-        if (!lra_push_level(tab) || !lra_assert_hyp(tab, top->right_hyp_id)) {
+        if (!lra_push_level(tab) || !lra_assert_hyp(tab, second_hid)) {
           lra_backtrack(tab, base_lvl);
           return LIRA_UNKNOWN;
         }
-        switched_to_right = true;
+        switched_branch = true;
         break;
       } else {
-        if (!lira_bb_subtree_uses_hyp(bb, child_idx, top->right_hyp_id)) {
+        if (!lira_bb_subtree_uses_hyp(bb, child_idx, second_hid)) {
           bb->stat_bb_pruned = bb->stat_bb_pruned + 1ULL;
           sp = sp - 1u;
           continue;
         }
+        u32 left_idx = (top->ceil_first != 0u) ? child_idx : top->first_raw_idx;
+        u32 right_idx = (top->ceil_first != 0u) ? top->first_raw_idx : child_idx;
         u32 sp_node = lira_bb_record_split(bb, top->split_var, top->floor_bi,
-                                           top->left_raw_idx, child_idx,
+                                           left_idx, right_idx,
                                            top->left_hyp_id, top->right_hyp_id);
         if (sp_node == LIRA_NONE) {
           lra_backtrack(tab, base_lvl);
@@ -854,7 +890,7 @@ u64 lira_bb_solve(LiraBbState *bb) {
         sp = sp - 1u;
       }
     }
-    if (!switched_to_right && sp == 0u) {
+    if (!switched_branch && sp == 0u) {
       if (!lira_bb_compact_postorder(bb, child_idx)) { return LIRA_UNKNOWN; }
       return LIRA_UNSAT;
     }

@@ -206,15 +206,6 @@ ISA_PARITY_ALLOWLIST: dict[str, dict[str, dict[str, str]]] = {
             "rtC0CoreARCH_nat_to_str_fnSpec": "Arm64 runtime cert naming includes Arm64 suffix",
         },
     },
-    "Machine.lean": {
-        "x64_only": {
-            "all_divide_error_def": "X64-only divide-error (#DE) fault semantics",
-            "all_gp_unaligned_def": "X64-only #GP unaligned-SSE fault semantics",
-        },
-        "arm64_only": {
-            "all_unaligned_sp_def": "Arm64-only unaligned-SP fault semantics",
-        },
-    },
 }
 
 

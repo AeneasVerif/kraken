@@ -93,12 +93,12 @@ private theorem sb_load_key {Γ : Env} {Q : Post []} {X : XPost}
        .let_ { sig := [i64, i64], code := .shl i64, args := (.var p1.1, .var p2.1, ()) } fun p3 =>
        .let_ { sig := [i32], code := .zext 32 64, args := (.var lit, ()) } fun p4 =>
        .let_ { sig := [i64, i64], code := .or i64, args := (.var p3.1, .var p4.1, ()) } k) m := by
-  rw [wp_let_zext_eq]; refine ⟨by decide, ?_⟩
+  rw [wp_let_zext_eq]
   refine bv_load_u32 hm (by rw [bv32_zext64_toNat]; exact hi) ?_
-  rw [wp_let_zext_eq]; refine ⟨by decide, ?_⟩
-  rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩
+  rw [wp_let_zext_eq]
+  rw [wp_let_sext_eq]
   rw [wp_let_shl_eq]; dsimp only [Arg.val]
-  rw [wp_let_zext_eq]; refine ⟨by decide, ?_⟩
+  rw [wp_let_zext_eq]
   rw [wp_let_or_eq]; dsimp only [Arg.val]
   exact hk _
 
@@ -350,10 +350,9 @@ private theorem sort_heap_wp {Γ : Env} {Q : Post []} {X : XPost}
       have h1 := hbd2 (mIdx - 1#64).toNat (by rw [hm1]; pruned_omega)
       rwa [List.getElem?_eq_getElem hm1_len, Option.getD_some] at h1
     rw [wp_let_sub_eq]; dsimp only
-    rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩
+    rw [wp_let_sext_eq]
     refine bv_load_u32 (sb_tmp hm2) h0_len ?_
-    rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩
-    rw [wp_let_mul_eq, wp_let_add_eq]; dsimp only
+    rw [wp_let_sext_eq, wp_let_mul_eq, wp_let_add_eq]; dsimp only
     refine bv_load_u32 (sb_tmp hm2) hm1_len ?_
     refine wp_store_array (i := 0) (by decide) (by dsimp only [lift2]; simp) h0_len (sb_tmp hm2)
       fun m3 hm3 => ?_

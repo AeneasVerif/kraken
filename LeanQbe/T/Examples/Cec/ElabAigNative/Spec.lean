@@ -39,21 +39,21 @@ open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Cec.Seq
 open LeanQbe.T.Examples.Cec.Netlist
 
-@[expose] public section
+public section
 
 /-! ## 1. `ELAG` v1 Binary Wire Format Constants & Data Structures -/
 
 /-- Little-endian `"ELAG"` magic (`0x47414C45`). -/
-def elabAigMagic : Nat := 0x47414C45
+@[expose] def elabAigMagic : Nat := 0x47414C45
 
 /-- Wire format version (`1`). -/
-def elabAigVersion : Nat := 1
+@[expose] def elabAigVersion : Nat := 1
 
 /-- Maximum total atom + gate count ensuring `2 * (I + L + 1 + A) < 2^32`. -/
-def elabAigMaxVar : Nat := 0x3FFFFFFF
+@[expose] def elabAigMaxVar : Nat := 0x3FFFFFFF
 
 /-- Read a `32`-bit little-endian unsigned word from byte list `bs` at byte offset `off`. -/
-def rd32At (bs : List UInt8) (off : Nat) : UInt32 :=
+@[expose] def rd32At (bs : List UInt8) (off : Nat) : UInt32 :=
   let b0 := (bs.getD off 0).toUInt32
   let b1 := (bs.getD (off + 1) 0).toUInt32
   let b2 := (bs.getD (off + 2) 0).toUInt32
@@ -61,7 +61,7 @@ def rd32At (bs : List UInt8) (off : Nat) : UInt32 :=
   b0 ||| (b1 <<< 8) ||| (b2 <<< 16) ||| (b3 <<< 24)
 
 /-- Read word `idx` (4-byte little-endian unsigned `u32` promoted to `Nat`) from `bs`. -/
-def rdWord (bs : List UInt8) (idx : Nat) : Nat :=
+@[expose] def rdWord (bs : List UInt8) (idx : Nat) : Nat :=
   (rd32At bs (4 * idx)).toNat
 
 /-- Primitive 2-input flattened combinational / flop-next-state witness operation:
@@ -77,7 +77,7 @@ structure ElabPrimOp where
   deriving DecidableEq, Repr, Inhabited
 
 /-- Semantic Boolean evaluation of one `ElabPrimOp` under a net valuation `env`. -/
-def ElabPrimOp.eval (env : NetId → Bool) (op : ElabPrimOp) : Bool :=
+@[expose] def ElabPrimOp.eval (env : NetId → Bool) (op : ElabPrimOp) : Bool :=
   match op.tag with
   | 0 => op.aId != 0
   | 1 => env op.aId ^^ (op.bId != 0)
@@ -105,24 +105,24 @@ structure ElabAigWire where
   deriving DecidableEq, Repr, Inhabited
 
 /-- Total number of 32-bit words in an `ELAG` v1 buffer for given header dimensions. -/
-def elabAigTotalWords (numNets nPi nFlop nPo nAnd nOp : Nat) : Nat :=
+@[expose] def elabAigTotalWords (numNets nPi nFlop nPo nAnd nOp : Nat) : Nat :=
   8 + 2 * nAnd + numNets + nPi + 3 * nFlop + 2 * nPo + 4 * nOp
 
 /-- Word offsets of each section inside an `ELAG` v1 buffer. -/
-def offAnds : Nat := 8
-def offNet (nAnd : Nat) : Nat := 8 + 2 * nAnd
-def offPi (nAnd numNets : Nat) : Nat := offNet nAnd + numNets
-def offFlop (nAnd numNets nPi : Nat) : Nat := offPi nAnd numNets + nPi
-def offPo (nAnd numNets nPi nFlop : Nat) : Nat := offFlop nAnd numNets nPi + 3 * nFlop
-def offOp (nAnd numNets nPi nFlop nPo : Nat) : Nat :=
+@[expose] def offAnds : Nat := 8
+@[expose] def offNet (nAnd : Nat) : Nat := 8 + 2 * nAnd
+@[expose] def offPi (nAnd numNets : Nat) : Nat := offNet nAnd + numNets
+@[expose] def offFlop (nAnd numNets nPi : Nat) : Nat := offPi nAnd numNets + nPi
+@[expose] def offPo (nAnd numNets nPi nFlop : Nat) : Nat := offFlop nAnd numNets nPi + 3 * nFlop
+@[expose] def offOp (nAnd numNets nPi nFlop nPo : Nat) : Nat :=
   offPo nAnd numNets nPi nFlop + 2 * nPo
 
 /-- Extract the underlying combinational `Aig` (`A = nPi + nFlop`, `nodes = ands`). -/
-def ElabAigWire.toAig (w : ElabAigWire) : Aig :=
+@[expose] def ElabAigWire.toAig (w : ElabAigWire) : Aig :=
   { A := w.nPi + w.nFlop, nodes := w.ands }
 
 /-- Extract the sequential `AigerSeq` represented by `w`. -/
-def ElabAigWire.toAigerSeq (w : ElabAigWire) : AigerSeq :=
+@[expose] def ElabAigWire.toAigerSeq (w : ElabAigWire) : AigerSeq :=
   { I := w.nPi, L := w.nFlop, O := w.nPo, A := w.nAnd
   , latchNext := w.flopNextLits
   , latchReset := Array.replicate w.nFlop .undef
@@ -131,7 +131,7 @@ def ElabAigWire.toAigerSeq (w : ElabAigWire) : AigerSeq :=
 
 /-- Parse an `ELAG` v1 byte list into `ElabAigWire` (checking magic, version, and exact byte
 length `4 * totalWords`). -/
-def parseElabAigWire (bs : List UInt8) : Option ElabAigWire :=
+@[expose] def parseElabAigWire (bs : List UInt8) : Option ElabAigWire :=
   if bs.length < 32 then none
   else if rdWord bs 0 != elabAigMagic || rdWord bs 1 != elabAigVersion then none
   else
@@ -174,7 +174,7 @@ handles constant folding (`la = 0`, `lb = 0`, `la = lb ^ 1`), identities (`la = 
 `la = lb`), and direct gate lookup (`outLit = baseLits + 2 * gIdx`,
 `ands[gIdx] ∈ {(la,lb), (lb,la)}`).
 -/
-def checkAndEqWords (bs : List UInt8) (baseLits nAnd outLit la lb : Nat) : Bool :=
+@[expose] def checkAndEqWords (bs : List UInt8) (baseLits nAnd outLit la lb : Nat) : Bool :=
   if la == 0 || lb == 0 || la == (lb ^^^ 1) then
     outLit == 0
   else if la == 1 then
@@ -192,30 +192,30 @@ def checkAndEqWords (bs : List UInt8) (baseLits nAnd outLit la lb : Nat) : Bool 
       (g0 == la && g1 == lb) || (g0 == lb && g1 == la)
 
 /-- Bounded range-all predicate `∀ k ∈ [0, n), p k = true` (matching our QBE `loop`s 1-to-1). -/
-def allRange (n : Nat) (p : Nat → Bool) : Bool :=
+@[expose] def allRange (n : Nat) (p : Nat → Bool) : Bool :=
   match n with
   | 0 => true
   | k + 1 => allRange k p && p k
 
 /-- Check section 1: every AIG AND gate `k < nAnd` is acyclic (`a < lhs ∧ b < lhs`). -/
-def checkAndsSection (bs : List UInt8) (baseLits nAnd : Nat) : Bool :=
+@[expose] def checkAndsSection (bs : List UInt8) (baseLits nAnd : Nat) : Bool :=
   allRange nAnd fun k =>
     let lhs := baseLits + 2 * k
     rdWord bs (offAnds + 2 * k) < lhs && rdWord bs (offAnds + 2 * k + 1) < lhs
 
 /-- Check section 2: every `netToLit[id]` (`id < numNets`) is in-bounds `< maxLit`. -/
-def checkNetsSection (bs : List UInt8) (oN numNets maxLit : Nat) : Bool :=
+@[expose] def checkNetsSection (bs : List UInt8) (oN numNets maxLit : Nat) : Bool :=
   allRange numNets fun id => rdWord bs (oN + id) < maxLit
 
 /-- Check section 3: every PI `i < nPi` binds `netToLit[piIds[i]] = 2 * (i + 1)`. -/
-def checkPisSection (bs : List UInt8) (oN oP numNets nPi : Nat) : Bool :=
+@[expose] def checkPisSection (bs : List UInt8) (oN oP numNets nPi : Nat) : Bool :=
   allRange nPi fun i =>
     let pid := rdWord bs (oP + i)
     pid < numNets && rdWord bs (oN + pid) == 2 * (i + 1)
 
 /-- Check section 4: every flop `j < nFlop` binds `netToLit[qId] = 2 * (nPi + j + 1)` and
 `netToLit[nextId] = nextLit`. -/
-def checkFlopsSection (bs : List UInt8) (oN oF numNets nPi nFlop : Nat) : Bool :=
+@[expose] def checkFlopsSection (bs : List UInt8) (oN oF numNets nPi nFlop : Nat) : Bool :=
   allRange nFlop fun j =>
     let qId     := rdWord bs (oF + 3 * j)
     let nextId  := rdWord bs (oF + 3 * j + 1)
@@ -224,7 +224,7 @@ def checkFlopsSection (bs : List UInt8) (oN oF numNets nPi nFlop : Nat) : Bool :
     nextId < numNets && rdWord bs (oN + nextId) == nextLit
 
 /-- Check section 5: every PO `k < nPo` binds `netToLit[poId] = poLit`. -/
-def checkPosSection (bs : List UInt8) (oN oO numNets nPo : Nat) : Bool :=
+@[expose] def checkPosSection (bs : List UInt8) (oN oO numNets nPo : Nat) : Bool :=
   allRange nPo fun k =>
     let poId  := rdWord bs (oO + 2 * k)
     let poLit := rdWord bs (oO + 2 * k + 1)
@@ -232,7 +232,7 @@ def checkPosSection (bs : List UInt8) (oN oO numNets nPo : Nat) : Bool :=
 
 /-- Check section 6: every primitive op `k < nOp` (`CONST`/`COPY-NOT`/`AND`/`OR`) matches the AIG
 under `netToLit`. -/
-def checkOpsSection (bs : List UInt8) (baseLits nAnd oN oOp numNets nOp : Nat) : Bool :=
+@[expose] def checkOpsSection (bs : List UInt8) (baseLits nAnd oN oOp numNets nOp : Nat) : Bool :=
   allRange nOp fun k =>
     let outId := rdWord bs (oOp + 4 * k)
     let tag   := rdWord bs (oOp + 4 * k + 1)
@@ -256,7 +256,7 @@ def checkOpsSection (bs : List UInt8) (baseLits nAnd oN oOp numNets nOp : Nat) :
 
 /-- Complete `O(N)` linear-pass `ELAG` v1 wire validator (matched 1-to-1 by our verified x86-64
 QBE checker `elab_aig_check_bytes`). -/
-def checkElabAigWire (bs : List UInt8) : Bool :=
+@[expose] def checkElabAigWire (bs : List UInt8) : Bool :=
   if bs.length < 32 then false
   else if rdWord bs 0 != elabAigMagic || rdWord bs 1 != elabAigVersion then false
   else
@@ -285,7 +285,7 @@ def checkElabAigWire (bs : List UInt8) : Bool :=
 
 /-- Raw atom assignment encoding `(inp : Bits nPi, st : Bits nFlop)` matching
 `AigLowerCore.encodeEnv`. -/
-def encodeEnvRaw (nPi nFlop : Nat) (inp : Bits nPi) (st : Bits nFlop) : Nat → Bool :=
+@[expose] def encodeEnvRaw (nPi nFlop : Nat) (inp : Bits nPi) (st : Bits nFlop) : Nat → Bool :=
   fun n =>
     if n == 0 then false
     else if h1 : n - 1 < nPi then inp ⟨n - 1, h1⟩

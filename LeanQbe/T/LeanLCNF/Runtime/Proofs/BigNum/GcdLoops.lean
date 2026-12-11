@@ -5,8 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0BigNum
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_divmod
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_trim
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.GcdMath
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.DivModMath
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.LimbHelpers
@@ -59,9 +58,8 @@ private theorem bv64_64_eq : (64 : BitVec 64) = 64#64 := rfl
 private theorem wp_let_sext32_64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (args : Tup (Arg Val) [.bits 32]) (k : Tup Val [.bits 64] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.sext 32 64) args) k) m =
-      wp Γ Q X (k (args.1.val.signExtend 64, ())) m := by
-  rw [wp_let_sext_eq]
-  exact propext ⟨fun h => h.2, fun h => ⟨by decide, h⟩⟩
+      wp Γ Q X (k (args.1.val.signExtend 64, ())) m :=
+  wp_let_sext_eq 32 64 args k
 
 private theorem sext32_64_1 : BitVec.signExtend 64 (1 : BitVec 32) = 1#64 := rfl
 
@@ -73,7 +71,7 @@ local macro "step_pure" : tactic =>
       LeanQbe.T.wp_let_or_eq, LeanQbe.T.wp_let_cmp_eq,
       LeanQbe.T.wp_let_clz_eq, LeanQbe.T.wp_let_ctz_eq,
       LeanQbe.T.wp_let_umulw_eq, wp_let_addc_p2, wp_let_subb_p2, wp_let_sext32_64,
-      LeanQbe.T.Ty.hasFloat, LeanQbe.T.lift2, LeanQbe.T.liftCmp, LeanQbe.T.CmpOp.evalBits,
+      LeanQbe.T.lift2, LeanQbe.T.liftCmp, LeanQbe.T.CmpOp.evalBits,
       LeanQbe.T.Arg.val_var, LeanQbe.T.Arg.val_imm, LeanQbe.T.Arg.val,
       LeanQbe.T.vals_nil, LeanQbe.T.vals_cons, LeanQbe.T.Blocks.get,
       bv64_0_eq, bv64_1_eq, bv64_2_eq, bv64_8_eq, bv64_64_eq, sext32_64_1,

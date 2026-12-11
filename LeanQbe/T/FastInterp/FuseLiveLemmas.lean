@@ -37,9 +37,12 @@ open LeanQbe.T LeanQbe.T.Native
 public theorem allBelow_iff (n : Nat) (p : Nat → Bool) :
     allBelow n p = true ↔ ∀ i, i < n → p i = true := by
   induction n with
-  | zero => simp [allBelow]
+  | zero =>
+    change true = true ↔ _
+    exact ⟨fun _ i hi => absurd hi (Nat.not_lt_zero i), fun _ => rfl⟩
   | succ k ih =>
-    simp only [allBelow, Bool.and_eq_true, ih]
+    change (allBelow k p && p k) = true ↔ _
+    rw [Bool.and_eq_true, ih]
     constructor
     · intro ⟨hk, hp⟩ i hi
       rcases Nat.lt_succ_iff_lt_or_eq.mp hi with hlt | rfl
@@ -52,10 +55,11 @@ public theorem rangeAll_iff (base count : Nat) (p : Nat → Bool) :
     rangeAll base count p = true ↔ ∀ i, base ≤ i → i < base + count → p i = true := by
   induction count generalizing base with
   | zero =>
-    simp only [rangeAll, Nat.add_zero, true_iff]
-    intro i h1 h2; omega
+    change true = true ↔ _
+    exact ⟨fun _ i h1 h2 => by omega, fun _ => rfl⟩
   | succ k ih =>
-    simp only [rangeAll, Bool.and_eq_true, ih (base + 1)]
+    change (p base && rangeAll (base + 1) k p) = true ↔ _
+    rw [Bool.and_eq_true, ih (base + 1)]
     constructor
     · intro ⟨hb, hr⟩ i h1 h2
       rcases Nat.eq_or_lt_of_le h1 with rfl | hlt
@@ -87,11 +91,12 @@ public theorem wfRange_get {code : Array Instr} {fns : Array FnInfo} {fn : FnInf
   | zero => intro _ _ hk; cases hk
   | succ m ih =>
     intro k hwf hk
-    simp only [wfRange] at hwf
+    dsimp only [wfRange] at hwf
     cases hget : code[start]? with
-    | none => simp [hget] at hwf
+    | none => rw [hget] at hwf; cases hwf
     | some ins0 =>
-      simp only [hget, Bool.and_eq_true] at hwf
+      rw [hget] at hwf; dsimp only at hwf
+      simp only [Bool.and_eq_true] at hwf
       cases k with
       | zero =>
         refine ⟨ins0, ?_, hwf.1⟩
@@ -108,13 +113,13 @@ public theorem isTerm_eq_isTerminator (ins : Instr) :
 
 public theorem progClosed_eq_closed (P : Prog) :
     progClosed P = P.closed := by
-  simp only [progClosed, Prog.closed]
+  dsimp only [progClosed, Prog.closed]
   have hfn : (fnClosed P.code) = (FnInfo.closed P.code) := by
     funext fn
-    simp only [fnClosed, FnInfo.closed]
+    dsimp only [fnClosed, FnInfo.closed]
     cases P.code[fn.entry.toNat + fn.codeLen.toNat - 1]? with
     | none => rfl
-    | some ins => simp [isTerm_eq_isTerminator]
+    | some ins => exact isTerm_eq_isTerminator ins
   rw [hfn]
 
 private theorem array_getD_lt {α : Type} (xs : Array α) {i : Nat} (d : α) (hi : i < xs.size) :
@@ -138,8 +143,9 @@ public theorem remapInstr_wf {fns fns' : Array FnInfo} {fn fn' : FnInfo}
       tgtInRange fn' (UInt32.ofNat (fn'.entry.toNat + pm.getD (tgt.toNat - e) 0)) = true) :
     (remapInstr pm e fn'.entry.toNat ins).wf fns' fn' = true := by
   rcases hsig with ⟨_, hrc, hns⟩
-  cases ins <;>
-    simp only [remapInstr, Instr.wf, hns, hrc] at hwf ⊢
+  cases ins <;> (
+    dsimp only [remapInstr, Instr.wf] at hwf ⊢
+    try simp only [hns, hrc] at hwf ⊢)
   all_goals try exact hwf
   all_goals try (exact htgt _ rfl)
   all_goals try (
@@ -316,6 +322,7 @@ public theorem prefixPreSize_le_full (builds : Array FnBuild) : ∀ k ≤ builds
 private theorem emitAllFns_aux (fnNames : Array String) (builds : Array FnBuild)
     (tot : Nat) (htot : tot = prefixPreSize builds builds.size) (htot_lt : tot < 2 ^ 32)
     (i curEntry : Nat) (codeAcc : Array Instr) (fnsAcc : Array FnInfo)
+    (callTables : Array (Array UInt32))
     (hi : i ≤ builds.size)
     (hcur : curEntry = prefixPreSize builds i)
     (hcode_sz : codeAcc.size = curEntry)
@@ -331,7 +338,7 @@ private theorem emitAllFns_aux (fnNames : Array String) (builds : Array FnBuild)
         codeAcc[prefixPreSize builds k + j]? =
           some (remapInstr b.pcMap b.fn.entry.toNat (prefixPreSize builds k)
             (b.pre[j]'hj))) :
-    let P' := emitAllFns fnNames builds i curEntry codeAcc fnsAcc
+    let P' := emitAllFns fnNames builds i curEntry codeAcc fnsAcc callTables
     P'.fnNames = fnNames ∧
     ∃ (hfns_eq : P'.fns.size = builds.size),
       P'.code.size = tot ∧
@@ -365,7 +372,7 @@ private theorem emitAllFns_aux (fnNames : Array String) (builds : Array FnBuild)
     have hcur_lt : curEntry < 2 ^ 32 := by omega
     have hlen_lt : b.pre.size < 2 ^ 32 := by dsimp [b]; omega
     refine emitAllFns_aux fnNames builds tot htot htot_lt (i + 1) (curEntry + b.pre.size)
-      (codeAcc ++ remapped) (fnsAcc.push fn') (by omega)
+      (codeAcc ++ remapped) (fnsAcc.push fn') callTables (by omega)
       (by rw [hcur, hsucc]) (by simp [remapped, hcode_sz]) (by simp [hfns_sz]) ?_
     intro k hk
     rcases Nat.lt_succ_iff_lt_or_eq.mp hk with hlt | heq
@@ -411,8 +418,9 @@ private theorem emitAllFns_aux (fnNames : Array String) (builds : Array FnBuild)
   termination_by builds.size - i
 
 public theorem emitAllFns_inv {fnNames : Array String} {builds : Array FnBuild}
+    {callTables : Array (Array UInt32)}
     {tot : Nat} (htot : tot = builds.foldl (fun s b => s + b.pre.size) 0) (htot_lt : tot < 2 ^ 32) :
-    let P' := emitAllFns fnNames builds 0 0 #[] #[]
+    let P' := emitAllFns fnNames builds 0 0 #[] #[] callTables
     P'.fnNames = fnNames ∧
     ∃ (hfns_eq : P'.fns.size = builds.size),
       P'.code.size = tot ∧
@@ -428,8 +436,32 @@ public theorem emitAllFns_inv {fnNames : Array String} {builds : Array FnBuild}
             some (remapInstr b.pcMap b.fn.entry.toNat (prefixPreSize builds k)
               (b.pre[j]'hj))) :=
   emitAllFns_aux fnNames builds tot (by rw [htot, prefixPreSize_full]) htot_lt
-    0 0 #[] #[] (Nat.zero_le _) (prefixPreSize_zero builds).symm rfl rfl
+    0 0 #[] #[] callTables (Nat.zero_le _) (prefixPreSize_zero builds).symm rfl rfl
     (fun _ hk => absurd hk (Nat.not_lt_zero _))
+
+public theorem emitAllFns_callTables (fnNames : Array String) (builds : Array FnBuild)
+    (i newEntry : Nat) (codeAcc : Array Instr) (fnsAcc : Array FnInfo)
+    (callTables : Array (Array UInt32)) :
+    (emitAllFns fnNames builds i newEntry codeAcc fnsAcc callTables).callTables = callTables := by
+  unfold emitAllFns
+  split
+  · exact emitAllFns_callTables fnNames builds (i + 1) _ _ _ callTables
+  · rfl
+  termination_by builds.size - i
+
+private theorem and9_true {a b c d e f g h i : Bool}
+    (H : (((((((a && b) && c) && d) && e) && f) && g) && h) && i = true) :
+    a = true ∧ b = true ∧ c = true ∧ d = true ∧ e = true ∧
+      f = true ∧ g = true ∧ h = true ∧ i = true := by
+  have ⟨H, hi⟩ := Bool.and_eq_true _ _ |>.mp H
+  have ⟨H, hh⟩ := Bool.and_eq_true _ _ |>.mp H
+  have ⟨H, hg⟩ := Bool.and_eq_true _ _ |>.mp H
+  have ⟨H, hf⟩ := Bool.and_eq_true _ _ |>.mp H
+  have ⟨H, he⟩ := Bool.and_eq_true _ _ |>.mp H
+  have ⟨H, hd⟩ := Bool.and_eq_true _ _ |>.mp H
+  have ⟨H, hc⟩ := Bool.and_eq_true _ _ |>.mp H
+  have ⟨ha, hb⟩ := Bool.and_eq_true _ _ |>.mp H
+  exact ⟨ha, hb, hc, hd, he, hf, hg, hh, hi⟩
 
 public theorem verifyScan_spec {fns : Array FnInfo} {fn : FnInfo} {slice : Array Instr}
     {liveIn : Array (Array Bool)} {pre : Array Instr} {pcMap : Array Nat} {bounds : Array Bool}
@@ -472,10 +504,9 @@ public theorem verifyScan_spec {fns : Array FnInfo} {fn : FnInfo} {slice : Array
               fn.entry.toNat ≤ tgt.toNat &&
               let off := tgt.toNat - fn.entry.toNat
               off < slice.size && bounds.getD off false) = true := by
-  simp only [verifyScan, Bool.and_eq_true] at h
-  rcases h with ⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h5b⟩, h6⟩, h7⟩, h8⟩
-  exact ⟨by simpa using h1, by simpa using h2, by simpa using h3, by simpa using h4,
-    h5, by simpa using h5b, h6, h7, h8⟩
+  obtain ⟨h1, h2, h3, h4, h5, h5b, h6, h7, h8⟩ := and9_true h
+  exact ⟨of_decide_eq_true h1, of_decide_eq_true h2, eq_of_beq h3, eq_of_beq h4,
+    h5, eq_of_beq h5b, h6, h7, h8⟩
 
 private theorem wfRange_of_fn {P' : Prog} {fns : Array FnInfo} {builds : Array FnBuild} {k : Nat}
     (hk : k < builds.size)
@@ -559,17 +590,17 @@ public theorem fuseCore_wf (P : Prog) (hwf : P.wf = true) : (fuseCore P).wf = tr
     | none => exact hwf
     | some pair =>
       rcases pair with ⟨builds, tot⟩
-      dsimp only
+      change (emitAllFns P.fnNames builds 0 0 #[] #[] P.callTables).wf = true
       obtain ⟨hbsz, htot_lt, htot, hbk⟩ := buildAllFns_inv hb
-      have hinv := emitAllFns_inv (fnNames := P.fnNames) htot htot_lt
+      have hinv := emitAllFns_inv (fnNames := P.fnNames) (callTables := P.callTables) htot htot_lt
       dsimp only at hinv
       rcases hinv with ⟨hfnNames, hfns_sz', hcode_sz', hper⟩
       have hpwf := hwf
       simp only [Prog.wf, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq,
         Array.all_eq_true'] at hpwf ⊢
       rcases hpwf with ⟨⟨⟨⟨hsz_eq, _⟩, hfns_lt⟩, hnodup⟩, hfns_all⟩
-      have hsz_match : (emitAllFns P.fnNames builds 0 0 #[] #[]).fns.size =
-          (emitAllFns P.fnNames builds 0 0 #[] #[]).fnNames.size := by
+      have hsz_match : (emitAllFns P.fnNames builds 0 0 #[] #[] P.callTables).fns.size =
+          (emitAllFns P.fnNames builds 0 0 #[] #[] P.callTables).fnNames.size := by
         rw [hfnNames, hfns_sz', hbsz, hsz_eq]
       refine ⟨⟨⟨⟨hsz_match, by omega⟩, by omega⟩, by simpa [hfnNames] using hnodup⟩, ?_⟩
       intro fn' hmem
@@ -590,15 +621,16 @@ public theorem fuseCore_wf (P : Prog) (hwf : P.wf = true) : (fuseCore P).wf = tr
         rw [← prefixPreSize_succ hk_b]
         exact prefixPreSize_le_full builds (k + 1) hk_b
       have hfns_sig : ∀ (i : Nat) (h1 : i < P.fns.size)
-          (h2 : i < (emitAllFns P.fnNames builds 0 0 #[] #[]).fns.size),
-          (emitAllFns P.fnNames builds 0 0 #[] #[]).fns[i].arity = P.fns[i].arity ∧
-          (emitAllFns P.fnNames builds 0 0 #[] #[]).fns[i].retCount = P.fns[i].retCount := by
+          (h2 : i < (emitAllFns P.fnNames builds 0 0 #[] #[] P.callTables).fns.size),
+          (emitAllFns P.fnNames builds 0 0 #[] #[] P.callTables).fns[i].arity = P.fns[i].arity ∧
+          (emitAllFns P.fnNames builds 0 0 #[] #[] P.callTables).fns[i].retCount =
+            P.fns[i].retCount := by
         intro i hi1 hi2
         have hib : i < builds.size := by omega
         obtain ⟨_, _, hai, hrci, _, _⟩ := hper i hib
         have hbfni := (hbk i hi1).1
         exact ⟨by rw [hai, hbfni], by rw [hrci, hbfni]⟩
-      have hcode_eq_pref : (emitAllFns P.fnNames builds 0 0 #[] #[]).code.size =
+      have hcode_eq_pref : (emitAllFns P.fnNames builds 0 0 #[] #[] P.callTables).code.size =
           prefixPreSize builds builds.size := by
         rw [hcode_sz', htot, ← prefixPreSize_full]
       refine ⟨⟨⟨by omega, by rw [he, hcl, hcode_eq_pref]; exact hle_tot⟩,
@@ -617,21 +649,22 @@ public theorem fuseCore_closed (P : Prog) (hc : P.closed = true) :
     | none => exact hc
     | some pair =>
       rcases pair with ⟨builds, tot⟩
-      dsimp only
+      change (emitAllFns P.fnNames builds 0 0 #[] #[] P.callTables).closed = true
       obtain ⟨hbsz, htot_lt, htot, hbk⟩ := buildAllFns_inv hb
-      have hinv := emitAllFns_inv (fnNames := P.fnNames) htot htot_lt
+      have hinv := emitAllFns_inv (fnNames := P.fnNames) (callTables := P.callTables) htot htot_lt
       dsimp only at hinv
       rcases hinv with ⟨_, hfns_sz', _, hper⟩
-      simp only [Prog.closed, Array.all_eq_true', FnInfo.closed]
+      simp only [Prog.closed, Array.all_eq_true']
       intro fn' hmem
+      dsimp only [FnInfo.closed]
       obtain ⟨k, hk_lt, rfl⟩ := Array.mem_iff_getElem.mp hmem
       have hk_b : k < builds.size := by omega
       have hk_p : k < P.fns.size := by omega
       obtain ⟨he, hcl, _, _, _, hcode⟩ := hper k hk_b
       obtain ⟨_, hbok⟩ := hbk k hk_p
       obtain ⟨_, hpre_pos, _, _, _, _, hlast_term, _, _⟩ := verifyScan_spec hbok.scan_ok
-      have hidx : (emitAllFns P.fnNames builds 0 0 #[] #[]).fns[k].entry.toNat +
-          (emitAllFns P.fnNames builds 0 0 #[] #[]).fns[k].codeLen.toNat - 1 =
+      have hidx : (emitAllFns P.fnNames builds 0 0 #[] #[] P.callTables).fns[k].entry.toNat +
+          (emitAllFns P.fnNames builds 0 0 #[] #[] P.callTables).fns[k].codeLen.toNat - 1 =
           prefixPreSize builds k + (builds[k].pre.size - 1) := by
         rw [he, hcl]; omega
       rw [hidx, hcode (builds[k].pre.size - 1) (by omega)]
@@ -781,6 +814,81 @@ public theorem fuse_closed (P : Prog) (hc : P.closed = true) : (fuse P).closed =
   · exact hc
   · exact fuseAmode_closed_aux _ (cleanProgJmps_closed (fuseCore P) (fuseCore_closed P hc))
 
+private theorem amodePackSlices0_fnStackBytes (fnNames : Array String) (fns : Array FnInfo)
+    (slices : Array (Array Instr)) (callTables : Array (Array UInt32)) :
+    (amodePackSlices0 fnNames fns slices callTables).fnStackBytes = #[] := by
+  unfold amodePackSlices0
+  have hgo : ∀ i newEntry codeAcc fnsAcc,
+      (amodePackSlices0.go fnNames fns slices callTables i newEntry codeAcc fnsAcc).fnStackBytes =
+        #[] := by
+    intro i
+    induction hrem : fns.size - i generalizing i with
+    | zero =>
+      intro newEntry codeAcc fnsAcc
+      unfold amodePackSlices0.go
+      have hge : ¬ i < fns.size := by omega
+      simp [hge]
+    | succ k ih =>
+      intro newEntry codeAcc fnsAcc
+      unfold amodePackSlices0.go
+      have hlt : i < fns.size := by omega
+      simp only [hlt, ↓reduceDIte]
+      exact ih (i + 1) (by omega) _ _ _
+  exact hgo 0 0 _ _
+
+private theorem foldAmodeProg_fnStackBytes (P : Prog) (prot : Array (Array Bool))
+    (wholeFn : Array Bool) (hns : P.fnStackBytes = #[]) :
+    (foldAmodeProg P prot wholeFn).fnStackBytes = #[] := by
+  unfold foldAmodeProg
+  split
+  · exact hns
+  · dsimp only; split
+    · exact hns
+    · split <;> exact hns
+
+private theorem elimDeadProg1_fnStackBytes (P : Prog) (prot : Array (Array Bool))
+    (wholeFn : Array Bool) (hns : P.fnStackBytes = #[]) :
+    (elimDeadProg1 P prot wholeFn).1.fnStackBytes = #[] := by
+  unfold elimDeadProg1
+  split
+  · exact hns
+  · dsimp only; split
+    · exact hns
+    · split
+      · exact amodePackSlices0_fnStackBytes ..
+      · exact hns
+
+private theorem fuseAmode_fnStackBytes_aux (P : Prog) (hns : P.fnStackBytes = #[]) :
+    (fuseAmode P).fnStackBytes = #[] := by
+  rcases fuseAmode_step_eq_aux P with
+    h | ⟨prot, wholeFn, P1, r2, r3, r4, r5, hP1, hr2, hr3, hr4, hr5, h⟩
+  · rw [h]; exact hns
+  · have h1 : P1.fnStackBytes = #[] := hP1 ▸ foldAmodeProg_fnStackBytes P prot wholeFn hns
+    have h2 : r2.1.fnStackBytes = #[] := hr2 ▸ elimDeadProg1_fnStackBytes P1 prot wholeFn h1
+    have h3 : r3.1.fnStackBytes = #[] := hr3 ▸ elimDeadProg1_fnStackBytes r2.1 r2.2.1 wholeFn h2
+    have h4 : r4.1.fnStackBytes = #[] := hr4 ▸ elimDeadProg1_fnStackBytes r3.1 r3.2.1 wholeFn h3
+    have h5 : r5.1.fnStackBytes = #[] := hr5 ▸ elimDeadProg1_fnStackBytes r4.1 r4.2.1 wholeFn h4
+    rcases h with h | h | h | h <;> rw [h]
+    · exact h2
+    · exact h3
+    · exact h4
+    · exact h5
+
+/-- `fuse` preserves `fnStackBytes = #[]`. -/
+public theorem fuse_fnStackBytes (P : Prog) (hns : P.fnStackBytes = #[]) :
+    (fuse P).fnStackBytes = #[] := by
+  have hfc : ∀ Q : Prog, Q.fnStackBytes = #[] → (fuseCore Q).fnStackBytes = #[] := fun Q hq => by
+    unfold fuseCore; split; · exact hq
+    · cases buildAllFns Q 0 #[] 0 false with
+      | none => exact hq
+      | some pair => rcases pair with ⟨_, _⟩; simp [Prog.copyStackMeta, hq]
+  have hcp : ∀ Q : Prog, Q.fnStackBytes = #[] → (cleanProgJmps Q).fnStackBytes = #[] :=
+      fun Q hq => by
+    unfold cleanProgJmps; split; · exact hq
+    · dsimp only; split <;> simp [packSlicesFor, Prog.copyStackMeta, hq]
+  unfold fuse; split; · exact hns
+  · exact fuseAmode_fnStackBytes_aux _ (hcp (fuseCore P) (hfc P hns))
+
 /-! ## 4. Algebraic & Comparison Equivalence Helpers -/
 
 public theorem u64_and_fullMask (x : UInt64) : x &&& fullMask64 = x := by
@@ -838,7 +946,7 @@ private theorem sext64_56_toInt (x : UInt64) :
     have heq0 : sext64 56 x = sext64 56 (UInt64.ofNat (x.toNat % 256)) := by
       simp only [sext64, heq1]; rw [u64_shl56_trunc8]
     rw [heq0]
-    simp only [sext64, sextWord, enc]
+    dsimp only [sext64, sextWord, enc]
     have h8 : ((8 : Nat) == 0) = false := rfl
     simp only [h8, Bool.false_eq_true, ↓reduceIte]
     have heq1' : (56 : UInt8).toUInt64 = (64 - 8 : Nat).toUInt64 := rfl
@@ -1019,11 +1127,12 @@ public theorem frameAgree_readSlice {ns : Nat} {row : Array Bool} {f f' : List U
   | zero => intro _ _; rfl
   | succ m ih =>
     intro hle hr
-    simp only [rangeAll, Bool.and_eq_true] at hr
+    change (row.getD base false && rangeAll (base + 1) m (fun u => row.getD u false)) = true at hr
+    obtain ⟨hr1, hr2⟩ := Bool.and_eq_true _ _ |>.mp hr
     simp only [AVM.readSlice]
     congr 1
-    · exact ha.agree base (by omega) hr.1
-    · exact ih (base + 1) (by omega) hr.2
+    · exact ha.agree base (by omega) hr1
+    · exact ih (base + 1) (by omega) hr2
 
 public theorem frameAgree_set_both {ns : Nat} {row row' : Array Bool} {f f' : List UInt64}
     (ha : FrameAgree ns row f f') (hrow' : row'.size = ns)

@@ -45,6 +45,7 @@ private theorem analyzeOtfsInvW_set_conf_inc {F0 : CNF Nat} {F_cur : List (List 
   have hcl : h'.cur_level = h.cur_level := by cases h; rfl
   have hdm : h'.dense_mode = h.dense_mode := by cases h; rfl
   have hoom : h'.oom = h.oom := by cases h; rfl
+  have hfr : h'.first_reducible = h.first_reducible := by cases h; rfl
   have hmv : h'.max_vars = h.max_vars := by cases h; rfl
   have hl := hi.lengths
   have hl' : AnalyzeLengthsOk h' vs := by
@@ -101,6 +102,7 @@ private theorem analyzeOtfsInvW_set_conf_inc {F0 : CNF Nat} {F_cur : List (List 
        exact hc.reason_inv_below idx hidx hlv hne,
      fun idx hidx hlv hne hlg => hc.reason_lit_mem_below idx (hte ▸ hidx) (hcl ▸ hlv) hne hlg⟩
   exact ⟨hi.m6, hl', hcore', lastLearnedWf_congr_hdr hal hi.last_learned,
+    firstReducibleOk_congr_hdr hal hfr hi.first_red_ok,
     fun L h1 hle => hcv.symm ▸ hi.frame_dec_ok L h1 (hcl ▸ hle),
     fun v hv => hi.mrk_zero v (hmv ▸ hv),
     fun l hl' => hi.lit_mark_zero l (hmv ▸ hl')⟩

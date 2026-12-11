@@ -93,14 +93,14 @@ theorem ctSelectFn_zeroPass_fnSpec (host : Host) (Γ : Env)
 writing overwrites the counter register without touching CPU `dmem`. -/
 def incrMmioX64 : X64IoModel where
   Dev := BitVec 32
-  load dev dmem addr w k :=
-    addr = 0xFEE00000#64 ∧ ∃ h : w = .W32, k (h ▸ dev) (dev + 1#32) dmem
-  store _ dmem addr {w} v k :=
-    addr = 0xFEE00000#64 ∧ w = .W32 ∧ k (v.setWidth 32) dmem
+  load dev dmem addr bits k :=
+    addr = 0xFEE00000#64 ∧ ∃ h : bits = 32, k (h ▸ dev) (dev + 1#32) dmem
+  store _ dmem addr {bits} v k :=
+    addr = 0xFEE00000#64 ∧ bits = 32 ∧ k (v.setWidth 32) dmem
   load_mono _ _ _ _ _ _ hMono h := ⟨h.1, h.2.choose, hMono _ _ _ h.2.choose_spec⟩
   store_mono _ _ _ {_} _ _ _ hMono h := ⟨h.1, h.2.1, hMono _ _ h.2.2⟩
 
-theorem incrMmioX64_read32_step [Labels] (s : MachineData) (p : Std.Rco Int64)
+theorem incrMmioX64_read32_step [Kraken.Labels] (s : MachineData) (p : Std.Rco Int64)
     (nextAddr : Int64) (cnt : BitVec 32)
     (hrdi : s.regs.get64 .rdi = 0xFEE00000#64)
     (hunmapped : Mem.loadInt s.dmem 0xFEE00000#64 4 = none) :
@@ -109,7 +109,7 @@ theorem incrMmioX64_read32_step [Labels] (s : MachineData) (p : Std.Rco Int64)
         st'.pc = nextAddr ∧
         st'.data.regs.get64 .rax = cnt.setWidth 64 ∧
         g'.dev = cnt + 1#32 ∧
-        g'.trace = [.rd 0xFEE00000#64 .W32 (cnt.setWidth 64)] ∧
+        g'.trace = [.rd 0xFEE00000#64 32 (cnt.setWidth 64)] ∧
         g'.steps = 1)
       { dev := cnt, trace := [], steps := 0, leaks := [] }
       (x64MmioRead32Instr.interp s p (fun s' => .done ⟨s', nextAddr⟩)

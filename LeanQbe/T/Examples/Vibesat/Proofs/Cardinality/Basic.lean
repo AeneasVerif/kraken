@@ -185,6 +185,7 @@ private theorem searchSparseInv_cardUpdateVs {F0 : CNF Nat} {h : FullHdr} {vs : 
       marks_clear := hw.marks_clear
       arena_nodup := hw.arena_nodup
       last_learned := hw.last_learned
+      first_red_ok := hw.first_red_ok
       extend_len_le := hw.extend_len_le
       dense_zero := hw.dense_zero
       swp_sched_len_le := hw.swp_sched_len_le }⟩

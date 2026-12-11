@@ -851,7 +851,7 @@ private theorem x64FloatBin128_wp {h : Host} {k : Nat} {t : Ty}
     (hpaV : ∀ vr ∈ tupArgVecs pas, vr ∉ x64VecScratch)
     (hdV : ∀ vr ∈ tupDstVecs dsts, vr ∉ x64VecScratch)
     (hhold : TRel (x64Mach.PArgHolds s) pas (va, vb, ()))
-    (hwp : (if !t.isFloatTree then False else liftFloatRel2 mop t va vb (fun r => P (r, ())))) :
+    (hwp : liftFloatRel2 mop t va vb (fun r => P (r, ()))) :
     x64Mach.FallsTo x64CondReads h k (emitClean c) (tupDstGprs dsts ++ x64Scratch)
       (tupDstVecs dsts ++ x64VecScratch) clob s
       (fun s' => (∃ rvs, P rvs ∧ TRel (x64Mach.PDstHolds s') dsts rvs) ∧
@@ -863,7 +863,6 @@ private theorem x64FloatBin128_wp {h : Host} {k : Nat} {t : Ty}
   simp only [Bool.and_eq_true, beq_iff_eq] at hok
   have ht_eq := x64IsF32Vec_128_eq hok.1 hok.2
   subst ht_eq
-  dsimp only [Ty.isFloatTree, Bool.and_self, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hwp
   have hp := sseBinOp_v4f32_spec op mop hlane va vb (fun r => P (r, ())) hwp
   refine vecOpFallsTo_P (by decide) hp (Program.wp.mono hwp0 ?_)
   rintro s' ⟨hf, hval⟩; exact ⟨hf, by rw [hval]; exact (toBits_ofBits v4f32 _).symm⟩
@@ -1005,7 +1004,7 @@ private theorem x64Vop_bin128_wp [Host] {h : Host} {k : Nat} {t : Ty}
     (hpaV : ∀ vr ∈ tupArgVecs pas, vr ∉ x64VecScratch)
     (hdV : ∀ vr ∈ tupDstVecs dsts, vr ∉ x64VecScratch)
     (hhold : TRel (x64Mach.PArgHolds s) pas (va, vb, ()))
-    (hwp : t.size ≠ 0 ∧ t.size % 128 = 0 ∧ P (ofBits t (fN (toBits t va) (toBits t vb)), ())) :
+    (hwp : P (if simd128Ok t then ofBits t (fN (toBits t va) (toBits t vb)) else va, ())) :
     x64Mach.FallsTo x64CondReads h k (emitClean c) (tupDstGprs dsts ++ x64Scratch)
       (tupDstVecs dsts ++ x64VecScratch) clob s
       (fun s' => (∃ rvs, P rvs ∧ TRel (x64Mach.PDstHolds s') dsts rvs) ∧
@@ -1013,7 +1012,9 @@ private theorem x64Vop_bin128_wp [Host] {h : Host} {k : Nat} {t : Ty}
   obtain ⟨vd, ht, _, rfl, rfl, hwp0⟩ := x64BinInPlace128_wp (ok := x64Is128Vec t)
     (fun h => by simp only [x64Is128Vec, Bool.and_eq_true, beq_iff_eq] at h; exact h.2)
     hemit hc hpaV hdV hhold
-  refine vecOpFallsTo_P (by omega) hwp.2.2 (Program.wp.mono hwp0 ?_)
+  have hok128 : simd128Ok t = true := by simp [simd128Ok, ht]
+  simp only [hok128, ↓reduceIte] at hwp
+  refine vecOpFallsTo_P (by omega) hwp (Program.wp.mono hwp0 ?_)
   rintro s' ⟨hf, hval⟩; refine ⟨hf, ?_⟩
   rw [hval, hcast ht, BitVec.cast_cast, BitVec.cast_eq]
   exact (toBits_ofBits t _).symm
@@ -1312,7 +1313,7 @@ theorem x64Vop_spec {h : Host} {k : Nat} {sig rs : List Ty} {code : OpCode sig r
   dsimp only [x64Vop] at hc_in
   obtain ⟨ci, hc, rfl⟩ := emitCleanPair_eq_some.mp hc_in
   cases code with
-  | copy t =>
+  | copy t | declassify t =>
     rcases vs with ⟨va, ⟨⟩⟩; rcases pas with ⟨pa, ⟨⟩⟩; rcases dsts with ⟨d, ⟨⟩⟩
     dsimp only [x64VopIns] at hc
     cases hw : x64VecSlotWidth t with
@@ -1363,8 +1364,7 @@ theorem x64Vop_spec {h : Host} {k : Nat} {sig rs : List Ty} {code : OpCode sig r
       obtain ⟨w, vd, c0, hw, hw64, rfl, hc0, rfl, rfl⟩ := withWide_elim dsts hc
       have ht : t.size = w.bits := (x64VecSlotWidth_bits_eq hw).symm
       have hle := x64VecSlotWidth_le_512 hw
-      simp only [OpCode.wp_add, x64IsI32Vec_not_hasFloat hi32,
-        Bool.false_eq_true, ↓reduceIte] at hwp
+      simp only [OpCode.wp_add] at hwp
       rcases hhold with _ | ⟨hha, _ | ⟨hhb, _⟩⟩
       refine vecOpFallsTo_P hle hwp ?_
       refine Program.wp.mono (x64EmitVpaddd_wp w hw64 ht hc0
@@ -1455,16 +1455,16 @@ theorem x64Vop_spec {h : Host} {k : Nat} {sig rs : List Ty} {code : OpCode sig r
       (fun w cnt d src st _ hcnt => fallsTo_mono (x64Vprord_fallsTo w d src cnt hcnt st)
         (by rintro st' rfl; rfl))
       (fun _ _ hy => by rw [hy]) hc hdV hhold
-      (fun hf => by
-        simp only [OpCode.wp_rotr, hf, Bool.false_eq_true, ↓reduceIte] at hwp; exact hwp)
+      (fun _ => by
+        simp only [OpCode.wp_rotr] at hwp; exact hwp)
   | lshr t =>
     rcases vs with ⟨va, vb, ⟨⟩⟩
     exact x64Vop_uniformShift_wp (op := fun {n} x y => x >>> (y.toNat % n))
       (fun w cnt d src st _ hcnt => fallsTo_mono (x64Vpsrld_fallsTo w d src cnt hcnt st)
         (by rintro st' rfl; rfl))
       (fun _ _ hy => by rw [hy]) hc hdV hhold
-      (fun hf => by
-        simp only [OpCode.wp_lshr, hf, Bool.false_eq_true, ↓reduceIte] at hwp; exact hwp)
+      (fun _ => by
+        simp only [OpCode.wp_lshr] at hwp; exact hwp)
   | shufd t imm =>
     rcases vs with ⟨va, ⟨⟩⟩; rcases pas with ⟨pa, ⟨⟩⟩; rcases dsts with ⟨d, ⟨⟩⟩
     dsimp only [x64VopIns] at hc
@@ -1478,9 +1478,11 @@ theorem x64Vop_spec {h : Host} {k : Nat} {sig rs : List Ty} {code : OpCode sig r
         obtain ⟨c0, hc0, rfl, rfl⟩ := hc
         have ht : t.size = 128 := by
           simp only [x64Is128Vec, Bool.and_eq_true, beq_iff_eq] at h128; exact h128.2
+        have hok128 : simd128Ok t = true := by simp [simd128Ok, ht]
         dsimp only [OpCode.wp] at hwp
+        simp only [hok128, ↓reduceIte] at hwp
         rcases hhold with _ | ⟨hha, _⟩
-        refine vecOpFallsTo_P (by omega) hwp.2.2 ?_
+        refine vecOpFallsTo_P (by omega) hwp ?_
         refine Program.wp.mono (x64EmitUnary_wp .w128 ht
             (upd := fun old x => old.replaceLow (x.shuffleDwords imm))
             (res := fun x => (x.shuffleDwords imm).cast ht.symm)
