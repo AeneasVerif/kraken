@@ -20,7 +20,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CacheSpecs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CoreStageSpecs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.DebugSpecs
 
-@[expose] public section
+public section
 
 /-!
 # Full-Instruction Single-Step ISA Refinement Dispatch & Netlist → `Rv32Trace` Composition
@@ -803,19 +803,27 @@ theorem csrTrapNext_csrWr_target_spec (arg : CsrTrap.CsrTrapNextIn.interp)
   · intro hOh
     have hOh' : oh = csrOneHot .mscratch := hOh
     change (CsrTrap.csrTrapNextMod.eval arg).1.2.2.2.2.1.2.2.2.2.2.2.1 = wdata
-    rw [hMscr, hw, hOh']; simp [csrOneHot, CsrTrap.CsrId.bitIdx]
+    rw [hMscr, hw, hOh']
+    simp only [show ((1#1 &&& (csrOneHot .mscratch).extractLsb' 15 1) != 0#1) = true by decide,
+      ↓reduceIte]
   · intro hOh
     have hOh' : oh = csrOneHot .sscratch := hOh
     change (CsrTrap.csrTrapNextMod.eval arg).1.2.2.2.2.2.1.2.2.2.2.2.2.1 = wdata
-    rw [hSscr, hw, hOh']; simp [csrOneHot, CsrTrap.CsrId.bitIdx]
+    rw [hSscr, hw, hOh']
+    simp only [show ((1#1 &&& (csrOneHot .sscratch).extractLsb' 3 1) != 0#1) = true by decide,
+      ↓reduceIte]
   · intro hOh
     have hOh' : oh = csrOneHot .mepc := hOh
     change (CsrTrap.csrTrapNextMod.eval arg).1.2.2.2.2.1.2.2.1 = wdata
-    rw [hMepc, hw, hOh']; simp [csrOneHot, CsrTrap.CsrId.bitIdx]
+    rw [hMepc, hw, hOh']
+    simp only [show ((1#1 &&& (csrOneHot .mepc).extractLsb' 16 1) != 0#1) = true by decide,
+      ↓reduceIte]
   · intro hOh
     have hOh' : oh = csrOneHot .sepc := hOh
     change (CsrTrap.csrTrapNextMod.eval arg).1.2.2.2.2.2.1.2.2.1 = wdata
-    rw [hSepc, hw, hOh']; simp [csrOneHot, CsrTrap.CsrId.bitIdx]
+    rw [hSepc, hw, hOh']
+    simp only [show ((1#1 &&& (csrOneHot .sepc).extractLsb' 4 1) != 0#1) = true by decide,
+      ↓reduceIte]
   · intro hOh
     have hOh' : oh = csrOneHot .satp := hOh
     have hSatp' : (CsrTrap.csrTrapNextMod.eval arg).1.2.2.1 =
@@ -949,7 +957,7 @@ theorem coreStep_csr_commit_refines_rv32
 `CoreBridge.CoreWithRamsStep` transition `(s, inp) ──▶ s'`. Explicitly surfaces the exact
 per-step architectural discharge obligations (non-reset, post-boot, pipeline/bus hygiene, and
 which of the 9 architectural event classes fires on cycle `t`). -/
-def CoreCommitDispatchOk (s s' : CoreBridge.CoreWithRams) (inp : CpuAclkIn.interp)
+@[expose] def CoreCommitDispatchOk (s s' : CoreBridge.CoreWithRams) (inp : CpuAclkIn.interp)
     (v : CoreStepView s.1 (feedRamsToCpuAclk s.2 inp)) : Prop :=
   -- (A) Global non-reset / post-boot / debug-quiescent / single-cycle event hygiene
   inp.1 = 0#1 ∧
@@ -1035,7 +1043,7 @@ def CoreCommitDispatchOk (s s' : CoreBridge.CoreWithRams) (inp : CpuAclkIn.inter
 
 /-- Unified single-cycle environment hypothesis `CoreCommitEnv s inp` bundling the bus/cache
 hygiene required by `coreStep_preserves_coreInvConcrete` with `CoreCommitDispatchOk`. -/
-def CoreCommitEnv (s : CoreBridge.CoreWithRams) (inp : CpuAclkIn.interp) : Prop :=
+@[expose] def CoreCommitEnv (s : CoreBridge.CoreWithRams) (inp : CpuAclkIn.interp) : Prop :=
   (Fetch.FetchStateRec.ofQ (cpuFetch s.1)).pcReg.extractLsb' 0 1 = 0#1 ∧
   ((Fetch.DecompStateRec.ofQ (cpuDecomp s.1)).throw2Reg = 1#1 →
     (cpuICache s.1).1.1.extractLsb' 16 2 ≠ 3#2) ∧
@@ -1130,7 +1138,7 @@ theorem coreStep_refines_rv32_dispatch (caveats : AuditCaveats) (mem : PhysMem) 
 /-! ## 5. Full `4,625`-FF `Core.qVexRiscvCore` Lifting & End-to-End Netlist → `Rv32Trace` -/
 
 /-- Feed all `16` behavioral cache SRAM registered read outputs into `Core.VexCoreIn`. -/
-def feedRamsToVexCore (rams : CacheRams16) (inp : VexCoreIn.interp) : VexCoreIn.interp :=
+@[expose] def feedRamsToVexCore (rams : CacheRams16) (inp : VexCoreIn.interp) : VexCoreIn.interp :=
   let (ticks, rst, debugReset, resetVec, extIrq, jtag, ibusRsp, dbusAxi, _sramRd, ()) := inp
   let sramRd : CacheSramRdIn.interp :=
     ( qvec4OfFn (fun w => (rams.icacheBanks w).rdReg)
@@ -1142,13 +1150,14 @@ def feedRamsToVexCore (rams : CacheRams16) (inp : VexCoreIn.interp) : VexCoreIn.
   (ticks, rst, debugReset, resetVec, extIrq, jtag, ibusRsp, dbusAxi, sramRd, ())
 
 /-- Extract the effective `CpuAclkIn` fed to `stepCpuAclk` from a `VexCoreState × VexCoreIn`. -/
-def cpuInOfVexCore (st : VexCoreState.interp) (inp : VexCoreIn.interp) : CpuAclkIn.interp :=
+@[expose] def cpuInOfVexCore (st : VexCoreState.interp) (inp : VexCoreIn.interp) :
+    CpuAclkIn.interp :=
   let (_ticks, rst, _debugReset, resetVec, extIrq, _jtag, ibusRsp, dbusAxi, sramRd, ()) := inp
   let dbgMoore := combEval Debug.debugAclkMooreOut st.2.1
   (rst, resetVec, extIrq, ibusRsp, dbusAxi, sramRd, dbgMoore, st.2.2.2.1.1, ())
 
 /-- Lift `coreInvConcrete` (`CpuAclkState × CacheRams16`) to `VexCoreState × CacheRams16`. -/
-def vexCoreInvBundle : CoreInvBundle (CoreInv.CoreWithRams VexCoreState.interp) :=
+@[expose] def vexCoreInvBundle : CoreInvBundle (CoreInv.CoreWithRams VexCoreState.interp) :=
   { fetchDecompInv := fun s => coreInvConcrete.fetchDecompInv (s.1.1, s.2)
   , pipeStagesInv  := fun s => coreInvConcrete.pipeStagesInv (s.1.1, s.2)
   , regFileInv     := fun s => coreInvConcrete.regFileInv (s.1.1, s.2)
@@ -1161,12 +1170,12 @@ def vexCoreInvBundle : CoreInvBundle (CoreInv.CoreWithRams VexCoreState.interp) 
   , debugIdleInv   := fun s => coreInvConcrete.debugIdleInv (s.1.1, s.2) }
 
 /-- Combined Debug-Idle + Pipeline AES mutex invariant carried across `Core.qVexRiscvCore` steps. -/
-def VexCoreAuxInv (s : CoreInv.CoreWithRams VexCoreState.interp) : Prop :=
+@[expose] def VexCoreAuxInv (s : CoreInv.CoreWithRams VexCoreState.interp) : Prop :=
   DebugAclkIdle s.1.2.1 ∧ PipeAesCtrlMutex (cpuStages s.1.1)
 
 /-- Full `4,625`-FF `Core.qVexRiscvCore` environment predicate combining `aclk↑` tick, JTAG CDC
 quiescence, zero `execEbreak` under debug-idle, and `CoreCommitEnv` on the decoupled CPU core. -/
-def VexCoreCommitEnv (s : CoreInv.CoreWithRams VexCoreState.interp)
+@[expose] def VexCoreCommitEnv (s : CoreInv.CoreWithRams VexCoreState.interp)
     (inp : VexCoreIn.interp) : Prop :=
   let effVex := feedRamsToVexCore s.2 inp
   let cpuIn := cpuInOfVexCore s.1 inp

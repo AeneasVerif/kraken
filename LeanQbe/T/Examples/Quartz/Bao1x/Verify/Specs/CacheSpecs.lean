@@ -10,7 +10,7 @@ meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.ICache
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.DataCache
 
-@[expose] public section
+public section
 
 /-!
 # Cache Verification Invariants & Local Specifications
@@ -65,11 +65,11 @@ abbrev tagWordError (w : BitVec 22) : BitVec 1 := w.extractLsb' 1 1
 abbrev tagWordAddr (w : BitVec 22) : BitVec 20 := w.extractLsb' 2 20
 
 /-- 4-bit one-hot predicate (`0001`, `0010`, `0100`, `1000`). -/
-def isOneHot4 (x : BitVec 4) : Prop :=
+@[expose] def isOneHot4 (x : BitVec 4) : Prop :=
   x = 1#4 ∨ x = 2#4 ∨ x = 4#4 ∨ x = 8#4
 
 /-- One-hot 4-bit encoding of `k : Fin 4`. -/
-def oneHot4 (k : Fin 4) : BitVec 4 :=
+@[expose] def oneHot4 (k : Fin 4) : BitVec 4 :=
   match k with
   | ⟨0, _⟩ => 1#4
   | ⟨1, _⟩ => 2#4
@@ -84,7 +84,8 @@ theorem oneHotSelect4_spec {t : QType} (k : Fin 4) (ways : (QType.array t 4).int
   rcases k with ⟨kv, hkv⟩
   match kv with
   | 0 | 1 | 2 | 3 =>
-    simp [oneHot4, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get]; rfl
+    dsimp only [oneHotSelect4, oneHot4, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get]
+    simp; rfl
   | _ + 4 => omega
 
 /-! ## 2. `ICache` (`114` FF + 8 SRAMs) Invariants & Reset/Flush Specs -/
@@ -106,7 +107,7 @@ abbrev icLoader (st : ICacheState.interp) : ICacheLoaderState.interp := qget(st.
 
 /-- `ICache` 1-cycle synchronous reset state (`ResetState`). Tag sweep completes 128 cycles
 after `startFlush` resets `flushCounter := 0`. -/
-def ICacheResetState (st : ICacheState.interp) : Prop :=
+@[expose] def ICacheResetState (st : ICacheState.interp) : Prop :=
   let l := icLoader st
   icLdrFlushPending l = 1#1 ∧
   icLdrValid l = 0#1 ∧
@@ -116,7 +117,7 @@ def ICacheResetState (st : ICacheState.interp) : Prop :=
   icLdrWordIndex l = 0#2
 
 /-- `ICache` pure hardware inductive invariant (`HwInv`, under IBus 4-beat discipline). -/
-def ICacheHwInv (st : ICacheState.interp) (prevFlushDone : BitVec 1) : Prop :=
+@[expose] def ICacheHwInv (st : ICacheState.interp) (prevFlushDone : BitVec 1) : Prop :=
   let l := icLoader st
   (icLdrCmdSent l = 1#1 → icLdrValid l = 1#1) ∧
   icLdrFlushReadyPrv l = prevFlushDone ∧
@@ -124,7 +125,7 @@ def ICacheHwInv (st : ICacheState.interp) (prevFlushDone : BitVec 1) : Prop :=
 
 /-- Whether set `s : BitVec 7` has been cleared by the 128-cycle hardware tag flusher
 (either flush is complete `flushCounter[7] = 1`, or `s < flushCounter`). -/
-def icacheSetFlushed (st : ICacheState.interp) (s : BitVec 7) : Prop :=
+@[expose] def icacheSetFlushed (st : ICacheState.interp) (s : BitVec 7) : Prop :=
   let fc := icLdrFlushCounter (icLoader st)
   fc.extractLsb' 7 1 = 1#1 ∨ s.toNat < fc.toNat
 
@@ -239,7 +240,7 @@ abbrev dcCtrl      (st : DataCacheState.interp) : DCacheCtrl.interp   := qget(st
 
 /-- `DataCache` 1-cycle synchronous reset state (`ResetState`). Tag sweep completes 128 cycles
 after `flusherStart` runs through `flusherCounter = 0..127`. -/
-def DataCacheResetState (st : DataCacheState.interp) : Prop :=
+@[expose] def DataCacheResetState (st : DataCacheState.interp) : Prop :=
   let c := dcCtrl st
   dcCtrlFlusherWaitDone c = 0#1 ∧
   dcCtrlFlusherCounter c = 0#8 ∧
@@ -252,7 +253,8 @@ def DataCacheResetState (st : DataCacheState.interp) : Prop :=
   dcCtrlLoaderError c = 0#1
 
 /-- `DataCache` pure hardware inductive invariant (`HwInv`). -/
-def DataCacheHwInv (st : DataCacheState.interp) (prevLoaderValid prevWbStuck : BitVec 1) : Prop :=
+@[expose] def DataCacheHwInv (st : DataCacheState.interp) (prevLoaderValid prevWbStuck : BitVec 1) :
+    Prop :=
   let c := dcCtrl st
   isOneHot4 (dcCtrlLoaderWays c) ∧
   dcCtrlLoaderValidPrev c = prevLoaderValid ∧
@@ -262,7 +264,7 @@ def DataCacheHwInv (st : DataCacheState.interp) (prevLoaderValid prevWbStuck : B
 
 /-- Whether set `s : BitVec 7` has been cleared by the 128-cycle hardware tag flusher
 (either flush is complete `flusherCounter[7] = 1`, or `s < flusherCounter`). -/
-def dcacheSetFlushed (st : DataCacheState.interp) (s : BitVec 7) : Prop :=
+@[expose] def dcacheSetFlushed (st : DataCacheState.interp) (s : BitVec 7) : Prop :=
   let fc := dcCtrlFlusherCounter (dcCtrl st)
   fc.extractLsb' 7 1 = 1#1 ∨ s.toNat < fc.toNat
 

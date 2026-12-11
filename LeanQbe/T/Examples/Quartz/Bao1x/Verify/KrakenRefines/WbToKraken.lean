@@ -44,7 +44,7 @@ end-to-end datapath equivalence (`DecodeDatapath.bao1x_datapath_eq_kraken_rv32im
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines
 
@@ -61,12 +61,12 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants
 
 /-- Register-file correspondence between Bao1x architectural registers (`Fin 32 → BitVec 32`)
 and Kraken's `RegFile 32`. -/
-def regsAgree32 (hwRegs : Fin 32 → BitVec 32) (krRegs : Kraken.RISCV.RegFile 32) : Prop :=
+@[expose] def regsAgree32 (hwRegs : Fin 32 → BitVec 32) (krRegs : Kraken.RISCV.RegFile 32) : Prop :=
   ∀ r : Kraken.RISCV.Reg, krRegs.get r = hwRegs r.toFin
 
 /-- Byte-granular partial data-memory correspondence: every byte present in Kraken's partial
 `Mem 32` agrees with Bao1x's total physical memory `PhysMem`. -/
-def memAgrees32 (hwMem : PhysMem) (krMem : Mem 32) : Prop :=
+@[expose] def memAgrees32 (hwMem : PhysMem) (krMem : Mem 32) : Prop :=
   ∀ (a : BitVec 32) (b : UInt8), krMem.get? a = some b → hwMem a = b.toBitVec
 
 /-- Architectural coupling relation between a live Bao1x `(CoreWithRams, Bao1xBusEnvState,
@@ -429,7 +429,7 @@ private theorem opInterp_dmem_mono [Kraken.Labels] (op : Operation) (p : Std.Rco
   rcases d1 with ⟨regs1, dmem1⟩
   dsimp only at hRegs hSub h ⊢
   subst hRegs
-  cases op <;> simp only [Operation.interp, MachineData.setReg, MemExpr.eval,
+  cases op <;> dsimp only [Operation.interp, MachineData.setReg, MemExpr.eval,
     Config.rv32im, Config.bits, Xlen.bits] at h ⊢
   all_goals first
     | (refine hNext { regs := _, dmem := dmem0 } { regs := _, dmem := dmem1 } rfl hSub h)
