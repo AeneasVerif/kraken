@@ -48,9 +48,10 @@ open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Exec
 /-! ## 1. Compilation Options, `compileAutoPar`, & `FastInterpRealization U` (`Type 0`) -/
 
 /-- Compiler frontend selector for pure-bytecode `FastInterp` lowering.
-- `.legacy`: legacy direct `TFlat → FastInterp.Instr` compiler (`FastInterp.compile`).
-- `.rb64`: verified `QBE IR → RB64 → FastInterp.Instr` compiler (`QbeToRB64.compileModule` +
-  `RB64.lower`) with automatic verified fallback to `.legacy` on `CompileError`/`LowerError`. -/
+- `.rb64` (default): verified native `QBE IR → RB64 → RB64.slotAlloc → RB64.optProg (checkProgOpt) →
+  Prog.toFI` pipeline (`RB64.compileModuleOpt[Par]`, zero `.legacy` fallback).
+- `.legacy`: legacy direct `TFlat → FastInterp.Instr` compiler (`FastInterp.compile`) +
+  legacy `FastInterp.slotAlloc` + `FastInterp.fuse`. -/
 public inductive FiFrontend where
   | legacy
   | rb64
@@ -61,7 +62,7 @@ public structure FiCompileOpts where
   useSlotAlloc : Bool := true
   useFuse : Bool := true
   useParallel : Bool := true
-  frontend : FiFrontend := .legacy
+  frontend : FiFrontend := .rb64
   deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- Compile `M` using `Task.spawn`-parallel `compilePar` when `M.fns.length ≥ defaultParThreshold`
@@ -84,6 +85,19 @@ public def compileAutoParRB64 (M : Module) :
       RB64.compileModuleToLIRPar_eq M defaultParWorkers defaultParThreshold⟩
   else
     ⟨RB64.compileModuleToLIR M, rfl⟩
+
+/-- Compile and natively optimize `M` through `RB64S`
+(`QbeToRB64.compileModule[Par] ≫ RB64.slotAlloc[Par] ≫ RB64.optProg[Par] ≫ Prog.toFI`),
+paired with `res = RB64.compileModuleOpt M useSlotAlloc useBlockOpt true` (`<= std3`). -/
+public def compileAutoParRB64Opt (M : Module) (useSlotAlloc useBlockOpt : Bool) :
+    { res : Except CompileError Prog //
+      res = RB64.compileModuleOpt M useSlotAlloc useBlockOpt true } :=
+  if M.fns.length ≥ defaultParThreshold then
+    ⟨RB64.compileModuleOptPar M useSlotAlloc useBlockOpt true defaultParWorkers defaultParThreshold,
+      RB64.compileModuleOptPar_eq M useSlotAlloc useBlockOpt true
+        defaultParWorkers defaultParThreshold⟩
+  else
+    ⟨RB64.compileModuleOpt M useSlotAlloc useBlockOpt true, rfl⟩
 
 /-- Internal structural accumulator for `buildProgFnIndex`. -/
 @[expose] public def buildProgFnIndexLoop (names : Array String) (i : Nat)
@@ -113,10 +127,9 @@ public structure FastInterpRealization (U : QbeUnit) : Type where
   verified : VerifiedModProp U.mod prog
   checked : checkPacked prog packed = true
 
-private def finishRealization (U : QbeUnit) (hext : U.mod.externs = [])
-    (opts : FiCompileOpts) (vm0 : VerifiedMod) (hM : vm0.M = U.mod) :
+private def packVerifiedMod (U : QbeUnit) (hext : U.mod.externs = [])
+    (vm : VerifiedMod) (hM : vm.M = U.mod) :
     Except ExecError (FastInterpRealization U) :=
-  let vm := vm0.slotAllocFuseOpt opts.useSlotAlloc opts.useFuse opts.useParallel
   let pp := vm.pack64
   if hchk : checkPacked vm.P pp = true then
     .ok {
@@ -130,6 +143,11 @@ private def finishRealization (U : QbeUnit) (hext : U.mod.externs = [])
   else
     .error (.compileFailed "checkPacked failed after packProg")
 
+private def finishRealization (U : QbeUnit) (hext : U.mod.externs = [])
+    (opts : FiCompileOpts) (vm0 : VerifiedMod) (hM : vm0.M = U.mod) :
+    Except ExecError (FastInterpRealization U) :=
+  packVerifiedMod U hext (vm0.slotAllocFuseOpt opts.useSlotAlloc opts.useFuse opts.useParallel) hM
+
 private def compileLegacyRealization (U : QbeUnit) (hext : U.mod.externs = [])
     (opts : FiCompileOpts) : Except ExecError (FastInterpRealization U) :=
   let ⟨cRes, hcEq⟩ :=
@@ -138,33 +156,31 @@ private def compileLegacyRealization (U : QbeUnit) (hext : U.mod.externs = [])
   | .error e, _ => .error (.compileFailed (reprStr e))
   | .ok _, hcEq' => finishRealization U hext opts (VerifiedMod.ofCompile hcEq'.symm) rfl
 
-/-- Compile, optimize (`slotAllocPar + fusePar`), pack (`packProg`), and translation-validate
-(`checkPacked = true`) `U.mod` ONCE into a `FastInterpRealization U`. When `opts.frontend = .rb64`,
-uses the verified `RB64` frontend (`QbeToRB64.compileModule ≫ RB64.lower`) with automatic verified
-fallback to `.legacy` on `CompileError`/`LowerError`. -/
+private def compileRB64Realization (U : QbeUnit) (hext : U.mod.externs = [])
+    (opts : FiCompileOpts) : Except ExecError (FastInterpRealization U) :=
+  let ⟨rRes, hrEq⟩ :=
+    if opts.useParallel then compileAutoParRB64Opt U.mod opts.useSlotAlloc opts.useFuse
+    else ⟨RB64.compileModuleOpt U.mod opts.useSlotAlloc opts.useFuse true, rfl⟩
+  match rRes, hrEq with
+  | .error e, _ => .error (.compileFailed (reprStr e))
+  | .ok _, hrEq' => packVerifiedMod U hext (VerifiedMod.ofRB64Opt hrEq'.symm) rfl
+
+/-- Compile, optimize, pack (`packProg`), and translation-validate (`checkPacked = true`) `U.mod`
+ONCE into a `FastInterpRealization U`. Defaults to the strict native `RB64S` pipeline
+(`QbeToRB64.compileModule[Par] ≫ RB64.slotAlloc[Par] ≫ RB64.optProg[Par] ≫ Prog.toFI ≫ Pack64`)
+with zero `.legacy` fallback. -/
 public def FastInterpRealization.compile (U : QbeUnit) (hext : U.mod.externs = [])
     (opts : FiCompileOpts := {}) : Except ExecError (FastInterpRealization U) :=
   match opts.frontend with
   | .legacy => compileLegacyRealization U hext opts
-  | .rb64 =>
-    let ⟨rRes, hrEq⟩ :=
-      if opts.useParallel then compileAutoParRB64 U.mod
-      else ⟨RB64.compileModuleToLIR U.mod, rfl⟩
-    match rRes, hrEq with
-    | .ok _, hrEq' => finishRealization U hext opts (VerifiedMod.ofRB64 hrEq'.symm) rfl
-    | .error _, _ => compileLegacyRealization U hext opts
+  | .rb64 => compileRB64Realization U hext opts
 
-/-- Compile `U.mod` through the verified `RB64` frontend strictly (no legacy fallback) into a
+/-- Compile `U.mod` through the verified `RB64S` pipeline strictly (no legacy fallback) into a
 `FastInterpRealization U` (`<= std3`). -/
 public def FastInterpRealization.compileRB64Strict (U : QbeUnit) (hext : U.mod.externs = [])
     (opts : FiCompileOpts := { frontend := .rb64 }) :
     Except ExecError (FastInterpRealization U) :=
-  let ⟨rRes, hrEq⟩ :=
-    if opts.useParallel then compileAutoParRB64 U.mod
-    else ⟨RB64.compileModuleToLIR U.mod, rfl⟩
-  match rRes, hrEq with
-  | .error e, _ => .error (.compileFailed (reprStr e))
-  | .ok _, hrEq' => finishRealization U hext opts (VerifiedMod.ofRB64 hrEq'.symm) rfl
+  compileRB64Realization U hext opts
 
 /-! ## 2. Universal Base-0 Contiguous Multi-Buffer Arena Marshaling (`0..6` Args) -/
 

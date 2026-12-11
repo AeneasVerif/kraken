@@ -103,19 +103,36 @@ public theorem ext_vmEvalCmp_ugt_ne0 (sh : UInt8) (a b : UInt64) :
     show ((4 : UInt8) &&& 1).toUInt64 = 0 by decide]
   by_cases h : b < a <;> simp [h] <;> decide
 
+private theorem ext_vmEvalCmp_ult_eq_ugt (sh : UInt8) (a b : UInt64) :
+    VM.vmEvalCmp 2 sh b a = VM.vmEvalCmp 4 sh a b := by
+  unfold VM.vmEvalCmp
+  simp only [show ¬ ((2 : UInt8) < 2) by decide, show (2 : UInt8) < 6 by decide,
+    show ¬ ((4 : UInt8) < 2) by decide, show (4 : UInt8) < 6 by decide, ↓reduceIte,
+    show ((2 : UInt8) - 2 == 1 || (2 : UInt8) - 2 == 2) = false by decide,
+    show ((4 : UInt8) - 2 == 1 || (4 : UInt8) - 2 == 2) = true by decide,
+    show ((2 : UInt8) &&& 1).toUInt64 = 0 by decide,
+    show ((4 : UInt8) &&& 1).toUInt64 = 0 by decide, Bool.false_eq_true]
+
 public theorem ext_step_cmpUgt {P : Prog} {fn : FnInfo} {slice : Array Instr} {off : Nat}
     {pc : USize} {hi mem : ByteArray} {d a b : Slot} {sh : UInt8}
     (hwf : Prog.wf P = true) (hcode : IndCode P fn slice)
-    (hins : slice[off]? = some (.cmp 4 d a b sh)) (hpc : pc.toNat = fn.entry.toNat + off)
+    (hins : slice[off]? = some (.cmp 4 d a b sh) ∨ slice[off]? = some (.cmp 2 d b a sh))
+    (hpc : pc.toNat = fn.entry.toNat + off)
     (hnext : off + 1 < slice.size) (hsz : mem.size < USize.size) (hhi : hi.size < USize.size)
     (hd : Frame.SlotOk hi d) (ha : Frame.SlotOk hi a) (hb : Frame.SlotOk hi b) :
     LocalSteps P pc hi mem (pc + 1)
         (Frame.set hi d (VM.vmEvalCmp 4 sh (getSlotD hi a) (getSlotD hi b)) hd hhi) mem ∧
       (pc + 1).toNat = fn.entry.toNat + (off + 1) := by
-  obtain ⟨hlt, hcd⟩ := code_at_pc hcode hpc hins; have h1 := (hcode (off + 1) hnext).1
-  refine ⟨.one hlt hsz hhi hcd rfl ⟨hd, ha, hb⟩ ?_,
-    by rw [pc_add1_toNat hwf (by omega), hpc]; omega⟩
-  dsimp only [vmStep0, VM.stepSafeAux]; rw [← getSlotD_eq ha hhi, ← getSlotD_eq hb hhi]
+  rcases hins with h4 | h2
+  · obtain ⟨hlt, hcd⟩ := code_at_pc hcode hpc h4; have h1 := (hcode (off + 1) hnext).1
+    refine ⟨.one hlt hsz hhi hcd rfl ⟨hd, ha, hb⟩ ?_,
+      by rw [pc_add1_toNat hwf (by omega), hpc]; omega⟩
+    dsimp only [vmStep0, VM.stepSafeAux]; rw [← getSlotD_eq ha hhi, ← getSlotD_eq hb hhi]
+  · obtain ⟨hlt, hcd⟩ := code_at_pc hcode hpc h2; have h1 := (hcode (off + 1) hnext).1
+    refine ⟨.one hlt hsz hhi hcd rfl ⟨hd, hb, ha⟩ ?_,
+      by rw [pc_add1_toNat hwf (by omega), hpc]; omega⟩
+    dsimp only [vmStep0, VM.stepSafeAux]
+    rw [← getSlotD_eq ha hhi, ← getSlotD_eq hb hhi, ext_vmEvalCmp_ult_eq_ugt]
 
 public theorem ext_step_jslt8 {P : Prog} {fn : FnInfo} {slice : Array Instr} {off : Nat}
     {pc : USize} {hi mem : ByteArray} {a : Slot} {tgt : UInt32}

@@ -217,28 +217,31 @@ private theorem br_cmp_eq_aux {ns ns' : Nat} {lrow : Array Bool} {row : Array Sl
     · rw [h0]
     · simp only [beq_false_of_ne h0, beq_false_of_ne (Ne.symm h0)]
 
-private theorem br_branch_mk {fns fns' : Array FnInfo} {pcMap : Array Nat}
+private theorem br_branch_mk {fns fns' : Array FnInfo}
+    {callTables : Array (Array UInt32)} {sp : UInt64} {pcMap : Array Nat}
     {s s'A : AVM.State} {c : CoreOp} {ins' : Instr} {tgt' : UInt32}
     {k entry newEntry : Nat} {cnd : Bool}
     (ht : c.tgt? = some tgt') (hnt : ins'.isTerminator = false)
     (hlo : entry ≤ tgt'.toNat)
     (htrue : cnd = true →
-      execCore fns c s =
+      execCore fns c s callTables sp =
         .next { s with pc := entry + (tgt'.toNat - entry), frame := s.frame, mem := s.mem } ∧
-      execIns fns' (remapInstr pcMap entry newEntry ins') s'A = .next
+      execIns fns' (remapInstr pcMap entry newEntry ins') s'A callTables sp = .next
         { s'A with
           pc := newEntry + pcMap.getD (tgt'.toNat - entry) 0
           frame := s'A.frame, mem := s.mem })
     (hfalse : cnd = false →
-      execCore fns c s = .next { s with pc := entry + (k + 1), frame := s.frame, mem := s.mem } ∧
-      execIns fns' (remapInstr pcMap entry newEntry ins') s'A =
+      execCore fns c s callTables sp =
+        .next { s with pc := entry + (k + 1), frame := s.frame, mem := s.mem } ∧
+      execIns fns' (remapInstr pcMap entry newEntry ins') s'A callTables sp =
         .next { s'A with pc := s'A.pc + 1, frame := s'A.frame, mem := s.mem })
     (hd0 : c.def0? = none) (hd1 : c.def1? = none)
     (hd0' : instrDef0? ins' = none) (hd1' : instrDef1? ins' = none) :
     let insR := remapInstr pcMap entry newEntry ins'
     ∃ f1 f1' m1 nextOff taken,
-      execCore fns c s = .next { s with pc := entry + nextOff, frame := f1, mem := m1 } ∧
-      execIns fns' insR s'A =
+      execCore fns c s callTables sp =
+        .next { s with pc := entry + nextOff, frame := f1, mem := m1 } ∧
+      execIns fns' insR s'A callTables sp =
         .next { s'A with
           pc := if taken then newEntry + pcMap.getD nextOff 0 else s'A.pc + 1
           frame := f1', mem := m1 } ∧
@@ -276,6 +279,7 @@ private theorem checkCoreSpec_bne_inv {vc : Slot → Option UInt64} {matOk : Slo
   | core _ | opt _ | amode _ => exact false_ne_true_absurd h
 
 private theorem checkCoreSpec_br_sim {fns fns' : Array FnInfo} {fn fn' : FnInfo}
+    {callTables : Array (Array UInt32)} {sp : UInt64}
     {lrow : Array Bool} {row : Array Slot}
     {vc : Array (Option UInt64)} {df : Array Bool}
     {pc : Array (Option UInt64)} {pe : Array (Option Slot)}
@@ -294,8 +298,9 @@ private theorem checkCoreSpec_br_sim {fns fns' : Array FnInfo} {fn fn' : FnInfo}
     (hbrC : (∃ a b tgt, c = .beq a b tgt) ∨ (∃ a b tgt, c = .bne a b tgt)) :
     let insR := remapInstr pcMap entry newEntry ins'
     ∃ f1 f1' m1 nextOff taken,
-      execCore fns c s = .next { s with pc := entry + nextOff, frame := f1, mem := m1 } ∧
-      execIns fns' insR s'A =
+      execCore fns c s callTables sp =
+        .next { s with pc := entry + nextOff, frame := f1, mem := m1 } ∧
+      execIns fns' insR s'A callTables sp =
         .next { s'A with
           pc := if taken then newEntry + pcMap.getD nextOff 0 else s'A.pc + 1
           frame := f1', mem := m1 } ∧
@@ -360,13 +365,15 @@ private theorem checkCoreSpec_br_sim {fns fns' : Array FnInfo} {fn fn' : FnInfo}
            simp only [← heq, hcnd, Bool.false_eq_true, ↓reduceIte, hmem]⟩)
       rfl rfl rfl rfl
 
-private abbrev CoreSpecPost (fns fns' : Array FnInfo) (pcMap : Array Nat)
+private abbrev CoreSpecPost (fns fns' : Array FnInfo) (callTables : Array (Array UInt32))
+    (sp : UInt64) (pcMap : Array Nat)
     (s s'A : AVM.State) (c : CoreOp) (ins' : Instr) (d0 : Slot)
     (k entry newEntry : Nat) : Prop :=
   let insR := remapInstr pcMap entry newEntry ins'
   ∃ f1 f1' m1 nextOff taken,
-    execCore fns c s = .next { s with pc := entry + nextOff, frame := f1, mem := m1 } ∧
-    execIns fns' insR s'A =
+    execCore fns c s callTables sp =
+      .next { s with pc := entry + nextOff, frame := f1, mem := m1 } ∧
+    execIns fns' insR s'A callTables sp =
       .next { s'A with
         pc := if taken then newEntry + pcMap.getD nextOff 0 else s'A.pc + 1
         frame := f1', mem := m1 } ∧
@@ -378,17 +385,18 @@ private abbrev CoreSpecPost (fns fns' : Array FnInfo) (pcMap : Array Nat)
        instrDef0? ins' = some d0 ∧ instrDef1? ins' = none ∧
        f1 = AVM.frameSet s.frame sd0 v ∧ f1' = AVM.frameSet s'A.frame d0 v))
 
-private theorem checkCoreSpec_set1_mk {fns fns' : Array FnInfo} {pcMap : Array Nat}
+private theorem checkCoreSpec_set1_mk {fns fns' : Array FnInfo}
+    {callTables : Array (Array UInt32)} {sp : UInt64} {pcMap : Array Nat}
     {s s'A : AVM.State} {c : CoreOp} {ins' : Instr} {sd0 d0 : Slot} {v : UInt64}
     {k entry newEntry : Nat}
-    (hc : execCore fns c s =
+    (hc : execCore fns c s callTables sp =
       .next { s with pc := entry + (k + 1), frame := AVM.frameSet s.frame sd0 v, mem := s.mem })
-    (hins : execIns fns' (remapInstr pcMap entry newEntry ins') s'A =
+    (hins : execIns fns' (remapInstr pcMap entry newEntry ins') s'A callTables sp =
       .next { s'A with pc := s'A.pc + 1, frame := AVM.frameSet s'A.frame d0 v, mem := s.mem })
     (hnt : ins'.isTerminator = false)
     (hd0 : c.def0? = some sd0) (hd1 : c.def1? = none)
     (hd0' : instrDef0? ins' = some d0) (hd1' : instrDef1? ins' = none) :
-    CoreSpecPost fns fns' pcMap s s'A c ins' d0 k entry newEntry :=
+    CoreSpecPost fns fns' callTables sp pcMap s s'A c ins' d0 k entry newEntry :=
   ⟨_, _, s.mem, k + 1, false, hc, hins, fun _ => ⟨rfl, hnt⟩, (fun h => by cases h),
     Or.inr ⟨sd0, v, hd0, hd1, hd0', hd1', rfl, rfl⟩⟩
 
@@ -533,6 +541,7 @@ private theorem checkCoreSpec_mov_inv {vc : Slot → Option UInt64} {matOk : Slo
   | opt _ | amode _ | fbr _ => exact false_ne_true_absurd h
 
 private theorem checkCoreSpec_sim {fns fns' : Array FnInfo} {fn fn' : FnInfo}
+    {callTables : Array (Array UInt32)} {sp : UInt64}
     {lrow : Array Bool} {row : Array Slot}
     {vc : Array (Option UInt64)} {df : Array Bool}
     {pc : Array (Option UInt64)} {pe : Array (Option Slot)}
@@ -548,7 +557,7 @@ private theorem checkCoreSpec_sim {fns fns' : Array FnInfo} {fn fn' : FnInfo}
     (hfit : newEntry + preSize < 2 ^ 32)
     (htgt : ∀ tgt, ins'.tgt? = some tgt →
       entry ≤ tgt.toNat ∧ tgt.toNat - entry < n ∧ pcMap.getD (tgt.toNat - entry) 0 < preSize) :
-    CoreSpecPost fns fns' pcMap s s'A c ins' d0 k entry newEntry := by
+    CoreSpecPost fns fns' callTables sp pcMap s s'A c ins' d0 k entry newEntry := by
   cases c with
   | add d a b =>
     obtain ⟨d0', a', imm, rfl⟩ := checkCoreSpec_addi_inv hsp
@@ -775,6 +784,14 @@ private theorem forEachUse_congr (fns : Array FnInfo) (fn : FnInfo) (ins : Instr
            constructor
            · intro hh i hlo hhi; rw [← hpq i (by omega)]; exact hh i hlo hhi
            · intro hh i hlo hhi; rw [hpq i (by omega)]; exact hh i hlo hhi)
+      | (rename_i tblIdx idxSlot argBase retBase arity retCount
+         simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
+         rw [hpq _ hwf.1.1]
+         congr 1
+         apply Bool.eq_iff_iff.mpr; simp only [rangeAll_iff]
+         constructor
+         · intro hh i hlo hhi; rw [← hpq i (by omega)]; exact hh i hlo hhi
+         · intro hh i hlo hhi; rw [hpq i (by omega)]; exact hh i hlo hhi)
       | (have hwf' := of_decide_eq_true hwf
          apply Bool.eq_iff_iff.mpr; simp only [rangeAll_iff]
          constructor
@@ -828,6 +845,7 @@ private theorem checkOptSpec_cmp_inv {vc : Slot → Option UInt64} {matOk : Slot
     | _ => exact false_ne_true_absurd h
 
 public theorem step_spec_noncall_sim {fns fns' : Array FnInfo} {fn fn' : FnInfo}
+    {callTables : Array (Array UInt32)} {sp : UInt64}
     {lrow : Array Bool} {row : Array Slot}
     {vc : Array (Option UInt64)} {df : Array Bool}
     {pc : Array (Option UInt64)} {pe : Array (Option Slot)}
@@ -841,16 +859,18 @@ public theorem step_spec_noncall_sim {fns fns' : Array FnInfo} {fn fn' : FnInfo}
     (hspec : checkSpecWithUses fns fn (fun sl => vc.getD sl.toNat none)
       (fun sl => !(df.getD sl.toNat false)) row d0 d1 argB retB resB ins ins' = true)
     (hnc : instrCallInfo? ins = none)
+    (hnct : instrCallTableInfo? ins = none)
     (hnr : ∀ rb, ins ≠ .core (.bret rb))
     (hd0_eq : d0 = (instrDef0? ins').getD 0)
     (hfit : newEntry + preSize < 2 ^ 32)
     (htgt : ∀ tgt, ins'.tgt? = some tgt →
       entry ≤ tgt.toNat ∧ tgt.toNat - entry < n ∧ pcMap.getD (tgt.toNat - entry) 0 < preSize) :
     let insR := remapInstr pcMap entry newEntry ins'
-    (execIns fns ins s = .trap) ∨
+    (execIns fns ins s callTables sp = .trap) ∨
     (∃ f1 f1' m1 nextOff taken,
-      execIns fns ins s = .next { s with pc := entry + nextOff, frame := f1, mem := m1 } ∧
-      execIns fns' insR s'A =
+      execIns fns ins s callTables sp =
+        .next { s with pc := entry + nextOff, frame := f1, mem := m1 } ∧
+      execIns fns' insR s'A callTables sp =
         .next { s'A with
           pc := if taken then newEntry + pcMap.getD nextOff 0 else s'A.pc + 1
           frame := f1', mem := m1 } ∧
@@ -888,7 +908,8 @@ public theorem step_spec_noncall_sim {fns fns' : Array FnInfo} {fn fn' : FnInfo}
     have htgt_in : ∀ tgt, ins.tgt? = some tgt →
         entry ≤ tgt.toNat ∧ tgt.toNat - entry < n ∧ pcMap.getD (tgt.toNat - entry) 0 < preSize :=
       fun tgt ht => htgt tgt (by rw [remapSlots_tgt?]; exact ht)
-    exact step_remap_noncall_sim hs_pc hmem hfr hwf huseL huseM hspec.2 hnc hnr hd0_eq hfit htgt_in
+    exact step_remap_noncall_sim (callTables := callTables) (sp := sp)
+      hs_pc hmem hfr hwf huseL huseM hspec.2 hnc hnct hnr hd0_eq hfit htgt_in
   · have hremF :
         (ins' == remapSlots (fun sl => row.getD sl.toNat 0) d0 d1 argB retB resB ins) = false :=
       Bool.eq_false_iff.mpr hrem
@@ -898,7 +919,8 @@ public theorem step_spec_noncall_sim {fns fns' : Array FnInfo} {fn fn' : FnInfo}
       rw [hev] at hspec
       have hins'_eq : ins' = .core (.movi d0 imm) := instr_eq_of_beq hspec
       subst hins'_eq
-      obtain ⟨sd0, hd0, hd1, _, _, _, hex⟩ := evalConstInstr_sound hwf hfr.vc_ok hev
+      obtain ⟨sd0, hd0, hd1, _, _, _, _, hex⟩ :=
+        evalConstInstr_sound (callTables := callTables) (sp := sp) hwf hfr.vc_ok hev
       right
       refine ⟨AVM.frameSet s.frame sd0 imm, AVM.frameSet s'A.frame d0 imm, s.mem, k + 1, false,
         by rw [hex, hs_pc, Nat.add_assoc],
@@ -914,7 +936,8 @@ public theorem step_spec_noncall_sim {fns fns' : Array FnInfo} {fn fn' : FnInfo}
         rcases hspec with ⟨hbr, htq⟩
         have hins'_eq : ins' = .core (.jmp tgt') := isJmp?_inv hjmp
         subst hins'_eq
-        obtain ⟨tgt, htq2, _, hd0, hd1, _, _, _, hex⟩ := constBranchDir_sound hwf hfr.vc_ok hbr
+        obtain ⟨tgt, htq2, _, hd0, hd1, _, _, _, _, hex⟩ :=
+          constBranchDir_sound (callTables := callTables) (sp := sp) hwf hfr.vc_ok hbr
         have htgt_eq : tgt = tgt' := Option.some.inj (htq2.symm.trans htq)
         subst htgt_eq
         obtain ⟨hlo, hhi, hpm⟩ := htgt tgt rfl
@@ -930,7 +953,8 @@ public theorem step_spec_noncall_sim {fns fns' : Array FnInfo} {fn fn' : FnInfo}
         cases ins with
         | core c =>
           obtain ⟨f1, f1', m1, nextOff, taken, h1, h2, hf, ht, hfr_c⟩ :=
-            checkCoreSpec_sim hs_pc hmem hfr hwf huseL hspec hfit htgt
+            checkCoreSpec_sim (callTables := callTables) (sp := sp)
+              hs_pc hmem hfr hwf huseL hspec hfit htgt
           right
           refine ⟨f1, f1', m1, nextOff, taken, h1, h2, hf, ht, ?_⟩
           rcases hfr_c with h0 | h1'
@@ -984,17 +1008,19 @@ private theorem isIncjlt?_none_of_def1_some {ins : Instr} {sd1 : Slot}
   | core _ | opt _ | amode _ => rfl
 
 public theorem nextOutVCFast_ok {fns : Array FnInfo} {fn : FnInfo}
+    {callTables : Array (Array UInt32)} {sp : UInt64}
     {vc : Array (Option UInt64)} {s : AVM.State} {ins : Instr} {f1 : List UInt64}
     (hwf : ins.wf fns fn = true)
     (hflen : s.frame.length = fn.numSlots.toNat)
     (hsz : vc.isEmpty = true ∨ vc.size = fn.numSlots.toNat)
     (hvc : ∀ v, v < fn.numSlots.toNat → ∀ c, vc.getD v none = some c → s.frame.getD v 0 = c)
     (hnc : instrCallInfo? ins = none)
+    (hnct : instrCallTableInfo? ins = none)
     (hf1 :
       (f1 = s.frame ∧ instrDef0? ins = none ∧ instrDef1? ins = none) ∨
       (∃ sd0 val, instrDef0? ins = some sd0 ∧ instrDef1? ins = none ∧
         f1 = AVM.frameSet s.frame sd0 val ∧
-        execIns fns ins s = .next { s with pc := s.pc + 1, frame := f1 }) ∨
+        execIns fns ins s callTables sp = .next { s with pc := s.pc + 1, frame := f1 }) ∨
       (∃ sd0 val, isIncjlt? ins = some sd0 ∧ instrDef0? ins = some sd0 ∧ instrDef1? ins = none ∧
         f1 = AVM.frameSet s.frame sd0 val) ∨
       (∃ sd0 sd1 v0 v1, instrDef0? ins = some sd0 ∧ instrDef1? ins = some sd1 ∧
@@ -1006,7 +1032,7 @@ public theorem nextOutVCFast_ok {fns : Array FnInfo} {fn : FnInfo}
   rcases hf1 with ⟨rfl, hd0, hd1⟩ | ⟨sd0, val, hd0, hd1, rfl, hex⟩ |
       ⟨sd0, val, hinc, hd0, hd1, rfl⟩ | ⟨sd0, sd1, v0, v1, hd0, hd1, rfl⟩
   · have hni : isIncjlt? ins = none := isIncjlt?_none_of_def0_none hd0
-    rw [hni, hnc, hd1, hd0] at hc
+    rw [hni, hnc, hnct, hd1, hd0] at hc
     exact hvc v hv c hc
   · cases hinc0 : isIncjlt? ins with
     | some i =>
@@ -1024,11 +1050,12 @@ public theorem nextOutVCFast_ok {fns : Array FnInfo} {fn : FnInfo}
           dsimp only [AVM.frameSet]; rw [list_getD_set_ne s.frame val 0 (Ne.symm hvi)]
           exact hvc v hv c hc
     | none =>
-      rw [hinc0, hnc, hd1, hd0] at hc; dsimp only at hc
+      rw [hinc0, hnc, hnct, hd1, hd0] at hc; dsimp only at hc
       cases hev : evalConstInstr (fun sl => vc.getD sl.toNat none) ins with
       | some ev =>
         rw [hev] at hc; dsimp only at hc
-        obtain ⟨sd0', hd0', _, _, _, _, hex'⟩ := evalConstInstr_sound hwf hvc hev
+        obtain ⟨sd0', hd0', _, _, _, _, _, hex'⟩ :=
+          evalConstInstr_sound (callTables := callTables) (sp := sp) hwf hvc hev
         have hsd_eq : sd0' = sd0 := Option.some.inj (hd0'.symm.trans hd0)
         subst sd0'
         have hst_eq : AVM.frameSet s.frame sd0 val = AVM.frameSet s.frame sd0 ev := by
@@ -1069,7 +1096,7 @@ public theorem nextOutVCFast_ok {fns : Array FnInfo} {fn : FnInfo}
         dsimp only [AVM.frameSet]; rw [list_getD_set_ne s.frame val 0 (Ne.symm hvs)]
         exact hvc v hv c hc
   · have hni : isIncjlt? ins = none := isIncjlt?_none_of_def1_some hd1
-    rw [hni, hnc, hd1, hd0] at hc; dsimp only at hc
+    rw [hni, hnc, hnct, hd1, hd0] at hc; dsimp only at hc
     split at hc
     · next hem => rw [array_getD_of_isEmpty vc none v hem] at hc; cases hc
     · next hne =>
@@ -1110,6 +1137,7 @@ public theorem nextOutPhysFast_ok {fns : Array FnInfo} {fn' : FnInfo}
     (hpe_ok : ∀ p, p < fn'.numSlots.toNat → ∀ q, pe.getD p none = some q →
       q.toNat < fn'.numSlots.toNat ∧ f'.getD p 0 = f'.getD q.toNat 0)
     (hnc' : instrCallInfo? ins' = none)
+    (hnct' : instrCallTableInfo? ins' = none)
     (hf1' :
       (f1' = f' ∧ instrDef0? ins' = none ∧ instrDef1? ins' = none) ∨
       (∃ d0 val, instrDef0? ins' = some d0 ∧ instrDef1? ins' = none ∧
@@ -1301,7 +1329,7 @@ public theorem nextOutPhysFast_ok {fns : Array FnInfo} {fn' : FnInfo}
               exact heq
       · cases hd1
     | none =>
-      rw [hnc']
+      rw [hnc', hnct']
       rcases hf1' with ⟨rfl, hd0, hd1⟩ | ⟨d0, val, hd0, hd1, rfl, _, _⟩ |
           ⟨d0, d1, v0, v1, hd0, hd1, rfl⟩
       · rw [hd1, hd0]; exact ⟨hpc_ok, hpe_ok⟩
@@ -1394,6 +1422,7 @@ public theorem edge_cert_transfer {fns : Array FnInfo} {fn fn' : FnInfo}
       (buildLiveListAux (liveIn.getD s #[]) 0 fn.numSlots.toNat #[]) cmap cert ins row dfPre
       outVC outPC outPE skipped isFoldBr d0 d1 retB s = true)
     (hnc : instrCallInfo? ins = none)
+    (hnct : instrCallTableInfo? ins = none)
     (hstep :
       (skipped = true ∧ f1' = f' ∧
         ((f1 = f ∧ isCopyInstr ins = none ∧ instrDef0? ins = none) ∨
@@ -1500,10 +1529,10 @@ public theorem edge_cert_transfer {fns : Array FnInfo} {fn fn' : FnInfo}
     simp only [↓reduceIte] at hel
     rcases hsk with ⟨rfl, hncp, hnd0⟩ | ⟨d, a, hcp, hd0, ha_lt, hla, rfl⟩ |
         ⟨sd0, val, hncp, hd0, hd1, rfl⟩
-    · rw [hncp, hnd0] at hel
+    · rw [hncp, hnd0, hnct] at hel
       simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hel
       have hnd : isDefSlot fns ins v = false := by
-        unfold isDefSlot; rw [hnc, hnd0]; cases instrDef1? ins <;> rfl
+        unfold isDefSlot; rw [hnc, hnct, hnd0]; cases instrDef1? ins <;> rfl
       have hlk := hlback v hv hlS hnd
       rw [hel.2]; exact (hagree_pre v hv hlk hel.1).2
     · rw [hcp] at hel; dsimp only at hel
@@ -1531,7 +1560,7 @@ public theorem edge_cert_transfer {fns : Array FnInfo} {fn fn' : FnInfo}
         have hd1 : instrDef1? ins = none := by
           obtain rfl := isCopyInstr_inv hcp; rfl
         have hnd : isDefSlot fns ins v = false := by
-          unfold isDefSlot; rw [hnc, hd1, hd0]; exact hne
+          unfold isDefSlot; rw [hnc, hnct, hd1, hd0]; exact hne
         have hlk := hlback v hv hlS hnd
         dsimp only [AVM.frameSet]; rw [list_getD_set_ne f _ 0 (Ne.symm hvd), hel.2]
         exact (hagree_pre v hv hlk hel.1).2
@@ -1543,23 +1572,23 @@ public theorem edge_cert_transfer {fns : Array FnInfo} {fn fn' : FnInfo}
         simp only [hne, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, Bool.not_eq_true',
           beq_iff_eq] at hel
         have hnd : isDefSlot fns ins v = false := by
-          unfold isDefSlot; rw [hnc, hd1, hd0]; exact hne
+          unfold isDefSlot; rw [hnc, hnct, hd1, hd0]; exact hne
         have hlk := hlback v hv hlS hnd
         dsimp only [AVM.frameSet]; rw [list_getD_set_ne f _ 0 (Ne.symm hvs), hel.2]
         exact (hagree_pre v hv hlk hel.1).2
   · -- Folded branch (`skipped = false, isFoldBr = true`)
     simp only [Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, Bool.not_eq_true',
       beq_iff_eq] at hel
-    have hnd : isDefSlot fns ins v = false := by unfold isDefSlot; rw [hnc, hnd1, hnd0]
+    have hnd : isDefSlot fns ins v = false := by unfold isDefSlot; rw [hnc, hnct, hnd1, hnd0]
     have hlk := hlback v hv hlS hnd
     rw [hel.2]; exact (hagree_pre v hv hlk hel.1).2
   · -- Kept non-call instruction (`skipped = false, isFoldBr = false`)
     simp only [Bool.false_eq_true, ↓reduceIte] at hel
     rcases hkept with ⟨rfl, rfl, hd0, hd1⟩ | ⟨sd0, val, hd0, hd1, rfl, rfl⟩ |
         ⟨sd0, sd1, v0, v1, hd0, hd1, hd01, rfl, rfl⟩
-    · rw [hd1, hd0, hnc] at hel
+    · rw [hd1, hd0, hnc, hnct] at hel
       simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hel
-      have hnd : isDefSlot fns ins v = false := by unfold isDefSlot; rw [hnc, hd1, hd0]
+      have hnd : isDefSlot fns ins v = false := by unfold isDefSlot; rw [hnc, hnct, hd1, hd0]
       have hlk := hlback v hv hlS hnd
       rw [hel.2]; exact (hagree_pre v hv hlk hel.1).2
     · rw [hd1, hd0] at hel; dsimp only at hel
@@ -1575,7 +1604,7 @@ public theorem edge_cert_transfer {fns : Array FnInfo} {fn fn' : FnInfo}
             bne_iff_ne] at hthru
           rcases hthru with ⟨⟨hma, hcv_eq⟩, hneD | hcmD⟩
           · have hnd : isDefSlot fns ins v = false := by
-              unfold isDefSlot; rw [hnc, hd1, hd0]; exact hne
+              unfold isDefSlot; rw [hnc, hnct, hd1, hd0]; exact hne
             have hlk := hlback v hv hlS hnd
             have hneDN : (row.getD v 0).toNat ≠ d0.toNat :=
               fun h => hneD (UInt16.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq h))
@@ -1587,7 +1616,7 @@ public theorem edge_cert_transfer {fns : Array FnInfo} {fn fn' : FnInfo}
             · have hcvd' : cv' = d0 := hcv_eq.trans hcvd
               exact hconst_match (by rw [hcvd']; exact hcmD)
             · have hnd : isDefSlot fns ins v = false := by
-                unfold isDefSlot; rw [hnc, hd1, hd0]; exact hne
+                unfold isDefSlot; rw [hnc, hnct, hd1, hd0]; exact hne
               have hlk := hlback v hv hlS hnd
               have hneDN : (row.getD v 0).toNat ≠ d0.toNat :=
                 fun h => hcvd (UInt16.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq h))
@@ -1620,7 +1649,7 @@ public theorem edge_cert_transfer {fns : Array FnInfo} {fn fn' : FnInfo}
             beq_iff_eq, bne_iff_ne] at hel
           rcases hel with ⟨⟨⟨hma, hcv_eq⟩, hneD0⟩, hneD1⟩
           have hnd : isDefSlot fns ins v = false := by
-            unfold isDefSlot; rw [hnc, hd1, hd0]; simp [hne0, hne1]
+            unfold isDefSlot; rw [hnc, hnct, hd1, hd0]; simp [hne0, hne1]
           have hlk := hlback v hv hlS hnd
           have hne0N : (row.getD v 0).toNat ≠ d0.toNat :=
             fun h => hneD0 (UInt16.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq h))

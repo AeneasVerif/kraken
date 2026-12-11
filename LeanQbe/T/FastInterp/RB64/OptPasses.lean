@@ -130,7 +130,7 @@ def optTotalCodeLen (P : Prog) : Nat :=
 
 /-- Pack `0`-based per-function slices sequentially into a contiguous `RB64.Prog`. -/
 def packSlicesZero (fnNames : Array String) (fns : Array FnInfo)
-    (slices : Array (Array Instr)) : Prog :=
+    (slices : Array (Array Instr)) (callTables : Array (Array UInt32) := #[]) : Prog :=
   let rec go (i newEntry : Nat) (codeAcc : Array Instr) (fnsAcc : Array FnInfo) : Prog :=
     if hi : i < fns.size then
       let fn := fns[i]
@@ -143,7 +143,7 @@ def packSlicesZero (fnNames : Array String) (fns : Array FnInfo)
       go (i + 1) (newEntry + remapped.size)
         (remapped.foldl Array.push codeAcc) (fnsAcc.push fn')
     else
-      { code := codeAcc, fns := fnsAcc, fnNames := fnNames }
+      { code := codeAcc, fns := fnsAcc, fnNames := fnNames, callTables := callTables }
     termination_by fns.size - i
   let tot := slices.foldl (fun acc s => acc + s.size) 0
   go 0 0 (Array.mkEmpty tot) (Array.mkEmpty fns.size)
@@ -824,7 +824,8 @@ def AddrExpr.usesSlot (v : Nat) : AddrExpr → Bool
 
 /-- True iff `ins` ends a straight-line basic block (branch, jump, call, ret, trap). -/
 def isAmodeBarrier (ins : Instr) : Bool :=
-  ins.isTerminator || ins.tgt?.isSome || (instrCallInfo? ins).isSome
+  ins.isTerminator || ins.tgt?.isSome ||
+    (instrCallInfo? ins).isSome || (instrCallTableInfo? ins).isSome
 
 /-- Invalidate all entries in `env` affected by the destination slot(s) of a non-barrier `ins`. -/
 def killAmodeDefs (fns : Array FnInfo) (env : Array (Option AddrExpr)) (ins : Instr) :
@@ -1650,7 +1651,7 @@ def optStage1Finish (P : Prog) (stage1 : Array (Array Instr × Array (Option Nat
   let anyFused := stage1.any fun r => r.2.2
   if anyFused then
     let sls := stage1.map (·.1)
-    let P1 := packSlicesZero P.fnNames P.fns sls
+    let P1 := Prog.copyStackMeta P (packSlicesZero P.fnNames P.fns sls P.callTables)
     if P1.wf && P1.closed then (sls, stage1.map (·.2.1), P1.fns)
     else
       let idSls := P.fns.map fun fn =>
@@ -1666,11 +1667,11 @@ def optStage2Finish (P : Prog) (slices1 : Array (Array Instr)) (fns1 : Array FnI
     (stage2 : Array (Array Instr × Array (Option Nat))) :
     Prog × Array (Array Instr) × Array (Array (Option Nat)) :=
   let slices2Raw := stage2.map (·.1)
-  let P2Cand := packSlicesZero P.fnNames fns1 slices2Raw
+  let P2Cand := Prog.copyStackMeta P (packSlicesZero P.fnNames fns1 slices2Raw P.callTables)
   if P2Cand.wf && P2Cand.closed then
     (P2Cand, slices2Raw, stage2.map (·.2))
   else
-    let P1 := packSlicesZero P.fnNames fns1 slices1
+    let P1 := Prog.copyStackMeta P (packSlicesZero P.fnNames fns1 slices1 P.callTables)
     (P1, slices1, slices1.map (fun s => idOptMap s.size))
 
 /-- Stage 1 per-function step function shared by sequential and parallel drivers. -/
@@ -1740,7 +1741,7 @@ Defaults `truncSt4 := true` (`PR-R67-4`). -/
     let stage3Elim := Array.ofFn (optStage3bFn nFns P2 slices3Fold prot wholeFn truncSt4)
     let slices3 := stage3Elim.map (·.1)
     let maps3 := stage3Elim.map (·.2)
-    let P3 := packSlicesZero P.fnNames P2.fns slices3
+    let P3 := Prog.copyStackMeta P (packSlicesZero P.fnNames P2.fns slices3 P.callTables)
     let certs := Array.ofFn (optStageCertFn P slices3 maps1 maps2 maps3)
     (P3, certs, foldStats)
 

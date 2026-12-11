@@ -335,7 +335,7 @@ public theorem bv_arisca_solve_fi_base0_wp_of {M : Module} {Γ : Env}
       linkEntryEnv_entry (bvAriscaFiSpec_of_base0 bs1 bs2 n hfit)⟩
 
 /-- Parametric Level-A operational determinism corollary at base-0 over any closed `(M, Γ)`. -/
-public theorem bv_arisca_solve_fi_base0_detOutcome_of {M : Module} {Γ : Env}
+public theorem bv_arisca_solve_fi_base0_detOutcome_of {M : Module} [ModuleNoStackAlloc M] {Γ : Env}
     (hM : ModuleOk Γ M) (hExt : M.externs = []) (hEx : M.exits = [])
     (hFresh : "bv_arisca_solve_fi" ∉ M.names)
     (hExtMem : bvSolveBytesAriscaNativeExtern.sig ∈ M.sigs)
@@ -347,8 +347,10 @@ public theorem bv_arisca_solve_fi_base0_detOutcome_of {M : Module} {Γ : Env}
     BvAriscaFiBase0Post bs1 bs2 n out.1.1 out.2 ∧
       ∃ fuel, interpFn (bvAriscaFiModOf M) fuel bv_arisca_solve_fi
         (fiCanonArgs bs1.length bs2.length n) ((fiInitBytes bs1 bs2 n).At 0#64) =
-        .ok out.1 out.2 :=
-  detOutcome_spec (bvAriscaFiModOf_moduleOk hM hEx hFresh hExtMem hSpec) hExt
+        .ok out.1 out.2 := by
+  haveI : ModuleNoStackAlloc (bvAriscaFiModOf M) :=
+    linkEntry_noStackAlloc bv_arisca_solve_fi bvSolveBytesAriscaNativeExtern (by t_kernel_rfl)
+  exact detOutcome_spec (bvAriscaFiModOf_moduleOk hM hEx hFresh hExtMem hSpec) hExt
     (bvAriscaFiModOf_entry_mem M)
     (linkEntryEnv_entry (bvAriscaFiSpec_of_base0 bs1 bs2 n hfit))
 
@@ -377,6 +379,7 @@ parametric in any validated `pkg : AriscaWasmGuestPkg`, assuming only `hfit` and
 freshness: `rc = 20 → BVLogicalExpr.Unsat`, restored 3-buffer footprint, and finite-fuel
 termination. -/
 public theorem bv_arisca_solve_fi_base0_detOutcome (pkg : AriscaWasmGuestPkg)
+    [ModuleNoStackAlloc pkg.topoMod]
     (hFreshGuest : "bv_arisca_solve_fi" ∉ pkg.topoMod.names)
     (bs1 bs2 : List UInt8) (n : Nat) (hfit : bs1.length + bs2.length + n < 2 ^ 64) :
     let out := detOutcome (bvAriscaFiModOf (baClosedMod pkg)) bv_arisca_solve_fi
@@ -384,8 +387,12 @@ public theorem bv_arisca_solve_fi_base0_detOutcome (pkg : AriscaWasmGuestPkg)
     BvAriscaFiBase0Post bs1 bs2 n out.1.1 out.2 ∧
       ∃ fuel, interpFn (bvAriscaFiModOf (baClosedMod pkg)) fuel bv_arisca_solve_fi
         (fiCanonArgs bs1.length bs2.length n) ((fiInitBytes bs1 bs2 n).At 0#64) =
-        .ok out.1 out.2 :=
-  bv_arisca_solve_fi_base0_detOutcome_of (baClosedMod_ok pkg) (baClosedMod_externs pkg)
+        .ok out.1 out.2 := by
+  haveI : ModuleNoStackAlloc baNativeHostMod :=
+    ModuleNoStackAlloc.of_opsDet (Module.opsDet_of_exprOpsDet
+      (fun fn hfn => (baClosedMod_ok pkg).wf_mem (List.mem_append_right _ hfn)) (by t_kernel_rfl))
+  haveI : ModuleNoStackAlloc (baClosedMod pkg) := module_link_noStackAlloc
+  exact bv_arisca_solve_fi_base0_detOutcome_of (baClosedMod_ok pkg) (baClosedMod_externs pkg)
     (baClosedMod_exits pkg) (not_mem_baClosedMod_names pkg hFreshGuest)
     (bvSolveBytesAriscaNativeExtern_sig_mem_closed pkg)
     (fun _ _ _ _ hsp => baClosedEnv_bvSolveBytesAriscaNative_of_spec pkg hsp)

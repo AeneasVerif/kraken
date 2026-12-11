@@ -143,6 +143,24 @@ private theorem materializeArg_wf {fns : Array RB64.FnInfo} {caller : RB64.FnInf
     have hsl := u16_lt hsc h65
     exact ⟨allWf_singleton (by rb64_wf_close), hsl, rfl, Nat.le_refl _⟩
 
+theorem materializeArg_wf_exact {fns : Array RB64.FnInfo} {caller : RB64.FnInfo}
+    (h65 : caller.numSlots.toNat < 65536)
+    (depth scratch : Nat) {t : Ty} (a : Arg K t)
+    (hin : ArgInScope depth a) (hd : depth ≤ caller.numSlots.toNat)
+    (hsc : scratch + argImmCost a ≤ caller.numSlots.toNat) :
+    let (pre, s, sc) := QbeToRB64.materializeArg depth scratch a
+    AllWf fns caller pre ∧
+    s.toNat < caller.numSlots.toNat ∧
+    sc = scratch + argImmCost a := by
+  cases a with
+  | var i =>
+    dsimp only [QbeToRB64.materializeArg, argImmCost]
+    exact ⟨allWf_nil, slotOf_lt_ns hin hd h65, rfl⟩
+  | imm c =>
+    dsimp only [QbeToRB64.materializeArg, argImmCost] at hsc ⊢
+    have hsl := u16_lt (by omega : scratch < caller.numSlots.toNat) h65
+    exact ⟨allWf_singleton (by rb64_wf_close), hsl, rfl⟩
+
 private theorem emitSrcMove_wf {fns : Array RB64.FnInfo} {caller : RB64.FnInfo}
     {d : Slot} {src : JumpSrc}
     (hd : d.toNat < caller.numSlots.toNat)
@@ -1270,14 +1288,18 @@ private theorem emitOp_wf_bitCastDiv (fns : Array RB64.FnInfo) (caller : RB64.Fn
     dsimp only [opReqSlotsNorm] at hreq
     rcases args with ⟨a, b, ⟨⟩⟩; rcases hin with ⟨ha, hb, _⟩
     change AllWf fns caller (if n == 0 then _ else _)
-    split; · exact allWf_singleton rfl
-    exact emitBinNoImm_wf h65 depth a b .udivt ha hb hreq (fun _ _ _ _ _ _ => by rb64_wf_close)
+    cases hn0 : (n == 0)
+    · simp only [Bool.false_eq_true, ↓reduceIte]
+      exact emitBinNoImm_wf h65 depth a b .udivt ha hb hreq (fun _ _ _ _ _ _ => by rb64_wf_close)
+    · simp only [↓reduceIte]; exact allWf_singleton rfl
   | urem n =>
     dsimp only [opReqSlotsNorm] at hreq
     rcases args with ⟨a, b, ⟨⟩⟩; rcases hin with ⟨ha, hb, _⟩
     change AllWf fns caller (if n == 0 then _ else _)
-    split; · exact allWf_singleton rfl
-    exact emitBinNoImm_wf h65 depth a b .uremt ha hb hreq (fun _ _ _ _ _ _ => by rb64_wf_close)
+    cases hn0 : (n == 0)
+    · simp only [Bool.false_eq_true, ↓reduceIte]
+      exact emitBinNoImm_wf h65 depth a b .uremt ha hb hreq (fun _ _ _ _ _ _ => by rb64_wf_close)
+    · simp only [↓reduceIte]; exact allWf_singleton rfl
   | sdiv n =>
     rcases args with ⟨a, b, ⟨⟩⟩; rcases hin with ⟨ha, hb, _⟩
     dsimp only [opCodeFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup

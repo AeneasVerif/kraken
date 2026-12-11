@@ -136,6 +136,7 @@ public theorem lrat_check_bytes_base0_detOutcome (cnf prf : List UInt8) (n : Nat
       ∃ fuel, interpFn lratBytesModule fuel fn
         (fiCanonArgs cnf.length prf.length n) ((fiInitBytes cnf prf n).At 0#64) =
         .ok out.1 out.2 := by
+  haveI : ModuleNoStackAlloc lratBytesModule := ⟨by t_kernel_rfl⟩
   exact detOutcome_spec (Q := fun r m' =>
     r.1 = (if runLratCheckBytes cnf prf n then 1#64 else 0#64) ∧
     (bytes 0#64 cnf ⋆ bytes (fiPtr2 cnf.length) prf ⋆

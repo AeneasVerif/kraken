@@ -44,6 +44,9 @@ open LeanQbe.T LeanQbe.T.Native
 def dataKernelsUnit : QbeUnit :=
   ⟨dataKernelsModule, dataKernelsEnv, dataKernelsModule_ok⟩
 
+/-- `dataKernelsUnit.mod` contains no `Expr.stackalloc` nodes (`<= std3`). -/
+instance : ModuleNoStackAlloc dataKernelsUnit.mod := ⟨by decide⟩
+
 /-- Closed verified `QbeUnit` for the 4×-unrolled hardware `popcnt` kernel (`popcnt_buf_hw`). -/
 def popcntHwUnit : QbeUnit :=
   ⟨popcntHwModule, popcntHwEnv, popcntHwModule_ok⟩

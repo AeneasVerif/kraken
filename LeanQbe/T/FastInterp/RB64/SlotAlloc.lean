@@ -227,7 +227,11 @@ private def rb64SlotHeuristicOps : SlotHeuristicOps Instr where
     match instrCallInfo? ins with
     | some (fnIdx, argBase, retBase) =>
       (fns[fnIdx.toNat]?).map fun c => (c.arity.toNat, argBase, c.retCount.toNat, retBase)
-    | none => none
+    | none =>
+      match instrCallTableInfo? ins with
+      | some (_, _, argBase, retBase, arity, retCount) =>
+        some (arity.toNat, argBase, retCount.toNat, retBase)
+      | none => none
   isRet? := isRet?
   isCopyZext? ins := (isCopyInstr ins).map fun (d, a) => (d, a, false)
   isIncjltPair? := fun | .fbr (.incjlt i lim _) => some (i, lim) | _ => none
@@ -345,7 +349,8 @@ or no function improves. -/
   else
     match buildAllSlotFns P 0 #[] 0 false with
     | none => P
-    | some (builds, _) => emitAllSlices P.fnNames builds 0 0 #[] #[]
+    | some (builds, _) =>
+      Prog.copyStackMeta P (emitAllSlices P.fnNames builds 0 0 #[] #[] P.callTables)
 
 /-! ### Certified LPT-Parallel Wrapper (`slotAllocPar`) -/
 
@@ -499,6 +504,7 @@ and slot allocation across `workers` tasks, then emits sequentially via `emitAll
       rw [res.2, Array.size_ofFn]
     match foldSlotBuilds P res.1 hSz 0 (Array.mkEmpty P.fns.size) 0 false with
     | none => P
-    | some (builds, _) => emitAllSlices P.fnNames builds 0 0 #[] #[]
+    | some (builds, _) =>
+      Prog.copyStackMeta P (emitAllSlices P.fnNames builds 0 0 #[] #[] P.callTables)
 
 end LeanQbe.T.FastInterp.RB64

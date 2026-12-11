@@ -10,6 +10,7 @@ public import LeanQbe.T.Det.Frame
 public import LeanQbe.T.Examples.Cec.KissatLink
 public import LeanQbe.T.Examples.Kissat.Proofs.Full
 public import LeanQbe.T.Examples.Native.CecFrontDoorProc
+import LeanQbe.T.Examples.Native.CecProc
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 import LeanQbe.T.Frontend.C0.ProjectElab
 import LeanQbe.T.Logic.ControlComb
@@ -302,8 +303,10 @@ public theorem cec_check_fi_base0_detOutcome (bs1 bs2 : List UInt8) (n : Nat)
     CecFiBase0Post bs1 bs2 n out.1.1 out.2 ∧
       ∃ fuel, interpFn (cecFiModOf cecPlanLinkedMod) fuel cec_check_fi
         (fiCanonArgs bs1.length bs2.length n) ((fiInitBytes bs1 bs2 n).At 0#64) =
-        .ok out.1 out.2 :=
-  detOutcome_spec cecPlanFiMod_moduleOk rfl (cecFiModOf_entry_mem cecPlanLinkedMod)
+        .ok out.1 out.2 := by
+  haveI : ModuleNoStackAlloc (cecFiModOf cecPlanLinkedMod) :=
+    linkEntry_noStackAlloc cec_check_fi cecCheckBytesExtern (by t_kernel_rfl)
+  exact detOutcome_spec cecPlanFiMod_moduleOk rfl (cecFiModOf_entry_mem cecPlanLinkedMod)
     (linkEntryEnv_entry (cecFiSpec_of_base0 bs1 bs2 n hfit))
 
 /-! ## 4. Core WP & `ModuleOk` for `cec_fd_check_fi` (Over `cecFdMod`) -/
@@ -504,8 +507,10 @@ public theorem cec_fd_check_fi_base0_detOutcome (bs1 bs2 : List UInt8) (n : Nat)
         bs1 out.1.1 ∧
       ∃ fuel, interpFn (cecFdFiModOf cecFdMod) fuel cec_fd_check_fi
         (fiCanonArgs bs1.length bs2.length n) ((fiInitBytes bs1 bs2 n).At 0#64) =
-        .ok out.1 out.2 :=
-  detOutcome_spec cecFdFiMod_moduleOk rfl (cecFdFiModOf_entry_mem cecFdMod)
+        .ok out.1 out.2 := by
+  haveI : ModuleNoStackAlloc (cecFdFiModOf cecFdMod) :=
+    linkEntry_noStackAlloc cec_fd_check_fi cecFdCheckBytesExtern (by t_kernel_rfl)
+  exact detOutcome_spec cecFdFiMod_moduleOk rfl (cecFdFiModOf_entry_mem cecFdMod)
     (linkEntryEnv_entry (cecFdFiSpec_of_base0 _ _ bs1 bs2 n hfit))
 
 end LeanQbe.T.Examples.FastInterp

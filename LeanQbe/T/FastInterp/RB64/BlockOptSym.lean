@@ -124,6 +124,7 @@ inductive DivKind where
 inductive SymVal where
   | slot (s : Slot)
   | imm (v : UInt64)
+  | sp
   | loadRes (id : Nat) (bytes : Nat)
   | divRes (id : Nat)
   | pureRes (id : Nat)
@@ -142,6 +143,7 @@ def SymVal.beq (x y : SymVal) : Bool :=
   match x with
   | .slot a => match y with | .slot b => a == b | _ => false
   | .imm a => match y with | .imm b => a == b | _ => false
+  | .sp => match y with | .sp => true | _ => false
   | .loadRes i1 b1 => match y with | .loadRes i2 b2 => i1 == i2 && b1 == b2 | _ => false
   | .divRes i1 => match y with | .divRes i2 => i1 == i2 | _ => false
   | .pureRes i1 => match y with | .pureRes i2 => i1 == i2 | _ => false
@@ -261,9 +263,9 @@ private def ElimUnTag.ordCode : ElimUnTag → Nat × UInt64
 
 /-- Numeric constructor tag for `SymVal`. -/
 private def SymVal.ctorCode : SymVal → Nat
-  | .slot _ => 0 | .imm _ => 1 | .loadRes _ _ => 2 | .divRes _ => 3
-  | .pureRes _ => 4 | .add _ _ => 5 | .shlI _ _ => 6 | .andI _ _ => 7
-  | .cmp _ _ _ _ => 8 | .elim1 _ _ => 9 | .elim2 _ _ => 10
+  | .slot _ => 0 | .imm _ => 1 | .sp => 2 | .loadRes _ _ => 3 | .divRes _ => 4
+  | .pureRes _ => 5 | .add _ _ => 6 | .shlI _ _ => 7 | .andI _ _ => 8
+  | .cmp _ _ _ _ => 9 | .elim1 _ _ => 10 | .elim2 _ _ => 11
 
 /-- Lexicographic comparator on `UInt64`. -/
 private def cmpU64 (a b : UInt64) : Ordering :=
@@ -282,6 +284,7 @@ mutual
 private def SymVal.cmpVal : SymVal → SymVal → Ordering
   | .slot a, .slot b => cmpNat a.toNat b.toNat
   | .imm a, .imm b => cmpU64 a b
+  | .sp, .sp => .eq
   | .loadRes i1 b1, .loadRes i2 b2 => ordThen (cmpNat i1 i2) (cmpNat b1 b2)
   | .divRes i1, .divRes i2 => cmpNat i1 i2
   | .pureRes i1, .pureRes i2 => cmpNat i1 i2
@@ -445,7 +448,7 @@ mutual
 /-- Check that every `.slot s` leaf in `e` has bit `s` set in packed bitset `row`. -/
 def SymVal.allSlotsLive (row : Array UInt64) : SymVal → Bool
   | .slot s => liveBitGet row s.toNat
-  | .imm _ | .loadRes _ _ | .divRes _ | .pureRes _ => true
+  | .imm _ | .sp | .loadRes _ _ | .divRes _ | .pureRes _ => true
   | .add ts _ => SymVal.allSlotsLiveTerms row ts
   | .shlI a _ | .andI a _ | .elim1 _ a => a.allSlotsLive row
   | .cmp _ _ a b | .elim2 a b => a.allSlotsLive row && b.allSlotsLive row
