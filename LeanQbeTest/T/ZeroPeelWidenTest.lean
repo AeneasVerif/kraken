@@ -90,7 +90,7 @@ def compileX64Asm (name : String) (as rs : List Ty) (body : Func as rs) :
 
 def countMovups (ds : List Directive) : Nat :=
   (ds.filter fun
-    | .instr (.avx _ _ (.movups _ _)) => true
+    | .instr (.avx _ _ (.movups _ _)) | .instr (.avx _ _ (.vmovups _ _)) => true
     | _ => false).length
 
 /-! ## 1. `u32`-IV Single-Store Widening (`u32Zero8`, `u32Zero32`) -/
