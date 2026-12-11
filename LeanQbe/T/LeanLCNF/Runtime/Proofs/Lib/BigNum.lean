@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.Base
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 
 /-!

@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0Containers
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.r2_inc_obj
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.L3aHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import Kraken.Separation

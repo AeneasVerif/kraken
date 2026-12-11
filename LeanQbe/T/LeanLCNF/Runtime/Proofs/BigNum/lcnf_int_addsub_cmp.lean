@@ -5,17 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0BigNum
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.Base
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_int_len
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_require_scratch
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_load_int
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_int_from_limbs
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_add
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_sub
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_cmp
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.lcnf_int_addsub_cmp
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.LimbHelpers
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2eHelpers
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2cHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.lcnf_int_addsub_cmp_cases
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.Logic.FrameCalc
@@ -211,7 +203,7 @@ private theorem addsub_arith_branch_wp {Γ : Env}
             rw [hnb_eq, hbz]; simp [limbLenNat])
           have heq_sign : (if aVal < 0 then 1#64 else 0#64) =
               (if bEff < 0 then 1#64 else 0#64) := by simpa using hc
-          have hs := l2e_int_add_same_sign ha_nz hb_nz rfl rfl heq_sign
+          have hs := int_add_same_sign ha_nz hb_nz rfl rfl heq_sign
           have hmax_lt : max na nb + 1 < 2 ^ 60 := by
             unfold mpzMaxLimbs at hna_max hnb_max; omega
           exact addsub_add_call_ret hAdd hIntFromLimbs ha_nz hsA'_len hsA'_val hsB'_len hbeff_val
@@ -284,15 +276,15 @@ public theorem lcnf_int_addsub_cmp_wp (Γ : Env)
   unfold lcnfIntAddSubCmpSpec Func.wp
   rintro ⟨rt, op, a, b, ⟨⟩⟩ m Q X
     ⟨st, scr, scrLimbs, objs, aVal, bVal, R, hwf, haRep, hbRep, hscrLen, hop, hopAdd, hm, hk⟩
-  have hna_max : limbLenNat aVal.natAbs ≤ mpzMaxLimbs := l2e_intRep_limbLen_le haRep
-  have hnb_max : limbLenNat bVal.natAbs ≤ mpzMaxLimbs := l2e_intRep_limbLen_le hbRep
+  have hna_max : limbLenNat aVal.natAbs ≤ mpzMaxLimbs := intRep_limbLen_le haRep
+  have hnb_max : limbLenNat bVal.natAbs ≤ mpzMaxLimbs := intRep_limbLen_le hbRep
   have hna_lt : limbLenNat aVal.natAbs ≤ 33554429 := hna_max
   have hnb_lt : limbLenNat bVal.natAbs ≤ 33554429 := hnb_max
   have hscr_lt : scrLimbs.length < 2 ^ 64 := hwf.2.2.2.2.1
   have hm1 : (lcnfHeap objs ⋆ (bigNumRtInv rt st scr scrLimbs ⋆ R)) m := by framecalc
   dsimp only [lcnf_int_addsub_cmp]
-  apply l2e_int_bn_int_len_call_wp hIntLen haRep hm1
-  apply l2e_int_bn_int_len_call_wp hIntLen hbRep hm1
+  apply bn_int_len_call_wp hIntLen haRep hm1
+  apply bn_int_len_call_wp hIntLen hbRep hm1
   let na := limbLenNat aVal.natAbs
   let nb := limbLenNat bVal.natAbs
   apply wp_join_group (fun _ _ => False)
@@ -323,7 +315,7 @@ public theorem lcnf_int_addsub_cmp_wp (Γ : Env)
                     rw [hneed_eq, BitVec.toNat_ofNat,
                       Nat.mod_eq_of_lt (by omega : na + nb + max na nb + 1 < 2 ^ 64)]
                     exact hscrLen
-                  apply l2e_int_bn_require_scratch_call_wp hReqScr hwf hneed_le hmReq
+                  apply bn_require_scratch_wf_call_wp hReqScr hwf hneed_le hmReq
                   let sA := scrLimbs.take na
                   let sB := (scrLimbs.drop na).take nb
                   let sOut := scrLimbs.drop (na + nb)
@@ -341,7 +333,7 @@ public theorem lcnf_int_addsub_cmp_wp (Γ : Env)
                     framecalc
                   have hbufB : scr + (8 : BitVec 64) * BitVec.ofNat 64 na =
                       scr + BitVec.ofNat 64 (8 * na) :=
-                    l2e_bv64_mul8_add (by omega : na < 2 ^ 60)
+                    bv64_mul8_add (by omega : na < 2 ^ 60)
                   have hbufOut : scr + (8 : BitVec 64) *
                         (BitVec.ofNat 64 na + BitVec.ofNat 64 nb) =
                       scr + BitVec.ofNat 64 (8 * (na + nb)) := by
@@ -350,11 +342,11 @@ public theorem lcnf_int_addsub_cmp_wp (Γ : Env)
                       apply BitVec.eq_of_toNat_eq
                       simp [Nat.mod_eq_of_lt (by omega : na + nb < 2 ^ 64)]
                     rw [hadd]
-                    exact l2e_bv64_mul8_add (by omega : na + nb < 2 ^ 60)
+                    exact bv64_mul8_add (by omega : na + nb < 2 ^ 60)
                   sym =>
                     fsteps_nogrp
                     · tactic =>
-                        apply l2e_int_bn_load_int_call_wp hLoadInt haRep hsA_len hmLoad
+                        apply bn_load_int_call_wp hLoadInt haRep hsA_len hmLoad
                         intro sA' m2 hsA'_len hsA'_val hm2'
                         have hmLoadB : (lcnfHeap objs ⋆
                             array64 (scr + (8 : BitVec 64) * BitVec.ofNat 64 na) sB ⋆
@@ -363,12 +355,12 @@ public theorem lcnf_int_addsub_cmp_wp (Γ : Env)
                              array64 scr sA' ⋆
                              array64 (scr + BitVec.ofNat 64 (8 * (na + nb))) sOut ⋆ R)) m2 := by
                           rw [hbufB]; framecalc
-                        apply l2e_int_bn_load_int_call_wp hLoadInt hbRep hsB_len hmLoadB
+                        apply bn_load_int_call_wp hLoadInt hbRep hsB_len hmLoadB
                         intro sB' m3 hsB'_len hsB'_val hm3'
-                        have ⟨hlenA, hnegA⟩ := l2e_info_lshr1_and1 (len := na)
+                        have ⟨hlenA, hnegA⟩ := info_lshr1_and1 (len := na)
                           (negBit := if aVal < 0 then 1#64 else 0#64) (by omega)
                           (by by_cases h : aVal < 0 <;> simp [h])
-                        have ⟨hlenB, hnegB⟩ := l2e_info_lshr1_and1 (len := nb)
+                        have ⟨hlenB, hnegB⟩ := info_lshr1_and1 (len := nb)
                           (negBit := if bVal < 0 then 1#64 else 0#64) (by omega)
                           (by by_cases h : bVal < 0 <;> simp [h])
                         sym =>

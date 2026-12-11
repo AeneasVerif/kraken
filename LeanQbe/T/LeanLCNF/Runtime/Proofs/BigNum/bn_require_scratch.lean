@@ -4,9 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_require_scratch
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.rt_scratch
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.rt_scratch_cap
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 public import LeanQbe.T.LeanLCNF.LcnfC0BigNum
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0

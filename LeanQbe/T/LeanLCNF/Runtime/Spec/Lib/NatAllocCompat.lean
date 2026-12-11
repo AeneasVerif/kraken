@@ -4,7 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.Base
+public import LeanQbe.T.LeanLCNF.Runtime.Ref.BigNumMath
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.RtState
 
 /-!
 # Compatibility Weakening for `lcnf_nat_alloc` (`Runtime.Spec.Lib.NatAllocCompat`)
@@ -21,6 +22,7 @@ public section
 namespace LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 
 open LeanQbe.T
+open LeanQbe.T.LeanLCNF.Runtime.Ref
 open LeanQbe.T.LeanLCNF.Runtime.Spec
 
 @[expose] def lcnfNatAllocSpec : Spec [i64, i64] [i64] := fun (rt, nlimbs, ()) m Q _ =>

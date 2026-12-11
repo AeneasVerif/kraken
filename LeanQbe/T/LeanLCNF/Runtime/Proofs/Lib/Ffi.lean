@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi.Base
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Logic.Cells

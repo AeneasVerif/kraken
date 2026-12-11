@@ -5,18 +5,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0BigNum
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.Base
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_int_from_limbs
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_cmp
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_copy
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_divmod
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_trim
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_add_one
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_sub
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.lcnf_int_muldiv
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.LimbHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2bHelpers
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2eHelpers
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2cHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.lcnf_int_addsub_cmp_cases
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.Logic.FrameCalc
@@ -287,7 +279,7 @@ public theorem muldiv_finish_hk {Q : Post [i64]} {rt scr : BitVec 64}
   have hlen_app : (sA' ++ sB' ++ sRest').length = scrLimbs.length := by
     simp only [List.length_append] at *; omega
   apply hk res st' (sA' ++ sB' ++ sRest') objs' m' hpm hrem
-    (l2e_bigNumRtWf_with_state_len hwf hb' hlen_app) hres hpres
+    (BigNumRtWf.with_state_len hwf hb' hlen_app) hres hpres
   have hj := array64_join3 scr sA' sB' sRest'
     (limbLenNat aVal.natAbs) (limbLenNat bVal.natAbs) hsA hsB
   unfold bigNumRtInv
@@ -358,7 +350,7 @@ public theorem muldiv_divmod_compute_wp {Γ : Env}
       (array64 (scr + BitVec.ofNat 64 (8 * (na + nb))) sQ ⋆
        array64 (scr + BitVec.ofNat 64 (8 * (na + nb)) + BitVec.ofNat 64 (8 * na)) sR ⋆ F)) m := by
     framecalc
-  apply l2e_bn_cmp_call_wp hCmp (by omega) (by omega) hmCmp
+  apply bn_cmp_call_wp _ hCmp (by omega) (by omega) hmCmp
   rw [hna_bv, hnb_bv, List.take_of_length_le (by omega),
     List.take_of_length_le (by omega), ha_val, hb_val]
   dsimp only
@@ -424,7 +416,7 @@ public theorem muldiv_divmod_compute_wp {Γ : Env}
             array64 (scr + BitVec.ofNat 64 (8 * (na + nb)) +
               BitVec.ofNat 64 (8 * na)) sR ⋆ F) m := by
           framecalc using hmCmp
-        apply l2e_bn_divmod_call_wp hDivMod (by omega) (by omega) (by omega) (by omega)
+        apply bn_divmod_call_wp _ hDivMod (by omega) (by omega) (by omega) (by omega)
           (by omega) (by omega) (by rw [hnb_bv]; exact hlast) hmDiv
         intro sQ' sR' m1 hsQ'_len hsR'_len hq_val hr_val hm1
         rw [hna_bv, hnb_bv] at hq_val hr_val
@@ -435,13 +427,13 @@ public theorem muldiv_divmod_compute_wp {Γ : Env}
              array64 (scr + BitVec.ofNat 64 (8 * (na + nb)) + BitVec.ofNat 64 (8 * na)) sR' ⋆ F))
             m1 := by
           framecalc
-        apply l2e_bn_trim_call_wp hTrim (by rw [hna_bv]; omega) hmTq
+        apply bn_trim_call_wp _ hTrim (by rw [hna_bv]; omega) hmTq
         have hmTr : (array64 (scr + BitVec.ofNat 64 (8 * (na + nb)) +
               BitVec.ofNat 64 (8 * na)) sR' ⋆
             (array64 scr sA' ⋆ array64 (scr + BitVec.ofNat 64 (8 * na)) sB' ⋆
              array64 (scr + BitVec.ofNat 64 (8 * (na + nb))) sQ' ⋆ F)) m1 := by
           framecalc using hm1
-        apply l2e_bn_trim_call_wp hTrim (by rw [hnb_bv]; omega) hmTr
+        apply bn_trim_call_wp _ hTrim (by rw [hnb_bv]; omega) hmTr
         sym =>
           fsteps_nogrp
           · tactic =>
@@ -492,7 +484,7 @@ private theorem muldiv_from_limbs_ret {Γ : Env}
       simp only [hn0, ↓reduceIte]; omega
     · simp only [hn0, ↓reduceIte, hx_val, hneg_val]
       by_cases hz : z < 0 <;> simp [hz] <;> omega
-  apply l2e_int_bn_int_from_limbs_call_wp hIntFromLimbs hn_lt hn_le hn_max hb htrim
+  apply bn_int_from_limbs_call_wp hIntFromLimbs hn_lt hn_le hn_max hb htrim
     hval halloc' hm
   intro res st' objs' m' hpm hrem hb' hrep' hpres' hm'
   sym =>
@@ -732,7 +724,7 @@ private theorem muldiv_ediv_group_wp {Γ : Env}
           have hmA1 : (array64 bufQ sQ' ⋆ array64 bufOut sOut ⋆
               (rtC0Inv rt st ⋆ array64 bufB sB' ⋆ array64 bufR sR' ⋆
                lcnfHeap objs ⋆ F)) m := by framecalc
-          apply l2e_bn_add_one_call_wp hAddOne (by omega) (by omega) (by omega) hmA1
+          apply bn_add_one_call_wp _ hAddOne (by omega) (by omega) (by omega) hmA1
           intro sOut' m1 sum tn1 hsOut'_len htn_le hsOut'_val hm1
           dsimp only [sum, tn1] at htn_le hsOut'_val ⊢
           rw [hq_bv, hq_val, ← hz_abs] at htn_le hsOut'_val ⊢
@@ -880,7 +872,7 @@ private theorem muldiv_emod_group_wp {Γ : Env}
             rw [hnb_bv, hr_bv, htakeB, hsB_val, hr_val]; omega
           have hmS : (array64 bufB sB' ⋆ array64 bufR sR' ⋆ array64 bufOut sOut ⋆
               (rtC0Inv rt st ⋆ array64 bufQ sQ' ⋆ lcnfHeap objs ⋆ F)) m := by framecalc
-          apply l2e_bn_sub_call_wp hSub (by omega) (by omega) (by omega) hle_sub hmS
+          apply bn_sub_call_wp _ hSub (by omega) (by omega) (by omega) hle_sub hmS
           intro sOut' m1 diff tn1 hsOut'_len htn_le hsOut'_val hm1
           dsimp only [diff, tn1] at htn_le hsOut'_val ⊢
           rw [hnb_bv, hr_bv, htakeB, hsB_val, hr_val, ← hz_nat] at htn_le hsOut'_val ⊢
