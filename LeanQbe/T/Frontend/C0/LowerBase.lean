@@ -127,6 +127,7 @@ structure ResolvedCallTable : Type where
 inductive VarVal : Type
   | scalar (c0ty : C0Type) (arg : LArg)
   | mem (c0ty : C0Type) (ptr : LArg)
+  | pair16 (c0ty : C0Type) (lo hi : LArg)
   | tup (elems : List (C0Type × LArg))
   deriving Repr
 
@@ -209,6 +210,9 @@ def snapshotArgs (env : LocalEnv) (vars : List (Nat × String × C0Type × Ty)) 
     match lookupEnvById? env id with
     | some { val := .scalar _ a, .. } =>
       if a.ty == t then pure a else throw s!"internal type mismatch on join var '{nm}'"
+    | some { val := .pair16 _ lo hi, .. } =>
+      let a := if nm.endsWith "__p16_lo" then lo else hi
+      if a.ty == t then pure a else throw s!"internal type mismatch on join var '{nm}'"
     | _ => throw s!"local '{nm}' not in scope at jump"
 
 def emitJumpTarget (env : LocalEnv) (tgt : JumpTarget) : Except String LExpr :=
@@ -229,8 +233,13 @@ def allocJoinVars (vars : List (Nat × String × C0Type × Ty)) : LowerM (List L
 
 def rebindJoinVars (env : LocalEnv) (vars : List (Nat × String × C0Type × Ty))
     (lvs : List LVar) : LocalEnv :=
-  (vars.zip lvs).foldl (fun e ((id, _, c0t, _), lv) =>
-    updateEnvById e id (.scalar c0t (.var lv.id lv.ty))) env
+  (vars.zip lvs).foldl (fun e ((id, nm, c0t, _), lv) =>
+    match lookupEnvById? e id with
+    | some { val := .pair16 _ lo hi, .. } =>
+      let nv := LArg.var lv.id lv.ty
+      if nm.endsWith "__p16_lo" then updateEnvById e id (.pair16 c0t nv hi)
+      else updateEnvById e id (.pair16 c0t lo nv)
+    | _ => updateEnvById e id (.scalar c0t (.var lv.id lv.ty))) env
 
 def selectJoinVars (env : LocalEnv) (mutated : Std.HashSet String) :
     Except String (List (Nat × String × C0Type × Ty)) := do
@@ -240,6 +249,10 @@ def selectJoinVars (env : LocalEnv) (mutated : Std.HashSet String) :
       if (lookupEnv? env e.name).map (·.declId) == some e.declId then
         match e.val with
         | .scalar c0ty a => res := res ++ [(e.declId, e.name, c0ty, a.ty)]
+        | .pair16 c0ty _ _ =>
+          res := res ++ [
+            (e.declId, s!"{e.name}__p16_lo", c0ty, i64),
+            (e.declId, s!"{e.name}__p16_hi", c0ty, i64)]
         | .mem _ _ => pure ()
         | .tup _ => throw s!"tuple variable '{e.name}' cannot be carried across join/loop"
   pure res
@@ -270,27 +283,86 @@ def lowerScalarTy (env : LayoutEnv) (ty : C0Type) : Except String Ty := do
     else throw s!"aggregate of size {lay.size} cannot be passed by value in C0"
   | t => throw s!"type {repr t} has no scalar T lowering"
 
+private partial def checkIntOnlyFields16B (env : LayoutEnv)
+    (fields : List (String × FieldLoc)) (fuel : Nat) : Except String Bool := do
+  if fuel == 0 then return false
+  for (_, loc) in fields do
+    match loc with
+    | .regular _ fty _ =>
+      let rf ← resolveType env fty
+      match rf with
+      | .bool | .int _ _ | .ptr _ => pure ()
+      | .structRef _ | .anonAggregate false _ =>
+        let subLay ← getAggregateLayout env rf
+        if !(← checkIntOnlyFields16B env subLay.fields (fuel - 1)) then
+          return false
+      | _ => return false
+    | .bitfield _ _ _ _ dty =>
+      let rd ← resolveType env dty
+      match rd with
+      | .bool | .int _ _ => pure ()
+      | _ => return false
+  return true
+
+/-- True if `ty` is a 16-byte integer/pointer-only struct (`size == 16`, `align ≤ 8`, non-empty,
+recursively free of `f64`/`v4f64`/`v8f64`/arrays/unions) eligible for SysV/AAPCS64 2-register
+`[i64, i64]` pass/return-by-value ABI. -/
+def isTwoRegStruct16B (env : LayoutEnv) (ty : C0Type) (fuel : Nat := 16) :
+    Except String Bool := do
+  if fuel == 0 then return false
+  let rty ← resolveType env ty
+  match rty with
+  | .structRef _ | .anonAggregate false _ =>
+    let lay ← getAggregateLayout env rty
+    if lay.size != 16 || lay.align > 8 || lay.fields.isEmpty then
+      return false
+    checkIntOnlyFields16B env lay.fields fuel
+  | _ => return false
+
+def lowerParamTys (env : LayoutEnv) (ty : C0Type) : Except String (List Ty) := do
+  if ← isTwoRegStruct16B env ty then
+    pure [i64, i64]
+  else
+    pure [← lowerScalarTy env ty]
+
 def lowerRetTys (env : LayoutEnv) (ty : C0Type) : Except String (List Ty) := do
   match ← resolveType env ty with
   | .void => pure []
   | .tuple ts =>
-    if ts.length > 7 then
-      throw s!"multi-return arity {ts.length} exceeds dual-arch ABI limit of 7 return registers"
-    ts.mapM fun t => do
+    let flat ← ts.flatMapM fun t => do
       let rt ← resolveType env t
       if rt == .f64 || rt == .v4f64 || rt == .v8f64 then
         throw "f64/v4f64/v8f64 is not supported in multi-return tuples (unsupported by target ABIs)"
-      lowerScalarTy env rt
-  | t => pure [← lowerScalarTy env t]
+      lowerParamTys env rt
+    if flat.length > 7 then
+      throw s!"multi-return arity {flat.length} exceeds dual-arch ABI limit of 7 return registers"
+    pure flat
+  | t =>
+    if ← isTwoRegStruct16B env t then pure [i64, i64]
+    else pure [← lowerScalarTy env t]
 
 /-- Validate dual-arch SysV/AAPCS64 ABI bounds (`|args| ≤ 6`, `|rets| ≤ 7`, no `f64`) on
-multi-return functions and external declarations. -/
+multi-return and 16-byte struct-by-value functions and external declarations. -/
 def checkMultiRetAbi (env : LayoutEnv) (fnName : String)
     (paramTys : List C0Type) (retTy : C0Type) : Except String Unit := do
+  let flatAs ← paramTys.flatMapM (lowerParamTys env)
   let rs ← lowerRetTys env retTy
+  let mut has16B := false
+  for pt in paramTys do
+    if ← isTwoRegStruct16B env pt then has16B := true
+  match ← resolveType env retTy with
+  | .tuple ts =>
+    for t in ts do
+      if ← isTwoRegStruct16B env t then has16B := true
+  | r =>
+    if ← isTwoRegStruct16B env r then has16B := true
+  let gprCount := (flatAs.filter fun | .bool | .bits _ => true | _ => false).length
+  if has16B && gprCount > 6 then
+    throw (s!"function '{fnName}' with 16-byte struct ABI requires {gprCount} GPR arguments, " ++
+      "exceeding 6-register SysV/AAPCS64 ABI limit")
   if rs.length > 1 then
-    if paramTys.length > 6 then
-      throw (s!"multi-return function '{fnName}' has {paramTys.length} arguments, " ++
+    if flatAs.length > 6 then
+      throw (s!"multi-return function '{fnName}' has {flatAs.length} arguments, " ++
         "exceeding dual-arch ABI limit of 6")
     for pt in paramTys do
       if (← resolveType env pt) == .f64 || (← resolveType env pt) == .v4f64 ||
@@ -524,7 +596,8 @@ def inferTy (ctx : LowerCtx) (env : LocalEnv) (e : Expr)
     (decayArray : Bool := true) (forSizeof : Bool := false) : Except String C0Type :=
   let lookupVar (nm : String) : Except String C0Type :=
     match lookupEnv? env nm with
-    | some { val := .scalar t _, .. } | some { val := .mem t _, .. } => pure t
+    | some { val := .scalar t _, .. } | some { val := .mem t _, .. }
+    | some { val := .pair16 t _ _, .. } => pure t
     | some { val := .tup _, .. } => throw s!"tuple variable '{nm}' cannot be used as scalar"
     | none =>
       if ctx.callTables.contains nm then

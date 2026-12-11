@@ -162,6 +162,7 @@ structure CtorInfo : Type where
   access : Access := .public_
   isExplicit : Bool := false
   isDeleted : Bool := false
+  hasBody : Bool := true
   deriving Repr, BEq, Inhabited
 
 /-- Resolved class/struct/union metadata shared across all C++0 passes. -/
@@ -194,9 +195,14 @@ structure ClassInfo : Type where
   hasSubobjDtor : Bool := false
   hasMoveCtor : Bool := false
   hasMoveAssign : Bool := false
+  hasCopyCtor : Bool := false
+  hasCopyAssign : Bool := false
+  copyCtorMangled : Option String := none
+  copyAssignMangled : Option String := none
   isMoveOnly : Bool := false
   hasDeletedCopyAssign : Bool := false
   dtorMangledName : Option String := none
+  dtorHasBody : Bool := true
   methods : Std.HashMap String (List MethodInfo) := {}
   operators : List (OverloadOp × MethodInfo) := []
   consts : Std.HashMap String (QualType × Int) := {}
@@ -258,6 +264,8 @@ structure SymbolTable : Type where
   fnScopeUsings : Std.HashMap String ScopeUsings := {}
   callTables : List CallTableDecl := []
   deferredStaticAsserts : List (List String × ScopeUsings × CppExpr × String) := []
+  outOfLineCtors : Std.HashSet String := {}
+  outOfLineDtors : Std.HashSet String := {}
   deriving Inhabited
 
 /-! ## Inheritance, Member Access & Shared Type Compatibility Helpers -/
@@ -926,7 +934,8 @@ private partial def checkExternCType (fnName : String) (qt : QualType) : Except 
   match qt.ty with
   | .ref _ | .rvalRef _ =>
     throw s!"extern \"C\" function '{fnName}' cannot use C++ reference type 'T&' in its signature"
-  | .optional _ | .expected _ _ | .span _
+  | .span elem => checkExternCType fnName elem
+  | .optional _ | .expected _ _
   | .uniquePtr _ | .boringArray _ | .inplaceVector _ _ =>
     throw s!"extern \"C\" function '{fnName}' cannot use C++ template type in its signature"
   | .auto =>
@@ -981,10 +990,19 @@ private def classifyClassKind (sym : SymbolTable) (isUnion : Bool) (sizeBytes : 
   else
     .memOnly
 
-private def paramSigsEqual (a b : List ParamDecl) : Bool :=
+def paramSigsEqual (a b : List ParamDecl) : Bool :=
   a.length == b.length &&
   (a.zip b).all fun (pa, pb) =>
     { pa.ty with isConst := false } == { pb.ty with isConst := false }
+
+private def outOfLineClassScope (sym : SymbolTable) (curNs : List String)
+    (activeU : ScopeUsings) (clsCanon : String) : List String × ScopeUsings :=
+  match sym.classes.get? clsCanon with
+  | some ci =>
+    let clsNs := if curNs.isEmpty then ci.nsPath else curNs
+    let clsU := activeU.merge ((sym.activeUsings ci.nsPath).merge { typeAliases := ci.typeAliases })
+    (clsNs, clsU)
+  | none => (curNs, activeU)
 
 /-! ## Pass 1 Driver: `resolveNamespacesAndCollect` -/
 
@@ -1028,6 +1046,43 @@ private def addNsEntry {α : Type} (m : Std.HashMap String (Std.HashMap String �
 private def resolveNamespacePath (curNs : List String) (path : List String)
     (isGlobal : Bool) : List String :=
   if isGlobal then path else curNs ++ path
+
+private def collectConstTableDecl (curNs : List String) (td : CppConstTableDecl) :
+    CollectM Unit := do
+  let nsKey := manglePath curNs
+  let st ← get
+  let activeU := st.sym.activeUsings curNs
+  let elemTy ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs activeU td.elemTy)
+  let canon := manglePath (curNs ++ [td.name])
+  checkUniqueOrigin false canon (curNs ++ [td.name])
+  let initLen := match td.strInit with
+    | some s => s.utf8ByteSize
+    | none => td.init.length
+  let tblLen ← match td.lenExpr with
+    | some le =>
+      let n ← MonadExcept.ofExcept (evalCppConstInt st.sym curNs activeU {} le)
+      if n ≤ 0 then
+        throw s!"constant table '{td.name}' length must be positive, got {n}"
+      let expLen := n.toNat
+      if initLen > expLen then
+        match td.strInit with
+        | some _ =>
+          throw s!"initializer-string too long ({initLen} > {expLen}) for '{td.name}'"
+        | none =>
+          throw s!"excess elements ({initLen} > {expLen}) in constant table '{td.name}'"
+      pure expLen
+    | none =>
+      pure (match td.strInit with | some _ => initLen + 1 | none => initLen)
+  let td' := { td with elemTy, name := canon }
+  modify fun st => {
+    st with
+    sym := {
+      st.sym with
+      constTables := st.sym.constTables.insert canon (elemTy, tblLen)
+      nsFns := addNsEntry st.sym.nsFns nsKey td.name canon
+    }
+    flatDecls := st.flatDecls ++ [.constTable td']
+  }
 
 private partial def collectDecls (curNs : List String) (inExternC : Bool)
     (decls : List CppDecl) : CollectM Unit := do
@@ -1320,9 +1375,10 @@ where
           | none =>
             let qStr := String.intercalate "::" qc
             throw s!"unknown class '{qStr}' in out-of-line method '{fd.name}'"
-        let retTy ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs activeU fd.retTy)
+        let (clsNs, clsU) := outOfLineClassScope st.sym curNs activeU clsCanon
+        let retTy ← MonadExcept.ofExcept (resolveTypeInScope st.sym clsNs clsU fd.retTy)
         let params ← fd.params.mapM fun p => do
-          let pty ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs activeU p.ty)
+          let pty ← MonadExcept.ofExcept (resolveTypeInScope st.sym clsNs clsU p.ty)
           pure { p with ty := pty }
         let fd' := { fd with qualClass := some [clsCanon], retTy, params }
         modify fun st => { st with flatDecls := st.flatDecls ++ [.fnDecl fd'] }
@@ -1389,9 +1445,10 @@ where
           | some c => pure c
           | none =>
             throw s!"unknown class '{String.intercalate "::" qc}' in out-of-line operator()"
-        let retTy ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs activeU od.retTy)
+        let (clsNs, clsU) := outOfLineClassScope st.sym curNs activeU clsCanon
+        let retTy ← MonadExcept.ofExcept (resolveTypeInScope st.sym clsNs clsU od.retTy)
         let params ← od.params.mapM fun p => do
-          let pty ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs activeU p.ty)
+          let pty ← MonadExcept.ofExcept (resolveTypeInScope st.sym clsNs clsU p.ty)
           pure { p with ty := pty }
         let fd' : FnDecl := {
           name := "__op_call", qualClass := some [clsCanon], isStatic := false
@@ -1400,10 +1457,20 @@ where
         }
         modify fun st => { st with flatDecls := st.flatDecls ++ [.fnDecl fd'] }
         return
-      let retTy ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs activeU od.retTy)
+      let (opNs, opU, odQc) ← match od.qualClass with
+        | some qc =>
+          let clsOpt ← MonadExcept.ofExcept (resolveClassInScope st.sym curNs activeU qc false)
+          let clsCanon ← match clsOpt with
+            | some c => pure c
+            | none =>
+              throw s!"unknown class '{String.intercalate "::" qc}' in out-of-line operator"
+          let (cn, cu) := outOfLineClassScope st.sym curNs activeU clsCanon
+          pure (cn, cu, some [clsCanon])
+        | none => pure (curNs, activeU, none)
+      let retTy ← MonadExcept.ofExcept (resolveTypeInScope st.sym opNs opU od.retTy)
       let params ← od.params.mapM fun p => do
-        pure { p with ty := ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs activeU p.ty) }
-      let od' := { od with retTy, params }
+        pure { p with ty := ← MonadExcept.ofExcept (resolveTypeInScope st.sym opNs opU p.ty) }
+      let od' := { od with qualClass := odQc, retTy, params }
       modify fun st => { st with flatDecls := st.flatDecls ++ [.operatorDecl od'] }
     | .outOfLineCtor qc ctor => do
       let st ← get
@@ -1412,10 +1479,13 @@ where
       let clsCanon ← match clsOpt with
         | some c => pure c
         | none => throw s!"unknown class '{String.intercalate "::" qc}' in out-of-line constructor"
+      let (clsNs, clsU) := outOfLineClassScope st.sym curNs activeU clsCanon
       let params ← ctor.params.mapM fun p => do
-        pure { p with ty := ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs activeU p.ty) }
+        pure { p with ty := ← MonadExcept.ofExcept (resolveTypeInScope st.sym clsNs clsU p.ty) }
       modify fun st =>
-        { st with flatDecls := st.flatDecls ++ [.outOfLineCtor [clsCanon] { ctor with params }] }
+        { st with
+          sym := { st.sym with outOfLineCtors := st.sym.outOfLineCtors.insert clsCanon }
+          flatDecls := st.flatDecls ++ [.outOfLineCtor [clsCanon] { ctor with params }] }
     | .outOfLineDtor qc dtor => do
       let st ← get
       let activeU := st.sym.activeUsings curNs
@@ -1423,7 +1493,10 @@ where
       let clsCanon ← match clsOpt with
         | some c => pure c
         | none => throw s!"unknown class '{String.intercalate "::" qc}' in out-of-line destructor"
-      modify fun st => { st with flatDecls := st.flatDecls ++ [.outOfLineDtor [clsCanon] dtor] }
+      modify fun st =>
+        { st with
+          sym := { st.sym with outOfLineDtors := st.sym.outOfLineDtors.insert clsCanon }
+          flatDecls := st.flatDecls ++ [.outOfLineDtor [clsCanon] dtor] }
     | .outOfLineAssignOp qc aop => do
       let st ← get
       let activeU := st.sym.activeUsings curNs
@@ -1431,46 +1504,13 @@ where
       let clsCanon ← match clsOpt with
         | some c => pure c
         | none => throw s!"unknown class '{String.intercalate "::" qc}' in out-of-line operator="
-      let rRet ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs activeU aop.retTy)
-      let rParamTy ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs activeU aop.param.ty)
+      let (clsNs, clsU) := outOfLineClassScope st.sym curNs activeU clsCanon
+      let rRet ← MonadExcept.ofExcept (resolveTypeInScope st.sym clsNs clsU aop.retTy)
+      let rParamTy ← MonadExcept.ofExcept (resolveTypeInScope st.sym clsNs clsU aop.param.ty)
       let aop' := { aop with retTy := rRet, param := { aop.param with ty := rParamTy } }
       modify fun st =>
         { st with flatDecls := st.flatDecls ++ [.outOfLineAssignOp [clsCanon] aop'] }
-    | .constTable td => do
-      let nsKey := manglePath curNs
-      let st ← get
-      let activeU := st.sym.activeUsings curNs
-      let elemTy ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs activeU td.elemTy)
-      let canon := manglePath (curNs ++ [td.name])
-      checkUniqueOrigin false canon (curNs ++ [td.name])
-      let initLen := match td.strInit with
-        | some s => s.utf8ByteSize
-        | none => td.init.length
-      let tblLen ← match td.lenExpr with
-        | some le =>
-          let n ← MonadExcept.ofExcept (evalCppConstInt st.sym curNs activeU {} le)
-          if n ≤ 0 then
-            throw s!"constant table '{td.name}' length must be positive, got {n}"
-          let expLen := n.toNat
-          if initLen > expLen then
-            match td.strInit with
-            | some _ =>
-              throw s!"initializer-string too long ({initLen} > {expLen}) for '{td.name}'"
-            | none =>
-              throw s!"excess elements ({initLen} > {expLen}) in constant table '{td.name}'"
-          pure expLen
-        | none =>
-          pure (match td.strInit with | some _ => initLen + 1 | none => initLen)
-      let td' := { td with elemTy, name := canon }
-      modify fun st => {
-        st with
-        sym := {
-          st.sym with
-          constTables := st.sym.constTables.insert canon (elemTy, tblLen)
-          nsFns := addNsEntry st.sym.nsFns nsKey td.name canon
-        }
-        flatDecls := st.flatDecls ++ [.constTable td']
-      }
+    | .constTable td => collectConstTableDecl curNs td
     | .templateClassDecl _ _ _ | .templateFnDecl _ _ _ | .templateAliasDecl _ _ _
     | .templateOperatorDecl _ _ _ | .templateOutOfLineCtor _ _ _ _
     | .templateOutOfLineDtor _ _ _ _ | .templateOutOfLineAssignOp _ _ _ _
@@ -1478,14 +1518,16 @@ where
       throw ("internal error: uninstantiated template declaration reached Pass 1 " ++
         "(requires Pass 0.6 template monomorphizer)")
 
-/-- Finalize mangled names across all collected free function overload sets. -/
-private def finalizeFunctionMangling (st : CollectState) : Except String CollectState := do
+/-- Finalize mangled names across all collected free function overload sets, deduplicating
+redundant forward declarations superseded by a same-TU definition. -/
+private def finalizeFunctionMangling (st : CollectState)
+    (forcedOverloadedStems : Std.HashSet String := {}) : Except String CollectState := do
   let mut newOverloads : Std.HashMap String (List FnInfo) := {}
   let mut byMangled : Std.HashMap String FnInfo := {}
   let mut fnNs := st.sym.fnEnclosingNs
   let mut fnUs := st.sym.fnScopeUsings
   for (stem, ovs) in st.sym.fnOverloads.toList do
-    let isOv := ovs.length > 1
+    let isOv := ovs.length > 1 || forcedOverloadedStems.contains stem
     let mut updated : List FnInfo := []
     for info in ovs do
       let ps := info.params.map (·.ty)
@@ -1505,18 +1547,56 @@ private def finalizeFunctionMangling (st : CollectState) : Except String Collect
       if let some us := st.sym.fnScopeUsings.get? stem then
         fnUs := fnUs.insert mName us
     newOverloads := newOverloads.insert stem updated
-  let flatDecls' := st.flatDecls.map fun d =>
+  let renamedDecls : List CppDecl := st.flatDecls.map fun d =>
     match d with
     | .fnDecl fd =>
       if fd.qualClass.isSome then d
       else
         let ovs := newOverloads.getD fd.name []
+        let isOv := ovs.length > 1 || forcedOverloadedStems.contains fd.name
         let mName := match ovs.find? (fun inf => paramSigsEqual inf.params fd.params) with
           | some inf => inf.mangledName
           | none =>
-            mangleFnName fd.name (fd.params.map (·.ty)) (ovs.length > 1) fd.isExternC
+            mangleFnName fd.name (fd.params.map (·.ty)) isOv fd.isExternC
         .fnDecl { fd with name := mName }
     | other => other
+  let mut hasDefSet : Std.HashSet String := {}
+  let mut fwdAttrs : Std.HashMap String (Bool × CppInlineAttr) := {}
+  for d in renamedDecls do
+    if let .fnDecl fd := d then
+      if fd.qualClass.isNone then
+        if fd.body.isSome then
+          hasDefSet := hasDefSet.insert fd.name
+        else
+          let (prevInl, prevAttr) := fwdAttrs.getD fd.name (false, CppInlineAttr.auto)
+          let mergedAttr ←
+            if prevAttr == .auto then pure fd.inlineAttr
+            else if fd.inlineAttr == .auto || prevAttr == fd.inlineAttr then pure prevAttr
+            else throw s!"conflicting inline attributes for '{fd.name}'"
+          fwdAttrs := fwdAttrs.insert fd.name (prevInl || fd.isInline, mergedAttr)
+  let mut seenFwd : Std.HashSet String := {}
+  let mut flatDecls' : List CppDecl := []
+  for d in renamedDecls do
+    match d with
+    | .fnDecl fd =>
+      if fd.qualClass.isNone && fd.body.isNone then
+        if hasDefSet.contains fd.name || seenFwd.contains fd.name then
+          pure ()
+        else
+          seenFwd := seenFwd.insert fd.name
+          let (inl, attr) := fwdAttrs.getD fd.name (fd.isInline, fd.inlineAttr)
+          flatDecls' := flatDecls' ++ [.fnDecl { fd with isInline := inl, inlineAttr := attr }]
+      else if fd.qualClass.isNone && fd.body.isSome then
+        let (fwdInl, fwdAttr) := fwdAttrs.getD fd.name (false, CppInlineAttr.auto)
+        let mergedAttr ←
+          if fwdAttr == .auto then pure fd.inlineAttr
+          else if fd.inlineAttr == .auto || fwdAttr == fd.inlineAttr then pure fwdAttr
+          else throw s!"conflicting inline attributes for '{fd.name}'"
+        flatDecls' := flatDecls' ++
+          [.fnDecl { fd with isInline := fd.isInline || fwdInl, inlineAttr := mergedAttr }]
+      else
+        flatDecls' := flatDecls' ++ [d]
+    | other => flatDecls' := flatDecls' ++ [other]
   pure {
     sym := {
       st.sym with
@@ -1528,6 +1608,13 @@ private def finalizeFunctionMangling (st : CollectState) : Except String Collect
     flatDecls := flatDecls'
   }
 
+/-- Collect resolved pre-mangling free-function overloads for cross-TU overload unification. -/
+def collectPreMangleOverloads (unit : CppUnit) :
+    Except String (Std.HashMap String (List FnInfo)) := do
+  let hasObj := declsHaveObjFeatures unit.decls
+  let (_, st) ← (collectDecls [] false unit.decls).run { deferAsserts := hasObj }
+  pure st.sym.fnOverloads
+
 /-- Evaluate any `static_assert`s deferred until after `Hierarchy` layout & `VTAG` injection. -/
 def evalDeferredStaticAsserts (sym : SymbolTable) : Except String SymbolTable := do
   for (ns, us, c, msg) in sym.deferredStaticAsserts do
@@ -1538,10 +1625,11 @@ def evalDeferredStaticAsserts (sym : SymbolTable) : Except String SymbolTable :=
 
 /-- Pass 1 entry point: flatten namespaces, resolve `using`/aliases/`enum class`/`constexpr`,
 validate `extern "C"`, compute SysV LP64 struct layouts, and build the shared `SymbolTable`. -/
-def resolveNamespacesAndCollect (unit : CppUnit) : Except String (CppUnit × SymbolTable) := do
+def resolveNamespacesAndCollect (unit : CppUnit)
+    (forcedOverloadedStems : Std.HashSet String := {}) : Except String (CppUnit × SymbolTable) := do
   let hasObj := declsHaveObjFeatures unit.decls
   let (_, st) ← (collectDecls [] false unit.decls).run { deferAsserts := hasObj }
-  let st' ← finalizeFunctionMangling st
+  let st' ← finalizeFunctionMangling st forcedOverloadedStems
   pure ({ decls := st'.flatDecls }, st'.sym)
 
 end LeanQbe.T.Frontend.C0.Cpp

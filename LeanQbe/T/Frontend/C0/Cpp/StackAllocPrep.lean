@@ -522,6 +522,16 @@ private def propagateValRefEdges (edges : List (String × String))
         if changed then go fuel acc' else acc'
     go edges.length acc0
 
+/-- True iff a non-reference local variable of type `qt` can be stackalloc-promoted when its
+address is taken (`&x`) or bound to a memory-backed reference (`T &` / aliased `const T &`). -/
+def isPromotableLocalQualTy (sym : SymbolTable) (qt : QualType) : Bool :=
+  if qt.isAnyRef then false
+  else match qt.ty with
+  | .bool | .int _ _ | .f64 | .ptr _ | .fnPtr _ _ | .enumTag _ _ => true
+  | .structTag [nm] _ | .unionTag [nm] _ | .named [nm] _ =>
+    sym.classes.contains nm || sym.enums.contains nm
+  | _ => false
+
 private def isByteOrVoidTy : CppType → Bool
   | .void | .int false 8 | .int true 8 => true
   | _ => false
@@ -539,14 +549,50 @@ private def paramHasMutWriterForCls (ci : ClassInfo) (qt : QualType) : Bool :=
     !inn.isConst && mutWriteTyMayAliasCls ci inn.ty
   | _ => false
 
+private def scalarMayAliasWriteTy (sym : SymbolTable) (readTy writeTy : CppType) : Bool :=
+  let norm (t : CppType) : CppType := match t with
+    | .enumTag [nm] _ | .named [nm] _ =>
+      match sym.enums.get? nm with | some ei => ei.baseTy.ty | none => t
+    | _ => t
+  let r := norm readTy
+  let w := norm writeTy
+  if isByteOrVoidTy r || isByteOrVoidTy w then true
+  else if r == w then true
+  else match r, w with
+    | .int _ w1, .int _ w2 => w1 == w2
+    | .ptr _, .ptr _ => true
+    | _, _ => false
+
+private partial def qualHasMutWriterForScalar (sym : SymbolTable) (readTy : CppType)
+    (qt : QualType) (fuel : Nat := 8) : Bool :=
+  if fuel == 0 then true
+  else match qt.ty with
+  | .ptr inn | .ref inn | .rvalRef inn | .span inn | .uniquePtr inn =>
+    (!inn.isConst && scalarMayAliasWriteTy sym readTy inn.ty) ||
+      qualHasMutWriterForScalar sym readTy inn (fuel - 1)
+  | .boringArray inn =>
+    let eff := { inn with isConst := qt.isConst || inn.isConst }
+    (!eff.isConst && scalarMayAliasWriteTy sym readTy inn.ty) ||
+      qualHasMutWriterForScalar sym readTy eff (fuel - 1)
+  | .structTag [nm] _ | .unionTag [nm] _ | .named [nm] _ =>
+    match sym.classes.get? nm with
+    | some ci => ci.fields.any fun f =>
+      qualHasMutWriterForScalar sym readTy { f.ty with isConst := qt.isConst || f.ty.isConst }
+        (fuel - 1)
+    | none => false
+  | _ => false
+
 private def constRefMayBePromotedBySiblings (sym : SymbolTable) (retTy : QualType)
     (params : List ParamDecl) (idx : Nat) (inner : QualType) : Bool :=
   match lookupClassOfQualPrep? sym inner with
-  | none => false
   | some ci =>
     (retTy.isRef && mutWriteTyMayAliasCls ci retTy.stripRef.ty) ||
     ((List.range params.length).zip params).any fun (j, pj) =>
       j != idx && paramHasMutWriterForCls ci pj.ty
+  | none =>
+    (retTy.isRef && scalarMayAliasWriteTy sym inner.ty retTy.stripRef.ty) ||
+    ((List.range params.length).zip params).any fun (j, pj) =>
+      j != idx && qualHasMutWriterForScalar sym inner.ty pj.ty
 
 private def markRefCallArgs (sym : SymbolTable) (includeFnRef : Bool) (hasMutReinterp : Bool)
     (retTy : QualType) (acc0 : Std.HashSet String)
