@@ -1593,6 +1593,12 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Fsm
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.MemIf
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Types
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.BioMachine
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Decode
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Memory
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.State
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Step
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.System
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.AriscaBridge
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CecCore
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit
