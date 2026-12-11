@@ -42,17 +42,17 @@ variable [WellFormedLayout prog]
 abbrev IncSpec (d : Nat) (entry : Label)
     (h : entry ∈ Kraken.Program.labels prog := by decide) : Prop :=
   ∀ (n : BitVec 64) (R : Mem 64 → Prop) (ra : Int64),
-    CallSpec prog entry ra
+    CallSpec prog ra
       (fun t => SysV.Call d R ra t ∧ ArgU64 t n)
-      (fun t s => SysV.Ret d R ra t s ∧ RetU64 s (n + 1)) h
+      (fun t s => SysV.Ret d R ra t s ∧ RetU64 s (n + 1))
+      (some entry) h
 
 theorem inc_spec : IncSpec 0 "sysv_inc" := by
   intro n R ra
   rw [CallSpec, Kraken.CallSpec.eq_of_findIdx? rfl]
   rintro t ⟨⟨-, hdf, hmem⟩, harg⟩
   sym => kstep; tactic =>
-  refine Eventually.done _ ⟨?_, ⟨?_, hdf, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, ?_⟩, ?_⟩
-  · rw [BitVec.ofInt_ofBytes_toBytes 64 8 rfl, Int64.ofBitVec_toBitVec]
+  refine Eventually.done _ ⟨rfl, ⟨?_, hdf, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, ?_⟩, ?_⟩
   · simp (config := { zetaDelta := true })
   · exact Owned.intro hmem (Int.toBytes_length _ _)
   · simp (config := { zetaDelta := true }) [harg, BitVec.add_comm]
@@ -104,8 +104,7 @@ theorem caller_spec (hinc : IncSpec 0 "sysv_inc") :
   tactic =>
   obtain ⟨hbx, hbp, h12, h13, h14, h15⟩ := hsaved
   rw [← er] at hm
-  refine Eventually.done _ ⟨?_, ⟨?_, hdf', ⟨hbx, hbp, h12, h13, h14, h15⟩, ?_⟩, hret⟩
-  · rw [BitVec.ofInt_ofBytes_toBytes 64 8 rfl, Int64.ofBitVec_toBitVec]
+  refine Eventually.done _ ⟨rfl, ⟨?_, hdf', ⟨hbx, hbp, h12, h13, h14, h15⟩, ?_⟩, hret⟩
   · simp (config := { zetaDelta := true }) [er]
   · show (Owned 8 _ ⋆ (Reserve 16 _ ⋆ R)) s'.dmem
     rw [reserve16_eq, sep_assoc]

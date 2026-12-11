@@ -111,14 +111,17 @@ end Kraken
 @[expose] def Kraken.CallSpec {Instr Const Data : Type}
     (step : Kraken.Executable Instr Const → Kraken.MachineState Data →
       @Post (Kraken.MachineState Data) → Prop)
-    (p : Kraken.Program Instr Const) [Kraken.WellFormedLayout p]
-    (entry : Kraken.Label) (ra : Int64)
+    (p : Kraken.Program Instr Const) [layout : Kraken.WellFormedLayout p]
+    (ra : Int64)
     (Pre : Data → Prop) (Post : Data → Data → Prop)
-    (h : entry ∈ p.labels := by decide) : Prop :=
+    (entry : Option Kraken.Label := none)
+    (h : match entry with | none => True | some e => e ∈ p.labels := by first | trivial | decide) : Prop :=
   ∀ s : Data, Pre s →
     Eventually (step p.toExecutable)
       (fun st => st.pc = ra ∧ Post s st.data)
-      ⟨s, (p.toExecutable.labels.label? entry).get (Kraken.label?_isSome_of_mem h)⟩
+      ⟨s, match entry, h with
+        | none, _ => layout.start
+        | some e, h => (p.toExecutable.labels.label? e).get (Kraken.label?_isSome_of_mem h)⟩
 
 theorem Kraken.CallSpec.eq_of_findIdx? {Instr Const Data : Type}
     {step : Kraken.Executable Instr Const → Kraken.MachineState Data →
@@ -127,9 +130,29 @@ theorem Kraken.CallSpec.eq_of_findIdx? {Instr Const Data : Type}
     (hk : p.findIdx? (·.isLabel entry) = some k) {ra : Int64}
     {Pre : Data → Prop} {Post : Data → Data → Prop}
     {h : entry ∈ p.labels} :
-    Kraken.CallSpec step p entry ra Pre Post h =
+    Kraken.CallSpec step p ra Pre Post (some entry) h =
       ∀ s : Data, Pre s →
         Eventually (step p.toExecutable)
           (fun st => st.pc = ra ∧ Post s st.data)
           ⟨s, p.toExecutable.addrOf k⟩ := by
   simp [Kraken.CallSpec, Kraken.label?_eq_some_addrOf hk]
+
+theorem Kraken.CallSpec.of_label? {Instr Const Data : Type}
+    {step : Kraken.Executable Instr Const → Kraken.MachineState Data →
+      @Post (Kraken.MachineState Data) → Prop}
+    {p : Kraken.Program Instr Const} [Kraken.WellFormedLayout p]
+    {entry : Kraken.Label} {k : Nat} {ra : Int64}
+    {Pre : Data → Prop} {Post : Data → Data → Prop}
+    {h : entry ∈ p.labels}
+    (hlbl : p.toExecutable.labels.label? entry = some (p.toExecutable.addrOf k))
+    (hspec : ∀ s : Data, Pre s →
+      Eventually (step p.toExecutable) (fun st => st.pc = ra ∧ Post s st.data)
+        ⟨s, p.toExecutable.addrOf k⟩) :
+    Kraken.CallSpec step p ra Pre Post (some entry) h := by
+  intro s hs
+  have hget : (p.toExecutable.labels.label? entry).get (Kraken.label?_isSome_of_mem h) =
+      p.toExecutable.addrOf k := by
+    simp [hlbl]
+  dsimp only [Kraken.CallSpec]
+  rw [hget]
+  exact hspec s hs

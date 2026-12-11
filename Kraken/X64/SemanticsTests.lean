@@ -170,3 +170,24 @@ example [layout : Kraken.WellFormedLayout divqStepProg] (s : MachineData)
     refine Eventually.done _ ⟨rfl, ?_, ?_, rfl, rfl, rfl⟩
     · apply UInt64.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq; grind [BitVec.toNat_udiv]
     · apply UInt64.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq; grind [BitVec.toNat_umod]
+
+/-! `.byte 0x3e` checks exec access and preserves state; other `.word` encodings stay unimplemented. -/
+
+#guard match (letI := known;
+    Directive.interp (.word 1 (.int64 0x3e)) busy ⟨0x2000, 0x2001⟩ (fun st => .done ⟨st, 0x2001⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .require_exec_access p ok =>
+      p.lower == 0x2000 && p.upper == 0x2001 &&
+      match ok () with | .done st => st.data == busy && st.pc == 0x2001 | _ => false
+  | _ => false
+
+#guard match (letI := known;
+    Directive.interp (.word 1 (.int64 0x00)) busy ⟨0x2000, 0x2001⟩ (fun st => .done ⟨st, 0x2001⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .unimplemented _ => true
+  | _ => false
+
+/-! Legacy SSE memory operands fault on unaligned addresses. -/
+
+#guard match (letI := known; letI : AddressSize := ⟨.W64⟩
+    AvxOperation.interp (w := .W128) (.pxor (.avx (.xmm .mm0)) (.mem ⟨none, none, .int64 0x1001⟩)) ⟨0, 4⟩ s (fun st => .done ⟨st, 4⟩)) with
+  | .gp_unaligned addr bytes => addr == 0x1001 && bytes == 16
+  | _ => false

@@ -98,6 +98,108 @@ inductive RegOrZr : RegWidth → Type
   | low (_ : XRegOrXzr) (w : RegWidth) : RegOrZr w
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
 
+/--
+AArch64 Advanced SIMD / floating-point 128-bit vector registers `V0` through `V31`.
+-/
+inductive VReg
+  |  V0 |  V1 |  V2 |  V3 |  V4 |  V5 |  V6 |  V7
+  |  V8 |  V9 | V10 | V11 | V12 | V13 | V14 | V15
+  | V16 | V17 | V18 | V19 | V20 | V21 | V22 | V23
+  | V24 | V25 | V26 | V27 | V28 | V29 | V30 | V31
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+
+namespace VReg
+@[kstep, simp] def toNat : VReg → Nat
+  |  .V0 =>  0 |  .V1 =>  1 |  .V2 =>  2 |  .V3 =>  3 |  .V4 =>  4 |  .V5 =>  5 |  .V6 =>  6 |  .V7 =>  7
+  |  .V8 =>  8 |  .V9 =>  9 | .V10 => 10 | .V11 => 11 | .V12 => 12 | .V13 => 13 | .V14 => 14 | .V15 => 15
+  | .V16 => 16 | .V17 => 17 | .V18 => 18 | .V19 => 19 | .V20 => 20 | .V21 => 21 | .V22 => 22 | .V23 => 23
+  | .V24 => 24 | .V25 => 25 | .V26 => 26 | .V27 => 27 | .V28 => 28 | .V29 => 29 | .V30 => 30 | .V31 => 31
+
+@[kstep, simp] def ofNatMod32 (n : Nat) : VReg :=
+  match n % 32 with
+  |  0 =>  .V0 |  1 =>  .V1 |  2 =>  .V2 |  3 =>  .V3 |  4 =>  .V4 |  5 =>  .V5 |  6 =>  .V6 |  7 =>  .V7
+  |  8 =>  .V8 |  9 =>  .V9 | 10 => .V10 | 11 => .V11 | 12 => .V12 | 13 => .V13 | 14 => .V14 | 15 => .V15
+  | 16 => .V16 | 17 => .V17 | 18 => .V18 | 19 => .V19 | 20 => .V20 | 21 => .V21 | 22 => .V22 | 23 => .V23
+  | 24 => .V24 | 25 => .V25 | 26 => .V26 | 27 => .V27 | 28 => .V28 | 29 => .V29 | 30 => .V30 |  _ => .V31
+
+@[kstep, simp] def next (r : VReg) (offset : Nat) : VReg := ofNatMod32 (r.toNat + offset)
+end VReg
+
+/-- Advanced SIMD vector register width: 64-bit (`Q = 0`, zeroing upper 64 bits on write) or 128-bit (`Q = 1`). -/
+inductive VecWidth | W64 | W128
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+
+namespace VecWidth
+@[kstep, simp, reducible] def bits : VecWidth → Nat | .W64 => 64 | .W128 => 128
+@[kstep, simp, reducible] def bytes : VecWidth → Nat | .W64 => 8 | .W128 => 16
+end VecWidth
+
+/-- Advanced SIMD vector register arrangement specifier (`8b`, `16b`, `4h`, `8h`, `2s`, `4s`, `1d`, `2d`). -/
+inductive VecArrange | B8 | B16 | H4 | H8 | S2 | S4 | D1 | D2
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+
+namespace VecArrange
+@[kstep, simp] def width : VecArrange → VecWidth
+  | .B8 | .H4 | .S2 | .D1 => .W64
+  | .B16 | .H8 | .S4 | .D2 => .W128
+
+@[kstep, simp] def elemBits : VecArrange → Nat
+  | .B8 | .B16 => 8
+  | .H4 | .H8 => 16
+  | .S2 | .S4 => 32
+  | .D1 | .D2 => 64
+
+@[kstep, simp] def bytes (a : VecArrange) : Nat := a.width.bytes
+end VecArrange
+
+/-- Valid arrangement specifiers for `DUP <Vd>.<T>, <R><n>` (`8b`..`4s` take `Wn`, `2d` takes `Xn`; `1d` is unallocated). -/
+inductive VecDupArrange : RegWidth → Type
+  | B8  : VecDupArrange .W32
+  | B16 : VecDupArrange .W32
+  | H4  : VecDupArrange .W32
+  | H8  : VecDupArrange .W32
+  | S2  : VecDupArrange .W32
+  | S4  : VecDupArrange .W32
+  | D2  : VecDupArrange .W64
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+
+/-- Allowed left-shift amounts for 32-bit-lane vector `MOVI` (`2s`/`4s`). -/
+inductive MoviWordShift | LSL0 | LSL8 | LSL16 | LSL24
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+
+@[kstep, simp, reducible] def MoviWordShift.toNat : MoviWordShift → Nat
+  | .LSL0 => 0 | .LSL8 => 8 | .LSL16 => 16 | .LSL24 => 24
+
+/-- Immediate operand for vector `MOVI`: 8/16/32-bit shifted lane immediates and 64-bit byte-mask (`2d`). -/
+inductive MoviOp
+  | byte (w : VecWidth) (imm8 : UInt8)
+  | half (w : VecWidth) (imm8 : UInt8) (lsl8 : Bool)
+  | word (w : VecWidth) (imm8 : UInt8) (shift : MoviWordShift)
+  | dword (imm8 : UInt8)
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+
+/-- Expand an 8-bit immediate to a 64-bit byte mask (`MOVI <Vd>.2D, #<imm64>`), where bit `i` becomes
+    byte `i` (`0xFF` if set, `0x00` if clear). -/
+@[kstep, simp] def MoviOp.expandByteMask64 (imm8 : UInt8) : UInt64 :=
+  let b (i : Nat) : UInt64 := if (imm8.toNat >>> i) &&& 1 == 1 then 0xFF else 0x00
+  (b 0) ||| (b 1 <<< 8) ||| (b 2 <<< 16) ||| (b 3 <<< 24) |||
+  (b 4 <<< 32) ||| (b 5 <<< 40) ||| (b 6 <<< 48) ||| (b 7 <<< 56)
+
+/-- Number of consecutive vector registers in an `LD1`/`ST1` multiple-structure register list (1 to 4). -/
+inductive VecListCount | R1 | R2 | R3 | R4
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+
+@[kstep, simp, reducible] def VecListCount.toNat : VecListCount → Nat
+  | .R1 => 1 | .R2 => 2 | .R3 => 3 | .R4 => 4
+
+/-- Post-index addressing mode for `LD1`/`ST1`: no writeback (`[Xn|SP]`), immediate writeback
+    (`[Xn|SP], #<count * arr.bytes>`), or register writeback (`[Xn|SP], Xm`, `Xm != xzr/sp`). -/
+inductive VecPostIndex
+  | none
+  | imm
+  | reg (xm : XReg)
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+
 instance {w} : Coe XRegOrSp (RegOrSp w) where coe := fun r => .low r w
 instance {w} : Coe XRegOrXzr (RegOrZr w) where coe := fun r => .low r w
 instance {w} : Coe XReg (RegOrSp w) where coe := fun r => .low (.reg r) w
@@ -487,6 +589,13 @@ inductive Operation : RegWidth → Type
   | CBNZ {w} (reg : RegOrZr w) (target : ConstExpr) : Operation w
   | TBZ {w} (reg : RegOrZr w) (bit : Nat) (target : ConstExpr) : Operation w
   | TBNZ {w} (reg : RegOrZr w) (bit : Nat) (target : ConstExpr) : Operation w
+  --
+  -- Advanced SIMD (NEON).
+  | MOVI (dst : VReg) (op : MoviOp) : Operation .W64
+  | DUP {w} (dst : VReg) (arr : VecDupArrange w) (src : RegOrZr w) : Operation w
+  | BIT (dst : VReg) (src : VReg) (mask : VReg) (w : VecWidth) : Operation .W64
+  | LD1 (first : VReg) (count : VecListCount) (arr : VecArrange) (base : RegOrSp .W64) (post : VecPostIndex) : Operation .W64
+  | ST1 (first : VReg) (count : VecListCount) (arr : VecArrange) (base : RegOrSp .W64) (post : VecPostIndex) : Operation .W64
   --
   -- Misc.
   | NOP {w} : Operation w

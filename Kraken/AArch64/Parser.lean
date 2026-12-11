@@ -52,14 +52,18 @@ elab_rules : term <= expectedType?
   | `(⸨const| $c:aarch64_const ⸩) => do ensureHasType expectedType? (← elabConst c)
   | `(⸨cc| $c:aarch64_cond ⸩) => do ensureHasType expectedType? (← elabCond c)
 
+/-- Data directives preserved by `include_aarch64` when stripping unmodeled assembler directives. -/
+public meta def aarch64Directives : List String :=
+  [".byte", ".short", ".hword", ".2byte", ".long", ".word", ".4byte", ".quad", ".xword", ".8byte"]
+
 /-- Read an AArch64 assembly file, strip assembler directives, parse via `runParserCategory`,
     and elaborate into a Kraken `Program`. -/
 elab "include_aarch64 " path:str : term => do
   let content ← IO.FS.readFile path.getString
-  withRef path <| elabAArch64 (stripDirectives content)
+  withRef path <| elabAArch64 (stripDirectives content aarch64Directives)
 
 /-- Function-call style `include_aarch64("path")` alias. -/
 elab "include_aarch64(" path:str ")" : term => do
   let content ← IO.FS.readFile path.getString
-  withRef path <| elabAArch64 (stripDirectives content)
+  withRef path <| elabAArch64 (stripDirectives content aarch64Directives)
 end Kraken.AArch64.Parser

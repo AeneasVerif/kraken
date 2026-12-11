@@ -307,15 +307,18 @@ open Kraken (Labels label!)
   | .add e1 e2, p => e1.interp! p + e2.interp! p
   | .sub e1 e2, p => e1.interp! p - e2.interp! p
 
+attribute [kstep] AddressSize.address_size
+
 @[kstep] def AddrExpr.interp [Labels] [address_size : AddressSize] (a : AddrExpr) (s : Reg64s) (p : Std.Rco Int64) :=
-  let base := match a.base with
-              | .some (.reg r) => (s.get64 r).toAddressSize.signed
-              | .some .rip => p.upper.toInt
-              | .none => 0
-  let idx := match a.idx with
-             | .some ⟨r, c⟩ => (s.get64 r).toAddressSize.signed * c.bytes
-             | .none => 0
-  BitVec.ofInt address_size.address_size.bits (base + idx + (a.disp.interp! p).toInt)
+  BitVec.ofInt address_size.address_size.bits
+    ((match a.base with
+      | .some (.reg r) => (s.get64 r).toAddressSize.signed
+      | .some .rip => p.upper.toInt
+      | .none => 0) +
+     (match a.idx with
+      | .some ⟨r, c⟩ => (s.get64 r).toAddressSize.signed * c.bytes
+      | .none => 0) +
+     (a.disp.interp! p).toInt)
 
 @[kstep] def RegOrMem.interp {w} [Labels] [AddressSize]
   (o : RegOrMem w) (s : MachineData) (p : Std.Rco Int64)
@@ -482,9 +485,9 @@ set_option maxHeartbeats 1000000
       of := v.signed != a.signed + b.signed }
     { s with status }.set dst v p next))
   | .adc dst src =>
+    let c := s.status.cf
     src.interp s p (fun a s =>
     dst.interp s p (fun b s =>
-    let c := s.status.cf
     let v := a + b + c
     let status := .from_result v {
       cf := v.unsigned != a.unsigned + b.unsigned + c
@@ -537,9 +540,9 @@ set_option maxHeartbeats 1000000
       of := v.signed != b.signed - a.signed }
     { s with status }.set dst v p next))
   | .sbb dst src =>
+    let c := s.status.cf
     src.interp s p (fun a s =>
     dst.interp s p (fun b s =>
-    let c := s.status.cf
     let v := b - a - c
     let status := .from_result v {
       cf := v.unsigned != b.unsigned - a.unsigned - c
@@ -864,10 +867,33 @@ match i with
   | .movdqa dst src =>
     src.interp s p (checkAlign := true)
       (fun val s => s.setAvxLegacy dst val p (checkAlign := true) next)
+  | .movIn _ dst src => src.interp s p (fun v s => next (s.setAvxLegacyReg dst (v.zeroExtend _)))
+  | .movOut n dst src => s.set dst ((s.zmms.get src).take n.bits) p next
   | .paddd dst src =>
     src.interp s p (checkAlign := true) (fun a s =>
     dst.interp s p (fun b s =>
       s.setAvxLegacy dst (BitVec.packedBinOp 32 (· + ·) b a) p next))
+  | .pxor dst src =>
+    src.interp s p (checkAlign := true) (fun a s =>
+    dst.interp s p (fun b s =>
+      s.setAvxLegacy dst (b ^^^ a) p next))
+  | .pand dst src =>
+    src.interp s p (checkAlign := true) (fun a s =>
+    dst.interp s p (fun b s =>
+      s.setAvxLegacy dst (b &&& a) p next))
+  | .pandn dst src =>
+    src.interp s p (checkAlign := true) (fun a s =>
+    dst.interp s p (fun b s =>
+      s.setAvxLegacy dst (~~~b &&& a) p next))
+  | .por dst src =>
+    src.interp s p (checkAlign := true) (fun a s =>
+    dst.interp s p (fun b s =>
+      s.setAvxLegacy dst (b ||| a) p next))
+  | .pcmpeqd dst src =>
+    src.interp s p (checkAlign := true) (fun a s =>
+    dst.interp s p (fun b s =>
+      s.setAvxLegacy dst
+        (BitVec.packedBinOp 32 (fun x y => if x == y then 0xffffffff#32 else 0#32) b a) p next))
   | .pshufb dst src =>
     src.interp s p (checkAlign := true) (fun m s =>
     dst.interp s p (fun a s =>
@@ -910,6 +936,24 @@ match i with
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
       s.setAvx dst (BitVec.packedBinOp 32 (· + ·) a b) p next))
+  | .vpxor dst src1 src2 =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+      s.setAvx dst (a ^^^ b) p next))
+  | .vpand dst src1 src2 =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+      s.setAvx dst (a &&& b) p next))
+  | .vpcmpeqd dst src1 src2 =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+      s.setAvx dst
+        (BitVec.packedBinOp 32 (fun x y => if x == y then 0xffffffff#32 else 0#32) a b) p next))
+  | .vpermd dst src1 src2 =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+      let n := w.bits / 32
+      s.setAvx dst (BitVec.ofLanes w.bits 32 fun i => b.lane 32 ((a.lane 32 i).toNat % n)) p next))
   | .vprord dst src imm =>
     src.interp s p (fun a s =>
       let count := ((imm.interp! p).toBitVec.take 8).toNat % 32
@@ -971,6 +1015,8 @@ def Instr.interp [Labels]
     if bs.isEmpty then next s
     else .unimplemented s!"Unimplemented: execution reached data block at {p.1}"
   | .word 0 _ => next s
+  -- TODO: Model 0x3e (DS / branch-taken hint) as an instruction prefix rather than a standalone byte.
+  | .word 1 (.int64 0x3e) => require_exec_access p (fun _ => next s)
   | .word _ _ => .unimplemented s!"Unimplemented: execution reached data word at {p.1}"
 
 def Directives.interp [Labels]
@@ -999,8 +1045,9 @@ theorem inert_of_size_zero {prog : Program} [layout : Layout prog] [Labels] {i :
 def Executable.directivesFromLabel (e : Executable) (l : Label) : List (Kraken.Sized Directive) :=
   e.program.dropWhile (·.directive != .label l)
 
-def Executable.step (e : Executable) (s : MachineState) (ret : MachineState → Effects) : Effects :=
-  let := e.labels
+def Executable.step (e : Executable) (s : MachineState) (ret : MachineState → Effects)
+    (L : Kraken.Labels := e.labels) : Effects :=
+  let := L
   Directives.interp (e.directivesAtAddress s.pc) s.data s.pc (fun pc s => ret ⟨s, pc⟩)
 
 -- -- Concrete evaluators for expedient testing

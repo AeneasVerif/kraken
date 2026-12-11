@@ -7,8 +7,8 @@ public section
 # AT&T printer
 Prints Kraken x64 syntax in the AT&T dialect accepted by `Kraken.X64.Parser.parse`.
 The intended property is `parse (toATT p) = .ok p` for every program `p` that `parse`
-can produce (see `PrintATTTests.lean`). Values outside the parser's image (e.g. `ConstExpr`
-arithmetic) are still printed, but won't round-trip.
+can produce (see `PrintATTTests.lean`). Values outside the parser's image (e.g. right-nested
+`ConstExpr` arithmetic) are still printed, but won't round-trip.
 
 Mnemonics carry a width suffix whenever the operands may not determine the width
 (immediates, memory), and are unsuffixed when a register operand always does.
@@ -24,8 +24,16 @@ def avxReg {w} (r : AvxReg w) : String := "%" ++ toString r
 def const : ConstExpr → String
   | .label l => l
   | .int64 i => toString i
-  | .add a b => s!"{const a}+{const b}"
-  | .sub a b => s!"{const a}-{const b}"
+  | .add a b =>
+    match b with
+    | .add _ _ | .sub _ _ => s!"{const a}+({const b})"
+    | _ => s!"{const a}+{const b}"
+  | .sub a b =>
+    match b with
+    | .add _ _ | .sub _ _ => s!"{const a}-({const b})"
+    | _ =>
+      let rb := const b
+      if rb.startsWith "-" then s!"{const a}- {rb}" else s!"{const a}-{rb}"
   | e => toString e
 
 def addr (aw : Width) (a : AddrExpr) : String :=
@@ -151,7 +159,14 @@ def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   | .addps d x => two "addps" d x
   | .movdqu d x => two "movdqu" d x
   | .movdqa d x => two "movdqa" d x
+  | .movIn n d x => s!"{sseMovName n} {rm aw x}, {avxReg d}"
+  | .movOut n d x => s!"{sseMovName n} {avxReg x}, {rm aw d}"
   | .paddd d x => two "paddd" d x
+  | .pxor d x => two "pxor" d x
+  | .pand d x => two "pand" d x
+  | .pandn d x => two "pandn" d x
+  | .por d x => two "por" d x
+  | .pcmpeqd d x => two "pcmpeqd" d x
   | .pshufb d x => two "pshufb" d x
   | .pshufd d x i => s!"pshufd ${const i}, {avxRm aw x}, {avxRm aw d}"
   | .palignr d x i => s!"palignr ${const i}, {avxRm aw x}, {avxRm aw d}"
@@ -167,6 +182,10 @@ def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   | .vmovdqu32 d x => two "vmovdqu32" d x
   | .vmovdqa32 d x => two "vmovdqa32" d x
   | .vpaddd d a b => s!"vpaddd {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
+  | .vpxor d a b => s!"vpxor {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
+  | .vpand d a b => s!"vpand {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
+  | .vpcmpeqd d a b => s!"vpcmpeqd {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
+  | .vpermd d a b => s!"vpermd {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
   | .vprord d x i => s!"vprord ${const i}, {avxRm aw x}, {avxRm aw d}"
   | .vpsrld d x i => s!"vpsrld ${const i}, {avxRm aw x}, {avxRm aw d}"
   | .vpternlogd d b c i => s!"vpternlogd ${const i}, {avxRm aw c}, {avxRm aw b}, {avxRm aw d}"

@@ -36,9 +36,7 @@ theorem ripRelativeData_correct [WellFormedLayout ripRelativeData] (R : DataMem 
           UInt64.ofBitVec
             (((label! "end" - label! "start").toBitVec.setWidth 32).setWidth 64)) := by
   intro s h_mem
-  have h_addr (X Y : Int64) :
-      (BitVec.ofInt 64 X.toInt + BitVec.ofInt 64 0 + BitVec.ofInt 64 (Y - X).toInt).setWidth 64 =
-        Y.toBitVec := by
+  have h_addr (X Y : Int64) : X.toBitVec + (Y - X).toBitVec = Y.toBitVec := by
     grind
   have h_val (v : Int64) :
       BitVec.ofInt 32 (Int.ofBytes (Int.toBytes 4 v.toInt)) = v.toBitVec.setWidth 32 := by
@@ -51,7 +49,6 @@ theorem ripRelativeData_correct [WellFormedLayout ripRelativeData] (R : DataMem 
   kstep
   case h_mem =>
     tactic =>
-      dsimp only
       rw [h_addr, ← Labels.label!_of_label?
         (label?_eq_some_addrOf (p := ripRelativeData) (lbl := "size") rfl)]
       exact h_mem

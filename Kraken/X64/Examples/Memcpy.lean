@@ -87,13 +87,7 @@ private theorem memcpy_step [WellFormedLayout memcpy] (s : MachineData)
           (BitVec.ofInt 8 (Int.ofBytes [b0])).toInt)
       ⟨s, memcpy.toExecutable.addrOf 4⟩ := by
   sym =>
-  kstep 1
-  case h_mem => tactic => simp (config := { zetaDelta := true }); exact h_src
-  case h_len => exact rfl
-  kstep 1
-  case h_mem => tactic => simp (config := { zetaDelta := true }); exact h_dst
-  case h_len => exact rfl
-  kstep 4
+  kstep 6
   tactic =>
   rename_i v_rsi _ v_rdi _ v_rdx _
   have h_rsi_eq : v_rsi = s.regs.rsi.toBitVec + 1#64 := by grind
@@ -111,8 +105,7 @@ private theorem memcpy_step [WellFormedLayout memcpy] (s : MachineData)
       rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, ?_⟩
     dsimp only
     congr 1
-    · simp (config := { zetaDelta := true })
-    · simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (BitVec.isLt _), replaceLow_low]
+    simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (BitVec.isLt _), replaceLow_low]
   · have hcond : (!(v_rdx == BitVec.zero 64)) = true := by
       simp [h_rdx_eq, hzero, BitVec.zero]
     simp only [hcond, ↓reduceIte]
@@ -124,8 +117,7 @@ private theorem memcpy_step [WellFormedLayout memcpy] (s : MachineData)
       rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, ?_⟩
     dsimp only
     congr 1
-    · simp (config := { zetaDelta := true })
-    · simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (BitVec.isLt _), replaceLow_low]
+    simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (BitVec.isLt _), replaceLow_low]
 
 /-- Ghost state threaded through `memcpy`'s tail-recursive loop invariant. -/
 private structure LoopGhost where
@@ -138,7 +130,7 @@ private structure LoopGhost where
 theorem memcpy_correct [WellFormedLayout memcpy]
     (dst_ptr src_ptr : BitVec 64) (dst src : List UInt8) (n : Nat)
     (R : Mem 64 → Prop) (ra : Int64) :
-    CallSpec memcpy "memcpy" ra
+    CallSpec memcpy ra
       (fun t =>
         SysV.Call 0 (Eq (dst.At dst_ptr) ⋆ Eq (src.At src_ptr) ⋆ R) ra t ∧
         t.regs.rdi.toBitVec = dst_ptr ∧
@@ -147,7 +139,8 @@ theorem memcpy_correct [WellFormedLayout memcpy]
         dst.length = n ∧ src.length = n)
       (fun t s =>
         SysV.Ret 0 (Eq (src.At dst_ptr) ⋆ Eq (src.At src_ptr) ⋆ R) ra t s ∧
-        SysV.RetU64 s dst_ptr) := by
+        SysV.RetU64 s dst_ptr)
+      "memcpy" := by
   rw [CallSpec, Kraken.CallSpec.eq_of_findIdx? rfl]
   rintro t ⟨⟨_, hdf, hmem⟩, h_rdi, h_rsi, h_rdx, h_dst_len, h_src_len⟩
   simp only [Owned.zero, emp_sep] at hmem
@@ -284,8 +277,7 @@ theorem memcpy_correct [WellFormedLayout memcpy]
         (Eq (src.At dst_ptr) ⋆ Eq (src.At src_ptr) ⋆ R) := by
       rw [h_rsp]; dsimp [frame₀] at h_m; ecancel
     sym => kstep; tactic =>
-    refine .done _ ⟨?_, ⟨?_, h_df, h_saved, ?_⟩, h_rax⟩
-    · rw [BitVec.ofInt_ofBytes_toBytes 64 8 rfl, Int64.ofBitVec_toBitVec]
+    refine .done _ ⟨rfl, ⟨?_, h_df, h_saved, ?_⟩, h_rax⟩
     · simp (config := { zetaDelta := true }) [h_rsp]
     · simp only [Owned.zero, emp_sep]
       rw [← h_rsp]

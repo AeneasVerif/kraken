@@ -1,0 +1,892 @@
+import P384.PointCommon
+
+set_option autoImplicit false
+set_option relaxedAutoImplicit false
+set_option exponentiation.threshold 512
+set_option maxRecDepth 4096
+
+open Std.ExtHashMap
+open Kraken (WellFormedLayout Labels)
+open Kraken.X64
+open Kraken.X64.Stack
+open P384.MontCommon
+open P384.AvxRules
+open P384.PointCommon
+
+namespace P384.PointDouble
+
+def ValidMulReg (v : FieldVariant) : Prop :=
+  v.mulArgReg ≠ .rsp ∧ v.mulArgReg ≠ .rsi ∧ v.mulArgReg ≠ .rbp ∧ v.mulArgReg ≠ .rdi
+
+theorem validMulReg_nohw : ValidMulReg variantNohw := by unfold ValidMulReg; decide
+theorem validMulReg_adx  : ValidMulReg variantAdx  := by unfold ValidMulReg; decide
+
+theorem step_mul_mont_stack_in {L : Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {v : FieldVariant} {lpoly llone : Int64}
+    {oa ob : Int64} {oabv obbv : BitVec 64}
+    (ops : AffineFieldOps (L := L) (prog := prog) v lpoly llone) (hv : ValidMulReg v)
+    (hoa : oa.toBitVec = oabv) (hob : ob.toBitVec = obbv)
+    (h0 : prog[k + 0]? = some (.instr (.regular .W64 .W64 (.mov (.reg (.low v.mulArgReg .W64)) (.regOrMem (.mem ⟨some (.reg .rsp), none, .int64 ob⟩))))))
+    (h1 : prog[k + 1]? = some (.instr (.regular .W64 .W64 (.lea (.low .rbp .W64) ⟨some (.reg .rsp), none, .int64 ob⟩))))
+    (h2 : prog[k + 2]? = some (.instr (.regular .W64 .W64 (.lea (.low .rsi .W64) ⟨some (.reg .rsp), none, .int64 oa⟩))))
+    (h3 : prog[k + 3]? = some (.instr (.regular .W64 .W64 (.lea (.low .rdi .W64) ⟨some (.reg .rsp), none, .int64 oa⟩))))
+    (h4 : prog[k + 4]? = some (.instr (.regular .W64 .W64 (.call (.rel (.sub (.label v.lblMulMont) .after_current_instruction))))))
+    {s : MachineData} {a b : Limbs6} {R : DataMem → Prop} {post : @Post MachineState}
+    (ha : a.Canonical) (hb : b.Canonical)
+    (hmem : s.dmem =⋆
+      Owned 8 (s.regs.rsp.toBitVec - 8#64) ⋆ Owned 48 s.regs.rsp.toBitVec ⋆
+      LpolyAt lpoly.toBitVec ⋆
+      Limbs6At (s.regs.rsp.toBitVec + oabv) a ⋆
+      Limbs6At (s.regs.rsp.toBitVec + obbv) b ⋆ R)
+    (hk : ∀ (res : Limbs6) (st : MachineData),
+      res.Canonical → res.toFpMont = a.toFpMont * b.toFpMont → RegLimbs st.regs = res →
+      st.regs.rsp = s.regs.rsp →
+      st.regs.rdi.toBitVec = s.regs.rsp.toBitVec + oabv →
+      st.regs.rbp.toBitVec = s.regs.rsp.toBitVec + obbv →
+      st.df = s.df → st.zmms = s.zmms →
+      (st.dmem =⋆
+        Owned 8 (s.regs.rsp.toBitVec - 8#64) ⋆ Owned 48 s.regs.rsp.toBitVec ⋆
+        LpolyAt lpoly.toBitVec ⋆
+        Limbs6At (s.regs.rsp.toBitVec + oabv) res ⋆
+        Limbs6At (s.regs.rsp.toBitVec + obbv) b ⋆ R) →
+      Eventually (step1 prog.toExecutable L) post ⟨st, prog.toExecutable.addrOf (k + 5)⟩) :
+    Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf (k + 0)⟩ := by
+  rcases hv with ⟨hnsp, hnsi, hnbp, hndi⟩
+  let sp := s.regs.rsp.toBitVec
+  refine step_mov_rm h0 (val := b.l0)
+    (by dsimp only [Reg64s.get64]; rw [hob]; exact limbs6_p0 (by ecancel using hmem)) ?_
+  step_next
+  refine step_lea_disp h1 ?_; step_next
+  refine step_lea_disp h2 ?_; step_next
+  refine step_lea_disp h3 ?_; step_next
+  set g := (((s.regs.set64 v.mulArgReg b.l0).set64 .rbp _).set64 .rsi _).set64 .rdi _
+  have hsp1 : (s.regs.set64 v.mulArgReg b.l0).get64 .rsp = sp := by
+    rw [get64_set64_ne _ hnsp]; rfl
+  have hsp_eq : g.rsp = s.regs.rsp := by
+    apply UInt64.eq_of_toBitVec_eq; show g.get64 .rsp = sp; dsimp only [g]; reg64_rw; exact hsp1
+  have hsi_eq : g.rsi.toBitVec = sp + oabv := by
+    show g.get64 .rsi = sp + oabv; dsimp only [g]; reg64_rw; rw [hsp1, hoa]
+  have hbp_eq : g.rbp.toBitVec = sp + obbv := by
+    show g.get64 .rbp = sp + obbv; dsimp only [g]; reg64_rw; rw [hsp1, hob]
+  have hdi_eq : g.rdi.toBitVec = sp + oabv := by
+    show g.get64 .rdi = sp + oabv; dsimp only [g]; reg64_rw; rw [hsp1, hoa]
+  refine ops.call_mul_mont h4 ha hb
+    (by dsimp only [g]; rw [get64_set64_ne _ hndi.symm, get64_set64_ne _ hnsi.symm,
+          get64_set64_ne _ hnbp.symm, get64_set64_self])
+    (by dsimp only; rw [hsp_eq]; ecancel using hmem)
+    (by intro _ h; ecancel using h)
+    (by intro _ h; dsimp only; rw [hsi_eq]; ecancel using h)
+    (by intro _ h; dsimp only; rw [hbp_eq]; ecancel using h)
+    (by intro _ h; dsimp only; rw [hdi_eq]; ecancel using h)
+    fun res st hrc hrm hrl hrsp' hrdi' hrbp' hdf' hzmms' hm' => ?_
+  step_next
+  rw [hsp_eq, hdi_eq] at hm'
+  exact hk res st hrc hrm hrl (hrsp'.trans hsp_eq)
+    ((congrArg UInt64.toBitVec hrdi').trans hdi_eq)
+    ((congrArg UInt64.toBitVec hrbp').trans hbp_eq)
+    hdf' hzmms' (by ecancel using hm')
+
+theorem step_mul_mont_stack_out {L : Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {v : FieldVariant} {lpoly llone : Int64}
+    {oa ob od : Int64} {oabv obbv odbv : BitVec 64}
+    (ops : AffineFieldOps (L := L) (prog := prog) v lpoly llone) (hv : ValidMulReg v)
+    (hoa : oa.toBitVec = oabv) (hob : ob.toBitVec = obbv) (hod : od.toBitVec = odbv)
+    (h0 : prog[k + 0]? = some (.instr (.regular .W64 .W64 (.mov (.reg (.low v.mulArgReg .W64)) (.regOrMem (.mem ⟨some (.reg .rsp), none, .int64 ob⟩))))))
+    (h1 : prog[k + 1]? = some (.instr (.regular .W64 .W64 (.lea (.low .rbp .W64) ⟨some (.reg .rsp), none, .int64 ob⟩))))
+    (h2 : prog[k + 2]? = some (.instr (.regular .W64 .W64 (.lea (.low .rsi .W64) ⟨some (.reg .rsp), none, .int64 oa⟩))))
+    (h3 : prog[k + 3]? = some (.instr (.regular .W64 .W64 (.lea (.low .rdi .W64) ⟨some (.reg .rsp), none, .int64 od⟩))))
+    (h4 : prog[k + 4]? = some (.instr (.regular .W64 .W64 (.call (.rel (.sub (.label v.lblMulMont) .after_current_instruction))))))
+    {s : MachineData} {a b old : Limbs6} {R : DataMem → Prop} {post : @Post MachineState}
+    (ha : a.Canonical) (hb : b.Canonical)
+    (hmem : s.dmem =⋆
+      Owned 8 (s.regs.rsp.toBitVec - 8#64) ⋆ Owned 48 s.regs.rsp.toBitVec ⋆
+      LpolyAt lpoly.toBitVec ⋆
+      Limbs6At (s.regs.rsp.toBitVec + oabv) a ⋆
+      Limbs6At (s.regs.rsp.toBitVec + obbv) b ⋆
+      Limbs6At (s.regs.rsp.toBitVec + odbv) old ⋆ R)
+    (hk : ∀ (res : Limbs6) (st : MachineData),
+      res.Canonical → res.toFpMont = a.toFpMont * b.toFpMont → RegLimbs st.regs = res →
+      st.regs.rsp = s.regs.rsp →
+      st.regs.rdi.toBitVec = s.regs.rsp.toBitVec + odbv →
+      st.regs.rbp.toBitVec = s.regs.rsp.toBitVec + obbv →
+      st.df = s.df → st.zmms = s.zmms →
+      (st.dmem =⋆
+        Owned 8 (s.regs.rsp.toBitVec - 8#64) ⋆ Owned 48 s.regs.rsp.toBitVec ⋆
+        LpolyAt lpoly.toBitVec ⋆
+        Limbs6At (s.regs.rsp.toBitVec + oabv) a ⋆
+        Limbs6At (s.regs.rsp.toBitVec + obbv) b ⋆
+        Limbs6At (s.regs.rsp.toBitVec + odbv) res ⋆ R) →
+      Eventually (step1 prog.toExecutable L) post ⟨st, prog.toExecutable.addrOf (k + 5)⟩) :
+    Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf (k + 0)⟩ := by
+  rcases hv with ⟨hnsp, hnsi, hnbp, hndi⟩
+  let sp := s.regs.rsp.toBitVec
+  refine step_mov_rm h0 (val := b.l0)
+    (by dsimp only [Reg64s.get64]; rw [hob]; exact limbs6_p0 (by ecancel using hmem)) ?_
+  step_next
+  refine step_lea_disp h1 ?_; step_next
+  refine step_lea_disp h2 ?_; step_next
+  refine step_lea_disp h3 ?_; step_next
+  set g := (((s.regs.set64 v.mulArgReg b.l0).set64 .rbp _).set64 .rsi _).set64 .rdi _
+  have hsp1 : (s.regs.set64 v.mulArgReg b.l0).get64 .rsp = sp := by
+    rw [get64_set64_ne _ hnsp]; rfl
+  have hsp_eq : g.rsp = s.regs.rsp := by
+    apply UInt64.eq_of_toBitVec_eq; show g.get64 .rsp = sp; dsimp only [g]; reg64_rw; exact hsp1
+  have hsi_eq : g.rsi.toBitVec = sp + oabv := by
+    show g.get64 .rsi = sp + oabv; dsimp only [g]; reg64_rw; rw [hsp1, hoa]
+  have hbp_eq : g.rbp.toBitVec = sp + obbv := by
+    show g.get64 .rbp = sp + obbv; dsimp only [g]; reg64_rw; rw [hsp1, hob]
+  have hdi_eq : g.rdi.toBitVec = sp + odbv := by
+    show g.get64 .rdi = sp + odbv; dsimp only [g]; reg64_rw; rw [hsp1, hod]
+  refine ops.call_mul_mont h4 ha hb
+    (by dsimp only [g]; rw [get64_set64_ne _ hndi.symm, get64_set64_ne _ hnsi.symm,
+          get64_set64_ne _ hnbp.symm, get64_set64_self])
+    (by dsimp only; rw [hsp_eq]; ecancel using hmem)
+    (by intro _ h; ecancel using h)
+    (by intro _ h; dsimp only; rw [hsi_eq]; ecancel using h)
+    (by intro _ h; dsimp only; rw [hbp_eq]; ecancel using h)
+    (by intro _ h; dsimp only; rw [hdi_eq]; ecancel using h)
+    fun res st hrc hrm hrl hrsp' hrdi' hrbp' hdf' hzmms' hm' => ?_
+  step_next
+  rw [hsp_eq, hdi_eq] at hm'
+  exact hk res st hrc hrm hrl (hrsp'.trans hsp_eq)
+    ((congrArg UInt64.toBitVec hrdi').trans hdi_eq)
+    ((congrArg UInt64.toBitVec hrbp').trans hbp_eq)
+    hdf' hzmms' (by ecancel using hm')
+
+theorem reserve400_eq (sp : BitVec 64) :
+    let sp_b := sp - 392#64
+    Reserve 400 sp =
+      Owned 8 (sp_b - 8#64) ⋆ Owned 48 sp_b ⋆ Owned 48 (sp_b + 48#64) ⋆
+      Owned 48 (sp_b + 96#64) ⋆ Owned 48 (sp_b + 144#64) ⋆ Owned 48 (sp_b + 192#64) ⋆
+      Owned 48 (sp_b + 240#64) ⋆ Owned 48 (sp_b + 288#64) ⋆ Owned 8 (sp_b + 336#64) ⋆
+      Owned 48 (sp - 48#64) := by
+  dsimp only
+  generalize hsp_b : sp - 392#64 = sp_b
+  have hsplit {n m : Nat} {a : BitVec 64} (h : n + m ≤ 2 ^ 64) :
+      Owned (n + m) a = Owned n a ⋆ Owned m (a + BitVec.ofNat 64 n) := Owned.split n m a h
+  rw [Reserve, show sp - BitVec.ofNat 64 400 = sp_b - 8#64 by rw [← hsp_b]; bv_omega,
+      hsplit (n := 8) (m := 392) (by omega), hsplit (n := 48) (m := 344) (by omega),
+      hsplit (n := 48) (m := 296) (by omega), hsplit (n := 48) (m := 248) (by omega),
+      hsplit (n := 48) (m := 200) (by omega), hsplit (n := 48) (m := 152) (by omega),
+      hsplit (n := 48) (m := 104) (by omega), hsplit (n := 48) (m := 56) (by omega),
+      hsplit (n := 8) (m := 48) (by omega)]
+  simp only [BitVec.sub_add_cancel, BitVec.add_assoc, BitVec.reduceAdd]
+  rw [show sp_b + 344#64 = sp - 48#64 by rw [← hsp_b]; bv_omega]
+  ac_rfl
+
+def pointDoubleDir (v : FieldVariant) (lblEntry lblBody lblShort lblEpi : Label)
+    (i : Nat) (d : Directive) : Directive :=
+  let call (l : Label) : Directive :=
+    ⸨dir| call ❰.rel (.sub (.label l) .after_current_instruction)❱ ⸩
+  match i with
+  | 0   => .label lblEntry
+  | 8   => .label lblBody
+  | 9   => .label lblShort
+  | 29  | 53  | 121 | 131 => call v.lblMulBy2
+  | 38  | 46  | 79  | 139 => call v.lblSqrMont
+  | 48  => ⸨dir| movq 48(%rbp), %❰.low v.mulArgReg .W64❱ ⸩
+  | 52  | 119 | 129 | 149 => call v.lblMulMont
+  | 62  | 124 => call v.lblAddTo
+  | 71  | 141 | 152 => call v.lblSubFrom
+  | 115 => ⸨dir| movq 192(%rsp), %❰.low v.mulArgReg .W64❱ ⸩
+  | 125 => ⸨dir| movq 240(%rsp), %❰.low v.mulArgReg .W64❱ ⸩
+  | 144 => call v.lblSub
+  | 145 => ⸨dir| movq %r14, %❰.low v.mulArgReg .W64❱ ⸩
+  | 161 => .label lblEpi
+  | _   => d
+
+def pointDoubleProg (v : FieldVariant) (lblEntry lblBody lblShort lblEpi : Label) : Program :=
+  AsmE.point_double_nohw.zipIdx.map fun (d, i) => pointDoubleDir v lblEntry lblBody lblShort lblEpi i d
+
+theorem pointDoubleProg_nohw_eq :
+    pointDoubleProg variantNohw
+      "ecp_nistz384_point_double_nohw" ".Lpoint_doubleq_body"
+      ".Lpoint_double_shortcutq" ".Lpoint_doubleq_epilogue" = AsmE.point_double_nohw := rfl
+
+theorem pointDoubleProg_adx_eq :
+    pointDoubleProg variantAdx
+      "ecp_nistz384_point_double_adx" ".Lpoint_doublex_body"
+      ".Lpoint_double_shortcutx" ".Lpoint_doublex_epilogue" = AsmE.point_double_adx := rfl
+
+private theorem pointDoubleProg_len (v : FieldVariant) (l0 l1 l2 l3 : Label) :
+    (pointDoubleProg v l0 l1 l2 l3).length = 163 := rfl
+
+theorem pointDoubleProg_get {prog : Program} {k : Nat} {v : FieldVariant} {l0 l1 l2 l3 : Label}
+    (hk : (prog.drop k).take (pointDoubleProg v l0 l1 l2 l3).length = pointDoubleProg v l0 l1 l2 l3)
+    (i : Nat) (hi : i < 163) :
+    prog[k + i]? = some (pointDoubleDir v l0 l1 l2 l3 i (AsmE.point_double_nohw[i]'hi)) := by
+  have h1 : ((prog.drop k).take (pointDoubleProg v l0 l1 l2 l3).length)[i]? =
+      (pointDoubleProg v l0 l1 l2 l3)[i]? := congrArg (·[i]?) hk
+  rw [List.getElem?_take_of_lt (by rw [pointDoubleProg_len]; exact hi), List.getElem?_drop] at h1
+  rw [h1, List.getElem?_eq_getElem (by rw [pointDoubleProg_len]; exact hi)]
+  simp only [pointDoubleProg, List.getElem_map, List.getElem_zipIdx, Nat.zero_add]; rfl
+
+private theorem point_double_phase2 {L : Labels} {prog : Program} [WellFormedLayout prog] [Fact p.Prime] {k : Nat}
+    {v : FieldVariant} {l0 l1 l2 l3 : Label} {lpoly llone ra : Int64}
+    (hk : (prog.drop k).take (pointDoubleProg v l0 l1 l2 l3).length = pointDoubleProg v l0 l1 l2 l3)
+    (ops : FieldOps (L := L) (prog := prog) v lpoly llone) (hv : ValidMulReg v)
+    {s t0 : MachineData} {raw1 : RawJacobianPoint} {P : JacobianPoint}
+    {Y4 XpZ2 XmZ2 Y16 Z3 oldX loc288 : Limbs6} {out_ptr : BitVec 64}
+    {R_out : DataMem → Prop}
+    (hrep1 : JacobianRep raw1 P)
+    (hY4c : Y4.Canonical) (hXpZ2c : XpZ2.Canonical) (hXmZ2c : XmZ2.Canonical)
+    (hY16c : Y16.Canonical) (hZ3c : Z3.Canonical)
+    (hY4m   : Y4.toFpMont = (2 * raw1.Y.toFpMont) * (2 * raw1.Y.toFpMont))
+    (hXpZ2m : XpZ2.toFpMont = raw1.X.toFpMont + raw1.Z.toFpMont * raw1.Z.toFpMont)
+    (hXmZ2m : XmZ2.toFpMont = raw1.X.toFpMont - raw1.Z.toFpMont * raw1.Z.toFpMont)
+    (hY16m  : Y16.toFpMont = Y4.toFpMont * Y4.toFpMont)
+    (hZ3m   : Z3.toFpMont = 2 * (raw1.Y.toFpMont * raw1.Z.toFpMont))
+    (hreg : RegLimbs s.regs = Y16)
+    (hrsp : s.regs.rsp.toBitVec = t0.regs.rsp.toBitVec - 392#64)
+    (hrdi : s.regs.rdi.toBitVec = out_ptr + 48#64)
+    (hdf  : s.df = false)
+    (hzp0 : (s.zmms.get (.xmm .mm0)).take 64 = out_ptr)
+    (hzp1 : (s.zmms.get (.xmm .mm1)).take 64 = out_ptr + 48#64)
+    (hmem : s.dmem =⋆
+      RetCell ra t0.regs.rsp.toBitVec ⋆
+      Saved6At t0.regs.rsp.toBitVec
+        t0.regs.rbp.toBitVec t0.regs.rbx.toBitVec t0.regs.r12.toBitVec
+        t0.regs.r13.toBitVec t0.regs.r14.toBitVec t0.regs.r15.toBitVec ⋆
+      Owned 8 ((t0.regs.rsp.toBitVec - 392#64) - 8#64) ⋆
+      Owned 48 (t0.regs.rsp.toBitVec - 392#64) ⋆
+      Owned 48 ((t0.regs.rsp.toBitVec - 392#64) + 48#64) ⋆
+      LpolyAt lpoly.toBitVec ⋆ LONE_montAt llone.toBitVec ⋆
+      Limbs6At ((t0.regs.rsp.toBitVec - 392#64) + 96#64) Y4 ⋆
+      Limbs6At ((t0.regs.rsp.toBitVec - 392#64) + 144#64) XpZ2 ⋆
+      Limbs6At ((t0.regs.rsp.toBitVec - 392#64) + 192#64) XmZ2 ⋆
+      Limbs6At ((t0.regs.rsp.toBitVec - 392#64) + 240#64) raw1.X ⋆
+      Limbs6At ((t0.regs.rsp.toBitVec - 392#64) + 288#64) loc288 ⋆
+      Limbs6At out_ptr oldX ⋆
+      Limbs6At (out_ptr + 48#64) Y16 ⋆
+      Limbs6At (out_ptr + 96#64) Z3 ⋆ R_out) :
+    Eventually (step1 prog.toExecutable L)
+      (fun st =>
+        st.pc = ra ∧
+        ∃ res : RawJacobianPoint,
+          JacobianRep res (P + P) ∧
+          st.data.regs.rsp.toBitVec = t0.regs.rsp.toBitVec + 8#64 ∧
+          st.data.df = false ∧
+          SysV.SavedRegs t0 st.data ∧
+          st.data.dmem =⋆ Owned 8 t0.regs.rsp.toBitVec ⋆
+            Owned 48 (t0.regs.rsp.toBitVec - 48#64) ⋆
+            Owned 8 ((t0.regs.rsp.toBitVec - 392#64) - 8#64) ⋆
+            Owned 48 (t0.regs.rsp.toBitVec - 392#64) ⋆
+            Owned 48 ((t0.regs.rsp.toBitVec - 392#64) + 48#64) ⋆
+            Owned 48 ((t0.regs.rsp.toBitVec - 392#64) + 96#64) ⋆
+            Owned 48 ((t0.regs.rsp.toBitVec - 392#64) + 144#64) ⋆
+            Owned 48 ((t0.regs.rsp.toBitVec - 392#64) + 192#64) ⋆
+            Owned 48 ((t0.regs.rsp.toBitVec - 392#64) + 240#64) ⋆
+            Owned 48 ((t0.regs.rsp.toBitVec - 392#64) + 288#64) ⋆
+            LpolyAt lpoly.toBitVec ⋆ LONE_montAt llone.toBitVec ⋆
+            JacAt out_ptr res ⋆ R_out)
+      ⟨s, prog.toExecutable.addrOf (k + 80)⟩ := by
+  let sp := t0.regs.rsp.toBitVec
+  let sp_b := sp - 392#64
+  have hX1c : raw1.X.Canonical := hrep1.1
+  have hstep := pointDoubleProg_get hk
+  refine step_fragment_slice
+    (sub := inlineDivBy2Prog) (k := k + 80) (k' := k + 115)
+    (inlineDivBy2_spec Y16 Y16 lpoly _ ops.hlpoly)
+    ⟨hY16c, hreg, by rw [hrdi]; ecancel using hmem⟩
+    ?_
+    (by rw [show inlineDivBy2Prog.length = 35 from rfl])
+    (slice_of_slice hk (sub := inlineDivBy2Prog) (off := 80) rfl (by rw [pointDoubleProg_len]; decide))
+  rintro s1 ⟨Y8, hY8c, hY8m, _, hs1_sp, _, hs1_df, hs1_z, hm1⟩
+  rw [hrdi] at hm1
+  have hs1_sp_bv : s1.regs.rsp.toBitVec = sp_b := (congrArg UInt64.toBitVec hs1_sp).trans hrsp
+  refine step_mul_mont_stack_in (k := k + 115) ops.toAffineFieldOps hv
+    (oa := 144) (ob := 192) (oabv := 144#64) (obbv := 192#64) rfl rfl
+    (hstep 115 (by omega)) (at_k (hstep 116 (by omega)))
+    (at_k (hstep 117 (by omega))) (at_k (hstep 118 (by omega)))
+    (at_k (hstep 119 (by omega)))
+    hXpZ2c hXmZ2c (by rw [hs1_sp_bv]; ecancel using hm1)
+    fun M1 s2 hM1c hM1m hM1_rl hs2_sp _ _ hs2_df hs2_z hm2 => ?_
+  step_next
+  have hs2_sp_bv : s2.regs.rsp.toBitVec = sp_b := (congrArg UInt64.toBitVec hs2_sp).trans hs1_sp_bv
+  rw [hs1_sp_bv] at hm2
+  refine step_lea_disp (hstep 120 (by omega)) ?_; step_next
+  refine ops.call_mul_by_2 (hstep 121 (by omega)) hM1c hM1_rl
+    (by dsimp_regs; rw [hs2_sp_bv, show (288 : Int64).toBitVec = 288#64 from rfl]; ecancel using hm2)
+    fun M2 s3 hM2c hM2m hM2_rl hs3_sp _ _ hs3_df hs3_z hm3 => ?_
+  step_next
+  have hs3_sp_bv : s3.regs.rsp.toBitVec = sp_b := (congrArg UInt64.toBitVec hs3_sp).trans hs2_sp_bv
+  dsimp_regs at hm3; rw [hs2_sp_bv, show (288 : Int64).toBitVec = 288#64 from rfl] at hm3
+  refine step_lea_disp (hstep 122 (by omega)) ?_; step_next
+  refine step_lea_disp (hstep 123 (by omega)) ?_; step_next
+  refine ops.call_add_to_inplace (hstep 124 (by omega)) hM2c hM1c hM2_rl rfl
+    (by dsimp_regs; rw [hs3_sp_bv, show (144 : Int64).toBitVec = 144#64 from rfl]; ecancel using hm3)
+    fun M s4 hMc hMm _ hs4_sp _ _ hs4_df hs4_z hm4 => ?_
+  step_next
+  have hs4_sp_bv : s4.regs.rsp.toBitVec = sp_b := (congrArg UInt64.toBitVec hs4_sp).trans hs3_sp_bv
+  dsimp_regs at hm4; rw [hs3_sp_bv, show (144 : Int64).toBitVec = 144#64 from rfl] at hm4
+  refine step_mul_mont_stack_in (k := k + 125) ops.toAffineFieldOps hv
+    (oa := 96) (ob := 240) (oabv := 96#64) (obbv := 240#64) rfl rfl
+    (hstep 125 (by omega)) (at_k (hstep 126 (by omega)))
+    (at_k (hstep 127 (by omega))) (at_k (hstep 128 (by omega)))
+    (at_k (hstep 129 (by omega)))
+    hY4c hX1c (by rw [hs4_sp_bv]; ecancel using hm4)
+    fun S s5 hSc hSm hS_rl hs5_sp _ _ hs5_df hs5_z hm5 => ?_
+  step_next
+  have hs5_sp_bv : s5.regs.rsp.toBitVec = sp_b := (congrArg UInt64.toBitVec hs5_sp).trans hs4_sp_bv
+  rw [hs4_sp_bv] at hm5
+  refine step_lea_disp (hstep 130 (by omega)) ?_; step_next
+  refine ops.call_mul_by_2 (hstep 131 (by omega)) hSc hS_rl
+    (by dsimp_regs; rw [hs5_sp_bv, show (288 : Int64).toBitVec = 288#64 from rfl]; ecancel using hm5)
+    fun S2 s6 hS2c hS2m _ hs6_sp _ _ hs6_df hs6_z hm6 => ?_
+  step_next
+  have hs6_sp_bv : s6.regs.rsp.toBitVec = sp_b := (congrArg UInt64.toBitVec hs6_sp).trans hs5_sp_bv
+  dsimp_regs at hm6; rw [hs5_sp_bv, show (288 : Int64).toBitVec = 288#64 from rfl] at hm6
+  have hs6_z_eq : s6.zmms = s.zmms := by simp only [hs6_z, hs5_z, hs4_z, hs3_z, hs2_z, hs1_z]
+  refine step_load6_add_l (k := k + 132)
+    (hstep 132 (by omega)) (at_k (hstep 133 (by omega)))
+    (at_k (hstep 134 (by omega))) (at_k (hstep 135 (by omega)))
+    (at_k (hstep 136 (by omega))) (at_k (hstep 137 (by omega)))
+    (by decide) (x := M)
+    (by dsimp only [Reg64s.get64]; rw [hs6_sp_bv, show (144 : Int64).toBitVec = 144#64 from rfl]; ecancel using hm6) ?_
+  step_next
+  refine step_movq_xmm_r64 (hstep 138 (by omega)) ?_; step_next
+  have hdi_139 : (s6.zmms.get (.xmm .mm0)).take 64 = out_ptr := by rw [hs6_z_eq]; exact hzp0
+  refine ops.call_sqr_mont (hstep 139 (by omega)) hMc rfl
+    (by dsimp_regs; rw [hs6_sp_bv, hdi_139]; ecancel using hm6)
+    fun Msq s7 hMsqc hMsqm hMsq_rl hs7_sp hs7_di _ hs7_df hs7_z hm7 => ?_
+  step_next
+  have hs7_sp_bv : s7.regs.rsp.toBitVec = sp_b := (congrArg UInt64.toBitVec hs7_sp).trans hs6_sp_bv
+  have hs7_di_bv : s7.regs.rdi.toBitVec = out_ptr := (congrArg UInt64.toBitVec hs7_di).trans hdi_139
+  dsimp_regs at hm7; rw [hs6_sp_bv, hdi_139] at hm7
+  refine step_lea_disp (hstep 140 (by omega)) ?_; step_next
+  refine ops.call_sub_from (hstep 141 (by omega)) hMsqc hS2c hMsq_rl
+    (by dsimp_regs; rw [hs7_sp_bv, hs7_di_bv, show (288 : Int64).toBitVec = 288#64 from rfl]; ecancel using hm7)
+    fun X3 s8 hX3c hX3m hX3_rl hs8_sp _ _ hs8_df hs8_z hm8 => ?_
+  step_next
+  have hs8_sp_bv : s8.regs.rsp.toBitVec = sp_b := (congrArg UInt64.toBitVec hs8_sp).trans hs7_sp_bv
+  dsimp_regs at hm8; rw [hs7_sp_bv, hs7_di_bv, show (288 : Int64).toBitVec = 288#64 from rfl] at hm8
+  refine step_lea_disp (hstep 142 (by omega)) ?_; step_next
+  refine step_lea_disp (hstep 143 (by omega)) ?_; step_next
+  refine ops.call_sub_inplace (hstep 144 (by omega)) hSc hX3c hX3_rl rfl
+    (by dsimp_regs; rw [hs8_sp_bv, show (96 : Int64).toBitVec = 96#64 from rfl]; ecancel using hm8)
+    fun SmX3 s9 hSmX3c hSmX3m hSmX3_rl hs9_sp _ _ hs9_df hs9_z hm9 => ?_
+  step_next
+  have hs9_sp_bv : s9.regs.rsp.toBitVec = sp_b := (congrArg UInt64.toBitVec hs9_sp).trans hs8_sp_bv
+  dsimp_regs at hm9; rw [hs8_sp_bv, show (96 : Int64).toBitVec = 96#64 from rfl] at hm9
+  refine step_mov_rr (hstep 145 (by omega)) ?_; step_next
+  refine step_lea_disp (hstep 146 (by omega)) ?_; step_next
+  refine step_lea_disp (hstep 147 (by omega)) ?_; step_next
+  refine step_lea_disp (hstep 148 (by omega)) ?_; step_next
+  rcases hv with ⟨hnsp, hnsi, hnbp, hndi⟩
+  set g := (((s9.regs.set64 v.mulArgReg (s9.regs.get64 .r14)).set64 .rbp _).set64 .rsi _).set64 .rdi _
+  have hs9_r14 : s9.regs.get64 .r14 = SmX3.l0 := by rw [← hSmX3_rl]; rfl
+  have hsp1_9 : (s9.regs.set64 v.mulArgReg (s9.regs.get64 .r14)).get64 .rsp = sp_b := by
+    rw [get64_set64_ne _ hnsp]; exact hs9_sp_bv
+  have hsp_149 : g.rsp = s9.regs.rsp := by
+    apply UInt64.eq_of_toBitVec_eq; show g.get64 .rsp = s9.regs.rsp.toBitVec
+    dsimp only [g]; reg64_rw; rw [hsp1_9, hs9_sp_bv]
+  have hsi_149 : g.rsi.toBitVec = sp_b + 144#64 := by
+    show g.get64 .rsi = sp_b + 144#64; dsimp only [g]; reg64_rw; rw [hsp1_9]; rfl
+  have hbp_149 : g.rbp.toBitVec = sp_b + 96#64 := by
+    show g.get64 .rbp = sp_b + 96#64; dsimp only [g]; reg64_rw; rw [hsp1_9]; rfl
+  have hdi_149 : g.rdi.toBitVec = sp_b + 96#64 := by
+    show g.get64 .rdi = sp_b + 96#64; dsimp only [g]; reg64_rw; rw [hsp1_9]; rfl
+  refine ops.call_mul_mont (hstep 149 (by omega)) hMc hSmX3c
+    (by dsimp only [g]; rw [get64_set64_ne _ hndi.symm, get64_set64_ne _ hnsi.symm,
+          get64_set64_ne _ hnbp.symm, get64_set64_self, hs9_r14])
+    (by dsimp only; rw [hsp_149, hs9_sp_bv]; ecancel using hm9)
+    (by intro _ h; ecancel using h)
+    (by intro _ h; dsimp only; rw [hsi_149]; ecancel using h)
+    (by intro _ h; dsimp only; rw [hbp_149]; ecancel using h)
+    (by intro _ h; dsimp only; rw [hdi_149]; ecancel using h)
+    fun MSmX3 s10 hMSmc hMSmm hMSm_rl hs10_sp _ _ hs10_df hs10_z hm10 => ?_
+  step_next
+  have hs10_sp_bv : s10.regs.rsp.toBitVec = sp_b :=
+    ((congrArg UInt64.toBitVec hs10_sp).trans (congrArg UInt64.toBitVec hsp_149)).trans hs9_sp_bv
+  rw [hsp_149, hs9_sp_bv, hdi_149] at hm10
+  have hs10_z_eq : s10.zmms = s.zmms := by simp only [hs10_z, hs9_z, hs8_z, hs7_z, hs6_z_eq]
+  refine step_movq_xmm_r64 (hstep 150 (by omega)) ?_; step_next
+  refine step_movq_xmm_r64 (hstep 151 (by omega)) ?_; step_next
+  have hy_ptr : (s10.zmms.get (.xmm .mm1)).take 64 = out_ptr + 48#64 := by rw [hs10_z_eq]; exact hzp1
+  refine ops.call_sub_from_inplace (hstep 152 (by omega)) hMSmc hY8c hMSm_rl rfl
+    (by dsimp_regs; rw [hs10_sp_bv, hy_ptr]; ecancel using hm10)
+    fun Y3 s11 hY3c hY3m _ hs11_sp _ _ hs11_df _ hm11 => ?_
+  step_next
+  have hs11_sp_bv : s11.regs.rsp.toBitVec = sp_b := (congrArg UInt64.toBitVec hs11_sp).trans hs10_sp_bv
+  dsimp_regs at hm11; rw [hs10_sp_bv, hy_ptr] at hm11
+  refine step_lea_disp (hstep 153 (by omega)) ?_; step_next
+  let res : RawJacobianPoint := ⟨X3, Y3, Z3⟩
+  have hrep_res : JacobianRep res (P + P) := by
+    refine EccAlgebra.point_double_algebra hrep1 hX3c hY3c hZ3c (Y8 := Y8.toFpMont) ?_ hZ3m ?_ ?_
+    · rw [hY8m, hY16m, hY4m]
+    · dsimp only [res]; rw [hX3m, hMsqm, hS2m, hSm, hMm, hM2m, hM1m, hXpZ2m, hXmZ2m, hY4m]; ring
+    · dsimp only [res]; rw [hY3m, hMSmm, hSmX3m, hSm, hMm, hM2m, hM1m, hXpZ2m, hXmZ2m, hY4m]; ring
+  have h1 := limbs6_to_owned48 (a := sp_b + 96#64) (by ecancel using hm11)
+  have h2 := limbs6_to_owned48 (a := sp_b + 144#64) (by ecancel using h1)
+  have h3 := limbs6_to_owned48 (a := sp_b + 192#64) (by ecancel using h2)
+  have h4 := limbs6_to_owned48 (a := sp_b + 240#64) (by ecancel using h3)
+  have h5 := limbs6_to_owned48 (a := sp_b + 288#64) (by ecancel using h4)
+  have hdf11 : s11.df = false := by
+    simp only [hs11_df, hs10_df, hs9_df, hs8_df, hs7_df, hs6_df, hs5_df, hs4_df, hs3_df, hs2_df, hs1_df, hdf]
+  refine step_call_slice (sub := restore6AndRetProg l3) (k := k + 154)
+    (restore6_and_ret_spec (t0 := t0) (ra := ra))
+    ⟨by dsimp_regs; rw [hs11_sp_bv, show (392 : Int64).toBitVec = 392#64 from rfl, BitVec.sub_add_cancel],
+     hdf11, by dsimp only [sp, sp_b] at h5 ⊢; ecancel using h5⟩
+    ?_
+    (slice_of_slice hk (sub := restore6AndRetProg l3) (off := 154) rfl
+      (by rw [pointDoubleProg_len]; exact Nat.le_refl 163))
+  rintro s' ⟨hrsp', hdf', hsaved', hm'⟩
+  exact ⟨rfl, res, hrep_res, hrsp', hdf', hsaved', by dsimp only [JacAt, res, sp, sp_b]; ecancel using hm'⟩
+
+theorem point_double_shortcut_core {L : Labels} {prog : Program} [WellFormedLayout prog] [Fact p.Prime] {k : Nat}
+    {v : FieldVariant} {l0 l1 l2 l3 : Label} {lpoly llone ra : Int64}
+    (hk : (prog.drop k).take (pointDoubleProg v l0 l1 l2 l3).length = pointDoubleProg v l0 l1 l2 l3)
+    (ops : FieldOps (L := L) (prog := prog) v lpoly llone) (hv : ValidMulReg v)
+    {s t0 : MachineData} {raw1 old : RawJacobianPoint} {P : JacobianPoint}
+    {P_io R_in R_out : DataMem → Prop}
+    (hrep1 : JacobianRep raw1 P)
+    (hrsp : s.regs.rsp.toBitVec = t0.regs.rsp.toBitVec - 392#64)
+    (halign : (t0.regs.rsp.toBitVec - 392#64).toNat % 16 = 0)
+    (hdf : s.df = false)
+    (hmem : s.dmem =⋆
+      RetCell ra t0.regs.rsp.toBitVec ⋆
+      Saved6At t0.regs.rsp.toBitVec
+        t0.regs.rbp.toBitVec t0.regs.rbx.toBitVec t0.regs.r12.toBitVec
+        t0.regs.r13.toBitVec t0.regs.r14.toBitVec t0.regs.r15.toBitVec ⋆
+      Owned 8 ((t0.regs.rsp.toBitVec - 392#64) - 8#64) ⋆
+      Owned 48 (t0.regs.rsp.toBitVec - 392#64) ⋆
+      Owned 48 ((t0.regs.rsp.toBitVec - 392#64) + 48#64) ⋆
+      Owned 48 ((t0.regs.rsp.toBitVec - 392#64) + 96#64) ⋆
+      Owned 48 ((t0.regs.rsp.toBitVec - 392#64) + 144#64) ⋆
+      Owned 48 ((t0.regs.rsp.toBitVec - 392#64) + 192#64) ⋆
+      Owned 48 ((t0.regs.rsp.toBitVec - 392#64) + 240#64) ⋆
+      Owned 48 ((t0.regs.rsp.toBitVec - 392#64) + 288#64) ⋆
+      LpolyAt lpoly.toBitVec ⋆ LONE_montAt llone.toBitVec ⋆ P_io)
+    (hp_in  : ∀ m0, P_io m0 → m0 =⋆ JacAt s.regs.rsi.toBitVec raw1 ⋆ R_in)
+    (hp_out : ∀ m0, P_io m0 → m0 =⋆ JacAt s.regs.rdi.toBitVec old ⋆ R_out) :
+    Eventually (step1 prog.toExecutable L)
+      (fun st =>
+        st.pc = ra ∧
+        ∃ res : RawJacobianPoint,
+          JacobianRep res (P + P) ∧
+          st.data.regs.rsp.toBitVec = t0.regs.rsp.toBitVec + 8#64 ∧
+          st.data.df = false ∧
+          SysV.SavedRegs t0 st.data ∧
+          st.data.dmem =⋆ Owned 8 t0.regs.rsp.toBitVec ⋆
+            Owned 48 (t0.regs.rsp.toBitVec - 48#64) ⋆
+            Owned 8 ((t0.regs.rsp.toBitVec - 392#64) - 8#64) ⋆
+            Owned 48 (t0.regs.rsp.toBitVec - 392#64) ⋆
+            Owned 48 ((t0.regs.rsp.toBitVec - 392#64) + 48#64) ⋆
+            Owned 48 ((t0.regs.rsp.toBitVec - 392#64) + 96#64) ⋆
+            Owned 48 ((t0.regs.rsp.toBitVec - 392#64) + 144#64) ⋆
+            Owned 48 ((t0.regs.rsp.toBitVec - 392#64) + 192#64) ⋆
+            Owned 48 ((t0.regs.rsp.toBitVec - 392#64) + 240#64) ⋆
+            Owned 48 ((t0.regs.rsp.toBitVec - 392#64) + 288#64) ⋆
+            LpolyAt lpoly.toBitVec ⋆ LONE_montAt llone.toBitVec ⋆
+            JacAt s.regs.rdi.toBitVec res ⋆ R_out)
+      ⟨s, prog.toExecutable.addrOf (k + 9)⟩ := by
+  let sp := t0.regs.rsp.toBitVec
+  let sp_b := sp - 392#64
+  let in_ptr := s.regs.rsi.toBitVec
+  let out_ptr := s.regs.rdi.toBitVec
+  have hX1c : raw1.X.Canonical := hrep1.1
+  have hY1c : raw1.Y.Canonical := hrep1.2.1
+  have hZ1c : raw1.Z.Canonical := hrep1.2.2.1
+  rcases owned48_to_limbs6 (a := sp_b + 96#64) (by ecancel using hmem) with ⟨loc96_0, hm_a⟩
+  rcases owned48_to_limbs6 (a := sp_b + 144#64) (by ecancel using hm_a) with ⟨loc144_0, hm_b⟩
+  rcases owned48_to_limbs6 (a := sp_b + 192#64) (by ecancel using hm_b) with ⟨loc192_0, hm_c⟩
+  rcases owned48_to_limbs6 (a := sp_b + 240#64) (by ecancel using hm_c) with ⟨loc240_0, hm_d⟩
+  rcases owned48_to_limbs6 (a := sp_b + 288#64) (by ecancel using hm_d) with ⟨loc288_0, hm0⟩
+  have hstep := pointDoubleProg_get hk
+  refine step_label (hstep 9 (by omega)) ?_; step_next
+  have hm_in0 := sep_lift_right hp_in (by ecancel using hm0)
+  dsimp only [JacAt] at hm_in0
+  rw [limbs6At_eq_word128x3 in_ptr raw1.X] at hm_in0
+  refine step_movdqu_rm (hstep 10 (by omega)) (val := raw1.X.l1 ++ raw1.X.l0)
+    (by dsimp only [Reg64s.get64]; rw [show (0 : Int64).toBitVec = 0#64 from rfl, BitVec.add_zero]; ecancel using hm_in0) ?_
+  step_next
+  refine step_movdqu_rm (hstep 11 (by omega)) (val := raw1.X.l3 ++ raw1.X.l2)
+    (by dsimp only [Reg64s.get64]; rw [show (16 : Int64).toBitVec = 16#64 from rfl]; ecancel using hm_in0) ?_
+  step_next
+  refine step_movdqu_rm (hstep 12 (by omega)) (val := raw1.X.l5 ++ raw1.X.l4)
+    (by dsimp only [Reg64s.get64]; rw [show (32 : Int64).toBitVec = 32#64 from rfl]; ecancel using hm_in0) ?_
+  step_next
+  refine abstract_zmms fun z_x hzx => ?_
+  have hzx0 : z_x.get (.xmm .mm0) = raw1.X.l1 ++ raw1.X.l0 := by rw [hzx]; xmm_rw
+  have hzx1 : z_x.get (.xmm .mm1) = raw1.X.l3 ++ raw1.X.l2 := by rw [hzx]; xmm_rw
+  have hzx2 : z_x.get (.xmm .mm2) = raw1.X.l5 ++ raw1.X.l4 := by rw [hzx]; xmm_rw
+  clear hzx
+  refine step_load6_add_r (k := k + 13)
+    (hstep 13 (by omega)) (at_k (hstep 14 (by omega)))
+    (at_k (hstep 15 (by omega))) (at_k (hstep 16 (by omega)))
+    (at_k (hstep 17 (by omega))) (at_k (hstep 18 (by omega)))
+    (by decide) (x := raw1.Y)
+    (by dsimp only [Reg64s.get64]; rw [show (48 : Int64).toBitVec = 48#64 from rfl]; ecancel using hm_in0) ?_
+  step_next
+  have hm_240 := hm0
+  rw [limbs6At_eq_word128x3 (sp_b + 240#64) loc240_0,
+      show sp_b + 240#64 + 16#64 = sp_b + 256#64 by rw [BitVec.add_assoc]; rfl,
+      show sp_b + 240#64 + 32#64 = sp_b + 272#64 by rw [BitVec.add_assoc]; rfl] at hm_240
+  have hrsp_y : ((((((s.regs.set64 .r14 raw1.Y.l0).set64 .r15 raw1.Y.l1).set64 .r8 raw1.Y.l2).set64
+      .r9 raw1.Y.l3).set64 .r10 raw1.Y.l4).set64 .r11 raw1.Y.l5).get64 .rsp = sp_b := hrsp
+  refine step_movdqa_mr (hstep 19 (by omega)) (old := loc240_0.l1 ++ loc240_0.l0)
+    (by dsimp only; rw [hrsp_y, show (240 : Int64).toBitVec = 240#64 from rfl]; exact aligned16_add halign (by decide))
+    (by dsimp only; rw [hrsp_y, show (240 : Int64).toBitVec = 240#64 from rfl]; ecancel using hm_240)
+    fun m1 hm1 => ?_
+  step_next
+  rw [hrsp_y, show (240 : Int64).toBitVec = 240#64 from rfl, hzx0] at hm1
+  refine step_movdqa_mr_add (hstep 20 (by omega)) (old := loc240_0.l3 ++ loc240_0.l2)
+    (by dsimp only; rw [hrsp_y, show ((240 : Int64) + 16).toBitVec = 256#64 from rfl]; exact aligned16_add halign (by decide))
+    (by dsimp only; rw [hrsp_y, show ((240 : Int64) + 16).toBitVec = 256#64 from rfl]; ecancel using hm1)
+    fun m2 hm2 => ?_
+  step_next
+  rw [hrsp_y, show ((240 : Int64) + 16).toBitVec = 256#64 from rfl, hzx1] at hm2
+  refine step_movdqa_mr_add (hstep 21 (by omega)) (old := loc240_0.l5 ++ loc240_0.l4)
+    (by dsimp only; rw [hrsp_y, show ((240 : Int64) + 32).toBitVec = 272#64 from rfl]; exact aligned16_add halign (by decide))
+    (by dsimp only; rw [hrsp_y, show ((240 : Int64) + 32).toBitVec = 272#64 from rfl]; ecancel using hm2)
+    fun m_x hm_x => ?_
+  step_next
+  rw [hrsp_y, show ((240 : Int64) + 32).toBitVec = 272#64 from rfl, hzx2] at hm_x
+  have hm_x' : m_x =⋆
+      RetCell ra sp ⋆
+      Saved6At sp t0.regs.rbp.toBitVec t0.regs.rbx.toBitVec t0.regs.r12.toBitVec
+        t0.regs.r13.toBitVec t0.regs.r14.toBitVec t0.regs.r15.toBitVec ⋆
+      Owned 8 (sp_b - 8#64) ⋆ Owned 48 sp_b ⋆ Owned 48 (sp_b + 48#64) ⋆
+      LpolyAt lpoly.toBitVec ⋆ LONE_montAt llone.toBitVec ⋆
+      Limbs6At (sp_b + 96#64) loc96_0 ⋆ Limbs6At (sp_b + 144#64) loc144_0 ⋆
+      Limbs6At (sp_b + 192#64) loc192_0 ⋆ Limbs6At (sp_b + 240#64) raw1.X ⋆
+      Limbs6At (sp_b + 288#64) loc288_0 ⋆ P_io := by
+    rw [limbs6At_eq_word128x3 (sp_b + 240#64) raw1.X,
+        show sp_b + 240#64 + 16#64 = sp_b + 256#64 by rw [BitVec.add_assoc]; rfl,
+        show sp_b + 240#64 + 32#64 = sp_b + 272#64 by rw [BitVec.add_assoc]; rfl]
+    ecancel using hm_x
+  refine step_lea_disp (hstep 22 (by omega)) ?_; step_next
+  refine step_lea_disp (hstep 23 (by omega)) ?_; step_next
+  refine step_movq_r64_xmm (hstep 24 (by omega)) ?_; step_next
+  refine step_movq_r64_xmm (hstep 25 (by omega)) ?_; step_next
+  refine step_movq_r64_xmm (hstep 26 (by omega)) ?_; step_next
+  refine step_movq_r64_xmm (hstep 27 (by omega)) ?_; step_next
+  refine abstract_zmms fun z_ptrs hzp => ?_
+  have hzp0 : (z_ptrs.get (.xmm .mm0)).take 64 = out_ptr := by
+    rw [hzp]; xmm_rw; rw [take64_zeroExtend64_128]; rfl
+  have hzp1 : (z_ptrs.get (.xmm .mm1)).take 64 = out_ptr + 48#64 := by
+    rw [hzp]; xmm_rw; rw [take64_zeroExtend64_128]; dsimp_regs; rfl
+  have hzp2 : (z_ptrs.get (.xmm .mm2)).take 64 = out_ptr + 96#64 := by
+    rw [hzp]; xmm_rw; rw [take64_zeroExtend64_128]; dsimp_regs; rfl
+  have hzp3 : (z_ptrs.get (.xmm .mm3)).take 64 = in_ptr := by
+    rw [hzp]; xmm_rw; rw [take64_zeroExtend64_128]; rfl
+  clear hzp
+  refine step_lea_disp (hstep 28 (by omega)) ?_; step_next
+  refine ops.call_mul_by_2 (hstep 29 (by omega)) hY1c rfl
+    (by dsimp_regs; rw [hrsp, show (96 : Int64).toBitVec = 96#64 from rfl]; ecancel using hm_x')
+    fun Y2 s1 hY2c hY2m _ hs1_sp _ _ hs1_df hs1_z hm1 => ?_
+  step_next
+  have hs1_sp_bv : s1.regs.rsp.toBitVec = sp_b := (congrArg UInt64.toBitVec hs1_sp).trans hrsp
+  dsimp_regs at hm1; rw [hrsp, show (96 : Int64).toBitVec = 96#64 from rfl] at hm1
+  refine step_movq_xmm_r64 (hstep 30 (by omega)) ?_; step_next
+  have hsi_31 : (s1.zmms.get (.xmm .mm3)).take 64 = in_ptr := by rw [hs1_z]; exact hzp3
+  have hm1_in := sep_lift_right hp_in (by ecancel using hm1)
+  dsimp only [JacAt] at hm1_in
+  refine step_load6_add_l (k := k + 31)
+    (hstep 31 (by omega)) (at_k (hstep 32 (by omega)))
+    (at_k (hstep 33 (by omega))) (at_k (hstep 34 (by omega)))
+    (at_k (hstep 35 (by omega))) (at_k (hstep 36 (by omega)))
+    (by decide) (x := raw1.Z)
+    (by dsimp_regs; rw [hsi_31, show (96 : Int64).toBitVec = 96#64 from rfl]; ecancel using hm1_in) ?_
+  step_next
+  refine step_lea_disp (hstep 37 (by omega)) ?_; step_next
+  refine ops.call_sqr_mont (hstep 38 (by omega)) hZ1c rfl
+    (by dsimp_regs; rw [hs1_sp_bv, show (192 : Int64).toBitVec = 192#64 from rfl]; ecancel using hm1)
+    fun Z2 s2 hZ2c hZ2m _ hs2_sp _ _ hs2_df hs2_z hm2 => ?_
+  step_next
+  have hs2_sp_bv : s2.regs.rsp.toBitVec = sp_b := (congrArg UInt64.toBitVec hs2_sp).trans hs1_sp_bv
+  dsimp_regs at hm2; rw [hs1_sp_bv, show (192 : Int64).toBitVec = 192#64 from rfl] at hm2
+  refine step_load6_add_l (k := k + 39)
+    (hstep 39 (by omega)) (at_k (hstep 40 (by omega)))
+    (at_k (hstep 41 (by omega))) (at_k (hstep 42 (by omega)))
+    (at_k (hstep 43 (by omega))) (at_k (hstep 44 (by omega)))
+    (by decide) (x := Y2)
+    (by dsimp only [Reg64s.get64]; rw [hs2_sp_bv, show (96 : Int64).toBitVec = 96#64 from rfl]; ecancel using hm2) ?_
+  step_next
+  refine step_lea_disp (hstep 45 (by omega)) ?_; step_next
+  refine ops.call_sqr_mont (hstep 46 (by omega)) hY2c rfl
+    (by dsimp_regs; rw [hs2_sp_bv, show (96 : Int64).toBitVec = 96#64 from rfl]; ecancel using hm2)
+    fun Y4 s3 hY4c hY4m _ hs3_sp _ _ hs3_df hs3_z hm3 => ?_
+  step_next
+  have hs3_sp_bv : s3.regs.rsp.toBitVec = sp_b := (congrArg UInt64.toBitVec hs3_sp).trans hs2_sp_bv
+  dsimp_regs at hm3; rw [hs2_sp_bv, show (96 : Int64).toBitVec = 96#64 from rfl] at hm3
+  have hs3_z_eq : s3.zmms = z_ptrs := by simp only [hs3_z, hs2_z, hs1_z]
+  refine step_movq_xmm_r64 (hstep 47 (by omega)) ?_; step_next
+  have hbp_48 : (s3.zmms.get (.xmm .mm3)).take 64 = in_ptr := by rw [hs3_z_eq]; exact hzp3
+  have hdi_52 : (s3.zmms.get (.xmm .mm2)).take 64 = out_ptr + 96#64 := by rw [hs3_z_eq]; exact hzp2
+  have hm3_in := sep_lift_right hp_in (by ecancel using hm3)
+  dsimp only [JacAt] at hm3_in
+  refine step_mov_rm (hstep 48 (by omega)) (val := raw1.Y.l0)
+    (by dsimp_regs; rw [hbp_48, show (48 : Int64).toBitVec = 48#64 from rfl]
+        exact limbs6_p0 (by ecancel using hm3_in)) ?_
+  step_next
+  refine step_lea_disp (hstep 49 (by omega)) ?_; step_next
+  refine step_lea_disp (hstep 50 (by omega)) ?_; step_next
+  refine step_movq_xmm_r64 (hstep 51 (by omega)) ?_; step_next
+  have ⟨hnsp, hnsi, hnbp, hndi⟩ := hv
+  set g := ((((s3.regs.set64 .rbp _).set64 v.mulArgReg raw1.Y.l0).set64 .rsi _).set64 .rbp _).set64 .rdi _
+  have hbp1_49 : ((s3.regs.set64 .rbp ((s3.zmms.get (.xmm .mm3)).take 64)).set64 v.mulArgReg raw1.Y.l0).get64 .rbp = in_ptr := by
+    rw [get64_set64_ne _ hnbp, get64_set64_self, hbp_48]
+  have hsp_52 : g.rsp = s3.regs.rsp := by
+    apply UInt64.eq_of_toBitVec_eq; show g.get64 .rsp = s3.regs.rsp.toBitVec
+    dsimp only [g]; reg64_rw; rw [get64_set64_ne _ hnsp]; reg64_rw; rfl
+  have hsi_52 : g.rsi.toBitVec = in_ptr + 96#64 := by
+    show g.get64 .rsi = in_ptr + 96#64; dsimp only [g]; reg64_rw; rw [hbp1_49]; rfl
+  have hbp_52 : g.rbp.toBitVec = in_ptr + 48#64 := by
+    show g.get64 .rbp = in_ptr + 48#64; dsimp only [g]; reg64_rw; rw [hbp1_49]; rfl
+  have hdi_52' : g.rdi.toBitVec = out_ptr + 96#64 := by
+    show g.get64 .rdi = out_ptr + 96#64; dsimp only [g]; reg64_rw; exact hdi_52
+  refine ops.call_mul_mont (hstep 52 (by omega)) hZ1c hY1c
+    (by dsimp only [g]; rw [get64_set64_ne _ hndi.symm, get64_set64_ne _ hnbp.symm,
+          get64_set64_ne _ hnsi.symm, get64_set64_self])
+    (by dsimp only; rw [hsp_52, hs3_sp_bv]; ecancel using hm3)
+    (by intro _ h; ecancel using h)
+    (by intro _ h; have h1 := sep_lift_right hp_in (by ecancel using h)
+        dsimp only [JacAt] at h1; dsimp only; rw [hsi_52]; ecancel using h1)
+    (by intro _ h; have h1 := sep_lift_right hp_in (by ecancel using h)
+        dsimp only [JacAt] at h1; dsimp only; rw [hbp_52]; ecancel using h1)
+    (by intro _ h; have h1 := sep_lift_right hp_out (by ecancel using h)
+        dsimp only [JacAt] at h1; dsimp only; rw [hdi_52']; ecancel using h1)
+    fun Z3h s4 hZ3hc hZ3hm hZ3h_rl hs4_sp hs4_di _ hs4_df hs4_z hm4 => ?_
+  step_next
+  have hs4_sp_bv : s4.regs.rsp.toBitVec = sp_b :=
+    ((congrArg UInt64.toBitVec hs4_sp).trans (congrArg UInt64.toBitVec hsp_52)).trans hs3_sp_bv
+  have hs4_di_bv : s4.regs.rdi.toBitVec = out_ptr + 96#64 := (congrArg UInt64.toBitVec hs4_di).trans hdi_52'
+  rw [hsp_52, hs3_sp_bv, hdi_52'] at hm4
+  refine ops.call_mul_by_2 (hstep 53 (by omega)) hZ3hc hZ3h_rl
+    (by rw [hs4_sp_bv, hs4_di_bv]; ecancel using hm4)
+    fun Z3 s5 hZ3c hZ3m _ hs5_sp _ _ hs5_df hs5_z hm5 => ?_
+  step_next
+  have hs5_sp_bv : s5.regs.rsp.toBitVec = sp_b := (congrArg UInt64.toBitVec hs5_sp).trans hs4_sp_bv
+  rw [hs4_sp_bv, hs4_di_bv] at hm5
+  refine step_load6_add_l (k := k + 54)
+    (hstep 54 (by omega)) (at_k (hstep 55 (by omega)))
+    (at_k (hstep 56 (by omega))) (at_k (hstep 57 (by omega)))
+    (at_k (hstep 58 (by omega))) (at_k (hstep 59 (by omega)))
+    (by decide) (x := raw1.X)
+    (by dsimp only [Reg64s.get64]; rw [hs5_sp_bv, show (240 : Int64).toBitVec = 240#64 from rfl]; ecancel using hm5) ?_
+  step_next
+  refine step_lea_disp (hstep 60 (by omega)) ?_; step_next
+  refine step_lea_disp (hstep 61 (by omega)) ?_; step_next
+  refine ops.call_add_to (hstep 62 (by omega)) hX1c hZ2c rfl
+    (by dsimp_regs
+        rw [hs5_sp_bv, show (192 : Int64).toBitVec = 192#64 from rfl, show (144 : Int64).toBitVec = 144#64 from rfl]
+        ecancel using hm5)
+    fun XpZ2 s6 hXpZ2c hXpZ2m _ hs6_sp _ _ hs6_df hs6_z hm6 => ?_
+  step_next
+  have hs6_sp_bv : s6.regs.rsp.toBitVec = sp_b := (congrArg UInt64.toBitVec hs6_sp).trans hs5_sp_bv
+  dsimp_regs at hm6
+  rw [hs5_sp_bv, show (192 : Int64).toBitVec = 192#64 from rfl, show (144 : Int64).toBitVec = 144#64 from rfl] at hm6
+  refine step_load6_add_l (k := k + 63)
+    (hstep 63 (by omega)) (at_k (hstep 64 (by omega)))
+    (at_k (hstep 65 (by omega))) (at_k (hstep 66 (by omega)))
+    (at_k (hstep 67 (by omega))) (at_k (hstep 68 (by omega)))
+    (by decide) (x := raw1.X)
+    (by dsimp only [Reg64s.get64]; rw [hs6_sp_bv, show (240 : Int64).toBitVec = 240#64 from rfl]; ecancel using hm6) ?_
+  step_next
+  refine step_lea_disp (hstep 69 (by omega)) ?_; step_next
+  refine step_lea_disp (hstep 70 (by omega)) ?_; step_next
+  refine ops.call_sub_from_inplace (hstep 71 (by omega)) hX1c hZ2c rfl rfl
+    (by dsimp_regs; rw [hs6_sp_bv, show (192 : Int64).toBitVec = 192#64 from rfl]; ecancel using hm6)
+    fun XmZ2 s7 hXmZ2c hXmZ2m _ hs7_sp _ _ hs7_df hs7_z hm7 => ?_
+  step_next
+  have hs7_sp_bv : s7.regs.rsp.toBitVec = sp_b := (congrArg UInt64.toBitVec hs7_sp).trans hs6_sp_bv
+  dsimp_regs at hm7; rw [hs6_sp_bv, show (192 : Int64).toBitVec = 192#64 from rfl] at hm7
+  have hs7_z_eq : s7.zmms = z_ptrs := by simp only [hs7_z, hs6_z, hs5_z, hs4_z, hs3_z_eq]
+  refine step_load6_add_l (k := k + 72)
+    (hstep 72 (by omega)) (at_k (hstep 73 (by omega)))
+    (at_k (hstep 74 (by omega))) (at_k (hstep 75 (by omega)))
+    (at_k (hstep 76 (by omega))) (at_k (hstep 77 (by omega)))
+    (by decide) (x := Y4)
+    (by dsimp only [Reg64s.get64]; rw [hs7_sp_bv, show (96 : Int64).toBitVec = 96#64 from rfl]; ecancel using hm7) ?_
+  step_next
+  refine step_movq_xmm_r64 (hstep 78 (by omega)) ?_; step_next
+  have hy_79 : (s7.zmms.get (.xmm .mm1)).take 64 = out_ptr + 48#64 := by rw [hs7_z_eq]; exact hzp1
+  refine ops.call_sqr_mont (hstep 79 (by omega)) hY4c rfl
+    (by dsimp_regs; rw [hs7_sp_bv, hy_79]; ecancel using hm7)
+    fun Y16 s8 hY16c hY16m hY16_rl hs8_sp hs8_di _ hs8_df hs8_z hm8 => ?_
+  step_next
+  have hs8_sp_bv : s8.regs.rsp.toBitVec = sp_b := (congrArg UInt64.toBitVec hs8_sp).trans hs7_sp_bv
+  have hs8_di_bv : s8.regs.rdi.toBitVec = out_ptr + 48#64 := (congrArg UInt64.toBitVec hs8_di).trans hy_79
+  dsimp_regs at hm8; rw [hs7_sp_bv, hy_79] at hm8
+  have hs8_z_eq : s8.zmms = z_ptrs := hs8_z.trans hs7_z_eq
+  have hdf8 : s8.df = false := by
+    simp only [hs8_df, hs7_df, hs6_df, hs5_df, hs4_df, hs3_df, hs2_df, hs1_df, hdf]
+  exact point_double_phase2 hk ops hv hrep1
+    hY4c hXpZ2c hXmZ2c hY16c hZ3c
+    (by rw [hY4m, hY2m]) (by rw [hXpZ2m, hZ2m]) (by rw [hXmZ2m, hZ2m]) hY16m
+    (by rw [hZ3m, hZ3hm]; ring)
+    hY16_rl hs8_sp_bv hs8_di_bv hdf8
+    (by rw [hs8_z_eq]; exact hzp0) (by rw [hs8_z_eq]; exact hzp1)
+    (by ecancel using hm8)
+
+private theorem point_double_core {L : Labels} {prog : Program} [WellFormedLayout prog] [Fact p.Prime] {k : Nat}
+    {v : FieldVariant} {l0 l1 l2 l3 : Label} {lpoly llone ra : Int64}
+    (hk : (prog.drop k).take (pointDoubleProg v l0 l1 l2 l3).length = pointDoubleProg v l0 l1 l2 l3)
+    (ops : FieldOps (L := L) (prog := prog) v lpoly llone) (hv : ValidMulReg v)
+    {t : MachineData} {raw1 old : RawJacobianPoint} {P : JacobianPoint}
+    {P_io R_in R_out : DataMem → Prop}
+    (hrep1 : JacobianRep raw1 P)
+    (haligned : EntryAligned t) (hdf : t.df = false)
+    (hmem : t.dmem =⋆ RetCell ra t.regs.rsp.toBitVec ⋆
+      (Reserve 400 t.regs.rsp.toBitVec ⋆ (LpolyAt lpoly.toBitVec ⋆ LONE_montAt llone.toBitVec ⋆ P_io)))
+    (hp_in  : ∀ m0, P_io m0 → m0 =⋆ JacAt t.regs.rsi.toBitVec raw1 ⋆ R_in)
+    (hp_out : ∀ m0, P_io m0 → m0 =⋆ JacAt t.regs.rdi.toBitVec old ⋆ R_out) :
+    Eventually (step1 prog.toExecutable L)
+      (fun st =>
+        st.pc = ra ∧
+        ∃ res : RawJacobianPoint,
+          JacobianRep res (P + P) ∧
+          st.data.regs.rsp.toBitVec = t.regs.rsp.toBitVec + 8#64 ∧
+          st.data.df = false ∧
+          SysV.SavedRegs t st.data ∧
+          st.data.dmem =⋆ Owned 8 t.regs.rsp.toBitVec ⋆
+            (Reserve 400 t.regs.rsp.toBitVec ⋆
+              (LpolyAt lpoly.toBitVec ⋆ LONE_montAt llone.toBitVec ⋆
+                JacAt t.regs.rdi.toBitVec res ⋆ R_out)))
+      ⟨t, prog.toExecutable.addrOf k⟩ := by
+  let sp := t.regs.rsp.toBitVec
+  let sp_b := sp - 392#64
+  have hstep := pointDoubleProg_get hk
+  rw [reserve400_eq sp] at hmem
+  rw [show k = k + 0 from rfl]
+  refine step_label (hstep 0 (by omega)) ?_; step_next
+  refine step_fragment_slice
+    (sub := push6CalleeSavedProg) (k := k + 1) (k' := k + 7)
+    (push6_callee_saved_spec (R := _))
+    (by ecancel using hmem)
+    ?_
+    (by rw [show push6CalleeSavedProg.length = 6 from rfl])
+    (slice_of_slice hk (sub := push6CalleeSavedProg) (off := 1) rfl (by rw [pointDoubleProg_len]; decide))
+  rintro s_p ⟨m_p, rfl, hm_p⟩
+  refine step_sub_ri (hstep 7 (by omega)) ?_; intro _; step_next
+  refine step_label (hstep 8 (by omega)) ?_; step_next
+  have hsp_sub : (t.regs.set64 .rsp (t.regs.rsp.toBitVec - 48#64)).get64 .rsp - (344 : Int64).toBitVec = sp_b := by
+    dsimp_regs; dsimp only [sp_b, sp]
+    rw [show (344 : Int64).toBitVec = 344#64 from rfl, BitVec.sub_sub]; rfl
+  have halign_b : sp_b.toNat % 16 = 0 := aligned16_of_sub (n := 392) haligned (by decide) (by decide)
+  refine eventually_weaken _ _ _ _ ?_
+    (point_double_shortcut_core hk ops hv hrep1 (t0 := t) (ra := ra) (old := old)
+      (P_io := Owned 8 (sp_b + 336#64) ⋆ P_io)
+      (R_in := Owned 8 (sp_b + 336#64) ⋆ R_in)
+      (R_out := Owned 8 (sp_b + 336#64) ⋆ R_out)
+      (by dsimp_regs; exact hsp_sub)
+      halign_b hdf
+      (by dsimp only [sp, sp_b]; ecancel using hm_p)
+      (by intro _ h; dsimp_regs; have h' := sep_lift_right hp_in (by ecancel using h); ecancel using h')
+      (by intro _ h; dsimp_regs; have h' := sep_lift_right hp_out (by ecancel using h); ecancel using h'))
+  rintro st ⟨hpc', res, hrep', hrsp', hdf', hsaved', hm'⟩
+  refine ⟨hpc', res, hrep', hrsp', hdf', hsaved', ?_⟩
+  rw [reserve400_eq sp]
+  dsimp_regs at hm'
+  dsimp only [sp, sp_b]; ecancel using hm'
+
+theorem ecp_nistz384_point_double_nohw_spec {L : Labels} {prog : Program} [WellFormedLayout prog]
+    [Fact p.Prime] {k : Nat} {lpoly llone : Int64}
+    (hk : (prog.drop k).take AsmE.point_double_nohw.length = AsmE.point_double_nohw)
+    (ops : FieldOps (L := L) (prog := prog) variantNohw lpoly llone)
+    (raw1 old : RawJacobianPoint) (P : JacobianPoint) (ra : Int64)
+    (R : DataMem → Prop) :
+    CallSpec prog ra
+      (fun t => JacobianRep raw1 P ∧
+        SysV.Call 400 (LpolyAt lpoly.toBitVec ⋆ LONE_montAt llone.toBitVec ⋆
+          JacAt t.regs.rsi.toBitVec raw1 ⋆ JacAt t.regs.rdi.toBitVec old ⋆ R) ra t)
+      (fun t st => ∃ res : RawJacobianPoint,
+        JacobianRep res (P + P) ∧
+        SysV.Ret 400 (LpolyAt lpoly.toBitVec ⋆ LONE_montAt llone.toBitVec ⋆
+          JacAt t.regs.rsi.toBitVec raw1 ⋆ JacAt t.regs.rdi.toBitVec res ⋆ R) ra t st)
+      "ecp_nistz384_point_double_nohw"
+      (Kraken.Program.mem_labels_of_getElem? (getElem?_zero_of_slice hk rfl)) L := by
+  refine Kraken.CallSpec.of_label? (Kraken.label?_of_getElem? (getElem?_zero_of_slice hk rfl)) ?_
+  rintro t ⟨hrep1, halign, hdf, hmem⟩
+  refine eventually_weaken _ _ _ _ ?_
+    (point_double_core (pointDoubleProg_nohw_eq.symm ▸ hk) ops validMulReg_nohw
+      hrep1 halign hdf (by ecancel using hmem)
+      (P_io := JacAt t.regs.rsi.toBitVec raw1 ⋆ JacAt t.regs.rdi.toBitVec old ⋆ R)
+      (R_in := JacAt t.regs.rdi.toBitVec old ⋆ R)
+      (R_out := JacAt t.regs.rsi.toBitVec raw1 ⋆ R)
+      (fun _ h => by ecancel using h) (fun _ h => by ecancel using h))
+  rintro st ⟨hpc, res, hrep, hrsp, hdf', hsaved, hm⟩
+  exact ⟨hpc, res, hrep, hrsp, hdf', hsaved, by ecancel using hm⟩
+
+theorem ecp_nistz384_point_double_nohw_inplace_spec {L : Labels} {prog : Program} [WellFormedLayout prog]
+    [Fact p.Prime] {k : Nat} {lpoly llone : Int64}
+    (hk : (prog.drop k).take AsmE.point_double_nohw.length = AsmE.point_double_nohw)
+    (ops : FieldOps (L := L) (prog := prog) variantNohw lpoly llone)
+    (raw1 : RawJacobianPoint) (P : JacobianPoint) (ra : Int64)
+    (R : DataMem → Prop) :
+    CallSpec prog ra
+      (fun t => JacobianRep raw1 P ∧ t.regs.rdi = t.regs.rsi ∧
+        SysV.Call 400 (LpolyAt lpoly.toBitVec ⋆ LONE_montAt llone.toBitVec ⋆
+          JacAt t.regs.rdi.toBitVec raw1 ⋆ R) ra t)
+      (fun t st => ∃ res : RawJacobianPoint,
+        JacobianRep res (P + P) ∧
+        SysV.Ret 400 (LpolyAt lpoly.toBitVec ⋆ LONE_montAt llone.toBitVec ⋆
+          JacAt t.regs.rdi.toBitVec res ⋆ R) ra t st)
+      "ecp_nistz384_point_double_nohw"
+      (Kraken.Program.mem_labels_of_getElem? (getElem?_zero_of_slice hk rfl)) L := by
+  refine Kraken.CallSpec.of_label? (Kraken.label?_of_getElem? (getElem?_zero_of_slice hk rfl)) ?_
+  rintro t ⟨hrep1, heq, halign, hdf, hmem⟩
+  refine eventually_weaken _ _ _ _ ?_
+    (point_double_core (pointDoubleProg_nohw_eq.symm ▸ hk) ops validMulReg_nohw
+      hrep1 halign hdf (by ecancel using hmem)
+      (P_io := JacAt t.regs.rdi.toBitVec raw1 ⋆ R)
+      (R_in := R) (R_out := R)
+      (fun _ h => by rw [← heq]; exact h) (fun _ h => h))
+  rintro st ⟨hpc, res, hrep, hrsp, hdf', hsaved, hm⟩
+  exact ⟨hpc, res, hrep, hrsp, hdf', hsaved, by ecancel using hm⟩
+
+theorem ecp_nistz384_point_double_adx_spec {L : Labels} {prog : Program} [WellFormedLayout prog]
+    [Fact p.Prime] {k : Nat} {lpoly llone : Int64}
+    (hk : (prog.drop k).take AsmE.point_double_adx.length = AsmE.point_double_adx)
+    (ops : FieldOps (L := L) (prog := prog) variantAdx lpoly llone)
+    (raw1 old : RawJacobianPoint) (P : JacobianPoint) (ra : Int64)
+    (R : DataMem → Prop) :
+    CallSpec prog ra
+      (fun t => JacobianRep raw1 P ∧
+        SysV.Call 400 (LpolyAt lpoly.toBitVec ⋆ LONE_montAt llone.toBitVec ⋆
+          JacAt t.regs.rsi.toBitVec raw1 ⋆ JacAt t.regs.rdi.toBitVec old ⋆ R) ra t)
+      (fun t st => ∃ res : RawJacobianPoint,
+        JacobianRep res (P + P) ∧
+        SysV.Ret 400 (LpolyAt lpoly.toBitVec ⋆ LONE_montAt llone.toBitVec ⋆
+          JacAt t.regs.rsi.toBitVec raw1 ⋆ JacAt t.regs.rdi.toBitVec res ⋆ R) ra t st)
+      "ecp_nistz384_point_double_adx"
+      (Kraken.Program.mem_labels_of_getElem? (getElem?_zero_of_slice hk rfl)) L := by
+  refine Kraken.CallSpec.of_label? (Kraken.label?_of_getElem? (getElem?_zero_of_slice hk rfl)) ?_
+  rintro t ⟨hrep1, halign, hdf, hmem⟩
+  refine eventually_weaken _ _ _ _ ?_
+    (point_double_core (pointDoubleProg_adx_eq.symm ▸ hk) ops validMulReg_adx
+      hrep1 halign hdf (by ecancel using hmem)
+      (P_io := JacAt t.regs.rsi.toBitVec raw1 ⋆ JacAt t.regs.rdi.toBitVec old ⋆ R)
+      (R_in := JacAt t.regs.rdi.toBitVec old ⋆ R)
+      (R_out := JacAt t.regs.rsi.toBitVec raw1 ⋆ R)
+      (fun _ h => by ecancel using h) (fun _ h => by ecancel using h))
+  rintro st ⟨hpc, res, hrep, hrsp, hdf', hsaved, hm⟩
+  exact ⟨hpc, res, hrep, hrsp, hdf', hsaved, by ecancel using hm⟩
+
+theorem ecp_nistz384_point_double_adx_inplace_spec {L : Labels} {prog : Program} [WellFormedLayout prog]
+    [Fact p.Prime] {k : Nat} {lpoly llone : Int64}
+    (hk : (prog.drop k).take AsmE.point_double_adx.length = AsmE.point_double_adx)
+    (ops : FieldOps (L := L) (prog := prog) variantAdx lpoly llone)
+    (raw1 : RawJacobianPoint) (P : JacobianPoint) (ra : Int64)
+    (R : DataMem → Prop) :
+    CallSpec prog ra
+      (fun t => JacobianRep raw1 P ∧ t.regs.rdi = t.regs.rsi ∧
+        SysV.Call 400 (LpolyAt lpoly.toBitVec ⋆ LONE_montAt llone.toBitVec ⋆
+          JacAt t.regs.rdi.toBitVec raw1 ⋆ R) ra t)
+      (fun t st => ∃ res : RawJacobianPoint,
+        JacobianRep res (P + P) ∧
+        SysV.Ret 400 (LpolyAt lpoly.toBitVec ⋆ LONE_montAt llone.toBitVec ⋆
+          JacAt t.regs.rdi.toBitVec res ⋆ R) ra t st)
+      "ecp_nistz384_point_double_adx"
+      (Kraken.Program.mem_labels_of_getElem? (getElem?_zero_of_slice hk rfl)) L := by
+  refine Kraken.CallSpec.of_label? (Kraken.label?_of_getElem? (getElem?_zero_of_slice hk rfl)) ?_
+  rintro t ⟨hrep1, heq, halign, hdf, hmem⟩
+  refine eventually_weaken _ _ _ _ ?_
+    (point_double_core (pointDoubleProg_adx_eq.symm ▸ hk) ops validMulReg_adx
+      hrep1 halign hdf (by ecancel using hmem)
+      (P_io := JacAt t.regs.rdi.toBitVec raw1 ⋆ R)
+      (R_in := R) (R_out := R)
+      (fun _ h => by rw [← heq]; exact h) (fun _ h => h))
+  rintro st ⟨hpc, res, hrep, hrsp, hdf', hsaved, hm⟩
+  exact ⟨hpc, res, hrep, hrsp, hdf', hsaved, by ecancel using hm⟩
+
+end P384.PointDouble

@@ -140,7 +140,7 @@ theorem Directive.interp_mono (d : Directive) (hb : ∀ l ∈ d.usedLabels, (L�
     @Directive.interp L₁ d s p next jmp = @Directive.interp L₂ d s p next jmp := by
   cases d with
   | instr i => exact Instr.interp_mono hL i hb s p next jmp
-  | word n _ => cases n <;> rfl
+  | word _ _ => unfold Directive.interp; split <;> first | rfl | contradiction
   | _ => rfl
 
 public

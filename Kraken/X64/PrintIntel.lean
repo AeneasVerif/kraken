@@ -103,11 +103,16 @@ def AvxRegOrMem.toStr {w} (rm : AvxRegOrMem w) (addr_w : Width := .W64) : String
     | .W128 => "XMMWORD PTR " ++ a.toStr addr_w
 instance {w} : ToString (AvxRegOrMem w) where toString rm := rm.toStr
 
+def ConstExpr.hasLabel : ConstExpr → Bool
+  | .label _ => true
+  | .add e1 e2 | .sub e1 e2 => e1.hasLabel || e2.hasLabel
+  | _ => false
+
 def Operand.toStr {w} (op : Operand w) (addr_w : Width := .W64) : String := match op with
   | .regOrMem rm => rm.toStr addr_w
   | .imm (.int64 i) => toString i
   -- In Intel syntax a bare symbol is a memory operand; its address needs OFFSET
-  | .imm v => s!"OFFSET {v}"
+  | .imm v => if v.hasLabel then s!"OFFSET {v}" else toString v
 instance {w} : ToString (Operand w) where toString op := op.toStr
 
 def RelRegOrMem.toStr (rel : RelRegOrMem) (addr_w : Width := .W64) : String := match rel with
@@ -206,7 +211,10 @@ def Operation.toStr {w} (op : Operation w) (addr_w : Width := .W64) : String := 
   | .prefetch h src => s!"prefetch{h} BYTE PTR {src.toStr addr_w}"
 instance {w} : ToString (Operation w) where toString op := op.toStr
 
-/-- The mnemonic of a move between a vector register and 32 or 64 bits elsewhere. -/
+/-- The mnemonic of a legacy SSE move between a vector register and 32 or 64 bits elsewhere. -/
+def sseMovName (n : Width) : String := if n == .W32 then "movd" else "movq"
+
+/-- The mnemonic of a VEX move between a vector register and 32 or 64 bits elsewhere. -/
 def vmovName (n : Width) : String := if n == .W32 then "vmovd" else "vmovq"
 
 def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : String := match op with
@@ -219,7 +227,14 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
   | .addps dst src => s!"addps {dst.toStr addr_w}, {src.toStr addr_w}"
   | .movdqu dst src => s!"movdqu {dst.toStr addr_w}, {src.toStr addr_w}"
   | .movdqa dst src => s!"movdqa {dst.toStr addr_w}, {src.toStr addr_w}"
+  | .movIn n dst src => s!"{sseMovName n} {dst}, {src.toStr addr_w}"
+  | .movOut n dst src => s!"{sseMovName n} {dst.toStr addr_w}, {src}"
   | .paddd dst src => s!"paddd {dst.toStr addr_w}, {src.toStr addr_w}"
+  | .pxor dst src => s!"pxor {dst.toStr addr_w}, {src.toStr addr_w}"
+  | .pand dst src => s!"pand {dst.toStr addr_w}, {src.toStr addr_w}"
+  | .pandn dst src => s!"pandn {dst.toStr addr_w}, {src.toStr addr_w}"
+  | .por dst src => s!"por {dst.toStr addr_w}, {src.toStr addr_w}"
+  | .pcmpeqd dst src => s!"pcmpeqd {dst.toStr addr_w}, {src.toStr addr_w}"
   | .pshufb dst src => s!"pshufb {dst.toStr addr_w}, {src.toStr addr_w}"
   | .pshufd dst src imm => s!"pshufd {dst.toStr addr_w}, {src.toStr addr_w}, {imm}"
   | .palignr dst src imm => s!"palignr {dst.toStr addr_w}, {src.toStr addr_w}, {imm}"
@@ -235,6 +250,10 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
   | .vmovdqu32 dst src => s!"vmovdqu32 {dst.toStr addr_w}, {src.toStr addr_w}"
   | .vmovdqa32 dst src => s!"vmovdqa32 {dst.toStr addr_w}, {src.toStr addr_w}"
   | .vpaddd dst a b => s!"vpaddd {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vpxor dst a b => s!"vpxor {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vpand dst a b => s!"vpand {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vpcmpeqd dst a b => s!"vpcmpeqd {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vpermd dst a b => s!"vpermd {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vprord dst src imm => s!"vprord {dst.toStr addr_w}, {src.toStr addr_w}, {imm}"
   | .vpsrld dst src imm => s!"vpsrld {dst.toStr addr_w}, {src.toStr addr_w}, {imm}"
   | .vpternlogd dst b c imm => s!"vpternlogd {dst.toStr addr_w}, {b.toStr addr_w}, {c.toStr addr_w}, {imm}"

@@ -52,6 +52,30 @@ example {w} (A : Mem w → Prop) :
   refine ⟨?_, ?_, by ecancel⟩
 
 -- Regression test: unification should fail fast without unfolding `List.At` or `sep`.
+abbrev SixWordsAt (a : BitVec 64) (w0 w1 w2 w3 w4 w5 : BitVec 64) : Mem 64 → Prop :=
+  Eq ((Int.toBytes 8 w0.toInt).At a) ⋆
+  Eq ((Int.toBytes 8 w1.toInt).At (a + 8#64)) ⋆
+  Eq ((Int.toBytes 8 w2.toInt).At (a + 16#64)) ⋆
+  Eq ((Int.toBytes 8 w3.toInt).At (a + 24#64)) ⋆
+  Eq ((Int.toBytes 8 w4.toInt).At (a + 32#64)) ⋆
+  Eq ((Int.toBytes 8 w5.toInt).At (a + 40#64))
+
+set_option maxHeartbeats 10000 in
+example (a w0 w1 w2 w3 w4 w5 : BitVec 64) (R : Mem 64 → Prop) (m : Mem 64)
+    (h : (SixWordsAt a w0 w1 w2 w3 w4 w5 ⋆ R) m) :
+    ∃ (bs : List UInt8) (R' : Mem 64 → Prop), (Eq (bs.At (a + 16#64)) ⋆ R') m := by
+  refine ⟨?_, ?_, by ecancel using h⟩
+
+example (A B C : Mem 64 → Prop) (m : Mem 64) (h : ((A ⋆ B) ⋆ C) m) :
+    (A ⋆ (C ⋆ B)) m := by
+  have _ : ((A ⋆ B) ⋆ C) m := h
+  ecancel using h
+
+example (A B C : Mem 64 → Prop) :
+    (fun m => (A ⋆ B) m) ⋆ C = A ⋆ (C ⋆ B) := by
+  ecancel
+
+-- Regression test: unification should fail fast without unfolding `List.At` or `sep`.
 /--
 error: Application type mismatch: The argument
   h

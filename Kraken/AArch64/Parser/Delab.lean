@@ -41,6 +41,81 @@ private def annotateStx {cat : Name} (stx : TSyntax cat) : DelabM (TSyntax cat) 
 private def evalNat? (e : Expr) : Option Nat :=
   e.nat? <|> e.rawNatLit?
 
+private def evalBool? (e : Expr) : Option Bool :=
+  match_expr e with
+  | Bool.true => some true
+  | Bool.false => some false
+  | _ => none
+
+private def evalUInt8? (e : Expr) : Option UInt8 :=
+  match_expr e with
+  | UInt8.ofBitVec bv =>
+    match_expr bv with
+    | BitVec.ofNat _ n  => UInt8.ofNat <$> evalNat? n
+    | OfNat.ofNat _ n _ => UInt8.ofNat <$> evalNat? n
+    | _                 => none
+  | UInt8.ofNat n     => UInt8.ofNat <$> evalNat? n
+  | OfNat.ofNat _ n _ => UInt8.ofNat <$> evalNat? n
+  | _                 => none
+
+private def evalVReg? (e : Expr) : Option VReg :=
+  match_expr e with
+  | VReg.V0  => some .V0  | VReg.V1  => some .V1  | VReg.V2  => some .V2  | VReg.V3  => some .V3
+  | VReg.V4  => some .V4  | VReg.V5  => some .V5  | VReg.V6  => some .V6  | VReg.V7  => some .V7
+  | VReg.V8  => some .V8  | VReg.V9  => some .V9  | VReg.V10 => some .V10 | VReg.V11 => some .V11
+  | VReg.V12 => some .V12 | VReg.V13 => some .V13 | VReg.V14 => some .V14 | VReg.V15 => some .V15
+  | VReg.V16 => some .V16 | VReg.V17 => some .V17 | VReg.V18 => some .V18 | VReg.V19 => some .V19
+  | VReg.V20 => some .V20 | VReg.V21 => some .V21 | VReg.V22 => some .V22 | VReg.V23 => some .V23
+  | VReg.V24 => some .V24 | VReg.V25 => some .V25 | VReg.V26 => some .V26 | VReg.V27 => some .V27
+  | VReg.V28 => some .V28 | VReg.V29 => some .V29 | VReg.V30 => some .V30 | VReg.V31 => some .V31
+  | _        => none
+
+private def evalVecWidth? (e : Expr) : Option VecWidth :=
+  match_expr e with
+  | VecWidth.W64  => some .W64
+  | VecWidth.W128 => some .W128
+  | _             => none
+
+private def evalVecArrange? (e : Expr) : Option VecArrange :=
+  match_expr e with
+  | VecArrange.B8  => some .B8  | VecArrange.B16 => some .B16
+  | VecArrange.H4  => some .H4  | VecArrange.H8  => some .H8
+  | VecArrange.S2  => some .S2  | VecArrange.S4  => some .S4
+  | VecArrange.D1  => some .D1  | VecArrange.D2  => some .D2
+  | _              => none
+
+private def evalVecDupArrange? (e : Expr) : Option (String × RegWidth) :=
+  match_expr e with
+  | VecDupArrange.B8  => some ("8b", .W32)  | VecDupArrange.B16 => some ("16b", .W32)
+  | VecDupArrange.H4  => some ("4h", .W32)  | VecDupArrange.H8  => some ("8h", .W32)
+  | VecDupArrange.S2  => some ("2s", .W32)  | VecDupArrange.S4  => some ("4s", .W32)
+  | VecDupArrange.D2  => some ("2d", .W64)
+  | _                 => none
+
+private def evalMoviWordShift? (e : Expr) : Option MoviWordShift :=
+  match_expr e with
+  | MoviWordShift.LSL0  => some .LSL0  | MoviWordShift.LSL8  => some .LSL8
+  | MoviWordShift.LSL16 => some .LSL16 | MoviWordShift.LSL24 => some .LSL24
+  | _                   => none
+
+private def evalMoviOp? (e : Expr) : Option MoviOp :=
+  match_expr e with
+  | MoviOp.byte wE immE => do pure (.byte (← evalVecWidth? wE) (← evalUInt8? immE))
+  | MoviOp.half wE immE lsl8E => do pure (.half (← evalVecWidth? wE) (← evalUInt8? immE) (← evalBool? lsl8E))
+  | MoviOp.word wE immE shE => do pure (.word (← evalVecWidth? wE) (← evalUInt8? immE) (← evalMoviWordShift? shE))
+  | MoviOp.dword immE => do pure (.dword (← evalUInt8? immE))
+  | _ => none
+
+private def evalVecListCount? (e : Expr) : Option VecListCount :=
+  match_expr e with
+  | VecListCount.R1 => some .R1 | VecListCount.R2 => some .R2
+  | VecListCount.R3 => some .R3 | VecListCount.R4 => some .R4
+  | _               => none
+
+private def vecArrangeSuffix : VecArrange → String
+  | .B8 => "8b" | .B16 => "16b" | .H4 => "4h" | .H8 => "8h"
+  | .S2 => "2s" | .S4 => "4s" | .D1 => "1d" | .D2 => "2d"
+
 private def evalInt64? (e : Expr) : Option Int :=
   e.int?.map fun i => (Int64.ofInt i).toInt
 
@@ -73,6 +148,13 @@ private def evalXRegOrXzr? (e : Expr) : Option XRegOrXzr :=
   | XRegOrXzr.reg rExpr => .reg <$> evalXReg? rExpr
   | XRegOrXzr.XZR       => some .XZR
   | _                   => none
+
+private def evalVecPostIndex? (e : Expr) : Option VecPostIndex :=
+  match_expr e with
+  | VecPostIndex.none => some .none
+  | VecPostIndex.imm  => some .imm
+  | VecPostIndex.reg xmE => .reg <$> evalXReg? xmE
+  | _ => none
 
 private def evalExtendType? (e : Expr) : Option ExtendType :=
   match_expr e with
@@ -899,9 +981,106 @@ private def delabCondBranchOp (w? : Option RegWidth) : DelabM (TSyntax `aarch64_
     `(aarch64_instr| prfm $prf:aarch64_prfop, $m:aarch64_mem)
   | _ => failure
 
+private def mkVecArrangeStx (arrSfx : String) : TSyntax `aarch64_vec_arrange :=
+  ⟨Syntax.node .none ``aarch64_vec_arrange_tok #[Syntax.atom .none s!".{arrSfx}"]⟩
+
+private def mkDataOpStx (name : String) : TSyntax `aarch64_data_op :=
+  ⟨Syntax.node .none ``aarch64_data_op_tok #[Syntax.atom .none name]⟩
+
 /-- Delaborate an `Operation w` inside `Instr.mk w op` into an `aarch64_instr`. -/
+private def mkVRegStx (r : VReg) (arrSfx : String) : DelabM (TSyntax `aarch64_vreg) := do
+  let vn := mkSuffixed `aarch64_vreg_name "v" (toString r.toNat)
+  let va := mkVecArrangeStx arrSfx
+  `(aarch64_vreg| $vn:aarch64_vreg_name$va:aarch64_vec_arrange)
+
+private def delabVRegWithArrange (arrSfx : String) : DelabM (TSyntax `aarch64_vreg) := do
+  let va := mkVecArrangeStx arrSfx
+  let vn ← match evalVReg? (← getExpr) with
+    | some r => annotateStx (mkSuffixed `aarch64_vreg_name "v" (toString r.toNat))
+    | none =>
+      let t ← delab
+      annotateStx (← `(aarch64_vreg_name| ❰ $t ❱))
+  `(aarch64_vreg| $vn:aarch64_vreg_name$va:aarch64_vec_arrange)
+
+private def delabSimdOp : DelabM (TSyntax `aarch64_instr) := do
+  match_expr ← getExpr with
+  | Operation.MOVI _ opExpr =>
+    let some op := evalMoviOp? opExpr | failure
+    match op with
+    | .byte vw imm8 =>
+      let sfx := match vw with | .W64 => "8b" | .W128 => "16b"
+      let vd ← withNaryArg 0 (delabVRegWithArrange sfx)
+      let imm ← mkImmInt imm8.toNat
+      `(aarch64_instr| movi $vd:aarch64_vreg, $imm:aarch64_imm)
+    | .half vw imm8 lsl8 =>
+      let sfx := match vw with | .W64 => "4h" | .W128 => "8h"
+      let vd ← withNaryArg 0 (delabVRegWithArrange sfx)
+      let imm ← mkImmInt imm8.toNat
+      if lsl8 then
+        let sh ← mkModifier "" "" "lsl" (← mkImmInt 8)
+        `(aarch64_instr| movi $vd:aarch64_vreg, $imm:aarch64_imm, $sh:aarch64_modifier)
+      else
+        `(aarch64_instr| movi $vd:aarch64_vreg, $imm:aarch64_imm)
+    | .word vw imm8 shift =>
+      let sfx := match vw with | .W64 => "2s" | .W128 => "4s"
+      let vd ← withNaryArg 0 (delabVRegWithArrange sfx)
+      let imm ← mkImmInt imm8.toNat
+      if shift == .LSL0 then
+        `(aarch64_instr| movi $vd:aarch64_vreg, $imm:aarch64_imm)
+      else
+        let sh ← mkModifier "" "" "lsl" (← mkImmInt shift.toNat)
+        `(aarch64_instr| movi $vd:aarch64_vreg, $imm:aarch64_imm, $sh:aarch64_modifier)
+    | .dword imm8 =>
+      let vd ← withNaryArg 0 (delabVRegWithArrange "2d")
+      let imm ← mkImmInt (MoviOp.expandByteMask64 imm8).toNat
+      `(aarch64_instr| movi $vd:aarch64_vreg, $imm:aarch64_imm)
+  | Operation.DUP _ _ arrExpr _ =>
+    let some (sfx, _) := evalVecDupArrange? arrExpr | failure
+    let vd ← withNaryArg 1 (delabVRegWithArrange sfx)
+    let rn ← withNaryArg 3 delabRegOrZr
+    `(aarch64_instr| dup $vd:aarch64_vreg, $rn:aarch64_reg)
+  | Operation.BIT _ _ _ vwExpr =>
+    let some vw := evalVecWidth? vwExpr | failure
+    let sfx := match vw with | .W64 => "8b" | .W128 => "16b"
+    let vd ← withNaryArg 0 (delabVRegWithArrange sfx)
+    let vn ← withNaryArg 1 (delabVRegWithArrange sfx)
+    let vm ← withNaryArg 2 (delabVRegWithArrange sfx)
+    `(aarch64_instr| bit $vd:aarch64_vreg, $vn:aarch64_vreg, $vm:aarch64_vreg)
+  | Operation.LD1 firstExpr countExpr arrExpr _ postExpr =>
+    delabVecLS (← `(aarch64_vec_ls_op| ld1)) firstExpr countExpr arrExpr postExpr
+  | Operation.ST1 firstExpr countExpr arrExpr _ postExpr =>
+    delabVecLS (← `(aarch64_vec_ls_op| st1)) firstExpr countExpr arrExpr postExpr
+  | _ => failure
+where
+  delabVecLS (op : TSyntax `aarch64_vec_ls_op) (firstExpr countExpr arrExpr postExpr : Expr) :
+      DelabM (TSyntax `aarch64_instr) := do
+    let some count := evalVecListCount? countExpr | failure
+    let some arr := evalVecArrange? arrExpr | failure
+    let some post := evalVecPostIndex? postExpr | failure
+    let sfx := vecArrangeSuffix arr
+    let vlist : TSyntax `aarch64_vreg_list ← match count with
+      | .R1 =>
+        let v0 ← withNaryArg 0 (delabVRegWithArrange sfx)
+        `(aarch64_vreg_list| { $v0:aarch64_vreg })
+      | _ =>
+        let some first := evalVReg? firstExpr | failure
+        let vs ← (List.range count.toNat).toArray.mapM fun i => mkVRegStx (first.next i) sfx
+        `(aarch64_vreg_list| { $vs:aarch64_vreg,* })
+    let base ← withNaryArg 3 delabRegOrSp
+    let mem : TSyntax `aarch64_vec_mem ← match post with
+      | .none => `(aarch64_vec_mem| [$base:aarch64_reg])
+      | .imm =>
+        let imm ← mkImmInt (count.toNat * arr.bytes)
+        let p ← `(aarch64_reg_or_imm| $imm:aarch64_imm)
+        `(aarch64_vec_mem| [$base:aarch64_reg], $p:aarch64_reg_or_imm)
+      | .reg xm =>
+        let r := mkSuffixed `aarch64_reg "x" (xregIndex xm)
+        let p ← `(aarch64_reg_or_imm| $r:aarch64_reg)
+        `(aarch64_vec_mem| [$base:aarch64_reg], $p:aarch64_reg_or_imm)
+    `(aarch64_instr| $op:aarch64_vec_ls_op $vlist:aarch64_vreg_list, $mem:aarch64_vec_mem)
+
 private def delabOperation (w? : Option RegWidth) : DelabM (TSyntax `aarch64_instr) :=
-  delabLoadStoreOp w? <|> delabArithMulOp <|> delabLogicBitOp w? <|> delabCondBranchOp w?
+  delabLoadStoreOp w? <|> delabArithMulOp <|> delabLogicBitOp w? <|> delabCondBranchOp w? <|> delabSimdOp
 
 /-- Delaborate an `Instr` into an `aarch64_instr`. Fails for open or non-canonical instructions so the
     enclosing `delabDirective` falls back to `❰t❱`. -/
@@ -926,6 +1105,28 @@ private def delabDirectiveCore : DelabM (TSyntax `aarch64_directive) := do
   | Kraken.Directive.instr _ _ _ =>
     let ins ← withAppArg delabInstr
     annotateStx (← `(aarch64_directive| $ins:aarch64_instr))
+  | Kraken.Directive.word _ _ nExpr _ =>
+    let some n := evalNat? nExpr | failure
+    let op : TSyntax `aarch64_data_op ← match n with
+      | 1 => pure (mkDataOpStx ".byte")
+      | 2 => pure (mkDataOpStx ".hword")
+      | 4 => pure (mkDataOpStx ".word")
+      | 8 => pure (mkDataOpStx ".xword")
+      | _ => failure
+    let c ← withAppArg do
+      match_expr ← getExpr with
+      | ConstExpr.int64 valExpr =>
+        if let some i := evalInt64? valExpr then
+          let imm ← if i ≥ 0 then
+              let lit := Syntax.mkNumLit (toString i.toNat)
+              `(aarch64_imm| $lit:num)
+            else
+              let lit := Syntax.mkNumLit (toString (-i).toNat)
+              `(aarch64_imm| -$lit:num)
+          annotateStx (← `(aarch64_const| $imm:aarch64_imm))
+        else delabConstExpr
+      | _ => delabConstExpr
+    annotateStx (← `(aarch64_directive| $op:aarch64_data_op $c:aarch64_const))
   | _ => failure
 
 /-- Delaborate a `Directive` into an `aarch64_directive`, falling back to `❰t❱` for open or non-canonical terms. -/

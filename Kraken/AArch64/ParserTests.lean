@@ -1455,15 +1455,15 @@ local elab "elabAArch64% " s:str : term => elabAArch64 s.getString
 #guard_msgs in
 #check elabAArch64% "add w0, wlr, #1"
 
-/-- error: <input>:1:14: expected numeral -/
+/-- error: <input>:1:14: expected aarch64_int -/
 #guard_msgs in
 #check elabAArch64% "ldr x1, [sp, -#16]!"
 
-/-- error: <input>:1:13: expected numeral -/
+/-- error: <input>:1:13: expected aarch64_int -/
 #guard_msgs in
 #check elabAArch64% "add x0, x1, -#16"
 
-/-- error: <input>:1:15: expected numeral -/
+/-- error: <input>:1:15: expected aarch64_int -/
 #guard_msgs in
 #check elabAArch64% "ldur x0, [x1, -#8]"
 
@@ -2280,5 +2280,122 @@ info: ⸨prog|
   { base := .X0, off := .imm { imm := .int64 8, index := some .Pre } }⟩ : Instr)
 
 end prefetch_instructions
+
+section arithmetic_data_and_simd
+
+local elab "elabAArch64% " s:str : term => elabAArch64 s.getString
+
+-- Integer constant arithmetic expressions fold at elaboration time before range/alignment checks.
+theorem test_int_const_exprs :
+  ⸨prog|
+    str x16, [sp, #8*0]
+    ldr x3, [x2, #8*(0+2)]
+    ldp x6, x7, [x25, #96+16]
+    stp x19, x20, [x24, #48+32]
+    add x0, x1, #(2+3)*4-2
+  ⸩ = ⸨prog|
+    str x16, [sp, #0]
+    ldr x3, [x2, #16]
+    ldp x6, x7, [x25, #112]
+    stp x19, x20, [x24, #80]
+    add x0, x1, #18
+  ⸩ := rfl
+
+-- Data-word directives (single and comma-separated).
+theorem test_data_directives :
+  ⸨prog|
+    .Lone_mont:
+    .quad 0xffffffff00000001, 0x00000000ffffffff, 1
+    .word 42
+    .hword 7
+    .byte 255
+  ⸩ = [
+    Directive.label ".Lone_mont",
+    Directive.word 8 (.int64 (Int64.ofInt 0xffffffff00000001)),
+    Directive.word 8 (.int64 0x00000000ffffffff),
+    Directive.word 8 (.int64 1),
+    Directive.word 4 (.int64 42),
+    Directive.word 2 (.int64 7),
+    Directive.word 1 (.int64 255)
+  ] := rfl
+
+/-- info: ⸨dir| .xword 42 ⸩ : Kraken.Directive Instr ConstExpr -/
+#guard_msgs in
+#check (Directive.word 8 (.int64 42) : Directive)
+
+-- Advanced SIMD instructions: movi, dup, bit, ld1, st1 (including range & wrap-around).
+theorem test_simd_instructions :
+  ⸨prog|
+    movi v16.16b, #0
+    movi v1.4h, #0x12, lsl #8
+    movi v2.4s, #0x34, lsl #24
+    movi v3.2d, #0x00ff00ff00ff00ff
+    dup v3.2d, x11
+    dup v4.16b, w5
+    bit v16.16b, v25.16b, v3.16b
+    ld1 {v25.2d, v26.2d, v27.2d, v28.2d}, [x1], #64
+    ld1 {v30.2d - v1.2d}, [sp], x2
+    st1 {v24.2d}, [x10]
+  ⸩ = [
+    Directive.instr ⟨.W64, .MOVI .V16 (.byte .W128 0)⟩,
+    Directive.instr ⟨.W64, .MOVI .V1 (.half .W64 0x12 true)⟩,
+    Directive.instr ⟨.W64, .MOVI .V2 (.word .W128 0x34 .LSL24)⟩,
+    Directive.instr ⟨.W64, .MOVI .V3 (.dword 0x55)⟩,
+    Directive.instr ⟨.W64, .DUP .V3 .D2 .X11⟩,
+    Directive.instr ⟨.W32, .DUP .V4 .B16 .W5⟩,
+    Directive.instr ⟨.W64, .BIT .V16 .V25 .V3 .W128⟩,
+    Directive.instr ⟨.W64, .LD1 .V25 .R4 .D2 .X1 .imm⟩,
+    Directive.instr ⟨.W64, .LD1 .V30 .R4 .D2 .SP (.reg .X2)⟩,
+    Directive.instr ⟨.W64, .ST1 .V24 .R1 .D2 .X10 .none⟩
+  ] := rfl
+
+-- Delaboration of SIMD instructions
+/--
+info: ⸨prog|
+  movi v16.16b, #0
+  dup v3.2d, x11
+  bit v16.16b, v25.16b, v3.16b
+  ld1 {v25.2d, v26.2d, v27.2d, v28.2d}, [x1], #64
+  st1 {v24.2d}, [x10]⸩ : List Directive
+-/
+#guard_msgs in
+#check ⸨prog|
+  movi v16.16b, #0
+  dup v3.2d, x11
+  bit v16.16b, v25.16b, v3.16b
+  ld1 {v25.2d, v26.2d, v27.2d, v28.2d}, [x1], #64
+  st1 {v24.2d}, [x10]
+⸩
+
+-- Validation errors for malformed SIMD instructions
+/-- error: `movi` with this arrangement does not take a shift modifier -/
+#guard_msgs in
+#check ⸨prog| movi v0.16b, #0, lsl #0 ⸩
+
+/-- error: movi `.2d` immediate must have every byte equal to 0x00 or 0xFF -/
+#guard_msgs in
+#check ⸨prog| movi v0.2d, #0x12 ⸩
+
+/-- error: `dup` does not support `.1d` arrangement -/
+#guard_msgs in
+#check ⸨prog| dup v0.1d, x0 ⸩
+
+/-- error: `bit` requires `.8b` or `.16b` arrangement -/
+#guard_msgs in
+#check ⸨prog| bit v0.2d, v1.2d, v2.2d ⸩
+
+/-- error: vector register list must be consecutive modulo 32 (expected v2, got v3) -/
+#guard_msgs in
+#check ⸨prog| ld1 {v1.2d, v3.2d}, [x0] ⸩
+
+/-- error: invalid post-index immediate #32 for 64-byte vector transfer; expected #64 -/
+#guard_msgs in
+#check ⸨prog| ld1 {v0.2d, v1.2d, v2.2d, v3.2d}, [x0], #32 ⸩
+
+/-- error: post-index register cannot be `sp` or `xzr` -/
+#guard_msgs in
+#check ⸨prog| st1 {v0.2d}, [x0], xzr ⸩
+
+end arithmetic_data_and_simd
 
 end Tests
