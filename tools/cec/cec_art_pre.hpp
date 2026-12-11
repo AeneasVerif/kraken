@@ -1107,15 +1107,7 @@ struct PreArtSwept {
 
     std::unordered_map<SigKey, std::vector<uint32_t>, SigKeyHash> sig_map;
     sig_map.reserve(prob.n_gates / 2u + n_pi + 16u);
-    {
-      uint32_t p = 0u;
-      sig_map[sim_tbl.norm_key(0u, p)].push_back(0u);
-      for (uint32_t i = 1u; i <= n_pi; ++i) {
-        const uint32_t lit = 2u * i;
-        SigKey k = sim_tbl.norm_key(lit, p);
-        sig_map[k].push_back(lit ^ p);
-      }
-    }
+    seed_sig_map(sim_tbl, n_pi, sig_map);
 
     std::vector<uint32_t> cone_stamp(do_normal_sweep ? orig_len : 0u, 0u);
     std::vector<uint32_t> cone_stk;

@@ -24,84 +24,18 @@ import unittest
 TOOLS_DIR = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS_DIR))
 import cec_shard  # noqa: E402
+import test_aig_fixtures as tf  # noqa: E402
 
 
 def create_mock_miter(
-    path: pathlib.Path,
-    n_pi: int = 4,
-    n_out: int = 6,
+    path: pathlib.Path, n_pi: int = 4, n_out: int = 6,
 ) -> tuple[int, list[tuple[int, int]], list[tuple[int, int]]]:
     """Create a deterministic synthetic CEC2 miter with non-trivial gate logic."""
-    # Primary inputs: literals 2, 4, ..., 2 * n_pi
-    # Node indexing: 0 = const 0; 1..n_pi = PIs; n_pi+1.. = gates
-    gates: list[tuple[int, int]] = []
-    # g0 = PI0 & PI1
-    gates.append((2, 4))
-    # g1 = PI2 & PI3
-    gates.append((6, 8))
-    # g2 = g0 & g1
-    g0_lit = (n_pi + 1) << 1
-    g1_lit = (n_pi + 2) << 1
-    gates.append((g0_lit, g1_lit))
-    # g3 = PI0 & ~PI2
-    gates.append((2, 6 | 1))
-    # g4 = PI1 & ~PI3
-    gates.append((4, 8 | 1))
-    # g5 = g3 & g4
-    g3_lit = (n_pi + 4) << 1
-    g4_lit = (n_pi + 5) << 1
-    gates.append((g3_lit, g4_lit))
-
-    # Construct n_out outputs
-    all_lits = [
-        (n_pi + 1) << 1,      # g0
-        (n_pi + 2) << 1,      # g1
-        (n_pi + 3) << 1,      # g2
-        (n_pi + 4) << 1,      # g3
-        (n_pi + 5) << 1,      # g4
-        (n_pi + 6) << 1,      # g5
-    ]
-    outs: list[tuple[int, int]] = []
-    for i in range(n_out):
-        lit = all_lits[i % len(all_lits)]
-        # Output i compares lit with itself (equivalent miter point)
-        outs.append((lit, lit))
-
-    cec_shard.write_cec2(path, n_pi, gates, outs)
-    return n_pi, gates, outs
+    return tf.create_mock_miter(path, cec_shard.write_cec2, n_pi=n_pi, n_out=n_out)
 
 
-def make_ceh2_stream(ops: list[tuple[int, bytes]]) -> bytes:
-    """Pack a binary CEH2 hint stream."""
-    buf = bytearray()
-    buf.extend(struct.pack("<2I", cec_shard.CEH2_MAGIC, len(ops)))
-    for tag, payload in ops:
-        buf.extend(struct.pack("<2I", tag, len(payload)))
-        buf.extend(payload)
-    return bytes(buf)
-
-
-def eval_cec2(
-    n_pi: int,
-    gates: list[tuple[int, int]],
-    outs: list[tuple[int, int]],
-    inputs: list[int],
-) -> list[int]:
-    """Evaluate CEC2 circuit on given boolean inputs, returning output values."""
-    vals = [0] * (n_pi + 1 + len(gates))
-    for i, b in enumerate(inputs):
-        vals[1 + i] = 1 if b else 0
-
-    def get_lit(lit: int) -> int:
-        nd = lit >> 1
-        inv = lit & 1
-        return (vals[nd] ^ inv) & 1
-
-    for g_idx, (l0, l1) in enumerate(gates):
-        nd = n_pi + 1 + g_idx
-        vals[nd] = get_lit(l0) & get_lit(l1)
-
-    return [get_lit(ol) ^ get_lit(or_) for ol, or_ in outs]
+make_ceh2_stream = tf.enc_ceh2
+eval_cec2 = tf.eval_cec2
 
 
 class TestWordGroupSharding(unittest.TestCase):
@@ -552,43 +486,22 @@ class TestAutoShardClustering(unittest.TestCase):
         lane_w = 4
         n_ctrl = 2
         n_pi = n_ctrl + n_lanes * 2 * lane_w
-        gates: list[tuple[int, int]] = []
-
-        def mk_and(a: int, b: int) -> int:
-            if a == 0 or b == 0 or a == (b ^ 1):
-                return 0
-            if a == 1 or a == b:
-                return b
-            if b == 1:
-                return a
-            nid = n_pi + 1 + len(gates)
-            gates.append((a, b))
-            return nid * 2
-
-        def mk_or(a: int, b: int) -> int:
-            return mk_and(a ^ 1, b ^ 1) ^ 1
-
-        def mk_xor(a: int, b: int) -> int:
-            return mk_and(mk_or(a, b), mk_and(a, b) ^ 1)
-
-        c0, c1 = 2 * 1, 2 * 2
-        ctrl_l = mk_and(c0 ^ 1, c1)
-        ctrl_r = mk_or(c0, c1 ^ 1) ^ 1
+        g = tf.Aig(n_pi)
+        c0, c1 = g.pi(0), g.pi(1)
+        ctrl_l = g.mk_and(c0 ^ 1, c1)
+        ctrl_r = g.mk_or(c0, c1 ^ 1) ^ 1
 
         lane_outs: list[list[tuple[int, int]]] = []
         for l_idx in range(n_lanes):
             base = n_ctrl + l_idx * (2 * lane_w)
-            xs = [2 * (1 + base + i) for i in range(lane_w)]
-            ys = [2 * (1 + base + lane_w + i) for i in range(lane_w)]
+            xs = [g.pi(base + i) for i in range(lane_w)]
+            ys = [g.pi(base + lane_w + i) for i in range(lane_w)]
             outs_l: list[tuple[int, int]] = []
             acc_l, acc_r = ctrl_l, ctrl_r
             for k in range(lane_w):
-                # Cumulative cone: bit k depends on xs[0..k], ys[0..k], and shared ctrl
-                acc_l = mk_xor(acc_l, mk_and(xs[k], ys[k]))
-                acc_r = mk_xor(acc_r, mk_and(ys[k], xs[k]))
-                ol = acc_l
-                or_ = acc_r ^ (1 if (bug_lane == l_idx and k == lane_w - 1) else 0)
-                outs_l.append((ol, or_))
+                acc_l = g.mk_xor(acc_l, g.mk_and(xs[k], ys[k]), alt=True)
+                acc_r = g.mk_xor(acc_r, g.mk_and(ys[k], xs[k]), alt=True)
+                outs_l.append((acc_l, acc_r ^ (1 if (bug_lane == l_idx and k == lane_w - 1) else 0)))
             lane_outs.append(outs_l)
 
         outs: list[tuple[int, int]] = []
@@ -598,7 +511,7 @@ class TestAutoShardClustering(unittest.TestCase):
                 expected_groups[l_idx].append(len(outs))
                 outs.append(lane_outs[l_idx][k])
 
-        cec_shard.write_cec2(path, n_pi, gates, outs)
+        cec_shard.write_cec2(path, n_pi, g.gates, outs)
         return expected_groups
 
     def test_auto_cluster_interleaved_lanes_with_shared_ctrl(self):
@@ -683,58 +596,16 @@ class TestAiger19SeqPairSharding(unittest.TestCase):
     def tearDown(self):
         self.tmp_dir.cleanup()
 
-    @staticmethod
-    def _enc_uleb(v: int) -> bytes:
-        out = bytearray()
-        while True:
-            b = v & 0x7F
-            v >>= 7
-            if v:
-                out.append(b | 0x80)
-            else:
-                out.append(b)
-                return bytes(out)
-
     def _write_aig19(
         self, path: pathlib.Path, I: int, latches: list[tuple[int, int]],
         outs: list[int], ands: list[tuple[int, int]],
-        syms: list[str] | None = None,
-        bad: list[int] | None = None,
-        constr: list[int] | None = None,
-        just: list[list[int]] | None = None,
+        syms: list[str] | None = None, bad: list[int] | None = None,
+        constr: list[int] | None = None, just: list[list[int]] | None = None,
     ) -> None:
-        L, O, A = len(latches), len(outs), len(ands)
-        M = I + L + A
-        B = len(bad or [])
-        C = len(constr or [])
-        J = len(just or [])
-        hdr = f"aig {M} {I} {L} {O} {A}"
-        if B or C or J:
-            hdr += f" {B} {C} {J} 0"
-        lines = [hdr + "\n"]
-        for nx, rst in latches:
-            lines.append(f"{nx} {rst}\n")
-        for o in outs:
-            lines.append(f"{o}\n")
-        for b in bad or []:
-            lines.append(f"{b}\n")
-        for c in constr or []:
-            lines.append(f"{c}\n")
-        for j in just or []:
-            lines.append(f"{len(j)}\n")
-        for j in just or []:
-            for jl in j:
-                lines.append(f"{jl}\n")
-        blob = bytearray("".join(lines).encode("ascii"))
-        for k, (r0, r1) in enumerate(ands):
-            lhs = 2 * (I + L + 1 + k)
-            if r0 < r1:
-                r0, r1 = r1, r0
-            blob.extend(self._enc_uleb(lhs - r0))
-            blob.extend(self._enc_uleb(r0 - r1))
-        if syms:
-            blob.extend(("".join(f"{s}\n" for s in syms)).encode("ascii"))
-        path.write_bytes(bytes(blob))
+        tf.write_aig(
+            path, I, outs, ands, latches=latches, syms=syms, comment=None,
+            bad=bad or (), constr=constr or (), just=just or (), explicit_latch_reset=True,
+        )
 
     def test_seq_aiger19_auto_shards_eq_and_mutated_and_rejects_bad(self):
         # Gold has l0 s0 (rst=0), l1 s1 (rst=1). Impl maps l0->s1 (rst=1), l1->s0 (rst=0), l2->aux (free)
