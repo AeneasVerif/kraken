@@ -75,6 +75,16 @@ public abbrev FdInitOkTail (s : FdCtxState) (ctxPtr : BitVec 64)
   lnxt1.length = hdr1.L ∧ out1.length = hdr1.O ∧
   FdLayoutWf s ctxPtr aig0Bs aig1Bs rmapBs
 
+/-- Shared header-bound + arena-tail invariant of `FdInitOk` (`v07`) and `Fd19InitOk` (`v19`). -/
+@[expose] public def FdInitBase (s : FdCtxState) (ctxPtr : BitVec 64)
+    (aig0Bs aig1Bs rmapBs cec2Bs : List UInt8)
+    (piVal r1Latch lnxt0 out0 lnxt1 out1 : List (BitVec 32))
+    (hdr0 hdr1 : AigerHdr) (rm : RMap) : Prop :=
+  (hdr0.M ≤ aigerMaxM ∧ hdr0.M = hdr0.I + hdr0.L + hdr0.A) ∧
+  (hdr1.M ≤ aigerMaxM ∧ hdr1.M = hdr1.I + hdr1.L + hdr1.A) ∧
+  FdInitOkTail s ctxPtr aig0Bs aig1Bs rmapBs cec2Bs
+    piVal r1Latch lnxt0 out0 lnxt1 out1 hdr0 hdr1 rm
+
 /-- Predicate signature of `FdInitOk` / `Fd19InitOk` indexed by header type `Hdr`. -/
 public abbrev FdInitOkPred (Hdr : Type) : Type :=
   FdCtxState → BitVec 64 → List UInt8 → List UInt8 → List UInt8 → List UInt8 →
@@ -360,7 +370,7 @@ public abbrev FdInitOkPred (Hdr : Type) : Type :=
     ∃ (s : FdCtxState) (rmapBs cec2Bs : List UInt8)
         (piVal r1Latch lnxt0 out0 lnxt1 out1 : List (BitVec 32))
         (hdr0 hdr1 : AigerHdr) (rm : RMap) (aig0Bs aig1Bs : List UInt8) (R : Mem 64 → Prop),
-      FdInitOk s cxPtr aig0Bs aig1Bs rmapBs cec2Bs
+      FdInitBase s cxPtr aig0Bs aig1Bs rmapBs cec2Bs
         piVal r1Latch lnxt0 out0 lnxt1 out1 hdr0 hdr1 rm ∧
       (bytesMem s.rmap_ptr rmapBs ⋆
         fdArenaMem s cxPtr cec2Bs piVal r1Latch lnxt0 out0 lnxt1 out1 ⋆ R) m ∧
@@ -389,7 +399,7 @@ public abbrev FdInitOkPred (Hdr : Type) : Type :=
         (g0 g1 : AigerSeq) (R : Mem 64 → Prop),
       let piVal := fdPiValList rm hdr0.I
       let r1Latch := fdRemap1LatchList hdr0.I hdr0.L rm
-      FdInitOk s cxPtr aig0Bs aig1Bs rmapBs cec2Bs
+      FdInitBase s cxPtr aig0Bs aig1Bs rmapBs cec2Bs
         piVal r1Latch lnxt0 out0 lnxt1 out1 hdr0 hdr1 rm ∧
       out0 = g0.outs.toList.map UInt32.toBitVec ∧
       out1 = g1.outs.toList.map UInt32.toBitVec ∧
@@ -419,7 +429,7 @@ public abbrev FdInitOkPred (Hdr : Type) : Type :=
         (p : CecProb) (g0 g1 : AigerSeq) (R : Mem 64 → Prop),
       let piVal := fdPiValList rm hdr0.I
       let r1Latch := fdRemap1LatchList hdr0.I hdr0.L rm
-      FdInitOk s cxPtr aig0Bs aig1Bs rmapBs cec2Bs
+      FdInitBase s cxPtr aig0Bs aig1Bs rmapBs cec2Bs
         piVal r1Latch lnxt0 out0 lnxt1 out1 hdr0 hdr1 rm ∧
       lnxt0 = g0.latchNext.toList.map UInt32.toBitVec ∧
       lnxt1 = g1.latchNext.toList.map UInt32.toBitVec ∧

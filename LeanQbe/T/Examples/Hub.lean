@@ -612,11 +612,7 @@ public import LeanQbe.T.Examples.Cec.FrontDoor19.Proofs.CheckReset
 public import LeanQbe.T.Examples.Cec.FrontDoor19.Proofs.Common
 public import LeanQbe.T.Examples.Cec.FrontDoor19.Proofs.Full
 public import LeanQbe.T.Examples.Cec.FrontDoor19.Proofs.FullNv
-public import LeanQbe.T.Examples.Cec.FrontDoor19.Proofs.InitCtx
 public import LeanQbe.T.Examples.Cec.FrontDoor19.Proofs.Parse19
-public import LeanQbe.T.Examples.Cec.FrontDoor19.Proofs.ReuseAnds
-public import LeanQbe.T.Examples.Cec.FrontDoor19.Proofs.ReuseParse
-public import LeanQbe.T.Examples.Cec.FrontDoor19.Proofs.StepMiter
 public import LeanQbe.T.Examples.Cec.FrontDoor19.Spec.Header
 public import LeanQbe.T.Examples.Cec.FrontDoor19.Spec.Inv
 public import LeanQbe.T.Examples.Cec.FrontDoor19.Spec.StepMiter
