@@ -1557,6 +1557,13 @@ theorem legalExpr_callsOk (target : LegalTarget) {allowed : List SigEntry} {exit
     intro hc
     dsimp only [legalExpr]
     exact legalOp_callsOk target _ _ fun res => ih res (Tup.units _) hc
+  | roAddr _ _ ih =>
+    intro hc
+    dsimp only [legalExpr]
+    split
+    · dsimp only [Expr.callsOk]
+      exact ih _ () hc
+    · trivial
   | load t _ _ ih =>
     intro hc
     dsimp only [legalExpr]
@@ -1576,6 +1583,12 @@ theorem legalExpr_callsOk (target : LegalTarget) {allowed : List SigEntry} {exit
   | callTable _ _ _ _ _ =>
     intro _
     trivial
+  | stackalloc _ _ _ _ ihb ihk =>
+    intro ⟨hb, hk⟩
+    dsimp only [legalExpr]
+    split
+    · exact ⟨ihb _ () () () hb, ihk _ (Tup.units _) hk⟩
+    · trivial
   | jnz _ _ _ iht ihe =>
     intro ⟨ht, he⟩
     dsimp only [legalExpr, Expr.callsOk]

@@ -41,7 +41,7 @@ include ctx
 
 /-- Target fused program. -/
 public abbrev P' : Prog :=
-  emitAllFns P.fnNames ctx.builds 0 0 #[] #[] P.callTables
+  Prog.copyStackMeta P (emitAllFns P.fnNames ctx.builds 0 0 #[] #[] P.callTables)
 
 public theorem P'_callTables : ctx.P'.callTables = P.callTables :=
   emitAllFns_callTables P.fnNames ctx.builds 0 0 #[] #[] P.callTables
@@ -72,7 +72,7 @@ public theorem P'_fnNames : ctx.P'.fnNames = P.fnNames :=
 public theorem P'_fns_sz : ctx.P'.fns.size = P.fns.size := by
   have h1 := (emitAllFns_inv (fnNames := P.fnNames) (callTables := P.callTables)
     ctx.tot_eq ctx.tot_lt).2.1
-  dsimp only [FuseCtx.P'] at h1 ⊢
+  dsimp only [FuseCtx.P', Prog.copyStackMeta] at h1 ⊢
   rw [h1, ctx.builds_sz]
 
 public abbrev fn' {idx : Nat} (hidx : idx < P.fns.size) : FnInfo :=
@@ -481,7 +481,7 @@ private theorem step_succ_of_not_term {P : Prog} (ctx : FuseCtx P) {idx : Nat}
     cases hc_fn
 
 @[expose] public def descrWf (fns : Array FnInfo) (caller : FnInfo) : Descr → Bool
-  | .const d _ => d.toNat < caller.numSlots.toNat
+  | .const d _ | .stackAddr d _ => d.toNat < caller.numSlots.toNat
   | .un _ d a | .binI _ d a _ | .ld _ _ d a _ | .ldd _ d a _ _ =>
     d.toNat < caller.numSlots.toNat && a.toNat < caller.numSlots.toNat
   | .st _ v a | .std _ v a _ | .brc _ v a _ | .brv _ v a _ | .incbr v a _ =>
@@ -519,7 +519,7 @@ private theorem step_succ_of_not_term {P : Prog} (ctx : FuseCtx P) {idx : Nat}
 @[expose] public def descrUse (fns : Array FnInfo) (caller : FnInfo)
     (d : Descr) (p : Nat → Bool) : Bool :=
   match d with
-  | .const _ _ | .br none _ | .trap => true
+  | .const _ _ | .stackAddr _ _ | .br none _ | .trap => true
   | .un _ _ a | .binI _ _ a _ | .ld _ _ _ a _ | .ldd _ _ a _ _
   | .br (some a) _ | .brcI _ a _ _ => p a.toNat
   | .bin _ _ a b | .binTrap _ _ a b | .st _ a b | .std _ a b _
@@ -539,7 +539,7 @@ private theorem step_succ_of_not_term {P : Prog} (ctx : FuseCtx P) {idx : Nat}
   match d with
   | .const dst _ | .un _ dst _ | .bin _ dst _ _ | .binI _ dst _ _
   | .binTrap _ dst _ _ | .tern _ dst _ _ _ | .ld _ _ dst _ _
-  | .ldx _ _ dst _ _ _ _ | .ldd _ dst _ _ _ | .incbr dst _ _ => v == dst.toNat
+  | .ldx _ _ dst _ _ _ _ | .ldd _ dst _ _ _ | .incbr dst _ _ | .stackAddr dst _ => v == dst.toNat
   | .bin2 _ d0 d1 _ _ | .tern2 _ d0 d1 _ _ _ => v == d0.toNat || v == d1.toNat
   | .call fnIdx _ retBase =>
     match fns[fnIdx.toNat]? with
@@ -677,7 +677,7 @@ private theorem frameAgree_set2_both {ns : Nat} {row row' : Array Bool} {f f' : 
         ha.agree v hv (hstep v hv hr' (Ne.symm h0) (Ne.symm h1))
 
 private def isPureDescr : Descr → Bool
-  | .const .. | .un .. | .bin .. | .binI .. | .binTrap ..
+  | .const .. | .stackAddr .. | .un .. | .bin .. | .binI .. | .binTrap ..
   | .tern .. | .bin2 .. | .tern2 .. => true
   | _ => false
 
@@ -690,9 +690,40 @@ private def isCtrlDescr : Descr → Bool
   | .call .. | .callTable .. | .ret .. | .trap => true
   | _ => false
 
+private theorem fuseCtx_sameStackMeta {P : Prog} (ctx : FuseCtx P) :
+    SameStackMeta P ctx.P' := by
+  refine sameStackMeta_of_gated ctx.P'_fns_sz ?_ rfl rfl
+  refine checkFnContig_of_prefix ctx.P'.fns (prefixPreSize ctx.builds) (by simp [prefixPreSize]) ?_
+  intro i hi
+  have hip : i < P.fns.size := ctx.P'_fns_sz ▸ hi
+  have hib : i < ctx.builds.size := ctx.builds_sz ▸ hip
+  have hpre_pos := (verifyScan_spec (ctx.build_ok hip).scan_ok).2.1
+  refine ⟨?_, ctx.fn'_entry hip, ?_⟩
+  · rw [ctx.fn'_codeLen hip]; exact hpre_pos
+  · rw [ctx.fn'_codeLen hip]; exact prefixPreSize_succ hib
+
+private theorem stackRel_L_pcListRel {P : Prog} (ctx : FuseCtx P)
+    {r : Nat} {stk stk' : List AVM.SavedFrame} (h : StackRel_L ctx r stk stk') :
+    PcListRel P ctx.P' (stk.map (·.pc)) (stk'.map (·.pc)) := by
+  induction h with
+  | nil => exact .nil
+  | @cons _ idx hidx k sf sf' _ _ hk hb hpc hpc' _ _ _ _ _ _ _ _ ih =>
+    obtain ⟨hj, _, _⟩ := verifyScan_at ctx hidx hk hb
+    have hk_cl : k < P.fns[idx].codeLen.toNat := ctx.slice_sz hidx ▸ hk
+    have hj_cl : (ctx.b hidx).pcMap.getD k 0 < (ctx.fn' hidx).codeLen.toNat :=
+      (ctx.fn'_codeLen hidx).symm ▸ hj
+    have h1 : P.fns[idx].entry.toNat ≤ sf.pc := by rw [hpc]; exact Nat.le_add_right _ _
+    have h2 : sf.pc < P.fns[idx].entry.toNat + P.fns[idx].codeLen.toNat := by
+      rw [hpc]; exact Nat.add_lt_add_left hk_cl _
+    have h3 : (ctx.fn' hidx).entry.toNat ≤ sf'.pc := by rw [hpc']; exact Nat.le_add_right _ _
+    have h4 : sf'.pc < (ctx.fn' hidx).entry.toNat + (ctx.fn' hidx).codeLen.toNat := by
+      rw [hpc']; exact Nat.add_lt_add_left hj_cl _
+    exact .cons ⟨idx, hidx, _, h1, h2, h3, h4⟩ ih
+
 private theorem step_len1_pure {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
     {idx : Nat} (hidx : idx < P.fns.size) {k : Nat}
     (hk : k < (ctx.b hidx).slice.size)
+    (hpm_lt : (ctx.b hidx).pcMap.getD k 0 < (ctx.b hidx).pre.size)
     (hs_pc : s.pc = P.fns[idx].entry.toNat + k)
     (hs'_pc : s'.pc = (ctx.fn' hidx).entry.toNat + (ctx.b hidx).pcMap.getD k 0)
     (hs_rc : s.retCount = P.fns[idx].retCount.toNat)
@@ -730,6 +761,29 @@ private theorem step_len1_pure {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
     right; refine ⟨_, _, rfl, rfl, idx, hidx, k + 1, hk1, hb1, by dsimp only; omega,
       by dsimp only; rw [hpm1]; omega, hs_rc, hs'_rc, hmem, ?_, hstk⟩
     exact frameAgree_set_both hfa hrow1 hdwf v fun u hu hr' hne =>
+      hlive1 u hu hr' (by rw [hdef_eq, hsem]; dsimp only [descrDef]; exact beq_false_of_ne hne)
+  | stackAddr dst off =>
+    rw [hsem] at hdwf; dsimp only [descrWf] at hdwf; simp only [decide_eq_true_eq] at hdwf
+    obtain ⟨hk1, hmem_s⟩ := hfall_ok (by rw [hsem]; rfl)
+    obtain ⟨_, hrow1, hlive1⟩ := ctx.liveSucc_at hidx hk hmem_s
+    obtain ⟨hb1, hpm1⟩ := hfall hk1
+    have hk_cl : k < P.fns[idx].codeLen.toNat := ctx.slice_sz hidx ▸ hk
+    have hj_cl : (ctx.b hidx).pcMap.getD k 0 < (ctx.fn' hidx).codeLen.toNat :=
+      (ctx.fn'_codeLen hidx).symm ▸ hpm_lt
+    have h1 : P.fns[idx].entry.toNat ≤ s.pc := by rw [hs_pc]; exact Nat.le_add_right _ _
+    have h2 : s.pc < P.fns[idx].entry.toNat + P.fns[idx].codeLen.toNat := by
+      rw [hs_pc]; exact Nat.add_lt_add_left hk_cl _
+    have h3 : (ctx.fn' hidx).entry.toNat ≤ s'.pc := by rw [hs'_pc]; exact Nat.le_add_right _ _
+    have h4 : s'.pc < (ctx.fn' hidx).entry.toNat + (ctx.fn' hidx).codeLen.toNat := by
+      rw [hs'_pc]; exact Nat.add_lt_add_left hj_cl _
+    have hsp := (fuseCtx_sameStackMeta ctx).evalSp_eq
+      ⟨idx, hidx, _, h1, h2, h3, h4⟩
+      (stackRel_L_pcListRel ctx hstk)
+    dsimp only [descrRemap, AVM.dstep]
+    rw [hsp]
+    right; refine ⟨_, _, rfl, rfl, idx, hidx, k + 1, hk1, hb1, by dsimp only; omega,
+      by dsimp only; rw [hpm1]; omega, hs_rc, hs'_rc, hmem, ?_, hstk⟩
+    exact frameAgree_set_both hfa hrow1 hdwf _ fun u hu hr' hne =>
       hlive1 u hu hr' (by rw [hdef_eq, hsem]; dsimp only [descrDef]; exact beq_false_of_ne hne)
   | un f dst a =>
     rw [hsem] at hdwf hduse
@@ -1437,7 +1491,7 @@ public theorem step_len1_sim {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
   cases hd : ((ctx.b hidx).slice[k]'hk).sem <;>
     (rw [← hd]; first
     | (have hp : isPureDescr ((ctx.b hidx).slice[k]'hk).sem = true := by rw [hd]; rfl
-       rcases step_len1_pure ctx hidx hk hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hfall
+       rcases step_len1_pure ctx hidx hk hpm_lt hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hfall
            hdwf hduse hfall_ok hp with h | h
        · exact Or.inr (Or.inl h)
        · exact Or.inr (Or.inr h))

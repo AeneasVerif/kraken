@@ -43,7 +43,7 @@ open LeanQbe.T.OptFlatPathCond
 
 mutual
 def countJnz {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => countJnz k
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ => countJnz k
   | .jnz _ t e => 1 + countJnz t + countJnz e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group bs k => countJnzB bs + countJnz k

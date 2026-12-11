@@ -139,7 +139,7 @@ def collectGroupSigs {rs : List Ty} : TFlat rs → List (List (List Ty))
   | .let_ _ k => collectGroupSigs k
   | .load _ _ k => collectGroupSigs k
   | .store _ _ k => collectGroupSigs k
-  | .call _ _ _ k => collectGroupSigs k
+  | .call _ _ _ k _ => collectGroupSigs k
   | .jnz _ t e => collectGroupSigs t ++ collectGroupSigs e
   | .jump _ _ => []
   | .ret _ => []
@@ -183,7 +183,7 @@ def countOfBool {rs : List Ty} : TFlat rs → Nat
   | .let_ (.mk code _) k => isOfBoolCode code + countOfBool k
   | .load _ _ k => countOfBool k
   | .store _ _ k => countOfBool k
-  | .call _ _ _ k => countOfBool k
+  | .call _ _ _ k _ => countOfBool k
   | .jnz _ t e => countOfBool t + countOfBool e
   | .jump _ _ => 0
   | .ret _ => 0

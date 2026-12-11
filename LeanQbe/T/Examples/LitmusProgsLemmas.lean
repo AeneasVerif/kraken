@@ -233,13 +233,13 @@ theorem litmusEnv_sound : ∀ fn ∈ allFns, ∀ xs m Q X,
     | exact nested_spec _ | exact swap_spec _   | exact inc_spec _   | exact check_spec _
     | exact spill10_spec _ | exact callinc_spec _ (fun _ _ _ _ h => h)
     | exact twice_spec _ (fun _ _ _ _ h => h) | exact sumcall_spec _ (fun _ _ _ _ h => h)
-private theorem ok1 {f : Fn} (hwf : f.Wf) (hacyc : Module.checkAcyclic ⟨[f], [], []⟩ = true)
-    (hf : f ∈ allFns := by simp [allFns]) : ModuleOk litmusEnv ⟨[f], [], []⟩ :=
+private theorem ok1 {f : Fn} (hwf : f.Wf) (hacyc : Module.checkAcyclic ⟨[f], [], [], []⟩ = true)
+    (hf : f ∈ allFns := by simp [allFns]) : ModuleOk litmusEnv ⟨[f], [], [], []⟩ :=
   Module.moduleOk_of_checkAcyclic hacyc (fun _ hg => by simp at hg; subst hg; exact hwf)
     (fun _ hg => by simp at hg; subst hg; exact litmusEnv_sound _ hf)
 private theorem ok2 {f g : Fn} {ex : List String} (hwf : f.Wf) (hwg : g.Wf)
-    (hacyc : Module.checkAcyclic ⟨[f, g], [], ex⟩ = true) (hf : f ∈ allFns := by simp [allFns])
-    (hg : g ∈ allFns := by simp [allFns]) : ModuleOk litmusEnv ⟨[f, g], [], ex⟩ :=
+    (hacyc : Module.checkAcyclic ⟨[f, g], [], ex, []⟩ = true) (hf : f ∈ allFns := by simp [allFns])
+    (hg : g ∈ allFns := by simp [allFns]) : ModuleOk litmusEnv ⟨[f, g], [], ex, []⟩ :=
   Module.moduleOk_of_checkAcyclic hacyc (fun _ hx => by
     simp at hx; rcases hx with rfl | rfl <;> assumption) (fun _ hx => by
       simp at hx; rcases hx with rfl | rfl; exact litmusEnv_sound _ hf; exact litmusEnv_sound _ hg)

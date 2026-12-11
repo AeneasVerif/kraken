@@ -256,7 +256,7 @@ private theorem matchMultiBodyTail_spec {Γ : Env} {rs : List Ty} {Q : Post rs} 
               obtain ⟨hOk1, hNext⟩ := stepOne vsLocal iVal m hEnv hwp
               obtain ⟨hOkRest, hJ⟩ := hCont vsLocal iVal _ hEnv hNext
               exact ⟨⟨hOk1, hOkRest⟩, hJ⟩
-  | .load _ _ _, _, _, _, _, _, _, hm | .call _ _ _ _, _, _, _, _, _, _, hm
+  | .load _ _ _, _, _, _, _, _, _, hm | .call _ _ _ _ _, _, _, _, _, _, _, hm
   | .jnz _ _ _, _, _, _, _, _, _, hm | .jump _ _, _, _, _, _, _, _, hm
   | .ret _, _, _, _, _, _, _, hm | .exit _ _, _, _, _, _, _, _, hm
   | .hlt, _, _, _, _, _, _, hm | .group _ _, _, _, _, _, _, _, hm => by
@@ -360,7 +360,7 @@ public theorem matchMultiFillBody_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {
     | loopI | loopZext64 | outer64 _ | outer32 _ | const64 _ | const32 _
     | add64 _ _ | add32 _ _ | shlConst64 _ _ | other => rw [hc] at hm; cases hm
   | .load _ _ _, _, _, _, _, _, _, hm | .store _ _ _, _, _, _, _, _, _, hm
-  | .call _ _ _ _, _, _, _, _, _, _, hm | .jump _ _, _, _, _, _, _, _, hm
+  | .call _ _ _ _ _, _, _, _, _, _, _, hm | .jump _ _, _, _, _, _, _, _, hm
   | .ret _, _, _, _, _, _, _, hm | .exit _ _, _, _, _, _, _, _, hm
   | .hlt, _, _, _, _, _, _, hm | .group _ _, _, _, _, _, _, _, hm => by
     dsimp only [matchMultiFillBody] at hm; cases hm

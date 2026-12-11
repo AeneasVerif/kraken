@@ -9,12 +9,16 @@ public import LeanQbe.T.Frontend.MiniRustSpec.CompileSoundMain
 /-!
 # End-to-End Function Compiler Soundness (`MiniRustSpec.CompileSoundThm`)
 
-Proves end-to-end demonic refinement from curated AeneasBelt-convergent `MiniRustSpec`
-to `LeanQbe.T` (`<= std3`, `0` sorry, `0` axiom):
-- `compileExprAux_val_wp`: expression refinement for scalar constants, locals, unary `Neg`,
-  binary arithmetic (`Add`/`Sub`/`Mul`/unsigned `Div`/`Rem`), and comparisons (`RelOp`).
-- `compileStmt_wp`: statement refinement for `StorageLive`, `StorageDead`, `Validate (.Local _)`,
-  `PlaceMention (.Local _)`, `Deinit (.Local _)`, and `Assign (.Local _)`.
+Proves end-to-end demonic refinement from promoted-local `RegFuncWp` over upstream
+`MiniRust.Function` (`Upstream/Lang/Syntax.lean`, gated by `CoreFnOk`) to `LeanQbe.T`
+(`<= std3`, `0` sorry, `0` axiom):
+- **`inferCoreExprTy_eval`**: static type soundness of `inferCoreExprTy` with respect to
+  `regEvalVal` and scalar `STy.ofTy` classification.
+- **`compileExprAux_val_wp`**: expression refinement driven by `inferCoreExprTy` for scalar
+  constants, locals, unary `Neg`, `Transmute(bool -> 1-byte Int)`, binary arithmetic
+  (`Add`/`Sub`/`Mul`/unsigned `Div`/`DivExact`/`Rem`), and comparisons (`RelOp`).
+- **`compileStmt_wp`**: statement refinement for `StorageLive`, `StorageDead`,
+  `Validate (.Local _)`, `PlaceMention (.Local _)`, `Deinit (.Local _)`, and `Assign (.Local _)`.
 - **`compileParsedBody_sound`** & **`compileFunc_sound`**: full Knaster-Tarski refinement
   from `RegFuncWp` to `LeanQbe.T.Func.wp`.
 -/
@@ -23,321 +27,169 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Frontend.MiniRustSpec
 
-open Specr
+open Specr MiniRust
 open LeanQbe.T (Arg Tup Sym CmpOp OpCode Expr Fn Func Env Cont Post XPost vals i64)
 
 public section
 
-/-! ## 1. `LocalName` Order & `SpecMap` Lookup / Update Lemmas (0 `sorry`) -/
+/-! ## 1. `Ty.beq` & `STy.ofTy` Congruence Helpers -/
 
-@[expose] def lnNat (a : LocalName) : Nat := a.raw.raw.toNat
+private theorem intType_beq_iff (a b : IntType) : (a == b) = true ↔ a = b := by
+  rcases a with ⟨s1, ⟨n1⟩⟩; rcases b with ⟨s2, ⟨n2⟩⟩
+  cases s1 <;> cases s2
+  · change (true && (n1 == n2)) = true ↔ _
+    simp only [Bool.true_and, beq_iff_eq]
+    exact ⟨fun h => by subst h; rfl, fun h => by cases h; rfl⟩
+  · change (false && (n1 == n2)) = true ↔ _; simp
+  · change (false && (n1 == n2)) = true ↔ _; simp
+  · change (true && (n1 == n2)) = true ↔ _
+    simp only [Bool.true_and, beq_iff_eq]
+    exact ⟨fun h => by subst h; rfl, fun h => by cases h; rfl⟩
 
-private theorem localName_compare_eq_u32 (r1 r2 : UInt32) :
-    compare (LocalName.mk (Name.mk r1)) (LocalName.mk (Name.mk r2)) = compare r1 r2 := rfl
+private theorem ptrType_beq_raw_none {pt : PtrType} (h : (pt == .Raw .None) = true) :
+    pt = .Raw .None := by
+  cases pt with
+  | Raw mk => cases mk <;> first | rfl | cases h
+  | _ => cases h
 
-private theorem localName_compare_lt_iff (a b : LocalName) :
-    compare a b = .lt ↔ lnNat a < lnNat b := by
-  rcases a with ⟨⟨r1⟩⟩; rcases b with ⟨⟨r2⟩⟩
-  rw [localName_compare_eq_u32]
-  simp only [compare, compareOfLessAndEq, UInt32.lt_iff_toNat_lt, lnNat]
-  by_cases hlt : r1.toNat < r2.toNat
-  · simp [hlt]
-  · by_cases heq : r1 = r2
-    · simp [heq]
-    · simp [hlt, heq]
+private theorem sty_ofTy_of_beq_unitTy {ty : Ty} (h : (ty == MiniRust.unitTy) = true) :
+    STy.ofTy ty = some .unit := by
+  change MiniRust.Ty.beq ty MiniRust.unitTy = true at h
+  unfold MiniRust.unitTy at h
+  cases ty with
+  | Tuple fs hd uf =>
+      unfold MiniRust.Ty.beq at h
+      cases fs with
+      | cons _ _ => unfold MiniRust.Ty.beqFields at h; cases h
+      | nil =>
+          unfold MiniRust.Ty.beqFields at h
+          cases uf with
+          | some _ => unfold MiniRust.Ty.beqOpt at h; simp at h
+          | none =>
+              unfold MiniRust.Ty.beqOpt at h
+              simp only [Bool.true_and, Bool.and_true] at h
+              dsimp only [STy.ofTy]
+              rw [h]; rfl
+  | _ => unfold MiniRust.Ty.beq at h; cases h
 
-private theorem localName_compare_eq_iff (a b : LocalName) :
-    compare a b = .eq ↔ a = b := by
-  rcases a with ⟨⟨r1⟩⟩; rcases b with ⟨⟨r2⟩⟩
-  rw [localName_compare_eq_u32]
-  simp only [compare, compareOfLessAndEq, UInt32.lt_iff_toNat_lt]
-  by_cases hlt : r1.toNat < r2.toNat
-  · simp only [hlt, ↓reduceIte]
-    constructor
-    · intro h; cases h
-    · intro h; cases h; omega
-  · by_cases heq : r1 = r2
-    · subst heq; simp [hlt]
-    · simp only [hlt, heq, ↓reduceIte]
-      constructor
-      · intro h; cases h
-      · intro h; cases h; exact (heq rfl).elim
+private theorem layoutStrategy_metaKind_none_congr :
+    ∀ {l1 l2 : LayoutStrategy}, (l1 == l2) = true →
+      (l1.metaKind == .None) = (l2.metaKind == .None)
+  | .Sized _ _, .Sized _ _, _ => rfl
+  | .Slice _ _, .Slice _ _, _ => rfl
+  | .TraitObject _, .TraitObject _, _ => rfl
+  | .Tuple h1 t1, .Tuple h2 t2, h => by
+      have ht : (t1 == t2) = true := by
+        cases hc : (t1 == t2)
+        · have hf : (LayoutStrategy.Tuple h1 t1 == LayoutStrategy.Tuple h2 t2) = false := by
+            show instBEqLayoutStrategy.beq _ _ = false
+            dsimp only [instBEqLayoutStrategy.beq]
+            cases (h1 == h2)
+            · rfl
+            · exact hc
+          rw [hf] at h; cases h
+        · rfl
+      exact @layoutStrategy_metaKind_none_congr t1 t2 ht
+  | .Sized _ _, .Slice _ _, h | .Sized _ _, .TraitObject _, h | .Sized _ _, .Tuple _ _, h
+  | .Slice _ _, .Sized _ _, h | .Slice _ _, .TraitObject _, h | .Slice _ _, .Tuple _ _, h
+  | .TraitObject _, .Sized _ _, h | .TraitObject _, .Slice _ _, h
+  | .TraitObject _, .Tuple _ _, h
+  | .Tuple _ _, .Sized _ _, h | .Tuple _ _, .Slice _ _, h
+  | .Tuple _ _, .TraitObject _, h => by cases h
 
-private theorem localName_compare_gt_iff (a b : LocalName) :
-    compare a b = .gt ↔ lnNat b < lnNat a := by
-  rcases a with ⟨⟨r1⟩⟩; rcases b with ⟨⟨r2⟩⟩
-  rw [localName_compare_eq_u32]
-  simp only [compare, compareOfLessAndEq, UInt32.lt_iff_toNat_lt, lnNat]
-  by_cases hlt : r1.toNat < r2.toNat
-  · simp only [hlt, ↓reduceIte]; constructor <;> intro h <;> (try cases h) <;> omega
-  · by_cases heq : r1 = r2
-    · subst heq; simp [hlt]
-    · simp only [hlt, heq, ↓reduceIte, true_iff]
-      have hne : r1.toNat ≠ r2.toNat := fun h =>
-        heq (UInt32.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq h))
-      omega
-
-private theorem localName_beq_iff (a b : LocalName) : (a == b) = true ↔ a = b := by
-  rcases a with ⟨⟨r1⟩⟩; rcases b with ⟨⟨r2⟩⟩
-  constructor
-  · intro h
-    have : (r1 == r2) = true := h
-    have : r1 = r2 := beq_iff_eq.mp this
-    subst this; rfl
-  · intro h; cases h; change (r1 == r1) = true; exact beq_iff_eq.mpr rfl
-
-/-- Strictly ascending key order invariant on `SpecMap LocalName V`. -/
-@[expose] def LocalKeysSorted {V : Type} (m : SpecMap LocalName V) : Prop :=
-  List.Pairwise (fun a b => lnNat a < lnNat b) (m.entries.map Prod.fst)
-
-theorem localKeysSorted_empty {V : Type} : LocalKeysSorted (SpecMap.empty (K := LocalName) (V :=
-  V)) :=
-  List.Pairwise.nil
-
-theorem localKeysSorted_insertOnly {V : Type} {m : SpecMap LocalName V}
-    (hs : LocalKeysSorted m) (k : LocalName) (v : V) :
-    LocalKeysSorted (m.insertOnly k v) := by
-  unfold LocalKeysSorted at hs ⊢
-  unfold SpecMap.insertOnly SpecMap.insert
-  have go : ∀ (xs : List (LocalName × V)),
-      List.Pairwise (fun a b => lnNat a < lnNat b) (xs.map Prod.fst) →
-      List.Pairwise (fun a b => lnNat a < lnNat b) ((SpecMap.insertSorted k v xs).2.map Prod.fst) ∧
-      ∀ x ∈ (SpecMap.insertSorted k v xs).2.map Prod.fst, x = k ∨ x ∈ xs.map Prod.fst := by
-    intro xs
-    induction xs with
-    | nil =>
-        intro _
-        refine ⟨by simp [SpecMap.insertSorted],
-          fun x hx => by simp [SpecMap.insertSorted] at hx; exact Or.inl hx⟩
-    | cons hd tl ih =>
-        intro hpw
-        rcases hd with ⟨ek, ev⟩
-        rw [List.map_cons, List.pairwise_cons] at hpw
-        dsimp only [SpecMap.insertSorted]
-        cases hc : compare k ek with
-        | lt =>
-            have hlt : lnNat k < lnNat ek := (localName_compare_lt_iff k ek).mp hc
-            refine ⟨?_, ?_⟩
-            · rw [List.map_cons, List.map_cons, List.pairwise_cons]
-              refine ⟨fun y hy => ?_, List.pairwise_cons.mpr hpw⟩
-              rcases List.mem_cons.mp hy with rfl | htl
-              · exact hlt
-              · exact Nat.lt_trans hlt (hpw.1 y htl)
-            · intro x hx
-              simp only [List.map_cons, List.mem_cons] at hx ⊢
-              rcases hx with rfl | rfl | htl
-              · exact Or.inl rfl
-              · exact Or.inr (Or.inl rfl)
-              · exact Or.inr (Or.inr htl)
-        | eq =>
-            have heq : k = ek := (localName_compare_eq_iff k ek).mp hc
-            subst heq
-            refine ⟨List.pairwise_cons.mpr ⟨hpw.1, hpw.2⟩, ?_⟩
-            intro x hx
-            simp only [List.map_cons, List.mem_cons] at hx ⊢
-            rcases hx with rfl | htl
-            · exact Or.inl rfl
-            · exact Or.inr (Or.inr htl)
-        | gt =>
-            have hgt : lnNat ek < lnNat k := (localName_compare_gt_iff k ek).mp hc
-            obtain ⟨ih_pw, ih_mem⟩ := ih hpw.2
-            refine ⟨?_, ?_⟩
-            · rw [List.map_cons, List.pairwise_cons]
-              refine ⟨fun y hy => ?_, ih_pw⟩
-              rcases ih_mem y hy with rfl | htl
-              · exact hgt
-              · exact hpw.1 y htl
-            · intro x hx
-              simp only [List.map_cons, List.mem_cons] at hx ⊢
-              rcases hx with rfl | htl
-              · exact Or.inr (Or.inl rfl)
-              · rcases ih_mem x htl with rfl | htl'
-                · exact Or.inl rfl
-                · exact Or.inr (Or.inr htl')
-  exact (go m.entries hs).1
-
-theorem localKeysSorted_remove {V : Type} {m : SpecMap LocalName V}
-    (hs : LocalKeysSorted m) (k : LocalName) :
-    LocalKeysSorted (m.remove k).2 := by
-  unfold LocalKeysSorted at hs ⊢
-  unfold SpecMap.remove
-  have go : ∀ (xs : List (LocalName × V)),
-      List.Pairwise (fun a b => lnNat a < lnNat b) (xs.map Prod.fst) →
-      List.Pairwise (fun a b => lnNat a < lnNat b) ((SpecMap.removeSorted k xs).2.map Prod.fst) ∧
-      ∀ x ∈ (SpecMap.removeSorted k xs).2.map Prod.fst, x ∈ xs.map Prod.fst := by
-    intro xs
-    induction xs with
-    | nil => intro _; exact ⟨List.Pairwise.nil, fun _ hx => nomatch hx⟩
-    | cons hd tl ih =>
-        intro hpw
-        rcases hd with ⟨ek, ev⟩
-        rw [List.map_cons, List.pairwise_cons] at hpw
-        dsimp only [SpecMap.removeSorted]
-        cases compare k ek with
-        | lt => exact ⟨List.pairwise_cons.mpr hpw, fun _ hx => hx⟩
-        | eq => exact ⟨hpw.2, fun _ hx => List.mem_cons_of_mem _ hx⟩
-        | gt =>
-            obtain ⟨ih_pw, ih_mem⟩ := ih hpw.2
-            refine ⟨List.pairwise_cons.mpr ⟨fun y hy => hpw.1 y (ih_mem y hy), ih_pw⟩, ?_⟩
-            intro x hx
-            rcases List.mem_cons.mp hx with rfl | htl
-            · exact List.mem_cons_self ..
-            · exact List.mem_cons_of_mem _ (ih_mem x htl)
-  exact (go m.entries hs).1
-
-theorem specMap_get_insertOnly_eq {V : Type} (m : SpecMap LocalName V)
-    (k : LocalName) (v : V) :
-    (m.insertOnly k v).get k = some v := by
-  unfold SpecMap.insertOnly SpecMap.insert SpecMap.get
-  have hself : (compare k k == .eq) = true :=
-    beq_iff_eq.mpr ((localName_compare_eq_iff k k).mpr rfl)
-  have go : ∀ (xs : List (LocalName × V)),
-      ((SpecMap.insertSorted k v xs).2.find? (fun (ek, _) => compare ek k == .eq)) = some (k,
-        v) := by
-    intro xs
-    induction xs with
-    | nil => simp [SpecMap.insertSorted, hself]
-    | cons hd tl ih =>
-        rcases hd with ⟨ek, ev⟩
-        dsimp only [SpecMap.insertSorted]
-        cases hc : compare k ek with
-        | lt => simp [hself]
-        | eq => simp [hself]
-        | gt =>
-            have hne : (compare ek k == .eq) = false :=
-              Bool.eq_false_iff.mpr fun h => by
-                have heq : ek = k := (localName_compare_eq_iff ek k).mp (beq_iff_eq.mp h)
-                subst heq
-                rw [(localName_compare_eq_iff ek ek).mpr rfl] at hc; cases hc
-            dsimp only; rw [List.find?_cons, hne]; exact ih
+private theorem pointeeInfo_layout_beq {p1 p2 : PointeeInfo} (h : (p1 == p2) = true) :
+    (p1.layout == p2.layout) = true := by
+  rcases p1 with ⟨l1, i1, u1, f1, up1⟩
+  rcases p2 with ⟨l2, i2, u2, f2, up2⟩
   dsimp only
-  rw [go m.entries]
+  cases hl : (l1 == l2)
+  · have hf : (PointeeInfo.mk l1 i1 u1 f1 up1 == PointeeInfo.mk l2 i2 u2 f2 up2) = false := by
+      show instBEqPointeeInfo.beq _ _ = false
+      simp [instBEqPointeeInfo.beq, hl]
+    rw [hf] at h; cases h
+  · rfl
 
-theorem specMap_get_insertOnly_ne {V : Type} (m : SpecMap LocalName V)
-    {k k' : LocalName} (hne : k' ≠ k) (v : V) :
-    (m.insertOnly k v).get k' = m.get k' := by
-  unfold SpecMap.insertOnly SpecMap.insert SpecMap.get
-  have hkf : (compare k k' == .eq) = false :=
-    Bool.eq_false_iff.mpr fun h =>
-      hne ((localName_compare_eq_iff k k').mp (beq_iff_eq.mp h)).symm
-  have go : ∀ (xs : List (LocalName × V)),
-      ((SpecMap.insertSorted k v xs).2.find? (fun (ek, _) => compare ek k' == .eq)) =
-        xs.find? (fun (ek, _) => compare ek k' == .eq) := by
-    intro xs
-    induction xs with
-    | nil => simp [SpecMap.insertSorted, hkf]
-    | cons hd tl ih =>
-        rcases hd with ⟨ek, ev⟩
-        dsimp only [SpecMap.insertSorted]
-        cases hc : compare k ek with
-        | lt => simp [hkf]
-        | eq =>
-            have heq : k = ek := (localName_compare_eq_iff k ek).mp hc
-            subst heq; simp [hkf]
-        | gt =>
-            dsimp only [List.find?]
-            cases compare ek k' == .eq with
-            | true => rfl
-            | false => exact ih
-  dsimp only
-  rw [go m.entries]
+private theorem ptrType_metaKind_none_congr {a b : PtrType} (h : (a == b) = true) :
+    (a.metaKind == .None) = (b.metaKind == .None) := by
+  cases a <;> cases b <;> try cases h
+  · rename_i m1 p1 m2 p2
+    have hp : (p1 == p2) = true := by
+      cases hc : (p1 == p2)
+      · have hf : (PtrType.Ref m1 p1 == PtrType.Ref m2 p2) = false := by
+          show instBEqPtrType.beq _ _ = false
+          simp [instBEqPtrType.beq, hc]
+        rw [hf] at h; cases h
+      · rfl
+    exact layoutStrategy_metaKind_none_congr (pointeeInfo_layout_beq hp)
+  · exact layoutStrategy_metaKind_none_congr (pointeeInfo_layout_beq h)
+  · rename_i mk1 mk2
+    cases mk1 <;> cases mk2 <;> first | rfl | cases h
+  · rfl
+  · rfl
 
-theorem specMap_get_remove_sub {V : Type} {m : SpecMap LocalName V}
-    (hs : LocalKeysSorted m) (k k' : LocalName) (v : V)
-    (h : (m.remove k).2.get k' = some v) : m.get k' = some v := by
-  unfold LocalKeysSorted at hs
-  unfold SpecMap.remove at h
-  unfold SpecMap.get at h ⊢
-  have go : ∀ (xs : List (LocalName × V)),
-      List.Pairwise (fun a b => lnNat a < lnNat b) (xs.map Prod.fst) →
-      ∀ (p : LocalName × V),
-        ((SpecMap.removeSorted k xs).2.find? (fun (ek, _) => compare ek k' == .eq)) = some p →
-        xs.find? (fun (ek, _) => compare ek k' == .eq) = some p := by
-    intro xs
-    induction xs with
-    | nil => intro _ p hp; simp [SpecMap.removeSorted] at hp
-    | cons hd tl ih =>
-        intro hpw p hp
-        rcases hd with ⟨ek, ev⟩
-        rw [List.map_cons, List.pairwise_cons] at hpw
-        dsimp only [SpecMap.removeSorted] at hp
-        cases hc : compare k ek with
-        | lt => rw [hc] at hp; exact hp
-        | eq =>
-            rw [hc] at hp; dsimp only at hp
-            have hp_mem : p ∈ tl := List.mem_of_find?_eq_some hp
-            have hps := List.find?_some hp
-            have hp_k : p.1 = k' := (localName_compare_eq_iff p.1 k').mp (beq_iff_eq.mp hps)
-            have hlt : lnNat ek < lnNat k' := by
-              rw [← hp_k]; exact hpw.1 p.1 (List.mem_map.mpr ⟨p, hp_mem, rfl⟩)
-            have hf : (compare ek k' == .eq) = false :=
-              Bool.eq_false_iff.mpr fun hb => by
-                have heq : ek = k' := (localName_compare_eq_iff ek k').mp (beq_iff_eq.mp hb)
-                subst heq; exact Nat.lt_irrefl _ hlt
-            simp only [List.find?, hf]
-            exact hp
-        | gt =>
-            rw [hc] at hp; dsimp only [List.find?] at hp ⊢
-            cases hf : compare ek k' == .eq with
-            | true => rw [hf] at hp; exact hp
-            | false => rw [hf] at hp; exact ih hpw.2 p hp
-  cases hf : (SpecMap.removeSorted k m.entries).2.find? (fun (ek, _) => compare ek k' == .eq) with
-  | none => rw [hf] at h; cases h
-  | some p =>
-      rw [hf] at h; cases h
-      rw [go m.entries hs p hf]
+private theorem tupleHeadLayout_beq_unit_congr {l1 l2 : TupleHeadLayout}
+    (h : (l1 == l2) = true) :
+    (l1 == ⟨Size.ZERO, Align.ONE, none⟩) = (l2 == ⟨Size.ZERO, Align.ONE, none⟩) := by
+  rcases l1 with ⟨⟨e1⟩, ⟨a1⟩, p1⟩
+  rcases l2 with ⟨⟨e2⟩, ⟨a2⟩, p2⟩
+  change ((e1 == e2) && (a1 == a2) && _) = true at h
+  simp only [Bool.and_eq_true, beq_iff_eq] at h
+  rcases h with ⟨⟨rfl, rfl⟩, hp⟩
+  cases p1 <;> cases p2
+  · rfl
+  · cases hp
+  · cases hp
+  · rfl
 
-private theorem findLocalIdx_go_le (nm : LocalName) :
-    ∀ (m k : Nat) (s : STy) (ys : List (LocalName × STy)),
-      findLocalIdx.go nm m ys = some (k, s) → m ≤ k
-  | _, _, _, [], h => by simp [findLocalIdx.go] at h
-  | m, k, s, (_, _) :: ys', h => by
-      dsimp only [findLocalIdx.go] at h
-      split at h
-      · cases h; exact Nat.le_refl _
-      · exact Nat.le_of_succ_le (findLocalIdx_go_le nm (m + 1) k s ys' h)
-
-theorem findLocalIdx_inj {locs : List (LocalName × STy)} {nm1 nm2 : LocalName}
-    {idx : Nat} {s1 s2 : STy}
-    (h1 : findLocalIdx locs nm1 = some (idx, s1))
-    (h2 : findLocalIdx locs nm2 = some (idx, s2)) :
-    nm1 = nm2 ∧ s1 = s2 := by
-  unfold findLocalIdx at h1 h2
-  have go : ∀ (k : Nat) (xs : List (LocalName × STy)),
-      findLocalIdx.go nm1 k xs = some (idx, s1) →
-      findLocalIdx.go nm2 k xs = some (idx, s2) →
-      nm1 = nm2 ∧ s1 = s2 := by
-    intro k xs
-    induction xs generalizing k with
-    | nil => intro h _; simp [findLocalIdx.go] at h
-    | cons hd tl ih =>
-        intro ha hb
-        rcases hd with ⟨k', s'⟩
-        dsimp only [findLocalIdx.go] at ha hb
-        by_cases h1e : (k' == nm1) = true
-        · simp only [h1e, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at ha
-          rcases ha with ⟨rfl, rfl⟩
-          by_cases h2e : (k' == nm2) = true
-          · simp only [h2e, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hb
-            rcases hb with ⟨_, rfl⟩
-            exact ⟨((localName_beq_iff k' nm1).mp h1e).symm.trans
-              ((localName_beq_iff k' nm2).mp h2e), rfl⟩
-          · simp only [h2e] at hb
-            have := findLocalIdx_go_le nm2 (k + 1) k s2 tl hb
-            omega
-        · simp only [h1e] at ha
-          by_cases h2e : (k' == nm2) = true
-          · simp only [h2e, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hb
-            rcases hb with ⟨rfl, rfl⟩
-            have := findLocalIdx_go_le nm1 (k + 1) k s1 tl ha
-            omega
-          · simp only [h2e] at hb
-            exact ih (k + 1) ha hb
-  exact go 0 locs h1 h2
+private theorem sty_ofTy_eq_of_beq :
+    ∀ (t1 t2 : Ty), (t1 == t2) = true → STy.ofTy t1 = STy.ofTy t2
+  | .Int a, t2, h => by
+      change MiniRust.Ty.beq _ t2 = true at h
+      cases t2 <;> unfold MiniRust.Ty.beq at h <;> try cases h
+      rename_i b
+      rw [(intType_beq_iff a b).mp h]
+  | .Bool, t2, h => by
+      change MiniRust.Ty.beq _ t2 = true at h
+      cases t2 <;> unfold MiniRust.Ty.beq at h <;> first | rfl | cases h
+  | .Ptr a, t2, h => by
+      change MiniRust.Ty.beq _ t2 = true at h
+      cases t2 <;> unfold MiniRust.Ty.beq at h <;> try cases h
+      dsimp only [STy.ofTy]
+      rw [ptrType_metaKind_none_congr h]
+  | .PatternedPrim i1 _, t2, h => by
+      change MiniRust.Ty.beq _ t2 = true at h
+      cases t2 <;> unfold MiniRust.Ty.beq at h <;> try cases h
+      simp only [Bool.and_eq_true] at h
+      dsimp only [STy.ofTy]
+      exact sty_ofTy_eq_of_beq i1 _ h.1
+  | .Tuple f1 l1 u1, t2, h => by
+      change MiniRust.Ty.beq _ t2 = true at h
+      cases t2 <;> unfold MiniRust.Ty.beq at h <;> try cases h
+      rename_i f2 l2 u2
+      simp only [Bool.and_eq_true] at h
+      rcases h with ⟨⟨hf, hl⟩, hu⟩
+      cases f1 <;> cases f2
+      · cases u1 <;> cases u2
+        · dsimp only [STy.ofTy]
+          rw [tupleHeadLayout_beq_unit_congr hl]
+        · unfold MiniRust.Ty.beqOpt at hu; cases hu
+        · unfold MiniRust.Ty.beqOpt at hu; cases hu
+        · rfl
+      · unfold MiniRust.Ty.beqFields at hf; cases hf
+      · unfold MiniRust.Ty.beqFields at hf; cases hf
+      · rfl
+  | .Array _ _, t2, h | .Slice _, t2, h | .Union _ _ _ _, t2, h
+  | .Enum _ _ _ _ _, t2, h | .TraitObject _, t2, h => by
+      change MiniRust.Ty.beq _ t2 = true at h
+      cases t2 <;> unfold MiniRust.Ty.beq at h <;> first | rfl | cases h
 
 /-! ## 2. Clean `RegEnvRel` Preservation Under Local Updates -/
 
-theorem regEnvRel_insert_none {pf : ParsedFn}
+private theorem regEnvRel_empty (pf : ParsedFn) (qEnv : SEnv QVal pf.localSTys) :
+    RegEnvRel pf SpecMap.empty qEnv := by
+  intro _ _ _ _ _ hv; cases hv
+
+private theorem regEnvRel_insert_none {pf : ParsedFn}
     {locals : SpecMap LocalName (Option (Value BasicProv))}
     {qEnv : SEnv QVal pf.localSTys}
     (h : RegEnvRel pf locals qEnv) (nm : LocalName) :
@@ -348,7 +200,34 @@ theorem regEnvRel_insert_none {pf : ParsedFn}
   · rw [specMap_get_insertOnly_ne _ heq] at hv
     exact h nm' idx s hidx v hv
 
-theorem regEnvRel_remove {pf : ParsedFn}
+private theorem regEnvRel_insert_initLocalVal {pf : ParsedFn}
+    {locals : SpecMap LocalName (Option (Value BasicProv))}
+    {qEnv : SEnv QVal pf.localSTys}
+    (h : RegEnvRel pf locals qEnv)
+    {nm : LocalName} {ty : Ty} {idx : Nat} {s : STy}
+    (hidx : findLocalIdx pf.localEntries nm = some (idx, s))
+    (hsty : STy.ofTy ty = some s) :
+    RegEnvRel pf (locals.insertOnly nm (initLocalVal ty)) qEnv := by
+  unfold initLocalVal
+  by_cases hu : (ty == MiniRust.unitTy) = true
+  · simp only [hu, ↓reduceIte]
+    have hs : s = .unit := Option.some.inj (hsty.symm.trans (sty_ofTy_of_beq_unitTy hu))
+    subst hs
+    intro nm' idx' s' hidx' v' hv'
+    by_cases heq : nm' = nm
+    · subst heq
+      rw [hidx] at hidx'; cases hidx'
+      rw [specMap_get_insertOnly_eq] at hv'; cases hv'
+      obtain ⟨sv, hget⟩ := findLocalIdx_senv_get qEnv hidx
+      cases sv with
+      | unit => exact ⟨.unit, hget, trivial⟩
+    · rw [specMap_get_insertOnly_ne _ heq] at hv'
+      exact h nm' idx' s' hidx' v' hv'
+  · have huf : (ty == MiniRust.unitTy) = false := Bool.eq_false_iff.mpr hu
+    simp only [huf, Bool.false_eq_true, ↓reduceIte]
+    exact regEnvRel_insert_none h nm
+
+private theorem regEnvRel_remove {pf : ParsedFn}
     {locals : SpecMap LocalName (Option (Value BasicProv))}
     {qEnv : SEnv QVal pf.localSTys}
     (hs : LocalKeysSorted locals)
@@ -357,7 +236,7 @@ theorem regEnvRel_remove {pf : ParsedFn}
   intro nm' idx s hidx v hv
   exact h nm' idx s hidx v (specMap_get_remove_sub hs nm nm' (some v) hv)
 
-theorem regEnvRel_assign_local {pf : ParsedFn}
+private theorem regEnvRel_assign_local {pf : ParsedFn}
     {locals : SpecMap LocalName (Option (Value BasicProv))}
     {qEnv : SEnv QVal pf.localSTys}
     (h : RegEnvRel pf locals qEnv)
@@ -379,156 +258,9 @@ theorem regEnvRel_assign_local {pf : ParsedFn}
       exact heq (findLocalIdx_inj hidx' hidx).1
     exact ⟨sv', (senv_get_set_ne qEnv sv hne_idx).trans hget', hval'⟩
 
-/-! ## 3. Core Expression Refinement (`compileValue_wp`) -/
+/-! ## 3. Core Expression Refinement (`inferCoreExprTy_eval` & `compileExprAux_val_wp`) -/
 
-/-- Decidable syntactic predicate for scalar expressions with unsigned div/rem and depth `<
-  fuel`. -/
-@[expose] def CoreExprWf : Nat → ValueExpr → Bool
-  | 0, _ => false
-  | _ + 1, .Constant (.Int _) (.Int it) => (STy.ofTy (.Int it)).isSome
-  | _ + 1, .Constant (.Bool _) .Bool => true
-  | _ + 1, .Constant (.PointerWithoutProvenance _) (.Ptr pt) => pt.metaKind == .None
-  | _ + 1, .Tuple [] ty => STy.ofTy ty == some .unit
-  | _ + 1, .Load (.Local _) => true
-  | fuel + 1, .UnOp (.Int .Neg) arg => CoreExprWf fuel arg
-  | fuel + 1, .BinOp (.Int op) lhs rhs =>
-      (match op with
-       | .Add | .AddUnchecked | .Sub | .SubUnchecked | .Mul | .MulUnchecked
-       | .Div | .DivExact | .Rem => true
-       | _ => false) && CoreExprWf fuel lhs && CoreExprWf fuel rhs
-  | fuel + 1, .BinOp (.Rel _) lhs rhs => CoreExprWf fuel lhs && CoreExprWf fuel rhs
-  | _, _ => false
-
-/-- `CoreExprUnsignedDiv` ensures any `Div`/`DivExact`/`Rem` operates on unsigned ints. -/
-@[expose] def CoreExprUnsignedDiv (pf : ParsedFn) (locals : SpecMap LocalName (Option (Value
-  BasicProv)))
-    (mem : BasicMem X86_64) : ValueExpr → Prop
-  | .UnOp (.Int .Neg) arg => CoreExprUnsignedDiv pf locals mem arg
-  | .BinOp (.Int op) lhs rhs =>
-      CoreExprUnsignedDiv pf locals mem lhs ∧ CoreExprUnsignedDiv pf locals mem rhs ∧
-      (∀ l it, regEvalVal pf.fn locals mem lhs = some ⟨.Int l, .Int it⟩ → CoreBinOpOk op it)
-  | .BinOp (.Rel _) lhs rhs =>
-      CoreExprUnsignedDiv pf locals mem lhs ∧ CoreExprUnsignedDiv pf locals mem rhs
-  | _ => True
-
-private theorem intType_beq_iff (a b : IntType) : (a == b) = true ↔ a = b := by
-  rcases a with ⟨s1, ⟨n1⟩⟩; rcases b with ⟨s2, ⟨n2⟩⟩
-  cases s1 <;> cases s2
-  · change (true && (n1 == n2)) = true ↔ _
-    simp only [Bool.true_and, beq_iff_eq]
-    exact ⟨fun h => by subst h; rfl, fun h => by cases h; rfl⟩
-  · change (false && (n1 == n2)) = true ↔ _
-    simp
-  · change (false && (n1 == n2)) = true ↔ _
-    simp
-  · change (true && (n1 == n2)) = true ↔ _
-    simp only [Bool.true_and, beq_iff_eq]
-    exact ⟨fun h => by subst h; rfl, fun h => by cases h; rfl⟩
-
-theorem regEvalVal_hasSTy {pf : ParsedFn} {locals : SpecMap LocalName (Option (Value BasicProv))}
-    {mm : BasicMem X86_64}
-    (hlocs : ∀ nm ty, pf.fn.locals.get nm = some ty →
-      ∃ idx s, findLocalIdx pf.localEntries nm = some (idx, s) ∧ STy.ofTy ty = some s) :
-    ∀ (fuel : Nat) (ve : ValueExpr) {mv : Value BasicProv} {ty : Ty},
-      CoreExprWf fuel ve = true →
-      regEvalVal pf.fn locals mm ve = some ⟨mv, ty⟩ →
-      ∃ s, STy.ofTy ty = some s
-  | 0, _, _, _, hwf, _ => by cases hwf
-  | _ + 1, .Constant c ty, _, _, hwf, heval => by
-      cases c <;> cases ty <;> try cases heval
-      · dsimp only [regEvalVal] at heval; split at heval <;> try cases heval
-        dsimp only [CoreExprWf] at hwf
-        cases hs : STy.ofTy _ with
-        | none => rw [hs] at hwf; cases hwf
-        | some s => exact ⟨s, rfl⟩
-      · exact ⟨.bool, rfl⟩
-      · dsimp only [CoreExprWf] at hwf
-        dsimp only [regEvalVal] at heval; split at heval <;> try cases heval
-        exact ⟨.ptr, by dsimp only [STy.ofTy]; rw [hwf]; rfl⟩
-  | _ + 1, .Tuple elems ty, _, _, hwf, heval => by
-      cases elems with
-      | cons _ _ => cases heval
-      | nil =>
-          dsimp only [regEvalVal] at heval
-          cases hs : STy.ofTy ty with
-          | none => rw [hs] at heval; cases heval
-          | some s =>
-              cases s with
-              | unit => rw [hs] at heval; cases heval; exact ⟨.unit, hs⟩
-              | _ => rw [hs] at heval; cases heval
-  | _ + 1, .Load pe, _, _, hwf, heval => by
-      cases pe with
-      | Local nm =>
-          dsimp only [regEvalVal] at heval
-          cases hloc : locals.get nm with
-          | none => rw [hloc] at heval; cases heval
-          | some optV =>
-              rw [hloc] at heval
-              cases optV with
-              | none => cases heval
-              | some _ =>
-                  cases hty : pf.fn.locals.get nm with
-                  | none => rw [hty] at heval; cases heval
-                  | some ty0 =>
-                      rw [hty] at heval; cases heval
-                      obtain ⟨_, s, _, hs⟩ := hlocs nm _ hty
-                      exact ⟨s, hs⟩
-      | _ => cases hwf
-  | fuel + 1, .UnOp op arg, _, _, hwf, heval => by
-      cases op with
-      | Cast _ => cases hwf
-      | Int iop =>
-          cases iop with
-          | BitNot => cases hwf
-          | Neg =>
-              dsimp only [regEvalVal] at heval
-              cases harg : regEvalVal pf.fn locals mm arg with
-              | none => rw [harg] at heval; cases heval
-              | some tv =>
-                  rw [harg] at heval
-                  rcases tv with ⟨av, aty⟩
-                  cases av <;> cases aty <;> try cases heval
-                  exact regEvalVal_hasSTy hlocs fuel arg hwf harg
-  | fuel + 1, .BinOp op lhs rhs, _, _, hwf, heval => by
-      cases op with
-      | IntWithOverflow _ | PtrOffset _ => cases hwf
-      | Int iop =>
-          dsimp only [CoreExprWf] at hwf; simp only [Bool.and_eq_true] at hwf
-          dsimp only [regEvalVal] at heval
-          cases hl : regEvalVal pf.fn locals mm lhs with
-          | none => rw [hl] at heval; cases heval
-          | some ltv =>
-              rw [hl] at heval
-              cases hr : regEvalVal pf.fn locals mm rhs with
-              | none => rw [hr] at heval; cases heval
-              | some rtv =>
-                  rw [hr] at heval
-                  rcases ltv with ⟨lv, lty⟩; rcases rtv with ⟨rv, rty⟩
-                  cases lv <;> cases lty <;> cases rv <;> cases rty <;>
-                    simp only [Bind.bind, Option.bind] at heval <;> try cases heval
-                  split at heval <;> try cases heval
-                  cases hres : evalIntBinOp iop _ _ _ <;> rw [hres] at heval <;> cases heval
-                  exact regEvalVal_hasSTy hlocs fuel lhs hwf.1.2 hl
-      | Rel rop =>
-          dsimp only [regEvalVal] at heval
-          cases hl : regEvalVal pf.fn locals mm lhs with
-          | none => rw [hl] at heval; cases heval
-          | some ltv =>
-              rw [hl] at heval
-              cases hr : regEvalVal pf.fn locals mm rhs with
-              | none => rw [hr] at heval; cases heval
-              | some rtv =>
-                  rw [hr] at heval
-                  rcases ltv with ⟨lv, lty⟩; rcases rtv with ⟨rv, rty⟩
-                  cases lv <;> cases lty <;> cases rv <;> cases rty <;>
-                    simp only [Bind.bind, Option.bind] at heval <;> try cases heval
-                  · split at heval <;> cases heval; exact ⟨.bool, rfl⟩
-                  · exact ⟨.bool, rfl⟩
-  | _ + 1, .Variant _ _ _, _, _, hwf, _ => by cases hwf
-  | _ + 1, .GetDiscriminant _, _, _, hwf, _ => by cases hwf
-  | _ + 1, .AddrOf _ _, _, _, hwf, _ => by cases hwf
-
-theorem sty_ofTy_int_inv {it : IntType} {s : STy} (h : STy.ofTy (.Int it) = some s) :
+private theorem sty_ofTy_int_inv {it : IntType} {s : STy} (h : STy.ofTy (.Int it) = some s) :
     ∃ hsz, s = .int it hsz := by
   unfold STy.ofTy at h
   split at h
@@ -541,26 +273,331 @@ theorem sty_ofTy_int_inv {it : IntType} {s : STy} (h : STy.ofTy (.Int it) = some
         · cases h; exact ⟨_, rfl⟩
         · cases h
 
+private theorem transmute_bool_int1_ok (dst : IntType) (h1 : dst.size.raw = 1) (b : Bool) :
+    dst.canRepresent (if b then 1 else 0) = true ∧
+    BitVec.ofNat (dst.size.raw * 8) b.toNat = intToBitVec dst (if b then 1 else 0) := by
+  rcases dst with ⟨sg, ⟨sz⟩⟩
+  dsimp only at h1; subst h1
+  cases sg <;> cases b <;> decide
+
+private theorem relOpToCmpOp?_isSome {rop : RelOp} (h : (rop == .Cmp) = false)
+    (s : Signedness) : ∃ cop, relOpToCmpOp? rop s = some cop := by
+  cases rop <;> cases s <;> first | exact ⟨_, rfl⟩ | cases h
+
+private theorem regEvalVal_binOp_int_inv {fn : Function}
+    {locals : SpecMap LocalName (Option (Value BasicProv))}
+    {iop : IntBinOp} {lhs rhs : ValueExpr} {mv : Value BasicProv} {ty : Ty}
+    (heval : regEvalVal fn locals (.BinOp (.Int iop) lhs rhs) = some ⟨mv, ty⟩) :
+    ∃ it li ri res,
+      regEvalVal fn locals lhs = some ⟨.Int li, .Int it⟩ ∧
+      regEvalVal fn locals rhs = some ⟨.Int ri, .Int it⟩ ∧
+      evalPureIntBinOp iop it li ri = some res ∧
+      mv = .Int res ∧ ty = .Int it := by
+  dsimp only [regEvalVal] at heval
+  cases hl : regEvalVal fn locals lhs with
+  | none => rw [hl] at heval; cases heval
+  | some ltv =>
+      rw [hl] at heval
+      cases hr : regEvalVal fn locals rhs with
+      | none => rw [hr] at heval; cases heval
+      | some rtv =>
+          rw [hr] at heval
+          rcases ltv with ⟨lv, lty⟩; rcases rtv with ⟨rv, rty⟩
+          cases lv with
+          | Int li =>
+              cases lty with
+              | Int it1 =>
+                  cases rv with
+                  | Int ri =>
+                      cases rty with
+                      | Int it2 =>
+                          simp only [Bind.bind, Option.bind] at heval
+                          by_cases heq : (it2 == it1) = true
+                          · have hit : it2 = it1 := (intType_beq_iff it2 it1).mp heq
+                            subst hit
+                            simp only [heq, ↓reduceIte] at heval
+                            cases hres : evalPureIntBinOp iop it2 li ri with
+                            | none => rw [hres] at heval; cases heval
+                            | some res =>
+                                rw [hres] at heval; cases heval
+                                exact ⟨it2, li, ri, res, rfl, rfl, hres, rfl, rfl⟩
+                          · simp only [heq, Bool.false_eq_true, ↓reduceIte] at heval
+                            cases heval
+                      | _ => cases heval
+                  | _ => cases heval
+              | _ => cases heval
+          | _ => cases heval
+
+private theorem regEvalVal_binOp_rel_inv {fn : Function}
+    {locals : SpecMap LocalName (Option (Value BasicProv))}
+    {rop : RelOp} {lhs rhs : ValueExpr} {mv : Value BasicProv} {ty : Ty}
+    (heval : regEvalVal fn locals (.BinOp (.Rel rop) lhs rhs) = some ⟨mv, ty⟩) :
+    ty = .Bool ∧
+    ((∃ it li ri b,
+        regEvalVal fn locals lhs = some ⟨.Int li, .Int it⟩ ∧
+        regEvalVal fn locals rhs = some ⟨.Int ri, .Int it⟩ ∧
+        evalPureRelOp rop li ri = some b ∧ mv = .Bool b) ∨
+     (∃ lp rp b,
+        regEvalVal fn locals lhs = some ⟨.Ptr lp, .Ptr (.Raw .None)⟩ ∧
+        regEvalVal fn locals rhs = some ⟨.Ptr rp, .Ptr (.Raw .None)⟩ ∧
+        evalPureRelOp rop lp.thin_pointer.addr rp.thin_pointer.addr = some b ∧
+        mv = .Bool b)) := by
+  dsimp only [regEvalVal] at heval
+  cases hl : regEvalVal fn locals lhs with
+  | none => rw [hl] at heval; cases heval
+  | some ltv =>
+      rw [hl] at heval
+      cases hr : regEvalVal fn locals rhs with
+      | none => rw [hr] at heval; cases heval
+      | some rtv =>
+          rw [hr] at heval
+          rcases ltv with ⟨lv, lty⟩; rcases rtv with ⟨rv, rty⟩
+          cases lv with
+          | Int li =>
+              cases lty with
+              | Int it1 =>
+                  cases rv with
+                  | Int ri =>
+                      cases rty with
+                      | Int it2 =>
+                          simp only [Bind.bind, Option.bind] at heval
+                          by_cases heq : (it2 == it1) = true
+                          · have hit : it2 = it1 := (intType_beq_iff it2 it1).mp heq
+                            subst hit
+                            simp only [heq, ↓reduceIte] at heval
+                            cases hb : evalPureRelOp rop li ri with
+                            | none => rw [hb] at heval; cases heval
+                            | some b =>
+                                rw [hb] at heval; cases heval
+                                exact ⟨rfl, Or.inl ⟨it2, li, ri, b, rfl, rfl, hb, rfl⟩⟩
+                          · simp only [heq, Bool.false_eq_true, ↓reduceIte] at heval
+                            cases heval
+                      | _ => cases heval
+                  | _ => cases heval
+              | _ => cases heval
+          | Ptr lp =>
+              cases lty with
+              | Ptr pt1 =>
+                  cases rv with
+                  | Ptr rp =>
+                      cases rty with
+                      | Ptr pt2 =>
+                          simp only [Bind.bind, Option.bind] at heval
+                          split at heval <;> try cases heval
+                          rename_i hptrOk
+                          simp only [Bool.and_eq_true] at hptrOk
+                          have hpt1 := ptrType_beq_raw_none hptrOk.1.1.1
+                          have hpt2 := ptrType_beq_raw_none hptrOk.1.1.2
+                          subst hpt1 hpt2
+                          cases hb :
+                              evalPureRelOp rop lp.thin_pointer.addr rp.thin_pointer.addr with
+                          | none => rw [hb] at heval; cases heval
+                          | some b =>
+                              rw [hb] at heval; cases heval
+                              exact ⟨rfl, Or.inr ⟨lp, rp, b, rfl, rfl, hb, rfl⟩⟩
+                      | _ => cases heval
+                  | _ => cases heval
+              | _ => cases heval
+          | _ => cases heval
+
+theorem inferCoreExprTy_eval {pf : ParsedFn}
+    {locals : SpecMap LocalName (Option (Value BasicProv))}
+    (hlocs : ∀ nm ty, pf.fn.locals.get nm = some ty →
+      ∃ idx s, findLocalIdx pf.localEntries nm = some (idx, s) ∧ STy.ofTy ty = some s) :
+    ∀ (fuel : Nat) (ve : ValueExpr) {exprTy : Ty} {mv : Value BasicProv} {ty : Ty},
+      inferCoreExprTy pf.fn fuel ve = some exprTy →
+      regEvalVal pf.fn locals ve = some ⟨mv, ty⟩ →
+      ty = exprTy ∧ ∃ s, STy.ofTy exprTy = some s
+  | 0, _, _, _, _, hinf, _ => by cases hinf
+  | _ + 1, .Constant c cty, _, _, _, hinf, heval => by
+      cases c <;> cases cty <;> try cases hinf
+      · dsimp only [inferCoreExprTy] at hinf
+        split at hinf <;> try cases hinf
+        rename_i hcond
+        simp only [Bool.and_eq_true, Option.isSome_iff_exists] at hcond
+        dsimp only [regEvalVal] at heval
+        split at heval <;> cases heval
+        exact ⟨rfl, hcond.1⟩
+      · dsimp only [regEvalVal] at heval; cases heval
+        exact ⟨rfl, .bool, rfl⟩
+      · dsimp only [inferCoreExprTy] at hinf
+        split at hinf <;> try cases hinf
+        rename_i hcond
+        simp only [Bool.and_eq_true] at hcond
+        have hpt := ptrType_beq_raw_none hcond.1
+        subst hpt
+        dsimp only [regEvalVal] at heval
+        split at heval <;> cases heval
+        exact ⟨rfl, .ptr, rfl⟩
+  | _ + 1, .Tuple elems tty, _, _, _, hinf, heval => by
+      cases elems with
+      | cons _ _ => cases hinf
+      | nil =>
+          dsimp only [inferCoreExprTy] at hinf
+          split at hinf <;> try cases hinf
+          rename_i hu
+          dsimp only [regEvalVal] at heval
+          simp only [hu, ↓reduceIte, Option.some.injEq] at heval
+          cases heval
+          exact ⟨rfl, .unit, sty_ofTy_of_beq_unitTy hu⟩
+  | _ + 1, .Load pe, _, _, _, hinf, heval => by
+      cases pe with
+      | Local nm =>
+          dsimp only [inferCoreExprTy] at hinf
+          dsimp only [regEvalVal] at heval
+          rw [hinf] at heval
+          cases hloc : locals.get nm <;> rw [hloc] at heval
+          · cases heval
+          · rename_i optV
+            cases optV <;> cases heval
+            obtain ⟨_, s, _, hs⟩ := hlocs nm _ hinf
+            exact ⟨rfl, s, hs⟩
+      | _ => cases hinf
+  | fuel + 1, .UnOp op arg, _, _, _, hinf, heval => by
+      cases op with
+      | Int iop =>
+          cases iop with
+          | Neg =>
+              dsimp only [inferCoreExprTy] at hinf
+              cases hinfA : inferCoreExprTy pf.fn fuel arg with
+              | none => rw [hinfA] at hinf; cases hinf
+              | some aty =>
+                  rw [hinfA] at hinf
+                  cases aty <;> try cases hinf
+                  dsimp only [regEvalVal] at heval
+                  cases hevA : regEvalVal pf.fn locals arg with
+                  | none => rw [hevA] at heval; cases heval
+                  | some tv =>
+                      rw [hevA] at heval
+                      rcases tv with ⟨av, aty'⟩
+                      cases av <;> cases aty' <;> try cases heval
+                      obtain ⟨heq, s, hs⟩ := inferCoreExprTy_eval hlocs fuel arg hinfA hevA
+                      cases heq
+                      exact ⟨rfl, s, hs⟩
+          | _ => cases hinf
+      | Cast cop =>
+          cases cop with
+          | IntToInt _ => cases hinf
+          | Transmute dstTy =>
+              cases dstTy with
+              | Int dst =>
+                  dsimp only [inferCoreExprTy] at hinf
+                  cases hinfA : inferCoreExprTy pf.fn fuel arg with
+                  | none => rw [hinfA] at hinf; cases hinf
+                  | some aty =>
+                      rw [hinfA] at hinf
+                      cases aty <;> try cases hinf
+                      simp only [Bind.bind, Option.bind] at hinf
+                      split at hinf <;> try cases hinf
+                      rename_i hsz1
+                      have h1 : dst.size.raw = 1 := beq_iff_eq.mp hsz1
+                      dsimp only [regEvalVal] at heval
+                      cases hevA : regEvalVal pf.fn locals arg with
+                      | none => rw [hevA] at heval; cases heval
+                      | some tv =>
+                          rw [hevA] at heval
+                          rcases tv with ⟨av, aty'⟩
+                          cases av with
+                          | Bool _ =>
+                              cases aty' with
+                              | Bool =>
+                                  simp only [Bind.bind, Option.bind, hsz1, ↓reduceIte,
+                                    Option.some.injEq] at heval
+                                  cases heval
+                                  exact ⟨rfl, .int dst (Or.inl h1), by
+                                    unfold STy.ofTy; simp only [h1, ↓reduceDIte]⟩
+                              | _ => cases heval
+                          | _ => cases heval
+              | _ => cases hinf
+      | _ => cases hinf
+  | fuel + 1, .BinOp op lhs rhs, exprTy, _, _, hinf, heval => by
+      cases op with
+      | Int _ =>
+          dsimp only [inferCoreExprTy] at hinf
+          cases hinfL : inferCoreExprTy pf.fn fuel lhs with
+          | none => rw [hinfL] at hinf; cases hinf
+          | some lty0 =>
+              rw [hinfL] at hinf
+              cases lty0 with
+              | Int _ =>
+                  cases hinfR : inferCoreExprTy pf.fn fuel rhs with
+                  | none => rw [hinfR] at hinf; cases hinf
+                  | some rty0 =>
+                      rw [hinfR] at hinf
+                      cases rty0 with
+                      | Int _ =>
+                          simp only [Bind.bind, Option.bind] at hinf
+                          split at hinf <;> try cases hinf
+                          obtain ⟨_, _, _, _, hl, _, _, _, rfl⟩ := regEvalVal_binOp_int_inv heval
+                          obtain ⟨heqL, s, hs⟩ := inferCoreExprTy_eval hlocs fuel lhs hinfL hl
+                          cases heqL
+                          exact ⟨rfl, s, hs⟩
+                      | _ => cases hinf
+              | _ => cases hinf
+      | Rel rop =>
+          dsimp only [inferCoreExprTy] at hinf
+          by_cases hcmp : (rop == .Cmp) = true
+          · simp only [hcmp, ↓reduceIte] at hinf; cases hinf
+          · have hnotCmp : (rop == .Cmp) = false := Bool.eq_false_iff.mpr hcmp
+            simp only [hnotCmp, Bool.false_eq_true, ↓reduceIte] at hinf
+            cases hinfL : inferCoreExprTy pf.fn fuel lhs with
+            | none => rw [hinfL] at hinf; cases hinf
+            | some lty0 =>
+                rw [hinfL] at hinf
+                cases hinfR : inferCoreExprTy pf.fn fuel rhs with
+                | none => rw [hinfR] at hinf; cases hinf
+                | some rty0 =>
+                    rw [hinfR] at hinf
+                    dsimp only [Bind.bind, Option.bind] at hinf
+                    have hret : exprTy = .Bool := by
+                      cases lty0 with
+                      | Int it1 =>
+                          cases rty0 with
+                          | Int it2 =>
+                              cases hc : (it2 == it1) <;>
+                                simp only [hc, Bool.false_eq_true, ↓reduceIte,
+                                  Option.some.injEq] at hinf
+                              · cases hinf
+                              · exact hinf.symm
+                          | _ => cases hinf
+                      | Ptr pt1 =>
+                          cases rty0 with
+                          | Ptr pt2 =>
+                              cases hc : (pt1 == .Raw .None && pt2 == .Raw .None) <;>
+                                simp only [hc, Bool.false_eq_true, ↓reduceIte,
+                                  Option.some.injEq] at hinf
+                              · cases hinf
+                              · exact hinf.symm
+                          | _ => cases hinf
+                      | _ => cases hinf
+                    subst hret
+                    obtain ⟨rfl, _⟩ := regEvalVal_binOp_rel_inv heval
+                    exact ⟨rfl, .bool, rfl⟩
+      | _ => cases hinf
+  | _ + 1, .Union _ _ _, _, _, _, hinf, _ => by cases hinf
+  | _ + 1, .Variant _ _ _, _, _, _, hinf, _ => by cases hinf
+  | _ + 1, .GetDiscriminant _, _, _, _, hinf, _ => by cases hinf
+  | _ + 1, .AddrOf _ _, _, _, _, hinf, _ => by cases hinf
+
 theorem compileExprAux_val_wp {Γ : Env} {rs : List QTy} {Q : Post rs} {X : XPost}
     {pf : ParsedFn} {locals : SpecMap LocalName (Option (Value BasicProv))}
-    {qEnv : SEnv QVal pf.localSTys} {mm : BasicMem X86_64} {km : Mem 64}
+    {qEnv : SEnv QVal pf.localSTys} {km : Mem 64}
     (hlocs : ∀ nm ty, pf.fn.locals.get nm = some ty →
       ∃ idx s, findLocalIdx pf.localEntries nm = some (idx, s) ∧ STy.ofTy ty = some s)
     (henv : RegEnvRel pf locals qEnv) :
-    ∀ (fuel : Nat) (ve : ValueExpr) {mv : Value BasicProv} {ty : Ty} {s : STy},
-      CoreExprWf fuel ve = true →
-      CoreExprUnsignedDiv pf locals mm ve →
-      regEvalVal pf.fn locals mm ve = some ⟨mv, ty⟩ →
+    ∀ (fuel : Nat) (ve : ValueExpr) {exprTy : Ty} {mv : Value BasicProv} {ty : Ty} {s : STy},
+      inferCoreExprTy pf.fn fuel ve = some exprTy →
+      regEvalVal pf.fn locals ve = some ⟨mv, ty⟩ →
       STy.ofTy ty = some s →
       ∀ {k : Sum (Arg QVal i64 × Ty) ((s' : STy) × SVal QVal s') → Expr QVal Cont rs},
         (∀ sv : SVal QVal s, ValRel s mv sv.eval →
           LeanQbe.T.wp Γ Q X (k (.inr ⟨s, sv⟩)) km) →
         LeanQbe.T.wp Γ Q X (compileExprAux pf qEnv fuel (.inr ve) k) km
-  | 0, _, _, _, _, hwf, _, _, _, _, _ => by cases hwf
-  | fuel + 1, .Constant c ty, mv, ty', s, hwf, _, heval, hsty, k, hk => by
+  | 0, _, _, _, _, _, hinf, _, _, _, _ => by cases hinf
+  | _ + 1, .Constant c cty, _, mv, _, s, _, heval, hsty, k, hk => by
       cases c with
       | Int i =>
-          cases ty with
+          cases cty with
           | Int it =>
               dsimp only [regEvalVal] at heval
               split at heval
@@ -572,316 +609,264 @@ theorem compileExprAux_val_wp {Γ : Env} {rs : List QTy} {Q : Post rs} {X : XPos
               · cases heval
           | _ => cases heval
       | Bool b =>
-          cases ty with
+          cases cty with
           | Bool =>
               dsimp only [regEvalVal] at heval; cases heval
               dsimp only [STy.ofTy] at hsty; cases hsty
               exact hk (.bool (.imm b)) rfl
           | _ => cases heval
       | PointerWithoutProvenance addr =>
-          cases ty with
+          cases cty with
           | Ptr pt =>
               dsimp only [regEvalVal] at heval
               split at heval
-              · rename_i hinb; cases heval
-                dsimp only [STy.ofTy] at hsty
-                split at hsty
-                · cases hsty
-                  dsimp only [compileExprAux]
-                  have hsty' : STy.ofTy (.Ptr pt) = some .ptr := by
-                    dsimp only [STy.ofTy]; split <;> trivial
-                  rw [hsty']
-                  exact hk (.ptr (.imm (BitVec.ofNat 64 addr.toNat))) ⟨rfl, hinb, rfl⟩
-                · cases hsty
+              · rename_i hcond; cases heval
+                simp only [Bool.and_eq_true] at hcond
+                have hpt := ptrType_beq_raw_none hcond.1
+                subst hpt
+                dsimp only [STy.ofTy] at hsty; cases hsty
+                exact hk (.ptr (.imm (BitVec.ofNat 64 addr.toNat))) ⟨rfl, hcond.2, rfl⟩
               · cases heval
           | _ => cases heval
-      | FnPointer _ => cases heval
-  | fuel + 1, .Tuple elems ty, mv, ty', s, hwf, _, heval, hsty, k, hk => by
+      | GlobalPointer _ | FnPointer _ | VTablePointer _ => cases heval
+  | _ + 1, .Tuple elems _, _, _, _, _, _, heval, hsty, k, hk => by
       cases elems with
       | cons _ _ => cases heval
       | nil =>
           dsimp only [regEvalVal] at heval
-          cases hs0 : STy.ofTy ty with
-          | none => rw [hs0] at heval; cases heval
-          | some s0 =>
-              rw [hs0] at heval
-              cases s0 with
-              | unit =>
-                  cases heval
-                  rw [hs0] at hsty; cases hsty
-                  dsimp only [compileExprAux]
-                  rw [hs0]
-                  exact hk .unit trivial
-              | _ => cases heval
-  | fuel + 1, .Load pe, mv, ty, s, hwf, _, heval, hsty, k, hk => by
+          split at heval
+          · rename_i hu; cases heval
+            have hs0 := sty_ofTy_of_beq_unitTy hu
+            rw [hs0] at hsty; cases hsty
+            dsimp only [compileExprAux]
+            rw [hs0]
+            exact hk .unit trivial
+          · cases heval
+  | _ + 1, .Load pe, _, mv, ty, s, hinf, heval, hsty, k, hk => by
       cases pe with
       | Local nm =>
           dsimp only [regEvalVal] at heval
-          cases hloc : locals.get nm with
-          | none => rw [hloc] at heval; cases heval
-          | some optV =>
-              rw [hloc] at heval
-              cases optV with
-              | none => cases heval
-              | some v0 =>
-                  cases hty : pf.fn.locals.get nm with
-                  | none => rw [hty] at heval; cases heval
-                  | some ty0 =>
-                      rw [hty] at heval; cases heval
+          cases hty : pf.fn.locals.get nm with
+          | none => rw [hty] at heval; cases heval
+          | some ty0 =>
+              rw [hty] at heval
+              cases hloc : locals.get nm with
+              | none => rw [hloc] at heval; cases heval
+              | some optV =>
+                  rw [hloc] at heval
+                  cases optV with
+                  | none => cases heval
+                  | some v0 =>
+                      cases heval
                       obtain ⟨idx, s0, hidx, hs0⟩ := hlocs nm ty hty
                       rw [hs0] at hsty; cases hsty
                       obtain ⟨sv, hget, hval⟩ := henv nm idx s hidx mv hloc
                       dsimp only [compileExprAux]
                       rw [hidx]; dsimp only; rw [hget]
                       exact hk sv hval
-      | _ => cases hwf
-  | fuel + 1, .UnOp op arg, mv, ty, s, hwf, hud, heval, hsty, k, hk => by
+      | _ => cases hinf
+  | fuel + 1, .UnOp op arg, _, mv, ty, s, hinf, heval, hsty, k, hk => by
       cases op with
-      | Cast _ => cases hwf
       | Int iop =>
           cases iop with
-          | BitNot => cases hwf
           | Neg =>
-              dsimp only [regEvalVal] at heval
-              cases harg : regEvalVal pf.fn locals mm arg with
-              | none => rw [harg] at heval; cases heval
-              | some tv =>
-                  rw [harg] at heval
-                  rcases tv with ⟨av, aty⟩
-                  cases av with
-                  | Int v =>
-                      cases aty with
-                      | Int it =>
-                          cases heval
+              dsimp only [inferCoreExprTy] at hinf
+              cases hinfA : inferCoreExprTy pf.fn fuel arg with
+              | none => rw [hinfA] at hinf; cases hinf
+              | some aty0 =>
+                  rw [hinfA] at hinf
+                  cases aty0 <;> try cases hinf
+                  dsimp only [regEvalVal] at heval
+                  cases harg : regEvalVal pf.fn locals arg with
+                  | none => rw [harg] at heval; cases heval
+                  | some tv =>
+                      rw [harg] at heval
+                      rcases tv with ⟨av, aty⟩
+                      cases av with
+                      | Int v =>
+                          cases aty with
+                          | Int it =>
+                              cases heval
+                              obtain ⟨hsz, rfl⟩ := sty_ofTy_int_inv hsty
+                              dsimp only [compileExprAux]
+                              refine compileExprAux_val_wp hlocs henv fuel arg hinfA harg hsty ?_
+                              intro sv hsv
+                              cases sv with
+                              | int _ a =>
+                                  rcases hsv with ⟨_, ha⟩
+                                  dsimp only [compileUnOpVal, emitIntUnOp]
+                                  apply letOp1_wp
+                                  dsimp only [OpCode.wp, LeanQbe.T.lift1, LeanQbe.T.Ty.hasFloat]
+                                  refine hk (.int hsz (.var (-a.val)))
+                                    ⟨canRepresent_bringInBounds it (-v) hsz, ?_⟩
+                                  change -a.val = intToBitVec it (it.bringInBounds (-v))
+                                  rw [ha, intToBitVec_bringInBounds it (-v) hsz, intToBitVec_neg]
+                          | _ => cases heval
+                      | _ => cases heval
+          | _ => cases hinf
+      | Cast cop =>
+          cases cop with
+          | IntToInt _ => cases hinf
+          | Transmute dstTy =>
+              cases dstTy with
+              | Int dst =>
+                  dsimp only [inferCoreExprTy] at hinf
+                  cases hinfA : inferCoreExprTy pf.fn fuel arg with
+                  | none => rw [hinfA] at hinf; cases hinf
+                  | some aty0 =>
+                      rw [hinfA] at hinf
+                      cases aty0 <;> try cases hinf
+                      simp only [Bind.bind, Option.bind] at hinf
+                      split at hinf <;> try cases hinf
+                      rename_i hsz1
+                      have h1 : dst.size.raw = 1 := beq_iff_eq.mp hsz1
+                      dsimp only [regEvalVal] at heval
+                      cases harg : regEvalVal pf.fn locals arg with
+                      | none => rw [harg] at heval; cases heval
+                      | some tv =>
+                          rw [harg] at heval
+                          rcases tv with ⟨av, aty⟩
+                          cases av with
+                          | Bool b =>
+                              cases aty with
+                              | Bool =>
+                                  simp only [Bind.bind, Option.bind, hsz1, ↓reduceIte,
+                                    Option.some.injEq] at heval
+                                  cases heval
+                                  obtain ⟨_, rfl⟩ := sty_ofTy_int_inv hsty
+                                  dsimp only [compileExprAux]
+                                  refine compileExprAux_val_wp hlocs henv fuel arg hinfA harg
+                                    (s := .bool) rfl ?_
+                                  intro sv hsv
+                                  cases sv with
+                                  | bool ba =>
+                                      dsimp only [compileUnOpVal]
+                                      simp only [h1, ↓reduceDIte]
+                                      apply letOp1_wp
+                                      dsimp only [OpCode.wp]
+                                      have htb := transmute_bool_int1_ok dst h1 b
+                                      have hba : ba.val = b := hsv
+                                      rw [hba]
+                                      exact hk (.int (Or.inl h1) (.var _)) htb
+                              | _ => cases heval
+                          | _ => cases heval
+              | _ => cases hinf
+      | _ => cases hinf
+  | fuel + 1, .BinOp op lhs rhs, _, mv, ty, s, hinf, heval, hsty, k, hk => by
+      cases op with
+      | Int iop =>
+          dsimp only [inferCoreExprTy] at hinf
+          cases hinfL : inferCoreExprTy pf.fn fuel lhs with
+          | none => rw [hinfL] at hinf; cases hinf
+          | some lty0 =>
+              rw [hinfL] at hinf
+              cases lty0 with
+              | Int itL =>
+                  cases hinfR : inferCoreExprTy pf.fn fuel rhs with
+                  | none => rw [hinfR] at hinf; cases hinf
+                  | some rty0 =>
+                      rw [hinfR] at hinf
+                      cases rty0 with
+                      | Int _ =>
+                          simp only [Bind.bind, Option.bind] at hinf
+                          split at hinf <;> try cases hinf
+                          rename_i hallow
+                          simp only [Bool.and_eq_true] at hallow
+                          obtain ⟨it1, li, ri, res, hl, hr, hres, rfl, rfl⟩ :=
+                            regEvalVal_binOp_int_inv heval
+                          obtain ⟨heqL, _⟩ := inferCoreExprTy_eval hlocs fuel lhs hinfL hl
+                          injection heqL with hitL
+                          subst hitL
                           obtain ⟨hsz, rfl⟩ := sty_ofTy_int_inv hsty
                           dsimp only [compileExprAux]
-                          refine compileExprAux_val_wp hlocs henv fuel arg hwf hud harg hsty ?_
-                          intro sv hsv
-                          cases sv with
-                          | int _ a =>
-                              rcases hsv with ⟨_, ha⟩
-                              dsimp only [compileUnOpVal, emitIntUnOp]
-                              apply letOp1_wp
-                              dsimp only [OpCode.wp, LeanQbe.T.lift1, LeanQbe.T.Ty.hasFloat]
-                              refine hk (.int hsz (.var (-a.val))) ⟨canRepresent_bringInBounds it
-                                (-v) hsz, ?_⟩
-                              change -a.val = intToBitVec it (it.bringInBounds (-v))
-                              rw [ha, intToBitVec_bringInBounds it (-v) hsz, intToBitVec_neg]
-                      | _ => cases heval
-                  | _ => cases heval
-  | fuel + 1, .BinOp op lhs rhs, mv, ty, s, hwf, hud, heval, hsty, k, hk => by
-      cases op with
-      | IntWithOverflow _ | PtrOffset _ => cases hwf
-      | Int iop =>
-          dsimp only [CoreExprWf] at hwf
-          simp only [Bool.and_eq_true] at hwf
-          rcases hwf with ⟨⟨_, hwfL⟩, hwfR⟩
-          rcases hud with ⟨hudL, hudR, hokOp⟩
-          dsimp only [regEvalVal] at heval
-          cases hl : regEvalVal pf.fn locals mm lhs with
-          | none => rw [hl] at heval; cases heval
-          | some ltv =>
-              rw [hl] at heval
-              cases hr : regEvalVal pf.fn locals mm rhs with
-              | none => rw [hr] at heval; cases heval
-              | some rtv =>
-                  rw [hr] at heval
-                  rcases ltv with ⟨lv, lty⟩; rcases rtv with ⟨rv, rty⟩
-                  cases lv with
-                  | Int li =>
-                      cases lty with
-                      | Int it1 =>
-                          cases rv with
-                          | Int ri =>
-                              cases rty with
-                              | Int it2 =>
-                                  simp only [Bind.bind, Option.bind] at heval
-                                  by_cases heq : (it2 == it1) = true
-                                  · have hit : it2 = it1 := (intType_beq_iff it2 it1).mp heq
-                                    cases hit
-                                    simp only [heq, ↓reduceIte] at heval
-                                    cases hres : evalIntBinOp iop it1 li ri with
-                                    | none => rw [hres] at heval; cases heval
-                                    | some res =>
-                                        rw [hres] at heval; cases heval
-                                        obtain ⟨hsz, rfl⟩ := sty_ofTy_int_inv hsty
-                                        dsimp only [compileExprAux]
-                                        refine compileExprAux_val_wp hlocs henv fuel lhs hwfL
-                                          hudL hl hsty ?_
-                                        intro lsv hlsv
-                                        refine compileExprAux_val_wp hlocs henv fuel rhs hwfR
-                                          hudR hr hsty ?_
-                                        intro rsv hrsv
-                                        cases lsv with
-                                        | int _ la =>
-                                            cases rsv with
-                                            | int _ ra =>
-                                                rcases hlsv with ⟨hlrep, hla⟩
-                                                rcases hrsv with ⟨hrrep, hra⟩
-                                                dsimp only [compileBinOpVal]
-                                                simp only [↓reduceDIte]
-                                                exact emitIntBinOp_wp iop hsz (hokOp li it1 hl)
-                                                  hlrep hrrep hres hla hra hk
-                                  · simp only [heq, Bool.false_eq_true, ↓reduceIte] at heval
-                                    cases heval
-                              | _ => cases heval
-                          | _ => cases heval
-                      | _ => cases heval
-                  | _ => cases heval
+                          refine compileExprAux_val_wp hlocs henv fuel lhs hinfL hl hsty ?_
+                          intro lsv hlsv
+                          refine compileExprAux_val_wp hlocs henv fuel rhs hinfR hr hsty ?_
+                          intro rsv hrsv
+                          cases lsv with
+                          | int _ la =>
+                              cases rsv with
+                              | int _ ra =>
+                                  rcases hlsv with ⟨hlrep, hla⟩
+                                  rcases hrsv with ⟨hrrep, hra⟩
+                                  dsimp only [compileBinOpVal]
+                                  simp only [↓reduceDIte]
+                                  exact emitIntBinOp_wp iop hsz hallow.2 hlrep hrrep hres
+                                    hla hra hk
+                      | _ => cases hinf
+              | _ => cases hinf
       | Rel rop =>
-          dsimp only [CoreExprWf] at hwf
-          simp only [Bool.and_eq_true] at hwf
-          rcases hwf with ⟨hwfL, hwfR⟩
-          rcases hud with ⟨hudL, hudR⟩
-          dsimp only [regEvalVal] at heval
-          cases hl : regEvalVal pf.fn locals mm lhs with
-          | none => rw [hl] at heval; cases heval
-          | some ltv =>
-              rw [hl] at heval
-              cases hr : regEvalVal pf.fn locals mm rhs with
-              | none => rw [hr] at heval; cases heval
-              | some rtv =>
-                  rw [hr] at heval
-                  rcases ltv with ⟨lv, lty⟩; rcases rtv with ⟨rv, rty⟩
-                  cases lv with
-                  | Int li =>
-                      cases lty with
-                      | Int it1 =>
-                          cases rv with
-                          | Int ri =>
-                              cases rty with
-                              | Int it2 =>
-                                  simp only [Bind.bind, Option.bind] at heval
-                                  by_cases heq : (it2 == it1) = true
-                                  · have hit : it2 = it1 := (intType_beq_iff it2 it1).mp heq
-                                    cases hit
-                                    simp only [heq, ↓reduceIte] at heval
-                                    cases heval
-                                    dsimp only [STy.ofTy] at hsty; cases hsty
-                                    cases hsty1 : STy.ofTy (.Int it1) with
-                                    | none =>
-                                        obtain ⟨s1, hs1⟩ := regEvalVal_hasSTy hlocs fuel lhs hwfL hl
-                                        rw [hs1] at hsty1; cases hsty1
-                                    | some s1 =>
-                                        obtain ⟨hsz, rfl⟩ := sty_ofTy_int_inv hsty1
-                                        dsimp only [compileExprAux]
-                                        refine compileExprAux_val_wp hlocs henv fuel lhs hwfL
-                                          hudL hl hsty1 ?_
-                                        intro lsv hlsv
-                                        refine compileExprAux_val_wp hlocs henv fuel rhs hwfR
-                                          hudR hr hsty1 ?_
-                                        intro rsv hrsv
-                                        cases lsv with
-                                        | int _ la =>
-                                            cases rsv with
-                                            | int _ ra =>
-                                                rcases hlsv with ⟨hlrep, hla⟩
-                                                rcases hrsv with ⟨hrrep, hra⟩
-                                                dsimp only [compileBinOpVal]
-                                                simp only [↓reduceDIte]
-                                                apply letOp2_wp
-                                                dsimp only [OpCode.wp, LeanQbe.T.liftCmp,
-                                                  LeanQbe.T.Ty.hasFloat, Bool.false_eq_true,
-                                                    ↓reduceIte]
-                                                refine hk (.bool (.var _)) ?_
-                                                change CmpOp.evalBits (relOpToCmpOp rop
-                                                  it1.signed) la.val ra.val =
-                                                  evalRelOp rop li ri
-                                                rw [hla, hra]
-                                                exact cmp_relOp_eq hsz rop hlrep hrrep
-                                  · simp only [heq, Bool.false_eq_true, ↓reduceIte] at heval
-                                    cases heval
-                              | _ => cases heval
-                          | _ => cases heval
-                      | _ => cases heval
-                  | Ptr lp =>
-                      cases lty with
-                      | Ptr pt1 =>
-                          cases rv with
-                          | Ptr rp =>
-                              cases rty with
-                              | Ptr pt2 =>
-                                  cases heval
-                                  dsimp only [STy.ofTy] at hsty; cases hsty
-                                  obtain ⟨s1, hs1⟩ := regEvalVal_hasSTy hlocs fuel lhs hwfL hl
-                                  obtain ⟨s2, hs2⟩ := regEvalVal_hasSTy hlocs fuel rhs hwfR hr
-                                  dsimp only [compileExprAux]
-                                  refine compileExprAux_val_wp hlocs henv fuel lhs hwfL hudL hl
-                                    hs1 ?_
-                                  intro lsv hlsv
-                                  refine compileExprAux_val_wp hlocs henv fuel rhs hwfR hudR hr
-                                    hs2 ?_
-                                  intro rsv hrsv
-                                  cases lsv with
-                                  | ptr la =>
-                                      cases rsv with
-                                      | ptr ra =>
-                                          rcases hlsv with ⟨_, hlinb, hla⟩
-                                          rcases hrsv with ⟨_, hrinb, hra⟩
-                                          dsimp only [compileBinOpVal]
-                                          apply letOp2_wp
-                                          dsimp only [OpCode.wp, LeanQbe.T.liftCmp,
-                                            LeanQbe.T.Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
-                                          refine hk (.bool (.var _)) ?_
-                                          change CmpOp.evalBits (relOpToCmpOp rop .Unsigned)
-                                            la.val ra.val =
-                                            evalRelOp rop lp.thin_pointer.addr rp.thin_pointer.addr
-                                          rw [hla, hra]
-                                          exact cmp_relOp_ptr_eq rop hlinb hrinb
-                                      | unit | bool | int _ _ => exact hrsv.elim
-                                  | unit | bool | int _ _ => exact hlsv.elim
-                              | _ => cases heval
-                          | _ => cases heval
-                      | _ => cases heval
-                  | _ => cases heval
-  | _ + 1, .Variant _ _ _, _, _, _, hwf, _, _, _, _, _ => by cases hwf
-  | _ + 1, .GetDiscriminant _, _, _, _, hwf, _, _, _, _, _ => by cases hwf
-  | _ + 1, .AddrOf _ _, _, _, _, hwf, _, _, _, _, _ => by cases hwf
+          dsimp only [inferCoreExprTy] at hinf
+          by_cases hcmp : (rop == .Cmp) = true
+          · simp only [hcmp, ↓reduceIte] at hinf; cases hinf
+          · have hnotCmp : (rop == .Cmp) = false := Bool.eq_false_iff.mpr hcmp
+            simp only [hnotCmp, Bool.false_eq_true, ↓reduceIte] at hinf
+            cases hinfL : inferCoreExprTy pf.fn fuel lhs with
+            | none => rw [hinfL] at hinf; cases hinf
+            | some lty0 =>
+                rw [hinfL] at hinf
+                cases hinfR : inferCoreExprTy pf.fn fuel rhs with
+                | none => rw [hinfR] at hinf; cases hinf
+                | some rty0 =>
+                    rw [hinfR] at hinf
+                    obtain ⟨rfl, hcases⟩ := regEvalVal_binOp_rel_inv heval
+                    dsimp only [STy.ofTy] at hsty; cases hsty
+                    rcases hcases with ⟨it1, li, ri, b, hl, hr, hb, rfl⟩ |
+                      ⟨lp, rp, b, hl, hr, hb, rfl⟩
+                    · obtain ⟨_, s1, hs1⟩ := inferCoreExprTy_eval hlocs fuel lhs hinfL hl
+                      obtain ⟨heqL, _⟩ := inferCoreExprTy_eval hlocs fuel lhs hinfL hl
+                      subst heqL
+                      obtain ⟨hsz, rfl⟩ := sty_ofTy_int_inv hs1
+                      obtain ⟨cop, hcop⟩ := relOpToCmpOp?_isSome hnotCmp it1.signed
+                      dsimp only [compileExprAux]
+                      refine compileExprAux_val_wp hlocs henv fuel lhs hinfL hl hs1 ?_
+                      intro lsv hlsv
+                      refine compileExprAux_val_wp hlocs henv fuel rhs hinfR hr hs1 ?_
+                      intro rsv hrsv
+                      cases lsv with
+                      | int _ la =>
+                          cases rsv with
+                          | int _ ra =>
+                              rcases hlsv with ⟨hlrep, hla⟩
+                              rcases hrsv with ⟨hrrep, hra⟩
+                              dsimp only [compileBinOpVal]
+                              simp only [↓reduceDIte]
+                              rw [hcop]
+                              apply letOp2_wp
+                              dsimp only [OpCode.wp, LeanQbe.T.liftCmp, LeanQbe.T.Ty.hasFloat,
+                                Bool.false_eq_true, ↓reduceIte]
+                              refine hk (.bool (.var _)) ?_
+                              change CmpOp.evalBits cop la.val ra.val = b
+                              rw [hla, hra]
+                              exact cmp_relOp_eq hsz hcop hb hlrep hrrep
+                    · obtain ⟨cop, hcop⟩ := relOpToCmpOp?_isSome hnotCmp .Unsigned
+                      dsimp only [compileExprAux]
+                      refine compileExprAux_val_wp hlocs henv fuel lhs hinfL hl (s := .ptr) rfl ?_
+                      intro lsv hlsv
+                      refine compileExprAux_val_wp hlocs henv fuel rhs hinfR hr (s := .ptr) rfl ?_
+                      intro rsv hrsv
+                      cases lsv with
+                      | ptr la =>
+                          cases rsv with
+                          | ptr ra =>
+                              rcases hlsv with ⟨_, hlinb, hla⟩
+                              rcases hrsv with ⟨_, hrinb, hra⟩
+                              dsimp only [compileBinOpVal]
+                              rw [hcop]
+                              apply letOp2_wp
+                              dsimp only [OpCode.wp, LeanQbe.T.liftCmp, LeanQbe.T.Ty.hasFloat,
+                                Bool.false_eq_true, ↓reduceIte]
+                              refine hk (.bool (.var _)) ?_
+                              change CmpOp.evalBits cop la.val ra.val = b
+                              rw [hla, hra]
+                              exact cmp_relOp_ptr_eq hcop hb hlinb hrinb
+      | _ => cases hinf
+  | _ + 1, .Union _ _ _, _, _, _, _, hinf, _, _, _, _ => by cases hinf
+  | _ + 1, .Variant _ _ _, _, _, _, _, hinf, _, _, _, _ => by cases hinf
+  | _ + 1, .GetDiscriminant _, _, _, _, _, hinf, _, _, _, _ => by cases hinf
+  | _ + 1, .AddrOf _ _, _, _, _, _, hinf, _, _, _, _ => by cases hinf
 
 /-! ## 4. Statement, Terminator, Body & Function Refinement (`compileFunc_sound`) -/
-
-/-- Decidable syntactic well-formedness for a statement in the core scalar fragment. -/
-@[expose] def CoreStmtWf : Statement → Bool
-  | .StorageLive _ | .StorageDead _ | .Validate (.Local _) _
-  | .PlaceMention (.Local _) | .Deinit (.Local _) => true
-  | .Assign (.Local _) rhs => CoreExprWf 32 rhs
-  | _ => false
-
-/-- Decidable syntactic well-formedness for a terminator in the core scalar fragment. -/
-@[expose] def CoreTermWf : Terminator → Bool
-  | .Goto _ | .Unreachable | .Return | .Intrinsic .Abort _ _ _ => true
-  | .Switch val _ _ => CoreExprWf 32 val
-  | .Intrinsic .Assume [cond] _ (some _) => CoreExprWf 32 cond
-  | _ => false
-
-/-- Unsigned-div/rem condition on a single statement. -/
-@[expose] def CoreStmtUnsignedDiv (pf : ParsedFn)
-    (locals : SpecMap LocalName (Option (Value BasicProv))) (mem : BasicMem X86_64) :
-    Statement → Prop
-  | .Assign (.Local _) rhs => CoreExprUnsignedDiv pf locals mem rhs
-  | _ => True
-
-/-- Semantic unsigned-div/rem + switch-key-representability side-condition for a function body. -/
-@[expose] def CoreFnOk (pf : ParsedFn) : Prop :=
-  (∀ nm ty, pf.fn.locals.get nm = some ty →
-    ∃ idx s, findLocalIdx pf.localEntries nm = some (idx, s) ∧ STy.ofTy ty = some s) ∧
-  (∀ nm blk, pf.fn.blocks.get nm = some blk →
-    ∃ idx, findBbIdx pf.bbEntries nm = some idx ∧ pf.bbEntries[idx]? = some (nm, blk)) ∧
-  (∀ p ∈ pf.bbEntries,
-    (∀ s ∈ p.2.statements, CoreStmtWf s = true) ∧ CoreTermWf p.2.terminator = true) ∧
-  (∀ (st : RegFrameState) blk s, pf.fn.blocks.get st.bb = some blk → s ∈ blk.statements →
-    CoreStmtUnsignedDiv pf st.locals st.mem s) ∧
-  (∀ (st : RegFrameState) blk, pf.fn.blocks.get st.bb = some blk →
-    match blk.terminator with
-    | .Switch val cases _ =>
-        CoreExprUnsignedDiv pf st.locals st.mem val ∧
-        (∀ i it, regEvalVal pf.fn st.locals st.mem val = some ⟨.Int i, .Int it⟩ →
-          ∀ k tgt, (k, tgt) ∈ cases.entries → it.canRepresent k = true) ∧
-        (∀ b, regEvalVal pf.fn st.locals st.mem val = some ⟨.Bool b, .Bool⟩ →
-          ∀ k tgt, (k, tgt) ∈ cases.entries → IntType.U8.canRepresent k = true)
-    | .Intrinsic .Assume [cond] _ (some _) =>
-        CoreExprUnsignedDiv pf st.locals st.mem cond
-    | _ => True)
 
 theorem compileStmt_wp {Γ : Env} {rs : List QTy} {Q : Post rs} {X : XPost}
     {pf : ParsedFn} {st st' : RegFrameState} {qEnv : SEnv QVal pf.localSTys} {km : Mem 64}
@@ -889,8 +874,7 @@ theorem compileStmt_wp {Γ : Env} {rs : List QTy} {Q : Post rs} {X : XPost}
       ∃ idx s, findLocalIdx pf.localEntries nm = some (idx, s) ∧ STy.ofTy ty = some s)
     (hsort : LocalKeysSorted st.locals)
     (henv : RegEnvRel pf st.locals qEnv)
-    (s : Statement) (hwf : CoreStmtWf s = true)
-    (hud : CoreStmtUnsignedDiv pf st.locals st.mem s)
+    (s : Statement) (hwf : CoreStmtWf pf.fn s = true)
     (hstep : regStepStmt pf.fn st s = some st')
     {k : SEnv QVal pf.localSTys → Expr QVal Cont rs}
     (hk : ∀ qEnv', LocalKeysSorted st'.locals → RegEnvRel pf st'.locals qEnv' → st'.mem = st.mem →
@@ -899,23 +883,29 @@ theorem compileStmt_wp {Γ : Env} {rs : List QTy} {Q : Post rs} {X : XPost}
   cases s with
   | StorageLive nm =>
       dsimp only [regStepStmt] at hstep
+      cases hty : pf.fn.locals.get nm with
+      | none => rw [hty] at hstep; cases hstep
+      | some ty =>
+          rw [hty] at hstep; cases hstep
+          obtain ⟨idx, s0, hidx, hsty⟩ := hlocs nm ty hty
+          exact hk qEnv (localKeysSorted_insertOnly hsort nm (initLocalVal ty))
+            (regEnvRel_insert_initLocalVal henv hidx hsty) rfl
+  | StorageDead nm =>
+      dsimp only [regStepStmt] at hstep
       split at hstep
       · cases hstep
       · cases hstep
-        exact hk qEnv (localKeysSorted_insertOnly hsort nm none)
-          (regEnvRel_insert_none henv nm) rfl
-  | StorageDead nm =>
-      dsimp only [regStepStmt] at hstep
-      cases hstep
-      exact hk qEnv (localKeysSorted_remove hsort nm) (regEnvRel_remove hsort henv nm) rfl
+        exact hk qEnv (localKeysSorted_remove hsort nm) (regEnvRel_remove hsort henv nm) rfl
   | Validate pe _ =>
       cases pe with
       | Local nm =>
           dsimp only [regStepStmt] at hstep
-          cases hloc : st.locals.get nm <;> rw [hloc] at hstep
+          cases hty : pf.fn.locals.get nm <;> rw [hty] at hstep
           · cases hstep
-          · rename_i optV; cases optV <;> cases hstep
-            exact hk qEnv hsort henv rfl
+          · cases hloc : st.locals.get nm <;> rw [hloc] at hstep
+            · cases hstep
+            · rename_i optV; cases optV <;> cases hstep
+              exact hk qEnv hsort henv rfl
       | _ => cases hwf
   | PlaceMention pe =>
       cases pe with
@@ -929,65 +919,82 @@ theorem compileStmt_wp {Γ : Env} {rs : List QTy} {Q : Post rs} {X : XPost}
       cases pe with
       | Local nm =>
           dsimp only [regStepStmt] at hstep
-          split at hstep
-          · cases hstep
-            exact hk qEnv (localKeysSorted_insertOnly hsort nm none) (regEnvRel_insert_none henv
-              nm) rfl
-          · cases hstep
+          cases hty : pf.fn.locals.get nm with
+          | none => rw [hty] at hstep; cases hstep
+          | some ty =>
+              rw [hty] at hstep
+              cases hck : st.locals.containsKey nm <;>
+                simp only [hck, Bool.false_eq_true, ↓reduceIte] at hstep
+              · cases hstep
+              · cases hstep
+                obtain ⟨idx, s0, hidx, hsty⟩ := hlocs nm ty hty
+                exact hk qEnv (localKeysSorted_insertOnly hsort nm (initLocalVal ty))
+                  (regEnvRel_insert_initLocalVal henv hidx hsty) rfl
       | _ => cases hwf
   | SetDiscriminant _ _ => cases hwf
   | Assign dst rhs =>
       cases dst with
       | Local nm =>
+          dsimp only [CoreStmtWf] at hwf
           dsimp only [regStepStmt] at hstep
-          split at hstep
-          · cases hstep
-          · cases hdstTy : pf.fn.locals.get nm with
-            | none => rw [hdstTy] at hstep; cases hstep
-            | some dstTy =>
-                rw [hdstTy] at hstep
-                cases hrhs : regEvalVal pf.fn st.locals st.mem rhs with
-                | none => rw [hrhs] at hstep; cases hstep
-                | some tv =>
-                    rw [hrhs] at hstep
-                    simp only [Bind.bind, Option.bind] at hstep
-                    split at hstep
-                    · cases hstep
-                    · rename_i htyEq
-                      cases hstep
-                      rcases tv with ⟨mv, ty⟩
-                      obtain ⟨idx, sDst, hidx, hsDst⟩ := hlocs nm dstTy hdstTy
-                      obtain ⟨sVal, hsVal⟩ := regEvalVal_hasSTy hlocs 32 rhs hwf hrhs
-                      have hsEq : sVal = sDst := by
-                        have hnot : (STy.ofTy ty != STy.ofTy dstTy) = false :=
-                          Bool.eq_false_iff.mpr htyEq
-                        rw [hsVal, hsDst] at hnot
-                        have hbeq : (some sVal == some sDst) = true := by
-                          simpa [bne] using hnot
-                        exact Option.some.inj (beq_iff_eq.mp hbeq)
-                      subst hsEq
-                      dsimp only [compileStmt]
-                      rw [hidx]; dsimp only [compileValue]
-                      refine compileExprAux_val_wp hlocs henv 32 rhs hwf hud hrhs hsVal ?_
-                      intro sv hsv
-                      exact hk (qEnv.set idx sv)
-                        (localKeysSorted_insertOnly hsort nm (some mv))
-                        (regEnvRel_assign_local henv hidx hsv) rfl
+          cases hdstTy : pf.fn.locals.get nm with
+          | none => rw [hdstTy] at hstep; cases hstep
+          | some dstTy =>
+              rw [hdstTy] at hstep hwf
+              cases hinf : inferCoreExprTy pf.fn 32 rhs with
+              | none => rw [hinf] at hwf; cases hwf
+              | some rhsTy =>
+                  rw [hinf] at hwf
+                  simp only [Bind.bind, Option.bind] at hstep
+                  split at hstep
+                  · cases hstep
+                  · cases hrhs : regEvalVal pf.fn st.locals rhs with
+                    | none => rw [hrhs] at hstep; cases hstep
+                    | some tv =>
+                        rw [hrhs] at hstep
+                        dsimp only at hstep
+                        split at hstep
+                        · cases hstep
+                        · rename_i hnotNe
+                          cases hstep
+                          rcases tv with ⟨mv, ty⟩
+                          have htyBeq : (ty == dstTy) = true := by
+                            cases hc : ty == dstTy
+                            · simp [bne, hc] at hnotNe
+                            · rfl
+                          obtain ⟨idx, sDst, hidx, hsDst⟩ := hlocs nm dstTy hdstTy
+                          have hsVal : STy.ofTy ty = some sDst :=
+                            (sty_ofTy_eq_of_beq ty dstTy htyBeq).trans hsDst
+                          dsimp only [compileStmt]
+                          rw [hidx]; dsimp only [compileValue]
+                          refine compileExprAux_val_wp hlocs henv 32 rhs hinf hrhs hsVal ?_
+                          intro sv hsv
+                          exact hk (qEnv.set idx sv)
+                            (localKeysSorted_insertOnly hsort nm (some mv))
+                            (regEnvRel_assign_local henv hidx hsv) rfl
       | _ => cases hwf
 
 private theorem regStepStmt_bb_stmtIdx {fn : Function} {st st' : RegFrameState} {s : Statement}
     (h : regStepStmt fn st s = some st') :
     st'.bb = st.bb ∧ st'.stmtIdx = st.stmtIdx + 1 := by
   cases s with
-  | StorageLive nm => dsimp only [regStepStmt] at h; split at h <;> cases h; exact ⟨rfl, rfl⟩
-  | StorageDead nm => dsimp only [regStepStmt] at h; cases h; exact ⟨rfl, rfl⟩
+  | StorageLive nm =>
+      dsimp only [regStepStmt] at h
+      cases h1 : fn.locals.get nm <;> rw [h1] at h <;> cases h
+      exact ⟨rfl, rfl⟩
+  | StorageDead nm =>
+      dsimp only [regStepStmt] at h
+      split at h <;> cases h
+      exact ⟨rfl, rfl⟩
   | Validate pe _ =>
       cases pe with
       | Local nm =>
           dsimp only [regStepStmt] at h
-          cases h1 : st.locals.get nm <;> rw [h1] at h
+          cases h0 : fn.locals.get nm <;> rw [h0] at h
           · cases h
-          · rename_i o; cases o <;> cases h; exact ⟨rfl, rfl⟩
+          · cases h1 : st.locals.get nm <;> rw [h1] at h
+            · cases h
+            · rename_i o; cases o <;> cases h; exact ⟨rfl, rfl⟩
       | _ => cases h
   | PlaceMention pe =>
       cases pe with
@@ -996,32 +1003,124 @@ private theorem regStepStmt_bb_stmtIdx {fn : Function} {st st' : RegFrameState} 
   | SetDiscriminant _ _ => cases h
   | Deinit pe =>
       cases pe with
-      | Local nm => dsimp only [regStepStmt] at h; split at h <;> cases h; exact ⟨rfl, rfl⟩
+      | Local nm =>
+          dsimp only [regStepStmt] at h
+          cases h0 : fn.locals.get nm <;> rw [h0] at h
+          · cases h
+          · cases hck : st.locals.containsKey nm <;>
+              simp only [hck, Bool.false_eq_true, ↓reduceIte] at h <;> cases h
+            exact ⟨rfl, rfl⟩
       | _ => cases h
   | Assign dst rhs =>
       cases dst with
       | Local nm =>
           dsimp only [regStepStmt] at h
-          split at h
+          cases h1 : fn.locals.get nm <;> rw [h1] at h
           · cases h
-          · cases h1 : fn.locals.get nm <;> rw [h1] at h
+          · simp only [Bind.bind, Option.bind] at h
+            split at h
             · cases h
-            · cases h2 : regEvalVal fn st.locals st.mem rhs <;> rw [h2] at h
+            · cases h2 : regEvalVal fn st.locals rhs <;> rw [h2] at h
               · cases h
-              · simp only [Bind.bind, Option.bind] at h
-                split at h <;> cases h; exact ⟨rfl, rfl⟩
-      | Deref ptrExpr ty =>
-          dsimp only [regStepStmt] at h
-          cases h1 : regEvalVal fn st.locals st.mem ptrExpr <;> rw [h1] at h
-          · cases h
-          · rename_i tv; rcases tv with ⟨v, _⟩
-            cases v <;> simp only [Bind.bind, Option.bind] at h <;> try cases h
-            cases h2 : regEvalVal fn st.locals st.mem rhs <;> rw [h2] at h
-            · cases h
-            · dsimp only at h
-              cases h3 : memStoreVal X86_64 st.mem _ ty _ <;> rw [h3] at h <;> cases h
-              exact ⟨rfl, rfl⟩
+              · dsimp only at h; split at h <;> cases h; exact ⟨rfl, rfl⟩
       | _ => cases h
+
+private theorem opt_ty_beq_some_unitTy {o : Option Ty}
+    (h : (o == some MiniRust.unitTy) = true) :
+    ∃ ty, o = some ty ∧ (ty == MiniRust.unitTy) = true := by
+  cases o with
+  | none => cases h
+  | some ty => exact ⟨ty, rfl, h⟩
+
+private theorem opt_ty_beq_some_bool {o : Option Ty}
+    (h : (o == some .Bool) = true) :
+    o = some .Bool := by
+  cases o with
+  | none => cases h
+  | some ty =>
+      change MiniRust.Ty.beq ty .Bool = true at h
+      cases ty <;> unfold MiniRust.Ty.beq at h <;> first | rfl | cases h
+
+private theorem initRegFrame_envRel {pf : ParsedFn}
+    (hlocs : ∀ nm ty, pf.fn.locals.get nm = some ty →
+      ∃ idx s, findLocalIdx pf.localEntries nm = some (idx, s) ∧ STy.ofTy ty = some s)
+    (hargsLen : pf.fn.args.length = pf.argIdxs.length)
+    (hargsMatch : ∀ i (h1 : i < pf.fn.args.length) (h2 : i < pf.argIdxs.length),
+      findLocalIdx pf.localEntries pf.fn.args[i] = some pf.argIdxs[i])
+    {args : List (Value BasicProv)} {qArgs : Tup QVal (flatTysList pf.argSTys)}
+    (mm : BasicMem X86_64)
+    (hArgsRel : ValsRel pf.argSTys args qArgs) :
+    LocalKeysSorted (initRegFrame pf.fn args mm).locals ∧
+      RegEnvRel pf (initRegFrame pf.fn args mm).locals
+        (initArgEnv (SEnv.default pf.localSTys) pf.argIdxs qArgs) := by
+  unfold initRegFrame
+  dsimp only
+  let retInit := match pf.fn.locals.get pf.fn.ret with
+    | some ty => initLocalVal ty
+    | none => none
+  have hbaseS : LocalKeysSorted
+      ((SpecMap.empty (K := LocalName) (V :=
+        Option (Value BasicProv))).insertOnly pf.fn.ret retInit) :=
+    localKeysSorted_insertOnly localKeysSorted_empty pf.fn.ret retInit
+  have hbaseR : RegEnvRel pf
+      ((SpecMap.empty (K := LocalName) (V :=
+        Option (Value BasicProv))).insertOnly pf.fn.ret retInit)
+      (SEnv.default pf.localSTys) := by
+    dsimp only [retInit]
+    cases hretTy : pf.fn.locals.get pf.fn.ret with
+    | none =>
+        exact regEnvRel_insert_none (regEnvRel_empty pf (SEnv.default pf.localSTys)) pf.fn.ret
+    | some ty =>
+        obtain ⟨idxR, sR, hidxR, hsR⟩ := hlocs pf.fn.ret ty hretTy
+        exact regEnvRel_insert_initLocalVal
+          (regEnvRel_empty pf (SEnv.default pf.localSTys)) hidxR hsR
+  have go : ∀ (argNms : List LocalName) (argIdxs : List (Nat × STy))
+      (vs : List (Value BasicProv)) (qvs : Tup QVal (flatTysList (argIdxs.map Prod.snd)))
+      (locs : SpecMap LocalName (Option (Value BasicProv))) (qEnv : SEnv QVal pf.localSTys),
+      argNms.length = argIdxs.length →
+      (∀ i (h1 : i < argNms.length) (h2 : i < argIdxs.length),
+        findLocalIdx pf.localEntries argNms[i] = some argIdxs[i]) →
+      ValsRel (argIdxs.map Prod.snd) vs qvs →
+      LocalKeysSorted locs →
+      RegEnvRel pf locs qEnv →
+      LocalKeysSorted ((argNms.zip vs).foldl (fun m (nm, v) => m.insertOnly nm (some v)) locs) ∧
+      RegEnvRel pf ((argNms.zip vs).foldl (fun m (nm, v) => m.insertOnly nm (some v)) locs)
+        (initArgEnv qEnv argIdxs qvs) := by
+    intro argNms
+    induction argNms with
+    | nil =>
+        intro argIdxs vs qvs locs qEnv hlen _ hvr hs hr
+        cases argIdxs with
+        | cons _ _ => simp at hlen
+        | nil =>
+            cases vs with
+            | cons _ _ => exact hvr.elim
+            | nil => cases qvs; exact ⟨hs, hr⟩
+    | cons nm restNms ih =>
+        intro argIdxs vs qvs locs qEnv hlen hmatch hvr hs hr
+        cases argIdxs with
+        | nil => simp at hlen
+        | cons idxPair restIdxs =>
+            rcases idxPair with ⟨idx0, s0⟩
+            cases vs with
+            | nil => exact hvr.elim
+            | cons v0 restVs =>
+                dsimp only [List.zip_cons_cons, List.foldl_cons, initArgEnv, ValsRel,
+                  List.map_cons] at hvr ⊢
+                rcases hvr with ⟨hv0, hrest⟩
+                have hidx0 : findLocalIdx pf.localEntries nm = some (idx0, s0) :=
+                  hmatch 0 (Nat.zero_lt_succ _) (Nat.zero_lt_succ _)
+                have hsv0 : ValRel s0 v0 (SVal.ofTup (tupSplit s0.flatTys qvs).1).eval := by
+                  cases s0 <;> exact hv0
+                exact ih restIdxs restVs (tupSplit s0.flatTys qvs).2
+                  (locs.insertOnly nm (some v0))
+                  (qEnv.set idx0 (SVal.ofTup (tupSplit s0.flatTys qvs).1))
+                  (Nat.succ.inj hlen)
+                  (fun i h1 h2 => hmatch (i + 1) (Nat.succ_lt_succ h1) (Nat.succ_lt_succ h2))
+                  hrest
+                  (localKeysSorted_insertOnly hs nm (some v0))
+                  (regEnvRel_assign_local hr hidx0 hsv0)
+  exact go pf.fn.args pf.argIdxs args qArgs _ _ hargsLen hargsMatch hArgsRel hbaseS hbaseR
 
 /-- End-to-end refinement of `compileParsedBody`: any `RegSafeExec` proof on `pf.fn`
 (with `CoreFnOk pf`) transfers directly to `LeanQbe.T.Func.wp Γ (compileParsedBody sigs pf)`. -/
@@ -1042,77 +1141,10 @@ theorem compileParsedBody_sound {Γ : Env} {sigs : FnSigEnv} {pf : ParsedFn}
     (hQ : ∀ mv mm' qr, ValRel pf.retSTy mv qr → MemRel mm' km → Qmr mv mm' → Q qr km)
     (hA : ∀ mm', MemRel mm' km → Amr mm' → X mrSpecAbortSym [] () km) :
     LeanQbe.T.Func.wp Γ (compileParsedBody sigs pf) qArgs km Q X := by
-  obtain ⟨hlocs, hbbs, hwfAll, hudStmt, hudTerm⟩ := hok
+  obtain ⟨hlocs, hbbs, hwfAll⟩ := hok
   dsimp only [LeanQbe.T.Func.wp, compileParsedBody, LeanQbe.T.wp]
   intro Js hClosed
-  -- Build the initial `RegEnvRel` for `initRegFrame pf.fn args mm` and `initArgEnv`.
-  have hInitEnv : LocalKeysSorted (initRegFrame pf.fn args mm).locals ∧
-      RegEnvRel pf (initRegFrame pf.fn args mm).locals
-        (initArgEnv (SEnv.default pf.localSTys) pf.argIdxs qArgs) := by
-    unfold initRegFrame
-    dsimp only
-    have hbaseS : LocalKeysSorted
-        ((SpecMap.empty (K := LocalName) (V :=
-          Option (Value BasicProv))).insertOnly pf.fn.ret none) :=
-      localKeysSorted_insertOnly localKeysSorted_empty pf.fn.ret none
-    have hbaseR : RegEnvRel pf
-        ((SpecMap.empty (K := LocalName) (V := Option (Value BasicProv))).insertOnly pf.fn.ret none)
-        (SEnv.default pf.localSTys) := by
-      intro nm idx s _ v hv
-      by_cases heq : nm = pf.fn.ret
-      · subst heq; rw [specMap_get_insertOnly_eq] at hv; cases hv
-      · rw [specMap_get_insertOnly_ne _ heq] at hv; cases hv
-    have go : ∀ (argNms : List LocalName) (argIdxs : List (Nat × STy))
-        (vs : List (Value BasicProv)) (qvs : Tup QVal (flatTysList (argIdxs.map Prod.snd)))
-        (locs : SpecMap LocalName (Option (Value BasicProv))) (qEnv : SEnv QVal pf.localSTys),
-        argNms.length = argIdxs.length →
-        (∀ i (h1 : i < argNms.length) (h2 : i < argIdxs.length),
-          findLocalIdx pf.localEntries argNms[i] = some argIdxs[i]) →
-        ValsRel (argIdxs.map Prod.snd) vs qvs →
-        LocalKeysSorted locs →
-        RegEnvRel pf locs qEnv →
-        LocalKeysSorted ((argNms.zip vs).foldl (fun m (nm, v) => m.insertOnly nm (some v)) locs) ∧
-        RegEnvRel pf ((argNms.zip vs).foldl (fun m (nm, v) => m.insertOnly nm (some v)) locs)
-          (initArgEnv qEnv argIdxs qvs) := by
-      intro argNms
-      induction argNms with
-      | nil =>
-          intro argIdxs vs qvs locs qEnv hlen _ hvr hs hr
-          cases argIdxs with
-          | cons _ _ => simp at hlen
-          | nil =>
-              cases vs with
-              | cons _ _ => exact hvr.elim
-              | nil => cases qvs; exact ⟨hs, hr⟩
-      | cons nm restNms ih =>
-          intro argIdxs vs qvs locs qEnv hlen hmatch hvr hs hr
-          cases argIdxs with
-          | nil => simp at hlen
-          | cons idxPair restIdxs =>
-              rcases idxPair with ⟨idx0, s0⟩
-              cases vs with
-              | nil => exact hvr.elim
-              | cons v0 restVs =>
-                  dsimp only [List.zip_cons_cons, List.foldl_cons, initArgEnv, ValsRel,
-                    List.map_cons] at hvr ⊢
-                  rcases hvr with ⟨hv0, hrest⟩
-                  have hidx0 : findLocalIdx pf.localEntries nm = some (idx0, s0) :=
-                    hmatch 0 (Nat.zero_lt_succ _) (Nat.zero_lt_succ _)
-                  have hsv0 : ValRel s0 v0 (SVal.ofTup (tupSplit s0.flatTys qvs).1).eval := by
-                    cases s0 with
-                    | unit => exact hv0
-                    | bool => exact hv0
-                    | int _ _ => exact hv0
-                    | ptr => exact hv0
-                  exact ih restIdxs restVs (tupSplit s0.flatTys qvs).2
-                    (locs.insertOnly nm (some v0)) (qEnv.set idx0 (SVal.ofTup (tupSplit
-                      s0.flatTys qvs).1))
-                    (Nat.succ.inj hlen)
-                    (fun i h1 h2 => hmatch (i + 1) (Nat.succ_lt_succ h1) (Nat.succ_lt_succ h2))
-                    hrest
-                    (localKeysSorted_insertOnly hs nm (some v0))
-                    (regEnvRel_assign_local hr hidx0 hsv0)
-    exact go pf.fn.args pf.argIdxs args qArgs _ _ hargsLen hargsMatch hArgsRel hbaseS hbaseR
+  have hInitEnv := initRegFrame_envRel hlocs hargsLen hargsMatch mm hArgsRel
   -- Knaster-Tarski induction invariant over `RegSafeExec` (scalar fragment preserves `km`).
   let Inv : RegFrameState → Prop := fun st =>
     LocalKeysSorted st.locals →
@@ -1145,21 +1177,20 @@ theorem compileParsedBody_sound {Γ : Env} {sigs : FnSigEnv} {pf : ParsedFn}
                 rw [hst'] at hstep; dsimp only at hstep
                 have hsMem : s ∈ blk.statements := List.mem_of_getElem? hstmt
                 have hdrop : blk.statements.drop st.stmtIdx =
-                  s :: blk.statements.drop (st.stmtIdx + 1) :=
+                    s :: blk.statements.drop (st.stmtIdx + 1) :=
                   List.drop_eq_getElem_cons (List.getElem?_eq_some_iff.mp hstmt).1 |> fun h => by
-                    have heq : blk.statements[st.stmtIdx]'((List.getElem?_eq_some_iff.mp
-                      hstmt).1) = s :=
+                    have heq : blk.statements[st.stmtIdx]'(
+                      (List.getElem?_eq_some_iff.mp hstmt).1) = s :=
                       (List.getElem?_eq_some_iff.mp hstmt).2
                     simpa [heq] using h
                 rw [hdrop]
                 dsimp only [compileStmts]
-                refine compileStmt_wp hlocs hsort henv s (hwfStmts s hsMem)
-                  (hudStmt st blk s hblk hsMem) hst' ?_
+                refine compileStmt_wp hlocs hsort henv s (hwfStmts s hsMem) hst' ?_
                 intro qEnv' hsort' henv' hmemEq
                 have hbbEq : st'.bb = st.bb ∧ st'.stmtIdx = st.stmtIdx + 1 :=
                   regStepStmt_bb_stmtIdx hst'
-                obtain ⟨idx', blk', hidx', hgetBlk',
-                  hcont⟩ := hstep hsort' qEnv' henv' (hmemEq ▸ hmem)
+                obtain ⟨idx', blk', hidx', hgetBlk', hcont⟩ :=
+                  hstep hsort' qEnv' henv' (hmemEq ▸ hmem)
                 rw [hbbEq.1] at hidx' hgetBlk'
                 rw [hidx] at hidx'; cases hidx'
                 rw [hgetBlk] at hgetBlk'; cases hgetBlk'
@@ -1173,33 +1204,43 @@ theorem compileParsedBody_sound {Γ : Env} {sigs : FnSigEnv} {pf : ParsedFn}
             rw [hdropNil]
             dsimp only [compileStmts]
             -- Terminator refinement!
-            have htermHud := hudTerm st blk hblk
             cases ht : blk.terminator with
             | Goto target =>
                 rw [ht] at hstep; dsimp only [regStepTerm] at hstep
-                obtain ⟨tIdx, tBlk, htIdx, htGet, htWp⟩ := hstep hsort qEnv henv hmem
+                cases hgt : (pf.fn.blocks.get target).isSome <;>
+                  simp only [hgt, Bool.false_eq_true, ↓reduceIte] at hstep
+                obtain ⟨tIdx, tBlk, htIdx, htGet, _⟩ := hstep hsort qEnv henv hmem
                 dsimp only [compileTerm]
                 rw [htIdx]; dsimp only
-                obtain ⟨lbl, hlbl, hlblClose⟩ := closed_lookupRepLabel sigs pf Js pf.bbEntries Js
-                  tIdx target tBlk hClosed htGet
+                obtain ⟨lbl, hlbl, hlblClose⟩ :=
+                  closed_lookupRepLabel sigs pf Js pf.bbEntries Js tIdx target tBlk hClosed htGet
                 rw [hlbl]; dsimp only [LeanQbe.T.wp]
                 apply hlblClose
                 have hdrop0 : tBlk.statements.drop 0 = tBlk.statements := List.drop_zero
-                have htWp' := hstep hsort (SEnv.ofTup pf.localSTys (vals qEnv.toTup))
-                  (regEnvRel_ofTup_toTup henv) hmem
-                obtain ⟨tIdx2, tBlk2, htIdx2, htGet2, htWp2⟩ := htWp'
+                obtain ⟨tIdx2, tBlk2, htIdx2, htGet2, htWp2⟩ :=
+                  hstep hsort (SEnv.ofTup pf.localSTys (vals qEnv.toTup))
+                    (regEnvRel_ofTup_toTup henv) hmem
                 rw [htIdx] at htIdx2; cases htIdx2
                 rw [htGet] at htGet2; cases htGet2
                 simpa [hdrop0] using htWp2
             | Unreachable =>
-                rw [ht] at hstep; simp [regStepTerm] at hstep
+                rw [ht] at hstep; exact hstep.elim
             | Intrinsic intr args ret nextBb =>
-                rw [ht] at hstep hwfTerm htermHud
+                rw [ht] at hstep hwfTerm
                 cases intr with
                 | Abort =>
-                    dsimp only [regStepTerm] at hstep
-                    dsimp only [compileTerm, LeanQbe.T.wp]
-                    exact hA st.mem hmem hstep
+                    cases args with
+                    | cons _ _ => cases hwfTerm
+                    | nil =>
+                        cases ret with
+                        | Local retLoc =>
+                            dsimp only [regStepTerm] at hstep
+                            cases hab : ((pf.fn.locals.get retLoc).isSome &&
+                                st.locals.containsKey retLoc) <;>
+                              simp only [hab, Bool.false_eq_true, ↓reduceIte] at hstep
+                            dsimp only [compileTerm, LeanQbe.T.wp]
+                            exact hA st.mem hmem hstep
+                        | _ => cases hwfTerm
                 | Assume =>
                     cases args with
                     | nil => cases hwfTerm
@@ -1207,123 +1248,181 @@ theorem compileParsedBody_sound {Γ : Env} {sigs : FnSigEnv} {pf : ParsedFn}
                         cases rest with
                         | cons _ _ => cases hwfTerm
                         | nil =>
-                            cases nextBb with
-                            | none => cases hwfTerm
-                            | some nb =>
-                                dsimp only [regStepTerm] at hstep
-                                cases hcond : regEvalVal pf.fn st.locals st.mem cond with
-                                | none => rw [hcond] at hstep; simp at hstep
-                                | some tv =>
-                                    rw [hcond] at hstep
-                                    rcases tv with ⟨cv, cty⟩
-                                    cases cv with
-                                    | Bool b =>
-                                        cases cty with
-                                        | Bool =>
+                            cases ret with
+                            | Local retLoc =>
+                                cases nextBb with
+                                | none => cases hwfTerm
+                                | some nb =>
+                                    dsimp only [CoreTermWf] at hwfTerm
+                                    simp only [Bool.and_eq_true] at hwfTerm
+                                    rcases hwfTerm with ⟨⟨hretUnit, _⟩, hinfCondBeq⟩
+                                    have hinfCond : inferCoreExprTy pf.fn 32 cond = some .Bool :=
+                                      opt_ty_beq_some_bool hinfCondBeq
+                                    obtain ⟨retTyLoc, hgetRetLoc, huRet⟩ :=
+                                      opt_ty_beq_some_unitTy hretUnit
+                                    obtain ⟨idxRet, sRet, hidxRet, hsRet⟩ :=
+                                      hlocs retLoc retTyLoc hgetRetLoc
+                                    have hinitRet : initLocalVal retTyLoc =
+                                        some MiniRust.unitValue := by
+                                      unfold initLocalVal; simp [huRet]
+                                    dsimp only [regStepTerm] at hstep
+                                    cases hasm : (pf.fn.locals.get retLoc == some MiniRust.unitTy &&
+                                        st.locals.containsKey retLoc &&
+                                        (pf.fn.blocks.get nb).isSome) <;>
+                                      simp only [hasm, Bool.false_eq_true, ↓reduceIte] at hstep
+                                    cases hcond : regEvalVal pf.fn st.locals cond with
+                                    | none => rw [hcond] at hstep; exact hstep.elim
+                                    | some tv =>
+                                        rw [hcond] at hstep
+                                        rcases tv with ⟨cv, cty⟩
+                                        cases cv with
+                                        | Bool b =>
                                             cases b with
-                                            | false => simp at hstep
+                                            | false => exact False.elim hstep
                                             | true =>
-                                                dsimp only at hstep
-                                                dsimp only [compileTerm, compileValue]
-                                                refine compileExprAux_val_wp hlocs henv 32 cond
-                                                  hwfTerm htermHud hcond rfl ?_
-                                                intro sv hsv
-                                                cases sv with
-                                                | bool bv =>
-                                                    obtain ⟨tIdx, tBlk, htIdx, htGet,
-                                                      _⟩ := hstep hsort qEnv henv hmem
-                                                    rw [htIdx]; dsimp only
-                                                    obtain ⟨lbl, hlbl,
-                                                      hlblClose⟩ :=
-                                                      closed_lookupRepLabel sigs pf Js
-                                                      pf.bbEntries Js
-                                                      tIdx nb tBlk hClosed htGet
-                                                    rw [hlbl]; dsimp only [LeanQbe.T.wp]
-                                                    refine ⟨fun _ => ?_,
-                                                      fun hf => by rw [hsv] at hf; cases hf⟩
-                                                    apply hlblClose
-                                                    obtain ⟨tIdx2, tBlk2, htIdx2, htGet2, htWp2⟩ :=
-                                                      hstep hsort (SEnv.ofTup pf.localSTys (vals
-                                                        qEnv.toTup))
-                                                        (regEnvRel_ofTup_toTup henv) hmem
-                                                    rw [htIdx] at htIdx2; cases htIdx2
-                                                    rw [htGet] at htGet2; cases htGet2
-                                                    simpa using htWp2
-                                        | _ => simp at hstep
-                                    | _ => simp at hstep
+                                                cases cty with
+                                                | Bool =>
+                                                    dsimp only at hstep
+                                                    dsimp only [compileTerm, compileValue]
+                                                    refine compileExprAux_val_wp hlocs henv
+                                                      32 cond hinfCond hcond (s := .bool) rfl ?_
+                                                    intro sv hsv
+                                                    cases sv with
+                                                    | bool bv =>
+                                                        have hsort' :=
+                                                          localKeysSorted_insertOnly hsort retLoc
+                                                            (some MiniRust.unitValue)
+                                                        have henv' : RegEnvRel pf
+                                                            (st.locals.insertOnly retLoc
+                                                              (some MiniRust.unitValue))
+                                                            qEnv := by
+                                                          rw [← hinitRet]
+                                                          exact regEnvRel_insert_initLocalVal
+                                                            henv hidxRet hsRet
+                                                        obtain ⟨tIdx, tBlk, htIdx, htGet, _⟩ :=
+                                                          hstep hsort' qEnv henv' hmem
+                                                        rw [htIdx]; dsimp only
+                                                        obtain ⟨lbl, hlbl, hlblClose⟩ :=
+                                                          closed_lookupRepLabel sigs pf Js
+                                                            pf.bbEntries Js tIdx nb tBlk
+                                                            hClosed htGet
+                                                        rw [hlbl]; dsimp only [LeanQbe.T.wp]
+                                                        refine ⟨fun _ => ?_,
+                                                          fun hf => by rw [hsv] at hf; cases hf⟩
+                                                        apply hlblClose
+                                                        obtain ⟨tIdx2, tBlk2, htIdx2, htGet2,
+                                                          htWp2⟩ :=
+                                                          hstep hsort'
+                                                            (SEnv.ofTup pf.localSTys
+                                                              (vals qEnv.toTup))
+                                                            (regEnvRel_ofTup_toTup henv') hmem
+                                                        rw [htIdx] at htIdx2; cases htIdx2
+                                                        rw [htGet] at htGet2; cases htGet2
+                                                        simpa using htWp2
+                                                | _ => exact False.elim hstep
+                                        | _ => exact False.elim hstep
+                            | _ => cases hwfTerm
+                | _ => cases hwfTerm
             | Switch val cases fallback =>
-                rw [ht] at hstep hwfTerm htermHud
-                rcases htermHud with ⟨hudVal, hcasesInt, hcasesBool⟩
-                dsimp only [regStepTerm] at hstep
-                cases hval : regEvalVal pf.fn st.locals st.mem val with
-                | none => rw [hval] at hstep; exact hstep.elim
-                | some tv =>
-                    rw [hval] at hstep
-                    rcases tv with ⟨dv, dty⟩
-                    cases dv with
-                    | Int i =>
-                        cases dty with
-                        | Int it =>
-                            obtain ⟨sD, hsD⟩ := regEvalVal_hasSTy hlocs 32 val hwfTerm hval
-                            obtain ⟨hsz, rfl⟩ := sty_ofTy_int_inv hsD
-                            dsimp only [compileTerm, compileValue]
-                            refine compileExprAux_val_wp hlocs henv 32 val hwfTerm hudVal hval
-                              hsD ?_
-                            intro sv hsv
-                            cases sv with
-                            | int _ qdv =>
-                                rcases hsv with ⟨hirep, hqdv⟩
-                                refine compileSwitchCases_wp pf Js qEnv km hsz hirep hqdv
-                                  fallback cases.entries
-                                  (hcasesInt i it hval) ?_
-                                dsimp only at hstep
-                                obtain ⟨tIdx, tBlk, htIdx, htGet, _⟩ := hstep hsort qEnv henv hmem
-                                have htargetEq : (cases.get i).getD fallback =
-                                    match cases.entries.find? (fun (ek,
-                                      _) => compare ek i == .eq) with
-                                    | some (_, bb) => bb | none => fallback := by
-                                  unfold SpecMap.get; cases cases.entries.find? _ <;> rfl
-                                dsimp only at htIdx htGet
-                                rw [htargetEq] at htIdx htGet
-                                obtain ⟨lbl, hlbl,
-                                  hlblClose⟩ := closed_lookupRepLabel sigs pf Js pf.bbEntries Js
-                                  tIdx _ tBlk hClosed htGet
-                                refine ⟨tIdx, lbl, htIdx, hlbl, hlblClose _ _ ?_⟩
-                                obtain ⟨tIdx2, tBlk2, htIdx2, htGet2, htWp2⟩ :=
-                                  hstep hsort (SEnv.ofTup pf.localSTys (vals qEnv.toTup))
-                                    (regEnvRel_ofTup_toTup henv) hmem
-                                dsimp only at htIdx2 htGet2; rw [htargetEq] at htIdx2 htGet2
-                                rw [htIdx] at htIdx2; cases htIdx2
-                                rw [htGet] at htGet2; cases htGet2
-                                simpa using htWp2
-                        | _ => simp at hstep
-                    | _ => simp at hstep
-            | Call _ _ _ _ _ => rw [ht] at hwfTerm; cases hwfTerm
+                rw [ht] at hstep hwfTerm
+                dsimp only [CoreTermWf] at hwfTerm
+                cases hinfVal : inferCoreExprTy pf.fn 32 val with
+                | none => rw [hinfVal] at hwfTerm; cases hwfTerm
+                | some vty0 =>
+                    rw [hinfVal] at hwfTerm
+                    cases vty0 with
+                    | Int it0 =>
+                        dsimp only at hwfTerm
+                        simp only [Bool.and_eq_true, List.all_eq_true] at hwfTerm
+                        rcases hwfTerm with ⟨_, hcasesAll⟩
+                        dsimp only [regStepTerm] at hstep
+                        cases hval : regEvalVal pf.fn st.locals val with
+                        | none => rw [hval] at hstep; exact hstep.elim
+                        | some tv =>
+                            rw [hval] at hstep
+                            rcases tv with ⟨dv, dty⟩
+                            cases dv with
+                            | Int i =>
+                                cases dty with
+                                | Int it =>
+                                    dsimp only at hstep
+                                    cases hsw :
+                                        (pf.fn.blocks.get ((cases.get i).getD fallback)).isSome <;>
+                                      simp only [hsw, Bool.false_eq_true, ↓reduceIte] at hstep
+                                    obtain ⟨heqV, sD, hsD⟩ :=
+                                      inferCoreExprTy_eval hlocs 32 val hinfVal hval
+                                    injection heqV with hit
+                                    subst hit
+                                    obtain ⟨hsz, rfl⟩ := sty_ofTy_int_inv hsD
+                                    dsimp only [compileTerm, compileValue]
+                                    refine compileExprAux_val_wp hlocs henv 32 val
+                                      hinfVal hval hsD ?_
+                                    intro sv hsv
+                                    cases sv with
+                                    | int _ qdv =>
+                                        rcases hsv with ⟨hirep, hqdv⟩
+                                        have hcasesRep : ∀ k' tgt', (k', tgt') ∈ cases.entries →
+                                            it.canRepresent k' = true :=
+                                          fun k' tgt' hmemC => (hcasesAll (k', tgt') hmemC).1
+                                        refine compileSwitchCases_wp pf Js qEnv km hsz
+                                          hirep hqdv fallback cases.entries hcasesRep ?_
+                                        obtain ⟨tIdx, tBlk, htIdx, htGet, _⟩ :=
+                                          hstep hsort qEnv henv hmem
+                                        have htargetEq : (cases.get i).getD fallback =
+                                            match cases.entries.find?
+                                              (fun (ek, _) => compare ek i == .eq) with
+                                            | some (_, bb) => bb
+                                            | none => fallback := by
+                                          unfold SpecMap.get
+                                          cases cases.entries.find? _ <;> rfl
+                                        rw [htargetEq] at htIdx htGet
+                                        obtain ⟨lbl, hlbl, hlblClose⟩ :=
+                                          closed_lookupRepLabel sigs pf Js pf.bbEntries Js
+                                            tIdx _ tBlk hClosed htGet
+                                        refine ⟨tIdx, lbl, htIdx, hlbl, hlblClose _ _ ?_⟩
+                                        obtain ⟨tIdx2, tBlk2, htIdx2, htGet2, htWp2⟩ :=
+                                          hstep hsort
+                                            (SEnv.ofTup pf.localSTys (vals qEnv.toTup))
+                                            (regEnvRel_ofTup_toTup henv) hmem
+                                        rw [htargetEq] at htIdx2 htGet2
+                                        rw [htIdx] at htIdx2; cases htIdx2
+                                        rw [htGet] at htGet2; cases htGet2
+                                        simpa using htWp2
+                                | _ => exact hstep.elim
+                            | _ => exact hstep.elim
+                    | _ => cases hwfTerm
             | Return =>
                 rw [ht] at hstep; dsimp only [regStepTerm] at hstep
-                cases hret : st.locals.get pf.fn.ret with
-                | none => rw [hret] at hstep; exact hstep.elim
-                | some optV =>
-                    rw [hret] at hstep
-                    cases optV with
-                    | none => exact hstep.elim
-                    | some rv =>
-                        obtain ⟨sv, hget,
-                          hval⟩ := henv pf.fn.ret pf.retIdx pf.retSTy hretIdx rv hret
-                        dsimp only [compileTerm]
-                        rw [hget]; simp only [↓reduceDIte, LeanQbe.T.wp]
-                        exact hQ rv st.mem sv.eval hval hmem hstep
+                cases hretTy : pf.fn.locals.get pf.fn.ret with
+                | none => rw [hretTy] at hstep; exact hstep.elim
+                | some _ =>
+                    rw [hretTy] at hstep
+                    cases hret : st.locals.get pf.fn.ret with
+                    | none => rw [hret] at hstep; exact hstep.elim
+                    | some optV =>
+                        rw [hret] at hstep
+                        cases optV with
+                        | none => exact hstep.elim
+                        | some rv =>
+                            obtain ⟨sv, hget, hval⟩ :=
+                              henv pf.fn.ret pf.retIdx pf.retSTy hretIdx rv hret
+                            dsimp only [compileTerm]
+                            rw [hget]; simp only [↓reduceDIte, LeanQbe.T.wp]
+                            exact hQ rv st.mem sv.eval hval hmem hstep
+            | Call _ _ _ _ _ _ | StartUnwind _ _ | StopUnwind _ | ResumeUnwind =>
+                rw [ht] at hwfTerm; cases hwfTerm
   -- Apply `hInv` at `initRegFrame` and jump to `pf.startBbIdx` via `hClosed`.
   obtain ⟨sIdx, sBlk, hsIdx, hsGet, _⟩ := hInv hInitEnv.1 _ hInitEnv.2 hMem
   have hstartIdx : pf.startBbIdx = sIdx := Option.some.inj (hstart.symm.trans hsIdx)
   subst hstartIdx
-  obtain ⟨lbl, hlbl, hlblClose⟩ := closed_lookupRepLabel sigs pf Js pf.bbEntries Js
-    pf.startBbIdx pf.fn.start sBlk hClosed hsGet
+  obtain ⟨lbl, hlbl, hlblClose⟩ :=
+    closed_lookupRepLabel sigs pf Js pf.bbEntries Js pf.startBbIdx pf.fn.start sBlk hClosed hsGet
   rw [hlbl]; dsimp only [LeanQbe.T.wp]
   apply hlblClose
   obtain ⟨sIdx2, sBlk2, hsIdx2, hsGet2, hsWp2⟩ :=
-    hInv hInitEnv.1 (SEnv.ofTup pf.localSTys (vals (initArgEnv (SEnv.default pf.localSTys)
-      pf.argIdxs qArgs).toTup))
+    hInv hInitEnv.1
+      (SEnv.ofTup pf.localSTys
+        (vals (initArgEnv (SEnv.default pf.localSTys) pf.argIdxs qArgs).toTup))
       (regEnvRel_ofTup_toTup hInitEnv.2) hMem
   rw [hsIdx] at hsIdx2; cases hsIdx2
   rw [hsGet] at hsGet2; cases hsGet2

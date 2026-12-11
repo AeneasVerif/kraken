@@ -93,7 +93,7 @@ def forEachUse (fns : Array FnInfo) (caller : FnInfo) (ins : Instr) (p : Nat →
   | .addc _ _ a b c _ _ | .subb _ _ a b c _
   | .st4x a b c _ | .st1x a b c _ | .st8x a b c _ =>
     p a.toNat && p b.toNat && p c.toNat
-  | .movI _ _ | .jmp _ | .trap =>
+  | .movI _ _ | .stackAddr _ _ | .jmp _ | .trap =>
     true
   | .call fnIdx argBase _ =>
     match fns[fnIdx.toNat]? with
@@ -117,7 +117,7 @@ def isDefSlot (fns : Array FnInfo) (ins : Instr) (v : Nat) : Bool :=
   | .clz d .. | .ctz d .. | .popcnt d .. | .bswap d ..
   | .ld1 d .. | .ld2 d .. | .ld4 d .. | .ld8 d .. | .ldBool d ..
   | .ld4x d .. | .ld1x d .. | .ld8d d .. | .ld8x d .. | .ld4d d .. | .ld1d d ..
-  | .incjlt d .. =>
+  | .incjlt d .. | .stackAddr d .. =>
     v == d.toNat
   | .addc d0 d1 .. | .subb d0 d1 .. | .umulw d0 d1 .. | .smulw d0 d1 .. =>
     v == d0.toNat || v == d1.toNat
@@ -234,7 +234,7 @@ def addUseBits (fns : Array FnInfo) (caller : FnInfo) (ins : Instr)
   | .addc _ _ a b c _ _ | .subb _ _ a b c _
   | .st4x a b c _ | .st1x a b c _ | .st8x a b c _ =>
     setBit (setBit (setBit row a) b) c
-  | .movI _ _ | .jmp _ | .trap =>
+  | .movI _ _ | .stackAddr _ _ | .jmp _ | .trap =>
     row
   | .call fnIdx argBase _ =>
     match fns[fnIdx.toNat]? with
@@ -380,7 +380,7 @@ def addUseWordBits (fns : Array FnInfo) (caller : FnInfo) (ins : Instr)
   | .addc _ _ a b c _ _ | .subb _ _ a b c _
   | .st4x a b c _ | .st1x a b c _ | .st8x a b c _ =>
     liveBitSet (liveBitSet (liveBitSet row a.toNat) b.toNat) c.toNat
-  | .movI _ _ | .jmp _ | .trap =>
+  | .movI _ _ | .stackAddr _ _ | .jmp _ | .trap =>
     row
   | .call fnIdx argBase _ =>
     match fns[fnIdx.toNat]? with
@@ -405,7 +405,7 @@ def clearDefWordBits (fns : Array FnInfo) (ins : Instr)
   | .clz d .. | .ctz d .. | .popcnt d .. | .bswap d ..
   | .ld1 d .. | .ld2 d .. | .ld4 d .. | .ld8 d .. | .ldBool d ..
   | .ld4x d .. | .ld1x d .. | .ld8d d .. | .ld8x d .. | .ld4d d .. | .ld1d d ..
-  | .incjlt d .. =>
+  | .incjlt d .. | .stackAddr d .. =>
     liveBitClear row d.toNat
   | .addc d0 d1 .. | .subb d0 d1 .. | .umulw d0 d1 .. | .smulw d0 d1 .. =>
     liveBitClear (liveBitClear row d0.toNat) d1.toNat

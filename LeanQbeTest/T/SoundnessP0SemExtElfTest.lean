@@ -226,7 +226,8 @@ mutual
 /-- Count `.load` nodes in a `TFlat` tree. -/
 def countTFlatLoads {rs : List Ty} : TFlat rs → Nat
   | .load _ _ k => 1 + countTFlatLoads k
-  | .let_ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k => countTFlatLoads k
+  | .let_ _ k | .roAddr _ k | .store _ _ k | .call _ _ _ k _ | .callTable _ _ _ _ k =>
+      countTFlatLoads k
   | .jnz _ t e => countTFlatLoads t + countTFlatLoads e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group bodies k => countTBlocksLoads bodies + countTFlatLoads k

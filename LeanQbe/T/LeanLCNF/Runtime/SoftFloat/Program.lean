@@ -790,7 +790,7 @@ u64 lcnf_float_of_sci(u64 rt, u64 m, u64 neg, u64 e) {
 
 /-- Self-contained pure-C0 IEEE-754 binary64 SoftFloat module (`27` functions, `0` externs,
 `exits = ["lcnf_panic"]`, strictly acyclic). -/
-def softFloatMod : Module := ⟨sfCore_fns, [], ["lcnf_panic"]⟩
+def softFloatMod : Module := ⟨sfCore_fns, [], ["lcnf_panic"], []⟩
 
 end
 

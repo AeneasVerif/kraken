@@ -107,14 +107,18 @@ mutual
     (allowTables : Bool := false) : Bool :=
   match tf with
   | .let_ op k => isDirectLegalOp lt op.code && k.isLegalDirect lt allowTables
+  | .roAddr _ k => lt.widenWidth 64 == 64 && k.isLegalDirect lt allowTables
   | .load t _ k => lt.widenWidth 64 == 64 && isDirectScalarTy lt t && k.isLegalDirect lt allowTables
   | .store (t := t) _ _ k =>
     lt.widenWidth 64 == 64 && isDirectScalarTy lt t && k.isLegalDirect lt allowTables
-  | .call _ (as := as) bs _ k =>
+  | .call _ (as := as) bs _ k _ =>
     as.all (isDirectScalarTy lt) && bs.all (isDirectScalarTy lt) && k.isLegalDirect lt allowTables
   | .callTable _ (as := as) bs _ _ k =>
     allowTables && lt.widenWidth 32 == 32 && as.all (isDirectScalarTy lt) &&
       bs.all (isDirectScalarTy lt) && k.isLegalDirect lt allowTables
+  | .stackalloc _ _ ts body k =>
+    lt.widenWidth 64 == 64 && ts.all (isDirectScalarTy lt) &&
+      body.isLegalDirect lt allowTables && k.isLegalDirect lt allowTables
   | .jnz _ t e => t.isLegalDirect lt allowTables && e.isLegalDirect lt allowTables
   | .jump (ts := ts) _ _ => ts.all (isDirectScalarTy lt)
   | .ret _ => rs.all (isDirectScalarTy lt)
@@ -146,6 +150,11 @@ source `Expr (LVar lt K) (LLab lt KL) rs` tree allocation and polymorphic `denot
     | some args' =>
       legalOp lt ⟨op.code, args'⟩ fun res => legalTFlatExpr lt k (pushTup res vs) ls allowTables
     | none => .hlt
+  | .roAddr sym k =>
+    if h64 : lt.widenWidth 64 = 64 then
+      .roAddr sym fun p =>
+        legalTFlatExpr lt k (⟨i64, (castArgBits h64.symm (.var p), ())⟩ :: vs) ls allowTables
+    else .hlt
   | .load t a k =>
     match denoteArg vs a with
     | some a' =>
@@ -162,11 +171,11 @@ source `Expr (LVar lt K) (LLab lt KL) rs` tree allocation and polymorphic `denot
           (legalTFlatExpr lt k vs ls allowTables)
       else .hlt
     | _, _ => .hlt
-  | .call f (as := as) bs args k =>
+  | .call f (as := as) bs (hint := h) args k =>
     match denoteArgs vs args with
     | some args' =>
-      .call f (as := lt.legalSig as) (bs := lt.legalSig bs) (joinArgs lt args') fun res =>
-        legalTFlatExpr lt k (pushTup (splitParams lt bs res) vs) ls allowTables
+      .call f (as := lt.legalSig as) (bs := lt.legalSig bs) (hint := h) (joinArgs lt args')
+        fun res => legalTFlatExpr lt k (pushTup (splitParams lt bs res) vs) ls allowTables
     | none => .hlt
   | .callTable tbl (as := as) bs idx args k =>
     match denoteArg vs idx, denoteArgs vs args with
@@ -179,6 +188,14 @@ source `Expr (LVar lt K) (LLab lt KL) rs` tree allocation and polymorphic `denot
         else .hlt
       else .hlt
     | _, _ => .hlt
+  | .stackalloc size align ts body k =>
+    if h64 : lt.widenWidth 64 = 64 then
+      .stackalloc size align (ts := lt.legalSig ts)
+        (fun p d =>
+          legalTFlatExpr lt body (⟨i64, (castArgBits h64.symm (.var p), ())⟩ :: vs)
+            [⟨ts, d⟩] allowTables)
+        (fun res => legalTFlatExpr lt k (pushTup (splitParams lt ts res) vs) ls allowTables)
+    else .hlt
   | .jnz c t e =>
     match denoteArg vs c with
     | some c' =>

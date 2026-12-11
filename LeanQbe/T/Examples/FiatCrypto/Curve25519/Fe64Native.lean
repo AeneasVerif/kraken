@@ -42,7 +42,7 @@ def fe64SubLimbsFn : Fn :=
 
 def fe64NativeMod : Module :=
   ⟨[fe64MulFn, fe64SqrFn, fe64AddFn, fe64SubFn,
-    fe64MulLimbsFn, fe64SqrLimbsFn, fe64AddLimbsFn, fe64SubLimbsFn], [], []⟩
+    fe64MulLimbsFn, fe64SqrLimbsFn, fe64AddLimbsFn, fe64SubLimbsFn], [], [], []⟩
 
 def fe64Abi : NativeAbi := fiatBinAbi 32
 def fe64UnaryAbi : NativeAbi := fiatUnaryAbi 32

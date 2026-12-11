@@ -2005,7 +2005,7 @@ theorem armCmnImmInstr_asmV2_roundtrip {w : Nat} (rw : RegWidth) (a : XReg) (c :
         have h4096 : Int.ofNat 4096 = (4096 : Int) := rfl
         rw [h4096]; exact ⟨by omega, by omega⟩
       dsimp only [encodeInstr, selectEncoding, armCmnImmInstrI, armIselInsI, selectAddSubE,
-        resolveUImm, evalConstInt, emitRow]
+        resolveAddSubImm12, resolveUImm, evalConstInt, emitRow]
       simp only [Int64.toInt_ofNat_of_lt hlt64, hif, Bool.false_eq_true, ↓reduceIte, hf,
         bind, Except.bind, Int.toNat_natCast]
     · split at hei
@@ -2022,7 +2022,7 @@ theorem armCmnImmInstr_asmV2_roundtrip {w : Nat} (rw : RegWidth) (a : XReg) (c :
           have h4096 : Int.ofNat 4096 = (4096 : Int) := rfl
           rw [h4096]; exact ⟨by omega, by omega⟩
         dsimp only [encodeInstr, selectEncoding, armCmnImmInstrI, armIselInsI, selectAddSubE,
-          resolveUImm, evalConstInt, emitRow]
+          resolveAddSubImm12, resolveUImm, evalConstInt, emitRow]
         simp only [Int64.toInt_ofNat_of_lt hdiv64, hif, Bool.false_eq_true, ↓reduceIte, hf,
           bind, Except.bind, Int.toNat_natCast]
       · cases hei

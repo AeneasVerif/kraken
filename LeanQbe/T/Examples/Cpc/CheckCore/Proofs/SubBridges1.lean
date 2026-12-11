@@ -49,23 +49,21 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Spec.SubDispatch
 
 /-! ## 1. `RArray` Builder, `ccEvalSymApply`, & Unified `SubEvalBundle` -/
 
-@[expose] public section
-
 /-- Build a `Lean.RArray α` from `f : Nat → α` covering indices `lo .. lo + n`. -/
-def rarrayOfFnAux {α : Type} (f : Nat → α) (lo : Nat) : Nat → Lean.RArray α
+@[expose] public def rarrayOfFnAux {α : Type} (f : Nat → α) (lo : Nat) : Nat → Lean.RArray α
   | 0 => .leaf (f lo)
   | n + 1 => .branch (lo + 1) (.leaf (f lo)) (rarrayOfFnAux f (lo + 1) n)
 
 /-- Build a `Lean.RArray α` from `f : Nat → α` covering indices `0 .. n`. -/
-def rarrayOfFn {α : Type} (f : Nat → α) (n : Nat) : Lean.RArray α :=
+@[expose] public def rarrayOfFn {α : Type} (f : Nat → α) (n : Nat) : Lean.RArray α :=
   rarrayOfFnAux f 0 n
 
 /-- Universal single-carrier sort family for `CC01`. -/
-abbrev CcUnivSorts (tm : TheoryModel) : Nat → Type :=
+public abbrev CcUnivSorts (tm : TheoryModel) : Nat → Type :=
   fun _ => Option (DynVal tm.R tm.U tm.D)
 
 /-- Apply symbol `csym` in `M : Model sig` to optional `DynVal` arguments (`none` on mismatch). -/
-noncomputable def ccEvalSymApply {sig : Sig} (M : Model sig) (csym : Nat)
+private noncomputable def ccEvalSymApply {sig : Sig} (M : Model sig) (csym : Nat)
     (odvs : List (Option (DynVal M.R M.U M.D))) : Option (DynVal M.R M.U M.D) := do
   if hSym : csym < sig.funs.length then
     let dvs ← odvs.mapM id
@@ -75,7 +73,7 @@ noncomputable def ccEvalSymApply {sig : Sig} (M : Model sig) (csym : Nat)
   else none
 
 /-- Evaluator-agnostic semantic bundle unifying `.qfBasic` and `.fullDtQuant` sub-checker proofs. -/
-structure SubEvalBundle (d : DagView) (tm : TheoryModel)
+public structure SubEvalBundle (d : DagView) (tm : TheoryModel)
     (ev : Nat → DynVal tm.R tm.U tm.D) (holds : Nat → Prop) : Prop where
   ctx : PureDagEvalCtx d tm ev holds
   intHom : IsIntHom d (fun i => (castDynVal? .int (ev i)).getD 0)
@@ -172,8 +170,6 @@ structure SubEvalBundle (d : DagView) (tm : TheoryModel)
       d.nodeSortExt i = .bv (hi - lo + 1) →
       bval (hi - lo + 1) i = BitVec.extractLsb' lo (hi - lo + 1) (bval xw cX.toNat))
 
-end
-
 /-! ## 2. `rarrayOfFn_get` & `.qfBasic` / `.fullDtQuant` Bundle Constructors -/
 
 private theorem rarrayOfFnAux_get {α : Type} (f : Nat → α) :
@@ -213,8 +209,10 @@ private theorem extractBoundedPoolChildren?_one_inv {pool : Array UInt32} {bound
   unfold extractBoundedPoolChildren? at hb
   simp only [hOff, ↓reduceDIte, hEq] at hb
   by_cases ha0 : a0.toNat < bound; rotate_left; · simp [ha0] at hb
-  simp only [ha0, ↓reduceDIte, extractBoundedPoolChildren?, Option.some.injEq] at hb
-  exact ⟨ha0, hb.symm⟩
+  simp only [ha0, ↓reduceDIte] at hb
+  dsimp only [extractBoundedPoolChildren?] at hb
+  cases hb
+  exact ⟨ha0, rfl⟩
 
 private theorem extractBoundedPoolChildren?_two_inv {pool : Array UInt32} {bound off : Nat}
     {a0 a1 : UInt32} {bArgs : List { c : Nat // c < bound }}
@@ -718,7 +716,8 @@ public theorem pureDag_holds_eq_any (hctx : PureDagEvalCtx d tm ev holds)
   rcases pureDag_in2_spec hctx hi hr har hopS (by decide) with ⟨hc0, hc1, pref, _, hprefS, hty⟩
   have hc0P : nr.a0.toNat < pref.size := by omega
   have hc1P : nr.a1.toNat < pref.size := by omega
-  simp only [checkOpTypingB, List.map_cons, List.map_nil, hc0P, hc1P, ↓reduceDIte,
+  dsimp only [checkOpTypingB] at hty
+  simp only [List.map_cons, List.map_nil, hc0P, hc1P, ↓reduceDIte,
     allEqSort, Bool.and_eq_true, beq_iff_eq] at hty
   have hsEq : d.nodeSortExt nr.a0.toNat = d.nodeSortExt nr.a1.toNat :=
     (hprefS _ hc0P).symm.trans (hty.1.1.symm.trans (hprefS _ hc1P))
@@ -729,7 +728,8 @@ public theorem pureDag_holds_eq_any (hctx : PureDagEvalCtx d tm ev holds)
     (ev nr.a1.toNat).1 = σ) with ⟨x1, _, hdv1⟩
   have hevI := hctx.in2Eq i hi nr .eq ⟨.bool, x0 = x1⟩ hr har hopS (by decide) rfl hc0 hc1 (by
     rw [hdv0, hdv1]; dsimp only [σ]
-    simp [evalTheoryOp?, castDynList?, castDynVal?_self])
+    dsimp only [evalTheoryOp?, Bind.bind, Option.bind]
+    simp only [castDynList?, castDynVal?_self, Bind.bind, Option.bind])
   refine ⟨hc0, hc1, hsEq, ?_⟩
   rw [hctx.holdsEq i hi, hevI, hdv0, hdv1]
   dsimp only [dynHolds]
@@ -746,7 +746,8 @@ public theorem pureDag_holds_distinct_any (hctx : PureDagEvalCtx d tm ev holds)
   rcases pureDag_in2_spec hctx hi hr har hopS (by decide) with ⟨hc0, hc1, pref, _, hprefS, hty⟩
   have hc0P : nr.a0.toNat < pref.size := by omega
   have hc1P : nr.a1.toNat < pref.size := by omega
-  simp only [checkOpTypingB, List.map_cons, List.map_nil, hc0P, hc1P, ↓reduceDIte,
+  dsimp only [checkOpTypingB] at hty
+  simp only [List.map_cons, List.map_nil, hc0P, hc1P, ↓reduceDIte,
     allEqSort, Bool.and_eq_true, beq_iff_eq] at hty
   have hsEq : d.nodeSortExt nr.a0.toNat = d.nodeSortExt nr.a1.toNat :=
     (hprefS _ hc0P).symm.trans (hty.1.1.symm.trans (hprefS _ hc1P))
@@ -758,7 +759,8 @@ public theorem pureDag_holds_distinct_any (hctx : PureDagEvalCtx d tm ev holds)
   have hevI := hctx.in2Eq i hi nr .distinct ⟨.bool, Core.smtDistinct [x0, x1]⟩
     hr har hopS (by decide) rfl hc0 hc1 (by
       rw [hdv0, hdv1]; dsimp only [σ]
-      simp [evalTheoryOp?, castDynList?, castDynVal?_self])
+      dsimp only [evalTheoryOp?, Bind.bind, Option.bind]
+      simp only [castDynList?, castDynVal?_self, Bind.bind, Option.bind])
   refine ⟨hc0, hc1, hsEq, ?_⟩
   rw [hctx.holdsEq i hi, hevI, hdv0, hdv1]
   dsimp only [dynHolds]
@@ -817,7 +819,7 @@ public theorem pureDag_subLitJustifiesEq_holds (hctx : PureDagEvalCtx d tm ev ho
         have hnot := (pureDag_unwrapNot_holds hctx hun).2.2.2.2
         exact hnot.trans (not_congr (eqMatch hm.2))
 
-public theorem pureDag_holds_intCmp_iff (hctx : PureDagEvalCtx d tm ev holds)
+private theorem pureDag_holds_intCmp_iff (hctx : PureDagEvalCtx d tm ev holds)
     {i : Nat} {nr : NodeRec} (hr : d.nodeRec? i = some nr) (har : nr.ar = .inline2)
     (hs0 : d.nodeSortExt nr.a0.toNat = .int) (hs1 : d.nodeSortExt nr.a1.toNat = .int)
     (hopOk : IsIntCmpOp nr.op) :
@@ -848,8 +850,8 @@ public theorem pureDag_holds_intCmp_iff (hctx : PureDagEvalCtx d tm ev holds)
     have hevI := hctx.in2Eq i hi nr op ⟨.bool, rel a b⟩ hr har hopS hnT hni hc0 hc1 (by
       rw [hev0, hev1]; dsimp only [a, b, ival]
       rcases hdom with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> {
-        simp [evalTheoryOp?, Ints.intLe, Ints.intLt, Ints.intGe, Ints.intGt,
-          castDynList?, castDynVal?_self] })
+        dsimp only [evalTheoryOp?, Ints.intLe, Ints.intLt, Ints.intGe, Ints.intGt]
+        simp only [castDynList?, castDynVal?_self, Bind.bind, Option.bind] })
     exact (hctx.holdsEq i hi).trans (by rw [hevI]; rfl)
   rcases hopOk with hop | hop | hop | hop | hop
   · rw [hop]; simp only [↓reduceIte]; exact mkCmp (Or.inl ⟨rfl, rfl⟩) hop
@@ -875,7 +877,7 @@ public theorem pureDag_holds_intCmp_iff (hctx : PureDagEvalCtx d tm ev holds)
       ↓reduceIte, true_and]
     exact hiff.trans hEq
 
-public theorem pureDag_holds_realCmp_iff (hctx : PureDagEvalCtx d tm ev holds)
+private theorem pureDag_holds_realCmp_iff (hctx : PureDagEvalCtx d tm ev holds)
     {i : Nat} {nr : NodeRec} (hr : d.nodeRec? i = some nr) (har : nr.ar = .inline2)
     (hs0 : d.nodeSortExt nr.a0.toNat = .real) (hs1 : d.nodeSortExt nr.a1.toNat = .real)
     (hopOk : IsRealCmpOp nr.op) :
@@ -908,8 +910,8 @@ public theorem pureDag_holds_realCmp_iff (hctx : PureDagEvalCtx d tm ev holds)
     have hevI := hctx.in2Eq i hi nr op ⟨.bool, rel a b⟩ hr har hopS hnT hni hc0 hc1 (by
       rw [hev0, hev1]; dsimp only [a, b, rval]
       rcases hdom with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> {
-        simp [evalTheoryOp?, Reals.realLe, Reals.realLt, Reals.realGe, Reals.realGt,
-          castDynList?, castDynVal?_self] })
+        dsimp only [evalTheoryOp?, Reals.realLe, Reals.realLt, Reals.realGe, Reals.realGt]
+        simp only [castDynList?, castDynVal?_self, Bind.bind, Option.bind] })
     exact (hctx.holdsEq i hi).trans (by rw [hevI]; rfl)
   rcases hopOk with hop | hop | hop | hop | hop
   · rw [hop]; simp only [↓reduceIte]; exact mkCmp (Or.inl ⟨rfl, rfl⟩) hop
@@ -1280,7 +1282,7 @@ private theorem linHypJustified_holds_real {d : DagView} {tm : TheoryModel}
       (fun u => if u == 0 then (1 : tm.R) else nodeVal (vmapTids.getD (u - 1) 0).toNat)
       (n := 1 + vmapTids.length) (i := v + 1) (by omega)
   rcases hJ with ⟨tc0, htc0, rfl⟩ | hCl
-  · simp only [Linarith.LinHyp.holds, Linarith.denoteTerms]
+  · dsimp only [Linarith.LinHyp.holds, Linarith.denoteTerms]
     rw [hctx0, AddCommMonoid.add_zero, Ring.zsmul_eq_intCast_mul, Semiring.mul_one]
     change RealField.ofInt (R := tm.R) tc0 < 0
     rw [← RealField.ofInt_zero (R := tm.R)]
@@ -1347,7 +1349,7 @@ public theorem subBundle_rawSubLfk_sound {d : DagView} {tm : TheoryModel}
       rcases hEdges e he with ⟨huLt, hvLt, hJ⟩
       have hh : (⟨.le, [⟨e.u + 1, 1⟩, ⟨e.v + 1, -1⟩, ⟨0, -e.k⟩]⟩ : Linarith.LinHyp).holds lfkCtx :=
         linHypJustified_holds_int hB hPrems hNotConcl hJ
-      simp only [Linarith.LinHyp.holds, Linarith.denoteTerms] at hh
+      dsimp only [Linarith.LinHyp.holds, Linarith.denoteTerms] at hh
       have h0 : lfkCtx.get 0 = 1 := rarrayOfFn_get _ (by omega)
       have hu : ordCtx.get e.u = lfkCtx.get (e.u + 1) := rarrayOfFn_get _ (by omega)
       have hv : ordCtx.get e.v = lfkCtx.get (e.v + 1) := rarrayOfFn_get _ (by omega)
@@ -1367,7 +1369,7 @@ public theorem subBundle_rawSubLfk_sound {d : DagView} {tm : TheoryModel}
       rcases hEdges e he with ⟨huLt, hvLt, hJ⟩
       have hh : (⟨.le, [⟨e.u + 1, 1⟩, ⟨e.v + 1, -1⟩, ⟨0, -e.k⟩]⟩ : Linarith.LinHyp).holds lfkCtx :=
         linHypJustified_holds_real hB has0 hPrems hNotConcl hJ
-      simp only [Linarith.LinHyp.holds, Linarith.denoteTerms] at hh
+      dsimp only [Linarith.LinHyp.holds, Linarith.denoteTerms] at hh
       have h0 : lfkCtx.get 0 = 1 := rarrayOfFn_get _ (by omega)
       have hu : ordCtx.get e.u = lfkCtx.get (e.u + 1) := rarrayOfFn_get _ (by omega)
       have hv : ordCtx.get e.v = lfkCtx.get (e.v + 1) := rarrayOfFn_get _ (by omega)
@@ -1410,12 +1412,12 @@ public theorem subBundle_rawSubLiaBb_sound {d : DagView} {tm : TheoryModel}
       · have hle : ival (vmapTids.getD (vIdx - 1) 0).toNat ≤ -cstC := by
           simpa using hPath _ hMem
         rcases hForm with rfl | rfl <;> {
-          simp only [Linarith.LinHyp.holds, Linarith.denoteTerms]
+          dsimp only [Linarith.LinHyp.holds, Linarith.denoteTerms]
           rw [hv, h0]; simp only [int_zsmul]; omega }
       · have hge : cstC ≤ ival (vmapTids.getD (vIdx - 1) 0).toNat := by
           simpa using hPath _ hMem
         rcases hForm with rfl | rfl <;> {
-          simp only [Linarith.LinHyp.holds, Linarith.denoteTerms]
+          dsimp only [Linarith.LinHyp.holds, Linarith.denoteTerms]
           rw [hv, h0]; simp only [int_zsmul]; omega }
   | split path varTid kval _ _ _ _ ihL ihR =>
     intro hPath
@@ -1887,7 +1889,7 @@ private theorem evalBvConcatLoop_spec (hctx : PureDagEvalCtx d tm ev holds) :
   induction rest with
   | nil =>
     intro wAcc acc tw _ hsum
-    simp only [List.map_nil, sumBvWidths?.loop, Option.some.injEq] at hsum; subst hsum
+    cases Option.some.inj hsum
     exact ⟨(fun _ hm => by cases hm), rfl, rfl⟩
   | cons ck tl ih =>
     intro wAcc acc tw hlt hsum

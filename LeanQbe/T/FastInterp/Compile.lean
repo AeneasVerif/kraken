@@ -338,11 +338,13 @@ mutual
 /-- Exact emitted bytecode length for `TFlat rs` under depth context `dctx`, independent of PCs. -/
 def size (dctx : DepthCtx) {rs : List Ty} : TFlat rs → Nat
   | .let_ (ts := ts) op k => sizeOp op + size (dctx.pushDepth ts.length) k
+  | .roAddr _ _ => 1
   | .load _ a k => argImmCost a + 1 + size (dctx.pushDepth 1) k
   | .store v a k => argImmCost v + argImmCost a + 1 + size dctx k
-  | .call _ (as := as) bs _ k => as.length + 1 + size (dctx.pushDepth bs.length) k
+  | .call _ (as := as) bs _ k _ => as.length + 1 + size (dctx.pushDepth bs.length) k
   | .callTable _ (as := as) bs idx _ k =>
     as.length + argImmCost idx + 1 + size (dctx.pushDepth bs.length) k
+  | .stackalloc _ _ _ _ _ => 1
   | .jnz (.imm true) t _ => size dctx t
   | .jnz (.imm false) _ e => size dctx e
   | .jnz (.var _) t e => 1 + size dctx e + size dctx t
@@ -380,13 +382,14 @@ def emit (base : Nat) (ctx : Ctx) {rs : List Ty} : TFlat rs → List Instr
   | .let_ (ts := ts) op k =>
     let codeOp := emitOp ctx.depth op
     codeOp ++ emit (base + codeOp.length) (ctx.pushDepth ts.length) k
+  | .roAddr _ _ => [.trap]
   | .load t a k =>
     let codeLd := emitLoad ctx.depth t a
     codeLd ++ emit (base + codeLd.length) (ctx.pushDepth 1) k
   | .store v a k =>
     let codeSt := emitStore ctx.depth v a
     codeSt ++ emit (base + codeSt.length) ctx k
-  | .call f (as := as) bs args k =>
+  | .call f (as := as) bs args k _ =>
     let pre := emitArgsTo ctx.depth ctx.depth args
     let callIns := match lookupFnIdx ctx.fnTable f as bs with
       | some idx => .call (UInt32.ofNat idx) (UInt16.ofNat ctx.depth) (UInt16.ofNat ctx.depth)
@@ -403,6 +406,7 @@ def emit (base : Nat) (ctx : Ctx) {rs : List Ty} : TFlat rs → List Instr
       | none => .trap
     preArgs ++ preIdx ++ [callIns] ++
       emit (base + preArgs.length + preIdx.length + 1) (ctx.pushDepth bs.length) k
+  | .stackalloc _ _ _ _ _ => [.trap]
   | .jnz (.imm true) t _ => emit base ctx t
   | .jnz (.imm false) _ e => emit base ctx e
   | .jnz (.var i) t e =>
@@ -455,7 +459,7 @@ def instrReqSlots (fnMeta : Array (Nat × Nat)) (retCount : Nat) : Instr → Nat
   | .ld1 d a _ | .ld2 d a _ | .ld4 d a _ | .ld8 d a _ | .ldBool d a
   | .st1 d a | .st2 d a | .st4 d a | .st8 d a =>
     max (d.toNat + 1) (a.toNat + 1)
-  | .movI d _ | .jnz d _ => d.toNat + 1
+  | .movI d _ | .stackAddr d _ | .jnz d _ => d.toNat + 1
   | .select d c a b | .umulw d c a b _ _ | .smulw d c a b _ _ _ =>
     max (max (d.toNat + 1) (c.toNat + 1)) (max (a.toNat + 1) (b.toNat + 1))
   | .addc d0 d1 a b c _ _ | .subb d0 d1 a b c _ =>

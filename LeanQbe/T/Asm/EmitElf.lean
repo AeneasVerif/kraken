@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Asm.Elf64
+public import LeanQbe.T.Rodata
 import Std.Data.HashSet
 
 /-!
@@ -84,6 +85,38 @@ symbols, and relocations. -/
   { mach
     text
     textAlign
+    syms := defSyms ++ extSyms
+    mapSyms
+    relocs
+    emitTextSectionSym := true }
+
+/-- Assemble target-neutral `Elf64Input` with separate `.rodata` section (`SHF_ALLOC`,
+`STT_OBJECT`, `st_shndx = 2`) from lowered `.text` bytes, labels, mapping symbols, relocations,
+and a packed `PackedRodata` image. -/
+@[expose] def mkElf64InputWithRodata (mach : ElfMach) (text : ByteArray) (textAlign : Nat)
+    (codeEnd : Nat) (labels : List ElfLabel) (relocs : List ElfReloc)
+    (packed : PackedRodata) (mapSyms : List ElfMapSym := [])
+    (exportSyms? : Option (List String) := none) : Elf64Input :=
+  let defFnSyms := collectDefinedSyms labels codeEnd exportSyms?
+  let roSyms : List ElfSymDef :=
+    if packed.bytes.isEmpty then []
+    else
+      packed.entries.map fun e =>
+        { name := e.name
+          textOff := e.offset
+          isGlobal := e.isGlobal
+          isDefined := true
+          size := e.size
+          isFunc := false
+          isHidden := false
+          inRodata := true }
+  let defSyms := defFnSyms ++ roSyms
+  let extSyms := collectExternSyms (defSyms.map (·.name)) relocs
+  { mach
+    text
+    textAlign
+    rodata := packed.bytes
+    rodataAlign := packed.maxAlign
     syms := defSyms ++ extSyms
     mapSyms
     relocs

@@ -391,16 +391,22 @@ def assumeBits {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (next : N
     match op.abLet F next with
     | .elim res => assumeBits next F (k res)
     | .emit op' wrap => .let_ op' fun xs => assumeBits (next + ts.length) F (k (wrap xs))
+  | .roAddr sym k =>
+    .roAddr sym fun p => assumeBits (next + 1) F (k (ABVal.fresh p next))
   | .load t a k =>
     .load t a.abOut fun v => assumeBits (next + 1) F (k (ABVal.fresh v next))
   | .store v a k =>
     .store v.abOut a.abOut (assumeBits next F k)
-  | .call f (bs := bs) args k =>
-    .call f (tupAOut args) fun xs =>
+  | .call f (bs := bs) (hint := h) args k =>
+    .call f (hint := h) (tupAOut args) fun xs =>
       assumeBits (next + bs.length) F (k (freshABVals bs xs next))
   | .callTable tbl (bs := bs) idx args k =>
     .callTable tbl idx.abOut (tupAOut args) fun xs =>
       assumeBits (next + bs.length) F (k (freshABVals bs xs next))
+  | .stackalloc size align (ts := ts) body k =>
+    .stackalloc size align
+      (fun p d => assumeBits (next + 1) F (body (ABVal.fresh p next) d))
+      (fun xs => assumeBits (next + ts.length) F (k (freshABVals ts xs next)))
   | .jnz c t e =>
     .jnz c.abOut (assumeBits next (c.abInfo.nf ++ F) t) (assumeBits next (c.abInfo.zf ++ F) e)
   | .jump j args => .jump j (tupAOut args)

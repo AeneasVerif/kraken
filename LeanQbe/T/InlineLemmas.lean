@@ -26,35 +26,51 @@ namespace LeanQbe.T
 
 /-! ## Callee lookup and block-projection helpers -/
 
-theorem lookupCallee_mem :
+theorem lookupCallee_mem_stackBodiesNoRet :
     ∀ {cands : List Fn} {f : Sym} {as bs : List Ty} {callee : Func as bs},
     lookupCallee cands f as bs = some callee →
-    ∃ fn ∈ cands, fn.name = f ∧
+    ∃ fn ∈ cands, fn.name = f ∧ fn.stackBodiesNoRet = true ∧
       ∃ (ha : fn.as = as) (hr : fn.rs = bs), callee = (ha ▸ hr ▸ fn.body)
   | [], _, _, _, _, h => by dsimp only [lookupCallee] at h; cases h
   | fn :: rest, f, as, bs, callee, h => by
       dsimp only [lookupCallee] at h
       split at h
-      · rename_i hname
-        have hname' : fn.name = f := eq_of_beq hname
+      · rename_i hcond
+        rw [Bool.and_eq_true] at hcond
+        have hname' : fn.name = f := eq_of_beq hcond.1
         cases ha_dec : listTyDecEq fn.as as with
         | isFalse _ =>
             rw [ha_dec] at h
-            obtain ⟨g, hg, hgn, hga, hgr, hgb⟩ := lookupCallee_mem h
-            exact ⟨g, List.mem_cons_of_mem _ hg, hgn, hga, hgr, hgb⟩
+            obtain ⟨g, hg, hgn, hgs, hga, hgr, hgb⟩ := lookupCallee_mem_stackBodiesNoRet h
+            exact ⟨g, List.mem_cons_of_mem _ hg, hgn, hgs, hga, hgr, hgb⟩
         | isTrue ha =>
             rw [ha_dec] at h
             cases hr_dec : listTyDecEq fn.rs bs with
             | isFalse _ =>
                 rw [hr_dec] at h
-                obtain ⟨g, hg, hgn, hga, hgr, hgb⟩ := lookupCallee_mem h
-                exact ⟨g, List.mem_cons_of_mem _ hg, hgn, hga, hgr, hgb⟩
+                obtain ⟨g, hg, hgn, hgs, hga, hgr, hgb⟩ := lookupCallee_mem_stackBodiesNoRet h
+                exact ⟨g, List.mem_cons_of_mem _ hg, hgn, hgs, hga, hgr, hgb⟩
             | isTrue hr =>
                 rw [hr_dec] at h
                 injection h with hcal
-                exact ⟨fn, List.mem_cons_self, hname', ha, hr, hcal.symm⟩
-      · obtain ⟨g, hg, hgn, hga, hgr, hgb⟩ := lookupCallee_mem h
-        exact ⟨g, List.mem_cons_of_mem _ hg, hgn, hga, hgr, hgb⟩
+                exact ⟨fn, List.mem_cons_self, hname', hcond.2, ha, hr, hcal.symm⟩
+      · obtain ⟨g, hg, hgn, hgs, hga, hgr, hgb⟩ := lookupCallee_mem_stackBodiesNoRet h
+        exact ⟨g, List.mem_cons_of_mem _ hg, hgn, hgs, hga, hgr, hgb⟩
+
+theorem lookupCallee_mem {cands : List Fn} {f : Sym} {as bs : List Ty} {callee : Func as bs}
+    (h : lookupCallee cands f as bs = some callee) :
+    ∃ fn ∈ cands, fn.name = f ∧
+      ∃ (ha : fn.as = as) (hr : fn.rs = bs), callee = (ha ▸ hr ▸ fn.body) := by
+  obtain ⟨fn, hfn, hnm, _, ha, hr, hb⟩ := lookupCallee_mem_stackBodiesNoRet h
+  exact ⟨fn, hfn, hnm, ha, hr, hb⟩
+
+theorem spliceNoRetB_get {V : Ty → Type} {L : List Ty → Type} {calleeRs callerRs : List Ty} :
+    {sig : List (List Ty)} → {bs : Blocks (Arg V) L calleeRs sig} →
+    {ts : List Ty} → (i : Member ts sig) → (xs : Tup V ts) →
+    (spliceNoRetB (callerRs := callerRs) bs).get i xs =
+      spliceNoRet (bs.get i (toArgTup xs))
+  | _, .cons _ _, _, Member.here, _ => rfl
+  | _, .cons _ _, _, Member.there i, xs => spliceNoRetB_get i xs
 
 theorem spliceRetB_get {V : Ty → Type} {L : List Ty → Type} {calleeRs callerRs : List Ty}
     (joinLbl : L calleeRs) :
@@ -86,11 +102,13 @@ theorem Expr.callsOk_mono {allowed allowed' : List SigEntry} {exits : List Sym}
     e.callsOk allowed exits → e.callsOk allowed' exits := by
   induction e using Expr.induct with
   | let_ _ _ ih => intro h; exact ih (Tup.units _) h
+  | roAddr _ _ ih => intro h; exact ih () h
   | load _ _ _ ih => intro h; exact ih () h
   | store _ _ _ ih => intro h; exact ih h
   | call _ _ _ ih => intro ⟨hm, hk⟩; exact ⟨hsub _ hm, ih (Tup.units _) hk⟩
   | callTable _ _ _ _ ih =>
       intro ⟨hm, hk⟩; exact ⟨fun f hf => hsub _ (hm f hf), ih (Tup.units _) hk⟩
+  | stackalloc _ _ _ _ ihb ihk => intro ⟨hb, hk⟩; exact ⟨ihb () () hb, ihk (Tup.units _) hk⟩
   | jnz _ _ _ iht ihe => intro ⟨ht, he⟩; exact ⟨iht ht, ihe he⟩
   | jump _ _ | ret _ | exit _ _ | hlt => intro h; exact h
   | group _ _ ihb ihk =>
@@ -104,86 +122,413 @@ theorem Fn.callsOk_mono {allowed allowed' : List SigEntry} {exits : List Sym}
     fn.callsOk allowed exits → fn.callsOk allowed' exits :=
   Expr.callsOk_mono hsub _
 
-/-! ## Soundness, `Wf`, and `callsOk` of `spliceRet` -/
+/-! ## Soundness, `Wf`, and `callsOk` of `spliceNoRet` and `spliceRet` -/
+
+/-- Structural predicate stating that an `Expr` contains no `.ret` node. -/
+inductive ExprNoRet {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} : Expr V L rs → Prop
+  | let_ {ts op k} : (∀ xs, ExprNoRet (k xs)) → ExprNoRet (.let_ (ts := ts) op k)
+  | roAddr {sym k} : (∀ p, ExprNoRet (k p)) → ExprNoRet (.roAddr sym k)
+  | load {t a k} : (∀ v, ExprNoRet (k v)) → ExprNoRet (.load t a k)
+  | store {t v a k} : ExprNoRet k → ExprNoRet (.store (t := t) v a k)
+  | call {f as bs hint args k} : (∀ xs, ExprNoRet (k xs)) →
+      ExprNoRet (.call f (as := as) (bs := bs) (hint := hint) args k)
+  | callTable {tbl as bs idx args k} : (∀ xs, ExprNoRet (k xs)) →
+      ExprNoRet (.callTable tbl (as := as) (bs := bs) idx args k)
+  | stackalloc {size align ts body k} :
+      (∀ p d, ExprNoRet (body p d)) → (∀ xs, ExprNoRet (k xs)) →
+      ExprNoRet (.stackalloc size align (ts := ts) body k)
+  | jnz {c t e} : ExprNoRet t → ExprNoRet e → ExprNoRet (.jnz c t e)
+  | jump {ts j args} : ExprNoRet (.jump (ts := ts) j args)
+  | exit {f as args} : ExprNoRet (.exit f (as := as) args)
+  | hlt : ExprNoRet .hlt
+  | group {sig bodies k} :
+      (∀ Js {ts} (i : Member ts sig) xs, ExprNoRet ((bodies Js).get i xs)) →
+      (∀ Js, ExprNoRet (k Js)) →
+      ExprNoRet (.group (sig := sig) bodies k)
+
+/-- Structural predicate stating that no `.stackalloc` body in an `Expr` contains `.ret`. -/
+inductive StackBodiesNoRet {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
+    Expr V L rs → Prop
+  | let_ {ts op k} : (∀ xs, StackBodiesNoRet (k xs)) → StackBodiesNoRet (.let_ (ts := ts) op k)
+  | roAddr {sym k} : (∀ p, StackBodiesNoRet (k p)) → StackBodiesNoRet (.roAddr sym k)
+  | load {t a k} : (∀ v, StackBodiesNoRet (k v)) → StackBodiesNoRet (.load t a k)
+  | store {t v a k} : StackBodiesNoRet k → StackBodiesNoRet (.store (t := t) v a k)
+  | call {f as bs hint args k} : (∀ xs, StackBodiesNoRet (k xs)) →
+      StackBodiesNoRet (.call f (as := as) (bs := bs) (hint := hint) args k)
+  | callTable {tbl as bs idx args k} : (∀ xs, StackBodiesNoRet (k xs)) →
+      StackBodiesNoRet (.callTable tbl (as := as) (bs := bs) idx args k)
+  | stackalloc {size align ts body k} :
+      (∀ p d, ExprNoRet (body p d)) → (∀ xs, StackBodiesNoRet (k xs)) →
+      StackBodiesNoRet (.stackalloc size align (ts := ts) body k)
+  | jnz {c t e} : StackBodiesNoRet t → StackBodiesNoRet e → StackBodiesNoRet (.jnz c t e)
+  | jump {ts j args} : StackBodiesNoRet (.jump (ts := ts) j args)
+  | ret {vs} : StackBodiesNoRet (.ret vs)
+  | exit {f as args} : StackBodiesNoRet (.exit f (as := as) args)
+  | hlt : StackBodiesNoRet .hlt
+  | group {sig bodies k} :
+      (∀ Js {ts} (i : Member ts sig) xs, StackBodiesNoRet ((bodies Js).get i xs)) →
+      (∀ Js, StackBodiesNoRet (k Js)) →
+      StackBodiesNoRet (.group (sig := sig) bodies k)
+
+private theorem blocksHasRet_get {rs : List Ty} :
+    {sig : List (List Ty)} → {bs : Blocks (fun _ => Unit) (fun _ => Unit) rs sig} →
+    blocksHasRet bs = false →
+    ∀ {ts} (i : Member ts sig), exprHasRet (bs.get i (Tup.units ts)) = false
+  | _, .cons _ _, h, _, .here => by
+      simp only [blocksHasRet, Bool.or_eq_false_iff] at h; exact h.1
+  | _, .cons _ _, h, _, .there i => by
+      simp only [blocksHasRet, Bool.or_eq_false_iff] at h; exact blocksHasRet_get h.2 i
+
+private theorem blocksStackBodiesNoRet_get {rs : List Ty} :
+    {sig : List (List Ty)} → {bs : Blocks (fun _ => Unit) (fun _ => Unit) rs sig} →
+    blocksStackBodiesNoRet bs = true →
+    ∀ {ts} (i : Member ts sig), exprStackBodiesNoRet (bs.get i (Tup.units ts)) = true
+  | _, .cons _ _, h, _, .here => by
+      simp only [blocksStackBodiesNoRet, Bool.and_eq_true] at h; exact h.1
+  | _, .cons _ _, h, _, .there i => by
+      simp only [blocksStackBodiesNoRet, Bool.and_eq_true] at h
+      exact blocksStackBodiesNoRet_get h.2 i
+
+theorem exprNoRet_of_wf {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    {G : Ctx V (fun _ => Unit)} {D : Ctx L (fun _ => Unit)}
+    {e₁ : Expr V L rs} {e₂ : Expr (fun _ => Unit) (fun _ => Unit) rs}
+    (hwf : Wf G D e₁ e₂) : exprHasRet e₂ = false → ExprNoRet e₁ := by
+  induction hwf using Wf.induct with
+  | let_ _ _ ih => intro h; exact .let_ fun xs => ih xs (Tup.units _) h
+  | roAddr _ _ ih => intro h; exact .roAddr fun p => ih p () h
+  | load _ _ _ ih => intro h; exact .load fun v => ih v () h
+  | store _ _ _ ih => intro h; exact .store (ih h)
+  | call _ _ _ ih => intro h; exact .call fun xs => ih xs (Tup.units _) h
+  | callTable _ _ _ _ ih => intro h; exact .callTable fun xs => ih xs (Tup.units _) h
+  | stackalloc _ _ _ _ ihb ihk =>
+      intro h
+      simp only [exprHasRet, Bool.or_eq_false_iff] at h
+      exact .stackalloc (fun p d => ihb p () d () h.1) (fun xs => ihk xs (Tup.units _) h.2)
+  | jnz _ _ _ iht ihe =>
+      intro h
+      simp only [exprHasRet, Bool.or_eq_false_iff] at h
+      exact .jnz (iht h.1) (ihe h.2)
+  | jump _ _ => intro _; exact .jump
+  | ret _ => intro h; exact Bool.noConfusion h
+  | exit _ _ => intro _; exact .exit
+  | hlt => intro _; exact .hlt
+  | group _ _ ihb ihk =>
+      intro h
+      simp only [exprHasRet, Bool.or_eq_false_iff] at h
+      exact .group
+        (fun Js _ i xs => ihb Js (Tup.units _) i xs (Tup.units _) (blocksHasRet_get h.1 i))
+        (fun Js => ihk Js (Tup.units _) h.2)
+
+theorem stackBodiesNoRet_of_wf {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    {G : Ctx V (fun _ => Unit)} {D : Ctx L (fun _ => Unit)}
+    {e₁ : Expr V L rs} {e₂ : Expr (fun _ => Unit) (fun _ => Unit) rs}
+    (hwf : Wf G D e₁ e₂) : exprStackBodiesNoRet e₂ = true → StackBodiesNoRet e₁ := by
+  induction hwf using Wf.induct with
+  | let_ _ _ ih => intro h; exact .let_ fun xs => ih xs (Tup.units _) h
+  | roAddr _ _ ih => intro h; exact .roAddr fun p => ih p () h
+  | load _ _ _ ih => intro h; exact .load fun v => ih v () h
+  | store _ _ _ ih => intro h; exact .store (ih h)
+  | call _ _ _ ih => intro h; exact .call fun xs => ih xs (Tup.units _) h
+  | callTable _ _ _ _ ih => intro h; exact .callTable fun xs => ih xs (Tup.units _) h
+  | stackalloc _ _ hb _ _ ihk =>
+      intro h
+      simp only [exprStackBodiesNoRet, Bool.and_eq_true, Bool.not_eq_true'] at h
+      exact .stackalloc (fun p d => exprNoRet_of_wf (hb p () d ()) h.1)
+        (fun xs => ihk xs (Tup.units _) h.2)
+  | jnz _ _ _ iht ihe =>
+      intro h
+      simp only [exprStackBodiesNoRet, Bool.and_eq_true] at h
+      exact .jnz (iht h.1) (ihe h.2)
+  | jump _ _ => intro _; exact .jump
+  | ret _ => intro _; exact .ret
+  | exit _ _ => intro _; exact .exit
+  | hlt => intro _; exact .hlt
+  | group _ _ ihb ihk =>
+      intro h
+      simp only [exprStackBodiesNoRet, Bool.and_eq_true] at h
+      exact .group
+        (fun Js _ i xs =>
+          ihb Js (Tup.units _) i xs (Tup.units _) (blocksStackBodiesNoRet_get h.1 i))
+        (fun Js => ihk Js (Tup.units _) h.2)
+
+/-- Soundness of `spliceNoRet` on `.ret`-free subexpressions (for `.stackalloc` bodies). -/
+theorem spliceNoRet_wp {Γ : Env} {calleeRs callerRs : List Ty}
+    {G : Ctx (Arg Val) Val} {D : Ctx Cont Cont}
+    {e₁ : Expr (Arg Val) Cont calleeRs} {e₂ : Expr Val Cont calleeRs}
+    (hwf : Wf G D e₁ e₂) :
+    ∀ {Q₁ : Post calleeRs} {Q₂ : Post callerRs} {X : XPost},
+      ExprNoRet e₁ →
+      (∀ p ∈ G, p.2.1.val = p.2.2) → (∀ p ∈ D, p.2.1 = p.2.2) →
+      ∀ m, wp Γ Q₁ X e₂ m → wp Γ Q₂ X (spliceNoRet (callerRs := callerRs) e₁) m := by
+  induction hwf using Wf.induct with
+  | let_ hop _ ih =>
+      intro Q₁ Q₂ X hnr hG hD m h
+      cases hnr with | let_ hnrk =>
+      cases hop with
+      | mk code hargs =>
+          dsimp only [spliceNoRet, wp, flattenOp, Op.wp] at h ⊢
+          rw [flattenArgs_vals hG hargs]
+          exact OpCode.wp_mono code (vals _)
+            (fun r hr =>
+              ih (toArgTup r) r (hnrk _) (ctx_val_append (toArgTup_zip_val r) hG) hD m hr) h
+  | roAddr _ _ _ =>
+      intro _ _ _ _ _ _ _ h
+      exact False.elim h
+  | load t ha _ ih =>
+      intro Q₁ Q₂ X hnr hG hD m ⟨v, hv, hk⟩
+      cases hnr with | load hnrk =>
+      dsimp only [spliceNoRet, wp]
+      rw [flattenArg_val hG ha]
+      exact ⟨v, hv, ih (.var v) v (hnrk _) (ctx_val_cons_var hG v) hD m hk⟩
+  | store hv ha _ ih =>
+      intro Q₁ Q₂ X hnr hG hD m ⟨hok, hk⟩
+      cases hnr with | store hnrk =>
+      dsimp only [spliceNoRet, wp]
+      rw [flattenArg_val hG hv, flattenArg_val hG ha]
+      exact ⟨hok, ih hnrk hG hD _ hk⟩
+  | call f hargs _ ih =>
+      intro Q₁ Q₂ X hnr hG hD m ⟨P, E, hΓ, hP, hE⟩
+      cases hnr with | call hnrk =>
+      dsimp only [spliceNoRet, wp]
+      rw [flattenArgs_vals hG hargs]
+      exact ⟨P, E, hΓ,
+        fun r m' hr =>
+          ih (toArgTup r) r (hnrk _) (ctx_val_append (toArgTup_zip_val r) hG) hD m' (hP r m' hr),
+        hE⟩
+  | callTable tbl hidx hargs _ ih =>
+      intro Q₁ Q₂ X hnr hG hD m ⟨f, hf, P, E, hΓ, hP, hE⟩
+      cases hnr with | callTable hnrk =>
+      dsimp only [spliceNoRet, wp]
+      rw [flattenArg_val hG hidx, flattenArgs_vals hG hargs]
+      exact ⟨f, hf, P, E, hΓ,
+        fun r m' hr =>
+          ih (toArgTup r) r (hnrk _) (ctx_val_append (toArgTup_zip_val r) hG) hD m' (hP r m' hr),
+        hE⟩
+  | @stackalloc _ _ size align ts _ _ _ k₂ _ _ ihb ihk =>
+      intro Q₁ Q₂ X hnr hG hD m ⟨hok, h⟩
+      cases hnr with | stackalloc hnrb hnrk =>
+      dsimp only [spliceNoRet, wp]
+      refine ⟨hok, fun p bs hal hlen m_all hm done hdone => ?_⟩
+      have hdone₀ : ∀ res m_out,
+          (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ wp Γ Q₁ X (k₂ res) m') →
+          done res m_out :=
+        fun res m_out ⟨m', hm', hk⟩ =>
+          hdone res m_out ⟨m', hm',
+            ihk (toArgTup res) res (hnrk _) (ctx_val_append (toArgTup_zip_val res) hG) hD m' hk⟩
+      have hD_done : ∀ q ∈ ([⟨ts, done, done⟩] : Ctx Cont Cont), q.2.1 = q.2.2 := by
+        intro q hq; rcases List.mem_singleton.1 hq with rfl; rfl
+      exact ihb (.var p) p done done (hnrb _ _) (ctx_val_cons_var hG (t := i64) p) hD_done m_all
+        (h p bs hal hlen m_all hm done hdone₀)
+  | jnz hc _ _ iht ihe =>
+      intro Q₁ Q₂ X hnr hG hD m ⟨ht, he⟩
+      cases hnr with | jnz hnrt hnre =>
+      dsimp only [spliceNoRet, wp]
+      rw [flattenArg_val hG hc]
+      exact ⟨fun h => iht hnrt hG hD m (ht h), fun h => ihe hnre hG hD m (he h)⟩
+  | jump hj hargs =>
+      intro Q₁ Q₂ X _ hG hD m h
+      dsimp only [spliceNoRet, wp] at h ⊢
+      have hj' := hD _ hj
+      dsimp only at hj'
+      rw [hj', flattenArgs_vals hG hargs]
+      exact h
+  | ret _ =>
+      intro _ _ _ hnr _ _ _ _
+      cases hnr
+  | exit f hargs =>
+      intro _ _ _ _ hG _ m h
+      dsimp only [spliceNoRet, wp] at h ⊢
+      rw [flattenArgs_vals hG hargs]
+      exact h
+  | hlt =>
+      intro _ _ _ _ _ _ _ h
+      exact h
+  | group _ _ ihb ihk =>
+      intro Q₁ Q₂ X hnr hG hD m h Js hc
+      cases hnr with | group hnrb hnrk =>
+      refine ihk Js Js (hnrk _) hG (tup_zip_self_eq hD Js) m (h Js ?_)
+      rw [closed_iff] at hc ⊢
+      intro _ i xs m' hb
+      exact hc i xs m' (by
+        rw [spliceNoRetB_get]
+        exact ihb Js Js i (toArgTup xs) xs (hnrb _ _ _)
+          (ctx_val_append (toArgTup_zip_val xs) hG) (tup_zip_self_eq hD Js) m' hb)
 
 /-- Callee `.ret`-to-`.jump` splicing soundness: any `wp` of the callee body with return
-postcondition `joinLbl` transfers to `wp` of `spliceRet joinLbl` under `Q`. -/
+postcondition `joinLbl` transfers to `wp` of `spliceRet joinLbl` under `Q` when no `.stackalloc`
+body contains `.ret`. -/
 theorem spliceRet_wp {Γ : Env} {calleeRs callerRs : List Ty}
     {joinLbl : Cont calleeRs} {Q : Post callerRs} {X : XPost}
     {G : Ctx (Arg Val) Val} {D : Ctx Cont Cont}
     {e₁ : Expr (Arg Val) Cont calleeRs} {e₂ : Expr Val Cont calleeRs}
     (hwf : Wf G D e₁ e₂) :
+    StackBodiesNoRet e₁ →
     ∀ m, (∀ p ∈ G, p.2.1.val = p.2.2) → (∀ p ∈ D, p.2.1 = p.2.2) →
       wp Γ joinLbl X e₂ m → wp Γ Q X (spliceRet joinLbl e₁) m := by
   induction hwf using Wf.induct with
   | let_ hop _ ih =>
-      intro m hG hD h
+      intro hnr m hG hD h
+      cases hnr with | let_ hnrk =>
       cases hop with
       | mk code hargs =>
           dsimp only [spliceRet, wp, flattenOp, Op.wp] at h ⊢
           rw [flattenArgs_vals hG hargs]
           exact OpCode.wp_mono code (vals _)
-            (fun r hr => ih (toArgTup r) r m (ctx_val_append (toArgTup_zip_val r) hG) hD hr) h
+            (fun r hr =>
+              ih (toArgTup r) r (hnrk _) m (ctx_val_append (toArgTup_zip_val r) hG) hD hr) h
+  | roAddr _ _ _ => intro _ _ _ _ h; exact False.elim h
   | load t ha _ ih =>
-      intro m hG hD ⟨v, hv, hk⟩
+      intro hnr m hG hD ⟨v, hv, hk⟩
+      cases hnr with | load hnrk =>
       dsimp only [spliceRet, wp]
       rw [flattenArg_val hG ha]
-      exact ⟨v, hv, ih (.var v) v m (ctx_val_cons_var hG v) hD hk⟩
+      exact ⟨v, hv, ih (.var v) v (hnrk _) m (ctx_val_cons_var hG v) hD hk⟩
   | store hv ha _ ih =>
-      intro m hG hD ⟨hok, hk⟩
+      intro hnr m hG hD ⟨hok, hk⟩
+      cases hnr with | store hnrk =>
       dsimp only [spliceRet, wp]
       rw [flattenArg_val hG hv, flattenArg_val hG ha]
-      exact ⟨hok, ih _ hG hD hk⟩
+      exact ⟨hok, ih hnrk _ hG hD hk⟩
   | call f hargs _ ih =>
-      intro m hG hD ⟨P, E, hΓ, hP, hE⟩
+      intro hnr m hG hD ⟨P, E, hΓ, hP, hE⟩
+      cases hnr with | call hnrk =>
       dsimp only [spliceRet, wp]
       rw [flattenArgs_vals hG hargs]
       exact ⟨P, E, hΓ,
         fun r m' hr =>
-          ih (toArgTup r) r m' (ctx_val_append (toArgTup_zip_val r) hG) hD (hP r m' hr),
+          ih (toArgTup r) r (hnrk _) m' (ctx_val_append (toArgTup_zip_val r) hG) hD (hP r m' hr),
         hE⟩
   | callTable tbl hidx hargs _ ih =>
-      intro m hG hD ⟨f, hf, P, E, hΓ, hP, hE⟩
+      intro hnr m hG hD ⟨f, hf, P, E, hΓ, hP, hE⟩
+      cases hnr with | callTable hnrk =>
       dsimp only [spliceRet, wp]
       rw [flattenArg_val hG hidx, flattenArgs_vals hG hargs]
       exact ⟨f, hf, P, E, hΓ,
         fun r m' hr =>
-          ih (toArgTup r) r m' (ctx_val_append (toArgTup_zip_val r) hG) hD (hP r m' hr),
+          ih (toArgTup r) r (hnrk _) m' (ctx_val_append (toArgTup_zip_val r) hG) hD (hP r m' hr),
         hE⟩
+  | @stackalloc _ _ size align ts _ _ _ k₂ hb _ _ ihk =>
+      intro hnr m hG hD ⟨hok, h⟩
+      cases hnr with | stackalloc hnrb hnrk =>
+      dsimp only [spliceRet, wp]
+      refine ⟨hok, fun p bs hal hlen m_all hm done hdone => ?_⟩
+      have hdone₀ : ∀ res m_out,
+          (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧
+            wp Γ joinLbl X (k₂ res) m') →
+          done res m_out :=
+        fun res m_out ⟨m', hm', hk⟩ =>
+          hdone res m_out ⟨m', hm',
+            ihk (toArgTup res) res (hnrk _) m' (ctx_val_append (toArgTup_zip_val res) hG) hD hk⟩
+      have hD_done : ∀ q ∈ ([⟨ts, done, done⟩] : Ctx Cont Cont), q.2.1 = q.2.2 := by
+        intro q hq; rcases List.mem_singleton.1 hq with rfl; rfl
+      exact spliceNoRet_wp (hb (.var p) p done done) (hnrb _ _)
+        (ctx_val_cons_var hG (t := i64) p) hD_done
+        m_all (h p bs hal hlen m_all hm done hdone₀)
   | jnz hc _ _ iht ihe =>
-      intro m hG hD ⟨ht, he⟩
+      intro hnr m hG hD ⟨ht, he⟩
+      cases hnr with | jnz hnrt hnre =>
       dsimp only [spliceRet, wp]
       rw [flattenArg_val hG hc]
-      exact ⟨fun h => iht m hG hD (ht h), fun h => ihe m hG hD (he h)⟩
+      exact ⟨fun h => iht hnrt m hG hD (ht h), fun h => ihe hnre m hG hD (he h)⟩
   | jump hj hargs =>
-      intro m hG hD h
+      intro _ m hG hD h
       dsimp only [spliceRet, wp] at h ⊢
       have hj' := hD _ hj
       dsimp only at hj'
       rw [hj', flattenArgs_vals hG hargs]
       exact h
   | ret hvs =>
-      intro m hG _ h
+      intro _ m hG _ h
       dsimp only [spliceRet, wp] at h ⊢
       rw [flattenArgs_vals hG hvs]
       exact h
   | exit f hargs =>
-      intro m hG _ h
+      intro _ m hG _ h
       dsimp only [spliceRet, wp] at h ⊢
       rw [flattenArgs_vals hG hargs]
       exact h
   | hlt =>
-      intro _ _ _ h
+      intro _ _ _ _ h
       exact h
   | group _ _ ihb ihk =>
-      intro m hG hD h Js hc
-      refine ihk Js Js m hG (tup_zip_self_eq hD Js) (h Js ?_)
+      intro hnr m hG hD h Js hc
+      cases hnr with | group hnrb hnrk =>
+      refine ihk Js Js (hnrk _) m hG (tup_zip_self_eq hD Js) (h Js ?_)
       rw [closed_iff] at hc ⊢
       intro _ i xs m' hb
       exact hc i xs m' (by
         rw [spliceRetB_get]
-        exact ihb Js Js i (toArgTup xs) xs m' (ctx_val_append (toArgTup_zip_val xs) hG)
-          (tup_zip_self_eq hD Js) hb)
+        exact ihb Js Js i (toArgTup xs) xs (hnrb _ _ _) m'
+          (ctx_val_append (toArgTup_zip_val xs) hG) (tup_zip_self_eq hD Js) hb)
+
+/-- `spliceNoRet` preserves relational well-formedness `Wf`. -/
+theorem spliceNoRet_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
+    {calleeRs callerRs : List Ty}
+    {G_body : Ctx (Arg V₁) (Arg V₂)} {D_body : Ctx L₁ L₂}
+    {e₁ : Expr (Arg V₁) L₁ calleeRs} {e₂ : Expr (Arg V₂) L₂ calleeRs}
+    (hwf : Wf G_body D_body e₁ e₂) :
+    ∀ {G : Ctx V₁ V₂} {D : Ctx L₁ L₂},
+      (∀ p ∈ G_body, ArgRel G p.1 p.2.1 p.2.2) →
+      (∀ p ∈ D_body, p ∈ D) →
+      Wf G D (spliceNoRet (callerRs := callerRs) e₁)
+             (spliceNoRet (callerRs := callerRs) e₂) := by
+  induction hwf using Wf.induct with
+  | let_ hop _ ih =>
+      intro G D hG hD
+      exact .let_ (hop.flattenOp hG) fun xs₁ xs₂ =>
+        ih (toArgTup xs₁) (toArgTup xs₂)
+          (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG) hD
+  | roAddr sym _ ih =>
+      intro G D hG hD
+      exact .roAddr sym fun v₁ v₂ =>
+        ih (.var v₁) (.var v₂) (ctx_argRel_cons_var hG v₁ v₂) hD
+  | load t ha _ ih =>
+      intro G D hG hD
+      exact .load t (ha.flattenArg hG) fun v₁ v₂ =>
+        ih (.var v₁) (.var v₂) (ctx_argRel_cons_var hG v₁ v₂) hD
+  | store hv ha _ ih =>
+      intro G D hG hD
+      exact .store (hv.flattenArg hG) (ha.flattenArg hG) (ih hG hD)
+  | call f hargs _ ih =>
+      intro G D hG hD
+      exact .call f (TRel.flattenArgs hG hargs) fun xs₁ xs₂ =>
+        ih (toArgTup xs₁) (toArgTup xs₂)
+          (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG) hD
+  | callTable tbl hidx hargs _ ih =>
+      intro G D hG hD
+      exact .callTable tbl (hidx.flattenArg hG) (TRel.flattenArgs hG hargs) fun xs₁ xs₂ =>
+        ih (toArgTup xs₁) (toArgTup xs₂)
+          (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG) hD
+  | stackalloc size align _ _ ihb ihk =>
+      intro G D hG hD
+      exact .stackalloc size align
+        (fun p₁ p₂ d₁ d₂ =>
+          ihb (.var p₁) (.var p₂) d₁ d₂ (ctx_argRel_cons_var hG p₁ p₂) fun _ hp => hp)
+        (fun xs₁ xs₂ =>
+          ihk (toArgTup xs₁) (toArgTup xs₂)
+            (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG) hD)
+  | jnz hc _ _ iht ihe =>
+      intro G D hG hD
+      exact .jnz (hc.flattenArg hG) (iht hG hD) (ihe hG hD)
+  | jump hj hargs =>
+      intro G D hG hD
+      exact .jump (hD _ hj) (TRel.flattenArgs hG hargs)
+  | ret _ =>
+      intro _ _ _ _
+      exact .hlt
+  | exit f hargs =>
+      intro G _ hG _
+      exact .exit f (TRel.flattenArgs hG hargs)
+  | hlt =>
+      intro _ _ _ _
+      exact .hlt
+  | group _ _ ihb ihk =>
+      intro G D hG hD
+      refine .group (fun Js₁ Js₂ => WfB.of_get fun i xs₁ xs₂ => ?_) (fun Js₁ Js₂ => ?_)
+      · simp only [spliceNoRetB_get]
+        exact ihb Js₁ Js₂ i (toArgTup xs₁) (toArgTup xs₂)
+          (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG) (append_sub_left _ hD)
+      · exact ihk Js₁ Js₂ hG (append_sub_left _ hD)
 
 /-- `spliceRet` preserves relational well-formedness `Wf` whenever `join₁`, `join₂` are paired in
 the caller label context `D`. -/
@@ -205,6 +550,10 @@ theorem spliceRet_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
       exact .let_ (hop.flattenOp hG) fun xs₁ xs₂ =>
         ih (toArgTup xs₁) (toArgTup xs₂)
           (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG) hD hjoin
+  | roAddr sym _ ih =>
+      intro G D hG hD hjoin
+      exact .roAddr sym fun v₁ v₂ =>
+        ih (.var v₁) (.var v₂) (ctx_argRel_cons_var hG v₁ v₂) hD hjoin
   | load t ha _ ih =>
       intro G D hG hD hjoin
       exact .load t (ha.flattenArg hG) fun v₁ v₂ =>
@@ -222,6 +571,15 @@ theorem spliceRet_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
       exact .callTable tbl (hidx.flattenArg hG) (TRel.flattenArgs hG hargs) fun xs₁ xs₂ =>
         ih (toArgTup xs₁) (toArgTup xs₂)
           (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG) hD hjoin
+  | stackalloc size align hb _ _ ihk =>
+      intro G D hG hD hjoin
+      exact .stackalloc size align
+        (fun p₁ p₂ d₁ d₂ =>
+          spliceNoRet_wf (hb (.var p₁) (.var p₂) d₁ d₂)
+            (ctx_argRel_cons_var hG p₁ p₂) fun _ hp => hp)
+        (fun xs₁ xs₂ =>
+          ihk (toArgTup xs₁) (toArgTup xs₂)
+            (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG) hD hjoin)
   | jnz hc _ _ iht ihe =>
       intro G D hG hD hjoin
       exact .jnz (hc.flattenArg hG) (iht hG hD hjoin) (ihe hG hD hjoin)
@@ -246,6 +604,33 @@ theorem spliceRet_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
           (append_sub_left _ hD) (List.mem_append_right _ hjoin)
       · exact ihk Js₁ Js₂ hG (append_sub_left _ hD) (List.mem_append_right _ hjoin)
 
+/-- `spliceNoRet` preserves `Expr.callsOk`. -/
+theorem spliceNoRet_callsOk {allowed : List SigEntry} {exits : List Sym}
+    {calleeRs callerRs : List Ty}
+    {G : Ctx (Arg (fun _ => Unit)) (fun _ => Unit)}
+    {D : Ctx (fun _ => Unit) (fun _ => Unit)}
+    {e₁ : Expr (Arg (fun _ => Unit)) (fun _ => Unit) calleeRs}
+    {e₂ : Expr (fun _ => Unit) (fun _ => Unit) calleeRs}
+    (hwf : Wf G D e₁ e₂) (hcalls : e₂.callsOk allowed exits) :
+    (spliceNoRet (callerRs := callerRs) e₁).callsOk allowed exits := by
+  induction hwf using Wf.induct with
+  | let_ _ _ ih => exact ih (toArgTup (Tup.units _)) (Tup.units _) hcalls
+  | roAddr _ _ ih => exact ih (.var ()) () hcalls
+  | load _ _ _ ih => exact ih (.var ()) () hcalls
+  | store _ _ _ ih => exact ih hcalls
+  | call _ _ _ ih => exact ⟨hcalls.1, ih (toArgTup (Tup.units _)) (Tup.units _) hcalls.2⟩
+  | callTable _ _ _ _ ih => exact ⟨hcalls.1, ih (toArgTup (Tup.units _)) (Tup.units _) hcalls.2⟩
+  | stackalloc _ _ _ _ ihb ihk =>
+      exact ⟨ihb (.var ()) () () () hcalls.1, ihk (toArgTup (Tup.units _)) (Tup.units _) hcalls.2⟩
+  | jnz _ _ _ iht ihe => exact ⟨iht hcalls.1, ihe hcalls.2⟩
+  | jump _ _ | ret _ | hlt => trivial
+  | exit _ _ => exact hcalls
+  | group _ _ ihb ihk =>
+      refine ⟨Blocks.callsOk_of_get fun i => ?_, ihk (Tup.units _) (Tup.units _) hcalls.2⟩
+      rw [spliceNoRetB_get]
+      exact ihb (Tup.units _) (Tup.units _) i (toArgTup (Tup.units _)) (Tup.units _)
+        (Blocks.callsOk_get hcalls.1 i)
+
 /-- `spliceRet` preserves `Expr.callsOk` when the spliced callee body is `Wf`-related to its
 unit-erased instantiation. -/
 theorem spliceRet_callsOk {allowed : List SigEntry} {exits : List Sym}
@@ -258,10 +643,14 @@ theorem spliceRet_callsOk {allowed : List SigEntry} {exits : List Sym}
     (spliceRet (callerRs := callerRs) () e₁).callsOk allowed exits := by
   induction hwf using Wf.induct with
   | let_ _ _ ih => exact ih (toArgTup (Tup.units _)) (Tup.units _) hcalls
+  | roAddr _ _ ih => exact ih (.var ()) () hcalls
   | load _ _ _ ih => exact ih (.var ()) () hcalls
   | store _ _ _ ih => exact ih hcalls
   | call _ _ _ ih => exact ⟨hcalls.1, ih (toArgTup (Tup.units _)) (Tup.units _) hcalls.2⟩
   | callTable _ _ _ _ ih => exact ⟨hcalls.1, ih (toArgTup (Tup.units _)) (Tup.units _) hcalls.2⟩
+  | stackalloc _ _ hb _ _ ihk =>
+      exact ⟨spliceNoRet_callsOk (hb (.var ()) () () ()) hcalls.1,
+        ihk (toArgTup (Tup.units _)) (Tup.units _) hcalls.2⟩
   | jnz _ _ _ iht ihe => exact ⟨iht hcalls.1, ihe hcalls.2⟩
   | jump _ _ | ret _ | hlt => trivial
   | exit _ _ => exact hcalls
@@ -291,63 +680,89 @@ theorem CandsWpOk.wfOk {Γ : Env} {cands : List Fn} (h : CandsWpOk Γ cands) : C
 
 /-- Expression-level WP soundness of `inlineExpr` under `CandsWpOk Γ cands`. -/
 theorem inlineExpr_call (cands : List Fn) {V : Ty → Type} {L : List Ty → Type}
-    {as bs rs : List Ty} (f : Sym) (args : Tup (Arg V) as) (k : Tup V bs → Expr V L rs) :
-    inlineExpr cands (.call f args k) =
-      match lookupCallee cands f as bs with
-      | some callee =>
-          .group (sig := [bs])
-            (fun _ => .cons (fun xs => inlineExpr cands (k xs)) .nil)
-            (fun Js => spliceRet Js.1 (callee (Arg V) L args))
-      | none =>
-          .call f args fun xs => inlineExpr cands (k xs) := by
+    {as bs rs : List Ty} {hint : InlineHint} (f : Sym) (args : Tup (Arg V) as)
+    (k : Tup V bs → Expr V L rs) :
+    inlineExpr cands (.call f (hint := hint) args k) =
+      if hint == .noinline then
+        .call f (hint := hint) args fun xs => inlineExpr cands (k xs)
+      else
+        match lookupCallee cands f as bs with
+        | some callee =>
+            .group (sig := [bs])
+              (fun _ => .cons (fun xs => inlineExpr cands (k xs)) .nil)
+              (fun Js => spliceRet Js.1 (callee (Arg V) L args))
+        | none =>
+            .call f (hint := hint) args fun xs => inlineExpr cands (k xs) := by
   delta inlineExpr; dsimp only [Expr.brecOn, Expr.rec, inlineExpr._f]
-  cases lookupCallee cands f as bs <;> rfl
+  cases hint == .noinline
+  · cases lookupCallee cands f as bs <;> rfl
+  · rfl
 
-theorem inline_wp {Γ : Env} {cands : List Fn} (hcands : CandsWpOk Γ cands)
-    {rs : List Ty} {Q : Post rs} {X : XPost} (e : Expr Val Cont rs) :
-    ∀ m, wp Γ Q X e m → wp Γ Q X (inlineExpr cands e) m := by
+private theorem inline_wp_aux {Γ : Env} {cands : List Fn} (hcands : CandsWpOk Γ cands)
+    {rs : List Ty} (e : Expr Val Cont rs) :
+    ∀ {Q : Post rs} {X : XPost} m, wp Γ Q X e m → wp Γ Q X (inlineExpr cands e) m := by
   induction e using Expr.induct with
   | let_ op k ih =>
-      intro m h
+      intro Q X m h
       exact Op.wp_mono (fun r => ih r m) h
+  | roAddr _ _ _ => intro _ _ _ h; exact False.elim h
   | load t a k ih =>
-      intro m ⟨v, hv, h⟩
+      intro Q X m ⟨v, hv, h⟩
       exact ⟨v, hv, ih v m h⟩
   | store v a k ih =>
-      intro m ⟨hok, h⟩
+      intro Q X m ⟨hok, h⟩
       exact ⟨hok, ih _ h⟩
   | call f args k ih =>
-      intro m ⟨P, E, hΓ, hP, hE⟩
+      intro Q X m ⟨P, E, hΓ, hP, hE⟩
       rw [inlineExpr_call]
-      cases hlook : lookupCallee cands f _ _ with
-      | none => exact ⟨P, E, hΓ, fun r m' hr => ih r m' (hP r m' hr), hE⟩
-      | some callee =>
-          obtain ⟨fn, hfn, rfl, ha, hr, rfl⟩ := lookupCallee_mem hlook
-          subst ha; subst hr
-          intro Js hc
-          rcases Js with ⟨joinLbl, ⟨⟩⟩
-          have hc := hc.1
-          have ⟨hwf, hspec⟩ := hcands fn hfn
-          have hbody : wp Γ joinLbl X (fn.body Val Cont (vals args)) m :=
-            wp_mono (fun r m' hr => hc r m' (ih r m' (hP r m' hr))) hE
-              (fn.body Val Cont (vals args)) m (hspec (vals args) m P E hΓ)
-          exact spliceRet_wp (hwf (Arg Val) Val Cont Cont args (vals args)) m
-            (ctx_zip_vals args) (fun _ hm => nomatch hm) hbody
+      split
+      · exact ⟨P, E, hΓ, fun r m' hr => ih r m' (hP r m' hr), hE⟩
+      · cases hlook : lookupCallee cands f _ _ with
+        | none => exact ⟨P, E, hΓ, fun r m' hr => ih r m' (hP r m' hr), hE⟩
+        | some callee =>
+            obtain ⟨fn, hfn, rfl, hnr, ha, hr, rfl⟩ := lookupCallee_mem_stackBodiesNoRet hlook
+            subst ha; subst hr
+            intro Js hc
+            rcases Js with ⟨joinLbl, ⟨⟩⟩
+            have hc := hc.1
+            have ⟨hwf, hspec⟩ := hcands fn hfn
+            have hbody : wp Γ joinLbl X (fn.body Val Cont (vals args)) m :=
+              wp_mono (fun r m' hr => hc r m' (ih r m' (hP r m' hr))) hE
+                (fn.body Val Cont (vals args)) m (hspec (vals args) m P E hΓ)
+            have hstack : StackBodiesNoRet (fn.body (Arg Val) Cont args) :=
+              stackBodiesNoRet_of_wf
+                (hwf (Arg Val) (fun _ => Unit) Cont (fun _ => Unit) args (Tup.units fn.as)) hnr
+            exact spliceRet_wp (hwf (Arg Val) Val Cont Cont args (vals args)) hstack m
+              (ctx_zip_vals args) (fun _ hm => nomatch hm) hbody
   | callTable tbl idx args k ih =>
-      intro m ⟨f, hf, P, E, hΓ, hP, hE⟩
+      intro Q X m ⟨f, hf, P, E, hΓ, hP, hE⟩
       exact ⟨f, hf, P, E, hΓ, fun r m' hr => ih r m' (hP r m' hr), hE⟩
+  | stackalloc size align _ k ihb ihk =>
+      intro Q X m ⟨hok, hw⟩
+      dsimp only [inlineExpr, wp]
+      refine ⟨hok, fun p bs hal hlen m_all hm done hdone => ?_⟩
+      have hdone₀ : ∀ res m_out,
+          (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ wp Γ Q X (k res) m') →
+          done res m_out :=
+        fun res m_out ⟨m', hm', hkr⟩ => hdone res m_out ⟨m', hm', ihk res m' hkr⟩
+      exact ihb p done m_all (hw p bs hal hlen m_all hm done hdone₀)
   | jnz c t e iht ihe =>
-      intro m h
+      intro Q X m h
       exact ⟨fun hc => iht m (h.1 hc), fun hc => ihe m (h.2 hc)⟩
   | jump _ _ | ret _ | exit _ _ | hlt =>
-      intro _ h
+      intro _ _ _ h
       exact h
   | group bodies k ihb ihk =>
-      intro m h Js hc
+      intro Q X m h Js hc
       refine ihk Js m (h Js ?_)
       rw [closed_iff] at hc ⊢
       intro _ i xs m' hb
       exact hc i xs m' (by rw [inlineBlocks_get]; exact ihb Js i xs m' hb)
+
+theorem inline_wp {Γ : Env} {cands : List Fn} (hcands : CandsWpOk Γ cands)
+    {rs : List Ty} {Q : Post rs} {X : XPost} (e : Expr Val Cont rs) :
+    ∀ m, wp Γ Q X e m → wp Γ Q X (inlineExpr cands e) m :=
+  inline_wp_aux hcands e
 
 /-- Relational well-formedness preservation for `inlineExpr`, proved via `Wf.induct`. -/
 theorem inline_wf {cands : List Fn} (hcands : CandsWfOk cands)
@@ -357,22 +772,26 @@ theorem inline_wf {cands : List Fn} (hcands : CandsWfOk cands)
     Wf G D (inlineExpr cands e₁) (inlineExpr cands e₂) := by
   induction hwf using Wf.induct with
   | let_ hop _ ih => exact .let_ hop ih
+  | roAddr sym _ ih => exact .roAddr sym ih
   | load t ha _ ih => exact .load t ha ih
   | store hv ha _ ih => exact .store hv ha ih
   | call f hargs _ ih =>
       rw [inlineExpr_call, inlineExpr_call]
-      cases hlook : lookupCallee cands f _ _ with
-      | none => exact .call f hargs ih
-      | some callee =>
-          obtain ⟨fn, hfn, rfl, ha, hr, rfl⟩ := lookupCallee_mem hlook
-          subst ha; subst hr
-          refine .group
-            (fun Js₁ Js₂ => WfB.cons (fun xs₁ xs₂ => (ih xs₁ xs₂).append_D) .nil)
-            (fun Js₁ Js₂ => ?_)
-          rcases Js₁ with ⟨j₁, ⟨⟩⟩; rcases Js₂ with ⟨j₂, ⟨⟩⟩
-          exact spliceRet_wf (hcands fn hfn (Arg V₁) (Arg V₂) L₁ L₂ _ _)
-            (fun _ hp => mem_zip_argRel hargs _ hp) (fun _ h => nomatch h) List.mem_cons_self
+      split
+      · exact .call f hargs ih
+      · cases hlook : lookupCallee cands f _ _ with
+        | none => exact .call f hargs ih
+        | some callee =>
+            obtain ⟨fn, hfn, rfl, ha, hr, rfl⟩ := lookupCallee_mem hlook
+            subst ha; subst hr
+            refine .group
+              (fun Js₁ Js₂ => WfB.cons (fun xs₁ xs₂ => (ih xs₁ xs₂).append_D) .nil)
+              (fun Js₁ Js₂ => ?_)
+            rcases Js₁ with ⟨j₁, ⟨⟩⟩; rcases Js₂ with ⟨j₂, ⟨⟩⟩
+            exact spliceRet_wf (hcands fn hfn (Arg V₁) (Arg V₂) L₁ L₂ _ _)
+              (fun _ hp => mem_zip_argRel hargs _ hp) (fun _ h => nomatch h) List.mem_cons_self
   | callTable tbl hidx hargs _ ih => exact .callTable tbl hidx hargs ih
+  | stackalloc size align _ _ ihb ihk => exact .stackalloc size align ihb ihk
   | jnz hc _ _ iht ihe => exact .jnz hc iht ihe
   | jump hj hargs => exact .jump hj hargs
   | ret hvs => exact .ret hvs
@@ -392,21 +811,25 @@ theorem inline_callsOk {allowed : List SigEntry} {exits : List Sym} {cands : Lis
     e.callsOk allowed exits → (inlineExpr cands e).callsOk allowed exits := by
   induction e using Expr.induct with
   | let_ _ _ ih => intro h; exact ih (Tup.units _) h
+  | roAddr _ _ ih => intro h; exact ih () h
   | load _ _ _ ih => intro h; exact ih () h
   | store _ _ _ ih => intro h; exact ih h
   | call f args k ih =>
       intro ⟨hmem, hk⟩
       rw [inlineExpr_call]
-      cases hlook : lookupCallee cands f _ _ with
-      | none => exact ⟨hmem, ih (Tup.units _) hk⟩
-      | some callee =>
-          obtain ⟨fn, hfn, _, ha, hr, rfl⟩ := lookupCallee_mem hlook
-          subst ha; subst hr
-          dsimp only [Expr.callsOk, Blocks.callsOk]; simp only [and_true]
-          have ⟨hwf, hcalls⟩ := hcands fn hfn
-          exact ⟨ih (Tup.units _) hk,
-            spliceRet_callsOk (hwf (Arg _) _ _ _ args (Tup.units fn.as)) hcalls⟩
+      split
+      · exact ⟨hmem, ih (Tup.units _) hk⟩
+      · cases hlook : lookupCallee cands f _ _ with
+        | none => exact ⟨hmem, ih (Tup.units _) hk⟩
+        | some callee =>
+            obtain ⟨fn, hfn, _, ha, hr, rfl⟩ := lookupCallee_mem hlook
+            subst ha; subst hr
+            dsimp only [Expr.callsOk, Blocks.callsOk]; simp only [and_true]
+            have ⟨hwf, hcalls⟩ := hcands fn hfn
+            exact ⟨ih (Tup.units _) hk,
+              spliceRet_callsOk (hwf (Arg _) _ _ _ args (Tup.units fn.as)) hcalls⟩
   | callTable _ _ _ _ ih => intro ⟨hmem, hk⟩; exact ⟨hmem, ih (Tup.units _) hk⟩
+  | stackalloc _ _ _ _ ihb ihk => intro ⟨hb, hk⟩; exact ⟨ihb () () hb, ihk (Tup.units _) hk⟩
   | jnz _ _ _ iht ihe => intro ⟨ht, he⟩; exact ⟨iht ht, ihe he⟩
   | jump _ _ | ret _ | exit _ _ | hlt => intro h; exact h
   | group _ _ ihb ihk =>
@@ -567,13 +990,16 @@ theorem selectCandsForCallerWithSites_mem (policy : InlinePolicy)
   dsimp only [selectCandsForCallerWithSites] at hg
   split at hg
   · exact hg
-  · split at hg
-    · obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hg
-      exact filterRelevantCands_mem _ _ _ cands hp
-    · split at hg
-      · cases hg
-      · obtain ⟨n, hn⟩ := selectCandsAux_mem _ _ _ _ hg
-        exact filterRelevantCands_mem _ _ _ cands (sortPairsBySize_mem hn)
+  · rcases List.mem_append.mp hg with hf | hb
+    · exact (List.mem_filter.mp hf).1
+    · split at hb
+      · obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hb
+        exact (List.mem_filter.mp (filterRelevantCands_mem _ _ _ _ hp)).1
+      · split at hb
+        · cases hb
+        · obtain ⟨n, hn⟩ := selectCandsAux_mem _ _ _ _ hb
+          exact (List.mem_filter.mp
+            (filterRelevantCands_mem _ _ _ _ (sortPairsBySize_mem hn))).1
 
 theorem selectCandsForCaller_mem (policy : InlinePolicy) (cands : List Fn) (fn : Fn) :
     ∀ g ∈ selectCandsForCaller policy cands fn, g ∈ cands :=
@@ -700,10 +1126,11 @@ private theorem inlineFnsPolicy_ok {Γ : Env} (policy : InlinePolicy)
 theorem Module.inlinePolicy_ok {Γ : Env} {M : Module} (policy : InlinePolicy := {}) :
     ModuleOk Γ M → ModuleOk Γ (M.inlinePolicy policy) := fun hM => by
   refine ⟨(Module.inlinePolicy_namesNodup M policy).symm ▸ hM.nodup, fun pre fn post hsplit => ?_⟩
-  let needSites := policy.singleSiteMax > 0 || policy.maxTotalDup > 0
+  let policy' := policy.withModuleHints M.fns
+  let needSites := policy'.singleSiteMax > 0 || policy'.maxTotalDup > 0
   let siteCounts := if needSites then fnsCallSites M.fns else []
-  let loopCounts := if policy.requireLoopSite then fnsLoopCallSites M.fns else []
-  exact inlineFnsPolicy_ok policy siteCounts loopCounts
+  let loopCounts := if policy'.requireLoopSite then fnsLoopCallSites M.fns else []
+  exact inlineFnsPolicy_ok policy' siteCounts loopCounts
     (M.externs.map Extern.sig) M.exits [] [] M.fns
     (fun _ h => nomatch h) (fun _ h => nomatch h)
     (fun pre0 fn0 post0 hsp0 => by simpa using hM.fnsOk pre0 fn0 post0 hsp0)
@@ -753,6 +1180,7 @@ theorem Expr.checkCallsOk_of_callsOk {allowed : List SigEntry} {exits : List Sym
     e.callsOk allowed exits → e.checkCallsOk allowed exits = true := by
   induction e using Expr.induct with
   | let_ _ _ ih => intro h; exact ih (Tup.units _) h
+  | roAddr _ _ ih => intro h; exact ih () h
   | load _ _ _ ih => intro h; exact ih () h
   | store _ _ _ ih => intro h; exact ih h
   | call f args _ ih =>
@@ -764,6 +1192,10 @@ theorem Expr.checkCallsOk_of_callsOk {allowed : List SigEntry} {exits : List Sym
       simp only [Expr.checkCallsOk, Bool.and_eq_true, List.all_eq_true, List.any_eq_true,
         SigEntry.beq_iff_eq]
       exact ⟨fun f hf => ⟨(f, _, _), hmem f hf, rfl⟩, ih (Tup.units _) hk⟩
+  | stackalloc _ _ _ _ ihb ihk =>
+      intro ⟨hb, hk⟩
+      simp only [Expr.checkCallsOk, Bool.and_eq_true]
+      exact ⟨ihb () () hb, ihk (Tup.units _) hk⟩
   | jnz _ _ _ iht ihe =>
       intro ⟨ht, he⟩
       simp only [Expr.checkCallsOk, Bool.and_eq_true]

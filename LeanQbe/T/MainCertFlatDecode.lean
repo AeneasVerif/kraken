@@ -296,6 +296,15 @@ private partial def decodeCallTable (env? : Option Lean.Environment) (e0 : Lean.
     decodeCallTable env? (← ci.value?)
   else none
 
+private partial def decodeInlineHint (e0 : Lean.Expr) : Option InlineHint :=
+  let e := e0.consumeMData
+  if e.isAppOfArity ``optParam 2 then decodeInlineHint (e.getArg! 1)
+  else if e.isConstOf ``LeanQbe.T.InlineHint.auto then some .auto
+  else if e.isConstOf ``LeanQbe.T.InlineHint.inline then some .inline
+  else if e.isConstOf ``LeanQbe.T.InlineHint.noinline then some .noinline
+  else if e.isConstOf ``LeanQbe.T.InlineHint.alwaysInline then some .alwaysInline
+  else none
+
 mutual
 partial def decodeTFlatWithEnv (env? : Option Lean.Environment) (rs : List Ty) (e : Lean.Expr) :
     Option (TFlat rs) := do
@@ -303,6 +312,8 @@ partial def decodeTFlatWithEnv (env? : Option Lean.Environment) (rs : List Ty) (
   if e.isAppOfArity ``LeanQbe.T.TFlat.let_ 4 then
     let ts ← decodeList decodeTy (e.getArg! 1)
     return .let_ (← decodeOpK ts (e.getArg! 2)) (← decodeTFlatWithEnv env? rs (e.getArg! 3))
+  else if e.isAppOfArity ``LeanQbe.T.TFlat.roAddr 3 then
+    return .roAddr (← decodeString (e.getArg! 1)) (← decodeTFlatWithEnv env? rs (e.getArg! 2))
   else if e.isAppOfArity ``LeanQbe.T.TFlat.load 4 then
     return .load (← decodeTy (e.getArg! 1)) (← decodeArgK i64 (e.getArg! 2))
       (← decodeTFlatWithEnv env? rs (e.getArg! 3))
@@ -310,15 +321,22 @@ partial def decodeTFlatWithEnv (env? : Option Lean.Environment) (rs : List Ty) (
     let t ← decodeTy (e.getArg! 1)
     return .store (← decodeArgK t (e.getArg! 2)) (← decodeArgK i64 (e.getArg! 3))
       (← decodeTFlatWithEnv env? rs (e.getArg! 4))
-  else if e.isAppOfArity ``LeanQbe.T.TFlat.call 6 then
+  else if e.isAppOfArity ``LeanQbe.T.TFlat.call 7 then
     let as ← decodeList decodeTy (e.getArg! 2)
+    let hint ← decodeInlineHint (e.getArg! 6)
     return .call (← decodeString (e.getArg! 1)) (← decodeList decodeTy (e.getArg! 3))
-      (← decodeTupArgK as (e.getArg! 4)) (← decodeTFlatWithEnv env? rs (e.getArg! 5))
+      (hint := hint) (← decodeTupArgK as (e.getArg! 4))
+      (← decodeTFlatWithEnv env? rs (e.getArg! 5))
   else if e.isAppOfArity ``LeanQbe.T.TFlat.callTable 7 then
     let as ← decodeList decodeTy (e.getArg! 2)
     return .callTable (← decodeCallTable env? (e.getArg! 1)) (← decodeList decodeTy (e.getArg! 3))
       (← decodeArgK i32 (e.getArg! 4)) (← decodeTupArgK as (e.getArg! 5))
       (← decodeTFlatWithEnv env? rs (e.getArg! 6))
+  else if e.isAppOfArity ``LeanQbe.T.TFlat.stackalloc 6 then
+    return .stackalloc (← decodeNat (e.getArg! 1)) (← decodeNat (e.getArg! 2))
+      (← decodeList decodeTy (e.getArg! 3))
+      (← decodeTFlatWithEnv env? rs (e.getArg! 4))
+      (← decodeTFlatWithEnv env? rs (e.getArg! 5))
   else if e.isAppOfArity ``LeanQbe.T.TFlat.jnz 4 then
     return .jnz (← decodeArgK .bool (e.getArg! 1)) (← decodeTFlatWithEnv env? rs (e.getArg! 2))
       (← decodeTFlatWithEnv env? rs (e.getArg! 3))
@@ -414,7 +432,7 @@ private partial def resolveModFnsField (mkNm : Name) (allowLcnf : Bool)
   | 0 => failure
   | fuel' + 1 =>
     let m := modE.consumeMData
-    if m.isAppOfArity mkNm 3 then return m.getArg! 0
+    if m.isAppOfArity mkNm 4 then return m.getArg! 0
     else if allowLcnf && m.isAppOfArity lcnfProgModName 1 then
       return mkApp (Lean.mkConst c0TFlatFnsToFnsName) (m.getArg! 0)
     else if m.isAppOfArity qbeUnitModName 1 then

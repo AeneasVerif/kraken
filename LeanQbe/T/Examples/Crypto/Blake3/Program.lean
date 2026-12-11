@@ -202,7 +202,7 @@ def blake3CompressFn : Fn :=
 
 /-- Single-function native module containing only `blake3_compress`. -/
 def blake3Module : Module :=
-  ⟨[blake3CompressFn], [], []⟩
+  ⟨[blake3CompressFn], [], [], []⟩
 
 /-- Thin 6-arg `FastInterp.Verified6` wrapper:
 `pBlk` = 64B block, `pCtx` = 48B (`cv` [0..32) ++ `meta` [32..48)), `pOut` = 64B output. -/
@@ -218,6 +218,6 @@ def blake3CompressFiFn : Fn :=
 
 /-- Two-function module for `FastInterp.Verified6` (`blake3_compress` + `blake3_compress_fi`). -/
 def blake3FiModule : Module :=
-  ⟨[blake3CompressFn, blake3CompressFiFn], [], []⟩
+  ⟨[blake3CompressFn, blake3CompressFiFn], [], [], []⟩
 
 end LeanQbe.T.Examples.Crypto.Blake3

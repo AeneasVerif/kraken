@@ -997,6 +997,7 @@ def relocCheckFlatAux (cfg : RelocCfg) (sigs : SigLookup) (hints : BlockHints)
               (insertVarInfos env nv vis) hid k hdrOnly
           else none
       | none => none
+  | .roAddr _ _ => none
   | .load t a k =>
       match argInfo nv env i64 a with
       | some ai =>
@@ -1022,7 +1023,7 @@ def relocCheckFlatAux (cfg : RelocCfg) (sigs : SigLookup) (hints : BlockHints)
               relocCheckFlatAux cfg sigs hints retKinds ls nv env' hid k hdrOnly
           | none => none
       | _, _ => none
-  | .call f (as := as) bs args k =>
+  | .call f (as := as) bs args k _ =>
       match sigs f with
       | some sig =>
           if sig.argKinds.length == as.length && sig.retKinds.length == bs.length &&
@@ -1045,6 +1046,7 @@ def relocCheckFlatAux (cfg : RelocCfg) (sigs : SigLookup) (hints : BlockHints)
             | none => none
           else none
       | none => none
+  | .stackalloc _ _ _ _ _ => none
   | .jnz c t e =>
       match argInfo nv env .bool c with
       | some ci =>
@@ -1189,13 +1191,14 @@ theorem relocCheckFlatAux_opsDet {cfg : RelocCfg} {sigs : SigLookup} {hints : Bl
         rw [hdet, Bool.true_and]
         exact relocCheckFlatAux_opsDet k h
       · cases h
+  | .roAddr _ _, h => by cases h
   | .load _ a k, h => by
       dsimp only [relocCheckFlatAux] at h
       peel_det h <;> exact relocCheckFlatAux_opsDet k h
   | .store v a k, h => by
       dsimp only [relocCheckFlatAux] at h
       peel_det h <;> exact relocCheckFlatAux_opsDet k h
-  | .call f _ _ k, h => by
+  | .call f _ _ k _, h => by
       dsimp only [relocCheckFlatAux] at h
       peel_det h
       exact relocCheckFlatAux_opsDet k h
@@ -1208,6 +1211,7 @@ theorem relocCheckFlatAux_opsDet {cfg : RelocCfg} {sigs : SigLookup} {hints : Bl
         · exact relocCheckFlatAux_opsDet k h
         · cases h
       · cases h
+  | .stackalloc _ _ _ _ _, h => by cases h
   | .jnz c t e, h => by
       dsimp only [relocCheckFlatAux] at h
       peel1 h => ci hci

@@ -147,7 +147,7 @@ def fnNegBigDispArm64 : Fn :=
 /-! ## Dual-Mode `(flat := false)` vs `(flat := true)` Parity -/
 
 def rematArmSrcMod : Module :=
-  ⟨[fnBcpRematArm64, fnRematCmpAddArm64, fnNegRedefBaseArm64, fnNegBigDispArm64], [], []⟩
+  ⟨[fnBcpRematArm64, fnRematCmpAddArm64, fnNegRedefBaseArm64, fnNegBigDispArm64], [], [], []⟩
 
 inline_mod! rematArmMod rematArmSrcMod {} (compile := false)
 

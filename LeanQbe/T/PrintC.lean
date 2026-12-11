@@ -51,6 +51,8 @@ structure EmitState where
   nl : Nat := 0
   /-- Next fresh internal scratch variable index. -/
   ns : Nat := 0
+  /-- Next fresh stack-allocation buffer index. -/
+  nsa : Nat := 0
   /-- Top-level local variable and block-parameter declarations. -/
   decls : Array String := #[]
   /-- Accumulated non-entry blocks. -/
@@ -102,6 +104,7 @@ def isLocalPattern (s : String) : Bool :=
   | 'p' :: rest => allDigits rest
   | 's' :: rest => allDigits rest
   | 'L' :: '_' :: rest => allDigits rest
+  | '_' :: 's' :: 'a' :: '_' :: rest => allDigits rest
   | 'b' :: rest =>
     let lhs := rest.takeWhile Char.isDigit
     let after := rest.dropWhile Char.isDigit
@@ -361,6 +364,14 @@ def freshTup : (ts : List Ty) → EmitM (Tup SV ts)
     let v ← freshVar t
     let vs ← freshTup ts
     pure (v, vs)
+
+/-- Allocate a fresh C99 label `(lid, L_{lid})`. -/
+def freshLabel : EmitM (Nat × String) :=
+  modifyGet fun st => ((st.nl, s!"L_{st.nl}"), { st with nl := st.nl + 1 })
+
+/-- Allocate a fresh stack-allocation buffer name `_sa_{n}`. -/
+def freshStackBuf : EmitM String :=
+  modifyGet fun st => (s!"_sa_{st.nsa}", { st with nsa := st.nsa + 1 })
 
 /-- Allocate labels and hoisted block parameters for a block group signature `sig`. -/
 def allocLabels : (sig : List (List Ty)) → EmitM (Tup SL sig) :=
@@ -1394,6 +1405,11 @@ mutual
       let s ← ppOpCode op.code outs op.args
       let rest ← ppE symMap (k outs)
       pure (s ++ rest)
+    | .roAddr sym k => do
+      let out ← freshVar i64
+      let s := s!"  {out} = (uint64_t)(uintptr_t)({symMap sym});\n"
+      let rest ← ppE symMap (k out)
+      pure (s ++ rest)
     | .load t a k => do
       let out ← freshVar t
       let s ← emitLoad t out (ppArg a)
@@ -1403,7 +1419,7 @@ mutual
       let s ← emitStore t (ppArg v) (ppArg a)
       let rest ← ppE symMap k
       pure (s ++ rest)
-    | .call f (bs := bs) args k => do
+    | .call f (bs := bs) args k _ => do
       let outs ← freshTup bs
       let s ← ppAssignCall bs outs (symMap f) (ppArgsList args)
       let rest ← ppE symMap (k outs)
@@ -1413,6 +1429,37 @@ mutual
       let s ← ppAssignCallTable tbl as bs outs (ppArg idx) (ppArgsList args) symMap
       let rest ← ppE symMap (k outs)
       pure (s ++ rest)
+    | .stackalloc size align (ts := ts) body k => do
+      if !checkStackAllocOk size align then
+        pure "  TQBE_C_UB(\"invalid stackalloc\");\n"
+      else
+        let outs ← freshTup ts
+        let (exitId, exitLbl) ← freshLabel
+        let done : SL ts := (exitId, exitLbl, outs)
+        let pVar ← freshVar i64
+        let buf ← freshStackBuf
+        let sz := max 1 size
+        let savedBlocks := (← get).blocks
+        let savedJumps := (← get).curJumps
+        modify fun st => { st with blocks := #[], curJumps := #[] }
+        let bodyEntry ← ppE symMap (body pVar done)
+        let stBody ← get
+        let liveBodyBlocks :=
+          PrintUtil.liveSortedBlocks Block.id Block.outJumps stBody.blocks stBody.curJumps
+        set { stBody with blocks := savedBlocks, curJumps := savedJumps }
+        let bodyBlocksStr := String.join <| liveBodyBlocks.map fun blk =>
+          s!"{blk.label}:\n{blk.body}"
+        let header :=
+          s!"  \{\n    TQBE_ALIGNED({align}) uint8_t {buf}[{sz}] = \{0};\n" ++
+          s!"    {pVar} = (uint64_t)(uintptr_t){buf};\n"
+        let blockStr := header ++ bodyEntry ++ bodyBlocksStr ++ "  }\n"
+        let exitUsed := stBody.curJumps.contains exitId ||
+          liveBodyBlocks.any fun b => b.outJumps.contains exitId
+        if exitUsed then
+          let rest ← ppE symMap (k outs)
+          pure (blockStr ++ s!"  {exitLbl}: ;\n" ++ rest)
+        else
+          pure blockStr
     | .jnz c t e => do
       let st ← ppE symMap t
       let se ← ppE symMap e
@@ -1557,10 +1604,45 @@ def ppModulePrefixed (pfx : String) (fns : List Fn) : Except String String := do
 def ppModule (fns : List Fn) : Except String String :=
   ppModulePrefixed "" fns
 
+/-- Format a single byte as a C99 unsigned hex literal (`0x00U`). -/
+def ppHexByte (b : UInt8) : String :=
+  let digits := "0123456789ABCDEF".toList
+  let hi := digits.getD (b.toNat / 16) '0'
+  let lo := digits.getD (b.toNat % 16) '0'
+  s!"0x{hi}{lo}U"
+
+/-- Chunk a byte list into rows of at most 16 bytes for clean C99 array emission. -/
+def chunkBytes16 : List UInt8 → List (List UInt8)
+  | [] => []
+  | x :: tl =>
+    let xs := x :: tl
+    let row := xs.take 16
+    let rest := xs.drop 16
+    row :: chunkBytes16 rest
+termination_by xs => xs.length
+decreasing_by
+  simp [List.length_drop]
+  omega
+
+/-- Render a `RodataDef` as a C99 `const uint8_t` array (using `TQBE_C_ALIGNAS` when `align > 1`
+and `max 1 N` length to avoid C99 `-Wpedantic` zero-length array warnings). -/
+def ppRodataDef (symMap : SymMap) (d : RodataDef) : String :=
+  let bs := d.evalBytes
+  let bytesToEmit := if bs.isEmpty then [0] else bs
+  let n := bytesToEmit.length
+  let linkage := if d.isGlobal then "" else "static TQBE_C_UNUSED "
+  let alignAttr := if d.align > 1 then s!"TQBE_C_ALIGNAS({d.align}) " else ""
+  let rows := chunkBytes16 bytesToEmit
+  let body := String.intercalate ",\n  "
+    (rows.map fun row => String.intercalate ", " (row.map ppHexByte))
+  s!"{linkage}{alignAttr}const uint8_t {symMap d.name}[{n}] = " ++ "{\n  " ++ body ++ "\n};\n"
+
 /-- Render a `LeanQbe.T.Module` wrapping-safe C99 TU with optional `fnPfx` / `extPfx`. -/
 def ppTModulePrefixed (fnPfx : String) (extPfx : String := "") (M : Module) :
     Except String String := do
-  let entries := M.externs.map (fun e => (e.name, extPfx)) ++ M.fns.map (fun f => (f.name, fnPfx))
+  let entries := M.externs.map (fun e => (e.name, extPfx)) ++
+    M.fns.map (fun f => (f.name, fnPfx)) ++
+    M.rodata.map (fun d => (d.name, "ro_"))
   let symMap ← buildSymMapPrefixed entries fnPfx
   let rendered := M.fns.map (ppFnWithTypes symMap)
   let defs := rendered.map (·.1)
@@ -1569,12 +1651,14 @@ def ppTModulePrefixed (fnPfx : String) (extPfx : String := "") (M : Module) :
   let allTys := rendered.foldl (fun acc (_, ts, _) => acc ++ ts) exTys
   let allRets := rendered.foldl (fun acc (_, _, rs) => acc ++ rs) exRets
   let tyDecls := emitTypeDecls false allTys allRets
+  let roDecls := if M.rodata.isEmpty then ""
+    else String.intercalate "\n" (M.rodata.map (ppRodataDef symMap)) ++ "\n"
   let extDecls := String.join (M.externs.map (ppExternDecl symMap))
   let fnDecls := String.join (M.fns.map (ppFnDecl symMap))
   let decls := extDecls ++ fnDecls
   let hdr := "#include \"tqbe_rt.h\"\n\n"
   let sep := if decls.isEmpty || M.fns.isEmpty then "" else "\n"
-  pure (hdr ++ tyDecls ++ decls ++ sep ++ String.intercalate "\n" defs)
+  pure (hdr ++ tyDecls ++ roDecls ++ decls ++ sep ++ String.intercalate "\n" defs)
 
 /-- Render a standalone wrapping-safe C99 translation unit for a `LeanQbe.T.Module`. -/
 def ppTModule (M : Module) : Except String String :=

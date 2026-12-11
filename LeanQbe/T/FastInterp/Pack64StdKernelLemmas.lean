@@ -85,7 +85,7 @@ private theorem packStepSpec_of_packedStepRel_liveAgree {P : Prog} {pp : PackedP
     rw [pack_pcByte_shr3 hm hpc'Lt, pack_pcByte_shr3 hm hpcEndLt] at h2
     exact h2
   subst pc'
-  obtain ⟨hg, hlive⟩ := hsr'
+  obtain ⟨hspRel', hg, hlive⟩ := hsr'
   rcases hlive with ⟨hpcS', hmemS', hrcS', hbankOk', hstk', idx, hidx, hge', hlt', hfnRc', hagS'⟩
   dsimp only at hpcS' hmemS' hrcS' hbankOk' hstk' hagS'
   have hidxEq : idx = fnIdx :=
@@ -103,7 +103,7 @@ private theorem packStepSpec_of_packedStepRel_liveAgree {P : Prog} {pp : PackedP
     rw [hpcEnd, UInt32.toNat_toUSize, UInt32.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
   rw [hpcExitEq]
   exact ⟨pcEnd, m, s', hm', pack_pc_shl3_u pcEnd, hlt,
-    ⟨hg, hpcS', hmemS', hrcS', hbankOk', hstk', fnIdx, hfn, hge', hlt', hfnRc',
+    ⟨hspRel', hg, hpcS', hmemS', hrcS', hbankOk', hstk', fnIdx, hfn, hge', hlt', hfnRc',
       by dsimp only; rw [hoffEx]; exact hagComp⟩,
     hmemSz', hslowEq⟩
 
@@ -126,7 +126,7 @@ private theorem bankCfg_numSlots_le {P : Prog} {pp : PackedProg} {pcByte : USize
   have hpcSame : pc = pcByte >>> 3 := by
     rw [hpcEq, pack_pcByte_shr3 hm (packHaltsAt_bankHalts ⟨s, hn, hsr⟩).bankSafe.hpc]
   subst hpcSame
-  rcases hsr.2 with ⟨hpcS, _, _, _, _, idx, hidx, hgeI, hltI, _, hag⟩
+  rcases hsr.2.2 with ⟨hpcS, _, _, _, _, idx, hidx, hgeI, hltI, _, hag⟩
   dsimp only at hpcS hag
   have hidxEq : idx = fnIdx :=
     checkFnEntryUnique_eq huniq hidx (by rw [hpcS]; exact hgeI) (by rw [hpcS]; exact hltI)
@@ -1546,15 +1546,16 @@ public theorem stepPackLimbStd_sound (P : Prog) (pp : PackedProg)
   have hs := packHaltsByte_bankSafe hm hp
   have hfns : env.fns = P.fns := henv ▸ checkMeta_fns_eq hm
   have hcoldSpec : ∀ (hfns' : env.fns = P.fns) (hct' : env.callTables = P.callTables)
+      (hfsb' : env.fnStackBytes = P.fnStackBytes)
       (hmem' : mem.size < USize.size)
       (hhi' : hi.size < USize.size) (hbank' : CallBankOk bank)
       (hidx' : (pimm w pcByte hf hz).toNat < env.cold.size)
       (hsafe' : VM.InstrSafe P ⟨pcByte >>> 3, hi, mem, bank.toStack, bank.retCount⟩
         (env.cold[(pimm w pcByte hf hz).toNat]'hidx')),
       PackStepSpec P pcByte hi mem bank
-        (stepPackCold P env hfns' hct' (pcByte >>> 3) hi mem bank hmem' hhi' hbank'
+        (stepPackCold P env hfns' hct' hfsb' (pcByte >>> 3) hi mem bank hmem' hhi' hbank'
           (pimm w pcByte hf hz) hidx' hsafe') := by
-    intro hfns' hct' hmem' hhi' hbank' hidx' hsafe'
+    intro hfns' hct' hfsb' hmem' hhi' hbank' hidx' hsafe'
     refine PackStepSpec.of_packedStepRel fun pc hpcEq hc => ?_
     have hpcSame : pc = pcByte >>> 3 := by rw [hpcEq, pack_pcByte_shr3 hm hc.hpc]
     subst hpcSame
@@ -1562,7 +1563,7 @@ public theorem stepPackLimbStd_sound (P : Prog) (pp : PackedProg)
         some (P.code.uget (pcByte >>> 3) hc.hpc) := by
       subst henv; exact decodeBase_of_op_byte hchk hw hc.hpc hpcB hf hOp rfl
     exact ⟨stepBank P ⟨pcByte >>> 3, hi, mem, bank⟩ hc,
-      stepPackCold_eq_bankOutToByte hfns' hct' hc hidx' (decodeWord_stdKernel_ins hOp hdec) _,
+      stepPackCold_eq_bankOutToByte hfns' hct' hfsb' hc hidx' (decodeWord_stdKernel_ins hOp hdec) _,
       PackedStepRel.one hc _ rfl⟩
   unfold stepPackLimbStd
   dsimp only
@@ -1575,7 +1576,7 @@ public theorem stepPackLimbStd_sound (P : Prog) (pp : PackedProg)
       (pfn23 pp.words ((pcByte >>> 3) * 8) hf' (checkMeta_words_lt hm)).toNat := by
     subst hw
     simp only [kIdxU, UInt16.toNat_toUSize, pfn23_off_eq hpcB hf hf' (checkMeta_words_lt hm)]
-  obtain ⟨hk, _, hfn, hword⟩ := hstd
+  obtain ⟨hk, _, hfn, hword, _⟩ := hstd
   let ent := env.stdKernels.uget kIdxU (by subst henv; rw [hkIdxEq]; exact hk)
   have hentEq : ent =
       pp.stdKernels[(pfn23 pp.words ((pcByte >>> 3) * 8) hf'
@@ -1597,7 +1598,7 @@ public theorem stepPackLimbStd_sound (P : Prog) (pp : PackedProg)
   rotate_left
   · next hi' mem' hrun =>
     obtain ⟨rfl, rfl⟩ := execStdKernelHi_fallback_eq hrun
-    exact hcoldSpec _ _ _ _ _ _ _
+    exact hcoldSpec _ _ _ _ _ _ _ _
   · next exitOff hi' mem' hrun =>
     cases hdesc : ent.desc with
     | mem d =>

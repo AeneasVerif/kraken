@@ -453,7 +453,7 @@ private def dropSeqPrefix {rs : List Ty} : Nat → TFlat rs → TFlat rs
   | n + 1, .let_ _ k => dropSeqPrefix n k
   | n + 1, .load _ _ k => dropSeqPrefix n k
   | n + 1, .store _ _ k => dropSeqPrefix n k
-  | n + 1, .call _ _ _ k => dropSeqPrefix n k
+  | n + 1, .call _ _ _ k _ => dropSeqPrefix n k
   | _ + 1, tf => tf
 
 private def tflatPrefixToExpr (rs : List Ty) (restE : Lean.Expr) : Nat → TFlat rs → Lean.Expr
@@ -467,10 +467,10 @@ private def tflatPrefixToExpr (rs : List Ty) (restE : Lean.Expr) : Nat → TFlat
   | n + 1, .store (t := t) v a k =>
     mkApp5 (Lean.mkConst ``LeanQbe.T.TFlat.store) (listTyToExpr rs) (tyToExpr t)
       (argKToExpr t v) (argKToExpr i64 a) (tflatPrefixToExpr rs restE n k)
-  | n + 1, .call f (as := as) bs args k =>
-    mkApp6 (Lean.mkConst ``LeanQbe.T.TFlat.call) (listTyToExpr rs) (Lean.toExpr f)
-      (listTyToExpr as) (listTyToExpr bs) (tupArgKToExpr as args)
-      (tflatPrefixToExpr rs restE n k)
+  | n + 1, .call f (as := as) bs (hint := hint) args k =>
+    mkAppN (Lean.mkConst ``LeanQbe.T.TFlat.call)
+      #[listTyToExpr rs, Lean.toExpr f, listTyToExpr as, listTyToExpr bs,
+        tupArgKToExpr as args, tflatPrefixToExpr rs restE n k, inlineHintToExpr hint]
   | _ + 1, tf => tflatToExpr rs tf
 
 private def tblocksSizeLocal {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
@@ -622,10 +622,12 @@ private partial def proveExpr (env : LowerEnv) (plan : ExprPlan env.rs)
   let trieNatTy := mkApp (Lean.mkConst ``LeanQbe.T.Trie) natTy
   let trieBoolTy := mkApp (Lean.mkConst ``LeanQbe.T.Trie) boolTy
   let listNatTy := mkApp (Lean.mkConst ``List [.zero]) natTy
+  let nilTblE := mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.CallTable)
   let mkAppExpr (tfC vdE veE' leE' nvE nlE ipE stE' ftE' fwdE' tgtsE' : Lean.Expr) :=
     mkAppN (Lean.mkConst ``lowerFlatExpr)
       #[env.rawIsaC, env.hC, env.extC, env.fnE, env.rsE, tfC,
-        vdE, veE', leE', nvE, nlE, ipE, stE', ftE', fwdE', tgtsE']
+        vdE, veE', leE', nvE, nlE, ipE, stE', ftE', fwdE', tgtsE',
+        nilTblE, Lean.mkConst ``Bool.false]
   match plan with
   | .leaf tf tfC =>
     let .ok (c, nv1, nl1, ip1) :=
@@ -829,11 +831,12 @@ private partial def proveBlocks (env : LowerEnv) {sig : List (List Ty)}
   let boolTy := Lean.mkConst ``Bool
   let trieNatTy := mkApp (Lean.mkConst ``LeanQbe.T.Trie) natTy
   let sigE := listListTyToExpr sig
+  let nilTblE := mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.CallTable)
   let mkAppBlks (bsC : Lean.Expr) :=
     mkAppN (Lean.mkConst ``lowerFlatBlocks)
       #[env.rawIsaC, env.hC, env.extC, env.fnE, env.rsE, sigE, bsC,
         mkNatLit lid, mkNatLit vd, veE, leE, mkNatLit nv, mkNatLit nl, mkNatLit ip,
-        defsE, vwE, ftE, fwdE, fwdTgtsE]
+        defsE, vwE, ftE, fwdE, fwdTgtsE, nilTblE, Lean.mkConst ``Bool.false]
   match sig, plan with
   | _, .leaf bs bsC =>
     let .ok (c, nv1, nl1, ip1) :=
@@ -941,13 +944,18 @@ private def proveLowerFlatFnChunked (auxNs : Name) (mf : TFlatFn)
   let lblDirE := mkApp4 (Lean.mkConst ``FrameIsa.label)
     (Lean.mkConst ``Reg64) (Lean.mkConst ``_root_.Directive)
     (mkApp (Lean.mkConst ``Isa.frame) rawIsaC) (Lean.toExpr mf.name)
-  let proE := mkApp3 (Lean.mkConst ``fnPrologueSave) rawIsaC hC extC
+  let nilTblE := mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.CallTable)
+  let proE := mkApp4 (Lean.mkConst ``fnPrologueSave) rawIsaC hC extC nilTblE
+  let hYmm ← addPrivEq (auxNs ++ `h_ymm) boolTy
+    (mkApp5 (Lean.mkConst ``flatFnUsesYmm) (Lean.mkConst ``Reg64) (Lean.mkConst ``RegMm)
+      (Lean.mkConst ``CondCode) hC mfC)
+    (Lean.mkConst ``Bool.false)
   let hCodeEq ← withCurrHeartbeats <| addPrivEq (auxNs ++ `h_ceq) listDirTy
     (mkConsDir lblDirE (mkAppendDir proE bOut.codeE)) codeC
   let pfVal := mkAppN (Lean.mkConst (kitNs ++ `lowerFlatFn_of_body))
     #[rawIsaC, hC, extC, mfC, st0C, bOut.codeE, codeC,
       mkNatLit bOut.nv, mkNatLit bOut.nl, mkNatLit bOut.ip,
-      Lean.mkConst hInit, Lean.mkConst bOut.pfNm, Lean.mkConst hCodeEq]
+      Lean.mkConst hInit, Lean.mkConst hYmm, Lean.mkConst bOut.pfNm, Lean.mkConst hCodeEq]
   let okCodeE :=
     mkApp3 (Lean.mkConst ``Except.ok [.zero, .zero]) (Lean.mkConst ``String) listDirTy codeC
   let lowTy := mkApp3 (Lean.mkConst ``Eq [.one]) excCodeTy

@@ -286,8 +286,9 @@ private theorem step_base_one {P : Prog} {pc pc' : USize} {hi mem hi' mem' : Byt
     (hc : BankSafe P ⟨pc, hi, mem, bank⟩) {k : BaseKind} {w : ByteArray} {off : USize}
     {hf : off.toNat + 8 ≤ w.size} {hz : w.size < superWordsLimit}
     (hcode : P.code.uget pc hc.hpc = decodeBaseWord k w off hf hz)
-    {hins : VM.InstrSafe ⟨#[], #[], #[], #[]⟩ ⟨pc, hi, mem, [], 0⟩ (decodeBaseWord k w off hf hz)}
-    (haux : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl pc hi mem ⟨[], [], 0,
+    {hins : VM.InstrSafe ⟨#[], #[], #[], #[], #[], 0⟩ ⟨pc, hi, mem, [], 0⟩
+        (decodeBaseWord k w off hf hz)}
+    (haux : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl pc hi mem ⟨[], [], 0,
       0⟩ hc.hmem hc.hhi superNilPoolOk
       false (fun hm => Bool.noConfusion hm) (decodeBaseWord k w off hf hz) hins =
         .next pc' hi' mem' ⟨[], [], 0, 0⟩) :
@@ -308,11 +309,12 @@ private theorem pair_bankSteps {P : Prog} {pp : PackedProg} (hchk : checkPacked 
     {sd : UInt8} (hdesc : superDescOfOp? op = some ⟨op, .pair k1 k2, ch, sd⟩)
     {hi1 mem1 hi2 mem2 : ByteArray} {pc2 : USize} (hhi1 : hi1.size < USize.size)
       (hmem1 : mem1.size < USize.size)
-    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0, 0⟩
+    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl (pcByte >>> 3) hi mem
+        ⟨[], [], 0, 0⟩
       hInv.props.2.1 hInv.props.1 superNilPoolOk false (fun hm => Bool.noConfusion hm)
       (decodeBaseWord k1 w pcByte hInv.props.2.2.2.1 hInv.props.2.2.1) hInv.h1 =
         .next ((pcByte >>> 3) + 1) hi1 mem1 ⟨[], [], 0, 0⟩)
-    (haux2 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl ((pcByte >>> 3) + 1) hi1 mem1
+    (haux2 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl ((pcByte >>> 3) + 1) hi1 mem1
       ⟨[], [], 0, 0⟩
       hmem1 hhi1 superNilPoolOk false (fun hm => Bool.noConfusion hm)
       (decodeBaseWord k2 w (pcByte + 8) hInv.props.2.2.2.2 hInv.props.2.2.1) (hInv.h2 haux1) =
@@ -360,16 +362,17 @@ private theorem triple_bankSteps {P : Prog} {pp : PackedProg} (hchk : checkPacke
     {hi1 mem1 hi2 mem2 hi3 mem3 : ByteArray} {pc3 : USize}
     (hhi1 : hi1.size < USize.size) (hmem1 : mem1.size < USize.size)
     (hhi2 : hi2.size < USize.size) (hmem2 : mem2.size < USize.size)
-    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0, 0⟩
+    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl (pcByte >>> 3) hi mem
+        ⟨[], [], 0, 0⟩
       hInv.props.2.1 hInv.props.1 superNilPoolOk false (fun hm => Bool.noConfusion hm)
       (decodeBaseWord k1 w pcByte hInv.props.2.2.2.1 hInv.props.2.2.1) hInv.h1 =
         .next ((pcByte >>> 3) + 1) hi1 mem1 ⟨[], [], 0, 0⟩)
-    (haux2 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl ((pcByte >>> 3) + 1) hi1 mem1
+    (haux2 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl ((pcByte >>> 3) + 1) hi1 mem1
       ⟨[], [], 0, 0⟩
       hmem1 hhi1 superNilPoolOk false (fun hm => Bool.noConfusion hm)
       (decodeBaseWord k2 w (pcByte + 8) hInv.props.2.2.2.2.1 hInv.props.2.2.1)
         (hInv.h2 haux1) = .next ((pcByte >>> 3) + 2) hi2 mem2 ⟨[], [], 0, 0⟩)
-    (haux3 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl ((pcByte >>> 3) + 2) hi2 mem2
+    (haux3 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl ((pcByte >>> 3) + 2) hi2 mem2
       ⟨[], [], 0, 0⟩
       hmem2 hhi2 superNilPoolOk false (fun hm => Bool.noConfusion hm)
       (decodeBaseWord k3 w (pcByte + 16) hInv.props.2.2.2.2.2 hInv.props.2.2.1)
@@ -498,8 +501,9 @@ private theorem liveStep_advance {P : Prog} {idx n : Nat} {s : VM.State} {pc pc'
 
 private theorem packStepSpec_of_live_finish {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp =
   true)
-    {pcByte pcByte' pcEnd : USize} {mem hiFull hiSkip memEnd : ByteArray} {bank : CallBank}
+    {pcByte pcByte' pcEnd : USize} {hi mem hiFull hiSkip memEnd : ByteArray} {bank : CallBank}
     {n m : Nat} {s sEnd : VM.State} {idx : Nat} (hidx : idx < P.fns.size)
+    (hsp0 : BankSpRel P ⟨pcByte >>> 3, hi, mem, bank⟩)
     (hg : ProgLiveGate P) (hn : VM.SafeHaltsIn P n s) (hmEnd : VM.SafeHaltsIn P m sEnd)
     (hsteps : m < n) (hpc0 : pcByte >>> 3 = s.pc) (hpc0lt : (pcByte >>> 3).toNat < P.code.size)
     (hge0 : (P.fns[idx]'hidx).entry.toNat ≤ s.pc.toNat)
@@ -544,7 +548,8 @@ private theorem packStepSpec_of_live_finish {P : Prog} {pp : PackedProg} (hchk :
       exact hlv
     exact hagree idx hidx hge0' hlt0' hgeE' hltE' hsd sl hsl hlv' h1 h2 hagEnd.hiB_lt
   exact ⟨pcEnd, m, sEnd, hmEnd, hpcScale, hsteps,
-    ⟨hg, hpcEnd, hmemEnd, hrcEnd, hbkEnd, hstkEnd, idx, hidx, hgeEnd, hltEnd, hfnrcEnd, hagSkip⟩,
+    ⟨hsp0.of_same_fn hidx hge0' hlt0' hgeE' hltE', hg, hpcEnd, hmemEnd, hrcEnd, hbkEnd, hstkEnd,
+      idx, hidx, hgeEnd, hltEnd, hfnrcEnd, hagSkip⟩,
     hmsz, hrun⟩
 
 private theorem packStepSpec_of_liveSteps2 {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp =
@@ -568,14 +573,14 @@ private theorem packStepSpec_of_liveSteps2 {P : Prog} {pp : PackedProg} (hchk : 
   have hpcSame : pc = pcByte >>> 3 := by
     rw [hpcEq, pack_pcByte_shr3 hm (packHaltsAt_bankHalts ⟨s, hn, hsr⟩).bankSafe.hpc]
   subst hpcSame
-  obtain ⟨hg, hpc0, hmem0, hrc0, hbk0, hstk0, idx, hidx, hge0, hlt0, hfnrc0, hag0⟩ := hsr
+  obtain ⟨hsp0, hg, hpc0, hmem0, hrc0, hbk0, hstk0, idx, hidx, hge0, hlt0, hfnrc0, hag0⟩ := hsr
   obtain ⟨m1, s1, hm1, rfl, hpc1, hmem1, hrc1, hbk1, hstk1, hge1, hlt1, hfnrc1, hag1, hmsz1,
     hrun1⟩ :=
     liveStep_advance hg hn hpc0 hmem0 hrc0 hbk0 hstk0 hidx hge0 hlt0 hfnrc0 hag0 hcr0 hstep0
   obtain ⟨m2, s2, hm2, rfl, hpc2, hmem2, hrc2, hbk2, hstk2, hge2, hlt2, hfnrc2, hag2, hmsz2,
     hrun2⟩ :=
     liveStep_advance hg hm1 hpc1 hmem1 hrc1 hbk1 hstk1 hidx hge1 hlt1 hfnrc1 hag1 hcr1 hstep1
-  exact packStepSpec_of_live_finish hchk hidx hg hn hm2 (by omega) hpc0 hc0.hpc hge0 hlt0
+  exact packStepSpec_of_live_finish hchk hidx hsp0 hg hn hm2 (by omega) hpc0 hc0.hpc hge0 hlt0
     hpc2 hmem2 hrc2 hbk2 hstk2 hge2 hlt2 hfnrc2 hag2 (hmsz2.trans hmsz1) (hrun2.trans hrun1)
       hpcScale hsz hdescW hagree
 
@@ -603,7 +608,7 @@ private theorem packStepSpec_of_liveSteps3 {P : Prog} {pp : PackedProg} (hchk : 
   have hpcSame : pc = pcByte >>> 3 := by
     rw [hpcEq, pack_pcByte_shr3 hm (packHaltsAt_bankHalts ⟨s, hn, hsr⟩).bankSafe.hpc]
   subst hpcSame
-  obtain ⟨hg, hpc0, hmem0, hrc0, hbk0, hstk0, idx, hidx, hge0, hlt0, hfnrc0, hag0⟩ := hsr
+  obtain ⟨hsp0, hg, hpc0, hmem0, hrc0, hbk0, hstk0, idx, hidx, hge0, hlt0, hfnrc0, hag0⟩ := hsr
   obtain ⟨m1, s1, hm1, rfl, hpc1, hmem1, hrc1, hbk1, hstk1, hge1, hlt1, hfnrc1, hag1, hmsz1,
     hrun1⟩ :=
     liveStep_advance hg hn hpc0 hmem0 hrc0 hbk0 hstk0 hidx hge0 hlt0 hfnrc0 hag0 hcr0 hstep0
@@ -613,7 +618,7 @@ private theorem packStepSpec_of_liveSteps3 {P : Prog} {pp : PackedProg} (hchk : 
   obtain ⟨m3, s3, hm3, rfl, hpc3, hmem3, hrc3, hbk3, hstk3, hge3, hlt3, hfnrc3, hag3, hmsz3,
     hrun3⟩ :=
     liveStep_advance hg hm2 hpc2 hmem2 hrc2 hbk2 hstk2 hidx hge2 hlt2 hfnrc2 hag2 hcr2 hstep2
-  exact packStepSpec_of_live_finish hchk hidx hg hn hm3 (by omega) hpc0 hc0.hpc hge0 hlt0
+  exact packStepSpec_of_live_finish hchk hidx hsp0 hg hn hm3 (by omega) hpc0 hc0.hpc hge0 hlt0
     hpc3 hmem3 hrc3 hbk3 hstk3 hge3 hlt3 hfnrc3 hag3 (hmsz3.trans (hmsz2.trans hmsz1))
       (hrun3.trans (hrun2.trans hrun1)) hpcScale hsz hdescW hagree
 
@@ -977,12 +982,13 @@ public theorem chain2_ft_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked 
       0⟩)
     {hi1 mem1 hi2 mem2 hiOut memOut : ByteArray} (hhi1 : hi1.size < USize.size)
       (hmem1 : mem1.size < USize.size)
-    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0,
+    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0,
       0⟩ hInv.props.2.1 hInv.props.1 superNilPoolOk
       false (fun hm => Bool.noConfusion hm)
         (decodeBaseWord k1 w pcByte hInv.props.2.2.2.1 hInv.props.2.2.1) hInv.h1 =
           .next ((pcByte >>> 3) + 1) hi1 mem1 ⟨[], [], 0, 0⟩)
-    (haux2 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl ((pcByte >>> 3) + 1) hi1 mem1 ⟨[], [], 0,
+    (haux2 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl ((pcByte >>> 3) + 1) hi1 mem1
+        ⟨[], [], 0,
       0⟩ hmem1 hhi1 superNilPoolOk
       false (fun hm => Bool.noConfusion hm)
         (decodeBaseWord k2 w (pcByte + 8) hInv.props.2.2.2.2 hInv.props.2.2.1)
@@ -1002,7 +1008,7 @@ public theorem chain2_jmp_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked
     (hOp : pb0 w hInv.props.2.2.2.1 = op) (hdesc : superDescOfOp? op = some ⟨op, .pair k1 .jmp,
       .none, 0⟩)
     {hi1 mem1 : ByteArray} (hhi1 : hi1.size < USize.size) (hmem1 : mem1.size < USize.size)
-    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0,
+    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0,
       0⟩ hInv.props.2.1 hInv.props.1 superNilPoolOk
       false (fun hm => Bool.noConfusion hm)
         (decodeBaseWord k1 w pcByte hInv.props.2.2.2.1 hInv.props.2.2.1) hInv.h1 =
@@ -1023,12 +1029,13 @@ public theorem chain2_br_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked 
       0⟩) (hbr2 : k2.isFallthrough = false)
     {hi1 mem1 hi2 mem2 : ByteArray} {pc2 : USize} (hhi1 : hi1.size < USize.size)
       (hmem1 : mem1.size < USize.size)
-    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0,
+    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0,
       0⟩ hInv.props.2.1 hInv.props.1 superNilPoolOk
       false (fun hm => Bool.noConfusion hm)
         (decodeBaseWord k1 w pcByte hInv.props.2.2.2.1 hInv.props.2.2.1) hInv.h1 =
           .next ((pcByte >>> 3) + 1) hi1 mem1 ⟨[], [], 0, 0⟩)
-    (haux2 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl ((pcByte >>> 3) + 1) hi1 mem1 ⟨[], [], 0,
+    (haux2 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl ((pcByte >>> 3) + 1) hi1 mem1
+        ⟨[], [], 0,
       0⟩ hmem1 hhi1 superNilPoolOk
       false (fun hm => Bool.noConfusion hm)
         (decodeBaseWord k2 w (pcByte + 8) hInv.props.2.2.2.2 hInv.props.2.2.1)
@@ -1059,7 +1066,7 @@ public theorem chain2_st4_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked
     (hOp : pb0 w hInv.props.2.2.2.1 = op) (hdesc : superDescOfOp? op = some ⟨op, .pair k1 .st4,
       .pairD1EqS1NeS2, 0⟩)
     {v1 : UInt64} {hd1 : Frame.SlotOk hi (ss1 w pcByte hInv.props.2.2.2.1 hInv.props.2.2.1)}
-    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0,
+    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0,
       0⟩ hInv.props.2.1 hInv.props.1 superNilPoolOk
       false (fun hm => Bool.noConfusion hm)
         (decodeBaseWord k1 w pcByte hInv.props.2.2.2.1 hInv.props.2.2.1) hInv.h1 =
@@ -1092,17 +1099,19 @@ public theorem chain3_ft_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked 
     {hi1 mem1 hi2 mem2 hi3 mem3 hiOut memOut : ByteArray} (hhi1 : hi1.size < USize.size)
       (hmem1 : mem1.size < USize.size)
     (hhi2 : hi2.size < USize.size) (hmem2 : mem2.size < USize.size)
-    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0,
+    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0,
       0⟩ hInv.props.2.1 hInv.props.1 superNilPoolOk
       false (fun hm => Bool.noConfusion hm)
         (decodeBaseWord k1 w pcByte hInv.props.2.2.2.1 hInv.props.2.2.1) hInv.h1 =
           .next ((pcByte >>> 3) + 1) hi1 mem1 ⟨[], [], 0, 0⟩)
-    (haux2 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl ((pcByte >>> 3) + 1) hi1 mem1 ⟨[], [], 0,
+    (haux2 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl ((pcByte >>> 3) + 1) hi1 mem1
+        ⟨[], [], 0,
       0⟩ hmem1 hhi1 superNilPoolOk
       false (fun hm => Bool.noConfusion hm)
         (decodeBaseWord k2 w (pcByte + 8) hInv.props.2.2.2.2.1 hInv.props.2.2.1)
           (hInv.h2 haux1) = .next ((pcByte >>> 3) + 2) hi2 mem2 ⟨[], [], 0, 0⟩)
-    (haux3 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl ((pcByte >>> 3) + 2) hi2 mem2 ⟨[], [], 0,
+    (haux3 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl ((pcByte >>> 3) + 2) hi2 mem2
+        ⟨[], [], 0,
       0⟩ hmem2 hhi2 superNilPoolOk
       false (fun hm => Bool.noConfusion hm)
         (decodeBaseWord k3 w (pcByte + 16) hInv.props.2.2.2.2.2 hInv.props.2.2.1)
@@ -1124,12 +1133,13 @@ public theorem chain3_jmp_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked
       .none, 0⟩)
     {hi1 mem1 hi2 mem2 : ByteArray} (hhi1 : hi1.size < USize.size) (hmem1 : mem1.size < USize.size)
     (hhi2 : hi2.size < USize.size) (hmem2 : mem2.size < USize.size)
-    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0,
+    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0,
       0⟩ hInv.props.2.1 hInv.props.1 superNilPoolOk
       false (fun hm => Bool.noConfusion hm)
         (decodeBaseWord k1 w pcByte hInv.props.2.2.2.1 hInv.props.2.2.1) hInv.h1 =
           .next ((pcByte >>> 3) + 1) hi1 mem1 ⟨[], [], 0, 0⟩)
-    (haux2 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl ((pcByte >>> 3) + 1) hi1 mem1 ⟨[], [], 0,
+    (haux2 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl ((pcByte >>> 3) + 1) hi1 mem1
+        ⟨[], [], 0,
       0⟩ hmem1 hhi1 superNilPoolOk
       false (fun hm => Bool.noConfusion hm)
         (decodeBaseWord k2 w (pcByte + 8) hInv.props.2.2.2.2.1 hInv.props.2.2.1)
@@ -1151,17 +1161,19 @@ public theorem chain3_br_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked 
     {hi1 mem1 hi2 mem2 hi3 mem3 hiOut : ByteArray} {pc3 : USize} (hhi1 : hi1.size < USize.size)
       (hmem1 : mem1.size < USize.size)
     (hhi2 : hi2.size < USize.size) (hmem2 : mem2.size < USize.size)
-    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0,
+    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0,
       0⟩ hInv.props.2.1 hInv.props.1 superNilPoolOk
       false (fun hm => Bool.noConfusion hm)
         (decodeBaseWord k1 w pcByte hInv.props.2.2.2.1 hInv.props.2.2.1) hInv.h1 =
           .next ((pcByte >>> 3) + 1) hi1 mem1 ⟨[], [], 0, 0⟩)
-    (haux2 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl ((pcByte >>> 3) + 1) hi1 mem1 ⟨[], [], 0,
+    (haux2 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl ((pcByte >>> 3) + 1) hi1 mem1
+        ⟨[], [], 0,
       0⟩ hmem1 hhi1 superNilPoolOk
       false (fun hm => Bool.noConfusion hm)
         (decodeBaseWord k2 w (pcByte + 8) hInv.props.2.2.2.2.1 hInv.props.2.2.1)
           (hInv.h2 haux1) = .next ((pcByte >>> 3) + 2) hi2 mem2 ⟨[], [], 0, 0⟩)
-    (haux3 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl ((pcByte >>> 3) + 2) hi2 mem2 ⟨[], [], 0,
+    (haux3 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl ((pcByte >>> 3) + 2) hi2 mem2
+        ⟨[], [], 0,
       0⟩ hmem2 hhi2 superNilPoolOk
       false (fun hm => Bool.noConfusion hm)
         (decodeBaseWord k3 w (pcByte + 16) hInv.props.2.2.2.2.2 hInv.props.2.2.1)
@@ -1194,7 +1206,7 @@ public theorem chain2_skip1_cmp_jnz_sound {P : Prog} {pp : PackedProg} (hchk : c
       1⟩) (_hne2 : op ≠ 2) (hbrOp : (op == 23 || op == 56) = true)
     (cond : Prop) [Decidable cond] {hd1 : Frame.SlotOk hi (ss1 w pcByte hInv.props.2.2.2.1
       hInv.props.2.2.1)}
-    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0,
+    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0,
       0⟩ hInv.props.2.1 hInv.props.1 superNilPoolOk
       false (fun hm => Bool.noConfusion hm)
         (decodeBaseWord k1 w pcByte hInv.props.2.2.2.1 hInv.props.2.2.1) hInv.h1 =
@@ -1267,17 +1279,19 @@ public theorem chain3_skip3_st_sound {P : Prog} {pp : PackedProg} (hchk : checkP
     {hd1 : Frame.SlotOk hi (ss1 w pcByte hInv.props.2.2.2.1 hInv.props.2.2.1)}
     {hd2 : Frame.SlotOk hi (ss1 w (pcByte + 8) hInv.props.2.2.2.2.1 hInv.props.2.2.1)}
     (hhi1 : hi1.size < USize.size) (hhi2 : hi2.size < USize.size)
-    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0,
+    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0,
       0⟩ hInv.props.2.1 hInv.props.1 superNilPoolOk
       false (fun hm => Bool.noConfusion hm)
         (decodeBaseWord k1 w pcByte hInv.props.2.2.2.1 hInv.props.2.2.1) hInv.h1 =
           .next ((pcByte >>> 3) + 1) hi1 mem ⟨[], [], 0, 0⟩)
-    (haux2 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl ((pcByte >>> 3) + 1) hi1 mem ⟨[], [], 0,
+    (haux2 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl ((pcByte >>> 3) + 1) hi1 mem
+        ⟨[], [], 0,
       0⟩ hInv.props.2.1 hhi1 superNilPoolOk
       false (fun hm => Bool.noConfusion hm)
         (decodeBaseWord k2 w (pcByte + 8) hInv.props.2.2.2.2.1 hInv.props.2.2.1)
           (hInv.h2 haux1) = .next ((pcByte >>> 3) + 2) hi2 mem ⟨[], [], 0, 0⟩)
-    (haux3 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl ((pcByte >>> 3) + 2) hi2 mem ⟨[], [], 0,
+    (haux3 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl ((pcByte >>> 3) + 2) hi2 mem
+        ⟨[], [], 0,
       0⟩ hInv.props.2.1 hhi2 superNilPoolOk
       false (fun hm => Bool.noConfusion hm)
         (decodeBaseWord k3 w (pcByte + 16) hInv.props.2.2.2.2.2 hInv.props.2.2.1)
@@ -1317,15 +1331,17 @@ public theorem chain3_skip1_op40_sound {P : Prog} {pp : PackedProg} (hchk : chec
     {hd1 : Frame.SlotOk hi (ss1 w pcByte hInv.props.2.2.2.1 hInv.props.2.2.1)}
     {hd2 : Frame.SlotOk hi (ss1 w (pcByte + 8) hInv.props.2.2.2.2.1 hInv.props.2.2.1)}
       (hhi1 : hi1.size < USize.size) (hhi2 : hi2.size < USize.size)
-    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0,
+    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0,
       0⟩ hInv.props.2.1 hInv.props.1 superNilPoolOk false (fun hm => Bool.noConfusion hm)
         (decodeBaseWord .addM64 w pcByte hInv.props.2.2.2.1 hInv.props.2.2.1) hInv.h1 =
           .next ((pcByte >>> 3) + 1) hi1 mem ⟨[], [], 0, 0⟩)
-    (haux2 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl ((pcByte >>> 3) + 1) hi1 mem ⟨[], [], 0,
+    (haux2 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl ((pcByte >>> 3) + 1) hi1 mem
+        ⟨[], [], 0,
       0⟩ hInv.props.2.1 hhi1 superNilPoolOk false (fun hm => Bool.noConfusion hm)
         (decodeBaseWord .movI32 w (pcByte + 8) hInv.props.2.2.2.2.1 hInv.props.2.2.1)
           (hInv.h2 haux1) = .next ((pcByte >>> 3) + 2) hi2 mem ⟨[], [], 0, 0⟩)
-    (haux3 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl ((pcByte >>> 3) + 2) hi2 mem ⟨[], [], 0,
+    (haux3 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl ((pcByte >>> 3) + 2) hi2 mem
+        ⟨[], [], 0,
       0⟩ hInv.props.2.1 hhi2 superNilPoolOk false (fun hm => Bool.noConfusion hm)
         (decodeBaseWord .st1 w (pcByte + 16) hInv.props.2.2.2.2.2 hInv.props.2.2.1)
           (hInv.h3 hhi1 hInv.props.2.1 haux1 haux2) =
@@ -1372,15 +1388,17 @@ public theorem chain3_skip3_op33_sound {P : Prog} {pp : PackedProg} (hchk : chec
     {hd2 : Frame.SlotOk hi (ss1 w (pcByte + 8) hInv.props.2.2.2.2.1 hInv.props.2.2.1)}
     {hd3 : Frame.SlotOk hi (ss1 w (pcByte + 16) hInv.props.2.2.2.2.2 hInv.props.2.2.1)}
       (hhi1 : hi1.size < USize.size) (hhi2 : hi2.size < USize.size)
-    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0,
+    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0,
       0⟩ hInv.props.2.1 hInv.props.1 superNilPoolOk false (fun hm => Bool.noConfusion hm)
         (decodeBaseWord .addI32 w pcByte hInv.props.2.2.2.1 hInv.props.2.2.1) hInv.h1 =
           .next ((pcByte >>> 3) + 1) hi1 mem ⟨[], [], 0, 0⟩)
-    (haux2 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl ((pcByte >>> 3) + 1) hi1 mem ⟨[], [], 0,
+    (haux2 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl ((pcByte >>> 3) + 1) hi1 mem
+        ⟨[], [], 0,
       0⟩ hInv.props.2.1 hhi1 superNilPoolOk false (fun hm => Bool.noConfusion hm)
         (decodeBaseWord .shlI64 w (pcByte + 8) hInv.props.2.2.2.2.1 hInv.props.2.2.1)
           (hInv.h2 haux1) = .next ((pcByte >>> 3) + 2) hi2 mem ⟨[], [], 0, 0⟩)
-    (haux3 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl ((pcByte >>> 3) + 2) hi2 mem ⟨[], [], 0,
+    (haux3 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl ((pcByte >>> 3) + 2) hi2 mem
+        ⟨[], [], 0,
       0⟩ hInv.props.2.1 hhi2 superNilPoolOk false (fun hm => Bool.noConfusion hm)
         (decodeBaseWord .addM64 w (pcByte + 16) hInv.props.2.2.2.2.2 hInv.props.2.2.1)
           (hInv.h3 hhi1 hInv.props.2.1 haux1 haux2) =
@@ -1442,15 +1460,17 @@ public theorem chain3_skip3_op71_sound {P : Prog} {pp : PackedProg} (hchk : chec
     {hd1 : Frame.SlotOk hi (ss1 w pcByte hInv.props.2.2.2.1 hInv.props.2.2.1)}
     {hd2 : Frame.SlotOk hi (ss1 w (pcByte + 8) hInv.props.2.2.2.2.1 hInv.props.2.2.1)}
       (hhi1 : hi1.size < USize.size) (hhi2 : hi2.size < USize.size)
-    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0,
+    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0,
       0⟩ hInv.props.2.1 hInv.props.1 superNilPoolOk false (fun hm => Bool.noConfusion hm)
         (decodeBaseWord .shlI32 w pcByte hInv.props.2.2.2.1 hInv.props.2.2.1) hInv.h1 =
           .next ((pcByte >>> 3) + 1) hi1 mem ⟨[], [], 0, 0⟩)
-    (haux2 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl ((pcByte >>> 3) + 1) hi1 mem ⟨[], [], 0,
+    (haux2 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl ((pcByte >>> 3) + 1) hi1 mem
+        ⟨[], [], 0,
       0⟩ hInv.props.2.1 hhi1 superNilPoolOk false (fun hm => Bool.noConfusion hm)
         (decodeBaseWord .ld1x w (pcByte + 8) hInv.props.2.2.2.2.1 hInv.props.2.2.1)
           (hInv.h2 haux1) = .next ((pcByte >>> 3) + 2) hi2 mem ⟨[], [], 0, 0⟩)
-    (haux3 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl ((pcByte >>> 3) + 2) hi2 mem ⟨[], [], 0,
+    (haux3 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl ((pcByte >>> 3) + 2) hi2 mem
+        ⟨[], [], 0,
       0⟩ hInv.props.2.1 hhi2 superNilPoolOk false (fun hm => Bool.noConfusion hm)
         (decodeBaseWord .jeqI8 w (pcByte + 16) hInv.props.2.2.2.2.2 hInv.props.2.2.1)
           (hInv.h3 hhi1 hInv.props.2.1 haux1 haux2) = .next pc3 hi2 mem ⟨[], [], 0, 0⟩)
@@ -2056,7 +2076,8 @@ public theorem chain2_cmp_select_sound {P : Prog} {pp : PackedProg}
     (hdesc : superDescOfOp? op = some ⟨op, .pair k1 .select, .pairD1EqS2NeS3NeS4, 1⟩)
     (hRange : (149 ≤ op && op ≤ 155) = true)
     (b : Bool) {hd1 : Frame.SlotOk hi (ss1 w pcByte hInv.props.2.2.2.1 hInv.props.2.2.1)}
-    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0, 0⟩
+    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl (pcByte >>> 3) hi mem
+        ⟨[], [], 0, 0⟩
       hInv.props.2.1 hInv.props.1 superNilPoolOk false (fun hm => Bool.noConfusion hm)
       (decodeBaseWord k1 w pcByte hInv.props.2.2.2.1 hInv.props.2.2.1) hInv.h1 =
       .next ((pcByte >>> 3) + 1)
@@ -2152,14 +2173,15 @@ public theorem chain2_ebb_ft_sound {P : Prog} {pp : PackedProg}
     (hdesc : superDescOfOp? op = some ⟨op, .pair k1 k2, .none, 0⟩)
     (hbr1 : k1.isFallthrough = false)
     (cond1 : Prop) [Decidable cond1]
-    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0, 0⟩
+    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl (pcByte >>> 3) hi mem
+        ⟨[], [], 0, 0⟩
       hInv.props.2.1 hInv.props.1 superNilPoolOk false (fun hm => Bool.noConfusion hm)
       (decodeBaseWord k1 w pcByte hInv.props.2.2.2.1 hInv.props.2.2.1) hInv.h1 =
         .next (if cond1 then (simm w pcByte hInv.props.2.2.2.1 hInv.props.2.2.1 >>> 3).toUSize
           else (pcByte >>> 3) + 1) hi mem ⟨[], [], 0, 0⟩)
     (hi2 mem2 : ¬ cond1 → ByteArray)
     (haux2 : ∀ (hnc : ¬ cond1),
-      VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl ((pcByte >>> 3) + 1) hi mem ⟨[], [], 0, 0⟩
+      VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl ((pcByte >>> 3) + 1) hi mem ⟨[], [], 0, 0⟩
         hInv.props.2.1 hInv.props.1 superNilPoolOk false (fun hm => Bool.noConfusion hm)
         (decodeBaseWord k2 w (pcByte + 8) hInv.props.2.2.2.2 hInv.props.2.2.1)
         (hInv.h2 (by rw [haux1]; simp only [hnc, ↓reduceIte])) =
@@ -2186,7 +2208,8 @@ public theorem chain2_ebb_ft_sound {P : Prog} {pp : PackedProg}
     have hal1' := superPair_first_align hchk hw hs.hpc hf1' hd' hbr1
     have hal1 := u32_and7_eq_zero_shr3_mul8 (imm32 := simm w pcByte hf1 hz)
       (by rw [simm_off_eq hpcB hf1 hf1' hz]; exact hal1')
-    have haux1t : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0, 0⟩
+    have haux1t : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl (pcByte >>> 3) hi mem
+        ⟨[], [], 0, 0⟩
         hInv.props.2.1 hInv.props.1 superNilPoolOk false (fun hm => Bool.noConfusion hm)
         (decodeBaseWord k1 w pcByte hf1 hz) hInv.h1 =
         .next (simm w pcByte hf1 hz >>> 3).toUSize hi mem ⟨[], [], 0, 0⟩ := by
@@ -2209,14 +2232,15 @@ public theorem chain2_ebb_br_sound {P : Prog} {pp : PackedProg}
     (hdesc : superDescOfOp? op = some ⟨op, .pair k1 k2, .none, 0⟩)
     (hbr1 : k1.isFallthrough = false) (hbr2 : k2.isFallthrough = false)
     (cond1 : Prop) [Decidable cond1]
-    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0, 0⟩
+    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl (pcByte >>> 3) hi mem
+        ⟨[], [], 0, 0⟩
       hInv.props.2.1 hInv.props.1 superNilPoolOk false (fun hm => Bool.noConfusion hm)
       (decodeBaseWord k1 w pcByte hInv.props.2.2.2.1 hInv.props.2.2.1) hInv.h1 =
         .next (if cond1 then (simm w pcByte hInv.props.2.2.2.1 hInv.props.2.2.1 >>> 3).toUSize
           else (pcByte >>> 3) + 1) hi mem ⟨[], [], 0, 0⟩)
     (cond2 : ¬ cond1 → Prop) [∀ hnc, Decidable (cond2 hnc)]
     (haux2 : ∀ (hnc : ¬ cond1),
-      VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl ((pcByte >>> 3) + 1) hi mem ⟨[], [], 0, 0⟩
+      VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl ((pcByte >>> 3) + 1) hi mem ⟨[], [], 0, 0⟩
         hInv.props.2.1 hInv.props.1 superNilPoolOk false (fun hm => Bool.noConfusion hm)
         (decodeBaseWord k2 w (pcByte + 8) hInv.props.2.2.2.2 hInv.props.2.2.1)
         (hInv.h2 (by rw [haux1]; simp only [hnc, ↓reduceIte])) =
@@ -2245,7 +2269,8 @@ public theorem chain2_ebb_br_sound {P : Prog} {pp : PackedProg}
     have hal1' := superPair_first_align hchk hw hs.hpc hf1' hd' hbr1
     have hal1 := u32_and7_eq_zero_shr3_mul8 (imm32 := simm w pcByte hf1 hz)
       (by rw [simm_off_eq hpcB hf1 hf1' hz]; exact hal1')
-    have haux1t : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0, 0⟩
+    have haux1t : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl (pcByte >>> 3) hi mem
+        ⟨[], [], 0, 0⟩
         hInv.props.2.1 hInv.props.1 superNilPoolOk false (fun hm => Bool.noConfusion hm)
         (decodeBaseWord k1 w pcByte hf1 hz) hInv.h1 =
         .next (simm w pcByte hf1 hz >>> 3).toUSize hi mem ⟨[], [], 0, 0⟩ := by

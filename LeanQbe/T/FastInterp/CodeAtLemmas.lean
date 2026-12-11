@@ -361,6 +361,7 @@ theorem emit_length (base : Nat) (ctx : Ctx) {rs : List Ty} :
     dsimp only [emit, size]
     rw [List.length_append, emitOp_length, emit_length _ (ctx.pushDepth _) k]
     rfl
+  | .roAddr _ _ => rfl
   | .load t a k => by
     dsimp only [emit, size]
     rw [List.length_append, emitLoad_length, emit_length _ (ctx.pushDepth 1) k]
@@ -368,7 +369,7 @@ theorem emit_length (base : Nat) (ctx : Ctx) {rs : List Ty} :
   | .store v a k => by
     dsimp only [emit, size]
     rw [List.length_append, emitStore_length, emit_length _ ctx k]
-  | .call f bs args k => by
+  | .call f bs args k _ => by
     dsimp only [emit, size]
     simp only [List.length_append, List.length_singleton, emitArgsTo_length]
     rw [emit_length _ (ctx.pushDepth bs.length) k]
@@ -380,6 +381,7 @@ theorem emit_length (base : Nat) (ctx : Ctx) {rs : List Ty} :
           cases idx <;> rfl]
     rw [emit_length _ (ctx.pushDepth bs.length) k]
     rfl
+  | .stackalloc _ _ _ _ _ => rfl
   | .jnz (.imm true) t _ => emit_length base ctx t
   | .jnz (.imm false) _ e => emit_length base ctx e
   | .jnz (.var _) t e => by
@@ -419,10 +421,12 @@ end
 theorem size_pos (dctx : DepthCtx) {rs : List Ty} : (tf : TFlat rs) → 0 < size dctx tf
   | .let_ (ts := ts) _ k => by
     dsimp only [size]; have := size_pos (dctx.pushDepth ts.length) k; omega
+  | .roAddr _ _ => by dsimp only [size]; omega
   | .load _ _ _ => by dsimp only [size]; omega
   | .store _ _ _ => by dsimp only [size]; omega
-  | .call _ _ _ _ => by dsimp only [size]; omega
+  | .call _ _ _ _ _ => by dsimp only [size]; omega
   | .callTable _ _ _ _ _ => by dsimp only [size]; omega
+  | .stackalloc _ _ _ _ _ => by simp [size]
   | .jnz (.imm true) t _ => size_pos dctx t
   | .jnz (.imm false) _ e => size_pos dctx e
   | .jnz (.var _) _ _ => by dsimp only [size]; omega
@@ -464,8 +468,9 @@ theorem codeAt_store {P : Prog} {pc : Nat} {ctx : Ctx} {rs : List Ty}
   exact ⟨codeSliceAt_append_left h, codeSliceAt_append_right h⟩
 
 theorem codeAt_call {P : Prog} {pc : Nat} {ctx : Ctx} {rs : List Ty}
-    {f : Sym} {as : List Ty} {bs : List Ty} {args : Tup (Arg K) as} {k : TFlat rs}
-    (h : CodeAt P pc ctx (.call f bs args k)) :
+    {f : Sym} {as : List Ty} {bs : List Ty} {hint : InlineHint}
+    {args : Tup (Arg K) as} {k : TFlat rs}
+    (h : CodeAt P pc ctx (.call f bs (hint := hint) args k)) :
     let pre := emitArgsTo ctx.depth ctx.depth args
     let callIns := match lookupFnIdx ctx.fnTable f as bs with
       | some idx => .call (UInt32.ofNat idx) (UInt16.ofNat ctx.depth) (UInt16.ofNat ctx.depth)

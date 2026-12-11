@@ -765,6 +765,8 @@ points). -/
       (by subst hfns; exact hcal.2.2.1) (by subst hfns; exact hcal.2.2.2)
   | .ret resBase, h =>
     execRet hi mem ctl resBase hhi hpool h.1 h.2
+  | .stackAddr d off, h =>
+    set1 d (P.evalSp pc.toNat (ctl.stk.map (·.pc.toNat)) + off.toUInt64) h
   | .trap, h =>
     False.elim h
   | .ld4x d b i disp m, h =>

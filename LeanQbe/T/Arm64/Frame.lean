@@ -187,6 +187,22 @@ def armSlotLdIns (rd : Reg) (i : Nat) : List Instr :=
 def armSlotLd (rd : Reg) (i : Nat) : List Directive :=
   emitClean (armSlotLdIns rd i)
 
+/-- Internal instruction stream for `armSpOff` (`rd := sp + off`). -/
+def armSpOffIns (rd : Reg) (off : Nat) : List Instr :=
+  match rd with
+  | .reg xd =>
+    if armFitsImm12 off then
+      [armInsI (.ADD_e (.low (.reg xd) .W64) (.low .SP .W64)
+        (.imm { imm := .int64 (Int64.ofNat off), shift := .S0 }))]
+    else
+      [armLdrPoolI .X16 off,
+       armInsI (.ADD_e (.low (.reg xd) .W64) (.low .SP .W64) (.ext (armUxtx .X16)))]
+  | .SP => []
+
+/-- Materialize `sp + off` into 64-bit register `rd` (`maskNone` flags). -/
+def armSpOff (rd : Reg) (off : Nat) : List Directive :=
+  emitClean (armSpOffIns rd off)
+
 /-- Internal instruction stream for `armStpSpXReg`. -/
 def armStpSpXRegIns (r1 r2 : XReg) (o : Nat) : List Instr :=
   if armFitsPairOff o then [armInsI (.STP (zr r1 .W64) (zr r2 .W64) (atOff .SP o))]
@@ -460,6 +476,8 @@ def armEmitTable (tbl : CallTable) : List Directive :=
   tableStride := 4
   callTable := armCallTable
   emitTable := armEmitTable
+  roAddr? := some (fun rd sym => armSymAddrReg sym rd)
+  spOff? := some armSpOff
 
 /-- AAPCS64 Arm64 frame predicates (`Prop`-valued invariants, zero `*Lemmas*` imports). -/
 @[reducible] def armFramePreds : FramePreds armMach where

@@ -153,12 +153,15 @@ theorem compileModuleTables_of_flat_eq {I : Isa} {lt : LegalTarget} {raBytes : N
     | .emit _ wrap =>
       stepCrossSpine facts n k (inD + ts.length)
         (OptFlatPlanKit.insertTupEnv inD inE (wrap (Tup.levels ts outD))) (outD + ts.length)
+  | n + 1, .roAddr _ k, inD, inE, outD =>
+    stepCrossSpine facts n k (inD + 1)
+      (inE.insert inD ⟨i64, CondThreadOpt.PVal.fresh i64 outD outD⟩) (outD + 1)
   | n + 1, .load t _ k, inD, inE, outD =>
     stepCrossSpine facts n k (inD + 1)
       (inE.insert inD ⟨t, CondThreadOpt.PVal.fresh t outD outD⟩) (outD + 1)
   | n + 1, .store _ _ k, inD, inE, outD =>
     stepCrossSpine facts n k inD inE outD
-  | n + 1, .call _ bs _ k, inD, inE, outD =>
+  | n + 1, .call _ bs _ k _, inD, inE, outD =>
     stepCrossSpine facts n k (inD + bs.length)
       (OptFlatPlanKit.insertTupEnv inD inE
         (CondThreadOpt.freshPVals bs (Tup.levels bs outD) outD))
@@ -347,19 +350,24 @@ theorem buildCrossPlan_of_stepCrossSpine {rs : List Ty}
       | emit _ wrap =>
         rw [hpc] at hstep
         exact congrArg CondThreadOpt.CrossPlan.node1 (ih hstep hp')
-    | load _ _ k =>
+    | roAddr _ k =>
       dsimp only [stepCrossSpine] at hstep
       rw [CondThreadOpt.buildCrossPlan.eq_2]
       exact congrArg CondThreadOpt.CrossPlan.node1 (ih hstep hp')
-    | store _ _ k =>
+    | load _ _ k =>
       dsimp only [stepCrossSpine] at hstep
       rw [CondThreadOpt.buildCrossPlan.eq_3]
       exact congrArg CondThreadOpt.CrossPlan.node1 (ih hstep hp')
-    | call _ _ _ k =>
+    | store _ _ k =>
       dsimp only [stepCrossSpine] at hstep
       rw [CondThreadOpt.buildCrossPlan.eq_4]
       exact congrArg CondThreadOpt.CrossPlan.node1 (ih hstep hp')
-    | callTable _ _ _ _ _ | jnz _ _ _ | jump _ _ | ret _ | exit _ _ | hlt | group _ _ =>
+    | call _ _ _ k =>
+      dsimp only [stepCrossSpine] at hstep
+      rw [CondThreadOpt.buildCrossPlan.eq_5]
+      exact congrArg CondThreadOpt.CrossPlan.node1 (ih hstep hp')
+    | callTable _ _ _ _ _ | stackalloc _ _ _ _ _ | jnz _ _ _ | jump _ _ | ret _ | exit _ _
+    | hlt | group _ _ =>
       nomatch hstep
 
 theorem buildCrossPlan_group_eq {rs : List Ty} {nl : Nat}
@@ -375,7 +383,7 @@ theorem buildCrossPlan_group_eq {rs : List Ty} {nl : Nat}
     (hk : CondThreadOpt.buildCrossPlan (nl + sig.length) facts k inD inE outD env' = pk) :
     CondThreadOpt.buildCrossPlan nl facts (.group bs k) inD inE outD env =
       .group blkFacts blkInl pbs pk := by
-  rw [CondThreadOpt.buildCrossPlan.eq_11]
+  rw [CondThreadOpt.buildCrossPlan.eq_12]
   dsimp only
   dsimp only [stagedCrossGroupHdr] at hhdr
   injection hhdr with hbf hinl
@@ -400,7 +408,7 @@ theorem buildCrossPlan_jnz_eq {rs : List Ty} {nl : Nat}
     (ht : CondThreadOpt.buildCrossPlan nl ft t inD inE outD env = pt)
     (he : CondThreadOpt.buildCrossPlan nl fe e inD inE outD env = pe) :
     CondThreadOpt.buildCrossPlan nl facts (.jnz c t e) inD inE outD env = .node2 pt pe := by
-  rw [CondThreadOpt.buildCrossPlan.eq_6]
+  rw [CondThreadOpt.buildCrossPlan.eq_7]
   change (let p := stagedCrossJnzFacts facts inD inE c;
     CondThreadOpt.CrossPlan.node2 (CondThreadOpt.buildCrossPlan nl p.1 t inD inE outD env)
       (CondThreadOpt.buildCrossPlan nl p.2 e inD inE outD env)) = .node2 pt pe
@@ -572,9 +580,16 @@ theorem midStage_m5_short_plans_eq
 
 private theorem hasAnyGroup_of_tflatLoops_pos {rs : List Ty} :
     ∀ (tf : TFlat rs), 0 < tflatLoops tf → hasAnyGroup tf = true
-  | .let_ _ k, h | .load _ _ k, h | .store _ _ k, h | .call _ _ _ k, h
+  | .let_ _ k, h | .roAddr _ k, h | .load _ _ k, h | .store _ _ k, h | .call _ _ _ k _, h
   | .callTable _ _ _ _ k, h =>
     hasAnyGroup_of_tflatLoops_pos k h
+  | .stackalloc _ _ _ body k, h => by
+    dsimp only [tflatLoops] at h
+    dsimp only [hasAnyGroup]
+    by_cases hb : 0 < tflatLoops body
+    · rw [hasAnyGroup_of_tflatLoops_pos body hb]; rfl
+    · have hk : 0 < tflatLoops k := by omega
+      rw [hasAnyGroup_of_tflatLoops_pos k hk, Bool.or_true]
   | .jnz _ t e, h => by
     dsimp only [tflatLoops] at h
     dsimp only [hasAnyGroup]

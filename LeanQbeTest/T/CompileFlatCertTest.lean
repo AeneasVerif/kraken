@@ -133,7 +133,7 @@ private def checkCertPair (legacyPfx flatPfx : Name) (nChunks : Nat) : MetaM Uni
     elabCommand <| ← `(command|
       open scoped LeanQbe.T in
       linked_seg_cert! trapDummy x64Target x64Layout x64LegalTarget x64LabelClean
-        (⟨(fun x => x) ([] : List Fn), [], []⟩ : Module) (hints := live) (staged := true))
+        (⟨(fun x => x) ([] : List Fn), [], [], []⟩ : Module) (hints := live) (staged := true))
     pure (← get).messages.hasErrors
   catch _ => pure true
   set st

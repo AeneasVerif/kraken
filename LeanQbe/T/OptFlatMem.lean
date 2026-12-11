@@ -49,7 +49,7 @@ def analyzeMemFlat {rs : List Ty} (next nl : Nat) (baseOff : BaseOffMap)
     let baseOff' := stepBaseOff next baseOff op.code (lvlArgs next op.args)
     let (s, r, kt) := analyzeMemFlat (next + ts.length) nl baseOff' immCache k
     (s, r, .node1 kt)
-  | .load _ _ k =>
+  | .roAddr _ k | .load _ _ k =>
     let (s, r, kt) := analyzeMemFlat (next + 1) nl baseOff immCache k
     (s, r, .node1 kt)
   | .store (t := t) v a k =>
@@ -58,9 +58,13 @@ def analyzeMemFlat {rs : List Ty} (next nl : Nat) (baseOff : BaseOffMap)
     let (s, r, kt) := analyzeMemFlat next nl baseOff immCache' k
     let w : WriteSpan := ⟨ak, t.bytes⟩
     (MemSummary.addWrite w s, trieMap (fun rt => { rt with sum := rt.sum.addWrite w }) r, .node1 kt)
-  | .call _ bs _ k | .callTable _ bs _ _ k =>
+  | .call _ bs _ k _ | .callTable _ bs _ _ k =>
     let (_, r, kt) := analyzeMemFlat (next + bs.length) nl baseOff [] k
     (.unknown, trieMap (fun rt => { rt with sum := .unknown }) r, .node1 kt)
+  | .stackalloc _ _ ts body k =>
+    let (_, _, ktb) := analyzeMemFlat (next + 1) 1 baseOff [] body
+    let (_, r, ktk) := analyzeMemFlat (next + ts.length) nl baseOff [] k
+    (.unknown, trieMap (fun rt => { rt with sum := .unknown }) r, .node2 ktb ktk)
   | .jnz _ t e =>
     let (st, rt, ktt) := analyzeMemFlat next nl baseOff immCache t
     let (se, re, kte) := analyzeMemFlat next nl baseOff immCache e
@@ -149,6 +153,11 @@ def memLoadSweepFlat {rs : List Ty} (inDepth outDepth : Nat) (baseOff : BaseOffM
     .let_ ⟨op.code, outs⟩
       (memLoadSweepFlat (inDepth + ts.length) (outDepth + ts.length) baseOff' sc.1
         (mstNode1 sc.2) k inEnv')
+  | .roAddr sym k, inEnv =>
+    let sc := applySeed cache mst
+    let inEnv' := inEnv.insert inDepth ⟨i64, MVal.fresh outDepth inDepth⟩
+    .roAddr sym
+      (memLoadSweepFlat (inDepth + 1) (outDepth + 1) baseOff sc.1 (mstNode1 sc.2) k inEnv')
   | .load t a k, inEnv =>
     let sc := applySeed cache mst
     let ma := resolveMVal inDepth inEnv a
@@ -173,11 +182,11 @@ def memLoadSweepFlat {rs : List Ty} (inDepth outDepth : Nat) (baseOff : BaseOffM
       else cache'
     .store (idxArg outDepth mv.out) (idxArg outDepth ma.out)
       (memLoadSweepFlat inDepth outDepth baseOff cache'' (mstNode1 sc.2) k inEnv)
-  | .call f bs args k, inEnv =>
+  | .call f bs (hint := h) args k, inEnv =>
     let outs := resolveMOuts inDepth outDepth inEnv args
     let inEnv' := insertFreshWith (fun _ inD outD => MVal.fresh outD inD)
       inDepth outDepth bs inEnv
-    .call f bs outs
+    .call f bs (hint := h) outs
       (memLoadSweepFlat (inDepth + bs.length) (outDepth + bs.length) baseOff []
         (mstNode1 (mstBody mst)) k inEnv')
   | .callTable tbl bs idx args k, inEnv =>
@@ -188,6 +197,15 @@ def memLoadSweepFlat {rs : List Ty} (inDepth outDepth : Nat) (baseOff : BaseOffM
     .callTable tbl bs idxOut outs
       (memLoadSweepFlat (inDepth + bs.length) (outDepth + bs.length) baseOff []
         (mstNode1 (mstBody mst)) k inEnv')
+  | .stackalloc size align ts body k, inEnv =>
+    let bodyMst := mstBody mst
+    let inEnvB := inEnv.insert inDepth ⟨i64, MVal.fresh outDepth inDepth⟩
+    let inEnvK := insertFreshWith (fun _ inD outD => MVal.fresh outD inD)
+      inDepth outDepth ts inEnv
+    .stackalloc size align ts
+      (memLoadSweepFlat (inDepth + 1) (outDepth + 1) baseOff [] (mstNode2L bodyMst) body inEnvB)
+      (memLoadSweepFlat (inDepth + ts.length) (outDepth + ts.length) baseOff []
+        (mstNode2R bodyMst) k inEnvK)
   | .jnz c t e, inEnv =>
     let sc := applySeed cache mst
     let mc := resolveMVal inDepth inEnv c
@@ -254,7 +272,8 @@ mutual
 /-- True iff `tf` contains any `udiv`/`urem`/`sdiv`/`srem` operation. -/
 def hasDivRem {rs : List Ty} : TFlat rs → Bool
   | .let_ op k => opCodeIsDivRem op.code || hasDivRem k
-  | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k => hasDivRem k
+  | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ | .callTable _ _ _ _ k => hasDivRem k
+  | .stackalloc _ _ _ body k => hasDivRem body || hasDivRem k
   | .jnz _ t e => hasDivRem t || hasDivRem e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => false
   | .group bodies k => hasDivRemB bodies || hasDivRem k

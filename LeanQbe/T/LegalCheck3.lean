@@ -78,6 +78,27 @@ theorem legalExpr_isLegal_tables_wf (target : LegalTarget) (hv : target.valid = 
     refine legalOp_isLegal target hv hc hop hs.1 nv₁ fun Γ' res hExt hres => ?_
     exact ih (Tup.levels ts nv₁) res (nv₁ + ts.length) nl₁ (hc.mono hExt |>.pushTRel hres) hd hs.2
       hrs
+  | @roAddr G D sym k₁ k₂ hk ih =>
+    intro Γ Δ nv₁ nl₁ hc hd hs hrs
+    rw [toTFlat_roAddr] at hs
+    simp only [TFlat.supportsSourceTables] at hs
+    have h64 := valid_mem64 hv
+    have h64w : target.widenWidth 64 = 64 := widenWidth_eq_self_of_mem target h64
+    have hleg64 : target.isLegalTy i64 = true := by simp [LegalTarget.isLegalTy, h64]
+    dsimp only [legalExpr]
+    rw [dite_eq_left h64w, toTFlat_roAddr, TFlat.isLegal_roAddr]
+    simp only [hleg64, Bool.true_and]
+    let Γ' : List (Ty × VarKind) := (i64, .normal) :: Γ
+    have hres : ArgsNormal target Γ' (ts := [Ty.bits (target.widenWidth 64)])
+        (castArgBits h64w.symm (.var Γ.length), ()) :=
+      ⟨ArgNormal.cast h64w.symm (ArgNormal.head target Γ hleg64), trivial⟩
+    have hc' :
+        CLegal target Γ' (⟨i64, nv₁, (castArgBits h64w.symm (.var Γ.length), ())⟩ :: G) := by
+      intro t' lv₁ lv₂ hm
+      rcases List.mem_cons.1 hm with ⟨rfl, rfl, rfl⟩ | htail
+      · exact hres
+      · exact (hc t' lv₁ lv₂ htail).mono (CtxExtends.cons (i64, .normal) Γ)
+    exact ih nv₁ (castArgBits h64w.symm (.var Γ.length), ()) (nv₁ + 1) nl₁ hc' hd hs hrs
   | @load G D t a₁ a₂ k₁ k₂ ha hk ih =>
     intro Γ Δ nv₁ nl₁ hc hd hs hrs
     rw [toTFlat_load] at hs
@@ -111,7 +132,7 @@ theorem legalExpr_isLegal_tables_wf (target : LegalTarget) (hv : target.valid = 
       ArgNormal.cast h64w (legalArg_isNormal hc hs64 ha).1
     refine legalStore_isLegal target hv t (legalArg target v₂) _ hs.1.1 hvN haN fun Γ' hExt => ?_
     exact ih nv₁ nl₁ (hc.mono hExt) hd hs.2 hrs
-  | @call G D f as bs args₁ args₂ k₁ k₂ hargs hk ih =>
+  | @call G D f as bs _ args₁ args₂ k₁ k₂ hargs hk ih =>
     intro Γ Δ nv₁ nl₁ hc hd hs hrs
     rw [toTFlat_call] at hs
     simp only [TFlat.supportsSourceTables, Bool.and_eq_true] at hs
@@ -156,6 +177,40 @@ theorem legalExpr_isLegal_tables_wf (target : LegalTarget) (hv : target.valid = 
       exact ih (Tup.levels bs nv₁)
         (splitParams target bs (Tup.levels (target.legalSig bs) Γ.length))
         (nv₁ + bs.length) nl₁ (CLegal.pushSplit target hv hc bs hs.1.2 _) hd hs.2 hrs
+  | @stackalloc G D size align ts body₁ body₂ k₁ k₂ _ _ ihb ihk =>
+    intro Γ Δ nv₁ nl₁ hc hd hs hrs
+    rw [toTFlat_stackalloc] at hs
+    simp only [TFlat.supportsSourceTables, Bool.and_eq_true] at hs
+    have h64mem : 64 ∈ target.bitWidths := by
+      simp only [LegalTarget.valid, Bool.and_eq_true, decide_eq_true_eq] at hv; exact hv.1.1.2
+    have h64 : target.widenWidth 64 = 64 := widenWidth_eq_self_of_mem target h64mem
+    have hleg64 : target.isLegalTy i64 = true := by simp [LegalTarget.isLegalTy, h64mem]
+    have hsigTs := isLegalSig_legalSig hv hs.1.1
+    dsimp only [legalExpr]
+    rw [dite_eq_left h64, toTFlat_stackalloc, TFlat.isLegal_stackalloc]
+    simp only [hleg64, hsigTs, Bool.true_and, Bool.and_eq_true]
+    constructor
+    · have hc' : CLegal target ((i64, .normal) :: Γ)
+          (⟨i64, (nv₁, (castArgBits h64.symm (.var Γ.length), ()))⟩ :: G) := by
+        intro t' v₁ v₂ hm
+        rcases List.mem_cons.1 hm with hhead | htail
+        · cases hhead
+          exact ⟨ArgNormal.cast h64.symm (ArgNormal.head target Γ hleg64), trivial⟩
+        · exact (hc t' v₁ v₂ htail).mono (CtxExtends.cons _ _)
+      have hd' : DLegal target [target.legalSig ts] [⟨ts, (0, 0)⟩] := by
+        intro ts' l₁ l₂ hl
+        cases List.mem_singleton.1 hl
+        exact ⟨Nat.zero_lt_one, by simp [listGet?], hs.1.1⟩
+      have hb := ihb nv₁ (castArgBits h64.symm (.var Γ.length), ()) 0 0 (nv₁ + 1) 1 hc' hd'
+        hs.1.2 hrs
+      simpa [List.length_cons, List.length_nil] using hb
+    · let Γ' := pushNormal (target.legalSig ts) Γ
+      have hlen : Γ'.length = Γ.length + (target.legalSig ts).length := by
+        simp [Γ', pushNormal_length, Nat.add_comm]
+      rw [← hlen]
+      exact ihk (Tup.levels ts nv₁)
+        (splitParams target ts (Tup.levels (target.legalSig ts) Γ.length))
+        (nv₁ + ts.length) nl₁ (CLegal.pushSplit target hv hc ts hs.1.1 _) hd hs.2 hrs
   | @jnz G D c₁ c₂ t₁ t₂ e₁ e₂ hrel ht he iht ihe =>
     intro Γ Δ nv₁ nl₁ hc hd hs hrs
     rw [toTFlat_jnz] at hs

@@ -185,8 +185,8 @@ private theorem chain_cast_hins {P : Prog} {s : VM.State} {i1 i2 : Instr}
 
 private theorem chain_stepBank_of_instr_eq {P : Prog} {c : BankCfg} (hc : BankSafe P c)
     {ins : Instr} (heq : P.code.uget c.pc hc.hpc = ins) (hins : VM.InstrSafe P c.toState ins) :
-    stepBank P c hc = stepBankAux P P.fns rfl P.callTables rfl c.pc c.hi c.mem c.bank
-      hc.hmem hc.hhi hc.hbank ins hins := by
+    stepBank P c hc = stepBankAux P P.fns rfl P.callTables rfl P.fnStackBytes rfl
+      c.pc c.hi c.mem c.bank hc.hmem hc.hhi hc.hbank ins hins := by
   unfold stepBank
   revert hins
   have heq' : P.code[c.pc.toNat]'hc.hpc = ins := heq
@@ -242,7 +242,7 @@ private theorem chain_instrSafe_empty {P : Prog} {pc : USize} {hi mem : ByteArra
     (hc : BankSafe P ⟨pc, hi, mem, bank⟩) {k : BaseKind} {w : ByteArray} {off : USize}
     {hf : off.toNat + 8 ≤ w.size} {hz : w.size < superWordsLimit}
     (hcode : P.code.uget pc hc.hpc = decodeBaseWord k w off hf hz) :
-    VM.InstrSafe ⟨#[], #[], #[], #[]⟩ ⟨pc, hi, mem, [], 0⟩ (decodeBaseWord k w off hf hz) :=
+    VM.InstrSafe ⟨#[], #[], #[], #[], #[], 0⟩ ⟨pc, hi, mem, [], 0⟩ (decodeBaseWord k w off hf hz) :=
   chain_instrSafe_prog k w off hf hz
     (instrSafe_decodeBaseWord_irrel k w off hf hz pc pc hi mem bank.toStack [] bank.retCount 0
       (chain_cast_hins hcode hc.hins))
@@ -251,9 +251,10 @@ private theorem chain_bankHalts_step {P : Prog} {pc : USize} {hi mem : ByteArray
     (hbh : BankHalts P ⟨pc, hi, mem, bank⟩) {k : BaseKind} {w : ByteArray} {off : USize}
     {hf : off.toNat + 8 ≤ w.size} {hz : w.size < superWordsLimit}
     (hcode : P.code.uget pc hbh.bankSafe.hpc = decodeBaseWord k w off hf hz)
-    {hh : VM.InstrSafe ⟨#[], #[], #[], #[]⟩ ⟨pc, hi, mem, [], 0⟩ (decodeBaseWord k w off hf hz)}
+    {hh : VM.InstrSafe ⟨#[], #[], #[], #[], #[], 0⟩ ⟨pc, hi, mem, [], 0⟩
+        (decodeBaseWord k w off hf hz)}
     {pc' : USize} {hi' mem' : ByteArray}
-    (haux : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl pc hi mem ⟨[], [], 0, 0⟩
+    (haux : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl pc hi mem ⟨[], [], 0, 0⟩
       hbh.bankSafe.hmem hbh.bankSafe.hhi superNilPoolOk false (fun hm => Bool.noConfusion hm)
       (decodeBaseWord k w off hf hz) hh = .next pc' hi' mem' ⟨[], [], 0, 0⟩) :
     BankHalts P ⟨pc', hi', mem', bank⟩ :=
@@ -345,7 +346,7 @@ public theorem Chain2Inv.props {w : ByteArray} {pcByte : USize} {hi mem : ByteAr
 public theorem Chain2Inv.h1 {w : ByteArray} {pcByte : USize} {hi mem : ByteArray} {k1 k2 : BaseKind}
   {ch : SuperChain}
     (h : Chain2Inv w pcByte hi mem k1 k2 ch) :
-    VM.InstrSafe ⟨#[], #[], #[], #[]⟩ ⟨pcByte >>> 3, hi, mem, [],
+    VM.InstrSafe ⟨#[], #[], #[], #[], #[], 0⟩ ⟨pcByte >>> 3, hi, mem, [],
       0⟩ (decodeBaseWord k1 w pcByte h.props.2.2.2.1 h.props.2.2.1) := by
   obtain ⟨_, P, pp, bank, hchk, rfl, hpcB, hbh, hf1, desc, hdesc, hsh, _, hnc1⟩ := h
   have hcode1 := chain_code_first hchk hpcB hbh hdesc (by rw [hsh]; exact hnc1)
@@ -355,12 +356,12 @@ public theorem Chain2Inv.h1 {w : ByteArray} {pcByte : USize} {hi mem : ByteArray
 public theorem Chain2Inv.h2 {w : ByteArray} {pcByte : USize} {hi mem : ByteArray} {k1 k2 : BaseKind}
   {ch : SuperChain}
     (h : Chain2Inv w pcByte hi mem k1 k2 ch) {hi1 mem1 : ByteArray}
-    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0,
+    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0,
       0⟩ h.props.2.1 h.props.1 superNilPoolOk
       false (fun hm => Bool.noConfusion hm)
         (decodeBaseWord k1 w pcByte h.props.2.2.2.1 h.props.2.2.1) h.h1 =
           .next ((pcByte >>> 3) + 1) hi1 mem1 ⟨[], [], 0, 0⟩) :
-    VM.InstrSafe ⟨#[], #[], #[], #[]⟩ ⟨(pcByte >>> 3) + 1, hi1, mem1, [],
+    VM.InstrSafe ⟨#[], #[], #[], #[], #[], 0⟩ ⟨(pcByte >>> 3) + 1, hi1, mem1, [],
       0⟩ (decodeBaseWord k2 w (pcByte + 8) h.props.2.2.2.2 h.props.2.2.1) := by
   have hh1 := h.h1; have hhf2 := h.props.2.2.2.2
   obtain ⟨hnc2, P, pp, bank, hchk, rfl, hpcB, hbh, hf1, desc, hdesc, hsh, _, hnc1⟩ := h
@@ -419,7 +420,7 @@ public theorem Chain3Inv.props {w : ByteArray} {pcByte : USize} {hi mem : ByteAr
 public theorem Chain3Inv.h1 {w : ByteArray} {pcByte : USize} {hi mem : ByteArray}
   {k1 k2 k3 : BaseKind} {ch : SuperChain}
     (h : Chain3Inv w pcByte hi mem k1 k2 k3 ch) :
-    VM.InstrSafe ⟨#[], #[], #[], #[]⟩ ⟨pcByte >>> 3, hi, mem, [],
+    VM.InstrSafe ⟨#[], #[], #[], #[], #[], 0⟩ ⟨pcByte >>> 3, hi, mem, [],
       0⟩ (decodeBaseWord k1 w pcByte h.props.2.2.2.1 h.props.2.2.1) := by
   obtain ⟨_, _, P, pp, bank, hchk, rfl, hpcB, hbh, hf1, desc, hdesc, hsh, _, hnc1⟩ := h
   have hcode1 := chain_code_first hchk hpcB hbh hdesc (by rw [hsh]; exact hnc1)
@@ -429,12 +430,12 @@ public theorem Chain3Inv.h1 {w : ByteArray} {pcByte : USize} {hi mem : ByteArray
 public theorem Chain3Inv.h2 {w : ByteArray} {pcByte : USize} {hi mem : ByteArray}
   {k1 k2 k3 : BaseKind} {ch : SuperChain}
     (h : Chain3Inv w pcByte hi mem k1 k2 k3 ch) {hi1 mem1 : ByteArray}
-    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0,
+    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0,
       0⟩ h.props.2.1 h.props.1 superNilPoolOk
       false (fun hm => Bool.noConfusion hm)
         (decodeBaseWord k1 w pcByte h.props.2.2.2.1 h.props.2.2.1) h.h1 =
           .next ((pcByte >>> 3) + 1) hi1 mem1 ⟨[], [], 0, 0⟩) :
-    VM.InstrSafe ⟨#[], #[], #[], #[]⟩ ⟨(pcByte >>> 3) + 1, hi1, mem1, [],
+    VM.InstrSafe ⟨#[], #[], #[], #[], #[], 0⟩ ⟨(pcByte >>> 3) + 1, hi1, mem1, [],
       0⟩ (decodeBaseWord k2 w (pcByte + 8) h.props.2.2.2.2.1 h.props.2.2.1) := by
   have hh1 := h.h1; have hhf2 := h.props.2.2.2.2.1
   obtain ⟨hnc2, _, P, pp, bank, hchk, rfl, hpcB, hbh, hf1, desc, hdesc, hsh, _, hnc1⟩ := h
@@ -454,17 +455,18 @@ public theorem Chain3Inv.h3 {w : ByteArray} {pcByte : USize} {hi mem : ByteArray
   {k1 k2 k3 : BaseKind} {ch : SuperChain}
     (h : Chain3Inv w pcByte hi mem k1 k2 k3 ch) {hi1 mem1 hi2 mem2 : ByteArray}
       (hhi1 : hi1.size < USize.size) (hmem1 : mem1.size < USize.size)
-    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0,
+    (haux1 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0,
       0⟩ h.props.2.1 h.props.1 superNilPoolOk
       false (fun hm => Bool.noConfusion hm)
         (decodeBaseWord k1 w pcByte h.props.2.2.2.1 h.props.2.2.1) h.h1 =
           .next ((pcByte >>> 3) + 1) hi1 mem1 ⟨[], [], 0, 0⟩)
-    (haux2 : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl ((pcByte >>> 3) + 1) hi1 mem1 ⟨[], [], 0,
+    (haux2 : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl ((pcByte >>> 3) + 1) hi1 mem1
+        ⟨[], [], 0,
       0⟩ hmem1 hhi1 superNilPoolOk
       false (fun hm => Bool.noConfusion hm)
         (decodeBaseWord k2 w (pcByte + 8) h.props.2.2.2.2.1 h.props.2.2.1) (h.h2 haux1) =
           .next ((pcByte >>> 3) + 2) hi2 mem2 ⟨[], [], 0, 0⟩) :
-    VM.InstrSafe ⟨#[], #[], #[], #[]⟩ ⟨(pcByte >>> 3) + 2, hi2, mem2, [],
+    VM.InstrSafe ⟨#[], #[], #[], #[], #[], 0⟩ ⟨(pcByte >>> 3) + 2, hi2, mem2, [],
       0⟩ (decodeBaseWord k3 w (pcByte + 16) h.props.2.2.2.2.2 h.props.2.2.1) := by
   have hh1 := h.h1
   have hh2 := h.h2 haux1
@@ -548,7 +550,7 @@ public theorem Chain2C8Inv.props {consts w : ByteArray} {pcByte : USize} {hi mem
 public theorem Chain2C8Inv.h1 {consts w : ByteArray} {pcByte : USize} {hi mem : ByteArray}
     {k1 : BaseKind} {op2 : UInt8} {ch : SuperChain}
     (h : Chain2C8Inv consts w pcByte hi mem k1 op2 ch) :
-    VM.InstrSafe ⟨#[], #[], #[], #[]⟩ ⟨pcByte >>> 3, hi, mem, [],
+    VM.InstrSafe ⟨#[], #[], #[], #[], #[], 0⟩ ⟨pcByte >>> 3, hi, mem, [],
       0⟩ (decodeBaseWord k1 w pcByte h.props.2.2.2.1 h.props.2.2.1) := by
   obtain ⟨P, pp, bank, hchk, _, rfl, hpcB, hbh, hf1, desc, k2, hdesc, hsh, _, _, hnc1⟩ := h
   have hcode1 := chain_code_first hchk hpcB hbh hdesc (by rw [hsh]; exact hnc1)
@@ -686,7 +688,7 @@ public theorem Chain2C8FirstInv.h2 {consts w : ByteArray} {pcByte : USize}
     (hcond : ¬ ((Frame.get hi (ss1 w pcByte h.props.2.2.2.1 h.props.2.2.1) h.hs1 h.props.1 &&&
       consts.ugetUInt64LE ((sb2 w pcByte h.props.2.2.2.1 h.props.2.2.1).toUSize * 8)
         (pack_u8_mul8_le h.hcb)) != 0) = true) :
-    VM.InstrSafe ⟨#[], #[], #[], #[]⟩ ⟨(pcByte >>> 3) + 1, hi, mem, [],
+    VM.InstrSafe ⟨#[], #[], #[], #[], #[], 0⟩ ⟨(pcByte >>> 3) + 1, hi, mem, [],
       0⟩ (decodeBaseWord k2 w (pcByte + 8) h.props.2.2.2.2 h.props.2.2.1) := by
   have hhf1 := h.props.2.2.2.1; have hhf2 := h.props.2.2.2.2
   have hhs1 := h.hs1; have hhcb := h.hcb
@@ -760,12 +762,13 @@ public theorem aux_lt {a b : Nat} (h : a < b) : a < b := h
 public theorem aux_step2 {k : BaseKind} {w : ByteArray} {o pc : USize} {hf : o.toNat + 8 ≤ w.size}
     {hz : w.size < superWordsLimit} {hi mem hi' mem' : ByteArray} {hhi : hi.size < USize.size}
       {hmem : mem.size < USize.size}
-    {hs : VM.InstrSafe ⟨#[], #[], #[], #[]⟩ ⟨pc + 1, hi, mem, [], 0⟩ (decodeBaseWord k w o hf hz)}
-    (h : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl (pc + 1) hi mem ⟨[], [], 0,
+    {hs : VM.InstrSafe ⟨#[], #[], #[], #[], #[], 0⟩ ⟨pc + 1, hi, mem, [], 0⟩
+        (decodeBaseWord k w o hf hz)}
+    (h : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl (pc + 1) hi mem ⟨[], [], 0,
       0⟩ hmem hhi superNilPoolOk
       false (fun hm => Bool.noConfusion hm) (decodeBaseWord k w o hf hz) hs =
         .next ((pc + 1) + 1) hi' mem' ⟨[], [], 0, 0⟩) :
-    VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl (pc + 1) hi mem ⟨[], [], 0, 0⟩
+    VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl (pc + 1) hi mem ⟨[], [], 0, 0⟩
       hmem hhi superNilPoolOk
       false (fun hm => Bool.noConfusion hm) (decodeBaseWord k w o hf hz) hs =
         .next (pc + 2) hi' mem' ⟨[], [], 0, 0⟩ :=
@@ -774,12 +777,13 @@ public theorem aux_step2 {k : BaseKind} {w : ByteArray} {o pc : USize} {hf : o.t
 public theorem aux_step3 {k : BaseKind} {w : ByteArray} {o pc : USize} {hf : o.toNat + 8 ≤ w.size}
     {hz : w.size < superWordsLimit} {hi mem hi' mem' : ByteArray} {hhi : hi.size < USize.size}
       {hmem : mem.size < USize.size}
-    {hs : VM.InstrSafe ⟨#[], #[], #[], #[]⟩ ⟨pc + 2, hi, mem, [], 0⟩ (decodeBaseWord k w o hf hz)}
-    (h : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl (pc + 2) hi mem ⟨[], [], 0,
+    {hs : VM.InstrSafe ⟨#[], #[], #[], #[], #[], 0⟩ ⟨pc + 2, hi, mem, [], 0⟩
+        (decodeBaseWord k w o hf hz)}
+    (h : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl (pc + 2) hi mem ⟨[], [], 0,
       0⟩ hmem hhi superNilPoolOk
       false (fun hm => Bool.noConfusion hm) (decodeBaseWord k w o hf hz) hs =
         .next ((pc + 2) + 1) hi' mem' ⟨[], [], 0, 0⟩) :
-    VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl (pc + 2) hi mem ⟨[], [], 0, 0⟩
+    VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl (pc + 2) hi mem ⟨[], [], 0, 0⟩
       hmem hhi superNilPoolOk
       false (fun hm => Bool.noConfusion hm) (decodeBaseWord k w o hf hz) hs =
         .next (pc + 3) hi' mem' ⟨[], [], 0, 0⟩ :=
@@ -789,13 +793,13 @@ public theorem aux_br_step2 {k : BaseKind} {w : ByteArray} {o pc tgt : USize}
   {hf : o.toNat + 8 ≤ w.size}
     {hz : w.size < superWordsLimit} {hi mem hi' mem' : ByteArray} {hhi : hi.size < USize.size}
       {hmem : mem.size < USize.size}
-    {c : Prop} [Decidable c] {hs : VM.InstrSafe ⟨#[], #[], #[], #[]⟩ ⟨pc + 1, hi, mem, [],
+    {c : Prop} [Decidable c] {hs : VM.InstrSafe ⟨#[], #[], #[], #[], #[], 0⟩ ⟨pc + 1, hi, mem, [],
       0⟩ (decodeBaseWord k w o hf hz)}
-    (h : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl (pc + 1) hi mem ⟨[], [], 0,
+    (h : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl (pc + 1) hi mem ⟨[], [], 0,
       0⟩ hmem hhi superNilPoolOk
       false (fun hm => Bool.noConfusion hm) (decodeBaseWord k w o hf hz) hs =
         .next (if c then tgt else (pc + 1) + 1) hi' mem' ⟨[], [], 0, 0⟩) :
-    VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl (pc + 1) hi mem ⟨[], [], 0, 0⟩
+    VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl (pc + 1) hi mem ⟨[], [], 0, 0⟩
       hmem hhi superNilPoolOk
       false (fun hm => Bool.noConfusion hm) (decodeBaseWord k w o hf hz) hs =
         .next (if c then tgt else pc + 2) hi' mem' ⟨[], [], 0, 0⟩ :=
@@ -805,13 +809,13 @@ public theorem aux_br_step3 {k : BaseKind} {w : ByteArray} {o pc tgt : USize}
   {hf : o.toNat + 8 ≤ w.size}
     {hz : w.size < superWordsLimit} {hi mem hi' mem' : ByteArray} {hhi : hi.size < USize.size}
       {hmem : mem.size < USize.size}
-    {c : Prop} [Decidable c] {hs : VM.InstrSafe ⟨#[], #[], #[], #[]⟩ ⟨pc + 2, hi, mem, [],
+    {c : Prop} [Decidable c] {hs : VM.InstrSafe ⟨#[], #[], #[], #[], #[], 0⟩ ⟨pc + 2, hi, mem, [],
       0⟩ (decodeBaseWord k w o hf hz)}
-    (h : VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl (pc + 2) hi mem ⟨[], [], 0,
+    (h : VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl (pc + 2) hi mem ⟨[], [], 0,
       0⟩ hmem hhi superNilPoolOk
       false (fun hm => Bool.noConfusion hm) (decodeBaseWord k w o hf hz) hs =
         .next (if c then tgt else (pc + 2) + 1) hi' mem' ⟨[], [], 0, 0⟩) :
-    VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl (pc + 2) hi mem ⟨[], [], 0, 0⟩
+    VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl (pc + 2) hi mem ⟨[], [], 0, 0⟩
       hmem hhi superNilPoolOk
       false (fun hm => Bool.noConfusion hm) (decodeBaseWord k w o hf hz) hs =
         .next (if c then tgt else pc + 3) hi' mem' ⟨[], [], 0, 0⟩ :=
@@ -877,9 +881,9 @@ local macro "def_aux!" k:ident pcOut:term:max hiOut:term:max memOut:term:max : c
   `(public theorem $thm {$w : ByteArray} {$o $pc : USize} {$hf : ($o).toNat + 8 ≤ ($w).size}
         {$hz : ($w).size < superWordsLimit} {$hi $mem : ByteArray}
         {$hhi : ($hi).size < USize.size} {$hmem : ($mem).size < USize.size}
-        ($hs : VM.InstrSafe ⟨#[], #[], #[], #[]⟩ ⟨$pc, $hi, $mem, [],
+        ($hs : VM.InstrSafe ⟨#[], #[], #[], #[], #[], 0⟩ ⟨$pc, $hi, $mem, [],
           0⟩ (decodeBaseWord $ctor $w $o $hf $hz)) :
-        VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl $pc $hi $mem ⟨[], [], 0, 0⟩
+        VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl $pc $hi $mem ⟨[], [], 0, 0⟩
           $hmem $hhi superNilPoolOk
           false (fun hm => Bool.noConfusion hm) (decodeBaseWord $ctor $w $o $hf $hz) $hs =
           .next $p' $h' $m' ⟨[], [], 0, 0⟩ := by
@@ -978,13 +982,15 @@ def_aux! jsgt8     (if (Frame.get hi as1 (aux_ok hs) hhi &&& 0xff) - 1 < 0x7f th
 public theorem aux_subb {w : ByteArray} {o pc : USize} {hf : o.toNat + 8 ≤ w.size}
   {hz : w.size < superWordsLimit}
     {hi mem : ByteArray} {hhi : hi.size < USize.size} {hmem : mem.size < USize.size}
-    (hs : VM.InstrSafe ⟨#[], #[], #[], #[]⟩ ⟨pc, hi, mem, [], 0⟩ (decodeBaseWord .subb w o hf hz)) :
+    (hs : VM.InstrSafe ⟨#[], #[], #[], #[], #[], 0⟩ ⟨pc, hi, mem, [], 0⟩
+        (decodeBaseWord .subb w o hf hz)) :
     let va := Frame.get hi (ss3 w o hf hz) (aux_ok hs.2.2.1) hhi
     let vb := Frame.get hi (ss4 w o hf hz) (aux_ok hs.2.2.2.1) hhi
     let cin : UInt64 := (decide (Frame.get hi (ss5 w o hf hz) (aux_ok hs.2.2.2.2) hhi !=
       0)).toUInt64
     let r1 : UInt64 := (decide (va < vb)).toUInt64 ||| ((decide (va == vb)).toUInt64 &&& cin)
-    VM.stepSafeAux ⟨#[], #[], #[], #[]⟩ #[] rfl pc hi mem ⟨[], [], 0, 0⟩ hmem hhi superNilPoolOk
+    VM.stepSafeAux ⟨#[], #[], #[], #[], #[], 0⟩ #[] rfl pc hi mem
+        ⟨[], [], 0, 0⟩ hmem hhi superNilPoolOk
       false (fun hm => Bool.noConfusion hm) (decodeBaseWord .subb w o hf hz) hs =
       .next (pc + 1) (cset2 hi hhi (ss1 w o hf hz) (ss2 w o hf hz) (va - vb - cin) r1 (aux_ok hs.1)
         (aux_ok hs.2.1)) mem ⟨[], [], 0, 0⟩ := by

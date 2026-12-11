@@ -705,7 +705,7 @@ private theorem matchScan4Tail_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
       refine ⟨bA, oVal, tgtA, v, hdb, hdo, hdt, hld, ?_⟩
       rw [← mkPairVal_eta 32 .bool ivIsSecond (vals vArgs), hStep, ← hAccEq, hValEq] at hwp
       exact hwp
-  | .store _ _ _, _, _, _, _, _, hm, _ | .call _ _ _ _, _, _, _, _, _, hm, _
+  | .store _ _ _, _, _, _, _, _, hm, _ | .call _ _ _ _ _, _, _, _, _, _, hm, _
   | .jnz _ _ _, _, _, _, _, _, hm, _ | .jump (_ + 1) _, _, _, _, _, _, hm, _
   | .ret _, _, _, _, _, _, hm, _ | .exit _ _, _, _, _, _, _, hm, _
   | .hlt, _, _, _, _, _, hm, _ | .group _ _, _, _, _, _, _, hm, _ => by cases hm
@@ -757,7 +757,7 @@ private theorem matchScan4Body_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
         rw [hC, ← hLtEq]; exact hCmp
       exact matchScan4Tail_spec t hEnv hm' (hwp.1 hcTrue)
   | .load _ _ _, _, _, _, hm, _ | .store _ _ _, _, _, _, hm, _
-  | .call _ _ _ _, _, _, _, hm, _ | .jump _ _, _, _, _, hm, _
+  | .call _ _ _ _ _, _, _, _, hm, _ | .jump _ _, _, _, _, hm, _
   | .ret _, _, _, _, hm, _ | .exit _ _, _, _, _, hm, _
   | .hlt, _, _, _, hm, _ | .group _ _, _, _, _, hm, _ => by cases hm
 
@@ -805,7 +805,7 @@ private theorem stripJnzTrue_of_matchScan4 {Γ : Env} {rs : List Ty} {Q : Post r
       exact hwp.1 (by
         have hC := sigma_val_eq hEqC; change cV.val = _ at hC; rw [hC, ← hLtEq]; exact hCmp)
   | .load _ _ _, _, _, _, hm, _ | .store _ _ _, _, _, _, hm, _
-  | .call _ _ _ _, _, _, _, hm, _ | .jump _ _, _, _, _, hm, _
+  | .call _ _ _ _ _, _, _, _, hm, _ | .jump _ _, _, _, _, hm, _
   | .ret _, _, _, _, hm, _ | .exit _ _, _, _, _, hm, _
   | .hlt, _, _, _, hm, _ | .group _ _, _, _, _, hm, _ => by cases hm
 
@@ -853,7 +853,7 @@ private theorem stripJnzFalse_of_matchScan4 {Γ : Env} {rs : List Ty} {Q : Post 
       exact hwp.2 (Bool.eq_false_iff.mpr
         (by have hC := sigma_val_eq hEqC; change cV.val = _ at hC; rw [hC, ← hLtEq]; exact hNotCmp))
   | .load _ _ _, _, _, _, hm, _ | .store _ _ _, _, _, _, hm, _
-  | .call _ _ _ _, _, _, _, hm, _ | .jump _ _, _, _, _, hm, _
+  | .call _ _ _ _ _, _, _, _, hm, _ | .jump _ _, _, _, _, hm, _
   | .ret _, _, _, _, hm, _ | .exit _ _, _, _, _, hm, _
   | .hlt, _, _, _, hm, _ | .group _ _, _, _, _, hm, _ => by cases hm
 

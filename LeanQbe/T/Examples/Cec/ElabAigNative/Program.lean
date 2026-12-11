@@ -855,7 +855,7 @@ def elabAigBaseFns : List Fn :=
 def elabAigMod : Module :=
   ⟨elabAigBaseFns ++
     [ cec2CheckAndFoldFn, cec2CheckAndFn, emapRemapLitFn, emapCheckPisFn, emapCheckGatesFn
-    , emapCheckPosFn, emapCheckNextsFn, elabToMiterCheckFn ], [], []⟩
+    , emapCheckPosFn, emapCheckNextsFn, elabToMiterCheckFn ], [], [], []⟩
 
 end
 

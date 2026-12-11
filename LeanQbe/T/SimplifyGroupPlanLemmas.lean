@@ -612,6 +612,8 @@ private theorem rewriteExprFlat_wfCheck {rs : List Ty}
       have ⟨hwf1, hwf2⟩ := band_true hwf
       exact band_intro (checkArgs_sgpResolveArgs hV hwf1)
         (rewriteExprFlat_wfCheck pk k (hV.pushTup_fresh ts) (hL.push_Vout ts) hval hwf2)
+    | roAddr _ k =>
+      exact rewriteExprFlat_wfCheck pk k (hV.pushTup_fresh [i64]) (hL.push_Vout [i64]) hval hwf
     | load t _ k =>
       have ⟨hwf1, hwf2⟩ := band_true hwf
       exact band_intro (checkArg_sgpResolveArg hV hwf1)
@@ -635,6 +637,15 @@ private theorem rewriteExprFlat_wfCheck {rs : List Ty}
     | _ => exact False.elim (Bool.false_ne_true hval)
   | node2 pt pe =>
     cases tf with
+    | stackalloc _ _ ts body k =>
+      have ⟨hval1, hval2⟩ := band_true hval
+      have ⟨hwf1, hwf2⟩ := band_true hwf
+      have hL0 : LEnvWf (rs := rs) (i64 :: Γ') [] [ts] 0 1 .empty .empty :=
+        ⟨rfl, rfl, fun _ _ h0 _ => absurd h0 (Nat.not_lt_zero _)⟩
+      have hLb := hL0.cons true (.keep 0) (fun _ => ⟨Nat.zero_lt_one, rfl⟩)
+      exact band_intro
+        (rewriteExprFlat_wfCheck pt body (hV.pushTup_fresh [i64]) hLb hval1 hwf1)
+        (rewriteExprFlat_wfCheck pe k (hV.pushTup_fresh ts) (hL.push_Vout ts) hval2 hwf2)
     | jnz _ t e =>
       have ⟨hval1, hval2⟩ := band_true hval
       have ⟨hwf12, hwf3⟩ := band_true hwf
@@ -867,6 +878,7 @@ private theorem callsOkTF_rewriteExprFlat {a : List SigEntry} {e : List Sym} {rs
   | node1 pk =>
     cases tf with
     | let_ _ k => exact callsOkTF_rewriteExprFlat pk k hL (band_true hwf).2 hc
+    | roAddr _ k => exact callsOkTF_rewriteExprFlat pk k hL hwf hc
     | load _ _ k => exact callsOkTF_rewriteExprFlat pk k hL (band_true hwf).2 hc
     | store _ _ k => exact callsOkTF_rewriteExprFlat pk k hL (band_true hwf).2 hc
     | call _ _ _ k => exact ⟨hc.1, callsOkTF_rewriteExprFlat pk k hL (band_true hwf).2 hc.2⟩
@@ -874,6 +886,13 @@ private theorem callsOkTF_rewriteExprFlat {a : List SigEntry} {e : List Sym} {rs
     | _ => exact trivial
   | node2 pt pe =>
     cases tf with
+    | stackalloc _ _ ts body k =>
+      have ⟨hwf1, hwf2⟩ := band_true hwf
+      have hL0 : LEnvCalls a e (rs := rs) [] 0 .empty :=
+        ⟨rfl, fun _ _ h0 _ => absurd h0 (Nat.not_lt_zero _)⟩
+      have hLb := LEnvCalls.cons a e hL0 (ts := ts) (.keep 0) trivial
+      exact ⟨callsOkTF_rewriteExprFlat pt body hLb hwf1 hc.1,
+        callsOkTF_rewriteExprFlat pe k hL hwf2 hc.2⟩
     | jnz _ t e' =>
       have ⟨hwf12, hwf3⟩ := band_true hwf
       exact ⟨callsOkTF_rewriteExprFlat pt t hL (band_true hwf12).2 hc.1,
@@ -1375,6 +1394,7 @@ private theorem rewriteExprFlat_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X
       exact OpCode.wp_mono code _ (fun xs hxs =>
         rewriteExprFlat_wp Γ₀ Q X pk k (hV.pushTup_fresh xs) (hL.push_Vout hV.2.2.2.1 xs)
           hval hwf2 m hxs) h
+    | roAddr _ _ => exact False.elim h
     | load t _ k =>
       have ⟨hwf1, hwf2⟩ := band_true hwf
       obtain ⟨a', hda⟩ := denoteArg_eq_of_checkArg_isSome hV.2.1 hwf1
@@ -1429,6 +1449,30 @@ private theorem rewriteExprFlat_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X
     | _ => exact False.elim (Bool.false_ne_true hval)
   | node2 pt pe =>
     cases tf with
+    | stackalloc size _ ts body k =>
+      have ⟨hval1, hval2⟩ := band_true hval
+      have ⟨hwf1, hwf2⟩ := band_true hwf
+      dsimp only [rewriteExprFlat, denote, wp] at h ⊢
+      refine ⟨h.1, fun p bs hal hlen m_all hm done hd₂ => ?_⟩
+      have hd₁ : ∀ res m_out,
+          (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧
+            wp Γ₀ Q X (denote Val Cont k (pushTup res vs) ls) m') → done res m_out :=
+        fun res m_out ⟨m', hm', hk⟩ =>
+          hd₂ res m_out ⟨m', hm',
+            rewriteExprFlat_wp Γ₀ Q X pe k (hV.pushTup_fresh res) (hL.push_Vout hV.2.2.2.1 res)
+              hval2 hwf2 m' hk⟩
+      let Q' : Post rs := fun r m_out =>
+        ∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ Q r m'
+      let X' : XPost := fun g cs xs m_out =>
+        (Std.ExtHashMap.sep (X g cs xs) (region p size)) m_out
+      have hL0 : LEnvWp Γ₀ Q' X' (i64 :: Γ') (⟨i64, p⟩ :: vs') [] [ts] 0 1 .empty .empty []
+          [⟨ts, done⟩] :=
+        ⟨rfl, .nil, rfl, .cons .nil, fun _ _ h0 _ => absurd h0 (Nat.not_lt_zero _)⟩
+      have hLb := hL0.cons true (.keep 0) done (fun _ =>
+        ⟨Nat.zero_lt_one, rfl, by
+          dsimp only [lookupL, listGet?]; exact PassFlatKit.castListTy_self ts done⟩)
+      exact rewriteExprFlat_wp Γ₀ Q' X' pt body (hV.pushTup_fresh (ts := [i64]) (p, ())) hLb
+        hval1 hwf1 m_all (h.2 p bs hal hlen m_all hm done hd₁)
     | jnz _ t e =>
       have ⟨hval1, hval2⟩ := band_true hval
       have ⟨hwf12, hwf3⟩ := band_true hwf

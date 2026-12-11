@@ -54,11 +54,12 @@ private theorem denote_store_some {V : Ty → Type} {L : List Ty → Type} {rs :
   rw [hv, ha]
 
 private theorem denote_call_some {V : Ty → Type} {L : List Ty → Type} {rs as bs : List Ty}
-    {f : Sym} {args : Tup (Arg K) as} {k : TFlat rs} {vs : List ((t : Ty) × V t)}
+    {f : Sym} {hint : InlineHint} {args : Tup (Arg K) as} {k : TFlat rs}
+    {vs : List ((t : Ty) × V t)}
     {ls : List ((ts : List Ty) × L ts)} {args' : Tup (Arg V) as}
     (h : denoteArgs vs args = some args') :
-    denote V L (.call f bs args k) vs ls =
-      .call f (bs := bs) args' fun xs => denote V L k (pushTup xs vs) ls := by
+    denote V L (.call f bs (hint := hint) args k) vs ls =
+      .call f (bs := bs) (hint := hint) args' fun xs => denote V L k (pushTup xs vs) ls := by
   change (match denoteArgs vs args with | some _ => _ | none => Expr.hlt) = _; rw [h]
 
 private theorem denote_callTable_some {V : Ty → Type} {L : List Ty → Type} {rs as bs : List Ty}
@@ -211,21 +212,21 @@ private theorem rewriteCrossTail_store_noneR {V : Ty → Type} {L : List Ty → 
   rw [ha]; cases toRealArg? (pOut v) <;> rfl
 
 private theorem rewriteCrossTail_call_some {V : Ty → Type} {L : List Ty → Type}
-    {rs as bs : List Ty} {next : Nat} {facts : List BoolFact} {f : Sym}
+    {rs as bs : List Ty} {next : Nat} {facts : List BoolFact} {f : Sym} {hint : InlineHint}
     {args : Tup (Arg (PVal (CTOptV V))) as}
     {k : Tup (PVal (CTOptV V)) bs → Expr (PVal (CTOptV V)) (CrossLabel V L rs) rs}
     {rargs : Tup (Arg V) as} (h : toRealArgs? (tupPOut args) = some rargs) :
-    rewriteCrossTail next facts (.call f args k) =
-      .call f rargs fun xs =>
+    rewriteCrossTail next facts (.call f (hint := hint) args k) =
+      .call f (hint := hint) rargs fun xs =>
         rewriteCrossTail (next + bs.length) facts (k (freshOptPVals bs xs next)) := by
   delta rewriteCrossTail; dsimp only [Expr.brecOn, rewriteCrossTail._f]; rw [h]
 
 private theorem rewriteCrossTail_call_none {V : Ty → Type} {L : List Ty → Type}
-    {rs as bs : List Ty} {next : Nat} {facts : List BoolFact} {f : Sym}
+    {rs as bs : List Ty} {next : Nat} {facts : List BoolFact} {f : Sym} {hint : InlineHint}
     {args : Tup (Arg (PVal (CTOptV V))) as}
     {k : Tup (PVal (CTOptV V)) bs → Expr (PVal (CTOptV V)) (CrossLabel V L rs) rs}
     (h : toRealArgs? (tupPOut args) = none) :
-    rewriteCrossTail next facts (.call f args k) = .hlt := by
+    rewriteCrossTail next facts (.call f (hint := hint) args k) = .hlt := by
   delta rewriteCrossTail; dsimp only [Expr.brecOn, rewriteCrossTail._f]; rw [h]
 
 private theorem rewriteCrossTail_callTable_some {V : Ty → Type} {L : List Ty → Type}
@@ -315,9 +316,11 @@ private abbrev pathCondSpec : SweepSim pathCondSweep where
   exit_p _ _ _ _ := rfl
   jump_p _ _ _ _ := rfl
   store_p _ _ _ _ _ := rfl
+  roAddr_p _ _ _ _ := rfl
   load_p _ _ _ _ _ := rfl
   call_p _ _ _ _ _ := rfl
   callTable_p _ _ _ _ _ _ := rfl
+  stackalloc_p _ _ _ _ _ _ := rfl
   group_p _ _ _ _ := rfl
   nil_p _ _ := rfl
   cons_p _ _ _ _ := rfl
@@ -523,6 +526,8 @@ private theorem validateCrossTailFlat_both {W : Ty → Type} {L : List Ty → Ty
         rw [validateCrossTail_let_emit hst]
         exact ih (outVD' := outD + ts.length) (outLD' := 0) facts
           (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hlr hk,
+    fun facts _ k hΓ _ hmV hlr hwf ih =>
+      ih (outVD' := _ + 1) (outLD' := 0) facts (.cons hΓ) (hmV.cons i64 _) hlr (wf_roAddr hwf),
     fun facts t a k hΓ _ hmV hlr hwf ih => by
       obtain ⟨ha, hk⟩ := wf_load hwf
       rw [denote_load_some (denoteArg_eq_some_resolveEnvArg hΓ hmV a ha)]
@@ -532,7 +537,7 @@ private theorem validateCrossTailFlat_both {W : Ty → Type} {L : List Ty → Ty
       rw [denote_store_some (denoteArg_eq_some_resolveEnvArg hΓ hmV v hv)
         (denoteArg_eq_some_resolveEnvArg hΓ hmV a ha)]
       exact ih (outLD' := 0) facts hΓ hmV hlr hk,
-    fun facts _ bs args k hΓ _ hmV hlr hwf ih => by
+    @fun _ _ _ _ _ _ _ _ _ _ _ hint facts _ bs args k hΓ _ hmV hlr hwf ih => by
       obtain ⟨ha, hk⟩ := wf_call hwf
       rw [denote_call_some (denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha)]
       exact ih (outVD' := _ + bs.length) (outLD' := 0) facts
@@ -543,6 +548,8 @@ private theorem validateCrossTailFlat_both {W : Ty → Type} {L : List Ty → Ty
         (denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha)]
       exact ih (outVD' := _ + bs.length) (outLD' := 0) facts
         (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hlr hk,
+    fun _ _ _ _ _ _ _ _ _ _ _ _ _ => by
+      rw [validateCrossTailFlat.eq_def, denote.eq_def, validateCrossTail.eq_def],
     fun facts c t e hΓ _ hmV _ hwf iht ihe => by
       obtain ⟨hc, ht, he⟩ := wf_jnz hwf
       rw [denote_jnz_some (denoteArg_eq_some_resolveEnvArg hΓ hmV c hc)]
@@ -617,6 +624,7 @@ private theorem validateCrossInlineHeadFlat_eq {W : Ty → Type} {L : List Ty �
         (validateCrossTailFlat_both.1 t (_outLD := 0) facts hΓ hΔ hmV ⟨hΔ, hmL⟩ ht)
         (validateCrossTailFlat_both.1 e (_outLD := 0) facts hΓ hΔ hmV ⟨hΔ, hmL⟩ he)
         rfl
+    | roAddr _ _ => rfl
     | load _ a _ =>
       rw [denote_load_some (denoteArg_eq_some_resolveEnvArg hΓ hmV a (wf_load hwf).1)]; rfl
     | store v a _ =>
@@ -629,6 +637,7 @@ private theorem validateCrossInlineHeadFlat_eq {W : Ty → Type} {L : List Ty �
       obtain ⟨hi, ha, _⟩ := wf_callTable hwf
       rw [denote_callTable_some (denoteArg_eq_some_resolveEnvArg hΓ hmV idx hi)
         (denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha)]; rfl
+    | stackalloc _ _ _ _ _ => rfl
     | jump j args =>
       obtain ⟨hj, ha⟩ := wf_jump hwf
       obtain ⟨_, _, _, hlk, _⟩ := TrieRelMatch.resolveLabel_rel hΔ hmL hj
@@ -679,6 +688,9 @@ private theorem rewriteCrossTailFlat_both {rs : List Ty} :
           exact congrArg (TFlat.let_ ⟨rop'.code, idxArgs outD rop'.args⟩)
             (ih (outVD' := outD + ts.length) (outLD' := outLD) facts
               (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hlr hk),
+    fun facts sym k hΓ _ hmV hlr hwf ih =>
+      congrArg (TFlat.roAddr sym)
+        (ih (outVD' := _ + 1) facts (.cons hΓ) (hmV.cons i64 _) hlr (wf_roAddr hwf)),
     fun facts t a k hΓ _ hmV hlr hwf ih => by
       obtain ⟨ha, hk⟩ := wf_load hwf
       rw [denote_load_some (denoteArg_eq_some_resolveEnvArg hΓ hmV a ha)]
@@ -702,7 +714,7 @@ private theorem rewriteCrossTailFlat_both {rs : List Ty} :
         | some _ =>
           rw [rewriteCrossTail_store_some hrv hra]
           exact congrArg (TFlat.store _ _) (ih facts hΓ hmV hlr hk),
-    fun facts _ bs args k hΓ _ hmV hlr hwf ih => by
+    @fun _ _ _ _ _ _ _ _ _ _ _ hint facts _ bs args k hΓ _ hmV hlr hwf ih => by
       obtain ⟨ha, hk⟩ := wf_call hwf
       rw [denote_call_some (denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha)]
       dsimp only [rewriteCrossTailFlat]
@@ -710,7 +722,7 @@ private theorem rewriteCrossTailFlat_both {rs : List Ty} :
       | none => rw [rewriteCrossTail_call_none hr]; rfl
       | some _ =>
         rw [rewriteCrossTail_call_some hr]
-        exact congrArg (TFlat.call _ bs _)
+        exact congrArg (TFlat.call _ bs _ · hint)
           (ih (outVD' := _ + bs.length) facts (ctxTypes_pushTup_rev _ hΓ)
             (trieCtxMatch_insertTupEnv hmV _) hlr hk),
     fun facts _ bs idx args k hΓ _ hmV hlr hwf ih => by
@@ -728,6 +740,8 @@ private theorem rewriteCrossTailFlat_both {rs : List Ty} :
           exact congrArg (TFlat.callTable _ bs _ _)
             (ih (outVD' := _ + bs.length) facts (ctxTypes_pushTup_rev _ hΓ)
               (trieCtxMatch_insertTupEnv hmV _) hlr hk),
+    fun _ _ _ _ _ _ _ _ _ _ _ _ _ => by
+      rw [rewriteCrossTail.eq_def, denote.eq_def, rewriteCrossTailFlat.eq_def]; rfl,
     fun facts c t e hΓ _ hmV _ hwf iht ihe => by
       obtain ⟨hc, ht, he⟩ := wf_jnz hwf
       rw [denote_jnz_some (denoteArg_eq_some_resolveEnvArg hΓ hmV c hc)]
@@ -827,6 +841,7 @@ private theorem rewriteCrossInlineHeadFlat_eq {rs : List Ty} : (fuel : Nat) → 
         cases b with
         | true => exact rewriteCrossTailFlat_both.1 t facts hΓ hΔ hmV ⟨hΔ, hmL⟩ ht
         | false => exact rewriteCrossTailFlat_both.1 e facts hΓ hΔ hmV ⟨hΔ, hmL⟩ he
+    | roAddr _ _ => rfl
     | load _ a _ =>
       rw [denote_load_some (denoteArg_eq_some_resolveEnvArg hΓ hmV a (wf_load hwf).1)]; rfl
     | store v a _ =>
@@ -839,6 +854,7 @@ private theorem rewriteCrossInlineHeadFlat_eq {rs : List Ty} : (fuel : Nat) → 
       obtain ⟨hi, ha, _⟩ := wf_callTable hwf
       rw [denote_callTable_some (denoteArg_eq_some_resolveEnvArg hΓ hmV idx hi)
         (denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha)]; rfl
+    | stackalloc _ _ _ _ _ => rfl
     | jump j args =>
       obtain ⟨hj, ha⟩ := wf_jump hwf
       obtain ⟨_, _, _, hlk, _⟩ := TrieRelMatch.resolveLabel_rel hΔ hmL hj
@@ -986,6 +1002,12 @@ private theorem validateCrossPlanFlat_both {rs : List Ty} :
           exact ih (outVD' := outD + ts.length) (outLD' := 0) (pk, facts)
             (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hlr hk inLE_tgt htgt
       | _ => rfl,
+    fun ⟨plan, facts⟩ _ k hΓ _ hmV hlr hwf ih inLE_tgt htgt => by
+      cases plan with
+      | node1 pk =>
+        exact ih (outVD' := _ + 1) (outLD' := 0) (pk, facts)
+          (.cons hΓ) (hmV.cons i64 _) hlr (wf_roAddr hwf) inLE_tgt htgt
+      | _ => rfl,
     fun ⟨plan, facts⟩ t a k hΓ _ hmV hlr hwf ih inLE_tgt htgt => by
       obtain ⟨ha, hk⟩ := wf_load hwf
       rw [denote_load_some (denoteArg_eq_some_resolveEnvArg hΓ hmV a ha)]
@@ -1001,7 +1023,8 @@ private theorem validateCrossPlanFlat_both {rs : List Ty} :
       cases plan with
       | node1 pk => exact ih (outLD' := 0) (pk, facts) hΓ hmV hlr hk inLE_tgt htgt
       | _ => rfl,
-    fun ⟨plan, facts⟩ _ bs args k hΓ _ hmV hlr hwf ih inLE_tgt htgt => by
+    @fun _ _ _ _ _ _ _ _ _ _ _ hint ⟨plan, facts⟩ _ bs args k hΓ _ hmV hlr hwf ih inLE_tgt
+        htgt => by
       obtain ⟨ha, hk⟩ := wf_call hwf
       rw [denote_call_some (denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha)]
       cases plan with
@@ -1017,6 +1040,36 @@ private theorem validateCrossPlanFlat_both {rs : List Ty} :
       | node1 pk =>
         exact ih (outVD' := _ + bs.length) (outLD' := 0) (pk, facts)
           (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hlr hk inLE_tgt htgt
+      | _ => rfl,
+    @fun _ _ _ _ _ outD _ _ _ _ ⟨plan, facts⟩ _ _ ts body k hΓ _ hmV hlr hwf ihb ihk
+        inLE_tgt htgt => by
+      obtain ⟨hb, hk⟩ := wf_stackalloc hwf
+      dsimp only [denote]
+      cases plan with
+      | node2 pb pk =>
+        dsimp only [validateCrossPlanFlat, validateCrossPlan]
+        have hmLb : TrieRelMatch (f₁ := CrossLabelFlat UnitV rs)
+            (f₂ := CrossLabel UnitV (fun _ => Unit) rs)
+            (fun ts => CrossLabelValidMatch (rs := rs) (ts := ts)) 1
+            (Trie.empty.insert 0 ⟨ts, (⟨⟨0, outD, []⟩, none⟩ : CrossLabelFlat UnitV rs ts)⟩)
+            ([⟨ts, (⟨⟨none, outD, []⟩, fun _ _ _ => none⟩ :
+                CrossLabel UnitV (fun _ => Unit) rs ts)⟩] :
+              List ((ts : List Ty) × CrossLabel UnitV (fun _ => Unit) rs ts)) :=
+          (TrieRelMatch.empty (R := fun ts => CrossLabelValidMatch (rs := rs) (ts := ts))).cons
+            ⟨⟨rfl, rfl⟩, fun _ _ _ => rfl⟩
+        have htgtB : TrieRelMatch (f₁ := CrossTargetFlat)
+            (f₂ := CrossLabel UnitV (fun _ => Unit) rs)
+            (fun _ tgt j => CrossTargetValidMatch tgt j.target) 1
+            (Trie.empty.insert 0 ⟨ts, (⟨0, outD, []⟩ : CrossTargetFlat ts)⟩)
+            ([⟨ts, (⟨⟨none, outD, []⟩, fun _ _ _ => none⟩ :
+                CrossLabel UnitV (fun _ => Unit) rs ts)⟩] :
+              List ((ts : List Ty) × CrossLabel UnitV (fun _ => Unit) rs ts)) :=
+          (TrieRelMatch.empty (R := fun _ tgt (j : CrossLabel UnitV (fun _ => Unit) rs _) =>
+            CrossTargetValidMatch tgt j.target)).cons ⟨rfl, rfl⟩
+        rw [ihb (outVD' := outD + 1) (outLD' := 0) (pb, facts) (.cons hΓ) (.cons .nil)
+            (hmV.cons i64 _) ⟨.cons .nil, hmLb⟩ hb _ htgtB,
+          ihk (outVD' := outD + ts.length) (outLD' := 0) (pk, facts)
+            (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hlr hk inLE_tgt htgt]
       | _ => rfl,
     fun ⟨plan, facts⟩ c t e hΓ _ hmV _ hwf iht ihe inLE_tgt htgt => by
       obtain ⟨hc, ht, he⟩ := wf_jnz hwf
@@ -1136,6 +1189,13 @@ private theorem rewriteCrossPlanFlat_both {rs : List Ty} :
                 (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hlr hk
                 inLE_tgt htgt)
       | _ => rfl,
+    fun ⟨plan, facts⟩ sym k hΓ _ hmV hlr hwf ih inLE_tgt htgt => by
+      cases plan with
+      | node1 pk =>
+        exact congrArg (TFlat.roAddr sym)
+          (ih (outVD' := _ + 1) (pk, facts) (.cons hΓ) (hmV.cons i64 _) hlr (wf_roAddr hwf)
+            inLE_tgt htgt)
+      | _ => rfl,
     fun ⟨plan, facts⟩ t a k hΓ _ hmV hlr hwf ih inLE_tgt htgt => by
       obtain ⟨ha, hk⟩ := wf_load hwf
       rw [denote_load_some (denoteArg_eq_some_resolveEnvArg hΓ hmV a ha)]
@@ -1162,7 +1222,8 @@ private theorem rewriteCrossPlanFlat_both {rs : List Ty} :
           | none => rfl
           | some _ => exact congrArg (TFlat.store _ _) (ih (pk, facts) hΓ hmV hlr hk inLE_tgt htgt)
       | _ => rfl,
-    fun ⟨plan, facts⟩ _ bs args k hΓ _ hmV hlr hwf ih inLE_tgt htgt => by
+    @fun _ _ _ _ _ _ _ _ _ _ _ hint ⟨plan, facts⟩ _ bs args k hΓ _ hmV hlr hwf ih inLE_tgt
+        htgt => by
       obtain ⟨ha, hk⟩ := wf_call hwf
       rw [denote_call_some (denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha)]
       cases plan with
@@ -1171,7 +1232,7 @@ private theorem rewriteCrossPlanFlat_both {rs : List Ty} :
         cases toRealArgs? (tupPOut (resolveEnvArgs _ _ args)) with
         | none => rfl
         | some _ =>
-          exact congrArg (TFlat.call _ bs _)
+          exact congrArg (TFlat.call _ bs _ · hint)
             (ih (outVD' := _ + bs.length) (pk, facts) (ctxTypes_pushTup_rev _ hΓ)
               (trieCtxMatch_insertTupEnv hmV _) hlr hk inLE_tgt htgt)
       | _ => rfl,
@@ -1191,6 +1252,34 @@ private theorem rewriteCrossPlanFlat_both {rs : List Ty} :
             exact congrArg (TFlat.callTable _ bs _ _)
               (ih (outVD' := _ + bs.length) (pk, facts) (ctxTypes_pushTup_rev _ hΓ)
                 (trieCtxMatch_insertTupEnv hmV _) hlr hk inLE_tgt htgt)
+      | _ => rfl,
+    @fun _ _ _ _ _ outD _ outLD _ _ ⟨plan, facts⟩ size align ts body k hΓ _ hmV hlr hwf ihb ihk
+        inLE_tgt htgt => by
+      obtain ⟨hb, hk⟩ := wf_stackalloc hwf
+      dsimp only [denote]
+      cases plan with
+      | node2 pb pk =>
+        dsimp only [rewriteCrossPlan, rewriteCrossPlanFlat, toTFlat]
+        have hmLb : TrieRelMatch (f₁ := CrossLabelFlat K rs) (f₂ := CrossLabel K KL rs)
+            (fun ts => CrossLabelRealMatch (rs := rs) (ts := ts)) 1
+            (Trie.empty.insert 0 ⟨ts, (⟨⟨0, outD, []⟩, none⟩ : CrossLabelFlat K rs ts)⟩)
+            ([⟨ts, (⟨⟨some 0, outD, []⟩, fun _ _ _ => none⟩ : CrossLabel K KL rs ts)⟩] :
+              List ((ts : List Ty) × CrossLabel K KL rs ts)) :=
+          (TrieRelMatch.empty (R := fun ts => CrossLabelRealMatch (rs := rs) (ts := ts))).cons
+            ⟨⟨rfl, rfl, rfl⟩, fun _ _ _ _ => trivial⟩
+        have htgtB : TrieRelMatch (f₁ := CrossTargetFlat) (f₂ := CrossLabel K KL rs)
+            (fun _ tgt j => CrossTargetRealMatch tgt j.target) 1
+            (Trie.empty.insert 0 ⟨ts, (⟨0, outD, []⟩ : CrossTargetFlat ts)⟩)
+            ([⟨ts, (⟨⟨some 0, outD, []⟩, fun _ _ _ => none⟩ : CrossLabel K KL rs ts)⟩] :
+              List ((ts : List Ty) × CrossLabel K KL rs ts)) :=
+          (TrieRelMatch.empty (R := fun _ tgt (j : CrossLabel K KL rs _) =>
+            CrossTargetRealMatch tgt j.target)).cons ⟨rfl, rfl, rfl⟩
+        exact congr
+          (congrArg (TFlat.stackalloc size align ts)
+            (ihb (outVD' := outD + 1) (outLD' := 1) (pb, facts) (.cons hΓ) (.cons .nil)
+              (hmV.cons i64 _) ⟨.cons .nil, hmLb⟩ hb _ htgtB))
+          (ihk (outVD' := outD + ts.length) (outLD' := outLD) (pk, facts)
+            (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hlr hk inLE_tgt htgt)
       | _ => rfl,
     fun ⟨plan, facts⟩ c t e hΓ _ hmV _ hwf iht ihe inLE_tgt htgt => by
       obtain ⟨hc, ht, he⟩ := wf_jnz hwf

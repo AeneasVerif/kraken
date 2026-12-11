@@ -90,6 +90,16 @@ public theorem packSlicesZero_code_get {P : Prog} (slices : Array (Array Instr))
       exact congrArg some (jmpSetTgt_self_nat ht).symm
     · simp only [he0, ↓reduceIte, hjt]
 
+public theorem packSlicesFor_code_get {P : Prog} (slices : Array (Array Instr))
+    (htot_lt : prefixSliceSum slices P.fns.size < 2 ^ 32)
+    (hsw : ∀ i (hi : i < P.fns.size), Slice0Wf P.fns P.fns[i] (slices.getD i #[]))
+    {idx k : Nat} (hidx : idx < P.fns.size) (hk : k < (slices.getD idx #[]).size) :
+    (packSlicesFor P slices).code[
+        ((packSlicesFor P slices).fns.getD idx default).entry.toNat + k]? =
+      some (reloc0 (slices.getD idx #[])[k]
+        ((packSlicesFor P slices).fns.getD idx default).entry.toNat) :=
+  packSlicesZero_code_get slices htot_lt hsw hidx hk
+
 @[expose] public def optThread0 (sl : Array Instr) : Array Instr :=
   if sl.size ≤ 1 then sl else threadLocalJmps 0 sl
 
@@ -215,7 +225,7 @@ private theorem chaseLocal_go_run {P : Prog} (slices : Array (Array Instr))
     (hsw : ∀ i (hi : i < P.fns.size), Slice0Wf P.fns P.fns[i] (slices.getD i #[]))
     {idx : Nat} (hidx : idx < P.fns.size) (start : Nat) :
     ∀ fuel cur (_hcur : cur < (slices.getD idx #[]).size) n (s : AVM.State) {rs m'},
-      let Q := packSlicesZero P.fnNames P.fns slices P.callTables
+      let Q := packSlicesFor P slices
       s.pc = (Q.fns.getD idx default).entry.toNat + cur →
       AVM.run Q n s = .done rs m' →
       let tgtPc := (Q.fns.getD idx default).entry.toNat +
@@ -369,13 +379,13 @@ private theorem packSlicesZero_thread_aux {P : Prog} (hwf : P.wf = true)
     (hsw : ∀ i (hi : i < P.fns.size), Slice0Wf P.fns P.fns[i] (slices.getD i #[]))
     {rs : List UInt64} {m' : Mem 64}
     (n : Nat) (s : AVM.State)
-    (hvs : ValidState0 (packSlicesZero P.fnNames P.fns slices P.callTables) s)
-    (hrun : AVM.run (packSlicesZero P.fnNames P.fns slices P.callTables) n s = .done rs m') :
-    ∃ n', AVM.run (packSlicesZero P.fnNames P.fns (slices.map optThread0) P.callTables) n' s =
+    (hvs : ValidState0 (packSlicesFor P slices) s)
+    (hrun : AVM.run (packSlicesFor P slices) n s = .done rs m') :
+    ∃ n', AVM.run (packSlicesFor P (slices.map optThread0)) n' s =
       .done rs m' := by
   let slices' := slices.map optThread0
-  let Q := packSlicesZero P.fnNames P.fns slices P.callTables
-  let Q' := packSlicesZero P.fnNames P.fns slices' P.callTables
+  let Q := packSlicesFor P slices
+  let Q' := packSlicesFor P slices'
   change ValidState0 Q s at hvs
   change AVM.run Q n s = .done rs m' at hrun
   have htot_lt' : prefixSliceSum slices' P.fns.size < 2 ^ 32 := by
@@ -388,9 +398,10 @@ private theorem packSlicesZero_thread_aux {P : Prog} (hwf : P.wf = true)
     rw [array_getD_lt _ #[] (by simp [slices', hsz, hi]), Array.getElem_map,
       ← array_getD_lt slices #[] (by omega)]
     exact optThread0_slice0Wf (hsw i hi) (by omega)
-  have hqwc := packSlicesZero_wf_closed hwf slices htot_lt hsw
-  obtain ⟨_, hfns_q, _, hper_q⟩ := packSlicesZero_props P.fnNames P.fns slices htot_lt P.callTables
-  obtain ⟨_, hfns_q', _, _⟩ := packSlicesZero_props P.fnNames P.fns slices' htot_lt' P.callTables
+  have hqwc : Q.wf = true ∧ Q.closed = true :=
+    packSlicesZero_wf_closed hwf slices htot_lt hsw
+  obtain ⟨_, hfns_q, _, hper_q⟩ := packSlicesFor_props P slices htot_lt
+  obtain ⟨_, hfns_q', _, _⟩ := packSlicesFor_props P slices' htot_lt'
   have hfns_eq : Q'.fns = Q.fns := map_optThread0_fns_eq slices hsz htot_lt
   have hct_q : Q.callTables = P.callTables :=
     packSlicesZero_callTables P.fnNames P.fns slices P.callTables
@@ -406,9 +417,9 @@ private theorem packSlicesZero_thread_aux {P : Prog} (hwf : P.wf = true)
   have hsz'_idx : (slices'.getD idx #[]).size = (slices.getD idx #[]).size := by
     rw [array_getD_lt _ #[] (by simp [slices', hsz, hidx]), Array.getElem_map,
       optThread0_size, array_getD_lt slices #[] (by omega)]
-  have hgetQ := packSlicesZero_code_get slices htot_lt hsw hidx hk_sl
+  have hgetQ := packSlicesFor_code_get slices htot_lt hsw hidx hk_sl
   have hk_sl' : k < (slices'.getD idx #[]).size := by rw [hsz'_idx]; exact hk_sl
-  have hgetQ' := packSlicesZero_code_get slices' htot_lt' hsw' hidx hk_sl'
+  have hgetQ' := packSlicesFor_code_get slices' htot_lt' hsw' hidx hk_sl'
   rw [array_getD_lt _ default hidx_q] at hgetQ
   rw [array_getD_lt _ default hidx_q'] at hgetQ'
   have hmem_fn : Q.fns[idx] ∈ Q.fns.toList := List.getElem_mem (by simpa using hidx_q)
@@ -615,7 +626,9 @@ private theorem packSlicesZero_thread_aux {P : Prog} (hwf : P.wf = true)
         rw [hspc, ← he_eq, hgetQ', hsl'_eq]; dsimp only [reloc0]; rw [ht]
       rw [AVM.step, hcode']
     have hnt_ins : ins.isTerminator = false := isTerminator_false_of_nonCtrl ht hnoRet hnoTrap
-    rcases dstep_nonCtrl Q Q' ins ht hnoCall hnoCallTbl hnoRet hnoTrap s s rfl rfl with
+    have hsp_eq : Q'.evalSp s.pc (s.stk.map (·.pc)) = Q.evalSp s.pc (s.stk.map (·.pc)) := by
+      unfold Prog.evalSp; rw [hfns_eq]; rfl
+    rcases dstep_nonCtrl Q Q' ins ht hnoCall hnoCallTbl hnoRet hnoTrap s s rfl rfl hsp_eq with
       ⟨ht1, _⟩ | ⟨f1, m1, hd1, hd2⟩
     · exact absurd hrun (run_step_trap (by rw [hsQ, ht1]) n rs m')
     · obtain ⟨n1, rfl, _, hrun1⟩ := run_step_next (by rw [hsQ, hd1]) n rs m' hrun
@@ -730,19 +743,18 @@ public theorem packSlicesZero_thread_sound {P : Prog} (hwf : P.wf = true)
     (htot_lt : prefixSliceSum slices P.fns.size < 2 ^ 32)
     (hsw : ∀ i (hi : i < P.fns.size), Slice0Wf P.fns P.fns[i] (slices.getD i #[]))
     {fn : String} {args : List UInt64} {m m' : Mem 64} {n : Nat} {rs : List UInt64}
-    (hrun : AVM.run (packSlicesZero P.fnNames P.fns slices P.callTables) n
-      (AVM.init (packSlicesZero P.fnNames P.fns slices P.callTables) fn args m) = .done rs m') :
+    (hrun : AVM.run (packSlicesFor P slices) n
+      (AVM.init (packSlicesFor P slices) fn args m) = .done rs m') :
     let slices' := slices.map optThread0
-    ∃ n', AVM.run (packSlicesZero P.fnNames P.fns slices' P.callTables) n'
-      (AVM.init (packSlicesZero P.fnNames P.fns slices' P.callTables) fn args m) = .done rs m' := by
+    ∃ n', AVM.run (packSlicesFor P slices') n'
+      (AVM.init (packSlicesFor P slices') fn args m) = .done rs m' := by
   intro slices'
-  let Q := packSlicesZero P.fnNames P.fns slices P.callTables
-  let Q' := packSlicesZero P.fnNames P.fns slices' P.callTables
+  let Q := packSlicesFor P slices
+  let Q' := packSlicesFor P slices'
   have htot_lt' : prefixSliceSum slices' P.fns.size < 2 ^ 32 := by
     rw [map_optThread0_prefix slices P.fns.size (by omega)]; exact htot_lt
-  obtain ⟨hfn_q, _, hcsz_q, _⟩ := packSlicesZero_props P.fnNames P.fns slices htot_lt P.callTables
-  obtain ⟨hfn_q', _, hcsz_q', _⟩ :=
-    packSlicesZero_props P.fnNames P.fns slices' htot_lt' P.callTables
+  obtain ⟨hfn_q, _, hcsz_q, _⟩ := packSlicesFor_props P slices htot_lt
+  obtain ⟨hfn_q', _, hcsz_q', _⟩ := packSlicesFor_props P slices' htot_lt'
   have hfns_eq : Q'.fns = Q.fns := map_optThread0_fns_eq slices hsz htot_lt
   have hfind_eq : Q'.findFn fn = Q.findFn fn := by
     unfold Prog.findFn; rw [hfn_q', hfn_q]

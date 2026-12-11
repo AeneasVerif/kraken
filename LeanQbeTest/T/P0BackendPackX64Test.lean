@@ -193,7 +193,7 @@ def fnZeroLiveFlag : Fn :=
 def p0Fns : List Fn :=
   [fnMultiBlkLoop, fnSpillCmpOneArm, fnBigSplice, fnZeroShuffle, fnZeroLiveFlag]
 
-def p0SrcMod : Module := ⟨p0Fns, [], ["p0_ext_exit"]⟩
+def p0SrcMod : Module := ⟨p0Fns, [], ["p0_ext_exit"], []⟩
 
 inline_mod! p0Mod p0SrcMod {} (compile := false)
 

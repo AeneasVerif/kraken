@@ -253,7 +253,7 @@ theorem deadJoinParamProg_checkTFlat :
 mutual
 /-- Total number of `.group` block parameter slots across a `TFlat` AST. -/
 def countGroupParams {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => countGroupParams k
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ => countGroupParams k
   | .jnz _ t e => countGroupParams t + countGroupParams e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group (sig := sig) bodies k =>

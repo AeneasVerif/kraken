@@ -248,6 +248,7 @@ public theorem runPackedSafe_refines_runSafeSlow (P : Prog) (pp : PackedProg)
     dsimp only
     split
     · next idx hfn =>
+      let sp0 := pp.initSp pc []
       have hm := (checkPacked_sound hchk).1
       have hds := checkMeta_progLiveGate hm
       have hgate : ProgLiveGate P :=
@@ -255,13 +256,14 @@ public theorem runPackedSafe_refines_runSafeSlow (P : Prog) (pp : PackedProg)
       have hfi := findEntryFnIdx_sound pp.fns.size hfn
       have hfns_eq := checkMeta_fns_eq hm
       have hrel : PackStateRel P ⟨pc, hi, mem, [], retCount⟩
-          ⟨pc, hi, mem, CallBank.initEmpty retCount⟩ :=
-        ⟨hgate, LiveStateRel.of_init_empty hgate (hfns_eq ▸ hfi.1)
-          (by simpa [hfns_eq] using hfi.2.1)
-          (by simpa [hfns_eq] using hfi.2.2.1)
-          (by simpa [hfns_eq] using hfi.2.2.2.1)
-          (by simpa [hfns_eq] using hfi.2.2.2.2)
-          h.safeStep.hhi⟩
+          ⟨pc, hi, mem, CallBank.initEmpty retCount sp0⟩ :=
+        ⟨bankSpRel_of_initEmpty hm pc hi mem retCount, hgate,
+          LiveStateRel.of_init_empty hgate (hfns_eq ▸ hfi.1)
+            (by simpa [hfns_eq] using hfi.2.1)
+            (by simpa [hfns_eq] using hfi.2.2.1)
+            (by simpa [hfns_eq] using hfi.2.2.2.1)
+            (by simpa [hfns_eq] using hfi.2.2.2.2)
+            h.safeStep.hhi sp0⟩
       exact runPackedLoop_refines_runSafeSlow P pp hchk
         (mkPackEnv pp) rfl pp.words rfl
         (pack_pc_shl3_u pc) hrel h _

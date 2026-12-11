@@ -145,17 +145,17 @@ private theorem symRec_toWire?_of_rawMode {mode : BitVec 64} {bs : List UInt8}
 private theorem symRec_toWire?_fields {yr : CpcSymRec} {r : SymRec} (h : yr.toWire? = some r) :
     r.retSort = UInt32.ofBitVec yr.ret_sort ∧
     (r.kind = .varSym → (yr.kind_arity &&& 0xFF#32) = 1#32) := by
-  unfold CpcSymRec.toWire? SymRec.ofRaw? at h
-  simp only [Bind.bind, Option.bind] at h
-  split at h
-  · cases h
-  · rename_i sk hsk
-    cases Option.some.inj h
+  dsimp only [CpcSymRec.toWire?, SymRec.ofRaw?, Bind.bind, Option.bind] at h
+  cases hsk : SymKind.ofUInt8? (UInt32.ofBitVec yr.kind_arity).toUInt8 with
+  | none => rw [hsk] at h; cases h
+  | some sk =>
+    rw [hsk] at h; cases Option.some.inj h
     refine ⟨rfl, fun hv => ?_⟩
     dsimp only at hv; subst hv
-    unfold SymKind.ofUInt8? at hsk
     have hu8 : (UInt32.ofBitVec yr.kind_arity).toUInt8 = 1 := by
-      split at hsk <;> first | contradiction | (rename_i he; exact he)
+      generalize (UInt32.ofBitVec yr.kind_arity).toUInt8 = u at hsk ⊢
+      rcases u with ⟨⟨⟨n, _⟩⟩⟩
+      rcases n with _ | _ | _ | _ | n <;> first | rfl | cases hsk
     apply BitVec.eq_of_toNat_eq
     have h1 := congrArg UInt8.toNat hu8
     change yr.kind_arity.toNat % 256 = 1 at h1
@@ -611,11 +611,18 @@ private theorem symAppArgsMatchB_of_raw_ext {acc : Array ValidNodeInfo}
       simp only [hc0, ↓reduceDIte, hs0, beq_self_eq_true, Bool.true_and]
       exact ih ds (by simpa using hlen) (fun j hj => hmatch (j + 1) (Nat.succ_lt_succ hj))
 
+private instance : LawfulBEq NodeOp where
+  eq_of_beq {a b} h :=
+    have hidx : a.ctorIdx = b.ctorIdx := _root_.of_decide_eq_true h
+    (NodeOp.ofNat_ctorIdx a).symm.trans
+      ((congrArg NodeOp.ofNat hidx).trans (NodeOp.ofNat_ctorIdx b))
+  rfl {a} := by change decide (a.ctorIdx = a.ctorIdx) = true; simp
+
 private theorem nodeOp_beq_dtTester_false {op : NodeOp} (h : op ≠ .dtTester) :
-    (op == .dtTester) = false := by cases op <;> first | exact absurd rfl h | rfl
+    (op == .dtTester) = false := beq_false_of_ne h
 
 private theorem nodeOp_beq_dtUpdater_false {op : NodeOp} (h : op ≠ .dtUpdater) :
-    (op == .dtUpdater) = false := by cases op <;> first | exact absurd rfl h | rfl
+    (op == .dtUpdater) = false := beq_false_of_ne h
 
 private theorem validateNodeRecMode?_sym_of_raw_buf {mode : BitVec 64} {isCert : Bool}
     {in0 cert : List UInt8} {localPool : Array UInt32} {localLits : Array UInt64}
@@ -1009,8 +1016,10 @@ private theorem validateNodeRecMode?_dtQuant_of_raw_buf {mode : BitVec 64} {isCe
       intro op hopFE hopSome
       have hchk : checkOpTypingB acc op chs .bool = true := by
         rcases hopFE with rfl | rfl <;>
-          (unfold checkOpTypingB; simp [show ¬ (chs.length < 2) by simp [chs]; omega,
-            hspIL, hvarsNe, hallVars, hbodyLt, hbodyBool])
+          (dsimp only [checkOpTypingB]
+           simp only [show ¬ (chs.length < 2) by simp [chs]; omega, ↓reduceIte,
+             hspIL, hvarsNe, Bool.not_false, Bool.true_and, hallVars, hbodyLt, ↓reduceDIte,
+             hbodyBool, beq_self_eq_true])
       have hnb : isBinderNodeOp op = true := by rcases hopFE with rfl | rfl <;> rfl
       have hno : isNonOpNodeTag op = false := by rcases hopFE with rfl | rfl <;> rfl
       unfold validateNodeRec?
@@ -1167,8 +1176,8 @@ private theorem validateNodeRecMode?_op_of_raw_buf {mode : BitVec 64}
       · exact checkOpTypingB_of_rawOpArrayOk hnrSidLt hsorts hnodes hchLt harr
   rcases hOpRes with ⟨op, hopSome, hno, hnb, hchk⟩
   have hopSomeR : NodeOp.ofUInt16? r.op = some op := by rw [hopEq]; exact hopSome
-  have hneT : op ≠ .dtTester := by intro h; subst h; simp [checkOpTypingB] at hchk
-  have hneU : op ≠ .dtUpdater := by intro h; subst h; simp [checkOpTypingB] at hchk
+  have hneT : op ≠ .dtTester := by intro h; subst h; cases hchk
+  have hneU : op ≠ .dtUpdater := by intro h; subst h; cases hchk
   have hvalQ : validateNodeRec? localPool localLits sorts syms acc r =
       some { sort := sorts[r.sortId.toNat]'hsortLt } := by
     rcases harShape with ⟨h0, ha0z, ha1z⟩ | ⟨h1, ha0Lt, ha1z⟩ | ⟨h2, ha0Lt, ha1Lt⟩ |
@@ -1212,7 +1221,7 @@ private theorem validateNodeRecMode?_op_of_raw_buf {mode : BitVec 64}
   refine ⟨{ sort := sorts[r.sortId.toNat]'hsortLt }, ?_,
     extNodesMatchP_push_nonLitVar_buf hnodes hsidSelfLt hselfSortEq hnotLitNat hnotVar⟩
   cases hwf : ModeWf mode
-  · simpa [validateNodeRecMode?] using hvalQ
+  · dsimp only [validateNodeRecMode?]; exact hvalQ
   · rcases harShape with ⟨h0, _, _⟩ | ⟨h1, _, _⟩ | ⟨h2, _, _⟩ | ⟨h3, _, _, _⟩
     · unfold validateNodeRecMode?
       simp only [Bind.bind, Option.bind, hsortLt, ↓reduceDIte, hopSomeR, har0Eq h0]; exact hvalQ
@@ -1831,7 +1840,7 @@ public theorem certTablesValidMode_bridge {mode : BitVec 64} {in0 cert : List UI
       ⟨p, rom, c, allSorts, allSyms, allNodes, hsp, hdc, _, hvt, hsb, _, _, _⟩
     exact ⟨p, rom, c, allSorts, allSyms, allNodes, hsp, hdc,
       fun h => absurd h (by decide), fun h => absurd h (by decide),
-      by simpa [ModeWf, validateDagTablesMode?] using hvt, hsb⟩
+      by dsimp only [ModeWf, validateDagTablesMode?]; exact hvt, hsb⟩
   · have hvCopy := hv
     unfold RawCertTablesValidMode at hv; simp only [hm0, ↓reduceIte] at hv
     rcases hv with ⟨hpv, hcf, _, _, _, hSortsX, hSymsX, hNodesX⟩

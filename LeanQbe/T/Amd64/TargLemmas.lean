@@ -89,6 +89,8 @@ theorem x64LabelClean : Rega.LabelClean x64Target.toIsa where
   call := x64Call_noLab
   callTable r tblName hr l := by cases hr; exact x64CallTable_noLab tblName .rax l
   preCallVzero _ hvz l := by cases hvz; exact x64VzeroUpper_noLab l
+  roAddr fn rd sym hfn l := by cases hfn; exact x64SymAddr_noLab sym rd l
+  spOff _ rd off h l := by cases h; exact x64SpOff_noLab rd off l
   exitJmp := x64ExitJmp_noLab
   ret := x64Ret_noLab
   postPair_label_mem := x64LayoutDirs_label_mem_or_syn
@@ -117,6 +119,24 @@ theorem x64_postPair_lowerFn_tables_correct
     x64Target.FnSpec host f.name (Func.spec Γ f.body) n nX :=
   x64_lowerFn_layout_tables_correct x64LabelClean host hints E tables f Γ n nX bound
     hwf hl hc hu hfr hn hcal hex htables
+
+/-- Tables + SLRO `.rodata` sibling of `x64PostPairOk.lowerFn_correct` for `x64LayoutDirs`. -/
+theorem x64_postPair_lowerFn_tables_ro_correct
+    (host : x64Mach.Host) (hints : x64Target.toIsa.Hints) (E : Rega.Ext)
+    (tables : List CallTable) (ro : RoState) (f : Fn) (Γ : Env) (n nX : Nat) (bound : Sym → Nat)
+    {origCode : List Directive} {k₀ : Nat}
+    (hwf : f.Wf) (hl : Rega.lowerFn x64Target.toIsa hints E f tables = .ok origCode)
+    (hc : (x64Target.toIsa.postPair origCode).IsInfixAt (x64Mach.prog host) k₀)
+    (hu : x64Target.LabelsUnique host) (hfr : Rega.effFrame x64Target.toIsa hints E tables ≤ n)
+    (hn : n + x64Frame.raBytes ≤ 2 ^ 64)
+    (hcal : ∀ (g : Sym) (as bs : List Ty), (g, as, bs) ∈ E.callees →
+      x64Target.FnSpecRo host ro g (Γ g as bs) (bound g) nX ∧
+        Rega.effFrame x64Target.toIsa hints E tables + x64Frame.raBytes + bound g ≤ n)
+    (hex : ∀ (g : Sym), g ∈ E.exits → x64Target.Defined host g ∧ nX ≤ n)
+    (htables : x64Target.TablesOk host tables) (hro : x64Target.RoAddrOk host ro) :
+    x64Target.FnSpecRo host ro f.name (Func.specRo ro Γ f.body) n nX :=
+  x64_lowerFn_layout_tables_ro_correct x64LabelClean host hints E tables ro f Γ n nX bound
+    hwf hl hc hu hfr hn hcal hex htables hro
 
 /-! ## 2. Concrete Kraken x64 `TargetLayout` -/
 

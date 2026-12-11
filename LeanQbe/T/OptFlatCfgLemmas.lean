@@ -42,11 +42,15 @@ private theorem ival_args {V : Ty → Type} {Γ : List Ty} {vs : List ((t : Ty) 
 private inductive SameHead {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
     TFlat rs → Expr V L rs → Prop where
   | let_ {ts op k op' k'} : SameHead (.let_ (ts := ts) op k) (.let_ op' k')
+  | roAddr {sym k k'} : SameHead (.roAddr sym k) (.roAddr sym k')
   | load {t a k a' k'} : SameHead (.load t a k) (.load t a' k')
   | store {t v a k v' a' k'} : SameHead (.store (t := t) v a k) (.store v' a' k')
-  | call {f bs as args k args' k'} : SameHead (.call f bs (as := as) args k) (.call f args' k')
+  | call {f bs as hint args k args' k'} :
+      SameHead (.call f bs (as := as) (hint := hint) args k) (.call f (hint := hint) args' k')
   | callTable {tbl bs as idx args k idx' args' k'} :
       SameHead (.callTable tbl bs (as := as) idx args k) (.callTable tbl idx' args' k')
+  | stackalloc {size align ts body k body' k'} :
+      SameHead (.stackalloc size align ts body k) (.stackalloc size align body' k')
   | jnz {c t e c' t' e'} : SameHead (.jnz c t e) (.jnz c' t' e')
   | jump {ts j args j' args'} : SameHead (.jump (ts := ts) j args) (.jump j' args')
   | ret {vs vs'} : SameHead (.ret vs) (.ret vs')
@@ -63,6 +67,7 @@ private theorem denote_sameHead {V : Ty → Type} {L : List Ty → Type} {rs : L
   | let_ op k =>
     obtain ⟨ha, _⟩ := wf_let hwf; obtain ⟨_, ha'⟩ := ival_args hΓ ha
     dsimp only [denote]; rw [ha']; exact .let_
+  | roAddr _ _ => exact .roAddr
   | load t a k =>
     obtain ⟨ha, _⟩ := wf_load hwf; obtain ⟨_, ha'⟩ := ival_arg hΓ ha
     dsimp only [denote]; rw [ha']; exact .load
@@ -70,13 +75,14 @@ private theorem denote_sameHead {V : Ty → Type} {L : List Ty → Type} {rs : L
     obtain ⟨hv, ha, _⟩ := wf_store hwf
     obtain ⟨_, hv'⟩ := ival_arg hΓ hv; obtain ⟨_, ha'⟩ := ival_arg hΓ ha
     dsimp only [denote]; rw [hv', ha']; exact .store
-  | call f bs args k =>
+  | call f bs args k _ =>
     obtain ⟨ha, _⟩ := wf_call hwf; obtain ⟨_, ha'⟩ := ival_args hΓ ha
     dsimp only [denote]; rw [ha']; exact .call
   | callTable tbl bs idx args k =>
     obtain ⟨hi, ha, _⟩ := wf_callTable hwf
     obtain ⟨_, hi'⟩ := ival_arg hΓ hi; obtain ⟨_, ha'⟩ := ival_args hΓ ha
     dsimp only [denote]; rw [hi', ha']; exact .callTable
+  | stackalloc _ _ _ _ _ => exact .stackalloc
   | jnz c t e =>
     obtain ⟨hc, _⟩ := wf_jnz hwf; obtain ⟨_, hc'⟩ := ival_arg hΓ hc
     dsimp only [denote]; rw [hc']; exact .jnz
@@ -844,14 +850,15 @@ private theorem hoistDiamondFlat_eq {rs : List Ty} {jTs : List Ty} (jLbl : KL jT
       dsimp only [hoistDiamond, hoistDiamondFlat, toTFlat]
       exact congrArg (TFlat.store _ _) (hoistDiamondFlat_eq jLbl k rest hΓ hΔ hmV hk)
     | _ => rfl
-  | call f bs args k =>
+  | call f bs args k hint =>
     obtain ⟨ha, hk⟩ := wf_call hwf
     dsimp only [denote]; rw [denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha]
     cases plan with
     | call rest =>
       dsimp only [hoistDiamond, hoistDiamondFlat, toTFlat]
-      exact congrArg (TFlat.call f bs _) (hoistDiamondFlat_eq jLbl k rest (CtxTypes.push _ hΓ) hΔ
-        (trieCtxMatch_insertTupEnv hmV _) hk)
+      exact congrArg (TFlat.call f bs _ · hint)
+        (hoistDiamondFlat_eq jLbl k rest (CtxTypes.push _ hΓ) hΔ
+          (trieCtxMatch_insertTupEnv hmV _) hk)
     | _ => rfl
   | _ =>
     have h := denote_sameHead hΓ hΔ hwf; generalize denote _ _ _ _ _ = e at h ⊢
@@ -1039,6 +1046,10 @@ private theorem noTagJumpFlat_eq {rs : List Ty} (bId : Nat) :
       obtain ⟨ha, hk⟩ := wf_let hwf; obtain ⟨_, ha'⟩ := ival_args hΓ ha
       dsimp only [denote]; rw [ha']; dsimp only [noTagJump, noTagJumpFlat]
       exact noTagJumpFlat_eq bId fuel k (CtxTypes.push _ hΓ) hΔ hmL hk
+    | roAddr _ k =>
+      have hk := wf_roAddr hwf
+      dsimp only [denote, noTagJump, noTagJumpFlat]
+      exact noTagJumpFlat_eq bId fuel k (.cons hΓ) hΔ hmL hk
     | load t a k =>
       obtain ⟨ha, hk⟩ := wf_load hwf; obtain ⟨_, ha'⟩ := ival_arg hΓ ha
       dsimp only [denote]; rw [ha']; dsimp only [noTagJump, noTagJumpFlat]
@@ -1086,6 +1097,10 @@ private theorem noGroupFlat_eq {rs : List Ty} :
       obtain ⟨ha, hk⟩ := wf_let hwf; obtain ⟨_, ha'⟩ := ival_args hΓ ha
       dsimp only [denote]; rw [ha']; dsimp only [noGroupExpr, noGroupFlat]
       exact noGroupFlat_eq fuel k (CtxTypes.push _ hΓ) hΔ hk
+    | roAddr _ k =>
+      have hk := wf_roAddr hwf
+      dsimp only [denote, noGroupExpr, noGroupFlat]
+      exact noGroupFlat_eq fuel k (.cons hΓ) hΔ hk
     | load t a k =>
       obtain ⟨ha, hk⟩ := wf_load hwf; obtain ⟨_, ha'⟩ := ival_arg hΓ ha
       dsimp only [denote]; rw [ha']; dsimp only [noGroupExpr, noGroupFlat]
@@ -1245,6 +1260,11 @@ private theorem ifOptShortFlat_eq {rs : List Ty} (bId : Nat) (b0 : TFlat rs)
       dsimp only [ifOptShort, ifOptShortFlat, toTFlat]
       exact congrArg (TFlat.let_ _) (ifOptShortFlat_eq bId b0 hΓ0 hΔ hmV0 hmL hb0 fuel k
         (outVD + _) (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hk)
+    | roAddr sym k =>
+      have hk := wf_roAddr hwf
+      dsimp only [denote, ifOptShort, ifOptShortFlat, toTFlat]
+      exact congrArg (TFlat.roAddr sym) (ifOptShortFlat_eq bId b0 hΓ0 hΔ hmV0 hmL hb0 fuel k
+        (outVD + 1) (.cons hΓ) (trieCtxMatch_singleton hmV i64 _) hk)
     | load t a k =>
       obtain ⟨ha, hk⟩ := wf_load hwf
       dsimp only [denote]; rw [denoteArg_eq_some_resolveEnvArg hΓ hmV a ha]
@@ -1257,12 +1277,13 @@ private theorem ifOptShortFlat_eq {rs : List Ty} (bId : Nat) (b0 : TFlat rs)
       dsimp only [ifOptShort, ifOptShortFlat, toTFlat]
       exact congrArg (TFlat.store _ _)
         (ifOptShortFlat_eq bId b0 hΓ0 hΔ hmV0 hmL hb0 fuel k outVD hΓ hmV hk)
-    | call f bs args k =>
+    | call f bs args k hint =>
       obtain ⟨ha, hk⟩ := wf_call hwf
       dsimp only [denote]; rw [denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha]
       dsimp only [ifOptShort, ifOptShortFlat, toTFlat]
-      exact congrArg (TFlat.call f bs _) (ifOptShortFlat_eq bId b0 hΓ0 hΔ hmV0 hmL hb0 fuel k
-        (outVD + bs.length) (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hk)
+      exact congrArg (TFlat.call f bs _ · hint)
+        (ifOptShortFlat_eq bId b0 hΓ0 hΔ hmV0 hmL hb0 fuel k
+          (outVD + bs.length) (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hk)
     | callTable tbl bs idx args k =>
       obtain ⟨hi, ha, hk⟩ := wf_callTable hwf
       dsimp only [denote]
@@ -1297,7 +1318,7 @@ private theorem ifOptShortFlat_eq {rs : List Ty} (bId : Nat) (b0 : TFlat rs)
       dsimp only [denote]; rw [denoteArgs_eq_some_resolveEnvArgs hΓ hmV vs' hwf]; rfl
     | exit _ args =>
       dsimp only [denote]; rw [denoteArgs_eq_some_resolveEnvArgs hΓ hmV args hwf]; rfl
-    | hlt | group _ _ => rfl
+    | stackalloc _ _ _ _ _ | hlt | group _ _ => rfl
 
 private theorem ifOptWithFlat_both (bitsOnly : Bool) {rs : List Ty} :
     (∀ (tf : TFlat rs) {Γ Δ vs ls inVD outVD inLD outLD inVE inLE} (depth : Nat),
@@ -1320,6 +1341,11 @@ private theorem ifOptWithFlat_both (bitsOnly : Bool) {rs : List Ty} :
       dsimp only [ifOptWith, ifOptWithFlat, toTFlat]
       exact congrArg (TFlat.let_ _)
         (ih depth (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hmL hk),
+    fun depth sym k hΓ _ hmV hmL hwf ih => by
+      have hk := wf_roAddr hwf
+      dsimp only [denote, ifOptWith, ifOptWithFlat, toTFlat]
+      exact congrArg (TFlat.roAddr sym)
+        (ih depth (.cons hΓ) (trieCtxMatch_singleton hmV i64 _) hmL hk),
     fun depth t a k hΓ _ hmV hmL hwf ih => by
       obtain ⟨ha, hk⟩ := wf_load hwf
       dsimp only [denote]; rw [denoteArg_eq_some_resolveEnvArg hΓ hmV a ha]
@@ -1330,11 +1356,11 @@ private theorem ifOptWithFlat_both (bitsOnly : Bool) {rs : List Ty} :
       rw [denoteArg_eq_some_resolveEnvArg hΓ hmV v hv, denoteArg_eq_some_resolveEnvArg hΓ hmV a ha]
       dsimp only [ifOptWith, ifOptWithFlat, toTFlat]
       exact congrArg (TFlat.store _ _) (ih depth hΓ hmV hmL hk),
-    fun depth f bs args k hΓ _ hmV hmL hwf ih => by
+    @fun _ _ _ _ _ _ _ _ _ _ _ hint depth f bs args k hΓ _ hmV hmL hwf ih => by
       obtain ⟨ha, hk⟩ := wf_call hwf
       dsimp only [denote]; rw [denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha]
       dsimp only [ifOptWith, ifOptWithFlat, toTFlat]
-      exact congrArg (TFlat.call f bs _)
+      exact congrArg (TFlat.call f bs _ · hint)
         (ih depth (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hmL hk),
     fun depth tbl bs idx args k hΓ _ hmV hmL hwf ih => by
       obtain ⟨hi, ha, hk⟩ := wf_callTable hwf; dsimp only [denote]
@@ -1343,6 +1369,18 @@ private theorem ifOptWithFlat_both (bitsOnly : Bool) {rs : List Ty} :
       dsimp only [ifOptWith, ifOptWithFlat, toTFlat]
       exact congrArg (TFlat.callTable tbl bs _ _)
         (ih depth (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hmL hk),
+    fun depth size align ts body k hΓ _ hmV hmL hwf ihb ihk => by
+      obtain ⟨hb, hk⟩ := wf_stackalloc hwf
+      dsimp only [denote, ifOptWith, ifOptWithFlat, toTFlat]
+      have hmLb : TrieCtxMatch 1 (Trie.empty.insert 0 ⟨ts, JLabel.outer (0 : KL ts)⟩)
+          ([⟨ts, JLabel.outer 0⟩] : List ((ts : List Ty) × JLabel KL ts)) := by
+        simpa only [insertTupEnv, pushTup, List.length_singleton, Nat.zero_add] using
+          trieCtxMatch_insertTupEnv (TrieCtxMatch.empty (f := JLabel KL))
+            (ts := [ts]) (JLabel.outer (0 : KL ts), ())
+      exact congr
+        (congrArg (TFlat.stackalloc size align ts)
+          (ihb depth (.cons hΓ) (.cons .nil) (trieCtxMatch_singleton hmV i64 _) hmLb hb))
+        (ihk depth (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hmL hk),
     @fun _ _ _ _ inVD outVD inLD outLD inVE inLE depth c t e hΓ hΔ hmV hmL hwf iht ihe => by
       obtain ⟨hc, ht, he⟩ := wf_jnz hwf
       dsimp only [denote]; rw [denoteArg_eq_some_resolveEnvArg hΓ hmV c hc]
@@ -1592,18 +1630,20 @@ private theorem shouldDeferCmpFlat_eq :
         rw [← pushTup_length (dummySVals _ vs.length) vs]
         exact shouldDeferCmpFlat_eq fuel k cid _
           (CtxTypes.push _ hΓ) hΔ (hIds.dummySVals _) hk
+  | _ + 1, _, .roAddr _ _, _, _, _, _, _, _, _, _, _, _ => rfl
   | _ + 1, _, .load _ _ _, _, _, _, _, _, _, hΓ, hΔ, _, hwf => by
     have h := denote_sameHead hΓ hΔ hwf; generalize denote _ _ _ _ _ = e at h ⊢
     cases h; rfl
   | _ + 1, _, .store _ _ _, _, _, _, _, _, _, hΓ, hΔ, _, hwf => by
     have h := denote_sameHead hΓ hΔ hwf; generalize denote _ _ _ _ _ = e at h ⊢
     cases h; rfl
-  | _ + 1, _, .call _ _ _ _, _, _, _, _, _, _, hΓ, hΔ, _, hwf => by
+  | _ + 1, _, .call _ _ _ _ _, _, _, _, _, _, _, hΓ, hΔ, _, hwf => by
     have h := denote_sameHead hΓ hΔ hwf; generalize denote _ _ _ _ _ = e at h ⊢
     cases h; rfl
   | _ + 1, _, .callTable _ _ _ _ _, _, _, _, _, _, _, hΓ, hΔ, _, hwf => by
     have h := denote_sameHead hΓ hΔ hwf; generalize denote _ _ _ _ _ = e at h ⊢
     cases h; rfl
+  | _ + 1, _, .stackalloc _ _ _ _ _, _, _, _, _, _, _, _, _, _, _ => rfl
   | _ + 1, _, .jnz _ _ _, _, _, _, _, _, _, hΓ, hΔ, _, hwf => by
     have h := denote_sameHead hΓ hΔ hwf; generalize denote _ _ _ _ _ = e at h ⊢
     cases h; rfl
@@ -1723,6 +1763,13 @@ private theorem cmpSinkWithFlat_both :
           exact ih (outD' := 0) mat' (ctxTypes_pushTup_rev _ hΓ)
             (trieCtxMatch_insertTupEnv hm (freshSVals _ (Tup.levels _ od') inD)) hk
             _ (by rw [hlen]; exact hIds.freshSVals (Tup.levels _ od')),
+    @fun _ _ _ vs _ inD _ _ mat sym k hΓ _ _ hm hwf ih outD hIds => by
+      have hk := wf_roAddr hwf
+      have hlen : inD = vs.length := hm.1
+      dsimp only [denote, cmpSink, cmpSinkWithFlat, toTFlat]
+      exact congrArg (TFlat.roAddr sym)
+        (ih (outD' := 0) mat (.cons hΓ) (trieCtxMatch_singleton hm i64 _) hk (outD + 1)
+          (hIds.cons _ hlen)),
     @fun _ _ _ vs _ inD _ _ mat t a k hΓ _ _ hm hwf ih outD hIds => by
       obtain ⟨ha, hk⟩ := wf_load hwf
       have hlen : inD = vs.length := hm.1
@@ -1742,14 +1789,14 @@ private theorem cmpSinkWithFlat_both :
         matArgFlat_eq od₁ _ mat₁ _ fun od₂ mat₂ _ => by
           dsimp only [toTFlat]
           exact congrArg (TFlat.store _ _) (ih (outD' := 0) mat₂ hΓ hm hk od₂ hIds),
-    @fun _ _ _ _ vs _ inD _ _ mat f bs args k hΓ _ _ hm hwf ih outD hIds => by
+    @fun _ _ _ _ vs _ inD _ _ hint mat f bs args k hΓ _ _ hm hwf ih outD hIds => by
       obtain ⟨ha, hk⟩ := wf_call hwf
       have hlen : inD = vs.length := hm.1
       dsimp only [denote]; rw [denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha]
       dsimp only [cmpSink, cmpSinkWithFlat]
       exact matArgsFlat_eq _ _ mat _ fun od' mat' margs => by
         dsimp only [toTFlat]
-        exact congrArg (TFlat.call f bs (idxArgs od' margs))
+        exact congrArg (TFlat.call f bs (idxArgs od' margs) · hint)
           (ih (outD' := 0) mat' (ctxTypes_pushTup_rev _ hΓ)
             (trieCtxMatch_insertTupEnv hm (freshSVals bs (Tup.levels bs od') inD)) hk
             (od' + bs.length) (by rw [hlen]; exact hIds.freshSVals (Tup.levels bs od'))),
@@ -1767,6 +1814,20 @@ private theorem cmpSinkWithFlat_both :
             (ih (outD' := 0) mat₂ (ctxTypes_pushTup_rev _ hΓ)
               (trieCtxMatch_insertTupEnv hm (freshSVals bs (Tup.levels bs od₂) inD)) hk
               (od₂ + bs.length) (by rw [hlen]; exact hIds.freshSVals (Tup.levels bs od₂))),
+    @fun _ _ _ vs _ inD _ _ mat size align ts body k hΓ _ _ hm hwf ihb ihk outD hIds => by
+      obtain ⟨hb, hk⟩ := wf_stackalloc hwf
+      have hlen : inD = vs.length := hm.1
+      dsimp only [denote, cmpSink, cmpSinkWithFlat, toTFlat]
+      have hcl : CtxLevels ([⟨ts, (0 : KL ts)⟩] : List ((ts : List Ty) × KL ts)) :=
+        CtxLevels.nil.cons ts
+      exact congr
+        (congrArg (TFlat.stackalloc size align ts)
+          (ihb (ls' := [⟨ts, 0⟩]) (outD' := 0) mat (.cons hΓ) (.cons .nil) hcl
+            (trieCtxMatch_singleton hm i64 _) hb (outD + 1)
+            (hIds.cons _ hlen)))
+        (ihk (outD' := 0) mat (ctxTypes_pushTup_rev _ hΓ)
+          (trieCtxMatch_insertTupEnv hm (freshSVals ts (Tup.levels ts outD) inD)) hk
+          (outD + ts.length) (by rw [hlen]; exact hIds.freshSVals (Tup.levels ts outD))),
     fun mat c t e hΓ _ _ hm hwf iht ihe outD hIds => by
       obtain ⟨hc, ht, he⟩ := wf_jnz hwf
       dsimp only [denote]; rw [denoteArg_eq_some_resolveEnvArg hΓ hm c hc]

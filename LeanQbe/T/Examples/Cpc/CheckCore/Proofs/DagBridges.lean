@@ -23,76 +23,71 @@ namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 open LeanQbe.T.Native LeanQbe.T.Examples.Cpc.SmtLib2 LeanQbe.T.Examples.Cpc.Wire
 open LeanQbe.T.Examples.Cpc.Dag LeanQbe.T.Examples.Cpc.Rules
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec LeanQbe.T.Examples.Cpc.CheckCore.Spec.SubDispatch
-@[expose] public section
 /-! ## 1. `.dt`-Aware Signatures (`Prob.sigExt`, `DagView.sigExt`) & `.dt`-Complete Evaluator -/
-def sortDtBound : SmtSort → Nat
+@[expose] public def sortDtBound : SmtSort → Nat
   | .dt id => id + 1 | .array i e => max (sortDtBound i) (sortDtBound e) | .seq e => sortDtBound e
   | .bool | .int | .real | .bv _ | .usort _ | .char | .regLan => 0
-def maxDtBound (sorts : List SmtSort) : Nat := sorts.foldl (fun acc s => max acc (sortDtBound s)) 0
-end
+@[expose] public def maxDtBound (sorts : List SmtSort) : Nat :=
+  sorts.foldl (fun acc s => max acc (sortDtBound s)) 0
 end LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 namespace LeanQbe.T.Examples.Cpc
 open SmtLib2 Wire Dag Rules CheckCore.Spec CheckCore.Proofs
-@[expose] public section
-def Wire.Prob.resolvedSortsExt (p : Prob) : Array SmtSort :=
+@[expose] public def Wire.Prob.resolvedSortsExt (p : Prob) : Array SmtSort :=
   resolveSortsTotalMode .fullDtQuant p.sorts.toList #[]
-def Wire.Prob.sortOfExt (p : Prob) (sid : Nat) : SmtSort := (p.resolvedSortsExt[sid]?).getD .bool
-def Wire.Prob.nodeSortExt (p : Prob) (nid : Nat) : SmtSort :=
+@[expose] public def Wire.Prob.sortOfExt (p : Prob) (sid : Nat) : SmtSort :=
+  (p.resolvedSortsExt[sid]?).getD .bool
+@[expose] public def Wire.Prob.nodeSortExt (p : Prob) (nid : Nat) : SmtSort :=
   match p.nodes[nid]? with | some r => p.sortOfExt r.sortId.toNat | none => .bool
-def Wire.Prob.symFunSigExt (p : Prob) (r : SymRec) : FunSig :=
+@[expose] public def Wire.Prob.symFunSigExt (p : Prob) (r : SymRec) : FunSig :=
   let getS (sid : Nat) : SmtSort := (p.resolvedSortsExt[sid]?).getD .bool
   { args := (List.range r.arity.toNat).map fun j =>
       getS ((p.pool[r.argPoolOff.toNat + j]?).getD 0).toNat, ret := getS r.retSort.toNat }
-def Wire.Prob.sigExt (p : Prob) : Sig := let s := p.resolvedSortsExt.toList
+@[expose] public def Wire.Prob.sigExt (p : Prob) : Sig := let s := p.resolvedSortsExt.toList
   { usorts := maxUsortBound s, dts := maxDtBound s, funs := p.syms.toList.map p.symFunSigExt }
-def Dag.DagView.certSymFunSigExt (d : DagView) (r : SymRec) : FunSig :=
+@[expose] public def Dag.DagView.certSymFunSigExt (d : DagView) (r : SymRec) : FunSig :=
   let getS (sid : Nat) : SmtSort := (d.resolvedSortsExt[sid]?).getD .bool
   { args := (List.range r.arity.toNat).map fun j =>
       getS ((d.cert.poolX[r.argPoolOff.toNat + j]?).getD 0).toNat, ret := getS r.retSort.toNat }
-def Dag.DagView.symFunSigExt (d : DagView) (symId : Nat) : FunSig :=
+@[expose] public def Dag.DagView.symFunSigExt (d : DagView) (symId : Nat) : FunSig :=
   if h1 : symId < d.prob.syms.size then d.prob.symFunSigExt d.prob.syms[symId]
   else if h2 : symId - d.prob.syms.size < d.cert.symsX.size then
     d.certSymFunSigExt d.cert.symsX[symId - d.prob.syms.size] else { args := [], ret := .bool }
-def Dag.DagView.sigExt (d : DagView) : Sig := let s := d.resolvedSortsExt.toList
+@[expose] public def Dag.DagView.sigExt (d : DagView) : Sig := let s := d.resolvedSortsExt.toList
   { usorts := maxUsortBound s, dts := maxDtBound s
     funs := d.prob.syms.toList.map d.prob.symFunSigExt ++
       d.cert.symsX.toList.map d.certSymFunSigExt }
-end
-public section
-theorem Dag.DagView.sigExt_funs_take (d : DagView) :
+public theorem Dag.DagView.sigExt_funs_take (d : DagView) :
     d.sigExt.funs.take d.prob.sigExt.funs.length = d.prob.sigExt.funs := by
   simp [DagView.sigExt, Prob.sigExt]
-theorem Dag.DagView.sigExt_funs_length (d : DagView) : d.sigExt.funs.length = d.nSyms := by
+public theorem Dag.DagView.sigExt_funs_length (d : DagView) : d.sigExt.funs.length = d.nSyms := by
   simp [DagView.sigExt, DagView.nSyms]
-end
-@[expose] public section
-noncomputable abbrev Dag.DagView.liftModelExt (d : DagView) (M : Model d.prob.sigExt) :
-    Model d.sigExt := Wire.liftModel d.sigExt_funs_take M
-abbrev Dag.DagView.restrictModelExt (d : DagView) (M : Model d.sigExt) : Model d.prob.sigExt :=
-  Wire.restrictModel d.sigExt_funs_take M
-def Dag.DagView.varBinderAtExt? (d : DagView) (nid : Nat) : Option (Nat × SmtSort) := do
+public noncomputable abbrev Dag.DagView.liftModelExt (d : DagView)
+    (M : Model d.prob.sigExt) : Model d.sigExt := Wire.liftModel d.sigExt_funs_take M
+private abbrev Dag.DagView.restrictModelExt (d : DagView) (M : Model d.sigExt) :
+    Model d.prob.sigExt := Wire.restrictModel d.sigExt_funs_take M
+@[expose] public def Dag.DagView.varBinderAtExt? (d : DagView) (nid : Nat) :
+    Option (Nat × SmtSort) := do
   let r ← d.nodeRec? nid
   if r.ar != .symRef || r.op != NodeOp.symRef.toUInt16 || r.a1 != 0 then none
   else
     let sym ← d.symRec? r.a0.toNat
     if sym.kind == .varSym && sym.arity == 0 && sym.retSort == r.sortId then
       some (r.a0.toNat, d.sortOfExt r.sortId.toNat) else none
-def Dag.DagView.resolveBinderVarsExt? (d : DagView) : List Nat → Option (List (Nat × SmtSort))
+@[expose] public def Dag.DagView.resolveBinderVarsExt? (d : DagView) :
+    List Nat → Option (List (Nat × SmtSort))
   | [] => some []
   | c :: cs => do let v ← d.varBinderAtExt? c; let vs ← d.resolveBinderVarsExt? cs; some (v :: vs)
-end
 end LeanQbe.T.Examples.Cpc
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 open LeanQbe.T.Native LeanQbe.T.Examples.Cpc.SmtLib2 LeanQbe.T.Examples.Cpc.Wire
 open LeanQbe.T.Examples.Cpc.Dag LeanQbe.T.Examples.Cpc.Rules
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec LeanQbe.T.Examples.Cpc.CheckCore.Spec.SubDispatch
-@[expose] public section
-def argsValSet {R : Type} {U D : Nat → Type} :
+@[expose] public def argsValSet {R : Type} {U D : Nat → Type} :
     {dom : List SmtSort} → ArgsVal R U D dom → (j : Fin dom.length) →
     Value R U D (dom.get j) → ArgsVal R U D dom
   | _ :: _, .cons _ xs, ⟨0, _⟩,     v => .cons v xs
   | _ :: _, .cons x xs, ⟨j + 1, h⟩, v => .cons x (argsValSet xs ⟨j, Nat.lt_of_succ_lt_succ h⟩ v)
-def DtUpdateRel {sig : Sig} (dts : List DtDecl) (M : Model sig)
+@[expose] public def DtUpdateRel {sig : Sig} (dts : List DtDecl) (M : Model sig)
     (dtId selSymId : Nat) (σ : SmtSort) (x : M.D dtId) (newVal : M.Val σ) (y : M.D dtId) : Prop :=
   ∃ dDecl ∈ dts, dDecl.dtId = dtId ∧ ∃ c ∈ dDecl.ctors,
     ∃ (hc : c.ctorSym < sig.funs.length) (hret : (sig.funs.get ⟨c.ctorSym, hc⟩).ret = .dt dtId)
@@ -102,12 +97,12 @@ def DtUpdateRel {sig : Sig} (dts : List DtDecl) (M : Model sig)
       c.selSyms[j.val]? = some selSymId ∧ castSortVal hret (M.symApply ⟨c.ctorSym, hc⟩ args) = x ∧
       y = castSortVal hret
         (M.symApply ⟨c.ctorSym, hc⟩ (argsValSet args j (castSortVal harg.symm newVal)))
-noncomputable def evalDtUpdateVal {sig : Sig} (dts : List DtDecl) (M : Model sig)
+@[expose] public noncomputable def evalDtUpdateVal {sig : Sig} (dts : List DtDecl) (M : Model sig)
     (dtId selSymId : Nat) (σ : SmtSort) (x : M.D dtId) (newVal : M.Val σ) : M.D dtId :=
   @dite (M.D dtId) (∃ y, DtUpdateRel dts M dtId selSymId σ x newVal y)
     (Classical.propDecidable _) (fun h => Classical.choose h) (fun _ => x)
 /-- Strict zero-fallback `.dt`-complete single evaluation step over `d : DagView` (`d.sigExt`). -/
-noncomputable def evalDagStepExt? (d : DagView) (M : Model d.sigExt) (i : Nat)
+@[expose] public noncomputable def evalDagStepExt? (d : DagView) (M : Model d.sigExt) (i : Nat)
     (ih : (y : Nat) → y < i → VarEnv M.R M.U M.D → Option (DynVal M.R M.U M.D))
     (env : VarEnv M.R M.U M.D) : Option (DynVal M.R M.U M.D) := do
   let r ← d.nodeRec? i; let op ← NodeOp.ofUInt16? r.op; let declSort := d.nodeSortExt i
@@ -200,69 +195,68 @@ noncomputable def evalDagStepExt? (d : DagView) (M : Model d.sigExt) (i : Nat)
       else do
         let vals ← evalBoundedList? (fun y hy => ih y hy env) bChildren
         evalDagPureOp? d M op declSort (bChildren.map Subtype.val) vals
-end
 end LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 namespace LeanQbe.T.Examples.Cpc
 open SmtLib2 Wire Dag Rules CheckCore.Spec CheckCore.Proofs
-@[expose] public section
 /-- Strict `.dt`-complete well-founded evaluator over `PROB ‖ CERT` (`d.sigExt`). -/
-noncomputable def Dag.DagView.evalNodeExt? (d : DagView) (M : Model d.sigExt) (i : Nat)
-    (env : VarEnv M.R M.U M.D) : Option (DynVal M.R M.U M.D) :=
+@[expose] public noncomputable def Dag.DagView.evalNodeExt? (d : DagView) (M : Model d.sigExt)
+    (i : Nat) (env : VarEnv M.R M.U M.D) : Option (DynVal M.R M.U M.D) :=
   WellFounded.fix Nat.lt_wfRel.wf (evalDagStepExt? d M) i env
 /-- Typed semantic value of DAG node `i` in `M.Val (d.nodeSortExt i)`. -/
-noncomputable def Dag.DagView.evalValExt (d : DagView) (M : Model d.sigExt) (i : Nat)
-    (env : VarEnv M.R M.U M.D) : M.Val (d.nodeSortExt i) :=
+@[expose] public noncomputable def Dag.DagView.evalValExt (d : DagView) (M : Model d.sigExt)
+    (i : Nat) (env : VarEnv M.R M.U M.D) : M.Val (d.nodeSortExt i) :=
   match d.evalNodeExt? M i env with
   | some dv => (castDynVal? (d.nodeSortExt i) dv).getD (M.defaultVal (d.nodeSortExt i))
   | none => M.defaultVal (d.nodeSortExt i)
-def Dag.DagView.holdsNodeExt (d : DagView) (M : Model d.sigExt) (i : Nat)
+@[expose] public def Dag.DagView.holdsNodeExt (d : DagView) (M : Model d.sigExt) (i : Nat)
     (env : VarEnv M.R M.U M.D) : Prop :=
   match d.evalNodeExt? M i env with | some dv => dynHolds dv | none => False
-def Dag.DagView.holdsTermExt (d : DagView) (M : Model d.sigExt) (tid : TermId) : Prop :=
+@[expose] public def Dag.DagView.holdsTermExt (d : DagView) (M : Model d.sigExt)
+    (tid : TermId) : Prop :=
   d.holdsNodeExt M tid.toNat VarEnv.empty
-noncomputable def Wire.Prob.evalNodeExt? (p : Prob) (M : Model p.sigExt) (i : Nat)
+@[expose] public noncomputable def Wire.Prob.evalNodeExt? (p : Prob) (M : Model p.sigExt) (i : Nat)
     (env : VarEnv M.R M.U M.D) : Option (DynVal M.R M.U M.D) :=
   (DagView.ofProb p).evalNodeExt? ((DagView.ofProb p).liftModelExt M) i env
-def Wire.Prob.holdsTermExt (p : Prob) (M : Model p.sigExt) (tid : TermId) : Prop :=
+@[expose] public def Wire.Prob.holdsTermExt (p : Prob) (M : Model p.sigExt) (tid : TermId) : Prop :=
   (DagView.ofProb p).holdsTermExt ((DagView.ofProb p).liftModelExt M) tid
-def Wire.Prob.HoldsExt (p : Prob) (M : Model p.sigExt) (ids : Array TermId) : Prop :=
+@[expose] public def Wire.Prob.HoldsExt (p : Prob) (M : Model p.sigExt)
+    (ids : Array TermId) : Prop :=
   ∀ tid ∈ ids.toList, tid.toNat < p.nodes.size ∧ p.holdsTermExt M tid
-def Wire.Prob.UnsatDt (p : Prob) : Prop :=
+@[expose] public def Wire.Prob.UnsatDt (p : Prob) : Prop :=
   ∀ M : Model p.sigExt, DtModelAxioms p.sigExt (Wire.probToDtDecls p) M →
     ¬ (p.HoldsExt M p.asserts ∧ p.HoldsExt M p.lemmas)
-noncomputable def Dag.DagView.evalIntVal (d : DagView) (M : Model d.sig)
-    (env : VarEnv M.R M.U M.D) (i : Nat) : Int := (castDynVal? .int (d.evalDagNode M i env)).getD 0
-noncomputable def Dag.DagView.evalRealVal (d : DagView) (M : Model d.sig)
+@[expose] public noncomputable def Dag.DagView.evalIntVal (d : DagView) (M : Model d.sig)
+    (env : VarEnv M.R M.U M.D) (i : Nat) : Int :=
+  (castDynVal? .int (d.evalDagNode M i env)).getD 0
+@[expose] public noncomputable def Dag.DagView.evalRealVal (d : DagView) (M : Model d.sig)
     (env : VarEnv M.R M.U M.D) (i : Nat) : M.R :=
   letI : RealField M.R := M.realField; (castDynVal? .real (d.evalDagNode M i env)).getD 0
-noncomputable def Dag.DagView.evalBvVal (d : DagView) (M : Model d.sig) (w : Nat)
+@[expose] public noncomputable def Dag.DagView.evalBvVal (d : DagView) (M : Model d.sig) (w : Nat)
     (env : VarEnv M.R M.U M.D) (i : Nat) : BitVec w :=
   (castDynVal? (.bv w) (d.evalDagNode M i env)).getD 0#w
-noncomputable def Dag.DagView.evalBoolVal (d : DagView) (M : Model d.sig)
+@[expose] public noncomputable def Dag.DagView.evalBoolVal (d : DagView) (M : Model d.sig)
     (env : VarEnv M.R M.U M.D) (i : Nat) : Bool :=
   @decide (d.holdsNode M i env) (Classical.propDecidable _)
-noncomputable def Dag.DagView.evalIntValExt (d : DagView) (M : Model d.sigExt)
+@[expose] public noncomputable def Dag.DagView.evalIntValExt (d : DagView) (M : Model d.sigExt)
     (env : VarEnv M.R M.U M.D) (i : Nat) : Int :=
   (castDynVal? .int ⟨d.nodeSortExt i, d.evalValExt M i env⟩).getD 0
-noncomputable def Dag.DagView.evalRealValExt (d : DagView) (M : Model d.sigExt)
+@[expose] public noncomputable def Dag.DagView.evalRealValExt (d : DagView) (M : Model d.sigExt)
     (env : VarEnv M.R M.U M.D) (i : Nat) : M.R :=
   letI : RealField M.R := M.realField
   (castDynVal? .real ⟨d.nodeSortExt i, d.evalValExt M i env⟩).getD 0
-noncomputable def Dag.DagView.evalBvValExt (d : DagView) (M : Model d.sigExt) (w : Nat)
-    (env : VarEnv M.R M.U M.D) (i : Nat) : BitVec w :=
+@[expose] public noncomputable def Dag.DagView.evalBvValExt (d : DagView) (M : Model d.sigExt)
+    (w : Nat) (env : VarEnv M.R M.U M.D) (i : Nat) : BitVec w :=
   (castDynVal? (.bv w) ⟨d.nodeSortExt i, d.evalValExt M i env⟩).getD 0#w
-noncomputable def Dag.DagView.evalBoolValExt (d : DagView) (M : Model d.sigExt)
+@[expose] public noncomputable def Dag.DagView.evalBoolValExt (d : DagView) (M : Model d.sigExt)
     (env : VarEnv M.R M.U M.D) (i : Nat) : Bool :=
   @decide (d.holdsNodeExt M i env) (Classical.propDecidable _)
-end
 end LeanQbe.T.Examples.Cpc
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 open LeanQbe.T.Native LeanQbe.T.Examples.Cpc.SmtLib2 LeanQbe.T.Examples.Cpc.Wire
 open LeanQbe.T.Examples.Cpc.Dag LeanQbe.T.Examples.Cpc.Rules
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec LeanQbe.T.Examples.Cpc.CheckCore.Spec.SubDispatch
-@[expose] public section
 /-- Step-soundness contract for extra rules `R` under `DtModelAxioms` and `holdsTermExt`. -/
-def StepRuleSoundDt (R : RawStepRulePred) : Prop :=
+@[expose] public def StepRuleSoundDt (R : RawStepRulePred) : Prop :=
   ∀ (p : Prob) (c : Cert) (allSorts : Array SmtSort) (allSyms : Array (SymKind × FunSig))
     (allNodes : Array ValidNodeInfo) (step : StepRec) (premTerms : List TermId),
     let d : DagView := ⟨p, c⟩; p.WellFramed → c.WellFramed →
@@ -272,8 +266,21 @@ def StepRuleSoundDt (R : RawStepRulePred) : Prop :=
     ∀ (M₀ : Model p.sigExt), DtModelAxioms p.sigExt (Wire.probToDtDecls p) M₀ →
       (∀ t ∈ premTerms, t.toNat < d.nNodes ∧ d.holdsTermExt (d.liftModelExt M₀) t) →
       d.holdsTermExt (d.liftModelExt M₀) step.header.concl
-end
 /-! ## 2. `.fullDtQuant` Table Inversions, `DtModelAxioms` Lifting & `evalNodeExt?_typed` -/
+private instance : LawfulBEq NodeOp where
+  eq_of_beq {a b} h :=
+    have hidx : a.ctorIdx = b.ctorIdx := _root_.of_decide_eq_true h
+    (NodeOp.ofNat_ctorIdx a).symm.trans
+      ((congrArg NodeOp.ofNat hidx).trans (NodeOp.ofNat_ctorIdx b))
+  rfl {a} := by change decide (a.ctorIdx = a.ctorIdx) = true; simp
+private theorem isBinderNodeOp_eq_false_of_ne {op : NodeOp}
+    (hF : op ≠ .forallOp) (hE : op ≠ .existsOp) (hL : op ≠ .lambdaOp) :
+    isBinderNodeOp op = false := by
+  cases op with
+  | forallOp => exact (hF rfl).elim
+  | existsOp => exact (hE rfl).elim
+  | lambdaOp => exact (hL rfl).elim
+  | _ => rfl
 private noncomputable def carrierModelOfExt (d : DagView) (M : Model d.sigExt) : Model d.sig where
   R := M.R; realField := M.realField; U := M.U; uNonempty := M.uNonempty
   D := M.D; dNonempty := M.dNonempty; divZ := M.divZ; modZ := M.modZ; divR := M.divR
@@ -310,11 +317,11 @@ private theorem resolveSortsTotalMode_step (mode : WfMode) (rs : List SortRec)
     (acc : Array SmtSort) : ArrayPrefix acc (resolveSortsTotalMode mode rs acc) ∧
       (resolveSortsTotalMode mode rs acc).size = acc.size + rs.length := by
   induction rs generalizing acc with
-  | nil => exact ⟨arrayPrefix_refl acc, by simp [resolveSortsTotalMode]⟩
+  | nil => exact ⟨arrayPrefix_refl acc, by dsimp only [resolveSortsTotalMode]; simp⟩
   | cons r rs ih =>
     rcases ih (acc.push ((resolveSortRecMode? mode acc r).getD .bool)) with ⟨hpfx, hsz⟩
     exact ⟨arrayPrefix_trans (arrayPrefix_push acc _) hpfx,
-      by simp only [resolveSortsTotalMode]; rw [hsz, Array.size_push, List.length_cons]; omega⟩
+      by dsimp only [resolveSortsTotalMode]; rw [hsz, Array.size_push, List.length_cons]; omega⟩
 private theorem prob_resolvedSortsExt_size (p : Prob) : p.resolvedSortsExt.size = p.sorts.size := by
   simpa [Prob.resolvedSortsExt] using (resolveSortsTotalMode_step .fullDtQuant p.sorts.toList #[]).2
 private theorem dag_resolvedSortsExt_size (d : DagView) : d.resolvedSortsExt.size = d.nSorts := by
@@ -569,18 +576,19 @@ public theorem validateNodeRecMode?_full_meta {localPool : Array UInt32}
   have hopCode := toUInt16_of_nodeOpOfUInt16? hop
   cases har : r.ar with
   | inline0 | inline1 | literal =>
-    simp only [har] at h1; exact nodeRecFullMeta_of_qf hop (by simp [ExtNodeSpec, har]) h1
+    simp only [har] at h1
+    exact nodeRecFullMeta_of_qf hop (by dsimp only [ExtNodeSpec]; rw [har]; trivial) h1
   | symRef =>
     simp only [har] at h1; rcases ite_none_eq h1 with ⟨hbad, h1⟩
     have hbadP := Bool.or_eq_false_iff.mp hbad
-    have hopS : op = .symRef := by cases op <;> first | rfl | cases hbadP.1
+    have hopS : op = .symRef := beq_iff_eq.mp (by simpa [bne] using hbadP.1)
     have ha1 : r.a1 = 0 := Classical.byContradiction fun hne => by
       rw [bne_iff_ne.mpr hne] at hbadP; cases hbadP.2
     rcases dite_none_inv h1 with ⟨hSym, h1⟩; rcases ite_some_eq h1 with ⟨hc, hinfo⟩; subst hinfo
     simp only [Bool.and_eq_true, List.isEmpty_iff, beq_iff_eq] at hc
     refine ⟨hs, op, hop, rfl, (nonLit_natLit_cond (by rw [har]; decide) _ _).symm,
       fun vid hvid => ?_, fun _ _ hnoSR _ => (hnoSR har).elim,
-      by rw [ExtNodeSpec, har]; exact ⟨hbad, hSym, hc.1.2, fun _ => hc.2⟩⟩
+      by dsimp only [ExtNodeSpec]; rw [har]; exact ⟨hbad, hSym, hc.1.2, fun _ => hc.2⟩⟩
     dsimp only at hvid; rcases ite_some_eq hvid with ⟨hvk, rfl⟩
     exact ⟨har, by rw [← hopCode, hopS], ha1, rfl, hSym, fun _ => (symKind_beq_iff _ _).mp hvk⟩
   | symApp =>
@@ -594,11 +602,12 @@ public theorem validateNodeRecMode?_full_meta {localPool : Array UInt32}
       · exfalso; apply Bool.false_ne_true; rw [← hchk]; simp [bne, he]
     exact ⟨hs, op, hop, rfl, (nonLit_natLit_cond (by rw [har]; decide) _ _).symm,
       (by intro _ hv; cases hv), fun _ _ _ hnoSA => (hnoSA har).elim,
-      by rw [ExtNodeSpec, har]; exact ⟨hbad, hOff, hSym, argIds, fun _ => hret, hpc, hm⟩⟩
+      by dsimp only [ExtNodeSpec]; rw [har]
+         exact ⟨hbad, hOff, hSym, argIds, fun _ => hret, hpc, hm⟩⟩
   | inline2 =>
     by_cases hdtT : op == .dtTester
     · simp only [har, hdtT, ↓reduceIte] at h1
-      have hopT : op = .dtTester := by cases op <;> first | rfl | cases hdtT
+      have hopT : op = .dtTester := beq_iff_eq.mp hdtT
       rcases dite_none_inv h1 with ⟨hScrut, h1⟩
       cases hsy : syms[r.a0.toNat]? with
       | none => rw [hsy] at h1; cases h1
@@ -610,15 +619,16 @@ public theorem validateNodeRecMode?_full_meta {localPool : Array UInt32}
           simp only [Bool.and_eq_true, beq_iff_eq] at hc
           exact ⟨hs, op, hop, hc.2.symm, (nonLit_natLit_cond (by rw [har]; decide) _ _).symm,
             (by intro _ hv; cases hv), fun hnoT _ _ _ => (hnoT ⟨har, by rw [← hopCode, hopT]⟩).elim,
-            by rw [ExtNodeSpec, har]
+            by dsimp only [ExtNodeSpec]; rw [har]
                exact fun _ => ⟨getElem?_some_lt hsy, hScrut, dtId, hscrS, fun _ => hc.2.symm⟩⟩
         | _ => rw [hsy, hscrS] at h1; cases h1
     · simp only [har, hdtT, Bool.false_eq_true, ↓reduceIte] at h1
-      exact nodeRecFullMeta_of_qf hop (by rw [ExtNodeSpec, har]; intro ht; exact absurd ht hdtT) h1
+      exact nodeRecFullMeta_of_qf hop
+        (by dsimp only [ExtNodeSpec]; rw [har]; intro ht; exact absurd ht hdtT) h1
   | pooled =>
     by_cases hdtU : op == .dtUpdater
     · simp only [har, hdtU, ↓reduceIte] at h1
-      have hopU : op = .dtUpdater := by cases op <;> first | rfl | cases hdtU
+      have hopU : op = .dtUpdater := beq_iff_eq.mp hdtU
       rcases ite_none_eq h1 with ⟨hbad, h1⟩; rcases dite_none_inv h1 with ⟨h0, h1⟩
       rcases dite_none_inv h1 with ⟨hSP, h1⟩; rcases dite_none_inv h1 with ⟨hVP, h1⟩
       cases hsy : syms[localPool[r.a0.toNat].toNat]? with
@@ -631,11 +641,12 @@ public theorem validateNodeRecMode?_full_meta {localPool : Array UInt32}
           simp only [Bool.and_eq_true, beq_iff_eq] at hc
           exact ⟨hs, op, hop, rfl, (nonLit_natLit_cond (by rw [har]; decide) _ _).symm,
             (by intro _ hv; cases hv), fun _ hnoU _ _ => (hnoU ⟨har, by rw [← hopCode, hopU]⟩).elim,
-            by rw [ExtNodeSpec, har]
+            by dsimp only [ExtNodeSpec]; rw [har]
                exact fun _ => ⟨hbad, h0, hSP, dtId, hVP, hscrS, fun _ => hc.2⟩⟩
         | _ => rw [hsy, hscrS] at h1; cases h1
     · simp only [har, hdtU, Bool.false_eq_true, ↓reduceIte] at h1
-      exact nodeRecFullMeta_of_qf hop (by rw [ExtNodeSpec, har]; intro hu; exact absurd hu hdtU) h1
+      exact nodeRecFullMeta_of_qf hop
+        (by dsimp only [ExtNodeSpec]; rw [har]; intro hu; exact absurd hu hdtU) h1
 private theorem validateProbTablesMode?_full_inv {p : Prob} {pSorts : Array SmtSort}
     {pSyms : Array (SymKind × FunSig)} {pNodes : Array ValidNodeInfo}
     (hvp : validateProbTablesMode? .fullDtQuant p = some (pSorts, pSyms, pNodes)) :
@@ -790,7 +801,7 @@ public theorem allNodes_full_local_spec
     exact ⟨d.cert.nodesX[nid - d.prob.nodes.size], info, allSorts, allSyms,
       d.prob.syms ++ d.cert.symsX, pref, d.nodeRec?_cert hge hnid, hgetAll,
       hpsz, hppfx, arrayPrefix_refl allSyms, arrayPrefix_refl allSorts, hrec⟩
-public theorem resolveBinderVarsExt?_of_strictBinders
+private theorem resolveBinderVarsExt?_of_strictBinders
     (hvt : validateDagTablesMode? .fullDtQuant d = some (allSorts, allSyms, allNodes))
     (hsb : d.StrictBinders) {pref : Array ValidNodeInfo} (hpfx : ArrayPrefix pref allNodes) :
     ∀ {vs : List Nat}, allVarSymNodesB pref vs = true →
@@ -832,7 +843,8 @@ public theorem evalNodeExt?_some_of_validate
   suffices hmain : ∀ {i : Nat}, i < d.nNodes → ∀ (env : VarEnv M.R M.U M.D),
       ∃ v : M.Val (d.nodeSortExt i), d.evalNodeExt? M i env = some ⟨d.nodeSortExt i, v⟩ by
     intro i hi env; rcases hmain hi env with ⟨v, hv⟩
-    exact ⟨⟨v, hv⟩, by simp [DagView.evalValExt, hv, castDynVal?_self]⟩
+    exact ⟨⟨v, hv⟩, by
+      dsimp only [DagView.evalValExt]; rw [hv]; dsimp only; rw [castDynVal?_self]; rfl⟩
   rcases validateDagTablesMode?_full_decomp hvt with ⟨_, _, _, _, haSySz, haNSz, _⟩
   intro i; induction i using Nat.strongRecOn with
   | ind i ih =>
@@ -840,7 +852,7 @@ public theorem evalNodeExt?_some_of_validate
     have hihVal (y : Nat) (hy : y < i) (env' : VarEnv M.R M.U M.D) :
         d.evalNodeExt? M y env' = some ⟨d.nodeSortExt y, d.evalValExt M y env'⟩ := by
       rcases ih y hy (Nat.lt_trans hy hi) env' with ⟨vy, hvy⟩
-      simp [DagView.evalValExt, hvy, castDynVal?_self]
+      dsimp only [DagView.evalValExt]; rw [hvy]; dsimp only; rw [castDynVal?_self]; rfl
     rcases allNodes_full_local_spec hvt hi with
       ⟨r, info, locSorts, locSyms, _, pref, hr, _, _, _, hpsz, hppfx, hpfxSy, hlocS, hrec⟩
     have hprefMeta (c : Nat) (hc : c < pref.size) :
@@ -867,7 +879,8 @@ public theorem evalNodeExt?_some_of_validate
             some (⟨σ, v⟩ : DynVal M.R M.U M.D) = some ⟨d.nodeSortExt i, v'⟩ :=
         ⟨(hEq.symm.trans hds) ▸ v, congrArg some (dynVal_eq_cast_loc (hEq.symm.trans hds) v)⟩
       unfold evalDagStepExt?; unfold validateNodeRec? at hv0
-      simp only [hr, hs, ↓reduceDIte, hop, Bind.bind, Option.bind] at hv0 ⊢
+      simp only [hs, ↓reduceDIte, hop, Bind.bind, Option.bind] at hv0
+      rw [hr]; dsimp only [Bind.bind, Option.bind]; rw [hop]; dsimp only [Bind.bind, Option.bind]
       cases har : r.ar with
       | symRef => exact (hnoSR har).elim
       | symApp => exact (hnoSA har).elim
@@ -921,7 +934,9 @@ public theorem evalNodeExt?_some_of_validate
             rcases hc with rfl | rfl <;>
               simp [hc0P, hc1P, (hprefMeta _ hc0P).2, (hprefMeta _ hc1P).2]
       | pooled =>
-        simp only [har, hnoU har, Bool.false_eq_true, ↓reduceIte] at hv0 ⊢
+        simp only [har] at hv0
+        dsimp only
+        rw [ite_eq_right (by rw [hnoU har]; decide)]
         have hpcOk : ∃ cs, extractPoolChildren? (d.poolForNode i) pref.size r.a0.toNat r.a1.toNat =
             some cs ∧ checkOpTypingB pref op cs locSorts[r.sortId.toNat] = true := by
           by_cases hbi : isBinderNodeOp op <;>
@@ -934,14 +949,16 @@ public theorem evalNodeExt?_some_of_validate
         rcases hpcOk with ⟨children, hpc, hty⟩; rw [hds] at hty
         rcases extractBoundedPoolChildren?_of_extractPoolChildren? (d.poolForNode i) i
           r.a0.toNat r.a1.toNat children (by simpa [hpsz] using hpc) with ⟨bChildren, hbCh, hbMap⟩
-        simp only [hbCh]
+        rw [hbCh]; dsimp only [Bind.bind, Option.bind]
         by_cases hq : (op == .forallOp || op == .existsOp) = true
-        · simp only [hq, ↓reduceIte]
+        · rw [ite_eq_left hq]
           have htyQ : (if children.length < 2 then false else match splitInitLast? children with
               | some (vNs, bN) => (!vNs.isEmpty && allVarSymNodesB pref vNs &&
                   if h : bN < pref.size then pref[bN].sort == .bool else false) &&
                 d.nodeSortExt i == .bool | none => false) = true := by
-            cases op <;> first | (simp only [checkOpTypingB] at hty; exact hty) | cases hq
+            have hq' : op = .forallOp ∨ op = .existsOp := by
+              simpa only [Bool.or_eq_true, beq_iff_eq] using hq
+            rcases hq' with rfl | rfl <;> exact hty
           by_cases hlt2 : children.length < 2; · simp [hlt2] at htyQ
           simp only [hlt2, ↓reduceIte] at htyQ
           cases hsp : splitInitLast? children with
@@ -953,7 +970,8 @@ public theorem evalNodeExt?_some_of_validate
             rcases splitBoundedInitLast?_of_splitInitLast? bChildren varNodes bodyNode hsp
               with ⟨bVars, bBody, hbSp, hbVMap, hbodyEq⟩
             rcases resolveBinderVarsExt?_of_strictBinders hvt hsb hppfx hallV with ⟨vars, hvars⟩
-            rw [← hbVMap] at hvars; simp only [hbSp, hvars]
+            rw [← hbVMap] at hvars; rw [hbSp]; dsimp only [Bind.bind, Option.bind]
+            rw [hvars]; dsimp only [Bind.bind, Option.bind]
             have hbLtP : bodyNode < pref.size := by have := bBody.2; omega
             have hbSort : d.nodeSortExt bBody.1 = .bool := by
               rw [hbodyEq, ← (hprefMeta bodyNode hbLtP).1]; simpa [hbLtP] using hbodyB
@@ -961,19 +979,20 @@ public theorem evalNodeExt?_some_of_validate
                 ∃ P : Prop, d.evalNodeExt? M bBody.1 env' = some ⟨.bool, P⟩ :=
               ⟨castSortVal hbSort (d.evalValExt M bBody.1 env'),
                 by rw [hihVal bBody.1 bBody.2 env', dynVal_eq_cast_loc hbSort]; rfl⟩
-            simp only [show (@ite Bool (∀ env', ∃ P, d.evalNodeExt? M bBody.1 env' =
-              some ⟨.bool, P⟩) (Classical.propDecidable _) true false) = true by simp [hall],
-              ↓reduceIte]
+            have hite : (@ite Bool (∀ env', ∃ P, d.evalNodeExt? M bBody.1 env' =
+                some ⟨.bool, P⟩) (Classical.propDecidable _) true false) = true :=
+              ite_eq_left hall
+            rw [hite, ite_eq_left rfl]
             exact ⟨hdsB.symm ▸ _, congrArg some (dynVal_eq_cast_loc hdsB.symm _)⟩
-        · simp only [hq, Bool.false_eq_true, ↓reduceIte,
-            evalBoundedList?_of_some (f := fun y _ => d.evalNodeExt? M y env)
-              (g := fun y _ => ⟨d.nodeSortExt y, d.evalValExt M y env⟩)
-              bChildren fun x _ => hihVal x.1 x.2 env]
-          have hnb : isBinderNodeOp op = false := by
-            cases op with
-            | forallOp | existsOp => exact (hq rfl).elim
-            | lambdaOp => dsimp only [checkOpTypingB] at hty; cases hty
-            | _ => rfl
+        · rw [ite_eq_right hq]
+          rw [evalBoundedList?_of_some (f := fun y _ => d.evalNodeExt? M y env)
+            (g := fun y _ => ⟨d.nodeSortExt y, d.evalValExt M y env⟩)
+            bChildren fun x _ => hihVal x.1 x.2 env]
+          dsimp only [Bind.bind, Option.bind]
+          have hnb : isBinderNodeOp op = false :=
+            isBinderNodeOp_eq_false_of_ne (fun h => by subst h; exact hq rfl)
+              (fun h => by subst h; exact hq rfl)
+              (fun h => by subst h; dsimp only [checkOpTypingB] at hty; cases hty)
           rw [← hbMap] at hty; exact evalDagPureOp?_ext_sound M hnb hty
             (by rw [List.map_map, List.map_map]; apply List.map_congr_left
                 rintro ⟨c, _⟩ _; have hcp : c < pref.size := by omega
@@ -987,7 +1006,8 @@ public theorem evalNodeExt?_some_of_validate
       exact useQf (by rw [har]; decide) (by rw [har]; decide)
         (fun h => by cases h.symm.trans har) (fun h => by cases h.symm.trans har)
     | symRef =>
-      rw [ExtNodeSpec, har] at hext; rcases hext with ⟨hbad, hsymL, hargsL, hretL⟩
+      dsimp only [ExtNodeSpec] at hext; rw [har] at hext
+      rcases hext with ⟨hbad, hsymL, hargsL, hretL⟩
       have hsymN : r.a0.toNat < d.nSyms := by have := hpfxSy.1; omega
       rcases allSyms_full_spec hvt hsymN with ⟨sym, hsymRec, hallSy, hfGet, _, harLen⟩
       have h2 := congrArg Prod.snd (Option.some.inj ((hpfxSy.2 r.a0.toNat hsymL).symm.trans hallSy))
@@ -995,9 +1015,10 @@ public theorem evalNodeExt?_some_of_validate
         (congrArg FunSig.args h2).symm.trans hargsL
       have hz : sym.arity = 0 := UInt32.toBitVec_inj.mp (BitVec.eq_of_toNat_eq
         (by change sym.arity.toNat = 0; rw [← harLen, hargsEmpty]; rfl))
-      unfold evalDagStepExt?
-      simp only [hr, hop, har, hbad, hsymN, hsymRec, show (sym.arity != 0) = false by rw [hz]; rfl,
-        Bool.false_eq_true, ↓reduceIte, ↓reduceDIte, Bind.bind, Option.bind]
+      unfold evalDagStepExt?; rw [hr]; dsimp only [Bind.bind, Option.bind]
+      rw [hop, har]; dsimp only [Bind.bind, Option.bind]
+      simp only [hbad, hsymN, hsymRec, show (sym.arity != 0) = false by rw [hz]; rfl,
+        Bool.false_eq_true, ↓reduceIte, ↓reduceDIte]
       by_cases hvk : sym.kind == .varSym
       · simp only [hvk, ↓reduceIte]; exact ⟨_, rfl⟩
       · simp only [hvk, Bool.false_eq_true, ↓reduceIte]
@@ -1010,7 +1031,8 @@ public theorem evalNodeExt?_some_of_validate
         rw [hca]; exact ⟨hret' ▸ M.symApply ⟨r.a0.toNat, hFin⟩ argsVal,
           congrArg some (dynVal_eq_cast_loc hret' _)⟩
     | symApp =>
-      rw [ExtNodeSpec, har] at hext; rcases hext with ⟨hbad, hOff, hsymL, argIds, hretL, hpc, hm⟩
+      dsimp only [ExtNodeSpec] at hext; rw [har] at hext
+      rcases hext with ⟨hbad, hOff, hsymL, argIds, hretL, hpc, hm⟩
       let symId := (d.poolForNode i)[r.a0.toNat].toNat
       have hsymN : symId < d.nSyms := by have := hpfxSy.1; omega
       rcases allSyms_full_spec hvt hsymN with ⟨_, _, hallSy, hfGet, _, _⟩
@@ -1028,39 +1050,45 @@ public theorem evalNodeExt?_some_of_validate
           dsimp only [Function.comp]; simp [hcp, (hprefMeta c hcp).1]) with ⟨argsVal, hca⟩
       have hret' : (d.sigExt.funs.get ⟨symId, hFin⟩).ret = d.nodeSortExt i := by
         rw [hfEq, hretL hs, hds]
-      dsimp only [symId] at hsymN hca; unfold evalDagStepExt?
-      simp only [hr, hop, har, hbad, hOff, hsymN, hbArgs, evalBoundedList?_of_some
+      dsimp only [symId] at hsymN hca
+      unfold evalDagStepExt?; rw [hr]; dsimp only [Bind.bind, Option.bind]
+      rw [hop, har]; dsimp only [Bind.bind, Option.bind]
+      simp only [hbad, hOff, hsymN, hbArgs, evalBoundedList?_of_some
         (f := fun y _ => d.evalNodeExt? M y env)
         (g := fun y _ => ⟨d.nodeSortExt y, d.evalValExt M y env⟩)
         bArgs (fun x _ => hihVal x.1 x.2 env), hca,
-        Bool.false_eq_true, ↓reduceIte, ↓reduceDIte, Bind.bind, Option.bind]
+        Bool.false_eq_true, ↓reduceIte, ↓reduceDIte]
       exact ⟨hret' ▸ M.symApply ⟨symId, hFin⟩ argsVal, congrArg some (dynVal_eq_cast_loc hret' _)⟩
     | inline2 =>
       by_cases hdtT : op == .dtTester
-      · rw [ExtNodeSpec, har] at hext; rcases hext hdtT with ⟨_, hScrutP, dtId, hscrS, hboolS⟩
+      · dsimp only [ExtNodeSpec] at hext; rw [har] at hext
+        rcases hext hdtT with ⟨_, hScrutP, dtId, hscrS, hboolS⟩
         have hScrut : r.a1.toNat < i := by omega
         have hdsB : SmtSort.bool = d.nodeSortExt i := (hboolS hs).trans hds
         have hscrEq : d.nodeSortExt r.a1.toNat = .dt dtId :=
           (hprefMeta r.a1.toNat hScrutP).1.symm.trans hscrS
-        unfold evalDagStepExt?
-        simp only [hr, hop, har, hdtT, hScrut, hihVal r.a1.toNat hScrut env,
-          dynVal_eq_cast_loc hscrEq, ↓reduceIte, ↓reduceDIte, Bind.bind, Option.bind]
+        unfold evalDagStepExt?; rw [hr]; dsimp only [Bind.bind, Option.bind]
+        rw [hop, har]; dsimp only [Bind.bind, Option.bind]
+        simp only [hdtT, hScrut, hihVal r.a1.toNat hScrut env,
+          dynVal_eq_cast_loc hscrEq, ↓reduceIte, ↓reduceDIte]
         exact ⟨hdsB ▸ _, congrArg some (dynVal_eq_cast_loc hdsB _)⟩
       · exact useQf (by rw [har]; decide) (by rw [har]; decide)
           (fun _ => Bool.eq_false_iff.mpr hdtT) fun h => by cases h.symm.trans har
     | pooled =>
       by_cases hdtU : op == .dtUpdater
-      · rw [ExtNodeSpec, har] at hext
+      · dsimp only [ExtNodeSpec] at hext; rw [har] at hext
         rcases hext hdtU with ⟨hbad, h0, hSP, dtId, _, hscrS, hdtS⟩
         have hS : (d.poolForNode i)[r.a0.toNat + 1].toNat < i := by omega
         have hV : (d.poolForNode i)[r.a0.toNat + 2].toNat < i := by omega
         have hdsDt : d.nodeSortExt i = .dt dtId := hds.symm.trans (hdtS hs)
         have hscrEq : d.nodeSortExt (d.poolForNode i)[r.a0.toNat + 1].toNat = .dt dtId :=
           (hprefMeta _ hSP).1.symm.trans hscrS
-        unfold evalDagStepExt?
-        simp only [hr, hop, har, hdtU, hbad, h0, hS, hV, hihVal _ hS env, hihVal _ hV env,
+        unfold evalDagStepExt?; rw [hr]; dsimp only [Bind.bind, Option.bind]
+        rw [hop, har]; dsimp only [Bind.bind, Option.bind]
+        rw [ite_eq_left hdtU]
+        simp only [hbad, h0, hS, hV, hihVal _ hS env, hihVal _ hV env,
           dynVal_eq_cast_loc hscrEq, hdsDt, beq_self_eq_true, Bool.false_eq_true,
-          ↓reduceIte, ↓reduceDIte, Bind.bind, Option.bind]
+          ↓reduceIte, ↓reduceDIte]
         exact ⟨hdsDt.symm ▸ _, congrArg some (dynVal_eq_cast_loc hdsDt.symm _)⟩
       · exact useQf (by rw [har]; decide) (by rw [har]; decide)
           (fun h => by cases h.symm.trans har) fun _ => Bool.eq_false_iff.mpr hdtU
@@ -1292,11 +1320,13 @@ private theorem evalNodeExt?_lift_eq_of_same_prob {p : Prob} {pSorts : Array Smt
     rcases hpNItems k (by simpa using hk) with ⟨_, _, _, _, _, hrec⟩
     simp only [Array.getElem_toList] at hrec
     rcases validateNodeRecMode?_full_meta hrec with ⟨hsid, op, hop, _, _, _, _, hext⟩
-    refine ⟨by omega, fun har => by rw [ExtNodeSpec, har] at hext; have := hext.2.1; omega,
-      fun har _ => by rw [ExtNodeSpec, har] at hext; rcases hext.2 with ⟨_, hSym, _⟩; omega,
+    refine ⟨by omega,
+      fun har => by dsimp only [ExtNodeSpec] at hext; rw [har] at hext; have := hext.2.1; omega,
+      fun har _ => by
+        dsimp only [ExtNodeSpec] at hext; rw [har] at hext; rcases hext.2 with ⟨_, hSym, _⟩; omega,
       fun har htop => ?_⟩
     cases Option.some.inj (hop.symm.trans (by rw [htop]; rfl))
-    rw [ExtNodeSpec, har] at hext; have := (hext rfl).1; omega
+    dsimp only [ExtNodeSpec] at hext; rw [har] at hext; have := (hext rfl).1; omega
   have hPureEq (op : NodeOp) (declSort : SmtSort) (children : List Nat)
       (vals : List (DynVal M₀.R M₀.U M₀.D)) (hch : ∀ c ∈ children, c < p.nodes.size) :
       evalDagPureOp? d₁ (d₁.liftModelExt M₀) op declSort children vals =
@@ -1391,7 +1421,7 @@ private theorem evalNodeExt?_lift_eq_of_same_prob {p : Prob} {pSorts : Array Smt
         dsimp only
         by_cases hdtT : op == .dtTester
         · simp only [hdtT, ↓reduceIte]
-          have hopT : op = .dtTester := by cases op <;> first | rfl | cases hdtT
+          have hopT : op = .dtTester := beq_iff_eq.mp hdtT
           have ha0P : p.nodes[i].a0.toNat < p.sigExt.funs.length := by
             simp only [Prob.sigExt, List.length_map, Array.length_toList]
             exact hdtTBnd har (by rw [← hopCode, hopT])
@@ -1436,9 +1466,9 @@ private theorem evalNodeExt?_lift_eq_of_same_prob {p : Prob} {pSorts : Array Smt
           hSymAppEq symId (by simp [Prob.sigExt, symId, hsymP]) _ _
             (by simp [hp1, symId]) (by simp [hp2, symId]) vals
       | pooled =>
-        dsimp only; simp only [hp1, hp2]
+        dsimp only
         by_cases hdtU : op == .dtUpdater
-        · simp only [hdtU, ↓reduceIte]; apply ite_none_congr
+        · rw [ite_eq_left hdtU, ite_eq_left hdtU]; simp only [hp1, hp2]; apply ite_none_congr
           refine dite_none_congr fun _ => dite_none_congr fun hS => dite_none_congr fun hV => ?_
           rw [hnsEq]
           refine optBindCongr (ih _ hS (Nat.lt_trans hS hi) env) fun ⟨σS, _⟩ =>
@@ -1448,10 +1478,10 @@ private theorem evalNodeExt?_lift_eq_of_same_prob {p : Prob} {pSorts : Array Smt
           dsimp only; apply ite_else_none_congr
           rw [evalDtUpdateVal_liftModel d₁.sigExt_funs_take M₀ hdtBnd,
             evalDtUpdateVal_liftModel d₂.sigExt_funs_take M₀ hdtBnd]
-        · simp only [hdtU, Bool.false_eq_true, ↓reduceIte]
+        · rw [ite_eq_right hdtU, ite_eq_right hdtU, hp1, hp2]
           refine optBindCongr rfl fun bCh => ?_
           by_cases hq : (op == .forallOp || op == .existsOp) = true
-          · simp only [hq, ↓reduceIte]; refine optBindCongr rfl fun ⟨bVars, bBody⟩ => ?_
+          · rw [ite_eq_left hq, ite_eq_left hq]; refine optBindCongr rfl fun ⟨bVars, bBody⟩ => ?_
             refine optBindCongr (hBinderEq _ fun c hc => by
               rcases List.mem_map.mp hc with ⟨x, _, rfl⟩; exact Nat.lt_trans x.2 hi) fun _ => ?_
             have hihB := ih bBody.1 bBody.2 (Nat.lt_trans bBody.2 hi)
@@ -1459,11 +1489,14 @@ private theorem evalNodeExt?_lift_eq_of_same_prob {p : Prob} {pSorts : Array Smt
                   some ⟨.bool, P⟩) = (∀ env', ∃ P, d₂.evalNodeExt? (d₂.liftModelExt M₀)
                     bBody.1 env' = some ⟨.bool, P⟩) from
               propext ⟨fun h env' => hihB env' ▸ h env', fun h env' => (hihB env').symm ▸ h env'⟩]
-            apply ite_else_none_congr; by_cases hfo : (op == .forallOp) = true <;>
-            · simp only [hfo, Bool.false_eq_true, ↓reduceIte]
+            apply ite_else_none_congr; by_cases hfo : (op == .forallOp) = true
+            · rw [ite_eq_left hfo, ite_eq_left hfo]
               congr 2; apply congrFun; apply congrArg; funext env'; rw [hihB env']
               cases d₂.evalNodeExt? (d₂.liftModelExt M₀) bBody.1 env' <;> rfl
-          · simp only [hq, Bool.false_eq_true, ↓reduceIte]; rw [hnsEq]
+            · rw [ite_eq_right hfo, ite_eq_right hfo]
+              congr 2; apply congrFun; apply congrArg; funext env'; rw [hihB env']
+              cases d₂.evalNodeExt? (d₂.liftModelExt M₀) bBody.1 env' <;> rfl
+          · rw [ite_eq_right hq, ite_eq_right hq]; rw [hnsEq]
             exact optBindCongr (hblCongr bCh) fun vals =>
               hPureEq op _ (bCh.map Subtype.val) vals fun c hc => by
                 rcases List.mem_map.mp hc with ⟨⟨_, hlt⟩, _, rfl⟩; exact Nat.lt_trans hlt hi
@@ -1489,12 +1522,10 @@ public theorem evalNodeExt?_typed {p : Prob} {c : Cert}
     dtModelAxioms_liftModel d.sigExt_funs_take (probToDtDecls_syms_lt hdtWf) hdtAx⟩
 
 /-! ## 3. Evaluator-Agnostic Homomorphism & Disjunct Clause Engine -/
-@[expose] public section
-def isIndexedPureOp : NodeOp → Bool
+@[expose] public def isIndexedPureOp : NodeOp → Bool
   | .bvextract | .bvZeroExtend | .bvSignExtend | .bvRepeat
   | .bvRotateLeft | .bvRotateRight | .intToBv => true
   | _ => false
-end
 private theorem evalDagPureOp?_of_not_indexed {sig : Sig} (d : DagView) (M : Model sig)
     {op : NodeOp} (h : isIndexedPureOp op = false) (declSort : SmtSort)
     (children : List Nat) (vals : List (DynVal M.R M.U M.D)) :
@@ -1502,14 +1533,13 @@ private theorem evalDagPureOp?_of_not_indexed {sig : Sig} (d : DagView) (M : Mod
       evalTheoryOp? (toTheoryModel M) op declSort vals := by cases op <;> first | rfl | cases h
 private theorem castDynList?_one {R : Type} {U D : Nat → Type} (σ : SmtSort)
     (x : Value R U D σ) : castDynList? σ [(⟨σ, x⟩ : DynVal R U D)] = some [x] := by
-  simp [castDynList?, castDynVal?_self]
+  dsimp only [castDynList?, Bind.bind, Option.bind]; rw [castDynVal?_self]
 private theorem castDynList?_two {R : Type} {U D : Nat → Type} (σ : SmtSort)
     (x y : Value R U D σ) : castDynList? σ [(⟨σ, x⟩ : DynVal R U D), ⟨σ, y⟩] = some [x, y] := by
-  simp [castDynList?, castDynVal?_self]
+  dsimp only [castDynList?, Bind.bind, Option.bind]; rw [castDynVal?_self, castDynVal?_self]
 private theorem foldLeft1_two {α : Type} (op : α → α → α) (u x y : α) :
     foldLeft1 op u [x, y] = op x y := by unfold foldLeft1; unfold foldLeft1; rfl
-@[expose] public section
-structure PureDagEvalCtx (d : DagView) (tm : TheoryModel)
+public structure PureDagEvalCtx (d : DagView) (tm : TheoryModel)
     (ev : Nat → DynVal tm.R tm.U tm.D) (holds : Nat → Prop) : Prop where
   sortEq : ∀ i < d.nNodes, (ev i).1 = d.nodeSortExt i
   holdsEq : ∀ i < d.nNodes, holds i ↔ dynHolds (ev i)
@@ -1540,7 +1570,6 @@ structure PureDagEvalCtx (d : DagView) (tm : TheoryModel)
     isIndexedPureOp op = false →
     extractBoundedPoolChildren? (d.poolForNode i) i nr.a0.toNat nr.a1.toNat = some bcs →
     evalTheoryOp? tm op (d.nodeSortExt i) (bcs.map fun c => ev c.1) = some dv → ev i = dv
-end
 section PureDag
 variable {d : DagView} {tm : TheoryModel} {ev : Nat → DynVal tm.R tm.U tm.D} {holds : Nat → Prop}
 public theorem pureDag_ev_typed (hctx : PureDagEvalCtx d tm ev holds) {i : Nat} (hi : i < d.nNodes)
@@ -1637,7 +1666,10 @@ public theorem extractPoolChildren?_map_range (pool : Array UInt32) (bound : Nat
 public theorem castDynList?_map_uniform {R : Type} {U D : Nat → Type} (σ : SmtSort)
     (f : Nat → Value R U D σ) : ∀ cs : List Nat,
       castDynList? σ (cs.map fun c => (⟨σ, f c⟩ : DynVal R U D)) = some (cs.map f)
-  | [] => rfl | _ :: cs => by simp [castDynList?, castDynVal?_self, castDynList?_map_uniform σ f cs]
+  | [] => rfl
+  | _ :: cs => by
+    dsimp only [List.map, castDynList?, Bind.bind, Option.bind]
+    rw [castDynVal?_self, castDynList?_map_uniform σ f cs]
 public theorem allEqSort_mem {s0 : SmtSort} :
     ∀ {ss : List SmtSort}, allEqSort s0 ss = true → ∀ s ∈ ss, s = s0
   | [], _, _, hm => by cases hm
@@ -1649,20 +1681,23 @@ public theorem allEqSort_mem {s0 : SmtSort} :
 private theorem foldLeft1_intAdd_aux (a : Int) (ns : List Int) :
     foldLeft1 Ops.Ints.intAdd 0 (a :: ns) = a + ns.sum := by
   induction ns generalizing a with
-  | nil => unfold foldLeft1; simp
+  | nil => rw [foldLeft1.eq_def]; dsimp only; change a = a + 0; omega
   | cons b rest ih =>
-    rw [foldLeft1]; change foldLeft1 Ops.Ints.intAdd 0 ((a + b) :: rest) = a + (b + rest.sum)
+    rw [foldLeft1.eq_def]; dsimp only
+    change foldLeft1 Ops.Ints.intAdd 0 ((a + b) :: rest) = a + (b + rest.sum)
     rw [ih (a + b)]; omega
 private theorem foldLeft1_realAdd_aux {R : Type} [RealField R] (a : R) (xs : List R) :
     foldLeft1 Ops.Reals.realAdd (0 : R) (a :: xs) = xs.foldl (· + ·) a := by
   induction xs generalizing a with
-  | nil => unfold foldLeft1; rfl | cons b _ ih => rw [foldLeft1]; exact ih (a + b)
+  | nil => rw [foldLeft1.eq_def]; rfl
+  | cons b _ ih => rw [foldLeft1.eq_def]; dsimp only; exact ih (a + b)
 private theorem foldLeft1_smtOr_aux (acc : Prop) (ps : List Prop) :
     (acc ∨ ∃ p ∈ ps, p) → foldLeft1 Ops.Core.smtOr False (acc :: ps) := by
   induction ps generalizing acc with
-  | nil => unfold foldLeft1; rintro (ha | ⟨_, hm, _⟩) <;> first | exact ha | cases hm
+  | nil =>
+    rw [foldLeft1.eq_def]; dsimp only; rintro (ha | ⟨_, hm, _⟩) <;> first | exact ha | cases hm
   | cons b _ ih =>
-    intro h; rw [foldLeft1]; apply ih (acc ∨ b); rcases h with ha | ⟨p, hpM, hp⟩
+    intro h; rw [foldLeft1.eq_def]; dsimp only; apply ih (acc ∨ b); rcases h with ha | ⟨p, hpM, hp⟩
     · exact Or.inl (Or.inl ha)
     · rcases List.mem_cons.mp hpM with rfl | htail
       · exact Or.inl (Or.inr hp)
@@ -1674,10 +1709,15 @@ private theorem pureDag_in1_val (hctx : PureDagEvalCtx d tm ev holds) {i : Nat} 
     (f : Value tm.R tm.U tm.D σ₀ → Value tm.R tm.U tm.D σ₁)
     (htyS : ∀ (pref : Array ValidNodeInfo) (hc0 : nr.a0.toNat < pref.size),
       checkOpTypingB pref op [nr.a0.toNat] (d.nodeSortExt i) = true →
-      pref[nr.a0.toNat].sort = σ₀ := by intro _ hc0 h; simp [checkOpTypingB, hc0] at h; exact h.1)
+      pref[nr.a0.toNat].sort = σ₀ := by
+        intro _ hc0 h; dsimp only [checkOpTypingB] at h
+        simp only [List.map_cons, List.map_nil, hc0, ↓reduceDIte, Bool.and_eq_true, beq_iff_eq,
+          List.cons.injEq, and_true] at h
+        exact h.1)
     (hevOp : ∀ x : Value tm.R tm.U tm.D σ₀,
       evalTheoryOp? tm op (d.nodeSortExt i) [⟨σ₀, x⟩] = some ⟨σ₁, f x⟩ := by
-        intro _; simp [evalTheoryOp?, castDynList?_one]; try rfl) :
+        intro _; dsimp only [evalTheoryOp?, Bind.bind, Option.bind]
+        rw [castDynList?_one]; dsimp only; try rfl) :
     (castDynVal? σ₁ (ev i)).getD d₁ = f ((castDynVal? σ₀ (ev nr.a0.toNat)).getD d₀) := by
   have hopS : NodeOp.ofUInt16? nr.op = some op := by rw [hop]; exact NodeOp.ofUInt16?_toUInt16 op
   rcases pureDag_in1_spec hctx hi hr har hopS with ⟨hc0, pref, _, hprefS, hty⟩
@@ -1695,11 +1735,14 @@ private theorem pureDag_in2_val (hctx : PureDagEvalCtx d tm ev holds) {i : Nat} 
       (hc1 : nr.a1.toNat < pref.size),
       checkOpTypingB pref op [nr.a0.toNat, nr.a1.toNat] (d.nodeSortExt i) = true →
       pref[nr.a0.toNat].sort = σ ∧ pref[nr.a1.toNat].sort = σ := by
-        intro _ hc0 hc1 h; simp [checkOpTypingB, allEqSort, hc0, hc1] at h
-        first | exact ⟨h.1.1, h.1.2⟩ | exact h.1)
+        intro _ hc0 hc1 h; dsimp only [checkOpTypingB] at h
+        simp only [List.map_cons, List.map_nil, hc0, hc1, ↓reduceDIte, allEqSort,
+          Bool.and_eq_true, beq_iff_eq, List.cons.injEq, and_true] at h
+        first | exact ⟨h.1.2.1, h.1.2.2⟩ | exact ⟨h.1.1, h.1.2⟩ | exact h.1)
     (hevOp : ∀ x y : Value tm.R tm.U tm.D σ,
       evalTheoryOp? tm op (d.nodeSortExt i) [⟨σ, x⟩, ⟨σ, y⟩] = some ⟨σ, f x y⟩ := by
-        intro _ _; simp [evalTheoryOp?, castDynList?_two, foldLeft1_two]; try rfl) :
+        intro _ _; dsimp only [evalTheoryOp?, Bind.bind, Option.bind]
+        rw [castDynList?_two]; dsimp only; (try rw [foldLeft1_two]); try rfl) :
     (castDynVal? σ (ev i)).getD d₀ = f ((castDynVal? σ (ev nr.a0.toNat)).getD d₀)
         ((castDynVal? σ (ev nr.a1.toNat)).getD d₀) := by
   have hopS : NodeOp.ofUInt16? nr.op = some op := by rw [hop]; exact NodeOp.ofUInt16?_toUInt16 op
@@ -1720,7 +1763,8 @@ public theorem pureDag_pooled_uniform (hctx : PureDagEvalCtx d tm ev holds) {i :
     (htyAll : ∀ (pref : Array ValidNodeInfo) (cs : List Nat),
       checkOpTypingB pref op cs (d.nodeSortExt i) = true →
       allEqSort σ (cs.map fun c => if h : c < pref.size then pref[c].sort else .bool) = true := by
-        intro _ _ h; simp [checkOpTypingB] at h; exact h.1.2) :
+        intro _ _ h; dsimp only [checkOpTypingB] at h; simp only [Bool.and_eq_true] at h
+        exact h.1.2) :
     ∃ cs : List Nat, 3 ≤ cs.length ∧ (∀ c ∈ cs, d.nodeSortExt c = σ) ∧
       (∀ k < nr.a1.toNat, ∃ ck, (d.poolForNode i)[nr.a0.toNat + k]? = some ck ∧
         cs[k]? = some ck.toNat) ∧
@@ -1842,9 +1886,9 @@ private theorem pureDag_bvBin (hctx : PureDagEvalCtx d tm ev holds) (w : Nat) {o
   have hc1P : nr.a1.toNat < pref.size := by omega
   have hbvS : ∃ w0, d.nodeSortExt i = .bv w0 ∧
       d.nodeSortExt nr.a0.toNat = .bv w0 ∧ d.nodeSortExt nr.a1.toNat = .bv w0 := by
-    unfold checkOpTypingB at hty
-    simp only [List.map_cons, List.map_nil, hc0P, hc1P, ↓reduceDIte] at hty
     rcases hdom with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> {
+      dsimp only [checkOpTypingB] at hty
+      simp only [List.map_cons, List.map_nil, hc0P, hc1P, ↓reduceDIte] at hty
       cases hs0P : pref[nr.a0.toNat].sort with
       | bv w0 =>
         rw [hs0P] at hty; simp only [allEqSort, Bool.and_eq_true, beq_iff_eq] at hty
@@ -1857,7 +1901,8 @@ private theorem pureDag_bvBin (hctx : PureDagEvalCtx d tm ev holds) (w : Nat) {o
         [⟨.bv w, bvVal nr.a0.toNat⟩, ⟨.bv w, bvVal nr.a1.toNat⟩] =
         some ⟨.bv w, bop (bvVal nr.a0.toNat) (bvVal nr.a1.toNat)⟩ := by
       rcases hdom with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
-        (simp [evalTheoryOp?, castDynList?_two, foldLeft1_two]; try rfl)
+        (dsimp only [evalTheoryOp?, Bind.bind, Option.bind]
+         rw [castDynList?_two]; dsimp only; rw [foldLeft1_two]; rfl)
     have hevI := hctx.in2Eq i hi nr op _ hr har hopS hnT hni hc0 hc1
       (by rw [pureDag_ev_typed hctx (Nat.lt_trans hc0 hi) hs0 0#w,
               pureDag_ev_typed hctx (Nat.lt_trans hc1 hi) hs1 0#w]; exact hevOp)
@@ -1882,13 +1927,13 @@ private theorem pureDag_isBvHom (hctx : PureDagEvalCtx d tm ev holds) (w : Nat) 
   · dsimp only; rw [(hctx.litEq i hi nr limbs hr har hl).2.2.2 w hop hs, castDynVal?_self]; rfl
   · exact pureDag_in1_val hctx hi hr har hop rfl (.bv w) (.bv w) 0#w 0#w (- ·)
       (fun pref hc0 hty => by
-        unfold checkOpTypingB at hty
+        dsimp only [checkOpTypingB] at hty
         simp only [List.map_cons, List.map_nil, hc0, ↓reduceDIte] at hty
         cases hs0P : pref[nr.a0.toNat].sort <;> rw [hs0P, hs] at hty <;>
           first | cases hty | (simp only [beq_iff_eq] at hty; exact hty.symm)) fun _ => rfl
   · exact pureDag_in2_val hctx hi hr har hop (by decide) rfl (.bv w) 0#w (· - ·)
       (fun pref hc0 hc1 hty => by
-        unfold checkOpTypingB at hty
+        dsimp only [checkOpTypingB] at hty
         simp only [List.map_cons, List.map_nil, hc0, hc1, ↓reduceDIte] at hty
         cases hs0P : pref[nr.a0.toNat].sort with
         | bv w0 =>
@@ -1899,7 +1944,8 @@ private theorem pureDag_isBvHom (hctx : PureDagEvalCtx d tm ev holds) (w : Nat) 
             exact ⟨congrArg SmtSort.bv hty.2.symm,
               congrArg SmtSort.bv (hty.1.symm.trans hty.2.symm)⟩
           | _ => simp [hs0P, hs1P] at hty
-        | _ => simp [hs0P] at hty) fun _ _ => by simp [evalTheoryOp?, castDynVal?_self]; rfl
+        | _ => simp [hs0P] at hty)
+      fun _ _ => by dsimp only [evalTheoryOp?, Bind.bind, Option.bind]; rw [castDynVal?_self]; rfl
 public theorem subBinChildren?_inv (hctx : PureDagEvalCtx d tm ev holds) {i : Nat}
     (hi : i < d.nNodes) {op : NodeOp} {c0 c1 : UInt32} (hnotT : op ≠ .dtTester)
     (hnotU : op ≠ .dtUpdater) (hnb : isBinderNodeOp op = false)
@@ -1959,20 +2005,22 @@ private theorem pureDag_isAcBinHom (hctx : PureDagEvalCtx d tm ev holds) :
       ⟨nr, pref, hr, har, hopS, ha0, ha1, hc0, hc1, _, hprefS, hty⟩
     have hc0P : c0.toNat < pref.size := by omega
     have hc1P : c1.toNat < pref.size := by omega
-    unfold checkOpTypingB at hty
-    simp only [List.map_cons, List.map_nil, hc0P, hc1P, ↓reduceDIte] at hty
     have hiffI := hctx.holdsEq i hi; dsimp only [bval]
     rcases hdom with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> {
-      simp only [Bool.and_eq_true, allEqSort, beq_iff_eq] at hty
+      dsimp only [checkOpTypingB] at hty
+      simp only [List.map_cons, List.map_nil, hc0P, hc1P, ↓reduceDIte,
+        Bool.and_eq_true, allEqSort, beq_iff_eq] at hty
       have hs0 : d.nodeSortExt c0.toNat = .bool := (hprefS _ hc0P).symm.trans hty.1.2.1
       have hs1 : d.nodeSortExt c1.toNat = .bool := (hprefS _ hc1P).symm.trans hty.1.2.2.1
       have hev := hctx.in2Eq i hi nr _ _ hr har hopS hnT rfl (ha0 ▸ hc0) (ha1 ▸ hc1) (by
         rw [ha0, ha1, pureDag_ev_bool hctx (Nat.lt_trans hc0 hi) hs0,
             pureDag_ev_bool hctx (Nat.lt_trans hc1 hi) hs1]
-        simp only [evalTheoryOp?, castDynList?_two, foldLeft1_two, Bind.bind, Option.bind]; rfl)
-      rw [hev] at hiffI; rw [propext hiffI]
-      by_cases hp : holds c0.toNat <;> by_cases hq : holds c1.toNat <;>
-        simp [dynHolds, Ops.Core.smtAnd, Ops.Core.smtOr, Ops.Core.smtXor, hp, hq] }
+        dsimp only [evalTheoryOp?, Bind.bind, Option.bind]
+        rw [castDynList?_two])
+      rw [hev, foldLeft1_two] at hiffI
+      dsimp only [dynHolds, Ops.Core.smtAnd, Ops.Core.smtOr, Ops.Core.smtXor] at hiffI
+      rw [propext hiffI]
+      by_cases hp : holds c0.toNat <;> by_cases hq : holds c1.toNat <;> simp [hp, hq] }
   have mkArith {α : Type} {op : NodeOp} {f : α → α → α} {v : Nat → α}
       (hnT : op ≠ .dtTester) (hnU : op ≠ .dtUpdater) (hnb : isBinderNodeOp op = false)
       (hfn : ∀ i < d.nNodes, ∀ nr, d.nodeRec? i = some nr → nr.ar = .inline2 →
@@ -2012,7 +2060,8 @@ private theorem pureDag_orHasDisjunct (hctx : PureDagEvalCtx d tm ev holds) {P :
     rcases pureDag_in2_spec hctx hLt hRec hAr hopS (by decide) with ⟨hc0, hc1, pref, _, hprefS, hty⟩
     have hc0P : nr.a0.toNat < pref.size := by omega
     have hc1P : nr.a1.toNat < pref.size := by omega
-    simp only [checkOpTypingB, List.map_cons, List.map_nil, hc0P, hc1P, ↓reduceDIte,
+    dsimp only [checkOpTypingB] at hty
+    simp only [List.map_cons, List.map_nil, hc0P, hc1P, ↓reduceDIte,
       allEqSort, Bool.and_eq_true, beq_iff_eq] at hty
     have hs0 : d.nodeSortExt nr.a0.toNat = .bool := (hprefS _ hc0P).symm.trans hty.1.2.1
     have hs1 : d.nodeSortExt nr.a1.toNat = .bool := (hprefS _ hc1P).symm.trans hty.1.2.2.1
@@ -2020,7 +2069,8 @@ private theorem pureDag_orHasDisjunct (hctx : PureDagEvalCtx d tm ev holds) {P :
       hRec hAr hopS (by decide) rfl hc0 hc1
       (by rw [pureDag_ev_bool hctx (Nat.lt_trans hc0 hLt) hs0,
               pureDag_ev_bool hctx (Nat.lt_trans hc1 hLt) hs1]
-          simp [evalTheoryOp?, castDynList?_two, foldLeft1_two]; rfl)
+          dsimp only [evalTheoryOp?, Bind.bind, Option.bind]
+          rw [castDynList?_two]; dsimp only; rw [foldLeft1_two]; rfl)
     exact ⟨hs0, hs1, fun h => (hctx.holdsEq t hLt).mpr (by rw [hevI]; exact h)⟩
   induction hOr with
   | @here tid hLt hP => exact ⟨tid, hLt, hP, id, id⟩
@@ -2128,10 +2178,8 @@ public theorem pureDagEvalCtx_qfBasic (hdag : DagTablesWf p c allSorts allSyms a
     simp only [hr, hop, har, hc0, hc1, ↓reduceDIte, bind, Option.bind]
     rw [(evalDagPureOp?_of_not_indexed d M hni _ _ _).trans (hnsEq i ▸ hev)]; rfl
   · rw [d.evalDagNode_eq M i env]; unfold evalDagStep evalDagStep?; dsimp only [d]
-    have hnotFa : (op == .forallOp) = false := by
-      cases op with | forallOp | existsOp | lambdaOp => cases hnb | _ => decide
-    have hnotEx : (op == .existsOp) = false := by
-      cases op with | forallOp | existsOp | lambdaOp => cases hnb | _ => decide
+    have hnotFa : (op == .forallOp) = false := beq_false_of_ne fun h => by subst h; cases hnb
+    have hnotEx : (op == .existsOp) = false := beq_false_of_ne fun h => by subst h; cases hnb
     simp only [hr, hop, har, hbcs, hnotFa, hnotEx, Bool.false_eq_true, ↓reduceIte,
       bind, Option.bind]
     rw [(evalDagPureOp?_of_not_indexed d M hni _ _ _).trans (hnsEq i ▸ hev)]; rfl
@@ -2230,37 +2278,53 @@ public theorem pureDagEvalCtx_fullDtQuant
     rcases allNodes_full_local_spec hvt (Nat.lt_trans (hpsz ▸ hc0) hi) with
       ⟨_, _, _, _, _, _, _, hgetC, hsC, _, _, _, _, _, _⟩
     rw [Option.some.inj ((hppfx.2 c0 hc0).symm.trans hgetC), hsC]
-  · have hstep := (stepOf i hi).symm; unfold evalDagStepExt? at hstep
-    simp only [hr, har, hl, Bind.bind, Option.bind] at hstep
+  · have hstep := (stepOf i hi).symm
+    unfold evalDagStepExt? at hstep; rw [hr] at hstep; dsimp only [Bind.bind, Option.bind] at hstep
     exact ⟨fun hop => by
-        simp only [hop, NodeOp.ofUInt16?_toUInt16, Option.some.injEq] at hstep; exact hstep.symm,
+        rw [hop, NodeOp.ofUInt16?_toUInt16, har] at hstep
+        dsimp only [Bind.bind, Option.bind] at hstep
+        rw [hl] at hstep; exact (Option.some.inj hstep).symm,
       fun hop => by
-        simp only [hop, NodeOp.ofUInt16?_toUInt16, Option.some.injEq] at hstep; exact hstep.symm,
+        rw [hop, NodeOp.ofUInt16?_toUInt16, har] at hstep
+        dsimp only [Bind.bind, Option.bind] at hstep
+        rw [hl] at hstep; exact (Option.some.inj hstep).symm,
       fun _ hop hq => by
-        simp only [hop, NodeOp.ofUInt16?_toUInt16, hq, Option.some.injEq] at hstep
-        exact hstep.symm,
+        rw [hop, NodeOp.ofUInt16?_toUInt16, har] at hstep
+        dsimp only [Bind.bind, Option.bind] at hstep
+        rw [hl] at hstep; dsimp only [Bind.bind, Option.bind] at hstep
+        rw [hq] at hstep; exact (Option.some.inj hstep).symm,
       fun _ hop hbw => by
-        simp only [hop, NodeOp.ofUInt16?_toUInt16, hbw, Option.some.injEq] at hstep
-        exact hstep.symm⟩
-  · have hstep := stepOf i hi; unfold evalDagStepExt? at hstep
-    simp only [hr, hop, har, hc0, ↓reduceDIte,
-      hevSome nr.a0.toNat (Nat.lt_trans hc0 hi), bind, Bind.bind, Option.bind] at hstep
+        rw [hop, NodeOp.ofUInt16?_toUInt16, har] at hstep
+        dsimp only [Bind.bind, Option.bind] at hstep
+        rw [hl] at hstep; dsimp only [Bind.bind, Option.bind] at hstep
+        simp only [hbw, Option.some.injEq] at hstep; exact hstep.symm⟩
+  · have hstep := stepOf i hi
+    unfold evalDagStepExt? at hstep; rw [hr] at hstep; dsimp only [Bind.bind, Option.bind] at hstep
+    rw [hop, har] at hstep; dsimp only [Bind.bind, Option.bind] at hstep
+    simp only [hc0, ↓reduceDIte, hevSome nr.a0.toNat (Nat.lt_trans hc0 hi)] at hstep
     exact fin hni hstep hev
-  · have hstep := stepOf i hi; unfold evalDagStepExt? at hstep
-    have hnoTB : (op == .dtTester) = false := by cases op <;> first | exact absurd rfl hnoT | rfl
-    simp only [hr, hop, har, hnoTB, Bool.false_eq_true, ↓reduceIte, hc0, hc1, ↓reduceDIte,
-      hevSome nr.a0.toNat (Nat.lt_trans hc0 hi), hevSome nr.a1.toNat (Nat.lt_trans hc1 hi),
-      bind, Bind.bind, Option.bind] at hstep
+  · have hstep := stepOf i hi
+    unfold evalDagStepExt? at hstep; rw [hr] at hstep; dsimp only [Bind.bind, Option.bind] at hstep
+    rw [hop, har] at hstep; dsimp only [Bind.bind, Option.bind] at hstep
+    have hnoTB : (op == .dtTester) = false := beq_false_of_ne hnoT
+    simp only [hnoTB, Bool.false_eq_true, ↓reduceIte, hc0, hc1, ↓reduceDIte,
+      hevSome nr.a0.toNat (Nat.lt_trans hc0 hi),
+      hevSome nr.a1.toNat (Nat.lt_trans hc1 hi)] at hstep
     exact fin hni hstep hev
-  · have hstep := stepOf i hi; unfold evalDagStepExt? at hstep
-    have hnoUB : (op == .dtUpdater) = false := by cases op <;> first | exact absurd rfl hnoU | rfl
-    have hnotQ : (op == .forallOp || op == .existsOp) = false := by
-      cases op with | forallOp | existsOp | lambdaOp => cases hnb | _ => decide
+  · have hstep := stepOf i hi
+    unfold evalDagStepExt? at hstep; rw [hr] at hstep; dsimp only [Bind.bind, Option.bind] at hstep
+    rw [hop, har] at hstep; dsimp only [Bind.bind, Option.bind] at hstep
+    have hnoUB : (op == .dtUpdater) = false := beq_false_of_ne hnoU
+    have hnotFa : (op == .forallOp) = false := beq_false_of_ne fun h => by subst h; cases hnb
+    have hnotEx : (op == .existsOp) = false := beq_false_of_ne fun h => by subst h; cases hnb
+    have hnotQ : (op == .forallOp || op == .existsOp) = false := by rw [hnotFa, hnotEx]; rfl
     have hel := evalBoundedList?_of_some (f := fun y _ => d.evalNodeExt? M y env)
       (g := fun y _ => ⟨d.nodeSortExt y, d.evalValExt M y env⟩)
       bcs fun x _ => hevSome x.1 (Nat.lt_trans x.2 hi)
-    simp only [hr, hop, har, hnoUB, hnotQ, Bool.false_eq_true, ↓reduceIte, hbcs, hel,
-      bind, Bind.bind, Option.bind] at hstep
+    rw [ite_eq_right (by rw [hnoUB]; decide), hbcs] at hstep
+    dsimp only [Bind.bind, Option.bind] at hstep
+    rw [ite_eq_right (by rw [hnotQ]; decide), hel] at hstep
+    dsimp only [Bind.bind, Option.bind] at hstep
     exact fin hni hstep hev
 public theorem isIntHom_evalValExt
     (hvt : validateDagTablesMode? .fullDtQuant d = some (allSorts, allSyms, allNodes))
@@ -2346,7 +2410,8 @@ public theorem holdsTermExt_implies_of
   have hopS : NodeOp.ofUInt16? r.op = some .implies := by rw [hop]; rfl
   rcases pureDag_in2_spec hctx hConcl hr har hopS (by decide) with ⟨hc0, hc1, pref, _, hprefS, hty⟩
   have hc0P : r.a0.toNat < pref.size := (by omega); have hc1P : r.a1.toNat < pref.size := by omega
-  simp only [checkOpTypingB, List.map_cons, List.map_nil, hc0P, hc1P, ↓reduceDIte,
+  dsimp only [checkOpTypingB] at hty
+  simp only [List.map_cons, List.map_nil, hc0P, hc1P, ↓reduceDIte,
     Bool.and_eq_true, beq_iff_eq, List.cons.injEq, and_true] at hty
   have hs0 : d.nodeSortExt lhs.toNat = .bool := by rw [← ha0, ← hprefS _ hc0P]; exact hty.1.1
   have hs1 : d.nodeSortExt rhs.toNat = .bool := by rw [← ha1, ← hprefS _ hc1P]; exact hty.1.2
@@ -2354,7 +2419,7 @@ public theorem holdsTermExt_implies_of
     ⟨.bool, d.holdsTermExt M lhs → d.holdsTermExt M rhs⟩ hr har hopS (by decide) rfl hc0 hc1
     (by rw [ha0, ha1, pureDag_ev_bool hctx (by rw [← ha0]; omega) hs0,
             pureDag_ev_bool hctx (by rw [← ha1]; omega) hs1]
-        simp [evalTheoryOp?, castDynList?_two]; rfl)
+        dsimp only [evalTheoryOp?, Bind.bind, Option.bind]; rw [castDynList?_two]; rfl)
   exact (holdsNodeExt_iff_dynHolds hvt hsb M hConcl VarEnv.empty).mpr
     ((congrArg dynHolds hevC).symm ▸ hFn)
 public theorem holdsTermExt_false_elim {M : Model d.sigExt} {tid : TermId}
@@ -2366,7 +2431,8 @@ public theorem holdsTermExt_false_elim {M : Model d.sigExt} {tid : TermId}
     rw [hr] at hf; simp only [Bool.and_eq_true, beq_iff_eq, arityCode_beq_iff] at hf
     unfold DagView.holdsTermExt DagView.holdsNodeExt
     rw [evalNodeExt?_eq d M tid.toNat VarEnv.empty]; unfold evalDagStepExt?
-    simp only [hr, hf.1.1.1, NodeOp.ofUInt16?_toUInt16, hf.1.1.2, Bind.bind, Option.bind]
+    rw [hr]; dsimp only [Bind.bind, Option.bind]
+    rw [hf.1.1.1, NodeOp.ofUInt16?_toUInt16, hf.1.1.2]; dsimp only [Bind.bind, Option.bind]
     exact False.elim
 end FullHoms
 /-! ## 4. Compile-Time `#assert_std3` Kernel Axiom Audits -/

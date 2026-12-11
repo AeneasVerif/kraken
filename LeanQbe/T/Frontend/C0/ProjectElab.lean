@@ -185,6 +185,11 @@ private theorem denote_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Typ
     · exact .hlt
     · exact .let_ (.mk op.code hr) fun xs₁ xs₂ =>
         denote_wf k (ctxRel_pushTup xs₁ xs₂ hvs) hls
+  | .roAddr sym k, _, _, vs₁, vs₂, ls₁, ls₂, hvs, hls => by
+    dsimp only [denote]
+    exact .roAddr sym fun v₁ v₂ =>
+      denote_wf k
+        (.cons List.mem_cons_self (hvs.mono fun _ hp => List.mem_cons_of_mem _ hp)) hls
   | .load t a k, _, _, vs₁, vs₂, ls₁, ls₂, hvs, hls => by
     have hr := denoteArg_rel hvs a
     dsimp only [denote]
@@ -203,7 +208,7 @@ private theorem denote_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Typ
       cases f₁ : denoteArg vs₁ a <;> cases f₂ : denoteArg vs₂ a <;> rw [f₁, f₂] at ha <;>
       dsimp only [ORel] at ha ⊢ <;>
       first | exact .hlt | exact .store hv ha (denote_wf k hvs hls)
-  | .call f _ args k, _, _, vs₁, vs₂, ls₁, ls₂, hvs, hls => by
+  | .call f _ args k _, _, _, vs₁, vs₂, ls₁, ls₂, hvs, hls => by
     have hr := denoteArgs_rel hvs args
     dsimp only [denote]
     cases e₁ : denoteArgs vs₁ args <;> cases e₂ : denoteArgs vs₂ args <;>
@@ -223,6 +228,13 @@ private theorem denote_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Typ
       · exact .hlt
       · exact .callTable tbl hidx hr fun xs₁ xs₂ =>
           denote_wf k (ctxRel_pushTup xs₁ xs₂ hvs) hls
+  | .stackalloc size align _ body k, _, _, vs₁, vs₂, ls₁, ls₂, hvs, hls => by
+    dsimp only [denote]
+    exact .stackalloc size align
+      (fun _ _ _ _ => denote_wf body
+        (.cons List.mem_cons_self (hvs.mono fun _ hp => List.mem_cons_of_mem _ hp))
+        (.cons List.mem_cons_self .nil))
+      (fun xs₁ xs₂ => denote_wf k (ctxRel_pushTup xs₁ xs₂ hvs) hls)
   | .jnz c t e, _, _, vs₁, vs₂, ls₁, ls₂, hvs, hls => by
     have hr := denoteArg_rel hvs c
     dsimp only [denote]
@@ -744,6 +756,10 @@ private partial def lExprToTFlatExpr (c : FastTFlatCtx) (rs : List Ty) (rsE : Le
       #[Lean.mkConst ``LeanQbe.T.K, tsE, sigE, codeE, argsE]
     let kE ← lExprToTFlatExpr (c.pushVars binders) rs rsE k
     pure <| mkApp4 (Lean.mkConst ``LeanQbe.T.TFlat.let_) rsE tsE opE kE
+  | .roAddr sym binder k => do
+    if binder.ty != i64 then throw s!"lFnToTFlatExpr: roAddr binder {binder.id} must have type i64"
+    let kE ← lExprToTFlatExpr (c.pushVar binder) rs rsE k
+    pure <| mkApp3 (Lean.mkConst ``LeanQbe.T.TFlat.roAddr) rsE (mkStrLit sym) kE
   | .load t addr binder k => do
     let tE := tyToExpr t
     let addrE ← flatArgToExpr c i64 addr
@@ -758,10 +774,11 @@ private partial def lExprToTFlatExpr (c : FastTFlatCtx) (rs : List Ty) (rsE : Le
   | .call f as bs args binders k => do
     let asE := listLit tyConst (as.map tyToExpr)
     let bsE := listLit tyConst (bs.map tyToExpr)
+    let hintE := Lean.mkConst ``LeanQbe.T.InlineHint.auto
     let argsE ← flatArgsToTupExpr c as args
     let kE ← lExprToTFlatExpr (c.pushVars binders) rs rsE k
     pure <| mkAppN (Lean.mkConst ``LeanQbe.T.TFlat.call)
-      #[rsE, mkStrLit f, asE, bsE, argsE, kE]
+      #[rsE, mkStrLit f, asE, bsE, argsE, kE, hintE]
   | .callTable tbl as bs idx args binders k => do
     let tblE := mkApp2 (Lean.mkConst ``LeanQbe.T.CallTable.mk)
       (mkStrLit tbl.name)
@@ -773,6 +790,16 @@ private partial def lExprToTFlatExpr (c : FastTFlatCtx) (rs : List Ty) (rsE : Le
     let kE ← lExprToTFlatExpr (c.pushVars binders) rs rsE k
     pure <| mkAppN (Lean.mkConst ``LeanQbe.T.TFlat.callTable)
       #[rsE, tblE, asE, bsE, idxE, argsE, kE]
+  | .stackalloc size align ptr doneLbl outs body k => do
+    if ptr.ty != i64 then
+      throw s!"lFnToTFlatExpr: stackalloc ptr {ptr.id} must be i64"
+    let ts := outs.map (·.ty)
+    let tsE := listLit tyConst (ts.map tyToExpr)
+    let cBody := ({ (c.pushVar ptr) with ldepth := 0, lbls := {} }).pushLbl doneLbl ts
+    let bodyE ← lExprToTFlatExpr cBody rs rsE body
+    let kE ← lExprToTFlatExpr (c.pushVars outs) rs rsE k
+    pure <| mkAppN (Lean.mkConst ``LeanQbe.T.TFlat.stackalloc)
+      #[rsE, mkNatLit size, mkNatLit align, tsE, bodyE, kE]
   | .jnz cond t e => do
     let condE ← flatArgToExpr c .bool cond
     let tE ← lExprToTFlatExpr c rs rsE t
@@ -1117,10 +1144,12 @@ def elabProjectC0 (pfx : Name) (src : String) (postlude : Bool := false)
     (pruneInline : Bool := false)
     (flattenElseIf : Bool := false)
     (balancedSwitch : Bool := true)
-    (cyclic : Bool := false) : CommandElabM Unit := do
+    (cyclic : Bool := false)
+    (rodataTables : Bool := false) : CommandElabM Unit := do
   elabC0Module (some pfx) src (forceExpose := true) (emitModule := false)
     (pruneInline := pruneInline) (flattenElseIf := flattenElseIf)
     (balancedSwitch := balancedSwitch) (cyclic := cyclic)
+    (rodataTables := rodataTables)
   if postlude then
     elabProjectSrcPostlude pfx tag wfOfReifyName
 

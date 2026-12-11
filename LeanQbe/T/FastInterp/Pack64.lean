@@ -59,12 +59,15 @@ public abbrev ld1dOpcode : UInt8 := 141
 /-- Packed opcode for displaced 1-byte store `Instr.st1d v b disp` (`142`). -/
 public abbrev st1dOpcode : UInt8 := 142
 
-/-- Opcode for indirect `callTable` dispatch (`131`, handled in `stepPackSecondary`). -/
+/-- Opcode for indirect `callTable` dispatch (`131`). -/
 public abbrev callTableOpcode : UInt8 := 131
 
+/-- Opcode for guest stack-slab address computation `stackAddr` (`132`). -/
+public abbrev stackAddrOpcode : UInt8 := 132
+
 /-- Packed 8-byte little-endian FastInterp program with deduplicated 64-bit constant pool,
-cold `Instr` fallback table, validated `StdKernelEntry` side-table, and resolved `callTables`
-(`0` proof dependencies, `M1`-clean). -/
+cold `Instr` fallback table, validated `StdKernelEntry` side-table, resolved `callTables`, and
+per-function guest stack-slab metadata (`0` proof dependencies, `M1`-clean). -/
 public structure PackedProg where
   words : ByteArray
   consts : ByteArray
@@ -73,7 +76,13 @@ public structure PackedProg where
   fnNames : Array String
   stdKernels : Array StdKernelEntry := #[]
   callTables : Array (Array UInt32) := #[]
+  fnStackBytes : Array UInt32 := #[]
+  spInit : UInt64 := 0
   deriving Inhabited
+
+/-- Return a copy of `pp` with updated initial guest stack pointer `spInit`. -/
+@[expose, inline] public def PackedProg.withSp (pp : PackedProg) (spInit : UInt64) : PackedProg :=
+  { pp with spInit := spInit }
 
 /-- Zero-cost compatibility accessor for file-disjoint `RB64/**` modules; `PackedProg` no longer
 stores a `dirtyOk` struct field because `checkMeta` enforces `ProgLiveGate` unconditionally. -/
@@ -356,6 +365,7 @@ for branch/jump opcodes, optional `b4`/`b5` for 5-slot/pool ops, `130` = `StdKer
   | 131 =>
     some (.callTable (imm32 &&& 0xffff) s1 s2 s3
       ((imm32 >>> 16) &&& 0xff).toUInt16 (imm32 >>> 24).toUInt16)
+  | 132 => some (.stackAddr s1 imm32)
   | 136 =>
     let s4 := ps4 words off hoff hsz
     some (.select s1 s2 s3 s4)
@@ -394,8 +404,16 @@ private def anyBelow (n : Nat) (p : Nat → Bool) : Bool :=
   | 0 => false
   | k + 1 => anyBelow k p || p k
 
+/-- Stack-slab metadata parity and layout/cover check for `PackedProg` against `Prog`. -/
+public def checkStackMeta (P : Prog) (pp : PackedProg) : Bool :=
+  (pp.fnStackBytes == P.fnStackBytes) &&
+  (pp.spInit == P.spInit) &&
+  (P.fnStackBytes.isEmpty ||
+    (P.wf && progClosed P && P.stackActive && checkFnCover P.fns P.code.size))
+
 /-- Metadata validation for `PackedProg` against `Prog`, including the unconditional uninit-entry
-liveness gate (`P.wf && progClosed P && checkProgLiveEntry P`). -/
+liveness gate (`P.wf && progClosed P && checkProgLiveEntry P`) and stack-slab metadata parity
+(`checkStackMeta`). -/
 public def checkMeta (P : Prog) (pp : PackedProg) : Bool :=
   decide (P.code.size < packCodeLimit) &&
   decide (pp.words.size == P.code.size * 8) &&
@@ -406,7 +424,8 @@ public def checkMeta (P : Prog) (pp : PackedProg) : Bool :=
   (pp.fnNames == P.fnNames) &&
   (P.wf && progClosed P && checkProgLiveEntry P) &&
   decide (pp.stdKernels.size < 65536) &&
-  (pp.callTables == P.callTables)
+  (pp.callTables == P.callTables) &&
+  checkStackMeta P pp
 
 /-- Validate every `stdKernelOpcode` (`130`) word at `pc ∈ [i .. code.size)` in `pp.words`,
 ensuring side-table indices, function ownership, liveness, and kernel invariants all hold. -/
@@ -424,6 +443,8 @@ private def verifyMacroWordsLoop (P : Prog) (pp : PackedProg)
         match pp.stdKernels[kIdx]? with
         | some ent =>
           (subop == ent.desc.subop) &&
+          ((P.fnStackBytes.getD ent.fnIdx.toNat 0) == 0) &&
+          (match ent.desc with | .float64 _ => P.fnStackBytes.isEmpty | _ => true) &&
           match P.fns[ent.fnIdx.toNat]? with
           | some fn => checkStdKernelWord P ent.fnIdx.toNat fn i ent.desc
           | none => false
@@ -604,13 +625,13 @@ public theorem checkMeta_code_lt {P : Prog} {pp : PackedProg} (h : checkMeta P p
     P.code.size < packCodeLimit := by
   unfold checkMeta at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  exact h.1.1.1.1.1.1.1.1.1
+  exact h.1.1.1.1.1.1.1.1.1.1
 
 public theorem checkMeta_words_size {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
     pp.words.size = P.code.size * 8 := by
   unfold checkMeta at h
   simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
-  exact h.1.1.1.1.1.1.1.1.2
+  exact h.1.1.1.1.1.1.1.1.1.2
 
 public theorem checkMeta_words_lt {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
     pp.words.size < packWordsLimit := by
@@ -624,49 +645,74 @@ public theorem checkMeta_consts_mod {P : Prog} {pp : PackedProg} (h : checkMeta 
     pp.consts.size % 8 = 0 := by
   unfold checkMeta at h
   simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
-  exact h.1.1.1.1.1.1.1.2
+  exact h.1.1.1.1.1.1.1.1.2
 
 public theorem checkMeta_consts_lt {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
     pp.consts.size < packWordsLimit := by
   unfold checkMeta at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  exact h.1.1.1.1.1.1.2
+  exact h.1.1.1.1.1.1.1.2
 
 public theorem checkMeta_cold_lt {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
     pp.cold.size < packWordsLimit := by
   unfold checkMeta at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  exact h.1.1.1.1.1.2
+  exact h.1.1.1.1.1.1.2
 
 public theorem checkMeta_fns_eq {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
     pp.fns = P.fns := by
   unfold checkMeta at h
   simp only [Bool.and_eq_true, beq_iff_eq] at h
-  exact h.1.1.1.1.2
+  exact h.1.1.1.1.1.2
 
 public theorem checkMeta_fnNames_eq {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
     pp.fnNames = P.fnNames := by
   unfold checkMeta at h
   simp only [Bool.and_eq_true, beq_iff_eq] at h
-  exact h.1.1.1.2
+  exact h.1.1.1.1.2
 
 public theorem checkMeta_progLiveGate {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
     P.wf = true ∧ progClosed P = true ∧ checkProgLiveEntry P = true := by
   unfold checkMeta at h
   simp only [Bool.and_eq_true] at h
-  exact ⟨h.1.1.2.1.1, h.1.1.2.1.2, h.1.1.2.2⟩
+  exact ⟨h.1.1.1.2.1.1, h.1.1.1.2.1.2, h.1.1.1.2.2⟩
 
 public theorem checkMeta_stdKernels_lt {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
     pp.stdKernels.size < 65536 := by
   unfold checkMeta at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  exact h.1.2
+  exact h.1.1.2
 
 public theorem checkMeta_callTables_eq {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
     pp.callTables = P.callTables := by
   unfold checkMeta at h
   simp only [Bool.and_eq_true, beq_iff_eq] at h
-  exact h.2
+  exact h.1.2
+
+public theorem checkMeta_fnStackBytes_eq {P : Prog} {pp : PackedProg}
+    (h : checkMeta P pp = true) :
+    pp.fnStackBytes = P.fnStackBytes := by
+  unfold checkMeta checkStackMeta at h
+  simp only [Bool.and_eq_true, beq_iff_eq] at h
+  exact h.2.1.1
+
+public theorem checkMeta_spInit_eq {P : Prog} {pp : PackedProg}
+    (h : checkMeta P pp = true) :
+    pp.spInit = P.spInit := by
+  unfold checkMeta checkStackMeta at h
+  simp only [Bool.and_eq_true, beq_iff_eq] at h
+  exact h.2.1.2
+
+public theorem checkMeta_stackMeta_sound {P : Prog} {pp : PackedProg}
+    (h : checkMeta P pp = true) :
+    P.fnStackBytes = #[] ∨
+    (P.wf = true ∧ progClosed P = true ∧ P.stackActive = true ∧
+      checkFnCover P.fns P.code.size = true) := by
+  unfold checkMeta checkStackMeta at h
+  simp only [Bool.and_eq_true, Bool.or_eq_true] at h
+  rcases h.2.2 with hemp | hok
+  · exact Or.inl (Array.isEmpty_iff.mp hemp)
+  · exact Or.inr ⟨hok.1.1.1, hok.1.1.2, hok.1.2, hok.2⟩
 
 private theorem checkLoop_sound (P : Prog) (pp : PackedProg) (hm : checkMeta P pp = true) :
     ∀ i : Nat, checkLoop P pp hm i = true →
@@ -997,13 +1043,13 @@ private theorem pack_forall_u8 {P : UInt8 → Prop}
   exact h op.toNat (Nat.zero_le _) op.toFin.isLt
 
 /-- Every valid `decodeWord` opcode is `< 127` (not a superop or retired op), `130`, `131`,
-`136..142`, or `255`. -/
+`132`, `136..142`, or `255`. -/
 public theorem decodeWord_op_valid {words consts : ByteArray} {cold : Array Instr}
     {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
     {ins : Instr} (hdec : decodeWord words consts cold off hoff hsz = some ins) :
     ((pb0 words hoff).toNat < 127 ∧ superDescOfOp? (pb0 words hoff) = none ∧
       pb0 words hoff ∉ ([49, 101, 108, 109, 122, 124, 125] : List UInt8)) ∨
-    pb0 words hoff = 130 ∨ pb0 words hoff = 131 ∨
+    pb0 words hoff = 130 ∨ pb0 words hoff = 131 ∨ pb0 words hoff = 132 ∨
     (136 ≤ (pb0 words hoff).toNat ∧ (pb0 words hoff).toNat ≤ 142) ∨ pb0 words hoff = 255 := by
   unfold decodeWord at hdec
   dsimp only at hdec
@@ -1160,7 +1206,9 @@ private theorem verifyMacroWordsLoop_spec (P : Prog) (pp : PackedProg)
             subop = ent.desc.subop ∧
             ∃ (hfn : ent.fnIdx.toNat < P.fns.size),
               checkStdKernelWord P ent.fnIdx.toNat (P.fns[ent.fnIdx.toNat]'hfn) pc
-                ent.desc = true)
+                ent.desc = true ∧
+              (P.fnStackBytes.getD ent.fnIdx.toNat 0 = 0 ∧
+                ∀ op, ent.desc = .float64 op → P.fnStackBytes = #[]))
   | i, hloop, pc, hipc, hpc => by
     unfold verifyMacroWordsLoop at hloop
     have hi : i < P.code.size := Nat.lt_of_le_of_lt hipc hpc
@@ -1176,7 +1224,11 @@ private theorem verifyMacroWordsLoop_spec (P : Prog) (pp : PackedProg)
       | some ent =>
         rw [hk] at hok
         simp only [Bool.and_eq_true, beq_iff_eq] at hok
-        obtain ⟨hsub, hfnM⟩ := hok
+        obtain ⟨⟨⟨hsub, hnoSp⟩, hflSp⟩, hfnM⟩ := hok
+        have hflEq : ∀ op, ent.desc = .float64 op → P.fnStackBytes = #[] := by
+          intro op hdesc
+          rw [hdesc] at hflSp
+          exact Array.isEmpty_iff.mp hflSp
         cases hfn : P.fns[ent.fnIdx.toNat]? with
         | none => rw [hfn] at hfnM; cases hfnM
         | some fn =>
@@ -1187,7 +1239,7 @@ private theorem verifyMacroWordsLoop_spec (P : Prog) (pp : PackedProg)
           have hfEq := (Array.getElem?_eq_some_iff.mp hfn).2
           refine ⟨hkLt, ?_⟩
           rw [hkEq]
-          exact ⟨hsub, hfLt, hfEq.symm ▸ hfnM⟩
+          exact ⟨hsub, hfLt, hfEq.symm ▸ hfnM, hnoSp, hflEq⟩
     · exact verifyMacroWordsLoop_spec P pp hw hlt (i + 1) hloop.2 pc (by omega) hpc
 termination_by i => P.code.size - i
 
@@ -1228,7 +1280,9 @@ public theorem checkPacked_stdKernel_sound {P : Prog} {pp : PackedProg}
       subop = ent.desc.subop ∧
       ∃ (hfn : ent.fnIdx.toNat < P.fns.size),
         checkStdKernelWord P ent.fnIdx.toNat (P.fns[ent.fnIdx.toNat]'hfn) pc.toNat
-          ent.desc = true := by
+          ent.desc = true ∧
+        (P.fnStackBytes.getD ent.fnIdx.toNat 0 = 0 ∧
+          ∀ op, ent.desc = .float64 op → P.fnStackBytes = #[]) := by
   have hm := (checkPacked_sound hchk).1
   have hw := checkMeta_words_size hm
   have hlt := checkMeta_words_lt hm
@@ -1622,6 +1676,8 @@ private def encodeOne (st : PackSt) (ins : Instr) : PackSt :=
     if sOk v && sOk b && disp ≤ 0xffffffff then
       pushWord st 142 v.toUInt8 b.toUInt8 0 disp.toUInt32
     else pushCold st ins
+  | .stackAddr d off =>
+    if sOk d then pushWord st stackAddrOpcode d.toUInt8 0 0 off else pushCold st ins
   | _ => pushCold st ins
 
 @[inline] private def writeWordAt (w : ByteArray) (pc : Nat)
@@ -1659,7 +1715,11 @@ public def packProg (P : Prog) : PackedProg := Id.run do
   let mut cold := st.cold
   let skipPcs := Array.replicate P.code.size false
   let stdPairs :=
-    if wfClosed && w.size == P.code.size * 8 then recognizeProgStdKernels P skipPcs else #[]
+    if wfClosed && w.size == P.code.size * 8 then
+      (recognizeProgStdKernels P skipPcs).filter fun (_, ent) =>
+        (P.fnStackBytes.getD ent.fnIdx.toNat 0) == 0 &&
+        (match ent.desc with | .float64 _ => P.fnStackBytes.isEmpty | _ => true)
+    else #[]
   for (pc, _) in stdPairs do
     plan := clearPlanAround plan pc
   -- Patch superops (skipping any macro-op PCs, overlaps, or `skipDead` sites failing liveness).
@@ -1743,6 +1803,8 @@ public def packProg (P : Prog) : PackedProg := Id.run do
     fnNames := P.fnNames
     stdKernels := stdKernels
     callTables := P.callTables
+    fnStackBytes := P.fnStackBytes
+    spInit := P.spInit
   }
 
 end LeanQbe.T.FastInterp

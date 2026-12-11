@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.Frontend.C0
 public import LeanQbe.T.Frontend.C0.BlobElab
+public import LeanQbe.T.Frontend.C0.CompileSound
 public import LeanQbe.T.Frontend.C0.ConstTableElab
 public import LeanQbe.T.Frontend.C0.Cpp.BoringContainers
 public import LeanQbe.T.Frontend.C0.Cpp.ClassRaii

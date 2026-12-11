@@ -234,6 +234,6 @@ def fe52CarryFn : Fn := ⟨"fe52_carry", [i64, i64],      [], fe52Carry⟩
 
 /-- Core 5-function Secp256k1 5×52 QBE module. -/
 def fe52Module : Module :=
-  ⟨[fe52MulFn, fe52SqrFn, fe52AddFn, fe52SubFn, fe52CarryFn], [], []⟩
+  ⟨[fe52MulFn, fe52SqrFn, fe52AddFn, fe52SubFn, fe52CarryFn], [], [], []⟩
 
 end LeanQbe.T.Examples.FiatCrypto.Secp256k1

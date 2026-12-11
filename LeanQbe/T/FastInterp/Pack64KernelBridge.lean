@@ -907,7 +907,7 @@ public theorem packStepSpec_of_avm_liveRel {P : Prog} {pp : PackedProg}
   have hpcSame : pc = pcByte >>> 3 := by
     rw [hpcEq, pack_pcByte_shr3 hm (packHaltsAt_bankHalts ⟨s, hn, hsr⟩).bankSafe.hpc]
   subst hpcSame
-  obtain ⟨hg, hlive⟩ := hsr
+  obtain ⟨hspRel, hg, hlive⟩ := hsr
   rcases hlive with ⟨hpcS, hmemS, hrcS, hbankOk, hstkLive, idx, hidx, hgeI, hltI, hfnRc, hag⟩
   dsimp only at hpcS hmemS hrcS hbankOk hstkLive hag
   have hidxEq : idx = fnIdx :=
@@ -987,7 +987,10 @@ public theorem packStepSpec_of_avm_liveRel {P : Prog} {pp : PackedProg}
         have hoffEx : pcExit.toNat - P.fns[fnIdx].entry.toNat = exitOff := by omega
         rw [hoffEx]
         exact frameLiveAgree_of_frameRel_liveRel hfrS' hflrA'⟩
-  have hpackS' : PackStateRel P s' ⟨pcExit, hi', mem', bank⟩ := ⟨hg, hliveS'⟩
+  have hspS' : BankSpRel P ⟨pcExit, hi', mem', bank⟩ :=
+    hspRel.of_same_fn hfn (by rw [hpcS]; exact hgeI) (by rw [hpcS]; exact hltI)
+      (by omega) (by rw [hpcExitToNat]; exact Nat.add_lt_add_left hexitLtFn _)
+  have hpackS' : PackStateRel P s' ⟨pcExit, hi', mem', bank⟩ := ⟨hspS', hg, hliveS'⟩
   exact ⟨pcExit, m, s', hm', pack_pc_shl3_u pcExit, by omega, hpackS', hmemSz', hslowEq⟩
 
 end LeanQbe.T.FastInterp

@@ -470,7 +470,7 @@ def interp (tbl : List TFlatFn) (fuel : Nat) {rs : List Ty}
         | some s' => interp tbl fuel ls vs k s'
         | none => none
       | _, _ => none
-    | .call f (as := as) bs args k =>
+    | .call f (as := as) bs args k _ =>
       match slabEvalArgs vs args with
       | some vargs =>
         match lookupFlat tbl f as bs with
@@ -493,6 +493,7 @@ def interp (tbl : List TFlatFn) (fuel : Nat) {rs : List Ty}
           | none => none
         | none => none
       | _, _ => none
+    | .stackalloc _ _ _ _ _ => none
     | .jnz c t e =>
       match slabEvalArg vs c with
       | some true => interp tbl fuel ls vs t s
@@ -514,6 +515,7 @@ def interp (tbl : List TFlatFn) (fuel : Nat) {rs : List Ty}
       | some rets => some (rets, s)
       | none => none
     | .exit _ _ => none
+    | .roAddr _ _ => none
     | .hlt => none
     | .group bodies k =>
       interp tbl fuel (SlabFrame.ofTBlocks bodies vs :: ls) vs k s
@@ -773,6 +775,7 @@ theorem interp_wp_sound {Γ : Env} {tbl : List TFlatFn}
               · cases hop
             subst hr
             exact ih fuel hlt Q X ls_i ls_d (pushTup r' vs) k s s' res m hFrel' hSrel hwp_k hrun
+      | roAddr _ _ => cases hrun
       | load t a k =>
         dsimp only [denote] at hwp
         cases ha : denoteArg vs a with
@@ -870,6 +873,7 @@ theorem interp_wp_sound {Γ : Env} {tbl : List TFlatFn}
                   calleeTf s s1 rets m .nil hSrel hwp_c hc
                 exact ih fuel hlt Q X ls_i ls_d (pushTup rets vs) k s1 s' res m1 hFrel' hrel1
                   (hP rets m1 hPrets) hrun
+      | stackalloc _ _ _ _ _ => cases hrun
       | jnz c t e =>
         dsimp only [denote] at hwp
         cases hc : denoteArg vs c with
@@ -1162,6 +1166,7 @@ theorem interp_wp_complete {tbl : List TFlatFn} {Γ : Env}
               dsimp only [denote]; rw [hdargs]; dsimp only [wp, Op.wp]; rw [hvals]
               exact opCode_wp_of_det_eval? op.code vargs _ hdet hop
                 (ih fuel hlt Q X ls_i ls_d (pushTup r vs) k s s' res m hFrel' hSrel hrun hQ)
+      | roAddr _ _ => cases hrun
       | load t a k =>
         dsimp only [interp] at hrun
         cases ha : slabEvalArg vs a with
@@ -1252,6 +1257,7 @@ theorem interp_wp_complete {tbl : List TFlatFn} {Γ : Env}
                     fun _ _ _ _ hX => hX⟩
                   subst hr
                   exact ih fuel hlt Q X ls_i ls_d (pushTup r vs) k s1 s' res m1 hFrel' hm1 hrun hQ
+      | stackalloc _ _ _ _ _ => cases hrun
       | jnz c t e =>
         dsimp only [interp] at hrun
         cases hc : slabEvalArg vs c with

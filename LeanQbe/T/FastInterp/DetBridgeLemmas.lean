@@ -170,6 +170,7 @@ public theorem runFastInterp_eq_detOutcome_of_spec {Γ : Env} {M : Module} {fn :
   have hfit64 : bs1.data.toList.length + bs2.data.toList.length + n < 2 ^ 64 := by omega
   have hwp := hspec.wp bs1.data.toList bs2.data.toList n hPre hfit64
   rw [hl1, hl2] at hwp
+  haveI := compile_noStackAlloc hc
   obtain ⟨fuel, res, m', hrun, _⟩ := interpFn_terminates_of_wp hM hext hfn hwp
   exact runFastInterp_eq_detOutcome (Verified6.ofSpec hM hext hfn hspec hc)
     bs1 bs2 n hPre hFit ⟨fuel, res, m', hrun⟩
@@ -221,6 +222,7 @@ public theorem runFastInterpWith_wp_unique {α : Type} {Γ' : Env} (V : Verified
       MemRefines mem' m' ∧
       (V.hSig.2 ▸ r).1 = rc.toBitVec ∧
       Q r m' := by
+  haveI := V.hComp.noStackAlloc
   obtain ⟨fuel, res, m', hrun, hq⟩ := interpFn_terminates_of_wp hM' hext' V.hfn hwp
   have hdet := detOutcome_eq_of_interpFn hrun
   obtain ⟨mem', heq, hsz, href⟩ :=
@@ -468,6 +470,7 @@ public theorem runFastInterp_eq_interpFlatCallBA_of_func (np : NativeProc) (n : 
   have heqFI : (⟨res.1.toBitVec, #[res.2.data.toList]⟩ : NativeObs) =
       expected bs1.data.toList bs2.data.toList :=
     hFunc #[bs1.data.toList, bs2.data.toList] _ hpostFI rfl
+  haveI := compile_noStackAlloc hc
   obtain ⟨fuel, obs, hcall, hret, hpostBA⟩ :=
     interpFlatCallBA_exists_of_dom (P := np) hext hdom hArenaFit
   have heqBA : obs = expected bs1.data.toList bs2.data.toList :=

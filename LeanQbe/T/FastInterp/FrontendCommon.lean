@@ -87,9 +87,11 @@ mutual
 /-- Supported `TFlat` term predicate against module signature table `sigs`. -/
 def tflatFiSupported (sigs : List SigEntry) {rs : List Ty} : TFlat rs → Bool
   | .let_ op k => opCodeFiSupported op.code && tflatFiSupported sigs k
+  | .roAddr _ _ => false
+  | .stackalloc _ _ _ _ _ => false
   | .load t _ k => tyFiMemSupported t && tflatFiSupported sigs k
   | .store (t := t) _ _ k => tyFiMemSupported t && tflatFiSupported sigs k
-  | .call f (as := as) bs _ k =>
+  | .call f (as := as) bs _ k _ =>
     sigs.any (SigEntry.beq (f, as, bs)) && tflatFiSupported sigs k
   | .callTable tbl (as := as) bs _ _ k =>
     as.length < 65536 && bs.length < 65536 &&
@@ -277,12 +279,14 @@ mutual
 /-- Collect all `(tbl, as, bs)` call-table sites in `tf` (deduplicated, preserving order). -/
 def collectTFlatCallTables {rs : List Ty} (acc : List CallTableKey) :
     TFlat rs → List CallTableKey
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k =>
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ =>
     collectTFlatCallTables acc k
   | .callTable tbl (as := as) bs _ _ k =>
     let key : CallTableKey := (tbl, as, bs)
     let acc' := if acc.any (CallTableKey.beq key) then acc else acc ++ [key]
     collectTFlatCallTables acc' k
+  | .stackalloc _ _ _ body k =>
+    collectTFlatCallTables (collectTFlatCallTables acc body) k
   | .jnz _ t e => collectTFlatCallTables (collectTFlatCallTables acc t) e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => acc
   | .group bodies k => collectTFlatCallTables (collectTBlocksCallTables acc bodies) k
@@ -344,13 +348,15 @@ def checkTFlatErr (sigs : List SigEntry) (fnName : String) {rs : List Ty} :
   | .let_ op k =>
     if opCodeFiSupported op.code then checkTFlatErr sigs fnName k
     else .error (.unsupportedConstruct fnName "unsupported OpCode")
+  | .roAddr _ _ => .error (.unsupportedConstruct fnName "roAddr not supported")
+  | .stackalloc _ _ _ _ _ => .error (.unsupportedConstruct fnName "unsupported stackalloc")
   | .load t _ k =>
     if tyFiMemSupported t then checkTFlatErr sigs fnName k
     else .error (.unsupportedConstruct fnName "unsupported load type")
   | .store (t := t) _ _ k =>
     if tyFiMemSupported t then checkTFlatErr sigs fnName k
     else .error (.unsupportedConstruct fnName "unsupported store type")
-  | .call f (as := as) bs _ k =>
+  | .call f (as := as) bs _ k _ =>
     if sigs.any (SigEntry.beq (f, as, bs)) then checkTFlatErr sigs fnName k
     else .error (.unknownCall fnName f)
   | .callTable tbl (as := as) bs _ _ k =>
@@ -441,8 +447,10 @@ def reifyCheckFns (sigs : List SigEntry) : List Fn → Except CompileError (List
 mutual
 /-- Check that `tf` contains no `.callTable` instructions (used by backends without `callTable`). -/
 def tflatNoCallTable {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => tflatNoCallTable k
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ =>
+    tflatNoCallTable k
   | .callTable _ _ _ _ _ => false
+  | .stackalloc _ _ _ body k => tflatNoCallTable body && tflatNoCallTable k
   | .jnz _ t e => tflatNoCallTable t && tflatNoCallTable e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => true
   | .group bodies k => tblocksNoCallTable bodies && tflatNoCallTable k

@@ -29,14 +29,20 @@ set_option linter.unusedSectionVars false
 variable {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {motive : Expr V L rs → Prop}
   (let_ : ∀ {ts} (op : Op V ts) (k : Tup V ts → Expr V L rs), (∀ xs, motive (k xs)) →
     motive (.let_ op k))
+  (roAddr : ∀ (sym : Sym) (k : V i64 → Expr V L rs), (∀ p, motive (k p)) →
+    motive (.roAddr sym k))
   (load : ∀ t (a : Arg V i64) (k : V t → Expr V L rs), (∀ v, motive (k v)) →
     motive (.load t a k))
   (store : ∀ {t} (v : Arg V t) (a : Arg V i64) (k : Expr V L rs), motive k →
     motive (.store v a k))
-  (call : ∀ (f : Sym) {as bs} (args : Tup (Arg V) as) (k : Tup V bs → Expr V L rs),
-    (∀ xs, motive (k xs)) → motive (.call f args k))
+  (call : ∀ (f : Sym) {as bs} {hint : InlineHint} (args : Tup (Arg V) as)
+    (k : Tup V bs → Expr V L rs),
+    (∀ xs, motive (k xs)) → motive (.call f (hint := hint) args k))
   (callTable : ∀ (tbl : CallTable) {as bs} (idx : Arg V i32) (args : Tup (Arg V) as)
     (k : Tup V bs → Expr V L rs), (∀ xs, motive (k xs)) → motive (.callTable tbl idx args k))
+  (stackalloc : ∀ (size align : Nat) {ts} (body : V i64 → L ts → Expr V L rs)
+    (k : Tup V ts → Expr V L rs), (∀ p d, motive (body p d)) → (∀ xs, motive (k xs)) →
+    motive (.stackalloc size align body k))
   (jnz : ∀ c t e, motive t → motive e → motive (.jnz c t e))
   (jump : ∀ {ts} (j : L ts) (args : Tup (Arg V) ts), motive (.jump j args))
   (ret : ∀ vs, motive (.ret vs))
@@ -46,16 +52,20 @@ variable {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {motive : Expr 
     (∀ Js {ts} (i : Member ts sig) xs, motive ((bodies Js).get i xs)) → (∀ Js, motive (k Js)) →
     motive (.group bodies k))
 
-include let_ load store call callTable jnz jump ret exit hlt group
+include let_ roAddr load store call callTable stackalloc jnz jump ret exit hlt group
 
 mutual
 /-- One-motive structural induction on `Expr`, usable with `induction e using Expr.induct`. -/
 theorem Expr.induct : (e : Expr V L rs) → motive e
   | .let_ op k => let_ op k fun xs => Expr.induct (k xs)
+  | .roAddr sym k => roAddr sym k fun p => Expr.induct (k p)
   | .load t a k => load t a k fun v => Expr.induct (k v)
   | .store v a k => store v a k (Expr.induct k)
-  | .call f args k => call f args k fun xs => Expr.induct (k xs)
+  | .call f (hint := h) args k => call f (hint := h) args k fun xs => Expr.induct (k xs)
   | .callTable tbl idx args k => callTable tbl idx args k fun xs => Expr.induct (k xs)
+  | .stackalloc size align body k =>
+      stackalloc size align body k
+        (fun p d => Expr.induct (body p d)) (fun xs => Expr.induct (k xs))
   | .jnz c t e => jnz c t e (Expr.induct t) (Expr.induct e)
   | .jump j args => jump j args
   | .ret vs => ret vs
@@ -91,43 +101,83 @@ theorem closed_iff (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) :
     · intro h
       exact ⟨fun xs m => h .here xs m, fun i xs m => h (.there i) xs m⟩
 
+/-- Positional characterization of `ClosedRo`. -/
+theorem closedRo_iff (ro : RoState) (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) :
+    {sig : List (List Ty)} → (bs : Blocks Val Cont rs sig) → (Js : Tup Cont sig) →
+    (ClosedRo ro Γ Q X bs Js ↔
+      ∀ {ts} (i : Member ts sig) xs m, wpRo ro Γ Q X (bs.get i xs) m → Js.get i xs m)
+  | [], .nil, () => by dsimp only [ClosedRo]; simp only [true_iff]; intro _ i; exact nomatch i
+  | _ :: _, .cons b bs, (J, Js) => by
+    change ((∀ xs m, wpRo ro Γ Q X (b xs) m → J xs m) ∧ ClosedRo ro Γ Q X bs Js) ↔ _
+    rw [closedRo_iff ro Γ Q X bs Js]
+    constructor
+    · rintro ⟨hb, hbs⟩ _ i xs m h
+      cases i with
+      | here => exact hb xs m h
+      | there i => exact hbs i xs m h
+    · intro h
+      exact ⟨fun xs m => h .here xs m, fun i xs m => h (.there i) xs m⟩
+
 /-! ## Monotonicity of `wp` and `Func.spec` -/
 
-private theorem wp_conseq {Γ Γ' : Env} {rs : List Ty} {Q Q' : Post rs} {X X' : XPost}
+private theorem wp_conseq_aux {Γ Γ' : Env}
     (hΓ : ∀ g as bs xs m P E, Γ g as bs xs m P E → Γ' g as bs xs m P E)
-    (hQ : ∀ vs m, Q vs m → Q' vs m) (hX : ∀ f cs xs m, X f cs xs m → X' f cs xs m)
-    (e : Expr Val Cont rs) : ∀ m, wp Γ Q X e m → wp Γ' Q' X' e m := by
+    {rs : List Ty} (e : Expr Val Cont rs) :
+    ∀ {Q Q' : Post rs} {X X' : XPost},
+      (∀ vs m, Q vs m → Q' vs m) → (∀ f cs xs m, X f cs xs m → X' f cs xs m) →
+      ∀ m, wp Γ Q X e m → wp Γ' Q' X' e m := by
   induction e using Expr.induct with
   | let_ op k ih =>
-    intro m h
+    intro Q Q' X X' hQ hX m h
     dsimp only [wp] at h ⊢
-    exact Op.wp_mono (fun r => ih r m) h
+    exact Op.wp_mono (fun r => ih r hQ hX m) h
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ h
+    exact False.elim h
   | load t a k ih =>
-    intro m ⟨v, hv, h⟩
-    exact ⟨v, hv, ih v m h⟩
+    intro Q Q' X X' hQ hX m ⟨v, hv, h⟩
+    exact ⟨v, hv, ih v hQ hX m h⟩
   | store v a k ih =>
-    intro m ⟨hok, h⟩
-    exact ⟨hok, ih _ h⟩
+    intro Q Q' X X' hQ hX m ⟨hok, h⟩
+    exact ⟨hok, ih hQ hX _ h⟩
   | call f args k ih =>
-    intro m ⟨P, E, hG, hP, hE⟩
-    exact ⟨P, E, hΓ f _ _ _ m P E hG, fun r m' hr => ih r m' (hP r m' hr),
+    intro Q Q' X X' hQ hX m ⟨P, E, hG, hP, hE⟩
+    exact ⟨P, E, hΓ f _ _ _ m P E hG, fun r m' hr => ih r hQ hX m' (hP r m' hr),
       fun g cs xs m' he => hX g cs xs m' (hE g cs xs m' he)⟩
   | callTable tbl idx args k ih =>
-    intro m ⟨f, hf, P, E, hG, hP, hE⟩
-    exact ⟨f, hf, P, E, hΓ f _ _ _ m P E hG, fun r m' hr => ih r m' (hP r m' hr),
+    intro Q Q' X X' hQ hX m ⟨f, hf, P, E, hG, hP, hE⟩
+    exact ⟨f, hf, P, E, hΓ f _ _ _ m P E hG, fun r m' hr => ih r hQ hX m' (hP r m' hr),
       fun g cs xs m' he => hX g cs xs m' (hE g cs xs m' he)⟩
+  | stackalloc size align body k ihb ihk =>
+    intro Q Q' X X' hQ hX m ⟨hok, h⟩
+    refine ⟨hok, fun p bs hal hlen m_all hm done hdone => ?_⟩
+    have hdone0 : ∀ res m_out,
+        (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ wp Γ Q X (k res) m') →
+        done res m_out :=
+      fun res m_out ⟨m', hm', hk⟩ => hdone res m_out ⟨m', hm', ihk res hQ hX m' hk⟩
+    exact ihb p done
+      (fun r _ ⟨m', hm', hqr⟩ => ⟨m', hm', hQ r m' hqr⟩)
+      (fun g cs xs _ hxm =>
+        Std.ExtHashMap.sep_mono (fun _ hx => hX g cs xs _ hx) (fun _ hr => hr) hxm)
+      m_all (h p bs hal hlen m_all hm done hdone0)
   | jnz c t e iht ihe =>
-    intro m h
-    exact ⟨fun hc => iht m (h.1 hc), fun hc => ihe m (h.2 hc)⟩
-  | jump j args => intro m h; exact h
-  | ret vs => intro m h; exact hQ _ m h
-  | exit f args => intro m h; exact hX f _ _ m h
-  | hlt => intro m h; exact h
+    intro Q Q' X X' hQ hX m h
+    exact ⟨fun hc => iht hQ hX m (h.1 hc), fun hc => ihe hQ hX m (h.2 hc)⟩
+  | jump j args => intro _ _ _ _ _ _ _ h; exact h
+  | ret vs => intro _ _ _ _ hQ _ m h; exact hQ _ m h
+  | exit f args => intro _ _ _ _ _ hX m h; exact hX f _ _ m h
+  | hlt => intro _ _ _ _ _ _ _ h; exact h
   | group bodies k ihb ihk =>
-    intro m h Js hc
-    refine ihk Js m (h Js ?_)
+    intro Q Q' X X' hQ hX m h Js hc
+    refine ihk Js hQ hX m (h Js ?_)
     rw [closed_iff] at hc ⊢
-    exact fun i xs m' hb => hc i xs m' (ihb Js i xs m' hb)
+    exact fun i xs m' hb => hc i xs m' (ihb Js i xs hQ hX m' hb)
+
+theorem wp_conseq {Γ Γ' : Env} {rs : List Ty} {Q Q' : Post rs} {X X' : XPost}
+    (hΓ : ∀ g as bs xs m P E, Γ g as bs xs m P E → Γ' g as bs xs m P E)
+    (hQ : ∀ vs m, Q vs m → Q' vs m) (hX : ∀ f cs xs m, X f cs xs m → X' f cs xs m)
+    (e : Expr Val Cont rs) : ∀ m, wp Γ Q X e m → wp Γ' Q' X' e m :=
+  wp_conseq_aux hΓ e hQ hX
 
 /-- Consequence rule for `wp`, proved via `wp_conseq`. -/
 theorem wp_mono {Γ : Env} {rs : List Ty} {Q Q' : Post rs} {X X' : XPost}
@@ -247,7 +297,8 @@ theorem wp_call_of_spec {f : Sym} {as bs : List Ty} (args : Tup (Arg Val) as)
     wp Γ Q X (.call f args k) m :=
   ⟨_, _, h, fun _ _ hr => hr, fun _ _ _ _ hx => hx⟩
 
-theorem wp_call_ret1 {f : Sym} {as : List Ty} {b : Ty} (args : Tup (Arg Val) as)
+theorem wp_call_ret1 {f : Sym} {as : List Ty} {b : Ty}
+    (args : Tup (Arg Val) as)
     (k : Tup Val [b] → Expr Val Cont rs) (Pred : Val b → Mem 64 → Prop)
     (hcall : Γ f as [b] (vals args) m (fun (r, ()) m' => Pred r m') (fun _ _ _ _ => False))
     (hk : ∀ r m', Pred r m' → wp Γ Q X (k (r, ())) m') :
@@ -268,6 +319,45 @@ theorem wp_callTable_ret1 {tbl : CallTable} {as : List Ty} {b : Ty} (idx : Arg V
     (hk : ∀ r m', Pred r m' → wp Γ Q X (k (r, ())) m') :
     wp Γ Q X (.callTable tbl idx args k) m :=
   ⟨f, hf, _, _, hcall, fun (r, ()) m' hr => hk r m' hr, fun _ _ _ _ hx => hx.elim⟩
+
+theorem checkStackAllocOk_iff {size align : Nat} :
+    checkStackAllocOk size align = true ↔ StackAllocOk size align := by
+  simp only [checkStackAllocOk, StackAllocOk, Bool.and_eq_true, Nat.blt_eq, Nat.beq_eq,
+    Nat.dvd_iff_mod_eq_zero]
+  exact ⟨fun ⟨⟨h1, h2⟩, h3⟩ => ⟨h1, h2, h3⟩, fun ⟨h1, h2, h3⟩ => ⟨⟨h1, h2⟩, h3⟩⟩
+
+theorem wp_stackalloc {size align : Nat} {ts : List Ty}
+    (body : Val i64 → Cont ts → Expr Val Cont rs) (k : Tup Val ts → Expr Val Cont rs)
+    (hok : StackAllocOk size align)
+    (hbody : ∀ (p : BitVec 64) (bs : List UInt8),
+      aligned p align →
+      bs.length = size →
+      ∀ m_all, (Std.ExtHashMap.sep (Eq m) (bytes p bs)) m_all →
+        ∀ (done : Cont ts),
+          (∀ res m_out,
+            (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ wp Γ Q X (k res) m') →
+            done res m_out) →
+          wp Γ
+            (fun r m_out => ∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ Q r m')
+            (fun g cs xs m_out => (Std.ExtHashMap.sep (X g cs xs) (region p size)) m_out)
+            (body p done) m_all) :
+    wp Γ Q X (.stackalloc size align body k) m :=
+  ⟨hok, hbody⟩
+
+/-- Direct instantiation helper: specialize `done` to the canonical postcondition when
+consuming a `wp` hypothesis. -/
+theorem wp_stackalloc_body {size align : Nat} {ts : List Ty}
+    {body : Val i64 → Cont ts → Expr Val Cont rs} {k : Tup Val ts → Expr Val Cont rs}
+    (h : wp Γ Q X (.stackalloc size align body k) m)
+    {p : BitVec 64} {bs : List UInt8} (hal : aligned p align) (hlen : bs.length = size)
+    {m_all : Mem 64} (hm : (Std.ExtHashMap.sep (Eq m) (bytes p bs)) m_all) :
+    wp Γ
+      (fun r m_out => ∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ Q r m')
+      (fun g cs xs m_out => (Std.ExtHashMap.sep (X g cs xs) (region p size)) m_out)
+      (body p fun res m_out =>
+        ∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ wp Γ Q X (k res) m')
+      m_all :=
+  h.2 p bs hal hlen m_all hm _ (fun _ _ hx => hx)
 
 /-! ## Named-result operation rules for `addc`, `subb`, `umulw` -/
 
