@@ -134,23 +134,40 @@ private def isTrustedInitImplementedBy (initMods : Std.HashSet Name) (env : Envi
     | none => return true
   return false
 
+private def peelNLams : Nat → Expr → Option Expr
+  | 0, e => some e
+  | k + 1, .lam _ _ b _ => peelNLams k b
+  | _, _ => none
+
 private def isGenuineCtorIdxImpl (env : Environment) (c impName : Name) (ci : ConstantInfo) :
-    Bool :=
-  match c with
-  | .str indName "ctorIdx" =>
-    if impName != Name.str c "_impl" then false
-    else match env.find? indName, ci, env.find? impName with
-      | some (.inductInfo indVal), .defnInfo cVal, some (.defnInfo impVal) =>
-        !indVal.isUnsafe && indVal.numCtors != 1 && cVal.safety == .safe &&
-          !Lean.isExtern env c && !Lean.isExtern env impName &&
-          (Lean.Compiler.getImplementedBy? env impName).isNone &&
-          Lean.isProtected env c && Lean.isProtected env impName &&
-          env.getModuleIdxFor? c == env.getModuleIdxFor? indName &&
-          env.getModuleIdxFor? impName == env.getModuleIdxFor? indName &&
-          cVal.levelParams == indVal.levelParams && impVal.levelParams == indVal.levelParams &&
-          impVal.type == cVal.type && impVal.safety == .unsafe && impVal.hints == .opaque
-      | _, _, _ => false
-  | _ => false
+    Bool := Id.run do
+  let .str indName "ctorIdx" := c | return false
+  let (some (.inductInfo iv), .defnInfo cv) := (env.find? indName, ci) | return false
+  let mIdx := env.getModuleIdxFor? indName
+  if impName != Name.str c "_impl" || iv.isUnsafe || iv.numCtors == 1 || cv.safety != .safe ||
+      Lean.isExtern env c || !Lean.isProtected env c || !Lean.isProtected env impName ||
+      env.getModuleIdxFor? c != mIdx || env.getModuleIdxFor? impName != mIdx ||
+      cv.levelParams != iv.levelParams then return false
+  let arity := iv.numParams + iv.numIndices + 1
+  let some cBody := peelNLams arity cv.value | return false
+  let (fn, args, altsStart) := (cBody.getAppFn, cBody.getAppArgs, arity + 1)
+  unless fn == Expr.const (mkCasesOnName indName) (Level.one :: iv.levelParams.map Level.param) &&
+      args.size == altsStart + iv.numCtors &&
+      args[iv.numParams + 1 + iv.numIndices]! == Expr.bvar 0 do return false
+  for j in [:iv.numParams] do
+    unless args[j]! == Expr.bvar (iv.numIndices + iv.numParams - j) do return false
+  for k in [:iv.numIndices] do
+    unless args[iv.numParams + 1 + k]! == Expr.bvar (iv.numIndices - k) do return false
+  for i in [:iv.numCtors] do
+    let some (.ctorInfo cv') := iv.ctors[i]?.bind env.find? | return false
+    unless peelNLams cv'.numFields args[altsStart + i]! == some (.lit (.natVal i)) do return false
+  let some (.defnInfo impVal) := env.find? impName | return false
+  if Lean.isExtern env impName || (Lean.Compiler.getImplementedBy? env impName).isSome ||
+      impVal.levelParams != iv.levelParams || impVal.type != cv.type ||
+      impVal.safety != .unsafe || impVal.hints != .opaque then return false
+  let some (.app (.app (.const tagFn [_]) indTy) (.bvar 0)) := peelNLams arity impVal.value
+    | return false
+  return tagFn == ``getObjTagNat && indTy.getAppFn.constName? == some indName
 
 private def hasUnboundLevelParam (allowed : List Name) (e : Expr) : Bool :=
   e.hasLevelParam && (Lean.collectLevelParams {} e).params.any (!allowed.contains ·)

@@ -1314,7 +1314,9 @@ PROOF_SHARD_PREFIXES: tuple[str, ...] = (
     "LeanQbe/T/Examples/Arisca/Proof/",
 )
 NATIVE_CFG_PRE_RE_S = (
-    r"\b(?:native|config|DecideConfig|evalDecideCore|elabDecideConfig)\b|«decide»"
+    r"\b(?:native|config|DecideConfig|evalDecideCore|elabDecideConfig"
+    r"|skipKernelTC|addDeclCore|nativeEqTrue|setImplementedBy|csimp|CSimp"
+    r"|externAttr|implementedByAttr)\b|«decide»"
 )
 NATIVE_CFG_RE_S = (
     r"\+(?:native\b|«native»)|(?:^[ \t]*|(?:[({,;]|with\b)\s*)«?native»?\s*:="
@@ -1323,12 +1325,18 @@ NATIVE_CFG_RE_S = (
 BANNED_TOKEN_RE = BannedTokenScanner(
     re.compile(
         r"\b(?:sorry|sorryAx|mkSorry|evalNativeDecide|evalDecideCore|elabDecideConfig"
-        r"|admit|bv_decide|native_decide|ofReduceBool|ofReduceNat|trustCompiler|elabAxiom)\b"
+        r"|nativeEqTrue|admit|bv_decide|native_decide|ofReduceBool|ofReduceNat"
+        r"|trustCompiler|elabAxiom|skipKernelTC|addDeclCore|setImplementedBy)\b"
+        r"|\b(?:CSimp(?:\.ext)?\.add|(?:externAttr|implementedByAttr)\.setParam)\b"
+        r"|@\[[^\]]*\bcsimp\b|\battribute\s*\[[^\]]*\b(?:implemented_by|extern|csimp)\b"
         rf"|{NATIVE_CFG_RE_S}",
         re.MULTILINE,
     )
 )
-BANNED_ATTR_RE = re.compile(r"@\[[^\]]*\b(?:implemented_by|extern)\b")
+BANNED_ATTR_RE = re.compile(
+    r"(?:@|\battribute\s*)\[[^\]]*\b(?:implemented_by|extern|csimp)\b",
+    re.DOTALL,
+)
 EXTERN_C_INLINE_POLYFILL_ALLOWLIST: frozenset[str] = frozenset(
     {"LeanQbe/T/FastInterp/ByteArrayLE.lean"}
 )
@@ -1351,13 +1359,32 @@ _POLYFILL_OPAQUE_RE = re.compile(r"\bopaque\b")
 LONG_LINE_ALLOWLIST: frozenset[str] = frozenset({"examples/wordloop/WordLoop.lean"})
 BANNED_TOKEN_ALLOWLIST: Mapping[str, frozenset[str]] = {
     "examples/wordloop/WordLoopExec.lean": frozenset({"native_decide"}),
+    "LeanQbeTest/T/Std3GuardTest.lean": frozenset(
+        {"setImplementedBy", "externAttr.setParam", "nativeEqTrue"}
+    ),
+    "LeanQbeTest/T/SoundnessP0TcbGuardTest.lean": frozenset(
+        {"CSimp.add", "externAttr.setParam"}
+    ),
+    "attest/Test/AttestTest.lean": frozenset(
+        {"setImplementedBy", "CSimp.add", "skipKernelTC"}
+    ),
+    "bv_decide_qbe/BvDecideQbeTest/UnitTest.lean": frozenset({"addDeclCore"}),
+    "tier1/Bench/GrindCheckers/Common/MetaBench.lean": frozenset({"addDeclCore"}),
+    "tier1/Examples/PolyDenote/bench/Bench.lean": frozenset({"addDeclCore"}),
 }
+SKIP_KERNEL_TC_READONLY_FILES: frozenset[str] = frozenset(
+    {
+        "LeanQbe/T/Native/Std3GuardElab.lean",
+        "attest/LeanQbeAttest.lean",
+    }
+)
+_READONLY_GET_RE = re.compile(r"\.get(?![A-Za-z0-9_'])")
+_DO_CHECK_RE = re.compile(r"\bdoCheck\b")
 SORRY_AX_NEGATIVE_TEST_ALLOWLIST: frozenset[str] = frozenset(
     {
         "attest/Test/AttestTest.lean",
         "attest/Test/AttestInterpTest.lean",
-        "attest/Test/AttestInterpX64Test.lean",
-        "attest/Test/AttestInterpArm64Test.lean",
+        "attest/Test/AttestCommon.lean",
     }
 )
 UNSAFE_ALLOWLIST: frozenset[str] = frozenset({"examples/wordloop/WordLoopExec.lean"})
@@ -1403,7 +1430,7 @@ TOP_DECL_RE = re.compile(
 )
 _AUDIT_BANNED_PRE_RE = re.compile(
     r"\b(?:sorry|sorryAx|mkSorry|evalNativeDecide|admit|bv_decide|native_decide"
-    r"|ofReduceBool|ofReduceNat|trustCompiler|elabAxiom|axiom|opaque)\b"
+    r"|ofReduceBool|ofReduceNat|trustCompiler|elabAxiom|axiom|opaque|extern|implemented_by)\b"
     rf"|{NATIVE_CFG_PRE_RE_S}"
 )
 _MULTILINE_NATIVE_CFG_RE = BannedTokenScanner(re.compile(NATIVE_CFG_RE_S, re.MULTILINE))
@@ -1430,7 +1457,8 @@ def is_allowed_banned_line(rel_path: str, line: str) -> bool:
     norm = rel_path.lstrip("./")
     allowed = BANNED_TOKEN_ALLOWLIST.get(norm, frozenset())
     allow_quoted_sorry_ax = norm in SORRY_AX_NEGATIVE_TEST_ALLOWLIST
-    if not allowed and not allow_quoted_sorry_ax:
+    allow_readonly_skip_tc = norm in SKIP_KERNEL_TC_READONLY_FILES
+    if not allowed and not allow_quoted_sorry_ax and not allow_readonly_skip_tc:
         return False
     if AXIOM_DECL_RE.search(line):
         return False
@@ -1440,6 +1468,15 @@ def is_allowed_banned_line(rel_path: str, line: str) -> bool:
     for m in matches:
         tok = m.group(0)
         if tok in allowed:
+            if tok == "addDeclCore" and _DO_CHECK_RE.search(line):
+                return False
+            continue
+        if (
+            allow_readonly_skip_tc
+            and tok == "skipKernelTC"
+            and line[: m.start()].endswith("debug.")
+            and _READONLY_GET_RE.match(line, m.end()) is not None
+        ):
             continue
         if (
             allow_quoted_sorry_ax
@@ -1509,7 +1546,9 @@ def audit_lean_source(
     cleaned, doc_opens, unclosed_err = _scan_lean_lines(text)
     if unclosed_err is not None:
         banned_by_line.setdefault(max(1, loc), unclosed_err)
-    if "@[" in cleaned and ("extern" in cleaned or "implemented_by" in cleaned):
+    if ("@[" in cleaned or "attribute" in cleaned) and (
+        "extern" in cleaned or "implemented_by" in cleaned or "csimp" in cleaned
+    ):
         for m in BANNED_ATTR_RE.finditer(cleaned):
             full = _ATTR_BLOCK_RE.match(cleaned, m.start())
             if full is not None and is_allowed_extern_attr(rel_path, full.group(0)):

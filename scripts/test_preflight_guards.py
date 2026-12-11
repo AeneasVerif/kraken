@@ -1267,7 +1267,11 @@ class TestL2AuditNativeExclusion(unittest.TestCase):
             att_sha = self._commit_files(repo, {
                 "attest/lean-toolchain": _TC_VERSION, "attest/lakefile.toml": 'name = "leanqbe_attest"\n',
                 "attest/LeanQbeAttest.lean": hook,
-                "attest/Test/AttestTest.lean": "module\nmeta import LeanQbeAttest\ndef t := runAttestedWith (.axiomDecl 1)\n",
+                "attest/Test/AttestTest.lean": (
+                    "module\nmeta import LeanQbeAttest\n"
+                    "def t := runAttestedWith (.axiomDecl 1) ``sorryAx "
+                    "setImplementedBy CSimp.add skipKernelTC\n"
+                ),
             }, "add attest")
             rep_a = self._dry_audit(repo, base_sha, att_sha)
             self.assertTrue(rep_a["ok"], rep_a)
