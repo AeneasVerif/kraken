@@ -69,14 +69,6 @@ private opaque flushICache (addr len : USize) : IO Unit
     #2, #3, #4, #5, #6, #7)))"]
 private opaque call6 (fn : USize) (a0 a1 a2 a3 a4 a5 : UInt64) : IO UInt64
 
-/-- Runtime CPUID + OS XCR0 check for AVX-512F support (returns `false` on non-x86-64). -/
-@[extern c inline "({ int ok = 0;
-#if defined(__x86_64__) || defined(_M_X64)
-  ok = __builtin_cpu_supports(\"avx512f\") != 0;
-#endif
-  lean_io_result_mk_ok(lean_box(ok ? 1 : 0)); })"]
-private opaque sysHasAvx512f : IO Bool
-
 /-! ## 2. Loading -/
 
 public section
@@ -95,13 +87,17 @@ def hostArch? : Option Arch :=
   else if t.startsWith "aarch64" || t.startsWith "arm64" then some .aarch64
   else none
 
-/-- Runtime check for x86-64 AVX-512F hardware + OS XCR0 support, with `LEANQBE_NO_AVX512=1`
-escape hatch to force baseline AVX2 dispatch. -/
+/-- Runtime check for x86-64 AVX-512F hardware + OS support (reads `/proc/cpuinfo` `flags` on
+Linux, zero extra C externs), with `LEANQBE_NO_AVX512=1` escape hatch to force AVX2 baseline. -/
 def hostSupportsAvx512f : IO Bool := do
   if hostArch? != some .x86_64 then return false
   if let some v ← IO.getEnv "LEANQBE_NO_AVX512" then
     if v == "1" || v == "true" then return false
-  sysHasAvx512f
+  try
+    let txt ← IO.FS.readFile "/proc/cpuinfo"
+    return (txt.splitOn "avx512f").length > 1
+  catch _ =>
+    return false
 
 private def anonFlags : UInt32 :=
   if System.Platform.isOSX then 0x1002 else 0x22
