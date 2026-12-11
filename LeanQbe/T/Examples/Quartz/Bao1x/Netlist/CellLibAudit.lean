@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Cec.Netlist.Cells
 public import LeanQbe.T.Examples.Cec.Netlist.AigLower
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.AuditCaveats
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Baochip1xCorrectnessSpec
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.StdCells51
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.StdCellsSeq
 
@@ -39,20 +40,18 @@ namespace CellLibAudit
 
 open Lean LeanQbe.T.Examples.Cec.Netlist StdCells51 StdCellsSeq
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.AuditCaveats
+open LeanQbe.T.Examples.Quartz.Bao1x.Verify.CorrectnessSpec
 
 /-! ## 1. Pinned SHA-256 Artifact Digests -/
 
-def sha256_vexRedactedClean          : String :=
-  "b04ba39c68267ed62adac10115cab848eff5302e3b9e0e75ba7295a0416c801b"
-def sha256_tsmcSeqWrappers           : String :=
-  "7c61b69aec448544e062cc0621c55b6819072ec5312855985d6e69a7ce08e157"
-def sha256_tsmcSeqWrappersVendorSync : String :=
+abbrev sha256_vexRedactedClean          : String := sha256HexVexRedactedClean
+abbrev sha256_tsmcSeqWrappers           : String := sha256HexTsmcSeqWrappers
+def sha256_tsmcSeqWrappersVendorSync    : String :=
   "3d3c02931891ef1fc501455935ad40f2ab39cf51d2c5ba00d06c63f6deb93e8f"
-def sha256_stdCells51Lean            : String :=
-  "4f045c0b248b0d25a97ffb84368dc636d9ff6020e1e67cc30670e644b733c163"
-def sha256_stdcellsRtlV              : String :=
+abbrev sha256_stdCells51Lean            : String := sha256HexStdCells51Lean
+def sha256_stdcellsRtlV                 : String :=
   "652d02b7e98376548dd9667f84f8e8db67ab172d66d1fbc15d7187b990458531"
-def sha256_mbdffV                    : String :=
+def sha256_mbdffV                       : String :=
   "a112c50daf1200892447ef9d132be9ebb1ec6acab0b13642d13575e97b4c4cff"
 
 /-- Complete list of all `6` pinned TCB artifact paths and their expected SHA-256 hex digests. -/
@@ -101,11 +100,9 @@ structure TopLevelAssumptions where
   functionalTestSeVal : BitVec 1    := 0#1
   deriving DecidableEq, Repr
 
-def canonicalPinnedArtifacts     : PinnedNetlistArtifacts := {}
-def canonicalTopLevelAssumptions : TopLevelAssumptions    := {}
-def canonicalArtifacts           : PinnedNetlistArtifacts := canonicalPinnedArtifacts
-def canonicalAssumptions         : TopLevelAssumptions    := canonicalTopLevelAssumptions
-def canonicalSiliconCaveats      : List (String × String) := canonicalAuditCaveatList
+def canonicalArtifacts        : PinnedNetlistArtifacts := {}
+def canonicalAssumptions      : TopLevelAssumptions    := {}
+abbrev canonicalSiliconCaveats : List (String × String) := canonicalAuditCaveatList
 
 theorem canonicalArtifacts_matches_cellLibAudit :
     canonicalArtifacts.vexRedactedClean = sha256_vexRedactedClean ∧
@@ -128,22 +125,23 @@ theorem canonicalAssumptions_and_caveats_valid :
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, canonicalAuditCaveatList_count⟩
 
 theorem minimal_tcb_root_valid :
-    canonicalPinnedArtifacts.vexRedactedClean = sha256_vexRedactedClean ∧
-    canonicalPinnedArtifacts.tsmcSeqWrappers = sha256_tsmcSeqWrappers ∧
-    canonicalPinnedArtifacts.tsmcSeqWrappersVendorSync = sha256_tsmcSeqWrappersVendorSync ∧
-    canonicalPinnedArtifacts.stdCells51Lean = sha256_stdCells51Lean ∧
-    canonicalPinnedArtifacts.stdcellsRtlV = sha256_stdcellsRtlV ∧
-    canonicalPinnedArtifacts.mbdffV = sha256_mbdffV ∧
+    canonicalArtifacts.vexRedactedClean = sha256_vexRedactedClean ∧
+    canonicalArtifacts.tsmcSeqWrappers = sha256_tsmcSeqWrappers ∧
+    canonicalArtifacts.tsmcSeqWrappersVendorSync = sha256_tsmcSeqWrappersVendorSync ∧
+    canonicalArtifacts.stdCells51Lean = sha256_stdCells51Lean ∧
+    canonicalArtifacts.stdcellsRtlV = sha256_stdcellsRtlV ∧
+    canonicalArtifacts.mbdffV = sha256_mbdffV ∧
     pinnedArtifactDigests.length = 6 ∧
-    canonicalTopLevelAssumptions.cutSramMacroCount = 18 ∧
-    canonicalTopLevelAssumptions.allowBlackboxOracle = false ∧
-    canonicalTopLevelAssumptions.alwaysOnCtsNets.length = 3 ∧
-    canonicalTopLevelAssumptions.tiedLowCtsPins.length = 2 ∧
-    canonicalTopLevelAssumptions.clockDomainCount = 5 ∧
-    canonicalTopLevelAssumptions.functionalTestSeVal = 0#1 ∧
+    canonicalAssumptions.cutSramMacroCount = 18 ∧
+    canonicalAssumptions.allowBlackboxOracle = false ∧
+    canonicalAssumptions.alwaysOnCtsNets.length = 3 ∧
+    canonicalAssumptions.tiedLowCtsPins.length = 2 ∧
+    canonicalAssumptions.clockDomainCount = 5 ∧
+    canonicalAssumptions.functionalTestSeVal = 0#1 ∧
     canonicalAuditCaveatList.length = 4 :=
-  ⟨ rfl, rfl, rfl, rfl, rfl, rfl, pinnedArtifactDigests_wellFormed.1
-  , rfl, rfl, rfl, rfl, rfl, rfl, canonicalAuditCaveatList_count ⟩
+  let ⟨h1, h2, h3, h4, h5, h6, h7⟩ := canonicalArtifacts_matches_cellLibAudit
+  let ⟨h8, h9, h10, h11, h12, h13, h14⟩ := canonicalAssumptions_and_caveats_valid
+  ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14⟩
 
 /-! ## 2. Explicit Cell-Inventory & Library Well-Formedness -/
 
