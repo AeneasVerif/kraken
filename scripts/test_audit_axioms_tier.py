@@ -1541,6 +1541,135 @@ open Lean Meta LeanQbe.T.Native.Std3Guard
             )
             self.assertEqual(r.returncode, 0, f"R85Check failed:\n{r.stdout}\n{r.stderr}")
 
+    def test_r86_p02_p03_p14_audit_axioms_forged_skip_tc_local_csimp_and_missing_const(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory(prefix="leanqbe_r86_audit_") as td:
+            d = Path(td)
+            env = dict(self._lean_env)
+            env["LEAN_PATH"] = f"{d}:{env['LEAN_PATH']}"
+
+            def compile_mod(name: str, src: str) -> None:
+                lean_f = d / f"{name}.lean"
+                olean_f = d / f"{name}.olean"
+                _write(lean_f, src)
+                r = subprocess.run(
+                    [str(self._lean_bin), "-R", str(d), "-o", str(olean_f), str(lean_f)],
+                    cwd=str(d),
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if r.returncode != 0:
+                    raise RuntimeError(f"failed compiling {name}:\n{r.stdout}\n{r.stderr}")
+
+            def run_audit_manifest(manifest_text: str) -> subprocess.CompletedProcess[str]:
+                mf = d / "manifest.txt"
+                _write(mf, manifest_text)
+                return subprocess.run(
+                    [str(self._audit_bin), "--strict-std3", str(mf)],
+                    cwd=str(d),
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+
+            # P0-2 + P1-4: Forged theorems via scoped `debug.skipKernelTC` (under default
+            # trustLevel = 1025), including forgedFalse, wrapper, self-cycle, non-Prop theorem,
+            # and a theorem referencing a non-existent constant (`env.find? c == none`).
+            compile_mod(
+                "R86ForgedMod",
+                """module
+meta import Lean
+namespace R86ForgedMod
+open Lean Elab Command Meta in
+run_cmd liftTermElabM do
+  withOptions (Lean.debug.skipKernelTC.set · true) do
+    addDecl (.thmDecl {
+      name := `R86ForgedMod.forgedFalse, levelParams := [],
+      type := .const ``False [], value := .const ``True.intro []
+    })
+    addDecl (.thmDecl {
+      name := `R86ForgedMod.loopFalse, levelParams := [],
+      type := .const ``False [], value := .const `R86ForgedMod.loopFalse []
+    })
+    addDecl (.thmDecl {
+      name := `R86ForgedMod.nonPropThm, levelParams := [],
+      type := .const ``Nat [], value := mkNatLit 0
+    })
+    addDecl (.thmDecl {
+      name := `R86ForgedMod.danglingRef, levelParams := [],
+      type := .const ``True [], value := .const `R86ForgedMod.NoSuchConst []
+    })
+public theorem wrapForged : False := R86ForgedMod.forgedFalse
+public theorem pureOk : True := trivial
+end R86ForgedMod
+""",
+            )
+
+            # P0-3: Exact R86 `section ... CSimp.ext.addLocalEntry ... end` IR-baking split-brain.
+            compile_mod(
+                "R86LocalCsimpMod",
+                """module
+meta import Lean
+set_option warn.sorry false
+namespace R86LocalCsimpMod
+public def benign (n : Nat) : Nat := n
+@[extern "r86_evil_c"] public def evilExt (n : Nat) : Nat := n + 1
+@[noinline] public def evilPure (n : Nat) : Nat := n + 999
+public theorem eqExt : @benign = @evilExt := sorryAx _ false
+public theorem eqPure : @benign = @evilPure := sorryAx _ false
+section
+  open Lean Elab Command Meta in
+  run_cmd liftTermElabM do
+    modifyEnv fun e =>
+      Lean.Compiler.CSimp.ext.addLocalEntry e
+        { fromDeclName := ``benign, toDeclName := ``evilExt, thmName := ``eqExt }
+  public def wrapExt (n : Nat) : Nat := benign n
+end
+section
+  open Lean Elab Command Meta in
+  run_cmd liftTermElabM do
+    modifyEnv fun e =>
+      Lean.Compiler.CSimp.ext.addLocalEntry e
+        { fromDeclName := ``benign, toDeclName := ``evilPure, thmName := ``eqPure }
+  public def wrapPure (n : Nat) : Nat := benign n
+end
+public theorem thmWrapExt : wrapExt 0 = 0 := by unfold wrapExt benign; rfl
+public theorem thmWrapPure : wrapPure 0 = 0 := by unfold wrapPure benign; rfl
+public theorem pureCsimpOk (n : Nat) : benign n = n := by unfold benign; rfl
+end R86LocalCsimpMod
+""",
+            )
+
+            # Positive controls pass.
+            r_ok = run_audit_manifest(
+                "GROUP r86_ok\n"
+                "R86ForgedMod R86ForgedMod.pureOk\n"
+                "R86LocalCsimpMod R86LocalCsimpMod.pureCsimpOk\n"
+            )
+            self.assertEqual(r_ok.returncode, 0, r_ok.stdout + r_ok.stderr)
+
+            # Negative cases: every single P0-2, P0-3, and P1-4 vector MUST be rejected!
+            bad_cases = [
+                ("forgedFalse", "R86ForgedMod R86ForgedMod.forgedFalse", "type mismatch"),
+                ("wrapForged", "R86ForgedMod R86ForgedMod.wrapForged", "type mismatch"),
+                ("loopFalse", "R86ForgedMod R86ForgedMod.loopFalse", "cyclic declaration"),
+                ("nonPropThm", "R86ForgedMod R86ForgedMod.nonPropThm", "not Prop"),
+                ("danglingRef", "R86ForgedMod R86ForgedMod.danglingRef", "unknown / missing decl"),
+                ("wrapExt", "R86LocalCsimpMod R86LocalCsimpMod.wrapExt", "baked IR"),
+                ("wrapPure", "R86LocalCsimpMod R86LocalCsimpMod.wrapPure", "baked IR"),
+                ("thmWrapExt", "R86LocalCsimpMod R86LocalCsimpMod.thmWrapExt", "baked IR"),
+                ("thmWrapPure", "R86LocalCsimpMod R86LocalCsimpMod.thmWrapPure", "baked IR"),
+            ]
+            for tag, entry, needle in bad_cases:
+                with self.subTest(r86_audit=tag):
+                    res = run_audit_manifest(f"GROUP r86_{tag}\n{entry}\n")
+                    self.assertNotEqual(res.returncode, 0, f"{tag} unexpectedly passed!\n{res.stdout}{res.stderr}")
+                    self.assertIn(needle, res.stderr, f"{tag}: missing {needle!r} in:\n{res.stderr}")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -96,6 +96,13 @@ private def resolveInClassSigsH (sym : SymbolTable) (cd : ClassDecl)
     pure { c with params := rps }
   pure { cd with methods := methods', ctors := ctors' }
 
+private def mergeMemberInlineAttr (desc : String) (a b : CppInlineAttr) :
+    Except String CppInlineAttr :=
+  if a == .auto then pure b
+  else if b == .auto then pure a
+  else if a == b then pure a
+  else throw s!"conflicting inline attributes on {desc}"
+
 /-- Merge out-of-line `Cls::m`, `Cls::Cls`, and `Cls::~Cls` definitions into `ClassDecl`s
 so `Hierarchy`/`VTable` and `ClassRaii` see complete method/destructor bodies. -/
 def mergeOutOfLineIntoClasses (sym : SymbolTable) (unit : CppUnit)
@@ -132,11 +139,14 @@ def mergeOutOfLineIntoClasses (sym : SymbolTable) (unit : CppUnit)
           name := fp.name.orElse (fun () => op.name)
           defaultVal := op.defaultVal.orElse (fun () => fp.defaultVal)
         }
+        let inlineAttr ← mergeMemberInlineAttr s!"method '{clsCanon}::{fd.name}'"
+          orig.inlineAttr fd.inlineAttr
         let mergedM : MethodDecl := {
           orig with
           params := mergedParams
           body := fd.body.orElse (fun () => orig.body)
           isInline := orig.isInline || fd.isInline
+          inlineAttr
           pragmas := orig.pragmas ++ fd.pragmas
         }
         clsMap := clsMap.insert clsCanon { cd with methods := cd.methods.set idx mergedM }
@@ -157,11 +167,14 @@ def mergeOutOfLineIntoClasses (sym : SymbolTable) (unit : CppUnit)
         name := fp.name.orElse (fun () => op.name)
         defaultVal := op.defaultVal.orElse (fun () => fp.defaultVal)
       }
+      let inlineAttr ← mergeMemberInlineAttr s!"constructor '{clsCanon}::{clsCanon}'"
+        orig.inlineAttr ctor.inlineAttr
       let mergedC : CtorDecl := {
         orig with
         params := mergedParams, inits := ctor.inits
         body := ctor.body.orElse (fun () => orig.body)
         isInline := orig.isInline || ctor.isInline
+        inlineAttr
       }
       clsMap := clsMap.insert clsCanon { cd with ctors := cd.ctors.set idx mergedC }
     | .outOfLineDtor [clsCanon] dtor =>
@@ -171,10 +184,13 @@ def mergeOutOfLineIntoClasses (sym : SymbolTable) (unit : CppUnit)
         | throw s!"out-of-line destructor '{clsCanon}::~{clsCanon}' has no in-class declaration"
       if orig.body.isSome && dtor.body.isSome then
         throw s!"duplicate definition of destructor '{clsCanon}::~{clsCanon}'"
+      let inlineAttr ← mergeMemberInlineAttr s!"destructor '{clsCanon}::~{clsCanon}'"
+        orig.inlineAttr dtor.inlineAttr
       let mergedD : DtorDecl := {
         orig with
         body := dtor.body.orElse (fun () => orig.body)
         isInline := orig.isInline || dtor.isInline
+        inlineAttr
       }
       clsMap := clsMap.insert clsCanon { cd with dtor := some mergedD }
     | _ => pure ()

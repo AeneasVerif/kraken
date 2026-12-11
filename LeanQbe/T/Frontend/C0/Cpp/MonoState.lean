@@ -181,6 +181,8 @@ structure MonoState where
   nsConstVars : Std.HashMap String (Std.HashMap String QualType) := {}
   concreteClasses : Std.HashMap String ClassDecl := {}
   concreteClassNs : Std.HashMap String (List String) := {}
+  concreteEnumPath : Std.HashMap String (List String × String) := {}
+  classDefUsings : Std.HashMap String ScopeUsings := {}
   concreteFns : Std.HashMap String (List FnDecl) := {}
   constEnv : ConstEvalEnv := {}
   mangleReg : MangleRegistry := {}
@@ -244,7 +246,7 @@ def wrapInNs (ns : List String) (d : CppDecl) : CppDecl :=
   if ns.isEmpty then d else .namespaceDecl ns [d]
 
 def instFullPath (defNs : List String) (localName : String) : List String × Bool :=
-  if defNs.isEmpty then ([localName], false) else (defNs ++ [localName], true)
+  (defNs ++ [localName], true)
 
 /-- Validate template parameter list: no duplicate names, at most one parameter pack,
 trailing pack requirement for class/alias templates, and trailing-default rule. -/
@@ -362,6 +364,9 @@ mutual
     | .templateExplicitInst _ _ _ _ => true
     | .namespaceDecl _ ds | .externCDecl ds => ds.any declNeedsMono
     | .usingDecl (.typeAlias _ t) | .typedefDecl _ t => typeNeedsMono t.ty
+    | .enumDecl ed =>
+      (ed.baseTy.any fun t => typeNeedsMono t.ty) ||
+      ed.items.any (fun it => it.val.any exprNeedsMono)
     | .constexprDecl cd => typeNeedsMono cd.ty.ty || exprNeedsMono cd.init
     | .staticAssert c _ => exprNeedsMono c
     | .constTable td =>
@@ -411,7 +416,8 @@ end
 /-- Build a `SubstEnv` from template parameters and flattened canonical arguments
 (supporting a trailing type or NTTP parameter pack). -/
 def buildSubstEnvFromArgs (params : List TemplateParam) (args : List CanonTemplateArg)
-    (selfClass? : Option (String × List String × Bool) := none) : SubstEnv := Id.run do
+    (selfClass? : Option (String × List String × Bool) := none)
+    (constEnv : ConstEvalEnv := {}) : SubstEnv := Id.run do
   let mut tmap : Std.HashMap String QualType := {}
   let mut vmap : Std.HashMap String (QualType × Int) := {}
   let mut tpmap : Std.HashMap String (List QualType) := {}
@@ -443,17 +449,20 @@ def buildSubstEnvFromArgs (params : List TemplateParam) (args : List CanonTempla
       vpmap := vpmap.insert nm (elemTy, vs)
       rem := []
   return {
-    typeMap := tmap, valMap := vmap, typePackMap := tpmap, valPackMap := vpmap, selfClass?
+    typeMap := tmap, valMap := vmap, typePackMap := tpmap, valPackMap := vpmap
+    constEnv, selfClass?
   }
 
 /-- Build a `SubstEnv` directly from `DeduceBindings` (used for class partial specializations). -/
 def buildSubstEnvFromBinds (binds : DeduceBindings)
-    (selfClass? : Option (String × List String × Bool) := none) : SubstEnv :=
+    (selfClass? : Option (String × List String × Bool) := none)
+    (constEnv : ConstEvalEnv := {}) : SubstEnv :=
   {
     typeMap := binds.typeBinds
     valMap := binds.valBinds
     typePackMap := binds.typePackBinds
     valPackMap := binds.valPackBinds
+    constEnv
     selfClass?
   }
 
@@ -473,44 +482,496 @@ partial def resolveClassNameCanon? (st : MonoState) (curNs : List String) (using
       if st.concreteClasses.contains cand || st.emittedClassDecls.contains cand then some cand
       else
         cd?.bind fun cd =>
-          match cd.typeAliases.find? (·.1 == subNm) with
-          | some (_, tgt) =>
-            resolveClassNameCanon? st encNs (activeUsingsAt st encNs) tgt (some encCanon) (fuel - 1)
-          | none => none
+          let aliasTgt? := (cd.typeAliases.find? (·.1 == subNm)).map (·.2) |>.orElse fun () =>
+            cd.nestedDecls.findSome? fun
+              | .typedefDecl anm aty => if anm == subNm then some aty else none
+              | _ => none
+          aliasTgt?.bind fun tgt =>
+            let encU := st.classDefUsings.getD encCanon (activeUsingsAt st encNs)
+            resolveClassNameCanon? st encNs encU tgt (some encCanon) (fuel - 1)
     match qt.stripRef.ty with
     | .structTag p isG | .unionTag p isG | .named p isG =>
       let localHit? : Option String :=
         if !isG && p.length == 1 then
           let nm := p.head!
           let aliasHit := (usings.typeAliases.get? nm).bind fun tgt =>
-            resolveClassNameCanon? st curNs usings tgt enclosingClass? (fuel - 1)
+            if tgt.ty == qt.stripRef.ty then none
+            else resolveClassNameCanon? st curNs usings tgt enclosingClass? (fuel - 1)
           aliasHit.orElse fun () => enclosingClass?.bind fun enc => checkNested enc nm
         else none
       localHit?.orElse fun () =>
-        let k := manglePath p
-        if st.concreteClasses.contains k || st.emittedClassDecls.contains k then some k
-        else if let some c := lookupInNsTable st.nsClasses curNs usings p isG then some c
+        if let some c := lookupInNsTable st.nsClasses curNs usings p isG then some c
         else if let some (aNs, tgt) := lookupInNsTable st.nsAliases curNs usings p isG then
           resolveClassNameCanon? st aNs (activeUsingsAt st aNs) tgt enclosingClass? (fuel - 1)
         else if p.length >= 2 then
-          let encQt := QualType.plain (.named p.dropLast isG)
-          (resolveClassNameCanon? st curNs usings encQt enclosingClass? (fuel - 1)).bind fun encC =>
-            checkNested encC p.getLast!
+          (List.range (p.length - 1)).reverse.findSome? fun idx =>
+            let k := idx + 1
+            let encQt := QualType.plain (.named (p.take k) isG)
+            let encC? := resolveClassNameCanon? st curNs usings encQt enclosingClass? (fuel - 1)
+            encC?.bind fun encC =>
+              (p.drop k).foldlM (fun acc seg => checkNested acc seg) encC
+        else if !isG && p.length == 1 then
+          let k := p.head!
+          if st.concreteClasses.contains k || st.emittedClassDecls.contains k then some k
+          else none
         else none
     | _ => none
 
 def lookupClassBaseCanon? (st : MonoState) (clsCanon : String) : Option String := do
   let cd ← lookupClassDeclAny? st clsCanon
-  let (bIsG, bPath) ← cd.baseClass
+  let (bIsG, bPath) ← cd.baseClass.orElse fun () =>
+    cd.bases.head?.map fun b => (b.isGlobal, b.basePath)
   let cNs := st.concreteClassNs.getD clsCanon []
-  let cU := activeUsingsAt st cNs
-  let m := manglePath bPath
-  if st.concreteClasses.contains m || st.emittedClassDecls.contains m ||
-      st.classTmplMethods.contains m || st.lazyClassMethods.contains m then
-    if m == clsCanon then none else some m
+  let cU := st.classDefUsings.getD clsCanon (activeUsingsAt st cNs)
+  let bc ← resolveClassNameCanon? st cNs cU (QualType.plain (.named bPath bIsG))
+  if bc == clsCanon then none else some bc
+
+partial def isClassDerivedFrom (st : MonoState) (subCanon baseCanon : String)
+    (fuel : Nat := 16) : Bool :=
+  if fuel == 0 || subCanon == baseCanon then false
+  else match lookupClassBaseCanon? st subCanon with
+    | some bc => bc == baseCanon || isClassDerivedFrom st bc baseCanon (fuel - 1)
+    | none => false
+
+def isQualTypeDerivedFrom (st : MonoState) (curNs : List String) (usings : ScopeUsings)
+    (subQt baseQt : QualType) : Bool :=
+  match resolveClassNameCanon? st curNs usings subQt,
+        resolveClassNameCanon? st curNs usings baseQt with
+  | some sc, some bc => isClassDerivedFrom st sc bc
+  | _, _ => false
+
+partial def lookupClassConstInHierarchy? (st : MonoState) (clsCanon nm : String)
+    (fuel : Nat := 16) : Option QualType :=
+  if fuel == 0 then none
+  else match lookupClassDeclAny? st clsCanon with
+    | some cd =>
+      match cd.consts.find? (·.name == nm) with
+      | some c => some c.ty
+      | none =>
+        (lookupClassBaseCanon? st clsCanon).bind fun bc =>
+          lookupClassConstInHierarchy? st bc nm (fuel - 1)
+    | none => none
+
+def classDeclaresVirtualWith (cd : ClassDecl) (extraMethods : List MethodDecl := []) : Bool :=
+  (cd.methods ++ extraMethods).any
+    (fun m => m.isVirtual || m.isOverride || m.isFinal || m.isPureVirtual) ||
+  (cd.dtor.map (fun d => d.isVirtual || d.isOverride || d.isFinal || d.isPureVirtual)
+    |>.getD false)
+
+def enumFullPath (st : MonoState) (enmCanon : String) : List String × Bool :=
+  match st.concreteEnumPath.get? enmCanon with
+  | some (eNs, rawNm) => instFullPath eNs rawNm
+  | none => ([enmCanon], false)
+
+private partial def resolveMemberTypePure? (st : MonoState) (clsCanon : String)
+    (tail : List String) (outerConst : Bool) (fuel : Nat) : Option QualType :=
+  if fuel == 0 then none
+  else match tail with
+  | [] => none
+  | seg :: more =>
+    let rec findInCls (cc : String) (hf : Nat) : Option QualType :=
+      if hf == 0 then none
+      else match lookupClassDeclAny? st cc with
+      | none => none
+      | some cd =>
+        let cNs := st.concreteClassNs.getD cc []
+        let cU := st.classDefUsings.getD cc (activeUsingsAt st cNs)
+        let aliasHit? := (cd.typeAliases.find? (·.1 == seg)).map (·.2) |>.orElse fun () =>
+          cd.nestedDecls.findSome? fun
+            | .typedefDecl anm aty => if anm == seg then some aty else none
+            | _ => none
+        if let some tgt := aliasHit? then
+          let rTgt := resolveTypeInMonoPure st cNs cU tgt (fuel - 1)
+          if more.isEmpty then some (composeQual outerConst rTgt)
+          else (resolveClassNameCanon? st cNs cU rTgt (some cc)).bind fun nextC =>
+            resolveMemberTypePure? st nextC more outerConst (fuel - 1)
+        else
+          let subCanon := manglePath (cNs ++ [cd.name, seg])
+          if st.concreteClasses.contains subCanon || st.emittedClassDecls.contains subCanon then
+            if more.isEmpty then
+              let isU := (lookupClassDeclAny? st subCanon).map (·.isUnion) |>.getD false
+              let (fp, fg) := instFullPath (cNs ++ [cd.name]) seg
+              let tag := if isU then CppType.unionTag fp fg else CppType.structTag fp fg
+              some { ty := tag, isConst := outerConst }
+            else
+              resolveMemberTypePure? st subCanon more outerConst (fuel - 1)
+          else if more.isEmpty then
+            if st.constEnv.enumBases.contains subCanon then
+              let (ep, eg) := enumFullPath st subCanon
+              some { ty := .enumTag ep eg, isConst := outerConst }
+            else
+              (lookupClassBaseCanon? st cc).bind fun bc => findInCls bc (hf - 1)
+          else
+            (lookupClassBaseCanon? st cc).bind fun bc => findInCls bc (hf - 1)
+    findInCls clsCanon 16
+where
+  /-- Pure scope-aware type resolver for `ConstEvalScope`, overload ranking, and deduction. -/
+  resolveTypeInMonoPure (st : MonoState) (curNs : List String) (usings : ScopeUsings)
+      (qt : QualType) (fuel : Nat := 16) : QualType :=
+    if fuel == 0 then qt
+    else
+      let go (t : QualType) := resolveTypeInMonoPure st curNs usings t (fuel - 1)
+      match qt.ty with
+      | .ptr e => { qt with ty := .ptr (go e) }
+      | .ref e => mkRefCollapsed false (go e)
+      | .rvalRef e => mkRefCollapsed true (go e)
+      | .array e l => { qt with ty := .array (go e) l }
+      | .optional e => { qt with ty := .optional (go e) }
+      | .expected o er => { qt with ty := .expected (go o) (go er) }
+      | .span e => { qt with ty := .span (go e) }
+      | .uniquePtr e => { qt with ty := .uniquePtr (go e) }
+      | .boringArray e => { qt with ty := .boringArray (go e) }
+      | .inplaceVector e c => { qt with ty := .inplaceVector (go e) c }
+      | .tuple ts => { qt with ty := .tuple (ts.map go) }
+      | .fnPtr ret ps => { qt with ty := .fnPtr (go ret) (ps.map go) }
+      | .named path isG =>
+        if !isG && path.length == 1 then
+          if let some tgt := usings.typeAliases.get? path.head! then
+            if tgt.ty != qt.ty then
+              composeQual qt.isConst (resolveTypeInMonoPure st curNs usings tgt (fuel - 1))
+            else qt
+          else if let some (aNs, tgt) := lookupInNsTable st.nsAliases curNs usings path false then
+            composeQual qt.isConst
+              (resolveTypeInMonoPure st aNs (activeUsingsAt st aNs) tgt (fuel - 1))
+          else if let some clsC := lookupInNsTable st.nsClasses curNs usings path false then
+            let cNs := st.concreteClassNs.getD clsC []
+            let cd? := lookupClassDeclAny? st clsC
+            let rawNm := cd?.map (·.name) |>.getD clsC
+            let isU := cd?.map (·.isUnion) |>.getD false
+            let (fp, fg) := instFullPath cNs rawNm
+            { ty := if isU then .unionTag fp fg else .structTag fp fg, isConst := qt.isConst }
+          else if let some enmC := lookupInNsTable st.nsEnums curNs usings path false then
+            let (ep, eg) := enumFullPath st enmC
+            { ty := .enumTag ep eg, isConst := qt.isConst }
+          else qt
+        else if let some (aNs, tgt) := lookupInNsTable st.nsAliases curNs usings path isG then
+          composeQual qt.isConst
+            (resolveTypeInMonoPure st aNs (activeUsingsAt st aNs) tgt (fuel - 1))
+        else if let some clsC := lookupInNsTable st.nsClasses curNs usings path isG then
+          let cNs := st.concreteClassNs.getD clsC []
+          let cd? := lookupClassDeclAny? st clsC
+          let rawNm := cd?.map (·.name) |>.getD clsC
+          let isU := cd?.map (·.isUnion) |>.getD false
+          let (fp, fg) := instFullPath cNs rawNm
+          { ty := if isU then .unionTag fp fg else .structTag fp fg, isConst := qt.isConst }
+        else if let some enmC := lookupInNsTable st.nsEnums curNs usings path isG then
+          let (ep, eg) := enumFullPath st enmC
+          { ty := .enumTag ep eg, isConst := qt.isConst }
+        else if path.length >= 2 then
+          let hit? := (List.range (path.length - 1)).reverse.findSome? fun idx =>
+            let k := idx + 1
+            let pfx := path.take k
+            let tail := path.drop k
+            let pfxQt := QualType.plain (.named pfx isG)
+            (resolveClassNameCanon? st curNs usings pfxQt).bind fun cc =>
+              resolveMemberTypePure? st cc tail qt.isConst (fuel - 1)
+          hit?.getD qt
+        else qt
+      | .structTag path isG =>
+        if let some clsC := lookupInNsTable st.nsClasses curNs usings path isG then
+          let cNs := st.concreteClassNs.getD clsC []
+          let rawNm := (lookupClassDeclAny? st clsC).map (·.name) |>.getD clsC
+          let (fp, fg) := instFullPath cNs rawNm
+          { ty := .structTag fp fg, isConst := qt.isConst }
+        else qt
+      | .unionTag path isG =>
+        if let some clsC := lookupInNsTable st.nsClasses curNs usings path isG then
+          let cNs := st.concreteClassNs.getD clsC []
+          let rawNm := (lookupClassDeclAny? st clsC).map (·.name) |>.getD clsC
+          let (fp, fg) := instFullPath cNs rawNm
+          { ty := .unionTag fp fg, isConst := qt.isConst }
+        else qt
+      | .enumTag path isG =>
+        if let some enmC := lookupInNsTable st.nsEnums curNs usings path isG then
+          let (ep, eg) := enumFullPath st enmC
+          { ty := .enumTag ep eg, isConst := qt.isConst }
+        else qt
+      | _ => qt
+
+/-- Exported pure scope-aware type resolver for `ConstEvalScope`, ranking, and deduction. -/
+def resolveTypeInMono (st : MonoState) (curNs : List String) (usings : ScopeUsings)
+    (qt : QualType) (fuel : Nat := 16) : QualType :=
+  resolveMemberTypePure?.resolveTypeInMonoPure st curNs usings qt fuel
+
+private def directConstExact? (ce : ConstEvalEnv) (fp : List String) :
+    Option (Option QualType × Int) :=
+  let j := String.intercalate "::" fp
+  let m := manglePath fp
+  let val? := (ce.consts.get? j).orElse fun () =>
+    (ce.consts.get? m).orElse fun () =>
+      match fp with | [s] => ce.consts.get? s | _ => none
+  val?.map fun v =>
+    let ty? := (ce.constTys.get? j).orElse fun () =>
+      (ce.constTys.get? m).orElse fun () =>
+        match fp with | [s] => ce.constTys.get? s | _ => none
+    (ty?, v)
+
+private def directConstTyExact? (ce : ConstEvalEnv) (fp : List String) : Option QualType :=
+  let j := String.intercalate "::" fp
+  let m := manglePath fp
+  (ce.constTys.get? j).orElse fun () =>
+    (ce.constTys.get? m).orElse fun () =>
+      match fp with | [s] => ce.constTys.get? s | _ => none
+
+private partial def lookupClassConstValInHierarchy? (st : MonoState) (clsCanon item : String)
+    (fuel : Nat := 16) : Option (Option QualType × Int) :=
+  if fuel == 0 then none
   else
-    let bc ← lookupInNsTable st.nsClasses cNs cU bPath bIsG
-    if bc == clsCanon then none else some bc
+    let cNs := st.concreteClassNs.getD clsCanon []
+    let rawNm := (lookupClassDeclAny? st clsCanon).map (·.name) |>.getD clsCanon
+    let hit? := (directConstExact? st.constEnv (cNs ++ [rawNm, item])).orElse fun () =>
+      (directConstExact? st.constEnv [clsCanon, item])
+    hit?.orElse fun () =>
+      (lookupClassBaseCanon? st clsCanon).bind fun bc =>
+        lookupClassConstValInHierarchy? st bc item (fuel - 1)
+
+private def lookupEnumBaseScoped? (st : MonoState) (curNs : List String) (usings : ScopeUsings)
+    (path : List String) (isG : Bool := false) : Option QualType :=
+  let scopedHit := (lookupInNsTable st.nsEnums curNs usings path isG).bind fun ec =>
+    st.constEnv.enumBases.get? ec
+  scopedHit.orElse fun () =>
+    if isG || path.length == 1 then
+      (st.constEnv.enumBases.get? (String.intercalate "::" path)).orElse fun () =>
+        st.constEnv.enumBases.get? (manglePath path)
+    else none
+
+private def isScopedEnumScoped? (st : MonoState) (curNs : List String) (usings : ScopeUsings)
+    (path : List String) (isG : Bool := false) : Bool :=
+  match lookupInNsTable st.nsEnums curNs usings path isG with
+  | some ec => st.constEnv.scopedEnums.contains ec
+  | none =>
+    if isG || path.length == 1 then
+      st.constEnv.scopedEnums.contains (String.intercalate "::" path) ||
+      st.constEnv.scopedEnums.contains (manglePath path)
+    else false
+
+private def directFnExact? (ce : ConstEvalEnv) (fp : List String) : Option ConstEvalFn :=
+  let j := String.intercalate "::" fp
+  let m := manglePath fp
+  (ce.fns.get? j).orElse fun () => ce.fns.get? m
+
+private def directFnsExact (ce : ConstEvalEnv) (fp : List String) : List ConstEvalFn :=
+  let j := String.intercalate "::" fp
+  let m := manglePath fp
+  match ce.fnOverloads.get? j with
+  | some xs => xs
+  | none =>
+    match ce.fnOverloads.get? m with
+    | some xs => xs
+    | none =>
+      match directFnExact? ce fp with
+      | some f => [f]
+      | none => []
+
+/-- Build a strictly namespace- and `using`-scoped `ConstEvalScope` for `MonoTemplates`. -/
+def MonoState.toConstEvalScope (st : MonoState) (curNs : List String)
+    (usings : ScopeUsings) : ConstEvalScope :=
+  let effScope (fnNs? : Option (List String)) : List String × ScopeUsings :=
+    match fnNs? with
+    | some fns => (fns, activeUsingsAt st fns)
+    | none => (curNs, usings)
+  let tryCanonAgg (c : String) : Option C0Type :=
+    if st.constEnv.layoutEnv.structs.contains c then some (.structRef c)
+    else if st.constEnv.layoutEnv.unions.contains c then some (.unionRef c)
+    else none
+  let resolveAggAt (fnNs? : Option (List String)) (p : List String) (g : Bool) : Option C0Type :=
+    let (ns, u) := effScope fnNs?
+    (resolveClassNameCanon? st ns u (QualType.plain (.named p g))).bind tryCanonAgg
+      |>.orElse fun () => if !g && p.length == 1 then tryCanonAgg p.head! else none
+  {
+    layoutEnv := st.constEnv.layoutEnv
+    resolveAlias := fun qt => resolveTypeInMono st curNs usings qt
+    lookupEnumBase := fun p => lookupEnumBaseScoped? st curNs usings p false
+    resolveAggRef? := fun p => resolveAggAt none p false
+    resolveAliasIn? := some fun fnNs? qt =>
+      let (ns, u) := effScope fnNs?
+      resolveTypeInMono st ns u qt
+    lookupEnumBaseIn? := some fun fnNs? p g =>
+      let (ns, u) := effScope fnNs?
+      lookupEnumBaseScoped? st ns u p g
+    resolveAggRefIn? := some resolveAggAt
+    isScopedEnum := fun p => isScopedEnumScoped? st curNs usings p false
+    isScopedEnumIn? := some fun fnNs? p g =>
+      let (ns, u) := effScope fnNs?
+      isScopedEnumScoped? st ns u p g
+    resolveType := fun fnNs? qt =>
+      let (ns, u) := effScope fnNs?
+      pure (resolveTypeInMono st ns u qt)
+    lookupConst := fun fnNs? path isG _ => do
+      let (ns, u) := effScope fnNs?
+      let lookupQualAgg (clsPath : List String) (item : String) (g : Bool) :
+          Option (Option QualType × Int) :=
+        let clsHit := (resolveClassNameCanon? st ns u (QualType.plain (.named clsPath g))).bind
+          fun cc => lookupClassConstValInHierarchy? st cc item
+        clsHit.orElse fun () =>
+          (lookupInNsTable st.nsEnums ns u clsPath g).bind fun ec =>
+            let (ep, _) := enumFullPath st ec
+            directConstExact? st.constEnv (ep ++ [item])
+              |>.orElse fun () => directConstExact? st.constEnv [ec, item]
+      if isG then
+        let hit := (directConstExact? st.constEnv path).orElse fun () =>
+          if path.length >= 2 then lookupQualAgg path.dropLast path.getLast! true else none
+        return hit
+      match path with
+      | [] => return none
+      | [nm] =>
+        if let some symP := u.symbolImports.get? nm then
+          if let some hit := directConstExact? st.constEnv symP then return some hit
+        for pfx in enclosingNsPrefixes ns do
+          if let some hit := directConstExact? st.constEnv (pfx ++ [nm]) then return some hit
+        for uns in u.usingNamespaces do
+          if let some hit := directConstExact? st.constEnv (uns ++ [nm]) then return some hit
+        return none
+      | head :: rest =>
+        for pfx in enclosingNsPrefixes ns do
+          if let some hit := directConstExact? st.constEnv (pfx ++ path) then return some hit
+        if let some symP := u.symbolImports.get? head then
+          if let some hit := directConstExact? st.constEnv (symP ++ rest) then return some hit
+        if let some hit := lookupQualAgg path.dropLast path.getLast! false then return some hit
+        for uns in u.usingNamespaces do
+          if let some hit := directConstExact? st.constEnv (uns ++ path) then return some hit
+        -- Already-mangled canonical class path emitted by `prepareConstExpr`
+        let pfxM := manglePath path.dropLast
+        if st.emittedClassDecls.contains pfxM || st.concreteClasses.contains pfxM then
+          return lookupClassConstValInHierarchy? st pfxM path.getLast!
+        return none
+    lookupSizeofSym? := fun fnNs? path isG =>
+      let (ns, u) := effScope fnNs?
+      (lookupInNsTable st.nsConstVars ns u path isG).orElse fun () =>
+        if isG then directConstTyExact? st.constEnv path
+        else match path with
+          | [] => none
+          | [nm] =>
+            let sHit := (u.symbolImports.get? nm).bind (directConstTyExact? st.constEnv)
+            let nsHit := (enclosingNsPrefixes ns).findSome? fun pfx =>
+              directConstTyExact? st.constEnv (pfx ++ [nm])
+            let uHit := u.usingNamespaces.findSome? fun uns =>
+              directConstTyExact? st.constEnv (uns ++ [nm])
+            sHit.orElse fun () => nsHit.orElse fun () => uHit
+          | head :: rest =>
+            let nsHit := (enclosingNsPrefixes ns).findSome? fun pfx =>
+              directConstTyExact? st.constEnv (pfx ++ path)
+            let sHit := (u.symbolImports.get? head).bind fun sp =>
+              directConstTyExact? st.constEnv (sp ++ rest)
+            let uHit := u.usingNamespaces.findSome? fun uns =>
+              directConstTyExact? st.constEnv (uns ++ path)
+            nsHit.orElse fun () => sHit.orElse fun () => uHit
+    lookupFn := fun fnNs? path isG =>
+      let (ns, u) := effScope fnNs?
+      if isG then
+        (directFnExact? st.constEnv path).orElse fun () =>
+          if path.length >= 2 then
+            (resolveClassNameCanon? st ns u (QualType.plain (.named path.dropLast true))).bind
+              fun cc => directFnExact? st.constEnv [cc, path.getLast!]
+          else none
+      else match path with
+        | [] => none
+        | [nm] =>
+          let sHit := (u.symbolImports.get? nm).bind (directFnExact? st.constEnv)
+          let nsHit := (enclosingNsPrefixes ns).findSome? fun pfx =>
+            directFnExact? st.constEnv (pfx ++ [nm])
+          let uHit := u.usingNamespaces.findSome? fun uns =>
+            directFnExact? st.constEnv (uns ++ [nm])
+          sHit.orElse fun () => nsHit.orElse fun () => uHit
+        | head :: rest =>
+          let nsHit := (enclosingNsPrefixes ns).findSome? fun pfx =>
+            directFnExact? st.constEnv (pfx ++ path)
+          let sHit := (u.symbolImports.get? head).bind fun sp =>
+            directFnExact? st.constEnv (sp ++ rest)
+          let clsHit :=
+            (resolveClassNameCanon? st ns u (QualType.plain (.named path.dropLast false))).bind
+              fun cc => directFnExact? st.constEnv [cc, path.getLast!]
+          let uHit := u.usingNamespaces.findSome? fun uns =>
+            directFnExact? st.constEnv (uns ++ path)
+          nsHit.orElse fun () => sHit.orElse fun () => clsHit.orElse fun () => uHit
+    lookupFns? := some fun fnNs? path isG =>
+      let (ns, u) := effScope fnNs?
+      let nonEmpty (xs : List ConstEvalFn) : Option (List ConstEvalFn) :=
+        if xs.isEmpty then none else some xs
+      if isG then
+        (nonEmpty (directFnsExact st.constEnv path)).orElse (fun () =>
+          if path.length >= 2 then
+            (resolveClassNameCanon? st ns u (QualType.plain (.named path.dropLast true))).bind
+              fun cc => nonEmpty (directFnsExact st.constEnv [cc, path.getLast!])
+          else none) |>.getD []
+      else match path with
+        | [] => []
+        | [nm] =>
+          let sHit := (u.symbolImports.get? nm).bind fun sp =>
+            nonEmpty (directFnsExact st.constEnv sp)
+          let nsHit := (enclosingNsPrefixes ns).findSome? fun pfx =>
+            nonEmpty (directFnsExact st.constEnv (pfx ++ [nm]))
+          let uHit := u.usingNamespaces.findSome? fun uns =>
+            nonEmpty (directFnsExact st.constEnv (uns ++ [nm]))
+          (sHit.orElse fun () => nsHit.orElse fun () => uHit).getD []
+        | head :: rest =>
+          let nsHit := (enclosingNsPrefixes ns).findSome? fun pfx =>
+            nonEmpty (directFnsExact st.constEnv (pfx ++ path))
+          let sHit := (u.symbolImports.get? head).bind fun sp =>
+            nonEmpty (directFnsExact st.constEnv (sp ++ rest))
+          let clsHit :=
+            (resolveClassNameCanon? st ns u (QualType.plain (.named path.dropLast false))).bind
+              fun cc => nonEmpty (directFnsExact st.constEnv [cc, path.getLast!])
+          let uHit := u.usingNamespaces.findSome? fun uns =>
+            nonEmpty (directFnsExact st.constEnv (uns ++ path))
+          (nsHit.orElse fun () => sHit.orElse fun () => clsHit.orElse fun () => uHit).getD []
+  }
+
+/-- Collect transitively flattened base fields and polymorphism for `using Base::Base;` classes
+matching `Cxx17Sugar.expandSingleInheritance`. -/
+private partial def collectFlattenedBaseFields (st : MonoState) (clsCanon : String)
+    (fuel : Nat := 16) : Option (List CppFieldDecl × Bool) :=
+  if fuel == 0 then none
+  else match lookupClassDeclAny? st clsCanon with
+  | none => none
+  | some cd =>
+    let ownPoly := classDeclaresVirtualWith cd
+    if cd.inheritBaseCtors.isEmpty then
+      some (cd.fields, ownPoly)
+    else match lookupClassBaseCanon? st clsCanon with
+      | none => some (cd.fields, ownPoly)
+      | some bc =>
+        (collectFlattenedBaseFields st bc (fuel - 1)).map fun (bFlds, bPoly) =>
+          (bFlds ++ cd.fields, bPoly || ownPoly)
+
+/-- Compute and register SysV LP64 class layout matching both `Cxx17Sugar.expandSingleInheritance`
+(`using Base::Base;` field flattening) and `Obj/Hierarchy.buildClassHierarchies` (`__base` /
+`u32 __vtag` layout). Refuses to register a bogus partial layout if base layout is missing. -/
+def MonoState.registerClassLayoutInMono (st : MonoState) (curNs : List String)
+    (usings : ScopeUsings) (canonName : String) (cd : ClassDecl)
+    (extraMethods : List MethodDecl := []) : MonoState :=
+  if cd.isForwardDecl || cd.bases.length > 1 || cd.baseTemplateArgs.isSome then st
+  else
+    let sc := st.toConstEvalScope curNs usings
+    let bSpec? := cd.baseClass.orElse fun () =>
+      cd.bases.head?.map fun b => (b.isGlobal, b.basePath)
+    let layoutInputs? : Option (List FieldDecl × List CppFieldDecl) :=
+      match bSpec? with
+      | none =>
+        let isPoly := classDeclaresVirtualWith cd extraMethods
+        let hdr := if isPoly then [{ name := some "__vtag", ty := .u32 }] else []
+        some (hdr, cd.fields)
+      | some (bIsG, bPath) =>
+        match resolveClassNameCanon? st curNs usings (QualType.plain (.named bPath bIsG)) with
+        | none => none
+        | some bCanon =>
+          if bCanon == canonName || !st.constEnv.layoutEnv.structs.contains bCanon then none
+          else if cd.inheritBaseCtors.isEmpty then
+            some ([{ name := some "__base", ty := .structRef bCanon }], cd.fields)
+          else
+            match collectFlattenedBaseFields st bCanon with
+            | none => none
+            | some (bFlds, bPoly) =>
+              let isPoly := bPoly || classDeclaresVirtualWith cd extraMethods
+              let hdr := if isPoly then [{ name := some "__vtag", ty := .u32 }] else []
+              some (hdr, bFlds ++ cd.fields)
+    match layoutInputs? with
+    | none => st
+    | some (hdr, flds) =>
+      let ce' := st.constEnv.registerClassLayoutWith canonName cd.isUnion hdr flds
+        sc.resolveAlias sc.lookupEnumBase sc.resolveAggRef?
+        (some (sc.lookupEnumBaseAt none)) (some (sc.resolveAggRefAt none))
+      { st with constEnv := ce' }
 
 partial def lookupClassFieldInHierarchy? (st : MonoState) (clsCanon fld : String)
     (fuel : Nat := 16) : Option QualType :=
@@ -556,89 +1017,102 @@ partial def lookupClassTmplMethodsInHierarchy (st : MonoState) (clsCanon meth : 
       | some bc => lookupClassTmplMethodsInHierarchy st bc meth (fuel - 1)
       | none => []
 
-private partial def concreteParamMatches (st : MonoState) (curNs : List String)
-    (usings : ScopeUsings) (pTy : QualType) (aTy? : Option QualType) : Bool :=
-  match aTy? with
-  | none => true
-  | some aTy =>
-    let aVal := aTy.stripRef
-    match pTy.ty with
-    | .ref pIn =>
-      if !pIn.isConst && aVal.isConst then false
-      else concreteParamMatches st curNs usings pIn (some aVal)
-    | .rvalRef pIn =>
-      if !pIn.isConst && aVal.isConst then false
-      else concreteParamMatches st curNs usings pIn (some aVal)
-    | .ptr pIn =>
-      match aVal.ty with
-      | .nullptrTy => true
-      | .ptr aIn =>
-        if !pIn.isConst && aIn.isConst then false
-        else if pIn.ty == .void || aIn.ty == .void then true
-        else pIn.ty == aIn.ty
-      | .array aIn _ =>
-        if !pIn.isConst && aIn.isConst then false
-        else if pIn.ty == .void then true
-        else pIn.ty == aIn.ty
-      | _ => false
-    | .bool | .int _ _ | .f64 =>
-      match aVal.ty with
-      | .bool | .int _ _ | .f64 => true
-      | _ => false
-    | .span pIn =>
-      match aVal.ty with
-      | .span aIn =>
-        if !pIn.isConst && aIn.isConst then false
-        else pIn.ty == aIn.ty
-      | _ => false
-    | _ =>
-      match resolveClassNameCanon? st curNs usings pTy,
-            resolveClassNameCanon? st curNs usings aVal with
-      | some pc, some ac => pc == ac
-      | _, _ => pTy.ty == aVal.ty
+/-- Non-dominated Pareto frontier of conversion rank vectors among concrete non-template
+functions `cands` for `argTys`. -/
+def concreteFnRankFrontier (st : MonoState) (curNs : List String) (usings : ScopeUsings)
+    (cands : List FnDecl) (argTys : List (Option QualType))
+    (argLVals : List Bool) : List (List Nat) := Id.run do
+  let sc := st.toConstEvalScope curNs usings
+  let isDeriv := isQualTypeDerivedFrom st curNs usings
+  let mut ranks : List (List Nat) := []
+  for fd in cands do
+    if let some r := rankInstantiatedFnParams sc.resolveAlias sc.lookupEnumBase isDeriv
+        fd.params argTys argLVals sc.isScopedEnum then
+      ranks := ranks ++ [r]
+  return paretoFrontierRanks ranks
 
-partial def hasMatchingConcreteMethod (st : MonoState) (curNs : List String)
+/-- Non-dominated Pareto frontier of conversion rank vectors among concrete/lazy non-template
+methods named `meth` on `clsCanon` (and its base classes) for `argTys`. -/
+partial def concreteMethodRankFrontier (st : MonoState) (curNs : List String)
     (usings : ScopeUsings) (clsCanon meth : String) (recvIsConst : Option Bool)
-    (argTys : List (Option QualType)) (fuel : Nat := 16) : Bool :=
-  if fuel == 0 then false
+    (argTys : List (Option QualType)) (argLVals : List Bool)
+    (fuel : Nat := 16) : List (List Nat) :=
+  if fuel == 0 then []
   else
+    let sc := st.toConstEvalScope curNs usings
+    let isDeriv := isQualTypeDerivedFrom st curNs usings
     let concreteMs := (lookupClassDeclAny? st clsCanon).map (·.methods) |>.getD []
     let lazyMs := (st.lazyClassMethods.getD clsCanon []).map (·.md)
     let allMs := (concreteMs ++ lazyMs).filter (·.name == meth)
-    let hitHere := allMs.any fun m =>
-      let constOk := match recvIsConst with
-        | some true => m.isConst || m.isStatic
-        | _ => true
-      constOk &&
-      argTys.length <= m.params.length &&
-      (m.params.drop argTys.length).all (·.defaultVal.isSome) &&
-      ((m.params.take argTys.length).zip argTys).all fun (p, a?) =>
-        concreteParamMatches st curNs usings p.ty a?
-    if hitHere then true
+    let ranksHere := Id.run do
+      let mut ranks : List (List Nat) := []
+      for m in allMs do
+        let constOk := match recvIsConst with
+          | some true => m.isConst || m.isStatic
+          | _ => true
+        if constOk then
+          if let some r := rankInstantiatedFnParams sc.resolveAlias sc.lookupEnumBase isDeriv
+              m.params argTys argLVals sc.isScopedEnum then
+            ranks := ranks ++ [r]
+      return paretoFrontierRanks ranks
+    if !ranksHere.isEmpty then ranksHere
     else match lookupClassBaseCanon? st clsCanon with
       | some bc =>
-        hasMatchingConcreteMethod st curNs usings bc meth recvIsConst argTys (fuel - 1)
-      | none => false
+        concreteMethodRankFrontier st curNs usings bc meth recvIsConst argTys argLVals (fuel - 1)
+      | none => []
+
+private def unwrapMiniEnum (st : MonoState) (curNs : List String) (usings : ScopeUsings)
+    (qt : QualType) : QualType :=
+  let rqt := resolveTypeInMono st curNs usings qt.stripRef
+  match rqt.ty with
+  | .enumTag p isG | .named p isG =>
+    if isScopedEnumScoped? st curNs usings p isG then rqt
+    else match lookupEnumBaseScoped? st curNs usings p isG with
+      | some bty => resolveTypeInMono st curNs usings bty
+      | none => rqt
+  | _ => rqt
+
+private def intPromoteMiniTy (ty : CppType) : CppType :=
+  match ty with
+  | .bool => CppType.i32
+  | .int _ w => if w < 32 then CppType.i32 else ty
+  | other => other
+
+private def isArithMiniTy : CppType → Bool
+  | .bool | .int _ _ | .f64 => true
+  | _ => false
+
+private def usualArithMiniTy (t1 t2 : CppType) : Option CppType :=
+  if !isArithMiniTy t1 || !isArithMiniTy t2 then none
+  else if t1 == .f64 || t2 == .f64 then some .f64
+  else
+    let p1 := intPromoteMiniTy t1
+    let p2 := intPromoteMiniTy t2
+    match p1, p2 with
+    | .int s1 w1, .int s2 w2 =>
+      let (cs, cw) := usualArithSignedBits s1 w1 s2 w2
+      some (.int cs cw)
+    | _, _ => some p1
+
+private def binOpToOverloadOp? : BinOp → Option OverloadOp
+  | .add => some .add | .sub => some .sub | .mul => some .mul
+  | .div => some .div | .mod => some .mod | .bitand => some .bitand
+  | .bitor => some .bitor | .bitxor => some .bitxor
+  | .shl => some .shl | .shr => some .shr
+  | .eq => some .eq | .ne => some .ne | .lt => some .lt
+  | .le => some .le | .gt => some .gt | .ge => some .ge
+  | _ => none
 
 private def lookupQualVarMini (st : MonoState) (curNs : List String) (usings : ScopeUsings)
     (path : List String) (isG : Bool) : Option QualType :=
-  if let some qt := lookupInNsTable st.nsConstVars curNs usings path isG then some qt
-  else
-    let direct? (p : List String) : Option QualType :=
-      (st.constEnv.constTys.get? (String.intercalate "::" p)).orElse fun () =>
-        st.constEnv.constTys.get? (manglePath p)
-    let fromConst :=
-      if isG then direct? path
-      else (enclosingNsPrefixes curNs).findSome? fun pfx => direct? (pfx ++ path)
-    fromConst.orElse fun () =>
-      if path.length >= 2 then
-        let clsPath := path.dropLast
-        let item := path.getLast!
-        let clsQt := QualType.plain (.named clsPath isG)
-        (resolveClassNameCanon? st curNs usings clsQt).bind fun clsCanon =>
-          (lookupClassDeclAny? st clsCanon).bind fun cd =>
-            (cd.consts.find? (·.name == item)).map (·.ty)
-      else none
+  let sc := st.toConstEvalScope curNs usings
+  (sc.lookupSizeofSym? none path isG).orElse fun () =>
+    if path.length >= 2 then
+      let clsPath := path.dropLast
+      let item := path.getLast!
+      (resolveClassNameCanon? st curNs usings (QualType.plain (.named clsPath isG))).bind
+        fun clsCanon => lookupClassConstInHierarchy? st clsCanon item
+    else none
 
 partial def inferMiniExprTy (st : MonoState) (curNs : List String) (usings : ScopeUsings)
     (mEnv : MiniTypeEnv) : CppExpr → Option QualType
@@ -652,12 +1126,17 @@ partial def inferMiniExprTy (st : MonoState) (curNs : List String) (usings : Sco
   | .thisExpr => mEnv.locals.get? "this"
   | .var nm =>
     (mEnv.locals.get? nm).orElse fun () =>
-      (lookupInNsTable st.nsConstVars curNs usings [nm] false).orElse fun () =>
-        (st.constEnv.constTys.get? nm).orElse fun () =>
-          mEnv.enclosingClass?.bind fun clsCanon =>
-            (lookupClassFieldInHierarchy? st clsCanon nm).orElse fun () =>
-              (lookupClassDeclAny? st clsCanon).bind fun cd =>
-                (cd.consts.find? (·.name == nm)).map (·.ty)
+      let fromCls := mEnv.enclosingClass?.bind fun clsCanon =>
+        let fldHit :=
+          if mEnv.locals.contains "this" then
+            (lookupClassFieldInHierarchy? st clsCanon nm).map fun fty =>
+              let thisConst := (mEnv.locals.get? "this").map (fun t =>
+                match t.ty with | .ptr inn => inn.isConst | _ => false) |>.getD false
+              { fty with isConst := thisConst || fty.isConst }
+          else none
+        fldHit.orElse fun () => lookupClassConstInHierarchy? st clsCanon nm
+      fromCls.orElse fun () =>
+        (st.toConstEvalScope curNs usings).lookupSizeofSym? none [nm] false
   | .qualVar path isG => lookupQualVarMini st curNs usings path isG
   | .cast ty _ | .staticCast ty _ | .reinterpretCast ty _ => some ty
   | .sizeofTy _ | .sizeofExpr _ | .alignofTy _ | .offsetof _ _ | .sizeofPack _ =>
@@ -676,12 +1155,77 @@ partial def inferMiniExprTy (st : MonoState) (curNs : List String) (usings : Sco
     (inferMiniExprTy st curNs usings mEnv sub).map fun qt =>
       QualType.plain (.ptr qt.stripRef)
   | .unary .lognot _ => some (QualType.plain .bool)
-  | .unary _ sub => inferMiniExprTy st curNs usings mEnv sub
-  | .binary op l _ =>
+  | .unary op sub =>
+    (inferMiniExprTy st curNs usings mEnv sub).map fun qt =>
+      let u := unwrapMiniEnum st curNs usings qt
+      match op with
+      | .neg | .pos | .bitnot =>
+        if u.ty == .f64 then QualType.plain .f64
+        else if isArithMiniTy u.ty then QualType.plain (intPromoteMiniTy u.ty)
+        else qt
+      | _ => qt
+  | .binary op l r =>
     match op with
     | .eq | .ne | .lt | .le | .gt | .ge | .logand | .logor => some (QualType.plain .bool)
-    | _ => inferMiniExprTy st curNs usings mEnv l
-  | .ternary _ t _ => inferMiniExprTy st curNs usings mEnv t
+    | .shl | .shr =>
+      (inferMiniExprTy st curNs usings mEnv l).map fun lt =>
+        let lu := unwrapMiniEnum st curNs usings lt
+        if isArithMiniTy lu.ty then QualType.plain (intPromoteMiniTy lu.ty) else lt
+    | _ =>
+      let lt? := inferMiniExprTy st curNs usings mEnv l
+      let rt? := inferMiniExprTy st curNs usings mEnv r
+      match lt?, rt? with
+      | some lt, some rt =>
+        let lVal := resolveTypeInMono st curNs usings lt.stripRef
+        let rVal := resolveTypeInMono st curNs usings rt.stripRef
+        let opRet? := (resolveClassNameCanon? st curNs usings lVal mEnv.enclosingClass?).bind
+          fun cc => (binOpToOverloadOp? op).bind (lookupClassOperatorRetTy? st cc)
+        opRet?.orElse fun () =>
+          let lu := unwrapMiniEnum st curNs usings lVal
+          let ru := unwrapMiniEnum st curNs usings rVal
+          match op, lu.ty, ru.ty with
+          | .add, .ptr _, _ => some (QualType.plain lu.ty)
+          | .add, _, .ptr _ => some (QualType.plain ru.ty)
+          | .sub, .ptr _, .ptr _ => some (QualType.plain CppType.i64)
+          | .sub, .ptr _, _ => some (QualType.plain lu.ty)
+          | _, _, _ =>
+            (usualArithMiniTy lu.ty ru.ty).map QualType.plain |>.orElse fun () => some lt
+      | some lt, none => some lt
+      | none, some rt => some rt
+      | none, none => none
+  | .ternary _ t f =>
+    let tt? := inferMiniExprTy st curNs usings mEnv t
+    let ft? := inferMiniExprTy st curNs usings mEnv f
+    match tt?, ft? with
+    | some tt, some ft =>
+      let tVal := resolveTypeInMono st curNs usings tt.stripRef
+      let fVal := resolveTypeInMono st curNs usings ft.stripRef
+      if canonQualEq { tVal with isConst := false } { fVal with isConst := false } &&
+          (tVal.ty matches .enumTag _ _) then
+        some (QualType.plain tVal.ty)
+      else
+        let tu := unwrapMiniEnum st curNs usings tVal
+        let fu := unwrapMiniEnum st curNs usings fVal
+        if isArithMiniTy tu.ty && isArithMiniTy fu.ty then
+          (usualArithMiniTy tu.ty fu.ty).map QualType.plain
+        else match tVal.ty, fVal.ty with
+          | .nullptrTy, .ptr _ => some (QualType.plain fVal.ty)
+          | .ptr _, .nullptrTy => some (QualType.plain tVal.ty)
+          | .ptr p1, .ptr p2 =>
+            let mc := p1.isConst || p2.isConst
+            if p1.ty == .void || p2.ty == .void then
+              some (QualType.plain (.ptr { ty := .void, isConst := mc }))
+            else if canonQualEq { p1 with isConst := false } { p2 with isConst := false } then
+              some (QualType.plain (.ptr { p1 with isConst := mc }))
+            else if isQualTypeDerivedFrom st curNs usings p1 p2 then
+              some (QualType.plain (.ptr { p2 with isConst := mc }))
+            else if isQualTypeDerivedFrom st curNs usings p2 p1 then
+              some (QualType.plain (.ptr { p1 with isConst := mc }))
+            else some tt
+          | _, _ => some tt
+    | some tt, none => some tt
+    | none, some ft => some ft
+    | none, none => none
   | .field base fld =>
     (inferMiniExprTy st curNs usings mEnv base).bind fun bt =>
       (resolveClassNameCanon? st curNs usings bt mEnv.enclosingClass?).bind fun clsCanon =>
@@ -754,37 +1298,55 @@ partial def inferMiniExprTy (st : MonoState) (curNs : List String) (usings : Sco
   | .stdCall "find" _ [] => some (QualType.plain (.optional (QualType.plain CppType.u64)))
   | .stdCall "cpp0::is_a" _ _ => some (QualType.plain .bool)
   | .stdCall "cpp0::dyn_cast" [t] _ => some (QualType.plain (.ptr t))
-  | .call fnPath isG _ =>
+  | .call fnPath isG args =>
+    let pickConcreteRetTy (fc : String) : Option QualType :=
+      match st.concreteFns.get? fc with
+      | none | some [] => none
+      | some [fd] => some fd.retTy
+      | some fds =>
+        let aTys := args.map (inferMiniExprTy st curNs usings mEnv)
+        let sc := st.toConstEvalScope curNs usings
+        let isDeriv := isQualTypeDerivedFrom st curNs usings
+        let aLVs := args.map fun | .var _ | .unary .deref _ | .arrow _ _ | .index _ _ => true
+                                 | _ => false
+        let ranked := fds.filterMap fun fd =>
+          (rankInstantiatedFnParams sc.resolveAlias sc.lookupEnumBase isDeriv
+            fd.params aTys aLVs sc.isScopedEnum).map fun r => (fd, r)
+        let best := ranked.filter fun (_, rA) =>
+          !ranked.any fun (_, rB) => isBetterRankList rB rA
+        match best with
+        | [(w, _)] => some w.retTy
+        | _ => fds.head?.map (·.retTy)
     if !isG && fnPath.length == 1 then
-      if let some locTy := mEnv.locals.get? fnPath.head! then
-        (resolveClassNameCanon? st curNs usings locTy mEnv.enclosingClass?).bind fun clsCanon =>
-          (lookupClassMethodRetTy? st clsCanon "__op_call").orElse fun () =>
-            lookupClassOperatorRetTy? st clsCanon .call
-      else if let some clsCanon := lookupInNsTable st.nsClasses curNs usings fnPath isG then
-        let cNs := st.concreteClassNs.getD clsCanon []
-        let rawNm := (lookupClassDeclAny? st clsCanon).map (·.name) |>.getD clsCanon
-        let (fp, fg) := instFullPath cNs rawNm
-        some (QualType.plain (.structTag fp fg))
+      let nm := fnPath.head!
+      if let some locTy := mEnv.locals.get? nm then
+        let rLoc := resolveTypeInMono st curNs usings locTy.stripRef
+        match rLoc.ty with
+        | .fnPtr ret _ => some ret
+        | _ =>
+          (resolveClassNameCanon? st curNs usings rLoc mEnv.enclosingClass?).bind fun clsCanon =>
+            (lookupClassMethodRetTy? st clsCanon "__op_call").orElse fun () =>
+              lookupClassOperatorRetTy? st clsCanon .call
       else
-        let fnCanon? :=
-          if st.concreteFns.contains fnPath.head! then some fnPath.head!
-          else lookupInNsTable st.nsFns curNs usings fnPath isG
-        let fromFn := fnCanon?.bind fun fc =>
-          (st.concreteFns.get? fc).bind fun fds => fds.head?.map (·.retTy)
-        fromFn.orElse fun () =>
-          mEnv.enclosingClass?.bind fun encC =>
-            lookupClassMethodRetTy? st encC fnPath.head!
+        let fromEnc := mEnv.enclosingClass?.bind fun encC =>
+          lookupClassMethodRetTy? st encC nm
+        fromEnc.orElse fun () =>
+          if let some clsCanon := lookupInNsTable st.nsClasses curNs usings fnPath false then
+            let cNs := st.concreteClassNs.getD clsCanon []
+            let rawNm := (lookupClassDeclAny? st clsCanon).map (·.name) |>.getD clsCanon
+            let (fp, fg) := instFullPath cNs rawNm
+            some (QualType.plain (.structTag fp fg))
+          else
+            let fnCanon? := (lookupInNsTable st.nsFns curNs usings fnPath false).orElse fun () =>
+              if st.concreteFns.contains nm then some nm else none
+            fnCanon?.bind pickConcreteRetTy
     else if let some clsCanon := lookupInNsTable st.nsClasses curNs usings fnPath isG then
       let cNs := st.concreteClassNs.getD clsCanon []
       let rawNm := (lookupClassDeclAny? st clsCanon).map (·.name) |>.getD clsCanon
       let (fp, fg) := instFullPath cNs rawNm
       some (QualType.plain (.structTag fp fg))
     else
-      let fnCanon? :=
-        if st.concreteFns.contains (manglePath fnPath) then some (manglePath fnPath)
-        else lookupInNsTable st.nsFns curNs usings fnPath isG
-      let fromFn := fnCanon?.bind fun fc =>
-        (st.concreteFns.get? fc).bind fun fds => fds.head?.map (·.retTy)
+      let fromFn := (lookupInNsTable st.nsFns curNs usings fnPath isG).bind pickConcreteRetTy
       fromFn.orElse fun () =>
         if fnPath.length >= 2 then
           let clsPath := fnPath.dropLast
@@ -829,9 +1391,13 @@ partial def inferMiniExprTy (st : MonoState) (curNs : List String) (usings : Sco
       | _ => none
   | .callExpr callee _ =>
     (inferMiniExprTy st curNs usings mEnv callee).bind fun ct =>
-      (resolveClassNameCanon? st curNs usings ct mEnv.enclosingClass?).bind fun clsCanon =>
-        (lookupClassMethodRetTy? st clsCanon "__op_call").orElse fun () =>
-          lookupClassOperatorRetTy? st clsCanon .call
+      let rct := resolveTypeInMono st curNs usings ct.stripRef
+      match rct.ty with
+      | .fnPtr ret _ => some ret
+      | _ =>
+        (resolveClassNameCanon? st curNs usings rct mEnv.enclosingClass?).bind fun clsCanon =>
+          (lookupClassMethodRetTy? st clsCanon "__op_call").orElse fun () =>
+            lookupClassOperatorRetTy? st clsCanon .call
   | _ => none
 
 def applyAutoQual (autoPat : QualType) (inferred : QualType) : QualType :=
@@ -896,18 +1462,39 @@ partial def qualifyPatternQualType (st : MonoState) (curNs : List String) (using
         qualifyPatternQualType st aNs (activeUsingsAt st aNs) tparamNames
           (composeQual qt.isConst tgt) (fuel - 1)
       else if let some clsC := lookupInNsTable st.nsClasses curNs usings [nm] false then
-        { qt with ty := .structTag [clsC] false }
+        let cNs := st.concreteClassNs.getD clsC []
+        let cd? := lookupClassDeclAny? st clsC
+        let rawNm := cd?.map (·.name) |>.getD clsC
+        let isU := cd?.map (·.isUnion) |>.getD false
+        let (fp, fg) := instFullPath cNs rawNm
+        { qt with ty := if isU then .unionTag fp fg else .structTag fp fg }
       else if let some enmC := lookupInNsTable st.nsEnums curNs usings [nm] false then
-        { qt with ty := .enumTag [enmC] false }
+        let (ep, eg) := enumFullPath st enmC
+        { qt with ty := .enumTag ep eg }
       else qt
     | .named p isG =>
       if let some (aNs, tgt) := lookupInNsTable st.nsAliases curNs usings p isG then
         qualifyPatternQualType st aNs (activeUsingsAt st aNs) tparamNames
           (composeQual qt.isConst tgt) (fuel - 1)
       else if let some clsC := lookupInNsTable st.nsClasses curNs usings p isG then
-        { qt with ty := .structTag [clsC] false }
+        let cNs := st.concreteClassNs.getD clsC []
+        let cd? := lookupClassDeclAny? st clsC
+        let rawNm := cd?.map (·.name) |>.getD clsC
+        let isU := cd?.map (·.isUnion) |>.getD false
+        let (fp, fg) := instFullPath cNs rawNm
+        { qt with ty := if isU then .unionTag fp fg else .structTag fp fg }
       else if let some enmC := lookupInNsTable st.nsEnums curNs usings p isG then
-        { qt with ty := .enumTag [enmC] false }
+        let (ep, eg) := enumFullPath st enmC
+        { qt with ty := .enumTag ep eg }
+      else if p.length >= 2 then
+        let hit? := (List.range (p.length - 1)).reverse.findSome? fun idx =>
+          let k := idx + 1
+          let pfx := p.take k
+          let tail := p.drop k
+          if !isG && pfx.length == 1 && tparamNames.contains pfx.head! then none
+          else (resolveClassNameCanon? st curNs usings (QualType.plain (.named pfx isG))).bind
+            fun cc => resolveMemberTypePure? st cc tail qt.isConst (fuel - 1)
+        hit?.getD qt
       else qt
     | .templateApp p isG args tail =>
       let args' := args.map qualTArg
@@ -995,15 +1582,32 @@ private def isMemBackedMiniExpr (mEnv : MiniTypeEnv) : CppExpr → Bool
   | .field b _ => isMemBackedMiniExpr mEnv b
   | _ => false
 
-private def checkFreeIdentMini (st : MonoState) (mEnv : MiniTypeEnv) (bound : Std.HashSet String)
-    (nm : String) (isCallCallee : Bool) (acc : List String × Bool) : List String × Bool :=
+private partial def hasNonStaticClassMethod? (st : MonoState) (clsCanon meth : String)
+    (fuel : Nat := 16) : Bool :=
+  if fuel == 0 then false
+  else
+    let fromConcrete := (lookupClassDeclAny? st clsCanon).any fun cd =>
+      cd.methods.any (fun m => m.name == meth && !m.isStatic)
+    let fromLazy := (st.lazyClassMethods.getD clsCanon []).any fun e =>
+      e.md.name == meth && !e.md.isStatic
+    let fromTmpl := (st.classTmplMethods.getD clsCanon []).any fun e =>
+      e.md.name == meth && !e.md.isStatic
+    if fromConcrete || fromLazy || fromTmpl then true
+    else match lookupClassBaseCanon? st clsCanon with
+      | some bc => hasNonStaticClassMethod? st bc meth (fuel - 1)
+      | none => false
+
+private def checkFreeIdentMini (st : MonoState) (mEnv : MiniTypeEnv)
+    (bound : Std.HashSet String) (nm : String) (isCallCallee : Bool)
+    (acc : List String × Bool) : List String × Bool :=
   if bound.contains nm then acc
   else if mEnv.locals.contains nm && nm != "this" then
     (if acc.1.contains nm then acc.1 else acc.1 ++ [nm], acc.2)
+  else if !mEnv.locals.contains "this" then acc
   else match mEnv.enclosingClass? with
     | some clsCanon =>
       let isFld := (lookupClassFieldInHierarchy? st clsCanon nm).isSome
-      let isMeth := isCallCallee && (lookupClassMethodRetTy? st clsCanon nm).isSome
+      let isMeth := isCallCallee && hasNonStaticClassMethod? st clsCanon nm
       if isFld || isMeth then (acc.1, true) else acc
     | none => acc
 
@@ -1016,6 +1620,26 @@ mutual
     | .call [nm] false args =>
       let a1 := checkFreeIdentMini st mEnv b nm true a
       args.foldl (scanFreeExpr st mEnv b) a1
+    | .templateCall [nm] false targs [] args =>
+      let a1 := checkFreeIdentMini st mEnv b nm true a
+      AstMap.foldExprChildren (scanFreeExpr st mEnv b) a1
+        (.templateCall [nm] false targs [] args)
+    | .lambda innerDefCap innerCaps innerPs _ _ innerBody =>
+      let a1 := innerCaps.foldl (fun acc c => match c with
+        | .byVal nm | .byRef nm => checkFreeIdentMini st mEnv b nm false acc
+        | .thisCap => (acc.1, true)
+        | .initVal _ ie | .initRef _ ie => scanFreeExpr st mEnv b acc ie) a
+      let a2 := innerPs.foldl (fun acc p => match p.defaultVal with
+        | some de => scanFreeExpr st mEnv b acc de
+        | none => acc) a1
+      if innerDefCap == .none then a2
+      else
+        let b1 := innerPs.foldl (fun bnd p => match p.name with
+          | some nm => bnd.insert nm | none => bnd) b
+        let b2 := innerCaps.foldl (fun bnd c => match c with
+          | .byVal nm | .byRef nm | .initVal nm _ | .initRef nm _ => bnd.insert nm
+          | .thisCap => bnd) b1
+        (scanFreeStmtList st mEnv b2 a2 innerBody).1
     | _ => AstMap.foldExprChildren (scanFreeExpr st mEnv b) a e
 
   private partial def scanFreeLVal (st : MonoState) (mEnv : MiniTypeEnv)
@@ -1072,13 +1696,56 @@ mutual
       else if hasThis then
         match mEnv.enclosingClass? with
         | some clsC =>
-          if (lookupClassMethodRetTy? st clsC nm).isSome then
+          if (lookupClassMethodRetTy? st clsC nm).isSome ||
+             !(lookupClassTmplMethodsInHierarchy st clsC nm).isEmpty then
             .arrowMethodCall (.arrow .thisExpr "__cap_this") nm args'
           else if (lookupClassFieldInHierarchy? st clsC nm).isSome then
             .callExpr (.arrow (.arrow .thisExpr "__cap_this") nm) args'
           else .call [nm] false args'
         | none => .call [nm] false args'
       else .call [nm] false args'
+    | .templateCall path isG targs tail args =>
+      let targs' := targs.map fun
+        | .exprArg ex => .exprArg (rwCapExpr st mEnv valCaps refCaps hasThis b ex)
+        | .packExpandExpr ex => .packExpandExpr (rwCapExpr st mEnv valCaps refCaps hasThis b ex)
+        | other => other
+      let args' := args.map (rwCapExpr st mEnv valCaps refCaps hasThis b)
+      match path, isG, tail with
+      | [nm], false, [] =>
+        if !b.contains nm && hasThis then
+          match mEnv.enclosingClass? with
+          | some clsC =>
+            if !(lookupClassTmplMethodsInHierarchy st clsC nm).isEmpty then
+              .methodTemplateCall (.arrow .thisExpr "__cap_this") true nm targs' args'
+            else .templateCall path isG targs' tail args'
+          | none => .templateCall path isG targs' tail args'
+        else .templateCall path isG targs' tail args'
+      | _, _, _ => .templateCall path isG targs' tail args'
+    | .lambda innerDefCap innerCaps innerPs innerRt? innerMut innerBody =>
+      let caps' := innerCaps.map fun
+        | .byVal nm =>
+          if !b.contains nm && (valCaps.contains nm || refCaps.contains nm) then
+            .initVal nm (rwCapExpr st mEnv valCaps refCaps hasThis b (.var nm))
+          else .byVal nm
+        | .byRef nm =>
+          if !b.contains nm && (valCaps.contains nm || refCaps.contains nm) then
+            .initRef nm (rwCapExpr st mEnv valCaps refCaps hasThis b (.var nm))
+          else .byRef nm
+        | .initVal nm ie => .initVal nm (rwCapExpr st mEnv valCaps refCaps hasThis b ie)
+        | .initRef nm ie => .initRef nm (rwCapExpr st mEnv valCaps refCaps hasThis b ie)
+        | .thisCap => .thisCap
+      let ps' := innerPs.map fun p =>
+        { p with defaultVal := p.defaultVal.map (rwCapExpr st mEnv valCaps refCaps hasThis b) }
+      let b1 := innerPs.foldl (fun bnd p => match p.name with
+        | some nm => bnd.insert nm | none => bnd) b
+      let b2 := innerCaps.foldl (fun bnd c => match c with
+        | .byVal nm | .byRef nm | .initVal nm _ | .initRef nm _ => bnd.insert nm
+        | .thisCap => bnd) b1
+      let innerHasThis := hasThis && (innerDefCap != .none || innerCaps.any (· == .thisCap))
+      let innerValCaps := if innerDefCap == .none then {} else valCaps
+      let innerRefCaps := if innerDefCap == .none then {} else refCaps
+      let body' := (rwCapStmtList st mEnv innerValCaps innerRefCaps innerHasThis b2 innerBody).1
+      .lambda innerDefCap caps' ps' innerRt? innerMut body'
     | other =>
       AstMap.mapExprChildrenM (m := Id) (rwCapExpr st mEnv valCaps refCaps hasThis b) other
 
@@ -1134,8 +1801,11 @@ mutual
     | .autoDecl ty nm init =>
       let env' := match inferMiniExprTy st curNs usings env init with
         | some inf => { env with locals := env.locals.insert nm (applyAutoQual ty inf) }
-        | none => env
+        | none => { env with locals := env.locals.erase nm }
       ([], env')
+    | .structBindDecl _ _ vars _ =>
+      let locs' := vars.foldl (fun m v => if v.isDiscard then m else m.erase v.name) env.locals
+      ([], { env with locals := locs' })
     | .ifStmt _ t e? | .ifConstexprStmt _ t e? =>
       let r1 := (collectMiniRetStmt st curNs usings env t).1
       let r2 := match e? with
@@ -1148,6 +1818,7 @@ mutual
         | some is => (collectMiniRetStmt st curNs usings env is).2
         | none => env
       ((collectMiniRetStmt st curNs usings env1 b).1, env)
+    | .rangeFor _ _ _ b => ((collectMiniRetStmt st curNs usings env b).1, env)
     | .switchStmt _ arms =>
       (arms.foldl (fun acc a => acc ++ collectMiniReturnTys st curNs usings env a.body) [], env)
     | .labelStmt _ inner => collectMiniRetStmt st curNs usings env inner
@@ -1185,6 +1856,53 @@ private partial def isMoveOnlyMiniTy (st : MonoState) (qt : QualType) (fuel : Na
         cd.fields.any (fun f => isMoveOnlyMiniTy st f.ty (fuel - 1))
     | none => false
   | _ => false
+
+private def unifyMiniPairTy (st : MonoState) (curNs : List String) (usings : ScopeUsings)
+    (t1 t2 : QualType) : Except String QualType := do
+  let v1 := resolveTypeInMono st curNs usings { t1.stripRef with isConst := false }
+  let v2 := resolveTypeInMono st curNs usings { t2.stripRef with isConst := false }
+  if canonQualEq v1 v2 then
+    return v1
+  let u1 := unwrapMiniEnum st curNs usings v1
+  let u2 := unwrapMiniEnum st curNs usings v2
+  if isArithMiniTy u1.ty && isArithMiniTy u2.ty then
+    if let some ut := usualArithMiniTy u1.ty u2.ty then
+      return QualType.plain ut
+  match v1.ty, v2.ty with
+  | .nullptrTy, .ptr _ => return v2
+  | .ptr _, .nullptrTy => return v1
+  | .ptr p1, .ptr p2 =>
+    let mc := p1.isConst || p2.isConst
+    if canonQualEq { p1 with isConst := false } { p2 with isConst := false } then
+      return QualType.plain (.ptr { p1 with isConst := mc })
+    if isQualTypeDerivedFrom st curNs usings p1 p2 then
+      return QualType.plain (.ptr { p2 with isConst := mc })
+    if isQualTypeDerivedFrom st curNs usings p2 p1 then
+      return QualType.plain (.ptr { p1 with isConst := mc })
+  | _, _ => pure ()
+  throw s!"conflicting deduced return types in lambda: '{repr t1}' vs '{repr t2}'"
+
+private def deduceMiniLambdaRetTy (st : MonoState) (curNs : List String)
+    (usings : ScopeUsings) (mEnv : MiniTypeEnv) (body : List CppStmt) :
+    Except String QualType := do
+  let rets := collectMiniReturnTys st curNs usings mEnv body
+  match rets with
+  | [] => pure (QualType.plain .void)
+  | r0 :: rest =>
+    match r0 with
+    | none =>
+      if rest.any (·.isSome) then
+        throw "conflicting deduced return types in lambda ('void' vs non-void value)"
+      pure (QualType.plain .void)
+    | some t0 =>
+      let mut acc := t0
+      for r in rest do
+        match r with
+        | none =>
+          throw "conflicting deduced return types in lambda (non-void value vs 'void')"
+        | some ti =>
+          acc ← unifyMiniPairTy st curNs usings acc ti
+      pure acc
 
 def mkMemBackedSet (params : List ParamDecl) : Std.HashSet String :=
   params.foldl (fun acc p =>
@@ -1312,15 +2030,18 @@ def desugarLambdaArgInMono (curNs : List String) (usings : ScopeUsings) (mEnv : 
   let (fp, fg) := instFullPath curNs rawClsNm
   let rwBody := rewriteLambdaBodyCaps st0 mEnv valCaps refCaps hasThisCap paramBound body
   let mut bLocals := capLocals
+  if hasThisCap then
+    if let some thisPtrTy := mEnv.locals.get? "this" then
+      bLocals := bLocals.insert "this" thisPtrTy
   for p in namedPs do
     if let some pnm := p.name then bLocals := bLocals.insert pnm p.ty
-  let bodyMini : MiniTypeEnv := { locals := bLocals }
-  let retTy : QualType := match rt? with
-    | some rt => rt
-    | none =>
-      match collectMiniReturnTys st0 curNs usings bodyMini body with
-      | some t :: _ => t
-      | _ => QualType.plain .void
+  let bodyMini : MiniTypeEnv := {
+    locals := bLocals
+    enclosingClass? := mEnv.enclosingClass?
+  }
+  let retTy : QualType ← match rt? with
+    | some rt => pure rt
+    | none => MonadExcept.ofExcept (deduceMiniLambdaRetTy st0 curNs usings bodyMini body)
   let ctorDecl : CtorDecl := {
     className := rawClsNm, params := ctorParams, inits := ctorInits
     body := some [], isInline := true
@@ -1342,595 +2063,22 @@ def desugarLambdaArgInMono (curNs : List String) (usings : ScopeUsings) (mEnv : 
     ctors := [ctorDecl], methods := opCallDecl :: invokeMethods
     isLambdaClosure := true, friendOfClass := mEnv.enclosingClass?
   }
-  modify fun s => {
-    s with
-    nextLambdaId := seqId + 1
-    nsClasses := insertNsMap s.nsClasses (manglePath curNs) rawClsNm canonClsNm
-    concreteClasses := s.concreteClasses.insert canonClsNm finalCd
-    concreteClassNs := s.concreteClassNs.insert canonClsNm curNs
-    constEnv := s.constEnv.registerClassLayout canonClsNm finalCd
-    mangleReg := s.mangleReg.recordUserName canonClsNm
-    pendingClasses := s.pendingClasses ++ [(curNs, .classDecl finalCd)]
-  }
+  modify fun s =>
+    let s1 : MonoState := {
+      s with
+      nextLambdaId := seqId + 1
+      nsClasses := insertNsMap s.nsClasses (manglePath curNs) rawClsNm canonClsNm
+      concreteClasses := s.concreteClasses.insert canonClsNm finalCd
+      concreteClassNs := s.concreteClassNs.insert canonClsNm curNs
+      classDefUsings := s.classDefUsings.insert canonClsNm usings
+      mangleReg := s.mangleReg.recordUserName canonClsNm
+      pendingClasses := s.pendingClasses ++ [(curNs, .classDecl finalCd)]
+    }
+    s1.registerClassLayoutInMono curNs usings canonClsNm finalCd
   pure (.ctorCall (QualType.plain (.structTag fp fg)) ctorCallArgs)
 
 def desugarLambdaArgs (curNs : List String) (usings : ScopeUsings) (mEnv : MiniTypeEnv)
     (args : List CppExpr) : MonoM (List CppExpr) :=
   args.mapM (desugarLambdaArgInMono curNs usings mEnv)
-
-/-! ## Phase 1, Out-of-Line & Post-Pass Helpers -/
-
-def hasAnyPackParam (params : List TemplateParam) : Bool :=
-  params.any fun
-    | .typePackParam _ | .nonTypePackParam _ _ => true
-    | _ => false
-
-def stripTopValueConst (qt : QualType) : QualType :=
-  if qt.isAnyRef then qt else { qt with isConst := false }
-
-def sameTmplParamKind : TemplateParam → TemplateParam → Bool
-  | .typeParam _ _, .typeParam _ _ => true
-  | .nonTypeParam t1 _ _, .nonTypeParam t2 _ _ => stripTopValueConst t1 == stripTopValueConst t2
-  | .typePackParam _, .typePackParam _ => true
-  | .nonTypePackParam t1 _, .nonTypePackParam t2 _ => stripTopValueConst t1 == stripTopValueConst t2
-  | _, _ => false
-
-def sameRawFnTmplSig (ps1 ps2 : List TemplateParam) (fd1 fd2 : FnDecl) : Bool :=
-  ps1.length == ps2.length &&
-  (ps1.zip ps2).all (fun (a, b) => sameTmplParamKind a b) &&
-  fd1.params.length == fd2.params.length &&
-  (fd1.params.zip fd2.params).all fun (a, b) =>
-    stripTopValueConst a.ty == stripTopValueConst b.ty
-
-def sameMethodSig (e m : MethodDecl) : Bool :=
-  e.name == m.name && e.isConst == m.isConst &&
-  e.params.length == m.params.length &&
-  (e.params.zip m.params).all fun (a, b) =>
-    canonQualEq (stripTopValueConst a.ty) (stripTopValueConst b.ty)
-
-def buildMemberTmplEntries (clsCanon : String) (defNs : List String)
-    (defUsings : ScopeUsings) (localName : String)
-    (clsConstLocs : Std.HashMap String (QualType × Int) := {})
-    (tms : List (List TemplateParam × MethodDecl)) : List MemberTmplEntry := Id.run do
-  let mut counts : Std.HashMap String Nat := {}
-  let mut out : List MemberTmplEntry := []
-  for (mtps, md) in tms do
-    let k := counts.getD md.name 0
-    counts := counts.insert md.name (k + 1)
-    out := out ++ [{
-      clsCanon, clsDefNs := defNs, clsDefUsings := defUsings
-      clsLocalName := localName, tparams := mtps, md, ovIdx := k, clsConstLocs
-    }]
-  return out
-
-def phase1ExplicitArgsMatch (st : MonoState) (nsA : List String) (uA : ScopeUsings)
-    (argsA : List TemplateArg) (nsB : List String) (uB : ScopeUsings)
-    (argsB : List TemplateArg) : Bool :=
-  argsA.length == argsB.length &&
-  (argsA.zip argsB).all fun (a, b) =>
-    match a, b with
-    | .typeArg t1, .typeArg t2 =>
-      let q1 := qualifyPatternQualType st nsA uA {} t1
-      let q2 := qualifyPatternQualType st nsB uB {} t2
-      canonQualEq (resolveConstAlias st.constEnv q1) (resolveConstAlias st.constEnv q2)
-    | .exprArg e1, .exprArg e2 =>
-      match evalConstInt st.constEnv {} 1024 e1, evalConstInt st.constEnv {} 1024 e2 with
-      | .ok v1, .ok v2 => v1 == v2
-      | _, _ => e1 == e2
-    | _, _ => a == b
-
-def qualPatternArg (st : MonoState) (ns : List String) (u : ScopeUsings)
-    (tpNames : Std.HashSet String) : TemplateArg → TemplateArg
-  | .typeArg t => .typeArg (qualifyPatternQualType st ns u tpNames t)
-  | .packExpandType t => .packExpandType (qualifyPatternQualType st ns u tpNames t)
-  | other => other
-
-def tparamNameSet (tps : List TemplateParam) : Std.HashSet String :=
-  tps.foldl (fun s tp => match tp with
-    | .typeParam n _ | .typePackParam n | .nonTypeParam _ n _ | .nonTypePackParam _ n =>
-      s.insert n) {}
-
-def phase1PartialArgsMatch (st : MonoState) (nsA : List String) (uA : ScopeUsings)
-    (tpsA : List TemplateParam) (argsA : List TemplateArg) (nsB : List String) (uB : ScopeUsings)
-    (tpsB : List TemplateParam) (argsB : List TemplateArg) : Bool :=
-  if tpsA.length != tpsB.length || !(tpsA.zip tpsB).all (fun (a, b) => sameTmplParamKind a b)
-  then false
-  else
-    let qA := argsA.map (qualPatternArg st nsA uA (tparamNameSet tpsA))
-    let qB := argsB.map (qualPatternArg st nsB uB (tparamNameSet tpsB))
-    let resA := fun p isG => lookupInNsTable st.nsClassTmpls nsA uA p isG
-    let resB := fun p isG => lookupInNsTable st.nsClassTmpls nsB uB p isG
-    let expA := expandAliasAppInDeduce st nsA uA
-    let expB := expandAliasAppInDeduce st nsB uB
-    classSpecSubsumes st.mangleReg.instOrigin resA st.constEnv tpsA qA tpsB qB expA &&
-    classSpecSubsumes st.mangleReg.instOrigin resB st.constEnv tpsB qB tpsA qA expB
-
-def mergeOutOfLineMethod (ms : List MethodDecl) (fd : FnDecl) : List MethodDecl := Id.run do
-  let mut matched := false
-  let mut out : List MethodDecl := []
-  for m in ms do
-    let sigOk := m.name == fd.name && m.isConst == fd.isConstMethod &&
-      m.params.length == fd.params.length &&
-      (m.params.zip fd.params).all fun (a, b) =>
-        canonQualEq (stripTopValueConst a.ty) (stripTopValueConst b.ty)
-    if !matched && sigOk && m.body.isNone then
-      matched := true
-      out := out ++ [{
-        m with
-        retTy := fd.retTy, params := fd.params, body := fd.body
-        isInline := true, isConst := m.isConst || fd.isConstMethod
-        isConstexpr := m.isConstexpr || fd.isConstexpr
-        pragmas := m.pragmas ++ fd.pragmas
-      }]
-    else
-      out := out ++ [m]
-  if !matched then
-    out := out ++ [{
-      name := fd.name, retTy := fd.retTy, params := fd.params, body := fd.body
-      access := .public_, isConst := fd.isConstMethod, isStatic := fd.isStatic
-      isInline := true, isConstexpr := fd.isConstexpr, pragmas := fd.pragmas
-    }]
-  return out
-
-def mkClassMiniEnv (defNs : List String) (localName : String) (isUnion : Bool)
-    (clsCanon : String) (fields : List CppFieldDecl)
-    (isConstThis : Bool) (params : List ParamDecl) : MiniTypeEnv := Id.run do
-  let (fp, fg) := instFullPath defNs localName
-  let mut locs : Std.HashMap String QualType := {}
-  let thisInner : QualType := {
-    ty := if isUnion then .unionTag fp fg else .structTag fp fg
-    isConst := isConstThis
-  }
-  locs := locs.insert "this" (QualType.plain (.ptr thisInner))
-  for f in fields do
-    if let some fnm := f.name then
-      locs := locs.insert fnm { f.ty with isConst := isConstThis || f.ty.isConst }
-  for p in params do
-    if let some pnm := p.name then locs := locs.insert pnm p.ty
-  return { locals := locs, enclosingClass? := some clsCanon, memBacked := mkMemBackedSet params }
-
-def mkOutOfLineMiniEnv (st : MonoState) (curNs : List String) (usings : ScopeUsings)
-    (qc : List String) (isStatic isConstThis : Bool) (params : List ParamDecl) : MiniTypeEnv :=
-  let clsCanon? := resolveClassNameCanon? st curNs usings (QualType.plain (.named qc false))
-  match clsCanon? with
-  | some clsCanon =>
-    let cd? := lookupClassDeclAny? st clsCanon
-    let cNs := st.concreteClassNs.getD clsCanon curNs
-    let rawNm := cd?.map (·.name) |>.getD clsCanon
-    let isU := cd?.map (·.isUnion) |>.getD false
-    let flds := cd?.map (·.fields) |>.getD []
-    let base := mkClassMiniEnv cNs rawNm isU clsCanon flds isConstThis params
-    if isStatic then { base with locals := base.locals.erase "this" } else base
-  | none =>
-    {
-      locals := params.foldl (fun m p =>
-        match p.name with | some nm => m.insert nm p.ty | none => m) {}
-      memBacked := mkMemBackedSet params
-    }
-
-def classConstLocsAt (st : MonoState) (curNs : List String) (usings : ScopeUsings)
-    (qc : List String) : Std.HashMap String (QualType × Int) :=
-  match resolveClassNameCanon? st curNs usings (QualType.plain (.named qc false)) with
-  | some clsCanon =>
-    match lookupClassDeclAny? st clsCanon with
-    | some cd =>
-      cd.consts.foldl (fun m c =>
-        match evalConstIntWithTypedLocals st.constEnv m 1024 c.init with
-        | .ok v => m.insert c.name (c.ty, normalizeConstForTy st.constEnv c.ty v)
-        | .error _ => m) {}
-    | none => {}
-  | none => {}
-
-def miniEnvOfConstLocs (locs : Std.HashMap String (QualType × Int))
-    (encCls? : Option String := none) : MiniTypeEnv :=
-  {
-    locals := locs.toList.foldl (fun m (k, (qt, _)) => m.insert k qt) {}
-    enclosingClass? := encCls?
-  }
-
-def registerConstexprMethodInEnv (ce : ConstEvalEnv) (curNs : List String)
-    (canonCls localCls : String) (md : MethodDecl) : ConstEvalEnv :=
-  if md.isConstexpr && md.isStatic then
-    match md.body with
-    | some body =>
-      let ent : ConstEvalFn := {
-        name := md.name, curNs, retTy := md.retTy, params := md.params, body
-      }
-      let q := String.intercalate "::" (curNs ++ [localCls, md.name])
-      {
-        ce with
-        fns := ce.fns.insert s!"{canonCls}__{md.name}" ent
-          |>.insert s!"{canonCls}::{md.name}" ent
-          |>.insert s!"{localCls}::{md.name}" ent
-          |>.insert q ent
-      }
-    | none => ce
-  else ce
-
-def drainPending : MonoM (List CppDecl × List CppDecl) := do
-  let st ← get
-  let clsDecls := st.pendingClasses.map fun (ns, d) => wrapInNs ns d
-  let fnDecls := st.pendingFns.map fun (ns, d) => wrapInNs ns d
-  modify fun s => { s with pendingClasses := [], pendingFns := [] }
-  pure (clsDecls, fnDecls)
-
-def wrapInScope (ns : List String) (inExternC : Bool) (d : CppDecl) : CppDecl :=
-  let d1 := if inExternC then .externCDecl [d] else d
-  wrapInNs ns d1
-
-partial def attachLateMemberMethods (extra : Std.HashMap String (List MethodDecl))
-    (curNs : List String) (decls : List CppDecl) : List CppDecl :=
-  if extra.isEmpty then decls
-  else decls.map fun d =>
-    match d with
-    | .namespaceDecl p inner => .namespaceDecl p (attachLateMemberMethods extra (curNs ++ p) inner)
-    | .externCDecl inner => .externCDecl (attachLateMemberMethods extra curNs inner)
-    | .classDecl cd =>
-      if cd.isForwardDecl then d
-      else
-        let canon := manglePath (curNs ++ [cd.name])
-        match extra.get? canon with
-        | none => d
-        | some ms =>
-          let missing := ms.filter fun m => !cd.methods.any (sameMethodSig · m)
-          if missing.isEmpty then d
-          else .classDecl { cd with methods := cd.methods ++ missing }
-    | other => other
-
-/-! ## Phase 1 Declaration Collectors -/
-
-def attachOutOfLineToClass (curNs : List String) (usings : ScopeUsings)
-    (qc : List String) (tparams : List TemplateParam) (clsArgs : List TemplateArg)
-    (attachPrimary : ClassTemplateDef → ClassTemplateDef)
-    (attachSpec : ClassSpecDef → ClassSpecDef) : MonoM Unit := do
-  let st ← get
-  let some tmplCanon := lookupInNsTable st.nsClassTmpls curNs usings qc false
-    | throw s!"unknown class template '{String.intercalate "::" qc}' in out-of-line definition"
-  let some td := st.classTmpls.get? tmplCanon
-    | throw s!"internal error: missing class template '{tmplCanon}'"
-  if tparams.isEmpty then
-    let mut found := false
-    let mut explicit' : List ClassSpecDef := []
-    for es in td.explicitSpecs do
-      if !es.cd.isForwardDecl &&
-          phase1ExplicitArgsMatch st es.defNs es.defUsings es.specArgs curNs usings clsArgs then
-        found := true
-        explicit' := explicit' ++ [attachSpec es]
-      else
-        explicit' := explicit' ++ [es]
-    if found then
-      let td' := { td with explicitSpecs := explicit' }
-      modify fun s => { s with classTmpls := s.classTmpls.insert tmplCanon td' }
-      return ()
-  let mut matchedPartial := false
-  let mut partial' : List ClassSpecDef := []
-  for ps in td.partialSpecs do
-    if !ps.cd.isForwardDecl &&
-        phase1PartialArgsMatch st ps.defNs ps.defUsings ps.params ps.specArgs
-          curNs usings tparams clsArgs then
-      matchedPartial := true
-      partial' := partial' ++ [attachSpec ps]
-    else
-      partial' := partial' ++ [ps]
-  if matchedPartial then
-    modify fun s =>
-      { s with classTmpls := s.classTmpls.insert tmplCanon { td with partialSpecs := partial' } }
-    return ()
-  if !hasAnyPackParam td.params &&
-      (tparams.length != td.params.length || clsArgs.length != td.params.length) then
-    throw (s!"out-of-line definition for '{tmplCanon}' template parameter count mismatch " ++
-      s!"(expected {td.params.length})")
-  modify fun s => { s with classTmpls := s.classTmpls.insert tmplCanon (attachPrimary td) }
-
-def collectPhase1Enum (curNs : List String) (nsKey : String) (ed : EnumClassDecl) :
-    MonoM Unit := do
-  let st ← get
-  let baseTy := ed.baseTy.getD (QualType.plain CppType.i32)
-  let mut nextV : Int := 0
-  let mut consts := st.constEnv.consts
-  let mut constTys := st.constEnv.constTys
-  for it in ed.items do
-    let v := match it.val with
-      | some ve => (evalConstInt st.constEnv {} 512 ve).toOption.getD nextV
-      | none => nextV
-    let nv := normalizeConstForTy st.constEnv baseTy v
-    nextV := nv + 1
-    if !ed.isScoped then
-      consts := consts.insert it.name nv
-      constTys := constTys.insert it.name baseTy
-    if let some enm := ed.name then
-      let canon := manglePath (curNs ++ [enm])
-      let qk := String.intercalate "::" (curNs ++ [enm, it.name])
-      let mk := manglePath (curNs ++ [enm, it.name])
-      let itemTy : QualType :=
-        if ed.isScoped then QualType.mkConst (.enumTag [canon] false)
-        else { baseTy with isConst := true }
-      consts := consts.insert s!"{enm}::{it.name}" nv |>.insert qk nv |>.insert mk nv
-      constTys := constTys.insert s!"{enm}::{it.name}" itemTy |>.insert qk itemTy
-        |>.insert mk itemTy
-  modify fun s =>
-    let ce1 := { s.constEnv with consts, constTys }
-    match ed.name with
-    | some enm =>
-      let canon := manglePath (curNs ++ [enm])
-      {
-        s with
-        nsEnums := insertNsMap s.nsEnums nsKey enm canon
-        mangleReg := s.mangleReg.recordUserName canon
-        constEnv := {
-          ce1 with enumBases := ce1.enumBases.insert canon baseTy |>.insert enm baseTy
-        }
-      }
-    | none => { s with constEnv := ce1 }
-
-def collectPhase1Constexpr (curNs : List String) (curUsings : ScopeUsings) (nsKey : String)
-    (cd : ConstexprDecl) : MonoM Unit := do
-  let st ← get
-  let canon := manglePath (curNs ++ [cd.name])
-  let qual := String.intercalate "::" (curNs ++ [cd.name])
-  let qty := qualifyPatternQualType st curNs curUsings {} cd.ty
-  if let .ok v := evalConstInt st.constEnv {} 1024 cd.init then
-    let nv := normalizeConstForTy st.constEnv qty v
-    modify fun s => {
-      s with
-      mangleReg := s.mangleReg.recordUserName canon
-      nsConstVars := insertNsMap s.nsConstVars nsKey cd.name qty
-      constEnv := {
-        s.constEnv with
-        consts := s.constEnv.consts.insert cd.name nv |>.insert canon nv |>.insert qual nv
-        constTys := s.constEnv.constTys.insert cd.name qty |>.insert canon qty
-          |>.insert qual qty
-      }
-    }
-
-def collectPhase1ConstTable (curNs : List String) (curUsings : ScopeUsings) (nsKey : String)
-    (td : CppConstTableDecl) : MonoM Unit := do
-  let st ← get
-  let canon := manglePath (curNs ++ [td.name])
-  let qual := String.intercalate "::" (curNs ++ [td.name])
-  let elemTy := qualifyPatternQualType st curNs curUsings {} td.elemTy
-  let tblLen := match td.lenExpr with
-    | some le =>
-      match evalConstInt st.constEnv {} 1024 le with
-      | .ok v => if v >= 0 then v.toNat else td.init.length
-      | .error _ => td.init.length
-    | none =>
-      match td.strInit with
-      | some s => s.length + 1
-      | none => td.init.length
-  let tblTy := QualType.mkConst (.array { elemTy with isConst := true } (some tblLen))
-  modify fun s => {
-    s with
-    mangleReg := s.mangleReg.recordUserName canon
-    nsConstVars := insertNsMap s.nsConstVars nsKey td.name tblTy
-    constEnv := {
-      s.constEnv with
-      constTys := s.constEnv.constTys.insert td.name tblTy |>.insert canon tblTy
-        |>.insert qual tblTy
-    }
-  }
-
-def collectPhase1Class (curNs : List String) (curUsings : ScopeUsings) (nsKey : String)
-    (cd : ClassDecl) : MonoM Unit := do
-  let canon := manglePath (curNs ++ [cd.name])
-  modify fun s => Id.run do
-    let mut s1 := {
-      s with
-      nsClasses := insertNsMap s.nsClasses nsKey cd.name canon
-      concreteClasses := if cd.isForwardDecl then s.concreteClasses
-        else s.concreteClasses.insert canon cd
-      concreteClassNs := s.concreteClassNs.insert canon curNs
-      mangleReg := s.mangleReg.recordUserName canon
-    }
-    if !cd.isForwardDecl then
-      s1 := { s1 with constEnv := s1.constEnv.registerClassLayout canon cd }
-      let mut clsLocs : Std.HashMap String (QualType × Int) := {}
-      for c in cd.consts do
-        let cty := qualifyPatternQualType s1 curNs curUsings {} c.ty
-        if let .ok v := evalConstIntWithTypedLocals s1.constEnv clsLocs 1024 c.init then
-          let nv := normalizeConstForTy s1.constEnv cty v
-          clsLocs := clsLocs.insert c.name (cty, nv)
-          s1 := {
-            s1 with
-            constEnv := {
-              s1.constEnv with
-              consts := s1.constEnv.consts.insert s!"{cd.name}::{c.name}" nv
-                |>.insert s!"{canon}::{c.name}" nv |>.insert s!"{canon}__{c.name}" nv
-              constTys := s1.constEnv.constTys.insert s!"{cd.name}::{c.name}" cty
-                |>.insert s!"{canon}::{c.name}" cty
-            }
-          }
-      let mut ce := s1.constEnv
-      for md in cd.methods do
-        ce := registerConstexprMethodInEnv ce curNs canon cd.name md
-      s1 := { s1 with constEnv := ce }
-      if !cd.templateMethods.isEmpty then
-        let ents :=
-          buildMemberTmplEntries canon curNs curUsings cd.name clsLocs cd.templateMethods
-        s1 := { s1 with classTmplMethods := s1.classTmplMethods.insert canon ents }
-    return s1
-
-def collectPhase1Fn (curNs : List String) (curUsings : ScopeUsings) (nsKey : String)
-    (fd : FnDecl) : MonoM Unit := do
-  let st ← get
-  if fd.qualClass.isNone then
-    let canon := if fd.isExternC then fd.name else manglePath (curNs ++ [fd.name])
-    let prev := st.concreteFns.getD canon []
-    modify fun s => Id.run do
-      let mut ce := s.constEnv
-      if fd.isConstexpr then
-        if let some body := fd.body then
-          let ent : ConstEvalFn := {
-            name := fd.name, curNs, retTy := fd.retTy, params := fd.params, body
-          }
-          let q := String.intercalate "::" (curNs ++ [fd.name])
-          ce := { ce with fns := ce.fns.insert fd.name ent |>.insert canon ent |>.insert q ent }
-      return {
-        s with
-        nsFns := insertNsMap s.nsFns nsKey fd.name canon
-        concreteFns := s.concreteFns.insert canon (prev ++ [fd])
-        mangleReg := s.mangleReg.recordUserName canon
-        constEnv := ce
-      }
-  else if fd.isConstexpr && fd.isStatic then
-    if let some body := fd.body then
-      if let some qc := fd.qualClass then
-        let clsCanon? :=
-          (lookupInNsTable st.nsClasses curNs curUsings qc false).orElse fun () =>
-            let m := manglePath qc
-            if st.concreteClasses.contains m then some m else none
-        if let some clsCanon := clsCanon? then
-          let ent : ConstEvalFn := {
-            name := fd.name, curNs, retTy := fd.retTy, params := fd.params, body
-          }
-          modify fun s => {
-            s with
-            constEnv := {
-              s.constEnv with
-              fns := s.constEnv.fns.insert s!"{clsCanon}__{fd.name}" ent
-                |>.insert s!"{clsCanon}::{fd.name}" ent
-            }
-          }
-
-def collectPhase1TemplateClass (curNs : List String) (curUsings : ScopeUsings) (nsKey : String)
-    (tparams : List TemplateParam) (specArgs? : Option (List TemplateArg))
-    (cd : ClassDecl) : MonoM Unit := do
-  let st ← get
-  let canon := manglePath (curNs ++ [cd.name])
-  if let some rawSpecArgs := specArgs? then
-    let some primCanon :=
-      (if st.classTmpls.contains canon then some canon
-       else lookupInNsTable st.nsClassTmpls curNs curUsings [cd.name] false)
-      | throw s!"specialization of undeclared class template '{cd.name}'"
-    let some td := st.classTmpls.get? primCanon
-      | throw s!"internal error: missing primary class template '{primCanon}'"
-    if tparams.isEmpty then
-      let specDef : ClassSpecDef := {
-        params := [], specArgs := rawSpecArgs, defNs := curNs, defUsings := curUsings, cd
-      }
-      let eqFn (es : ClassSpecDef) :=
-        phase1ExplicitArgsMatch st es.defNs es.defUsings es.specArgs curNs curUsings rawSpecArgs
-      let updatedSpecs :=
-        if cd.isForwardDecl then
-          if td.explicitSpecs.any eqFn then td.explicitSpecs else td.explicitSpecs ++ [specDef]
-        else if td.explicitSpecs.any (fun es => es.cd.isForwardDecl && eqFn es) then
-          Id.run do
-            let mut replaced := false
-            let mut out : List ClassSpecDef := []
-            for es in td.explicitSpecs do
-              if !replaced && es.cd.isForwardDecl && eqFn es then
-                replaced := true
-                out := out ++ [specDef]
-              else
-                out := out ++ [es]
-            pure out
-        else td.explicitSpecs ++ [specDef]
-      modify fun s =>
-        let td' := { td with explicitSpecs := updatedSpecs }
-        { s with classTmpls := s.classTmpls.insert primCanon td' }
-    else
-      MonadExcept.ofExcept (validateTemplateParams cd.name tparams false false false)
-      let specDef : ClassSpecDef := {
-        params := tparams, specArgs := rawSpecArgs, defNs := curNs, defUsings := curUsings, cd
-      }
-      let eqFn (ps : ClassSpecDef) :=
-        phase1PartialArgsMatch st ps.defNs ps.defUsings ps.params ps.specArgs
-          curNs curUsings tparams rawSpecArgs
-      let updatedSpecs :=
-        if cd.isForwardDecl then
-          if td.partialSpecs.any eqFn then td.partialSpecs else td.partialSpecs ++ [specDef]
-        else if td.partialSpecs.any (fun ps => ps.cd.isForwardDecl && eqFn ps) then
-          Id.run do
-            let mut replaced := false
-            let mut out : List ClassSpecDef := []
-            for ps in td.partialSpecs do
-              if !replaced && ps.cd.isForwardDecl && eqFn ps then
-                replaced := true
-                out := out ++ [specDef]
-              else
-                out := out ++ [ps]
-            pure out
-        else td.partialSpecs ++ [specDef]
-      modify fun s =>
-        let td' := { td with partialSpecs := updatedSpecs }
-        { s with classTmpls := s.classTmpls.insert primCanon td' }
-  else
-    if tparams.isEmpty then
-      throw s!"class template '{cd.name}' with empty 'template<>' requires specialization args"
-    MonadExcept.ofExcept (validateTemplateParams cd.name tparams true true true)
-    if let some prev := st.classTmpls.get? canon then
-      if !prev.cd.isForwardDecl && !cd.isForwardDecl then
-        throw s!"redefinition of class template '{canon}'"
-      if cd.isForwardDecl then return ()
-      let merged : ClassTemplateDef := {
-        prev with params := tparams, cd, defUsings := curUsings
-      }
-      modify fun s => { s with classTmpls := s.classTmpls.insert canon merged }
-    else
-      let td : ClassTemplateDef := {
-        canonPath := canon, rawName := cd.name, defNs := curNs, defUsings := curUsings
-        params := tparams, cd
-      }
-      modify fun s => {
-        s with
-        classTmpls := s.classTmpls.insert canon td
-        nsClassTmpls := insertNsMap s.nsClassTmpls nsKey cd.name canon
-      }
-
-def collectPhase1TemplateFn (curNs : List String) (curUsings : ScopeUsings) (nsKey : String)
-    (tparams : List TemplateParam) (specArgs? : Option (List TemplateArg))
-    (fd : FnDecl) : MonoM Unit := do
-  let st ← get
-  if let some qc := fd.qualClass then
-    let clsArgs := specArgs?.getD []
-    let oolEntry : OutOfLineTmplMethod := {
-      params := tparams, clsArgs, fd, defNs := curNs, defUsings := curUsings
-    }
-    attachOutOfLineToClass curNs curUsings qc tparams clsArgs
-      (fun td => { td with oolMethods := td.oolMethods ++ [oolEntry] })
-      (fun sp => { sp with oolMethods := sp.oolMethods ++ [oolEntry] })
-  else if tparams.isEmpty then
-    let canon := manglePath (curNs ++ [fd.name])
-    let some primCanon :=
-      (if st.fnTmpls.contains canon then some canon
-       else lookupInNsTable st.nsFnTmpls curNs curUsings [fd.name] false)
-      | throw s!"explicit specialization of undeclared function template '{fd.name}'"
-    let spec : FnSpecDef := {
-      canonPath := primCanon, rawName := fd.name, defNs := curNs, defUsings := curUsings
-      specArgs?, fd
-    }
-    let prev := st.fnSpecs.getD primCanon []
-    modify fun s => { s with fnSpecs := s.fnSpecs.insert primCanon (prev ++ [spec]) }
-  else if specArgs?.isSome then
-    throw (s!"partial specialization of function template '{fd.name}' is forbidden in C++ " ++
-      "(use function template overloading instead)")
-  else
-    MonadExcept.ofExcept (validateTemplateParams fd.name tparams false true true)
-    let canon := manglePath (curNs ++ [fd.name])
-    let prev := st.fnTmpls.getD canon []
-    let matchIdx? := prev.findIdx? fun old => sameRawFnTmplSig old.params tparams old.fd fd
-    let updated ← match matchIdx? with
-      | some idx =>
-        let old := prev[idx]!
-        if old.fd.body.isSome && fd.body.isSome then
-          throw s!"redefinition of function template '{canon}'"
-        else if fd.body.isSome then
-          let merged : FnTemplateDef := {
-            old with defNs := curNs, defUsings := curUsings, params := tparams, fd
-          }
-          pure (prev.set idx merged)
-        else
-          pure prev
-      | none =>
-        let ftd : FnTemplateDef := {
-          canonPath := canon, rawName := fd.name, defNs := curNs, defUsings := curUsings
-          params := tparams, fd, ovIdx := prev.length
-        }
-        pure (prev ++ [ftd])
-    modify fun s => {
-      s with
-      fnTmpls := s.fnTmpls.insert canon updated
-      nsFnTmpls := insertNsMap s.nsFnTmpls nsKey fd.name canon
-    }
 
 end LeanQbe.T.Frontend.C0.Cpp

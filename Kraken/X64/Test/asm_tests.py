@@ -6,10 +6,10 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Test"))
 from asm_common import (  # noqa: E402
-    BIN_DIR, Color, PROJECT_DIR, STACK_SIZE, TIMEOUT_SECONDS, adjust_asm_error_lines,
-    collect_asm_files, colorize_unified_diff, compare_execution_states, ensure_binary_exists,
-    get_undefined_flags, has_requires_tag, ld_stack_flag, report_results_and_exit,
-    run_kraken_runner, stack_section,
+    BIN_DIR, Color, PROJECT_DIR, STACK_SIZE, TIMEOUT_SECONDS,
+    collect_asm_files, colorize_unified_diff, compare_execution_states, compile_asm_binary,
+    ensure_binary_exists, get_undefined_flags, has_requires_tag, ld_stack_flag,
+    report_results_and_exit, run_kraken_runner, stack_section,
 )
 
 KRAKEN_RUNNER = BIN_DIR / "krakenrunner_x64"
@@ -117,16 +117,12 @@ class AssembleAndLinkError(Exception):
 
 
 def assemble_and_link(asm_path: Path, tmp: Path) -> Path:
-    s_file, obj_file, bin_file = tmp / asm_path.name, tmp / f"{asm_path.stem}.o", tmp / f"{asm_path.stem}.bin"
-    full_source = get_boilerplate(asm_path.read_text())
-    try:
-        s_file.write_text(full_source)
-        subprocess.run(["as", "-o", str(obj_file), str(s_file)], check=True, capture_output=True, timeout=TIMEOUT_SECONDS)
-        subprocess.run(["ld", LD_STACK, "-o", str(bin_file), str(obj_file)], check=True, capture_output=True, timeout=TIMEOUT_SECONDS)
-        return bin_file
-    except (OSError, subprocess.SubprocessError) as e:
-        stderr = (getattr(e, "stderr", None) or b"").decode(errors="replace").strip()
-        raise AssembleAndLinkError(f"x86 toolchain error:\n{adjust_asm_error_lines(f'{e}\n{stderr}', tmp, full_source)}") from e
+    bin_file, err = compile_asm_binary(
+        asm_path, tmp, ["as"], ["ld"], LD_STACK, get_boilerplate, timeout=TIMEOUT_SECONDS
+    )
+    if err or bin_file is None:
+        raise AssembleAndLinkError(f"x86 toolchain error:\n{err}")
+    return bin_file
 
 
 def run_x86(bin_file: Path, runner: Tuple[str, ...], reference_name: str) -> Tuple[Optional[ExecutionState], Optional[str]]:

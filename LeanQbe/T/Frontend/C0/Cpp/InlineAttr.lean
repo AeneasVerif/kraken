@@ -58,17 +58,44 @@ def effectiveFnInlineAttr (fd : FnDecl) : FnInlineAttr :=
   | .auto => if fd.isInline && !fd.isStatic then .inline else .auto
   | attr => attr.toFnInlineAttr
 
-/-- Collect deduplicated `FnInlineAttrs` from a Pass-5b lowered `CppUnit`. -/
-def collectCppInlineAttrs (unit : CppUnit) : FnInlineAttrs := Id.run do
-  let mut out : FnInlineAttrs := []
-  let mut seen : Std.HashSet Sym := {}
+private def mergeSameTuFnInlineAttr (sym : Sym) (prev next : FnInlineAttr) :
+    Except String FnInlineAttr :=
+  match prev, next with
+  | .auto, x | x, .auto => pure x
+  | .inline, x | x, .inline => pure x
+  | _, _ =>
+    if prev == next then pure prev
+    else throw s!"conflicting inline attributes for '{sym}'"
+
+private def collectCppInlineAttrsCore (strict : Bool) (unit : CppUnit) :
+    Except String FnInlineAttrs := do
+  let mut map : Std.HashMap Sym FnInlineAttr := {}
+  let mut order : List Sym := []
   for d in unit.decls do
     if let .fnDecl fd := d then
       let attr := effectiveFnInlineAttr fd
-      if attr != .auto && !seen.contains fd.name then
-        seen := seen.insert fd.name
-        out := out ++ [(fd.name, attr)]
-  return out
+      if attr != .auto then
+        match map.get? fd.name with
+        | some prev =>
+          match mergeSameTuFnInlineAttr fd.name prev attr with
+          | .ok merged => map := map.insert fd.name merged
+          | .error msg => if strict then throw msg
+        | none =>
+          map := map.insert fd.name attr
+          order := order ++ [fd.name]
+  pure (order.filterMap fun s => (map.get? s).map fun a => (s, a))
+
+/-- Collect deduplicated `FnInlineAttrs` from a Pass-5b lowered `CppUnit`, merging forward
+declarations with definitions and failing closed on conflicting explicit attributes. -/
+def collectCppInlineAttrsChecked (unit : CppUnit) : Except String FnInlineAttrs :=
+  collectCppInlineAttrsCore true unit
+
+/-- Collect deduplicated `FnInlineAttrs` from a Pass-5b lowered `CppUnit`, merging forward
+declarations with definitions. -/
+def collectCppInlineAttrs (unit : CppUnit) : FnInlineAttrs :=
+  match collectCppInlineAttrsCore false unit with
+  | .ok attrs => attrs
+  | .error _ => []
 
 /-- Merge `FnInlineAttrs` across multiple translation units, keeping the first non-`.auto` entry
 per symbol (failing closed on conflicting non-`.auto` attributes for the same symbol). -/

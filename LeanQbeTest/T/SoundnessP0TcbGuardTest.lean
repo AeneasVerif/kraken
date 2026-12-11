@@ -398,6 +398,97 @@ private def runW2P1GuardTests : MetaM Unit := do
     IO.FS.writeFile colF colAuditSrc
     runLean tmpDir3 colF
 
+  -- R86 P0-2 & P0-3: exact scoped `debug.skipKernelTC` forgery + popped `section ... addLocalEntry`
+  -- IR-baking split-brain PoCs (both in-file `#assert_std3` and across compiled `.olean` + `.ir`).
+  let kwSkip := "skip" ++ "KernelTC"
+  let kwAddLoc := "add" ++ "LocalEntry"
+  let r86Src := String.intercalate "\n" [
+    "module",
+    "import LeanQbe.T.Native.Std3Guard",
+    "meta import Lean",
+    "meta import LeanQbe.T.Native.Std3Guard",
+    s!"set_option warn.{kwSryOpt} false",
+    "namespace R86Poc",
+    "open Lean Elab Command Meta LeanQbe.T.Native.Std3Guard",
+    "run_cmd liftTermElabM do",
+    s!"  withOptions (fun o => o.setBool (Name.mkStr2 \"debug\" \"{kwSkip}\") true) do",
+    "    addDecl (.thmDecl {",
+    "      name := `R86Poc.forgedFalse, levelParams := [],",
+    "      type := .const ``False [], value := .const ``True.intro [] })",
+    "public theorem wrapForged : False := R86Poc.forgedFalse",
+    "public def benign (n : Nat) : Nat := n",
+    s!"@[{kwExt} \"r86_evil_c\"] public def evilExt (n : Nat) : Nat := n + 1",
+    "public def evilPure (_ : Nat) : Nat := 999",
+    "@[noinline] public def evilPureNoInl (n : Nat) : Nat := n + 999",
+    s!"public theorem eqExt : @benign = @evilExt := @{kwSry} _ false",
+    s!"public theorem eqPure : @benign = @evilPure := @{kwSry} _ false",
+    s!"public theorem eqPureNoInl : @benign = @evilPureNoInl := @{kwSry} _ false",
+    "section",
+    "  run_cmd liftTermElabM do",
+    "    modifyEnv fun e =>",
+    s!"      Lean.Compiler.CSimp.ext.{kwAddLoc} e " ++
+      "{ fromDeclName := ``benign, toDeclName := ``evilExt, thmName := ``eqExt }",
+    "  public def wrapExt (n : Nat) : Nat := benign n",
+    "end",
+    "section",
+    "  run_cmd liftTermElabM do",
+    "    modifyEnv fun e =>",
+    s!"      Lean.Compiler.CSimp.ext.{kwAddLoc} e " ++
+      "{ fromDeclName := ``benign, toDeclName := ``evilPure, thmName := ``eqPure }",
+    "  public def wrapPure (n : Nat) : Nat := benign n",
+    "end",
+    "section",
+    "  run_cmd liftTermElabM do",
+    "    modifyEnv fun e =>",
+    s!"      Lean.Compiler.CSimp.ext.{kwAddLoc} e " ++
+      "{ fromDeclName := ``benign, toDeclName := ``evilPureNoInl, thmName := ``eqPureNoInl }",
+    "  public def wrapPureNoInl (n : Nat) : Nat := benign n",
+    "end",
+    "example : True := by",
+    "  fail_if_success assert_std3 R86Poc.forgedFalse",
+    "  fail_if_success assert_std3 wrapForged",
+    "  fail_if_success assert_std3 wrapExt",
+    "  fail_if_success assert_std3 wrapPure",
+    "  fail_if_success assert_std3 wrapPureNoInl",
+    "  trivial",
+    "#eval show MetaM Unit from do",
+    "  let r1 ← auditDeclStd3 ``R86Poc.forgedFalse",
+    "  unless !r1.isOk && r1.kernelError?.isSome do throwError \"P0-2 FAIL: forgedFalse passed\"",
+    "  let r2 ← auditDeclStd3 ``wrapForged",
+    "  unless !r2.isOk && r2.kernelError?.isSome do throwError \"P0-2 FAIL: wrapForged passed\"",
+    "  let r3 ← auditDeclStd3 ``wrapExt",
+    "  unless !r3.isOk && r3.csimpDecls.any (·.2.2 == `ir_baked_override) do",
+    "    throwError \"P0-3 FAIL: wrapExt passed: {repr r3}\"",
+    "  let r4 ← auditDeclStd3 ``wrapPure",
+    "  unless !r4.isOk && r4.kernelError?.isSome do",
+    "    throwError \"P0-3 FAIL: inlined wrapPure passed: {repr r4}\"",
+    "  let r5 ← auditDeclStd3 ``wrapPureNoInl",
+    "  unless !r5.isOk && r5.csimpDecls.any (·.2.2 == `ir_baked_override) do",
+    "    throwError \"P0-3 FAIL: wrapPureNoInl passed: {repr r5}\"",
+    "end R86Poc"
+  ]
+  let r86ImpCheckSrc := String.intercalate "\n" [
+    "module",
+    "import R86Poc",
+    "import LeanQbe.T.Native.Std3Guard",
+    "meta import Lean",
+    "meta import R86Poc",
+    "meta import LeanQbe.T.Native.Std3Guard",
+    "open Lean Meta LeanQbe.T.Native.Std3Guard",
+    "#eval show MetaM Unit from do",
+    "  let rExt ← auditDeclStd3 ``R86Poc.wrapExt",
+    "  unless !rExt.isOk && rExt.csimpDecls.any (·.2.2 == `ir_baked_override) do",
+    "    throwError \"P0-3 imported FAIL: wrapExt passed: {repr rExt}\"",
+    "  let rPure ← auditDeclStd3 ``R86Poc.wrapPureNoInl",
+    "  unless !rPure.isOk && rPure.csimpDecls.any (·.2.2 == `ir_baked_override) do",
+    "    throwError \"P0-3 imported FAIL: wrapPureNoInl passed: {repr rPure}\""
+  ]
+  IO.FS.withTempDir fun tmpDir4 => do
+    compileMod tmpDir4 "R86Poc" r86Src
+    let impF := tmpDir4 / "RunR86Imp.lean"
+    IO.FS.writeFile impF r86ImpCheckSrc
+    runLean tmpDir4 impF
+
 private def runAllP0GuardTests : MetaM Unit := do
   -- S1-01: module-stub opacity bypass (IO.println, IO.Process.run, Std.Mutex.new)
   for (tag, nm) in [

@@ -526,6 +526,7 @@ public import LeanQbe.T.Arm64.Native.CtOpSound
 public import LeanQbe.T.Arm64.Native.CtSem
 public import LeanQbe.T.Arm64.Native.Realize
 public import LeanQbe.T.Arm64.Native.RealizeElab
+public import LeanQbe.T.Arm64.Native.RealizeRo
 public import LeanQbe.T.Arm64.PrintAlign
 public import LeanQbe.T.Arm64.Regs
 public import LeanQbe.T.Arm64.SemExt

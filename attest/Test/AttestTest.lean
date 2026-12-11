@@ -386,6 +386,69 @@ run_meta do
       throwError "P0-3 regression: auditDeclStd3 must reject forged skipKernelTC theorem"
     expectReject "skipKernelTC (forged realization)" "skipKernelTC" <|
       run lenP (realOf (mkApp2 (mkConst ``False.elim [Level.zero]) liftTy (mkConst forgedF))) one
+  -- R86 P0-2 regression: scoped `debug.skipKernelTC` forgery committed and then audited AFTER
+  -- `withOptions` exits (so `debug.skipKernelTC == false` again!) MUST still be rejected.
+  withoutModifyingEnv do
+    let forgedF := `AttestTest.r86ScopedForgedFalse
+    withOptions (Lean.debug.skipKernelTC.set · true) do
+      addDecl (.thmDecl { name := forgedF, levelParams := [], type := mkConst ``False,
+                          value := mkConst ``True.intro })
+    let repF ← Std3Guard.auditDeclStd3 forgedF
+    unless !repF.isOk && repF.kernelError?.isSome do
+      throwError "R86 P0-2 regression: scoped forgedFalse bypassed auditDeclStd3"
+    expectReject "R86 P0-2 scoped skipKernelTC (forged realization)" "type mismatch" <|
+      run lenP (realOf (mkApp2 (mkConst ``False.elim [Level.zero]) liftTy (mkConst forgedF))) one
+    let badSpec := `AttestTest.r86ScopedBadSpec
+    let specTy := mkAppN (mkConst ``QbeCallSpec) lenParts
+    addDecl (.thmDecl {
+      name := badSpec, levelParams := [], type := specTy,
+      value := mkApp2 (mkConst ``False.elim [Level.zero]) specTy (mkConst forgedF) })
+    let badProc := mkAppN (mkConst ``NativeProc.mk) (lenParts.push (mkConst badSpec))
+    expectReject "R86 P0-2 scoped skipKernelTC (forged proc via runExec)" "type mismatch" <|
+      (fun (r, h) => (⟨r.rc, r.outputs⟩, h)) <$>
+        runExec badProc one { policy := some .interpOnly }
+  -- R86 P0-3 regression: popped local `CSimp` (`section ... CSimp.add .local ... end`) that baked
+  -- a split-brain target into compiled IR MUST still be caught even after `popScope`.
+  withoutModifyingEnv do
+    let arm := hostArch? == some .aarch64
+    let trapText := host ``trapX64Text ``trapArm64Text
+    let goodText := host ``goodX64Text ``goodArm64Text
+    let (locFrom, locTo, locThm, locWrap) :=
+      (`AttestTest.r86LocFrom, `AttestTest.r86LocTo, `AttestTest.r86LocThm, `AttestTest.r86LocWrap)
+    let fTy ← mkArrow (mkConst ``Nat) (mkConst ``Nat)
+    let fromDecl := Declaration.defnDecl {
+      name := locFrom, levelParams := [], type := fTy,
+      value := mkLambda `n .default (mkConst ``Nat) trapText,
+      hints := .abbrev, safety := .safe }
+    let toDecl := Declaration.defnDecl {
+      name := locTo, levelParams := [], type := fTy,
+      value := mkLambda `n .default (mkConst ``Nat) goodText,
+      hints := .abbrev, safety := .safe }
+    addDecl fromDecl; compileDecl fromDecl
+    addDecl toDecl; compileDecl toDecl
+    let eqTy ← mkEq (mkConst locFrom) (mkConst locTo)
+    let warnOpt := Name.mkStr2 "warn" ("sor" ++ "ry")
+    withOptions (·.setBool warnOpt false) do
+      addDecl (.thmDecl {
+        name := locThm, levelParams := [], type := eqTy,
+        value := mkApp2 (mkConst ``sorryAx [Level.zero]) eqTy (mkConst ``Bool.false) })
+    modifyEnv Compiler.CSimp.ext.pushScope
+    Compiler.CSimp.add locThm .local
+    let wrapDecl := Declaration.defnDecl {
+      name := locWrap, levelParams := [], type := fTy,
+      value := mkLambda `n .default (mkConst ``Nat) (mkApp (mkConst locFrom) (.bvar 0)),
+      hints := .abbrev, safety := .safe }
+    addDecl wrapDecl
+    compileDecl wrapDecl
+    modifyEnv Compiler.CSimp.ext.popScope
+    unless ((Compiler.CSimp.ext.getState (← getEnv)).map.find? locFrom).isNone do
+      throwError "R86 P0-3 setup failed: local csimp entry survived popScope"
+    let real := mkApp6 (mkConst ``toyReal)
+      (mkConst (if arm then ``NativeArch.aarch64 else ``NativeArch.x86_64))
+      (mkApp (mkConst locWrap) (mkNatLit 0))
+      (mkRawNatLit (if arm then 24 else 20)) (mkConst ``toyEntries) exportsE
+      (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Bool) (mkConst ``Bool.true))
+    expectReject "R86 P0-3 popped local csimp IR-baked override" "@[csimp]" <| run lenP real one
   for badTL in ([1, 1026] : List UInt32) do
     withoutModifyingEnv do
       setEnv (← Lean.mkEmptyEnvironment badTL)
@@ -402,8 +465,8 @@ run_meta do
   unless (← loadedFlatModules) == f0 do
     throwError "CRITICAL: a FlatModule was decoded by a rejected staged-bootstrap call"
   unless (← loadedImages) == n0 do throwError "CRITICAL: an image was loaded by a negative test"
-  unless (← count.get) == 32 do throwError "expected 32 rejections, counted {← count.get}"
-  logInfo "attest negative tests: PASS (32 calls rejected for the intended reason, 0 images \
+  unless (← count.get) == 35 do throwError "expected 35 rejections, counted {← count.get}"
+  logInfo "attest negative tests: PASS (35 calls rejected for the intended reason, 0 images \
     loaded, 0 executions)"
 
 /-! ## 8. Pin Spoofing -/

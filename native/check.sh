@@ -43,7 +43,7 @@ fi
 
 if [ "$DYNAMIC_ONLY" -eq 0 ]; then
 echo "== native/check: 1. static TCB, Init-only, C cap (<=40L), import-all, attest-hook & ExecConfigElab guard =="
-timeout 30 python3 -B - "$REPO_ROOT" "$NATIVE_DIR" <<'PY'
+timeout "${NATIVE_STATIC_TIMEOUT_SEC:-90}" python3 -B - "$REPO_ROOT" "$NATIVE_DIR" <<'PY'
 import os
 import re
 import subprocess
@@ -59,6 +59,8 @@ if scripts_dir not in sys.path:
 from _lean_lexer import (  # noqa: E402
     BannedTokenScanner as _BannedTokenScanner,
     NATIVE_CFG_RE_S as _NATIVE_CFG_RE_S,
+    PROG_OVERRIDE_RE_S as _PROG_OVERRIDE_RE_S,
+    _SAFE_ADD_DECL_CORE_CALL_RE,
     line_start_states,
     parse_header_imports,
     strip_comments_and_strings,
@@ -104,13 +106,13 @@ prog_override_allow: dict[str, set[str]] = {
 }
 prog_override_seen: dict[str, set[str]] = {}
 _readonly_get_re = re.compile(r"\.get(?![A-Za-z0-9_'])")
-_do_check_re = re.compile(r"\bdoCheck\b")
 banned_tok = _BannedTokenScanner(
     re.compile(
-        r"\b(?:sorry|sorryAx|mkSorry|evalNativeDecide|evalDecideCore|elabDecideConfig"
-        r"|nativeEqTrue|admit|bv_decide|native_decide|ofReduceBool|ofReduceNat"
-        r"|trustCompiler|elabAxiom|unsafe|skipKernelTC|addDeclCore|setImplementedBy)\b"
-        r"|\b(?:CSimp(?:\.ext)?\.add|(?:externAttr|implementedByAttr)\.setParam)\b"
+        r"\b(?:sorry|sorryAx|mkSorry|mkLabeledSorry|evalNativeDecide|elabNativeDecideCore"
+        r"|evalDecideCore|elabDecideConfig|nativeEqTrue|admit|bv_decide|native_decide"
+        r"|ofReduceBool|ofReduceNat|trustCompiler|elabAxiom|unsafe|skipKernelTC"
+        r"|addDeclCore|addDeclWithoutChecking|setImplementedBy)\b"
+        rf"|{_PROG_OVERRIDE_RE_S}"
         rf"|{_NATIVE_CFG_RE_S}",
         re.MULTILINE,
     )
@@ -150,7 +152,7 @@ def _is_allowed_tok_match(rel_path: str, text_chunk: str, m, *, record_seen: boo
             return True
         return False
     if tok == "addDeclCore" and rel_path in add_decl_core_allow:
-        if _do_check_re.search(text_chunk):
+        if not (m.start() > 0 and _SAFE_ADD_DECL_CORE_CALL_RE.match(text_chunk, m.start() - 1)):
             return False
         if record_seen:
             add_decl_core_seen.add(rel_path)
@@ -312,18 +314,18 @@ axiom_bypass_re = re.compile(
 )
 axiom_bypass_seen: set[str] = set()
 repo_p03_pre_re = re.compile(
-    r"\b(?:axiom|sorryAx|mkSorry|evalNativeDecide|evalDecideCore|elabDecideConfig"
-    r"|DecideConfig|elabAxiom|native|config|skipKernelTC|addDeclCore|nativeEqTrue"
-    r"|setImplementedBy|csimp|CSimp|externAttr|implementedByAttr)\b|«decide»"
-    r"|\battribute\s*\[[^\]]*\b(?:extern|implemented_by|csimp)\b",
-    re.DOTALL,
+    r"\b(?:axiom|sorryAx|mkSorry|mkLabeledSorry|evalNativeDecide|elabNativeDecideCore"
+    r"|evalDecideCore|elabDecideConfig|DecideConfig|elabAxiom|native|config|skipKernelTC"
+    r"|addDeclCore|addDeclWithoutChecking|nativeEqTrue|setImplementedBy|csimp|CSimp"
+    r"|externAttr|implementedByAttr|Attribute)\b|«decide»"
 )
+_attr_override_pre_re = re.compile(r"\b(?:extern|implemented_by|csimp)\b")
 repo_p03_tok_re = _BannedTokenScanner(
     re.compile(
-        r"(?<!«)\baxiom\b|\b(?:sorryAx|mkSorry|evalNativeDecide|evalDecideCore"
-        r"|elabDecideConfig|elabAxiom|skipKernelTC|addDeclCore|nativeEqTrue"
-        r"|setImplementedBy)\b"
-        r"|\b(?:CSimp(?:\.ext)?\.add|(?:externAttr|implementedByAttr)\.setParam)\b"
+        r"(?<!«)\baxiom\b|\b(?:sorryAx|mkSorry|mkLabeledSorry|evalNativeDecide"
+        r"|elabNativeDecideCore|evalDecideCore|elabDecideConfig|elabAxiom|skipKernelTC"
+        r"|addDeclCore|addDeclWithoutChecking|nativeEqTrue|setImplementedBy)\b"
+        rf"|{_PROG_OVERRIDE_RE_S}"
         r"|@\[[^\]]*\bcsimp\b|\battribute\s*\[[^\]]*\b(?:extern|implemented_by|csimp)\b"
         rf"|{_NATIVE_CFG_RE_S}",
         re.MULTILINE,
@@ -379,7 +381,10 @@ for p in sorted(set(lean_files)):
                 "allowlist (axioms are declared through `.axiomDecl` sites only)"
             )
     cleaned_repo: str | None = None
-    if not rel.startswith("archive/") and repo_p03_pre_re.search(txt):
+    if not rel.startswith("archive/") and (
+        repo_p03_pre_re.search(txt)
+        or ("attribute" in txt and _attr_override_pre_re.search(txt))
+    ):
         cleaned_repo, unclosed_repo = strip_comments_and_strings_checked(txt)
         if unclosed_repo is not None:
             errs.append(f"{rel}: {unclosed_repo}")
@@ -709,10 +714,11 @@ elif std3_guard_mod.is_file():
         errs.append(f"{std3_guard_rel}: {unclosed_std3}")
     std3_banned_tok = _BannedTokenScanner(
         re.compile(
-            r"\b(?:sorry|sorryAx|mkSorry|evalNativeDecide|evalDecideCore|elabDecideConfig"
-            r"|nativeEqTrue|admit|bv_decide|native_decide|ofReduceBool|ofReduceNat"
-            r"|trustCompiler|elabAxiom|skipKernelTC|addDeclCore|setImplementedBy)\b"
-            r"|\b(?:CSimp(?:\.ext)?\.add|(?:externAttr|implementedByAttr)\.setParam)\b"
+            r"\b(?:sorry|sorryAx|mkSorry|mkLabeledSorry|evalNativeDecide|elabNativeDecideCore"
+            r"|evalDecideCore|elabDecideConfig|nativeEqTrue|admit|bv_decide|native_decide"
+            r"|ofReduceBool|ofReduceNat|trustCompiler|elabAxiom|skipKernelTC|addDeclCore"
+            r"|addDeclWithoutChecking|setImplementedBy)\b"
+            rf"|{_PROG_OVERRIDE_RE_S}"
             rf"|(?<!\.)\bunsafe\b|{_NATIVE_CFG_RE_S}",
             re.MULTILINE,
         )

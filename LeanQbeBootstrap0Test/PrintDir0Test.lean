@@ -5,7 +5,7 @@ import LeanQbe.T.Bootstrap0.PrintDir0Lemmas
 import LeanQbe.T.Bootstrap0.Bridge0
 import LeanQbe.T.Bootstrap0.Compiler0
 import LeanQbeBootstrap0Test.Dummies0
-import LeanQbe.T.LeanLCNF.Lower1
+import LeanQbe.T.LeanLCNF.Lower1Fast
 import LeanQbe.T.Amd64.PrintAsm0
 import Kraken.X64.PrintATT
 import LeanQbeBootstrap0Test.Bootstrap0CleanTest
@@ -16,7 +16,7 @@ meta import LeanQbe.T.Bootstrap0.PrintDir0Lemmas
 meta import LeanQbe.T.Bootstrap0.Bridge0
 meta import LeanQbe.T.Bootstrap0.Compiler0
 meta import LeanQbeBootstrap0Test.Dummies0
-meta import LeanQbe.T.LeanLCNF.Lower1
+meta import LeanQbe.T.LeanLCNF.Lower1Fast
 meta import LeanQbe.T.Amd64.Isa
 meta import Kraken.X64.PrintATT
 meta import LeanQbeBootstrap0Test.Bootstrap0CleanTest
@@ -58,7 +58,7 @@ private def topoSortDecls (ds : List LcDecl) : List LcDecl :=
   go (ds.length + 1) ds []
 
 private def printDir0Lowered : Except String (List Frontend.C0.TFlatFn) :=
-  lowerModule { printDir0LcMod with decls := topoSortDecls printDir0LcMod.decls }
+  lowerModuleFast { printDir0LcMod with decls := topoSortDecls printDir0LcMod.decls }
 
 private def checkLeanqbe0Gate : Except String (Nat × Nat) := do
   let tfs ← printDir0Lowered

@@ -37,8 +37,10 @@ Arch-isolated (`0` `Amd64` / `Kraken.X64` imports, strict `[M6]` private-import 
    verified via `lowerFn_pair_large_tables_ro_correct` + `arm64_tablesOk_of_v2Layout` +
    `spec_byteSemRo_of_fnSpecRo` to closed host-free `Arm64.Native.byteSemRo` (`base % 4096 = 0`)
    `Returns` witnesses for every slot.
-3. Direct `arm64_image_check` kernel validation on `ADRP + ADD :lo12:` large-model `callTable`
-   directives + `arm64_tablesOk_of_codeImage` + `lowerFn_pair_large_tables_correct`.
+3. Direct `checkPageImage` 4 KiB page-aligned (`base % 4096 = 0`) kernel validation on
+   `ADRP + ADD :lo12:` large-model `callTable` directives (`Arm64V2PageCodeLoaded`) +
+   `arm64_tablesOk_of_pageCodeImage` + `lowerFn_pair_large_tables_correct`, plus `P0-18`
+   regressions proving unaligned `checkImage` and unaligned `base = 0x1004` are rejected.
 4. `> 1.1 MiB` `.text` scale test (`#eval`): verifies small-model `ADR` (`armCallTable`) fails
    encoding past `±1 MiB`, while `armCallTableLarge` (`ADRP + ADD :lo12:`) succeeds in both
    `assembleArm64Ro` and `ElfLower.lowerDirectives` + `emitElf64` with `readelf -rW` confirming
@@ -325,7 +327,7 @@ private theorem bsslLargeRo_slot_spec {img : RoCodeImage} (hbuilt : bsslLargeRoB
   have hconfEx := arm64_conformingCallRo_of_dom (abi := abi) (maxBytes := maxNativeArenaBytes)
     hcr hrt hsz63 hentEx (Nat.le_refl _)
   have hdo : isDataOnlyArmProg (arm64RoTailDirs ablob) = true :=
-    (arm64RoHostOfBuild_loaded bsslLargeGlobals bsslLargeProg [] img ablob hbuild 0
+    (arm64RoHostOfBuild_loaded bsslLargeGlobals bsslLargeProg [] img ablob hbuild 0 (by decide)
       (by change 0 + img.text.size < 2 ^ 64; omega)).2.2.1
   have hscrWf : abi.scratchWellFormed = true := rfl
   refine spec_byteSemRo_of_fnSpecRo (bound := 16) (nX := 0) (code := bsslLargeProg)
@@ -333,9 +335,10 @@ private theorem bsslLargeRo_slot_spec {img : RoCodeImage} (hbuilt : bsslLargeRoB
     (hostOf := arm64RoHostOfBuild bsslLargeGlobals bsslLargeProg [] img ablob hbuild)
     harch hcr hrt hsz63 (by unfold maxNativeStack; decide) hscrWf
     bsslLargeProg_noLitAddrRo hdo hconfEx ?_
-  intro baseAddr _ hfit
+  intro baseAddr halign hfit
   obtain ⟨hprog, hlay, _, hcodeEnd, hload, hroOk⟩ :=
-    arm64RoHostOfBuild_loaded bsslLargeGlobals bsslLargeProg [] img ablob hbuild baseAddr hfit
+    arm64RoHostOfBuild_loaded bsslLargeGlobals bsslLargeProg [] img ablob hbuild baseAddr halign
+      hfit
   have hinf : bsslLargeProg.IsInfixAt
       (arm64RoHostOfBuild bsslLargeGlobals bsslLargeProg [] img ablob hbuild baseAddr).prog 0 :=
     ⟨arm64RoTailDirs ablob, by rw [List.drop_zero]; exact hprog.symm⟩
@@ -371,28 +374,66 @@ theorem bsslLarge_both_slots_returns_byteSemRo {img : RoCodeImage} (hbuilt : bss
    RoCodeImage.total_of_spec
       (bsslLargeRo_slot_spec hbuilt 1 (10#64 + 0x384#64) (Or.inr ⟨rfl, rfl⟩)) (by decide)⟩
 
-/-! ## 3. Direct `arm64_image_check` on `ADRP + ADD :lo12:` & `arm64_tablesOk_of_codeImage` -/
+/-! ## 3. Direct 4 KiB Page-Aligned `checkPageImage` on `ADRP + ADD :lo12:` (`P0-18`) -/
 
-arm64_image_check bsslLargeImg := bsslLargeProg
-  exports ["bssl_md_dispatch", "fn_sha256_tag", "fn_sha384_tag"]
+def bsslLargeImg : ImageLit := buildPageImageLit bsslLargeProg bsslLargeGlobals
+
+theorem bsslLargeImg_checked :
+    checkPageImage bsslLargeProg bsslLargeImg bsslLargeGlobals = true := rfl
+
+theorem bsslLargeImg_core :
+    checkPageImageCore bsslLargeProg bsslLargeImg bsslLargeGlobals = true :=
+  checkPageImage_core bsslLargeImg_checked
+
+/-- `P0-18` soundness regression: unaligned `checkImage` rejects `ADRP + ADD :lo12:` images. -/
+theorem bsslLargeImg_rejected_by_unaligned_checkImage :
+    checkImage bsslLargeProg bsslLargeImg bsslLargeGlobals = false := rfl
+
+/-- `P0-18` soundness regression: `Arm64V2PageCodeLoaded` requires `base % 4096 = 0`, rejecting
+unaligned load addresses such as `base = 0x1004`. -/
+theorem bsslLargeImg_unaligned_0x1004_rejected :
+    ¬ Arm64V2PageCodeLoaded bsslLargeImg.image 0x1004
+        (pageImageHostOf bsslLargeImg_core 0x1004) := fun h =>
+  absurd h.base_aligned_4096 (by decide)
+
+theorem bsslLargeImg_loaded (base : Int64)
+    (hbase4096 : base.toUInt64.toNat % 4096 = 0)
+    (hfit : base.toUInt64.toNat + bsslLargeImg.image.text.size < 2 ^ 64) :
+    Arm64V2PageCodeLoaded bsslLargeImg.image base (pageImageHostOf bsslLargeImg_core base) :=
+  checkPageImage_loaded bsslLargeImg_checked base hbase4096 hfit
+
+theorem bsslLargeImg_loaded_0x1000 :
+    Arm64V2PageCodeLoaded bsslLargeImg.image 0x1000
+      (pageImageHostOf bsslLargeImg_core 0x1000) :=
+  bsslLargeImg_loaded 0x1000 (by decide) (by
+    rw [checkPageImageCore_textSize bsslLargeImg_core]; decide)
+
+theorem bsslLargeImg_hosts (base : Int64)
+    (hbase4096 : base.toUInt64.toNat % 4096 = 0)
+    (hfit : base.toUInt64.toNat + bsslLargeImg.image.text.size < 2 ^ 64) :
+    bsslLargeProg.IsInfixAt (@_root_.Host.prog (pageImageHostOf bsslLargeImg_core base)) 0 ∧
+      Arm64V2PageCodeLoaded bsslLargeImg.image base (pageImageHostOf bsslLargeImg_core base) :=
+  checkPageImage_hosts bsslLargeImg_checked base hbase4096 hfit
 
 theorem bsslLargeImg_tablesOk (base : Int64)
+    (hbase4096 : base.toUInt64.toNat % 4096 = 0)
     (hfit : base.toUInt64.toNat + bsslLargeImg.image.text.size < 2 ^ 64) :
-    armTargetLarge.TablesOk (imageHostOf bsslLargeImg.core base) [bsslMdTbl] := by
-  obtain ⟨hinf, hload⟩ := bsslLargeImg.hosts base hfit
-  refine armTargetLarge_tablesOk_iff.mpr (arm64_tablesOk_of_codeImage hload fun tbl hmem => ?_)
+    armTargetLarge.TablesOk (pageImageHostOf bsslLargeImg_core base) [bsslMdTbl] := by
+  obtain ⟨hinf, hload⟩ := bsslLargeImg_hosts base hbase4096 hfit
+  refine armTargetLarge_tablesOk_iff.mpr (arm64_tablesOk_of_pageCodeImage hload fun tbl hmem => ?_)
   simp only [List.mem_singleton] at hmem; subst hmem
   exact ⟨_, infix_of_sub_prefix bsslTblDirs_infix hinf⟩
 
 theorem bsslLargeImg_fnSpecs (base : Int64)
+    (hbase4096 : base.toUInt64.toNat % 4096 = 0)
     (hfit : base.toUInt64.toNat + bsslLargeImg.image.text.size < 2 ^ 64) :
-    let h := imageHostOf bsslLargeImg.core base
+    let h := pageImageHostOf bsslLargeImg_core base
     armTargetLarge.FnSpec h "fn_sha256_tag" (Func.spec bsslMdEnv sha256Fn.body) 0 0 ∧
     armTargetLarge.FnSpec h "fn_sha384_tag" (Func.spec bsslMdEnv sha384Fn.body) 0 0 ∧
     armTargetLarge.FnSpec h "bssl_md_dispatch"
       (Func.spec bsslMdEnv bsslMdDispatchFn.body) 16 0 := by
-  obtain ⟨hinf, hload⟩ := bsslLargeImg.hosts base hfit
-  let h := imageHostOf bsslLargeImg.core base
+  obtain ⟨hinf, hload⟩ := bsslLargeImg_hosts base hbase4096 hfit
+  let h := pageImageHostOf bsslLargeImg_core base
   have hu : armTargetLarge.LabelsUnique h := fun i j l hi hj => hload.labels_unique i j l hi hj
   have h256 : armTargetLarge.FnSpec h "fn_sha256_tag" (Func.spec bsslMdEnv sha256Fn.body) 0 0 :=
     lowerFn_pair_large_tables_correct h sha256Hints leafExt [] sha256Fn bsslMdEnv 0 0 (fun _ => 0)
@@ -421,7 +462,7 @@ theorem bsslLargeImg_fnSpecs (base : Int64)
         · rcases List.mem_cons.mp hm2 with h2 | hm3
           · cases h2; exact ⟨h384Env, by decide⟩
           · nomatch hm3)
-      (fun _ hm => nomatch hm) (bsslLargeImg_tablesOk base hfit)
+      (fun _ hm => nomatch hm) (bsslLargeImg_tablesOk base hbase4096 hfit)
   exact ⟨h256, h384, hdisp⟩
 
 /-! ## 4. `> 1.1 MiB` `.text` Scale Test (`ADR` Fails vs `ADRP + ADD :lo12:` Succeeds + ELF) -/
@@ -492,10 +533,25 @@ def bsslSfiProg : _root_.Program :=
 theorem bsslSfiProg_abiClean : abiClean bsslSfiProg = true := rfl
 theorem bsslSfiProg_noLitAddrRo : noLitAddrProgRo bsslSfiProg = true := rfl
 
-arm64_image_check bsslSfiImg := bsslSfiProg
-  exports ["bssl_sfi_dispatch", "fn_sha256_tag", "fn_sha384_tag"]
-
 def bsslSfiGlobals : List String := ["bssl_sfi_dispatch", "fn_sha256_tag", "fn_sha384_tag"]
+
+def bsslSfiImg : ImageLit := buildPageImageLit bsslSfiProg bsslSfiGlobals
+
+theorem bsslSfiImg_checked :
+    checkPageImage bsslSfiProg bsslSfiImg bsslSfiGlobals = true := rfl
+
+theorem bsslSfiImg_core :
+    checkPageImageCore bsslSfiProg bsslSfiImg bsslSfiGlobals = true :=
+  checkPageImage_core bsslSfiImg_checked
+
+theorem bsslSfiImg_rejected_by_unaligned_checkImage :
+    checkImage bsslSfiProg bsslSfiImg bsslSfiGlobals = false := rfl
+
+theorem bsslSfiImg_loaded (base : Int64)
+    (hbase4096 : base.toUInt64.toNat % 4096 = 0)
+    (hfit : base.toUInt64.toNat + bsslSfiImg.image.text.size < 2 ^ 64) :
+    Arm64V2PageCodeLoaded bsslSfiImg.image base (pageImageHostOf bsslSfiImg_core base) :=
+  checkPageImage_loaded bsslSfiImg_checked base hbase4096 hfit
 
 /-- Build predicate: `img` is assembled from `bsslSfiProg` via `assembleArm64RoCodeImage`. -/
 def bsslSfiRoBuilt (img : RoCodeImage) : Prop :=
@@ -829,7 +885,7 @@ private theorem bsslSfiRo_spec {img : RoCodeImage} (hbuilt : bsslSfiRoBuilt img)
   have hconfEx := arm64_conformingCallRo_of_dom (abi := abi) (maxBytes := maxNativeArenaBytes)
     hcr hrt hsz63 hentEx (Nat.le_refl _)
   have hdo : isDataOnlyArmProg (arm64RoTailDirs ablob) = true :=
-    (arm64RoHostOfBuild_loaded bsslSfiGlobals bsslSfiProg [] img ablob hbuild 0
+    (arm64RoHostOfBuild_loaded bsslSfiGlobals bsslSfiProg [] img ablob hbuild 0 (by decide)
       (by change 0 + img.text.size < 2 ^ 64; omega)).2.2.1
   have hscrWf : abi.scratchWellFormed = true := rfl
   refine spec_byteSemRo_of_fnSpecRo (bound := 16) (nX := 0) (code := bsslSfiProg)
@@ -837,9 +893,9 @@ private theorem bsslSfiRo_spec {img : RoCodeImage} (hbuilt : bsslSfiRoBuilt img)
     (hostOf := arm64RoHostOfBuild bsslSfiGlobals bsslSfiProg [] img ablob hbuild)
     harch hcr hrt hsz63 (by unfold maxNativeStack; decide) hscrWf
     bsslSfiProg_noLitAddrRo hdo hconfEx ?_
-  intro baseAddr _ hfit
+  intro baseAddr halign hfit
   obtain ⟨hprog, hlay, _, hcodeEnd, hload, hroOk⟩ :=
-    arm64RoHostOfBuild_loaded bsslSfiGlobals bsslSfiProg [] img ablob hbuild baseAddr hfit
+    arm64RoHostOfBuild_loaded bsslSfiGlobals bsslSfiProg [] img ablob hbuild baseAddr halign hfit
   have hinf : bsslSfiProg.IsInfixAt
       (arm64RoHostOfBuild bsslSfiGlobals bsslSfiProg [] img ablob hbuild baseAddr).prog 0 :=
     ⟨arm64RoTailDirs ablob, by rw [List.drop_zero]; exact hprog.symm⟩
@@ -895,11 +951,24 @@ theorem bsslSfi_inBounds_and_oob_clamped_byteSemRo {img : RoCodeImage}
 #assert_std3 LeanQbe.T.Arm64.AsmV2.NativeBridge.arm64_tablesOk_of_refines
 #assert_std3 LeanQbe.T.Arm64.AsmV2.NativeBridge.arm64_tablesOk_of_v2Layout
 #assert_std3 LeanQbe.T.Arm64.AsmV2.NativeBridge.arm64_tablesOk_of_v2Layout_flatMap
+#assert_std3 LeanQbe.T.Arm64.AsmV2.NativeBridge.noPageRelInstr_of_encodeInstr_none
+#assert_std3 LeanQbe.T.Arm64.AsmV2.NativeBridge.arm64_tablesOk_of_pageCodeImage
+#assert_std3 LeanQbe.T.Arm64.AsmV2.ImageCheck.checkImageCore_noPageRel
+#assert_std3 LeanQbe.T.Arm64.AsmV2.ImageCheck.checkImageCore_loaded_noPage
+#assert_std3 LeanQbe.T.Arm64.AsmV2.ImageCheck.checkPageImage_loaded
 #assert_std3 LeanQbeTest.T.BoringSslArm64LargeCallTableTest.armFrameLarge_config
 #assert_std3 LeanQbeTest.T.BoringSslArm64LargeCallTableTest.armIsaLarge_pitfall5_empty_table
 #assert_std3 LeanQbeTest.T.BoringSslArm64LargeCallTableTest.bsslLarge_both_slots_returns_byteSemRo
+#assert_std3 LeanQbeTest.T.BoringSslArm64LargeCallTableTest.bsslLargeImg_checked
+#assert_std3 bsslLargeImg_rejected_by_unaligned_checkImage
+#assert_std3 LeanQbeTest.T.BoringSslArm64LargeCallTableTest.bsslLargeImg_unaligned_0x1004_rejected
+#assert_std3 LeanQbeTest.T.BoringSslArm64LargeCallTableTest.bsslLargeImg_loaded
+#assert_std3 LeanQbeTest.T.BoringSslArm64LargeCallTableTest.bsslLargeImg_loaded_0x1000
 #assert_std3 LeanQbeTest.T.BoringSslArm64LargeCallTableTest.bsslLargeImg_tablesOk
 #assert_std3 LeanQbeTest.T.BoringSslArm64LargeCallTableTest.bsslLargeImg_fnSpecs
+#assert_std3 LeanQbeTest.T.BoringSslArm64LargeCallTableTest.bsslSfiImg_checked
+#assert_std3 bsslSfiImg_rejected_by_unaligned_checkImage
+#assert_std3 LeanQbeTest.T.BoringSslArm64LargeCallTableTest.bsslSfiImg_loaded
 #assert_std3 LeanQbeTest.T.BoringSslArm64LargeCallTableTest.armCallTableLargeSfi_config
 #assert_std3 bsslSfi_inBounds_and_oob_clamped_byteSemRo
 
@@ -912,8 +981,16 @@ public theorem bssl_arm64_large_calltable_suite_std3 : True :=
   let _ := @bsslLargeProg_abiClean
   let _ := @bsslLargeProg_noLitAddrRo
   let _ := @bsslLarge_both_slots_returns_byteSemRo
+  let _ := @bsslLargeImg_checked
+  let _ := @bsslLargeImg_rejected_by_unaligned_checkImage
+  let _ := @bsslLargeImg_unaligned_0x1004_rejected
+  let _ := @bsslLargeImg_loaded
+  let _ := @bsslLargeImg_loaded_0x1000
   let _ := @bsslLargeImg_tablesOk
   let _ := @bsslLargeImg_fnSpecs
+  let _ := @bsslSfiImg_checked
+  let _ := @bsslSfiImg_rejected_by_unaligned_checkImage
+  let _ := @bsslSfiImg_loaded
   let _ := @armCallTableLargeSfi_config
   let _ := @bsslSfiProg_abiClean
   let _ := @bsslSfiProg_noLitAddrRo

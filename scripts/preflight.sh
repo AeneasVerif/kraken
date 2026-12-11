@@ -322,10 +322,10 @@ step_4_kissat_c0() {
 
 step_3d_native_static() {
   if [ "${LEANQBE_NO_SCAN_CACHE:-0}" = "1" ] || ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    timeout 30 bash "$ROOT/native/check.sh" --static-only
+    timeout 90 bash "$ROOT/native/check.sh" --static-only
     return $?
   fi
-  timeout 30 python3 -B - "$ROOT" <<'PY'
+  timeout 90 python3 -B - "$ROOT" <<'PY'
 import hashlib
 import json
 import os
@@ -382,7 +382,7 @@ def is_targeted(rel: str) -> bool:
 
 def run_full_static() -> int:
     return subprocess.run(
-        ["timeout", "30", "bash", str(native_check), "--static-only"],
+        ["timeout", "90", "bash", str(native_check), "--static-only"],
         check=False,
     ).returncode
 
@@ -491,6 +491,11 @@ def save_cache(new_keys: list[str], updated_blobs: set[str]) -> None:
     except OSError:
         pass
 
+def blob_cache_key(rel: str, blob_sha: str) -> str:
+    cls = "archive" if rel.startswith("archive/") else "live"
+    return f"{cls}:{blob_sha}"
+
+
 targeted_dirty = any(is_targeted(p) for p in dirty_paths)
 if targeted_dirty or targeted_key not in targeted_keys:
     rc = run_full_static()
@@ -501,7 +506,7 @@ if targeted_dirty or targeted_key not in targeted_keys:
         new_keys.append(targeted_key)
     for rel, blob_sha in lean_index.items():
         if rel not in dirty_paths:
-            clean_blobs.add(blob_sha)
+            clean_blobs.add(blob_cache_key(rel, blob_sha))
     save_cache(new_keys, clean_blobs)
     sys.exit(0)
 
@@ -550,12 +555,12 @@ axiom_bypass_re = re.compile(
     r"(?<![A-Za-z0-9_'])(?:axiomInfo|AxiomVal|addDeclWithoutChecking|elabAxiom)(?![A-Za-z0-9_'])"
 )
 p03_pre_re = re.compile(
-    r"\b(?:axiom|sorryAx|elabAxiom|mkSorry|evalNativeDecide|evalDecideCore|elabDecideConfig"
-    r"|DecideConfig|native|config|skipKernelTC|addDeclCore|nativeEqTrue|setImplementedBy"
-    r"|csimp|CSimp|externAttr|implementedByAttr)\b|«decide»"
-    r"|\battribute\s*\[[^\]]*\b(?:extern|implemented_by|csimp)\b",
-    re.DOTALL,
+    r"\b(?:axiom|sorryAx|elabAxiom|mkSorry|mkLabeledSorry|evalNativeDecide|elabNativeDecideCore"
+    r"|evalDecideCore|elabDecideConfig|DecideConfig|native|config|skipKernelTC|addDeclCore"
+    r"|addDeclWithoutChecking|nativeEqTrue|setImplementedBy|csimp|CSimp|externAttr"
+    r"|implementedByAttr|Attribute)\b|«decide»"
 )
+attr_override_pre_re = re.compile(r"\b(?:extern|implemented_by|csimp)\b")
 
 
 def _is_protected_native_mod(mod: str) -> bool:
@@ -568,9 +573,10 @@ def _is_protected_native_mod(mod: str) -> bool:
 to_scan: list[tuple[str, str | None]] = []
 seen_rel: set[str] = set()
 for rel, blob_sha in lean_index.items():
-    if rel in dirty_paths or blob_sha not in clean_blobs:
+    bkey = blob_cache_key(rel, blob_sha)
+    if rel in dirty_paths or bkey not in clean_blobs:
         seen_rel.add(rel)
-        to_scan.append((rel, None if rel in dirty_paths else blob_sha))
+        to_scan.append((rel, None if rel in dirty_paths else bkey))
 for rel in sorted(dirty_paths):
     if rel.endswith(".lean") and not is_targeted(rel) and rel not in seen_rel:
         seen_rel.add(rel)
@@ -583,8 +589,13 @@ for rel, clean_blob in to_scan:
         continue
     txt = p.read_text(encoding="utf-8")
     hit = False
-    if "import" in txt and "all" in txt:
-        for imp in parse_imports_text(txt)[1]:
+    if "import" in txt:
+        try:
+            imps = parse_imports_text(txt)[1]
+        except ValueError:
+            hit = True
+            imps = []
+        for imp in imps:
             if imp.is_all and _is_protected_native_mod(imp.module):
                 hit = True
                 break
@@ -594,7 +605,9 @@ for rel, clean_blob in to_scan:
         hit = True
     if not hit and ("xiom" in txt or "addDeclWithoutChecking" in txt) and axiom_bypass_re.search(txt):
         hit = True
-    if not hit and not rel.startswith("archive/") and p03_pre_re.search(txt):
+    if not hit and not rel.startswith("archive/") and (
+        p03_pre_re.search(txt) or ("attribute" in txt and attr_override_pre_re.search(txt))
+    ):
         hit = True
     if not hit and ("terpHook" in txt or "_interp_hook_obs" in txt):
         hit = True
@@ -658,6 +671,24 @@ PY
   timeout 30 python3 -B "$ROOT/scripts/check_pack64_vm.py" --root "$ROOT"
 }
 
+step_3h_olean_bloat() {
+  local -a args=(
+    --root "$ROOT"
+    --exclude-kraken
+    --top 0
+    --no-census
+    --check-simp-bombs
+    --fail-on-simp-bombs
+  )
+  if [ "$HAS_BASE_COMMIT" -eq 1 ]; then
+    args+=(--base "$BASE")
+    if [ -d "$ROOT/.lake/build/lib/lean" ]; then
+      args+=(--fail-on-priv-regression "${LEANQBE_PRIV_RATCHET_MB:-0.0}")
+    fi
+  fi
+  timeout 90 python3 -B "$ROOT/scripts/audit_olean_bloat.py" "${args[@]}"
+}
+
 launch_step "1" "== preflight: 1. whitespace & conflict markers ==" step_1_whitespace
 launch_step "1b" "== preflight: 1b. commit-message #[0-9]+ guard (<1s) ==" step_1b_commit_msgs
 launch_step "1c" "== preflight: 1c. large-file git-history guard (<1s) ==" step_1c_large_files
@@ -702,6 +733,11 @@ fi
 if [ -f "$ROOT/scripts/check_boot0_bytes_sha256.py" ]; then
   launch_step "3g" "== preflight: 3g. bao1xBoot0Bytes canonical SHA-256 guard (<1s) ==" \
     timeout 15 python3 -B "$ROOT/scripts/check_boot0_bytes_sha256.py" --root "$ROOT"
+fi
+
+if [ -f "$ROOT/scripts/audit_olean_bloat.py" ]; then
+  launch_step "3h" "== preflight: 3h. simp-bomb & .olean.private bloat ratchet (<2s) ==" \
+    step_3h_olean_bloat
 fi
 
 launch_step "4" "" step_4_kissat_c0

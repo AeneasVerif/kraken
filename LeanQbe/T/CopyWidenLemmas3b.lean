@@ -108,7 +108,7 @@ private theorem matchCopyBody_stripJnzFalse_wp {Γ : Env} {rs : List Ty} {Q : Po
     ∀ {vsLocal : List ((t : Ty) × Val t)} {env : Array SymCopy}
       {tf : TFlat rs} {streams : List CopyStream},
       SymEnvMatch vsOuter is32 isTwo ivs m0 [] vsLocal env →
-      matchCopyBody is32 isTwo env tf = some (mkCopyBound is32 isLt ivIdx bnd, streams, poison?) →
+      matchCopyBody is32 isTwo env tf = some (⟨isLt, ivIdx, bnd⟩, streams, poison?) →
       wp Γ Q X (denote Val Cont tf (vsLocal ++ pushTup ivs vsOuter)
         (⟨ivSig (if is32 then 32 else 64) isTwo, JLoop⟩ :: lsOuter)) m0 →
       wp Γ Q X (denote Val Cont (ZeroPeel.stripJnzFalse tf) (vsLocal ++ pushTup ivs vsOuter)
@@ -141,27 +141,17 @@ private theorem matchCopyBody_stripJnzFalse_wp {Γ : Env} {rs : List Ty} {Q : Po
     | some vc =>
       rw [hdc] at hwp; dsimp only [wp] at hwp
       cases hcSym : argToSym is32 (numIVs isTwo) env c with
-      | cmpU32 isLt' ivIdx' b' =>
+      | cmpU w isLt' ivIdx' b' =>
         rw [hcSym] at hm; dsimp only at hm
-        by_cases hcondB : (is32 && decide (ivIdx' < numIVs isTwo)) = true
-        · simp only [hcondB, ↓reduceIte] at hm
-          have hisT : is32 = true := (Bool.and_eq_true_iff.mp hcondB).1; subst hisT
-          rcases Option.map_eq_some_iff.mp hm with ⟨⟨sts, p?⟩, _, heq⟩; cases heq
-          have hvc := argToSym_cmpU32_wp henv hdc hcSym hBnd
-          exact hwp.2 (hvc.trans (Bool.eq_false_iff.mpr hNotCond))
-        · simp only [hcondB, Bool.false_eq_true, ↓reduceIte] at hm; cases hm
-      | cmpU64 isLt' ivIdx' b' =>
-        rw [hcSym] at hm; dsimp only at hm
-        by_cases hcondB : (!is32 && decide (ivIdx' < numIVs isTwo)) = true
-        · simp only [hcondB, ↓reduceIte] at hm
-          have hisF : is32 = false := by
-            have hAnd := (Bool.and_eq_true_iff.mp hcondB).1
-            cases is32 with | false => rfl | true => cases hAnd
-          subst hisF
-          rcases Option.map_eq_some_iff.mp hm with ⟨⟨sts, p?⟩, _, heq⟩; cases heq
-          have hvc := argToSym_cmpU64_wp henv hdc hcSym hBnd
-          exact hwp.2 (hvc.trans (Bool.eq_false_iff.mpr hNotCond))
-        · simp only [hcondB, Bool.false_eq_true, ↓reduceIte] at hm; cases hm
+        by_cases hw : w = ivW is32
+        · subst hw; rw [dite_eq_left rfl] at hm
+          by_cases hiv : ivIdx' < numIVs isTwo
+          · rw [ite_eq_left hiv] at hm
+            rcases Option.map_eq_some_iff.mp hm with ⟨⟨sts, p?⟩, _, heq⟩; cases heq
+            have hvc := argToSym_cmpU_wp henv hdc hcSym hBnd
+            exact hwp.2 (hvc.trans (Bool.eq_false_iff.mpr hNotCond))
+          · rw [ite_eq_right hiv] at hm; cases hm
+        · rw [dite_eq_right hw] at hm; cases hm
       | _ => rw [hcSym] at hm; cases hm
   | _, _, .load .., _, _, hm, _ | _, _, .store .., _, _, hm, _ | _, _, .call .., _, _, hm, _
   | _, _, .jump .., _, _, hm, _ | _, _, .ret .., _, _, hm, _ | _, _, .exit .., _, _, hm, _
@@ -1222,7 +1212,7 @@ public theorem trySmallDisjointCopy_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
     (hSrcWf : checkArg GOuter i64 st.src.base = true)
     (hDstWf : checkArg GOuter i64 st.dst.base = true)
     (hm : matchCopyBody is32 false #[] body =
-      some (mkCopyBound is32 isLt ivIdx bnd, [st], none))
+      some (⟨isLt, ivIdx, bnd⟩, [st], none))
     (ht : trySmallDisjointCopy cenv benv (if is32 then 32 else 64) isLt initArg bnd st body =
       some res)
     (hwp : wp Γ Q X (denote Val Cont

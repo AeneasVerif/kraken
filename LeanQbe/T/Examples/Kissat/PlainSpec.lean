@@ -1,7 +1,6 @@
 module
 
 public import LeanQbe.T.Examples.Kissat.PlainSpec2
-public import LeanQbe.T.Examples.Kissat.SolverIngestLemmas1
 import Kraken.Mem
 import Kraken.Separation
 
@@ -17,6 +16,112 @@ and the 59-row `Env.ofTable` table `plainSpecTable` (`mkPlainEnv`, `plainEnv`).
 set_option autoImplicit false
 
 @[expose] public section
+
+namespace LeanQbe.T.Examples.Kissat
+
+open Std Std.Sat Std.ExtHashMap
+open LeanQbe.T
+open LeanQbe.T.Examples.LratBytes
+open Kraken.Bedrock2.Test
+
+theorem bv8_zext32_eq {a b : BitVec 8} :
+    a.setWidth 32 = b.setWidth 32 ↔ a = b := by
+  constructor
+  · intro h
+    apply BitVec.eq_of_toNat_eq
+    have ht := congrArg BitVec.toNat h
+    have ha : a.toNat < 2 ^ 32 := by have := a.isLt; omega
+    have hb : b.toNat < 2 ^ 32 := by have := b.isLt; omega
+    simp only [BitVec.toNat_setWidth, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb] at ht
+    exact ht
+  · intro h; rw [h]
+
+/-- Every variable in a clause returned by `parseClauseAux` is positive when `acc` is positive. -/
+theorem parseClauseAux_vars_pos {fuel mv : Nat} {acc : List (Literal Nat)}
+    {bs rest : List UInt8} {cl : CNF.Clause Nat}
+    (hacc : ∀ lit ∈ acc, 1 ≤ lit.1)
+    (h : parseClauseAux fuel mv acc bs = some (cl, rest)) :
+    ∀ lit ∈ cl.literals, 1 ≤ lit.1 := by
+  induction fuel generalizing acc bs with
+  | zero => simp [Dimacs.parseClauseAux] at h
+  | succ fuel ih =>
+    rw [parseClauseAux_eq_nextLitPure] at h
+    cases hn : nextLitPure mv bs with
+    | err => rw [hn] at h; cases h
+    | endClause rest' =>
+      rw [hn] at h; simp only [Option.some.injEq, Prod.mk.injEq] at h
+      rcases h with ⟨rfl, rfl⟩
+      intro lit hlit
+      simp only [CNF.Clause.literals_ofLiterals, List.mem_reverse] at hlit
+      exact hacc lit hlit
+    | lit l rest' =>
+      rw [hn] at h
+      refine ih (fun lit hlit => ?_) h
+      rcases List.mem_cons.mp hlit with rfl | hm
+      · simp [kissatLitToDimacsLiteral]
+      · exact hacc lit hm
+
+theorem kissatLitToDimacsLiteral_inj {l1 l2 : Nat}
+    (h : kissatLitToDimacsLiteral l1 = kissatLitToDimacsLiteral l2) : l1 = l2 := by
+  unfold kissatLitToDimacsLiteral litVar litSign at h
+  simp only [Prod.mk.injEq, Bool.not_inj_iff] at h
+  rcases h with ⟨hv, hs⟩
+  rcases Nat.mod_two_eq_zero_or_one l1 with h1 | h1 <;>
+    rcases Nat.mod_two_eq_zero_or_one l2 with h2 | h2 <;> simp [h1, h2] at hs <;> omega
+
+/-- Deterministic unit-only SAT trace (all clauses are unit-assigning and non-conflicting). -/
+inductive UnitSatTrace (mv : Nat) : List (BitVec 8) → Nat → List UInt8 → Nat →
+    List (BitVec 8) → Nat → Prop where
+  | done {vals te bs} :
+      (skipWsComments bs).isEmpty = true →
+      UnitSatTrace mv vals te bs 0 vals te
+  | step {vals te bs l rest k vals' te'} :
+      l < 2 * mv →
+      parseClause mv bs = some (CNF.Clause.ofLiterals [kissatLitToDimacsLiteral l], rest) →
+      vals[l]?.getD 0#8 = 0#8 →
+      UnitSatTrace mv ((vals.set l 1#8).set (l ^^^ 1) 0xFF#8) (te + 1) rest k vals' te' →
+      UnitSatTrace mv vals te bs (k + 1) vals' te'
+
+/-- Deterministic unit-only UNSAT trace (unit prefix ending in a unit conflict, valid tail). -/
+inductive UnitUnsatTrace (mv : Nat) : List (BitVec 8) → List UInt8 → Nat → Prop where
+  | conflict {vals bs l rest k} :
+      l < 2 * mv →
+      parseClause mv bs = some (CNF.Clause.ofLiterals [kissatLitToDimacsLiteral l], rest) →
+      vals[l]?.getD 0#8 = 0xFF#8 →
+      (∃ cnf, parseClauses mv k CNF.empty rest = some cnf) →
+      UnitUnsatTrace mv vals bs (k + 1)
+  | step {vals bs l rest k} :
+      l < 2 * mv →
+      parseClause mv bs = some (CNF.Clause.ofLiterals [kissatLitToDimacsLiteral l], rest) →
+      vals[l]?.getD 0#8 = 0#8 →
+      UnitUnsatTrace mv ((vals.set l 1#8).set (l ^^^ 1) 0xFF#8) rest k →
+      UnitUnsatTrace mv vals bs (k + 1)
+
+theorem parseClauses_some_of_acc {mv k : Nat} {bs : List UInt8}
+    {acc1 acc2 cnf1 : CNF Nat}
+    (h : parseClauses mv k acc1 bs = some cnf1) :
+    ∃ cnf2, parseClauses mv k acc2 bs = some cnf2 := by
+  induction k generalizing bs acc1 acc2 with
+  | zero =>
+    simp only [Dimacs.parseClauses] at h ⊢
+    split at h
+    · exact ⟨acc2, by simp_all⟩
+    · cases h
+  | succ k ih =>
+    simp only [Dimacs.parseClauses] at h ⊢
+    cases hpc : Dimacs.parseClause mv bs with
+    | none => rw [hpc] at h; cases h
+    | some p =>
+      rcases p with ⟨cl, rest⟩
+      rw [hpc] at h
+      exact ih h
+
+theorem cnf_unsat_add {F : CNF Nat} {cl : CNF.Clause Nat}
+    (hu : F.Unsat) : (F.add cl).Unsat := by
+  rw [CNF.unsat_iff_not_sat] at hu ⊢
+  intro α hα; exact hu α (CNF.sat_add.mp hα).2
+
+end LeanQbe.T.Examples.Kissat
 
 namespace LeanQbe.T.Examples.Kissat.Plain
 

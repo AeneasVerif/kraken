@@ -250,6 +250,7 @@ public import LeanQbe.T.Examples.Kissat.ExportCnfFmt
 public import LeanQbe.T.Examples.Kissat.ExportCnfFmtProof
 public import LeanQbe.T.Examples.Kissat.ExportCnfState
 public import LeanQbe.T.Examples.Kissat.ExportCnfStateProof
+public import LeanQbe.T.Examples.Kissat.ExportCnfStatePure
 public import LeanQbe.T.Examples.Kissat.ExportCnfSummary
 public import LeanQbe.T.Examples.Kissat.KissatAbiCommon
 public import LeanQbe.T.Examples.Kissat.KissatPlainCertCommon
@@ -844,6 +845,8 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Lib.C0Ast
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.CertTactics
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ContractLemmas
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPreludeSyntax
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPreludeTactics
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.RadixSortLemmas
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
@@ -1162,10 +1165,6 @@ public import LeanQbe.T.Examples.Kissat.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
 public import LeanQbe.T.Examples.Kissat.Ref.Sat
 public import LeanQbe.T.Examples.Kissat.Ref.Sweep
-public import LeanQbe.T.Examples.Kissat.Solver
-public import LeanQbe.T.Examples.Kissat.SolverArena
-public import LeanQbe.T.Examples.Kissat.SolverIngestLemmas1
-public import LeanQbe.T.Examples.Kissat.SolverSpec
 public import LeanQbe.T.Examples.Kissat.Spec.Analyze
 public import LeanQbe.T.Examples.Kissat.Spec.Analyze.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Analyze.kissat_analyze

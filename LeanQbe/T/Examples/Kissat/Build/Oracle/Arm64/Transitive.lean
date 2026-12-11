@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Transitive
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS31
@@ -87,8 +88,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "AB4EFG2HIJKLM00"]
   { h with crossData := CrossOracleS31.cd_arm_kissat_transitive_reduce_literal }
 @[expose] def ext_kissat_transitive_reduce_literal : List (SigEntry × Nat) :=
-  [(("kissat_tiers_init", [i64], []), 0),
-   (("kissat_assign_unit", [i64, i32], [.bool]), 224)]
+  Oracle.Transitive.sigs_kissat_transitive_reduce_literal.zip [0, 224]
 
 @[expose] def hint_kissat_transitive_less : armIsa.Hints := _decH #[
   "J4A000D37173A121A021110110E112A210E0G0E500110010000000000000000590AD41M2G7053002390AD4",
@@ -140,25 +140,13 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "HI00"]
   { h with crossData := CrossOracleS31.cd_arm_kissat_transitive_reduction }
 @[expose] def ext_kissat_transitive_reduction : List (SigEntry × Nat) :=
-  [(("kissat_backtrack", [i64, i64], []), 192),
-   (("kissat_prioritize_binaries", [i64], [.bool]), 0),
-   (("kissat_transitive_sort_candidates", [i64, i64], []), 32),
-   (("kissat_transitive_reduce_literal", [i64, i32, .bool], [.bool]), 400),
-   (("kissat_search_propagate", [i64], [i64]), 928),
-   (("kissat_defrag_vectors_impl", [i64], []), 112),
-   (("kissat_flush_trail", [i64], [i64]), 944)]
+  Oracle.Transitive.sigs_kissat_transitive_reduction.zip [192, 0, 32, 400, 928, 112, 944]
 
 @[expose] def hints : List armIsa.Hints := [hint_kissat_transitive_reduce_literal,
     hint_kissat_transitive_less, hint_kissat_transitive_sort_candidates,
     hint_kissat_transitive_reduction]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("kissat_tiers_init", [i64], []), 0),
-   (("kissat_assign_unit", [i64, i32], [.bool]), 224),
-   (("kissat_backtrack", [i64, i64], []), 192),
-   (("kissat_prioritize_binaries", [i64], [.bool]), 0),
-   (("kissat_search_propagate", [i64], [i64]), 928),
-   (("kissat_defrag_vectors_impl", [i64], []), 112),
-   (("kissat_flush_trail", [i64], [i64]), 944)]
+  Oracle.Transitive.sigs.zip [0, 224, 192, 0, 928, 112, 944]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Transitive

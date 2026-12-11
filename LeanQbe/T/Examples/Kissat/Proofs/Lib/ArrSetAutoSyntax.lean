@@ -44,6 +44,17 @@ syntax (name := grindFcarveList) "fcarve " "[" term,* "]" (" at " ident)? : grin
 /-- Carve tags required by `tgtSpec` out of `ArrSet h as vs` (`sym =>` mode). -/
 syntax (name := grindFcarveFor) "fcarve " "for " term (" at " ident)? : grind
 
+/-- Linear AC separation-logic permutation & `ArrSet` alignment tactic (`by` mode), replacing
+`ac_rfl` on 13–41-array permutations, `P = Q`, `P m ↔ Q m`, `P m → Q m`, and `Q m` goals. -/
+syntax (name := tacSepPerm) "sep_perm" (" [" ident,* "]")? (" using " term)? : tactic
+
+/-- Linear AC separation-logic permutation & `ArrSet` alignment tactic (`sym =>` mode). -/
+syntax (name := grindSepPerm) "sep_perm" (" [" ident,* "]")? (" using " term)? : grind
+
+/-- Alias `fcarve_perm` invoking `sep_perm` (`by` and `sym =>` modes). -/
+macro "fcarve_perm" : tactic => `(tactic| sep_perm)
+macro "fcarve_perm" : grind => `(grind| sep_perm)
+
 end
 
 meta section
@@ -79,6 +90,15 @@ public def arrSetCarveProc : FC.FrameProc :=
     Lean.Elab.Tactic.Grind.GrindTactic := fun stx => do
   let `(grind| fcarve for $spec $[at $h?]?) := stx | throwUnsupportedSyntax
   evalGrindFcarveForImpl spec h?
+
+@[tactic tacSepPerm] public def evalTacSepPerm : Tactic := fun stx => do
+  let `(tactic| sep_perm $[[$ids,*]]? $[using $u]?) := stx | throwUnsupportedSyntax
+  evalTacSepPermImpl ids u
+
+@[grind_tactic grindSepPerm] public def evalGrindSepPerm :
+    Lean.Elab.Tactic.Grind.GrindTactic := fun stx => do
+  let `(grind| sep_perm $[[$ids,*]]? $[using $u]?) := stx | throwUnsupportedSyntax
+  evalGrindSepPermImpl ids u
 
 end
 

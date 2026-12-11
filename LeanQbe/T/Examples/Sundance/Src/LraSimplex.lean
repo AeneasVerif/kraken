@@ -83,6 +83,28 @@ static inline u32 idl_next_stamp(LiraTableau *tab) {
   return tab->idl_stamp_gen;
 }
 
+static inline u32 idl_level_of_trail_idx(const LiraTableau *tab, u32 t_idx) {
+  for (u32 lvl = 0u; lvl < tab->decision_level; lvl = lvl + 1u) {
+    if (t_idx < tab->idl_level_lim[lvl]) { return lvl; }
+  }
+  return tab->decision_level;
+}
+
+static inline void lra_mark_conflict_at(LiraTableau *tab, u32 clvl) {
+  tab->has_conflict = 1u;
+  tab->idl_lfk_meta[3u] = clvl + 1u;
+}
+
+static inline void lra_clear_conflict_if_below(LiraTableau *tab, u32 target_lvl) {
+  u32 cl1 = tab->idl_lfk_meta[3u];
+  if (cl1 == 0u || target_lvl + 1u < cl1) {
+    tab->has_conflict = 0u;
+    tab->has_gcd_conflict = 0u;
+    tab->idl_lfk_meta[3u] = 0u;
+    tab->n_conf = 0u;
+  }
+}
+
 class SimplexScopeGuard {
 private:
   LiraTableau *m_tab;
@@ -124,7 +146,6 @@ static bool lra_push_level_tableau(LiraTableau *tab) {
 
 static void lra_backtrack_tableau(LiraTableau *tab, u32 target_lvl) {
   if (target_lvl >= tab->decision_level) {
-    tab->has_conflict = 0u;
     return;
   }
   u32 lim = tab->level_lim[target_lvl];
@@ -147,7 +168,7 @@ static void lra_backtrack_tableau(LiraTableau *tab, u32 target_lvl) {
     }
   }
   tab->decision_level = target_lvl;
-  tab->has_conflict = 0u;
+  lra_clear_conflict_if_below(tab, target_lvl);
 }
 
 bool lra_push_level(LiraTableau *tab) {
@@ -164,7 +185,6 @@ void lra_backtrack(LiraTableau *tab, u32 target_lvl) {
     return;
   }
   if (target_lvl >= tab->decision_level) {
-    tab->has_conflict = 0u;
     return;
   }
   u32 lim = tab->idl_level_lim[target_lvl];
@@ -182,7 +202,7 @@ void lra_backtrack(LiraTableau *tab, u32 target_lvl) {
   }
   tab->idl_trail_len = lim;
   tab->decision_level = target_lvl;
-  tab->has_conflict = 0u;
+  lra_clear_conflict_if_below(tab, target_lvl);
 }
 
 bool lra_update_nonbasic(LiraTableau *tab, u32 nb_var, QDelta *new_val) {
@@ -274,7 +294,7 @@ bool lra_assert_var_bound(LiraTableau *tab, u32 var_id, bool is_upper,
       i64 c_opp = qd_cmp(pool, bnd_saved, &tab->lb[var_id]);
       if (c_opp == -2) { tab->oom_flag = 1u; return false; }
       if (c_opp < 0) {
-        tab->has_conflict = 1u;
+        lra_mark_conflict_at(tab, tab->decision_level);
         tab->conflict_basic_var = var_id;
         tab->n_conf = 0u;
         tab->stat_conflicts = tab->stat_conflicts + 1ULL;
@@ -294,7 +314,7 @@ bool lra_assert_var_bound(LiraTableau *tab, u32 var_id, bool is_upper,
       i64 c_opp = qd_cmp(pool, bnd_saved, &tab->ub[var_id]);
       if (c_opp == -2) { tab->oom_flag = 1u; return false; }
       if (c_opp > 0) {
-        tab->has_conflict = 1u;
+        lra_mark_conflict_at(tab, tab->decision_level);
         tab->conflict_basic_var = var_id;
         tab->n_conf = 0u;
         tab->stat_conflicts = tab->stat_conflicts + 1ULL;
@@ -508,7 +528,9 @@ i32 idl_extract_cycle_conflict(LiraTableau *tab, u32 start_node, u32 edge_bound)
       }
       if (!idl_lex_lt(sum_w, sum_s, 0LL, 0LL)) { return -1; }
       if (!idl_ensure_conf_cap(tab, cyc_len)) { return 0; }
-      tab->has_conflict = 1u;
+      u32 clvl = (tab->idl_checked_len < tab->idl_trail_len)
+        ? idl_level_of_trail_idx(tab, tab->idl_checked_len) : tab->decision_level;
+      lra_mark_conflict_at(tab, clvl);
       tab->has_gcd_conflict = 0u;
       tab->gcd_div_bi = BI_ZERO;
       tab->conflict_basic_var = LIRA_NONE;
@@ -761,7 +783,7 @@ i32 lra_idl_check(LiraTableau *tab) {
         continue;
       }
       if (!idl_ensure_conf_cap(tab, 4u)) { return 0; }
-      tab->has_conflict = 1u;
+      lra_mark_conflict_at(tab, idl_level_of_trail_idx(tab, t));
       tab->has_gcd_conflict = 0u;
       tab->gcd_div_bi = BI_ZERO;
       tab->conflict_basic_var = LIRA_NONE;
@@ -1062,7 +1084,7 @@ static bool lra_assert_hyp_tableau(LiraTableau *tab, u32 hyp_id) {
     BigRat *w = &tab->rat_scr[22];
     w->num = (h->kind == HYP_EQ && c0_neg) ? BI_NEG_ONE : BI_ONE;
     w->den = BI_ONE;
-    tab->has_conflict = 1u;
+    lra_mark_conflict_at(tab, tab->decision_level);
     tab->conflict_basic_var = LIRA_NONE;
     tab->n_conf = 0u;
     tab->stat_conflicts = tab->stat_conflicts + 1ULL;
@@ -1139,6 +1161,7 @@ bool lra_idl_fallback_to_tableau(LiraTableau *tab) {
   u32 saved_dl = tab->decision_level;
   tab->idl_mode = 0u;
   tab->has_conflict = 0u;
+  tab->idl_lfk_meta[3u] = 0u;
   tab->n_conf = 0u;
   tab->decision_level = 0u;
   tab->trail_len = 0u;
@@ -1166,13 +1189,12 @@ bool lra_idl_fallback_to_tableau(LiraTableau *tab) {
 }
 
 bool lra_assert_hyp(LiraTableau *tab, u32 hyp_id) {
-  if (hyp_id >= tab->n_hyps) { return true; }
+  if (hyp_id >= tab->n_hyps || tab->has_conflict != 0u) { return true; }
   if (tab->idl_mode != 0u) {
     if (!idl_decode_hyp(tab, hyp_id)) {
       if (!lra_idl_fallback_to_tableau(tab)) { return false; }
       return lra_assert_hyp_tableau(tab, hyp_id);
     }
-    if (tab->has_conflict != 0u) { return true; }
     if (!lira_idl_ensure_trail(tab, tab->idl_trail_len + 1u)) { return false; }
     u32 pos = tab->idl_trail_len;
     tab->idl_trail[pos] = hyp_id;
@@ -1187,7 +1209,7 @@ bool lra_assert_hyp(LiraTableau *tab, u32 hyp_id) {
 bool lra_extract_row_conflict(LiraTableau *tab, u32 row_r, i32 viol_dir) {
   BiPool *pool = tab->pool;
   u32 bv = tab->row_basic[row_r];
-  tab->has_conflict = 1u;
+  lra_mark_conflict_at(tab, tab->decision_level);
   tab->conflict_basic_var = bv;
   tab->n_conf = 0u;
   tab->stat_conflicts = tab->stat_conflicts + 1ULL;

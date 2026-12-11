@@ -3,22 +3,21 @@
 
 Provides five bloat diagnostics and CI regression guards:
   1. Static `OpCode.wp` check (`--check-opwp` / `--fail-on-opwp`): flags `simp` / `simpa` /
-     `simp_all` invocations whose argument list mentions `OpCode.wp` (which forces Lean 4 to
-     synthesize 67 `OpCode.wp.match_1.congr_eq_*` / `eq_*` lemmas into the module's public
-     `.olean`, adding 5-10 MB per file). `dsimp` / `dsimp only` is safe and not flagged.
-  2. Static `Operation.interp` check (`--check-interp-simp` / `--fail-on-interp-simp`): flags
-     `simp` / `simpa` / `simp_all` invocations whose argument list mentions `Operation.interp`
-     (which forces Lean 4 to synthesize up to 95 `Operation.interp.match_*.congr_eq_*` lemmas
-     into the module's public `.olean`, adding ~12.5 MB per AArch64 file). `dsimp` / `dsimp only`
-     and non-matching names such as `AvxOperation.interp` or `Operation.interp_mono` are ignored.
+     `simp_all` / `simp_rw` / `simp_arith` / `attribute [... simp ...]` mentions of `OpCode.wp`
+     (which forces Lean 4 to synthesize 67 `OpCode.wp.match_1.congr_eq_*` / `eq_*` lemmas into
+     the module's public `.olean`, adding 5-10 MB per file). `dsimp` / `dsimp only` is safe.
+  2. Static `Operation.interp` / `AvxOperation.interp` check (`--check-interp-simp` /
+     `--fail-on-interp-simp`): flags `simp*` / `attribute [... simp ...]` mentions of
+     `Operation.interp` (up to 95 arms) or `AvxOperation.interp` (61 arms). `dsimp` / `dsimp only`
+     and non-matching names such as `Operation.interp_mono` or `AvxOperation.interp_mono` are
+     ignored.
   3. Static `ArrVals.{set,get}` / `ArrayFieldTag.{elemTy,ptr}` check (`--check-arrset-simp` /
-     `--fail-on-arrset-simp`): flags `simp` / `simpa` / `simp_all` invocations whose argument
-     list mentions any of those 41-arm `ArrayFieldTag` matchers (which forces Lean 4 to
-     synthesize 41 `congr_eq_*` lemmas into the module's public `.olean`, adding ~1-2.1 MB per
-     Kissat proof file). `dsimp` / `dsimp only` and rewrite lemmas such as
-     `ArrVals.get_set_of_not_mem` or `ArrayFieldTag.ptr_congr_hdr` are ignored.
-     Combined convenience flags `--check-simp-bombs` / `--fail-on-simp-bombs` run all three
-     static checks.
+     `--fail-on-arrset-simp`): flags `simp*` / `attribute [... simp ...]` mentions of those
+     41-arm `ArrayFieldTag` matchers (which forces Lean 4 to synthesize 41 `congr_eq_*` lemmas
+     into the module's public `.olean`, adding ~1-2.1 MB per Kissat proof file). `dsimp` /
+     `dsimp only` and rewrite lemmas such as `ArrVals.get_set_of_not_mem` or
+     `ArrayFieldTag.ptr_congr_hdr` are ignored. Combined convenience flags `--check-simp-bombs` /
+     `--fail-on-simp-bombs` run all three static checks.
   4. Census-driven split/matcher bomb check (`--check-split-bombs` / `--fail-on-split-bombs`):
      discovers large (`>= K` arms) or string-literal-pattern matcher definitions directly from
      the `.olean` + `.olean.private` census (no hardcoded internals) and flags `simp* [f]`,
@@ -42,6 +41,7 @@ import json
 import multiprocessing
 import os
 import re
+import stat as stat_mod
 import struct
 import subprocess
 import sys
@@ -54,6 +54,54 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+from _audit_olean_regression import (  # noqa: E402
+    ATTR_CMD_RE,
+    DECL_START_RE,
+    GIT_SUBPROCESS_TIMEOUT_SEC,
+    GUILLEMET_RE,
+    KRAKEN_EXCLUDE_DIRS,
+    LOCAL_FUN_RE,
+    LOCAL_HAVE_RE,
+    LOCAL_INTRO_RE,
+    LOCAL_LET_RE,
+    LOCAL_PARAM_RE,
+    LOCAL_TUPLE_BINDER_RE,
+    OPEN_IN_RE,
+    SIMPLE_IDENT_RE,
+    PrivRegressionItem,
+    PrivRegressionReport,
+    PubRegressionItem,
+    PubRegressionReport,
+    _RegressionReportBase,
+    _attr_adds_simp,
+    _build_decl_index,
+    _build_detailed_scope_index,
+    _build_scope_index,
+    _check_warm_root_stale,
+    _collect_deleted_and_renamed_lean_modules,
+    _collect_local_binders_before,
+    _collect_open_in_spans,
+    _evaluate_regression,
+    _is_excluded_kraken_rel,
+    _iter_attr_simp_targets,
+    _load_base_bytes_from_json,
+    _load_base_priv_bytes_from_json,
+    _load_base_pub_bytes_from_json,
+    _match_open_bomb,
+    _module_existed_at_git_ref,
+    _parse_open_clause,
+    _print_regression_report,
+    _reg_item_dict,
+    _resolve_warm_root,
+    _scan_dir_base_bytes,
+    _skip_balanced,
+    _skip_ws,
+    _strip_guillemets,
+    check_priv_regression,
+    check_pub_regression,
+    compute_changed_module_rdeps,
+    list_changed_lean_files,
+)
 from _common import (  # noqa: E402
     GitFreshnessIndex,
     artifact_mtime,
@@ -62,14 +110,6 @@ from _common import (  # noqa: E402
     source_freshness_mtime,
     strip_lean_comments_and_strings,
 )
-from lean_imports import (  # noqa: E402
-    classify_git_edit_kind,
-    collect_lean_rdeps,
-    list_lean_files,
-    rel_path_to_mod,
-)
-
-GIT_SUBPROCESS_TIMEOUT_SEC: float = 30.0
 
 
 def _default_warm_olean_dir() -> Path:
@@ -88,10 +128,17 @@ def _resolve_warm_olean_default(warm_dir: Path | None) -> Path:
     return _default_warm_olean_dir()
 CONGR_EQ_RE = re.compile(rb"congr_eq_\d+")
 SIMP_HEAD_RE = re.compile(
-    r"(?<![A-Za-z0-9_.])(simp_all|simpa|simp)(?![A-Za-z0-9_'])"
+    r"(?<![A-Za-z0-9_.])(simp_all|simp_rw|simp_arith|simpa|simp)(?![A-Za-z0-9_'])"
 )
-OPWP_RE = re.compile(r"(?<![A-Za-z0-9_])OpCode\.wp(?![A-Za-z0-9_'])")
-OP_INTERP_RE = re.compile(r"(?<![A-Za-z0-9_])Operation\.interp(?![A-Za-z0-9_.'])")
+_IDENT_SEG = r"(?:«[^»\n]+»|[A-Za-z_][A-Za-z0-9_'?!]*)"
+OPWP_RE = re.compile(
+    r"(?<![A-Za-z0-9_«])(?:«OpCode»|OpCode)\.(?:«wp»|wp)(?![A-Za-z0-9_'»])"
+)
+OP_INTERP_RE = re.compile(
+    r"(?<![A-Za-z0-9_«])"
+    r"(?:(?:«Operation»|Operation)|(?:«AvxOperation»|AvxOperation))\.(?:«interp»|interp)"
+    r"(?![A-Za-z0-9_.'»])"
+)
 ARRSET_SIMP_SUBSTRINGS = (
     "ArrVals.set",
     "ArrVals.get",
@@ -99,43 +146,28 @@ ARRSET_SIMP_SUBSTRINGS = (
     "ArrayFieldTag.ptr",
 )
 ARRSET_SIMP_RE = re.compile(
-    r"(?<![A-Za-z0-9_])"
-    r"(?:ArrVals\.(?:set|get)|ArrayFieldTag\.(?:elemTy|ptr))"
-    r"(?![A-Za-z0-9_.'])"
+    r"(?<![A-Za-z0-9_«])"
+    r"(?:(?:«ArrVals»|ArrVals)\.(?:«set»|set|«get»|get)"
+    r"|(?:«ArrayFieldTag»|ArrayFieldTag)\.(?:«elemTy»|elemTy|«ptr»|ptr))"
+    r"(?![A-Za-z0-9_.'»])"
 )
+_OPWP_OPEN_MAP: dict[str, tuple[str, ...]] = {"OpCode": ("wp",)}
+_INTERP_OPEN_MAP: dict[str, tuple[str, ...]] = {
+    "Operation": ("interp",),
+    "AvxOperation": ("interp",),
+}
+_ARRSET_OPEN_MAP: dict[str, tuple[str, ...]] = {
+    "ArrVals": ("set", "get"),
+    "ArrayFieldTag": ("elemTy", "ptr"),
+}
 EQ_SUFFIX_RE = re.compile(r"^(?:congr_eq|eq)_(\d+)$")
 IDENT_TOKEN_RE = re.compile(
-    r"(?:_root_\.)?([A-Za-z_][A-Za-z0-9_'?!]*(?:\.[A-Za-z_][A-Za-z0-9_'?!]*)*)"
+    rf"(?:(?:«_root_»|_root_)\.)?({_IDENT_SEG}(?:\.{_IDENT_SEG})*)"
 )
 DELTA_TACTIC_RE = re.compile(r"(?<![A-Za-z0-9_.])delta(?![A-Za-z0-9_'])([^\n;·⊢]*)")
 SPLIT_TACTIC_RE = re.compile(r"(?<![A-Za-z0-9_.])split(?![A-Za-z0-9_'])")
 SPLIT_CONTEXT_KW_RE = re.compile(
     r"(?<![A-Za-z0-9_.])(unfold|dsimp|rw)(?![A-Za-z0-9_'])([^\n;·⊢]*)"
-)
-DECL_START_RE = re.compile(
-    r"(?m)^(?:@[A-Za-z0-9_.\[\] ,:=]+\s+)*"
-    r"(?:(?:public|private|protected|noncomputable|partial|unsafe|local|scoped|meta)\s+)*"
-    r"(?:theorem|lemma|def|abbrev|instance|example)\b"
-    r"(?:\s+([A-Za-z_][A-Za-z0-9_.'?!]*))?"
-)
-SIMPLE_IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_'?!]*")
-LOCAL_LET_RE = re.compile(
-    r"(?<![A-Za-z0-9_.'])(?:let(?:\s+rec)?|let_fun|letI)\s+([A-Za-z_][A-Za-z0-9_'?!]*)(?![A-Za-z0-9_.'])"
-)
-LOCAL_TUPLE_BINDER_RE = re.compile(
-    r"(?<![A-Za-z0-9_.'])(?:let|obtain|rcases)\s+[^:=\n]*?⟨([^⟩\n]+)⟩"
-)
-LOCAL_HAVE_RE = re.compile(
-    r"(?<![A-Za-z0-9_.'])(?:have|haveI|suffices)\s+([A-Za-z_][A-Za-z0-9_'?!]*)\s*(?::|:=|←)"
-)
-LOCAL_INTRO_RE = re.compile(
-    r"(?<![A-Za-z0-9_.'])(?:intro|intros)\s+([^\n;·⊢:=]+)"
-)
-LOCAL_PARAM_RE = re.compile(
-    r"[\(\{]\s*([A-Za-z_][A-Za-z0-9_'?!]*(?:\s+[A-Za-z_][A-Za-z0-9_'?!]*)*)\s*:"
-)
-LOCAL_FUN_RE = re.compile(
-    r"(?<![A-Za-z0-9_.'])(?:fun|λ)\s+([A-Za-z_][A-Za-z0-9_'?!]*(?:\s+[A-Za-z_][A-Za-z0-9_'?!]*)*)\s*=>"
 )
 
 CENSUS_CLASSES: tuple[str, ...] = (
@@ -280,59 +312,6 @@ class CensusSummary:
 
 
 @dataclass(frozen=True)
-class PubRegressionItem:
-    module: str
-    cur_pub_bytes: int
-    base_pub_bytes: int | None
-    delta_bytes: int
-    source: str
-
-    def to_dict(self) -> dict[str, object]:
-        return {
-            "module": self.module,
-            "cur_pub_bytes": self.cur_pub_bytes,
-            "base_pub_bytes": self.base_pub_bytes,
-            "delta_bytes": self.delta_bytes,
-            "delta_mb": round(self.delta_bytes / 1_000_000.0, 3),
-            "source": self.source,
-        }
-
-
-@dataclass(frozen=True)
-class PubRegressionReport:
-    base_ref: str
-    threshold_mb: float
-    rdeps_count: int
-    checked_count: int
-    unbaselined_count: int
-    baseline_kind: str
-    total_delta_bytes: int
-    max_delta_bytes: int
-    exceeded: bool
-    items: list[PubRegressionItem] = field(default_factory=list)
-
-    @property
-    def total_delta_mb(self) -> float:
-        return self.total_delta_bytes / 1_000_000.0
-
-    def to_dict(self, *, top_n: int = 20) -> dict[str, object]:
-        shown = self.items if top_n <= 0 else self.items[:top_n]
-        return {
-            "base_ref": self.base_ref,
-            "threshold_mb": self.threshold_mb,
-            "rdeps_count": self.rdeps_count,
-            "checked_count": self.checked_count,
-            "unbaselined_count": self.unbaselined_count,
-            "baseline_kind": self.baseline_kind,
-            "total_delta_bytes": self.total_delta_bytes,
-            "total_delta_mb": round(self.total_delta_mb, 3),
-            "max_delta_mb": round(self.max_delta_bytes / 1_000_000.0, 3),
-            "exceeded": self.exceeded,
-            "items": [it.to_dict() for it in shown],
-        }
-
-
-@dataclass(frozen=True)
 class OleanStat:
     module: str
     pub_bytes: int
@@ -350,6 +329,7 @@ class OleanStat:
     priv_objs: int = 0
     realized_pub_mb: float = 0.0
     realized_priv_mb: float = 0.0
+    has_private: bool = True
 
     @property
     def pub_mb(self) -> float:
@@ -370,6 +350,7 @@ class OleanStat:
             "total_mb": round(self.total_mb, 3),
             "congr_eq_count": self.congr_eq_count,
             "stale": self.stale,
+            "has_private": self.has_private,
             "artifact_mtime": self.artifact_mtime,
             "source_mtime": self.source_mtime,
             "source": self.source,
@@ -380,29 +361,6 @@ class OleanStat:
             "realized_pub_mb": round(self.realized_pub_mb, 3),
             "realized_priv_mb": round(self.realized_priv_mb, 3),
         }
-
-
-def _skip_ws(text: str, pos: int) -> int:
-    n = len(text)
-    while pos < n and text[pos] in " \t\r\n":
-        pos += 1
-    return pos
-
-
-def _skip_balanced(text: str, pos: int, open_ch: str, close_ch: str) -> int:
-    """Given `text[pos] == open_ch`, return index just after matching `close_ch` (or len)."""
-    n = len(text)
-    depth = 0
-    while pos < n:
-        c = text[pos]
-        if c == open_ch:
-            depth += 1
-        elif c == close_ch:
-            depth -= 1
-            if depth == 0:
-                return pos + 1
-        pos += 1
-    return n
 
 
 def _parse_simp_bracket_span(stripped: str, pos: int) -> tuple[int, int] | None:
@@ -431,10 +389,17 @@ def _parse_simp_bracket_span(stripped: str, pos: int) -> tuple[int, int] | None:
         ):
             pos += 4
             continue
-        if c in "+-" and pos + 1 < n and (stripped[pos + 1].isalpha() or stripped[pos + 1] == "_"):
+        if c in "+-" and pos + 1 < n and (
+            stripped[pos + 1].isalpha() or stripped[pos + 1] in "_«"
+        ):
             pos += 1
-            while pos < n and (stripped[pos].isalnum() or stripped[pos] in "_'."):
-                pos += 1
+            while pos < n:
+                if stripped[pos] == "«":
+                    pos = _skip_balanced(stripped, pos, "«", "»")
+                elif stripped[pos].isalnum() or stripped[pos] in "_'.":
+                    pos += 1
+                else:
+                    break
             continue
         return None
 
@@ -443,10 +408,58 @@ def _find_simp_hits_with_symbol(
     src: str,
     stripped: str,
     target_re: re.Pattern[str],
+    open_map: Mapping[str, tuple[str, ...]] | None = None,
 ) -> list[tuple[int, int, str, str, str]]:
-    """Return `(simp_line, target_line, tactic, symbol, snippet)` for matching `simp* [...]`."""
+    """Return `(simp_line, target_line, tactic, symbol, snippet)` for matching `simp*`/`attribute`."""
     orig_lines: list[str] | None = None
     hits: list[tuple[int, int, str, str, str]] = []
+    bare_targets = (
+        frozenset(m for members in open_map.values() for m in members)
+        if open_map
+        else frozenset()
+    )
+    want_open = bool(open_map) and any(
+        (p in stripped) for p in (open_map or ())
+    ) and ("open" in stripped or "namespace" in stripped)
+    open_in_spans: list[tuple[int, int, list[tuple[str, frozenset[str] | None, frozenset[str]]]]] | None = None
+    detailed_scopes: tuple[list[int], list[list[tuple[str, frozenset[str] | None, frozenset[str]]]]] | None = None
+    decl_index: tuple[list[int], list[str]] | None = None
+    binders_cache: dict[tuple[int, int], set[str]] = {}
+
+    def _resolve_open_bare(pos: int, tok: str) -> str | None:
+        nonlocal open_in_spans, detailed_scopes, decl_index
+        if not want_open or tok not in bare_targets or open_map is None:
+            return None
+        if open_in_spans is None:
+            open_in_spans = _collect_open_in_spans(stripped)
+        if detailed_scopes is None:
+            detailed_scopes = _build_detailed_scope_index(stripped)
+        matched_sym = _match_open_bomb(pos, tok, open_map, open_in_spans, detailed_scopes)
+        if matched_sym is None:
+            return None
+        if decl_index is None:
+            decl_index = _build_decl_index(stripped)
+        d_starts, _ = decl_index
+        d_idx = bisect.bisect_right(d_starts, pos) - 1
+        decl_start = d_starts[d_idx] if d_idx >= 0 else 0
+        ck = (decl_start, pos)
+        binders = binders_cache.get(ck)
+        if binders is None:
+            binders = _collect_local_binders_before(stripped, decl_start, pos)
+            binders_cache[ck] = binders
+        if tok in binders:
+            return None
+        return matched_sym
+
+    def _record(head_pos: int, target_pos: int, tactic: str, symbol: str) -> None:
+        nonlocal orig_lines
+        if orig_lines is None:
+            orig_lines = src.splitlines()
+        simp_line = stripped.count("\n", 0, head_pos) + 1
+        target_line = stripped.count("\n", 0, target_pos) + 1
+        snippet = orig_lines[target_line - 1].strip() if 0 < target_line <= len(orig_lines) else ""
+        hits.append((simp_line, target_line, tactic, _strip_guillemets(symbol), snippet))
+
     for m in SIMP_HEAD_RE.finditer(stripped):
         tactic = m.group(1)
         span = _parse_simp_bracket_span(stripped, m.end())
@@ -455,14 +468,38 @@ def _find_simp_hits_with_symbol(
         b_start, b_end = span
         bracket_body = stripped[b_start:b_end]
         target_m = target_re.search(bracket_body)
-        if target_m is None:
+        if target_m is not None:
+            _record(m.start(), b_start + target_m.start(), tactic, target_m.group(0))
             continue
-        if orig_lines is None:
-            orig_lines = src.splitlines()
-        simp_line = stripped.count("\n", 0, m.start()) + 1
-        target_line = stripped.count("\n", 0, b_start + target_m.start()) + 1
-        snippet = orig_lines[target_line - 1].strip() if 0 < target_line <= len(orig_lines) else ""
-        hits.append((simp_line, target_line, tactic, target_m.group(0), snippet))
+        if want_open:
+            for tok, is_root_q in _iter_bare_simp_tokens(bracket_body):
+                if "." in tok or is_root_q:
+                    continue
+                sym = _resolve_open_bare(m.start(), tok)
+                if sym is not None:
+                    tm = re.search(rf"(?<![A-Za-z0-9_«])(?:«{re.escape(tok)}»|{re.escape(tok)})(?![A-Za-z0-9_.'»])", bracket_body)
+                    t_pos = b_start + (tm.start() if tm is not None else 0)
+                    _record(m.start(), t_pos, tactic, sym)
+                    break
+
+    for attr_pos, t_off, t_text in _iter_attr_simp_targets(stripped):
+        target_m = target_re.search(t_text)
+        if target_m is not None:
+            _record(attr_pos, t_off + target_m.start(), "attribute[simp]", target_m.group(0))
+            continue
+        if want_open:
+            for tm in IDENT_TOKEN_RE.finditer(t_text):
+                if tm.group(0).startswith(("_root_.", "«_root_».")):
+                    continue
+                tok = _strip_guillemets(tm.group(1))
+                if "." in tok:
+                    continue
+                sym = _resolve_open_bare(attr_pos, tok)
+                if sym is not None:
+                    _record(attr_pos, t_off + tm.start(), "attribute[simp]", sym)
+                    break
+
+    hits.sort(key=lambda h: (h[0], h[1], h[2]))
     return hits
 
 
@@ -470,50 +507,105 @@ def _find_simp_hits_from_stripped(
     src: str,
     stripped: str,
     target_re: re.Pattern[str],
+    open_map: Mapping[str, tuple[str, ...]] | None = None,
 ) -> list[tuple[int, int, str, str]]:
-    """Return `(simp_line, target_line, tactic, snippet)` for matching `simp* [...]` calls."""
+    """Return `(simp_line, target_line, tactic, snippet)` for matching `simp*`/`attribute` calls."""
     return [
         (simp_line, target_line, tactic, snippet)
         for simp_line, target_line, tactic, _symbol, snippet in _find_simp_hits_with_symbol(
-            src, stripped, target_re
+            src, stripped, target_re, open_map=open_map
         )
     ]
 
 
-def _has_arrset_substring(text: str) -> bool:
-    return any(sub in text for sub in ARRSET_SIMP_SUBSTRINGS)
+_OPEN_OPWP_RE = re.compile(
+    r"(?<![A-Za-z0-9_.'])(?:open(?:\s+scoped)?|namespace)\b[^()\n]*(?:«OpCode»|OpCode)(?![A-Za-z0-9_'])"
+)
+_OPEN_INTERP_RE = re.compile(
+    r"(?<![A-Za-z0-9_.'])(?:open(?:\s+scoped)?|namespace)\b[^()\n]*(?:«(?:Avx)?Operation»|(?:Avx)?Operation)(?![A-Za-z0-9_'])"
+)
+_OPEN_ARRSET_RE = re.compile(
+    r"(?<![A-Za-z0-9_.'])(?:open(?:\s+scoped)?|namespace)\b[^()\n]*(?:«(?:ArrVals|ArrayFieldTag)»|ArrVals|ArrayFieldTag)(?![A-Za-z0-9_'])"
+)
+
+
+def _has_simp_or_attr_simp(text: str) -> bool:
+    return "simp" in text and (
+        SIMP_HEAD_RE.search(text) is not None or "attribute" in text
+    )
+
+
+def _has_opwp_candidate(text: str, *, simp_checked: bool = False) -> bool:
+    return (
+        "OpCode" in text
+        and "wp" in text
+        and (simp_checked or _has_simp_or_attr_simp(text))
+        and ("OpCode." in text or "«OpCode»." in text or _OPEN_OPWP_RE.search(text) is not None)
+    )
+
+
+def _has_interp_candidate(text: str, *, simp_checked: bool = False) -> bool:
+    return (
+        "Operation" in text
+        and "interp" in text
+        and (simp_checked or _has_simp_or_attr_simp(text))
+        and (
+            "Operation." in text
+            or "«Operation»." in text
+            or "«AvxOperation»." in text
+            or _OPEN_INTERP_RE.search(text) is not None
+        )
+    )
+
+
+def _has_arrset_substring(text: str, *, simp_checked: bool = False) -> bool:
+    has_arr = "ArrVals" in text and ("set" in text or "get" in text)
+    has_tag = "ArrayFieldTag" in text and ("elemTy" in text or "ptr" in text)
+    if not (has_arr or has_tag):
+        return False
+    if not (simp_checked or _has_simp_or_attr_simp(text)):
+        return False
+    return (
+        "ArrVals." in text
+        or "«ArrVals»." in text
+        or "ArrayFieldTag." in text
+        or "«ArrayFieldTag»." in text
+        or _OPEN_ARRSET_RE.search(text) is not None
+    )
 
 
 def find_opwp_simp_hits(src: str, rel_path: str) -> list[OpWpHit]:
-    """Return all `simp`/`simpa`/`simp_all` calls in `src` whose `[...]` list mentions `OpCode.wp`."""
-    if "OpCode.wp" not in src:
+    """Return `simp*`/`attribute [simp]` hits mentioning `OpCode.wp`."""
+    if not _has_opwp_candidate(src):
         return []
     stripped = strip_lean_comments_and_strings(src)
-    if "OpCode.wp" not in stripped:
+    if not _has_opwp_candidate(stripped):
         return []
     return [
         OpWpHit(file=rel_path, line=line, opwp_line=t_line, tactic=tactic, snippet=snippet)
-        for line, t_line, tactic, snippet in _find_simp_hits_from_stripped(src, stripped, OPWP_RE)
+        for line, t_line, tactic, snippet in _find_simp_hits_from_stripped(
+            src, stripped, OPWP_RE, open_map=_OPWP_OPEN_MAP
+        )
     ]
 
 
 def find_interp_simp_hits(src: str, rel_path: str) -> list[InterpSimpHit]:
-    """Return all `simp`/`simpa`/`simp_all` calls in `src` mentioning `Operation.interp`."""
-    if "Operation.interp" not in src:
+    """Return `simp*`/`attribute [simp]` hits mentioning `Operation.interp` or `AvxOperation.interp`."""
+    if not _has_interp_candidate(src):
         return []
     stripped = strip_lean_comments_and_strings(src)
-    if "Operation.interp" not in stripped:
+    if not _has_interp_candidate(stripped):
         return []
     return [
         InterpSimpHit(file=rel_path, line=line, interp_line=t_line, tactic=tactic, snippet=snippet)
         for line, t_line, tactic, snippet in _find_simp_hits_from_stripped(
-            src, stripped, OP_INTERP_RE
+            src, stripped, OP_INTERP_RE, open_map=_INTERP_OPEN_MAP
         )
     ]
 
 
 def find_arrset_simp_hits(src: str, rel_path: str) -> list[ArrSetSimpHit]:
-    """Return `simp*` calls mentioning `ArrVals.{set,get}` or `ArrayFieldTag.{elemTy,ptr}`."""
+    """Return `simp*`/`attribute [simp]` hits mentioning `ArrVals.{set,get}` or `ArrayFieldTag.{elemTy,ptr}`."""
     if not _has_arrset_substring(src):
         return []
     stripped = strip_lean_comments_and_strings(src)
@@ -529,67 +621,29 @@ def find_arrset_simp_hits(src: str, rel_path: str) -> list[ArrSetSimpHit]:
             snippet=snippet,
         )
         for line, t_line, tactic, symbol, snippet in _find_simp_hits_with_symbol(
-            src, stripped, ARRSET_SIMP_RE
+            src, stripped, ARRSET_SIMP_RE, open_map=_ARRSET_OPEN_MAP
         )
     ]
 
 
-def iter_lean_files(root: Path) -> list[Path]:
-    """Collect all `.lean` files under `root`, skipping build/VCS directories."""
+def iter_lean_files(
+    root: Path,
+    *,
+    exclude_kraken: bool = False,
+) -> list[Path]:
+    """Collect all `.lean` files under `root`, skipping build/VCS (and optional Kraken/archive)."""
     files: list[Path] = []
+    root_resolved = root.resolve()
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(d for d in dirnames if d not in DEFAULT_SKIP_DIRS)
+        skip_dirs = set(DEFAULT_SKIP_DIRS)
+        if exclude_kraken and Path(dirpath).resolve() == root_resolved:
+            skip_dirs.update(KRAKEN_EXCLUDE_DIRS)
+        dirnames[:] = sorted(d for d in dirnames if d not in skip_dirs)
+        at_root = exclude_kraken and Path(dirpath).resolve() == root_resolved
         for fn in sorted(filenames):
-            if fn.endswith(".lean"):
+            if fn.endswith(".lean") and not (at_root and fn.startswith("Kraken")):
                 files.append(Path(dirpath) / fn)
     return files
-
-
-def list_changed_lean_files(root: Path, base_ref: str) -> list[Path]:
-    """Return `.lean` files added/copied/modified/renamed relative to `base_ref` (incl. untracked)."""
-    cmd = [
-        "git",
-        "-C",
-        str(root),
-        "diff",
-        "--name-only",
-        "--diff-filter=ACMR",
-        base_ref,
-        "--",
-        "*.lean",
-    ]
-    proc = subprocess.run(
-        cmd,
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=GIT_SUBPROCESS_TIMEOUT_SEC,
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(
-            f"git diff against '{base_ref}' failed (exit {proc.returncode}): {proc.stderr.strip()}"
-        )
-    rel_paths: set[str] = {
-        line.strip() for line in proc.stdout.splitlines() if line.strip().endswith(".lean")
-    }
-    untracked = subprocess.run(
-        ["git", "-C", str(root), "ls-files", "--others", "--exclude-standard", "--", "*.lean"],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=GIT_SUBPROCESS_TIMEOUT_SEC,
-    )
-    if untracked.returncode == 0:
-        for line in untracked.stdout.splitlines():
-            p = line.strip()
-            if p.endswith(".lean"):
-                rel_paths.add(p)
-    result: list[Path] = []
-    for rel in sorted(rel_paths):
-        full = root / rel
-        if full.is_file():
-            result.append(full)
-    return result
 
 
 def scan_simp_bombs_in_files(
@@ -604,7 +658,7 @@ def scan_simp_bombs_in_files(
     opwp_hits: list[OpWpHit] = []
     interp_hits: list[InterpSimpHit] = []
     arrset_hits: list[ArrSetSimpHit] = []
-    if not check_opwp and not check_interp_simp and not check_arrset_simp:
+    if not (check_opwp or check_interp_simp or check_arrset_simp):
         return opwp_hits, interp_hits, arrset_hits
     root_resolved = root.resolve()
     for f in files:
@@ -612,46 +666,49 @@ def scan_simp_bombs_in_files(
             text = f.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        want_opwp = check_opwp and ("OpCode.wp" in text)
-        want_interp = check_interp_simp and ("Operation.interp" in text)
-        want_arrset = check_arrset_simp and _has_arrset_substring(text)
-        if not want_opwp and not want_interp and not want_arrset:
+        if "simp" not in text:
+            continue
+        w_opwp = check_opwp and ("OpCode" in text and "wp" in text)
+        w_interp = check_interp_simp and ("Operation" in text and "interp" in text)
+        w_arr = check_arrset_simp and (
+            ("ArrVals" in text and ("set" in text or "get" in text))
+            or ("ArrayFieldTag" in text and ("elemTy" in text or "ptr" in text))
+        )
+        if not (w_opwp or w_interp or w_arr):
+            continue
+        if not _has_simp_or_attr_simp(text):
+            continue
+        w_opwp = w_opwp and _has_opwp_candidate(text, simp_checked=True)
+        w_interp = w_interp and _has_interp_candidate(text, simp_checked=True)
+        w_arr = w_arr and _has_arrset_substring(text, simp_checked=True)
+        if not (w_opwp or w_interp or w_arr):
             continue
         try:
             rel = f.resolve().relative_to(root_resolved).as_posix()
         except ValueError:
             rel = f.as_posix()
         stripped = strip_lean_comments_and_strings(text)
-        if want_opwp and "OpCode.wp" in stripped:
-            for line, t_line, tactic, snippet in _find_simp_hits_from_stripped(
-                text, stripped, OPWP_RE
-            ):
-                opwp_hits.append(
-                    OpWpHit(file=rel, line=line, opwp_line=t_line, tactic=tactic, snippet=snippet)
+        if w_opwp and _has_opwp_candidate(stripped):
+            opwp_hits.extend(
+                OpWpHit(file=rel, line=ln, opwp_line=tl, tactic=tac, snippet=sn)
+                for ln, tl, tac, sn in _find_simp_hits_from_stripped(
+                    text, stripped, OPWP_RE, open_map=_OPWP_OPEN_MAP
                 )
-        if want_interp and "Operation.interp" in stripped:
-            for line, t_line, tactic, snippet in _find_simp_hits_from_stripped(
-                text, stripped, OP_INTERP_RE
-            ):
-                interp_hits.append(
-                    InterpSimpHit(
-                        file=rel, line=line, interp_line=t_line, tactic=tactic, snippet=snippet
-                    )
+            )
+        if w_interp and _has_interp_candidate(stripped):
+            interp_hits.extend(
+                InterpSimpHit(file=rel, line=ln, interp_line=tl, tactic=tac, snippet=sn)
+                for ln, tl, tac, sn in _find_simp_hits_from_stripped(
+                    text, stripped, OP_INTERP_RE, open_map=_INTERP_OPEN_MAP
                 )
-        if want_arrset and _has_arrset_substring(stripped):
-            for line, t_line, tactic, symbol, snippet in _find_simp_hits_with_symbol(
-                text, stripped, ARRSET_SIMP_RE
-            ):
-                arrset_hits.append(
-                    ArrSetSimpHit(
-                        file=rel,
-                        line=line,
-                        arrset_line=t_line,
-                        tactic=tactic,
-                        symbol=symbol,
-                        snippet=snippet,
-                    )
+            )
+        if w_arr and _has_arrset_substring(stripped):
+            arrset_hits.extend(
+                ArrSetSimpHit(file=rel, line=ln, arrset_line=tl, tactic=tac, symbol=sym, snippet=sn)
+                for ln, tl, tac, sym, sn in _find_simp_hits_with_symbol(
+                    text, stripped, ARRSET_SIMP_RE, open_map=_ARRSET_OPEN_MAP
                 )
+            )
     return opwp_hits, interp_hits, arrset_hits
 
 
@@ -1192,8 +1249,22 @@ def _scan_and_census_worker(task: tuple[str, str, float, float | None, bool, str
         return None
     priv_path = pub_path.with_name(pub_path.name + ".private")
     srv_path = pub_path.with_name(pub_path.name + ".server")
-    priv_bytes = priv_path.stat().st_size if priv_path.is_file() else 0
-    server_bytes = srv_path.stat().st_size if srv_path.is_file() else 0
+    has_private = False
+    priv_bytes = 0
+    try:
+        st_priv = priv_path.lstat()
+        if stat_mod.S_ISREG(st_priv.st_mode):
+            priv_bytes = st_priv.st_size
+            has_private = True
+    except OSError:
+        pass
+    server_bytes = 0
+    try:
+        st_srv = srv_path.lstat()
+        if stat_mod.S_ISREG(st_srv.st_mode):
+            server_bytes = st_srv.st_size
+    except OSError:
+        pass
 
     if run_census or collect_matchers:
         info = inspect_olean_module(
@@ -1244,8 +1315,38 @@ def _scan_and_census_worker(task: tuple[str, str, float, float | None, bool, str
         priv_objs=priv_objs,
         realized_pub_mb=rlz_pub_mb,
         realized_priv_mb=rlz_priv_mb,
+        has_private=has_private,
     )
     return (stat, info)
+
+
+def _is_non_symlink_olean(base_dir: Path, mod: str) -> Path | None:
+    parts = mod.split(".")
+    cur = base_dir
+    for part in parts[:-1]:
+        cur = cur / part
+        try:
+            if cur.is_symlink() or not cur.is_dir():
+                return None
+        except OSError:
+            return None
+    p = cur / (parts[-1] + ".olean")
+    try:
+        if p.is_symlink() or not p.is_file():
+            return None
+    except OSError:
+        return None
+    return p
+
+
+def _iter_filtered_olean_files(d: Path, module_filter: frozenset[str] | None):
+    if module_filter is not None and len(module_filter) <= 2048:
+        for mod in sorted(module_filter):
+            p = _is_non_symlink_olean(d, mod)
+            if p is not None:
+                yield p
+        return
+    yield from _iter_olean_files(d)
 
 
 def _scan_and_census_olean_dirs(
@@ -1259,9 +1360,40 @@ def _scan_and_census_olean_dirs(
     run_census: bool = False,
     count_objs: bool = True,
     collect_matchers: bool = False,
+    module_filter: frozenset[str] | set[str] | None = None,
+    prefer_local: bool = False,
 ) -> tuple[list[OleanStat], int, CensusSummary | None, dict[str, int]]:
-    """Scan `.olean*` directories, preferring newer artifacts, with optional binary census."""
-    chosen: dict[str, tuple[Path, float, str]] = {}
+    """Scan `.olean*` directories, preferring fresh local artifacts over warm fallback."""
+    mod_filter = frozenset(module_filter) if module_filter is not None else None
+    git_idx = (
+        load_git_freshness_index(source_root)
+        if source_root is not None
+        else GitFreshnessIndex(False, None, frozenset(), {})
+    )
+    src_info_cache: dict[str, tuple[bool, float | None, bool]] = {}
+
+    def _module_freshness(module: str, art_mtime: float, label: str) -> tuple[float | None, bool]:
+        if source_root is None:
+            return (None, False)
+        cached = src_info_cache.get(module)
+        if cached is None:
+            rel = module.replace(".", "/") + ".lean"
+            repo_rel = f"{git_idx.root_rel_prefix}/{rel}" if git_idx.root_rel_prefix else rel
+            src_exists, src_mtime = source_freshness_mtime(
+                source_root / rel, git_idx, repo_rel=repo_rel
+            )
+            is_dirty = git_idx.is_git_repo and (repo_rel in git_idx.dirty_paths)
+            cached = (src_exists, src_mtime, is_dirty)
+            src_info_cache[module] = cached
+        src_exists, src_mtime, is_dirty = cached
+        is_stale = (
+            (not src_exists)
+            or (src_mtime is not None and art_mtime < src_mtime)
+            or (label == "warm" and is_dirty)
+        )
+        return (src_mtime, is_stale)
+
+    chosen: dict[str, tuple[Path, float, str, float | None, bool]] = {}
     for idx, item in enumerate(olean_dirs):
         if isinstance(item, tuple):
             label, d = item
@@ -1269,35 +1401,41 @@ def _scan_and_census_olean_dirs(
             label, d = (f"dir{idx}", item)
         if not d.is_dir():
             continue
-        for pub_path in _iter_olean_files(d):
-            try:
-                art_mtime = artifact_mtime(pub_path, stem_trace=True, sidecars=())
-            except OSError:
-                continue
+        for pub_path in _iter_filtered_olean_files(d, mod_filter):
             rel = pub_path.relative_to(d).with_suffix("")
             module = ".".join(rel.parts)
+            if mod_filter is not None and module not in mod_filter:
+                continue
+            try:
+                art_mtime = artifact_mtime(
+                    pub_path, stem_trace=True, sidecars=(), require_sidecars_fresh=(".private",)
+                )
+            except OSError:
+                continue
+            src_mtime, is_stale = _module_freshness(module, art_mtime, label)
             prev = chosen.get(module)
-            if prev is None or art_mtime > prev[1]:
-                chosen[module] = (pub_path, art_mtime, label)
+            if prev is None:
+                chosen[module] = (pub_path, art_mtime, label, src_mtime, is_stale)
+                continue
+            _, prev_mtime, prev_label, _, prev_stale = prev
+            if prev_label == "local" and label == "warm":
+                # Never let a newer `warm` timestamp override `local` unless `local` is stale
+                # in a non-regression scan and `warm` is fresh for an unmodified file.
+                if prefer_local or not prev_stale:
+                    continue
+                if not is_stale and art_mtime > prev_mtime:
+                    chosen[module] = (pub_path, art_mtime, label, src_mtime, is_stale)
+            elif prev_label == "warm" and label == "local":
+                if prefer_local or not is_stale or prev_stale or art_mtime >= prev_mtime:
+                    chosen[module] = (pub_path, art_mtime, label, src_mtime, is_stale)
+            elif (not is_stale and prev_stale) or (
+                is_stale == prev_stale and art_mtime > prev_mtime
+            ):
+                chosen[module] = (pub_path, art_mtime, label, src_mtime, is_stale)
 
-    git_idx = (
-        load_git_freshness_index(source_root)
-        if source_root is not None
-        else GitFreshnessIndex(False, None, frozenset(), {})
-    )
     tasks: list[tuple[str, str, float, float | None, bool, str, bool, bool, bool]] = []
     stale_count = 0
-    for module, (pub_path, art_mtime, label) in chosen.items():
-        if source_root is not None:
-            rel = module.replace(".", "/") + ".lean"
-            repo_rel = f"{git_idx.root_rel_prefix}/{rel}" if git_idx.root_rel_prefix else rel
-            src_exists, src_mtime = source_freshness_mtime(
-                source_root / rel, git_idx, repo_rel=repo_rel
-            )
-            is_stale = (not src_exists) or (src_mtime is not None and art_mtime < src_mtime)
-        else:
-            src_mtime = None
-            is_stale = False
+    for module, (pub_path, art_mtime, label, src_mtime, is_stale) in chosen.items():
         if is_stale:
             stale_count += 1
             if fresh_only:
@@ -1440,6 +1578,7 @@ def _scan_olean_dirs_internal(
     sort_by: str = "pub",
     source_root: Path | None = None,
     fresh_only: bool = True,
+    module_filter: frozenset[str] | set[str] | None = None,
 ) -> tuple[list[OleanStat], int]:
     """Scan one or more `.lake/build/lib/lean` dirs, selecting the newer `.olean` per module."""
     stats, stale_count, _, _ = _scan_and_census_olean_dirs(
@@ -1452,6 +1591,7 @@ def _scan_olean_dirs_internal(
         run_census=False,
         count_objs=False,
         collect_matchers=False,
+        module_filter=module_filter,
     )
     return stats, stale_count
 
@@ -1464,6 +1604,7 @@ def scan_olean_dirs(
     sort_by: str = "pub",
     source_root: Path | None = None,
     fresh_only: bool = True,
+    module_filter: frozenset[str] | set[str] | None = None,
 ) -> list[OleanStat]:
     """Scan `.olean*` sizes and `congr_eq_*` counts, preferring the newer artifact per module."""
     stats, _ = _scan_olean_dirs_internal(
@@ -1473,6 +1614,7 @@ def scan_olean_dirs(
         sort_by=sort_by,
         source_root=source_root,
         fresh_only=fresh_only,
+        module_filter=module_filter,
     )
     return stats
 
@@ -1485,6 +1627,7 @@ def scan_olean_dir(
     sort_by: str = "pub",
     source_root: Path | None = None,
     fresh_only: bool = True,
+    module_filter: frozenset[str] | set[str] | None = None,
 ) -> list[OleanStat]:
     """Scan `.olean` (+ `.olean.private`, `.olean.server`) sizes and `congr_eq_*` counts."""
     return scan_olean_dirs(
@@ -1494,6 +1637,7 @@ def scan_olean_dir(
         sort_by=sort_by,
         source_root=source_root,
         fresh_only=fresh_only,
+        module_filter=module_filter,
     )
 
 
@@ -1572,7 +1716,7 @@ def _parse_bare_simp_item(raw_item: str) -> tuple[str, bool] | None:
     m = IDENT_TOKEN_RE.fullmatch(s)
     if m is None:
         return None
-    return (m.group(1), m.group(0).startswith("_root_."))
+    return (_strip_guillemets(m.group(1)), m.group(0).startswith(("_root_.", "«_root_».")))
 
 
 def _iter_bare_simp_tokens(bracket_body: str) -> Iterable[tuple[str, bool]]:
@@ -1585,9 +1729,9 @@ def _iter_bare_simp_tokens(bracket_body: str) -> Iterable[tuple[str, bool]]:
     depth = 0
     start = 0
     for i, ch in enumerate(inner):
-        if ch in "([{⟨":
+        if ch in "([{⟨«":
             depth += 1
-        elif ch in ")]}⟩":
+        elif ch in ")]}⟩»":
             if depth > 0:
                 depth -= 1
         elif ch == "," and depth == 0:
@@ -1601,152 +1745,6 @@ def _iter_bare_simp_tokens(bracket_body: str) -> Iterable[tuple[str, bool]]:
             yield parsed
 
 
-def _build_scope_index(stripped: str) -> tuple[list[int], list[frozenset[str]]]:
-    """Build per-offset active Lean namespace/`open` scope snapshots from stripped source."""
-    offsets: list[int] = [0]
-    snapshots: list[frozenset[str]] = [frozenset()]
-    ns_stack: list[str] = []
-    block_stack: list[tuple[str, list[str]]] = []
-    opened_stack: list[set[str]] = [set()]
-
-    def _current_scopes() -> frozenset[str]:
-        active: set[str] = set()
-        for i in range(1, len(ns_stack) + 1):
-            active.add(".".join(ns_stack[:i]))
-        for frame in opened_stack:
-            active.update(frame)
-        return frozenset(active)
-
-    pos = 0
-    for raw_line in stripped.splitlines(keepends=True):
-        s = raw_line.strip()
-        changed = False
-        if s:
-            m_ns = re.match(r"^namespace\s+([A-Za-z_][A-Za-z0-9_.]*)\b", s)
-            if m_ns:
-                parts = m_ns.group(1).split(".")
-                block_stack.append(("namespace", parts))
-                ns_stack.extend(parts)
-                opened_stack.append(set())
-                changed = True
-            elif (
-                m_sec := re.match(
-                    r"^(?:@\[[^\]]*\]\s*)*(?:(?:public|private|noncomputable|meta)\s+)*"
-                    r"section(?:\s+([A-Za-z_][A-Za-z0-9_.]*))?\s*$",
-                    s,
-                )
-            ) is not None:
-                sec_parts = m_sec.group(1).split(".") if m_sec.group(1) else []
-                block_stack.append(("section", sec_parts))
-                opened_stack.append(set())
-                changed = True
-            elif re.match(
-                r"^(?:@\[[^\]]*\]\s*)*(?:(?:public|private|noncomputable|meta)\s+)*mutual\s*$",
-                s,
-            ):
-                block_stack.append(("mutual", []))
-                opened_stack.append(set())
-                changed = True
-            else:
-                m_end = re.match(r"^end(?:\s+([A-Za-z_][A-Za-z0-9_.]*))?\s*$", s)
-                if m_end:
-                    if block_stack:
-                        end_name = m_end.group(1)
-                        if end_name is None:
-                            kind, parts = block_stack.pop()
-                            if kind == "namespace" and parts:
-                                del ns_stack[-len(parts) :]
-                            if len(opened_stack) > 1:
-                                opened_stack.pop()
-                            changed = True
-                        else:
-                            ep = end_name.split(".")
-                            kind, parts = block_stack[-1]
-                            if kind == "section" and parts == ep:
-                                block_stack.pop()
-                                if len(opened_stack) > 1:
-                                    opened_stack.pop()
-                                changed = True
-                            elif kind == "namespace" and len(ep) <= len(ns_stack) and ns_stack[-len(ep) :] == ep:
-                                del ns_stack[-len(ep) :]
-                                if parts == ep:
-                                    block_stack.pop()
-                                    if len(opened_stack) > 1:
-                                        opened_stack.pop()
-                                elif len(ep) < len(parts) and parts[-len(ep) :] == ep:
-                                    block_stack[-1] = ("namespace", parts[: -len(ep)])
-                                else:
-                                    rem = len(ep)
-                                    while rem > 0 and block_stack and block_stack[-1][0] == "namespace":
-                                        _, bparts = block_stack.pop()
-                                        if len(opened_stack) > 1:
-                                            opened_stack.pop()
-                                        rem -= len(bparts)
-                                changed = True
-                else:
-                    m_op = re.match(r"^(?:open(?:\s+scoped)?|export)\s+(.+)$", s)
-                    if m_op:
-                        rest = re.sub(r"\([^)]*\)", " ", m_op.group(1))
-                        rest = re.split(r"\b(?:in|hiding|renaming)\b", rest, maxsplit=1)[0]
-                        for tok in re.findall(r"[A-Za-z_][A-Za-z0-9_.]*", rest):
-                            opened_stack[-1].add(tok)
-                            for i in range(1, len(ns_stack) + 1):
-                                opened_stack[-1].add(".".join(ns_stack[:i]) + "." + tok)
-                        changed = True
-        if changed:
-            offsets.append(pos)
-            snapshots.append(_current_scopes())
-        pos += len(raw_line)
-    return offsets, snapshots
-
-
-def _build_decl_index(stripped: str) -> tuple[list[int], list[str]]:
-    """Index top-level declaration start offsets and names in stripped Lean source."""
-    starts: list[int] = []
-    names: list[str] = []
-    for m in DECL_START_RE.finditer(stripped):
-        starts.append(m.start())
-        names.append(m.group(1) or "")
-    return starts, names
-
-
-def _collect_local_binders_before(
-    stripped: str,
-    decl_start: int,
-    pos: int,
-) -> set[str]:
-    """Collect unqualified local binder names (`let`, `have`, `intro`, params, `fun`) before `pos`."""
-    if pos <= decl_start:
-        return set()
-    seg = stripped[decl_start:pos]
-    binders: set[str] = set()
-    for m in LOCAL_LET_RE.finditer(seg):
-        binders.add(m.group(1))
-    for m in LOCAL_TUPLE_BINDER_RE.finditer(seg):
-        for ident in SIMPLE_IDENT_RE.findall(m.group(1)):
-            if ident not in ("_", "rfl"):
-                binders.add(ident)
-    for m in LOCAL_HAVE_RE.finditer(seg):
-        binders.add(m.group(1))
-    for m in LOCAL_INTRO_RE.finditer(seg):
-        for tok in m.group(1).split():
-            if SIMPLE_IDENT_RE.fullmatch(tok) and tok != "_":
-                binders.add(tok)
-            else:
-                break
-    for m in LOCAL_FUN_RE.finditer(seg):
-        for ident in SIMPLE_IDENT_RE.findall(m.group(1)):
-            if ident != "_":
-                binders.add(ident)
-    sig_end = seg.find(":=")
-    sig = seg if sig_end == -1 else seg[:sig_end]
-    for m in LOCAL_PARAM_RE.finditer(sig):
-        for ident in SIMPLE_IDENT_RE.findall(m.group(1)):
-            if ident != "_":
-                binders.add(ident)
-    return binders
-
-
 def _resolve_bomb_token(
     tok: str,
     mod_name: str,
@@ -1754,6 +1752,7 @@ def _resolve_bomb_token(
     all_tails: Mapping[str, set[str]],
     *,
     active_scopes: frozenset[str] | set[str] | None = None,
+    open_entries: Sequence[tuple[str, frozenset[str] | None, frozenset[str]]] | None = None,
     local_binders: set[str] | None = None,
     is_root_qualified: bool = False,
 ) -> str | None:
@@ -1766,16 +1765,35 @@ def _resolve_bomb_token(
         cands = [r for r in cands if r == tok]
         if not cands:
             return None
-    elif "." not in tok and active_scopes is not None:
-        cands = [
-            r for r in cands if ("." not in r) or (r.rsplit(".", 1)[0] in active_scopes)
-        ]
+    elif "." not in tok and (active_scopes is not None or open_entries is not None):
+        if open_entries is not None:
+            exact: list[str] = []
+            suf_hits: list[str] = []
+            for r in cands:
+                if "." not in r:
+                    exact.append(r)
+                    continue
+                parent = r.rsplit(".", 1)[0]
+                if active_scopes and parent in active_scopes:
+                    exact.append(r)
+                    continue
+                for ns, only, hidden in open_entries:
+                    if (only is None or tok in only) and tok not in hidden:
+                        if parent == ns or parent.endswith("." + ns):
+                            suf_hits.append(r)
+                            break
+            cands = exact if exact else suf_hits
+        else:
+            cands = [
+                r for r in cands if ("." not in r) or (r.rsplit(".", 1)[0] in (active_scopes or ()))
+            ]
         if not cands:
             return None
     if len(cands) == 1:
         r = cands[0]
         if (
             active_scopes is None
+            and open_entries is None
             and "." not in tok
             and not is_root_qualified
             and len(all_tails.get(tok, ())) > 1
@@ -1796,12 +1814,17 @@ def find_split_bomb_hits(
     all_tails: Mapping[str, set[str]] | None = None,
     _suffix_to_roots: Mapping[str, list[str]] | None = None,
 ) -> list[SplitBombHit]:
-    """Flag `simp* [f]`, `delta f.match_N`, and `split` (after unfolding `f`) for bomb roots."""
+    """Flag `simp* [f]`, `attribute [simp] f`, `delta f.match_N`, and `split` for bomb roots."""
     if not bomb_roots:
         return []
     suffix_to_roots = (
         _suffix_to_roots if _suffix_to_roots is not None else _build_bomb_lookup(bomb_roots)
     )
+    generic_tails: dict[str, list[str]] = collections.defaultdict(list)
+    for r in sorted(bomb_roots):
+        tail = r.rsplit(".", 1)[-1]
+        if tail not in suffix_to_roots and "." in r:
+            generic_tails[tail].append(r)
     tails = all_tails if all_tails is not None else {
         r.rsplit(".", 1)[-1]: {r} for r in bomb_roots
     }
@@ -1810,13 +1833,17 @@ def find_split_bomb_hits(
     mod_name = rel_path[:-5].replace("/", ".") if rel_path.endswith(".lean") else rel_path.replace("/", ".")
     hits: list[SplitBombHit] = []
     seen_sites: set[tuple[int, str, str]] = set()
-    scope_index: tuple[list[int], list[frozenset[str]]] | None = None
+    detailed_scopes: tuple[list[int], list[list[tuple[str, frozenset[str] | None, frozenset[str]]]]] | None = None
+    open_in_spans: list[tuple[int, int, list[tuple[str, frozenset[str] | None, frozenset[str]]]]] | None = None
     decl_index: tuple[list[int], list[str]] | None = None
     binders_cache: dict[tuple[int, int], set[str]] = {}
 
     def _resolve_at(pos: int, tok: str, is_root_qualified: bool = False) -> str | None:
-        nonlocal scope_index, decl_index
-        if tok not in suffix_to_roots:
+        nonlocal detailed_scopes, open_in_spans, decl_index
+        tok = _strip_guillemets(tok)
+        in_main = tok in suffix_to_roots
+        in_generic = (not in_main) and ("." not in tok) and (not is_root_qualified) and (tok in generic_tails)
+        if not in_main and not in_generic:
             return None
         if "." in tok or is_root_qualified:
             return _resolve_bomb_token(
@@ -1826,13 +1853,23 @@ def find_split_bomb_hits(
                 tails,
                 is_root_qualified=is_root_qualified,
             )
-        if scope_index is None:
-            scope_index = _build_scope_index(stripped)
+        if detailed_scopes is None:
+            detailed_scopes = _build_detailed_scope_index(stripped)
+        if open_in_spans is None:
+            open_in_spans = _collect_open_in_spans(stripped)
         if decl_index is None:
             decl_index = _build_decl_index(stripped)
-        s_offs, s_snaps = scope_index
+        s_offs, s_snaps = detailed_scopes
         s_idx = bisect.bisect_right(s_offs, pos) - 1
-        active: set[str] = set(s_snaps[s_idx]) if s_idx >= 0 else set()
+        entries: list[tuple[str, frozenset[str] | None, frozenset[str]]] = (
+            list(s_snaps[s_idx]) if s_idx >= 0 else []
+        )
+        for sp_start, sp_end, opens in open_in_spans:
+            if sp_start <= pos <= sp_end:
+                entries.extend(opens)
+        active: set[str] = {
+            ns for ns, only, hidden in entries if (only is None or tok in only) and tok not in hidden
+        }
         d_starts, d_names = decl_index
         d_idx = bisect.bisect_right(d_starts, pos) - 1
         decl_start = d_starts[d_idx] if d_idx >= 0 else 0
@@ -1850,12 +1887,14 @@ def find_split_bomb_hits(
         if local_binders is None:
             local_binders = _collect_local_binders_before(stripped, decl_start, pos)
             binders_cache[cache_key] = local_binders
+        lookup = generic_tails if in_generic else suffix_to_roots
         return _resolve_bomb_token(
             tok,
             mod_name,
-            suffix_to_roots,
+            lookup,
             tails,
             active_scopes=active,
+            open_entries=entries,
             local_binders=local_binders,
             is_root_qualified=False,
         )
@@ -1892,16 +1931,27 @@ def find_split_bomb_hits(
             if r is not None:
                 _add_hit(m.start(), m.group(1), tok, r)
 
+    for attr_pos, _t_off, t_text in _iter_attr_simp_targets(stripped):
+        for tm in IDENT_TOKEN_RE.finditer(t_text):
+            tok = _strip_guillemets(tm.group(1))
+            r = _resolve_at(
+                attr_pos,
+                tok,
+                is_root_qualified=tm.group(0).startswith(("_root_.", "«_root_».")),
+            )
+            if r is not None:
+                _add_hit(attr_pos, "attribute[simp]", tok, r)
+
     for m in DELTA_TACTIC_RE.finditer(stripped):
         for tm in IDENT_TOKEN_RE.finditer(m.group(1)):
-            tok = tm.group(1)
+            tok = _strip_guillemets(tm.group(1))
             if ".match_" not in tok:
                 continue
             base_tok = tok.split(".match_", 1)[0]
             r = _resolve_at(
                 m.start(),
                 base_tok,
-                is_root_qualified=tm.group(0).startswith("_root_."),
+                is_root_qualified=tm.group(0).startswith(("_root_.", "«_root_».")),
             )
             if r is not None:
                 _add_hit(m.start(), "delta", tok, r)
@@ -1934,7 +1984,9 @@ def find_split_bomb_hits(
             else:
                 before_at = re.split(r"\bat\b", arg_text, maxsplit=1)[0]
                 for tm in IDENT_TOKEN_RE.finditer(before_at):
-                    cand_tokens.append((tm.group(1), tm.group(0).startswith("_root_.")))
+                    cand_tokens.append(
+                        (_strip_guillemets(tm.group(1)), tm.group(0).startswith(("_root_.", "«_root_».")))
+                    )
             for tok, is_root_q in cand_tokens:
                 r = _resolve_at(um_abs, tok, is_root_qualified=is_root_q)
                 if r is not None:
@@ -1980,157 +2032,6 @@ def scan_split_bombs_in_files(
             )
         )
     return hits
-
-
-def compute_changed_module_rdeps(root: Path, base_ref: str) -> list[str]:
-    """Compute Lean reverse-dependency module closure of `.lean` files changed since `base_ref`."""
-    changed_files = list_changed_lean_files(root, base_ref)
-    if not changed_files:
-        return []
-    root_resolved = root.resolve()
-    seeds: list[str] = []
-    seed_edit_kinds: dict[str, str] = {}
-    for p in changed_files:
-        try:
-            rel = p.resolve().relative_to(root_resolved)
-        except ValueError:
-            rel = p
-        mod = rel_path_to_mod(rel)
-        seeds.append(mod)
-        seed_edit_kinds[mod] = classify_git_edit_kind(root_resolved, rel.as_posix(), base_ref)
-    lean_rels = list_lean_files(root_resolved)
-    # Include all local modules (empty `barrels`) so hub/barrel edits also propagate to `.olean` rdeps.
-    rdeps = collect_lean_rdeps(
-        root_resolved,
-        seeds,
-        lean_rel_paths=lean_rels,
-        barrels=frozenset(),
-        max_rdeps=None,
-        trace_mode="lake",
-        edit_kind="olean",
-        seed_edit_kinds=seed_edit_kinds,
-    )
-    return rdeps if rdeps is not None else sorted(set(seeds))
-
-
-def _load_base_pub_bytes_from_json(json_path: Path) -> dict[str, int]:
-    data = json.loads(json_path.read_text(encoding="utf-8"))
-    out: dict[str, int] = {}
-    for row in data.get("top_oleans", []):
-        if isinstance(row, dict) and isinstance(row.get("module"), str) and isinstance(row.get("pub_bytes"), int):
-            out[row["module"]] = row["pub_bytes"]
-    return out
-
-
-def _module_existed_at_git_ref(root: Path, ref: str, module: str) -> bool:
-    rel = module.replace(".", "/") + ".lean"
-    proc = subprocess.run(
-        ["git", "-C", str(root), "cat-file", "-e", f"{ref}:{rel}"],
-        capture_output=True,
-        check=False,
-        timeout=GIT_SUBPROCESS_TIMEOUT_SEC,
-    )
-    return proc.returncode == 0
-
-
-def check_pub_regression(
-    root: Path,
-    base_ref: str,
-    threshold_mb: float,
-    cur_stats: Sequence[OleanStat],
-    *,
-    olean_dirs: Sequence[tuple[str, Path]] = (),
-    base_olean_dir: Path | None = None,
-    base_json: Path | None = None,
-    warm_dir: Path | None = None,
-) -> PubRegressionReport:
-    """Measure public `.olean` byte regression over `git diff` rdeps against `base_ref`."""
-    del warm_dir  # Kept in signature for caller compatibility.
-    rdeps = compute_changed_module_rdeps(root, base_ref)
-    if not rdeps:
-        return PubRegressionReport(
-            base_ref=base_ref,
-            threshold_mb=threshold_mb,
-            rdeps_count=0,
-            checked_count=0,
-            unbaselined_count=0,
-            baseline_kind="none",
-            total_delta_bytes=0,
-            max_delta_bytes=0,
-            exceeded=False,
-            items=[],
-        )
-
-    rdep_set = set(rdeps)
-    cur_by_mod = {s.module: s for s in cur_stats if s.module in rdep_set}
-
-    baseline_kind = "none"
-    base_map: dict[str, int] = {}
-    if base_json is not None and base_json.is_file():
-        baseline_kind = f"json:{base_json}"
-        base_map = _load_base_pub_bytes_from_json(base_json)
-    elif base_olean_dir is not None and base_olean_dir.is_dir():
-        baseline_kind = f"dir:{base_olean_dir}"
-        for s in scan_olean_dir(base_olean_dir, source_root=None, fresh_only=False):
-            if s.module in rdep_set:
-                base_map[s.module] = s.pub_bytes
-    else:
-        dir_labels = {lbl: d for lbl, d in olean_dirs}
-        local_d = dir_labels.get("local")
-        warm_d = dir_labels.get("warm")
-        if local_d is not None and warm_d is not None and local_d.resolve() != warm_d.resolve():
-            baseline_kind = f"warm:{warm_d}"
-            for s in scan_olean_dir(warm_d, source_root=None, fresh_only=False):
-                if s.module in rdep_set:
-                    base_map[s.module] = s.pub_bytes
-
-    items: list[PubRegressionItem] = []
-    unbaselined = 0
-    total_delta = 0
-    max_delta = 0
-    for mod in sorted(cur_by_mod):
-        cur = cur_by_mod[mod]
-        base_bytes: int | None = None
-        if mod in base_map:
-            base_bytes = base_map[mod]
-        elif baseline_kind.startswith("warm:") and cur.source == "warm":
-            base_bytes = cur.pub_bytes
-        elif not _module_existed_at_git_ref(root, base_ref, mod):
-            base_bytes = 0
-        elif baseline_kind.startswith(("dir:", "warm:")):
-            base_bytes = 0
-
-        if base_bytes is None:
-            unbaselined += 1
-            continue
-        delta = cur.pub_bytes - base_bytes
-        total_delta += delta
-        if delta > max_delta:
-            max_delta = delta
-        items.append(
-            PubRegressionItem(
-                module=mod,
-                cur_pub_bytes=cur.pub_bytes,
-                base_pub_bytes=base_bytes,
-                delta_bytes=delta,
-                source=cur.source,
-            )
-        )
-
-    items.sort(key=lambda it: (-it.delta_bytes, -it.cur_pub_bytes, it.module))
-    exceeded = (total_delta / 1_000_000.0) > threshold_mb
-    return PubRegressionReport(
-        base_ref=base_ref,
-        threshold_mb=threshold_mb,
-        rdeps_count=len(rdeps),
-        checked_count=len(items),
-        unbaselined_count=unbaselined,
-        baseline_kind=baseline_kind,
-        total_delta_bytes=total_delta,
-        max_delta_bytes=max_delta,
-        exceeded=exceeded,
-        items=items,
-    )
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
@@ -2222,16 +2123,31 @@ def build_arg_parser() -> argparse.ArgumentParser:
         ),
     )
     p.add_argument(
+        "--fail-on-priv-regression",
+        type=float,
+        default=None,
+        metavar="MB",
+        help=(
+            "Fail (exit 1) if net private `.olean.private` growth across `git diff` Lake rdeps "
+            "vs `--base` exceeds `<MB>` megabytes."
+        ),
+    )
+    p.add_argument(
         "--base-olean-dir",
         type=Path,
         default=None,
-        help="Optional baseline `.lake/build/lib/lean` directory for `--fail-on-pub-regression`.",
+        help="Optional baseline `.lake/build/lib/lean` directory for `--fail-on-{pub,priv}-regression`.",
     )
     p.add_argument(
         "--base-json",
         type=Path,
         default=None,
         help="Optional baseline JSON output from `audit_olean_bloat.py --json`.",
+    )
+    p.add_argument(
+        "--exclude-kraken",
+        action="store_true",
+        help="Skip `Kraken/`, `Kraken*.lean`, and `archive/` when running static bomb scans.",
     )
     p.add_argument(
         "--check-opwp",
@@ -2246,12 +2162,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--check-interp-simp",
         action="store_true",
-        help="Run static scan for `simp`/`simpa`/`simp_all` mentioning `Operation.interp`.",
+        help="Run static scan for `simp*`/`attribute [simp]` mentioning `Operation.interp` or `AvxOperation.interp`.",
     )
     p.add_argument(
         "--fail-on-interp-simp",
         action="store_true",
-        help="Implies `--check-interp-simp`; exit 1 if any `Operation.interp` simp hit is found.",
+        help="Implies `--check-interp-simp`; exit 1 if any `Operation.interp` / `AvxOperation.interp` simp hit is found.",
     )
     p.add_argument(
         "--check-arrset-simp",
@@ -2324,7 +2240,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
     return p
 
 
-def _collect_static_files(root: Path, base_ref: str | None, paths: Sequence[Path]) -> list[Path]:
+def _collect_static_files(
+    root: Path, base_ref: str | None, paths: Sequence[Path], *, exclude_kraken: bool = False
+) -> list[Path]:
+    root_resolved = root.resolve()
     if paths:
         out: list[Path] = []
         for p in paths:
@@ -2333,10 +2252,18 @@ def _collect_static_files(root: Path, base_ref: str | None, paths: Sequence[Path
                 out.append(full)
             elif full.is_dir():
                 out.extend(iter_lean_files(full))
-        return out
+        if not exclude_kraken:
+            return out
+        return [
+            f for f in out
+            if not _is_excluded_kraken_rel(
+                f.resolve().relative_to(root_resolved).as_posix()
+                if f.resolve().is_relative_to(root_resolved) else f.as_posix()
+            )
+        ]
     if base_ref is not None:
-        return list_changed_lean_files(root, base_ref)
-    return iter_lean_files(root)
+        return list_changed_lean_files(root, base_ref, exclude_kraken=exclude_kraken)
+    return iter_lean_files(root, exclude_kraken=exclude_kraken)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -2354,9 +2281,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         or args.check_split_bombs
         or args.fail_on_split_bombs
     )
+    want_pub_reg = args.fail_on_pub_regression is not None
+    want_priv_reg = args.fail_on_priv_regression is not None
+    want_reg = want_pub_reg or want_priv_reg
     implicit_static = (
         (not has_explicit_static)
-        and args.fail_on_pub_regression is None
+        and (not want_reg)
         and (args.base is not None or bool(args.paths))
     )
     check_opwp = (
@@ -2387,11 +2317,24 @@ def main(argv: Sequence[str] | None = None) -> int:
     fail_split_bombs = args.fail_on_split_bombs
 
     run_census = (args.top > 0) if args.census is None else bool(args.census)
-    want_pub_reg = args.fail_on_pub_regression is not None
-    need_olean_scan = (args.top > 0) or run_census or check_split_bombs or want_pub_reg
+    reg_base_ref = args.base if args.base is not None else "HEAD~1"
+    only_reg_olean_scan = want_reg and not (args.top > 0 or run_census or check_split_bombs)
+    precomputed_rdeps: list[str] | None = None
+    reg_mod_filter: frozenset[str] | None = None
+    if only_reg_olean_scan:
+        precomputed_rdeps = compute_changed_module_rdeps(root, reg_base_ref)
+        if precomputed_rdeps:
+            reg_mod_filter = frozenset(precomputed_rdeps)
+    need_olean_scan = (
+        (args.top > 0)
+        or run_census
+        or check_split_bombs
+        or (want_reg and (precomputed_rdeps is None or bool(precomputed_rdeps)))
+    )
 
     olean_dirs: list[tuple[str, Path]] = []
     all_stats: list[OleanStat] = []
+    reg_stats: list[OleanStat] = []
     top_stats: list[OleanStat] = []
     total_stale = 0
     census: CensusSummary | None = None
@@ -2404,17 +2347,28 @@ def main(argv: Sequence[str] | None = None) -> int:
             warm_dir=args.warm_dir,
         )
         if olean_dirs:
-            all_stats, total_stale, census, decl_kinds = _scan_and_census_olean_dirs(
+            reg_stats, total_stale, census, decl_kinds = _scan_and_census_olean_dirs(
                 olean_dirs,
-                min_pub_mb=args.min_pub_mb,
-                min_congr=args.min_congr,
+                min_pub_mb=0.0 if want_reg else args.min_pub_mb,
+                min_congr=0 if want_reg else args.min_congr,
                 sort_by=args.sort,
                 source_root=root,
                 fresh_only=args.fresh_only,
                 run_census=run_census,
                 count_objs=run_census,
                 collect_matchers=check_split_bombs or run_census,
+                module_filter=reg_mod_filter,
+                prefer_local=want_reg,
             )
+            if want_reg and (args.min_pub_mb > 0.0 or args.min_congr > 0):
+                min_pub_bytes = int(args.min_pub_mb * 1_000_000.0)
+                all_stats = [
+                    s
+                    for s in reg_stats
+                    if s.pub_bytes >= min_pub_bytes and s.congr_eq_count >= args.min_congr
+                ]
+            else:
+                all_stats = reg_stats
             if args.top > 0:
                 top_stats = all_stats[: args.top]
 
@@ -2425,7 +2379,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     bomb_roots: dict[str, MatcherRootCensus] = {}
     scanned_lean_count = 0
     if check_opwp or check_interp_simp or check_arrset_simp or check_split_bombs:
-        lean_files = _collect_static_files(root, args.base, args.paths)
+        lean_files = _collect_static_files(
+            root,
+            args.base,
+            args.paths,
+            exclude_kraken=args.exclude_kraken,
+        )
         scanned_lean_count = len(lean_files)
         if check_opwp or check_interp_simp or check_arrset_simp:
             opwp_hits, interp_simp_hits, arrset_simp_hits = scan_simp_bombs_in_files(
@@ -2449,24 +2408,30 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
 
     pub_reg_report: PubRegressionReport | None = None
-    if want_pub_reg:
-        base_ref = args.base if args.base is not None else "HEAD~1"
-        pub_reg_report = check_pub_regression(
-            root,
-            base_ref,
-            float(args.fail_on_pub_regression),
-            all_stats,
-            olean_dirs=olean_dirs,
-            base_olean_dir=args.base_olean_dir,
-            base_json=args.base_json,
-            warm_dir=args.warm_dir,
+    priv_reg_report: PrivRegressionReport | None = None
+    if want_reg:
+        if precomputed_rdeps is None:
+            precomputed_rdeps = compute_changed_module_rdeps(root, reg_base_ref)
+        reg_kw = dict(
+            olean_dirs=olean_dirs, base_olean_dir=args.base_olean_dir,
+            base_json=args.base_json, warm_dir=args.warm_dir, rdeps=precomputed_rdeps,
+            scan_olean_dirs_fn=scan_olean_dirs,
         )
+        if want_pub_reg:
+            pub_reg_report = check_pub_regression(
+                root, reg_base_ref, float(args.fail_on_pub_regression), reg_stats, **reg_kw
+            )
+        if want_priv_reg:
+            priv_reg_report = check_priv_regression(
+                root, reg_base_ref, float(args.fail_on_priv_regression), reg_stats, **reg_kw
+            )
 
     total_pub_bytes = sum(s.pub_bytes for s in all_stats)
     total_all_bytes = sum(s.total_bytes for s in all_stats)
     total_congr = sum(s.congr_eq_count for s in all_stats)
 
     if args.json:
+        top_reg = args.top if args.top > 0 else 20
         payload: dict[str, object] = {
             "root": str(root),
             "base": args.base,
@@ -2481,8 +2446,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             "top_oleans": [s.to_dict() for s in top_stats],
             "census_enabled": run_census,
             "census": census.to_dict(top_n=args.top) if (run_census and census is not None) else None,
-            "pub_regression": pub_reg_report.to_dict(top_n=args.top if args.top > 0 else 20)
+            "pub_regression": pub_reg_report.to_dict(top_n=top_reg)
             if pub_reg_report is not None
+            else None,
+            "priv_regression": priv_reg_report.to_dict(top_n=top_reg)
+            if priv_reg_report is not None
             else None,
             "opwp_checked": check_opwp,
             "opwp_scanned_files": scanned_lean_count if check_opwp else 0,
@@ -2523,26 +2491,17 @@ def main(argv: Sequence[str] | None = None) -> int:
                     f"congr_eq={total_congr}, {stale_desc})"
                 )
                 if args.top > 0 and top_stats:
-                    if run_census and census is not None and census.binary_module_count > 0:
-                        print(
-                            f"{'Pub MB':>8} {'Tot MB':>8} {'Congr':>6} "
-                            f"{'RlzMB':>7} {'PubObj':>9} {'PrivObj':>9}  Module"
+                    show_cen = bool(run_census and census is not None and census.binary_module_count > 0)
+                    extra_hdr = f" {'RlzMB':>7} {'PubObj':>9} {'PrivObj':>9}" if show_cen else ""
+                    print(f"{'Pub MB':>8} {'Tot MB':>8} {'Congr':>6}{extra_hdr}  Module")
+                    for s in top_stats:
+                        stale_tag = " [STALE]" if s.stale else ""
+                        extra_col = (
+                            f" {s.realized_pub_mb:7.2f} {s.pub_objs:9d} {s.priv_objs:9d}"
+                            if show_cen
+                            else ""
                         )
-                        for s in top_stats:
-                            stale_tag = " [STALE]" if s.stale else ""
-                            print(
-                                f"{s.pub_mb:8.2f} {s.total_mb:8.2f} {s.congr_eq_count:6d} "
-                                f"{s.realized_pub_mb:7.2f} {s.pub_objs:9d} {s.priv_objs:9d}  "
-                                f"{s.module}{stale_tag}"
-                            )
-                    else:
-                        print(f"{'Pub MB':>8} {'Tot MB':>8} {'Congr':>6}  Module")
-                        for s in top_stats:
-                            stale_tag = " [STALE]" if s.stale else ""
-                            print(
-                                f"{s.pub_mb:8.2f} {s.total_mb:8.2f} {s.congr_eq_count:6d}  "
-                                f"{s.module}{stale_tag}"
-                            )
+                        print(f"{s.pub_mb:8.2f} {s.total_mb:8.2f} {s.congr_eq_count:6d}{extra_col}  {s.module}{stale_tag}")
         if run_census and census is not None and census.binary_module_count > 0:
             print(
                 f"olean census ({census.binary_module_count} binary modules): "
@@ -2577,40 +2536,20 @@ def main(argv: Sequence[str] | None = None) -> int:
                         f"{r.max_arms:4d} {'Y' if r.has_str_lit else '.':>3}  {r.root}"
                     )
         if pub_reg_report is not None:
-            status = "FAIL" if pub_reg_report.exceeded else "OK"
-            print(
-                f"pub regression check (base={pub_reg_report.base_ref}, "
-                f"rdeps={pub_reg_report.rdeps_count}, checked={pub_reg_report.checked_count}, "
-                f"unbaselined={pub_reg_report.unbaselined_count}, "
-                f"baseline={pub_reg_report.baseline_kind}): {status} "
-                f"(delta={pub_reg_report.total_delta_mb:+.2f} MB, "
-                f"limit={pub_reg_report.threshold_mb:.2f} MB)"
-            )
-            for it in pub_reg_report.items[:15]:
-                base_desc = "new" if it.base_pub_bytes is None else f"{it.base_pub_bytes / 1e6:.2f}"
-                print(
-                    f"  {it.delta_bytes / 1e6:+7.2f} MB "
-                    f"(cur={it.cur_pub_bytes / 1e6:.2f}, base={base_desc})  {it.module}"
-                )
-        if check_opwp:
-            scope = f"base={args.base}" if args.base else f"{scanned_lean_count} files"
-            print(f"opwp simp check ({scope}): {len(opwp_hits)} hit(s)")
-            for h in opwp_hits:
-                print(f"  {h.file}:{h.line} [{h.tactic}]: {h.snippet}")
-        if check_interp_simp:
-            scope = f"base={args.base}" if args.base else f"{scanned_lean_count} files"
-            print(f"Operation.interp simp check ({scope}): {len(interp_simp_hits)} hit(s)")
-            for h in interp_simp_hits:
-                print(f"  {h.file}:{h.line} [{h.tactic}]: {h.snippet}")
-        if check_arrset_simp:
-            scope = f"base={args.base}" if args.base else f"{scanned_lean_count} files"
-            print(
-                f"ArrVals/ArrayFieldTag simp check ({scope}): {len(arrset_simp_hits)} hit(s)"
-            )
-            for h in arrset_simp_hits:
-                print(f"  {h.file}:{h.line} [{h.tactic}]: {h.snippet}")
+            _print_regression_report("pub", pub_reg_report)
+        if priv_reg_report is not None:
+            _print_regression_report("priv", priv_reg_report)
+        scope = f"base={args.base}" if args.base else f"{scanned_lean_count} files"
+        for flag, title, hits in (
+            (check_opwp, "opwp simp check", opwp_hits),
+            (check_interp_simp, "Operation.interp simp check", interp_simp_hits),
+            (check_arrset_simp, "ArrVals/ArrayFieldTag simp check", arrset_simp_hits),
+        ):
+            if flag:
+                print(f"{title} ({scope}): {len(hits)} hit(s)")
+                for h in hits:
+                    print(f"  {h.file}:{h.line} [{h.tactic}]: {h.snippet}")
         if check_split_bombs:
-            scope = f"base={args.base}" if args.base else f"{scanned_lean_count} files"
             print(
                 f"split-bomb check ({scope}, roots={len(bomb_roots)}, "
                 f"min_arms={args.split_bomb_min_arms}): {len(split_bomb_hits)} hit(s)"
@@ -2628,6 +2567,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         or (fail_arrset_simp and arrset_simp_hits)
         or (fail_split_bombs and split_bomb_hits)
         or (pub_reg_report is not None and pub_reg_report.exceeded)
+        or (priv_reg_report is not None and priv_reg_report.exceeded)
     ):
         return 1
     return 0

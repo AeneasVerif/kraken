@@ -322,44 +322,53 @@ every memory read is 1-byte aligned and never traps on unaligned addresses on Ba
 def emitLoadHeap (t : Ty) (addrArg : Arg K i64) (dstSlot : Nat) (slotOf : Nat → Nat) :
     Option (List Directive) :=
   match t with
-  | .bool | .bits 8 =>
+  | .bool =>
     (emitLoadArg .t0 i64 addrArg slotOf).map fun cAddr =>
       cAddr ++
       [.instr ⟨.LBU .t0 { base := .t0, offset := .int64 0 }⟩] ++
       emitStoreSlot .t0 dstSlot
-  | .bits 16 =>
-    (emitLoadArg .t0 i64 addrArg slotOf).map fun cAddr =>
-      cAddr ++
-      [ .instr ⟨.LBU .t1 { base := .t0, offset := .int64 0 }⟩,
-        .instr ⟨.LBU .t2 { base := .t0, offset := .int64 1 }⟩,
-        .instr ⟨.SLLI .t2 .t2 8⟩,
-        .instr ⟨.OR .t0 .t1 .t2⟩ ] ++
-      emitStoreSlot .t0 dstSlot
-  | .bits 32 =>
-    (emitLoadArg .t0 i64 addrArg slotOf).map fun cAddr =>
-      cAddr ++
-      [ .instr ⟨.LBU .t1 { base := .t0, offset := .int64 0 }⟩,
-        .instr ⟨.LBU .t2 { base := .t0, offset := .int64 1 }⟩,
-        .instr ⟨.SLLI .t2 .t2 8⟩,
-        .instr ⟨.OR .t1 .t1 .t2⟩,
-        .instr ⟨.LBU .t2 { base := .t0, offset := .int64 2 }⟩,
-        .instr ⟨.SLLI .t2 .t2 16⟩,
-        .instr ⟨.OR .t1 .t1 .t2⟩,
-        .instr ⟨.LBU .t2 { base := .t0, offset := .int64 3 }⟩,
-        .instr ⟨.SLLI .t2 .t2 24⟩,
-        .instr ⟨.OR .t0 .t1 .t2⟩ ] ++
-      emitStoreSlot .t0 dstSlot
+  | .bits n =>
+    if n == 8 then
+      (emitLoadArg .t0 i64 addrArg slotOf).map fun cAddr =>
+        cAddr ++
+        [.instr ⟨.LBU .t0 { base := .t0, offset := .int64 0 }⟩] ++
+        emitStoreSlot .t0 dstSlot
+    else if n == 16 then
+      (emitLoadArg .t0 i64 addrArg slotOf).map fun cAddr =>
+        cAddr ++
+        [ .instr ⟨.LBU .t1 { base := .t0, offset := .int64 0 }⟩,
+          .instr ⟨.LBU .t2 { base := .t0, offset := .int64 1 }⟩,
+          .instr ⟨.SLLI .t2 .t2 8⟩,
+          .instr ⟨.OR .t0 .t1 .t2⟩ ] ++
+        emitStoreSlot .t0 dstSlot
+    else if n == 32 then
+      (emitLoadArg .t0 i64 addrArg slotOf).map fun cAddr =>
+        cAddr ++
+        [ .instr ⟨.LBU .t1 { base := .t0, offset := .int64 0 }⟩,
+          .instr ⟨.LBU .t2 { base := .t0, offset := .int64 1 }⟩,
+          .instr ⟨.SLLI .t2 .t2 8⟩,
+          .instr ⟨.OR .t1 .t1 .t2⟩,
+          .instr ⟨.LBU .t2 { base := .t0, offset := .int64 2 }⟩,
+          .instr ⟨.SLLI .t2 .t2 16⟩,
+          .instr ⟨.OR .t1 .t1 .t2⟩,
+          .instr ⟨.LBU .t2 { base := .t0, offset := .int64 3 }⟩,
+          .instr ⟨.SLLI .t2 .t2 24⟩,
+          .instr ⟨.OR .t0 .t1 .t2⟩ ] ++
+        emitStoreSlot .t0 dstSlot
+    else none
   | _ => none
 
 /-- Lower a heap store of type `t` from `valArg` to pointer `addrArg`.
 Intentionally restricts heap stores to full-word `i32` (`SW`), excluding `SB` and `SH`
 so every emitted store is 100% compatible with Bao1x's word-level `SyncRamStep` RDW. -/
 def emitStoreHeap : (t : Ty) → Arg K t → Arg K i64 → (Nat → Nat) → Option (List Directive)
-  | .bits 32, valArg, addrArg, slotOf =>
-    match emitLoadArg .t0 i64 addrArg slotOf, emitLoadArg .t1 (.bits 32) valArg slotOf with
-    | some cAddr, some cVal =>
-      some (cAddr ++ cVal ++ [.instr ⟨.SW .t1 { base := .t0, offset := .int64 0 }⟩])
-    | _, _ => none
+  | .bits n, valArg, addrArg, slotOf =>
+    if h : n = 32 then
+      match emitLoadArg .t0 i64 addrArg slotOf, emitLoadArg .t1 (.bits 32) (h ▸ valArg) slotOf with
+      | some cAddr, some cVal =>
+        some (cAddr ++ cVal ++ [.instr ⟨.SW .t1 { base := .t0, offset := .int64 0 }⟩])
+      | _, _ => none
+    else none
   | _, _, _, _ => none
 
 /-! ## 5. Parallel Slot-to-Slot Moves (Cycle-Free & Swap-Safe) -/

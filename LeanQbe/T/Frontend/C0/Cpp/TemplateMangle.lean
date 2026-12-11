@@ -34,10 +34,12 @@ namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
 
-/-- Canonical, normalized template argument (either a resolved type or a width-normalized NTTP). -/
+/-- Canonical, normalized template argument (either a resolved type, a width-normalized NTTP,
+or an internal skolemized NTTP used exclusively during partial-ordering subsumption). -/
 inductive CanonTemplateArg : Type
   | typeArg (ty : QualType)
   | valArg (ty : QualType) (val : Int)
+  | skolemVal (ty : QualType) (id : Nat)
   deriving BEq, Inhabited, Repr
 
 /-- Provenance of a monomorphized class template specialization (used for argument deduction). -/
@@ -45,6 +47,14 @@ structure InstOriginInfo : Type where
   tmplCanonPath : String
   args : List CanonTemplateArg
   deriving BEq, Inhabited, Repr
+
+/-- Prefix-free injective encoding of a structured C++ path (`["a", "b"]` ≠ `["a__b"]`). -/
+private def mangleCanonPath (p : List String) : String :=
+  match p with
+  | [s] => s!"N{s.length}{s}"
+  | _ =>
+    let segs := p.map fun seg => s!"{seg.length}_{seg}"
+    s!"M{p.length}_{String.intercalate "_" segs}"
 
 /-- Prefix-free injective encoding of a normalized `QualType` for template mangling. -/
 partial def mangleCanonType (qt : QualType) : String :=
@@ -57,10 +67,10 @@ partial def mangleCanonType (qt : QualType) : String :=
     | .ptr e => s!"P{mangleCanonType e}"
     | .ref e => s!"R{mangleCanonType e}"
     | .rvalRef e => s!"RR{mangleCanonType e}"
-    | .array e len? => s!"A{len?.getD 0}_{mangleCanonType e}"
+    | .array e (some n) => s!"A{n}_{mangleCanonType e}"
+    | .array e none => s!"AU_{mangleCanonType e}"
     | .named p _ | .structTag p _ | .unionTag p _ | .enumTag p _ =>
-      let s := manglePath p
-      s!"N{s.length}{s}"
+      mangleCanonPath p
     | .anonAggregate isU flds =>
       let tag := if isU then "Yu" else "Ys"
       let fEnc := flds.map fun f =>
@@ -76,8 +86,10 @@ partial def mangleCanonType (qt : QualType) : String :=
     | .boringArray e => s!"B{mangleCanonType e}"
     | .inplaceVector e cap => s!"I{cap}_{mangleCanonType e}"
     | .fnPtr ret ps =>
-      let psPart := String.join (ps.map fun p => "_" ++ mangleCanonType p)
-      s!"F{ps.length}_{mangleCanonType ret}{psPart}"
+      let stripTop (t : QualType) : QualType :=
+        if t.isAnyRef then t else { t with isConst := false }
+      let psPart := String.join (ps.map fun p => "_" ++ mangleCanonType (stripTop p))
+      s!"F{ps.length}_{mangleCanonType (stripTop ret)}{psPart}"
     | .auto => "Q"
     | .nullptrTy => "X"
     | .templateApp _ _ _ _ | .arrayExpr _ _ | .inplaceVectorExpr _ _ => "W"
@@ -95,12 +107,16 @@ def mangleCanonArg (arg : CanonTemplateArg) : String :=
       if val >= 0 then s!"Vi{w}_{val.toNat}"
       else s!"Vi{w}_n{(-val).toNat}"
     | .enumTag p _ | .named p _ =>
-      let s := manglePath p
       let vs := if val >= 0 then s!"{val.toNat}" else s!"n{(-val).toNat}"
-      s!"Ve{s.length}{s}_{vs}"
+      match p with
+      | [s] => s!"Ve{s.length}{s}_{vs}"
+      | _ =>
+        let segs := p.map fun seg => s!"{seg.length}_{seg}"
+        s!"Vm{p.length}_{String.intercalate "_" segs}_{vs}"
     | _ =>
       if val >= 0 then s!"Vi64_{val.toNat}"
       else s!"Vi64_n{(-val).toNat}"
+  | .skolemVal _ id => s!"Vsk_{id}"
 
 /-- Compute deterministic, prefix-free mangled specialization name for `stem` + `args`. -/
 def mangleTemplateInst (stem : String) (args : List CanonTemplateArg) : String :=
@@ -145,6 +161,7 @@ def ppCanonArg : CanonTemplateArg → String
     match ty.ty with
     | .bool => if v != 0 then "true" else "false"
     | _ => toString v
+  | .skolemVal _ id => s!"<skolem_{id}>"
 
 /-- Pretty-print a template instantiation signature `Name<arg1, arg2>`. -/
 def ppInstantiation (tmplName : String) (args : List CanonTemplateArg) : String :=
@@ -161,20 +178,36 @@ structure MangleRegistry : Type where
 def MangleRegistry.recordUserName (reg : MangleRegistry) (canon : String) : MangleRegistry :=
   { reg with userNames := reg.userNames.insert canon }
 
+private def canonArgEqStrict : CanonTemplateArg → CanonTemplateArg → Bool
+  | .typeArg t1, .typeArg t2 => constQualEq {} t1 t2
+  | .valArg ty1 v1, .valArg ty2 v2 => constQualEq {} ty1 ty2 && v1 == v2
+  | .skolemVal ty1 id1, .skolemVal ty2 id2 => constQualEq {} ty1 ty2 && id1 == id2
+  | _, _ => false
+
+private def canonArgsEqStrict (as bs : List CanonTemplateArg) : Bool :=
+  as.length == bs.length && (as.zip bs).all fun (a, b) => canonArgEqStrict a b
+
+/-- Verify that `mangledCanon` does not collide with a user identifier or a distinct
+template instantiation (safe to call before cache/inProgress hits without mutating `reg`). -/
+def MangleRegistry.checkCollision (reg : MangleRegistry) (mangledCanon : String)
+    (tmplCanonPath : String) (args : List CanonTemplateArg) : Except String Unit := do
+  if reg.userNames.contains mangledCanon then
+    let instDesc := ppInstantiation tmplCanonPath args
+    throw (s!"C++0 template mangling collision: instantiation '{instDesc}'"
+      ++ s!" collides with user-defined identifier '{mangledCanon}'")
+  if let some (prevTmpl, prevArgs) := reg.emittedOrigins.get? mangledCanon then
+    if prevTmpl != tmplCanonPath || !canonArgsEqStrict prevArgs args then
+      throw (s!"C++0 template mangling collision at '{mangledCanon}': " ++
+        s!"'{ppInstantiation prevTmpl prevArgs}' vs '{ppInstantiation tmplCanonPath args}'")
+
 /-- Check and record that `mangledCanon` uniquely represents `(tmplCanonPath, args)`.
 Fails closed if `mangledCanon` collides with a user-defined identifier or a distinct
 template instantiation! -/
 def MangleRegistry.checkAndRecord (reg : MangleRegistry) (mangledCanon : String)
     (tmplCanonPath : String) (args : List CanonTemplateArg) (isClass : Bool) :
     Except String MangleRegistry := do
-  if reg.userNames.contains mangledCanon then
-    let instDesc := ppInstantiation tmplCanonPath args
-    throw (s!"C++0 template mangling collision: instantiation '{instDesc}'"
-      ++ s!" collides with user-defined identifier '{mangledCanon}'")
-  if let some (prevTmpl, prevArgs) := reg.emittedOrigins.get? mangledCanon then
-    if prevTmpl != tmplCanonPath || prevArgs != args then
-      throw (s!"C++0 template mangling collision at '{mangledCanon}': " ++
-        s!"'{ppInstantiation prevTmpl prevArgs}' vs '{ppInstantiation tmplCanonPath args}'")
+  reg.checkCollision mangledCanon tmplCanonPath args
+  if reg.emittedOrigins.contains mangledCanon then
     return reg
   let reg1 := {
     reg with emittedOrigins := reg.emittedOrigins.insert mangledCanon (tmplCanonPath, args)

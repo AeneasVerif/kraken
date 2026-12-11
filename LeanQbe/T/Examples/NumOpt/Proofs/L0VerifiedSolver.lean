@@ -15,9 +15,9 @@ import LeanQbe.T.FlatLemmas
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# `NumOpt.Proofs.L0VerifiedSolver`: Closed 39-Function `ModuleOk` for `bwenL0VerifiedSolverMod`
+# `NumOpt.Proofs.L0VerifiedSolver`: Closed 47-Function `ModuleOk` for `bwenL0VerifiedSolverMod`
 
-Reuses `bwenCheckerTableImpl` verbatim for the 31-function Checker prefix (`iv64.h` +
+Reuses `bwenCheckerTableImpl` verbatim for the 39-function Checker prefix (`iv64.h` +
 `bwen_checker.h`) and stitches all 8 direct verified in-place `ℓ₀` BnB solver functions from
 `Proofs/L0Solver/*` into:
 - `l0VerifiedSolverCert : SegCert bwenCheckerSpecs l0VerifiedSolverFns l0VerifiedSolverSpecs`
@@ -40,7 +40,7 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.NodePropose
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.DfsCore
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.SolveEntry
 
-/-- Segment certificate for all 8 `bwen_l0_verified_solver.h` functions on top of the 31-function
+/-- Segment certificate for all 8 `bwen_l0_verified_solver.h` functions on top of the 39-function
 verified Checker prefix. -/
 public theorem l0VerifiedSolverCert :
     SegCert bwenCheckerSpecs l0VerifiedSolverFns l0VerifiedSolverSpecs := by
@@ -129,7 +129,7 @@ public theorem l0VerifiedSolverCert :
     SpecEntry.Impl.of (bwen_l0_vsolv_solve_and_check_bytes_wp Γ hParse hWorkBytes hValL0 hDfs),
     trivial⟩
 
-/-- Complete 39-function `TableImpl` for `Src.L0VerifiedSolver.bwenL0VerifiedSolverMod`. -/
+/-- Complete 47-function `TableImpl` for `Src.L0VerifiedSolver.bwenL0VerifiedSolverMod`. -/
 public theorem bwenL0VerifiedSolverTableImpl (Γ : Env)
     (hSat : Γ.Sat bwenL0VerifiedSolverSpecs) :
     TableImpl Γ Src.L0VerifiedSolver.bwenL0VerifiedSolverMod.fns bwenL0VerifiedSolverSpecs := by
@@ -138,7 +138,7 @@ public theorem bwenL0VerifiedSolverTableImpl (Γ : Env)
   rw [bwenL0VerifiedSolverFns_eq]
   exact TableImpl.append_sigs h1 bwenCheckerSpecs_sigs h2
 
-/-- Closed 39-function `ModuleOk` for `Src.L0VerifiedSolver.bwenL0VerifiedSolverMod` (`<= std3`). -/
+/-- Closed 47-function `ModuleOk` for `Src.L0VerifiedSolver.bwenL0VerifiedSolverMod` (`<= std3`). -/
 public theorem bwenL0VerifiedSolverModule_ok :
     ModuleOk bwenL0VerifiedSolverEnv Src.L0VerifiedSolver.bwenL0VerifiedSolverMod :=
   ModuleOk.ofCanonicalTrie bwenL0VerifiedSolverMod_checkAcyclicTrie bwenL0VerifiedSolverMod_allWf

@@ -116,15 +116,27 @@ private theorem bv32_zext64_toNat (x : BitVec 32) : (x.zeroExtend 64).toNat = x.
 private theorem u64Lo_toNat_p1 (x : BitVec 64) : (u64Lo x).toNat = x.toNat % 2 ^ 32 := by
   unfold u64Lo; rw [BitVec.extractLsb'_toNat, Nat.shiftRight_zero]
 
-private theorem fe2625MulProd_toNat (a b : Fin 10 → BitVec 32)
-    (hA : ∀ i : Fin 10, (a i).toNat < 2 ^ 27) (hB : ∀ i : Fin 10, (b i).toNat < 2 ^ 27)
+/-- Exact limb-bound admissibility predicate for `FieldElement2625::mul`:
+`2 * Ba ≤ 2^32` (no 32-bit `2*a_i` overflow), `19 * Bb ≤ 2^32` (no 32-bit `19*b_j` overflow),
+and `267 * (Ba * Bb) ≤ 2^63` (exact max per-limb coeff sum `267` fits strictly `< 2^63`,
+covering `(2^27, 2^27)`, `(2^27, 3 * 2^26)`, `(3 * 2^26, 2^27)`, etc.). -/
+@[expose] def Fe2625MulBoundsOk (Ba Bb : Nat) : Prop :=
+  2 * Ba ≤ 2 ^ 32 ∧ 19 * Bb ≤ 2 ^ 32 ∧ 267 * (Ba * Bb) ≤ 2 ^ 63
+
+/-- Exact scalar coefficient (`1, 2, 19,` or `38`) of partial product `(i, j)` in `mul`. -/
+@[expose] def mulCoeff (i j : Fin 10) : Nat :=
+  (if i.val % 2 = 1 ∧ j.val % 2 = 1 then 2 else 1) * (if i.val + j.val < 10 then 1 else 19)
+
+private theorem fe2625MulProd_toNat_gen (a b : Fin 10 → BitVec 32) {Ba Bb : Nat}
+    (hOk : Fe2625MulBoundsOk Ba Bb)
+    (hA : ∀ i : Fin 10, (a i).toNat < Ba) (hB : ∀ i : Fin 10, (b i).toNat < Bb)
     (i j : Fin 10) :
-    let odd2 : Nat := if i.val % 2 = 1 ∧ j.val % 2 = 1 then 2 else 1
-    let wrap : Nat := if i.val + j.val < 10 then 1 else 19
-    (fe2625MulProd a b i j).toNat = (odd2 * wrap) * ((a i).toNat * (b j).toNat) ∧
-    (fe2625MulProd a b i j).toNat < 38 * 2 ^ 54 := by
-  intro odd2 wrap
+    (fe2625MulProd a b i j).toNat = mulCoeff i j * ((a i).toNat * (b j).toNat) ∧
+    (fe2625MulProd a b i j).toNat < mulCoeff i j * (Ba * Bb) := by
+  let odd2 : Nat := if i.val % 2 = 1 ∧ j.val % 2 = 1 then 2 else 1
+  let wrap : Nat := if i.val + j.val < 10 then 1 else 19
   have hai := hA i; have hbj := hB j
+  rcases hOk with ⟨hBa32, hBb32, hProd63⟩
   have hFA : (mulFactorA a i j).toNat = odd2 * (a i).toNat := by
     unfold mulFactorA; dsimp only [odd2]
     by_cases h : i.val % 2 = 1 ∧ j.val % 2 = 1
@@ -138,28 +150,33 @@ private theorem fe2625MulProd_toNat (a b : Fin 10 → BitVec 32)
     · rw [ite_eq_right h, ite_eq_right h, BitVec.toNat_mul]
       have h19 : (19#32 : BitVec 32).toNat = 19 := rfl
       rw [h19, Nat.mod_eq_of_lt (by omega), Nat.mul_comm]
-  have hOddLe : odd2 ≤ 2 := by dsimp only [odd2]; split <;> omega
-  have hWrapLe : wrap ≤ 19 := by dsimp only [wrap]; split <;> omega
-  have hProdLt : (odd2 * (a i).toNat) * (wrap * (b j).toNat) < 38 * 2 ^ 54 := by
-    have h1 : odd2 * (a i).toNat < 2 * 2 ^ 27 := by
-      have := Nat.mul_le_mul_right (a i).toNat hOddLe; omega
-    have h2 : wrap * (b j).toNat < 19 * 2 ^ 27 := by
-      have := Nat.mul_le_mul_right (b j).toNat hWrapLe; omega
-    have h3 : (odd2 * (a i).toNat) * (wrap * (b j).toNat) < (2 * 2 ^ 27) * (19 * 2 ^ 27) :=
-      Nat.mul_lt_mul_of_lt_of_lt h1 h2
-    have h4 : (2 * 2 ^ 27) * (19 * 2 ^ 27) = 38 * 2 ^ 54 := by decide
+  have hOddPos : 0 < odd2 := by dsimp only [odd2]; split <;> omega
+  have hWrapPos : 0 < wrap := by dsimp only [wrap]; split <;> omega
+  have hCoeffLe : odd2 * wrap ≤ 267 := by
+    have h1 : odd2 ≤ 2 := by dsimp only [odd2]; split <;> omega
+    have h2 : wrap ≤ 19 := by dsimp only [wrap]; split <;> omega
+    have := Nat.mul_le_mul h1 h2; omega
+  have hProdLt : (odd2 * (a i).toNat) * (wrap * (b j).toNat) < (odd2 * wrap) * (Ba * Bb) := by
+    have h1 : odd2 * (a i).toNat < odd2 * Ba := Nat.mul_lt_mul_of_pos_left hai hOddPos
+    have h2 : wrap * (b j).toNat < wrap * Bb := Nat.mul_lt_mul_of_pos_left hbj hWrapPos
+    have h3 := Nat.mul_lt_mul_of_lt_of_lt h1 h2
+    have h4 : (odd2 * Ba) * (wrap * Bb) = (odd2 * wrap) * (Ba * Bb) := by ac_rfl
     omega
-  have hEq : (fe2625MulProd a b i j).toNat = (odd2 * wrap) * ((a i).toNat * (b j).toNat) := by
-    unfold fe2625MulProd
+  have hProdLt64 : (odd2 * (a i).toNat) * (wrap * (b j).toNat) < 2 ^ 64 := by
+    have h1 := Nat.mul_le_mul_right (Ba * Bb) hCoeffLe
+    have h2 : (odd2 * wrap) * (Ba * Bb) ≤ 2 ^ 63 := Nat.le_trans h1 hProd63
+    omega
+  have hEq : (fe2625MulProd a b i j).toNat = mulCoeff i j * ((a i).toNat * (b j).toNat) := by
+    unfold fe2625MulProd mulCoeff; dsimp only [odd2, wrap] at hFA hFB hProdLt64 ⊢
     rw [BitVec.toNat_mul, bv32_zext64_toNat, bv32_zext64_toNat, hFA, hFB,
-        Nat.mod_eq_of_lt (by omega)]
-    rw [Nat.mul_assoc, Nat.mul_left_comm (a i).toNat wrap, ← Nat.mul_assoc]
+        Nat.mod_eq_of_lt hProdLt64]
+    ac_rfl
   refine ⟨hEq, ?_⟩
-  rw [hEq]
+  rw [hEq]; unfold mulCoeff
   have hRe : (odd2 * wrap) * ((a i).toNat * (b j).toNat) =
-      (odd2 * (a i).toNat) * (wrap * (b j).toNat) := by
-    rw [Nat.mul_assoc, Nat.mul_left_comm wrap (a i).toNat, ← Nat.mul_assoc]
-  omega
+      (odd2 * (a i).toNat) * (wrap * (b j).toNat) := by ac_rfl
+  change (odd2 * wrap) * ((a i).toNat * (b j).toNat) < (odd2 * wrap) * (Ba * Bb)
+  rw [hRe]; exact hProdLt
 
 private theorem bv64_add_step (u v : BitVec 64) {B : Nat} (hB : u.toNat + v.toNat < B)
     (hB64 : B ≤ 2 ^ 64) : (u + v).toNat = u.toNat + v.toNat ∧ (u + v).toNat < B := by
@@ -167,64 +184,73 @@ private theorem bv64_add_step (u v : BitVec 64) {B : Nat} (hB : u.toNat + v.toNa
     rw [BitVec.toNat_add, Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le hB hB64)]
   exact ⟨h, h ▸ hB⟩
 
-private theorem bv64_sum10_toNat (x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 : BitVec 64)
-    (h0 : x0.toNat < 38 * 2 ^ 54) (h1 : x1.toNat < 38 * 2 ^ 54) (h2 : x2.toNat < 38 * 2 ^ 54)
-    (h3 : x3.toNat < 38 * 2 ^ 54) (h4 : x4.toNat < 38 * 2 ^ 54) (h5 : x5.toNat < 38 * 2 ^ 54)
-    (h6 : x6.toNat < 38 * 2 ^ 54) (h7 : x7.toNat < 38 * 2 ^ 54) (h8 : x8.toNat < 38 * 2 ^ 54)
-    (h9 : x9.toNat < 38 * 2 ^ 54) :
+private theorem bv64_sum10_weighted (x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 : BitVec 64)
+    (c0 c1 c2 c3 c4 c5 c6 c7 c8 c9 M : Nat)
+    (h0 : x0.toNat < c0 * M) (h1 : x1.toNat < c1 * M) (h2 : x2.toNat < c2 * M)
+    (h3 : x3.toNat < c3 * M) (h4 : x4.toNat < c4 * M) (h5 : x5.toNat < c5 * M)
+    (h6 : x6.toNat < c6 * M) (h7 : x7.toNat < c7 * M) (h8 : x8.toNat < c8 * M)
+    (h9 : x9.toNat < c9 * M)
+    (hSum : (c0 + c1 + c2 + c3 + c4 + c5 + c6 + c7 + c8 + c9) * M ≤ 2 ^ 63) :
     (x0 + x1 + x2 + x3 + x4 + x5 + x6 + x7 + x8 + x9).toNat =
       x0.toNat + x1.toNat + x2.toNat + x3.toNat + x4.toNat +
       x5.toNat + x6.toNat + x7.toNat + x8.toNat + x9.toNat ∧
     (x0 + x1 + x2 + x3 + x4 + x5 + x6 + x7 + x8 + x9).toNat < 2 ^ 63 := by
-  have step : ∀ {u v : BitVec 64} {k : Nat}, u.toNat < k * (38 * 2 ^ 54) →
-      v.toNat < 38 * 2 ^ 54 → k < 10 →
-      (u + v).toNat = u.toNat + v.toNat ∧ (u + v).toNat < (k + 1) * (38 * 2 ^ 54) := by
-    intro u v k hu hv hk
-    have hlt : u.toNat + v.toNat < (k + 1) * (38 * 2 ^ 54) := by
-      rw [Nat.add_mul, Nat.one_mul]; exact Nat.add_lt_add hu hv
-    have hle : (k + 1) * (38 * 2 ^ 54) ≤ 2 ^ 64 :=
-      Nat.le_trans (Nat.mul_le_mul_right _ hk) (by decide)
-    exact bv64_add_step u v hlt hle
-  have h0' : x0.toNat < 1 * (38 * 2 ^ 54) := by simpa only [Nat.one_mul] using h0
-  obtain ⟨e1, b1⟩ := step h0' h1 (by decide)
-  obtain ⟨e2, b2⟩ := step b1 h2 (by decide)
-  obtain ⟨e3, b3⟩ := step b2 h3 (by decide)
-  obtain ⟨e4, b4⟩ := step b3 h4 (by decide)
-  obtain ⟨e5, b5⟩ := step b4 h5 (by decide)
-  obtain ⟨e6, b6⟩ := step b5 h6 (by decide)
-  obtain ⟨e7, b7⟩ := step b6 h7 (by decide)
-  obtain ⟨e8, b8⟩ := step b7 h8 (by decide)
-  obtain ⟨e9, b9⟩ := step b8 h9 (by decide)
-  refine ⟨?_, Nat.lt_of_lt_of_le b9 (by decide)⟩
+  have step : ∀ {u v : BitVec 64} {cu cv : Nat}, u.toNat < cu * M → v.toNat < cv * M →
+      (cu + cv) * M ≤ 2 ^ 63 →
+      (u + v).toNat = u.toNat + v.toNat ∧ (u + v).toNat < (cu + cv) * M := by
+    intro u v cu cv hu hv hle
+    have hlt : u.toNat + v.toNat < (cu + cv) * M := by
+      rw [Nat.add_mul]; exact Nat.add_lt_add hu hv
+    exact bv64_add_step u v hlt (Nat.le_trans hle (by decide))
+  obtain ⟨e1, b1⟩ := step h0 h1 (Nat.le_trans (Nat.mul_le_mul_right M (by omega)) hSum)
+  obtain ⟨e2, b2⟩ := step b1 h2 (Nat.le_trans (Nat.mul_le_mul_right M (by omega)) hSum)
+  obtain ⟨e3, b3⟩ := step b2 h3 (Nat.le_trans (Nat.mul_le_mul_right M (by omega)) hSum)
+  obtain ⟨e4, b4⟩ := step b3 h4 (Nat.le_trans (Nat.mul_le_mul_right M (by omega)) hSum)
+  obtain ⟨e5, b5⟩ := step b4 h5 (Nat.le_trans (Nat.mul_le_mul_right M (by omega)) hSum)
+  obtain ⟨e6, b6⟩ := step b5 h6 (Nat.le_trans (Nat.mul_le_mul_right M (by omega)) hSum)
+  obtain ⟨e7, b7⟩ := step b6 h7 (Nat.le_trans (Nat.mul_le_mul_right M (by omega)) hSum)
+  obtain ⟨e8, b8⟩ := step b7 h8 (Nat.le_trans (Nat.mul_le_mul_right M (by omega)) hSum)
+  obtain ⟨e9, b9⟩ := step b8 h9 hSum
+  refine ⟨?_, Nat.lt_of_lt_of_le b9 hSum⟩
   rw [e9, e8, e7, e6, e5, e4, e3, e2, e1]
+
+/-- Generalized `< 2 ^ 63` bound for `dalekMulRawSpec a b` under `Fe2625MulBoundsOk Ba Bb`
+(exact max limb coefficient sum `267`). -/
+theorem dalekMulRawSpec_lt_2_63_gen (a b : Fin 10 → BitVec 32) {Ba Bb : Nat}
+    (hOk : Fe2625MulBoundsOk Ba Bb)
+    (hA : ∀ i : Fin 10, (a i).toNat < Ba) (hB : ∀ i : Fin 10, (b i).toNat < Bb)
+    (k : Fin 10) : (dalekMulRawSpec a b k).toNat < 2 ^ 63 := by
+  have hb := fun i j => (fe2625MulProd_toNat_gen a b hOk hA hB i j).2
+  rcases k with ⟨kv, hkv⟩
+  match kv with
+  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 =>
+    exact (bv64_sum10_weighted _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (Ba * Bb)
+      (hb _ _) (hb _ _) (hb _ _) (hb _ _) (hb _ _)
+      (hb _ _) (hb _ _) (hb _ _) (hb _ _) (hb _ _)
+      (Nat.le_trans (Nat.mul_le_mul_right (Ba * Bb) (by decide)) hOk.2.2)).2
 
 /-- Every unreduced output limb of `dalekMulRawSpec a b` fits strictly below `2 ^ 63` (zero 64-bit
 overflow) for ALL inputs with `< 2 ^ 27` per limb! -/
 theorem dalekMulRawSpec_lt_2_63 (a b : Fin 10 → BitVec 32)
     (hA : ∀ i : Fin 10, (a i).toNat < 2 ^ 27) (hB : ∀ i : Fin 10, (b i).toNat < 2 ^ 27)
-    (k : Fin 10) : (dalekMulRawSpec a b k).toNat < 2 ^ 63 := by
-  have hb := fun i j => (fe2625MulProd_toNat a b hA hB i j).2
-  rcases k with ⟨kv, hkv⟩
-  match kv with
-  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 =>
-    exact (bv64_sum10_toNat _ _ _ _ _ _ _ _ _ _
-      (hb _ _) (hb _ _) (hb _ _) (hb _ _) (hb _ _)
-      (hb _ _) (hb _ _) (hb _ _) (hb _ _) (hb _ _)).2
+    (k : Fin 10) : (dalekMulRawSpec a b k).toNat < 2 ^ 63 :=
+  dalekMulRawSpec_lt_2_63_gen a b ⟨by decide, by decide, by decide⟩ hA hB k
 
 private theorem mod_add_congr {a1 a2 b1 b2 m : Nat}
     (ha : a1 % m = a2 % m) (hb : b1 % m = b2 % m) : (a1 + b1) % m = (a2 + b2) % m := by
   rw [Nat.add_mod, ha, hb, ← Nat.add_mod]
 
-private theorem prod_term_mod_p25519 (a b : Fin 10 → BitVec 32)
-    (hA : ∀ i : Fin 10, (a i).toNat < 2 ^ 27) (hB : ∀ i : Fin 10, (b i).toNat < 2 ^ 27)
+private theorem prod_term_mod_p25519_gen (a b : Fin 10 → BitVec 32) {Ba Bb : Nat}
+    (hOk : Fe2625MulBoundsOk Ba Bb)
+    (hA : ∀ i : Fin 10, (a i).toNat < Ba) (hB : ∀ i : Fin 10, (b i).toNat < Bb)
     (i j : Fin 10) :
     let idx : Fin 10 := ⟨(i.val + j.val) % 10, Nat.mod_lt _ (by decide)⟩
     ((fe2625MulProd a b i j).toNat * 2 ^ feShift idx) % p25519 =
       (((a i).toNat * 2 ^ feShift i) * ((b j).toNat * 2 ^ feShift j)) % p25519 := by
   intro idx
-  have hP := (fe2625MulProd_toNat a b hA hB i j).1
+  have hP := (fe2625MulProd_toNat_gen a b hOk hA hB i j).1
   have hS := fe2625_shift_mul i j
-  rw [hP]
+  rw [hP]; unfold mulCoeff
   have hL :
       ((if i.val % 2 = 1 ∧ j.val % 2 = 1 then 2 else 1) *
        (if i.val + j.val < 10 then 1 else 19) * ((a i).toNat * (b j).toNat) * 2 ^ feShift idx) =
@@ -248,15 +274,16 @@ private theorem add10_reorder (a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 b0 b1 b2 b3 b4 b5 b
     (a0 + a1 + a2 + a3 + a4 + a5 + a6 + a7 + a8 + a9) +
     (b0 + b1 + b2 + b3 + b4 + b5 + b6 + b7 + b8 + b9) := by ac_rfl
 
-/-- **Pure Algebraic Congruence (`dalekMulRawSpec_mod_p25519`, `<= std3`, zero 255-bit `omega`):**
-For ALL 10-limb inputs with `< 2 ^ 27` per limb, `fe2625Val64 (dalekMulRawSpec a b)` equals
-`fe2625Val a * fe2625Val b` modulo `p25519 = 2 ^ 255 - 19`! -/
-theorem dalekMulRawSpec_mod_p25519 (a b : Fin 10 → BitVec 32)
-    (hA : ∀ i : Fin 10, (a i).toNat < 2 ^ 27) (hB : ∀ i : Fin 10, (b i).toNat < 2 ^ 27) :
+/-- **Generalized Algebraic Congruence (`dalekMulRawSpec_mod_p25519_gen`, `<= std3`):**
+For ALL 10-limb inputs satisfying `Fe2625MulBoundsOk Ba Bb`, `fe2625Val64 (dalekMulRawSpec a b)`
+equals `fe2625Val a * fe2625Val b` modulo `p25519 = 2 ^ 255 - 19`! -/
+theorem dalekMulRawSpec_mod_p25519_gen (a b : Fin 10 → BitVec 32) {Ba Bb : Nat}
+    (hOk : Fe2625MulBoundsOk Ba Bb)
+    (hA : ∀ i : Fin 10, (a i).toNat < Ba) (hB : ∀ i : Fin 10, (b i).toNat < Bb) :
     fe2625Val64 (dalekMulRawSpec a b) % p25519 =
       (fe2625Val a * fe2625Val b) % p25519 := by
-  have hb := fun i j => (fe2625MulProd_toNat a b hA hB i j).2
-  have hT := fun i j => prod_term_mod_p25519 a b hA hB i j
+  have hb := fun i j => (fe2625MulProd_toNat_gen a b hOk hA hB i j).2
+  have hT := fun i j => prod_term_mod_p25519_gen a b hOk hA hB i j
   let A (i : Fin 10) : Nat := (a i).toNat * 2 ^ feShift i
   let B (j : Fin 10) : Nat := (b j).toNat * 2 ^ feShift j
   have hK : ∀ (k : Fin 10) (i0 j0 i1 j1 i2 j2 i3 j3 i4 j4 i5 j5 i6 j6 i7 j7 i8 j8 i9 j9 : Fin 10),
@@ -265,6 +292,8 @@ theorem dalekMulRawSpec_mod_p25519 (a b : Fin 10 → BitVec 32)
       (i4.val + j4.val) % 10 = k.val → (i5.val + j5.val) % 10 = k.val →
       (i6.val + j6.val) % 10 = k.val → (i7.val + j7.val) % 10 = k.val →
       (i8.val + j8.val) % 10 = k.val → (i9.val + j9.val) % 10 = k.val →
+      mulCoeff i0 j0 + mulCoeff i1 j1 + mulCoeff i2 j2 + mulCoeff i3 j3 + mulCoeff i4 j4 +
+        mulCoeff i5 j5 + mulCoeff i6 j6 + mulCoeff i7 j7 + mulCoeff i8 j8 + mulCoeff i9 j9 ≤ 267 →
       ((fe2625MulProd a b i0 j0 + fe2625MulProd a b i1 j1 + fe2625MulProd a b i2 j2 +
         fe2625MulProd a b i3 j3 + fe2625MulProd a b i4 j4 + fe2625MulProd a b i5 j5 +
         fe2625MulProd a b i6 j6 + fe2625MulProd a b i7 j7 + fe2625MulProd a b i8 j8 +
@@ -272,10 +301,11 @@ theorem dalekMulRawSpec_mod_p25519 (a b : Fin 10 → BitVec 32)
       (A i0 * B j0 + A i1 * B j1 + A i2 * B j2 + A i3 * B j3 + A i4 * B j4 +
        A i5 * B j5 + A i6 * B j6 + A i7 * B j7 + A i8 * B j8 + A i9 * B j9) % p25519 := by
     intro k i0 j0 i1 j1 i2 j2 i3 j3 i4 j4 i5 j5 i6 j6 i7 j7 i8 j8 i9 j9
-      e0 e1 e2 e3 e4 e5 e6 e7 e8 e9
-    rw [(bv64_sum10_toNat _ _ _ _ _ _ _ _ _ _
+      e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 hCSum
+    rw [(bv64_sum10_weighted _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (Ba * Bb)
       (hb _ _) (hb _ _) (hb _ _) (hb _ _) (hb _ _)
-      (hb _ _) (hb _ _) (hb _ _) (hb _ _) (hb _ _)).1, sum10_mul_distrib]
+      (hb _ _) (hb _ _) (hb _ _) (hb _ _) (hb _ _)
+      (Nat.le_trans (Nat.mul_le_mul_right (Ba * Bb) hCSum) hOk.2.2)).1, sum10_mul_distrib]
     have ht : ∀ i j, (i.val + j.val) % 10 = k.val →
         ((fe2625MulProd a b i j).toNat * 2 ^ feShift k) % p25519 = (A i * B j) % p25519 := by
       intro i j he
@@ -287,34 +317,34 @@ theorem dalekMulRawSpec_mod_p25519 (a b : Fin 10 → BitVec 32)
         (ht i5 j5 e5)) (ht i6 j6 e6)) (ht i7 j7 e7)) (ht i8 j8 e8)) (ht i9 j9 e9)
   have h0 := hK (f10 0) (f10 0) (f10 0) (f10 1) (f10 9) (f10 2) (f10 8) (f10 3) (f10 7)
     (f10 4) (f10 6) (f10 5) (f10 5) (f10 6) (f10 4) (f10 7) (f10 3) (f10 8) (f10 2) (f10 9) (f10 1)
-    rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (by decide)
   have h1 := hK (f10 1) (f10 0) (f10 1) (f10 1) (f10 0) (f10 2) (f10 9) (f10 3) (f10 8)
     (f10 4) (f10 7) (f10 5) (f10 6) (f10 6) (f10 5) (f10 7) (f10 4) (f10 8) (f10 3) (f10 9) (f10 2)
-    rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (by decide)
   have h2 := hK (f10 2) (f10 0) (f10 2) (f10 1) (f10 1) (f10 2) (f10 0) (f10 3) (f10 9)
     (f10 4) (f10 8) (f10 5) (f10 7) (f10 6) (f10 6) (f10 7) (f10 5) (f10 8) (f10 4) (f10 9) (f10 3)
-    rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (by decide)
   have h3 := hK (f10 3) (f10 0) (f10 3) (f10 1) (f10 2) (f10 2) (f10 1) (f10 3) (f10 0)
     (f10 4) (f10 9) (f10 5) (f10 8) (f10 6) (f10 7) (f10 7) (f10 6) (f10 8) (f10 5) (f10 9) (f10 4)
-    rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (by decide)
   have h4 := hK (f10 4) (f10 0) (f10 4) (f10 1) (f10 3) (f10 2) (f10 2) (f10 3) (f10 1)
     (f10 4) (f10 0) (f10 5) (f10 9) (f10 6) (f10 8) (f10 7) (f10 7) (f10 8) (f10 6) (f10 9) (f10 5)
-    rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (by decide)
   have h5 := hK (f10 5) (f10 0) (f10 5) (f10 1) (f10 4) (f10 2) (f10 3) (f10 3) (f10 2)
     (f10 4) (f10 1) (f10 5) (f10 0) (f10 6) (f10 9) (f10 7) (f10 8) (f10 8) (f10 7) (f10 9) (f10 6)
-    rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (by decide)
   have h6 := hK (f10 6) (f10 0) (f10 6) (f10 1) (f10 5) (f10 2) (f10 4) (f10 3) (f10 3)
     (f10 4) (f10 2) (f10 5) (f10 1) (f10 6) (f10 0) (f10 7) (f10 9) (f10 8) (f10 8) (f10 9) (f10 7)
-    rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (by decide)
   have h7 := hK (f10 7) (f10 0) (f10 7) (f10 1) (f10 6) (f10 2) (f10 5) (f10 3) (f10 4)
     (f10 4) (f10 3) (f10 5) (f10 2) (f10 6) (f10 1) (f10 7) (f10 0) (f10 8) (f10 9) (f10 9) (f10 8)
-    rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (by decide)
   have h8 := hK (f10 8) (f10 0) (f10 8) (f10 1) (f10 7) (f10 2) (f10 6) (f10 3) (f10 5)
     (f10 4) (f10 4) (f10 5) (f10 3) (f10 6) (f10 2) (f10 7) (f10 1) (f10 8) (f10 0) (f10 9) (f10 9)
-    rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (by decide)
   have h9 := hK (f10 9) (f10 0) (f10 9) (f10 1) (f10 8) (f10 2) (f10 7) (f10 3) (f10 6)
     (f10 4) (f10 5) (f10 5) (f10 4) (f10 6) (f10 3) (f10 7) (f10 2) (f10 8) (f10 1) (f10 9) (f10 0)
-    rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (by decide)
   have hAll := mod_add_congr (mod_add_congr (mod_add_congr (mod_add_congr (mod_add_congr
     (mod_add_congr (mod_add_congr (mod_add_congr (mod_add_congr h0 h1) h2) h3) h4)
     h5) h6) h7) h8) h9
@@ -403,6 +433,15 @@ theorem dalekMulRawSpec_mod_p25519 (a b : Fin 10 → BitVec 32)
     apply peel _ _ _ _ (by ac_rfl) (by ac_rfl)
   rw [hLhs, hRhs]
   exact hAll
+
+/-- **Pure Algebraic Congruence (`dalekMulRawSpec_mod_p25519`, `<= std3`):**
+For ALL 10-limb inputs with `< 2 ^ 27` per limb, `fe2625Val64 (dalekMulRawSpec a b)` equals
+`fe2625Val a * fe2625Val b` modulo `p25519 = 2 ^ 255 - 19`! -/
+theorem dalekMulRawSpec_mod_p25519 (a b : Fin 10 → BitVec 32)
+    (hA : ∀ i : Fin 10, (a i).toNat < 2 ^ 27) (hB : ∀ i : Fin 10, (b i).toNat < 2 ^ 27) :
+    fe2625Val64 (dalekMulRawSpec a b) % p25519 =
+      (fe2625Val a * fe2625Val b) % p25519 :=
+  dalekMulRawSpec_mod_p25519_gen a b ⟨by decide, by decide, by decide⟩ hA hB
 
 private theorem bv64_and_m26_toNat_p1 (x : BitVec 64) :
     (x &&& 0x03ffffff#64).toNat = x.toNat % 2 ^ 26 := by
