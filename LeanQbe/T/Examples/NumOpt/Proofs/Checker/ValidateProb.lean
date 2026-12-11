@@ -8,10 +8,8 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.CheckerSpecs
 import LeanQbe.T.Examples.NumOpt.Proofs.CheckerHelpers
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -28,6 +26,7 @@ set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
 set_option framecalc.foldPk true
+set_option framecalc.normIdx true
 
 namespace LeanQbe.T.Examples.NumOpt.Proofs.Checker.ValidateProb
 
@@ -45,6 +44,14 @@ open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 private theorem bv64_toNat_zero : ((0 : BitVec 64)).toNat = 0 := rfl
 private theorem bv64_toNat_maxDim : ((1048576 : BitVec 64)).toNat = 1048576 := rfl
 private theorem bv32_toNat_two : ((2 : BitVec 32)).toNat = 2 := rfl
+
+private theorem bv64_toNat_infMask :
+    ((9218868437227405312 : BitVec 64)).toNat = 9218868437227405312 := rfl
+
+private theorem bv64_and_absMask_toNat (b : BitVec 64) :
+    (b &&& (9223372036854775807 : BitVec 64)).toNat = b.toNat % 2 ^ 63 := by
+  rw [BitVec.toNat_and, show ((9223372036854775807 : BitVec 64)).toNat = 2 ^ 63 - 1 from rfl,
+    Nat.and_two_pow_sub_one_eq_mod]
 
 private theorem false_iff_not_exists {α : Sort _} {P : α → Prop} (h : ∀ a, ¬P a) :
     (false = true ↔ ∃ a, P a) :=
@@ -376,7 +383,738 @@ private def validateGrpInv (pb : ProbBufs) (p ng : Nat) (g : BitVec 64) : Prop :
     f64IsFinite (pb.gWws.getD k 0#64) = true ∧
     0 ≤ f64ValRat (pb.gWws.getD k 0#64)
 
-set_option maxHeartbeats 800000 in
+private theorem mkValidatedProb_ngPos {ps : BwenProbStruct} {pb : ProbBufs}
+    (hnPos : 1 ≤ ps.n.toNat) (hnMax : ps.n.toNat ≤ bwenMaxDim)
+    (hpPos : 1 ≤ ps.p.toNat) (hpMax : ps.p.toNat ≤ bwenMaxDim)
+    (hngPos : 0 < ps.nGroups.toNat) (hngLe : ps.nGroups.toNat ≤ ps.p.toNat)
+    (hxNe : ps.pX ≠ 0#64) (hyNe : ps.pY ≠ 0#64)
+    (hlpNe : ps.pLamPos ≠ 0#64) (hlnNe : ps.pLamNeg ≠ 0#64)
+    (hrhoNe : ps.pRho ≠ 0#64) (hloNe : ps.pLo ≠ 0#64) (hhiNe : ps.pHi ≠ 0#64)
+    (hgpNe : ps.pGroupPtr ≠ 0#64) (hgkNe : ps.pGroupKind ≠ 0#64) (hgwNe : ps.pGroupW ≠ 0#64)
+    (hxL : pb.xWs.length = ps.n.toNat * ps.p.toNat) (hyL : pb.yWs.length = ps.n.toNat)
+    (hlpL : pb.lpWs.length = ps.p.toNat) (hlnL : pb.lnWs.length = ps.p.toNat)
+    (hrhoL : pb.rhoWs.length = ps.p.toNat) (hloL : pb.loWs.length = ps.p.toNat)
+    (hhiL : pb.hiWs.length = ps.p.toNat)
+    (hgpL : pb.gPtrWs.length = ps.nGroups.toNat + 1)
+    (hgkL : pb.gKindWs.length = ps.nGroups.toNat) (hgwL : pb.gWws.length = ps.nGroups.toNat)
+    (hyAll : ∀ i : Fin ps.n.toNat, f64IsFinite (pb.yWs.getD i.val 0#64) = true)
+    (hcolsAll : ∀ j : Fin ps.p.toNat, validateColProp pb ps.n.toNat j.val)
+    (hgp0 : (pb.gPtrWs.getD 0 0#32).toNat = 0)
+    (hgpLast : (pb.gPtrWs.getD ps.nGroups.toNat 0#32).toNat = ps.p.toNat)
+    (hgrps : ∀ k < ps.nGroups.toNat,
+      (pb.gPtrWs.getD k 0#32).toNat < (pb.gPtrWs.getD (k + 1) 0#32).toNat ∧
+      (pb.gPtrWs.getD (k + 1) 0#32).toNat ≤ ps.p.toNat ∧
+      (decodeBlockKind (pb.gKindWs.getD k 0#32).toNat).isSome = true ∧
+      f64IsFinite (pb.gWws.getD k 0#64) = true ∧
+      0 ≤ f64ValRat (pb.gWws.getD k 0#64)) :
+    ∃ P : UnifiedProb, ValidatedProb ps pb P := by
+  have hngNe : (ps.nGroups.toNat == 0) = false := beq_false_of_ne (by omega)
+  refine ⟨{
+    n := ps.n.toNat
+    p := ps.p.toNat
+    ng := ps.nGroups.toNat
+    hn := ⟨hnPos, hnMax⟩
+    hp := ⟨hpPos, hpMax⟩
+    hng := hngLe
+    X := fun i j => f64ValRat (pb.xWs.getD (j.val * ps.n.toNat + i.val) 0#64)
+    y := fun i => f64ValRat (pb.yWs.getD i.val 0#64)
+    lamPos := fun j => f64ValRat (pb.lpWs.getD j.val 0#64)
+    lamNeg := fun j => f64ValRat (pb.lnWs.getD j.val 0#64)
+    rho := fun j => f64ValRat (pb.rhoWs.getD j.val 0#64)
+    lo := fun j => (decodeLoBound (pb.loWs.getD j.val 0#64)).getD none
+    hi := fun j => (decodeHiBound (pb.hiWs.getD j.val 0#64)).getD none
+    hlamPos := fun j => (hcolsAll j).2.1
+    hlamNeg := fun j => (hcolsAll j).2.2.2.1
+    hrho := fun j => (hcolsAll j).2.2.2.2.2.1
+    hbox := fun j => by
+      obtain ⟨loO, hiO, h1, h2, h3⟩ := (hcolsAll j).2.2.2.2.2.2.1
+      rw [h1, h2]; exact h3
+    gPtr := fun k => (pb.gPtrWs.getD k.val 0#32).toNat
+    gKind := fun g => (decodeBlockKind (pb.gKindWs.getD g.val 0#32).toNat).getD .bwen
+    gWeight := fun g => f64ValRat (pb.gWws.getD g.val 0#64)
+    hgPtr0 := hgp0
+    hgPtrLast := by simp only [hngNe, Bool.false_eq_true, ↓reduceIte]; exact hgpLast
+    hgPtrMono := fun g => by
+      have hgLt : g.val < ps.nGroups.toNat := by
+        have := g.isLt; simp only [hngNe, Bool.false_eq_true, ↓reduceIte] at this; exact this
+      exact (hgrps g.val (by omega)).1
+    hgWeight := fun g => by
+      have hgLt : g.val < ps.nGroups.toNat := by
+        have := g.isLt; simp only [hngNe, Bool.false_eq_true, ↓reduceIte] at this; exact this
+      exact (hgrps g.val (by omega)).2.2.2.2
+  }, ?_⟩
+  refine ⟨rfl, rfl, rfl, hxNe, hyNe, hlpNe, hlnNe, hrhoNe, hloNe, hhiNe,
+    fun _ => ⟨hgpNe, hgkNe, hgwNe⟩,
+    hxL, hyL, hlpL, hlnL, hrhoL, hloL, hhiL, fun _ => ⟨hgpL, hgkL, hgwL⟩,
+    fun i j => ⟨(hcolsAll j).2.2.2.2.2.2.2 i.val i.isLt, rfl⟩,
+    fun i => ⟨hyAll i, rfl⟩,
+    fun j => by
+      obtain ⟨h1, _, h2, _, h3, _, ⟨loO, hiO, hlo, hhi, _⟩, _⟩ := hcolsAll j
+      exact ⟨h1, rfl, h2, rfl, h3, rfl,
+        by dsimp only; rw [hlo]; rfl, by dsimp only; rw [hhi]; rfl⟩,
+    fun _ => ⟨fun _ => rfl, fun g => by
+      have hgLt : g.val < ps.nGroups.toNat := by
+        have := g.isLt; unfold UnifiedProb.effNg at this
+        simp only [hngNe, Bool.false_eq_true, ↓reduceIte] at this; exact this
+      have hgg := hgrps g.val (by omega)
+      cases hdk : decodeBlockKind (pb.gKindWs.getD g.val 0#32).toNat with
+      | none => rw [hdk] at hgg; cases hgg.2.2.1
+      | some bk => exact ⟨by dsimp only; rw [hdk]; rfl, hgg.2.2.2.1, rfl⟩⟩,
+    fun h0 => absurd h0 (by dsimp only; omega)⟩
+
+private theorem mkValidatedProb_ngZero {ps : BwenProbStruct} {pb : ProbBufs}
+    (hnPos : 1 ≤ ps.n.toNat) (hnMax : ps.n.toNat ≤ bwenMaxDim)
+    (hpPos : 1 ≤ ps.p.toNat) (hpMax : ps.p.toNat ≤ bwenMaxDim)
+    (hng0 : ps.nGroups.toNat = 0)
+    (hxNe : ps.pX ≠ 0#64) (hyNe : ps.pY ≠ 0#64)
+    (hlpNe : ps.pLamPos ≠ 0#64) (hlnNe : ps.pLamNeg ≠ 0#64)
+    (hrhoNe : ps.pRho ≠ 0#64) (hloNe : ps.pLo ≠ 0#64) (hhiNe : ps.pHi ≠ 0#64)
+    (hxL : pb.xWs.length = ps.n.toNat * ps.p.toNat) (hyL : pb.yWs.length = ps.n.toNat)
+    (hlpL : pb.lpWs.length = ps.p.toNat) (hlnL : pb.lnWs.length = ps.p.toNat)
+    (hrhoL : pb.rhoWs.length = ps.p.toNat) (hloL : pb.loWs.length = ps.p.toNat)
+    (hhiL : pb.hiWs.length = ps.p.toNat)
+    (hyAll : ∀ i : Fin ps.n.toNat, f64IsFinite (pb.yWs.getD i.val 0#64) = true)
+    (hcolsAll : ∀ j : Fin ps.p.toNat, validateColProp pb ps.n.toNat j.val) :
+    ∃ P : UnifiedProb, ValidatedProb ps pb P := by
+  refine ⟨{
+    n := ps.n.toNat
+    p := ps.p.toNat
+    ng := 0
+    hn := ⟨hnPos, hnMax⟩
+    hp := ⟨hpPos, hpMax⟩
+    hng := Nat.zero_le _
+    X := fun i j => f64ValRat (pb.xWs.getD (j.val * ps.n.toNat + i.val) 0#64)
+    y := fun i => f64ValRat (pb.yWs.getD i.val 0#64)
+    lamPos := fun j => f64ValRat (pb.lpWs.getD j.val 0#64)
+    lamNeg := fun j => f64ValRat (pb.lnWs.getD j.val 0#64)
+    rho := fun j => f64ValRat (pb.rhoWs.getD j.val 0#64)
+    lo := fun j => (decodeLoBound (pb.loWs.getD j.val 0#64)).getD none
+    hi := fun j => (decodeHiBound (pb.hiWs.getD j.val 0#64)).getD none
+    hlamPos := fun j => (hcolsAll j).2.1
+    hlamNeg := fun j => (hcolsAll j).2.2.2.1
+    hrho := fun j => (hcolsAll j).2.2.2.2.2.1
+    hbox := fun j => by
+      obtain ⟨loO, hiO, h1, h2, h3⟩ := (hcolsAll j).2.2.2.2.2.2.1
+      rw [h1, h2]; exact h3
+    gPtr := fun k => if k.val == 0 then 0 else ps.p.toNat
+    gKind := fun _ => .bwen
+    gWeight := fun _ => 0
+    hgPtr0 := rfl
+    hgPtrLast := rfl
+    hgPtrMono := fun g => by
+      have hg0 : g.val = 0 := by
+        have hlt := g.isLt; simp only [beq_self_eq_true, ↓reduceIte] at hlt; omega
+      simp only [Fin.val_castSucc, Fin.val_succ, hg0, beq_self_eq_true,
+        ↓reduceIte, show (0 + 1 == 0) = false from rfl, Bool.false_eq_true]
+      omega
+    hgWeight := fun _ => Rat.le_refl
+  }, ?_⟩
+  refine ⟨rfl, rfl, hng0, hxNe, hyNe, hlpNe, hlnNe, hrhoNe, hloNe, hhiNe,
+    fun h => by dsimp only at h; omega,
+    hxL, hyL, hlpL, hlnL, hrhoL, hloL, hhiL, fun h => by dsimp only at h; omega,
+    fun i j => ⟨(hcolsAll j).2.2.2.2.2.2.2 i.val i.isLt, rfl⟩,
+    fun i => ⟨hyAll i, rfl⟩,
+    fun j => by
+      obtain ⟨h1, _, h2, _, h3, _, ⟨loO, hiO, hlo, hhi, _⟩, _⟩ := hcolsAll j
+      exact ⟨h1, rfl, h2, rfl, h3, rfl,
+        by dsimp only; rw [hlo]; rfl, by dsimp only; rw [hhi]; rfl⟩,
+    fun h => by dsimp only at h; omega,
+    fun _ => ⟨rfl, rfl, fun _ => ⟨rfl, rfl⟩⟩⟩
+
+private c0_subexpr! validateProbLoop2Sub from bwen_validate_prob_body at
+  [to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF,
+   to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF,
+   to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF,
+   to_jnz 1, jnzF, to_jnz 1, jnzF,
+   to_group 1, body 0, to_jnz 1, jnzF]
+
+private c0_subexpr! validateProbGroupsSub from validateProbLoop2Sub at
+  [to_group 1, body 0, to_jnz 1, jnzF]
+
+private theorem validate_prob_groups_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
+    {probPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
+    {R : Mem 64 → Prop} {mem : Mem 64}
+    (hmU : (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
+        ps.pRho, ps.pLo, ps.pHi, ps.pGroupPtr, ps.pGroupKind, ps.pGroupW] ⋆
+      array64 ps.pX pb.xWs ⋆ array64 ps.pY pb.yWs ⋆
+      array64 ps.pLamPos pb.lpWs ⋆ array64 ps.pLamNeg pb.lnWs ⋆
+      array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆ array64 ps.pHi pb.hiWs ⋆
+      (if ps.nGroups = 0#64 then emp
+       else array (t := i32) ps.pGroupPtr pb.gPtrWs ⋆
+            array (t := i32) ps.pGroupKind pb.gKindWs ⋆
+            array64 ps.pGroupW pb.gWws) ⋆ R) mem)
+    (hnPos : 1 ≤ ps.n.toNat) (hnMax : ps.n.toNat ≤ bwenMaxDim)
+    (hpPos : 1 ≤ ps.p.toNat) (hpMax : ps.p.toNat ≤ bwenMaxDim)
+    (hxNe : ps.pX ≠ 0#64) (hyNe : ps.pY ≠ 0#64)
+    (hlpNe : ps.pLamPos ≠ 0#64) (hlnNe : ps.pLamNeg ≠ 0#64)
+    (hrhoNe : ps.pRho ≠ 0#64) (hloNe : ps.pLo ≠ 0#64) (hhiNe : ps.pHi ≠ 0#64)
+    (hxL : pb.xWs.length = ps.n.toNat * ps.p.toNat) (hyL : pb.yWs.length = ps.n.toNat)
+    (hlpL : pb.lpWs.length = ps.p.toNat) (hlnL : pb.lnWs.length = ps.p.toNat)
+    (hrhoL : pb.rhoWs.length = ps.p.toNat) (hloL : pb.loWs.length = ps.p.toNat)
+    (hhiL : pb.hiWs.length = ps.p.toNat)
+    (hgL : 0 < ps.nGroups.toNat → ps.nGroups.toNat ≤ ps.p.toNat →
+      pb.gPtrWs.length = ps.nGroups.toNat + 1 ∧
+      pb.gKindWs.length = ps.nGroups.toNat ∧ pb.gWws.length = ps.nGroups.toNat)
+    (hyAll : ∀ i : Fin ps.n.toNat, f64IsFinite (pb.yWs.getD i.val 0#64) = true)
+    (hcolsAll : ∀ j : Fin ps.p.toNat, validateColProp pb ps.n.toNat j.val)
+    (hQ : ∀ ok : Bool, (ok = true ↔ ∃ P : UnifiedProb, ValidatedProb ps pb P) → Q (ok, ()) mem) :
+    wp Γ Q X (validateProbGroupsSub probPtr ps.p) mem := by
+  unfold validateProbGroupsSub
+  sym =>
+    fsteps
+    · tactic =>
+        refine false_iff_not_exists fun P hVal => ?_
+        have hng := P.hng; have := hVal.2.1; have := hVal.2.2.1; omega
+    · tactic =>
+        refine false_iff_not_exists fun P hVal => ?_
+        have hngPos : 0 < ps.nGroups.toNat := by
+          have hgt : (0 : BitVec 64).toNat < ps.nGroups.toNat := by assumption
+          rw [bv64_toNat_zero] at hgt; omega
+        have hPng := hVal.2.2.1
+        exact (hVal.2.2.2.2.2.2.2.2.2.2.1 (by omega)).1 (by assumption)
+    · tactic =>
+        refine false_iff_not_exists fun P hVal => ?_
+        have hngPos : 0 < ps.nGroups.toNat := by
+          have hgt : (0 : BitVec 64).toNat < ps.nGroups.toNat := by assumption
+          rw [bv64_toNat_zero] at hgt; omega
+        have hPng := hVal.2.2.1
+        exact (hVal.2.2.2.2.2.2.2.2.2.2.1 (by omega)).2.1 (by assumption)
+    · tactic =>
+        refine false_iff_not_exists fun P hVal => ?_
+        have hngPos : 0 < ps.nGroups.toNat := by
+          have hgt : (0 : BitVec 64).toNat < ps.nGroups.toNat := by assumption
+          rw [bv64_toNat_zero] at hgt; omega
+        have hPng := hVal.2.2.1
+        exact (hVal.2.2.2.2.2.2.2.2.2.2.1 (by omega)).2.2 (by assumption)
+    · ftactic =>
+        have hngPos : 0 < ps.nGroups.toNat := by
+          have hgt : (0 : BitVec 64).toNat < ps.nGroups.toNat := by assumption
+          rw [bv64_toNat_zero] at hgt; omega
+        have hngLe : ps.nGroups.toNat ≤ ps.p.toNat := by
+          have hle : ¬(ps.p.toNat < ps.nGroups.toNat) := by assumption
+          omega
+        have hngNe0 : ps.nGroups ≠ 0#64 :=
+          fun h => by have := congrArg BitVec.toNat h; simp at this; omega
+        simp only [hngNe0, ↓reduceIte] at hmU
+        obtain ⟨hgpL, hgkL, hgwL⟩ := hgL hngPos hngLe
+        sym =>
+          fsteps
+          · tactic =>
+              refine false_iff_not_exists fun P hVal => ?_
+              rcases hVal with ⟨_, _, hPng, _, _, _, _, _, _, _, _,
+                _, _, _, _, _, _, _, _, _, _, _, hGpos, _⟩
+              have hgp := (hGpos (by omega)).1 ⟨0, Nat.zero_lt_succ _⟩
+              have g0e : pb.gPtrWs[0]'(by omega) = pb.gPtrWs.getD 0 0#32 :=
+                getElem_eq_getD pb.gPtrWs 0#32 (by omega) rfl
+              have hne : BitVec.zeroExtend 64 (pb.gPtrWs[0]'(by omega)) ≠ 0#64 := by assumption
+              apply hne; apply BitVec.eq_of_toNat_eq
+              rw [g0e, BitVec.toNat_setWidth]
+              have hlt := (pb.gPtrWs.getD 0 0#32).isLt
+              rw [Nat.mod_eq_of_lt (by omega), hgp, P.hgPtr0]; rfl
+          · ftactic =>
+              refine wp_loop_inv_same (ts := [i64])
+                (fun (g, ()) => validateGrpInv pb ps.p.toNat ps.nGroups.toNat g)
+                (fun (g, ()) => ps.nGroups.toNat - g.toNat)
+                (fun Jg hJg => ?_) (fun Jg (g, ()) hinvG ihG => ?_)
+              · sym =>
+                  fsteps
+                  tactic =>
+                    exact ⟨Nat.zero_le _, fun k hk => by rw [bv64_toNat_zero] at hk; omega⟩
+              · rcases hinvG with ⟨hgLe, hgrps⟩
+                sym =>
+                  fsteps
+                  · tactic =>
+                      refine false_iff_not_exists fun P hVal => ?_
+                      rcases hVal with ⟨_, hPp, hPng, _, _, _, _, _, _, _, _,
+                        _, _, _, _, _, _, _, _, _, _, _, hGpos, _⟩
+                      have hgLt : g.toNat < ps.nGroups.toNat := by assumption
+                      have hPne : (P.ng == 0) = false := beq_false_of_ne (by omega)
+                      have hgEff : g.toNat < P.effNg := by
+                        unfold UnifiedProb.effNg; simp only [hPne, Bool.false_eq_true, ↓reduceIte]
+                        omega
+                      have hgp := (hGpos (by omega)).1
+                      have hg1Eq := hgp (⟨g.toNat, hgEff⟩ : Fin P.effNg).succ
+                      dsimp only [Fin.val_succ] at hg1Eq
+                      have hg1Le := P.g1_le_p ⟨g.toNat, hgEff⟩
+                      unfold UnifiedProb.g1 at hg1Le
+                      have gg1 : pb.gPtrWs[g.toNat + 1]'(by omega) =
+                          pb.gPtrWs.getD (g.toNat + 1) 0#32 :=
+                        getElem_eq_getD pb.gPtrWs 0#32 (by omega) rfl
+                      have h2 := (pb.gPtrWs[g.toNat + 1]'(by omega)).isLt
+                      rw [← gg1] at hg1Eq; omega
+                  · tactic =>
+                      refine false_iff_not_exists fun P hVal => ?_
+                      rcases hVal with ⟨_, _, hPng, _, _, _, _, _, _, _, _,
+                        _, _, _, _, _, _, _, _, _, _, _, hGpos, _⟩
+                      have hgLt : g.toNat < ps.nGroups.toNat := by assumption
+                      have hPne : (P.ng == 0) = false := beq_false_of_ne (by omega)
+                      have hgEff : g.toNat < P.effNg := by
+                        unfold UnifiedProb.effNg; simp only [hPne, Bool.false_eq_true, ↓reduceIte]
+                        omega
+                      have hgk := (hGpos (by omega)).2 ⟨g.toNat, hgEff⟩
+                      have hle2 := decodeBlockKind_le_two hgk.1
+                      have ggk : pb.gKindWs[g.toNat]'(by omega) = pb.gKindWs.getD g.toNat 0#32 :=
+                        getElem_eq_getD pb.gKindWs 0#32 (by omega) rfl
+                      have h2 := bv32_toNat_two
+                      rw [← ggk] at hle2; omega
+                  · tactic =>
+                      have hgLt : g.toNat < ps.nGroups.toNat := by assumption
+                      have hg1 := bv64_add1_toNat g (by unfold bwenMaxDim at hpMax; omega)
+                      rw [hg1]; omega
+                  · tactic =>
+                      have hgLt : g.toNat < ps.nGroups.toNat := by assumption
+                      have hg1 := bv64_add1_toNat g (by unfold bwenMaxDim at hpMax; omega)
+                      refine ⟨by rw [hg1]; omega, fun k hk => ?_⟩
+                      rw [hg1] at hk
+                      by_cases hkg : k = g.toNat
+                      · subst hkg
+                        have gg0 : pb.gPtrWs[g.toNat]'(by omega) = pb.gPtrWs.getD g.toNat 0#32 :=
+                          getElem_eq_getD pb.gPtrWs 0#32 (by omega) rfl
+                        have gg1 : pb.gPtrWs[g.toNat + 1]'(by omega) =
+                            pb.gPtrWs.getD (g.toNat + 1) 0#32 :=
+                          getElem_eq_getD pb.gPtrWs 0#32 (by omega) rfl
+                        have ggk : pb.gKindWs[g.toNat]'(by omega) = pb.gKindWs.getD g.toNat 0#32 :=
+                          getElem_eq_getD pb.gKindWs 0#32 (by omega) rfl
+                        have ggw : pb.gWws[g.toNat]'(by omega) = pb.gWws.getD g.toNat 0#64 :=
+                          getElem_eq_getD pb.gWws 0#64 (by omega) rfl
+                        have hgwF : f64IsFinite (pb.gWws.getD g.toNat 0#64) = true :=
+                          ggw ▸ (f64IsFinite_iff_expMask _).mpr (by assumption)
+                        have hgwNN : 0 ≤ f64ValRat (pb.gWws.getD g.toNat 0#64) :=
+                          (fcmpLeaf_ge_zero_iff hgwF).mp (ggw ▸ by assumption)
+                        have h1lt := (pb.gPtrWs[g.toNat]'(by omega)).isLt
+                        have h2lt := (pb.gPtrWs[g.toNat + 1]'(by omega)).isLt
+                        have h2_32 := bv32_toNat_two
+                        refine ⟨by rw [← gg0, ← gg1]; omega, by rw [← gg1]; omega,
+                          decodeBlockKind_isSome_of_le_two (by rw [← ggk]; omega), hgwF, hgwNN⟩
+                      · exact hgrps k (by omega)
+                  · tactic =>
+                      refine false_iff_not_exists fun P hVal => ?_
+                      rcases hVal with ⟨_, _, hPng, _, _, _, _, _, _, _, _,
+                        _, _, _, _, _, _, _, _, _, _, _, hGpos, _⟩
+                      have hgLt : g.toNat < ps.nGroups.toNat := by assumption
+                      have hPne : (P.ng == 0) = false := beq_false_of_ne (by omega)
+                      have hgEff : g.toNat < P.effNg := by
+                        unfold UnifiedProb.effNg; simp only [hPne, Bool.false_eq_true, ↓reduceIte]
+                        omega
+                      have hgk := (hGpos (by omega)).2 ⟨g.toNat, hgEff⟩
+                      have ggw : pb.gWws[g.toNat]'(by omega) = pb.gWws.getD g.toNat 0#64 :=
+                        getElem_eq_getD pb.gWws 0#64 (by omega) rfl
+                      have hge := (fcmpLeaf_ge_zero_iff hgk.2.1).mpr
+                        (hgk.2.2 ▸ P.hgWeight ⟨g.toNat, hgEff⟩)
+                      have hf : fcmpLeaf .ge .d (pb.gWws.getD g.toNat 0#64) 0#64 = false :=
+                        ggw ▸ by assumption
+                      rw [hge] at hf; cases hf
+                  · tactic =>
+                      refine false_iff_not_exists fun P hVal => ?_
+                      rcases hVal with ⟨_, _, hPng, _, _, _, _, _, _, _, _,
+                        _, _, _, _, _, _, _, _, _, _, _, hGpos, _⟩
+                      have hgLt : g.toNat < ps.nGroups.toNat := by assumption
+                      have hPne : (P.ng == 0) = false := beq_false_of_ne (by omega)
+                      have hgEff : g.toNat < P.effNg := by
+                        unfold UnifiedProb.effNg; simp only [hPne, Bool.false_eq_true, ↓reduceIte]
+                        omega
+                      have hgk := (hGpos (by omega)).2 ⟨g.toNat, hgEff⟩
+                      have ggw : pb.gWws[g.toNat]'(by omega) = pb.gWws.getD g.toNat 0#64 :=
+                        getElem_eq_getD pb.gWws 0#64 (by omega) rfl
+                      have hne := (f64IsFinite_iff_expMask _).mp hgk.2.1
+                      rw [← ggw] at hne; exact hne (by assumption)
+                  · tactic =>
+                      refine false_iff_not_exists fun P hVal => ?_
+                      rcases hVal with ⟨_, _, hPng, _, _, _, _, _, _, _, _,
+                        _, _, _, _, _, _, _, _, _, _, _, hGpos, _⟩
+                      have hgLt : g.toNat < ps.nGroups.toNat := by assumption
+                      have hPne : (P.ng == 0) = false := beq_false_of_ne (by omega)
+                      have hgEff : g.toNat < P.effNg := by
+                        unfold UnifiedProb.effNg; simp only [hPne, Bool.false_eq_true, ↓reduceIte]
+                        omega
+                      have hgp := (hGpos (by omega)).1
+                      have hmono := P.hgPtrMono ⟨g.toNat, hgEff⟩
+                      have hg0Eq := hgp (⟨g.toNat, hgEff⟩ : Fin P.effNg).castSucc
+                      have hg1Eq := hgp (⟨g.toNat, hgEff⟩ : Fin P.effNg).succ
+                      dsimp only [Fin.val_castSucc, Fin.val_succ] at hg0Eq hg1Eq
+                      have gg0 : pb.gPtrWs[g.toNat]'(by omega) = pb.gPtrWs.getD g.toNat 0#32 :=
+                        getElem_eq_getD pb.gPtrWs 0#32 (by omega) rfl
+                      have gg1 : pb.gPtrWs[g.toNat + 1]'(by omega) =
+                          pb.gPtrWs.getD (g.toNat + 1) 0#32 :=
+                        getElem_eq_getD pb.gPtrWs 0#32 (by omega) rfl
+                      have h1 := (pb.gPtrWs[g.toNat]'(by omega)).isLt
+                      have h2 := (pb.gPtrWs[g.toNat + 1]'(by omega)).isLt
+                      rw [← gg0] at hg0Eq; rw [← gg1] at hg1Eq; omega
+                  · tactic =>
+                      refine false_iff_not_exists fun P hVal => ?_
+                      rcases hVal with ⟨_, hPp, hPng, _, _, _, _, _, _, _, _,
+                        _, _, _, _, _, _, _, _, _, _, _, hGpos, _⟩
+                      have hPne : (P.ng == 0) = false := beq_false_of_ne (by omega)
+                      have hgp := (hGpos (by omega)).1
+                      have hlast := P.hgPtrLast
+                      have hEq := hgp ⟨P.effNg, Nat.lt_succ_self _⟩
+                      have hEffEq : P.effNg = ps.nGroups.toNat := by
+                        unfold UnifiedProb.effNg; simp only [hPne, Bool.false_eq_true, ↓reduceIte]
+                        exact hPng.symm
+                      dsimp only at hEq
+                      have hfin : (⟨P.effNg, Nat.lt_succ_self _⟩ :
+                          Fin ((if P.ng == 0 then 1 else P.ng) + 1)) =
+                          ⟨if P.ng == 0 then 1 else P.ng, Nat.lt_succ_self _⟩ := rfl
+                      rw [hfin, hlast, ← hPp, hEffEq] at hEq
+                      have gle : pb.gPtrWs[ps.nGroups.toNat]'(by omega) =
+                          pb.gPtrWs.getD ps.nGroups.toNat 0#32 :=
+                        getElem_eq_getD pb.gPtrWs 0#32 (by omega) rfl
+                      have hne : BitVec.zeroExtend 64
+                          (pb.gPtrWs[ps.nGroups.toNat]'(by omega)) ≠ ps.p := by assumption
+                      apply hne; apply BitVec.eq_of_toNat_eq
+                      rw [gle, BitVec.toNat_setWidth]
+                      have hlt := (pb.gPtrWs.getD ps.nGroups.toNat 0#32).isLt
+                      rw [Nat.mod_eq_of_lt (by omega), hEq]
+                  · tactic =>
+                      refine ⟨fun _ => ?_, fun _ => rfl⟩
+                      have hgp0 : (pb.gPtrWs.getD 0 0#32).toNat = 0 := by
+                        have g0e : pb.gPtrWs[0]'(by omega) = pb.gPtrWs.getD 0 0#32 :=
+                          getElem_eq_getD pb.gPtrWs 0#32 (by omega) rfl
+                        have h0 : BitVec.zeroExtend 64 (pb.gPtrWs[0]'(by omega)) = 0#64 := by
+                          assumption
+                        have h0n := congrArg BitVec.toNat h0
+                        rw [g0e, BitVec.toNat_setWidth] at h0n
+                        have hlt := (pb.gPtrWs.getD 0 0#32).isLt
+                        simp only [BitVec.toNat_ofNat] at h0n; omega
+                      have hgpLast : (pb.gPtrWs.getD ps.nGroups.toNat 0#32).toNat = ps.p.toNat := by
+                        have gle : pb.gPtrWs[ps.nGroups.toNat]'(by omega) =
+                            pb.gPtrWs.getD ps.nGroups.toNat 0#32 :=
+                          getElem_eq_getD pb.gPtrWs 0#32 (by omega) rfl
+                        have hl : BitVec.zeroExtend 64
+                            (pb.gPtrWs[ps.nGroups.toNat]'(by omega)) = ps.p := by assumption
+                        have hln := congrArg BitVec.toNat hl
+                        rw [gle, BitVec.toNat_setWidth] at hln
+                        have hlt := (pb.gPtrWs.getD ps.nGroups.toNat 0#32).isLt; omega
+                      exact mkValidatedProb_ngPos hnPos hnMax hpPos hpMax hngPos hngLe
+                        hxNe hyNe hlpNe hlnNe hrhoNe hloNe hhiNe
+                        (by assumption) (by assumption) (by assumption)
+                        hxL hyL hlpL hlnL hrhoL hloL hhiL hgpL hgkL hgwL
+                        hyAll hcolsAll hgp0 hgpLast (fun k hk => hgrps k (by omega))
+    · tactic =>
+        refine ⟨fun _ => ?_, fun _ => rfl⟩
+        have hng0 : ps.nGroups.toNat = 0 := by
+          have hle : ¬((0 : BitVec 64).toNat < ps.nGroups.toNat) := by assumption
+          rw [bv64_toNat_zero] at hle; omega
+        exact mkValidatedProb_ngZero hnPos hnMax hpPos hpMax hng0
+          hxNe hyNe hlpNe hlnNe hrhoNe hloNe hhiNe
+          hxL hyL hlpL hlnL hrhoL hloL hhiL hyAll hcolsAll
+
+private theorem validate_prob_loop2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
+    {probPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
+    {R : Mem 64 → Prop} {mem : Mem 64}
+    (hmU : (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
+        ps.pRho, ps.pLo, ps.pHi, ps.pGroupPtr, ps.pGroupKind, ps.pGroupW] ⋆
+      array64 ps.pX pb.xWs ⋆ array64 ps.pY pb.yWs ⋆
+      array64 ps.pLamPos pb.lpWs ⋆ array64 ps.pLamNeg pb.lnWs ⋆
+      array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆ array64 ps.pHi pb.hiWs ⋆
+      (if ps.nGroups = 0#64 then emp
+       else array (t := i32) ps.pGroupPtr pb.gPtrWs ⋆
+            array (t := i32) ps.pGroupKind pb.gKindWs ⋆
+            array64 ps.pGroupW pb.gWws) ⋆ R) mem)
+    (hnPos : 1 ≤ ps.n.toNat) (hnMax : ps.n.toNat ≤ bwenMaxDim)
+    (hpPos : 1 ≤ ps.p.toNat) (hpMax : ps.p.toNat ≤ bwenMaxDim)
+    (hxNe : ps.pX ≠ 0#64) (hyNe : ps.pY ≠ 0#64)
+    (hlpNe : ps.pLamPos ≠ 0#64) (hlnNe : ps.pLamNeg ≠ 0#64)
+    (hrhoNe : ps.pRho ≠ 0#64) (hloNe : ps.pLo ≠ 0#64) (hhiNe : ps.pHi ≠ 0#64)
+    (hxL : pb.xWs.length = ps.n.toNat * ps.p.toNat) (hyL : pb.yWs.length = ps.n.toNat)
+    (hlpL : pb.lpWs.length = ps.p.toNat) (hlnL : pb.lnWs.length = ps.p.toNat)
+    (hrhoL : pb.rhoWs.length = ps.p.toNat) (hloL : pb.loWs.length = ps.p.toNat)
+    (hhiL : pb.hiWs.length = ps.p.toNat)
+    (hgL : 0 < ps.nGroups.toNat → ps.nGroups.toNat ≤ ps.p.toNat →
+      pb.gPtrWs.length = ps.nGroups.toNat + 1 ∧
+      pb.gKindWs.length = ps.nGroups.toNat ∧ pb.gWws.length = ps.nGroups.toNat)
+    (hyAll : ∀ i : Fin ps.n.toNat, f64IsFinite (pb.yWs.getD i.val 0#64) = true)
+    (hQ : ∀ ok : Bool, (ok = true ↔ ∃ P : UnifiedProb, ValidatedProb ps pb P) → Q (ok, ()) mem) :
+    wp Γ Q X (validateProbLoop2Sub probPtr ps.n ps.p) mem := by
+  unfold validateProbLoop2Sub
+  refine wp_loop_inv_same (ts := [i64])
+    (fun (j, ()) => validateColInv pb ps.n.toNat ps.p.toNat j)
+    (fun (j, ()) => ps.p.toNat - j.toNat)
+    (fun Jp hJp => ?_) (fun Jp (j, ()) hinvP ihP => ?_)
+  · sym =>
+      fsteps
+      tactic => exact ⟨Nat.zero_le _, fun k hk => by rw [bv64_toNat_zero] at hk; omega⟩
+  · rcases hinvP with ⟨hjLe, hcols⟩
+    sym =>
+      fstep
+      fstep
+      · fsteps
+        · tactic =>
+            refine false_iff_not_exists fun P hVal => ?_
+            rcases hVal with ⟨_, hPp, _, _, _, _, _, _, _, _, _,
+              _, _, _, _, _, _, _, _, _, _, hC, _, _⟩
+            have hjLt : j.toNat < ps.p.toNat := by assumption
+            have hCj := hC ⟨j.toNat, hPp ▸ hjLt⟩
+            have hch := lo_hi_checks_of_decoded hCj.2.2.2.2.2.2.1 hCj.2.2.2.2.2.2.2
+              (P.hbox ⟨j.toNat, hPp ▸ hjLt⟩)
+            have glo : pb.loWs[j.toNat]'(by omega) = pb.loWs.getD j.toNat 0#64 :=
+              getElem_eq_getD pb.loWs 0#64 (by omega) rfl
+            exact hch.1 (by rw [← glo, bv64_and_absMask_toNat, bv64_toNat_infMask]; omega)
+        · tactic =>
+            refine false_iff_not_exists fun P hVal => ?_
+            rcases hVal with ⟨_, hPp, _, _, _, _, _, _, _, _, _,
+              _, _, _, _, _, _, _, _, _, _, hC, _, _⟩
+            have hjLt : j.toNat < ps.p.toNat := by assumption
+            have hCj := hC ⟨j.toNat, hPp ▸ hjLt⟩
+            have hch := lo_hi_checks_of_decoded hCj.2.2.2.2.2.2.1 hCj.2.2.2.2.2.2.2
+              (P.hbox ⟨j.toNat, hPp ▸ hjLt⟩)
+            have ghi : pb.hiWs[j.toNat]'(by omega) = pb.hiWs.getD j.toNat 0#64 :=
+              getElem_eq_getD pb.hiWs 0#64 (by omega) rfl
+            exact hch.2.1 (by rw [← ghi, bv64_and_absMask_toNat, bv64_toNat_infMask]; omega)
+        · tactic =>
+            refine false_iff_not_exists fun P hVal => ?_
+            rcases hVal with ⟨_, hPp, _, _, _, _, _, _, _, _, _,
+              _, _, _, _, _, _, _, _, _, _, hC, _, _⟩
+            have hjLt : j.toNat < ps.p.toNat := by assumption
+            have hCj := hC ⟨j.toNat, hPp ▸ hjLt⟩
+            have hch := lo_hi_checks_of_decoded hCj.2.2.2.2.2.2.1 hCj.2.2.2.2.2.2.2
+              (P.hbox ⟨j.toNat, hPp ▸ hjLt⟩)
+            have glo : pb.loWs[j.toNat]'(by omega) = pb.loWs.getD j.toNat 0#64 :=
+              getElem_eq_getD pb.loWs 0#64 (by omega) rfl
+            have h1 : fcmpLeaf .eq .d (pb.loWs.getD j.toNat 0#64)
+                9218868437227405312 = true := glo ▸ by assumption
+            exact Bool.false_ne_true (hch.2.2.2.1.symm.trans h1)
+        · tactic =>
+            refine false_iff_not_exists fun P hVal => ?_
+            rcases hVal with ⟨_, hPp, _, _, _, _, _, _, _, _, _,
+              _, _, _, _, _, _, _, _, _, _, hC, _, _⟩
+            have hjLt : j.toNat < ps.p.toNat := by assumption
+            have hCj := hC ⟨j.toNat, hPp ▸ hjLt⟩
+            have hch := lo_hi_checks_of_decoded hCj.2.2.2.2.2.2.1 hCj.2.2.2.2.2.2.2
+              (P.hbox ⟨j.toNat, hPp ▸ hjLt⟩)
+            have ghi : pb.hiWs[j.toNat]'(by omega) = pb.hiWs.getD j.toNat 0#64 :=
+              getElem_eq_getD pb.hiWs 0#64 (by omega) rfl
+            have h1 : fcmpLeaf .eq .d (pb.hiWs.getD j.toNat 0#64)
+                18442240474082181120 = true := ghi ▸ by assumption
+            exact Bool.false_ne_true (hch.2.2.2.2.symm.trans h1)
+        · ftactic =>
+            have hjLt : j.toNat < ps.p.toNat := by assumption
+            have hjn : j.toNat * ps.n.toNat + ps.n.toNat ≤ pb.xWs.length := by
+              have h1 : (j.toNat + 1) * ps.n.toNat ≤ ps.p.toNat * ps.n.toNat :=
+                Nat.mul_le_mul_right _ (by omega)
+              rw [Nat.add_mul, Nat.one_mul, Nat.mul_comm ps.p.toNat] at h1; omega
+            have hjnBv : (j * ps.n).toNat = j.toNat * ps.n.toNat := by
+              rw [BitVec.toNat_mul, Nat.mod_eq_of_lt]
+              have h1 := Nat.mul_le_mul (show j.toNat ≤ bwenMaxDim by omega) hnMax
+              unfold bwenMaxDim at h1; omega
+            have hjn8 : ((j * ps.n) * 8#64).toNat = 8 * (j.toNat * ps.n.toNat) := by
+              rw [BitVec.toNat_mul, hjnBv]
+              have h8 : (8#64 : BitVec 64).toNat = 8 := rfl
+              have h1 := Nat.mul_le_mul (show j.toNat ≤ bwenMaxDim by omega) hnMax
+              unfold bwenMaxDim at h1
+              rw [h8, Nat.mod_eq_of_lt (by omega)]; omega
+            have hXcol : ∃ Rx,
+                (array64 (ps.pX + j * ps.n * 8)
+                  ((pb.xWs.drop (j.toNat * ps.n.toNat)).take ps.n.toNat) ⋆ Rx) mem := by
+              have hsplit1 := array64_split_at ps.pX pb.xWs (j.toNat * ps.n.toNat) (by omega)
+              have hsplit2 := array64_split_at
+                (ps.pX + BitVec.ofNat 64 (8 * (j.toNat * ps.n.toNat)))
+                (pb.xWs.drop (j.toNat * ps.n.toNat)) ps.n.toNat (by simp; omega)
+              have haddr : ps.pX + BitVec.ofNat 64 (8 * (j.toNat * ps.n.toNat)) =
+                  ps.pX + j * ps.n * 8 := by
+                congr 1; apply BitVec.eq_of_toNat_eq
+                have hjn8' : (j * ps.n * (8 : BitVec 64)).toNat =
+                    8 * (j.toNat * ps.n.toNat) := hjn8
+                rw [hjn8', BitVec.toNat_ofNat, Nat.mod_eq_of_lt]
+                have h1 := Nat.mul_le_mul (show j.toNat ≤ bwenMaxDim by omega) hnMax
+                unfold bwenMaxDim at h1; omega
+              rw [haddr] at hsplit1 hsplit2
+              rw [hsplit1, hsplit2] at hmU
+              refine ⟨array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY,
+                  ps.pLamPos, ps.pLamNeg, ps.pRho, ps.pLo, ps.pHi, ps.pGroupPtr,
+                  ps.pGroupKind, ps.pGroupW] ⋆
+                array64 ps.pX (pb.xWs.take (j.toNat * ps.n.toNat)) ⋆
+                array64 (ps.pX + j * ps.n * 8 + BitVec.ofNat 64 (8 * ps.n.toNat))
+                  ((pb.xWs.drop (j.toNat * ps.n.toNat)).drop ps.n.toNat) ⋆
+                array64 ps.pY pb.yWs ⋆
+                array64 ps.pLamPos pb.lpWs ⋆ array64 ps.pLamNeg pb.lnWs ⋆
+                array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆
+                array64 ps.pHi pb.hiWs ⋆
+                (if ps.nGroups = 0#64 then emp
+                 else array (t := i32) ps.pGroupPtr pb.gPtrWs ⋆
+                      array (t := i32) ps.pGroupKind pb.gKindWs ⋆
+                      array64 ps.pGroupW pb.gWws) ⋆ R,
+                sep_cast hmU (by ac_rfl)⟩
+            obtain ⟨Rx, hRx⟩ := hXcol
+            have hcolLen :
+                ((pb.xWs.drop (j.toNat * ps.n.toNat)).take ps.n.toNat).length = ps.n.toNat := by
+              simp; omega
+            clear hmU
+            generalize hxj : ps.pX + j * ps.n * 8 = xj at hRx ⊢
+            clear hxj
+            refine wp_loop_inv_same (ts := [i64])
+              (fun (k, ()) => validateXColInv pb ps.n.toNat j.toNat k)
+              (fun (k, ()) => ps.n.toNat - k.toNat)
+              (fun Jx hJx => ?_) (fun Jx (k, ()) hinvX ihX => ?_)
+            · sym =>
+                fsteps
+                tactic => exact ⟨Nat.zero_le _, fun r hr => by rw [bv64_toNat_zero] at hr; omega⟩
+            · rcases hinvX with ⟨hkLe, hxFin⟩
+              sym =>
+                fsteps
+                · tactic =>
+                    have hkLt : k.toNat < ps.n.toNat := by assumption
+                    have hk1 := bv64_add1_toNat k (by unfold bwenMaxDim at hnMax; omega)
+                    rw [hk1]; omega
+                · tactic =>
+                    have hkLt : k.toNat < ps.n.toNat := by assumption
+                    have hk1 := bv64_add1_toNat k (by unfold bwenMaxDim at hnMax; omega)
+                    refine ⟨by rw [hk1]; omega, fun r hr => ?_⟩
+                    rw [hk1] at hr
+                    by_cases hrk : r = k.toNat
+                    · subst hrk
+                      have hge : ((pb.xWs.drop (j.toNat * ps.n.toNat)).take
+                            ps.n.toNat)[k.toNat]'(by omega) =
+                          pb.xWs.getD (j.toNat * ps.n.toNat + k.toNat) 0#64 := by
+                        rw [List.getElem_take, List.getElem_drop,
+                          getElem_eq_getD pb.xWs 0#64 (by omega) rfl]
+                      rw [← hge]; exact (f64IsFinite_iff_expMask _).mpr (by assumption)
+                    · exact hxFin r (by omega)
+                · tactic =>
+                    refine false_iff_not_exists fun P hVal => ?_
+                    rcases hVal with ⟨hPn, hPp, _, _, _, _, _, _, _, _, _,
+                      _, _, _, _, _, _, _, _, hX, _, _, _, _⟩
+                    have hkLt : k.toNat < ps.n.toNat := by assumption
+                    have hge : ((pb.xWs.drop (j.toNat * ps.n.toNat)).take
+                          ps.n.toNat)[k.toNat]'(by omega) =
+                        pb.xWs.getD (j.toNat * ps.n.toNat + k.toNat) 0#64 := by
+                      rw [List.getElem_take, List.getElem_drop,
+                        getElem_eq_getD pb.xWs 0#64 (by omega) rfl]
+                    have hfx := (hX ⟨k.toNat, hPn ▸ hkLt⟩ ⟨j.toNat, hPp ▸ hjLt⟩).1
+                    dsimp only at hfx; rw [← hPn] at hfx
+                    have hne := (f64IsFinite_iff_expMask _).mp hfx
+                    rw [← hge] at hne; exact hne (by assumption)
+                · tactic =>
+                    have hj1 := bv64_add1_toNat j (by unfold bwenMaxDim at hpMax; omega)
+                    rw [hj1]; omega
+                · tactic =>
+                    have hj1 := bv64_add1_toNat j (by unfold bwenMaxDim at hpMax; omega)
+                    refine ⟨by rw [hj1]; omega, fun c hc => ?_⟩
+                    rw [hj1] at hc
+                    by_cases hcj : c = j.toNat
+                    · subst hcj
+                      have glp : pb.lpWs[j.toNat]'(by omega) = pb.lpWs.getD j.toNat 0#64 :=
+                        getElem_eq_getD pb.lpWs 0#64 (by omega) rfl
+                      have gln : pb.lnWs[j.toNat]'(by omega) = pb.lnWs.getD j.toNat 0#64 :=
+                        getElem_eq_getD pb.lnWs 0#64 (by omega) rfl
+                      have grh : pb.rhoWs[j.toNat]'(by omega) = pb.rhoWs.getD j.toNat 0#64 :=
+                        getElem_eq_getD pb.rhoWs 0#64 (by omega) rfl
+                      have glo : pb.loWs[j.toNat]'(by omega) = pb.loWs.getD j.toNat 0#64 :=
+                        getElem_eq_getD pb.loWs 0#64 (by omega) rfl
+                      have ghi : pb.hiWs[j.toNat]'(by omega) = pb.hiWs.getD j.toNat 0#64 :=
+                        getElem_eq_getD pb.hiWs 0#64 (by omega) rfl
+                      have hlpF : f64IsFinite (pb.lpWs.getD j.toNat 0#64) = true :=
+                        glp ▸ (f64IsFinite_iff_expMask _).mpr (by assumption)
+                      have hlnF : f64IsFinite (pb.lnWs.getD j.toNat 0#64) = true :=
+                        gln ▸ (f64IsFinite_iff_expMask _).mpr (by assumption)
+                      have hrhF : f64IsFinite (pb.rhoWs.getD j.toNat 0#64) = true :=
+                        grh ▸ (f64IsFinite_iff_expMask _).mpr (by assumption)
+                      have hlpNN : 0 ≤ f64ValRat (pb.lpWs.getD j.toNat 0#64) :=
+                        (fcmpLeaf_ge_zero_iff hlpF).mp (glp ▸ by assumption)
+                      have hlnNN : 0 ≤ f64ValRat (pb.lnWs.getD j.toNat 0#64) :=
+                        (fcmpLeaf_ge_zero_iff hlnF).mp (gln ▸ by assumption)
+                      have hrhNN : 0 ≤ f64ValRat (pb.rhoWs.getD j.toNat 0#64) :=
+                        (fcmpLeaf_ge_zero_iff hrhF).mp (grh ▸ by assumption)
+                      have hbd := lo_hi_decoded_of_checks
+                        (lj := pb.loWs.getD j.toNat 0#64) (hj := pb.hiWs.getD j.toNat 0#64)
+                        (by rw [← glo, bv64_and_absMask_toNat, bv64_toNat_infMask]; omega)
+                        (by rw [← ghi, bv64_and_absMask_toNat, bv64_toNat_infMask]; omega)
+                        (glo ▸ ghi ▸ by assumption)
+                        (glo ▸ by assumption) (ghi ▸ by assumption)
+                      exact ⟨hlpF, hlpNN, hlnF, hlnNN, hrhF, hrhNN, hbd,
+                        fun r hr => hxFin r (by omega)⟩
+                    · exact hcols c (by omega)
+        · tactic =>
+            refine false_iff_not_exists fun P hVal => ?_
+            rcases hVal with ⟨_, hPp, _, _, _, _, _, _, _, _, _,
+              _, _, _, _, _, _, _, _, _, _, hC, _, _⟩
+            have hjLt : j.toNat < ps.p.toNat := by assumption
+            have hCj := hC ⟨j.toNat, hPp ▸ hjLt⟩
+            have hch := lo_hi_checks_of_decoded hCj.2.2.2.2.2.2.1 hCj.2.2.2.2.2.2.2
+              (P.hbox ⟨j.toNat, hPp ▸ hjLt⟩)
+            have glo : pb.loWs[j.toNat]'(by omega) = pb.loWs.getD j.toNat 0#64 :=
+              getElem_eq_getD pb.loWs 0#64 (by omega) rfl
+            have ghi : pb.hiWs[j.toNat]'(by omega) = pb.hiWs.getD j.toNat 0#64 :=
+              getElem_eq_getD pb.hiWs 0#64 (by omega) rfl
+            have h1 : fcmpLeaf .le .d (pb.loWs.getD j.toNat 0#64)
+                (pb.hiWs.getD j.toNat 0#64) = false := glo ▸ ghi ▸ by assumption
+            rw [hch.2.2.1] at h1; cases h1
+        · tactic =>
+            refine false_iff_not_exists fun P hVal => ?_
+            rcases hVal with ⟨_, hPp, _, _, _, _, _, _, _, _, _,
+              _, _, _, _, _, _, _, _, _, _, hC, _, _⟩
+            have hjLt : j.toNat < ps.p.toNat := by assumption
+            have hCj := hC ⟨j.toNat, hPp ▸ hjLt⟩
+            have grh : pb.rhoWs[j.toNat]'(by omega) = pb.rhoWs.getD j.toNat 0#64 :=
+              getElem_eq_getD pb.rhoWs 0#64 (by omega) rfl
+            have hge := (fcmpLeaf_ge_zero_iff hCj.2.2.2.2.1).mpr
+              (hCj.2.2.2.2.2.1 ▸ P.hrho ⟨j.toNat, hPp ▸ hjLt⟩)
+            have hf : fcmpLeaf .ge .d (pb.rhoWs.getD j.toNat 0#64) 0#64 = false :=
+              grh ▸ by assumption
+            rw [hge] at hf; cases hf
+        · tactic =>
+            refine false_iff_not_exists fun P hVal => ?_
+            rcases hVal with ⟨_, hPp, _, _, _, _, _, _, _, _, _,
+              _, _, _, _, _, _, _, _, _, _, hC, _, _⟩
+            have hjLt : j.toNat < ps.p.toNat := by assumption
+            have hCj := hC ⟨j.toNat, hPp ▸ hjLt⟩
+            have grh : pb.rhoWs[j.toNat]'(by omega) = pb.rhoWs.getD j.toNat 0#64 :=
+              getElem_eq_getD pb.rhoWs 0#64 (by omega) rfl
+            have hne := (f64IsFinite_iff_expMask _).mp hCj.2.2.2.2.1
+            rw [← grh] at hne; exact hne (by assumption)
+        · tactic =>
+            refine false_iff_not_exists fun P hVal => ?_
+            rcases hVal with ⟨_, hPp, _, _, _, _, _, _, _, _, _,
+              _, _, _, _, _, _, _, _, _, _, hC, _, _⟩
+            have hjLt : j.toNat < ps.p.toNat := by assumption
+            have hCj := hC ⟨j.toNat, hPp ▸ hjLt⟩
+            have gln : pb.lnWs[j.toNat]'(by omega) = pb.lnWs.getD j.toNat 0#64 :=
+              getElem_eq_getD pb.lnWs 0#64 (by omega) rfl
+            have hge := (fcmpLeaf_ge_zero_iff hCj.2.2.1).mpr
+              (hCj.2.2.2.1 ▸ P.hlamNeg ⟨j.toNat, hPp ▸ hjLt⟩)
+            have hf : fcmpLeaf .ge .d (pb.lnWs.getD j.toNat 0#64) 0#64 = false :=
+              gln ▸ by assumption
+            rw [hge] at hf; cases hf
+        · tactic =>
+            refine false_iff_not_exists fun P hVal => ?_
+            rcases hVal with ⟨_, hPp, _, _, _, _, _, _, _, _, _,
+              _, _, _, _, _, _, _, _, _, _, hC, _, _⟩
+            have hjLt : j.toNat < ps.p.toNat := by assumption
+            have hCj := hC ⟨j.toNat, hPp ▸ hjLt⟩
+            have gln : pb.lnWs[j.toNat]'(by omega) = pb.lnWs.getD j.toNat 0#64 :=
+              getElem_eq_getD pb.lnWs 0#64 (by omega) rfl
+            have hne := (f64IsFinite_iff_expMask _).mp hCj.2.2.1
+            rw [← gln] at hne; exact hne (by assumption)
+        · tactic =>
+            refine false_iff_not_exists fun P hVal => ?_
+            rcases hVal with ⟨_, hPp, _, _, _, _, _, _, _, _, _,
+              _, _, _, _, _, _, _, _, _, _, hC, _, _⟩
+            have hjLt : j.toNat < ps.p.toNat := by assumption
+            have hCj := hC ⟨j.toNat, hPp ▸ hjLt⟩
+            have glp : pb.lpWs[j.toNat]'(by omega) = pb.lpWs.getD j.toNat 0#64 :=
+              getElem_eq_getD pb.lpWs 0#64 (by omega) rfl
+            have hge := (fcmpLeaf_ge_zero_iff hCj.1).mpr
+              (hCj.2.1 ▸ P.hlamPos ⟨j.toNat, hPp ▸ hjLt⟩)
+            have hf : fcmpLeaf .ge .d (pb.lpWs.getD j.toNat 0#64) 0#64 = false :=
+              glp ▸ by assumption
+            rw [hge] at hf; cases hf
+        · tactic =>
+            refine false_iff_not_exists fun P hVal => ?_
+            rcases hVal with ⟨_, hPp, _, _, _, _, _, _, _, _, _,
+              _, _, _, _, _, _, _, _, _, _, hC, _, _⟩
+            have hjLt : j.toNat < ps.p.toNat := by assumption
+            have hCj := hC ⟨j.toNat, hPp ▸ hjLt⟩
+            have glp : pb.lpWs[j.toNat]'(by omega) = pb.lpWs.getD j.toNat 0#64 :=
+              getElem_eq_getD pb.lpWs 0#64 (by omega) rfl
+            have hne := (f64IsFinite_iff_expMask _).mp hCj.1
+            rw [← glp] at hne; exact hne (by assumption)
+      · ftactic =>
+          have hcolsAll : ∀ j : Fin ps.p.toNat, validateColProp pb ps.n.toNat j.val :=
+            fun j => hcols j.val (by omega)
+          fsplit_wp (validate_prob_groups_wp hmU hnPos hnMax hpPos hpMax
+            hxNe hyNe hlpNe hlnNe hrhoNe hloNe hhiNe
+            hxL hyL hlpL hlnL hrhoL hloL hhiL hgL hyAll hcolsAll hQ)
+
 /-- `bwen_validate_prob` satisfies `bwenValidateProbSpec` with BOTH soundness and completeness:
 `ok = true ↔ ∃ P : UnifiedProb, ValidatedProb ps pb P`. -/
 public theorem bwen_validate_prob_wp (Γ : Env) :
@@ -500,776 +1238,16 @@ public theorem bwen_validate_prob_wp (Γ : Env) :
                   have hyAll : ∀ i : Fin ps.n.toNat,
                       f64IsFinite (pb.yWs.getD i.val 0#64) = true :=
                     fun i => hyFin i.val (by omega)
-                  refine wp_loop_inv_same (ts := [i64])
-                    (fun (j, ()) => validateColInv pb ps.n.toNat ps.p.toNat j)
-                    (fun (j, ()) => ps.p.toNat - j.toNat)
-                    (fun Jp hJp => ?_) (fun Jp (j, ()) hinvP ihP => ?_)
-                  · sym =>
-                      fsteps
-                      tactic =>
-                        exact ⟨Nat.zero_le _, fun k hk => by rw [bv64_toNat_zero] at hk; omega⟩
-                  · rcases hinvP with ⟨hjLe, hcols⟩
-                    sym =>
-                      fsteps
-                      · -- Loop 2 `return false`: `iv_is_nan(lj)`
-                        tactic =>
-                          refine hQ false (false_iff_not_exists fun P hVal => ?_)
-                          rcases hVal with ⟨_, hPp, _, _, _, _, _, _, _, _, _,
-                            _, _, _, _, _, _, _, _, _, _, hC, _, _⟩
-                          have hjLt : j.toNat < ps.p.toNat := by assumption
-                          have hCj := hC ⟨j.toNat, hPp ▸ hjLt⟩
-                          have hch := lo_hi_checks_of_decoded hCj.2.2.2.2.2.2.1 hCj.2.2.2.2.2.2.2
-                            (P.hbox ⟨j.toNat, hPp ▸ hjLt⟩)
-                          have glo : pb.loWs[j.toNat]'(by omega) = pb.loWs.getD j.toNat 0#64 :=
-                            getElem_eq_getD pb.loWs 0#64 (by omega) rfl
-                          exact hch.1 (glo ▸ by assumption)
-                      · -- Loop 2 `return false`: `iv_is_nan(hj)`
-                        tactic =>
-                          refine hQ false (false_iff_not_exists fun P hVal => ?_)
-                          rcases hVal with ⟨_, hPp, _, _, _, _, _, _, _, _, _,
-                            _, _, _, _, _, _, _, _, _, _, hC, _, _⟩
-                          have hjLt : j.toNat < ps.p.toNat := by assumption
-                          have hCj := hC ⟨j.toNat, hPp ▸ hjLt⟩
-                          have hch := lo_hi_checks_of_decoded hCj.2.2.2.2.2.2.1 hCj.2.2.2.2.2.2.2
-                            (P.hbox ⟨j.toNat, hPp ▸ hjLt⟩)
-                          have ghi : pb.hiWs[j.toNat]'(by omega) = pb.hiWs.getD j.toNat 0#64 :=
-                            getElem_eq_getD pb.hiWs 0#64 (by omega) rfl
-                          exact hch.2.1 (ghi ▸ by assumption)
-                      · -- Loop 2 `return false`: `lj == iv_pinf()`
-                        tactic =>
-                          refine hQ false (false_iff_not_exists fun P hVal => ?_)
-                          rcases hVal with ⟨_, hPp, _, _, _, _, _, _, _, _, _,
-                            _, _, _, _, _, _, _, _, _, _, hC, _, _⟩
-                          have hjLt : j.toNat < ps.p.toNat := by assumption
-                          have hCj := hC ⟨j.toNat, hPp ▸ hjLt⟩
-                          have hch := lo_hi_checks_of_decoded hCj.2.2.2.2.2.2.1 hCj.2.2.2.2.2.2.2
-                            (P.hbox ⟨j.toNat, hPp ▸ hjLt⟩)
-                          have glo : pb.loWs[j.toNat]'(by omega) = pb.loWs.getD j.toNat 0#64 :=
-                            getElem_eq_getD pb.loWs 0#64 (by omega) rfl
-                          have h1 : fcmpLeaf .eq .d (pb.loWs.getD j.toNat 0#64)
-                              9218868437227405312 = true := glo ▸ by assumption
-                          exact Bool.false_ne_true (hch.2.2.2.1.symm.trans h1)
-                      · -- Loop 2 `return false`: `hj == iv_ninf()`
-                        tactic =>
-                          refine hQ false (false_iff_not_exists fun P hVal => ?_)
-                          rcases hVal with ⟨_, hPp, _, _, _, _, _, _, _, _, _,
-                            _, _, _, _, _, _, _, _, _, _, hC, _, _⟩
-                          have hjLt : j.toNat < ps.p.toNat := by assumption
-                          have hCj := hC ⟨j.toNat, hPp ▸ hjLt⟩
-                          have hch := lo_hi_checks_of_decoded hCj.2.2.2.2.2.2.1 hCj.2.2.2.2.2.2.2
-                            (P.hbox ⟨j.toNat, hPp ▸ hjLt⟩)
-                          have ghi : pb.hiWs[j.toNat]'(by omega) = pb.hiWs.getD j.toNat 0#64 :=
-                            getElem_eq_getD pb.hiWs 0#64 (by omega) rfl
-                          have h1 : fcmpLeaf .eq .d (pb.hiWs.getD j.toNat 0#64)
-                              18442240474082181120 = true := ghi ▸ by assumption
-                          exact Bool.false_ne_true (hch.2.2.2.2.symm.trans h1)
-                      · -- Inner Loop 2b: validate column `X[0..n, j]`
-                        ftactic =>
-                          have hjLt : j.toNat < ps.p.toNat := by assumption
-                          have hjn : j.toNat * ps.n.toNat + ps.n.toNat ≤ pb.xWs.length := by
-                            have h1 : (j.toNat + 1) * ps.n.toNat ≤ ps.p.toNat * ps.n.toNat :=
-                              Nat.mul_le_mul_right _ (by omega)
-                            rw [Nat.add_mul, Nat.one_mul, Nat.mul_comm ps.p.toNat] at h1; omega
-                          have hjnBv : (j * ps.n).toNat = j.toNat * ps.n.toNat := by
-                            rw [BitVec.toNat_mul, Nat.mod_eq_of_lt]
-                            have h1 := Nat.mul_le_mul (show j.toNat ≤ bwenMaxDim by omega) hnMax
-                            unfold bwenMaxDim at h1; omega
-                          have hjn8 : ((j * ps.n) * 8#64).toNat = 8 * (j.toNat * ps.n.toNat) := by
-                            rw [BitVec.toNat_mul, hjnBv]
-                            have h8 : (8#64 : BitVec 64).toNat = 8 := rfl
-                            have h1 := Nat.mul_le_mul (show j.toNat ≤ bwenMaxDim by omega) hnMax
-                            unfold bwenMaxDim at h1
-                            rw [h8, Nat.mod_eq_of_lt (by omega)]; omega
-                          have hXcol : ∃ Rx,
-                              (array64 (ps.pX + j * ps.n * 8)
-                                ((pb.xWs.drop (j.toNat * ps.n.toNat)).take ps.n.toNat) ⋆
-                                Rx) mem := by
-                            have hsplit1 := array64_split_at ps.pX pb.xWs (j.toNat * ps.n.toNat)
-                              (by omega)
-                            have hsplit2 := array64_split_at
-                              (ps.pX + BitVec.ofNat 64 (8 * (j.toNat * ps.n.toNat)))
-                              (pb.xWs.drop (j.toNat * ps.n.toNat)) ps.n.toNat (by simp; omega)
-                            have haddr : ps.pX + BitVec.ofNat 64 (8 * (j.toNat * ps.n.toNat)) =
-                                ps.pX + j * ps.n * 8 := by
-                              congr 1; apply BitVec.eq_of_toNat_eq
-                              have hjn8' : (j * ps.n * (8 : BitVec 64)).toNat =
-                                  8 * (j.toNat * ps.n.toNat) := hjn8
-                              rw [hjn8', BitVec.toNat_ofNat, Nat.mod_eq_of_lt]
-                              have h1 := Nat.mul_le_mul (show j.toNat ≤ bwenMaxDim by omega) hnMax
-                              unfold bwenMaxDim at h1; omega
-                            rw [haddr] at hsplit1 hsplit2
-                            rw [hsplit1, hsplit2] at hmU
-                            refine ⟨array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY,
-                                ps.pLamPos, ps.pLamNeg, ps.pRho, ps.pLo, ps.pHi, ps.pGroupPtr,
-                                ps.pGroupKind, ps.pGroupW] ⋆
-                              array64 ps.pX (pb.xWs.take (j.toNat * ps.n.toNat)) ⋆
-                              array64 (ps.pX + j * ps.n * 8 + BitVec.ofNat 64 (8 * ps.n.toNat))
-                                ((pb.xWs.drop (j.toNat * ps.n.toNat)).drop ps.n.toNat) ⋆
-                              array64 ps.pY pb.yWs ⋆
-                              array64 ps.pLamPos pb.lpWs ⋆ array64 ps.pLamNeg pb.lnWs ⋆
-                              array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆
-                              array64 ps.pHi pb.hiWs ⋆
-                              (if ps.nGroups = 0#64 then emp
-                               else array (t := i32) ps.pGroupPtr pb.gPtrWs ⋆
-                                    array (t := i32) ps.pGroupKind pb.gKindWs ⋆
-                                    array64 ps.pGroupW pb.gWws) ⋆ R,
-                              sep_cast hmU (by ac_rfl)⟩
-                          obtain ⟨Rx, hRx⟩ := hXcol
-                          have hcolLen :
-                              ((pb.xWs.drop (j.toNat * ps.n.toNat)).take ps.n.toNat).length =
-                              ps.n.toNat := by simp; omega
-                          clear hmU
-                          generalize hxj : ps.pX + j * ps.n * 8 = xj at hRx ⊢
-                          clear hxj
-                          refine wp_loop_inv_same (ts := [i64])
-                            (fun (k, ()) => validateXColInv pb ps.n.toNat j.toNat k)
-                            (fun (k, ()) => ps.n.toNat - k.toNat)
-                            (fun Jx hJx => ?_) (fun Jx (k, ()) hinvX ihX => ?_)
-                          · sym =>
-                              fsteps
-                              tactic =>
-                                exact ⟨Nat.zero_le _,
-                                  fun r hr => by rw [bv64_toNat_zero] at hr; omega⟩
-                          · rcases hinvX with ⟨hkLe, hxFin⟩
-                            sym =>
-                              fsteps
-                              · -- Inner Loop 2b continues: measure decrease
-                                tactic =>
-                                  have hkLt : k.toNat < ps.n.toNat := by assumption
-                                  have hk1 := bv64_add1_toNat k
-                                    (by unfold bwenMaxDim at hnMax; omega)
-                                  rw [hk1]; omega
-                              · -- Inner Loop 2b continues: invariant preservation
-                                tactic =>
-                                  have hkLt : k.toNat < ps.n.toNat := by assumption
-                                  have hk1 := bv64_add1_toNat k
-                                    (by unfold bwenMaxDim at hnMax; omega)
-                                  refine ⟨by rw [hk1]; omega, fun r hr => ?_⟩
-                                  rw [hk1] at hr
-                                  by_cases hrk : r = k.toNat
-                                  · subst hrk
-                                    have hge :
-                                        ((pb.xWs.drop (j.toNat * ps.n.toNat)).take
-                                          ps.n.toNat)[k.toNat]'(by omega) =
-                                        pb.xWs.getD (j.toNat * ps.n.toNat + k.toNat) 0#64 := by
-                                      rw [List.getElem_take, List.getElem_drop,
-                                        getElem_eq_getD pb.xWs 0#64 (by omega) rfl]
-                                    rw [← hge]
-                                    exact (f64IsFinite_iff_expMask _).mpr (by assumption)
-                                  · exact hxFin r (by omega)
-                              · -- Inner Loop 2b `return false`: `X[k, j]` non-finite
-                                tactic =>
-                                  refine hQ false (false_iff_not_exists fun P hVal => ?_)
-                                  rcases hVal with ⟨hPn, hPp, _, _, _, _, _, _, _, _, _,
-                                    _, _, _, _, _, _, _, _, hX, _, _, _, _⟩
-                                  have hkLt : k.toNat < ps.n.toNat := by assumption
-                                  have hge :
-                                      ((pb.xWs.drop (j.toNat * ps.n.toNat)).take
-                                        ps.n.toNat)[k.toNat]'(by omega) =
-                                      pb.xWs.getD (j.toNat * ps.n.toNat + k.toNat) 0#64 := by
-                                    rw [List.getElem_take, List.getElem_drop,
-                                      getElem_eq_getD pb.xWs 0#64 (by omega) rfl]
-                                  have hfx := (hX ⟨k.toNat, hPn ▸ hkLt⟩ ⟨j.toNat, hPp ▸ hjLt⟩).1
-                                  dsimp only at hfx
-                                  rw [← hPn] at hfx
-                                  have hne := (f64IsFinite_iff_expMask _).mp hfx
-                                  rw [← hge] at hne
-                                  exact hne (by assumption)
-                              · -- Exit Inner Loop 2b: Loop 2 measure decrease
-                                tactic =>
-                                  have hj1 := bv64_add1_toNat j
-                                    (by unfold bwenMaxDim at hpMax; omega)
-                                  rw [hj1]; omega
-                              · -- Exit Inner Loop 2b: Loop 2 invariant preservation
-                                tactic =>
-                                  have hj1 := bv64_add1_toNat j
-                                    (by unfold bwenMaxDim at hpMax; omega)
-                                  refine ⟨by rw [hj1]; omega, fun c hc => ?_⟩
-                                  rw [hj1] at hc
-                                  by_cases hcj : c = j.toNat
-                                  · subst hcj
-                                    have glp : pb.lpWs[j.toNat]'(by omega) =
-                                        pb.lpWs.getD j.toNat 0#64 :=
-                                      getElem_eq_getD pb.lpWs 0#64 (by omega) rfl
-                                    have gln : pb.lnWs[j.toNat]'(by omega) =
-                                        pb.lnWs.getD j.toNat 0#64 :=
-                                      getElem_eq_getD pb.lnWs 0#64 (by omega) rfl
-                                    have grh : pb.rhoWs[j.toNat]'(by omega) =
-                                        pb.rhoWs.getD j.toNat 0#64 :=
-                                      getElem_eq_getD pb.rhoWs 0#64 (by omega) rfl
-                                    have glo : pb.loWs[j.toNat]'(by omega) =
-                                        pb.loWs.getD j.toNat 0#64 :=
-                                      getElem_eq_getD pb.loWs 0#64 (by omega) rfl
-                                    have ghi : pb.hiWs[j.toNat]'(by omega) =
-                                        pb.hiWs.getD j.toNat 0#64 :=
-                                      getElem_eq_getD pb.hiWs 0#64 (by omega) rfl
-                                    have hlpF : f64IsFinite (pb.lpWs.getD j.toNat 0#64) = true :=
-                                      glp ▸ (f64IsFinite_iff_expMask _).mpr (by assumption)
-                                    have hlnF : f64IsFinite (pb.lnWs.getD j.toNat 0#64) = true :=
-                                      gln ▸ (f64IsFinite_iff_expMask _).mpr (by assumption)
-                                    have hrhF : f64IsFinite (pb.rhoWs.getD j.toNat 0#64) = true :=
-                                      grh ▸ (f64IsFinite_iff_expMask _).mpr (by assumption)
-                                    have hlpNN : 0 ≤ f64ValRat (pb.lpWs.getD j.toNat 0#64) :=
-                                      (fcmpLeaf_ge_zero_iff hlpF).mp (glp ▸ by assumption)
-                                    have hlnNN : 0 ≤ f64ValRat (pb.lnWs.getD j.toNat 0#64) :=
-                                      (fcmpLeaf_ge_zero_iff hlnF).mp (gln ▸ by assumption)
-                                    have hrhNN : 0 ≤ f64ValRat (pb.rhoWs.getD j.toNat 0#64) :=
-                                      (fcmpLeaf_ge_zero_iff hrhF).mp (grh ▸ by assumption)
-                                    have hbd := lo_hi_decoded_of_checks
-                                      (lj := pb.loWs.getD j.toNat 0#64)
-                                      (hj := pb.hiWs.getD j.toNat 0#64)
-                                      (glo ▸ by assumption) (ghi ▸ by assumption)
-                                      (glo ▸ ghi ▸ by assumption)
-                                      (glo ▸ by assumption) (ghi ▸ by assumption)
-                                    exact ⟨hlpF, hlpNN, hlnF, hlnNN, hrhF, hrhNN, hbd,
-                                      fun r hr => hxFin r (by omega)⟩
-                                  · exact hcols c (by omega)
-                      · -- Loop 2 `return false`: `!(lj <= hj)`
-                        tactic =>
-                          refine hQ false (false_iff_not_exists fun P hVal => ?_)
-                          rcases hVal with ⟨_, hPp, _, _, _, _, _, _, _, _, _,
-                            _, _, _, _, _, _, _, _, _, _, hC, _, _⟩
-                          have hjLt : j.toNat < ps.p.toNat := by assumption
-                          have hCj := hC ⟨j.toNat, hPp ▸ hjLt⟩
-                          have hch := lo_hi_checks_of_decoded hCj.2.2.2.2.2.2.1 hCj.2.2.2.2.2.2.2
-                            (P.hbox ⟨j.toNat, hPp ▸ hjLt⟩)
-                          have glo : pb.loWs[j.toNat]'(by omega) = pb.loWs.getD j.toNat 0#64 :=
-                            getElem_eq_getD pb.loWs 0#64 (by omega) rfl
-                          have ghi : pb.hiWs[j.toNat]'(by omega) = pb.hiWs.getD j.toNat 0#64 :=
-                            getElem_eq_getD pb.hiWs 0#64 (by omega) rfl
-                          have h1 : fcmpLeaf .le .d (pb.loWs.getD j.toNat 0#64)
-                              (pb.hiWs.getD j.toNat 0#64) = false := glo ▸ ghi ▸ by assumption
-                          rw [hch.2.2.1] at h1; cases h1
-                      · -- Loop 2 `return false`: `!(rj >= 0.0)`
-                        tactic =>
-                          refine hQ false (false_iff_not_exists fun P hVal => ?_)
-                          rcases hVal with ⟨_, hPp, _, _, _, _, _, _, _, _, _,
-                            _, _, _, _, _, _, _, _, _, _, hC, _, _⟩
-                          have hjLt : j.toNat < ps.p.toNat := by assumption
-                          have hCj := hC ⟨j.toNat, hPp ▸ hjLt⟩
-                          have grh : pb.rhoWs[j.toNat]'(by omega) = pb.rhoWs.getD j.toNat 0#64 :=
-                            getElem_eq_getD pb.rhoWs 0#64 (by omega) rfl
-                          have hge := (fcmpLeaf_ge_zero_iff hCj.2.2.2.2.1).mpr
-                            (hCj.2.2.2.2.2.1 ▸ P.hrho ⟨j.toNat, hPp ▸ hjLt⟩)
-                          have hf : fcmpLeaf .ge .d (pb.rhoWs.getD j.toNat 0#64) 0#64 = false :=
-                            grh ▸ by assumption
-                          rw [hge] at hf; cases hf
-                      · -- Loop 2 `return false`: `!iv_is_finite(rj)`
-                        tactic =>
-                          refine hQ false (false_iff_not_exists fun P hVal => ?_)
-                          rcases hVal with ⟨_, hPp, _, _, _, _, _, _, _, _, _,
-                            _, _, _, _, _, _, _, _, _, _, hC, _, _⟩
-                          have hjLt : j.toNat < ps.p.toNat := by assumption
-                          have hCj := hC ⟨j.toNat, hPp ▸ hjLt⟩
-                          have grh : pb.rhoWs[j.toNat]'(by omega) = pb.rhoWs.getD j.toNat 0#64 :=
-                            getElem_eq_getD pb.rhoWs 0#64 (by omega) rfl
-                          have hne := (f64IsFinite_iff_expMask _).mp hCj.2.2.2.2.1
-                          rw [← grh] at hne; exact hne (by assumption)
-                      · -- Loop 2 `return false`: `!(ln >= 0.0)`
-                        tactic =>
-                          refine hQ false (false_iff_not_exists fun P hVal => ?_)
-                          rcases hVal with ⟨_, hPp, _, _, _, _, _, _, _, _, _,
-                            _, _, _, _, _, _, _, _, _, _, hC, _, _⟩
-                          have hjLt : j.toNat < ps.p.toNat := by assumption
-                          have hCj := hC ⟨j.toNat, hPp ▸ hjLt⟩
-                          have gln : pb.lnWs[j.toNat]'(by omega) = pb.lnWs.getD j.toNat 0#64 :=
-                            getElem_eq_getD pb.lnWs 0#64 (by omega) rfl
-                          have hge := (fcmpLeaf_ge_zero_iff hCj.2.2.1).mpr
-                            (hCj.2.2.2.1 ▸ P.hlamNeg ⟨j.toNat, hPp ▸ hjLt⟩)
-                          have hf : fcmpLeaf .ge .d (pb.lnWs.getD j.toNat 0#64) 0#64 = false :=
-                            gln ▸ by assumption
-                          rw [hge] at hf; cases hf
-                      · -- Loop 2 `return false`: `!iv_is_finite(ln)`
-                        tactic =>
-                          refine hQ false (false_iff_not_exists fun P hVal => ?_)
-                          rcases hVal with ⟨_, hPp, _, _, _, _, _, _, _, _, _,
-                            _, _, _, _, _, _, _, _, _, _, hC, _, _⟩
-                          have hjLt : j.toNat < ps.p.toNat := by assumption
-                          have hCj := hC ⟨j.toNat, hPp ▸ hjLt⟩
-                          have gln : pb.lnWs[j.toNat]'(by omega) = pb.lnWs.getD j.toNat 0#64 :=
-                            getElem_eq_getD pb.lnWs 0#64 (by omega) rfl
-                          have hne := (f64IsFinite_iff_expMask _).mp hCj.2.2.1
-                          rw [← gln] at hne; exact hne (by assumption)
-                      · -- Loop 2 `return false`: `!(lp >= 0.0)`
-                        tactic =>
-                          refine hQ false (false_iff_not_exists fun P hVal => ?_)
-                          rcases hVal with ⟨_, hPp, _, _, _, _, _, _, _, _, _,
-                            _, _, _, _, _, _, _, _, _, _, hC, _, _⟩
-                          have hjLt : j.toNat < ps.p.toNat := by assumption
-                          have hCj := hC ⟨j.toNat, hPp ▸ hjLt⟩
-                          have glp : pb.lpWs[j.toNat]'(by omega) = pb.lpWs.getD j.toNat 0#64 :=
-                            getElem_eq_getD pb.lpWs 0#64 (by omega) rfl
-                          have hge := (fcmpLeaf_ge_zero_iff hCj.1).mpr
-                            (hCj.2.1 ▸ P.hlamPos ⟨j.toNat, hPp ▸ hjLt⟩)
-                          have hf : fcmpLeaf .ge .d (pb.lpWs.getD j.toNat 0#64) 0#64 = false :=
-                            glp ▸ by assumption
-                          rw [hge] at hf; cases hf
-                      · -- Loop 2 `return false`: `!iv_is_finite(lp)`
-                        tactic =>
-                          refine hQ false (false_iff_not_exists fun P hVal => ?_)
-                          rcases hVal with ⟨_, hPp, _, _, _, _, _, _, _, _, _,
-                            _, _, _, _, _, _, _, _, _, _, hC, _, _⟩
-                          have hjLt : j.toNat < ps.p.toNat := by assumption
-                          have hCj := hC ⟨j.toNat, hPp ▸ hjLt⟩
-                          have glp : pb.lpWs[j.toNat]'(by omega) = pb.lpWs.getD j.toNat 0#64 :=
-                            getElem_eq_getD pb.lpWs 0#64 (by omega) rfl
-                          have hne := (f64IsFinite_iff_expMask _).mp hCj.1
-                          rw [← glp] at hne; exact hne (by assumption)
-                      -- Exit Loop 2 (`j = p`): `n_groups > 0` pointer / bound failures
-                      · tactic =>
-                          refine hQ false (false_iff_not_exists fun P hVal => ?_)
-                          have hng := P.hng
-                          have := hVal.2.1; have := hVal.2.2.1; omega
-                      · tactic =>
-                          refine hQ false (false_iff_not_exists fun P hVal => ?_)
-                          have hngPos : 0 < ps.nGroups.toNat := by
-                            have hgt : (0 : BitVec 64).toNat < ps.nGroups.toNat := by
-                              assumption
-                            rw [bv64_toNat_zero] at hgt; omega
-                          have hPng := hVal.2.2.1
-                          exact (hVal.2.2.2.2.2.2.2.2.2.2.1 (by omega)).1 (by assumption)
-                      · tactic =>
-                          refine hQ false (false_iff_not_exists fun P hVal => ?_)
-                          have hngPos : 0 < ps.nGroups.toNat := by
-                            have hgt : (0 : BitVec 64).toNat < ps.nGroups.toNat := by
-                              assumption
-                            rw [bv64_toNat_zero] at hgt; omega
-                          have hPng := hVal.2.2.1
-                          exact (hVal.2.2.2.2.2.2.2.2.2.2.1 (by omega)).2.1 (by assumption)
-                      · tactic =>
-                          refine hQ false (false_iff_not_exists fun P hVal => ?_)
-                          have hngPos : 0 < ps.nGroups.toNat := by
-                            have hgt : (0 : BitVec 64).toNat < ps.nGroups.toNat := by
-                              assumption
-                            rw [bv64_toNat_zero] at hgt; omega
-                          have hPng := hVal.2.2.1
-                          exact (hVal.2.2.2.2.2.2.2.2.2.2.1 (by omega)).2.2 (by assumption)
-                      · -- Exit Loop 2: `n_groups > 0` and pointers non-null and `n_groups ≤ p`
-                        ftactic =>
-                          have hcolsAll : ∀ j : Fin ps.p.toNat,
-                              validateColProp pb ps.n.toNat j.val :=
-                            fun j => hcols j.val (by omega)
-                          have hngPos : 0 < ps.nGroups.toNat := by
-                            have hgt : (0 : BitVec 64).toNat < ps.nGroups.toNat := by
-                              assumption
-                            rw [bv64_toNat_zero] at hgt; omega
-                          have hngLe : ps.nGroups.toNat ≤ ps.p.toNat := by
-                            have hle : ¬(ps.p.toNat < ps.nGroups.toNat) := by assumption
-                            omega
-                          have hngNe0 : ps.nGroups ≠ 0#64 :=
-                            fun h => by have := congrArg BitVec.toNat h; simp at this; omega
-                          simp only [hngNe0, ↓reduceIte] at hmU
-                          obtain ⟨hgpL, hgkL, hgwL⟩ := hgL hngPos hngLe
-                          sym =>
-                            fsteps
-                            · -- `group_ptr[0] != 0`: `return false`
-                              tactic =>
-                                refine hQ false (false_iff_not_exists fun P hVal => ?_)
-                                rcases hVal with ⟨_, _, hPng, _, _, _, _, _, _, _, _,
-                                  _, _, _, _, _, _, _, _, _, _, _, hGpos, _⟩
-                                have hgp := (hGpos (by omega)).1 ⟨0, Nat.zero_lt_succ _⟩
-                                have g0e : pb.gPtrWs[0]'(by omega) =
-                                    pb.gPtrWs.getD 0 0#32 :=
-                                  getElem_eq_getD pb.gPtrWs 0#32 (by omega) rfl
-                                have hne : BitVec.zeroExtend 64
-                                    (pb.gPtrWs[0]'(by omega)) ≠ 0#64 := by assumption
-                                apply hne; apply BitVec.eq_of_toNat_eq
-                                rw [g0e, BitVec.toNat_setWidth]
-                                have hlt := (pb.gPtrWs.getD 0 0#32).isLt
-                                rw [Nat.mod_eq_of_lt (by omega), hgp, P.hgPtr0]; rfl
-                            · -- `group_ptr[0] == 0`: enter Loop 3 (`g < n_groups`)
-                              ftactic =>
-                                refine wp_loop_inv_same (ts := [i64])
-                                  (fun (g, ()) => validateGrpInv pb ps.p.toNat
-                                    ps.nGroups.toNat g)
-                                  (fun (g, ()) => ps.nGroups.toNat - g.toNat)
-                                  (fun Jg hJg => ?_) (fun Jg (g, ()) hinvG ihG => ?_)
-                                · sym =>
-                                    fsteps
-                                    tactic =>
-                                      exact ⟨Nat.zero_le _,
-                                        fun k hk => by rw [bv64_toNat_zero] at hk; omega⟩
-                                · rcases hinvG with ⟨hgLe, hgrps⟩
-                                  sym =>
-                                    fsteps
-                                    · -- Loop 3 `return false`: `g1 > p`
-                                      tactic =>
-                                        refine hQ false
-                                          (false_iff_not_exists fun P hVal => ?_)
-                                        rcases hVal with ⟨_, hPp, hPng, _, _, _, _, _, _, _, _,
-                                          _, _, _, _, _, _, _, _, _, _, _, hGpos, _⟩
-                                        have hgLt : g.toNat < ps.nGroups.toNat := by
-                                          assumption
-                                        have hPne : (P.ng == 0) = false :=
-                                          beq_false_of_ne (by omega)
-                                        have hgEff : g.toNat < P.effNg := by
-                                          unfold UnifiedProb.effNg
-                                          simp only [hPne, Bool.false_eq_true, ↓reduceIte]
-                                          omega
-                                        have hgp := (hGpos (by omega)).1
-                                        have hg1Eq := hgp (⟨g.toNat, hgEff⟩ : Fin P.effNg).succ
-                                        dsimp only [Fin.val_succ] at hg1Eq
-                                        have hg1Le := P.g1_le_p ⟨g.toNat, hgEff⟩
-                                        unfold UnifiedProb.g1 at hg1Le
-                                        have gg1 : pb.gPtrWs[g.toNat + 1]'(by omega) =
-                                            pb.gPtrWs.getD (g.toNat + 1) 0#32 :=
-                                          getElem_eq_getD pb.gPtrWs 0#32 (by omega) rfl
-                                        have h2 := (pb.gPtrWs[g.toNat + 1]'(by omega)).isLt
-                                        rw [← gg1] at hg1Eq
-                                        omega
-                                    · -- Loop 3 `return false`: `kd > 2`
-                                      tactic =>
-                                        refine hQ false
-                                          (false_iff_not_exists fun P hVal => ?_)
-                                        rcases hVal with ⟨_, _, hPng, _, _, _, _, _, _, _, _,
-                                          _, _, _, _, _, _, _, _, _, _, _, hGpos, _⟩
-                                        have hgLt : g.toNat < ps.nGroups.toNat := by
-                                          assumption
-                                        have hPne : (P.ng == 0) = false :=
-                                          beq_false_of_ne (by omega)
-                                        have hgEff : g.toNat < P.effNg := by
-                                          unfold UnifiedProb.effNg
-                                          simp only [hPne, Bool.false_eq_true, ↓reduceIte]
-                                          omega
-                                        have hgk := (hGpos (by omega)).2 ⟨g.toNat, hgEff⟩
-                                        have hle2 := decodeBlockKind_le_two hgk.1
-                                        have ggk : pb.gKindWs[g.toNat]'(by omega) =
-                                            pb.gKindWs.getD g.toNat 0#32 :=
-                                          getElem_eq_getD pb.gKindWs 0#32 (by omega) rfl
-                                        have h2 := bv32_toNat_two
-                                        rw [← ggk] at hle2
-                                        omega
-                                    · -- Loop 3 continues: measure decrease
-                                      tactic =>
-                                        have hgLt : g.toNat < ps.nGroups.toNat := by
-                                          assumption
-                                        have hg1 := bv64_add1_toNat g
-                                          (by unfold bwenMaxDim at hpMax; omega)
-                                        rw [hg1]; omega
-                                    · -- Loop 3 continues: invariant preservation
-                                      tactic =>
-                                        have hgLt : g.toNat < ps.nGroups.toNat := by
-                                          assumption
-                                        have hg1 := bv64_add1_toNat g
-                                          (by unfold bwenMaxDim at hpMax; omega)
-                                        refine ⟨by rw [hg1]; omega, fun k hk => ?_⟩
-                                        rw [hg1] at hk
-                                        by_cases hkg : k = g.toNat
-                                        · subst hkg
-                                          have gg0 : pb.gPtrWs[g.toNat]'(by omega) =
-                                              pb.gPtrWs.getD g.toNat 0#32 :=
-                                            getElem_eq_getD pb.gPtrWs 0#32 (by omega) rfl
-                                          have gg1 : pb.gPtrWs[g.toNat + 1]'(by omega) =
-                                              pb.gPtrWs.getD (g.toNat + 1) 0#32 :=
-                                            getElem_eq_getD pb.gPtrWs 0#32 (by omega) rfl
-                                          have ggk : pb.gKindWs[g.toNat]'(by omega) =
-                                              pb.gKindWs.getD g.toNat 0#32 :=
-                                            getElem_eq_getD pb.gKindWs 0#32 (by omega) rfl
-                                          have ggw : pb.gWws[g.toNat]'(by omega) =
-                                              pb.gWws.getD g.toNat 0#64 :=
-                                            getElem_eq_getD pb.gWws 0#64 (by omega) rfl
-                                          have hgwF : f64IsFinite
-                                              (pb.gWws.getD g.toNat 0#64) = true :=
-                                            ggw ▸ (f64IsFinite_iff_expMask _).mpr
-                                              (by assumption)
-                                          have hgwNN : 0 ≤ f64ValRat
-                                              (pb.gWws.getD g.toNat 0#64) :=
-                                            (fcmpLeaf_ge_zero_iff hgwF).mp
-                                              (ggw ▸ by assumption)
-                                          have h1lt := (pb.gPtrWs[g.toNat]'(by omega)).isLt
-                                          have h2lt := (pb.gPtrWs[g.toNat + 1]'(by omega)).isLt
-                                          have h2_32 := bv32_toNat_two
-                                          refine ⟨by rw [← gg0, ← gg1]; omega,
-                                            by rw [← gg1]; omega,
-                                            decodeBlockKind_isSome_of_le_two
-                                              (by rw [← ggk]; omega),
-                                            hgwF, hgwNN⟩
-                                        · exact hgrps k (by omega)
-                                    · -- Loop 3 `return false`: `!(gw >= 0.0)`
-                                      tactic =>
-                                        refine hQ false
-                                          (false_iff_not_exists fun P hVal => ?_)
-                                        rcases hVal with ⟨_, _, hPng, _, _, _, _, _, _, _, _,
-                                          _, _, _, _, _, _, _, _, _, _, _, hGpos, _⟩
-                                        have hgLt : g.toNat < ps.nGroups.toNat := by
-                                          assumption
-                                        have hPne : (P.ng == 0) = false :=
-                                          beq_false_of_ne (by omega)
-                                        have hgEff : g.toNat < P.effNg := by
-                                          unfold UnifiedProb.effNg
-                                          simp only [hPne, Bool.false_eq_true, ↓reduceIte]
-                                          omega
-                                        have hgk := (hGpos (by omega)).2 ⟨g.toNat, hgEff⟩
-                                        have ggw : pb.gWws[g.toNat]'(by omega) =
-                                            pb.gWws.getD g.toNat 0#64 :=
-                                          getElem_eq_getD pb.gWws 0#64 (by omega) rfl
-                                        have hge := (fcmpLeaf_ge_zero_iff hgk.2.1).mpr
-                                          (hgk.2.2 ▸ P.hgWeight ⟨g.toNat, hgEff⟩)
-                                        have hf : fcmpLeaf .ge .d
-                                            (pb.gWws.getD g.toNat 0#64) 0#64 = false :=
-                                          ggw ▸ by assumption
-                                        rw [hge] at hf; cases hf
-                                    · -- Loop 3 `return false`: `!iv_is_finite(gw)`
-                                      tactic =>
-                                        refine hQ false
-                                          (false_iff_not_exists fun P hVal => ?_)
-                                        rcases hVal with ⟨_, _, hPng, _, _, _, _, _, _, _, _,
-                                          _, _, _, _, _, _, _, _, _, _, _, hGpos, _⟩
-                                        have hgLt : g.toNat < ps.nGroups.toNat := by
-                                          assumption
-                                        have hPne : (P.ng == 0) = false :=
-                                          beq_false_of_ne (by omega)
-                                        have hgEff : g.toNat < P.effNg := by
-                                          unfold UnifiedProb.effNg
-                                          simp only [hPne, Bool.false_eq_true, ↓reduceIte]
-                                          omega
-                                        have hgk := (hGpos (by omega)).2 ⟨g.toNat, hgEff⟩
-                                        have ggw : pb.gWws[g.toNat]'(by omega) =
-                                            pb.gWws.getD g.toNat 0#64 :=
-                                          getElem_eq_getD pb.gWws 0#64 (by omega) rfl
-                                        have hne := (f64IsFinite_iff_expMask _).mp hgk.2.1
-                                        rw [← ggw] at hne; exact hne (by assumption)
-                                    · -- Loop 3 `return false`: `!(g0 < g1)`
-                                      tactic =>
-                                        refine hQ false
-                                          (false_iff_not_exists fun P hVal => ?_)
-                                        rcases hVal with ⟨_, _, hPng, _, _, _, _, _, _, _, _,
-                                          _, _, _, _, _, _, _, _, _, _, _, hGpos, _⟩
-                                        have hgLt : g.toNat < ps.nGroups.toNat := by
-                                          assumption
-                                        have hPne : (P.ng == 0) = false :=
-                                          beq_false_of_ne (by omega)
-                                        have hgEff : g.toNat < P.effNg := by
-                                          unfold UnifiedProb.effNg
-                                          simp only [hPne, Bool.false_eq_true, ↓reduceIte]
-                                          omega
-                                        have hgp := (hGpos (by omega)).1
-                                        have hmono := P.hgPtrMono ⟨g.toNat, hgEff⟩
-                                        have hg0Eq := hgp (⟨g.toNat, hgEff⟩ : Fin P.effNg).castSucc
-                                        have hg1Eq := hgp (⟨g.toNat, hgEff⟩ : Fin P.effNg).succ
-                                        dsimp only [Fin.val_castSucc, Fin.val_succ] at hg0Eq hg1Eq
-                                        have gg0 : pb.gPtrWs[g.toNat]'(by omega) =
-                                            pb.gPtrWs.getD g.toNat 0#32 :=
-                                          getElem_eq_getD pb.gPtrWs 0#32 (by omega) rfl
-                                        have gg1 : pb.gPtrWs[g.toNat + 1]'(by omega) =
-                                            pb.gPtrWs.getD (g.toNat + 1) 0#32 :=
-                                          getElem_eq_getD pb.gPtrWs 0#32 (by omega) rfl
-                                        have h1 := (pb.gPtrWs[g.toNat]'(by omega)).isLt
-                                        have h2 := (pb.gPtrWs[g.toNat + 1]'(by omega)).isLt
-                                        rw [← gg0] at hg0Eq; rw [← gg1] at hg1Eq
-                                        omega
-                                    · -- Exit Loop 3 `return false`: `group_ptr[ng] != p`
-                                      tactic =>
-                                        refine hQ false
-                                          (false_iff_not_exists fun P hVal => ?_)
-                                        rcases hVal with ⟨_, hPp, hPng, _, _, _, _, _, _, _, _,
-                                          _, _, _, _, _, _, _, _, _, _, _, hGpos, _⟩
-                                        have hPne : (P.ng == 0) = false :=
-                                          beq_false_of_ne (by omega)
-                                        have hgp := (hGpos (by omega)).1
-                                        have hlast := P.hgPtrLast
-                                        have hEq := hgp ⟨P.effNg, Nat.lt_succ_self _⟩
-                                        have hEffEq : P.effNg = ps.nGroups.toNat := by
-                                          unfold UnifiedProb.effNg
-                                          simp only [hPne, Bool.false_eq_true, ↓reduceIte]
-                                          exact hPng.symm
-                                        dsimp only at hEq
-                                        have hfin : (⟨P.effNg, Nat.lt_succ_self _⟩ :
-                                            Fin ((if P.ng == 0 then 1 else P.ng) + 1)) =
-                                            ⟨if P.ng == 0 then 1 else P.ng,
-                                              Nat.lt_succ_self _⟩ := rfl
-                                        rw [hfin, hlast, ← hPp] at hEq
-                                        rw [hEffEq] at hEq
-                                        have gle : pb.gPtrWs[ps.nGroups.toNat]'(by omega) =
-                                            pb.gPtrWs.getD ps.nGroups.toNat 0#32 :=
-                                          getElem_eq_getD pb.gPtrWs 0#32 (by omega) rfl
-                                        have hne : BitVec.zeroExtend 64
-                                            (pb.gPtrWs[ps.nGroups.toNat]'(by omega)) ≠
-                                            ps.p := by assumption
-                                        apply hne; apply BitVec.eq_of_toNat_eq
-                                        rw [gle, BitVec.toNat_setWidth]
-                                        have hlt :=
-                                          (pb.gPtrWs.getD ps.nGroups.toNat 0#32).isLt
-                                        rw [Nat.mod_eq_of_lt (by omega), hEq]
-                                    · -- Exit Loop 3 `return true`: `group_ptr[ng] == p`!
-                                      tactic =>
-                                        refine hQ true ⟨fun _ => ?_, fun _ => rfl⟩
-                                        have hngNe : (ps.nGroups.toNat == 0) = false :=
-                                          beq_false_of_ne (by omega)
-                                        have hgp0 : (pb.gPtrWs.getD 0 0#32).toNat = 0 := by
-                                          have g0e : pb.gPtrWs[0]'(by omega) =
-                                              pb.gPtrWs.getD 0 0#32 :=
-                                            getElem_eq_getD pb.gPtrWs 0#32 (by omega) rfl
-                                          have h0 : BitVec.zeroExtend 64
-                                              (pb.gPtrWs[0]'(by omega)) = 0#64 := by
-                                            assumption
-                                          have h0n := congrArg BitVec.toNat h0
-                                          rw [g0e, BitVec.toNat_setWidth] at h0n
-                                          have hlt := (pb.gPtrWs.getD 0 0#32).isLt
-                                          simp only [BitVec.toNat_ofNat] at h0n; omega
-                                        have hgpLast :
-                                            (pb.gPtrWs.getD ps.nGroups.toNat 0#32).toNat =
-                                            ps.p.toNat := by
-                                          have gle : pb.gPtrWs[ps.nGroups.toNat]'(by omega) =
-                                              pb.gPtrWs.getD ps.nGroups.toNat 0#32 :=
-                                            getElem_eq_getD pb.gPtrWs 0#32 (by omega) rfl
-                                          have hl : BitVec.zeroExtend 64
-                                              (pb.gPtrWs[ps.nGroups.toNat]'(by omega)) =
-                                              ps.p := by assumption
-                                          have hln := congrArg BitVec.toNat hl
-                                          rw [gle, BitVec.toNat_setWidth] at hln
-                                          have hlt :=
-                                            (pb.gPtrWs.getD ps.nGroups.toNat 0#32).isLt
-                                          omega
-                                        refine ⟨{
-                                          n := ps.n.toNat
-                                          p := ps.p.toNat
-                                          ng := ps.nGroups.toNat
-                                          hn := ⟨hnPos, hnMax⟩
-                                          hp := ⟨hpPos, hpMax⟩
-                                          hng := hngLe
-                                          X := fun i j => f64ValRat
-                                            (pb.xWs.getD (j.val * ps.n.toNat + i.val) 0#64)
-                                          y := fun i => f64ValRat (pb.yWs.getD i.val 0#64)
-                                          lamPos := fun j =>
-                                            f64ValRat (pb.lpWs.getD j.val 0#64)
-                                          lamNeg := fun j =>
-                                            f64ValRat (pb.lnWs.getD j.val 0#64)
-                                          rho := fun j =>
-                                            f64ValRat (pb.rhoWs.getD j.val 0#64)
-                                          lo := fun j =>
-                                            (decodeLoBound
-                                              (pb.loWs.getD j.val 0#64)).getD none
-                                          hi := fun j =>
-                                            (decodeHiBound
-                                              (pb.hiWs.getD j.val 0#64)).getD none
-                                          hlamPos := fun j => (hcolsAll j).2.1
-                                          hlamNeg := fun j => (hcolsAll j).2.2.2.1
-                                          hrho := fun j => (hcolsAll j).2.2.2.2.2.1
-                                          hbox := fun j => by
-                                            obtain ⟨loO, hiO, h1, h2, h3⟩ :=
-                                              (hcolsAll j).2.2.2.2.2.2.1
-                                            rw [h1, h2]; exact h3
-                                          gPtr := fun k => (pb.gPtrWs.getD k.val 0#32).toNat
-                                          gKind := fun g =>
-                                            (decodeBlockKind
-                                              (pb.gKindWs.getD g.val 0#32).toNat).getD .bwen
-                                          gWeight := fun g =>
-                                            f64ValRat (pb.gWws.getD g.val 0#64)
-                                          hgPtr0 := hgp0
-                                          hgPtrLast := by
-                                            simp only [hngNe, Bool.false_eq_true, ↓reduceIte]
-                                            exact hgpLast
-                                          hgPtrMono := fun g => by
-                                            have hgLt : g.val < ps.nGroups.toNat := by
-                                              have := g.isLt
-                                              simp only [hngNe, Bool.false_eq_true,
-                                                ↓reduceIte] at this
-                                              exact this
-                                            exact (hgrps g.val (by omega)).1
-                                          hgWeight := fun g => by
-                                            have hgLt : g.val < ps.nGroups.toNat := by
-                                              have := g.isLt
-                                              simp only [hngNe, Bool.false_eq_true,
-                                                ↓reduceIte] at this
-                                              exact this
-                                            exact (hgrps g.val (by omega)).2.2.2.2
-                                        }, ?_⟩
-                                        refine ⟨rfl, rfl, rfl,
-                                          by assumption, by assumption, by assumption,
-                                          by assumption, by assumption, by assumption,
-                                          by assumption,
-                                          fun _ => ⟨by assumption, by assumption,
-                                            by assumption⟩,
-                                          hxL, hyL, hlpL, hlnL, hrhoL, hloL, hhiL,
-                                          fun _ => ⟨hgpL, hgkL, hgwL⟩,
-                                          fun i j =>
-                                            ⟨(hcolsAll j).2.2.2.2.2.2.2 i.val i.isLt, rfl⟩,
-                                          fun i => ⟨hyAll i, rfl⟩,
-                                          fun j => by
-                                            obtain ⟨h1, _, h2, _, h3, _,
-                                              ⟨loO, hiO, hlo, hhi, _⟩, _⟩ := hcolsAll j
-                                            exact ⟨h1, rfl, h2, rfl, h3, rfl,
-                                              by dsimp only; rw [hlo]; rfl,
-                                              by dsimp only; rw [hhi]; rfl⟩,
-                                          fun _ => ⟨fun _ => rfl, fun g => by
-                                            have hgLt : g.val < ps.nGroups.toNat := by
-                                              have := g.isLt
-                                              unfold UnifiedProb.effNg at this
-                                              simp only [hngNe, Bool.false_eq_true,
-                                                ↓reduceIte] at this
-                                              exact this
-                                            have hgg := hgrps g.val (by omega)
-                                            cases hdk : decodeBlockKind
-                                                (pb.gKindWs.getD g.val 0#32).toNat with
-                                            | none => rw [hdk] at hgg; cases hgg.2.2.1
-                                            | some bk =>
-                                              exact ⟨by dsimp only; rw [hdk]; rfl,
-                                                hgg.2.2.2.1, rfl⟩⟩,
-                                          fun h0 => absurd h0 (by dsimp only; omega)⟩
-                      · -- Exit Loop 2: `n_groups == 0`: return `true` with single BWEN block!
-                        tactic =>
-                          have hcolsAll : ∀ j : Fin ps.p.toNat,
-                              validateColProp pb ps.n.toNat j.val :=
-                            fun j => hcols j.val (by omega)
-                          refine hQ true ⟨fun _ => ?_, fun _ => rfl⟩
-                          have hng0 : ps.nGroups.toNat = 0 := by
-                            have hle : ¬((0 : BitVec 64).toNat < ps.nGroups.toNat) := by
-                              assumption
-                            rw [bv64_toNat_zero] at hle; omega
-                          refine ⟨{
-                            n := ps.n.toNat
-                            p := ps.p.toNat
-                            ng := 0
-                            hn := ⟨hnPos, hnMax⟩
-                            hp := ⟨hpPos, hpMax⟩
-                            hng := Nat.zero_le _
-                            X := fun i j =>
-                              f64ValRat (pb.xWs.getD (j.val * ps.n.toNat + i.val) 0#64)
-                            y := fun i => f64ValRat (pb.yWs.getD i.val 0#64)
-                            lamPos := fun j => f64ValRat (pb.lpWs.getD j.val 0#64)
-                            lamNeg := fun j => f64ValRat (pb.lnWs.getD j.val 0#64)
-                            rho := fun j => f64ValRat (pb.rhoWs.getD j.val 0#64)
-                            lo := fun j =>
-                              (decodeLoBound (pb.loWs.getD j.val 0#64)).getD none
-                            hi := fun j =>
-                              (decodeHiBound (pb.hiWs.getD j.val 0#64)).getD none
-                            hlamPos := fun j => (hcolsAll j).2.1
-                            hlamNeg := fun j => (hcolsAll j).2.2.2.1
-                            hrho := fun j => (hcolsAll j).2.2.2.2.2.1
-                            hbox := fun j => by
-                              obtain ⟨loO, hiO, h1, h2, h3⟩ := (hcolsAll j).2.2.2.2.2.2.1
-                              rw [h1, h2]; exact h3
-                            gPtr := fun k => if k.val == 0 then 0 else ps.p.toNat
-                            gKind := fun _ => .bwen
-                            gWeight := fun _ => 0
-                            hgPtr0 := rfl
-                            hgPtrLast := rfl
-                            hgPtrMono := fun g => by
-                              have hg0 : g.val = 0 := by
-                                have hlt := g.isLt
-                                simp only [beq_self_eq_true, ↓reduceIte] at hlt; omega
-                              simp only [Fin.val_castSucc, Fin.val_succ, hg0, beq_self_eq_true,
-                                ↓reduceIte, show (0 + 1 == 0) = false from rfl, Bool.false_eq_true]
-                              omega
-                            hgWeight := fun _ => Rat.le_refl
-                          }, ?_⟩
-                          refine ⟨rfl, rfl, hng0,
-                            by assumption, by assumption, by assumption, by assumption,
-                            by assumption, by assumption, by assumption,
-                            fun h => by dsimp only at h; omega,
-                            hxL, hyL, hlpL, hlnL, hrhoL, hloL, hhiL,
-                            fun h => by dsimp only at h; omega,
-                            fun i j => ⟨(hcolsAll j).2.2.2.2.2.2.2 i.val i.isLt, rfl⟩,
-                            fun i => ⟨hyAll i, rfl⟩,
-                            fun j => by
-                              obtain ⟨h1, _, h2, _, h3, _, ⟨loO, hiO, hlo, hhi, _⟩, _⟩ :=
-                                hcolsAll j
-                              exact ⟨h1, rfl, h2, rfl, h3, rfl,
-                                by dsimp only; rw [hlo]; rfl,
-                                by dsimp only; rw [hhi]; rfl⟩,
-                            fun h => by dsimp only at h; omega,
-                            fun _ => ⟨rfl, rfl, fun _ => ⟨rfl, rfl⟩⟩⟩
+                  have hxNe : ps.pX ≠ 0#64 := by assumption
+                  have hyNe : ps.pY ≠ 0#64 := by assumption
+                  have hlpNe : ps.pLamPos ≠ 0#64 := by assumption
+                  have hlnNe : ps.pLamNeg ≠ 0#64 := by assumption
+                  have hrhoNe : ps.pRho ≠ 0#64 := by assumption
+                  have hloNe : ps.pLo ≠ 0#64 := by assumption
+                  have hhiNe : ps.pHi ≠ 0#64 := by assumption
+                  fsplit_wp (validate_prob_loop2_wp hmU hnPos hnMax hpPos hpMax
+                    hxNe hyNe hlpNe hlnNe hrhoNe hloNe hhiNe
+                    hxL hyL hlpL hlnL hrhoL hloL hhiL hgL hyAll hQ)
 
 /-! ## 4. `bwen_group_is_pure_wp` -/
 

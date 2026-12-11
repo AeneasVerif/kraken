@@ -8,10 +8,8 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.CheckerSpecs
 import LeanQbe.T.Examples.NumOpt.Proofs.CheckerHelpers
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # `NumOpt.Proofs.Checker.DualLower`: FrameCalc WP Proof for `bwen_dual_lower` (`<= std3`)
@@ -29,6 +27,7 @@ set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
 set_option framecalc.foldPk true
+set_option framecalc.normIdx true
 
 namespace LeanQbe.T.Examples.NumOpt.Proofs.Checker.DualLower
 
@@ -80,7 +79,6 @@ private theorem normSq_congr_dim {n n' : Nat} (heq : n' = n) (thetaWs : List (Bi
       normSq (fun i : Fin n => f64ValRat (thetaWs.getD i.val 0#64)) := by
   subst heq; rfl
 
-set_option maxHeartbeats 600000 in
 /-- `bwen_dual_lower` satisfies `bwenDualLowerSpec`. -/
 public theorem bwen_dual_lower_wp (Γ : Env)
     (hAddHi : Γ.Has "f64_add_hi" f64AddHiSpec)

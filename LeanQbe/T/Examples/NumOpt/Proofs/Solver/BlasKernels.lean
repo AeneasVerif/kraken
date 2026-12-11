@@ -8,10 +8,8 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.SolverSpecs
 import LeanQbe.T.Examples.NumOpt.Proofs.SolverHelpers
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -31,6 +29,7 @@ set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
 set_option framecalc.foldPk true
+set_option framecalc.normIdx true
 
 namespace LeanQbe.T.Examples.NumOpt.Proofs.Solver.BlasKernels
 
@@ -758,7 +757,6 @@ private theorem dotSoundTailInv_finish {as bs : List (BitVec 64)} {n : Nat} {s j
   rw [← hdotEq, ← habsEq] at hbd
   exact ⟨fun i => hfinK i.val i.isLt, d, c_eta, hd, hc, hbd⟩
 
-set_option maxHeartbeats 900000 in
 /-- `bwen_vsolv_dot` satisfies `bwenVsolvDotSpec` for both aliased and disjoint inputs. -/
 public theorem bwen_vsolv_dot_wp (Γ : Env) :
     ∀ xs m Q X, bwenVsolvDotSpec xs m Q X → Func.wp Γ bwen_vsolv_dot_body xs m Q X := by
@@ -830,7 +828,10 @@ public theorem bwen_vsolv_dot_wp (Γ : Env) :
                 exact dotSoundLoop4Inv_step (by omega) (by omega) (by omega) hn58 hSnd1
                   hs0' hs1' hs2' hs3'
           · ftactic =>
-              have hnotLt : ¬(i.toNat < n4) := by dsimp only [n4]; exact by assumption
+              have hnotLt : ¬(i.toNat < n4) := by
+                dsimp only [n4]
+                rw [BitVec.toNat_and, show (~~~3#64).toNat = 18446744073709551612 from rfl]
+                omega
               have hiEq : i.toNat = n4 := by omega
               refine wp_loop_inv_same (ts := [i64, f64])
                 (fun (j, s, ()) =>
@@ -1258,7 +1259,6 @@ private theorem refreshRowInv_finish {P : UnifiedProb} {betaWs rCur : List (BitV
   rw [hresEq] at hrErr
   grind
 
-set_option maxHeartbeats 600000 in
 /-- `bwen_vsolv_refresh_residual` satisfies `bwenVsolvRefreshResidualSpec`. -/
 public theorem bwen_vsolv_refresh_residual_wp (Γ : Env)
     (hAxpy : Γ.Has "bwen_vsolv_axpy" bwenVsolvAxpySpec) :
