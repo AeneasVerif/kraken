@@ -14,7 +14,7 @@ meta import LeanQbe.T.Frontend.C0.ProjectElab
 /-!
 # `NumOpt.Proofs.L0VerifiedSolverSpecs`: Canonical Specs for Direct Verified `ℓ₀` BnB Solver
 
-Decouples the parallel `Proofs/L0Solver/*` leaves and reuses the entire 31-function `CheckerSpecs`
+Decouples the parallel `Proofs/L0Solver/*` leaves and reuses the entire 39-function `CheckerSpecs`
 prefix verbatim via `bwenL0VerifiedSolverFns_eq`:
 1. `BwenL0VsolvStateStruct/Mem` (`160` B), `L0VsolvBufs`, `L0VsolvBufsWf`, `L0VsolvStateMem`.
 2. Pure `UnifiedProb` `ℓ₀` objective, node assignment/stack decoding, `L0OpenStackInv`, and

@@ -12,10 +12,15 @@ meta import LeanQbe.T.Examples.NumOpt.Src.HeaderElab
 /-!
 # `NumOpt.Src.L0Checker`: Elaborated C0 IR for `bwen_l0_checker.h`
 
-Elaborates the dual-compiled C0++/C++17 a posteriori `L0B1` Branch-and-Bound proof-tree checker
+Elaborates the dual-compiled C0/C++17 a posteriori `L0B1` Branch-and-Bound proof-tree checker
 (`bwen_l0_checker.h`, including `bwen_checker.h` and `iv64.h`) directly from disk into kernel
 `LeanQbe.T.Fn` definitions, `fns_wf`, and the exit-free module `bwenL0CheckerMod` (`<= std3`,
 zero `*Lemmas*` imports).
+
+Note: `Spec/L0BnbDuality.lean` proves the mathematical soundness of the `L0B1` proof-tree rules,
+whereas `bwenL0CheckerMod` itself has only C0 IR elaboration and `fns_wf` (no Lean WP / `ModuleOk`
+code proofs). For the directly `ModuleOk`-verified x86-64 solver, see `bwen_l0_verified_solver.h`,
+`NumOpt.L0Proc`, and `NativeNumOptL0Solver`.
 -/
 
 set_option autoImplicit false
