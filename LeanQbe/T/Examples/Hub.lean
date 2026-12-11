@@ -932,6 +932,7 @@ public import LeanQbe.T.Examples.Codecs.ProofsUtf8
 public import LeanQbe.T.Examples.Codecs.Spec
 public import LeanQbe.T.Examples.Cpc.Audit
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CertModeBridge
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.DagBridges
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.DagProj
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Replay

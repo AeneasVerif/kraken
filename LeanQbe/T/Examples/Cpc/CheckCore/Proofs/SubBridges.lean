@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges1
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.RulesBridges
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.RulesArrayBridges
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.AcCrpLia
+import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Init.GrindInstances.Ring.Int
@@ -969,31 +970,14 @@ private def ReplayInvExt (d : DagView) (M : Model d.sigExt)
 
 private theorem rawResolvePrems?_holdsExt {d : DagView} {M : Model d.sigExt}
     {stepIdx : Nat} {facts : Array (Option TermId)} {scopes : List (Nat × TermId)}
-    (hInv : ReplayInvExt d M stepIdx facts scopes) (hAll : AllScopeHypsExt d M scopes) :
-    ∀ {prems : List FactId} {tids : List TermId},
-      rawResolvePrems? stepIdx facts prems = some tids →
-      ∀ t ∈ tids, t.toNat < d.nNodes ∧ d.holdsTermExt M t
-  | [], tids, hRes, _, hMem => by
-    simp only [rawResolvePrems?, Option.some.injEq] at hRes; subst hRes; cases hMem
-  | pf :: rest, tids, hRes, t, hMem => by
-    unfold rawResolvePrems? at hRes
-    by_cases hpf : pf.toNat < stepIdx; rotate_left; · simp [hpf] at hRes
-    simp only [hpf, ↓reduceIte] at hRes
-    cases hf : facts[pf.toNat]? with
-    | none => rw [hf] at hRes; cases hRes
-    | some o =>
-      cases o with
-      | none => rw [hf] at hRes; cases hRes
-      | some tid =>
-        rw [hf] at hRes
-        cases hr : rawResolvePrems? stepIdx facts rest with
-        | none => rw [hr] at hRes; cases hRes
-        | some restTids =>
-          rw [hr] at hRes; simp only [Option.some.injEq] at hRes; subst hRes
-          rcases List.mem_cons.mp hMem with rfl | hTl
-          · rcases hInv.2.2 pf.toNat t hf with ⟨hLt, hImp⟩
-            exact ⟨hLt, hImp fun sc hsc _ => hAll sc hsc⟩
-          · exact rawResolvePrems?_holdsExt hInv hAll hr t hTl
+    (hInv : ReplayInvExt d M stepIdx facts scopes) (hAll : AllScopeHypsExt d M scopes)
+    {prems : List FactId} {tids : List TermId}
+    (hRes : rawResolvePrems? stepIdx facts prems = some tids) :
+    ∀ t ∈ tids, t.toNat < d.nNodes ∧ d.holdsTermExt M t := by
+  intro t hMem
+  rcases (rawResolvePrems?_forall_of_some hRes).2 t hMem with ⟨pf, _, _, hfj⟩
+  rcases hInv.2.2 pf.toNat t hfj with ⟨hLt, hImp⟩
+  exact ⟨hLt, hImp fun sc hsc _ => hAll sc hsc⟩
 
 private theorem replayInvExt_push_same {d : DagView} {M : Model d.sigExt}
     {stepIdx : Nat} {facts : Array (Option TermId)} {scopes : List (Nat × TermId)} {concl : TermId}
