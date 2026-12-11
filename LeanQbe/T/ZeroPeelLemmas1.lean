@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.ZeroPeel
 public import LeanQbe.T.ZeroPeelLemmasBase
+public import LeanQbe.T.ZeroPeelCoreLemmas
 public import LeanQbe.T.TFlatShiftKitLemmas
 public import LeanQbe.T.Wf
 public import LeanQbe.T.FlatLemmas
@@ -517,79 +518,8 @@ public theorem peelSingle_wp {cfg : ZeroPeelConfig} {Γ : Env} {rs ts0 : List Ty
 /-! ## Byte-splatting & `Mem.storeBytes` algebra -/
 
 private theorem toBytes_toInt_eq_toNat (n : Nat) (v : BitVec (8 * n)) :
-    Int.toBytes n v.toInt = Int.toBytes n (v.toNat : Int) := by
-  rw [← Int.toBytes_emod n v.toInt, ← Int.toBytes_emod n (v.toNat : Int)]
-  congr 1
-  simp only [Int.take]
-  have hlt := v.isLt
-  have hc := BitVec.toInt_eq_toNat_cond v
-  have hp : ((2 ^ (8 * n) : Nat) : Int) = (2 : Int) ^ (8 * n) := by push_cast; rfl
-  rw [← hp]
-  split at hc
-  · rw [hc]
-  · rw [hc]
-    have hmod :
-        ((v.toNat : Int) - ((2 ^ (8 * n) : Nat) : Int)) % ((2 ^ (8 * n) : Nat) : Int) =
-          (v.toNat : Int) % ((2 ^ (8 * n) : Nat) : Int) := by
-      have h1 : (v.toNat : Int) - ((2 ^ (8 * n) : Nat) : Int) =
-          (v.toNat : Int) + (-1) * ((2 ^ (8 * n) : Nat) : Int) := by omega
-      rw [h1, Int.add_mul_emod_self_right]
-    rw [hmod]
-
-private theorem toBytes_add (a b : Nat) (x : Nat) :
-    Int.toBytes (a + b) (x : Int) =
-      Int.toBytes a (x : Int) ++ Int.toBytes b ((x / 256 ^ a : Nat) : Int) := by
-  induction a generalizing x with
-  | zero => rw [Nat.zero_add, Nat.pow_zero, Nat.div_one]; rfl
-  | succ a ih =>
-    rw [Nat.succ_add]
-    dsimp only [Int.toBytes]
-    congr 1
-    have hd : ((x : Int) / 256) = ((x / 256 : Nat) : Int) := by omega
-    rw [hd, ih (x / 256), Nat.div_div_eq_div_mul, ← Nat.pow_succ']
-    rfl
-
-private theorem toBytes_add_mul (a b x y : Nat) (hx : x < 2 ^ (8 * a)) :
-    Int.toBytes (a + b) ((x + 2 ^ (8 * a) * y : Nat) : Int) =
-      Int.toBytes a (x : Int) ++ Int.toBytes b (y : Int) := by
-  have hp : 256 ^ a = 2 ^ (8 * a) := by
-    rw [show (256 : Nat) = 2 ^ 8 by decide, ← Nat.pow_mul]
-  rw [toBytes_add, hp]
-  congr 1
-  · rw [← Int.toBytes_emod a ((x + 2 ^ (8 * a) * y : Nat) : Int), ← Int.toBytes_emod a (x : Int)]
-    congr 1
-    simp only [Int.take]
-    have hpz : ((2 ^ (8 * a) : Nat) : Int) = (2 : Int) ^ (8 * a) := by push_cast; rfl
-    rw [← hpz]
-    push_cast
-    rw [Int.add_mul_emod_self_left]
-  · have hd : (x + 2 ^ (8 * a) * y) / 2 ^ (8 * a) = y := by
-      rw [Nat.add_mul_div_left _ _ (Nat.pow_pos (by decide)), Nat.div_eq_of_lt hx]; omega
-    rw [hd]
-
-private theorem nat_lor_two_mul (a b : Nat) :
-    a ||| (2 * b) = 2 * ((a / 2) ||| b) + a % 2 := by
-  apply Nat.eq_of_testBit_eq
-  intro i
-  cases i with
-  | zero => simp [Nat.testBit_zero]
-  | succ j =>
-    rw [Nat.testBit_or, Nat.testBit_succ, Nat.testBit_succ, Nat.testBit_succ]
-    have h1 : (2 * b) / 2 = b := by omega
-    have h2 : (2 * ((a / 2) ||| b) + a % 2) / 2 = (a / 2) ||| b := by omega
-    rw [h1, h2, Nat.testBit_or]
-
-private theorem nat_lor_shiftLeft (k x y : Nat) (hx : x < 2 ^ k) :
-    x ||| (y <<< k) = x + 2 ^ k * y := by
-  induction k generalizing x y with
-  | zero =>
-    have hx0 : x = 0 := by omega
-    subst hx0; simp
-  | succ k ih =>
-    have hsh : y <<< (k + 1) = 2 * (y <<< k) := by rw [Nat.shiftLeft_succ, Nat.mul_comm]
-    rw [hsh, nat_lor_two_mul, ih (x / 2) y (by rw [Nat.pow_succ] at hx; omega)]
-    rw [Nat.pow_succ, Nat.mul_comm (2 ^ k) 2, Nat.mul_assoc]
-    omega
+    Int.toBytes n v.toInt = Int.toBytes n (v.toNat : Int) :=
+  toBytes_bv_mod (Nat.le_refl _) v
 
 private theorem dupHalf_toNat_eq (k : Nat) (x : BitVec 64)
     (hk : 2 * (8 * k) ≤ 64) (hx : x.toNat < 2 ^ (8 * k)) :
@@ -805,6 +735,13 @@ public theorem storeOk_iff_forall_mem (m : Mem 64) (t : Ty) (a : BitVec 64) :
   · intro hall j hj; exact hall j (List.mem_range.2 hj)
   · intro hall j hj; exact hall j (List.mem_range.1 hj)
 
+public theorem storeMem_preserves_dom (m : Mem 64) (t : Ty) (a : BitVec 64) (v : Val t)
+    (hOk : storeOk m t a) (q : BitVec 64) :
+    ((storeMem m t a v).get? q).isSome = (m.get? q).isSome := by
+  rw [storeOk_iff_forall_mem] at hOk
+  rw [storeMem_eq_storeBytes]
+  exact storeBytes_preserves_dom m a _ (by simpa [Int.toBytes_length] using hOk) q
+
 private theorem get?_storeBytes_isSome_of_all_mem (m : Mem 64) (a : BitVec 64) (bs : List UInt8)
     (hmem : ∀ j < bs.length, (m.get? (a + BitVec.ofNat 64 j)).isSome = true) (k : BitVec 64) :
     ((m.storeBytes a bs).get? k).isSome = (m.get? k).isSome := by
@@ -858,12 +795,6 @@ public theorem storeOk_split_8 (m : Mem 64) (t : Ty) (ptr0 : BitVec 64)
       (ptr0 + BitVec.ofNat 64 (t.bytes * j)) + BitVec.ofNat 64 rem := by
     rw [BitVec.add_assoc, BitVec.add_assoc, ← BitVec.ofNat_add, ← BitVec.ofNat_add, hidx]
   exact haddr ▸ hS
-
-private theorem list_replicate_add {α : Type} (n m : Nat) (x : α) :
-    List.replicate (n + m) x = List.replicate n x ++ List.replicate m x := by
-  induction n with
-  | zero => simp
-  | succ n ih => rw [Nat.succ_add, List.replicate_succ, List.replicate_succ, ih, List.cons_append]
 
 public theorem flatten_replicate_flatten {α : Type} (n k : Nat) (xs : List α) :
     List.flatten (List.replicate n (List.flatten (List.replicate k xs))) =
@@ -1634,22 +1565,27 @@ public theorem runScalarMem_step {JLoop : Cont [i64]}
 public theorem bv64_setWidth_toBits (v : BitVec 64) :
     (BitVec.setWidth (8 * (Ty.bits 64).bytes) (toBits (Ty.bits 64) v)).toInt = v.toInt := rfl
 
+public theorem storeMem_i64_prepend_bytes_rest (mem : Mem 64) (a : BitVec 64) (x : BitVec 64)
+    (rest : List UInt8) (hLen : 8 + rest.length ≤ 2 ^ 64) :
+    (storeMem mem i64 a x).storeBytes (a + BitVec.ofNat 64 8) rest =
+      mem.storeBytes a (Int.toBytes 8 x.toInt ++ rest) := by
+  have hi64B : i64.bytes = 8 := rfl
+  have h8 : (Int.toBytes 8 x.toInt).length = 8 := Int.toBytes_length 8 _
+  have hp8 : a + BitVec.ofNat 64 8 = a + BitVec.ofNat 64 (Int.toBytes 8 x.toInt).length := by
+    rw [h8]
+  rw [storeMem_eq_storeBytes, bv64_setWidth_toBits, hi64B, hp8,
+    storeBytes_append mem a _ rest (by rw [h8]; exact hLen)]
+
 public theorem storeMem_i64_prepend_bytes (mem : Mem 64) (p fill64 : BitVec 64) (k : Nat)
     (hk : 8 * (k + 1) ≤ 2 ^ 64) :
     (storeMem mem i64 p fill64).storeBytes (p + BitVec.ofNat 64 8)
       (List.replicate k (Int.toBytes 8 fill64.toInt)).flatten =
     mem.storeBytes p (List.replicate (k + 1) (Int.toBytes 8 fill64.toInt)).flatten := by
-  have hi64B : i64.bytes = 8 := rfl
   have hWLen : (Int.toBytes 8 fill64.toInt).length = 8 := toBytes_length ..
   have hRLen : (List.replicate k (Int.toBytes 8 fill64.toInt)).flatten.length = 8 * k := by
     rw [length_flatten_replicate, hWLen, Nat.mul_comm]
-  have hLenBound : (Int.toBytes 8 fill64.toInt).length +
-      (List.replicate k (Int.toBytes 8 fill64.toInt)).flatten.length ≤ 2 ^ 64 := by
-    rw [hWLen, hRLen]; omega
-  have hp8 : p + BitVec.ofNat 64 8 =
-      p + BitVec.ofNat 64 (Int.toBytes 8 fill64.toInt).length := by rw [hWLen]
-  rw [storeMem_eq_storeBytes, bv64_setWidth_toBits, hi64B, hp8,
-    storeBytes_append _ _ _ _ hLenBound, List.replicate_succ, List.flatten_cons]
+  rw [storeMem_i64_prepend_bytes_rest mem p fill64 _ (by rw [hRLen]; omega),
+    List.replicate_succ, List.flatten_cons]
 
 public theorem mkStoreChainGoRest_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {fill64 : BitVec 64} {stepK : Nat} {JWide : Cont [i64]} {ptr0 iVal : BitVec 64} :

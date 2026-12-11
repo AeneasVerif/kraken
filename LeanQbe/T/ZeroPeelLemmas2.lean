@@ -622,19 +622,6 @@ private theorem wfCheck_mkMultiWideBody {rs : List Ty} {GOuter : List Ty} {DOute
     exact wfCheck_emitWideStreams 64 stepK hLab0 stores [.bool, .bits 64] 1 1
       (by simp) hSts rfl rfl
 
-private theorem allIdxPairs_mem {α : Type} {xs : List α} {a b : α}
-    (h : (a, b) ∈ allIdxPairs xs) : a ∈ xs ∧ b ∈ xs := by
-  induction xs with
-  | nil => simp [allIdxPairs] at h
-  | cons x xs ih =>
-    dsimp only [allIdxPairs] at h
-    rw [List.mem_append] at h
-    rcases h with h1 | h2
-    · obtain ⟨y, hy, heq⟩ := List.mem_map.mp h1
-      cases heq; exact ⟨List.Mem.head _, List.Mem.tail _ hy⟩
-    · obtain ⟨ha, hb⟩ := ih h2
-      exact ⟨List.Mem.tail _ ha, List.Mem.tail _ hb⟩
-
 private abbrev listGet?_append_left_lt (G1 G2 : List Ty) {k : Nat} (hk : k < G1.length)
     (h : listGet? G1 k = some i64) : listGet? (G1 ++ G2) k = some i64 :=
   (PassFlatKit.listGet?_append_left (xs := G1) (ys := G2) hk).trans h

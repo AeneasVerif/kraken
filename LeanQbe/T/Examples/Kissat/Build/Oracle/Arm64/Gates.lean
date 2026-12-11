@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Gates
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS57
@@ -72,8 +73,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "tn///+u/wdzyl//tF000122000"]
   { h with crossData := CrossOracleS57.cd_arm_kissat_eliminate_variable_score }
 @[expose] def ext_kissat_eliminate_variable_score : List (SigEntry × Nat) :=
-  [(("f64u_from_u64", [i64], [i64]), 16),
-   (("f64s_add", [i64, i64], [i64]), 80)]
+  Oracle.Gates.ext_kissat_eliminate_variable_score
 
 @[expose] def hint_kissat_elim_heap_up : armIsa.Hints := _decH #[
   "O4A160F0N0C11130D2B0B0N271809140426060N200N4B093B3000000033F1ID6F1B341007F1ID6FS8Q7H38",
@@ -100,7 +100,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "WW00Z///t/ll/lmuZ//l//t/ll/lmuZ//+l/sdxz+/y/muZu/nl/nV0001620467800"]
   { h with crossData := CrossOracleS58.cd_arm_kissat_elim_heap_push }
 @[expose] def ext_kissat_elim_heap_push : List (SigEntry × Nat) :=
-  [(("kissat_eliminate_variable_score", [i64, i32], [i64]), 112)]
+  Oracle.Gates.ext_kissat_elim_heap_push
 
 @[expose] def hint_kissat_bve_elim_clause : armIsa.Hints := _decH #[
   "XE4S2S0T191B191409041409041O0414040O041P1U1Q1V140K0R0S3T094F090F0F0C2B191E14040E0E0B04",
@@ -109,7 +109,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "3XT2303XC2230A46F6768616D636T6D626YahWXuZmrgXYWeXaoD0YWWfWnWeeWWWWWWWYWeWW00XWWamemaaW",
   "eWWWWWXWaea00YafWWuXmWWeWWWWaYC0Zy//s/k/tt/lx////z/tltV0001B204678A9BCD00"]
 @[expose] def ext_kissat_bve_elim_clause : List (SigEntry × Nat) :=
-  [(("kissat_elim_heap_push", [i64, i64, i32], [i64]), 176)]
+  Oracle.Gates.sigs_kissat_bve_elim_clause.zip [176]
 
 @[expose] def hint_kissat_find_and_gate : armIsa.Hints :=
   let h := _decH #[
@@ -132,7 +132,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "l/lzlz///dp/+/vl/klytyt+//xv+j/+kllvdtc++f/o/vdo/++y/b+h/b/z//+30005B204678A9BCD00"]
   { h with crossData := CrossOracleS58.cd_arm_kissat_find_and_gate }
 @[expose] def ext_kissat_find_and_gate : List (SigEntry × Nat) :=
-  [(("kissat_bve_elim_clause", [i64, i32, i32], []), 288)]
+  Oracle.Gates.sigs_kissat_find_and_gate.zip [288]
 
 @[expose] def hint_kissat_bve_get_ternary_clause : armIsa.Hints := _decH #[
   "XL612I0F00010K151500191H161A000A000L050I0I0990000K1D0X20E010C0E0E0E03020002010C010C010",
@@ -140,7 +140,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "54QHX5IX356783G219XM6X72M230EYD2210B7666A61626J6D6464646L6yyWWWWWWWWWWmyWWgogWR0YYYYWW",
   "aWWWWWWWWW00XWaXXXXWbYgaWeeWaWm00kiWWWWWWWWWWWiYcWYeW00l///yWtyyyyurvZt/ld/t+dV0001000"]
 @[expose] def ext_kissat_bve_get_ternary_clause : List (SigEntry × Nat) :=
-  [(("kissat_bve_elim_clause", [i64, i32, i32], []), 288)]
+  Oracle.Gates.sigs_kissat_bve_get_ternary_clause.zip [288]
 
 @[expose] def hint_kissat_match_ternary_clause : armIsa.Hints := _decH #[
   "Y5711R1U2T2Q0P0T0Q0Q091000043419040B0L0M0C1D0B1E0M0C170B070B0K0M0C0D0903030K8B0X20E090",
@@ -154,7 +154,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "WWWeWWWYWfWWhmWXsL0YWWWmWXWWWmWWmWfaWXXWWeWaWWWWWW00XbWWeWWmYWeeWeXanWmmoWamYemWYWW00c",
   "WWuWWWWWWWXmWfWafuWmW00/ym//d/+lx/dl/dWsf+++f/o/vc//x//V0005B204678A9BCD00"]
 @[expose] def ext_kissat_match_ternary_clause : List (SigEntry × Nat) :=
-  [(("kissat_bve_elim_clause", [i64, i32, i32], []), 288)]
+  Oracle.Gates.sigs_kissat_match_ternary_clause.zip [288]
 
 @[expose] def hint_kissat_find_ite_gate_side : armIsa.Hints :=
   let h := _decH #[
@@ -172,8 +172,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "////nttcv/x/x//l/lzta//Xd/d/d/d/wt/V000EB204678A9BCD00"]
   { h with crossData := CrossOracleS58.cd_arm_kissat_find_ite_gate_side }
 @[expose] def ext_kissat_find_ite_gate_side : List (SigEntry × Nat) :=
-  [(("kissat_bve_get_ternary_clause", [i64, i32, i32, i32], [.bool]), 304),
-   (("kissat_match_ternary_clause", [i64, i32, i32, i32, i32, i32], [i32]), 432)]
+  Oracle.Gates.sigs_kissat_find_ite_gate_side.zip [304, 432]
 
 @[expose] def hints : List armIsa.Hints := [hint_kissat_find_equivalence_gate_dir,
     hint_kissat_eliminate_variable_score, hint_kissat_elim_heap_up, hint_kissat_elim_heap_down,
@@ -181,8 +180,6 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
     hint_kissat_bve_get_ternary_clause, hint_kissat_match_ternary_clause,
     hint_kissat_find_ite_gate_side]
 
-@[expose] def ext : List (SigEntry × Nat) :=
-  [(("f64u_from_u64", [i64], [i64]), 16),
-   (("f64s_add", [i64, i64], [i64]), 80)]
+@[expose] def ext : List (SigEntry × Nat) := Oracle.Gates.ext
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Gates

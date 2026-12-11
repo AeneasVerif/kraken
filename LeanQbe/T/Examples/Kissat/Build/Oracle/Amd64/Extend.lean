@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Extend
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Amd64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS22
@@ -66,8 +67,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
 
 @[expose] def hint_kissat_extend : x64Isa.Hints := _decH #["00102021000000000700001200"]
 @[expose] def ext_kissat_extend : List (SigEntry × Nat) :=
-  [(("kissat_extend_stack", [i64], []), 40),
-   (("kissat_unpermute_model", [i64], []), 0)]
+  Oracle.Extend.sigs_kissat_extend.zip [40, 0]
 
 @[expose] def hints : List x64Isa.Hints := [hint_kissat_weaken_binary,
     hint_kissat_weaken_clause, hint_kissat_extend_stack, hint_kissat_unpermute_model,

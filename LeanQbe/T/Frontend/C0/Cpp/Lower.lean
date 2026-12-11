@@ -809,7 +809,7 @@ private def compileCpp0ToC0WithAttrsAtIdx (tuIdx : Nat) (src : String)
   let (unit5b0, sym5a) ← lowerStdTypesWithSym sym4 unit5a
   let (unit5b, sym5) ←
     finalizeCallTablesAndTopoSort (vtables ++ fnTables ++ fnRefTables) sym5a unit5b0
-  let fnAttrs := collectCppInlineAttrs unit5b
+  let fnAttrs ← collectCppInlineAttrsChecked unit5b
   -- Pass 6: Lower two-tier T& / const T& references & emit pure C0.TranslationUnit
   let c0Tu ← lowerRefsAndEmitC0 sym5 unit5b
   pure (c0Tu, fnAttrs)

@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Walk
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Amd64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS74
@@ -47,9 +48,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "lF0005660758900"]
   { h with crossData := CrossOracleS74.cd_x64_kissat_walk_enter_dense }
 @[expose] def ext_kissat_walk_enter_dense : List (SigEntry × Nat) :=
-  [(("kissat_factor_flush_large", [i64], []), 216),
-   (("kissat_flush_binary_watches_impl", [i64], []), 328),
-   (("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 328)]
+  Oracle.Walk.sigs_kissat_walk_enter_dense.zip [216, 328, 328]
 
 @[expose] def hint_kissat_walk_fit_cbval : x64Isa.Hints := _decH #[
   "XV5A01181505173A0A0A0A0C0B0G029F0B0G0204010F040F0B0B0B0G0G0G000014070D04040D000D000F04",
@@ -58,17 +57,12 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "2312023120530YkqWZWWWWWWWeWWWWWWWWYg30oWWWWWWWWWWWWWWWWWeW00fWWWWWWWWWWfeWWWbeaWK0XWWW",
   "WmWWcWWWWWWWWWW00d///j//z/a+lz//bkl/mWlt+N0002660758900"]
 @[expose] def ext_kissat_walk_fit_cbval : List (SigEntry × Nat) :=
-  [(("f64u_from_u64", [i64], [i64]), 16),
-   (("f64u_div", [i64, i64], [i64]), 80),
-   (("f64u_sub", [i64, i64], [i64]), 48),
-   (("f64u_mul", [i64, i64], [i64]), 80),
-   (("f64u_add_slow", [i64, i64], [i64]), 48)]
+  Oracle.Walk.ext_kissat_walk_fit_cbval
 
 @[expose] def hint_kissat_walk_effort : x64Isa.Hints := _decH #[
   "K32272714142714141D02040A04040D0204040404101721410106D431A30112210022A17431A3011221002",
   "2A11X23XYincD000mWeG0bWmWWWW00/x/+//kV0002000"]
-@[expose] def ext_kissat_walk_effort : List (SigEntry × Nat) :=
-  [(("kissat_tiers_init", [i64], []), 0)]
+@[expose] def ext_kissat_walk_effort : List (SigEntry × Nat) := Oracle.Walk.ext_kissat_walk_effort
 
 @[expose] def hint_kissat_walk_init_values : x64Isa.Hints := _decH #[
   "X923140A031G1E1816151C1217191D07471D17010D10070D010D291L0000140A03070F0D1M640F0A340A60",
@@ -162,10 +156,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "vl/j/o/x+fy/x/+gy/tz/rv/+Y///lvdp/l/vhp+/o/b/+j+j/////vmalV000G660758900"]
   { h with crossData := CrossOracleS75.cd_x64_kissat_walk_pick_literal }
 @[expose] def ext_kissat_walk_pick_literal : List (SigEntry × Nat) :=
-  [(("kissat_walk_break_value", [i64, i32, i64], [i32]), 24),
-   (("f64u_add_slow", [i64, i64], [i64]), 48),
-   (("f64u_from_u64", [i64], [i64]), 16),
-   (("f64u_mul", [i64, i64], [i64]), 80)]
+  Oracle.Walk.sigs_kissat_walk_pick_literal.zip [24, 48, 16, 80]
 
 @[expose] def hint_kissat_walk_flip_literal : x64Isa.Hints :=
   let h := _decH #[
@@ -217,16 +208,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "kxt///xcb/++tZV000F660758900"]
   { h with crossData := CrossOracleS76.cd_x64_kissat_walk_run }
 @[expose] def ext_kissat_walk_run : List (SigEntry × Nat) :=
-  [(("kissat_walk_enter_dense", [i64], []), 424),
-   (("kissat_walk_init_values", [i64], []), 56),
-   (("kissat_walk_collect_clauses", [i64], [i64]), 88),
-   (("kissat_walk_fit_cbval", [i64, i64, i64], [i64]), 160),
-   (("kissat_walk_connect_occurrences", [i64, i64], [i64]), 136),
-   (("kissat_walk_effort", [i64, i64], [i64]), 32),
-   (("kissat_walk_pick_literal", [i64, i32, i64], [i64]), 272),
-   (("kissat_walk_flip_literal", [i64, i32, i64, i64], [i64]), 136),
-   (("kissat_watch_large_clauses", [i64], []), 392),
-   (("kissat_search_propagate", [i64], [i64]), 1080)]
+  Oracle.Walk.sigs_kissat_walk_run.zip [424, 56, 88, 160, 136, 32, 272, 136, 392, 1080]
 
 @[expose] def hint_kissat_warmup : x64Isa.Hints :=
   let h := _decH #[
@@ -238,15 +220,11 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "60758900"]
   { h with crossData := CrossOracleS76.cd_x64_kissat_warmup }
 @[expose] def ext_kissat_warmup : List (SigEntry × Nat) :=
-  [(("kissat_next_decision_variable", [i64], [i64]), 152),
-   (("kissat_assign_at_level", [i64, i32, i32, i32], []), 216),
-   (("kissat_propagate_beyond_conflicts", [i64], [i64]), 776),
-   (("kissat_backtrack", [i64, i64], []), 232)]
+  Oracle.Walk.sigs_kissat_warmup.zip [152, 216, 776, 232]
 
 @[expose] def hint_kissat_walk : x64Isa.Hints := _decH #["00102061000000000700001600"]
 @[expose] def ext_kissat_walk : List (SigEntry × Nat) :=
-  [(("kissat_warmup", [i64], []), 872),
-   (("kissat_walk_run", [i64], []), 1256)]
+  Oracle.Walk.sigs_kissat_walk.zip [872, 1256]
 
 @[expose] def hint_kissat_rephase : x64Isa.Hints :=
   let h := _decH #[
@@ -259,12 +237,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "WWWWWWWWWWWWWWWWWWWWWWWWWmWW00Z//z/o/+l+Z////o/v+/xxz//dyd//ytdyd//yqWd///xN0000360700"]
   { h with crossData := CrossOracleS76.cd_x64_kissat_rephase }
 @[expose] def ext_kissat_rephase : List (SigEntry × Nat) :=
-  [(("kissat_backtrack", [i64, i64], []), 232),
-   (("kissat_flush_trail", [i64], [i64]), 1096),
-   (("kissat_warmup", [i64], []), 872),
-   (("kissat_walk_run", [i64], []), 1256),
-   (("kissat_nlogpown", [i64, i64], [i64]), 128),
-   (("f64u_mul", [i64, i64], [i64]), 80)]
+  Oracle.Walk.sigs_kissat_rephase.zip [232, 1096, 872, 1256, 128, 80]
 
 @[expose] def hints : List x64Isa.Hints := [hint_kissat_walk_enter_dense,
     hint_kissat_walk_fit_cbval, hint_kissat_walk_effort, hint_kissat_walk_init_values,
@@ -274,22 +247,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
     hint_kissat_rephase]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("kissat_factor_flush_large", [i64], []), 216),
-   (("kissat_flush_binary_watches_impl", [i64], []), 328),
-   (("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 328),
-   (("f64u_from_u64", [i64], [i64]), 16),
-   (("f64u_div", [i64, i64], [i64]), 80),
-   (("f64u_sub", [i64, i64], [i64]), 48),
-   (("f64u_mul", [i64, i64], [i64]), 80),
-   (("f64u_add_slow", [i64, i64], [i64]), 48),
-   (("kissat_tiers_init", [i64], []), 0),
-   (("kissat_watch_large_clauses", [i64], []), 392),
-   (("kissat_search_propagate", [i64], [i64]), 1080),
-   (("kissat_next_decision_variable", [i64], [i64]), 152),
-   (("kissat_assign_at_level", [i64, i32, i32, i32], []), 216),
-   (("kissat_propagate_beyond_conflicts", [i64], [i64]), 776),
-   (("kissat_backtrack", [i64, i64], []), 232),
-   (("kissat_flush_trail", [i64], [i64]), 1096),
-   (("kissat_nlogpown", [i64, i64], [i64]), 128)]
+  Oracle.Walk.sigs.zip
+    [216, 328, 328, 16, 80, 48, 80, 48, 0, 392, 1080, 152, 216, 776, 232, 1096, 128]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Walk

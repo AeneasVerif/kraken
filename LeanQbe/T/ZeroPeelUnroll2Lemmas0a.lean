@@ -1394,29 +1394,32 @@ public theorem matchScan4Tail_wf {rs : List Ty} {GOuter : List Ty} {D : List (Li
     tf.wfCheck (GLocal ++ pushTypes (pairSig 32 .bool ivIsSecond) GOuter) D = true →
     matchScan4Tail ivIsSecond env hasLoad isLt bnd tf = some sp →
     checkArg GOuter i32 sp.bound = true ∧ checkArg GOuter i64 sp.baseArg = true ∧
-    (∀ o, sp.off? = some o → checkArg GOuter i64 o = true) ∧ checkArg GOuter i32 sp.target = true
-  | .let_ op k, _, _, _, hEnv, htf, hm => by
+    (∀ o, sp.off? = some o → checkArg GOuter i64 o = true) ∧
+    checkArg GOuter i32 sp.target = true := by
+  intro tf GLocal env hasLoad hEnv htf hm
+  cases tf with
+  | let_ op k =>
     rw [wfCheck_let_eq, Bool.and_eq_true] at htf; rw [matchScan4Tail_let] at hm
     cases hp : isTotalPureOp op.code <;> rw [hp] at hm
     case false => cases hm
     case true =>
       rw [ite_eq_left rfl] at hm; have hk := htf.2; rw [pushTypes_append] at hk
       exact matchScan4Tail_wf hBnd k (evalSym2Op_wf hEnv op htf.1) hk hm
-  | .load _ _ k, _, _, _, hEnv, htf, hm => by
+  | load _ _ k =>
     rw [wfCheck_load_eq, Bool.and_eq_true] at htf
     obtain ⟨_, rfl, b, disp, o?, hma, hm'⟩ := matchScan4Tail_load_elim hm
     have ⟨hb, ho⟩ := matchAddrU32_wf (argToSym2_wf (is32 := true) hEnv htf.1) hma
     exact matchScan4Tail_wf hBnd k
       (sym2EnvWf_push (s := .loadedU32 b disp o?) hEnv ⟨hb, ho⟩) htf.2 hm'
-  | .jump 0 _, _, _, _, hEnv, htf, hm => by
-    rw [wfCheck_jump_eq, Bool.and_eq_true] at htf
-    obtain ⟨rfl, _, _, _, _, _, hAcc, rfl⟩ := matchScan4Tail_jump0_elim hm
-    have hOk := argToSym2_wf (is32 := true) hEnv (checkArg_getPairAcc 32 .bool ivIsSecond htf.2)
-    rw [hAcc] at hOk; exact ⟨hBnd, hOk.1, hOk.2.1, hOk.2.2⟩
-  | .jump (_ + 1) _, _, _, _, _, _, hm | .store _ _ _, _, _, _, _, _, hm
-  | .call _ _ _ _ _, _, _, _, _, _, hm | .jnz _ _ _, _, _, _, _, _, hm
-  | .ret _, _, _, _, _, _, hm | .exit _ _, _, _, _, _, _, hm
-  | .hlt, _, _, _, _, _, hm | .group _ _, _, _, _, _, _, hm => by cases hm
+  | jump j _ =>
+    cases j with
+    | zero =>
+      rw [wfCheck_jump_eq, Bool.and_eq_true] at htf
+      obtain ⟨rfl, _, _, _, _, _, hAcc, rfl⟩ := matchScan4Tail_jump0_elim hm
+      have hOk := argToSym2_wf (is32 := true) hEnv (checkArg_getPairAcc 32 .bool ivIsSecond htf.2)
+      rw [hAcc] at hOk; exact ⟨hBnd, hOk.1, hOk.2.1, hOk.2.2⟩
+    | succ _ => cases hm
+  | _ => cases hm
 
 public theorem matchScan4Body_wf {rs : List Ty} {GOuter : List Ty} {D : List (List Ty)}
     {ivIsSecond : Bool} {sp : Scan4Spec} :
@@ -1425,22 +1428,23 @@ public theorem matchScan4Body_wf {rs : List Ty} {GOuter : List Ty} {D : List (Li
     tf.wfCheck (GLocal ++ pushTypes (pairSig 32 .bool ivIsSecond) GOuter) D = true →
     matchScan4Body ivIsSecond env tf = some sp →
     checkArg GOuter i32 sp.bound = true ∧ checkArg GOuter i64 sp.baseArg = true ∧
-    (∀ o, sp.off? = some o → checkArg GOuter i64 o = true) ∧ checkArg GOuter i32 sp.target = true
-  | .let_ op k, _, _, hEnv, htf, hm => by
+    (∀ o, sp.off? = some o → checkArg GOuter i64 o = true) ∧
+    checkArg GOuter i32 sp.target = true := by
+  intro tf GLocal env hEnv htf hm
+  cases tf with
+  | let_ op k =>
     rw [wfCheck_let_eq, Bool.and_eq_true] at htf; rw [matchScan4Body_let] at hm
     cases hp : isTotalPureOp op.code <;> rw [hp] at hm
     case false => cases hm
     case true =>
       rw [ite_eq_left rfl] at hm; have hk := htf.2; rw [pushTypes_append] at hk
       exact matchScan4Body_wf k (evalSym2Op_wf (is32 := true) hEnv op htf.1) hk hm
-  | .jnz _ t _, _, _, hEnv, htf, hm => by
+  | jnz _ t _ =>
     rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at htf
     obtain ⟨_, _, hsc, hm'⟩ := matchScan4Body_jnz_elim hm
     have hc := argToSym2_wf (is32 := true) hEnv htf.1.1; rw [hsc] at hc
     exact matchScan4Tail_wf hc t hEnv htf.1.2 hm'
-  | .load _ _ _, _, _, _, _, hm | .store _ _ _, _, _, _, _, hm | .call _ _ _ _ _, _, _, _, _, hm
-  | .jump _ _, _, _, _, _, hm | .ret _, _, _, _, _, hm | .exit _ _, _, _, _, _, hm
-  | .hlt, _, _, _, _, hm | .group _ _, _, _, _, _, hm => by cases hm
+  | _ => cases hm
 
 public theorem matchPrefixSum4Tail_wf {rs : List Ty} {GOuter : List Ty} {D : List (List Ty)}
     {ivIsSecond isLt : Bool} {bnd : Arg K i64} {sp : PrefixSum4Spec}
@@ -1453,32 +1457,34 @@ public theorem matchPrefixSum4Tail_wf {rs : List Ty} {GOuter : List Ty} {D : Lis
     tf.wfCheck (GLocal ++ pushTypes (pairSig 64 i32 ivIsSecond) GOuter) D = true →
     matchPrefixSum4Tail ivIsSecond env loadedAddr? hasStored isLt bnd tf = some sp →
     checkArg GOuter i64 sp.bound = true ∧ checkArg GOuter i64 sp.baseArg = true ∧
-    (∀ o, sp.off? = some o → checkArg GOuter i64 o = true)
-  | .let_ op k, _, _, _, _, hEnv, hLd, htf, hm => by
+    (∀ o, sp.off? = some o → checkArg GOuter i64 o = true) := by
+  intro tf GLocal env loadedAddr? hasStored hEnv hLd htf hm
+  cases tf with
+  | let_ op k =>
     rw [wfCheck_let_eq, Bool.and_eq_true] at htf; rw [matchPrefixSum4Tail_let] at hm
     cases hp : isTotalPureOp op.code <;> rw [hp] at hm
     case false => cases hm
     case true =>
       rw [ite_eq_left rfl] at hm; have hk := htf.2; rw [pushTypes_append] at hk
       exact matchPrefixSum4Tail_wf hBnd k (evalSym2Op_wf (is32 := false) hEnv op htf.1) hLd hk hm
-  | .load _ _ k, _, _, _, _, hEnv, _, htf, hm => by
+  | load _ _ k =>
     rw [wfCheck_load_eq, Bool.and_eq_true] at htf
     obtain ⟨_, _, rfl, b, disp, o?, hma, hm'⟩ := matchPrefixSum4Tail_load_elim hm
     have ⟨hb, ho⟩ := matchAddrU32_wf (argToSym2_wf (is32 := false) hEnv htf.1) hma
     exact matchPrefixSum4Tail_wf hBnd k
       (sym2EnvWf_push (s := .loadedU32 b disp o?) hEnv ⟨hb, ho⟩)
       (fun _ _ _ heq => by cases heq; exact ⟨hb, ho⟩) htf.2 hm'
-  | .store _ _ k, _, _, _, _, hEnv, hLd, htf, hm => by
+  | store _ _ k =>
     rw [wfCheck_store_eq, Bool.and_eq_true, Bool.and_eq_true] at htf
     obtain ⟨_, rfl, _, _, _, rfl, _, _, hm'⟩ := matchPrefixSum4Tail_store_elim hm
     exact matchPrefixSum4Tail_wf hBnd k hEnv hLd htf.2 hm'
-  | .jump 0 _, _, _, _, _, _, hLd, _, hm => by
-    obtain ⟨_, _, b0, d0, o0, hLa, _, _, rfl⟩ := matchPrefixSum4Tail_jump0_elim hm
-    have ⟨hb, ho⟩ := hLd b0 d0 o0 hLa; exact ⟨hBnd, hb, ho⟩
-  | .jump (_ + 1) _, _, _, _, _, _, _, _, hm
-  | .call _ _ _ _ _, _, _, _, _, _, _, _, hm | .jnz _ _ _, _, _, _, _, _, _, _, hm
-  | .ret _, _, _, _, _, _, _, _, hm | .exit _ _, _, _, _, _, _, _, _, hm
-  | .hlt, _, _, _, _, _, _, _, hm | .group _ _, _, _, _, _, _, _, _, hm => by cases hm
+  | jump j _ =>
+    cases j with
+    | zero =>
+      obtain ⟨_, _, b0, d0, o0, hLa, _, _, rfl⟩ := matchPrefixSum4Tail_jump0_elim hm
+      have ⟨hb, ho⟩ := hLd b0 d0 o0 hLa; exact ⟨hBnd, hb, ho⟩
+    | succ _ => cases hm
+  | _ => cases hm
 
 public theorem matchPrefixSum4Body_wf {rs : List Ty} {GOuter : List Ty} {D : List (List Ty)}
     {ivIsSecond : Bool} {sp : PrefixSum4Spec} :
@@ -1487,22 +1493,22 @@ public theorem matchPrefixSum4Body_wf {rs : List Ty} {GOuter : List Ty} {D : Lis
     tf.wfCheck (GLocal ++ pushTypes (pairSig 64 i32 ivIsSecond) GOuter) D = true →
     matchPrefixSum4Body ivIsSecond env tf = some sp →
     checkArg GOuter i64 sp.bound = true ∧ checkArg GOuter i64 sp.baseArg = true ∧
-    (∀ o, sp.off? = some o → checkArg GOuter i64 o = true)
-  | .let_ op k, _, _, hEnv, htf, hm => by
+    (∀ o, sp.off? = some o → checkArg GOuter i64 o = true) := by
+  intro tf GLocal env hEnv htf hm
+  cases tf with
+  | let_ op k =>
     rw [wfCheck_let_eq, Bool.and_eq_true] at htf; rw [matchPrefixSum4Body_let] at hm
     cases hp : isTotalPureOp op.code <;> rw [hp] at hm
     case false => cases hm
     case true =>
       rw [ite_eq_left rfl] at hm; have hk := htf.2; rw [pushTypes_append] at hk
       exact matchPrefixSum4Body_wf k (evalSym2Op_wf (is32 := false) hEnv op htf.1) hk hm
-  | .jnz _ t _, _, _, hEnv, htf, hm => by
+  | jnz _ t _ =>
     rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at htf
     obtain ⟨_, _, hsc, hm'⟩ := matchPrefixSum4Body_jnz_elim hm
     have hc := argToSym2_wf (is32 := false) hEnv htf.1.1; rw [hsc] at hc
     exact matchPrefixSum4Tail_wf hc t hEnv (fun _ _ _ h => by cases h) htf.1.2 hm'
-  | .load _ _ _, _, _, _, _, hm | .store _ _ _, _, _, _, _, hm | .call _ _ _ _ _, _, _, _, _, hm
-  | .jump _ _, _, _, _, _, hm | .ret _, _, _, _, _, hm | .exit _ _, _, _, _, _, hm
-  | .hlt, _, _, _, _, hm | .group _ _, _, _, _, _, hm => by cases hm
+  | _ => cases hm
 
 @[expose] public def Bound2Wf (GOuter : List Ty) (is32 : Bool) : Bound2 → Prop
   | .b32 _ bnd => is32 = true ∧ checkArg GOuter i32 bnd = true
@@ -1514,61 +1520,64 @@ public theorem matchCountedBody2_wf {rs : List Ty} {GOuter : List Ty} {D : List 
     Sym2EnvWf GOuter GLocal env →
     tf.wfCheck (GLocal ++ pushTypes (pairSig (if is32 then 32 else 64) tAcc ivIsSecond) GOuter)
       D = true →
-    matchCountedBody2 is32 ivIsSecond tAcc env tf = some fb → Bound2Wf GOuter is32 fb
-  | .let_ op k, _, _, hEnv, htf, hm => by
+    matchCountedBody2 is32 ivIsSecond tAcc env tf = some fb → Bound2Wf GOuter is32 fb := by
+  intro tf GLocal env hEnv htf hm
+  cases tf with
+  | let_ op k =>
     rw [wfCheck_let_eq, Bool.and_eq_true] at htf; rw [matchCountedBody2_let] at hm
     cases hp : isTotalPureOp op.code <;> rw [hp] at hm
     case false => cases hm
     case true =>
       rw [ite_eq_left rfl] at hm; have hk := htf.2; rw [pushTypes_append] at hk
       exact matchCountedBody2_wf k (evalSym2Op_wf hEnv op htf.1) hk hm
-  | .jnz _ _ _, _, _, hEnv, htf, hm => by
+  | jnz _ _ _ =>
     rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at htf
     have hc := argToSym2_wf hEnv htf.1.1
     rcases (matchCountedBody2_jnz_elim hm).2 with ⟨_, _, rfl, rfl, hsc⟩ | ⟨_, _, rfl, rfl, hsc⟩ <;>
       (rw [hsc] at hc; exact ⟨rfl, hc⟩)
-  | .load _ _ _, _, _, _, _, hm | .store _ _ _, _, _, _, _, hm | .call _ _ _ _ _, _, _, _, _, hm
-  | .jump _ _, _, _, _, _, hm | .ret _, _, _, _, _, hm | .exit _ _, _, _, _, _, hm
-  | .hlt, _, _, _, _, hm | .group _ _, _, _, _, _, hm => by cases hm
+  | _ => cases hm
 
 public theorem checkTrueArm2_wf_labels {rs : List Ty} {is32 ivIsSecond : Bool} {tAcc : Ty} :
     (tf : TFlat rs) → {G : List Ty} → {D1 D2 : List (List Ty)} → {env : Array Sym2} →
     checkTrueArm2 is32 ivIsSecond tAcc env tf = true →
     tf.wfCheck G (pairSig (if is32 then 32 else 64) tAcc ivIsSecond :: D1) = true →
-    tf.wfCheck G (pairSig (if is32 then 32 else 64) tAcc ivIsSecond :: D2) = true
-  | .let_ _ k, _, _, _, _, hc, hwf => by
+    tf.wfCheck G (pairSig (if is32 then 32 else 64) tAcc ivIsSecond :: D2) = true := by
+  intro tf G D1 D2 env hc hwf
+  cases tf with
+  | let_ _ k =>
     rw [wfCheck_let_eq, Bool.and_eq_true] at hwf ⊢; rw [checkTrueArm2_let, Bool.and_eq_true] at hc
     exact ⟨hwf.1, checkTrueArm2_wf_labels k hc.2 hwf.2⟩
-  | .load _ _ k, _, _, _, _, hc, hwf => by
+  | load _ _ k =>
     rw [wfCheck_load_eq, Bool.and_eq_true] at hwf ⊢
     exact ⟨hwf.1, checkTrueArm2_wf_labels k hc hwf.2⟩
-  | .store _ _ k, _, _, _, _, hc, hwf => by
+  | store _ _ k =>
     rw [wfCheck_store_eq, Bool.and_eq_true, Bool.and_eq_true] at hwf ⊢
     exact ⟨hwf.1, checkTrueArm2_wf_labels k hc hwf.2⟩
-  | .jump (ts := ts) 0 _, _, _, _, _, hc, hwf => by
-    rw [checkTrueArm2_jump0] at hc; rw [wfCheck_jump_eq, Bool.and_eq_true] at hwf
-    if hTs : ts = pairSig (if is32 then 32 else 64) tAcc ivIsSecond then
-      subst hTs; exact checkJumpPair rfl hwf.2
-    else rw [dite_eq_right hTs] at hc; cases hc
-  | .jump (_ + 1) _, _, _, _, _, hc, _ | .call _ _ _ _ _, _, _, _, _, hc, _
-  | .jnz _ _ _, _, _, _, _, hc, _ | .ret _, _, _, _, _, hc, _
-  | .exit _ _, _, _, _, _, hc, _ | .hlt, _, _, _, _, hc, _
-  | .group _ _, _, _, _, _, hc, _ => by cases hc
+  | @jump ts j _ =>
+    cases j with
+    | zero =>
+      rw [checkTrueArm2_jump0] at hc; rw [wfCheck_jump_eq, Bool.and_eq_true] at hwf
+      if hTs : ts = pairSig (if is32 then 32 else 64) tAcc ivIsSecond then
+        subst hTs; exact checkJumpPair rfl hwf.2
+      else rw [dite_eq_right hTs] at hc; cases hc
+    | succ _ => cases hc
+  | _ => cases hc
 
 public theorem matchCountedBody2_checkTrueArm {rs : List Ty} {is32 ivIsSecond : Bool} {tAcc : Ty}
     {fb : Bound2} :
     (tf : TFlat rs) → {env : Array Sym2} → matchCountedBody2 is32 ivIsSecond tAcc env tf = some fb →
-    checkTrueArm2 is32 ivIsSecond tAcc env (stripJnzTrue tf) = true
-  | .let_ op k, _, hm => by
+    checkTrueArm2 is32 ivIsSecond tAcc env (stripJnzTrue tf) = true := by
+  intro tf env hm
+  cases tf with
+  | let_ op k =>
     rw [matchCountedBody2_let] at hm
     cases hp : isTotalPureOp op.code <;> rw [hp] at hm
     case false => cases hm
     case true =>
       rw [ite_eq_left rfl] at hm; rw [stripJnzTrue_let, checkTrueArm2_let, Bool.and_eq_true]
       exact ⟨hp, matchCountedBody2_checkTrueArm k hm⟩
-  | .jnz _ _ _, _, hm => (matchCountedBody2_jnz_elim hm).1
-  | .load _ _ _, _, hm | .store _ _ _, _, hm | .call _ _ _ _ _, _, hm | .jump _ _, _, hm
-  | .ret _, _, hm | .exit _ _, _, hm | .hlt, _, hm | .group _ _, _, hm => by cases hm
+  | jnz _ _ _ => exact (matchCountedBody2_jnz_elim hm).1
+  | _ => cases hm
 
 end ZeroPeelUnroll2
 end LeanQbe.T

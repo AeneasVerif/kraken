@@ -18,8 +18,9 @@ meta import LeanQbe.T.Native.Std3Guard
 /-!
 # `NumOpt.L0Proc`: Arch-Free Direct Verified `ℓ₀` BnB Solver `QbeUnit`, `QbeCallSpec` & Global Opt
 
-Packages the closed 39-function verified in-place `ℓ₀` Branch-and-Bound solver
-(`bwen_l0_verified_solver.h`) as an arch-free `QbeUnit`, `@[interp_realization]`, and `NativeProc`
+Packages the closed 47-function verified in-place `ℓ₀` Branch-and-Bound solver
+(`bwen_l0_verified_solver.h`: 8 functions on top of the 39-function `iv64.h` + `bwen_checker.h`
+prefix) as an arch-free `QbeUnit`, `@[interp_realization]`, and `NativeProc`
 compatible with both `InterpVM` and closed x86-64 `byteSem` JIT (`LeanQbe.Attest.runExec`):
 - `bwenL0VerifiedSolverUnit` / `bwenL0VerifiedSolverInterpReal`
 - `bwenL0VerifiedSolver_callSpec : QbeCallSpec ...`
@@ -43,7 +44,7 @@ open LeanQbe.T.Examples.GrindCheckers.Common
 
 /-! ## 1. Verified `QbeUnit` & `@[interp_realization]` -/
 
-/-- Closed verified 39-function QBE unit for `iv64.h` + `bwen_checker.h` +
+/-- Closed verified 47-function QBE unit for `iv64.h` + `bwen_checker.h` +
 `bwen_l0_verified_solver.h`. -/
 @[expose] public def bwenL0VerifiedSolverUnit : QbeUnit :=
   ⟨Src.L0VerifiedSolver.bwenL0VerifiedSolverMod, bwenL0VerifiedSolverEnv,
@@ -139,8 +140,10 @@ public theorem bwenL0VerifiedSolver_callSpec (workLen outLen : Nat) (hout : outL
 
 /-- **Master Direct Verified `ℓ₀` BnB Global Optimality Soundness Theorem (`<= std3`):**
 Whenever `(bwenL0VerifiedSolverProc workLen outLen hout).Returns ins obs` with `obs.rc = 1#64`,
-the returned `beta_best` in `work[64..64+8*p)` is box-feasible and **globally `tol`-optimal**
-over EVERY box-feasible `β ∈ [lo, hi]^p`:
+the decoded `cfg` words `cws` bind `tolBit = cws[0]` and `lam0 j = cws[3 + j]`, the certified
+output header `ows` binds `ows[0] = 1#64` and `pHiBit = ows[2]`, and the returned `beta_best` in
+`work[64..64+8*p)` is box-feasible and **globally `tol`-optimal** over EVERY box-feasible
+`β ∈ [lo, hi]^p`:
 `unifiedL0Obj P lam0 β_best - unifiedL0Obj P lam0 β ≤ f64ValRat tolBit`! -/
 public theorem l0_vsolv_global_opt_sound (workLen outLen : Nat) (hout : outLen ≤ workLen)
     {ins : Array (List UInt8)} {obs : NativeObs} (hi : 1 < ins.size)
@@ -153,7 +156,15 @@ public theorem l0_vsolv_global_opt_sound (workLen outLen : Nat) (hout : outLen �
       bytes64 ows = wb'.take bwenOutHdrBytes ∧
       bytes64 betaWs = (wb'.drop bwenOutHdrBytes).take (8 * P.p) ∧
       decodeProbWords pws = some P ∧ L0ValidProb P lam0 ∧
+      cws.length = 3 + P.p ∧
+      cws.getD 0 0#64 = tolBit ∧
       f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
+      (∀ j : Fin P.p,
+        f64IsFinite (cws.getD (3 + j.val) 0#64) = true ∧
+        f64ValRat (cws.getD (3 + j.val) 0#64) = lam0 j) ∧
+      ows.length = 8 ∧
+      ows.getD 0 0#64 = 1#64 ∧
+      ows.getD 2 0#64 = pHiBit ∧
       f64IsFinite pHiBit = true ∧
       betaWs.length = P.p ∧
       (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
@@ -166,11 +177,11 @@ public theorem l0_vsolv_global_opt_sound (workLen outLen : Nat) (hout : outLen �
     hret.2 _ (bwenL0VerifiedSolver_callSpec workLen outLen hout)
   obtain ⟨_, outBs, wb', houts, htake, hwit⟩ := hpost
   obtain ⟨pws, cws, ows, betaWs, P, lam0, tolBit, pHiBit,
-    hpws, hcws, hows, hbeta, hdec, hl0val, _, _, htolF, htolNN, _, _, _, _,
-    hpHiF, hbetaLen, hbetaFin, hbox, hobj, hglob⟩ := hwit hrc hi
+    hpws, hcws, hows, hbeta, hdec, hl0val, hcwsLen, htolEq, htolF, htolNN,
+    hlam0Eq, howsLen, hows0, hows2, hpHiF, hbetaLen, hbetaFin, hbox, hobj, hglob⟩ := hwit hrc hi
   exact ⟨outBs, wb', pws, cws, ows, betaWs, P, lam0, tolBit, pHiBit,
-    houts, htake, hpws, hcws, hows, hbeta, hdec, hl0val, htolF, htolNN, hpHiF,
-    hbetaLen, hbetaFin, hbox, hobj, hglob⟩
+    houts, htake, hpws, hcws, hows, hbeta, hdec, hl0val, hcwsLen, htolEq, htolF, htolNN,
+    hlam0Eq, howsLen, hows0, hows2, hpHiF, hbetaLen, hbetaFin, hbox, hobj, hglob⟩
 
 #assert_std3 bwenL0VerifiedSolver_callSpec
 #assert_std3 l0_vsolv_global_opt_sound

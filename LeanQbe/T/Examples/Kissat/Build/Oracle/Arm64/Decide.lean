@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Decide
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS21
@@ -46,7 +47,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "/lt+/lV000052034500"]
   { h with crossData := CrossOracleS21.cd_arm_kissat_next_decision_variable }
 @[expose] def ext_kissat_next_decision_variable : List (SigEntry × Nat) :=
-  [(("kissat_pop_heap", [i64], [i64]), 32)]
+  Oracle.Decide.sigs_kissat_next_decision_variable.zip [32]
 
 @[expose] def hint_kissat_next_random_decision_level : armIsa.Hints := _decH #[
   "YU3D08130413041315051707070508150E1909150505091506150519090905090907070B0505250E070B03",
@@ -57,22 +58,18 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "WWWWWWWWWmWWW00XaXaWWeWWWWWWWXaWWXaWWWXWWeeWXY40mYgeWeWeWeWYqWWYqWaeiWZWWZWWW00/ytyt//",
   "j//////lytllytp//yl/ll/zxN000222000"]
 @[expose] def ext_kissat_next_random_decision_level : List (SigEntry × Nat) :=
-  [(("kissat_mode_state_init", [i64], []), 0),
-   (("f64u_log10_u64", [i64], [i64]), 64),
-   (("f64u_mul", [i64, i64], [i64]), 80)]
+  Oracle.Decide.ext_kissat_next_random_decision_level
 
 @[expose] def hint_kissat_next_random_decision : armIsa.Hints := _decH #["00000000000030000000"]
 @[expose] def ext_kissat_next_random_decision : List (SigEntry × Nat) :=
-  [(("kissat_next_random_decision_level", [i64, i64], [i64]), 128)]
+  Oracle.Decide.ext_kissat_next_random_decision
 
 @[expose] def hint_kissat_decide_core : armIsa.Hints := _decH #[
   "X4282815171F1G1908190909080L0809181L0417040918191303050M03190715061F350G17600130010000",
   "000001421310102642HGFF83B5D71960101542HGFF83B51950102442HGFF831940101020214O6V65656nwa",
   "mYWeeWYYre00mYYWWmWW40mWWeXXWWeWY20eaWWmWWWWeWWW00l//+dt/jzzm/l/xR00001200"]
 @[expose] def ext_kissat_decide_core : List (SigEntry × Nat) :=
-  [(("kissat_next_random_decision_level", [i64, i64], [i64]), 128),
-   (("kissat_next_decision_variable", [i64], [i64]), 80),
-   (("kissat_assign_at_level", [i64, i32, i32, i32], []), 64)]
+  Oracle.Decide.sigs_kissat_decide_core.zip [128, 80, 64]
 
 @[expose] def hint_kissat_decide : armIsa.Hints :=
   let h := _decH #[
@@ -84,21 +81,12 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "022000"]
   { h with crossData := CrossOracleS21.cd_arm_kissat_decide }
 @[expose] def ext_kissat_decide : List (SigEntry × Nat) :=
-  [(("kissat_next_random_decision_level", [i64, i64], [i64]), 128),
-   (("kissat_next_decision_variable", [i64], [i64]), 80),
-   (("kissat_assign_at_level", [i64, i32, i32, i32], []), 64),
-   (("kissat_tiers_init", [i64], []), 0)]
+  Oracle.Decide.sigs_kissat_decide.zip [128, 80, 64, 0]
 
 @[expose] def hints : List armIsa.Hints := [hint_kissat_next_decision_variable,
     hint_kissat_next_random_decision_level, hint_kissat_next_random_decision,
     hint_kissat_decide_core, hint_kissat_decide]
 
-@[expose] def ext : List (SigEntry × Nat) :=
-  [(("kissat_pop_heap", [i64], [i64]), 32),
-   (("kissat_mode_state_init", [i64], []), 0),
-   (("f64u_log10_u64", [i64], [i64]), 64),
-   (("f64u_mul", [i64, i64], [i64]), 80),
-   (("kissat_assign_at_level", [i64, i32, i32, i32], []), 64),
-   (("kissat_tiers_init", [i64], []), 0)]
+@[expose] def ext : List (SigEntry × Nat) := Oracle.Decide.sigs.zip [32, 0, 64, 80, 64, 0]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Decide

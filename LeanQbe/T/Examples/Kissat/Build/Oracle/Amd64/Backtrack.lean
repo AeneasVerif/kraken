@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Backtrack
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Amd64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS01
@@ -40,7 +41,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "/+/zz/+++d/mwaZhyfl//z/+///mz/vtX///++/l/F000050234500"]
   { h with crossData := CrossOracleS01.cd_x64_kissat_deactivate_variable }
 @[expose] def ext_kissat_deactivate_variable : List (SigEntry × Nat) :=
-  [(("kissat_bubble_down", [i64, i32], []), 72)]
+  Oracle.Backtrack.sigs_kissat_deactivate_variable.zip [72]
 
 @[expose] def hint_kissat_assign_at_level : x64Isa.Hints := _decH #[
   "P4A012234021435181818181818086514050426250404267303400000003B4750VGX1H918ATI6J73RKPL0B",
@@ -48,11 +49,11 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "81237872287K228832283342892942229406301326317322100426227132286322851XS6jnpoeuccWe+urg",
   "pqkC0mYYWWWWWWW00YWWeXXWWWWaXWG0mWWWWWWWWYeWWWmW00/////x/llzz////tz+V000A000"]
 @[expose] def ext_kissat_assign_at_level : List (SigEntry × Nat) :=
-  [(("kissat_deactivate_variable", [i64, i32, i32], []), 120)]
+  Oracle.Backtrack.sigs_kissat_assign_at_level.zip [120]
 
 @[expose] def hint_kissat_assign : x64Isa.Hints := _decH #["15300030000000V0000000"]
 @[expose] def ext_kissat_assign : List (SigEntry × Nat) :=
-  [(("kissat_assign_at_level", [i64, i32, i32, i32], []), 216)]
+  Oracle.Backtrack.sigs_kissat_assign.zip [216]
 
 @[expose] def hint_kissat_update_target_and_best_phases : x64Isa.Hints :=
   let h := _decH #[
@@ -71,7 +72,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "XWaYWWWWWXWWmYWWWWWWWWW00XWeWmYXWWWWWWmWeXaWeWWWWWW40XWWemWYaWWaWZWWWWW00lz/l+/vypy///",
   "+l/lyt/j//////N000D602345C00"]
 @[expose] def ext_kissat_backtrack_without_updating_phases : List (SigEntry × Nat) :=
-  [(("kissat_push_heap", [i64, i32], []), 40)]
+  Oracle.Backtrack.sigs_kissat_backtrack_without_updating_phases.zip [40]
 
 @[expose] def hint_kissat_backtrack : x64Isa.Hints :=
   let h := _decH #[
@@ -81,7 +82,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "//pytzzkz+lo/trxt//zxN00021000"]
   { h with crossData := CrossOracleS01.cd_x64_kissat_backtrack }
 @[expose] def ext_kissat_backtrack : List (SigEntry × Nat) :=
-  [(("kissat_backtrack_without_updating_phases", [i64, i64], []), 200)]
+  Oracle.Backtrack.sigs_kissat_backtrack.zip [200]
 
 @[expose] def hint_kissat_backtrack_after_conflict : x64Isa.Hints :=
   let h := _decH #[
@@ -95,15 +96,13 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "00"]
   { h with crossData := CrossOracleS01.cd_x64_kissat_backtrack_after_conflict }
 @[expose] def ext_kissat_backtrack_after_conflict : List (SigEntry × Nat) :=
-  [(("kissat_backtrack_without_updating_phases", [i64, i64], []), 200)]
+  Oracle.Backtrack.sigs_kissat_backtrack_after_conflict.zip [200]
 
 @[expose] def hints : List x64Isa.Hints := [hint_kissat_deactivate_variable,
     hint_kissat_assign_at_level, hint_kissat_assign, hint_kissat_update_target_and_best_phases,
     hint_kissat_backtrack_without_updating_phases, hint_kissat_backtrack,
     hint_kissat_backtrack_after_conflict]
 
-@[expose] def ext : List (SigEntry × Nat) :=
-  [(("kissat_bubble_down", [i64, i32], []), 72),
-   (("kissat_push_heap", [i64, i32], []), 40)]
+@[expose] def ext : List (SigEntry × Nat) := Oracle.Backtrack.sigs.zip [72, 40]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Backtrack

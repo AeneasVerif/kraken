@@ -1535,6 +1535,53 @@ public theorem dalekReduceSpec_mod_p25519 (L : Fin 10 → BitVec 64)
     | 8 => rw [o8]; exact Nat.mod_lt _ (by decide)
     | 9 => rw [o9]; exact Nat.lt_trans (Nat.mod_lt _ (by decide)) (by decide)
 
+/-- Tight radix-`25.5` output limb bound (`even < 2 ^ 26`, `odd < 3 * 2 ^ 24`) for
+`dalekReduceSpec L`, unconditional for all `L : Fin 10 → BitVec 64`. -/
+public theorem dalekReduceSpec_tight (L : Fin 10 → BitVec 64) :
+    ∀ i : Fin 10, (dalekReduceSpec L i).toNat < if i.val % 2 = 0 then 2 ^ 26 else 3 * 2 ^ 24 := by
+  let l0 := L ⟨0, by decide⟩; let l1 := L ⟨1, by decide⟩; let l2 := L ⟨2, by decide⟩
+  let l3 := L ⟨3, by decide⟩; let l4 := L ⟨4, by decide⟩; let l5 := L ⟨5, by decide⟩
+  let l6 := L ⟨6, by decide⟩; let l7 := L ⟨7, by decide⟩; let l8 := L ⟨8, by decide⟩
+  let l9 := L ⟨9, by decide⟩
+  let b1_1 := l1 + l0.ushiftRight 26; let b5_1 := l5 + l4.ushiftRight 26
+  let b2_1 := l2 + b1_1.ushiftRight 25; let b6_1 := l6 + b5_1.ushiftRight 25
+  let b3_1 := l3 + b2_1.ushiftRight 26; let b7_1 := l7 + b6_1.ushiftRight 26
+  let b4_2 := (l4 &&& 0x03ffffff#64) + b3_1.ushiftRight 25
+  let b8_1 := l8 + b7_1.ushiftRight 25; let b9_1 := l9 + b8_1.ushiftRight 26
+  let b0_2 := (l0 &&& 0x03ffffff#64) + b9_1.ushiftRight 25 * 19#64
+  have h26 : ∀ x : BitVec 64, (u64Lo (x &&& 0x03ffffff#64)).toNat < 2 ^ 26 := fun x => by
+    rw [u64Lo_toNat, bv64_and_m26_toNat, Nat.mod_eq_of_lt (by omega)]
+    exact Nat.mod_lt _ (by decide)
+  have h25 : ∀ x : BitVec 64, (u64Lo (x &&& 0x01ffffff#64)).toNat < 3 * 2 ^ 24 := fun x => by
+    rw [u64Lo_toNat, bv64_and_m25_toNat, Nat.mod_eq_of_lt (by omega)]; omega
+  have hAdd : ∀ x y : BitVec 64, y.toNat < 2 ^ 44 →
+      (u64Lo ((x &&& 0x01ffffff#64) + y.ushiftRight 26)).toNat < 3 * 2 ^ 24 := fun x y hy => by
+    rw [u64Lo_toNat, BitVec.toNat_add, bv64_and_m25_toNat, bv64_shr_toNat,
+        Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+  have hb42 : b4_2.toNat < 2 ^ 44 := by
+    have h3 : (b3_1.ushiftRight 25).toNat < 2 ^ 39 := by
+      rw [bv64_shr_toNat]; have := b3_1.isLt; omega
+    rw [BitVec.toNat_add, bv64_and_m26_toNat, Nat.mod_eq_of_lt (by omega)]; omega
+  have hb02 : b0_2.toNat < 2 ^ 44 := by
+    have h9 : (b9_1.ushiftRight 25).toNat < 2 ^ 39 := by
+      rw [bv64_shr_toNat]; have := b9_1.isLt; omega
+    have hm : (b9_1.ushiftRight 25 * 19#64).toNat < 19 * 2 ^ 39 := by
+      rw [BitVec.toNat_mul, show (19#64 : BitVec 64).toNat = 19 from rfl,
+          Nat.mod_eq_of_lt (by omega)]; omega
+    rw [BitVec.toNat_add, bv64_and_m26_toNat, Nat.mod_eq_of_lt (by omega)]; omega
+  intro ⟨k, hk⟩; dsimp only
+  by_cases h : k = 0; · subst h; rw [ite_eq_left rfl]; exact h26 b0_2
+  by_cases h : k = 1; · subst h; rw [ite_eq_right (by decide)]; exact hAdd b1_1 b0_2 hb02
+  by_cases h : k = 2; · subst h; rw [ite_eq_left rfl]; exact h26 b2_1
+  by_cases h : k = 3; · subst h; rw [ite_eq_right (by decide)]; exact h25 b3_1
+  by_cases h : k = 4; · subst h; rw [ite_eq_left rfl]; exact h26 b4_2
+  by_cases h : k = 5; · subst h; rw [ite_eq_right (by decide)]; exact hAdd b5_1 b4_2 hb42
+  by_cases h : k = 6; · subst h; rw [ite_eq_left rfl]; exact h26 b6_1
+  by_cases h : k = 7; · subst h; rw [ite_eq_right (by decide)]; exact h25 b7_1
+  by_cases h : k = 8; · subst h; rw [ite_eq_left rfl]; exact h26 b8_1
+  have h : k = 9 := by omega
+  subst h; rw [ite_eq_right (by decide)]; exact h25 b9_1
+
 private theorem u64_and_m26 (x : BitVec 64) :
     u64Lo x &&& 0x03ffffff#32 = u64Lo (x &&& 0x03ffffff#64) :=
   u64_and_mask x 0x03ffffff#32
@@ -1571,6 +1618,7 @@ private structure ReduceHdr where
   a0 : BitVec 32
   a1 : BitVec 32
   ra : BitVec 32
+  hi : BitVec 32 × BitVec 32 × BitVec 32 × BitVec 32
 
 private structure ReduceMemMeta where
   r0B : BitVec 32
@@ -1723,7 +1771,11 @@ private theorem fe2625_reduce_chunks12 (env : MmioEnv 32)
       st2b.mach.data.regs.get .s5 = u64Lo l3_1 ∧ st2b.mach.data.regs.get .a2 = u64Hi l3_1 ∧
       st2b.mach.data.regs.get .s3 = u64Lo l7_1 ∧ st2b.mach.data.regs.get .s4 = u64Hi l7_1 ∧
       st2b.mach.data.regs.get .t3 = u64Lo (l3_1.ushiftRight 25) ∧
-      st2b.mach.data.regs.get .t4 = u64Lo (l7_1.ushiftRight 25) := by
+      st2b.mach.data.regs.get .t4 = u64Lo (l7_1.ushiftRight 25) ∧
+      (st2b.mach.data.regs.get .s8, st2b.mach.data.regs.get .s9,
+       st2b.mach.data.regs.get .s10, st2b.mach.data.regs.get .s11) =
+      (st.mach.data.regs.get .s8, st.mach.data.regs.get .s9,
+       st.mach.data.regs.get .s10, st.mach.data.regs.get .s11) := by
   let l0 := L ⟨0, by decide⟩; let l1 := L ⟨1, by decide⟩; let l2 := L ⟨2, by decide⟩
   let l3 := L ⟨3, by decide⟩; let l4 := L ⟨4, by decide⟩; let l5 := L ⟨5, by decide⟩
   let l6 := L ⟨6, by decide⟩; let l7 := L ⟨7, by decide⟩
@@ -1759,10 +1811,13 @@ private theorem fe2625_reduce_chunks12 (env : MmioEnv 32)
     · exact ⟨by simp, hRa, trivial⟩
   let e1Lo := inW 2 + ((inW 0).ushiftRight 26 ||| (inW 1 <<< 6))
   let e5Lo := inW 10 + ((inW 8).ushiftRight 26 ||| (inW 9 <<< 6))
+  let hiOf (r : CryptoRegs) :=
+    ((r.get .s8).eval, (r.get .s9).eval, (r.get .s10).eval, (r.get .s11).eval)
+  let hiRf (rf : RegFile 32) := (rf.get .s8, rf.get .s9, rf.get .s10, rf.get .s11)
   let sum1 (s : CryptoSymState) : ReduceCkpt1 :=
     let sw := match s.mem.r0 with | .word _ _ w => w | _ => stackW
     { hdr := { pc := s.pc, sp := (s.regs.get .sp).eval, a0 := (s.regs.get .a0).eval,
-               a1 := (s.regs.get .a1).eval, ra := (s.regs.get .ra).eval }
+               a1 := (s.regs.get .a1).eval, ra := (s.regs.get .ra).eval, hi := hiOf s.regs }
       rA  := { t0 := (s.regs.get .t0).eval, a4 := (s.regs.get .a4).eval,
                a2 := (s.regs.get .a2).eval, t1 := (s.regs.get .t1).eval,
                a5 := (s.regs.get .a5).eval, a6 := (s.regs.get .a6).eval,
@@ -1776,7 +1831,7 @@ private theorem fe2625_reduce_chunks12 (env : MmioEnv 32)
                r1 := s.mem.r1, r2 := s.mem.r2, stk := (List.range 8).map sw } }
   let exp1 : ReduceCkpt1 :=
     { hdr := { pc := 0x6000_f3a8#32, sp := spBase + 0#32,
-               a0 := pOut + 0#32, a1 := pIn + 0#32, ra := ra }
+               a0 := pOut + 0#32, a1 := pIn + 0#32, ra := ra, hi := hiRf st.mach.data.regs }
       rA  := { t0 := e1Lo,
                a4 := (if e1Lo.ult (inW 2) then 1#32 else 0#32) + ((inW 1).ushiftRight 26 + inW 3),
                a2 := e1Lo.ushiftRight 25,
@@ -1886,7 +1941,7 @@ private theorem fe2625_reduce_chunks12 (env : MmioEnv 32)
   let e6Lo := u64Lo l6 + ((u64Lo l5_1).ushiftRight 25 ||| (u64Hi l5_1 <<< 7))
   let sum2a (s : CryptoSymState) : ReduceCkpt2a :=
     { hdr := { pc := s.pc, sp := (s.regs.get .sp).eval, a0 := (s.regs.get .a0).eval,
-               a1 := (s.regs.get .a1).eval, ra := (s.regs.get .ra).eval }
+               a1 := (s.regs.get .a1).eval, ra := (s.regs.get .ra).eval, hi := hiOf s.regs }
       rA  := { t0 := (s.regs.get .t0).eval, t1 := (s.regs.get .t1).eval,
                a6 := (s.regs.get .a6).eval, a7 := (s.regs.get .a7).eval,
                s2 := (s.regs.get .s2).eval, t5 := (s.regs.get .t5).eval,
@@ -1897,7 +1952,7 @@ private theorem fe2625_reduce_chunks12 (env : MmioEnv 32)
       a3 := (s.regs.get .a3).eval, mem := s.mem }
   let exp2a : ReduceCkpt2a :=
     { hdr := { pc := 0x6000_f3dc#32, sp := spBase + 0#32,
-               a0 := pOut + 0#32, a1 := pIn + 0#32, ra := ra }
+               a0 := pOut + 0#32, a1 := pIn + 0#32, ra := ra, hi := hiRf st1.mach.data.regs }
       rA  := { t0 := u64Lo l1_1, t1 := u64Lo l5_1, a6 := u64Lo l0, a7 := u64Lo l4,
                s2 := u64Lo l3, t5 := u64Hi l3, s6 := u64Lo l7, s4 := u64Hi l7,
                t2 := e2Lo,
@@ -1964,25 +2019,15 @@ private theorem fe2625_reduce_chunks12 (env : MmioEnv 32)
     apply mkCryptoRegs_agrees; intro p hp
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
     rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl
-    · exact ⟨by simp, (hRegs2a .sp).1.trans c2aSp, rfl⟩
-    · exact ⟨by simp, (hRegs2a .a0).1.trans c2aA0, rfl⟩
-    · exact ⟨by simp, (hRegs2a .a1).1.trans c2aA1, rfl⟩
-    · exact ⟨by simp, (hRegs2a .ra).1.trans c2aRa, trivial⟩
-    · exact ⟨by simp, (hRegs2a .t0).1.trans c2aT0, trivial⟩
-    · exact ⟨by simp, (hRegs2a .t1).1.trans c2aT1, trivial⟩
-    · exact ⟨by simp, (hRegs2a .a6).1.trans c2aA6, trivial⟩
-    · exact ⟨by simp, (hRegs2a .a7).1.trans c2aA7, trivial⟩
-    · exact ⟨by simp, (hRegs2a .s2).1.trans c2aS2, trivial⟩
-    · exact ⟨by simp, (hRegs2a .t5).1.trans c2aT5, trivial⟩
-    · exact ⟨by simp, (hRegs2a .s6).1.trans c2aS6, trivial⟩
-    · exact ⟨by simp, (hRegs2a .s4).1.trans c2aS4, trivial⟩
-    · exact ⟨by simp, h2a_t2, trivial⟩
-    · exact ⟨by simp, h2a_a2, trivial⟩
-    · exact ⟨by simp, h2a_s0, trivial⟩
-    · exact ⟨by simp, h2a_t6, trivial⟩
-    · exact ⟨by simp, h2a_a5, trivial⟩
-    · exact ⟨by simp, h2a_a3, trivial⟩
+      rfl | rfl | rfl | rfl | rfl | rfl <;>
+      first
+      | exact ⟨by simp, (hRegs2a .sp).1.trans c2aSp, rfl⟩
+      | exact ⟨by simp, (hRegs2a .a0).1.trans c2aA0, rfl⟩
+      | exact ⟨by simp, (hRegs2a .a1).1.trans c2aA1, rfl⟩
+      | exact ⟨by simp, (hRegs2a _).1.trans ‹_›, trivial⟩
+      | exact ⟨by simp, h2a_t2, trivial⟩ | exact ⟨by simp, h2a_a2, trivial⟩
+      | exact ⟨by simp, h2a_s0, trivial⟩ | exact ⟨by simp, h2a_t6, trivial⟩
+      | exact ⟨by simp, h2a_a5, trivial⟩ | exact ⟨by simp, h2a_a3, trivial⟩
   let e3Lo := u64Lo l3 + ((u64Hi l2_1 <<< 6) ||| (u64Lo l2_1).ushiftRight 26)
   let e3Hi := ((u64Hi l2_1).ushiftRight 26 + u64Hi l3) +
     (if e3Lo.ult (u64Lo l3) then 1#32 else 0#32)
@@ -1991,7 +2036,7 @@ private theorem fe2625_reduce_chunks12 (env : MmioEnv 32)
     (if e7Lo.ult (u64Lo l7) then 1#32 else 0#32)
   let sum2b (s : CryptoSymState) : ReduceCkpt2b :=
     { hdr := { pc := s.pc, sp := (s.regs.get .sp).eval, a0 := (s.regs.get .a0).eval,
-               a1 := (s.regs.get .a1).eval, ra := (s.regs.get .ra).eval }
+               a1 := (s.regs.get .a1).eval, ra := (s.regs.get .ra).eval, hi := hiOf s.regs }
       r   := { t0 := (s.regs.get .t0).eval, t1 := (s.regs.get .t1).eval,
                a6 := (s.regs.get .a6).eval, a7 := (s.regs.get .a7).eval,
                t2 := (s.regs.get .t2).eval, t6 := (s.regs.get .t6).eval,
@@ -2001,7 +2046,7 @@ private theorem fe2625_reduce_chunks12 (env : MmioEnv 32)
       mem := s.mem }
   let exp2b : ReduceCkpt2b :=
     { hdr := { pc := 0x6000_f41c#32, sp := spBase + 0#32,
-               a0 := pOut + 0#32, a1 := pIn + 0#32, ra := ra }
+               a0 := pOut + 0#32, a1 := pIn + 0#32, ra := ra, hi := hiRf st2a.mach.data.regs }
       r   := { t0 := u64Lo l1_1, t1 := u64Lo l5_1, a6 := u64Lo l0, a7 := u64Lo l4,
                t2 := u64Lo l2_1, t6 := u64Lo l6_1, s5 := e3Lo, a2 := e3Hi,
                s3 := e7Lo, s4 := e7Hi,
@@ -2043,6 +2088,10 @@ private theorem fe2625_reduce_chunks12 (env : MmioEnv 32)
   have he7Lo : e7Lo = u64Lo l7_1 := by rw [he7Lo', u64_add_lo]
   have he7Hi : e7Hi = u64Hi l7_1 := by
     dsimp only [e7Hi]; rw [he7Lo', u64_shr_hi l6_1 26 (by decide), u64_add_hi_r]
+  have hiStep : ∀ {m : CryptoMem} {cr : CryptoRegs} {rf rf0 : RegFile 32},
+      cr.agrees m rf → hiOf cr = hiRf rf0 → hiRf rf = hiRf rf0 := fun hAg hEq => by
+    dsimp only [hiOf] at hEq
+    rw [← (hAg .s8).1, ← (hAg .s9).1, ← (hAg .s10).1, ← (hAg .s11).1] at hEq; exact hEq
   refine ⟨st2b, stackW1, hB1.trans (hB2a.trans hB2b), by rw [hLog2b, hLog2a, hLog1],
     hPc2b.trans (congrArg pc64 c2bPc), by rw [c2bMem] at hMem2b; exact hMem2b, hStackVals,
     (hRegs2b .sp).1.trans c2bSp, (hRegs2b .a0).1.trans c2bA0, (hRegs2b .a1).1.trans c2bA1,
@@ -2052,7 +2101,10 @@ private theorem fe2625_reduce_chunks12 (env : MmioEnv 32)
     (hRegs2b .s5).1.trans (c2bS5.trans he3Lo), (hRegs2b .a2).1.trans (c2bA2.trans he3Hi),
     (hRegs2b .s3).1.trans (c2bS3.trans he7Lo), (hRegs2b .s4).1.trans (c2bS4.trans he7Hi),
     by rw [(hRegs2b .t3).1, c2bT3, he3Lo, he3Hi, u64_shr_lo l3_1 25 (by decide) (by decide)],
-    by rw [(hRegs2b .t4).1, c2bT4, he7Lo, he7Hi, u64_shr_lo l7_1 25 (by decide) (by decide)]⟩
+    by rw [(hRegs2b .t4).1, c2bT4, he7Lo, he7Hi, u64_shr_lo l7_1 25 (by decide) (by decide)],
+    ((hiStep hRegs2b (congrArg (fun c => c.hdr.hi) hR2b)).trans
+      (hiStep hRegs2a (congrArg (fun c => c.hdr.hi) hR2a))).trans
+      (hiStep hRegs1 (congrArg (fun c => c.hdr.hi) hR1))⟩
 
 /-- **Universal 178-Step Machine-Code Proof of `FieldElement2625::reduce`
 (`0x6000_f326..0x6000_f554`, 178 strictly branchless RV32IMC insns directly on `bao1x-boot0.img`):**
@@ -2079,7 +2131,7 @@ public theorem bao1xBoot0_fe2625_reduce_mod_p25519 (env : MmioEnv 32)
     ∃ (st' : MmioState 32) (stackW' outW inW' : Nat → BitVec 32),
       Boot0Steps env 178 st st' ∧ st'.mmioLog = st.mmioLog ∧ st'.mach.pc = pc64 ra ∧
       st'.mach.data.regs.get .sp = spBase + 32#32 ∧
-      (∀ r ∈ [Reg.s0, .s1, .s2, .s3, .s4, .s5, .s6, .s7],
+      (∀ r ∈ [Reg.s0, .s1, .s2, .s3, .s4, .s5, .s6, .s7, .s8, .s9, .s10, .s11],
         st'.mach.data.regs.get r = st.mach.data.regs.get r) ∧
       (CryptoMem.mk (.word spBase 8 stackW') (.word pOut 10 outW) (.word pIn 20 inW')).Matches
         frame st'.mach.data.dmem ∧
@@ -2109,7 +2161,7 @@ public theorem bao1xBoot0_fe2625_reduce_mod_p25519 (env : MmioEnv 32)
   let l0_3 := l0_2 &&& 0x03ffffff#64; let l1_3 := l1_2 + l0_2.ushiftRight 26
   obtain ⟨st2b, stackW1, hB12, hLog12, hPc2b, hMem2b, hStackVals,
           h2bSp, h2bA0, h2bA1, h2bRa, h2bT0, h2bT1, h2bA6, h2bA7, h2bT2, h2bT6,
-          h2bS5, h2bA2, h2bS3, h2bS4, h2bT3, h2bT4⟩ :=
+          h2bS5, h2bA2, h2bS3, h2bS4, h2bT3, h2bT4, h2bHi⟩ :=
     fe2625_reduce_chunks12 env st frame spBase pOut pIn stackW outInit inW L ra
       hPc hSp hA0 hA1 hRa hInLo hInHi hMem
   let m1 : CryptoMem := ⟨.word spBase 8 stackW1, .word pOut 10 outInit, .word pIn 20 inW⟩
@@ -2124,23 +2176,15 @@ public theorem bao1xBoot0_fe2625_reduce_mod_p25519 (env : MmioEnv 32)
     apply mkCryptoRegs_agrees; intro p hp
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
     rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl
-    · exact ⟨by simp, h2bSp, rfl⟩
-    · exact ⟨by simp, h2bA0, rfl⟩
-    · exact ⟨by simp, h2bA1, rfl⟩
-    · exact ⟨by simp, h2bRa, trivial⟩
-    · exact ⟨by simp, h2bT0, trivial⟩
-    · exact ⟨by simp, h2bT1, trivial⟩
-    · exact ⟨by simp, h2bA6, trivial⟩
-    · exact ⟨by simp, h2bA7, trivial⟩
-    · exact ⟨by simp, h2bT2, trivial⟩
-    · exact ⟨by simp, h2bT6, trivial⟩
-    · exact ⟨by simp, h2bS5, trivial⟩
-    · exact ⟨by simp, h2bA2, trivial⟩
-    · exact ⟨by simp, h2bS3, trivial⟩
-    · exact ⟨by simp, h2bS4, trivial⟩
-    · exact ⟨by simp, h2bT3, trivial⟩
-    · exact ⟨by simp, h2bT4, trivial⟩
+      rfl | rfl | rfl | rfl <;>
+      first | exact ⟨by simp, h2bSp, rfl⟩ | exact ⟨by simp, h2bA0, rfl⟩
+            | exact ⟨by simp, h2bA1, rfl⟩ | exact ⟨by simp, h2bRa, trivial⟩
+            | exact ⟨by simp, h2bT0, trivial⟩ | exact ⟨by simp, h2bT1, trivial⟩
+            | exact ⟨by simp, h2bA6, trivial⟩ | exact ⟨by simp, h2bA7, trivial⟩
+            | exact ⟨by simp, h2bT2, trivial⟩ | exact ⟨by simp, h2bT6, trivial⟩
+            | exact ⟨by simp, h2bS5, trivial⟩ | exact ⟨by simp, h2bA2, trivial⟩
+            | exact ⟨by simp, h2bS3, trivial⟩ | exact ⟨by simp, h2bS4, trivial⟩
+            | exact ⟨by simp, h2bT3, trivial⟩ | exact ⟨by simp, h2bT4, trivial⟩
   let m26Expr : BitVec 32 := ((0x4000 : Int64).toBitVec.setWidth 32 <<< 12) +
     ((-1 : Int64).toBitVec.setWidth 32)
   let m25Expr : BitVec 32 := ((0x2000 : Int64).toBitVec.setWidth 32 <<< 12) +
@@ -2155,7 +2199,9 @@ public theorem bao1xBoot0_fe2625_reduce_mod_p25519 (env : MmioEnv 32)
   let sum3 (s : CryptoSymState) : ReduceCkpt3 :=
     let w1 := match s.mem.r1 with | .word _ _ w => w | _ => outInit
     { hdr := { pc := s.pc, sp := (s.regs.get .sp).eval, a0 := (s.regs.get .a0).eval,
-               a1 := (s.regs.get .a1).eval, ra := (s.regs.get .ra).eval }
+               a1 := (s.regs.get .a1).eval, ra := (s.regs.get .ra).eval,
+               hi := ((s.regs.get .s8).eval, (s.regs.get .s9).eval,
+                      (s.regs.get .s10).eval, (s.regs.get .s11).eval) }
       r   := { a4 := (s.regs.get .a4).eval, t5 := (s.regs.get .t5).eval,
                t4 := (s.regs.get .t4).eval, a7 := (s.regs.get .a7).eval,
                a6 := (s.regs.get .a6).eval, t0 := (s.regs.get .t0).eval,
@@ -2168,7 +2214,9 @@ public theorem bao1xBoot0_fe2625_reduce_mod_p25519 (env : MmioEnv 32)
                out := [w1 4, w1 5, w1 6, w1 7] } }
   let exp3 : ReduceCkpt3 :=
     { hdr := { pc := 0x6000_f4f0#32, sp := spBase + 0#32,
-               a0 := pOut + 0#32, a1 := pIn + 0#32, ra := ra }
+               a0 := pOut + 0#32, a1 := pIn + 0#32, ra := ra,
+               hi := (st2b.mach.data.regs.get .s8, st2b.mach.data.regs.get .s9,
+                      st2b.mach.data.regs.get .s10, st2b.mach.data.regs.get .s11) }
       r   := { a4 := m26Expr, t5 := 0#32 + (19 : Int64).toBitVec.setWidth 32,
                t4 := u64Lo l0 &&& m26Expr, a7 := u64Lo l1_1 &&& m25Expr,
                a6 := u64Lo l2_1 &&& m26Expr, t0 := u64Lo l3_1 &&& m25Expr,
@@ -2286,7 +2334,7 @@ public theorem bao1xBoot0_fe2625_reduce_mod_p25519 (env : MmioEnv 32)
   let p19Hi := (u64Hi l9_1).ushiftRight 25 * 19#32 + rvMulhu c9Lo 19#32
   let e0Lo := u64Lo l0_1 + p19Lo
   let e0Hi := (if e0Lo.ult p19Lo then 1#32 else 0#32) + p19Hi
-  let calRegs : List Reg := [.s0, .s1, .s2, .s3, .s4, .s5, .s6, .s7]
+  let calRegs : List Reg := [.s0, .s1, .s2, .s3, .s4, .s5, .s6, .s7, .s8, .s9, .s10, .s11]
   let sum4 (s : CryptoSymState) : ReduceCkpt4 :=
     let w1 := match s.mem.r1 with | .word _ _ w => w | _ => outW3
     { pc := s.pc, sp := (s.regs.get .sp).eval, ra := (s.regs.get .ra).eval,
@@ -2299,7 +2347,9 @@ public theorem bao1xBoot0_fe2625_reduce_mod_p25519 (env : MmioEnv 32)
   let exp4 : ReduceCkpt4 :=
     { pc := 0x6000_f554#32, sp := spBase + 32#32, ra := ra,
       cal := [stackW1 7, stackW1 6, stackW1 5, stackW1 4,
-              stackW1 3, stackW1 2, stackW1 1, stackW1 0],
+              stackW1 3, stackW1 2, stackW1 1, stackW1 0,
+              st3.mach.data.regs.get .s8, st3.mach.data.regs.get .s9,
+              st3.mach.data.regs.get .s10, st3.mach.data.regs.get .s11],
       r0 := .word spBase 8 stackW1, r1B := pOut, r1S := 40, r1K := true,
       r2B := pIn, r2S := 80, r2K := true,
       out := [e0Lo &&& m26, u64Lo l1_2 + ((e0Hi <<< 6) ||| e0Lo.ushiftRight 26),
@@ -2315,7 +2365,10 @@ public theorem bao1xBoot0_fe2625_reduce_mod_p25519 (env : MmioEnv 32)
   have c4Ra : (cs4.regs.get .ra).eval = ra := congrArg ReduceCkpt4.ra hR4
   have c4Cal : calRegs.map (fun r => (cs4.regs.get r).eval) =
       [stackW1 7, stackW1 6, stackW1 5, stackW1 4,
-       stackW1 3, stackW1 2, stackW1 1, stackW1 0] := congrArg ReduceCkpt4.cal hR4
+       stackW1 3, stackW1 2, stackW1 1, stackW1 0,
+       st3.mach.data.regs.get .s8, st3.mach.data.regs.get .s9,
+       st3.mach.data.regs.get .s10, st3.mach.data.regs.get .s11] :=
+    congrArg ReduceCkpt4.cal hR4
   have c4R0 : cs4.mem.r0 = .word spBase 8 stackW1 := congrArg ReduceCkpt4.r0 hR4
   have c4R1B : cs4.mem.r1.base = pOut := congrArg ReduceCkpt4.r1B hR4
   have c4R1S : cs4.mem.r1.size = 40 := congrArg ReduceCkpt4.r1S hR4
@@ -2371,19 +2424,24 @@ public theorem bao1xBoot0_fe2625_reduce_mod_p25519 (env : MmioEnv 32)
          st.mach.data.regs.get .s4, st.mach.data.regs.get .s3, st.mach.data.regs.get .s2,
          st.mach.data.regs.get .s1, st.mach.data.regs.get .s0] := hStackVals
     simp only [List.cons.injEq, and_true] at hS8
-    rcases c4Cal with ⟨c0, c1, c2, c3, c4, c5, c6, c7⟩
+    rcases c4Cal with ⟨c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11⟩
     rcases hS8 with ⟨s7e, s6e, s5e, s4e, s3e, s2e, s1e, s0e⟩
+    have h3Hi : (st3.mach.data.regs.get .s8, st3.mach.data.regs.get .s9,
+        st3.mach.data.regs.get .s10, st3.mach.data.regs.get .s11) =
+        (st.mach.data.regs.get .s8, st.mach.data.regs.get .s9,
+         st.mach.data.regs.get .s10, st.mach.data.regs.get .s11) := by
+      have h := congrArg (fun c => c.hdr.hi) hR3; dsimp only [sum3, exp3] at h
+      rw [← (hRegs3 .s8).1, ← (hRegs3 .s9).1, ← (hRegs3 .s10).1, ← (hRegs3 .s11).1] at h
+      exact h.trans h2bHi
     intro r hr; rw [hRegs5, (hRegs4 r).1]
     simp only [calRegs, List.mem_cons, List.not_mem_nil, or_false] at hr
-    rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · exact c0.trans s0e
-    · exact c1.trans s1e
-    · exact c2.trans s2e
-    · exact c3.trans s3e
-    · exact c4.trans s4e
-    · exact c5.trans s5e
-    · exact c6.trans s6e
-    · exact c7.trans s7e
+    rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+      first | exact c0.trans s0e | exact c1.trans s1e | exact c2.trans s2e | exact c3.trans s3e
+            | exact c4.trans s4e | exact c5.trans s5e | exact c6.trans s6e | exact c7.trans s7e
+            | exact c8.trans (congrArg Prod.fst h3Hi)
+            | exact c9.trans (congrArg (fun x => x.2.1) h3Hi)
+            | exact c10.trans (congrArg (fun x => x.2.2.1) h3Hi)
+            | exact c11.trans (congrArg (fun x => x.2.2.2) h3Hi)
   obtain ⟨hMod, hBndOut⟩ := dalekReduceSpec_mod_p25519 L hBnd
   have hFunEq : (fun i : Fin 10 => outW i.val) = dalekReduceSpec L := funext hOutEq
   refine ⟨st5, stackW1, outW, inW',

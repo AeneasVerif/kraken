@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.CondThreadOptLemmas0
+import LeanQbe.T.PassEnvKit
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.OptUtilLemmas
 import LeanQbe.T.OpsLemmas
@@ -11,8 +12,8 @@ import LeanQbe.T.FoldLemmas
 /-!
 # Soundness Proofs for `CondThreadOpt` — Part 1 (`pathCondOpt_wf` & `rewriteCTAux_wf`)
 
-Completes `pcStep_rel`, `pathCondOpt_wf`, `pathCondOpt_callsOk`, `Func.pathCondOpt_*`, and
-relational well-formedness for `condThreadPass` through `rewriteCTAux_wf`.
+Completes `pcStep_rel`, `pathCondOpt_wf`, `pathCondOpt_callsOk`, `Func.pathCondOptCore_*`,
+`EvalThreadCases`, and relational well-formedness for `condThreadPass` through `rewriteCTAux_wf`.
 -/
 
 set_option autoImplicit false
@@ -31,124 +32,107 @@ public theorem pcStep_rel {G' : Ctx V₁ V₂} {G : Ctx (PVal V₁) (PVal V₂)}
     {args₁ : Tup (Arg (PVal V₁)) sig} {args₂ : Tup (Arg (PVal V₂)) sig}
     (hargs : TRel (ArgRel G) args₁ args₂) :
     PStepRel G' (pcStepAux code args₁ F next) (pcStepAux code args₂ F next) := by
-  cases code with
+  cases pcStepAux_cases code with
   | copy _ =>
     rcases hargs with _ | ⟨ha, _⟩
     dsimp only [pcStepAux]
     cases ha with
     | var h => exact .elim (.cons (hG _ h) .nil)
     | imm c => exact .elim (.cons ⟨.imm c, rfl⟩ .nil)
-  | not t =>
-    cases t with
-    | bool =>
-      rcases hargs with _ | ⟨ha, _⟩
-      obtain ⟨ho, hi⟩ := argRel_resolveBoolArg hG F ha
-      dsimp only [pcStepAux]
-      rw [hi]
-      rcases argRel_cases ho with ⟨_, _, h1, h2, hm⟩ | ⟨c, h1, h2⟩ <;> rw [h1, h2]
-      · exact .emit (.mk _ (.cons (.var hm) .nil)) fun xs₁ xs₂ => wrapBool_rel _ _ _ xs₁ xs₂
-      · exact .elim (.cons (pRelVal_imm (!c)) .nil)
-    | bits _ | float _ | pair _ _ =>
-      exact .emit (.mk _ (trel_pOut_rel hG hargs)) fun xs₁ xs₂ => trel_freshPVals_rel xs₁ xs₂ next
-  | and t =>
-    cases t with
-    | bool =>
-      rcases args₁ with ⟨a₁, b₁, _⟩; rcases args₂ with ⟨a₂, b₂, _⟩
-      rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
-      obtain ⟨hoa, hia⟩ := argRel_resolveBoolArg hG F ha
-      obtain ⟨hob, hib⟩ := argRel_resolveBoolArg hG F hb
-      have hva := argRel_resolveBoolArg_rel hG F ha
-      have hvb := argRel_resolveBoolArg_rel hG F hb
-      dsimp only [pcStepAux]
-      rcases argRel_cases hoa with ⟨_, _, ha1, ha2, hma⟩ | ⟨ca, ha1, ha2⟩ <;>
-        rcases argRel_cases hob with ⟨_, _, hb1, hb2, hmb⟩ | ⟨cb, hb1, hb2⟩ <;>
-        rw [ha1, ha2, hb1, hb2]
-      · rw [hia, hib]
-        by_cases heq : ((pInfo (resolveBoolArg F a₂)).id == (pInfo (resolveBoolArg F b₂)).id &&
-            (pInfo (resolveBoolArg F a₂)).id.isSome) = true
-        · rw [ite_eq_left heq, ite_eq_left heq]; exact .elim (.cons hva .nil)
-        · rw [ite_eq_right heq, ite_eq_right heq]
-          exact .emit (.mk _ (.cons (.var hma) (.cons (.var hmb) .nil)))
-            fun xs₁ xs₂ => wrapBool_rel _ _ _ xs₁ xs₂
-      · cases cb
-        · exact .elim (.cons (pRelVal_imm false) .nil)
-        · exact .elim (.cons hva .nil)
-      · cases ca
-        · exact .elim (.cons (pRelVal_imm false) .nil)
-        · exact .elim (.cons hvb .nil)
-      · cases ca <;> cases cb
-        · exact .elim (.cons (pRelVal_imm false) .nil)
-        · exact .elim (.cons (pRelVal_imm false) .nil)
-        · exact .elim (.cons (pRelVal_imm false) .nil)
-        · exact .elim (.cons hvb .nil)
-    | bits _ | float _ | pair _ _ =>
-      exact .emit (.mk _ (trel_pOut_rel hG hargs)) fun xs₁ xs₂ => trel_freshPVals_rel xs₁ xs₂ next
-  | or t =>
-    cases t with
-    | bool =>
-      rcases args₁ with ⟨a₁, b₁, _⟩; rcases args₂ with ⟨a₂, b₂, _⟩
-      rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
-      obtain ⟨hoa, hia⟩ := argRel_resolveBoolArg hG F ha
-      obtain ⟨hob, hib⟩ := argRel_resolveBoolArg hG F hb
-      have hva := argRel_resolveBoolArg_rel hG F ha
-      have hvb := argRel_resolveBoolArg_rel hG F hb
-      dsimp only [pcStepAux]
-      rcases argRel_cases hoa with ⟨_, _, ha1, ha2, hma⟩ | ⟨ca, ha1, ha2⟩ <;>
-        rcases argRel_cases hob with ⟨_, _, hb1, hb2, hmb⟩ | ⟨cb, hb1, hb2⟩ <;>
-        rw [ha1, ha2, hb1, hb2]
-      · rw [hia, hib]
-        by_cases heq : ((pInfo (resolveBoolArg F a₂)).id == (pInfo (resolveBoolArg F b₂)).id &&
-            (pInfo (resolveBoolArg F a₂)).id.isSome) = true
-        · rw [ite_eq_left heq, ite_eq_left heq]; exact .elim (.cons hva .nil)
-        · rw [ite_eq_right heq, ite_eq_right heq]
-          exact .emit (.mk _ (.cons (.var hma) (.cons (.var hmb) .nil)))
-            fun xs₁ xs₂ => wrapBool_rel _ _ _ xs₁ xs₂
-      · cases cb
-        · exact .elim (.cons hva .nil)
-        · exact .elim (.cons (pRelVal_imm true) .nil)
-      · cases ca
-        · exact .elim (.cons hvb .nil)
-        · exact .elim (.cons (pRelVal_imm true) .nil)
-      · cases ca <;> cases cb
-        · exact .elim (.cons hvb .nil)
-        · exact .elim (.cons (pRelVal_imm true) .nil)
-        · exact .elim (.cons (pRelVal_imm true) .nil)
-        · exact .elim (.cons (pRelVal_imm true) .nil)
-    | bits _ | float _ | pair _ _ =>
-      exact .emit (.mk _ (trel_pOut_rel hG hargs)) fun xs₁ xs₂ => trel_freshPVals_rel xs₁ xs₂ next
-  | xor t =>
-    cases t with
-    | bool =>
-      rcases args₁ with ⟨a₁, b₁, _⟩; rcases args₂ with ⟨a₂, b₂, _⟩
-      rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
-      obtain ⟨hoa, hia⟩ := argRel_resolveBoolArg hG F ha
-      obtain ⟨hob, hib⟩ := argRel_resolveBoolArg hG F hb
-      have hva := argRel_resolveBoolArg_rel hG F ha
-      have hvb := argRel_resolveBoolArg_rel hG F hb
-      dsimp only [pcStepAux]
-      rcases argRel_cases hoa with ⟨_, _, ha1, ha2, hma⟩ | ⟨ca, ha1, ha2⟩ <;>
-        rcases argRel_cases hob with ⟨_, _, hb1, hb2, hmb⟩ | ⟨cb, hb1, hb2⟩ <;>
-        rw [ha1, ha2, hb1, hb2]
-      · rw [hia, hib]
-        by_cases heq : ((pInfo (resolveBoolArg F a₂)).id == (pInfo (resolveBoolArg F b₂)).id &&
-            (pInfo (resolveBoolArg F a₂)).id.isSome) = true
-        · rw [ite_eq_left heq, ite_eq_left heq]; exact .elim (.cons (pRelVal_imm false) .nil)
-        · rw [ite_eq_right heq, ite_eq_right heq]
-          exact .emit (.mk _ (.cons (.var hma) (.cons (.var hmb) .nil)))
-            fun xs₁ xs₂ => trel_freshPVals_rel xs₁ xs₂ next
-      · cases cb
-        · exact .elim (.cons hva .nil)
-        · rw [hia]
-          exact .emit (.mk _ (.cons (.var hma) (.cons (ArgRel.imm (t := .bool) true) .nil)))
-            fun xs₁ xs₂ => wrapBool_rel _ _ _ xs₁ xs₂
-      · cases ca
-        · exact .elim (.cons hvb .nil)
-        · rw [hib]
-          exact .emit (.mk _ (.cons (ArgRel.imm (t := .bool) true) (.cons (.var hmb) .nil)))
-            fun xs₁ xs₂ => wrapBool_rel _ _ _ xs₁ xs₂
-      · cases ca <;> cases cb <;> exact .elim (.cons (pRelVal_imm _) .nil)
-    | bits _ | float _ | pair _ _ =>
-      exact .emit (.mk _ (trel_pOut_rel hG hargs)) fun xs₁ xs₂ => trel_freshPVals_rel xs₁ xs₂ next
+  | notBool =>
+    rcases hargs with _ | ⟨ha, _⟩
+    obtain ⟨ho, hi⟩ := argRel_resolveBoolArg hG F ha
+    dsimp only [pcStepAux]; rw [hi]
+    rcases argRel_cases ho with ⟨_, _, h1, h2, hm⟩ | ⟨c, h1, h2⟩ <;> rw [h1, h2]
+    · exact .emit (.mk _ (.cons (.var hm) .nil)) fun xs₁ xs₂ => wrapBool_rel _ _ _ xs₁ xs₂
+    · exact .elim (.cons (pRelVal_imm (!c)) .nil)
+  | andBool =>
+    rcases args₁ with ⟨a₁, b₁, _⟩; rcases args₂ with ⟨a₂, b₂, _⟩
+    rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
+    obtain ⟨hoa, hia⟩ := argRel_resolveBoolArg hG F ha
+    obtain ⟨hob, hib⟩ := argRel_resolveBoolArg hG F hb
+    have hva := argRel_resolveBoolArg_rel hG F ha
+    have hvb := argRel_resolveBoolArg_rel hG F hb
+    dsimp only [pcStepAux]
+    rcases argRel_cases hoa with ⟨_, _, ha1, ha2, hma⟩ | ⟨ca, ha1, ha2⟩ <;>
+      rcases argRel_cases hob with ⟨_, _, hb1, hb2, hmb⟩ | ⟨cb, hb1, hb2⟩ <;>
+      rw [ha1, ha2, hb1, hb2]
+    · rw [hia, hib]
+      by_cases heq : ((pInfo (resolveBoolArg F a₂)).id == (pInfo (resolveBoolArg F b₂)).id &&
+          (pInfo (resolveBoolArg F a₂)).id.isSome) = true
+      · rw [ite_eq_left heq, ite_eq_left heq]; exact .elim (.cons hva .nil)
+      · rw [ite_eq_right heq, ite_eq_right heq]
+        exact .emit (.mk _ (.cons (.var hma) (.cons (.var hmb) .nil)))
+          fun xs₁ xs₂ => wrapBool_rel _ _ _ xs₁ xs₂
+    · cases cb
+      · exact .elim (.cons (pRelVal_imm false) .nil)
+      · exact .elim (.cons hva .nil)
+    · cases ca
+      · exact .elim (.cons (pRelVal_imm false) .nil)
+      · exact .elim (.cons hvb .nil)
+    · cases ca <;> cases cb
+      · exact .elim (.cons (pRelVal_imm false) .nil)
+      · exact .elim (.cons (pRelVal_imm false) .nil)
+      · exact .elim (.cons (pRelVal_imm false) .nil)
+      · exact .elim (.cons hvb .nil)
+  | orBool =>
+    rcases args₁ with ⟨a₁, b₁, _⟩; rcases args₂ with ⟨a₂, b₂, _⟩
+    rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
+    obtain ⟨hoa, hia⟩ := argRel_resolveBoolArg hG F ha
+    obtain ⟨hob, hib⟩ := argRel_resolveBoolArg hG F hb
+    have hva := argRel_resolveBoolArg_rel hG F ha
+    have hvb := argRel_resolveBoolArg_rel hG F hb
+    dsimp only [pcStepAux]
+    rcases argRel_cases hoa with ⟨_, _, ha1, ha2, hma⟩ | ⟨ca, ha1, ha2⟩ <;>
+      rcases argRel_cases hob with ⟨_, _, hb1, hb2, hmb⟩ | ⟨cb, hb1, hb2⟩ <;>
+      rw [ha1, ha2, hb1, hb2]
+    · rw [hia, hib]
+      by_cases heq : ((pInfo (resolveBoolArg F a₂)).id == (pInfo (resolveBoolArg F b₂)).id &&
+          (pInfo (resolveBoolArg F a₂)).id.isSome) = true
+      · rw [ite_eq_left heq, ite_eq_left heq]; exact .elim (.cons hva .nil)
+      · rw [ite_eq_right heq, ite_eq_right heq]
+        exact .emit (.mk _ (.cons (.var hma) (.cons (.var hmb) .nil)))
+          fun xs₁ xs₂ => wrapBool_rel _ _ _ xs₁ xs₂
+    · cases cb
+      · exact .elim (.cons hva .nil)
+      · exact .elim (.cons (pRelVal_imm true) .nil)
+    · cases ca
+      · exact .elim (.cons hvb .nil)
+      · exact .elim (.cons (pRelVal_imm true) .nil)
+    · cases ca <;> cases cb
+      · exact .elim (.cons hvb .nil)
+      · exact .elim (.cons (pRelVal_imm true) .nil)
+      · exact .elim (.cons (pRelVal_imm true) .nil)
+      · exact .elim (.cons (pRelVal_imm true) .nil)
+  | xorBool =>
+    rcases args₁ with ⟨a₁, b₁, _⟩; rcases args₂ with ⟨a₂, b₂, _⟩
+    rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
+    obtain ⟨hoa, hia⟩ := argRel_resolveBoolArg hG F ha
+    obtain ⟨hob, hib⟩ := argRel_resolveBoolArg hG F hb
+    have hva := argRel_resolveBoolArg_rel hG F ha
+    have hvb := argRel_resolveBoolArg_rel hG F hb
+    dsimp only [pcStepAux]
+    rcases argRel_cases hoa with ⟨_, _, ha1, ha2, hma⟩ | ⟨ca, ha1, ha2⟩ <;>
+      rcases argRel_cases hob with ⟨_, _, hb1, hb2, hmb⟩ | ⟨cb, hb1, hb2⟩ <;>
+      rw [ha1, ha2, hb1, hb2]
+    · rw [hia, hib]
+      by_cases heq : ((pInfo (resolveBoolArg F a₂)).id == (pInfo (resolveBoolArg F b₂)).id &&
+          (pInfo (resolveBoolArg F a₂)).id.isSome) = true
+      · rw [ite_eq_left heq, ite_eq_left heq]; exact .elim (.cons (pRelVal_imm false) .nil)
+      · rw [ite_eq_right heq, ite_eq_right heq]
+        exact .emit (.mk _ (.cons (.var hma) (.cons (.var hmb) .nil)))
+          fun xs₁ xs₂ => trel_freshPVals_rel xs₁ xs₂ next
+    · cases cb
+      · exact .elim (.cons hva .nil)
+      · rw [hia]
+        exact .emit (.mk _ (.cons (.var hma) (.cons (ArgRel.imm (t := .bool) true) .nil)))
+          fun xs₁ xs₂ => wrapBool_rel _ _ _ xs₁ xs₂
+    · cases ca
+      · exact .elim (.cons hvb .nil)
+      · rw [hib]
+        exact .emit (.mk _ (.cons (ArgRel.imm (t := .bool) true) (.cons (.var hmb) .nil)))
+          fun xs₁ xs₂ => wrapBool_rel _ _ _ xs₁ xs₂
+    · cases ca <;> cases cb <;> exact .elim (.cons (pRelVal_imm _) .nil)
   | select t =>
     rcases hargs with _ | ⟨hc, _ | ⟨hx, _ | ⟨hy, _⟩⟩⟩
     obtain ⟨hoc, _⟩ := argRel_resolveBoolArg hG F hc
@@ -162,8 +146,7 @@ public theorem pcStep_rel {G' : Ctx V₁ V₂} {G : Ctx (PVal V₁) (PVal V₂)}
       · exact .elim (.cons (argRel_toPVal_rel hG hx) .nil)
   | zext m n =>
     rcases hargs with _ | ⟨ha, _⟩
-    dsimp only [pcStepAux]
-    rw [pRelArg_pFKey_eq hG ha]
+    dsimp only [pcStepAux]; rw [pRelArg_pFKey_eq hG ha]
     by_cases hm : m ≤ n
     · rw [dite_eq_left hm, dite_eq_left hm]
       cases pFKey _ with
@@ -178,8 +161,7 @@ public theorem pcStep_rel {G' : Ctx V₁ V₂} {G : Ctx (PVal V₁) (PVal V₂)}
         fun xs₁ xs₂ => trel_freshPVals_rel xs₁ xs₂ next
   | sext m n =>
     rcases hargs with _ | ⟨ha, _⟩
-    dsimp only [pcStepAux]
-    rw [pRelArg_pFKey_eq hG ha]
+    dsimp only [pcStepAux]; rw [pRelArg_pFKey_eq hG ha]
     by_cases hm : m ≤ n
     · rw [dite_eq_left hm, dite_eq_left hm]
       cases pFKey _ with
@@ -192,135 +174,51 @@ public theorem pcStep_rel {G' : Ctx V₁ V₂} {G : Ctx (PVal V₁) (PVal V₂)}
     · rw [dite_eq_right hm, dite_eq_right hm]
       exact .emit (.mk _ (.cons (argRel_pRel hG ha).1 .nil))
         fun xs₁ xs₂ => trel_freshPVals_rel xs₁ xs₂ next
-  | cmp o t m h =>
-    subst h
-    cases t with
-    | bits w =>
-      rcases args₁ with ⟨a₁, b₁, _⟩; rcases args₂ with ⟨a₂, b₂, _⟩
-      rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
-      obtain ⟨hoa, _⟩ := argRel_pRel hG ha
-      obtain ⟨hob, _⟩ := argRel_pRel hG hb
-      have hiea := pRelArg_imm?_eq hoa
-      have hieb := pRelArg_imm?_eq hob
-      cases h2a : (pOut a₂).imm? <;> cases h2b : (pOut b₂).imm?
-      · have h1a : (pOut a₁).imm? = none := hiea.trans h2a
-        rw [pcStepAux_cmpBits_n_ F next o h1a, pcStepAux_cmpBits_n_ F next o h2a]
-        exact pcCmpBitsSym_rel hG F next o o ha hb ha hb
-      · have h1a : (pOut a₁).imm? = none := hiea.trans h2a
-        rw [pcStepAux_cmpBits_n_ F next o h1a, pcStepAux_cmpBits_n_ F next o h2a]
-        exact pcCmpBitsSym_rel hG F next o o ha hb ha hb
-      · rename_i ca
-        have h1a : (pOut a₁).imm? = some ca := hiea.trans h2a
-        have h1b : (pOut b₁).imm? = none := hieb.trans h2b
-        rw [pcStepAux_cmpBits_sn F next o h1a h1b, pcStepAux_cmpBits_sn F next o h2a h2b]
-        exact pcCmpBitsSym_rel hG F next o o.swap ha hb hb ha
-      · rename_i ca cb
-        have h1a : (pOut a₁).imm? = some ca := hiea.trans h2a
-        have h1b : (pOut b₁).imm? = some cb := hieb.trans h2b
-        rw [pcStepAux_cmpBits_ss F next o h1a h1b, pcStepAux_cmpBits_ss F next o h2a h2b]
+  | cmpBits o w =>
+    rcases args₁ with ⟨a₁, b₁, _⟩; rcases args₂ with ⟨a₂, b₂, _⟩
+    rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
+    have hiea := pRelArg_imm?_eq (argRel_pRel hG ha).1
+    have hieb := pRelArg_imm?_eq (argRel_pRel hG hb).1
+    cases h2a : (pOut a₂).imm? <;> cases h2b : (pOut b₂).imm?
+    · rw [pcStepAux_cmpBits_n_ F next o (hiea.trans h2a), pcStepAux_cmpBits_n_ F next o h2a]
+      exact pcCmpBitsSym_rel hG F next o o ha hb ha hb
+    · rw [pcStepAux_cmpBits_n_ F next o (hiea.trans h2a), pcStepAux_cmpBits_n_ F next o h2a]
+      exact pcCmpBitsSym_rel hG F next o o ha hb ha hb
+    · rw [pcStepAux_cmpBits_sn F next o (hiea.trans h2a) (hieb.trans h2b),
+        pcStepAux_cmpBits_sn F next o h2a h2b]
+      exact pcCmpBitsSym_rel hG F next o o.swap ha hb hb ha
+    · rw [pcStepAux_cmpBits_ss F next o (hiea.trans h2a) (hieb.trans h2b),
+        pcStepAux_cmpBits_ss F next o h2a h2b]
+      exact .elim (.cons (pRelVal_imm _) .nil)
+  | cmpBool o =>
+    rcases args₁ with ⟨a₁, b₁, _⟩; rcases args₂ with ⟨a₂, b₂, _⟩
+    rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
+    obtain ⟨hoa, hia⟩ := argRel_resolveBoolArg hG F ha
+    obtain ⟨hob, hib⟩ := argRel_resolveBoolArg hG F hb
+    have hva := argRel_resolveBoolArg_rel hG F ha
+    have hvb := argRel_resolveBoolArg_rel hG F hb
+    have hiea := pRelArg_imm?_eq hoa
+    have hieb := pRelArg_imm?_eq hob
+    cases h2a : (pOut (resolveBoolArg F a₂)).imm? with
+    | none =>
+      rw [pcStepAux_cmpBool_tail F next o (Or.inl (hiea.trans h2a)),
+        pcStepAux_cmpBool_tail F next o (Or.inl h2a)]
+      exact pcCmpBoolTail_rel F next o hoa hia hob hib hva hvb
+    | some ca =>
+      cases h2b : (pOut (resolveBoolArg F b₂)).imm? with
+      | none =>
+        rw [pcStepAux_cmpBool_tail F next o (Or.inr (hieb.trans h2b)),
+          pcStepAux_cmpBool_tail F next o (Or.inr h2b)]
+        exact pcCmpBoolTail_rel F next o hoa hia hob hib hva hvb
+      | some cb =>
+        rw [pcStepAux_cmpBool_ss F next o (hiea.trans h2a) (hieb.trans h2b),
+          pcStepAux_cmpBool_ss F next o h2a h2b]
         exact .elim (.cons (pRelVal_imm _) .nil)
-    | bool =>
-      rcases args₁ with ⟨a₁, b₁, _⟩; rcases args₂ with ⟨a₂, b₂, _⟩
-      rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
-      obtain ⟨hoa, hia⟩ := argRel_resolveBoolArg hG F ha
-      obtain ⟨hob, hib⟩ := argRel_resolveBoolArg hG F hb
-      have hva := argRel_resolveBoolArg_rel hG F ha
-      have hvb := argRel_resolveBoolArg_rel hG F hb
-      have hn1 : ((none : Option Bool) == some true) = false := rfl
-      have hn2 : ((none : Option Bool) == some false) = false := rfl
-      dsimp only [pcStepAux]
-      have hiea := pRelArg_imm?_eq hoa
-      have hieb := pRelArg_imm?_eq hob
-      have hfka : pFKey (resolveBoolArg F a₁) = pFKey (resolveBoolArg F a₂) := by
-        dsimp only [pFKey]; rw [hia]
-        rcases argRel_cases hoa with ⟨_, _, h1, h2, _⟩ | ⟨_, h1, h2⟩ <;> rw [h1, h2]
-      have hfkb : pFKey (resolveBoolArg F b₁) = pFKey (resolveBoolArg F b₂) := by
-        dsimp only [pFKey]; rw [hib]
-        rcases argRel_cases hob with ⟨_, _, h1, h2, _⟩ | ⟨_, h1, h2⟩ <;> rw [h1, h2]
-      rw [hiea, hieb, hfka, hfkb, hia, hib]
-      cases (pOut (resolveBoolArg F a₂)).imm? <;>
-        cases (pOut (resolveBoolArg F b₂)).imm? <;>
-        dsimp only
-      · rw [hn1, hn2, Bool.and_false, Bool.and_false, ite_eq_right Bool.false_ne_true,
-          ite_eq_right Bool.false_ne_true, ite_eq_right Bool.false_ne_true,
-          ite_eq_right Bool.false_ne_true, ite_eq_right Bool.false_ne_true,
-          ite_eq_right Bool.false_ne_true, ite_eq_right Bool.false_ne_true,
-          ite_eq_right Bool.false_ne_true]
-        cases pFKey (resolveBoolArg F a₂) <;> cases pFKey (resolveBoolArg F b₂) <;> dsimp only
-        case some.some ka kb =>
-          by_cases hbeq : fKeyBeq ka kb = true
-          · rw [ite_eq_left hbeq, ite_eq_left hbeq]; exact .elim (.cons (pRelVal_imm _) .nil)
-          · rw [ite_eq_right hbeq, ite_eq_right hbeq]
-            cases queryCmpBool F o ka kb with
-            | some _ => exact .elim (.cons (pRelVal_imm _) .nil)
-            | none =>
-              exact .emit (.mk _ (.cons hoa (.cons hob .nil)))
-                fun xs₁ xs₂ => wrapBool_rel _ _ _ xs₁ xs₂
-        all_goals
-          exact .emit (.mk _ (.cons hoa (.cons hob .nil))) fun xs₁ xs₂ =>
-            trel_freshPVals_rel xs₁ xs₂ next
-      · rename_i cb
-        rw [hn1, hn2, Bool.and_false, Bool.and_false]
-        by_cases h1 : (o == .eq && some cb == some true) = true
-        · rw [ite_eq_left h1, ite_eq_left h1]; exact .elim (.cons hva .nil)
-        · rw [ite_eq_right h1, ite_eq_right h1, ite_eq_right Bool.false_ne_true,
-            ite_eq_right Bool.false_ne_true]
-          by_cases h3 : (o == .ne && some cb == some false) = true
-          · rw [ite_eq_left h3, ite_eq_left h3]; exact .elim (.cons hva .nil)
-          · rw [ite_eq_right h3, ite_eq_right h3, ite_eq_right Bool.false_ne_true,
-              ite_eq_right Bool.false_ne_true]
-            cases pFKey (resolveBoolArg F a₂) <;> cases pFKey (resolveBoolArg F b₂) <;> dsimp only
-            case some.some ka kb =>
-              by_cases hbeq : fKeyBeq ka kb = true
-              · rw [ite_eq_left hbeq, ite_eq_left hbeq]; exact .elim (.cons (pRelVal_imm _) .nil)
-              · rw [ite_eq_right hbeq, ite_eq_right hbeq]
-                cases queryCmpBool F o ka kb with
-                | some _ => exact .elim (.cons (pRelVal_imm _) .nil)
-                | none =>
-                  exact .emit (.mk _ (.cons hoa (.cons hob .nil)))
-                    fun xs₁ xs₂ => wrapBool_rel _ _ _ xs₁ xs₂
-            all_goals
-              exact .emit (.mk _ (.cons hoa (.cons hob .nil)))
-                fun xs₁ xs₂ => trel_freshPVals_rel xs₁ xs₂ next
-      · rename_i ca
-        rw [hn1, hn2, Bool.and_false, Bool.and_false, ite_eq_right Bool.false_ne_true,
-          ite_eq_right Bool.false_ne_true]
-        by_cases h2 : (o == .eq && some ca == some true) = true
-        · rw [ite_eq_left h2, ite_eq_left h2]; exact .elim (.cons hvb .nil)
-        · rw [ite_eq_right h2, ite_eq_right h2, ite_eq_right Bool.false_ne_true,
-            ite_eq_right Bool.false_ne_true]
-          by_cases h4 : (o == .ne && some ca == some false) = true
-          · rw [ite_eq_left h4, ite_eq_left h4]; exact .elim (.cons hvb .nil)
-          · rw [ite_eq_right h4, ite_eq_right h4]
-            cases pFKey (resolveBoolArg F a₂) <;> cases pFKey (resolveBoolArg F b₂) <;> dsimp only
-            case some.some ka kb =>
-              by_cases hbeq : fKeyBeq ka kb = true
-              · rw [ite_eq_left hbeq, ite_eq_left hbeq]; exact .elim (.cons (pRelVal_imm _) .nil)
-              · rw [ite_eq_right hbeq, ite_eq_right hbeq]
-                cases queryCmpBool F o ka kb with
-                | some _ => exact .elim (.cons (pRelVal_imm _) .nil)
-                | none =>
-                  exact .emit (.mk _ (.cons hoa (.cons hob .nil)))
-                    fun xs₁ xs₂ => wrapBool_rel _ _ _ xs₁ xs₂
-            all_goals
-              exact .emit (.mk _ (.cons hoa (.cons hob .nil)))
-                fun xs₁ xs₂ => trel_freshPVals_rel xs₁ xs₂ next
-      · exact .elim (.cons (pRelVal_imm _) .nil)
-    | float _ | pair _ _ =>
-      exact .emit (.mk _ (trel_pOut_rel hG hargs)) fun xs₁ xs₂ => trel_freshPVals_rel xs₁ xs₂ next
-  | _ =>
+  | fallback code heq =>
+    rw [heq, heq]
     exact .emit (.mk _ (trel_pOut_rel hG hargs)) fun xs₁ xs₂ => trel_freshPVals_rel xs₁ xs₂ next
 
 end
-
-private theorem pathCondOpt_let {V : Ty → Type} {L : List Ty → Type} {rs ts : List Ty}
-    (b : Nat) (F : List BoolFact) (op : Op (PVal V) ts) (k : Tup (PVal V) ts → Expr (PVal V) L rs) :
-    pathCondOpt b F (.let_ op k) =
-      PCStep.casesOn (pcStep op F b)
-        (fun res => pathCondOpt b F (k res))
-        (fun op' wrap => .let_ op' fun xs => pathCondOpt (b + ts.length) F (k (wrap xs))) := by
-  cases h : pcStep op F b <;>
-    (delta pathCondOpt; dsimp only [Expr.brecOn, pathCondOpt._f]; rw [h])
 
 public theorem pathCondOpt_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx (PVal V₁) (PVal V₂)} {D : Ctx L₁ L₂}
@@ -333,26 +231,22 @@ public theorem pathCondOpt_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty →
     cases hop with
     | @mk sig _ code args₁ args₂ hargs =>
       have hrel := pcStep_rel hG F b code hargs
-      rw [pathCondOpt_let, pathCondOpt_let]
-      dsimp only [pcStep]
+      rw [pathCondOpt_let, pathCondOpt_let]; dsimp only [pcStep]
       generalize pcStepAux code args₁ F b = st₁ at hrel ⊢
       generalize pcStepAux code args₂ F b = st₂ at hrel ⊢
       cases hrel with
       | elim hr => exact ih _ _ (hG.append_tup hr) b F
       | emit hop' hw =>
-        refine .let_ hop' fun xs₁ xs₂ => ?_
-        have hG' : PRelG (Tup.zip xs₁ xs₂ ++ G') G :=
-          hG.weaken fun _ hq => List.mem_append_right _ hq
-        exact ih _ _ (hG'.append_tup (hw xs₁ xs₂)) (b + ts.length) F
+        exact .let_ hop' fun xs₁ xs₂ =>
+          ih _ _ ((hG.weaken fun _ hq => List.mem_append_right _ hq).append_tup (hw xs₁ xs₂))
+            (b + ts.length) F
   | roAddr sym _ ih =>
-    intro G' hG b F
-    exact .roAddr sym fun v₁ v₂ => ih _ _ (hG.freshOne v₁ v₂ b) (b + 1) F
+    intro G' hG b F; exact .roAddr sym fun v₁ v₂ => ih _ _ (hG.freshOne v₁ v₂ b) (b + 1) F
   | load t ha _ ih =>
     intro G' hG b F
     exact .load t (argRel_pRel hG ha).1 fun v₁ v₂ => ih _ _ (hG.freshOne v₁ v₂ b) (b + 1) F
   | store hv ha _ ih =>
-    intro G' hG b F
-    exact .store (argRel_pRel hG hv).1 (argRel_pRel hG ha).1 (ih hG b F)
+    intro G' hG b F; exact .store (argRel_pRel hG hv).1 (argRel_pRel hG ha).1 (ih hG b F)
   | call f hargs _ ih =>
     intro G' hG b F
     exact .call f (trel_pOut_rel hG hargs) fun xs₁ xs₂ =>
@@ -369,20 +263,13 @@ public theorem pathCondOpt_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty →
   | jnz hc _ _ iht ihe =>
     intro G' hG b F
     obtain ⟨ho, hi⟩ := argRel_pRel hG hc
-    dsimp only [pathCondOpt]
-    rw [pRelArg_resolveBool?_eq hG F hc]
+    dsimp only [pathCondOpt]; rw [pRelArg_resolveBool?_eq hG F hc]
     cases resolveBool? F _ with
     | some bv => cases bv with | false => exact ihe hG b F | true => exact iht hG b F
     | none => rw [hi]; exact .jnz ho (iht hG b _) (ihe hG b _)
-  | jump hj hargs =>
-    intro G' hG _ F
-    exact .jump hj (trel_resolveBoolArgs_rel hG F hargs)
-  | ret hvs =>
-    intro G' hG _ F
-    exact .ret (trel_resolveBoolArgs_rel hG F hvs)
-  | exit f hargs =>
-    intro G' hG _ F
-    exact .exit f (trel_resolveBoolArgs_rel hG F hargs)
+  | jump hj hargs => intro G' hG _ F; exact .jump hj (trel_resolveBoolArgs_rel hG F hargs)
+  | ret hvs => intro G' hG _ F; exact .ret (trel_resolveBoolArgs_rel hG F hvs)
+  | exit f hargs => intro G' hG _ F; exact .exit f (trel_resolveBoolArgs_rel hG F hargs)
   | hlt => intro _ _ _ _; exact .hlt
   | @group G D sig b₁ b₂ k₁ k₂ _ _ ihb ihk =>
     intro G' hG b F
@@ -392,16 +279,18 @@ public theorem pathCondOpt_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty →
     exact ihb Js₁ Js₂ i _ _ (hG.freshPVals xs₁ xs₂ b) (b + _) F
 
 private theorem pathCondOptB_callsOk {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}
-    (b : Nat) (F : List BoolFact) :
-    {sig : List (List Ty)} → (bs₁ : Blocks (PVal (fun _ => Unit)) (fun _ => Unit) rs sig) →
-    (bs₂ : Blocks (fun _ => Unit) (fun _ => Unit) rs sig) →
-    (∀ {ts} (i : Member ts sig), (bs₂.get i (Tup.units ts)).callsOk allowed exits →
+    (b : Nat) (F : List BoolFact) {sig : List (List Ty)}
+    (bs₁ : Blocks (PVal (fun _ => Unit)) (fun _ => Unit) rs sig)
+    (bs₂ : Blocks (fun _ => Unit) (fun _ => Unit) rs sig)
+    (h : ∀ {ts} (i : Member ts sig), (bs₂.get i (Tup.units ts)).callsOk allowed exits →
       (pathCondOpt (b + ts.length) F (bs₁.get i (freshPVals ts (Tup.units ts) b))).callsOk
-        allowed exits) →
-    bs₂.callsOk allowed exits → (pathCondOptB b F bs₁).callsOk allowed exits
-  | _, .nil, .nil, _, _ => trivial
-  | _, .cons _ _, .cons _ _, h, hc =>
-    ⟨h .here hc.1, pathCondOptB_callsOk b F _ _ (fun i => h (.there i)) hc.2⟩
+        allowed exits)
+    (hc : bs₂.callsOk allowed exits) : (pathCondOptB b F bs₁).callsOk allowed exits := by
+  induction sig with
+  | nil => cases bs₁; trivial
+  | cons _ _ ih =>
+    cases bs₁; cases bs₂
+    exact ⟨h .here hc.1, ih _ _ (fun i => h (.there i)) hc.2⟩
 
 public theorem pathCondOpt_callsOk {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}
     {G : Ctx (PVal (fun _ => Unit)) (fun _ => Unit)} {D : Ctx (fun _ => Unit) (fun _ => Unit)}
@@ -412,8 +301,7 @@ public theorem pathCondOpt_callsOk {allowed : List SigEntry} {exits : List Sym} 
   induction hwf using Wf.induct with
   | @let_ G D ts op₁ op₂ k₁ k₂ _ _ ih =>
     intro b F hc
-    rw [pathCondOpt_let]
-    dsimp only [pcStep]
+    rw [pathCondOpt_let]; dsimp only [pcStep]
     cases pcStepAux op₁.code op₁.args F b with
     | elim res => exact ih res (Tup.units ts) b F hc
     | emit op' wrap => exact ih (wrap (Tup.units ts)) (Tup.units ts) (b + ts.length) F hc
@@ -444,27 +332,22 @@ end CondThreadOptImpl
 public theorem Func.pathCondOptCore_wf {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
     (Func.pathCondOptCore f).Wf := by
   intro V₁ V₂ L₁ L₂ xs₁ xs₂
-  have hwf := hf (PVal V₁) (PVal V₂) L₁ L₂ (freshPVals as xs₁ 0) (freshPVals as xs₂ 0)
-  have hrel : CondThreadOptImpl.PRelG (Tup.zip xs₁ xs₂)
-      (Tup.zip (freshPVals as xs₁ 0) (freshPVals as xs₂ 0)) := by
-    have h := CondThreadOptImpl.PRelG.freshPVals (G := []) (G' := [])
-      (fun _ hp => nomatch hp) xs₁ xs₂ 0
-    rw [List.append_nil, List.append_nil] at h
-    exact h
-  exact CondThreadOptImpl.pathCondOpt_wf hwf hrel as.length []
+  have hrel := CondThreadOptImpl.PRelG.freshPVals (G := []) (G' := [])
+    (fun _ hp => nomatch hp) xs₁ xs₂ 0
+  rw [List.append_nil, List.append_nil] at hrel
+  exact CondThreadOptImpl.pathCondOpt_wf
+    (hf (PVal V₁) (PVal V₂) L₁ L₂ (freshPVals as xs₁ 0) (freshPVals as xs₂ 0))
+    hrel as.length []
 
 public theorem Func.pathCondOptCore_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}
     {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
     (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.pathCondOptCore f) xs m Q X := by
-  have hwf := hf (PVal Val) Val Cont Cont (freshPVals as xs 0) xs
-  have hgood : CondThreadOptImpl.PGoodCtx (CondThreadOptImpl.PEnv.updTup (fun _ => none) 0 xs)
-      as.length (Tup.zip (freshPVals as xs 0) xs) := by
-    have h := CondThreadOptImpl.PGoodCtx.freshPVals (ρ := fun _ => none) (b := 0) (G := [])
-      (fun _ hp => nomatch hp) xs
-    rw [List.append_nil, Nat.zero_add] at h
-    exact h
-  exact CondThreadOptImpl.pathCondOpt_wp hwf (fun _ hp => nomatch hp) as.length _ [] hgood
-    CondThreadOptImpl.FactsOk.nil m h
+  have hgood := CondThreadOptImpl.PGoodCtx.freshPVals (ρ := fun _ => none) (b := 0) (G := [])
+    (fun _ hp => nomatch hp) xs
+  rw [List.append_nil, Nat.zero_add] at hgood
+  exact CondThreadOptImpl.pathCondOpt_wp
+    (hf (PVal Val) Val Cont Cont (freshPVals as xs 0) xs)
+    (fun _ hp => nomatch hp) as.length _ [] hgood CondThreadOptImpl.FactsOk.nil m h
 
 public theorem Func.pathCondOptCore_callsOk {allowed : List SigEntry} {exits : List Sym}
     {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
@@ -481,89 +364,98 @@ namespace CondThreadOptImpl
 
 /-! ### `Member` tuple operations (`getTupMem`, `dropTupMem`, `insertTupMem`) -/
 
-private theorem getTupMem_insertTupMem {f : Ty → Type} {u : Ty} :
-    {ts : List Ty} → (m : Member u ts) → (v : f u) → (xs : Tup f (eraseMem m)) →
-    getTupMem m (insertTupMem m v xs) = v
-  | _ :: _, .here, _, _ => rfl
-  | _ :: _, .there m, v, xs => getTupMem_insertTupMem m v xs.2
+public theorem insertTupMem_get_drop {f : Ty → Type} {u : Ty} {ts : List Ty}
+    (m : Member u ts) (xs : Tup f ts) :
+    insertTupMem m (getTupMem m xs) (dropTupMem m xs) = xs := by
+  induction m with
+  | here => rcases xs with ⟨_, _⟩; rfl
+  | there _ ih => rcases xs with ⟨_, xs⟩; exact Prod.ext rfl (ih xs)
 
-private theorem dropTupMem_insertTupMem {f : Ty → Type} {u : Ty} :
-    {ts : List Ty} → (m : Member u ts) → (v : f u) → (xs : Tup f (eraseMem m)) →
-    dropTupMem m (insertTupMem m v xs) = xs
-  | _ :: _, .here, _, _ => rfl
-  | _ :: _, .there m, v, xs => Prod.ext rfl (dropTupMem_insertTupMem m v xs.2)
+public theorem getTupMem_vals {u : Ty} {ts : List Ty}
+    (m : Member u ts) (args : Tup (Arg Val) ts) :
+    (getTupMem m args).val = getTupMem m (vals args) := by
+  induction m with
+  | here => rcases args with ⟨_, _⟩; rfl
+  | there _ ih => rcases args with ⟨_, args⟩; exact ih args
 
-public theorem insertTupMem_get_drop {f : Ty → Type} {u : Ty} :
-    {ts : List Ty} → (m : Member u ts) → (xs : Tup f ts) →
-    insertTupMem m (getTupMem m xs) (dropTupMem m xs) = xs
-  | _ :: _, .here, (_, _) => rfl
-  | _ :: _, .there m, (_, xs) => Prod.ext rfl (insertTupMem_get_drop m xs)
+public theorem dropTupMem_vals {u : Ty} {ts : List Ty}
+    (m : Member u ts) (args : Tup (Arg Val) ts) :
+    vals (dropTupMem m args) = dropTupMem m (vals args) := by
+  induction m with
+  | here => rcases args with ⟨_, _⟩; rfl
+  | there _ ih => rcases args with ⟨_, args⟩; exact Prod.ext rfl (ih args)
 
-public theorem getTupMem_vals {u : Ty} :
-    {ts : List Ty} → (m : Member u ts) → (args : Tup (Arg Val) ts) →
-    (getTupMem m args).val = getTupMem m (vals args)
-  | _ :: _, .here, (_, _) => rfl
-  | _ :: _, .there m, (_, args) => getTupMem_vals m args
+private theorem getTupMem_toArgTup {V : Ty → Type} {u : Ty} {ts : List Ty}
+    (m : Member u ts) (xs : Tup V ts) :
+    getTupMem m (toArgTup xs) = .var (getTupMem m xs) := by
+  induction m with
+  | here => rcases xs with ⟨_, _⟩; rfl
+  | there _ ih => rcases xs with ⟨_, xs⟩; exact ih xs
 
-public theorem dropTupMem_vals {u : Ty} :
-    {ts : List Ty} → (m : Member u ts) → (args : Tup (Arg Val) ts) →
-    vals (dropTupMem m args) = dropTupMem m (vals args)
-  | _ :: _, .here, (_, _) => rfl
-  | _ :: _, .there m, (_, args) => Prod.ext rfl (dropTupMem_vals m args)
+public theorem dropTupMem_toArgTup {V : Ty → Type} {u : Ty} {ts : List Ty}
+    (m : Member u ts) (xs : Tup V ts) :
+    dropTupMem m (toArgTup xs) = toArgTup (dropTupMem m xs) := by
+  induction m with
+  | here => rcases xs with ⟨_, _⟩; rfl
+  | there _ ih => rcases xs with ⟨_, xs⟩; exact Prod.ext rfl (ih xs)
 
-private theorem getTupMem_toArgTup {V : Ty → Type} {u : Ty} :
-    {ts : List Ty} → (m : Member u ts) → (xs : Tup V ts) →
-    getTupMem m (toArgTup xs) = .var (getTupMem m xs)
-  | _ :: _, .here, (_, _) => rfl
-  | _ :: _, .there m, (_, xs) => getTupMem_toArgTup m xs
+private theorem trel_getTupMem {f g : Ty → Type} {R : ∀ t, f t → g t → Prop} {u : Ty}
+    {ts : List Ty} (m : Member u ts) {xs : Tup f ts} {ys : Tup g ts}
+    (h : TRel R xs ys) : R u (getTupMem m xs) (getTupMem m ys) := by
+  induction m with
+  | here => cases h with | cons hx _ => exact hx
+  | there _ ih => cases h with | cons _ hs => exact ih hs
 
-public theorem dropTupMem_toArgTup {V : Ty → Type} {u : Ty} :
-    {ts : List Ty} → (m : Member u ts) → (xs : Tup V ts) →
-    dropTupMem m (toArgTup xs) = toArgTup (dropTupMem m xs)
-  | _ :: _, .here, (_, _) => rfl
-  | _ :: _, .there m, (_, xs) => Prod.ext rfl (dropTupMem_toArgTup m xs)
+private theorem trel_dropTupMem {f g : Ty → Type} {R : ∀ t, f t → g t → Prop} {u : Ty}
+    {ts : List Ty} (m : Member u ts) {xs : Tup f ts} {ys : Tup g ts}
+    (h : TRel R xs ys) : TRel R (dropTupMem m xs) (dropTupMem m ys) := by
+  induction m with
+  | here => cases h with | cons _ hs => exact hs
+  | there _ ih => cases h with | cons hx hs => exact .cons hx (ih hs)
 
-private theorem trel_getTupMem {f g : Ty → Type} {R : ∀ t, f t → g t → Prop} {u : Ty} :
-    {ts : List Ty} → (m : Member u ts) → {xs : Tup f ts} → {ys : Tup g ts} →
-    TRel R xs ys → R u (getTupMem m xs) (getTupMem m ys)
-  | _ :: _, .here, (_, _), (_, _), .cons h _ => h
-  | _ :: _, .there m, (_, _), (_, _), .cons _ hs => trel_getTupMem m hs
+public theorem trel_insertTupMem {f g : Ty → Type} {R : ∀ t, f t → g t → Prop} {u : Ty}
+    {ts : List Ty} (m : Member u ts) {v₁ : f u} {v₂ : g u} (hv : R u v₁ v₂)
+    {xs : Tup f (eraseMem m)} {ys : Tup g (eraseMem m)}
+    (hxs : TRel R xs ys) : TRel R (insertTupMem m v₁ xs) (insertTupMem m v₂ ys) := by
+  induction m with
+  | here => exact .cons hv hxs
+  | there m' ih =>
+    cases m' <;> (cases hxs with | cons hx hxs' => exact .cons hx (ih hxs'))
 
-private theorem trel_dropTupMem {f g : Ty → Type} {R : ∀ t, f t → g t → Prop} {u : Ty} :
-    {ts : List Ty} → (m : Member u ts) → {xs : Tup f ts} → {ys : Tup g ts} →
-    TRel R xs ys → TRel R (dropTupMem m xs) (dropTupMem m ys)
-  | _ :: _, .here, (_, _), (_, _), .cons _ hs => hs
-  | _ :: _, .there m, (_, _), (_, _), .cons h hs => .cons h (trel_dropTupMem m hs)
+/-! ### `immsTup`, `EvalThreadCases`, and `evalThreadLet?` lemmas -/
 
-public theorem trel_insertTupMem {f g : Ty → Type} {R : ∀ t, f t → g t → Prop} {u : Ty} :
-    {ts : List Ty} → (m : Member u ts) → {v₁ : f u} → {v₂ : g u} →
-    R u v₁ v₂ → {xs : Tup f (eraseMem m)} → {ys : Tup g (eraseMem m)} →
-    TRel R xs ys → TRel R (insertTupMem m v₁ xs) (insertTupMem m v₂ ys)
-  | _ :: _, .here, _, _, hv, _, _, hxs => .cons hv hxs
-  | _ :: _ :: _, .there m, _, _, hv, _, _, hxs => by
-    cases hxs with
-    | cons hx hxs' => exact .cons hx (trel_insertTupMem m hv hxs')
+public theorem immsTup_vals {ts : List Ty} (cs : Tup Val ts) : vals (immsTup cs) = cs := by
+  induction ts with
+  | nil => cases cs; rfl
+  | cons _ _ ih => rcases cs with ⟨_, cs⟩; exact Prod.ext rfl (ih cs)
 
-/-! ### `immsTup` and `evalThreadLet?` lemmas -/
+/-- Two-case classification view of `OpCode` matching `evalThreadLet?`. -/
+public inductive EvalThreadCases : {sig dts : List Ty} → OpCode sig dts → Prop
+  | copy (t : Ty) : EvalThreadCases (.copy t)
+  | other {sig dts : List Ty} (code : OpCode sig dts) :
+      (∀ {V : Ty → Type} (a : Tup (Arg V) sig),
+        evalThreadLet? code a =
+          if isThreadSafeOp code then ((tupImms? a).bind code.eval?).map immsTup else none) →
+      EvalThreadCases code
 
-public theorem immsTup_vals : {ts : List Ty} → (cs : Tup Val ts) → vals (immsTup cs) = cs
-  | [], () => rfl
-  | _ :: _, (_, cs) => Prod.ext rfl (immsTup_vals cs)
+public theorem evalThreadLet?_cases {sig dts : List Ty} (code : OpCode sig dts) :
+    EvalThreadCases code := by
+  cases code with
+  | copy t => exact .copy t
+  | _ => exact .other _ fun _ => rfl
 
-private theorem trel_immsTup_shape {V₁ V₂ : Ty → Type} :
-    {ts : List Ty} → (cs : Tup Val ts) →
-    TRel (fun _ a₁ a₂ => @Arg.imm? V₁ _ a₁ = @Arg.imm? V₂ _ a₂) (immsTup cs) (immsTup cs)
-  | [], () => .nil
-  | _ :: _, (_, cs) => .cons rfl (trel_immsTup_shape cs)
+private theorem trel_immsTup_shape {V₁ V₂ : Ty → Type} {ts : List Ty} (cs : Tup Val ts) :
+    TRel (fun _ a₁ a₂ => @Arg.imm? V₁ _ a₁ = @Arg.imm? V₂ _ a₂) (immsTup cs) (immsTup cs) := by
+  induction ts with
+  | nil => cases cs; exact .nil
+  | cons _ _ ih => rcases cs with ⟨_, cs⟩; exact .cons rfl (ih cs)
 
-private theorem tupImms?_shape_eq {V₁ V₂ : Ty → Type} :
-    {ts : List Ty} → {a₁ : Tup (Arg V₁) ts} → {a₂ : Tup (Arg V₂) ts} →
-    TRel (fun _ x₁ x₂ => x₁.imm? = x₂.imm?) a₁ a₂ →
-    tupImms? a₁ = tupImms? a₂
-  | [], (), (), .nil => rfl
-  | _ :: _, (x₁, xs₁), (x₂, xs₂), .cons hx hxs => by
-    dsimp only [tupImms?]
-    rw [hx, tupImms?_shape_eq hxs]
+private theorem tupImms?_shape_eq {V₁ V₂ : Ty → Type} {ts : List Ty}
+    {a₁ : Tup (Arg V₁) ts} {a₂ : Tup (Arg V₂) ts}
+    (h : TRel (fun _ x₁ x₂ => x₁.imm? = x₂.imm?) a₁ a₂) : tupImms? a₁ = tupImms? a₂ := by
+  induction h with
+  | nil => rfl
+  | cons hx _ ih => dsimp only [tupImms?]; rw [hx, ih]
 
 public theorem evalThreadLet?_shape {V₁ V₂ : Ty → Type} {sig dts : List Ty}
     (code : OpCode sig dts) {a₁ : Tup (Arg V₁) sig} {a₂ : Tup (Arg V₂) sig}
@@ -571,23 +463,20 @@ public theorem evalThreadLet?_shape {V₁ V₂ : Ty → Type} {sig dts : List Ty
     (evalThreadLet? code a₁ = none ∧ evalThreadLet? code a₂ = none) ∨
     ∃ o₁ o₂, evalThreadLet? code a₁ = some o₁ ∧ evalThreadLet? code a₂ = some o₂ ∧
       TRel (fun _ x₁ x₂ => x₁.imm? = x₂.imm?) o₁ o₂ := by
-  cases code with
+  cases evalThreadLet?_cases code with
   | copy _ =>
     rcases a₁ with ⟨x₁, _⟩; rcases a₂ with ⟨x₂, _⟩
     rcases hsh with _ | ⟨hx, _⟩
     exact Or.inr ⟨(x₁, ()), (x₂, ()), rfl, rfl, .cons hx .nil⟩
-  | _ =>
-    all_goals
-      dsimp only [evalThreadLet?]
-      cases hs : isThreadSafeOp _ with
-      | false =>
-        rw [ite_eq_right Bool.false_ne_true, ite_eq_right Bool.false_ne_true]
-        exact Or.inl ⟨rfl, rfl⟩
-      | true =>
-        rw [ite_eq_left rfl, ite_eq_left rfl, tupImms?_shape_eq hsh]
-        cases (tupImms? a₂).bind _ with
-        | none => exact Or.inl ⟨rfl, rfl⟩
-        | some cs => exact Or.inr ⟨immsTup cs, immsTup cs, rfl, rfl, trel_immsTup_shape cs⟩
+  | other code heq =>
+    rw [heq, heq]
+    cases isThreadSafeOp code with
+    | false => exact Or.inl ⟨rfl, rfl⟩
+    | true =>
+      rw [ite_eq_left rfl, ite_eq_left rfl, tupImms?_shape_eq hsh]
+      cases (tupImms? a₂).bind code.eval? with
+      | none => exact Or.inl ⟨rfl, rfl⟩
+      | some cs => exact Or.inr ⟨immsTup cs, immsTup cs, rfl, rfl, trel_immsTup_shape cs⟩
 
 /-! ### Relational invariants for `CTOptV`, `rewriteCTAux`, and `validateCTPlan` -/
 
@@ -609,32 +498,30 @@ public theorem trel_flattenArgs_shape {V₁ V₂ : Ty → Type} {G : Ctx (Arg V�
   TRel.tupMapArg_rel (fun _ => flattenArg) (fun _ => flattenArg)
     (fun h => ArgShapeEq.flattenArg hG h) ha
 
-public theorem toOptArgTup_shape_zip {V₁ V₂ : Ty → Type} :
-    {ts : List Ty} → (xs₁ : Tup V₁ ts) → (xs₂ : Tup V₂ ts) →
-    ∀ p ∈ Tup.zip (toOptArgTup xs₁) (toOptArgTup xs₂), ArgShapeEq p.2.1 p.2.2
-  | [], (), (), _, hp => nomatch hp
-  | _ :: _, (_, _), (_, _), _, hp => by
-    cases hp with
-    | head => rfl
-    | tail _ hp => exact toOptArgTup_shape_zip _ _ _ hp
+public theorem toOptArgTup_shape_zip {V₁ V₂ : Ty → Type} {ts : List Ty}
+    (xs₁ : Tup V₁ ts) (xs₂ : Tup V₂ ts) :
+    ∀ p ∈ Tup.zip (toOptArgTup xs₁) (toOptArgTup xs₂), ArgShapeEq p.2.1 p.2.2 := by
+  induction ts with
+  | nil => intro _ hp; nomatch hp
+  | cons _ _ ih =>
+    rcases xs₁ with ⟨_, xs₁⟩; rcases xs₂ with ⟨_, xs₂⟩
+    exact CtxPred.cons (P := fun _ => ArgShapeEq) rfl (ih xs₁ xs₂)
 
-public theorem none_toOptArgTup_shape_zip {V₁ V₂ : Ty → Type} :
-    {ts : List Ty} → (xs₂ : Tup V₂ ts) →
-    ∀ p ∈ Tup.zip (noneArgTup (V := V₁) ts) (toOptArgTup xs₂), ArgShapeEq p.2.1 p.2.2
-  | [], (), _, hp => nomatch hp
-  | _ :: _, (_, _), _, hp => by
-    cases hp with
-    | head => rfl
-    | tail _ hp => exact none_toOptArgTup_shape_zip _ _ hp
+public theorem none_toOptArgTup_shape_zip {V₁ V₂ : Ty → Type} {ts : List Ty}
+    (xs₂ : Tup V₂ ts) :
+    ∀ p ∈ Tup.zip (noneArgTup (V := V₁) ts) (toOptArgTup xs₂), ArgShapeEq p.2.1 p.2.2 := by
+  induction ts with
+  | nil => intro _ hp; nomatch hp
+  | cons _ _ ih =>
+    rcases xs₂ with ⟨_, xs₂⟩
+    exact CtxPred.cons (P := fun _ => ArgShapeEq) rfl (ih xs₂)
 
-public theorem ArgShapeEq.mem_zip {V₁ V₂ : Ty → Type} :
-    {ts : List Ty} → {a₁ : Tup (Arg V₁) ts} → {a₂ : Tup (Arg V₂) ts} →
-    TRel (fun _ => ArgShapeEq) a₁ a₂ → ∀ p ∈ Tup.zip a₁ a₂, ArgShapeEq p.2.1 p.2.2
-  | [], (), (), .nil, _, hp => nomatch hp
-  | _ :: _, (_, _), (_, _), .cons h hs, _, hp => by
-    cases hp with
-    | head => exact h
-    | tail _ hp => exact ArgShapeEq.mem_zip hs _ hp
+public theorem ArgShapeEq.mem_zip {V₁ V₂ : Ty → Type} {ts : List Ty}
+    {a₁ : Tup (Arg V₁) ts} {a₂ : Tup (Arg V₂) ts}
+    (h : TRel (fun _ => ArgShapeEq) a₁ a₂) :
+    ∀ p ∈ Tup.zip a₁ a₂, ArgShapeEq p.2.1 p.2.2 := by
+  have h0 := CtxPred.append_zip (P := fun _ => ArgShapeEq) (G := []) h (CtxPred.nil _)
+  rwa [List.append_nil] at h0
 
 /-- Optionalized operand relation disallowing `.var none`. -/
 public inductive OptArgRel {V₁ V₂ : Ty → Type} (G' : Ctx V₁ V₂) :
@@ -663,15 +550,16 @@ public theorem OptArgRel.toRealArg? {V₁ V₂ : Ty → Type} {G' : Ctx V₁ V�
   | .var hm => ⟨.var _, .var _, rfl, rfl, .var hm⟩
   | .imm c => ⟨.imm c, .imm c, rfl, rfl, .imm c⟩
 
-public theorem trel_toRealArgs?_rel {V₁ V₂ : Ty → Type} {G' : Ctx V₁ V₂} :
-    {ts : List Ty} → {a₁ : Tup (Arg (CTOptV V₁)) ts} → {a₂ : Tup (Arg (CTOptV V₂)) ts} →
-    TRel (OptArgRel G') a₁ a₂ →
+public theorem trel_toRealArgs?_rel {V₁ V₂ : Ty → Type} {G' : Ctx V₁ V₂} {ts : List Ty}
+    {a₁ : Tup (Arg (CTOptV V₁)) ts} {a₂ : Tup (Arg (CTOptV V₂)) ts}
+    (h : TRel (OptArgRel G') a₁ a₂) :
     ∃ r₁ r₂, LeanQbe.T.CondThreadOpt.toRealArgs? a₁ = some r₁ ∧
-      LeanQbe.T.CondThreadOpt.toRealArgs? a₂ = some r₂ ∧ TRel (ArgRel G') r₁ r₂
-  | [], (), (), .nil => ⟨(), (), rfl, rfl, .nil⟩
-  | _ :: _, (_, _), (_, _), .cons ha has => by
+      LeanQbe.T.CondThreadOpt.toRealArgs? a₂ = some r₂ ∧ TRel (ArgRel G') r₁ r₂ := by
+  induction h with
+  | nil => exact ⟨(), (), rfl, rfl, .nil⟩
+  | cons ha _ ih =>
     obtain ⟨r₁, r₂, hr₁, hr₂, hra⟩ := ha.toRealArg?
-    obtain ⟨rs₁, rs₂, hrs₁, hrs₂, hras⟩ := trel_toRealArgs?_rel has
+    obtain ⟨rs₁, rs₂, hrs₁, hrs₂, hras⟩ := ih
     refine ⟨(r₁, rs₁), (r₂, rs₂), ?_, ?_, .cons hra hras⟩
     · dsimp only [LeanQbe.T.CondThreadOpt.toRealArgs?]; rw [hr₁, hrs₁]; rfl
     · dsimp only [LeanQbe.T.CondThreadOpt.toRealArgs?]; rw [hr₂, hrs₂]; rfl
@@ -693,63 +581,58 @@ private theorem trel_flattenArgs_opt {V₁ V₂ : Ty → Type}
   TRel.tupMapArg_rel (fun _ => flattenArg) (fun _ => flattenArg)
     (fun h => OptArgRel.flattenArg hG h) ha
 
-public theorem toOptArgTup_trel {V₁ V₂ : Ty → Type} :
-    {ts : List Ty} → (xs₁ : Tup V₁ ts) → (xs₂ : Tup V₂ ts) →
-    TRel (OptArgRel (Tup.zip xs₁ xs₂)) (toOptArgTup xs₁) (toOptArgTup xs₂)
-  | [], (), () => .nil
-  | _ :: _, (_x₁, xs₁), (_x₂, xs₂) =>
-    .cons (.var List.mem_cons_self)
-      (TRel.mono (fun _ _ _ h => h.weaken (fun _ hp => List.mem_cons_of_mem _ hp))
-        (toOptArgTup_trel xs₁ xs₂))
+public theorem toOptArgTup_trel {V₁ V₂ : Ty → Type} {ts : List Ty}
+    (xs₁ : Tup V₁ ts) (xs₂ : Tup V₂ ts) :
+    TRel (OptArgRel (Tup.zip xs₁ xs₂)) (toOptArgTup xs₁) (toOptArgTup xs₂) := by
+  induction ts with
+  | nil => cases xs₁; cases xs₂; exact .nil
+  | cons _ _ ih =>
+    rcases xs₁ with ⟨_, xs₁⟩; rcases xs₂ with ⟨_, xs₂⟩
+    exact .cons (.var List.mem_cons_self)
+      (TRel.mono (fun _ _ _ h => h.weaken (fun _ hp => List.mem_cons_of_mem _ hp)) (ih xs₁ xs₂))
 
-private theorem mem_zip_optArgRel {V₁ V₂ : Ty → Type} {G' : Ctx V₁ V₂} :
-    {ts : List Ty} → {a₁ : Tup (Arg (CTOptV V₁)) ts} → {a₂ : Tup (Arg (CTOptV V₂)) ts} →
-    TRel (OptArgRel G') a₁ a₂ → ∀ p ∈ Tup.zip a₁ a₂, OptArgRel G' p.1 p.2.1 p.2.2
-  | [], (), (), .nil, _, hp => nomatch hp
-  | _ :: _, (_, _), (_, _), .cons h hs, _, hp => by
-    cases hp with
-    | head => exact h
-    | tail _ hp => exact mem_zip_optArgRel hs _ hp
+private theorem mem_zip_optArgRel {V₁ V₂ : Ty → Type} {G' : Ctx V₁ V₂} {ts : List Ty}
+    {a₁ : Tup (Arg (CTOptV V₁)) ts} {a₂ : Tup (Arg (CTOptV V₂)) ts}
+    (h : TRel (OptArgRel G') a₁ a₂) :
+    ∀ p ∈ Tup.zip a₁ a₂, OptArgRel G' p.1 p.2.1 p.2.2 := by
+  have h0 := CtxPred.append_zip (P := OptArgRel G') (G := []) h (CtxPred.nil _)
+  rwa [List.append_nil] at h0
 
 private theorem ctx_optArgRel_append {V₁ V₂ : Ty → Type}
     {G : Ctx (Arg (CTOptV V₁)) (Arg (CTOptV V₂))}
-    {G' : Ctx V₁ V₂} {H' : Ctx V₁ V₂}
-    {H : Ctx (Arg (CTOptV V₁)) (Arg (CTOptV V₂))}
+    {G' H' : Ctx V₁ V₂} {H : Ctx (Arg (CTOptV V₁)) (Arg (CTOptV V₂))}
     (hH : ∀ p ∈ H, OptArgRel H' p.1 p.2.1 p.2.2)
     (hG : ∀ p ∈ G, OptArgRel G' p.1 p.2.1 p.2.2) :
-    ∀ p ∈ H ++ G, OptArgRel (H' ++ G') p.1 p.2.1 p.2.2 := fun p hp =>
-  (List.mem_append.1 hp).elim
-    (fun hm => (hH p hm).weaken (fun _ h => List.mem_append_left _ h))
-    (fun hm => (hG p hm).weaken (fun _ h => List.mem_append_right _ h))
+    ∀ p ∈ H ++ G, OptArgRel (H' ++ G') p.1 p.2.1 p.2.2 :=
+  CtxPred.append (CtxPred.mono (fun h => h.weaken fun _ hm => List.mem_append_left _ hm) hH)
+    (CtxPred.mono (fun h => h.weaken fun _ hm => List.mem_append_right _ hm) hG)
 
 private theorem ctx_optArgRel_append_same {V₁ V₂ : Ty → Type}
-    {G : Ctx (Arg (CTOptV V₁)) (Arg (CTOptV V₂))}
-    {G' : Ctx V₁ V₂} {H : Ctx (Arg (CTOptV V₁)) (Arg (CTOptV V₂))}
+    {G H : Ctx (Arg (CTOptV V₁)) (Arg (CTOptV V₂))} {G' : Ctx V₁ V₂}
     (hH : ∀ p ∈ H, OptArgRel G' p.1 p.2.1 p.2.2)
     (hG : ∀ p ∈ G, OptArgRel G' p.1 p.2.1 p.2.2) :
-    ∀ p ∈ H ++ G, OptArgRel G' p.1 p.2.1 p.2.2 := fun p hp =>
-  (List.mem_append.1 hp).elim (hH p) (hG p)
+    ∀ p ∈ H ++ G, OptArgRel G' p.1 p.2.1 p.2.2 :=
+  CtxPred.append hH hG
 
 private theorem ctx_optArgRel_cons_var {V₁ V₂ : Ty → Type}
-    {G : Ctx (Arg (CTOptV V₁)) (Arg (CTOptV V₂))}
-    {G' : Ctx V₁ V₂} (hG : ∀ p ∈ G, OptArgRel G' p.1 p.2.1 p.2.2) {t : Ty} (v₁ : V₁ t) (v₂ : V₂ t) :
+    {G : Ctx (Arg (CTOptV V₁)) (Arg (CTOptV V₂))} {G' : Ctx V₁ V₂}
+    (hG : ∀ p ∈ G, OptArgRel G' p.1 p.2.1 p.2.2) {t : Ty} (v₁ : V₁ t) (v₂ : V₂ t) :
     ∀ p ∈ (⟨t, .var (some v₁), .var (some v₂)⟩ :: G),
-      OptArgRel (⟨t, v₁, v₂⟩ :: G') p.1 p.2.1 p.2.2 := fun p hp => by
-  cases hp with
-  | head => exact .var List.mem_cons_self
-  | tail _ hm => exact (hG p hm).weaken (fun _ h => List.mem_cons_of_mem _ h)
+      OptArgRel (⟨t, v₁, v₂⟩ :: G') p.1 p.2.1 p.2.2 :=
+  CtxPred.cons (.var List.mem_cons_self)
+    (CtxPred.mono (fun h => h.weaken fun _ hm => List.mem_cons_of_mem _ hm) hG)
 
 public theorem mem_zip_toOptArgTup {V₁ V₂ : Ty → Type} {ts : List Ty}
     (xs₁ : Tup V₁ ts) (xs₂ : Tup V₂ ts) :
-    ∀ p ∈ Tup.zip (toOptArgTup xs₁) (toOptArgTup xs₂), OptArgRel
-        (Tup.zip xs₁ xs₂) p.1 p.2.1 p.2.2 :=
+    ∀ p ∈ Tup.zip (toOptArgTup xs₁) (toOptArgTup xs₂),
+      OptArgRel (Tup.zip xs₁ xs₂) p.1 p.2.1 p.2.2 :=
   mem_zip_optArgRel (toOptArgTup_trel xs₁ xs₂)
 
-private theorem trel_immsTup_opt {V₁ V₂ : Ty → Type} {G' : Ctx V₁ V₂} :
-    {ts : List Ty} → (cs : Tup Val ts) →
-    TRel (OptArgRel G') (immsTup cs) (immsTup cs)
-  | [], () => .nil
-  | _ :: _, (c, cs) => .cons (.imm c) (trel_immsTup_opt cs)
+private theorem trel_immsTup_opt {V₁ V₂ : Ty → Type} {G' : Ctx V₁ V₂} {ts : List Ty}
+    (cs : Tup Val ts) : TRel (OptArgRel G') (immsTup cs) (immsTup cs) := by
+  induction ts with
+  | nil => cases cs; exact .nil
+  | cons _ _ ih => rcases cs with ⟨c, cs⟩; exact .cons (.imm c) (ih cs)
 
 private theorem evalThreadLet?_opt_rel {V₁ V₂ : Ty → Type} {G' : Ctx V₁ V₂} {sig dts : List Ty}
     (code : OpCode sig dts) {a₁ : Tup (Arg (CTOptV V₁)) sig} {a₂ : Tup (Arg (CTOptV V₂)) sig}
@@ -758,23 +641,20 @@ private theorem evalThreadLet?_opt_rel {V₁ V₂ : Ty → Type} {G' : Ctx V₁ 
     ∃ o₁ o₂, evalThreadLet? code a₁ = some o₁ ∧ evalThreadLet? code a₂ = some o₂ ∧
       TRel (OptArgRel G') o₁ o₂ := by
   have hsh : TRel (fun _ => ArgShapeEq) a₁ a₂ := TRel.mono (fun _ _ _ h => h.shape) ha
-  cases code with
+  cases evalThreadLet?_cases code with
   | copy _ =>
     rcases a₁ with ⟨x₁, _⟩; rcases a₂ with ⟨x₂, _⟩
     rcases ha with _ | ⟨hx, _⟩
     exact Or.inr ⟨(x₁, ()), (x₂, ()), rfl, rfl, .cons hx .nil⟩
-  | _ =>
-    all_goals
-      dsimp only [evalThreadLet?]
-      cases hs : isThreadSafeOp _ with
-      | false =>
-        rw [ite_eq_right Bool.false_ne_true, ite_eq_right Bool.false_ne_true]
-        exact Or.inl ⟨rfl, rfl⟩
-      | true =>
-        rw [ite_eq_left rfl, ite_eq_left rfl, tupImms?_shape_eq hsh]
-        cases (tupImms? a₂).bind _ with
-        | none => exact Or.inl ⟨rfl, rfl⟩
-        | some cs => exact Or.inr ⟨immsTup cs, immsTup cs, rfl, rfl, trel_immsTup_opt cs⟩
+  | other code heq =>
+    rw [heq, heq]
+    cases isThreadSafeOp code with
+    | false => exact Or.inl ⟨rfl, rfl⟩
+    | true =>
+      rw [ite_eq_left rfl, ite_eq_left rfl, tupImms?_shape_eq hsh]
+      cases (tupImms? a₂).bind code.eval? with
+      | none => exact Or.inl ⟨rfl, rfl⟩
+      | some cs => exact Or.inr ⟨immsTup cs, immsTup cs, rfl, rfl, trel_immsTup_opt cs⟩
 
 /-- Structural shape equivalence between two `CTTarget`s (agreeing on `.canEmit`). -/
 public def CTTargetShape {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} :
@@ -803,10 +683,10 @@ public theorem CTTargetShape.canEmit_eq {W₁ W₂ V₁ V₂ : Ty → Type} {L�
     dsimp only [CTTarget.canEmit]
     cases e₁ : getTupMem _ a₁ <;> cases e₂ : getTupMem _ a₂ <;> rw [e₁, e₂] at hmem
     · rw [hD, hT, hF]
-    · dsimp only [ArgShapeEq, Arg.imm?] at hmem; cases hmem
-    · dsimp only [ArgShapeEq, Arg.imm?] at hmem; cases hmem
+    · cases hmem
+    · cases hmem
     · rename_i b₁ b₂
-      dsimp only [ArgShapeEq, Arg.imm?] at hmem; cases hmem
+      cases hmem
       first | (cases b₁ <;> first | exact hT | exact hF)
             | (cases b₂ <;> first | exact hT | exact hF)
 
@@ -822,49 +702,32 @@ public def CTTargetRel {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
         ORel (fun l₁ l₂ => ⟨ts, l₁, l₂⟩ ∈ D') lD1? lD2?
   | _, _, _ => False
 
+private theorem oRel_mem_weaken {L₁ L₂ : List Ty → Type} {D₁ D₂ : Ctx L₁ L₂}
+    (hD : ∀ p ∈ D₁, p ∈ D₂) {ts : List Ty} {o₁ : Option (L₁ ts)} {o₂ : Option (L₂ ts)}
+    (ho : ORel (fun l₁ l₂ => ⟨ts, l₁, l₂⟩ ∈ D₁) o₁ o₂) :
+    ORel (fun l₁ l₂ => ⟨ts, l₁, l₂⟩ ∈ D₂) o₁ o₂ := by
+  cases o₁ <;> cases o₂ <;> first | trivial | exact False.elim ho | exact hD _ ho
+
+private theorem oRel_isSome_eq {α β : Type} {R : α → β → Prop} {o₁ : Option α} {o₂ : Option β}
+    (ho : ORel R o₁ o₂) : o₁.isSome = o₂.isSome := by
+  cases o₁ <;> cases o₂ <;> first | rfl | exact False.elim ho
+
 private theorem CTTargetRel.weaken {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
     {D₁ D₂ : Ctx L₁ L₂} (hD : ∀ p ∈ D₁, p ∈ D₂) {ts : List Ty}
     {t₁ : CTTarget V₁ L₁ ts} {t₂ : CTTarget V₂ L₂ ts} :
     CTTargetRel D₁ t₁ t₂ → CTTargetRel D₂ t₁ t₂ := by
-  cases t₁ with
-  | keep _ =>
-    cases t₂ <;> dsimp only [CTTargetRel] <;> try exact fun h => h
-    exact fun h => hD _ h
-  | dead => cases t₂ <;> dsimp only [CTTargetRel] <;> exact fun h => h
-  | split m₁ lT1? lF1? lD1? =>
-    cases t₂ with
-    | keep _ | dead => dsimp only [CTTargetRel]; exact fun h => h
-    | split m₂ lT2? lF2? lD2? =>
-      dsimp only [CTTargetRel]
-      rintro ⟨rfl, hT, hF, hDi⟩
-      refine ⟨rfl, ?_, ?_, ?_⟩
-      · cases lT1? <;> cases lT2? <;> dsimp only [ORel] at hT ⊢ <;>
-          first | trivial | exact False.elim hT | exact hD _ hT
-      · cases lF1? <;> cases lF2? <;> dsimp only [ORel] at hF ⊢ <;>
-          first | trivial | exact False.elim hF | exact hD _ hF
-      · cases lD1? <;> cases lD2? <;> dsimp only [ORel] at hDi ⊢ <;>
-          first | trivial | exact False.elim hDi | exact hD _ hDi
+  cases t₁ <;> cases t₂ <;> dsimp only [CTTargetRel] <;> try exact id
+  · exact fun h => hD _ h
+  · rintro ⟨rfl, hT, hF, hDi⟩
+    exact ⟨rfl, oRel_mem_weaken hD hT, oRel_mem_weaken hD hF, oRel_mem_weaken hD hDi⟩
 
 private theorem CTTargetRel.shape {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
     {D' : Ctx L₁ L₂} {ts : List Ty} {t₁ : CTTarget V₁ L₁ ts} {t₂ : CTTarget V₂ L₂ ts} :
     CTTargetRel D' t₁ t₂ → CTTargetShape t₁ t₂ := by
-  cases t₁ with
-  | keep _ | dead =>
-    cases t₂ <;> dsimp only [CTTargetRel, CTTargetShape] <;>
-      first | exact fun h => h | exact fun _ => trivial
-  | split m₁ lT1? lF1? lD1? =>
-    cases t₂ with
-    | keep _ | dead => dsimp only [CTTargetRel, CTTargetShape]; exact fun h => h
-    | split m₂ lT2? lF2? lD2? =>
-      dsimp only [CTTargetRel, CTTargetShape]
-      rintro ⟨rfl, hT, hF, hD⟩
-      refine ⟨HEq.rfl, ?_, ?_, ?_⟩
-      · cases lT1? <;> cases lT2? <;> dsimp only [ORel] at hT <;>
-          first | rfl | exact False.elim hT
-      · cases lF1? <;> cases lF2? <;> dsimp only [ORel] at hF <;>
-          first | rfl | exact False.elim hF
-      · cases lD1? <;> cases lD2? <;> dsimp only [ORel] at hD <;>
-          first | rfl | exact False.elim hD
+  cases t₁ <;> cases t₂ <;> dsimp only [CTTargetRel, CTTargetShape] <;>
+    try first | exact id | exact fun _ => trivial
+  rintro ⟨rfl, hT, hF, hD⟩
+  exact ⟨HEq.rfl, oRel_isSome_eq hT, oRel_isSome_eq hF, oRel_isSome_eq hD⟩
 
 private theorem CTTargetRel.emit_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
     {G' : Ctx V₁ V₂} {D' : Ctx L₁ L₂} {rs ts : List Ty}
@@ -873,47 +736,34 @@ private theorem CTTargetRel.emit_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List 
     (ha : TRel (OptArgRel G') a₁ a₂) :
     Wf G' D' (t₁.emit (rs := rs) a₁) (t₂.emit (rs := rs) a₂) := by
   obtain ⟨r₁, r₂, hr₁, hr₂, hr⟩ := trel_toRealArgs?_rel ha
-  cases t₁ with
-  | keep _ =>
-    cases t₂ <;> dsimp only [CTTargetRel] at ht <;> try contradiction
-    dsimp only [CTTarget.emit]; rw [hr₁, hr₂]; exact .jump ht hr
-  | dead =>
-    cases t₂ <;> dsimp only [CTTargetRel] at ht <;> try contradiction
-    exact .hlt
-  | split m lT1? lF1? lD1? =>
-    cases t₂ with
-    | keep _ => dsimp only [CTTargetRel] at ht; try exact False.elim ht
-    | dead => dsimp only [CTTargetRel] at ht; try exact False.elim ht
-    | split m₂ lT2? lF2? lD2? =>
-      dsimp only [CTTargetRel] at ht
-      rcases ht with ⟨rfl, hT, hF, hD⟩
-      have hmem := trel_getTupMem m ha
-      obtain ⟨dr₁, dr₂, hdr₁, hdr₂, hdr⟩ := trel_toRealArgs?_rel (trel_dropTupMem m ha)
-      dsimp only [CTTarget.emit]
-      cases e₁ : getTupMem m a₁ <;> cases e₂ : getTupMem m a₂ <;> rw [e₁, e₂] at hmem
-      · cases hmem
-        · rename_i v₁ v₂ hm
-          dsimp only
-          cases lD1? <;> cases lD2? <;> dsimp only [ORel] at hD <;> try contradiction
-          · rw [hdr₁, hdr₂]
-            cases lT1? <;> cases lT2? <;> dsimp only [ORel] at hT <;> try contradiction
-            · exact .hlt
-            · cases lF1? <;> cases lF2? <;> dsimp only [ORel] at hF <;> try contradiction
-              · exact .hlt
-              · exact .jnz (.var hm) (.jump hT hdr) (.jump hF hdr)
-          · rw [hr₁, hr₂]; exact .jump hD hr
-      · cases hmem
-      · cases hmem
-      · cases hmem; next b =>
-        cases b
-        · rw [hdr₁, hdr₂]
-          cases lF1? <;> cases lF2? <;> dsimp only [ORel] at hF <;> try contradiction
+  cases t₁ <;> cases t₂ <;> dsimp only [CTTargetRel] at ht <;> try exact False.elim ht
+  · dsimp only [CTTarget.emit]; rw [hr₁, hr₂]; exact .jump ht hr
+  · exact .hlt
+  · rename_i m lT1? lF1? lD1? _ lT2? lF2? lD2?
+    rcases ht with ⟨rfl, hT, hF, hD⟩
+    have hmem := trel_getTupMem m ha
+    obtain ⟨dr₁, dr₂, hdr₁, hdr₂, hdr⟩ := trel_toRealArgs?_rel (trel_dropTupMem m ha)
+    dsimp only [CTTarget.emit]
+    cases e₁ : getTupMem m a₁ <;> cases e₂ : getTupMem m a₂ <;> rw [e₁, e₂] at hmem <;>
+      cases hmem
+    · rename_i hm
+      dsimp only
+      cases lD1? <;> cases lD2? <;> dsimp only [ORel] at hD <;> try exact False.elim hD
+      · rw [hdr₁, hdr₂]
+        cases lT1? <;> cases lT2? <;> dsimp only [ORel] at hT <;> try exact False.elim hT
+        · exact .hlt
+        · cases lF1? <;> cases lF2? <;> dsimp only [ORel] at hF <;> try exact False.elim hF
           · exact .hlt
-          · exact .jump hF hdr
-        · rw [hdr₁, hdr₂]
-          cases lT1? <;> cases lT2? <;> dsimp only [ORel] at hT <;> try contradiction
-          · exact .hlt
-          · exact .jump hT hdr
+          · exact .jnz (.var hm) (.jump hT hdr) (.jump hF hdr)
+      · rw [hr₁, hr₂]; exact .jump hD hr
+    · next b =>
+      cases b
+      · rw [hdr₁, hdr₂]
+        cases lF1? <;> cases lF2? <;> dsimp only [ORel] at hF <;>
+          first | exact False.elim hF | exact .hlt | exact .jump hF hdr
+      · rw [hdr₁, hdr₂]
+        cases lT1? <;> cases lT2? <;> dsimp only [ORel] at hT <;>
+          first | exact False.elim hT | exact .hlt | exact .jump hT hdr
 
 /-- `CTLabelRel` pairs two `CTLabel`s for both `Wf` proofs and `validateInline` simulation. -/
 public def CTLabelRel {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
@@ -947,8 +797,8 @@ private theorem CTDRel.weaken {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty →
 
 private theorem CTDRel.append {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G' : Ctx V₁ V₂} {D' : Ctx L₁ L₂} {H D : Ctx (CTLabel V₁ L₁ rs) (CTLabel V₂ L₂ rs)}
-    (hH : CTDRel G' D' H) (hD : CTDRel G' D' D) : CTDRel G' D' (H ++ D) := fun p hp =>
-  (List.mem_append.1 hp).elim (hH p) (hD p)
+    (hH : CTDRel G' D' H) (hD : CTDRel G' D' D) : CTDRel G' D' (H ++ D) :=
+  CtxPred.append (P := fun _ => CTLabelRel G' D') hH hD
 
 /-- Inline-safety coherence for `CTLabel`: matching `canEmit` and `inline?.isSome` under shape. -/
 @[expose] public def CTLabelSim {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
@@ -963,8 +813,8 @@ private theorem CTDRel.append {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty →
 
 public theorem CTDSim.append {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {H D : Ctx (CTLabel V₁ L₁ rs) (CTLabel V₂ L₂ rs)}
-    (hH : CTDSim H) (hD : CTDSim D) : CTDSim (H ++ D) := fun p hp =>
-  (List.mem_append.1 hp).elim (hH p) (hD p)
+    (hH : CTDSim H) (hD : CTDSim D) : CTDSim (H ++ D) :=
+  CtxPred.append (P := fun _ => CTLabelSim) hH hD
 
 private theorem CTLabelRel.toSim {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G' : Ctx V₁ V₂} {D' : Ctx L₁ L₂} {ts : List Ty}
@@ -994,34 +844,34 @@ private theorem CTLabel.emitJump_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List 
 
 /-! ### Inline peeling, inline validation, and `rewriteCTInline` relational soundness -/
 
-private theorem peelThreadHead_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty} :
-    (fuel : Nat) → (res : Bool) → (p : CTPlan) →
-    {G : Ctx (Arg (CTOptV V₁)) (Arg (CTOptV V₂))} →
-    {D : Ctx (CTLabel V₁ L₁ rs) (CTLabel V₂ L₂ rs)} →
-    {e₁ : Expr (Arg (CTOptV V₁)) (CTLabel V₁ L₁ rs) rs} →
-    {e₂ : Expr (Arg (CTOptV V₂)) (CTLabel V₂ L₂ rs) rs} →
-    Wf G D e₁ e₂ → {G' : Ctx V₁ V₂} →
+private theorem peelThreadHead_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+    (fuel : Nat) : ∀ (res : Bool) (p : CTPlan)
+    {G : Ctx (Arg (CTOptV V₁)) (Arg (CTOptV V₂))}
+    {D : Ctx (CTLabel V₁ L₁ rs) (CTLabel V₂ L₂ rs)}
+    {e₁ : Expr (Arg (CTOptV V₁)) (CTLabel V₁ L₁ rs) rs}
+    {e₂ : Expr (Arg (CTOptV V₂)) (CTLabel V₂ L₂ rs) rs},
+    Wf G D e₁ e₂ → ∀ {G' : Ctx V₁ V₂},
     (∀ p ∈ G, OptArgRel G' p.1 p.2.1 p.2.2) →
     let r₁ := peelThreadHead fuel res p e₁
     let r₂ := peelThreadHead fuel res p e₂
     r₁.1 = r₂.1 ∧ r₁.2.1 = r₂.2.1 ∧
-      ∃ G₁, (∀ p ∈ G₁, OptArgRel G' p.1 p.2.1 p.2.2) ∧ Wf G₁ D r₁.2.2 r₂.2.2
-  | 0, _, _, G, _, _, _, hwf, _, hG => ⟨rfl, rfl, G, hG, hwf⟩
-  | fuel + 1, res, p, G, D, _, _, hwf, G', hG => by
+      ∃ G₁, (∀ p ∈ G₁, OptArgRel G' p.1 p.2.1 p.2.2) ∧ Wf G₁ D r₁.2.2 r₂.2.2 := by
+  induction fuel with
+  | zero => intro _ _ G _ _ _ hwf _ hG; exact ⟨rfl, rfl, G, hG, hwf⟩
+  | succ fuel ih =>
+    intro res p G D _ _ hwf G' hG
     cases p with
     | node1 pk =>
       have hwf0 := hwf
       cases hwf
       case let_ hop hk =>
-        clear hwf0
-        rcases hop with ⟨code, hargs⟩
+        clear hwf0; rcases hop with ⟨code, hargs⟩
         have hel := evalThreadLet?_opt_rel code (trel_flattenArgs_opt hG hargs)
         dsimp only [peelThreadHead]
         rcases hel with ⟨he₁, he₂⟩ | ⟨o₁, o₂, he₁, he₂, ho⟩
         · rw [he₁, he₂]; exact ⟨rfl, rfl, G, hG, .let_ (.mk code hargs) hk⟩
         · rw [he₁, he₂]
-          exact peelThreadHead_wf fuel res pk (hk o₁ o₂)
-            (ctx_optArgRel_append_same (mem_zip_optArgRel ho) hG)
+          exact ih res pk (hk o₁ o₂) (ctx_optArgRel_append_same (mem_zip_optArgRel ho) hG)
       all_goals exact ⟨rfl, rfl, G, hG, hwf0⟩
     | node2 pt pe =>
       have hwf0 := hwf
@@ -1030,43 +880,42 @@ private theorem peelThreadHead_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty
         clear hwf0
         have hfl := OptArgRel.flattenArg hG hc
         dsimp only [peelThreadHead]
-        cases e₁ : flattenArg _ <;> cases e₂ : flattenArg _ <;> rw [e₁, e₂] at hfl
+        cases e₁ : flattenArg _ <;> cases e₂ : flattenArg _ <;> rw [e₁, e₂] at hfl <;> cases hfl
         · exact ⟨rfl, rfl, G, hG, .jnz hc ht he⟩
-        · cases hfl
-        · cases hfl
-        · cases hfl; next c => cases c with
-          | false => exact peelThreadHead_wf fuel true pe he hG
-          | true => exact peelThreadHead_wf fuel true pt ht hG
+        · next c => cases c with
+          | false => exact ih true pe he hG
+          | true => exact ih true pt ht hG
       all_goals exact ⟨rfl, rfl, G, hG, hwf0⟩
     | _ => exact ⟨rfl, rfl, G, hG, hwf⟩
 
-public theorem peelThreadHead_sim {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty} :
-    (fuel : Nat) → (res : Bool) → (p : CTPlan) →
-    {G : Ctx (Arg (CTOptV V₁)) (Arg (CTOptV V₂))} →
-    {D : Ctx (CTLabel V₁ L₁ rs) (CTLabel V₂ L₂ rs)} →
-    {e₁ : Expr (Arg (CTOptV V₁)) (CTLabel V₁ L₁ rs) rs} →
-    {e₂ : Expr (Arg (CTOptV V₂)) (CTLabel V₂ L₂ rs) rs} →
+public theorem peelThreadHead_sim {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+    (fuel : Nat) : ∀ (res : Bool) (p : CTPlan)
+    {G : Ctx (Arg (CTOptV V₁)) (Arg (CTOptV V₂))}
+    {D : Ctx (CTLabel V₁ L₁ rs) (CTLabel V₂ L₂ rs)}
+    {e₁ : Expr (Arg (CTOptV V₁)) (CTLabel V₁ L₁ rs) rs}
+    {e₂ : Expr (Arg (CTOptV V₂)) (CTLabel V₂ L₂ rs) rs},
     Wf G D e₁ e₂ → (∀ p ∈ G, ArgShapeEq p.2.1 p.2.2) →
     let r₁ := peelThreadHead fuel res p e₁
     let r₂ := peelThreadHead fuel res p e₂
     r₁.1 = r₂.1 ∧ r₁.2.1 = r₂.2.1 ∧
-      ∃ G₁, (∀ p ∈ G₁, ArgShapeEq p.2.1 p.2.2) ∧ Wf G₁ D r₁.2.2 r₂.2.2
-  | 0, _, _, G, _, _, _, hwf, hG => ⟨rfl, rfl, G, hG, hwf⟩
-  | fuel + 1, res, p, G, D, _, _, hwf, hG => by
+      ∃ G₁, (∀ p ∈ G₁, ArgShapeEq p.2.1 p.2.2) ∧ Wf G₁ D r₁.2.2 r₂.2.2 := by
+  induction fuel with
+  | zero => intro _ _ G _ _ _ hwf hG; exact ⟨rfl, rfl, G, hG, hwf⟩
+  | succ fuel ih =>
+    intro res p G D _ _ hwf hG
     cases p with
     | node1 pk =>
       have hwf0 := hwf
       cases hwf
       case let_ hop hk =>
-        clear hwf0
-        rcases hop with ⟨code, hargs⟩
+        clear hwf0; rcases hop with ⟨code, hargs⟩
         have hel := evalThreadLet?_shape code (trel_flattenArgs_shape hG hargs)
         dsimp only [peelThreadHead]
         rcases hel with ⟨he₁, he₂⟩ | ⟨o₁, o₂, he₁, he₂, ho⟩
         · rw [he₁, he₂]; exact ⟨rfl, rfl, G, hG, .let_ (.mk code hargs) hk⟩
         · rw [he₁, he₂]
-          exact peelThreadHead_sim fuel res pk (hk o₁ o₂) fun p hp =>
-            (List.mem_append.1 hp).elim (ArgShapeEq.mem_zip ho p) (hG p)
+          exact ih res pk (hk o₁ o₂)
+            (CtxPred.append (P := fun _ => ArgShapeEq) (ArgShapeEq.mem_zip ho) hG)
       all_goals exact ⟨rfl, rfl, G, hG, hwf0⟩
     | node2 pt pe =>
       have hwf0 := hwf
@@ -1079,37 +928,31 @@ public theorem peelThreadHead_sim {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty
         · exact ⟨rfl, rfl, G, hG, .jnz hc ht he⟩
         · cases hsh
         · cases hsh
-        · rename_i b₁ b₂
-          dsimp only [ArgShapeEq, Arg.imm?] at hsh; cases hsh
+        · rename_i b₁ b₂; cases hsh
           first
-          | (cases b₁ <;> first
-            | exact peelThreadHead_sim fuel true pe he hG
-            | exact peelThreadHead_sim fuel true pt ht hG)
-          | (cases b₂ <;> first
-            | exact peelThreadHead_sim fuel true pe he hG
-            | exact peelThreadHead_sim fuel true pt ht hG)
+          | (cases b₁ <;> first | exact ih true pe he hG | exact ih true pt ht hG)
+          | (cases b₂ <;> first | exact ih true pe he hG | exact ih true pt ht hG)
       all_goals exact ⟨rfl, rfl, G, hG, hwf0⟩
     | _ => exact ⟨rfl, rfl, G, hG, hwf⟩
 
-private theorem mem_zip_noneArgTup_shape {V₁ V₂ : Ty → Type} :
-    {ts : List Ty} → ∀ p ∈ Tup.zip (noneArgTup (V := V₁) ts) (noneArgTup (V := V₂) ts),
-      ArgShapeEq p.2.1 p.2.2
-  | [], _, hp => nomatch hp
-  | _ :: _, _, hp => by
-    cases hp with
-    | head => rfl
-    | tail _ hp => exact mem_zip_noneArgTup_shape _ hp
+private theorem mem_zip_noneArgTup_shape {V₁ V₂ : Ty → Type} {ts : List Ty} :
+    ∀ p ∈ Tup.zip (noneArgTup (V := V₁) ts) (noneArgTup (V := V₂) ts),
+      ArgShapeEq p.2.1 p.2.2 := by
+  induction ts with
+  | nil => intro _ hp; nomatch hp
+  | cons _ _ ih => exact CtxPred.cons (P := fun _ => ArgShapeEq) rfl ih
 
-public theorem validateInline_sim {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty} :
-    (budget : Nat) → (p : CTPlan) →
-    {G : Ctx (Arg (CTOptV V₁)) (Arg (CTOptV V₂))} →
-    {D : Ctx (CTLabel V₁ L₁ rs) (CTLabel V₂ L₂ rs)} →
-    {e₁ : Expr (Arg (CTOptV V₁)) (CTLabel V₁ L₁ rs) rs} →
-    {e₂ : Expr (Arg (CTOptV V₂)) (CTLabel V₂ L₂ rs) rs} →
-    Wf G D e₁ e₂ → (∀ p ∈ G, ArgShapeEq p.2.1 p.2.2) → CTDSim D →
-    validateInline budget p e₁ = validateInline budget p e₂
-  | 0, p, _, _, _, _, _, _, _ => by cases p <;> rfl
-  | b + 1, p, G, D, _, _, hwf, hG, hD => by
+public theorem validateInline_sim {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+    (budget : Nat) (p : CTPlan)
+    {G : Ctx (Arg (CTOptV V₁)) (Arg (CTOptV V₂))}
+    {D : Ctx (CTLabel V₁ L₁ rs) (CTLabel V₂ L₂ rs)}
+    {e₁ : Expr (Arg (CTOptV V₁)) (CTLabel V₁ L₁ rs) rs}
+    {e₂ : Expr (Arg (CTOptV V₂)) (CTLabel V₂ L₂ rs) rs}
+    (hwf : Wf G D e₁ e₂) (hG : ∀ p ∈ G, ArgShapeEq p.2.1 p.2.2) (hD : CTDSim D) :
+    validateInline budget p e₁ = validateInline budget p e₂ := by
+  cases budget with
+  | zero => cases p <;> rfl
+  | succ b =>
     cases p with
     | node1 pk =>
       cases hwf with
@@ -1120,30 +963,17 @@ public theorem validateInline_sim {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty
         rcases hel with ⟨he₁, he₂⟩ | ⟨o₁, o₂, he₁, he₂, ho⟩
         · rw [he₁, he₂]
           exact congrArg (Option.map (· + 1)) (validateInline_sim b pk (hk _ _)
-            (fun p hp => (List.mem_append.1 hp).elim
-              (mem_zip_noneArgTup_shape p) (hG p)) hD)
+            (CtxPred.append (P := fun _ => ArgShapeEq) mem_zip_noneArgTup_shape hG) hD)
         · rw [he₁, he₂]
           exact validateInline_sim (b + 1) pk (hk o₁ o₂)
-            (fun p hp => (List.mem_append.1 hp).elim (ArgShapeEq.mem_zip ho p) (hG p)) hD
-      | roAddr _ hk =>
-        dsimp only [validateInline]
+            (CtxPred.append (P := fun _ => ArgShapeEq) (ArgShapeEq.mem_zip ho) hG) hD
+      | roAddr _ hk | load _ _ hk =>
         exact congrArg (Option.map (· + 1)) (validateInline_sim b pk (hk _ _)
-          (fun p hp => by cases hp with | head => rfl | tail _ hp' => exact hG p hp') hD)
-      | load _ _ hk =>
-        dsimp only [validateInline]
+          (CtxPred.cons (P := fun _ => ArgShapeEq) rfl hG) hD)
+      | store _ _ hk => exact congrArg (Option.map (· + 1)) (validateInline_sim b pk hk hG hD)
+      | call _ _ hk | callTable _ _ _ hk =>
         exact congrArg (Option.map (· + 1)) (validateInline_sim b pk (hk _ _)
-          (fun p hp => by cases hp with | head => rfl | tail _ hp' => exact hG p hp') hD)
-      | store _ _ hk =>
-        dsimp only [validateInline]
-        exact congrArg (Option.map (· + 1)) (validateInline_sim b pk hk hG hD)
-      | call _ _ hk =>
-        dsimp only [validateInline]
-        exact congrArg (Option.map (· + 1)) (validateInline_sim b pk (hk _ _)
-          (fun p hp => (List.mem_append.1 hp).elim (mem_zip_noneArgTup_shape p) (hG p)) hD)
-      | callTable _ _ _ hk =>
-        dsimp only [validateInline]
-        exact congrArg (Option.map (· + 1)) (validateInline_sim b pk (hk _ _)
-          (fun p hp => (List.mem_append.1 hp).elim (mem_zip_noneArgTup_shape p) (hG p)) hD)
+          (CtxPred.append (P := fun _ => ArgShapeEq) mem_zip_noneArgTup_shape hG) hD)
       | _ => rfl
     | node2 pt pe =>
       cases hwf with
@@ -1158,26 +988,44 @@ public theorem validateInline_sim {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty
           | some st => dsimp only; rw [validateInline_sim (b - st) pe he hG hD]
         · cases hsh
         · cases hsh
-        · rename_i b₁ b₂
-          dsimp only [ArgShapeEq, Arg.imm?] at hsh; cases hsh
+        · rename_i b₁ b₂; cases hsh
           first
-          | cases b₁ with
-            | false => exact validateInline_sim (b + 1) pe he hG hD
-            | true => exact validateInline_sim (b + 1) pt ht hG hD
-          | cases b₂ with
-            | false => exact validateInline_sim (b + 1) pe he hG hD
-            | true => exact validateInline_sim (b + 1) pt ht hG hD
+          | (cases b₁
+             · exact validateInline_sim (b + 1) pe he hG hD
+             · exact validateInline_sim (b + 1) pt ht hG hD)
+          | (cases b₂
+             · exact validateInline_sim (b + 1) pe he hG hD
+             · exact validateInline_sim (b + 1) pt ht hG hD)
       | _ => rfl
     | jump _ =>
       cases hwf with
       | jump hj hargs =>
         obtain ⟨hts, hsinl⟩ := hD _ hj
         have hfa := trel_flattenArgs_shape hG hargs
-        dsimp only [validateInline]
-        rw [hts.canEmit_eq hfa, hsinl _ _ hfa]
+        dsimp only [validateInline]; rw [hts.canEmit_eq hfa, hsinl _ _ hfa]
       | _ => rfl
-    | leaf => cases hwf <;> rfl
-    | group _ _ _ => cases hwf <;> rfl
+    | leaf | group _ _ _ => cases hwf <;> rfl
+termination_by p
+
+private theorem ctJnz_wf_step {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+    {G : Ctx (Arg (CTOptV V₁)) (Arg (CTOptV V₂))} {G' : Ctx V₁ V₂} {D' : Ctx L₁ L₂}
+    {c₁ : Arg (Arg (CTOptV V₁)) .bool} {c₂ : Arg (Arg (CTOptV V₂)) .bool}
+    (hc : ArgRel G .bool c₁ c₂) (hG : ∀ p ∈ G, OptArgRel G' p.1 p.2.1 p.2.2)
+    {t₁ e₁ : Expr V₁ L₁ rs} {t₂ e₂ : Expr V₂ L₂ rs}
+    (ht : Wf G' D' t₁ t₂) (he : Wf G' D' e₁ e₂)
+    {j₁ : Expr V₁ L₁ rs} {j₂ : Expr V₂ L₂ rs}
+    (hj₁ : j₁ = match flattenArg c₁ with
+      | .imm true => t₁ | .imm false => e₁
+      | .var (some v) => .jnz (.var v) t₁ e₁ | .var none => .hlt)
+    (hj₂ : j₂ = match flattenArg c₂ with
+      | .imm true => t₂ | .imm false => e₂
+      | .var (some v) => .jnz (.var v) t₂ e₂ | .var none => .hlt) :
+    Wf G' D' j₁ j₂ := by
+  rw [hj₁, hj₂]
+  have hfl := OptArgRel.flattenArg hG hc
+  cases ec₁ : flattenArg c₁ <;> cases ec₂ : flattenArg c₂ <;> rw [ec₁, ec₂] at hfl <;> cases hfl
+  · exact .jnz (.var ‹_›) ht he
+  · next c => cases c with | false => exact he | true => exact ht
 
 private theorem rewriteCTInline_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx (Arg (CTOptV V₁)) (Arg (CTOptV V₂))}
@@ -1196,15 +1044,13 @@ private theorem rewriteCTInline_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List T
       cases hop with
       | mk code hargs =>
         have hfa := trel_flattenArgs_opt hG hargs
-        have hel := evalThreadLet?_opt_rel code hfa
         dsimp only [rewriteCTInline]
-        rcases hel with ⟨he₁, he₂⟩ | ⟨o₁, o₂, he₁, he₂, ho⟩
+        rcases evalThreadLet?_opt_rel code hfa with ⟨he₁, he₂⟩ | ⟨o₁, o₂, he₁, he₂, ho⟩
         · rw [he₁, he₂]
           obtain ⟨r₁, r₂, hr₁, hr₂, hr⟩ := trel_toRealArgs?_rel hfa
           rw [hr₁, hr₂]
           exact .let_ (.mk code hr) fun xs₁ xs₂ =>
-            ih (toOptArgTup xs₁) (toOptArgTup xs₂) pk
-              (ctx_optArgRel_append (mem_zip_toOptArgTup xs₁ xs₂) hG)
+            ih _ _ pk (ctx_optArgRel_append (mem_zip_toOptArgTup xs₁ xs₂) hG)
               (hD.weaken (fun _ h => List.mem_append_right _ h) (fun _ h => h))
         · rw [he₁, he₂]
           exact ih o₁ o₂ pk (ctx_optArgRel_append_same (mem_zip_optArgRel ho) hG) hD
@@ -1222,8 +1068,7 @@ private theorem rewriteCTInline_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List T
     cases p with
     | node1 pk =>
       obtain ⟨r₁, r₂, hr₁, hr₂, hr⟩ := (OptArgRel.flattenArg hG ha).toRealArg?
-      dsimp only [rewriteCTInline]
-      rw [hr₁, hr₂]
+      dsimp only [rewriteCTInline]; rw [hr₁, hr₂]
       exact .load t hr fun v₁ v₂ =>
         ih (.var (some v₁)) (.var (some v₂)) pk (ctx_optArgRel_cons_var hG v₁ v₂)
           (hD.weaken (fun _ h => List.mem_cons_of_mem _ h) (fun _ h => h))
@@ -1234,8 +1079,7 @@ private theorem rewriteCTInline_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List T
     | node1 pk =>
       obtain ⟨rv₁, rv₂, hrv₁, hrv₂, hrv⟩ := (OptArgRel.flattenArg hG hv).toRealArg?
       obtain ⟨ra₁, ra₂, hra₁, hra₂, hra⟩ := (OptArgRel.flattenArg hG ha).toRealArg?
-      dsimp only [rewriteCTInline]
-      rw [hrv₁, hrv₂, hra₁, hra₂]
+      dsimp only [rewriteCTInline]; rw [hrv₁, hrv₂, hra₁, hra₂]
       exact .store hrv hra (ih pk hG hD)
     | _ => exact .hlt
   | call f hargs _ ih =>
@@ -1243,8 +1087,7 @@ private theorem rewriteCTInline_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List T
     cases p with
     | node1 pk =>
       obtain ⟨r₁, r₂, hr₁, hr₂, hr⟩ := trel_toRealArgs?_rel (trel_flattenArgs_opt hG hargs)
-      dsimp only [rewriteCTInline]
-      rw [hr₁, hr₂]
+      dsimp only [rewriteCTInline]; rw [hr₁, hr₂]
       exact .call f hr fun xs₁ xs₂ =>
         ih (toOptArgTup xs₁) (toOptArgTup xs₂) pk
           (ctx_optArgRel_append (mem_zip_toOptArgTup xs₁ xs₂) hG)
@@ -1256,25 +1099,22 @@ private theorem rewriteCTInline_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List T
     | node1 pk =>
       obtain ⟨i₁, i₂, hi₁, hi₂, hi⟩ := (OptArgRel.flattenArg hG hidx).toRealArg?
       obtain ⟨r₁, r₂, hr₁, hr₂, hr⟩ := trel_toRealArgs?_rel (trel_flattenArgs_opt hG hargs)
-      dsimp only [rewriteCTInline]
-      rw [hi₁, hi₂, hr₁, hr₂]
+      dsimp only [rewriteCTInline]; rw [hi₁, hi₂, hr₁, hr₂]
       exact .callTable tbl hi hr fun xs₁ xs₂ =>
         ih (toOptArgTup xs₁) (toOptArgTup xs₂) pk
           (ctx_optArgRel_append (mem_zip_toOptArgTup xs₁ xs₂) hG)
           (hD.weaken (fun _ h => List.mem_append_right _ h) (fun _ h => h))
     | _ => exact .hlt
-  | stackalloc _ _ _ _ _ _ => intro p _ _ _ _; cases p <;> exact .hlt
+  | stackalloc _ _ _ _ _ _ | hlt | group _ _ _ _ => intro p _ _ _ _; cases p <;> exact .hlt
   | jnz hc _ _ iht ihe =>
     intro p G' D' hG hD
     cases p with
     | node2 pt pe =>
-      have hfl := OptArgRel.flattenArg hG hc
-      dsimp only [rewriteCTInline]
-      cases e₁ : flattenArg _ <;> cases e₂ : flattenArg _ <;> rw [e₁, e₂] at hfl
-      · cases hfl; exact .jnz (.var ‹_›) (iht pt hG hD) (ihe pe hG hD)
-      · cases hfl
-      · cases hfl
-      · cases hfl; next c => cases c with | false => exact ihe pe hG hD | true => exact iht pt hG hD
+      exact ctJnz_wf_step hc hG (iht pt hG hD) (ihe pe hG hD)
+        (by dsimp only [rewriteCTInline]; cases flattenArg _ with
+            | imm b => cases b <;> rfl | var o => cases o <;> rfl)
+        (by dsimp only [rewriteCTInline]; cases flattenArg _ with
+            | imm b => cases b <;> rfl | var o => cases o <;> rfl)
     | _ => exact .hlt
   | jump hj hargs =>
     intro p G' D' hG hD
@@ -1282,14 +1122,10 @@ private theorem rewriteCTInline_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List T
     | jump _ =>
       have hhl := hD _ hj
       have hfa := trel_flattenArgs_opt hG hargs
-      have hsh : TRel (fun _ => ArgShapeEq) (flattenArgs _) (flattenArgs _) :=
-        TRel.mono (fun _ _ _ h => h.shape) hfa
       dsimp only [rewriteCTInline]
-      rw [hhl.1.shape.canEmit_eq hsh]
-      cases hcan : (CTLabel.target _).canEmit (flattenArgs _) with
-      | true =>
-        rw [ite_eq_left rfl, ite_eq_left rfl]
-        exact hhl.1.emit_wf hfa
+      rw [hhl.1.shape.canEmit_eq (TRel.mono (fun _ _ _ h => h.shape) hfa)]
+      cases (CTLabel.target _).canEmit (flattenArgs _) with
+      | true => rw [ite_eq_left rfl, ite_eq_left rfl]; exact hhl.1.emit_wf hfa
       | false =>
         rw [ite_eq_right Bool.false_ne_true, ite_eq_right Bool.false_ne_true]
         have hor := hhl.2.1 (fun _ h => h) (fun _ h => h) _ _ hfa
@@ -1313,36 +1149,37 @@ private theorem rewriteCTInline_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List T
       obtain ⟨r₁, r₂, hr₁, hr₂, hr⟩ := trel_toRealArgs?_rel (trel_flattenArgs_opt hG hargs)
       dsimp only [rewriteCTInline]; rw [hr₁, hr₂]; exact .exit f hr
     | _ => exact .hlt
-  | hlt => intro p _ _ _ _; cases p <;> exact .hlt
-  | group _ _ _ _ => intro p _ _ _ _; cases p <;> exact .hlt
 
 /-! ### `splitLabelTup`, `buildTargets`, `attachInlines`, `rewriteCTBlocks`, `rewriteCTAux_wf` -/
 
-private theorem splitLabelTup_rel {L₁ L₂ : List Ty → Type} {D' : Ctx L₁ L₂} :
-    (as bs : List (List Ty)) → (js₁ : Tup L₁ (as ++ bs)) → (js₂ : Tup L₂ (as ++ bs)) →
+private theorem splitLabelTup_rel {L₁ L₂ : List Ty → Type} {D' : Ctx L₁ L₂}
+    (as bs : List (List Ty)) : ∀ (js₁ : Tup L₁ (as ++ bs)) (js₂ : Tup L₂ (as ++ bs)),
     (∀ p ∈ Tup.zip js₁ js₂, p ∈ D') →
     (∀ p ∈ Tup.zip (splitLabelTup as bs js₁).1 (splitLabelTup as bs js₂).1, p ∈ D') ∧
-      (∀ p ∈ Tup.zip (splitLabelTup as bs js₁).2 (splitLabelTup as bs js₂).2, p ∈ D')
-  | [], _, js₁, js₂, h => ⟨fun _ hp => (nomatch hp), h⟩
-  | _ :: as, bs, (j₁, js₁), (j₂, js₂), h => by
-    have ih := splitLabelTup_rel as bs js₁ js₂ fun _ hp => h _ (List.mem_cons_of_mem _ hp)
-    dsimp only [splitLabelTup]
-    refine ⟨fun p hp => ?_, ih.2⟩
-    cases hp with
-    | head => exact h _ List.mem_cons_self
-    | tail _ hp' => exact ih.1 _ hp'
+      (∀ p ∈ Tup.zip (splitLabelTup as bs js₁).2 (splitLabelTup as bs js₂).2, p ∈ D') := by
+  induction as with
+  | nil => intro js₁ js₂ h; exact And.intro (fun _ hp => by cases hp) h
+  | cons _ as ih =>
+    intro ⟨j₁, js₁⟩ ⟨j₂, js₂⟩ h
+    have hrec := ih js₁ js₂ fun _ hp => h _ (List.mem_cons_of_mem _ hp)
+    refine ⟨fun p hp => ?_, hrec.2⟩
+    rcases List.mem_cons.mp hp with rfl | hp'
+    · exact h _ List.mem_cons_self
+    · exact hrec.1 _ hp'
 
-private theorem splitOptLabel_rel {L₁ L₂ : List Ty → Type} {D' : Ctx L₁ L₂} {ts : List Ty} :
-    (b : Bool) → {rest : List (List Ty)} →
-    (js₁ : Tup L₁ ((if b then [ts] else []) ++ rest)) →
-    (js₂ : Tup L₂ ((if b then [ts] else []) ++ rest)) →
-    (∀ p ∈ Tup.zip js₁ js₂, p ∈ D') →
+private theorem splitOptLabel_rel {L₁ L₂ : List Ty → Type} {D' : Ctx L₁ L₂} {ts : List Ty}
+    (b : Bool) {rest : List (List Ty)}
+    (js₁ : Tup L₁ ((if b then [ts] else []) ++ rest))
+    (js₂ : Tup L₂ ((if b then [ts] else []) ++ rest))
+    (h : ∀ p ∈ Tup.zip js₁ js₂, p ∈ D') :
     ORel (fun l₁ l₂ => ⟨ts, l₁, l₂⟩ ∈ D')
       (splitOptLabel b js₁).1 (splitOptLabel b js₂).1 ∧
-    (∀ p ∈ Tup.zip (splitOptLabel b js₁).2 (splitOptLabel b js₂).2, p ∈ D')
-  | false, _, _, _, h => ⟨trivial, h⟩
-  | true, _, (_, _), (_, _), h =>
-    ⟨h _ List.mem_cons_self, fun _ hp => h _ (List.mem_cons_of_mem _ hp)⟩
+    (∀ p ∈ Tup.zip (splitOptLabel b js₁).2 (splitOptLabel b js₂).2, p ∈ D') := by
+  cases b with
+  | false => exact ⟨trivial, h⟩
+  | true =>
+    rcases js₁ with ⟨_, _⟩; rcases js₂ with ⟨_, _⟩
+    exact ⟨h _ List.mem_cons_self, fun _ hp => h _ (List.mem_cons_of_mem _ hp)⟩
 
 private theorem mkActTarget_rel {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {D' : Ctx L₁ L₂}
     (ts : List Ty) (act : BlockAct)
@@ -1351,12 +1188,9 @@ private theorem mkActTarget_rel {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty �
     CTTargetRel (V₁ := V₁) (V₂ := V₂) D' (mkActTarget ts act js₁) (mkActTarget ts act js₂) := by
   cases act with
   | keep kb _ =>
-    cases kb with
-    | true => exact h _ List.mem_cons_self
-    | false => exact trivial
+    cases kb with | true => exact h _ List.mem_cons_self | false => exact trivial
   | splitBool p keepT keepF keepDisp _ _ =>
-    dsimp only [actSig] at js₁ js₂ h
-    dsimp only [mkActTarget]
+    dsimp only [actSig] at js₁ js₂ h; dsimp only [mkActTarget]
     revert js₁ js₂ h
     generalize splitMember? p ts = sp
     cases sp with
@@ -1369,25 +1203,68 @@ private theorem mkActTarget_rel {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty �
       exact ⟨rfl, hT.1, hF.1, hD.1⟩
 
 private theorem buildTargets_rel {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
-    {G' : Ctx V₁ V₂} {D' : Ctx L₁ L₂} :
-    (acts : List BlockAct) → (sig : List (List Ty)) →
-    (js₁ : Tup L₁ (threadSig acts sig)) → (js₂ : Tup L₂ (threadSig acts sig)) →
-    (∀ p ∈ Tup.zip js₁ js₂, p ∈ D') →
+    {G' : Ctx V₁ V₂} {D' : Ctx L₁ L₂}
+    (acts : List BlockAct) (sig : List (List Ty))
+    (js₁ : Tup L₁ (threadSig acts sig)) (js₂ : Tup L₂ (threadSig acts sig))
+    (h : ∀ p ∈ Tup.zip js₁ js₂, p ∈ D') :
     CTDRel G' D' (Tup.zip (buildTargets (V := V₁) (rs := rs) acts sig js₁)
-      (buildTargets (V := V₂) (rs := rs) acts sig js₂))
-  | _, [], (), (), _, _, hp => nomatch hp
-  | [], ts :: sig, (j₁, js₁), (j₂, js₂), h, _, hp => by
-    dsimp only [buildTargets, Tup.zip] at hp
-    cases hp with
-    | head => exact ⟨h _ List.mem_cons_self, fun _ _ _ _ _ => trivial, fun _ _ _ => rfl⟩
-    | tail _ hp' =>
-      exact buildTargets_rel [] sig js₁ js₂ (fun _ hq => h _ (List.mem_cons_of_mem _ hq)) _ hp'
-  | a :: acts, ts :: sig, js₁, js₂, h, p, hp => by
-    dsimp only [buildTargets, Tup.zip] at hp
-    have hsp := splitLabelTup_rel (actSig ts a) (threadSig acts sig) js₁ js₂ h
-    cases hp with
-    | head => exact ⟨mkActTarget_rel ts a _ _ hsp.1, fun _ _ _ _ _ => trivial, fun _ _ _ => rfl⟩
-    | tail _ hp' => exact buildTargets_rel acts sig _ _ hsp.2 p hp'
+      (buildTargets (V := V₂) (rs := rs) acts sig js₂)) := by
+  induction sig generalizing acts with
+  | nil => intro _ hp; nomatch hp
+  | cons ts sig ih =>
+    cases acts with
+    | nil =>
+      rcases js₁ with ⟨j₁, js₁⟩; rcases js₂ with ⟨j₂, js₂⟩
+      exact CtxPred.cons (P := fun _ => CTLabelRel G' D')
+        ⟨h _ List.mem_cons_self, fun _ _ _ _ _ => trivial, fun _ _ _ => rfl⟩
+        (ih [] js₁ js₂ fun _ hq => h _ (List.mem_cons_of_mem _ hq))
+    | cons a acts =>
+      have hsp := splitLabelTup_rel (actSig ts a) (threadSig acts sig) js₁ js₂ h
+      exact CtxPred.cons (P := fun _ => CTLabelRel G' D')
+        ⟨mkActTarget_rel ts a _ _ hsp.1, fun _ _ _ _ _ => trivial, fun _ _ _ => rfl⟩
+        (ih acts _ _ hsp.2)
+
+private theorem tryMakeInlineLabel_sim {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
+    {rs ts : List Ty}
+    {G : Ctx (Arg (CTOptV V₁)) (Arg (CTOptV V₂))}
+    {D : Ctx (CTLabel V₁ L₁ rs) (CTLabel V₂ L₂ rs)}
+    (hG : ∀ p ∈ G, ArgShapeEq p.2.1 p.2.2) (hD : CTDSim D)
+    {b₁ : Tup (Arg (CTOptV V₁)) ts → Expr (Arg (CTOptV V₁)) (CTLabel V₁ L₁ rs) rs}
+    {b₂ : Tup (Arg (CTOptV V₂)) ts → Expr (Arg (CTOptV V₂)) (CTLabel V₂ L₂ rs) rs}
+    (hb : ∀ a₁ a₂, Wf (Tup.zip a₁ a₂ ++ G) D (b₁ a₁) (b₂ a₂))
+    (a : BlockAct) (pb : CTPlan) {l₁ : CTLabel V₁ L₁ rs ts} {l₂ : CTLabel V₂ L₂ rs ts}
+    (hl : CTLabelSim l₁ l₂) :
+    CTLabelSim (tryMakeInlineLabel a pb b₁ l₁) (tryMakeInlineLabel a pb b₂ l₂) := by
+  have hcheck : ∀ a₁ a₂, TRel (fun _ => ArgShapeEq) a₁ a₂ → ∀ (budget : Nat),
+      (peelThreadHead 4 false pb (b₁ a₁)).1 = (peelThreadHead 4 false pb (b₂ a₂)).1 ∧
+      (peelThreadHead 4 false pb (b₁ a₁)).2.1 = (peelThreadHead 4 false pb (b₂ a₂)).2.1 ∧
+      (validateInline budget (peelThreadHead 4 false pb (b₁ a₁)).2.1
+        (peelThreadHead 4 false pb (b₁ a₁)).2.2).isSome =
+      (validateInline budget (peelThreadHead 4 false pb (b₂ a₂)).2.1
+        (peelThreadHead 4 false pb (b₂ a₂)).2.2).isSome := by
+    intro a₁ a₂ ha budget
+    obtain ⟨hres, hp', G₁, hG₁, hwf₁⟩ := peelThreadHead_sim 4 false pb (hb a₁ a₂)
+      (CtxPred.append (P := fun _ => ArgShapeEq) (ArgShapeEq.mem_zip ha) hG)
+    exact ⟨hres, hp', by rw [hp', validateInline_sim budget _ hwf₁ hG₁ hD]⟩
+  cases a with
+  | keep _ allow =>
+    cases allow
+    · exact hl
+    · refine ⟨hl.1, fun a₁ a₂ ha => ?_⟩
+      obtain ⟨hres, hp', hval⟩ :=
+        hcheck a₁ a₂ ha (if (peelThreadHead 4 false pb (b₂ a₂)).1 then 8 else 3)
+      dsimp only [tryMakeInlineLabel]
+      rw [hres, hval]
+      cases (validateInline _ _ _).isSome <;> rfl
+  | splitBool _ _ _ _ inlT inlF =>
+    dsimp only [tryMakeInlineLabel]
+    cases hinl : (inlT || inlF)
+    · exact hl
+    · refine ⟨hl.1, fun a₁ a₂ ha => ?_⟩
+      obtain ⟨hres, _, hval8⟩ := hcheck a₁ a₂ ha 8
+      rw [ite_eq_left rfl, ite_eq_left rfl]; dsimp only
+      rw [hres, hval8]
+      cases (peelThreadHead 4 false pb (b₂ a₂)).1 <;> cases (validateInline 8 _ _).isSome <;> rfl
 
 private theorem tryMakeInlineLabel_rel {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
     {rs ts : List Ty}
@@ -1402,304 +1279,180 @@ private theorem tryMakeInlineLabel_rel {V₁ V₂ : Ty → Type} {L₁ L₂ : Li
     (hl : CTLabelRel G' D' l₁ l₂) :
     CTLabelRel G' D' (tryMakeInlineLabel a pb b₁ l₁) (tryMakeInlineLabel a pb b₂ l₂) := by
   have hGsh : ∀ p ∈ G, ArgShapeEq p.2.1 p.2.2 := fun p hp => (hG p hp).shape
-  have hsim : ∀ a₁ a₂, TRel (fun _ => ArgShapeEq) a₁ a₂ →
-      ∀ (budget : Nat),
-      (let (res₁, p₁', e₁') := peelThreadHead 4 false pb (b₁ a₁)
-       let (res₂, p₂', e₂') := peelThreadHead 4 false pb (b₂ a₂)
-       res₁ = res₂ ∧ p₁' = p₂' ∧
-         (validateInline budget p₁' e₁').isSome = (validateInline budget p₂' e₂').isSome ∧
-         (res₁ → (validateInline 8 p₁' e₁').isSome = (validateInline 8 p₂' e₂').isSome)) := by
-    intro a₁ a₂ ha budget
-    obtain ⟨hres, hp', G₁, hG₁, hwf₁⟩ := peelThreadHead_sim 4 false pb (hb a₁ a₂) fun p hp =>
-      (List.mem_append.1 hp).elim (ArgShapeEq.mem_zip ha p) (hGsh p)
-    refine ⟨hres, hp', ?_, fun _ => ?_⟩
-    · rw [hp', validateInline_sim budget _ hwf₁ hG₁ hD.toSim]
-    · rw [hp', validateInline_sim 8 _ hwf₁ hG₁ hD.toSim]
+  have hsimLbl := tryMakeInlineLabel_sim hGsh hD.toSim hb a pb hl.toSim
   cases a with
   | keep _ allow =>
     cases allow
     · exact hl
-    · refine ⟨hl.1, ?_, ?_⟩
-      · intro G'' D'' hG'' hD'' a₁ a₂ ha
-        have hG' : ∀ p ∈ G, OptArgRel G'' p.1 p.2.1 p.2.2 := fun p hp => (hG p hp).weaken hG''
-        obtain ⟨hres, hp', G₁, hG₁, hwf₁⟩ := peelThreadHead_wf 4 false pb (hb a₁ a₂)
-          (ctx_optArgRel_append_same (mem_zip_optArgRel ha) hG')
-        obtain ⟨_, _, hval, _⟩ := hsim a₁ a₂ (TRel.mono (fun _ _ _ h => h.shape) ha)
-          (if (peelThreadHead 4 false pb (b₂ a₂)).1 then 8 else 3)
-        dsimp only [tryMakeInlineLabel]
-        rw [hp'] at hval
-        rw [hres, hp', hval]
-        by_cases hc : (validateInline (if (peelThreadHead 4 false pb (b₂ a₂)).1 then 8 else 3)
-            (peelThreadHead 4 false pb (b₂ a₂)).2.1
-            (peelThreadHead 4 false pb (b₂ a₂)).2.2).isSome = true
-        · rw [ite_eq_left hc, ite_eq_left hc]
-          dsimp only [ORel]
-          rw [← hp']
-          exact rewriteCTInline_wf hwf₁ _ hG₁ (hD.weaken hG'' hD'')
-        · rw [ite_eq_right hc, ite_eq_right hc]; trivial
-      · intro a₁ a₂ ha
-        obtain ⟨hres, hp', hval, _⟩ := hsim a₁ a₂ ha
-          (if (peelThreadHead 4 false pb (b₂ a₂)).1 then 8 else 3)
-        dsimp only [tryMakeInlineLabel]
-        rw [hp'] at hval
-        rw [hres, hp', hval]
-        by_cases hc : (validateInline (if (peelThreadHead 4 false pb (b₂ a₂)).1 then 8 else 3)
-            (peelThreadHead 4 false pb (b₂ a₂)).2.1
-            (peelThreadHead 4 false pb (b₂ a₂)).2.2).isSome = true
-        · rw [ite_eq_left hc, ite_eq_left hc]; rfl
-        · rw [ite_eq_right hc, ite_eq_right hc]; rfl
+    · refine ⟨hl.1, fun {G'' D''} hG'' hD'' a₁ a₂ ha => ?_, hsimLbl.2⟩
+      obtain ⟨hres, hp', G₁, hG₁, hwf₁⟩ := peelThreadHead_wf 4 false pb (hb a₁ a₂)
+        (ctx_optArgRel_append_same (mem_zip_optArgRel ha) (fun p hp => (hG p hp).weaken hG''))
+      have hval : (validateInline (if (peelThreadHead 4 false pb (b₂ a₂)).1 then 8 else 3)
+          (peelThreadHead 4 false pb (b₁ a₁)).2.1
+          (peelThreadHead 4 false pb (b₁ a₁)).2.2).isSome =
+        (validateInline (if (peelThreadHead 4 false pb (b₂ a₂)).1 then 8 else 3)
+          (peelThreadHead 4 false pb (b₂ a₂)).2.1
+          (peelThreadHead 4 false pb (b₂ a₂)).2.2).isSome := by
+        rw [hp', validateInline_sim _ _ hwf₁ (fun p hp => (hG₁ p hp).shape) hD.toSim]
+      dsimp only [tryMakeInlineLabel]; rw [hres, hval, hp']
+      cases (validateInline _ (peelThreadHead 4 false pb (b₂ a₂)).2.1
+          (peelThreadHead 4 false pb (b₂ a₂)).2.2).isSome
+      · rw [ite_eq_right Bool.false_ne_true, ite_eq_right Bool.false_ne_true]; trivial
+      · rw [ite_eq_left rfl, ite_eq_left rfl]
+        exact rewriteCTInline_wf hwf₁ _ hG₁ (hD.weaken hG'' hD'')
   | splitBool _ _ _ _ inlT inlF =>
     dsimp only [tryMakeInlineLabel]
     by_cases hinl : (inlT || inlF) = true
     · rw [ite_eq_left hinl, ite_eq_left hinl]
-      refine ⟨hl.1, ?_, ?_⟩
-      · intro G'' D'' hG'' hD'' a₁ a₂ ha
-        have hG' : ∀ p ∈ G, OptArgRel G'' p.1 p.2.1 p.2.2 := fun p hp => (hG p hp).weaken hG''
-        obtain ⟨hres, hp', G₁, hG₁, hwf₁⟩ := peelThreadHead_wf 4 false pb (hb a₁ a₂)
-          (ctx_optArgRel_append_same (mem_zip_optArgRel ha) hG')
-        obtain ⟨_, _, _, hval8⟩ := hsim a₁ a₂ (TRel.mono (fun _ _ _ h => h.shape) ha) 8
-        dsimp only
-        by_cases hres₂ : (peelThreadHead 4 false pb (b₂ a₂)).1 = true
-        · have hvi := hval8 (hres.trans hres₂)
-          rw [hp'] at hvi
-          rw [hres, hres₂, hp', Bool.true_and, Bool.true_and, hvi]
-          by_cases hc : (validateInline 8 (peelThreadHead 4 false pb (b₂ a₂)).2.1
-              (peelThreadHead 4 false pb (b₂ a₂)).2.2).isSome = true
-          · rw [ite_eq_left hc, ite_eq_left hc]
-            dsimp only [ORel]
-            rw [← hp']
-            exact rewriteCTInline_wf hwf₁ _ hG₁ (hD.weaken hG'' hD'')
-          · rw [ite_eq_right hc, ite_eq_right hc]; trivial
-        · have hfalse : (peelThreadHead 4 false pb (b₂ a₂)).1 = false :=
-            Bool.eq_false_iff.2 hres₂
-          rw [hres, hfalse, Bool.false_and, Bool.false_and,
-            ite_eq_right Bool.false_ne_true, ite_eq_right Bool.false_ne_true]
-          trivial
-      · intro a₁ a₂ ha
-        obtain ⟨hres, hp', _, hval8⟩ := hsim a₁ a₂ ha 8
-        dsimp only
-        by_cases hres₂ : (peelThreadHead 4 false pb (b₂ a₂)).1 = true
-        · have hvi := hval8 (hres.trans hres₂)
-          rw [hp'] at hvi
-          rw [hres, hres₂, hp', Bool.true_and, Bool.true_and, hvi]
-          by_cases hc : (validateInline 8 (peelThreadHead 4 false pb (b₂ a₂)).2.1
-              (peelThreadHead 4 false pb (b₂ a₂)).2.2).isSome = true
-          · rw [ite_eq_left hc, ite_eq_left hc]; rfl
-          · rw [ite_eq_right hc, ite_eq_right hc]; rfl
-        · have hfalse : (peelThreadHead 4 false pb (b₂ a₂)).1 = false :=
-            Bool.eq_false_iff.2 hres₂
-          rw [hres, hfalse, Bool.false_and, Bool.false_and,
-            ite_eq_right Bool.false_ne_true, ite_eq_right Bool.false_ne_true]; rfl
-    · rw [ite_eq_right hinl, ite_eq_right hinl]
-      exact hl
+      have hsim2 := hsimLbl.2
+      dsimp only [tryMakeInlineLabel] at hsim2
+      rw [ite_eq_left hinl, ite_eq_left hinl] at hsim2
+      refine ⟨hl.1, fun {G'' D''} hG'' hD'' a₁ a₂ ha => ?_, hsim2⟩
+      obtain ⟨hres, hp', G₁, hG₁, hwf₁⟩ := peelThreadHead_wf 4 false pb (hb a₁ a₂)
+        (ctx_optArgRel_append_same (mem_zip_optArgRel ha) (fun p hp => (hG p hp).weaken hG''))
+      have hval8 : (validateInline 8 (peelThreadHead 4 false pb (b₁ a₁)).2.1
+          (peelThreadHead 4 false pb (b₁ a₁)).2.2).isSome =
+        (validateInline 8 (peelThreadHead 4 false pb (b₂ a₂)).2.1
+          (peelThreadHead 4 false pb (b₂ a₂)).2.2).isSome := by
+        rw [hp', validateInline_sim 8 _ hwf₁ (fun p hp => (hG₁ p hp).shape) hD.toSim]
+      dsimp only; rw [hres, hval8, hp']
+      cases (peelThreadHead 4 false pb (b₂ a₂)).1 <;>
+        cases (validateInline 8 (peelThreadHead 4 false pb (b₂ a₂)).2.1
+          (peelThreadHead 4 false pb (b₂ a₂)).2.2).isSome
+      · trivial
+      · trivial
+      · trivial
+      · rw [Bool.true_and, ite_eq_left rfl, ite_eq_left rfl]
+        exact rewriteCTInline_wf hwf₁ _ hG₁ (hD.weaken hG'' hD'')
+    · rw [ite_eq_right hinl, ite_eq_right hinl]; exact hl
 
 private theorem attachInlines_rel {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx (Arg (CTOptV V₁)) (Arg (CTOptV V₂))}
     {D : Ctx (CTLabel V₁ L₁ rs) (CTLabel V₂ L₂ rs)}
     {G' : Ctx V₁ V₂} {D' : Ctx L₁ L₂}
-    (hG : ∀ p ∈ G, OptArgRel G' p.1 p.2.1 p.2.2) (hD : CTDRel G' D' D) :
-    (acts : List BlockAct) → (pbs : CTPlanB) → {sig : List (List Ty)} →
-    (bs₁ : Blocks (Arg (CTOptV V₁)) (CTLabel V₁ L₁ rs) rs sig) →
-    (bs₂ : Blocks (Arg (CTOptV V₂)) (CTLabel V₂ L₂ rs) rs sig) →
-    WfB G D bs₁ bs₂ →
-    (ls₁ : Tup (CTLabel V₁ L₁ rs) sig) → (ls₂ : Tup (CTLabel V₂ L₂ rs) sig) →
-    CTDRel G' D' (Tup.zip ls₁ ls₂) →
-    CTDRel G' D' (Tup.zip (attachInlines acts pbs bs₁ ls₁) (attachInlines acts pbs bs₂ ls₂))
-  | _, _, [], .nil, .nil, _, (), (), _, _, hp => nomatch hp
-  | a :: acts, .cons pb pbs, _ :: _, .cons _ bs₁, .cons _ bs₂, .cons hb hbs,
-      (l₁, ls₁), (l₂, ls₂), hls, p, hp => by
-    dsimp only [attachInlines, Tup.zip] at hp
-    cases hp with
-    | head =>
-      exact tryMakeInlineLabel_rel hG hD hb a pb (hls _ List.mem_cons_self)
-    | tail _ hp' =>
-      exact attachInlines_rel hG hD acts pbs bs₁ bs₂ hbs ls₁ ls₂
-        (fun _ hq => hls _ (List.mem_cons_of_mem _ hq)) p hp'
-  | [], _, _ :: _, .cons _ bs₁, .cons _ bs₂, .cons _ hbs,
-      (l₁, ls₁), (l₂, ls₂), hls, p, hp => by
-    dsimp only [attachInlines, Tup.zip] at hp
-    cases hp with
-    | head => exact hls _ List.mem_cons_self
-    | tail _ hp' =>
-      exact attachInlines_rel hG hD [] .nil bs₁ bs₂ hbs ls₁ ls₂
-        (fun _ hq => hls _ (List.mem_cons_of_mem _ hq)) p hp'
-  | _ :: _, .nil, _ :: _, .cons _ bs₁, .cons _ bs₂, .cons _ hbs,
-      (l₁, ls₁), (l₂, ls₂), hls, p, hp => by
-    dsimp only [attachInlines, Tup.zip] at hp
-    cases hp with
-    | head => exact hls _ List.mem_cons_self
-    | tail _ hp' =>
-      exact attachInlines_rel hG hD [] .nil bs₁ bs₂ hbs ls₁ ls₂
-        (fun _ hq => hls _ (List.mem_cons_of_mem _ hq)) p hp'
-
-private theorem tryMakeInlineLabel_sim {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
-    {rs ts : List Ty}
-    {G : Ctx (Arg (CTOptV V₁)) (Arg (CTOptV V₂))}
-    {D : Ctx (CTLabel V₁ L₁ rs) (CTLabel V₂ L₂ rs)}
-    (hG : ∀ p ∈ G, ArgShapeEq p.2.1 p.2.2) (hD : CTDSim D)
-    {b₁ : Tup (Arg (CTOptV V₁)) ts → Expr (Arg (CTOptV V₁)) (CTLabel V₁ L₁ rs) rs}
-    {b₂ : Tup (Arg (CTOptV V₂)) ts → Expr (Arg (CTOptV V₂)) (CTLabel V₂ L₂ rs) rs}
-    (hb : ∀ a₁ a₂, Wf (Tup.zip a₁ a₂ ++ G) D (b₁ a₁) (b₂ a₂))
-    (a : BlockAct) (pb : CTPlan) {l₁ : CTLabel V₁ L₁ rs ts} {l₂ : CTLabel V₂ L₂ rs ts}
-    (hl : CTLabelSim l₁ l₂) :
-    CTLabelSim (tryMakeInlineLabel a pb b₁ l₁) (tryMakeInlineLabel a pb b₂ l₂) := by
-  have hcheck : ∀ a₁ a₂, TRel (fun _ => ArgShapeEq) a₁ a₂ → ∀ (budget : Nat),
-      (let (res₁, p₁', e₁') := peelThreadHead 4 false pb (b₁ a₁)
-       let (res₂, p₂', e₂') := peelThreadHead 4 false pb (b₂ a₂)
-       res₁ = res₂ ∧ p₁' = p₂' ∧
-         (validateInline budget p₁' e₁').isSome = (validateInline budget p₂' e₂').isSome ∧
-         (validateInline 8 p₁' e₁').isSome = (validateInline 8 p₂' e₂').isSome) := by
-    intro a₁ a₂ ha budget
-    have hsh : ∀ p ∈ Tup.zip a₁ a₂ ++ G, ArgShapeEq p.2.1 p.2.2 := fun p hp =>
-      (List.mem_append.1 hp).elim (ArgShapeEq.mem_zip ha p) (hG p)
-    obtain ⟨hres, hp', G₁, hG₁, hwf₁⟩ := peelThreadHead_sim 4 false pb (hb a₁ a₂) hsh
-    refine ⟨hres, hp', ?_, ?_⟩
-    · rw [hp', validateInline_sim budget _ hwf₁ hG₁ hD]
-    · rw [hp', validateInline_sim 8 _ hwf₁ hG₁ hD]
-  cases a with
-  | keep _ allow =>
-    cases allow
-    · exact hl
-    · refine ⟨hl.1, fun a₁ a₂ ha => ?_⟩
-      obtain ⟨hres, hp', hval, _⟩ :=
-          hcheck a₁ a₂ ha (if (peelThreadHead 4 false pb (b₂ a₂)).1 then 8 else 3)
-      dsimp only [tryMakeInlineLabel]
-      rw [hp'] at hval
-      rw [hres, hp', hval]
-      by_cases hc : (validateInline (if (peelThreadHead 4 false pb (b₂ a₂)).1 then 8 else 3)
-          (peelThreadHead 4 false pb (b₂ a₂)).2.1
-          (peelThreadHead 4 false pb (b₂ a₂)).2.2).isSome = true
-      · rw [ite_eq_left hc, ite_eq_left hc]; rfl
-      · rw [ite_eq_right hc, ite_eq_right hc]; rfl
-  | splitBool _ _ _ _ inlT inlF =>
-    dsimp only [tryMakeInlineLabel]
-    by_cases hinl : (inlT || inlF) = true
-    · rw [ite_eq_left hinl, ite_eq_left hinl]
-      refine ⟨hl.1, fun a₁ a₂ ha => ?_⟩
-      obtain ⟨hres, hp', _, hval8⟩ := hcheck a₁ a₂ ha 8
-      rw [hp'] at hval8
-      dsimp only
-      by_cases hres₂ : (peelThreadHead 4 false pb (b₂ a₂)).1 = true
-      · rw [hres, hres₂, hp', Bool.true_and, Bool.true_and, hval8]
-        by_cases hc : (validateInline 8 (peelThreadHead 4 false pb (b₂ a₂)).2.1
-            (peelThreadHead 4 false pb (b₂ a₂)).2.2).isSome = true
-        · rw [ite_eq_left hc, ite_eq_left hc]; rfl
-        · rw [ite_eq_right hc, ite_eq_right hc]; rfl
-      · have hfalse : (peelThreadHead 4 false pb (b₂ a₂)).1 = false :=
-          Bool.eq_false_iff.2 hres₂
-        rw [hres, hfalse, Bool.false_and, Bool.false_and,
-          ite_eq_right Bool.false_ne_true, ite_eq_right Bool.false_ne_true]; rfl
-    · rw [ite_eq_right hinl, ite_eq_right hinl]
-      exact hl
+    (hG : ∀ p ∈ G, OptArgRel G' p.1 p.2.1 p.2.2) (hD : CTDRel G' D' D)
+    (acts : List BlockAct) (pbs : CTPlanB) {sig : List (List Ty)}
+    (bs₁ : Blocks (Arg (CTOptV V₁)) (CTLabel V₁ L₁ rs) rs sig)
+    (bs₂ : Blocks (Arg (CTOptV V₂)) (CTLabel V₂ L₂ rs) rs sig)
+    (hwfB : WfB G D bs₁ bs₂)
+    (ls₁ : Tup (CTLabel V₁ L₁ rs) sig) (ls₂ : Tup (CTLabel V₂ L₂ rs) sig)
+    (hls : CTDRel G' D' (Tup.zip ls₁ ls₂)) :
+    CTDRel G' D' (Tup.zip (attachInlines acts pbs bs₁ ls₁) (attachInlines acts pbs bs₂ ls₂)) := by
+  induction sig generalizing acts pbs with
+  | nil => cases bs₁; cases bs₂; cases ls₁; cases ls₂; intro _ hp; nomatch hp
+  | cons _ _ ih =>
+    cases bs₁; cases bs₂; obtain ⟨hb, hbs⟩ := hwfB.cons_inv
+    rcases ls₁ with ⟨l₁, ls₁⟩; rcases ls₂ with ⟨l₂, ls₂⟩
+    have hl0 := hls _ List.mem_cons_self
+    have hls' : CTDRel G' D' (Tup.zip ls₁ ls₂) := fun _ hq => hls _ (List.mem_cons_of_mem _ hq)
+    cases acts with
+    | nil =>
+      cases pbs <;>
+        exact CtxPred.cons (P := fun _ => CTLabelRel G' D') hl0 (ih [] .nil _ _ hbs ls₁ ls₂ hls')
+    | cons a acts =>
+      cases pbs with
+      | nil =>
+        exact CtxPred.cons (P := fun _ => CTLabelRel G' D') hl0 (ih [] .nil _ _ hbs ls₁ ls₂ hls')
+      | cons pb pbs =>
+        exact CtxPred.cons (P := fun _ => CTLabelRel G' D')
+          (tryMakeInlineLabel_rel hG hD hb a pb hl0) (ih acts pbs _ _ hbs ls₁ ls₂ hls')
 
 public theorem attachInlines_sim {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx (Arg (CTOptV V₁)) (Arg (CTOptV V₂))}
     {D : Ctx (CTLabel V₁ L₁ rs) (CTLabel V₂ L₂ rs)}
-    (hG : ∀ p ∈ G, ArgShapeEq p.2.1 p.2.2) (hD : CTDSim D) :
-    (acts : List BlockAct) → (pbs : CTPlanB) → {sig : List (List Ty)} →
-    (bs₁ : Blocks (Arg (CTOptV V₁)) (CTLabel V₁ L₁ rs) rs sig) →
-    (bs₂ : Blocks (Arg (CTOptV V₂)) (CTLabel V₂ L₂ rs) rs sig) →
-    WfB G D bs₁ bs₂ →
-    (ls₁ : Tup (CTLabel V₁ L₁ rs) sig) → (ls₂ : Tup (CTLabel V₂ L₂ rs) sig) →
-    CTDSim (Tup.zip ls₁ ls₂) →
-    CTDSim (Tup.zip (attachInlines acts pbs bs₁ ls₁) (attachInlines acts pbs bs₂ ls₂))
-  | _, _, [], .nil, .nil, _, (), (), _, _, hp => nomatch hp
-  | a :: acts, .cons pb pbs, _ :: _, .cons _ bs₁, .cons _ bs₂, .cons hb hbs,
-      (l₁, ls₁), (l₂, ls₂), hls, p, hp => by
-    dsimp only [attachInlines, Tup.zip] at hp
-    cases hp with
-    | head => exact tryMakeInlineLabel_sim hG hD hb a pb (hls _ List.mem_cons_self)
-    | tail _ hp' =>
-      exact attachInlines_sim hG hD acts pbs bs₁ bs₂ hbs ls₁ ls₂
-        (fun _ hq => hls _ (List.mem_cons_of_mem _ hq)) p hp'
-  | [], _, _ :: _, .cons _ bs₁, .cons _ bs₂, .cons _ hbs,
-      (l₁, ls₁), (l₂, ls₂), hls, p, hp => by
-    dsimp only [attachInlines, Tup.zip] at hp
-    cases hp with
-    | head => exact hls _ List.mem_cons_self
-    | tail _ hp' =>
-      exact attachInlines_sim hG hD [] .nil bs₁ bs₂ hbs ls₁ ls₂
-        (fun _ hq => hls _ (List.mem_cons_of_mem _ hq)) p hp'
-  | _ :: _, .nil, _ :: _, .cons _ bs₁, .cons _ bs₂, .cons _ hbs,
-      (l₁, ls₁), (l₂, ls₂), hls, p, hp => by
-    dsimp only [attachInlines, Tup.zip] at hp
-    cases hp with
-    | head => exact hls _ List.mem_cons_self
-    | tail _ hp' =>
-      exact attachInlines_sim hG hD [] .nil bs₁ bs₂ hbs ls₁ ls₂
-        (fun _ hq => hls _ (List.mem_cons_of_mem _ hq)) p hp'
+    (hG : ∀ p ∈ G, ArgShapeEq p.2.1 p.2.2) (hD : CTDSim D)
+    (acts : List BlockAct) (pbs : CTPlanB) {sig : List (List Ty)}
+    (bs₁ : Blocks (Arg (CTOptV V₁)) (CTLabel V₁ L₁ rs) rs sig)
+    (bs₂ : Blocks (Arg (CTOptV V₂)) (CTLabel V₂ L₂ rs) rs sig)
+    (hwfB : WfB G D bs₁ bs₂)
+    (ls₁ : Tup (CTLabel V₁ L₁ rs) sig) (ls₂ : Tup (CTLabel V₂ L₂ rs) sig)
+    (hls : CTDSim (Tup.zip ls₁ ls₂)) :
+    CTDSim (Tup.zip (attachInlines acts pbs bs₁ ls₁) (attachInlines acts pbs bs₂ ls₂)) := by
+  induction sig generalizing acts pbs with
+  | nil => cases bs₁; cases bs₂; cases ls₁; cases ls₂; intro _ hp; nomatch hp
+  | cons _ _ ih =>
+    cases bs₁; cases bs₂; obtain ⟨hb, hbs⟩ := hwfB.cons_inv
+    rcases ls₁ with ⟨l₁, ls₁⟩; rcases ls₂ with ⟨l₂, ls₂⟩
+    have hl0 := hls _ List.mem_cons_self
+    have hls' : CTDSim (Tup.zip ls₁ ls₂) := fun _ hq => hls _ (List.mem_cons_of_mem _ hq)
+    cases acts with
+    | nil =>
+      cases pbs <;>
+        exact CtxPred.cons (P := fun _ => CTLabelSim) hl0 (ih [] .nil _ _ hbs ls₁ ls₂ hls')
+    | cons a acts =>
+      cases pbs with
+      | nil =>
+        exact CtxPred.cons (P := fun _ => CTLabelSim) hl0 (ih [] .nil _ _ hbs ls₁ ls₂ hls')
+      | cons pb pbs =>
+        exact CtxPred.cons (P := fun _ => CTLabelSim)
+          (tryMakeInlineLabel_sim hG hD hb a pb hl0) (ih acts pbs _ _ hbs ls₁ ls₂ hls')
 
-public theorem validTargets_buildTargets_sim {V₂ : Ty → Type} {L₂ : List Ty → Type} {rs : List Ty} :
-    (acts : List BlockAct) → (sig : List (List Ty)) → (Js₂ : Tup L₂ (threadSig acts sig)) →
-    CTDSim (Tup.zip (validTargets (rs := rs) acts sig) (buildTargets (V := V₂) (rs :=
-        rs) acts sig Js₂))
-  | _, [], (), _, hp => nomatch hp
-  | [], _ :: sig, (_, js₂), p, hp => by
-    dsimp only [validTargets, buildTargets, Tup.zip] at hp
-    cases hp with
-    | head => exact ⟨trivial, fun _ _ _ => rfl⟩
-    | tail _ hp' => exact validTargets_buildTargets_sim [] sig js₂ p hp'
-  | a :: acts, ts :: sig, js₂, p, hp => by
-    dsimp only [validTargets, buildTargets, Tup.zip] at hp
-    cases hp with
-    | head =>
-      refine ⟨?_, fun _ _ _ => rfl⟩
+public theorem validTargets_buildTargets_sim {V₂ : Ty → Type} {L₂ : List Ty → Type} {rs : List Ty}
+    (acts : List BlockAct) (sig : List (List Ty)) :
+    ∀ (Js₂ : Tup L₂ (threadSig acts sig)),
+    CTDSim (Tup.zip (validTargets (rs := rs) acts sig)
+      (buildTargets (V := V₂) (rs := rs) acts sig Js₂)) := by
+  induction sig generalizing acts with
+  | nil => intro _ _ hp; nomatch hp
+  | cons ts sig ih =>
+    intro Js₂
+    cases acts with
+    | nil =>
+      rcases Js₂ with ⟨_, js₂⟩
+      exact CtxPred.cons (P := fun _ => CTLabelSim) ⟨trivial, fun _ _ _ => rfl⟩ (ih [] js₂)
+    | cons a acts =>
+      refine CtxPred.cons (P := fun _ => CTLabelSim) ⟨?_, fun _ _ _ => rfl⟩ (ih acts _)
       cases a with
       | keep kb _ => cases kb <;> trivial
       | splitBool p keepT keepF keepDisp _ _ =>
-        dsimp only [threadSig, actSig] at js₂ ⊢
-        dsimp only [mkActTarget]
-        revert js₂
-        generalize splitMember? p ts = sp
+        dsimp only [validTargets, buildTargets, mkActTarget, CTLabel.noInline]
+        dsimp only [threadSig, actSig] at Js₂ ⊢
+        revert Js₂; generalize splitMember? p ts = sp
         cases sp with
         | none => intro _; trivial
         | some _ =>
-          intro _
-          dsimp only [CTTargetShape]
+          intro _; dsimp only [CTTargetShape]
           refine ⟨HEq.rfl, ?_, ?_, ?_⟩
           · cases keepT <;> cases keepDisp <;> rfl
           · cases keepT <;> cases keepF <;> cases keepDisp <;> rfl
           · cases keepDisp <;> rfl
-    | tail _ hp' =>
-      exact validTargets_buildTargets_sim acts sig _ p hp'
 
-public theorem buildTargets_self_sim {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
-    (acts : List BlockAct) → (sig : List (List Ty)) → (Js : Tup L (threadSig acts sig)) →
+public theorem buildTargets_self_sim {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (acts : List BlockAct) (sig : List (List Ty)) :
+    ∀ (Js : Tup L (threadSig acts sig)),
     CTDSim (Tup.zip (buildTargets (V := V) (rs := rs) acts sig Js)
-      (buildTargets (V := V) (rs := rs) acts sig Js))
-  | _, [], (), _, hp => nomatch hp
-  | [], _ :: sig, (_, js), p, hp => by
-    dsimp only [buildTargets, Tup.zip] at hp
-    cases hp with
-    | head => exact ⟨trivial, fun _ _ _ => rfl⟩
-    | tail _ hp' => exact buildTargets_self_sim [] sig js p hp'
-  | a :: acts, ts :: sig, js, p, hp => by
-    dsimp only [buildTargets, Tup.zip] at hp
-    cases hp with
-    | head =>
-      refine ⟨?_, fun _ _ _ => rfl⟩
+      (buildTargets (V := V) (rs := rs) acts sig Js)) := by
+  induction sig generalizing acts with
+  | nil => intro _ _ hp; nomatch hp
+  | cons ts sig ih =>
+    intro Js
+    cases acts with
+    | nil =>
+      rcases Js with ⟨_, js⟩
+      exact CtxPred.cons (P := fun _ => CTLabelSim) ⟨trivial, fun _ _ _ => rfl⟩ (ih [] js)
+    | cons a acts =>
+      refine CtxPred.cons (P := fun _ => CTLabelSim) ⟨?_, fun _ _ _ => rfl⟩ (ih acts _)
       cases a with
       | keep kb _ => cases kb <;> trivial
       | splitBool p keepT keepF keepDisp _ _ =>
-        dsimp only [threadSig, actSig] at js ⊢
-        dsimp only [mkActTarget]
-        revert js
-        generalize splitMember? p ts = sp
+        dsimp only [buildTargets, mkActTarget, CTLabel.noInline]
+        dsimp only [threadSig, actSig] at Js ⊢
+        revert Js; generalize splitMember? p ts = sp
         cases sp with
         | none => intro _; trivial
         | some _ => intro _; exact ⟨HEq.rfl, rfl, rfl, rfl⟩
-    | tail _ hp' => exact buildTargets_self_sim acts sig _ p hp'
 
 private theorem blocksAppend_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
-    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} :
-    {s₁ s₂ : List (List Ty)} →
-    {bs₁ : Blocks V₁ L₁ rs s₁} → {bs₁' : Blocks V₂ L₂ rs s₁} →
-    {bs₂ : Blocks V₁ L₁ rs s₂} → {bs₂' : Blocks V₂ L₂ rs s₂} →
-    WfB G D bs₁ bs₁' → WfB G D bs₂ bs₂' →
-    WfB G D (blocksAppend bs₁ bs₂) (blocksAppend bs₁' bs₂')
-  | [], _, .nil, .nil, _, _, .nil, hbs₂ => hbs₂
-  | _ :: _, _, .cons _ _, .cons _ _, _, _, .cons hb₁ ht₁, hbs₂ =>
-    .cons hb₁ (blocksAppend_wf ht₁ hbs₂)
+    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {s₁ s₂ : List (List Ty)}
+    {bs₁ : Blocks V₁ L₁ rs s₁} {bs₁' : Blocks V₂ L₂ rs s₁}
+    {bs₂ : Blocks V₁ L₁ rs s₂} {bs₂' : Blocks V₂ L₂ rs s₂}
+    (h₁ : WfB G D bs₁ bs₁') (h₂ : WfB G D bs₂ bs₂') :
+    WfB G D (blocksAppend bs₁ bs₂) (blocksAppend bs₁' bs₂') := by
+  induction s₁ with
+  | nil => cases bs₁; cases bs₁'; exact h₂
+  | cons _ _ ih =>
+    cases bs₁; cases bs₁'; obtain ⟨hb₁, ht₁⟩ := h₁.cons_inv
+    exact .cons hb₁ (ih ht₁)
 
 private theorem condConsBlock_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs ts : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (b : Bool)
@@ -1713,17 +1466,11 @@ private theorem condConsBlock_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty 
   · exact .cons (hblk rfl) htl
 
 private theorem mkHltBlocks_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
-    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} :
-    (sig : List (List Ty)) → WfB G D (mkHltBlocks (V := V₁) (rs := rs) sig)
-      (mkHltBlocks (V := V₂) (rs := rs) sig)
-  | [] => .nil
-  | _ :: sig => .cons (fun _ _ => .hlt) (mkHltBlocks_wf sig)
-
-private theorem eq_cast_wfb {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
-    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {s₁ s₂ : List (List Ty)} (h : s₁ = s₂)
-    {b₁ : Blocks V₁ L₁ rs s₁} {b₂ : Blocks V₂ L₂ rs s₁} (hb : WfB G D b₁ b₂) :
-    WfB G D (h ▸ b₁) (h ▸ b₂) := by
-  subst h; exact hb
+    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (sig : List (List Ty)) :
+    WfB G D (mkHltBlocks (V := V₁) (rs := rs) sig) (mkHltBlocks (V := V₂) (rs := rs) sig) := by
+  induction sig with
+  | nil => exact .nil
+  | cons _ _ ih => exact .cons (fun _ _ => .hlt) ih
 
 private theorem mkSplitBlocks_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs ts : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (m : Member .bool ts)
@@ -1739,67 +1486,65 @@ private theorem mkSplitBlocks_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty 
   refine condConsBlock_wf keepDisp (fun _ xs₁ xs₂ => ?_)
     (condConsBlock_wf keepT (fun _ => hT) (condConsBlock_wf keepF (fun _ => hF) .nil))
   revert hl
-  cases l₁.target <;> cases l₂.target <;> intro hl
-  · exact .hlt
-  · exact .hlt
-  · dsimp only [CTTargetRel] at hl
-  · exact .hlt
-  · exact .hlt
-  · dsimp only [CTTargetRel] at hl
-  · dsimp only [CTTargetRel] at hl
-  · dsimp only [CTTargetRel] at hl
-  · rename_i m₁ lT1? lF1? _ m₂ lT2? lF2? _
-    dsimp only [CTTargetRel] at hl
-    rcases hl with ⟨rfl, hlt, hlf, _⟩
-    cases lT1? <;> cases lT2? <;> dsimp only [ORel] at hlt <;> try exact .hlt
-    cases lF1? <;> cases lF2? <;> dsimp only [ORel] at hlf <;> try exact .hlt
-    have hvar : ArgRel (Tup.zip xs₁ xs₂ ++ G) .bool
-        (.var (getTupMem m₁ xs₁)) (.var (getTupMem m₁ xs₂)) := by
-      have hm := trel_getTupMem m₁ (toArgTup_trel xs₁ xs₂)
-      rw [getTupMem_toArgTup, getTupMem_toArgTup] at hm
-      exact hm.weaken (fun _ hp => List.mem_append_left _ hp)
-    have hdrop : TRel (ArgRel (Tup.zip xs₁ xs₂ ++ G))
-        (dropTupMem m₁ (toArgTup xs₁)) (dropTupMem m₁ (toArgTup xs₂)) :=
-      TRel.argRel_weaken (fun _ hp => List.mem_append_left _ hp)
-        (trel_dropTupMem m₁ (toArgTup_trel xs₁ xs₂))
-    exact .jnz hvar (.jump hlt hdrop) (.jump hlf hdrop)
+  cases l₁.target <;> cases l₂.target <;> intro hl <;>
+    try first | exact .hlt | exact False.elim hl
+  rename_i m₁ lT1? lF1? _ m₂ lT2? lF2? _
+  rcases hl with ⟨rfl, hlt, hlf, _⟩
+  cases lT1? <;> cases lT2? <;> dsimp only [ORel] at hlt <;> try exact .hlt
+  cases lF1? <;> cases lF2? <;> dsimp only [ORel] at hlf <;> try exact .hlt
+  have hvar : ArgRel (Tup.zip xs₁ xs₂ ++ G) .bool
+      (.var (getTupMem m₁ xs₁)) (.var (getTupMem m₁ xs₂)) := by
+    have hm := trel_getTupMem m₁ (toArgTup_trel xs₁ xs₂)
+    rw [getTupMem_toArgTup, getTupMem_toArgTup] at hm
+    exact hm.weaken (fun _ hp => List.mem_append_left _ hp)
+  have hdrop : TRel (ArgRel (Tup.zip xs₁ xs₂ ++ G))
+      (dropTupMem m₁ (toArgTup xs₁)) (dropTupMem m₁ (toArgTup xs₂)) :=
+    TRel.argRel_weaken (fun _ hp => List.mem_append_left _ hp)
+      (trel_dropTupMem m₁ (toArgTup_trel xs₁ xs₂))
+  exact .jnz hvar (.jump hlt hdrop) (.jump hlf hdrop)
 
 private theorem rewriteCTBlocks_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
-    {G' : Ctx V₁ V₂} {D' : Ctx L₁ L₂} :
-    (acts : List BlockAct) → (pbs : CTPlanB) → {sig : List (List Ty)} →
-    (bs₁ : Blocks (Arg (CTOptV V₁)) (CTLabel V₁ L₁ rs) rs sig) →
-    (bs₂ : Blocks (Arg (CTOptV V₂)) (CTLabel V₂ L₂ rs) rs sig) →
-    (ls₁ : Tup (CTLabel V₁ L₁ rs) sig) → (ls₂ : Tup (CTLabel V₂ L₂ rs) sig) →
-    CTDRel G' D' (Tup.zip ls₁ ls₂) →
-    (∀ {ts} (i : Member ts sig) pb (a₁ : Tup (Arg (CTOptV V₁)) ts) (a₂ : Tup (Arg (CTOptV V₂)) ts)
-        {H'}, (∀ p ∈ Tup.zip a₁ a₂, OptArgRel H' p.1 p.2.1 p.2.2) →
-        Wf (H' ++ G') D' (rewriteCTAux pb (bs₁.get i a₁)) (rewriteCTAux pb (bs₂.get i a₂))) →
-    WfB G' D' (rewriteCTBlocks acts pbs bs₁ ls₁) (rewriteCTBlocks acts pbs bs₂ ls₂)
-  | acts, pbs, [], .nil, .nil, (), (), _, _ => by cases pbs <;> exact mkHltBlocks_wf _
-  | [], pbs, _ :: _, .cons _ _, .cons _ _, _, _, _, _ => by cases pbs <;> exact mkHltBlocks_wf _
-  | _ :: _, .nil, _ :: _, .cons _ _, .cons _ _, _, _, _, _ => mkHltBlocks_wf _
-  | a :: acts, .cons pb pbs, ts :: _, .cons _ tl₁, .cons _ tl₂, (l₁, tls₁), (l₂, tls₂), hls, h => by
-    have htl := rewriteCTBlocks_wf acts pbs tl₁ tl₂ tls₁ tls₂
-      (fun _ hp => hls _ (List.mem_cons_of_mem _ hp)) (fun i => h (.there i))
-    refine blocksAppend_wf ?_ htl
-    cases a with
-    | keep kb _ =>
-      cases kb with
-      | true =>
-        exact .cons (fun xs₁ xs₂ => h .here pb _ _ (mem_zip_toOptArgTup xs₁ xs₂)) .nil
-      | false => exact .nil
-    | splitBool p keepT keepF keepDisp _ _ =>
-      dsimp only [actSig]
-      generalize splitMember? p ts = sp
-      cases sp with
-      | none =>
-        exact .cons (fun xs₁ xs₂ => h .here pb _ _ (mem_zip_toOptArgTup xs₁ xs₂)) .nil
-      | some m =>
-        exact mkSplitBlocks_wf m keepDisp keepT keepF (hls _ List.mem_cons_self).1
-          (fun xs₁ xs₂ => h .here pb _ _ (mem_zip_optArgRel
-            (trel_insertTupMem m (OptArgRel.imm (t := .bool) true) (toOptArgTup_trel xs₁ xs₂))))
-          (fun xs₁ xs₂ => h .here pb _ _ (mem_zip_optArgRel
-            (trel_insertTupMem m (OptArgRel.imm (t := .bool) false) (toOptArgTup_trel xs₁ xs₂))))
+    {G' : Ctx V₁ V₂} {D' : Ctx L₁ L₂}
+    (acts : List BlockAct) (pbs : CTPlanB) {sig : List (List Ty)}
+    (bs₁ : Blocks (Arg (CTOptV V₁)) (CTLabel V₁ L₁ rs) rs sig)
+    (bs₂ : Blocks (Arg (CTOptV V₂)) (CTLabel V₂ L₂ rs) rs sig)
+    (ls₁ : Tup (CTLabel V₁ L₁ rs) sig) (ls₂ : Tup (CTLabel V₂ L₂ rs) sig)
+    (hls : CTDRel G' D' (Tup.zip ls₁ ls₂))
+    (h : ∀ {ts} (i : Member ts sig) pb (a₁ : Tup (Arg (CTOptV V₁)) ts)
+        (a₂ : Tup (Arg (CTOptV V₂)) ts) {H'},
+        (∀ p ∈ Tup.zip a₁ a₂, OptArgRel H' p.1 p.2.1 p.2.2) →
+        Wf (H' ++ G') D' (rewriteCTAux pb (bs₁.get i a₁)) (rewriteCTAux pb (bs₂.get i a₂))) :
+    WfB G' D' (rewriteCTBlocks acts pbs bs₁ ls₁) (rewriteCTBlocks acts pbs bs₂ ls₂) := by
+  induction sig generalizing acts pbs with
+  | nil => cases bs₁; cases bs₂; cases pbs <;> exact mkHltBlocks_wf _
+  | cons ts _ ih =>
+    cases bs₁; cases bs₂; rcases ls₁ with ⟨l₁, tls₁⟩; rcases ls₂ with ⟨l₂, tls₂⟩
+    cases acts with
+    | nil => cases pbs <;> exact mkHltBlocks_wf _
+    | cons a acts =>
+      cases pbs with
+      | nil => exact mkHltBlocks_wf _
+      | cons pb pbs =>
+        refine blocksAppend_wf ?_ (ih acts pbs _ _ tls₁ tls₂
+          (fun _ hp => hls _ (List.mem_cons_of_mem _ hp)) (fun i => h (.there i)))
+        cases a with
+        | keep kb _ =>
+          cases kb with
+          | true => exact .cons (fun xs₁ xs₂ => h .here pb _ _ (mem_zip_toOptArgTup xs₁ xs₂)) .nil
+          | false => exact .nil
+        | splitBool p keepT keepF keepDisp _ _ =>
+          dsimp only [actSig]
+          generalize splitMember? p ts = sp
+          cases sp with
+          | none => exact .cons (fun xs₁ xs₂ => h .here pb _ _ (mem_zip_toOptArgTup xs₁ xs₂)) .nil
+          | some m =>
+            exact mkSplitBlocks_wf m keepDisp keepT keepF (hls _ List.mem_cons_self).1
+              (fun xs₁ xs₂ => h .here pb _ _ (mem_zip_optArgRel
+                (trel_insertTupMem m (OptArgRel.imm (t := .bool) true)
+                  (toOptArgTup_trel xs₁ xs₂))))
+              (fun xs₁ xs₂ => h .here pb _ _ (mem_zip_optArgRel
+                (trel_insertTupMem m (OptArgRel.imm (t := .bool) false)
+                  (toOptArgTup_trel xs₁ xs₂))))
 
 public theorem rewriteCTAux_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx (Arg (CTOptV V₁)) (Arg (CTOptV V₂))}
@@ -1818,15 +1563,13 @@ public theorem rewriteCTAux_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty �
       cases hop with
       | mk code hargs =>
         have hfa := trel_flattenArgs_opt hG hargs
-        have hel := evalThreadLet?_opt_rel code hfa
         dsimp only [rewriteCTAux]
-        rcases hel with ⟨he₁, he₂⟩ | ⟨o₁, o₂, he₁, he₂, ho⟩
+        rcases evalThreadLet?_opt_rel code hfa with ⟨he₁, he₂⟩ | ⟨o₁, o₂, he₁, he₂, ho⟩
         · rw [he₁, he₂]
           obtain ⟨r₁, r₂, hr₁, hr₂, hr⟩ := trel_toRealArgs?_rel hfa
           rw [hr₁, hr₂]
           exact .let_ (.mk code hr) fun xs₁ xs₂ =>
-            ih (toOptArgTup xs₁) (toOptArgTup xs₂) pk
-              (ctx_optArgRel_append (mem_zip_toOptArgTup xs₁ xs₂) hG)
+            ih _ _ pk (ctx_optArgRel_append (mem_zip_toOptArgTup xs₁ xs₂) hG)
               (hD.weaken (fun _ h => List.mem_append_right _ h) (fun _ h => h))
         · rw [he₁, he₂]
           exact ih o₁ o₂ pk (ctx_optArgRel_append_same (mem_zip_optArgRel ho) hG) hD
@@ -1844,8 +1587,7 @@ public theorem rewriteCTAux_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty �
     cases p with
     | node1 pk =>
       obtain ⟨r₁, r₂, hr₁, hr₂, hr⟩ := (OptArgRel.flattenArg hG ha).toRealArg?
-      dsimp only [rewriteCTAux]
-      rw [hr₁, hr₂]
+      dsimp only [rewriteCTAux]; rw [hr₁, hr₂]
       exact .load t hr fun v₁ v₂ =>
         ih (.var (some v₁)) (.var (some v₂)) pk (ctx_optArgRel_cons_var hG v₁ v₂)
           (hD.weaken (fun _ h => List.mem_cons_of_mem _ h) (fun _ h => h))
@@ -1856,8 +1598,7 @@ public theorem rewriteCTAux_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty �
     | node1 pk =>
       obtain ⟨rv₁, rv₂, hrv₁, hrv₂, hrv⟩ := (OptArgRel.flattenArg hG hv).toRealArg?
       obtain ⟨ra₁, ra₂, hra₁, hra₂, hra⟩ := (OptArgRel.flattenArg hG ha).toRealArg?
-      dsimp only [rewriteCTAux]
-      rw [hrv₁, hrv₂, hra₁, hra₂]
+      dsimp only [rewriteCTAux]; rw [hrv₁, hrv₂, hra₁, hra₂]
       exact .store hrv hra (ih pk hG hD)
     | _ => exact .hlt
   | call f hargs _ ih =>
@@ -1865,8 +1606,7 @@ public theorem rewriteCTAux_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty �
     cases p with
     | node1 pk =>
       obtain ⟨r₁, r₂, hr₁, hr₂, hr⟩ := trel_toRealArgs?_rel (trel_flattenArgs_opt hG hargs)
-      dsimp only [rewriteCTAux]
-      rw [hr₁, hr₂]
+      dsimp only [rewriteCTAux]; rw [hr₁, hr₂]
       exact .call f hr fun xs₁ xs₂ =>
         ih (toOptArgTup xs₁) (toOptArgTup xs₂) pk
           (ctx_optArgRel_append (mem_zip_toOptArgTup xs₁ xs₂) hG)
@@ -1878,8 +1618,7 @@ public theorem rewriteCTAux_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty �
     | node1 pk =>
       obtain ⟨i₁, i₂, hi₁, hi₂, hi⟩ := (OptArgRel.flattenArg hG hidx).toRealArg?
       obtain ⟨r₁, r₂, hr₁, hr₂, hr⟩ := trel_toRealArgs?_rel (trel_flattenArgs_opt hG hargs)
-      dsimp only [rewriteCTAux]
-      rw [hi₁, hi₂, hr₁, hr₂]
+      dsimp only [rewriteCTAux]; rw [hi₁, hi₂, hr₁, hr₂]
       exact .callTable tbl hi hr fun xs₁ xs₂ =>
         ih (toOptArgTup xs₁) (toOptArgTup xs₂) pk
           (ctx_optArgRel_append (mem_zip_toOptArgTup xs₁ xs₂) hG)
@@ -1894,9 +1633,8 @@ public theorem rewriteCTAux_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty �
           (CTLabel.noInline (.keep d₁)) (CTLabel.noInline (.keep d₂)) pb
           (ctx_optArgRel_cons_var hG p₁ p₂)
           (fun q hq => by
-            cases hq with
-            | head => exact ⟨List.mem_cons_self, fun _ _ _ _ _ => trivial, fun _ _ _ => rfl⟩
-            | tail _ h' => exact nomatch h')
+            rcases List.mem_singleton.mp hq with rfl
+            exact ⟨List.mem_cons_self, fun _ _ _ _ _ => trivial, fun _ _ _ => rfl⟩)
       · exact ihk (toOptArgTup xs₁) (toOptArgTup xs₂) pk
           (ctx_optArgRel_append (mem_zip_toOptArgTup xs₁ xs₂) hG)
           (hD.weaken (fun _ h => List.mem_append_right _ h) (fun _ h => h))
@@ -1905,19 +1643,16 @@ public theorem rewriteCTAux_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty �
     intro p G' D' hG hD
     cases p with
     | node2 pt pe =>
-      have hfl := OptArgRel.flattenArg hG hc
-      dsimp only [rewriteCTAux]
-      cases e₁ : flattenArg _ <;> cases e₂ : flattenArg _ <;> rw [e₁, e₂] at hfl
-      · cases hfl; exact .jnz (.var ‹_›) (iht pt hG hD) (ihe pe hG hD)
-      · cases hfl
-      · cases hfl
-      · cases hfl; next c => cases c with | false => exact ihe pe hG hD | true => exact iht pt hG hD
+      exact ctJnz_wf_step hc hG (iht pt hG hD) (ihe pe hG hD)
+        (by dsimp only [rewriteCTAux]; cases flattenArg _ with
+            | imm b => cases b <;> rfl | var o => cases o <;> rfl)
+        (by dsimp only [rewriteCTAux]; cases flattenArg _ with
+            | imm b => cases b <;> rfl | var o => cases o <;> rfl)
     | _ => exact .hlt
   | jump hj hargs =>
     intro p G' D' hG hD
     cases p with
-    | jump tryInl =>
-      exact CTLabel.emitJump_wf tryInl (hD _ hj) (trel_flattenArgs_opt hG hargs)
+    | jump tryInl => exact CTLabel.emitJump_wf tryInl (hD _ hj) (trel_flattenArgs_opt hG hargs)
     | _ => exact .hlt
   | ret hvs =>
     intro p G' _ hG _
@@ -1938,40 +1673,28 @@ public theorem rewriteCTAux_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty �
     intro p G' D' hG hD
     cases p with
     | group acts pbs pk =>
-      refine .group (sig := threadSig acts sig) (fun Js₁ Js₂ => ?_) (fun Js₁ Js₂ => ?_)
-      · let lsNo₁ := buildTargets (V := V₁) (rs := rs) acts sig Js₁
-        let lsNo₂ := buildTargets (V := V₂) (rs := rs) acts sig Js₂
-        let D'_new := Tup.zip Js₁ Js₂ ++ D'
-        have hNo : CTDRel G' D'_new (Tup.zip lsNo₁ lsNo₂) :=
+      have hGroupRel : ∀ (Js₁ : Tup L₁ (threadSig acts sig))
+          (Js₂ : Tup L₂ (threadSig acts sig)),
+          let lsNo₁ := buildTargets (V := V₁) (rs := rs) acts sig Js₁
+          let lsNo₂ := buildTargets (V := V₂) (rs := rs) acts sig Js₂
+          let lsBody₁ := attachInlines acts pbs (b₁ lsNo₁) lsNo₁
+          let lsBody₂ := attachInlines acts pbs (b₂ lsNo₂) lsNo₂
+          CTDRel G' (Tup.zip Js₁ Js₂ ++ D') (Tup.zip lsNo₁ lsNo₂) ∧
+          CTDRel G' (Tup.zip Js₁ Js₂ ++ D') (Tup.zip lsBody₁ lsBody₂ ++ Dc) := by
+        intro Js₁ Js₂
+        have hNo : CTDRel G' (Tup.zip Js₁ Js₂ ++ D')
+            (Tup.zip (buildTargets (V := V₁) (rs := rs) acts sig Js₁)
+              (buildTargets (V := V₂) (rs := rs) acts sig Js₂)) :=
           buildTargets_rel acts sig Js₁ Js₂ fun _ hp => List.mem_append_left _ hp
-        have hD_no : CTDRel G' D'_new (Tup.zip lsNo₁ lsNo₂ ++ Dc) :=
-          hNo.append (hD.weaken (fun _ h => h) (fun _ h => List.mem_append_right _ h))
-        let lsBody₁ := attachInlines acts pbs (b₁ lsNo₁) lsNo₁
-        let lsBody₂ := attachInlines acts pbs (b₂ lsNo₂) lsNo₂
-        have hBody : CTDRel G' D'_new (Tup.zip lsBody₁ lsBody₂) :=
-          attachInlines_rel hG hD_no acts pbs (b₁ lsNo₁) (b₂ lsNo₂)
-            (hb lsNo₁ lsNo₂) lsNo₁ lsNo₂ hNo
-        have hD_body : CTDRel G' D'_new (Tup.zip lsBody₁ lsBody₂ ++ Dc) :=
-          hBody.append (hD.weaken (fun _ h => h) (fun _ h => List.mem_append_right _ h))
-        exact rewriteCTBlocks_wf acts pbs (b₁ lsBody₁) (b₂ lsBody₂) lsNo₁ lsNo₂ hNo
-          fun {ts} i pb a₁ a₂ {H'} ha =>
-            ihb lsBody₁ lsBody₂ i a₁ a₂ pb (ctx_optArgRel_append ha hG)
-              (hD_body.weaken (fun _ h => List.mem_append_right _ h) (fun _ h => h))
-      · let lsNo₁ := buildTargets (V := V₁) (rs := rs) acts sig Js₁
-        let lsNo₂ := buildTargets (V := V₂) (rs := rs) acts sig Js₂
-        let D'_new := Tup.zip Js₁ Js₂ ++ D'
-        have hNo : CTDRel G' D'_new (Tup.zip lsNo₁ lsNo₂) :=
-          buildTargets_rel acts sig Js₁ Js₂ fun _ hp => List.mem_append_left _ hp
-        have hD_no : CTDRel G' D'_new (Tup.zip lsNo₁ lsNo₂ ++ Dc) :=
-          hNo.append (hD.weaken (fun _ h => h) (fun _ h => List.mem_append_right _ h))
-        let lsBody₁ := attachInlines acts pbs (b₁ lsNo₁) lsNo₁
-        let lsBody₂ := attachInlines acts pbs (b₂ lsNo₂) lsNo₂
-        have hBody : CTDRel G' D'_new (Tup.zip lsBody₁ lsBody₂) :=
-          attachInlines_rel hG hD_no acts pbs (b₁ lsNo₁) (b₂ lsNo₂)
-            (hb lsNo₁ lsNo₂) lsNo₁ lsNo₂ hNo
-        have hD_body : CTDRel G' D'_new (Tup.zip lsBody₁ lsBody₂ ++ Dc) :=
-          hBody.append (hD.weaken (fun _ h => h) (fun _ h => List.mem_append_right _ h))
-        exact ihk lsBody₁ lsBody₂ pk hG hD_body
+        have hD_sub : CTDRel G' (Tup.zip Js₁ Js₂ ++ D') Dc :=
+          hD.weaken (fun _ h => h) (fun _ h => List.mem_append_right (Tup.zip Js₁ Js₂) h)
+        exact ⟨hNo, (attachInlines_rel hG (hNo.append hD_sub) acts pbs _ _
+          (hb _ _) _ _ hNo).append hD_sub⟩
+      refine .group (sig := threadSig acts sig)
+        (fun Js₁ Js₂ => rewriteCTBlocks_wf acts pbs _ _ _ _ (hGroupRel Js₁ Js₂).1
+          fun {ts} i pb a₁ a₂ {H'} ha => ihb _ _ i a₁ a₂ pb (ctx_optArgRel_append ha hG)
+            ((hGroupRel Js₁ Js₂).2.weaken (fun _ h => List.mem_append_right _ h) (fun _ h => h)))
+        (fun Js₁ Js₂ => ihk _ _ pk hG (hGroupRel Js₁ Js₂).2)
     | _ => exact .hlt
 
 end CondThreadOptImpl

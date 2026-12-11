@@ -88,7 +88,27 @@ def collectMoveSemantics (unit0 : CppUnit) (sym0 : SymbolTable) :
   for d in unit0.decls do
     if let .classDecl cd := d then
       if !cd.isForwardDecl then
-        classList := classList ++ [clsMap.getD cd.name cd]
+        let cd' := clsMap.getD cd.name cd
+        -- [P1-5] & [P1-6]: Reject unsupported custom copy/other `operator=` and
+        -- declared-but-undefined move ctors / move assignments fail-closed!
+        for aop in cd'.assignOps do
+          if isCopyAssignParam sym0 cd'.name aop.param then
+            if !aop.isDeleted && !aop.isDefaulted then
+              throw (s!"user-defined copy assignment '{cd'.name}::operator=' is unsupported " ++
+                s!"in C++0 (use '= default', '= delete', or 'operator=({cd'.name} &&)')")
+          else if isMoveAssignParam sym0 cd'.name aop.param then
+            if !aop.isDeleted && !aop.isDefaulted && aop.body.isNone then
+              throw (s!"move assignment '{cd'.name}::operator=({cd'.name} &&)' " ++
+                "is declared without a definition")
+          else if !aop.isDeleted then
+            throw (s!"custom assignment operator '{cd'.name}::operator=" ++
+              s!"({ppQualType aop.param.ty})' is unsupported in C++0")
+        for c in cd'.ctors do
+          if isMoveCtorSig sym0 cd'.name c.params then
+            if !c.isDeleted && !c.isDefaulted && c.body.isNone then
+              throw (s!"move constructor '{cd'.name}({cd'.name} &&)' " ++
+                "is declared without a definition")
+        classList := classList ++ [cd']
 
   -- Fixpoint over subobject fields to propagate `isMoveOnly` / `hasMoveCtor` / `hasMoveAssign`
   let mut sym := sym0
@@ -128,6 +148,13 @@ def collectMoveSemantics (unit0 : CppUnit) (sym0 : SymbolTable) :
               !delMoveAssignSet.contains sub &&
               (!sci.isMoveOnly || sci.hasMoveAssign) && (!sci.needsDtor || sci.hasMoveAssign)
           | none => !(f.ty.ty matches .array _ _)
+      let allFieldsCanCopyAssign := ci.fields.all fun f =>
+        if f.ty.isConst then false
+        else match classNameOfQualType? sym (unwrapArrayElem f.ty) with
+          | some sub =>
+            (sym.classes.get? sub).all fun sci =>
+              !sci.isMoveOnly && !sci.needsDtor && !sci.hasDeletedCopyAssign
+          | none => true
 
       let hasMoveCtor : Bool :=
         match expMoveCtor? with
@@ -152,7 +179,8 @@ def collectMoveSemantics (unit0 : CppUnit) (sym0 : SymbolTable) :
         (expCopyCtor?.isNone &&
           (expMoveCtor?.isSome || expMoveAssign?.isSome || anyFieldMoveOnly || ci.needsDtor))
       let delCopyAssign : Bool :=
-        (expCopyAssign?.any (·.isDeleted)) ||
+        (expCopyAssign?.any fun ca =>
+          ca.isDeleted || (ca.isDefaulted && (ci.needsDtor || !allFieldsCanCopyAssign))) ||
         (expCopyAssign?.isNone &&
           (expMoveCtor?.isSome || expMoveAssign?.isSome || anyFieldMoveOnly || ci.needsDtor))
       let isMoveOnly := delCopyCtor || delCopyAssign
@@ -262,7 +290,9 @@ def moveHooks : ResolveHooks := {
   resolveSpecialExpr := fun ctx chk e => do
     match e with
     | .stdMove innerRaw =>
-      let ti ← chk ctx innerRaw
+      let peeled := peelStdMove innerRaw
+      let ti ← chk ctx peeled
+      ctx.checkNotFrozenExpr ti.expr
       let base := ti.ty.stripRef
       if base.ty == .void then
         throw "std::move cannot be applied to 'void' expression"
@@ -277,10 +307,11 @@ def moveHooks : ResolveHooks := {
   resolveSpecialStmt := fun ctx chk s => do
     match s with
     | .autoDecl declTy nm (.stdMove innerRaw) =>
-      -- Non-consuming `const auto & r = std::move(h);` binds directly to `h` (freezing `h`!)
+      -- Non-consuming `const auto & r = std::move(...(h));` binds directly to `h` (freezing `h`!)
+      let peeled := peelStdMove innerRaw
       if let .ref inner := declTy.ty then
         if inner.isConst && inner.ty == .auto then
-          let ti ← chk ctx innerRaw
+          let ti ← chk ctx peeled
           let iv := ti.ty.stripRef
           let refTy := QualType.plain (.ref { ty := iv.ty, isConst := true })
           let abi :=
@@ -293,7 +324,7 @@ def moveHooks : ResolveHooks := {
               name := nm, ty := refTy, isLVal := true, isMemBacked := false
             }
             return some (.decl refTy nm (.expr ce), [lv])
-      let ti ← chk ctx (.stdMove innerRaw)
+      let ti ← chk ctx (.stdMove peeled)
       if !declTy.isAnyRef then
         let base := ti.ty.stripRef
         if let some clsCanon := classNameOfQualType? ctx.sym base then
@@ -324,10 +355,11 @@ def moveHooks : ResolveHooks := {
       pure none
     | .decl rawTy nm (.expr (.stdMove innerRaw)) =>
       let rty ← resolveTypeInScope ctx.sym ctx.curNs ctx.curUsings rawTy
-      -- Non-consuming `const T & r = std::move(h);` binds directly to `h` (freezing `h`!)
+      let peeled := peelStdMove innerRaw
+      -- Non-consuming `const T & r = std::move(...(h));` binds directly to `h` (freezing `h`!)
       if let .ref inner := rty.ty then
         if inner.isConst then
-          let ti ← chk ctx innerRaw
+          let ti ← chk ctx peeled
           let abi :=
             if localConstRefIsMemBacked ctx.sym ti.expr ti.isMemBacked then RefAbi.memPtr
             else refAbiOf ctx.sym true false inner.ty
@@ -339,7 +371,7 @@ def moveHooks : ResolveHooks := {
         if let some clsCanon := classNameOfQualType? ctx.sym rty then
           if let some ci := ctx.sym.classes.get? clsCanon then
             if ci.isMoveOnly || ci.hasMoveCtor || hasDeletedMoveCtor ctx.sym clsCanon ci then
-              let ti ← chk ctx (.stdMove innerRaw)
+              let ti ← chk ctx (.stdMove peeled)
               checkMoveOrCopyInit ctx.sym rty ti s!"initialization of '{nm}'"
               let isMem := ci.kind == .memOnly
               let lv : LocalVarInfo := {
@@ -437,6 +469,20 @@ def moveHooks : ResolveHooks := {
                         return some (.assign (.dot (.var baseNm) fld) none tr.expr, [])
       pure none
     | .retStmt [vRaw] =>
+      if ctx.retTy.isRValRef then
+        let inner := ctx.retTy.stripRef
+        if let some clsCanon := classNameOfQualType? ctx.sym inner then
+          if let some ci := ctx.sym.classes.get? clsCanon then
+            if ci.kind == .memOnly then
+              throw s!"cannot return non-SROA class '{clsCanon}' as rvalue reference"
+            if inner.isConst &&
+               (ci.isMoveOnly || ci.needsDtor || ci.hasMoveCtor ||
+                hasDeletedMoveCtor ctx.sym clsCanon ci) then
+              throw s!"cannot return 'const {clsCanon} &&' for move-only/RAII class"
+            if hasDeletedMoveCtor ctx.sym clsCanon ci ||
+               ((ci.isMoveOnly || ci.needsDtor) && !ci.hasMoveCtor) then
+              throw (s!"return value: cannot move class '{clsCanon}' " ++
+                "(move constructor is deleted or unavailable)")
       if !ctx.retTy.isAnyRef then
         if let some clsCanon := classNameOfQualType? ctx.sym ctx.retTy then
           if let some ci := ctx.sym.classes.get? clsCanon then
@@ -470,6 +516,20 @@ def moveHooks : ResolveHooks := {
                     "no move constructor")
               return some (.retStmt [tv.expr], [])
       pure none
+    | .retStmt _ =>
+      -- [P0-13]: Fail-closed on multi-return tuples carrying move-only/RAII/`&&` classes
+      if let .tuple ts := ctx.retTy.ty then
+        for t in ts do
+          if t.isRValRef then
+            throw s!"multi-return tuple cannot contain rvalue reference '{ppQualType t}'"
+          if !t.isAnyRef then
+            if let some clsCanon := classNameOfQualType? ctx.sym t then
+              if let some ci := ctx.sym.classes.get? clsCanon then
+                if ci.isMoveOnly || ci.needsDtor || ci.hasMoveCtor ||
+                   hasDeletedMoveCtor ctx.sym clsCanon ci || ci.kind == .memOnly then
+                  throw (s!"multi-return tuple cannot return move-only/RAII class '{clsCanon}' " ++
+                    "by value (return a struct or use output parameters)")
+      pure none
     | _ => pure none
 }
 
@@ -481,6 +541,7 @@ private def prettyMovedVarName (nm : String) : String :=
 private structure MoveCheckCtx where
   sym : SymbolTable
   enclosingClass? : Option String := none
+  thisIsConst : Bool := false
   retTy : QualType := QualType.plain .void
   localTys : Std.HashMap String QualType := {}
   scopeShadowed : MoveEnv := {}
@@ -488,6 +549,36 @@ private structure MoveCheckCtx where
   contEnvs : List MoveEnv := []
   inLabelEnvs : Std.HashMap String MoveEnv := {}
   outGotoEnvs : Std.HashMap String (List MoveEnv) := {}
+
+private def isMoveSensitiveClass (sym : SymbolTable) (cls : String) : Bool :=
+  match sym.classes.get? cls with
+  | some ci => ci.isMoveOnly || ci.needsDtor || ci.hasMoveCtor || hasDeletedMoveCtor sym cls ci
+  | none => false
+
+private def checkCastMoveSafety (sym : SymbolTable) (enclosingClass? : Option String)
+    (thisIsConst : Bool) (localTys : Std.HashMap String QualType)
+    (tgt : QualType) (sub : CppExpr) : Except String Unit := do
+  if tgt.isAnyRef then
+    throw s!"cannot cast to reference type '{ppQualType tgt}' (use std::move(...) instead)"
+  if let some cls := classNameOfQualType? sym tgt then
+    if isMoveSensitiveClass sym cls then
+      throw (s!"cannot cast to move-only/RAII class '{cls}' " ++
+        "(use constructor syntax or std::move(...))")
+  if tgt.ty != .void then
+    if let some sTy := inferMoveExprTyIn sym enclosingClass? thisIsConst localTys sub then
+      if let some sCls := classNameOfQualType? sym sTy then
+        if isMoveSensitiveClass sym sCls then
+          throw s!"cannot cast move-only/RAII class '{sCls}' to '{ppQualType tgt}'"
+
+private def checkTernaryMoveSafety (sym : SymbolTable) (enclosingClass? : Option String)
+    (thisIsConst : Bool) (localTys : Std.HashMap String QualType)
+    (thn els : CppExpr) : Except String Unit := do
+  for br in [thn, els] do
+    if let some bTy := inferMoveExprTyIn sym enclosingClass? thisIsConst localTys br then
+      if let some cls := classNameOfQualType? sym bTy then
+        if isMoveSensitiveClass sym cls then
+          throw (s!"ternary '?:' on move-only/RAII class '{cls}' is unsupported " ++
+            "(use an if/else statement)")
 
 private def recordShadowCheck (ctx : MoveCheckCtx) (env : MoveEnv) (nm : String) :
     MoveCheckCtx :=
@@ -516,14 +607,6 @@ private def requireVarLive (env : MoveEnv) (nm : String) : Except String Unit :=
     throw s!"use of potentially moved-from variable '{pnm}' (moved on a conditional path)"
   | _ => pure ()
 
-private def isSyntacticLVal (sym : SymbolTable) : CppExpr → Bool
-  | .var _ | .field _ _ | .arrow _ _ | .index _ _ | .unary .deref _ => true
-  | .call [fn] _ _ =>
-    match sym.fnByMangled.get? fn with
-    | some fi => fi.retTy.isRef
-    | none => false
-  | _ => false
-
 private def checkClassCanMoveConstruct (sym : SymbolTable) (qt : QualType)
     (ctxDesc : String) : Except String Unit := do
   if let some cls := classNameOfQualType? sym qt.stripRef then
@@ -532,22 +615,46 @@ private def checkClassCanMoveConstruct (sym : SymbolTable) (qt : QualType)
         throw (s!"{ctxDesc}: cannot move class '{cls}' " ++
           "(move constructor is deleted or unavailable)")
 
-private def checkCallByValMoveOnly (sym : SymbolTable) (params : List ParamDecl)
+private def checkFnSigMoveRules (sym : SymbolTable) (fnDesc : String)
+    (retTy : QualType) : Except String Unit := do
+  if retTy.isRValRef then
+    checkClassCanMoveConstruct sym retTy s!"return type '{ppQualType retTy}' of '{fnDesc}'"
+    let inner := retTy.stripRef
+    if let some cls := classNameOfQualType? sym inner then
+      if let some ci := sym.classes.get? cls then
+        if ci.kind == .memOnly then
+          throw s!"function '{fnDesc}' cannot return non-SROA class '{cls}' as rvalue reference"
+        if inner.isConst && isMoveSensitiveClass sym cls then
+          throw s!"function '{fnDesc}' cannot return 'const {cls} &&' for move-only/RAII class"
+  if let .tuple ts := retTy.ty then
+    for t in ts do
+      if t.isRValRef then
+        throw (s!"function '{fnDesc}' multi-return tuple cannot contain rvalue reference " ++
+          s!"'{ppQualType t}'")
+      if !t.isAnyRef then
+        if let some cls := classNameOfQualType? sym t then
+          if let some ci := sym.classes.get? cls then
+            if isMoveSensitiveClass sym cls || ci.kind == .memOnly then
+              throw (s!"function '{fnDesc}' multi-return tuple cannot return move-only/RAII " ++
+                s!"class '{cls}' by value (return a struct or use output parameters)")
+
+private def checkCallByValMoveOnly (ctx : MoveCheckCtx) (params : List ParamDecl)
     (args : List CppExpr) : Except String Unit := do
   for (p, a) in params.zip args do
     if !p.ty.isAnyRef then
-      if let some cls := classNameOfQualType? sym p.ty then
-        if let some ci := sym.classes.get? cls then
-          if ci.isMoveOnly && isSyntacticLVal sym a then
+      if let some cls := classNameOfQualType? ctx.sym p.ty then
+        if let some ci := ctx.sym.classes.get? cls then
+          let isLv := isSyntacticLValIn ctx.sym ctx.enclosingClass? ctx.thisIsConst ctx.localTys a
+          if ci.isMoveOnly && isLv then
             throw (s!"cannot copy lvalue argument into move-only parameter of type " ++
               s!"'{ppQualType p.ty}' (copy constructor is deleted; use std::move(...))")
-          if hasDeletedMoveCtor sym cls ci ||
+          if hasDeletedMoveCtor ctx.sym cls ci ||
              ((ci.isMoveOnly || ci.needsDtor) && !ci.hasMoveCtor) then
             if a matches .stdMove _ then
               throw (s!"cannot move class '{cls}' into parameter of type " ++
                 s!"'{ppQualType p.ty}' (move constructor is deleted or unavailable)")
     else if p.ty.isRValRef then
-      checkClassCanMoveConstruct sym p.ty s!"rvalue-reference parameter '{ppQualType p.ty}'"
+      checkClassCanMoveConstruct ctx.sym p.ty s!"rvalue-reference parameter '{ppQualType p.ty}'"
 
 mutual
   private partial def checkMoveExpr (ctx : MoveCheckCtx) (env : MoveEnv) (consume : Bool)
@@ -571,11 +678,18 @@ mutual
     | .stdMove (.stdMove sub) =>
       checkMoveExpr ctx env consume (.stdMove sub)
     | .stdMove sub =>
+      if consume then
+        if let some vTy :=
+            inferMoveExprTyIn ctx.sym ctx.enclosingClass? ctx.thisIsConst ctx.localTys sub then
+          if vTy.isConst then
+            throw s!"cannot std::move from const '{ppQualType vTy}'"
       checkMoveExpr ctx env false sub
     | .stdCall "__cpp_ivec_moved" [] [.var nm] =>
       pure (env.insert nm .moved)
-    | .cast _ s | .staticCast _ s | .reinterpretCast _ s | .sizeofExpr s
-    | .unary _ s | .field s _ | .arrow s _ =>
+    | .cast t s | .staticCast t s | .reinterpretCast t s =>
+      checkCastMoveSafety ctx.sym ctx.enclosingClass? ctx.thisIsConst ctx.localTys t s
+      checkMoveExpr ctx env false s
+    | .sizeofExpr s | .unary _ s | .field s _ | .arrow s _ =>
       checkMoveExpr ctx env false s
     | .optSome _ s | .expErr _ _ s =>
       checkMoveExpr ctx env true s
@@ -589,19 +703,22 @@ mutual
       let env1 ← checkMoveExpr ctx env false l
       checkMoveExpr ctx env1 false r
     | .ternary c t f =>
+      checkTernaryMoveSafety ctx.sym ctx.enclosingClass? ctx.thisIsConst ctx.localTys t f
       let envC ← checkMoveExpr ctx env false c
       let envT ← checkMoveExpr ctx envC consume t
       let envF ← checkMoveExpr ctx envC consume f
       pure (mergeMoveEnvs envT envF)
     | .call [fn] _ args =>
-      let flags := callArgConsumeFlags ctx.sym ctx.enclosingClass? ctx.localTys fn args
+      let flags :=
+        callArgConsumeFlags ctx.sym ctx.enclosingClass? ctx.thisIsConst ctx.localTys fn args
       let mut cur := env
       for (a, cFlag) in args.zip flags do
         cur ← checkMoveExpr ctx cur cFlag a
       if let some (skipFirst, params) :=
-          lookupCallTargetParams ctx.sym ctx.enclosingClass? ctx.localTys fn args then
+          lookupCallTargetParams ctx.sym ctx.enclosingClass? ctx.thisIsConst ctx.localTys
+            fn args then
         let checkArgs := if skipFirst then args.drop 1 else args
-        checkCallByValMoveOnly ctx.sym params checkArgs
+        checkCallByValMoveOnly ctx params checkArgs
       pure cur
     | .call _ _ args | .stdCall _ _ args =>
       let mut cur := env
@@ -632,7 +749,7 @@ mutual
         cur ← checkMoveExpr ctx cur cFlag a
       let realM := (parseVirtDispatchTag? meth).map (·.2) |>.getD meth
       if let some (_, mi) := findMethodByMangled ctx.sym realM then
-        checkCallByValMoveOnly ctx.sym mi.params args
+        checkCallByValMoveOnly ctx mi.params args
       pure cur
     | .arrowMethodCall ptr meth args =>
       let env1 ← checkMoveExpr ctx env false ptr
@@ -642,7 +759,7 @@ mutual
         cur ← checkMoveExpr ctx cur cFlag a
       let realM := (parseVirtDispatchTag? meth).map (·.2) |>.getD meth
       if let some (_, mi) := findMethodByMangled ctx.sym realM then
-        checkCallByValMoveOnly ctx.sym mi.params args
+        checkCallByValMoveOnly ctx mi.params args
       pure cur
 
   private partial def checkMoveLValRead (ctx : MoveCheckCtx) (env : MoveEnv) (lv : CppLVal) :
@@ -699,42 +816,56 @@ mutual
       (isDoWhile : Bool := false) :
       Except String (MoveEnv × Bool × Std.HashMap String (List MoveEnv)) := do
     let runOnce (inEnv : MoveEnv) (gotosIn : Std.HashMap String (List MoveEnv)) :
-        Except String (MoveEnv × List MoveEnv × MoveEnv × Std.HashMap String (List MoveEnv)) := do
+        Except String (Option MoveEnv × List MoveEnv × Option MoveEnv ×
+          Std.HashMap String (List MoveEnv)) := do
       let loopCtx : MoveCheckCtx := {
         ctx with scopeShadowed := {}, breakEnvs := [], contEnvs := [], outGotoEnvs := gotosIn
       }
       if isDoWhile then
         let (c1, envB, ftB) ← checkMoveScopedStmt loopCtx inEnv reach0 body
         let preCondEnvs := (if ftB then [envB] else []) ++ c1.contEnvs
-        let envPreCond := match preCondEnvs with
-          | [] => inEnv
-          | h :: tl => tl.foldl mergeMoveEnvs h
-        let envAfterCond ← match cond? with
-          | some ce =>
-            if !preCondEnvs.isEmpty then checkMoveExpr c1 envPreCond false ce else pure envPreCond
-          | none => pure envPreCond
-        pure (envAfterCond, c1.breakEnvs, envAfterCond, c1.outGotoEnvs)
+        match preCondEnvs with
+        | [] => pure (none, c1.breakEnvs, none, c1.outGotoEnvs)
+        | h :: tl =>
+          let envPreCond := tl.foldl mergeMoveEnvs h
+          let envAfterCond ← match cond? with
+            | some ce => checkMoveExpr c1 envPreCond false ce
+            | none => pure envPreCond
+          let back? := if cond?.any isConstFalseCpp then none else some envAfterCond
+          let condExit? := match cond? with
+            | some ce => if isConstTrueCpp ce then none else some envAfterCond
+            | none => none
+          pure (condExit?, c1.breakEnvs, back?, c1.outGotoEnvs)
       else
         let envC ← match cond? with
           | some ce => if reach0 then checkMoveExpr loopCtx inEnv false ce else pure inEnv
           | none => pure inEnv
-        let (c1, envB, ftB) ← checkMoveScopedStmt loopCtx envC reach0 body
+        let bodyReach := reach0 && !(cond?.any isConstFalseCpp)
+        let (c1, envB, ftB) ← checkMoveScopedStmt loopCtx envC bodyReach body
         let preStepEnvs := (if ftB then [envB] else []) ++ c1.contEnvs
-        let (envBack, gotosOut) ← match preStepEnvs with
-          | [] => pure (envC, c1.outGotoEnvs)
+        let (back?, gotosOut) ← match preStepEnvs with
+          | [] => pure (none, c1.outGotoEnvs)
           | h :: tl =>
             let joined := tl.foldl mergeMoveEnvs h
             match step? with
             | some stS =>
               let (cSt, envSt, _) ← checkMoveScopedStmt c1 joined true stS
-              pure (envSt, cSt.outGotoEnvs)
-            | none => pure (joined, c1.outGotoEnvs)
-        pure (envC, c1.breakEnvs, envBack, gotosOut)
-    let (_, _, back1, _) ← runOnce env0 ctx.outGotoEnvs
-    let headerEnv := if reach0 then mergeMoveEnvs env0 (restrictMoveEnv env0 back1) else env0
-    let (condExitEnv, brkEnvs2, _, gotos2) ← runOnce headerEnv ctx.outGotoEnvs
-    let exitEnvs : List MoveEnv :=
-      (if reach0 && cond?.isSome then [condExitEnv] else []) ++ brkEnvs2
+              pure (some envSt, cSt.outGotoEnvs)
+            | none => pure (some joined, c1.outGotoEnvs)
+        let condExit? :=
+          if !reach0 then none
+          else match cond? with
+            | some ce => if isConstTrueCpp ce then none else some envC
+            | none => none
+        pure (condExit?, c1.breakEnvs, back?, gotosOut)
+    let (condExit1?, brkEnvs1, back1?, gotos1) ← runOnce env0 ctx.outGotoEnvs
+    let (headerEnv, condExit2?, brkEnvs2, gotos2) ← match back1? with
+      | none => pure (env0, condExit1?, brkEnvs1, gotos1)
+      | some b1 =>
+        let hdr := if reach0 then mergeMoveEnvs env0 (restrictMoveEnv env0 b1) else env0
+        let (ce2?, brk2, _, g2) ← runOnce hdr ctx.outGotoEnvs
+        pure (hdr, ce2?, brk2, g2)
+    let exitEnvs : List MoveEnv := condExit2?.toList ++ brkEnvs2
     match exitEnvs with
     | [] => pure (restrictMoveEnv env0 headerEnv, false, gotos2)
     | h :: tl =>
@@ -804,14 +935,16 @@ mutual
       let env1 ← checkMoveExpr ctx env false e
       pure (ctx, env1, true)
     | .callStmt tgts [fn] _ args =>
-      let flags := callArgConsumeFlags ctx.sym ctx.enclosingClass? ctx.localTys fn args
+      let flags :=
+        callArgConsumeFlags ctx.sym ctx.enclosingClass? ctx.thisIsConst ctx.localTys fn args
       let mut cur := env
       for (a, cFlag) in args.zip flags do
         cur ← checkMoveExpr ctx cur cFlag a
       if let some (skipFirst, params) :=
-          lookupCallTargetParams ctx.sym ctx.enclosingClass? ctx.localTys fn args then
+          lookupCallTargetParams ctx.sym ctx.enclosingClass? ctx.thisIsConst ctx.localTys
+            fn args then
         let checkArgs := if skipFirst then args.drop 1 else args
-        checkCallByValMoveOnly ctx.sym params checkArgs
+        checkCallByValMoveOnly ctx params checkArgs
       let mut ctx' := ctx
       for t in tgts do
         match t with
@@ -899,8 +1032,13 @@ mutual
       pure ({ ctx with contEnvs := env :: ctx.contEnvs }, env, false)
     | .retStmt vals =>
       let mut cur := env
-      let cFlag := !ctx.retTy.isRef
-      for v in vals do cur ← checkMoveExpr ctx cur cFlag v
+      match ctx.retTy.ty with
+      | .tuple ts =>
+        for (v, t) in vals.zip ts do
+          cur ← checkMoveExpr ctx cur (!t.isRef) v
+      | _ =>
+        let cFlag := !ctx.retTy.isRef
+        for v in vals do cur ← checkMoveExpr ctx cur cFlag v
       pure (ctx, cur, false)
     | .gotoStmt lbl =>
       pure ({ ctx with outGotoEnvs := pushGotoLabelEnv ctx.outGotoEnvs lbl env }, env, false)
@@ -937,15 +1075,16 @@ private def runMoveStmtListFixpoint (mctx : MoveCheckCtx) (initEnv : MoveEnv)
 
 /-- Run static linear use-after-move verification on a single body with `params`. -/
 def checkMoveBody (sym : SymbolTable) (params : List ParamDecl) (body : List CppStmt)
-    (enclosingClass? : Option String := none) (retTy : QualType := QualType.plain .void) :
-    Except String Unit := do
+    (enclosingClass? : Option String := none) (retTy : QualType := QualType.plain .void)
+    (thisIsConst : Bool := false) : Except String Unit := do
   let mut initEnv : MoveEnv := {}
   let mut initTys : Std.HashMap String QualType := {}
   for p in params do
     if let some nm := p.name then
       initEnv := initEnv.insert nm .live
       initTys := initTys.insert nm p.ty
-  runMoveStmtListFixpoint { sym, enclosingClass?, retTy, localTys := initTys } initEnv body
+  runMoveStmtListFixpoint { sym, enclosingClass?, thisIsConst, retTy, localTys := initTys }
+    initEnv body
 
 /-- Run `checkMoveUseAfterMove` across every function, method, constructor, and destructor
 in `unit`, rejecting use-after-move at compile time. -/
@@ -953,15 +1092,18 @@ def checkMoveUseAfterMove (sym : SymbolTable) (unit : CppUnit) : Except String U
   for d in unit.decls do
     match d with
     | .fnDecl fd =>
+      checkFnSigMoveRules sym fd.name fd.retTy
       if let some body := fd.body then
-        checkMoveBody sym fd.params body none fd.retTy
+        checkMoveBody sym fd.params body none fd.retTy false
     | .classDecl cd =>
       if !cd.isForwardDecl then
         let ci? := sym.classes.get? cd.name
         for m in cd.methods do
+          checkFnSigMoveRules sym s!"{cd.name}::{m.name}" m.retTy
           if let some body := m.body then
             let enc? := if m.isStatic then none else some cd.name
-            checkMoveBody sym m.params body enc? m.retTy
+            let thisC := !m.isStatic && m.isConst
+            checkMoveBody sym m.params body enc? m.retTy thisC
         for c in cd.ctors do
           if !c.isDeleted then
             if let some body := c.body then
@@ -972,7 +1114,7 @@ def checkMoveUseAfterMove (sym : SymbolTable) (unit : CppUnit) : Except String U
                   env0 := env0.insert nm .live
                   tys0 := tys0.insert nm p.ty
               let mctx : MoveCheckCtx := {
-                sym, enclosingClass? := some cd.name
+                sym, enclosingClass? := some cd.name, thisIsConst := false
                 retTy := QualType.plain .void, localTys := tys0
               }
               -- Check member initializers in strict member declaration order (`ci.fields`)
@@ -989,13 +1131,9 @@ def checkMoveUseAfterMove (sym : SymbolTable) (unit : CppUnit) : Except String U
                   let cFlag := !(a matches .call _ _ _)
                   env0 ← checkMoveExpr mctx env0 cFlag a
               runMoveStmtListFixpoint mctx env0 body
-        for aop in cd.assignOps do
-          if !aop.isDeleted && !aop.isDefaulted then
-            if let some body := aop.body then
-              checkMoveBody sym [aop.param] body (some cd.name) (QualType.plain .void)
         if let some dt := cd.dtor then
           if let some body := dt.body then
-            checkMoveBody sym [] body (some cd.name) (QualType.plain .void)
+            checkMoveBody sym [] body (some cd.name) (QualType.plain .void) false
     | _ => pure ()
 
 /-! ## 4. Typechecking `AssignOpDecl` Bodies & Pre-RAII Move Lowering (`checkAndLowerMoves`) -/
@@ -1021,7 +1159,11 @@ def checkMoveAssignBodies (hooks : ResolveHooks) (sym : SymbolTable) (unit : Cpp
             }
             if let some aop := spec.moveAssignDecl then
               if !aop.isDefaulted && !aop.isDeleted then
-                if let some rawBody := aop.body then
+                match aop.body with
+                | none =>
+                  throw (s!"move assignment '{cd.name}::operator=({cd.name} &&)' " ++
+                    "is declared without a definition")
+                | some rawBody =>
                   let pNm := aop.param.name.getD "other"
                   let shielded := rawBody.map (shieldAssignOpStmt pNm)
                   let us := (sym.activeUsings ci.nsPath).merge { typeAliases := ci.typeAliases }
@@ -1043,7 +1185,7 @@ def checkMoveAssignBodies (hooks : ResolveHooks) (sym : SymbolTable) (unit : Cpp
                   }
                   let (checkedBody, _) ← checkStmtList aopHooks ctx shielded
                   checkMoveBody sym [aop.param] checkedBody (some ci.canonName)
-                    (QualType.plain .void)
+                    (QualType.plain .void) false
                   spec := {
                     spec with moveAssignDecl := some { aop with body := some checkedBody }
                   }
@@ -1076,21 +1218,29 @@ private partial def exprNeedsCtorInitLowering (sym : SymbolTable)
     exprNeedsCtorInitLowering sym watchVars f
   | _ => false
 
-/-- Check if `s` invokes any method on `this` or `other` (used to stage non-var `.regHandle`
+/-- Check if `e` invokes any method on `this` or `other` (used to stage non-var `.regHandle`
 subobjects into a temporary register var so `ClassRaiiLower` can call mutating `__val` methods). -/
+private partial def exprHasMethodOnThisOrParam (pNm : String) : CppExpr → Bool
+  | .arrowMethodCall .thisExpr _ _ => true
+  | .methodCall (.var nm) _ _ => nm == pNm
+  | .methodCall o _ as | .arrowMethodCall o _ as | .callExpr o as =>
+    exprHasMethodOnThisOrParam pNm o || as.any (exprHasMethodOnThisOrParam pNm)
+  | .cast _ e | .staticCast _ e | .reinterpretCast _ e | .sizeofExpr e
+  | .unary _ e | .field e _ | .arrow e _ | .stdMove e | .optSome _ e | .expErr _ _ e =>
+    exprHasMethodOnThisOrParam pNm e
+  | .expOk _ _ (some e) => exprHasMethodOnThisOrParam pNm e
+  | .binary _ l r | .index l r | .spanMake _ l r =>
+    exprHasMethodOnThisOrParam pNm l || exprHasMethodOnThisOrParam pNm r
+  | .ternary c t f =>
+    exprHasMethodOnThisOrParam pNm c || exprHasMethodOnThisOrParam pNm t ||
+    exprHasMethodOnThisOrParam pNm f
+  | .call _ _ as | .ctorCall _ as | .stdCall _ _ as | .tupleLit as =>
+    as.any (exprHasMethodOnThisOrParam pNm)
+  | _ => false
+
+/-- Check if `s` invokes any method on `this` or `other`. -/
 private partial def stmtHasMethodOnThisOrParam (pNm : String) (s : CppStmt) : Bool :=
-  let rec goE : CppExpr → Bool
-    | .arrowMethodCall .thisExpr _ _ => true
-    | .methodCall (.var nm) _ _ => nm == pNm
-    | .methodCall o _ as | .arrowMethodCall o _ as | .callExpr o as =>
-      goE o || as.any goE
-    | .cast _ e | .staticCast _ e | .reinterpretCast _ e | .sizeofExpr e
-    | .unary _ e | .field e _ | .arrow e _ | .stdMove e | .optSome _ e | .expErr _ _ e => goE e
-    | .expOk _ _ (some e) => goE e
-    | .binary _ l r | .index l r | .spanMake _ l r => goE l || goE r
-    | .ternary c t f => goE c || goE t || goE f
-    | .call _ _ as | .ctorCall _ as | .stdCall _ _ as | .tupleLit as => as.any goE
-    | _ => false
+  let goE := exprHasMethodOnThisOrParam pNm
   match s with
   | .block ss => ss.any (stmtHasMethodOnThisOrParam pNm)
   | .decl _ _ (.expr e) | .autoDecl _ _ e | .structBindDecl _ _ _ e
@@ -1121,6 +1271,7 @@ private def emitSubobjCtorInit (subCls : String) (subCi : ClassInfo)
     | .sroa _ =>
       let subTmp ← freshMoveTmp "sub"
       let subTy := QualType.plain (.structTag [subCls] false)
+      registerMoveLocal subTmp subTy
       let declS := CppStmt.decl subTy subTmp (.ctorArgs [.call [subCtorMangled] true cargs'])
       let xfer := emitMemberwiseTransfer st.sym dstLv (.var subTmp) subCls
       pure ([declS] ++ xfer ++ [mkMarkDead subTmp])
@@ -1151,6 +1302,34 @@ private def emitDerivedVtagStmt (sym : SymbolTable) (ci : ClassInfo) (dstExpr : 
       [.assign (mkVtagLv depth) none (.intLit (Int.ofNat vt) .u true)]
     | _, _ => []
 
+/-- Bind a memory-backed lvalue or ref-returning call `src'` to a `T &` variable (reusing `.var`
+directly when possible) and register any fresh `sref` in `st.localTys`. -/
+private def bindMemMoveSrcRef? (valTy : QualType) (src' : CppExpr) :
+    MoveLowerM (Option (String × List CppStmt × Option String)) := do
+  let stNow ← get
+  match exprToMoveLVal? src' with
+  | some srcLv =>
+    if isMoveLValMemBacked stNow srcLv then
+      match srcLv with
+      | .var sNm =>
+        let markDead? := if (stNow.localTys.get? sNm).any (·.isAnyRef) then none else some sNm
+        pure (some (sNm, [], markDead?))
+      | _ =>
+        let rNm ← freshMoveTmp "sref"
+        let refTy := QualType.plain (.ref { valTy.stripRef with isConst := false })
+        registerMoveLocal rNm refTy
+        pure (some (rNm, [.decl refTy rNm (.expr src')], none))
+    else pure none
+  | none =>
+    if let some rty := exprRetRefTy? stNow src' then
+      if rty.stripRef.isConst then
+        throw s!"cannot std::move from const '{ppQualType rty}'"
+      let rNm ← freshMoveTmp "sref"
+      let refTy := QualType.plain (.ref { valTy.stripRef with isConst := false })
+      registerMoveLocal rNm refTy
+      pure (some (rNm, [.decl refTy rNm (.expr src')], none))
+    else pure none
+
 mutual
   /-- Recursively move-construct `(dstExpr, dstLv, dstIsMem)` of class `clsCanon` from
   `(srcExpr, srcLv)`. Handles user move constructors (honoring member-initializers &
@@ -1176,30 +1355,36 @@ mutual
        ((ci.isMoveOnly || ci.needsDtor) && !ci.hasMoveCtor) then
       throw (s!"cannot move-construct class '{clsCanon}' " ++
         "(move constructor is deleted or unavailable)")
+    let srcIsMem := isMoveLValMemBacked st srcLv
+    if let some nm := declareDst? then
+      registerMoveLocal nm rty
     let spec? := st.mt.specs.get? clsCanon
     let clsDefaults := st.mt.fieldDefaults.getD clsCanon []
     match spec?.bind (·.moveCtorDecl) with
     | some mc =>
       if !mc.isDefaulted then
+        let some rawBody := mc.body
+          | throw s!"move constructor '{clsCanon}({clsCanon} &&)' is declared without a definition"
         let otherNm := (mc.params.head?.bind (·.name)).getD "other"
-        let rawBody := mc.body.getD []
+        let hasMeth :=
+          rawBody.any (stmtHasMethodOnThisOrParam otherNm) ||
+          mc.inits.any fun mi => mi.args.any (exprHasMethodOnThisOrParam otherNm)
         let needDstStage :=
-          !dstIsMem && !(dstLv matches .var _) && (ci.kind matches .regHandle _) &&
-          rawBody.any (stmtHasMethodOnThisOrParam otherNm)
-        let srcIsMem := isMoveLValMemBacked st srcLv
+          !dstIsMem && !(dstLv matches .var _) && (ci.kind matches .regHandle _) && hasMeth
         let needSrcStage :=
-          !srcIsMem && !(srcLv matches .var _) && (ci.kind matches .regHandle _) &&
-          rawBody.any (stmtHasMethodOnThisOrParam otherNm)
+          !srcIsMem && !(srcLv matches .var _) && (ci.kind matches .regHandle _) && hasMeth
         if needDstStage || needSrcStage then
           let (dStagePre, dE, dLv, dStagePost) ←
             if needDstStage then
               let dt ← freshMoveTmp "rdst"
+              registerMoveLocal dt rty
               pure ([CppStmt.decl rty dt .zeroInit], CppExpr.var dt, CppLVal.var dt,
                 [CppStmt.assign dstLv none (.var dt), mkMarkDead dt])
             else pure ([], dstExpr, dstLv, [])
           let (sStagePre, sE, sLv, sStagePost) ←
             if needSrcStage then
               let stmp ← freshMoveTmp "rsrc"
+              registerMoveLocal stmp rty
               pure ([CppStmt.decl rty stmp (.expr srcExpr)], CppExpr.var stmp, CppLVal.var stmp,
                 [CppStmt.assign srcLv none (.var stmp), mkMarkDead stmp])
             else pure ([], srcExpr, srcLv, [])
@@ -1268,7 +1453,7 @@ mutual
     match nonUnionClassOfQualType? st.sym qt with
     | some subCls =>
       if isAssign then
-        emitMoveAssignGen subCls dstExpr dstLv dstIsMem srcExpr srcLv none none none (fuel - 1)
+        emitMoveAssignGen subCls dstExpr dstLv dstIsMem srcExpr srcLv none none (fuel - 1)
       else
         emitMoveConstructGen qt subCls dstExpr dstLv dstIsMem srcExpr srcLv none none (fuel - 1)
     | none =>
@@ -1324,46 +1509,47 @@ mutual
           let argSubst ← substE argRaw
           let (preA, tempsA, resStmts) ← withIsolatedMovePre do
             match argSubst with
-            | .stdMove (.var srcNm) =>
-              let stNow ← get
-              let srcIsRef := (stNow.localTys.get? srcNm).any (·.isRef)
-              let markDead? :=
-                if substCfg?.isSome || srcIsRef then none else some srcNm
-              emitMoveConstructGen fTy subCls fDstE fDstLv dstIsMem (.var srcNm) (.var srcNm)
-                none markDead? fuel
-            | .stdMove sub =>
-              let sub' ← lowerMoveExpr false fuel sub
-              let stNow ← get
-              if let some vTy := inferMoveExprTy stNow sub' then
-                if vTy.isConst then
-                  throw s!"cannot std::move from const '{ppQualType vTy}'"
-              match exprToMoveLVal? sub' with
-              | some subLv =>
-                if isMoveLValMemBacked stNow subLv && !(sub' matches .var _) then
-                  let sref ← freshMoveTmp "sref"
-                  let refTy := QualType.plain (.ref { fTy.stripRef with isConst := false })
-                  let bindRef := CppStmt.decl refTy sref (.expr sub')
+            | .stdMove sub0 =>
+              match peelStdMove sub0 with
+              | .var srcNm =>
+                let stNow ← get
+                let srcIsRef := (stNow.localTys.get? srcNm).any (·.isRef)
+                let markDead? :=
+                  if substCfg?.isSome || srcIsRef then none else some srcNm
+                emitMoveConstructGen fTy subCls fDstE fDstLv dstIsMem (.var srcNm) (.var srcNm)
+                  none markDead? fuel
+              | sub =>
+                let sub' ← lowerMoveExpr false fuel sub
+                let stNow ← get
+                if let some vTy := inferMoveExprTy stNow sub' then
+                  if vTy.isConst then
+                    throw s!"cannot std::move from const '{ppQualType vTy}'"
+                if let some (sref, bindSrc, _) ← bindMemMoveSrcRef? fTy sub' then
                   let mv ← emitMoveConstructGen fTy subCls fDstE fDstLv dstIsMem
                     (.var sref) (.var sref) none none fuel
-                  pure (bindRef :: mv)
-                else
-                  emitMoveConstructGen fTy subCls fDstE fDstLv dstIsMem sub' subLv none none fuel
-              | none =>
-                let tmp ← freshMoveTmp "init"
-                let bindT := CppStmt.decl fTy tmp (.expr sub')
-                let mv ← emitMoveConstructGen fTy subCls fDstE fDstLv dstIsMem
-                  (.var tmp) (.var tmp) none (some tmp) fuel
-                pure (bindT :: mv)
+                  pure (bindSrc ++ mv)
+                else match exprToMoveLVal? sub' with
+                  | some subLv =>
+                    emitMoveConstructGen fTy subCls fDstE fDstLv dstIsMem sub' subLv none none fuel
+                  | none =>
+                    let tmp ← freshMoveTmp "init"
+                    registerMoveLocal tmp fTy
+                    let bindT := CppStmt.decl fTy tmp (.expr sub')
+                    let mv ← emitMoveConstructGen fTy subCls fDstE fDstLv dstIsMem
+                      (.var tmp) (.var tmp) none (some tmp) fuel
+                    pure (bindT :: mv)
             | prval =>
               let p' ← lowerMoveExpr true fuel prval
               let tmp ← freshMoveTmp "init"
+              registerMoveLocal tmp fTy
               let bindT := CppStmt.decl fTy tmp (.expr p')
               let xfer := emitMemberwiseTransfer (← get).sym fDstLv (.var tmp) subCls
               pure ([bindT] ++ xfer ++ [mkMarkDead tmp])
           pure (preA ++ resStmts ++ emitLiveTempCleanups tempsA)
         | _ => throw s!"malformed move constructor initializer for '{subCls}'"
       else
-        let flags := callArgConsumeFlags st.sym st.enclosingClass? st.localTys cm rawArgs
+        let flags :=
+          callArgConsumeFlags st.sym st.enclosingClass? st.thisIsConst st.localTys cm rawArgs
         let (preA, tempsA, cargs') ← withIsolatedMovePre do
           let mut out : List CppExpr := []
           for (a, cFlag) in rawArgs.zip flags do
@@ -1388,12 +1574,11 @@ mutual
 
   /-- Recursively move-assign `(dstExpr, dstLv, dstIsMem)` of class `clsCanon` from
   `(srcExpr, srcLv)`. Handles user `operator=(T &&)` (hygienically inlined with early-return
-  labels) and defaulted/implicit memberwise move-assignment (recursively invoking subobject
-  `Sub::operator=(Sub &&)`). -/
+  labels) and defaulted/implicit memberwise move-assignment (ISO C++ `[class.copy.assign]/12`:
+  memberwise `Sub::operator=(Sub &&)` without calling `~Parent()` on `dst`). -/
   private partial def emitMoveAssignGen (clsCanon : String)
       (dstExpr : CppExpr) (dstLv : CppLVal) (dstIsMem : Bool)
       (srcExpr : CppExpr) (srcLv : CppLVal)
-      (dstLocalVar? : Option String := none)
       (markSrcDead? : Option String := none)
       (markDstLive? : Option String := none)
       (fuel : Nat := 16) : MoveLowerM (List CppStmt) := do
@@ -1412,30 +1597,33 @@ mutual
     match spec?.bind (·.moveAssignDecl) with
     | some ma =>
       if !ma.isDefaulted then
+        let some rawBody := ma.body
+          | throw (s!"move assignment '{clsCanon}::operator=({clsCanon} &&)' " ++
+              "is declared without a definition")
         let otherNm := ma.param.name.getD "other"
-        let rawBody := ma.body.getD []
         let clsTy := QualType.plain (.structTag [clsCanon] false)
+        let hasMeth := rawBody.any (stmtHasMethodOnThisOrParam otherNm)
         let needDstStage :=
-          !dstIsMem && !(dstLv matches .var _) && (ci.kind matches .regHandle _) &&
-          rawBody.any (stmtHasMethodOnThisOrParam otherNm)
+          !dstIsMem && !(dstLv matches .var _) && (ci.kind matches .regHandle _) && hasMeth
         let srcIsMem := isMoveLValMemBacked st srcLv
         let needSrcStage :=
-          !srcIsMem && !(srcLv matches .var _) && (ci.kind matches .regHandle _) &&
-          rawBody.any (stmtHasMethodOnThisOrParam otherNm)
+          !srcIsMem && !(srcLv matches .var _) && (ci.kind matches .regHandle _) && hasMeth
         if needDstStage || needSrcStage then
           let (dPre, dE, dLv, dPost) ←
             if needDstStage then
               let dt ← freshMoveTmp "rdst"
+              registerMoveLocal dt clsTy
               pure ([CppStmt.decl clsTy dt (.expr dstExpr)], CppExpr.var dt, CppLVal.var dt,
                 [CppStmt.assign dstLv none (.var dt), mkMarkDead dt])
             else pure ([], dstExpr, dstLv, [])
           let (sPre, sE, sLv, sPost) ←
             if needSrcStage then
               let stmp ← freshMoveTmp "rsrc"
+              registerMoveLocal stmp clsTy
               pure ([CppStmt.decl clsTy stmp (.expr srcExpr)], CppExpr.var stmp, CppLVal.var stmp,
                 [CppStmt.assign srcLv none (.var stmp), mkMarkDead stmp])
             else pure ([], srcExpr, srcLv, [])
-          let inner ← emitMoveAssignGen clsCanon dE dLv dstIsMem sE sLv none none none (fuel - 1)
+          let inner ← emitMoveAssignGen clsCanon dE dLv dstIsMem sE sLv none none (fuel - 1)
           return dPre ++ sPre ++ inner ++ sPost ++ dPost ++ tailMarkers
         let rawInlined ← inlineMoveBodyRaw dstExpr dstLv dstIsMem srcExpr srcLv otherNm true rawBody
         let bodyStmts ←
@@ -1443,16 +1631,8 @@ mutual
           else lowerMoveStmtList (fuel - 1) rawInlined
         return bodyStmts ++ tailMarkers
     | none => pure ()
-    -- Defaulted / implicit memberwise move assignment:
-    -- Only run `oldDtor` here if `ci.hasUserDtor`; otherwise subobject move-assigns destroy
-    -- their own old values without double-destroying!
-    let oldDtor : List CppStmt :=
-      if ci.hasUserDtor then
-        match ci.dtorMangledName, dstLocalVar? with
-        | some dm, some dstNm => [.exprStmt (.stdCall "__cpp_cond_dtor" [] [.var dstNm, .var dm])]
-        | some dm, none => [.exprStmt (.methodCall dstExpr dm [])]
-        | none, _ => []
-      else []
+    -- Defaulted / implicit memberwise move assignment (ISO C++ `[class.copy.assign]/12`:
+    -- memberwise move-assign each field/base; never call `~Parent()` which double-destroys subobjs)
     let mut memStmts : List CppStmt := []
     for fi in ci.fields do
       if fi.name == "__vtag" then continue
@@ -1462,7 +1642,7 @@ mutual
       let fSrcLv := CppLVal.dot srcLv fi.name
       let step ← emitDefaultMoveField fi.ty fDstE fDstLv dstIsMem fSrcE fSrcLv true (fuel - 1)
       memStmts := memStmts ++ step
-    pure (oldDtor ++ memStmts ++ tailMarkers)
+    pure (memStmts ++ tailMarkers)
 
   /-- Move-assign from temporary `tmp` into arbitrary `dstLv` (binding a single `T &` when
   `dstLv` is memory-backed so address/index side effects execute once). -/
@@ -1475,24 +1655,25 @@ mutual
         | _ =>
           let rNm ← freshMoveTmp "dref"
           let refTy := QualType.plain (.ref { dstTy.stripRef with isConst := false })
+          registerMoveLocal rNm refTy
           pure (rNm, [CppStmt.decl refTy rNm (.expr (moveLValToExpr dstLv))])
       let stmts ← emitMoveAssignGen clsCanon (.var dstRef) (.var dstRef) true
-        (.var tmp) (.var tmp) none (some tmp) none fuel
+        (.var tmp) (.var tmp) (some tmp) none fuel
       pure (bindDst ++ stmts)
     else
       let dstE := moveLValToExpr dstLv
-      emitMoveAssignGen clsCanon dstE dstLv false (.var tmp) (.var tmp) none (some tmp) none fuel
+      emitMoveAssignGen clsCanon dstE dstLv false (.var tmp) (.var tmp) (some tmp) none fuel
 
-  /-- Materialize move-construction of a fresh transfer temporary `tmp` from `.stdMove` operand
-  `inner`, marking `tmp` dead ONLY when `markTmpDead = true` (consuming transfer). -/
+  /-- Materialize move-construction of a fresh transfer temporary `tmp` from an ALREADY-LOWERED
+  `.stdMove` operand `sub'`, marking `tmp` dead ONLY when `markTmpDead = true`. -/
   private partial def emitMoveToFreshTemp (clsCanon : String) (valTy : QualType)
-      (inner : CppExpr) (markTmpDead : Bool) (fuel : Nat) : MoveLowerM String := do
+      (sub' : CppExpr) (markTmpDead : Bool) (fuel : Nat) : MoveLowerM String := do
     let st ← get
     let plainTy := { stripRValRefType valTy.stripRef with isConst := false }
     let ci? := st.sym.classes.get? clsCanon
     let dstIsMem := ci?.any fun ci => ci.kind == .memOnly
     let tmp ← freshMoveTmp "xfer"
-    match inner with
+    match sub' with
     | .var srcNm =>
       if let some lty := st.localTys.get? srcNm then
         if lty.isConst || (lty.isAnyRef && lty.stripRef.isConst) then
@@ -1502,55 +1683,48 @@ mutual
         (.var srcNm) (.var srcNm) (some tmp) (if srcIsRef then none else some srcNm) fuel
       for s in stmts do emitMovePre s
     | _ =>
-      let sub' ← lowerMoveExpr false fuel inner
-      let stNow ← get
-      if let some vTy := inferMoveExprTy stNow sub' then
+      if let some vTy := inferMoveExprTy st sub' then
         if vTy.isConst then
           throw s!"cannot std::move from const '{ppQualType vTy}'"
-      match exprToMoveLVal? sub' with
-      | some srcLv =>
-        if isMoveLValMemBacked stNow srcLv && !(sub' matches .var _) then
-          let srcRef ← freshMoveTmp "sref"
-          let refTy := QualType.plain (.ref plainTy)
-          emitMovePre (.decl refTy srcRef (.expr sub'))
-          let stmts ← emitMoveConstructGen plainTy clsCanon (.var tmp) (.var tmp) dstIsMem
-            (.var srcRef) (.var srcRef) (some tmp) none fuel
-          for s in stmts do emitMovePre s
-        else
+      if let some (sref, bindSrc, _) ← bindMemMoveSrcRef? plainTy sub' then
+        for s in bindSrc do emitMovePre s
+        let stmts ← emitMoveConstructGen plainTy clsCanon (.var tmp) (.var tmp) dstIsMem
+          (.var sref) (.var sref) (some tmp) none fuel
+        for s in stmts do emitMovePre s
+      else match exprToMoveLVal? sub' with
+        | some srcLv =>
           let stmts ← emitMoveConstructGen plainTy clsCanon (.var tmp) (.var tmp) dstIsMem
             sub' srcLv (some tmp) none fuel
           for s in stmts do emitMovePre s
-      | none =>
-        emitMovePre (.decl plainTy tmp (.expr sub'))
+        | none =>
+          registerMoveLocal tmp plainTy
+          emitMovePre (.decl plainTy tmp (.expr sub'))
     if markTmpDead then
       emitMovePre (mkMarkDead tmp)
     else if let some dm := ci?.bind (·.dtorMangledName) then
       recordLiveXferTemp tmp dm
     pure tmp
 
-  private partial def lowerMoveExpr (consume : Bool) (fuel : Nat) (e : CppExpr) :
+  /-- Complete lowering of `.stdMove` on an ALREADY-LOWERED operand `sub'` (guarantees `sub` is
+  lowered at most once). -/
+  private partial def finishLoweredStdMove (consume : Bool) (fuel : Nat) (sub' : CppExpr) :
       MoveLowerM CppExpr := do
-    let st ← get
-    match e with
-    | .stdMove (.stdMove sub) =>
-      lowerMoveExpr consume fuel (.stdMove sub)
-    | .stdMove (.var srcNm) =>
-      if !consume then
-        return .var srcNm
-      if let some lty := st.localTys.get? srcNm then
+    if !consume then return sub'
+    let stNow ← get
+    match sub' with
+    | .var srcNm =>
+      if let some lty := stNow.localTys.get? srcNm then
         if lty.isConst || (lty.isAnyRef && lty.stripRef.isConst) then
           throw s!"cannot std::move from const variable '{prettyMovedVarName srcNm}'"
         let valTy := stripRValRefType lty.stripRef
-        if let some clsCanon := classNameOfQualType? st.sym valTy then
+        if let some clsCanon := classNameOfQualType? stNow.sym valTy then
           let tmp ← emitMoveToFreshTemp clsCanon valTy (.var srcNm) true fuel
           return .var tmp
       pure (.var srcNm)
-    | .stdMove sub =>
-      if !consume then
-        return ← lowerMoveExpr false fuel sub
-      let sub' ← lowerMoveExpr false fuel sub
-      let stNow ← get
-      if isSyntacticLVal stNow.sym sub then
+    | _ =>
+      let isLv :=
+        isSyntacticLValIn stNow.sym stNow.enclosingClass? stNow.thisIsConst stNow.localTys sub'
+      if isLv then
         if let some valTy := inferMoveExprTy stNow sub' then
           if valTy.isConst then
             throw s!"cannot std::move from const '{ppQualType valTy}'"
@@ -1558,9 +1732,23 @@ mutual
             if let some ci := stNow.sym.classes.get? clsCanon then
               if ci.hasMoveCtor || ci.isMoveOnly || ci.needsDtor ||
                  hasDeletedMoveCtor stNow.sym clsCanon ci then
-                let tmp ← emitMoveToFreshTemp clsCanon valTy sub true fuel
+                let tmp ← emitMoveToFreshTemp clsCanon valTy sub' true fuel
                 return .var tmp
       pure sub'
+
+  private partial def lowerMoveExpr (consume : Bool) (fuel : Nat) (e : CppExpr) :
+      MoveLowerM CppExpr := do
+    let st ← get
+    match e with
+    | .stdMove sub0 =>
+      let inner := peelStdMove sub0
+      if !consume then
+        return ← lowerMoveExpr false fuel inner
+      match inner with
+      | .var srcNm => finishLoweredStdMove true fuel (.var srcNm)
+      | _ =>
+        let sub' ← lowerMoveExpr false fuel inner
+        finishLoweredStdMove true fuel sub'
     | .stdCall "__cpp_ivec_moved" [] [.var szNm] =>
       emitMovePre (.assign (.var szNm) none (.intLit 0 .ull true))
       pure (.intLit 0 .none true)
@@ -1569,8 +1757,12 @@ mutual
       if let some clsCanon := isMoveCtorHelper? st.sym fn then
         let valTy := QualType.plain (.structTag [clsCanon] false)
         match arg with
-        | .stdMove inner =>
-          let tmp ← emitMoveToFreshTemp clsCanon valTy inner consume fuel
+        | .stdMove inner0 =>
+          let inner := peelStdMove inner0
+          let sub' ← match inner with
+            | .var _ => pure inner
+            | _ => lowerMoveExpr false fuel inner
+          let tmp ← emitMoveToFreshTemp clsCanon valTy sub' consume fuel
           return .var tmp
         | prval =>
           let arg' ← lowerMoveExpr true fuel prval
@@ -1578,15 +1770,18 @@ mutual
             return arg'
           else
             let tmp ← freshMoveTmp "xfer"
+            registerMoveLocal tmp valTy
             emitMovePre (.decl valTy tmp (.expr arg'))
             if let some dm := (st.sym.classes.get? clsCanon).bind (·.dtorMangledName) then
               recordLiveXferTemp tmp dm
             return .var tmp
-      let flags := callArgConsumeFlags st.sym st.enclosingClass? st.localTys fn [arg]
+      let flags :=
+        callArgConsumeFlags st.sym st.enclosingClass? st.thisIsConst st.localTys fn [arg]
       let arg' ← lowerMoveExpr (flags.headD false) fuel arg
       pure (.call [fn] isG [arg'])
     | .call [fn] isG args =>
-      let flags := callArgConsumeFlags st.sym st.enclosingClass? st.localTys fn args
+      let flags :=
+        callArgConsumeFlags st.sym st.enclosingClass? st.thisIsConst st.localTys fn args
       let mut args' : List CppExpr := []
       for (a, cFlag) in args.zip flags do
         args' := args' ++ [← lowerMoveExpr cFlag fuel a]
@@ -1596,9 +1791,17 @@ mutual
     | .callExpr callee as =>
       let callee' ← lowerMoveExpr false fuel callee
       pure (.callExpr callee' (← as.mapM (lowerMoveExpr true fuel)))
-    | .cast t s => pure (.cast (stripRValRefType t) (← lowerMoveExpr false fuel s))
-    | .staticCast t s => pure (.staticCast (stripRValRefType t) (← lowerMoveExpr false fuel s))
+    | .cast t s =>
+      MonadExcept.ofExcept
+        (checkCastMoveSafety st.sym st.enclosingClass? st.thisIsConst st.localTys t s)
+      pure (.cast (stripRValRefType t) (← lowerMoveExpr false fuel s))
+    | .staticCast t s =>
+      MonadExcept.ofExcept
+        (checkCastMoveSafety st.sym st.enclosingClass? st.thisIsConst st.localTys t s)
+      pure (.staticCast (stripRValRefType t) (← lowerMoveExpr false fuel s))
     | .reinterpretCast t s =>
+      MonadExcept.ofExcept
+        (checkCastMoveSafety st.sym st.enclosingClass? st.thisIsConst st.localTys t s)
       pure (.reinterpretCast (stripRValRefType t) (← lowerMoveExpr false fuel s))
     | .sizeofTy t => pure (.sizeofTy (stripRValRefType t))
     | .sizeofExpr s => pure (.sizeofExpr (← lowerMoveExpr false fuel s))
@@ -1626,6 +1829,8 @@ mutual
     | .binary op l r =>
       pure (.binary op (← lowerMoveExpr false fuel l) (← lowerMoveExpr false fuel r))
     | .ternary c t f =>
+      MonadExcept.ofExcept
+        (checkTernaryMoveSafety st.sym st.enclosingClass? st.thisIsConst st.localTys t f)
       let c' ← lowerMoveExpr false fuel c
       let (tPre, tTemps, t') ← withIsolatedMovePre (lowerMoveExpr consume fuel t)
       let (fPre, fTemps, f') ← withIsolatedMovePre (lowerMoveExpr consume fuel f)
@@ -1683,11 +1888,7 @@ mutual
     let mut out : List CppStmt := []
     for s in stmts do
       let (pre, temps, ss) ← withIsolatedMovePre (lowerMoveStmt fuel s)
-      let keepTempsAlive := match s with
-        | .decl ty _ (.expr _) => ty.isRef
-        | .retStmt _ => true
-        | _ => false
-      let post := if keepTempsAlive then [] else emitLiveTempCleanups temps
+      let post := emitLiveTempCleanups (filterNonExtendedTemps s ss temps)
       out := out ++ pre ++ ss ++ post
     modify fun st => { st with localTys := savedLocs }
     pure out
@@ -1701,6 +1902,59 @@ mutual
       | [one] => pure one
       | many => pure (.block many)
 
+  /-- Lower move-assignment to a named local/ref variable `dstNm` of class `clsCanon` (`ci`). -/
+  private partial def lowerMoveAssignVar (fuel : Nat) (dstNm : String) (lty : QualType)
+      (clsCanon : String) (ci : ClassInfo) (rhs : CppExpr) : MoveLowerM (List CppStmt) := do
+    let st ← get
+    let valTy := { lty.stripRef with isConst := false }
+    let dstIsMem := lty.isAnyRef || ci.kind == .memOnly || st.addrTakenLocals.contains dstNm
+    let markDstLive? := if lty.isAnyRef then none else some dstNm
+    if let .stdMove inner0 := rhs then
+      let inner := peelStdMove inner0
+      match inner with
+      | .var srcNm =>
+        if dstNm == srcNm then return []
+        if let some slty := st.localTys.get? srcNm then
+          if slty.isConst || (slty.isAnyRef && slty.stripRef.isConst) then
+            throw s!"cannot std::move from const variable '{prettyMovedVarName srcNm}'"
+        let srcIsRef := (st.localTys.get? srcNm).any (·.isAnyRef)
+        let markSrcDead? := if srcIsRef then none else some srcNm
+        let srcIsMem := isMoveLValMemBacked st (.var srcNm)
+        if dstIsMem && srcIsMem && (lty.isAnyRef || srcIsRef) then
+          let body ← emitMoveAssignGen clsCanon (.var dstNm) (.var dstNm) true
+            (.var srcNm) (.var srcNm) markSrcDead? markDstLive? fuel
+          return [.ifStmt
+            (.binary .ne (.unary .addrOf (.var dstNm)) (.unary .addrOf (.var srcNm)))
+            (.block body) none]
+        return ← emitMoveAssignGen clsCanon (.var dstNm) (.var dstNm) dstIsMem
+          (.var srcNm) (.var srcNm) markSrcDead? markDstLive? fuel
+      | _ =>
+        let src' ← lowerMoveExpr false fuel inner
+        let stNow ← get
+        if let some sTy := inferMoveExprTy stNow src' then
+          if sTy.isConst then
+            throw s!"cannot std::move from const '{ppQualType sTy}'"
+        if dstIsMem then
+          if let some (sref, bindSrc, markSrcDead?) ← bindMemMoveSrcRef? valTy src' then
+            let body ← emitMoveAssignGen clsCanon (.var dstNm) (.var dstNm) true
+              (.var sref) (.var sref) markSrcDead? markDstLive? fuel
+            let guard := CppStmt.ifStmt
+              (.binary .ne (.unary .addrOf (.var dstNm)) (.unary .addrOf (.var sref)))
+              (.block body) none
+            return bindSrc ++ [guard]
+        let rhs' ← finishLoweredStdMove true fuel src'
+        let tmp ← freshMoveTmp "arhs"
+        registerMoveLocal tmp valTy
+        let assignStmts ← emitMoveAssignGen clsCanon (.var dstNm) (.var dstNm) dstIsMem
+          (.var tmp) (.var tmp) (some tmp) markDstLive? fuel
+        return [.decl valTy tmp (.expr rhs')] ++ assignStmts
+    let rhs' ← lowerMoveExpr true fuel rhs
+    let tmp ← freshMoveTmp "arhs"
+    registerMoveLocal tmp valTy
+    let assignStmts ← emitMoveAssignGen clsCanon (.var dstNm) (.var dstNm) dstIsMem
+      (.var tmp) (.var tmp) (some tmp) markDstLive? fuel
+    pure ([.decl valTy tmp (.expr rhs')] ++ assignStmts)
+
   private partial def lowerMoveStmt (fuel : Nat) (s : CppStmt) : MoveLowerM (List CppStmt) := do
     let st ← get
     match s with
@@ -1710,15 +1964,19 @@ mutual
       let ty := stripRValRefType rawTy
       if !ty.isAnyRef then
         if let some clsCanon := classNameOfQualType? st.sym ty then
-          let dstIsMem := (st.sym.classes.get? clsCanon).any fun ci => ci.kind == .memOnly
+          let dstIsMem :=
+            (st.sym.classes.get? clsCanon).any (fun ci => ci.kind == .memOnly) ||
+            st.addrTakenLocals.contains nm
           let moveSrc? : Option CppExpr := match init with
-            | .expr (.stdMove inner) => some inner
+            | .expr (.stdMove inner) => some (peelStdMove inner)
             | .expr (.call [fn] _ [.stdMove inner]) =>
-              if isMoveCtorHelper? st.sym fn == some clsCanon then some inner else none
+              if isMoveCtorHelper? st.sym fn == some clsCanon then some (peelStdMove inner)
+              else none
             | .ctorArgs [.call [ctorMangled] _ [.stdMove inner]] =>
               match findCtorByMangled st.sym ctorMangled with
               | some (_, cinfo) =>
-                if isMoveCtorSig st.sym clsCanon cinfo.params then some inner else none
+                if isMoveCtorSig st.sym clsCanon cinfo.params then some (peelStdMove inner)
+                else none
               | none => none
             | _ => none
           if let some inner := moveSrc? then
@@ -1733,26 +1991,23 @@ mutual
                 if let some vTy := inferMoveExprTy stNow sub' then
                   if vTy.isConst then
                     throw s!"cannot std::move from const '{ppQualType vTy}'"
-                match exprToMoveLVal? sub' with
-                | some srcLv =>
-                  if isMoveLValMemBacked stNow srcLv && !(sub' matches .var _) then
-                    let srcRef ← freshMoveTmp "sref"
-                    let refTy := QualType.plain (.ref { ty with isConst := false })
-                    let mv ← emitMoveConstructGen ty clsCanon (.var nm) (.var nm) dstIsMem
-                      (.var srcRef) (.var srcRef) (some nm) none fuel
-                    pure (.decl refTy srcRef (.expr sub') :: mv)
-                  else
+                if let some (sref, bindSrc, _) ← bindMemMoveSrcRef? ty sub' then
+                  let mv ← emitMoveConstructGen ty clsCanon (.var nm) (.var nm) dstIsMem
+                    (.var sref) (.var sref) (some nm) none fuel
+                  pure (bindSrc ++ mv)
+                else match exprToMoveLVal? sub' with
+                  | some srcLv =>
                     emitMoveConstructGen ty clsCanon (.var nm) (.var nm) dstIsMem
                       sub' srcLv (some nm) none fuel
-                | none =>
-                  pure [.decl ty nm (.expr sub')]
-            modify fun s0 => { s0 with localTys := s0.localTys.insert nm ty }
+                  | none =>
+                    pure [.decl ty nm (.expr sub')]
+            registerMoveLocal nm ty
             return resStmts
           if let .ctorArgs [.call [ctorMangled] _ [prvalArg]] := init then
             if let some (_, cinfo) := findCtorByMangled st.sym ctorMangled then
               if isMoveCtorSig st.sym clsCanon cinfo.params then
                 let arg' ← lowerMoveExpr true fuel prvalArg
-                modify fun s0 => { s0 with localTys := s0.localTys.insert nm ty }
+                registerMoveLocal nm ty
                 return [.decl ty nm (.expr arg')]
       let init' ← match init with
         | .zeroInit => pure CppInitVal.zeroInit
@@ -1763,62 +2018,19 @@ mutual
             let cFlag := !(a matches .call _ _ _)
             out := out ++ [← lowerMoveExpr cFlag fuel a]
           pure (CppInitVal.ctorArgs out)
-      modify fun s0 => { s0 with localTys := s0.localTys.insert nm ty }
+      registerMoveLocal nm ty
       pure [.decl ty nm init']
     | .assign (.var dstNm) none rhs =>
       if let some lty := st.localTys.get? dstNm then
         if let some clsCanon := classNameOfQualType? st.sym lty.stripRef then
           if let some ci := st.sym.classes.get? clsCanon then
-            if ci.hasMoveAssign || ci.isMoveOnly || ci.needsDtor ||
-               st.mt.deletedMoveAssign.contains clsCanon then
-              if !lty.isAnyRef then
-                match rhs with
-                | .stdMove (.var srcNm) =>
-                  if dstNm == srcNm then return []
-                  let dstIsMem := ci.kind == .memOnly
-                  let srcIsRef := (st.localTys.get? srcNm).any (·.isRef)
-                  return ← emitMoveAssignGen clsCanon (.var dstNm) (.var dstNm) dstIsMem
-                    (.var srcNm) (.var srcNm) (some dstNm)
-                    (if srcIsRef then none else some srcNm) (some dstNm) fuel
-                | _ =>
-                  let rhs' ← lowerMoveExpr true fuel rhs
-                  let tmp ← freshMoveTmp "arhs"
-                  let bindTmp : List CppStmt := [.decl lty tmp (.expr rhs')]
-                  let dstIsMem := ci.kind == .memOnly
-                  let assignStmts ← emitMoveAssignGen clsCanon (.var dstNm) (.var dstNm) dstIsMem
-                    (.var tmp) (.var tmp) (some dstNm) (some tmp) (some dstNm) fuel
-                  return bindTmp ++ assignStmts
-              else
-                let valTy := { lty.stripRef with isConst := false }
-                -- Direct zero-temp path when assigning `ref = std::move(memLVal)` (alias-safe!)
-                if let .stdMove inner := rhs then
-                  let src' ← lowerMoveExpr false fuel inner
-                  let stNow ← get
-                  if let some sTy := inferMoveExprTy stNow src' then
-                    if sTy.isConst then
-                      throw s!"cannot std::move from const '{ppQualType sTy}'"
-                  if let some srcLv := exprToMoveLVal? src' then
-                    if isMoveLValMemBacked stNow srcLv then
-                      let (sref, bindSrc) ← match srcLv with
-                        | .var sNm => pure (sNm, [])
-                        | _ =>
-                          let rNm ← freshMoveTmp "sref"
-                          let refTy := QualType.plain (.ref valTy)
-                          pure (rNm, [CppStmt.decl refTy rNm (.expr src')])
-                      let markSrcDead? := match srcLv with
-                        | .var sNm =>
-                          if (stNow.localTys.get? sNm).any (·.isAnyRef) then none else some sNm
-                        | _ => none
-                      let body ← emitMoveAssignGen clsCanon (.var dstNm) (.var dstNm) true
-                        (.var sref) (.var sref) none markSrcDead? none fuel
-                      let guard := CppStmt.ifStmt
-                        (.binary .ne (.unary .addrOf (.var dstNm)) (.unary .addrOf (.var sref)))
-                        (.block body) none
-                      return bindSrc ++ [guard]
-                let rhs' ← lowerMoveExpr true fuel rhs
-                let tmp ← freshMoveTmp "arhs"
-                let assignStmts ← emitMoveAssignToLVal valTy clsCanon (.var dstNm) tmp fuel
-                return [.decl valTy tmp (.expr rhs')] ++ assignStmts
+            let isCopyLVal :=
+              !ci.isMoveOnly && !ci.hasDeletedCopyAssign && !ci.needsDtor &&
+              isSyntacticLValIn st.sym st.enclosingClass? st.thisIsConst st.localTys rhs
+            if !isCopyLVal &&
+               (ci.hasMoveAssign || ci.isMoveOnly || ci.needsDtor ||
+                st.mt.deletedMoveAssign.contains clsCanon) then
+              return ← lowerMoveAssignVar fuel dstNm lty clsCanon ci rhs
       let rhs' ← lowerMoveExpr true fuel rhs
       pure [.assign (.var dstNm) none rhs']
     | .assign lv none rhs =>
@@ -1828,41 +2040,45 @@ mutual
         let valTy := { lvTy.stripRef with isConst := false }
         if let some clsCanon := classNameOfQualType? stPre.sym valTy then
           if let some ci := stPre.sym.classes.get? clsCanon then
-            if ci.hasMoveAssign || ci.isMoveOnly || ci.needsDtor ||
-               stPre.mt.deletedMoveAssign.contains clsCanon then
+            let isCopyLVal :=
+              !ci.isMoveOnly && !ci.hasDeletedCopyAssign && !ci.needsDtor &&
+              isSyntacticLValIn stPre.sym stPre.enclosingClass? stPre.thisIsConst stPre.localTys rhs
+            if !isCopyLVal &&
+               (ci.hasMoveAssign || ci.isMoveOnly || ci.needsDtor ||
+                stPre.mt.deletedMoveAssign.contains clsCanon) then
               -- Direct zero-temp alias-safe path for `*dst = std::move(*src)` (zero stackalloc!)
               if isMoveLValMemBacked stPre lv' then
-                if let .stdMove inner := rhs then
-                  let src' ← lowerMoveExpr false fuel inner
+                if let .stdMove inner0 := rhs then
+                  let inner := peelStdMove inner0
+                  let src' ← match inner with
+                    | .var _ => pure inner
+                    | _ => lowerMoveExpr false fuel inner
                   let stNow ← get
                   if let some sTy := inferMoveExprTy stNow src' then
                     if sTy.isConst then
                       throw s!"cannot std::move from const '{ppQualType sTy}'"
-                  if let some srcLv := exprToMoveLVal? src' then
-                    if isMoveLValMemBacked stNow srcLv then
-                      let refTy := QualType.plain (.ref valTy)
-                      let (dref, bindDst) ← match lv' with
-                        | .var dNm => pure (dNm, [])
-                        | _ =>
-                          let rNm ← freshMoveTmp "dref"
-                          pure (rNm, [CppStmt.decl refTy rNm (.expr (moveLValToExpr lv'))])
-                      let (sref, bindSrc) ← match srcLv with
-                        | .var sNm => pure (sNm, [])
-                        | _ =>
-                          let rNm ← freshMoveTmp "sref"
-                          pure (rNm, [CppStmt.decl refTy rNm (.expr src')])
-                      let markSrcDead? := match srcLv with
-                        | .var sNm =>
-                          if (stNow.localTys.get? sNm).any (·.isAnyRef) then none else some sNm
-                        | _ => none
-                      let body ← emitMoveAssignGen clsCanon (.var dref) (.var dref) true
-                        (.var sref) (.var sref) none markSrcDead? none fuel
-                      let guard := CppStmt.ifStmt
-                        (.binary .ne (.unary .addrOf (.var dref)) (.unary .addrOf (.var sref)))
-                        (.block body) none
-                      return bindDst ++ bindSrc ++ [guard]
+                  if let some (sref, bindSrc, markSrcDead?) ← bindMemMoveSrcRef? valTy src' then
+                    let refTy := QualType.plain (.ref valTy)
+                    let (dref, bindDst) ← match lv' with
+                      | .var dNm => pure (dNm, [])
+                      | _ =>
+                        let rNm ← freshMoveTmp "dref"
+                        registerMoveLocal rNm refTy
+                        pure (rNm, [CppStmt.decl refTy rNm (.expr (moveLValToExpr lv'))])
+                    let body ← emitMoveAssignGen clsCanon (.var dref) (.var dref) true
+                      (.var sref) (.var sref) markSrcDead? none fuel
+                    let guard := CppStmt.ifStmt
+                      (.binary .ne (.unary .addrOf (.var dref)) (.unary .addrOf (.var sref)))
+                      (.block body) none
+                    return bindDst ++ bindSrc ++ [guard]
+                  let rhs' ← finishLoweredStdMove true fuel src'
+                  let tmp ← freshMoveTmp "lrhs"
+                  registerMoveLocal tmp valTy
+                  let assignStmts ← emitMoveAssignToLVal valTy clsCanon lv' tmp fuel
+                  return [.decl valTy tmp (.expr rhs')] ++ assignStmts
               let rhs' ← lowerMoveExpr true fuel rhs
               let tmp ← freshMoveTmp "lrhs"
+              registerMoveLocal tmp valTy
               let assignStmts ← emitMoveAssignToLVal valTy clsCanon lv' tmp fuel
               return [.decl valTy tmp (.expr rhs')] ++ assignStmts
       let rhs' ← lowerMoveExpr true fuel rhs
@@ -1871,17 +2087,25 @@ mutual
       pure [.assign (← lowerMoveLVal fuel lv) op? (← lowerMoveExpr false fuel rhs)]
     | .incDec lv isInc =>
       pure [.incDec (← lowerMoveLVal fuel lv) isInc]
-    | .exprStmt (.stdMove inner) =>
-      match inner with
+    | .exprStmt (.stdMove inner0) =>
+      match peelStdMove inner0 with
       | .var _ => pure []
-      | _ =>
+      | inner =>
         let e' ← lowerMoveExpr false fuel inner
         match e' with
         | .var _ | .intLit 0 .none true => pure []
         | _ => pure [.exprStmt e']
-    | .exprStmt (.cast ty (.stdMove (.var vNm))) =>
-      if ty.ty == .void then pure []
-      else pure [.exprStmt (.cast (stripRValRefType ty) (.var vNm))]
+    | .exprStmt (.cast ty (.stdMove inner0)) =>
+      match peelStdMove inner0 with
+      | .var vNm =>
+        if ty.ty == .void then pure []
+        else
+          MonadExcept.ofExcept
+            (checkCastMoveSafety st.sym st.enclosingClass? st.thisIsConst st.localTys ty (.var vNm))
+          pure [.exprStmt (.cast (stripRValRefType ty) (.var vNm))]
+      | inner =>
+        let e' ← lowerMoveExpr false fuel (.cast ty inner)
+        pure [.exprStmt e']
     | .exprStmt e =>
       let e' ← lowerMoveExpr false fuel e
       match e' with
@@ -1892,11 +2116,13 @@ mutual
       if (isMoveCtorHelper? st.sym fn).isSome then
         let (pre, _, _) ← withIsolatedMovePre (lowerMoveExpr false fuel (.call [fn] isG [arg]))
         return if pre.isEmpty then [] else [.block pre]
-      let flags := callArgConsumeFlags st.sym st.enclosingClass? st.localTys fn [arg]
+      let flags :=
+        callArgConsumeFlags st.sym st.enclosingClass? st.thisIsConst st.localTys fn [arg]
       let arg' ← lowerMoveExpr (flags.headD false) fuel arg
       pure [.callStmt [] [fn] isG [arg']]
     | .callStmt tgts [fn] isG args =>
-      let flags := callArgConsumeFlags st.sym st.enclosingClass? st.localTys fn args
+      let flags :=
+        callArgConsumeFlags st.sym st.enclosingClass? st.thisIsConst st.localTys fn args
       let mut args' : List CppExpr := []
       for (a, cFlag) in args.zip flags do
         args' := args' ++ [← lowerMoveExpr cFlag fuel a]
@@ -1906,7 +2132,7 @@ mutual
         | .discard => tgts' := tgts' ++ [.discard]
         | .decl dty nm =>
           let dty' := stripRValRefType dty
-          modify fun s0 => { s0 with localTys := s0.localTys.insert nm dty' }
+          registerMoveLocal nm dty'
           tgts' := tgts' ++ [.decl dty' nm]
         | .lval lv =>
           tgts' := tgts' ++ [.lval (← lowerMoveLVal fuel lv)]
@@ -1919,30 +2145,43 @@ mutual
         | .discard => tgts' := tgts' ++ [.discard]
         | .decl dty nm =>
           let dty' := stripRValRefType dty
-          modify fun s0 => { s0 with localTys := s0.localTys.insert nm dty' }
+          registerMoveLocal nm dty'
           tgts' := tgts' ++ [.decl dty' nm]
         | .lval lv =>
           tgts' := tgts' ++ [.lval (← lowerMoveLVal fuel lv)]
       pure [.callStmt tgts' fn isG args']
-    | .retStmt [.stdMove (.var srcNm)] =>
+    | .retStmt [.stdMove inner0] =>
+      let inner := peelStdMove inner0
       if st.retTy.isRef then
-        return [.retStmt [.var srcNm]]
-      if let some lty := st.localTys.get? srcNm then
-        if lty.isConst || (lty.isAnyRef && lty.stripRef.isConst) then
-          throw s!"cannot std::move from const variable '{prettyMovedVarName srcNm}'"
-        let valTy := stripRValRefType lty.stripRef
-        if let some clsCanon := classNameOfQualType? st.sym valTy then
-          if !lty.isRef then
-            -- Owned local value: NRVO transfer directly into return slot, suppressing local dtor
-            return [mkMarkDead srcNm, .retStmt [.var srcNm]]
-          else
-            -- Lvalue reference `T & r`: invoke move constructor / empty `*r` before returning!
-            let dstIsMem := (st.sym.classes.get? clsCanon).any fun ci => ci.kind == .memOnly
-            let tmp ← freshMoveTmp "retmv"
-            let stmts ← emitMoveConstructGen valTy clsCanon (.var tmp) (.var tmp) dstIsMem
-              (.var srcNm) (.var srcNm) (some tmp) none fuel
-            return stmts ++ [mkMarkDead tmp, .retStmt [.var tmp]]
-      pure [.retStmt [.var srcNm]]
+        return [.retStmt [← lowerMoveExpr false fuel inner]]
+      match inner with
+      | .var srcNm =>
+        if let some lty := st.localTys.get? srcNm then
+          if lty.isConst || (lty.isAnyRef && lty.stripRef.isConst) then
+            throw s!"cannot std::move from const variable '{prettyMovedVarName srcNm}'"
+          let valTy := stripRValRefType lty.stripRef
+          if let some clsCanon := classNameOfQualType? st.sym valTy then
+            if let some ci := st.sym.classes.get? clsCanon then
+              if st.mt.deletedMoveCtor.contains clsCanon ||
+                 hasDeletedMoveCtor st.sym clsCanon ci ||
+                 ((ci.isMoveOnly || ci.needsDtor) && !ci.hasMoveCtor) then
+                throw (s!"cannot move-return class '{clsCanon}' " ++
+                  "(move constructor is deleted or unavailable)")
+            if !lty.isRef then
+              -- Owned local value: NRVO transfer directly into return slot, suppressing local dtor
+              return [mkMarkDead srcNm, .retStmt [.var srcNm]]
+            else
+              -- Lvalue reference `T & r`: invoke move constructor / empty `*r` before returning!
+              let dstIsMem := (st.sym.classes.get? clsCanon).any fun ci => ci.kind == .memOnly
+              let tmp ← freshMoveTmp "retmv"
+              registerMoveLocal tmp valTy
+              let stmts ← emitMoveConstructGen valTy clsCanon (.var tmp) (.var tmp) dstIsMem
+                (.var srcNm) (.var srcNm) (some tmp) none fuel
+              return stmts ++ [mkMarkDead tmp, .retStmt [.var tmp]]
+        pure [.retStmt [.var srcNm]]
+      | _ =>
+        let e' ← lowerMoveExpr true fuel (.stdMove inner)
+        pure [.retStmt [e']]
     | .retStmt vs =>
       let cFlag := !st.retTy.isRef
       pure [.retStmt (← vs.mapM (lowerMoveExpr cFlag fuel))]
@@ -1976,18 +2215,18 @@ mutual
           let mut iOut : List CppStmt := []
           for s0 in ss do
             let (p, ts, xs) ← withIsolatedMovePre (lowerMoveStmt fuel s0)
-            iOut := iOut ++ p ++ xs ++ emitLiveTempCleanups ts
+            iOut := iOut ++ p ++ xs ++ emitLiveTempCleanups (filterNonExtendedTemps s0 xs ts)
           pure (some (match iOut with | [one] => one | many => .block many))
         | some s0 =>
           let (p, ts, xs) ← withIsolatedMovePre (lowerMoveStmt fuel s0)
-          let all := p ++ xs ++ emitLiveTempCleanups ts
+          let all := p ++ xs ++ emitLiveTempCleanups (filterNonExtendedTemps s0 xs ts)
           pure (some (match all with | [one] => one | many => .block many))
       let (cPre, _, c'?) ← withIsolatedMovePre (c?.mapM (lowerMoveExpr false fuel))
       let st'? ← match st? with
         | none => pure none
         | some stS =>
           let (p, ts, xs) ← withIsolatedMovePre (lowerMoveStmt fuel stS)
-          let all := p ++ xs ++ emitLiveTempCleanups ts
+          let all := p ++ xs ++ emitLiveTempCleanups (filterNonExtendedTemps stS xs ts)
           pure (some (match all with | [one] => one | many => .block many))
       let b' ← lowerMoveSingleBlock fuel b
       modify fun s0 => { s0 with localTys := savedLocs }
@@ -2008,8 +2247,11 @@ mutual
           (.staticCast (QualType.plain CppType.i64) sc')])
         pure [declS, evalBlk, .switchStmt (.var sv) arms']
     | .labelStmt l inner =>
-      let ss ← lowerMoveStmtList fuel [inner]
-      match ss with
+      -- [P0-8]: Lower `inner` directly (preserving `st.localTys` in enclosing block!) while
+      -- isolating `pre` after label `l:` so jumps to `l:` execute `inner`'s prelude.
+      let (pre, temps, ss) ← withIsolatedMovePre (lowerMoveStmt fuel inner)
+      let post := emitLiveTempCleanups (filterNonExtendedTemps inner ss temps)
+      match pre ++ ss ++ post with
       | [] => pure [.labelStmt l .empty]
       | h :: tl => pure (.labelStmt l h :: tl)
     | .assumeStmt c => pure [.assumeStmt (← lowerMoveExpr false fuel c)]
@@ -2057,7 +2299,8 @@ so Pass 4 (`insertRaiiDtors`) + `pruneMovedDtors` automatically manages `p`'s li
 private def prepareOwnedParamsAndBody (sym : SymbolTable) (mt : MoveTable)
     (params : List ParamDecl) (body? : Option (List CppStmt))
     (enclosingClass? : Option String := none) (retTy : QualType := QualType.plain .void)
-    (ctorInitInfo? : Option (ClassDecl × ClassInfo × List MemberInit) := none) :
+    (ctorInitInfo? : Option (ClassDecl × ClassInfo × List MemberInit) := none)
+    (thisIsConst : Bool := false) :
     Except String (List ParamDecl × Option (List CppStmt) × List MemberInit) := do
   let mut newParams : List ParamDecl := []
   let mut initLocs : Std.HashMap String QualType := {}
@@ -2091,8 +2334,10 @@ private def prepareOwnedParamsAndBody (sym : SymbolTable) (mt : MoveTable)
     let origInits := (ctorInitInfo?.map (·.2.2)).getD []
     pure (newParams, none, origInits)
   | some body =>
+    let addrTaken := collectAddrTakenInStmts sym body
     let st0 : MoveLowerState := {
-      sym, mt, enclosingClass?, retTy, localTys := initLocs
+      sym, mt, enclosingClass?, thisIsConst, retTy
+      localTys := initLocs, addrTakenLocals := addrTaken
     }
     let ((initStmts, remInits, body'), _) ← (do
       let (iSs, rem) ← match ctorInitInfo? with
@@ -2118,7 +2363,8 @@ def checkAndLowerMoves (hooks : ResolveHooks) (sym0 : SymbolTable) (mt0 : MoveTa
   for d in unit0.decls do
     match d with
     | .fnDecl fd =>
-      let (ps', body'?, _) ← prepareOwnedParamsAndBody sym0 mt fd.params fd.body none fd.retTy
+      let (ps', body'?, _) ←
+        prepareOwnedParamsAndBody sym0 mt fd.params fd.body none fd.retTy none false
       let ret' := stripRValRefType fd.retTy
       outDecls := outDecls ++ [.fnDecl { fd with retTy := ret', params := ps', body := body'? }]
     | .classDecl cd =>
@@ -2133,17 +2379,19 @@ def checkAndLowerMoves (hooks : ResolveHooks) (sym0 : SymbolTable) (mt0 : MoveTa
             let initInfo? := ci?.map fun ci => (cd, ci, c.inits)
             let (ps', body'?, remInits) ←
               prepareOwnedParamsAndBody sym0 mt c.params c.body (some cd.name)
-                (QualType.plain .void) initInfo?
+                (QualType.plain .void) initInfo? false
             pure (some { c with params := ps', inits := remInits, body := body'? })
         let meths' ← cd.methods.mapM fun m => do
           let enc? := if m.isStatic then none else some cd.name
+          let thisC := !m.isStatic && m.isConst
           let (ps', body'?, _) ←
-            prepareOwnedParamsAndBody sym0 mt m.params m.body enc? m.retTy
+            prepareOwnedParamsAndBody sym0 mt m.params m.body enc? m.retTy none thisC
           let ret' := stripRValRefType m.retTy
           pure { m with retTy := ret', params := ps', body := body'? }
         let dtor' ← cd.dtor.mapM fun dt => do
           let (_, body'?, _) ←
-            prepareOwnedParamsAndBody sym0 mt [] dt.body (some cd.name) (QualType.plain .void)
+            prepareOwnedParamsAndBody sym0 mt [] dt.body (some cd.name)
+              (QualType.plain .void) none false
           pure { dt with body := body'? }
         if let some ci := ci? then
           let filteredCtorInfos := (ci.ctors.filter fun c =>

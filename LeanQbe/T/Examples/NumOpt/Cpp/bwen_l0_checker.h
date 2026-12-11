@@ -2,8 +2,15 @@
 #define LEANQBE_NUMOPT_BWEN_L0_CHECKER_H
 
 /*
- * bwen_l0_checker.h - Pure C0-compatible verified a posteriori L0B1
- * Branch-and-Bound proof-tree checker for l0-regularized BWEN.
+ * bwen_l0_checker.h - Pure C0/C++17 a posteriori L0B1 Branch-and-Bound
+ * proof-tree checker for l0-regularized BWEN (elaborated into C0 IR by
+ * LeanQbe/T/Examples/NumOpt/Src/L0Checker.lean).
+ *
+ * NOTE: The mathematical L0B1 proof-tree soundness theorem is proved in
+ * LeanQbe/T/Examples/NumOpt/Spec/L0BnbDuality.lean, while bwen_l0_checker.h
+ * itself does not yet have Lean WP / ModuleOk code proofs. For the directly
+ * ModuleOk-verified x86-64 solver, see bwen_l0_verified_solver.h,
+ * LeanQbe/T/Examples/NumOpt/L0Proc.lean, and NativeNumOptL0Solver.lean.
  *
  * Strictly obeys LeanQbe C0 rules: <= 6 args per fn, 0 recursion, 0 malloc,
  * 0 &local, 0 local arrays, no f64 in multi-return tuples, <= 100 cols.

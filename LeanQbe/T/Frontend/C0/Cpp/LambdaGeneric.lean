@@ -48,6 +48,8 @@ structure PreLocal : Type where
   isLocalStackSlot : Bool := false
   isPromotedRef : Bool := false
   isParam : Bool := false
+  holdsLocalStackAddr : Bool := false
+  isNonLocalPtr : Bool := false
   captureExpr? : Option CppExpr := none
   deriving Inhabited
 
@@ -88,6 +90,16 @@ def LambdaEnv.lookupLocal (env : LambdaEnv) (nm : String) : Option PreLocal :=
 
 def LambdaEnv.pushLocal (env : LambdaEnv) (loc : PreLocal) : LambdaEnv :=
   { env with locals := loc :: env.locals }
+
+def LambdaEnv.updateLocalStackAddr (env : LambdaEnv) (nm : String)
+    (holdsStack isNonLoc : Bool) : LambdaEnv :=
+  let rec go : List PreLocal → List PreLocal
+    | [] => []
+    | l :: rest =>
+      if l.name == nm then
+        { l with holdsLocalStackAddr := holdsStack, isNonLocalPtr := isNonLoc } :: rest
+      else l :: go rest
+  { env with locals := go env.locals }
 
 def LambdaEnv.enclosingRetIsRef (env : LambdaEnv) : Bool :=
   (env.enclosingRetTy?.map (·.isRef)).getD false
@@ -212,21 +224,75 @@ partial def isConstTablePreExpr (env : LambdaEnv) : CppExpr → Bool
   | .field b _ => isConstTablePreExpr env b
   | _ => false
 
-partial def exprRootsAtLocalStackSlot (env : LambdaEnv) : CppExpr → Bool
-  | .var nm =>
-    match env.lookupLocal nm with
-    | some loc => loc.isLocalStackSlot
-    | none => false
-  | .field b _ => exprRootsAtLocalStackSlot env b
-  | .index a _ => exprRootsAtLocalStackSlot env a
-  | .unary .deref (.arrow .thisExpr fld) | .arrow .thisExpr fld =>
-    if fld.startsWith "__cap_" then
-      let origNm := (fld.drop 6).toString
-      match env.lookupLocal origNm with
-      | some loc => loc.isLocalStackSlot
+private def localIsInlineStackContainer (loc : PreLocal) : Bool :=
+  !loc.isParam && (loc.isLocalStackSlot ||
+    match loc.ty.stripRef.ty with
+    | .array _ _ | .inplaceVector _ _ => true
+    | _ => false)
+
+mutual
+  partial def exprRootsAtLocalStackSlot (env : LambdaEnv) : CppExpr → Bool
+    | .var nm =>
+      match env.lookupLocal nm with
+      | some loc => loc.isLocalStackSlot || localIsInlineStackContainer loc
       | none => false
-    else false
-  | _ => false
+    | .field b _ => exprRootsAtLocalStackSlot env b
+    | .index a _ => exprRootsAtLocalStackSlot env a || exprContainsLocalStackAddr env a
+    | .unary .deref (.arrow .thisExpr fld) | .arrow .thisExpr fld =>
+      if fld.startsWith "__cap_" then
+        let origNm := (fld.drop 6).toString
+        match env.lookupLocal origNm with
+        | some loc => loc.isLocalStackSlot || loc.holdsLocalStackAddr
+        | none => false
+      else false
+    | .unary .deref p | .arrow p _ => exprContainsLocalStackAddr env p
+    | .cast _ s | .staticCast _ s | .reinterpretCast _ s | .stdMove s =>
+      exprRootsAtLocalStackSlot env s
+    | _ => false
+
+  partial def exprContainsLocalStackAddr (env : LambdaEnv) : CppExpr → Bool
+    | .sizeofExpr _ | .sizeofTy _ | .alignofTy _ | .offsetof _ _ => false
+    | .var nm =>
+      match env.lookupLocal nm with
+      | some loc =>
+        loc.holdsLocalStackAddr || (!loc.isParam && (loc.ty.stripRef.ty matches .array _ _))
+      | none => false
+    | .unary .addrOf sub =>
+      if exprRootsAtLocalStackSlot env sub then true
+      else match rootVarOfFieldChain? sub with
+        | some nm =>
+          match env.lookupLocal nm with
+          | some loc => !loc.ty.isRef || loc.isLocalStackSlot
+          | none => false
+        | none =>
+          match sub with
+          | .index a _ => exprRootsAtLocalStackSlot env a || exprContainsLocalStackAddr env a
+          | .unary .deref p | .arrow p _ => exprContainsLocalStackAddr env p
+          | _ => false
+    | .cast _ s | .staticCast _ s | .reinterpretCast _ s | .stdMove s =>
+      exprContainsLocalStackAddr env s
+    | .binary .add l r => exprContainsLocalStackAddr env l || exprContainsLocalStackAddr env r
+    | .binary .sub l r =>
+      if exprContainsLocalStackAddr env r then false else exprContainsLocalStackAddr env l
+    | .ternary _ t f => exprContainsLocalStackAddr env t || exprContainsLocalStackAddr env f
+    | .field b _ => exprContainsLocalStackAddr env b
+    | .spanMake _ p _ => exprContainsLocalStackAddr env p
+    | .stdCall fn _ args =>
+      if fn == "bssl_make_span" || fn == "bssl_make_const_span" then
+        args.any fun a => exprRootsAtLocalStackSlot env a || exprContainsLocalStackAddr env a
+      else if fn == "cpp0::dyn_cast" then
+        args.any (exprContainsLocalStackAddr env)
+      else false
+    | .methodCall o m _ | .arrowMethodCall o m _ =>
+      if m == "data" || m == "MakeSpan" || m == "MakeConstSpan" then
+        exprRootsAtLocalStackSlot env o || exprContainsLocalStackAddr env o
+      else if m == "subspan" || m == "first" || m == "last" then
+        exprContainsLocalStackAddr env o
+      else false
+    | .optSome _ v | .expOk _ _ (some v) | .expErr _ _ v => exprContainsLocalStackAddr env v
+    | .tupleLit es | .ctorCall _ es => es.any (exprContainsLocalStackAddr env)
+    | _ => false
+end
 
 partial def exprRootsAtPromotedRef? (env : LambdaEnv) : CppExpr → Option String
   | .var nm =>
@@ -239,9 +305,9 @@ partial def exprRootsAtPromotedRef? (env : LambdaEnv) : CppExpr → Option Strin
 partial def lvalWritesThroughParam (env : LambdaEnv) : CppLVal → Bool
   | .deref p | .arrow p _ | .index p _ =>
     match p with
-    | .var nm => (env.lookupLocal nm).map (·.isParam) |>.getD false
+    | .var nm => (env.lookupLocal nm).map (fun l => l.isParam || l.isNonLocalPtr) |>.getD false
     | .binary .add (.var nm) _ | .binary .sub (.var nm) _ =>
-      (env.lookupLocal nm).map (·.isParam) |>.getD false
+      (env.lookupLocal nm).map (fun l => l.isParam || l.isNonLocalPtr) |>.getD false
     | .thisExpr => true
     | _ => false
   | .dot b _ => lvalWritesThroughParam env b
@@ -871,7 +937,9 @@ partial def exprIsLocalRefClosure (env : LambdaEnv) (localRefCls : Std.HashSet S
       | .stdMove sub => exprIsLocalRefClosure env localRefCls sub
       | .ternary _ t f =>
         exprIsLocalRefClosure env localRefCls t || exprIsLocalRefClosure env localRefCls f
-      | .tupleLit es => es.any (exprIsLocalRefClosure env localRefCls)
+      | .optSome _ v | .expOk _ _ (some v) | .expErr _ _ v =>
+        exprIsLocalRefClosure env localRefCls v
+      | .tupleLit es | .ctorCall _ es => es.any (exprIsLocalRefClosure env localRefCls)
       | _ => false
 
 /-! ## Implicit Capture Scanning (`[=]` / `[&]`), By-Ref Pre-Scanner & Capture Rewriting -/
@@ -1489,14 +1557,18 @@ def buildClosureCaptures (env : LambdaEnv) (localRefCls : Std.HashSet String)
       let fldNm := s!"__cap_{nm}"
       valCaps := valCaps.insert nm
       if isMoveOnlyQualTy env valTy then hasMoveOnlyField := true
-      if qualTypeHasLocalRefClosure localRefCls env.sym valTy then hasLocRefCap := true
+      let holdsStack :=
+        loc.holdsLocalStackAddr || (!loc.isParam && (loc.ty.stripRef.ty matches .array _ _))
+      if qualTypeHasLocalRefClosure localRefCls env.sym valTy || holdsStack then
+        hasLocRefCap := true
       fields := fields ++ [{ name := some fldNm, ty := valTy }]
       ctorParams := ctorParams ++ [{ ty := valTy, name := some pArgNm }]
       ctorInits := ctorInits ++ [{ fieldName := fldNm, args := [.var pArgNm] }]
       ctorCallArgs := ctorCallArgs ++ [loc.captureExpr?.getD (.var nm)]
       outerCapLocals := outerCapLocals ++ [{
         name := nm, ty := { valTy with isConst := !isMutable }
-        isMemBacked := false, captureExpr? := some (.arrow .thisExpr fldNm)
+        isMemBacked := false, holdsLocalStackAddr := holdsStack
+        captureExpr? := some (.arrow .thisExpr fldNm)
       }]
     | .initVal nm initE =>
       let infTy ← inferPreType env initE
@@ -1509,7 +1581,10 @@ def buildClosureCaptures (env : LambdaEnv) (localRefCls : Std.HashSet String)
       valCaps := valCaps.insert nm
       let isMo := isMoveOnlyQualTy env valTy
       if isMo then hasMoveOnlyField := true
-      if qualTypeHasLocalRefClosure localRefCls env.sym valTy then hasLocRefCap := true
+      let holdsStack :=
+        exprContainsLocalStackAddr env initE || exprIsLocalRefClosure env localRefCls initE
+      if qualTypeHasLocalRefClosure localRefCls env.sym valTy || holdsStack then
+        hasLocRefCap := true
       let useMoveParam := isMo && !isLValPreExpr env initE
       let pTy := if useMoveParam then QualType.plain (.rvalRef valTy) else valTy
       let initRefArg := if useMoveParam then CppExpr.stdMove (.var pArgNm) else .var pArgNm
@@ -1519,7 +1594,8 @@ def buildClosureCaptures (env : LambdaEnv) (localRefCls : Std.HashSet String)
       ctorCallArgs := ctorCallArgs ++ [initE]
       outerCapLocals := outerCapLocals ++ [{
         name := nm, ty := { valTy with isConst := !isMutable }
-        isMemBacked := false, captureExpr? := some (.arrow .thisExpr fldNm)
+        isMemBacked := false, holdsLocalStackAddr := holdsStack
+        captureExpr? := some (.arrow .thisExpr fldNm)
       }]
     | .byRef nm =>
       let some loc := env.lookupLocal nm
@@ -1543,6 +1619,7 @@ def buildClosureCaptures (env : LambdaEnv) (localRefCls : Std.HashSet String)
       outerCapLocals := outerCapLocals ++ [{
         name := nm, ty := QualType.plain (.ref pointee)
         isMemBacked := true, isLocalStackSlot := loc.isLocalStackSlot
+        holdsLocalStackAddr := loc.holdsLocalStackAddr
         captureExpr? := some (.unary .deref (.arrow .thisExpr fldNm))
       }]
     | .initRef nm initE =>
@@ -1568,6 +1645,7 @@ def buildClosureCaptures (env : LambdaEnv) (localRefCls : Std.HashSet String)
       outerCapLocals := outerCapLocals ++ [{
         name := nm, ty := QualType.plain (.ref pointee)
         isMemBacked := true, isLocalStackSlot := isLocSlot
+        holdsLocalStackAddr := exprContainsLocalStackAddr env initE
         captureExpr? := some (.unary .deref (.arrow .thisExpr fldNm))
       }]
   pure {

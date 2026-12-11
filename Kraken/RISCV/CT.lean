@@ -1214,7 +1214,10 @@ theorem _root_.Kraken.RISCV.Operation.interp_deterministic [Labels] (cfg : Confi
       cases csrAccessible priv csr (uimm % 32 != 0) with | false => rfl | true => exact hnext _
   | MRET =>
     dsimp only [Operation.interp]
-    cases priv with | U => rfl | M => exact hjmp _ _
+    cases priv with
+    | U => rfl
+    | M => dsimp only; split; · rfl
+           · exact hjmp _ _
   | WFI =>
     dsimp only [Operation.interp]
     cases priv with | U => rfl | M => exact hnext _
@@ -1483,7 +1486,11 @@ theorem _root_.Kraken.RISCV.Operation.leakEvents_determines_nextPc [Labels] (cfg
     dsimp only [Operation.interp] at h₁ h₂
     cases priv with
     | U => cases h₁
-    | M => exact done_eval_eq_pc h₁ h₂ (by rw [htgt])
+    | M =>
+      dsimp only at h₁ h₂
+      split at h₁; · cases h₁
+      split at h₂; · cases h₂
+      exact done_eval_eq_pc h₁ h₂ (by rw [htgt])
   | WFI =>
     dsimp only [Operation.interp] at h₁ h₂
     cases priv with | U => cases h₁ | M => exact done_eval_eq_pc h₁ h₂ rfl

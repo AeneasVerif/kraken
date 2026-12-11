@@ -952,7 +952,7 @@ private theorem denote_wpRo_iff_aux {ro : RoState} {Γ : Env} {rs : List Ty}
     dsimp only [toTFlat, denote, wpRo]
     refine and_congr_right fun _ => ?_
     refine forall₂_congr fun p bs => imp_congr_right fun _ => imp_congr_right fun _ =>
-      forall₂_congr fun m_all _ => forall_congr' fun done => ?_
+      imp_congr_right fun _ => forall₂_congr fun m_all _ => forall_congr' fun done => ?_
     have hk_eq : ∀ res m',
         wpRo ro Γ Q X (denote Val Cont
           (toTFlat (k₁ (Tup.levels ts vs.length)) (vs.length + ts.length) ls.length)
