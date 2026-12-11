@@ -941,6 +941,29 @@ LEAN_EXPORT lean_object *lean_nat_big_div(lean_object *a1, lean_object *a2) {
   return fi_compat_box_u128(fi_compat_unbox_u128(a1) / v2);
 }
 
+LEAN_EXPORT lean_object *l_List_reverse___redArg(lean_object *xs) {
+  lean_object *acc = lean_box(0u);
+  while (!lean_is_scalar(xs)) {
+    lean_object *next = lean_ctor_get(xs, 1);
+    if (lean_is_exclusive(xs)) {
+      lean_ctor_set(xs, 1, acc);
+      acc = xs;
+      xs = next;
+    } else {
+      lean_object *val = lean_ctor_get(xs, 0);
+      lean_inc(val);
+      lean_inc(next);
+      lean_dec_ref(xs);
+      lean_object *cell = lean_alloc_ctor(1u, 2u, 0u);
+      lean_ctor_set(cell, 0, val);
+      lean_ctor_set(cell, 1, acc);
+      acc = cell;
+      xs = next;
+    }
+  }
+  return acc;
+}
+
 LEAN_EXPORT lean_object *lean_apply_1(lean_object *f, lean_object *a1) {
   lean_closure_object *c = lean_to_closure(f);
   unsigned arity = c->m_arity;

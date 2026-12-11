@@ -59,14 +59,14 @@ deriving instance BEq for SoaStreamDesc, MemSoaDesc
 end
 
 /-- Ordered list of active streams (`2..4`) of `d` (assuming `d.s2? = none → d.s3? = none`). -/
-@[expose] public def MemSoaDesc.streamsList (d : MemSoaDesc) : List SoaStreamDesc :=
+@[expose, inline] public def MemSoaDesc.streamsList (d : MemSoaDesc) : List SoaStreamDesc :=
   match d.s2?, d.s3? with
   | none, _ => [d.s0, d.s1]
   | some s2, none => [d.s0, d.s1, s2]
   | some s2, some s3 => [d.s0, d.s1, s2, s3]
 
 /-- Count of active streams (`2`, `3`, or `4`). -/
-public def MemSoaDesc.numStreams (d : MemSoaDesc) : Nat :=
+@[inline] public def MemSoaDesc.numStreams (d : MemSoaDesc) : Nat :=
   match d.s2?, d.s3? with
   | none, _ => 2
   | some _, none => 3
@@ -95,20 +95,21 @@ and neither stream's writes clobber the other stream's reads (`dA ⊥ sB` and `d
   soaRangesDisjointU64 dB lenB sA lenA
 
 /-- Full 2-stream non-overlap check (`2` self + `1` cross-pair = `5` checks). -/
-@[expose] public def soaNoOverlap2U64 (d0 s0 l0 d1 s1 l1 : UInt64) : Bool :=
+@[expose, inline] public def soaNoOverlap2U64 (d0 s0 l0 d1 s1 l1 : UInt64) : Bool :=
   soaSelfOkU64 d0 s0 l0 &&
   soaSelfOkU64 d1 s1 l1 &&
   soaPairOkU64 d0 s0 l0 d1 s1 l1
 
 /-- Full 3-stream non-overlap check (`3` self + `3` cross-pairs = `12` checks). -/
-@[expose] public def soaNoOverlap3U64 (d0 s0 l0 d1 s1 l1 d2 s2 l2 : UInt64) : Bool :=
+@[expose, inline] public def soaNoOverlap3U64 (d0 s0 l0 d1 s1 l1 d2 s2 l2 : UInt64) : Bool :=
   soaNoOverlap2U64 d0 s0 l0 d1 s1 l1 &&
   soaSelfOkU64 d2 s2 l2 &&
   soaPairOkU64 d0 s0 l0 d2 s2 l2 &&
   soaPairOkU64 d1 s1 l1 d2 s2 l2
 
 /-- Full 4-stream non-overlap check (`4` self + `6` cross-pairs = `22` checks). -/
-@[expose] public def soaNoOverlap4U64 (d0 s0 l0 d1 s1 l1 d2 s2 l2 d3 s3 l3 : UInt64) : Bool :=
+@[expose, inline] public def soaNoOverlap4U64 (d0 s0 l0 d1 s1 l1 d2 s2 l2 d3 s3 l3 : UInt64) :
+    Bool :=
   soaNoOverlap3U64 d0 s0 l0 d1 s1 l1 d2 s2 l2 &&
   soaSelfOkU64 d3 s3 l3 &&
   soaPairOkU64 d0 s0 l0 d3 s3 l3 &&
@@ -432,13 +433,13 @@ public theorem soaDescSlotsOkU_props {hi : ByteArray} {d : MemSoaDesc}
   | none => true
   | some _ => checkDstIdxWrap dstIdx0 nU64 d.idx32
 
-@[expose] public def evalSoaSrcRange (sz i0 nU64 : UInt64) (s : @& SoaStreamDesc)
+@[expose, inline] public def evalSoaSrcRange (sz i0 nU64 : UInt64) (s : @& SoaStreamDesc)
     (hi : @& ByteArray) (hhi : hi.size < USize.size) (hs : SoaStreamSlotOk hi s) :
     Option UInt64 :=
   checkAddrRangeU64 sz s.width i0 nU64 (soaReadBaseHi hi hhi s.src hs.1)
     (soaReadOffHi hi hhi s.src hs.1) s.src.disp s.src.sOff?.isSome s.src.off32
 
-@[expose] public def evalSoaDstRange (sz dstIdx0 nU64 : UInt64) (s : @& SoaStreamDesc)
+@[expose, inline] public def evalSoaDstRange (sz dstIdx0 nU64 : UInt64) (s : @& SoaStreamDesc)
     (hi : @& ByteArray) (hhi : hi.size < USize.size) (hs : SoaStreamSlotOk hi s) :
     Option UInt64 :=
   checkAddrRangeU64 sz s.width dstIdx0 nU64 (soaReadBaseHi hi hhi s.dst hs.2)
@@ -463,7 +464,7 @@ public theorem soaDescSlotsOkU_props {hi : ByteArray} {d : MemSoaDesc}
         fun dstStart hDst => k srcStart dstStart hSrc hDst
 
 /-- Linearly update `sIdx` (and optional `sDstIdx?`) in `hi` at `m_rc == 1`. -/
-@[expose] public def soaFinishHi (d : @& MemSoaDesc) (hi : ByteArray)
+@[expose, always_inline] public def soaFinishHi (d : @& MemSoaDesc) (hi : ByteArray)
     (hhi : hi.size < USize.size) (hs : SoaDescSlotOk hi d)
     (iEnd dstIdx0 nU64 : UInt64) : ByteArray :=
   let hi1 := Frame.set hi d.sIdx iEnd hs.sIdxOk hhi
@@ -477,7 +478,7 @@ public theorem soaDescSlotsOkU_props {hi : ByteArray} {d : MemSoaDesc}
 
 /-- Core flat-frame executor for `MemSoaDesc` once `mem.size < USize.size` and `SoaDescSlotOk`
 have been established (`0` `have`/`let_fun` barriers). -/
-@[expose] public def execMemSoaHiCore (d : @& MemSoaDesc) (hi mem : ByteArray)
+@[expose, inline] public def execMemSoaHiCore (d : @& MemSoaDesc) (hi mem : ByteArray)
     (hhi : hi.size < USize.size) (hs : SoaDescSlotOk hi d) : KernelLinOut Unit :=
   let i0 := Frame.get hi d.sIdx hs.sIdxOk hhi
   let limVal := soaReadLimHi hi hhi d.lim hs.limOk
@@ -861,7 +862,7 @@ public theorem execMemSoaHi_fallback_eq {d : MemSoaDesc} {hi mem hi' mem' : Byte
 
 /-- Zero-allocation CPS flat-`ByteArray` executor for `MemSoaDesc`: identical semantics to
 `execMemSoaHi` with `0` `Option`/`Prod`/`KernelLinOut` heap allocations (`0 inc / 0 dec`). -/
-public def execMemSoaHiCPS {α : Type} (d : @& MemSoaDesc)
+@[inline] public def execMemSoaHiCPS {α : Type} (d : @& MemSoaDesc)
     (hi mem : ByteArray) (hhi : hi.size < USize.size)
     (kOk : (hi' mem' : ByteArray) → execMemSoaHi d hi mem hhi = .ok () hi' mem' → α)
     (kFail : (hi' mem' : ByteArray) → execMemSoaHi d hi mem hhi = .fallback hi' mem' → α) :
@@ -1476,7 +1477,7 @@ public def validateMemSoaState (fn : FnInfo) (liveIn : Array (Array Bool))
               linfo.lim linfo.inclusive true linfo.hCmp? stEnd
 
 /-- Fast linear filter checking whether an instruction is a supported `MemSoaKernel` store. -/
-public def isMemSoaStoreInstr : Instr → Bool
+@[inline] public def isMemSoaStoreInstr : Instr → Bool
   | .st1 .. | .st4 .. | .st8 ..
   | .st1d .. | .st4d .. | .st8d ..
   | .st1x .. | .st4x .. | .st8x .. => true
