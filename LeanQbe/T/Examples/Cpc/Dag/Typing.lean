@@ -142,65 +142,11 @@ end
 
 /-! ## 2. Helper Lemmas on `ArrayPrefix`, `SmtSort`, and `Wire` Validators (`<= std3`) -/
 
-private theorem ite_false_elim {P : Prop} [Decidable P] {b : Bool}
-    (h : (if P then false else b) = true) : ¬ P ∧ b = true := by
-  by_cases hp : P
-  · rw [ite_eq_left hp] at h; cases h
-  · rw [ite_eq_right hp] at h; exact ⟨hp, h⟩
-
-private theorem ite_none_elim {P : Prop} [Decidable P] {α : Type} {x : Option α} {y : α}
-    (h : (if P then none else x) = some y) : ¬ P ∧ x = some y := by
-  by_cases hp : P
-  · rw [ite_eq_left hp] at h; cases h
-  · rw [ite_eq_right hp] at h; exact ⟨hp, h⟩
-
-private theorem ite_some_elim {P : Prop} [Decidable P] {α : Type} {a y : α}
-    (h : (if P then some a else none) = some y) : P ∧ a = y := by
-  by_cases hp : P
-  · rw [ite_eq_left hp] at h; exact ⟨hp, Option.some.inj h⟩
-  · rw [ite_eq_right hp] at h; cases h
-
-private theorem dite_none_elim {P : Prop} [Decidable P] {α : Type} {f : P → Option α} {y : α}
-    (h : (if hp : P then f hp else none) = some y) : ∃ hp : P, f hp = some y := by
-  by_cases hp : P
-  · rw [dite_eq_left hp] at h; exact ⟨hp, h⟩
-  · rw [dite_eq_right hp] at h; cases h
-
-private theorem dite_false_elim {P : Prop} [Decidable P] {f : P → Bool}
-    (h : (if hp : P then f hp else false) = true) : ∃ hp : P, f hp = true := by
-  by_cases hp : P
-  · rw [dite_eq_left hp] at h; exact ⟨hp, h⟩
-  · rw [dite_eq_right hp] at h; cases h
-
-private def checkNodeOpRange (base : Nat) : Nat → Bool
-  | 0 => true
-  | k + 1 =>
-    let c := UInt16.ofNat (base + k)
-    (match NodeOp.ofUInt16? c with | none => true | some op => op.toUInt16 == c) &&
-      checkNodeOpRange base k
-
-private theorem checkNodeOpRange_spec (base : Nat) :
-    ∀ n, checkNodeOpRange base n = true → ∀ k < n,
-      let c := UInt16.ofNat (base + k)
-      (match NodeOp.ofUInt16? c with | none => true | some op => op.toUInt16 == c) = true
-  | 0, _, _, hk => False.elim (Nat.not_lt_zero _ hk)
-  | n + 1, h, k, hk => by
-    dsimp only [checkNodeOpRange] at h
-    rw [Bool.and_eq_true] at h
-    by_cases hkn : k = n
-    · subst hkn; exact h.1
-    · exact checkNodeOpRange_spec base n h.2 k (Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hk) hkn)
-
-private theorem dite_ne_none {P : Prop} [inst : Decidable P] {α : Type}
-    {t : P → Option α} {e : Option α} (hnp : ¬ P) (he : e = none) :
-    dite P t (fun _ => e) = none := by
-  cases inst with
-  | isTrue hp => exact (hnp hp).elim
-  | isFalse _ => exact he
-
-private theorem u16_ne_of_le {c k : UInt16} (hle : 214 ≤ c.toNat) (hk : k.toNat < 214) :
-    ¬ (c = k) := by
-  intro heq; subst heq; exact Nat.not_lt.mpr hle hk
+private abbrev ite_false_elim := @Wire.ite_false_elim
+private abbrev ite_none_elim := @Wire.ite_none_elim
+private abbrev ite_some_elim := @Wire.ite_some_elim
+private abbrev dite_none_elim := @Wire.dite_none_elim
+private abbrev dite_false_elim := @Wire.dite_false_elim
 
 public theorem arrayPrefix_getElem {α : Type} {a b : Array α} (hp : ArrayPrefix a b)
     {i : Nat} (hi : i < a.size) :
@@ -208,34 +154,15 @@ public theorem arrayPrefix_getElem {α : Type} {a b : Array α} (hp : ArrayPrefi
   have hib : i < b.size := Nat.lt_of_lt_of_le hi hp.1
   exact Option.some.inj ((Array.getElem?_eq_getElem hib).symm.trans (hp.2 i hi))
 
-public theorem arityCode_beq_iff (a b : ArityCode) : (a == b) = true ↔ a = b := by
-  cases a <;> cases b <;> decide
+public theorem arityCode_beq_iff (a b : ArityCode) : (a == b) = true ↔ a = b :=
+  ArityCode.beq_iff a b
 
-public theorem symKind_beq_iff (a b : SymKind) : (a == b) = true ↔ a = b := by
-  cases a <;> cases b <;> decide
+public theorem symKind_beq_iff (a b : SymKind) : (a == b) = true ↔ a = b :=
+  SymKind.beq_iff a b
 
 public theorem toUInt16_of_nodeOpOfUInt16? {w : UInt16} {op : NodeOp}
-    (h : NodeOp.ofUInt16? w = some op) : op.toUInt16 = w := by
-  have hchk (base n : Nat) (hok : checkNodeOpRange base n = true)
-      (hlo : base ≤ w.toNat) (hhi : w.toNat < base + n) : op.toUInt16 = w := by
-    have hk := checkNodeOpRange_spec base n hok (w.toNat - base) (by omega)
-    dsimp only at hk
-    rw [show base + (w.toNat - base) = w.toNat by omega, UInt16.ofNat_toNat, h] at hk
-    exact beq_iff_eq.mp hk
-  by_cases h1 : w.toNat < 64
-  · exact hchk 0 64 rfl (Nat.zero_le _) h1
-  · by_cases h2 : w.toNat < 128
-    · exact hchk 64 64 rfl (by omega) h2
-    · by_cases h3 : w.toNat < 192
-      · exact hchk 128 64 rfl (by omega) h3
-      · by_cases h4 : w.toNat < 214
-        · exact hchk 192 22 rfl (by omega) h4
-        · have hnone : NodeOp.ofUInt16? w = none := by
-            have hle : 214 ≤ w.toNat := Nat.le_of_not_lt h4
-            unfold NodeOp.ofUInt16? NodeOp.ofUInt16?.match_1; dsimp only
-            repeat refine dite_ne_none (u16_ne_of_le hle (by decide)) ?_
-            rfl
-          rw [hnone] at h; cases h
+    (h : NodeOp.ofUInt16? w = some op) : op.toUInt16 = w :=
+  NodeOp.toUInt16_of_ofUInt16? h
 
 public theorem DagView.checkWf_iff (d : DagView) : d.checkWf = true ↔ d.Wf :=
   Iff.rfl
@@ -519,40 +446,13 @@ public theorem resolveSymTable?_inv (localPool : Array UInt32) (sorts : Array Sm
           pref.size = acc.size + k ∧
           ArrayPrefix pref out ∧
           out[acc.size + k]? = some entry ∧
-          resolveSymRec? localPool sorts pref rs[k] = some entry) := by
-  induction rs with
-  | nil =>
-    intro acc out h
-    dsimp only [resolveSymTable?] at h
-    rcases Option.some.inj h with rfl
-    exact ⟨arrayPrefix_refl acc, by simp, fun k hk => by simp at hk⟩
-  | cons r rs ih =>
-    intro acc out h
-    dsimp only [resolveSymTable?] at h
-    cases hrec : resolveSymRec? localPool sorts acc r with
-    | none => rw [hrec] at h; cases h
-    | some entry =>
-      rw [hrec] at h; dsimp only at h
-      rcases ih (acc.push entry) out h with ⟨hpfx, hsz, hstep⟩
-      have hsz' : out.size = acc.size + (r :: rs).length := by
-        simpa [Array.size_push, List.length_cons, Nat.add_assoc, Nat.add_left_comm,
-          Nat.add_comm] using hsz
-      refine ⟨arrayPrefix_trans (arrayPrefix_push acc entry) hpfx, hsz', ?_⟩
-      intro k hk
-      cases k with
-      | zero =>
-        have hltP : acc.size < (acc.push entry).size := by simp
-        have hget : out[acc.size + 0]? = some entry := by
-          have h1 := hpfx.2 acc.size hltP
-          simpa [Array.getElem_push_eq] using h1
-        exact ⟨acc, entry, by omega, arrayPrefix_trans (arrayPrefix_push acc entry) hpfx,
-          hget, hrec⟩
-      | succ k' =>
-        have hk' : k' < rs.length := Nat.lt_of_succ_lt_succ hk
-        rcases hstep k' hk' with ⟨pref, entry', hpsz, hppfx, hget', hprec⟩
-        have hidx : (acc.push entry).size + k' = acc.size + (k' + 1) := by
-          simp [Array.size_push]; omega
-        exact ⟨pref, entry', by omega, hppfx, by rwa [← hidx], hprec⟩
+          resolveSymRec? localPool sorts pref rs[k] = some entry) :=
+  Wire.tableFold_inv (resolveSymRec? localPool sorts)
+    (fun rs acc => resolveSymTable? localPool sorts rs acc)
+    (fun _ => rfl)
+    (fun r _ acc => by
+      dsimp only [resolveSymTable?]; cases resolveSymRec? localPool sorts acc r <;> rfl)
+    rs
 
 /-! ### Node Table & Step Stream Inversion (`validateNodeRec?`, `validateNodeTable?`) -/
 
@@ -578,121 +478,87 @@ public theorem validateNodeRec?_inv {localPool : Array UInt32} {localLits : Arra
       vid < syms.size ∧
       (∀ hv : vid < syms.size, (syms[vid]).1 = .varSym ∧ (syms[vid]).2.args = [] ∧
         (syms[vid]).2.ret = info.sort)) := by
-  unfold validateNodeRec? at h
-  rcases dite_none_elim h with ⟨hSort, h⟩
-  dsimp only [bind, Option.bind] at h
-  cases hop : NodeOp.ofUInt16? r.op with
-  | none => rw [hop] at h; cases h
-  | some op =>
-    rw [hop] at h; dsimp only at h
-    have hopEq : op.toUInt16 = r.op := toUInt16_of_nodeOpOfUInt16? hop
-    cases har : r.ar with
-    | symRef =>
-      rw [har] at h; dsimp only at h
-      rcases ite_none_elim h with ⟨hbad, h⟩
-      rcases dite_none_elim h with ⟨hSym, h⟩
-      rcases ite_some_elim h with ⟨hok, rfl⟩
-      have hopSym : op = .symRef := by
-        cases op <;> first | rfl | exact (hbad rfl).elim
-      have ha1 : r.a1 = 0 := by
-        by_cases h1 : r.a1 == 0
-        · exact beq_iff_eq.mp h1
-        · exfalso
-          have hne : (r.a1 != 0) = true := by simp [bne, h1]
-          exact hbad (by simp [hne])
-      have hrop : r.op = NodeOp.symRef.toUInt16 := by rw [← hopEq, hopSym]
-      simp only [Bool.and_eq_true, List.isEmpty_iff, beq_iff_eq] at hok
-      refine ⟨hSort, ⟨op, rfl⟩, fun _ => rfl, fun _ => rfl, fun _ => hSym,
-        fun hc => (by cases hc), ?_⟩
-      intro vid hv
-      dsimp only at hv
-      rcases ite_some_elim hv with ⟨hvk, rfl⟩
-      exact ⟨rfl, hrop, ha1, rfl, hSym, fun _ => ⟨(symKind_beq_iff _ _).mp hvk, hok.1, hok.2⟩⟩
-    | symApp =>
-      rw [har] at h; dsimp only at h
-      rcases ite_none_elim h with ⟨_, h⟩
-      rcases dite_none_elim h with ⟨hOff, h⟩
-      rcases dite_none_elim h with ⟨hSym, h⟩
-      rcases ite_none_elim h with ⟨_, h⟩
-      cases hex : extractPoolChildren? localPool acc.size (r.a0.toNat + 1) (r.a1.toNat - 1) with
-      | none => rw [hex] at h; cases h
-      | some argIds =>
-        rw [hex] at h; dsimp only at h
+  by_cases hLitAr : r.ar = .literal
+  · rcases Wire.validateNodeRec?_lit_inv h hLitAr with
+      ⟨hSort, op, limbs, hop, hlim, hex, hsort, hnoVar, hlit⟩
+    have hopEq : r.op = op.toUInt16 := (toUInt16_of_nodeOpOfUInt16? hop).symm
+    have hnotSr : r.ar = .symRef → r.a0.toNat < syms.size :=
+      fun hc => by cases hLitAr.symm.trans hc
+    have hnotSa : r.ar = .symApp → r.a0.toNat < localPool.size ∧
+        (∀ ho : r.a0.toNat < localPool.size, localPool[r.a0.toNat].toNat < syms.size) :=
+      fun hc => by cases hLitAr.symm.trans hc
+    have hnotVar : ∀ vid, info.varSymId? = some vid →
+        r.ar = .symRef ∧ r.op = NodeOp.symRef.toUInt16 ∧ r.a1 = 0 ∧ r.a0.toNat = vid ∧
+        vid < syms.size ∧
+        (∀ hv : vid < syms.size, (syms[vid]).1 = .varSym ∧ (syms[vid]).2.args = [] ∧
+          (syms[vid]).2.ret = info.sort) :=
+      fun _ hv => by rw [hnoVar] at hv; cases hv
+    refine ⟨hSort, ⟨op, hop⟩, fun _ => hsort, fun _ => ?_, hnotSr, hnotSa, hnotVar⟩
+    have hnotIntPos (hne : op ≠ .intPos) : r.op ≠ NodeOp.intPos.toUInt16 :=
+      fun heq => hne (NodeOp.toUInt16_injective (hopEq.symm.trans heq))
+    have harF : (ArityCode.literal != .literal) = false := rfl
+    rcases hlit with ⟨rfl, hsI, hnz, hnat⟩ | ⟨rfl, _, _, _, hnat⟩ | ⟨rfl, _, _, hnat⟩ |
+        ⟨_, rfl, _, _, hnat⟩ | ⟨rfl, _, _, hnat⟩
+    · have hlimF : decide (r.a0.toNat + r.a1.toNat > localLits.size) = false :=
+        decide_eq_false (Nat.not_lt.mpr hlim)
+      rw [hnat, hLitAr, hopEq, hsI, hex]; simp [harF, hlimF, hnz]
+    all_goals
+      rw [hnat, hLitAr, harF, bne_iff_ne.mpr (hnotIntPos (by decide))]; rfl
+  · unfold validateNodeRec? at h
+    rcases dite_none_elim h with ⟨hSort, h⟩
+    dsimp only [bind, Option.bind] at h
+    cases hop : NodeOp.ofUInt16? r.op with
+    | none => rw [hop] at h; cases h
+    | some op =>
+      rw [hop] at h; dsimp only at h
+      have hopEq : op.toUInt16 = r.op := toUInt16_of_nodeOpOfUInt16? hop
+      cases har : r.ar with
+      | literal => exact (hLitAr har).elim
+      | symRef =>
+        rw [har] at h; dsimp only at h
+        rcases ite_none_elim h with ⟨hbad, h⟩
+        rcases dite_none_elim h with ⟨hSym, h⟩
+        rcases ite_some_elim h with ⟨hok, rfl⟩
+        simp only [Bool.or_eq_true, not_or] at hbad
+        have hopSym : op = .symRef := by
+          cases heq : op == .symRef
+          · exact False.elim (hbad.1 (by simp [bne, heq]))
+          · exact (NodeOp.beq_iff _ _).mp heq
+        have ha1 : r.a1 = 0 := Classical.not_not.mp (mt bne_iff_ne.mpr hbad.2)
+        subst hopSym
+        simp only [Bool.and_eq_true, List.isEmpty_iff, beq_iff_eq] at hok
+        refine ⟨hSort, ⟨.symRef, rfl⟩, fun _ => rfl, fun _ => rfl, fun _ => hSym,
+          (fun hc => by cases hc), fun vid hv => ?_⟩
+        rcases ite_some_elim hv with ⟨hvk, rfl⟩
+        exact ⟨rfl, hopEq.symm, ha1, rfl, hSym,
+          fun _ => ⟨(SymKind.beq_iff _ _).mp hvk, hok.1, hok.2⟩⟩
+      | symApp =>
+        rw [har] at h; dsimp only at h
+        rcases ite_none_elim h with ⟨_, h⟩
+        rcases dite_none_elim h with ⟨hOff, h⟩
+        rcases dite_none_elim h with ⟨hSym, h⟩
+        rcases ite_none_elim h with ⟨_, h⟩
+        cases hex : extractPoolChildren? localPool acc.size (r.a0.toNat + 1) (r.a1.toNat - 1) with
+        | none => rw [hex] at h; cases h
+        | some _ =>
+          rw [hex] at h; rcases (ite_some_elim h).2 with rfl
+          exact ⟨hSort, ⟨op, rfl⟩, fun _ => rfl, fun _ => rfl,
+            (fun hc => by cases hc), (fun _ => ⟨hOff, fun _ => hSym⟩), (fun _ hv => by cases hv)⟩
+      | inline0 | inline1 | inline2 =>
+        rw [har] at h; dsimp only at h
+        rcases ite_none_elim h with ⟨_, h⟩
         rcases (ite_some_elim h).2 with rfl
         exact ⟨hSort, ⟨op, rfl⟩, fun _ => rfl, fun _ => rfl,
-          fun hc => (by cases hc), fun _ => ⟨hOff, fun _ => hSym⟩, fun _ hv => (by cases hv)⟩
-    | literal =>
-      rw [har] at h; dsimp only at h
-      rcases ite_none_elim h with ⟨hlim, h⟩
-      cases hex : extractLitLimbs? localLits r.a0.toNat r.a1.toNat with
-      | none => rw [hex] at h; cases h
-      | some limbs =>
-        rw [hex] at h; dsimp only at h
-        cases op with
-        | intPos =>
-          dsimp only at h
-          rcases ite_some_elim h with ⟨hok, rfl⟩
-          simp only [Bool.and_eq_true, beq_iff_eq] at hok
-          refine ⟨hSort, ⟨.intPos, rfl⟩, fun _ => hok.1.symm, fun _ => ?_,
-            fun hc => (by cases hc), fun hc => (by cases hc), fun _ hv => (by cases hv)⟩
-          have hrop : r.op = NodeOp.intPos.toUInt16 := hopEq.symm
-          have hlimF : decide (r.a0.toNat + r.a1.toNat > localLits.size) = false :=
-            decide_eq_false hlim
-          rw [hrop, hok.1]
-          simp [hlimF, hok.2]; rfl
-        | intNeg =>
-          dsimp only at h
-          rcases ite_some_elim h with ⟨hok, rfl⟩
-          simp only [Bool.and_eq_true, beq_iff_eq] at hok
-          have hrop : r.op = NodeOp.intNeg.toUInt16 := hopEq.symm
-          refine ⟨hSort, ⟨.intNeg, rfl⟩, fun _ => hok.1.1.symm, fun _ => ?_,
-            fun hc => (by cases hc), fun hc => (by cases hc), fun _ hv => (by cases hv)⟩
-          rw [hrop]; rfl
-        | realLit =>
-          dsimp only at h
-          rcases ite_some_elim h with ⟨hok, rfl⟩
-          simp only [Bool.and_eq_true, beq_iff_eq] at hok
-          have hrop : r.op = NodeOp.realLit.toUInt16 := hopEq.symm
-          refine ⟨hSort, ⟨.realLit, rfl⟩, fun _ => hok.1.symm, fun _ => ?_,
-            fun hc => (by cases hc), fun hc => (by cases hc), fun _ hv => (by cases hv)⟩
-          rw [hrop]; rfl
-        | bvLit =>
-          dsimp only at h
-          cases hs : sorts[r.sortId.toNat] with
-          | bv w =>
-            rw [hs] at h; dsimp only at h
-            rcases (ite_some_elim h).2 with rfl
-            have hrop : r.op = NodeOp.bvLit.toUInt16 := hopEq.symm
-            refine ⟨hSort, ⟨.bvLit, rfl⟩, fun _ => hs.symm, fun _ => ?_,
-              fun hc => (by cases hc), fun hc => (by cases hc), fun _ hv => (by cases hv)⟩
-            rw [hrop]; rfl
-          | bool | int | real | array _ _ | usort _ | seq _ | char | regLan | dt _ =>
-            rw [hs] at h; cases h
-        | strLit =>
-          dsimp only at h
-          rcases ite_some_elim h with ⟨hok, rfl⟩
-          simp only [Bool.and_eq_true, beq_iff_eq] at hok
-          have hrop : r.op = NodeOp.strLit.toUInt16 := hopEq.symm
-          refine ⟨hSort, ⟨.strLit, rfl⟩, fun _ => hok.1.symm, fun _ => ?_,
-            fun hc => (by cases hc), fun hc => (by cases hc), fun _ hv => (by cases hv)⟩
-          rw [hrop]; rfl
-        | _ => cases h
-    | inline0 | inline1 | inline2 =>
-      rw [har] at h; dsimp only at h
-      rcases ite_none_elim h with ⟨_, h⟩
-      rcases (ite_some_elim h).2 with rfl
-      exact ⟨hSort, ⟨op, rfl⟩, fun _ => rfl, fun _ => rfl,
-        fun hc => (by cases hc), fun hc => (by cases hc), fun _ hv => (by cases hv)⟩
-    | pooled =>
-      rw [har] at h; dsimp only at h
-      rcases ite_none_elim h with ⟨_, h⟩
-      cases hex : extractPoolChildren? localPool acc.size r.a0.toNat r.a1.toNat with
-      | none => rw [hex] at h; cases h
-      | some cs =>
-        rw [hex] at h; dsimp only at h
-        rcases (ite_some_elim h).2 with rfl
-        exact ⟨hSort, ⟨op, rfl⟩, fun _ => rfl, fun _ => rfl,
-          fun hc => (by cases hc), fun hc => (by cases hc), fun _ hv => (by cases hv)⟩
+          (fun hc => by cases hc), (fun hc => by cases hc), (fun _ hv => by cases hv)⟩
+      | pooled =>
+        rw [har] at h; dsimp only at h
+        rcases ite_none_elim h with ⟨_, h⟩
+        cases hex : extractPoolChildren? localPool acc.size r.a0.toNat r.a1.toNat with
+        | none => rw [hex] at h; cases h
+        | some _ =>
+          rw [hex] at h; rcases (ite_some_elim h).2 with rfl
+          exact ⟨hSort, ⟨op, rfl⟩, fun _ => rfl, fun _ => rfl,
+            (fun hc => by cases hc), (fun hc => by cases hc), (fun _ hv => by cases hv)⟩
 
 public theorem validateNodeTable?_inv (localPool : Array UInt32) (localLits : Array UInt64)
     (sorts : Array SmtSort) (syms : Array (SymKind × FunSig)) (rs : List NodeRec) :
@@ -705,40 +571,13 @@ public theorem validateNodeTable?_inv (localPool : Array UInt32) (localLits : Ar
           pref.size = acc.size + k ∧
           ArrayPrefix pref out ∧
           out[acc.size + k]? = some info ∧
-          validateNodeRec? localPool localLits sorts syms pref rs[k] = some info) := by
-  induction rs with
-  | nil =>
-    intro acc out h
-    dsimp only [validateNodeTable?] at h
-    rcases Option.some.inj h with rfl
-    exact ⟨arrayPrefix_refl acc, by simp, fun k hk => by simp at hk⟩
-  | cons r rs ih =>
-    intro acc out h
-    dsimp only [validateNodeTable?] at h
-    cases hrec : validateNodeRec? localPool localLits sorts syms acc r with
-    | none => rw [hrec] at h; cases h
-    | some info =>
-      rw [hrec] at h; dsimp only at h
-      rcases ih (acc.push info) out h with ⟨hpfx, hsz, hstep⟩
-      have hsz' : out.size = acc.size + (r :: rs).length := by
-        simpa [Array.size_push, List.length_cons, Nat.add_assoc, Nat.add_left_comm,
-          Nat.add_comm] using hsz
-      refine ⟨arrayPrefix_trans (arrayPrefix_push acc info) hpfx, hsz', ?_⟩
-      intro k hk
-      cases k with
-      | zero =>
-        have hltP : acc.size < (acc.push info).size := by simp
-        have hget : out[acc.size + 0]? = some info := by
-          have h1 := hpfx.2 acc.size hltP
-          simpa [Array.getElem_push_eq] using h1
-        exact ⟨acc, info, by omega, arrayPrefix_trans (arrayPrefix_push acc info) hpfx,
-          hget, hrec⟩
-      | succ k' =>
-        have hk' : k' < rs.length := Nat.lt_of_succ_lt_succ hk
-        rcases hstep k' hk' with ⟨pref, info', hpsz, hppfx, hget', hprec⟩
-        have hidx : (acc.push info).size + k' = acc.size + (k' + 1) := by
-          simp [Array.size_push]; omega
-        exact ⟨pref, info', by omega, hppfx, by rwa [← hidx], hprec⟩
+          validateNodeRec? localPool localLits sorts syms pref rs[k] = some info) :=
+  Wire.tableFold_inv (validateNodeRec? localPool localLits sorts syms)
+    (fun rs acc => validateNodeTable? localPool localLits sorts syms rs acc)
+    (fun _ => rfl)
+    (fun r _ acc => by
+      dsimp only [validateNodeTable?]
+      cases validateNodeRec? localPool localLits sorts syms acc r <;> rfl) rs
 
 public theorem allBoolNodeIdsB_spec {nodeInfos : Array ValidNodeInfo} {ids : List TermId}
     (h : allBoolNodeIdsB nodeInfos ids = true) :
@@ -847,26 +686,31 @@ public theorem validateCertStepsLoop_concl_bool (p : Prob) (c : Cert)
         have hboolEq : allNodes[t.header.concl.toNat].sort = .bool := by
           simpa [bne_iff_ne] using hbool
         exact ⟨by simp [hopc], hflEq, hfrEq, hConcl, hboolEq⟩
-      · cases opc with
-        | assume =>
-          dsimp only at h
+      · have hopcCases : opc = .assume ∨ opc = .lemma ∨ opc = .push ∨ opc = .pop ∨
+            validateCertStepsLoop p c allNodes (stepIdx + 1)
+              (facts.push (some s.header.concl)) scopes rest = true := by
+          cases opc with
+          | assume => exact Or.inl rfl
+          | lemma  => exact Or.inr (Or.inl rfl)
+          | push   => exact Or.inr (Or.inr (Or.inl rfl))
+          | pop    => exact Or.inr (Or.inr (Or.inr (Or.inl rfl)))
+          | _      => exact Or.inr (Or.inr (Or.inr (Or.inr h)))
+        rcases hopcCases with rfl | rfl | rfl | rfl | hother
+        · dsimp only at h
           rcases ite_false_elim h with ⟨_, h⟩
           rcases dite_false_elim h with ⟨_, h⟩
           rw [Bool.and_eq_true] at h
           exact ih _ _ _ h.2 t hmem
-        | lemma =>
-          dsimp only at h
+        · dsimp only at h
           rcases ite_false_elim h with ⟨_, h⟩
           rcases dite_false_elim h with ⟨_, h⟩
           rw [Bool.and_eq_true] at h
           exact ih _ _ _ h.2 t hmem
-        | push =>
-          dsimp only at h
+        · dsimp only at h
           rcases ite_false_elim h with ⟨_, h⟩
           rw [Bool.and_eq_true] at h
           exact ih _ _ _ h.2 t hmem
-        | pop =>
-          dsimp only at h
+        · dsimp only at h
           cases scopes with
           | nil => cases h
           | cons sc scopesTail =>
@@ -883,8 +727,7 @@ public theorem validateCertStepsLoop_concl_bool (p : Prob) (c : Cert)
                 dsimp only at h
                 rw [Bool.and_eq_true] at h
                 exact ih _ _ _ h.2 t hmem
-        | _ =>
-          exact ih _ _ _ h t hmem
+        · exact ih _ _ _ hother t hmem
 
 /-! ## 3. Master `DagView.Wf` & `Prob.Wf` Decomposition Theorems (`<= std3`) -/
 
@@ -1388,39 +1231,36 @@ public theorem DagView.prob_closure_of_probWf {d : DagView} (hpwf : d.prob.Wf)
       d.natLitAt?_prob_of_sortId_lt hn hsortP,
       d.varBinderAt?_prob_of_bounds hn hsortP hsrP⟩
 
-/-- Every `PROB.ASSERT` id in a well-formed DAG is an in-bounds `Bool`-sorted `PROB` node. -/
-public theorem DagView.asserts_bool_of_wf {d : DagView} (hwf : d.Wf)
-    {tid : TermId} (htid : tid ∈ d.prob.asserts.toList) :
+private theorem prob_boolIds_of_wf {d : DagView} (hwf : d.Wf)
+    (ids : Array TermId) {tid : TermId} (htid : tid ∈ ids.toList)
+    (hBool : ∀ pSorts pSyms pNodes, validateProbTables? d.prob = some (pSorts, pSyms, pNodes) →
+      allBoolNodeIdsB pNodes ids.toList = true) :
     tid.toNat < d.prob.nodes.size ∧ tid.toNat < d.nNodes ∧ d.nodeSort tid.toNat = .bool := by
   rcases d.wf_iff_validateTables.mp hwf with ⟨allSorts, allSyms, allNodes, hvt, _⟩
   rcases d.validateTables?_inv hvt with
     ⟨_, pSorts, pSyms, pNodes, hvp, _, _, _, _, _, _, _, _, _, hpfxN⟩
-  rcases validateProbTables?_inv hvp with ⟨_, _, _, _, _, hpNodesSz, _, _, _, hass, _⟩
-  rcases allBoolNodeIdsB_spec hass tid htid with ⟨hltP, hboolP⟩
+  rcases validateProbTables?_inv hvp with ⟨_, _, _, _, _, hpNodesSz, _, _, _, _, _⟩
+  rcases allBoolNodeIdsB_spec (hBool pSorts pSyms pNodes hvp) tid htid with ⟨hltP, hboolP⟩
   have hltProb : tid.toNat < d.prob.nodes.size := by omega
-  have hltAll : tid.toNat < d.nNodes := by unfold nNodes; omega
+  have hltAll : tid.toNat < d.nNodes := by unfold DagView.nNodes; omega
   rcases d.allNodes_node_spec hvt hltAll with ⟨_, info, _, hgetAll, hsortEq, _, _⟩
-  have hget := hpfxN.2 tid.toNat hltP
-  have hinfoEq : info = pNodes[tid.toNat] := Option.some.inj (hgetAll.symm.trans hget)
-  refine ⟨hltProb, hltAll, ?_⟩
-  rw [← hsortEq, hinfoEq, hboolP]
+  have hinfoEq : info = pNodes[tid.toNat] :=
+    Option.some.inj (hgetAll.symm.trans (hpfxN.2 tid.toNat hltP))
+  exact ⟨hltProb, hltAll, by rw [← hsortEq, hinfoEq, hboolP]⟩
+
+/-- Every `PROB.ASSERT` id in a well-formed DAG is an in-bounds `Bool`-sorted `PROB` node. -/
+public theorem DagView.asserts_bool_of_wf {d : DagView} (hwf : d.Wf)
+    {tid : TermId} (htid : tid ∈ d.prob.asserts.toList) :
+    tid.toNat < d.prob.nodes.size ∧ tid.toNat < d.nNodes ∧ d.nodeSort tid.toNat = .bool :=
+  prob_boolIds_of_wf hwf d.prob.asserts htid
+    (fun _ _ _ hvp => (validateProbTables?_inv hvp).2.2.2.2.2.2.2.2.2.1)
 
 /-- Every `PROB.LEMMA` id in a well-formed DAG is an in-bounds `Bool`-sorted `PROB` node. -/
 public theorem DagView.lemmas_bool_of_wf {d : DagView} (hwf : d.Wf)
     {tid : TermId} (htid : tid ∈ d.prob.lemmas.toList) :
-    tid.toNat < d.prob.nodes.size ∧ tid.toNat < d.nNodes ∧ d.nodeSort tid.toNat = .bool := by
-  rcases d.wf_iff_validateTables.mp hwf with ⟨allSorts, allSyms, allNodes, hvt, _⟩
-  rcases d.validateTables?_inv hvt with
-    ⟨_, pSorts, pSyms, pNodes, hvp, _, _, _, _, _, _, _, _, _, hpfxN⟩
-  rcases validateProbTables?_inv hvp with ⟨_, _, _, _, _, hpNodesSz, _, _, _, _, hlem⟩
-  rcases allBoolNodeIdsB_spec hlem tid htid with ⟨hltP, hboolP⟩
-  have hltProb : tid.toNat < d.prob.nodes.size := by omega
-  have hltAll : tid.toNat < d.nNodes := by unfold nNodes; omega
-  rcases d.allNodes_node_spec hvt hltAll with ⟨_, info, _, hgetAll, hsortEq, _, _⟩
-  have hget := hpfxN.2 tid.toNat hltP
-  have hinfoEq : info = pNodes[tid.toNat] := Option.some.inj (hgetAll.symm.trans hget)
-  refine ⟨hltProb, hltAll, ?_⟩
-  rw [← hsortEq, hinfoEq, hboolP]
+    tid.toNat < d.prob.nodes.size ∧ tid.toNat < d.nNodes ∧ d.nodeSort tid.toNat = .bool :=
+  prob_boolIds_of_wf hwf d.prob.lemmas htid
+    (fun _ _ _ hvp => (validateProbTables?_inv hvp).2.2.2.2.2.2.2.2.2.2)
 
 /-- Every `CERT.STEP` conclusion in a well-formed DAG is an in-bounds `Bool`-sorted node. -/
 public theorem DagView.step_concl_bool_of_wf {d : DagView} (hwf : d.Wf)
@@ -1485,11 +1325,12 @@ public theorem DagView.quantifierFree_nodeOp {d : DagView} (hqf : d.QuantifierFr
     unfold isNonBinderRecB at hnb
     simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at hnb
     have hopEq : op.toUInt16 = r.op := toUInt16_of_nodeOpOfUInt16? hop
-    cases op with
-    | forallOp => exact (hnb.1.1 hopEq.symm).elim
-    | existsOp => exact (hnb.1.2 hopEq.symm).elim
-    | lambdaOp => exact (hnb.2 hopEq.symm).elim
-    | _ => rfl
+    apply Bool.eq_false_iff.mpr
+    intro hbind
+    rcases (Wire.isBinderNodeOp_eq_true_iff op).mp hbind with rfl | rfl | rfl
+    · exact hnb.1.1 hopEq.symm
+    · exact hnb.1.2 hopEq.symm
+    · exact hnb.2 hopEq.symm
 
 /-- `DagView.FullWf` is definitionally equivalent to `DagView.FullWfMode .qfBasic`. -/
 public theorem DagView.fullWf_iff_fullWfMode_qfBasic (d : DagView) :
