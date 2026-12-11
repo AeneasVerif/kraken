@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import ast
+import contextlib
+import io
 import json
 import os
 import struct
@@ -1754,6 +1756,228 @@ theorem t1 : True := by
                 if not any(kw.arg == "timeout" for kw in node.keywords):
                     missing.append(node.lineno)
         self.assertEqual(missing, [], f"subprocess call(s) missing timeout=: lines {missing}")
+
+    def test_priv_regression_guard_ratchet_and_unbaselined_existing(self) -> None:
+        def write_mod_artifacts(d: Path, mod: str, pub_sz: int, priv_sz: int, mtime: int) -> None:
+            for ext, sz in ((".olean", pub_sz), (".olean.private", priv_sz)):
+                p = d / f"{mod}{ext}"
+                p.write_bytes(b"LEAN" + b"X" * sz)
+                os.utime(p, (mtime, mtime))
+
+        def run_aob(repo: Path, *extra: str) -> subprocess.CompletedProcess[str]:
+            return subprocess.run(
+                [sys.executable, "-B", str(SCRIPTS_DIR / "audit_olean_bloat.py"), "--root", str(repo), *extra],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=30,
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base_dir = Path(tmp)
+            repo = base_dir / "repo"
+            warm_dir = base_dir / "warm" / ".lake" / "build" / "lib" / "lean"
+            local_dir = repo / ".lake" / "build" / "lib" / "lean"
+            repo.mkdir(parents=True)
+            warm_dir.mkdir(parents=True)
+            local_dir.mkdir(parents=True)
+
+            t0 = int(time.time()) - 5_000
+            git_env = {
+                "GIT_AUTHOR_NAME": "Test",
+                "GIT_AUTHOR_EMAIL": "test@example.com",
+                "GIT_AUTHOR_DATE": f"{t0} +0000",
+                "GIT_COMMITTER_NAME": "Test",
+                "GIT_COMMITTER_EMAIL": "test@example.com",
+                "GIT_COMMITTER_DATE": f"{t0} +0000",
+            }
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True, timeout=30)
+            (repo / "BaseMod.lean").write_text("module\ndef x : Nat := 1\n", encoding="utf-8")
+            (repo / "UserMod.lean").write_text(
+                "module\npublic import BaseMod\ntheorem u : True := trivial\n", encoding="utf-8"
+            )
+            (repo / "UnbaselinedMod.lean").write_text("module\ndef ub : Nat := 0\n", encoding="utf-8")
+            (repo / "Unrelated.lean").write_text("module\ntheorem un : True := trivial\n", encoding="utf-8")
+            subprocess.run(
+                ["git", "add", "BaseMod.lean", "UserMod.lean", "UnbaselinedMod.lean", "Unrelated.lean"],
+                cwd=repo,
+                check=True,
+                timeout=30,
+            )
+            subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=repo, env=git_env, check=True, timeout=30)
+
+            for nm, p_sz in (("BaseMod", 500_000), ("UserMod", 500_000), ("Unrelated", 10_000_000)):
+                write_mod_artifacts(warm_dir, nm, 10_000, p_sz, t0 + 100)
+
+            # 1. Non-.lean edit skips `.olean` dir scanning completely via fast-path.
+            (repo / "NOTES.md").write_text("docs\n", encoding="utf-8")
+            buf = io.StringIO()
+            with mock.patch.object(aob, "_scan_and_census_olean_dirs") as mock_scan:
+                with contextlib.redirect_stdout(buf):
+                    rc = aob.main([
+                        "--root", str(repo), "--warm-dir", str(warm_dir), "--base", "HEAD",
+                        "--top", "0", "--no-census", "--fail-on-priv-regression", "0.0", "--json",
+                    ])
+                self.assertEqual(rc, 0)
+                self.assertEqual(json.loads(buf.getvalue())["priv_regression"]["rdeps_count"], 0)
+                mock_scan.assert_not_called()
+
+            # 2. Shrink BaseMod priv + unchanged UserMod + pre-existing UnbaselinedMod absent from warm -> OK!
+            (repo / "BaseMod.lean").write_text("module\ndef x : Nat := 2\n", encoding="utf-8")
+            (repo / "UnbaselinedMod.lean").write_text("module\ndef ub : Nat := 1\n", encoding="utf-8")
+            os.utime(repo / "BaseMod.lean", (t0 + 200, t0 + 200))
+            os.utime(repo / "UnbaselinedMod.lean", (t0 + 200, t0 + 200))
+            write_mod_artifacts(local_dir, "BaseMod", 10_000, 400_000, t0 + 300)
+            write_mod_artifacts(local_dir, "UserMod", 10_000, 500_000, t0 + 300)
+            write_mod_artifacts(local_dir, "UnbaselinedMod", 10_000, 3_000_000, t0 + 300)
+
+            proc_ok = run_aob(
+                repo, "--warm-dir", str(warm_dir), "--base", "HEAD",
+                "--top", "0", "--fail-on-priv-regression", "0.0", "--json",
+            )
+            self.assertEqual(proc_ok.returncode, 0, proc_ok.stderr)
+            priv_ok = json.loads(proc_ok.stdout)["priv_regression"]
+            self.assertFalse(priv_ok["exceeded"])
+            self.assertEqual(priv_ok["checked_count"], 2)
+            self.assertEqual(priv_ok["unbaselined_count"], 1)
+            self.assertAlmostEqual(priv_ok["total_delta_mb"], -0.1, places=2)
+
+            # 3. Grow UserMod `.olean.private` by +150 KB -> net +50 KB fails strict 0.0 MB ratchet.
+            write_mod_artifacts(local_dir, "UserMod", 10_000, 650_000, t0 + 400)
+            proc_fail = run_aob(
+                repo, "--warm-dir", str(warm_dir), "--base", "HEAD",
+                "--top", "0", "--fail-on-priv-regression", "0.0",
+            )
+            self.assertEqual(proc_fail.returncode, 1)
+            self.assertIn("priv regression check", proc_fail.stdout)
+            self.assertIn("FAIL (delta=+0.05 MB, limit=0.00 MB)", proc_fail.stdout)
+            self.assertIn("UserMod", proc_fail.stdout)
+
+            # Raising threshold to 0.1 MB passes; `--base-json` & `--base-olean-dir` match equivalently.
+            proc_tol = run_aob(
+                repo, "--warm-dir", str(warm_dir), "--base", "HEAD",
+                "--top", "0", "--fail-on-priv-regression", "0.1", "--json",
+            )
+            self.assertEqual(proc_tol.returncode, 0, proc_tol.stderr)
+            base_json_path = base_dir / "base.json"
+            base_json_path.write_text(
+                json.dumps({
+                    "top_oleans": [
+                        {"module": "BaseMod", "priv_bytes": 500_004},
+                        {"module": "UserMod", "priv_bytes": 500_004},
+                    ]
+                }),
+                encoding="utf-8",
+            )
+            for extra_args in (["--base-json", str(base_json_path)], ["--base-olean-dir", str(warm_dir)]):
+                proc_ex = run_aob(
+                    repo, "--no-warm-fallback", "--base", "HEAD",
+                    "--top", "0", "--fail-on-priv-regression", "0.0", *extra_args, "--json",
+                )
+                self.assertEqual(proc_ex.returncode, 1)
+                self.assertAlmostEqual(json.loads(proc_ex.stdout)["priv_regression"]["total_delta_mb"], 0.05, places=2)
+
+            # 4. Brand-new module fails vs `warm_dir`, but stays unbaselined when `baseline_kind == "none"`.
+            write_mod_artifacts(local_dir, "BaseMod", 10_000, 500_000, t0 + 400)
+            write_mod_artifacts(local_dir, "UserMod", 10_000, 500_000, t0 + 400)
+            (repo / "NewMod.lean").write_text("module\ndef n : Nat := 1\n", encoding="utf-8")
+            os.utime(repo / "NewMod.lean", (t0 + 200, t0 + 200))
+            write_mod_artifacts(local_dir, "NewMod", 10_000, 200_000, t0 + 400)
+
+            proc_new_fail = run_aob(
+                repo, "--warm-dir", str(warm_dir), "--base", "HEAD",
+                "--top", "0", "--fail-on-priv-regression", "0.0", "--json",
+            )
+            self.assertEqual(proc_new_fail.returncode, 1)
+            self.assertAlmostEqual(json.loads(proc_new_fail.stdout)["priv_regression"]["total_delta_mb"], 0.2, places=2)
+
+            proc_no_base = run_aob(
+                repo, "--no-warm-fallback", "--base", "HEAD",
+                "--top", "0", "--fail-on-priv-regression", "0.0", "--json",
+            )
+            self.assertEqual(proc_no_base.returncode, 0, proc_no_base.stderr)
+            nb_reg = json.loads(proc_no_base.stdout)["priv_regression"]
+            self.assertEqual(nb_reg["baseline_kind"], "none")
+            self.assertEqual(nb_reg["checked_count"], 0)
+
+    def test_exclude_kraken_filters_static_scans(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            for rel, body in (
+                ("Kraken/X64/Bad.lean", "module\ntheorem t : True := by simp [Operation.interp]\n"),
+                ("KrakenTop.lean", "module\ntheorem t2 : True := by simp [OpCode.wp]\n"),
+                ("archive/Old.lean", "module\ntheorem t3 : True := by simp [ArrVals.get]\n"),
+                ("LeanQbe/Clean.lean", "module\ntheorem ok : True := trivial\n"),
+            ):
+                p = repo / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(body, encoding="utf-8")
+
+            base_cmd = [
+                sys.executable, "-B", str(SCRIPTS_DIR / "audit_olean_bloat.py"),
+                "--root", str(repo), "--top", "0", "--no-census",
+                "--check-simp-bombs", "--fail-on-simp-bombs", "--json",
+            ]
+            proc_all = subprocess.run(base_cmd, capture_output=True, text=True, check=False, timeout=30)
+            self.assertEqual(proc_all.returncode, 1)
+            self.assertEqual(json.loads(proc_all.stdout)["simp_bombs_hit_count"], 3)
+
+            proc_excl = subprocess.run(
+                [*base_cmd, "--exclude-kraken"], capture_output=True, text=True, check=False, timeout=30
+            )
+            self.assertEqual(proc_excl.returncode, 0, proc_excl.stderr)
+            excl_data = json.loads(proc_excl.stdout)
+            self.assertEqual(excl_data["simp_bombs_hit_count"], 0)
+            self.assertEqual(excl_data["simp_bombs_scanned_files"], 1)
+
+            (repo / "LeanQbe" / "Bad.lean").write_text(
+                "module\ntheorem bad : True := by simp [Operation.interp]\n", encoding="utf-8"
+            )
+            proc_bad = subprocess.run(
+                [*base_cmd, "--exclude-kraken"], capture_output=True, text=True, check=False, timeout=30
+            )
+            self.assertEqual(proc_bad.returncode, 1)
+            self.assertEqual(json.loads(proc_bad.stdout)["simp_bombs_hit_count"], 1)
+
+            # `--base HEAD --exclude-kraken` excludes both tracked and untracked Kraken files.
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True, timeout=30)
+            subprocess.run(
+                ["git", "add", "LeanQbe/Clean.lean", "Kraken/X64/Bad.lean"],
+                cwd=repo,
+                check=True,
+                timeout=30,
+            )
+            subprocess.run(
+                ["git", "commit", "-q", "-m", "init"],
+                cwd=repo,
+                env={
+                    "GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@e",
+                    "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@e",
+                },
+                check=True,
+                timeout=30,
+            )
+            (repo / "Kraken" / "X64" / "Bad.lean").write_text(
+                "module\ntheorem t : True := by simp [Operation.interp, h]\n", encoding="utf-8"
+            )
+            (repo / "LeanQbe" / "Bad.lean").unlink()
+            proc_diff = subprocess.run(
+                [*base_cmd, "--base", "HEAD", "--exclude-kraken"],
+                capture_output=True, text=True, check=False, timeout=30,
+            )
+            self.assertEqual(proc_diff.returncode, 0, proc_diff.stderr)
+
+    def test_ci_scripts_wire_audit_olean_bloat(self) -> None:
+        preflight = (SCRIPTS_DIR / "preflight.sh").read_text(encoding="utf-8")
+        check_sh = (SCRIPTS_DIR / "check.sh").read_text(encoding="utf-8")
+        for script_text in (preflight, check_sh):
+            self.assertIn("audit_olean_bloat.py", script_text)
+            self.assertIn("--check-simp-bombs", script_text)
+            self.assertIn("--fail-on-simp-bombs", script_text)
+            self.assertIn("--exclude-kraken", script_text)
+            self.assertIn("--fail-on-priv-regression", script_text)
+        self.assertIn('[ -f "$ROOT/scripts/audit_olean_bloat.py" ]', preflight)
+        self.assertIn("gate_olean_bloat", check_sh)
 
 
 if __name__ == "__main__":
