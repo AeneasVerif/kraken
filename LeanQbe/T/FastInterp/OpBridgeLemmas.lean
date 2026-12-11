@@ -22,8 +22,6 @@ reaches a state extending `EnvRel` with `pushTup r vs`, leaving slots `< vs.leng
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.FastInterp
 
 open LeanQbe.T
@@ -105,21 +103,26 @@ private theorem bv0_encVal_eq_zero (x : Val (.bits 0)) : encVal (t := .bits 0) x
   decide
 
 local macro "wf2_lt" : term =>
-  `(fun _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
+  `(fun _ _ h => by
+    dsimp only [Instr.wf] at h; simp only [Bool.and_eq_true, decide_eq_true_eq] at h; omega)
 
 local macro "wf3_lt" : term =>
-  `(fun _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
+  `(fun _ _ _ h => by
+    dsimp only [Instr.wf] at h; simp only [Bool.and_eq_true, decide_eq_true_eq] at h; omega)
 
 local macro "wf4_lt" : term =>
-  `(fun _ _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
+  `(fun _ _ _ _ h => by
+    dsimp only [Instr.wf] at h; simp only [Bool.and_eq_true, decide_eq_true_eq] at h; omega)
 
 local macro "wf4_pair_lt" : term =>
   `(fun _ _ _ _ h => by
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; exact ⟨by omega, by omega⟩)
+    dsimp only [Instr.wf] at h
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h; exact ⟨by omega, by omega⟩)
 
 local macro "wf5_pair_lt" : term =>
   `(fun _ _ _ _ _ h => by
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; exact ⟨by omega, by omega⟩)
+    dsimp only [Instr.wf] at h
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h; exact ⟨by omega, by omega⟩)
 
 private theorem reachIn_emitBitwiseComm {P : Prog} {info : FnInfo}
     (hwf : wfRange P.code P.fns info info.entry.toNat info.codeLen.toNat = true)
@@ -199,7 +202,7 @@ private theorem reachIn_emitOp_arith {P : Prog} {info : FnInfo}
     (hrel : EnvRel vs s.frame) (hdepth : vs.length ≤ info.numSlots.toNat)
     (hlen : s.frame.length = info.numSlots.toNat) (heval : evalOp vs ⟨c, args⟩ = some r)
     (hc : match c with
-      | .copy _ | .add _ | .sub _ | .mul _ | .neg _
+      | .copy _ | .declassify _ | .add _ | .sub _ | .mul _ | .neg _
       | .and _ | .or _ | .xor _ | .not _ => True
       | _ => False) :
     ∃ frame',
@@ -212,7 +215,7 @@ private theorem reachIn_emitOp_arith {P : Prog} {info : FnInfo}
   rcases evalOp_unfold c args r heval with ⟨xs, hxs, hceval⟩
   have hsim := opSim c (opCodeFiSupported_eq c ▸ hsup) xs r hceval
   cases c with
-  | copy t =>
+  | copy t | declassify t =>
     rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     have ha := evalArgs_one hxs
     dsimp only [evalWord, encWordTup] at hsim
@@ -631,39 +634,40 @@ private theorem reachIn_emitOp_bit {P : Prog} {info : FnInfo}
     dsimp only [evalWord, encWordTup] at hsim
     dsimp only [opCodeFiSupported] at hsup; simp only [tyFiSupported_eq] at hsup
     cases t with
+    | bool =>
+      simp only [Ty.wordSupported, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
+      have hval : encVal vr = encVal va := by rw [encVal_eq_enc, encVal_eq_enc, hsim.1]
+      exact reachIn_emitMoveArg hwf h65 s vs a va vr hval hcode hlo hhi hrel hdepth hlen ha
     | bits n =>
       simp only [Ty.wordSupported, decide_eq_true_eq] at hsup
-      simp only [Ty.wordSupported, Ty.bswapOk, hsup] at hsim
-      split at hsim <;> try cases hsim
-      rename_i h8
-      have h8' : n % 8 = 0 := beq_iff_eq.mp h8
-      have hnb : (n % 8 != 0) = false := Bool.eq_false_iff.mpr (by simp [h8'])
-      change CodeSliceAt P.code s.pc (if n % 8 != 0 then _ else
-        if n == 0 then _ else _) at hcode
-      change s.pc + List.length (if n % 8 != 0 then _ else if n == 0 then _ else _) ≤ _ at hhi
-      change ∃ frame', ReachIn P (List.length (if n % 8 != 0 then _ else if n == 0 then _ else _)) s
+      simp only [Ty.wordSupported, hsup, decide_true, ↓reduceIte, Option.some.injEq,
+        Prod.mk.injEq] at hsim
+      change CodeSliceAt P.code s.pc (if 8 * (n / 8) == 0 then _ else _) at hcode
+      change s.pc + List.length (if 8 * (n / 8) == 0 then _ else _) ≤ _ at hhi
+      change ∃ frame', ReachIn P (List.length (if 8 * (n / 8) == 0 then _ else _)) s
           { s with
-            pc := s.pc + List.length (if n % 8 != 0 then _ else if n == 0 then _ else _)
+            pc := s.pc + List.length (if 8 * (n / 8) == 0 then _ else _)
             frame := frame' } ∧ _
-      simp only [hnb, Bool.false_eq_true, ↓reduceIte] at hcode hhi ⊢
-      by_cases hn0 : n = 0
-      · subst hn0
-        simp only [beq_self_eq_true, ↓reduceIte] at hcode hhi ⊢
-        exact reachIn_emitMovI_zero hwf h65 s vs (.bits 0) vr (bv0_encVal_eq_zero vr)
+      by_cases hnb0 : 8 * (n / 8) = 0
+      · have hdiv0 : n / 8 = 0 := by omega
+        simp only [hnb0, beq_self_eq_true, ↓reduceIte] at hcode hhi ⊢
+        have hvr : encVal vr = 0 := by
+          rw [encVal_eq_enc, ← hsim.1]; simp [bswapWord, Ty.wordWidth, hdiv0, bswapBytes]
+        exact reachIn_emitMovI_zero hwf h65 s vs (.bits n) vr hvr
           hcode hlo hhi hrel hdepth hlen
-      · have hpos : 0 < n := Nat.pos_of_ne_zero hn0
-        have hne0 : (n == 0) = false := beq_false_of_ne hn0
+      · have hnbpos : 0 < 8 * (n / 8) := Nat.pos_of_ne_zero hnb0
+        have hne0 : (8 * (n / 8) == 0) = false := beq_false_of_ne hnb0
         simp only [hne0, Bool.false_eq_true, ↓reduceIte] at hcode hhi ⊢
-        simp only [Option.some.injEq, Prod.mk.injEq] at hsim
-        have hx : bswap64 (encVal va) >>> (UInt8.ofNat (64 - n)).toUInt64 = encVal vr := by
-          rw [encVal_eq_enc, encVal_eq_enc, bswap64_shr_eq_bswapWord hpos hsup h8' va]
+        have hx : bswap64 (encVal va) >>> (UInt8.ofNat (64 - 8 * (n / 8))).toUInt64 = encVal vr :=
+          by
+          rw [encVal_eq_enc, encVal_eq_enc, bswap64_shr_eq_bswapWord hnbpos hsup va]
           exact hsim.1
         exact reachIn_emitUnary hwf h65 s vs a va vr
-          (fun d sa => .bswap d sa (UInt8.ofNat (64 - n)))
-          (fun x => bswap64 x >>> (UInt8.ofNat (64 - n)).toUInt64) (fun _ _ => rfl)
+          (fun d sa => .bswap d sa (UInt8.ofNat (64 - 8 * (n / 8))))
+          (fun x => bswap64 x >>> (UInt8.ofNat (64 - 8 * (n / 8))).toUInt64) (fun _ _ => rfl)
           wf2_lt
           hx hcode hlo hhi hrel hdepth hlen ha
-    | bool | float _ | pair _ _ => simp [Ty.wordSupported, Ty.bswapOk] at hsup hsim
+    | float _ | pair _ _ => simp [Ty.wordSupported] at hsup
   | clz n =>
     rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     have ha := evalArgs_one hxs
@@ -782,57 +786,67 @@ private theorem reachIn_emitOp_cast {P : Prog} {info : FnInfo}
     dsimp only [evalWord, encWordTup] at hsim
     dsimp only [opCodeFiSupported] at hsup
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hsup
-    simp only [hsup.1, hsup.2] at hsim
-    split at hsim <;> try cases hsim
-    rename_i hmn
-    have hmn' : m ≤ n := of_decide_eq_true hmn
-    simp only [Option.some.injEq, Prod.mk.injEq] at hsim
+    simp only [hsup.1, hsup.2, decide_true, Bool.and_true, ↓reduceIte, Option.some.injEq,
+      Prod.mk.injEq] at hsim
     change CodeSliceAt P.code s.pc (if m ≤ n then _ else _) at hcode
     change s.pc + List.length (if m ≤ n then _ else _) ≤ _ at hhi
     change ∃ frame', ReachIn P (List.length (if m ≤ n then _ else _)) s
         { s with
           pc := s.pc + List.length (if m ≤ n then _ else _)
           frame := frame' } ∧ _
-    simp only [hmn', ↓reduceIte] at hcode hhi ⊢
-    have hf : id (encVal va) = encVal vr := by
-      rw [encVal_eq_enc, encVal_eq_enc]; exact hsim.1
-    exact reachIn_emitUnary hwf h65 s vs a va vr .zext id (fun _ _ => rfl)
-      wf2_lt
-      hf hcode hlo hhi hrel hdepth hlen ha
+    by_cases hmn' : m ≤ n
+    · simp only [hmn', ↓reduceIte] at hsim hcode hhi ⊢
+      have hf : id (encVal va) = encVal vr := by
+        rw [encVal_eq_enc, encVal_eq_enc]; exact hsim.1
+      exact reachIn_emitUnary hwf h65 s vs a va vr .zext id (fun _ _ => rfl)
+        wf2_lt
+        hf hcode hlo hhi hrel hdepth hlen ha
+    · simp only [hmn', ↓reduceIte] at hsim hcode hhi ⊢
+      have hf : encVal va &&& widthMask n = encVal vr := by
+        rw [widthMask_eq_mask64 hsup.2, encVal_eq_enc, encVal_eq_enc]; exact hsim.1
+      exact reachIn_emitUnary hwf h65 s vs a va vr
+        (fun d sa => .trunc d sa (widthMask n)) (· &&& widthMask n) (fun _ _ => rfl)
+        wf2_lt
+        hf hcode hlo hhi hrel hdepth hlen ha
   | sext m n =>
     rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     have ha := evalArgs_one hxs
     dsimp only [evalWord, encWordTup] at hsim
     dsimp only [opCodeFiSupported] at hsup
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hsup
-    simp only [hsup.1, hsup.2] at hsim
-    split at hsim <;> try cases hsim
-    rename_i hmn
-    have hmn' : m ≤ n := of_decide_eq_true hmn
-    simp only [Option.some.injEq, Prod.mk.injEq] at hsim
+    simp only [hsup.1, hsup.2, decide_true, Bool.and_true, ↓reduceIte, Option.some.injEq,
+      Prod.mk.injEq] at hsim
     change CodeSliceAt P.code s.pc (if !(m ≤ n) then _ else if m == 0 then _ else _) at hcode
     change s.pc + List.length (if !(m ≤ n) then _ else if m == 0 then _ else _) ≤ _ at hhi
     change ∃ frame', ReachIn P (List.length (if !(m ≤ n) then _ else if m == 0 then _ else _)) s
         { s with
           pc := s.pc + List.length (if !(m ≤ n) then _ else if m == 0 then _ else _)
           frame := frame' } ∧ _
-    simp only [hmn'] at hcode hhi ⊢
-    by_cases hm0 : m = 0
-    · subst hm0
-      simp only [beq_self_eq_true, ↓reduceIte] at hcode hhi ⊢
-      have hvr : encVal vr = 0 := by
-        have h0 : sextWord 0 n (enc (.bits 0) va) = enc (.bits n) vr := hsim.1
-        rw [encVal_eq_enc, ← h0]; rfl
-      exact reachIn_emitMovI_zero hwf h65 s vs (.bits n) vr hvr hcode hlo hhi hrel hdepth hlen
-    · have hpos : 0 < m := Nat.pos_of_ne_zero hm0
-      have hne0 : (m == 0) = false := beq_false_of_ne hm0
-      simp only [hne0, Bool.false_eq_true, ↓reduceIte] at hcode hhi ⊢
-      have hf : evalSext (UInt8.ofNat (64 - m)) (widthMask n) (encVal va) = encVal vr := by
-        rw [encVal_eq_enc, encVal_eq_enc, evalSext_eq_sextWord hpos (by omega) (by omega) va]
-        exact hsim.1
+    by_cases hmn' : m ≤ n
+    · simp only [hmn', ↓reduceIte] at hsim hcode hhi ⊢
+      by_cases hm0 : m = 0
+      · subst hm0
+        simp only [beq_self_eq_true, ↓reduceIte] at hcode hhi ⊢
+        have hvr : encVal vr = 0 := by
+          have h0 : sextWord 0 n (enc (.bits 0) va) = enc (.bits n) vr := hsim.1
+          rw [encVal_eq_enc, ← h0]; rfl
+        exact reachIn_emitMovI_zero hwf h65 s vs (.bits n) vr hvr hcode hlo hhi hrel hdepth hlen
+      · have hpos : 0 < m := Nat.pos_of_ne_zero hm0
+        have hne0 : (m == 0) = false := beq_false_of_ne hm0
+        simp only [hne0, Bool.false_eq_true, ↓reduceIte] at hcode hhi ⊢
+        have hf : evalSext (UInt8.ofNat (64 - m)) (widthMask n) (encVal va) = encVal vr := by
+          rw [encVal_eq_enc, encVal_eq_enc, evalSext_eq_sextWord hpos (by omega) (by omega) va]
+          exact hsim.1
+        exact reachIn_emitUnary hwf h65 s vs a va vr
+          (fun d sa => .sext d sa (UInt8.ofNat (64 - m)) (widthMask n))
+          (evalSext (UInt8.ofNat (64 - m)) (widthMask n)) (fun _ _ => rfl)
+          wf2_lt
+          hf hcode hlo hhi hrel hdepth hlen ha
+    · simp only [hmn', ↓reduceIte] at hsim hcode hhi ⊢
+      have hf : encVal va &&& widthMask n = encVal vr := by
+        rw [widthMask_eq_mask64 hsup.2, encVal_eq_enc, encVal_eq_enc]; exact hsim.1
       exact reachIn_emitUnary hwf h65 s vs a va vr
-        (fun d sa => .sext d sa (UInt8.ofNat (64 - m)) (widthMask n))
-        (evalSext (UInt8.ofNat (64 - m)) (widthMask n)) (fun _ _ => rfl)
+        (fun d sa => .trunc d sa (widthMask n)) (· &&& widthMask n) (fun _ _ => rfl)
         wf2_lt
         hf hcode hlo hhi hrel hdepth hlen ha
   | trunc m n =>
@@ -841,24 +855,28 @@ private theorem reachIn_emitOp_cast {P : Prog} {info : FnInfo}
     dsimp only [evalWord, encWordTup] at hsim
     dsimp only [opCodeFiSupported] at hsup
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hsup
-    simp only [hsup.1, hsup.2] at hsim
-    split at hsim <;> try cases hsim
-    rename_i hnm
-    have hnm' : n ≤ m := of_decide_eq_true hnm
-    simp only [Option.some.injEq, Prod.mk.injEq] at hsim
+    simp only [hsup.1, hsup.2, decide_true, Bool.and_true, ↓reduceIte, Option.some.injEq,
+      Prod.mk.injEq] at hsim
     change CodeSliceAt P.code s.pc (if n ≤ m then _ else _) at hcode
     change s.pc + List.length (if n ≤ m then _ else _) ≤ _ at hhi
     change ∃ frame', ReachIn P (List.length (if n ≤ m then _ else _)) s
         { s with
           pc := s.pc + List.length (if n ≤ m then _ else _)
           frame := frame' } ∧ _
-    simp only [hnm', ↓reduceIte] at hcode hhi ⊢
-    have hf : encVal va &&& widthMask n = encVal vr := by
-      rw [widthMask_eq_mask64 (by omega), encVal_eq_enc, encVal_eq_enc]; exact hsim.1
-    exact reachIn_emitUnary hwf h65 s vs a va vr
-      (fun d sa => .trunc d sa (widthMask n)) (· &&& widthMask n) (fun _ _ => rfl)
-      wf2_lt
-      hf hcode hlo hhi hrel hdepth hlen ha
+    by_cases hnm' : n ≤ m
+    · simp only [hnm', ↓reduceIte] at hsim hcode hhi ⊢
+      have hf : encVal va &&& widthMask n = encVal vr := by
+        rw [widthMask_eq_mask64 hsup.2, encVal_eq_enc, encVal_eq_enc]; exact hsim.1
+      exact reachIn_emitUnary hwf h65 s vs a va vr
+        (fun d sa => .trunc d sa (widthMask n)) (· &&& widthMask n) (fun _ _ => rfl)
+        wf2_lt
+        hf hcode hlo hhi hrel hdepth hlen ha
+    · simp only [hnm', ↓reduceIte] at hsim hcode hhi ⊢
+      have hf : id (encVal va) = encVal vr := by
+        rw [encVal_eq_enc, encVal_eq_enc]; exact hsim.1
+      exact reachIn_emitUnary hwf h65 s vs a va vr .zext id (fun _ _ => rfl)
+        wf2_lt
+        hf hcode hlo hhi hrel hdepth hlen ha
   | ofBool n =>
     rcases args with ⟨c0, ⟨⟩⟩; rcases xs with ⟨vc, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     have ha := evalArgs_one hxs
@@ -1006,9 +1024,12 @@ private theorem reachIn_emitOp_wideDiv {P : Prog} {info : FnInfo}
     rcases evalArgs_two hxs with ⟨ha, hb⟩
     dsimp only [evalWord, encWordTup] at hsim
     dsimp only [opCodeFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
-    simp only [hsup] at hsim
-    split at hsim <;> try cases hsim
-    rename_i hbnz
+    simp only [hsup, decide_true, Bool.true_and] at hsim
+    have hbnz : (enc (.bits n) vb != 0) = true := by
+      cases h : enc (.bits n) vb != 0
+      · rw [h] at hsim; cases hsim
+      · rfl
+    simp only [hbnz, ↓reduceIte] at hsim
     change CodeSliceAt P.code s.pc (if n == 0 then _ else _) at hcode
     change s.pc + List.length (if n == 0 then _ else _) ≤ _ at hhi
     change ∃ frame', ReachIn P (List.length (if n == 0 then _ else _)) s
@@ -1042,9 +1063,11 @@ private theorem reachIn_emitOp_wideDiv {P : Prog} {info : FnInfo}
     dsimp only [evalWord, encWordTup] at hsim
     dsimp only [opCodeFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
     simp only [hsup, decide_true, Bool.true_and] at hsim
-    split at hsim <;> try cases hsim
-    rename_i hok
-    simp only [Option.some.injEq, Prod.mk.injEq] at hsim
+    have hok : sdivWordOk n (enc (.bits n) va) (enc (.bits n) vb) = true := by
+      cases h : sdivWordOk n (enc (.bits n) va) (enc (.bits n) vb)
+      · rw [h] at hsim; cases hsim
+      · rfl
+    simp only [hok, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
     have hn0 : n ≠ 0 := by
       intro hz; subst hz
       dsimp only [sdivWordOk] at hok; cases hok
@@ -1071,9 +1094,12 @@ private theorem reachIn_emitOp_wideDiv {P : Prog} {info : FnInfo}
     rcases evalArgs_two hxs with ⟨ha, hb⟩
     dsimp only [evalWord, encWordTup] at hsim
     dsimp only [opCodeFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
-    simp only [hsup] at hsim
-    split at hsim <;> try cases hsim
-    rename_i hbnz
+    simp only [hsup, decide_true, Bool.true_and] at hsim
+    have hbnz : (enc (.bits n) vb != 0) = true := by
+      cases h : enc (.bits n) vb != 0
+      · rw [h] at hsim; cases hsim
+      · rfl
+    simp only [hbnz, ↓reduceIte] at hsim
     change CodeSliceAt P.code s.pc (if n == 0 then _ else _) at hcode
     change s.pc + List.length (if n == 0 then _ else _) ≤ _ at hhi
     change ∃ frame', ReachIn P (List.length (if n == 0 then _ else _)) s
@@ -1107,9 +1133,11 @@ private theorem reachIn_emitOp_wideDiv {P : Prog} {info : FnInfo}
     dsimp only [evalWord, encWordTup] at hsim
     dsimp only [opCodeFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
     simp only [hsup, decide_true, Bool.true_and] at hsim
-    split at hsim <;> try cases hsim
-    rename_i hok
-    simp only [Option.some.injEq, Prod.mk.injEq] at hsim
+    have hok : sdivWordOk n (enc (.bits n) va) (enc (.bits n) vb) = true := by
+      cases h : sdivWordOk n (enc (.bits n) va) (enc (.bits n) vb)
+      · rw [h] at hsim; cases hsim
+      · rfl
+    simp only [hok, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
     have hn0 : n ≠ 0 := by
       intro hz; subst hz
       dsimp only [sdivWordOk] at hok; cases hok
@@ -1191,7 +1219,7 @@ private theorem reachIn_emitOp_wideDiv {P : Prog} {info : FnInfo}
 
 /-- Execute `emitOp vs.length op` under `EnvRel vs s.frame` when `opCodeFiSupported op.code`
 and `evalOp vs op = some r`. Preserves all outer frame slots `< vs.length`. -/
-theorem reachIn_emitOp {P : Prog} {info : FnInfo}
+public theorem reachIn_emitOp {P : Prog} {info : FnInfo}
     (hwf : wfRange P.code P.fns info info.entry.toNat info.codeLen.toNat = true)
     (h65 : info.numSlots.toNat < 65536) (s : AVM.State) (vs : List ((t : Ty) × Val t))
     {rs : List Ty} (op : Op K rs) (r : Tup Val rs)
@@ -1210,7 +1238,7 @@ theorem reachIn_emitOp {P : Prog} {info : FnInfo}
       (∀ k, k < vs.length → frame'[k]? = s.frame[k]?) := by
   rcases op with ⟨c, args⟩
   cases c with
-  | copy _ | add _ | sub _ | mul _ | neg _ | and _ | or _ | xor _ | not _ =>
+  | copy _ | declassify _ | add _ | sub _ | mul _ | neg _ | and _ | or _ | xor _ | not _ =>
     exact reachIn_emitOp_arith hwf h65 s vs _ args r hsup hcode hlo hhi hrel hdepth hlen heval
       trivial
   | shl _ | lshr _ | ashr _ | rotl _ | rotr _ =>
@@ -1233,6 +1261,8 @@ theorem reachIn_emitOp {P : Prog} {info : FnInfo}
   | ternlog _ _ | fshl _ | fshr _ | cls _ | rbit _ | blend _ _ _
   | mkpair _ _ | unpair _ _ | shufd _ _ | shufb _ | alignr _ _ | blendw _ _
   | sha256rnds2 | sha256msg1 | sha256msg2
+  | pcmpMask _ _ | vmovemask _ | splat _ _ | insertLane _ _ _
+  | extractLane _ _ _ | perm128 _ _ | permd _ _
   | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _ | fabs _ | fcmp _ _ _ _
   | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _
   | urem0 _ | srem0 _ =>

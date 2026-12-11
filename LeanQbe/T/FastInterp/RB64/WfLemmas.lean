@@ -10,6 +10,7 @@ import LeanQbe.T.FastInterp.RB64.WfLemmasOp
 import LeanQbe.T.FastInterp.RB64.SemLemmas
 import LeanQbe.T.FastInterp.CompileSoundCommon
 import LeanQbe.T.FastInterp.EnvRelLemmas
+import LeanQbe.T.FlatDirectLemmas
 
 /-!
 # Module Well-Formedness, Closure, and Slot Bounds (`WfLemmas`)
@@ -132,7 +133,7 @@ private theorem emit_wf (sigs : List SigEntry) (fnTable : List FnEntry)
       ctx Γ Δ k hft hlenG (by omega) (by rw [hlenSt]; omega) hlbls hsup.2 hwfc.2
       (Nat.le_trans (Nat.le_max_right _ _) hreq)
     exact allWf_append hst hih
-  | base, ctx, Γ, Δ, .call f (as := as) bs args k,
+  | base, ctx, Γ, Δ, .call f (as := as) bs args k _,
       hft, hlenG, hlo, hhi, hlbls, hsup, hwfc, hreq => by
     simp only [tflatFiSupported, TFlat.wfCheck, Bool.and_eq_true] at hsup hwfc
     dsimp only [QbeToRB64.reqSlotsTFlat, QbeToRB64.size] at hreq hhi
@@ -161,6 +162,43 @@ private theorem emit_wf (sigs : List SigEntry) (fnTable : List FnEntry)
       (by rw [ctx_pushDepth_toDepth, hlenPre]; omega) hlbls hsup.2 hwfc.2
       (by rw [ctx_pushDepth_toDepth]; exact Nat.le_trans (Nat.le_max_right _ _) hreq)
     exact allWf_append (allWf_append hpre hcallOk) hih
+  | base, ctx, Γ, Δ, .callTable tbl (as := as) bs idx args k,
+      hft, hlenG, hlo, hhi, hlbls, hsup, hwfc, hreq => by
+    simp only [tflatFiSupported, TFlat.wfCheck, Bool.and_eq_true] at hsup hwfc
+    dsimp only [QbeToRB64.reqSlotsTFlat, QbeToRB64.size] at hreq hhi
+    have hreqC : ctx.depth + max (as.length + argImmCost idx) bs.length ≤ caller.numSlots.toNat :=
+      Nat.le_trans (Nat.le_max_left _ _) hreq
+    have hpreArgs := emitArgsTo_wf fns caller h65 ctx.depth ctx.depth args
+      (hlenG ▸ argsInScope_of_checkArgs hwfc.1.2) (by omega) (by omega)
+    have hmat := materializeArg_wf_exact (fns := fns) h65 ctx.depth (ctx.depth + as.length) idx
+      (hlenG ▸ argInScope_of_checkArg hwfc.1.1) (by omega) (by omega)
+    have hlenArgs := rb64_emitArgsTo_length ctx.depth ctx.depth args
+    have hlenIdx := rb64_materializeArg_length ctx.depth (ctx.depth + as.length) idx
+    let idxSlot := (QbeToRB64.materializeArg ctx.depth (ctx.depth + as.length) idx).2.1
+    have hcallOk : AllWf fns caller [match lookupCallTableIdx ctx.ctTable tbl as bs with
+        | some tblIdx =>
+          RB64.Instr.bcallt (UInt32.ofNat tblIdx) idxSlot
+            (UInt16.ofNat ctx.depth) (UInt16.ofNat ctx.depth)
+            (UInt16.ofNat as.length) (UInt16.ofNat bs.length)
+        | none => RB64.Instr.trap] := by
+      cases lookupCallTableIdx ctx.ctTable tbl as bs with
+      | none => exact allWf_singleton rfl
+      | some tblIdx =>
+        have hdU := u16_toNat_ofNat_lt (by omega : ctx.depth < 65536)
+        have haU := u16_toNat_ofNat_lt (by omega : as.length < 65536)
+        have hbU := u16_toNat_ofNat_lt (by omega : bs.length < 65536)
+        exact allWf_singleton (by
+          dsimp only [RB64.Instr.wf, RB64.CoreOp.wf]
+          simp only [hdU, haU, hbU, Bool.and_eq_true, decide_eq_true_eq]
+          exact ⟨⟨hmat.2.1, by omega⟩, by omega⟩)
+    have hih := emit_wf sigs fnTable fns caller hrc h65 h32 htbl
+      (base + (QbeToRB64.emitArgsTo ctx.depth ctx.depth args).length +
+        (QbeToRB64.materializeArg ctx.depth (ctx.depth + as.length) idx).1.length + 1)
+      (ctx.pushDepth bs.length) (pushTypes bs Γ) Δ k hft
+      (by rw [pushTypes_len, hlenG]; rfl) (by omega)
+      (by rw [ctx_pushDepth_toDepth, hlenArgs, hlenIdx]; omega) hlbls hsup.2 hwfc.2
+      (by rw [ctx_pushDepth_toDepth]; exact Nat.le_trans (Nat.le_max_right _ _) hreq)
+    exact allWf_append (allWf_append (allWf_append hpreArgs hmat.1) hcallOk) hih
   | base, ctx, Γ, Δ, .jnz (.imm true) t _, hft, hlenG, hlo, hhi, hlbls, hsup, hwfc, hreq => by
     simp only [tflatFiSupported, TFlat.wfCheck, Bool.and_eq_true] at hsup hwfc
     exact emit_wf sigs fnTable fns caller hrc h65 h32 htbl base ctx Γ Δ t
@@ -211,6 +249,8 @@ private theorem emit_wf (sigs : List SigEntry) (fnTable : List FnEntry)
     dsimp only [TFlat.wfCheck] at hwfc
     dsimp only [QbeToRB64.reqSlotsTFlat] at hreq
     exact emitRet_wf fns caller h65 ctx.depth hrc vs (hlenG ▸ argsInScope_of_checkArgs hwfc) hreq
+  | _, _, _, _, .roAddr _ _, _, _, _, _, _, _, _, _
+  | _, _, _, _, .stackalloc _ _ _ _ _, _, _, _, _, _, _, _, _
   | _, _, _, _, .exit _ _, _, _, _, _, _, _, _, _
   | _, _, _, _, .hlt, _, _, _, _, _, _, _, _ => allWf_singleton rfl
   | base, ctx, Γ, Δ, .group (sig := sig) bodies k,
@@ -344,12 +384,21 @@ private theorem rb64_emit_last_isTerminator (base : Nat) (ctx : Ctx) :
       (base + (QbeToRB64.emitStore ctx.depth v a).length) ctx k
     refine ⟨by simp [QbeToRB64.emit, hk.1], ?_⟩
     dsimp only [QbeToRB64.emit]; rw [list_getLast?_append_right _ _ hk.1]; exact hk.2
-  | _, .call _ bs args k => by
+  | _, .call _ bs args k _ => by
     let pre := QbeToRB64.emitArgsTo ctx.depth ctx.depth args
     have hk := rb64_emit_last_isTerminator
       (base + pre.length + 1) (ctx.pushDepth bs.length) k
     refine ⟨by simp [QbeToRB64.emit], ?_⟩
     dsimp only [QbeToRB64.emit]; rw [list_getLast?_append_right _ _ hk.1]; exact hk.2
+  | _, .callTable _ (as := as) bs idx args k => by
+    let preArgs := QbeToRB64.emitArgsTo ctx.depth ctx.depth args
+    let preIdx := (QbeToRB64.materializeArg ctx.depth (ctx.depth + as.length) idx).1
+    have hk := rb64_emit_last_isTerminator
+      (base + preArgs.length + preIdx.length + 1) (ctx.pushDepth bs.length) k
+    refine ⟨by simp [QbeToRB64.emit], ?_⟩
+    dsimp only [QbeToRB64.emit]; rw [list_getLast?_append_right _ _ hk.1]; exact hk.2
+  | _, .roAddr _ _ => ⟨by simp [QbeToRB64.emit], .trap, by simp [QbeToRB64.emit], rfl⟩
+  | _, .stackalloc _ _ _ _ _ => ⟨by simp [QbeToRB64.emit], .trap, by simp [QbeToRB64.emit], rfl⟩
   | _, .jnz (.imm true) t _ => rb64_emit_last_isTerminator base ctx t
   | _, .jnz (.imm false) _ e => rb64_emit_last_isTerminator base ctx e
   | _, .jnz (.var _) t e => by
@@ -410,7 +459,7 @@ end
 
 /-- Per-function compilation record produced by `QbeToRB64.compileModule`. -/
 structure RB64CompiledTFlatFnSpec (R : RB64.Prog) (fnTable : List FnEntry)
-    (idx : Nat) (fn : TFlatFn) (info : RB64.FnInfo) : Prop where
+    (ctTable : List CallTableKey) (idx : Nat) (fn : TFlatFn) (info : RB64.FnInfo) : Prop where
   getInfo : R.fns[idx]? = some info
   getName : R.fnNames[idx]? = some fn.name
   codeLenPos : 0 < info.codeLen.toNat
@@ -424,10 +473,10 @@ structure RB64CompiledTFlatFnSpec (R : RB64.Prog) (fnTable : List FnEntry)
     info.numSlots.toNat
   slotsLt65536 : info.numSlots.toNat < 65536
   codeAt : RB64CodeAt R info.entry.toNat
-    { depth := fn.as.length, lbls := [], fnTable := fnTable } fn.body
+    { depth := fn.as.length, lbls := [], fnTable := fnTable, ctTable := ctTable } fn.body
   codeLenEq : info.codeLen.toNat =
     (QbeToRB64.emit info.entry.toNat
-      { depth := fn.as.length, lbls := [], fnTable := fnTable } fn.body).length
+      { depth := fn.as.length, lbls := [], fnTable := fnTable, ctTable := ctTable } fn.body).length
 
 private theorem bool_eq_true_of_not_eq_false {b : Bool} (h : ¬(!b) = true) : b = true := by
   cases b <;> simp_all
@@ -437,21 +486,24 @@ private theorem getElem?_array_push_lt {α : Type} (arr : Array α) (x : α) {i 
   have hne : i ≠ arr.size := by omega
   simp [Array.getElem?_push, hne]
 
-private theorem compileTFlatFnsLoop_spec (fnTable : List FnEntry) :
+private theorem compileTFlatFnsLoop_spec (fnTable : List FnEntry) (ctTable : List CallTableKey)
+    (callTables : Array (Array UInt32)) :
     ∀ (rest : List TFlatFn) (codeAcc : Array RB64.Instr) (infoAcc : Array RB64.FnInfo)
       (nameAcc : Array String) {R : RB64.Prog},
     infoAcc.size = nameAcc.size →
     (∀ fn ∈ rest, fn.as.length < 65536 ∧ fn.rs.length < 65536) →
-    QbeToRB64.compileTFlatFnsLoop fnTable rest codeAcc infoAcc nameAcc = .ok R →
+    QbeToRB64.compileTFlatFnsLoop fnTable ctTable callTables rest codeAcc infoAcc nameAcc = .ok R →
     R.code.size < 2 ^ 32 ∧
     R.fns.size < 2 ^ 32 ∧
+    R.callTables = callTables ∧
+    R.callTables.size < 2 ^ 32 ∧
     R.fns.size = infoAcc.size + rest.length ∧
     R.fnNames.size = nameAcc.size + rest.length ∧
     codeAcc.size ≤ R.code.size ∧
     (∀ i, i < codeAcc.size → R.code[i]? = codeAcc[i]?) ∧
     (∀ i, i < infoAcc.size → R.fns[i]? = infoAcc[i]? ∧ R.fnNames[i]? = nameAcc[i]?) ∧
     (∀ j fn, j < rest.length → rest[j]? = some fn →
-      ∃ info, RB64CompiledTFlatFnSpec R fnTable (infoAcc.size + j) fn info)
+      ∃ info, RB64CompiledTFlatFnSpec R fnTable ctTable (infoAcc.size + j) fn info)
   | [], codeAcc, infoAcc, nameAcc, R, _, _, hloop => by
     dsimp only [QbeToRB64.compileTFlatFnsLoop] at hloop
     split at hloop; · cases hloop
@@ -459,12 +511,12 @@ private theorem compileTFlatFnsLoop_spec (fnTable : List FnEntry) :
     obtain rfl := Except.ok.inj hloop
     have h32' := bool_eq_true_of_not_eq_false h32
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h32'
-    exact ⟨h32'.1, h32'.2, by simp, by simp, Nat.le_refl _, fun _ _ => rfl,
+    exact ⟨h32'.1.1, h32'.1.2, rfl, h32'.2, by simp, by simp, Nat.le_refl _, fun _ _ => rfl,
       fun _ _ => ⟨rfl, rfl⟩, fun j _ hj _ => by simp at hj⟩
   | fn :: rest, codeAcc, infoAcc, nameAcc, R, hsz, hlen65, hloop => by
     dsimp only [QbeToRB64.compileTFlatFnsLoop] at hloop
     have hfn65 := hlen65 fn List.mem_cons_self
-    cases hstep : QbeToRB64.compileTFlatStep fnTable codeAcc.size fn with
+    cases hstep : QbeToRB64.compileTFlatStep fnTable codeAcc.size fn ctTable with
     | error e => rw [hstep] at hloop; cases hloop
     | ok res =>
       rw [hstep] at hloop
@@ -477,7 +529,8 @@ private theorem compileTFlatFnsLoop_spec (fnTable : List FnEntry) :
       rename_i hce
       cases hstep
       let numSlots := QbeToRB64.fnReqSlots fn
-      let ctx0 : Ctx := { depth := fn.as.length, lbls := [], fnTable := fnTable }
+      let ctx0 : Ctx :=
+        { depth := fn.as.length, lbls := [], fnTable := fnTable, ctTable := ctTable }
       let fnCode := QbeToRB64.emit codeAcc.size ctx0 fn.body
       have hns' : numSlots < 65536 := of_decide_eq_true (bool_eq_true_of_not_eq_false hns)
       have hce' : codeAcc.size + fnCode.length < 2 ^ 32 :=
@@ -489,8 +542,8 @@ private theorem compileTFlatFnsLoop_spec (fnTable : List FnEntry) :
         retCount := UInt16.ofNat fn.rs.length
         numSlots := UInt16.ofNat numSlots
       }
-      change QbeToRB64.compileTFlatFnsLoop fnTable rest (codeAcc ++ fnCode.toArray)
-        (infoAcc.push info0) (nameAcc.push fn.name) = .ok R at hloop
+      change QbeToRB64.compileTFlatFnsLoop fnTable ctTable callTables rest
+        (codeAcc ++ fnCode.toArray) (infoAcc.push info0) (nameAcc.push fn.name) = .ok R at hloop
       have hinfoEntry : info0.entry.toNat = codeAcc.size := by
         dsimp only [info0]; rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
       have hinfoLen : info0.codeLen.toNat = fnCode.length := by
@@ -504,12 +557,13 @@ private theorem compileTFlatFnsLoop_spec (fnTable : List FnEntry) :
       have hlenPos : 0 < fnCode.length := by
         change 0 < (QbeToRB64.emit codeAcc.size ctx0 fn.body).length
         rw [rb64_emit_length]; exact rb64_size_pos _ _
-      have hih := compileTFlatFnsLoop_spec fnTable rest (codeAcc ++ fnCode.toArray)
-        (infoAcc.push info0) (nameAcc.push fn.name) (by simp [hsz])
+      have hih := compileTFlatFnsLoop_spec fnTable ctTable callTables rest
+        (codeAcc ++ fnCode.toArray) (infoAcc.push info0) (nameAcc.push fn.name) (by simp [hsz])
         (fun f hf => hlen65 f (List.mem_cons_of_mem fn hf)) hloop
-      rcases hih with ⟨hc32, hf32, hfLen, hnLen, hcodeLe, hcodeAt, hprev, hrest⟩
+      rcases hih with ⟨hc32, hf32, hctEq, hct32, hfLen, hnLen, hcodeLe, hcodeAt, hprev, hrest⟩
       have hszArr : (codeAcc ++ fnCode.toArray).size = codeAcc.size + fnCode.length := by simp
-      refine ⟨hc32, hf32, by rw [Array.size_push] at hfLen; simp only [List.length_cons]; omega,
+      refine ⟨hc32, hf32, hctEq, hct32,
+        by rw [Array.size_push] at hfLen; simp only [List.length_cons]; omega,
         by rw [Array.size_push] at hnLen; simp only [List.length_cons]; omega,
         by omega,
         fun i hi => by rw [hcodeAt i (by omega), Array.getElem?_append_left hi],
@@ -566,6 +620,8 @@ private theorem tflatFiSupported_of_checkTFlatErr (sigs : List SigEntry) (fnName
       simp only [hok, Bool.true_and]
       exact tflatFiSupported_of_checkTFlatErr sigs fnName k h
     · cases h
+  | _, .roAddr _ _, h => by dsimp only [checkTFlatErr] at h; cases h
+  | _, .stackalloc _ _ _ _ _, h => by dsimp only [checkTFlatErr] at h; cases h
   | _, .store _ _ k, h => by
     dsimp only [checkTFlatErr] at h; dsimp only [tflatFiSupported]
     split at h
@@ -573,13 +629,31 @@ private theorem tflatFiSupported_of_checkTFlatErr (sigs : List SigEntry) (fnName
       simp only [hok, Bool.true_and]
       exact tflatFiSupported_of_checkTFlatErr sigs fnName k h
     · cases h
-  | _, .call _ _ _ k, h => by
+  | _, .call _ _ _ k _, h => by
     dsimp only [checkTFlatErr] at h; dsimp only [tflatFiSupported]
     split at h
     · next hok =>
       simp only [hok, Bool.true_and]
       exact tflatFiSupported_of_checkTFlatErr sigs fnName k h
     · cases h
+  | _, .callTable tbl (as := as) bs _ _ k, h => by
+    dsimp only [checkTFlatErr] at h; dsimp only [tflatFiSupported]
+    split at h
+    · cases h
+    · rename_i hlen
+      have hlen' : as.length < 65536 ∧ bs.length < 65536 := by
+        simpa [Bool.and_eq_true, decide_eq_true_eq] using bool_eq_true_of_not_eq_false hlen
+      cases hfind : tbl.targets.find? (fun f => !sigs.any (SigEntry.beq (f, as, bs))) with
+      | some f => rw [hfind] at h; cases h
+      | none =>
+        rw [hfind] at h
+        have hall : tbl.targets.all (fun f => sigs.any (SigEntry.beq (f, as, bs))) = true := by
+          rw [List.all_eq_true]
+          intro f hf
+          have hne := List.find?_eq_none.mp hfind f hf
+          simpa using hne
+        simp only [Bool.and_eq_true, decide_eq_true_eq]
+        exact ⟨⟨⟨hlen'.1, hlen'.2⟩, hall⟩, tflatFiSupported_of_checkTFlatErr sigs fnName k h⟩
   | _, .jnz _ t e, h => by
     dsimp only [checkTFlatErr, bind, Except.bind] at h
     cases ht : checkTFlatErr sigs fnName t with
@@ -675,6 +749,7 @@ private theorem compileModule_meta_aux {M : Module} {R : RB64.Prog}
     (h : QbeToRB64.compileModule M = .ok R) :
     let sigs := M.fns.map Fn.sig
     let fnTable := M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)
+    let ctKeys := collectFnsCallTables (M.fns.map fnToTFlatFn)
     M.externs = [] ∧ (R.fnNames.toList).Nodup ∧
     R.fnNames = (M.fns.map (·.name)).toArray ∧
     (∀ fn ∈ M.fns, fn.as.all tyFiSupported = true ∧ fn.rs.all tyFiSupported = true ∧
@@ -682,9 +757,10 @@ private theorem compileModule_meta_aux {M : Module} {R : RB64.Prog}
       (reifyFunc fn.body).wfCheck (pushTypes fn.as []) [] = true ∧
       tflatFiSupported sigs (reifyFunc fn.body) = true) ∧
     R.code.size < 2 ^ 32 ∧ R.fns.size < 2 ^ 32 ∧
+    R.callTables = resolveCallTables fnTable ctKeys ∧ R.callTables.size < 2 ^ 32 ∧
     R.fns.size = M.fns.length ∧ R.fnNames.size = M.fns.length ∧
     (∀ idx fn, idx < M.fns.length → M.fns[idx]? = some fn →
-      ∃ info, RB64CompiledTFlatFnSpec R fnTable idx (fnToTFlatFn fn) info) := by
+      ∃ info, RB64CompiledTFlatFnSpec R fnTable ctKeys idx (fnToTFlatFn fn) info) := by
   dsimp only [QbeToRB64.compileModule] at h
   split at h; · cases h
   rename_i hex
@@ -705,27 +781,35 @@ private theorem compileModule_meta_aux {M : Module} {R : RB64.Prog}
         flatFns.mapIdx (fun idx fn => (fn.name, idx, fn.as, fn.rs)) =
           M.fns.mapIdx (fun idx fn => (fn.name, idx, fn.as, fn.rs)) := by
       rw [hFlatEq, mapIdx_map_comp]; rfl
+    have hctKeysEq : collectFnsCallTables flatFns =
+        collectFnsCallTables (M.fns.map fnToTFlatFn) := by
+      rw [hFlatEq]
     have hloop := compileTFlatFnsLoop_spec
       (flatFns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs))
+      (collectFnsCallTables flatFns)
+      (resolveCallTables (flatFns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs))
+        (collectFnsCallTables flatFns))
       flatFns #[] #[] #[] rfl
       (fun ff hm => by
         rw [hFlatEq] at hm
         obtain ⟨fn, hfn, rfl⟩ := List.mem_map.mp hm
         exact ⟨(hallSpec fn hfn).2.2.1, (hallSpec fn hfn).2.2.2.1⟩) h
-    rcases hloop with ⟨hc32, hf32, hfLen, hnLen, _, _, _, hspec⟩
+    rcases hloop with ⟨hc32, hf32, hctEq, hct32, hfLen, hnLen, _, _, _, hspec⟩
     have hfLen' : R.fns.size = M.fns.length := by
       rw [hfLen, Array.size_empty, Nat.zero_add, hFlatEq, List.length_map]
     have hnLen' : R.fnNames.size = M.fns.length := by
       rw [hnLen, Array.size_empty, Nat.zero_add, hFlatEq, List.length_map]
     have hspec' : ∀ idx fn, idx < M.fns.length → M.fns[idx]? = some fn →
-        ∃ info, RB64CompiledTFlatFnSpec R (M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs))
+        ∃ info, RB64CompiledTFlatFnSpec R
+          (M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs))
+          (collectFnsCallTables (M.fns.map fnToTFlatFn))
           idx (fnToTFlatFn fn) info := by
       intro idx fn hi hget
       have hff : flatFns[idx]? = some (fnToTFlatFn fn) := by
         rw [hFlatEq, List.getElem?_map, hget]; rfl
       have hlt : idx < flatFns.length := by rw [hFlatEq, List.length_map]; exact hi
       rcases hspec idx (fnToTFlatFn fn) hlt hff with ⟨info, hs⟩
-      rw [Array.size_empty, Nat.zero_add, htblEq] at hs
+      rw [Array.size_empty, Nat.zero_add, htblEq, hctKeysEq] at hs
       exact ⟨info, hs⟩
     have hnamesList : R.fnNames.toList = M.fns.map Fn.name := by
       apply List.ext_getElem?; intro i
@@ -742,7 +826,9 @@ private theorem compileModule_meta_aux {M : Module} {R : RB64.Prog}
       dsimp only [Module.namesNodup, Module.names] at hnodup
       rw [hexEmpty, List.map_nil, List.append_nil] at hnodup
       exact hnodup
-    exact ⟨hexEmpty, hnodupNames, hnamesArr, hallSpec, hc32, hf32, hfLen', hnLen', hspec'⟩
+    rw [htblEq, hctKeysEq] at hctEq
+    exact ⟨hexEmpty, hnodupNames, hnamesArr, hallSpec, hc32, hf32, hctEq, hct32, hfLen', hnLen',
+      hspec'⟩
 
 private theorem namesNodup_of_nodup : ∀ {l : List String}, l.Nodup → namesNodup l = true
   | [], _ => rfl
@@ -821,7 +907,7 @@ theorem reqSlots_lt_of_compile {M : Module} {R : RB64.Prog}
     (hc : QbeToRB64.compileModule M = .ok R) {fn : Fn} (hfn : fn ∈ M.fns) :
     QbeToRB64.fnReqSlots (fnToTFlatFn fn) < 65536 := by
   have hm := compileModule_meta_aux hc
-  rcases hm with ⟨_, _, _, _, _, _, _, _, hspec⟩
+  rcases hm with ⟨_, _, _, _, _, _, _, _, _, _, hspec⟩
   rcases List.getElem_of_mem hfn with ⟨idx, hlt, hfeq⟩
   have hget : M.fns[idx]? = some fn := by rw [← hfeq]; exact List.getElem?_eq_getElem hlt
   rcases hspec idx fn hlt hget with ⟨info, hs⟩
@@ -833,9 +919,10 @@ bounds of `QbeToRB64.compileModule` matching the `CompileModuleWf` contract. -/
 theorem compileModule_wf : CompileModuleWf := by
   intro M R hc
   have hm := compileModule_meta_aux hc
-  rcases hm with ⟨_, hnodupNames, hnamesArr, hallSpec, hc32, hf32, hfLen, hnLen, hspec⟩
+  rcases hm with ⟨_, hnodupNames, hnamesArr, hallSpec, hc32, hf32, _, _, hfLen, hnLen, hspec⟩
   let sigs := M.fns.map Fn.sig
   let fnTable := M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)
+  let ctKeys := collectFnsCallTables (M.fns.map fnToTFlatFn)
   have htbl : ∀ f as bs, sigs.any (SigEntry.beq (f, as, bs)) = true →
       ∃ idx callee, lookupFnIdx fnTable f as bs = some idx ∧ idx < 2 ^ 32 ∧
         R.fns[idx]? = some callee ∧ callee.arity.toNat = as.length ∧
@@ -863,7 +950,8 @@ theorem compileModule_wf : CompileModuleWf := by
     dsimp only; rw [hgetI]
     have hmemFn : M.fns[idx] ∈ M.fns := List.getElem_mem hiM
     have hfnSpec := hallSpec M.fns[idx] hmemFn
-    let ctx0 : Ctx := { depth := M.fns[idx].as.length, lbls := [], fnTable := fnTable }
+    let ctx0 : Ctx :=
+      { depth := M.fns[idx].as.length, lbls := [], fnTable := fnTable, ctTable := ctKeys }
     let xs := QbeToRB64.emit info.entry.toNat ctx0 (reifyFunc M.fns[idx].body)
     have hCodeLenXs : info.codeLen.toNat = xs.length := hs.codeLenEq
     have hEmit := emit_wf sigs fnTable R.fns info hs.retCountEq
@@ -931,10 +1019,11 @@ theorem compileModule_fn_info {M : Module} {R : RB64.Prog}
         info.numSlots.toNat ∧
       RB64CodeAt R info.entry.toNat
         { depth := fn.as.length, lbls := [],
-          fnTable := M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs) }
+          fnTable := M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs),
+          ctTable := collectFnsCallTables (M.fns.map fnToTFlatFn) }
         (reifyFunc fn.body) := by
   have hm := compileModule_meta_aux hc
-  rcases hm with ⟨_, hnodupNames, _, hallSpec, _, _, _, hnLen, hspec⟩
+  rcases hm with ⟨_, hnodupNames, _, hallSpec, _, _, _, _, _, hnLen, hspec⟩
   rcases List.getElem_of_mem hfn with ⟨idx, hlt, hfeq⟩
   have hfnGet : M.fns[idx]? = some fn := by rw [← hfeq]; exact List.getElem?_eq_getElem hlt
   rcases hspec idx fn hlt hfnGet with ⟨info, hs⟩
@@ -947,6 +1036,17 @@ theorem compileModule_fn_info {M : Module} {R : RB64.Prog}
     hs.codeBounds, hs.codeLt32, hs.arityEq, hs.retCountEq, hs.arityLeSlots,
     hs.slotsLt65536, hs.reqSlotsLeSlots, hs.codeAt⟩
 
+/-- Call-table metadata produced by `QbeToRB64.compileModule`. -/
+theorem compileModule_callTables_eq {M : Module} {R : RB64.Prog}
+    (hc : QbeToRB64.compileModule M = .ok R) :
+    R.callTables =
+      resolveCallTables (M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs))
+        (collectFnsCallTables (M.fns.map fnToTFlatFn)) ∧
+    R.callTables.size < 2 ^ 32 := by
+  have hm := compileModule_meta_aux hc
+  rcases hm with ⟨_, _, _, _, _, _, hctEq, hct32, _⟩
+  exact ⟨hctEq, hct32⟩
+
 /-- Unique function-name list extracted from a successful `QbeToRB64.compileModule`. -/
 theorem compileModule_namesNodup {M : Module} {R : RB64.Prog}
     (hc : QbeToRB64.compileModule M = .ok R) : (M.fns.map Fn.name).Nodup := by
@@ -954,5 +1054,76 @@ theorem compileModule_namesNodup {M : Module} {R : RB64.Prog}
   rcases hm with ⟨_, hnodup, hnamesArr, _⟩
   have hEq : R.fnNames.toList = M.fns.map Fn.name := by rw [hnamesArr]
   rwa [← hEq]
+
+/-- Every function in a successfully compiled RB64 module satisfies `tflatFiSupported`. -/
+theorem compileModule_fiSupported {M : Module} {R : RB64.Prog}
+    (hc : QbeToRB64.compileModule M = .ok R) {fn : Fn} (hfn : fn ∈ M.fns) :
+    tflatFiSupported (M.fns.map Fn.sig) (reifyFunc fn.body) = true :=
+  (compileModule_meta_aux hc).2.2.2.1 fn hfn |>.2.2.2.2.2
+
+private theorem checkTFlatFns_ok_iff_reify_rb64 (sigs : List SigEntry) :
+    ∀ (fns : List TFlatFn),
+      (∀ f ∈ fns, f.wfCheck = true) →
+      match checkTFlatFns sigs fns with
+      | .error e => reifyCheckFns sigs (fns.map TFlatFn.toFn) = .error e
+      | .ok () => reifyCheckFns sigs (fns.map TFlatFn.toFn) = .ok fns
+  | [], _ => rfl
+  | f :: rest, hwf => by
+    have hwf0 : f.wfCheck = true := hwf f List.mem_cons_self
+    have hwfr : ∀ g ∈ rest, g.wfCheck = true :=
+      fun g hg => hwf g (List.mem_cons_of_mem f hg)
+    have hrf : reifyFunc (denoteFunc (as := f.as) f.body) = f.body :=
+      reifyFunc_denoteFunc_eq f.body hwf0
+    have hOne : reifyCheckFnErr sigs f.toFn =
+        match checkTFlatFnErr sigs f with
+        | .error e => .error e
+        | .ok () => .ok f := by
+      dsimp only [reifyCheckFnErr, checkTFlatFnErr, TFlatFn.toFn]
+      rw [hrf]
+      cases checkFnSigAndSlots f.name f.as f.rs with
+      | error e => rfl
+      | ok u =>
+        cases u; dsimp only
+        have hwfF : f.wfCheck = true := hwf0
+        have hwfRe : f.body.wfCheck (pushTypes f.as []) [] = true := hwf0
+        simp only [hwfF, hwfRe, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+        cases checkTFlatErr sigs f.name f.body <;> rfl
+    dsimp only [checkTFlatFns]
+    rw [List.map_cons, reifyCheckFns, hOne]
+    cases checkTFlatFnErr sigs f with
+    | error e => rfl
+    | ok u =>
+      cases u; dsimp only
+      have ih := checkTFlatFns_ok_iff_reify_rb64 sigs rest hwfr
+      cases hc : checkTFlatFns sigs rest with
+      | error e => simp [hc] at ih; simp [ih]
+      | ok u' => cases u'; simp [hc] at ih; simp [ih]
+
+/-- `QbeToRB64.compileFlat externs fns` produces the exact same `Except CompileError RB64.Prog`
+as `QbeToRB64.compileModule ⟨fns.map TFlatFn.toFn, externs, exits, rodata⟩` whenever all functions
+in `fns` are `wfCheck`-valid, with zero `reifyFunc` / `denoteFunc` round-trips. -/
+theorem compileFlat_eq_compileModule (externs : List Extern) (exits : List Sym)
+    (rodata : List RodataDef) (fns : List TFlatFn) (hwf : ∀ f ∈ fns, f.wfCheck = true) :
+    QbeToRB64.compileFlat externs fns =
+      QbeToRB64.compileModule ⟨fns.map TFlatFn.toFn, externs, exits, rodata⟩ := by
+  dsimp only [QbeToRB64.compileFlat, QbeToRB64.compileModule]
+  have hndEq : checkTFlatNamesNodup externs fns =
+      ({ fns := fns.map TFlatFn.toFn, externs := externs, exits := exits, rodata := rodata } :
+        Module).checkNamesNodup := by
+    dsimp only [checkTFlatNamesNodup, Module.checkNamesNodup, Module.names]
+    rw [List.map_map]; rfl
+  have hsigEq : fns.map tflatFnSig = (fns.map TFlatFn.toFn).map Fn.sig := by
+    rw [List.map_map]; rfl
+  have htblEq :
+      (fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)) =
+        (fns.map TFlatFn.toFn).mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs) := by
+    rw [mapIdx_map_comp]; rfl
+  rw [← hndEq, ← hsigEq]
+  split; · rfl
+  split; · rfl
+  have hChk := checkTFlatFns_ok_iff_reify_rb64 (fns.map tflatFnSig) fns hwf
+  cases hc : checkTFlatFns (fns.map tflatFnSig) fns with
+  | error e => simp [hc] at hChk; simp [hChk]
+  | ok u => cases u; simp [hc] at hChk; simp [hChk, htblEq]
 
 end LeanQbe.T.FastInterp.RB64

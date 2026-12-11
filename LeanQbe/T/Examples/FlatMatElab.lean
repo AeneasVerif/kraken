@@ -46,10 +46,11 @@ def materializeFlatFns (modLeaf fnsLeaf : Name) (srcFns : List Fn) (srcFnsExpr :
   liftCoreM do
     let (flatConsts, fnConsts) ← InlineMeta.emitMatFnDefs modNm tfs false
     addCertDef fnsNm listFlatTy (InlineMeta.mkListLit .zero flatTy flatConsts) false
-    let modVal := mkApp3 (Lean.mkConst ``LeanQbe.T.Module.mk)
+    let modVal := mkApp4 (Lean.mkConst ``LeanQbe.T.Module.mk)
       (InlineMeta.mkListLit .one fnTy fnConsts)
       extE
       (mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.Sym))
+      (mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.RodataDef))
     addCertDef modNm modTy modVal false
     let flatModFnsE := mkApp (Lean.mkConst ``LeanQbe.T.Module.fns) (Lean.mkConst modNm)
     let mapFlatE := mkApp4 (Lean.mkConst ``List.map [.zero, .one])

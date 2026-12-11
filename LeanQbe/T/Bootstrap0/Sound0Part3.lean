@@ -105,7 +105,7 @@ private theorem fallsTo_shiftCl0 (w : Width) (sk : ShiftKind0) (s : MachineData)
         show (Width.W16 = .W64) ↔ False by decide, show (Width.W32 = .W64) ↔ False by decide,
         ↓reduceIte] at hk hk_lt ⊢ <;>
       cases sk <;>
-      simp only [shift0ToOp, insW, regW, t_step_simp, Effects.All] <;>
+      simp only [shift0ToOp, insW, regW, t_step_simp, Kraken.Effects.All] <;>
       rw [hk] <;>
       simp only [hk0', hk_lt, Bool.false_eq_true, ↓reduceIte] <;>
       (try intro af) <;>
@@ -327,7 +327,7 @@ private theorem fallsTo_shMaskCl0 (imm : UInt64) (s : MachineData) :
             ((((s.regs.get64 .rcx).setWidth 32) &&& BitVec.ofNat 32 imm.toNat).setWidth 64),
           status := status' }) := by
   intro _ _ _ _ _ hk
-  simp only [t_step_simp, ConstExpr.interp!, Effects.All, Reg64s.set,
+  simp only [t_step_simp, ConstExpr.interp!, Kraken.Effects.All, Reg64s.set,
     BitVec.zeroExtend_eq_setWidth]
   intro _
   have htr : (Int64.ofNat imm.toNat).toBitVec.truncate 32 = BitVec.ofNat 32 imm.toNat := by
@@ -1052,7 +1052,8 @@ private theorem emitConvOfBool0_spec {symName : Sym0 → Sym} {h : Host} {k : Na
     exact ⟨BitVec.ofNat _ va.toNat, hwp, by rw [hr, hs]; cases va <;> decide, hm⟩
 
 private theorem emitConvZext0_spec {symName : Sym0 → Sym} {h : Host} {k : Nat}
-    (m n : Width) {va : Val (ty0ToTy (widthTy0 m))} {P : Tup Val [ty0ToTy (widthTy0 n)] → Prop}
+    (m n : Width) (hmn : m.bits ≤ n.bits) {va : Val (ty0ToTy (widthTy0 m))}
+    {P : Tup Val [ty0ToTy (widthTy0 n)] → Prop}
     {s : MachineData} {post : MachineState → Prop}
     (hs : s.regs.get64 .rdi = toCanon64 (widthTy0 m) va)
     (hwp : OpCode.wp (op0ToOpCode (.conv .zext m n)) (va, ()) P) :
@@ -1063,15 +1064,15 @@ private theorem emitConvZext0_spec {symName : Sym0 → Sym} {h : Host} {k : Nat}
         s'.regs.get64 .rax = toCanon64 (widthTy0 n) rv ∧ s'.dmem = s.dmem) post := by
   cases m <;> cases n <;>
     dsimp only [ty0ToTy, widthTy0, Val, op0ToOpCode, OpCode.wp, castWidth2Op0, toCanon64] at * <;>
-    obtain ⟨hmn, hwp'⟩ := hwp <;>
     exact Machine.FallsTo.conseq
       (emitConvZext0_bits _ _ hmn (va := va)
         (by rw [hs]; try exact (BitVec.setWidth_eq va).symm))
       fun _ ⟨hr, hm⟩ _ =>
-        ⟨_, hwp', by rw [hr]; try exact BitVec.setWidth_eq _, hm⟩
+        ⟨_, hwp, by rw [hr]; try exact BitVec.setWidth_eq _, hm⟩
 
 private theorem emitConvTrunc0_spec {symName : Sym0 → Sym} {h : Host} {k : Nat}
-    (m n : Width) {va : Val (ty0ToTy (widthTy0 m))} {P : Tup Val [ty0ToTy (widthTy0 n)] → Prop}
+    (m n : Width) (hnm : n.bits ≤ m.bits) {va : Val (ty0ToTy (widthTy0 m))}
+    {P : Tup Val [ty0ToTy (widthTy0 n)] → Prop}
     {s : MachineData} {post : MachineState → Prop}
     (hs : s.regs.get64 .rdi = toCanon64 (widthTy0 m) va)
     (hwp : OpCode.wp (op0ToOpCode (.conv .trunc m n)) (va, ()) P) :
@@ -1082,12 +1083,11 @@ private theorem emitConvTrunc0_spec {symName : Sym0 → Sym} {h : Host} {k : Nat
         s'.regs.get64 .rax = toCanon64 (widthTy0 n) rv ∧ s'.dmem = s.dmem) post := by
   cases m <;> cases n <;>
     dsimp only [ty0ToTy, widthTy0, Val, op0ToOpCode, OpCode.wp, castWidth2Op0, toCanon64] at * <;>
-    obtain ⟨hnm, hwp'⟩ := hwp <;>
     exact Machine.FallsTo.conseq
       (emitConvTrunc0_bits _ _ hnm (va := va)
         (by rw [hs]; try exact (BitVec.setWidth_eq va).symm))
       fun _ ⟨hr, hm⟩ _ =>
-        ⟨_, hwp', by rw [hr]; try exact BitVec.setWidth_eq _, hm⟩
+        ⟨_, hwp, by rw [hr]; try exact BitVec.setWidth_eq _, hm⟩
 
 private theorem emitConvSext0_bits {symName : Sym0 → Sym} {h : Host} {k : Nat} (m n : Width)
     (hmn : m.bits ≤ n.bits) {va : BitVec m.bits} {s : MachineData}
@@ -1168,8 +1168,9 @@ private theorem emitConvSext0_bits {symName : Sym0 → Sym} {h : Host} {k : Nat}
       exact Machine.FallsTo.weaken hcomp
         (fun r hr => by simp_all [x64ScratchAndAbi]) (fun _ hv => nomatch hv) (by decide)
 
-private theorem emitConvSext0_spec {symName : Sym0 → Sym} {h : Host} {k : Nat} (m n : Width)
-    {va : Val (ty0ToTy (widthTy0 m))} {P : Tup Val [ty0ToTy (widthTy0 n)] → Prop}
+private theorem emitConvSext0_spec {symName : Sym0 → Sym} {h : Host} {k : Nat}
+    (m n : Width) (hmn : m.bits ≤ n.bits) {va : Val (ty0ToTy (widthTy0 m))}
+    {P : Tup Val [ty0ToTy (widthTy0 n)] → Prop}
     {s : MachineData} {post : MachineState → Prop}
     (hs : s.regs.get64 .rdi = toCanon64 (widthTy0 m) va)
     (hwp : OpCode.wp (op0ToOpCode (.conv .sext m n)) (va, ()) P) :
@@ -1180,12 +1181,11 @@ private theorem emitConvSext0_spec {symName : Sym0 → Sym} {h : Host} {k : Nat}
         s'.regs.get64 .rax = toCanon64 (widthTy0 n) rv ∧ s'.dmem = s.dmem) post := by
   cases m <;> cases n <;>
     dsimp only [ty0ToTy, widthTy0, Val, op0ToOpCode, OpCode.wp, castWidth2Op0, toCanon64] at * <;>
-    obtain ⟨hmn, hwp'⟩ := hwp <;>
     exact Machine.FallsTo.conseq
       (emitConvSext0_bits _ _ hmn (va := va)
         (by rw [hs]; try exact (BitVec.setWidth_eq va).symm))
       fun _ ⟨hr, hm⟩ _ =>
-        ⟨_, hwp', by rw [hr]; try exact BitVec.setWidth_eq _, hm⟩
+        ⟨_, hwp, by rw [hr]; try exact BitVec.setWidth_eq _, hm⟩
 
 private def divExt32_0 (w : Width) (isSigned : Bool) (v : BitVec w.bits) : BitVec 32 :=
   if isSigned then v.signExtend 32 else v.setWidth 32
@@ -1313,19 +1313,22 @@ private theorem wp_divCore0 [Host] {E : Int64 → MachineData → Prop} (symName
         rw [Reg64s.get64_set64_of_ne _ .rdx rhs _ hrhs.symm, hrhs_val]
       have hrax1 : ((s.regs.set64 .rdx 0#64).get64 .rax).setWidth w.bits = va := by
         rw [Reg64s.get64_set64_of_ne _ .rdx .rax _ (by decide), hrax]
-      have hlo : (0#w.bits ++ va).toNat = va.toNat := by simp
+      have hlo : (0#w.bits).toNat * 2 ^ w.bits + va.toNat = va.toNat := by simp
       have hq_ok : BitVec.ofNat w.bits (va.toNat / vb.toNat) = va / vb :=
         BitVec.eq_of_toNat_eq (by simp [BitVec.udiv_def])
       have hr_ok : BitVec.ofNat w.bits (va.toNat % vb.toNat) = va % vb :=
         BitVec.eq_of_toNat_eq (by simp [BitVec.umod_def])
       have hbnz : (vb == 0) = false := beq_eq_false_iff_ne.2 hdef
-      have hqlt : ¬ (2 ^ w.bits ≤ va.toNat / vb.toNat) :=
-        Nat.not_le.2 (Nat.lt_of_le_of_lt (Nat.div_le_self _ _) va.isLt)
+      have hq_rt : ((BitVec.ofNat w.bits (va.toNat / vb.toNat)).toNat != va.toNat / vb.toNat) =
+        false := by
+        simp only [bne_eq_false_iff_eq, BitVec.toNat_ofNat]
+        exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.div_le_self _ _) va.isLt)
       rcases hw with rfl | rfl
-      · dsimp only [Width.bits] at hrhs1 hrax1
-        simp only [insW, regW, Width.bits, t_step_simp, show (Width.W32 == .W8) = false by decide,
-          Bool.false_eq_true, ↓reduceIte, BitVec.zeroExtend_eq_setWidth, BitVec.setWidth_zero,
-          Reg64s.get64_set64_same, hrhs1, hrax1, hbnz, hlo, hqlt, Effects.All]
+      · dsimp only [Width.bits] at hrhs1 hrax1 hlo hq_rt
+        simp only [insW, regW, Width.bits, t_step_simp,
+          Bool.false_eq_true, Bool.or_false, ↓reduceIte, BitVec.zeroExtend_eq_setWidth,
+            BitVec.setWidth_zero,
+          Reg64s.get64_set64_same, hrhs1, hrax1, hbnz, hlo, hq_rt, Kraken.Effects.All]
         intro st
         refine hk _ ⟨(BitVec.ofNat 32 (va.toNat / vb.toNat)).setWidth 64,
           (BitVec.ofNat 32 (va.toNat % vb.toNat)).setWidth 64, st,
@@ -1333,11 +1336,12 @@ private theorem wp_divCore0 [Host] {E : Int64 → MachineData → Prop} (symName
           by simp [hr_ok, BitVec.setWidth_setWidth_of_le _ (by decide : 32 ≤ 64)],
           fun _ => ⟨by simp [hq_ok], by simp [hr_ok]⟩, ?_⟩
         simp only [Reg64s.set64_set64_comm _ .rdx .rax _ _ (by decide), Reg64s.set64_set64_same]
-      · dsimp only [Width.bits] at hrhs1 hrax1
+      · dsimp only [Width.bits] at hrhs1 hrax1 hlo hq_rt
         simp only [BitVec.setWidth_eq] at hrhs1 hrax1
-        simp only [insW, regW, Width.bits, t_step_simp, show (Width.W64 == .W8) = false by decide,
-          Bool.false_eq_true, ↓reduceIte, Reg64s.get64_set64_same, hrhs1, hrax1, hbnz, hlo, hqlt,
-          Effects.All]
+        simp only [insW, regW, Width.bits, t_step_simp,
+          Bool.false_eq_true, Bool.or_false, ↓reduceIte, Reg64s.get64_set64_same, hrhs1, hrax1,
+            hbnz, hlo, hq_rt,
+          Kraken.Effects.All]
         intro st
         refine hk _ ⟨BitVec.ofNat 64 (va.toNat / vb.toNat),
           BitVec.ofNat 64 (va.toNat % vb.toNat), st, by simp [hq_ok], by simp [hr_ok],
@@ -1349,28 +1353,30 @@ private theorem wp_divCore0 [Host] {E : Int64 → MachineData → Prop} (symName
       have hrax1 : ((s.regs.set64 .rdx ((if va.msb then BitVec.allOnes w.bits
           else 0#w.bits).setWidth 64)).get64 .rax).setWidth w.bits = va := by
         rw [Reg64s.get64_set64_of_ne _ .rdx .rax _ (by decide), hrax]
-      have hwpos : 0 < w.bits := width_bits_pos w
       obtain ⟨hb0, ⟨hq_ge, hq_lt⟩, _⟩ :=
         sdiv_bounds (by rcases hw with rfl | rfl <;> decide) va vb hdef
-      have hn_eq :
-          (((if va.msb then BitVec.allOnes w.bits else 0#w.bits).setWidth 64).setWidth w.bits ++
-          va).toInt = va.toInt := by
-        rw [setWidth_64_setWidth, ← sshiftRight_last0 hwpos va]
-        exact concat_sshiftRight_toInt hwpos va
       have hq_ok : BitVec.ofInt w.bits (va.toInt.tdiv vb.toInt) = va.sdiv vb :=
         BitVec.eq_of_toInt_eq ((BitVec.toInt_ofInt _).trans (BitVec.toInt_sdiv _ _).symm)
       have hr_ok : BitVec.ofInt w.bits (va.toInt.tmod vb.toInt) = va.srem vb := by
         rw [← BitVec.toInt_srem, BitVec.ofInt_toInt]
-      have hguard : (vb == 0 || decide (va.toInt.tdiv vb.toInt < -2 ^ (w.bits - 1)) ||
-          decide (2 ^ (w.bits - 1) ≤ va.toInt.tdiv vb.toInt)) = false := by
-        simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne, decide_eq_false_iff_not, Int.not_lt,
-          Int.not_le]; exact ⟨⟨hb0, hq_ge⟩, hq_lt⟩
       rcases hw with rfl | rfl
-      · dsimp only [Width.bits] at hrhs1 hrax1 hn_eq hguard
-        simp only [insW, regW, Width.bits, t_step_simp, ↓reduceIte,
-          show (Width.W32 == .W8) = false by decide, Bool.false_eq_true,
+      · dsimp only [Width.bits] at hrhs1 hrax1 hq_ge hq_lt
+        have hn_eq :
+            (((if va.msb then BitVec.allOnes 32 else 0#32).setWidth 64).setWidth 32).toInt *
+              (2 : Int) ^ 32 + (va.toNat : Int) = va.toInt := by
+          rw [BitVec.setWidth_setWidth_of_le _ (by decide : 32 ≤ 64), BitVec.setWidth_eq]
+          cases hmsb : va.msb
+          · simp [BitVec.toInt_eq_msb_cond, hmsb]
+          · rw [ite_eq_left rfl, BitVec.toInt_allOnes, BitVec.toInt_eq_msb_cond, ite_eq_left hmsb]
+            simp only [Width.bits, show (0 : Nat) < 32 by decide, ↓reduceIte]; omega
+        have hguard : (vb == 0 || ((BitVec.ofInt 32 (va.toInt.tdiv vb.toInt)).toInt !=
+            va.toInt.tdiv vb.toInt)) = false := by
+          simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne, bne_eq_false_iff_eq]
+          refine ⟨hb0, ?_⟩
+          rw [BitVec.toInt_ofInt, Int.bmod_eq_of_le (by omega) (by omega)]
+        simp only [insW, regW, Width.bits, t_step_simp, ↓reduceIte, Bool.false_eq_true,
           BitVec.zeroExtend_eq_setWidth, Reg64s.get64_set64_same, hrhs1, hrax1, hn_eq, hguard,
-          Effects.All]
+          Kraken.Effects.All]
         intro st
         refine hk _ ⟨(BitVec.ofInt 32 (va.toInt.tdiv vb.toInt)).setWidth 64,
           (BitVec.ofInt 32 (va.toInt.tmod vb.toInt)).setWidth 64, st,
@@ -1378,11 +1384,23 @@ private theorem wp_divCore0 [Host] {E : Int64 → MachineData → Prop} (symName
           by simp [hr_ok, BitVec.setWidth_setWidth_of_le _ (by decide : 32 ≤ 64)],
           fun _ => ⟨by simp [hq_ok], by simp [hr_ok]⟩, ?_⟩
         simp only [Reg64s.set64_set64_comm _ .rdx .rax _ _ (by decide), Reg64s.set64_set64_same]
-      · dsimp only [Width.bits] at hrhs1 hrax1 hn_eq hguard
-        simp only [BitVec.setWidth_eq] at hrhs1 hrax1 hn_eq
-        simp only [insW, regW, Width.bits, t_step_simp, ↓reduceIte,
-          show (Width.W64 == .W8) = false by decide, Bool.false_eq_true, BitVec.setWidth_eq,
-          Reg64s.get64_set64_same, hrhs1, hrax1, hn_eq, hguard, Effects.All]
+      · dsimp only [Width.bits] at hrhs1 hrax1 hq_ge hq_lt
+        simp only [BitVec.setWidth_eq] at hrhs1 hrax1
+        have hn_eq :
+            (if va.msb then BitVec.allOnes 64 else 0#64).toInt *
+              (2 : Int) ^ 64 + (va.toNat : Int) = va.toInt := by
+          cases hmsb : va.msb
+          · simp [BitVec.toInt_eq_msb_cond, hmsb]
+          · rw [ite_eq_left rfl, BitVec.toInt_allOnes, BitVec.toInt_eq_msb_cond, ite_eq_left hmsb]
+            simp only [Width.bits, show (0 : Nat) < 64 by decide, ↓reduceIte]; omega
+        have hguard : (vb == 0 || ((BitVec.ofInt 64 (va.toInt.tdiv vb.toInt)).toInt !=
+            va.toInt.tdiv vb.toInt)) = false := by
+          simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne, bne_eq_false_iff_eq]
+          refine ⟨hb0, ?_⟩
+          rw [BitVec.toInt_ofInt, Int.bmod_eq_of_le (by omega) (by omega)]
+        simp only [insW, regW, Width.bits, t_step_simp, ↓reduceIte, Bool.false_eq_true,
+          BitVec.setWidth_eq, Reg64s.get64_set64_same, hrhs1, hrax1, hn_eq, hguard,
+            Kraken.Effects.All]
         intro st
         refine hk _ ⟨BitVec.ofInt 64 (va.toInt.tdiv vb.toInt),
           BitVec.ofInt 64 (va.toInt.tmod vb.toInt), st, by simp [hq_ok], by simp [hr_ok],
@@ -1409,7 +1427,7 @@ private theorem wp_divCore0 [Host] {E : Int64 → MachineData → Prop} (symName
       simp only [insW, regW, Width.bits, t_step_simp, hrdx1, BitVec.zeroExtend_eq_setWidth, h32,
         hra1, show (((Int64.ofNat 31).toBitVec.take 8).toNat &&& 31) = 31 by decide,
         show (31 == 0) = false by decide, show (31 == 1) = false by decide,
-        Bool.false_eq_true, ↓reduceIte, Effects.All, Reg64s.set]
+        Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All, Reg64s.set]
       intro _ _; rw [hbit]; exact hk _ ⟨_, rfl⟩
     · dsimp only [Width.bits] at hbit hra1
       simp only [BitVec.setWidth_eq] at hra1
@@ -1417,7 +1435,7 @@ private theorem wp_divCore0 [Host] {E : Int64 → MachineData → Prop} (symName
       simp only [insW, regW, Width.bits, t_step_simp, hrdx1, hra1,
         show (((Int64.ofNat 63).toBitVec.take 8).toNat &&& 63) = 63 by decide,
         show (63 == 0) = false by decide, show (63 == 1) = false by decide,
-        Bool.false_eq_true, ↓reduceIte, Effects.All, Reg64s.set]
+        Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All, Reg64s.set]
       intro _ _
       have h64 : (if va.msb then BitVec.allOnes Width.W64.bits else 0#Width.W64.bits).setWidth 64 =
           if va.msb then BitVec.allOnes 64 else 0#64 := by
@@ -1955,15 +1973,15 @@ theorem emitOp0_spec {symName : Sym0 → Sym} {h : Host} {k : Nat} (op : OpCode0
         (fun _ h => h) (fun _ h => h) (by decide)
     | zext =>
       rcases argv with ⟨va, ⟨⟩⟩
-      exact Machine.FallsTo.weaken (emitConvZext0_spec m n hin hwp)
+      exact Machine.FallsTo.weaken (emitConvZext0_spec m n hv hin hwp)
         (fun _ h => h) (fun _ h => h) (by decide)
     | trunc =>
       rcases argv with ⟨va, ⟨⟩⟩
-      exact Machine.FallsTo.weaken (emitConvTrunc0_spec m n hin hwp)
+      exact Machine.FallsTo.weaken (emitConvTrunc0_spec m n hv hin hwp)
         (fun _ h => h) (fun _ h => h) (by decide)
     | sext =>
       rcases argv with ⟨va, ⟨⟩⟩
-      exact Machine.FallsTo.weaken (emitConvSext0_spec m n hin hwp)
+      exact Machine.FallsTo.weaken (emitConvSext0_spec m n hv hin hwp)
         (fun _ h => h) (fun _ h => h) (by decide)
   | div d w =>
     rcases argv with ⟨va, vb, ⟨⟩⟩
@@ -2039,7 +2057,7 @@ theorem emitLinUmulw0_spec {symName : Sym0 → Sym} {h : Host} {k : Nat}
             regs := ((s2.regs.set64 .rax (s2.regs.get64 .rdi)).set64 .rax rax').set64 .rdx rdx',
             status := st' }) := by
       intro _ _ _ _ _ hk
-      simp only [t_step_simp, Reg64s.get_low64, Reg64s.set_low64, Effects.All,
+      simp only [t_step_simp, Reg64s.get_low64, Reg64s.set_low64, Kraken.Effects.All,
         Reg64s.get64_set64_same, Reg64s.get64_set64_of_ne _ .rax .rsi _ (by decide),
         ha2, hb2, show (Width.W64 == .W8) = false by decide, Bool.false_eq_true, ↓reduceIte]
       intro _ _ _ _
@@ -2104,7 +2122,7 @@ theorem emitLinLoad0_spec {symName : Sym0 → Sym} {h : Host} {k : Nat}
             s2 = { s1 with regs := s1.regs.set64 .rax (toCanon64 .bool v) }) (by
           intro _ _ _ _ _ hk
           simp only [t_step_simp, atReg_interp, hr1, MachineData.load,
-            Effects.All_require_read_access, Width.bytes, hi]
+            Kraken.Effects.All_require_read_access, Width.bytes, hi]
           exact hk _ (by
             dsimp only [toCanon64, Width.bits]
             rw [hv]; congr 2; rcases h01 with rfl | rfl <;> decide))) ?_
@@ -2119,7 +2137,7 @@ theorem emitLinLoad0_spec {symName : Sym0 → Sym} {h : Host} {k : Nat}
             s2 = { s1 with regs := s1.regs.set64 .rax (toCanon64 .b8 v) }) (by
           intro _ _ _ _ _ hk
           simp only [t_step_simp, atReg_interp, hr1, MachineData.load,
-            Effects.All_require_read_access, Width.bytes, Width.bits, hi,
+            Kraken.Effects.All_require_read_access, Width.bytes, Width.bits, hi,
             BitVec.zeroExtend_eq_setWidth,
             setWidth_up_down (m := 8) (n := 32) (k := 64) (by decide) (by decide)]
           exact hk _ (by dsimp only [toCanon64]; rw [hv]))) ?_
@@ -2134,7 +2152,7 @@ theorem emitLinLoad0_spec {symName : Sym0 → Sym} {h : Host} {k : Nat}
             s2 = { s1 with regs := s1.regs.set64 .rax (toCanon64 .b16 v) }) (by
           intro _ _ _ _ _ hk
           simp only [t_step_simp, atReg_interp, hr1, MachineData.load,
-            Effects.All_require_read_access, Width.bytes, Width.bits, hi,
+            Kraken.Effects.All_require_read_access, Width.bytes, Width.bits, hi,
             BitVec.zeroExtend_eq_setWidth,
             setWidth_up_down (m := 16) (n := 32) (k := 64) (by decide) (by decide)]
           exact hk _ (by dsimp only [toCanon64]; rw [hv]))) ?_
@@ -2149,7 +2167,7 @@ theorem emitLinLoad0_spec {symName : Sym0 → Sym} {h : Host} {k : Nat}
             s2 = { s1 with regs := s1.regs.set64 .rax (toCanon64 .b32 v) }) (by
           intro _ _ _ _ _ hk
           simp only [t_step_simp, atReg_interp, hr1, MachineData.load,
-            Effects.All_require_read_access, Width.bytes, Width.bits, hi,
+            Kraken.Effects.All_require_read_access, Width.bytes, Width.bits, hi,
             BitVec.zeroExtend_eq_setWidth]
           exact hk _ (by dsimp only [toCanon64]; rw [hv]))) ?_
         rintro _ rfl
@@ -2163,7 +2181,7 @@ theorem emitLinLoad0_spec {symName : Sym0 → Sym} {h : Host} {k : Nat}
             s2 = { s1 with regs := s1.regs.set64 .rax (toCanon64 .b64 v) }) (by
           intro _ _ _ _ _ hk
           simp only [t_step_simp, atReg_interp, hr1, MachineData.load,
-            Effects.All_require_read_access, Width.bytes, Width.bits, hi]
+            Kraken.Effects.All_require_read_access, Width.bytes, Width.bits, hi]
           exact hk _ (by dsimp only [toCanon64]; rw [hv]))) ?_
         rintro _ rfl
         exact ⟨⟨by simp only [Reg64s.get64_set64_same], hm1⟩, scalarFrame_of_eq (fun r hr =>

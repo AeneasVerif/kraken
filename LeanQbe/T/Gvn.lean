@@ -172,6 +172,14 @@ def opCodeTag {sig rs : List Ty} : OpCode sig rs → Nat
   | .prefetch .t1 => 66
   | .urem0 _ => 67
   | .srem0 _ => 68
+  | .declassify _ => 69
+  | .pcmpMask o _ => 70 + 128 * cmpOpTag o
+  | .vmovemask _ => 71
+  | .splat _ _ => 72
+  | .insertLane _ _ i => 73 + 128 * i
+  | .extractLane _ _ i => 74 + 128 * i
+  | .perm128 _ imm => 75 + 128 * imm.toNat
+  | .permd _ _ => 76
 
 /-- 16-bit prime-modulus hash of `(code, args)` for `Trie` indexing (`< 2^16`). -/
 def gvnHash {sig rs : List Ty} (code : OpCode sig rs) (args : Tup (Arg K) sig) : Nat :=
@@ -241,13 +249,22 @@ def gvn {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
         .let_ op' fun xs =>
           let gs := freshGVals ts xs next
           gvn (next + ts.length) (tbl.insert op.sig ts op.code kArgs gs) (k gs)
+  | .roAddr sym k =>
+    .roAddr sym fun p => gvn (next + 1) tbl (k (p, next))
   | .load t a k =>
     .load t a.gout fun v => gvn (next + 1) tbl (k (v, next))
   | .store v a k =>
     .store v.gout a.gout (gvn next tbl k)
-  | .call f (bs := bs) args k =>
-    .call f (tupGOut args) fun xs =>
+  | .call f (bs := bs) (hint := h) args k =>
+    .call f (hint := h) (tupGOut args) fun xs =>
       gvn (next + bs.length) tbl (k (freshGVals bs xs next))
+  | .callTable ctbl (bs := bs) idx args k =>
+    .callTable ctbl idx.gout (tupGOut args) fun xs =>
+      gvn (next + bs.length) tbl (k (freshGVals bs xs next))
+  | .stackalloc size align (ts := ts) body k =>
+    .stackalloc size align
+      (fun p d => gvn (next + 1) tbl (body (p, next) d))
+      (fun xs => gvn (next + ts.length) tbl (k (freshGVals ts xs next)))
   | .jnz c t e =>
     .jnz c.gout (gvn next tbl t) (gvn next tbl e)
   | .jump j args => .jump j (tupGOut args)

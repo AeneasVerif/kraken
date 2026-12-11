@@ -113,6 +113,7 @@ private theorem bb_top_hdr_pres {F0 : CNF Nat} {F_cur : List (List Nat)} {h h' :
     (hcfg : h.CfgEq h') (hcv : h'.cur_vars = h.cur_vars)
     (htl : h'.tmp_len = h.tmp_len) (hmc : h'.min_clr_len = h.min_clr_len)
     (hel : h'.extend_len = h.extend_len) (hdc : h'.d.cur = h.d.cur) (hdv : h'.d.val = h.d.val)
+    (hfrd : h'.first_reducible = h.first_reducible)
     (hcl : h'.cur_level = h.cur_level) (hte : h'.trail_end = h.trail_end)
     (hpr : h'.propagated = h.propagated) (hal : h'.arena_len = h.arena_len)
     (hwl : h'.wlen = h.wlen) (hdm : h'.dense_mode = h.dense_mode)
@@ -124,7 +125,7 @@ private theorem bb_top_hdr_pres {F0 : CNF Nat} {F_cur : List (List Nat)} {h h' :
   have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hcfg
   have hac : h'.arena_cap = h.arena_cap := congrArg FullHdrCfg.arena_cap hcfg
   have hwc : h'.wcap = h.wcap := congrArg FullHdrCfg.wcap hcfg
-  have hfr : BbHdrFrame h h' := ⟨hcfg, hcv, htl, hmc, hel, hdc, hdv⟩
+  have hfr : BbHdrFrame h h' := ⟨hcfg, hcv, htl, hmc, hel, hdc, hdv, hfrd⟩
   have hb' : DenseHdrBounds h' :=
     { max_vars_lt := by simpa only [hmv] using hb.max_vars_lt
       arena_cap_lt := by simpa only [hac] using hb.arena_cap_lt
@@ -267,7 +268,7 @@ private theorem bb_top_roundPost_to_core {F0 : CNF Nat} {F_cur : List (List Nat)
   let h_out :=
     ((((h_in.set_ant_sz asz').set_confl_lit0 c0').set_confl_lit1 c1').set_res_sz
       rsz').set_search_ticks st'
-  have hfr : BbHdrFrame h_in h_out := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hfr : BbHdrFrame h_in h_out := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hm_top : ArrSet h_out bbTopArrs vs_m =
       (ArrSet h_out bbRoundArrs vs_out ⋆
         ArrSet h_in (bbTopArrs.filter (· ∉ bbRoundArrs)) vs_in) := by
@@ -313,6 +314,7 @@ private structure BbLoopState (HFr : FullHdr → FullHdr → Prop)
   mrk_zero : ∀ v < h.max_vars.toNat, vs.mark[v]?.getD 0#8 = 0#8
   arena_nodup : ArenaVarsNodup h.arena_len.toNat vs.arena
   last_learned_wf : LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned
+  first_red_ok : FirstReducibleOk h.arena_len.toNat h.first_reducible vs.arena
   cur_level_zero : h.cur_level = 0#64
   dense_zero : h.dense_mode = 0#64
   fuel_le : h.fuel.toNat ≤ h0.fuel.toNat
@@ -339,7 +341,7 @@ private theorem bb_top_ret {HFr : FullHdr → FullHdr → Prop}
     Q (r, ()) m' := by
   let h' := h.set_probing h0.probing
   have hpres := bb_top_hdr_pres (h := h) (h' := h')
-    rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
     st.bounds st.arrs_ok st.witness
   have hfr_step : BbHdrFrame h h' := hpres.1
   have htop' : BbTopOk hp h' F0 ext vs :=
@@ -353,6 +355,7 @@ private theorem bb_top_ret {HFr : FullHdr → FullHdr → Prop}
       mrk_zero := st.mrk_zero
       arena_nodup := st.arena_nodup
       last_learned_wf := st.last_learned_wf
+      first_red_ok := st.first_red_ok
       dense_zero := st.dense_zero }
   refine hQ r h' ext vs m' ⟨htop', hOps.trans st.hdr_fr (hOps.of_bb hfr_step), st.ext_rel,
     st.cur_level_zero, rfl, st.fuel_le, st.lit_mark_eq, st.glue_used23_eq, hr, hu⟩ ?_
@@ -366,13 +369,14 @@ private theorem bb_top_hdrUpdate {HFr : FullHdr → FullHdr → Prop}
     (hcfg : h.CfgEq h') (hcv : h'.cur_vars = h.cur_vars)
     (htl : h'.tmp_len = h.tmp_len) (hmc : h'.min_clr_len = h.min_clr_len)
     (hel : h'.extend_len = h.extend_len) (hdc : h'.d.cur = h.d.cur) (hdv : h'.d.val = h.d.val)
+    (hfrd : h'.first_reducible = h.first_reducible)
     (hcl : h'.cur_level = h.cur_level) (hte : h'.trail_end = h.trail_end)
     (hpr : h'.propagated = h.propagated) (hal : h'.arena_len = h.arena_len)
     (hwl : h'.wlen = h.wlen) (hdm : h'.dense_mode = h.dense_mode)
     (hinc : h'.inconsistent = h.inconsistent) (hfu : h'.fuel = h.fuel)
     (hoom : h'.oom = h.oom) :
     BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h' ext vs := by
-  have hp' := bb_top_hdr_pres hcfg hcv htl hmc hel hdc hdv hcl hte hpr hal hwl hdm hinc
+  have hp' := bb_top_hdr_pres hcfg hcv htl hmc hel hdc hdv hfrd hcl hte hpr hal hwl hdm hinc
     st.bounds st.arrs_ok st.witness
   have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hcfg
   exact
@@ -388,6 +392,7 @@ private theorem bb_top_hdrUpdate {HFr : FullHdr → FullHdr → Prop}
       mrk_zero := fun v hv => st.mrk_zero v (by simpa only [hmv] using hv)
       arena_nodup := by simpa only [hal] using st.arena_nodup
       last_learned_wf := by simpa only [hal] using st.last_learned_wf
+      first_red_ok := by simpa only [FirstReducibleOk, hal, hfrd] using st.first_red_ok
       cur_level_zero := by rw [hcl, st.cur_level_zero]
       dense_zero := by rw [hdm, st.dense_zero]
       fuel_le := by rw [hfu]; exact st.fuel_le
@@ -427,10 +432,11 @@ private theorem bb_top_spec_prop {HFr : FullHdr → FullHdr → Prop}
   dsimp only [bbTopSearchPropSpecWith]
   refine ⟨h, F0, F_cur, ext, vs, R,
     st.m6_geom, st.bounds, st.m6_caps, st.arrs_ok,
-    st.witness, st.watch_ok, st.arena_nodup, st.last_learned_wf, st.cur_level_zero, st.dense_zero,
+    st.witness, st.watch_ok, st.arena_nodup, st.last_learned_wf, st.first_red_ok,
+    st.cur_level_zero, st.dense_zero,
     hm, ?_⟩
-  intro pr h' ext' vs_ed m' hm6g' hext' hfr' hb' hlen' hw' hwat' hnd' hll' hcl' hdm' hpr' hfu'
-    hdom' huns' hlm' hgu' hm'
+  intro pr h' ext' vs_ed m' hm6g' hext' hfr' hb' hlen' hw' hwat' hnd' hll' hfrok' hcl' hdm' hpr'
+    hfu' hdom' huns' hlm' hgu' hm'
   let vs' : ArrVals :=
     { vs_ed with
       mark := vs.mark
@@ -449,6 +455,7 @@ private theorem bb_top_spec_prop {HFr : FullHdr → FullHdr → Prop}
       mrk_zero := fun v hv => st.mrk_zero v (by simpa only [hmv'] using hv)
       arena_nodup := hnd'
       last_learned_wf := hll'
+      first_red_ok := hfrok'
       cur_level_zero := hcl'
       dense_zero := hdm'
       fuel_le := Nat.le_trans hfu' st.fuel_le
@@ -518,6 +525,8 @@ private theorem bb_top_spec_assign {HFr : FullHdr → FullHdr → Prop}
       mrk_zero := fun v hv => st.mrk_zero v (by simpa only [hmv'] using hv)
       arena_nodup := by rw [hal', har']; exact st.arena_nodup
       last_learned_wf := by rw [hal', har', hll']; exact st.last_learned_wf
+      first_red_ok := by
+        rw [FirstReducibleOk, hal', hfr'.first_reducible, har']; exact st.first_red_ok
       cur_level_zero := hcl'
       dense_zero := hdm'
       fuel_le := by rw [hfu']; exact st.fuel_le
@@ -569,6 +578,8 @@ private theorem bb_top_spec_backtrack {HFr : FullHdr → FullHdr → Prop}
       mrk_zero := fun v hv => hok0.mrk_zero v (by simpa only [hmv1] using hv)
       arena_nodup := by rw [hal1, har1]; exact hok0.arena_nodup
       last_learned_wf := by rw [hal1, har1, hll1]; exact hok0.last_learned_wf
+      first_red_ok := by
+        rw [FirstReducibleOk, hal1, hfr1.first_reducible, har1]; exact hok0.first_red_ok
       cur_level_zero := hcl1
       dense_zero := by rw [hdm1, hok0.dense_zero]
       fuel_le := by rw [hfu1]; exact Nat.le_refl _
@@ -598,10 +609,10 @@ private theorem bb_top_spec_flush {HFr : FullHdr → FullHdr → Prop}
   dsimp only [bbTopFlushTrailSpecWith]
   refine ⟨h, F0, ext, vs, R,
     st.m6_geom, st.bounds, st.m6_caps, st.arrs_ok,
-    ⟨F_cur, st.witness⟩, st.watch_ok hoom, st.arena_nodup, st.last_learned_wf, st.cur_level_zero,
-    st.dense_zero, hm, ?_⟩
-  intro r h' ext' vs_ed m' hm6g' hext' hfr' hb' hlen' ⟨F_cur', hw'⟩ hwat' hnd' hll' hcl' hdm'
-    hpr' hfu' hdom' huns' hlm' hgu' hm'
+    ⟨F_cur, st.witness⟩, st.watch_ok hoom, st.arena_nodup, st.last_learned_wf, st.first_red_ok,
+    st.cur_level_zero, st.dense_zero, hm, ?_⟩
+  intro r h' ext' vs_ed m' hm6g' hext' hfr' hb' hlen' ⟨F_cur', hw'⟩ hwat' hnd' hll' hfrok' hcl'
+    hdm' hpr' hfu' hdom' huns' hlm' hgu' hm'
   let vs' := bbTopMergeEd vs_ed vs
   have hmv' : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hfr'.cfg
   have hst' : BbLoopState HFr ExtRel F0 F_cur' hp h0 ext0 vs0 h' ext' vs' :=
@@ -616,6 +627,7 @@ private theorem bb_top_spec_flush {HFr : FullHdr → FullHdr → Prop}
       mrk_zero := fun v hv => st.mrk_zero v (by simpa only [hmv'] using hv)
       arena_nodup := hnd'
       last_learned_wf := hll'
+      first_red_ok := hfrok'
       cur_level_zero := hcl'
       dense_zero := hdm'
       fuel_le := Nat.le_trans hfu' st.fuel_le
@@ -703,6 +715,7 @@ private theorem bb_top_roundPost_to_state {HFr : FullHdr → FullHdr → Prop}
       mrk_zero := hpost_n.mrk_zero
       arena_nodup := hpost_n.arena_nodup
       last_learned_wf := hpost_n.last_learned_wf
+      first_red_ok := hpost_n.first_red_ok
       cur_level_zero := hpost_n.cur_level_zero
       dense_zero := hpost_n.dense_zero
       fuel_le := by rw [hpost_n.fuel_eq]; exact hst_s.fuel_le
@@ -728,6 +741,7 @@ private theorem bb_top_init_state {HFr : FullHdr → FullHdr → Prop}
     mrk_zero := hok0.mrk_zero
     arena_nodup := hok0.arena_nodup
     last_learned_wf := hok0.last_learned_wf
+    first_red_ok := hok0.first_red_ok
     cur_level_zero := hzero
     dense_zero := hok0.dense_zero
     fuel_le := Nat.le_refl _
@@ -813,7 +827,7 @@ private theorem bb_top_ui_delayed_step {HFr : FullHdr → FullHdr → Prop}
   have hlen2 : vs_a.work_stk2.length = 2 * h_a.max_vars.toNat :=
     hst_a.arrs_ok .work_stk2 (by decide)
   have hst_d := bb_top_hdrUpdate hOps hst_a rfl rfl rfl rfl rfl rfl rfl rfl
-    rfl rfl rfl rfl rfl rfl rfl rfl (h' := h_d)
+    rfl rfl rfl rfl rfl rfl rfl rfl rfl (h' := h_d)
   have hui1 : (ui + 1#64).toNat = ui.toNat + 1 := by grind
   exact ⟨hst_d, hui1⟩
 
@@ -828,7 +842,7 @@ private theorem bb_top_ui_delayed_mem {hp : BitVec 64} {h_a : FullHdr}
       F hp h_d ⋆ R) ma := by
   intro h_d
   rw [← ArrSet.congr_hdr (h := h_a) (h' := h_d) rfl,
-    ← hF (⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ : BbHdrFrame h_a h_d) rfl]
+    ← hF (⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ : BbHdrFrame h_a h_d) rfl]
   framecalc
 
 private theorem bb_top_ui_keep_pres {HFr : FullHdr → FullHdr → Prop}
@@ -935,7 +949,7 @@ private theorem bb_top_wm4set_to_state {HFr : FullHdr → FullHdr → Prop}
     h_w.cur_vars = h4a.cur_vars := by
   intro vs_w
   have hpres_w := bb_top_hdr_pres hfr_w.cfg hfr_w.cur_vars hfr_w.tmp_len
-    hfr_w.min_clr_len hfr_w.extend_len hfr_w.d_cur hfr_w.d_val hcl_w
+    hfr_w.min_clr_len hfr_w.extend_len hfr_w.d_cur hfr_w.d_val hfr_w.first_reducible hcl_w
     hte_w hpr_w hal_w hwl_w hdm_w hinc_w hst4a.bounds hst4a.arrs_ok hst4a.witness
   let hw_w := hpres_w.2.2.2
   have hmv_w : h_w.max_vars.toNat = h4a.max_vars.toNat :=
@@ -954,6 +968,8 @@ private theorem bb_top_wm4set_to_state {HFr : FullHdr → FullHdr → Prop}
     mrk_zero := fun v hv => hst4a.mrk_zero v (hmv_w ▸ hv)
     arena_nodup := by simpa only [hal_w] using hst4a.arena_nodup
     last_learned_wf := by simpa only [hal_w] using hst4a.last_learned_wf
+    first_red_ok := by
+      simpa only [FirstReducibleOk, hal_w, hfr_w.first_reducible] using hst4a.first_red_ok
     cur_level_zero := by rw [hcl_w, hst4a.cur_level_zero]
     dense_zero := by rw [hdm_w, hst4a.dense_zero]
     fuel_le := by rw [hfu_w]; exact hst4a.fuel_le
@@ -1168,12 +1184,12 @@ private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : Bac
       ftactic =>
           let h1p := h1.set_probing 1#64
           have hst1p := bb_top_hdrUpdate hOps hst1 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-            rfl rfl rfl rfl (h' := h1p)
+            rfl rfl rfl rfl rfl (h' := h1p)
           refine wp_call_of_spec _ _ (hProp _ _ _ _ ?_)
           dsimp only [Arg.val, vals]
           refine bb_top_spec_prop hOps hExt (R := R) hst1p ?_ ?_
           · rw [← ArrSet.congr_hdr (h := h1) (h' := h1p) rfl,
-              ← hF (⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ : BbHdrFrame h1 h1p) rfl]
+              ← hF (⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ : BbHdrFrame h1 h1p) rfl]
             framecalc
           · intro pr0 h2 ext2 vs_ed2 m2 hst2 _ hdom2 huns2 hm2
             let vs2 := bbTopMergeEd vs_ed2 vs1
@@ -1203,13 +1219,14 @@ private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : Bac
                         ftactic =>
                          let h4a := h2.set_ant_sz (tick_lim + 1#64)
                          have hst4a := bb_top_hdrUpdate hOps hst4 rfl rfl rfl rfl rfl rfl rfl rfl
-                           rfl rfl rfl rfl rfl rfl rfl rfl (h' := h4a)
+                           rfl rfl rfl rfl rfl rfl rfl rfl rfl (h' := h4a)
                          refine wp_call_of_spec _ _ (hWm4Get _ _ _ _ ?_)
                          dsimp only [bbTopWm4GetSpecWith, Arg.val, vals]
                          refine ⟨h4a, ext2, vs4, R, hst4a.m6_geom, hst4a.bounds,
                            hst4a.arrs_ok, ?_, ?_⟩
                          { rw [← ArrSet.congr_hdr (h := h2) (h' := h4a) rfl,
-                             ← hF (⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ : BbHdrFrame h2 h4a) rfl]
+                             ← hF (⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ :
+                               BbHdrFrame h2 h4a) rfl]
                            framecalc }
                          intro wm4 mg hm_g
                          sym =>
@@ -1318,7 +1335,7 @@ private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : Bac
                                               hst_s.mrk_zero hcn_s hlt_s,
                                             hst_s.bounds, hst_s.arrs_ok, hst_s.witness,
                                             hst_s.watch_ok (by assumption), hst_s.arena_nodup,
-                                            hst_s.last_learned_wf,
+                                            hst_s.last_learned_wf, hst_s.first_red_ok,
                                             hst_s.dense_zero, by framecalc, ?_⟩
                                           intro keep_n h_n ext_n vs_n mn hm6_n hextr_n hpost_n hm_n
                                           obtain ⟨hst_n, hcv_n, hm_n'⟩ :=

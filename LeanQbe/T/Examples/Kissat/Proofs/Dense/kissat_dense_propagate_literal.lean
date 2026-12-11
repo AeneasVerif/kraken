@@ -115,7 +115,8 @@ private theorem dpl_conflict_exit {F : BitVec 64 → FullHdr → Mem 64 → Prop
     (hC_eq : hC.CfgEq hL ∧ hC.cur_vars = hL.cur_vars ∧ hC.tmp_len = hL.tmp_len ∧
       hC.min_clr_len = hL.min_clr_len ∧ hC.extend_len = hL.extend_len ∧
       hC.delayed_len = hL.delayed_len ∧ hC.d.cur = hL.d.cur ∧ hC.d.val = hL.d.val ∧
-      hC.arena_len = hL.arena_len ∧ hC.wlen = hL.wlen ∧ hC.fuel = hL.fuel ∧
+      hC.arena_len = hL.arena_len ∧ hC.first_reducible = hL.first_reducible ∧
+      hC.wlen = hL.wlen ∧ hC.fuel = hL.fuel ∧
       hC.dense_mode = hL.dense_mode ∧ hC.cur_level = hL.cur_level ∧
       hC.trail_end = hL.trail_end ∧ hC.propagated = hL.propagated ∧ hC.inconsistent = 1#64)
     (hQ : ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
@@ -126,16 +127,16 @@ private theorem dpl_conflict_exit {F : BitVec 64 → FullHdr → Mem 64 → Prop
       (ok = true → h'.inconsistent = h.inconsistent) →
       (Eq (h'.At hp) ⋆ ArrSet h' densePropArrs vs' ⋆ F hp h' ⋆ R) m' → Q (ok, ()) m') :
     Q (false, ()) mC := by
-  obtain ⟨hcfgC, hcv, htl, hmcl, hel, hdl, hdc, hdv, hal, hwl, hfl, hdm, hcl, hte, hpr, hinc⟩ :=
-    hC_eq
+  obtain ⟨hcfgC, hcv, htl, hmcl, hel, hdl, hdc, hdv, hal, hfred, hwl, hfl, hdm, hcl, hte, hpr,
+    hinc⟩ := hC_eq
   have hcfgHC : h.CfgEq hC := hfrL.hdr.cfg.trans hcfgC.symm
   have hfrC : DensePropFrame h hC vs vsL :=
     ⟨⟨hcfgHC, hcv.trans hfrL.hdr.cur_vars, htl.trans hfrL.hdr.tmp_len,
       hmcl.trans hfrL.hdr.min_clr_len, hel.trans hfrL.hdr.extend_len,
       hdl.trans hfrL.hdr.delayed_len, hdc.trans hfrL.hdr.d_cur, hdv.trans hfrL.hdr.d_val⟩,
-     hal.trans hfrL.arena_len, hwl.trans hfrL.wlen, hfl.trans hfrL.fuel,
-     hdm.trans hfrL.dense_mode, hfrL.watch_vec, hfrL.watch_stk, by rw [hal]; exact hfrL.arena_refs,
-     hfrL.arena_tail⟩
+     hal.trans hfrL.arena_len, hfred.trans hfrL.first_reducible, hwl.trans hfrL.wlen,
+     hfl.trans hfrL.fuel, hdm.trans hfrL.dense_mode, hfrL.watch_vec, hfrL.watch_stk,
+     by rw [hal]; exact hfrL.arena_refs, hfrL.arena_tail⟩
   have hmv : hC.max_vars = hL.max_vars := congrArg FullHdrCfg.max_vars hcfgC.symm
   have hac : hC.arena_cap = hL.arena_cap := congrArg FullHdrCfg.arena_cap hcfgC.symm
   have hwc : hC.wcap = hL.wcap := congrArg FullHdrCfg.wcap hcfgC.symm
@@ -196,8 +197,9 @@ private theorem dpl_assign_pre {F : BitVec 64 → FullHdr → Mem 64 → Prop}
   have hte_inc : (hL.trail_end + 1#64).toNat = hL.trail_end.toNat + 1 := by
     rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
   have hfr1 : DensePropFrame h h1 vs vs1 :=
-    ⟨{ hfrL.hdr with cfg := hfrL.hdr.cfg }, hfrL.arena_len, hfrL.wlen, hfrL.fuel,
-     hfrL.dense_mode, hfrL.watch_vec, hfrL.watch_stk, hfrL.arena_refs, hfrL.arena_tail⟩
+    ⟨{ hfrL.hdr with cfg := hfrL.hdr.cfg }, hfrL.arena_len, hfrL.first_reducible, hfrL.wlen,
+     hfrL.fuel, hfrL.dense_mode, hfrL.watch_vec, hfrL.watch_stk, hfrL.arena_refs,
+     hfrL.arena_tail⟩
   exact hK h1 vs1 m1 hfr1 hb1 hlen1 hw1 hndL hprL
     (by change h.trail_end.toNat ≤ (hL.trail_end + 1#64).toNat; omega) hincL
     (dpl_mem_carve hfr1.hdr.cfg hm1)
@@ -235,8 +237,8 @@ private theorem dpl_mark_garb_step {F : BitVec 64 → FullHdr → Mem 64 → Pro
   let ar1 := vsL.arena.set cr.toNat (arenaHdr vsL.arena cr.toNat ||| 0x00080000#32)
   let vs1 := { vsL with arena := ar1 }
   refine hK h1 vs1
-    ⟨{ hfrL.hdr with cfg := hfrL.hdr.cfg }, hfrL.arena_len, hfrL.wlen, hfrL.fuel,
-      hfrL.dense_mode, hfrL.watch_vec, hfrL.watch_stk, hrefs.trans hfrL.arena_refs,
+    ⟨{ hfrL.hdr with cfg := hfrL.hdr.cfg }, hfrL.arena_len, hfrL.first_reducible, hfrL.wlen,
+      hfrL.fuel, hfrL.dense_mode, hfrL.watch_vec, hfrL.watch_stk, hrefs.trans hfrL.arena_refs,
       fun idx hi => by
         have hb := (arenaScanRefs_mem_bounds hcr_mem).2; rw [hfrL.arena_len] at hb
         exact (List.getElem?_set_ne (by omega)).trans (hfrL.arena_tail idx hi)⟩
@@ -578,8 +580,8 @@ private theorem dpl_dec_clause_count_pres {F : BitVec 64 → FullHdr → Mem 64 
       (hL.set_num_redundant x).inconsistent = hL.inconsistent := fun x =>
     ⟨⟨hfrL.hdr.trans (by simp [FullHdr.set_num_redundant]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl,
         rfl, rfl⟩),
-      hfrL.arena_len, hfrL.wlen, hfrL.fuel, hfrL.dense_mode, hfrL.watch_vec, hfrL.watch_stk,
-      hfrL.arena_refs, hfrL.arena_tail⟩,
+      hfrL.arena_len, hfrL.first_reducible, hfrL.wlen, hfrL.fuel, hfrL.dense_mode,
+      hfrL.watch_vec, hfrL.watch_stk, hfrL.arena_refs, hfrL.arena_tail⟩,
       { hbL with }, { hwL with cur_level_zero := hwL.cur_level_zero },
       rfl, rfl, rfl, rfl⟩
   have hirr : ∀ x, DensePropFrame h (hL.set_num_irred x) vs vsL ∧
@@ -591,8 +593,8 @@ private theorem dpl_dec_clause_count_pres {F : BitVec 64 → FullHdr → Mem 64 
       (hL.set_num_irred x).inconsistent = hL.inconsistent := fun x =>
     ⟨⟨hfrL.hdr.trans (by simp [FullHdr.set_num_irred]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl,
         rfl, rfl⟩),
-      hfrL.arena_len, hfrL.wlen, hfrL.fuel, hfrL.dense_mode, hfrL.watch_vec, hfrL.watch_stk,
-      hfrL.arena_refs, hfrL.arena_tail⟩,
+      hfrL.arena_len, hfrL.first_reducible, hfrL.wlen, hfrL.fuel, hfrL.dense_mode,
+      hfrL.watch_vec, hfrL.watch_stk, hfrL.arena_refs, hfrL.arena_tail⟩,
       { hbL with }, { hwL with cur_level_zero := hwL.cur_level_zero },
       rfl, rfl, rfl, rfl⟩
   have ⟨hfrD, hbD, hwD, halD, hprD, hteD, hincD⟩ :
@@ -765,8 +767,9 @@ private theorem dpl_mark_elim_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 6
                     hflS_len, hlenS, hwS, hmS⟩
       · ftactic =>
           have hfrS : DensePropFrame h hD vs vsS :=
-            ⟨hfrD.hdr, hfrD.arena_len, hfrD.wlen, hfrD.fuel, hfrD.dense_mode,
-              by rw [hwv_eq]; exact hfrD.watch_vec, by rw [hws_eq]; exact hfrD.watch_stk,
+            ⟨hfrD.hdr, hfrD.arena_len, hfrD.first_reducible, hfrD.wlen, hfrD.fuel,
+              hfrD.dense_mode, by rw [hwv_eq]; exact hfrD.watch_vec,
+              by rw [hws_eq]; exact hfrD.watch_stk,
               by rw [har_eq]; exact hfrD.arena_refs, by rw [har_eq]; exact hfrD.arena_tail⟩
           have hmS_uncarve : (Eq (hD.At hp) ⋆ array (t := i8) h.values vsS.values ⋆
               array (t := i32) h.watch_vec vsS.watch_vec ⋆
@@ -964,7 +967,8 @@ private theorem dpl_post_scan_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 6
         exact dpl_conflict_exit
           (hC := ((hL.set_inconsistent 1#64).set_confl_type 2#64).set_confl_ref (cr.setWidth 64))
           hF hfrL hbL hlenL hwL hndL hprL hteL huns (by framecalc)
-          ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hQ
+          ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+          hQ
     · ftactic =>
         have hsf : sat = false := by cases sat <;> simp_all
         refine wp_join_group (ts := []) (fun _ mN => ∃ h1 vs1,
@@ -1095,7 +1099,8 @@ private theorem dpl_while_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 64 �
             (hC := (((hL.set_inconsistent 1#64).set_confl_type 1#64).set_confl_lit0
               (nl32.setWidth 64)).set_confl_lit1 (ot.setWidth 64))
             hF hfrL hbL hlenL hwL hndL hprL hteL huns (by framecalc)
-            ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hQ
+            ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+            hQ
       · ftactic =>
           have hp_lt : p.toNat < end64.toNat := by assumption
           have hp_stk : p.toNat < vsL.watch_stk.length := by rw [hwstkL_eq]; omega

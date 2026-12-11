@@ -32,9 +32,6 @@ open LeanQbe.T.Frontend.Hare
 open LeanQbe.T.Frontend.Hare.Builders
 open scoped LeanQbe.T.Frontend.Hare.Notation
 
-local macro "hare_mem" : tactic =>
-  `(tactic| (repeat (first | exact .head _ | assumption | apply List.Mem.tail)))
-
 /-- Shared constant-time tail validation loop for Base64/Base32 (`nChars > 0`): verifies
 `src[base .. base + nChars - 1]` are valid symbols via `fDec`, checks `(lastV &&& padMask) == 0`,
 and returns `okRet` or `0xffffffffffffffff#64`. -/
@@ -87,20 +84,6 @@ private theorem tailCharsCheckExpr_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
   · exact .jump (by hare_mem) (.let_ (.binop _ (.var (.head _)) (.const _)) fun _ _ =>
       .if_ (.binop _ (.binop _ (.var (.head _)) (.var (by hare_mem))) (.const _))
         (.const _) (.var (by hare_mem)))
-
-public theorem wp_let {retTy t₁ t₂ : HareTy} {ρ : _} {Q : Post t₂} {Qret : Post retTy}
-    {A : AbortPost} {e : Expr Val Label FnSpec retTy t₁}
-    {k : Val t₁ → Expr Val Label FnSpec retTy t₂} {m : _root_.Mem 64}
-    (h : Expr.Wp ρ (fun v m' => Expr.Wp ρ Q Qret A (k v) m') Qret A e m) :
-    Expr.Wp ρ Q Qret A (.let_ e k) m := h
-
-public theorem wp_if {retTy t : HareTy} {ρ : _} {Q : Post t} {Qret : Post retTy}
-    {A : AbortPost} {c : Expr Val Label FnSpec retTy .bool}
-    {bt bf : Expr Val Label FnSpec retTy t} {m : _root_.Mem 64}
-    (h : Expr.Wp ρ (fun (b : Val .bool) m' =>
-        (b = true → Expr.Wp ρ Q Qret A bt m') ∧ (b = false → Expr.Wp ρ Q Qret A bf m'))
-        Qret A c m) :
-    Expr.Wp ρ Q Qret A (.if_ c bt bf) m := h
 
 private theorem wp_shr8 {retTy : HareTy} {ρ : _} {Q : Post .size} {Qret : Post retTy}
     {A : AbortPost} (st : BitVec 64) (m : _root_.Mem 64)
@@ -294,16 +277,6 @@ private theorem b64DecodeChar_pad_eq_none (isUrl : Bool) :
 private theorem b32DecodeChar_pad_eq_none (isHex : Bool) :
     b32DecodeChar isHex 61 = none := by cases isHex <;> decide
 
-/-- Boolean conjunction helper in Hare Core AST. -/
-@[expose] public def hAnd {V L F retTy} (a b : Expr V L F retTy .bool) : Expr V L F retTy .bool :=
-  ifₕ a thenₕ b elseₕ .const (t := .bool) false
-
-public theorem hAnd_wf {V₁ V₂ L₁ L₂ : HareTy → Type} {F₁ F₂ : List HareTy → HareTy → Type}
-    {retTy : HareTy} {Gv : VarCtx V₁ V₂} {Gl : LblCtx L₁ L₂} {Gf : FnCtx F₁ F₂}
-    {a₁ a₂ b₁ b₂ : _} (ha : Expr.Wf Gv Gl Gf a₁ a₂) (hb : Expr.Wf Gv Gl Gf b₁ b₂) :
-    Expr.Wf (retTy := retTy) Gv Gl Gf (hAnd a₁ b₁) (hAnd a₂ b₂) :=
-  .if_ ha hb (.const _)
-
 public theorem bit64_and_mask_ne_zero {d : UInt8} {mask : Nat}
     (hm : mask = 0 ∨ mask = 1 ∨ mask = 3 ∨ mask = 7 ∨ mask = 15) :
     ((BitVec.ofNat 64 d.toNat &&& BitVec.ofNat 64 mask) ≠ 0#64) ↔
@@ -325,16 +298,6 @@ public theorem bit64_and_mask_ne_zero {d : UInt8} {mask : Nat}
     apply hne; apply BitVec.eq_of_toNat_eq; rw [hEq, hzero]; rfl
   · intro hnz heq
     apply hnz; rw [← hEq, heq]; rfl
-
-/-- Boolean disjunction helper in Hare Core AST. -/
-@[expose] public def hOr {V L F retTy} (a b : Expr V L F retTy .bool) : Expr V L F retTy .bool :=
-  ifₕ a thenₕ .const (t := .bool) true elseₕ b
-
-public theorem hOr_wf {V₁ V₂ L₁ L₂ : HareTy → Type} {F₁ F₂ : List HareTy → HareTy → Type}
-    {retTy : HareTy} {Gv : VarCtx V₁ V₂} {Gl : LblCtx L₁ L₂} {Gf : FnCtx F₁ F₂}
-    {a₁ a₂ b₁ b₂ : _} (ha : Expr.Wf Gv Gl Gf a₁ a₂) (hb : Expr.Wf Gv Gl Gf b₁ b₂) :
-    Expr.Wf (retTy := retTy) Gv Gl Gf (hOr a₁ b₁) (hOr a₂ b₂) :=
-  .if_ ha (.const _) hb
 
 private theorem bv16_bit8_zero (x : BitVec 16) :
     ((x &&& 0x100#16) == 0#16) = !(x.getLsbD 8) := by
@@ -362,41 +325,6 @@ private theorem bv16_and_bit8_zero (a b : BitVec 16) :
     (((a &&& b) &&& 0x100#16) == 0#16) =
       (((a &&& 0x100#16) == 0#16) || ((b &&& 0x100#16) == 0#16)) := by
   simp only [bv16_bit8_zero, BitVec.getLsbD_and, Bool.not_and]
-
-public theorem wp_sliceLen {retTy t : HareTy} {ρ : _} {Q : Post .size} {Qret : Post retTy}
-    {A : AbortPost} (s : SliceVal) (m : _root_.Mem 64) (hQ : Q s.len m) :
-    Expr.Wp ρ Q Qret A (.sliceLen (.var (t := .slice t) s)) m := hQ
-
-public theorem wp_shlConst {retTy : HareTy} {ρ : _} {Q : Post .size} {Qret : Post retTy}
-    {A : AbortPost} (x : Val .size) (k : BitVec 32) (hk : k.toNat < 64) (m : _root_.Mem 64)
-    (hQ : Q (x <<< k.toNat) m) :
-    Expr.Wp ρ Q Qret A (.var x <<ₕ u32 k) m := by
-  dsimp only [Expr.Wp, BinOp.wp, shlWp, IntTy.isSigned]
-  simp only [Bool.false_eq_true, ↓reduceIte]
-  intro r hr
-  rw [hr (by dsimp only [IntTy.width]; exact hk)]
-  unfold evalShlExact
-  simp only [IntTy.width]
-  exact hQ
-
-public theorem wp_shrConst {retTy : HareTy} {ρ : _} {Q : Post .size} {Qret : Post retTy}
-    {A : AbortPost} (x : Val .size) (k : BitVec 32) (hk : k.toNat < 64) (m : _root_.Mem 64)
-    (hQ : Q (x >>> k.toNat) m) :
-    Expr.Wp ρ Q Qret A (.var x >>ₕ u32 k) m := by
-  dsimp only [Expr.Wp, BinOp.wp, shrWp, IntTy.isSigned]
-  simp only [Bool.false_eq_true, ↓reduceIte]
-  intro r hr
-  rw [hr (by dsimp only [IntTy.width]; exact hk)]
-  unfold evalShrExact
-  simp only [IntTy.width]
-  exact hQ
-
-public theorem wp_var_lt {retTy : HareTy} {ρ : _} {Q : Post .bool} {Qret : Post retTy}
-    {A : AbortPost} (x y : Val .size) (m : _root_.Mem 64)
-    (hQ : Q (decide (x.toNat < y.toNat)) m) :
-    Expr.Wp ρ Q Qret A (.var x <ₕ .var y) m := by
-  dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits, BitVec.ult]
-  exact hQ
 
 public theorem wp_call_decChar {retTy : HareTy} {ρ : _} {Q : Post .u16} {Qret : Post retTy}
     {A : AbortPost} {fDec : FnSpec [.u8, .u8] .u16} (decChar : UInt8 → Option UInt8)
@@ -629,113 +557,6 @@ public theorem checkBlocksExpr_wp {retTy : HareTy}
     have heq : i.toNat = fullBlocks.toNat := by omega
     dsimp only [Expr.Wp, unwind]
     exact hTrue (fun b hb => hpre b (by omega))
-
-public theorem wp_const {retTy t : HareTy} {ρ : _} {Q : Post t} {Qret : Post retTy}
-    {A : AbortPost} (v : Val t) (m : _root_.Mem 64) (hQ : Q v m) :
-    Expr.Wp ρ Q Qret A (.const v) m := hQ
-
-public theorem wp_var {retTy t : HareTy} {ρ : _} {Q : Post t} {Qret : Post retTy}
-    {A : AbortPost} (v : Val t) (m : _root_.Mem 64) (hQ : Q v m) :
-    Expr.Wp ρ Q Qret A (.var v) m := hQ
-
-public theorem wp_cmpSize {retTy : HareTy} {ρ : _} {Q : Post .bool} {Qret : Post retTy}
-    {A : AbortPost} (op : HareCmp) (x k : Val .size) (m : _root_.Mem 64)
-    (hQ : Q (HareCmp.evalBits false op x k) m) :
-    Expr.Wp ρ Q Qret A (Builders.cmp op (.var x) (size k)) m := by
-  dsimp only [Expr.Wp, BinOp.wp]
-  exact hQ
-
-public theorem wp_andSize {retTy : HareTy} {ρ : _} {Q : Post .size} {Qret : Post retTy}
-    {A : AbortPost} (x k : Val .size) (m : _root_.Mem 64) (hQ : Q (x &&& k) m) :
-    Expr.Wp ρ Q Qret A (Builders.bitAnd (.var x) (size k)) m := by
-  dsimp only [Expr.Wp, BinOp.wp]
-  exact hQ
-
-public theorem wp_bitFlag {retTy : HareTy} {ρ : _} {Q : Post .bool} {Qret : Post retTy}
-    {A : AbortPost} (fl k : Val .u8) (m : _root_.Mem 64)
-    (hQ : Q ((fl &&& k) != 0#8) m) :
-    Expr.Wp ρ Q Qret A
-      (Builders.cmp .ne (Builders.bitAnd (.var fl) (u8 k)) (u8 0#8)) m := by
-  dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
-  exact hQ
-
-private theorem wp_subSizeConst {retTy : HareTy} {ρ : _} {Q : Post .size} {Qret : Post retTy}
-    {A : AbortPost} (x k : Val .size) (m : _root_.Mem 64) (hQ : Q (x - k) m) :
-    Expr.Wp ρ Q Qret A (.var x -ₕ size k) m := by
-  dsimp only [Expr.Wp, BinOp.wp]
-  exact hQ
-
-public theorem wp_addSize {retTy : HareTy} {ρ : _} {Q : Post .size} {Qret : Post retTy}
-    {A : AbortPost} (x y : Val .size) (m : _root_.Mem 64) (hQ : Q (x + y) m) :
-    Expr.Wp ρ Q Qret A (.var x +ₕ .var y) m := by
-  dsimp only [Expr.Wp, BinOp.wp]
-  exact hQ
-
-public theorem wp_if_true {retTy t : HareTy} {ρ : _} {Q : Post t} {Qret : Post retTy}
-    {A : AbortPost} {c : Bool} {bt bf : Expr Val Label FnSpec retTy t} {m : _root_.Mem 64}
-    (hc : c = true) (h : Expr.Wp ρ Q Qret A bt m) :
-    Expr.Wp ρ Q Qret A (ifₕ .var c thenₕ bt elseₕ bf) m :=
-  ⟨fun _ => h, fun hf => by rw [hc] at hf; cases hf⟩
-
-public theorem wp_if_false {retTy t : HareTy} {ρ : _} {Q : Post t} {Qret : Post retTy}
-    {A : AbortPost} {c : Bool} {bt bf : Expr Val Label FnSpec retTy t} {m : _root_.Mem 64}
-    (hc : c = false) (h : Expr.Wp ρ Q Qret A bf m) :
-    Expr.Wp ρ Q Qret A (ifₕ .var c thenₕ bt elseₕ bf) m :=
-  ⟨(fun ht => by rw [hc] at ht; cases ht), fun _ => h⟩
-
-public theorem wp_hAnd_cmpU8 {retTy : HareTy} {ρ : _} {Q : Post .bool} {Qret : Post retTy}
-    {A : AbortPost} (a b k₁ k₂ : Val .u8) (m : _root_.Mem 64)
-    (hQ : Q ((a == k₁) && (b == k₂)) m) :
-    Expr.Wp ρ Q Qret A
-      (hAnd (V := Val) (retTy := retTy)
-        (Builders.cmp .eq (.var a) (u8 k₁)) (Builders.cmp .eq (.var b) (u8 k₂))) m := by
-  unfold hAnd
-  dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
-  constructor
-  · intro ha; simp only [ha, Bool.true_and] at hQ ⊢; exact hQ
-  · intro hna; simp only [hna, Bool.false_and] at hQ ⊢; exact hQ
-
-public theorem wp_hAnd_vars {retTy : HareTy} {ρ : _} {Q : Post .bool} {Qret : Post retTy}
-    {A : AbortPost} (a b : Bool) (m : _root_.Mem 64) (hQ : Q (a && b) m) :
-    Expr.Wp ρ Q Qret A (hAnd (V := Val) (retTy := retTy) (.var a) (.var b)) m := by
-  unfold hAnd; constructor
-  · intro ha; simp only [ha, Bool.true_and] at hQ ⊢; exact hQ
-  · intro hna; simp only [hna, Bool.false_and] at hQ ⊢; exact hQ
-
-public theorem wp_hOr_cmpSize3 {retTy : HareTy} {ρ : _} {Q : Post .bool} {Qret : Post retTy}
-    {A : AbortPost} (x k₁ k₂ k₃ : Val .size) (m : _root_.Mem 64)
-    (hQ : Q ((x == k₁) || ((x == k₂) || (x == k₃))) m) :
-    Expr.Wp ρ Q Qret A
-      (hOr (V := Val) (retTy := retTy) (Builders.cmp .eq (.var x) (size k₁))
-        (hOr (Builders.cmp .eq (.var x) (size k₂))
-          (Builders.cmp .eq (.var x) (size k₃)))) m := by
-  unfold hOr
-  dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
-  constructor
-  · intro h1; simp only [h1, Bool.true_or] at hQ ⊢; exact hQ
-  · intro hn1
-    simp only [hn1, Bool.false_or] at hQ
-    constructor
-    · intro h2; simp only [h2, Bool.true_or] at hQ ⊢; exact hQ
-    · intro hn2; simp only [hn2, Bool.false_or] at hQ; exact hQ
-
-private theorem bv64_and3_toNat (x : BitVec 64) : (x &&& 3#64).toNat = x.toNat % 4 := by
-  rw [BitVec.toNat_and, show (3#64 : BitVec 64).toNat = 2 ^ 2 - 1 by decide,
-    Nat.and_two_pow_sub_one_eq_mod, show (2 ^ 2 : Nat) = 4 by decide]
-
-private theorem bv64_and7_toNat (x : BitVec 64) : (x &&& 7#64).toNat = x.toNat % 8 := by
-  rw [BitVec.toNat_and, show (7#64 : BitVec 64).toNat = 2 ^ 3 - 1 by decide,
-    Nat.and_two_pow_sub_one_eq_mod, show (2 ^ 3 : Nat) = 8 by decide]
-
-public theorem bv64_shr2_toNat (x : BitVec 64) : (x >>> (2#32).toNat).toNat = x.toNat / 4 := by
-  rw [BitVec.toNat_ushiftRight, show (2#32 : BitVec 32).toNat = 2 by decide]
-  change x.toNat >>> 2 = x.toNat / 4
-  rw [Nat.shiftRight_eq_div_pow, show (2 ^ 2 : Nat) = 4 by decide]
-
-public theorem bv64_shr3_toNat (x : BitVec 64) : (x >>> (3#32).toNat).toNat = x.toNat / 8 := by
-  rw [BitVec.toNat_ushiftRight, show (3#32 : BitVec 32).toNat = 3 by decide]
-  change x.toNat >>> 3 = x.toNat / 8
-  rw [Nat.shiftRight_eq_div_pow, show (2 ^ 3 : Nat) = 8 by decide]
 
 /-- Strict RFC 4648 Base64 validation + byte-count core (`(src, flags) -> .size`), returning
 `0xffffffffffffffff#64` if invalid, else decoded output length (`< 2^63`). -/
@@ -988,16 +809,6 @@ private theorem wp_okRet_b64 {retTy : HareTy} {ρ : _} {Q : Post .size} {Qret : 
     Expr.Wp ρ Q Qret A (.var fullOut +ₕ (.var nc -ₕ size 1#64)) m := by
   dsimp only [Expr.Wp, BinOp.wp]; exact hQ
 
-public theorem list_drop_eq_cons {α : Type _} :
-    ∀ (k : Nat) (l : List α) (hk : k < l.length),
-      l.drop k = l[k]'hk :: l.drop (k + 1)
-  | 0, _ :: _, _ => rfl
-  | k + 1, _ :: xs, hk =>
-      list_drop_eq_cons k xs (by simp only [List.length_cons] at hk; omega)
-
-public theorem u8_toBV_beq (x y : UInt8) : (x.toBitVec == y.toBitVec) = (x == y) := by
-  cases x; cases y; rfl
-
 public theorem b64DecodeBytes_badLen (isUrl usePad : Bool) :
     ∀ bs : List UInt8, bs ≠ [] →
     (if usePad then bs.length % 4 ≠ 0 else bs.length % 4 = 1) →
@@ -1241,6 +1052,51 @@ private theorem wp_nc_b64 {retTy : HareTy} {Q : Post .size} {Qret : Post retTy}
     refine wp_if_false hPf (wp_var (t := .size) r4 m ?_)
     simpa only [hPf, Bool.false_eq_true, ↓reduceIte] using hQ
 
+private theorem b64_tail_mask_ok {isUrl usePad : Bool} {sbs pref : List UInt8}
+    {fbBV ncBV fOutBV : BitVec 64} {m : _root_.Mem 64}
+    {Q : Post .size} {dLast : UInt8} {mask : Nat}
+    (hm : mask = 0 ∨ mask = 1 ∨ mask = 3 ∨ mask = 7 ∨ mask = 15)
+    (hSp' : ∀ outOpt, b64DecodeBytes isUrl usePad (sbs.drop (4 * fbBV.toNat)) = outOpt →
+      b64DecodeBytes isUrl usePad sbs =
+        match outOpt with | some suf => some (pref ++ suf) | none => none)
+    (hts : (dLast.toNat % (mask + 1) ≠ 0 →
+        b64DecodeBytes isUrl usePad (sbs.drop (4 * fbBV.toNat)) = none) ∧
+      (dLast.toNat % (mask + 1) = 0 →
+        ∃ bs, b64DecodeBytes isUrl usePad (sbs.drop (4 * fbBV.toNat)) = some bs ∧
+          bs.length = ncBV.toNat - 1))
+    (hfOutNat : fOutBV.toNat = 3 * fbBV.toNat)
+    (hPrefLen : pref.length = 3 * fbBV.toNat)
+    (hncPos : 1 ≤ ncBV.toNat)
+    (hTailLe : 3 * fbBV.toNat + (ncBV.toNat - 1) ≤ sbs.length)
+    (hSbsLt : sbs.length < 2 ^ 64)
+    (hNone : b64DecodeBytes isUrl usePad sbs = none → Q 0xffffffffffffffff#64 m)
+    (hSome : ∀ out, b64DecodeBytes isUrl usePad sbs = some out →
+      out.length ≤ sbs.length → Q (BitVec.ofNat 64 out.length) m) :
+    (BitVec.ofNat 64 dLast.toNat &&& BitVec.ofNat 64 mask ≠ 0#64 →
+      Q 0xffffffffffffffff#64 m) ∧
+    (BitVec.ofNat 64 dLast.toNat &&& BitVec.ofNat 64 mask = 0#64 →
+      Q (fOutBV + (ncBV - 1#64)) m) := by
+  have hbm := bit64_and_mask_ne_zero (d := dLast) (mask := mask) hm
+  have hbz := bit64_and_mask_eq_zero (d := dLast) (mask := mask) hm
+  rw [hbm, hbz]
+  constructor
+  · intro hne; exact hNone (hSp' none (hts.1 hne))
+  · intro hz
+    obtain ⟨bs, hbs, hbsLen⟩ := hts.2 hz
+    have hOut := hSp' (some bs) hbs
+    have h1 : (1#64 : BitVec 64) ≤ ncBV := by
+      rw [BitVec.le_def, show (1#64 : BitVec 64).toNat = 1 by decide]; exact hncPos
+    have hLen : (pref ++ bs).length = (fOutBV + (ncBV - 1#64)).toNat := by
+      simp only [List.length_append, hPrefLen, hbsLen]
+      rw [BitVec.toNat_add, BitVec.toNat_sub_of_le h1, hfOutNat,
+        show (1#64 : BitVec 64).toNat = 1 by decide, Nat.mod_eq_of_lt] <;> omega
+    have hLeSbs : (pref ++ bs).length ≤ sbs.length := by
+      simp only [List.length_append, hPrefLen, hbsLen]; omega
+    have hBV : BitVec.ofNat 64 (pref ++ bs).length = fOutBV + (ncBV - 1#64) :=
+      BitVec.eq_of_toNat_eq
+        (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), hLen])
+    exact hBV ▸ hSome (pref ++ bs) hOut hLeSbs
+
 private theorem b64Validate_raw_tail_wp {retTy : HareTy}
     {fDec : FnSpec [.u8, .u8] .u16} {src : SliceVal} {sbs pref : List UInt8}
     {R : _root_.Mem 64 → Prop} {m : _root_.Mem 64}
@@ -1330,25 +1186,14 @@ private theorem b64Validate_raw_tail_wp {retTy : HareTy}
           simpa only [hr2, show (2#64 : BitVec 64).toNat = 2 by decide] using hLast
         have hts := (b64Tail2_spec isUrl false c0 c1 [c0, c1] rfl).2
           d0 dLast (by simpa only [Nat.add_zero] using hd0) hd1
-        have hbm := bit64_and_mask_ne_zero (d := dLast) (mask := 15) (by decide)
-        have hbz := bit64_and_mask_eq_zero (d := dLast) (mask := 15) (by decide)
-        rw [hpm, hbm, hbz]
-        constructor
-        · intro hne16
-          exact hNone (hSp' none (by rw [hDrop2]; simpa only [hPf] using hts.1 hne16))
-        · intro hz16
-          obtain ⟨bs, hbs, hbsLen⟩ := hts.2 hz16
-          have hOut := hSp' (some bs) (by rw [hDrop2]; simpa only [hPf] using hbs)
-          have hLen : (pref ++ bs).length = okBV.toNat := by
-            simp only [List.length_append, hPrefLen, hbsLen, okBV, hr2]
-            rw [BitVec.toNat_add, hfOutNat, show ((2#64 : BitVec 64) - 1#64).toNat = 1
-              by decide, Nat.mod_eq_of_lt] <;> omega
-          have hLeSbs : (pref ++ bs).length ≤ sbs.length := by
-            simp only [List.length_append, hPrefLen, hbsLen]; omega
-          have hBV : BitVec.ofNat 64 (pref ++ bs).length = okBV :=
-            BitVec.eq_of_toNat_eq
-              (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), hLen])
-          exact hBV ▸ hSome (pref ++ bs) hOut hLeSbs
+        rw [hpm]
+        exact b64_tail_mask_ok (ncBV := r4BV) (mask := 15) (by decide) hSp'
+          ⟨fun hne => by rw [hDrop2]; simpa only [hPf] using hts.1 hne,
+           fun hz => by
+             obtain ⟨bs, hbs, hL⟩ := hts.2 hz
+             exact ⟨bs, by rw [hDrop2]; simpa only [hPf] using hbs, by simpa [hr2] using hL⟩⟩
+          hfOutNat hPrefLen (by rw [hr2]; decide)
+          (by rw [hr2, show (2#64 : BitVec 64).toNat = 2 by decide]; omega) hlt64 hNone hSome
   · have hr3 : r4BV = 3#64 := BitVec.eq_of_toNat_eq (by rw [hr4, hm3]; rfl)
     have hne0 : HareCmp.evalBits false HareCmp.eq r4BV 0#64 = false := by
       rw [hr3]; decide
@@ -1396,25 +1241,14 @@ private theorem b64Validate_raw_tail_wp {retTy : HareTy}
         have hts := (b64Tail3_spec isUrl false c0 c1 c2 [c0, c1, c2]
           rfl (fun h => absurd h Bool.false_ne_true)).2 d0 d1 dLast
           (by simpa only [Nat.add_zero] using hd0) hd1 hd2
-        have hbm := bit64_and_mask_ne_zero (d := dLast) (mask := 3) (by decide)
-        have hbz := bit64_and_mask_eq_zero (d := dLast) (mask := 3) (by decide)
-        rw [hpm, hbm, hbz]
-        constructor
-        · intro hne4
-          exact hNone (hSp' none (by rw [hDrop3]; simpa only [hPf] using hts.1 hne4))
-        · intro hz4
-          obtain ⟨bs, hbs, hbsLen⟩ := hts.2 hz4
-          have hOut := hSp' (some bs) (by rw [hDrop3]; simpa only [hPf] using hbs)
-          have hLen : (pref ++ bs).length = okBV.toNat := by
-            simp only [List.length_append, hPrefLen, hbsLen, okBV, hr3]
-            rw [BitVec.toNat_add, hfOutNat, show ((3#64 : BitVec 64) - 1#64).toNat = 2
-              by decide, Nat.mod_eq_of_lt] <;> omega
-          have hLeSbs : (pref ++ bs).length ≤ sbs.length := by
-            simp only [List.length_append, hPrefLen, hbsLen]; omega
-          have hBV : BitVec.ofNat 64 (pref ++ bs).length = okBV :=
-            BitVec.eq_of_toNat_eq
-              (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), hLen])
-          exact hBV ▸ hSome (pref ++ bs) hOut hLeSbs
+        rw [hpm]
+        exact b64_tail_mask_ok (ncBV := r4BV) (mask := 3) (by decide) hSp'
+          ⟨fun hne => by rw [hDrop3]; simpa only [hPf] using hts.1 hne,
+           fun hz => by
+             obtain ⟨bs, hbs, hL⟩ := hts.2 hz
+             exact ⟨bs, by rw [hDrop3]; simpa only [hPf] using hbs, by simpa [hr3] using hL⟩⟩
+          hfOutNat hPrefLen (by rw [hr3]; decide)
+          (by rw [hr3, show (3#64 : BitVec 64).toNat = 3 by decide]; omega) hlt64 hNone hSome
 
 public theorem b64ValidateCountBody_wp {retTy : HareTy}
     {fDec : FnSpec [.u8, .u8] .u16} {src : SliceVal} {sbs : List UInt8}
@@ -1710,25 +1544,16 @@ public theorem b64ValidateCountBody_wp {retTy : HareTy}
                   have hts := (b64Tail2_spec isUrl true c0 c1 [c0, c1, c2, c3]
                     (by simp only [↓reduceIte, hc2, hc3])).2 d0 dLast
                     (by simpa only [Nat.add_zero] using hd0) hd1
-                  have hbm := bit64_and_mask_ne_zero (d := dLast) (mask := 15) (by decide)
-                  have hbz := bit64_and_mask_eq_zero (d := dLast) (mask := 15) (by decide)
-                  rw [hpm, hbm, hbz]
-                  constructor
-                  · intro hne16
-                    exact hNone (hSp' none (by rw [hDrop4]; simpa only [hP] using hts.1 hne16))
-                  · intro hz16
-                    obtain ⟨bs, hbs, hbsLen⟩ := hts.2 hz16
-                    have hOut := hSp' (some bs) (by rw [hDrop4]; simpa only [hP] using hbs)
-                    have hLen : (pref ++ bs).length = okBV.toNat := by
-                      simp only [List.length_append, hPrefLen, hbsLen, okBV, hnc2]
-                      rw [BitVec.toNat_add, hfOutNat, show ((2#64 : BitVec 64) - 1#64).toNat = 1
-                        by decide, Nat.mod_eq_of_lt] <;> omega
-                    have hLeSbs : (pref ++ bs).length ≤ sbs.length := by
-                      simp only [List.length_append, hPrefLen, hbsLen]; omega
-                    have hBV : BitVec.ofNat 64 (pref ++ bs).length = okBV :=
-                      BitVec.eq_of_toNat_eq
-                        (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), hLen])
-                    exact hBV ▸ hSome (pref ++ bs) hOut hLeSbs
+                  rw [hpm]
+                  exact b64_tail_mask_ok (ncBV := ncBV) (mask := 15) (by decide) hSp'
+                    ⟨fun hne => by rw [hDrop4]; simpa only [hP] using hts.1 hne,
+                     fun hz => by
+                       obtain ⟨bs, hbs, hL⟩ := hts.2 hz
+                       exact ⟨bs, by rw [hDrop4]; simpa only [hP] using hbs,
+                         by simpa [hnc2] using hL⟩⟩
+                    hfOutNat hPrefLen hnPos
+                      (by rw [hnc2, show (2#64 : BitVec 64).toNat = 2 by decide]; omega)
+                      hlt64 hNone hSome
                 · have hnc3 : ncBV = 3#64 := by
                     have hne2 : (c2 == 61) = false := beq_false_of_ne hc2
                     dsimp only [ncBV]; rw [heq2, heq3, hne2, hc3]; rfl
@@ -1742,25 +1567,16 @@ public theorem b64ValidateCountBody_wp {retTy : HareTy}
                   have hts := (b64Tail3_spec isUrl true c0 c1 c2 [c0, c1, c2, c3]
                     (by simp only [↓reduceIte, hc3]) (fun _ => hc2)).2 d0 d1 dLast
                     (by simpa only [Nat.add_zero] using hd0) hd1 hd2
-                  have hbm := bit64_and_mask_ne_zero (d := dLast) (mask := 3) (by decide)
-                  have hbz := bit64_and_mask_eq_zero (d := dLast) (mask := 3) (by decide)
-                  rw [hpm, hbm, hbz]
-                  constructor
-                  · intro hne4
-                    exact hNone (hSp' none (by rw [hDrop4]; simpa only [hP] using hts.1 hne4))
-                  · intro hz4
-                    obtain ⟨bs, hbs, hbsLen⟩ := hts.2 hz4
-                    have hOut := hSp' (some bs) (by rw [hDrop4]; simpa only [hP] using hbs)
-                    have hLen : (pref ++ bs).length = okBV.toNat := by
-                      simp only [List.length_append, hPrefLen, hbsLen, okBV, hnc3]
-                      rw [BitVec.toNat_add, hfOutNat, show ((3#64 : BitVec 64) - 1#64).toNat = 2
-                        by decide, Nat.mod_eq_of_lt] <;> omega
-                    have hLeSbs : (pref ++ bs).length ≤ sbs.length := by
-                      simp only [List.length_append, hPrefLen, hbsLen]; omega
-                    have hBV : BitVec.ofNat 64 (pref ++ bs).length = okBV :=
-                      BitVec.eq_of_toNat_eq
-                        (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), hLen])
-                    exact hBV ▸ hSome (pref ++ bs) hOut hLeSbs
+                  rw [hpm]
+                  exact b64_tail_mask_ok (ncBV := ncBV) (mask := 3) (by decide) hSp'
+                    ⟨fun hne => by rw [hDrop4]; simpa only [hP] using hts.1 hne,
+                     fun hz => by
+                       obtain ⟨bs, hbs, hL⟩ := hts.2 hz
+                       exact ⟨bs, by rw [hDrop4]; simpa only [hP] using hbs,
+                         by simpa [hnc3] using hL⟩⟩
+                    hfOutNat hPrefLen hnPos
+                      (by rw [hnc3, show (3#64 : BitVec 64).toNat = 3 by decide]; omega)
+                      hlt64 hNone hSome
               · have hne3 : (c3 == 61) = false := beq_false_of_ne hc3
                 have hnc4 : ncBV = 4#64 := by
                   dsimp only [ncBV]; rw [heq3, hne3, Bool.and_false]; rfl
@@ -1775,23 +1591,14 @@ public theorem b64ValidateCountBody_wp {retTy : HareTy}
                   simpa only [hnc4, show (4#64 : BitVec 64).toNat = 4 by decide] using hLast
                 obtain ⟨bs, hbs, hbsLen⟩ := (b64Tail4_spec isUrl c0 c1 c2 c3 hc3).2
                   d0 d1 d2 dLast (by simpa only [Nat.add_zero] using hd0) hd1 hd2 hd3
-                have hbm := bit64_and_mask_ne_zero (d := dLast) (mask := 0) (by decide)
-                have hbz := bit64_and_mask_eq_zero (d := dLast) (mask := 0) (by decide)
-                rw [hpm, hbm, hbz]
-                constructor
-                · intro hne1; exact absurd (Nat.mod_one dLast.toNat) hne1
-                · intro _
-                  have hOut := hSp' (some bs) (by rw [hDrop4]; simpa only [hP] using hbs)
-                  have hLen : (pref ++ bs).length = okBV.toNat := by
-                    simp only [List.length_append, hPrefLen, hbsLen, okBV, hnc4]
-                    rw [BitVec.toNat_add, hfOutNat, show ((4#64 : BitVec 64) - 1#64).toNat = 3
-                      by decide, Nat.mod_eq_of_lt] <;> omega
-                  have hLeSbs : (pref ++ bs).length ≤ sbs.length := by
-                    simp only [List.length_append, hPrefLen, hbsLen]; omega
-                  have hBV : BitVec.ofNat 64 (pref ++ bs).length = okBV :=
-                    BitVec.eq_of_toNat_eq
-                      (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), hLen])
-                  exact hBV ▸ hSome (pref ++ bs) hOut hLeSbs
+                rw [hpm]
+                exact b64_tail_mask_ok (ncBV := ncBV) (mask := 0) (by decide) hSp'
+                  ⟨fun hne => absurd (Nat.mod_one dLast.toNat) hne,
+                   fun _ => ⟨bs, by rw [hDrop4]; simpa only [hP] using hbs,
+                     by simpa [hnc4] using hbsLen⟩⟩
+                  hfOutNat hPrefLen hnPos
+                    (by rw [hnc4, show (4#64 : BitVec 64).toNat = 4 by decide]; omega)
+                    hlt64 hNone hSome
         · have hPf : usePad = false := Bool.eq_false_iff.mpr hP
           have hUf : ((flags &&& 2#8) != 0#8) = false := hPf
           simp only [hPf, hUf, Bool.false_eq_true, ↓reduceIte] at hOkLen hfbNat hSp' hNone hSome ⊢

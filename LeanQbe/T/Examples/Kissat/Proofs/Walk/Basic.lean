@@ -18,6 +18,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 public import LeanQbe.T.Logic.FrameCalc.Std.ArrayView
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
 
 /-!
 # Shared Pure, BitVec, `ArrSet` & Witness Helpers for `Proofs.Walk` (`Proofs.Walk.Basic`)
@@ -171,9 +172,8 @@ public theorem array_i32_split_at (a : BitVec 64) (xs : List (BitVec 32)) (k : N
     (hk : k ≤ xs.length) :
     array (t := i32) a xs =
       (array (t := i32) a (xs.take k) ⋆
-        array (t := i32) (a + BitVec.ofNat 64 (4 * k)) (xs.drop k)) := by
-  have h := (array_isArray i32 4 rfl).append a (xs.take k) (xs.drop k)
-  rwa [List.take_append_drop, List.length_take_of_le hk] at h
+        array (t := i32) (a + BitVec.ofNat 64 (4 * k)) (xs.drop k)) :=
+  Lib.SortKit.array_i32_split_at a xs k hk
 
 public theorem array_i8_split_at (a : BitVec 64) (xs : List (BitVec 8)) (k : Nat)
     (hk : k ≤ xs.length) :

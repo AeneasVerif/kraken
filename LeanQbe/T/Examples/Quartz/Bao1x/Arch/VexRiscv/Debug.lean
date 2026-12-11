@@ -75,12 +75,25 @@ quartz_enum! (width := 4) TapState where
   | drExit2   := 14
   | drUpdate  := 15
 
--- JTAG 4-bit Instruction Register opcodes (instruction register itself holds arbitrary BitVec 4).
+-- Totalized JTAG 4-bit Instruction Register opcodes (`reserved0`, `reserved4..14` totalize
+-- the 4-bit encoding so `toQ`/`ofQ` are bijective).
 quartz_enum! (width := 4) JtagIr where
-  | idcode := 1
-  | write  := 2
-  | read   := 3
-  | bypass := 15
+  | reserved0  := 0
+  | idcode     := 1
+  | write      := 2
+  | read       := 3
+  | reserved4  := 4
+  | reserved5  := 5
+  | reserved6  := 6
+  | reserved7  := 7
+  | reserved8  := 8
+  | reserved9  := 9
+  | reserved10 := 10
+  | reserved11 := 11
+  | reserved12 := 12
+  | reserved13 := 13
+  | reserved14 := 14
+  | bypass     := 15
 
 -- Totalized 3-bit Debug Instruction Injection FSM (`reserved5..7` preserve silicon self-loop).
 quartz_enum! (width := 3) InjectFsm where
@@ -290,6 +303,12 @@ quartz_struct! DebugOutRec where
 end
 
 @[expose] public section
+
+/-- Architectural (defined) JTAG Instruction Register opcodes (`idcode`, `write`, `read`, `bypass`).
+-/
+def JtagIr.isArch : JtagIr → Prop
+  | .idcode | .write | .read | .bypass => True
+  | _ => False
 
 /-- Architectural (reachable) states of `InjectFsm` (`idle`.. `ack`). -/
 def InjectFsm.isArch : InjectFsm → Prop

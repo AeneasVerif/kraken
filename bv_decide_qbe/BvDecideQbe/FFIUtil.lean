@@ -8,7 +8,7 @@ module
 # Shared FFI Buffer Primitives (`BvDecideQbe.FFIUtil`)
 
 Header-free `@[extern c inline]` scratch-buffer allocation and raw pointer
-inspection shared across `FFI.lean`, `AriscaFFI.lean`, and `CecFFI.lean`.
+inspection used by `FFI.lean` (`bv_solve_bytes`).
 -/
 
 set_option autoImplicit false

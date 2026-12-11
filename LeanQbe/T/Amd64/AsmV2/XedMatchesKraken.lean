@@ -21,7 +21,6 @@ public section
 
 namespace LeanQbe.T.Amd64.AsmV2
 
-open Kraken
 
 /-! ## 1. Helper Predicates & ConstExpr Evaluation -/
 
@@ -83,16 +82,24 @@ open Kraken
 @[expose] def xedYmmRegMatches (r : RegMm) (nm : String) : Prop :=
   ymmRegName r = some nm
 
+@[expose] def zmmRegName (r : RegMm) : Option String :=
+  zmmNames[regMmIndex r]?
+
+@[expose] def xedZmmRegMatches (r : RegMm) (nm : String) : Prop :=
+  zmmRegName r = some nm
+
 @[expose] def xedAvxRegMatches {w : AvxWidth} (reg : AvxReg w) (nm : String) : Prop :=
   match reg with
   | .xmm r => xedXmmRegMatches r nm
   | .ymm r => xedYmmRegMatches r nm
-  | .zmm _ => False
+  | .zmm r => xedZmmRegMatches r nm
 
-@[expose] def xedDispMatches (c : ConstExpr) (disp dispWidth : Nat) : Prop :=
+@[expose] def xedDispMatches (c : ConstExpr) (disp dispWidth : Nat)
+    (dispScale : Nat := 1) : Prop :=
   ∃ v : Int, evalConstInt c = .ok v ∧
     ((dispWidth = 0 ∧ v = 0) ∨
-     (dispWidth = 8 ∧ (BitVec.ofNat 8 disp).signExtend 64 = BitVec.ofInt 64 v) ∨
+     (dispWidth = 8 ∧
+       (BitVec.ofNat 8 disp).signExtend 64 * BitVec.ofNat 64 dispScale = BitVec.ofInt 64 v) ∨
      (dispWidth = 32 ∧ (BitVec.ofNat 32 disp).signExtend 64 = BitVec.ofInt 64 v))
 
 @[expose] def xedMemMatches (a : AddrExpr) (m : XedMem)
@@ -109,7 +116,7 @@ open Kraken
     m.index? = idx?.map (fun i => regName .W64 i.reg) ∧
     m.scale = (match idx? with | some i => i.scale.bytes | none => 1) ∧
     (∀ i, idx? = some i → i.reg ≠ .rsp) ∧
-    xedDispMatches a.disp m.disp m.dispWidth
+    xedDispMatches a.disp m.disp m.dispWidth m.dispScale
   | none, some i =>
     m.base? = none ∧
     m.index? = some (regName .W64 i.reg) ∧
@@ -225,6 +232,9 @@ open Kraken
   x.env.get "SEG_OVD" = 0 ∧
   x.env.get "LOCK" = 0 ∧
   x.env.get "REP" = (if xedUsesF3 inst then 3 else 0)
+
+@[expose] def xedEvexUnmasked (x : XedDecodedInst) (oMask : XedDecOp) : Prop :=
+  oMask.reg? = some "K0" ∧ x.env.get "ZEROING" = 0 ∧ x.env.get "BCRC" = 0
 
 /-- Direct trusted relation stating that decoded XED instruction `x` matches `Kraken.X64.Instr`
 `inst` at `(pc, sz, labels)`. -/
@@ -400,10 +410,13 @@ open Kraken
       w = .W64 ∧ x.iclass = "RET_NEAR" ∧
       x.env.get "OSZ" = 0 ∧ x.env.get "PREFIX66" = 0 ∧ x.env.get "EOSZ" = 3 ∧ ops = []
     | .prefetch hint a =>
-      w = .W64 ∧ x.iclass = (match hint with | .t0 => "PREFETCHT0" | .t1 => "PREFETCHT1") ∧
-      x.env.get "OSZ" = 0 ∧
-      ∃ o0 m, ops = [o0] ∧ o0.mem? = some m ∧ o0.width = "mprefetch" ∧
-        xedMemMatches a m pc sz labels
+      match hint with
+      | .t0 | .t1 =>
+        w = .W64 ∧ x.iclass = (match hint with | .t0 => "PREFETCHT0" | _ => "PREFETCHT1") ∧
+        x.env.get "OSZ" = 0 ∧
+        ∃ o0 m, ops = [o0] ∧ o0.mem? = some m ∧ o0.width = "mprefetch" ∧
+          xedMemMatches a m pc sz labels
+      | .t2 | .nta => False
     | .nop len =>
       w = .W64 ∧ 1 ≤ len ∧ len ≤ 9 ∧ sz = len ∧ x.iclass = "NOP" ∧
       (len ≤ 2 →
@@ -558,6 +571,72 @@ open Kraken
     ∃ o0 o1, ops = [o0, o1] ∧
       (∃ nm, o0.reg? = some nm ∧ xedRegMatches rd nm) ∧
       xedAvxRmMatches "q" s o1 pc sz labels
+  | .avx .W64 .W512 (.vmovdqu32 d s) | .avx .W64 .W512 (.vmovupd d s) =>
+    let ic := match inst with | .avx _ _ (.vmovdqu32 ..) => "VMOVDQU32" | _ => "VMOVUPD"
+    x.iclass = ic ∧ x.env.get "OSZ" = 0 ∧
+    (match d, s with | .mem _, .mem _ => False | _, _ => True) ∧
+    ∃ o0 oMask o1, ops = [o0, oMask, o1] ∧
+      xedEvexUnmasked x oMask ∧
+      xedAvxRmMatches "zd" d o0 pc sz labels ∧ xedAvxRmMatches "zd" s o1 pc sz labels
+  | .avx .W64 .W512 (.vaddpd rd r1 s2)
+  | .avx .W64 .W512 (.vsubpd rd r1 s2)
+  | .avx .W64 .W512 (.vmulpd rd r1 s2)
+  | .avx .W64 .W512 (.vfmadd231pd rd r1 s2)
+  | .avx .W64 .W512 (.vpandq rd r1 s2)
+  | .avx .W64 .W512 (.vpxorq rd r1 s2) =>
+    let ic := match inst with
+      | .avx _ _ (.vaddpd ..) => "VADDPD"
+      | .avx _ _ (.vsubpd ..) => "VSUBPD"
+      | .avx _ _ (.vmulpd ..) => "VMULPD"
+      | .avx _ _ (.vfmadd231pd ..) => "VFMADD231PD"
+      | .avx _ _ (.vpandq ..) => "VPANDQ"
+      | _ => "VPXORQ"
+    x.iclass = ic ∧ x.env.get "OSZ" = 0 ∧
+    ∃ o0 oMask o1 o2, ops = [o0, oMask, o1, o2] ∧
+      xedEvexUnmasked x oMask ∧
+      (∃ nm, o0.reg? = some nm ∧ xedAvxRegMatches rd nm) ∧
+      (∃ nm, o1.reg? = some nm ∧ xedAvxRegMatches r1 nm) ∧
+      xedAvxRmMatches "vv" s2 o2 pc sz labels
+  | .avx .W64 .W512 (.vpternlogd d s2 s3 imm) =>
+    x.iclass = "VPTERNLOGD" ∧ x.env.get "OSZ" = 0 ∧
+    match d, s2 with
+    | .avx rd, .avx r2 =>
+      ∃ o0 oMask o1 o2 o3 n, ops = [o0, oMask, o1, o2, o3] ∧
+        xedEvexUnmasked x oMask ∧
+        (∃ nm, o0.reg? = some nm ∧ xedAvxRegMatches rd nm) ∧
+        (∃ nm, o1.reg? = some nm ∧ xedAvxRegMatches r2 nm) ∧
+        xedAvxRmMatches "vv" s3 o2 pc sz labels ∧
+        evalConstInt imm = .ok n ∧ 0 ≤ n ∧ n < 256 ∧ o3.imm? = some n.toNat
+    | _, _ => False
+  | .avx .W64 .W512 (.vpsrlq rd rs imm) | .avx .W64 .W512 (.vpsllq rd rs imm) =>
+    let ic := match inst with | .avx _ _ (.vpsrlq ..) => "VPSRLQ" | _ => "VPSLLQ"
+    x.iclass = ic ∧ x.env.get "OSZ" = 0 ∧
+    ∃ o0 oMask o1 o2 n, ops = [o0, oMask, o1, o2] ∧
+      xedEvexUnmasked x oMask ∧
+      (∃ nm, o0.reg? = some nm ∧ xedAvxRegMatches rd nm) ∧
+      (∃ nm, o1.reg? = some nm ∧ xedAvxRegMatches rs nm) ∧
+      evalConstInt imm = .ok n ∧ 0 ≤ n ∧ n < 256 ∧ o2.imm? = some n.toNat
+  | .avx .W64 .W512 (.vbroadcastsd (.zmm rd) s) =>
+    x.iclass = "VBROADCASTSD" ∧ x.env.get "OSZ" = 0 ∧
+    ∃ o0 oMask o1, ops = [o0, oMask, o1] ∧
+      xedEvexUnmasked x oMask ∧
+      (∃ nm, o0.reg? = some nm ∧ xedZmmRegMatches rd nm) ∧
+      xedAvxRmMatches "q" s o1 pc sz labels
+  | .avx .W64 .W512 (.vinsertf64x4 (.zmm rd) (.zmm r1) s2 imm) =>
+    x.iclass = "VINSERTF64X4" ∧ x.env.get "OSZ" = 0 ∧
+    ∃ o0 oMask o1 o2 o3 n, ops = [o0, oMask, o1, o2, o3] ∧
+      xedEvexUnmasked x oMask ∧
+      (∃ nm, o0.reg? = some nm ∧ xedZmmRegMatches rd nm) ∧
+      (∃ nm, o1.reg? = some nm ∧ xedZmmRegMatches r1 nm) ∧
+      xedAvxRmMatches "qq" s2 o2 pc sz labels ∧
+      evalConstInt imm = .ok n ∧ 0 ≤ n ∧ n < 256 ∧ o3.imm? = some n.toNat
+  | .avx .W64 .W512 (.vextractf64x4 d (.zmm rs) imm) =>
+    x.iclass = "VEXTRACTF64X4" ∧ x.env.get "OSZ" = 0 ∧
+    ∃ o0 oMask o1 o2 n, ops = [o0, oMask, o1, o2] ∧
+      xedEvexUnmasked x oMask ∧
+      xedAvxRmMatches "qq" d o0 pc sz labels ∧
+      (∃ nm, o1.reg? = some nm ∧ xedZmmRegMatches rs nm) ∧
+      evalConstInt imm = .ok n ∧ 0 ≤ n ∧ n < 256 ∧ o2.imm? = some n.toNat
   | .avx .W64 aw (.vpand rd r1 s2)
   | .avx .W64 aw (.vpxor rd r1 s2)
   | .avx .W64 aw (.vpcmpeqd rd r1 s2)

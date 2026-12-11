@@ -429,8 +429,7 @@ private theorem addChain_wp (Γ : Env) (n : Nat) (x : BitVec 64) (m : Mem 64)
       dsimp only [addChain, wp, vals, Arg.val]
       simpa using h
   | succ n ih =>
-      simp only [addChain, wp, Op.wp, op2, OpCode.wp_add, Ty.hasFloat, Bool.false_eq_true,
-        ↓reduceIte, lift2, vals, Arg.val]
+      dsimp only [addChain, wp, Op.wp, op2, OpCode.wp_add, lift2, vals, Arg.val]
       apply ih (x + 1#64)
       have hsucc : BitVec.ofNat 64 (n + 1) = 1#64 + BitVec.ofNat 64 n := by
         simp [BitVec.ofNat_add, BitVec.add_comm]

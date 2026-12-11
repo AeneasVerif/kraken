@@ -176,7 +176,9 @@ class BannedTokenScanner:
         return iter(all_hits)
 
 
-def _has_interp_prefix_tail(src: str, end_ws: int) -> bool:
+def _has_interp_prefix_tail(
+    src: str, end_ws: int, cmt_ends: Mapping[int, int]
+) -> bool:
     """Return True if `src[:end_ws]` ends with an immediate 0-arg `interpolatedStr` prefix."""
     if end_ws <= 0:
         return False
@@ -186,22 +188,11 @@ def _has_interp_prefix_tail(src: str, end_ws: int) -> bool:
     k = end_ws - 2
     has_ident_ch = False
     while k >= 0:
-        ch = src[k]
-        if ch == "/" and k > 0 and src[k - 1] == "-":
-            c_depth = 1
-            k -= 2
-            while k >= 1 and c_depth > 0:
-                if src[k - 1] == "-" and src[k] == "/":
-                    c_depth += 1
-                    k -= 2
-                elif src[k - 1] == "/" and src[k] == "-":
-                    c_depth -= 1
-                    k -= 2
-                else:
-                    k -= 1
-            if c_depth != 0:
-                return False
+        cmt_start = cmt_ends.get(k + 1)
+        if cmt_start is not None:
+            k = cmt_start - 1
             continue
+        ch = src[k]
         if ch == "»":
             open_g = src.rfind("«", 0, k)
             if open_g == -1 or "\n" in src[open_g:k]:
@@ -229,6 +220,7 @@ def _update_interp_pending(
     pending: int,
     arg_depth: int,
     ready: bool,
+    cmt_ends: Mapping[int, int],
     after_ident_apos: bool = False,
     arg_tail: bool = False,
 ) -> tuple[int, int, bool, bool]:
@@ -247,7 +239,7 @@ def _update_interp_pending(
         and "Error" not in chunk
         and "Warning" not in chunk
     ):
-        return 0, 0, _has_interp_prefix_tail(src, end_ws), False
+        return 0, 0, _has_interp_prefix_tail(src, end_ws, cmt_ends), False
 
     last_end = 0
     just_finished_arg = arg_tail
@@ -304,8 +296,8 @@ def _update_interp_pending(
             else:
                 ready = False
     if arg_depth == 0 and pending == 0 and not ready:
-        ready = _has_interp_prefix_tail(src, end_ws)
-    elif arg_depth > 0 and _has_interp_prefix_tail(src, end_ws):
+        ready = _has_interp_prefix_tail(src, end_ws, cmt_ends)
+    elif arg_depth > 0 and _has_interp_prefix_tail(src, end_ws, cmt_ends):
         ready = True
     new_arg_tail = arg_depth == 0 and just_finished_arg and (last_end == len(chunk))
     return pending, arg_depth, ready, new_arg_tail
@@ -491,6 +483,8 @@ def scan_lean(
     str_finished_arg = False
     interp_braces: list[list[int]] = []
     comment_cache: dict[int, int] = {}
+    cmt_ends: dict[int, int] = {}
+    block_cmt_start = -1
     find_nl = src.find
     count_nl = src.count
     search_normal = _STRIP_NORMAL_RE.search
@@ -533,6 +527,8 @@ def scan_lean(
                 break
             depth += 1 if src[pos] == "/" else -1
             i = pos + 2
+            if depth == 0:
+                cmt_ends[i] = block_cmt_start
             continue
 
         if in_str or in_interp_str:
@@ -605,6 +601,7 @@ def scan_lean(
                         pending_args,
                         arg_depth,
                         interp_ready,
+                        cmt_ends,
                         after_ident_apos,
                         arg_tail,
                     )
@@ -640,7 +637,15 @@ def scan_lean(
         if pos > i:
             _emit_span(i, pos, emit_text=True, in_lit=bool(interp_braces))
             pending_args, arg_depth, interp_ready, arg_tail = _update_interp_pending(
-                src, i, pos, pending_args, arg_depth, interp_ready, after_ident_apos, arg_tail
+                src,
+                i,
+                pos,
+                pending_args,
+                arg_depth,
+                interp_ready,
+                cmt_ends,
+                after_ident_apos,
+                arg_tail,
             )
             after_ident_apos = False
 
@@ -650,12 +655,14 @@ def scan_lean(
             nl = find_nl("\n", pos + 2)
             if nl == -1:
                 break
+            cmt_ends[nl] = pos
             i = nl
         elif ch == "/":
             after_ident_apos = False
             arg_tail = False
             if not interp_braces and pos + 2 < n and src[pos + 2] in ("!", "-"):
                 cur_doc = True
+            block_cmt_start = pos
             depth = 1
             i = pos + 2
         elif ch == '"':

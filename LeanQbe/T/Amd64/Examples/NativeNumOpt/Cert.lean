@@ -9,26 +9,33 @@ public import LeanQbe.T.Amd64.Examples.NativeNumOpt.Flat
 public import LeanQbe.T.Amd64.Examples.NativeNumOpt.S00
 public import LeanQbe.T.Amd64.Examples.NativeNumOpt.S01
 public import LeanQbe.T.Amd64.Examples.NativeNumOpt.S02
-public import LeanQbe.T.Amd64.Examples.NativeNumOpt.S03
+public import LeanQbe.T.Amd64.Examples.NativeNumOpt.S03a
+public import LeanQbe.T.Amd64.Examples.NativeNumOpt.S03b
 public import LeanQbe.T.Amd64.Examples.NativeNumOpt.S04
-public import LeanQbe.T.Amd64.Examples.NativeNumOpt.S05
-public import LeanQbe.T.Amd64.Examples.NativeNumOpt.S06
+public import LeanQbe.T.Amd64.Examples.NativeNumOpt.S05a
+public import LeanQbe.T.Amd64.Examples.NativeNumOpt.S05b
+public import LeanQbe.T.Amd64.Examples.NativeNumOpt.S06a
+public import LeanQbe.T.Amd64.Examples.NativeNumOpt.S06b
+public import LeanQbe.T.Amd64.Examples.NativeNumOpt.S06c
 public import LeanQbe.T.Amd64.Examples.NativeNumOpt.S07
 public import LeanQbe.T.Amd64.Examples.NativeNumOpt.S08
 public import LeanQbe.T.Amd64.Examples.NativeNumOpt.S09
 public import LeanQbe.T.Amd64.Examples.NativeNumOpt.S10
-public import LeanQbe.T.Amd64.Examples.NativeNumOpt.S11
+public import LeanQbe.T.Amd64.Examples.NativeNumOpt.S11a
+public import LeanQbe.T.Amd64.Examples.NativeNumOpt.S11b
 public import LeanQbe.T.Amd64.Examples.NativeNumOpt.S12
-public import LeanQbe.T.Amd64.Examples.NativeNumOpt.S13
-public import LeanQbe.T.Amd64.Examples.NativeNumOpt.S14
+public import LeanQbe.T.Amd64.Examples.NativeNumOpt.S13a
+public import LeanQbe.T.Amd64.Examples.NativeNumOpt.S13b
+public import LeanQbe.T.Amd64.Examples.NativeNumOpt.S14a
+public import LeanQbe.T.Amd64.Examples.NativeNumOpt.S14b
 import LeanQbe.T.FlatLemmas
 
 /-!
 # Whole-Module SysV x86-64 `LinkedCert`s & 5 Directive Slices (`NativeNumOpt.Cert`)
 
 Assembles BOTH:
-- `bwenCheckerCert` (`37` fns, `9` cert shards grouped into `3` directive slices `ds0..ds2`)
-- `bwenVerifiedSolverCert` (`53` fns, reusing `cert00..cert08` + `cert09..cert13`, `5`
+- `bwenCheckerCert` (`39` fns, `14` cert shards grouped into `3` directive slices `ds0..ds2`)
+- `bwenVerifiedSolverCert` (`55` fns, reusing `cert00..cert09` + `cert10..cert14b`, `5`
   slices `ds0..ds4`)
 -/
 
@@ -41,19 +48,19 @@ open LeanQbe.T.Examples.NumOpt.Src
 
 @[expose] public noncomputable def g0 :
     List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert00, cert01, cert02, cert03]
+  [cert00, cert01, cert02, cert03a, cert03b]
 @[expose] public noncomputable def g1 :
     List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert04, cert05, cert06]
+  [cert04, cert05a, cert05b, cert06a, cert06b]
 @[expose] public noncomputable def g2 :
     List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert07, cert08, cert09]
+  [cert06c, cert07, cert08, cert09]
 @[expose] public noncomputable def g3 :
     List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert10, cert11, cert12]
+  [cert10, cert11a, cert11b, cert12]
 @[expose] public noncomputable def g4 :
     List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert13, cert14]
+  [cert13a, cert13b, cert14a, cert14b]
 
 @[expose] public noncomputable def chkSegs :
     List (SegChunks x64Target x64LegalTarget [] 0 4096) :=

@@ -1,5 +1,0 @@
-(declare-const x (_ BitVec 5))
-(define @t1 () (bvslt x x))
-(assume @p1 @t1)
-(step @p2 (= @t1 false) :rule bv-lt-self :args (x))
-(step @p3 false :rule eq_resolve :premises (@p1 @p2))

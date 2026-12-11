@@ -138,6 +138,10 @@ def tflatToTFlat0 (tbl : List (Sym × Sym0)) {rs : List Ty} :
   | .let_ op k => do
     let k0 ← tflatToTFlat0 tbl k
     opToTFlat0 op.code op.args k0
+  | .roAddr sym _ =>
+    .error s!"ofTFlatModule: roAddr '{sym}' is not supported in Stage A leanqbe0"
+  | .stackalloc .. =>
+    .error "ofTFlatModule: stackalloc is not supported in Stage A leanqbe0"
   | .load t a k => do
     let t0 ← tyToTy0 t
     let a0 ← argToArg0 i64 a
@@ -149,7 +153,7 @@ def tflatToTFlat0 (tbl : List (Sym × Sym0)) {rs : List Ty} :
     let a0 ← argToArg0 i64 a
     let k0 ← tflatToTFlat0 tbl k
     .ok (.store t0 v0 a0 k0)
-  | .call f (as := as) bs args k => do
+  | .call f (as := as) bs args k _ => do
     let some fid := lookupSymId? tbl f
       | .error s!"ofTFlatModule: unknown call symbol '{f}'"
     let as0 ← tyListToTy0 as
@@ -157,6 +161,8 @@ def tflatToTFlat0 (tbl : List (Sym × Sym0)) {rs : List Ty} :
     let args0 ← tupArgsToList0 as args
     let k0 ← tflatToTFlat0 tbl k
     .ok (.call fid as0 bs0 args0 k0)
+  | .callTable ct _ _ _ _ =>
+    .error s!"ofTFlatModule: callTable '{ct.name}' is not supported in Stage A leanqbe0"
   | .jnz c t e => do
     let c0 ← argToArg0 .bool c
     let t0 ← tflatToTFlat0 tbl t

@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Src.Dimacs
 public import LeanQbe.T.Examples.Kissat.Spec.Dimacs
 public import LeanQbe.T.Logic.CanonicalEnv
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.kissat_is_ws
 import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.kissat_is_digit
 import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.kissat_skip_ws_comments
@@ -29,6 +30,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Kissat.Proofs.Dimacs
 
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.Examples.Kissat.Src.Dimacs
 open LeanQbe.T.Examples.Kissat.Spec.Dimacs
 
@@ -54,5 +56,8 @@ public theorem cert :
     ⟨⟨rfl, rfl, rfl⟩, kissat_next_lit_wp Γ hSkip hNat⟩,
     ⟨⟨rfl, rfl, rfl⟩, kissat_check_model_wp Γ hHdr hLit hSkip⟩,
     ⟨⟨rfl, rfl, rfl⟩, kissat_skip_clause_wp Γ hLit⟩, trivial⟩
+
+@[expose] public def subsysCert : SubsystemCert :=
+  ⟨Src.Dimacs.fns, Spec.Dimacs.specs, [], specs_sigs, Spec.Dimacs.specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Dimacs

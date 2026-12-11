@@ -32,7 +32,8 @@ public section
 namespace LeanQbe.T.Amd64.AriscaCertWasmFull
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.BenchmarkCertKit LeanQbe.T.Amd64 Kraken
+open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.BenchmarkCertKit LeanQbe.T.Amd64
+open Kraken (Labels)
 open LeanQbe.T.Amd64.AriscaCert
 open LeanQbe.T.Examples.Arisca
 open LeanQbe.T.Examples.Arisca.Src.Module
@@ -254,7 +255,7 @@ theorem ariscaX64WasmFull_bytes_eventually
             region (s.regs.get64 .rsp -
                 BitVec.ofNat 64 (ariscaX64WasmFullCert.bound "arisca_full_solve_and_check_bytes"))
               (ariscaX64WasmFullCert.bound "arisca_full_solve_and_check_bytes" + 8) ⋆ Rext))
-      ⟨s, Labels.label "arisca_full_solve_and_check_bytes"⟩ := by
+      ⟨s, Labels.label! "arisca_full_solve_and_check_bytes"⟩ := by
   have hEv := linked_full_bytes_sound hdec haux hwf hname hmem hft guestChunks hacyc hsub
     hchkExt hcalls hnd hcEntry hfEntry hbound (by decide) ariscaX64WasmFullCert hh k_g k_h hc_g
     hc_h hu rfl rfl rfl bytesDescPtr vmCtx fuel workPtr workLen aigPtr aigLen spec aigBytes

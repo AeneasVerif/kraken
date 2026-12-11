@@ -701,6 +701,12 @@ public theorem lastLearnedWf_of_refs_subset {h h' : FullHdr} {ar ar' ll : List (
     LastLearnedWf h' ar' ll :=
   fun i hi => (hll i hi).elim Or.inl fun hr => Or.inr (hsub _ hr)
 
+public theorem firstReducibleOk_of_refs_subset {h h' : FullHdr} {ar ar' : List (BitVec 32)}
+    (hfr : FirstReducibleOk h ar) (heq : h'.first_reducible = h.first_reducible)
+    (hsub : ∀ r ∈ arenaClauseRefs h ar, r ∈ arenaClauseRefs h' ar') :
+    FirstReducibleOk h' ar' := by
+  rw [FirstReducibleOk, heq]; exact hfr.imp id (fun hr => hsub _ hr)
+
 /-! ## 6. Sparse Watch Slice Preservation Lemmas -/
 
 public theorem sparseWatchSlice_relocate {F_cur : List (List Nat)} {h h' : FullHdr}

@@ -52,13 +52,14 @@ public abbrev BackboneExtraFrame := BitVec 64 → FullHdr → Mem 64 → Prop
 @[expose] public def backboneEmpFrame : BackboneExtraFrame := fun _ _ => emp
 
 public theorem bbHdrFrame_refl (h : FullHdr) : BbHdrFrame h h :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 public theorem bbHdrFrame_trans {h1 h2 h3 : FullHdr}
     (h12 : BbHdrFrame h1 h2) (h23 : BbHdrFrame h2 h3) : BbHdrFrame h1 h3 :=
   ⟨h12.cfg.trans h23.cfg, h23.cur_vars.trans h12.cur_vars, h23.tmp_len.trans h12.tmp_len,
    h23.min_clr_len.trans h12.min_clr_len, h23.extend_len.trans h12.extend_len,
-   h23.d_cur.trans h12.d_cur, h23.d_val.trans h12.d_val⟩
+   h23.d_cur.trans h12.d_cur, h23.d_val.trans h12.d_val,
+   h23.first_reducible.trans h12.first_reducible⟩
 
 public theorem denseM6CapBounds_of_cfg {h h' : FullHdr} (hc : h.CfgEq h')
     (hb : DenseM6CapBounds h) : DenseM6CapBounds h' := by
@@ -68,15 +69,7 @@ public theorem denseM6CapBounds_of_cfg {h h' : FullHdr} (hc : h.CfgEq h')
     { delayed_cap_lt := by simpa only [hdc] using hb.delayed_cap_lt
       scratch_cap_lt := by simpa only [hsc] using hb.scratch_cap_lt }
 
-public theorem m6ExtW2aRel_refl (ext : List (BitVec 64)) : M6ExtW2aRel ext ext :=
-  fun hi => ⟨hi, fun _ _ _ => rfl⟩
-
-public theorem m6ExtW2aRel_trans {e0 e1 e2 : List (BitVec 64)}
-    (h01 : M6ExtW2aRel e0 e1) (h12 : M6ExtW2aRel e1 e2) : M6ExtW2aRel e0 e2 :=
-  fun hi0 =>
-    let ⟨hi1, hp01⟩ := h01 hi0
-    let ⟨hi2, hp12⟩ := h12 hi1
-    ⟨hi2, fun k h1 h8 => (hp12 k h1 h8).trans (hp01 k h1 h8)⟩
+export LeanQbe.T.Examples.Kissat.Proofs.Lib (m6ExtW2aRel_refl m6ExtW2aRel_trans)
 
 public theorem m6Geom_wm4Write {hp : BitVec 64} {ext : List (BitVec 64)} (hg : M6Geom hp ext)
     (v : BitVec 64) : M6Geom hp (wm4Write ext v) := by
@@ -130,6 +123,7 @@ public theorem bbBacktrackSpec_xfree : Spec.XFree bbBacktrackSpec := by xfree
       ArrLensOk h enterDenseArrs vs ∧ CoreWitnessInv F0 F_cur h vs ∧
       (h.oom = 0#64 → DenseWatchLargeOk h vs) ∧ ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned ∧
+      FirstReducibleOk h.arena_len.toNat h.first_reducible vs.arena ∧
       h.cur_level = 0#64 ∧ h.dense_mode = 0#64 ∧
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h enterDenseArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
@@ -138,6 +132,7 @@ public theorem bbBacktrackSpec_xfree : Spec.XFree bbBacktrackSpec := by xfree
         CoreWitnessInv F0 F_cur h' vs' → (h'.oom = 0#64 → DenseWatchLargeOk h' vs') →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
         LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
+        FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena →
         h'.cur_level = 0#64 → h'.dense_mode = 0#64 → h'.probing = h.probing →
         h'.fuel.toNat ≤ h.fuel.toNat →
         (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) → (r = 1#64 → F0.Unsat) →
@@ -258,6 +253,7 @@ public theorem sep_bbExtInv_intro {A R : Mem 64 → Prop} {hp : BitVec 64}
       (∃ F_cur, CoreWitnessInv F0 F_cur h vs) ∧
       DenseWatchLargeOk h vs ∧ ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned ∧
+      FirstReducibleOk h.arena_len.toNat h.first_reducible vs.arena ∧
       h.cur_level = 0#64 ∧ h.dense_mode = 0#64 ∧
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h enterDenseArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
@@ -266,6 +262,7 @@ public theorem sep_bbExtInv_intro {A R : Mem 64 → Prop} {hp : BitVec 64}
         (∃ F_cur', CoreWitnessInv F0 F_cur' h' vs') → DenseWatchLargeOk h' vs' →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
         LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
+        FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena →
         h'.cur_level = 0#64 → h'.dense_mode = 0#64 → h'.probing = h.probing →
         h'.fuel.toNat ≤ h.fuel.toNat →
         (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →

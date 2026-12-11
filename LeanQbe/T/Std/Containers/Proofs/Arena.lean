@@ -142,6 +142,32 @@ private theorem arenaAlignUp_nz {sz : BitVec 64} (h : sz ≠ 0#64) :
   unfold arenaAlignUp
   rw [ite_eq_right h]
 
+private theorem arena_ptr_add_nz_al16 (p : BitVec 64) (off : Nat)
+    (hp0 : p ≠ 0#64) (hpa : p.toNat % 16 = 0) (hoa : off % 16 = 0)
+    (hbnd : p.toNat + off < 2 ^ 64) :
+    p + BitVec.ofNat 64 off ≠ 0#64 ∧ (p + BitVec.ofNat 64 off).toNat % 16 = 0 := by
+  have hoff : (BitVec.ofNat 64 off).toNat = off := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hsum : (p + BitVec.ofNat 64 off).toNat = p.toNat + off := by
+    rw [BitVec.toNat_add, hoff, Nat.mod_eq_of_lt hbnd]
+  have hpos : 0 < p.toNat :=
+    Nat.pos_of_ne_zero fun hz => hp0 (BitVec.eq_of_toNat_eq (by simpa using hz))
+  exact ⟨fun h0 => by
+      have ht := congrArg BitVec.toNat h0
+      rw [hsum, BitVec.toNat_ofNat] at ht; simp at ht; omega,
+    by rw [hsum]; omega⟩
+
+private theorem arenaChunk_cap_sub_used (c : ArenaChunk)
+    (hc_lt : c.cap < 2 ^ 64) (huc : c.used ≤ c.cap) :
+    (BitVec.ofNat 64 c.used).toNat = c.used ∧
+    (BitVec.ofNat 64 c.cap).toNat = c.cap ∧
+    (BitVec.ofNat 64 c.cap - BitVec.ofNat 64 c.used).toNat = c.cap - c.used := by
+  have h1 : (BitVec.ofNat 64 c.used).toNat = c.used := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have h2 : (BitVec.ofNat 64 c.cap).toNat = c.cap := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hc_lt]
+  exact ⟨h1, h2, by rw [BitVec.toNat_sub, h1, h2]; omega⟩
+
 /-- WP soundness proof for `c0_arena_alloc`. -/
 theorem c0_arena_alloc_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec) :
     ∀ (xs : Tup Val c0_arena_alloc.as) (m : Mem 64) (Q : Post c0_arena_alloc.rs) (X : XPost),
@@ -204,25 +230,9 @@ theorem c0_arena_alloc_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec)
                 rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
                   Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
                   Nat.mod_eq_of_lt (by omega)]
-              have hptr_ne0 : ptr ≠ 0#64 := by
-                intro h0
-                have ht := congrArg BitVec.toNat h0
-                rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-                  Nat.mod_eq_of_lt (by omega)] at ht
-                have hc_pos : 0 < c.ptr.toNat := by
-                  have : c.ptr.toNat ≠ 0 := fun hz =>
-                    hcnz (BitVec.eq_of_toNat_eq (by simpa using hz))
-                  omega
-                rw [BitVec.toNat_ofNat] at ht
-                omega
-              have hptr_al16 : ptr.toNat % 16 = 0 := by
-                dsimp [ptr]
-                have h32u : (BitVec.ofNat 64 (32 + c.used)).toNat = 32 + c.used := by
-                  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-                have hadd : c.ptr.toNat + (BitVec.ofNat 64 (32 + c.used)).toNat < 2 ^ 64 := by
-                  omega
-                rw [Nat.mod_eq_of_lt hadd, h32u]
-                omega
+              have hptr_eq' : c.ptr + 32 + BitVec.ofNat 64 c.used = ptr := hptr_eq
+              have ⟨hptr_ne0, hptr_al16⟩ : ptr ≠ 0#64 ∧ ptr.toNat % 16 = 0 :=
+                arena_ptr_add_nz_al16 c.ptr (32 + c.used) hcnz hcp16 (by omega) (by omega)
               have hawf' : Arena.Wf (arenaBumpHead (c :: rest) asz.toNat) dcap live := by
                 refine ⟨hawf.1, fun d hd => ?_, ?_⟩
                 · simp only [arenaBumpHead, List.mem_cons] at hd
@@ -243,22 +253,14 @@ theorem c0_arena_alloc_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec)
                       first
                       | exact False.elim (hcnz (‹c.ptr = 0›.trans rfl))
                       | exact False.elim (by
-                          have h1 : (BitVec.ofNat 64 c.used).toNat = c.used := by
-                            rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-                          have h2 : (BitVec.ofNat 64 c.cap).toNat = c.cap := by
-                            rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-                          have h3 : (BitVec.ofNat 64 c.cap - BitVec.ofNat 64 c.used).toNat =
-                              c.cap - c.used := by
-                            rw [BitVec.toNat_sub, h1, h2]; omega
-                          omega)
-                      | exact Or.inr ⟨hsz_le, by simpa [hptr_eq] using hptr_ne0,
-                          by simpa [hptr_eq] using hptr_al16, hsz_le_asz,
+                          have ⟨_, _, h3⟩ := arenaChunk_cap_sub_used c (by omega) huc; omega)
+                      | exact Or.inr ⟨hsz_le, by rw [hptr_eq']; exact hptr_ne0,
+                          by rw [hptr_eq']; exact hptr_al16, hsz_le_asz,
                           arenaBumpHead (c :: rest) asz.toNat, live, hawf',
                           Or.inl ⟨rfl, rfl, c, rest, rfl, hfit_c, hptr_eq⟩,
                           fun _ _ => rfl, by
                             unfold Arena.At chunksOwnMem arenaBumpHead chunkHeadPtr chunkOwnMem
                             dsimp only
-                            have hptr_eq' : c.ptr + 32 + BitVec.ofNat 64 c.used = ptr := hptr_eq
                             rw [hptr_eq', ← hused_bv]
                             framecalc⟩
             · unfold Arena.At chunksOwnMem at hm
@@ -384,23 +386,8 @@ theorem c0_arena_alloc_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec)
                                     obtain ⟨d, hd, hdeq⟩ := List.mem_map.mp hmem
                                     have hdlive := (hawf.2.1 d hd).2
                                     rw [hdeq, hnone] at hdlive; cases hdlive
-                                have hret_nz : blk + 32#64 ≠ 0#64 := by
-                                  intro h0
-                                  have ht := congrArg BitVec.toNat h0
-                                  have h32_eq : (32#64 : BitVec 64).toNat = 32 := rfl
-                                  have h0_eq : (0#64 : BitVec 64).toNat = 0 := rfl
-                                  rw [BitVec.toNat_add, h32_eq, h0_eq,
-                                    Nat.mod_eq_of_lt (by omega)] at ht
-                                  have hpos : 0 < blk.toNat := by
-                                    have : blk.toNat ≠ 0 := fun hz =>
-                                      hblk_nz (BitVec.eq_of_toNat_eq (by simpa using hz))
-                                    omega
-                                  omega
-                                have hret_al16 : (blk + 32#64).toNat % 16 = 0 := by
-                                  have h32_eq : (32#64 : BitVec 64).toNat = 32 := rfl
-                                  have hsum_blk : blk.toNat + 32 < 2 ^ 64 := by omega
-                                  rw [BitVec.toNat_add, h32_eq, Nat.mod_eq_of_lt hsum_blk]
-                                  omega
+                                obtain ⟨hret_nz, hret_al16⟩ := arena_ptr_add_nz_al16 blk 32
+                                  hblk_nz hblk_al16 rfl (by omega)
                                 sym =>
                                   fsteps
                                   all_goals ftactic =>
@@ -467,18 +454,9 @@ theorem c0_arena_alloc_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec)
                           first
                           | (apply hJ2 () _; unfold chunksOwnMem chunkHeadPtr chunkOwnMem;
                              exact sep_cast hm (by ac_rfl))
-                          | (have h1 : (BitVec.ofNat 64 c.used).toNat = c.used := by
-                               rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-                             have h2 : (BitVec.ofNat 64 c.cap).toNat = c.cap := by
-                               rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hc_lt]
-                             have h3 : (BitVec.ofNat 64 c.cap - BitVec.ofNat 64 c.used).toNat =
-                                 c.cap - c.used := by
-                               rw [BitVec.toNat_sub, h1, h2]; omega
+                          | (have ⟨h1, h2, h3⟩ := arenaChunk_cap_sub_used c hc_lt huc
                              exact False.elim (hfail (by omega)))
-                          | (have h1 : (BitVec.ofNat 64 c.used).toNat = c.used := by
-                               rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-                             have h2 : (BitVec.ofNat 64 c.cap).toNat = c.cap := by
-                               rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hc_lt]
+                          | (have ⟨h1, h2, _⟩ := arenaChunk_cap_sub_used c hc_lt huc
                              exact False.elim (by omega))
                           | exact False.elim (hcnz (‹c.ptr = 0›.trans rfl))
           · intro J hJ

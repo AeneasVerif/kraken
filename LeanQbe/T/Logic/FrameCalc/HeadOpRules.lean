@@ -25,6 +25,10 @@ local notation "W " e => wp Γ Q X e m
 theorem head_wp_op1_copy {t : Ty} {a : Arg Val t} {va : Val t} {k : K1 rs t}
     (ha : a.val = va) (h : W (k (va, ()))) : W (.let_ (op1 (.copy t) a) k) := head_wp_copy ha h
 
+theorem head_wp_op1_declassify {t : Ty} {a : Arg Val t} {va : Val t} {k : K1 rs t}
+    (ha : a.val = va) (h : W (k (va, ()))) : W (.let_ (op1 (.declassify t) a) k) :=
+  head_wp_declassify ha h
+
 theorem head_wp_op1_neg {n : Nat} {a : Arg Val (.bits n)} {va : BitVec n} {k : K1 rs (.bits n)}
     (ha : a.val = va) (h : W (k (-va, ()))) : W (.let_ (op1 (.neg (.bits n)) a) k) :=
   head_wp_neg ha h

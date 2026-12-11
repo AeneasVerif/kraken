@@ -27,7 +27,7 @@ x86-64 attestation via `LeanQbe.Attest.runExec` / `runExecBatch`:
    Zero-list-allocation little-endian encoders matching `Cec.Ref.parseCecProb` (`CEC2`) and
    `MulCutNative.parseMulCutProblem`.
 2. **Full 1-Step Miter + Witness-Emitting COI Trimmer (`fastBuildStepMiterProb`,
-   `trimCecProbShard`, `buildFullMiterAndTrimShards`, `projectConnectedPoShards`):**
+   `trimCecProbShard`, `buildFullMiterAndTrimShards`, `projectConnectedPoShardsByOrder`):**
    Builds the full sequential 1-step `CecProb` from `(gGold, gImpl, rm)` and slices each shard
    while preserving `shard.orig.A = fullMiter.orig.A`, emitting per-shard `(subCec2BA, witBA)`
    buffers for `ShardCoverNative.trimWitnessProc` and one global `coverBA` buffer for
@@ -52,23 +52,10 @@ open LeanQbe.T.Examples.Cec.MulCutNative
 
 /-! ## 1. Fast `ByteArray` Wire Encoders (`CEC2` & `MulCutProblem`) -/
 
-/-- Encode a `CecProb` directly into its canonical `CEC2` binary `ByteArray` (`O(N)`). -/
-def encodeCecProbBA (p : CecProb) : ByteArray := Id.run do
-  let nG := p.orig.nodes.size
-  let nO := p.outs.length
-  let mut ba := ByteArray.emptyWithCapacity (20 + 8 * nG + 8 * nO)
-  ba := pushU32LE ba cec2Magic
-  ba := pushU32LE ba cec2Version
-  ba := pushU32LE ba (UInt32.ofNat p.orig.A)
-  ba := pushU32LE ba (UInt32.ofNat nG)
-  ba := pushU32LE ba (UInt32.ofNat nO)
-  for (lhs, rhs) in p.orig.nodes do
-    ba := pushU32LE ba lhs
-    ba := pushU32LE ba rhs
-  for (l1, l2) in p.outs do
-    ba := pushU32LE ba l1
-    ba := pushU32LE ba l2
-  return ba
+/-- Encode a `CecProb` directly into its canonical `CEC2` binary `ByteArray` (`O(N)`),
+delegating to `SeqBridge.fastEncodeCecProbBA`. -/
+def encodeCecProbBA (p : CecProb) : ByteArray :=
+  SeqBridge.fastEncodeCecProbBA p
 
 /-- Encode `(origIdx, outIdx)` witness arrays into a single tightly packed `u32` `ByteArray`
 of byte length `4 * origIdx.size + 4 * outIdx.size` for `trimWitnessProc`. -/
@@ -114,26 +101,28 @@ def encodeMulCutProblemBA (p : MulCutProblem) : ByteArray := Id.run do
 def projectAigerSeqOuts (g : AigerSeq) (keepPos : Array Nat) : AigerSeq :=
   { g with O := keepPos.size, outs := keepPos.map fun j => g.outs.getD j 0 }
 
-/-- Project `(gGold, gImpl)` onto the connected POs (`poNames[j] != "__unconnected__"`) and remap
-each PO shard's `poIdxs` into the compacted `0 .. connCount - 1` PO index space. -/
-def projectConnectedPoShards (gGold gImpl : AigerSeq) (poNames : Array String)
-    (poShards : Array CecShard) : Except String (AigerSeq × AigerSeq × Array CecShard) := do
+/-- Project `(gGold, gImpl)` onto the explicit connected PO ordering `keepPos` and remap every
+PO shard's `poIdxs` into the compacted `0 .. keepPos.size - 1` PO index space. -/
+def projectConnectedPoShardsByOrder (gGold gImpl : AigerSeq) (poNames : Array String)
+    (keepPos : Array Nat) (poShards : Array CecShard) :
+    Except String (AigerSeq × AigerSeq × Array CecShard) := do
   if gGold.O != poNames.size || gImpl.O != poNames.size then
-    .error s!"projectConnectedPoShards: O mismatch ({gGold.O}, {gImpl.O}) vs poNames={poNames.size}"
-  let mut keepPos : Array Nat := Array.mkEmpty poNames.size
+    .error s!"projectConnectedPoShardsByOrder: O mismatch ({gGold.O}, {gImpl.O}) vs {poNames.size}"
   let mut oldToNew : Array (Option Nat) := Array.replicate poNames.size none
-  for j in [0:poNames.size] do
-    if poNames[j]! != "__unconnected__" then
-      let slot := keepPos.size
-      keepPos := keepPos.push j
-      oldToNew := oldToNew.set! j (some slot)
+  for slot in [0:keepPos.size] do
+    let j := keepPos[slot]!
+    if j ≥ poNames.size || poNames[j]! == "__unconnected__" then
+      .error s!"projectConnectedPoShardsByOrder: slot {slot} targets unconnected PO {j}"
+    if (oldToNew[j]!).isSome then
+      .error s!"projectConnectedPoShardsByOrder: duplicate PO {j}"
+    oldToNew := oldToNew.set! j (some slot)
   let mut remapped : Array CecShard := Array.mkEmpty poShards.size
   for sh in poShards do
     let mut newIdxs : Array Nat := Array.mkEmpty sh.poIdxs.size
     for j in sh.poIdxs do
       match oldToNew.getD j none with
       | some slot => newIdxs := newIdxs.push slot
-      | none => .error s!"projectConnectedPoShards: shard `{sh.name}` references unconnected PO {j}"
+      | none => .error s!"projectConnectedPoShardsByOrder: shard `{sh.name}` has unmapped PO {j}"
     remapped := remapped.push { sh with poIdxs := newIdxs }
   .ok (projectAigerSeqOuts gGold keepPos, projectAigerSeqOuts gImpl keepPos, remapped)
 
@@ -382,6 +371,70 @@ def trimAigToOuts (g : Aig) (outs : Array UInt32) : Aig × Array UInt32 :=
   let (aig, outs', _) := trimAigToOutsWithOrigIdx g outs
   (aig, outs')
 
+/-- Canonicalize a literal against a bottom-up `tgtCanon` table (PIs `≤ nPi` stay unchanged). -/
+def canonTgtLit (nPi : Nat) (tc : Array UInt32) (l : UInt32) : UInt32 :=
+  let v := (l >>> 1).toNat
+  if v ≤ nPi then l
+  else (tc.getD (v - nPi - 1) 0) ^^^ (l &&& 1)
+
+/-- Fold trivial AND simplifications or look up `(ca, cb)` in a canonicalization table. -/
+def lookupCanon (ct : Std.HashMap (UInt32 × UInt32) UInt32) (ca cb : UInt32) :
+    Option UInt32 :=
+  if ca == 0 || cb == 0 then some 0
+  else if ca == 1 then some cb
+  else if cb == 1 then some ca
+  else if ca == cb then some ca
+  else ct.get? (if ca ≤ cb then (ca, cb) else (cb, ca))
+
+/-- Pass 1 bottom-up structural canonicalization over `tgt` (collapsing duplicate AND gates),
+returning `(tgtCanon, canonTable)`. -/
+def canonicalizeAndIndexAig (tgt : Aig) :
+    Array UInt32 × Std.HashMap (UInt32 × UInt32) UInt32 := Id.run do
+  let nPi := tgt.A
+  let nTgt := tgt.nodes.size
+  let mut tgtCanon : Array UInt32 := Array.mkEmpty nTgt
+  let mut canonTable : Std.HashMap (UInt32 × UInt32) UInt32 :=
+    Std.HashMap.emptyWithCapacity nTgt
+  for ti in [0:nTgt] do
+    let (ta, tb) := tgt.nodes[ti]!
+    let ca := canonTgtLit nPi tgtCanon ta
+    let cb := canonTgtLit nPi tgtCanon tb
+    let lit := UInt32.ofNat (2 * (nPi + 1 + ti))
+    let rep : UInt32 :=
+      match lookupCanon canonTable ca cb with
+      | some existing => existing
+      | none => lit
+    if rep == lit then
+      let key := if ca ≤ cb then (ca, cb) else (cb, ca)
+      canonTable := canonTable.insert key lit
+    tgtCanon := tgtCanon.push rep
+  return (tgtCanon, canonTable)
+
+/-- Build a concrete `(ta, tb) ↦ lit` gate lookup table over `tgt` (first-seen gate wins). -/
+def buildExactGateTable (tgt : Aig) : Std.HashMap (UInt32 × UInt32) UInt32 := Id.run do
+  let nPi := tgt.A
+  let nTgt := tgt.nodes.size
+  let mut exactTable : Std.HashMap (UInt32 × UInt32) UInt32 :=
+    Std.HashMap.emptyWithCapacity nTgt
+  for ti in [0:nTgt] do
+    let (ta, tb) := tgt.nodes[ti]!
+    let key := if ta ≤ tb then (ta, tb) else (tb, ta)
+    if !exactTable.contains key then
+      exactTable := exactTable.insert key (UInt32.ofNat (2 * (nPi + 1 + ti)))
+  return exactTable
+
+/-- Look up concrete `(ma, mb)` in `exactTable`, falling back to trivial AND folding. -/
+def lookupExactOrFold (exactTable : Std.HashMap (UInt32 × UInt32) UInt32)
+    (ma mb : UInt32) : Option UInt32 :=
+  match exactTable.get? (if ma ≤ mb then (ma, mb) else (mb, ma)) with
+  | some tl => some tl
+  | none =>
+    if ma == 0 || mb == 0 then some 0
+    else if ma == 1 then some mb
+    else if mb == 1 then some ma
+    else if ma == mb then some ma
+    else none
+
 /-- Compute exact `(laneToTgt, shellToTgt)` target-literal witness arrays in linear time and pack
 the resulting `MulCutProblem` into a `ByteArray` ready for `MulCutNative.aigCutSubstCheckProc`.
 Handles unstrashed `tgt` AIGs with duplicate AND gates via two-pass canonicalization + top-down
@@ -404,38 +457,7 @@ def buildMulCutWitness (tgt : Aig) (tgtOuts : Array UInt32)
   if shellOuts.size != nOut then
     .error s!"buildMulCutWitness: shellOuts.size={shellOuts.size} != tgtOuts.size={nOut}"
   -- Pass 1: Bottom-up structural canonicalization over `tgt` (collapses duplicate AND gates)
-  let mut tgtCanon : Array UInt32 := Array.mkEmpty nTgt
-  let mut canonTable : Std.HashMap (UInt32 × UInt32) UInt32 :=
-    Std.HashMap.emptyWithCapacity nTgt
-  let canonTgtLit (tc : Array UInt32) (l : UInt32) : UInt32 :=
-    let v := (l >>> 1).toNat
-    if v ≤ nPi then l
-    else (tc.getD (v - nPi - 1) 0) ^^^ (l &&& 1)
-  let lookupCanon (ct : Std.HashMap (UInt32 × UInt32) UInt32) (ca cb : UInt32) : Option UInt32 :=
-    if ca == 0 || cb == 0 then some 0
-    else if ca == 1 then some cb
-    else if cb == 1 then some ca
-    else if ca == cb then some ca
-    else ct.get? (if ca ≤ cb then (ca, cb) else (cb, ca))
-  for ti in [0:nTgt] do
-    let (ta, tb) := tgt.nodes[ti]!
-    let ca := canonTgtLit tgtCanon ta
-    let cb := canonTgtLit tgtCanon tb
-    let lit := UInt32.ofNat (2 * (nPi + 1 + ti))
-    let rep : UInt32 :=
-      if ca == 0 || cb == 0 then 0
-      else if ca == 1 then cb
-      else if cb == 1 then ca
-      else if ca == cb then ca
-      else
-        let key := if ca ≤ cb then (ca, cb) else (cb, ca)
-        match canonTable.get? key with
-        | some existing => existing
-        | none => lit
-    if rep == lit then
-      let key := if ca ≤ cb then (ca, cb) else (cb, ca)
-      canonTable := canonTable.insert key lit
-    tgtCanon := tgtCanon.push rep
+  let (tgtCanon, canonTable) := canonicalizeAndIndexAig tgt
   -- Canonical target literal for every `lanes` and `shell` gate
   let mut laneCanon : Array UInt32 := Array.mkEmpty nLane
   for i in [0:nLane] do
@@ -481,8 +503,8 @@ def buildMulCutWitness (tgt : Aig) (tgtOuts : Array UInt32)
           let (ta, tb) := tgt.nodes[tv - nPi - 1]!
           let csa := mapShellLit nPi nCut laneCanon laneOuts shellCanon sa
           let csb := mapShellLit nPi nCut laneCanon laneOuts shellCanon sb
-          let cta := canonTgtLit tgtCanon ta
-          let ctb := canonTgtLit tgtCanon tb
+          let cta := canonTgtLit nPi tgtCanon ta
+          let ctb := canonTgtLit nPi tgtCanon tb
           if csa == cta && csb == ctb then
             sStack := sStack.push (sa, ta)
             sStack := sStack.push (sb, tb)
@@ -504,8 +526,8 @@ def buildMulCutWitness (tgt : Aig) (tgtOuts : Array UInt32)
           let (ta, tb) := tgt.nodes[tv - nPi - 1]!
           let cla := mapLaneLit nPi laneCanon la
           let clb := mapLaneLit nPi laneCanon lb
-          let cta := canonTgtLit tgtCanon ta
-          let ctb := canonTgtLit tgtCanon tb
+          let cta := canonTgtLit nPi tgtCanon ta
+          let ctb := canonTgtLit nPi tgtCanon tb
           if cla == cta && clb == ctb then
             lStack := lStack.push (la, ta)
             lStack := lStack.push (lb, tb)
@@ -513,13 +535,7 @@ def buildMulCutWitness (tgt : Aig) (tgtOuts : Array UInt32)
             lStack := lStack.push (la, tb)
             lStack := lStack.push (lb, ta)
   -- Concrete gate lookup table for any unpinned gates (e.g. dead cones)
-  let mut exactTable : Std.HashMap (UInt32 × UInt32) UInt32 :=
-    Std.HashMap.emptyWithCapacity nTgt
-  for ti in [0:nTgt] do
-    let (ta, tb) := tgt.nodes[ti]!
-    let key := if ta ≤ tb then (ta, tb) else (tb, ta)
-    if !exactTable.contains key then
-      exactTable := exactTable.insert key (UInt32.ofNat (2 * (nPi + 1 + ti)))
+  let exactTable := buildExactGateTable tgt
   let resolveConcrete (ma mb : UInt32) (pin? : Option UInt32) (origHint? : Option Nat) :
       Option UInt32 :=
     let fallback :=
@@ -533,15 +549,7 @@ def buildMulCutWitness (tgt : Aig) (tgtOuts : Array UInt32)
         | none => none
       match tryHint with
       | some tl => some tl
-      | none =>
-        match exactTable.get? (if ma ≤ mb then (ma, mb) else (mb, ma)) with
-        | some tl => some tl
-        | none =>
-          if ma == 0 || mb == 0 then some 0
-          else if ma == 1 then some mb
-          else if mb == 1 then some ma
-          else if ma == mb then some ma
-          else none
+      | none => lookupExactOrFold exactTable ma mb
     match pin? with
     | some tl => if gateMatch tgt nPi ma mb tl then some tl else fallback
     | none => fallback
@@ -590,43 +598,6 @@ def remapShellCombLit (nI nL nCut : Nat) (l : UInt32) : UInt32 :=
   else if v ≤ nI + nCut + nL then
     UInt32.ofNat (2 * (nI + (v - (nI + nCut)))) ^^^ inv
   else l
-
-/-- Build a `MulCutProblem` + packed `ByteArray` directly from sequential `(gTgt, gShell, gLanes)`
-where `gShell` introduces `nCut = gLanes.O` cut-point PIs at indices `gTgt.I + 1 .. gTgt.I + nCut`
-(matching `buildGoldMul1ShellAndLanes` / `buildImplMul1ShellAndLanes`) and `targetLatchIdxs` selects
-the latch next-state outputs to verify. When `trimLanesAndShell = true`, trims `lanes` and `shell`
-to their active COI while keeping `tgt` intact so `tgtOuts` match `gTgt` directly. -/
-def buildMulCutWitnessFromAigerSeq (gTgt gShell gLanes : AigerSeq)
-    (targetLatchIdxs : Array Nat) (trimLanesAndShell : Bool := true) :
-    Except String (MulCutProblem × ByteArray) := do
-  let nI := gTgt.I
-  let nL := gTgt.L
-  let nCut := gLanes.O
-  if gLanes.I != nI || gLanes.L != nL then
-    .error s!"buildMulCutWitnessFromAigerSeq: lanes (I={gLanes.I},L={gLanes.L}) != tgt ({nI},{nL})"
-  if gShell.I != nI + nCut || gShell.L != nL then
-    .error s!"buildMulCutWitnessFromAigerSeq: shell (I={gShell.I},L={gShell.L}) != ({nI+nCut},{nL})"
-  let nPi := nI + nL
-  let tgtAig : Aig := { A := nPi, nodes := gTgt.ands }
-  let mut tgtOuts : Array UInt32 := Array.mkEmpty targetLatchIdxs.size
-  let mut shellOutsRaw : Array UInt32 := Array.mkEmpty targetLatchIdxs.size
-  for u in targetLatchIdxs do
-    if u ≥ nL then
-      .error s!"buildMulCutWitnessFromAigerSeq: latch index {u} >= L={nL}"
-    tgtOuts := tgtOuts.push (gTgt.latchNext.getD u 0)
-    shellOutsRaw := shellOutsRaw.push (remapShellCombLit nI nL nCut (gShell.latchNext.getD u 0))
-  let lanesRaw : Aig := { A := nPi, nodes := gLanes.ands }
-  let laneOutsRaw := gLanes.outs
-  let shellNodesRemapped := gShell.ands.map fun (a, b) =>
-    (remapShellCombLit nI nL nCut a, remapShellCombLit nI nL nCut b)
-  let shellRaw : Aig := { A := nPi + nCut, nodes := shellNodesRemapped }
-  let (lanesAig, laneOuts, laneOrig) :=
-    if trimLanesAndShell then trimAigToOutsWithOrigIdx lanesRaw laneOutsRaw
-    else (lanesRaw, laneOutsRaw, Array.range lanesRaw.nodes.size)
-  let (shellAig, shellOuts, shellOrig) :=
-    if trimLanesAndShell then trimAigToOutsWithOrigIdx shellRaw shellOutsRaw
-    else (shellRaw, shellOutsRaw, Array.range shellRaw.nodes.size)
-  buildMulCutWitness tgtAig tgtOuts lanesAig laneOuts shellAig shellOuts laneOrig shellOrig
 
 /-! ## 4. `MulCutNative` v2 Sub-Problem Cut Builder & Linkage Witness Emitter -/
 
@@ -811,36 +782,7 @@ def buildShellEmbedMap (label : String) (src : Aig) (srcOuts : Array UInt32)
   if tgtOuts.size != nOut then
     .error s!"buildShellEmbedMap `{label}`: tgtOuts.size={tgtOuts.size} != nOut={nOut}"
   -- Pass 1: Canonicalize `tgt`
-  let mut tgtCanon : Array UInt32 := Array.mkEmpty nTgt
-  let mut canonTable : Std.HashMap (UInt32 × UInt32) UInt32 := Std.HashMap.emptyWithCapacity nTgt
-  let canonTgtLit (tc : Array UInt32) (l : UInt32) : UInt32 :=
-    let v := (l >>> 1).toNat
-    if v ≤ nTgtPi then l else (tc.getD (v - nTgtPi - 1) 0) ^^^ (l &&& 1)
-  let lookupCanon (ct : Std.HashMap (UInt32 × UInt32) UInt32) (ca cb : UInt32) : Option UInt32 :=
-    if ca == 0 || cb == 0 then some 0
-    else if ca == 1 then some cb
-    else if cb == 1 then some ca
-    else if ca == cb then some ca
-    else ct.get? (if ca ≤ cb then (ca, cb) else (cb, ca))
-  for ti in [0:nTgt] do
-    let (ta, tb) := tgt.nodes[ti]!
-    let ca := canonTgtLit tgtCanon ta
-    let cb := canonTgtLit tgtCanon tb
-    let lit := UInt32.ofNat (2 * (nTgtPi + 1 + ti))
-    let rep : UInt32 :=
-      if ca == 0 || cb == 0 then 0
-      else if ca == 1 then cb
-      else if cb == 1 then ca
-      else if ca == cb then ca
-      else
-        let key := if ca ≤ cb then (ca, cb) else (cb, ca)
-        match canonTable.get? key with
-        | some existing => existing
-        | none => lit
-    if rep == lit then
-      let key := if ca ≤ cb then (ca, cb) else (cb, ca)
-      canonTable := canonTable.insert key lit
-    tgtCanon := tgtCanon.push rep
+  let (tgtCanon, canonTable) := canonicalizeAndIndexAig tgt
   let mut srcCanon : Array UInt32 := Array.mkEmpty nSrc
   for j in [0:nSrc] do
     let (la, lb) := src.nodes[j]!
@@ -870,33 +812,20 @@ def buildShellEmbedMap (label : String) (src : Aig) (srcOuts : Array UInt32)
           let (ta, tb) := tgt.nodes[tv - nTgtPi - 1]!
           let csa := mapShellToCecLit nSrcPi piMap srcCanon sa
           let csb := mapShellToCecLit nSrcPi piMap srcCanon sb
-          let cta := canonTgtLit tgtCanon ta
-          let ctb := canonTgtLit tgtCanon tb
+          let cta := canonTgtLit nTgtPi tgtCanon ta
+          let ctb := canonTgtLit nTgtPi tgtCanon tb
           if csa == cta && csb == ctb then
             stack := stack.push (sa, ta); stack := stack.push (sb, tb)
           else if csa == ctb && csb == cta then
             stack := stack.push (sa, tb); stack := stack.push (sb, ta)
   -- Concrete gate resolution
-  let mut exactTable : Std.HashMap (UInt32 × UInt32) UInt32 := Std.HashMap.emptyWithCapacity nTgt
-  for ti in [0:nTgt] do
-    let (ta, tb) := tgt.nodes[ti]!
-    let key := if ta ≤ tb then (ta, tb) else (tb, ta)
-    if !exactTable.contains key then
-      exactTable := exactTable.insert key (UInt32.ofNat (2 * (nTgtPi + 1 + ti)))
+  let exactTable := buildExactGateTable tgt
   let mut srcToTgt : Array UInt32 := Array.mkEmpty nSrc
   for j in [0:nSrc] do
     let (la, lb) := src.nodes[j]!
     let ma := mapShellToCecLit nSrcPi piMap srcToTgt la
     let mb := mapShellToCecLit nSrcPi piMap srcToTgt lb
-    let fallback : Option UInt32 :=
-      match exactTable.get? (if ma ≤ mb then (ma, mb) else (mb, ma)) with
-      | some tl => some tl
-      | none =>
-        if ma == 0 || mb == 0 then some 0
-        else if ma == 1 then some mb
-        else if mb == 1 then some ma
-        else if ma == mb then some ma
-        else none
+    let fallback := lookupExactOrFold exactTable ma mb
     let tl? : Option UInt32 :=
       match pin[j]! with
       | some tl => if gateMatch tgt nTgtPi ma mb tl then some tl else fallback

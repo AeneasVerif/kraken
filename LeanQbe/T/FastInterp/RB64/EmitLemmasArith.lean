@@ -412,7 +412,9 @@ private theorem emitOp_arith_bitwise {R : RB64.Prog} {info : RB64.FnInfo}
     (hreq : QbeToRB64.opReqSlots vs.length ⟨c, args⟩ ≤ info.numSlots.toNat)
     (hlen : s.frame.length = info.numSlots.toNat)
     (heval : evalOp vs ⟨c, args⟩ = some r)
-    (hc : match c with | .copy _ | .and _ | .or _ | .xor _ | .not _ => True | _ => False) :
+    (hc : match c with
+      | .copy _ | .declassify _ | .and _ | .or _ | .xor _ | .not _ => True
+      | _ => False) :
     ∃ frame',
       RB64.ReachIn R (QbeToRB64.emitOp vs.length ⟨c, args⟩).length s
         { s with
@@ -425,14 +427,14 @@ private theorem emitOp_arith_bitwise {R : RB64.Prog} {info : RB64.FnInfo}
   rcases evalOp_unfold c args r heval with ⟨xs, hxs, hceval⟩
   have hsim := opSim c (opRB64Supported_eq c ▸ hsup) xs r hceval
   cases c with
-  | copy t =>
+  | copy t | declassify t =>
     clear hc
     rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     have ha := evalArgs_one hxs
     dsimp only [evalWord, encWordTup] at hsim
     dsimp only [opRB64Supported, opCodeFiSupported] at hsup; simp only [tyFiSupported_eq] at hsup
     simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
-    rw [opReqSlots_copy] at hreq
+    first | rw [opReqSlots_copy] at hreq | rw [opReqSlots_declassify] at hreq
     have hval : encVal vr = encVal va := by rw [encVal_eq_enc, encVal_eq_enc, hsim.1]
     exact reachIn_emitMoveArg h65 s vs a va vr hval hcode hrel hreq hlen ha
   | and t =>
@@ -546,7 +548,7 @@ theorem emitOp_arith_sound {R : RB64.Prog} {info : RB64.FnInfo} (h65 : info.numS
     (hlen : s.frame.length = info.numSlots.toNat)
     (heval : evalOp vs ⟨c, args⟩ = some r)
     (hc : match c with
-      | .copy _ | .add _ | .sub _ | .mul _ | .neg _
+      | .copy _ | .declassify _ | .add _ | .sub _ | .mul _ | .neg _
       | .and _ | .or _ | .xor _ | .not _ => True
       | _ => False) :
     ∃ frame',
@@ -563,7 +565,7 @@ theorem emitOp_arith_sound {R : RB64.Prog} {info : RB64.FnInfo} (h65 : info.numS
     exact emitOp_arith_addSub h65 s vs _ args r hsup hcode hrel hreq hlen heval trivial
   | mul _ | neg _ =>
     exact emitOp_arith_mulNeg h65 s vs _ args r hsup hcode hrel hreq hlen heval trivial
-  | copy _ | and _ | or _ | xor _ | not _ =>
+  | copy _ | declassify _ | and _ | or _ | xor _ | not _ =>
     exact emitOp_arith_bitwise h65 s vs _ args r hsup hcode hrel hreq hlen heval trivial
   | _ => cases hc
 

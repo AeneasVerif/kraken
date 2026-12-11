@@ -19,6 +19,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.kissat_binary_on_the_fly_s
 public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.kissat_on_the_fly_subsume
 public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.kissat_deduce_first_uip_clause
 public import LeanQbe.T.Logic.CanonicalEnv
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 
 /-!
 # Canonical Upward-Only Certificate Hub for `Deduce` (`Proofs.Deduce`)
@@ -33,6 +34,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Kissat.Proofs.Deduce
 
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.Examples.Kissat.Spec.Limits
 open LeanQbe.T.Examples.Kissat.Src.Deduce
 
@@ -52,11 +54,9 @@ public theorem cert : SegCert deps Src.Deduce.fns Spec.Deduce.specs := by
   have hWt : Γ.Sat watchDeps := hDeps.left.right
   have hExt := hDeps.right
   have hDec : Γ.Has "kissat_dec_clause_count" decClauseCountSpec :=
-    hExt.has (e := ⟨"kissat_dec_clause_count", [i64, i32], [], decClauseCountSpec, true⟩)
-      (List.mem_of_getElem? (i := 0) rfl) (by xfree)
+    SpecTable.has_at hExt 0 rfl (by xfree)
   have hMark : Γ.Has "kissat_mark_added_literal" markAddedLiteralSpec :=
-    hExt.has (e := ⟨"kissat_mark_added_literal", [i64, i32], [], markAddedLiteralSpec, true⟩)
-      (List.mem_of_getElem? (i := 1) rfl) (by xfree)
+    SpecTable.has_at hExt 1 rfl (by xfree)
   have hNext := Spec.Arena.has_kissat_arena_next hAr
   have hRec := Spec.Tiers.has_kissat_record_glue_used hTr
   have hDefrag := has_kissat_defrag_vectors hWt
@@ -78,5 +78,8 @@ public theorem cert : SegCert deps Src.Deduce.fns Spec.Deduce.specs := by
       kissat_binary_on_the_fly_strengthen_wp Γ hNext hDefrag hUnw hPush hMark hDec⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_on_the_fly_subsume_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_deduce_first_uip_clause_wp Γ hLit hRsn hClr hLarge hBin hSub⟩
+
+@[expose] public def subsysCert : SubsystemCert :=
+  ⟨Src.Deduce.fns, Spec.Deduce.specs, deps, specs_sigs, Spec.Deduce.specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Deduce

@@ -103,42 +103,11 @@ def emitBuddyFreePtr (heapExpr ptrExpr : String) : List String :=
   , "      }"
   , "    }" ]
 
-def emitVecAllocHelpers (T : String) (elemB : Nat) (isSc : Bool) : List String :=
-  let copyBlock :=
-    if isSc then
-      [ "    for (u32 i = 0u; i < len; i = i + 1u) {"
-      , "      new_data[i] = data[i];"
-      , "    }" ]
-    else
-      [ "    u8 * dst_b = reinterpret_cast<u8 *>(new_data);"
-      , "    const u8 * src_b = reinterpret_cast<const u8 *>(data);"
-      , s!"    u64 copy_bytes = static_cast<u64>(len) * {elemB}ULL;"
-      , "    for (u64 i = 0ULL; i < copy_bytes; i = i + 1ULL) {"
-      , "      dst_b[i] = src_b[i];"
-      , "    }" ]
-  let freeOld := emitBuddyFreePtr "h" "data"
-  [ "  bool reserve_heap(C0Heap * h, u32 need) {"
-  , "    if (need <= cap) {"
-  , "      return true;"
-  , "    }"
-  , "    if (h == nullptr) {"
-  , "      return false;"
-  , "    }"
-  , "    u64 target = (cap == 0u) ? 16ULL : static_cast<u64>(cap);"
-  , "    if (target > 0xFFFFFFFFULL) {"
-  , "      target = 0xFFFFFFFFULL;"
-  , "    }"
-  , "    u64 need64 = static_cast<u64>(need);"
-  , "    while (target < need64) {"
-  , "      if (target > 0x7FFFFFFFULL) {"
-  , "        target = need64;"
-  , "        break;"
-  , "      }"
-  , "      target = target * 2ULL;"
-  , "    }"
-  , s!"    u64 need_bytes = target * {elemB}ULL;"
-  , "    u32 ord = 0u;"
-  , "    while (ord < C0_NUM_ORDERS && (C0_PAGE_SIZE << static_cast<u64>(ord)) < need_bytes) {"
+/-- Emit `while (ord < C0_NUM_ORDERS ...)` order scan + buddy alloc + `blk_addr`/`blk_bytes`. -/
+def emitBuddyOrderAlloc (needBytesVar : String) : List String :=
+  [ "    u32 ord = 0u;"
+  , s!"    while (ord < C0_NUM_ORDERS && " ++
+    s!"(C0_PAGE_SIZE << static_cast<u64>(ord)) < {needBytesVar}) \{"
   , "      ord = ord + 1u;"
   , "    }"
   , "    if (ord >= C0_NUM_ORDERS) {"
@@ -149,65 +118,84 @@ def emitVecAllocHelpers (T : String) (elemB : Nat) (isSc : Bool) : List String :
   , "      return false;"
   , "    }"
   , "    u64 blk_addr = h->data_base + (static_cast<u64>(pidx) << C0_PAGE_SHIFT);"
-  , "    u64 blk_bytes = C0_PAGE_SIZE << static_cast<u64>(ord);"
-  , s!"    u64 new_cap64 = blk_bytes / {elemB}ULL;"
+  , "    u64 blk_bytes = C0_PAGE_SIZE << static_cast<u64>(ord);" ]
+
+/-- Emit linear buffer growth (`reserve_heap` / `reserve_data_heap` / `reserve_marks_heap`). -/
+def emitBuddyReserveMethod (fnName T ptrF capF lenF newV : String) (elemB : Nat)
+    (isSc clampTargetU32 : Bool) : List String :=
+  let clampLines :=
+    if clampTargetU32 then
+      [ "    if (target > 0xFFFFFFFFULL) {"
+      , "      target = 0xFFFFFFFFULL;"
+      , "    }" ]
+    else []
+  let copyBlock :=
+    if isSc then
+      [ s!"    for (u32 i = 0u; i < {lenF}; i = i + 1u) \{"
+      , s!"      {newV}[i] = {ptrF}[i];"
+      , "    }" ]
+    else
+      [ s!"    u8 * dst_b = reinterpret_cast<u8 *>({newV});"
+      , s!"    const u8 * src_b = reinterpret_cast<const u8 *>({ptrF});"
+      , s!"    u64 copy_bytes = static_cast<u64>({lenF}) * {elemB}ULL;"
+      , "    for (u64 i = 0ULL; i < copy_bytes; i = i + 1ULL) {"
+      , "      dst_b[i] = src_b[i];"
+      , "    }" ]
+  [ s!"  bool {fnName}(C0Heap * h, u32 need) \{"
+  , s!"    if (need <= {capF}) \{"
+  , "      return true;"
+  , "    }"
+  , "    if (h == nullptr) {"
+  , "      return false;"
+  , "    }"
+  , s!"    u64 target = ({capF} == 0u) ? 16ULL : static_cast<u64>({capF});"
+  ] ++ clampLines ++
+  [ "    u64 need64 = static_cast<u64>(need);"
+  , "    while (target < need64) {"
+  , "      if (target > 0x7FFFFFFFULL) {"
+  , "        target = need64;"
+  , "        break;"
+  , "      }"
+  , "      target = target * 2ULL;"
+  , "    }"
+  , s!"    u64 need_bytes = target * {elemB}ULL;"
+  ] ++ emitBuddyOrderAlloc "need_bytes" ++
+  [ s!"    u64 new_cap64 = blk_bytes / {elemB}ULL;"
   , "    if (new_cap64 > 0xFFFFFFFFULL) {"
   , "      new_cap64 = 0xFFFFFFFFULL;"
   , "    }"
-  , s!"    {T} * new_data = reinterpret_cast<{T} *>(blk_addr);"
-  ] ++ copyBlock ++ freeOld ++
-  [ "    data = new_data;"
-  , "    cap = static_cast<u32>(new_cap64);"
+  , s!"    {T} * {newV} = reinterpret_cast<{T} *>(blk_addr);"
+  ] ++ copyBlock ++ emitBuddyFreePtr "h" ptrF ++
+  [ s!"    {ptrF} = {newV};"
+  , s!"    {capF} = static_cast<u32>(new_cap64);"
   , "    return true;"
-  , "  }"
-  , ""
-  , "  bool init_heap(C0Heap * h, u32 min_cap) {"
-  , "    data = nullptr;"
-  , "    len = 0u;"
-  , "    cap = 0u;"
-  , "    u32 req = (min_cap == 0u) ? 1u : min_cap;"
-  , "    return reserve_heap(h, req);"
-  , "  }"
-  , ""
-  , "  void free_heap(C0Heap * h) {"
-  ] ++ emitBuddyFreePtr "h" "data" ++
-  [ "    data = nullptr;"
-  , "    len = 0u;"
-  , "    cap = 0u;"
-  , "  }"
-  ] ++
-  (if isSc then
-    [ ""
-    , s!"  bool push_heap(C0Heap * h, {T} val) \{"
-    , "    if (len >= cap) {"
-    , "      if (len == 0xFFFFFFFFu) {"
-    , "        return false;"
-    , "      }"
-    , "      if (!reserve_heap(h, len + 1u)) {"
-    , "        return false;"
-    , "      }"
-    , "    }"
-    , "    data[len] = val;"
-    , "    len = len + 1u;"
-    , "    return true;"
-    , "  }" ]
-  else
-    [ ""
-    , s!"  {T} * push_slot_heap(C0Heap * h) \{"
-    , "    if (len >= cap) {"
-    , "      if (len == 0xFFFFFFFFu) {"
-    , "        return nullptr;"
-    , "      }"
-    , "      if (!reserve_heap(h, len + 1u)) {"
-    , "        return nullptr;"
-    , "      }"
-    , "    }"
-    , "    u32 idx = len;"
-    , "    len = len + 1u;"
-    , "    return &data[idx];"
-    , "  }" ])
+  , "  }" ]
 
-def emitVecAccessors (T : String) (isSc : Bool) : List String :=
+/-- Emit `push_heap` / `push_slot_heap` growth wrapper around `reserveFn`. -/
+def emitLinearPushHeap (T reserveFn : String) (isSc combinedGuard : Bool) : List String :=
+  let failRet := if isSc then "false" else "nullptr"
+  let guardLines :=
+    if combinedGuard then
+      [ s!"      if (len == 0xFFFFFFFFu || !{reserveFn}(h, len + 1u)) \{"
+      , s!"        return {failRet};"
+      , "      }" ]
+    else
+      [ "      if (len == 0xFFFFFFFFu) {"
+      , s!"        return {failRet};"
+      , "      }"
+      , s!"      if (!{reserveFn}(h, len + 1u)) \{"
+      , s!"        return {failRet};"
+      , "      }" ]
+  let sig :=
+    if isSc then s!"  bool push_heap(C0Heap * h, {T} val) \{"
+    else s!"  {T} * push_slot_heap(C0Heap * h) \{"
+  let body :=
+    if isSc then ["    data[len] = val;", "    len = len + 1u;", "    return true;"]
+    else ["    u32 idx = len;", "    len = len + 1u;", "    return &data[idx];"]
+  [sig, "    if (len >= cap) {"] ++ guardLines ++ ["    }"] ++ body ++ ["  }"]
+
+/-- Emit bounded linear `push` / `push_slot`, `pop*`, and optional `get` helpers. -/
+def emitLinearElemOps (T : String) (isSc includeGetPopIfAbove : Bool) : List String :=
   if isSc then
     [ s!"  bool push({T} val) \{"
     , "    if (len >= cap) {"
@@ -225,28 +213,23 @@ def emitVecAccessors (T : String) (isSc : Bool) : List String :=
     , "    len = len - 1u;"
     , s!"    return optional<{T}>::some(data[len]);"
     , "  }"
-    , ""
+    ] ++
+    (if includeGetPopIfAbove then
+      [ ""
+      , s!"  optional<{T}> pop_if_above(u32 saved_mark) \{"
+      , "    if (len <= saved_mark) {"
+      , "      return std::nullopt;"
+      , "    }"
+      , "    len = len - 1u;"
+      , s!"    return optional<{T}>::some(data[len]);"
+      , "  }" ]
+    else []) ++
+    [ ""
     , s!"  optional<{T}> get(u32 idx) const \{"
     , "    if (idx >= len) {"
     , "      return std::nullopt;"
     , "    }"
     , s!"    return optional<{T}>::some(data[idx]);"
-    , "  }"
-    , ""
-    , s!"  bool set(u32 idx, {T} val) \{"
-    , "    if (idx >= len) {"
-    , "      return false;"
-    , "    }"
-    , "    data[idx] = val;"
-    , "    return true;"
-    , "  }"
-    , ""
-    , s!"  {T} get_unchecked(u32 idx) const \{"
-    , "    return data[idx];"
-    , "  }"
-    , ""
-    , s!"  void set_unchecked(u32 idx, {T} val) \{"
-    , "    data[idx] = val;"
     , "  }" ]
   else
     [ s!"  {T} * push_slot() \{"
@@ -264,7 +247,96 @@ def emitVecAccessors (T : String) (isSc : Bool) : List String :=
     , "    }"
     , "    len = len - 1u;"
     , "    return &data[len];"
+    , "  }" ] ++
+    (if includeGetPopIfAbove then
+      [ ""
+      , s!"  {T} * pop_ptr_if_above(u32 saved_mark) \{"
+      , "    if (len <= saved_mark) {"
+      , "      return nullptr;"
+      , "    }"
+      , "    len = len - 1u;"
+      , "    return &data[len];"
+      , "  }" ]
+    else [])
+
+/-- Emit `<nm>_Guard` RAII helper class for `C0Alloc`-backed containers. -/
+def emitRaiiGuardClass (nm memVar ctorArg : String) (ptrs resetFlds : List String) :
+    List String :=
+  let freeLines := ptrs.flatMap fun p => emitBuddyFreePtr "m_heap" s!"{memVar}->{p}"
+  let zeroLines := resetFlds.map fun f => s!"      {memVar}->{f};"
+  [ ""
+  , s!"class {nm}_Guard \{"
+  , s!"  {nm} * {memVar};"
+  , "  C0Heap * m_heap;"
+  , "public:"
+  , "  " ++ nm ++ "_Guard(" ++ nm ++ " * " ++ ctorArg ++ ", C0Heap * h) : " ++
+    memVar ++ "(" ++ ctorArg ++ "), m_heap(h) {}"
+  , "  ~" ++ nm ++ "_Guard() {"
+  , s!"    if ({memVar} != nullptr) \{" ] ++
+  freeLines ++ zeroLines ++ ["    }", "  }", "};"]
+
+def emitPtrResetFlds (ptrF : String) : List String :=
+  [s!"{ptrF} = nullptr", "len = 0u", "cap = 0u"]
+
+def emitPtrResetStmts (ptrF : String) : List String :=
+  emitPtrResetFlds ptrF |>.map (s!"    {·};")
+
+/-- Emit a mut/const pointer-accessor pair (`ptr_at`/`cptr_at` or `get_ptr`/`cget_ptr`). -/
+def emitPtrLookupPair (T mSig cSig : String) (pfx : List String)
+    (guardVar boundFld retExpr : String) : List String :=
+  [false, true].flatMap fun isConst =>
+    let sig := if isConst then s!"const {T} * {cSig} const" else s!"{T} * {mSig}"
+    [ ""
+    , s!"  {sig} \{"
+    ] ++ pfx ++
+    [ s!"    if ({guardVar} >= {boundFld}) \{"
+    , "      return nullptr;"
+    , "    }"
+    , s!"    return {retExpr};"
     , "  }" ]
+
+/-- Wrap C++0 source lines with optional alloc preamble and namespace block. -/
+def wrapCpp0Container (withAlloc emitPreamble : Bool) (ns? : Option String)
+    (lines : List String) : String :=
+  let hdr := if withAlloc && emitPreamble then c0AllocBuddyPreamble else ""
+  let nsOpen := match ns? with | some ns => ["namespace " ++ ns ++ " {"] | none => []
+  let nsClose := match ns? with | some ns => ["} // namespace " ++ ns] | none => []
+  hdr ++ String.intercalate "\n" (nsOpen ++ lines ++ nsClose) ++ "\n"
+
+def emitVecAllocHelpers (T : String) (elemB : Nat) (isSc : Bool) : List String :=
+  emitBuddyReserveMethod "reserve_heap" T "data" "cap" "len" "new_data" elemB isSc true ++
+  [ ""
+  , "  bool init_heap(C0Heap * h, u32 min_cap) {"
+  ] ++ emitPtrResetStmts "data" ++
+  [ "    u32 req = (min_cap == 0u) ? 1u : min_cap;"
+  , "    return reserve_heap(h, req);"
+  , "  }"
+  , ""
+  , "  void free_heap(C0Heap * h) {"
+  ] ++ emitBuddyFreePtr "h" "data" ++ emitPtrResetStmts "data" ++
+  [ "  }"
+  , "" ] ++ emitLinearPushHeap T "reserve_heap" isSc false
+
+def emitVecAccessors (T : String) (isSc : Bool) : List String :=
+  emitLinearElemOps T isSc false ++
+  (if isSc then
+    [ ""
+    , s!"  bool set(u32 idx, {T} val) \{"
+    , "    if (idx >= len) {"
+    , "      return false;"
+    , "    }"
+    , "    data[idx] = val;"
+    , "    return true;"
+    , "  }"
+    , ""
+    , s!"  {T} get_unchecked(u32 idx) const \{"
+    , "    return data[idx];"
+    , "  }"
+    , ""
+    , s!"  void set_unchecked(u32 idx, {T} val) \{"
+    , "    data[idx] = val;"
+    , "  }" ]
+  else [])
 
 /-- Generate C++0 source defining `struct <cfg.name>` (and optional `<cfg.name>_Guard`). -/
 def genVecCpp0 (cfg : VecConfig) : String :=
@@ -272,11 +344,6 @@ def genVecCpp0 (cfg : VecConfig) : String :=
   let T := cfg.elemTy
   let elemB := cfg.resolvedElemBytes
   let isSc := cfg.resolvedIsScalar
-  let hdr :=
-    if cfg.withC0Alloc && cfg.emitAllocPreamble then c0AllocBuddyPreamble
-    else ""
-  let nsOpen := match cfg.ns? with | some ns => [s!"namespace {ns} \{"] | none => []
-  let nsClose := match cfg.ns? with | some ns => [s!"} // namespace {ns}"] | none => []
   let coreLines : List String :=
     [ s!"struct {nm} \{"
     , s!"  {T} * data;"
@@ -290,10 +357,8 @@ def genVecCpp0 (cfg : VecConfig) : String :=
     , "  }"
     , ""
     , "  void init_empty() {"
-    , "    data = nullptr;"
-    , "    len = 0u;"
-    , "    cap = 0u;"
-    , "  }"
+    ] ++ emitPtrResetStmts "data" ++
+    [ "  }"
     , ""
     , "  u32 size() const { return len; }"
     , "  u32 capacity() const { return cap; }"
@@ -302,27 +367,12 @@ def genVecCpp0 (cfg : VecConfig) : String :=
     , "  bool reserve(u32 need) const { return need <= cap; }"
     , ""
     , "  void free() {"
-    , "    data = nullptr;"
-    , "    len = 0u;"
-    , "    cap = 0u;"
-    , "  }"
+    ] ++ emitPtrResetStmts "data" ++
+    [ "  }"
     , ""
     ] ++ emitVecAccessors T isSc ++
+    emitPtrLookupPair T "ptr_at(u32 idx)" "cptr_at(u32 idx)" [] "idx" "len" "&data[idx]" ++
     [ ""
-    , s!"  {T} * ptr_at(u32 idx) \{"
-    , "    if (idx >= len) {"
-    , "      return nullptr;"
-    , "    }"
-    , "    return &data[idx];"
-    , "  }"
-    , ""
-    , s!"  const {T} * cptr_at(u32 idx) const \{"
-    , "    if (idx >= len) {"
-    , "      return nullptr;"
-    , "    }"
-    , "    return &data[idx];"
-    , "  }"
-    , ""
     , s!"  span<{T}> as_span() \{"
     , s!"    return span<{T}>(data, static_cast<u64>(len));"
     , "  }"
@@ -335,24 +385,9 @@ def genVecCpp0 (cfg : VecConfig) : String :=
     [ "};" ]
   let guardLines : List String :=
     if cfg.withC0Alloc && cfg.withRaiiGuard then
-      [ ""
-      , s!"class {nm}_Guard \{"
-      , s!"  {nm} * m_vec;"
-      , "  C0Heap * m_heap;"
-      , "public:"
-      , s!"  {nm}_Guard({nm} * v, C0Heap * h) : m_vec(v), m_heap(h) \{}"
-      , s!"  ~{nm}_Guard() \{"
-      ] ++
-      [ "    if (m_vec != nullptr) {" ] ++
-      emitBuddyFreePtr "m_heap" "m_vec->data" ++
-      [ "      m_vec->data = nullptr;"
-      , "      m_vec->len = 0u;"
-      , "      m_vec->cap = 0u;"
-      , "    }"
-      , "  }"
-      , "};" ]
+      emitRaiiGuardClass nm "m_vec" "v" ["data"] (emitPtrResetFlds "data")
     else []
-  hdr ++ String.intercalate "\n" (nsOpen ++ coreLines ++ guardLines ++ nsClose) ++ "\n"
+  wrapCpp0Container cfg.withC0Alloc cfg.emitAllocPreamble cfg.ns? (coreLines ++ guardLines)
 
 /-! ## 4. Generic `FrameCalc` `VecStateAt` Spatial Representation & Spec Helpers -/
 

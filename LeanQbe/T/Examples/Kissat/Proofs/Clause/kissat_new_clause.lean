@@ -180,7 +180,7 @@ public theorem kissat_new_clause_wp_framed
                     ⟨Or.inl rfl, hok, fun _ _ => rfl, fun _ => ⟨rfl, rfl⟩, fun _ _ => rfl,
                       fun _ => ⟨rfl, rfl⟩, rfl,
                       fun _ _ => rfl, fun _ => rfl,
-                      fun _ hr => ⟨hr, rfl, rfl⟩, fun hnd => hnd, fun hc => absurd hc hne_oom,
+                      fun _ hr => ⟨hr, rfl, rfl⟩, fun hnd => hnd, id, fun hc => absurd hc hne_oom,
                       fun _ _ _ => ⟨rfl, fun _ _ => rfl⟩,
                       fun hc => absurd hc hne_oom, fun hc => absurd hc hne_oom, rfl⟩
                   have hraw_oom : NewClauseArenaRaw h h vs vs sz 0xFFFFFFFF#64 :=
@@ -261,6 +261,9 @@ public theorem kissat_new_clause_wp_framed
                           dsimp only [vs', h', FullHdr.set_arena_len]
                           rw [hrb.1]; exact hr, hrb.2.1 r hr⟩),
                         (by dsimp only [vs', h', FullHdr.set_arena_len]; exact hrb.2.2.2),
+                        (fun hfr => by
+                          dsimp only [vs', h', FullHdr.set_arena_len]
+                          exact hfr.imp id (fun hm => by rw [hrb.1]; exact hm)),
                         fun hc => absurd hc.symm hne_cref,
                         (fun _ l hl => pushFail_slices hpost1 l hl),
                         fun hc => absurd hc.symm hne_cref, fun hc => absurd hc.symm hne_cref, rfl⟩
@@ -310,6 +313,9 @@ public theorem kissat_new_clause_wp_framed
                           dsimp only [vs', h', FullHdr.set_arena_len]
                           rw [hrb.1]; exact hr, hrb.2.1 r hr⟩),
                         (by dsimp only [vs', h', FullHdr.set_arena_len]; exact hrb.2.2.2),
+                        (fun hfr => by
+                          dsimp only [vs', h', FullHdr.set_arena_len]
+                          exact hfr.imp id (fun hm => by rw [hrb.1]; exact hm)),
                         fun hc => absurd hc.symm hne_cref,
                         (fun _ l hl =>
                           pushFailPop_slices (h := h1) (h1 := pushWatchHdr h1 wlen1 wu1)
@@ -406,6 +412,28 @@ public theorem kissat_new_clause_wp_framed
                     have hmem_new : h.arena_len.toNat ∈ arenaClauseRefs ar' h'.arena_len.toNat := by
                       rw [h_al_eq, hal1_nat, happ.1, List.mem_append]
                       exact Or.inr (List.mem_singleton_self _)
+                    let fred' := if red then
+                      (if h_pw.first_reducible == 0xFFFFFFFF#64 then h.arena_len
+                        else h_pw.first_reducible)
+                      else h_pw.first_reducible
+                    let ni' := if red then h_pw.num_irred else h_pw.num_irred + 1#64
+                    let nr' := if red then h_pw.num_redundant + 1#64 else h_pw.num_redundant
+                    have hh'_eq : newClauseLargeHdr h alen1 wlen2 wu2 fred' ni' nr' = h' := by
+                      simpa only [h', largeRetHdr, fred', ni', nr', h_pw] using
+                        newClauseLargeHdr_ok h alen1 wlen1 wu1 wlen2 wu2 fred' ni' nr'
+                    have hfr_pres : FirstReducibleOk h.arena_len.toNat h.first_reducible vs.arena →
+                        FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena := by
+                      intro hfr_in
+                      have hfr_eq : h'.first_reducible = fred' := by rw [← hh'_eq]; rfl
+                      have hpw_fr : h_pw.first_reducible = h.first_reducible := rfl
+                      rw [hfr_eq]
+                      dsimp only [fred', vs']
+                      rw [hpw_fr]
+                      cases red
+                      · exact hfr_in.imp id (fun hm => hmem_old _ hm)
+                      · by_cases hff : h.first_reducible == 0xFFFFFFFF#64
+                        · rw [ite_eq_left hff]; exact Or.inr hmem_new
+                        · rw [ite_eq_right hff]; exact hfr_in.imp id (fun hm => hmem_old _ hm)
                     have hpost_l : NewClauseLargePost F_cur h h' vs vs' sz red h.arena_len :=
                       ⟨Or.inr rfl, hok',
                         fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha,
@@ -413,6 +441,7 @@ public theorem kissat_new_clause_wp_framed
                         rfl, hpre', fun hc => absurd hc hne_cref,
                         (fun r hr => ⟨hmem_old r hr, happ.2.1 r hr⟩),
                         (fun hnd_in => by rw [h_al_eq, hal1_nat]; exact happ.2.2.2.2.2 hnd_in),
+                        hfr_pres,
                         fun _ => ⟨by rw [h_al_eq, hal1_nat], hmem_new, happ.2.2.1, happ.2.2.2.1⟩,
                         fun hc => absurd hc hne_cref, fun _ => hsrch_get, fun _ => by
                           let a := vs.tmp_lits[0]?.getD 0#32
@@ -446,15 +475,6 @@ public theorem kissat_new_clause_wp_framed
                           dsimp [vs']
                           rw [hp2_o.2 i (by rw [hp1_o.1]; exact hi), hp1_o.2 i hi],
                         hgu23⟩
-                    let fred' := if red then
-                      (if h_pw.first_reducible == 0xFFFFFFFF#64 then h.arena_len
-                        else h_pw.first_reducible)
-                      else h_pw.first_reducible
-                    let ni' := if red then h_pw.num_irred else h_pw.num_irred + 1#64
-                    let nr' := if red then h_pw.num_redundant + 1#64 else h_pw.num_redundant
-                    have hh'_eq : newClauseLargeHdr h alen1 wlen2 wu2 fred' ni' nr' = h' := by
-                      simpa only [h', largeRetHdr, fred', ni', nr', h_pw] using
-                        newClauseLargeHdr_ok h alen1 wlen1 wu1 wlen2 wu2 fred' ni' nr'
                     have hraw_ok : NewClauseArenaRaw h h' vs vs' sz h.arena_len :=
                       ⟨hpre', fun hc => absurd hc hne_cref,
                         fun _ => ⟨by omega, hbit1, hbit2, hsz_get, hcpy⟩⟩

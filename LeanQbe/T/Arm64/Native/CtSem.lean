@@ -2,6 +2,8 @@ module
 
 public import LeanQbe.T.Native.CtTrace
 public import LeanQbe.T.Native.CtMem
+public import LeanQbe.T.Native.EffectsSem
+public import LeanQbe.T.Native.CtSemCommon
 public import LeanQbe.T.Arm64.Native.ByteSem
 public import LeanQbe.T.Arm64.Native.AbiClean
 meta import LeanQbe.T.Native.Std3Guard
@@ -27,101 +29,82 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Arm64.Native
 
-open Std Kraken
+open Std
+open Kraken (Labels require_access)
 open LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2
 open LeanQbe.T.Arm64.AsmV2.NativeBridge LeanQbe.T.Native
 
 /-! ## 1. Hardware Leakage Trace Semantics over `Effects` -/
 
-/-- Leakage-instrumented single-step operational semantics of a Kraken AArch64 `Effects` tree.
-Rejects fault/unimplemented/MMIO branches (`False`), existentially quantifies `Effects.undefined`
-nondeterminism, and records every `require_exec_access`, `require_read_access`,
-`require_write_access`, and terminal `done` PC in exact execution order. -/
-@[expose] public def arm64EffectsTrace (tr : LeakTrace) (st' : MachineState) : Effects → Prop
-  | .done a => tr = [.next a.pc] ∧ st' = a
-  | .unimplemented _ | .unaligned_sp _ | .nonmem_load .. | .nonmem_store .. => False
-  | @Effects.undefined α _ cont => ∃ v : α, arm64EffectsTrace tr st' (cont v)
-  | .require_exec_access p cont =>
-      ∃ tr', tr = .exec p.lower p.upper :: tr' ∧ arm64EffectsTrace tr' st' (cont ())
-  | .require_read_access addr w cont =>
-      ∃ tr', tr = .read addr.toNat w.bytes :: tr' ∧ arm64EffectsTrace tr' st' (cont ())
-  | .require_write_access addr w cont =>
-      ∃ tr', tr = .write addr.toNat w.bytes :: tr' ∧ arm64EffectsTrace tr' st' (cont ())
+/-- Leakage-instrumented single-step operational semantics of a Kraken AArch64 `Effects` tree
+(instantiating canonical `LeanQbe.T.Native.effectsTrace`). -/
+public abbrev arm64EffectsTrace : LeakTrace → MachineState → Effects → Prop :=
+  effectsTrace
 
 /-- Forgetful projection from `arm64EffectsTrace` to `arm64EffectsReach`. -/
 public theorem arm64EffectsTrace_to_reach (eff : Effects) {tr : LeakTrace} {st' : MachineState}
-    (htr : arm64EffectsTrace tr st' eff) : arm64EffectsReach st' eff := by
-  induction eff generalizing tr with
-  | done _ => exact htr.2
-  | unimplemented _ | unaligned_sp _ | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ =>
-    exact htr.elim
-  | undefined _ ih => rcases htr with ⟨v, hv⟩; exact ⟨v, ih v hv⟩
-  | require_exec_access _ _ ih | require_read_access _ _ _ ih
-  | require_write_access _ _ _ ih =>
-    rcases htr with ⟨tr', _, hrest⟩
-    exact ih () hrest
+    (htr : arm64EffectsTrace tr st' eff) : arm64EffectsReach st' eff :=
+  effectsTrace_to_reach eff htr
 #assert_std3 arm64EffectsTrace_to_reach
 
 /-- Soundness of `arm64EffectsTrace` against omnisemantic `Effects.All`. -/
 public theorem arm64EffectsTrace_sound (eff : Effects) {P : MachineState → Prop}
     {tr : LeakTrace} {st' : MachineState}
     (hall : eff.All P) (htr : arm64EffectsTrace tr st' eff) : P st' :=
-  arm64EffectsReach_sound eff hall (arm64EffectsTrace_to_reach eff htr)
+  effectsTrace_sound eff hall htr
 #assert_std3 arm64EffectsTrace_sound
 
 /-- Every `Effects.All`-safe `Effects` tree admits at least one concrete leakage trace. -/
 public theorem arm64EffectsTrace_exists (eff : Effects) {P : MachineState → Prop}
-    (hall : eff.All P) : ∃ tr st', arm64EffectsTrace tr st' eff ∧ P st' := by
-  induction eff with
-  | done a => exact ⟨[.next a.pc], a, ⟨rfl, rfl⟩, hall⟩
-  | unimplemented _ | unaligned_sp _ | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ =>
-    exact hall.elim
-  | @undefined α inst _ ih =>
-    let v : α := inst.from_hash 0
-    obtain ⟨tr, st', htr, hp⟩ := ih v (hall v)
-    exact ⟨tr, st', ⟨v, htr⟩, hp⟩
-  | require_exec_access p _ ih =>
-    obtain ⟨tr', st', htr, hp⟩ := ih () hall
-    exact ⟨.exec p.lower p.upper :: tr', st', ⟨tr', rfl, htr⟩, hp⟩
-  | require_read_access addr w _ ih =>
-    obtain ⟨tr', st', htr, hp⟩ := ih () hall
-    exact ⟨.read addr.toNat w.bytes :: tr', st', ⟨tr', rfl, htr⟩, hp⟩
-  | require_write_access addr w _ ih =>
-    obtain ⟨tr', st', htr, hp⟩ := ih () hall
-    exact ⟨.write addr.toNat w.bytes :: tr', st', ⟨tr', rfl, htr⟩, hp⟩
+    (hall : eff.All P) : ∃ tr st', arm64EffectsTrace tr st' eff ∧ P st' :=
+  effectsTrace_exists eff hall
 #assert_std3 arm64EffectsTrace_exists
+
+public theorem arm64EffectsTrace_require_read_access {addr : BitVec 64} {bytes : BitVec 64}
+    {ok : Unit → Effects} {tr : LeakTrace} {st' : MachineState} :
+    arm64EffectsTrace tr st' (require_access require_read_access addr bytes ok) ↔
+      ∃ tr', tr = accessEvents false addr bytes ++ tr' ∧ arm64EffectsTrace tr' st' (ok ()) :=
+  effectsTrace_require_read_access
+#assert_std3 arm64EffectsTrace_require_read_access
+
+public theorem arm64EffectsTrace_require_write_access {addr : BitVec 64} {bytes : BitVec 64}
+    {ok : Unit → Effects} {tr : LeakTrace} {st' : MachineState} :
+    arm64EffectsTrace tr st' (require_access require_write_access addr bytes ok) ↔
+      ∃ tr', tr = accessEvents true addr bytes ++ tr' ∧ arm64EffectsTrace tr' st' (ok ()) :=
+  effectsTrace_require_write_access
+#assert_std3 arm64EffectsTrace_require_write_access
 
 /-! ## 2. Leakage-Instrumented `byteSem` Step Relations (`byteStepCT` & `ByteStepsCT`) -/
 
 /-- Single-step leakage-instrumented transition under host-free AArch64 `stepB`. -/
 @[expose] public def byteStepCT (img : CodeImage) (baseAddr : Int64) (st : MachineState)
     (tr : LeakTrace) (st' : MachineState) : Prop :=
-  arm64EffectsTrace tr st' (stepB img baseAddr st .done)
+  byteStepCTCore (fun img baseAddr s => stepB img baseAddr s .done) img baseAddr st tr st'
 
 /-- Multi-step leakage-instrumented execution under `stepB`, stopping at the first arrival at
 return address `ra` (`st.pc ≠ ra` on every taken step, eliminating post-return stutter). -/
 public abbrev ByteStepsCT (img : CodeImage) (baseAddr ra : Int64) :
     MachineState → LeakTrace → MachineState → Prop :=
-  StepsCT MachineState.pc (byteStepCT img baseAddr) ra
+  StepsCT Kraken.MachineState.pc (byteStepCT img baseAddr) ra
 
 public theorem byteStepCT_to_byteStepRel {img : CodeImage} {baseAddr : Int64}
     {st st' : MachineState} {tr : LeakTrace}
     (h : byteStepCT img baseAddr st tr st') : byteStepRel img baseAddr st st' :=
-  arm64EffectsTrace_to_reach (stepB img baseAddr st .done) h
+  byteStepCTCore_to_reach h
 #assert_std3 byteStepCT_to_byteStepRel
 
 public theorem byteStepCT_sound {img : CodeImage} {baseAddr : Int64}
     {st st' : MachineState} {tr : LeakTrace} {P : MachineState → Prop}
     (hstep : byteStep1 img baseAddr st P)
     (hct : byteStepCT img baseAddr st tr st') : P st' :=
-  byteStepRel_sound hstep (byteStepCT_to_byteStepRel hct)
+  byteStepCTCore_sound (fun img baseAddr s => stepB img baseAddr s .done) hstep hct
 #assert_std3 byteStepCT_sound
 
 public theorem byteStepCT_exists {img : CodeImage} {baseAddr : Int64}
     {st : MachineState} {P : MachineState → Prop}
     (hstep : byteStep1 img baseAddr st P) :
     ∃ tr st', byteStepCT img baseAddr st tr st' ∧ P st' :=
-  arm64EffectsTrace_exists (stepB img baseAddr st .done) hstep
+  byteStepCTCore_exists (fun img baseAddr s => stepB img baseAddr s .done) hstep
 #assert_std3 byteStepCT_exists
 
 public theorem ByteStepsCT.pc_eq_ra {img : CodeImage} {baseAddr ra : Int64}
@@ -164,12 +147,11 @@ public theorem byteStepsCT_exists_of_spec {img : CodeImage} {dom : NativeDom}
     ∃ tr st', ByteStepsCT img baseAddr ra ⟨s, baseAddr + Int64.ofNat off⟩ tr st' ∧
       ∃ outs : NativeOutputs,
         ArenaReadsOuts st'.data.dmem scrBufs abi.outs outs ∧
-        post ins ⟨(st'.data.regs.getXReg .X0).toBitVec, outs⟩ := by
-  rcases hspec.2.2 with ⟨_, bound, hle, hM, _, hwp⟩
-  exact stepsCT_exists_of_returnPost (M := arm64Machine) (step1 := byteStep1) (stepCT := byteStepCT)
-    hle hM hconf byteStepCT_exists
-    (fun h hpc => byte_eventually_sound_at_ra hconf.ra_outside h (.refl _) hpc) (fun _ => Iff.rfl)
-    (fun R' hconfB => hwp baseAddr halign hfit off hent hoff ins hdom inBufs scrBufs s ra R' hconfB)
+        post ins ⟨(st'.data.regs.getXReg .X0).toBitVec, outs⟩ :=
+  byteStepsCT_exists_of_spec_base (M := arm64Machine) (BaseOk := fun b => b.toUInt64.toNat % 4 = 0)
+    (step1 := byteStep1) (stepCT := byteStepCT) (fun {_ _ _ _} => byteStepCT_exists)
+    (fun {_ _ _} hra {_ _} h hpc => byte_eventually_sound_at_ra hra h (.refl _) hpc)
+    (fun _ _ => Iff.rfl) hspec.2.2 halign hfit hent hoff hdom hconf
 #assert_std3 byteStepsCT_exists_of_spec
 
 /-! ## 3. Direct `stepB` = `Instr.interp` Bridge at Loaded Instruction Indices -/
@@ -188,7 +170,7 @@ public theorem baseAlign_of_byteStepCT_at_instr
   obtain ⟨_, _, _, _, hlo, hhi⟩ := instr_pc_bounds_of_loaded hload hpk hpc
   have hinRange : baseAddr.toUInt64.toNat ≤ st.pc.toUInt64.toNat ∧
       st.pc.toUInt64.toNat < baseAddr.toUInt64.toNat + img.text.size := by omega
-  unfold byteStepCT stepB at hstep; dsimp only at hstep
+  unfold byteStepCT byteStepCTCore stepB at hstep; dsimp only at hstep
   rw [dite_eq_left hinRange] at hstep
   by_cases hal : baseAddr.toUInt64.toNat % 4 = 0 ∧
       st.pc.toUInt64.toNat % 4 = 0 ∧
@@ -210,7 +192,7 @@ public theorem stepB_eq_instr_interp_of_loaded
     (hpk : h.prog[k]? = some (.instr ins))
     {st : MachineState} (hpc : st.pc = @Host.addrOf h k) :
     stepB img baseAddr st .done =
-      @_root_.Instr.interp (_root_.Executable.labels (@Host.exe h)) ins st.data
+      @_root_.Instr.interp (Kraken.Executable.labels (@Host.exe h)) ins st.data
         ⟨st.pc, st.pc + Int64.ofNat 4⟩
         (fun data' => .done ⟨data', st.pc + Int64.ofNat 4⟩)
         (fun tgt data' => .done ⟨data', tgt⟩) :=
@@ -246,16 +228,13 @@ public theorem load_trace_lockstep {d₁ d₂ : MachineData}
     (htr₁ : arm64EffectsTrace tr₁ st₁' (d₁.load addr w ret₁))
     (htr₂ : arm64EffectsTrace tr₂ st₂' (d₂.load addr w ret₂)) :
     ∃ (tr₁' tr₂' : LeakTrace) (i₁ i₂ : Int),
-      tr₁ = .read addr.toNat w.bytes :: tr₁' ∧
-      tr₂ = .read addr.toNat w.bytes :: tr₂' ∧
+      tr₁ = accessEvents false addr (BitVec.ofNat 64 w.bytes) ++ tr₁' ∧
+      tr₂ = accessEvents false addr (BitVec.ofNat 64 w.bytes) ++ tr₂' ∧
       Mem.loadInt d₁.dmem addr w.bytes = some i₁ ∧
       Mem.loadInt d₂.dmem addr w.bytes = some i₂ ∧
       arm64EffectsTrace tr₁' st₁' (ret₁ (.ofInt _ i₁) d₁) ∧
-      arm64EffectsTrace tr₂' st₂' (ret₂ (.ofInt _ i₂) d₂) := by
-  dsimp only [MachineData.load, arm64EffectsTrace] at htr₁ htr₂
-  rcases htr₁ with ⟨tr₁', rfl, hk₁⟩; rcases htr₂ with ⟨tr₂', rfl, hk₂⟩
-  obtain ⟨i₁, i₂, hl1, hl2, h1, h2⟩ := loadInt_option_lockstep hk₁ hk₂ id id
-  exact ⟨tr₁', tr₂', i₁, i₂, rfl, rfl, hl1, hl2, h1, h2⟩
+      arm64EffectsTrace tr₂' st₂' (ret₂ (.ofInt _ i₂) d₂) :=
+  read_loadInt_trace_lockstep id id htr₁ htr₂
 
 public theorem store_trace_lockstep {d₁ d₂ : MachineData}
     {addr : BitVec 64} {w : MemWidth} {v₁ v₂ : w.type}
@@ -263,18 +242,15 @@ public theorem store_trace_lockstep {d₁ d₂ : MachineData}
     (htr₁ : arm64EffectsTrace tr₁ st₁' (d₁.store addr (w := w) v₁ ret₁))
     (htr₂ : arm64EffectsTrace tr₂ st₂' (d₂.store addr (w := w) v₂ ret₂)) :
     ∃ (tr₁' tr₂' : LeakTrace) (i₁ i₂ : Int),
-      tr₁ = .write addr.toNat w.bytes :: tr₁' ∧
-      tr₂ = .write addr.toNat w.bytes :: tr₂' ∧
+      tr₁ = accessEvents true addr (BitVec.ofNat 64 w.bytes) ++ tr₁' ∧
+      tr₂ = accessEvents true addr (BitVec.ofNat 64 w.bytes) ++ tr₂' ∧
       Mem.loadInt d₁.dmem addr w.bytes = some i₁ ∧
       Mem.loadInt d₂.dmem addr w.bytes = some i₂ ∧
       arm64EffectsTrace tr₁' st₁'
         (ret₁ { d₁ with dmem := Mem.storeInt d₁.dmem addr w.bytes v₁.toInt }) ∧
       arm64EffectsTrace tr₂' st₂'
-        (ret₂ { d₂ with dmem := Mem.storeInt d₂.dmem addr w.bytes v₂.toInt }) := by
-  dsimp only [MachineData.store, arm64EffectsTrace] at htr₁ htr₂
-  rcases htr₁ with ⟨tr₁', rfl, hk₁⟩; rcases htr₂ with ⟨tr₂', rfl, hk₂⟩
-  obtain ⟨i₁, i₂, hl1, hl2, h1, h2⟩ := loadInt_option_lockstep hk₁ hk₂ id id
-  exact ⟨tr₁', tr₂', i₁, i₂, rfl, rfl, hl1, hl2, h1, h2⟩
+        (ret₂ { d₂ with dmem := Mem.storeInt d₂.dmem addr w.bytes v₂.toInt }) :=
+  write_loadInt_trace_lockstep id id htr₁ htr₂
 
 public theorem addrExpr_checkSPAlignment_trace {mem : AddrExpr} {d : MachineData}
     {ok : Unit → Effects} {tr : LeakTrace} {st' : MachineState}
@@ -328,7 +304,7 @@ public theorem mem_allXRegs (r : XReg) : r ∈ allXRegs := by cases r <;> simp [
 
 public theorem branchTargetLabel_eval [Labels] {c : ConstExpr} {l : Kraken.Label}
     {p : Std.Rco Int64} (h : branchTargetLabel c = some l) :
-    c.evalBranchTarget p = Labels.label l := by
+    c.evalBranchTarget p = Labels.label! l := by
   cases c <;> simp [branchTargetLabel] at h
   subst h; rfl
 

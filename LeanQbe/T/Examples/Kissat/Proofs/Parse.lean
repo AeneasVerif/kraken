@@ -12,6 +12,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
 public import LeanQbe.T.Examples.Kissat.Spec.Parse
 public import LeanQbe.T.Examples.Kissat.Proofs.Parse.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.CertTactics
 import LeanQbe.T.Examples.Kissat.Proofs.Parse.kissat_activate_literal
 import LeanQbe.T.Examples.Kissat.Proofs.Parse.kissat_parse_clause
 import LeanQbe.T.Examples.Kissat.Proofs.Parse.kissat_tumble_finish
@@ -32,6 +34,7 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Parse
 
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.Examples.Kissat.Src.Parse
 open LeanQbe.T.Examples.Kissat.Spec.Dimacs
 open LeanQbe.T.Examples.Kissat.Spec.Float64
@@ -61,43 +64,34 @@ public theorem specs_noExit :
 
 public theorem cert : SegCert deps Src.Parse.fns Spec.Parse.specs := by
   intro Γ hDeps hOwn
-  have hDm : Γ.Sat Spec.Dimacs.specs := fun e he => hDeps e (by simp [deps, he])
-  have hF64 : Γ.Sat Spec.Float64.specs := fun e he => hDeps e (by simp [deps, he])
-  have hHp : Γ.Sat Spec.Heap.specs := fun e he => hDeps e (by simp [deps, he])
+  have hDm : Γ.Sat Spec.Dimacs.specs := by sat_proj hDeps
+  have hF64 : Γ.Sat Spec.Float64.specs := by sat_proj hDeps
+  have hHp : Γ.Sat Spec.Heap.specs := by sat_proj hDeps
+  have hExt := hDeps.right
   have hInv := Spec.Float64.has_f64u_inv_u64 hF64
   have hSub := Spec.Float64.has_f64u_sub hF64
   have hPush := Spec.Heap.has_kissat_push_heap hHp
   have hNextLit := Spec.Dimacs.has_kissat_next_lit hDm
   have hSkip := Spec.Dimacs.has_kissat_skip_clause hDm
   have hWs := Spec.Dimacs.has_kissat_skip_ws_comments hDm
-  have hAssign : Γ.Has "kissat_assign_at_level" assignAtLevelSpec :=
-    hDeps.has (e := ⟨"kissat_assign_at_level", [i64, i32, i32, i32], [], assignAtLevelSpec, true⟩)
-      (by simp [deps]) (by xfree)
-  have hNew : Γ.Has "kissat_new_clause" newClauseSpec :=
-    hDeps.has (e := ⟨"kissat_new_clause", [i64, i32, i32, .bool], [i64], newClauseSpec, true⟩)
-      (by simp [deps]) (by xfree)
-  have hProp : Γ.Has "kissat_search_propagate" searchPropagateParseSpec :=
-    hDeps.has (e := ⟨"kissat_search_propagate", [i64], [i64], searchPropagateParseSpec, true⟩)
-      (by simp [deps]) (by xfree)
   have hMark : Γ.Has "kissat_mark_added_literal" markAddedLiteralSpec :=
-    hDeps.has (e := ⟨"kissat_mark_added_literal", [i64, i32], [], markAddedLiteralSpec, true⟩)
-      (by simp [deps]) (by xfree)
+    SpecTable.has_at hExt 0 rfl (by xfree)
+  have hAssign : Γ.Has "kissat_assign_at_level" assignAtLevelSpec :=
+    SpecTable.has_at hExt 1 rfl (by xfree)
+  have hNew : Γ.Has "kissat_new_clause" newClauseSpec :=
+    SpecTable.has_at hExt 2 rfl (by xfree)
+  have hProp : Γ.Has "kissat_search_propagate" searchPropagateParseSpec :=
+    SpecTable.has_at hExt 3 rfl (by xfree)
   have hDefrag : Γ.Has "kissat_defrag_vectors" defragVectorsSpec :=
-    hDeps.has (e := ⟨"kissat_defrag_vectors", [i64], [], defragVectorsSpec, true⟩)
-      (by simp [deps]) (by xfree)
+    SpecTable.has_at hExt 4 rfl (by xfree)
   have hAct : Γ.Has "kissat_activate_literal" activateLiteralSpec :=
-    hOwn.has (e := ⟨"kissat_activate_literal", [i64, i32], [], activateLiteralSpec, true⟩)
-      (by simp [Spec.Parse.specs]) (by xfree)
+    SpecTable.has_at hOwn 0 rfl (by xfree)
   have hClause : Γ.Has "kissat_parse_clause" parseClauseSpec :=
-    hOwn.has (e := ⟨"kissat_parse_clause", [i64, i64], [i64], parseClauseSpec, true⟩)
-      (by simp [Spec.Parse.specs]) (by xfree)
+    SpecTable.has_at hOwn 1 rfl (by xfree)
   have hTumble : Γ.Has "kissat_tumble_finish" tumbleFinishSpec :=
-    hOwn.has (e := ⟨"kissat_tumble_finish", [i64], [], tumbleFinishSpec, true⟩)
-      (by simp [Spec.Parse.specs]) (by xfree)
+    SpecTable.has_at hOwn 2 rfl (by xfree)
   have hBodyImpl : Γ.Has "kissat_parse_dimacs_body_impl" parseDimacsBodyImplSpec :=
-    hOwn.has
-      (e := ⟨"kissat_parse_dimacs_body_impl", [i64, i64], [i64], parseDimacsBodyImplSpec, true⟩)
-      (by simp [Spec.Parse.specs]) (by xfree)
+    SpecTable.has_at hOwn 3 rfl (by xfree)
   simp only [Src.Parse.fns, Spec.Parse.specs]
   refine ⟨?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_activate_literal_wp Γ hInv hSub hPush hMark⟩
@@ -106,5 +100,8 @@ public theorem cert : SegCert deps Src.Parse.fns Spec.Parse.specs := by
   · exact ⟨⟨rfl, rfl, rfl⟩,
       kissat_parse_dimacs_body_impl_wp hSkip hWs hClause hTumble hProp hDefrag⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_parse_dimacs_body_wp hBodyImpl⟩
+
+@[expose] public def subsysCert : SubsystemCert :=
+  ⟨Src.Parse.fns, Spec.Parse.specs, deps, specs_sigs, specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Parse

@@ -27,7 +27,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Cec.Netlist
 
-@[expose] public section
+public section
 
 /-! ## 1. Combinational Cell Expressions -/
 
@@ -44,7 +44,7 @@ inductive CombExpr where
 namespace CombExpr
 
 /-- Evaluate a `CombExpr` given input pin values. -/
-def eval (env : String → Bool) : CombExpr → Bool
+@[expose] def eval (env : String → Bool) : CombExpr → Bool
   | .const v => v
   | .pin p => env p
   | .not e => !(eval env e)
@@ -54,7 +54,7 @@ def eval (env : String → Bool) : CombExpr → Bool
   | .ite c t f => if eval env c then eval env t else eval env f
 
 /-- Collect all input pin names referenced in a `CombExpr`. -/
-def pins : CombExpr → List String
+@[expose] def pins : CombExpr → List String
   | .const _ => []
   | .pin p => [p]
   | .not e => e.pins
@@ -76,12 +76,11 @@ structure CombCellSpec where
 inductive ClockPolarity where
   | posedge
   | negedge
-  deriving DecidableEq
 
 namespace ClockPolarity
 
 /-- Invert clock edge polarity (across a clock inverter). -/
-def flip : ClockPolarity → ClockPolarity
+@[expose] def flip : ClockPolarity → ClockPolarity
   | .posedge => .negedge
   | .negedge => .posedge
 
@@ -91,23 +90,22 @@ end ClockPolarity
 inductive ActivePol where
   | high
   | low
-  deriving DecidableEq
 
 namespace ActivePol
 
 /-- Invert active polarity (across a signal inverter). -/
-def flip : ActivePol → ActivePol
+@[expose] def flip : ActivePol → ActivePol
   | .high => .low
   | .low => .high
 
 /-- Whether a Boolean signal value triggers an active condition under this polarity. -/
-def isActive (pol : ActivePol) (v : Bool) : Bool :=
+@[expose] def isActive (pol : ActivePol) (v : Bool) : Bool :=
   match pol with
   | .high => v
   | .low => !v
 
 /-- Target Boolean constant matching active polarity (`high ↦ true`, `low ↦ false`). -/
-def activeBool : ActivePol → Bool
+@[expose] def activeBool : ActivePol → Bool
   | .high => true
   | .low => false
 
@@ -118,7 +116,6 @@ inductive ResetKind where
   | none
   | async
   | sync
-  deriving DecidableEq
 
 /-- Reset/preset specification for one flip-flop lane. -/
 structure DffResetSpec where
@@ -126,13 +123,11 @@ structure DffResetSpec where
   pin : Option String := none
   pol : ActivePol := .high
   resetVal : Bool := false
-  deriving DecidableEq
 
 /-- Enable specification for one flip-flop lane. -/
 structure DffEnableSpec where
   pin : String
   pol : ActivePol := .high
-  deriving DecidableEq
 
 /-- Scan-mux specification (`d_eff = if seActive then si else d`) for DFT scan flip-flops.
 When `siPrevLane = true` on lane `k + 1` of a multi-bit bank, the scan input comes from
@@ -143,7 +138,6 @@ structure DffScanSpec where
   siPin : String := "SI"
   siBit : Nat := 0
   siPrevLane : Bool := false
-  deriving DecidableEq
 
 /-- Specification of a single 1-bit storage lane inside a single- or multi-bit DFF. -/
 structure DffLaneSpec where
@@ -157,14 +151,12 @@ structure DffLaneSpec where
   rst : DffResetSpec := {}
   preset : DffResetSpec := {}
   scan : Option DffScanSpec := none
-  deriving DecidableEq
 
 /-- Single- or multi-bit D flip-flop standard-cell specification. -/
 structure DffCellSpec where
   clkPin : String := "CLK"
   clkPol : ClockPolarity := .posedge
   lanes : List DffLaneSpec
-  deriving DecidableEq
 
 /-- Integrated clock-gating (`ICG`) cell specification. -/
 structure IcgCellSpec where
@@ -174,7 +166,6 @@ structure IcgCellSpec where
   tePin : Option String := some "TE"
   gclkPin : String := "GCLK"
   edgePol : ClockPolarity := .posedge
-  deriving DecidableEq
 
 /-- Level-sensitive latch specification (such as a DFT scan-chain lockup latch).
 When `transparent = true`, synchronous lowering treats the latch as a combinational
@@ -189,7 +180,6 @@ structure LatchCellSpec where
   qPin : String := "Q"
   qnPin : Option String := some "QN"
   transparent : Bool := true
-  deriving DecidableEq
 
 /-- Named port of a black-box macro cell. -/
 structure BlackboxPortSpec where
@@ -201,20 +191,6 @@ structure BlackboxPortSpec where
 structure BlackboxCellSpec where
   ports : List BlackboxPortSpec
 
-end
-
-@[expose] public section
-deriving instance DecidableEq for
-  CombExpr, CombCellSpec
-end
-
-public section
-deriving instance DecidableEq for
-  BlackboxPortSpec, BlackboxCellSpec
-end
-
-@[expose] public section
-
 /-- Classification and operational semantics of a standard cell or macro. -/
 inductive CellKind where
   | comb (spec : CombCellSpec)
@@ -222,12 +198,23 @@ inductive CellKind where
   | icg (spec : IcgCellSpec)
   | latch (spec : LatchCellSpec)
   | blackbox (spec : BlackboxCellSpec)
-  deriving DecidableEq
 
 /-- Parameterized cell-name lookup table mapping cell type names to `CellKind`. -/
 structure CellLib where
   lookup : String → Option CellKind
 
+end
+
+public section
+deriving instance DecidableEq for
+  CombExpr, CombCellSpec, BlackboxPortSpec, BlackboxCellSpec
+end
+
+@[expose] public section
+deriving instance DecidableEq for
+  ClockPolarity, ActivePol, ResetKind,
+  DffResetSpec, DffEnableSpec, DffScanSpec, DffLaneSpec, DffCellSpec,
+  IcgCellSpec, LatchCellSpec, CellKind
 end
 
 public section

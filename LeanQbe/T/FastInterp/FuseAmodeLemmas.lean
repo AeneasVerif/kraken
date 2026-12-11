@@ -21,56 +21,15 @@ open LeanQbe.T
 
 /-! ## 4. Stage 2 Soundness (`elimDeadProg1_wf`, `elimDeadProg1_closed`, `elimDeadProg1_sound`) -/
 
-private theorem amodeRemapFnSlice_eq (slice : Array Instr) (oldEntry newEntry : Nat) :
-    amodeRemapFnSlice slice oldEntry newEntry = remapFnSlice slice oldEntry newEntry := by
-  unfold amodeRemapFnSlice remapFnSlice
-  by_cases he : (oldEntry == newEntry) = true
-  · simp only [he, ↓reduceIte]
-  · have hef : (oldEntry == newEntry) = false := Bool.eq_false_iff.mpr he
-    simp only [hef, Bool.false_eq_true, ↓reduceIte]
-    congr 1; funext ins
-    unfold jmpTgtLocal? jmpSetTgt
-    cases instrTgt? ins with
-    | none => rfl
-    | some tgt =>
-      by_cases hc : (tgt.toNat ≥ oldEntry && tgt.toNat - oldEntry < slice.size) = true
-      · simp only [hc, ↓reduceIte]; cases ins <;> rfl
-      · simp only [hc, Bool.false_eq_true, ↓reduceIte]
-
-private theorem amodePackSlices0_eq (fnNames : Array String) (fns : Array FnInfo)
-    (slices : Array (Array Instr)) :
-    amodePackSlices0 fnNames fns slices = packSlicesZero fnNames fns slices := by
-  unfold amodePackSlices0 packSlicesZero
-  suffices h : ∀ i newEntry codeAcc fnsAcc,
-      amodePackSlices0.go fnNames fns slices i newEntry codeAcc fnsAcc =
-      packSlicesZero.go fnNames fns slices i newEntry codeAcc fnsAcc from h 0 0 _ _
-  intro i
-  induction hn : fns.size - i generalizing i with
-  | zero =>
-    intro newEntry codeAcc fnsAcc
-    unfold amodePackSlices0.go packSlicesZero.go
-    have hge : ¬(i < fns.size) := by omega
-    simp [hge]
-  | succ d ih =>
-    intro newEntry codeAcc fnsAcc
-    unfold amodePackSlices0.go packSlicesZero.go
-    have hi : i < fns.size := by omega
-    simp only [hi, ↓reduceDIte, amodeRemapFnSlice_eq]
-    exact ih (i + 1) (by omega) _ _ _
-
 private theorem amodeTotalCodeLen_eq (P : Prog) : amodeTotalCodeLen P = totalCodeLen P := rfl
 
 private theorem elimDeadSlice0Checked_size_le (fns : Array FnInfo) (fn : FnInfo)
     (slice : Array Instr) (prot : Array Bool) :
     (elimDeadSlice0Checked fns fn slice prot).1.size ≤ slice.size := by
-  unfold elimDeadSlice0Checked
-  dsimp only
+  unfold elimDeadSlice0Checked; dsimp only
   split
   · next h =>
-    simp only [Bool.and_eq_true] at h
-    unfold verifyDeadElim0 at h
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-    exact h.2.1.1.1.1.1.1.2
+    simp only [Bool.and_eq_true, verifyDeadElim0, decide_eq_true_eq] at h; exact h.2.1.1.1.1.1.1.2
   · exact Nat.le_refl _
 
 private theorem prefixSliceSum_elimDead_le (P : Prog) (prot : Array (Array Bool))
@@ -109,12 +68,9 @@ private theorem elimDeadSlices0_rel (P : Prog) (prot : Array (Array Bool)) (whol
   simp only [initSlices0, elimDeadSlices0, Array.getElem_ofFn, amodeRemapFnSlice_eq]
   split
   · exact Or.inl rfl
-  · unfold elimDeadSlice0Checked
-    dsimp only
+  · unfold elimDeadSlice0Checked; dsimp only
     split
-    · next h =>
-      simp only [Bool.and_eq_true] at h
-      exact Or.inr ⟨_, _, h.2⟩
+    · next h => simp only [Bool.and_eq_true] at h; exact Or.inr ⟨_, _, h.2⟩
     · exact Or.inl rfl
 
 /-- Frame/PC agreement between `0`-based original slice `s0` and `out` under `ElimFnRel`. -/
@@ -378,24 +334,30 @@ private theorem ins_remapInstr_remapFnSlice_descr {out : Array Instr} {pcMap : A
   exact descrMapTgt_descrRemap0 ins.sem pcMap e' fun tgt ht =>
     Nat.lt_trans (ht_ok tgt (ins_tgt_descr _ ▸ ht)) hout_lt
 
+private def DStepCallBody (P0 P' : Prog) (ns : Nat) (s s' s1 s1' : AVM.State)
+    (hfns0 : P0.fns.size = P'.fns.size) (fnIdx : UInt32) (rb : Slot)
+    (hc : fnIdx.toNat < P0.fns.size) : Prop :=
+  s1.pc = P0.fns[fnIdx.toNat].entry.toNat ∧
+  s1'.pc = (P'.fns[fnIdx.toNat]'(hfns0 ▸ hc)).entry.toNat ∧
+  s1.retCount = P0.fns[fnIdx.toNat].retCount.toNat ∧
+  s1'.retCount = (P'.fns[fnIdx.toNat]'(hfns0 ▸ hc)).retCount.toNat ∧
+  s1'.frame = s1.frame ∧
+  s1.frame.length = P0.fns[fnIdx.toNat].numSlots.toNat ∧
+  s1.stk = ({ pc := s.pc + 1, frame := s.frame, retBase := rb,
+              retCount := s.retCount } : AVM.SavedFrame) :: s.stk ∧
+  s1'.stk = ({ pc := s'.pc + 1, frame := s'.frame, retBase := rb,
+               retCount := s'.retCount } : AVM.SavedFrame) :: s'.stk ∧
+  rb.toNat + P0.fns[fnIdx.toNat].retCount.toNat ≤ ns
+
 private def DStepSimBody (P0 P' : Prog) (ns : Nat) (row : Array Bool)
     (f0 f1 : UInt32 → UInt32) (s s' s1 s1' : AVM.State)
     (hfns0 : P0.fns.size = P'.fns.size) : Descr → Prop
   | .call fnIdx _ rb =>
-    ∃ (hc : fnIdx.toNat < P0.fns.size),
-      s1.pc = P0.fns[fnIdx.toNat].entry.toNat ∧
-      s1'.pc = (P'.fns[fnIdx.toNat]'(hfns0 ▸ hc)).entry.toNat ∧
-      s1.retCount = P0.fns[fnIdx.toNat].retCount.toNat ∧
-      s1'.retCount = (P'.fns[fnIdx.toNat]'(hfns0 ▸ hc)).retCount.toNat ∧
-      s1'.frame = s1.frame ∧
-      s1.frame.length = P0.fns[fnIdx.toNat].numSlots.toNat ∧
-      s1.stk =
-        ({ pc := s.pc + 1, frame := s.frame, retBase := rb,
-           retCount := s.retCount } : AVM.SavedFrame) :: s.stk ∧
-      s1'.stk =
-        ({ pc := s'.pc + 1, frame := s'.frame, retBase := rb,
-           retCount := s'.retCount } : AVM.SavedFrame) :: s'.stk ∧
-      rb.toNat + P0.fns[fnIdx.toNat].retCount.toNat ≤ ns
+    ∃ (hc : fnIdx.toNat < P0.fns.size), DStepCallBody P0 P' ns s s' s1 s1' hfns0 fnIdx rb hc
+  | .callTable _ _ _ rb _ retCount =>
+    ∃ (fnIdx : UInt32) (hc : fnIdx.toNat < P0.fns.size),
+      P0.fns[fnIdx.toNat].retCount = retCount ∧
+      DStepCallBody P0 P' ns s s' s1 s1' hfns0 fnIdx rb hc
   | .ret _ =>
     ∃ (sf sf' : AVM.SavedFrame) (rs : List UInt64),
       s.stk = sf :: s1.stk ∧ s'.stk = sf' :: s1'.stk ∧
@@ -420,12 +382,14 @@ private theorem dstep_fall_set1 {P0 P' : Prog} {ns : Nat} {row : Array Bool}
     (hcall : ∀ fn ab rb, d ≠ .call fn ab rb) (hret : ∀ r, d ≠ .ret r)
     {dst : Slot} (hdst : dst.toNat < ns) (v : UInt64)
     (hfa : FrameAgree ns row s.frame s'.frame) (hmem : s'.mem = s.mem)
-    (hdef : ∀ u, u ≠ dst.toNat → descrDef P0.fns d u = false) :
+    (hdef : ∀ u, u ≠ dst.toNat → descrDef P0.fns d u = false)
+    (hct : ∀ t i a r ar rc, d ≠ .callTable t i a r ar rc := by intro _ _ _ _ _ _ h; cases h) :
     let s1 := { s with pc := s.pc + 1, frame := AVM.frameSet s.frame dst v }
     let s1' := { s' with pc := s'.pc + 1, frame := AVM.frameSet s'.frame dst v }
     s1'.mem = s1.mem ∧ DStepSimBody P0 P' ns row f0 f1 s s' s1 s1' hfns0 d := by
   cases d with
   | call fn ab rb => exact absurd rfl (hcall fn ab rb)
+  | callTable t i a r ar rc => exact absurd rfl (hct t i a r ar rc)
   | ret r => exact absurd rfl (hret r)
   | _ =>
     exact ⟨hmem, rfl, rfl, rfl, rfl, Or.inl ⟨rfl, rfl⟩,
@@ -439,7 +403,8 @@ private theorem dstep_fall_set2 {P0 P' : Prog} {ns : Nat} {row : Array Bool}
     (hcall : ∀ fn ab rb, d ≠ .call fn ab rb) (hret : ∀ r, d ≠ .ret r)
     {d0 d1 : Slot} (hd0 : d0.toNat < ns) (hd1 : d1.toNat < ns) (r0 r1 : UInt64)
     (hfa : FrameAgree ns row s.frame s'.frame) (hmem : s'.mem = s.mem)
-    (hdef : ∀ u, u ≠ d0.toNat → u ≠ d1.toNat → descrDef P0.fns d u = false) :
+    (hdef : ∀ u, u ≠ d0.toNat → u ≠ d1.toNat → descrDef P0.fns d u = false)
+    (hct : ∀ t i a r ar rc, d ≠ .callTable t i a r ar rc := by intro _ _ _ _ _ _ h; cases h) :
     let f2 := AVM.frameSet (AVM.frameSet s.frame d0 r0) d1 r1
     let f2' := AVM.frameSet (AVM.frameSet s'.frame d0 r0) d1 r1
     let s1 := { s with pc := s.pc + 1, frame := f2 }
@@ -447,6 +412,7 @@ private theorem dstep_fall_set2 {P0 P' : Prog} {ns : Nat} {row : Array Bool}
     s1'.mem = s1.mem ∧ DStepSimBody P0 P' ns row f0 f1 s s' s1 s1' hfns0 d := by
   cases d with
   | call fn ab rb => exact absurd rfl (hcall fn ab rb)
+  | callTable t i a r ar rc => exact absurd rfl (hct t i a r ar rc)
   | ret r => exact absurd rfl (hret r)
   | _ =>
     refine ⟨hmem, rfl, rfl, rfl, rfl, Or.inl ⟨rfl, rfl⟩,
@@ -472,12 +438,14 @@ private theorem dstep_fall_mem {P0 P' : Prog} {ns : Nat} {row : Array Bool}
     {hfns0 : P0.fns.size = P'.fns.size}
     (hcall : ∀ fn ab rb, d ≠ .call fn ab rb) (hret : ∀ r, d ≠ .ret r)
     (m1 : Mem 64) (hfa : FrameAgree ns row s.frame s'.frame)
-    (hdef : ∀ u, descrDef P0.fns d u = false) :
+    (hdef : ∀ u, descrDef P0.fns d u = false)
+    (hct : ∀ t i a r ar rc, d ≠ .callTable t i a r ar rc := by intro _ _ _ _ _ _ h; cases h) :
     let s1 := { s with pc := s.pc + 1, mem := m1 }
     let s1' := { s' with pc := s'.pc + 1, mem := m1 }
     s1'.mem = s1.mem ∧ DStepSimBody P0 P' ns row f0 f1 s s' s1 s1' hfns0 d := by
   cases d with
   | call fn ab rb => exact absurd rfl (hcall fn ab rb)
+  | callTable t i a r ar rc => exact absurd rfl (hct t i a r ar rc)
   | ret r => exact absurd rfl (hret r)
   | _ =>
     exact ⟨rfl, rfl, rfl, rfl, rfl, Or.inl ⟨rfl, rfl⟩, hfa.f_len, hfa.f'_len,
@@ -489,12 +457,14 @@ private theorem dstep_br_cond {P0 P' : Prog} {ns : Nat} {row : Array Bool}
     (hcall : ∀ fn ab rb, d ≠ .call fn ab rb) (hret : ∀ r, d ≠ .ret r)
     {tgt : UInt32} (htgt : descrTgt? d = some tgt) (cond : Bool)
     (hfa : FrameAgree ns row s.frame s'.frame) (hmem : s'.mem = s.mem)
-    (hdef : ∀ u, descrDef P0.fns d u = false) :
+    (hdef : ∀ u, descrDef P0.fns d u = false)
+    (hct : ∀ t i a r ar rc, d ≠ .callTable t i a r ar rc := by intro _ _ _ _ _ _ h; cases h) :
     let s1 := { s with pc := if cond then (f0 tgt).toNat else s.pc + 1 }
     let s1' := { s' with pc := if cond then (f1 tgt).toNat else s'.pc + 1 }
     s1'.mem = s1.mem ∧ DStepSimBody P0 P' ns row f0 f1 s s' s1 s1' hfns0 d := by
   cases d with
   | call fn ab rb => exact absurd rfl (hcall fn ab rb)
+  | callTable t i a r ar rc => exact absurd rfl (hct t i a r ar rc)
   | ret r => exact absurd rfl (hret r)
   | _ =>
     refine ⟨hmem, rfl, rfl, rfl, rfl, ?_, hfa.f_len, hfa.f'_len,
@@ -506,6 +476,7 @@ private theorem dstep_br_cond {P0 P' : Prog} {ns : Nat} {row : Array Bool}
 private theorem dstep_descr_sim_pure {P0 P' : Prog} {ns rc : Nat} {row : Array Bool}
     {s s' : AVM.State} {d : Descr} {f0 f1 : UInt32 → UInt32}
     (hfns0 : P0.fns.size = P'.fns.size)
+    (hfsb0 : P0.fnStackBytes = #[]) (hfsb' : P'.fnStackBytes = #[])
     (hdwf : descrWf P0.fns
       ({ entry := 0, codeLen := 1, arity := 0,
          retCount := UInt16.ofNat rc, numSlots := UInt16.ofNat ns } : FnInfo) d = true)
@@ -516,7 +487,7 @@ private theorem dstep_descr_sim_pure {P0 P' : Prog} {ns rc : Nat} {row : Array B
       (fun u => row.getD u false) = true)
     (hfa : FrameAgree ns row s.frame s'.frame) (hmem : s'.mem = s.mem)
     (hpure : match d with
-      | .const .. | .un .. | .bin .. | .binI .. | .binTrap ..
+      | .const .. | .stackAddr .. | .un .. | .bin .. | .binI .. | .binTrap ..
       | .tern .. | .bin2 .. | .tern2 .. => True
       | _ => False) :
     match AVM.dstep P0 (descrMapTgt f0 d) s, AVM.dstep P' (descrMapTgt f1 d) s' with
@@ -563,6 +534,18 @@ private theorem dstep_descr_sim_pure {P0 P' : Prog} {ns rc : Nat} {row : Array B
     dsimp only [AVM.dstep]
     exact dstep_fall_set1 (fun _ _ _ h => by cases h) (fun _ h => by cases h)
       hdwf v hfa hmem fun u hne => by dsimp only [descrDef]; exact beq_false_of_ne hne
+  | stackAddr dst off =>
+    dsimp only [descrWf] at hdwf
+    simp only [hns_u16, decide_eq_true_eq] at hdwf
+    dsimp only [AVM.dstep]
+    have hsp0 : P0.evalSp s.pc (s.stk.map (·.pc)) = 0 := by
+      simp [Prog.evalSp, evalSpAt, stackLayoutOk, hfsb0]
+    have hsp' : P'.evalSp s'.pc (s'.stk.map (·.pc)) = 0 := by
+      simp [Prog.evalSp, evalSpAt, stackLayoutOk, hfsb']
+    rw [hsp0, hsp']
+    exact dstep_fall_set1 (fun _ _ _ h => by cases h) (fun _ h => by cases h)
+      hdwf (0 + off.toUInt64) hfa hmem fun u hne => by
+        dsimp only [descrDef]; exact beq_false_of_ne hne
   | bin2 op d0 d1 a b =>
     dsimp only [descrWf, descrUse] at hdwf hduse
     simp only [hns_u16, Bool.and_eq_true, decide_eq_true_eq] at hdwf hduse
@@ -692,6 +675,7 @@ private theorem dstep_descr_sim_mem {P0 P' : Prog} {ns rc : Nat} {row : Array Bo
 private theorem dstep_descr_sim_ctrl {P0 P' : Prog} {ns rc : Nat} {row : Array Bool}
     {s s' : AVM.State} {d : Descr} {f0 f1 : UInt32 → UInt32}
     (hfns0 : P0.fns.size = P'.fns.size)
+    (hct_eq : P0.callTables = P'.callTables)
     (hfns_sig : ∀ c (hc : c < P0.fns.size),
       P0.fns[c].arity = (P'.fns[c]'(hfns0 ▸ hc)).arity ∧
       P0.fns[c].retCount = (P'.fns[c]'(hfns0 ▸ hc)).retCount ∧
@@ -709,7 +693,8 @@ private theorem dstep_descr_sim_ctrl {P0 P' : Prog} {ns rc : Nat} {row : Array B
     (hmem : s'.mem = s.mem) (hrc : s.retCount = rc) (hrc' : s'.retCount = rc)
     (hstk_nil : s.stk = [] ↔ s'.stk = [])
     (hctrl : match d with
-      | .br .. | .brc .. | .brcI .. | .brv .. | .incbr .. | .call .. | .ret _ | .trap => True
+      | .br .. | .brc .. | .brcI .. | .brv .. | .incbr ..
+      | .call .. | .callTable .. | .ret _ | .trap => True
       | _ => False) :
     match AVM.dstep P0 (descrMapTgt f0 d) s, AVM.dstep P' (descrMapTgt f1 d) s' with
     | .done rs1 m1, .done rs2 m2 => rs2 = rs1 ∧ m2 = m1
@@ -817,6 +802,50 @@ private theorem dstep_descr_sim_ctrl {P0 P' : Prog} {ns rc : Nat} {row : Array B
       refine ⟨hmem, hc, by rw [hcal0], rfl, by rw [hcal0], rfl, ?_, by rw [hcal0]; exact hinitLen,
         rfl, rfl, by rw [hcal0]; exact hdwf.2⟩
       dsimp only; rw [← hnsC, ← har, hcal0, hargs]
+  | callTable tblIdx idxSlot ab rb arity retCount =>
+    dsimp only [descrWf, descrUse, AVM.dstep] at hdwf hduse ⊢
+    simp only [hns_u16, Bool.and_eq_true, decide_eq_true_eq] at hdwf hduse
+    rw [hget idxSlot hdwf.1.1 hduse.1, ← hct_eq]
+    by_cases hv32 : (AVM.frameGet s'.frame idxSlot).toNat < 2 ^ 32
+    · simp only [hv32, ↓reduceIte]
+      cases htbl : P0.callTables[tblIdx.toNat]? with
+      | none => trivial
+      | some tbl =>
+        dsimp only
+        cases hfnI : tbl[(AVM.frameGet s'.frame idxSlot).toNat]? with
+        | none => trivial
+        | some fnIdx =>
+          dsimp only
+          cases hcf : P0.fns[fnIdx.toNat]? with
+          | none =>
+            have hge : P0.fns.size ≤ fnIdx.toNat :=
+              Nat.le_of_not_lt fun hlt => by rw [Array.getElem?_eq_getElem hlt] at hcf; cases hcf
+            rw [Array.getElem?_eq_none (hfns0 ▸ hge)]; trivial
+          | some callee0 =>
+            have hc : fnIdx.toNat < P0.fns.size := (Array.getElem?_eq_some_iff.mp hcf).1
+            have hcal0 : P0.fns[fnIdx.toNat]'hc = callee0 := (Array.getElem?_eq_some_iff.mp hcf).2
+            rw [Array.getElem?_eq_getElem (hfns0 ▸ hc)]; dsimp only
+            obtain ⟨har, hrcC, hnsC⟩ := hfns_sig fnIdx.toNat hc
+            rw [← hcal0, ← har, ← hrcC]
+            by_cases hsig :
+                (P0.fns[fnIdx.toNat].arity == arity &&
+                  P0.fns[fnIdx.toNat].retCount == retCount) = true
+            · simp only [hsig, ↓reduceIte]
+              simp only [Bool.and_eq_true, beq_iff_eq] at hsig
+              have hargs : AVM.readSlice s.frame ab.toNat P0.fns[fnIdx.toNat].arity.toNat =
+                  AVM.readSlice s'.frame ab.toNat P0.fns[fnIdx.toNat].arity.toNat := by
+                rw [hsig.1]; exact frameAgree_readSlice hfa ab.toNat arity.toNat hdwf.1.2 hduse.2
+              have hinitLen : (AVM.initFrame P0.fns[fnIdx.toNat].numSlots.toNat
+                  (AVM.readSlice s.frame ab.toNat P0.fns[fnIdx.toNat].arity.toNat)).length =
+                  P0.fns[fnIdx.toNat].numSlots.toNat := by
+                unfold AVM.initFrame
+                rw [List.length_append, List.length_take, readSlice_length, List.length_replicate]
+                have := hfn_wf fnIdx.toNat hc; omega
+              refine ⟨hmem, fnIdx, hc, hsig.2, rfl, rfl, rfl, congrArg UInt16.toNat hrcC, ?_,
+                hinitLen, rfl, rfl, by rw [hsig.2]; exact hdwf.2⟩
+              dsimp only; rw [← hnsC, hargs]
+            · simp only [hsig, Bool.false_eq_true, ↓reduceIte]
+    · simp only [hv32, ↓reduceIte]
   | ret resBase =>
     dsimp only [descrWf, descrUse, AVM.dstep] at hdwf hduse ⊢
     simp only [hns_u16, hrc_u16, decide_eq_true_eq] at hdwf hduse
@@ -837,6 +866,8 @@ private theorem dstep_descr_sim_ctrl {P0 P' : Prog} {ns rc : Nat} {row : Array B
 private theorem dstep_descr_sim {P0 P' : Prog} {ns rc : Nat} {row : Array Bool}
     {s s' : AVM.State} {d : Descr} {f0 f1 : UInt32 → UInt32}
     (hfns0 : P0.fns.size = P'.fns.size)
+    (hct_eq : P0.callTables = P'.callTables)
+    (hfsb0 : P0.fnStackBytes = #[]) (hfsb' : P'.fnStackBytes = #[])
     (hfns_sig : ∀ c (hc : c < P0.fns.size),
       P0.fns[c].arity = (P'.fns[c]'(hfns0 ▸ hc)).arity ∧
       P0.fns[c].retCount = (P'.fns[c]'(hfns0 ▸ hc)).retCount ∧
@@ -865,11 +896,11 @@ private theorem dstep_descr_sim {P0 P' : Prog} {ns rc : Nat} {row : Array Bool}
     rw [UInt16.toNat_ofNat']; exact Nat.mod_eq_of_lt hrc32
   cases d <;> first
     | exact dstep_descr_sim_pure (f0 := f0) (f1 := f1)
-        hfns0 hdwf hns_u16 hduse hfa hmem trivial
+        hfns0 hfsb0 hfsb' hdwf hns_u16 hduse hfa hmem trivial
     | exact dstep_descr_sim_mem (f0 := f0) (f1 := f1)
         hfns0 hdwf hns_u16 hduse hfa hmem trivial
     | exact dstep_descr_sim_ctrl (f0 := f0) (f1 := f1)
-        hfns0 hfns_sig hfn_wf hdwf hns_u16 hrc_u16 hduse hfa hmem hrc hrc' hstk_nil trivial
+        hfns0 hct_eq hfns_sig hfn_wf hdwf hns_u16 hrc_u16 hduse hfa hmem hrc hrc' hstk_nil trivial
 
 private theorem descrWf_congr_fn {fns : Array FnInfo} {fn1 fn2 : FnInfo} {d : Descr}
     (hrc : fn1.retCount = fn2.retCount) (hns : fn1.numSlots = fn2.numSlots)
@@ -923,6 +954,12 @@ private theorem descrDef_congr_fns {fns1 fns2 : Array FnInfo} {d : Descr} {u : N
 
 private theorem sem_eq_call {ins : Instr} {fnIdx : UInt32} {ab rb : Slot}
     (h : ins.sem = .call fnIdx ab rb) : ins = .call fnIdx ab rb := by
+  cases ins <;> cases h <;> rfl
+
+private theorem sem_eq_callTable {ins : Instr} {tblIdx : UInt32} {idxSlot ab rb : Slot}
+    {arity retCount : UInt16}
+    (h : ins.sem = .callTable tblIdx idxSlot ab rb arity retCount) :
+    ins = .callTable tblIdx idxSlot ab rb arity retCount := by
   cases ins <;> cases h <;> rfl
 
 private theorem isTerm_false_of_sem_fall {ins : Instr}
@@ -1098,7 +1135,7 @@ private theorem descrUse_of_wf_allTrue {fns : Array FnInfo} {fn : FnInfo} {d : D
       (Array.replicate fn.numSlots.toNat true).getD u false = true := by
     intro u hu; rw [array_getD_lt _ false (by simp [hu])]; simp
   cases d with
-  | const _ _ | trap => rfl
+  | const _ _ | stackAddr _ _ | trap => rfl
   | br oc _ =>
     cases oc with
     | none => rfl
@@ -1145,6 +1182,11 @@ private theorem descrUse_of_wf_allTrue {fns : Array FnInfo} {fn : FnInfo} {d : D
       rw [hcf] at hwf
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
       exact (rangeAll_iff ab.toNat callee.arity.toNat _).mpr fun u _ hu2 => hgetT u (by omega)
+  | callTable _ idxSlot ab _ arity _ =>
+    dsimp only [descrWf, descrUse] at hwf ⊢
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf ⊢
+    exact ⟨hgetT _ hwf.1.1,
+      (rangeAll_iff ab.toNat arity.toNat _).mpr fun u _ hu2 => hgetT u (by omega)⟩
   | ret rb =>
     dsimp only [descrWf, descrUse] at hwf ⊢
     rw [decide_eq_true_eq] at hwf
@@ -1162,12 +1204,12 @@ private theorem elimDead_keptStep_next {P : Prog} (hwf : P.wf = true)
     (htot0 : prefixSliceSum (initSlices0 P) P.fns.size < 2 ^ 32) :
     let s0s := initSlices0 P
     let outs := elimDeadSlices0 P prot wholeFn
-    let P0 := packSlicesZero P.fnNames P.fns s0s
-    let P' := packSlicesZero P.fnNames P.fns outs
+    let P0 := packSlicesZero P.fnNames P.fns s0s P.callTables
+    let P' := packSlicesZero P.fnNames P.fns outs P.callTables
     ∀ {nPred : Nat} {s s' s1 s1' : AVM.State} {rs : List UInt64} {m' : Mem 64}
       (hrel : ElimStateRel P s0s outs s s')
-      (hrun : AVM.run P0 nPred s1 = .done rs m')
-      (ih : ∀ m < nPred + 1, ∀ s1 s1' rs1 m1',
+      (_hrun : AVM.run P0 nPred s1 = .done rs m')
+      (_ih : ∀ m < nPred + 1, ∀ s1 s1' rs1 m1',
         ElimStateRel P s0s outs s1 s1' →
         AVM.run P0 m s1 = .done rs1 m1' →
         ∃ n', AVM.run P' n' s1' = .done rs1 m1')
@@ -1188,8 +1230,8 @@ private theorem elimDead_keptStep_next {P : Prog} (hwf : P.wf = true)
           s s' s1 s1' hfns0
           ((s0s.getD hrel.idx #[])[hrel.k]'hrel.hk).sem →
         (isTerm ((s0s.getD hrel.idx #[])[hrel.k]'hrel.hk) = false →
-          ∃ (hk1 : hrel.k + 1 < (s0s.getD hrel.idx #[]).size)
-            (hj1 : hrel.j + 1 < (outs.getD hrel.idx #[]).size),
+          ∃ (_hk1 : hrel.k + 1 < (s0s.getD hrel.idx #[]).size)
+            (_hj1 : hrel.j + 1 < (outs.getD hrel.idx #[]).size),
             ∀ f1 f1',
               f1.length = (P.fns[hrel.idx]'hrel.hidx).numSlots.toNat →
               f1'.length = (P.fns[hrel.idx]'hrel.hidx).numSlots.toNat →
@@ -1201,16 +1243,18 @@ private theorem elimDead_keptStep_next {P : Prog} (hwf : P.wf = true)
                 FrameAgree (P.fns[hrel.idx]'hrel.hidx).numSlots.toNat row' f1 f1') →
               ElimSliceAgree P.fns (P.fns[hrel.idx]'hrel.hidx) (s0s.getD hrel.idx #[])
                 (outs.getD hrel.idx #[]) (hrel.k + 1) (hrel.j + 1) f1 f1') →
-        (∀ (fnIdx : UInt32) (ab rb : Slot),
-          ((s0s.getD hrel.idx #[])[hrel.k]'hrel.hk) = .call fnIdx ab rb →
-          ∀ (_hc : fnIdx.toNat < P.fns.size),
-            ∃ (hk1 : hrel.k + 1 < (s0s.getD hrel.idx #[]).size)
-              (hj1 : hrel.j + 1 < (outs.getD hrel.idx #[]).size),
-              ∀ res : List UInt64, res.length = P.fns[fnIdx.toNat].retCount.toNat →
-                ElimSliceAgree P.fns (P.fns[hrel.idx]'hrel.hidx) (s0s.getD hrel.idx #[])
-                  (outs.getD hrel.idx #[]) (hrel.k + 1) (hrel.j + 1)
-                  (AVM.writeSlice s.frame rb.toNat res)
-                  (AVM.writeSlice s'.frame rb.toNat res)) →
+        (∀ (rb : Slot) (rc : Nat),
+          isTerm ((s0s.getD hrel.idx #[])[hrel.k]'hrel.hk) = false →
+          rb.toNat + rc ≤ (P.fns[hrel.idx]'hrel.hidx).numSlots.toNat →
+          (∀ v, (v < rb.toNat ∨ rb.toNat + rc ≤ v) →
+            isDefSlot P.fns ((s0s.getD hrel.idx #[])[hrel.k]'hrel.hk) v = false) →
+          ∃ (_hk1 : hrel.k + 1 < (s0s.getD hrel.idx #[]).size)
+            (_hj1 : hrel.j + 1 < (outs.getD hrel.idx #[]).size),
+            ∀ res : List UInt64, res.length = rc →
+              ElimSliceAgree P.fns (P.fns[hrel.idx]'hrel.hidx) (s0s.getD hrel.idx #[])
+                (outs.getD hrel.idx #[]) (hrel.k + 1) (hrel.j + 1)
+                (AVM.writeSlice s.frame rb.toNat res)
+                (AVM.writeSlice s'.frame rb.toNat res)) →
         (∀ tgt, instrTgt? ((s0s.getD hrel.idx #[])[hrel.k]'hrel.hk) = some tgt →
           ∃ (_hkt : tgt.toNat < (s0s.getD hrel.idx #[]).size)
             (_hjt : pcMap.getD tgt.toNat 0 < (outs.getD hrel.idx #[]).size),
@@ -1235,8 +1279,8 @@ private theorem elimDead_keptStep_next {P : Prog} (hwf : P.wf = true)
   have hidx := hrel.hidx
   have htot' := Nat.lt_of_le_of_lt
     (prefixSliceSum_elimDead_le P prot wholeFn P.fns.size (Nat.le_refl _)) htot0
-  have hP0_props := packSlicesZero_props P.fnNames P.fns s0s htot0
-  have hP'_props := packSlicesZero_props P.fnNames P.fns outs htot'
+  have hP0_props := packSlicesZero_props P.fnNames P.fns s0s htot0 P.callTables
+  have hP'_props := packSlicesZero_props P.fnNames P.fns outs htot' P.callTables
   generalize hd_eq : ((s0s.getD hrel.idx #[])[hrel.k]'hrel.hk).sem = d0 at hbody
   have doOther :
       (∀ t, d0 ≠ .br none t) → (∀ r, d0 ≠ .ret r) → d0 ≠ .trap →
@@ -1275,15 +1319,22 @@ private theorem elimDead_keptStep_next {P : Prog} (hwf : P.wf = true)
          hag1 s1.frame s1'.frame hlen1 hlen1' (fun row' hr' hs =>
            hfa1 row' hr' (fun v hv hrv hd => hs v hv hrv (hd_eq ▸ hd))),
          hst1 ▸ hst1' ▸ hrc1 ▸ hrel.hstk⟩ hrun
-  cases d0 with
-  | call fnIdx ab rb =>
-    dsimp only [DStepSimBody] at hbody
-    obtain ⟨hc0, hpc1, hpc1', hrc1, hrc1', hfr1, hlen1, hstk1, hstk1', hrb_le⟩ := hbody
-    have hcall := sem_eq_call hd_eq
+  have doCall : ∀ (fnIdx : UInt32) (rb : Slot) (hc0 : fnIdx.toNat < P0.fns.size),
+      DStepCallBody P0 P' (P.fns[hrel.idx]'hrel.hidx).numSlots.toNat s s' s1 s1' hfns0
+        fnIdx rb hc0 →
+      isTerm ((s0s.getD hrel.idx #[])[hrel.k]'hrel.hk) = false →
+      (∀ v, (v < rb.toNat ∨
+          rb.toNat + (P.fns[fnIdx.toNat]'(hP0_props.2.1 ▸ hc0)).retCount.toNat ≤ v) →
+        isDefSlot P.fns ((s0s.getD hrel.idx #[])[hrel.k]'hrel.hk) v = false) →
+      ∃ n', AVM.run P' n' s1' = .done rs m' := by
+    intro fnIdx rb hc0 ⟨hpc1, hpc1', hrc1, hrc1', hfr1, hlen1, hstk1, hstk1', hrb_le⟩ hnt hdef
     have hc : fnIdx.toNat < P.fns.size := hP0_props.2.1 ▸ hc0
     have hp0c := hP0_props.2.2.2 fnIdx.toNat hc
     have hp'c := hP'_props.2.2.2 fnIdx.toNat hc
-    obtain ⟨hk1, hj1, hwr⟩ := hcall_wr fnIdx ab rb hcall hc
+    have hrb_le' : rb.toNat + P.fns[fnIdx.toNat].retCount.toNat ≤
+        (P.fns[hrel.idx]'hrel.hidx).numSlots.toNat := by
+      rw [← hp0c.2.2.2.1]; exact hrb_le
+    obtain ⟨hk1, hj1, hwr⟩ := hcall_wr rb P.fns[fnIdx.toNat].retCount.toNat hnt hrb_le' hdef
     have hc_wf := initSlices0_wf hwf hcl fnIdx.toNat hc
     have hout_pos : 0 < (outs.getD fnIdx.toNat #[]).size := by
       rcases elimDeadSlices0_rel P prot wholeFn hc with heq | ⟨_, _, hv⟩
@@ -1303,6 +1354,24 @@ private theorem elimDead_keptStep_next {P : Prog} (hwf : P.wf = true)
        by rw [hfr1]; exact elimSliceAgree_init (elimDeadSlices0_rel P prot wholeFn hc)
             (by rw [hlen1, hp0c.2.2.2.2.1]),
        hstkr⟩ hrun
+  cases d0 with
+  | call fnIdx ab rb =>
+    obtain ⟨hc0, hcb⟩ := hbody
+    have hcall := sem_eq_call hd_eq
+    have hc : fnIdx.toNat < P.fns.size := hP0_props.2.1 ▸ hc0
+    exact doCall fnIdx rb hc0 hcb (by rw [hcall]; rfl) fun v hv => by
+      rw [hcall]; dsimp only [isDefSlot]; rw [Array.getElem?_eq_getElem hc]
+      unfold inRange; simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]; omega
+  | callTable tblIdx idxSlot ab rb arity retCount =>
+    obtain ⟨fnIdx, hc0, hrcMatch, hcb⟩ := hbody
+    have hct := sem_eq_callTable hd_eq
+    have hc : fnIdx.toNat < P.fns.size := hP0_props.2.1 ▸ hc0
+    have hrcEq : P.fns[fnIdx.toNat].retCount = retCount :=
+      (hP0_props.2.2.2 fnIdx.toNat hc).2.2.2.1.symm.trans hrcMatch
+    exact doCall fnIdx rb hc0 hcb (by rw [hct]; rfl) fun v hv => by
+      rw [hct]; dsimp only [isDefSlot]
+      unfold inRange
+      simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]; rw [← hrcEq]; omega
   | ret resBase =>
     dsimp only [DStepSimBody] at hbody
     obtain ⟨sf, sf', rsV, hst1, hst1', hrsL,
@@ -1358,8 +1427,8 @@ private theorem packSlicesZero_elimDead_keptStep {P : Prog} (hwf : P.wf = true)
     (htot0 : prefixSliceSum (initSlices0 P) P.fns.size < 2 ^ 32) :
     let s0s := initSlices0 P
     let outs := elimDeadSlices0 P prot wholeFn
-    let P0 := packSlicesZero P.fnNames P.fns s0s
-    let P' := packSlicesZero P.fnNames P.fns outs
+    let P0 := packSlicesZero P.fnNames P.fns s0s P.callTables
+    let P' := packSlicesZero P.fnNames P.fns outs P.callTables
     ∀ {n : Nat} {s s' : AVM.State} {rs : List UInt64} {m' : Mem 64}
       (hrel : ElimStateRel P s0s outs s s')
       (_hrun : AVM.run P0 n s = .done rs m')
@@ -1378,8 +1447,8 @@ private theorem packSlicesZero_elimDead_keptStep {P : Prog} (hwf : P.wf = true)
           UInt32.ofNat (prefixSliceSum outs hrel.idx + pcMap.getD tgt.toNat 0))
           ((s0s.getD hrel.idx #[])[hrel.k]'hrel.hk).sem) s' →
       (isTerm ((s0s.getD hrel.idx #[])[hrel.k]'hrel.hk) = false →
-        ∃ (hk1 : hrel.k + 1 < (s0s.getD hrel.idx #[]).size)
-          (hj1 : hrel.j + 1 < (outs.getD hrel.idx #[]).size),
+        ∃ (_hk1 : hrel.k + 1 < (s0s.getD hrel.idx #[]).size)
+          (_hj1 : hrel.j + 1 < (outs.getD hrel.idx #[]).size),
           ∀ f1 f1',
             f1.length = fn.numSlots.toNat →
             f1'.length = fn.numSlots.toNat →
@@ -1390,16 +1459,18 @@ private theorem packSlicesZero_elimDead_keptStep {P : Prog} (hwf : P.wf = true)
               FrameAgree fn.numSlots.toNat row' f1 f1') →
             ElimSliceAgree P.fns fn (s0s.getD hrel.idx #[])
               (outs.getD hrel.idx #[]) (hrel.k + 1) (hrel.j + 1) f1 f1') →
-      (∀ (fnIdx : UInt32) (ab rb : Slot),
-        ((s0s.getD hrel.idx #[])[hrel.k]'hrel.hk) = .call fnIdx ab rb →
-        ∀ (hc : fnIdx.toNat < P.fns.size),
-          ∃ (hk1 : hrel.k + 1 < (s0s.getD hrel.idx #[]).size)
-            (hj1 : hrel.j + 1 < (outs.getD hrel.idx #[]).size),
-            ∀ res : List UInt64, res.length = P.fns[fnIdx.toNat].retCount.toNat →
-              ElimSliceAgree P.fns fn (s0s.getD hrel.idx #[])
-                (outs.getD hrel.idx #[]) (hrel.k + 1) (hrel.j + 1)
-                (AVM.writeSlice s.frame rb.toNat res)
-                (AVM.writeSlice s'.frame rb.toNat res)) →
+      (∀ (rb : Slot) (rc : Nat),
+        isTerm ((s0s.getD hrel.idx #[])[hrel.k]'hrel.hk) = false →
+        rb.toNat + rc ≤ fn.numSlots.toNat →
+        (∀ v, (v < rb.toNat ∨ rb.toNat + rc ≤ v) →
+          isDefSlot P.fns ((s0s.getD hrel.idx #[])[hrel.k]'hrel.hk) v = false) →
+        ∃ (_hk1 : hrel.k + 1 < (s0s.getD hrel.idx #[]).size)
+          (_hj1 : hrel.j + 1 < (outs.getD hrel.idx #[]).size),
+          ∀ res : List UInt64, res.length = rc →
+            ElimSliceAgree P.fns fn (s0s.getD hrel.idx #[])
+              (outs.getD hrel.idx #[]) (hrel.k + 1) (hrel.j + 1)
+              (AVM.writeSlice s.frame rb.toNat res)
+              (AVM.writeSlice s'.frame rb.toNat res)) →
       (∀ tgt, instrTgt? ((s0s.getD hrel.idx #[])[hrel.k]'hrel.hk) = some tgt →
         ∃ (_hkt : tgt.toNat < (s0s.getD hrel.idx #[]).size)
           (_hjt : pcMap.getD tgt.toNat 0 < (outs.getD hrel.idx #[]).size),
@@ -1424,8 +1495,8 @@ private theorem packSlicesZero_elimDead_keptStep {P : Prog} (hwf : P.wf = true)
   have htot' : prefixSliceSum outs P.fns.size < 2 ^ 32 :=
     Nat.lt_of_le_of_lt
       (prefixSliceSum_elimDead_le P prot wholeFn P.fns.size (Nat.le_refl _)) htot0
-  have hP0_props := packSlicesZero_props P.fnNames P.fns s0s htot0
-  have hP'_props := packSlicesZero_props P.fnNames P.fns outs htot'
+  have hP0_props := packSlicesZero_props P.fnNames P.fns s0s htot0 P.callTables
+  have hP'_props := packSlicesZero_props P.fnNames P.fns outs htot' P.callTables
   have hidx := hrel.hidx
   have hper0 := hP0_props.2.2.2 hrel.idx hidx
   have hs0_wf := initSlices0_wf hwf hcl hrel.idx hidx
@@ -1515,7 +1586,15 @@ private theorem packSlicesZero_elimDead_keptStep {P : Prog} (hwf : P.wf = true)
       ((s0s.getD hrel.idx #[])[hrel.k]'hrel.hk).sem = true :=
     descrWf_congr_fn (by simp [UInt16.ofNat_toNat]) (by simp [UInt16.ofNat_toNat])
       (ins_wf_descr (hwf_P0 _ hs0_get_wf))
-  have hsim := dstep_descr_sim hfns_eq_sz hfns_sig hfn_wf_all hdwf0 hns32 hrc32 huse0 hfa
+  have hct_eq_P : P0.callTables = P'.callTables :=
+    (packSlicesZero_callTables P.fnNames P.fns s0s P.callTables).trans
+      (packSlicesZero_callTables P.fnNames P.fns outs P.callTables).symm
+  have hfsb0_P : P0.fnStackBytes = #[] :=
+    (packSlicesZero_stackMeta P.fnNames P.fns s0s P.callTables).1
+  have hfsb'_P : P'.fnStackBytes = #[] :=
+    (packSlicesZero_stackMeta P.fnNames P.fns outs P.callTables).1
+  have hsim := dstep_descr_sim hfns_eq_sz hct_eq_P hfsb0_P hfsb'_P hfns_sig hfn_wf_all hdwf0
+    hns32 hrc32 huse0 hfa
     hrel.hmem hrel.hrc hrel.hrc' hstk_nil
     (f0 := fun tgt => UInt32.ofNat (prefixSliceSum s0s hrel.idx + tgt.toNat))
     (f1 := fun tgt => UInt32.ofNat (prefixSliceSum outs hrel.idx + pcMap.getD tgt.toNat 0))
@@ -1559,8 +1638,8 @@ private theorem elimDead_selfTruncStore_step {P : Prog} (hwf : P.wf = true)
     (htot0 : prefixSliceSum (initSlices0 P) P.fns.size < 2 ^ 32) :
     let s0s := initSlices0 P
     let outs := elimDeadSlices0 P prot wholeFn
-    let P0 := packSlicesZero P.fnNames P.fns s0s
-    let P' := packSlicesZero P.fnNames P.fns outs
+    let P0 := packSlicesZero P.fnNames P.fns s0s P.callTables
+    let P' := packSlicesZero P.fnNames P.fns outs P.callTables
     ∀ {n : Nat} {s s' : AVM.State} {rs : List UInt64} {m' : Mem 64}
       (hrel : ElimStateRel P s0s outs s s'),
       AVM.run P0 n s = .done rs m' →
@@ -1590,8 +1669,8 @@ private theorem elimDead_selfTruncStore_step {P : Prog} (hwf : P.wf = true)
   have htot0' : prefixSliceSum s0s P.fns.size < 2 ^ 32 := htot0
   have htot' := Nat.lt_of_le_of_lt
     (prefixSliceSum_elimDead_le P prot wholeFn P.fns.size (Nat.le_refl _)) htot0
-  have hP0_props := packSlicesZero_props P.fnNames P.fns s0s htot0
-  have hP'_props := packSlicesZero_props P.fnNames P.fns outs htot'
+  have hP0_props := packSlicesZero_props P.fnNames P.fns s0s htot0 P.callTables
+  have hP'_props := packSlicesZero_props P.fnNames P.fns outs htot' P.callTables
   have hper0 := hP0_props.2.2.2 hrel.idx hidx
   have hper' := hP'_props.2.2.2 hrel.idx hidx
   have hs0_wf := initSlices0_wf hwf hcl hrel.idx hidx
@@ -1778,8 +1857,8 @@ private theorem packSlicesZero_elimDead_aux {P : Prog} (hwf : P.wf = true) (hcl 
     (htot0 : prefixSliceSum (initSlices0 P) P.fns.size < 2 ^ 32) :
     let s0s := initSlices0 P
     let outs := elimDeadSlices0 P prot wholeFn
-    let P0 := packSlicesZero P.fnNames P.fns s0s
-    let P' := packSlicesZero P.fnNames P.fns outs
+    let P0 := packSlicesZero P.fnNames P.fns s0s P.callTables
+    let P' := packSlicesZero P.fnNames P.fns outs P.callTables
     ∀ n s s' rs m',
       ElimStateRel P s0s outs s s' →
       AVM.run P0 n s = .done rs m' →
@@ -1792,8 +1871,8 @@ private theorem packSlicesZero_elimDead_aux {P : Prog} (hwf : P.wf = true) (hcl 
     have htot' : prefixSliceSum outs P.fns.size < 2 ^ 32 :=
       Nat.lt_of_le_of_lt
         (prefixSliceSum_elimDead_le P prot wholeFn P.fns.size (Nat.le_refl _)) htot0
-    have hP0_props := packSlicesZero_props P.fnNames P.fns s0s htot0
-    have hP'_props := packSlicesZero_props P.fnNames P.fns outs htot'
+    have hP0_props := packSlicesZero_props P.fnNames P.fns s0s htot0 P.callTables
+    have hP'_props := packSlicesZero_props P.fnNames P.fns outs htot' P.callTables
     have hidx := hrel.hidx
     have hper0 := hP0_props.2.2.2 hrel.idx hidx
     have hper' := hP'_props.2.2.2 hrel.idx hidx
@@ -1906,8 +1985,8 @@ private theorem packSlicesZero_elimDead_aux {P : Prog} (hwf : P.wf = true) (hcl 
           ⟨hk1, by rw [hout_eq, hj_eq]; exact hk1, fun f1 f1' hl1 hl2 hmk =>
             Or.inl ⟨hout_eq, by omega, hframe_eq_of_fa f1 f1' hl1 hl2
               (hmk allTrue (by simp [allTrue]) (fun _ _ hr _ => hr)), hl1⟩⟩)
-        (fun fnIdx ab rb hcall _ =>
-          let hk1 := hk1_of_nt (by rw [hcall]; rfl)
+        (fun _ _ hnt _ _ =>
+          let hk1 := hk1_of_nt hnt
           ⟨hk1, by rw [hout_eq, hj_eq]; exact hk1, fun _ _ =>
             Or.inl ⟨hout_eq, by omega, by rw [hfr_eq], by rw [writeSlice_length]; exact hlen⟩⟩)
         (fun tgt ht => by
@@ -2128,35 +2207,16 @@ private theorem packSlicesZero_elimDead_aux {P : Prog} (hwf : P.wf = true) (hcl 
                 hno_next,
                 hmk (liveIn.getD (hrel.k + 1) #[]) hr1_sz fun v hv' hrv hd =>
                   hprop1 v hv' hrv (hdef_P0 v ▸ hd)⟩⟩)
-          (fun fnIdx ab rb hcall hc => by
-            have hnt : isTerm ((s0s.getD hrel.idx #[])[hrel.k]'hrel.hk) = false := by
-              rw [hcall]; rfl
+          (fun rb rc hnt hrb_le hdef => by
             have ⟨hk1, hj1, hpm1⟩ := hfall_ok hnt
             have ⟨_, hr1_sz, hprop1⟩ := hsucc_k (hrel.k + 1)
               (descr_succ_fall (by rw [← ins_isTerm_descr]; exact hnt) hk1)
-            have hrb_le :
-                rb.toNat + P.fns[fnIdx.toNat].retCount.toNat ≤ P.fns[hrel.idx].numSlots.toNat := by
-              have hwf1 := hs0_get_wf
-              rw [hcall] at hwf1
-              change (match P.fns[fnIdx.toNat]? with
-                | none => false
-                | some callee =>
-                  decide (ab.toNat + callee.arity.toNat ≤ P.fns[hrel.idx].numSlots.toNat) &&
-                    decide (rb.toNat + callee.retCount.toNat ≤
-                      P.fns[hrel.idx].numSlots.toNat)) = true at hwf1
-              rw [Array.getElem?_eq_getElem hc] at hwf1
-              simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf1
-              exact hwf1.2
             refine ⟨hk1, by rw [hj_eq']; exact hj1, fun res hrl =>
               Or.inr ⟨liveIn, pcMap, hv, by rw [hj_eq', hpm1], by rw [hj_eq']; exact hj1,
                 hno_next,
                 frameAgree_writeSlice_both s.frame s'.frame rb.toNat res hfa hr1_sz
                   (by omega) fun v hv' hrv hnotIn =>
-                    hprop1 v hv' hrv (by
-                      rw [hcall]; dsimp only [isDefSlot]
-                      rw [Array.getElem?_eq_getElem hc]
-                      unfold inRange
-                      simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]; omega)⟩⟩)
+                    hprop1 v hv' hrv (hdef v (by omega))⟩⟩)
           (fun tgt ht => by
             have ⟨hkt, hjt⟩ := htgt_ok tgt ht
             have ⟨_, hrt_sz, hpropt⟩ := hsucc_k tgt.toNat
@@ -2188,26 +2248,22 @@ private theorem packSlicesZero_elimDead_aux {P : Prog} (hwf : P.wf = true) (hcl 
 
 public theorem elimDeadProg1_wf (P : Prog) (prot : Array (Array Bool)) (wholeFn : Array Bool)
     (hwf : P.wf = true) : (elimDeadProg1 P prot wholeFn).1.wf = true := by
-  unfold elimDeadProg1
-  split
+  unfold elimDeadProg1; split
   · exact hwf
-  · dsimp only
-    split
+  · dsimp only; split
     · exact hwf
     · split
-      · next h => simp only [Bool.and_eq_true] at h; exact h.1
+      · next h => exact (Bool.and_eq_true .. |>.mp h).1
       · exact hwf
 
 public theorem elimDeadProg1_closed (P : Prog) (prot : Array (Array Bool)) (wholeFn : Array Bool)
     (hc : P.closed = true) : (elimDeadProg1 P prot wholeFn).1.closed = true := by
-  unfold elimDeadProg1
-  split
+  unfold elimDeadProg1; split
   · exact hc
-  · dsimp only
-    split
+  · dsimp only; split
     · exact hc
     · split
-      · next h => simp only [Bool.and_eq_true] at h; rw [← progClosed_eq_closed]; exact h.2
+      · next h => rw [← progClosed_eq_closed]; exact (Bool.and_eq_true .. |>.mp h).2
       · exact hc
 
 public theorem elimDeadProg1_fn_spec (P : Prog) (prot : Array (Array Bool)) (wholeFn : Array Bool)
@@ -2217,41 +2273,30 @@ public theorem elimDeadProg1_fn_spec (P : Prog) (prot : Array (Array Bool)) (who
     let fn' := P'.fns[idx]?.getD default
     P'.findFn name = some idx ∧ P'.fns[idx]? = some fn' ∧
     fn'.arity = fn.arity ∧ fn'.retCount = fn.retCount ∧ fn'.numSlots = fn.numSlots := by
-  dsimp only
-  unfold elimDeadProg1
+  dsimp only; unfold elimDeadProg1
   by_cases hg : (!P.wf || !progClosed P || P.fns.size == 0 || 2 ^ 32 ≤ amodeTotalCodeLen P) = true
   · simp only [hg, ↓reduceIte, hfind, hfn, Option.getD_some, and_self]
   · have hgf : (!P.wf || !progClosed P || P.fns.size == 0 ||
         decide (2 ^ 32 ≤ amodeTotalCodeLen P)) = false := Bool.eq_false_iff.mpr hg
-    simp only [hgf, Bool.false_eq_true, ↓reduceIte]
-    split
+    simp only [hgf, Bool.false_eq_true, ↓reduceIte]; split
     · simp only [hfind, hfn, Option.getD_some, and_self]
     · split
-      · next hout =>
-        have htot_lt : totalCodeLen P < 2 ^ 32 := by
-          have h4 : decide (2 ^ 32 ≤ amodeTotalCodeLen P) = false := by
-            simp only [Bool.or_eq_false_iff] at hgf; exact hgf.2
-          rw [amodeTotalCodeLen_eq, decide_eq_false_iff_not] at h4; omega
+      · have htot_lt : totalCodeLen P < 2 ^ 32 := by
+          simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not] at hgf
+          rw [← amodeTotalCodeLen_eq]; omega
         have hsum0_lt : prefixSliceSum (initSlices0 P) P.fns.size < 2 ^ 32 := by
           rw [prefixSliceSum_initSlices0 P P.fns.size (Nat.le_refl _),
-            ← totalCodeLen_eq_prefixOrigSum P]
-          exact htot_lt
+            ← totalCodeLen_eq_prefixOrigSum P]; exact htot_lt
         have hsum'_lt : prefixSliceSum (elimDeadSlices0 P prot wholeFn) P.fns.size < 2 ^ 32 :=
           Nat.lt_of_le_of_lt (prefixSliceSum_elimDead_le P prot wholeFn P.fns.size (Nat.le_refl _))
             hsum0_lt
-        have hidx : idx < P.fns.size := by
-          rcases Nat.lt_or_ge idx P.fns.size with h | h
-          · exact h
-          · rw [Array.getElem?_eq_none h] at hfn; cases hfn
-        have hfn_eq : P.fns[idx]'hidx = fn :=
-          Option.some.inj (by rw [← Array.getElem?_eq_getElem hidx, hfn])
+        have hidx : idx < P.fns.size := (Array.getElem?_eq_some_iff.mp hfn).1
+        have hfn_eq : P.fns[idx]'hidx = fn := (Array.getElem?_eq_some_iff.mp hfn).2
         rw [amodePackSlices0_eq]
         obtain ⟨hfnNames, hfns_eq, _, hper⟩ :=
           packSlicesZero_props P.fnNames P.fns (elimDeadSlices0 P prot wholeFn) hsum'_lt
-        have hidx' : idx <
-            (packSlicesZero P.fnNames P.fns (elimDeadSlices0 P prot wholeFn)).fns.size :=
-          hfns_eq ▸ hidx
-        have hget' := Array.getElem?_eq_getElem hidx'
+            P.callTables
+        have hget' := Array.getElem?_eq_getElem (hfns_eq ▸ hidx)
         have hp := hper idx hidx
         refine ⟨by unfold Prog.findFn; rw [hfnNames]; exact hfind, by simp [hget'], ?_, ?_, ?_⟩
         · simp only [hget', Option.getD_some]; exact hp.2.2.1.trans (congrArg FnInfo.arity hfn_eq)
@@ -2263,7 +2308,7 @@ public theorem elimDeadProg1_fn_spec (P : Prog) (prot : Array (Array Bool)) (who
 
 public theorem elimDeadProg1_sound {P : Prog} {prot : Array (Array Bool)} {wholeFn : Array Bool}
     {fn : String} {args : List UInt64} {m m' : Mem 64} {n : Nat} {rs : List UInt64}
-    (hwf : P.wf = true)
+    (hwf : P.wf = true) (hns : P.fnStackBytes = #[])
     (hrun : AVM.run P n (AVM.init P fn args m) = .done rs m') :
     ∃ n', AVM.run (elimDeadProg1 P prot wholeFn).1 n'
       (AVM.init (elimDeadProg1 P prot wholeFn).1 fn args m) = .done rs m' := by
@@ -2273,32 +2318,28 @@ public theorem elimDeadProg1_sound {P : Prog} {prot : Array (Array Bool)} {whole
   · have hgf : (!P.wf || !progClosed P || P.fns.size == 0 ||
         decide (2 ^ 32 ≤ amodeTotalCodeLen P)) = false := Bool.eq_false_iff.mpr hg
     simp only [hgf, Bool.false_eq_true, ↓reduceIte]
-    have hcl : P.closed = true := by
-      simp only [Bool.or_eq_false_iff, Bool.not_eq_false'] at hgf
-      rw [← progClosed_eq_closed]; exact hgf.1.1.2
-    have hpos : 0 < P.fns.size := by
-      simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne] at hgf
-      exact Nat.pos_of_ne_zero hgf.1.2
-    have htot_lt : totalCodeLen P < 2 ^ 32 := by
-      have h4 : decide (2 ^ 32 ≤ amodeTotalCodeLen P) = false := by
-        simp only [Bool.or_eq_false_iff] at hgf; exact hgf.2
-      rw [amodeTotalCodeLen_eq, decide_eq_false_iff_not] at h4; omega
+    simp only [Bool.or_eq_false_iff, Bool.not_eq_false', beq_eq_false_iff_ne,
+      decide_eq_false_iff_not] at hgf
+    have hcl : P.closed = true := progClosed_eq_closed P ▸ hgf.1.1.2
+    have hpos : 0 < P.fns.size := Nat.pos_of_ne_zero hgf.1.2
+    have htot_lt : totalCodeLen P < 2 ^ 32 := by rw [← amodeTotalCodeLen_eq]; omega
     split
     · exact ⟨n, hrun⟩
     · split
       · rw [amodePackSlices0_eq]
         obtain ⟨n0, hrun0⟩ := packSlicesZero_init hwf hcl hpos htot_lt hrun
+        rw [packSlicesFor_eq_zero_of_empty hns] at hrun0
         have hsum0_lt : prefixSliceSum (initSlices0 P) P.fns.size < 2 ^ 32 := by
           rw [prefixSliceSum_initSlices0 P P.fns.size (Nat.le_refl _),
-            ← totalCodeLen_eq_prefixOrigSum P]
-          exact htot_lt
+            ← totalCodeLen_eq_prefixOrigSum P]; exact htot_lt
         have hsum'_lt : prefixSliceSum (elimDeadSlices0 P prot wholeFn) P.fns.size < 2 ^ 32 :=
           Nat.lt_of_le_of_lt (prefixSliceSum_elimDead_le P prot wholeFn P.fns.size (Nat.le_refl _))
             hsum0_lt
-        let P0 := packSlicesZero P.fnNames P.fns (initSlices0 P)
-        let P' := packSlicesZero P.fnNames P.fns (elimDeadSlices0 P prot wholeFn)
-        have hP0 := packSlicesZero_props P.fnNames P.fns (initSlices0 P) hsum0_lt
-        have hP' := packSlicesZero_props P.fnNames P.fns (elimDeadSlices0 P prot wholeFn) hsum'_lt
+        let P0 := packSlicesZero P.fnNames P.fns (initSlices0 P) P.callTables
+        let P' := packSlicesZero P.fnNames P.fns (elimDeadSlices0 P prot wholeFn) P.callTables
+        have hP0 := packSlicesZero_props P.fnNames P.fns (initSlices0 P) hsum0_lt P.callTables
+        have hP' := packSlicesZero_props P.fnNames P.fns (elimDeadSlices0 P prot wholeFn)
+          hsum'_lt P.callTables
         cases hfind : P.findFn fn with
         | none => exact False.elim (run_of_init_none_false fn args m m' n rs hfind hrun)
         | some idx =>
@@ -2306,15 +2347,15 @@ public theorem elimDeadProg1_sound {P : Prog} {prot : Array (Array Bool)} {whole
           have hfind' : P'.findFn fn = some idx := by unfold Prog.findFn; rw [hP'.1]; exact hfind
           cases hfn : P.fns[idx]? with
           | none =>
-            have h0 : P0.fns[idx]? = none := by
-              apply Array.getElem?_eq_none
-              have hge : P.fns.size ≤ idx := by
-                rcases Nat.lt_or_ge idx P.fns.size with hlt | hge
-                · rw [Array.getElem?_eq_getElem hlt] at hfn; cases hfn
-                · exact hge
-              rw [hP0.2.1]; exact hge
+            have h0 : P0.fns[idx]? = none := Array.getElem?_eq_none <| by
+              rw [hP0.2.1]
+              exact Nat.le_of_not_lt fun hlt => by
+                rw [Array.getElem?_eq_getElem hlt] at hfn; cases hfn
             unfold AVM.init at hrun0; rw [hfind0] at hrun0; dsimp only at hrun0; rw [h0] at hrun0
-            cases n0 with | zero => cases hrun0 | succ _ => simp [AVM.run, AVM.step] at hrun0
+            exact False.elim (by
+              cases n0
+              · cases hrun0
+              · simp [AVM.run, AVM.step] at hrun0)
           | some info =>
             have hidx : idx < P.fns.size := (Array.getElem?_eq_some_iff.mp hfn).1
             have hper0 := hP0.2.2.2 idx hidx
@@ -2329,13 +2370,10 @@ public theorem elimDeadProg1_sound {P : Prog} {prot : Array (Array Bool)} {whole
               unfold AVM.initFrame; simp [List.length_take]; omega
             have hrel0 : ElimStateRel P (initSlices0 P) (elimDeadSlices0 P prot wholeFn)
                 (AVM.init P0 fn args m) (AVM.init P' fn args m) := by
-              unfold AVM.init
-              rw [hfind0, hfind']
-              dsimp only
+              unfold AVM.init; rw [hfind0, hfind']; dsimp only
               rw [Array.getElem?_eq_getElem (hP0.2.1.symm ▸ hidx),
                 Array.getElem?_eq_getElem (hP'.2.1.symm ▸ hidx)]
-              dsimp only
-              rw [hper0.2.2.2.2.1, hper'.2.2.2.2.1]
+              dsimp only; rw [hper0.2.2.2.2.1, hper'.2.2.2.2.1]
               exact ⟨idx, hidx, 0, 0, hc_wf.1, hout_pos,
                 by dsimp only; rw [hper0.1]; omega, by dsimp only; rw [hper'.1]; omega,
                 by dsimp only; rw [hper0.2.2.2.1], by dsimp only; rw [hper'.2.2.2.1], rfl,
@@ -2347,22 +2385,22 @@ public theorem elimDeadProg1_sound {P : Prog} {prot : Array (Array Bool)} {whole
 
 private theorem fuseAmode_step_eq (P : Prog) :
     fuseAmode P = P ∨
+    P.fnStackBytes = #[] ∧
     ∃ (prot : Array (Array Bool)) (wholeFn : Array Bool)
       (P1 : Prog) (r2 r3 r4 r5 : Prog × Array (Array Bool) × Bool),
       P1 = foldAmodeProg P prot wholeFn ∧
-      r2 = elimDeadProg1 P1 prot wholeFn ∧
-      r3 = elimDeadProg1 r2.1 r2.2.1 wholeFn ∧
-      r4 = elimDeadProg1 r3.1 r3.2.1 wholeFn ∧
-      r5 = elimDeadProg1 r4.1 r4.2.1 wholeFn ∧
+      r2 = elimDeadProg1 P1 prot wholeFn ∧ r3 = elimDeadProg1 r2.1 r2.2.1 wholeFn ∧
+      r4 = elimDeadProg1 r3.1 r3.2.1 wholeFn ∧ r5 = elimDeadProg1 r4.1 r4.2.1 wholeFn ∧
       (fuseAmode P = r2.1 ∨ fuseAmode P = r3.1 ∨ fuseAmode P = r4.1 ∨ fuseAmode P = r5.1) := by
-  unfold fuseAmode
-  split
+  unfold fuseAmode; split
   · exact Or.inl rfl
-  · right
-    refine ⟨(computeKernelProt P).1, (computeKernelProt P).2, _, _, _, _, _,
+  · next hg =>
+    have hns : P.fnStackBytes = #[] := by
+      simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_false] at hg
+      exact Array.isEmpty_iff.mp hg.1.2
+    right; refine ⟨hns, (computeKernelProt P).1, (computeKernelProt P).2, _, _, _, _, _,
       rfl, rfl, rfl, rfl, rfl, ?_⟩
-    dsimp only
-    split
+    dsimp only; split
     · exact Or.inl rfl
     · split
       · exact Or.inr (Or.inl rfl)
@@ -2371,91 +2409,79 @@ private theorem fuseAmode_step_eq (P : Prog) :
         · exact Or.inr (Or.inr (Or.inr rfl))
 
 public theorem fuseAmode_wf (P : Prog) (hwf : P.wf = true) : (fuseAmode P).wf = true := by
-  rcases fuseAmode_step_eq P with
-    h | ⟨prot, wholeFn, P1, r2, r3, r4, r5, hP1, hr2, hr3, hr4, hr5, h⟩
+  rcases fuseAmode_step_eq P with h | ⟨_, p, w, P1, r2, r3, r4, r5, h1, h2, h3, h4, h5, h⟩
   · rw [h]; exact hwf
-  · have h1 : P1.wf = true := hP1 ▸ foldAmodeProg_wf P prot wholeFn hwf
-    have h2 : r2.1.wf = true := hr2 ▸ elimDeadProg1_wf P1 prot wholeFn h1
-    have h3 : r3.1.wf = true := hr3 ▸ elimDeadProg1_wf r2.1 r2.2.1 wholeFn h2
-    have h4 : r4.1.wf = true := hr4 ▸ elimDeadProg1_wf r3.1 r3.2.1 wholeFn h3
-    have h5 : r5.1.wf = true := hr5 ▸ elimDeadProg1_wf r4.1 r4.2.1 wholeFn h4
-    rcases h with h | h | h | h <;> rw [h]
-    · exact h2
-    · exact h3
-    · exact h4
-    · exact h5
+  · have w1 := h1 ▸ foldAmodeProg_wf P p w hwf
+    have w2 := h2 ▸ elimDeadProg1_wf P1 p w w1
+    have w3 := h3 ▸ elimDeadProg1_wf r2.1 r2.2.1 w w2
+    have w4 := h4 ▸ elimDeadProg1_wf r3.1 r3.2.1 w w3
+    have w5 := h5 ▸ elimDeadProg1_wf r4.1 r4.2.1 w w4
+    rcases h with h | h | h | h <;> rw [h] <;> assumption
 
 public theorem fuseAmode_closed (P : Prog) (hc : P.closed = true) :
     (fuseAmode P).closed = true := by
-  rcases fuseAmode_step_eq P with
-    h | ⟨prot, wholeFn, P1, r2, r3, r4, r5, hP1, hr2, hr3, hr4, hr5, h⟩
+  rcases fuseAmode_step_eq P with h | ⟨_, p, w, P1, r2, r3, r4, r5, h1, h2, h3, h4, h5, h⟩
   · rw [h]; exact hc
-  · have h1 : P1.closed = true := hP1 ▸ foldAmodeProg_closed P prot wholeFn hc
-    have h2 : r2.1.closed = true := hr2 ▸ elimDeadProg1_closed P1 prot wholeFn h1
-    have h3 : r3.1.closed = true := hr3 ▸ elimDeadProg1_closed r2.1 r2.2.1 wholeFn h2
-    have h4 : r4.1.closed = true := hr4 ▸ elimDeadProg1_closed r3.1 r3.2.1 wholeFn h3
-    have h5 : r5.1.closed = true := hr5 ▸ elimDeadProg1_closed r4.1 r4.2.1 wholeFn h4
-    rcases h with h | h | h | h <;> rw [h]
-    · exact h2
-    · exact h3
-    · exact h4
-    · exact h5
+  · have c1 := h1 ▸ foldAmodeProg_closed P p w hc
+    have c2 := h2 ▸ elimDeadProg1_closed P1 p w c1
+    have c3 := h3 ▸ elimDeadProg1_closed r2.1 r2.2.1 w c2
+    have c4 := h4 ▸ elimDeadProg1_closed r3.1 r3.2.1 w c3
+    have c5 := h5 ▸ elimDeadProg1_closed r4.1 r4.2.1 w c4
+    rcases h with h | h | h | h <;> rw [h] <;> assumption
 
 public theorem fuseAmode_fn_spec (P : Prog) (name : String) {idx : Nat} {fn : FnInfo}
     (hfind : P.findFn name = some idx) (hfn : P.fns[idx]? = some fn) :
     let fn' := (fuseAmode P).fns[idx]?.getD default
-    (fuseAmode P).findFn name = some idx ∧
-    (fuseAmode P).fns[idx]? = some fn' ∧
+    (fuseAmode P).findFn name = some idx ∧ (fuseAmode P).fns[idx]? = some fn' ∧
     fn'.arity = fn.arity ∧ fn'.retCount = fn.retCount ∧ fn'.numSlots = fn.numSlots := by
   dsimp only
-  rcases fuseAmode_step_eq P with
-    h | ⟨prot, wholeFn, P1, r2, r3, r4, r5, hP1, hr2, hr3, hr4, hr5, h⟩
+  rcases fuseAmode_step_eq P with h | ⟨_, p, w, P1, r2, r3, r4, r5, h1, h2, h3, h4, h5, h⟩
   · rw [h]; simp only [hfind, hfn, Option.getD_some, and_self]
-  · obtain ⟨hf1, hfn1, har1, hrc1, hns1⟩ := foldAmodeProg_fn_spec P prot wholeFn name hfind hfn
-    rw [← hP1] at hf1 hfn1 har1 hrc1 hns1
-    obtain ⟨hf2, hfn2, har2, hrc2, hns2⟩ := elimDeadProg1_fn_spec P1 prot wholeFn name hf1 hfn1
-    rw [← hr2] at hf2 hfn2 har2 hrc2 hns2
-    obtain ⟨hf3, hfn3, har3, hrc3, hns3⟩ := elimDeadProg1_fn_spec r2.1 r2.2.1 wholeFn name hf2 hfn2
-    rw [← hr3] at hf3 hfn3 har3 hrc3 hns3
-    obtain ⟨hf4, hfn4, har4, hrc4, hns4⟩ := elimDeadProg1_fn_spec r3.1 r3.2.1 wholeFn name hf3 hfn3
-    rw [← hr4] at hf4 hfn4 har4 hrc4 hns4
-    obtain ⟨hf5, hfn5, har5, hrc5, hns5⟩ := elimDeadProg1_fn_spec r4.1 r4.2.1 wholeFn name hf4 hfn4
-    rw [← hr5] at hf5 hfn5 har5 hrc5 hns5
+  · obtain ⟨f1, n1, a1, r1, s1⟩ := foldAmodeProg_fn_spec P p w name hfind hfn
+    rw [← h1] at f1 n1 a1 r1 s1
+    obtain ⟨f2, n2, a2, r2', s2⟩ := elimDeadProg1_fn_spec P1 p w name f1 n1
+    rw [← h2] at f2 n2 a2 r2' s2
+    obtain ⟨f3, n3, a3, r3', s3⟩ := elimDeadProg1_fn_spec r2.1 r2.2.1 w name f2 n2
+    rw [← h3] at f3 n3 a3 r3' s3
+    obtain ⟨f4, n4, a4, r4', s4⟩ := elimDeadProg1_fn_spec r3.1 r3.2.1 w name f3 n3
+    rw [← h4] at f4 n4 a4 r4' s4
+    obtain ⟨f5, n5, a5, r5', s5⟩ := elimDeadProg1_fn_spec r4.1 r4.2.1 w name f4 n4
+    rw [← h5] at f5 n5 a5 r5' s5
     rcases h with h | h | h | h <;> rw [h]
-    · exact ⟨hf2, hfn2, har2.trans har1, hrc2.trans hrc1, hns2.trans hns1⟩
-    · exact ⟨hf3, hfn3, har3.trans (har2.trans har1), hrc3.trans (hrc2.trans hrc1),
-        hns3.trans (hns2.trans hns1)⟩
-    · exact ⟨hf4, hfn4, har4.trans (har3.trans (har2.trans har1)),
-        hrc4.trans (hrc3.trans (hrc2.trans hrc1)), hns4.trans (hns3.trans (hns2.trans hns1))⟩
-    · exact ⟨hf5, hfn5, har5.trans (har4.trans (har3.trans (har2.trans har1))),
-        hrc5.trans (hrc4.trans (hrc3.trans (hrc2.trans hrc1))),
-        hns5.trans (hns4.trans (hns3.trans (hns2.trans hns1)))⟩
+    · exact ⟨f2, n2, a2.trans a1, r2'.trans r1, s2.trans s1⟩
+    · exact ⟨f3, n3, a3.trans (a2.trans a1), r3'.trans (r2'.trans r1), s3.trans (s2.trans s1)⟩
+    · exact ⟨f4, n4, a4.trans (a3.trans (a2.trans a1)),
+        r4'.trans (r3'.trans (r2'.trans r1)), s4.trans (s3.trans (s2.trans s1))⟩
+    · exact ⟨f5, n5, a5.trans (a4.trans (a3.trans (a2.trans a1))),
+        r5'.trans (r4'.trans (r3'.trans (r2'.trans r1))),
+        s5.trans (s4.trans (s3.trans (s2.trans s1)))⟩
 
 public theorem fuseAmode_sound {P : Prog} {fn : String} {args : List UInt64} {m m' : Mem 64}
     {n : Nat} {rs : List UInt64} (hwf : P.wf = true)
     (hrun : AVM.run P n (AVM.init P fn args m) = .done rs m') :
     ∃ n', AVM.run (fuseAmode P) n' (AVM.init (fuseAmode P) fn args m) = .done rs m' := by
-  rcases fuseAmode_step_eq P with
-    h | ⟨prot, wholeFn, P1, r2, r3, r4, r5, hP1, hr2, hr3, hr4, hr5, h⟩
+  rcases fuseAmode_step_eq P with h | ⟨hns, p, w, P1, r2, r3, r4, r5, h1, h2, h3, h4, h5, h⟩
   · rw [h]; exact ⟨n, hrun⟩
-  · have hwf1 : P1.wf = true := hP1 ▸ foldAmodeProg_wf P prot wholeFn hwf
-    obtain ⟨n1, hrun1⟩ := foldAmodeProg_sound (prot := prot) (wholeFn := wholeFn) hwf hrun
-    rw [← hP1] at hrun1
-    have hwf2 : r2.1.wf = true := hr2 ▸ elimDeadProg1_wf P1 prot wholeFn hwf1
-    obtain ⟨n2, hrun2⟩ := elimDeadProg1_sound (prot := prot) (wholeFn := wholeFn) hwf1 hrun1
-    rw [← hr2] at hrun2
-    have hwf3 : r3.1.wf = true := hr3 ▸ elimDeadProg1_wf r2.1 r2.2.1 wholeFn hwf2
-    obtain ⟨n3, hrun3⟩ := elimDeadProg1_sound (prot := r2.2.1) (wholeFn := wholeFn) hwf2 hrun2
-    rw [← hr3] at hrun3
-    have hwf4 : r4.1.wf = true := hr4 ▸ elimDeadProg1_wf r3.1 r3.2.1 wholeFn hwf3
-    obtain ⟨n4, hrun4⟩ := elimDeadProg1_sound (prot := r3.2.1) (wholeFn := wholeFn) hwf3 hrun3
-    rw [← hr4] at hrun4
-    obtain ⟨n5, hrun5⟩ := elimDeadProg1_sound (prot := r4.2.1) (wholeFn := wholeFn) hwf4 hrun4
-    rw [← hr5] at hrun5
+  · have w1 := h1 ▸ foldAmodeProg_wf P p w hwf
+    have ns1 := h1 ▸ foldAmodeProg_fnStackBytes_empty P p w hns
+    obtain ⟨n1, u1⟩ := foldAmodeProg_sound (prot := p) (wholeFn := w) hwf hrun; rw [← h1] at u1
+    have w2 := h2 ▸ elimDeadProg1_wf P1 p w w1
+    have ns2 := h2 ▸ elimDeadProg1_fnStackBytes_empty P1 p w ns1
+    obtain ⟨n2, u2⟩ := elimDeadProg1_sound (prot := p) (wholeFn := w) w1 ns1 u1; rw [← h2] at u2
+    have w3 := h3 ▸ elimDeadProg1_wf r2.1 r2.2.1 w w2
+    have ns3 := h3 ▸ elimDeadProg1_fnStackBytes_empty r2.1 r2.2.1 w ns2
+    obtain ⟨n3, u3⟩ := elimDeadProg1_sound (prot := r2.2.1) (wholeFn := w) w2 ns2 u2
+    rw [← h3] at u3
+    have w4 := h4 ▸ elimDeadProg1_wf r3.1 r3.2.1 w w3
+    have ns4 := h4 ▸ elimDeadProg1_fnStackBytes_empty r3.1 r3.2.1 w ns3
+    obtain ⟨n4, u4⟩ := elimDeadProg1_sound (prot := r3.2.1) (wholeFn := w) w3 ns3 u3
+    rw [← h4] at u4
+    obtain ⟨n5, u5⟩ := elimDeadProg1_sound (prot := r4.2.1) (wholeFn := w) w4 ns4 u4
+    rw [← h5] at u5
     rcases h with h | h | h | h <;> rw [h]
-    · exact ⟨n2, hrun2⟩
-    · exact ⟨n3, hrun3⟩
-    · exact ⟨n4, hrun4⟩
-    · exact ⟨n5, hrun5⟩
+    · exact ⟨n2, u2⟩
+    · exact ⟨n3, u3⟩
+    · exact ⟨n4, u4⟩
+    · exact ⟨n5, u5⟩
 
 end LeanQbe.T.FastInterp

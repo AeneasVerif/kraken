@@ -38,7 +38,8 @@ open LeanQbe.T.Examples.Kissat.Src.InlPolicy
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Proofs.Full
 open LeanQbe.T.Examples.Kissat.Build.Common.CertParamCommon
-open LeanQbe.T.Arm64 Kraken
+open LeanQbe.T.Arm64
+open Kraken (Labels)
 
 /-- Concrete AAPCS64 Arm64 certificate witness type for
 `kissatModule.optInlinePolicy kissatInlPolicy`. -/
@@ -108,7 +109,7 @@ theorem fid_solve_bytes_unsat_arm64_of_compile
         st.data.regs.SP = s.regs.SP ∧
         (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆
           region (s.regs.SP.toBitVec - 2048#64) 2048 ⋆ R) st.data.dmem)
-      ⟨s, Labels.label "kissat_solve_bytes"⟩ := by
+      ⟨s, Labels.label! "kissat_solve_bytes"⟩ := by
   refine eventually_weaken _ _ _ _
     (fun _ ⟨hpc, hdom, hu', ⟨hcal, hsp'⟩, hst⟩ => ⟨hpc, hdom, hu', hcal, hsp', hst⟩)
     (solve_bytes_unsat_of_compile_maxB arm64KissatAbi kissatUnsatPkg rfl rfl
@@ -143,7 +144,7 @@ theorem kissat_fid_arm64_unsat_correct_of_compile
           (st.data.regs.getXReg .X0).toBitVec = 20#64) ∧
         ((st.data.regs.getXReg .X0).toBitVec = 20#64 →
           ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat))
-      ⟨s, Labels.label "kissat_solve_bytes"⟩ :=
+      ⟨s, Labels.label! "kissat_solve_bytes"⟩ :=
   eventually_weaken _ _ _ _ (fun _ h => ⟨h.1, h.2.1, h.2.2.1⟩)
     (fid_solve_bytes_unsat_arm64_of_compile hints code bounds hcm hb hble k₀ hc hu
       cnf_ptr work_ptr fuel cnfBytes wlen hcfit hwfit s ra R
@@ -172,7 +173,7 @@ theorem kissat_fid_arm64_unsat_nonvacuous_of_compile
       Eventually (step1 Host.exe)
         (fun st => st.pc = ra ∧ (st.data.regs.getXReg .X0).toBitVec = 20#64 ∧
           ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat)
-        ⟨s, Labels.label "kissat_solve_bytes"⟩ := by
+        ⟨s, Labels.label! "kissat_solve_bytes"⟩ := by
   obtain ⟨cp, wp, fu, cb, wl, s, ra, R, hcf, hwf,
     ⟨h0, h1, h2, h3, h4⟩, ⟨hra, hsp⟩, hdm, hev⟩ :=
     unsat_nonvacuous_of_compile_maxB arm64KissatAbi kissatUnsatPkg rfl rfl
@@ -247,7 +248,7 @@ theorem fid_solve_bytes_unsat_arm64_of_cert
         (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆
           region (s.regs.SP.toBitVec - BitVec.ofNat 64 (cert.bound "kissat_solve_bytes"))
             (cert.bound "kissat_solve_bytes") ⋆ R) st.data.dmem)
-      ⟨s, Labels.label "kissat_solve_bytes"⟩ := by
+      ⟨s, Labels.label! "kissat_solve_bytes"⟩ := by
   refine eventually_weaken _ _ _ _
     (fun _ ⟨hpc, hdom, hu', ⟨hcal, hsp'⟩, hst⟩ => ⟨hpc, hdom, hu', hcal, hsp', hst⟩)
     (solve_bytes_unsat_entry_of_abi arm64KissatAbi kissatUnsatPkg cert
@@ -283,7 +284,7 @@ theorem fid_solve_bytes_unsat_arm64_maxB_of_cert
         st.data.regs.SP = s.regs.SP ∧
         (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆
           region (s.regs.SP.toBitVec - 2048#64) 2048 ⋆ R) st.data.dmem)
-      ⟨s, Labels.label "kissat_solve_bytes"⟩ := by
+      ⟨s, Labels.label! "kissat_solve_bytes"⟩ := by
   refine eventually_weaken _ _ _ _
     (fun _ ⟨hpc, hdom, hu', ⟨hcal, hsp'⟩, hst⟩ => ⟨hpc, hdom, hu', hcal, hsp', hst⟩)
     (solve_bytes_unsat_maxB_of_abi arm64KissatAbi kissatUnsatPkg cert
@@ -316,7 +317,7 @@ theorem kissat_fid_arm64_unsat_correct_of_cert
           (st.data.regs.getXReg .X0).toBitVec = 20#64) ∧
         ((st.data.regs.getXReg .X0).toBitVec = 20#64 →
           ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat))
-      ⟨s, Labels.label "kissat_solve_bytes"⟩ :=
+      ⟨s, Labels.label! "kissat_solve_bytes"⟩ :=
   eventually_weaken _ _ _ _ (fun _ h => ⟨h.1, h.2.1, h.2.2.1⟩)
     (fid_solve_bytes_unsat_arm64_of_cert cert k₀ hc hu cnf_ptr work_ptr fuel cnfBytes wlen
       hcfit hwfit s ra R hx0 hx1 hx2 hx3 hx4 hra hsp hmem)
@@ -345,7 +346,7 @@ theorem kissat_fid_arm64_unsat_correct_maxB_of_cert
           (st.data.regs.getXReg .X0).toBitVec = 20#64) ∧
         ((st.data.regs.getXReg .X0).toBitVec = 20#64 →
           ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat))
-      ⟨s, Labels.label "kissat_solve_bytes"⟩ :=
+      ⟨s, Labels.label! "kissat_solve_bytes"⟩ :=
   eventually_weaken _ _ _ _ (fun _ h => ⟨h.1, h.2.1, h.2.2.1⟩)
     (fid_solve_bytes_unsat_arm64_maxB_of_cert cert k₀ hc hu cnf_ptr work_ptr fuel cnfBytes
       wlen hcfit hwfit s ra R hx0 hx1 hx2 hx3 hx4 hra hsp hmem)
@@ -371,7 +372,7 @@ theorem kissat_fid_arm64_unsat_nonvacuous_of_cert
       Eventually (step1 Host.exe)
         (fun st => st.pc = ra ∧ (st.data.regs.getXReg .X0).toBitVec = 20#64 ∧
           ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat)
-        ⟨s, Labels.label "kissat_solve_bytes"⟩ := by
+        ⟨s, Labels.label! "kissat_solve_bytes"⟩ := by
   obtain ⟨cp, wp, fu, cb, wl, s, ra, R, hcf, hwf,
     ⟨h0, h1, h2, h3, h4⟩, ⟨hra, hsp⟩, hdm, hev⟩ :=
     unsat_nonvacuous_entry_of_abi arm64KissatAbi kissatUnsatPkg cert
@@ -398,7 +399,7 @@ theorem kissat_fid_arm64_unsat_nonvacuous_maxB_of_cert
       Eventually (step1 Host.exe)
         (fun st => st.pc = ra ∧ (st.data.regs.getXReg .X0).toBitVec = 20#64 ∧
           ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat)
-        ⟨s, Labels.label "kissat_solve_bytes"⟩ := by
+        ⟨s, Labels.label! "kissat_solve_bytes"⟩ := by
   obtain ⟨cp, wp, fu, cb, wl, s, ra, R, hcf, hwf,
     ⟨h0, h1, h2, h3, h4⟩, ⟨hra, hsp⟩, hdm, hev⟩ :=
     unsat_nonvacuous_maxB_of_abi arm64KissatAbi kissatUnsatPkg cert

@@ -281,8 +281,9 @@ public theorem arisca_check_fi_base0_detOutcome (bs1 bs2 : List UInt8) (n : Nat)
     AriscaFiBase0Post bs1 bs2 n out.1.1 out.2 ∧
       ∃ fuel, interpFn ariscaFiMod fuel arisca_check_fi
         (fiCanonArgs bs1.length bs2.length n) ((fiInitBytes bs1 bs2 n).At 0#64) =
-        .ok out.1 out.2 :=
-  detOutcome_spec ariscaFiMod_moduleOk rfl ariscaFiMod_entry_mem
+        .ok out.1 out.2 := by
+  haveI : ModuleNoStackAlloc ariscaFiMod := ⟨by t_kernel_rfl⟩
+  exact detOutcome_spec ariscaFiMod_moduleOk rfl ariscaFiMod_entry_mem
     (linkEntryEnv_entry (ariscaFiSpec_of_base0 bs1 bs2 n hfit))
 
 end LeanQbe.T.Examples.FastInterp

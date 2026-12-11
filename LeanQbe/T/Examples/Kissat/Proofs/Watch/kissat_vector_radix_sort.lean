@@ -8,7 +8,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_vector_radix_sort
 public import LeanQbe.T.Examples.Kissat.Src.Watch
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Watch.Basic
-import LeanQbe.T.Examples.Kissat.Proofs.Watch.SortHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.RadixSortLemmas
 import LeanQbe.T.Logic.FrameCalc
@@ -119,18 +118,10 @@ private theorem vrs_perm_keys {wvec wsS ws5 : List (BitVec 32)} {n max_off : Nat
     (hn_ws : n ≤ wsS.length) (hws5 : ws5.length = wsS.length)
     (hperm : (ws5.take n).Perm (wsS.take n))
     (hkeys : ∀ j < n, 2 * wsVal wsS j + 1 < wvec.length ∧ watchOff wvec (wsVal wsS j) ≤ max_off) :
-    ∀ j < n, 2 * wsVal ws5 j + 1 < wvec.length ∧ watchOff wvec (wsVal ws5 j) ≤ max_off := by
-  intro j hj; have hj5 : j < ws5.length := by pruned_omega
-  have h0 : (ws5.take n)[j]'(by rw [List.length_take]; pruned_omega) ∈ ws5.take n :=
-    List.getElem_mem _
-  have hmem : ws5[j]'hj5 ∈ wsS.take n :=
-    hperm.mem_iff.mp (by simpa only [List.getElem_take] using h0)
-  obtain ⟨k, hk, hkeq⟩ := List.getElem_of_mem hmem
-  have hkn : k < n := by simp [hn_ws] at hk; exact hk
-  rw [List.getElem_take] at hkeq
-  have hveq : wsVal ws5 j = wsVal wsS k := by
-    rw [wsVal_getElem hj5, wsVal_getElem (Nat.lt_of_lt_of_le hkn hn_ws), hkeq]
-  rw [hveq]; exact hkeys k hkn
+    ∀ j < n, 2 * wsVal ws5 j + 1 < wvec.length ∧ watchOff wvec (wsVal ws5 j) ≤ max_off :=
+  Lib.SortKit.perm_take_forall_getD 0#32
+    (P := fun v => 2 * v.toNat + 1 < wvec.length ∧ watchOff wvec v.toNat ≤ max_off)
+    hn_ws (hws5 ▸ hn_ws) hperm hkeys
 
 /-- FrameCalc WP soundness proof for `kissat_vector_radix_sort`. -/
 public theorem kissat_vector_radix_sort_wp (Γ : Env) :
@@ -168,7 +159,7 @@ public theorem kissat_vector_radix_sort_wp (Γ : Env) :
   refine rdx_jnz_ult (fun hsh_lt => ?_) (fun hsh_ge => ?_)
   · change shift.toNat < 32 at hsh_lt
     have hsh64 : shift.toNat < 64 := Nat.lt_trans hsh_lt (by decide)
-    rw [wp_let_lshr_eq, ite_eq_right (by decide)]
+    rw [wp_let_lshr_eq]
     refine rdx_jnz_ne (fun _ => ?_) (fun hzero => ?_)
     · have hn_wsS : n.toNat ≤ wsS.length := hwsS_len ▸ hn_ws
       have hn_tmpS : n.toNat ≤ tmpS.length := htmpS_len ▸ hn_tmp

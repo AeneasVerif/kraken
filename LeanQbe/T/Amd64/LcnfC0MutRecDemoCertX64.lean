@@ -32,7 +32,8 @@ public section
 
 namespace LeanQbe.T.Amd64
 
-open LeanQbe.T LeanQbe.T.LeanLCNF Kraken
+open LeanQbe.T LeanQbe.T.LeanLCNF
+open Kraken (Labels)
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 
 /-! ## 1. `compile_linked_budget_scc!` & Compositional `LinkedCertScc.append` -/
@@ -101,7 +102,7 @@ theorem mutRecDemoX64_roseSum_sample_run :
       (fun st => st.pc = 0x1234 ∧ st.data.regs.get64 .rax = boxNat 90)
       ⟨x64Init.initState (as := [i64, i64]) (mutRecDemoX64Cert.bound mutRecDemoRoseName)
           sampleRoseBytes (0#64, 0x1000#64, ()),
-        Labels.label mutRecDemoRoseName⟩ :=
+        Labels.label! mutRecDemoRoseName⟩ :=
   eventually_weaken _ _ _ _
     (fun st ⟨hpc, hrax⟩ =>
       ⟨hpc, by simpa [x64Init, sampleRose, sampleForest, MutRecDemo.roseSum,
@@ -119,7 +120,7 @@ theorem mutRecDemoX64_forestSum_sample_run :
       (fun st => st.pc = 0x1234 ∧ st.data.regs.get64 .rax = boxNat 80)
       ⟨x64Init.initState (as := [i64, i64]) (mutRecDemoX64Cert.bound mutRecDemoForestName)
           sampleRoseBytes (0#64, 0x1018#64, ()),
-        Labels.label mutRecDemoForestName⟩ :=
+        Labels.label! mutRecDemoForestName⟩ :=
   eventually_weaken _ _ _ _
     (fun st ⟨hpc, hrax⟩ =>
       ⟨hpc, by simpa [x64Init, sampleForest, MutRecDemo.roseSum,
@@ -138,7 +139,7 @@ theorem mutRecDemoX64_forestSum_nil_run :
       (fun st => st.pc = 0x1234 ∧ st.data.regs.get64 .rax = boxNat 0)
       ⟨x64Init.initState (as := [i64, i64]) (mutRecDemoX64Cert.bound mutRecDemoForestName)
           [] (0#64, 1#64, ()),
-        Labels.label mutRecDemoForestName⟩ :=
+        Labels.label! mutRecDemoForestName⟩ :=
   eventually_weaken _ _ _ _
     (fun st ⟨hpc, hrax⟩ => ⟨hpc, by simpa [x64Init, MutRecDemo.forestSum] using hrax⟩)
     (mutRecDemoCert_forestSum_eventually mutRecDemoX64Cert x64Init (by decide) (by decide)

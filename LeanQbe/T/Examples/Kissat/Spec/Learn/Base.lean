@@ -517,6 +517,7 @@ structure OneLitConflPost (F0 : CNF Nat) (F_cur : List (List Nat))
   extend_len_eq : h'.extend_len = h.extend_len
   cur_level_le : h'.cur_level.toNat ≤ h.cur_level.toNat
   arena_refs_eq : arenaClauseRefs h' vs'.arena = arenaClauseRefs h vs.arena
+  first_reducible_eq : h'.first_reducible = h.first_reducible
   on_20 : r = 20#64 → F0.Unsat ∧ LearnOtfsCoreInvW F0 F_cur h' vs' ∧
     h'.dense_mode = h.dense_mode
   on_1 : r = 1#64 → LearnSparseCoreInvW F0 F_cur h' vs' ∧
@@ -534,6 +535,7 @@ structure LearnClauseOtfsInvW (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : Bit
   lengths : LearnClauseLengthsOk h vs
   core : LearnOtfsCoreInvW F0 F_cur h vs
   last_learned : LastLearnedWf h vs.arena vs.last_learned
+  first_red_ok : FirstReducibleOk h vs.arena
   frame_dec_ok : FrameDecOk h vs.frame_dec
   lit_mark_zero : LitMarkZero h vs.lit_mark
 
@@ -544,6 +546,7 @@ structure LearnClauseSparseInvW (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : B
   m6 : M6Geom hp ext
   lengths : LearnClauseLengthsOk h vs
   core : ReduceSparseCoreInvW F0 F_cur h vs
+  first_red_ok : FirstReducibleOk h vs.arena
   frame_dec_ok : FrameDecOk h vs.frame_dec
   lit_mark_zero : LitMarkZero h vs.lit_mark
 
@@ -551,7 +554,7 @@ theorem LearnClauseSparseInvW.toReduceInvW {F0 : CNF Nat} {F_cur : List (List Na
     {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
     (hi : LearnClauseSparseInvW F0 F_cur hp h ext vs) :
     ReduceInvW F0 F_cur hp h ext vs :=
-  ⟨hi.m6, hi.lengths.toReduceLengthsOk, hi.core, hi.frame_dec_ok⟩
+  ⟨hi.m6, hi.lengths.toReduceLengthsOk, hi.core, hi.frame_dec_ok, hi.first_red_ok⟩
 
 /-- Precondition package for `kissat_learn_clause` (`7` fields). -/
 structure LearnClausePre (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 64)

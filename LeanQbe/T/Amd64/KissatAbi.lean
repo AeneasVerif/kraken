@@ -17,7 +17,7 @@ public section
 
 namespace LeanQbe.T.Amd64
 
-open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.Examples.Kissat.KissatCertCommon Kraken
+open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.Examples.Kissat.KissatCertCommon
 
 /-- Concrete SysV x64 instance of `ArchKissatAbi` over `x64Target` and `x64Init`. -/
 @[expose, reducible] def x64KissatAbi : ArchKissatAbi where

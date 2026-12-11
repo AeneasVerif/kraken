@@ -13,6 +13,7 @@ public import LeanQbe.T.FastInterp.AVMFrameLemmas
 import LeanQbe.T.Native.InterpArenaBytes
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.FastInterp.KernelMatchKit
 
 /-!
 # Soundness & Refinement Proofs for `LimbAddKernel` (`LeanQbe.T.FastInterp.LimbAddKernelLemmas`)
@@ -40,8 +41,7 @@ set_option autoImplicit false
 
 public theorem limbAddStep_eq_evalAddc (a b c : UInt64) :
     limbAddStep a b c = evalAddc 64 0xffffffffffffffff a b c := by
-  unfold limbAddStep evalAddc
-  simp
+  unfold limbAddStep evalAddc; simp
 
 private theorem memLoad8_eq_loadBytes {m : Mem 64} {addr v : UInt64}
     (h : AVM.memLoad m 8 false addr 0xffffffffffffffff = some v) :
@@ -49,10 +49,8 @@ private theorem memLoad8_eq_loadBytes {m : Mem 64} {addr v : UInt64}
       v = UInt64.ofNat (Nat.ofBytes bs) := by
   unfold AVM.memLoad at h
   simp only [Bool.false_eq_true, ↓reduceIte, Option.bind_eq_some_iff, Option.some.injEq] at h
-  obtain ⟨z, hz, rfl⟩ := h
-  rw [mem_loadInt_def, Option.map_eq_some_iff] at hz
-  obtain ⟨bs, hbs, rfl⟩ := hz
-  refine ⟨bs, hbs, ?_⟩
+  obtain ⟨z, hz, rfl⟩ := h; rw [mem_loadInt_def, Option.map_eq_some_iff] at hz
+  obtain ⟨bs, hbs, rfl⟩ := hz; refine ⟨bs, hbs, ?_⟩
   rw [u64_and_allOnes_eq, int_ofBytes_eq_nat_ofBytes, Int.toNat_natCast]
 
 private theorem int_toBytes_natCast_add (n k : Nat) :
@@ -76,10 +74,8 @@ private theorem st8_refines_memStore_add {mem : ByteArray} {m m' : Mem 64} {addr
   cases hli : m.loadInt addr.toBitVec 8 with
   | none => simp [hli] at hst
   | some z =>
-    simp only [hli, Option.some.injEq] at hst
-    subst hst
-    rw [mem_loadInt_def, Option.map_eq_some_iff] at hli
-    obtain ⟨oldBs, hload, -⟩ := hli
+    simp only [hli, Option.some.injEq] at hst; subst hst
+    rw [mem_loadInt_def, Option.map_eq_some_iff] at hli; obtain ⟨oldBs, hload, -⟩ := hli
     have hfit := (memRefines_loadBytes href hsz (by decide) hload).1
     have hoff : addr.toUSize.toNat = addr.toBitVec.toNat := by
       have ha : addr.toNat = addr.toBitVec.toNat := rfl
@@ -969,39 +965,39 @@ private structure LimbAddIterContract (P : Prog) (fn : FnInfo) (liveIn : Array (
           (liveIn.getD desc.exitOff #[]).getD v false = true →
           s1.frame.getD v 0 = s.frame.getD v 0)
 
+
+set_option smartUnfolding false in
 private theorem checkLimbAddCondAt_contract {P : Prog} {fn : FnInfo} {slice : Array Instr}
     {liveIn : Array (Array Bool)} {st : Nat} {desc : LimbAddDesc}
     (hcode : ∀ k, k < slice.size → P.code[fn.entry.toNat + k]? = slice[k]?)
     (hchk : checkLimbAddCondAt fn slice liveIn st = some desc) :
     LimbAddIterContract P fn liveIn desc := by
-  unfold checkLimbAddCondAt at hchk
-  dsimp only at hchk
-  by_cases hpre : (fn.numSlots.toNat == 0 || 65536 < fn.numSlots.toNat ||
-      liveIn.size != slice.size || st + 17 ≥ slice.size) = true
-  · simp [hpre] at hchk
-  · have hpreF : (fn.numSlots.toNat == 0 || 65536 < fn.numSlots.toNat ||
-        liveIn.size != slice.size || st + 17 ≥ slice.size) = false :=
-      Bool.eq_false_iff.mpr hpre
-    simp only [hpreF, Bool.false_eq_true, ↓reduceIte] at hchk
-    by_cases hliveSz : ((liveIn.getD (st + 17) #[]).size != fn.numSlots.toNat) = true
-    · rw [hliveSz] at hchk; simp at hchk
-    · have hliveSzF : ((liveIn.getD (st + 17) #[]).size != fn.numSlots.toNat) = false :=
-        Bool.eq_false_iff.mpr hliveSz
-      rw [hliveSzF] at hchk; simp only [Bool.false_eq_true, ↓reduceIte] at hchk
-      have hst17 : st + 17 < slice.size := by
-        simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, not_or] at hpre; omega
-      have hExitSz : (liveIn.getD (st + 17) #[]).size = fn.numSlots.toNat := by
-        simpa [bne_iff_ne] using hliveSz
-      split at hchk <;> try cases hchk
-      rename_i idx0 alen pc3 va0 pc6 t1 idx3 t1' a4 b4 va5 t1'5 idx6 blen pc9 vb0 pc12
-        t2 idx9 t2' a10 b10 vb11 t2'11 sSum sCarry argA argB cIn t3 idx13 t3' a14 b14
-        sum15 t3'15 sIdx sLim backPc
-        h0 h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16
-      split at hchk <;> try cases hchk
-      rename_i sAbase sBbase sObase hmA hmB hmO
-      split at hchk
-      · rename_i hcond
-        simp only [Option.some.injEq] at hchk; subst hchk
+  unfold checkLimbAddCondAt at hchk; obtain ⟨hpreF, hchk⟩ := km_ite_none hchk
+  obtain ⟨hliveSzF, hchk⟩ := km_ite_none hchk
+  have hst17 : st + 17 < slice.size := by
+    simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not] at hpreF; omega
+  have hExitSz : (liveIn.getD (st + 17) #[]).size = fn.numSlots.toNat := by
+    simpa [bne_eq_false_iff_eq] using hliveSzF
+  revert hchk; km_pg slice[st]?, kmJult, kmJult_eq => ⟨idx0, alen, pc3⟩, h0
+  km_pg slice[st + 1]?, kmMovI0, kmMovI0_eq => va0, h1
+  km_pg slice[st + 2]?, kmJmp, kmJmp_eq => pc6, h2
+  km_pg slice[st + 3]?, kmShlI3, kmShlI3_eq => ⟨t1, idx3⟩, h3
+  km_pg slice[st + 4]?, kmAddM64, kmAddM64_eq => ⟨t1', a4, b4⟩, h4
+  km_pg slice[st + 5]?, kmLd8_64, kmLd8_64_eq => ⟨va5, t1'5⟩, h5
+  km_pg slice[st + 6]?, kmJult, kmJult_eq => ⟨idx6, blen, pc9⟩, h6
+  km_pg slice[st + 7]?, kmMovI0, kmMovI0_eq => vb0, h7
+  km_pg slice[st + 8]?, kmJmp, kmJmp_eq => pc12, h8
+  km_pg slice[st + 9]?, kmShlI3, kmShlI3_eq => ⟨t2, idx9⟩, h9
+  km_pg slice[st + 10]?, kmAddM64, kmAddM64_eq => ⟨t2', a10, b10⟩, h10
+  km_pg slice[st + 11]?, kmLd8_64, kmLd8_64_eq => ⟨vb11, t2'11⟩, h11
+  km_pg slice[st + 12]?, kmAddc64, kmAddc64_eq => ⟨sSum, sCarry, argA, argB, cIn⟩, h12
+  km_pg slice[st + 13]?, kmShlI3, kmShlI3_eq => ⟨t3, idx13⟩, h13
+  km_pg slice[st + 14]?, kmAddM64, kmAddM64_eq => ⟨t3', a14, b14⟩, h14
+  km_pg slice[st + 15]?, kmSt8, kmSt8_eq => ⟨sum15, t3'15⟩, h15
+  km_pg slice[st + 16]?, kmIncjlt, kmIncjlt_eq => ⟨sIdx, sLim, backPc⟩, h16; intro hchk
+  obtain ⟨sAbase, hmA, hchk⟩ := km_opt_bind hchk; obtain ⟨sBbase, hmB, hchk⟩ := km_opt_bind hchk
+  obtain ⟨sObase, hmO, hchk⟩ := km_opt_bind hchk
+  obtain ⟨hcond, hchkEq⟩ := km_ite_some hchk; rw [← hchkEq]; focus
         simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne,
           decide_eq_true_eq, List.all_cons, List.all_nil, Bool.and_true, slotNotIn,
           Bool.not_eq_true'] at hcond
@@ -1179,40 +1175,33 @@ private theorem checkLimbAddCondAt_contract {P : Prog} {fn : FnInfo} {slice : Ar
                 exact hpresAll v (neOfDead t1 ht1D) (neOfDead t1' ht1'D) (neOfDead va0 hvaD)
                   (neOfDead t2 ht2D) (neOfDead t2' ht2'D) (neOfDead vb0 hvbD)
                   (neOfDead sSum hSumD) hvC (neOfDead t3 ht3D) (neOfDead t3' ht3'D) hvI
-      · cases hchk
 
+set_option smartUnfolding false in
 private theorem checkLimbAddUncondAt_contract {P : Prog} {fn : FnInfo} {slice : Array Instr}
     {liveIn : Array (Array Bool)} {st : Nat} {desc : LimbAddDesc}
     (hcode : ∀ k, k < slice.size → P.code[fn.entry.toNat + k]? = slice[k]?)
     (hchk : checkLimbAddUncondAt fn slice liveIn st = some desc) :
     LimbAddIterContract P fn liveIn desc := by
-  unfold checkLimbAddUncondAt at hchk
-  dsimp only at hchk
-  by_cases hpre : (fn.numSlots.toNat == 0 || 65536 < fn.numSlots.toNat ||
-      liveIn.size != slice.size || st + 11 ≥ slice.size) = true
-  · simp [hpre] at hchk
-  · have hpreF : (fn.numSlots.toNat == 0 || 65536 < fn.numSlots.toNat ||
-        liveIn.size != slice.size || st + 11 ≥ slice.size) = false :=
-      Bool.eq_false_iff.mpr hpre
-    simp only [hpreF, Bool.false_eq_true, ↓reduceIte] at hchk
-    by_cases hliveSz : ((liveIn.getD (st + 11) #[]).size != fn.numSlots.toNat) = true
-    · rw [hliveSz] at hchk; simp at hchk
-    · have hliveSzF : ((liveIn.getD (st + 11) #[]).size != fn.numSlots.toNat) = false :=
-        Bool.eq_false_iff.mpr hliveSz
-      rw [hliveSzF] at hchk; simp only [Bool.false_eq_true, ↓reduceIte] at hchk
-      have hst11 : st + 11 < slice.size := by
-        simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, not_or] at hpre; omega
-      have hExitSz : (liveIn.getD (st + 11) #[]).size = fn.numSlots.toNat := by
-        simpa [bne_iff_ne] using hliveSz
-      split at hchk <;> try cases hchk
-      rename_i t1 idx0 t1' a1 b1 va t1'2 t2 idx3 t2' a4 b4 vb t2'5
-        sSum sCarry argA argB cIn t3 idx7 t3' a8 b8 sum9 t3'9 sIdx sLim backPc
-        h0 h1 h2 h3 h4 h5 h6 h7 h8 h9 h10
-      split at hchk <;> try cases hchk
-      rename_i sAbase sBbase sObase hmA hmB hmO
-      split at hchk
-      · rename_i hcond
-        simp only [Option.some.injEq] at hchk; subst hchk
+  unfold checkLimbAddUncondAt at hchk; obtain ⟨hpreF, hchk⟩ := km_ite_none hchk
+  obtain ⟨hliveSzF, hchk⟩ := km_ite_none hchk
+  have hst11 : st + 11 < slice.size := by
+    simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not] at hpreF; omega
+  have hExitSz : (liveIn.getD (st + 11) #[]).size = fn.numSlots.toNat := by
+    simpa [bne_eq_false_iff_eq] using hliveSzF
+  revert hchk; km_pg slice[st]?, kmShlI3, kmShlI3_eq => ⟨t1, idx0⟩, h0
+  km_pg slice[st + 1]?, kmAddM64, kmAddM64_eq => ⟨t1', a1, b1⟩, h1
+  km_pg slice[st + 2]?, kmLd8_64, kmLd8_64_eq => ⟨va, t1'2⟩, h2
+  km_pg slice[st + 3]?, kmShlI3, kmShlI3_eq => ⟨t2, idx3⟩, h3
+  km_pg slice[st + 4]?, kmAddM64, kmAddM64_eq => ⟨t2', a4, b4⟩, h4
+  km_pg slice[st + 5]?, kmLd8_64, kmLd8_64_eq => ⟨vb, t2'5⟩, h5
+  km_pg slice[st + 6]?, kmAddc64, kmAddc64_eq => ⟨sSum, sCarry, argA, argB, cIn⟩, h6
+  km_pg slice[st + 7]?, kmShlI3, kmShlI3_eq => ⟨t3, idx7⟩, h7
+  km_pg slice[st + 8]?, kmAddM64, kmAddM64_eq => ⟨t3', a8, b8⟩, h8
+  km_pg slice[st + 9]?, kmSt8, kmSt8_eq => ⟨sum9, t3'9⟩, h9
+  km_pg slice[st + 10]?, kmIncjlt, kmIncjlt_eq => ⟨sIdx, sLim, backPc⟩, h10; intro hchk
+  obtain ⟨sAbase, hmA, hchk⟩ := km_opt_bind hchk; obtain ⟨sBbase, hmB, hchk⟩ := km_opt_bind hchk
+  obtain ⟨sObase, hmO, hchk⟩ := km_opt_bind hchk
+  obtain ⟨hcond, hchkEq⟩ := km_ite_some hchk; rw [← hchkEq]; focus
         simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne,
           decide_eq_true_eq, List.all_cons, List.all_nil, Bool.and_true, slotNotIn,
           Bool.not_eq_true'] at hcond
@@ -1394,7 +1383,6 @@ private theorem checkLimbAddUncondAt_contract {P : Prog} {fn : FnInfo} {slice : 
                 exact hpresAll v (neOfDead t1 ht1D) (neOfDead t1' ht1'D) (neOfDead va hvaD)
                   (neOfDead t2 ht2D) (neOfDead t2' ht2'D) (neOfDead vb hvbD)
                   (neOfDead sSum hSumD) hvC (neOfDead t3 ht3D) (neOfDead t3' ht3'D) hvI
-      · cases hchk
 
 private theorem stepLimbAddMem64_frame_congr {desc : LimbAddDesc} {f1 f2 : List UInt64}
     (hA : AVM.frameGet f1 desc.sAbase = AVM.frameGet f2 desc.sAbase)
@@ -1650,52 +1638,30 @@ private theorem prog_code_eq_extractSlice {P : Prog} {fn : FnInfo}
   simp [Array.getD, show fn.entry.toNat + k < P.code.size by omega]
 
 private theorem asLd8xU4?_spec {o : Option Instr} {d b i : Slot} {disp : UInt64}
-    (h : asLd8xU4? o = some (d, b, i, disp)) :
-    o = some (.ld8x d b i disp 0xffffffffffffffff) := by
-  unfold asLd8xU4? at h
-  split at h; rotate_left; cases h
-  split at h; rotate_left; cases h
-  rename_i hm; simp only [beq_iff_eq] at hm; subst hm
-  simp only [Option.some.injEq, Prod.mk.injEq] at h
-  rcases h with ⟨rfl, rfl, rfl, rfl⟩; rfl
-
+    (h : asLd8xU4? o = some (d, b, i, disp)) : o = some (.ld8x d b i disp 0xffffffffffffffff) := by
+  unfold asLd8xU4? at h; km_p0 o h; obtain ⟨hm, heq⟩ := km_ite_some h
+  rw [beq_iff_eq.mp hm]; simp only [Prod.mk.injEq] at heq; rcases heq with ⟨rfl, rfl, rfl, rfl⟩; rfl
 private theorem asSt8xU4?_spec {o : Option Instr} {v b i : Slot} {disp : UInt64}
-    (h : asSt8xU4? o = some (v, b, i, disp)) :
-    o = some (.st8x v b i disp) := by
-  unfold asSt8xU4? at h
-  split at h; rotate_left; cases h
-  simp only [Option.some.injEq, Prod.mk.injEq] at h
-  rcases h with ⟨rfl, rfl, rfl, rfl⟩; rfl
-
+    (h : asSt8xU4? o = some (v, b, i, disp)) : o = some (.st8x v b i disp) := by
+  unfold asSt8xU4? at h; km_p0 o h
+  have heq := Option.some.inj h; simp only [Prod.mk.injEq] at heq
+  rcases heq with ⟨rfl, rfl, rfl, rfl⟩; rfl
 private theorem asAddc64U4?_spec {o : Option Instr} {d0 d1 a b c : Slot}
     (h : asAddc64U4? o = some (d0, d1, a, b, c)) :
     o = some (.addc d0 d1 a b c 64 0xffffffffffffffff) := by
-  unfold asAddc64U4? at h
-  split at h; rotate_left; cases h
-  split at h; rotate_left; cases h
-  rename_i hnm; simp only [Bool.and_eq_true, beq_iff_eq] at hnm
-  rcases hnm with ⟨rfl, rfl⟩
-  simp only [Option.some.injEq, Prod.mk.injEq] at h
-  rcases h with ⟨rfl, rfl, rfl, rfl, rfl⟩; rfl
-
+  unfold asAddc64U4? at h; km_p0 o h; obtain ⟨hnm, heq⟩ := km_ite_some h
+  simp only [Bool.and_eq_true, beq_iff_eq, Prod.mk.injEq] at hnm heq
+  rcases hnm with ⟨rfl, rfl⟩; rcases heq with ⟨rfl, rfl, rfl, rfl, rfl⟩; rfl
 private theorem asAddI4U4?_spec {o : Option Instr} {d a : Slot}
-    (h : asAddI4U4? o = some (d, a)) :
-    o = some (.addI d a 4 0xffffffffffffffff) := by
-  unfold asAddI4U4? at h
-  split at h; rotate_left; cases h
-  split at h; rotate_left; cases h
-  rename_i him; simp only [Bool.and_eq_true, beq_iff_eq] at him
-  rcases him with ⟨rfl, rfl⟩
-  simp only [Option.some.injEq, Prod.mk.injEq] at h
-  rcases h with ⟨rfl, rfl⟩; rfl
-
+    (h : asAddI4U4? o = some (d, a)) : o = some (.addI d a 4 0xffffffffffffffff) := by
+  unfold asAddI4U4? at h; km_p0 o h; obtain ⟨him, heq⟩ := km_ite_some h
+  simp only [Bool.and_eq_true, beq_iff_eq, Prod.mk.injEq] at him heq
+  rcases him with ⟨rfl, rfl⟩; rcases heq with ⟨rfl, rfl⟩; rfl
 private theorem asJultU4?_spec {o : Option Instr} {a b : Slot} {tgt : UInt32}
-    (h : asJultU4? o = some (a, b, tgt)) :
-    o = some (.jult a b tgt) := by
-  unfold asJultU4? at h
-  split at h; rotate_left; cases h
-  simp only [Option.some.injEq, Prod.mk.injEq] at h
-  rcases h with ⟨rfl, rfl, rfl⟩; rfl
+    (h : asJultU4? o = some (a, b, tgt)) : o = some (.jult a b tgt) := by
+  unfold asJultU4? at h; km_p0 o h
+  have heq := Option.some.inj h; simp only [Prod.mk.injEq] at heq
+  rcases heq with ⟨rfl, rfl, rfl⟩; rfl
 
 private theorem u64_ld8x_addr_eq (base idx : UInt64) (m : Nat)
     (hno : idx.toNat + m < 2 ^ 64) :
@@ -2050,7 +2016,7 @@ private theorem checkLimbAddUnroll4At_contract {P : Prog} {fn : FnInfo} {slice :
   rw [hm3] at hchk; dsimp only at hchk
   split at hchk; rotate_left; cases hchk
   rename_i hc3Eq; simp only [beq_iff_eq] at hc3Eq
-  simp only [Option.some.injEq] at hchk; subst hchk
+  simp only [Option.some.injEq] at hchk; rw [← hchk]
   let d : LimbAddDesc :=
     { sIdx := sIdx, sLim := sLim, sAbase := sAbase, sAlen? := some sLim,
       sBbase := sBbase, sBlen? := none, sObase := sObase, sCarry := sCarry,
@@ -2339,23 +2305,17 @@ private theorem limbAddU4_contract_sound {P : Prog} {fn : FnInfo} {liveIn : Arra
   cases hst : stepLimbAddMem64 desc s.frame (AVM.frameGet s.frame desc.sIdx)
       (AVM.frameGet s.frame desc.sCarry) s.mem with
   | none =>
-    simp only [hst] at hblk ⊢
-    exact ⟨fun _ => hblk, fun _ h => by cases h⟩
+    simp only [hst] at hblk ⊢; exact ⟨fun _ => hblk, fun _ h => by cases h⟩
   | some p1 =>
-    obtain ⟨c1, m1⟩ := p1
-    simp only [hst, hlt1, ↓reduceIte] at hblk ⊢
+    obtain ⟨c1, m1⟩ := p1; simp only [hst, hlt1, ↓reduceIte] at hblk ⊢
     cases hloop : limbAddLoopMem64 desc s.frame (AVM.frameGet s.frame desc.sLim)
         ((AVM.frameGet s.frame desc.sLim).toNat - (AVM.frameGet s.frame desc.sIdx + 1).toNat)
         (AVM.frameGet s.frame desc.sIdx + 1) c1 m1 with
     | none =>
-      simp only [hloop] at hblk ⊢
-      exact ⟨fun _ => hblk, fun _ h => by cases h⟩
+      simp only [hloop] at hblk ⊢; exact ⟨fun _ => hblk, fun _ h => by cases h⟩
     | some p2 =>
-      obtain ⟨c', m'⟩ := p2
-      simp only [hloop, Option.some.injEq] at hblk ⊢
-      refine ⟨(fun h => by cases h), fun sExec hsEq => ?_⟩
-      subst hsEq
-      exact hblk
+      obtain ⟨c', m'⟩ := p2; simp only [hloop, Option.some.injEq] at hblk ⊢
+      refine ⟨(fun h => by cases h), fun sExec hsEq => ?_⟩; subst hsEq; exact hblk
 
 /-- End-to-end bytecode soundness for `checkLimbAddAt`: exact multi-iteration equivalence
 between `AVM.run P` from `fn.entry + desc.headerOff` and `execLimbAddAVM` (`<= std3`). -/
@@ -2427,14 +2387,12 @@ public theorem limbAdd_concrete_equiv {P : Prog} {fn : FnInfo} {slice : Array In
   obtain ⟨mem', hfr, hsz, href'⟩ := execLimbAddFrame_refines_AVM href hexec hbds
   have hpcStk : sExec.pc = fn.entry.toNat + desc.exitOff ∧
       sExec.stk = s.stk ∧ sExec.retCount = s.retCount := by
-    unfold execLimbAddAVM at hexec
-    dsimp only at hexec
+    unfold execLimbAddAVM at hexec; dsimp only at hexec
     cases hst : stepLimbAddMem64 desc s.frame (AVM.frameGet s.frame desc.sIdx)
         (AVM.frameGet s.frame desc.sCarry) s.mem with
     | none => simp [hst] at hexec
     | some p =>
-      obtain ⟨c1, m1⟩ := p
-      simp only [hst] at hexec
+      obtain ⟨c1, m1⟩ := p; simp only [hst] at hexec
       by_cases hlt : AVM.frameGet s.frame desc.sIdx + 1 < AVM.frameGet s.frame desc.sLim
       · simp only [hlt, ↓reduceIte] at hexec
         cases hloop : limbAddLoopMem64 desc s.frame (AVM.frameGet s.frame desc.sLim)

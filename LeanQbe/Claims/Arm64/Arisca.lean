@@ -34,7 +34,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.Claims.Arm64.Arisca
 
-open Std.ExtHashMap Kraken LeanQbe.T LeanQbe.T.Arm64
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.Arm64
+open Kraken (Labels)
 open LeanQbe.T.Arm64.AriscaCert LeanQbe.T.Arm64.Arisca
 open LeanQbe.T.Examples.Arisca LeanQbe.T.Examples.Arisca.Src.Module
 open LeanQbe.T.Examples.Arisca.Spec LeanQbe.T.Examples.Arisca.Spec.Header
@@ -112,7 +113,7 @@ theorem check_bytes_arm64_correct [hh : Host] (k₀ : Nat) (hc : ariscaArm64Cert
     st.data.regs.SP = s.regs.SP ∧ (st.data.dmem =⋆ (bytes aig_ptr aigBytes ⋆ bytes art_ptr artBytes
     ⋆ region work_ptr work_len.toNat) ⋆ region (s.regs.SP.toBitVec - BitVec.ofNat 64
     (ariscaArm64Cert.bound "arisca_check_bytes")) (ariscaArm64Cert.bound "arisca_check_bytes") ⋆ R))
-    ⟨s, Labels.label "arisca_check_bytes"⟩ :=
+    ⟨s, Labels.label! "arisca_check_bytes"⟩ :=
   T.Arm64.Arisca.check_bytes_arm64_correct k₀ hc hu aig_ptr aig_len art_ptr art_len work_ptr
     work_len aigBytes artBytes haig hart s ra R hx0 hx1 hx2 hx3 hx4 hx5 hra hsp hmem
 /-- Answer-only arbitrary-`Host` AAPCS64 soundness corollary of `check_bytes_arm64_correct`. -/
@@ -128,7 +129,7 @@ theorem check_bytes_arm64_sound [hh : Host] (k₀ : Nat) (hc : ariscaArm64Cert.c
     - BitVec.ofNat 64 (ariscaArm64Cert.bound "arisca_check_bytes")) (ariscaArm64Cert.bound
     "arisca_check_bytes") ⋆ R) : Eventually (step1 Host.exe) (fun st => st.pc = ra ∧
     ((st.data.regs.getXReg .X0).toBitVec = 20#64 → ∃ g : Aig, parseAig (toNatBytes aigBytes) = some
-    g ∧ ariscaCircuitProp (BitVec.ofNat 32 (wordAt artBytes 2)) g)) ⟨s, Labels.label
+    g ∧ ariscaCircuitProp (BitVec.ofNat 32 (wordAt artBytes 2)) g)) ⟨s, Labels.label!
     "arisca_check_bytes"⟩ :=
   T.Arm64.Arisca.check_bytes_arm64_sound k₀ hc hu aig_ptr aig_len art_ptr art_len work_ptr
     work_len aigBytes artBytes haig hart s ra R hx0 hx1 hx2 hx3 hx4 hx5 hra hsp hmem
@@ -148,7 +149,7 @@ theorem check_bytes_arm64_unsigned_mul [hh : Host] (k₀ : Nat) (hc : ariscaArm6
     parseAig (toNatBytes aigBytes) = some g ∧ (∀ j < g.outs.length, g.outs.getD j 0 / 2 ≤ g.M) ∧
     g.I % 2 = 0 ∧ 2 ≤ g.I ∧ 1 ≤ g.outs.length ∧ g.outs.length ≤ 128 ∧ ∀ ρ : Nat → Bool,
     BitVec.ofNat g.outs.length (outWord g ρ) = BitVec.ofInt g.outs.length (inWord false (g.I / 2) ρ
-    0) * BitVec.ofInt g.outs.length (inWord false (g.I / 2) ρ (g.I / 2)))) ⟨s, Labels.label
+    0) * BitVec.ofInt g.outs.length (inWord false (g.I / 2) ρ (g.I / 2)))) ⟨s, Labels.label!
     "arisca_check_bytes"⟩ :=
   arisca_check_bytes_unsigned_mul_abi arm64BenchAbi ariscaArm64Cert ariscaArm64_legalSigAll hh k₀
     hc hu aig_ptr aig_len art_ptr art_len work_ptr work_len aigBytes artBytes haig hart hspec s ra
@@ -169,7 +170,7 @@ theorem check_bytes_arm64_signed_mul [hh : Host] (k₀ : Nat) (hc : ariscaArm64C
     parseAig (toNatBytes aigBytes) = some g ∧ (∀ j < g.outs.length, g.outs.getD j 0 / 2 ≤ g.M) ∧
     g.I % 2 = 0 ∧ 2 ≤ g.I ∧ 1 ≤ g.outs.length ∧ g.outs.length ≤ 128 ∧ ∀ ρ : Nat → Bool,
     BitVec.ofNat g.outs.length (outWord g ρ) = BitVec.ofInt g.outs.length (inWord true (g.I / 2) ρ
-    0) * BitVec.ofInt g.outs.length (inWord true (g.I / 2) ρ (g.I / 2)))) ⟨s, Labels.label
+    0) * BitVec.ofInt g.outs.length (inWord true (g.I / 2) ρ (g.I / 2)))) ⟨s, Labels.label!
     "arisca_check_bytes"⟩ :=
   arisca_check_bytes_signed_mul_abi arm64BenchAbi ariscaArm64Cert ariscaArm64_legalSigAll hh k₀
     hc hu aig_ptr aig_len art_ptr art_len work_ptr work_len aigBytes artBytes haig hart hspec s ra
@@ -180,7 +181,7 @@ theorem arm64_nonvacuous : letI : Host := ariscaHost
       0#64 ∧ (st.data.dmem =⋆ (bytes ariscaNvAigPtr nvAigBytes ⋆ bytes ariscaNvArtPtr nvArtBytes
       ⋆ region ariscaNvWorkPtr ariscaNvWorkCap.toNat) ⋆ region (0x1000#64 - BitVec.ofNat 64
       (ariscaArm64Cert.bound "arisca_check_bytes")) (ariscaArm64Cert.bound "arisca_check_bytes") ⋆
-      emp)) ⟨ariscaNvState0, Labels.label "arisca_check_bytes"⟩ :=
+      emp)) ⟨ariscaNvState0, Labels.label! "arisca_check_bytes"⟩ :=
   arisca_check_bytes_reject_nv_abi arm64BenchAbi ariscaArm64Cert ariscaArm64_legalSigAll
 /-- Concrete initial AArch64 state (`nvMul2Payload` at `0x10000#64` + `720` B AAPCS64 stack). -/
 @[expose] noncomputable def ariscaMul2State0 : MachineData :=
@@ -196,7 +197,7 @@ theorem arm64_accept_mul2_nonvacuous : letI : Host := ariscaHost
       (st.data.dmem =⋆ (bytes nvMul2AigPtr nvMul2AigBytes ⋆ bytes nvMul2ArtPtr nvMul2ArtBytes ⋆
       region nvMul2WorkPtr nvMul2WorkCap.toNat) ⋆ region (0x1000#64 - BitVec.ofNat 64
       (ariscaArm64Cert.bound "arisca_check_bytes")) (ariscaArm64Cert.bound "arisca_check_bytes") ⋆
-      emp)) ⟨ariscaMul2State0, Labels.label "arisca_check_bytes"⟩ := by
+      emp)) ⟨ariscaMul2State0, Labels.label! "arisca_check_bytes"⟩ := by
   have hb : ariscaArm64Cert.bound "arisca_check_bytes" = 720 := ariscaArm64_entry_bound
   have hStack :
       (arm64BenchAbi.entryFrame ariscaMul2State0 0x1234 720 ⋆ emp) (armInitMem 720 []) := by

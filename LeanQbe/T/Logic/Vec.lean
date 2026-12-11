@@ -258,7 +258,6 @@ theorem wp_vec_add {n k : Nat} (a b : Arg Val (Ty.vec k (.bits n)))
       (∀ i, lane k r i = lane k a.val i + lane k b.val i) → wp Γ Q X (cont (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.add (Ty.vec k (.bits n))) (a, b, ())) cont) m := by
   rw [wp_let_add_eq]
-  simp only [Ty.hasFloat_vec, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
   exact h _ fun i => lane_lift2_bits (· + ·) (· ^^ ·) n k a.val b.val i
 
 theorem wp_vec_sub {n k : Nat} (a b : Arg Val (Ty.vec k (.bits n)))
@@ -267,7 +266,6 @@ theorem wp_vec_sub {n k : Nat} (a b : Arg Val (Ty.vec k (.bits n)))
       (∀ i, lane k r i = lane k a.val i - lane k b.val i) → wp Γ Q X (cont (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.sub (Ty.vec k (.bits n))) (a, b, ())) cont) m := by
   rw [wp_let_sub_eq]
-  simp only [Ty.hasFloat_vec, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
   exact h _ fun i => lane_lift2_bits (· - ·) (· ^^ ·) n k a.val b.val i
 
 theorem wp_vec_mul {n k : Nat} (a b : Arg Val (Ty.vec k (.bits n)))
@@ -276,7 +274,6 @@ theorem wp_vec_mul {n k : Nat} (a b : Arg Val (Ty.vec k (.bits n)))
       (∀ i, lane k r i = lane k a.val i * lane k b.val i) → wp Γ Q X (cont (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.mul (Ty.vec k (.bits n))) (a, b, ())) cont) m := by
   rw [wp_let_mul_eq]
-  simp only [Ty.hasFloat_vec, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
   exact h _ fun i => lane_lift2_bits (· * ·) (· && ·) n k a.val b.val i
 
 theorem wp_vec_neg {n k : Nat} (a : Arg Val (Ty.vec k (.bits n)))
@@ -285,7 +282,6 @@ theorem wp_vec_neg {n k : Nat} (a : Arg Val (Ty.vec k (.bits n)))
       (∀ i, lane k r i = -lane k a.val i) → wp Γ Q X (cont (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.neg (Ty.vec k (.bits n))) (a, ())) cont) m := by
   rw [wp_let_neg_eq]
-  simp only [Ty.hasFloat_vec, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
   exact h _ fun i => lane_lift1_bits (- ·) id n k a.val i
 
 theorem wp_vec_and {n k : Nat} (a b : Arg Val (Ty.vec k (.bits n)))
@@ -338,7 +334,6 @@ theorem wp_vec_shl {n k : Nat} (a b : Arg Val (Ty.vec k (.bits n)))
       wp Γ Q X (cont (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.shl (Ty.vec k (.bits n))) (a, b, ())) cont) m := by
   rw [wp_let_shl_eq]
-  simp only [Ty.hasFloat_vec, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
   exact h _ fun i => lane_lift2_bits (fun {w} x y => x <<< (y.toNat % w)) (fun x _ => x) n k a.val b.val i
 
 theorem wp_vec_lshr {n k : Nat} (a b : Arg Val (Ty.vec k (.bits n)))
@@ -348,7 +343,6 @@ theorem wp_vec_lshr {n k : Nat} (a b : Arg Val (Ty.vec k (.bits n)))
       wp Γ Q X (cont (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.lshr (Ty.vec k (.bits n))) (a, b, ())) cont) m := by
   rw [wp_let_lshr_eq]
-  simp only [Ty.hasFloat_vec, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
   exact h _ fun i => lane_lift2_bits (fun {w} x y => x >>> (y.toNat % w)) (fun x _ => x) n k a.val b.val i
 
 theorem wp_vec_ashr {n k : Nat} (a b : Arg Val (Ty.vec k (.bits n)))
@@ -358,7 +352,6 @@ theorem wp_vec_ashr {n k : Nat} (a b : Arg Val (Ty.vec k (.bits n)))
       wp Γ Q X (cont (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.ashr (Ty.vec k (.bits n))) (a, b, ())) cont) m := by
   rw [wp_let_ashr_eq]
-  simp only [Ty.hasFloat_vec, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
   exact h _ fun i => lane_lift2_bits (fun {w} x y => x.sshiftRight (y.toNat % w)) (fun x _ => x) n k a.val b.val i
 
 theorem wp_vec_rotl {n k : Nat} (a b : Arg Val (Ty.vec k (.bits n)))
@@ -368,7 +361,6 @@ theorem wp_vec_rotl {n k : Nat} (a b : Arg Val (Ty.vec k (.bits n)))
       wp Γ Q X (cont (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.rotl (Ty.vec k (.bits n))) (a, b, ())) cont) m := by
   rw [wp_let_rotl_eq]
-  simp only [Ty.hasFloat_vec, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
   exact h _ fun i => lane_lift2_bits (fun {w} x y => x.rotateLeft (y.toNat % w)) (fun x _ => x) n k a.val b.val i
 
 theorem wp_vec_rotr {n k : Nat} (a b : Arg Val (Ty.vec k (.bits n)))
@@ -378,7 +370,6 @@ theorem wp_vec_rotr {n k : Nat} (a b : Arg Val (Ty.vec k (.bits n)))
       wp Γ Q X (cont (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.rotr (Ty.vec k (.bits n))) (a, b, ())) cont) m := by
   rw [wp_let_rotr_eq]
-  simp only [Ty.hasFloat_vec, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
   exact h _ fun i => lane_lift2_bits (fun {w} x y => x.rotateRight (y.toNat % w)) (fun x _ => x) n k a.val b.val i
 
 theorem wp_vec_shl_splat {n k : Nat} (a : Arg Val (Ty.vec k (.bits n))) (s : BitVec n)
@@ -425,7 +416,6 @@ theorem wp_vec_cmp {n k : Nat} (o : CmpOp) {mt : Ty} (hm : mt = (Ty.vec k (.bits
     wp Γ Q X (.let_ (Op.mk (.cmp o (Ty.vec k (.bits n)) mt hm) (a, b, ())) cont) m := by
   subst hm
   rw [wp_let_cmp_eq]
-  simp only [Ty.hasFloat_vec, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
   exact h _ fun i => lane_liftCmp_bits o.evalBits o.evalBool n k a.val b.val i
 
 theorem wp_vec_blend {n k : Nat} {mt : Ty} (hm : mt = (Ty.vec k (.bits n)).mask)

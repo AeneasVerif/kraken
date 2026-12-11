@@ -19,7 +19,7 @@ esac
 ARCH="$DEFAULT_ARCH"
 OUT_PATH=""
 EMIT_P64=""
-VM_IR="fi"
+VM_IR="rb64"
 WORK_DIR="${FI_ARCHIVE_BUILD_DIR:-/tmp/fi_archive_worker_build}"
 JOBS=""
 SKIP_LEAN_BUILD=0
@@ -30,7 +30,7 @@ usage: bash bench/kissat/build_fi_archive_worker.sh [options]
   --arch <x86_64|aarch64|both>   Target architecture (default: host arch)
   -o, --out <path>               Output ELF path (or output directory when --arch both)
   --emit-p64 <path>              Also emit and checkPacked-verify kissat.p64 to <path>
-  --vm-ir <fi|rb64>              FastInterp frontend IR when --emit-p64 is set (default: fi)
+  --vm-ir <fi|rb64>              FastInterp frontend IR when --emit-p64 is set (default: rb64)
   --work-dir <dir>               Scratch build cache directory (default: /tmp/fi_archive_worker_build)
   -j, --jobs <N>                 Parallel compile jobs (default: min(16, nproc))
   --skip-lean-build              Reuse existing .lake/build/ir or warm-main-wt C IR without Lake build
@@ -309,13 +309,14 @@ def emit_kissat_p64_code_only(
         frontend_lean = """  let R ← match LeanQbe.T.FastInterp.QbeToRB64.compileModulePar M with
     | .ok r => pure r
     | .error e => throw (IO.userError s!"rb64 compile failed: {reprStr e}")
-  let (P0, _) ← match LeanQbe.T.FastInterp.RB64.lowerParWithStats R with
-    | .ok p => pure p
-    | .error e => throw (IO.userError s!"rb64 lower failed: {reprStr e}")"""
+  let Rsa := LeanQbe.T.FastInterp.RB64.slotAllocPar R
+  let Ropt := LeanQbe.T.FastInterp.RB64.optProgPar Rsa true LeanQbe.T.FastInterp.RB64.fiKernelProt
+  let P := Ropt.toFI"""
     else:
         frontend_lean = """  let P0 ← match compilePar M with
     | .ok p => pure p
-    | .error e => throw (IO.userError s!"compile failed: {reprStr e}")"""
+    | .error e => throw (IO.userError s!"compile failed: {reprStr e}")
+  let P := fusePar (slotAllocPar P0)"""
 
     post = (
         stg_fi.LOADER_POSTAMBLE
@@ -373,9 +374,6 @@ def pushInstrRec (out : ByteArray) (tag b0 b1 : UInt8) (u32_0 : UInt32)
 
 {post}
 
-def encodeSrcKind : LimbSrc → UInt8
-  | .zero => 0 | .uncond _ => 1 | .cond _ _ => 2
-
 def serializeP64 (pp : PackedProg) (entryIdx : Nat) : ByteArray := Id.run do
   let mut out := ByteArray.emptyWithCapacity (40 + pp.words.size + pp.consts.size + pp.fns.size * 16)
   for ch in [76, 81, 80, 54, 52, 86, 48, 49] do
@@ -386,7 +384,7 @@ def serializeP64 (pp : PackedProg) (entryIdx : Nat) : ByteArray := Id.run do
   out := pushU32 out (UInt32.ofNat pp.consts.size)
   out := pushU32 out (UInt32.ofNat pp.fns.size)
   out := pushU32 out (UInt32.ofNat pp.cold.size)
-  out := pushU32 out (UInt32.ofNat pp.limbs.size)
+  out := pushU32 out 0
   out := pushU32 out (UInt32.ofNat pp.stdKernels.size)
   out := out ++ pp.words
   out := out ++ pp.consts
@@ -399,22 +397,6 @@ def serializeP64 (pp : PackedProg) (entryIdx : Nat) : ByteArray := Id.run do
     out := pushU16 out 0
   for ins in pp.cold do
     out := encodeInstr out ins
-  for d in pp.limbs do
-    out := out.push (match d.op with | .add => 0 | .sub => 1)
-    out := out.push (encodeSrcKind d.srcA)
-    out := out.push (encodeSrcKind d.srcB)
-    out := out.push (if d.isRotated then 1 else 0)
-    out := pushU16 out d.srcA.ptrSlot
-    out := pushU16 out d.srcA.lenSlot
-    out := pushU16 out d.srcB.ptrSlot
-    out := pushU16 out d.srcB.lenSlot
-    out := pushU16 out d.sOut
-    out := pushU16 out d.sIdx
-    out := pushU16 out d.sLim
-    out := pushU16 out d.sCarry
-    out := pushU32 out (UInt32.ofNat d.headerOff)
-    out := pushU32 out (UInt32.ofNat d.bodyOff)
-    out := pushU32 out (UInt32.ofNat d.exitOff)
   for sk in pp.stdKernels do
     out := encodeStdKernelEntry out sk
   return out
@@ -430,7 +412,6 @@ open LeanQbe.T LeanQbe.T.FastInterp FiKissatArchiveEmit in
 def main : IO UInt32 := do
   let M := stageKissatFiMod
 {frontend_lean}
-  let P := fusePar (slotAllocPar P0)
   let pp := packProg P
   if !(checkPacked P pp) then
     throw (IO.userError "checkPacked validation failed on kissat")
@@ -442,7 +423,7 @@ def main : IO UInt32 := do
   | none => throw (IO.userError "decodeP64Prog roundtrip returned none")
   | some pp2 =>
     if pp2.words != pp.words || pp2.consts != pp.consts || pp2.cold != pp.cold ||
-       pp2.fns != pp.fns || pp2.limbs != pp.limbs || pp2.stdKernels != pp.stdKernels then
+       pp2.fns != pp.fns || pp2.stdKernels != pp.stdKernels then
       throw (IO.userError "decodeP64Prog roundtrip mismatch")
   IO.FS.writeBinFile "{out_esc}" blob
   let js := "{{\\"stem\\":\\"kissat\\",\\"entry\\":\\"kissat_solve_fi\\",\\"vm_ir\\":\\"{vm_ir}\\"" ++
@@ -960,6 +941,29 @@ LEAN_EXPORT lean_object *lean_nat_big_div(lean_object *a1, lean_object *a2) {
   return fi_compat_box_u128(fi_compat_unbox_u128(a1) / v2);
 }
 
+LEAN_EXPORT lean_object *l_List_reverse___redArg(lean_object *xs) {
+  lean_object *acc = lean_box(0u);
+  while (!lean_is_scalar(xs)) {
+    lean_object *next = lean_ctor_get(xs, 1);
+    if (lean_is_exclusive(xs)) {
+      lean_ctor_set(xs, 1, acc);
+      acc = xs;
+      xs = next;
+    } else {
+      lean_object *val = lean_ctor_get(xs, 0);
+      lean_inc(val);
+      lean_inc(next);
+      lean_dec_ref(xs);
+      lean_object *cell = lean_alloc_ctor(1u, 2u, 0u);
+      lean_ctor_set(cell, 0, val);
+      lean_ctor_set(cell, 1, acc);
+      acc = cell;
+      xs = next;
+    }
+  }
+  return acc;
+}
+
 LEAN_EXPORT lean_object *lean_apply_1(lean_object *f, lean_object *a1) {
   lean_closure_object *c = lean_to_closure(f);
   unsigned arity = c->m_arity;
@@ -1055,12 +1059,14 @@ for arch in arches:
         *lto_flags,
     ]
 
+    vm_noinline_cc, vm_noinline_ld = stg_fi.pack64_noinline_mllvm_flags(raw_vm_c)
     compile_tasks: list[tuple[str, list[str], pathlib.Path]] = []
     for mod in stg_fi.PACK64_VM_CLOSURE_MODULES:
         stem = mod.rsplit(".", 1)[-1]
         c_src = ir_dir / f"{mod.replace('.', '/')}.c"
         o_out = obj_dir / f"{stem}.o"
-        compile_tasks.append((stem, [str(clang23), *lean_common_flags, "-c", str(c_src), "-o", str(o_out)], o_out))
+        extra_cc = vm_noinline_cc if stem in ("Pack64VM", "Pack64VMStep", "CallBank") else []
+        compile_tasks.append((stem, [str(clang23), *lean_common_flags, *extra_cc, "-c", str(c_src), "-o", str(o_out)], o_out))
 
     loader_o = obj_dir / "FiPack64Loader.o"
     compile_tasks.append((
@@ -1105,6 +1111,7 @@ for arch in arches:
             "-O3",
             "-fno-semantic-interposition",
             "-Wno-unused-command-line-argument",
+            *vm_noinline_ld,
             *extra_lto_flags,
             "-static",
         ]
@@ -1164,13 +1171,19 @@ for arch in arches:
         capture_output=True, text=True, check=False,
     )
     if chk.returncode != 0 and arch == "x86_64" and "STRADDLE_64B=YES" in (chk.stderr + chk.stdout):
-        # 64B function alignment puts runPackedLoop___redArg entry at mod64=0 -> header mod64=40..60 (STRADDLE_64B=NO).
-        try_link(["-Wl,-mllvm,-align-all-functions=6"])
-        chk = subprocess.run(
-            [sys.executable, "-B", str(root / "scripts/check_pack64_vm.py"),
-             "--root", str(root), "--elf", str(out_bin), "--objdump", objdump_bin],
-            capture_output=True, text=True, check=False,
-        )
+        for retry_fl in (
+            ["-Wl,-mllvm,-align-all-functions=6"],
+            ["-Wl,-mllvm,-align-all-functions=5"],
+            ["-Wl,-mllvm,-x86-experimental-pref-innermost-loop-alignment=5"],
+        ):
+            try_link(retry_fl)
+            chk = subprocess.run(
+                [sys.executable, "-B", str(root / "scripts/check_pack64_vm.py"),
+                 "--root", str(root), "--elf", str(out_bin), "--objdump", objdump_bin],
+                capture_output=True, text=True, check=False,
+            )
+            if chk.returncode == 0 or "STRADDLE_64B=YES" not in (chk.stderr + chk.stdout):
+                break
 
     if chk.returncode != 0:
         sys.stderr.write(chk.stdout)

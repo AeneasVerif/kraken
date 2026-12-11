@@ -401,6 +401,7 @@ structure BbHdrFrame (h h' : FullHdr) : Prop where
   extend_len : h'.extend_len = h.extend_len
   d_cur : h'.d.cur = h.d.cur
   d_val : h'.d.val = h.d.val
+  first_reducible : h'.first_reducible = h.first_reducible
 
 /-- Combined `bbTopArrs` + `M6HdrExt` precondition for `kissat_binary_clauses_backbone`. -/
 structure BbTopOk (hp : BitVec 64) (h : FullHdr) (F0 : CNF Nat)
@@ -414,6 +415,7 @@ structure BbTopOk (hp : BitVec 64) (h : FullHdr) (F0 : CNF Nat)
   mrk_zero : ∀ v < h.max_vars.toNat, vs.mark[v]?.getD 0#8 = 0#8
   arena_nodup : ArenaVarsNodup h.arena_len.toNat vs.arena
   last_learned_wf : LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned
+  first_red_ok : FirstReducibleOk h.arena_len.toNat h.first_reducible vs.arena
   dense_zero : h.dense_mode = 0#64
 
 /-- Combined postcondition for `kissat_binary_clauses_backbone`. -/

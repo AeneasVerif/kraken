@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_move_redundant_claus
 public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_move_redundant_buffered
 public import LeanQbe.T.Examples.Kissat.Src.Collect
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
@@ -31,6 +32,7 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Collect
 open LeanQbe.T.Examples.Kissat.Src.Collect
+open LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
 
 private theorem end_buf_post_to_end_post {h : FullHdr}
     {ar arPre arOut arTail scr scr' scrOut rsns rsns' : List (BitVec 32)} {vals : List (BitVec 8)}
@@ -126,6 +128,27 @@ private theorem end_buf_post_to_end_post {h : FullHdr}
       rw [ite_eq_right hcond]
       rw [ite_eq_right hcond_npre] at h1
       exact h1
+
+private theorem end_buf_fred_ok {h : FullHdr}
+    {arPre arOut arTail scr scr' rsns rsns' : List (BitVec 32)} {vals : List (BitVec 8)}
+    {fr dst mid : Nat} (hdst_lt : dst < 2 ^ 64)
+    (hbuf_post : MoveBufPost h arPre scr rsns arOut scr' rsns' vals fr mid dst) :
+    let fred' := if mid < dst then BitVec.ofNat 64 mid else 0xFFFFFFFF#64
+    fred' = 0xFFFFFFFF#64 ∨ RefInChain (arOut ++ arTail) fr dst fred'.toNat := by
+  obtain ⟨harOut_len, _, _, _, _, _, hmv_irred, hmv_red, _, _⟩ := hbuf_post
+  let ar' := arOut ++ arTail
+  have har_eq : ∀ i, i < dst → ar'[i]? = arOut[i]? := fun i hi =>
+    List.getElem?_append_left (by omega)
+  have hmv_irred' : MoveRangeChain ar' fr mid 0 :=
+    moveRangeChain_congr hmv_irred (fun i _ hi => har_eq i (by omega))
+  have hmv_red' : MoveRangeChain ar' mid dst (dst - mid) :=
+    moveRangeChain_congr hmv_red (fun i _ hi => har_eq i hi)
+  by_cases hlt : mid < dst
+  · dsimp only; rw [ite_eq_left hlt]
+    right
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hlt hdst_lt)]
+    exact refInChain_append_right hmv_irred' (moveRangeChain_head_of_lt hmv_red' hlt)
+  · dsimp only; rw [ite_eq_right hlt]; exact Or.inl rfl
 
 private theorem count_inv_exit {ar : List (BitVec 32)} {fr dst rw0 p rwc : Nat}
     (hp_dst : p ≤ dst) (hnl : ¬ (p % 2 ^ 64 < dst)) (hdst_lt : dst < 2 ^ 64)
@@ -288,7 +311,7 @@ public theorem kissat_move_redundant_clauses_to_end_wp (Γ : Env)
                       hfr_dst hdst_cap har_len rfl htail_len hbuf_post hscrOut_len hmv_orig
                     refine hQ (arOut ++ ar.drop dst.toNat) scrOut rsns'
                       (if mid < dst.toNat then BitVec.ofNat 64 mid else 0xFFFFFFFF#64)
-                      (dst.toNat - mid) m' hend ?_
+                      (dst.toNat - mid) m' hend (end_buf_fred_ok dst.isLt hbuf_post) ?_
                     have harOut_len := hbuf_post.1
                     rw [array_i32_split_at h.arena (arOut ++ ar.drop dst.toNat) dst.toNat
                         (by rw [List.length_append, harOut_len, htail_len]; omega),
@@ -326,7 +349,7 @@ public theorem kissat_move_redundant_clauses_to_end_wp (Γ : Env)
                       hfr_dst hdst_cap har_len rfl hbufOut_len hbuf_post hscr_len hmv_orig
                     refine hQ (arOut ++ bufOut) scr rsns'
                       (if mid < dst.toNat then BitVec.ofNat 64 mid else 0xFFFFFFFF#64)
-                      (dst.toNat - mid) m' hend ?_
+                      (dst.toNat - mid) m' hend (end_buf_fred_ok dst.isLt hbuf_post) ?_
                     rw [array_i32_split_at h.arena (arOut ++ bufOut) dst.toNat
                         (by rw [List.length_append, harOut_len, hbufOut_len]; omega),
                       List.take_left' harOut_len, List.drop_left' harOut_len, hp_eq2]
@@ -549,6 +572,7 @@ public theorem kissat_move_redundant_clauses_to_end_wp (Γ : Env)
                             ftactic =>
                               refine hQ arCurr scr rsns first_red rw0 _ ⟨harC_len, hscr_len,
                                 rfl, harC_pre, hmvC_p, fun r hr => ?_, fun v hv => ?_⟩
+                                (Or.inr (moveRangeChain_head_of_lt hmvC_p hfr_dst))
                                 (by framecalc)
                               · obtain ⟨h0, hsrc, h1_eq, hsz_r, hcp_r⟩ := hblkC r hr
                                 exact ⟨h0, r, hsrc, Or.inr h1_eq, hsz_r, hcp_r⟩

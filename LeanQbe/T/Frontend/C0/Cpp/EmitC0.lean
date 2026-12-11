@@ -91,6 +91,8 @@ mutual
     | .int false n => s!"u{n}"
     | .int true n => s!"i{n}"
     | .f64 => "f64"
+    | .v4f64 => "v4f64"
+    | .v8f64 => "v8f64"
     | .ptr elem => s!"{emitC0Type elem} *"
     | .array elem (some len) => s!"{emitC0Type elem}[{len}]"
     | .array elem none => s!"{emitC0Type elem}[]"
@@ -155,8 +157,13 @@ partial def emitC0Expr : Expr → String
   | .arrow e fld => s!"({emitC0Expr e})->{fld}"
   | .index a i => s!"({emitC0Expr a})[{emitC0Expr i}]"
   | .call fn args =>
-    let argStr := String.intercalate ", " (args.map emitC0Expr)
-    s!"{fn}({argStr})"
+    match parseCallTableCallee? fn, args with
+    | some tbl, idx :: rest =>
+      let argStr := String.intercalate ", " (rest.map emitC0Expr)
+      s!"{tbl}[{emitC0Expr idx}]({argStr})"
+    | _, _ =>
+      let argStr := String.intercalate ", " (args.map emitC0Expr)
+      s!"{fn}({argStr})"
 
 /-- Pretty-print a `C0.LVal`. -/
 partial def emitC0LVal : LVal → String
@@ -202,13 +209,20 @@ partial def emitC0Stmt (ind : Nat) : Stmt → String
     s!"{indentStr ind}{emitC0LVal lv}{op};"
   | .callStmt lhs fn args =>
     let pad := indentStr ind
-    let argStr := String.intercalate ", " (args.map emitC0Expr)
+    let callStr :=
+      match parseCallTableCallee? fn, args with
+      | some tbl, idx :: rest =>
+        let argStr := String.intercalate ", " (rest.map emitC0Expr)
+        s!"{tbl}[{emitC0Expr idx}]({argStr})"
+      | _, _ =>
+        let argStr := String.intercalate ", " (args.map emitC0Expr)
+        s!"{fn}({argStr})"
     match lhs with
-    | [] => s!"{pad}{fn}({argStr});"
-    | [t] => s!"{pad}{emitCallTarget t} = {fn}({argStr});"
+    | [] => s!"{pad}{callStr};"
+    | [t] => s!"{pad}{emitCallTarget t} = {callStr};"
     | ts =>
       let lhsStr := String.intercalate ", " (ts.map emitCallTarget)
-      s!"{pad}({lhsStr}) = {fn}({argStr});"
+      s!"{pad}({lhsStr}) = {callStr};"
   | .ifStmt cond thn els? =>
     let pad := indentStr ind
     let thnStr := emitC0Stmt ind thn
@@ -292,9 +306,32 @@ def emitC0Decl : Decl → String
     s!"_Static_assert({emitC0Expr cond}, \"{escapeCString msg}\");"
   | .pragma p => emitPragma p
 
+/-- Pretty-print a top-level `C0.CallTableDecl`. -/
+def emitC0CallTable (ct : CallTableDecl) : String :=
+  let pStr :=
+    if ct.paramTys.isEmpty then ""
+    else String.intercalate ", " (ct.paramTys.map fun t => emitDeclarator t none)
+  let retStr := match ct.retTy with
+    | .void => "()"
+    | .tuple ts => "(" ++ String.intercalate ", " (ts.map emitC0Type) ++ ")"
+    | t => "(" ++ emitC0Type t ++ ")"
+  let tgtStr :=
+    if ct.targets.isEmpty then "{}"
+    else "{ " ++ String.intercalate ", " ct.targets ++ " }"
+  s!"call_table {ct.name} : ({pStr}) -> {retStr} = {tgtStr};"
+
 /-- Pretty-print a full `C0.TranslationUnit` as readable, valid C0 source code. -/
 def emitC0TU (tu : TranslationUnit) : String :=
-  String.intercalate "\n\n" (tu.decls.map emitC0Decl)
+  if tu.callTables.isEmpty then
+    String.intercalate "\n\n" (tu.decls.map emitC0Decl)
+  else
+    let isTypeDecl : Decl → Bool
+      | .typedef _ _ | .structDef _ | .enumConsts _ | .constTable _ => true
+      | _ => false
+    let typeParts := (tu.decls.filter isTypeDecl).map emitC0Decl
+    let fnParts := (tu.decls.filter fun d => !isTypeDecl d).map emitC0Decl
+    let ctParts := tu.callTables.map emitC0CallTable
+    String.intercalate "\n\n" (typeParts ++ ctParts ++ fnParts)
 
 /-- Pretty-print only `typedef`, `struct`/`union`, and `enum` declarations of `tu`
 for zero-diff integration with `C0.RecordBytesElab.elabC0RecordBytes`. -/

@@ -156,7 +156,9 @@ open LeanQbe.T
 def armOpIns {sig rs : List Ty} (code : OpCode sig rs) (pas : Tup (PArg Reg Empty ArmCond) sig)
     (dsts : Tup (PDst Reg Empty ArmCond) rs) (vh : VariantHint) : Option (List Instr × FlagMask) :=
   match sig, rs, code, pas, dsts with
-  | _, _, .copy .bool, (pa, ()), (.gpr (.reg d), ()) => armBoolOpIns (.copy .bool) (pa, ()) d
+  | _, _, .copy .bool, (pa, ()), (.gpr (.reg d), ())
+  | _, _, .declassify .bool, (pa, ()), (.gpr (.reg d), ()) =>
+    armBoolOpIns (.copy .bool) (pa, ()) d
   | _, _, .and .bool, (pa, pb, ()), (.gpr (.reg d), ()) =>
     armBoolOpIns (.and .bool) (pa, pb, ()) d
   | _, _, .or .bool, (pa, pb, ()), (.gpr (.reg d), ()) =>
@@ -164,7 +166,8 @@ def armOpIns {sig rs : List Ty} (code : OpCode sig rs) (pas : Tup (PArg Reg Empt
   | _, _, .xor .bool, (pa, pb, ()), (.gpr (.reg d), ()) =>
     armBoolOpIns (.xor .bool) (pa, pb, ()) d
   | _, _, .not .bool, (pa, ()), (.gpr (.reg d), ()) => armBoolOpIns (.not .bool) (pa, ()) d
-  | _, _, .copy (.bits n), (pa, ()), (.gpr (.reg d), ()) =>
+  | _, _, .copy (.bits n), (pa, ()), (.gpr (.reg d), ())
+  | _, _, .declassify (.bits n), (pa, ()), (.gpr (.reg d), ()) =>
     if [8, 16, 32, 64].contains n then armCopyBitsIns n pa d else none
   | _, _, .bitcast (.bits m) (.bits n) _, (pa, ()), (.gpr (.reg d), ()) =>
     if [8, 16, 32, 64].contains m && [8, 16, 32, 64].contains n then
@@ -276,7 +279,8 @@ def armOp {sig rs : List Ty} (code : OpCode sig rs) (pas : Tup (PArg Reg Empty A
 @[expose] def armSupportsScalarOp {sig rs : List Ty} (code : OpCode sig rs)
     (_args : Tup (Arg (fun _ => Unit)) sig) : Bool :=
   match sig, rs, code with
-  | _, _, .copy (.bits n) | _, _, .add (.bits n) | _, _, .sub (.bits n) | _, _, .mul (.bits n)
+  | _, _, .copy (.bits n) | _, _, .declassify (.bits n)
+  | _, _, .add (.bits n) | _, _, .sub (.bits n) | _, _, .mul (.bits n)
   | _, _, .neg (.bits n) | _, _, .and (.bits n) | _, _, .or (.bits n) | _, _, .xor (.bits n)
   | _, _, .not (.bits n) | _, _, .shl (.bits n) | _, _, .lshr (.bits n) | _, _, .ashr (.bits n)
   | _, _, .rotl (.bits n) | _, _, .rotr (.bits n) | _, _, .ofBool n
@@ -284,7 +288,7 @@ def armOp {sig rs : List Ty} (code : OpCode sig rs) (pas : Tup (PArg Reg Empty A
   | _, _, .udiv0 n | _, _, .sdiv0 n | _, _, .urem0 n | _, _, .srem0 n
   | _, _, .cmp _ (.bits n) _ _
   | _, _, .select (.bits n) => [8, 16, 32, 64].contains n
-  | _, _, .copy .bool | _, _, .and .bool | _, _, .or .bool
+  | _, _, .copy .bool | _, _, .declassify .bool | _, _, .and .bool | _, _, .or .bool
   | _, _, .xor .bool | _, _, .not .bool => true
   | _, _, .bswap (.bits n) => [16, 32, 64].contains n
   | _, _, .clz n | _, _, .cls n | _, _, .rbit n | _, _, .ctz n

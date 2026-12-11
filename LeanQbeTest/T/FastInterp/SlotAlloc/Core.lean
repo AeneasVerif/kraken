@@ -218,7 +218,7 @@ private def scaleEntryFn : Fn :=
   }
 
 private def scaleMod : Module :=
-  ⟨[scale4Fn, scaleEntryFn], [], []⟩
+  ⟨[scale4Fn, scaleEntryFn], [], [], []⟩
 
 private def scaleEnv : Env
   | "scale4", [.bits 64], [.bits 64] =>
@@ -330,7 +330,7 @@ private def zextLoopFn : Fn :=
           .let_ (op2 (.sub i64) (.var lim) (.var lim)) fun (z0, ()) =>
           .jump lp (.var z0, .var z0, ()))⟩
 
-private def zextLoopMod : Module := ⟨[zextLoopFn], [], []⟩
+private def zextLoopMod : Module := ⟨[zextLoopFn], [], [], []⟩
 
 private def zextBlockProg : Prog := {
   code := #[

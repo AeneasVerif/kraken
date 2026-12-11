@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Logic.Rules
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
 import LeanQbe.T.Logic.Ops
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
@@ -20,6 +21,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Lib.RadixSortLemmas
 
 open Std.ExtHashMap LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
+open LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
 
 /-! ## 1. Closed-Form Stride-8, Offset, Byte-Extract & Truncation Lemmas -/
 
@@ -135,19 +137,6 @@ private theorem rdxPlace_inj {f : Nat → Nat} {n i j : Nat}
   · exact rdxPlace_inj_lt hlt hj
   · exact absurd rfl hij
   · exact Ne.symm (rdxPlace_inj_lt hgt hi)
-private theorem perm_of_nodup_subset_len {α : Type _} [DecidableEq α] {xs ys : List α}
-    (hnd : xs.Nodup) (hsub : ∀ x ∈ xs, x ∈ ys) (hlen : xs.length = ys.length) : xs.Perm ys := by
-  induction xs generalizing ys with
-  | nil => cases ys with | nil => exact .nil | cons _ _ => simp at hlen
-  | cons a t ih =>
-    have ha_nd := List.nodup_cons.mp hnd
-    obtain ⟨l1, l2, rfl⟩ := List.append_of_mem (hsub a List.mem_cons_self)
-    refine (List.Perm.cons a (ih ha_nd.2 (fun x hx => ?_)
-      (by simp only [List.length_cons, List.length_append] at hlen ⊢; omega))).trans
-      List.perm_middle.symm
-    have hxy := hsub x (List.mem_cons_of_mem a hx)
-    simp only [List.mem_append, List.mem_cons] at hxy ⊢
-    exact hxy.elim Or.inl (fun h => h.elim (fun h' => absurd (h' ▸ hx) ha_nd.1) Or.inr)
 private theorem rdx_place_surj {f : Nat → Nat} {n : Nat} :
     ((List.finRange n).map (fun i : Fin n => (⟨rdxPlace f n i.1, rdxPlace_lt i.2⟩ : Fin n))).Perm
       (List.finRange n) ∧ ∀ u < n, ∃ iu < n, rdxPlace f n iu = u := by
@@ -417,15 +406,15 @@ public theorem rdx_jnz_ne {w : Nat} {a b : Arg Val (.bits w)} {e₁ e₂ : Expr 
 public theorem rdx_zext_32_64 {a : Arg Val i32} {k : Tup Val [i64] → Expr Val Cont []}
     (hk : wp Γ Q X (k (a.val.setWidth 64, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.zext 32 64) (a, ())) k) m := by
-  rw [wp_let_zext_eq]; exact ⟨by decide, hk⟩
+  rw [wp_let_zext_eq]; exact hk
 public theorem rdx_sext_32_64 {a : Arg Val i32} {k : Tup Val [i64] → Expr Val Cont []}
     (hk : wp Γ Q X (k (a.val.signExtend 64, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.sext 32 64) (a, ())) k) m := by
-  rw [wp_let_sext_eq]; exact ⟨by decide, hk⟩
+  rw [wp_let_sext_eq]; exact hk
 public theorem rdx_trunc_64_32 {a : Arg Val i64} {k : Tup Val [i32] → Expr Val Cont []}
     (hk : wp Γ Q X (k (a.val.setWidth 32, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.trunc 64 32) (a, ())) k) m := by
-  rw [wp_let_trunc_eq]; exact ⟨by decide, hk⟩
+  rw [wp_let_trunc_eq]; exact hk
 public theorem rdx_byte64 {x shift : BitVec 64} {k : Tup Val [i64] → Expr Val Cont []}
     (hsh : shift.toNat < 64) (hk : wp Γ Q X (k ((x >>> shift.toNat) &&& 255#64, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.lshr i64) (.var x, .var shift, ())) fun p =>
@@ -632,7 +621,7 @@ public theorem rdx_zero_cnt64_wp {cnt_ptr : BitVec 64} {cnt : List (BitVec 64)}
   exact rdx_zero_cnt_w_wp (by decide) (fun b => (bv64_mul8_eq b).symm) hcnt hm
     fun b cnt1 m1 hb hlen hz hm1 => hnext b cnt1 m1 hb hlen hz (by rwa [array64_eq_array])
 private theorem rdx_prefix_cnt_w_wp {w : Nat} {stride : BitVec 64}
-    (hb : (Ty.bits w).bytes ≤ 2 ^ 64) (hf_no : (Ty.bits w).hasFloat = false)
+    (hb : (Ty.bits w).bytes ≤ 2 ^ 64) (_hf_no : (Ty.bits w).hasFloat = false)
     (hmul : ∀ b : BitVec 64, b * stride = BitVec.ofNat 64 ((Ty.bits w).bytes * b.toNat))
     {f : Nat → Nat} {n : Nat} {cnt_ptr : BitVec 64} {cnt : List (BitVec w)}
     {Frame : Mem 64 → Prop} {m : Mem 64} {next : Tup Val [i64, .bits w] → Expr Val Cont []}
@@ -679,7 +668,7 @@ private theorem rdx_prefix_cnt_w_wp {w : Nat} {stride : BitVec 64}
     rw [wp_let_mul_eq, wp_let_add_eq]; dsimp only [Ty.hasFloat, lift2, Arg.val]
     refine wp_store_array (i := b.toNat) hb (congrArg (cnt_ptr + ·) (hmul b)) hb_len hm1
       fun m2 hm2 => ?_
-    rw [wp_let_add_eq, ite_eq_right (by simp [hf_no]), wp_let_add_eq]
+    rw [wp_let_add_eq, wp_let_add_eq]
     dsimp only [Ty.hasFloat, lift2, Arg.val]; rw [wp_jump]
     exact ih (b + 1#64, pos + cnt1[b.toNat]'hb_len, cnt1.set b.toNat pos) m2
       (by dsimp only; rw [hbp1]; pruned_omega)

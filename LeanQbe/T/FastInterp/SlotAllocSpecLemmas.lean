@@ -102,6 +102,13 @@ public theorem remapSlots_ne_call {src : Slot → Slot} {d0 d1 argB retB resB : 
   cases hins : ins <;> rw [hins] at hnc hc <;>
     first | exact absurd rfl (hnc _ _ _) | (dsimp only [remapSlots] at hc; cases hc)
 
+public theorem remapSlots_ne_callTable {src : Slot → Slot} {d0 d1 argB retB resB : Slot}
+    {ins : Instr} (hnct : ∀ t i a r ar rc, ins ≠ .callTable t i a r ar rc) :
+    ∀ t i a r ar rc, remapSlots src d0 d1 argB retB resB ins ≠ .callTable t i a r ar rc := by
+  intro t i a r ar rc hc
+  cases hins : ins <;> rw [hins] at hnct hc <;>
+    first | exact absurd rfl (hnct _ _ _ _ _ _) | (dsimp only [remapSlots] at hc; cases hc)
+
 
 public theorem certRel_of_edge_match {P : Prog} (ctx : SlotAllocCtx P) {idx t : Nat}
     (hidx : idx < P.fns.size) (ht : t < (ctx.slice hidx).size)
@@ -317,6 +324,7 @@ public theorem certRel_of_edge_same {P : Prog} (ctx : SlotAllocCtx P) {idx k t :
     (hf1_len : f.length = P.fns[idx].numSlots.toNat)
     (hf'1_len : f'A.length = (ctx.fn' hidx).numSlots.toNat)
     (h0 : instrDef0? ins = none) (hnc : ∀ fn a r, ins ≠ .call fn a r)
+    (hnct : ∀ t i a r ar rc, ins ≠ .callTable t i a r ar rc)
     (hsk_cp : skipped = true → isCopyInstr ins = none)
     (hfrA : CertFrameRel P.fns[idx].numSlots.toNat (ctx.fn' hidx).numSlots.toNat
       ((ctx.liveIn hidx).getD k #[]) row
@@ -365,6 +373,7 @@ public theorem certRel_of_edge_same {P : Prog} (ctx : SlotAllocCtx P) {idx k t :
         rw [h1, h0] at hall; dsimp only at hall
         cases hci : ins with
         | call f a r => exact absurd hci (hnc f a r)
+        | callTable t i a r ar rc => exact absurd hci (hnct t i a r ar rc)
         | _ =>
           simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hall
           exact hall
@@ -485,7 +494,9 @@ public theorem finish_same {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.State}
       ((certAt ctx hidx).vConst.getD k #[]) dfPre pcA peA s.frame s'A.frame)
     (hstk : StackRel_S ctx s.retCount s.stk s'A.stk)
     (h0 : instrDef0? ins = none) (hnc : ∀ fn a r, ins ≠ .call fn a r)
+    (hnct : ∀ t i a r ar rc, ins ≠ .callTable t i a r ar rc)
     (h0' : instrDef0? ins' = none) (hnc' : ∀ fn a r, ins' ≠ .call fn a r)
+    (hnct' : ∀ t i a r ar rc, ins' ≠ .callTable t i a r ar rc)
     (hms : t ∈ instrSuccs P.fns[idx].entry.toNat (ctx.slice hidx).size k ins)
     (hsucc : checkCertSuccEdge P.fns P.fns[idx].numSlots.toNat (ctx.fn' hidx).numSlots.toNat
       (ctx.liveIn hidx) (ctx.cmap hidx) (certAt ctx hidx) ins ((ctx.cmap hidx).getD k #[]) dfPre
@@ -499,12 +510,14 @@ public theorem finish_same {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.State}
   have hnd : ∀ v, isDefSlot P.fns ins v = false := fun v => by
     have ⟨_, hnd⟩ := saDescrNoDef_props (fns := P.fns) (d := ins.sem)
       (by rwa [← instrDef0?_eq_descr])
-      (fun fn a r h => hnc fn a r (by cases ins <;> dsimp only [Instr.sem] at h <;> simp_all))
+      (fun fn a r h => by cases ins <;> first | exact absurd rfl (hnc _ _ _) | cases h)
+      (fun t i a r ar rc h => by
+        cases ins <;> first | exact absurd rfl (hnct _ _ _ _ _ _) | cases h)
     rw [sa_isDefSlot_eq_descr]; exact hnd v
-  have hvc_eq := nextOutVC_eq_of_noDef P.fns ((certAt ctx hidx).vConst.getD k #[]) h0 hnc
-  have hp_eq := nextOutPhys_eq_of_noDef P.fns pcA peA h0' hnc'
+  have hvc_eq := nextOutVC_eq_of_noDef P.fns ((certAt ctx hidx).vConst.getD k #[]) h0 hnc hnct
+  have hp_eq := nextOutPhys_eq_of_noDef P.fns pcA peA h0' hnc' hnct'
   refine certRel_of_edge_same ctx hidx ht ⟨hpc1, rfl, hs_rc⟩ ⟨hpc'1, rfl, hs'_rc⟩ rfl hstk
-    hfrA.f_len hfrA.f'_len h0 hnc (fun h => by cases h) hfrA ?_ ?_ ?_ ?_ hsucc
+    hfrA.f_len hfrA.f'_len h0 hnc hnct (fun h => by cases h) hfrA ?_ ?_ ?_ ?_ hsucc
   · intro v c hv hvc; rw [hvc_eq] at hvc; exact hfrA.vc_ok v hv c hvc
   · intro p c hp hpc; rw [hp_eq] at hpc; exact hfrA.pc_ok p hp c hpc
   · intro p q hp hpe; rw [hp_eq] at hpe
@@ -561,9 +574,9 @@ private theorem step_spec_const_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : A
     (conv => lhs; unfold AVM.step; rw [hs_pc, hc]); exact hdstep
   have hstepP' : AVM.step ctx.P' s'A =
       .next { s'A with pc := s'A.pc + 1, frame := AVM.frameSet s'A.frame d0 imm } := by
-    unfold AVM.step; rw [hc', hins']; simp [remapInstr, Instr.sem, AVM.dstep]
+    dsimp only [AVM.step]; rw [hc', hins']; rfl
   have hd0 : d0.toNat < (ctx.fn' hidx).numSlots.toNat := by
-    rw [hins'] at hwf'; simp only [Instr.wf, decide_eq_true_eq] at hwf'
+    rw [hins'] at hwf'; dsimp only [Instr.wf] at hwf'; simp only [decide_eq_true_eq] at hwf'
     have hns'_eq : (ctx.fn' hidx).numSlots.toNat = (ctx.b hidx).newNumSlots.toNat :=
       congrArg UInt16.toNat (ctx.fn'_info hidx).2.2.2.2.1
     omega
@@ -798,7 +811,8 @@ private theorem spec_select_copy_ok {P : Prog} (ctx : SlotAllocCtx P) {s s'A : A
         false false d0 d1 retB t = true) :
     ∃ s₁ s₁', AVM.step P s = .next s₁ ∧ AVM.step ctx.P' s'A = .next s₁' ∧
       StateRel_S ctx s₁ s₁' := by
-  simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf_ins
+  dsimp only [Instr.wf] at hwf_ins
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf_ins
   rw [sa_forEachUse_eq_descr] at huse
   dsimp only [Instr.sem, saDescrForEachUse] at huse
   simp only [Bool.and_eq_true] at huse
@@ -818,8 +832,8 @@ private theorem spec_select_copy_ok {P : Prog} (ctx : SlotAllocCtx P) {s s'A : A
         (by simpa only [Array.getD, Bool.not_eq_true'] using hmb)
       exact spec_alu_step_ok ctx hidx hk hins hs'_pc hs_rc hs'_rc hmem hfrA hstk hevN
         rfl rfl h0' h1' hwf_ins.1.1.1 hd0 rfl hnt'
-        (by (conv => lhs; unfold AVM.step; rw [hs_pc, hc])
-            simp [Instr.sem, AVM.dstep, hc_fg])
+        (by (conv => lhs; dsimp only [AVM.step]; rw [hs_pc, hc])
+            dsimp only [Instr.sem, AVM.dstep]; rw [hc_fg]; rfl)
         (hstepP' _ hfr_b.symm) (fun _ h => absurd h (hnot_movI _))
         (fun w hw => ⟨(hcp_eq w hw).symm ▸ hx_lt, (hcp_eq w hw).symm ▸ hfr_b⟩)
         hfall hsucc_all hs_pc
@@ -830,11 +844,112 @@ private theorem spec_select_copy_ok {P : Prog} (ctx : SlotAllocCtx P) {s s'A : A
         (by simpa only [Array.getD, Bool.not_eq_true'] using hma)
       exact spec_alu_step_ok ctx hidx hk hins hs'_pc hs_rc hs'_rc hmem hfrA hstk hevN
         rfl rfl h0' h1' hwf_ins.1.1.1 hd0 rfl hnt'
-        (by (conv => lhs; unfold AVM.step; rw [hs_pc, hc])
-            simp [Instr.sem, AVM.dstep, hc_fg, hnz])
+        (by (conv => lhs; dsimp only [AVM.step]; rw [hs_pc, hc])
+            dsimp only [Instr.sem, AVM.dstep]; rw [hc_fg]; simp only [hnzb, ↓reduceIte])
         (hstepP' _ hfr_a.symm) (fun _ h => absurd h (hnot_movI _))
         (fun w hw => ⟨(hcp_eq w hw).symm ▸ hx_lt, (hcp_eq w hw).symm ▸ hfr_a⟩)
         hfall hsucc_all hs_pc
+
+private def isAluSpecOut : Instr → Bool
+  | .addI .. | .subI .. | .negM .. | .mulI .. | .andI .. | .orI .. | .xorI ..
+  | .shlI .. | .lshrI .. | .cmpI .. | .mov .. | .zext ..
+  | .jeqI .. | .jneI .. | .jmp .. => true
+  | _ => false
+
+private theorem sp2 {ins' : Instr} {p1 p2}
+    (h : checkSpecWithUses._sparseCasesOn_2 (motive := fun _ => Bool) ins' p1 p2
+      (fun _ => false) = true) :
+    isAluSpecOut ins' = true := by cases ins' <;> first | rfl | exact Bool.noConfusion h
+
+private theorem sp3 {ins' : Instr} {p1 p2 p3}
+    (h : checkSpecWithUses._sparseCasesOn_3 (motive := fun _ => Bool) ins' p1 p2 p3
+      (fun _ => false) = true) :
+    isAluSpecOut ins' = true := by cases ins' <;> first | rfl | exact Bool.noConfusion h
+
+private theorem sp4 {ins' : Instr} {p1 p2}
+    (h : checkSpecWithUses._sparseCasesOn_4 (motive := fun _ => Bool) ins' p1 p2
+      (fun _ => false) = true) :
+    isAluSpecOut ins' = true := by cases ins' <;> first | rfl | exact Bool.noConfusion h
+
+private theorem sp5 {ins' : Instr} {p1 p2}
+    (h : checkSpecWithUses._sparseCasesOn_5 (motive := fun _ => Bool) ins' p1 p2
+      (fun _ => false) = true) :
+    isAluSpecOut ins' = true := by cases ins' <;> first | rfl | exact Bool.noConfusion h
+
+private theorem sp6 {ins' : Instr} {p1 p2}
+    (h : checkSpecWithUses._sparseCasesOn_6 (motive := fun _ => Bool) ins' p1 p2
+      (fun _ => false) = true) :
+    isAluSpecOut ins' = true := by cases ins' <;> first | rfl | exact Bool.noConfusion h
+
+private theorem sp7 {ins' : Instr} {p1 p2}
+    (h : checkSpecWithUses._sparseCasesOn_7 (motive := fun _ => Bool) ins' p1 p2
+      (fun _ => false) = true) :
+    isAluSpecOut ins' = true := by cases ins' <;> first | rfl | exact Bool.noConfusion h
+
+private theorem sp8 {ins' : Instr} {p1 p2}
+    (h : checkSpecWithUses._sparseCasesOn_8 (motive := fun _ => Bool) ins' p1 p2
+      (fun _ => false) = true) :
+    isAluSpecOut ins' = true := by cases ins' <;> first | rfl | exact Bool.noConfusion h
+
+private theorem sp9 {ins' : Instr} {p1 p2}
+    (h : checkSpecWithUses._sparseCasesOn_9 (motive := fun _ => Bool) ins' p1 p2
+      (fun _ => false) = true) :
+    isAluSpecOut ins' = true := by cases ins' <;> first | rfl | exact Bool.noConfusion h
+
+private theorem sp10 {ins' : Instr} {p1 p2}
+    (h : checkSpecWithUses._sparseCasesOn_10 (motive := fun _ => Bool) ins' p1 p2
+      (fun _ => false) = true) :
+    isAluSpecOut ins' = true := by cases ins' <;> first | rfl | exact Bool.noConfusion h
+
+private theorem sp11 {ins' : Instr} {p1 p2 p3}
+    (h : checkSpecWithUses._sparseCasesOn_11 (motive := fun _ => Bool) ins' p1 p2 p3
+      (fun _ => false) = true) :
+    isAluSpecOut ins' = true := by cases ins' <;> first | rfl | exact Bool.noConfusion h
+
+private theorem sp12 {ins' : Instr} {p1 p2}
+    (h : checkSpecWithUses._sparseCasesOn_12 (motive := fun _ => Bool) ins' p1 p2
+      (fun _ => false) = true) :
+    isAluSpecOut ins' = true := by cases ins' <;> first | rfl | exact Bool.noConfusion h
+
+private theorem sp13 {ins' : Instr} {p1 p2}
+    (h : checkSpecWithUses._sparseCasesOn_13 (motive := fun _ => Bool) ins' p1 p2
+      (fun _ => false) = true) :
+    isAluSpecOut ins' = true := by cases ins' <;> first | rfl | exact Bool.noConfusion h
+
+private theorem sp14 {ins' : Instr} {p1}
+    (h : checkSpecWithUses._sparseCasesOn_14 (motive := fun _ => Bool) ins' p1
+      (fun _ => false) = true) :
+    isAluSpecOut ins' = true := by cases ins' <;> first | rfl | exact Bool.noConfusion h
+
+private theorem ite_false_eq {α : Type} {a b : α} :
+    (if (false = true) then a else b) = b := rfl
+
+private theorem checkSpec_isAluSpecOut
+    {fns : Array FnInfo} {fn : FnInfo} {vc : Slot → Option UInt64}
+    {matOk : Slot → Bool} {row : Array Slot} {d0 d1 argB retB resB : Slot}
+    {ins ins' : Instr}
+    (heqF : (ins' == remapSlots (fun s => row.getD s.toNat 0) d0 d1 argB retB resB ins) = false)
+    (hevN : evalConstInstr vc ins = none)
+    (hspec : checkSpecWithUses fns fn vc matOk row d0 d1 argB retB resB ins ins' = true) :
+    isAluSpecOut ins' = true := by
+  dsimp only [checkSpecWithUses] at hspec
+  rw [heqF, ite_false_eq, hevN] at hspec
+  dsimp only at hspec
+  unfold checkSpecWithUses.match_1 at hspec
+  cases ins with
+  | addM _ _ _ _ => exact sp2 hspec
+  | subM _ _ _ _ => exact sp3 hspec
+  | mulM _ _ _ _ => exact sp4 hspec
+  | and _ _ _ => exact sp5 hspec
+  | or _ _ _ => exact sp6 hspec
+  | xor _ _ _ => exact sp7 hspec
+  | shlM _ _ _ _ _ => exact sp8 hspec
+  | lshr _ _ _ _ => exact sp9 hspec
+  | cmp _ _ _ _ _ => exact sp10 hspec
+  | select _ _ _ _ => exact sp11 hspec
+  | jeq _ _ _ => exact sp12 hspec
+  | jne _ _ _ => exact sp13 hspec
+  | _ => exact sp14 hspec
 
 private theorem step_spec_alu_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.State}
     {idx : Nat} (hidx : idx < P.fns.size) {k j : Nat} (hk : k < (ctx.slice hidx).size)
@@ -884,14 +999,18 @@ private theorem step_spec_alu_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM
   have hvc_ok : ∀ (a : Slot), a.toNat < P.fns[idx].numSlots.toNat → ∀ c,
       vc.getD a.toNat none = some c → AVM.frameGet s.frame a = c :=
     fun a ha c hca => hfrA.vc_ok a.toNat ha c hca
-  unfold checkSpecWithUses at hspec
-  simp only [heqF, Bool.false_eq_true, ↓reduceIte, hevN] at hspec
+  have hout := checkSpec_isAluSpecOut heqF hevN hspec
+  dsimp only [checkSpecWithUses] at hspec
+  rw [heqF, ite_false_eq, hevN] at hspec
+  dsimp only at hspec
   cases ins' with
   | addI d0' a' imm m' =>
     cases ins with
     | addM sd a b m =>
+      unfold checkSpecWithUses.match_1 at hspec; dsimp only at hspec
       simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hspec
-      simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf_ins hwf'
+      dsimp only [Instr.wf] at hwf_ins hwf'
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf_ins hwf'
       rw [sa_forEachUse_eq_descr] at huse
       dsimp only [Instr.sem, saDescrForEachUse] at huse
       simp only [Bool.and_eq_true] at huse
@@ -899,21 +1018,26 @@ private theorem step_spec_alu_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM
       exact spec_comm_bin_ok ctx hidx hk sd d0' hins hs_pc hs'_pc hs_rc hs'_rc hmem hfrA hstk hevN
         rfl rfl rfl rfl hwf_ins.1.1 (hns'_eq ▸ hwf'.1) rfl rfl hwf_ins.1.2 hwf_ins.2 huse.1 huse.2
         hbr
-        (fun hb => ⟨by (conv => lhs; unfold AVM.step; rw [hs_pc, hc])
-                       simp [Instr.sem, AVM.dstep, hb]; rfl,
+        (fun hb => ⟨by (conv => lhs; dsimp only [AVM.step]; rw [hs_pc, hc]
+                                dsimp only [Instr.sem, AVM.dstep]; rw [hb]),
           fun hfr => by
-            unfold AVM.step; rw [hc']; simp [remapInstr, Instr.sem, AVM.dstep, hfr]⟩)
-        (fun ha => ⟨by (conv => lhs; unfold AVM.step; rw [hs_pc, hc])
-                       simp [Instr.sem, AVM.dstep, ha,
-            UInt64.add_comm imm (AVM.frameGet s.frame b)]; rfl,
-          fun hfr => by unfold AVM.step; rw [hc']; simp [remapInstr, Instr.sem, AVM.dstep, hfr]⟩)
+            dsimp only [AVM.step]; rw [hc']; dsimp only [remapInstr, Instr.sem, AVM.dstep]
+            rw [← hfr]⟩)
+        (fun ha => ⟨by (conv => lhs; dsimp only [AVM.step]; rw [hs_pc, hc]
+                                dsimp only [Instr.sem, AVM.dstep]
+                                rw [ha, UInt64.add_comm imm (AVM.frameGet s.frame b)]),
+          fun hfr => by
+            dsimp only [AVM.step]; rw [hc']; dsimp only [remapInstr, Instr.sem, AVM.dstep]
+            rw [← hfr]⟩)
         (fun _ h => by cases h) (fun _ h => by rcases h with h | h <;> cases h) hfall hsucc_all
-    | _ => simp at hspec
+    | _ => exact Bool.noConfusion hspec
   | subI d0' a' imm m' =>
     cases ins with
     | subM sd a b m =>
+      unfold checkSpecWithUses.match_1 at hspec; dsimp only at hspec
       simp only [Bool.and_eq_true, beq_iff_eq] at hspec
-      simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf_ins hwf'
+      dsimp only [Instr.wf] at hwf_ins hwf'
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf_ins hwf'
       rw [sa_forEachUse_eq_descr] at huse
       dsimp only [Instr.sem, saDescrForEachUse] at huse
       simp only [Bool.and_eq_true] at huse
@@ -922,17 +1046,20 @@ private theorem step_spec_alu_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM
       have hb_v := hvc_ok b hwf_ins.2 imm hbv
       exact spec_alu_step_ok ctx hidx hk hins hs'_pc hs_rc hs'_rc hmem hfrA hstk hevN
         rfl rfl rfl rfl hwf_ins.1.1 (hns'_eq ▸ hwf'.1) rfl rfl
-        (by (conv => lhs; unfold AVM.step; rw [hs_pc, hc])
-            simp [Instr.sem, AVM.dstep, hb_v]; rfl)
-        (by unfold AVM.step; rw [hc']; simp [remapInstr, Instr.sem, AVM.dstep, hfr_a])
+        (by (conv => lhs; dsimp only [AVM.step]; rw [hs_pc, hc]
+                     dsimp only [Instr.sem, AVM.dstep]; rw [hb_v]))
+        (by dsimp only [AVM.step]; rw [hc']; dsimp only [remapInstr, Instr.sem, AVM.dstep]
+            rw [← hfr_a])
         (fun _ h => by cases h) (fun _ h => by rcases h with h | h <;> cases h)
         hfall hsucc_all hs_pc
-    | _ => simp at hspec
+    | _ => exact Bool.noConfusion hspec
   | negM d0' b' m' =>
     cases ins with
     | subM sd a b m =>
+      unfold checkSpecWithUses.match_1 at hspec; dsimp only at hspec
       simp only [Bool.and_eq_true, beq_iff_eq] at hspec
-      simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf_ins hwf'
+      dsimp only [Instr.wf] at hwf_ins hwf'
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf_ins hwf'
       rw [sa_forEachUse_eq_descr] at huse
       dsimp only [Instr.sem, saDescrForEachUse] at huse
       simp only [Bool.and_eq_true] at huse
@@ -941,17 +1068,20 @@ private theorem step_spec_alu_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM
       have ha_v := hvc_ok a hwf_ins.1.2 0 hav
       exact spec_alu_step_ok ctx hidx hk hins hs'_pc hs_rc hs'_rc hmem hfrA hstk hevN
         rfl rfl rfl rfl hwf_ins.1.1 (hns'_eq ▸ hwf'.1) rfl rfl
-        (by (conv => lhs; unfold AVM.step; rw [hs_pc, hc])
-            simp [Instr.sem, AVM.dstep, ha_v]; rfl)
-        (by unfold AVM.step; rw [hc']; simp [remapInstr, Instr.sem, AVM.dstep, hfr_b])
+        (by (conv => lhs; dsimp only [AVM.step]; rw [hs_pc, hc]
+                     dsimp only [Instr.sem, AVM.dstep]; rw [ha_v]))
+        (by dsimp only [AVM.step]; rw [hc']; dsimp only [remapInstr, Instr.sem, AVM.dstep]
+            rw [← hfr_b])
         (fun _ h => by cases h) (fun _ h => by rcases h with h | h <;> cases h)
         hfall hsucc_all hs_pc
-    | _ => simp at hspec
+    | _ => exact Bool.noConfusion hspec
   | mulI d0' a' imm m' =>
     cases ins with
     | mulM sd a b m =>
+      unfold checkSpecWithUses.match_1 at hspec; dsimp only at hspec
       simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hspec
-      simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf_ins hwf'
+      dsimp only [Instr.wf] at hwf_ins hwf'
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf_ins hwf'
       rw [sa_forEachUse_eq_descr] at huse
       dsimp only [Instr.sem, saDescrForEachUse] at huse
       simp only [Bool.and_eq_true] at huse
@@ -959,21 +1089,26 @@ private theorem step_spec_alu_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM
       exact spec_comm_bin_ok ctx hidx hk sd d0' hins hs_pc hs'_pc hs_rc hs'_rc hmem hfrA hstk hevN
         rfl rfl rfl rfl hwf_ins.1.1 (hns'_eq ▸ hwf'.1) rfl rfl hwf_ins.1.2 hwf_ins.2 huse.1 huse.2
         hbr
-        (fun hb => ⟨by (conv => lhs; unfold AVM.step; rw [hs_pc, hc])
-                       simp [Instr.sem, AVM.dstep, hb]; rfl,
+        (fun hb => ⟨by (conv => lhs; dsimp only [AVM.step]; rw [hs_pc, hc]
+                                dsimp only [Instr.sem, AVM.dstep]; rw [hb]),
           fun hfr => by
-            unfold AVM.step; rw [hc']; simp [remapInstr, Instr.sem, AVM.dstep, hfr]⟩)
-        (fun ha => ⟨by (conv => lhs; unfold AVM.step; rw [hs_pc, hc])
-                       simp [Instr.sem, AVM.dstep, ha,
-            UInt64.mul_comm imm (AVM.frameGet s.frame b)]; rfl,
-          fun hfr => by unfold AVM.step; rw [hc']; simp [remapInstr, Instr.sem, AVM.dstep, hfr]⟩)
+            dsimp only [AVM.step]; rw [hc']; dsimp only [remapInstr, Instr.sem, AVM.dstep]
+            rw [← hfr]⟩)
+        (fun ha => ⟨by (conv => lhs; dsimp only [AVM.step]; rw [hs_pc, hc]
+                                dsimp only [Instr.sem, AVM.dstep]
+                                rw [ha, UInt64.mul_comm imm (AVM.frameGet s.frame b)]),
+          fun hfr => by
+            dsimp only [AVM.step]; rw [hc']; dsimp only [remapInstr, Instr.sem, AVM.dstep]
+            rw [← hfr]⟩)
         (fun _ h => by cases h) (fun _ h => by rcases h with h | h <;> cases h) hfall hsucc_all
-    | _ => simp at hspec
+    | _ => exact Bool.noConfusion hspec
   | andI d0' a' imm =>
     cases ins with
     | and sd a b =>
+      unfold checkSpecWithUses.match_1 at hspec; dsimp only at hspec
       simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hspec
-      simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf_ins hwf'
+      dsimp only [Instr.wf] at hwf_ins hwf'
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf_ins hwf'
       rw [sa_forEachUse_eq_descr] at huse
       dsimp only [Instr.sem, saDescrForEachUse] at huse
       simp only [Bool.and_eq_true] at huse
@@ -981,21 +1116,26 @@ private theorem step_spec_alu_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM
       exact spec_comm_bin_ok ctx hidx hk sd d0' hins hs_pc hs'_pc hs_rc hs'_rc hmem hfrA hstk hevN
         rfl rfl rfl rfl hwf_ins.1.1 (hns'_eq ▸ hwf'.1) rfl rfl hwf_ins.1.2 hwf_ins.2 huse.1 huse.2
         hbr
-        (fun hb => ⟨by (conv => lhs; unfold AVM.step; rw [hs_pc, hc])
-                       simp [Instr.sem, AVM.dstep, hb]; rfl,
+        (fun hb => ⟨by (conv => lhs; dsimp only [AVM.step]; rw [hs_pc, hc]
+                                dsimp only [Instr.sem, AVM.dstep]; rw [hb]),
           fun hfr => by
-            unfold AVM.step; rw [hc']; simp [remapInstr, Instr.sem, AVM.dstep, hfr]⟩)
-        (fun ha => ⟨by (conv => lhs; unfold AVM.step; rw [hs_pc, hc])
-                       simp [Instr.sem, AVM.dstep, ha,
-            UInt64.and_comm imm (AVM.frameGet s.frame b)]; rfl,
-          fun hfr => by unfold AVM.step; rw [hc']; simp [remapInstr, Instr.sem, AVM.dstep, hfr]⟩)
+            dsimp only [AVM.step]; rw [hc']; dsimp only [remapInstr, Instr.sem, AVM.dstep]
+            rw [← hfr]⟩)
+        (fun ha => ⟨by (conv => lhs; dsimp only [AVM.step]; rw [hs_pc, hc]
+                                dsimp only [Instr.sem, AVM.dstep]
+                                rw [ha, UInt64.and_comm imm (AVM.frameGet s.frame b)]),
+          fun hfr => by
+            dsimp only [AVM.step]; rw [hc']; dsimp only [remapInstr, Instr.sem, AVM.dstep]
+            rw [← hfr]⟩)
         (fun _ h => by cases h) (fun _ h => by rcases h with h | h <;> cases h) hfall hsucc_all
-    | _ => simp at hspec
+    | _ => exact Bool.noConfusion hspec
   | orI d0' a' imm =>
     cases ins with
     | or sd a b =>
+      unfold checkSpecWithUses.match_1 at hspec; dsimp only at hspec
       simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hspec
-      simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf_ins hwf'
+      dsimp only [Instr.wf] at hwf_ins hwf'
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf_ins hwf'
       rw [sa_forEachUse_eq_descr] at huse
       dsimp only [Instr.sem, saDescrForEachUse] at huse
       simp only [Bool.and_eq_true] at huse
@@ -1003,21 +1143,26 @@ private theorem step_spec_alu_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM
       exact spec_comm_bin_ok ctx hidx hk sd d0' hins hs_pc hs'_pc hs_rc hs'_rc hmem hfrA hstk hevN
         rfl rfl rfl rfl hwf_ins.1.1 (hns'_eq ▸ hwf'.1) rfl rfl hwf_ins.1.2 hwf_ins.2 huse.1 huse.2
         hbr
-        (fun hb => ⟨by (conv => lhs; unfold AVM.step; rw [hs_pc, hc])
-                       simp [Instr.sem, AVM.dstep, hb]; rfl,
+        (fun hb => ⟨by (conv => lhs; dsimp only [AVM.step]; rw [hs_pc, hc]
+                                dsimp only [Instr.sem, AVM.dstep]; rw [hb]),
           fun hfr => by
-            unfold AVM.step; rw [hc']; simp [remapInstr, Instr.sem, AVM.dstep, hfr]⟩)
-        (fun ha => ⟨by (conv => lhs; unfold AVM.step; rw [hs_pc, hc])
-                       simp [Instr.sem, AVM.dstep, ha,
-            UInt64.or_comm imm (AVM.frameGet s.frame b)]; rfl,
-          fun hfr => by unfold AVM.step; rw [hc']; simp [remapInstr, Instr.sem, AVM.dstep, hfr]⟩)
+            dsimp only [AVM.step]; rw [hc']; dsimp only [remapInstr, Instr.sem, AVM.dstep]
+            rw [← hfr]⟩)
+        (fun ha => ⟨by (conv => lhs; dsimp only [AVM.step]; rw [hs_pc, hc]
+                                dsimp only [Instr.sem, AVM.dstep]
+                                rw [ha, UInt64.or_comm imm (AVM.frameGet s.frame b)]),
+          fun hfr => by
+            dsimp only [AVM.step]; rw [hc']; dsimp only [remapInstr, Instr.sem, AVM.dstep]
+            rw [← hfr]⟩)
         (fun _ h => by cases h) (fun _ h => by rcases h with h | h <;> cases h) hfall hsucc_all
-    | _ => simp at hspec
+    | _ => exact Bool.noConfusion hspec
   | xorI d0' a' imm =>
     cases ins with
     | xor sd a b =>
+      unfold checkSpecWithUses.match_1 at hspec; dsimp only at hspec
       simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hspec
-      simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf_ins hwf'
+      dsimp only [Instr.wf] at hwf_ins hwf'
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf_ins hwf'
       rw [sa_forEachUse_eq_descr] at huse
       dsimp only [Instr.sem, saDescrForEachUse] at huse
       simp only [Bool.and_eq_true] at huse
@@ -1025,21 +1170,26 @@ private theorem step_spec_alu_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM
       exact spec_comm_bin_ok ctx hidx hk sd d0' hins hs_pc hs'_pc hs_rc hs'_rc hmem hfrA hstk hevN
         rfl rfl rfl rfl hwf_ins.1.1 (hns'_eq ▸ hwf'.1) rfl rfl hwf_ins.1.2 hwf_ins.2 huse.1 huse.2
         hbr
-        (fun hb => ⟨by (conv => lhs; unfold AVM.step; rw [hs_pc, hc])
-                       simp [Instr.sem, AVM.dstep, hb]; rfl,
+        (fun hb => ⟨by (conv => lhs; dsimp only [AVM.step]; rw [hs_pc, hc]
+                                dsimp only [Instr.sem, AVM.dstep]; rw [hb]),
           fun hfr => by
-            unfold AVM.step; rw [hc']; simp [remapInstr, Instr.sem, AVM.dstep, hfr]⟩)
-        (fun ha => ⟨by (conv => lhs; unfold AVM.step; rw [hs_pc, hc])
-                       simp [Instr.sem, AVM.dstep, ha,
-            UInt64.xor_comm imm (AVM.frameGet s.frame b)]; rfl,
-          fun hfr => by unfold AVM.step; rw [hc']; simp [remapInstr, Instr.sem, AVM.dstep, hfr]⟩)
+            dsimp only [AVM.step]; rw [hc']; dsimp only [remapInstr, Instr.sem, AVM.dstep]
+            rw [← hfr]⟩)
+        (fun ha => ⟨by (conv => lhs; dsimp only [AVM.step]; rw [hs_pc, hc]
+                                dsimp only [Instr.sem, AVM.dstep]
+                                rw [ha, UInt64.xor_comm imm (AVM.frameGet s.frame b)]),
+          fun hfr => by
+            dsimp only [AVM.step]; rw [hc']; dsimp only [remapInstr, Instr.sem, AVM.dstep]
+            rw [← hfr]⟩)
         (fun _ h => by cases h) (fun _ h => by rcases h with h | h <;> cases h) hfall hsucc_all
-    | _ => simp at hspec
+    | _ => exact Bool.noConfusion hspec
   | shlI d0' a' amt m' =>
     cases ins with
     | shlM sd a b n m =>
+      unfold checkSpecWithUses.match_1 at hspec; dsimp only at hspec
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hspec
-      simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf_ins hwf'
+      dsimp only [Instr.wf] at hwf_ins hwf'
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf_ins hwf'
       rw [sa_forEachUse_eq_descr] at huse
       dsimp only [Instr.sem, saDescrForEachUse] at huse
       simp only [Bool.and_eq_true] at huse
@@ -1048,16 +1198,20 @@ private theorem step_spec_alu_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM
         rfl rfl rfl rfl hwf_ins.1.1.1 (hns'_eq ▸ hwf'.1.1) rfl rfl hwf_ins.1.1.2 hwf_ins.1.2
         huse.1 hm
         (fun hbv hamt => by
-          (conv => lhs; unfold AVM.step; rw [hs_pc, hc])
-          simp [Instr.sem, AVM.dstep, hbv, ← hamt]; rfl)
-        (fun hfr => by unfold AVM.step; rw [hc']; simp [remapInstr, Instr.sem, AVM.dstep, hfr])
+          (conv => lhs; dsimp only [AVM.step]; rw [hs_pc, hc]
+                   dsimp only [Instr.sem, AVM.dstep]; rw [hbv, ← hamt]))
+        (fun hfr => by
+          dsimp only [AVM.step]; rw [hc']; dsimp only [remapInstr, Instr.sem, AVM.dstep]
+          rw [← hfr])
         (fun _ h => by cases h) (fun _ h => by rcases h with h | h <;> cases h) hfall hsucc_all
-    | _ => simp at hspec
+    | _ => exact Bool.noConfusion hspec
   | lshrI d0' a' amt =>
     cases ins with
     | lshr sd a b n =>
+      unfold checkSpecWithUses.match_1 at hspec; dsimp only at hspec
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hspec
-      simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf_ins hwf'
+      dsimp only [Instr.wf] at hwf_ins hwf'
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf_ins hwf'
       rw [sa_forEachUse_eq_descr] at huse
       dsimp only [Instr.sem, saDescrForEachUse] at huse
       simp only [Bool.and_eq_true] at huse
@@ -1066,16 +1220,20 @@ private theorem step_spec_alu_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM
         rfl rfl rfl rfl hwf_ins.1.1.1 (hns'_eq ▸ hwf'.1.1) rfl rfl hwf_ins.1.1.2 hwf_ins.1.2
         huse.1 hm
         (fun hbv hamt => by
-          (conv => lhs; unfold AVM.step; rw [hs_pc, hc])
-          simp [Instr.sem, AVM.dstep, hbv, ← hamt]; rfl)
-        (fun hfr => by unfold AVM.step; rw [hc']; simp [remapInstr, Instr.sem, AVM.dstep, hfr])
+          (conv => lhs; dsimp only [AVM.step]; rw [hs_pc, hc]
+                   dsimp only [Instr.sem, AVM.dstep]; rw [hbv, ← hamt]))
+        (fun hfr => by
+          dsimp only [AVM.step]; rw [hc']; dsimp only [remapInstr, Instr.sem, AVM.dstep]
+          rw [← hfr])
         (fun _ h => by cases h) (fun _ h => by rcases h with h | h <;> cases h) hfall hsucc_all
-    | _ => simp at hspec
+    | _ => exact Bool.noConfusion hspec
   | cmpI o' d0' a' imm sh' =>
     cases ins with
     | cmp o sd a b sh =>
+      unfold checkSpecWithUses.match_1 at hspec; dsimp only at hspec
       simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hspec
-      simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf_ins hwf'
+      dsimp only [Instr.wf] at hwf_ins hwf'
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf_ins hwf'
       rw [sa_forEachUse_eq_descr] at huse
       dsimp only [Instr.sem, saDescrForEachUse] at huse
       simp only [Bool.and_eq_true] at huse
@@ -1085,9 +1243,10 @@ private theorem step_spec_alu_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM
         have hb_v := hvc_ok b hwf_ins.1.1.2 imm hbv
         exact spec_alu_step_ok ctx hidx hk hins hs'_pc hs_rc hs'_rc hmem hfrA hstk hevN
           rfl rfl rfl rfl hwf_ins.1.1.1.1 (hns'_eq ▸ hwf'.1.1.1) rfl rfl
-          (by (conv => lhs; unfold AVM.step; rw [hs_pc, hc])
-              simp [Instr.sem, AVM.dstep, hb_v]; rfl)
-          (by unfold AVM.step; rw [hc']; simp [remapInstr, Instr.sem, AVM.dstep, hfr_a])
+          (by (conv => lhs; dsimp only [AVM.step]; rw [hs_pc, hc]
+                       dsimp only [Instr.sem, AVM.dstep]; rw [hb_v]))
+          (by dsimp only [AVM.step]; rw [hc']; dsimp only [remapInstr, Instr.sem, AVM.dstep]
+              rw [← hfr_a])
           (fun _ h => by cases h) (fun _ h => by rcases h with h | h <;> cases h)
           hfall hsucc_all hs_pc
       · have hfr_b := certFrameRel_get hfrA hwf_ins.1.1.2 huse.2 (by simpa using hm)
@@ -1096,47 +1255,55 @@ private theorem step_spec_alu_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM
           (AVM.frameGet s'A.frame (((ctx.cmap hidx).getD k #[]).getD b.toNat 0))
         exact spec_alu_step_ok ctx hidx hk hins hs'_pc hs_rc hs'_rc hmem hfrA hstk hevN
           rfl rfl rfl rfl hwf_ins.1.1.1.1 (hns'_eq ▸ hwf'.1.1.1) rfl rfl
-          (by (conv => lhs; unfold AVM.step; rw [hs_pc, hc])
-              simp only [Instr.sem, AVM.dstep, ha_v, hfr_b, evalCmp]; rfl)
-          (by unfold AVM.step; rw [hc']
-              simp only [remapInstr, Instr.sem, AVM.dstep, evalCmp, hsw])
+          (by (conv => lhs; dsimp only [AVM.step]; rw [hs_pc, hc]
+                       dsimp only [Instr.sem, AVM.dstep, evalCmp]; rw [ha_v, hfr_b]))
+          (by dsimp only [AVM.step]; rw [hc']
+              dsimp only [remapInstr, Instr.sem, AVM.dstep, evalCmp]; rw [← hsw])
           (fun _ h => by cases h) (fun _ h => by rcases h with h | h <;> cases h)
           hfall hsucc_all hs_pc
-    | _ => simp at hspec
+    | _ => exact Bool.noConfusion hspec
   | mov d0' x' =>
     cases ins with
     | select sd cond a b =>
+      unfold checkSpecWithUses.match_1 at hspec; dsimp only at hspec
       simp only [Bool.and_eq_true, beq_iff_eq] at hspec
-      simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf'
+      dsimp only [Instr.wf] at hwf'
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf'
       rcases hspec with ⟨rfl, hm⟩
       exact spec_select_copy_ok ctx hidx hk hins hs_pc hs'_pc hs_rc hs'_rc hmem hc hfrA hstk
         hwf_ins huse hevN rfl rfl (hns'_eq ▸ hwf'.1) rfl (hns'_eq ▸ hwf'.2)
-        (fun val h => by unfold AVM.step; rw [hc']; simp [remapInstr, Instr.sem, AVM.dstep, h])
+        (fun val h => by
+          dsimp only [AVM.step]; rw [hc']
+          dsimp only [remapInstr, Instr.sem, AVM.dstep, id]; rw [h])
         (fun w hw => by rcases hw with h | h <;> cases h; rfl) (fun _ h => by cases h)
         hm hfall hsucc_all
-    | _ => simp at hspec
+    | _ => exact Bool.noConfusion hspec
   | zext d0' x' =>
     cases ins with
     | select sd cond a b =>
+      unfold checkSpecWithUses.match_1 at hspec; dsimp only at hspec
       simp only [Bool.and_eq_true, beq_iff_eq] at hspec
-      simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf'
+      dsimp only [Instr.wf] at hwf'
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf'
       rcases hspec with ⟨rfl, hm⟩
       exact spec_select_copy_ok ctx hidx hk hins hs_pc hs'_pc hs_rc hs'_rc hmem hc hfrA hstk
         hwf_ins huse hevN rfl rfl (hns'_eq ▸ hwf'.1) rfl (hns'_eq ▸ hwf'.2)
-        (fun val h => by unfold AVM.step; rw [hc']; simp [remapInstr, Instr.sem, AVM.dstep, h])
+        (fun val h => by
+          dsimp only [AVM.step]; rw [hc']
+          dsimp only [remapInstr, Instr.sem, AVM.dstep, id]; rw [h])
         (fun w hw => by rcases hw with h | h <;> cases h; rfl) (fun _ h => by cases h)
         hm hfall hsucc_all
-    | _ => simp at hspec
+    | _ => exact Bool.noConfusion hspec
   | jeqI a' imm tgt' =>
     cases ins with
     | jeq a b tgt => exact absurd ⟨rfl, rfl⟩ (hnot_br.1 a b tgt a' imm tgt')
-    | _ => simp at hspec
+    | _ => exact Bool.noConfusion hspec
   | jneI a' imm tgt' =>
     cases ins with
     | jne a b tgt => exact absurd ⟨rfl, rfl⟩ (hnot_br.2.1 a b tgt a' imm tgt')
-    | _ => simp at hspec
+    | _ => exact Bool.noConfusion hspec
   | jmp tgt' => exact absurd rfl (hnot_br.2.2 tgt')
-  | _ => simp at hspec
+  | _ => exact Bool.noConfusion hout
 
 private theorem spec_br_eq_ok {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.State}
     {idx : Nat} (hidx : idx < P.fns.size) {k j : Nat} (hk : k < (ctx.slice hidx).size)
@@ -1162,7 +1329,9 @@ private theorem spec_br_eq_ok {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.Sta
     (ha_live : ((ctx.liveIn hidx).getD k #[]).getD a.toNat false = true)
     (hb_live : ((ctx.liveIn hidx).getD k #[]).getD b.toNat false = true)
     (h0 : instrDef0? ins = none) (hnc : ∀ f x r, ins ≠ .call f x r)
+    (hnct : ∀ t i x r ar rc, ins ≠ .callTable t i x r ar rc)
     (h0' : instrDef0? ins' = none) (hnc' : ∀ f x r, ins' ≠ .call f x r)
+    (hnct' : ∀ t i x r ar rc, ins' ≠ .callTable t i x r ar rc)
     (hnt' : isTerm ins' = false)
     (hms_t : tgt.toNat - P.fns[idx].entry.toNat ∈
       instrSuccs P.fns[idx].entry.toNat (ctx.slice hidx).size k ins)
@@ -1228,11 +1397,11 @@ private theorem spec_br_eq_ok {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.Sta
   · simp only [Bool.false_eq_true, ↓reduceIte] at hstepP hstepP'
     refine ⟨_, _, hstepP, hstepP', ?_⟩; rw [← hmem]
     exact finish_same ctx hidx hk hk1 hins (by omega) (by rw [hpm1]; omega) hs_rc hs'_rc hfrA hstk
-      h0 hnc h0' hnc' (hms_f hk1) (hsucc_all _ (hms_f hk1)).2
+      h0 hnc hnct h0' hnc' hnct' (hms_f hk1) (hsucc_all _ (hms_f hk1)).2
   · simp only [↓reduceIte] at hstepP hstepP'
     refine ⟨_, _, hstepP, hstepP', ?_⟩; rw [← hmem]
     exact finish_same ctx hidx hk hoff_lt hins (by omega) htgt_nat hs_rc hs'_rc hfrA hstk
-      h0 hnc h0' hnc' hms_t (hsucc_all _ hms_t).2
+      h0 hnc hnct h0' hnc' hnct' hms_t (hsucc_all _ hms_t).2
 
 private theorem step_spec_br_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.State}
     {idx : Nat} (hidx : idx < P.fns.size) {k j : Nat} (hk : k < (ctx.slice hidx).size)
@@ -1286,21 +1455,26 @@ private theorem step_spec_br_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.
   rw [← hins] at hc hwf_ins huse
   let vc := (certAt ctx hidx).vConst.getD k #[]
   let fn := P.fns[idx]; let fn' := ctx.fn' hidx
-  unfold checkSpecWithUses at hspec
-  simp only [heqF, Bool.false_eq_true, ↓reduceIte, hevN] at hspec
+  dsimp only [checkSpecWithUses] at hspec
+  rw [heqF, ite_false_eq, hevN] at hspec
+  dsimp only at hspec
+  unfold checkSpecWithUses.match_1 at hspec
   rcases hbr with ⟨a, b, tgt, a', imm, tgt', rfl, rfl⟩ |
       ⟨a, b, tgt, a', imm, tgt', rfl, rfl⟩ | ⟨tgt', rfl⟩
-  · simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hspec
+  · dsimp only at hspec
+    simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hspec
     rcases hspec with ⟨rfl, hbr_c⟩
     have hfoldF : isFoldBr = false := by rw [hfold_eq]; simp
     subst hfoldF
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf_ins htgt_ok
+    dsimp only [Instr.wf, instrTgt?] at hwf_ins htgt_ok
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf_ins htgt_ok
     rw [sa_forEachUse_eq_descr] at huse
     dsimp only [Instr.sem, saDescrForEachUse] at huse
     simp only [Bool.and_eq_true] at huse
     exact spec_br_eq_ok ctx hidx hk hins hs_pc hs'_pc hs_rc hs'_rc hmem hc hc' hfrA hstk htgt_ok
       hfall hwf_ins.1.1 hwf_ins.1.2 huse.1 huse.2 rfl (fun _ _ _ h => by cases h)
-      rfl (fun _ _ _ h => by cases h) rfl
+      (fun _ _ _ _ _ _ h => by cases h) rfl (fun _ _ _ h => by cases h)
+      (fun _ _ _ _ _ _ h => by cases h) rfl
       (by rw [sa_instrSuccs_eq_descr]; exact saDescrSuccs_tgt rfl)
       (fun hk1 => by rw [sa_instrSuccs_eq_descr]; exact saDescrSuccs_fall rfl hk1)
       (fun t ht => hsucc_all t (by simp [ht])) hbr_c
@@ -1310,17 +1484,20 @@ private theorem step_spec_br_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.
        fun ha hfr => by
          rw [ha, ← hfr]; exact Bool.eq_iff_iff.mpr (by simp only [beq_iff_eq]; exact eq_comm)⟩
       rfl (by dsimp only [remapInstr, Instr.sem, AVM.dstep])
-  · simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hspec
+  · dsimp only at hspec
+    simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hspec
     rcases hspec with ⟨rfl, hbr_c⟩
     have hfoldF : isFoldBr = false := by rw [hfold_eq]; simp
     subst hfoldF
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf_ins htgt_ok
+    dsimp only [Instr.wf, instrTgt?] at hwf_ins htgt_ok
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf_ins htgt_ok
     rw [sa_forEachUse_eq_descr] at huse
     dsimp only [Instr.sem, saDescrForEachUse] at huse
     simp only [Bool.and_eq_true] at huse
     exact spec_br_eq_ok ctx hidx hk hins hs_pc hs'_pc hs_rc hs'_rc hmem hc hc' hfrA hstk htgt_ok
       hfall hwf_ins.1.1 hwf_ins.1.2 huse.1 huse.2 rfl (fun _ _ _ h => by cases h)
-      rfl (fun _ _ _ h => by cases h) rfl
+      (fun _ _ _ _ _ _ h => by cases h) rfl (fun _ _ _ h => by cases h)
+      (fun _ _ _ _ _ _ h => by cases h) rfl
       (by rw [sa_instrSuccs_eq_descr]; exact saDescrSuccs_tgt rfl)
       (fun hk1 => by rw [sa_instrSuccs_eq_descr]; exact saDescrSuccs_fall rfl hk1)
       (fun t ht => hsucc_all t (by simp [ht])) hbr_c
@@ -1333,8 +1510,8 @@ private theorem step_spec_br_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.
   · have hsp_jmp : constBranchDir (fun u => vc.getD u.toNat none) ins = some true ∧
         instrTgt? ins = some tgt' := by
       dsimp only [vc]
-      cases ins <;> simp only [Bool.and_eq_true, beq_iff_eq] at hspec <;>
-        first | exact hspec | (simp [constBranchDir] at hspec)
+      cases ins <;>
+        (dsimp only at hspec; simp only [Bool.and_eq_true, beq_iff_eq] at hspec; exact hspec)
     obtain ⟨hbr_t, htgt_in⟩ := hsp_jmp
     have hfoldT : isFoldBr = true := by rw [hfold_eq, hbr_t, htgt_in]; simp
     subst hfoldT
@@ -1355,6 +1532,8 @@ private theorem step_spec_br_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.
       exact saDescrSuccs_tgt (by rwa [← sa_instrTgt?_eq_descr])
     have hsucc_e := hsucc_all (tgt'.toNat - fn.entry.toNat) (by dsimp only [fn]; simp [htgt_in])
     have hnc_i : ∀ f a r, ins ≠ .call f a r := fun f a r h => hnc_sem f a r (by rw [h]; rfl)
+    have hnct_i : ∀ t i a r ar rc, ins ≠ .callTable t i a r ar rc := fun t i a r ar rc h => by
+      rw [h] at htgt_in; cases htgt_in
     have hstepP' : AVM.step ctx.P' s'A =
         .next { s'A with pc := fn'.entry.toNat +
           (ctx.b hidx).pcMap.getD (tgt'.toNat - fn.entry.toNat) 0 } := by
@@ -1368,7 +1547,8 @@ private theorem step_spec_br_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.
       simp only [↓reduceIte]; exact (Nat.add_sub_of_le hle_e).symm
     rw [← hmem]
     exact finish_same ctx hidx hk hoff_lt hins hpc1 rfl hs_rc hs'_rc hfrA hstk
-      h0 hnc_i rfl (fun _ _ _ h => by cases h) hms hsucc_e.2
+      h0 hnc_i hnct_i rfl (fun _ _ _ h => by cases h) (fun _ _ _ _ _ _ h => by cases h)
+      hms hsucc_e.2
 
 public theorem step_spec_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.State}
     {idx : Nat} (hidx : idx < P.fns.size) {k j : Nat} (hk : k < (ctx.slice hidx).size)
@@ -1417,9 +1597,9 @@ public theorem step_spec_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.Stat
   | some imm =>
     have hins' : ins' = .movI d0 imm := by
       have hsp := hspec
-      unfold checkSpecWithUses at hsp
-      simp only [heqF, Bool.false_eq_true, ↓reduceIte, hev, beq_iff_eq] at hsp
-      exact hsp
+      dsimp only [checkSpecWithUses] at hsp
+      rw [heqF, ite_false_eq, hev] at hsp
+      exact beq_iff_eq.mp hsp
     have hfoldF : isFoldBr = false := by rw [hfold_eq, hins']; simp
     subst hfoldF
     exact step_spec_const_sim ctx hidx hk hs_pc hs'_pc hs_rc hs'_rc hmem hins hc' hfrA hstk

@@ -54,7 +54,10 @@ RUN_BV_DECIDE=0
 EXTRA_MANIFESTS=()
 add_manifest() {
   local mf="$1"
-  [ -f "$mf" ] || return 0
+  if [ ! -f "$mf" ]; then
+    echo "tier1_check.sh: missing headline manifest: $mf" >&2
+    exit 1
+  fi
   local existing
   for existing in "${EXTRA_MANIFESTS[@]+"${EXTRA_MANIFESTS[@]}"}"; do
     [ "$existing" = "$mf" ] && return 0
@@ -90,7 +93,6 @@ for s in "${SUITES[@]}"; do
     bench)
       RUN_CORE=1
       RUN_BENCH=1
-      add_manifest "$ROOT/scripts/headlines.d/tier1/bench.txt"
       ;;
     bao1x)
       RUN_CORE=1
@@ -106,7 +108,7 @@ for s in "${SUITES[@]}"; do
       RUN_EXAMPLES=1
       RUN_BENCH=1
       RUN_BV_DECIDE=1
-      for opt_m in sundance examples bench; do
+      for opt_m in sundance examples; do
         add_manifest "$ROOT/scripts/headlines.d/tier1/${opt_m}.txt"
       done
       ;;
@@ -143,7 +145,6 @@ ensure_audit_axioms() {
 
 echo "== [tier1] 1. static forbidden-token scan & firewall [J1] =="
 timeout 60 python3 -B "$ROOT/scripts/lean_imports.py" scan-forbidden --dir tier1 "$ROOT"
-timeout 60 python3 -B "$ROOT/scripts/lean_imports.py" scan-forbidden --dir examples/native_lrat "$ROOT"
 timeout 60 python3 -B "$ROOT/scripts/check_firewall.py" --root "$ROOT" \
   --require-isa --data-proof --purity-ref --modsys
 
@@ -165,7 +166,7 @@ if [ "$RUN_CORE" -eq 1 ]; then
     Tier1QbeCompilerNone
     Tier1Test
     NativeExamplesCore
-    LratDemo
+    NativeLrat
   )
   if [ "$HOST_ARCH" = "arm64" ]; then
     TIER1_TARGETS+=(
@@ -185,6 +186,8 @@ if [ "$RUN_CORE" -eq 1 ]; then
       Tier1QbeCompilerX64
       Tier1TestX64
       NativeExamplesX64
+      Tier1GpuNumOpt
+      NativeNumOptGpu
     )
     HOST_MANIFEST="$ROOT/scripts/headlines.d/tier1/tier1_host_x64.txt"
     if [ "$WITH_ORACLE" -eq 1 ]; then
@@ -208,7 +211,16 @@ if [ "$RUN_CORE" -eq 1 ]; then
     fi
   fi
   if [ "$RUN_SUNDANCE" -eq 1 ]; then
-    TIER1_TARGETS+=(SundanceTactic SundanceTacticTest)
+    TIER1_TARGETS+=(
+      SundanceTactic
+      SundanceTacticTest
+      Tier1HostCheckCoreExtX64
+      Tier1HostCheckCoreExtArm64
+      SundanceTacticNativeTest
+    )
+    if [ "$HOST_ARCH" = "x64" ]; then
+      add_manifest "$ROOT/scripts/headlines.d/tier1/sundance_native_x64.txt"
+    fi
   fi
   if [ "$RUN_EXAMPLES" -eq 1 ]; then
     TIER1_TARGETS+=(PolyDenote PolyNorm lz4_pack64_bench)

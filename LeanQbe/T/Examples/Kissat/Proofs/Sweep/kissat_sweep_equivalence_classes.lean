@@ -1994,7 +1994,7 @@ public theorem kissat_sweep_equivalence_classes_wp (Γ : Env)
                 dsimp only [scr']; rw [List.length_set]; exact hscr_len
               have hu' : ClassesStateInv F0 F_cur h hp nv vs h
                   (vs.set .scratch_buf scr') rbit_in 0#32 :=
-                { fr := ⟨DenseHdrFrame.refl h, rfl, rfl, hdense.cur_level_zero⟩
+                { fr := ⟨DenseHdrFrame.refl h, rfl, rfl, rfl, hdense.cur_level_zero⟩
                   cv := rfl, fuel := Nat.le_refl _, bounds := hkhdr.1, khdr := hkhdr
                   dense := sweepDenseInvW_congr hdense rfl rfl rfl rfl
                     hdense.cur_level_zero rfl hdense.witness.inconsistent_sound

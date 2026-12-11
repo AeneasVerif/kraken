@@ -72,15 +72,34 @@ private theorem ite_neg_b {α : Type} {b : Bool} (hb : ¬b = true) (t e : α) :
 
 /-! ## 2. Pure `BitVec` Helpers & Single-Directive `FallsTo` Lemmas -/
 
-private theorem cpopNatRec__eq {w : Nat} (x : BitVec w) (pos acc : Nat) :
-    x.cpopNatRec_ pos acc = x.cpopNatRec pos acc := by
-  induction pos generalizing acc with
-  | zero => rfl
-  | succ n ih => exact ih _
-
-public theorem cpop__eq {w : Nat} (x : BitVec w) : x.cpop_ = x.cpop := by
-  unfold BitVec.cpop_ BitVec.cpop
-  rw [cpopNatRec__eq]
+private theorem ctz_eq_reverse_clz {w : Nat} (x : BitVec w) : x.ctz = x.reverse.clz := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_ctz, BitVec.toNat_clz]
+  have hrev0 : x.reverse = 0 ↔ x = 0 := by
+    constructor <;> intro h <;> apply BitVec.eq_of_getLsbD_eq <;> intro i hi
+    · have h1 := congrArg (fun b => b.getLsbD (w - 1 - i)) h
+      rw [BitVec.getLsbD_reverse, BitVec.getMsbD, decide_eq_true (by omega), Bool.true_and,
+        show w - 1 - (w - 1 - i) = i by omega] at h1
+      simpa using h1
+    · subst h; simp [BitVec.getLsbD_reverse, BitVec.getMsbD]
+  by_cases hx : x = 0
+  · simp [hx]
+  · have hr : x.reverse ≠ 0 := fun h => hx (hrev0.mp h)
+    have hrn : x.reverse.toNat ≠ 0 := fun h => hr (BitVec.eq_of_toNat_eq (by simpa using h))
+    simp only [hx, hr, ↓reduceIte]
+    have hrev_bit : ∀ j < w, x.reverse.toNat.testBit j = x.toNat.testBit (w - 1 - j) := fun j hj =>
+      by
+      rw [← BitVec.getLsbD, ← BitVec.getLsbD, BitVec.getLsbD_reverse, BitVec.getMsbD,
+        decide_eq_true hj, Bool.true_and]
+    have hlt_w : x.reverse.toNat.log2 < w := (Nat.log2_lt hrn).mpr x.reverse.isLt
+    have hbit : x.toNat.testBit (w - 1 - x.reverse.toNat.log2) = true := by
+      rw [← hrev_bit _ hlt_w]; exact Nat.testBit_log2 hrn
+    have hzero : ∀ i < w - 1 - x.reverse.toNat.log2, x.toNat.testBit i = false := fun i hi => by
+      have hiw : w - 1 - i < w := by omega
+      rw [show i = w - 1 - (w - 1 - i) by omega, ← hrev_bit _ hiw]
+      exact Nat.testBit_lt_two_pow ((Nat.log2_lt hrn).mp (by omega))
+    rw [Nat.trailingZeros_eq_of_testBit hbit hzero]
+    omega
 
 private theorem sshiftRight_sub_one_xor {w : Nat} (hw : 0 < w) (x : BitVec w) :
     x.sshiftRight (w - 1) ^^^ x = if x.msb = true then ~~~x else x := by
@@ -112,8 +131,8 @@ private theorem fallsTo_lzcntW_z (w : Width) (hw : w = .W32 ∨ w = .W64) (s : M
         s' = { s with regs := s.regs.set64 rd rv, status := st }) := by
   intro _ _ _ _ _ hk
   rcases hw with rfl | rfl <;>
-    simp only [insW, regW, t_step_simp, Reg64s.set, Effects.All] <;>
-    intro _ _ _ _ <;>
+    simp only [insW, regW, t_step_simp, Reg64s.set, Kraken.Effects.All] <;>
+    intro _ <;>
     refine hk _ ⟨_, _, ?_, ?_, rfl⟩
   · simp [Width.bits]
   · intro _; simp [Width.bits]
@@ -136,8 +155,8 @@ private theorem fallsTo_tzcntW_z (w : Width) (hw : w = .W32 ∨ w = .W64) (s : M
         s' = { s with regs := s.regs.set64 rd rv, status := st }) := by
   intro _ _ _ _ _ hk
   rcases hw with rfl | rfl <;>
-    simp only [insW, regW, t_step_simp, Reg64s.set, Effects.All] <;>
-    intro _ _ _ _ <;>
+    simp only [insW, regW, t_step_simp, Reg64s.set, Kraken.Effects.All, ctz_eq_reverse_clz] <;>
+    intro _ <;>
     refine hk _ ⟨_, _, ?_, ?_, rfl⟩
   · simp [Width.bits]
   · intro _; simp [Width.bits]
@@ -162,9 +181,9 @@ private theorem fallsTo_popcntW_z (w : Width) (hw : w = .W32 ∨ w = .W64) (s : 
   rcases hw with rfl | rfl <;>
     simp only [insW, regW, t_step_simp, Reg64s.set] <;>
     refine hk _ ⟨_, _, ?_, ?_, rfl⟩
-  · rw [cpop__eq]; simp [Width.bits]
-  · intro _; rw [cpop__eq]
-  · rw [cpop__eq]; simp [Width.bits, BitVec.setWidth_eq]
+  · simp [Width.bits]
+  · intro _; simp [Width.bits]
+  · simp [Width.bits, BitVec.setWidth_eq]
   · intro h; cases h
 
 private theorem fallsTo_popcntW (w : Width) (hw : w = .W32 ∨ w = .W64) (s : MachineData)
@@ -187,7 +206,7 @@ private theorem fallsTo_sarMaskW (w : Width) (hw : w = .W32 ∨ w = .W64)
   rcases hw with rfl | rfl <;>
     simp only [insW, regW, Width.bits, show (32 - 1 : Nat) = 31 from rfl,
       show (64 - 1 : Nat) = 63 from rfl, t_step_simp, ShiftCountExpr.interpMasked,
-      ShiftCountExpr.interp, ConstExpr.interp!, htk31, htk63, Reg64s.set, Effects.All]
+      ShiftCountExpr.interp, ConstExpr.interp!, htk31, htk63, Reg64s.set, Kraken.Effects.All]
   · rw [show (31 &&& 31 : Nat) = 31 from rfl]
     simp only [show (31 == 0) = false from rfl, Bool.false_eq_true, ↓reduceIte,
       show (31 == 1) = false from rfl]
@@ -1717,14 +1736,14 @@ private theorem fallsTo_bmi2Shift_scr (w : Width) (hw : w = .W32 ∨ w = .W64) (
     rcases hw with rfl | rfl
     · simp only [insW, regW, t_step_simp, MachineData.setReg, Reg64s.set]
       refine hcont _ ⟨_, ?_, ?_, rfl⟩
-      · simp only [Width.bits, ShiftKind.eval, show (32 - 1 : Nat) = 31 from rfl,
+      · simp only [Width.bits, ShiftKind.eval,
           BitVec.zeroExtend_eq_setWidth, BitVec.setWidth_setWidth_of_le _ (by decide : 32 ≤ 64),
           BitVec.setWidth_eq, hm32]; try rfl
-      · intro _; simp only [Width.bits, ShiftKind.eval, show (32 - 1 : Nat) = 31 from rfl,
+      · intro _; simp only [Width.bits, ShiftKind.eval,
           BitVec.zeroExtend_eq_setWidth, hm32]; try rfl
     · simp only [insW, regW, t_step_simp, MachineData.setReg, Reg64s.set]
       refine hcont _ ⟨_, ?_, (fun h => by cases h), rfl⟩
-      simp only [Width.bits, ShiftKind.eval, show (64 - 1 : Nat) = 63 from rfl,
+      simp only [Width.bits, ShiftKind.eval,
         BitVec.setWidth_eq, hm64]; try rfl
 
 private theorem fallsTo_rorx_scr (w : Width) (hw : w = .W32 ∨ w = .W64)
@@ -1745,10 +1764,10 @@ private theorem fallsTo_rorx_scr (w : Width) (hw : w = .W32 ∨ w = .W64)
   rcases hw with rfl | rfl <;>
     simp only [insW, regW, t_step_simp, MachineData.setReg, Reg64s.set,
       Width.bits, ConstExpr.interp!, htk] at hcnt ⊢
-  · rw [show (32 - 1 : Nat) = 31 from rfl, h5, Nat.and_two_pow_sub_one_eq_mod,
+  · rw [h5, Nat.and_two_pow_sub_one_eq_mod,
       show (2 ^ 5 : Nat) = 32 from rfl, Nat.mod_eq_of_lt hcnt]
     exact hcont _ ⟨_, by simp, (fun _ => by simp), rfl⟩
-  · rw [show (64 - 1 : Nat) = 63 from rfl, h6, Nat.and_two_pow_sub_one_eq_mod,
+  · rw [h6, Nat.and_two_pow_sub_one_eq_mod,
       show (2 ^ 6 : Nat) = 64 from rfl, Nat.mod_eq_of_lt hcnt]
     exact hcont _ ⟨_, by simp, (fun h => by cases h), rfl⟩
 
@@ -1800,7 +1819,7 @@ private theorem fallsTo_shift_imm_scr (w : Width) (sk : ShiftKind) (s : MachineD
   | W8 =>
     cases sk <;>
       simp only [insW, regW, ShiftKind.toOp, t_step_simp, MachineData.set, MachineData.setReg,
-      htk_31 (by decide), hk0', Bool.false_eq_true, ↓reduceIte, hk_lt, Effects.All] <;>
+      htk_31 (by decide), hk0', Bool.false_eq_true, ↓reduceIte, hk_lt, Kraken.Effects.All] <;>
       (try intro _af) <;> (try refine heff _ _ _ fun _of => ?_) <;>
       exact finish _ _ rfl (by
         first
@@ -1809,7 +1828,7 @@ private theorem fallsTo_shift_imm_scr (w : Width) (sk : ShiftKind) (s : MachineD
   | W16 =>
     cases sk <;>
       simp only [insW, regW, ShiftKind.toOp, t_step_simp, MachineData.set, MachineData.setReg,
-      htk_31 (by decide), hk0', Bool.false_eq_true, ↓reduceIte, hk_lt, Effects.All] <;>
+      htk_31 (by decide), hk0', Bool.false_eq_true, ↓reduceIte, hk_lt, Kraken.Effects.All] <;>
       (try intro _af) <;> (try refine heff _ _ _ fun _of => ?_) <;>
       exact finish _ _ rfl (by
         first
@@ -1818,7 +1837,7 @@ private theorem fallsTo_shift_imm_scr (w : Width) (sk : ShiftKind) (s : MachineD
   | W32 =>
     cases sk <;>
       simp only [insW, regW, ShiftKind.toOp, t_step_simp, MachineData.set, MachineData.setReg,
-      htk_31 (by decide), hk0', Bool.false_eq_true, ↓reduceIte, hk_lt, Effects.All] <;>
+      htk_31 (by decide), hk0', Bool.false_eq_true, ↓reduceIte, hk_lt, Kraken.Effects.All] <;>
       (try intro _af) <;> (try refine heff _ _ _ fun _of => ?_) <;>
       exact finish _ _ rfl (by
         first
@@ -1827,7 +1846,7 @@ private theorem fallsTo_shift_imm_scr (w : Width) (sk : ShiftKind) (s : MachineD
   | W64 =>
     cases sk <;>
       simp only [insW, regW, ShiftKind.toOp, t_step_simp, MachineData.set, MachineData.setReg,
-      htk_63, hk0', Bool.false_eq_true, ↓reduceIte, hk_lt, Effects.All] <;>
+      htk_63, hk0', Bool.false_eq_true, ↓reduceIte, hk_lt, Kraken.Effects.All] <;>
       (try intro _af) <;> (try refine heff _ _ _ fun _of => ?_) <;>
       exact finish _ _ rfl (by
         first

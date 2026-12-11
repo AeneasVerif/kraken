@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.Base
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
 
 /-!
 # Pure `u64` Heap, Sort & Packed-32 Helpers (`Proofs.Congruence.U64Helpers`)
@@ -47,44 +48,23 @@ public theorem bv32_xor1_lt_even {x : BitVec 32} {n : Nat} (hx : x.toNat < 2 * n
 /-- Swapping indices `i, j < n` maps every index `< n` to some pre-swap index `< n`. -/
 public theorem bv64_swap_preserves_elem (xs : List (BitVec 64)) {i j n k : Nat}
     (hi : i < n) (hj : j < n) (hn : n ≤ xs.length) (hk : k < n) :
-    ∃ m < n, ((xs.set i (xs[j]'(by omega))).set j (xs[i]'(by omega)))[k]? = xs[m]? := by
-  by_cases hkj : k = j
-  · subst hkj; refine ⟨i, hi, ?_⟩
-    rw [List.getElem?_set_self (by simp only [List.length_set]; omega),
-      List.getElem?_eq_getElem (by omega)]
-  · rw [List.getElem?_set_ne (Ne.symm hkj)]
-    by_cases hki : k = i
-    · subst hki; refine ⟨j, hj, ?_⟩
-      rw [List.getElem?_set_self (by omega), List.getElem?_eq_getElem (by omega)]
-    · rw [List.getElem?_set_ne (Ne.symm hki)]; exact ⟨k, hk, rfl⟩
+    ∃ m < n, ((xs.set i (xs[j]'(by omega))).set j (xs[i]'(by omega)))[k]? = xs[m]? :=
+  (Lib.SortKit.list_swap_subset (Nat.lt_of_lt_of_le hi hn) (Nat.lt_of_lt_of_le hj hn) hi hj).2 k hk
 
 /-- Swapping two indices `< n` leaves elements at indices `≥ n` unchanged. -/
 public theorem bv64_swap_tail {xs : List (BitVec 64)} {i j n k : Nat} {vi vj : BitVec 64}
     (hi : i < n) (hj : j < n) (hk : n ≤ k) :
-    ((xs.set i vi).set j vj)[k]? = xs[k]? := by
-  rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+    ((xs.set i vi).set j vj)[k]? = xs[k]? :=
+  Lib.SortKit.list_swap_tail hi hj hk
 
 /-- Every element in a `[0, hi)` max-heap is `≤` the root `xs[0]`. -/
 public theorem maxHeap_le_root {xs : List (BitVec 64)} {hi : Nat}
     (hheap : MaxHeapRange xs 0 hi) :
-    ∀ k < hi, xs[k]?.getD 0#64 ≤ xs[0]?.getD 0#64 := by
-  intro k
-  induction k using Nat.strongRecOn with
-  | ind k ih =>
-    intro hk
-    cases k with
-    | zero => exact BitVec.le_refl _
-    | succ k' =>
-      let j := k' / 2
-      have hj_lt : j < k' + 1 := by omega
-      have hhj := hheap j (Nat.zero_le _) (by omega)
-      have hchild : xs[k' + 1]?.getD 0#64 ≤ xs[j]?.getD 0#64 := by
-        rcases Nat.mod_two_eq_zero_or_one k' with hm | hm
-        · have heq : 2 * j + 1 = k' + 1 := by omega
-          simpa only [heq] using hhj.1 (by omega)
-        · have heq : 2 * j + 2 = k' + 1 := by omega
-          simpa only [heq] using hhj.2 (by omega)
-      exact BitVec.le_trans hchild (ih j hj_lt (by omega))
+    ∀ k < hi, xs[k]?.getD 0#64 ≤ xs[0]?.getD 0#64 := fun k hk =>
+  BitVec.le_def.mpr <|
+    Lib.SortKit.natMaxHeap_root_ge (key := fun ys j => (ys[j]?.getD 0#64).toNat)
+      (fun j h0 hj => ⟨fun h1 => BitVec.le_def.mp ((hheap j h0 hj).1 h1),
+        fun h2 => BitVec.le_def.mp ((hheap j h0 hj).2 h2)⟩) k hk
 
 /-- Subrange restriction of `SortedRange64`. -/
 public theorem sortedRange64_sub {xs : List (BitVec 64)} {lo hi m : Nat}
@@ -94,34 +74,14 @@ public theorem sortedRange64_sub {xs : List (BitVec 64)} {lo hi m : Nat}
 
 /-- High 32 bits of packed `((x : u64) <<< 32) ||| (y : u64)` equal `x.toNat`. -/
 public theorem u64_pack32_hi (a b : BitVec 32) :
-    ((BitVec.setWidth 64 a <<< 32 ||| BitVec.setWidth 64 b) >>> 32).toNat = a.toNat := by
-  have heq :
-      (BitVec.setWidth 64 a <<< 32 ||| BitVec.setWidth 64 b) >>> 32 = BitVec.setWidth 64 a := by
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    simp only [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft,
-      BitVec.getLsbD_setWidth]
-    by_cases h32 : i < 32
-    · simp [h32, show i + 32 < 64 by omega, show ¬(i + 32 < 32) by omega, hi, Nat.add_comm]
-    · simp [BitVec.getLsbD_of_ge a i (by omega), hi]
-  rw [heq, BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans a.isLt (by decide))]
+    ((BitVec.setWidth 64 a <<< 32 ||| BitVec.setWidth 64 b) >>> 32).toNat = a.toNat :=
+  Lib.SortKit.u32PairToU64_hi_toNat b a
 
 /-- Low 32 bits of packed `((x : u64) <<< 32) ||| (y : u64)` equal `y.toNat`. -/
 public theorem u64_pack32_lo (a b : BitVec 32) :
     ((BitVec.setWidth 64 a <<< 32 ||| BitVec.setWidth 64 b) &&& 4294967295#64).toNat =
-      b.toNat := by
-  have heq :
-      (BitVec.setWidth 64 a <<< 32 ||| BitVec.setWidth 64 b) &&& 4294967295#64 =
-        BitVec.setWidth 64 b := by
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    have hm : (4294967295#64 : BitVec 64).getLsbD i = decide (i < 32) := by
-      rw [BitVec.getLsbD_ofNat, decide_eq_true hi, Bool.true_and]
-      rw [show (4294967295 : Nat) = 2 ^ 32 - 1 by decide, Nat.testBit_two_pow_sub_one]
-    simp only [BitVec.getLsbD_and, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft,
-      BitVec.getLsbD_setWidth, hm]
-    by_cases h32 : i < 32
-    · simp [h32, hi]
-    · simp [h32, hi, BitVec.getLsbD_of_ge b i (by omega)]
-  rw [heq, BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans b.isLt (by decide))]
+      b.toNat :=
+  Lib.SortKit.u32PairToU64_lo_toNat b a
 
 /-- `(BitVec.setWidth 32 (w >>> 32#64)).toNat = (w >>> 32).toNat`. -/
 public theorem u64_trunc_shr32 (w : BitVec 64) :

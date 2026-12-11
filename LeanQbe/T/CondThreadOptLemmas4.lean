@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.CondThreadOptLemmas3
+import LeanQbe.T.FlatLemmas
 import LeanQbe.T.OptUtilLemmas
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.WPLemmas
@@ -15,8 +16,6 @@ and the `PGoodOptCtx` value-recovery bridge culminating in `pcStep_opt_wp`.
 -/
 
 set_option autoImplicit false
-
-public section
 
 namespace LeanQbe.T
 
@@ -36,6 +35,82 @@ private theorem CrossCallsOkD.append {allowed : List SigEntry} {exits : List Sym
     CrossCallsOkD allowed exits (H ++ D) := fun p hp =>
   (List.mem_append.1 hp).elim (hH p) (hD p)
 
+private theorem rewriteCrossTail_let {V : Ty → Type} {L : List Ty → Type} {rs ts : List Ty}
+    (next : Nat) (F : List BoolFact) (op : Op (PVal (CTOptV V)) ts)
+    (k : Tup (PVal (CTOptV V)) ts → Expr (PVal (CTOptV V)) (CrossLabel V L rs) rs) :
+    rewriteCrossTail next F (.let_ op k) =
+      PCStep.casesOn (pcStep op F next)
+        (fun res => rewriteCrossTail next F (k res))
+        (fun op' wrap =>
+          Option.casesOn (toRealOp? op') .hlt fun rop' =>
+            .let_ rop' fun xs =>
+              rewriteCrossTail (next + ts.length) F (k (wrap (toOptTup xs)))) := by
+  cases h : pcStep op F next with
+  | elim res => delta rewriteCrossTail; dsimp only [Expr.brecOn, rewriteCrossTail._f]; rw [h]
+  | emit op' wrap =>
+    cases hro : toRealOp? op' <;>
+      (delta rewriteCrossTail; dsimp only [Expr.brecOn, rewriteCrossTail._f]; rw [h]; dsimp only;
+       rw [hro])
+
+private theorem rewriteCrossTail_load {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (next : Nat) (F : List BoolFact) (t : Ty) (a : Arg (PVal (CTOptV V)) (.bits 64))
+    (k : PVal (CTOptV V) t → Expr (PVal (CTOptV V)) (CrossLabel V L rs) rs) :
+    rewriteCrossTail next F (.load t a k) =
+      Option.casesOn (toRealArg? (pOut a)) .hlt fun ra =>
+        .load t ra fun v => rewriteCrossTail (next + 1) F (k (PVal.fresh t (some v) next)) := by
+  cases hr : toRealArg? (pOut a) <;>
+    (delta rewriteCrossTail; dsimp only [Expr.brecOn, rewriteCrossTail._f]; rw [hr])
+
+private theorem rewriteCrossTail_store {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {t : Ty}
+    (next : Nat) (F : List BoolFact) (v : Arg (PVal (CTOptV V)) t)
+    (a : Arg (PVal (CTOptV V)) (.bits 64)) (k : Expr (PVal (CTOptV V)) (CrossLabel V L rs) rs) :
+    rewriteCrossTail next F (.store v a k) =
+      Option.casesOn (toRealArg? (pOut v)) .hlt fun rv =>
+        Option.casesOn (toRealArg? (pOut a)) .hlt fun ra =>
+          .store rv ra (rewriteCrossTail next F k) := by
+  cases hrv : toRealArg? (pOut v) <;> cases hra : toRealArg? (pOut a) <;>
+    (delta rewriteCrossTail; dsimp only [Expr.brecOn, rewriteCrossTail._f]; rw [hrv, hra])
+
+private theorem rewriteCrossTail_call {V : Ty → Type} {L : List Ty → Type} {rs as bs : List Ty}
+    {hint : InlineHint} (next : Nat) (F : List BoolFact) (f : Sym)
+    (args : Tup (Arg (PVal (CTOptV V))) as)
+    (k : Tup (PVal (CTOptV V)) bs → Expr (PVal (CTOptV V)) (CrossLabel V L rs) rs) :
+    rewriteCrossTail next F (.call f (hint := hint) args k) =
+      Option.casesOn (toRealArgs? (tupPOut args)) .hlt fun rargs =>
+        .call f (hint := hint) rargs fun xs =>
+          rewriteCrossTail (next + bs.length) F (k (freshOptPVals bs xs next)) := by
+  cases hr : toRealArgs? (tupPOut args) <;>
+    (delta rewriteCrossTail; dsimp only [Expr.brecOn, rewriteCrossTail._f]; rw [hr])
+
+private theorem rewriteCrossTail_callTable {V : Ty → Type} {L : List Ty → Type}
+    {rs as bs : List Ty} (next : Nat) (F : List BoolFact) (tbl : CallTable)
+    (idx : Arg (PVal (CTOptV V)) i32) (args : Tup (Arg (PVal (CTOptV V))) as)
+    (k : Tup (PVal (CTOptV V)) bs → Expr (PVal (CTOptV V)) (CrossLabel V L rs) rs) :
+    rewriteCrossTail next F (.callTable tbl idx args k) =
+      Option.casesOn (toRealArg? (pOut idx)) .hlt fun ridx =>
+        Option.casesOn (toRealArgs? (tupPOut args)) .hlt fun rargs =>
+          .callTable tbl ridx rargs fun xs =>
+            rewriteCrossTail (next + bs.length) F (k (freshOptPVals bs xs next)) := by
+  cases hi : toRealArg? (pOut idx) <;> cases hr : toRealArgs? (tupPOut args) <;>
+    (delta rewriteCrossTail; dsimp only [Expr.brecOn, rewriteCrossTail._f]; rw [hi, hr])
+
+private theorem rewriteCrossTail_jnz {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (next : Nat) (F : List BoolFact) (c : Arg (PVal (CTOptV V)) .bool)
+    (t e : Expr (PVal (CTOptV V)) (CrossLabel V L rs) rs) :
+    rewriteCrossTail next F (.jnz c t e) =
+      Option.casesOn (resolveBool? F c)
+        (Option.casesOn (toRealArg? (pOut c)) .hlt fun rc =>
+          .jnz rc (rewriteCrossTail next (pushFacts (pInfo c).tf F) t)
+            (rewriteCrossTail next (pushFacts (pInfo c).ff F) e))
+        (fun bv => Bool.casesOn bv (rewriteCrossTail next F e) (rewriteCrossTail next F t)) := by
+  cases h1 : resolveBool? F c with
+  | none =>
+    cases h2 : toRealArg? (pOut c) <;>
+      (delta rewriteCrossTail; dsimp only [Expr.brecOn, rewriteCrossTail._f]; rw [h1, h2])
+  | some bv =>
+    cases bv <;>
+      (delta rewriteCrossTail; dsimp only [Expr.brecOn, rewriteCrossTail._f]; rw [h1])
+
 private theorem rewriteCrossTail_callsOk {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}
     {G : Ctx (PVal (CTOptV UnitV)) (fun _ => Unit)}
     {D : Ctx (CrossLabel UnitV (fun _ => Unit) rs) (fun _ => Unit)}
@@ -46,7 +121,7 @@ private theorem rewriteCrossTail_callsOk {allowed : List SigEntry} {exits : List
   induction hwf using Wf.induct with
   | @let_ _ _ ts op₁ _ k₁ _ _ _ ih =>
     intro next F hc
-    unfold rewriteCrossTail; dsimp only [pcStep]
+    rw [rewriteCrossTail_let]; dsimp only [pcStep]
     cases pcStepAux op₁.code op₁.args F next with
     | elim res => exact ih res (Tup.units ts) next F hc
     | emit op' wrap =>
@@ -54,25 +129,33 @@ private theorem rewriteCrossTail_callsOk {allowed : List SigEntry} {exits : List
       cases toRealOp? op' with
       | none => trivial
       | some _ => exact ih _ (Tup.units ts) (next + ts.length) F hc
+  | roAddr _ _ ih =>
+    intro next F hc
+    exact ih _ () (next + 1) F hc
   | load _ _ _ ih =>
     intro next F hc
-    unfold rewriteCrossTail
+    rw [rewriteCrossTail_load]
     cases toRealArg? _ with
     | none => trivial
     | some _ => exact ih _ () (next + 1) F hc
   | store _ _ _ ih =>
     intro next F hc
-    unfold rewriteCrossTail
+    rw [rewriteCrossTail_store]
     cases toRealArg? _ <;> cases toRealArg? _ <;> first | trivial | exact ih next F hc
   | call _ _ _ ih =>
     intro next F ⟨hf, hc⟩
-    unfold rewriteCrossTail
+    rw [rewriteCrossTail_call]
     cases toRealArgs? _ with
     | none => trivial
     | some _ => exact ⟨hf, ih _ (Tup.units _) (next + _) F hc⟩
+  | callTable _ _ _ _ ih =>
+    intro next F ⟨hf, hc⟩
+    rw [rewriteCrossTail_callTable]
+    cases toRealArg? _ <;> cases toRealArgs? _ <;>
+      first | trivial | exact ⟨hf, ih _ (Tup.units _) (next + _) F hc⟩
   | jnz _ _ _ iht ihe =>
     intro next F ⟨ht, he⟩
-    unfold rewriteCrossTail
+    rw [rewriteCrossTail_jnz]
     cases resolveBool? F _ with
     | some bv => cases bv with | false => exact ihe next F he | true => exact iht next F ht
     | none =>
@@ -81,13 +164,13 @@ private theorem rewriteCrossTail_callsOk {allowed : List SigEntry} {exits : List
       | some _ => exact ⟨iht next _ ht, ihe next _ he⟩
   | @jump _ _ _ l₁ _ _ _ _ _ =>
     intro _ F _
-    unfold rewriteCrossTail
+    dsimp only [rewriteCrossTail]
     cases l₁.target.out <;> cases tupPOutReal? _ <;> trivial
   | ret _ =>
-    intro _ F _; unfold rewriteCrossTail; cases tupPOutReal? _ <;> trivial
+    intro _ F _; dsimp only [rewriteCrossTail]; cases tupPOutReal? _ <;> trivial
   | exit _ _ =>
-    intro _ F hc; unfold rewriteCrossTail; cases tupPOutReal? _ <;> first | trivial | exact hc
-  | hlt | group _ _ _ _ => intro _ _ _; trivial
+    intro _ F hc; dsimp only [rewriteCrossTail]; cases tupPOutReal? _ <;> first | trivial | exact hc
+  | hlt | group _ _ _ _ | stackalloc _ _ _ _ _ _ => intro _ _ _; trivial
 
 private theorem rewriteCrossTailB_callsOk {allowed : List SigEntry} {exits : List Sym}
     {rs : List Ty}
@@ -118,7 +201,7 @@ private theorem rewriteCrossInlineHead_callsOk {allowed : List SigEntry} {exits 
   | fuel + 1 => fun hwf next F hc => by
     cases hwf with
     | @let_ _ _ ts op₁ _ k₁ _ _ hk =>
-      unfold rewriteCrossInlineHead; dsimp only [pcStep]
+      dsimp only [rewriteCrossInlineHead, pcStep]
       cases pcStepAux op₁.code op₁.args F next with
       | elim res => exact rewriteCrossInlineHead_callsOk fuel (hk res (Tup.units ts)) next F hc
       | emit op' wrap =>
@@ -134,14 +217,15 @@ private theorem rewriteCrossInlineHead_callsOk {allowed : List SigEntry} {exits 
         rewriteCrossInlineHead_callsOk fuel (hk _ (Tup.units innerSig)) next F hc.2⟩
     | jnz _ ht he =>
       dsimp only [Expr.callsOk] at hc
-      unfold rewriteCrossInlineHead
+      dsimp only [rewriteCrossInlineHead]
       cases resolveBool? F _ with
       | some bv =>
         cases bv with
         | true => exact rewriteCrossTail_callsOk ht next F hc.1
         | false => exact rewriteCrossTail_callsOk he next F hc.2
       | none => trivial
-    | load _ _ _ | store _ _ _ | call _ _ _ | jump _ _ | ret _ | exit _ _ | hlt => trivial
+    | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | stackalloc _ _ _ _
+    | jump _ _ | ret _ | exit _ _ | hlt => trivial
 
 private theorem attachCrossInlines_callsOk {allowed : List SigEntry} {exits : List Sym}
     {rs : List Ty} {G : Ctx (PVal (CTOptV UnitV)) (fun _ => Unit)}
@@ -169,11 +253,15 @@ private theorem attachCrossInlines_callsOk {allowed : List SigEntry} {exits : Li
       cases inl with
       | false => exact hls _ List.mem_cons_self F next a e_out he
       | true =>
-        simp only [attachCrossInlines, tryMakeCrossInline, Bool.not_true,
-          Bool.false_eq_true, ↓reduceIte] at he
-        split at he
-        · cases he; exact rewriteCrossInlineHead_callsOk 16 (hb a (Tup.units _)) next _ hc.1
-        · cases he
+        change (tryMakeCrossInline true b₁ l).inline? F next a = some e_out at he
+        dsimp only [tryMakeCrossInline] at he
+        rw [Bool.not_true, ite_eq_right Bool.false_ne_true] at he
+        dsimp only at he
+        cases hval : validateCrossInlineHead 16 next (F.filter (boolFactScoped next)) (b₁ a) with
+        | false => rw [hval] at he; rw [ite_eq_right Bool.false_ne_true] at he; cases he
+        | true =>
+          rw [hval] at he; rw [ite_eq_left rfl] at he; cases he
+          exact rewriteCrossInlineHead_callsOk 16 (hb a (Tup.units _)) next _ hc.1
     | tail _ hp' =>
       exact attachCrossInlines_callsOk inls bs₁ _ hbs hc.2 ls
         (fun _ hm => hls _ (.tail _ hm)) _ hp'
@@ -209,6 +297,153 @@ private theorem buildCrossTargets_callsOkD {allowed : List SigEntry} {exits : Li
     | head => intro _ _ _ _ he; cases he
     | tail _ hp' => exact buildCrossTargets_callsOkD next bfs.tail sig' p hp'
 
+private theorem rewriteCrossPlan_let {V : Ty → Type} {L : List Ty → Type} {rs ts : List Ty}
+    (next : Nat) (F : List BoolFact) (pk : CrossPlan) (op : Op (PVal (CTOptV V)) ts)
+    (k : Tup (PVal (CTOptV V)) ts → Expr (PVal (CTOptV V)) (CrossLabel V L rs) rs) :
+    rewriteCrossPlan next F (.node1 pk) (.let_ op k) =
+      PCStep.casesOn (pcStep op F next)
+        (fun res => rewriteCrossPlan next F pk (k res))
+        (fun op' wrap =>
+          Option.casesOn (toRealOp? op') .hlt fun rop' =>
+            .let_ rop' fun xs =>
+              rewriteCrossPlan (next + ts.length) F pk (k (wrap (toOptTup xs)))) := by
+  cases h1 : pcStep op F next with
+  | elim _ =>
+    delta rewriteCrossPlan; dsimp only [CrossPlan.brecOn, rewriteCrossPlan._f]; rw [h1]
+  | emit op' _ =>
+    cases h2 : toRealOp? op' <;>
+      (delta rewriteCrossPlan; dsimp only [CrossPlan.brecOn, rewriteCrossPlan._f];
+        rw [h1]; dsimp only; rw [h2])
+
+private theorem rewriteCrossPlan_load {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (next : Nat) (F : List BoolFact) (pk : CrossPlan) (t : Ty)
+    (a : Arg (PVal (CTOptV V)) (.bits 64))
+    (k : PVal (CTOptV V) t → Expr (PVal (CTOptV V)) (CrossLabel V L rs) rs) :
+    rewriteCrossPlan next F (.node1 pk) (.load t a k) =
+      Option.casesOn (toRealArg? (pOut a)) .hlt fun ra =>
+        .load t ra fun v => rewriteCrossPlan (next + 1) F pk (k (PVal.fresh t (some v) next)) := by
+  cases h : toRealArg? (pOut a) <;>
+    (delta rewriteCrossPlan; dsimp only [CrossPlan.brecOn, rewriteCrossPlan._f]; rw [h])
+
+private theorem rewriteCrossPlan_store {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {t : Ty}
+    (next : Nat) (F : List BoolFact) (pk : CrossPlan) (v : Arg (PVal (CTOptV V)) t)
+    (a : Arg (PVal (CTOptV V)) (.bits 64)) (k : Expr (PVal (CTOptV V)) (CrossLabel V L rs) rs) :
+    rewriteCrossPlan next F (.node1 pk) (.store v a k) =
+      Option.casesOn (toRealArg? (pOut v)) .hlt fun rv =>
+        Option.casesOn (toRealArg? (pOut a)) .hlt fun ra =>
+          .store rv ra (rewriteCrossPlan next F pk k) := by
+  cases h1 : toRealArg? (pOut v) <;> cases h2 : toRealArg? (pOut a) <;>
+    (delta rewriteCrossPlan; dsimp only [CrossPlan.brecOn, rewriteCrossPlan._f]; rw [h1, h2])
+
+private theorem rewriteCrossPlan_call {V : Ty → Type} {L : List Ty → Type} {rs as bs : List Ty}
+    {hint : InlineHint} (next : Nat) (F : List BoolFact) (pk : CrossPlan) (f : Sym)
+    (args : Tup (Arg (PVal (CTOptV V))) as)
+    (k : Tup (PVal (CTOptV V)) bs → Expr (PVal (CTOptV V)) (CrossLabel V L rs) rs) :
+    rewriteCrossPlan next F (.node1 pk) (.call f (hint := hint) args k) =
+      Option.casesOn (toRealArgs? (tupPOut args)) .hlt fun rargs =>
+        .call f (hint := hint) rargs fun xs =>
+          rewriteCrossPlan (next + bs.length) F pk (k (freshOptPVals bs xs next)) := by
+  cases h : toRealArgs? (tupPOut args) <;>
+    (delta rewriteCrossPlan; dsimp only [CrossPlan.brecOn, rewriteCrossPlan._f]; rw [h])
+
+private theorem rewriteCrossPlan_callTable {V : Ty → Type} {L : List Ty → Type}
+    {rs as bs : List Ty} (next : Nat) (F : List BoolFact) (pk : CrossPlan) (tbl : CallTable)
+    (idx : Arg (PVal (CTOptV V)) i32) (args : Tup (Arg (PVal (CTOptV V))) as)
+    (k : Tup (PVal (CTOptV V)) bs → Expr (PVal (CTOptV V)) (CrossLabel V L rs) rs) :
+    rewriteCrossPlan next F (.node1 pk) (.callTable tbl idx args k) =
+      Option.casesOn (toRealArg? (pOut idx)) .hlt fun ridx =>
+        Option.casesOn (toRealArgs? (tupPOut args)) .hlt fun rargs =>
+          .callTable tbl ridx rargs fun xs =>
+            rewriteCrossPlan (next + bs.length) F pk (k (freshOptPVals bs xs next)) := by
+  cases h1 : toRealArg? (pOut idx) <;> cases h2 : toRealArgs? (tupPOut args) <;>
+    (delta rewriteCrossPlan; dsimp only [CrossPlan.brecOn, rewriteCrossPlan._f]; rw [h1, h2])
+
+private theorem rewriteCrossPlan_stackalloc {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (next : Nat) (F : List BoolFact) (pb pk : CrossPlan) (size align : Nat) {ts : List Ty}
+    (body : PVal (CTOptV V) i64 → CrossLabel V L rs ts →
+      Expr (PVal (CTOptV V)) (CrossLabel V L rs) rs)
+    (k : Tup (PVal (CTOptV V)) ts → Expr (PVal (CTOptV V)) (CrossLabel V L rs) rs) :
+    rewriteCrossPlan next F (.node2 pb pk) (.stackalloc size align body k) =
+      .stackalloc size align
+        (fun p ret =>
+          rewriteCrossPlan (next + 1) F pb
+            (body (PVal.fresh i64 (some p) next) ⟨⟨some ret, next, []⟩, fun _ _ _ => none⟩))
+        (fun xs => rewriteCrossPlan (next + ts.length) F pk (k (freshOptPVals ts xs next))) := rfl
+
+private theorem rewriteCrossPlan_jnz {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (next : Nat) (F : List BoolFact) (pt pe : CrossPlan) (c : Arg (PVal (CTOptV V)) .bool)
+    (t e : Expr (PVal (CTOptV V)) (CrossLabel V L rs) rs) :
+    rewriteCrossPlan next F (.node2 pt pe) (.jnz c t e) =
+      Option.casesOn (resolveBool? F c)
+        (Option.casesOn (toRealArg? (pOut c)) .hlt fun rc =>
+          .jnz rc
+            (rewriteCrossPlan next (pushFacts (pInfo c).tf F) pt t)
+            (rewriteCrossPlan next (pushFacts (pInfo c).ff F) pe e))
+        (fun bv => Bool.casesOn bv
+          (rewriteCrossPlan next F pe e) (rewriteCrossPlan next F pt t)) := by
+  cases h1 : resolveBool? F c with
+  | none =>
+    cases h2 : toRealArg? (pOut c) <;>
+      (delta rewriteCrossPlan; dsimp only [CrossPlan.brecOn, rewriteCrossPlan._f]; rw [h1, h2])
+  | some bv =>
+    cases bv <;>
+      (delta rewriteCrossPlan; dsimp only [CrossPlan.brecOn, rewriteCrossPlan._f]; rw [h1])
+
+private theorem rewriteCrossPlan_jump {V : Ty → Type} {L : List Ty → Type} {rs ts : List Ty}
+    (next : Nat) (F : List BoolFact) (tryInl : Bool) (j : CrossLabel V L rs ts)
+    (args : Tup (Arg (PVal (CTOptV V))) ts) :
+    rewriteCrossPlan next F (.jump tryInl) (.jump j args) =
+      let rargs := resolveBoolArgs F args
+      let fb : Expr V L rs :=
+        Option.casesOn j.target.out .hlt fun jl =>
+          Option.casesOn (tupPOutReal? rargs) .hlt fun ra => .jump jl ra
+      Bool.casesOn tryInl fb
+        (Option.casesOn (j.inline? F next (toPVals rargs)) fb fun e => e) := by
+  cases tryInl with
+  | false =>
+    cases h1 : j.target.out <;> cases h2 : tupPOutReal? (resolveBoolArgs F args) <;>
+      (delta rewriteCrossPlan; dsimp only [CrossPlan.brecOn, rewriteCrossPlan._f];
+        rw [h1, h2, ite_eq_right Bool.false_ne_true])
+  | true =>
+    cases h0 : j.inline? F next (toPVals (resolveBoolArgs F args)) with
+    | some _ =>
+      delta rewriteCrossPlan; dsimp only [CrossPlan.brecOn, rewriteCrossPlan._f]
+      rw [h0, ite_eq_left rfl]
+    | none =>
+      cases h1 : j.target.out <;> cases h2 : tupPOutReal? (resolveBoolArgs F args) <;>
+        (delta rewriteCrossPlan; dsimp only [CrossPlan.brecOn, rewriteCrossPlan._f];
+          rw [h0, h1, h2, ite_eq_left rfl])
+
+private theorem rewriteCrossPlan_ret {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (next : Nat) (F : List BoolFact) (vs : Tup (Arg (PVal (CTOptV V))) rs) :
+    rewriteCrossPlan (L := L) next F .leaf (.ret vs) =
+      Option.casesOn (tupPOutReal? (resolveBoolArgs F vs)) .hlt fun rvs => .ret rvs := by
+  cases h : tupPOutReal? (resolveBoolArgs F vs) <;>
+    (delta rewriteCrossPlan; dsimp only [CrossPlan.brecOn, rewriteCrossPlan._f]; rw [h])
+
+private theorem rewriteCrossPlan_exit {V : Ty → Type} {L : List Ty → Type} {rs as : List Ty}
+    (next : Nat) (F : List BoolFact) (f : Sym) (args : Tup (Arg (PVal (CTOptV V))) as) :
+    rewriteCrossPlan (L := L) (rs := rs) next F .leaf (.exit f args) =
+      Option.casesOn (tupPOutReal? (resolveBoolArgs F args)) .hlt fun rargs => .exit f rargs := by
+  cases h : tupPOutReal? (resolveBoolArgs F args) <;>
+    (delta rewriteCrossPlan; dsimp only [CrossPlan.brecOn, rewriteCrossPlan._f]; rw [h])
+
+private theorem rewriteCrossPlan_group {V : Ty → Type} {L : List Ty → Type}
+    {rs : List Ty} {sig : List (List Ty)}
+    (next : Nat) (F : List BoolFact) (blkFacts : List (List BoolFact))
+    (blkInl : List Bool) (pbs : CrossPlanB) (pk : CrossPlan)
+    (b : Tup (CrossLabel V L rs) sig → Blocks (PVal (CTOptV V)) (CrossLabel V L rs) rs sig)
+    (k : Tup (CrossLabel V L rs) sig → Expr (PVal (CTOptV V)) (CrossLabel V L rs) rs) :
+    rewriteCrossPlan next F (.group blkFacts blkInl pbs pk) (.group b k) =
+      .group (fun Js =>
+        let lsNo := buildCrossTargets next blkFacts Js
+        let lsBody := attachCrossInlines blkInl (b lsNo) lsNo
+        rewriteCrossPlanB next blkFacts pbs (b lsBody))
+      (fun Js =>
+        let lsNo := buildCrossTargets next blkFacts Js
+        let lsBody := attachCrossInlines blkInl (b lsNo) lsNo
+        rewriteCrossPlan next F pk (k lsBody)) := rfl
+
 private theorem rewriteCrossPlan_callsOk {allowed : List SigEntry} {exits : List Sym}
     {rs : List Ty}
     {G : Ctx (PVal (CTOptV UnitV)) (fun _ => Unit)}
@@ -223,7 +458,7 @@ private theorem rewriteCrossPlan_callsOk {allowed : List SigEntry} {exits : List
     intro next F p hD hc
     cases p with
     | node1 pk =>
-      unfold rewriteCrossPlan; dsimp only [pcStep]
+      rw [rewriteCrossPlan_let]; dsimp only [pcStep]
       cases pcStepAux op₁.code op₁.args F next with
       | elim res => exact ih res (Tup.units ts) next F pk hD hc
       | emit op' wrap =>
@@ -232,11 +467,16 @@ private theorem rewriteCrossPlan_callsOk {allowed : List SigEntry} {exits : List
         | none => trivial
         | some _ => exact ih _ (Tup.units ts) (next + ts.length) F pk hD hc
     | _ => trivial
+  | roAddr _ _ ih =>
+    intro next F p hD hc
+    cases p with
+    | node1 pk => exact ih _ () (next + 1) F pk hD hc
+    | _ => trivial
   | load _ _ _ ih =>
     intro next F p hD hc
     cases p with
     | node1 pk =>
-      unfold rewriteCrossPlan
+      rw [rewriteCrossPlan_load]
       cases toRealArg? _ with
       | none => trivial
       | some _ => exact ih _ () (next + 1) F pk hD hc
@@ -245,7 +485,7 @@ private theorem rewriteCrossPlan_callsOk {allowed : List SigEntry} {exits : List
     intro next F p hD hc
     cases p with
     | node1 pk =>
-      unfold rewriteCrossPlan
+      rw [rewriteCrossPlan_store]
       cases toRealArg? _ <;> cases toRealArg? _ <;> first | trivial | exact ih next F pk hD hc
     | _ => trivial
   | call _ _ _ ih =>
@@ -253,17 +493,39 @@ private theorem rewriteCrossPlan_callsOk {allowed : List SigEntry} {exits : List
     dsimp only [Expr.callsOk] at hc
     cases p with
     | node1 pk =>
-      unfold rewriteCrossPlan
+      rw [rewriteCrossPlan_call]
       cases toRealArgs? _ with
       | none => trivial
       | some _ => exact ⟨hc.1, ih _ (Tup.units _) (next + _) F pk hD hc.2⟩
+    | _ => trivial
+  | callTable _ _ _ _ ih =>
+    intro next F p hD hc
+    dsimp only [Expr.callsOk] at hc
+    cases p with
+    | node1 pk =>
+      rw [rewriteCrossPlan_callTable]
+      cases toRealArg? _ <;> cases toRealArgs? _ <;>
+        first | trivial | exact ⟨hc.1, ih _ (Tup.units _) (next + _) F pk hD hc.2⟩
+    | _ => trivial
+  | @stackalloc _ _ _ _ ts _ _ _ _ _ _ ihb ihk =>
+    intro next F p hD ⟨hb, hk⟩
+    cases p with
+    | node2 pb pk =>
+      rw [rewriteCrossPlan_stackalloc]; dsimp only [Expr.callsOk]
+      have hDb : CrossCallsOkD allowed exits
+          ([⟨ts, (⟨⟨some (), next, []⟩, fun _ _ _ => none⟩ :
+              CrossLabel UnitV (fun _ => Unit) rs ts), ()⟩] :
+            Ctx (CrossLabel UnitV (fun _ => Unit) rs) (fun _ => Unit)) :=
+        fun q hq _ _ _ _ he => by rcases List.mem_singleton.1 hq with rfl; cases he
+      exact ⟨ihb _ () _ () (next + 1) F pb hDb hb,
+        ihk _ (Tup.units ts) (next + ts.length) F pk hD hk⟩
     | _ => trivial
   | jnz _ _ _ iht ihe =>
     intro next F p hD hc
     dsimp only [Expr.callsOk] at hc
     cases p with
     | node2 pt pe =>
-      unfold rewriteCrossPlan
+      rw [rewriteCrossPlan_jnz]
       cases resolveBool? F _ with
       | some bv =>
         cases bv with
@@ -278,7 +540,7 @@ private theorem rewriteCrossPlan_callsOk {allowed : List SigEntry} {exits : List
     intro next F p hD _
     cases p with
     | jump tryInl =>
-      unfold rewriteCrossPlan
+      rw [rewriteCrossPlan_jump]
       cases tryInl
       · dsimp only; cases l₁.target.out <;> cases tupPOutReal? _ <;> trivial
       · dsimp only
@@ -288,11 +550,14 @@ private theorem rewriteCrossPlan_callsOk {allowed : List SigEntry} {exits : List
     | _ => trivial
   | ret _ =>
     intro _ F p _ _
-    cases p with | leaf => unfold rewriteCrossPlan; cases tupPOutReal? _ <;> trivial | _ => trivial
+    cases p with
+    | leaf => rw [rewriteCrossPlan_ret]; cases tupPOutReal? _ <;> trivial
+    | _ => trivial
   | exit _ _ =>
     intro _ F p _ hc
     cases p with
-    | leaf => unfold rewriteCrossPlan; cases tupPOutReal? _ <;> first | trivial | exact hc
+    | leaf =>
+      rw [rewriteCrossPlan_exit]; cases tupPOutReal? _ <;> first | trivial | exact hc
     | _ => trivial
   | hlt => intro _ _ p _ _; cases p <;> trivial
   | @group _ D sig b₁ b₂ k₁ k₂ hb _ ihb ihk =>
@@ -300,7 +565,7 @@ private theorem rewriteCrossPlan_callsOk {allowed : List SigEntry} {exits : List
     dsimp only [Expr.callsOk] at hc
     cases p with
     | group blkFacts blkInl pbs pk =>
-      unfold rewriteCrossPlan; dsimp only [Expr.callsOk]
+      rw [rewriteCrossPlan_group]; dsimp only [Expr.callsOk]
       let lsNo := buildCrossTargets (V := UnitV) (rs := rs) next blkFacts (Tup.units sig)
       have hNo : CrossCallsOkD allowed exits (Tup.zip lsNo (Tup.units sig)) :=
         buildCrossTargets_callsOkD next blkFacts sig
@@ -332,7 +597,7 @@ private theorem denoteB_toTBlocks_callsOk {allowed : List SigEntry} {exits : Lis
     dsimp only [Blocks.callsOk] at hc ⊢
     exact ⟨h .here hc.1, denoteB_toTBlocks_callsOk nv nl vs ls (fun i => h (.there i)) hc.2⟩
 
-private theorem denote_toTFlat_callsOk {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}
+public theorem denote_toTFlat_callsOk {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}
     {G : Ctx K UnitV} {D : Ctx KL (fun _ => Unit)}
     {e₁ : Expr K KL rs} {e₂ : Expr UnitV (fun _ => Unit) rs}
     (hwf : Wf G D e₁ e₂) :
@@ -346,6 +611,9 @@ private theorem denote_toTFlat_callsOk {allowed : List SigEntry} {exits : List S
     cases denoteArgs vs (idxArgs nv op₁.args) with
     | none => trivial
     | some _ => exact ih (Tup.levels ts nv) (Tup.units ts) (nv + ts.length) nl _ ls hc
+  | roAddr _ _ ih =>
+    intro nv nl vs ls hc
+    exact ih nv () (nv + 1) nl _ ls hc
   | load _ _ _ ih =>
     intro nv nl vs ls hc
     dsimp only [toTFlat, denote]
@@ -362,6 +630,16 @@ private theorem denote_toTFlat_callsOk {allowed : List SigEntry} {exits : List S
     cases denoteArgs vs _ with
     | none => trivial
     | some _ => exact ⟨hf, ih (Tup.levels _ nv) (Tup.units _) (nv + _) nl _ ls hc⟩
+  | callTable _ _ _ _ ih =>
+    intro nv nl vs ls ⟨hf, hc⟩
+    dsimp only [toTFlat, denote]
+    cases denoteArg vs _ <;> cases denoteArgs vs _ <;>
+      first | trivial | exact ⟨hf, ih (Tup.levels _ nv) (Tup.units _) (nv + _) nl _ ls hc⟩
+  | @stackalloc _ _ _ _ ts _ _ _ _ _ _ ihb ihk =>
+    intro nv nl vs ls ⟨hb, hk⟩
+    dsimp only [toTFlat, denote, Expr.callsOk]
+    exact ⟨ihb nv () 0 () (nv + 1) 1 _ _ hb,
+      ihk (Tup.levels ts nv) (Tup.units ts) (nv + ts.length) nl _ ls hk⟩
   | jnz _ _ _ iht ihe =>
     intro nv nl vs ls ⟨ht, he⟩
     dsimp only [toTFlat, denote]
@@ -390,79 +668,84 @@ end CondThreadOptImpl
 open CondThreadOpt CondThreadOptImpl
 
 /-- `Func.crossWithPlan` preserves `Expr.callsOk`. -/
-theorem Func.crossWithPlan_callsOk {allowed : List SigEntry} {exits : List Sym}
+public theorem Func.crossWithPlan_callsOk {allowed : List SigEntry} {exits : List Sym}
     {as rs : List Ty} (plan : CrossPlan) {f : Func as rs} (hf : f.Wf)
     (hc : (f UnitV (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
     ((Func.crossWithPlan plan f) UnitV (fun _ => Unit) (Tup.units as)).callsOk allowed exits := by
   dsimp only [Func.crossWithPlan]
-  split
-  · exact rewriteCrossPlan_callsOk
+  cases validateCrossPlan as.length [] plan
+      (f (PVal (CTOptV UnitV)) (CrossLabel UnitV (fun _ => Unit) rs)
+        (freshOptPVals as (Tup.units as) 0)) with
+  | true =>
+    rw [ite_eq_left rfl]
+    exact rewriteCrossPlan_callsOk
       (hf (PVal (CTOptV UnitV)) UnitV (CrossLabel UnitV (fun _ => Unit) rs) (fun _ => Unit)
         (freshOptPVals as (Tup.units as) 0) (Tup.units as))
       as.length [] plan (fun _ hp => nomatch hp) hc
-  · exact hc
+  | false =>
+    rw [ite_eq_right Bool.false_ne_true]; exact hc
 
 /-- `Func.crossOptOnce` preserves `Expr.callsOk` for any well-formed `f`. -/
-theorem Func.crossOptOnce_callsOk {allowed : List SigEntry} {exits : List Sym}
+public theorem Func.crossOptOnce_callsOk {allowed : List SigEntry} {exits : List Sym}
     {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
     (hc : (f UnitV (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
     ((Func.crossOptOnce f) UnitV (fun _ => Unit) (Tup.units as)).callsOk allowed exits := by
   have hc' : ((denoteFunc (reifyFunc f)) UnitV (fun _ => Unit) (Tup.units as)).callsOk
-      allowed exits := by
-    simpa [denoteFunc, reifyFunc] using
-      denote_toTFlat_callsOk (hf K UnitV KL (fun _ => Unit) (Tup.levels as 0) (Tup.units as))
-        as.length 0 (pushTup (Tup.units as) []) [] hc
+      allowed exits :=
+    denote_toTFlat_callsOk (hf K UnitV KL (fun _ => Unit) (Tup.levels as 0) (Tup.units as))
+      as.length 0 (pushTup (Tup.units as) []) [] hc
   exact Func.crossWithPlan_callsOk _ (Func.wf_of_denote (reifyFunc f) rfl) hc'
 
 /-- `Func.pathCondOpt` preserves `Expr.callsOk` for any well-formed `f`. -/
-theorem Func.pathCondOpt_callsOk {allowed : List SigEntry} {exits : List Sym}
+public theorem Func.pathCondOpt_callsOk {allowed : List SigEntry} {exits : List Sym}
     {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
     (hc : (f UnitV (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
     ((Func.pathCondOpt f) UnitV (fun _ => Unit) (Tup.units as)).callsOk allowed exits := by
-  unfold Func.pathCondOpt
-  by_cases hgrp : tflatHasGroup (reifyFunc f) = true
-  · simp only [hgrp, ↓reduceIte]
+  delta Func.pathCondOpt
+  cases hgrp : tflatHasGroup (reifyFunc f) with
+  | true =>
+    rw [ite_eq_left rfl]
     have hc' : ((denoteFunc (reifyFunc f)) UnitV (fun _ => Unit) (Tup.units as)).callsOk
-        allowed exits := by
-      simpa [denoteFunc, reifyFunc] using
-        denote_toTFlat_callsOk (hf K UnitV KL (fun _ => Unit) (Tup.levels as 0) (Tup.units as))
-          as.length 0 (pushTup (Tup.units as) []) [] hc
+        allowed exits :=
+      denote_toTFlat_callsOk (hf K UnitV KL (fun _ => Unit) (Tup.levels as 0) (Tup.units as))
+        as.length 0 (pushTup (Tup.units as) []) [] hc
     exact Func.crossOptOnce_callsOk (Func.crossOptOnce_wf (denoteFunc (reifyFunc f)))
       (Func.crossOptOnce_callsOk (Func.wf_of_denote (reifyFunc f) rfl) hc')
-  · simp only [hgrp, Bool.false_eq_true, ↓reduceIte]
+  | false =>
+    rw [ite_eq_right Bool.false_ne_true]
     exact Func.pathCondOptCore_callsOk hf hc
 
 /-- `Func.pathCondOptWith` preserves `Expr.callsOk` for any well-formed `f`. -/
-theorem Func.pathCondOptWith_callsOk {allowed : List SigEntry} {exits : List Sym}
+public theorem Func.pathCondOptWith_callsOk {allowed : List SigEntry} {exits : List Sym}
     (plans? : Option (CrossPlan × CrossPlan))
     {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
     (hc : (f UnitV (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
     ((Func.pathCondOptWith plans? f) UnitV (fun _ => Unit) (Tup.units as)).callsOk
       allowed exits := by
-  unfold Func.pathCondOptWith
+  delta Func.pathCondOptWith
   cases plans? with
   | none => exact Func.pathCondOpt_callsOk hf hc
   | some ps =>
     dsimp only
-    by_cases hgrp : tflatHasGroup (reifyFunc f) = true
-    · simp only [hgrp, ↓reduceIte]
+    cases hgrp : tflatHasGroup (reifyFunc f) with
+    | true =>
+      rw [ite_eq_left rfl]
       have hc0 : ((denoteFunc (reifyFunc f)) UnitV (fun _ => Unit) (Tup.units as)).callsOk
-          allowed exits := by
-        simpa [denoteFunc, reifyFunc] using
-          denote_toTFlat_callsOk (hf K UnitV KL (fun _ => Unit) (Tup.levels as 0) (Tup.units as))
-            as.length 0 (pushTup (Tup.units as) []) [] hc
+          allowed exits :=
+        denote_toTFlat_callsOk (hf K UnitV KL (fun _ => Unit) (Tup.levels as 0) (Tup.units as))
+          as.length 0 (pushTup (Tup.units as) []) [] hc
       have hwf0 : (denoteFunc (as := as) (reifyFunc f)).Wf := Func.wf_of_denote (reifyFunc f) rfl
       have hc1 := Func.crossWithPlan_callsOk ps.1 hwf0 hc0
       have hwf1 : (Func.crossWithPlan ps.1 (denoteFunc (as := as) (reifyFunc f))).Wf :=
         Func.crossWithPlan_wf ps.1 hwf0
       have hc2 : ((denoteFunc (as := as) (reifyFunc (Func.crossWithPlan ps.1
           (denoteFunc (as := as) (reifyFunc f))))) UnitV (fun _ => Unit) (Tup.units as)).callsOk
-          allowed exits := by
-        simpa [denoteFunc, reifyFunc] using
-          denote_toTFlat_callsOk (hwf1 K UnitV KL (fun _ => Unit) (Tup.levels as 0) (Tup.units as))
-            as.length 0 (pushTup (Tup.units as) []) [] hc1
+          allowed exits :=
+        denote_toTFlat_callsOk (hwf1 K UnitV KL (fun _ => Unit) (Tup.levels as 0) (Tup.units as))
+          as.length 0 (pushTup (Tup.units as) []) [] hc1
       exact Func.crossWithPlan_callsOk ps.2 (Func.wf_of_denote _ rfl) hc2
-    · simp only [hgrp, Bool.false_eq_true, ↓reduceIte]
+    | false =>
+      rw [ite_eq_right Bool.false_ne_true]
       exact Func.pathCondOptCore_callsOk hf hc
 
 namespace CondThreadOptImpl
@@ -472,32 +755,33 @@ namespace CondThreadOptImpl
 attribute [local instance] Val.inhabited
 
 /-- Unwrap an optional `CTOptV Val` binding back to `Val` (using `default` only on dead `none`). -/
-@[expose] def unoptPVal {t : Ty} (a : PVal (CTOptV Val) t) : PVal Val t :=
+@[expose] public def unoptPVal {t : Ty} (a : PVal (CTOptV Val) t) : PVal Val t :=
   ⟨match a.out with | .imm c => .imm c | .var o => .var (o.getD default), a.info⟩
 
 /-- Unwrap an `Arg (PVal (CTOptV Val)) t` back to `Arg (PVal Val) t`. -/
-@[expose] def unoptArg {t : Ty} : Arg (PVal (CTOptV Val)) t → Arg (PVal Val) t
+@[expose] public def unoptArg {t : Ty} : Arg (PVal (CTOptV Val)) t → Arg (PVal Val) t
   | .imm c => .imm c
   | .var p => .var (unoptPVal p)
 
 /-- Unwrap a tuple of `Arg (PVal (CTOptV Val))` arguments. -/
-@[expose] def unoptArgs :
+private def unoptArgs :
     {ts : List Ty} → Tup (Arg (PVal (CTOptV Val))) ts → Tup (Arg (PVal Val)) ts
   | [], () => ()
   | _ :: _, (a, as) => (unoptArg a, unoptArgs as)
 
-@[expose] def unoptCtx (G : Ctx (PVal (CTOptV Val)) Val) : Ctx (PVal Val) Val :=
+@[expose] public def unoptCtx (G : Ctx (PVal (CTOptV Val)) Val) : Ctx (PVal Val) Val :=
   G.map fun p => ⟨p.1, unoptPVal p.2.1, p.2.2⟩
 
-@[expose] def unoptRelCtx (G : Ctx (PVal (CTOptV Val)) Val) : Ctx (PVal (CTOptV Val)) (PVal Val) :=
+private def unoptRelCtx (G : Ctx (PVal (CTOptV Val)) Val) :
+    Ctx (PVal (CTOptV Val)) (PVal Val) :=
   G.map fun p => ⟨p.1, p.2.1, unoptPVal p.2.1⟩
 
-@[expose] def extractRealVars : Ctx (PVal (CTOptV Val)) Val → Ctx (CTOptV Val) Val
+private def extractRealVars : Ctx (PVal (CTOptV Val)) Val → Ctx (CTOptV Val) Val
   | [] => []
   | ⟨t, p, _⟩ :: G =>
     (match p.out with | .var (some v) => [⟨t, some v, v⟩] | _ => []) ++ extractRealVars G
 
-theorem extractRealVars_sound : (G : Ctx (PVal (CTOptV Val)) Val) →
+private theorem extractRealVars_sound : (G : Ctx (PVal (CTOptV Val)) Val) →
     ∀ q ∈ extractRealVars G, q.2.1 = some q.2.2
   | [], _, hq => nomatch hq
   | ⟨t, p, _⟩ :: G, q, hq => by
@@ -508,24 +792,25 @@ theorem extractRealVars_sound : (G : Ctx (PVal (CTOptV Val)) Val) →
       | var ov =>
         cases ov with
         | none => rw [hp] at h1; cases h1
-        | some v => rw [hp] at h1; simp only [List.mem_singleton] at h1; subst h1; rfl
+        | some v => rw [hp] at h1; rw [List.mem_singleton] at h1; subst h1; rfl
     · exact extractRealVars_sound G q h2
 
 /-- Combined `PGood` invariant for `PVal (CTOptV Val)` forbidding `.var none`. -/
-@[expose] def PGoodOptCtx (ρ : PEnv) (next : Nat) (G : Ctx (PVal (CTOptV Val)) Val) : Prop :=
+@[expose] public def PGoodOptCtx (ρ : PEnv) (next : Nat) (G : Ctx (PVal (CTOptV Val)) Val) :
+    Prop :=
   PGoodCtx ρ next (unoptCtx G) ∧ ∀ p ∈ G, ∃ r : Arg Val p.1, toRealArg? p.2.1.out = some r
 
-theorem PGoodOptCtx.mono {ρ ρ' : PEnv} {b b' : Nat} (hb : b ≤ b')
+public theorem PGoodOptCtx.mono {ρ ρ' : PEnv} {b b' : Nat} (hb : b ≤ b')
     (hρ : ∀ k, k < b → ρ' k = ρ k) {G : Ctx (PVal (CTOptV Val)) Val}
     (h : PGoodOptCtx ρ b G) : PGoodOptCtx ρ' b' G :=
   ⟨h.1.mono hb hρ, h.2⟩
 
-theorem PGoodOptCtx.updTup {ρ : PEnv} {b : Nat} {G : Ctx (PVal (CTOptV Val)) Val}
+public theorem PGoodOptCtx.updTup {ρ : PEnv} {b : Nat} {G : Ctx (PVal (CTOptV Val)) Val}
     (h : PGoodOptCtx ρ b G) {ts : List Ty} (xs : Tup Val ts) :
     PGoodOptCtx (PEnv.updTup ρ b xs) (b + ts.length) G :=
   ⟨h.1.updTup xs, h.2⟩
 
-theorem PGoodOptCtx.append_left {ρ : PEnv} {b : Nat} {H G : Ctx (PVal (CTOptV Val)) Val}
+public theorem PGoodOptCtx.append_left {ρ : PEnv} {b : Nat} {H G : Ctx (PVal (CTOptV Val)) Val}
     (hH : PGoodOptCtx ρ b H) (hG : PGoodOptCtx ρ b G) : PGoodOptCtx ρ b (H ++ G) :=
   ⟨fun q hq => by
       dsimp only [unoptCtx] at hq; rw [List.map_append] at hq
@@ -542,8 +827,8 @@ private theorem unoptCtx_freshOptPVals (G : Ctx (PVal (CTOptV Val)) Val) :
       Tup.zip (freshPVals ts xs next) xs ++ unoptCtx G
   | [], (), _ => rfl
   | t :: ts, (x, xs), next => by
-    simp only [freshOptPVals, toOptTup, freshPVals, tupFreshWith, Tup.zip, unoptCtx,
-      List.cons_append, List.map_cons, unoptPVal_fresh_opt]
+    dsimp only [freshOptPVals, toOptTup, freshPVals, tupFreshWith, Tup.zip, unoptCtx]
+    rw [List.cons_append, List.map_cons, unoptPVal_fresh_opt]
     exact congrArg (⟨t, PVal.fresh t x next, x⟩ :: ·) (unoptCtx_freshOptPVals G xs (next + 1))
 
 private theorem freshOptPVals_toRealArg {b : Nat} :
@@ -555,7 +840,7 @@ private theorem freshOptPVals_toRealArg {b : Nat} :
     | head => exact ⟨.var x, by cases t <;> rfl⟩
     | tail _ hm => exact freshOptPVals_toRealArg xs _ hm
 
-theorem PGoodOptCtx.freshOptPVals {ρ : PEnv} {b : Nat} {G : Ctx (PVal (CTOptV Val)) Val}
+public theorem PGoodOptCtx.freshOptPVals {ρ : PEnv} {b : Nat} {G : Ctx (PVal (CTOptV Val)) Val}
     (hG : PGoodOptCtx ρ b G) {ts : List Ty} (xs : Tup Val ts) :
     PGoodOptCtx (PEnv.updTup ρ b xs) (b + ts.length)
       (Tup.zip (freshOptPVals ts xs b) xs ++ G) := by
@@ -565,17 +850,18 @@ theorem PGoodOptCtx.freshOptPVals {ρ : PEnv} {b : Nat} {G : Ctx (PVal (CTOptV V
     · exact freshOptPVals_toRealArg xs q h1
     · exact hG.2 q h2
 
-theorem PGoodOptCtx.freshOne {ρ : PEnv} {b : Nat} {G : Ctx (PVal (CTOptV Val)) Val}
+public theorem PGoodOptCtx.freshOne {ρ : PEnv} {b : Nat} {G : Ctx (PVal (CTOptV Val)) Val}
     (hG : PGoodOptCtx ρ b G) {t : Ty} (v : Val t) :
     PGoodOptCtx (PEnv.upd ρ b v) (b + 1) (⟨t, PVal.fresh t (some v) b, v⟩ :: G) := by
   refine ⟨?_, fun q hq => ?_⟩
-  · simp only [unoptCtx, List.map_cons, unoptPVal_fresh_opt]
+  · dsimp only [unoptCtx]; rw [List.map_cons, unoptPVal_fresh_opt]
     exact hG.1.freshOne v
   · cases hq with
     | head => exact ⟨.var v, by cases t <;> rfl⟩
     | tail _ hm => exact hG.2 q hm
 
-theorem PGoodOptCtx.pRelG_extract {ρ : PEnv} {next : Nat} {G : Ctx (PVal (CTOptV Val)) Val}
+private theorem PGoodOptCtx.pRelG_extract {ρ : PEnv} {next : Nat}
+    {G : Ctx (PVal (CTOptV Val)) Val}
     (hG : PGoodOptCtx ρ next G) : PRelG (extractRealVars G) (unoptRelCtx G) := by
   have hr := hG.2
   clear hG
@@ -595,13 +881,14 @@ theorem PGoodOptCtx.pRelG_extract {ρ : PEnv} {next : Nat} {G : Ctx (PVal (CTOpt
         | none => rw [hp] at hr0; cases hr0
         | some x =>
           dsimp only [unoptPVal]; rw [hp]
-          exact .var (by simp only [extractRealVars, hp, Option.getD_some, List.mem_append,
-            List.mem_singleton, true_or])
+          refine .var ?_
+          dsimp only [extractRealVars]; rw [hp]
+          exact List.mem_append_left _ List.mem_cons_self
     | tail _ hq' =>
       have hp' := ih (fun p hp => hr p (.tail _ hp)) q hq'
       exact hp'.weaken fun _ hm => List.mem_append_right _ hm
 
-theorem trel_argRel_unopt_rel {G : Ctx (PVal (CTOptV Val)) Val} :
+private theorem trel_argRel_unopt_rel {G : Ctx (PVal (CTOptV Val)) Val} :
     {ts : List Ty} → {a₁ : Tup (Arg (PVal (CTOptV Val))) ts} → {a₂ : Tup (Arg Val) ts} →
     TRel (ArgRel G) a₁ a₂ →
     TRel (ArgRel (unoptRelCtx G)) a₁ (unoptArgs a₁) ∧ TRel (ArgRel (unoptCtx G)) (unoptArgs a₁) a₂
@@ -614,7 +901,7 @@ theorem trel_argRel_unopt_rel {G : Ctx (PVal (CTOptV Val)) Val} :
         .cons (.var (List.mem_map.2 ⟨_, hm, rfl⟩)) ih.2⟩
     | imm c => exact ⟨.cons (.imm c) ih.1, .cons (.imm c) ih.2⟩
 
-theorem argRel_pGoodOpt {ρ : PEnv} {b : Nat} {G : Ctx (PVal (CTOptV Val)) Val}
+public theorem argRel_pGoodOpt {ρ : PEnv} {b : Nat} {G : Ctx (PVal (CTOptV Val)) Val}
     (hG : PGoodOptCtx ρ b G) {t : Ty} {a₁ : Arg (PVal (CTOptV Val)) t} {a₂ : Arg Val t}
     (ha : ArgRel G t a₁ a₂) :
     ∃ ra : Arg Val t, toRealArg? (pOut a₁) = some ra ∧ ra.val = a₂.val ∧
@@ -640,7 +927,7 @@ theorem argRel_pGoodOpt {ρ : PEnv} {b : Nat} {G : Ctx (PVal (CTOptV Val)) Val}
         rw [hpo] at hr; cases hr
         have h1 := hpg.1; dsimp only [unoptArg, pOut, unoptPVal] at h1; rw [hpo] at h1; exact h1
 
-theorem trel_pOut_opt_vals {ρ : PEnv} {b : Nat} {G : Ctx (PVal (CTOptV Val)) Val}
+public theorem trel_pOut_opt_vals {ρ : PEnv} {b : Nat} {G : Ctx (PVal (CTOptV Val)) Val}
     (hG : PGoodOptCtx ρ b G) :
     {ts : List Ty} → {a₁ : Tup (Arg (PVal (CTOptV Val))) ts} → {a₂ : Tup (Arg Val) ts} →
     TRel (ArgRel G) a₁ a₂ →
@@ -653,7 +940,7 @@ theorem trel_pOut_opt_vals {ρ : PEnv} {b : Nat} {G : Ctx (PVal (CTOptV Val)) Va
     dsimp only [tupPOut, tupMapArg, toRealArgs?]
     rw [hrx, hrxs]; rfl
 
-theorem resolveBool?_opt_sound {ρ : PEnv} {b : Nat} {F : List BoolFact}
+public theorem resolveBool?_opt_sound {ρ : PEnv} {b : Nat} {F : List BoolFact}
     (hF : FactsOk ρ b F) {G : Ctx (PVal (CTOptV Val)) Val} (hG : PGoodOptCtx ρ b G)
     {a₁ : Arg (PVal (CTOptV Val)) .bool} {a₂ : Arg Val .bool} (ha : ArgRel G .bool a₁ a₂)
     {res : Bool} (hres : resolveBool? F a₁ = some res) : a₂.val = res := by
@@ -665,7 +952,7 @@ theorem resolveBool?_opt_sound {ρ : PEnv} {b : Nat} {F : List BoolFact}
   rw [pRelArg_resolveBool?_eq hG.pRelG_extract F ha_u] at hres
   exact resolveBool?_sound hF hga hres
 
-theorem trel_resolveBoolArgs_opt_vals {ρ : PEnv} {b : Nat} {F : List BoolFact}
+public theorem trel_resolveBoolArgs_opt_vals {ρ : PEnv} {b : Nat} {F : List BoolFact}
     (hF : FactsOk ρ b F) {G : Ctx (PVal (CTOptV Val)) Val} (hG : PGoodOptCtx ρ b G)
     {ts : List Ty} {a₁ : Tup (Arg (PVal (CTOptV Val))) ts} {a₂ : Tup (Arg Val) ts}
     (ha : TRel (ArgRel G) a₁ a₂) :
@@ -696,7 +983,7 @@ private theorem unoptPVal_toPVal {t : Ty} (a : Arg (PVal (CTOptV Val)) t) :
     unoptPVal (toPVal a) = toPVal (unoptArg a) := by
   cases a with | imm _ => rfl | var _ => rfl
 
-theorem PGoodOptCtx.toPVals_resolveBoolArgs {ρ : PEnv} {b : Nat} {F : List BoolFact}
+public theorem PGoodOptCtx.toPVals_resolveBoolArgs {ρ : PEnv} {b : Nat} {F : List BoolFact}
     (hF : FactsOk ρ b F) {G : Ctx (PVal (CTOptV Val)) Val} (hG : PGoodOptCtx ρ b G) :
     {ts : List Ty} → {a₁ : Tup (Arg (PVal (CTOptV Val))) ts} → {a₂ : Tup (Arg Val) ts} →
     TRel (ArgRel G) a₁ a₂ →
@@ -808,7 +1095,7 @@ private theorem toOptTup_zip_eq : {ts : List Ty} → (ys : Tup Val ts) →
     | head => rfl
     | tail _ hm => exact toOptTup_zip_eq ys _ hm
 
-theorem pcStep_opt_wp {ρ : PEnv} {next : Nat} {F : List BoolFact}
+public theorem pcStep_opt_wp {ρ : PEnv} {next : Nat} {F : List BoolFact}
     {G : Ctx (PVal (CTOptV Val)) Val} (hG : PGoodOptCtx ρ next G) (hF : FactsOk ρ next F)
     {sig ts : List Ty} {code : OpCode sig ts}
     {a₁ : Tup (Arg (PVal (CTOptV Val))) sig} {a₂ : Tup (Arg Val) sig}
@@ -928,7 +1215,7 @@ private theorem pGoodArgs_unopt_resolveBoolArgs {ρ : PEnv} {b : Nat} {F : List 
       exact ⟨hpg, ih⟩
 
 /-- Soundness of `factsImpliedAtJump` on `PVal (CTOptV Val)` under `PGoodOptCtx`. -/
-theorem factsImpliedAtJump_opt_sound {ρ : PEnv} {baseD next : Nat}
+public theorem factsImpliedAtJump_opt_sound {ρ : PEnv} {baseD next : Nat}
     {F : List BoolFact} (hF : FactsOk ρ next F)
     {G : Ctx (PVal (CTOptV Val)) Val} (hG : PGoodOptCtx ρ next G)
     {ts : List Ty} {a₁ : Tup (Arg (PVal (CTOptV Val))) ts} {a₂ : Tup (Arg Val) ts}

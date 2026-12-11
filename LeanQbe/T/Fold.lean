@@ -243,7 +243,8 @@ def evalFloat1 (op : Float.Model.Format → Float.Model.UnpackedFloat → Float.
     let r1 ← evalFloat1 op s a.1
     let r2 ← evalFloat1 op u a.2
     pure (r1, r2)
-  | _, _ => none
+  | .bool, a => some a
+  | .bits _, a => some a
 
 def evalFloat2 (op : Float.Model.Format → Float.Model.UnpackedFloat →
     Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
@@ -253,7 +254,8 @@ def evalFloat2 (op : Float.Model.Format → Float.Model.UnpackedFloat →
     let r1 ← evalFloat2 op s a.1 b.1
     let r2 ← evalFloat2 op u a.2 b.2
     pure (r1, r2)
-  | _, _, _ => none
+  | .bool, a, _ => some a
+  | .bits _, a, _ => some a
 
 def evalFloat3 (op : Float.Model.Format → Float.Model.UnpackedFloat →
     Float.Model.UnpackedFloat → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
@@ -263,7 +265,8 @@ def evalFloat3 (op : Float.Model.Format → Float.Model.UnpackedFloat →
     let r1 ← evalFloat3 op s a.1 b.1 c.1
     let r2 ← evalFloat3 op u a.2 b.2 c.2
     pure (r1, r2)
-  | _, _, _, _ => none
+  | .bool, a, _, _ => some a
+  | .bits _, a, _, _ => some a
 
 def evalConvertFloat (src dst : Fmt) (b : BitVec src.width) : BitVec dst.width :=
   match unpackFloat src b with
@@ -277,14 +280,10 @@ For float NaN results, returns `canonNaN` as a valid refinement of `OpCode.wp`. 
 def OpCode.eval? :
     {sig rs : List Ty} → OpCode sig rs → Tup Val sig → Option (Tup Val rs)
   | _, _, .copy _, (a, ()) => some (a, ())
-  | _, _, .add t, (a, b, ()) =>
-    if t.hasFloat then none else some (lift2 (· + ·) (· ^^ ·) t a b, ())
-  | _, _, .sub t, (a, b, ()) =>
-    if t.hasFloat then none else some (lift2 (· - ·) (· ^^ ·) t a b, ())
-  | _, _, .mul t, (a, b, ()) =>
-    if t.hasFloat then none else some (lift2 (· * ·) (· && ·) t a b, ())
-  | _, _, .neg t, (a, ()) =>
-    if t.hasFloat then none else some (lift1 (- ·) id t a, ())
+  | _, _, .add t, (a, b, ()) => some (lift2 (· + ·) (· ^^ ·) t a b, ())
+  | _, _, .sub t, (a, b, ()) => some (lift2 (· - ·) (· ^^ ·) t a b, ())
+  | _, _, .mul t, (a, b, ()) => some (lift2 (· * ·) (· && ·) t a b, ())
+  | _, _, .neg t, (a, ()) => some (lift1 (- ·) id t a, ())
   | _, _, .and t, (a, b, ()) => some (lift2 (· &&& ·) (· && ·) t a b, ())
   | _, _, .or t, (a, b, ()) => some (lift2 (· ||| ·) (· || ·) t a b, ())
   | _, _, .xor t, (a, b, ()) => some (lift2 (· ^^^ ·) (· ^^ ·) t a b, ())
@@ -293,41 +292,34 @@ def OpCode.eval? :
     some (lift3 (fun x y z => ternaryLogic x y z imm)
       (fun x y z => ternaryLogicBool x y z imm) t a b c, ())
   | _, _, .shl t, (a, b, ()) =>
-    if t.hasFloat then none
-    else some (lift2 (fun {n} x y => x <<< (y.toNat % n)) (fun x _ => x) t a b, ())
+    some (lift2 (fun {n} x y => x <<< (y.toNat % n)) (fun x _ => x) t a b, ())
   | _, _, .lshr t, (a, b, ()) =>
-    if t.hasFloat then none
-    else some (lift2 (fun {n} x y => x >>> (y.toNat % n)) (fun x _ => x) t a b, ())
+    some (lift2 (fun {n} x y => x >>> (y.toNat % n)) (fun x _ => x) t a b, ())
   | _, _, .ashr t, (a, b, ()) =>
-    if t.hasFloat then none
-    else some (lift2 (fun {n} x y => x.sshiftRight (y.toNat % n)) (fun x _ => x) t a b, ())
+    some (lift2 (fun {n} x y => x.sshiftRight (y.toNat % n)) (fun x _ => x) t a b, ())
   | _, _, .rotl t, (a, b, ()) =>
-    if t.hasFloat then none
-    else some (lift2 (fun {n} x y => x.rotateLeft (y.toNat % n)) (fun x _ => x) t a b, ())
+    some (lift2 (fun {n} x y => x.rotateLeft (y.toNat % n)) (fun x _ => x) t a b, ())
   | _, _, .rotr t, (a, b, ()) =>
-    if t.hasFloat then none
-    else some (lift2 (fun {n} x y => x.rotateRight (y.toNat % n)) (fun x _ => x) t a b, ())
+    some (lift2 (fun {n} x y => x.rotateRight (y.toNat % n)) (fun x _ => x) t a b, ())
   | _, _, .fshl n, (a, b, c, ()) =>
     some ((((a ++ b) <<< (c.toNat % n)).extractLsb' n n), ())
   | _, _, .fshr n, (a, b, c, ()) =>
     some ((((a ++ b) >>> (c.toNat % n)).extractLsb' 0 n), ())
-  | _, _, .bswap t, (a, ()) =>
-    if t.bswapOk then some (lift1 bswapBits id t a, ()) else none
+  | _, _, .bswap t, (a, ()) => some (lift1 bswapBits id t a, ())
   | _, _, .clz _, (a, ()) => some (a.clz, ())
   | _, _, .cls n, (a, ()) => some ((if a.msb then (~~~a).clz else a.clz) - 1#n, ())
   | _, _, .rbit _, (a, ()) => some (a.reverse, ())
   | _, _, .ctz _, (a, ()) => some (a.reverse.clz, ())
   | _, _, .popcnt _, (a, ()) => some (a.cpop, ())
   | _, _, .cmp o t _ h, (a, b, ()) =>
-    if t.hasFloat then none
-    else some (cast (congrArg (fun u => Tup Val [u]) h.symm)
+    some (cast (congrArg (fun u => Tup Val [u]) h.symm)
       (liftCmp o.evalBits o.evalBool t a b, ()))
   | _, _, .select _, (c, a, b, ()) => some (if c then a else b, ())
   | _, _, .blend t _ h, (c, a, b, ()) =>
     some (blendV t (cast (congrArg Val h) c) a b, ())
-  | _, _, .zext m n, (a, ()) => if m ≤ n then some (a.setWidth n, ()) else none
-  | _, _, .sext m n, (a, ()) => if m ≤ n then some (a.signExtend n, ()) else none
-  | _, _, .trunc m n, (a, ()) => if n ≤ m then some (a.setWidth n, ()) else none
+  | _, _, .zext _ n, (a, ()) => some (a.setWidth n, ())
+  | _, _, .sext _ n, (a, ()) => some (a.signExtend n, ())
+  | _, _, .trunc _ n, (a, ()) => some (a.setWidth n, ())
   | _, _, .ofBool n, (c, ()) => some (BitVec.ofNat n c.toNat, ())
   | _, _, .addc n, (a, b, c, ()) =>
     some (a + b + BitVec.ofNat n c.toNat,
@@ -351,21 +343,13 @@ def OpCode.eval? :
   | _, _, .unpair _ _, (p, ()) => some (p.1, p.2, ())
   | _, _, .bitcast t u h, (a, ()) => some (ofBits u ((toBits t a).cast h), ())
   | _, _, .shufd t imm, (a, ()) =>
-    if t.size ≠ 0 && t.size % 128 == 0 then
-      some (ofBits t (shuffleDwords (toBits t a) imm), ())
-    else none
+    some (if simd128Ok t then ofBits t (shuffleDwords (toBits t a) imm) else a, ())
   | _, _, .shufb t, (a, m, ()) =>
-    if t.size ≠ 0 && t.size % 128 == 0 then
-      some (ofBits t (shuffleBytes (toBits t a) (toBits t m)), ())
-    else none
+    some (if simd128Ok t then ofBits t (shuffleBytes (toBits t a) (toBits t m)) else a, ())
   | _, _, .alignr t imm, (hi, lo, ()) =>
-    if t.size ≠ 0 && t.size % 128 == 0 then
-      some (ofBits t (alignBytes (toBits t hi) (toBits t lo) imm), ())
-    else none
+    some (if simd128Ok t then ofBits t (alignBytes (toBits t hi) (toBits t lo) imm) else hi, ())
   | _, _, .blendw t imm, (a, b, ()) =>
-    if t.size ≠ 0 && t.size % 128 == 0 then
-      some (ofBits t (blendWords (toBits t a) (toBits t b) imm), ())
-    else none
+    some (if simd128Ok t then ofBits t (blendWords (toBits t a) (toBits t b) imm) else a, ())
   | _, _, .sha256rnds2, (cdgh, abef, wk, ()) =>
     some (ofBits v4i32
       (Sha256.rounds2 (toBits v4i32 cdgh) (toBits v4i32 abef) (toBits v4i32 wk)), ())
@@ -373,6 +357,13 @@ def OpCode.eval? :
     some (ofBits v4i32 (Sha256.msg1 (toBits v4i32 w0123) (toBits v4i32 w4)), ())
   | _, _, .sha256msg2, (sums, w, ()) =>
     some (ofBits v4i32 (Sha256.msg2 (toBits v4i32 sums) (toBits v4i32 w)), ())
+  | _, _, .pcmpMask o t, (a, b, ()) => some (evalPcmpMask o t a b, ())
+  | _, _, .vmovemask t, (a, ()) => some (evalVmovemask t a, ())
+  | _, _, .splat s v, (a, ()) => some (evalSplat s v a, ())
+  | _, _, .insertLane v e i, (a, b, ()) => some (evalInsertLane v e i a b, ())
+  | _, _, .extractLane v e i, (a, ()) => some (evalExtractLane v e i a, ())
+  | _, _, .perm128 t imm, (a, b, ()) => some (evalPerm128 t imm a b, ())
+  | _, _, .permd idxTy t, (idx, src, ()) => some (evalPermd idxTy t idx src, ())
   | _, _, .fadd t, (a, b, ()) =>
     (evalFloat2 Float.Model.UnpackedFloat.add t a b).map (·, ())
   | _, _, .fsub t, (a, b, ()) =>
@@ -386,27 +377,20 @@ def OpCode.eval? :
   | _, _, .fsqrt t, (a, ()) =>
     (evalFloat1 Float.Model.UnpackedFloat.sqrt t a).map (·, ())
   | _, _, .fneg t, (a, ()) =>
-    if t.isFloatTree then
-      some (lift1 (fun {n} x => x ^^^ (1#n <<< (n - 1))) id t a, ())
-    else none
+    some (liftFloatUnary (fun {n} x => x ^^^ (1#n <<< (n - 1))) t a, ())
   | _, _, .fabs t, (a, ()) =>
-    if t.isFloatTree then
-      some (lift1 (fun {n} x => x &&& ~~~(1#n <<< (n - 1))) id t a, ())
-    else none
+    some (liftFloatUnary (fun {n} x => x &&& ~~~(1#n <<< (n - 1))) t a, ())
   | _, _, .fcmp o t _ h, (a, b, ()) =>
-    if t.isFloatTree then
-      some (cast (congrArg (fun u => Tup Val [u]) h.symm) (liftFCmp o t a b, ()))
-    else none
+    some (cast (congrArg (fun u => Tup Val [u]) h.symm) (liftFCmp o t a b, ()))
   | _, _, .fptoui f n, (a, ()) =>
-    (truncToInt (unpackFloat f a)).bind fun z =>
-      if 0 ≤ z ∧ z < 2 ^ n then some (BitVec.ofInt n z, ()) else none
+    some (match truncToInt (unpackFloat f a) with
+      | some z => if 0 ≤ z ∧ z < (2 ^ n : Int) then BitVec.ofInt n z else 0#n
+      | none => 0#n, ())
   | _, _, .fptosi f n, (a, ()) =>
-    if n ≠ 0 then
-      (truncToInt (unpackFloat f a)).bind fun z =>
-        if -(2 ^ (n - 1) : Int) ≤ z ∧ z < (2 ^ (n - 1) : Int) then
-          some (BitVec.ofInt n z, ())
-        else none
-    else none
+    some (if n = 0 then 0#n else match truncToInt (unpackFloat f a) with
+      | some z =>
+        if -(2 ^ (n - 1) : Int) ≤ z ∧ z < (2 ^ (n - 1) : Int) then BitVec.ofInt n z else 0#n
+      | none => 0#n, ())
   | _, _, .uitofp _ f, (a, ()) =>
     some (packFloat f (Float.Model.UnpackedFloat.ofInt f.format a.toNat), ())
   | _, _, .sitofp _ f, (a, ()) =>
@@ -414,6 +398,7 @@ def OpCode.eval? :
   | _, _, .fcvt f g, (a, ()) =>
     some (evalConvertFloat f g a, ())
   | _, _, .prefetch _, (_, ()) => some ()
+  | _, _, .declassify _, (a, ()) => some (a, ())
 
 /-! ## Leaf-wise constants for algebraic identities and annihilators -/
 
@@ -1462,11 +1447,15 @@ def peekFlagsExpr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
   | fuel + 1, nk, .let_ (ts := ts) op k =>
     stepFlags op.code (tupMapArg (fun _ => Arg.fkey) op.args) |||
       peekFlagsExpr stepFlags fuel (nk + ts.length) (k (dummyFVals ts nk))
+  | fuel + 1, nk, .roAddr _ k =>
+    peekFlagsExpr stepFlags fuel (nk + 1) (k (dummyFVal nk))
   | fuel + 1, nk, .load _ _ k =>
     peekFlagsExpr stepFlags fuel (nk + 1) (k (dummyFVal nk))
   | fuel + 1, nk, .store _ _ k =>
     peekFlagsExpr stepFlags fuel nk k
-  | fuel + 1, nk, .call _ (bs := bs) _ k =>
+  | fuel + 1, nk, .call _ (bs := bs) _ k _ =>
+    peekFlagsExpr stepFlags fuel (nk + bs.length) (k (dummyFVals bs nk))
+  | fuel + 1, nk, .callTable _ (bs := bs) _ _ k =>
     peekFlagsExpr stepFlags fuel (nk + bs.length) (k (dummyFVals bs nk))
   | _, _, _ => 0
 
@@ -1566,13 +1555,30 @@ def fold {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (next : Nat) :
       | none =>
         let step := op.foldEmit next k
         .let_ step.op fun xs => fold (next + step.ts'.length) (k (step.wrap xs))
+  | .roAddr sym k =>
+    .roAddr sym fun p => fold (next + 1) (k (FVal.fresh p next))
   | .load t a k =>
     .load t a.fout fun v => fold (next + 1) (k (FVal.fresh v next))
   | .store v a k =>
     .store v.fout a.fout (fold next k)
-  | .call f (bs := bs) args k =>
-    .call f (tupMapArg (fun _ => Arg.fout) args) fun xs =>
+  | .call f (bs := bs) (hint := h) args k =>
+    .call f (hint := h) (tupMapArg (fun _ => Arg.fout) args) fun xs =>
       fold (next + bs.length) (k (freshFVals bs xs next))
+  | .callTable tbl (bs := bs) idx args k =>
+    match idx.fout with
+    | .imm c =>
+      match tbl.targets[c.toNat]? with
+      | some f =>
+        .call f (tupMapArg (fun _ => Arg.fout) args) fun xs =>
+          fold (next + bs.length) (k (freshFVals bs xs next))
+      | none => .hlt
+    | .var v =>
+      .callTable tbl (.var v) (tupMapArg (fun _ => Arg.fout) args) fun xs =>
+        fold (next + bs.length) (k (freshFVals bs xs next))
+  | .stackalloc size align (ts := ts) body k =>
+    .stackalloc size align
+      (fun p d => fold (next + 1) (body (FVal.fresh p next) d))
+      (fun xs => fold (next + ts.length) (k (freshFVals ts xs next)))
   | .jnz c t e =>
     match c.fout with
     | .imm true => fold next t

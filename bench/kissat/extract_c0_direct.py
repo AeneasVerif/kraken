@@ -12,12 +12,17 @@ import sys
 import tarfile
 import tempfile
 
+SCRIPTS_PERF_DIR = pathlib.Path(__file__).resolve().parents[2] / "scripts" / "perf"
+if str(SCRIPTS_PERF_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_PERF_DIR))
+
+import c0_extract_common as cec0  # noqa: E402
+
 SKIP_SUFFIXES = ("Lemmas", "Proof", "Spec", "Arena", "SatNv", "InlB5")
 KISSAT_NS = "LeanQbe.T.Examples.Kissat"
 
-
-def _strip_comments(src):
-    return re.sub(r"//[^\n]*", "", re.sub(r"/\*.*?\*/", "", src, flags=re.S))
+_strip_comments = cec0.strip_c_comments
+_expand_c0_includes = cec0.expand_local_includes
 
 
 def _norm_typedef(txt):
@@ -29,20 +34,7 @@ def _norm_typedef(txt):
 
 
 def _unescape_lean_str(s):
-    return s.replace('\\"', '"').replace("\\\\", "\\")
-
-
-def _expand_c0_includes(src, headers):
-    if not headers:
-        return src
-    out = []
-    for ln in src.splitlines():
-        m = re.match(r'^\s*#include\s+"([^"]+)"\s*$', ln)
-        if m and m.group(1) in headers:
-            out.append(headers[m.group(1)])
-        else:
-            out.append(ln)
-    return "\n".join(out)
+    return cec0.unescape_lean_c0_str(s, newlines=False)
 
 
 def parse_c0_block(src, bid, headers=None):
@@ -105,44 +97,30 @@ def load_kissat(kdir):
     """Scan Kissat/*.lean for kissat_c0! blocks, Fn aliases, and List Fn splice definitions."""
     body_map, fn_envs, list_envs, before_envs, rename_maps, files = {}, {}, {}, {}, {}, []
     headers = {}
-    src_dir = kdir / "Src"
-    if src_dir.is_dir():
-        for fp in sorted(src_dir.glob("*.lean")):
+    def _scan(lean_files, pat_re, pfx_name, use_hdrs):
+        for fp in lean_files:
             txt = fp.read_text()
-            for hm in re.finditer(r'c0_header!\s+"([^"]+)"\s+"(.*?)\n"', txt, re.S):
-                headers[hm.group(1)] = _unescape_lean_str(hm.group(2))
-        for fp in sorted(src_dir.glob("*.lean")):
-            txt = fp.read_text()
-            opens = [KISSAT_NS] + [
-                t for m in re.finditer(r"^open\s+(.*)$", txt, re.M)
-                for t in m.group(1).split() if t.startswith(KISSAT_NS)
-            ]
-            files.append((f"Src_{fp.name}", txt, opens))
-            for m in re.finditer(r'kissat_c0!\s+(?:\(postlude\s*:=\s*(?:true|false)\)\s+)?(\w+)\s+"(.*?)\n"', txt, re.S):
+            opens = [KISSAT_NS] + [t for m in re.finditer(r"^open\s+(.*)$", txt, re.M) for t in m.group(1).split() if t.startswith(KISSAT_NS)]
+            files.append((f"{pfx_name}{fp.name}", txt, opens))
+            for m in pat_re.finditer(txt):
                 ns, pfx = _ns_at(txt, m.start()), m.group(1)
-                c0_src = _unescape_lean_str(m.group(2))
-                fns = parse_c0_block(c0_src, f"Src_{fp.name}:{pfx}", headers=headers)
+                c0_src = _unescape_lean_str(m.group(2)) if use_hdrs else m.group(2)
+                fns = parse_c0_block(c0_src, f"{pfx_name}{fp.name}:{pfx}", headers=headers if use_hdrs else None)
                 for f in fns:
                     body_map[f"{ns}.{f['orig']}_body"] = f
                     fn_envs.setdefault(f"{ns}.{f['orig']}", {**f, "name": f["orig"]})
                 list_envs[f"{ns}.{pfx}_fns"] = fns
-                list_envs.setdefault(f"{ns}.fns", fns)
-    for fp in sorted(kdir.glob("*.lean")):
-        if any(x in fp.name for x in SKIP_SUFFIXES):
-            continue
-        txt = fp.read_text()
-        opens = [KISSAT_NS] + [
-            t for m in re.finditer(r"^open\s+(.*)$", txt, re.M)
-            for t in m.group(1).split() if t.startswith(KISSAT_NS)
-        ]
-        files.append((fp.name, txt, opens))
-        for m in re.finditer(r'kissat_c0!\s+(\w+)\s+"(.*?)\n"', txt, re.S):
-            ns, pfx = _ns_at(txt, m.start()), m.group(1)
-            fns = parse_c0_block(m.group(2), f"{fp.name}:{pfx}")
-            for f in fns:
-                body_map[f"{ns}.{f['orig']}_body"] = f
-                fn_envs.setdefault(f"{ns}.{f['orig']}", {**f, "name": f["orig"]})
-            list_envs[f"{ns}.{pfx}_fns"] = fns
+                if use_hdrs:
+                    list_envs.setdefault(f"{ns}.fns", fns)
+
+    src_dir = kdir / "Src"
+    if src_dir.is_dir():
+        src_paths = sorted(src_dir.glob("*.lean"))
+        for fp in src_paths:
+            for hm in re.finditer(r'c0_header!\s+"([^"]+)"\s+"(.*?)\n"', fp.read_text(), re.S):
+                headers[hm.group(1)] = _unescape_lean_str(hm.group(2))
+        _scan(src_paths, re.compile(r'kissat_c0!\s+(?:\(postlude\s*:=\s*(?:true|false)\)\s+)?(\w+)\s+"(.*?)\n"', re.S), "Src_", True)
+    _scan([fp for fp in sorted(kdir.glob("*.lean")) if not any(x in fp.name for x in SKIP_SUFFIXES)], re.compile(r'kissat_c0!\s+(\w+)\s+"(.*?)\n"', re.S), "", False)
     ren_map_re = re.compile(
         r"^def\s+(\w+)\s*:\s*Sym\s*→\s*Sym\s*(.*?)"
         r"(?=\n(?:def|theorem|private|end|kissat_c0!|/-|\Z))", re.M | re.S)
@@ -508,12 +486,7 @@ def compute_fn_hashes(fns, td_alias):
     return c0_sha256, fn_hashes, tu_hashes
 
 
-def _write_if_changed(path, text):
-    """Write `text` only if bytes differ so timestamps remain untouched on no-op extracts."""
-    if path.is_file() and path.read_text(encoding="utf-8") == text:
-        return False
-    path.write_text(text, encoding="utf-8")
-    return True
+_write_if_changed = cec0.write_if_changed
 
 
 def emit_split_dir(fns, split_dir, target, module_sym):

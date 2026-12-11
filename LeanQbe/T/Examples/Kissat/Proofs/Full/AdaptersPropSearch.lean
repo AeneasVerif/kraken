@@ -504,7 +504,7 @@ public theorem compact_flushTrail_le :
       arenaClauseRefs vs.arena h.arena_len.toNat := by
     rw [hfp.arena_len]; exact hperm.1
   exact hQ r h' ext' vs' m' hm6' hstep.toW2aRel hfp.toDenseHdrFrame hb'.dense hl' hcw_ex hdw'
-    hnd' (hfp.dense_mode.trans hdm) hrefs hcl hr hfl h20
+    hnd' (hfp.dense_mode.trans hdm) hrefs (by rw [hfp.exact_eq]; rfl) hcl hr hfl h20
     (fun h1eq => let ⟨_, ht, hp_0, hu, hi⟩ := h1 h1eq; ⟨hu, hp_0.trans ht.symm, hi, fun _ => ht⟩)
     hgu23 hm'
 
@@ -571,7 +571,12 @@ public theorem reduce_searchPropagate_le :
       on_0 := fun hr0 => let ⟨hp_e, _, ho_e, _⟩ := sp.on_0 hr0; ⟨hp_e, ho_e⟩
       on_1_root := fun hr1 hl0 => level0_unsat_of_propConflict sp.core
         (sp.hdr.cur_level.trans hl0) (sp.on_1 rfl hr1).2.2.1
-      glue_used23_eq := sp.glue_used_23_eq }
+      glue_used23_eq := sp.glue_used_23_eq
+      first_reducible_eq := by rw [sp.hdr.exact_eq]; rfl
+      arena_refs_eq := by
+        rw [Proofs.Search.reduce_arenaClauseRefs_eq_dense,
+          Proofs.Search.reduce_arenaClauseRefs_eq_dense, sp.hdr.arena_len]
+        exact sp.arena_perm.1 }
   exact hQ r h' ext' vs' m' hpost' (by
     simpa only [show Spec.PropSearch.propSearchArrs = Proofs.Reduce.propSearchArrays from rfl]
       using hm')
@@ -616,8 +621,14 @@ public theorem lucky_luckyPropagate_le :
       (Proofs.Search.reduceLastLearned_to_dense hinv.core.last_learned)
   have hrc' := Proofs.Search.coreWitnessInv_toReduceCore sp.core sp.watch_ok
     (sp.hdr.dense_mode.trans hinv.core.dense_zero) sp.nodup hll'
+  have hfrok' : Spec.Reduce.FirstReducibleOk h' vs'.arena := by
+    have hfr : h'.first_reducible = h.first_reducible := by rw [sp.hdr.exact_eq]; rfl
+    unfold Spec.Reduce.FirstReducibleOk
+    rw [hfr, Proofs.Search.reduce_arenaClauseRefs_eq_dense, sp.hdr.arena_len, sp.arena_perm.1,
+      ← Proofs.Search.reduce_arenaClauseRefs_eq_dense]
+    exact hinv.first_red_ok
   have hinv' : Spec.Lucky.LuckySparseInvW F0 F_cur hp h' ext' vs' :=
-    { m6 := sp.m6, lengths := hlucky_len, core := hrc'
+    { m6 := sp.m6, lengths := hlucky_len, core := hrc', first_red_ok := hfrok'
       frame_dec_ok := fun L h1 hL => by
         rw [e_fd, sp.hdr.cur_vars]; exact hinv.frame_dec_ok L h1 (sp.hdr.cur_level ▸ hL)
       mark_zero := fun v hv => by rw [e_mk]; exact hinv.mark_zero v (hmx ▸ hv)
@@ -657,6 +668,7 @@ private theorem vivPropPost_of_search {canFlush isBeyond : Bool} {ignore_ref : B
   dense_mode := sp.hdr.dense_mode
   inconsistent := sp.hdr.inconsistent
   arena_len := sp.hdr.arena_len
+  first_reducible := by rw [sp.hdr.exact_eq]; rfl
   arena_perm := sp.arena_perm
   nodup_pres := fun _ => sp.nodup
   trail_end_ge := fun hnf => (sp.trail_ext hnf).trail_end_ge
@@ -710,8 +722,8 @@ public theorem viv_searchProp_le :
 /-- `7`: `Backbone` call to `kissat_search_propagate`. -/
 public theorem backbone_bbSearchProp_le :
     Proofs.Backbone.bbSearchPropSpec.Le Spec.PropSearch.searchPropagateSpec := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, F0, F_cur, ext, vs, R, hm6, hb, hcap, hl, hw, hdw, har_nd, hll, hcl0,
-    hdm, hm, hQ⟩
+  rintro ⟨hp, ⟨⟩⟩ m Q X
+    ⟨h, F0, F_cur, ext, vs, R, hm6, hb, hcap, hl, hw, hdw, har_nd, hll, hfrok, hcl0, hdm, hm, hQ⟩
   dsimp only [Proofs.Backbone.backboneEmpFrame] at hm
   have hm_c : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
       ArrSet h enterDenseArrs vs ⋆ R) m :=
@@ -726,15 +738,18 @@ public theorem backbone_bbSearchProp_le :
   have hext_l : h'.extend_len = h.extend_len := by rw [hhdr'.exact_eq]; rfl
   have hd_cur : h'.d.cur = h.d.cur := by rw [hhdr'.exact_eq]; rfl
   have hd_val : h'.d.val = h.d.val := by rw [hhdr'.exact_eq]; rfl
+  have hfr_eq : h'.first_reducible = h.first_reducible := by rw [hhdr'.exact_eq]; rfl
   have hbb : Spec.Backbone.BbHdrFrame h h' :=
-    ⟨hcfg, hhdr'.cur_vars, htmp, hmcl, hext_l, hd_cur, hd_val⟩
+    ⟨hcfg, hhdr'.cur_vars, htmp, hmcl, hext_l, hd_cur, hd_val, hfr_eq⟩
   have e_ll : vs'.last_learned = vs.last_learned := hun' .last_learned (by decide)
   have hll' : LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned := by
     rw [hhdr'.arena_len, e_ll]; exact arenaPermEq_pres_lastLearned hperm' hll
+  have hfrok' : FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena := by
+    rw [FirstReducibleOk, hhdr'.arena_len, hfr_eq, hperm'.1]; exact hfrok
   have hm'' : (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' enterDenseArrs vs' ⋆
       Proofs.Backbone.backboneEmpFrame hp h' ⋆ R) m' := by
     dsimp only [Proofs.Backbone.backboneEmpFrame]; exact sep_cast hm' (by ac_rfl)
-  exact hQ r h' ext' vs' m' hm6' hext'.toW2aRel hbb hb'.dense hl' hcw' hwat' hnd' hll'
+  exact hQ r h' ext' vs' m' hm6' hext'.toW2aRel hbb hb'.dense hl' hcw' hwat' hnd' hll' hfrok'
     (hhdr'.cur_level.trans hcl0) (hhdr'.dense_mode.trans hdm) hhdr'.probing hfl' hret' huns'
     (hun' .lit_mark (by decide)) hgu23' hm''
 
@@ -745,6 +760,7 @@ private theorem enterDense_flushTrail_core {hp : BitVec 64} {m : Mem 64} {Q : Po
     (hl : ArrLensOk h enterDenseArrs vs) (hw : CoreWitnessInv F0 F_cur h vs)
     (hdw : DenseWatchLargeOk h vs) (har_nd : ArenaVarsNodup h.arena_len.toNat vs.arena)
     (hll : LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned)
+    (hfrok : FirstReducibleOk h.arena_len.toNat h.first_reducible vs.arena)
     (hcl0 : h.cur_level = 0#64) (hdm : h.dense_mode = 0#64)
     (hm_c : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h enterDenseArrs vs ⋆ R) m)
     (hQ : ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals)
@@ -754,6 +770,7 @@ private theorem enterDense_flushTrail_core {hp : BitVec 64} {m : Mem 64} {Q : Po
       ArrLensOk h' enterDenseArrs vs' → (∃ Fc', CoreWitnessInv F0 Fc' h' vs') →
       DenseWatchLargeOk h' vs' → ArenaVarsNodup h'.arena_len.toNat vs'.arena →
       LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
+      FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena →
       h'.cur_level = 0#64 → h'.dense_mode = 0#64 → h'.fuel.toNat ≤ h.fuel.toNat →
       (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       vs'.lit_mark = vs.lit_mark → vs'.glue_used[23]? = vs.glue_used[23]? →
@@ -768,30 +785,34 @@ private theorem enterDense_flushTrail_core {hp : BitVec 64} {m : Mem 64} {Q : Po
   have e_lm : vs'.lit_mark = vs.lit_mark := hun .lit_mark (by decide)
   have hll' : LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned := by
     rw [hfp.arena_len, e_ll]; exact arenaPermEq_pres_lastLearned hperm hll
+  have hfrok' : FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena := by
+    have hfr_eq : h'.first_reducible = h.first_reducible := by rw [hfp.exact_eq]; rfl
+    rw [FirstReducibleOk, hfp.arena_len, hfr_eq, hperm.1]; exact hfrok
   have hcl0' : h'.cur_level = 0#64 := BitVec.eq_of_toNat_eq <| by
     have : h'.cur_level.toNat = 0 := by rw [hcl0] at hcl; simp at hcl; omega
     simpa using this
-  exact hQ r h' ext' vs' m' hm6' hstep.toW2aRel hfp hb'.dense hl' hcw_ex hdw' hnd' hll'
+  exact hQ r h' ext' vs' m' hm6' hstep.toW2aRel hfp hb'.dense hl' hcw_ex hdw' hnd' hll' hfrok'
     hcl0' (hfp.dense_mode.trans hdm) hfl hret h20 e_lm hgu23 hm'
 
 /-- `7b`: `Backbone` call to `kissat_flush_trail`. -/
 public theorem backbone_bbFlushTrail_le :
     Proofs.Backbone.bbFlushTrailSpec.Le Spec.PropSearch.flushTrailSpec := by
   rintro ⟨hp, ⟨⟩⟩ m Q X
-    ⟨h, F0, ext, vs, R, hm6, hb, hcap, hl, ⟨F_cur, hw⟩, hdw, har_nd, hll, hcl0, hdm, hm, hQ⟩
+    ⟨h, F0, ext, vs, R, hm6, hb, hcap, hl, ⟨F_cur, hw⟩, hdw, har_nd, hll, hfrok, hcl0, hdm, hm, hQ⟩
   dsimp only [Proofs.Backbone.backboneEmpFrame] at hm
   have hm_c : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
       ArrSet h enterDenseArrs vs ⋆ R) m := sep_cast hm (by ac_rfl)
-  refine enterDense_flushTrail_core (R := R) hm6 hb hcap hl hw hdw har_nd hll hcl0 hdm hm_c
-    fun r h' ext' vs' m' hm6' hext' hfp hb' hl' hcw_ex hdw' hnd' hll' hcl0' hdm' hfl hret h20
-      hlm_eq hgu23 hm' => ?_
+  refine enterDense_flushTrail_core (R := R) hm6 hb hcap hl hw hdw har_nd hll hfrok hcl0 hdm hm_c
+    fun r h' ext' vs' m' hm6' hext' hfp hb' hl' hcw_ex hdw' hnd' hll' hfrok' hcl0' hdm' hfl hret
+      h20 hlm_eq hgu23 hm' => ?_
   have hdf := hfp.toDenseHdrFrame
   have hm'' : (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' enterDenseArrs vs' ⋆
       Proofs.Backbone.backboneEmpFrame hp h' ⋆ R) m' := by
     dsimp only [Proofs.Backbone.backboneEmpFrame]; exact sep_cast hm' (by ac_rfl)
   exact hQ r h' ext' vs' m' hm6' hext'
-    ⟨hdf.cfg, hdf.cur_vars, hdf.tmp_len, hdf.min_clr_len, hdf.extend_len, hdf.d_cur, hdf.d_val⟩
-    hb' hl' hcw_ex hdw' hnd' hll' hcl0' hdm' hfp.probing hfl hret h20 hlm_eq hgu23 hm''
+    ⟨hdf.cfg, hdf.cur_vars, hdf.tmp_len, hdf.min_clr_len, hdf.extend_len, hdf.d_cur, hdf.d_val,
+      by rw [hfp.exact_eq]; rfl⟩
+    hb' hl' hcw_ex hdw' hnd' hll' hfrok' hcl0' hdm' hfp.probing hfl hret h20 hlm_eq hgu23 hm''
 
 /-- `8`: `Transitive` call to `kissat_search_propagate`. -/
 public theorem transitive_searchPropagate_le :
@@ -810,7 +831,7 @@ public theorem transitive_searchPropagate_le :
     (propSearchHdrBounds_of_dense hb hcap.delayed_cap_lt) hl hw hdw har_nd hdm hm_c ?_
   intro r h' ext' vs' m' sp hl' hm'
   have hfr : Spec.Transitive.TransReductionFrame h h' :=
-    ⟨sp.hdr.toDenseHdrFrame, sp.hdr.arena_len, sp.hdr.probing,
+    ⟨sp.hdr.toDenseHdrFrame, sp.hdr.arena_len, by rw [sp.hdr.exact_eq]; rfl, sp.hdr.probing,
       sp.hdr.dense_mode.trans hdm, sp.hdr.cur_level.trans hcl0, sp.fuel_le⟩
   have huns : r = 1#64 → F0.Unsat := fun hr1 =>
     level0_unsat_of_propConflict sp.core (sp.hdr.cur_level.trans hcl0) (sp.on_1 rfl hr1).2.2.1
@@ -859,7 +880,7 @@ public theorem dense_searchPropagate_le :
   exact hQ r h' ext' vs' m' sp.m6 sp.ext_step.toW2aRel sp.hdr.toDenseHdrFrame sp.bounds.dense
     (by rw [← hps_eq]; exact sp.lens)
     (sp.core.toLevel0 (sp.hdr.cur_level.trans hw_l0.cur_level_zero)) sp.watch_ok
-    (sp.hdr.dense_mode.trans hdm) sp.hdr.arena_len sp.arena_perm
+    (sp.hdr.dense_mode.trans hdm) sp.hdr.arena_len (by rw [sp.hdr.exact_eq]; rfl) sp.arena_perm
     sp.fuel_le hret huns sp.glue_used_23_eq hm''
 
 /-- `11`: `Walk` call to `kissat_propagate_beyond_conflicts`. -/
@@ -934,6 +955,10 @@ public theorem search_searchPropagate_le :
   have e_lm : vs'.lit_mark = vs.lit_mark := sp.unowned .lit_mark (by decide)
   have hll' : LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned := by
     rw [sp.hdr.arena_len, e_ll]; exact arenaPermEq_pres_lastLearned sp.arena_perm hsw.last_learned
+  have hfrok' : FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena := by
+    have hfr : h'.first_reducible = h.first_reducible := by rw [sp.hdr.exact_eq]; rfl
+    rw [FirstReducibleOk, hfr, sp.hdr.arena_len, sp.arena_perm.1]
+    exact hsw.first_red_ok
   have hsw' : Spec.Search.SearchSparseInvW F0 F_cur h' vs' :=
     { witness := sp.core, watch_ok := sp.watch_ok
       frame_dec_ok := fun L h1 hL => by
@@ -941,7 +966,7 @@ public theorem search_searchPropagate_le :
       marks_clear :=
         ⟨fun v hv => by rw [e_mk]; exact hsw.marks_clear.1 v (hmx ▸ hv),
          fun l hl_lt => by rw [e_lm]; exact hsw.marks_clear.2 l (hmx ▸ hl_lt)⟩
-      arena_nodup := sp.nodup, last_learned := hll'
+      arena_nodup := sp.nodup, last_learned := hll', first_red_ok := hfrok'
       extend_len_le := by rw [hext_l, hec]; exact hsw.extend_len_le
       dense_zero := sp.hdr.dense_mode.trans hsw.dense_zero
       swp_sched_len_le := by rw [sp.glue_used_23_eq, hmx]; exact hsw.swp_sched_len_le }

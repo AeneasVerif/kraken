@@ -12,6 +12,7 @@ public import LeanQbe.T.Frontend.C0.Cpp.EmitC0
 public import LeanQbe.T.Frontend.C0.Cpp.Mangle
 public import LeanQbe.T.Frontend.C0.Cpp.ConstRef
 public import LeanQbe.T.Frontend.C0.Cpp.ClassRaiiLower
+public import LeanQbe.T.Frontend.C0.Cpp.Obj.Hierarchy
 public import Std.Data.HashMap
 public import Std.Data.HashSet
 
@@ -48,124 +49,13 @@ open LeanQbe.T.Frontend.C0
 /-! ## Pass 1b: Out-of-Line Resolution & `collectClasses` -/
 
 private def paramTypesEq (a b : List ParamDecl) : Bool :=
-  a.length == b.length &&
-  (a.zip b).all fun (pa, pb) => { pa.ty with isConst := false } == { pb.ty with isConst := false }
-
-private def clsScopeUsings (sym : SymbolTable) (ci : ClassInfo) : ScopeUsings :=
-  (sym.activeUsings ci.nsPath).merge { typeAliases := ci.typeAliases }
-
-private def resolveParamListInCls (sym : SymbolTable) (ci : ClassInfo) (desc : String)
-    (ps : List ParamDecl) : Except String (List ParamDecl) := do
-  let us := clsScopeUsings sym ci
-  ps.mapM fun p => do
-    let rty ← resolveTypeInScope sym ci.nsPath us p.ty
-    if rty.hasAuto then
-      throw s!"C++0 does not allow 'auto' in parameter type of '{desc}'"
-    pure { p with ty := rty }
-
-private def resolveClassDeclSigs (sym : SymbolTable) (cd : ClassDecl) :
-    Except String ClassDecl := do
-  let some ci := sym.classes.get? cd.name
-    | throw s!"unknown class '{cd.name}' during collectClasses"
-  let us := clsScopeUsings sym ci
-  let methods' ← cd.methods.mapM fun m => do
-    let rret ← resolveTypeInScope sym ci.nsPath us m.retTy
-    if rret.hasAuto then
-      throw s!"C++0 does not allow 'auto' in return type of '{cd.name}::{m.name}'"
-    let rps ← resolveParamListInCls sym ci s!"{cd.name}::{m.name}" m.params
-    pure { m with retTy := rret, params := rps }
-  let ctors' ← cd.ctors.mapM fun c => do
-    let rps ← resolveParamListInCls sym ci s!"{cd.name}::{cd.name}" c.params
-    pure { c with params := rps }
-  pure { cd with methods := methods', ctors := ctors' }
+  paramTypesEqCore true a b
 
 /-- Resolve in-class method/ctor signatures and merge out-of-line `Cls::m`, `Cls::Cls`, and
 `Cls::~Cls` definitions into their corresponding `ClassDecl`. -/
-def resolveAndMergeClasses (sym : SymbolTable) (unit : CppUnit) : Except String CppUnit := do
-  let mut clsMap : Std.HashMap String ClassDecl := {}
-  for d in unit.decls do
-    if let .classDecl cd := d then
-      if !cd.isForwardDecl then
-        let cd' ← resolveClassDeclSigs sym cd
-        clsMap := clsMap.insert cd.name cd'
-  for d in unit.decls do
-    match d with
-    | .fnDecl fd =>
-      if let some [clsCanon] := fd.qualClass then
-        let some cd := clsMap.get? clsCanon
-          | throw s!"unknown class '{clsCanon}' in out-of-line method '{fd.name}'"
-        let idx? := cd.methods.findIdx? fun m =>
-          m.name == fd.name && m.isConst == fd.isConstMethod && paramTypesEq m.params fd.params
-        let some idx := idx?
-          | throw (s!"out-of-line method '{clsCanon}::{fd.name}' does not match any " ++
-              s!"declaration in class '{clsCanon}' (check signature and 'const' qualifier)")
-        let orig := cd.methods[idx]!
-        if orig.body.isSome && fd.body.isSome then
-          throw s!"duplicate definition of method '{clsCanon}::{fd.name}'"
-        if orig.retTy != fd.retTy then
-          throw (s!"out-of-line method '{clsCanon}::{fd.name}' return type " ++
-            "does not match declaration")
-        let mergedParams := (orig.params.zip fd.params).map fun (op, fp) => {
-          op with
-          name := fp.name.orElse (fun () => op.name)
-          defaultVal := op.defaultVal.orElse (fun () => fp.defaultVal)
-        }
-        let mergedM : MethodDecl := {
-          orig with
-          params := mergedParams
-          body := fd.body.orElse (fun () => orig.body)
-          isInline := orig.isInline || fd.isInline
-          pragmas := orig.pragmas ++ fd.pragmas
-        }
-        clsMap := clsMap.insert clsCanon { cd with methods := cd.methods.set idx mergedM }
-    | .outOfLineCtor [clsCanon] ctor =>
-      let some cd := clsMap.get? clsCanon
-        | throw s!"unknown class '{clsCanon}' in out-of-line constructor"
-      let idx? := cd.ctors.findIdx? fun c => paramTypesEq c.params ctor.params
-      let some idx := idx?
-        | throw s!"out-of-line constructor '{clsCanon}::{clsCanon}' matches no in-class declaration"
-      let orig := cd.ctors[idx]!
-      if orig.isDeleted then
-        throw s!"cannot define deleted constructor of '{clsCanon}'"
-      if orig.body.isSome && ctor.body.isSome then
-        throw s!"duplicate definition of constructor '{clsCanon}::{clsCanon}'"
-      let mergedParams := (orig.params.zip ctor.params).map fun (op, fp) => {
-        op with
-        name := fp.name.orElse (fun () => op.name)
-        defaultVal := op.defaultVal.orElse (fun () => fp.defaultVal)
-      }
-      let mergedC : CtorDecl := {
-        orig with
-        params := mergedParams, inits := ctor.inits
-        body := ctor.body.orElse (fun () => orig.body)
-        isInline := orig.isInline || ctor.isInline
-      }
-      clsMap := clsMap.insert clsCanon { cd with ctors := cd.ctors.set idx mergedC }
-    | .outOfLineDtor [clsCanon] dtor =>
-      let some cd := clsMap.get? clsCanon
-        | throw s!"unknown class '{clsCanon}' in out-of-line destructor"
-      let some orig := cd.dtor
-        | throw s!"out-of-line destructor '{clsCanon}::~{clsCanon}' has no in-class declaration"
-      if orig.body.isSome && dtor.body.isSome then
-        throw s!"duplicate definition of destructor '{clsCanon}::~{clsCanon}'"
-      let mergedD : DtorDecl := {
-        orig with
-        body := dtor.body.orElse (fun () => orig.body)
-        isInline := orig.isInline || dtor.isInline
-      }
-      clsMap := clsMap.insert clsCanon { cd with dtor := some mergedD }
-    | _ => pure ()
-  let mut out : List CppDecl := []
-  for d in unit.decls do
-    match d with
-    | .classDecl cd =>
-      if cd.isForwardDecl then out := out ++ [d]
-      else out := out ++ [.classDecl (clsMap.getD cd.name cd)]
-    | .fnDecl fd =>
-      if fd.qualClass.isNone then out := out ++ [d]
-    | .outOfLineCtor _ _ | .outOfLineDtor _ _ => pure ()
-    | other => out := out ++ [other]
-  pure { decls := out }
+def resolveAndMergeClasses (sym : SymbolTable) (unit : CppUnit) : Except String CppUnit :=
+  mergeOutOfLineIntoClasses sym unit (ignoreTopParamConst := true) (rejectPureVirtual := false)
+    (clsErrCtx := "during collectClasses")
 
 private partial def qualTypeHasDtor (sym : SymbolTable) (qt : QualType) : Bool :=
   match qt.ty with
@@ -253,10 +143,32 @@ private def registerCtorDtorFnInfos (sym : SymbolTable) (ci : ClassInfo) : Symbo
       byM := byM.insert s!"{dm}__sroa" (mkInfo s!"{dm}__sroa" thisPs (QualType.plain .void))
   return { sym with fnByMangled := byM }
 
-/-- Pass 1b entry point: collect class methods, constructors, destructors, visibility, deep
-`.regHandle`/`.sroa`/`.memOnly` classification, and recursive `hasSubobjDtor` into `SymbolTable`. -/
-def collectClasses (unit : CppUnit) (sym : SymbolTable) : Except String SymbolTable := do
-  let mergedUnit ← resolveAndMergeClasses sym unit
+/-- Look up `(declCls, declCi, overloads)` for `meth` starting at `clsCanon` and walking
+single-inheritance ancestors `[clsCanon, Parent, GrandParent, ...]`. -/
+def lookupClassMethodsInHierarchy (sym : SymbolTable) (clsCanon meth : String) :
+    Option (String × ClassInfo × List MethodInfo) := do
+  let ci ← sym.classes.get? clsCanon
+  for anc in clsCanon :: ci.ancestors do
+    if let some ancCi := sym.classes.get? anc then
+      let cands := ancCi.methods.getD meth []
+      if !cands.isEmpty then
+        return (anc, ancCi, cands)
+  none
+
+/-- Fail closed if `clsCanon` is an abstract class (unimplemented `= 0` virtual method/dtor). -/
+def checkClassNotAbstract (sym : SymbolTable) (clsCanon ctxDesc : String) :
+    Except String Unit := do
+  if let some ci := sym.classes.get? clsCanon then
+    if ci.isAbstract then
+      let pureNm := ci.unimplPureMethod.getD "pure virtual method"
+      throw (s!"{ctxDesc}: cannot instantiate abstract class '{clsCanon}' " ++
+        s!"(unimplemented pure virtual '{pureNm}')")
+
+/-- Pass 1b core: collect class methods, constructors, destructors, visibility, deep
+`.regHandle`/`.sroa`/`.memOnly` classification, virtual slot metadata, and recursive
+`hasSubobjDtor` into `SymbolTable` using a precomputed `HierarchyPlan`. -/
+def collectClassesWithPlan (plan : HierarchyPlan) (mergedUnit : CppUnit) (sym : SymbolTable) :
+    Except String SymbolTable := do
   let mut classDecls : List ClassDecl := []
   for d in mergedUnit.decls do
     if let .classDecl cd := d then
@@ -271,15 +183,18 @@ def collectClasses (unit : CppUnit) (sym : SymbolTable) : Except String SymbolTa
         | none => false
       let ci1 := { ci with hasUserDtor := userDtor }
       curSym := { curSym with classes := curSym.classes.insert cd.name ci1 }
-  -- 2. Fixpoint: compute `hasSubobjDtor` and deep `ClassKind` (handles nested SROA/RAII classes)
+  -- 2. Fixpoint: compute `hasSubobjDtor` and deep `ClassKind` (handles nested SROA/RAII/base)
   let rounds := classDecls.length + 2
   for _ in [:rounds] do
     let mut changed := false
     for cd in classDecls do
       if let some ci := curSym.classes.get? cd.name then
         let subDtor := ci.fields.any fun f => qualTypeHasDtor curSym f.ty
-        let newKind := classifyClassKindDeep curSym ci.isUnion ci.sizeBytes ci.fields cd.fields
-        let dtorNm := if ci.hasUserDtor || subDtor then some s!"{ci.canonName}__dtor" else none
+        let newKind :=
+          classifyClassKindDeep curSym ci.isUnion ci.sizeBytes ci.fields cd.fields ci.isPolymorphic
+        let dtorNm :=
+          if ci.hasUserDtor || subDtor || ci.hasVirtualDtor then some s!"{ci.canonName}__dtor"
+          else none
         if subDtor != ci.hasSubobjDtor || newKind != ci.kind || dtorNm != ci.dtorMangledName then
           changed := true
           let ci' := {
@@ -290,6 +205,7 @@ def collectClasses (unit : CppUnit) (sym : SymbolTable) : Except String SymbolTa
   -- 3. Populate methods, constructors, destructor access sentinel, and `fnByMangled`
   for cd in classDecls do
     let some ci0 := curSym.classes.get? cd.name | continue
+    let clsSlots := plan.slotsByClass.getD cd.name []
     -- Group methods by name to detect overloading
     let mut grouped : Std.HashMap String (List MethodDecl) := {}
     for m in cd.methods do
@@ -307,19 +223,28 @@ def collectClasses (unit : CppUnit) (sym : SymbolTable) : Except String SymbolTa
         let hasConstTwin := mDecls.any fun other =>
           other.isConst != m.isConst && paramTypesEq other.params m.params
         let finalMangled := if hasConstTwin && m.isConst then s!"{baseMangled}__c" else baseMangled
+        let slot? := clsSlots.find? fun sl =>
+          sl.methodName == mNm && sl.isConst == m.isConst && paramTypesEq sl.params m.params
+        let isVirt := m.isVirtual || slot?.isSome
         infos := infos ++ [{
           mangledName := finalMangled, className := cd.name, methodName := mNm
           retTy := m.retTy, params := m.params, access := m.access
           isConst := m.isConst, isStatic := m.isStatic, isInline := m.isInline
+          isVirtual := isVirt, isOverride := m.isOverride, isFinal := m.isFinal
+          isPureVirtual := m.isPureVirtual, hasBody := m.body.isSome
+          vtableRoot := slot?.map (·.introClass)
+          vtableName := slot?.map (·.vtableName)
         }]
       methMap := methMap.insert mNm infos
-    -- Record private/public destructor access sentinel under non-identifier key `"~dtor"`
+    -- Record private/protected/public destructor access sentinel under key `"~dtor"`
     if let some d := cd.dtor then
       if let some dm := ci0.dtorMangledName then
         methMap := methMap.insert "~dtor" [{
           mangledName := dm, className := cd.name, methodName := "~dtor"
           retTy := QualType.plain .void, params := [], access := d.access
           isConst := false, isStatic := false, isInline := true
+          isVirtual := ci0.hasVirtualDtor, isFinal := d.isFinal
+          isPureVirtual := d.isPureVirtual, hasBody := true
         }]
     -- Constructors
     let isCtorOv := cd.ctors.length > 1
@@ -336,10 +261,16 @@ def collectClasses (unit : CppUnit) (sym : SymbolTable) : Except String SymbolTa
     curSym := { curSym with classes := curSym.classes.insert cd.name ciFinal }
     for (_, mis) in methMap.toList do
       for mi in mis do
-        if mi.methodName != "~dtor" then
+        if mi.methodName != "~dtor" && !mi.isPureVirtual then
           curSym := registerMethodFnInfos curSym ciFinal mi
     curSym := registerCtorDtorFnInfos curSym ciFinal
   pure curSym
+
+/-- Pass 1b entry point (standalone PR-CPP-2 compatible): builds hierarchies if needed and
+collects all class metadata into `SymbolTable`. -/
+def collectClasses (unit : CppUnit) (sym : SymbolTable) : Except String SymbolTable := do
+  let (mergedUnit, symH, plan) ← buildClassHierarchies unit sym
+  collectClassesWithPlan plan mergedUnit symH
 
 /-! ## Overload & Default-Argument Resolution for Methods & Constructors -/
 
@@ -390,9 +321,10 @@ private def scoreCandidateParams (sym : SymbolTable) (params : List ParamDecl)
 
 private def checkClassDtorAccessible (ctx : CheckCtx) (clsCanon : String) : Except String Unit := do
   if let some ci := ctx.sym.classes.get? clsCanon then
-    if let some [dInfo] := ci.methods.get? "~dtor" then
-      if dInfo.access == .private_ && !hasClassAccess ctx.sym ctx.enclosingClass clsCanon then
-        throw s!"cannot access private destructor '~{clsCanon}' outside class '{clsCanon}'"
+    for anc in clsCanon :: ci.ancestors do
+      if let some ancCi := ctx.sym.classes.get? anc then
+        if let some [dInfo] := ancCi.methods.get? "~dtor" then
+          checkMemberAccess ctx.sym ctx.enclosingClass anc dInfo.access s!"destructor '~{anc}'"
 
 private def checkClassCopyableImpl (ctx : CheckCtx) (qt : QualType) : Except String Unit := do
   if qt.isAnyRef then return ()
@@ -448,8 +380,8 @@ private def resolveCtorCall (chk : CheckExprFn) (ctx : CheckCtx) (ci : ClassInfo
     | _ => throw s!"ambiguous constructor call for class '{ci.canonName}'"
   if ctor.isDeleted then
     throw s!"cannot call deleted constructor of class '{ci.canonName}'"
-  if ctor.access == .private_ && !hasClassAccess ctx.sym ctx.enclosingClass ci.canonName then
-    throw s!"cannot access private constructor of class '{ci.canonName}' outside class"
+  checkMemberAccess ctx.sym ctx.enclosingClass ci.canonName ctor.access
+    s!"constructor of class '{ci.canonName}'"
   let mut finalArgs : List TypedExpr := targs
   for p in ctor.params.drop targs.length do
     let some defE := p.defaultVal | throw "internal error: missing default constructor argument"
@@ -519,8 +451,8 @@ private def resolveMethodOverload (chk : CheckExprFn) (ctx : CheckCtx) (ci : Cla
       else
         throw s!"ambiguous call to overloaded method '{ci.canonName}::{methNm}'"
     | _ => throw s!"ambiguous call to overloaded method '{ci.canonName}::{methNm}'"
-  if winner.access == .private_ && !hasClassAccess ctx.sym ctx.enclosingClass ci.canonName then
-    throw s!"cannot access private method '{ci.canonName}::{methNm}' outside class '{ci.canonName}'"
+  checkMemberAccess ctx.sym ctx.enclosingClass ci.canonName winner.access
+    s!"method '{ci.canonName}::{methNm}'"
   let mut finalArgs : List TypedExpr := targs
   for p in winner.params.drop targs.length do
     let some defE := p.defaultVal | throw "internal error: missing default method argument"
@@ -555,6 +487,192 @@ private def resolveMethodOverload (chk : CheckExprFn) (ctx : CheckCtx) (ci : Cla
 
 /-! ## Pass 3: `classHooks : ResolveHooks` & `checkClassBodies` -/
 
+private def splitQualRaw (raw : String) : Bool × List String :=
+  if raw.startsWith "::" then
+    (true, ((raw.drop 2).toString.splitOn "::").filter (· != ""))
+  else
+    (false, (raw.splitOn "::").filter (· != ""))
+
+private def projectRecvExprToBase (sym : SymbolTable) (recvE : CppExpr) (subCls baseCls : String)
+    (isArrow : Bool) : CppExpr :=
+  if subCls == baseCls || recvE == .thisExpr then recvE
+  else
+    match baseChainDepth sym subCls baseCls with
+    | some (d + 1) =>
+      if isArrow then
+        let b0 := CppExpr.arrow recvE "__base"
+        let bk := (List.range d).foldl (fun acc _ => .field acc "__base") b0
+        .unary .addrOf bk
+      else
+        (List.range (d + 1)).foldl (fun acc _ => .field acc "__base") recvE
+    | _ => recvE
+
+private def resolveTargetClassForDtor (ctx : CheckCtx) (recvCi : ClassInfo) (rawTgt : String) :
+    Except String String := do
+  let (isG, parts) := splitQualRaw rawTgt
+  if !isG && parts == [recvCi.rawName] then
+    return recvCi.canonName
+  for anc in recvCi.ancestors do
+    if let some ancCi := ctx.sym.classes.get? anc then
+      if !isG && parts == [ancCi.rawName] then
+        return anc
+  if let some c ← resolveClassInScope ctx.sym ctx.curNs ctx.curUsings parts isG then
+    return c
+  throw s!"unknown class '{rawTgt}' in explicit destructor call '~{rawTgt}()'"
+
+private def handleExplicitDtorCall (ctx : CheckCtx) (recv : TypedExpr) (clsCanon : String)
+    (recvCi : ClassInfo) (meth : String) (recvIsConst isArrow : Bool)
+    (targs : List TypedExpr) : Except String (Option TypedExpr) := do
+  if !targs.isEmpty then
+    throw s!"explicit destructor call '{meth}' takes 0 arguments"
+  if recvIsConst then
+    throw s!"cannot invoke destructor '{meth}' on const object"
+  if !isArrow then
+    if !recv.isLVal then
+      throw s!"cannot invoke destructor '{meth}' on rvalue"
+    ctx.checkNotFrozenExpr recv.expr
+  let rawTgt := (meth.drop 1).toString
+  let tgtCanon ← resolveTargetClassForDtor ctx recvCi rawTgt
+  if !isDerivedFrom ctx.sym clsCanon tgtCanon then
+    throw s!"explicit destructor '~{rawTgt}' does not match receiver class '{clsCanon}'"
+  checkClassDtorAccessible ctx tgtCanon
+  checkClassDtorAccessible ctx clsCanon
+  let isThisCtorDtor := isArrow && recv.expr == .thisExpr && ctx.inCtorOrDtor
+  if recvCi.hasVirtualDtor && !recvCi.isFinal && !isThisCtorDtor then
+    let tag := mkVirtDtorDispatchTag clsCanon
+    let callE :=
+      if isArrow then CppExpr.arrowMethodCall recv.expr tag []
+      else CppExpr.methodCall recv.expr tag []
+    return some { expr := callE, ty := QualType.plain .void }
+  else
+    match recvCi.dtorMangledName with
+    | some dm =>
+      let callE :=
+        if isArrow then CppExpr.arrowMethodCall recv.expr dm []
+        else CppExpr.methodCall recv.expr dm []
+      return some { expr := callE, ty := QualType.plain .void }
+    | none =>
+      return some { expr := .intLit 0 .none true, ty := QualType.plain .void }
+
+private def handleQualObjectMethodCall (chkDef : CheckExprFn) (ctx : CheckCtx) (recv : TypedExpr)
+    (clsCanon meth : String) (recvIsConst isArrow : Bool)
+    (targs : List TypedExpr) : Except String (Option TypedExpr) := do
+  let (qIsG, qParts) := splitQualRaw meth
+  let clsParts := qParts.dropLast
+  let mShort := qParts.getLast!
+  let some qualCanon ← resolveClassInScope ctx.sym ctx.curNs ctx.curUsings clsParts qIsG
+    | throw s!"unknown class qualifier in '{meth}'"
+  if !isDerivedFrom ctx.sym clsCanon qualCanon then
+    throw s!"'{qualCanon}' is not a base class of '{clsCanon}' in '{meth}'"
+  let some (declCls, declCi, cands) := lookupClassMethodsInHierarchy ctx.sym qualCanon mShort
+    | throw s!"class '{qualCanon}' has no member function '{mShort}'"
+  let (mi, finalArgs) ←
+    resolveMethodOverload chkDef ctx declCi mShort cands recvIsConst false targs
+  if !isArrow && !mi.isConst && !mi.isStatic then
+    if !recv.isLVal then
+      throw s!"cannot call mutating method '{declCls}::{mShort}' on rvalue"
+    ctx.checkNotFrozenExpr recv.expr
+  if isArrow && recv.expr == .thisExpr && !mi.isConst && !mi.isStatic then
+    ctx.checkNotFrozenVar "this"
+  if mi.isStatic then
+    return some {
+      expr := .call [mi.mangledName] true finalArgs
+      ty := mi.retTy, isLVal := mi.retTy.isRef, isMemBacked := mi.retTy.isRef
+    }
+  if mi.isPureVirtual then
+    throw s!"cannot statically call pure virtual method '{declCls}::{mShort}'"
+  let projRecv := projectRecvExprToBase ctx.sym recv.expr clsCanon declCls isArrow
+  let callExpr :=
+    if isArrow then CppExpr.arrowMethodCall projRecv mi.mangledName finalArgs
+    else CppExpr.methodCall projRecv mi.mangledName finalArgs
+  return some {
+    expr := callExpr, ty := mi.retTy
+    isLVal := mi.retTy.isRef, isMemBacked := mi.retTy.isRef
+  }
+
+private def handlePlacementInit (chkDef : CheckExprFn) (ctx : CheckCtx) (clsCanon : String)
+    (ci : ClassInfo) (targs : List TypedExpr) : Except String (Option TypedExpr) := do
+  match targs with
+  | ptrArg :: ctorArgs =>
+    match ptrArg.ty.stripRef.ty with
+    | .ptr inner =>
+      if inner.isConst then
+        throw s!"cannot call '{clsCanon}::init' on pointer to const"
+      if classNameOfQualType? ctx.sym inner != some clsCanon then
+        throw s!"'{clsCanon}::init' first argument must be '{clsCanon} *'"
+      checkClassNotAbstract ctx.sym clsCanon s!"'{clsCanon}::init'"
+      let (ctorMangled, finalCtorArgs) ← resolveCtorCall chkDef ctx ci ctorArgs true
+      return some {
+        expr := .call [s!"{ctorMangled}__mem"] true (ptrArg.expr :: finalCtorArgs)
+        ty := QualType.plain .void
+      }
+    | _ => throw s!"'{clsCanon}::init' first argument must be '{clsCanon} *'"
+  | [] => throw s!"'{clsCanon}::init(ptr, ...)' requires target pointer argument"
+
+private def handlePlacementDestroy (ctx : CheckCtx) (clsCanon : String) (ci : ClassInfo)
+    (targs : List TypedExpr) : Except String (Option TypedExpr) := do
+  match targs with
+  | [ptrArg] =>
+    match ptrArg.ty.stripRef.ty with
+    | .ptr inner =>
+      if inner.isConst then
+        throw s!"cannot call '{clsCanon}::destroy' on pointer to const"
+      let some argCls := classNameOfQualType? ctx.sym inner
+        | throw s!"'{clsCanon}::destroy' argument must be '{clsCanon} *'"
+      if !isDerivedFrom ctx.sym argCls clsCanon then
+        throw s!"'{clsCanon}::destroy' argument must be '{clsCanon} *'"
+      checkClassDtorAccessible ctx clsCanon
+      let some dm := ci.dtorMangledName
+        | throw s!"class '{clsCanon}' has no destructor to call via 'destroy'"
+      if ci.hasVirtualDtor && !ci.isFinal then
+        let projPtr := projectRecvExprToBase ctx.sym ptrArg.expr argCls clsCanon true
+        return some {
+          expr := .arrowMethodCall projPtr (mkVirtDtorDispatchTag clsCanon) []
+          ty := QualType.plain .void
+        }
+      else
+        return some {
+          expr := .call [s!"{dm}__mem"] true [ptrArg.expr]
+          ty := QualType.plain .void
+        }
+    | _ => throw s!"'{clsCanon}::destroy' argument must be '{clsCanon} *'"
+  | _ => throw s!"'{clsCanon}::destroy(ptr)' expects exactly 1 pointer argument"
+
+private def tryResolveCallableMemberField? (chkDef : CheckExprFn) (ctx : CheckCtx)
+    (recv : TypedExpr) (clsCanon meth : String) (recvIsConst isArrow : Bool)
+    (targs : List TypedExpr) : Except String (Option TypedExpr) := do
+  if meth == "__op_call" then return none
+  let some recvCi := ctx.sym.classes.get? clsCanon | return none
+  let chain := clsCanon :: recvCi.ancestors
+  for depth in [:chain.length] do
+    let anc := chain[depth]!
+    if let some ancCi := ctx.sym.classes.get? anc then
+      if let some fi := ancCi.fields.find? (fun f => f.name == meth && f.name != "__base") then
+        checkMemberAccess ctx.sym ctx.enclosingClass anc fi.access s!"member '{anc}::{meth}'"
+        let fIsConst := recvIsConst || fi.ty.isConst
+        let fExpr := projectBaseExpr recv.expr depth meth isArrow
+        if let .fnPtr retTy paramTys := fi.ty.stripRef.ty then
+          return some (← checkIndirectFnPtrCall { checkCopyable := checkClassCopyableImpl } ctx
+            fExpr retTy paramTys targs)
+        if let some fCls := classNameOfQualType? ctx.sym fi.ty.stripRef then
+          if let some fCi := ctx.sym.classes.get? fCls then
+            let callCands := fCi.methods.getD "__op_call" []
+            if !callCands.isEmpty then
+              let fTe : TypedExpr := {
+                expr := fExpr, ty := { fi.ty with isConst := fIsConst }
+                isLVal := isArrow || recv.isLVal, isMemBacked := isArrow || recv.isMemBacked
+              }
+              let (mi, finalArgs) ← resolveMethodOverload chkDef ctx fCi "__op_call"
+                callCands fIsConst false targs
+              if !mi.isConst && !fTe.isLVal then
+                throw s!"cannot call mutating 'operator()' on rvalue '{fCls}'"
+              if !mi.isConst then ctx.checkNotFrozenExpr fTe.expr
+              return some {
+                expr := .methodCall fTe.expr mi.mangledName finalArgs
+                ty := mi.retTy, isLVal := mi.retTy.isRef, isMemBacked := mi.retTy.isRef
+              }
+  pure none
+
 private def buildClassHooksAux (fuel : Nat) : ResolveHooks :=
   let chkDef : CheckExprFn :=
     match fuel with
@@ -579,64 +697,64 @@ private def buildClassHooksAux (fuel : Nat) : ResolveHooks :=
         match classNameOfQualType? ctx.sym bVal with
         | some c => pure (c, bVal.isConst)
         | none => return none
-    let some ci := ctx.sym.classes.get? clsCanon | return none
-    let cands := ci.methods.getD meth []
-    if cands.isEmpty then
-      -- Support calling a callable functor (`operator()`) or function-pointer data member
-      if meth != "__op_call" then
-        if let some fi := ci.fields.find? (·.name == meth) then
-          if fi.access == .private_ && !hasClassAccess ctx.sym ctx.enclosingClass ci.canonName then
-            throw s!"cannot access private member '{clsCanon}::{meth}' outside class '{clsCanon}'"
-          let fIsConst := recvIsConst || fi.ty.isConst
-          let fExpr :=
-            if isArrow then CppExpr.arrow recv.expr meth else CppExpr.field recv.expr meth
-          if let .fnPtr retTy paramTys := fi.ty.stripRef.ty then
-            return some (← checkIndirectFnPtrCall { checkCopyable := checkClassCopyableImpl } ctx
-              fExpr retTy paramTys targs)
-          if let some fCls := classNameOfQualType? ctx.sym fi.ty.stripRef then
-            if let some fCi := ctx.sym.classes.get? fCls then
-              let callCands := fCi.methods.getD "__op_call" []
-              if !callCands.isEmpty then
-                let fTe : TypedExpr := {
-                  expr := fExpr, ty := { fi.ty with isConst := fIsConst }
-                  isLVal := isArrow || recv.isLVal, isMemBacked := isArrow || recv.isMemBacked
-                }
-                let (mi, finalArgs) ← resolveMethodOverload chkDef ctx fCi "__op_call"
-                  callCands fIsConst false targs
-                if !mi.isConst && !fTe.isLVal then
-                  throw s!"cannot call mutating 'operator()' on rvalue '{fCls}'"
-                if !mi.isConst then ctx.checkNotFrozenExpr fTe.expr
-                return some {
-                  expr := .methodCall fTe.expr mi.mangledName finalArgs
-                  ty := mi.retTy, isLVal := mi.retTy.isRef, isMemBacked := mi.retTy.isRef
-                }
+    let some recvCi := ctx.sym.classes.get? clsCanon | return none
+    if meth.startsWith "~" then
+      return ← handleExplicitDtorCall ctx recv clsCanon recvCi meth recvIsConst isArrow targs
+    if (meth.splitOn "::").length > 1 then
+      return ← handleQualObjectMethodCall chkDef ctx recv clsCanon meth recvIsConst isArrow targs
+    match lookupClassMethodsInHierarchy ctx.sym clsCanon meth with
+    | none =>
+      if let some hit ← tryResolveCallableMemberField? chkDef ctx recv clsCanon meth
+          recvIsConst isArrow targs then
+        return some hit
       if meth == "__op_call" then
         throw s!"class '{clsCanon}' has no 'operator()' member function"
       throw s!"class '{clsCanon}' has no member function '{meth}'"
-    let (mi, finalArgs) ← resolveMethodOverload chkDef ctx ci meth cands recvIsConst false targs
-    if !isArrow && !mi.isConst && !mi.isStatic then
-      if !recv.isLVal then
-        throw s!"cannot call mutating method '{clsCanon}::{meth}' on rvalue"
-      ctx.checkNotFrozenExpr recv.expr
-    if isArrow && recv.expr == .thisExpr && !mi.isConst && !mi.isStatic then
-      ctx.checkNotFrozenVar "this"
-    if mi.isStatic then
-      pure (some {
-        expr := .call [mi.mangledName] true finalArgs
-        ty := mi.retTy, isLVal := mi.retTy.isRef, isMemBacked := mi.retTy.isRef
-      })
-    else
-      let callExpr :=
-        if isArrow then CppExpr.arrowMethodCall recv.expr mi.mangledName finalArgs
-        else CppExpr.methodCall recv.expr mi.mangledName finalArgs
-      pure (some {
-        expr := callExpr, ty := mi.retTy
-        isLVal := mi.retTy.isRef, isMemBacked := mi.retTy.isRef
-      })
+    | some (declCls, declCi, cands) =>
+      let (mi, finalArgs) ←
+        resolveMethodOverload chkDef ctx declCi meth cands recvIsConst false targs
+      if !isArrow && !mi.isConst && !mi.isStatic then
+        if !recv.isLVal then
+          throw s!"cannot call mutating method '{declCls}::{meth}' on rvalue"
+        ctx.checkNotFrozenExpr recv.expr
+      if isArrow && recv.expr == .thisExpr && !mi.isConst && !mi.isStatic then
+        ctx.checkNotFrozenVar "this"
+      if mi.isStatic then
+        pure (some {
+          expr := .call [mi.mangledName] true finalArgs
+          ty := mi.retTy, isLVal := mi.retTy.isRef, isMemBacked := mi.retTy.isRef
+        })
+      else
+        let isThisCtorDtor := isArrow && recv.expr == .thisExpr && ctx.inCtorOrDtor
+        let canDevirt :=
+          !mi.isVirtual || recvCi.isFinal || mi.isFinal || isThisCtorDtor ||
+            (!isArrow && !recv.ty.isRef)
+        if canDevirt then
+          if mi.isPureVirtual then
+            throw (s!"cannot call pure virtual method '{declCls}::{meth}' statically " ++
+              "(e.g. inside constructor or destructor)")
+          let projRecv := projectRecvExprToBase ctx.sym recv.expr clsCanon declCls isArrow
+          let callExpr :=
+            if isArrow then CppExpr.arrowMethodCall projRecv mi.mangledName finalArgs
+            else CppExpr.methodCall projRecv mi.mangledName finalArgs
+          pure (some {
+            expr := callExpr, ty := mi.retTy
+            isLVal := mi.retTy.isRef, isMemBacked := mi.retTy.isRef
+          })
+        else
+          let vtag := mkVirtDispatchTag clsCanon mi.mangledName
+          let callExpr :=
+            if isArrow then CppExpr.arrowMethodCall recv.expr vtag finalArgs
+            else CppExpr.methodCall recv.expr vtag finalArgs
+          pure (some {
+            expr := callExpr, ty := mi.retTy
+            isLVal := mi.retTy.isRef, isMemBacked := mi.retTy.isRef
+          })
   let resolveCtorExpr (ctx : CheckCtx) (clsCanon : String) (targs : List TypedExpr) :
       Except String TypedExpr := do
     let some ci := ctx.sym.classes.get? clsCanon
       | throw s!"unknown class '{clsCanon}'"
+    checkClassNotAbstract ctx.sym clsCanon s!"constructor '{clsCanon}'"
     if ci.kind == .memOnly then
       throw (s!"cannot construct temporary value of non-SROA class '{clsCanon}' " ++
         s!"(use caller-owned '{clsCanon} *' with '{clsCanon}::init(ptr, ...)')")
@@ -657,69 +775,77 @@ private def buildClassHooksAux (fuel : Nat) : ResolveHooks :=
       let some ci := ctx.sym.classes.get? clsCanon | return none
       if let some (cty, val) := ci.consts.get? nm then
         return some { expr := mkConstLiteralExpr ctx.sym cty val, ty := cty, isLVal := false }
-      if let some fi := ci.fields.find? (·.name == nm) then
-        if (ctx.lookupLocal "__cpp_static_method").isSome then
-          throw s!"cannot access non-static member field '{clsCanon}::{nm}' inside static method"
-        let fty := { fi.ty with isConst := ctx.thisIsConst || fi.ty.isConst }
-        let thisIsMem :=
-          if !ctx.thisIsConst then true
-          else match ci.kind with
-            | .regHandle _ => (ctx.lookupLocal "__cpp_this_mem").isSome
-            | _ => true
-        return some {
-          expr := .arrow .thisExpr nm, ty := fty, isLVal := true, isMemBacked := thisIsMem
-        }
+      let chain := clsCanon :: ci.ancestors
+      for depth in [:chain.length] do
+        let anc := chain[depth]!
+        if let some ancCi := ctx.sym.classes.get? anc then
+          if let some fi := ancCi.fields.find? (fun f => f.name == nm && f.name != "__base") then
+            if (ctx.lookupLocal "__cpp_static_method").isSome then
+              throw s!"cannot access non-static member field '{anc}::{nm}' inside static method"
+            checkMemberAccess ctx.sym ctx.enclosingClass anc fi.access s!"field '{anc}::{nm}'"
+            let fty := { fi.ty with isConst := ctx.thisIsConst || fi.ty.isConst }
+            let thisIsMem :=
+              if !ctx.thisIsConst then true
+              else match ci.kind with
+                | .regHandle _ => (ctx.lookupLocal "__cpp_this_mem").isSome
+                | _ => true
+            let expr := projectBaseExpr .thisExpr depth nm true
+            return some { expr, ty := fty, isLVal := true, isMemBacked := thisIsMem }
       pure none
 
     resolveCall := fun ctx fnPath isG targs => do
-      -- Case A & B: Qualified `Cls::static_m(...)` or `Cls::init(ptr, ...)` / `Cls::destroy(ptr)`
+      -- Case A & B: Qualified `Cls::static_m(...)`, `Base::super_m(...)`, `Cls::init`/`destroy`
       if fnPath.length >= 2 then
         let clsPath := fnPath.dropLast
         let methNm := fnPath.getLast!
         if let some clsCanon ← resolveClassInScope ctx.sym ctx.curNs ctx.curUsings clsPath isG then
           let some ci := ctx.sym.classes.get? clsCanon | return none
-          let cands := ci.methods.getD methNm []
-          if cands.isEmpty then
-            if methNm == "init" then
-              match targs with
-              | ptrArg :: ctorArgs =>
-                match ptrArg.ty.stripRef.ty with
-                | .ptr inner =>
-                  if inner.isConst then
-                    throw s!"cannot call '{clsCanon}::init' on pointer to const"
-                  if classNameOfQualType? ctx.sym inner != some clsCanon then
-                    throw s!"'{clsCanon}::init' first argument must be '{clsCanon} *'"
-                  let (ctorMangled, finalCtorArgs) ← resolveCtorCall chkDef ctx ci ctorArgs true
-                  return some {
-                    expr := .call [s!"{ctorMangled}__mem"] true (ptrArg.expr :: finalCtorArgs)
-                    ty := QualType.plain .void
-                  }
-                | _ => throw s!"'{clsCanon}::init' first argument must be '{clsCanon} *'"
-              | [] => throw s!"'{clsCanon}::init(ptr, ...)' requires target pointer argument"
-            if methNm == "destroy" then
-              match targs with
-              | [ptrArg] =>
-                match ptrArg.ty.stripRef.ty with
-                | .ptr inner =>
-                  if inner.isConst then
-                    throw s!"cannot call '{clsCanon}::destroy' on pointer to const"
-                  if classNameOfQualType? ctx.sym inner != some clsCanon then
-                    throw s!"'{clsCanon}::destroy' argument must be '{clsCanon} *'"
-                  checkClassDtorAccessible ctx clsCanon
-                  let some dm := ci.dtorMangledName
-                    | throw s!"class '{clsCanon}' has no destructor to call via 'destroy'"
-                  return some {
-                    expr := .call [s!"{dm}__mem"] true [ptrArg.expr]
-                    ty := QualType.plain .void
-                  }
-                | _ => throw s!"'{clsCanon}::destroy' argument must be '{clsCanon} *'"
-              | _ => throw s!"'{clsCanon}::destroy(ptr)' expects exactly 1 pointer argument"
+          let firstArgIsSelfPtr : Bool :=
+            match targs.head? with
+            | some a =>
+              match a.ty.stripRef.ty with
+              | .ptr inner => classNameOfQualType? ctx.sym inner == some clsCanon
+              | _ => false
+            | none => false
+          match lookupClassMethodsInHierarchy ctx.sym clsCanon methNm with
+          | none =>
+            if methNm == "init" then return ← handlePlacementInit chkDef ctx clsCanon ci targs
+            if methNm == "destroy" then return ← handlePlacementDestroy ctx clsCanon ci targs
             throw s!"class '{clsCanon}' has no member function '{methNm}'"
-          let (mi, finalArgs) ← resolveMethodOverload chkDef ctx ci methNm cands false true targs
-          return some {
-            expr := .call [mi.mangledName] true finalArgs
-            ty := mi.retTy, isLVal := mi.retTy.isRef, isMemBacked := mi.retTy.isRef
-          }
+          | some (declCls, declCi, cands) =>
+            let hasStatic := cands.any (·.isStatic)
+            let inNonStaticDerived : Bool :=
+              match ctx.enclosingClass with
+              | some enc =>
+                (ctx.lookupLocal "__cpp_static_method").isNone &&
+                  isDerivedFrom ctx.sym enc clsCanon
+              | none => false
+            if !hasStatic && methNm == "init" && (!inNonStaticDerived || firstArgIsSelfPtr) then
+              return ← handlePlacementInit chkDef ctx clsCanon ci targs
+            if !hasStatic && methNm == "destroy" && (!inNonStaticDerived || firstArgIsSelfPtr) then
+              return ← handlePlacementDestroy ctx clsCanon ci targs
+            if inNonStaticDerived && !cands.all (·.isStatic) then
+              let (mi, finalArgs) ←
+                resolveMethodOverload chkDef ctx declCi methNm cands ctx.thisIsConst false targs
+              if mi.isStatic then
+                return some {
+                  expr := .call [mi.mangledName] true finalArgs
+                  ty := mi.retTy, isLVal := mi.retTy.isRef, isMemBacked := mi.retTy.isRef
+                }
+              if !mi.isConst then ctx.checkNotFrozenVar "this"
+              if mi.isPureVirtual then
+                throw s!"cannot statically call pure virtual method '{declCls}::{methNm}'"
+              return some {
+                expr := .arrowMethodCall .thisExpr mi.mangledName finalArgs
+                ty := mi.retTy, isLVal := mi.retTy.isRef, isMemBacked := mi.retTy.isRef
+              }
+            else
+              let (mi, finalArgs) ←
+                resolveMethodOverload chkDef ctx declCi methNm cands false true targs
+              return some {
+                expr := .call [mi.mangledName] true finalArgs
+                ty := mi.retTy, isLVal := mi.retTy.isRef, isMemBacked := mi.retTy.isRef
+              }
       -- Case B.5: Calling a local/parameter functor or function-pointer variable `f(args...)`
       if !isG && fnPath.length == 1 then
         let nm := fnPath.head!
@@ -740,37 +866,45 @@ private def buildClassHooksAux (fuel : Nat) : ResolveHooks :=
       -- Case D: Unqualified member call (or callable member field) inside a class method/ctor/dtor
       if !isG && fnPath.length == 1 then
         if let some clsCanon := ctx.enclosingClass then
-          if let some ci := ctx.sym.classes.get? clsCanon then
-            let methNm := fnPath.head!
-            let cands := ci.methods.getD methNm []
-            if !cands.isEmpty then
-              let inStatic := (ctx.lookupLocal "__cpp_static_method").isSome
-              if inStatic || cands.all (·.isStatic) then
-                let (mi, finalArgs) ←
-                  resolveMethodOverload chkDef ctx ci methNm cands false true targs
-                return some {
-                  expr := .call [mi.mangledName] true finalArgs
-                  ty := mi.retTy, isLVal := mi.retTy.isRef, isMemBacked := mi.retTy.isRef
-                }
-              else
-                let thisRecv : TypedExpr := {
-                  expr := .thisExpr
-                  ty := QualType.plain
-                    (.ptr { ty := .structTag [clsCanon] false, isConst := ctx.thisIsConst })
-                }
-                return ← resolveMethodImpl ctx thisRecv methNm true targs
-            else if let some fi := ci.fields.find? (·.name == methNm) then
-              if (ctx.lookupLocal "__cpp_static_method").isSome then
-                throw (s!"cannot access non-static member field '{clsCanon}::{methNm}' " ++
-                  "inside static method")
-              if let .fnPtr retTy paramTys := fi.ty.stripRef.ty then
-                return some (← checkIndirectFnPtrCall { checkCopyable := checkClassCopyableImpl }
-                  ctx (.arrow .thisExpr methNm) retTy paramTys targs)
-              let fty := { fi.ty with isConst := ctx.thisIsConst || fi.ty.isConst }
-              let fieldRecv : TypedExpr := {
-                expr := .arrow .thisExpr methNm, ty := fty, isLVal := true, isMemBacked := true
+          let methNm := fnPath.head!
+          if let some (_, declCi, cands) :=
+              lookupClassMethodsInHierarchy ctx.sym clsCanon methNm then
+            let inStatic := (ctx.lookupLocal "__cpp_static_method").isSome
+            if inStatic || cands.all (·.isStatic) then
+              let (mi, finalArgs) ←
+                resolveMethodOverload chkDef ctx declCi methNm cands false true targs
+              return some {
+                expr := .call [mi.mangledName] true finalArgs
+                ty := mi.retTy, isLVal := mi.retTy.isRef, isMemBacked := mi.retTy.isRef
               }
-              return ← resolveMethodImpl ctx fieldRecv "__op_call" false targs
+            else
+              let thisRecv : TypedExpr := {
+                expr := .thisExpr
+                ty := QualType.plain
+                  (.ptr { ty := .structTag [clsCanon] false, isConst := ctx.thisIsConst })
+              }
+              return ← resolveMethodImpl ctx thisRecv methNm true targs
+          else if let some ci := ctx.sym.classes.get? clsCanon then
+            let chain := clsCanon :: ci.ancestors
+            for depth in [:chain.length] do
+              let anc := chain[depth]!
+              if let some ancCi := ctx.sym.classes.get? anc then
+                if let some fi :=
+                    ancCi.fields.find? (fun f => f.name == methNm && f.name != "__base") then
+                  if (ctx.lookupLocal "__cpp_static_method").isSome then
+                    throw (s!"cannot access non-static member field '{anc}::{methNm}' " ++
+                      "inside static method")
+                  checkMemberAccess ctx.sym ctx.enclosingClass anc fi.access
+                    s!"field '{anc}::{methNm}'"
+                  let fExpr := projectBaseExpr .thisExpr depth methNm true
+                  if let .fnPtr retTy paramTys := fi.ty.stripRef.ty then
+                    return some (← checkIndirectFnPtrCall
+                      { checkCopyable := checkClassCopyableImpl } ctx fExpr retTy paramTys targs)
+                  let fty := { fi.ty with isConst := ctx.thisIsConst || fi.ty.isConst }
+                  let fieldRecv : TypedExpr := {
+                    expr := fExpr, ty := fty, isLVal := true, isMemBacked := true
+                  }
+                  return ← resolveMethodImpl ctx fieldRecv "__op_call" false targs
       pure none
 
     resolveMethodCall := resolveMethodImpl
@@ -806,14 +940,12 @@ private def buildClassHooksAux (fuel : Nat) : ResolveHooks :=
         | some clsCanon =>
           let some ci := ctx.sym.classes.get? clsCanon
             | throw s!"unknown class '{clsCanon}'"
-          if ci.kind == .memOnly then
-            throw (s!"local variable '{nm}' of non-SROA class '{clsCanon}' (>7 scalar fields " ++
-              s!"or non-SROA layout) cannot be allocated on the stack " ++
-              s!"(pass '{clsCanon} &' or '{clsCanon} *')")
+          checkClassNotAbstract ctx.sym clsCanon s!"local variable '{nm}'"
           checkClassDtorAccessible ctx clsCanon
           let targs ← args.mapM (chk ctx)
           let (ctorMangled, finalArgs) ← resolveCtorCall chk ctx ci targs
-          let lv : LocalVarInfo := { name := nm, ty := rty, isLVal := true, isMemBacked := false }
+          let isMem := ci.kind == .memOnly
+          let lv : LocalVarInfo := { name := nm, ty := rty, isLVal := true, isMemBacked := isMem }
           pure (some (.decl rty nm (.ctorArgs [.call [ctorMangled] true finalArgs]), [lv]))
       match s with
       | .ctorDecl ty nm args => handleCtorDecl ty nm args
@@ -821,13 +953,51 @@ private def buildClassHooksAux (fuel : Nat) : ResolveHooks :=
       | .decl ty nm .zeroInit =>
         let rty ← resolveTypeInScope ctx.sym ctx.curNs ctx.curUsings ty
         if rty.isRef then return none
+        if let .array elem len? := rty.ty then
+          let rec hasNonTrivCls : Nat → QualType → Option String
+            | 0, _ => none
+            | fuel + 1, qt =>
+              match classNameOfQualType? ctx.sym qt with
+              | some c =>
+                match ctx.sym.classes.get? c with
+                | some ci =>
+                  if !ci.ctors.isEmpty || ci.needsDtor || ci.isPolymorphic || ci.isAbstract then
+                    some c
+                  else none
+                | none => none
+              | none =>
+                match qt.ty with
+                | .array inner _ => hasNonTrivCls fuel inner
+                | _ => none
+          if (elem.ty matches .array _ _) && (hasNonTrivCls 16 elem).isSome then
+            throw s!"multidimensional local array '{nm}' of non-trivial class is unsupported"
+          let some clsCanon := classNameOfQualType? ctx.sym elem | return none
+          let some ci := ctx.sym.classes.get? clsCanon | return none
+          checkClassNotAbstract ctx.sym clsCanon s!"local array '{nm}'"
+          checkClassDtorAccessible ctx clsCanon
+          let some n := len? | throw s!"local array '{nm}' requires an explicit constant length"
+          if n == 0 then throw s!"local array '{nm}' length must be positive"
+          if !ci.ctors.isEmpty then
+            let hasZeroCtor := ci.ctors.any fun c =>
+              !c.isDeleted && c.params.all (·.defaultVal.isSome)
+            if !hasZeroCtor then
+              throw s!"no matching default constructor for '{clsCanon}' in local array '{nm}'"
+            let (ctorMangled, defArgs) ← resolveCtorCall chk ctx ci []
+            let lv : LocalVarInfo := { name := nm, ty := rty, isLVal := true, isMemBacked := true }
+            return some (.decl rty nm (.ctorArgs [.call [ctorMangled] true defArgs]), [lv])
+          else if ci.hasUserDtor then
+            throw (s!"RAII local array '{nm}' of class '{clsCanon}' cannot be uninitialized " ++
+              "(declare a default constructor)")
+          else if ci.hasSubobjDtor || ci.isPolymorphic then
+            let lv : LocalVarInfo := { name := nm, ty := rty, isLVal := true, isMemBacked := true }
+            return some (.decl rty nm (.ctorArgs [.call [s!"{clsCanon}__ctor"] true []]), [lv])
+          else
+            return none
         let some clsCanon := classNameOfQualType? ctx.sym rty | return none
         let some ci := ctx.sym.classes.get? clsCanon | return none
-        if ci.kind == .memOnly then
-          throw (s!"local variable '{nm}' of non-SROA class '{clsCanon}' (>7 scalar fields " ++
-            s!"or non-SROA layout) cannot be allocated on the stack " ++
-            s!"(pass '{clsCanon} &' or '{clsCanon} *')")
+        checkClassNotAbstract ctx.sym clsCanon s!"local variable '{nm}'"
         checkClassDtorAccessible ctx clsCanon
+        let isMem := ci.kind == .memOnly
         if !ci.ctors.isEmpty then
           let hasZeroCtor := ci.ctors.any fun c =>
             !c.isDeleted && c.params.all (·.defaultVal.isSome)
@@ -838,13 +1008,13 @@ private def buildClassHooksAux (fuel : Nat) : ResolveHooks :=
             else
               throw s!"no matching default constructor for '{clsCanon}' when declaring '{nm}'"
           let (ctorMangled, defArgs) ← resolveCtorCall chk ctx ci []
-          let lv : LocalVarInfo := { name := nm, ty := rty, isLVal := true, isMemBacked := false }
+          let lv : LocalVarInfo := { name := nm, ty := rty, isLVal := true, isMemBacked := isMem }
           pure (some (.decl rty nm (.ctorArgs [.call [ctorMangled] true defArgs]), [lv]))
         else if ci.hasUserDtor then
           throw (s!"RAII local variable '{nm}' of class '{clsCanon}' cannot be uninitialized " ++
             "(declare a constructor)")
-        else if ci.hasSubobjDtor then
-          let lv : LocalVarInfo := { name := nm, ty := rty, isLVal := true, isMemBacked := false }
+        else if ci.hasSubobjDtor || ci.isPolymorphic then
+          let lv : LocalVarInfo := { name := nm, ty := rty, isLVal := true, isMemBacked := isMem }
           pure (some (.decl rty nm (.ctorArgs [.call [s!"{clsCanon}__ctor"] true []]), [lv]))
         else
           pure none
@@ -852,11 +1022,7 @@ private def buildClassHooksAux (fuel : Nat) : ResolveHooks :=
         let rty ← resolveTypeInScope ctx.sym ctx.curNs ctx.curUsings ty
         if !rty.isRef then
           if let some clsCanon := classNameOfQualType? ctx.sym rty then
-            if let some ci := ctx.sym.classes.get? clsCanon then
-              if ci.kind == .memOnly then
-                throw (s!"local variable '{nm}' of non-SROA class '{clsCanon}' (>7 scalar " ++
-                  s!"fields or non-SROA layout) cannot be allocated on the stack " ++
-                  s!"(pass '{clsCanon} &' or '{clsCanon} *')")
+            checkClassNotAbstract ctx.sym clsCanon s!"local variable '{nm}'"
         pure none
       | _ => pure none
   }
@@ -910,6 +1076,8 @@ private def checkSigNoDtorByVal (sym : SymbolTable) (fnDesc : String) (params : 
   let dummyCtx : CheckCtx := { sym }
   for p in params do
     if !p.ty.isAnyRef then
+      if let some cls := classNameOfQualType? sym p.ty then
+        checkClassNotAbstract sym cls s!"parameter '{p.name.getD "_"}' of '{fnDesc}'"
       checkClassCopyableImpl dummyCtx p.ty
       if let some cls := classNameOfQualType? sym p.ty then
         if let some ci := sym.classes.get? cls then
@@ -920,6 +1088,8 @@ private def checkSigNoDtorByVal (sym : SymbolTable) (fnDesc : String) (params : 
             throw (s!"parameter '{p.name.getD "_"}' of '{fnDesc}' cannot pass >8B class " ++
               s!"'{cls}' by value (use 'const {cls} &' or '{cls} &')")
   if !retTy.isAnyRef then
+    if let some cls := classNameOfQualType? sym retTy then
+      checkClassNotAbstract sym cls s!"return type of '{fnDesc}'"
     checkClassCopyableImpl dummyCtx retTy
     if let some cls := classNameOfQualType? sym retTy then
       if let some ci := sym.classes.get? cls then
@@ -1002,7 +1172,16 @@ def checkClassBodies (hooks : ResolveHooks) (sym : SymbolTable) (unit : CppUnit)
           }
           let (body', _) ← checkStmtList hooks ctx body
           pure { m with body := some body' }
-      -- Check constructors + member initializer lists
+      -- Check constructors + base/member initializer lists
+      if cd.ctors.isEmpty then
+        if let some baseCanon := ci.baseClass then
+          if let some baseCi := sym.classes.get? baseCanon then
+            let ctxChk : CheckCtx := {
+              sym, curNs := ci.nsPath, curUsings := us
+              enclosingClass := some ci.canonName, thisIsConst := false, inCtorOrDtor := true
+            }
+            if !baseCi.ctors.isEmpty then
+              let _ ← resolveCtorCall (checkExpr hooks) ctxChk baseCi []
       let ctors' ← cd.ctors.mapM fun c => do
         if c.isDeleted then return c
         checkSigNoDtorByVal sym s!"{cd.name}::{cd.name}" c.params (QualType.plain .void)
@@ -1012,16 +1191,32 @@ def checkClassBodies (hooks : ResolveHooks) (sym : SymbolTable) (unit : CppUnit)
           let initLocs ← mkMethodInitLocals sym s!"{cd.name}::{cd.name}" c.params false
           let ctx : CheckCtx := {
             sym, curNs := ci.nsPath, curUsings := us
-            enclosingClass := some ci.canonName, thisIsConst := false
+            enclosingClass := some ci.canonName, thisIsConst := false, inCtorOrDtor := true
             retTy := QualType.plain .void, locals := initLocs
           }
           let mut seenInits : Std.HashSet String := {}
           let mut inits' : List MemberInit := []
           for mi in c.inits do
-            if seenInits.contains mi.fieldName then
-              throw s!"duplicate member initializer '{mi.fieldName}' in '{cd.name}' constructor"
-            seenInits := seenInits.insert mi.fieldName
-            let some fi := ci.fields.find? (·.name == mi.fieldName)
+            let isBaseInit : Bool ←
+              match ci.baseClass with
+              | none => pure false
+              | some baseCanon =>
+                let baseRaw := (sym.classes.get? baseCanon).map (·.rawName) |>.getD ""
+                if mi.fieldName == baseRaw || mi.fieldName == baseCanon then
+                  pure true
+                else
+                  let (bIsG, bParts) := splitQualRaw mi.fieldName
+                  match ← resolveClassInScope sym ci.nsPath us bParts bIsG with
+                  | some cRes => pure (cRes == baseCanon)
+                  | none => pure false
+            let effFieldName := if isBaseInit then "__base" else mi.fieldName
+            if seenInits.contains effFieldName then
+              if isBaseInit then
+                throw s!"duplicate base class initializer in '{cd.name}' constructor"
+              else
+                throw s!"duplicate member initializer '{mi.fieldName}' in '{cd.name}' constructor"
+            seenInits := seenInits.insert effFieldName
+            let some fi := ci.fields.find? (·.name == effFieldName)
               | throw (s!"unknown member '{mi.fieldName}' in constructor " ++
                   s!"initializer list of '{cd.name}'")
             let targs ← mi.args.mapM (checkExpr hooks ctx)
@@ -1030,26 +1225,41 @@ def checkClassBodies (hooks : ResolveHooks) (sym : SymbolTable) (unit : CppUnit)
               let some subCi := sym.classes.get? subCls
                 | throw s!"unknown member class '{subCls}'"
               -- Allow direct copy-init `m_sub(existing)` if copyable and no explicit user copy ctor
-              let copyOk := match targs with
+              let copyOk := !isBaseInit && (match targs with
                 | [a] => classNameOfQualType? sym a.ty.stripRef == some subCls &&
                          !subCi.needsDtor && !subCi.isMoveOnly &&
                          !subCi.ctors.any (fun c => isCopyCtorSig subCls c.params)
-                | _ => false
+                | _ => false)
               if copyOk then
-                inits' := inits' ++ [{ mi with args := [targs.head!.expr] }]
+                inits' := inits' ++ [{ fieldName := effFieldName, args := [targs.head!.expr] }]
               else
                 let (subCtorMangled, finalArgs) ← resolveCtorCall (checkExpr hooks) ctx subCi targs
-                inits' := inits' ++ [{ mi with args := [.call [subCtorMangled] true finalArgs] }]
+                inits' := inits' ++ [{
+                  fieldName := effFieldName
+                  args := [.call [subCtorMangled] true finalArgs]
+                }]
             | none =>
               match targs with
-              | [] => inits' := inits' ++ [{ mi with args := [zeroExprForQualType sym fi.ty] }]
+              | [] =>
+                inits' := inits' ++ [{
+                  fieldName := effFieldName, args := [zeroExprForQualType sym fi.ty]
+                }]
               | [a] =>
                 let ce ← coerceAssignCompat sym fi.ty a
                   s!"member initializer '{mi.fieldName}' of '{cd.name}'"
-                inits' := inits' ++ [{ mi with args := [ce] }]
+                inits' := inits' ++ [{ fieldName := effFieldName, args := [ce] }]
               | _ =>
                 throw (s!"scalar member initializer '{mi.fieldName}' in '{cd.name}' expects " ++
                   s!"at most 1 argument, got {targs.length}")
+          if let some baseCanon := ci.baseClass then
+            if !seenInits.contains "__base" then
+              seenInits := seenInits.insert "__base"
+              if let some baseCi := sym.classes.get? baseCanon then
+                if !baseCi.ctors.isEmpty || baseCi.needsDtor || baseCi.isPolymorphic then
+                  let (baseDefCtor, defArgs) ← resolveCtorCall (checkExpr hooks) ctx baseCi []
+                  inits' := {
+                    fieldName := "__base", args := [.call [baseDefCtor] true defArgs]
+                  } :: inits'
           for fi in ci.fields do
             if !seenInits.contains fi.name then
               if let some subCls := nonUnionClassOfQualType? sym fi.ty then
@@ -1060,7 +1270,7 @@ def checkClassBodies (hooks : ResolveHooks) (sym : SymbolTable) (unit : CppUnit)
                       [{ fieldName := fi.name, args := [.call [subCtorMangled] true finalArgs] }]
           let (body', _) ← checkStmtList hooks ctx body
           pure { c with inits := inits', body := some body' }
-      -- Check destructor (or synthesize empty shell when `hasSubobjDtor` is true)
+      -- Check destructor (or synthesize empty shell when `needsDtor` is true)
       let dtor' ← match cd.dtor with
         | some dt =>
           match dt.body with
@@ -1068,13 +1278,13 @@ def checkClassBodies (hooks : ResolveHooks) (sym : SymbolTable) (unit : CppUnit)
           | some body =>
             let ctx : CheckCtx := {
               sym, curNs := ci.nsPath, curUsings := us
-              enclosingClass := some ci.canonName, thisIsConst := false
+              enclosingClass := some ci.canonName, thisIsConst := false, inCtorOrDtor := true
               retTy := QualType.plain .void, locals := []
             }
             let (body', _) ← checkStmtList hooks ctx body
             pure (some { dt with body := some body' })
         | none =>
-          if ci.hasSubobjDtor then
+          if ci.hasSubobjDtor || ci.hasVirtualDtor then
             pure (some { className := cd.name, body := some [], isInline := true })
           else pure none
       pure (.classDecl {
@@ -1090,6 +1300,7 @@ private structure LiveObj : Type where
   varName : String
   className : String
   dtorMangled : String
+  arrayLen? : Option Nat := none
   deriving Repr, BEq, Inhabited
 
 private inductive FrameKind : Type
@@ -1111,17 +1322,27 @@ private structure LabelLoc : Type where
   raiiCount : Nat
   deriving Repr, BEq, Inhabited
 
-private def isRaiiDecl (sym : SymbolTable) (ty : QualType) : Option (String × String) :=
+private def isRaiiDecl (sym : SymbolTable) (ty : QualType) :
+    Option (String × String × Option Nat) :=
   if ty.isAnyRef then none
   else match classNameOfQualType? sym ty with
   | some cls =>
     match sym.classes.get? cls with
-    | some ci => ci.dtorMangledName.map fun dm => (cls, dm)
+    | some ci => ci.dtorMangledName.map fun dm => (cls, dm, none)
     | none => none
-  | none => none
+  | none =>
+    match ty.ty with
+    | .array elem (some n) =>
+      match classNameOfQualType? sym elem with
+      | some cls =>
+        match sym.classes.get? cls with
+        | some ci => ci.dtorMangledName.map fun dm => (cls, dm, some n)
+        | none => none
+      | none => none
+    | _ => none
 
 private def isManagedRaiiDecl (sym : SymbolTable) (ty : QualType) (nm : String) :
-    Option (String × String) :=
+    Option (String × String × Option Nat) :=
   if nm.startsWith "__cpp_rtmp_" || nm.endsWith "__mvin" then none
   else isRaiiDecl sym ty
 
@@ -1239,7 +1460,18 @@ private def freshRaiiId : RaiiM Nat := do
   pure st.freshId
 
 private def emitDtorCalls (objs : List LiveObj) : List CppStmt :=
-  objs.map fun o => CppStmt.exprStmt (.methodCall (.var o.varName) o.dtorMangled [])
+  objs.map fun o =>
+    match o.arrayLen? with
+    | none => CppStmt.exprStmt (.methodCall (.var o.varName) o.dtorMangled [])
+    | some n =>
+      let idxNm := s!"__cpp_da_{o.varName}"
+      let idxTy := QualType.plain CppType.u64
+      let initS := CppStmt.decl idxTy idxNm (.expr (.intLit (Int.ofNat n) .ull true))
+      let condE := CppExpr.binary .gt (.var idxNm) (.intLit 0 .ull true)
+      let decS := CppStmt.assign (.var idxNm) (some .sub) (.intLit 1 .ull true)
+      let elemE := CppExpr.index (.var o.varName) (.var idxNm)
+      let callS := CppStmt.exprStmt (.methodCall elemE o.dtorMangled [])
+      CppStmt.block [initS, .whileStmt condE (.block [decS, callS])]
 
 private def isPureLiteralExpr : CppExpr → Bool
   | .intLit _ _ _ | .floatLit _ | .boolLit _ | .nullptr => true
@@ -1361,9 +1593,10 @@ where
         else
           pure (nm, ren.erase nm)
       let nextStack := match isManagedRaiiDecl sym ty nm, stack with
-        | some (cls, dm), fr :: rest =>
+        | some (cls, dm, arrLen?), fr :: rest =>
           let obj : LiveObj := {
-            origName := nm, varName := nm', className := cls, dtorMangled := dm
+            origName := nm, varName := nm', className := cls
+            dtorMangled := dm, arrayLen? := arrLen?
           }
           { fr with objs := obj :: fr.objs } :: rest
         | _, _ => stack
@@ -1850,8 +2083,9 @@ private def insertRaiiInBody (sym : SymbolTable) (retTy : QualType) (params : Li
     match p.name with
     | some pnm =>
       match isManagedRaiiDecl sym p.ty pnm with
-      | some (cls, dm) =>
-        { origName := pnm, varName := pnm, className := cls, dtorMangled := dm } :: acc
+      | some (cls, dm, arrLen?) =>
+        { origName := pnm, varName := pnm, className := cls, dtorMangled := dm,
+          arrayLen? := arrLen? } :: acc
       | none => acc
     | none => acc) []
   let (matBody, _) ← materializeRaiiTempsList sym retTy body 0
@@ -1960,8 +2194,8 @@ def compileCpp0ClassRaii (src : String) (headers : Std.HashMap String String := 
     (extraHooks : ResolveHooks := {}) : Except String TranslationUnit := do
   let unit0 ← parseCpp0 src headers
   let (unit1, sym1) ← resolveNamespacesAndCollect unit0
-  let sym2 ← collectClasses unit1 sym1
-  let unit1m ← resolveAndMergeClasses sym2 unit1
+  let (unit1m, sym1h, plan) ← buildClassHierarchies unit1 sym1
+  let sym2 ← collectClassesWithPlan plan unit1m sym1h
   let sym2 := populateAliasReinterpretInfo sym2 unit1m
   let hooks := ResolveHooks.compose classHooks extraHooks
   let unit3a ← checkAndResolveBodies hooks sym2 unit1m

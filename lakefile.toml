@@ -48,11 +48,17 @@ globs = [
   "LeanQbe.T.Amd64.Examples.NativeMiniRust",
   "LeanQbe.T.Amd64.Examples.NativeMiniRustSpec",
   "LeanQbe.T.Amd64.Examples.NativeMulCut",
+  "LeanQbe.T.Amd64.Examples.NativeNumOpt.+",
+  "LeanQbe.T.Amd64.Examples.NativeNumOptChecker",
+  "LeanQbe.T.Amd64.Examples.NativeNumOptCheckerImg",
+  "LeanQbe.T.Amd64.Examples.NativeNumOptSolver",
+  "LeanQbe.T.Amd64.Examples.NativeNumOptSolverImg",
   "LeanQbe.T.Amd64.Examples.NativeShardCover",
   "LeanQbe.T.Amd64.Examples.NativeVerilogSpan",
   "LeanQbe.T.Amd64.Examples.NativeWordAig",
   "LeanQbe.T.Amd64.Frame",
   "LeanQbe.T.Amd64.FrameLemmas",
+  "LeanQbe.T.Amd64.Host",
   "LeanQbe.T.Amd64.Isa",
   "LeanQbe.T.Amd64.Isel",
   "LeanQbe.T.Amd64.IselCore",
@@ -68,6 +74,10 @@ globs = [
   "LeanQbe.T.Amd64.IselLemmasTestScr",
   "LeanQbe.T.Amd64.IselStepRules",
   "LeanQbe.T.Amd64.IselVec",
+  "LeanQbe.T.Amd64.IselVecAvx2Lemmas",
+  "LeanQbe.T.Amd64.IselVecAvx512Lemmas",
+  "LeanQbe.T.Amd64.IselVecF64Bridge",
+  "LeanQbe.T.Amd64.IselVecF64Lemmas",
   "LeanQbe.T.Amd64.IselVecLemmas1",
   "LeanQbe.T.Amd64.IselVecLemmas2",
   "LeanQbe.T.Amd64.IselVecLemmas3",
@@ -85,6 +95,7 @@ globs = [
   "LeanQbe.T.Amd64.PrintATTAlign",
   "LeanQbe.T.Amd64.PrintAsm0",
   "LeanQbe.T.Amd64.PrintAsm0Lemmas",
+  "LeanQbe.T.Amd64.Regs",
   "LeanQbe.T.Amd64.ScalarTarg",
   "LeanQbe.T.Amd64.SemExt",
   "LeanQbe.T.Amd64.Targ",
@@ -117,6 +128,7 @@ globs = [
   "LeanQbe.T.Arm64.Examples.NativeMiniRustSpec",
   "LeanQbe.T.Arm64.Frame",
   "LeanQbe.T.Arm64.FrameLemmas",
+  "LeanQbe.T.Arm64.Host",
   "LeanQbe.T.Arm64.Isa",
   "LeanQbe.T.Arm64.Isel",
   "LeanQbe.T.Arm64.IselBitLemmas",
@@ -155,9 +167,6 @@ globs = [
   "LeanQbe.T.Arm64.IselShift",
   "LeanQbe.T.Arm64.IselShiftLemmas",
   "LeanQbe.T.Arm64.IselStepRules",
-  "LeanQbe.T.Arm64.IselVec",
-  "LeanQbe.T.Arm64.IselVecLemmas1",
-  "LeanQbe.T.Arm64.IselVecLemmas2",
   "LeanQbe.T.Arm64.LinkRec",
   "LeanQbe.T.Arm64.Litmus",
   "LeanQbe.T.Arm64.LratBytes",
@@ -168,13 +177,12 @@ globs = [
   "LeanQbe.T.Arm64.LratBytesS3",
   "LeanQbe.T.Arm64.Native.+",
   "LeanQbe.T.Arm64.PrintAlign",
+  "LeanQbe.T.Arm64.Regs",
   "LeanQbe.T.Arm64.SemExt",
   "LeanQbe.T.Arm64.Targ",
   "LeanQbe.T.Arm64.TargLegal",
   "LeanQbe.T.Arm64.TargLemmas",
   "LeanQbe.T.Arm64.UnionFind",
-  "LeanQbe.T.Arm64.VecTarg",
-  "LeanQbe.T.Arm64.VecTargLemmas",
   "LeanQbe.T.Arm64.WasmBulkOracle",
 ]
 
@@ -286,15 +294,17 @@ name = "gen_oracle_arm64"
 root = "scripts.GenOracleArm64"
 allowNonModules = true
 
-# Kraken (same repository). Not in defaultTargets: build explicitly with
-# `lake build Kraken KrakenAArch64 ...` when needed.
+# Kraken (same repository). Split into arch-free `KrakenCore` plus isolated `KrakenX64` and
+# `KrakenAArch64` libraries (`roots = []` so Lake's `Package.findModule?` never cross-links X64 and
+# AArch64), with `Kraken` kept as an aggregate `extraDep` target for `lake build Kraken`.
 
 [[lean_lib]]
-name = "Kraken"
-roots = ["Kraken"]
+name = "KrakenCore"
+roots = []
 globs = [
-  "Kraken",
   "Kraken.Attribute",
+  "Kraken.CTTheory",
+  "Kraken.Effects",
   "Kraken.Eval",
   "Kraken.ForLean",
   "Kraken.Fuzzer",
@@ -302,40 +312,90 @@ globs = [
   "Kraken.Mem",
   "Kraken.OmniSemantics",
   "Kraken.Parser",
+  "Kraken.PrintKit",
+  "Kraken.RunnerKit",
   "Kraken.Separation",
   "Kraken.SeparationMem",
   "Kraken.SeparationTactics",
+  "Kraken.Stack",
   "Kraken.SyntaxAffixed",
   "Kraken.Tactics",
   "Kraken.ToBytes",
-  "Kraken.Data.+",
-  "Kraken.AArch64.Examples.+",
-  "Kraken.AArch64.OmniSemantics",
-  "Kraken.AArch64.Parser",
-  "Kraken.AArch64.Parser.+",
-  "Kraken.AArch64.Print",
-  "Kraken.AArch64.Regs",
-  "Kraken.AArch64.Semantics",
-  "Kraken.AArch64.Sep",
-  "Kraken.AArch64.Syntax",
-  "Kraken.AArch64.WP",
-  "Kraken.AArch64.WP.+",
-  "Kraken.X64.Examples.+",
+]
+
+[[lean_lib]]
+name = "KrakenX64"
+roots = []
+globs = [
+  "Kraken",
+  "Kraken.X64.BitVec",
+  "Kraken.X64.Examples.CallConv.+",
+  "Kraken.X64.Examples.ControlFlow",
+  "Kraken.X64.Examples.IncrementMMIO",
+  "Kraken.X64.Examples.Loops",
+  "Kraken.X64.Examples.Memcpy",
+  "Kraken.X64.Examples.Memory",
+  "Kraken.X64.Examples.RipRelative",
+  "Kraken.X64.Examples.Straightline",
+  "Kraken.X64.LabelSet",
+  "Kraken.X64.Monotonicity",
   "Kraken.X64.OmniSemantics",
   "Kraken.X64.Parser",
   "Kraken.X64.Parser.+",
   "Kraken.X64.PrintATT",
   "Kraken.X64.PrintIntel",
-  "Kraken.X64.Regs",
+  "Kraken.X64.SIMD",
   "Kraken.X64.Semantics",
   "Kraken.X64.Sep",
+  "Kraken.X64.Sha256",
+  "Kraken.X64.Stack",
   "Kraken.X64.Syntax",
-  "Kraken.X64.WP",
-  "Kraken.X64.WP.+",
+  "Kraken.X64.SysV",
+  "Kraken.X64.Win64",
 ]
+
+# Unfinished upstream DMA stub (`sorry`); kept separate so `lake build --wfail KrakenX64 Kraken`
+# passes cleanly with `--wfail`.
+[[lean_lib]]
+name = "KrakenX64WIP"
+roots = []
+globs = ["Kraken.X64.Examples.IncrementDMA"]
 
 [[lean_lib]]
 name = "KrakenAArch64"
+roots = ["KrakenAArch64"]
+globs = [
+  "KrakenAArch64",
+  "Kraken.AArch64.AAPCS64",
+  "Kraken.AArch64.Examples.+",
+  "Kraken.AArch64.LabelSet",
+  "Kraken.AArch64.Monotonicity",
+  "Kraken.AArch64.OmniSemantics",
+  "Kraken.AArch64.Parser",
+  "Kraken.AArch64.Parser.+",
+  "Kraken.AArch64.Print",
+  "Kraken.AArch64.Semantics",
+  "Kraken.AArch64.Sep",
+  "Kraken.AArch64.Stack",
+  "Kraken.AArch64.Syntax",
+]
+
+[[lean_lib]]
+name = "Kraken"
+roots = []
+globs = []
+needs = ["KrakenCore", "KrakenX64", "KrakenAArch64"]
+defaultFacets = ["extraDep"]
+
+[[lean_lib]]
+name = "KrakenRISCV"
+roots = ["KrakenRISCV"]
+globs = ["KrakenRISCV", "Kraken.RISCV.+"]
+
+[[lean_lib]]
+name = "LeanQbeRv32"
+roots = []
+globs = ["LeanQbe.T.Rv32.+"]
 
 [[lean_lib]]
 name = "LeanQbeBedrock2"
@@ -348,16 +408,25 @@ roots = []
 globs = [
   "Kraken.SeparationTests",
   "Kraken.AArch64.EmbeddingTests",
+  "Kraken.AArch64.LabelSetTests",
   "Kraken.AArch64.ParserTests",
   "Kraken.AArch64.PrintTests",
+  "Kraken.AArch64.SemanticsTests",
   "Kraken.AArch64.TacticsTests",
-  "Kraken.AArch64.WPTests",
+  "Kraken.RISCV.CTTests",
+  "Kraken.RISCV.EmbeddingTests",
+  "Kraken.RISCV.EncodeDecodeTests",
+  "Kraken.RISCV.LabelSetTests",
+  "Kraken.RISCV.ParserTests",
+  "Kraken.RISCV.PrintTests",
+  "Kraken.RISCV.SemanticsTests",
+  "Kraken.RISCV.TacticsTests",
   "Kraken.X64.EmbeddingTests",
+  "Kraken.X64.LabelSetTests",
   "Kraken.X64.ParserTests",
   "Kraken.X64.PrintATTTests",
   "Kraken.X64.SemanticsTests",
   "Kraken.X64.TacticsTests",
-  "Kraken.X64.WPTests",
 ]
 
 # Precompiled FrameCalc tactic library and its minimal generic transitive dependencies.
@@ -369,6 +438,7 @@ globs = [
 name = "KrakenFrameCalcDeps"
 roots = [
   "Kraken.Attribute",
+  "Kraken.Effects",
   "Kraken.ForLean",
   "Kraken.Layout",
   "Kraken.Mem",
@@ -397,6 +467,7 @@ roots = [
   "LeanQbe.T.Module",
   "LeanQbe.T.Ops",
   "LeanQbe.T.OpsLemmas",
+  "LeanQbe.T.Rodata",
   "LeanQbe.T.Ty",
   "LeanQbe.T.TyLemmas",
   "LeanQbe.T.WP",
@@ -427,7 +498,6 @@ globs = [
   "LeanQbe.Bedrock2.Syntax",
   "LeanQbe.Bedrock2.Test.LratTrim",
   "LeanQbe.Bedrock2.Test.LratTrimSpec",
-  "Kraken.Data.List.Infix",
 ]
 
 [[lean_lib]]
@@ -515,7 +585,9 @@ globs = [
   "LeanQbe.T.RegaW62",
   "LeanQbe.T.RegaZero",
   "LeanQbe.T.RegaZext",
+  "LeanQbe.T.RodataLemmas",
   "LeanQbe.T.SimplifyGroupPlan",
+  "LeanQbe.T.Slice",
   "LeanQbe.T.TFlatShiftKit",
   "LeanQbe.T.TailDup",
   "LeanQbe.T.Target",
@@ -610,8 +682,10 @@ globs = [
   "LeanQbe.T.FastInterp.RB64.VM",
   "LeanQbe.T.FastInterp.ScanKernel",
   "LeanQbe.T.FastInterp.ScanKernelLin",
+  "LeanQbe.T.FastInterp.ScanKernelRecognizers",
   "LeanQbe.T.FastInterp.SlotAlloc",
   "LeanQbe.T.FastInterp.SlotAllocCopyProp",
+  "LeanQbe.T.FastInterp.SlotAllocHeuristics",
   "LeanQbe.T.FastInterp.SortShiftKernel",
   "LeanQbe.T.FastInterp.SuperOpLemmas",
   "LeanQbe.T.FastInterp.SuperOpSpec",
@@ -635,6 +709,7 @@ globs = [
   "LeanQbe.T.FastInterp.IndirectScanKernelExtLemmas",
   "LeanQbe.T.FastInterp.IndirectScanKernelLemmas",
   "LeanQbe.T.FastInterp.IndirectScanKernelPathLemmas",
+  "LeanQbe.T.FastInterp.KernelMatchKit",
   "LeanQbe.T.FastInterp.KernelProofBase",
   "LeanQbe.T.FastInterp.Leb128KernelLemmas",
   "LeanQbe.T.FastInterp.LimbAddKernelLemmas",
@@ -656,6 +731,7 @@ globs = [
   "LeanQbe.T.FastInterp.ScanKernelDecLemmas",
   "LeanQbe.T.FastInterp.ScanKernelLemmas",
   "LeanQbe.T.FastInterp.ScanKernelRefLemmas",
+  "LeanQbe.T.FastInterp.ScanKernelWatchLemmas",
   "LeanQbe.T.FastInterp.SortShiftKernelLemmas",
 ]
 
@@ -749,6 +825,7 @@ globs = [
   "LeanQbe.T.Logic.FrameCalc.FastPropLemmas",
   "LeanQbe.T.Logic.FrameCalc.FastPropBv",
   "LeanQbe.T.Logic.FrameCalc.FastProp",
+  "LeanQbe.T.Logic.FrameCalc.SessionTactics",
   "LeanQbe.T.Logic.FrameCalc.Session",
   "LeanQbe.T.Logic.FrameCalc.Heap",
   "LeanQbe.T.Logic.FrameCalc.Match",
@@ -760,10 +837,22 @@ globs = [
 precompileLibrary = true
 
 [[lean_lib]]
+name = "LeanQbeFrameCalcWnfAttr"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalc.WnfAttr"]
+precompileLibrary = true
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcWnfLemmas"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalc.WnfLemmas"]
+
+[[lean_lib]]
 name = "LeanQbeFrameCalcWnf"
 roots = []
 globs = [
-  "LeanQbe.T.Logic.FrameCalc.WnfAttr",
+  "LeanQbe.T.Logic.FrameCalc.WnfTacticsCore",
+  "LeanQbe.T.Logic.FrameCalc.WnfSyntax",
   "LeanQbe.T.Logic.FrameCalc.WnfTactics",
 ]
 precompileLibrary = true
@@ -778,12 +867,19 @@ globs = [
 ]
 
 [[lean_lib]]
+name = "LeanQbeFrameCalcStdBytesLemmas"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalc.Std.BytesLemmas"]
+
+[[lean_lib]]
 name = "LeanQbeFrameCalcStd"
 roots = []
 globs = [
   "LeanQbe.T.Logic.FrameCalc.Std.Addr",
   "LeanQbe.T.Logic.FrameCalc.Std.List",
   "LeanQbe.T.Logic.FrameCalc.Std.AddrCanon",
+  "LeanQbe.T.Logic.FrameCalc.Std.BytesTactics",
+  "LeanQbe.T.Logic.FrameCalc.Std.BytesSyntax",
   "LeanQbe.T.Logic.FrameCalc.Std.Bytes",
   "LeanQbe.T.Logic.FrameCalc.Std.Region",
   "LeanQbe.T.Logic.FrameCalc.Std.Cell",
@@ -825,6 +921,8 @@ name = "LeanQbeFrameCalcStepper"
 roots = []
 globs = [
   "LeanQbe.T.Logic.FrameCalc.C0StepperCore",
+  "LeanQbe.T.Logic.FrameCalc.C0StepperLemmas",
+  "LeanQbe.T.Logic.FrameCalc.C0StepperTactics",
   "LeanQbe.T.Logic.FrameCalc.C0Stepper",
 ]
 precompileLibrary = true
@@ -845,9 +943,43 @@ globs = ["LeanQbe.T.Logic.FrameCalcExt.ListSimp"]
 precompileLibrary = true
 
 [[lean_lib]]
+name = "LeanQbeFrameCalcExtLoopLemmas"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalcExt.LoopTacticLemmas"]
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcExtLoopTactics"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalcExt.LoopTacticTactics"]
+precompileLibrary = true
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcExtLoopSyntax"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalcExt.LoopTacticSyntax"]
+precompileLibrary = true
+
+[[lean_lib]]
 name = "LeanQbeFrameCalcExtLoop"
 roots = []
 globs = ["LeanQbe.T.Logic.FrameCalcExt.LoopTactic"]
+precompileLibrary = true
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcExtSubExprLemmas"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalcExt.SubExprLemmas"]
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcExtSubExprTactics"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalcExt.SubExprTactics"]
+precompileLibrary = true
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcExtSubExprSyntax"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalcExt.SubExprSyntax"]
 precompileLibrary = true
 
 [[lean_lib]]
@@ -864,7 +996,13 @@ roots = []
 globs = []
 needs = [
   "LeanQbeFrameCalcExtListSimp",
+  "LeanQbeFrameCalcExtLoopLemmas",
+  "LeanQbeFrameCalcExtLoopTactics",
+  "LeanQbeFrameCalcExtLoopSyntax",
   "LeanQbeFrameCalcExtLoop",
+  "LeanQbeFrameCalcExtSubExprLemmas",
+  "LeanQbeFrameCalcExtSubExprTactics",
+  "LeanQbeFrameCalcExtSubExprSyntax",
   "LeanQbeFrameCalcExtSubExpr",
 ]
 defaultFacets = ["extraDep"]
@@ -877,6 +1015,11 @@ supportInterpreter = true
 [[lean_exe]]
 name = "krakenrunner_aarch64"
 root = "KrakenRunnerAArch64"
+supportInterpreter = true
+
+[[lean_exe]]
+name = "krakenrunner_riscv"
+root = "KrakenRunnerRISCV"
 supportInterpreter = true
 
 [[lean_exe]]

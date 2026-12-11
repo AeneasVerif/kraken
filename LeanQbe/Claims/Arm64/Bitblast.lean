@@ -30,7 +30,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.Claims.Arm64.Bitblast
 
-open Std.Tactic.BVDecide Std.ExtHashMap Kraken LeanQbe.T LeanQbe.T.Arm64
+open Std.Tactic.BVDecide Std.ExtHashMap LeanQbe.T LeanQbe.T.Arm64
+open Kraken (Labels)
 open LeanQbe.T.Examples.Bitblast LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Spec.Driver
 open LeanQbe.T.Examples.Bitblast.Proofs.Full
@@ -148,7 +149,7 @@ theorem kb_arm64_unsat_of_host [hh : Host] (k₀ : Nat)
         (bvSolveTrivialUnsatCond progPtr progBytes workPtr workCap fuel →
           (st.data.regs.getXReg .X0).toBitVec = 20#64) ∧ (st.data.dmem =⋆ Eq m' ⋆ region
           (s.regs.SP.toBitVec - BitVec.ofNat 64 (KLinked.kbCert.bound "bv_solve_bytes"))
-          (KLinked.kbCert.bound "bv_solve_bytes") ⋆ R)) ⟨s, Labels.label "bv_solve_bytes"⟩ :=
+          (KLinked.kbCert.bound "bv_solve_bytes") ⋆ R)) ⟨s, Labels.label! "bv_solve_bytes"⟩ :=
   T.Arm64.BitblastPlanFidelity.kb_arm64_unsat_of_host k₀ hc hu progPtr progLen workPtr workCap fuel
     progBytes m Rm R s ra hplen hm hx0 hx1 hx2 hx3 hx4 hra hsp hmem
 

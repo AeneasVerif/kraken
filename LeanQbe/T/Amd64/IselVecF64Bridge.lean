@@ -726,7 +726,8 @@ private theorem fma_hi_two32_lo (hi lo : Nat) (hhi_lt : hi < 2 ^ 32) (hlo_lt : l
     have hhi_log : hi.log2 < 32 := (Nat.log2_lt (Nat.ne_of_gt hhi_pos)).mpr hhi_lt
     let k1 : Nat := 52 - hi.log2
     have hhi_eq : UnpackedFloat.ofInt .binary64 (hi : Int) =
-        .finite .positive (hi * 2 ^ k1) (-(k1 : Int)) (Nat.mul_pos hhi_pos (Nat.two_pow_pos _)) := by
+        .finite .positive (hi * 2 ^ k1) (-(k1 : Int))
+          (Nat.mul_pos hhi_pos (Nat.two_pow_pos _)) := by
       dsimp only [UnpackedFloat.ofInt]; rw [hhi_norm]; congr 1; exact Int.zero_sub _
     rw [hhi_eq]
     rcases Nat.eq_zero_or_pos lo with rfl | hlo_pos
@@ -830,7 +831,8 @@ public theorem uitofp64_fma_exact (x : BitVec 64) :
     · rfl
     · dsimp only [UnpackedFloat.ofInt, UnpackedFloat.normalize]
       rw [compare_pos_int_zero hpos]; exact round_binary64_not_isNaN .positive n 0
-  have hnan_c : (sseCvtSi2Sd (n := .W64) ((x.setWidth 32).setWidth 64)).toFloat64.isNaN = false := by
+  have hnan_c :
+      (sseCvtSi2Sd (n := .W64) ((x.setWidth 32).setWidth 64)).toFloat64.isNaN = false := by
     rw [toFloat64_isNaN_eq]; dsimp only [isFloatNaN, unpackFloat, Fmt.format, BitVec.cast_eq]
     rw [hlo_u]; exact hnan_of lo
   have hnan_a : (sseCvtSi2Sd (n := .W64) (x >>> 32)).toFloat64.isNaN = false := by

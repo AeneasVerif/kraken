@@ -9,8 +9,8 @@ Defines the generic world-parameterized weakest precondition transformer `wpGen`
 `(W : Type, S : ObsSem W)` without adding any constructor to `Expr` (`IL.lean`) or `TFlat`
 (`Flat.lean`):
 
-* `ObsSem W`: semantic hooks (`onLet`, `onLoad`, `onStore`, `onJnz`, `onJump`, `onCall`, `onExit`,
-  `onHlt`) parameterized by world state `W`.
+* `ObsSem W`: semantic hooks (`onLet`, `onLoad`, `onStore`, `onJnz`, `onJump`, `onCall`, `onRet`,
+  `onExit`, `onHlt`) parameterized by world state `W`.
 * `ObsSem.plain : ObsSem Unit` (recovering `WP.wp` up to logical equivalence `wp_iff_wpGen`) and
   `ObsSem.prod S₁ S₂ : ObsSem (W₁ × W₂)` (unbundled conjunction via sequential CPS composition).
 * `ContG W`, `PostG W`, `XPostG W`, `SpecG W`, `EnvG W`, `WpEnvG W`, `WpEnvG.ofEnv`, `WpEnvG.Prod`,
@@ -37,6 +37,13 @@ structure ObsSem (W : Type) where
   onJump : W → (W → Prop) → Prop
   /-- World transition before calling `f`. -/
   onCall : Sym → W → (W → Prop) → Prop := fun _ w k => k w
+  /-- World transition before indirect table call `(tbl, idx) ↦ f` (defaults to `onCall f`). -/
+  onCallTable : CallTable → BitVec 32 → Sym → W → (W → Prop) → Prop :=
+    fun _ _ f w k => onCall f w k
+  /-- World transition on `.stackalloc size align` at pointer `p`. -/
+  onStackAlloc : Nat → Nat → BitVec 64 → W → (W → Prop) → Prop := fun _ _ _ w k => k w
+  /-- World transition upon `.ret vs`. -/
+  onRet : W → (W → Prop) → Prop := fun w k => k w
   /-- World transition upon `.exit f args`. -/
   onExit : Sym → W → (W → Prop) → Prop := fun _ w k => k w
   /-- Failure predicate at `.hlt` (default `False`). -/
@@ -62,6 +69,11 @@ def ObsSem.prod {W₁ W₂ : Type} (S₁ : ObsSem W₁) (S₂ : ObsSem W₂) : O
   onJnz b w k := S₁.onJnz b w.1 fun w₁' => S₂.onJnz b w.2 fun w₂' => k (w₁', w₂')
   onJump w k := S₁.onJump w.1 fun w₁' => S₂.onJump w.2 fun w₂' => k (w₁', w₂')
   onCall f w k := S₁.onCall f w.1 fun w₁' => S₂.onCall f w.2 fun w₂' => k (w₁', w₂')
+  onCallTable tbl idx f w k :=
+    S₁.onCallTable tbl idx f w.1 fun w₁' => S₂.onCallTable tbl idx f w.2 fun w₂' => k (w₁', w₂')
+  onStackAlloc sz al p w k :=
+    S₁.onStackAlloc sz al p w.1 fun w₁' => S₂.onStackAlloc sz al p w.2 fun w₂' => k (w₁', w₂')
+  onRet w k := S₁.onRet w.1 fun w₁' => S₂.onRet w.2 fun w₂' => k (w₁', w₂')
   onExit f w k := S₁.onExit f w.1 fun w₁' => S₂.onExit f w.2 fun w₂' => k (w₁', w₂')
   onHlt w := S₁.onHlt w.1 ∧ S₂.onHlt w.2
 
@@ -166,21 +178,46 @@ def wpGen {W : Type} (S : ObsSem W) (Γ : WpEnvG W) {rs : List Ty}
     (Q : PostG W rs) (X : XPostG W) : Expr Val (ContG W) rs → Mem 64 → W → Prop
   | .let_ op k, m, w =>
     op.wp (fun r => S.onLet op.code (vals op.args) w fun w' => wpGen S Γ Q X (k r) m w')
+  | .roAddr _ _, _, w => S.onHlt w
   | .load t a k, m, w =>
     ∃ v, loadVal m t a.val = some v ∧ S.onLoad t a.val w fun w' => wpGen S Γ Q X (k v) m w'
   | .store (t := t) v a k, m, w =>
     storeOk m t a.val ∧
       S.onStore a.val v.val w fun w' => wpGen S Γ Q X k (storeMem m t a.val v.val) w'
-  | .call f (as := as) (bs := bs) args k, m, w =>
+  | .call f (as := as) (bs := bs) args k _, m, w =>
     S.onCall f w fun w' =>
       ∃ (P : PostG W bs) (E : XPostG W), Γ.call f as bs (vals args) m w' P E ∧
         (∀ r m' w'', P r m' w'' → wpGen S Γ Q X (k r) m' w'') ∧
         (∀ g cs xs m' w'', E g cs xs m' w'' → X g cs xs m' w'')
+  | .callTable tbl (as := as) (bs := bs) idx args k, m, w =>
+    ∃ (f : Sym), tbl.targets[idx.val.toNat]? = some f ∧
+      S.onCallTable tbl idx.val f w fun w' =>
+        ∃ (P : PostG W bs) (E : XPostG W), Γ.call f as bs (vals args) m w' P E ∧
+          (∀ r m' w'', P r m' w'' → wpGen S Γ Q X (k r) m' w'') ∧
+          (∀ g cs xs m' w'', E g cs xs m' w'' → X g cs xs m' w'')
+  | .stackalloc size align (ts := ts) body k, m, w =>
+      StackAllocOk size align ∧
+      ∀ (p : BitVec 64) (bs : List UInt8),
+        aligned p align →
+        bs.length = size →
+        ∀ m_all, (Std.ExtHashMap.sep (Eq m) (bytes p bs)) m_all →
+          S.onStackAlloc size align p w fun w' =>
+            ∀ (done : ContG W ts),
+              (∀ res m_out w'',
+                (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧
+                  wpGen S Γ Q X (k res) m' w'') →
+                done res m_out w'') →
+              wpGen S Γ
+                (fun r m_out w'' =>
+                  ∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ Q r m' w'')
+                (fun g cs xs m_out w'' =>
+                  (Std.ExtHashMap.sep (fun m' => X g cs xs m' w'') (region p size)) m_out)
+                (body p done) m_all w'
   | .jnz c t e, m, w =>
     S.onJnz c.val w fun w' =>
       (c.val = true → wpGen S Γ Q X t m w') ∧ (c.val = false → wpGen S Γ Q X e m w')
   | .jump j args, m, w => S.onJump w fun w' => j (vals args) m w'
-  | .ret vs, m, w => Q (vals vs) m w
+  | .ret vs, m, w => S.onRet w fun w' => Q (vals vs) m w'
   | .exit f (as := as) args, m, w => S.onExit f w fun w' => X f as (vals args) m w'
   | .hlt, _, w => S.onHlt w
   | .group bodies k, m, w =>
@@ -220,6 +257,12 @@ structure ObsSem.Mono {W : Type} (S : ObsSem W) : Prop where
     (∀ w', k₁ w' → k₂ w') → S.onJump w k₁ → S.onJump w k₂
   call_mono : ∀ f w (k₁ k₂ : W → Prop),
     (∀ w', k₁ w' → k₂ w') → S.onCall f w k₁ → S.onCall f w k₂
+  callTable_mono : ∀ tbl idx f w (k₁ k₂ : W → Prop),
+    (∀ w', k₁ w' → k₂ w') → S.onCallTable tbl idx f w k₁ → S.onCallTable tbl idx f w k₂
+  stackalloc_mono : ∀ sz al p w (k₁ k₂ : W → Prop),
+    (∀ w', k₁ w' → k₂ w') → S.onStackAlloc sz al p w k₁ → S.onStackAlloc sz al p w k₂
+  ret_mono : ∀ w (k₁ k₂ : W → Prop),
+    (∀ w', k₁ w' → k₂ w') → S.onRet w k₁ → S.onRet w k₂
   exit_mono : ∀ f w (k₁ k₂ : W → Prop),
     (∀ w', k₁ w' → k₂ w') → S.onExit f w k₁ → S.onExit f w k₂
 
@@ -233,6 +276,9 @@ structure ObsSem.FrameInv {W : Type} (S : ObsSem W) (R : W → Prop) : Prop wher
   jnz_frame : ∀ b w, R w → S.onJnz b w R
   jump_frame : ∀ w, R w → S.onJump w R
   call_frame : ∀ f w, R w → S.onCall f w R
+  callTable_frame : ∀ tbl idx f w, R w → S.onCallTable tbl idx f w R
+  stackalloc_frame : ∀ sz al p w, R w → S.onStackAlloc sz al p w R
+  ret_frame : ∀ w, R w → S.onRet w R
   exit_frame : ∀ f w, R w → S.onExit f w R
 
 /-- Ordering / refinement relation on `WpEnvG W`. -/

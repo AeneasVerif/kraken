@@ -34,9 +34,12 @@ void lcnf_panic(u64 rt, u64 code) {
 }
 
 void lcnf_rt_init(u64 rt) {
-  (void)sizeof(char[sizeof(LcnfC0RtBlock) == 33688 ? 1 : -1]);
+  (void)sizeof(char[sizeof(LcnfRt) == 33672 ? 1 : -1]);
   (void)sizeof(char[offsetof(LcnfC0RtBlock, scratch) == 33672 ? 1 : -1]);
   (void)sizeof(char[offsetof(LcnfC0RtBlock, scratch_cap) == 33680 ? 1 : -1]);
+  (void)sizeof(char[offsetof(LcnfC0RtBlock, extra_hi) == LCNF_HI_EXTRA_OFF ? 1 : -1]);
+  (void)sizeof(char[offsetof(LcnfC0RtBlock, globals_hi) == LCNF_HI_GLOBAL_OFF ? 1 : -1]);
+  (void)sizeof(char[sizeof(LcnfC0RtBlock) == LCNF_HI_GLOBAL_OFF + 8 * LCNF_HI_GLOBAL_SLOTS ? 1 : -1]);
   LcnfC0RtBlock *blk = (LcnfC0RtBlock *)(uintptr_t)rt;
   memset(blk, 0, sizeof(*blk));
   void *slab = calloc(1, (size_t)C0RT_SLAB_BYTES);

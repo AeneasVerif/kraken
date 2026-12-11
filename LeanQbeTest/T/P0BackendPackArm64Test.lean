@@ -216,7 +216,7 @@ private meta def alignedArmLoopHdrs (ds : List Directive) : List String :=
 /-! ## Dual-Mode `(flat := false)` vs `(flat := true)` Parity -/
 
 def p0ArmSrcMod : Module :=
-  ⟨[Examples.Litmus.sumto, Examples.Litmus.evenodd, Examples.Litmus.nested], [], []⟩
+  ⟨[Examples.Litmus.sumto, Examples.Litmus.evenodd, Examples.Litmus.nested], [], [], []⟩
 
 inline_mod! p0ArmMod p0ArmSrcMod {} (compile := false)
 

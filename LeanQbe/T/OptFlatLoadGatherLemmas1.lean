@@ -239,18 +239,12 @@ private theorem loadGatherSweepFlat_wfCheck {rs : List Ty} :
                 Bool.and_eq_true]
               refine ⟨hptr, ⟨⟨checkArg_var0 _ _, trivial⟩, ?_⟩⟩
               exact loadGatherSweepFlat_wfCheck k (he.cons_load_zext (8 * kBytes) ge.bits) hgm' hwf'
-    | leaf =>
+    | leaf | node1 _ | node2 _ _ | groupNode _ _ =>
       dsimp only [loadGatherSweepFlat]; simp only [Bool.false_eq_true, ↓reduceIte]
       exact fallback .leaf
-    | node1 _ =>
-      dsimp only [loadGatherSweepFlat]; simp only [Bool.false_eq_true, ↓reduceIte]
-      exact fallback .leaf
-    | node2 _ _ =>
-      dsimp only [loadGatherSweepFlat]; simp only [Bool.false_eq_true, ↓reduceIte]
-      exact fallback .leaf
-    | groupNode _ _ =>
-      dsimp only [loadGatherSweepFlat]; simp only [Bool.false_eq_true, ↓reduceIte]
-      exact fallback .leaf
+  | .roAddr _ k, Γ, _, _, inD, _, _, _, _, _, he, _, hwf =>
+    loadGatherSweepFlat_wfCheck k (he.cons_fresh i64)
+      (GatherMapWf.empty (i64 :: Γ) (inD + 1)) hwf
   | .load t a k, Γ, Γ', Δ, inD, outD, bo, gm, plan, inEnv, he, hgm, hwf => by
     simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
     dsimp only [loadGatherSweepFlat]
@@ -263,11 +257,18 @@ private theorem loadGatherSweepFlat_wfCheck {rs : List Ty} :
     simp only [TFlat.wfCheck, Bool.and_eq_true]
     exact ⟨⟨checkArg_remapArg he v hwf.1.1, checkArg_remapArg he a hwf.1.2⟩,
       loadGatherSweepFlat_wfCheck k he (GatherMapWf.empty Γ inD) hwf.2⟩
-  | .call f bs args k, Γ, Γ', Δ, inD, outD, bo, gm, plan, inEnv, he, _, hwf => by
+  | .call f bs args k _, Γ, Γ', Δ, inD, outD, bo, gm, plan, inEnv, he, _, hwf => by
     simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
     dsimp only [loadGatherSweepFlat]
     simp only [TFlat.wfCheck, Bool.and_eq_true]
     exact ⟨checkArgs_remapArgs he args hwf.1,
+      loadGatherSweepFlat_wfCheck k (he.pushTypes bs)
+        (GatherMapWf.empty (LeanQbe.T.pushTypes bs Γ) (inD + bs.length)) hwf.2⟩
+  | .callTable tbl bs idx args k, Γ, Γ', Δ, inD, outD, bo, gm, plan, inEnv, he, _, hwf => by
+    simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
+    dsimp only [loadGatherSweepFlat]
+    simp only [TFlat.wfCheck, Bool.and_eq_true]
+    exact ⟨⟨checkArg_remapArg he idx hwf.1.1, checkArgs_remapArgs he args hwf.1.2⟩,
       loadGatherSweepFlat_wfCheck k (he.pushTypes bs)
         (GatherMapWf.empty (LeanQbe.T.pushTypes bs Γ) (inD + bs.length)) hwf.2⟩
   | .jnz c t e, Γ, Γ', Δ, inD, outD, bo, gm, plan, inEnv, he, _, hwf => by
@@ -295,6 +296,14 @@ private theorem loadGatherSweepFlat_wfCheck {rs : List Ty} :
     simp only [TFlat.wfCheck, Bool.and_eq_true]
     exact ⟨loadGatherSweepBFlat_wfCheck bodies he hwf.1,
       loadGatherSweepFlat_wfCheck k he (GatherMapWf.empty Γ inD) hwf.2⟩
+  | .stackalloc _ _ ts body k, Γ, Γ', Δ, inD, outD, bo, _, plan, inEnv, he, _, hwf => by
+    simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
+    dsimp only [loadGatherSweepFlat]
+    simp only [TFlat.wfCheck, Bool.and_eq_true]
+    exact ⟨loadGatherSweepFlat_wfCheck body (he.cons_fresh i64)
+        (GatherMapWf.empty (i64 :: Γ) (inD + 1)) hwf.1,
+      loadGatherSweepFlat_wfCheck k (he.pushTypes ts)
+        (GatherMapWf.empty (LeanQbe.T.pushTypes ts Γ) (inD + ts.length)) hwf.2⟩
 
 private theorem loadGatherSweepBFlat_wfCheck {rs : List Ty} :
     {sig : List (List Ty)} → (bs : TBlocks rs sig) →
@@ -340,9 +349,12 @@ private theorem loadGatherSweepFlat_callsOkTF {allowed : List SigEntry} {exits :
     | leaf | node1 _ | node2 _ _ | groupNode _ _ =>
       dsimp only [loadGatherSweepFlat]; simp only [Bool.false_eq_true, ↓reduceIte]
       exact loadGatherSweepFlat_callsOkTF k hc
+  | .roAddr _ k, _, _, _, _, _, _, hc => loadGatherSweepFlat_callsOkTF k hc
   | .load _ _ k, _, _, _, _, _, _, hc => loadGatherSweepFlat_callsOkTF k hc
   | .store _ _ k, _, _, _, _, _, _, hc => loadGatherSweepFlat_callsOkTF k hc
-  | .call _ _ _ k, _, _, _, _, _, _, hc =>
+  | .call _ _ _ k _, _, _, _, _, _, _, hc =>
+    ⟨hc.1, loadGatherSweepFlat_callsOkTF k hc.2⟩
+  | .callTable _ _ _ _ k, _, _, _, _, _, _, hc =>
     ⟨hc.1, loadGatherSweepFlat_callsOkTF k hc.2⟩
   | .jnz _ t e, _, _, _, _, _, _, hc =>
     ⟨loadGatherSweepFlat_callsOkTF t hc.1, loadGatherSweepFlat_callsOkTF e hc.2⟩
@@ -352,6 +364,8 @@ private theorem loadGatherSweepFlat_callsOkTF {allowed : List SigEntry} {exits :
   | .hlt, _, _, _, _, _, _, _ => trivial
   | .group bodies k, _, _, _, _, _, _, hc =>
     ⟨loadGatherSweepBFlat_callsOkBs bodies hc.1, loadGatherSweepFlat_callsOkTF k hc.2⟩
+  | .stackalloc _ _ _ body k, _, _, _, _, _, _, hc =>
+    ⟨loadGatherSweepFlat_callsOkTF body hc.1, loadGatherSweepFlat_callsOkTF k hc.2⟩
 
 private theorem loadGatherSweepBFlat_callsOkBs {allowed : List SigEntry} {exits : List Sym}
     {rs : List Ty} :
@@ -460,45 +474,37 @@ private theorem gatherMapOk_load {Γ : List Ty} {inVs : List ((t : Ty) × Val t)
       exact hgm.upd_fupd v
 
 mutual
-private theorem loadGatherSweepFlat_wp {Γ_env : Env} {rs : List Ty} {Q : Post rs} {X : XPost} :
+private theorem loadGatherSweepFlat_wp {Γ_env : Env} {rs : List Ty} :
     (tf : TFlat rs) → {Γ Γ' : List Ty} → {Δ : List (List Ty)} →
     {inVs outVs : List ((t : Ty) × Val t)} → {ls : List ((ts : List Ty) × Cont ts)} →
     {ρ : FEnv} → {inD outD : Nat} → {bo : BaseOffMap} → {gm : Trie GatherEntry} →
     {plan : GatherPlan} → {inEnv : Trie ((t : Ty) × K t)} →
     EnvVal Γ Γ' inD outD inEnv inVs outVs → CtxTypes Δ ls →
     EnvFEnv ρ inD inVs → BaseOffOk ρ inD bo → GatherMapWf Γ inD gm →
-    tf.wfCheck Γ Δ = true → ∀ m, GatherMapOk ρ m inD gm →
+    tf.wfCheck Γ Δ = true → ∀ m, GatherMapOk ρ m inD gm → ∀ {Q : Post rs} {X : XPost},
     (wp Γ_env Q X (denote Val Cont (loadGatherSweepFlat inD outD bo gm plan tf inEnv) outVs ls) m ↔
       wp Γ_env Q X (denote Val Cont tf inVs ls) m)
   | .let_ (ts := ts) op k, Γ, Γ', Δ, inVs, outVs, ls, ρ, inD, outD, bo, gm, plan, inEnv,
       he, hΔ, hρ, hm, hgmWf, hwf, m, hgm => by
     simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
-    have fallback : ∀ kp : GatherPlan,
-        wp Γ_env Q X
-          (denote Val Cont
-            (.let_ ⟨op.code, remapArgs inD outD inEnv op.args⟩
-              (loadGatherSweepFlat (inD + ts.length) (outD + ts.length)
-                (stepBaseOff inD bo op.code (levelArgs inD op.args))
-                (stepGatherMap inD gm ts (computeLetGather gm inD op.code op.args))
-                kp k (insertFreshWith (fun _ _ o => o) inD outD ts inEnv)))
-            outVs ls) m ↔
-        wp Γ_env Q X (denote Val Cont (.let_ op k) inVs ls) m := fun kp =>
-      wp_let_nonrw op k he hρ hm hgm hwf.1
-        (fun xs hgm' hbo' =>
-          loadGatherSweepFlat_wp k (he.pushTup xs) hΔ (hρ.pushTup xs) hbo'
-            (gatherMapWf_let hgmWf op.code op.args) hwf.2 m hgm')
     cases plan with
     | letNode doRw kPlan =>
       cases doRw with
       | false =>
         dsimp only [loadGatherSweepFlat]; simp only [Bool.false_eq_true, ↓reduceIte]
-        exact fallback kPlan
+        exact wp_let_nonrw (kPlan := kPlan) op k he hρ hm hgm hwf.1
+          (fun xs hgm' hbo' =>
+            loadGatherSweepFlat_wp k (he.pushTup xs) hΔ (hρ.pushTup xs) hbo'
+              (gatherMapWf_let hgmWf op.code op.args) hwf.2 m hgm')
       | true =>
         cases hc : computeLetGather gm inD op.code op.args with
         | none =>
           dsimp only [loadGatherSweepFlat]
           simp only [↓reduceIte, hc, Option.bind_none, matchGatherRW_none]
-          simpa [hc] using fallback kPlan
+          simpa [hc] using wp_let_nonrw (kPlan := kPlan) op k he hρ hm hgm hwf.1
+            (fun xs hgm' hbo' =>
+              loadGatherSweepFlat_wp k (he.pushTup xs) hΔ (hρ.pushTup xs) hbo'
+                (gatherMapWf_let hgmWf op.code op.args) hwf.2 m hgm')
         | some ge =>
           obtain ⟨avs, hda1, _⟩ := denoteArgs_remapArgs he op.args hwf.1
           obtain ⟨hklt, hvals⟩ := levelArgs_fev he.1 hρ hwf.1 hda1
@@ -509,7 +515,10 @@ private theorem loadGatherSweepFlat_wp {Γ_env : Env} {rs : List Ty} {Q : Post r
           | none =>
             dsimp only [loadGatherSweepFlat]
             simp only [↓reduceIte, hc, Option.bind_some, hmg, matchGatherRW_none]
-            simpa [hc] using fallback kPlan
+            simpa [hc] using wp_let_nonrw (kPlan := kPlan) op k he hρ hm hgm hwf.1
+              (fun xs hgm' hbo' =>
+                loadGatherSweepFlat_wp k (he.pushTup xs) hΔ (hρ.pushTup xs) hbo'
+                  (gatherMapWf_let hgmWf op.code op.args) hwf.2 m hgm')
           | some p =>
             obtain ⟨kBytes, ptrKey⟩ := p
             have hkBytesWf := matchGather_wf hgeWf hmg
@@ -545,8 +554,6 @@ private theorem loadGatherSweepFlat_wp {Γ_env : Env} {rs : List Ty} {Q : Post r
                   (inEnv.insert inD ⟨.bits ge.bits, outD⟩)
                   (⟨.bits ge.bits, res⟩ :: inVs) (⟨.bits (8 * kBytes), w⟩ :: outVs) :=
                 he.cons_fresh_bits hweq res w (hwEq hweq)
-              have hih := loadGatherSweepFlat_wp (Γ_env := Γ_env) (Q := Q) (X := X) (plan := kPlan)
-                k he' hΔ (hρ.cons (.bits ge.bits) res) hbo'0 hgmWf' hwf2 m hgm'0
               dsimp only [denote]
               rw [hdaPtr, hda1]
               dsimp only [wp, Op.wp]
@@ -556,14 +563,14 @@ private theorem loadGatherSweepFlat_wp {Γ_env : Env} {rs : List Ty} {Q : Post r
               constructor
               · rintro ⟨v', hv', hwp'⟩
                 rw [hwLoad'] at hv'; cases hv'
-                exact hih.1 hwp'
+                exact (loadGatherSweepFlat_wp (Γ_env := Γ_env) (plan := kPlan)
+                  k he' hΔ (hρ.cons (.bits ge.bits) res) hbo'0 hgmWf' hwf2 m hgm'0).1 hwp'
               · intro hwp
-                exact ⟨w, hwLoad', hih.2 hwp⟩
+                exact ⟨w, hwLoad', (loadGatherSweepFlat_wp (Γ_env := Γ_env) (plan := kPlan)
+                  k he' hΔ (hρ.cons (.bits ge.bits) res) hbo'0 hgmWf' hwf2 m hgm'0).2 hwp⟩
             · have hwnf : (8 * kBytes == ge.bits) = false := Bool.eq_false_iff.2 hwn
               simp only [hwnf, Bool.false_eq_true, ↓reduceIte]
               have he' := he.cons_load_zext (8 * kBytes) ge.bits w res
-              have hih := loadGatherSweepFlat_wp (Γ_env := Γ_env) (Q := Q) (X := X) (plan := kPlan)
-                k he' hΔ (hρ.cons (.bits ge.bits) res) hbo'0 hgmWf' hwf2 m hgm'0
               dsimp only [denote]
               rw [hdaPtr, hda1]
               dsimp only [wp, Op.wp]
@@ -576,26 +583,24 @@ private theorem loadGatherSweepFlat_wp {Γ_env : Env} {rs : List Ty} {Q : Post r
               have hwLoad'' := hwLoad'
               dsimp only [Arg.val] at hwLoad''
               constructor
-              · rintro ⟨v', hv', _, hwp'⟩
+              · rintro ⟨v', hv', hwp'⟩
                 rw [hwLoad''] at hv'; cases hv'
                 rw [hwSet] at hwp'
-                exact hih.1 hwp'
+                exact (loadGatherSweepFlat_wp (Γ_env := Γ_env) (plan := kPlan)
+                  k he' hΔ (hρ.cons (.bits ge.bits) res) hbo'0 hgmWf' hwf2 m hgm'0).1 hwp'
               · intro hwp
-                refine ⟨w, hwLoad'', hkLe, ?_⟩
+                refine ⟨w, hwLoad'', ?_⟩
                 rw [hwSet]
-                exact hih.2 hwp
-    | leaf =>
+                exact (loadGatherSweepFlat_wp (Γ_env := Γ_env) (plan := kPlan)
+                  k he' hΔ (hρ.cons (.bits ge.bits) res) hbo'0 hgmWf' hwf2 m hgm'0).2 hwp
+    | leaf | node1 _ | node2 _ _ | groupNode _ _ =>
       dsimp only [loadGatherSweepFlat]; simp only [Bool.false_eq_true, ↓reduceIte]
-      exact fallback .leaf
-    | node1 _ =>
-      dsimp only [loadGatherSweepFlat]; simp only [Bool.false_eq_true, ↓reduceIte]
-      exact fallback .leaf
-    | node2 _ _ =>
-      dsimp only [loadGatherSweepFlat]; simp only [Bool.false_eq_true, ↓reduceIte]
-      exact fallback .leaf
-    | groupNode _ _ =>
-      dsimp only [loadGatherSweepFlat]; simp only [Bool.false_eq_true, ↓reduceIte]
-      exact fallback .leaf
+      exact wp_let_nonrw (kPlan := .leaf) op k he hρ hm hgm hwf.1
+        (fun xs hgm' hbo' =>
+          loadGatherSweepFlat_wp k (he.pushTup xs) hΔ (hρ.pushTup xs) hbo'
+            (gatherMapWf_let hgmWf op.code op.args) hwf.2 m hgm')
+  | .roAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => by
+    dsimp only [loadGatherSweepFlat, denote, wp]; rfl
   | .load t a k, Γ, Γ', Δ, inVs, outVs, ls, ρ, inD, outD, bo, gm, plan, inEnv,
       he, hΔ, hρ, hm, hgmWf, hwf, m, hgm => by
     simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
@@ -619,7 +624,7 @@ private theorem loadGatherSweepFlat_wp {Γ_env : Env} {rs : List Ty} {Q : Post r
     exact and_congr_right fun m' =>
       loadGatherSweepFlat_wp k he hΔ hρ hm (GatherMapWf.empty Γ inD) hwf.2 _
         (GatherMapOk.empty ρ _ inD)
-  | .call f bs args k, Γ, Γ', Δ, inVs, outVs, ls, ρ, inD, outD, bo, gm, plan, inEnv,
+  | .call f bs args k _, Γ, Γ', Δ, inVs, outVs, ls, ρ, inD, outD, bo, gm, plan, inEnv,
       he, hΔ, hρ, hm, _, hwf, m, _ => by
     simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
     obtain ⟨avs, hda1, hda2⟩ := denoteArgs_remapArgs he args hwf.1
@@ -632,6 +637,21 @@ private theorem loadGatherSweepFlat_wp {Γ_env : Env} {rs : List Ty} {Q : Post r
           loadGatherSweepFlat_wp k (he.pushTup r) hΔ (hρ.pushTup r) (hm.upd_fupdTup r)
             (GatherMapWf.empty (LeanQbe.T.pushTypes bs Γ) (inD + bs.length)) hwf.2 m'
             (GatherMapOk.empty (fupdTup ρ inD r) m' (inD + bs.length))
+  | .callTable tbl bs idx args k, Γ, Γ', Δ, inVs, outVs, ls, ρ, inD, outD, bo, gm, plan, inEnv,
+      he, hΔ, hρ, hm, _, hwf, m, _ => by
+    simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
+    obtain ⟨iv, hdi1, hdi2⟩ := denoteArg_remapArg he idx hwf.1.1
+    obtain ⟨avs, hda1, hda2⟩ := denoteArgs_remapArgs he args hwf.1.2
+    dsimp only [loadGatherSweepFlat, denote]
+    rw [hdi1, hdi2, hda1, hda2]
+    dsimp only [wp]
+    exact exists_congr fun f => and_congr_right fun _ =>
+      exists_congr fun P => exists_congr fun E =>
+        and_congr_right fun _ => and_congr_left fun _ =>
+          forall_congr' fun r => forall_congr' fun m' => imp_congr_right fun _ =>
+            loadGatherSweepFlat_wp k (he.pushTup r) hΔ (hρ.pushTup r) (hm.upd_fupdTup r)
+              (GatherMapWf.empty (LeanQbe.T.pushTypes bs Γ) (inD + bs.length)) hwf.2 m'
+              (GatherMapOk.empty (fupdTup ρ inD r) m' (inD + bs.length))
   | .jnz c t e, Γ, Γ', Δ, inVs, outVs, ls, ρ, inD, outD, bo, gm, plan, inEnv,
       he, hΔ, hρ, hm, _, hwf, m, _ => by
     simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
@@ -685,9 +705,27 @@ private theorem loadGatherSweepFlat_wp {Γ_env : Env} {rs : List Ty} {Q : Post r
         (loadGatherSweepBFlat_closed bodies he (CtxTypes.push Js hΔ) hρ hm hwf.1 Js)
         (loadGatherSweepFlat_wp k he (CtxTypes.push Js hΔ) hρ hm
           (GatherMapWf.empty Γ inD) hwf.2 m (GatherMapOk.empty ρ m inD))
+  | .stackalloc size align ts body k, Γ, Γ', Δ, inVs, outVs, ls, ρ, inD, outD, bo, _, plan, inEnv,
+      he, hΔ, hρ, hm, _, hwf, m, _ => by
+    simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
+    dsimp only [loadGatherSweepFlat, denote, wp]
+    refine and_congr_right fun _ =>
+      forall_congr' fun p => forall_congr' fun bs =>
+        imp_congr_right fun _ => imp_congr_right fun _ =>
+          forall_congr' fun m_all => imp_congr_right fun _ =>
+            forall_congr' fun done => ?_
+    refine imp_congr (forall_congr' fun res => forall_congr' fun m_out =>
+      imp_congr_left (exists_congr fun m' => and_congr_right fun _ =>
+        loadGatherSweepFlat_wp k (he.pushTup res) hΔ (hρ.pushTup res)
+          (hm.upd_fupdTup res)
+          (GatherMapWf.empty (LeanQbe.T.pushTypes ts Γ) (inD + ts.length)) hwf.2 m'
+          (GatherMapOk.empty (fupdTup ρ inD res) m' (inD + ts.length)))) ?_
+    exact loadGatherSweepFlat_wp body (he.cons_fresh i64 p) (.cons .nil)
+      (hρ.cons i64 p) (hm.upd_fupd (u := i64) p)
+      (GatherMapWf.empty (i64 :: Γ) (inD + 1)) hwf.1 m_all
+      (GatherMapOk.empty (fupd ρ inD (t := i64) p) m_all (inD + 1))
 
-private theorem loadGatherSweepBFlat_closed {Γ_env : Env} {rs : List Ty} {Q : Post rs}
-    {X : XPost} :
+private theorem loadGatherSweepBFlat_closed {Γ_env : Env} {rs : List Ty} :
     {sig : List (List Ty)} → (bs : TBlocks rs sig) →
     {Γ Γ' : List Ty} → {Δ : List (List Ty)} →
     {inVs outVs : List ((t : Ty) × Val t)} → {ls : List ((ts : List Ty) × Cont ts)} →
@@ -695,7 +733,7 @@ private theorem loadGatherSweepBFlat_closed {Γ_env : Env} {rs : List Ty} {Q : P
     {inEnv : Trie ((t : Ty) × K t)} →
     EnvVal Γ Γ' inD outD inEnv inVs outVs → CtxTypes Δ ls →
     EnvFEnv ρ inD inVs → BaseOffOk ρ inD bo →
-    bs.wfCheck Γ Δ = true → (Js : Tup Cont sig) →
+    bs.wfCheck Γ Δ = true → (Js : Tup Cont sig) → ∀ {Q : Post rs} {X : XPost},
     Closed Γ_env Q X
       (denoteB Val Cont (loadGatherSweepBFlat inD outD bo planB bs inEnv) outVs ls) Js ↔
     Closed Γ_env Q X (denoteB Val Cont bs inVs ls) Js

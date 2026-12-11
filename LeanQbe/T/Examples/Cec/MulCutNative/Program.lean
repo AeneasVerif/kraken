@@ -11,7 +11,7 @@ public import LeanQbe.T.Examples.Cec.MulCutNative.LinkProgram
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.WfLemmas
 
-@[expose] public section
+public section
 
 /-!
 # Verified Read-Only QBE-IR AIG Cut/Substitution Checker
@@ -41,7 +41,7 @@ namespace LeanQbe.T.Examples.Cec.MulCutNative
 open LeanQbe.T
 
 /-- Load little-endian `u32` at word index `%idx` (`buf + 4 * idx`), zero-extended to `i64`. -/
-def mulCutReadU32Fn : Fn := tqbe $mul_cut_read_u32(%buf:l, %idx:l) -> l {
+@[expose] def mulCutReadU32Fn : Fn := tqbe $mul_cut_read_u32(%buf:l, %idx:l) -> l {
   %off =l shl %idx, 2
   %p =l add %buf, %off
   %w =w load %p
@@ -50,7 +50,8 @@ def mulCutReadU32Fn : Fn := tqbe $mul_cut_read_u32(%buf:l, %idx:l) -> l {
 }
 
 /-- Map a lane AIG literal `%lit` into its witness target literal in `tgt`. -/
-def mulCutMapLaneFn : Fn := tqbe $mul_cut_map_lane(%buf:l, %offLaneMap:l, %nPi:l, %lit:l) -> l {
+@[expose] def mulCutMapLaneFn : Fn :=
+  tqbe $mul_cut_map_lane(%buf:l, %offLaneMap:l, %nPi:l, %lit:l) -> l {
   %v =l lshr %lit, 1
   %isPi =b culel %v, %nPi
   jnz %isPi, { ret %lit }, {
@@ -66,7 +67,7 @@ def mulCutMapLaneFn : Fn := tqbe $mul_cut_map_lane(%buf:l, %offLaneMap:l, %nPi:l
 
 /-- Map a shell AIG literal `%lit` into its witness target literal in `tgt`, substituting
 cut-point PIs `nPi + 1 .. nPi + nCut` via `mul_cut_map_lane` on `laneOuts`. -/
-def mulCutMapShellFn : Fn :=
+@[expose] def mulCutMapShellFn : Fn :=
   tqbe $mul_cut_map_shell(%buf:l, %offLaneOuts:l, %offShellMap:l, %nPi:l, %nCut:l, %lit:l) -> l {
     %v =l lshr %lit, 1
     %isPi =b culel %v, %nPi
@@ -96,7 +97,7 @@ def mulCutMapShellFn : Fn :=
   }
 
 /-- Check `Spec.gateMatch tgt nPi ma mb tl` against `tgtAnds` starting at word offset `6`. -/
-def mulCutGateMatchFn : Fn :=
+@[expose] def mulCutGateMatchFn : Fn :=
   tqbe $mul_cut_gate_match(%buf:l, %nPi:l, %nTgt:l, %ma:l, %mb:l, %tl:l) -> l {
     %ma0 =b ceql %ma, 0
     %mb0 =b ceql %mb, 0
@@ -146,7 +147,7 @@ def mulCutGateMatchFn : Fn :=
   }
 
 /-- Pass 0: check `tgt.Wf` over `0 ≤ ti < nTgt`. -/
-def mulCutPassTgtFn : Fn := tqbe $mul_cut_pass_tgt(%buf:l, %nPi:l, %nTgt:l) -> l {
+@[expose] def mulCutPassTgtFn : Fn := tqbe $mul_cut_pass_tgt(%buf:l, %nPi:l, %nTgt:l) -> l {
   %lim0 =l add %nPi, 1
   loop @lpTgt(%ti:l = 0) {
     %done =b cugel %ti, %nTgt
@@ -171,7 +172,7 @@ def mulCutPassTgtFn : Fn := tqbe $mul_cut_pass_tgt(%buf:l, %nPi:l, %nTgt:l) -> l
 }
 
 /-- Pass 1: check `laneOuts[c]` literal bounds (`< nPi + 1 + nLane`) over `0 ≤ c < nCut`. -/
-def mulCutPassCutFn : Fn :=
+@[expose] def mulCutPassCutFn : Fn :=
   tqbe $mul_cut_pass_cut(%buf:l, %offLaneOuts:l, %nCut:l, %laneLim:l) -> l {
     loop @lpCut(%c:l = 0) {
       %done =b cugel %c, %nCut
@@ -189,7 +190,7 @@ def mulCutPassCutFn : Fn :=
   }
 
 /-- Pass 2: check `lanes` WF + `gateMatch` over `0 ≤ i < nLane`. -/
-def mulCutPassLaneFn : Fn :=
+@[expose] def mulCutPassLaneFn : Fn :=
   tqbe $mul_cut_pass_lane(%buf:l, %offLane:l, %offLaneMap:l, %nPi:l, %nTgt:l, %nLane:l) -> l {
     %lim0 =l add %nPi, 1
     loop @lpLane(%i:l = 0) {
@@ -224,7 +225,7 @@ def mulCutPassLaneFn : Fn :=
 
 /-- Pass 3: check `shell` WF + `gateMatch` over `0 ≤ j < nShell` (reading `nTgt`/`nShell` from
 header words `3` and `5`). -/
-def mulCutPassShellFn : Fn :=
+@[expose] def mulCutPassShellFn : Fn :=
   tqbe $mul_cut_pass_shell(%buf:l, %offLaneOuts:l, %offShell:l, %offShellMap:l, %nPi:l,
       %nCut:l) -> l {
     %nTgt =l call $mul_cut_read_u32(%buf, 3:l)
@@ -263,7 +264,7 @@ def mulCutPassShellFn : Fn :=
 
 /-- Pass 4: check `shellOuts` bounds and `mapShellLit == tgtOuts` over `0 ≤ o < nOut` (reading
 `nCut`/`nOut`/`nShell` from header words `1`, `2`, `5`). -/
-def mulCutPassOutFn : Fn :=
+@[expose] def mulCutPassOutFn : Fn :=
   tqbe $mul_cut_pass_out(%buf:l, %offTgtOuts:l, %offLaneOuts:l, %offShellOuts:l, %offShellMap:l,
       %nPi:l) -> l {
     %nCut =l call $mul_cut_read_u32(%buf, 1:l)
@@ -294,7 +295,7 @@ def mulCutPassOutFn : Fn :=
   }
 
 /-- Top-level read-only AIG cut/substitution checker (`1` = certified valid, `0` = rejected). -/
-def mulCutCheckFn : Fn := tqbe $mul_cut_check(%buf:l, %len:l) -> l {
+@[expose] def mulCutCheckFn : Fn := tqbe $mul_cut_check(%buf:l, %len:l) -> l {
   %short =b cultl %len, 24
   jnz %short, { ret 0 }, {
     %nPi =l call $mul_cut_read_u32(%buf, 0:l)
@@ -358,10 +359,10 @@ def mulCutCheckFn : Fn := tqbe $mul_cut_check(%buf:l, %len:l) -> l {
 
 /-- Complete 37-function QBE module for AIG cut/substitution and `MulCutNative` v2 linkage
 checking (`mul_cut_check` + `mul_cut_link_check`). -/
-def mulCutMod : Module :=
+@[expose] def mulCutMod : Module :=
   ⟨[ mulCutReadU32Fn, mulCutMapLaneFn, mulCutMapShellFn, mulCutGateMatchFn
    , mulCutPassTgtFn, mulCutPassCutFn, mulCutPassLaneFn, mulCutPassShellFn
-   , mulCutPassOutFn, mulCutCheckFn ] ++ mulCutLinkFns, [], []⟩
+   , mulCutPassOutFn, mulCutCheckFn ] ++ mulCutLinkFns, [], [], []⟩
 
 theorem mulCutReadU32_wf : Fn.Wf mulCutReadU32Fn := by t_wf_reify
 theorem mulCutMapLane_wf : Fn.Wf mulCutMapLaneFn := by t_wf_reify

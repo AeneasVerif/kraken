@@ -1365,7 +1365,8 @@ private theorem fs_dec_red_wp (Γ : Env) {F0 : CNF Nat} {F_cur : List (List Nat)
         have hst' : CongCoreState F0 F_cur congFwdSubsumeArrs h0 h' vs0 vs :=
           ⟨hst.arr_lens, ⟨cg_denseHdrBounds_of_same hst.core.bounds rfl rfl rfl rfl rfl rfl,
             cg_congCapBounds_of_cfgEq hst.core.caps rfl, { hst.core.witness with },
-            hst.core.nodup, hst.core.cur_level_zero, hst.core.dense_nonzero⟩,
+            hst.core.nodup, hst.core.first_red_ok, hst.core.cur_level_zero,
+            hst.core.dense_nonzero⟩,
             hst.hdr.trans ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩,
             hst.arena_refs, hst.repr_inv, hst.glue_used23_eq⟩
         exact ⟨h', rfl, rfl, rfl, hst', by
@@ -1396,7 +1397,8 @@ private theorem fs_dec_irred_wp (Γ : Env) {F0 : CNF Nat} {F_cur : List (List Na
         have hst' : CongCoreState F0 F_cur congFwdSubsumeArrs h0 h' vs0 vs :=
           ⟨hst.arr_lens, ⟨cg_denseHdrBounds_of_same hst.core.bounds rfl rfl rfl rfl rfl rfl,
             cg_congCapBounds_of_cfgEq hst.core.caps rfl, { hst.core.witness with },
-            hst.core.nodup, hst.core.cur_level_zero, hst.core.dense_nonzero⟩,
+            hst.core.nodup, hst.core.first_red_ok, hst.core.cur_level_zero,
+            hst.core.dense_nonzero⟩,
             hst.hdr.trans ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩,
             hst.arena_refs, hst.repr_inv, hst.glue_used23_eq⟩
         exact ⟨h', rfl, rfl, rfl, hst', by

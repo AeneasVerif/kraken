@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Compact.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Collect.Base
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Shared Pure Invariant & Arena Helpers for `Proofs.Reduce` (`Proofs.Reduce.InvHelpers`)
@@ -34,29 +35,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Reduce
 /-! ## 1. Pure BitVec Header-Mask Helpers -/
 
 public theorem bv32_lt_highbit_iff (r : BitVec 32) :
-    r.toNat < 0x80000000 ↔ (r &&& 0x80000000#32) = 0#32 := by
-  have hlt := r.isLt
-  have hmsb : ∀ k : Fin 32, (0x80000000#32 : BitVec 32).getLsbD k.1 = decide (k.1 = 31) := by
-    decide
-  have htb : r.getLsbD 31 = decide (0x80000000 ≤ r.toNat) := by
-    change r.toNat.testBit 31 = decide (0x80000000 ≤ r.toNat)
-    rw [Nat.testBit_eq_decide_div_mod_eq]
-    by_cases h : 0x80000000 ≤ r.toNat
-    · have : r.toNat / 2 ^ 31 = 1 := by omega
-      simp [this, h]
-    · have : r.toNat / 2 ^ 31 = 0 := by omega
-      simp [this, h]
-  constructor
-  · intro hr
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    rw [BitVec.getLsbD_and, BitVec.getLsbD_zero, hmsb ⟨i, hi⟩]
-    by_cases hi31 : i = 31
-    · subst hi31; rw [htb]; simp [show ¬ 0x80000000 ≤ r.toNat by omega]
-    · simp [hi31]
-  · intro heq
-    have h31 := congrArg (fun x : BitVec 32 => x.getLsbD 31) heq
-    rw [BitVec.getLsbD_and, hmsb ⟨31, by omega⟩, BitVec.getLsbD_zero, htb] at h31
-    simp at h31; omega
+    r.toNat < 0x80000000 ↔ (r &&& 0x80000000#32) = 0#32 :=
+  Common.bv32_lt_highbit_iff r
 
 public theorem bv32_or_pres_of_disj {w upd bits : BitVec 32} (hu : upd &&& bits = 0#32) :
     ((w ||| upd) &&& bits) = (w &&& bits) := by
@@ -75,12 +55,8 @@ public theorem bv32_mask_pres_of_disj {w m bits upd : BitVec 32}
 
 public theorem bv32_bit21_clear_pres (w : BitVec 32) :
     ((w &&& ~~~0x00200000#32) &&& 0x00080000#32) = (w &&& 0x00080000#32) ∧
-    ((w &&& ~~~0x00200000#32) &&& 0x00800000#32) = (w &&& 0x00800000#32) := by
-  constructor
-  · rw [BitVec.and_assoc,
-      show (~~~0x00200000#32 &&& 0x00080000#32 : BitVec 32) = 0x00080000#32 from by decide]
-  · rw [BitVec.and_assoc,
-      show (~~~0x00200000#32 &&& 0x00800000#32 : BitVec 32) = 0x00800000#32 from by decide]
+    ((w &&& ~~~0x00200000#32) &&& 0x00800000#32) = (w &&& 0x00800000#32) :=
+  ⟨(Common.bv32_bit21_clear_pres3 w).1, (Common.bv32_bit21_clear_pres3 w).2.1⟩
 
 public theorem bv32_bit21_or_pres (w : BitVec 32) :
     ((w ||| 0x00200000#32) &&& 0x00080000#32) = (w &&& 0x00080000#32) ∧
@@ -1306,6 +1282,16 @@ public theorem reduceCore_to_denseCore {F0 : CNF Nat} {F_cur : List (List Nat)}
         · rw [ite_eq_right hb] at hrs ⊢; rw [← hreq]; exact hrs
       reason_lit_mem := hc.reason_lit_mem
       srch_ok := by simpa only [← hreq] using hc.watches.srch_ok }
+
+public theorem reduceFirstRed_to_dense {h : FullHdr} {ar : List (BitVec 32)}
+    (hf : FirstReducibleOk h ar) :
+    Spec.Dense.FirstReducibleOk h.arena_len.toNat h.first_reducible ar :=
+  hf.imp id (fun hm => (reduce_arenaClauseRefs_eq_dense h ar) ▸ hm)
+
+public theorem denseFirstRed_to_reduce {h : FullHdr} {ar : List (BitVec 32)}
+    (hf : Spec.Dense.FirstReducibleOk h.arena_len.toNat h.first_reducible ar) :
+    FirstReducibleOk h ar :=
+  hf.imp id (fun hm => (reduce_arenaClauseRefs_eq_dense h ar).symm ▸ hm)
 
 public theorem denseCore_to_reduceCore {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals}

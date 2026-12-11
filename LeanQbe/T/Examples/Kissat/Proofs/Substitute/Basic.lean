@@ -14,8 +14,8 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Tiers.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Sweep
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
-import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
 
@@ -50,7 +50,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Extend
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Substitute
-open LeanQbe.T.Examples.Kissat.Proofs.Common hiding bv64_mul4_div4
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 /-! ## 1. Array Footprints, `mergeArrVals` & Spatial Carving Helpers -/
@@ -72,75 +72,8 @@ public theorem denseUnit_sub_substBins : denseUnitArrs ⊆ substBinsArrs := by d
 public theorem denseUnit_sub_substClauses : denseUnitArrs ⊆ substClausesArrs := by decide
 public theorem denseUnit_sub_subst : denseUnitArrs ⊆ substArrs := by decide
 
-/-- Merge updated array contents on `sub` with preserved array contents on the complement. -/
-@[expose] public def mergeArrVals (sub : List ArrayFieldTag) (vs' vs : ArrVals) : ArrVals :=
-  { values := if .values ∈ sub then vs'.values else vs.values
-    lit_mark := if .lit_mark ∈ sub then vs'.lit_mark else vs.lit_mark
-    mark := if .mark ∈ sub then vs'.mark else vs.mark
-    flags := if .flags ∈ sub then vs'.flags else vs.flags
-    level := if .level ∈ sub then vs'.level else vs.level
-    reason := if .reason ∈ sub then vs'.reason else vs.reason
-    trail := if .trail ∈ sub then vs'.trail else vs.trail
-    trail_pos := if .trail_pos ∈ sub then vs'.trail_pos else vs.trail_pos
-    tmp_lits := if .tmp_lits ∈ sub then vs'.tmp_lits else vs.tmp_lits
-    min_clr := if .min_clr ∈ sub then vs'.min_clr else vs.min_clr
-    frame_trail := if .frame_trail ∈ sub then vs'.frame_trail else vs.frame_trail
-    frame_dec := if .frame_dec ∈ sub then vs'.frame_dec else vs.frame_dec
-    watch_vec := if .watch_vec ∈ sub then vs'.watch_vec else vs.watch_vec
-    repr := if .repr ∈ sub then vs'.repr else vs.repr
-    min_stk := if .min_stk ∈ sub then vs'.min_stk else vs.min_stk
-    arena := if .arena ∈ sub then vs'.arena else vs.arena
-    watch_stk := if .watch_stk ∈ sub then vs'.watch_stk else vs.watch_stk
-    walk_vals := if .walk_vals ∈ sub then vs'.walk_vals else vs.walk_vals
-    phases := if .phases ∈ sub then vs'.phases else vs.phases
-    phases_target := if .phases_target ∈ sub then vs'.phases_target else vs.phases_target
-    phases_best := if .phases_best ∈ sub then vs'.phases_best else vs.phases_best
-    walk_best := if .walk_best ∈ sub then vs'.walk_best else vs.walk_best
-    heap := if .heap ∈ sub then vs'.heap else vs.heap
-    pos := if .pos ∈ sub then vs'.pos else vs.pos
-    shrink_stk := if .shrink_stk ∈ sub then vs'.shrink_stk else vs.shrink_stk
-    q_prev := if .q_prev ∈ sub then vs'.q_prev else vs.q_prev
-    q_next := if .q_next ∈ sub then vs'.q_next else vs.q_next
-    q_stamp := if .q_stamp ∈ sub then vs'.q_stamp else vs.q_stamp
-    wsort := if .wsort ∈ sub then vs'.wsort else vs.wsort
-    work_stk1 := if .work_stk1 ∈ sub then vs'.work_stk1 else vs.work_stk1
-    work_stk2 := if .work_stk2 ∈ sub then vs'.work_stk2 else vs.work_stk2
-    tarjan_mark := if .tarjan_mark ∈ sub then vs'.tarjan_mark else vs.tarjan_mark
-    tarjan_reach := if .tarjan_reach ∈ sub then vs'.tarjan_reach else vs.tarjan_reach
-    score := if .score ∈ sub then vs'.score else vs.score
-    sim_sig := if .sim_sig ∈ sub then vs'.sim_sig else vs.sim_sig
-    glue_used := if .glue_used ∈ sub then vs'.glue_used else vs.glue_used
-    last_learned := if .last_learned ∈ sub then vs'.last_learned else vs.last_learned
-    delayed := if .delayed ∈ sub then vs'.delayed else vs.delayed
-    red_refs := if .red_refs ∈ sub then vs'.red_refs else vs.red_refs
-    extend_stk := if .extend_stk ∈ sub then vs'.extend_stk else vs.extend_stk
-    scratch_buf := if .scratch_buf ∈ sub then vs'.scratch_buf else vs.scratch_buf }
-
-public theorem mergeArrVals_mem {sub : List ArrayFieldTag} {vs' vs : ArrVals}
-    {a : ArrayFieldTag} (ha : a ∈ sub) :
-    (mergeArrVals sub vs' vs).get a = vs'.get a := by
-  cases a <;> simp only [mergeArrVals, arrset_simp, ha, ↓reduceIte]
-
-public theorem mergeArrVals_not_mem {sub : List ArrayFieldTag} {vs' vs : ArrVals}
-    {a : ArrayFieldTag} (ha : a ∉ sub) :
-    (mergeArrVals sub vs' vs).get a = vs.get a := by
-  cases a <;> simp only [mergeArrVals, arrset_simp, ha, ↓reduceIte]
-
-public theorem mergeArrVals_eq_of_unowned {sub : List ArrayFieldTag} {vs vs' : ArrVals}
-    (hun : ∀ a, a ∉ sub → vs' a = vs a) : mergeArrVals sub vs' vs = vs' := by
-  have e : ∀ a : ArrayFieldTag, (if a ∈ sub then vs'.get a else vs.get a) = vs'.get a := fun a => by
-    by_cases h : a ∈ sub
-    · simp [h]
-    · simp only [h, ↓reduceIte]; exact (hun a h).symm
-  cases vs; cases vs'
-  simp only [mergeArrVals, ArrVals.mk.injEq]
-  exact ⟨e .values, e .lit_mark, e .mark, e .flags, e .level, e .reason, e .trail,
-    e .trail_pos, e .tmp_lits, e .min_clr, e .frame_trail, e .frame_dec, e .watch_vec,
-    e .repr, e .min_stk, e .arena, e .watch_stk, e .walk_vals, e .phases, e .phases_target,
-    e .phases_best, e .walk_best, e .heap, e .pos, e .shrink_stk, e .q_prev, e .q_next,
-    e .q_stamp, e .wsort, e .work_stk1, e .work_stk2, e .tarjan_mark, e .tarjan_reach,
-    e .score, e .sim_sig, e .glue_used, e .last_learned, e .delayed, e .red_refs,
-    e .extend_stk, e .scratch_buf⟩
+export LeanQbe.T.Examples.Kissat.Proofs.Lib
+  (mergeArrVals mergeArrVals_mem mergeArrVals_not_mem mergeArrVals_eq_of_unowned)
 
 public theorem substMem_carve_sub {as sub : List ArrayFieldTag}
     (hnd : as.Nodup) (hsub : sub ⊆ as) (hsub_nd : sub.Nodup)
@@ -210,13 +143,8 @@ public theorem substM6Mem_to_wmMem (hp : BitVec 64) (h : FullHdr) (ext : List (B
 public theorem arrLensOk_merge_sub {as sub : List ArrayFieldTag} {h h' : FullHdr}
     (hc : h.CfgEq h') {vs vs' : ArrVals}
     (hl' : ArrLensOk h' sub vs') (hl : ArrLensOk h as vs) :
-    ArrLensOk h' as (mergeArrVals sub vs' vs) := fun a ha => by
-  by_cases hs : a ∈ sub
-  · rw [show (mergeArrVals sub vs' vs) a = vs' a from mergeArrVals_mem hs]
-    exact hl' a hs
-  · rw [show (mergeArrVals sub vs' vs) a = vs a from mergeArrVals_not_mem hs,
-        expectedArrLen_congr_hdr hc]
-    exact hl a ha
+    ArrLensOk h' as (mergeArrVals sub vs' vs) :=
+  Lib.arrLensOk_merge_sub_gen hc hl' hl
 
 /-! ## 2. `SubstHdrFrame`, `SubstHdrBounds` & Witness Transport Helpers -/
 
@@ -328,6 +256,17 @@ public theorem lastLearnedWf_of_refs_eq {alen alen' : Nat} {ar ar' ll : List (Bi
     (hll : LastLearnedWf alen ar ll) : LastLearnedWf alen' ar' ll := fun i hi => by
   rw [hrefs]; exact hll i hi
 
+public theorem arenaPermEq_pres_firstReducible {alen : Nat} {fred : BitVec 64}
+    {ar ar' : List (BitVec 32)} (hperm : ArenaPermEq alen ar ar')
+    (hfrok : FirstReducibleOk alen fred ar) : FirstReducibleOk alen fred ar' := by
+  unfold FirstReducibleOk at hfrok ⊢; rwa [hperm.1]
+
+public theorem firstReducibleOk_of_refs_eq {alen alen' : Nat} {fred fred' : BitVec 64}
+    {ar ar' : List (BitVec 32)} (hfred : fred' = fred)
+    (hrefs : arenaClauseRefs ar' alen' = arenaClauseRefs ar alen)
+    (hfrok : FirstReducibleOk alen fred ar) : FirstReducibleOk alen' fred' ar' := by
+  unfold FirstReducibleOk at hfrok ⊢; rwa [hfred, hrefs]
+
 public theorem substRewriteInvW_set_oom {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hinv : SubstRewriteInvW F0 F_cur h vs) (oom' : BitVec 64) :
     SubstRewriteInvW F0 F_cur (h.set_oom oom') vs :=
@@ -354,9 +293,6 @@ public theorem substRewriteInvW_set_inconsistent {F0 : CNF Nat} {F_cur : List (L
 
 public theorem bv32_add2_toNat {x : BitVec 32} (h : x.toNat + 2 < 2 ^ 32) :
     (x + 2#32).toNat = x.toNat + 2 := by grind
-
-public theorem bv64_mul4_div4 (p : BitVec 64) (hp : p.toNat < 2 ^ 61) :
-    (p * 4#64).toNat / 4 = p.toNat := by grind
 
 public theorem bv32_zext_mul4_div4 (x : BitVec 32) :
     (x.setWidth 64 * 4#64).toNat / 4 = x.toNat := by grind

@@ -15,15 +15,15 @@ import Init.Grind
 Zero-duplication shared helper library (`<= std3`, zero Mathlib) imported by all parallel
 `Proofs/Solver/*` leaves:
 1. **Sizing Arithmetic & Exact Work-Slab Framing (`VsolvStateMem` ↔ `bytes`):**
-   `bwenVsolvWorkBytes_eq_of_valid`, `bwenVsolvWorkBytes_lt_2_60`, `bwenVsolvWorkBytes_mod8`,
+   `bwenVsolvWorkBytes_eq_of_valid`, `bwenVsolvWorkBytes_lt_2_60`,
    `array_i8_eq_bytes`, `bytes_eq_array_i8`, and bidirectional `vsolv_work_slab_split` carving
    `bytes workPtr (bytes64 wws)` into header, `BwenProbMem`, `BwenVsolvCfgMem`,
    `BwenVsolvStateMem`/`VsolvStateMem`, and `Rtail`, with lossless reverse rejoining preserving
    `wb'.take bwenOutHdrBytes` and `(wb'.drop bwenOutHdrBytes).take (8 * p)`.
 2. **Zero-Clamp & Tier-1 Duality-to-Objective Helpers:**
    `bwenZeroClamp_boxFeas`, `ivClamp_finite_eq_ratClamp`, `ivClamp_zero_eq_bwenZeroClamp`,
-   `ivClamp_zero_valid_bounds`, `tier1_obj_sub_le_of_cert`, `tier1_primal_lower_le_obj`,
-   `tier1_obj_le_primal_upper`, and `tier1SolveConverges_congr`.
+   `tier1_obj_sub_le_of_cert`, `tier1_primal_lower_le_obj`,
+   and `tier1_obj_le_primal_upper`.
 3. **IEEE-754 Scalar Proximal Step Rounding Bound:**
    `ratSoftAsym_lipschitz`, `ratSoftAsym_abs_le`, and `scalar_prox_step_ieee754_err`.
 4. **`BwenBoxRegime` Closed-Form No-Overflow & Single-Coordinate CCD Step Discharge:**
@@ -155,13 +155,6 @@ theorem bwenVsolvWorkBytes_lt_2_60 (n p ng : Nat) :
     simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, not_or] at h
     dsimp only
     split <;> omega
-
-theorem bwenVsolvWorkBytes_mod8 (n p ng : Nat) :
-    bwenVsolvWorkBytes n p ng % 8 = 0 := by
-  unfold bwenVsolvWorkBytes bwenOutHdrBytes bwenAlign8
-  split
-  · rfl
-  · dsimp only; omega
 
 theorem valid_dims_of_bwenVsolvWorkBytes_ne_zero {n p ng : Nat}
     (h : bwenVsolvWorkBytes n p ng ≠ 0) :
@@ -764,69 +757,6 @@ theorem ivClamp_zero_eq_bwenZeroClamp {loW hiW : BitVec 64}
   have hmem := ratClamp_mem (x := 0) hle
   exact ⟨hf, hv, hv ▸ hmem.1, hv ▸ hmem.2⟩
 
-theorem ivClamp_zero_valid_bounds {loW hiW : BitVec 64} {loOpt hiOpt : Option Rat}
-    (hlo : decodeLoBound loW = some loOpt) (hhi : decodeHiBound hiW = some hiOpt)
-    (hle : optBoundLe loOpt hiOpt = true) :
-    let w := if fcmpLeaf .lt .d 0#64 loW then loW
-             else if fcmpLeaf .gt .d 0#64 hiW then hiW
-             else 0#64
-    f64IsFinite w = true ∧ loSat loOpt (f64ValRat w) ∧ hiSat hiOpt (f64ValRat w) := by
-  have hltNinf : fcmpLeaf .lt .d 0#64 0xFFF0000000000000#64 = false := by decide
-  have hgtPinf : fcmpLeaf .gt .d 0#64 0x7FF0000000000000#64 = false := by decide
-  unfold decodeLoBound at hlo; unfold decodeHiBound at hhi
-  by_cases hloF : f64IsFinite loW = true <;> by_cases hhiF : f64IsFinite hiW = true
-  · simp only [hloF, ↓reduceIte, Option.some.injEq] at hlo
-    simp only [hhiF, ↓reduceIte, Option.some.injEq] at hhi
-    subst hlo; subst hhi
-    unfold optBoundLe at hle
-    have hord : f64ValRat loW ≤ f64ValRat hiW := of_decide_eq_true hle
-    have ⟨hf, _, h1, h2⟩ := ivClamp_zero_eq_bwenZeroClamp hloF hhiF hord
-    exact ⟨hf, h1, h2⟩
-  · simp only [hloF, ↓reduceIte, Option.some.injEq] at hlo
-    simp only [hhiF, Bool.false_eq_true, ↓reduceIte] at hhi
-    split at hhi
-    · rename_i hpi
-      have hpiEq : hiW = 0x7FF0000000000000#64 := beq_iff_eq.mp hpi
-      simp only [Option.some.injEq] at hhi; subst hlo; subst hhi; subst hpiEq
-      dsimp only
-      by_cases h1 : fcmpLeaf .lt .d 0#64 loW = true
-      · rw [ite_eq_left h1]; exact ⟨hloF, Rat.le_refl, trivial⟩
-      · have hnlt : ¬(0 < f64ValRat loW) := by
-          intro h
-          exact h1 ((fcmpLeaf_eq_rat_lt f64IsFinite_zero hloF).mpr (by simpa [f64ValRat_zero]))
-        rw [ite_eq_right h1, hgtPinf]; simp only [Bool.false_eq_true, ↓reduceIte, loSat, hiSat,
-          f64ValRat_zero]
-        exact ⟨f64IsFinite_zero, by grind, trivial⟩
-    · cases hhi
-  · simp only [hhiF, ↓reduceIte, Option.some.injEq] at hhi
-    simp only [hloF, Bool.false_eq_true, ↓reduceIte] at hlo
-    split at hlo
-    · rename_i hni
-      have hniEq : loW = 0xFFF0000000000000#64 := beq_iff_eq.mp hni
-      simp only [Option.some.injEq] at hlo; subst hlo; subst hhi; subst hniEq
-      dsimp only; rw [hltNinf]; simp only [Bool.false_eq_true, ↓reduceIte]
-      by_cases h2 : fcmpLeaf .gt .d 0#64 hiW = true
-      · rw [ite_eq_left h2]; exact ⟨hhiF, trivial, Rat.le_refl⟩
-      · have hngt : ¬(f64ValRat hiW < 0) := by
-          intro h
-          exact h2 ((fcmpLeaf_eq_rat_gt f64IsFinite_zero hhiF).mpr (by simpa [f64ValRat_zero]))
-        rw [ite_eq_right h2]; simp only [loSat, hiSat, f64ValRat_zero]
-        exact ⟨f64IsFinite_zero, trivial, by grind⟩
-    · cases hlo
-  · simp only [hloF, Bool.false_eq_true, ↓reduceIte] at hlo
-    simp only [hhiF, Bool.false_eq_true, ↓reduceIte] at hhi
-    split at hlo
-    · rename_i hni
-      have hniEq : loW = 0xFFF0000000000000#64 := beq_iff_eq.mp hni
-      split at hhi
-      · rename_i hpi
-        have hpiEq : hiW = 0x7FF0000000000000#64 := beq_iff_eq.mp hpi
-        simp only [Option.some.injEq] at hlo hhi; subst hlo; subst hhi; subst hniEq; subst hpiEq
-        dsimp only; simp only [hltNinf, hgtPinf, Bool.false_eq_true, ↓reduceIte, loSat, hiSat]
-        exact ⟨f64IsFinite_zero, trivial, trivial⟩
-      · cases hhi
-    · cases hlo
-
 theorem hbwen_of_validated_ng0 {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
     (hval : ValidatedProb ps pb P) (hng0 : P.ng = 0) :
     ∀ g : Fin P.effNg, P.gKind g = .bwen ∨ P.gWeight g = 0 :=
@@ -927,23 +857,6 @@ theorem unifiedProb_eq_of_fields {P P' : UnifiedProb}
   subst hX'; subst hY'; subst hLp; subst hLn; subst hRh; subst hLo; subst hHi
   subst hGp'; subst hGk'; subst hGw'
   rfl
-
-theorem tier1SolveConverges_congr {P P' : UnifiedProb} {tolBits : BitVec 64}
-    {maxItersEff : Nat} {betaWs' : List (BitVec 64)}
-    (hn : P'.n = P.n) (hp : P'.p = P.p) (hng : P'.ng = P.ng)
-    (hX : ∀ i j, P'.X i j = P.X ⟨i.val, by omega⟩ ⟨j.val, by omega⟩)
-    (hY : ∀ i, P'.y i = P.y ⟨i.val, by omega⟩)
-    (hC : ∀ j, P'.lamPos j = P.lamPos ⟨j.val, by omega⟩ ∧
-               P'.lamNeg j = P.lamNeg ⟨j.val, by omega⟩ ∧
-               P'.rho j = P.rho ⟨j.val, by omega⟩ ∧
-               P'.lo j = P.lo ⟨j.val, by omega⟩ ∧
-               P'.hi j = P.hi ⟨j.val, by omega⟩)
-    (hGp : ∀ k, P'.gPtr k = P.gPtr ⟨k.val, Nat.lt_of_lt_of_eq k.isLt (by rw [hng])⟩)
-    (hGk : ∀ g, P'.gKind g = P.gKind ⟨g.val, Nat.lt_of_lt_of_eq g.isLt (by rw [hng])⟩ ∧
-                P'.gWeight g = P.gWeight ⟨g.val, Nat.lt_of_lt_of_eq g.isLt (by rw [hng])⟩)
-    (hc : Tier1SolveConverges P tolBits maxItersEff betaWs') :
-    Tier1SolveConverges P' tolBits maxItersEff betaWs' :=
-  unifiedProb_eq_of_fields hn hp hng hX hY hC hGp hGk ▸ hc
 
 /-! ## 3. IEEE-754 Scalar Proximal Step Rounding Bound -/
 

@@ -49,7 +49,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.Claims.Arm64.ByteSem
 
-open Kraken LeanQbe.T LeanQbe.T.Native LeanQbe.T.Arm64 LeanQbe.T.Arm64.Native
+open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Arm64 LeanQbe.T.Arm64.Native
 open LeanQbe.T.Arm64.AsmV2.NativeBridge LeanQbe.T.Arm64.Examples.NativeAriscaCheck
 open LeanQbe.T.Examples.Arisca LeanQbe.T.Examples.Arisca.Spec
 open LeanQbe.T.Examples.Arisca.Spec.Header LeanQbe.T.Examples.Arisca.Proofs.Full

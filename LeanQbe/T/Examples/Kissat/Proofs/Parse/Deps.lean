@@ -268,6 +268,8 @@ public abbrev assignAtLevelSpec : Spec [i64, i32, i32, i32] [] :=
             ref ∈ arenaClauseRefs arena' alen'.toNat) →
           (ArenaVarsNodup h.arena_len.toNat vs.arena →
             ArenaVarsNodup alen'.toNat arena') →
+          (FirstReducibleOk h.arena_len.toNat h.first_reducible vs.arena →
+            FirstReducibleOk alen'.toNat fred' arena') →
           (r = h.arena_len →
             alen'.toNat = h.arena_len.toNat + 3 + len.toNat ∧
             h.arena_len.toNat ∈ arenaClauseRefs arena' alen'.toNat ∧
@@ -574,6 +576,7 @@ public theorem parseDimacsBodySpecWith_of_res {F : ParseExtraFrame} :
         h'.d = h.d →
         h'.cur_vars = h.cur_vars →
         h'.arena_len = h.arena_len →
+        h'.first_reducible = h.first_reducible →
         h'.wlen = h.wlen →
         h'.trail_end = h.trail_end →
         h'.extend_len = h.extend_len →
@@ -619,7 +622,7 @@ public theorem activateLiteralCallSpec_of_unframed {F : ParseExtraFrame} (hF : P
     dsimp only [h', activateHdr]
     exact ⟨rfl, rfl, rfl⟩
   exact hQ h' vs' m' hbh (fun _ => hth)
-    rfl rfl rfl rfl rfl rfl (arrLensOk_merge_sub rfl hl_act' hl)
+    rfl rfl rfl rfl rfl rfl rfl (arrLensOk_merge_sub rfl hl_act' hl)
     (fun a _ hna _ _ => mergeArrVals_not_mem hna)
     (by
       have hgu_eq : vs'.glue_used = vs_act'.glue_used := by
@@ -713,7 +716,8 @@ public theorem parseSparseInvW_merge_clause {F0 : CNF Nat} {F_cur : List (List N
   have hm := hsp.marks_clear
   have han := hsp.arena_nodup
   have hll := hsp.last_learned
-  refine ⟨hw, hwat, hsp.cur_level_zero, ?_, ?_, ?_, hsp.extend_len_le, hsp.dense_zero⟩
+  have hfrok := hsp.first_red_ok
+  refine ⟨hw, hwat, hsp.cur_level_zero, ?_, ?_, ?_, ?_, hsp.extend_len_le, hsp.dense_zero⟩
   · change ParseMarksZero h ((mergeArrVals parseClauseArrs vs' vs).get .mark)
       ((mergeArrVals parseClauseArrs vs' vs).get .lit_mark)
     rw [merge_clause_get .mark (by decide) vs vs', merge_clause_get .lit_mark (by decide) vs vs']
@@ -726,6 +730,10 @@ public theorem parseSparseInvW_merge_clause {F0 : CNF Nat} {F_cur : List (List N
     rw [merge_clause_get .arena (by decide) vs vs',
       merge_clause_get .last_learned (by decide) vs vs']
     exact hll
+  · change FirstReducibleOk h.arena_len.toNat h.first_reducible
+      ((mergeArrVals parseClauseArrs vs' vs).get .arena)
+    rw [merge_clause_get .arena (by decide) vs vs']
+    exact hfrok
 
 /-- Frame- and strictness-parameterized `kissat_parse_clause` spec over `ParseM6Mem`
 (compatible with both canonical `parseClauseSpec` and legacy `Shim` `fullIngestClTumSpec`). -/

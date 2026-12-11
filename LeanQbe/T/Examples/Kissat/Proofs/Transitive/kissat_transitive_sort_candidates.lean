@@ -105,13 +105,13 @@ private theorem qs_add_imm {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64}
     {a : BitVec 64} (b : BitVec 64) {k : Tup Val [i64] → Expr Val Cont []}
     (hk : wp Γ Q X (k (a + b, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.add i64) (.var a, .imm b, ())) k) m := by
-  rw [wp_let_add_eq, ite_eq_right (by decide)]; exact hk
+  rw [wp_let_add_eq]; exact hk
 
 private theorem qs_sub_imm {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64}
     {a : BitVec 64} (b : BitVec 64) {k : Tup Val [i64] → Expr Val Cont []}
     (hk : wp Γ Q X (k (a - b, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.sub i64) (.var a, .imm b, ())) k) m := by
-  rw [wp_let_sub_eq, ite_eq_right (by decide)]; exact hk
+  rw [wp_let_sub_eq]; exact hk
 
 private theorem qs_swap_r1_right {Γ : Env} {Q : Post []} {X : XPost}
     {base i r : BitVec 64} {xs : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}

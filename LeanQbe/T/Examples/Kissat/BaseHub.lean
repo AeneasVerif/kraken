@@ -355,7 +355,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Bump.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Bump.BumpAnalyzedHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Bump.BumpPhase1
 public import LeanQbe.T.Examples.Kissat.Proofs.Bump.Contracts
-public import LeanQbe.T.Examples.Kissat.Proofs.Bump.SortHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Bump.SortRadix
 public import LeanQbe.T.Examples.Kissat.Proofs.Bump.kissat_bump_analyzed
 public import LeanQbe.T.Examples.Kissat.Proofs.Bump.kissat_bump_queue_sift
@@ -835,13 +834,18 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Learn.kissat_learn_clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Learn.kissat_one_literal_on_conflict_level
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAutoLemmas
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAutoSyntax
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAutoTactics
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetSimpAttr
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.C0Ast
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.CertTactics
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ContractLemmas
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.RadixSortLemmas
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 public import LeanQbe.T.Examples.Kissat.Proofs.Limits
 public import LeanQbe.T.Examples.Kissat.Proofs.Limits.Basic
@@ -913,7 +917,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Probe.kissat_probe_delta_ticks
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.ArenaSplitHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.Basic
-public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.EntryHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.InnerBin
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.InnerExprs
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.InnerHelpers
@@ -1138,7 +1141,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Watch.BinUnwatchHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Watch.Contracts
 public import LeanQbe.T.Examples.Kissat.Proofs.Watch.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Watch.PushDefragHelpers
-public import LeanQbe.T.Examples.Kissat.Proofs.Watch.SortHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_defrag_vectors
 public import LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_defrag_vectors_impl
 public import LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_delete_binary

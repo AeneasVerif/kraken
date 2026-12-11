@@ -305,7 +305,7 @@ theorem fallsTo_xorl_zero (s : MachineData) (r : Reg64) :
     Directive.FallsTo (ins32 (.xor (.reg (d r)) (.reg (d r)))) s
       (fun s' => ∃ status, s' = { s with regs := s.regs.set64 r 0#64, status }) := by
   intro _ _ _ _ _ hk
-  simp only [t_step_simp, Effects.All, BitVec.xor_self, BitVec.zeroExtend_eq_setWidth,
+  simp only [t_step_simp, Kraken.Effects.All, BitVec.xor_self, BitVec.zeroExtend_eq_setWidth,
     BitVec.setWidth_zero]
   intro _; exact hk _ ⟨_, rfl⟩
 
@@ -325,7 +325,7 @@ theorem fallsTo_sub64_reg (s : MachineData) (rd rs : Reg64) :
 
 @[scoped isel_step]
 theorem fallsTo_lea64 (s : MachineData) (rd : Reg64) (addr : AddrExpr) (a : BitVec 64)
-    (ha : ∀ [Labels] (p : Std.Rco Int64),
+    (ha : ∀ [Kraken.Labels] (p : Std.Rco Int64),
       (@AddrExpr.interp _ ⟨.W64⟩ addr s.regs p).zeroExtend 64 = a) :
     Directive.FallsTo (ins (.lea (q rd) addr)) s
       (· = { s with regs := s.regs.set64 rd a }) := by
@@ -572,7 +572,7 @@ theorem fallsTo_or64_reg (rd rs : Reg64) (s : MachineData) :
       (fun s' => ∃ st,
         s' = { s with regs := s.regs.set64 rd (s.regs.get64 rd ||| s.regs.get64 rs),
                       status := st }) := by
-  intro _ _ _ _ _ hk; simp only [t_step_simp, Effects.All]; intro _; exact hk _ ⟨_, rfl⟩
+  intro _ _ _ _ _ hk; simp only [t_step_simp, Kraken.Effects.All]; intro _; exact hk _ ⟨_, rfl⟩
 
 /-- Generalized x64 `Frame` discharger handling arbitrary `gClob`, `vClob`, and flag clobber masks
 (`maskAll`, `maskNone` / status equality, or `keepsFlags_of_bits`). -/

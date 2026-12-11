@@ -13,7 +13,8 @@ The whole development is four `.lean` files, `1,161` lines (`800 + 21 + 272 + 68
 | [WordLoopCollatz.lean](WordLoopCollatz.lean) | a worked example: a verified Collatz checker |
 | [WordLoopAxioms.lean](WordLoopAxioms.lean) | a build-time check that `WordLoop.lean` uses no axioms |
 
-Build with `lake build` in this directory.
+Build with `lake build` in this directory (default targets: all four libraries). The package has
+no dependencies beyond Lean core.
 
 ## The idea: one syntax tree, several readings
 
@@ -39,13 +40,15 @@ does, and the other readings are proved against it.
 
 ## Reading `WordLoop.lean`
 
-The file has no explanatory comments, so here is a map. It is split into named sections.
+The file has few comments, so here is a map. It is split into named sections.
 
 1. **The language and its logic** (`section var`).
    - `Body` is a function body. Every sub-body is in tail position, so a label is a join point and
-     `goto` is a jump. `loop init body after` gives `body` two labels: its own (`continue`) and the
-     one for `after` (`break`).
-   - `Module` is a list of function definitions ending in the exported functions.
+     `goto` is a jump. `letin` applies one of six word operations (`Op`: `const`, `add`, `ceq`,
+     `shl`, `lshr`, `cult`). `loop init body after` gives `body` two labels: its own (`continue`)
+     and the one for `after` (`break`).
+   - `Module` is a sequence of constant bindings (`letconst`) and function definitions (`letfn`)
+     ending in the exported functions (`export_`).
    - `Body.Wp b Q` says: `b` returns some `v`, and `Q v` holds. `unreach` has no rule, so a
      program with a `Wp` never reaches it.
 2. **The interpreter** (`section Interpreter`). Labels and functions become closures parameterized

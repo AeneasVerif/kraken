@@ -39,7 +39,7 @@ namespace CopyWiden
 
 /-! ## Section 1: 4-Elem Scalar Multi-Stream Wide Body WP -/
 
-private theorem denoteArg_limit3 {w : Nat} {isTwo : Bool}
+public theorem denoteArg_limit {w : Nat} {isTwo : Bool}
     {ivs : Tup Val (ivSig w isTwo)} {lim : BitVec w}
     {vsRest : List ((t : Ty) × Val t)} :
     denoteArg (pushTup ivs (⟨.bits w, lim⟩ :: vsRest)) (.var (numIVs isTwo)) =
@@ -59,7 +59,7 @@ private theorem denoteArg_limit3 {w : Nat} {isTwo : Bool}
       some (.var (t := .bits w) lim)
     dsimp only [denoteArg, lookupV, listGet?]; rw [castTy_self]
 
-private theorem ule_limit_iff3 {w : Nat} {iv bnd : BitVec w} {stride rem : Nat}
+public theorem ule_limit_iff {w : Nat} {iv bnd : BitVec w} {stride rem : Nat}
     (hStW : stride < 2 ^ w) (hStBnd : stride ≤ bnd.toNat)
     (hle : iv ≤ bnd) (hrem : (bnd - iv).toNat = rem) :
     iv.ule (bnd - BitVec.ofNat w stride) = decide (stride ≤ rem) := by
@@ -93,7 +93,7 @@ private def applyWideCopyBytes4 (w : Nat) (isTwo : Bool) (ivs : Tup Val (ivSig w
     | some bs => applyWideCopyBytes4 w isTwo ivs m0 rest (m.storeBytes (s.dstPtr w isTwo ivs) bs)
     | none => applyWideCopyBytes4 w isTwo ivs m0 rest m
 
-private theorem stepDisj_of_copyDisjInv3 {w : Nat} {isTwo : Bool}
+public theorem stepDisj_of_copyDisjInv {w : Nat} {isTwo : Bool}
     {ivs : Tup Val (ivSig w isTwo)} {rem k : Nat} {cAll : List ConcCopyStream}
     (hinv : CopyDisjInv w isTwo ivs rem cAll) (hk : k < rem) :
     let ivsk := ivTupAdd w isTwo ivs (BitVec.ofNat w k)
@@ -116,20 +116,20 @@ private theorem stepDisj_of_copyDisjInv3 {w : Nat} {isTwo : Bool}
     rw [Nat.succ_mul] at this; omega
   simpa using interval_sub_addr_ne hsnw1 hdnw2 (hsd s hs s2 hs2) hsub1 hsub2 hi hj
 
-private theorem wideDisj4_of_copyDisjInv {w : Nat} {isTwo : Bool}
-    {ivs : Tup Val (ivSig w isTwo)} {rem : Nat} {cAll : List ConcCopyStream}
-    (hinv : CopyDisjInv w isTwo ivs rem cAll) (hge : 4 ≤ rem) :
-    ∀ s ∈ cAll, RangeDisjFrom (wideDstRanges4 w isTwo ivs cAll)
-      (s.srcPtr w isTwo ivs) (4 * s.elemBytes) := by
+public theorem wideDisjN_of_copyDisjInv {w : Nat} {isTwo : Bool}
+    {ivs : Tup Val (ivSig w isTwo)} {k rem : Nat} {cAll : List ConcCopyStream}
+    (hinv : CopyDisjInv w isTwo ivs rem cAll) (hge : k ≤ rem) :
+    ∀ s ∈ cAll, RangeDisjFrom (cAll.map fun s => (s.dstPtr w isTwo ivs, k * s.elemBytes))
+      (s.srcPtr w isTwo ivs) (k * s.elemBytes) := by
   intro s hs p hp i hi j hj
   rcases hinv with ⟨_, _, hst, hsd, _⟩
-  dsimp only [wideDstRanges4] at hp; rw [List.mem_map] at hp
+  rw [List.mem_map] at hp
   rcases hp with ⟨s2, hs2, rfl⟩
   have ⟨_, _, hsnw1, _⟩ := hst s hs
   have ⟨_, _, _, hdnw2⟩ := hst s2 hs2
-  have hsub1 : 0 + 4 * s.elemBytes ≤ rem * s.elemBytes := by
+  have hsub1 : 0 + k * s.elemBytes ≤ rem * s.elemBytes := by
     have := Nat.mul_le_mul_right s.elemBytes hge; omega
-  have hsub2 : 0 + 4 * s2.elemBytes ≤ rem * s2.elemBytes := by
+  have hsub2 : 0 + k * s2.elemBytes ≤ rem * s2.elemBytes := by
     have := Nat.mul_le_mul_right s2.elemBytes hge; omega
   simpa using interval_sub_addr_ne hsnw1 hdnw2 (hsd s hs s2 hs2) hsub1 hsub2 hi hj
 
@@ -363,7 +363,7 @@ private theorem twoScalarSteps_mem_step {w : Nat} {isTwo : Bool} {rem : Nat}
 
 /-- Execute 2 scalar loop steps under `CopyDisjInv` (`2 ≤ rem`), collapsing into one 2-elem wide
 step. -/
-private theorem twoScalarSteps_of_copyDisjInv {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+public theorem twoScalarSteps_of_copyDisjInv {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vsOuter : List ((t : Ty) × Val t)} {lsOuter : List ((ts : List Ty) × Cont ts)}
     {is32 isTwo isLt : Bool} {ivIdx : Nat}
     {body : TFlat rs} {bnd : Arg K (.bits (if is32 then 32 else 64))}
@@ -402,7 +402,7 @@ private theorem twoScalarSteps_of_copyDisjInv {Γ : Env} {rs : List Ty} {Q : Pos
     cases isLt <;> simp [hlt0, hle]
   have hDisj0 : ∀ s ∈ cAll, RangeDisjFrom (stepDstRanges w isTwo ivs cAll)
       (s.srcPtr w isTwo ivs) s.elemBytes := by
-    have h := stepDisj_of_copyDisjInv3 hinv (by omega : 0 < rem)
+    have h := stepDisj_of_copyDisjInv hinv (by omega : 0 < rem)
     simpa [BitVec.ofNat_eq_ofNat, ivTupAdd_zero] using h
   have hStep0 := matchCopyBody_spec (vsLocal := []) (env := #[]) hBnd hCond0 hDisj0
     symEnvMatch_empty hEv hm (hJLoopUnfold ivs m hJLoop)
@@ -418,7 +418,7 @@ private theorem twoScalarSteps_of_copyDisjInv {Γ : Env} {rs : List Ty} {Q : Pos
   have hCond1 : (if isLt then decide (ivTupVal w isTwo ivs1 ivIdx < bndA.val)
                  else decide (ivTupVal w isTwo ivs1 ivIdx ≤ bndA.val)) = true := by
     cases isLt <;> simp [hlt1, hle1]
-  have hDisj1 := stepDisj_of_copyDisjInv3 hinv (by omega : 1 < rem)
+  have hDisj1 := stepDisj_of_copyDisjInv hinv (by omega : 1 < rem)
   have hStep1 := matchCopyBody_spec (vsLocal := []) (env := #[]) hBnd hCond1 hDisj1
     symEnvMatch_empty hEv hm (hJLoopUnfold ivs1 m1 hStep0.2)
   rw [applyCopyPoisonBytes_none] at hStep1
@@ -535,8 +535,7 @@ private theorem wp_let_add_imm64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
   rw [wp_let_op2, hVar]
   dsimp only [denoteArg]
   rw [OpCode.wp_add]
-  dsimp only [Ty.hasFloat, lift2, Arg.val, pushTup]
-  rw [ite_eq_right Bool.false_ne_true]
+  dsimp only [lift2, Arg.val, pushTup]
   exact hCont
 
 private theorem emitWideCopyStreams4_false_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -954,16 +953,16 @@ public theorem mkCopyWideBody_multi4_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
     have hiv0 := denoteArg_ivVarIdx (vsLocal := []) (vsInner := vsPre ++ vsOuter) w isTwo ivs 0
       rfl ivIdx
     simp only [List.nil_append] at hiv0
-    have hlim0 := denoteArg_limit3 (w := w) (isTwo := isTwo) (ivs := ivs) (lim := limVal)
+    have hlim0 := denoteArg_limit (w := w) (isTwo := isTwo) (ivs := ivs) (lim := limVal)
       (vsRest := vsGuard ++ vsOuter)
     rw [hiv0, show vsPre ++ vsOuter = ⟨.bits w, limVal⟩ :: (vsGuard ++ vsOuter) from rfl, hlim0]
     dsimp only
     rw [OpCode.wp_cmp _ _ rfl]
-    dsimp only [arg_val_var, Ty.hasFloat, liftCmp, CmpOp.evalBits, pushTup]
-    rw [ite_eq_right Bool.false_ne_true, cast_eq]
+    dsimp only [arg_val_var, liftCmp, CmpOp.evalBits, pushTup]
+    rw [cast_eq]
     rw [denote_jnz_eq, denoteArg_var0]
     dsimp only [wp, arg_val_var]
-    rw [ule_limit_iff3 h4lt h4Bnd hle hrem]
+    rw [ule_limit_iff h4lt h4Bnd hle hrem]
     constructor
     · intro hgeB
       have hge : 4 ≤ rem := of_decide_eq_true hgeB
@@ -990,7 +989,7 @@ public theorem mkCopyWideBody_multi4_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
           (applyWideCopyBytes4 w isTwo ivs m cAll m) :=
         ih (rem - 4) (by omega) _ _ (by rw [← hadd4]; omega) (by rw [← hadd4]; exact hle4)
           hinv4 hJLoop4
-      have hWideDisj := wideDisj4_of_copyDisjInv hinv hge
+      have hWideDisj := wideDisjN_of_copyDisjInv hinv hge
       let vs1 : List ((t : Ty) × Val t) := [⟨.bool, decide (4 ≤ rem)⟩]
       let ls1 : List ((ts : List Ty) × Cont ts) :=
         ⟨ivSig w isTwo, JWide⟩ :: ⟨ivSig w isTwo, JLoop⟩ :: lsOuter
@@ -1018,11 +1017,9 @@ public theorem mkCopyWideBody_multi4_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
             rw [ite_eq_left rfl]
             rw [wp_let_op1, denoteArg_ivVarIdx (vsLocal := vs1) 32 true ivs 1 rfl 0]
             dsimp only; rw [OpCode.wp_zext]; dsimp only [arg_val_var, pushTup]
-            refine ⟨by decide, ?_⟩
             rw [← List.cons_append, wp_let_op1,
               denoteArg_ivVarIdx (vsLocal := ⟨i64, _⟩ :: vs1) 32 true ivs 2 rfl 1]
             dsimp only; rw [OpCode.wp_zext]; dsimp only [arg_val_var, pushTup]
-            refine ⟨by decide, ?_⟩
             rw [← List.cons_append]
             exact hTail (⟨i64, _⟩ :: ⟨i64, _⟩ :: vs1)
               ⟨Or.inl rfl, fun _ => ⟨rfl, fun _ => rfl⟩⟩
@@ -1030,7 +1027,6 @@ public theorem mkCopyWideBody_multi4_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
             rw [ite_eq_right Bool.false_ne_true]
             rw [wp_let_op1, denoteArg_ivVarIdx (vsLocal := vs1) 32 false ivs 1 rfl 0]
             dsimp only; rw [OpCode.wp_zext]; dsimp only [arg_val_var, pushTup]
-            refine ⟨by decide, ?_⟩
             rw [← List.cons_append]
             exact hTail (⟨i64, _⟩ :: vs1) ⟨Or.inl rfl, fun _ => ⟨rfl, fun h => by cases h⟩⟩
         | false =>
@@ -1147,9 +1143,8 @@ public theorem resolveBaseOff_correct {vs : List ((t : Ty) × Val t)} {benv : Ba
   | var idx =>
     dsimp only [K] at idx
     dsimp only [resolveBaseOff] at hr
-    split at hr
-    · next hlt =>
-      have hlt' : idx < benv.size := hlt
+    by_cases hlt : idx < benv.size
+    · rw [ite_eq_left hlt] at hr
       have hlvl : benv.size - 1 - idx < benv.size := by omega
       rw [getElem!_pos benv (benv.size - 1 - idx) hlvl] at hr
       cases he : benv[benv.size - 1 - idx] with
@@ -1168,9 +1163,7 @@ public theorem resolveBaseOff_correct {vs : List ((t : Ty) × Val t)} {benv : Ba
         dsimp only [baseKeyToArg]
         rw [show benv.size - 1 - (benv.size - 1 - idx) = idx by omega]
         exact hda
-    · next hge =>
-      have hge' : ¬ idx < benv.size := hge
-      cases hr
+    · rw [ite_eq_right hlt] at hr; cases hr
       refine ⟨trivial, aVal, ?_, by simp⟩
       dsimp only [baseKeyToArg]
       rw [show benv.size + (idx - benv.size) = idx by omega]
@@ -1241,8 +1234,7 @@ public theorem evalBaseOffOp_wp {vs : List ((t : Ty) × Val t)} {benv : BaseOffE
                 injection hda with hda; cases hda
                 obtain ⟨hKLt, bA, hBA, hvEq⟩ := resolveBaseOff_correct hm ha hr
                 dsimp only [Op.wp] at hwp ⊢; rw [OpCode.wp_add] at hwp ⊢
-                dsimp only [Ty.hasFloat, lift2, vals, Arg.val] at hwp ⊢
-                rw [ite_eq_right Bool.false_ne_true] at hwp ⊢
+                dsimp only [lift2, vals, Arg.val] at hwp ⊢
                 refine hStep (aVal.val + c, ()) ?_ hwp
                 exact baseOffEnvMatch_push hm _ _ fun k'' o'' h => by
                   cases h
@@ -1257,8 +1249,7 @@ public theorem evalBaseOffOp_wp {vs : List ((t : Ty) × Val t)} {benv : BaseOffE
                 injection hda with hda; cases hda
                 obtain ⟨hKLt, bA, hBA, hvEq⟩ := resolveBaseOff_correct hm hb hr
                 dsimp only [Op.wp] at hwp ⊢; rw [OpCode.wp_add] at hwp ⊢
-                dsimp only [Ty.hasFloat, lift2, vals, Arg.val] at hwp ⊢
-                rw [ite_eq_right Bool.false_ne_true] at hwp ⊢
+                dsimp only [lift2, vals, Arg.val] at hwp ⊢
                 refine hStep (c + bVal.val, ()) ?_ hwp
                 exact baseOffEnvMatch_push hm _ _ fun k'' o'' h => by
                   cases h
@@ -1275,8 +1266,7 @@ public theorem evalBaseOffOp_wp {vs : List ((t : Ty) × Val t)} {benv : BaseOffE
                 injection hda with hda; cases hda
                 obtain ⟨hKLt, bA, hBA, hvEq⟩ := resolveBaseOff_correct hm ha hr
                 dsimp only [Op.wp] at hwp ⊢; rw [OpCode.wp_sub] at hwp ⊢
-                dsimp only [Ty.hasFloat, lift2, vals, Arg.val] at hwp ⊢
-                rw [ite_eq_right Bool.false_ne_true] at hwp ⊢
+                dsimp only [lift2, vals, Arg.val] at hwp ⊢
                 refine hStep (aVal.val - c, ()) ?_ hwp
                 exact baseOffEnvMatch_push hm _ _ fun k'' o'' h => by
                   cases h

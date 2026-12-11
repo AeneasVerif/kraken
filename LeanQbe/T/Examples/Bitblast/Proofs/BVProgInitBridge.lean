@@ -324,7 +324,7 @@ private theorem treeMap_getAux {α β : Type} (f : α → β) :
   | _ + 1, .empty, _ => rfl
   | 0, .node _ _ _ _ _, _ => rfl
   | fuel + 1, .node _ c0 c1 c2 c3, idx => by
-    dsimp only [treeMap, BVProg.RadixTree.getAux, RadixTree.getAux]
+    dsimp only [treeMap, RadixTree.getAux]
     cases Nat.beq idx 0 with
     | true => rfl
     | false =>
@@ -352,7 +352,7 @@ private theorem treeMap_insertAux {α β : Type} (f : α → β) :
   | 0, .empty, _, _ => rfl
   | 0, .node _ _ _ _ _, _, _ => rfl
   | fuel + 1, .empty, idx, x => by
-    dsimp only [RadixTree.insertAux, treeMap, BVProg.RadixTree.insertAux]
+    dsimp only [RadixTree.insertAux, treeMap]
     cases Nat.beq idx 0 with
     | true => rfl
     | false =>
@@ -367,7 +367,7 @@ private theorem treeMap_insertAux {α β : Type} (f : α → β) :
         cases Nat.beq (idx % 4) 2 <;>
           (dsimp only [treeMap]; rw [treeMap_insertAux f fuel .empty (idx / 4) x]; rfl)
   | fuel + 1, .node v c0 c1 c2 c3, idx, x => by
-    dsimp only [RadixTree.insertAux, treeMap, BVProg.RadixTree.insertAux]
+    dsimp only [RadixTree.insertAux, treeMap]
     cases Nat.beq idx 0 with
     | true => rfl
     | false =>

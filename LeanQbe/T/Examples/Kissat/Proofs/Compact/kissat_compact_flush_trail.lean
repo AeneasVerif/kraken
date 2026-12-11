@@ -52,7 +52,7 @@ public theorem kissat_compact_flush_trail_wp_framed (Γ : Env)
           dsimp only [compactFlushSpecWith, vals, Arg.val]
           exact ⟨h, F0, ext, vs, R, hg, hb, hdc, hlen, hw, hwat, hnd, hdm, hm, hQ⟩
         | exact hQ 1#64 h ext vs m hg (hExtRefl ext) (DenseHdrFrame.refl h) hb hlen
-            hw hwat hnd hdm rfl (Nat.le_refl _) (Or.inr (Or.inl rfl)) (Nat.le_refl _)
+            hw hwat hnd hdm rfl rfl (Nat.le_refl _) (Or.inr (Or.inl rfl)) (Nat.le_refl _)
             (fun h20 => absurd h20 (by decide))
             (fun _ => ⟨by bv_omega,
               BitVec.eq_of_toNat_eq (Nat.le_antisymm hb.propagated_le (by bv_omega)),
@@ -68,9 +68,9 @@ public theorem kissat_compact_flush_trail_wp (Γ : Env)
     Dense.m6ExtW2aRel_refl (compactFlushSpecWith_emp_of_spec hFlush) (hp, ()) m Q X
     ⟨h, F0, ext, vs, R, hg, hb, hdc, hlen, hw, hwat, hnd, hdm,
       by simpa only [compactEmpFrame, sep_emp] using hm,
-      fun r h' ext' vs' m' hg' hw2a' hfr' hb' hlen' hw' hwat' hnd' hdm' href' hcl' hr hfu'
-          h20 h1 hgu hm' =>
-        hQ r h' ext' vs' m' hg' hw2a' hfr' hb' hlen' hw' hwat' hnd' hdm' href' hcl' hr hfu' h20
-          h1 hgu (by simpa only [compactEmpFrame, sep_emp] using hm')⟩
+      fun r h' ext' vs' m' hg' hw2a' hfr' hb' hlen' hw' hwat' hnd' hdm' href' hfred_eq hcl' hr
+          hfu' h20 h1 hgu hm' =>
+        hQ r h' ext' vs' m' hg' hw2a' hfr' hb' hlen' hw' hwat' hnd' hdm' href' hfred_eq hcl' hr
+          hfu' h20 h1 hgu (by simpa only [compactEmpFrame, sep_emp] using hm')⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Compact

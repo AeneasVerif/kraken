@@ -94,7 +94,7 @@ private theorem tier_clauseLoop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
                      fun c3 =>
                    Expr.jnz (Arg.var c3.1)
                      (@Expr.call Val Cont rs "kissat_get_watermark" [i64, i64] [i64]
-                       (Arg.var hp, Arg.imm 5#64, ()) fun wm =>
+                       (Arg.var hp, Arg.imm 5#64, ()) (fun wm =>
                       tLet (OpCode.cmp CmpOp.ule i64 Ty.bool rfl)
                         (Arg.var wm.1, Arg.var tick_lim, ()) fun c4 =>
                       Expr.jnz (Arg.var c4.1)
@@ -105,7 +105,7 @@ private theorem tier_clauseLoop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
                          Expr.load i32 (Arg.var pa.1) fun cr =>
                          tLet (OpCode.sub i64) (Arg.var p.1, Arg.imm 1#64, ()) fun rem1 =>
                          @Expr.call Val Cont rs "kissat_vivify_clause" [i64, i32] [i64]
-                           (Arg.var hp, Arg.var cr, ()) fun vc =>
+                           (Arg.var hp, Arg.var cr, ()) (fun vc =>
                          tLet (OpCode.cmp CmpOp.eq i64 Ty.bool rfl)
                            (Arg.var vc.1, Arg.imm 20#64, ()) fun c20 =>
                          Expr.jnz (Arg.var c20.1)
@@ -136,7 +136,7 @@ private theorem tier_clauseLoop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
                                      Expr.jnz (Arg.var cpr.1)
                                        (@Expr.call Val Cont rs "kissat_propagate_ignore"
                                           [i64, i64] [i64]
-                                          (Arg.var hp, Arg.imm 0xFFFFFFFF#64, ()) fun pr =>
+                                          (Arg.var hp, Arg.imm 0xFFFFFFFF#64, ()) (fun pr =>
                                         tLet (OpCode.cmp CmpOp.eq i64 Ty.bool rfl)
                                           (Arg.var pr.1, Arg.imm 1#64, ()) fun c1p =>
                                         Expr.jnz (Arg.var c1p.1)
@@ -151,10 +151,10 @@ private theorem tier_clauseLoop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
                                            Expr.jnz (Arg.var c2p.1)
                                              (Expr.jump Jret
                                                (Arg.var rem1.1, Arg.imm 1#64, Arg.var p.2.1, ()))
-                                             (Expr.jump J7.1 (Arg.imm 1#64, ()))))
+                                             (Expr.jump J7.1 (Arg.imm 1#64, ())))) .auto)
                                        (Expr.jump J7.1 (Arg.imm 1#64, ())))
-                                    (Expr.jump J7.1 (Arg.imm 1#64, ()))))))
-                        (Expr.jump Jret (Arg.var p.1, Arg.imm 1#64, Arg.var p.2.1, ())))
+                                    (Expr.jump J7.1 (Arg.imm 1#64, ())))))) .auto)
+                        (Expr.jump Jret (Arg.var p.1, Arg.imm 1#64, Arg.var p.2.1, ()))) .auto)
                      (Expr.jump Jret (Arg.var p.1, Arg.imm 1#64, Arg.var p.2.1, ())))
                   (Expr.jump Jret (Arg.var p.1, Arg.imm 1#64, Arg.var p.2.1, ())))
                (Expr.jump Jret (Arg.var p.1, Arg.imm 1#64, Arg.var p.2.1, ())))
@@ -293,7 +293,7 @@ public theorem kissat_vivify_tier_wp (Γ : Env)
     fsteps_nogrp
     · ftactic =>
         exact hQ 1#64 ext h vs m rfl hm6 (vivM6Rel_refl ext) hdb hlen ⟨F_cur, hw⟩ hnd hlm hmrk
-          hdm id rfl (fun hb => absurd ‹_› hb) (Nat.le_refl _) rfl rfl rfl rfl rfl id
+          hdm id rfl (fun hb => absurd ‹_› hb) (Nat.le_refl _) rfl rfl rfl rfl rfl rfl id
           (fun _ _ => rfl) rfl (Or.inl rfl) (fun h20 => by cases h20) hm
     · ftactic =>
         have hQ_post : VivTierPost F0 hp h vs ext budget R Q := hQ
@@ -304,13 +304,14 @@ public theorem kissat_vivify_tier_wp (Γ : Env)
             VivLitMarksClear h1.max_vars.toNat vs1.lit_mark ∧
             VivMrkZero h1.max_vars.toNat vs1.mark ∧ h1.dense_mode = 0#64 ∧
             h1.cur_level = 0#64 ∧ h1.probing = h.probing ∧ h1.fuel = h.fuel ∧
-            h1.arena_len = h.arena_len ∧ h1.tmp_len = h.tmp_len ∧
+            h1.arena_len = h.arena_len ∧ h1.first_reducible = h.first_reducible ∧
+            h1.tmp_len = h.tmp_len ∧
             h1.min_clr_len = h.min_clr_len ∧ h1.extend_len = h.extend_len ∧
             vs1.arena = vs.arena ∧ vs1.glue_used[23]? = vs.glue_used[23]? ∧
             (∀ a, a ∉ vivFullArrs → vs1 a = vs a) ∧
             (Eq (h1.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h1 vivFullArrs vs1 ⋆ R) m1)
           (fun _ () m1 ⟨h1, vs1, hcfg1, hdb1, hcb1, hlen1, hw1, hnd1, hlm1, hmrk1, hdm1, hcl1,
-              hpr1, hfl1, hal1, htl1, hmcl1, hext1, har1, hgu1, hun1, hm1⟩ => by
+              hpr1, hfl1, hal1, hfr1, htl1, hmcl1, hext1, har1, hgu1, hun1, hm1⟩ => by
             rw [Blocks.get_here]; dsimp only
             sym =>
               fsteps_nogrp
@@ -336,8 +337,8 @@ public theorem kissat_vivify_tier_wp (Γ : Env)
                   (viv_capBounds_of_cfgEq hcfg12 hcb1) (viv_arrLensOk_of_cfgEq hcfg12 hlen1) hw2
                   hnd1 hlm1 hmrk1 hdm1 hcl1 rfl
                   (by show h1.fuel.toNat ≤ _; rw [hfl1]; exact Nat.le_refl _)
-                  htl1 hmcl1 hext1 hal1 (by show arenaClauseRefs vs1.arena h1.arena_len.toNat = _
-                                            rw [hal1, har1])
+                  htl1 hmcl1 hext1 hal1 hfr1
+                  (by show arenaClauseRefs vs1.arena h1.arena_len.toNat = _; rw [hal1, har1])
                   hun1 hgu1 hm1p' _ ?_
                 intro h3 vs3 m3 hpre3 hm3
                 sym =>
@@ -466,15 +467,15 @@ public theorem kissat_vivify_tier_wp (Γ : Env)
                                             hinvf.lens hwf hinvf.nodup hinvf.lm hinvf.mrk
                                             hinvf.dm hne_f hmf _ ?_
                                           intro h7 vs7 m7 hc7 hdb7 hcb7 hlen7 hw7 hnd7 hlm7 hmrk7
-                                            hdm7 hcl7 hpr7 hfl7 hal7 htl7 hmcl7 hext7 _ hdw7
+                                            hdm7 hcl7 hpr7 hfl7 hal7 hfr7 htl7 hmcl7 hext7 _ hdw7
                                             har7 hrr7 hgu7 hun7 hm7
                                           sym =>
                                             fsteps_nogrp
                                             ftactic =>
                                               exact hJbt (h7, vs7) m7
                                                 ⟨viv_tier_of_bt0 hinvf hc7 hdb7 hcb7 hlen7 hw7
-                                                  hcl7 hnd7 hlm7 hmrk7 hdm7 hpr7 hfl7 hal7 htl7
-                                                  hmcl7 hext7 hdw7 har7 hrr7 hgu7 hun7,
+                                                  hcl7 hnd7 hlm7 hmrk7 hdm7 hpr7 hfl7 hal7 hfr7
+                                                  htl7 hmcl7 hext7 hdw7 har7 hrr7 hgu7 hun7,
                                                   hcl7, hm7⟩
                                       · ftactic =>
                                           exact hJbt (hf, vsf) mf
@@ -492,14 +493,14 @@ public theorem kissat_vivify_tier_wp (Γ : Env)
               · ftactic =>
                   refine viv_tier_bt0_call hBt hdb hcb hlen hw hnd hlm hmrk hdm ‹_› hm _ ?_
                   intro h1 vs1 m1 hc1 hdb1 hcb1 hlen1 hw1 hnd1 hlm1 hmrk1 hdm1 hcl1 hpr1 hfl1
-                    hal1 htl1 hmcl1 hext1 _ _ har1 _ hgu1 hun1 hm1
+                    hal1 hfr1 htl1 hmcl1 hext1 _ _ har1 _ hgu1 hun1 hm1
                   sym =>
                     fsteps_nogrp
                     ftactic =>
                       exact ⟨h1, vs1, hc1, hdb1, hcb1, hlen1, hw1, hnd1, hlm1, hmrk1, hdm1, hcl1,
-                        hpr1, hfl1, hal1, htl1, hmcl1, hext1, har1, by rw [hgu1], hun1, hm1⟩
+                        hpr1, hfl1, hal1, hfr1, htl1, hmcl1, hext1, har1, by rw [hgu1], hun1, hm1⟩
               · ftactic =>
                   exact ⟨h, vs, rfl, hdb, hcb, hlen, hw, hnd, hlm, hmrk, hdm, ‹_›, rfl, rfl,
-                    rfl, rfl, rfl, rfl, rfl, rfl, (fun _ _ => rfl), hm⟩)
+                    rfl, rfl, rfl, rfl, rfl, rfl, rfl, (fun _ _ => rfl), hm⟩)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Vivify

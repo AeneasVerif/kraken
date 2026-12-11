@@ -5,8 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.RtState
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt.lcnf_dec_ref_cold
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt.lcnf_mark_persistent
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
 import LeanQbe.T.Logic.MemLemmas

@@ -2,11 +2,11 @@
 """Deterministic parametric scalability & checker throughput microbenchmarks (`SUN-ROAD-3`).
 
 Emits ~45 deterministic curves isolating asymptotic solver scaling and standalone
-`sundance_check_bytes` throughput independent of search heuristics:
+`cpc_check_sundance_core_bytes` throughput independent of search heuristics:
 - Solver curves (31): E-graph chains/diamonds (N=100..20k), sparse/dense Simplex
   (N=20..400), ORD1 negative cycles (N=16..1024), B&B depth trees (D=4..14),
   modular BitVec ring polynomials (w=8..64, deg=2..6).
-- Standalone `sundance_check_bytes` binary `CPC1`/`CPCP` curves (14):
+- Standalone `cpc_check_sundance_core_bytes` binary `CPC1`/`CPCP` curves (14):
   `LRAT`, `CC01`, `LFK1`, `ORD1`, `B&B`, `BVP1(64)`, `DT`, `Quant`.
 """
 

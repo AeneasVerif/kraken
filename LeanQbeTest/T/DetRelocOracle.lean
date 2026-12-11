@@ -109,11 +109,13 @@ private def insertOptRKinds (env : Trie VarInfo) (nv : Nat) : List (Option RKind
 
 mutual
 private def countHidsFlat {rs : List Ty} (hid : Nat) : TFlat rs → Nat
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => countHidsFlat hid k
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ => countHidsFlat hid k
   | .jnz _ t e => countHidsFlat (countHidsFlat hid t) e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => hid
   | .group (sig := sig) bodies k =>
     countHidsFlat (countHidsBlocks (hid + sig.length) bodies) k
+  | .roAddr _ k | .callTable _ _ _ _ k => countHidsFlat hid k
+  | .stackalloc _ _ _ body k => countHidsFlat (countHidsFlat (hid + 1) body) k
 
 private def countHidsBlocks {rs : List Ty} (curHid : Nat) :
     {sig : List (List Ty)} → TBlocks rs sig → Nat
@@ -191,6 +193,17 @@ private def inferPassFlat (cfg : RelocCfg) (sigs : SigLookup)
     let hid1 := hid + sig.length
     let (hid2, acc1) := inferPassBlocks cfg sigs inHints ls' nv env hid hid1 bodies outAcc
     inferPassFlat cfg sigs inHints ls' nv env hid2 k acc1
+  | .roAddr _ k =>
+    inferPassFlat cfg sigs inHints ls (nv + 1) (env.insert nv (.ofKind (.scal .any))) hid k outAcc
+  | .callTable _ bs _ _ k =>
+    let rks := bs.map fun _ => some (.scal .any)
+    inferPassFlat cfg sigs inHints ls (nv + bs.length) (insertOptRKinds env nv rks) hid k outAcc
+  | .stackalloc _ _ ts body k =>
+    let (hid1, acc1) :=
+      inferPassFlat cfg sigs inHints ([(hid, ts)] :: ls) (nv + 1)
+        (env.insert nv (.ofKind (.scal .any))) (hid + 1) body outAcc
+    let rks := ts.map fun _ => some (.scal .any)
+    inferPassFlat cfg sigs inHints ls (nv + ts.length) (insertOptRKinds env nv rks) hid1 k acc1
 
 private def inferPassBlocks (cfg : RelocCfg) (sigs : SigLookup)
     (inHints : Trie (List (Option RKind))) {rs : List Ty}

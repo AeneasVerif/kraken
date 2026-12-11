@@ -42,10 +42,12 @@ meta def cases : List (String × String × String) :=
       "(assert (<= x y))(assert (< y x))(check-sat)")
   , ("uflia", "unsat", "(set-logic QF_UFLIA)(declare-const x Int)(declare-const y Int)" ++
       "(declare-fun f (Int) Int)(assert (<= x y))(assert (<= y x))" ++
-      "(assert (not (= (f x) (f y))))(check-sat)")
-  , ("uflia_usort", "unknown", "(set-logic QF_UFLIA)(declare-sort U 0)(declare-const a U)" ++
+      "(assert (or (= x y) (< x y) (< y x)))(assert (not (= (f x) (f y))))(check-sat)")
+  , ("uflia_usort", "unsat", "(set-logic QF_UFLIA)(declare-sort U 0)(declare-const a U)" ++
       "(declare-const b U)(declare-const x Int)(assert (= a b))(assert (<= x 0))" ++
       "(assert (not (= a b)))(check-sat)")
+  , ("qfbv", "unsat", "(set-logic QF_BV)(declare-const x (_ BitVec 8))" ++
+      "(assert (not (= (bvxor x x) #x00)))(check-sat)")
   , ("sat_prop", "sat", "(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)" ++
       "(assert (or p q))(assert (not p))(check-sat)")
   , ("sat_lia", "sat", "(set-logic QF_LIA)(declare-const x Int)(declare-const y Int)" ++

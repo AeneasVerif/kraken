@@ -643,7 +643,7 @@ private theorem norms_loop1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                             finSum (fun i : Fin P.n => ratSq (P.X i jF)) ≤
                               ratSq (f64ValRat cnHi)))
                       (fun Jc hJc => ?_) (fun _ (cnHi, ()) mJ hJinv => ?_)
-                    · -- Join entry: closed-form `c2_hi = inv_1mc_hi * (c2 + eta_n)`, `s_hi = sqrt(c2_hi)`
+                    · -- Join entry: `c2_hi = inv_1mc_hi * (c2 + eta_n)`, `s_hi = sqrt(c2_hi)`
                       sym =>
                         fsteps_nogrp
                         · -- `have_bound = true`

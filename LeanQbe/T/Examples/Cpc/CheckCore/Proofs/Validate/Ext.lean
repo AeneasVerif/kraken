@@ -538,7 +538,8 @@ public theorem cpcValidateExtSuffix_tableImpl (Γ : Env) (h : Γ.Sat extSpecs) :
    SpecEntry.Impl.of (cpc_check_one_node_mode_wp Γ (has_cpc_check_one_node hb)
      (has_cpc_node_addr hb) (has_cpc_check_node_sym_mode h) (has_cpc_sort_pack hb)
      (has_cpc_local_pool_base hb) (has_cpc_check_real_lit h) (has_cpc_check_node_lit hb)
-     (has_cpc_check_node_dt_quant h) (has_cpc_check_pool_lt hb) (has_cpc_check_op_core hb)
+     (has_cpc_check_node_dt_quant h) (has_cpc_check_pool_lt hb) (has_cpc_rd_u32 hb)
+     (has_cpc_op_child_at hb) (has_cpc_node_spack hb) (has_cpc_check_op_core hb)
      (has_cpc_check_op_int hb) (has_cpc_check_op_real h) (has_cpc_check_op_bv_idx hb)
      (has_cpc_check_op_bv_simple hb)),
    SpecEntry.Impl.of (cpc_check_node_table_mode_wp Γ (has_cpc_check_one_node_mode h)),

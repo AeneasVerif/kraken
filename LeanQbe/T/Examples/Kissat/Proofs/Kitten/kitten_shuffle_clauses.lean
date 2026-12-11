@@ -130,21 +130,21 @@ private theorem k3sh_collect_if_wp {Γ : Env} {Q : Post []} {X : XPost}
           K3ShuffleMem E kPtr s.2 Rtail ms) ?_ ?_
       · rintro _J3 ⟨rng', ks'⟩ m3 ⟨hinv', hmv', hna', hnv', hnc', hac', hal', hht', hm3⟩
         rw [Blocks.get_here, wp_let_add_eq]
-        simp only [Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
+        simp only [Arg.val, lift2]
         rw [wp_jump]
         exact hJ rng' ks' m3 hinv' hmv' hna' hnv' hnc' hac' hal' hht' hm3
       · intro J3 hJ3
         have hJ3_hold : Unit → _ := fun () => hJ3
         clear hJ3
         rw [wp_let_cmp_eq (hm := rfl), wp_jnz]
-        simp only [cast_eq, Arg.val, liftCmp, CmpOp.evalBits, Ty.hasFloat]
+        simp only [cast_eq, Arg.val, liftCmp, CmpOp.evalBits]
         refine ⟨fun heq_bv => ?_, fun _ => by
           rw [wp_jump]
           have hinv' := kittenInv_arena_above hinv0 (har_len.trans hsh0.arena_len.symm) har_old
           exact hJ3_hold () (rng0, { ks0 with arena := ar }) m2
             ⟨hinv', hmv0, rfl, rfl, rfl, rfl, rfl, rfl, hm2_eq ▸ hmc⟩⟩
         rw [wp_let_cmp_eq (hm := rfl), wp_jnz]
-        simp only [cast_eq, Arg.val, liftCmp, CmpOp.evalBits, Ty.hasFloat]
+        simp only [cast_eq, Arg.val, liftCmp, CmpOp.evalBits]
         refine ⟨fun hgt_bv => ?_, fun _ => by
           rw [wp_jump]
           have hinv' := kittenInv_arena_above hinv0 (har_len.trans hsh0.arena_len.symm) har_old
@@ -184,10 +184,10 @@ private theorem k3sh_collect_if_wp {Γ : Env} {Q : Post []} {X : XPost}
       have hJ2_hold : Unit → _ := fun () => hJ2
       clear hJ2
       rw [wp_let_cmp_eq (hm := rfl), wp_jnz]
-      simp only [cast_eq, Arg.val, liftCmp, CmpOp.evalBits, Ty.hasFloat]
+      simp only [cast_eq, Arg.val, liftCmp, CmpOp.evalBits]
       refine ⟨fun hne_bv => ?_, fun _ => by rw [wp_jump]; exact hJ2_hold () () mc rfl⟩
       rw [wp_let_cmp_eq (hm := rfl), wp_jnz]
-      simp only [cast_eq, Arg.val, liftCmp, CmpOp.evalBits, Ty.hasFloat]
+      simp only [cast_eq, Arg.val, liftCmp, CmpOp.evalBits]
       refine ⟨fun hult_bv => ?_, fun _ => by rw [wp_jump]; exact hJ2_hold () () mc rfl⟩
       have hJ_hold : Unit → _ := fun () => ihc
       clear ihc
@@ -296,7 +296,7 @@ private theorem k3sh_watches_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
     have hblit : (BitVec.ofNat 32 lit).toNat = lit := by
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlit_b]
     rw [wp_let_cmp_eq (hm := rfl), wp_jnz]
-    simp only [cast_eq, Arg.val, liftCmp, CmpOp.evalBits, Ty.hasFloat]
+    simp only [cast_eq, Arg.val, liftCmp, CmpOp.evalBits]
     refine ⟨fun hlt_bv => ?_, fun _ =>
       hRest rng ks mc hinv hmv hna hnv hnc hac hal hht hmc⟩
     rw [BitVec.ult_iff_toNat_lt, hblit] at hlt_bv
@@ -374,7 +374,7 @@ private theorem k3sh_qlink_next_wp {Γ : Env} {Q : Post []} {X : XPost}
             args := (Arg.var kPtr, Arg.var p.fst, ()) } fun p =>
         Expr.store (t := i32) (Arg.var val) (Arg.var p.fst) (Expr.jump J ()))) m0 := by
   rw [wp_let_cmp_eq (hm := rfl), wp_jnz]
-  simp only [cast_eq, Arg.val, liftCmp, CmpOp.evalBits, Ty.hasFloat]
+  simp only [cast_eq, Arg.val, liftCmp, CmpOp.evalBits]
   refine ⟨fun hlt => ?_, fun _ => ?_⟩
   · rw [BitVec.ult_iff_toNat_lt] at hlt
     have hc_lt : c.toNat < ks.qnext.length := by rw [hqn]; omega
@@ -430,7 +430,7 @@ private theorem k3sh_qlink_prev_wp {Γ : Env} {Q : Post []} {X : XPost}
             args := (Arg.var kPtr, Arg.var p.fst, ()) } fun p =>
         Expr.store (t := i32) (Arg.var val) (Arg.var p.fst) (Expr.jump J ()))) m0 := by
   rw [wp_let_cmp_eq (hm := rfl), wp_jnz]
-  simp only [cast_eq, Arg.val, liftCmp, CmpOp.evalBits, Ty.hasFloat]
+  simp only [cast_eq, Arg.val, liftCmp, CmpOp.evalBits]
   refine ⟨fun hlt => ?_, fun _ => ?_⟩
   · rw [BitVec.ult_iff_toNat_lt] at hlt
     have hc_lt : c.toNat < ks.qprev.length := by rw [hqp]; omega
@@ -559,7 +559,7 @@ private theorem k3sh_queue_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
     have hbqs : (BitVec.ofNat 32 qs).toNat = qs := by
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hqs_b]
     rw [wp_let_cmp_eq (hm := rfl), wp_jnz]
-    simp only [cast_eq, Arg.val, liftCmp, CmpOp.evalBits, Ty.hasFloat]
+    simp only [cast_eq, Arg.val, liftCmp, CmpOp.evalBits]
     refine ⟨fun hlt_bv => ?_, fun _ =>
       hRest rng ks mc hinv hmv hna hnv hnc hac hal hht hmc⟩
     rw [BitVec.ult_iff_toNat_lt, hbqs, hnv0] at hlt_bv

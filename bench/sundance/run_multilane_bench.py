@@ -6,7 +6,7 @@ Builds and drives:
   - `sun_c0_x64`    : `sundanceSolverMod` compiled via `PrintC` -> `clang -O3 -fwrapv`
   - `sun_qbe_arm64` : `sundanceSolverMod` compiled to native `aarch64` via `LeanQbe` (`toAsmAligned`)
   - `sun_c0_arm64`  : `sundanceSolverMod` compiled via `PrintC` -> `aarch64-clang -O3`
-  - `sun_chk_qbe`   : standalone `checkCoreExtMod` (`292` fns, `<= std3`, or `--checker legacy` `sundanceCheckModule`) compiled via `LeanQbe`
+  - `sun_chk_qbe`   : standalone `checkCoreExtMod` (`398` fns, `<= std3`, or `--checker legacy` `sundanceCheckModule`) compiled via `LeanQbe`
   - `sun_chk_c0`    : standalone `checkCoreExtMod` (`<= std3`, or `--checker legacy`) compiled via `clang -O3`
   - `sun_chk_fi`    : standalone verified `Verified6` (`FastInterp` `Pack64VM`, `<= std3`)
   - Optional external SMT solvers (`z3`, `cvc5`, `bitwuzla`) when installed
@@ -200,31 +200,19 @@ private def compileOneAsm (f : Fn) : Except String String :=
         "sundance_cdclt_solve",
         "sundance_cdclt_solve_fe_bytes",
         "sundance_lira_solve_smt2",
+        "sundance_lira_solve_fe_only",
         "sundance_lira_solve_cpcp",
     )
     pinned_lit = ", ".join(f'"{s}"' for s in pinned_roots)
-    extra_imp = (
-        "\nimport LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia"
+    chk_imp = (
+        "import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia"
         if checker == "checkcore"
-        else ""
+        else "import LeanQbe.T.Examples.Sundance.Check.Full"
     )
-    extra_open = (
-        "\nopen LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia (checkCoreExtMod)"
+    chk_open = (
+        "open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia (checkCoreExtMod)"
         if checker == "checkcore"
-        else ""
-    )
-    solver_shim_decl = (
-        '\\nextern uint64_t sundance_check_bytes(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);'
-        if checker == "checkcore"
-        else ""
-    )
-    solver_raw_fns = (
-        """let dropNames := (checkCoreExtMod.fns.map Fn.name) ++
-      (LeanQbe.T.Examples.Sundance.Check.sundanceCheckNewFns.map Fn.name)
-    let rawFns := checkCoreExtMod.fns ++
-      (sundanceSolverMod.fns.filter fun f => !dropNames.contains f.name)"""
-        if checker == "checkcore"
-        else "let rawFns := sundanceSolverMod.fns"
+        else "open LeanQbe.T.Examples.Sundance.Check"
     )
     chk_raw_fns = "checkCoreExtMod.fns" if checker == "checkcore" else "sundanceCheckModule.fns"
     return f"""import LeanQbe.T.Flat
@@ -234,14 +222,14 @@ import LeanQbe.T.MainInline
 import LeanQbe.T.Driver
 import LeanQbe.T.PrintC
 {isa_imp}
-import LeanQbe.T.Examples.Sundance.Check.Full
-import LeanQbe.T.Examples.Sundance.Src.Driver{extra_imp}
+{chk_imp}
+import LeanQbe.T.Examples.Sundance.Src.Driver
 
 set_option autoImplicit false
 
 open LeanQbe.T
-open LeanQbe.T.Examples.Sundance.Check
-open LeanQbe.T.Examples.Sundance.Src.Driver{extra_open}
+{chk_open}
+open LeanQbe.T.Examples.Sundance.Src.Driver
 
 private def pinnedRoots : List String := [{pinned_lit}]
 private def numShards : Nat := {NUM_SHARDS}
@@ -312,7 +300,7 @@ def main (args : List String) : IO Unit := do
   }}
 
   if modes.contains "solver_c99" || modes.contains "solver_asm" then
-    {solver_raw_fns}
+    let rawFns := sundanceSolverMod.fns
     let symMap ← match PrintC.buildSymMap rawFns with
       | .ok m => pure m
       | .error e => throw (IO.userError s!"buildSymMap solver: {{e}}")
@@ -327,7 +315,7 @@ def main (args : List String) : IO Unit := do
     }}
     let inlSolver := abiMod.fns
     if modes.contains "solver_c99" then
-      emitShardedC99 "sundance_solver" outDir "{solver_shim_decl}" inlSolver
+      emitShardedC99 "sundance_solver" outDir "" inlSolver
     if modes.contains "solver_asm" then
       emitShardedAsm "sundance_solver_{arch_tag}" outDir inlSolver
 
@@ -499,26 +487,16 @@ SUNDANCE_SOLVER_BENCH_CLI_C = r"""
 #include <time.h>
 #include <unistd.h>
 
-#ifndef SUNDANCE_CHECKER_CHECKCORE
-#define SUNDANCE_CHECKER_CHECKCORE 1
-#endif
-
-/* Public entrypoints in `sundanceSolverMod` (linked with unified `checkCoreExtMod` when enabled) */
-#if SUNDANCE_CHECKER_CHECKCORE
+/* Public entrypoints in `sundanceSolverMod` (embeds unified `checkCoreExtMod` natively) */
 extern uint64_t cpc_check_sundance_core_bytes(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
-/* 1-line ABI shim so `Driver.lean` (`sundance_solve_and_check`) uses `cpc_check_sundance_core_bytes`. */
-uint64_t sundance_check_bytes(uint64_t in0_ptr, uint64_t in0_len,
-                              uint64_t cert_ptr, uint64_t cert_len,
-                              uint64_t work_ptr, uint64_t work_len) {
-  return cpc_check_sundance_core_bytes(in0_ptr, in0_len, cert_ptr, cert_len, work_ptr, work_len);
-}
-#endif
 extern uint64_t sundance_solve_smt2_bytes(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
 extern uint64_t sundance_solve_and_check(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
 extern uint64_t sundance_frontend_query_bytes(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
 extern uint64_t kissat_solve_bytes(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
 extern uint64_t sundance_prop_close_frontend(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
 extern uint64_t sundance_bv_can_route_prob(uint64_t,uint64_t,uint64_t,uint64_t);
+extern uint64_t sundance_bv_elim_can_route(uint64_t,uint64_t,uint64_t,uint64_t);
+extern uint64_t sundance_bv_elim_solve_scpr(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
 extern uint64_t sundance_bvpoly_try_emit(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
 extern uint64_t sundance_bv_lower_prob(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
 extern uint64_t bv_solve_bytes(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
@@ -527,8 +505,10 @@ extern uint64_t sundance_cdclt_init(uint64_t,uint64_t,uint32_t,uint32_t,uint32_t
 extern uint32_t sundance_cdclt_load_prob_bytes(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
 extern uint64_t sundance_cdclt_solve(uint64_t,uint32_t);
 extern uint64_t sundance_cdclt_solve_fe_bytes(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
-extern uint64_t sundance_lira_solve_smt2(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
+extern uint64_t sundance_lira_solve_fe_only(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
 extern uint64_t sundance_lira_solve_cpcp(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
+extern uint64_t sundance_nop_solve_fe_bytes(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
+extern uint64_t sundance_validate_model_bytes(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
 
 #define THEORY_UF       (1u << 0)
 #define THEORY_LIA      (1u << 1)
@@ -595,7 +575,7 @@ static int prob_has_arith_preds_or_div(const uint8_t *p, uint64_t plen) {
   if (node_off + (uint64_t)nn * 16ULL > plen) return 0;
   for (uint32_t i = 0u; i < nn; i++) {
     uint32_t op = rd32(p, node_off + (uint64_t)i * 16ULL + 8ULL) & 0xFFFFu;
-    if (op >= 0x0025u && op <= 0x003Eu) return 1;
+    if (op >= 0x0020u && op <= 0x003Eu) return 1;
   }
   return 0;
 }
@@ -644,8 +624,9 @@ static uint64_t run_stage1_solve_only(const uint8_t *in_ptr, size_t in_len,
   uint32_t triv = rd32(fe_buf, 76u);
   uint32_t ncl = rd32(fe_buf, 32u);
   uint32_t unsup = rd32(fe_buf, 84u);
+  uint32_t n_cs = rd32(fe_buf, 96u);
   uint32_t aoff = rd32(fe_buf, 100u);
-  if (plen == 0ULL || poff + plen > fe_cap || (unsup & ~UNSUP_ARRAY) != 0u) {
+  if (plen == 0ULL || poff + plen > fe_cap || (unsup & ~UNSUP_ARRAY) != 0u || n_cs > 1u) {
     return 0ULL;
   }
 
@@ -656,47 +637,72 @@ static uint64_t run_stage1_solve_only(const uint8_t *in_ptr, size_t in_len,
                               (uint64_t)(uintptr_t)eng_work, eng_wcap, eff_fuel);
   }
   if ((tmask & THEORY_BV) != 0u) {
-    if ((tmask & ~(THEORY_BV | THEORY_LIA)) != 0u ||
+    if ((tmask & ~(THEORY_BV | THEORY_LIA)) == 0u &&
         sundance_bv_can_route_prob((uint64_t)(uintptr_t)(fe_buf + poff), plen,
-                                   (uint64_t)(uintptr_t)eng_work, eng_wcap) == 0ULL) {
-      return 0ULL;
+                                   (uint64_t)(uintptr_t)eng_work, eng_wcap) != 0ULL) {
+      uint64_t bvp64 = sundance_bvpoly_try_emit(
+          (uint64_t)(uintptr_t)(fe_buf + poff), plen,
+          (uint64_t)(uintptr_t)aux_buf, scpr_cap,
+          (uint64_t)(uintptr_t)eng_work, eng_wcap);
+      if (bvp64 > 0ULL) return 20ULL;
+      uint64_t bvp32 = sundance_bv_lower_prob(
+          (uint64_t)(uintptr_t)(fe_buf + poff), plen,
+          (uint64_t)(uintptr_t)aux_buf, scpr_cap,
+          (uint64_t)(uintptr_t)eng_work, eng_wcap);
+      if (bvp32 == 0ULL) return 0ULL;
+      return bv_solve_bytes((uint64_t)(uintptr_t)aux_buf, bvp32,
+                            (uint64_t)(uintptr_t)eng_work, eng_wcap, eff_fuel);
     }
-    uint64_t bvp64 = sundance_bvpoly_try_emit(
-        (uint64_t)(uintptr_t)(fe_buf + poff), plen,
-        (uint64_t)(uintptr_t)aux_buf, scpr_cap,
-        (uint64_t)(uintptr_t)eng_work, eng_wcap);
-    if (bvp64 > 0ULL) return 20ULL;
-    uint64_t bvp32 = sundance_bv_lower_prob(
-        (uint64_t)(uintptr_t)(fe_buf + poff), plen,
-        (uint64_t)(uintptr_t)aux_buf, scpr_cap,
-        (uint64_t)(uintptr_t)eng_work, eng_wcap);
-    if (bvp32 == 0ULL) return 0ULL;
-    return bv_solve_bytes((uint64_t)(uintptr_t)aux_buf, bvp32,
-                          (uint64_t)(uintptr_t)eng_work, eng_wcap, eff_fuel);
+    if ((tmask & ~(THEORY_BV | THEORY_LIA | THEORY_ARRAY | THEORY_UF)) == 0u &&
+        sundance_bv_elim_can_route((uint64_t)(uintptr_t)(fe_buf + poff), plen,
+                                   (uint64_t)(uintptr_t)eng_work, eng_wcap) != 0ULL) {
+      return sundance_bv_elim_solve_scpr(
+          (uint64_t)(uintptr_t)(fe_buf + poff), plen | ((uint64_t)fuel32 << 32),
+          (uint64_t)(uintptr_t)aux_buf, scpr_cap,
+          (uint64_t)(uintptr_t)eng_work, eng_wcap);
+    }
+    return 0ULL;
   }
   if (can_route_cdclt(tmask, fe_buf + poff, plen)) {
     const uint8_t *prob_p = fe_buf + poff;
     uint32_t nn_est = (plen >= 64ULL) ? (uint32_t)(prob_p[16] | (prob_p[17] << 8) | (prob_p[18] << 16)) : 128u;
-    uint32_t cap_t = (nn_est + 256u < 256u) ? 256u : (nn_est + 256u);
+    uint32_t max_by_mem = (uint32_t)(eng_wcap / 10240ULL);
+    uint32_t want_t = nn_est * 4u + 1024u;
+    if (want_t > max_by_mem) want_t = max_by_mem;
+    uint32_t cap_t = (nn_est + 256u > want_t) ? (nn_est + 256u) : want_t;
+    if (cap_t < 256u) cap_t = 256u;
     uint64_t st_h = sundance_cdclt_init((uint64_t)(uintptr_t)eng_work, eng_wcap,
                                         cap_t, cap_t * 4u, cap_t * 16u);
-    if (st_h == 0ULL) return 0ULL;
-    uint64_t aptr = (aoff > 0u && (uint64_t)aoff < fe_cap) ? (uint64_t)(uintptr_t)(fe_buf + aoff) : 0ULL;
-    uint64_t alen = (aptr != 0ULL) ? (fe_cap - (uint64_t)aoff) : 0ULL;
-    if (!sundance_cdclt_load_prob_bytes(st_h, (uint64_t)(uintptr_t)prob_p, plen, aptr, alen)) {
-      return 0ULL;
+    if (st_h == 0ULL && cap_t > 256u) {
+      st_h = sundance_cdclt_init((uint64_t)(uintptr_t)eng_work, eng_wcap, 256u, 1024u, 4096u);
     }
-    return sundance_cdclt_solve(st_h, fuel32);
+    uint64_t crc = 0ULL;
+    if (st_h != 0ULL) {
+      uint64_t aptr = (aoff > 0u && (uint64_t)aoff < fe_cap) ? (uint64_t)(uintptr_t)(fe_buf + aoff) : 0ULL;
+      uint64_t alen = (aptr != 0ULL) ? (fe_cap - (uint64_t)aoff) : 0ULL;
+      if (sundance_cdclt_load_prob_bytes(st_h, (uint64_t)(uintptr_t)prob_p, plen, aptr, alen)) {
+        crc = sundance_cdclt_solve(st_h, fuel32);
+      }
+    }
+    if (crc != 0ULL || (tmask & THEORY_LIA) == 0u) return crc;
   }
   if ((tmask & ~(THEORY_LIA | THEORY_LRA | THEORY_UF)) == 0u) {
-    return sundance_lira_solve_smt2((uint64_t)(uintptr_t)in_ptr, (uint64_t)in_len,
-                                    0ULL, 0ULL,
-                                    (uint64_t)(uintptr_t)eng_work, eng_wcap);
+    uint64_t pk_fe = (fe_cap > 0xFFFFFFFFULL ? 0xFFFFFFFFULL : fe_cap) | ((uint64_t)fuel32 << 32);
+    return sundance_lira_solve_fe_only((uint64_t)(uintptr_t)fe_buf, pk_fe,
+                                       0ULL, 0ULL,
+                                       (uint64_t)(uintptr_t)eng_work, eng_wcap);
+  }
+  if ((tmask & ~(THEORY_LIA | THEORY_LRA | THEORY_UF | THEORY_ARRAY |
+                 THEORY_QUANT | THEORY_DT)) == 0u) {
+    uint64_t pk_fe = (fe_cap > 0xFFFFFFFFULL ? 0xFFFFFFFFULL : fe_cap) | ((uint64_t)fuel32 << 32);
+    return sundance_nop_solve_fe_bytes((uint64_t)(uintptr_t)fe_buf, pk_fe,
+                                       (uint64_t)(uintptr_t)aux_buf, scpr_cap,
+                                       (uint64_t)(uintptr_t)eng_work, eng_wcap);
   }
   return 0ULL;
 }
 
-/* Stage 2: Solver + full `CPCP` / model `"SCPR"` emission, prior to `sundance_check_bytes`. */
+/* Stage 2: Solver + full `CPCP` / model `"SCPR"` emission, prior to `cpc_check_sundance_core_bytes`. */
 static uint64_t run_stage2_solve_emit(const uint8_t *in_ptr, size_t in_len,
                                       size_t out_cap, uint8_t *work_ptr, size_t work_cap,
                                       uint32_t fuel32) {
@@ -728,7 +734,8 @@ static uint64_t run_stage2_solve_emit(const uint8_t *in_ptr, size_t in_len,
   uint64_t poff = (uint64_t)rd32(fe_buf, 48u);
   uint64_t plen = (uint64_t)rd32(fe_buf, 52u);
   uint32_t unsup = rd32(fe_buf, 84u);
-  if (plen == 0ULL || poff + plen > fe_cap || (unsup & ~UNSUP_ARRAY) != 0u) {
+  uint32_t n_cs = rd32(fe_buf, 96u);
+  if (plen == 0ULL || poff + plen > fe_cap || (unsup & ~UNSUP_ARRAY) != 0u || n_cs > 1u) {
     return 0ULL;
   }
   uint64_t pk_fe = (fe_cap > 0xFFFFFFFFULL ? 0xFFFFFFFFULL : fe_cap) | fuel_hi;
@@ -738,25 +745,52 @@ static uint64_t run_stage2_solve_emit(const uint8_t *in_ptr, size_t in_len,
                                         (uint64_t)(uintptr_t)eng_work, eng_wcap);
   }
   if ((tmask & THEORY_BV) != 0u) {
-    if ((tmask & ~(THEORY_BV | THEORY_LIA)) != 0u ||
+    if ((tmask & ~(THEORY_BV | THEORY_LIA)) == 0u &&
         sundance_bv_can_route_prob((uint64_t)(uintptr_t)(fe_buf + poff), plen,
-                                   (uint64_t)(uintptr_t)eng_work, eng_wcap) == 0ULL) {
-      return 0ULL;
+                                   (uint64_t)(uintptr_t)eng_work, eng_wcap) != 0ULL) {
+      return sundance__drv__drv_solve_bv_prob_to_scpr(
+          (uint64_t)(uintptr_t)(fe_buf + poff), plen | fuel_hi,
+          (uint64_t)(uintptr_t)scpr_buf, scpr_cap,
+          (uint64_t)(uintptr_t)eng_work, eng_wcap);
     }
-    return sundance__drv__drv_solve_bv_prob_to_scpr(
-        (uint64_t)(uintptr_t)(fe_buf + poff), plen | fuel_hi,
-        (uint64_t)(uintptr_t)scpr_buf, scpr_cap,
-        (uint64_t)(uintptr_t)eng_work, eng_wcap);
+    if ((tmask & ~(THEORY_BV | THEORY_LIA | THEORY_ARRAY | THEORY_UF)) == 0u &&
+        sundance_bv_elim_can_route((uint64_t)(uintptr_t)(fe_buf + poff), plen,
+                                   (uint64_t)(uintptr_t)eng_work, eng_wcap) != 0ULL) {
+      return sundance_bv_elim_solve_scpr(
+          (uint64_t)(uintptr_t)(fe_buf + poff), plen | fuel_hi,
+          (uint64_t)(uintptr_t)scpr_buf, scpr_cap,
+          (uint64_t)(uintptr_t)eng_work, eng_wcap);
+    }
+    return 0ULL;
   }
   if (can_route_cdclt(tmask, fe_buf + poff, plen)) {
-    return sundance_cdclt_solve_fe_bytes((uint64_t)(uintptr_t)fe_buf, pk_fe,
+    uint64_t rc = sundance_cdclt_solve_fe_bytes((uint64_t)(uintptr_t)fe_buf, pk_fe,
+                                                (uint64_t)(uintptr_t)scpr_buf, scpr_cap,
+                                                (uint64_t)(uintptr_t)eng_work, eng_wcap);
+    if ((tmask & THEORY_LIA) != 0u &&
+        (rc == 0ULL || (rc == 10ULL && rd32(scpr_buf, 0u) == 0x52504353u &&
+                        32ULL + (uint64_t)rd32(scpr_buf, 12u) <= scpr_cap &&
+                        (uint64_t)rd32(scpr_buf, 16u) + (uint64_t)rd32(scpr_buf, 20u) <= scpr_cap &&
+                        sundance_validate_model_bytes(
+                            (uint64_t)(uintptr_t)(scpr_buf + 32), rd32(scpr_buf, 12u),
+                            (uint64_t)(uintptr_t)(scpr_buf + rd32(scpr_buf, 16u)),
+                            rd32(scpr_buf, 20u), (uint64_t)(uintptr_t)eng_work, eng_wcap) != 1ULL))) {
+      return sundance_nop_solve_fe_bytes((uint64_t)(uintptr_t)fe_buf, pk_fe,
                                          (uint64_t)(uintptr_t)scpr_buf, scpr_cap,
                                          (uint64_t)(uintptr_t)eng_work, eng_wcap);
+    }
+    return rc;
   }
   if ((tmask & ~(THEORY_LIA | THEORY_LRA | THEORY_UF)) == 0u) {
-    return sundance_lira_solve_cpcp((uint64_t)(uintptr_t)in_ptr, (uint64_t)in_len,
+    return sundance_lira_solve_cpcp((uint64_t)(uintptr_t)(fe_buf + poff), plen,
                                     (uint64_t)(uintptr_t)scpr_buf, scpr_cap,
                                     (uint64_t)(uintptr_t)eng_work, eng_wcap);
+  }
+  if ((tmask & ~(THEORY_LIA | THEORY_LRA | THEORY_UF | THEORY_ARRAY |
+                 THEORY_QUANT | THEORY_DT)) == 0u) {
+    return sundance_nop_solve_fe_bytes((uint64_t)(uintptr_t)fe_buf, pk_fe,
+                                       (uint64_t)(uintptr_t)scpr_buf, scpr_cap,
+                                       (uint64_t)(uintptr_t)eng_work, eng_wcap);
   }
   return 0ULL;
 }
@@ -1030,12 +1064,14 @@ def _bench_source_fingerprint(root: Path, checker: str = "checkcore") -> str:
     h.update(SUNDANCE_SOLVER_BENCH_CLI_C.encode("utf-8"))
     h.update(SUNDANCE_CHECK_BENCH_CLI_C.encode("utf-8"))
     h.update(_build_chk_fi_lean_source(checker).encode("utf-8"))
-    for sub in (
+    sub_dirs = [
         "LeanQbe/T/Examples/Sundance/Src",
-        "LeanQbe/T/Examples/Sundance/Check",
         "LeanQbe/T/Examples/Cpc/CheckCore/Src",
         "LeanQbe/T/Examples/GrindCheckers",
-    ):
+    ]
+    if checker == "legacy":
+        sub_dirs.append("LeanQbe/T/Examples/Sundance/Check")
+    for sub in sub_dirs:
         d = root / sub
         if d.is_dir():
             for fp in sorted(d.rglob("*.lean")):
@@ -1859,7 +1895,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--checker",
         choices=("checkcore", "legacy"),
         default="checkcore",
-        help="Proof checker backend (`checkcore`: unified 292-fn checkCoreExtMod; `legacy`: 145-fn sundanceCheckModule).",
+        help="Proof checker backend (`checkcore`: unified 398-fn checkCoreExtMod; `legacy`: 145-fn sundanceCheckModule).",
     )
     return ap
 

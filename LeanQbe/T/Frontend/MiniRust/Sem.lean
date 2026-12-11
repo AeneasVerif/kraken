@@ -22,8 +22,6 @@ matching AeneasBelt's MiniRust foundation (Hostert, Zeng, Protzenko, Ho):
 3. **1-Step Function (`stepStmt`, `stepTerm`, `step`)** and **Total-Correctness Weakest
    Precondition (`MrSafeExec`, `MrWp`)** matching AeneasBelt's adequacy contract:
    `⊢ MrWp tgt calleeEnv f args mem Q A`.
-4. **`MiniRustAdapter` Interface**: thin adapter record so swapping to AeneasBelt's exact
-   Lean MiniRust AST when published is a drop-in adapter.
 
 Zero external dependencies (`<= std3`, `0` sorry).
 -/
@@ -738,39 +736,13 @@ def MrWpFrame (tgt : TargetSpec) (calleeEnv : MrFnEnv) (f : MrFunc) (slots : Lis
     (Q : MrVal → MrMem → Prop) (A : MrMem → Prop) : Prop :=
   MrSafeExec tgt calleeEnv f Q A (initFrameWithFrame f slots frameBase args mem)
 
-/-! ## 7. `MiniRustAdapter` Interface (Drop-In Bridge for Upstream AeneasBelt) -/
-
-/-- Drop-in adapter interface connecting an external Lean MiniRust formalization (e.g.,
-AeneasBelt's published `MiniRust` AST & `wp_mdl` adequacy theorem) to `LeanQbe.T.Frontend.MiniRust`.
-Once upstream AeneasBelt is pinned, instantiating this structure transfers AeneasBelt's
-adequacy theorem directly through `compileFunc_sound` / `compileProgram_sound` to verified
-`LeanQbe.T` IR and native x86-64 / AArch64 machine code. -/
-structure MiniRustAdapter (ExtFunc ExtVal ExtMem : Type) where
-  tgt : TargetSpec
-  lowerFunc : ExtFunc → Option MrFunc
-  valBridge : ExtVal → MrVal → Prop
-  memBridge : ExtMem → MrMem → Prop
-  extWp : ExtFunc → List ExtVal → ExtMem → (ExtVal → ExtMem → Prop) → (ExtMem → Prop) → Prop
-  adequacy :
-    ∀ (ef : ExtFunc) (mf : MrFunc) (calleeEnv : MrFnEnv)
-      (eargs : List ExtVal) (margs : List MrVal) (emem : ExtMem) (mmem : MrMem)
-      (Q : ExtVal → ExtMem → Prop) (A : ExtMem → Prop),
-      lowerFunc ef = some mf →
-      eargs.length = margs.length →
-      (∀ i (h1 : i < eargs.length) (h2 : i < margs.length), valBridge eargs[i] margs[i]) →
-      memBridge emem mmem →
-      extWp ef eargs emem Q A →
-      MrWp tgt calleeEnv mf margs mmem
-        (fun mv mm => ∃ ev em, valBridge ev mv ∧ memBridge em mm ∧ Q ev em)
-        (fun mm => ∃ em, memBridge em mm ∧ A em)
-
 end
 
-/-! ## 8. Foundational `MrITree` & `MrSafeExec` Lemmas -/
+/-! ## 7. Foundational `MrITree` & `MrSafeExec` Lemmas -/
 
 public section
 
-theorem MrITree.wp_mono {R : Type} {Q Q' : R → Prop} {A A' : Prop}
+private theorem MrITree.wp_mono {R : Type} {Q Q' : R → Prop} {A A' : Prop}
     (hQ : ∀ r, Q r → Q' r) (hA : A → A') :
     ∀ {t : MrITree R}, t.wp Q A → t.wp Q' A'
   | .ret _, h => hQ _ h
@@ -779,16 +751,6 @@ theorem MrITree.wp_mono {R : Type} {Q Q' : R → Prop} {A A' : Prop}
   | .vis .abort _, h => hA h
   | .vis (.demonic _) k, h => fun x => MrITree.wp_mono hQ hA (t := k x) (h x)
   | .vis (.angelic _) k, ⟨x, hx⟩ => ⟨x, MrITree.wp_mono hQ hA (t := k x) hx⟩
-
-theorem MrITree.wp_bind {A B : Type} {Q : B → Prop} {E : Prop}
-    {f : A → MrITree B} :
-    ∀ {t : MrITree A}, t.wp (fun a => (f a).wp Q E) E → (t.bind f).wp Q E
-  | .ret _, h => h
-  | .tau t, h => MrITree.wp_bind (t := t) h
-  | .vis .ub _, h => False.elim h
-  | .vis .abort _, h => h
-  | .vis (.demonic _) k, h => fun x => MrITree.wp_bind (t := k x) (h x)
-  | .vis (.angelic _) k, ⟨x, hx⟩ => ⟨x, MrITree.wp_bind (t := k x) hx⟩
 
 /-- One-step introduction rule for `MrSafeExec`: if a single `step` lands in `MrSafeExec`
 (or `Q` / `A`), then `MrSafeExec` holds for `st`. -/

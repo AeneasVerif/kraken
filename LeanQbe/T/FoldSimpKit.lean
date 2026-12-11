@@ -38,6 +38,10 @@ theorem evalFloat1_core
     (fun f a _ hw r hr => by
       dsimp only [evalFloat1] at hr; simp only [Option.some.injEq] at hr; subst hr
       exact evalFloatLeaf_core f _ hw)
+    (fun a _ hw r hr => by
+      dsimp only [evalFloat1] at hr; simp only [Option.some.injEq] at hr; subst hr; exact hw)
+    (fun _ a _ hw r hr => by
+      dsimp only [evalFloat1] at hr; simp only [Option.some.injEq] at hr; subst hr; exact hw)
     (fun s u a₁ a₂ _ hm r hr => by
       dsimp only [evalFloat1, Option.bind_eq_bind] at hr
       simp only [Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at hr
@@ -54,6 +58,10 @@ theorem evalFloat2_core
     (fun f a b _ hw r hr => by
       dsimp only [evalFloat2] at hr; simp only [Option.some.injEq] at hr; subst hr
       exact evalFloatLeaf_core f _ hw)
+    (fun a _ _ hw r hr => by
+      dsimp only [evalFloat2] at hr; simp only [Option.some.injEq] at hr; subst hr; exact hw)
+    (fun _ a _ _ hw r hr => by
+      dsimp only [evalFloat2] at hr; simp only [Option.some.injEq] at hr; subst hr; exact hw)
     (fun s u a₁ a₂ b₁ b₂ _ hm r hr => by
       dsimp only [evalFloat2, Option.bind_eq_bind] at hr
       simp only [Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at hr
@@ -70,6 +78,10 @@ theorem evalFloat3_core
     (fun f a b c _ hw r hr => by
       dsimp only [evalFloat3] at hr; simp only [Option.some.injEq] at hr; subst hr
       exact evalFloatLeaf_core f _ hw)
+    (fun a _ _ _ hw r hr => by
+      dsimp only [evalFloat3] at hr; simp only [Option.some.injEq] at hr; subst hr; exact hw)
+    (fun _ a _ _ _ hw r hr => by
+      dsimp only [evalFloat3] at hr; simp only [Option.some.injEq] at hr; subst hr; exact hw)
     (fun s u a₁ a₂ b₁ b₂ c₁ c₂ _ hm r hr => by
       dsimp only [evalFloat3, Option.bind_eq_bind] at hr
       simp only [Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at hr
@@ -86,12 +98,10 @@ theorem evalConvertFloat_core (src dst : Fmt) (b : BitVec src.width)
 
 theorem float_eval?_sound {t : Ty} {res : Tup Val [t]} {post : Tup Val [t] → Prop}
     (ev : Option (Val t)) (h : ev.map (·, ()) = some res)
-    (hguard : if !t.isFloatTree then False else ∀ r, ev = some r → post (r, ())) :
+    (hguard : ∀ r, ev = some r → post (r, ())) :
     post res := by
   simp only [Option.map_eq_some_iff] at h; rcases h with ⟨r, hr, rfl⟩
-  by_cases hf : !t.isFloatTree
-  · simp [hf] at hguard
-  · simp only [hf, Bool.false_eq_true, ↓reduceIte] at hguard; exact hguard r hr
+  exact hguard r hr
 
 /-! ## `AlgebraicSimpKit`: tree lifting, ternlog, and strength reduction -/
 
@@ -321,8 +331,7 @@ theorem Op.rewrite_wp_core {rs : List Ty} (op : Op Val rs) (P : Tup Val rs → P
       | some m =>
         obtain ⟨hm, hpow⟩ := findPow2_spec_core hfm; subst hpow
         first
-        | (simp only [Op.wp, OpCode.wp_udiv, op2, OpCode.wp_lshr, Ty.hasFloat,
-            Bool.false_eq_true, ↓reduceIte, lift2, vals, Arg.val_imm] at hw ⊢
+        | (simp only [Op.wp, OpCode.wp_udiv, op2, OpCode.wp_lshr, lift2, vals, Arg.val_imm] at hw ⊢
            rw [udiv_twoPow_core hm]; exact hw.2)
         | (simp only [Op.wp, OpCode.wp_urem, op2, OpCode.wp_and, lift2, vals, Arg.val_imm] at hw ⊢
            rw [urem_twoPow_core hm]; exact hw.2)

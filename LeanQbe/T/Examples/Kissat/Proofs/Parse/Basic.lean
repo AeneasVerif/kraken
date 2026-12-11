@@ -58,25 +58,14 @@ public theorem activateArrs_sub_parseClause : activateArrs ⊆ parseClauseArrs :
 public theorem tumbleFinishArrs_sub_parse : tumbleFinishArrs ⊆ parseArrs := by decide
 public theorem parseClauseArrs_sub_parse : parseClauseArrs ⊆ parseArrs := by decide
 
-/-- Merge updated array values for subset `sub` onto existing `ArrVals`. -/
-@[expose] public def mergeArrVals (sub : List ArrayFieldTag) (vs' vs : ArrVals) : ArrVals :=
-  ArrVals.ofFn fun a => if a ∈ sub then vs' a else vs a
-
-public theorem mergeArrVals_mem {sub : List ArrayFieldTag} {vs' vs : ArrVals}
-    {a : ArrayFieldTag} (ha : a ∈ sub) : mergeArrVals sub vs' vs a = vs' a := by
-  unfold mergeArrVals; rw [ArrVals.get_ofFn]; simp [ha]
-
-public theorem mergeArrVals_not_mem {sub : List ArrayFieldTag} {vs' vs : ArrVals}
-    {a : ArrayFieldTag} (ha : a ∉ sub) : mergeArrVals sub vs' vs a = vs a := by
-  unfold mergeArrVals; rw [ArrVals.get_ofFn]; simp [ha]
+export LeanQbe.T.Examples.Kissat.Proofs.Lib
+  (mergeArrVals mergeArrVals_mem mergeArrVals_not_mem)
 
 public theorem arrLensOk_merge_sub {as sub : List ArrayFieldTag} {h h' : FullHdr}
     (hc : h.CfgEq h') {vs vs' : ArrVals}
     (hl_sub : ArrLensOk h' sub vs') (hl_all : ArrLensOk h as vs) :
-    ArrLensOk h' as (mergeArrVals sub vs' vs) := fun a ha => by
-  by_cases hs : a ∈ sub
-  · rw [mergeArrVals_mem hs]; exact hl_sub a hs
-  · rw [mergeArrVals_not_mem hs, expectedArrLen_congr_hdr hc a]; exact hl_all a ha
+    ArrLensOk h' as (mergeArrVals sub vs' vs) :=
+  Lib.arrLensOk_merge_sub_gen hc hl_sub hl_all
 
 public theorem parseClauseMem_carve_sub (sub : List ArrayFieldTag)
     (hsub : sub ⊆ parseClauseArrs) (hnd : sub.Nodup) (hp : BitVec 64) (h : FullHdr)
@@ -297,6 +286,7 @@ public theorem parseSparseInvW_with_gu {F0 : CNF Nat} {F_cur : List (List Nat)}
     marks_clear := hsp.marks_clear
     arena_nodup := hsp.arena_nodup
     last_learned := hsp.last_learned
+    first_red_ok := hsp.first_red_ok
     extend_len_le := hsp.extend_len_le
     dense_zero := hsp.dense_zero }
 
@@ -341,6 +331,10 @@ public theorem parseSparseInvW_with_activate {F0 : CNF Nat} {F_cur : List (List 
       rw [mergeArrVals_not_mem (a := .arena) (by decide),
         mergeArrVals_not_mem (a := .last_learned) (by decide)]
       exact hsp.last_learned
+    first_red_ok := by
+      change FirstReducibleOk h.arena_len.toNat h.first_reducible (vs'' .arena)
+      rw [mergeArrVals_not_mem (a := .arena) (by decide)]
+      exact hsp.first_red_ok
     extend_len_le := hsp.extend_len_le
     dense_zero := hsp.dense_zero }
 
@@ -360,6 +354,7 @@ public theorem parseSparseInvW_with_tumble_finish {F0 : CNF Nat} {F_cur : List (
     marks_clear := hsp.marks_clear
     arena_nodup := hsp.arena_nodup
     last_learned := hsp.last_learned
+    first_red_ok := hsp.first_red_ok
     extend_len_le := helen
     dense_zero := hsp.dense_zero }
 
@@ -461,6 +456,7 @@ public theorem parseSparseInvW_tumble_init {F0 : CNF Nat} {h : FullHdr} {vs : Ar
         dsimp [vs']; rw [hal0]; intro i hi
         have := hsp.last_learned i hi; rw [hal] at this
         simpa [hrefs] using this
+      first_red_ok := hsp.first_red_ok
       extend_len_le := by
         have hel : h'.extend_len = 0#64 := rfl
         rw [hel]; simp
@@ -705,6 +701,7 @@ public theorem parseSparseInvW_tumble_fresh_var {accCnf : CNF Nat} {F_cur : List
         fun l hl => hsp.marks_clear.2 l (hmax_eq ▸ hl)⟩
       arena_nodup := by rw [hal_eq]; exact hsp.arena_nodup
       last_learned := by rw [hal_eq]; exact hsp.last_learned
+      first_red_ok := hsp.first_red_ok
       extend_len_le := by rw [hecap_eq, hel_nat]; exact hn1_le_ecap
       dense_zero := hdm0 }⟩
 
@@ -899,6 +896,7 @@ public theorem parseSparseInvW_defrag {F0 : CNF Nat} {F_cur : List (List Nat)}
       marks_clear := hsp.marks_clear
       arena_nodup := hsp.arena_nodup
       last_learned := hsp.last_learned
+      first_red_ok := hsp.first_red_ok
       extend_len_le := hsp.extend_len_le
       dense_zero := hsp.dense_zero }⟩
 

@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.C0Ast
 
 /-!
 # WP Soundness Proof for `kissat_forward_collect_and_sort`
@@ -240,17 +241,7 @@ private theorem csH_decClauseCount (h : FullHdr) (ni nr ag : BitVec 64) (chdr : 
 
 /-! ## 2. Phase 2 Bucket-Sort Sub-Proof (`cs_phase2_wp`) -/
 
-private abbrev qL {ts rs : List Ty} (op : OpCode ts rs) (args : Tup (Arg Val) ts)
-    (k : Tup Val rs → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
-  Expr.let_ { sig := ts, code := op, args := args } k
-
-private abbrev qA64 (a b : Arg Val i64) := qL (OpCode.add i64) (a, b, ())
-private abbrev qM64 (a b : Arg Val i64) := qL (OpCode.mul i64) (a, b, ())
-private abbrev qA32 (a b : Arg Val i32) := qL (OpCode.add i32) (a, b, ())
-private abbrev qZ32 (a : Arg Val i32) := qL (OpCode.zext 32 64) (a, ())
-private abbrev qT32 (a : Arg Val i64) := qL (OpCode.trunc 64 32) (a, ())
-private abbrev qC64 (c : CmpOp) (a b : Arg Val i64) := qL (OpCode.cmp c i64 Ty.bool rfl) (a, b, ())
-private abbrev qC32 (c : CmpOp) (a b : Arg Val i32) := qL (OpCode.cmp c i32 Ty.bool rfl) (a, b, ())
+open LeanQbe.T.Examples.Kissat.Proofs.Lib.C0Ast.Tup
 
 private abbrev csPhase2Ast (hp arPtr rrPtr half ncand : BitVec 64) : Expr Val Cont [i64] :=
   Expr.group (sig := [[]])

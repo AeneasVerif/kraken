@@ -318,7 +318,7 @@ theorem qCramAxiSoc_projMboxCmds_transparent
       socOutMboxRam0, socOutMboxRam1, socOutMboxRDat]
     repeat rw [FastWf.bindQFns_interp]
     generalize (qAxiCrossbar.step QType.interp QType.interpFn).interp = cbFn
-    generalize (qCrossbarAsyncRst.body QType.interp QType.interpFn).interp = cbAsyncFn
+    generalize (crossbarAsyncRstFn QType.interp QType.interpFn).interp = cbAsyncFn
     generalize (qAxiAxilAdapter.step QType.interp QType.interpFn).interp = adFn
     generalize (qFdreCosim.step QType.interp QType.interpFn).interp = fdFn
     generalize (qRam1024x32Unmasked.step QType.interp QType.interpFn).interp = ramFn
@@ -412,7 +412,7 @@ theorem projChipRams18Cmd_transparent
   have hWire :
       let out := (qBaochip1xSiliconWrap.stepFn st0 wInp0).2
       baochip1xOutCacheSrams out =
-        qget((combEval qStepVexCacheSrams (qget(tks.aclkNeg), sramSt, vexOutSramCmd vexOut0,
+        qget((evalQFns stepVexCacheSramsFn (qget(tks.aclkNeg), sramSt, vexOutSramCmd vexOut0,
           sExt0, ())) .out) ∧
       baochip1xOutMboxRam0 out = socOutMboxRam0 socOut0 ∧
       baochip1xOutMboxRam1 out = socOutMboxRam1 socOut0 ∧
@@ -422,14 +422,14 @@ theorem projChipRams18Cmd_transparent
       baochip1xOutCacheSrams, baochip1xOutMboxRam0, baochip1xOutMboxRam1,
       socOutMboxRam0, socOutMboxRam1, socOutMboxRDat,
       vexOutSramCmd, vexOut0, socOut0, vexInOfBaochip1x, socIn0, socInOfBaochip1x,
-      combEval, QSeqModule.stepFn, st0, wInp0, inp0, sExt0, mExt0]
+      combEval, evalQFns, QSeqModule.stepFn, st0, wInp0, inp0, sExt0, mExt0]
     rw [FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp,
         FastWf.bindQFns_interp, FastWf.bindQFns_interp]
     generalize (DbusAxi.dbusAxiFullOut.body QType.interp QType.interpFn).interp = fAxi
     generalize (Debug.debugAclkMooreOut.body QType.interp QType.interpFn).interp = fDbg
     generalize (qCramAxiSoc.step QType.interp QType.interpFn).interp = fSoc
     generalize (Core.qVexRiscvCore.step QType.interp QType.interpFn).interp = fVex
-    generalize (qStepVexCacheSrams.body QType.interp QType.interpFn).interp = fSram
+    generalize (stepVexCacheSramsFn QType.interp QType.interpFn).interp = fSram
     dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
       QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QType.default,
       QType.defaultStruct, mkSocInFromMoore, mkVexInFromSocOut, QVec.getD, QVec.replicate,

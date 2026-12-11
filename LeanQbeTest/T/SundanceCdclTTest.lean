@@ -396,6 +396,26 @@ extern \"C\" u64 scen_dt_cycle_and_decide(u8 * arena, u64 arena_cap, u32 mode) {
   u32 tx = sundance_cdclt_mk_app(h, sx, nullptr, 0u, list_sort);
   u32 ty = sundance_cdclt_mk_app(h, sy, nullptr, 0u, list_sort);
 
+  if (mode == 2u) {
+    // Finite enum pigeonhole: Bit = {b0, b1}, pairwise distinct (x, y, z) -> UNSAT (20)
+    u32 bit_sort = sundance_cdclt_add_sort(h, SORT_DT, 1u, 0u);
+    u32 b0 = sundance_cdclt_add_sym(h, SYM_CTOR, 0u, bit_sort, nullptr);
+    u32 b1 = sundance_cdclt_add_sym(h, SYM_CTOR, 0u, bit_sort, nullptr);
+    st->scratch_tids[0u] = bit_sort; st->scratch_tids[1u] = 2u;
+    st->scratch_tids[2u] = b0; st->scratch_tids[3u] = 0u;
+    st->scratch_tids[4u] = b1; st->scratch_tids[5u] = 0u;
+    if (!dt_load_prob_table(st->dq, st->dag, st->scratch_tids, 6u)) { return 0ULL; }
+    u32 px = sundance_cdclt_mk_app(h, sundance_cdclt_add_sym(h, SYM_FUN, 0u, bit_sort, nullptr),
+                                   nullptr, 0u, bit_sort);
+    u32 py = sundance_cdclt_mk_app(h, sundance_cdclt_add_sym(h, SYM_FUN, 0u, bit_sort, nullptr),
+                                   nullptr, 0u, bit_sort);
+    u32 pz = sundance_cdclt_mk_app(h, sundance_cdclt_add_sym(h, SYM_FUN, 0u, bit_sort, nullptr),
+                                   nullptr, 0u, bit_sort);
+    add_unit_clause(st, -sundance_cdclt_intern_lit(h, sundance_cdclt_mk_eq_term(h, px, py)));
+    add_unit_clause(st, -sundance_cdclt_intern_lit(h, sundance_cdclt_mk_eq_term(h, py, pz)));
+    add_unit_clause(st, -sundance_cdclt_intern_lit(h, sundance_cdclt_mk_eq_term(h, px, pz)));
+    return sundance_cdclt_solve(h, 2000u);
+  }
   if (mode == 0u) {
     // 2-node constructor cycle: x = cons(h1, y) AND y = cons(h2, x) -> UNSAT (20)
     st->scratch_tids[0u] = th1;
@@ -789,6 +809,9 @@ private def runScen23Both (fn : Sym) (arenaCap : Nat) (extraArg? : Option UInt32
   let rc5Sat ← runScen23Both "scen_dt_cycle_and_decide" arenaSz (some 1)
   unless rc5Sat == 10 do
     throw (IO.userError s!"scen_dt_cycle_and_decide(1) expected SAT=10, got {rc5Sat}")
+  let rc5Pigeon ← runScen23Both "scen_dt_cycle_and_decide" arenaSz (some 2)
+  unless rc5Pigeon == 20 do
+    throw (IO.userError s!"scen_dt_cycle_and_decide(2) expected UNSAT=20, got {rc5Pigeon}")
 
   -- 6. Scenario 6: Skolemization + 2-pattern multi-trigger E-matching + UF CC01 -> UNSAT = 20
   let (res6Flat, out6Flat) ← runScen4Flat "scen_quant_skolem_multitrig" 524288 1024

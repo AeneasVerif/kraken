@@ -415,8 +415,7 @@ public theorem tryRematCmpEqImm_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIs
         rw [← (evalBits_eq_ne_add_sub hco vb disp imm).1, ← hvx]; exact hP_ev hEq
       have hwp' : (OpCode.cmp co (.bits 64)).wp (vb, imm - disp, ()) P := hP'
       exact T.gprSpec.op_spec hop hpa hdg hrel hwp' hc kont
-    simp only [OpCode.wp_cmp, vals, liftCmp, Ty.hasFloat, Bool.false_eq_true,
-      ite_false, cast_eq] at hwp
+    simp only [OpCode.wp_cmp, vals, liftCmp, cast_eq] at hwp
     cases a with
     | var x =>
       cases b with
@@ -460,8 +459,7 @@ public theorem tryRematAdd64SameDst_ok {G : VCtx} {nv k : Nat} {st : SymState T.
     rcases hargs with _ | ⟨ha, _ | ⟨hb, -⟩⟩
     cases ha with | var hmx => cases hb with | var hmy =>
     rename_i vx vy
-    simp only [OpCode.wp_add, vals, Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true,
-      ite_false] at hwp
+    simp only [OpCode.wp_add, vals, Arg.val, lift2] at hwp
     have run_ok : ∀ (remVar otherVar : Nat) (vrem voth : BitVec 64),
         ⟨i64, vrem, remVar⟩ ∈ G → ⟨i64, voth, otherVar⟩ ∈ G →
         vrem + voth = vx + vy →

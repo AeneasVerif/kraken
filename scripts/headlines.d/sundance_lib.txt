@@ -1,5 +1,5 @@
 # One per line: <module to import> <fully qualified constant>.
-# Sundance WireLemmas, SmtExt, StepSound, Spec.Check & SundanceSpecTest headlines (<= std3, 0 unsafe).
+# Sundance WireLemmas, SmtExt, StepSound, Tactic & SundanceSpecTest headlines (<= std3, 0 unsafe).
 LeanQbe.T.Examples.Sundance.Proofs.Lib.WireLemmas LeanQbe.T.Examples.Sundance.Proofs.Lib.routeAuxSubKind_toOpcFlags
 LeanQbe.T.Examples.Sundance.Proofs.Lib.WireLemmas LeanQbe.T.Examples.Sundance.Proofs.Lib.auxSubKind_toOpcFlags_injective
 LeanQbe.T.Examples.Sundance.Proofs.Lib.WireLemmas LeanQbe.T.Examples.Sundance.Proofs.Lib.bvp1_magic_disambiguated_by_opc
@@ -65,23 +65,6 @@ LeanQbe.T.Examples.Sundance.Spec.StepSound LeanQbe.T.Examples.Sundance.Spec.qi_i
 LeanQbe.T.Examples.Sundance.Spec.StepSound LeanQbe.T.Examples.Sundance.Spec.skolem_conservativity
 LeanQbe.T.Examples.Sundance.Spec.StepSound LeanQbe.T.Examples.Sundance.Spec.skolem_ext_conservativity
 LeanQbe.T.Examples.Sundance.Spec.StepSound LeanQbe.T.Examples.Sundance.Spec.cert_replay_unsat_sound
-LeanQbe.T.Examples.Sundance.Spec.Check.Base LeanQbe.T.Examples.Sundance.Spec.Check.sundanceStateView_toWords64_length
-LeanQbe.T.Examples.Sundance.Spec.Check.Base LeanQbe.T.Examples.Sundance.Spec.Check.activeScopesHold_nil
-LeanQbe.T.Examples.Sundance.Spec.Check.Base LeanQbe.T.Examples.Sundance.Spec.Check.sundanceUnsat_of_stepRefutes
-LeanQbe.T.Examples.Sundance.Spec.Check.sc_validate_prob LeanQbe.T.Examples.Sundance.Spec.Check.scValidateProbSpec_xfree
-LeanQbe.T.Examples.Sundance.Spec.Check.sc_validate_cert LeanQbe.T.Examples.Sundance.Spec.Check.scValidateCertSpec_xfree
-LeanQbe.T.Examples.Sundance.Spec.Check.sc_check_tseitin LeanQbe.T.Examples.Sundance.Spec.Check.scCheckTseitinSpec_xfree
-LeanQbe.T.Examples.Sundance.Spec.Check.sc_check_dt_quant LeanQbe.T.Examples.Sundance.Spec.Check.scCheckDtQuantSpec_xfree
-LeanQbe.T.Examples.Sundance.Spec.Check.sc_check_sub_cc LeanQbe.T.Examples.Sundance.Spec.Check.scCheckSubCcSpec_xfree
-LeanQbe.T.Examples.Sundance.Spec.Check.sc_check_sub_lfk LeanQbe.T.Examples.Sundance.Spec.Check.scCheckSubLfkSpec_xfree
-LeanQbe.T.Examples.Sundance.Spec.Check.sc_check_sub_bvp LeanQbe.T.Examples.Sundance.Spec.Check.scCheckSubBvpSpec_xfree
-LeanQbe.T.Examples.Sundance.Spec.Check.sc_check_sub_lia_bb LeanQbe.T.Examples.Sundance.Spec.Check.scCheckSubLiaBbSpec_xfree
-LeanQbe.T.Examples.Sundance.Spec.Check.sc_check_sub_lrat LeanQbe.T.Examples.Sundance.Spec.Check.scCheckSubLratSpec_xfree
-LeanQbe.T.Examples.Sundance.Spec.Check.sundance_check_bytes LeanQbe.T.Examples.Sundance.Spec.Check.sundanceCheckBytesSpec_xfree
-LeanQbe.T.Examples.Sundance.Spec.Check LeanQbe.T.Examples.Sundance.Spec.Check.specs_nodup
-LeanQbe.T.Examples.Sundance.Spec.Check LeanQbe.T.Examples.Sundance.Spec.Check.specs_noExit
-LeanQbe.T.Examples.Sundance.Spec.Check LeanQbe.T.Examples.Sundance.Spec.Check.specs_xfree
-LeanQbe.T.Examples.Sundance.Spec.Check LeanQbe.T.Examples.Sundance.Spec.Check.has_sundance_check_bytes
 LeanQbeTest.T.SundanceSpecTest LeanQbeTest.T.SundanceSpecTest.emptyDtTrueProb_not_wf
 LeanQbeTest.T.SundanceSpecTest LeanQbeTest.T.SundanceSpecTest.emptyDtTrueProb_not_unsat
 LeanQbeTest.T.SundanceSpecTest LeanQbeTest.T.SundanceSpecTest.loopDtTrueProb_not_wf_and_not_unsat
@@ -89,9 +72,8 @@ LeanQbeTest.T.SundanceSpecTest LeanQbeTest.T.SundanceSpecTest.propProb_unsat_nv
 LeanQbe.T.Examples.Sundance.Tactic.EncodeSound LeanQbe.T.Examples.Sundance.Tactic.encode_sound
 LeanQbe.T.Examples.Sundance.Tactic.Extends LeanQbe.T.Examples.Sundance.Tactic.probExtends_unsat
 LeanQbe.T.Examples.Sundance.Tactic.ExtendsDecode LeanQbe.T.Examples.Sundance.Tactic.decodeProbNat?_eq
-LeanQbe.T.Examples.Sundance.Tactic.Refute LeanQbe.T.Examples.Sundance.Tactic.sundance_refute
-LeanQbe.T.Examples.Sundance.Tactic.Refute LeanQbe.T.Examples.Sundance.Tactic.sundance_refute_sized
 LeanQbe.T.Examples.Sundance.Tactic.RefuteCheckCoreExt LeanQbe.T.Examples.Sundance.Tactic.splitIn0_eq_decodeProbBytes?
 LeanQbe.T.Examples.Sundance.Tactic.RefuteCheckCoreExt LeanQbe.T.Examples.Sundance.Tactic.probExtends_unsatDt
 LeanQbe.T.Examples.Sundance.Tactic.RefuteCheckCoreExt LeanQbe.T.Examples.Sundance.Tactic.checkCoreExt_refute
 LeanQbe.T.Examples.Sundance.Tactic.RefuteCheckCoreExt LeanQbe.T.Examples.Sundance.Tactic.checkCoreExt_refute_sized
+LeanQbe.T.Examples.Sundance.Tactic.RefuteCheckCoreExt LeanQbe.T.Examples.Sundance.Tactic.checkCoreExt_refute_prefix_sized

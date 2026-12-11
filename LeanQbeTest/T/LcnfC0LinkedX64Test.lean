@@ -41,7 +41,8 @@ section
 namespace LeanQbeTest.T.LcnfC0LinkedX64Test
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.Amd64 Kraken
+open LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.Amd64
+open Kraken (Labels)
 open LeanQbe.T.LeanLCNF.Runtime.Spec Runtime.Spec.Rt Runtime.Spec.BigNum
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings Runtime.Proofs.Full Runtime.Proofs.Lib
 open LeanQbeTest.T.Common.AxiomAudit LeanQbeTest.T.LcnfC0SlabX64Common
@@ -166,7 +167,7 @@ theorem demoNatStrX64_addNat_bignum_run :
             lcnfHeap objs') m' ∧
           (st.data.dmem =⋆ Eq m' ⋆
             region (0x0ff8#64 - BitVec.ofNat 64 b) (b + 8) ⋆ emp))
-      ⟨s0, Labels.label "l_LeanQbe_T_LeanLCNF_DemoNatStr_addNat"⟩ := by
+      ⟨s0, Labels.label! "l_LeanQbe_T_LeanLCNF_DemoNatStr_addNat"⟩ := by
   letI : Host := demoNatStrX64Cert.host
   let b := demoNatStrX64Cert.bound "l_LeanQbe_T_LeanLCNF_DemoNatStr_addNat"
   let args : Tup Val [i64, i64, i64] := (nvBnRtBase, nvBnAddrNatA, nvBnAddrNatB, ())
@@ -234,7 +235,7 @@ theorem demoNatStrX64_addToStr_42_run :
             lcnfHeap nvDagObjs) m' ∧
           (st.data.dmem =⋆ Eq m' ⋆
             region (0x0ff8#64 - BitVec.ofNat 64 b) (b + 8) ⋆ emp))
-      ⟨s0, Labels.label "l_LeanQbe_T_LeanLCNF_DemoNatStr_addToStr"⟩ := by
+      ⟨s0, Labels.label! "l_LeanQbe_T_LeanLCNF_DemoNatStr_addToStr"⟩ := by
   letI : Host := demoNatStrX64Cert.host
   let b := demoNatStrX64Cert.bound "l_LeanQbe_T_LeanLCNF_DemoNatStr_addToStr"
   let args : Tup Val [i64, i64, i64] := (nvRtBase, boxNat 17, boxNat 25, ())
@@ -291,7 +292,7 @@ theorem demoNatStrX64_fmtSumTagged_run :
           (rtC0Inv nvRtBase st' ⋆ lcnfHeap objs') m' ∧
           (st.data.dmem =⋆ Eq m' ⋆
             region (0x0ff8#64 - BitVec.ofNat 64 b) (b + 8) ⋆ emp))
-      ⟨s0, Labels.label "l_LeanQbe_T_LeanLCNF_DemoNatStr_fmtSumTagged"⟩ := by
+      ⟨s0, Labels.label! "l_LeanQbe_T_LeanLCNF_DemoNatStr_fmtSumTagged"⟩ := by
   letI : Host := demoNatStrX64Cert.host
   let b := demoNatStrX64Cert.bound "l_LeanQbe_T_LeanLCNF_DemoNatStr_fmtSumTagged"
   let args : Tup Val [i64, i64, i64, i64] :=

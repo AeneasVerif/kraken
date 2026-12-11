@@ -108,20 +108,40 @@ mutual
     | .field base fld =>
       let (root, chain) := collectFieldChain base [fld]
       match root with
-      | .var nm => throw s!"cannot take address of local variable '&{nm}' in C0"
+      | .var nm =>
+        match lookupEnv? env nm with
+        | some { val := .mem aggTy ptr, .. } =>
+          let (off, loc) ← MonadExcept.ofExcept (resolveFieldChain ctx.layout aggTy chain)
+          finishRegular ptr off loc fld
+        | _ => throw s!"cannot take address of local variable '&{nm}' in C0"
       | _ => lowerMemRoot ctx env root chain fun _ pa off loc => finishRegular pa off loc fld
     | .index (.var nm) idxE =>
       if (lookupEnv? env nm).isNone && ctx.constTables.contains nm then
-        throw s!"cannot take address '&{nm}[...]' of inline constant table (use c0_rodata_blob!)"
+        if ctx.rodataTables then
+          lowerIndexAddr ctx env (.var nm) idxE fun elemTy pa => k (.ptr elemTy) pa
+        else
+          throw s!"cannot take address '&{nm}[...]' of inline constant table (use c0_rodata_blob!)"
+      else if (lookupEnv? env nm).isNone && ctx.callTables.contains nm then
+        throw s!"cannot take address '&{nm}[...]' of call_table '{nm}'"
       else
         lowerIndexAddr ctx env (.var nm) idxE fun elemTy pa => k (.ptr elemTy) pa
     | .index arrE idxE => lowerIndexAddr ctx env arrE idxE fun elemTy pa => k (.ptr elemTy) pa
     | .unary .deref ptrE => lowerExpr ctx env ptrE k
     | .var nm =>
-      if (lookupEnv? env nm).isNone && ctx.constTables.contains nm then
-        throw s!"cannot take address '&{nm}' of inline constant table (use c0_rodata_blob!)"
-      else
-        throw s!"cannot take address of local variable '&{nm}' in C0"
+      match lookupEnv? env nm with
+      | some { val := .mem c0ty ptr, .. } => k (.ptr c0ty) ptr
+      | _ =>
+        if (lookupEnv? env nm).isNone && ctx.constTables.contains nm then
+          if ctx.rodataTables then
+            match ctx.constTables.get? nm with
+            | some tbl => emitRoAddr tbl.name s!"ro_{tbl.name}" (k (.ptr tbl.elemTy))
+            | none => throw s!"unknown constant table '{nm}'"
+          else
+            throw s!"cannot take address '&{nm}' of inline constant table (use c0_rodata_blob!)"
+        else if (lookupEnv? env nm).isNone && ctx.callTables.contains nm then
+          throw s!"cannot take address '&{nm}' of call_table '{nm}'"
+        else
+          throw s!"cannot take address of local variable '&{nm}' in C0"
     | _ => throw "address-of '&' is only supported on memory lvalues (e->f, p[i], *p)"
 
   private partial def lowerExpr (ctx : LowerCtx) (env : LocalEnv) (e : Expr)
@@ -134,11 +154,17 @@ mutual
     | .var nm =>
       match lookupEnv? env nm with
       | some { val := .scalar ty a, .. } => k ty a
+      | some { val := .mem ty ptr, .. } => loadMemScalar ctx.layout ty ptr k
       | some { val := .tup _, .. } => throw s!"tuple variable '{nm}' cannot be used as a scalar"
       | none =>
-        if ctx.constTables.contains nm then
-          throw s!"inline constant table '{nm}' cannot decay to pointer; {
-            ""}index {nm}[i] or use c0_rodata_blob!"
+        if let some tbl := ctx.constTables.get? nm then
+          if ctx.rodataTables then
+            emitRoAddr tbl.name s!"ro_{tbl.name}" (k (.ptr tbl.elemTy))
+          else
+            throw s!"inline constant table '{nm}' cannot decay to pointer; {
+              ""}index {nm}[i] or use c0_rodata_blob!"
+        else if ctx.callTables.contains nm then
+          throw s!"call_table '{nm}' cannot be used as a scalar value; invoke as {nm}[idx](args)"
         else
           match ctx.enums.get? nm with
           | some v => let (ty, arg) := coerceIntLit v .none true; k ty arg
@@ -191,6 +217,9 @@ mutual
       match root with
       | .var nm =>
         match lookupEnv? env nm with
+        | some { val := .mem aggTy ptr, .. } =>
+          let (off, loc) ← MonadExcept.ofExcept (resolveFieldChain ctx.layout aggTy chain)
+          loadFieldFromAddr ctx.layout ptr off loc k
         | some { val := .scalar aggTy regVal, .. } =>
           let (byteOff, loc) ← MonadExcept.ofExcept (resolveFieldChain ctx.layout aggTy chain)
           let (aggSz, _) ← MonadExcept.ofExcept (typeSizeAlign ctx.layout aggTy)
@@ -221,7 +250,12 @@ mutual
           let idxE' := match (tryEvalConstIdx ctx env idxE).toOption.join with
             | some cIdx => .intLit cIdx .none true
             | none => idxE
-          lowerConstTableLookupWith lowerExpr ctx env tbl idxE' k
+          if ctx.rodataTables then
+            lowerRodataTableLookupWith lowerExpr ctx env tbl idxE' k
+          else
+            lowerConstTableLookupWith lowerExpr ctx env tbl idxE' k
+        else if ctx.callTables.contains nm then
+          throw s!"call_table '{nm}[...]' must be invoked directly as {nm}[idx](args)"
         else
           lowerIndexAddr ctx env (.var nm) idxE fun elemTy pa =>
             loadMemScalar ctx.layout elemTy pa k
@@ -255,9 +289,10 @@ mutual
       let entry ← lowerCond ctx env cond (pure thnCode) (pure elsCode)
       pure (.group [(jLbl, [jVar], joinBody)] entry)
     | .call fn args =>
+      let disp := (parseCallTableCallee? fn).getD fn
       lowerCallExpr ctx env fn args fun
         | [(ty, arg)] => k ty arg
-        | _ => throw s!"call to '{fn}' in expression position must return 1 value"
+        | _ => throw s!"call to '{disp}' in expression position must return 1 value"
 
   private partial def lowerBinOp (ctx : LowerCtx) (env : LocalEnv) (op : BinOp)
       (lhs rhs : Expr) (k : C0Type → LArg → LowerM LExpr) : LowerM LExpr := do
@@ -544,8 +579,84 @@ mutual
                   | _ => pure .hlt
               | _ => pure .hlt
         | _ => pure .hlt
+    | "c0_v8f64_zero", [] =>
+      k [(.v8f64, .imm (Ty.vec 3 f64) (((0#64, 0#64), (0#64, 0#64)), ((0#64, 0#64), (0#64, 0#64))))]
+    | "c0_v8f64_splat", [x] =>
+      lowerCallArgs ctx env [.f64] [x] fun
+        | [(_, vx)] =>
+          emitOp1 (Ty.vec 1 f64) [f64, f64] (.mkpair f64 f64) [vx, vx] "v2splat" fun v2 =>
+            emitOp1 (Ty.vec 2 f64) [Ty.vec 1 f64, Ty.vec 1 f64]
+              (.mkpair (Ty.vec 1 f64) (Ty.vec 1 f64)) [v2, v2] "v4splat" fun v4 =>
+                emitOp1 (Ty.vec 3 f64) [Ty.vec 2 f64, Ty.vec 2 f64]
+                  (.mkpair (Ty.vec 2 f64) (Ty.vec 2 f64)) [v4, v4] "v8splat" fun r =>
+                    k [(.v8f64, r)]
+        | _ => pure .hlt
+    | "c0_v8f64_loadu", [p] =>
+      lowerCallArgs ctx env [.ptr .f64] [p] fun
+        | [(_, vp)] => emitLoad (Ty.vec 3 f64) vp "v8ld" fun r => k [(.v8f64, r)]
+        | _ => pure .hlt
+    | "c0_v8f64_storeu", [p, v] =>
+      lowerCallArgs ctx env [.ptr .f64, .v8f64] [p, v] fun
+        | [(_, vp), (_, vv)] => emitStore (Ty.vec 3 f64) vv vp (k [])
+        | _ => pure .hlt
+    | "c0_v8f64_add", [a, b] =>
+      lowerCallArgs ctx env [.v8f64, .v8f64] [a, b] fun
+        | [(_, va), (_, vb)] =>
+          emitOp1 (Ty.vec 3 f64) [Ty.vec 3 f64, Ty.vec 3 f64] (.fadd (Ty.vec 3 f64))
+            [va, vb] "v8add" fun r => k [(.v8f64, r)]
+        | _ => pure .hlt
+    | "c0_v8f64_sub", [a, b] =>
+      lowerCallArgs ctx env [.v8f64, .v8f64] [a, b] fun
+        | [(_, va), (_, vb)] =>
+          emitOp1 (Ty.vec 3 f64) [Ty.vec 3 f64, Ty.vec 3 f64] (.fsub (Ty.vec 3 f64))
+            [va, vb] "v8sub" fun r => k [(.v8f64, r)]
+        | _ => pure .hlt
+    | "c0_v8f64_mul", [a, b] =>
+      lowerCallArgs ctx env [.v8f64, .v8f64] [a, b] fun
+        | [(_, va), (_, vb)] =>
+          emitOp1 (Ty.vec 3 f64) [Ty.vec 3 f64, Ty.vec 3 f64] (.fmul (Ty.vec 3 f64))
+            [va, vb] "v8mul" fun r => k [(.v8f64, r)]
+        | _ => pure .hlt
+    | "c0_v8f64_fma", [a, b, c] =>
+      lowerCallArgs ctx env [.v8f64, .v8f64, .v8f64] [a, b, c] fun
+        | [(_, va), (_, vb), (_, vc)] =>
+          emitOp1 (Ty.vec 3 f64) [Ty.vec 3 f64, Ty.vec 3 f64, Ty.vec 3 f64]
+            (.ffma (Ty.vec 3 f64)) [va, vb, vc] "v8fma" fun r => k [(.v8f64, r)]
+        | _ => pure .hlt
+    | "c0_v8f64_abs", [a] =>
+      lowerCallArgs ctx env [.v8f64] [a] fun
+        | [(_, va)] =>
+          emitOp1 (Ty.vec 3 f64) [Ty.vec 3 f64] (.fabs (Ty.vec 3 f64))
+            [va] "v8abs" fun r => k [(.v8f64, r)]
+        | _ => pure .hlt
+    | "c0_v8f64_hsum", [v] =>
+      lowerCallArgs ctx env [.v8f64] [v] fun
+        | [(_, vv)] =>
+          emitOp [Ty.vec 2 f64, Ty.vec 2 f64] [Ty.vec 3 f64]
+            (.unpair (Ty.vec 2 f64) (Ty.vec 2 f64)) [vv] "v8u" fun
+              | [lo4, hi4] =>
+                emitOp1 (Ty.vec 2 f64) [Ty.vec 2 f64, Ty.vec 2 f64] (.fadd (Ty.vec 2 f64))
+                  [lo4, hi4] "v4red" fun s4 =>
+                    emitOp [Ty.vec 1 f64, Ty.vec 1 f64] [Ty.vec 2 f64]
+                      (.unpair (Ty.vec 1 f64) (Ty.vec 1 f64)) [s4] "v4u" fun
+                        | [lo2, hi2] =>
+                          emitOp [f64, f64] [Ty.vec 1 f64] (.unpair f64 f64) [lo2] "v2lo" fun
+                            | [s0, s1] =>
+                              emitOp [f64, f64] [Ty.vec 1 f64] (.unpair f64 f64) [hi2] "v2hi" fun
+                                | [s2, s3] =>
+                                  emitOp1 f64 [f64, f64] (.fadd f64) [s0, s1] "hs01" fun a01 =>
+                                    emitOp1 f64 [f64, f64] (.fadd f64) [s2, s3] "hs23" fun a23 =>
+                                      emitOp1 f64 [f64, f64] (.fadd f64) [a01, a23] "hsum" fun r =>
+                                        k [(.f64, r)]
+                                | _ => pure .hlt
+                            | _ => pure .hlt
+                        | _ => pure .hlt
+              | _ => pure .hlt
+        | _ => pure .hlt
     | _, _ =>
-      if let some fd := ctx.fns.get? fn then
+      if let some tblNm := parseCallTableCallee? fn then
+        emitTableCall ctx env tblNm args k
+      else if let some fd := ctx.fns.get? fn then
         if fd.isStatic && fd.isInline then
           if ctx.inlineStack.contains fn then
             throw s!"recursive static inline function '{fn}' is not supported in C0"
@@ -556,6 +667,32 @@ mutual
       else if let some sg := ctx.externs.get? fn then
         emitExternalOrDirectCall ctx env sg.name (sg.params.map (·.1)) sg.retTy args k
       else throw s!"unknown function '{fn}'"
+
+  private partial def emitTableCall (ctx : LowerCtx) (env : LocalEnv)
+      (tblNm : String) (allArgs : List Expr)
+      (k : List (C0Type × LArg) → LowerM LExpr) : LowerM LExpr := do
+    let idxExpr :: args := allArgs
+      | throw s!"internal error: missing index expression for call_table '{tblNm}'"
+    let some ct := ctx.callTables.get? tblNm
+      | throw s!"unknown call_table '{tblNm}' (indirect calls require a 'call_table' declaration)"
+    lowerExpr ctx env idxExpr fun idxTy idxRaw => do
+      let rIdx ← MonadExcept.ofExcept (resolveType ctx.layout idxTy)
+      let idxOk := match rIdx with
+        | .bool => true
+        | .int _ w => w ≤ 32
+        | _ => false
+      unless idxOk do
+        throw (s!"call_table '{tblNm}' index must have ≤32-bit integer or bool type " ++
+          s!"(cast with '(u32)' if needed), got {repr rIdx}")
+      convertVal ctx.layout rIdx .u32 idxRaw fun idxArg =>
+        lowerCallArgs ctx env ct.paramTys args fun argVals => do
+          let callArgs := argVals.map (·.2)
+          let rRet ← MonadExcept.ofExcept (resolveType ctx.layout ct.retTy)
+          let retC0Tys : List C0Type :=
+            match rRet with | .void => [] | .tuple ts => ts | t => [t]
+          let binders ← ct.bsTys.mapM (freshLVar "call_tbl")
+          let outs := (retC0Tys.zip binders).map fun (cty, lv) => (cty, LArg.var lv.id lv.ty)
+          pure (.callTable ct.tbl ct.asTys ct.bsTys idxArg callArgs binders (← k outs))
 
   private partial def emitExternalOrDirectCall (ctx : LowerCtx) (env : LocalEnv)
       (fn : Sym) (paramTys : List C0Type) (retTy : C0Type) (args : List Expr)
@@ -672,6 +809,11 @@ mutual
     match lv with
     | .var nm =>
       match lookupEnv? env nm with
+      | some { val := .mem c0ty ptr, .. } =>
+        if c0ty matches .array _ _ then
+          throw s!"cannot assign directly to array variable '{nm}'"
+        else
+          writeAtPtr c0ty ptr
       | some { val := .scalar c0ty _, .. } =>
         let evalRhs := fun kVal =>
           match op? with
@@ -704,6 +846,8 @@ mutual
     | .index (.var nm) idxE =>
       if (lookupEnv? env nm).isNone && ctx.constTables.contains nm then
         throw s!"cannot modify read-only constant table '{nm}'"
+      else if (lookupEnv? env nm).isNone && ctx.callTables.contains nm then
+        throw s!"cannot modify call_table '{nm}'"
       else
         lowerIndexAddr ctx env (.var nm) idxE fun elemTy pa => writeAtPtr elemTy pa
     | .index arrE idxE =>
@@ -740,6 +884,8 @@ mutual
         lowerIndexAddr ctx env arrE idxE fun elemTy pa => doMemField elemTy pa 0
       | .var nm =>
         match lookupEnv? env nm with
+        | some { val := .mem aggTy ptr, .. } =>
+          doMemField aggTy ptr 0
         | some { val := .scalar aggTy regVal, .. } =>
           let (off', loc) ← MonadExcept.ofExcept (resolveFieldChain ctx.layout aggTy chain)
           let (aggSz, _) ← MonadExcept.ofExcept (typeSizeAlign ctx.layout aggTy)
@@ -919,14 +1065,172 @@ mutual
         match init? with
         | some initS =>
           let initStmts := match initS with | .block ss => ss | s => [s]
-          lowerStmtList contEnvLen? ctx env initStmts fun env' =>
-            lowerLoop contEnvLen? ctx env' (some env) cond? step? body false rest k
+          let loopTail := [Stmt.forStmt none cond? step? body]
+          let rec checkInitMem : List Stmt → LowerM Bool
+            | [] => pure false
+            | .decl dty dnm _ :: more => do
+              let rty ← MonadExcept.ofExcept (resolveType ctx.layout dty)
+              let fm ← MonadExcept.ofExcept (isMemOnlyLocalType ctx.layout rty)
+              let isAgg := rty matches .structRef _ | .unionRef _ | .anonAggregate _ _
+              if fm || (isAgg && stmtsTakeAddrOfLocal dnm (more ++ loopTail)) then
+                pure true
+              else checkInitMem more
+            | _ :: more => checkInitMem more
+          if ← checkInitMem initStmts then
+            lowerPlainStmts contEnvLen? ctx env (.block (initStmts ++ loopTail) :: rest) k
+          else
+            lowerStmtList contEnvLen? ctx env initStmts fun env' =>
+              lowerLoop contEnvLen? ctx env' (some env) cond? step? body false rest k
         | none => lowerLoop contEnvLen? ctx env none cond? step? body false rest k
+      | .decl ty nm init =>
+        let rty ← MonadExcept.ofExcept (resolveType ctx.layout ty)
+        let forceMem ← MonadExcept.ofExcept (isMemOnlyLocalType ctx.layout rty)
+        let isAgg := rty matches .structRef _ | .unionRef _ | .anonAggregate _ _
+        if forceMem || (isAgg && stmtsTakeAddrOfLocal nm rest) then
+          lowerMemOnlyDecl contEnvLen? ctx env rty nm init rest k
+        else
+          lowerStmt contEnvLen? ctx env s fun env' => lowerPlainStmts contEnvLen? ctx env' rest k
       | _ =>
         if stmtMayFallThrough s then
           lowerStmt contEnvLen? ctx env s fun env' => lowerPlainStmts contEnvLen? ctx env' rest k
         else
           lowerStmt contEnvLen? ctx env s fun _ => pure .hlt
+
+  private partial def lowerMemOnlyDecl (contEnvLen? : Option Nat) (ctx : LowerCtx)
+      (env : LocalEnv) (rty : C0Type) (nm : String) (init : InitVal) (rest : List Stmt)
+      (kBlock : LocalEnv → LowerM LExpr) : LowerM LExpr := do
+    match init with
+    | .zeroInit => pure ()
+    | .expr _ =>
+      throw s!"stack-allocated aggregate/array '{nm}' requires '= \{0}' initializer in C0"
+    let (sz, al) ← MonadExcept.ofExcept (typeSizeAlign ctx.layout rty)
+    if sz == 0 then
+      throw s!"zero-sized stack allocation for '{nm}' is not supported"
+    if !checkStackAllocOk sz al then
+      throw s!"invalid stack allocation for '{nm}' (size={sz}, align={al})"
+    let did ← freshDeclId
+    let ptrLv ← freshLVar s!"{nm}_ptr" i64
+    let doneLbl ← freshLblId
+    let ptrArg : LArg := .var ptrLv.id i64
+    let envInner : LocalEnv := env ++ [{ declId := did, name := nm, val := .mem rty ptrArg }]
+    let restBlk := Stmt.block rest
+    let falls := stmtBlockFallThrough rest
+    let brkTgt? := if stmtHasBreak restBlk then ctx.breakTarget else none
+    let contTgt? := if stmtHasContinue restBlk then ctx.contTarget else none
+    let activeGotos := ctx.gotoTargets.toList.filter fun (lbl, _) => stmtHasGoto lbl restBlk
+    let retCont? := if countReturns rest > 0 then ctx.retCont else none
+    -- Fast Case 1: block does not fall through and only returns (top-level or inline ret)
+    if !falls && brkTgt?.isNone && contTgt?.isNone && activeGotos.isEmpty then
+      let rRet ← MonadExcept.ofExcept (resolveType ctx.layout ctx.retTy)
+      let retC0Tys : List C0Type := match rRet with
+        | .void => [] | .tuple ts => ts | t => [t]
+      let rsTys ← MonadExcept.ofExcept (lowerRetTys ctx.layout rRet)
+      let rsLvs ← rsTys.mapM (freshLVar "sa_ret")
+      let ctxBody : LowerCtx := {
+        ctx with
+        retCont := some fun vals => pure (.jump doneLbl rsTys (vals.map (·.2)))
+      }
+      let body ← emitZeroMem ptrArg sz
+        (lowerPlainStmts contEnvLen? ctxBody envInner rest fun _ => pure .hlt)
+      let kOut ← match retCont? with
+        | some rk =>
+          let outs := (retC0Tys.zip rsLvs).map fun (ct, lv) => (ct, LArg.var lv.id lv.ty)
+          MonadExcept.ofExcept (rk outs)
+        | none =>
+          pure (.ret rsTys (rsLvs.map fun lv => .var lv.id lv.ty))
+      return .stackalloc sz al ptrLv doneLbl rsLvs body kOut
+    -- Fast Case 2: normal fallthrough only (no outer break/continue/goto/inline-ret)
+    if falls && brkTgt?.isNone && contTgt?.isNone && activeGotos.isEmpty && retCont?.isNone then
+      let mutSet := stmtMutatedLocals false false restBlk
+      let fallVars ← MonadExcept.ofExcept (selectJoinVars env mutSet)
+      let outLvs ← allocJoinVars fallVars
+      let body ← emitZeroMem ptrArg sz
+        (lowerPlainStmts contEnvLen? ctx envInner rest fun envEnd => do
+          let args ← MonadExcept.ofExcept (snapshotArgs envEnd fallVars)
+          pure (.jump doneLbl (outLvs.map (·.ty)) args))
+      let envAfter := rebindJoinVars env fallVars outLvs
+      let kOut ← kBlock envAfter
+      return .stackalloc sz al ptrLv doneLbl outLvs body kOut
+    -- General Case 3: multiple / outer-label exits routed cleanly through `doneLbl`
+    let fallVars ←
+      if falls then
+        MonadExcept.ofExcept (selectJoinVars env (stmtMutatedLocals false false restBlk))
+      else pure []
+    let mut neededIds : Std.HashSet Nat := {}
+    for (id, _, _, _) in fallVars do neededIds := neededIds.insert id
+    if let some bt := brkTgt? then
+      for (id, _, _, _) in bt.vars do neededIds := neededIds.insert id
+    if let some ct := contTgt? then
+      for (id, _, _, _) in ct.vars do neededIds := neededIds.insert id
+    for (_, gt) in activeGotos do
+      for (id, _, _, _) in gt.vars do neededIds := neededIds.insert id
+    let mut unionVars : List (Nat × String × C0Type × Ty) := []
+    for e in env do
+      if neededIds.contains e.declId then
+        if let .scalar c0t a := e.val then
+          unionVars := unionVars ++ [(e.declId, e.name, c0t, a.ty)]
+    let rRet ← MonadExcept.ofExcept (resolveType ctx.layout ctx.retTy)
+    let retC0Tys : List C0Type := match rRet with
+      | .void => [] | .tuple ts => ts | t => [t]
+    let rsTys ←
+      if retCont?.isSome then MonadExcept.ofExcept (lowerRetTys ctx.layout rRet)
+      else pure []
+    let tagLv ← freshLVar "sa_tag" i32
+    let unionLvs ← allocJoinVars unionVars
+    let retLvs ← rsTys.mapM (freshLVar "sa_iret")
+    let allOuts := tagLv :: (unionLvs ++ retLvs)
+    let allTys := allOuts.map (·.ty)
+    let zeroRetArgs := rsTys.map zeroImmForTy
+    let mkExitJump (tag : Nat) (envCur : LocalEnv) (retArgs : List LArg := zeroRetArgs) :
+        Except String LExpr := do
+      let uArgs ← snapshotArgs envCur unionVars
+      pure (.jump doneLbl allTys (.imm i32 (BitVec.ofNat 32 tag) :: (uArgs ++ retArgs)))
+    let brkProxy? := brkTgt?.map fun bt =>
+      { bt with overrideJump := some fun envCur => mkExitJump 1 envCur }
+    let contProxy? := contTgt?.map fun ct =>
+      { ct with overrideJump := some fun envCur => mkExitJump 2 envCur }
+    let mut gotoProxies := ctx.gotoTargets
+    for ((lbl, gt), gIdx) in activeGotos.zipIdx do
+      gotoProxies := gotoProxies.insert lbl
+        { gt with overrideJump := some fun envCur => mkExitJump (3 + gIdx) envCur }
+    let retProxy? := match retCont? with
+      | some _ =>
+        some fun (vals : List (C0Type × LArg)) => mkExitJump 1000 env (vals.map (·.2))
+      | none => ctx.retCont
+    let ctxInner : LowerCtx := {
+      ctx with
+      breakTarget := if brkTgt?.isSome then brkProxy? else ctx.breakTarget
+      contTarget := if contTgt?.isSome then contProxy? else ctx.contTarget
+      gotoTargets := gotoProxies
+      retCont := retProxy?
+    }
+    let body ← emitZeroMem ptrArg sz
+      (lowerPlainStmts contEnvLen? ctxInner envInner rest fun envEnd =>
+        if falls then MonadExcept.ofExcept (mkExitJump 0 envEnd)
+        else pure .hlt)
+    let envRebound := rebindJoinVars env unionVars unionLvs
+    let mut arms : List (Nat × LExpr) := []
+    if falls then
+      arms := arms ++ [(0, ← kBlock envRebound)]
+    if let some bt := brkTgt? then
+      arms := arms ++ [(1, ← MonadExcept.ofExcept (emitJumpTarget envRebound bt))]
+    if let some ct := contTgt? then
+      arms := arms ++ [(2, ← MonadExcept.ofExcept (emitJumpTarget envRebound ct))]
+    for ((_, gt), gIdx) in activeGotos.zipIdx do
+      arms := arms ++ [(3 + gIdx, ← MonadExcept.ofExcept (emitJumpTarget envRebound gt))]
+    if let some rk := retCont? then
+      let outs := (retC0Tys.zip retLvs).map fun (ct, lv) => (ct, LArg.var lv.id lv.ty)
+      arms := arms ++ [(1000, ← MonadExcept.ofExcept (rk outs))]
+    let rec buildExitDispatch : List (Nat × LExpr) → LowerM LExpr
+      | [] => pure .hlt
+      | [(_, onlyE)] => pure onlyE
+      | (tag, armE) :: more => do
+        let restE ← buildExitDispatch more
+        emitOp1 .bool [i32, i32] (.cmp .eq i32)
+          [.var tagLv.id i32, .imm i32 (BitVec.ofNat 32 tag)] "sa_eq" fun eqB =>
+          pure (.jnz eqB armE restE)
+    let kOut ← buildExitDispatch arms
+    pure (.stackalloc sz al ptrLv doneLbl allOuts body kOut)
 
   private partial def lowerLoop (outerContLen? : Option Nat) (ctx : LowerCtx) (env : LocalEnv)
       (outerEnvBeforeInit? : Option LocalEnv)
@@ -1040,29 +1344,29 @@ mutual
         k (envAfter.take env.length)
     | .decl ty nm init =>
       let rty ← MonadExcept.ofExcept (resolveType ctx.layout ty)
-      let did ← freshDeclId
-      match init with
-      | .zeroInit =>
-        let lt ← MonadExcept.ofExcept (lowerScalarTy ctx.layout rty)
-        let imm0 : LArg := match lt with
-          | .bool => .imm .bool false
-          | .bits n => .imm (.bits n) (0#n)
-          | .float .d => .imm f64 0#64
-          | _ => .imm i64 0#64
-        k (env ++ [{ declId := did, name := nm, val := .scalar rty imm0 }])
-      | .expr e =>
-        lowerExpr ctx env e fun ety a =>
-          convertVal ctx.layout ety rty a fun ca =>
-            k (env ++ [{ declId := did, name := nm, val := .scalar rty ca }])
+      if ← MonadExcept.ofExcept (isMemOnlyLocalType ctx.layout rty) then
+        lowerMemOnlyDecl contEnvLen? ctx env rty nm init [] k
+      else
+        let did ← freshDeclId
+        match init with
+        | .zeroInit =>
+          let lt ← MonadExcept.ofExcept (lowerScalarTy ctx.layout rty)
+          let imm0 := zeroImmForTy lt
+          k (env ++ [{ declId := did, name := nm, val := .scalar rty imm0 }])
+        | .expr e =>
+          lowerExpr ctx env e fun ety a =>
+            convertVal ctx.layout ety rty a fun ca =>
+              k (env ++ [{ declId := did, name := nm, val := .scalar rty ca }])
     | .assign lv op? rhs => lowerLValWrite ctx env lv op? rhs k
     | .incDec lv isInc =>
       lowerLValWrite ctx env lv (some (if isInc then .add else .sub)) (.intLit 1 .none) k
     | .callStmt lhs fn args =>
+      let disp := (parseCallTableCallee? fn).getD fn
       lowerCallExpr ctx env fn args fun outs => do
         if lhs.isEmpty then k env
         else
           unless lhs.length == outs.length do
-            throw s!"call to '{fn}' returned {outs.length} value(s), assigned to {lhs.length}"
+            throw s!"call to '{disp}' returned {outs.length} value(s), assigned to {lhs.length}"
           let mut seenDecls : Std.HashSet String := {}
           for tgt in lhs do
             if let .decl _ nm := tgt then
@@ -1088,9 +1392,7 @@ mutual
           bindAll (lhs.zip outs) env
     | .breakStmt =>
       match ctx.breakTarget with
-      | some tgt =>
-        let args ← MonadExcept.ofExcept (snapshotArgs env tgt.vars)
-        pure (.jump tgt.lblId (tgt.vars.map (·.2.2.2)) args)
+      | some tgt => MonadExcept.ofExcept (emitJumpTarget env tgt)
       | none => throw "`break` outside loop or switch"
     | .continueStmt =>
       match ctx.contTarget with
@@ -1098,20 +1400,19 @@ mutual
         let envStep := match contEnvLen? with
           | some n => env.take n
           | none => env
+        let envTail := match contEnvLen? with
+          | some n => env.drop n
+          | none => []
         match ctx.contInlineStep with
         | some step =>
-          lowerStmt none { ctx with contInlineStep := none } envStep step fun env' => do
-            let args ← MonadExcept.ofExcept (snapshotArgs env' tgt.vars)
-            pure (.jump tgt.lblId (tgt.vars.map (·.2.2.2)) args)
+          lowerStmt none { ctx with contInlineStep := none } envStep step fun env' =>
+            MonadExcept.ofExcept (emitJumpTarget (env' ++ envTail) tgt)
         | none =>
-          let args ← MonadExcept.ofExcept (snapshotArgs envStep tgt.vars)
-          pure (.jump tgt.lblId (tgt.vars.map (·.2.2.2)) args)
+          MonadExcept.ofExcept (emitJumpTarget (envStep ++ envTail) tgt)
       | none => throw "`continue` outside loop"
     | .gotoStmt lbl =>
       match ctx.gotoTargets.get? lbl with
-      | some tgt =>
-        let args ← MonadExcept.ofExcept (snapshotArgs env tgt.vars)
-        pure (.jump tgt.lblId (tgt.vars.map (·.2.2.2)) args)
+      | some tgt => MonadExcept.ofExcept (emitJumpTarget env tgt)
       | none => throw s!"goto target '{lbl}' is not a forward label in an enclosing block"
     | .labelStmt _ inner => lowerStmt contEnvLen? ctx env inner k
     | .retStmt es =>
@@ -1137,10 +1438,13 @@ mutual
           (pure (.exit "c0_abort" [i32] [.imm i32 (BitVec.ofInt 32 line)]))
       else k env
     | .staticAssertStmt cond msg =>
-      let tblTy? := fun nm =>
-        ctx.constTables.get? nm |>.map fun t => C0Type.array t.elemTy (some t.vals.length)
+      let varTy? := fun nm =>
+        match lookupEnv? env nm with
+        | some { val := .scalar t _, .. } | some { val := .mem t _, .. } => some t
+        | _ =>
+          ctx.constTables.get? nm |>.map fun t => C0Type.array t.elemTy (some t.vals.length)
       let cond' ← MonadExcept.ofExcept (resolveExprCasts ctx.layout cond)
-      let res ← MonadExcept.ofExcept (evalConstIntExprWithVars ctx.layout ctx.enums tblTy? cond')
+      let res ← MonadExcept.ofExcept (evalConstIntExprWithVars ctx.layout ctx.enums varTy? cond')
       if res == 0 then
         throw s!"static assertion failed: \"{msg}\""
       k env
@@ -1178,14 +1482,67 @@ private def lowerFnDef (ctx : LowerCtx) (fd : FnDef) : Except String LFn := do
   }
   pure { name := fd.name, params := paramLVs, rs, body, shape }
 
+private def resolveCallTables (layout : LayoutEnv) (tu : TranslationUnit)
+    (fnDefs : Std.HashMap String FnDef) (externMap : Std.HashMap String FnSig)
+    (enumMap : Std.HashMap String Int)
+    (constTableMap : Std.HashMap String ResolvedConstTable)
+    (pruneInline : Bool) :
+    Except String (List CallTable × Std.HashMap String ResolvedCallTable) := do
+  let mut ctMap : Std.HashMap String ResolvedCallTable := {}
+  let mut ctList : List CallTable := []
+  for td in tu.callTables do
+    if td.name.startsWith ".L" || td.name.startsWith callTableCalleePrefix then
+      throw s!"invalid call_table name '{td.name}'"
+    if ctMap.contains td.name then
+      throw s!"duplicate call_table declaration '{td.name}'"
+    if fnDefs.contains td.name || externMap.contains td.name then
+      throw s!"call_table '{td.name}' collides with function/extern name"
+    if constTableMap.contains td.name || enumMap.contains td.name then
+      throw s!"call_table '{td.name}' collides with constant/enum name"
+    checkMultiRetAbi layout td.name td.paramTys td.retTy
+    let asTys ← td.paramTys.mapM (lowerScalarTy layout)
+    let gprCount := (asTys.filter fun | .bool | .bits _ => true | _ => false).length
+    if gprCount > 6 then
+      throw (s!"call_table '{td.name}' requires {gprCount} GPR arguments, exceeding the " ++
+        "x86-64 6-register ABI ceiling; pack excess arguments into a caller-owned " ++
+        "parameter-block struct pointer")
+    let bsTys ← lowerRetTys layout td.retTy
+    for tgt in td.targets do
+      if tgt == "c0_abort" then
+        throw s!"call_table '{td.name}' cannot target exit symbol '{tgt}'"
+      let (tAs, tBs) ←
+        if let some fd := fnDefs.get? tgt then
+          if pruneInline && fd.isStatic && fd.isInline then
+            throw (s!"call_table '{td.name}' target '{tgt}' cannot be 'static inline' " ++
+              "when prune_inline is enabled")
+          let fAs ← fd.params.mapM fun (t, _) => lowerScalarTy layout t
+          let fBs ← lowerRetTys layout fd.retTy
+          pure (fAs, fBs)
+        else if let some sg := externMap.get? tgt then
+          let fAs ← sg.params.mapM fun (t, _) => lowerScalarTy layout t
+          let fBs ← lowerRetTys layout sg.retTy
+          pure (fAs, fBs)
+        else
+          throw s!"call_table '{td.name}' references undeclared function '{tgt}'"
+      if tAs != asTys || tBs != bsTys then
+        throw (s!"call_table '{td.name}' target '{tgt}' signature " ++
+          s!"({repr tAs} -> {repr tBs}) does not match table signature " ++
+          s!"({repr asTys} -> {repr bsTys})")
+    let tbl : CallTable := { name := td.name, targets := td.targets }
+    ctList := ctList ++ [tbl]
+    ctMap := ctMap.insert td.name {
+      tbl, paramTys := td.paramTys, retTy := td.retTy, asTys, bsTys
+    }
+  pure (ctList, ctMap)
+
 /-- Lower all declarations in a C0 `TranslationUnit` into an `LModule`.
 When `pruneInline := true`, `static inline` functions stay available for call-site inlining
 but are omitted from `LModule.fns` (`*_fns`). -/
 def lowerTranslationUnit (tu : TranslationUnit) (assertAsCheck : Bool := false)
     (pruneInline : Bool := false) (flattenElseIf : Bool := false)
-    (balancedSwitch : Bool := true) : Except String LModule := do
-  let layout ← buildLayoutEnv tu
-  let tblList ← buildConstTables layout tu
+    (balancedSwitch : Bool := true) (rodataTables : Bool := false) : Except String LModule := do
+  let layout ← buildLayoutEnv tu (allowRodata := rodataTables)
+  let tblList ← buildConstTables layout tu (allowRodata := rodataTables)
   let mut fnDefs : Std.HashMap String FnDef := {}
   let mut fnOrder : List FnDef := []
   let mut externMap : Std.HashMap String FnSig := {}
@@ -1193,6 +1550,8 @@ def lowerTranslationUnit (tu : TranslationUnit) (assertAsCheck : Bool := false)
   let mut enumMap : Std.HashMap String Int := {}
   let mut constTableMap : Std.HashMap String ResolvedConstTable := {}
   for tbl in tblList do
+    if rodataTables && tbl.name.startsWith ".L" then
+      throw s!"invalid rodata table name '{tbl.name}'"
     constTableMap := constTableMap.insert tbl.name tbl
   for d in tu.decls do
     match d with
@@ -1209,6 +1568,8 @@ def lowerTranslationUnit (tu : TranslationUnit) (assertAsCheck : Bool := false)
   for tbl in tblList do
     if fnDefs.contains tbl.name || externMap.contains tbl.name then
       throw s!"constant table '{tbl.name}' collides with function/extern name"
+  let (callTableList, callTableMap) ←
+    resolveCallTables layout tu fnDefs externMap enumMap constTableMap pruneInline
   for (_, sg) in externMap.toList do
     if !fnDefs.contains sg.name && sg.name != "c0_abort" then
       checkMultiRetAbi layout sg.name (sg.params.map (·.1)) sg.retTy
@@ -1217,9 +1578,13 @@ def lowerTranslationUnit (tu : TranslationUnit) (assertAsCheck : Bool := false)
       externList := externList ++ [{ name := sg.name, as, rs }]
   let ctx : LowerCtx := {
     layout, fns := fnDefs, externs := externMap, enums := enumMap
-    constTables := constTableMap, assertAsCheck, flattenElseIf, balancedSwitch
+    constTables := constTableMap, rodataTables, callTables := callTableMap
+    assertAsCheck, flattenElseIf, balancedSwitch
   }
   let lfns ← fnOrder.mapM (lowerFnDef ctx)
-  pure { fns := lfns, externs := externList, exits := ["c0_abort"] }
+  let rodataList : List RodataDef :=
+    if rodataTables then tblList.map (·.toRodataDef) else []
+  pure { fns := lfns, externs := externList, exits := ["c0_abort"],
+         callTables := callTableList, rodata := rodataList }
 
 end LeanQbe.T.Frontend.C0

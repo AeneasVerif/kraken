@@ -35,112 +35,14 @@ root = pathlib.Path(sys.argv[1])
 tmp = pathlib.Path(sys.argv[2])
 sys.path.insert(0, str(root / "tools" / "cec"))
 import aig2cec2 as a2c
+import test_aig_fixtures as tf
 
-class Aig:
-    def __init__(self, n_pi: int) -> None:
-        self.n_pi = n_pi
-        self.gates: list[tuple[int, int]] = []
-
-    def pi(self, i: int) -> int:
-        return 2 * (i + 1)
-
-    def mk_and(self, a: int, b: int) -> int:
-        if a == 0 or b == 0 or a == (b ^ 1): return 0
-        if a == 1 or a == b: return b
-        if b == 1: return a
-        nid = self.n_pi + 1 + len(self.gates)
-        self.gates.append((a, b))
-        return nid * 2
-
-    def mk_or(self, a: int, b: int) -> int:
-        return self.mk_and(a ^ 1, b ^ 1) ^ 1
-
-    def mk_xor(self, a: int, b: int, alt: bool = False) -> int:
-        if alt:
-            return self.mk_and(self.mk_or(a, b), self.mk_and(a, b) ^ 1)
-        return self.mk_and(self.mk_and(a, b) ^ 1, self.mk_and(a ^ 1, b ^ 1) ^ 1)
-
-def add_ripple(g: Aig, xs: list[int], ys: list[int], c: int) -> list[int]:
-    sums = []
-    for x, y in zip(xs, ys):
-        p = g.mk_xor(x, y)
-        sums.append(g.mk_xor(p, c))
-        c = g.mk_or(g.mk_and(x, y), g.mk_and(p, c))
-    return sums + [c]
-
-def add_cla(g: Aig, xs: list[int], ys: list[int], c: int, bug: str = "") -> list[int]:
-    sums, w = [], len(xs)
-    for off in range(0, w, 4):
-        blk = min(4, w - off)
-        ps = [g.mk_or(xs[off + j], ys[off + j]) for j in range(blk)]
-        gs = [g.mk_and(xs[off + j], ys[off + j]) for j in range(blk)]
-        cs = [c]
-        for j in range(blk):
-            term, cur_g = c, gs[j]
-            for k in range(j, -1, -1):
-                term = g.mk_and(ps[k], term)
-            for m in range(j):
-                acc = gs[m]
-                for k in range(j, m, -1):
-                    acc = g.mk_and(ps[k], acc)
-                cur_g = g.mk_or(cur_g, acc)
-            bad = (bug == "carry" and off + blk == w and j == blk - 1)
-            cs.append(cur_g if bad else g.mk_or(cur_g, term))
-        for j in range(blk):
-            sums.append(g.mk_xor(g.mk_xor(xs[off + j], ys[off + j], True), cs[j], True))
-        c = cs[blk]
-    if bug == "rare":
-        cond = 1
-        for k in range(w):
-            px = xs[k] ^ (((0x5A3C >> (k % 16)) & 1) ^ 1)
-            py = ys[k] ^ (((0x3C5A >> (k % 16)) & 1) ^ 1)
-            cond = g.mk_and(cond, g.mk_and(px, py))
-        sums[-1] = g.mk_xor(sums[-1], cond)
-    return sums + [c]
-
-def mul_array(g: Aig, xs: list[int], ys: list[int], bug: bool = False) -> list[int]:
-    w = len(xs)
-    pp = [[g.mk_and(xs[i], ys[j]) for j in range(w)] for i in range(w)]
-    if bug:
-        pp[w - 1][w - 1] = 0
-    acc = [0] * (2 * w)
-    for i in range(w):
-        c = 0
-        for j in range(w):
-            a0 = acc[i + j]
-            s1 = g.mk_xor(a0, pp[i][j])
-            acc[i + j] = g.mk_xor(s1, c)
-            c = g.mk_or(g.mk_and(a0, pp[i][j]), g.mk_and(c, s1))
-        acc[i + w] = c
-    return acc
-
-def write_aag(p: pathlib.Path, n_in: int, gates: list[tuple[int, int]], outs: list[int]) -> None:
-    lines = [f"aag {n_in + len(gates)} {n_in} 0 {len(outs)} {len(gates)}"]
-    lines.extend(str(2 * (i + 1)) for i in range(n_in))
-    lines.extend(str(o) for o in outs)
-    for idx, (l0, l1) in enumerate(gates):
-        lines.append(f"{2 * (n_in + 1 + idx)} {l0} {l1}")
-    p.write_text("\n".join(lines) + "\n", encoding="ascii")
-
-def write_aig(p: pathlib.Path, n_in: int, gates: list[tuple[int, int]], outs: list[int]) -> None:
-    hdr = f"aig {n_in + len(gates)} {n_in} 0 {len(outs)} {len(gates)}\n".encode("ascii")
-    out_b = "".join(f"{o}\n" for o in outs).encode("ascii")
-    body = bytearray()
-    def enc_uleb(v: int) -> None:
-        while True:
-            b = v & 0x7F
-            v >>= 7
-            if v:
-                body.append(b | 0x80)
-            else:
-                body.append(b)
-                return
-    for idx, (l0, l1) in enumerate(gates):
-        lhs = 2 * (n_in + 1 + idx)
-        hi, lo = (l0, l1) if l0 >= l1 else (l1, l0)
-        enc_uleb(lhs - hi)
-        enc_uleb(hi - lo)
-    p.write_bytes(hdr + out_b + bytes(body))
+Aig = tf.Aig
+add_ripple = lambda g, xs, ys, c: tf.add_ripple(g, xs, ys, c, include_carry=True)
+add_cla = lambda g, xs, ys, c, bug="": tf.add_cla(g, xs, ys, c, bug=bug, alt_xor=True, include_carry=True)
+mul_array = lambda g, xs, ys, bug=False: tf.mul_array(g, xs, ys, bug=bug)
+write_aag = lambda p, n_in, gates, outs: tf.write_aag(p, n_in, outs, gates, comment=None)
+write_aig = lambda p, n_in, gates, outs: tf.write_aig(p, n_in, outs, gates, comment=None)
 
 for w in (16, 64, 256, 512):
     g = Aig(2 * w + 1)
@@ -366,49 +268,9 @@ cec_cli = sys.argv[4]
 out_dir.mkdir(parents=True, exist_ok=True)
 sys.path.insert(0, str(root / "tools" / "cec"))
 import aig2cec2 as a2c
+import test_aig_fixtures as tf
 
-def parse_ceh2(data: bytes):
-    magic, n_ops = struct.unpack_from("<II", data, 0)
-    assert magic == 0x32484543, f"bad ceh2 magic {hex(magic)}"
-    pos = 8
-    recs = []
-    for _ in range(n_ops):
-        tag, plen = struct.unpack_from("<II", data, pos)
-        pos += 8
-        words = struct.unpack_from(f"<{plen // 4}I", data, pos)
-        pos += plen
-        recs.append((tag, words))
-    assert pos == len(data), "trailing bytes in ceh2"
-    return recs
-
-def enc_ceh2(recs):
-    body = bytearray()
-    for tag, words in recs:
-        body.extend(struct.pack("<II", tag, len(words) * 4))
-        body.extend(struct.pack(f"<{len(words)}I", *words))
-    return struct.pack("<II", 0x32484543, len(recs)) + bytes(body)
-
-def mk_and(n_pi, gates, a, b):
-    nid = n_pi + 1 + len(gates)
-    gates.append((a, b))
-    return nid * 2
-
-def mk_or(n_pi, gates, a, b):
-    return mk_and(n_pi, gates, a ^ 1, b ^ 1) ^ 1
-
-def mk_xor(n_pi, gates, a, b, alt=False):
-    if alt:
-        return mk_and(n_pi, gates, mk_or(n_pi, gates, a, b),
-                      mk_and(n_pi, gates, a, b) ^ 1)
-    return mk_and(n_pi, gates, mk_and(n_pi, gates, a, b) ^ 1,
-                  mk_and(n_pi, gates, a ^ 1, b ^ 1) ^ 1)
-
-def xor_tree(n_pi, gates, lits, alt=False, rev=False):
-    cur = lits[-1] if rev else lits[0]
-    seq = list(reversed(lits[:-1])) if rev else lits[1:]
-    for l in seq:
-        cur = mk_xor(n_pi, gates, l if rev else cur, cur if rev else l, alt=alt)
-    return cur
+parse_ceh2, enc_ceh2 = tf.parse_ceh2, tf.enc_ceh2
 
 def run_cli(prob_p, hint_p, extra=None):
     cmd = [cec_cli, str(prob_p), str(hint_p)] + (extra or [])
@@ -437,17 +299,16 @@ assert r1s.returncode == 10, f"k=1 sat expected rc=10, got {r1s.returncode}"
 
 # 2. Equivalent cut tests k = 2..12 (explicitly exercising k = 2..12 incl. 6, 7, 8, 12)
 for k in range(2, 13):
-    gates = []
-    pis = [2 * (i + 1) for i in range(k)]
+    gk = tf.Aig(k, simplify=False)
+    pis = [gk.pi(i) for i in range(k)]
     if k == 2:
-        lhs = mk_and(k, gates, pis[0], mk_or(k, gates, pis[0], pis[1]))
-        rhs = pis[0]
+        lhs, rhs = gk.mk_and(pis[0], gk.mk_or(pis[0], pis[1])), pis[0]
     else:
-        lhs = xor_tree(k, gates, pis, alt=False, rev=False)
-        rhs = xor_tree(k, gates, pis, alt=True, rev=True)
+        lhs = gk.xor_tree(pis, alt=False, rev=False)
+        rhs = gk.xor_tree(pis, alt=True, rev=True)
     prob_p = out_dir / f"sim_k{k}.cec2"
     hint_p = out_dir / f"sim_k{k}.ceh2"
-    prob_p.write_bytes(a2c.encode_cec2(k, gates, [(lhs, rhs)]))
+    prob_p.write_bytes(a2c.encode_cec2(k, gk.gates, [(lhs, rhs)]))
     subprocess.run([sweeper, str(prob_p), str(hint_p),
                     "--merge-budget", "0", "--out-budget", "0", "-q"], check=True)
     recs = parse_ceh2(hint_p.read_bytes())
@@ -460,18 +321,18 @@ for k in range(2, 13):
     assert res.returncode == 20, f"k={k}: expected rc=20, got {res.returncode}: {res.stderr}"
 
 # 3. Rare 1-in-4096 bug over k=12 cut caught by OP_EQUIV_SIM CexPi (CDCL budget=0!)
-gates12 = []
-pis12 = [2 * (i + 1) for i in range(12)]
-lhs12 = xor_tree(12, gates12, pis12, alt=False, rev=False)
-rhs12 = xor_tree(12, gates12, pis12, alt=True, rev=True)
+g12 = tf.Aig(12, simplify=False)
+pis12 = [g12.pi(i) for i in range(12)]
+lhs12 = g12.xor_tree(pis12, alt=False, rev=False)
+rhs12 = g12.xor_tree(pis12, alt=True, rev=True)
 cond12 = pis12[0] ^ ((0xAAA >> 0) & 1 ^ 1)
 for idx in range(1, 12):
     lit = pis12[idx] ^ (((0xAAA >> idx) & 1) ^ 1)
-    cond12 = mk_and(12, gates12, cond12, lit)
-bug12 = mk_xor(12, gates12, rhs12, cond12, alt=False)
+    cond12 = g12.mk_and(cond12, lit)
+bug12 = g12.mk_xor(rhs12, cond12, alt=False)
 p_cex12 = out_dir / "sim_k12_cex.cec2"
 h_cex12 = out_dir / "sim_k12_cex.ceh2"
-p_cex12.write_bytes(a2c.encode_cec2(12, gates12, [(lhs12, bug12)]))
+p_cex12.write_bytes(a2c.encode_cec2(12, g12.gates, [(lhs12, bug12)]))
 subprocess.run([sweeper, str(p_cex12), str(h_cex12), "--sim-words", "1",
                 "--merge-budget", "0", "--out-budget", "0", "-q"], check=True)
 recs12 = parse_ceh2(h_cex12.read_bytes())

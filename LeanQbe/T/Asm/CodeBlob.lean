@@ -1,6 +1,6 @@
 module
 
-public import Kraken.LayoutSpec
+public import LeanQbe.T.CodeLayout
 
 /-!
 # Target-Neutral `CodeBlob`, `RelaxChoices` & `AsmArch` Abstraction

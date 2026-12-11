@@ -11,7 +11,6 @@ public import LeanQbe.T.SemExt.CT
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.FlatLemmas
 
 /-!
@@ -33,8 +32,8 @@ public section
 namespace LeanQbe.T.Examples.Crypto.AesBitsliced
 
 open Std.ExtHashMap LeanQbe.Bedrock2.Test
-open LeanQbe.T LeanQbe.T.Native LeanQbe.T.SemExt LeanQbe.T.C0Grind
-open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T LeanQbe.T.Native LeanQbe.T.SemExt
+open scoped LeanQbe.T.FC
 
 /-! ## 1. Byte-Slice, `word8Array`, `AesBlock`, & `GhashBlock` Marshaling Lemmas -/
 
@@ -92,7 +91,27 @@ theorem ghashBlocksToWords_length (xs : List GhashBlock) :
     omega
 
 theorem bswap64_bswap64 (w : BitVec 64) : bswap64 (bswap64 w) = w := by
-  dsimp only [bswap64, packU64LE, byteOfU64LE]; c0_bv_bit_grind
+  apply BitVec.eq_of_getLsbD_eq; intro j hj
+  dsimp only [bswap64]
+  rw [packU64LE_getLsbD _ _ _ _ _ _ _ _ j hj]
+  have hbyte : ∀ s < 8,
+      (byteOfU64LE (packU64LE (byteOfU64LE w 7) (byteOfU64LE w 6) (byteOfU64LE w 5)
+        (byteOfU64LE w 4) (byteOfU64LE w 3) (byteOfU64LE w 2) (byteOfU64LE w 1)
+        (byteOfU64LE w 0)) s).getLsbD (j % 8) = w.getLsbD (8 * (7 - s) + j % 8) := by
+    intro s hs
+    have hm : j % 8 < 8 := Nat.mod_lt j (by omega)
+    rw [byteOfU64LE_getLsbD _ s _ hm, packU64LE_getLsbD _ _ _ _ _ _ _ _ _ (by omega),
+      show (8 * s + j % 8) / 8 = s by omega, show (8 * s + j % 8) % 8 = j % 8 by omega]
+    rcases s with _ | _ | _ | _ | _ | _ | _ | _ | _ <;> try omega
+    all_goals
+      simp only
+      rw [byteOfU64LE_getLsbD _ _ _ hm]
+  generalize hd : j / 8 = d
+  rcases d with _ | _ | _ | _ | _ | _ | _ | _ | _ <;> try omega
+  all_goals
+    simp only
+    rw [hbyte _ (by omega)]
+    congr 1; omega
 
 theorem GhashBlock.toWords64LE_ofWords64LE (w0 w1 : BitVec 64) :
     (GhashBlock.ofWords64LE w0 w1).toWords64LE = (w0, w1) := by
@@ -111,7 +130,18 @@ theorem AesBlock.toWords64LE_ofCols32LE (c0 c1 c2 c3 : BitVec 32) :
       packU64LE (byteOfU32LE a 0) (byteOfU32LE a 1) (byteOfU32LE a 2) (byteOfU32LE a 3)
         (byteOfU32LE b 0) (byteOfU32LE b 1) (byteOfU32LE b 2) (byteOfU32LE b 3) =
       pack2U32Word (a.setWidth 64) (b.setWidth 64) := fun a b => by
-    dsimp only [packU64LE, pack2U32Word, byteOfU32LE]; c0_bv_bit_grind
+    apply BitVec.eq_of_getLsbD_eq; intro j hj
+    rw [packU64LE_getLsbD _ _ _ _ _ _ _ _ j hj, pack2U32Word_getLsbD _ _ j hj]
+    generalize hd : j / 8 = d
+    rcases d with _ | _ | _ | _ | _ | _ | _ | _ | _ <;> try omega
+    all_goals
+      simp only
+      rw [byteOfU32LE_getLsbD _ _ _ (Nat.mod_lt j (by omega))]
+      first
+      | (simp only [show j < 32 by omega, ↓reduceIte, BitVec.getLsbD_setWidth,
+           decide_eq_true (show j < 64 by omega), Bool.true_and]; congr 1; omega)
+      | (simp only [show ¬(j < 32) by omega, ↓reduceIte, BitVec.getLsbD_setWidth,
+           decide_eq_true (show j - 32 < 64 by omega), Bool.true_and]; congr 1; omega)
   dsimp only [AesBlock.ofCols32LE, AesBlock.toWords64LE]
   rw [hp c0 c1, hp c2 c3]
 
@@ -120,13 +150,28 @@ theorem AesBlock.ofCols32LE_toCols32LE (s : AesBlock) :
       s := by
   have hw := AesBlock.toWords64LE_ofCols32LE
     s.toCols32LE.1 s.toCols32LE.2.1 s.toCols32LE.2.2.1 s.toCols32LE.2.2.2
+  have hpack : ∀ x0 x1 x2 x3 x4 x5 x6 x7 : BitVec 8,
+      pack2U32Word ((packU32LE x0 x1 x2 x3).setWidth 64) ((packU32LE x4 x5 x6 x7).setWidth 64) =
+      packU64LE x0 x1 x2 x3 x4 x5 x6 x7 := fun x0 x1 x2 x3 x4 x5 x6 x7 => by
+    apply BitVec.eq_of_getLsbD_eq; intro j hj
+    rw [pack2U32Word_getLsbD _ _ j hj, packU64LE_getLsbD _ _ _ _ _ _ _ _ j hj]
+    by_cases h32 : j < 32
+    · simp only [h32, ↓reduceIte, BitVec.getLsbD_setWidth, decide_eq_true hj, Bool.true_and,
+        packU32LE_getLsbD _ _ _ _ j h32]
+      rcases hd : j / 8 with _ | _ | _ | _ | _ <;> first | rfl | omega
+    · simp only [h32, ↓reduceIte, BitVec.getLsbD_setWidth,
+        decide_eq_true (show j - 32 < 64 by omega), Bool.true_and,
+        packU32LE_getLsbD _ _ _ _ (j - 32) (by omega), show (j - 32) % 8 = j % 8 by omega,
+        show (j - 32) / 8 = j / 8 - 4 by omega]
+      have hd : j / 8 < 8 ∧ 4 ≤ j / 8 := by omega
+      generalize j / 8 = d at hd ⊢
+      rcases d with _ | _ | _ | _ | _ | _ | _ | _ | _ <;> first | rfl | omega
   have h12 : pack2U32Word (s.toCols32LE.1.setWidth 64) (s.toCols32LE.2.1.setWidth 64) =
       s.toWords64LE.1 ∧
       pack2U32Word (s.toCols32LE.2.2.1.setWidth 64) (s.toCols32LE.2.2.2.setWidth 64) =
       s.toWords64LE.2 := by
     rcases s with ⟨b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15⟩
-    dsimp only [AesBlock.toCols32LE, AesBlock.toWords64LE, packU32LE, packU64LE, pack2U32Word]
-    exact ⟨by c0_bv_bit_grind, by c0_bv_bit_grind⟩
+    exact ⟨hpack b0 b1 b2 b3 b4 b5 b6 b7, hpack b8 b9 b10 b11 b12 b13 b14 b15⟩
   have hEq : (AesBlock.ofCols32LE s.toCols32LE.1 s.toCols32LE.2.1
       s.toCols32LE.2.2.1 s.toCols32LE.2.2.2).toWords64LE = s.toWords64LE := by
     rw [hw, h12.1, h12.2]
@@ -146,10 +191,21 @@ theorem AesBlock.cols32_of_toWords64LE (s : AesBlock) :
   rw [← congrArg Prod.fst h, ← congrArg Prod.snd h]
   have hlo : ∀ a b : BitVec 32,
       pack2U32Word (a.setWidth 64) (b.setWidth 64) &&& (0x00000000ffffffff : BitVec 64) =
-        a.setWidth 64 := fun a b => by dsimp only [pack2U32Word]; c0_bv_bit_grind
+        a.setWidth 64 := fun a b => by
+    apply BitVec.eq_of_getLsbD_eq; intro j hj
+    rw [BitVec.getLsbD_and, pack2U32Word_getLsbD _ _ j hj, mask32_ofNat_getLsbD]
+    by_cases h32 : j < 32
+    · simp [h32]
+    · simp [h32, BitVec.getLsbD_setWidth, BitVec.getLsbD_of_ge _ _ (show 32 ≤ j by omega)]
   have hhi : ∀ a b : BitVec 32,
       pack2U32Word (a.setWidth 64) (b.setWidth 64) >>> 32 = b.setWidth 64 := fun a b => by
-    dsimp only [pack2U32Word]; c0_bv_bit_grind
+    apply BitVec.eq_of_getLsbD_eq; intro j hj
+    rw [BitVec.getLsbD_ushiftRight]
+    by_cases h32 : j < 32
+    · simp only [pack2U32Word_getLsbD _ _ (32 + j) (by omega), show ¬(32 + j < 32) by omega,
+        ↓reduceIte, show 32 + j - 32 = j by omega]
+    · rw [BitVec.getLsbD_of_ge _ _ (show 64 ≤ 32 + j by omega),
+        BitVec.getLsbD_setWidth, BitVec.getLsbD_of_ge _ _ (show 32 ≤ j by omega), Bool.and_false]
   exact ⟨hlo _ _, hhi _ _, hlo _ _, hhi _ _⟩
 
 private theorem int_toBytes8_eq_u64LE (w : BitVec 64) :
@@ -341,24 +397,6 @@ private theorem interleaveOutK_eq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
 @[simp] private theorem bsWords_eta (x : BsWords) :
     (⟨x.q0, x.q1, x.q2, x.q3, x.q4, x.q5, x.q6, x.q7⟩ : BsWords) = x := rfl
 
-private theorem wp_let_xor64_eq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (a b : BitVec 64) (k : Tup Val [i64] → Expr Val Cont rs) :
-    wp Γ Q X (.let_ (Op.mk (.xor i64) (.var a, .var b, ())) k) m =
-      (∀ v, v = a ^^^ b → wp Γ Q X (k (v, ())) m) :=
-  propext ⟨fun h _ hv => hv ▸ h, fun h => h _ rfl⟩
-
-private theorem wp_let_and64_eq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (a b : BitVec 64) (k : Tup Val [i64] → Expr Val Cont rs) :
-    wp Γ Q X (.let_ (Op.mk (.and i64) (.var a, .var b, ())) k) m =
-      (∀ v, v = a &&& b → wp Γ Q X (k (v, ())) m) :=
-  propext ⟨fun h _ hv => hv ▸ h, fun h => h _ rfl⟩
-
-private theorem wp_let_not64_eq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (a : BitVec 64) (k : Tup Val [i64] → Expr Val Cont rs) :
-    wp Γ Q X (.let_ (Op.mk (.not i64) (.var a, ())) k) m =
-      (∀ v, v = ~~~a → wp Γ Q X (k (v, ())) m) :=
-  propext ⟨fun h _ hv => hv ▸ h, fun h => h _ rfl⟩
-
 private theorem orthoPairK_eq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (d mask a b : BitVec 64) (hd : d.toNat % 64 = d.toNat)
     (k : BitVec 64 → BitVec 64 → Expr Val Cont rs) :
@@ -390,38 +428,22 @@ private theorem ortho8K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     wp Γ Q X (ortho8K q.q0 q.q1 q.q2 q.q3 q.q4 q.q5 q.q6 q.q7 k) m := by
   rw [ortho8K_eq]; exact hk
 
-private theorem bpSboxK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (q : BsWords)
+private theorem evalBpGatesK_eq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    (reg : RegTree (BitVec 64)) (gs : List BpGate) (k : RegTree (BitVec 64) → Expr Val Cont rs) :
+    wp Γ Q X (evalBpGatesK reg gs k) m =
+      wp Γ Q X (k (evalBpGates (· ^^^ ·) (· &&& ·) (~~~ ·) reg gs)) m := by
+  induction gs generalizing reg with
+  | nil => rfl
+  | cons g gs ih => cases g <;> exact ih _
+
+private theorem bpSboxKOf_eq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    (gs : List BpGate) (q0 q1 q2 q3 q4 q5 q6 q7 : BitVec 64)
     (k : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 →
-         BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Expr Val Cont rs)
-    (hk : let r := bpSboxWords q
-          wp Γ Q X (k r.q0 r.q1 r.q2 r.q3 r.q4 r.q5 r.q6 r.q7) m) :
-    wp Γ Q X (bpSboxK q.q0 q.q1 q.q2 q.q3 q.q4 q.q5 q.q6 q.q7 k) m := by
-  dsimp only [bpSboxK]
-  repeat (first
-    | (rw [wp_let_xor64_eq]; intro v hv; try simp only at hv)
-    | (rw [wp_let_and64_eq]; intro v hv; try simp only at hv)
-    | (rw [wp_let_not64_eq]; intro v hv; try simp only at hv))
-  simp only
-  unfold bpSboxWords at hk; extract_lets at hk; grind
-
-private theorem wp_let_xor64_ex {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (a b : BitVec 64) (k : Tup Val [i64] → Expr Val Cont rs) :
-    wp Γ Q X (.let_ (Op.mk (.xor i64) (.var a, .var b, ())) k) m =
-      (∃ v, v = a ^^^ b ∧ wp Γ Q X (k (v, ())) m) :=
-  propext ⟨fun h => ⟨a ^^^ b, rfl, h⟩, fun ⟨_, hv, h⟩ => by subst hv; exact h⟩
-
-private theorem wp_let_and64_ex {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (a b : BitVec 64) (k : Tup Val [i64] → Expr Val Cont rs) :
-    wp Γ Q X (.let_ (Op.mk (.and i64) (.var a, .var b, ())) k) m =
-      (∃ v, v = a &&& b ∧ wp Γ Q X (k (v, ())) m) :=
-  propext ⟨fun h => ⟨a &&& b, rfl, h⟩, fun ⟨_, hv, h⟩ => by subst hv; exact h⟩
-
-private theorem wp_let_not64_ex {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (a : BitVec 64) (k : Tup Val [i64] → Expr Val Cont rs) :
-    wp Γ Q X (.let_ (Op.mk (.not i64) (.var a, ())) k) m =
-      (∃ v, v = ~~~a ∧ wp Γ Q X (k (v, ())) m) :=
-  propext ⟨fun h => ⟨~~~a, rfl, h⟩, fun ⟨_, hv, h⟩ => by subst hv; exact h⟩
+         BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Expr Val Cont rs) :
+    wp Γ Q X (bpSboxKOf gs q0 q1 q2 q3 q4 q5 q6 q7 k) m =
+      let r := bpSboxWordsOf gs ⟨q0, q1, q2, q3, q4, q5, q6, q7⟩
+      wp Γ Q X (k r.q0 r.q1 r.q2 r.q3 r.q4 r.q5 r.q6 r.q7) m :=
+  evalBpGatesK_eq _ gs _
 
 private theorem bpSboxK_eq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (q0 q1 q2 q3 q4 q5 q6 q7 : BitVec 64)
@@ -429,15 +451,17 @@ private theorem bpSboxK_eq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {
          BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Expr Val Cont rs) :
     wp Γ Q X (bpSboxK q0 q1 q2 q3 q4 q5 q6 q7 k) m =
       let r := bpSboxWords ⟨q0, q1, q2, q3, q4, q5, q6, q7⟩
-      wp Γ Q X (k r.q0 r.q1 r.q2 r.q3 r.q4 r.q5 r.q6 r.q7) m := by
-  refine propext ⟨fun h => ?_, bpSboxK_spec ⟨q0, q1, q2, q3, q4, q5, q6, q7⟩ k⟩
-  dsimp only [bpSboxK] at h
-  repeat (first
-    | (rw [wp_let_xor64_ex] at h; rcases h with ⟨v, hv, h⟩; try simp only at hv)
-    | (rw [wp_let_and64_ex] at h; rcases h with ⟨v, hv, h⟩; try simp only at hv)
-    | (rw [wp_let_not64_ex] at h; rcases h with ⟨v, hv, h⟩; try simp only at hv))
-  simp only at h
-  unfold bpSboxWords; extract_lets; grind
+      wp Γ Q X (k r.q0 r.q1 r.q2 r.q3 r.q4 r.q5 r.q6 r.q7) m :=
+  bpSboxKOf_eq bpSboxGates q0 q1 q2 q3 q4 q5 q6 q7 k
+
+private theorem bpSboxK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    (q : BsWords)
+    (k : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 →
+         BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Expr Val Cont rs)
+    (hk : let r := bpSboxWords q
+          wp Γ Q X (k r.q0 r.q1 r.q2 r.q3 r.q4 r.q5 r.q6 r.q7) m) :
+    wp Γ Q X (bpSboxK q.q0 q.q1 q.q2 q.q3 q.q4 q.q5 q.q6 q.q7 k) m := by
+  rw [bpSboxK_eq]; exact hk
 
 private theorem shiftRowsWordK_eq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (x : BitVec 64) (k : BitVec 64 → Expr Val Cont rs) :
@@ -788,7 +812,7 @@ theorem aesSubWordCtFn_wp (Γ : Env) :
   have hm32 : (0x00000000ffffffff : BitVec 64) = 0x00000000ffffffff#64 := rfl
   rw [hm32]
   rw [interleaveInK_eq, ortho8K_eq, bpSboxK_eq, ortho8K_eq, interleaveOutK_eq]
-  dsimp only
+  simp only [bsWords_eta]
   t_wp_unfold
   change Q (subWordCtWord w, ()) m
   rwa [subWordCtWord_eq_subWord]
@@ -812,17 +836,37 @@ private theorem rotWord64_eq_rotWord (c : BitVec 32) :
     (((c.setWidth 64 &&& (0x00000000ffffffff : BitVec 64)) >>> 8) |||
      ((c.setWidth 64 &&& (0x00000000ffffffff : BitVec 64)) <<< 24)) &&&
       (0x00000000ffffffff : BitVec 64) = (rotWord c).setWidth 64 := by
-  dsimp only [rotWord]; c0_bv_bit_grind
+  apply BitVec.eq_of_getLsbD_eq; intro j hj
+  dsimp only [rotWord]
+  simp only [BitVec.getLsbD_and, BitVec.getLsbD_or, BitVec.getLsbD_ushiftRight,
+    BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth, mask32_ofNat_getLsbD, decide_eq_true hj,
+    Bool.true_and]
+  by_cases h32 : j < 32
+  · by_cases h24 : j < 24
+    · simp [h32, h24, show 8 + j < 32 by omega, show 8 + j < 64 by omega]
+    · simp [h32, h24, show ¬(8 + j < 32) by omega, show j - 24 < 32 by omega,
+        show j - 24 < 64 by omega, BitVec.getLsbD_of_ge c (8 + j) (by omega)]
+  · simp [h32, BitVec.getLsbD_of_ge c (8 + j) (by omega)]
 
 private theorem xor32_mask64 (a b : BitVec 32) :
     (a.setWidth 64 ^^^ b.setWidth 64) &&& (0x00000000ffffffff : BitVec 64) =
       (a ^^^ b).setWidth 64 := by
-  c0_bv_bit_grind
+  apply BitVec.eq_of_getLsbD_eq; intro j hj
+  simp only [BitVec.getLsbD_and, BitVec.getLsbD_xor, BitVec.getLsbD_setWidth, mask32_ofNat_getLsbD,
+    decide_eq_true hj, Bool.true_and]
+  by_cases h32 : j < 32
+  · simp [h32]
+  · simp [h32, BitVec.getLsbD_of_ge _ _ (show 32 ≤ j by omega)]
 
 private theorem xor3_32_mask64 (a b c : BitVec 32) :
     ((a.setWidth 64 ^^^ b.setWidth 64) ^^^ c.setWidth 64) &&& (0x00000000ffffffff : BitVec 64) =
       (a ^^^ b ^^^ c).setWidth 64 := by
-  c0_bv_bit_grind
+  apply BitVec.eq_of_getLsbD_eq; intro j hj
+  simp only [BitVec.getLsbD_and, BitVec.getLsbD_xor, BitVec.getLsbD_setWidth, mask32_ofNat_getLsbD,
+    decide_eq_true hj, Bool.true_and]
+  by_cases h32 : j < 32
+  · simp [h32]
+  · simp [h32, BitVec.getLsbD_of_ge _ _ (show 32 ≤ j by omega)]
 
 private theorem wp_call1_ret1 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {f : Sym} {a : BitVec 64} {k : Tup Val [i64] → Expr Val Cont rs}
@@ -1356,7 +1400,7 @@ theorem aesEncrypt4BlocksRoundsFn_wp (Γ : Env) :
          word8Array pt_ptr (blocks4Words b0 b1 b2 b3) ⋆ R)) m' := by
       have hm1 := hm; rw [hFfin, hgetFin] at hm1; framecalc using hm1
     refine xorRkMemK_spec _ (encode4Blocks rkFin rkFin rkFin rkFin) _ hmFin _ ?_
-    dsimp only
+    simp only [bsWords_eta]
     let finQ := aesBsFinalRoundWords ⟨f0, f1, f2, f3, f4, f5, f6, f7⟩
       (encode4Blocks rkFin rkFin rkFin rkFin)
     change wp Γ Q X
@@ -2026,7 +2070,7 @@ theorem aesBitslicedMod_ok : ModuleOk aesBitslicedEnv aesBitslicedMod :=
         t_wp_unfold
         rw [show (0x00000000ffffffff : BitVec 64) = 0x00000000ffffffff#64 from rfl,
           interleaveInK_eq, ortho8K_eq, bpSboxK_eq, ortho8K_eq, interleaveOutK_eq]
-        dsimp only; t_wp_unfold
+        simp only [bsWords_eta]; t_wp_unfold
         change Q (subWordCtWord w, ()) m
         rw [subWordCtWord_eq_subWord]
         exact h

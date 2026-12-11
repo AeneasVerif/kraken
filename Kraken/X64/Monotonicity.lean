@@ -3,13 +3,10 @@ module
 public import Kraken.X64.LabelSet
 public import Kraken.X64.Semantics
 
+open Kraken (Labels)
+
 variable {L₁ L₂ : Labels} (hL : L₁ ⊆ L₂)
 include hL
-
-theorem Labels.label!_mono {l : Label} (h : (L₁.label? l).isSome) :
-    @Labels.label! L₁ l = @Labels.label! L₂ l := by
-  obtain ⟨a, ha⟩ := Option.isSome_iff_exists.mp h
-  rw [Labels.label!_of_label? ha, Labels.label!_of_label? (hL l a ha)]
 
 theorem ConstExpr.interp!_mono (e : ConstExpr) (hb : ∀ l ∈ e.usedLabels, (L₁.label? l).isSome)
     (p : Std.Rco Int64) : @ConstExpr.interp! L₁ e p = @ConstExpr.interp! L₂ e p := by
@@ -108,13 +105,21 @@ theorem Operation.interp_mono [address_size : AddressSize] {w} (i : Operation w)
     (hb : ∀ l ∈ i.usedLabels, (L₁.label? l).isSome) (p : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) :
     @Operation.interp L₁ _ w i p s next jmp = @Operation.interp L₂ _ w i p s next jmp := by
-  cases i <;> (try cases ‹Option (Dst w)›) <;>
+  cases i <;> (try cases ‹Option (Dst w)›)
+  case btc dst src =>
+    cases dst <;> cases src <;> (try cases ‹RegOrMem w›) <;>
+      simp (disch := exact fun (l : Label) hl => hb l (by
+        simp [Operation.usedLabels, RegOrMem.usedLabels] at hl ⊢ <;>
+          first | exact hl | exact .inl hl | exact .inr hl)) only
+        [Operation.interp, Operand.interp_mono hL, RegOrMem.interp_mono hL,
+         MachineData.set_mono hL, AddrExpr.interp_mono hL]
+  all_goals
     simp (disch := first
         | exact fun (l : Label) hl => hb l (by simp [Operation.usedLabels, hl])
         | exact hb _ List.mem_cons_self) only
-      [Operation.interp, Labels.label!_mono hL, RegOrMem.interp_mono hL, Operand.interp_mono hL,
-       MachineData.set_mono hL, AddrExpr.interp_mono hL, ShiftCountExpr.interpMasked_mono hL,
-       RelRegOrMem.interp_mono hL, ConstExpr.interp!_mono hL]
+      [Operation.interp, Labels.label!_mono hL, ConstExpr.interp!_mono hL, RegOrMem.interp_mono hL,
+       Operand.interp_mono hL, MachineData.set_mono hL, AddrExpr.interp_mono hL,
+       ShiftCountExpr.interpMasked_mono hL, RelRegOrMem.interp_mono hL]
 
 theorem AvxOperation.interp_mono [address_size : AddressSize] {w} (i : AvxOperation w)
     (hb : ∀ l ∈ i.usedLabels, (L₁.label? l).isSome) (p : Std.Rco Int64) (s : MachineData)

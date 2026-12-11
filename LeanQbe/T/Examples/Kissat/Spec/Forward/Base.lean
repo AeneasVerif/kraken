@@ -206,6 +206,7 @@ length/cursor/DIMACS words), `arena_len`, `fuel`, `dense_mode`, and `cur_level =
 structure ForwardDenseFrame (h h' : FullHdr) : Prop where
   hdr : DenseHdrFrame h h'
   arena_len : h'.arena_len = h.arena_len
+  first_reducible : h'.first_reducible = h.first_reducible
   fuel : h'.fuel = h.fuel
   dense_mode : h'.dense_mode = h.dense_mode
   cur_level_zero : h'.cur_level = 0#64
@@ -213,25 +214,26 @@ structure ForwardDenseFrame (h h' : FullHdr) : Prop where
 namespace ForwardDenseFrame
 
 theorem refl {h : FullHdr} (hl0 : h.cur_level = 0#64) : ForwardDenseFrame h h :=
-  ⟨DenseHdrFrame.refl h, rfl, rfl, rfl, hl0⟩
+  ⟨DenseHdrFrame.refl h, rfl, rfl, rfl, rfl, hl0⟩
 
 theorem trans {h₁ h₂ h₃ : FullHdr}
     (h₁₂ : ForwardDenseFrame h₁ h₂) (h₂₃ : ForwardDenseFrame h₂ h₃) :
     ForwardDenseFrame h₁ h₃ :=
-  ⟨h₁₂.hdr.trans h₂₃.hdr, h₂₃.arena_len.trans h₁₂.arena_len, h₂₃.fuel.trans h₁₂.fuel,
+  ⟨h₁₂.hdr.trans h₂₃.hdr, h₂₃.arena_len.trans h₁₂.arena_len,
+   h₂₃.first_reducible.trans h₁₂.first_reducible, h₂₃.fuel.trans h₁₂.fuel,
    h₂₃.dense_mode.trans h₁₂.dense_mode, h₂₃.cur_level_zero⟩
 
 /-- Lift `DenseFlushFrame` (e.g. from `Spec.Dense.denseFlushUnitsSpec`) to `ForwardDenseFrame`. -/
 theorem of_denseFlushFrame {h h' : FullHdr} {vs vs' : ArrVals}
     (hp : DenseFlushFrame h h' vs vs') (hl0' : h'.cur_level = 0#64) :
     ForwardDenseFrame h h' :=
-  ⟨hp.hdr, hp.arena_len, hp.fuel, hp.dense_mode, hl0'⟩
+  ⟨hp.hdr, hp.arena_len, hp.first_reducible, hp.fuel, hp.dense_mode, hl0'⟩
 
 /-- Lift `DensePropFrame` (e.g. from `Spec.Dense.densePropagateSpec`) to `ForwardDenseFrame`. -/
 theorem of_densePropFrame {h h' : FullHdr} {vs vs' : ArrVals}
     (hp : DensePropFrame h h' vs vs') (hl0' : h'.cur_level = 0#64) :
     ForwardDenseFrame h h' :=
-  ⟨hp.hdr, hp.arena_len, hp.fuel, hp.dense_mode, hl0'⟩
+  ⟨hp.hdr, hp.arena_len, hp.first_reducible, hp.fuel, hp.dense_mode, hl0'⟩
 
 end ForwardDenseFrame
 

@@ -86,7 +86,7 @@ private theorem fallsTo_addSelf_z (w : Width) (hw : w = .W32 ∨ w = .W64) (s : 
           s' = { s with regs := s.regs.set64 rd rv, status }) := by
   intro _ _ _ _ _ hk
   rcases hw with rfl | rfl <;>
-    simp only [regW, t_step_simp, Reg64s.set, Effects.All, BitVec.zeroExtend_eq_setWidth]
+    simp only [regW, t_step_simp, Reg64s.set, Kraken.Effects.All, BitVec.zeroExtend_eq_setWidth]
   · exact hk _ ⟨_, _, by simp [Width.bits], (fun _ => by simp [Width.bits]), rfl⟩
   · exact hk _ ⟨_, _, by simp [Width.bits, BitVec.setWidth_eq], (fun h => by cases h), rfl⟩
 
@@ -99,7 +99,7 @@ private theorem fallsTo_shl2_z (w : Width) (hw : w = .W32 ∨ w = .W64) (s : Mac
           s' = { s with regs := s.regs.set64 rd rv, status }) := by
   intro _ _ _ _ _ hk
   rcases hw with rfl | rfl <;>
-    simp only [regW, t_step_simp, BitVec.zeroExtend_eq_setWidth, Effects.All, Reg64s.set]
+    simp only [regW, t_step_simp, BitVec.zeroExtend_eq_setWidth, Kraken.Effects.All, Reg64s.set]
   · have hm : ((Int64.ofInt 2).toBitVec.take 8).toNat &&& 0x1f = 2 := by decide
     try simp only [hm]
     try simp only [show ((Int64.toBitVec 2).take 8).toNat &&& 31 = 2 by decide]
@@ -295,7 +295,7 @@ private theorem fallsTo_test_reg_self (w : Width) (s : MachineData) (r : Reg64) 
         status := testFlags ((s.regs.get64 r).setWidth w.bits)
           ((s.regs.get64 r).setWidth w.bits) af }) := by
   intro _ _ _ _ _ hk
-  cases w <;> simp only [regW, t_step_simp, Effects.All] <;> intro af <;>
+  cases w <;> simp only [regW, t_step_simp, Kraken.Effects.All] <;> intro af <;>
     exact hk _ ⟨af, rfl⟩
 
 public theorem x64Gpr_testJcc_spec {h : x64Mach.Host} {k j : Nat} {neg : Bool} {n : Nat}
@@ -347,7 +347,7 @@ public theorem x64Gpr_testJcc_spec {h : x64Mach.Host} {k j : Nat} {neg : Bool} {
       x64_frame_of_eq (fun _ _ => rfl) rfl (updFlags_maskAll s _)
     have hrun := hk { s with status := testFlags (v.setWidth tw.bits) (v.setWidth tw.bits) af }
       hfr rfl
-    have hlab : Labels.label l = Host.addrOf j := hl
+    have hlab : Kraken.Labels.label! l = Host.addrOf j := hl
     have hbit_lt : tw.bits - 1 < n := by omega
     have hsf : (v.setWidth tw.bits).msb = v.getLsbD (tw.bits - 1) := by
       rw [BitVec.msb_eq_getLsbD_last, BitVec.getLsbD_setWidth]
@@ -365,12 +365,12 @@ public theorem x64Gpr_testJcc_spec {h : x64Mach.Host} {k j : Nat} {neg : Bool} {
     | true =>
       have hcc : (if neg then CondCode.s else CondCode.ns).interp
           (testFlags (v.setWidth tw.bits) (v.setWidth tw.bits) af) = true := hcond.trans hres
-      simp only [hcc, ↓reduceIte, Effects.All, hlab]
+      simp only [hcc, ↓reduceIte, Kraken.Effects.All, hlab]
       exact hrun.1 hres
     | false =>
       have hcc : (if neg then CondCode.s else CondCode.ns).interp
           (testFlags (v.setWidth tw.bits) (v.setWidth tw.bits) af) = false := hcond.trans hres
-      simp only [hcc, Bool.false_eq_true, ↓reduceIte, Effects.All]
+      simp only [hcc, Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All]
       exact hrun.2 hres
 
 
@@ -1478,7 +1478,7 @@ public theorem wp_addrToExpr_scr [Host] {E : Int64 → MachineData → Prop} (s 
       (∀ (regs' : Reg64s),
         (∀ r ∈ (if (addrToExprIns a).1.isEmpty then a.regs else .r10 :: a.regs),
           regs'.get64 r = s'.regs.get64 r) →
-        ∀ [Labels] (p : Std.Rco Int64),
+        ∀ [Kraken.Labels] (p : Std.Rco Int64),
           (@AddrExpr.interp _ ⟨.W64⟩ (addrToExpr a).2.1 regs' p).zeroExtend 64 =
             a.eval (s.regs.get64)) ∧
       x64Mach.UpdFlags x64CondReads s s' (addrToExpr a).2.2) E s := by
@@ -1534,7 +1534,7 @@ private def loadTailDirScr (t : Ty) (rd : Reg64) (addr : AddrExpr) (dir : Direct
 
 private theorem wp_load_tail_scr [Host] {E : Int64 → MachineData → Prop} (s : MachineData) (t : Ty)
     (rd : Reg64) (addr : AddrExpr) (addrVal : BitVec 64) (v : Val t)
-    (haddr : ∀ [Labels] (p : Std.Rco Int64),
+    (haddr : ∀ [Kraken.Labels] (p : Std.Rco Int64),
       (@AddrExpr.interp _ ⟨.W64⟩ addr s.regs p).zeroExtend 64 = addrVal)
     (hlv : loadVal s.dmem t addrVal = some v)
     (dir : Directive) (hd : loadTailDirScr t rd addr dir) :
@@ -1547,7 +1547,7 @@ private theorem wp_load_tail_scr [Host] {E : Int64 → MachineData → Prop} (s 
     dsimp only [loadTailDirScr] at hd; subst hd
     obtain ⟨i, hi, h01, rfl⟩ := loadVal_bool_spec hlv
     refine _root_.Program.wp_singleton fun _ _ => ?_
-    simp only [t_step_simp, MachineData.load, Effects.All_require_read_access, Width.bytes,
+    simp only [t_step_simp, MachineData.load, Kraken.Effects.All_require_read_access, Width.bytes,
       haddr, hi]
     refine Or.inl ⟨trivial, ⟨?_, fun r hr => Reg64s.get64_set64_of_ne _ rd r _ hr.symm,
       trivial, trivial, trivial⟩⟩
@@ -1564,7 +1564,8 @@ private theorem wp_load_tail_scr [Host] {E : Int64 → MachineData → Prop} (s 
       | (dsimp only [loadTailDirScr] at hd; subst hd
          obtain ⟨i, hi, rfl⟩ := loadVal_bits_spec (by decide) hlv
          refine _root_.Program.wp_singleton fun _ _ => ?_
-         simp only [t_step_simp, MachineData.load, Effects.All_require_read_access, Width.bytes,
+         simp only [t_step_simp, MachineData.load, Kraken.Effects.All_require_read_access,
+           Width.bytes,
            haddr, hi]
          refine Or.inl ⟨trivial, ⟨⟨by decide, ?_⟩,
            fun r hr => Reg64s.get64_set64_of_ne _ rd r _ hr.symm, trivial, trivial, trivial⟩⟩
@@ -1713,7 +1714,7 @@ private theorem wp_storeScr_bits_simple [Host] {E : Int64 → MachineData → Pr
       rw [hr1 rx hrx.1]; exact (GprHolds.bits_iff w _ _).1 hpa
     have haddr_eq := haddr1 s1.regs (fun _ _ => rfl)
     cases w <;>
-      simp only [t_step_simp, MachineData.store, Effects.All_require_write_access,
+      simp only [t_step_simp, MachineData.store, Kraken.Effects.All_require_write_access,
         haddr_eq, hm1, hload, hs1x] <;>
       exact Or.inl ⟨trivial, trivial, scrOk_addrToExpr hscr hr10 hr11,
         x64_frame_of_eq (fun r hr => hr1 r (ne_of_not_mem_x64Scratch hr).1) hz1 hf1⟩
@@ -1739,7 +1740,7 @@ private theorem wp_storeScr_bits_simple [Host] {E : Int64 → MachineData → Pr
     have haddr_eq := haddr1 s1.regs (fun _ _ => rfl)
     cases w <;>
       simp only [immBitsOp, t_step_simp, Int64.toBitVec_ofBitVec, htr, MachineData.store,
-        Effects.All_require_write_access, haddr_eq, hm1, hload] <;>
+        Kraken.Effects.All_require_write_access, haddr_eq, hm1, hload] <;>
       exact Or.inl ⟨trivial, trivial, scrOk_addrToExpr hscr hr10 hr11,
         x64_frame_of_eq (fun r hr => hr1 r (ne_of_not_mem_x64Scratch hr).1) hz1 hf1⟩
 
@@ -1794,7 +1795,8 @@ public theorem x64Gpr_storeScr_spec {h : x64Mach.Host} {k : Nat}
       refine _root_.Program.wp_singleton fun _ _ => ?_
       have hs2_11 : (s2.regs.get64 .r11).setWidth 8 = BitVec.ofNat 8 v.toNat := by
         rw [hr2_11, Reg64s.get64_set64_same, replaceLow_setWidth_le (by decide), hcc]
-      simp only [t_step_simp, MachineData.store, Effects.All_require_write_access, Width.bytes,
+      simp only [t_step_simp, MachineData.store, Kraken.Effects.All_require_write_access,
+        Width.bytes,
         haddr2 s2.regs (fun _ _ => rfl), ha_eval, hm2, hload1, hs2_11]
       refine Or.inl ⟨trivial, ⟨trivial, ?_⟩, x64_frame_of_eq ?_ hz2 hf2⟩
       · rintro ⟨r, v'⟩ hp
@@ -1834,7 +1836,8 @@ public theorem x64Gpr_storeScr_spec {h : x64Mach.Host} {k : Nat}
       refine _root_.Program.wp_singleton fun _ _ => ?_
       have hs1x : (s1.regs.get64 rx).setWidth 8 = BitVec.ofNat 8 v.toNat := by
         rw [hr1 rx hrx.1]; exact hpa
-      simp only [t_step_simp, MachineData.store, Effects.All_require_write_access, Width.bytes,
+      simp only [t_step_simp, MachineData.store, Kraken.Effects.All_require_write_access,
+        Width.bytes,
         haddr1 s1.regs (fun _ _ => rfl), hm1, hload1, hs1x]
       exact Or.inl ⟨trivial, ⟨trivial, scrOk_addrToExpr hscr hr10 hr11⟩,
         x64_frame_of_eq (fun r hr => hr1 r (ne_of_not_mem_x64Scratch hr).1) hz1 hf1⟩
@@ -1852,7 +1855,7 @@ public theorem x64Gpr_storeScr_spec {h : x64Mach.Host} {k : Nat}
       have htrunc : (Int64.ofNat b0.toNat).toBitVec.truncate 8 = BitVec.ofNat 8 b0.toNat := by
         cases b0 <;> rfl
       simp only [t_step_simp, ConstExpr.interp!, MachineData.store,
-        Effects.All_require_write_access,
+        Kraken.Effects.All_require_write_access,
         Width.bytes, haddr1 s1.regs (fun _ _ => rfl), hm1, hload1, htrunc]
       exact Or.inl ⟨trivial, ⟨trivial, scrOk_addrToExpr hscr hr10 hr11⟩,
         x64_frame_of_eq (fun r hr => hr1 r (ne_of_not_mem_x64Scratch hr).1) hz1 hf1⟩
@@ -1929,7 +1932,7 @@ public theorem x64Gpr_storeScr_spec {h : x64Mach.Host} {k : Nat}
               exact hfr2 r fun hm => ha r hr
                 (by simp only [List.mem_singleton] at hm; subst hm; exact hrx_sc)
             have haddr_eq := haddr1 s2.regs hregs2
-            simp only [t_step_simp, MachineData.store, Effects.All_require_write_access,
+            simp only [t_step_simp, MachineData.store, Kraken.Effects.All_require_write_access,
               haddr_eq, hm2, hm1, hload, hrx_c]
             refine Or.inl ⟨trivial, ⟨trivial, hscr2⟩, x64_frame_of_eq ?_ (hz2.trans hz1) ?_⟩
             · intro r hr
@@ -1955,7 +1958,7 @@ public theorem x64Gpr_storeScr_spec {h : x64Mach.Host} {k : Nat}
               · exact hfr2 r fun hm => ha r hr (by
                   simp only [List.mem_singleton] at hm; subst hm; simp [x64Scratch])
             have haddr_eq := haddr1 s2.regs hregs2
-            simp only [t_step_simp, MachineData.store, Effects.All_require_write_access,
+            simp only [t_step_simp, MachineData.store, Kraken.Effects.All_require_write_access,
               haddr_eq, hm2, hm1, hload, h11_c]
             refine Or.inl ⟨trivial, ⟨trivial, hscr2⟩, x64_frame_of_eq ?_ (hz2.trans hz1) ?_⟩
             · intro r hr; rw [hfr2 r fun hm => by
@@ -1976,26 +1979,28 @@ public theorem x64Gpr_storeScr_spec {h : x64Mach.Host} {k : Nat}
 
 private theorem wp_cmp_mem_reg_scr [Host] {E : Int64 → MachineData → Prop} (w : Width)
     (s : MachineData) (addr : AddrExpr) (addrVal : BitVec 64) (va : BitVec w.bits) (ry : Reg64)
-    (haddr : ∀ [Labels] (p : Std.Rco Int64),
+    (haddr : ∀ [Kraken.Labels] (p : Std.Rco Int64),
       (@AddrExpr.interp _ ⟨.W64⟩ addr s.regs p).zeroExtend 64 = addrVal)
     (hlv : loadVal s.dmem (.bits w.bits) addrVal = some va) :
     _root_.Program.wp [insW w (.cmp (.mem addr) (.reg (regW w ry)))]
       (· = { s with status := subFlags va ((s.regs.get64 ry).setWidth w.bits) }) E s := by
   obtain ⟨i, hi, rfl⟩ := loadVal_width_spec w hlv
   refine _root_.Program.wp_singleton fun _ _ => ?_
-  cases w <;> simp only [insW, regW, t_step_simp, MachineData.load, Effects.All_require_read_access,
+  cases w <;> simp only [insW, regW, t_step_simp, MachineData.load,
+    Kraken.Effects.All_require_read_access,
     haddr, hi] <;> exact Or.inl ⟨trivial, rfl⟩
 
 private theorem wp_cmp_reg_mem_scr [Host] {E : Int64 → MachineData → Prop} (w : Width)
     (s : MachineData) (addr : AddrExpr) (addrVal : BitVec 64) (va : BitVec w.bits) (ry : Reg64)
-    (haddr : ∀ [Labels] (p : Std.Rco Int64),
+    (haddr : ∀ [Kraken.Labels] (p : Std.Rco Int64),
       (@AddrExpr.interp _ ⟨.W64⟩ addr s.regs p).zeroExtend 64 = addrVal)
     (hlv : loadVal s.dmem (.bits w.bits) addrVal = some va) :
     _root_.Program.wp [insW w (.cmp (.reg (regW w ry)) (.regOrMem (.mem addr)))]
       (· = { s with status := subFlags ((s.regs.get64 ry).setWidth w.bits) va }) E s := by
   obtain ⟨i, hi, rfl⟩ := loadVal_width_spec w hlv
   refine _root_.Program.wp_singleton fun _ _ => ?_
-  cases w <;> simp only [insW, regW, t_step_simp, MachineData.load, Effects.All_require_read_access,
+  cases w <;> simp only [insW, regW, t_step_simp, MachineData.load,
+    Kraken.Effects.All_require_read_access,
     haddr, hi] <;> exact Or.inl ⟨trivial, rfl⟩
 
 private theorem wp_cmpMemCoreScr [Host] {E : Int64 → MachineData → Prop} (w : Width)

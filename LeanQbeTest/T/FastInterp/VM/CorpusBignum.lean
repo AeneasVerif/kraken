@@ -69,7 +69,7 @@ private def nestedGroupFn : Fn := ⟨"nested_lbls", [i64, i64], [i64], fun _ _ (
       (.cons (fun (res, ()) => .ret (.var res, ())) .nil))
     (fun (outerLoop, _, ()) => .jump outerLoop (.var n, .var acc, ()))⟩
 
-private def nestedGroupMod : Module := ⟨[nestedGroupFn], [], []⟩
+private def nestedGroupMod : Module := ⟨[nestedGroupFn], [], [], []⟩
 
 private def helperMultiFn : Fn :=
   ⟨"helper_multi", [i8, .bool, i32], [i64, .bool], fun _ _ (x, b, y, ()) =>
@@ -88,7 +88,7 @@ private def callerTwoFn : Fn :=
     .let_ (op2 (.add i64) (.var sum) (.var f64)) fun (out, ()) =>
     .ret (.var out, ())⟩
 
-private def twoFnMod : Module := ⟨[helperMultiFn, callerTwoFn], [], []⟩
+private def twoFnMod : Module := ⟨[helperMultiFn, callerTwoFn], [], [], []⟩
 
 private def swapPairFn : Fn := ⟨"swap_pair", [i64, i64, i64], [i64], fun _ _ (n, a, b, ()) =>
   .group (sig := [[i64, i64, i64]])
@@ -104,7 +104,7 @@ private def swapPairFn : Fn := ⟨"swap_pair", [i64, i64, i64], [i64], fun _ _ (
       .nil)
     (fun (lp, ()) => .jump lp (.var n, .var a, .var b, ()))⟩
 
-private def jumpTestMod : Module := ⟨[swapPairFn], [], []⟩
+private def jumpTestMod : Module := ⟨[swapPairFn], [], [], []⟩
 
 private def memWidthsFn : Fn :=
   ⟨"mem_widths", [i64, i8, i16, i32, i64, .bool], [i64],
@@ -137,7 +137,7 @@ private def loadBoolFn : Fn :=
   ⟨"load_bool", [i64], [.bool], fun _ _ (p, ()) =>
     .load .bool (.var p) fun b => .ret (.var b, ())⟩
 
-private def memMod : Module := ⟨[memWidthsFn, loadBoolFn], [], []⟩
+private def memMod : Module := ⟨[memWidthsFn, loadBoolFn], [], [], []⟩
 
 /-! ## 2. Constructive Halting Certificates & `#guard` `VM.runSafe` Execution -/
 
@@ -219,7 +219,7 @@ private theorem loadBool_halts :
 /-! ## 3. `Bignum.mul4x4` End-to-End Execution -/
 
 private def mul4Code : List Instr :=
-  emit 0 ⟨3, [], [("mul4x4", 0, [i64, i64, i64], [])]⟩ (reifyFunc Bignum.mul4x4Fn.body)
+  emit 0 ⟨3, [], [("mul4x4", 0, [i64, i64, i64], [])], []⟩ (reifyFunc Bignum.mul4x4Fn.body)
 
 private def mul4P : Prog := {
   code := mul4Code.toArray
@@ -234,7 +234,7 @@ private def bignumList : List UInt8 :=
 private def bignumInBs : ByteArray := ByteArray.mk bignumList.toArray
 private def bignumMem : ByteArray := initMemRaw bignumInBs ByteArray.empty 0
 
-#guard match compile ⟨[Bignum.mul4x4Fn], [], []⟩ with | .ok P => P == mul4P | .error _ => false
+#guard match compile ⟨[Bignum.mul4x4Fn], [], [], []⟩ with | .ok P => P == mul4P | .error _ => false
 
 private theorem mul4_find : mul4P.findFn "mul4x4" = some 0 := by
   rw [Prog.findFn, Array.findIdx?, Array.findIdx?.loop]; decide

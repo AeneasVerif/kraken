@@ -15,6 +15,8 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.DepsV2
 public import LeanQbe.T.Logic.CanonicalEnv
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.CertTactics
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_unreason
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_best_watch_slice
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_simplify
@@ -53,6 +55,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Vivify
 
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 /-- Small-footprint upstream specification table covering all external callees of `Src.Vivify`. -/
@@ -82,38 +85,23 @@ public theorem specs_noExit : specs.all SpecEntry.noExit = true := Spec.Vivify.s
 /-- Full `28`-function FrameCalc segment certificate for `Src.Vivify.fns`. -/
 public theorem cert : SegCert deps fns specs := by
   intro Γ hDeps hOwn
-  have hAr : Γ.Sat Spec.Arena.specs := fun e he => hDeps e (by
-    simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl he)))))
-  have hBtSpec : Γ.Sat Spec.Backtrack.specs := fun e he => hDeps e (by
-    simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inr he)))))
-  have hCl : Γ.Sat Spec.Clause.specs := fun e he => hDeps e (by
-    simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inl (Or.inr he))))
-  have hLim : Γ.Sat Spec.Limits.specs := fun e he => hDeps e (by
-    simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inr he)))
+  have hAr : Γ.Sat Spec.Arena.specs := by sat_proj hDeps
+  have hBtSpec : Γ.Sat Spec.Backtrack.specs := by sat_proj hDeps
+  have hCl : Γ.Sat Spec.Clause.specs := by sat_proj hDeps
+  have hLim : Γ.Sat Spec.Limits.specs := by sat_proj hDeps
+  have hTr : Γ.Sat Spec.Tiers.specs := by sat_proj hDeps
+  have hExt := hDeps.right
   have hMarkAdded : Γ.Has "kissat_mark_added_literal" Spec.Limits.markAddedLiteralSpec :=
-    Env.Sat.has hLim
-      (e := ⟨"kissat_mark_added_literal", [i64, i32], [], Spec.Limits.markAddedLiteralSpec, true⟩)
-      (by simp [Spec.Limits.specs]) (by xfree)
-  have hTr : Γ.Sat Spec.Tiers.specs := fun e he => hDeps e (by
-    simp only [deps, List.mem_append]; exact Or.inl (Or.inr he))
+    SpecTable.has_at hLim 14 rfl (by xfree)
   have hNext := Spec.Arena.has_kissat_arena_next hAr
   have hBt : Γ.Has "kissat_backtrack" Spec.Backtrack.backtrackSpec :=
-    Env.Sat.has hBtSpec
-      (e := ⟨"kissat_backtrack", [i64, i64], [], Spec.Backtrack.backtrackSpec, true⟩)
-      (by simp [Spec.Backtrack.specs]) (by xfree)
+    SpecTable.has_at hBtSpec 5 rfl (by xfree)
   have hAssign : Γ.Has "kissat_assign" Spec.Backtrack.assignSpec :=
-    Env.Sat.has hBtSpec
-      (e := ⟨"kissat_assign", [i64, i32, i32], [], Spec.Backtrack.assignSpec, true⟩)
-      (by simp [Spec.Backtrack.specs]) (by xfree)
+    SpecTable.has_at hBtSpec 2 rfl (by xfree)
   have hUnit : Γ.Has "kissat_assign_unit" Spec.Clause.assignUnitSpec :=
-    Env.Sat.has hCl
-      (e := ⟨"kissat_assign_unit", [i64, i32], [.bool], Spec.Clause.assignUnitSpec, true⟩)
-      (by simp [Spec.Clause.specs]) (by xfree)
+    SpecTable.has_at hCl 4 rfl (by xfree)
   have hBin : Γ.Has "kissat_new_binary_clause_impl" Spec.Clause.addBinSpec :=
-    Env.Sat.has hCl
-      (e := ⟨"kissat_new_binary_clause_impl", [i64, i32, i32], [i64],
-        Spec.Clause.addBinSpec, true⟩)
-      (by simp [Spec.Clause.specs]) (by xfree)
+    SpecTable.has_at hCl 1 rfl (by xfree)
   have hGetWm := Spec.Tiers.has_kissat_get_watermark hTr
   have hT1 := Spec.Tiers.has_kissat_get_tier1_limit hTr
   have hT2 := Spec.Tiers.has_kissat_get_tier2_limit hTr
@@ -122,31 +110,18 @@ public theorem cert : SegCert deps fns specs := by
   have hReduce := Spec.Tiers.has_kissat_reduce_delay hTr
   have hSync := Spec.Tiers.has_kissat_sync_tier_limits hTr
   have hPush : Γ.Has "kissat_push_watch" pushWatchSpec :=
-    Env.Sat.has hDeps
-      (e := ⟨"kissat_push_watch", [i64, i32, i32, i32, i32], [.bool], pushWatchSpec, true⟩)
-      (by simp [deps]) pushWatchSpec_xfree
+    SpecTable.has_at hExt 0 rfl pushWatchSpec_xfree
   have hUnw : Γ.Has "kissat_unwatch_large" unwatchLargeSpec :=
-    Env.Sat.has hDeps
-      (e := ⟨"kissat_unwatch_large", [i64, i32, i32], [], unwatchLargeSpec, true⟩)
-      (by simp [deps]) unwatchLargeSpec_xfree
+    SpecTable.has_at hExt 1 rfl unwatchLargeSpec_xfree
   have hPropIgn : Γ.Has "kissat_propagate_ignore" vivPropIgnoreSpec :=
-    Env.Sat.has hDeps
-      (e := ⟨"kissat_propagate_ignore", [i64, i64], [i64], vivPropIgnoreSpec, true⟩)
-      (by simp [deps]) vivPropIgnoreSpec_xfree
+    SpecTable.has_at hExt 2 rfl vivPropIgnoreSpec_xfree
   have hFlushTrail : Γ.Has "kissat_flush_trail" Spec.PropSearch.flushTrailSpec :=
-    Env.Sat.has hDeps
-      (e := ⟨"kissat_flush_trail", [i64], [i64], Spec.PropSearch.flushTrailSpec, true⟩)
-      (by simp [deps]) Spec.PropSearch.flushTrailSpec_xfree
+    SpecTable.has_at hExt 3 rfl Spec.PropSearch.flushTrailSpec_xfree
   have hWatchLarge : Γ.Has "kissat_watch_large_clauses" Spec.Collect.watchLargeClausesSpec :=
-    Env.Sat.has hDeps
-      (e := ⟨"kissat_watch_large_clauses", [i64], [], Spec.Collect.watchLargeClausesSpec, true⟩)
-      (by simp [deps]) Spec.Collect.watchLargeClausesSpec_xfree
+    SpecTable.has_at hExt 4 rfl Spec.Collect.watchLargeClausesSpec_xfree
   have hFlushDedup :
       Γ.Has "kissat_flush_large_watches_dedup" Spec.Collect.flushLargeWatchesDedupSpec :=
-    Env.Sat.has hDeps
-      (e := ⟨"kissat_flush_large_watches_dedup", [i64], [],
-        Spec.Collect.flushLargeWatchesDedupSpec, true⟩)
-      (by simp [deps]) Spec.Collect.flushLargeWatchesDedupSpec_xfree
+    SpecTable.has_at hExt 5 rfl Spec.Collect.flushLargeWatchesDedupSpec_xfree
   have hUnreason := Spec.Vivify.has_kissat_vivify_unreason hOwn
   have hBestWatchSlice := Spec.Vivify.has_kissat_vivify_best_watch_slice hOwn
   have hSimp := Spec.Vivify.has_kissat_vivify_simplify hOwn
@@ -202,5 +177,8 @@ public theorem cert : SegCert deps fns specs := by
         hClause hPropIgn⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
       kissat_vivify_wp Γ hBt hT1 hT2 hDelay hGetWm hTier hBump hReduce hSync hFlushTrail⟩
+
+@[expose] public def subsysCert : SubsystemCert :=
+  ⟨fns, specs, deps, specs_sigs, specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Vivify

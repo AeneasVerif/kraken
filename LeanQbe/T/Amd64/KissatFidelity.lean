@@ -26,7 +26,8 @@ set_option autoImplicit false
 public section
 namespace LeanQbe.T.Amd64.KissatFidelity
 
-open Std Std.Sat Std.ExtHashMap LeanQbe.T LeanQbe.T.Amd64 Kraken LeanQbe.T.Examples.Kissat
+open Std Std.Sat Std.ExtHashMap LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Examples.Kissat
+open Kraken (Labels)
 open Ref Src.Full Spec Proofs.Full Build.Amd64.Full
 open Build.Common.CertParamCommon Build.Common.CertParamDual
 
@@ -79,7 +80,7 @@ theorem solve_bytes_unsat_x64 [hh : Host] (k₀ : Nat) (hc : fullCert.code.IsInf
         (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆
           region (s.regs.get64 .rsp - BitVec.ofNat 64 (fullCert.bound "kissat_solve_bytes"))
             (fullCert.bound "kissat_solve_bytes" + 8) ⋆ R) st.data.dmem)
-      ⟨s, Labels.label "kissat_solve_bytes"⟩ :=
+      ⟨s, Labels.label! "kissat_solve_bytes"⟩ :=
   eventually_weaken _ _ _ _ (fun _ ⟨h1, h2, h3, h3s, ⟨h4, h5⟩, h6⟩ => ⟨h1, h2, h3, h3s, h4, h5, h6⟩)
     (solve_bytes_dual_entry_of_cert x64KissatAbi kissatDualPkg fullCert hh
       (entry_fnSpec hh k₀ hc hu) cnf_ptr work_ptr fuel cnfBytes wlen hcfit hwfit s ra R
@@ -104,7 +105,7 @@ theorem unsat_correct [hh : Host] (k₀ : Nat) (hc : fullCert.code.IsInfixAt Hos
           st.data.regs.get64 .rax = 20#64) ∧
         (st.data.regs.get64 .rax = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) ∧
         (st.data.regs.get64 .rax = 10#64 → ∃ cnf α, parseDimacs cnfBytes = some cnf ∧ cnf.Sat α))
-      ⟨s, Labels.label "kissat_solve_bytes"⟩ :=
+      ⟨s, Labels.label! "kissat_solve_bytes"⟩ :=
   eventually_weaken _ _ _ _ (fun _ h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1⟩)
     (solve_bytes_unsat_x64 k₀ hc hu cnf_ptr work_ptr fuel cnfBytes wlen
       hcfit hwfit s ra R hrdi hrsi hrdx hrcx hr8 hsp hmem)

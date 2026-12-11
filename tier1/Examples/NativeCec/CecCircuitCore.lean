@@ -90,9 +90,6 @@ def parseWorkCap? (stx? : Option Syntax) (defaultCap : Nat) : TacticM Nat := do
 def mkBoolReflEq (checkE : Lean.Expr) : Lean.Expr :=
   Tier1.PostKit.mkDefEqRefl (mkConst ``Bool) checkE (mkConst ``Bool.true)
 
-def mkSbEq (lhs rhs : Lean.Expr) : Lean.Expr :=
-  Tier1.PostKit.mkDefEqRefl (mkConst ``SizedBytes) lhs rhs
-
 def runExecOnBytes (workCap : Nat) (probBA hintsBA : ByteArray) :
     MetaM (ExecResult × Lean.Expr × Lean.Expr × Lean.Expr × Lean.Expr) := do
   let procE := mkApp (mkConst ``cecProc) (mkNatLit workCap)
@@ -235,7 +232,8 @@ private def runExecBv (workCap : Nat) (wE c0E c1E : Lean.Expr) (hintsBA : ByteAr
   let probBA := (fastCombMiterSized c0 c1).toByteArray
   let (res, sb0, sb1, resOutsE, hPost) ← runExecOnBytes workCap probBA hintsBA
   let checkE := mkApp3 (mkConst ``checkBvPairFastWf) wE c0E c1E
-  let heq := mkSbEq sb0 (mkApp3 (mkConst ``fastBvMiterSized) wE c0E c1E)
+  let heq := Tier1.PostKit.mkDefEqRefl (mkConst ``SizedBytes) sb0
+    (mkApp3 (mkConst ``fastBvMiterSized) wE c0E c1E)
   return (res, mkBoolReflEq checkE, sb0, sb1, resOutsE, heq, hPost)
 
 private def runExecElab (workCap : Nat) (nl0E nl1E : Lean.Expr) :

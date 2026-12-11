@@ -20,14 +20,19 @@ SCRIPT_PATH = BENCH_DIR / "plot_dual_arch_survival.py"
 CHECKED_IN_SVG = REPO_ROOT / "img" / "kissat_dual_arch_survival.svg"
 CHECKED_IN_SVG_76K = REPO_ROOT / "img" / "kissat_dual_arch_survival_76239.svg"
 
-sys.path.insert(0, str(BENCH_DIR))
+SCRIPTS_PERF_DIR = REPO_ROOT / "scripts" / "perf"
+for _p in (str(BENCH_DIR), str(SCRIPTS_PERF_DIR)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
 import plot_dual_arch_survival as pda  # noqa: E402
+import plot_survival_kit as psk  # noqa: E402
 
 
-SVG_NS = "http://www.w3.org/2000/svg"
-FORBIDDEN_AXION_RE = re.compile(r"a" r"xion", re.IGNORECASE)
-FORBIDDEN_BAREMETAL_RE = re.compile(r"bare[- ]?metal", re.IGNORECASE)
-UNLABELED_RATIO_RE = re.compile(r"(?<![WI-])\b(?:GM|AM)\b")
+SVG_NS = psk.SVG_NS
+FORBIDDEN_AXION_RE = psk._FORBIDDEN_TERM_PATTERNS[0][1]
+FORBIDDEN_BAREMETAL_RE = psk._FORBIDDEN_TERM_PATTERNS[1][1]
+UNLABELED_RATIO_RE = psk._UNLABELED_RATIO_RE
 
 
 def assert_strict_svg_invariants(
@@ -37,48 +42,13 @@ def assert_strict_svg_invariants(
     expect_arm64_label: bool = True,
     expect_x64_label: bool = True,
 ) -> dict[str, object]:
-    raw_bytes = svg_text.encode("utf-8")
-    test.assertLess(len(raw_bytes), 40 * 1024, f"SVG too large: {len(raw_bytes)} B")
-    test.assertIsNone(FORBIDDEN_AXION_RE.search(svg_text))
-    test.assertIsNone(FORBIDDEN_BAREMETAL_RE.search(svg_text))
-
-    root = ET.fromstring(svg_text)
-    bg_rects = [
-        el
-        for el in root.findall(f"{{{SVG_NS}}}rect")
-        if el.get("width") == "100%" and el.get("height") == "100%" and el.get("fill") == "#ffffff"
-    ]
-    test.assertTrue(bg_rects, "Expected opaque #ffffff background rect")
-
-    all_text = "\n".join("".join(el.itertext()) for el in root.iter(f"{{{SVG_NS}}}text"))
-    if expect_x64_label:
-        test.assertIn("AMD EPYC Zen 5", all_text)
-    if expect_arm64_label:
-        test.assertIn("Arm Neoverse-V2", all_text)
-    test.assertIn("W-GM", all_text)
-    test.assertIn("W-AM", all_text)
-    for el in root.iter(f"{{{SVG_NS}}}text"):
-        txt = "".join(el.itertext())
-        test.assertIsNone(
-            UNLABELED_RATIO_RE.search(txt),
-            f"Found unlabeled GM/AM in SVG text: {txt!r}",
-        )
-
-    curve_vertices: list[int] = []
-    for el in root.iter(f"{{{SVG_NS}}}path"):
-        if el.get("data-survival-curve") == "1":
-            d = el.get("d", "")
-            v_cnt = len(re.findall(r"[MLHVmlhv]", d))
-            curve_vertices.append(v_cnt)
-            test.assertLessEqual(v_cnt, 400, f"Curve exceeded 400 vertices: {v_cnt}")
-            if expect_dense_min_vertices is not None:
-                test.assertGreaterEqual(
-                    v_cnt,
-                    expect_dense_min_vertices,
-                    f"Dense curve under-decimated (< {expect_dense_min_vertices}): {v_cnt}",
-                )
-    test.assertGreater(len(curve_vertices), 0, "Expected at least one survival curve path")
-    return {"bytes": len(raw_bytes), "curve_vertices": curve_vertices}
+    return psk.assert_strict_svg_invariants(
+        test,
+        svg_text,
+        expect_x64_label=expect_x64_label,
+        expect_arm64_label=expect_arm64_label,
+        expect_dense_min_vertices=expect_dense_min_vertices,
+    )
 
 
 class TestPlotDualArchSurvival(unittest.TestCase):

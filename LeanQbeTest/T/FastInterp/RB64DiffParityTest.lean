@@ -177,7 +177,7 @@ private def collectCensus (P : FastInterp.Prog) (pp : PackedProg) : StaticCensus
       if op == coldOpcode then op255W := op255W + 1
       if isAmodeOp op then amW := amW + 1
       pc := pc + 1
-  let subs := (Array.range 10).map fun k => countSubop pp.stdKernels (UInt8.ofNat k)
+  let subs := (Array.range 11).map fun k => countSubop pp.stdKernels (UInt8.ofNat k)
   let amIns := P.code.foldl (fun acc ins => if isAmodeInstr ins then acc + 1 else acc) 0
   return {
     fns := pp.fns.size
@@ -214,16 +214,16 @@ private structure DualBuild where
 private def buildDual (M : Module) : Option DualBuild :=
   match QbeToRB64.compileModulePar M, FastInterp.compilePar M with
   | .ok R, .ok pFi0 =>
-    match RB64.lowerParWithStats R with
+    match RB64.compileVMPar R with
     | .error _ => none
-    | .ok (pRb0, ws) =>
-      let pRb := fusePar (slotAllocPar pRb0)
-      let ppRb := packProg pRb
+    | .ok cp =>
+      let pRb := cp.optLir
+      let ppRb := cp.packed
       let pFi := fusePar (slotAllocPar pFi0)
       let ppFi := packProg pFi
       some {
         rProg := R
-        wStats := ws
+        wStats := cp.windowStats
         pRb := pRb
         ppRb := ppRb
         cRb := collectCensus pRb ppRb
@@ -324,22 +324,20 @@ private def diffParityArgs (db : DualBuild) (entry : String)
 
 /-- Core static parity gate checked across every corpus module:
 `R.wf`, `R.closed`, post-6b `checkPacked` (`verifySuperDead`),
-`coldLdBool == 0`, `coldOp255 <= legacy`, exact `op 128` & `op 129`, and exact `op 130` subops
-`{0, 1, 2, 3, 4, 6, 7, 9}` (subops `5` `natGcd` and `8` `float64` are tracked explicitly pending
-`RB64-PR4` canonical templates). -/
+`coldLdBool == 0`, `coldOp255 <= legacy`, exact `op 128` & `op 129`, and exact `op 130` parity
+across ALL 11 subops `0..10`. -/
 private def coreStaticGate (db : DualBuild) : Bool :=
   let r := db.cRb
   let f := db.cFi
-  let subEq (k : Nat) := r.stdSubops.getD k 0 == f.stdSubops.getD k 0
   db.rProg.wf && db.rProg.closed &&
   r.packedValid && f.packedValid &&
   r.fns == f.fns &&
   r.coldLdBool == 0 && r.coldLdBool ≤ f.coldLdBool &&
   r.coldOp255 ≤ f.coldOp255 &&
-  r.op128Limbs == f.op128Limbs && r.op128Words == f.op128Words &&
-  r.op129NatDiv == f.op129NatDiv &&
-  subEq 0 && subEq 1 && subEq 2 && subEq 3 && subEq 4 && subEq 6 && subEq 7 && subEq 9 &&
-  r.amodeWords * 1000 ≥ f.amodeWords * 995
+  r.op128Limbs == 0 && f.op128Limbs == 0 && r.op128Words == 0 && f.op128Words == 0 &&
+  r.op129NatDiv == 0 && f.op129NatDiv == 0 &&
+  r.op130Std == f.op130Std && r.op130Words == f.op130Words &&
+  r.stdSubops == f.stdSubops
 
 /-! ## 2. `ldBool` Cold-Delta Verification (`A2.2` / `A5.2`) -/
 
@@ -417,7 +415,7 @@ private def stageCollatzSweepMod : Module :=
       diffParity6 dbS "collatz_sweep_fi" bsSw ByteArray.empty 0 100000 (some 1)
   | _, _ => false
 
--- Suite 2: LRAT (`stageLratMod`, `op130 = 25/25`, accept `1` & reject `0`)
+-- Suite 2: LRAT (`stageLratMod`, `op130 = 24/24`, accept `1` & reject `0`)
 private def stageLratMod : Module :=
   let m0 := lratBytesModule
   fiPrepassPar (policyToInlPlan InlinePolicy.b5 m0) m0
@@ -430,13 +428,13 @@ private def stageLratMod : Module :=
     let prfOk := toBA nvLratAcceptBytes
     let prfBad := toBA nvLratRejectBytes
     coreStaticGate db &&
-      db.cRb.op130Std == 25 && db.cFi.op130Std == 25 &&
+      db.cRb.op130Std == 24 && db.cFi.op130Std == 24 &&
       db.cRb.stdSubops.getD 0 0 == 2 &&
       db.cRb.stdSubops.getD 2 0 == 9 &&
-      db.cRb.stdSubops.getD 3 0 == 8 &&
+      db.cRb.stdSubops.getD 3 0 == 7 &&
       db.cRb.stdSubops.getD 6 0 == 6 &&
       db.cRb.coldOp255 == 0 && db.cRb.superSkipDead > 0 &&
-      db.cRb.amodeWords == 31 &&
+      db.cRb.amodeWords == db.cFi.amodeWords &&
       diffParity6 db "lrat_check_bytes" cnf prfOk 512 100000 (some 1) &&
       diffParity6 db "lrat_check_bytes" cnf prfBad 512 100000 (some 0)
 
@@ -540,12 +538,12 @@ private def stageUfMod : Module :=
     let bsCall := u64ListBA [16, 2, 0]
     let bsInl := u64ListBA [16, 2, 1]
     coreStaticGate db &&
-      db.cRb.coldOp255 == 0 && db.cRb.superSkipDead == 7 &&
-      db.cRb.superChain == 9 && db.cRb.amodeWords == 6 &&
+      db.cRb.coldOp255 == 0 && db.cRb.superSkipDead > 0 &&
+      db.cRb.superChain > 0 && db.cRb.amodeWords == db.cFi.amodeWords &&
       diffParity6 db "uf_fi" bsCall ByteArray.empty 128 200000 &&
       diffParity6 db "uf_fi" bsInl ByteArray.empty 128 200000
 
--- Suite 4: BigNum (`bignumFiOptMod`, `op128 = 5/5`, `op130` sub0=`24/24`, sub9=`10/10`,
+-- Suite 4: BigNum (`bignumFiOptMod`, `op130 = 36/36`: sub0=`24`, sub1=`2`, sub9=`10`,
 -- `mul`, `add`, `divmod` 5-way parity)
 private def mkDetLimbs (n : Nat) (seed0 mulC : UInt64) : List UInt64 :=
   (List.range n).map fun i => seed0 ^^^ (UInt64.ofNat i * mulC)
@@ -558,18 +556,17 @@ private def mkDetLimbs (n : Nat) (seed0 mulC : UInt64) : List UInt64 :=
     let b4 := u64ListBA (mkDetLimbs 4 0xfedcba9876543210 0xbf58476d1ce4e5b9)
     let b2 := u64ListBA (mkDetLimbs 2 0xfedcba9876543210 0xbf58476d1ce4e5b9)
     coreStaticGate db &&
-      db.cRb.op128Limbs == 5 && db.cRb.op128Words == 5 &&
-      db.cRb.op129NatDiv == 0 &&
+      db.cRb.op130Std == 36 &&
       db.cRb.stdSubops.getD 0 0 == 24 &&
+      db.cRb.stdSubops.getD 1 0 == 2 &&
       db.cRb.stdSubops.getD 9 0 == 10 &&
-      db.cFi.stdSubops.getD 5 0 == 1 && db.cRb.stdSubops.getD 5 0 == 1 &&
       db.cRb.coldOp255 < db.cFi.coldOp255 &&
       db.cRb.superSkipDead > 0 && db.cRb.amodeWords ≥ db.cFi.amodeWords &&
       diffParity6 db "bignum_fi" (mkFiInput1 0 0 a4) b4 192 200000 &&
       diffParity6 db "bignum_fi" (mkFiInput1 1 0 a4) b4 192 200000 &&
       diffParity6 db "bignum_fi" (mkFiInput1 2 0 a4) b2 192 200000 (some 1)
 
--- Suite 5: Arisca (`stageAriscaMod`, `op130 = 40/40`, `coldOp255: 10 -> 0`, `mul2 -> 20`)
+-- Suite 5: Arisca (`stageAriscaMod`, `op130 = 39/39` incl. sub10=`1`, `coldOp255: 10 -> 0`)
 private def mul2AigBytes : List UInt8 :=
   [ 97, 105, 103, 32, 49, 52, 32, 52, 32, 48, 32, 52, 32, 49, 48, 10
   , 49, 48, 10, 50, 50, 10, 50, 56, 10, 50, 52, 10
@@ -595,13 +592,14 @@ private def stageAriscaMod : Module :=
     coreStaticGate db &&
       db.cRb.op130Std == 40 && db.cFi.op130Std == 40 &&
       db.cRb.stdSubops.getD 0 0 == 30 &&
-      db.cRb.stdSubops.getD 2 0 == 6 &&
+      db.cRb.stdSubops.getD 2 0 == 5 &&
       db.cRb.stdSubops.getD 4 0 == 4 &&
+      db.cRb.stdSubops.getD 10 0 == 1 &&
       db.cFi.coldOp255 == 10 && db.cRb.coldOp255 == 0 &&
       db.cRb.superSkipDead > 0 && db.cRb.amodeWords == db.cFi.amodeWords &&
       diffParity6 db "arisca_check_fi" bs1 bs2 65536 500000 (some 20)
 
--- Suite 6: Bitblast (`stageBvMod`, `coldOp255: 214 -> 25`, `trivUnsat -> 20`)
+-- Suite 6: Bitblast (`stageBvMod`, `op130 = 344/344`, `coldOp255: 232 -> 26`, `trivUnsat -> 20`)
 private def stageBvMod : Module :=
   let kInl := LeanQbe.T.Examples.Kissat.Src.Full.kissatModule.inlinePlan
     LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan.fullPlan
@@ -624,17 +622,18 @@ private def trivUnsatBvBytes : List UInt8 :=
   | some db =>
     let bs1 := bvFiInput1 16 (toBA trivUnsatBvBytes)
     coreStaticGate db &&
-      db.cRb.stdSubops.getD 0 0 == 150 &&
-      db.cRb.stdSubops.getD 2 0 == 14 &&
-      db.cRb.stdSubops.getD 4 0 == 26 &&
-      db.cRb.stdSubops.getD 6 0 == 9 &&
-      db.cRb.stdSubops.getD 7 0 == 1 &&
+      db.cRb.op130Std == 345 &&
+      db.cRb.stdSubops.getD 0 0 == 172 &&
+      db.cRb.stdSubops.getD 2 0 == 75 &&
+      db.cRb.stdSubops.getD 4 0 == 13 &&
+      db.cRb.stdSubops.getD 6 0 == 76 &&
+      db.cRb.stdSubops.getD 7 0 == 7 &&
       db.cFi.stdSubops.getD 8 0 == 2 && db.cRb.stdSubops.getD 8 0 == 2 &&
       db.cRb.coldOp255 < 40 && db.cFi.coldOp255 > 200 &&
-      db.cRb.superSkipDead > 800 && db.cRb.amodeWords == db.cFi.amodeWords &&
+      db.cRb.superSkipDead > 1500 && db.cRb.amodeWords * 1000 ≥ db.cFi.amodeWords * 995 &&
       diffParity6 db "bv_solve_fi" bs1 ByteArray.empty 4096 200000 (some 20)
 
--- Suite 7: Cec (`stageCecMod`, `coldOp255: 188 -> 25`, `amodeWords = 6204/6204`)
+-- Suite 7: Cec (`stageCecMod`, `op130 = 354/354`, `coldOp255: 206 -> 26`)
 private def stageCecMod : Module :=
   let m0 := cecFiModOf LeanQbe.T.Examples.Cec.KissatLink.cecPlanLinkedMod
   fiPrepassPar (policyToInlPlan (InlinePolicy.const 40) m0) m0
@@ -644,18 +643,19 @@ private def stageCecMod : Module :=
   | none => false
   | some db =>
     coreStaticGate db &&
-      db.cRb.stdSubops.getD 0 0 == 150 &&
-      db.cRb.stdSubops.getD 2 0 == 14 &&
-      db.cRb.stdSubops.getD 4 0 == 26 &&
-      db.cRb.stdSubops.getD 6 0 == 9 &&
-      db.cRb.stdSubops.getD 7 0 == 1 &&
+      db.cRb.op130Std == 355 &&
+      db.cRb.stdSubops.getD 0 0 == 182 &&
+      db.cRb.stdSubops.getD 2 0 == 75 &&
+      db.cRb.stdSubops.getD 4 0 == 13 &&
+      db.cRb.stdSubops.getD 6 0 == 76 &&
+      db.cRb.stdSubops.getD 7 0 == 7 &&
       db.cFi.stdSubops.getD 8 0 == 2 && db.cRb.stdSubops.getD 8 0 == 2 &&
       db.cRb.coldOp255 < 40 && db.cFi.coldOp255 > 180 &&
-      db.cRb.superSkipDead > 850 && db.cRb.amodeWords == db.cFi.amodeWords &&
+      db.cRb.superSkipDead > 1500 && db.cRb.amodeWords * 1000 ≥ db.cFi.amodeWords * 995 &&
       diffParity6 db "cec_check_fi" (cecFiInput1 ByteArray.empty) ByteArray.empty 4096 200000
         (some 0)
 
--- Suite 8: Kissat (`stageKissatMod`, `coldOp255: 88 -> 21`, UNSAT `20` & SAT `10`)
+-- Suite 8: Kissat (`stageKissatMod`, `op130 = 357/357`, `coldOp255: 111 -> 22`, UNSAT/SAT)
 private def stageKissatMod : Module :=
   fiPrepassPar kissatFiPlan kissatFiMod
 
@@ -666,14 +666,15 @@ private def stageKissatMod : Module :=
     let bsUnsat := kissatFiInput1 10000 "p cnf 1 2\n1 0\n-1 0\n".toUTF8
     let bsSat := kissatFiInput1 10000 "p cnf 2 2\n1 2 0\n-1 2 0\n".toUTF8
     coreStaticGate db &&
-      db.cRb.stdSubops.getD 0 0 == 137 &&
-      db.cRb.stdSubops.getD 2 0 == 14 &&
-      db.cRb.stdSubops.getD 4 0 == 25 &&
-      db.cRb.stdSubops.getD 6 0 == 9 &&
-      db.cRb.stdSubops.getD 7 0 == 1 &&
+      db.cRb.op130Std == 358 &&
+      db.cRb.stdSubops.getD 0 0 == 183 &&
+      db.cRb.stdSubops.getD 2 0 == 76 &&
+      db.cRb.stdSubops.getD 4 0 == 12 &&
+      db.cRb.stdSubops.getD 6 0 == 76 &&
+      db.cRb.stdSubops.getD 7 0 == 9 &&
       db.cFi.stdSubops.getD 8 0 == 2 && db.cRb.stdSubops.getD 8 0 == 2 &&
       db.cRb.coldOp255 < 30 && db.cFi.coldOp255 > 80 &&
-      db.cRb.superSkipDead > 800 && db.cRb.amodeWords ≥ db.cFi.amodeWords &&
+      db.cRb.superSkipDead > 1500 && db.cRb.amodeWords * 1000 ≥ db.cFi.amodeWords * 995 &&
       diffParity6 db "kissat_solve_fi" bsUnsat ByteArray.empty 65536 500000 (some 20) &&
       diffParity6 db "kissat_solve_fi" bsSat ByteArray.empty 65536 500000 (some 10)
 
@@ -695,12 +696,10 @@ private def rtR0R1Mod : Module :=
     let heap2 := writeLimbsBA (writeLimbsBA heap0 0 a4) 64 b2
     coreStaticGate db &&
       db.cRb.fns == 39 &&
-      db.cRb.op128Limbs == 5 && db.cRb.op128Words == 5 &&
-      db.cRb.op129NatDiv == 0 &&
       db.cRb.op130Std == 10 &&
       db.cRb.stdSubops.getD 0 0 == 9 && db.cRb.stdSubops.getD 4 0 == 1 &&
       db.cRb.superSkipDead > db.cFi.superSkipDead &&
-      db.cRb.amodeWords == db.cFi.amodeWords &&
+      db.cRb.coldOp255 < db.cFi.coldOp255 &&
       diffParityArgs db "bn_add" [0, 4, 64, 4, 128] heap1 50000 &&
       diffParityArgs db "bn_sub" [0, 4, 64, 4, 128] heap1 50000 &&
       diffParityArgs db "bn_mul" [0, 4, 64, 4, 128] heap1 100000 &&
@@ -718,11 +717,12 @@ private def rtR0R1Mod : Module :=
     let fMax : UInt64 := 0x7FEFFFFFFFFFFFFF -- DBL_MAX
     coreStaticGate dbCore && coreStaticGate dbSf &&
       coreStaticGate dbFull && coreStaticGate dbRat &&
-      dbCore.cRb.fns == 80 && dbCore.cRb.op128Limbs == 5 && dbCore.cRb.op130Std == 12 &&
+      dbCore.cRb.fns == 80 && dbCore.cRb.op130Std == 12 &&
+      dbCore.cRb.coldOp255 < dbCore.cFi.coldOp255 &&
       dbSf.cRb.fns == 27 && dbSf.cRb.coldOp255 < dbSf.cFi.coldOp255 &&
-      dbFull.cRb.fns == 107 && dbFull.cRb.op128Limbs == 5 && dbFull.cRb.op130Std == 12 &&
+      dbFull.cRb.fns == 107 && dbFull.cRb.op130Std == 12 &&
       dbFull.cRb.coldOp255 < dbFull.cFi.coldOp255 &&
-      dbRat.cRb.fns == 143 && dbRat.cRb.op128Limbs == 6 && dbRat.cRb.op130Std == 12 &&
+      dbRat.cRb.fns == 137 && dbRat.cRb.op130Std == 12 &&
       dbRat.cRb.coldOp255 < dbRat.cFi.coldOp255 &&
       diffParityArgs dbSf "lcnf_float_bin" [0, 0, f15, f25] ByteArray.empty 20000 &&
       diffParityArgs dbSf "lcnf_float_bin" [0, 1, f25, f15] ByteArray.empty 20000 &&

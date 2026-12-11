@@ -161,6 +161,169 @@ private theorem rb64_reachIn_call {M : Module} {R : RB64.Prog}
     RB64.reachIn_trans hpreReach (RB64.reachIn_trans (RB64.reachIn_step hstepCall) hrCallRet),
     hretLenF, by omega, hretRel, hpresRet⟩
 
+private theorem rb64_encVal_i32_toNat (v : Val i32) : (encVal v).toNat = v.toNat := by
+  dsimp only [encVal]
+  have h64 : v.toNat < 2 ^ 64 := Nat.lt_trans v.isLt (by decide)
+  rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt h64]
+
+private theorem rb64_readSlice_agree {f1 f2 : List UInt64} {base count : Nat}
+    (h : ∀ k, k < base + count → f1[k]? = f2[k]?) :
+    AVM.readSlice f1 base count = AVM.readSlice f2 base count := by
+  induction count generalizing base with
+  | zero => rfl
+  | succ c ih =>
+    dsimp only [AVM.readSlice]
+    have h0 : f1[base]? = f2[base]? := h base (by omega)
+    have hgd : f1.getD base 0 = f2.getD base 0 := by
+      simp only [List.getD_eq_getElem?_getD, h0]
+    rw [hgd, ih (fun k hk => h k (by omega))]
+
+private theorem rb64_reachIn_callTable {M : Module} {R : RB64.Prog}
+    (hc : QbeToRB64.compileModule M = .ok R) {fuelBound fuel' : Nat}
+    (hcall : RB64CallOk M R fuelBound) (hfb : fuel' ≤ fuelBound)
+    {info : RB64.FnInfo} {vs : List ((t : Ty) × Val t)}
+    {tbl : CallTable} {f : Sym} {fn : Fn} {fnIdx tblIdx : Nat} {vidx : Val i32}
+    {vargs : Tup Val fn.as} {rets : Tup Val fn.rs}
+    {m m1 : Mem 64} {s : AVM.State} {idxArg : Arg K i32} {args : Tup (Arg K) fn.as}
+    (h65 : info.numSlots.toNat < 65536)
+    (hreq : vs.length + max (fn.as.length + argImmCost idxArg) fn.rs.length ≤ info.numSlots.toNat)
+    (hlen : s.frame.length = info.numSlots.toNat)
+    (hmem : s.mem = m) (hrel : EnvRel vs s.frame)
+    (hevi : evalArg vs idxArg = some vidx)
+    (heva : evalArgs vs args = some vargs)
+    (hfnMem : fn ∈ M.fns) (hfnIdx : M.fns[fnIdx]? = some fn)
+    (hluIdx : lookupFnIdx (M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs))
+      f fn.as fn.rs = some fnIdx)
+    (htg : tbl.targets[vidx.toNat]? = some f)
+    (hctGet : (collectFnsCallTables (M.fns.map fnToTFlatFn))[tblIdx]? = some (tbl, fn.as, fn.rs))
+    (hpreArgsCode : RB64.CodeSliceAt R.code s.pc (QbeToRB64.emitArgsTo vs.length vs.length args))
+    (hpreIdxCode : RB64.CodeSliceAt R.code (s.pc + fn.as.length)
+      (QbeToRB64.materializeArg vs.length (vs.length + fn.as.length) idxArg).1)
+    (hcallGet : R.code[s.pc + fn.as.length + argImmCost idxArg]? =
+      some (.bcallt (UInt32.ofNat tblIdx)
+        (QbeToRB64.materializeArg vs.length (vs.length + fn.as.length) idxArg).2.1
+        (UInt16.ofNat vs.length) (UInt16.ofNat vs.length)
+        (UInt16.ofNat fn.as.length) (UInt16.ofNat fn.rs.length)))
+    (hcallee : interpFlat M fuel' [] (pushTup vargs []) (reifyFunc fn.body) m = .ok rets m1) :
+    ∃ (kTot : Nat) (retFrame : List UInt64),
+      RB64.ReachIn R kTot s
+        { s with pc := s.pc + fn.as.length + argImmCost idxArg + 1, frame := retFrame, mem := m1 } ∧
+      retFrame.length = info.numSlots.toNat ∧
+      vs.length + fn.rs.length ≤ info.numSlots.toNat ∧
+      EnvRel (pushTup rets vs) retFrame ∧
+      (∀ j, j < vs.length → retFrame[j]? = s.frame[j]?) := by
+  rcases compileModule_fn_info hc hfnMem with
+    ⟨idx', calleeInfo, hfnIdx', hrfns', _, _, _, _, _, _, harEq, hrcEq, _, _, _, _⟩
+  have hidxEq : fnIdx = idx' := nodup_getElem?_inj (compileModule_namesNodup hc)
+    (by rw [List.getElem?_map, hfnIdx]; rfl)
+    (by rw [List.getElem?_map, hfnIdx']; rfl)
+  subst hidxEq
+  rcases compileModule_callTables_eq hc with ⟨hRcts, hRcts32⟩
+  have htblLt : tblIdx < (collectFnsCallTables (M.fns.map fnToTFlatFn)).length :=
+    Nat.lt_of_not_ge (fun hge => by rw [List.getElem?_eq_none hge] at hctGet; cases hctGet)
+  have htbl32 : tblIdx < 2 ^ 32 := by
+    have hsz : R.callTables.size = (collectFnsCallTables (M.fns.map fnToTFlatFn)).length := by
+      rw [hRcts]; simp [resolveCallTables]
+    omega
+  have huTbl : (UInt32.ofNat tblIdx).toNat = tblIdx := by
+    rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt htbl32]
+  have hfn32 : fnIdx < 2 ^ 32 := by
+    have hsz := rb64_prog_wf_fns_size (compileModule_wf hc).1
+    have hlt : fnIdx < R.fns.size := Nat.lt_of_not_ge
+      (fun hge => by rw [Array.getElem?_eq_none hge] at hrfns'; cases hrfns')
+    omega
+  have huFn : (UInt32.ofNat fnIdx).toNat = fnIdx := by
+    rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt hfn32]
+  have hpreReach := rb64_reachIn_emitArgsTo (R := R) h65 vs.length args vargs s
+    hpreArgsCode hrel heva (Nat.le_refl _) (by omega) hlen
+  let preFrame := AVM.writeSlice s.frame vs.length (encTup vargs)
+  let sPre : AVM.State := { s with pc := s.pc + fn.as.length, frame := preFrame }
+  have hpreLenF : preFrame.length = info.numSlots.toNat := by
+    dsimp only [preFrame]; rw [writeSlice_length, hlen]
+  have hpreRel : EnvRel vs preFrame := envRel_writeSlice_ge hrel (Nat.le_refl _) (encTup vargs)
+  rcases rb64_reachIn_materializeArg (R := R) (s := sPre) (scratch := vs.length + fn.as.length)
+      hpreIdxCode hpreRel hevi (Nat.le_add_right _ _) (by omega) h65 hpreLenF with
+    ⟨midFrame, hrIdx, hmidLen, hmidRel, hmidPres, hmidIdxVal, _⟩
+  let preIdxLen := (QbeToRB64.materializeArg vs.length (vs.length + fn.as.length) idxArg).1.length
+  let sMid : AVM.State := { sPre with pc := sPre.pc + preIdxLen, frame := midFrame }
+  have hpreIdxLen : preIdxLen = argImmCost idxArg :=
+    rb64_materializeArg_length vs.length (vs.length + fn.as.length) idxArg
+  have hmidPc : sMid.pc = s.pc + fn.as.length + argImmCost idxArg := by
+    dsimp only [sMid, sPre]; rw [hpreIdxLen]
+  have hreadArgs : AVM.readSlice midFrame (UInt16.ofNat vs.length).toNat
+      calleeInfo.arity.toNat = encTup vargs := by
+    rw [u16_toNat_ofNat_lt (by omega), harEq]
+    rw [rb64_readSlice_agree hmidPres]
+    have hbd : vs.length + (encTup vargs).length ≤ s.frame.length := by
+      rw [encTup_length, hlen]; omega
+    simpa only [encTup_length] using readSlice_writeSlice s.frame vs.length (encTup vargs) hbd
+  rcases resolveCallTables_getElem? hctGet htg hluIdx with ⟨tblArr, hgetArr, hgetEntry⟩
+  rw [← hRcts] at hgetArr
+  have harU16 : calleeInfo.arity = UInt16.ofNat fn.as.length := by
+    apply UInt16.toNat.inj; rw [harEq, u16_toNat_ofNat_lt (by omega)]
+  have hrcU16 : calleeInfo.retCount = UInt16.ofNat fn.rs.length := by
+    apply UInt16.toNat.inj; rw [hrcEq, u16_toNat_ofNat_lt (by omega)]
+  let saved : AVM.SavedFrame := ⟨sMid.pc + 1, midFrame, s.retCount, UInt16.ofNat vs.length⟩
+  let sCallee : AVM.State :=
+    { pc := calleeInfo.entry.toNat
+      frame := AVM.initFrame calleeInfo.numSlots.toNat (encTup vargs)
+      retCount := calleeInfo.retCount.toNat
+      mem := s.mem
+      stk := saved :: s.stk }
+  have hstepCall : RB64.step R sMid = .next sCallee := by
+    have hcallMid : R.code[sMid.pc]? =
+        some (.bcallt (UInt32.ofNat tblIdx)
+          (QbeToRB64.materializeArg vs.length (vs.length + fn.as.length) idxArg).2.1
+          (UInt16.ofNat vs.length) (UInt16.ofNat vs.length)
+          (UInt16.ofNat fn.as.length) (UInt16.ofNat fn.rs.length)) := by
+      rw [hmidPc]; exact hcallGet
+    have hidxNat : (AVM.frameGet sMid.frame
+        (QbeToRB64.materializeArg vs.length (vs.length + fn.as.length) idxArg).2.1).toNat =
+        vidx.toNat := by
+      dsimp only [sMid] at hmidIdxVal ⊢
+      rw [hmidIdxVal, rb64_encVal_i32_toNat]
+    have hst := RB64.step_of_codeAt_bcallt (s := sMid) hcallMid
+      (by rw [hidxNat]; exact vidx.isLt)
+      (by rw [huTbl]; exact hgetArr)
+      (by rw [hidxNat]; exact hgetEntry)
+      (by rw [huFn]; exact hrfns')
+      harU16 hrcU16
+    dsimp only [sMid, sPre] at hst
+    rw [hreadArgs] at hst
+    exact hst
+  have hsimCallee := hcall fuel' hfb fn fnIdx calleeInfo vargs rets m m1 sCallee
+    hfnMem hfnIdx hrfns' rfl rfl rfl hmem hcallee
+  dsimp only [RB64SimCont] at hsimCallee
+  rcases hsimCallee with ⟨kCall, hrCallRet⟩
+  let retFrame := AVM.writeSlice midFrame (UInt16.ofNat vs.length).toNat (encTup rets)
+  let sRet1 : AVM.State :=
+    { s with pc := s.pc + fn.as.length + argImmCost idxArg + 1, frame := retFrame, mem := m1 }
+  have hretEq : sRet1 =
+      { pc := saved.pc
+        frame := AVM.writeSlice saved.frame saved.retBase.toNat (encTup rets)
+        retCount := saved.retCount
+        mem := m1
+        stk := s.stk } := by
+    dsimp only [sRet1, saved, retFrame]; rw [hmidPc]
+  rw [← hretEq] at hrCallRet
+  have hretRel : EnvRel (pushTup rets vs) retFrame := by
+    dsimp only [retFrame]
+    rw [u16_toNat_ofNat_lt (by omega)]
+    exact envRel_pushTup_writeSlice rets hmidRel (by rw [hmidLen]; omega) (by omega)
+  have hretLenF : retFrame.length = info.numSlots.toNat := by
+    dsimp only [retFrame]; rw [writeSlice_length, hmidLen]
+  have hpresRet : ∀ j, j < vs.length → retFrame[j]? = s.frame[j]? := by
+    intro j hj
+    dsimp only [retFrame]
+    rw [u16_toNat_ofNat_lt (by omega),
+      writeSlice_getElem?_lt _ vs.length (encTup rets) hj,
+      hmidPres j (by omega)]
+    exact writeSlice_getElem?_lt _ vs.length (encTup vargs) hj
+  exact ⟨_, retFrame,
+    RB64.reachIn_trans hpreReach
+      (RB64.reachIn_trans hrIdx (RB64.reachIn_trans (RB64.reachIn_step hstepCall) hrCallRet)),
+    hretLenF, by omega, hretRel, hpresRet⟩
+
 /-! ## 2. Generalized `interpFlat` → `RB64SimCont` Simulation -/
 
 private theorem rb64_interpFlat_simCont_of (hBundle : EmitSoundBundle)
@@ -185,23 +348,28 @@ private theorem rb64_interpFlat_simCont_of (hBundle : EmitSoundBundle)
       EnvRel vs s.frame →
       RB64LsDepthOk vs.length ls →
       RB64LblRel R (M.fns.map Fn.sig) info
-        (M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)) ls ctx.lbls →
+        (M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs))
+        (collectFnsCallTables (M.fns.map fnToTFlatFn)) ls ctx.lbls →
       (∀ f ∈ ls, EnvRel f.vs s.frame) →
       ctx.fnTable = (M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)) →
+      ctx.ctTable = collectFnsCallTables (M.fns.map fnToTFlatFn) →
       RB64CodeAt R s.pc ctx tf →
       tflatFiSupported (M.fns.map Fn.sig) tf = true →
+      tflatCallTablesIn ctx.ctTable tf →
       interpFlat M fuel ls vs tf m = .ok res m' →
       RB64SimCont R s res m'
-  | 0 => fun _ _ {_} _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hinterp => by
+  | 0 => fun _ _ {_} _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hinterp => by
     simp [interpFlat] at hinterp
   | fuel' + 1 => fun hfb info {rs} ls vs tf m m' res ctx s
-      hretc hretLen hwf h32 h65 hlo hhi hdepth hreq hlen hmem hrel hls hlbl hallRel hfnt
-      hcode hsup hinterp => by
+      hretc hretLen hwf h32 h65 hlo hhi hdepth hreq hlen hmem hrel hls hlbl hallRel hfnt hct
+      hcode hsup hctIn hinterp => by
     have ih := rb64_interpFlat_simCont_of hBundle M R hc fuelBound hcall fuel' (by omega)
     have hdepLe : vs.length ≤ info.numSlots.toNat := by
       have hge := reqSlotsTFlat_ge_depth ctx.toDepth tf
       change ctx.depth ≤ _ at hge; omega
     cases tf with
+    | roAddr _ _ => simp [tflatFiSupported] at hsup
+    | stackalloc _ _ _ _ _ => simp [tflatFiSupported] at hsup
     | let_ op k =>
       rename_i ts
       dsimp only [interpFlat] at hinterp
@@ -235,7 +403,7 @@ private theorem rb64_interpFlat_simCont_of (hBundle : EmitSoundBundle)
           (rb64LsDepthOk_mono (by rw [pushTup_length]; exact Nat.le_add_right _ _) hls) hlbl
           (fun f hf => envRel_of_agree (hallRel f hf) (by dsimp only [s']; omega)
             (fun idx hlt => hpres idx (Nat.lt_of_lt_of_le hlt (rb64LsDepthOk_mem_le hls f hf))))
-          hfnt hca.2 hsup.2 hinterp
+          hfnt hct hca.2 hsup.2 hctIn hinterp
         exact rb64SimCont_of_reachIn hr rfl hsim'
     | load t a k =>
       dsimp only [interpFlat] at hinterp
@@ -271,7 +439,7 @@ private theorem rb64_interpFlat_simCont_of (hBundle : EmitSoundBundle)
             (rb64LsDepthOk_mono (by simp only [List.length_cons]; omega) hls) hlbl
             (fun f hf => envRel_of_agree (hallRel f hf) (by dsimp only [s']; omega)
               (fun idx hlt => hpres idx (Nat.lt_of_lt_of_le hlt (rb64LsDepthOk_mem_le hls f hf))))
-            hfnt hca.2 hsup.2 hinterp
+            hfnt hct hca.2 hsup.2 hctIn hinterp
           exact rb64SimCont_of_reachIn hr rfl hsim'
     | store v a k =>
       rename_i t
@@ -311,9 +479,9 @@ private theorem rb64_interpFlat_simCont_of (hBundle : EmitSoundBundle)
               hdepth (by omega) hflen' (by dsimp only [s']; rw [hmem]) hrel' hls hlbl
               (fun f hf => envRel_of_agree (hallRel f hf) (by dsimp only [s']; omega)
                 (fun idx hlt => hpres idx (Nat.lt_of_lt_of_le hlt (rb64LsDepthOk_mem_le hls f hf))))
-              hfnt hca.2 hsup.2 hinterp
+              hfnt hct hca.2 hsup.2 hctIn hinterp
             exact rb64SimCont_of_reachIn hr rfl hsim'
-    | call f bs args k =>
+    | call f bs args k hint =>
       rename_i as
       dsimp only [interpFlat] at hinterp
       cases heva : evalArgs vs args with
@@ -340,7 +508,7 @@ private theorem rb64_interpFlat_simCont_of (hBundle : EmitSoundBundle)
             change max (ctx.depth + max fn.as.length fn.rs.length)
               (QbeToRB64.reqSlotsTFlat (ctx.toDepth.pushDepth fn.rs.length) k) ≤ _ at hreq
             rwa [← hdepth] at hreq
-          have hszCall : QbeToRB64.size ctx.toDepth (.call f fn.rs args k) =
+          have hszCall : QbeToRB64.size ctx.toDepth (.call f fn.rs (hint := hint) args k) =
               fn.as.length + 1 + QbeToRB64.size (ctx.toDepth.pushDepth fn.rs.length) k := rfl
           rcases rb64_reachIn_call hc hcall (by omega) h65 (by omega) hlen hmem hrel heva
               hfnMem hfnIdx hpreCode hcallGet hcallee with
@@ -356,22 +524,109 @@ private theorem rb64_interpFlat_simCont_of (hBundle : EmitSoundBundle)
             (fun f' hf' => envRel_of_agree (hallRel f' hf')
               (by dsimp only [sRet]; omega)
               (fun j hj => hpresRet j (Nat.lt_of_lt_of_le hj (rb64LsDepthOk_mem_le hls f' hf'))))
-            hfnt hkCode hsup.2 hinterp
+            hfnt hct hkCode hsup.2 hctIn hinterp
           exact rb64SimCont_of_reachIn hrTot rfl hsimK
+    | callTable tbl bs idxArg args k =>
+      rename_i as
+      dsimp only [interpFlat] at hinterp
+      cases hevi : evalArg vs idxArg with
+      | none => rw [hevi] at hinterp; cases hinterp
+      | some vidx =>
+        cases heva : evalArgs vs args with
+        | none => rw [hevi, heva] at hinterp; cases hinterp
+        | some vargs =>
+          rw [hevi, heva] at hinterp; dsimp only at hinterp
+          cases htg : tbl.targets[vidx.toNat]? with
+          | none => rw [htg] at hinterp; cases hinterp
+          | some f =>
+            rw [htg] at hinterp; dsimp only at hinterp
+            simp only [tflatFiSupported, Bool.and_eq_true, decide_eq_true_eq] at hsup
+            have hfAny : (M.fns.map Fn.sig).any (SigEntry.beq (f, as, bs)) = true :=
+              List.all_eq_true.mp hsup.1.2 f (List.mem_of_getElem? htg)
+            rcases lookupFn_eq_lookupFnIdx M f as bs hfAny with
+              ⟨fnIdx, fn, _, hfnIdx, hfnMem, hluIdx, h1, h2, hluFn⟩
+            rw [hluFn] at hinterp; dsimp only at hinterp
+            have h1' : as = fn.as := h1.symm; have h2' : bs = fn.rs := h2.symm
+            subst h1' h2'; dsimp only at hinterp
+            cases hcallee : interpFlat M fuel' [] (pushTup vargs []) (reifyFunc fn.body) m with
+            | outOfFuel | ub | exit _ _ _ => rw [hcallee] at hinterp; cases hinterp
+            | ok rets m1 =>
+              rw [hcallee] at hinterp
+              rcases lookupCallTableIdx_of_mem hctIn.1 with ⟨tblIdx, hluTbl, _, hctGet⟩
+              rcases rb64CodeAt_callTable hcode with
+                ⟨hpreArgsCode, hpreIdxCode, hcallGet, hkCode⟩
+              rw [← hdepth] at hpreArgsCode hpreIdxCode hcallGet hkCode
+              rw [rb64_emitArgsTo_length] at hpreIdxCode
+              have hcallGet' :
+                  R.code[s.pc + fn.as.length + argImmCost idxArg]? =
+                    some (.bcallt (UInt32.ofNat tblIdx)
+                      (QbeToRB64.materializeArg vs.length (vs.length + fn.as.length) idxArg).2.1
+                      (UInt16.ofNat vs.length) (UInt16.ofNat vs.length)
+                      (UInt16.ofNat fn.as.length) (UInt16.ofNat fn.rs.length)) := by
+                rw [hluTbl] at hcallGet
+                change R.code[s.pc + (QbeToRB64.emitArgsTo vs.length vs.length args).length +
+                    (QbeToRB64.materializeArg vs.length
+                      (vs.length + fn.as.length) idxArg).1.length]? =
+                  some (.bcallt (UInt32.ofNat tblIdx)
+                    (QbeToRB64.materializeArg vs.length (vs.length + fn.as.length) idxArg).2.1
+                    (UInt16.ofNat vs.length) (UInt16.ofNat vs.length)
+                    (UInt16.ofNat fn.as.length) (UInt16.ofNat fn.rs.length)) at hcallGet
+                rw [rb64_emitArgsTo_length, rb64_materializeArg_length] at hcallGet
+                exact hcallGet
+              have hkCode' :
+                  RB64CodeAt R (s.pc + fn.as.length + argImmCost idxArg + 1)
+                    (ctx.pushDepth fn.rs.length) k := by
+                change RB64CodeAt R
+                  (s.pc + (QbeToRB64.emitArgsTo vs.length vs.length args).length +
+                    (QbeToRB64.materializeArg vs.length
+                      (vs.length + fn.as.length) idxArg).1.length + 1)
+                  (ctx.pushDepth fn.rs.length) k at hkCode
+                rw [rb64_emitArgsTo_length, rb64_materializeArg_length] at hkCode
+                exact hkCode
+              have hreq' : max (vs.length + max (fn.as.length + argImmCost idxArg) fn.rs.length)
+                  (QbeToRB64.reqSlotsTFlat (ctx.toDepth.pushDepth fn.rs.length) k) ≤
+                  info.numSlots.toNat := by
+                change max (ctx.depth + max (fn.as.length + argImmCost idxArg) fn.rs.length)
+                  (QbeToRB64.reqSlotsTFlat (ctx.toDepth.pushDepth fn.rs.length) k) ≤ _ at hreq
+                rwa [← hdepth] at hreq
+              have hszCall : QbeToRB64.size ctx.toDepth (.callTable tbl fn.rs idxArg args k) =
+                  fn.as.length + argImmCost idxArg + 1 +
+                    QbeToRB64.size (ctx.toDepth.pushDepth fn.rs.length) k := rfl
+              rcases rb64_reachIn_callTable hc hcall (by omega) h65 (by omega) hlen hmem hrel
+                  hevi heva hfnMem hfnIdx hluIdx htg (hct ▸ hctGet)
+                  hpreArgsCode hpreIdxCode hcallGet' hcallee with
+                ⟨kTot, retFrame, hrTot, hretLenF, _, hretRel, hpresRet⟩
+              let sRet : AVM.State :=
+                { s with pc := s.pc + fn.as.length + argImmCost idxArg + 1,
+                         frame := retFrame, mem := m1 }
+              have hsimK := ih info ls (pushTup rets vs) k m1 m' res (ctx.pushDepth fn.rs.length)
+                sRet hretc hretLen hwf h32 h65 (by dsimp only [sRet]; omega)
+                (by dsimp only [sRet]; rw [ctx_pushDepth_toDepth]; omega)
+                (by simp only [Ctx.pushDepth, pushTup_length, hdepth])
+                (by rw [ctx_pushDepth_toDepth]; omega) hretLenF rfl hretRel
+                (rb64LsDepthOk_mono (by rw [pushTup_length]; exact Nat.le_add_right _ _) hls) hlbl
+                (fun f' hf' => envRel_of_agree (hallRel f' hf')
+                  (by dsimp only [sRet]; omega)
+                  (fun j hj => hpresRet j
+                    (Nat.lt_of_lt_of_le hj (rb64LsDepthOk_mem_le hls f' hf'))))
+                hfnt hct hkCode' hsup.2 hctIn.2 hinterp
+              exact rb64SimCont_of_reachIn hrTot rfl hsimK
     | jnz c t e =>
       simp only [tflatFiSupported, Bool.and_eq_true] at hsup
+      dsimp only [tflatCallTablesIn] at hctIn
       cases c with
       | imm b =>
         cases b with
         | true =>
           dsimp only [interpFlat, evalArg] at hinterp
           exact ih info ls vs t m m' res ctx s hretc hretLen hwf h32 h65 hlo hhi hdepth
-            hreq hlen hmem hrel hls hlbl hallRel hfnt (rb64CodeAt_jnz_imm_true hcode) hsup.1 hinterp
+            hreq hlen hmem hrel hls hlbl hallRel hfnt hct (rb64CodeAt_jnz_imm_true hcode)
+            hsup.1 hctIn.1 hinterp
         | false =>
           dsimp only [interpFlat, evalArg] at hinterp
           exact ih info ls vs e m m' res ctx s hretc hretLen hwf h32 h65 hlo hhi hdepth
-            hreq hlen hmem hrel hls hlbl hallRel hfnt (rb64CodeAt_jnz_imm_false hcode) hsup.2
-            hinterp
+            hreq hlen hmem hrel hls hlbl hallRel hfnt hct (rb64CodeAt_jnz_imm_false hcode)
+            hsup.2 hctIn.2 hinterp
       | var i =>
         dsimp only [interpFlat] at hinterp
         cases hev : evalArg vs (.var i) with
@@ -395,7 +650,7 @@ private theorem rb64_interpFlat_simCont_of (hBundle : EmitSoundBundle)
             let s' : AVM.State := { s with pc := s.pc + 1 + QbeToRB64.size ctx.toDepth e }
             have hsim' := ih info ls vs t m m' res ctx s' hretc hretLen hwf h32 h65
               (by dsimp only [s']; omega) (by dsimp only [s']; omega) hdepth (by omega) hlen hmem
-              hrel hls hlbl hallRel hfnt htCode hsup.1 hinterp
+              hrel hls hlbl hallRel hfnt hct htCode hsup.1 hctIn.1 hinterp
             exact rb64SimCont_of_reachIn (RB64.reachIn_step hstep) rfl hsim'
           | false =>
             have hstep := RB64.step_of_codeAt_bnez (s := s) hjnz
@@ -404,7 +659,7 @@ private theorem rb64_interpFlat_simCont_of (hBundle : EmitSoundBundle)
             let s' : AVM.State := { s with pc := s.pc + 1 }
             have hsim' := ih info ls vs e m m' res ctx s' hretc hretLen hwf h32 h65
               (by dsimp only [s']; omega) (by dsimp only [s']; omega) hdepth (by omega) hlen hmem
-              hrel hls hlbl hallRel hfnt heCode hsup.2 hinterp
+              hrel hls hlbl hallRel hfnt hct heCode hsup.2 hctIn.2 hinterp
             exact rb64SimCont_of_reachIn (RB64.reachIn_step hstep) rfl hsim'
     | jump j args =>
       rename_i ts
@@ -425,9 +680,9 @@ private theorem rb64_interpFlat_simCont_of (hBundle : EmitSoundBundle)
             rcases rb64LsDepthOk_lookupLabel hls hlu with
               ⟨hlsTgt, ⟨fTgt, hfTgtMem, hfv⟩, hsubLs⟩
             have hrelTgt : EnvRel vs_tgt s.frame := by rw [← hfv]; exact hallRel fTgt hfTgtMem
-            rcases rb64LblRel_lookupLabel (hfnt ▸ hlbl) hlu with
+            rcases rb64LblRel_lookupLabel (hfnt ▸ hct ▸ hlbl) hlu with
               ⟨infoLbl, lbls_tgt, hgetLbl, hsd, _, _, hloLbl, hhiLbl, hreqLbl,
-                hcodeLbl, hsupLbl, hlblTgt⟩
+                hcodeLbl, hsupLbl, hctLbl, hlblTgt⟩
             dsimp only [RB64CodeAt, QbeToRB64.emit] at hcode
             rw [← hdepth, hgetLbl] at hcode; dsimp only at hcode
             dsimp only [QbeToRB64.reqSlotsTFlat, Ctx.toDepth] at hreq
@@ -446,17 +701,19 @@ private theorem rb64_interpFlat_simCont_of (hBundle : EmitSoundBundle)
             let ctxTgt : Ctx :=
               { depth := vs_tgt.length + ts.length
                 lbls := lbls_tgt
-                fnTable := M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs) }
+                fnTable := M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)
+                ctTable := collectFnsCallTables (M.fns.map fnToTFlatFn) }
             have hsim' := ih info ls_tgt (pushTup vargs vs_tgt) b m m' res ctxTgt s'
               hretc hretLen hwf h32 h65 hloLbl hhiLbl
               (by simp only [ctxTgt, pushTup_length]) hreqLbl hflen' hmem hrel'
               (rb64LsDepthOk_mono (by rw [pushTup_length]; exact Nat.le_add_right _ _) hlsTgt)
-              (by dsimp only [ctxTgt]; rw [← hfnt]; exact hlblTgt)
+              (by dsimp only [ctxTgt]; rw [← hfnt, ← hct]; exact hlblTgt)
               (fun f' hf' => envRel_of_agree (hallRel f' (hsubLs f' hf'))
                 (by dsimp only [s']; omega)
                 (fun idx hlt => hpres idx
                   (Nat.lt_of_lt_of_le hlt (rb64LsDepthOk_mem_le hlsTgt f' hf'))))
-              rfl (by dsimp only [s', ctxTgt]; rw [← hfnt]; exact hcodeLbl) hsupLbl hinterp
+              rfl rfl (by dsimp only [s', ctxTgt]; rw [← hfnt, ← hct]; exact hcodeLbl)
+              hsupLbl (by dsimp only [ctxTgt]; rw [← hct]; exact hctLbl) hinterp
             exact rb64SimCont_of_reachIn hr rfl hsim'
     | ret vs' =>
       dsimp only [interpFlat] at hinterp
@@ -488,6 +745,7 @@ private theorem rb64_interpFlat_simCont_of (hBundle : EmitSoundBundle)
     | group bodies k =>
       dsimp only [interpFlat] at hinterp
       simp only [tflatFiSupported, Bool.and_eq_true] at hsup
+      dsimp only [tflatCallTablesIn] at hctIn
       have hca := rb64CodeAt_group hcode
       let ctx' := rb64GroupInnerCtx s.pc ctx bodies k
       have hto := rb64GroupInnerCtx_toDepth s.pc ctx bodies k
@@ -497,9 +755,9 @@ private theorem rb64_interpFlat_simCont_of (hBundle : EmitSoundBundle)
       have hreqGrp : max (QbeToRB64.reqSlotsTFlat ctx'.toDepth k)
           (QbeToRB64.reqSlotsTBlocks ctx'.toDepth bodies) ≤ info.numSlots.toNat := by
         dsimp only [QbeToRB64.reqSlotsTFlat, Ctx.toDepth] at hreq; rwa [← hto] at hreq
-      have hlbl' := rb64LblRel_group (hfnt ▸ hlbl) hcode hlo hhi hdepth hdepLe
-        (by rw [← hto]; exact Nat.le_trans (Nat.le_max_right _ _) hreqGrp) hsup.1
-      rw [hfnt] at hlbl'
+      have hlbl' := rb64LblRel_group (hfnt ▸ hct ▸ hlbl) hcode hlo hhi hdepth hdepLe
+        (by rw [← hto]; exact Nat.le_trans (Nat.le_max_right _ _) hreqGrp) hsup.1 hctIn.1
+      rw [hfnt, hct] at hlbl'
       have hallRel' : ∀ f ∈ GroupFrame.ofTBlocks bodies vs :: ls, EnvRel f.vs s.frame := by
         intro f hf; simp only [List.mem_cons] at hf
         rcases hf with rfl | hf
@@ -507,7 +765,7 @@ private theorem rb64_interpFlat_simCont_of (hBundle : EmitSoundBundle)
         · exact hallRel f hf
       exact ih info (GroupFrame.ofTBlocks bodies vs :: ls) vs k m m' res ctx' s
         hretc hretLen hwf h32 h65 hlo (by omega) hdepth (by omega) hlen hmem hrel
-        ⟨Nat.le_refl _, hls⟩ hlbl' hallRel' hfnt hca.1 hsup.2 hinterp
+        ⟨Nat.le_refl _, hls⟩ hlbl' hallRel' hfnt hct hca.1 hsup.2 hctIn.2 hinterp
 
 /-! ## 3. Function-Call Closure & Top-Level Module Soundness Headlines -/
 
@@ -532,7 +790,8 @@ private theorem rb64_callOk_all (hBundle : EmitSoundBundle)
     have hwfr := rb64_wfRange_of_prog_wf (compileModule_wf hc).1 hrfns
     let ctx : Ctx :=
       { depth := fn.as.length, lbls := []
-        fnTable := M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs) }
+        fnTable := M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)
+        ctTable := collectFnsCallTables (M.fns.map fnToTFlatFn) }
     have hhi : s.pc + QbeToRB64.size ctx.toDepth (reifyFunc fn.body) ≤
         calleeInfo.entry.toNat + calleeInfo.codeLen.toNat := by
       rw [hpc, hcodeLenEq]; exact Nat.le_refl _
@@ -544,8 +803,8 @@ private theorem rb64_callOk_all (hBundle : EmitSoundBundle)
       calleeInfo [] (pushTup vargs []) (reifyFunc fn.body) m m' rets ctx s
       hrc hrcEq hwfr h32 h65 (by omega) hhi
       (by simp only [ctx, pushTup_length, List.length_nil, Nat.zero_add])
-      hreqFn hlenF hmem hrel trivial trivial (fun _ hm => by cases hm) rfl
-      (by rw [hpc]; exact hcode) hsupFn hinterp
+      hreqFn hlenF hmem hrel trivial trivial (fun _ hm => by cases hm) rfl rfl
+      (by rw [hpc]; exact hcode) hsupFn (collectFnsCallTables_in hfnMem) hinterp
 
 /-- Parameterized QBE → RB64 module compilation soundness given `EmitSoundBundle`. -/
 theorem compileModule_sound_of_bundle : CompileModuleSoundOfBundle := by
@@ -605,18 +864,19 @@ private theorem rb64_checkPass1Seq_ok (sigs : List SigEntry) :
       QbeToRB64.checkPass1Seq (fns.map (QbeToRB64.checkAndSizeFn sigs)) cur =
         .ok (flatFns, fnEntries, tot) →
       reifyCheckFns sigs fns = .ok flatFns ∧
-        ∀ fnTable codeAcc infoAcc nameAcc, codeAcc.size = cur →
-          QbeToRB64.foldPass2Seq
-              (fnEntries.map fun p => QbeToRB64.compileTFlatStep fnTable p.2 p.1)
+        ∀ fnTable ctTable callTables codeAcc infoAcc nameAcc, codeAcc.size = cur →
+          QbeToRB64.foldPass2Seq callTables
+              (fnEntries.map fun p => QbeToRB64.compileTFlatStep fnTable p.2 p.1 ctTable)
               codeAcc infoAcc nameAcc =
-            QbeToRB64.compileTFlatFnsLoop fnTable flatFns codeAcc infoAcc nameAcc := by
+            QbeToRB64.compileTFlatFnsLoop fnTable ctTable callTables flatFns
+              codeAcc infoAcc nameAcc := by
   intro fns
   induction fns with
   | nil =>
     intro cur flatFns fnEntries tot h
     simp only [List.map_nil, QbeToRB64.checkPass1Seq] at h
     obtain ⟨rfl, rfl, rfl⟩ := Except.ok.inj h
-    refine ⟨rfl, fun _ _ _ _ _ => ?_⟩
+    refine ⟨rfl, fun _ _ _ _ _ _ _ => ?_⟩
     simp only [List.map_nil, QbeToRB64.foldPass2Seq, QbeToRB64.compileTFlatFnsLoop]
   | cons fn rest ih =>
     intro cur flatFns fnEntries tot h
@@ -634,11 +894,12 @@ private theorem rb64_checkPass1Seq_ok (sigs : List SigEntry) :
         simp only [h1] at h
         obtain ⟨rfl, rfl, rfl⟩ := Except.ok.inj h
         obtain ⟨hReifyRest, hLoopRest⟩ := ih _ _ _ _ h1
-        refine ⟨by rw [hReifyRest], fun fnTable codeAcc infoAcc nameAcc hSzAcc => ?_⟩
+        refine ⟨by rw [hReifyRest],
+          fun fnTable ctTable callTables codeAcc infoAcc nameAcc hSzAcc => ?_⟩
         simp only [List.map_cons, QbeToRB64.compileTFlatFnsLoop]
         have hCur : cur = codeAcc.size := hSzAcc.symm
         rw [← hCur]
-        cases hStep : QbeToRB64.compileTFlatStep fnTable cur ff with
+        cases hStep : QbeToRB64.compileTFlatStep fnTable cur ff ctTable with
         | error _ => rfl
         | ok res =>
           rcases res with ⟨codeArr, info, nm⟩
@@ -647,11 +908,12 @@ private theorem rb64_checkPass1Seq_ok (sigs : List SigEntry) :
           split at hStep; · cases hStep
           obtain ⟨rfl, rfl, rfl⟩ := Except.ok.inj hStep
           have hNewSz : (codeAcc ++ (QbeToRB64.emit cur
-              { depth := ff.as.length, lbls := [], fnTable := fnTable } ff.body).toArray).size =
+              { depth := ff.as.length, lbls := [],
+                fnTable := fnTable, ctTable := ctTable } ff.body).toArray).size =
               cur + QbeToRB64.size { depth := ff.as.length, lbls := [] } ff.body := by
             rw [Array.size_append, hSzAcc, List.size_toArray]
             exact congrArg (cur + ·) (rb64_emit_length cur _ ff.body)
-          exact hLoopRest fnTable _ _ _ hNewSz
+          exact hLoopRest fnTable ctTable callTables _ _ _ hNewSz
 
 private theorem array_mkEmpty_eq_empty {α : Type} (n : Nat) :
     (Array.mkEmpty n : Array α) = #[] := by
@@ -685,11 +947,14 @@ theorem compileModulePar_eq : CompileModuleParEq := by
           obtain ⟨hReify, hLoop⟩ := rb64_checkPass1Seq_ok (M.fns.map Fn.sig) M.fns 0 _ _ _ h1
           rw [hReify]
           let fnTable := flatFns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)
+          let ctKeys := collectFnsCallTables flatFns
+          let callTables := resolveCallTables fnTable ctKeys
           have hp2 : (QbeToRB64.parMapListCert workers threshold
-              (fun (p : TFlatFn × Nat) => QbeToRB64.compileTFlatStep fnTable p.2 p.1) fnEntries).1 =
-              fnEntries.map fun p => QbeToRB64.compileTFlatStep fnTable p.2 p.1 :=
+              (fun (p : TFlatFn × Nat) =>
+                QbeToRB64.compileTFlatStep fnTable p.2 p.1 ctKeys) fnEntries).1 =
+              fnEntries.map fun p => QbeToRB64.compileTFlatStep fnTable p.2 p.1 ctKeys :=
             (QbeToRB64.parMapListCert workers threshold _ fnEntries).2
           rw [hp2, array_mkEmpty_eq_empty, array_mkEmpty_eq_empty, array_mkEmpty_eq_empty]
-          exact hLoop fnTable #[] #[] #[] rfl
+          exact hLoop fnTable ctKeys callTables #[] #[] #[] rfl
 
 end LeanQbe.T.FastInterp.RB64

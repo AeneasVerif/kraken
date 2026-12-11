@@ -863,7 +863,7 @@ public theorem kissat_congruence_wp (Γ : Env)
       have hhdr_a0 : UnitHdrFrame h0 h_a0 := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
       have hlen_a0 : ArrLensOk h_a0 congAllArrs vs0 := fun a ha => by
         rw [expectedArrLen_congr_hdr hhdr_a0.cfg a]; exact hlen0 a ha
-      have hcore_a0 := cg_core_congr_set_hdr hcore0 hhdr_a0 rfl rfl rfl rfl rfl rfl
+      have hcore_a0 := cg_core_congr_set_hdr hcore0 hhdr_a0 rfl rfl rfl rfl rfl rfl rfl
       sym =>
         fsteps_nogrp
         · ftactic =>
@@ -889,7 +889,7 @@ public theorem kissat_congruence_wp (Γ : Env)
                 rw [cgOverlay_mem (sub := congExtractBinsArrs) (a := .glue_used) (by decide)]
                 exact hgu1
               have hcore_1 : CongDenseCore F0 F_cur h1 vs_1 :=
-                cg_congDenseCore_congr hcore1 rfl rfl rfl rfl rfl hcore1.cur_level_zero
+                cg_congDenseCore_congr hcore1 rfl rfl rfl rfl rfl rfl hcore1.cur_level_zero
                   rfl rfl hcore1.witness.inconsistent_sound
                   (cgOverlay_mem (sub := congExtractBinsArrs) (a := .values) (by decide))
                   (cgOverlay_mem (sub := congExtractBinsArrs) (a := .level) (by decide))
@@ -922,7 +922,7 @@ public theorem kissat_congruence_wp (Γ : Env)
                       ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
                     have hlen1' : ArrLensOk h1' congAllArrs vs_1 := fun a ha => by
                       rw [expectedArrLen_congr_hdr hhdr1'.cfg a]; exact hlen_1 a ha
-                    have hcore1' := cg_core_congr_set_hdr hcore_1 hhdr1' rfl rfl rfl rfl rfl rfl
+                    have hcore1' := cg_core_congr_set_hdr hcore_1 hhdr1' rfl rfl rfl rfl rfl rfl rfl
                     exact hQ 20#64 F_cur h1' vs_1 _ (hhdr01.trans hhdr1').cfg hlen1' hcore1'
                       hlm_1 hhdr01.cur_vars hhdr01.fuel hhdr01.arena_len hhdr01.tmp_len
                       hhdr01.min_clr_len hhdr01.extend_len hhdr01.delayed_len hhdr01.d_eq
@@ -1031,7 +1031,7 @@ public theorem kissat_congruence_wp (Γ : Env)
                                     have hrepr_3 : CongReprInv F_cur (2 * h1.cur_vars.toNat)
                                         vs_3.repr := hrepr_inv
                                     have hcore_3 : CongDenseCore F0 F_cur h1 vs_3 :=
-                                      cg_congDenseCore_congr hcore_1 rfl rfl rfl rfl rfl
+                                      cg_congDenseCore_congr hcore_1 rfl rfl rfl rfl rfl rfl
                                         hcore_1.cur_level_zero rfl rfl
                                         hcore_1.witness.inconsistent_sound
                                         rfl rfl rfl rfl rfl rfl rfl rfl rfl

@@ -500,6 +500,7 @@ arr_contract_bundle! markReasonsC for markReasonsSpec
     ArenaClausesInv F_cur h.cur_vars.toNat h'.arena_len.toNat vs'.arena ∧
     ArenaVarsNodup h'.arena_len.toNat vs'.arena ∧
     LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned ∧
+    FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena ∧
     (Arena.arenaLargeSrchOk (arenaClauseRefs vs.arena h.arena_len.toNat) vs.arena →
       Arena.arenaLargeSrchOk (arenaClauseRefs vs'.arena h'.arena_len.toNat) vs'.arena) ∧
     (∀ r ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat,
@@ -510,10 +511,10 @@ public theorem denseCollectC_le : denseCollectC.toSpec.Le denseCollectSpec := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F_cur, h, vs, R, ⟨hmv, hac, hcv, hal, hlen, haci, hnd⟩, hm, _, hPost⟩
   dsimp [denseCollectC] at hm hPost
   refine ⟨h, F_cur, vs, R, hmv, hac, hcv, hal, hlen, haci, hnd, hm, ?_⟩
-  intro alen' fred' ni' nr' ar' ll' m' h' vs' hal' hlen' haci' hnd' hll hsrch hlive hm'
+  intro alen' fred' ni' nr' ar' ll' m' h' vs' hal' hlen' haci' hnd' hll hfr hsrch hlive hm'
   have hcfg : h.CfgEq h' := rfl
   exact hPost () h' vs' m'
-    ⟨hcfg, ⟨alen', fred', ni', nr', rfl⟩, hal', hlen', haci', hnd', hll, hsrch, hlive⟩ hm'
+    ⟨hcfg, ⟨alen', fred', ni', nr', rfl⟩, hal', hlen', haci', hnd', hll, hfr, hsrch, hlive⟩ hm'
 
 arr_contract_bundle! denseCollectC for denseCollectSpec
 
@@ -527,7 +528,8 @@ arr_contract_bundle! denseCollectC for denseCollectSpec
   post := fun (_, fr, dst, ()) _ h vs _ h' vs' =>
     h.CfgEq h' ∧
     vs'.values = vs.values ∧
-    (∃ fred', h' = h.set_first_reducible fred') ∧
+    (∃ fred', h' = h.set_first_reducible fred' ∧
+      (fred' = 0xFFFFFFFF#64 ∨ RefInChain vs'.arena fr.toNat dst.toNat fred'.toNat)) ∧
     ∃ rwOut : Nat,
       MoveEndPost h vs.arena vs'.arena vs'.scratch_buf vs.reason vs'.reason vs.values
         fr.toNat dst.toNat rwOut
@@ -538,11 +540,11 @@ public theorem moveEndC_le : moveEndC.toSpec.Le moveEndSpec := by
   rw [collectMoveEndArrSet_eq] at hm
   refine ⟨h, vs.arena, vs.scratch_buf, vs.reason, vs.values, rw0, R, hpre,
     sep_cast hm (by ac_rfl), ?_⟩
-  intro ar' scr' rsns' fred' rwOut m' hpost hm'
+  intro ar' scr' rsns' fred' rwOut m' hpost hfr hm'
   let h' := h.set_first_reducible fred'
   let vs' := ((vs.set .arena ar').set .scratch_buf scr').set .reason rsns'
   have hcfg : h.CfgEq h' := rfl
-  refine hPost () h' vs' m' ⟨hcfg, rfl, ⟨fred', rfl⟩, rwOut, hpost⟩ ?_
+  refine hPost () h' vs' m' ⟨hcfg, rfl, ⟨fred', rfl, hfr⟩, rwOut, hpost⟩ ?_
   rw [collectMoveEndArrSet_eq]
   exact sep_cast hm' (by dsimp [h', vs', ArrVals.get, ArrVals.set]; ac_rfl)
 
@@ -670,6 +672,7 @@ arr_contract_bundle! sparseSweepClauseC for sparseSweepClauseSpec
   (∀ a, a ∉ sparseCollectArrs → vs' a = vs a) ∧
   (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 3#64) ∧
   LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned ∧
+  FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena ∧
   CoreWitnessInv F0 F_cur h' vs' ∧
   DenseWatchLargeOk h' vs' ∧
   ArenaVarsNodup h'.arena_len.toNat vs'.arena ∧
@@ -716,11 +719,11 @@ public theorem sparseCollectImplC_le :
     ⟨⟨F0, F_cur⟩, h, vs, R, ⟨hdb, hsc, hlen, hcw, hdwl, hnd, hdm, hmk⟩, hm, _, hPost⟩
   dsimp [sparseCollectImplC] at hm hPost
   refine ⟨h, F0, F_cur, vs, R, hdb, hsc, hlen, hcw, hdwl, hnd, hdm, hmk, hm, ?_⟩
-  intro r h' vs' m' hfr hdb' hlen' hun hr hll hcw' hdwl' hnd' hgarb hzg hcl hoom hpos hcl0
+  intro r h' vs' m' hfr hdb' hlen' hun hr hll hfrok hcw' hdwl' hnd' hgarb hzg hcl hoom hpos hcl0
     h1 hval h1l hunsat hoom3 hm'
   exact hPost (r, ()) h' vs' m'
-    ⟨hfr.cfg, hfr, hdb', hlen', hun, hr, hll, hcw', hdwl', hnd', hgarb, hzg, hcl, hoom, hpos,
-      hcl0, h1, hval, h1l, hunsat, hoom3⟩ hm'
+    ⟨hfr.cfg, hfr, hdb', hlen', hun, hr, hll, hfrok, hcw', hdwl', hnd', hgarb, hzg, hcl, hoom,
+      hpos, hcl0, h1, hval, h1l, hunsat, hoom3⟩ hm'
 
 arr_contract_bundle! sparseCollectImplC for sparseCollectImplSpec
 

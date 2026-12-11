@@ -45,7 +45,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.Claims.Arm64.Cec
 
-open Std.ExtHashMap Kraken LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Arm64.CecCert
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Arm64.CecCert
+open Kraken (Labels)
 open LeanQbe.T.Examples.Cec.Ref LeanQbe.T.Examples.Cec.Spec LeanQbe.T.Examples.Cec.Spec.Driver
 open LeanQbe.T.Examples.Cec.Proofs.FullNv LeanQbe.T.Examples.Cec.Proofs.FullNvKitten
 open LeanQbe.T.Examples.Cec.NvTier2
@@ -170,7 +171,7 @@ theorem cec_arm64_accept_sound [hh : Host] (k₀ : Nat)
           (st.data.dmem =⋆ Eq m' ⋆
             region (s.regs.SP.toBitVec - BitVec.ofNat 64 (Linked.cecCert.bound "cec_check_bytes"))
               (Linked.cecCert.bound "cec_check_bytes") ⋆ R))
-      ⟨s, Labels.label "cec_check_bytes"⟩ :=
+      ⟨s, Labels.label! "cec_check_bytes"⟩ :=
   LeanQbe.T.Arm64.CecCert.cec_arm64_accept_sound k₀ hc hu probPtr probLen hintsPtr hintsLen workPtr
     workCap probBs hintsBs workBs m Rm R s ra hplen hhlen hwlen hm hx0 hx1 hx2 hx3 hx4 hx5 hra hsp
     hmem
@@ -205,7 +206,7 @@ theorem cec_arm64_cex_sound [hh : Host] (k₀ : Nat)
           (st.data.dmem =⋆ Eq m' ⋆
             region (s.regs.SP.toBitVec - BitVec.ofNat 64 (Linked.cecCert.bound "cec_check_bytes"))
               (Linked.cecCert.bound "cec_check_bytes") ⋆ R))
-      ⟨s, Labels.label "cec_check_bytes"⟩ :=
+      ⟨s, Labels.label! "cec_check_bytes"⟩ :=
   LeanQbe.T.Arm64.CecCert.cec_arm64_cex_sound k₀ hc hu probPtr probLen hintsPtr hintsLen workPtr
     workCap probBs hintsBs workBs m Rm R s ra hplen hhlen hwlen hm hx0 hx1 hx2 hx3 hx4 hx5 hra hsp
     hmem

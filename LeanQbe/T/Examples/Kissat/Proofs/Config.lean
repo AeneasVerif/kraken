@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_get_watermark
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_set_watermark
 public import LeanQbe.T.Examples.Kissat.Src.Config
 public import LeanQbe.T.Logic.CanonicalEnv
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_config_masks
 import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_config_has_id
 import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_config_get
@@ -23,7 +24,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_set_configuration
 # Canonical Segment Certificate Hub (`Proofs.Config`)
 
 Upward-only verification hub for `Kissat.Src.Config` (`17` C0 functions). Exports `deps`,
-`specs_sigs`, `specs_nodup`, `specs_noExit`, and `cert : SegCert deps Src.Config.fns
+`specs_sigs`, `specs_nodup`, `specs_noExit`, `subsysCert`, and `cert : SegCert deps Src.Config.fns
 Spec.Config.specs` while keeping all leaf WP proofs private.
 -/
 
@@ -32,6 +33,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Kissat.Proofs.Config
 
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.Examples.Kissat.Spec.Config
 open LeanQbe.T.Examples.Kissat.Spec.Tiers
 
@@ -53,11 +55,9 @@ public theorem specs_noExit :
 public theorem cert : SegCert deps Src.Config.fns Spec.Config.specs := by
   intro Γ hdeps hrows
   have hWmGet : Γ.Has "kissat_get_watermark" wmGetSpec :=
-    Env.Sat.has hdeps (e := ⟨"kissat_get_watermark", [i64, i64], [i64], wmGetSpec, true⟩)
-      (by simp [deps]) wmGetSpec_xfree
+    SpecTable.has_at hdeps 0 rfl wmGetSpec_xfree
   have hWmSet : Γ.Has "kissat_set_watermark" wmSetSpec :=
-    Env.Sat.has hdeps (e := ⟨"kissat_set_watermark", [i64, i64, i64], [], wmSetSpec, true⟩)
-      (by simp [deps]) wmSetSpec_xfree
+    SpecTable.has_at hdeps 1 rfl wmSetSpec_xfree
   have hGet := has_kissat_config_get hrows
   have hDef := has_kissat_config_default hrows
   have hPlain := has_kissat_config_plain hrows
@@ -84,5 +84,8 @@ public theorem cert : SegCert deps Src.Config.fns Spec.Config.specs := by
     , SpecEntry.Impl.of (kissat_set_configuration_wp Γ hDef hPlain hBasic hSat hUnsat)
     , trivial
     ⟩
+
+@[expose] public def subsysCert : SubsystemCert :=
+  ⟨Src.Config.fns, Spec.Config.specs, deps, specs_sigs, specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Config

@@ -32,7 +32,7 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Lsu
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.MulDiv
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
 
-/-- Evaluates the 3-stage `MulDiv` pipeline (`mulStage1Next` → `mulStage2Next` → `qMulWbResult`)
+/-- Evaluates the 3-stage `MulDiv` pipeline (`mulStage1Next` → `mulStage2Next` → `mulWbResultFn`)
     on unstalled inputs `(op, a, b)`. -/
 def mul3StageEval (op : MulOp) (a b : BitVec 32) : BitVec 32 :=
   let s1 := (mulStage1Next (var := QType.interp) (fn := QType.interpFn)
@@ -40,7 +40,7 @@ def mul3StageEval (op : MulOp) (a b : BitVec 32) : BitVec 32 :=
               (.const MulStage1State.qtype.default)).interp
   let s2 := (mulStage2Next (var := QType.interp) (fn := QType.interpFn)
               (.const 0#1) (.const s1) (.const MulWbState.qtype.default)).interp
-  qMulWbResult.eval (op.toQ, s2.1, s2.2.1, ())
+  evalQFns mulWbResultFn (op.toQ, s2.1, s2.2.1, ())
 
 /-- Evaluates the accumulator output of live `MulDiv.divStep`. -/
 def divStepAccEval (rs2 acc : BitVec 32) (msb : BitVec 1) : BitVec 32 :=

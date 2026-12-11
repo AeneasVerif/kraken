@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Src.Arena
 public import LeanQbe.T.Examples.Kissat.Spec.Arena
 public import LeanQbe.T.Logic.CanonicalEnv
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 import LeanQbe.T.Examples.Kissat.Proofs.Arena.kissat_arena_next
 import LeanQbe.T.Examples.Kissat.Proofs.Arena.kissat_allocate_clause
 
@@ -22,6 +23,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Kissat.Proofs.Arena
 
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.Examples.Kissat.Src.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 
@@ -34,5 +36,8 @@ public theorem cert :
     SegCert ([] : List SpecEntry) Src.Arena.fns Spec.Arena.specs := fun Γ _ _ => by
   refine ⟨⟨⟨rfl, rfl, rfl⟩, kissat_arena_next_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, kissat_allocate_clause_wp Γ⟩, trivial⟩
+
+@[expose] public def subsysCert : SubsystemCert :=
+  ⟨Src.Arena.fns, Spec.Arena.specs, [], specs_sigs, Spec.Arena.specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Arena

@@ -15,7 +15,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64.Native
 
-open Std Kraken
+open Std
+open Kraken (Labels)
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2
 open LeanQbe.T.Amd64.AsmV2.NativeBridge LeanQbe.T.Native
 
@@ -51,25 +52,31 @@ open LeanQbe.T.Amd64.AsmV2.NativeBridge LeanQbe.T.Native
     {w : AvxWidth} (op : AvxOperation w) : Option InstrStepResult :=
   match op with
   | .addps .. | .subps ..
+  | .vmovaps .. | .vmovdqa .. | .vpshufb .. | .vshufps ..
+  | .vpermi2q .. | .vpermi2d .. | .vinserti64x4 ..
   | .vaddsd .. | .vsubsd .. | .vmulsd .. | .vdivsd .. | .vsqrtsd ..
   | .vfmadd231sd .. | .vucomisd .. | .vcvtsi2sd .. | .vcvttsd2si ..
   | .vpand .. | .vpxor .. | .vpcmpeqd .. | .vpsrlq .. | .vpsllq ..
   | .vaddpd .. | .vsubpd .. | .vmulpd .. | .vfmadd231pd ..
-  | .vbroadcastsd .. | .vunpcklpd .. | .vinsertf128 .. | .vextractf128 .. => none
+  | .vbroadcastsd .. | .vunpcklpd .. | .vinsertf128 .. | .vextractf128 ..
+  | .vmovupd .. | .vpandq .. | .vpxorq .. | .vinsertf64x4 .. | .vextractf64x4 .. => none
   | .movups dst src | .movaps dst src | .movdqu dst src | .movdqa dst src => do
     let t ← checkReadAvxRm env src
     some (.fall (← checkWriteAvxDst scrSizes frameBound env w dst t (legacy := true)))
   | .vmovups dst src | .vmovdqu dst src | .vmovdqu32 dst src | .vmovdqa32 dst src => do
     let t ← checkReadAvxRm env src
     some (.fall (← checkWriteAvxDst scrSizes frameBound env w dst t))
-  | .paddd dst src | .pshufb dst src | .palignr dst src _ | .pblendw dst src _
-  | .sha256msg1 dst src | .sha256msg2 dst src => do
+  | .paddd dst src | .pshufb dst src | .palignr dst src _ | .pblendw dst src _ => do
     let a ← checkReadAvxRm env src; let b ← checkReadAvxRm env dst
     some (.fall (← checkWriteAvxDst scrSizes frameBound env w dst
       (Taint.joinVal a b) (legacy := true)))
+  | .sha256msg1 dst src | .sha256msg2 dst src => do
+    let a ← checkReadAvxRm env src; let b ← checkReadAvxRm env dst
+    some (.fall (← checkWriteAvxDst scrSizes frameBound env .W128 dst
+      (Taint.joinVal a b) (legacy := true)))
   | .sha256rnds2 dst src => do
     let a ← checkReadAvxRm env src; let b ← checkReadAvxRm env dst
-    some (.fall (← checkWriteAvxDst scrSizes frameBound env w dst
+    some (.fall (← checkWriteAvxDst scrSizes frameBound env .W128 dst
       (Taint.joinVal (Taint.joinVal a b) (env.zmm .mm0)) (legacy := true)))
   | .pshufd dst src _ => do
     let a ← checkReadAvxRm env src
@@ -177,7 +184,7 @@ public theorem checkReadAvxRm_sound
       change x64EffectsTrace tr₂ st₂' (d₂.loadAvx (a.interp d₂.regs p) w ret₂ ca) at htr₂
       rw [← haddrEq] at htr₂
       obtain ⟨tr₁', tr₂', i₁, i₂, rfl, rfl, hk1, hk2⟩ := loadAvx_trace_lockstep htr₁ htr₂
-      exact ⟨accessEvents false (a.interp d₁.regs p) (UInt64.ofNat w.bytes), tr₁', tr₂',
+      exact ⟨accessEvents false (a.interp d₁.regs p) (BitVec.ofNat 64 w.bytes), tr₁', tr₂',
         .ofInt _ i₁, .ofInt _ i₂, rfl, rfl, (fun hp => by cases hp), hk1, hk2⟩
 
 public theorem checkWriteAvxDst_sound
@@ -264,14 +271,14 @@ public theorem checkWriteAvxDst_sound
           subst hchk; rw [haddrTv.1] at hl1s hl2s hk1 hk2
           obtain ⟨hlow', hsin', hpres⟩ :=
             ctLowEq_killStackRange hspEq hdepth hslotsIn hlow hoff hl1s hl2s
-          exact ⟨accessEvents true (a.interp d₁.regs p) (UInt64.ofNat w.bytes), tr₁', tr₂',
+          exact ⟨accessEvents true (a.interp d₁.regs p) (BitVec.ofNat 64 w.bytes), tr₁', tr₂',
             _, _, rfl, rfl, hlow', hsin', hpres, hk1, hk2⟩
         · rw [decide_eq_false hoff] at hchk; cases hchk
       | scrPtr idx off =>
         obtain ⟨henv, hlow', hpres⟩ := checkWriteMem_scrPtr (v₁ := v₁.toInt) (v₂ := v₂.toInt)
           hspEq hdepth hdisjScr hslotsIn hlow (haddrEq ▸ haddrTv) hl1s hl2s hchk
         subst henv
-        exact ⟨accessEvents true (a.interp d₁.regs p) (UInt64.ofNat w.bytes), tr₁', tr₂',
+        exact ⟨accessEvents true (a.interp d₁.regs p) (BitVec.ofNat 64 w.bytes), tr₁', tr₂',
           _, _, rfl, rfl, hlow', hslotsIn, hpres, hk1, hk2⟩
       | pub | retAddr | sec => cases hchk
 
@@ -350,7 +357,7 @@ private theorem ctCheckAvx_bin_sound {w : AvxWidth} {res : InstrStepResult}
       p false hk1' hk2'
   obtain ⟨heq, hpost⟩ := step_done_fall hlow' hsin' hpres hd1 hd2; exact ⟨by rw [heq], hpost⟩
 
-private theorem ctCheckAvx_sha256rnds2_sound {w : AvxWidth} {dst : AvxDst w} {src : AvxRegOrMem w}
+private theorem ctCheckAvx_sha256rnds2_sound {dst : AvxDst .W128} {src : AvxRegOrMem .W128}
     {res : InstrStepResult}
     (hspEq : sp₀ = spTop + BitVec.ofInt 64 depthOff)
     (hdepth : -(maxNativeStack : Int) + (frameBound : Int) ≤ depthOff ∧ depthOff ≤ 0)
@@ -358,22 +365,21 @@ private theorem ctCheckAvx_sha256rnds2_sound {w : AvxWidth} {dst : AvxDst w} {sr
     (hslotsIn : ∀ q ∈ env.slots, CtEnv.slotInFrame frameBound q.1 = true)
     (hlow : CtLowEq sp₀ (scrBufs.map Prod.fst) curRa env d₁ d₂)
     (p : Std.Rco Int64)
+    (f : AvxWidth.W128.type → AvxWidth.W128.type → AvxWidth.W128.type → AvxWidth.W128.type)
     (hchk : Option.bind (checkReadAvxRm env src) (fun a =>
       Option.bind (checkReadAvxRm env dst) (fun b =>
-      Option.bind (checkWriteAvxDst (scrBufs.map (fun b => b.2.length)) frameBound env w dst
+      Option.bind (checkWriteAvxDst (scrBufs.map (fun b => b.2.length)) frameBound env .W128 dst
         (Taint.joinVal (Taint.joinVal a b) (env.zmm .mm0)) true)
       (fun env' => some (.fall env')))) = some res)
-    (htr₁ : x64EffectsTrace tr₁ st₁' (@AvxRegOrMem.interp w _ (.mk .W64) src d₁ p
-      (fun a d => @AvxRegOrMem.interp w _ (.mk .W64) dst d p (fun b d =>
-        let r := (Sha256.rounds2 (b.setWidth 128) (a.setWidth 128)
-          (d.zmms.get (.xmm .mm0))).setWidth w.bits
-        @MachineData.setAvxLegacy w _ (.mk .W64) d dst r p
+    (htr₁ : x64EffectsTrace tr₁ st₁' (@AvxRegOrMem.interp .W128 _ (.mk .W64) src d₁ p
+      (fun a d => @AvxRegOrMem.interp .W128 _ (.mk .W64) dst d p (fun b d =>
+        let wk := d.zmms.get (AvxReg.xmm .mm0)
+        @MachineData.setAvxLegacy .W128 _ (.mk .W64) d dst (f b a wk) p
           (fun d' => .done ⟨d', p.upper⟩) false) false) true))
-    (htr₂ : x64EffectsTrace tr₂ st₂' (@AvxRegOrMem.interp w _ (.mk .W64) src d₂ p
-      (fun a d => @AvxRegOrMem.interp w _ (.mk .W64) dst d p (fun b d =>
-        let r := (Sha256.rounds2 (b.setWidth 128) (a.setWidth 128)
-          (d.zmms.get (.xmm .mm0))).setWidth w.bits
-        @MachineData.setAvxLegacy w _ (.mk .W64) d dst r p
+    (htr₂ : x64EffectsTrace tr₂ st₂' (@AvxRegOrMem.interp .W128 _ (.mk .W64) src d₂ p
+      (fun a d => @AvxRegOrMem.interp .W128 _ (.mk .W64) dst d p (fun b d =>
+        let wk := d.zmms.get (AvxReg.xmm .mm0)
+        @MachineData.setAvxLegacy .W128 _ (.mk .W64) d dst (f b a wk) p
           (fun d' => .done ⟨d', p.upper⟩) false) false) true)) :
     tr₁ = tr₂ ∧ StepPost spTop sp₀ depthOff scrBufs curRa frameBound env d₁ d₂ p st₁' st₂' res := by
   rw [Option.bind_eq_some_iff] at hchk; obtain ⟨ta, hr1, hchk⟩ := hchk
@@ -383,10 +389,8 @@ private theorem ctCheckAvx_sha256rnds2_sound {w : AvxWidth} {dst : AvxDst w} {sr
   obtain ⟨_, _, _, a1, a2, rfl, rfl, ha, hk1, hk2⟩ := checkReadAvxRm_sound hlow hr1 p true htr₁ htr₂
   obtain ⟨_, _, _, b1, b2, rfl, rfl, hb, hk1', hk2'⟩ :=
     checkReadAvxRm_sound hlow hr2 p false hk1 hk2
-  let v1 : w.type := (_root_.Sha256.rounds2
-    (b1.setWidth 128) (a1.setWidth 128) (d₁.zmms.get (.xmm .mm0))).setWidth _
-  let v2 : w.type := (_root_.Sha256.rounds2
-    (b2.setWidth 128) (a2.setWidth 128) (d₂.zmms.get (.xmm .mm0))).setWidth _
+  let v1 : AvxWidth.W128.type := f b1 a1 (d₁.zmms.get (.xmm .mm0))
+  let v2 : AvxWidth.W128.type := f b2 a2 (d₂.zmms.get (.xmm .mm0))
   obtain ⟨_, _, _, _, _, rfl, rfl, hlow', hsin', hpres, hd1, hd2⟩ :=
     checkWriteAvxDst_sound (v₁ := v1) (v₂ := v2)
       (ret₁ := fun d => .done ⟨d, p.upper⟩) (ret₂ := fun d => .done ⟨d, p.upper⟩)
@@ -470,11 +474,14 @@ public theorem ctCheckAvxOp_sound {w : AvxWidth} {op : AvxOperation w} {res : In
     (w := w) (res := res) hspEq hdepth hdisjScr hslotsIn hlow p
   cases op with
   | addps _ _ | subps _ _
+  | vmovaps _ _ | vmovdqa _ _ | vpshufb _ _ _ | vshufps _ _ _ _
+  | vpermi2q _ _ _ | vpermi2d _ _ _ | vinserti64x4 _ _ _ _
   | vaddsd _ _ _ | vsubsd _ _ _ | vmulsd _ _ _ | vdivsd _ _ _ | vsqrtsd _ _ _
   | vfmadd231sd _ _ _ | vucomisd _ _ | vcvtsi2sd _ _ _ _ | vcvttsd2si _ _ _
   | vpand _ _ _ | vpxor _ _ _ | vpcmpeqd _ _ _ | vpsrlq _ _ _ | vpsllq _ _ _
   | vaddpd _ _ _ | vsubpd _ _ _ | vmulpd _ _ _ | vfmadd231pd _ _ _
-  | vbroadcastsd _ _ | vunpcklpd _ _ _ | vinsertf128 _ _ _ _ | vextractf128 _ _ _ =>
+  | vbroadcastsd _ _ | vunpcklpd _ _ _ | vinsertf128 _ _ _ _ | vextractf128 _ _ _
+  | vmovupd _ _ | vpandq _ _ _ | vpxorq _ _ _ | vinsertf64x4 _ _ _ _ | vextractf64x4 _ _ _ =>
     dsimp only [ctCheckAvxOp] at hchk; cases hchk
   | movups dst src | movdqu dst src => exact h1 src dst true false false id false hchk htr₁ htr₂
   | vmovups dst src | vmovdqu dst src | vmovdqu32 dst src =>
@@ -493,11 +500,17 @@ public theorem ctCheckAvxOp_sound {w : AvxWidth} {op : AvxOperation w} {res : In
     exact h2 src dst dst true true false
       (fun b a => a.blendWords b ((imm.interp! p).toBitVec.take 8)) hchk htr₁ htr₂
   | sha256msg1 dst src =>
-    exact h2 src dst dst true true false
-      (fun w4 w0 => (Sha256.msg1 (w0.setWidth 128) (w4.setWidth 128)).setWidth _) hchk htr₁ htr₂
+    dsimp only [AvxOperation.interp] at htr₁ htr₂
+    dsimp only [ctCheckAvxOp, bind] at hchk
+    exact ctCheckAvx_bin_sound (tr₁ := tr₁) (tr₂ := tr₂) (st₁' := st₁') (st₂' := st₂')
+      (w := .W128) (res := res) hspEq hdepth hdisjScr hslotsIn hlow p
+      src dst dst true true false (fun w4 w0 => _root_.Sha256.msg1 w0 w4) hchk htr₁ htr₂
   | sha256msg2 dst src =>
-    exact h2 src dst dst true true false
-      (fun ww s => (Sha256.msg2 (s.setWidth 128) (ww.setWidth 128)).setWidth _) hchk htr₁ htr₂
+    dsimp only [AvxOperation.interp] at htr₁ htr₂
+    dsimp only [ctCheckAvxOp, bind] at hchk
+    exact ctCheckAvx_bin_sound (tr₁ := tr₁) (tr₂ := tr₂) (st₁' := st₁') (st₂' := st₂')
+      (w := .W128) (res := res) hspEq hdepth hdisjScr hslotsIn hlow p
+      src dst dst true true false (fun ww s => _root_.Sha256.msg2 s ww) hchk htr₁ htr₂
   | pshufd dst src imm =>
     exact h1 src dst true true false
       (fun a => a.shuffleDwords ((imm.interp! p).toBitVec.take 8)) true hchk htr₁ htr₂
@@ -516,7 +529,8 @@ public theorem ctCheckAvxOp_sound {w : AvxWidth} {op : AvxOperation w} {res : In
   | sha256rnds2 _ _ =>
     dsimp only [AvxOperation.interp] at htr₁ htr₂
     dsimp only [ctCheckAvxOp, bind] at hchk
-    exact ctCheckAvx_sha256rnds2_sound hspEq hdepth hdisjScr hslotsIn hlow p hchk htr₁ htr₂
+    exact ctCheckAvx_sha256rnds2_sound hspEq hdepth hdisjScr hslotsIn hlow p _root_.Sha256.rounds2
+      hchk htr₁ htr₂
   | vmovIn n dst src =>
     dsimp only [AvxOperation.interp] at htr₁ htr₂
     dsimp only [ctCheckAvxOp, bind] at hchk
@@ -630,15 +644,15 @@ private theorem ctCheckMul1_core {w : Width} {src : RegOrMem w} {res : InstrStep
       let a := d₁.regs.get (.low .rax w)
       let s' := if w == .W8 then s.setReg (.low .rax .W16) (w8Fn a b)
         else (s.setReg (.low .rax w) (loFn a b)).setReg (.low .rdx w) (hiFn a b)
-      Effects.undefined fun sf => Effects.undefined fun zf =>
-      Effects.undefined fun af => Effects.undefined fun pf =>
+      Kraken.Effects.undefined fun sf => Kraken.Effects.undefined fun zf =>
+      Kraken.Effects.undefined fun af => Kraken.Effects.undefined fun pf =>
       .done ⟨{ s' with status := { cf := cfFn a b, pf, af, zf, sf, of := cfFn a b } }, p.upper⟩))
     (htr₂ : x64EffectsTrace tr₂ st₂' (@RegOrMem.interp w _ (.mk .W64) src d₂ p fun b s =>
       let a := d₂.regs.get (.low .rax w)
       let s' := if w == .W8 then s.setReg (.low .rax .W16) (w8Fn a b)
         else (s.setReg (.low .rax w) (loFn a b)).setReg (.low .rdx w) (hiFn a b)
-      Effects.undefined fun sf => Effects.undefined fun zf =>
-      Effects.undefined fun af => Effects.undefined fun pf =>
+      Kraken.Effects.undefined fun sf => Kraken.Effects.undefined fun zf =>
+      Kraken.Effects.undefined fun af => Kraken.Effects.undefined fun pf =>
       .done ⟨{ s' with status := { cf := cfFn a b, pf, af, zf, sf, of := cfFn a b } }, p.upper⟩)) :
     tr₁ = tr₂ ∧ StepPost spTop sp₀ depthOff scrBufs curRa frameBound env d₁ d₂ p st₁' st₂' res := by
   rw [Option.bind_eq_some_iff] at hchk; obtain ⟨tb, hs, hchk⟩ := hchk
@@ -757,14 +771,14 @@ private theorem ctCheckBinRmOpd_sound {w : Width} {src1 : RegOrMem w} {src2 : Op
     (op : w.type → w.type → w.type) (p : Std.Rco Int64)
     (htr₁ : x64EffectsTrace tr₁ st₁' (@RegOrMem.interp w _ (.mk .W64) src1 d₁ p fun a d =>
       @Operand.interp w _ (.mk .W64) src2 d p fun b d =>
-        Effects.undefined fun af =>
+        Kraken.Effects.undefined fun af =>
           let v := op a b
           @MachineData.set w _ (.mk .W64)
             { d with status := StatusFlags.from_result v { cf := false, af := af, of := false } }
             src1 v p (fun d' => .done ⟨d', p.upper⟩)))
     (htr₂ : x64EffectsTrace tr₂ st₂' (@RegOrMem.interp w _ (.mk .W64) src1 d₂ p fun a d =>
       @Operand.interp w _ (.mk .W64) src2 d p fun b d =>
-        Effects.undefined fun af =>
+        Kraken.Effects.undefined fun af =>
           let v := op a b
           @MachineData.set w _ (.mk .W64)
             { d with status := StatusFlags.from_result v { cf := false, af := af, of := false } }
@@ -833,11 +847,11 @@ private theorem ctCheckShift_cf_of_sound {w : Width} {dst : Dst w} {cnt : ShiftC
       let count := cnt.interpMasked s p w
       if (count == 0) = true then
         @MachineData.set w _ (.mk .W64) s dst a p (fun d => .done ⟨d, p.upper⟩)
-      else let v := valFn a count; Effects.undefined fun af =>
+      else let v := valFn a count; Kraken.Effects.undefined fun af =>
         (fun setcf => if count < w.bits then setcf (cfFn a count)
-          else Effects.undefined setcf) fun cf =>
+          else Kraken.Effects.undefined setcf) fun cf =>
         (fun setof => if (count == 1) = true then setof (ofFn v a)
-          else Effects.undefined setof) fun of =>
+          else Kraken.Effects.undefined setof) fun of =>
         @MachineData.set w _ (.mk .W64)
           { s with status := StatusFlags.from_result v { s.status with cf, af, of } }
           dst v p (fun d => .done ⟨d, p.upper⟩)))
@@ -845,11 +859,11 @@ private theorem ctCheckShift_cf_of_sound {w : Width} {dst : Dst w} {cnt : ShiftC
       let count := cnt.interpMasked s p w
       if (count == 0) = true then
         @MachineData.set w _ (.mk .W64) s dst a p (fun d => .done ⟨d, p.upper⟩)
-      else let v := valFn a count; Effects.undefined fun af =>
+      else let v := valFn a count; Kraken.Effects.undefined fun af =>
         (fun setcf => if count < w.bits then setcf (cfFn a count)
-          else Effects.undefined setcf) fun cf =>
+          else Kraken.Effects.undefined setcf) fun cf =>
         (fun setof => if (count == 1) = true then setof (ofFn v a)
-          else Effects.undefined setof) fun of =>
+          else Kraken.Effects.undefined setof) fun of =>
         @MachineData.set w _ (.mk .W64)
           { s with status := StatusFlags.from_result v { s.status with cf, af, of } }
           dst v p (fun d => .done ⟨d, p.upper⟩))) :
@@ -893,9 +907,9 @@ private theorem ctCheckShift_of_sound {w : Width} {dst : Dst w} {cnt : ShiftCoun
       let count := cnt.interpMasked s p w
       if (count == 0) = true then
         @MachineData.set w _ (.mk .W64) s dst a p (fun d => .done ⟨d, p.upper⟩)
-      else let v := valFn a count; let cf := cfFn a count; Effects.undefined fun af =>
+      else let v := valFn a count; let cf := cfFn a count; Kraken.Effects.undefined fun af =>
         (fun setof => if (count == 1) = true then setof false
-          else Effects.undefined setof) fun of =>
+          else Kraken.Effects.undefined setof) fun of =>
         @MachineData.set w _ (.mk .W64)
           { s with status := StatusFlags.from_result v { s.status with cf, af, of } }
           dst v p (fun d => .done ⟨d, p.upper⟩)))
@@ -903,9 +917,9 @@ private theorem ctCheckShift_of_sound {w : Width} {dst : Dst w} {cnt : ShiftCoun
       let count := cnt.interpMasked s p w
       if (count == 0) = true then
         @MachineData.set w _ (.mk .W64) s dst a p (fun d => .done ⟨d, p.upper⟩)
-      else let v := valFn a count; let cf := cfFn a count; Effects.undefined fun af =>
+      else let v := valFn a count; let cf := cfFn a count; Kraken.Effects.undefined fun af =>
         (fun setof => if (count == 1) = true then setof false
-          else Effects.undefined setof) fun of =>
+          else Kraken.Effects.undefined setof) fun of =>
         @MachineData.set w _ (.mk .W64)
           { s with status := StatusFlags.from_result v { s.status with cf, af, of } }
           dst v p (fun d => .done ⟨d, p.upper⟩))) :
@@ -944,7 +958,7 @@ private theorem ctCheckRot_sound {w : Width} {dst : Dst w} {cnt : ShiftCountExpr
         @MachineData.set w _ (.mk .W64) s dst a p (fun d => .done ⟨d, p.upper⟩)
       else let v := valFn a count; let cf := cfFn v;
         (fun setof => if (count == 1) = true then setof (v.msb != a.msb)
-          else Effects.undefined setof) fun of =>
+          else Kraken.Effects.undefined setof) fun of =>
         @MachineData.set w _ (.mk .W64) { s with status := { s.status with cf, of } }
           dst v p (fun d => .done ⟨d, p.upper⟩)))
     (htr₂ : x64EffectsTrace tr₂ st₂' (@RegOrMem.interp w _ (.mk .W64) dst d₂ p fun a s =>
@@ -953,7 +967,7 @@ private theorem ctCheckRot_sound {w : Width} {dst : Dst w} {cnt : ShiftCountExpr
         @MachineData.set w _ (.mk .W64) s dst a p (fun d => .done ⟨d, p.upper⟩)
       else let v := valFn a count; let cf := cfFn v;
         (fun setof => if (count == 1) = true then setof (v.msb != a.msb)
-          else Effects.undefined setof) fun of =>
+          else Kraken.Effects.undefined setof) fun of =>
         @MachineData.set w _ (.mk .W64) { s with status := { s.status with cf, of } }
           dst v p (fun d => .done ⟨d, p.upper⟩))) :
     tr₁ = tr₂ ∧ StepPost spTop sp₀ depthOff scrBufs curRa frameBound env d₁ d₂ p st₁' st₂' res := by
@@ -972,21 +986,6 @@ private theorem ctCheckRot_sound {w : Width} {dst : Dst w} {cnt : ShiftCountExpr
     · rcases hk1 with ⟨_, hk1⟩; rcases hk2 with ⟨_, hk2⟩
       exact ⟨_, _, _, _, fun hp => congrArg (valFn · c) (haEq hp), hk1, hk2⟩
 
-private theorem ctCheckBitcnt_w8_post {w : Width} {dst : Reg w}
-    (hslotsIn : ∀ q ∈ env.slots, CtEnv.slotInFrame frameBound q.1 = true)
-    (hlow : CtLowEq sp₀ (scrBufs.map Prod.fst) curRa env d₁ d₂)
-    {p : Std.Rco Int64}
-    (htr₁ : x64EffectsTrace tr₁ st₁' (Effects.undefined fun v => Effects.undefined fun status =>
-      .done ⟨{ d₁ with regs := d₁.regs.set dst v, status }, p.upper⟩))
-    (htr₂ : x64EffectsTrace tr₂ st₂' (Effects.undefined fun v => Effects.undefined fun status =>
-      .done ⟨{ d₂ with regs := d₂.regs.set dst v, status }, p.upper⟩)) :
-    tr₁ = tr₂ ∧ StepPost spTop sp₀ depthOff scrBufs curRa frameBound env d₁ d₂ p st₁' st₂'
-      (.fall { env.writeReg dst .sec with flags := .sec }) := by
-  rcases htr₁ with ⟨_, _, rfl, rfl⟩; rcases htr₂ with ⟨_, _, rfl, rfl⟩
-  exact ⟨rfl, rfl, rfl, ctLowEq_setFlags (ctLowEq_writeReg hlow dst (t := .sec)
-    (TaintValW.sec_trivial _ _)) .sec (fun h => by cases h),
-    slots_writeReg env dst .sec ▸ hslotsIn, CallerStackPres.refl _ _ _ _⟩
-
 private theorem ctCheckBitcnt_wide_post {w : Width} {dst : Reg w} {src : RegOrMem w}
     {ta : Taint}
     (hslotsIn : ∀ q ∈ env.slots, CtEnv.slotInFrame frameBound q.1 = true)
@@ -994,20 +993,16 @@ private theorem ctCheckBitcnt_wide_post {w : Width} {dst : Reg w} {src : RegOrMe
     (hs : checkReadRm env w src = some ta) (p : Std.Rco Int64) (vFn : w.type → w.type)
     (htr₁ : x64EffectsTrace tr₁ st₁' (@RegOrMem.interp w _ (.mk .W64) src d₁ p fun a s =>
       let v := vFn a
-      Effects.undefined fun pf => Effects.undefined fun af => Effects.undefined fun sf =>
-      Effects.undefined fun of => .done ⟨{ s with
-        regs := s.regs.set dst v,
-        status := { cf := a == 0, pf, af, zf := v == 0, sf, of } }, p.upper⟩))
+      Kraken.Effects.undefined fun (status : StatusFlags) => .done ⟨{ s.setReg dst v with
+        status := { status with cf := a == 0, zf := v == 0 } }, p.upper⟩))
     (htr₂ : x64EffectsTrace tr₂ st₂' (@RegOrMem.interp w _ (.mk .W64) src d₂ p fun a s =>
       let v := vFn a
-      Effects.undefined fun pf => Effects.undefined fun af => Effects.undefined fun sf =>
-      Effects.undefined fun of => .done ⟨{ s with
-        regs := s.regs.set dst v,
-        status := { cf := a == 0, pf, af, zf := v == 0, sf, of } }, p.upper⟩)) :
+      Kraken.Effects.undefined fun (status : StatusFlags) => .done ⟨{ s.setReg dst v with
+        status := { status with cf := a == 0, zf := v == 0 } }, p.upper⟩)) :
     tr₁ = tr₂ ∧ StepPost spTop sp₀ depthOff scrBufs curRa frameBound env d₁ d₂ p st₁' st₂'
       (.fall { env.writeReg dst ta.toPubOrSec with flags := .sec }) := by
   obtain ⟨_, _, _, _, _, rfl, rfl, ha, hk1, hk2⟩ := checkReadRm_sound hlow hs p htr₁ htr₂
-  rcases hk1 with ⟨_, _, _, _, rfl, rfl⟩; rcases hk2 with ⟨_, _, _, _, rfl, rfl⟩
+  rcases hk1 with ⟨_, rfl, rfl⟩; rcases hk2 with ⟨_, rfl, rfl⟩
   exact ⟨rfl, rfl, rfl, ctLowEq_setFlags (ctLowEq_writeReg hlow dst (t := ta.toPubOrSec)
     (TaintValW.of_eq (toPubOrSec_eq_pub_or_sec ta) fun hp =>
       congrArg vFn (ha.eq_of_isPub (isPub_of_toPubOrSec hp))))
@@ -1020,14 +1015,12 @@ private theorem ctCheckPopcnt_wide_post {w : Width} {dst : Reg w} {src : RegOrMe
     (hlow : CtLowEq sp₀ (scrBufs.map Prod.fst) curRa env d₁ d₂)
     (hs : checkReadRm env w src = some ta) (p : Std.Rco Int64)
     (htr₁ : x64EffectsTrace tr₁ st₁' (@RegOrMem.interp w _ (.mk .W64) src d₁ p fun a s =>
-      .done ⟨{ s with
-        regs := s.regs.set dst a.cpop_,
+      .done ⟨{ s.setReg dst a.cpop with
         status :=
           { cf := false, pf := false, af := false, zf := a == 0, sf := false, of := false } },
         p.upper⟩))
     (htr₂ : x64EffectsTrace tr₂ st₂' (@RegOrMem.interp w _ (.mk .W64) src d₂ p fun a s =>
-      .done ⟨{ s with
-        regs := s.regs.set dst a.cpop_,
+      .done ⟨{ s.setReg dst a.cpop with
         status :=
           { cf := false, pf := false, af := false, zf := a == 0, sf := false, of := false } },
         p.upper⟩)) :
@@ -1037,7 +1030,7 @@ private theorem ctCheckPopcnt_wide_post {w : Width} {dst : Reg w} {src : RegOrMe
   rcases hk1 with ⟨rfl, rfl⟩; rcases hk2 with ⟨rfl, rfl⟩
   exact ⟨rfl, rfl, rfl, ctLowEq_setFlags (ctLowEq_writeReg hlow dst (t := ta.toPubOrSec)
     (TaintValW.of_eq (toPubOrSec_eq_pub_or_sec ta) fun hp =>
-      congrArg BitVec.cpop_ (ha.eq_of_isPub (isPub_of_toPubOrSec hp)))) ta.toPubOrSec
+      congrArg BitVec.cpop (ha.eq_of_isPub (isPub_of_toPubOrSec hp)))) ta.toPubOrSec
     (fun hp => by rw [ha.eq_of_isPub (isPub_of_toPubOrSec hp)]; exact ⟨rfl, rfl, rfl, rfl, rfl⟩),
     slots_writeReg env dst _ ▸ hslotsIn, CallerStackPres.refl _ _ _ _⟩
 
@@ -1076,9 +1069,10 @@ private theorem ctCheckBmiShift_w816_post {w : Width} {dst : Reg w}
     (hslotsIn : ∀ q ∈ env.slots, CtEnv.slotInFrame frameBound q.1 = true)
     (hlow : CtLowEq sp₀ (scrBufs.map Prod.fst) curRa env d₁ d₂)
     {p : Std.Rco Int64}
-    (htr₁ : x64EffectsTrace tr₁ st₁' (Effects.undefined fun v => .done ⟨d₁.setReg dst v, p.upper⟩))
+    (htr₁ : x64EffectsTrace tr₁ st₁' (Kraken.Effects.undefined fun v => .done ⟨d₁.setReg dst v,
+      p.upper⟩))
     (htr₂ : x64EffectsTrace tr₂ st₂'
-      (Effects.undefined fun v => .done ⟨d₂.setReg dst v, p.upper⟩)) :
+      (Kraken.Effects.undefined fun v => .done ⟨d₂.setReg dst v, p.upper⟩)) :
     tr₁ = tr₂ ∧ StepPost spTop sp₀ depthOff scrBufs curRa frameBound env d₁ d₂ p st₁' st₂'
       (.fall (env.writeReg dst .sec)) := by
   rcases htr₁ with ⟨_, rfl, rfl⟩; rcases htr₂ with ⟨_, rfl, rfl⟩
@@ -1089,12 +1083,12 @@ private theorem ctCheckBmiShift_w3264_post {w : Width} {dst : Reg w} {src1 : Reg
     {src2 : Reg w} {ta : Taint}
     (hslotsIn : ∀ q ∈ env.slots, CtEnv.slotInFrame frameBound q.1 = true)
     (hlow : CtLowEq sp₀ (scrBufs.map Prod.fst) curRa env d₁ d₂)
-    (hs : checkReadRm env w src1 = some ta) (p : Std.Rco Int64)
+    (hs : checkReadRm env w src1 = some ta) (p : Std.Rco Int64) (mask : Nat)
     (fn : w.type → Nat → w.type)
     (htr₁ : x64EffectsTrace tr₁ st₁' (@RegOrMem.interp w _ (.mk .W64) src1 d₁ p fun a s =>
-      .done ⟨s.setReg dst (fn a ((s.regs.get src2).toNat &&& (w.bits - 1))), p.upper⟩))
+      .done ⟨s.setReg dst (fn a ((s.regs.get src2).toNat &&& mask)), p.upper⟩))
     (htr₂ : x64EffectsTrace tr₂ st₂' (@RegOrMem.interp w _ (.mk .W64) src1 d₂ p fun a s =>
-      .done ⟨s.setReg dst (fn a ((s.regs.get src2).toNat &&& (w.bits - 1))), p.upper⟩)) :
+      .done ⟨s.setReg dst (fn a ((s.regs.get src2).toNat &&& mask)), p.upper⟩)) :
     tr₁ = tr₂ ∧ StepPost spTop sp₀ depthOff scrBufs curRa frameBound env d₁ d₂ p st₁' st₂'
       (.fall (env.writeReg dst (Taint.joinVal ta (env.readReg src2)))) := by
   obtain ⟨_, _, _, _, _, rfl, rfl, ha, hd1, hd2⟩ := checkReadRm_sound hlow hs p htr₁ htr₂
@@ -1121,7 +1115,8 @@ public theorem ctCheckOp_sound {w : Width} {op : Operation w} {res : InstrStepRe
     tr₁ = tr₂ ∧ StepPost spTop sp₀ depthOff scrBufs curRa frameBound env d₁ d₂ p st₁' st₂' res := by
   letI : AddressSize := .mk .W64
   cases op with
-  | cld | std | movs _ | stos _ | div _ | idiv _ => dsimp only [ctCheckOp] at hchk; cases hchk
+  | cld | std | movs _ | stos _ | div _ | idiv _
+  | bsr _ _ | btc _ _ | xchg _ _ => dsimp only [ctCheckOp] at hchk; cases hchk
   | add _ _ => exact ctCheckAdd_sound hspEq hdepth hdisjScr hslotsIn hlow hchk p htr₁ htr₂
   | sub _ _ => exact ctCheckSub_sound hspEq hdepth hdisjScr hslotsIn hlow hchk p htr₁ htr₂
   | xor _ _ => exact ctCheckXor_sound hspEq hdepth hdisjScr hslotsIn hlow hchk p htr₁ htr₂
@@ -1412,58 +1407,51 @@ public theorem ctCheckOp_sound {w : Width} {op : Operation w} {res : InstrStepRe
     dsimp only [ctCheckOp, bind] at hchk
     rw [Option.bind_eq_some_iff] at hchk; obtain ⟨ta, hs, hchk⟩ := hchk
     rw [Option.some.injEq] at hchk; subst hchk
-    cases w with
-    | W8 => exact ctCheckBitcnt_w8_post hslotsIn hlow htr₁ htr₂
-    | W16 | W32 | W64 => exact ctCheckBitcnt_wide_post hslotsIn hlow hs p BitVec.clz htr₁ htr₂
+    exact ctCheckBitcnt_wide_post hslotsIn hlow hs p BitVec.clz htr₁ htr₂
   | tzcnt dst src =>
     dsimp only [Operation.interp] at htr₁ htr₂
     dsimp only [ctCheckOp, bind] at hchk
     rw [Option.bind_eq_some_iff] at hchk; obtain ⟨ta, hs, hchk⟩ := hchk
     rw [Option.some.injEq] at hchk; subst hchk
-    cases w with
-    | W8 => exact ctCheckBitcnt_w8_post hslotsIn hlow htr₁ htr₂
-    | W16 | W32 | W64 =>
-      exact ctCheckBitcnt_wide_post hslotsIn hlow hs p (fun a => a.reverse.clz) htr₁ htr₂
+    exact ctCheckBitcnt_wide_post hslotsIn hlow hs p BitVec.ctz htr₁ htr₂
   | popcnt dst src =>
     dsimp only [Operation.interp] at htr₁ htr₂
     dsimp only [ctCheckOp, bind] at hchk
     rw [Option.bind_eq_some_iff] at hchk; obtain ⟨ta, hs, hchk⟩ := hchk
     rw [Option.some.injEq] at hchk; subst hchk
-    cases w with
-    | W8 => exact ctCheckBitcnt_w8_post hslotsIn hlow htr₁ htr₂
-    | W16 | W32 | W64 => exact ctCheckPopcnt_wide_post hslotsIn hlow hs p htr₁ htr₂
+    exact ctCheckPopcnt_wide_post hslotsIn hlow hs p htr₁ htr₂
   | shlx dst src1 src2 =>
     dsimp only [Operation.interp, Reg.interp] at htr₁ htr₂
     dsimp only [ctCheckOp, bind] at hchk
     rw [Option.bind_eq_some_iff] at hchk; obtain ⟨ta, hs, hchk⟩ := hchk
     rw [Option.some.injEq] at hchk; subst hchk
-    cases w with
-    | W8 | W16 => exact ctCheckBmiShift_w816_post hslotsIn hlow htr₁ htr₂
-    | W32 | W64 => exact ctCheckBmiShift_w3264_post hslotsIn hlow hs p (· <<< ·) htr₁ htr₂
+    cases w <;> exact ctCheckBmiShift_w3264_post hslotsIn hlow hs p _ (· <<< ·) htr₁ htr₂
   | shrx dst src1 src2 =>
     dsimp only [Operation.interp, Reg.interp] at htr₁ htr₂
     dsimp only [ctCheckOp, bind] at hchk
     rw [Option.bind_eq_some_iff] at hchk; obtain ⟨ta, hs, hchk⟩ := hchk
     rw [Option.some.injEq] at hchk; subst hchk
-    cases w with
-    | W8 | W16 => exact ctCheckBmiShift_w816_post hslotsIn hlow htr₁ htr₂
-    | W32 | W64 => exact ctCheckBmiShift_w3264_post hslotsIn hlow hs p BitVec.ushiftRight htr₁ htr₂
+    cases w <;> exact ctCheckBmiShift_w3264_post hslotsIn hlow hs p _ BitVec.ushiftRight htr₁ htr₂
   | sarx dst src1 src2 =>
     dsimp only [Operation.interp, Reg.interp] at htr₁ htr₂
     dsimp only [ctCheckOp, bind] at hchk
     rw [Option.bind_eq_some_iff] at hchk; obtain ⟨ta, hs, hchk⟩ := hchk
     rw [Option.some.injEq] at hchk; subst hchk
-    cases w with
-    | W8 | W16 => exact ctCheckBmiShift_w816_post hslotsIn hlow htr₁ htr₂
-    | W32 | W64 => exact ctCheckBmiShift_w3264_post hslotsIn hlow hs p BitVec.sshiftRight htr₁ htr₂
-  | rorx dst src _ =>
+    cases w <;> exact ctCheckBmiShift_w3264_post hslotsIn hlow hs p _ BitVec.sshiftRight htr₁ htr₂
+  | rorx dst src imm =>
     dsimp only [Operation.interp] at htr₁ htr₂
     dsimp only [ctCheckOp, bind] at hchk
     rw [Option.bind_eq_some_iff] at hchk; obtain ⟨ta, hs, hchk⟩ := hchk
     rw [Option.some.injEq] at hchk; subst hchk
-    cases w with
-    | W8 | W16 => exact ctCheckBmiShift_w816_post hslotsIn hlow htr₁ htr₂
-    | W32 | W64 => exact ctCheckRorx_w3264_post hslotsIn hlow hs p _ htr₁ htr₂
+    cases w
+    · exact ctCheckRorx_w3264_post hslotsIn hlow hs p
+        (((imm.interp! p).toBitVec.take 8).toNat &&& 31) htr₁ htr₂
+    · exact ctCheckRorx_w3264_post hslotsIn hlow hs p
+        (((imm.interp! p).toBitVec.take 8).toNat &&& 31) htr₁ htr₂
+    · exact ctCheckRorx_w3264_post hslotsIn hlow hs p
+        (((imm.interp! p).toBitVec.take 8).toNat &&& 31) htr₁ htr₂
+    · exact ctCheckRorx_w3264_post hslotsIn hlow hs p
+        (((imm.interp! p).toBitVec.take 8).toNat &&& 63) htr₁ htr₂
   | jcc cc tgt =>
     dsimp only [Operation.interp] at htr₁ htr₂; dsimp only [ctCheckOp] at hchk
     by_cases hf : env.flags.isPub = true

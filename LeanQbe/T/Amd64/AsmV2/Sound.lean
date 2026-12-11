@@ -1,8 +1,8 @@
 module
 
-public import Kraken.LayoutSpec
+public import LeanQbe.T.CodeLayout
 public import Kraken.ToBytes
-public import Kraken.X64.WP.Host
+public import LeanQbe.T.Amd64.Host
 public import LeanQbe.T.Asm.CodeBlob
 public import LeanQbe.T.Amd64.AsmV2.Codec
 public import LeanQbe.T.Amd64.AsmV2.XedMatchesKraken
@@ -27,7 +27,6 @@ public section
 
 namespace LeanQbe.T.Amd64.AsmV2
 
-open Kraken
 open LeanQbe.T
 open LeanQbe.T.Asm
 open LeanQbe.T.Amd64
@@ -135,12 +134,16 @@ theorem v2InstrSize_pos (rc : RelaxChoices) (prog : _root_.Program) (i : Nat) :
 /-- Concrete `_root_.Host` from `prog`, `layout`, and `< 2^64` byte-size bound. -/
 @[reducible, expose] def mkX64V2Host (prog : _root_.Program)
     (layout : Kraken.LayoutSpec _root_.Instr ConstExpr)
-    (hsmall : (layout.apply prog).sizeBefore prog.length < 2 ^ 64) : _root_.Host :=
-  _root_.Host.ofLayout prog layout hsmall
+    (hsmall : (layout.apply prog).sizeBefore prog.length < 2 ^ 64) : _root_.Host where
+  prog := prog
+  layout := layout.toLayout prog
+  addr_determines_offset _ _ h :=
+    Kraken.Executable.sizeBefore_eq_of_addrOf_eq _
+      (by simpa [Kraken.LayoutSpec.apply, Kraken.Layout.apply] using hsmall) h
 
 /-- Label lookup function extracted from a concrete `Kraken.Executable`. -/
 @[expose] def x64LabelsOf (exe : _root_.Executable) : Kraken.Label → Int64 :=
-  (_root_.Executable.labels exe).label
+  (Kraken.Executable.labels exe).label!
 
 theorem x64V2Host_labelsUnique_of_nodup (prog : _root_.Program)
     (layout : Kraken.LayoutSpec _root_.Instr ConstExpr)
@@ -157,7 +160,7 @@ theorem x64V2Host_label_eq_addrOf_of_unique (prog : _root_.Program)
     x64LabelsOf (layout.apply prog) l =
       (layout.apply prog).addrOf k := by
   letI : _root_.Host := mkX64V2Host prog layout hsmall
-  exact _root_.Host.label_eq_addrOf_of_unique hu hk
+  exact _root_.Host.label!_eq_addrOf_of_unique hu hk
 
 attribute [scoped grind =] pushBytes_data_toList pushBytes_size pushBytes_append
   byteArray_toList_extract

@@ -1313,5 +1313,575 @@ theorem run_rec_ret1_i64 (M : CompiledRec T lt extCallees exits nX fuel fs hints
 
 end TargetInitRec
 
+/-! ## 5. Table-Aware (`*Tables`) Cyclic Linking & `CompiledRecTables` (`IC-4a`) -/
+
+private theorem compileTables_of_compileModuleRecTablesAux {I : Isa} {lt : LegalTarget}
+    {raBytes : Nat} {recSigs : List SigEntry} {extCallees : List (SigEntry × Nat)}
+    {exits : List Sym} {nX : Nat} {tables : List CallTable} :
+    ∀ {fs : List Fn} {hints : List I.Hints} {code : List I.Directive} {base step : Nat},
+      compileModuleRecTablesAux I lt raBytes recSigs extCallees exits nX tables fs hints =
+        .ok (code, base, step) →
+      compileTables I lt fs hints = .ok code
+  | [], [], _, _, _, h => by dsimp only [compileModuleRecTablesAux] at h; cases h; rfl
+  | [], _ :: _, _, _, _, h | _ :: _, [], _, _, _, h => by
+    dsimp only [compileModuleRecTablesAux] at h; cases h
+  | f :: fs, hint :: _, _, _, _, h => by
+    dsimp only [compileModuleRecTablesAux] at h
+    cases ht : checkTablesIn (f.midTables lt).tables tables
+    · simp only [ht, Bool.false_eq_true, ↓reduceIte] at h; cases h
+    · simp only [ht, ↓reduceIte] at h
+      split at h <;> try (simp at h; done)
+      rename_i c bf sf hl _
+      split at h <;> try (simp at h; done)
+      rename_i cs brest srest hrest
+      simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, _, _⟩
+      have h1 : compileFnTables I lt hint f = .ok (I.postPair c) := by
+        dsimp only [compileFnTables, compileFnWithMidTables]; rw [hl]
+      have h2 := compileTables_of_compileModuleRecTablesAux hrest
+      dsimp only [compileTables] at h2; dsimp only [compileTables, compileList]; simp [h1, h2]
+
+private theorem compileModuleRecTablesAux_mem {I : Isa} {lt : LegalTarget} {raBytes : Nat}
+    {recSigs : List SigEntry} {extCallees : List (SigEntry × Nat)} {exits : List Sym}
+    {nX : Nat} {tables : List CallTable} :
+    ∀ {fs : List Fn} {hints : List I.Hints} {code : List I.Directive} {base step : Nat},
+      compileModuleRecTablesAux I lt raBytes recSigs extCallees exits nX tables fs hints =
+        .ok (code, base, step) →
+      ∀ f ∈ fs, ∃ hint c k_f bf sf,
+        checkTablesIn (f.midTables lt).tables tables = true ∧
+        Rega.lowerFn I hint (f.midTables lt).ext (f.midTables lt) (f.midTables lt).tables = .ok c ∧
+        (I.postPair c).IsInfixAt code k_f ∧ k_f ≤ code.length ∧
+        checkAndBoundRecExt I raBytes recSigs extCallees exits nX hint (f.midTables lt).ext =
+          some (bf, sf) ∧
+        bf ≤ base ∧ sf ≤ step
+  | [], [], _, _, _, _, _, hf => nomatch hf
+  | [], _ :: _, _, _, _, h, _, _ | _ :: _, [], _, _, _, h, _, _ => by
+    dsimp only [compileModuleRecTablesAux] at h; cases h
+  | f₀ :: fs, hint₀ :: hints, _, _, _, h, f, hf => by
+    dsimp only [compileModuleRecTablesAux] at h
+    cases ht : checkTablesIn (f₀.midTables lt).tables tables
+    · simp only [ht, Bool.false_eq_true, ↓reduceIte] at h; cases h
+    · simp only [ht, ↓reduceIte] at h
+      split at h <;> try (simp at h; done)
+      rename_i c₀ bf₀ sf₀ hl₀ hchk₀
+      split at h <;> try (simp at h; done)
+      rename_i cs brest srest hrest
+      simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl, rfl⟩
+      rcases List.mem_cons.mp hf with rfl | hf'
+      · exact ⟨hint₀, c₀, 0, bf₀, sf₀, ht, hl₀, ⟨cs, rfl⟩, Nat.zero_le _, hchk₀,
+          Nat.le_max_left _ _, Nat.le_max_left _ _⟩
+      · obtain ⟨hint, c, k_f, bf, sf, htf, hlf, ⟨tail, hinf⟩, hklen, hchkf, hbf, hsf⟩ :=
+          compileModuleRecTablesAux_mem hrest f hf'
+        refine ⟨hint, c, (I.postPair c₀).length + k_f, bf, sf, htf, hlf, ⟨tail, ?_⟩, ?_, hchkf,
+          Nat.le_trans hbf (Nat.le_max_right _ _), Nat.le_trans hsf (Nat.le_max_right _ _)⟩
+        · rw [List.drop_append, List.drop_eq_nil_of_le (Nat.le_add_right _ _), List.nil_append,
+            Nat.add_sub_cancel_left]
+          exact hinf
+        · rw [List.length_append]; omega
+
+theorem compileModuleRecTables_bounds_le {I : Isa} {lt : LegalTarget} {raBytes : Nat}
+    {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX fuel maxBound : Nat}
+    {tables : List CallTable} {fs : List Fn} {hints : List I.Hints}
+    {code : List I.Directive} {base step : Nat}
+    (h : compileModuleRecTables I lt raBytes extCallees exits nX fuel maxBound tables fs hints =
+      .ok (code, base, step)) :
+    base + fuel * step ≤ maxBound ∧ maxBound ≤ 2 ^ 64 ∧ base + fuel * step + raBytes ≤ 2 ^ 64 := by
+  dsimp only [compileModuleRecTables] at h
+  split at h; · simp at h
+  split at h; · simp at h
+  split at h
+  · rename_i hb
+    simp only [Bool.and_eq_true] at hb
+    simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨_, rfl, rfl⟩
+    exact ⟨Nat.le_of_ble_eq_true hb.1.1, Nat.le_of_ble_eq_true hb.1.2,
+      Nat.le_of_ble_eq_true hb.2⟩
+  · simp at h
+
+private theorem compileModuleRecTables_disjoint {I : Isa} {lt : LegalTarget} {raBytes : Nat}
+    {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX fuel maxBound : Nat}
+    {tables : List CallTable} {fs : List Fn} {hints : List I.Hints}
+    {code : List I.Directive} {base step : Nat}
+    (h : compileModuleRecTables I lt raBytes extCallees exits nX fuel maxBound tables fs hints =
+      .ok (code, base, step)) :
+    ∃ fnCode, code = fnCode ++ emitTables I tables ∧
+      (∀ p ∈ extCallees, p.1.1 ∉ fs.map Fn.name) ∧
+      compileModuleRecTablesAux I lt raBytes
+        (fs.map (fun f => (f.name, lt.legalSig f.as, lt.legalSig f.rs)))
+        extCallees exits nX tables fs hints = .ok (fnCode, base, step) := by
+  dsimp only [compileModuleRecTables] at h
+  split at h; · simp at h
+  rename_i hno
+  split at h; · simp at h
+  rename_i fnCode b' s' haux
+  split at h
+  · simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl, rfl⟩
+    refine ⟨fnCode, rfl, fun p hp hmem => ?_, haux⟩
+    obtain ⟨f, hf, hnm⟩ := List.mem_map.mp hmem
+    exact hno (List.any_eq_true.mpr ⟨p, hp, List.any_eq_true.mpr ⟨f, hf, beq_iff_eq.mpr hnm⟩⟩)
+  · simp at h
+
+theorem compileModuleRecTables_labelsUnique {T : Target} (hcl : Rega.LabelClean T.toIsa)
+    (htcl : EmitTableClean T.toIsa) {lt : LegalTarget} {raBytes : Nat}
+    {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX fuel maxBound : Nat}
+    {tables : List CallTable} {fs : List Fn} {hints : List T.toIsa.Hints}
+    {code : List T.Directive} {base step : Nat}
+    (hcm : compileModuleRecTables T.toIsa lt raBytes extCallees exits nX fuel maxBound tables
+      fs hints = .ok (code, base, step))
+    (hnd : (fs.map Fn.name ++ tables.map CallTable.name ++ exits).Nodup)
+    (hok : (fs.map Fn.name ++ tables.map CallTable.name ++ exits).all fnNameOk = true) :
+    ∀ (i j : Nat) (l : Sym),
+      (code ++ exits.map T.frame.label)[i]? = some (T.frame.label l) →
+      (code ++ exits.map T.frame.label)[j]? = some (T.frame.label l) → i = j := by
+  obtain ⟨fnCode, rfl, _, haux⟩ := compileModuleRecTables_disjoint hcm
+  have hnd_fn := (List.nodup_append.mp (List.nodup_append.mp hnd).1).1
+  have hok_fn : fs.all (fun f => fnNameOk f.name) = true := by
+    simp only [List.all_append, Bool.and_eq_true, List.all_map] at hok; exact hok.1.1
+  obtain ⟨hmem, huniq⟩ := compileListTables_code_labels hcl (fun _ fn => fn.midTables lt)
+    (fun _ _ => rfl) (compileTables_of_compileModuleRecTablesAux haux) hnd_fn hok_fn
+  exact append_tables_exits_labelsUnique hcl htcl hmem huniq hnd hok
+
+theorem checkCompileRecTablesResult_parts {D : Type} {label : Sym → D}
+    {progSmall : List D → Bool} {res : Except String (List D × Nat × Nat)}
+    {fnNames tableNames exits : List Sym}
+    (h : checkCompileRecTablesResult label progSmall res fnNames tableNames exits = true) :
+    res = .ok (extractRecCode res, extractRecBase res, extractRecStep res) ∧
+      fnNames.all fnNameOk = true ∧ tableNames.all fnNameOk = true ∧ exits.all fnNameOk = true ∧
+      (fnNames ++ tableNames ++ exits).Nodup ∧
+      progSmall (extractRecCode res ++ exits.map label) = true := by
+  cases res with
+  | error _ => dsimp only [checkCompileRecTablesResult] at h; cases h
+  | ok cbs =>
+    rcases cbs with ⟨c, b, s⟩
+    dsimp only [checkCompileRecTablesResult] at h; simp only [Bool.and_eq_true] at h
+    unfold extractRecCode extractRecBase extractRecStep
+    exact ⟨rfl, h.1.1.1.1, h.1.1.1.2, h.1.1.2, stringsNodup_nodup h.1.2, h.2⟩
+
+theorem checkCompileRecTablesWithLabels_parts {D : Type} {label : Sym → D}
+    {labelsNodup progSmall : List D → Bool} {res : Except String (List D × Nat × Nat)}
+    {fnNames tableNames exits : List Sym}
+    (h : checkCompileRecTablesResultWithLabels label labelsNodup progSmall res
+      fnNames tableNames exits = true) :
+    res = .ok (extractRecCode res, extractRecBase res, extractRecStep res) ∧
+      (fnNames ++ tableNames ++ exits).Nodup ∧
+      labelsNodup (extractRecCode res ++ exits.map label) = true ∧
+      progSmall (extractRecCode res ++ exits.map label) = true := by
+  cases res with
+  | error _ => simp [checkCompileRecTablesResultWithLabels] at h
+  | ok cbs =>
+    rcases cbs with ⟨c, b, s⟩
+    simp only [checkCompileRecTablesResultWithLabels, Bool.and_eq_true] at h
+    unfold extractRecCode extractRecBase extractRecStep
+    exact ⟨rfl, stringsNodup_nodup h.1.1, h.1.2, h.2⟩
+
+private theorem compileFnTables_stepRec_mid {lt : LegalTarget} {f : Fn} (hwf : f.Wf)
+    (hsupp : (f.earlyOpt).body.supportsSourceTables lt = true)
+    (recSigs extSigs : List SigEntry) (Γrec : Nat → Env) (Γext : Env) (k : Nat)
+    (hsound : ∀ xs m P E', Γrec k f.name f.as f.rs xs m P E' →
+      Func.wp (Env.stepRec recSigs extSigs Γrec Γext k) f.body xs m P E') :
+    ∀ xs' m Q' X',
+      legalEnv lt (Env.onlyFn f (Γrec k)) f.name (lt.legalSig f.as) (lt.legalSig f.rs)
+        xs' m Q' X' →
+      Func.spec (legalEnv lt (Env.stepRec recSigs extSigs Γrec Γext k))
+        (f.midTables lt).body xs' m Q' X' := by
+  intro xs' m Q' X' h
+  have hel := legalEnv_onlyFn_elim (Γrec k) h
+  exact @fn_midTables_spec lt f hwf hsupp (Env.stepRec recSigs extSigs Γrec Γext k)
+    hel.choose xs' hel.choose_spec.choose_spec.choose_spec.1 m
+    hel.choose_spec.choose hel.choose_spec.choose_spec.choose Q' X'
+    hel.choose_spec.choose_spec.choose_spec.2.1
+    hel.choose_spec.choose_spec.choose_spec.2.2.1
+    (hsound _ m _ _ hel.choose_spec.choose_spec.choose_spec.2.2.2)
+
+private theorem compileFnTables_correct_stepRec (T : Target) [PostPairOkTables T]
+    (host : T.mach.Host) (lt : LegalTarget)
+    (hints : T.toIsa.Hints) (E : Rega.Ext) (fnTables : List CallTable) (f : Fn)
+    (recSigs extSigs : List SigEntry) (Γrec : Nat → Env) (Γext : Env) (k : Nat)
+    (n nX : Nat) (bound : Sym → Nat) {code : List T.Directive} {k₀ : Nat}
+    (hwf : f.Wf) (hsupp : (f.earlyOpt).body.supportsSourceTables lt = true)
+    (hl : Rega.lowerFn T.toIsa hints E (f.midTables lt) fnTables = .ok code)
+    (hc : (T.toIsa.postPair code).IsInfixAt (T.mach.prog host) k₀) (hu : T.LabelsUnique host)
+    (hfr : Rega.frame T hints ≤ n) (hn : n + T.frame.raBytes ≤ 2 ^ 64)
+    (hsound : ∀ xs m P E', Γrec k f.name f.as f.rs xs m P E' →
+      Func.wp (Env.stepRec recSigs extSigs Γrec Γext k) f.body xs m P E')
+    (hcal : ∀ g as bs, (g, as, bs) ∈ E.callees →
+      T.FnSpec host g
+        (legalEnv lt (Env.stepRec recSigs extSigs Γrec Γext k) g as bs) (bound g) nX ∧
+      Rega.frame T hints + T.frame.raBytes + bound g ≤ n)
+    (hex : ∀ g, g ∈ E.exits → T.Defined host g ∧ nX ≤ n)
+    (htables : T.TablesOk host fnTables) :
+    T.FnSpec host f.name
+      (legalEnv lt (Env.onlyFn f (Γrec k)) f.name (lt.legalSig f.as) (lt.legalSig f.rs))
+      n nX :=
+  fnSpec_of_spec_rec
+    (compileFnTables_stepRec_mid hwf hsupp recSigs extSigs Γrec Γext k hsound)
+    (PostPairOkTables.lowerFn_tables_correct host hints E fnTables (f.midTables lt)
+      (legalEnv lt (Env.stepRec recSigs extSigs Γrec Γext k)) n nX bound
+      (fn_midTables_wf hwf) hl hc hu
+      (Nat.le_trans (Rega.effFrame_le T.toIsa hints E fnTables) hfr) hn
+      (fun g as bs hg =>
+        let ⟨h1, h2⟩ := hcal g as bs hg
+        ⟨h1, Nat.le_trans (Nat.add_le_add_right (Nat.add_le_add_right
+          (Rega.effFrame_le T.toIsa hints E fnTables) _) _) h2⟩)
+      hex htables)
+
+/-- Core strong-induction soundness theorem for `compileModuleRecTables` over any host `h`
+containing `code` at `k₀` with `T.LabelsUnique h` and `T.TablesOk h tables` (`<= std3`). -/
+theorem compileModuleRecTables_sound (T : Target) [PostPairOkTables T] (host : T.mach.Host)
+    (lt : LegalTarget) (mod : Module) (Γrec : Nat → Env) (Γext : Env)
+    (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX fuel maxBound : Nat)
+    (tables : List CallTable) (hints : List T.toIsa.Hints) (code : List T.Directive)
+    (baseBound stepBound k₀ : Nat)
+    (hcm : compileModuleRecTables T.toIsa lt T.frame.raBytes extCallees exits nX fuel maxBound
+      tables mod.fns hints = .ok (code, baseBound, stepBound))
+    (hc : code.IsInfixAt (T.mach.prog host) k₀) (hu : T.LabelsUnique host)
+    (hcyc : checkCyclic mod = true) (hwf : ∀ f ∈ mod.fns, f.Wf)
+    (hsupp : ∀ f ∈ mod.fns, (f.earlyOpt).body.supportsSourceTables lt = true)
+    (hrec : ∀ k ≤ fuel, ∀ f ∈ mod.fns, ∀ xs m Q X,
+      Γrec k f.name f.as f.rs xs m Q X →
+      Func.wp (Env.stepRec (mod.fns.map Fn.sig) (mod.externs.map Extern.sig) Γrec Γext k)
+        f.body xs m Q X)
+    (hext : ∀ p ∈ extCallees,
+      T.FnSpec host p.1.1
+        (legalEnv lt (Env.restrict Γext (mod.externs.map Extern.sig)) p.1.1 p.1.2.1 p.1.2.2)
+        p.2 nX)
+    (hext_uniq : ∀ p ∈ extCallees, ∀ q ∈ extCallees, p.1.1 = q.1.1 → p.2 = q.2)
+    (hexits : ∀ g ∈ exits, T.Defined host g)
+    (htables : T.TablesOk host tables) :
+    ∀ k ≤ fuel, ∀ f ∈ mod.fns, T.Defined host f.name ∧
+      T.FnSpec host f.name
+        (legalEnv lt (Env.onlyFn f (Γrec k)) f.name (lt.legalSig f.as) (lt.legalSig f.rs))
+        (baseBound + k * stepBound) nX := by
+  have hnd := Module.namesNodup_of_checkNamesNodup ((Bool.and_eq_true _ _).mp hcyc).1
+  obtain ⟨fnCode, rfl, hdisj, haux⟩ := compileModuleRecTables_disjoint hcm
+  obtain ⟨hfn_c, _⟩ := List.IsInfixAt.append hc
+  obtain ⟨_, _, htot_ra⟩ := compileModuleRecTables_bounds_le hcm
+  intro k
+  induction k using Nat.strongRecOn with
+  | _ k ih =>
+    intro hk f hf
+    obtain ⟨hint, c, k_f, bf, sf, htin, hl, hinf, hklen, hchk, hbf, hsf⟩ :=
+      compileModuleRecTablesAux_mem haux f hf
+    have hc_f : (T.toIsa.postPair c).IsInfixAt (T.mach.prog host) (k₀ + k_f) :=
+      infix_trans hklen hinf hfn_c
+    have hfdef : T.Defined host f.name :=
+      defined_of_lowerFn_tables_postPair (f := f.midTables lt) hl hc_f
+    obtain ⟨hsf_eq, hfr_b, hcal_b, hex_b⟩ := checkAndBoundRecExt_spec hchk
+    have hfr : Rega.frame T hint ≤ baseBound + k * stepBound :=
+      Nat.le_trans hfr_b (Nat.le_trans hbf (Nat.le_add_right _ _))
+    have hn : (baseBound + k * stepBound) + T.frame.raBytes ≤ 2 ^ 64 := by
+      have hmul : k * stepBound ≤ fuel * stepBound := Nat.mul_le_mul_right stepBound hk
+      omega
+    let bound : Sym → Nat := recCallBound mod extCallees baseBound stepBound k
+    have hcal : ∀ g as bs, (g, as, bs) ∈ (f.midTables lt).ext.callees →
+        T.FnSpec host g
+          (legalEnv lt (Env.stepRec (mod.fns.map Fn.sig) (mod.externs.map Extern.sig)
+            Γrec Γext k) g as bs)
+          (bound g) nX ∧
+        Rega.frame T hint + T.frame.raBytes + bound g ≤ baseBound + k * stepBound := by
+      intro g as bs hg
+      rcases hcal_b (g, as, bs) hg with ⟨hrec_sig, hstep_b⟩ | ⟨_, bg, hlk, hbg_b⟩
+      · obtain ⟨gfn, hgfn, hgeq⟩ := List.mem_map.mp hrec_sig
+        rcases Prod.mk.inj hgeq with ⟨rfl, hsig_ab⟩; rcases Prod.mk.inj hsig_ab with ⟨rfl, rfl⟩
+        have hmem_nm : gfn.name ∈ mod.fns.map Fn.name := List.mem_map_of_mem hgfn
+        have hcon : (mod.fns.map Fn.name).contains gfn.name = true := by simpa using hmem_nm
+        cases k with
+        | zero =>
+          refine ⟨fun _ _ _ _ hleg => absurd hleg (legalEnv_stepRec_nil_empty hnd hmem_nm), ?_⟩
+          dsimp only [bound, recCallBound]
+          simp only [hcon, ↓reduceIte, Nat.add_zero, Nat.zero_mul]
+          exact Nat.le_trans hstep_b hbf
+        | succ m =>
+          have hbd : bound gfn.name = baseBound + m * stepBound := by
+            dsimp only [bound, recCallBound]; rw [hcon]; simp
+          rw [hbd]
+          refine ⟨?_, by have : Rega.frame T hint + T.frame.raBytes ≤ stepBound :=
+              hsf_eq ▸ hsf; rw [Nat.succ_mul]; omega⟩
+          intro args m0 Q X hleg s ra R hargs hra hspE hmem
+          obtain ⟨k', hk', hleg'⟩ := legalEnv_stepRec_succ_mem hnd hgfn hleg
+          have hk'_le : k' ≤ fuel := Nat.le_trans hk' (by omega)
+          have hih := (ih k' (Nat.lt_succ_iff.mpr hk') hk'_le gfn hgfn).2
+          have hmle : baseBound + k' * stepBound ≤ baseBound + m * stepBound :=
+            Nat.add_le_add_left (Nat.mul_le_mul_right stepBound hk') baseBound
+          have hbra : (baseBound + m * stepBound) + T.frame.raBytes ≤ 2 ^ 64 := by
+            have := Nat.mul_le_mul_right stepBound (show m ≤ fuel by omega); omega
+          exact (Target.FnSpec.mono_stack T hih hmle hbra)
+            args m0 Q X hleg' s ra R hargs hra hspE hmem
+      · have hmem_ext : ((g, as, bs), bg) ∈ extCallees := lookupBound_mem hlk
+        have hnot_nm : g ∉ mod.fns.map Fn.name := hdisj ((g, as, bs), bg) hmem_ext
+        have hcon : (mod.fns.map Fn.name).contains g = false := by
+          simpa [List.contains_eq_mem] using hnot_nm
+        have hbd : bound g = bg := by
+          dsimp only [bound, recCallBound]; rw [hcon]
+          simp only [Bool.false_eq_true, ↓reduceIte]
+          cases hfnd : extCallees.find? (fun q => q.1.1 == g) with
+          | none => have hnot := List.find?_eq_none.mp hfnd _ hmem_ext; simp at hnot
+          | some q =>
+            exact hext_uniq q (List.mem_of_find?_eq_some hfnd) _ hmem_ext
+              (beq_iff_eq.mp (find?_pred (p := fun q : SigEntry × Nat => q.1.1 == g) hfnd))
+        rw [hbd]
+        exact ⟨Target.FnSpec.of_spec T (hext ((g, as, bs), bg) hmem_ext)
+          (fun _ _ _ _ hleg => legalEnv_stepRec_ext hnot_nm hleg),
+          Nat.le_trans hbg_b (Nat.le_trans hbf (Nat.le_add_right _ _))⟩
+    have hex : ∀ g, g ∈ (f.midTables lt).ext.exits →
+        T.Defined host g ∧ nX ≤ baseBound + k * stepBound := fun g hg =>
+      ⟨hexits g (hex_b g hg).1,
+        Nat.le_trans (hex_b g hg).2 (Nat.le_trans hbf (Nat.le_add_right _ _))⟩
+    exact ⟨hfdef, compileFnTables_correct_stepRec T host lt hint (f.midTables lt).ext
+      (f.midTables lt).tables f (mod.fns.map Fn.sig) (mod.externs.map Extern.sig) Γrec Γext k
+      (baseBound + k * stepBound) nX bound (hwf f hf) (hsupp f hf) hl hc_f hu
+      hfr hn (hrec k hk f hf) hcal hex (htables.mono (checkTablesIn_sub htin))⟩
+
+/-- Alias of `compileModuleRecTables_sound` matching `compileRec_sound` naming. -/
+abbrev compileRecTables_sound := @compileModuleRecTables_sound
+
+/-- Table-aware bundle of a compiled cyclic/mutually-recursive typed module on target `T`. -/
+structure CompiledRecTables (T : Target) (lt : LegalTarget) (extCallees : List (SigEntry × Nat))
+    (exits : List Sym) (nX fuel : Nat) (tables : List CallTable) (fs : List Fn)
+    (hints : List T.toIsa.Hints) (maxBound : Nat := 2048) where
+  code : List T.Directive
+  baseBound : Nat
+  stepBound : Nat
+  compileModuleRecTables_eq :
+    compileModuleRecTables T.toIsa lt T.frame.raBytes extCallees exits nX fuel maxBound
+      tables fs hints = .ok (code, baseBound, stepBound)
+  bound_le : baseBound + fuel * stepBound ≤ maxBound
+  maxBound_le : maxBound ≤ 2 ^ 64
+  total_ra_le : baseBound + fuel * stepBound + T.frame.raBytes ≤ 2 ^ 64
+  host : T.mach.Host
+  prog_host : T.mach.prog host = code ++ exits.map T.frame.label
+  labelsUnique : T.LabelsUnique host
+
+namespace CompiledRecTables
+
+variable {T : Target} {lt : LegalTarget} {extCallees : List (SigEntry × Nat)}
+  {exits : List Sym} {nX fuel : Nat} {tables : List CallTable} {fs : List Fn}
+  {hints : List T.toIsa.Hints} {maxBound : Nat}
+
+@[expose] def boundAt
+    (M : CompiledRecTables T lt extCallees exits nX fuel tables fs hints maxBound) (k : Nat) :
+    Nat :=
+  M.baseBound + k * M.stepBound
+
+theorem boundAt_mono (M : CompiledRecTables T lt extCallees exits nX fuel tables fs hints maxBound)
+    {k₁ k₂ : Nat} (hk : k₁ ≤ k₂) : M.boundAt k₁ ≤ M.boundAt k₂ :=
+  Nat.add_le_add_left (Nat.mul_le_mul_right M.stepBound hk) M.baseBound
+
+theorem boundAt_le_max
+    (M : CompiledRecTables T lt extCallees exits nX fuel tables fs hints maxBound)
+    {k : Nat} (hk : k ≤ fuel) : M.boundAt k ≤ maxBound :=
+  Nat.le_trans (M.boundAt_mono hk) M.bound_le
+
+theorem code_infix_host
+    (M : CompiledRecTables T lt extCallees exits nX fuel tables fs hints maxBound) :
+    M.code.IsInfixAt (T.mach.prog M.host) 0 := by
+  rw [M.prog_host]; exact ⟨exits.map T.frame.label, rfl⟩
+
+theorem defined_exit_host
+    (M : CompiledRecTables T lt extCallees exits nX fuel tables fs hints maxBound)
+    {g : Sym} (hg : g ∈ exits) : T.Defined M.host g := by
+  obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hg
+  refine ⟨M.code.length + i, ?_⟩
+  rw [M.prog_host, List.getElem?_append_right (by omega), List.getElem?_map]; simp [hi]
+
+end CompiledRecTables
+
+@[expose] def checkCompileRecTables (T : Target) (L : TargetLayout T) (lt : LegalTarget)
+    (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX fuel : Nat)
+    (tables : List CallTable) (fs : List Fn) (hints : List T.toIsa.Hints)
+    (maxBound : Nat := 2048) : Bool :=
+  checkCompileRecTablesResult T.frame.label L.progSmall
+    (compileModuleRecTables T.toIsa lt T.frame.raBytes extCallees exits nX fuel maxBound
+      tables fs hints)
+    (fs.map Fn.name) (tables.map CallTable.name) exits
+
+@[expose] def compileRecCheckedTables (T : Target) (L : TargetLayout T) (lt : LegalTarget)
+    (hcl : Rega.LabelClean T.toIsa) (htcl : EmitTableClean T.toIsa)
+    (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX fuel : Nat)
+    (tables : List CallTable) (fs : List Fn) (hints : List T.toIsa.Hints)
+    (maxBound : Nat := 2048)
+    (h : checkCompileRecTables T L lt extCallees exits nX fuel tables fs hints maxBound = true) :
+    CompiledRecTables T lt extCallees exits nX fuel tables fs hints maxBound where
+  code := extractRecCode (compileModuleRecTables T.toIsa lt T.frame.raBytes extCallees exits nX
+    fuel maxBound tables fs hints)
+  baseBound := extractRecBase (compileModuleRecTables T.toIsa lt T.frame.raBytes extCallees exits
+    nX fuel maxBound tables fs hints)
+  stepBound := extractRecStep (compileModuleRecTables T.toIsa lt T.frame.raBytes extCallees exits
+    nX fuel maxBound tables fs hints)
+  compileModuleRecTables_eq := (checkCompileRecTablesResult_parts h).1
+  bound_le := (compileModuleRecTables_bounds_le (checkCompileRecTablesResult_parts h).1).1
+  maxBound_le := (compileModuleRecTables_bounds_le (checkCompileRecTablesResult_parts h).1).2.1
+  total_ra_le := (compileModuleRecTables_bounds_le (checkCompileRecTablesResult_parts h).1).2.2
+  host := L.layoutOf
+    (extractRecCode (compileModuleRecTables T.toIsa lt T.frame.raBytes extCallees exits nX fuel
+      maxBound tables fs hints) ++ exits.map T.frame.label)
+    (checkCompileRecTablesResult_parts h).2.2.2.2.2
+  prog_host := L.prog_layoutOf _ _
+  labelsUnique := by
+    have hp := checkCompileRecTablesResult_parts h
+    intro i j l hi hj; rw [L.prog_layoutOf _ hp.2.2.2.2.2] at hi hj
+    exact compileModuleRecTables_labelsUnique hcl htcl hp.1 hp.2.2.2.2.1
+      (by simp only [List.all_append, Bool.and_eq_true]; exact ⟨⟨hp.2.1, hp.2.2.1⟩, hp.2.2.2.1⟩)
+      i j l hi hj
+
+@[expose] def checkCompileRecTablesWithLabels (T : Target) (L : TargetLayout T) (lt : LegalTarget)
+    (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX fuel : Nat)
+    (tables : List CallTable) (fs : List Fn) (hints : List T.toIsa.Hints)
+    (maxBound : Nat := 2048) : Bool :=
+  checkCompileRecTablesResultWithLabels T.frame.label L.labelsNodup L.progSmall
+    (compileModuleRecTables T.toIsa lt T.frame.raBytes extCallees exits nX fuel maxBound
+      tables fs hints)
+    (fs.map Fn.name) (tables.map CallTable.name) exits
+
+@[expose] def compileRecCheckedTablesWithLabels (T : Target) (L : TargetLayout T)
+    (lt : LegalTarget) (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX fuel : Nat)
+    (tables : List CallTable) (fs : List Fn) (hints : List T.toIsa.Hints)
+    (maxBound : Nat := 2048)
+    (h : checkCompileRecTablesWithLabels T L lt extCallees exits nX fuel tables fs hints
+      maxBound = true) :
+    CompiledRecTables T lt extCallees exits nX fuel tables fs hints maxBound where
+  code := extractRecCode (compileModuleRecTables T.toIsa lt T.frame.raBytes extCallees exits nX
+    fuel maxBound tables fs hints)
+  baseBound := extractRecBase (compileModuleRecTables T.toIsa lt T.frame.raBytes extCallees exits
+    nX fuel maxBound tables fs hints)
+  stepBound := extractRecStep (compileModuleRecTables T.toIsa lt T.frame.raBytes extCallees exits
+    nX fuel maxBound tables fs hints)
+  compileModuleRecTables_eq := (checkCompileRecTablesWithLabels_parts h).1
+  bound_le := (compileModuleRecTables_bounds_le (checkCompileRecTablesWithLabels_parts h).1).1
+  maxBound_le :=
+    (compileModuleRecTables_bounds_le (checkCompileRecTablesWithLabels_parts h).1).2.1
+  total_ra_le :=
+    (compileModuleRecTables_bounds_le (checkCompileRecTablesWithLabels_parts h).1).2.2
+  host := L.layoutOf
+    (extractRecCode (compileModuleRecTables T.toIsa lt T.frame.raBytes extCallees exits nX fuel
+      maxBound tables fs hints) ++ exits.map T.frame.label)
+    (checkCompileRecTablesWithLabels_parts h).2.2.2
+  prog_host := L.prog_layoutOf _ _
+  labelsUnique := L.labelsUnique_layoutOf
+    (checkCompileRecTablesWithLabels_parts h).2.2.2
+    (checkCompileRecTablesWithLabels_parts h).2.2.1
+
+/-- Measure-indexed linking theorem over any `CompiledRecTables` certificate and host `h`. -/
+theorem link_rec_tables_compiled {T : Target} [PostPairOkTables T] {lt : LegalTarget}
+    {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX fuel : Nat}
+    {tables : List CallTable} {fs : List Fn} {hints : List T.toIsa.Hints} {maxBound : Nat}
+    (M : CompiledRecTables T lt extCallees exits nX fuel tables fs hints maxBound)
+    (mod : Module) (hfs : mod.fns = fs) (h : T.mach.Host)
+    (Γrec : Nat → Env) (Γext : Env) (k₀ : Nat)
+    (hc : M.code.IsInfixAt (T.mach.prog h) k₀) (hu : T.LabelsUnique h)
+    (hcyc : checkCyclic mod = true) (hwf : ∀ f ∈ mod.fns, f.Wf)
+    (hsupp : ∀ f ∈ mod.fns, (f.earlyOpt).body.supportsSourceTables lt = true)
+    (hrec : ∀ k ≤ fuel, ∀ f ∈ mod.fns, ∀ xs m Q X,
+      Γrec k f.name f.as f.rs xs m Q X →
+      Func.wp (Env.stepRec (mod.fns.map Fn.sig) (mod.externs.map Extern.sig) Γrec Γext k)
+        f.body xs m Q X)
+    (hext : ∀ p ∈ extCallees,
+      T.FnSpec h p.1.1
+        (legalEnv lt (Env.restrict Γext (mod.externs.map Extern.sig)) p.1.1 p.1.2.1 p.1.2.2)
+        p.2 nX)
+    (hext_uniq : ∀ p ∈ extCallees, ∀ q ∈ extCallees, p.1.1 = q.1.1 → p.2 = q.2)
+    (hexits : ∀ g ∈ exits, T.Defined h g)
+    (htables : T.TablesOk h tables) :
+    ∀ k ≤ fuel, ∀ f ∈ mod.fns, T.Defined h f.name ∧
+      T.FnSpec h f.name
+        (legalEnv lt (Env.onlyFn f (Γrec k)) f.name (lt.legalSig f.as) (lt.legalSig f.rs))
+        (M.boundAt k) nX :=
+  compileModuleRecTables_sound T h lt mod Γrec Γext extCallees exits nX fuel maxBound tables hints
+    M.code M.baseBound M.stepBound k₀ (hfs ▸ M.compileModuleRecTables_eq) hc hu hcyc hwf hsupp
+    hrec hext hext_uniq hexits htables
+
+theorem link_rec_tables_compiled_host {T : Target} [PostPairOkTables T] {lt : LegalTarget}
+    {exits : List Sym} {nX fuel : Nat} {tables : List CallTable} {fs : List Fn}
+    {hints : List T.toIsa.Hints} {maxBound : Nat}
+    (M : CompiledRecTables T lt [] exits nX fuel tables fs hints maxBound)
+    (mod : Module) (hfs : mod.fns = fs) (Γrec : Nat → Env) (Γext : Env)
+    (hcyc : checkCyclic mod = true) (hwf : ∀ f ∈ mod.fns, f.Wf)
+    (hsupp : ∀ f ∈ mod.fns, (f.earlyOpt).body.supportsSourceTables lt = true)
+    (hrec : ∀ k ≤ fuel, ∀ f ∈ mod.fns, ∀ xs m Q X,
+      Γrec k f.name f.as f.rs xs m Q X →
+      Func.wp (Env.stepRec (mod.fns.map Fn.sig) (mod.externs.map Extern.sig) Γrec Γext k)
+        f.body xs m Q X)
+    (htables : T.TablesOk M.host tables) :
+    ∀ k ≤ fuel, ∀ f ∈ mod.fns, T.Defined M.host f.name ∧
+      T.FnSpec M.host f.name
+        (legalEnv lt (Env.onlyFn f (Γrec k)) f.name (lt.legalSig f.as) (lt.legalSig f.rs))
+        (M.boundAt k) nX :=
+  link_rec_tables_compiled M mod hfs M.host Γrec Γext 0 M.code_infix_host M.labelsUnique hcyc
+    hwf hsupp hrec (fun _ h => nomatch h) (fun _ h => nomatch h)
+    (fun _ hg => M.defined_exit_host hg) htables
+
+theorem link_rec_tables_compiled_src_noExit {T : Target} [PostPairOkTables T] {lt : LegalTarget}
+    {exits : List Sym} {nX fuel : Nat} {tables : List CallTable} {fs : List Fn}
+    {hints : List T.toIsa.Hints} {maxBound : Nat}
+    (M : CompiledRecTables T lt [] exits nX fuel tables fs hints maxBound)
+    (mod : Module) (hfs : mod.fns = fs) (Γrec : Nat → Env) (Γext : Env)
+    (hcyc : checkCyclic mod = true) (hwf : ∀ f ∈ mod.fns, f.Wf)
+    (hsupp : ∀ f ∈ mod.fns, (f.earlyOpt).body.supportsSourceTables lt = true)
+    (hrec : ∀ k ≤ fuel, ∀ f ∈ mod.fns, ∀ xs m Q X,
+      Γrec k f.name f.as f.rs xs m Q X →
+      Func.wp (Env.stepRec (mod.fns.map Fn.sig) (mod.externs.map Extern.sig) Γrec Γext k)
+        f.body xs m Q X)
+    (htables : T.TablesOk M.host tables)
+    {k : Nat} (hk : k ≤ fuel) {f : Fn} (hf : f ∈ mod.fns)
+    (has : lt.legalSig f.as = f.as) (hbs : lt.legalSig f.rs = f.rs)
+    (hnoex : ∀ args m Q X X', Γrec k f.name f.as f.rs args m Q X →
+      Γrec k f.name f.as f.rs args m Q X') :
+    T.Defined M.host f.name ∧
+      T.FnSpec M.host f.name (Γrec k f.name f.as f.rs) (M.boundAt k) nX :=
+  let ⟨hd, hs⟩ := link_rec_tables_compiled_host M mod hfs Γrec Γext hcyc hwf hsupp hrec htables
+    k hk f hf
+  ⟨hd, Target.FnSpec.of_spec T (fnSpec_of_legalEnv_onlyFn has hbs hs)
+    fun args m Q X h => hnoex args m Q X _ h⟩
+
+theorem run_rec_tables_fnSpec {T : Target} {maxStack maxMem : Nat}
+    (I : TargetInit T maxStack maxMem) {lt : LegalTarget}
+    {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX fuel : Nat}
+    {tables : List CallTable} {fs : List Fn} {hints : List T.toIsa.Hints} {maxBound : Nat}
+    (M : CompiledRecTables T lt extCallees exits nX fuel tables fs hints maxBound)
+    {k : Nat} (hk : k ≤ fuel) {nm : Sym} {as bs : List Ty} {spec : Spec as bs}
+    (hf : T.FnSpec M.host nm spec (M.boundAt k) nX)
+    (bsMem : List UInt8) (args : Tup Val as) (hbs : bsMem.length ≤ maxMem)
+    (hargs : (T.toIsa.assignArgs as).isSome = true) {Q : Post bs} {X : XPost}
+    (hspec : spec args (bsMem.At 0x1000#64) Q X) {post : T.mach.State → Prop}
+    (hpost : ∀ st, (T.mach.pc st = I.ra0 ∧ ∃ rets m', Q rets m' ∧ T.RetsIn rets (T.mach.data st) ∧
+        (T.mach.mem (T.mach.data st) =⋆ Eq m' ⋆ T.Exit I.sp0 (M.boundAt k) ⋆ Std.ExtHashMap.emp)) ∨
+      (∃ (sym' : Sym) (cs : List Ty) (xs : Tup Val cs) (m' : Mem 64), X sym' cs xs m' ∧
+        T.mach.pc st = T.mach.labelAddr M.host sym' ∧ T.ArgsIn xs (T.mach.data st)) → post st)
+    (hbound : maxBound ≤ maxStack := by omega) :
+    Eventually (T.mach.step M.host) post
+      (T.mach.mkState (I.initState (M.boundAt k) bsMem args) (T.mach.labelAddr M.host nm)) := by
+  have hmem := I.mem_entry (M.boundAt k) bsMem args (Nat.le_trans (M.boundAt_le_max hk) hbound) hbs
+  rw [← I.get_sp (M.boundAt k) bsMem args] at hmem
+  refine eventually_weaken _ _ _ _ ?_ (hf args (bsMem.At 0x1000#64) Q X hspec
+    (I.initState (M.boundAt k) bsMem args) I.ra0 Std.ExtHashMap.emp (I.argsIn _ _ _ hargs)
+    (I.raReg _ _ _) (by rw [I.get_sp]; exact I.spEntry) hmem)
+  rintro st (⟨hpc, rets, m', hQ, hrets, _, hm'⟩ | ⟨sym', cs, xs, m', hX, _, hpc, has, _⟩)
+  · rw [I.get_sp] at hm'; exact hpost st (Or.inl ⟨hpc, rets, m', hQ, hrets, hm'⟩)
+  · exact hpost st (Or.inr ⟨sym', cs, xs, m', hX, hpc, has⟩)
+
+theorem run_rec_tables_ret1_i64 {T : Target} {maxStack maxMem : Nat}
+    (I : TargetInit T maxStack maxMem) {lt : LegalTarget}
+    {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX fuel : Nat}
+    {tables : List CallTable} {fs : List Fn} {hints : List T.toIsa.Hints} {maxBound : Nat}
+    (M : CompiledRecTables T lt extCallees exits nX fuel tables fs hints maxBound)
+    {k : Nat} (hk : k ≤ fuel) {nm : Sym} {as : List Ty} {spec : Spec as [i64]}
+    (hf : T.FnSpec M.host nm spec (M.boundAt k) nX) (bsMem : List UInt8) (args : Tup Val as)
+    (v : Val i64) (hbs : bsMem.length ≤ maxMem) (hargs : (T.toIsa.assignArgs as).isSome = true)
+    {Q : Post [i64]} (hspec : spec args (bsMem.At 0x1000#64) Q (fun _ _ _ _ => False))
+    (hQ : ∀ rets m', Q rets m' → rets = (v, ()))
+    (hbound : maxBound ≤ maxStack := by omega) :
+    Eventually (T.mach.step M.host)
+      (fun st => T.mach.pc st = I.ra0 ∧ T.mach.getGpr (T.mach.data st) I.ret0 = v)
+      (T.mach.mkState (I.initState (M.boundAt k) bsMem args) (T.mach.labelAddr M.host nm)) := by
+  refine run_rec_tables_fnSpec I M hk hf bsMem args hbs hargs hspec ?_ hbound
+  rintro st (⟨hpc, rets, m', hq, hrets, _⟩ | ⟨_, _, _, _, hx, _⟩)
+  · have hr := hQ rets m' hq; subst hr; exact ⟨hpc, I.retsIn_singleton v _ hrets⟩
+  · exact hx.elim
+
 end LeanQbe.T.LinkRec
+
+namespace LeanQbe.T
+
+/-- Top-level alias of `LinkRec.compileModuleRecTables_sound`. -/
+abbrev compileModuleRecTables_sound := @LinkRec.compileModuleRecTables_sound
+
+end LeanQbe.T
 

@@ -913,8 +913,8 @@ expected<u32, FeErr> arena_mk_dt_tester(TermArena &a, u32 x_tid, u32 ctor_sym) {
       a.syms[ctor_sym].ret_sort != x_sid) {
     return expected<u32, FeErr>::err(FeErr::TYPE_ERR);
   }
-  return intern_inline_node(a, NodeOp::DT_TESTER, ArityCode::INLINE1,
-                            x_tid, ctor_sym, a.sid_bool);
+  return intern_inline_node(a, NodeOp::DT_TESTER, ArityCode::INLINE2,
+                            ctor_sym, x_tid, a.sid_bool);
 }
 
 static expected<u32, FeErr> intern_lit_node(TermArena &a, NodeOp op, u32 sort_id,
@@ -1408,12 +1408,15 @@ expected<void, FeErr> arena_add_pattern(TermArena &a, u32 quant_body_tid, span<c
   }
   u64 pp = grow_pages(a.bump->heap, reinterpret_cast<u64>(a.pat_pool),
                       &a.cap_pat_pool, a.n_pat_pool + np, 4ULL);
-  u64 pe = grow_pages(a.bump->heap, reinterpret_cast<u64>(a.patterns),
-                      &a.cap_patterns, a.n_patterns + 1u, sizeof(PatternEntry));
-  if (pp == 0ULL || pe == 0ULL) {
+  if (pp == 0ULL) {
     return expected<void, FeErr>::err(FeErr::OOM);
   }
   a.pat_pool = reinterpret_cast<u32 *>(pp);
+  u64 pe = grow_pages(a.bump->heap, reinterpret_cast<u64>(a.patterns),
+                      &a.cap_patterns, a.n_patterns + 1u, sizeof(PatternEntry));
+  if (pe == 0ULL) {
+    return expected<void, FeErr>::err(FeErr::OOM);
+  }
   a.patterns = reinterpret_cast<PatternEntry *>(pe);
   u32 poff = a.n_pat_pool;
   i = 0u;
@@ -1569,7 +1572,9 @@ expected<u32, FeErr> arena_subst_dag(TermArena &a, u32 root,
         if (memo[a0] == CPC_NONE_ID) { stk[sp] = (a0 << 1); sp = sp + 1u; }
       } else if (ar == ArityCode::INLINE2) {
         if (memo[a1] == CPC_NONE_ID) { stk[sp] = (a1 << 1); sp = sp + 1u; }
-        if (memo[a0] == CPC_NONE_ID) { stk[sp] = (a0 << 1); sp = sp + 1u; }
+        if (op != NodeOp::DT_TESTER && memo[a0] == CPC_NONE_ID) {
+          stk[sp] = (a0 << 1); sp = sp + 1u;
+        }
       } else {
         u32 lo = (ar == ArityCode::SYM_APP) ? 1u : 0u;
         u32 j = a1;
@@ -1583,19 +1588,27 @@ expected<u32, FeErr> arena_subst_dag(TermArena &a, u32 root,
       u32 c0 = memo[a0];
       if (c0 == a0) { memo[tid] = tid; }
       else {
-        auto mr = (op == NodeOp::DT_TESTER)
-          ? arena_mk_dt_tester(a, c0, a1)
-          : arena_mk_unary(a, op, c0, sid);
+        auto mr = arena_mk_unary(a, op, c0, sid);
         if (!mr.is_ok()) { err = mr.error_unchecked(); break; }
         memo[tid] = mr.value_unchecked();
       }
     } else if (ar == ArityCode::INLINE2) {
-      u32 c0 = memo[a0]; u32 c1 = memo[a1];
-      if (c0 == a0 && c1 == a1) { memo[tid] = tid; }
-      else {
-        auto mr = arena_mk_binary(a, op, c0, c1, sid);
-        if (!mr.is_ok()) { err = mr.error_unchecked(); break; }
-        memo[tid] = mr.value_unchecked();
+      if (op == NodeOp::DT_TESTER) {
+        u32 c1 = memo[a1];
+        if (c1 == a1) { memo[tid] = tid; }
+        else {
+          auto mr = arena_mk_dt_tester(a, c1, a0);
+          if (!mr.is_ok()) { err = mr.error_unchecked(); break; }
+          memo[tid] = mr.value_unchecked();
+        }
+      } else {
+        u32 c0 = memo[a0]; u32 c1 = memo[a1];
+        if (c0 == a0 && c1 == a1) { memo[tid] = tid; }
+        else {
+          auto mr = arena_mk_binary(a, op, c0, c1, sid);
+          if (!mr.is_ok()) { err = mr.error_unchecked(); break; }
+          memo[tid] = mr.value_unchecked();
+        }
       }
     } else if (ar == ArityCode::POOLED || ar == ArityCode::SYM_APP) {
       u32 lo = (ar == ArityCode::SYM_APP) ? 1u : 0u;

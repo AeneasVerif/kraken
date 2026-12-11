@@ -53,13 +53,14 @@ def x64AvxRmPure {w : AvxWidth} : AvxRegOrMem w → Bool
 no `%rip`-relative address, no symbolic/PC `ConstExpr`). -/
 def x64OpStraightPure {w : Width} : Operation w → Bool
   | .mov d s | .add d s | .adc d s | .sub d s | .sbb d s | .cmp d s
-  | .test d s | .and d s | .or d s | .xor d s =>
+  | .test d s | .and d s | .or d s | .xor d s | .btc d s =>
     x64RmPure d && x64OpdPure s
   | .movsx d s | .movzx d s => x64RmPure d && x64RmPure s
   | .push s => x64OpdPure s
   | .pop d | .setcc _ d | .inc d | .dec d | .neg d | .not d | .mul d | .imul1 d
   | .div d | .idiv d | .cmovcc _ _ d | .adcx _ d | .adox _ d | .mulx _ _ d
-  | .lzcnt _ d | .tzcnt _ d | .popcnt _ d | .shlx _ d _ | .shrx _ d _ | .sarx _ d _ =>
+  | .lzcnt _ d | .tzcnt _ d | .bsr _ d | .popcnt _ d | .xchg d _
+  | .shlx _ d _ | .shrx _ d _ | .sarx _ d _ =>
     x64RmPure d
   | .movs _ | .stos _ | .bswap _ | .cld | .std | .nop _ | .nopalign _ _ => true
   | .lea _ a | .prefetch _ a => x64AddrPure a
@@ -73,8 +74,8 @@ def x64OpStraightPure {w : Width} : Operation w → Bool
 
 /-- True iff an `AvxOperation w` is PC- and label-independent. -/
 def x64AvxOpPure {w : AvxWidth} : AvxOperation w → Bool
-  | .movups d s | .vmovups d s | .movaps d s | .subps d s | .addps d s
-  | .movdqu d s | .movdqa d s | .paddd d s | .pshufb d s | .vmovdqu d s
+  | .movups d s | .vmovups d s | .movaps d s | .vmovaps d s | .subps d s | .addps d s
+  | .movdqu d s | .movdqa d s | .vmovdqa d s | .paddd d s | .pshufb d s | .vmovdqu d s
   | .sha256rnds2 d s | .sha256msg1 d s | .sha256msg2 d s
   | .vmovdqu32 d s | .vmovdqa32 d s =>
     x64AvxRmPure d && x64AvxRmPure s
@@ -84,8 +85,9 @@ def x64AvxOpPure {w : AvxWidth} : AvxOperation w → Bool
   | .vmovIn _ _ s => x64RmPure s
   | .vmovOut _ d _ => x64RmPure d
   | .vmovq _ _ | .vzeroupper => true
-  | .vpaddd d s1 s2 => x64AvxRmPure d && x64AvxRmPure s1 && x64AvxRmPure s2
-  | .vpternlogd d s2 s3 imm =>
+  | .vpaddd d s1 s2 | .vpshufb d s1 s2 | .vpermi2q d s1 s2 | .vpermi2d d s1 s2 =>
+    x64AvxRmPure d && x64AvxRmPure s1 && x64AvxRmPure s2
+  | .vpternlogd d s2 s3 imm | .vshufps d s2 s3 imm | .vinserti64x4 d s2 s3 imm =>
     x64AvxRmPure d && x64AvxRmPure s2 && x64AvxRmPure s3 && x64ConstPure imm
   | .vaddsd _ _ s | .vsubsd _ _ s | .vmulsd _ _ s | .vdivsd _ _ s | .vsqrtsd _ _ s
   | .vfmadd231sd _ _ s | .vucomisd _ s | .vcvttsd2si _ _ s => x64AvxRmPure s
@@ -97,6 +99,10 @@ def x64AvxOpPure {w : AvxWidth} : AvxOperation w → Bool
   | .vpsrlq _ _ i | .vpsllq _ _ i => x64ConstPure i
   | .vinsertf128 _ _ s i => x64AvxRmPure s && x64ConstPure i
   | .vextractf128 d _ i => x64AvxRmPure d && x64ConstPure i
+  | .vmovupd d s => x64AvxRmPure d && x64AvxRmPure s
+  | .vpandq _ _ s | .vpxorq _ _ s => x64AvxRmPure s
+  | .vinsertf64x4 _ _ s i => x64AvxRmPure s && x64ConstPure i
+  | .vextractf64x4 d _ i => x64AvxRmPure d && x64ConstPure i
 
 /-- True iff `d : Directive` is safely relocatable by `BlockLayout` (either a `.label`,
 canonical relative `jmp`/`jcc`/`call`, `ret`, or PC/label-independent straightline instruction). -/
@@ -157,7 +163,8 @@ def x64DirHasMem : Directive → Bool
   | .instr (.avx _ _ (.addps d s)) | .instr (.avx _ _ (.movdqu d s))
   | .instr (.avx _ _ (.movdqa d s)) | .instr (.avx _ _ (.paddd d s))
   | .instr (.avx _ _ (.pshufb d s)) | .instr (.avx _ _ (.vmovdqu d s))
-  | .instr (.avx _ _ (.vmovdqu32 d s)) | .instr (.avx _ _ (.vmovdqa32 d s)) =>
+  | .instr (.avx _ _ (.vmovdqu32 d s)) | .instr (.avx _ _ (.vmovdqa32 d s))
+  | .instr (.avx _ _ (.vmovupd d s)) =>
     x64AvxRmMem d || x64AvxRmMem s
   | .instr (.avx _ _ (.vaddsd _ _ s)) | .instr (.avx _ _ (.vsubsd _ _ s))
   | .instr (.avx _ _ (.vmulsd _ _ s)) | .instr (.avx _ _ (.vdivsd _ _ s))
@@ -169,7 +176,10 @@ def x64DirHasMem : Directive → Bool
   | .instr (.avx _ _ (.vsubpd _ _ s)) | .instr (.avx _ _ (.vmulpd _ _ s))
   | .instr (.avx _ _ (.vfmadd231pd _ _ s)) | .instr (.avx _ _ (.vunpcklpd _ _ s)) => x64AvxRmMem s
   | .instr (.avx _ _ (.vbroadcastsd _ s)) | .instr (.avx _ _ (.vinsertf128 _ _ s _))
-  | .instr (.avx _ _ (.vextractf128 s _ _)) => x64AvxRmMem s
+  | .instr (.avx _ _ (.vextractf128 s _ _))
+  | .instr (.avx _ _ (.vpandq _ _ s)) | .instr (.avx _ _ (.vpxorq _ _ s))
+  | .instr (.avx _ _ (.vinsertf64x4 _ _ s _))
+  | .instr (.avx _ _ (.vextractf64x4 s _ _)) => x64AvxRmMem s
   | _ => false
 
 /-- SysV x86-64 `LayoutOps` instantiation. -/

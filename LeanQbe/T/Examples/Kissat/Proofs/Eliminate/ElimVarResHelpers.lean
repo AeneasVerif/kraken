@@ -319,7 +319,7 @@ private theorem elimVar_def_m8_pure_inv {F0 : CNF Nat} {F_cur : List (List Nat)}
         have hw_dp := hl0'.2.2.toCore0
         have hfr2 : ElimVarFrame hm h2 :=
           ⟨rfl, rfl, rfl, rfl, rfl, rfl, hcap1.extend_len_le, hcap1.tmp_len_le,
-           Nat.le_refl _, rfl, hfr1.cur_level_zero⟩
+           Nat.le_refl _, rfl, hfr1.cur_level_zero, rfl⟩
         have hb2 : DenseHdrBounds h2 :=
           ⟨hl0'.1.max_vars_lt, hl0'.1.arena_cap_lt, hl0'.1.wcap_lt, hl0'.1.cur_vars_le,
            hl0'.1.arena_len_le, hl0'.1.wlen_le, hl0'.1.trail_end_le, hl0'.1.propagated_le⟩
@@ -379,7 +379,7 @@ private theorem elimVar_def_m8_pure_inv {F0 : CNF Nat} {F_cur : List (List Nat)}
               (hvU_eq.symm ▸ hfalse))
         have hfr2 : ElimVarFrame hm h2 :=
           ⟨rfl, rfl, rfl, rfl, rfl, rfl, hcap1.extend_len_le, hcap1.tmp_len_le,
-           Nat.le_refl _, rfl, hfr1.cur_level_zero⟩
+           Nat.le_refl _, rfl, hfr1.cur_level_zero, rfl⟩
         exact ⟨hfr1.trans hfr2, denseHdrBounds_set_inconsistent hb1 1#64,
           hlens1, coreWitnessInv_congr hw1 rfl rfl rfl rfl rfl rfl (fun _ => huns)
             rfl rfl rfl rfl rfl rfl rfl rfl rfl,
@@ -392,7 +392,7 @@ private theorem elimVar_def_m8_pure_inv {F0 : CNF Nat} {F_cur : List (List Nat)}
         let vsU := evMergeArrVals defGatesM8Arrs vsW vs
         have hfr2 : ElimVarFrame hm h2 :=
           ⟨rfl, rfl, rfl, rfl, rfl, rfl, hcap1.extend_len_le, hcap1.tmp_len_le, hfuel, rfl,
-           hfr1.cur_level_zero⟩
+           hfr1.cur_level_zero, rfl⟩
         have hlens2 : ArrLensOk h2 elimVarArrs vsU := fun a ha => by
           have ha0 := hlens1 a ha
           by_cases hgm : a ∈ defGatesM8Arrs
@@ -501,7 +501,7 @@ private theorem elimVar_def_m8_pure_inv {F0 : CNF Nat} {F_cur : List (List Nat)}
         rw [h1]; exact hlmc l (by rw [hlml, h0]; exact hl)
       have hfr2 : ElimVarFrame hm h2 :=
         ⟨hcfg2, rfl, rfl, rfl, rfl, rfl, hcap1.extend_len_le, hcap1.tmp_len_le,
-         Nat.le_refl _, rfl, hfr1.cur_level_zero⟩
+         Nat.le_refl _, rfl, hfr1.cur_level_zero, rfl⟩
       have hb2 : DenseHdrBounds h2 :=
         ⟨hb1.max_vars_lt, hb1.arena_cap_lt, hb1.wcap_lt, hb1.cur_vars_le,
          hb1.arena_len_le, hb1.wlen_le, hb1.trail_end_le, hb1.propagated_le⟩
@@ -710,7 +710,7 @@ public theorem elimVar_call_gen_pair_lit {Γ : Env} {F : ElimExtraFrame} (hF : E
   exact hK gr tl' h' vsU m' htl_le
     ⟨⟨hs.frame.cfg, hs.frame.cur_vars, hs.frame.min_clr_len, hs.frame.delayed_len,
       hs.frame.d_cur, hs.frame.d_val, hs.frame.extend_len_le, htl_mv, hs.frame.fuel_le,
-      hs.frame.dense_mode, hs.frame.cur_level_zero⟩,
+      hs.frame.dense_mode, hs.frame.cur_level_zero, hs.frame.first_reducible⟩,
      ⟨hs.bounds.max_vars_lt, hs.bounds.arena_cap_lt, hs.bounds.wcap_lt, hs.bounds.cur_vars_le,
       hs.bounds.arena_len_le, hs.bounds.wlen_le, hs.bounds.trail_end_le, hs.bounds.propagated_le⟩,
      ⟨hs.cap.scratch_cap_lt, hs.cap.extend_cap_lt, hs.cap.extend_len_le, htl_mv⟩,
@@ -863,7 +863,8 @@ public theorem elimVar_call_assign_l0 {Γ : Env} {F : ElimExtraFrame}
   exact hK h' vs' m'
     ⟨⟨hs.frame.cfg, hs.frame.cur_vars, hs.frame.min_clr_len, hs.frame.delayed_len,
       hs.frame.d_cur, hs.frame.d_val, hs.frame.extend_len_le, hs.frame.tmp_len_le,
-      hs.frame.fuel_le, hs.frame.dense_mode, hs.frame.cur_level_zero⟩,
+      hs.frame.fuel_le, hs.frame.dense_mode, hs.frame.cur_level_zero,
+      hs.frame.first_reducible⟩,
      ⟨hl0'.1.max_vars_lt, hl0'.1.arena_cap_lt, hl0'.1.wcap_lt, hl0'.1.cur_vars_le,
       hl0'.1.arena_len_le, hl0'.1.wlen_le, hl0'.1.trail_end_le, hl0'.1.propagated_le⟩,
      ⟨hs.cap.scratch_cap_lt, hs.cap.extend_cap_lt, hs.cap.extend_len_le, hs.cap.tmp_len_le⟩,
@@ -904,7 +905,8 @@ public theorem elimVar_call_defrag {Γ : Env} {F : ElimExtraFrame}
   exact hK h' vs' m'
     ⟨⟨hs.frame.cfg, hs.frame.cur_vars, hs.frame.min_clr_len, hs.frame.delayed_len,
       hs.frame.d_cur, hs.frame.d_val, hs.frame.extend_len_le, hs.frame.tmp_len_le,
-      hs.frame.fuel_le, hs.frame.dense_mode, hs.frame.cur_level_zero⟩,
+      hs.frame.fuel_le, hs.frame.dense_mode, hs.frame.cur_level_zero,
+      hs.frame.first_reducible⟩,
      ⟨hs.bounds.max_vars_lt, hs.bounds.arena_cap_lt, hs.bounds.wcap_lt, hs.bounds.cur_vars_le,
       hs.bounds.arena_len_le, hok'.wlen_le, hs.bounds.trail_end_le, hs.bounds.propagated_le⟩,
      ⟨hs.cap.scratch_cap_lt, hs.cap.extend_cap_lt, hs.cap.extend_len_le, hs.cap.tmp_len_le⟩,
@@ -961,7 +963,8 @@ public theorem elimVar_call_commit {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat
       hfr'.hdr.delayed_len.trans hs.frame.delayed_len,
       hfr'.hdr.d_cur.trans hs.frame.d_cur, hfr'.hdr.d_val.trans hs.frame.d_val,
       hcap'.extend_len_le, hcap'.tmp_len_le, by rw [hfr'.fuel]; exact hs.frame.fuel_le,
-      hfr'.dense_mode.trans hs.frame.dense_mode, hfr'.cur_level_zero⟩,
+      hfr'.dense_mode.trans hs.frame.dense_mode, hfr'.cur_level_zero,
+      hfr'.first_reducible.trans hs.frame.first_reducible⟩,
      hb', hcap', arrLensOk_ofFn_merge hcfg hs.lens hl',
      coreWitnessInv_congr hw' rfl rfl rfl rfl rfl rfl hw'.inconsistent_sound
        rfl rfl rfl rfl rfl rfl rfl rfl rfl,

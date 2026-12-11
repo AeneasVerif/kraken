@@ -319,55 +319,6 @@ end
 
 public section
 
-/-- `(i + 1#64).toNat = i.toNat + 1` whenever `i.toNat < bound < 2^64`. -/
-theorem bv64_add_one_toNat (i : BitVec 64) {bound : Nat}
-    (hlt : i.toNat < bound) (hb : bound < 2 ^ 64) :
-    (i + 1#64).toNat = i.toNat + 1 := by
-  rw [BitVec.toNat_add, BitVec.toNat_ofNat]
-  change (i.toNat + 1 % 2 ^ 64) % 2 ^ 64 = i.toNat + 1
-  exact Nat.mod_eq_of_lt (by omega)
-
-/-- Well-founded loop invariant induction using a strictly decreasing `Nat` measure `μ`. -/
-theorem loop_inv_of_measure {st : HareTy}
-    (I : Val st → _root_.Mem 64 → Prop)
-    (μ : Val st → _root_.Mem 64 → Nat)
-    (Inv : Post st)
-    (hstep : ∀ s m', I s m' →
-      (∀ s' m'', I s' m'' → μ s' m'' < μ s m' → Inv s' m'') → Inv s m')
-    {s0 : Val st} {m0 : _root_.Mem 64} (hi : I s0 m0) : Inv s0 m0 := by
-  suffices h : ∀ k s m', μ s m' = k → I s m' → Inv s m' from h (μ s0 m0) s0 m0 rfl hi
-  intro k
-  induction k using Nat.strongRecOn with
-  | ind k ih =>
-      intro s m' hk hi'
-      exact hstep s m' hi' fun s' m'' hi'' hlt => ih (μ s' m'') (hk ▸ hlt) s' m'' rfl hi''
-
-/-- Pure boolean evaluation helper for `Expr.and_`. -/
-theorem wp_cmp_and {retTy : HareTy} {e1 e2 : Expr Val Label FnSpec retTy .bool}
-    {b1 b2 : Bool} {Q : Post .bool} {R : Post retTy} {A : AbortPost} {m : _root_.Mem 64}
-    (h1 : ∀ Q', Expr.Wp [] Q' R A e1 m ↔ Q' b1 m)
-    (h2 : ∀ Q', Expr.Wp [] Q' R A e2 m ↔ Q' b2 m) :
-    Expr.Wp [] Q R A (Expr.and_ e1 e2) m ↔ Q (b1 && b2) m := by
-  unfold Expr.and_
-  dsimp only [Expr.Wp]
-  rw [h1]
-  cases b1
-  · simp [h2]
-  · simp [h2]
-
-/-- Pure boolean evaluation helper for `Expr.or_`. -/
-theorem wp_cmp_or {retTy : HareTy} {e1 e2 : Expr Val Label FnSpec retTy .bool}
-    {b1 b2 : Bool} {Q : Post .bool} {R : Post retTy} {A : AbortPost} {m : _root_.Mem 64}
-    (h1 : ∀ Q', Expr.Wp [] Q' R A e1 m ↔ Q' b1 m)
-    (h2 : ∀ Q', Expr.Wp [] Q' R A e2 m ↔ Q' b2 m) :
-    Expr.Wp [] Q R A (Expr.or_ e1 e2) m ↔ Q (b1 || b2) m := by
-  unfold Expr.or_
-  dsimp only [Expr.Wp]
-  rw [h1]
-  cases b1
-  · simp [h2]
-  · simp [h2]
-
 theorem asciiToLowerByte_idem (b : UInt8) :
     asciiToLowerByte (asciiToLowerByte b) = asciiToLowerByte b := by
   unfold asciiToLowerByte
@@ -485,17 +436,6 @@ theorem asciiPrint_or_cntrl_iff_valid (b : UInt8) :
   omega
 
 /-! ## 5. Hare Core Bitvector Equivalence & `ClosedModule.toT_ok` Proofs (`<= std3`) -/
-
-private theorem forall_fin256 (P : Fin 256 → Prop)
-    (h : ∀ hi : Fin 16, ∀ lo : Fin 16, P ⟨hi.1 * 16 + lo.1, by omega⟩) :
-    ∀ i : Fin 256, P i := by
-  intro i
-  have hdiv : i.1 / 16 < 16 := by omega
-  have hmod : i.1 % 16 < 16 := Nat.mod_lt _ (by decide)
-  have heq : (⟨i.1 / 16 * 16 + i.1 % 16, by omega⟩ : Fin 256) = i := by
-    apply Fin.ext; dsimp only; omega
-  rw [← heq]
-  exact h ⟨i.1 / 16, hdiv⟩ ⟨i.1 % 16, hmod⟩
 
 private theorem bv_inRange_iff (b : BitVec 8) {lo hi : UInt8} (hle : lo ≤ hi) :
     (b - BitVec.ofNat 8 lo.toNat).ule (BitVec.ofNat 8 (hi - lo).toNat) = true ↔

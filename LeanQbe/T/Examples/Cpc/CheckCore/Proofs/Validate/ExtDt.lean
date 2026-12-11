@@ -313,9 +313,8 @@ public theorem cpc_dt_check_ctor_wp (Γ : Env)
         rawSortPack in0 in0 ph.toWire.nSorts.toNat
           (u32AtBytes in0 (ph.toWire.layout.poolOff / 4 + syr.arg_pool_off.toNat)) =
           ((9#64 <<< 32) ||| BitVec.ofNat 64 dtId.toNat) ∧
-        rawSortPack in0 in0 ph.toWire.nSorts.toNat syr.ret_sort.toNat =
-          rawSortPack in0 in0 ph.toWire.nSorts.toNat
-            (u32AtBytes in0 (ph.toWire.layout.poolOff / 4 + cyr.arg_pool_off.toNat + k)))
+        RawSortMatchExact in0 in0 ph.toWire.nSorts.toNat syr.ret_sort.toNat
+          (u32AtBytes in0 (ph.toWire.layout.poolOff / 4 + cyr.arg_pool_off.toNat + k)))
     (fun (j, ()) _ => cw.selSyms.size - j.toNat)
     (fun J hJ => by
       c0_hfast_nogrp_nobound
@@ -502,17 +501,45 @@ public theorem cpc_dt_check_ctor_wp (Γ : Env)
       rw [hctorArgW] at heq
       rw [rawDtSortPack_in0 in0 [] hsyrRetLt, rawDtSortPack_in0 in0 [] hctorArgSidLt] at heq
       exact heq
-    have hjSucc : (j + 1#32).toNat = j.toNat + 1 := by
-      have := nSelsW.isLt
-      rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
-    c0_hfast_nogrp_nobound
-    refine ih (j + 1#32, ()) mL (by dsimp only; rw [hjSucc]; omega)
-      ⟨rfl, by rw [hjSucc]; omega, fun k hk hkj' => ?_⟩
-    rw [hjSucc] at hkj'
-    by_cases hkj : k < j.toNat
-    · exact hpre k hk hkj
-    · have heq : k = j.toNat := by omega
-      subst heq; exact ⟨hssLt, huseSel, hskind, hsar, hselArgSp, hselRetSp⟩
+    c0_hstraight
+    refine wp_join0_same
+      ((rawSortPack in0 in0 ph.toWire.nSorts.toNat syr.ret_sort.toNat >>> 32) = 4#64 →
+        syr.ret_sort.toNat =
+          u32AtBytes in0 (ph.toWire.layout.poolOff / 4 + cyr.arg_pool_off.toNat + j.toNat))
+      (fun _ harrEq => by
+        have hjSucc : (j + 1#32).toNat = j.toNat + 1 := by
+          have := nSelsW.isLt
+          rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
+            Nat.mod_eq_of_lt (by omega)]
+        c0_hfast_nogrp_nobound
+        refine ih (j + 1#32, ()) mL (by dsimp only; rw [hjSucc]; omega)
+          ⟨rfl, by rw [hjSucc]; omega, fun k hk hkj' => ?_⟩
+        rw [hjSucc] at hkj'
+        by_cases hkj : k < j.toNat
+        · exact hpre k hk hkj
+        · have heq : k = j.toNat := by omega
+          subst heq; exact ⟨hssLt, huseSel, hskind, hsar, hselArgSp, ⟨hselRetSp, harrEq⟩⟩)
+      (fun _ hJArr => by
+        refine wp_jnz_split' (fun _ => ?_) (fun hne4B => by
+          have hne4 :
+              (rawSortPack in0 in0 ph.toWire.nSorts.toNat syr.ret_sort.toNat >>> 32) ≠ 4#64 := by
+            have h1 : (rawSortPack in0 [] ph.toWire.nSorts.toNat syr.ret_sort.toNat >>> 32) ≠
+                4#64 := of_decide_eq_false
+              (by dsimp [Arg.val, liftCmp, CmpOp.evalBits, lift2] at hne4B; exact hne4B)
+            rwa [rawDtSortPack_in0 in0 [] hsyrRetLt] at h1
+          c0_hfast_nogrp_nobound; exact hJArr (fun h4 => absurd h4 hne4))
+        (try c0_hstraight)
+        refine wp_load_bytes_off 8 rfl (by decide) hmSyr
+          (by dsimp [Arg.val]; exact congrArg (· + 8#64) hsyrAddr)
+          (by rw [syr.toBytes_length]; decide) (by rw [syr.toBytes_length]; decide)
+          syr.slice_ret_sort ?_
+        c0_hstraight
+        refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hsidEqB => by
+          have hsidEq : syr.ret_sort.toNat =
+              u32AtBytes in0 (ph.toWire.layout.poolOff / 4 + cyr.arg_pool_off.toNat + j.toNat) := by
+            have heq := bne_eq_false_iff_eq.mp (by dsimp [Arg.val] at hsidEqB; exact hsidEqB)
+            exact (congrArg BitVec.toNat heq).trans hctorArgW
+          c0_hfast_nogrp_nobound; exact hJArr (fun _ => hsidEq)))
   · have hjGe : cw.selSyms.size ≤ j.toNat := by
       have h1 := bv32_ult_false (by dsimp [Arg.val] at hjgeB; exact hjgeB)
       change nSelsW.toNat ≤ j.toNat at h1; omega
@@ -579,10 +606,12 @@ public theorem cpc_dt_ctor_inhab_wp (Γ : Env)
       mL = m ∧ j.toNat ≤ arW.toNat ∧
       ∀ k < j.toNat,
         let argSid := u32AtBytes in0 (ph.toWire.layout.poolOff / 4 + cyr.arg_pool_off.toNat + k)
-        let sp := rawSortPack in0 in0 ph.toWire.nSorts.toNat argSid
-        (sp >>> 32) = 9#64 →
-          let idx := rawDtFindDeclIdx in0 dtWordOff nDt.toNat (BitVec.setWidth 32 sp).toNat
-          idx.toNat < 64 ∧ ((inhabMask >>> idx.toNat) &&& 1#64) = 1#64)
+        ∃ leafSid : Nat,
+          rawUnwrapArraySort in0 ph.toWire.nSorts.toNat argSid = some leafSid ∧
+          let sp := rawSortPack in0 in0 ph.toWire.nSorts.toNat leafSid
+          ((sp >>> 32) = 9#64 →
+            let idx := rawDtFindDeclIdx in0 dtWordOff nDt.toNat (BitVec.setWidth 32 sp).toNat
+            idx.toNat < 64 ∧ ((inhabMask >>> idx.toNat) &&& 1#64) = 1#64))
     (fun (j, ()) _ => arW.toNat - j.toNat)
     (fun J hJ => by
       c0_hfast_nogrp_nobound
@@ -630,58 +659,126 @@ public theorem cpc_dt_ctor_inhab_wp (Γ : Env)
       rw [hargW]; exact rawDtSortPack_in0 in0 [] hargSidLt
     rw [hspEq]
     c0_hstraight
-    refine wp_join0_same
-      ((sp >>> 32) = 9#64 →
-        let idx := rawDtFindDeclIdx in0 dtWordOff nDt.toNat (BitVec.setWidth 32 sp).toNat
-        idx.toNat < 64 ∧ ((inhabMask >>> idx.toNat) &&& 1#64) = 1#64)
-      (fun _ hjOk => by
-        have hjSucc : (j + 1#32).toNat = j.toNat + 1 := by
-          have := arW.isLt
-          rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-            Nat.mod_eq_of_lt (by omega)]
+    refine wp_loop_inv (ts := [i32, i64])
+      (fun (curSid, curSp, ()) mW =>
+        mW = mL ∧
+        curSid.toNat < ph.toWire.nSorts.toNat ∧
+        curSp = rawSortPack in0 in0 ph.toWire.nSorts.toNat curSid.toNat ∧
+        rawUnwrapArraySort in0 ph.toWire.nSorts.toNat argSid =
+          rawUnwrapArraySort in0 ph.toWire.nSorts.toNat curSid.toNat)
+      (fun (curSid, _, ()) _ => curSid.toNat)
+      (fun JW hJW => by
         c0_hfast_nogrp_nobound
-        refine ih (j + 1#32, ()) mL (by dsimp only; rw [hjSucc]; omega)
-          ⟨rfl, by rw [hjSucc]; omega, fun k hk => ?_⟩
-        rw [hjSucc] at hk
-        by_cases hkj : k < j.toNat
-        · exact hpre k hkj
-        · have heq : k = j.toNat := by omega
-          subst heq; exact hjOk)
-      (fun _ hJ1 => by
-        refine wp_jnz_split' (fun hdtB => ?_) (fun hndtB => ?_)
-        · (try c0_hstraight)
-          apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hFindIdx
-          refine ⟨mode, in0, nDecls, R, hpfm, hfit, hdtBase, hnDtEq, hdtFr, hhm.elim, ?_⟩
-          c0_hstraight
-          refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hidxLtB => ?_)
-          have hidxLt : (rawDtFindDeclIdx in0 dtWordOff nDt.toNat (BitVec.setWidth 32
-            sp).toNat).toNat < 64 := by
-            dsimp [Arg.val] at hidxLtB; simpa [BitVec.ule] using hidxLtB
-          c0_hstraight
-          refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hbitB => ?_)
-          have hbit1 : ((inhabMask >>> (rawDtFindDeclIdx in0 dtWordOff nDt.toNat
-              (BitVec.setWidth 32 sp).toNat).toNat) &&& 1#64) = 1#64 := by
-            have hne : ((inhabMask >>> (rawDtFindDeclIdx in0 dtWordOff nDt.toNat
-                (BitVec.setWidth 32 sp).toNat).toNat) &&& 1#64) ≠ 0#64 := by
-              dsimp [Arg.val, liftCmp, CmpOp.evalBits, lift2] at hbitB
-              have h0 := of_decide_eq_false hbitB
-              rwa [Nat.mod_eq_of_lt hidxLt] at h0
-            have hmod : ((inhabMask >>> (rawDtFindDeclIdx in0 dtWordOff nDt.toNat
-                (BitVec.setWidth 32 sp).toNat).toNat) &&& 1#64).toNat ≤ 1 := by
-              rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                Nat.and_two_pow_sub_one_eq_mod _ 1]; omega
-            apply BitVec.eq_of_toNat_eq
-            have hnz : ((inhabMask >>> (rawDtFindDeclIdx in0 dtWordOff nDt.toNat
-                (BitVec.setWidth 32 sp).toNat).toNat) &&& 1#64).toNat ≠ 0 :=
-              fun hz => hne (BitVec.eq_of_toNat_eq hz)
-            rw [show (1#64 : BitVec 64).toNat = 1 from rfl]; omega
+        exact hJW (_, sp, ()) mL ⟨rfl, by rw [hargW]; exact hargSidLt,
+          by rw [hargW], by rw [hargW]⟩)
+      (fun JW (curSid, curSp, ()) mW ⟨hmWEq, hcurLt, hcurSp, hunwEq⟩ ihW => ?_)
+    subst hmWEq; subst hcurSp; c0_hstraight
+    refine wp_jnz_split' (fun harrB => ?_) (fun hnarrB => ?_)
+    · have harr :
+          (rawSortPack in0 in0 ph.toWire.nSorts.toNat curSid.toNat >>> 32) = 4#64 :=
+        of_decide_eq_true (by dsimp [Arg.val, liftCmp, CmpOp.evalBits, lift2] at harrB; exact harrB)
+      have hasrFit : 64 + 16 * curSid.toNat + 16 ≤ in0.length := by
+        dsimp only [ph] at hcurLt; omega
+      let asr := sortRecAt in0 (64 + 16 * curSid.toNat)
+      have hmAsr := bytes_focus_sortRec (off := 64 + 16 * curSid.toNat) hasrFit (by omega) hhm.elim
+      have hasrAddr :
+          in0Ptr + 64#64 + (BitVec.setWidth 64 curSid <<< (4 : Nat)) =
+            in0Ptr + BitVec.ofNat 64 (64 + 16 * curSid.toNat) := by
+        rw [bv32_idx_shl4_eq, ptr_add_ofNat_assoc]
+      (try c0_hstraight)
+      refine wp_load_bytes_off 12 rfl (by decide) hmAsr
+        (by dsimp [Arg.val]; exact congrArg (· + 12#64) hasrAddr)
+        (by rw [asr.toBytes_length]; decide) (by rw [asr.toBytes_length]; decide) asr.slice_b ?_
+      c0_hstraight
+      refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hbLtB => ?_)
+      have hbLt : asr.b.toNat < curSid.toNat :=
+        bv32_ule_false (by dsimp [Arg.val] at hbLtB; exact hbLtB)
+      (try c0_hstraight)
+      refine wp_load_bytes_off 12 rfl (by decide) hmAsr
+        (by dsimp [Arg.val]; exact congrArg (· + 12#64) hasrAddr)
+        (by rw [asr.toBytes_length]; decide) (by rw [asr.toBytes_length]; decide) asr.slice_b ?_
+      (try c0_hstraight)
+      refine wp_load_hdr64_u32 8 hmPh (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length ph)
+        (by decide) (CpcProbHdr.slice_n_sorts ph) ?_
+      (try c0_hstraight)
+      have hbLtSorts : asr.b.toNat < ph.toWire.nSorts.toNat := Nat.lt_trans hbLt hcurLt
+      apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hSortPack
+      refine ⟨false, in0, [], R, ⟨hpfm.1, hfit, by simp⟩, rfl,
+        by simp only [rawSortBound, Bool.false_eq_true, ↓reduceIte]; exact hbLtSorts,
+        by simpa [cpcBufs] using hhm.elim, ?_⟩
+      have hspNextEq : rawSortPack in0 [] ph.n_sorts.toNat asr.b.toNat =
+          rawSortPack in0 in0 ph.toWire.nSorts.toNat asr.b.toNat :=
+        rawDtSortPack_in0 in0 [] hbLtSorts
+      rw [hspNextEq]
+      have hunwStep : rawUnwrapArraySort in0 ph.toWire.nSorts.toNat curSid.toNat =
+          rawUnwrapArraySort in0 ph.toWire.nSorts.toNat asr.b.toNat := by
+        conv => lhs; unfold rawUnwrapArraySort
+        dsimp only [asr] at hbLt ⊢; simp only [harr, ↓reduceIte, hbLt, ↓reduceDIte]
+      c0_hfast_nogrp_nobound
+      exact ihW (asr.b, rawSortPack in0 in0 ph.toWire.nSorts.toNat asr.b.toNat, ()) mW
+        hbLt ⟨rfl, hbLtSorts, rfl, hunwEq.trans hunwStep⟩
+    · have hnarr :
+          (rawSortPack in0 in0 ph.toWire.nSorts.toNat curSid.toNat >>> 32) ≠ 4#64 :=
+        of_decide_eq_false
+          (by dsimp [Arg.val, liftCmp, CmpOp.evalBits, lift2] at hnarrB; exact hnarrB)
+      have hunwDone : rawUnwrapArraySort in0 ph.toWire.nSorts.toNat argSid =
+          some curSid.toNat := by
+        rw [hunwEq]; unfold rawUnwrapArraySort; simp [hnarr]
+      let spLeaf := rawSortPack in0 in0 ph.toWire.nSorts.toNat curSid.toNat
+      c0_hstraight
+      refine wp_join0_same
+        ((spLeaf >>> 32) = 9#64 →
+          let idx := rawDtFindDeclIdx in0 dtWordOff nDt.toNat (BitVec.setWidth 32 spLeaf).toNat
+          idx.toNat < 64 ∧ ((inhabMask >>> idx.toNat) &&& 1#64) = 1#64)
+        (fun _ hjOk => by
+          have hjSucc : (j + 1#32).toNat = j.toNat + 1 := by
+            have := arW.isLt
+            rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
+              Nat.mod_eq_of_lt (by omega)]
           c0_hfast_nogrp_nobound
-          exact hJ1 fun _ => ⟨hidxLt, hbit1⟩
-        · have hndt : (sp >>> 32) ≠ 9#64 := by
-            dsimp [Arg.val, liftCmp, CmpOp.evalBits, lift2] at hndtB
-            exact of_decide_eq_false hndtB
-          c0_hfast_nogrp_nobound
-          exact hJ1 fun h => absurd h hndt)
+          refine ih (j + 1#32, ()) mW (by dsimp only; rw [hjSucc]; omega)
+            ⟨rfl, by rw [hjSucc]; omega, fun k hk => ?_⟩
+          rw [hjSucc] at hk
+          by_cases hkj : k < j.toNat
+          · exact hpre k hkj
+          · have heq : k = j.toNat := by omega
+            subst heq; exact ⟨curSid.toNat, hunwDone, hjOk⟩)
+        (fun _ hJ1 => by
+          refine wp_jnz_split' (fun hdtB => ?_) (fun hndtB => ?_)
+          · (try c0_hstraight)
+            apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hFindIdx
+            refine ⟨mode, in0, nDecls, R, hpfm, hfit, hdtBase, hnDtEq, hdtFr, hhm.elim, ?_⟩
+            c0_hstraight
+            refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0)
+              (fun hidxLtB => ?_)
+            have hidxLt : (rawDtFindDeclIdx in0 dtWordOff nDt.toNat
+                (BitVec.setWidth 32 spLeaf).toNat).toNat < 64 := by
+              dsimp [Arg.val] at hidxLtB; simpa [BitVec.ule] using hidxLtB
+            c0_hstraight
+            refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hbitB => ?_)
+            have hbit1 : ((inhabMask >>> (rawDtFindDeclIdx in0 dtWordOff nDt.toNat
+                (BitVec.setWidth 32 spLeaf).toNat).toNat) &&& 1#64) = 1#64 := by
+              have hne : ((inhabMask >>> (rawDtFindDeclIdx in0 dtWordOff nDt.toNat
+                  (BitVec.setWidth 32 spLeaf).toNat).toNat) &&& 1#64) ≠ 0#64 := by
+                dsimp [Arg.val, liftCmp, CmpOp.evalBits, lift2] at hbitB
+                have h0 := of_decide_eq_false hbitB
+                rwa [Nat.mod_eq_of_lt hidxLt] at h0
+              have hmod : ((inhabMask >>> (rawDtFindDeclIdx in0 dtWordOff nDt.toNat
+                  (BitVec.setWidth 32 spLeaf).toNat).toNat) &&& 1#64).toNat ≤ 1 := by
+                rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 1 from rfl,
+                  Nat.and_two_pow_sub_one_eq_mod _ 1]; omega
+              apply BitVec.eq_of_toNat_eq
+              have hnz : ((inhabMask >>> (rawDtFindDeclIdx in0 dtWordOff nDt.toNat
+                  (BitVec.setWidth 32 spLeaf).toNat).toNat) &&& 1#64).toNat ≠ 0 :=
+                fun hz => hne (BitVec.eq_of_toNat_eq hz)
+              rw [show (1#64 : BitVec 64).toNat = 1 from rfl]; omega
+            c0_hfast_nogrp_nobound
+            exact hJ1 fun _ => ⟨hidxLt, hbit1⟩
+          · have hndt : (spLeaf >>> 32) ≠ 9#64 := by
+              dsimp [Arg.val, liftCmp, CmpOp.evalBits, lift2] at hndtB
+              exact of_decide_eq_false hndtB
+            c0_hfast_nogrp_nobound
+            exact hJ1 fun h => absurd h hndt)
   · have hjGe : arW.toNat ≤ j.toNat :=
       bv32_ult_false (by dsimp [Arg.val] at hjgeB; exact hjgeB)
     have hjEq : j.toNat = arW.toNat := by omega
@@ -1251,7 +1348,13 @@ public theorem cpc_validate_dt_wp (Γ : Env)
   sorts.size = ph.nSorts.toNat ∧
   syms.size = ph.nSyms.toNat ∧
   (∀ s (hs : s < sorts.size),
-    rawSortPack in0 in0 ph.nSorts.toNat s = extSortPack (sorts[s]'hs) ∧ ExtSortOk (sorts[s]'hs)) ∧
+    let sp := rawSortPack in0 in0 ph.nSorts.toNat s
+    let sr := sortRecAt in0 (64 + 16 * s)
+    ((sp >>> 32) = 4#64 ∧
+      ∃ (ha : sr.a.toNat < s) (hb : sr.b.toNat < s),
+        sorts[s]'hs = .array (sorts[sr.a.toNat]'(by omega)) (sorts[sr.b.toNat]'(by omega))) ∨
+    ((sp >>> 32) ≠ 4#64 ∧
+      sp = extSortPack (sorts[s]'hs) ∧ ExtSortOk (sorts[s]'hs))) ∧
   (∀ y (hy : y < syms.size),
     let yr := symRecAt in0 (64 + 16 * (ph.nSorts.toNat + y))
     let (sk, fsig) := syms[y]'hy
@@ -1427,11 +1530,22 @@ private theorem validateDtCtorWire_of_rawDtCtorOk {in0 : List UInt8}
   rw [hcsPair] at hy
   rcases hy with ⟨hctorK, _, hargsLen, ⟨hretLt, hretEq⟩, hargsAt⟩
   have hkindEq : kind = .ctorSym := hctorK hck
+  have hnonArr : ∀ s (hs : s < sorts.size),
+      (rawSortPack in0 in0 (probHdrAt in0).toWire.nSorts.toNat s >>> 32) ≠ 4#64 →
+      rawSortPack in0 in0 (probHdrAt in0).toWire.nSorts.toNat s = extSortPack (sorts[s]'hs) ∧
+        ExtSortOk (sorts[s]'hs) := fun s hs hne => by
+    rcases hsM s hs with ⟨h4, _⟩ | ⟨_, h1, h2⟩
+    · exact absurd h4 hne
+    · exact ⟨h1, h2⟩
   have hdtIdLt : dtId < 2 ^ 32 := by
-    have hok := (hsM dw.sortId.toNat hdwSid).2; rw [hdwSort] at hok; exact hok
+    have hok := (hsM dw.sortId.toNat hdwSid)
+    rcases hok with ⟨_, _, _, harr⟩ | ⟨_, _, h2⟩
+    · rw [hdwSort] at harr; cases harr
+    · rw [hdwSort] at h2; exact h2
+  have hdtSpHi : (((9#64 <<< 32) ||| BitVec.ofNat 64 dtId) >>> 32) = 9#64 :=
+    bv64_tag_or_hi (by decide) hdtIdLt
   have hretDt : fsig.ret = .dt dtId := by
-    have h1 := (hsM _ hretLt).1
-    have h2 := (hsM _ hretLt).2
+    rcases hnonArr _ hretLt (by rw [hcretSp, hdtSpHi]; decide) with ⟨h1, h2⟩
     rw [hcretSp] at h1
     rw [hretEq]; exact extSortPack_inj h2 hdtIdLt h1.symm
   have hlenEq : fsig.args.length = cw.selSyms.size := hargsLen.trans hcar
@@ -1460,8 +1574,8 @@ private theorem validateDtCtorWire_of_rawDtCtorOk {in0 : List UInt8}
       have hsLen1 : selSig.args.length = 1 := hsargsLen.trans hsar
       rcases hsargsAt 0 (by omega) with ⟨hsargLt, hsargEq⟩
       have hsargDt : selSig.args[0]'(by omega) = .dt dtId := by
-        have h1 := (hsM _ hsargLt).1; have h2 := (hsM _ hsargLt).2
-        simp only [Nat.add_zero] at h1 hsargEq
+        simp only [Nat.add_zero] at hsargSp hsargEq hsargLt
+        rcases hnonArr _ hsargLt (by rw [hsargSp, hdtSpHi]; decide) with ⟨h1, h2⟩
         rw [hsargSp] at h1; rw [hsargEq]; exact extSortPack_inj h2 hdtIdLt h1.symm
       have hsargsList : selSig.args = [.dt dtId] := by
         cases hxs : selSig.args with
@@ -1474,10 +1588,17 @@ private theorem validateDtCtorWire_of_rawDtCtorOk {in0 : List UInt8}
           | cons _ _ => rw [hxs] at hsLen1; simp at hsLen1
       rcases hargsAt k hkLtA with ⟨hcaLt, hcaEq⟩
       have hsretEqArg : selSig.ret = fsig.args[k]'hkLtA := by
-        have h1 := (hsM _ hsretLt).1; have h2 := (hsM _ hsretLt).2
-        have h3 := (hsM _ hcaLt).1; have h4 := (hsM _ hcaLt).2
-        rw [hsretSp, h3] at h1
-        rw [hsretEq, hcaEq]; exact extSortPack_inj h2 h4 h1.symm
+        rw [hsretEq, hcaEq]
+        by_cases h4 :
+            (rawSortPack in0 in0 (probHdrAt in0).toWire.nSorts.toNat
+              (symRecAt in0 (64 + 16 * ((probHdrAt in0).toWire.nSorts.toNat +
+                (cw.selSyms[k]'hkLt).toNat))).ret_sort.toNat >>> 32) = 4#64
+        · have hsidEq := hsretSp.2 h4
+          simp only [hsidEq]
+        · rcases hnonArr _ hsretLt h4 with ⟨h1, h2⟩
+          rcases hnonArr _ hcaLt (by rwa [← hsretSp.1]) with ⟨h3, h4'⟩
+          rw [hsretSp.1, h3] at h1
+          exact extSortPack_inj h2 h4' h1.symm
       have hgetSel : syms[(cw.selSyms.toList[k]'(by simpa using hkLt)).toNat]? =
           some (selKind, selSig) := by
         have hidxEq : (cw.selSyms.toList[k]'(by simpa using hkLt)).toNat =
@@ -1549,7 +1670,12 @@ private theorem extractValidatedDtWires_of_rawDt {in0 : List UInt8}
     rcases hallDecls i hi with ⟨_, hsid, htag, _, _⟩
     have hsid' : (dts[i]'hi).sortId.toNat < sorts.size := by omega
     refine ⟨hsid', ?_⟩
-    have hm := hsM _ hsid'
+    have hm : rawSortPack in0 in0 (probHdrAt in0).toWire.nSorts.toNat (dts[i]'hi).sortId.toNat =
+        extSortPack (sorts[(dts[i]'hi).sortId.toNat]'hsid') ∧
+        ExtSortOk (sorts[(dts[i]'hi).sortId.toNat]'hsid') := by
+      rcases hsM _ hsid' with ⟨h4, _⟩ | ⟨_, h1, h2⟩
+      · rw [htag] at h4; exact absurd h4 (by decide)
+      · exact ⟨h1, h2⟩
     have hhi : (extSortPack (sorts[(dts[i]'hi).sortId.toNat]'hsid') >>> 32) = 9#64 := by
       rw [← hm.1]; exact htag
     have hdt := extSortPack_dt_of_hi hm.2 hhi
@@ -1719,7 +1845,11 @@ public theorem dtDeclsWfWithTablesB_of_rawDtTableOk {in0 : List UInt8}
     rw [hgetL]
     cases hst : sorts[idx]'hidx' with
     | dt d =>
-      have hm := hsM idx hidx'; rw [hst] at hm
+      have hm : rawSortPack in0 in0 (probHdrAt in0).toWire.nSorts.toNat idx =
+          extSortPack (SmtSort.dt d) ∧ ExtSortOk (SmtSort.dt d) := by
+        rcases hsM idx hidx' with ⟨_, _, _, harr⟩ | ⟨_, h1, h2⟩
+        · rw [hst] at harr; cases harr
+        · rw [hst] at h1 h2; exact ⟨h1, h2⟩
       have hspHi : (rawSortPack in0 in0 (probHdrAt in0).toWire.nSorts.toNat idx >>> 32) = 9#64 := by
         rw [hm.1]; exact bv64_tag_or_hi (by decide) hm.2
       have hspLo : (BitVec.setWidth 32 (rawSortPack in0 in0 (probHdrAt in0).toWire.nSorts.toNat
@@ -1832,50 +1962,59 @@ public theorem dtDeclsWfWithTablesB_of_rawDtTableOk {in0 : List UInt8}
       have hargEq' : ((specs[i]'(by omega)).2[ci]'(by omega))[aj]'haj = sorts[argSid]'has' := hargEq
       suffices hS : sortInhabitedWith declaredDts inhab (sorts[argSid]'has') = true by
         simpa [hargEq'] using hS
-      cases hst : sorts[argSid]'has' with
-      | dt d =>
-        have hm := hsM argSid has'; rw [hst] at hm
-        have hspHi : (rawSortPack in0 in0 (probHdrAt in0).toWire.nSorts.toNat argSid >>> 32) =
-          9#64 := by
-          rw [hm.1]; exact bv64_tag_or_hi (by decide) hm.2
-        have hspLo : (BitVec.setWidth 32 (rawSortPack in0 in0 (probHdrAt in0).toWire.nSorts.toNat
-          argSid)).toNat = d := by
-          rw [hm.1]; exact bv64_tag_or_lo hm.2
-        have hajLtAr : aj < ((symRecAt in0 (64 + 16 * ((probHdrAt in0).toWire.nSorts.toNat +
-            ((dts[i]'hi).ctors[ci]'hci').ctorSym.toNat))).kind_arity >>> 8).toNat := by
-          have := hcwOk.2.2.2.1; have := hargsInfo.1; omega
-        have hciIn := hcwInhab aj hajLtAr (by
-          change rawSortPack in0 in0 (probHdrAt in0).toWire.nSorts.toNat argSid >>> 32 = 9#64
-          exact hspHi)
-        have hciIn' : (rawDtFindDeclIdx in0 dtWordOff nDt d).toNat < 64 ∧
-            ((masks r >>> (rawDtFindDeclIdx in0 dtWordOff nDt d).toNat) &&& 1#64) = 1#64 := by
-          change (rawDtFindDeclIdx in0 dtWordOff nDt
-              (BitVec.setWidth 32 (rawSortPack in0 in0 (probHdrAt in0).toWire.nSorts.toNat
-                argSid)).toNat).toNat < 64 ∧
-            ((masks r >>> (rawDtFindDeclIdx in0 dtWordOff nDt
-              (BitVec.setWidth 32 (rawSortPack in0 in0 (probHdrAt in0).toWire.nSorts.toNat
-                argSid)).toNat).toNat) &&& 1#64) = 1#64 at hciIn
-          rwa [hspLo] at hciIn
-        have hneBad : rawDtFindDeclIdx in0 dtWordOff nDt d ≠ 0xFFFFFFFFFFFFFFFF#64 := by
-          intro hbad; rw [hbad] at hciIn'; exact absurd hciIn'.1 (by decide)
-        rw [rawDtFindDeclIdx_eq_go in0 dtWordOff nDt d dts hdec] at hneBad
-        rcases rawDtFindDeclIdx_go_sound rfl hneBad (by simp; omega) with ⟨dk, hdk, hidxEq, _, _,
-          hdkd⟩
-        have hdk' : dk < dts.size := by simpa using hdk
-        have hidxNat : (rawDtFindDeclIdx in0 dtWordOff nDt d).toNat = dk := by
-          rw [rawDtFindDeclIdx_eq_go in0 dtWordOff nDt d dts hdec, hidxEq,
-            bv64_ofNat_toNat_of_lt (by omega), Nat.zero_add]
-        rw [hidxNat] at hciIn'
-        have hinInhab : inhab.contains d = true := by
-          have h1 := hcov dk hdk' hciIn'.2
-          rwa [show declDtId dk hdk' = d from hdkd] at h1
-        have hmemDecl : d ∈ declaredDts := by
-          have hget : declaredDts[dk]'(by omega) = d := by rw [hdeclGet dk hdk']; exact hdkd
-          rw [← hget]; exact List.getElem_mem (by omega)
-        unfold sortInhabitedWith
-        rw [List.contains_iff_mem.mpr hmemDecl, hinInhab]; rfl
-      | array _ _ => exact absurd (hsM argSid has').2 (by rw [hst]; simp [ExtSortOk])
-      | _ => rfl
+      have hajLtAr : aj < ((symRecAt in0 (64 + 16 * ((probHdrAt in0).toWire.nSorts.toNat +
+          ((dts[i]'hi).ctors[ci]'hci').ctorSym.toNat))).kind_arity >>> 8).toNat := by
+        have := hcwOk.2.2.2.1; have := hargsInfo.1; omega
+      rcases hcwInhab aj hajLtAr with ⟨leafSid, hunw, hleafOk⟩
+      have hrecInhab : ∀ (sid : Nat) (hsid : sid < sorts.size),
+          rawUnwrapArraySort in0 (probHdrAt in0).toWire.nSorts.toNat sid = some leafSid →
+          sortInhabitedWith declaredDts inhab (sorts[sid]'hsid) = true := by
+        intro sid
+        induction sid using Nat.strongRecOn with
+        | ind sid ihS =>
+          intro hsid hunwS
+          rcases hsM sid hsid with ⟨h4, _, hb, harrEq⟩ | ⟨hne4, h1, h2⟩
+          · rw [harrEq]; dsimp only [sortInhabitedWith]
+            unfold rawUnwrapArraySort at hunwS
+            simp only [h4, ↓reduceIte, hb, ↓reduceDIte] at hunwS
+            exact ihS _ hb (by omega) hunwS
+          · unfold rawUnwrapArraySort at hunwS
+            simp only [hne4, ↓reduceIte, Option.some.injEq] at hunwS
+            subst hunwS
+            cases hst : sorts[sid]'hsid with
+            | dt d =>
+              rw [hst] at h1 h2
+              have hspHi : (rawSortPack in0 in0 (probHdrAt in0).toWire.nSorts.toNat sid >>> 32) =
+                  9#64 := by
+                rw [h1]; exact bv64_tag_or_hi (by decide) h2
+              have hspLo : (BitVec.setWidth 32 (rawSortPack in0 in0
+                  (probHdrAt in0).toWire.nSorts.toNat sid)).toNat = d := by
+                rw [h1]; exact bv64_tag_or_lo h2
+              have hciIn := hleafOk hspHi
+              have hciIn' : (rawDtFindDeclIdx in0 dtWordOff nDt d).toNat < 64 ∧
+                  ((masks r >>> (rawDtFindDeclIdx in0 dtWordOff nDt d).toNat) &&& 1#64) = 1#64 := by
+                dsimp only at hciIn; rwa [hspLo] at hciIn
+              have hneBad : rawDtFindDeclIdx in0 dtWordOff nDt d ≠ 0xFFFFFFFFFFFFFFFF#64 := by
+                intro hbad; rw [hbad] at hciIn'; exact absurd hciIn'.1 (by decide)
+              rw [rawDtFindDeclIdx_eq_go in0 dtWordOff nDt d dts hdec] at hneBad
+              rcases rawDtFindDeclIdx_go_sound rfl hneBad (by simp; omega) with
+                ⟨dk, hdk, hidxEq, _, _, hdkd⟩
+              have hdk' : dk < dts.size := by simpa using hdk
+              have hidxNat : (rawDtFindDeclIdx in0 dtWordOff nDt d).toNat = dk := by
+                rw [rawDtFindDeclIdx_eq_go in0 dtWordOff nDt d dts hdec, hidxEq,
+                  bv64_ofNat_toNat_of_lt (by omega), Nat.zero_add]
+              rw [hidxNat] at hciIn'
+              have hinInhab : inhab.contains d = true := by
+                have hc1 := hcov dk hdk' hciIn'.2
+                rwa [show declDtId dk hdk' = d from hdkd] at hc1
+              have hmemDecl : d ∈ declaredDts := by
+                have hget : declaredDts[dk]'(by omega) = d := by rw [hdeclGet dk hdk']; exact hdkd
+                rw [← hget]; exact List.getElem_mem (by omega)
+              unfold sortInhabitedWith
+              rw [List.contains_iff_mem.mpr hmemDecl, hinInhab]; rfl
+            | array _ _ => rw [hst] at h2; exact absurd h2 (by simp [ExtSortOk])
+            | _ => rfl
+      exact hrecInhab argSid has' hunw
     have hfix : ∀ (k r : Nat) (inhab : List Nat), r + k = dts.size →
         (∀ i (hi : i < dts.size), ((masks r >>> i) &&& 1#64) = 1#64 →
           inhab.contains (declDtId i hi) = true) →

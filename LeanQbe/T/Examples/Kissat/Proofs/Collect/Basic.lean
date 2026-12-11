@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Collect.Base
 import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
 
 /-!
 # Shared Pure Helper Lemmas for `Proofs.Collect` (`Proofs.Collect.Basic`)
@@ -27,13 +28,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Collect
 
 /-! ## 1. BitVec & `array (t := i32)` Split Helpers -/
 
-public theorem array_i32_split_at (a : BitVec 64) (xs : List (BitVec 32)) (k : Nat)
-    (hk : k ≤ xs.length) :
-    array (t := i32) a xs =
-      (array (t := i32) a (xs.take k) ⋆
-        array (t := i32) (a + BitVec.ofNat 64 (4 * k)) (xs.drop k)) := by
-  have h := (array_isArray i32 4 rfl).append a (xs.take k) (xs.drop k)
-  rwa [List.take_append_drop, List.length_take_of_le hk] at h
+export LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit (array_i32_split_at)
 
 public theorem bv64_add3_zext_toNat (sz : BitVec 32) :
     ((3 : BitVec 64) + sz.setWidth 64).toNat = 3 + sz.toNat := by grind

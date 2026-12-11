@@ -98,8 +98,7 @@ theorem totalDivRemLoop_licm_zero_spec (Γ : Env) (a : BitVec 64) (m : Mem 64) (
     refine wp_loop1 _ _
       (fun k (x : Tup Val [i64, i64]) m' => k = 0 ∧ x.1 = 0#64 ∧ x.2.1 = 0#64 ∧ m' = m) ?_ ?_
     · rintro _ _ ⟨i, acc, ⟨⟩⟩ m' _ ⟨_, rfl, rfl, rfl⟩
-      simp only [wp, Op.wp, op2, vals, Arg.val, OpCode.wp_cmp, liftCmp, CmpOp.evalBits,
-        Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, cast_eq]
+      simp only [wp, Op.wp, op2, vals, Arg.val, OpCode.wp_cmp, liftCmp, CmpOp.evalBits, cast_eq]
       exact ⟨fun _ => ⟨trivial, trivial⟩, fun h => by simp at h⟩
     · intro J hJ
       dsimp only [wp, vals, Arg.val]

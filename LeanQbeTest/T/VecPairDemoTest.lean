@@ -413,7 +413,7 @@ theorem vecMixStream_x64_eventually
           (bytes p1 bs1 ⋆ bytes p2 bs2 ⋆ bytes po (vecMixBytes bs1 bs2)) ⋆
           region (s.regs.get64 .rsp - BitVec.ofNat 64 (compiled.bound "vecMixStream"))
             (compiled.bound "vecMixStream" + 8) ⋆ R))
-      ⟨s, Labels.label "vecMixStream"⟩ := by
+      ⟨s, Kraken.Labels.label! "vecMixStream"⟩ := by
   have hfn : x64Target.FnSpec compiled.host "vecMixStream"
       (vecPairDemoEnv "vecMixStream" [i64, i64, i64, i64, i64, i64] [i64])
       (compiled.bound "vecMixStream") 0 :=
@@ -462,7 +462,7 @@ theorem vecArxBridge_x64_eventually
           (bytes p1 bs1 ⋆ bytes p2 bs2 ⋆ bytes po (vecArxBridgeBytes bs1 bs2)) ⋆
           region (s.regs.get64 .rsp - BitVec.ofNat 64 (compiled.bound "vecArxBridge"))
             (compiled.bound "vecArxBridge" + 8) ⋆ R))
-      ⟨s, Labels.label "vecArxBridge"⟩ := by
+      ⟨s, Kraken.Labels.label! "vecArxBridge"⟩ := by
   have hfn : x64Target.FnSpec compiled.host "vecArxBridge"
       (vecPairDemoEnv "vecArxBridge" [i64, i64, i64, i64, i64, i64] [i64])
       (compiled.bound "vecArxBridge") 0 :=

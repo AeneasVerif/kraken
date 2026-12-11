@@ -40,7 +40,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.W3X64CmovMaskScrTest
 
-open Kraken LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2
+open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2
 open LeanQbeTest.T.X64DirPreds LeanQbeTest.T.Common.AxiomAudit
 
 /-! ## 1. Direct ISel `rfl` Checks -/

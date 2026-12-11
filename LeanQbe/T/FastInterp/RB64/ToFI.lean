@@ -102,6 +102,8 @@ def CoreOp.toFI : CoreOp → FastInterp.Instr
   | .subb d0 d1 a b c => .subb d0 d1 a b c mask64
   | .umulw d0 d1 a b => .umulw d0 d1 a b 64 mask64
   | .bcall fn ab rb => .call fn ab rb
+  | .bcallt tblIdx idxSlot ab rb ar rc => .callTable tblIdx idxSlot ab rb ar rc
+  | .stackAddr d off => .stackAddr d off
   | .bret rb => .ret rb
   | .trap => .trap
 
@@ -148,11 +150,14 @@ def Instr.toFI : Instr → FastInterp.Instr
   | .fbr i => i.toFI
 
 /-- Total PC-preserving structural translation `RB64.Prog → FastInterp.Prog`.
-Preserves `fns` and `fnNames` definitionally (`rfl`). -/
+Preserves `fns`, `fnNames`, `callTables`, `fnStackBytes`, and `spInit` definitionally (`rfl`). -/
 def Prog.toFI (P : Prog) : FastInterp.Prog :=
   { code := P.code.map Instr.toFI
     fns := P.fns
-    fnNames := P.fnNames }
+    fnNames := P.fnNames
+    callTables := P.callTables
+    fnStackBytes := P.fnStackBytes
+    spInit := P.spInit }
 
 /-! ## Linear Left-Inverse (`Instr.fromFI?`) for $O(N)$ Injectivity -/
 
@@ -297,6 +302,9 @@ def Instr.fromFI? : FastInterp.Instr → Option Instr
   | .jmp tgt => some (.core (.jmp tgt))
   | .jnz c tgt => some (.core (.bnez c tgt))
   | .call fn ab rb => some (.core (.bcall fn ab rb))
+  | .callTable tblIdx idxSlot ab rb ar rc =>
+    some (.core (.bcallt tblIdx idxSlot ab rb ar rc))
+  | .stackAddr d off => some (.core (.stackAddr d off))
   | .ret rb => some (.core (.bret rb))
   | .trap => some (.core .trap)
   | .jeq a b tgt => some (.core (.beq a b tgt))

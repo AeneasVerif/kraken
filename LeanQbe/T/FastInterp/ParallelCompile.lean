@@ -293,6 +293,28 @@ public theorem map_cloneFnMetaElem_eq (fm : Array (Nat × Nat)) :
   intro i h1 h2
   simp [cloneFnMetaElem_eq]
 
+@[expose] public def cloneSymList : List Sym → List Sym
+  | [] => []
+  | s :: ss => s :: cloneSymList ss
+
+public theorem cloneSymList_eq (ss : List Sym) : cloneSymList ss = ss := by
+  induction ss with
+  | nil => rfl
+  | cons s ss ih => simp [cloneSymList, ih]
+
+@[expose] public def cloneCallTableKey (k : CallTableKey) : CallTableKey :=
+  (⟨k.1.name, cloneSymList k.1.targets⟩, cloneTyList k.2.1, cloneTyList k.2.2)
+
+public theorem cloneCallTableKey_eq (k : CallTableKey) : cloneCallTableKey k = k := by
+  rcases k with ⟨⟨nm, tgts⟩, as, rs⟩
+  simp [cloneCallTableKey, cloneSymList_eq, cloneTyList_eq]
+
+public theorem map_cloneCallTableKey_eq (ct : List CallTableKey) :
+    ct.map cloneCallTableKey = ct := by
+  induction ct with
+  | nil => rfl
+  | cons k ks ih => simp [cloneCallTableKey_eq, ih]
+
 @[expose] public def checkAndSizeFn (sigs : List SigEntry) (fn : Fn) :
     Except CompileError (TFlatFn × Nat) :=
   match reifyCheckFnErr sigs fn with
@@ -300,8 +322,9 @@ public theorem map_cloneFnMetaElem_eq (fm : Array (Nat × Nat)) :
   | .ok ff => .ok (ff, size { depth := ff.as.length, lbls := [] } ff.body)
 
 @[expose] public def emitAtTFlatFn (fnTable : List FnEntry) (fnMeta : Array (Nat × Nat))
-    (p : TFlatFn × Nat) : Except CompileError (Array Instr × FnInfo × String) :=
-  compileTFlatStep fnTable fnMeta p.2 p.1
+    (ctTable : List CallTableKey := []) (p : TFlatFn × Nat) :
+    Except CompileError (Array Instr × FnInfo × String) :=
+  compileTFlatStep fnTable fnMeta p.2 p.1 ctTable
 
 @[expose] public def checkPass1Seq :
     List (Except CompileError (TFlatFn × Nat)) → Nat →
@@ -315,19 +338,19 @@ public theorem map_cloneFnMetaElem_eq (fm : Array (Nat × Nat)) :
       | .error e => .error e
       | .ok (flatRest, entriesRest, tot) => .ok (ff :: flatRest, (ff, cur) :: entriesRest, tot)
 
-@[expose] public def foldPass2Seq :
+@[expose] public def foldPass2Seq (callTables : Array (Array UInt32) := #[]) :
     List (Except CompileError (Array Instr × FnInfo × String)) →
     Array Instr → Array FnInfo → Array String → Except CompileError Prog
   | [], codeAcc, infoAcc, nameAcc =>
-    if !(codeAcc.size < 2 ^ 32 && infoAcc.size < 2 ^ 32) then
+    if !(codeAcc.size < 2 ^ 32 && infoAcc.size < 2 ^ 32 && callTables.size < 2 ^ 32) then
       .error .codeOverflow
     else
-      .ok { code := codeAcc, fns := infoAcc, fnNames := nameAcc }
+      .ok { code := codeAcc, fns := infoAcc, fnNames := nameAcc, callTables := callTables }
   | res :: ress, codeAcc, infoAcc, nameAcc =>
     match res with
     | .error e => .error e
     | .ok (codeArr, info, nm) =>
-      foldPass2Seq ress (codeAcc ++ codeArr) (infoAcc.push info) (nameAcc.push nm)
+      foldPass2Seq callTables ress (codeAcc ++ codeArr) (infoAcc.push info) (nameAcc.push nm)
 
 @[expose] public def mkPass1Worker (sigs : List SigEntry) (_ : Unit) :
     { f : Fn → Except CompileError (TFlatFn × Nat) // ∀ a, f a = checkAndSizeFn sigs a } :=
@@ -336,14 +359,16 @@ public theorem map_cloneFnMetaElem_eq (fm : Array (Nat × Nat)) :
   ⟨checkAndSizeFn sigsL, fun a => by rw [hs]⟩
 
 @[expose] public def mkPass2Worker (fnTable : List FnEntry) (fnMeta : Array (Nat × Nat))
-    (_ : Unit) :
+    (ctTable : List CallTableKey := []) (_ : Unit) :
     { f : TFlatFn × Nat → Except CompileError (Array Instr × FnInfo × String) //
-      ∀ a, f a = emitAtTFlatFn fnTable fnMeta a } :=
+      ∀ a, f a = emitAtTFlatFn fnTable fnMeta ctTable a } :=
   let ftL := fnTable.map cloneFnEntry
   let fmL := fnMeta.map cloneFnMetaElem
+  let ctL := ctTable.map cloneCallTableKey
   have hft : ftL = fnTable := map_cloneFnEntry_eq fnTable
   have hfm : fmL = fnMeta := map_cloneFnMetaElem_eq fnMeta
-  ⟨emitAtTFlatFn ftL fmL, fun a => by rw [hft, hfm]⟩
+  have hct : ctL = ctTable := map_cloneCallTableKey_eq ctTable
+  ⟨emitAtTFlatFn ftL fmL ctL, fun a => by rw [hft, hfm, hct]⟩
 
 /-- Parallel two-pass compiler matching `FastInterp.compile M` (`1x reifyFunc` per function):
 1. Reifies, validates, and computes function code sizes in parallel (`Task.spawn`), then scans
@@ -367,9 +392,11 @@ public theorem map_cloneFnMetaElem_eq (fm : Array (Nat × Nat)) :
     | .ok (flatFns, fnEntries, totCode) =>
       let fnTable := flatFns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)
       let fnMeta := (flatFns.map fun fn => (fn.as.length, fn.rs.length)).toArray
-      let pass2 := parMapListCore workers threshold (emitAtTFlatFn fnTable fnMeta)
-        (mkPass2Worker fnTable fnMeta) fnEntries
-      foldPass2Seq pass2.1 (Array.mkEmpty totCode)
+      let ctKeys := collectFnsCallTables flatFns
+      let callTables := resolveCallTables fnTable ctKeys
+      let pass2 := parMapListCore workers threshold (emitAtTFlatFn fnTable fnMeta ctKeys)
+        (mkPass2Worker fnTable fnMeta ctKeys) fnEntries
+      foldPass2Seq callTables pass2.1 (Array.mkEmpty totCode)
         (Array.mkEmpty M.fns.length) (Array.mkEmpty M.fns.length)
 
 private theorem checkPass1Seq_err (sigs : List SigEntry) :
@@ -406,9 +433,11 @@ private theorem checkPass1Seq_ok (sigs : List SigEntry) :
       (fnEntries : List (TFlatFn × Nat)) (tot : Nat),
       checkPass1Seq (fns.map (checkAndSizeFn sigs)) cur = .ok (flatFns, fnEntries, tot) →
       reifyCheckFns sigs fns = .ok flatFns ∧
-        ∀ fnTable fnMeta codeAcc infoAcc nameAcc, codeAcc.size = cur →
-          foldPass2Seq (fnEntries.map (emitAtTFlatFn fnTable fnMeta)) codeAcc infoAcc nameAcc =
-            compileTFlatFnsLoop fnTable fnMeta flatFns codeAcc infoAcc nameAcc := by
+        ∀ fnTable fnMeta ctTable callTables codeAcc infoAcc nameAcc, codeAcc.size = cur →
+          foldPass2Seq callTables (fnEntries.map (emitAtTFlatFn fnTable fnMeta ctTable))
+              codeAcc infoAcc nameAcc =
+            compileTFlatFnsLoop fnTable fnMeta ctTable callTables flatFns
+              codeAcc infoAcc nameAcc := by
   intro fns
   induction fns with
   | nil =>
@@ -417,7 +446,7 @@ private theorem checkPass1Seq_ok (sigs : List SigEntry) :
     obtain ⟨rfl, rfl, rfl⟩ := Except.ok.inj h
     constructor
     · rfl
-    · intro fnTable fnMeta codeAcc infoAcc nameAcc _
+    · intro fnTable fnMeta ctTable callTables codeAcc infoAcc nameAcc _
       simp only [List.map_nil, foldPass2Seq, compileTFlatFnsLoop]
   | cons fn rest ih =>
     intro cur flatFns fnEntries tot h
@@ -441,11 +470,11 @@ private theorem checkPass1Seq_ok (sigs : List SigEntry) :
         obtain ⟨hReifyRest, hLoopRest⟩ := ih _ _ _ _ h1
         constructor
         · rw [hReifyRest]
-        · intro fnTable fnMeta codeAcc infoAcc nameAcc hSzAcc
+        · intro fnTable fnMeta ctTable callTables codeAcc infoAcc nameAcc hSzAcc
           simp only [List.map_cons, foldPass2Seq, emitAtTFlatFn, compileTFlatFnsLoop]
           have hCur : cur = codeAcc.size := hSzAcc.symm
           rw [← hCur]
-          cases hStep : compileTFlatStep fnTable fnMeta cur ff with
+          cases hStep : compileTFlatStep fnTable fnMeta cur ff ctTable with
           | error e => rfl
           | ok res =>
             rcases res with ⟨codeArr, info, nm⟩
@@ -454,11 +483,12 @@ private theorem checkPass1Seq_ok (sigs : List SigEntry) :
             split at hStep; · cases hStep
             obtain ⟨rfl, rfl, rfl⟩ := Except.ok.inj hStep
             have hNewSz : (codeAcc ++ (emit cur
-                { depth := ff.as.length, lbls := [], fnTable := fnTable } ff.body).toArray).size =
+                { depth := ff.as.length, lbls := [], fnTable := fnTable,
+                  ctTable := ctTable } ff.body).toArray).size =
                 cur + size { depth := ff.as.length, lbls := [] } ff.body := by
               rw [Array.size_append, hSzAcc, List.size_toArray]
               exact congrArg (cur + ·) (emit_length cur _ ff.body)
-            exact hLoopRest fnTable fnMeta _ _ _ hNewSz
+            exact hLoopRest fnTable fnMeta ctTable callTables _ _ _ hNewSz
 
 private theorem array_mkEmpty_eq_empty {α : Type} (n : Nat) :
     (Array.mkEmpty n : Array α) = #[] := by
@@ -494,14 +524,16 @@ public theorem compilePar_eq (M : Module)
             M.fns 0 flatFns fnEntries totCode h1
           let fnTable := flatFns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)
           let fnMeta := (flatFns.map fun fn => (fn.as.length, fn.rs.length)).toArray
-          have hp2 : (parMapListCore workers threshold (emitAtTFlatFn fnTable fnMeta)
-              (mkPass2Worker fnTable fnMeta) fnEntries).1 =
-              fnEntries.map (emitAtTFlatFn fnTable fnMeta) :=
+          let ctKeys := collectFnsCallTables flatFns
+          let callTables := resolveCallTables fnTable ctKeys
+          have hp2 : (parMapListCore workers threshold (emitAtTFlatFn fnTable fnMeta ctKeys)
+              (mkPass2Worker fnTable fnMeta ctKeys) fnEntries).1 =
+              fnEntries.map (emitAtTFlatFn fnTable fnMeta ctKeys) :=
             (parMapListCore workers threshold _ _ fnEntries).2
           rw [hReifyOk]
           dsimp only
           rw [hp2, array_mkEmpty_eq_empty, array_mkEmpty_eq_empty, array_mkEmpty_eq_empty]
-          exact hLoop fnTable fnMeta #[] #[] #[] rfl
+          exact hLoop fnTable fnMeta ctKeys callTables #[] #[] #[] rfl
 
 /-! ## Parallel `FastInterp.slotAlloc` and `FastInterp.fuse` -/
 
@@ -616,7 +648,8 @@ then emits bytecode sequentially with `emitAllSlotFns`. -/
       rw [res.2, Array.size_ofFn]
     match foldSlotBuilds P res.1 hSz 0 (Array.mkEmpty P.fns.size) 0 false with
     | none => P
-    | some (builds, _) => emitAllSlotFns P.fnNames builds 0 0 #[] #[]
+    | some (builds, _) =>
+      Prog.copyStackMeta P (emitAllSlotFns P.fnNames builds 0 0 #[] #[] P.callTables)
 
 /-- `slotAllocPar` returns the exact bit-identical `Prog` as `FastInterp.slotAlloc P`. -/
 public theorem slotAllocPar_eq (P : Prog)
@@ -647,10 +680,12 @@ public theorem slotAllocPar_eq (P : Prog)
         simp [hEq, g, slices]
       change (match foldSlotBuilds P res.1 hRes 0 (Array.mkEmpty P.fns.size) 0 false with
         | none => P
-        | some (builds, _) => emitAllSlotFns P.fnNames builds 0 0 #[] #[]) =
+        | some (builds, _) =>
+          Prog.copyStackMeta P (emitAllSlotFns P.fnNames builds 0 0 #[] #[] P.callTables)) =
         match buildAllSlotFns P 0 #[] 0 false with
         | none => P
-        | some (builds, _) => emitAllSlotFns P.fnNames builds 0 0 #[] #[]
+        | some (builds, _) =>
+          Prog.copyStackMeta P (emitAllSlotFns P.fnNames builds 0 0 #[] #[] P.callTables)
       rw [array_mkEmpty_eq_empty,
         foldSlotBuilds_eq_buildAllSlotFns P res.1 hRes hSpec 0 #[] 0 false]
 
@@ -751,7 +786,8 @@ and scan verification across `workers` tasks, then emits fused code sequentially
       rw [res.2, Array.size_ofFn]
     match foldFuseBuilds P res.1 hSz 0 (Array.mkEmpty P.fns.size) 0 false with
     | none => P
-    | some (builds, _) => emitAllFns P.fnNames builds 0 0 #[] #[]
+    | some (builds, _) =>
+      Prog.copyStackMeta P (emitAllFns P.fnNames builds 0 0 #[] #[] P.callTables)
 
 /-- `fuseCorePar` returns the exact bit-identical `Prog` as `fuseCore P`. -/
 public theorem fuseCorePar_eq (P : Prog)
@@ -782,10 +818,12 @@ public theorem fuseCorePar_eq (P : Prog)
         simp [hEq, g, slices]
       change (match foldFuseBuilds P res.1 hRes 0 (Array.mkEmpty P.fns.size) 0 false with
         | none => P
-        | some (builds, _) => emitAllFns P.fnNames builds 0 0 #[] #[]) =
+        | some (builds, _) =>
+          Prog.copyStackMeta P (emitAllFns P.fnNames builds 0 0 #[] #[] P.callTables)) =
         match buildAllFns P 0 #[] 0 false with
         | none => P
-        | some (builds, _) => emitAllFns P.fnNames builds 0 0 #[] #[]
+        | some (builds, _) =>
+          Prog.copyStackMeta P (emitAllFns P.fnNames builds 0 0 #[] #[] P.callTables)
       rw [array_mkEmpty_eq_empty, foldFuseBuilds_eq_buildAllFns P res.1 hRes hSpec 0 #[] 0 false]
 
 @[expose] public def cleanJmpWorker (fns : Array FnInfo) (slices : Array (Array Instr))
@@ -814,7 +852,7 @@ public theorem fuseCorePar_eq (P : Prog)
       ⟨cloneFnInfo P.fns[i.1], slices[i.1]'(Nat.lt_of_lt_of_eq i.2 hSlices.symm)⟩
     let res := parEvalFinLptCore workers threshold costs P.fns.size g mkItem
       (cleanJmpWorker P.fns slices hSlices)
-    let out := packSlicesZero P.fnNames P.fns res.1
+    let out := packSlicesFor P res.1
     if out.wf && progClosed out then out else P
 
 /-- `cleanProgJmpsPar` returns the exact bit-identical `Prog` as `cleanProgJmps P`. -/

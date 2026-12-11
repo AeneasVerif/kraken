@@ -25,7 +25,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.Claims.Arm64.BitblastArisca
 
-open Std.Tactic.BVDecide Std.ExtHashMap Kraken LeanQbe.T LeanQbe.T.Arm64
+open Std.Tactic.BVDecide Std.ExtHashMap LeanQbe.T LeanQbe.T.Arm64
+open Kraken (Labels)
 open LeanQbe.T.Arm64.AriscaCertWasmFull LeanQbe.T.Arm64.BitblastAriscaCert
 open LeanQbe.T.Examples.Bitblast LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Spec.ArtSolver
@@ -141,7 +142,7 @@ theorem ba_arm64_unsat_eventually [hh : Host] {maxBG : Nat}
             region (s.regs.SP.toBitVec -
                 BitVec.ofNat 64 (ALinked.baCert.bound "bv_solve_bytes_arisca"))
               (ALinked.baCert.bound "bv_solve_bytes_arisca") ⋆ Rext) st.data.dmem)
-      ⟨s, Labels.label "bv_solve_bytes_arisca"⟩ :=
+      ⟨s, Labels.label! "bv_solve_bytes_arisca"⟩ :=
   T.Arm64.BitblastAriscaCert.ba_arm64_unsat_eventually hdec haux hsub hwf hname hmem hft hmemTopo
     guestCert hacyc hbound k_g k_h hc_g hc_h hu progPtr progLen vmCtx fuel workPtr workCap progBytes
     memBase memLen memCap R hplen hwmem s ra Rext hx0 hx1 hx2 hx3 hx4 hx5 hra hsp hmemS
@@ -181,7 +182,7 @@ theorem ba_arm64_unsat_nv [hh : Host] {maxBG : Nat}
             region (0x20000#64 -
                 BitVec.ofNat 64 (ALinked.baCert.bound "bv_solve_bytes_arisca"))
               (ALinked.baCert.bound "bv_solve_bytes_arisca") ⋆ Rext) st.data.dmem)
-      ⟨ba_arm64_nv_state, Labels.label "bv_solve_bytes_arisca"⟩ :=
+      ⟨ba_arm64_nv_state, Labels.label! "bv_solve_bytes_arisca"⟩ :=
   T.Arm64.BitblastAriscaCert.ba_arm64_unsat_nv hdec haux hsub hwf hname hmem hft hmemTopo
     guestCert hacyc hbound k_g k_h hc_g hc_h hu
 /-- Honest-name alias for `ba_arm64_unsat_nv` (termination + frame; no `X0 = 20#64` verdict). -/

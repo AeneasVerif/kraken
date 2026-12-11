@@ -753,6 +753,36 @@ private def elemHasDefaultInit? (st : MonoState) (elem : QualType) : Option Stri
   | some cls => if clsNeedsInitInMono st [] cls then some cls else none
   | none => none
 
+private def mkMoveOnlySpecials (clsNm : String) (constRefSelf rvalRefSelf retRefSelf : QualType)
+    (extraCtors : List CtorDecl) (moveFields : List (String × CppExpr))
+    (assignPfx : List CppStmt) : List CtorDecl × List AssignOpDecl :=
+  let moveCtor : CtorDecl := {
+    className := clsNm, params := [{ ty := rvalRefSelf, name := some "other" }]
+    inits := moveFields.map fun (f, _) => { fieldName := f, args := [.field (.var "other") f] }
+    body := some (moveFields.map fun (f, z) => .assign (.dot (.var "other") f) none z)
+    isInline := true
+  }
+  let ctors := extraCtors ++ [
+    { className := clsNm, params := [{ ty := constRefSelf, name := some "other" }],
+      isDeleted := true },
+    moveCtor
+  ]
+  let assignOps : List AssignOpDecl := [
+    { className := clsNm, retTy := retRefSelf,
+      param := { ty := constRefSelf, name := some "other" }, isDeleted := true },
+    { className := clsNm, retTy := retRefSelf,
+      param := { ty := rvalRefSelf, name := some "other" }
+      body := some [
+        .ifStmt (.binary .ne .thisExpr (.unary .addrOf (.var "other")))
+          (.block (assignPfx ++
+            moveFields.map (fun (f, _) => .assign (.var f) none (.field (.var "other") f)) ++
+            moveFields.map (fun (f, z) => .assign (.dot (.var "other") f) none z))) none,
+        .retStmt [.unary .deref .thisExpr]
+      ]
+      isInline := true }
+  ]
+  (ctors, assignOps)
+
 private def synthesizeUniquePtrClass (st : MonoState) (elem : QualType) :
     Except String ClassDecl := do
   let sym := st.sym
@@ -866,6 +896,21 @@ private def synthesizeUniquePtrClass (st : MonoState) (elem : QualType) :
       isStatic := true, isInline := true
     }]
 
+  let (uptrCtors, uptrAssignOps) := mkMoveOnlySpecials clsNm constRefSelf rvalRefSelf retRefSelf [
+    { className := clsNm, params := []
+      inits := [{ fieldName := "m_ptr", args := [.nullptr] },
+                { fieldName := "m_heap", args := [.nullptr] }]
+      body := some [], isInline := true },
+    { className := clsNm, params := [{ ty := ptrTy, name := some "p" }]
+      inits := [{ fieldName := "m_ptr", args := [.var "p"] },
+                { fieldName := "m_heap", args := [.nullptr] }]
+      body := some [], isExplicit := false, isInline := true },
+    { className := clsNm
+      params := [{ ty := voidPtrTy, name := some "h" }, { ty := ptrTy, name := some "p" }]
+      inits := [{ fieldName := "m_ptr", args := [.var "p"] },
+                { fieldName := "m_heap", args := [.var "h"] }]
+      body := some [], isInline := true }
+  ] [("m_ptr", .nullptr), ("m_heap", .nullptr)] [.exprStmt (.call ["reset"] false [])]
   pure {
     name := clsNm
     isClass := true
@@ -873,64 +918,8 @@ private def synthesizeUniquePtrClass (st : MonoState) (elem : QualType) :
       { name := some "m_ptr", ty := ptrTy, access := .private_ },
       { name := some "m_heap", ty := voidPtrTy, access := .private_ }
     ]
-    ctors := [
-      {
-        className := clsNm, params := []
-        inits := [{ fieldName := "m_ptr", args := [.nullptr] },
-                  { fieldName := "m_heap", args := [.nullptr] }]
-        body := some [], isInline := true
-      },
-      {
-        className := clsNm, params := [{ ty := ptrTy, name := some "p" }]
-        inits := [{ fieldName := "m_ptr", args := [.var "p"] },
-                  { fieldName := "m_heap", args := [.nullptr] }]
-        body := some [], isExplicit := false, isInline := true
-      },
-      {
-        className := clsNm
-        params := [{ ty := voidPtrTy, name := some "h" }, { ty := ptrTy, name := some "p" }]
-        inits := [{ fieldName := "m_ptr", args := [.var "p"] },
-                  { fieldName := "m_heap", args := [.var "h"] }]
-        body := some [], isInline := true
-      },
-      {
-        className := clsNm, params := [{ ty := constRefSelf, name := some "other" }]
-        isDeleted := true
-      },
-      {
-        className := clsNm, params := [{ ty := rvalRefSelf, name := some "other" }]
-        inits := [{ fieldName := "m_ptr", args := [.field (.var "other") "m_ptr"] },
-                  { fieldName := "m_heap", args := [.field (.var "other") "m_heap"] }]
-        body := some [
-          .assign (.dot (.var "other") "m_ptr") none .nullptr,
-          .assign (.dot (.var "other") "m_heap") none .nullptr
-        ]
-        isInline := true
-      }
-    ]
-    assignOps := [
-      {
-        className := clsNm, retTy := retRefSelf
-        param := { ty := constRefSelf, name := some "other" }
-        isDeleted := true
-      },
-      {
-        className := clsNm, retTy := retRefSelf
-        param := { ty := rvalRefSelf, name := some "other" }
-        body := some [
-          .ifStmt (.binary .ne .thisExpr (.unary .addrOf (.var "other")))
-            (.block [
-              .exprStmt (.call ["reset"] false []),
-              .assign (.var "m_ptr") none (.field (.var "other") "m_ptr"),
-              .assign (.var "m_heap") none (.field (.var "other") "m_heap"),
-              .assign (.dot (.var "other") "m_ptr") none .nullptr,
-              .assign (.dot (.var "other") "m_heap") none .nullptr
-            ]) none,
-          .retStmt [.unary .deref .thisExpr]
-        ]
-        isInline := true
-      }
-    ]
+    ctors := uptrCtors
+    assignOps := uptrAssignOps
     dtor := some {
       className := clsNm
       body := some [.exprStmt (.call ["reset"] false [])]
@@ -1038,6 +1027,18 @@ private def synthesizeBoringArrayClass (st : MonoState) (elem0 : QualType) :
     .retStmt [.boolLit true]
   ]
 
+  let (arrCtors, arrAssignOps) := mkMoveOnlySpecials clsNm constRefSelf rvalRefSelf retRefSelf [
+    { className := clsNm, params := []
+      inits := [{ fieldName := "m_data", args := [.nullptr] },
+                { fieldName := "m_size", args := [.intLit 0 .ull true] },
+                { fieldName := "m_heap", args := [.nullptr] }]
+      body := some [], isInline := true },
+    { className := clsNm, params := [{ ty := voidPtrTy, name := some "h" }]
+      inits := [{ fieldName := "m_data", args := [.nullptr] },
+                { fieldName := "m_size", args := [.intLit 0 .ull true] },
+                { fieldName := "m_heap", args := [.var "h"] }]
+      body := some [], isExplicit := true, isInline := true }
+  ] [("m_data", .nullptr), ("m_size", .intLit 0 .ull true), ("m_heap", .nullptr)] resetStmts
   pure {
     name := clsNm
     isClass := true
@@ -1046,62 +1047,8 @@ private def synthesizeBoringArrayClass (st : MonoState) (elem0 : QualType) :
       { name := some "m_size", ty := u64Ty, access := .private_ },
       { name := some "m_heap", ty := voidPtrTy, access := .private_ }
     ]
-    ctors := [
-      {
-        className := clsNm, params := []
-        inits := [{ fieldName := "m_data", args := [.nullptr] },
-                  { fieldName := "m_size", args := [.intLit 0 .ull true] },
-                  { fieldName := "m_heap", args := [.nullptr] }]
-        body := some [], isInline := true
-      },
-      {
-        className := clsNm, params := [{ ty := voidPtrTy, name := some "h" }]
-        inits := [{ fieldName := "m_data", args := [.nullptr] },
-                  { fieldName := "m_size", args := [.intLit 0 .ull true] },
-                  { fieldName := "m_heap", args := [.var "h"] }]
-        body := some [], isExplicit := true, isInline := true
-      },
-      {
-        className := clsNm, params := [{ ty := constRefSelf, name := some "other" }]
-        isDeleted := true
-      },
-      {
-        className := clsNm, params := [{ ty := rvalRefSelf, name := some "other" }]
-        inits := [{ fieldName := "m_data", args := [.field (.var "other") "m_data"] },
-                  { fieldName := "m_size", args := [.field (.var "other") "m_size"] },
-                  { fieldName := "m_heap", args := [.field (.var "other") "m_heap"] }]
-        body := some [
-          .assign (.dot (.var "other") "m_data") none .nullptr,
-          .assign (.dot (.var "other") "m_size") none (.intLit 0 .ull true),
-          .assign (.dot (.var "other") "m_heap") none .nullptr
-        ]
-        isInline := true
-      }
-    ]
-    assignOps := [
-      {
-        className := clsNm, retTy := retRefSelf
-        param := { ty := constRefSelf, name := some "other" }
-        isDeleted := true
-      },
-      {
-        className := clsNm, retTy := retRefSelf
-        param := { ty := rvalRefSelf, name := some "other" }
-        body := some ([
-          .ifStmt (.binary .ne .thisExpr (.unary .addrOf (.var "other")))
-            (.block (resetStmts ++ [
-              .assign (.var "m_data") none (.field (.var "other") "m_data"),
-              .assign (.var "m_size") none (.field (.var "other") "m_size"),
-              .assign (.var "m_heap") none (.field (.var "other") "m_heap"),
-              .assign (.dot (.var "other") "m_data") none .nullptr,
-              .assign (.dot (.var "other") "m_size") none (.intLit 0 .ull true),
-              .assign (.dot (.var "other") "m_heap") none .nullptr
-            ])) none,
-          .retStmt [.unary .deref .thisExpr]
-        ])
-        isInline := true
-      }
-    ]
+    ctors := arrCtors
+    assignOps := arrAssignOps
     dtor := some {
       className := clsNm, body := some resetStmts, isInline := true
     }
@@ -1390,10 +1337,50 @@ mutual
     | .dot b f => pure (.dot (← monoLVal curNs usings b) f)
     | .exprDot b f => pure (.exprDot (← monoExpr curNs usings b) f)
 
+  private partial def applyUsingToScope (sym : SymbolTable) (curNs : List String)
+      (curU : ScopeUsings) (u : UsingDecl) : MonoM ScopeUsings := do
+    match u with
+    | .namespaceDirective path isG =>
+      let tgt :=
+        if isG then path
+        else
+          let cand? := (enclosingNsPrefixes curNs).findSome? fun pfx =>
+            let full := pfx ++ path
+            let k := manglePath full
+            if sym.nsFns.contains k || sym.nsTypes.contains k ||
+               sym.nsClasses.contains k || sym.nsEnums.contains k ||
+               sym.nsConsts.contains k then some full
+            else none
+          cand?.getD path
+      let nsList := if curU.usingNamespaces.contains tgt then curU.usingNamespaces
+        else curU.usingNamespaces ++ [tgt]
+      pure { curU with usingNamespaces := nsList }
+    | .symbolImport path isG =>
+      let some shortNm := path.getLast? | throw "empty 'using' symbol import"
+      let resolved := if isG then path else curNs ++ path
+      pure { curU with symbolImports := curU.symbolImports.insert shortNm resolved }
+    | .typeAlias alias target =>
+      let rty ← ensureBoringType curNs curU target
+      pure { curU with typeAliases := curU.typeAliases.insert alias rty }
+
+  private partial def monoStmtList (curNs : List String) (usings : ScopeUsings)
+      (ss : List CppStmt) : MonoM (List CppStmt) := do
+    let mut curU := usings
+    let mut out : List CppStmt := []
+    for s in ss do
+      match s with
+      | .usingStmt u =>
+        let sym := (← get).sym
+        curU ← applyUsingToScope sym curNs curU u
+        out := out ++ [s]
+      | _ =>
+        out := out ++ [← monoStmt curNs curU s]
+    pure out
+
   private partial def monoStmt (curNs : List String) (usings : ScopeUsings) (s : CppStmt) :
       MonoM CppStmt := do
     match s with
-    | .block ss => pure (.block (← ss.mapM (monoStmt curNs usings)))
+    | .block ss => pure (.block (← monoStmtList curNs usings ss))
     | .decl ty nm init =>
       let ty' ← ensureBoringType curNs usings ty
       let init' ← match init with
@@ -1475,7 +1462,7 @@ private def monoDecl (d : CppDecl) : MonoM CppDecl := do
         }
       let ins ← c.inits.mapM fun mi => do
         pure { mi with args := ← mi.args.mapM (monoExpr curNs usings) }
-      let b ← c.body.mapM (·.mapM (monoStmt curNs usings))
+      let b ← c.body.mapM (monoStmtList curNs usings)
       pure { c with params := ps, inits := ins, body := b }
     let meths' ← cd.methods.mapM fun m => do
       let rt ← ensureBoringType curNs usings m.retTy
@@ -1485,21 +1472,21 @@ private def monoDecl (d : CppDecl) : MonoM CppDecl := do
           ty := ← ensureBoringType curNs usings p.ty
           defaultVal := ← p.defaultVal.mapM (monoExpr curNs usings)
         }
-      let b ← m.body.mapM (·.mapM (monoStmt curNs usings))
+      let b ← m.body.mapM (monoStmtList curNs usings)
       pure { m with retTy := rt, params := ps, body := b }
     let aops' ← cd.assignOps.mapM fun a => do
       let rt ← ensureBoringType curNs usings a.retTy
       let pt ← ensureBoringType curNs usings a.param.ty
-      let b ← a.body.mapM (·.mapM (monoStmt curNs usings))
+      let b ← a.body.mapM (monoStmtList curNs usings)
       pure { a with retTy := rt, param := { a.param with ty := pt }, body := b }
     let ops' ← cd.operators.mapM fun o => do
       let rt ← ensureBoringType curNs usings o.retTy
       let ps ← o.params.mapM fun p => do
         pure { p with ty := ← ensureBoringType curNs usings p.ty }
-      let b ← o.body.mapM (·.mapM (monoStmt curNs usings))
+      let b ← o.body.mapM (monoStmtList curNs usings)
       pure { o with retTy := rt, params := ps, body := b }
     let dtor' ← cd.dtor.mapM fun dt => do
-      pure { dt with body := ← dt.body.mapM (·.mapM (monoStmt curNs usings)) }
+      pure { dt with body := ← dt.body.mapM (monoStmtList curNs usings) }
     pure (.classDecl {
       cd with
       fields := fields', fieldDefaults := fDefs', ctors := ctors'
@@ -1518,7 +1505,7 @@ private def monoDecl (d : CppDecl) : MonoM CppDecl := do
         ty := ← ensureBoringType curNs usings p.ty
         defaultVal := ← p.defaultVal.mapM (monoExpr curNs usings)
       }
-    let b ← fd.body.mapM (·.mapM (monoStmt curNs usings))
+    let b ← fd.body.mapM (monoStmtList curNs usings)
     -- Recover raw unmangled function stem when re-running Mangle after monomorphization
     let restoredName :=
       if fd.qualClass.isSome || fd.isExternC then fd.name
@@ -1533,7 +1520,7 @@ private def monoDecl (d : CppDecl) : MonoM CppDecl := do
     let rt ← ensureBoringType curNs usings od.retTy
     let ps ← od.params.mapM fun p => do
       pure { p with ty := ← ensureBoringType curNs usings p.ty }
-    let b ← od.body.mapM (·.mapM (monoStmt curNs usings))
+    let b ← od.body.mapM (monoStmtList curNs usings)
     pure (.operatorDecl { od with retTy := rt, params := ps, body := b })
   | .outOfLineCtor qc c =>
     let ci? := sym.classes.get? (qc.headD "")
@@ -1543,7 +1530,7 @@ private def monoDecl (d : CppDecl) : MonoM CppDecl := do
       pure { p with ty := ← ensureBoringType curNs usings p.ty }
     let ins ← c.inits.mapM fun mi => do
       pure { mi with args := ← mi.args.mapM (monoExpr curNs usings) }
-    let b ← c.body.mapM (·.mapM (monoStmt curNs usings))
+    let b ← c.body.mapM (monoStmtList curNs usings)
     pure (.outOfLineCtor qc { c with params := ps, inits := ins, body := b })
   | .outOfLineAssignOp qc a =>
     let ci? := sym.classes.get? (qc.headD "")
@@ -1551,7 +1538,7 @@ private def monoDecl (d : CppDecl) : MonoM CppDecl := do
     let usings := sym.activeUsings curNs
     let rt ← ensureBoringType curNs usings a.retTy
     let pt ← ensureBoringType curNs usings a.param.ty
-    let b ← a.body.mapM (·.mapM (monoStmt curNs usings))
+    let b ← a.body.mapM (monoStmtList curNs usings)
     pure (.outOfLineAssignOp qc {
       a with retTy := rt, param := { a.param with ty := pt }, body := b
     })

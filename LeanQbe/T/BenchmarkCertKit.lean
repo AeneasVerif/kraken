@@ -24,7 +24,7 @@ public section
 namespace LeanQbe.T.BenchmarkCertKit
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.LinkRec Kraken
+open LeanQbe.T LeanQbe.T.LinkRec
 
 /-! ## 1. Separation-Logic, Signature, & Single-Function Helpers -/
 
@@ -74,7 +74,7 @@ theorem single_fnspec_gen {T : Target} [PostPairOk T] {lt : LegalTarget} {maxBou
     (hnoex : ∀ args m Q X X',
       Γ f.name f.as f.rs args m Q X → Γ f.name f.as f.rs args m Q X') :
     T.Defined hh f.name ∧ T.FnSpec hh f.name (Γ f.name f.as f.rs) (M.bound f.name) 0 :=
-  M.fnSpec_noExit_id ⟨[f], [], []⟩ rfl hh Γ k₀ hc hu hacyc
+  M.fnSpec_noExit_id { fns := [f], externs := [], exits := [] } rfl hh Γ k₀ hc hu hacyc
     (fun g hg => by simp only [List.mem_singleton] at hg; subst hg; exact hwf)
     (fun g hg => by simp only [List.mem_singleton] at hg; subst hg; exact hsupp)
     (fun g hg => by simp only [List.mem_singleton] at hg; subst hg; exact hwp)

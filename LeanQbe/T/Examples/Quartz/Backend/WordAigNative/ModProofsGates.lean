@@ -263,11 +263,9 @@ private theorem mwCheckGateLo_wp_2_4 (Γ : Env)
   have hOutFit' : outOff + outW ≤ nSL := hOutFit
   have hGSlotEq : slotBase + (1 + s) = gSlot := by omega
   have hOp16 : opOff + 16 ≤ pkgBs.length := by
-    have : (rdU32At pkgBs opOff).toNat = 2 ∨ (rdU32At pkgBs opOff).toNat = 3 ∨
-        (rdU32At pkgBs opOff).toNat = 4 ∨ (rdU32At pkgBs opOff).toNat = 5 ∨
-        (rdU32At pkgBs opOff).toNat = 6 ∨ (rdU32At pkgBs opOff).toNat = 7 := by omega
-    rcases this with h | h | h | h | h | h <;> rw [h] at hOpEnd <;>
-      simp only [w2agOpBytes] at hOpEnd <;> omega
+    have := w2agOpBytes_ge16 (tag := (rdU32At pkgBs opOff).toNat)
+      (p0 := (rdU32At pkgBs (opOff + 4)).toNat) (by omega) (by omega)
+    omega
   have houtOffLt : outOff < 2 ^ 32 := (rdU32At witBs (metaBase + 12 * gSlot)).toNat_lt
   have houtWLt : outW < 2 ^ 32 := (rdU32At witBs (metaBase + 12 * gSlot + 4)).toNat_lt
   have hax0Lt : ax0 < 2 ^ 32 := (rdU32At witBs (metaBase + 12 * gSlot + 8)).toNat_lt
@@ -672,11 +670,9 @@ private theorem mwCheckGateLo_wp_5_7 (Γ : Env)
   have hOutFit' : outOff + outW ≤ nSL := hOutFit
   have hGSlotEq : slotBase + (1 + s) = gSlot := by omega
   have hOp16 : opOff + 16 ≤ pkgBs.length := by
-    have : (rdU32At pkgBs opOff).toNat = 2 ∨ (rdU32At pkgBs opOff).toNat = 3 ∨
-        (rdU32At pkgBs opOff).toNat = 4 ∨ (rdU32At pkgBs opOff).toNat = 5 ∨
-        (rdU32At pkgBs opOff).toNat = 6 ∨ (rdU32At pkgBs opOff).toNat = 7 := by omega
-    rcases this with h | h | h | h | h | h <;> rw [h] at hOpEnd <;>
-      simp only [w2agOpBytes] at hOpEnd <;> omega
+    have := w2agOpBytes_ge16 (tag := (rdU32At pkgBs opOff).toNat)
+      (p0 := (rdU32At pkgBs (opOff + 4)).toNat) (by omega) (by omega)
+    omega
   have houtOffLt : outOff < 2 ^ 32 := (rdU32At witBs (metaBase + 12 * gSlot)).toNat_lt
   have houtWLt : outW < 2 ^ 32 := (rdU32At witBs (metaBase + 12 * gSlot + 4)).toNat_lt
   have hax0Lt : ax0 < 2 ^ 32 := (rdU32At witBs (metaBase + 12 * gSlot + 8)).toNat_lt
@@ -860,7 +856,8 @@ private theorem mwCheckGateLo_wp_5_7 (Γ : Env)
                     simpa only [hSlO, hSlA, hSlB, hCin, h0, hF 1, hF 2, hF 3, hF 4, hF 5, hF 6,
                       hF 7] using hf
                   rcases h56 with h | h <;>
-                    (dsimp only [ModOpWitOk]; rw [h]; simpa only [isSub, h] using hBody)⟩⟩)
+                    (dsimp only [ModOpWitOk]; rw [h]; simp only [isSub, h] at hBody;
+                      exact hBody)⟩⟩)
             fun ⟨rc1, ⟨⟩⟩ m1 ⟨hm1, hrc1⟩ => by rcases hm1 with rfl; t_wp_unfold; exact hQ rc1 hrc1
         · -- Case 7: mul
           wa_step_straight
@@ -976,14 +973,9 @@ private theorem mwCheckGateHi_wp_19 (Γ : Env)
   have hOutFit' : outOff + outW ≤ nSL := hOutFit
   have hGSlotEq : slotBase + (1 + s) = gSlot := by omega
   have hOp16 : opOff + 16 ≤ pkgBs.length := by
-    have : (rdU32At pkgBs opOff).toNat = 8 ∨ (rdU32At pkgBs opOff).toNat = 9 ∨
-        (rdU32At pkgBs opOff).toNat = 10 ∨ (rdU32At pkgBs opOff).toNat = 11 ∨
-        (rdU32At pkgBs opOff).toNat = 12 ∨ (rdU32At pkgBs opOff).toNat = 13 ∨
-        (rdU32At pkgBs opOff).toNat = 14 ∨ (rdU32At pkgBs opOff).toNat = 15 ∨
-        (rdU32At pkgBs opOff).toNat = 16 ∨ (rdU32At pkgBs opOff).toNat = 17 ∨
-        (rdU32At pkgBs opOff).toNat = 18 ∨ (rdU32At pkgBs opOff).toNat = 19 := by omega
-    rcases this with h | h | h | h | h | h | h | h | h | h | h | h <;>
-      rw [h] at hOpEnd <;> simp only [w2agOpBytes] at hOpEnd <;> omega
+    have := w2agOpBytes_ge16 (tag := (rdU32At pkgBs opOff).toNat)
+      (p0 := (rdU32At pkgBs (opOff + 4)).toNat) (by omega) (by omega)
+    omega
   have houtOffLt : outOff < 2 ^ 32 := (rdU32At witBs (metaBase + 12 * gSlot)).toNat_lt
   have houtWLt : outW < 2 ^ 32 := (rdU32At witBs (metaBase + 12 * gSlot + 4)).toNat_lt
   have hax0Lt : ax0 < 2 ^ 32 := (rdU32At witBs (metaBase + 12 * gSlot + 8)).toNat_lt
@@ -1039,7 +1031,7 @@ private theorem mwCheckGateHi_wp_19 (Γ : Env)
     have hTag19 : (rdU32At pkgBs opOff).toNat = 19 :=
       (bv64_ofNat_eq_iff (by omega) (by decide)).mp hT19
     have hOp20 : opOff + 20 ≤ pkgBs.length := by
-      rw [hTag19] at hOpEnd; simp only [w2agOpBytes] at hOpEnd; omega
+      rw [hTag19, show w2agOpBytes 19 _ = 20 from rfl] at hOpEnd; omega
     wa_step_straight; rw [bv64_add_lit pkg opOff 16 (by omega)]
     refine ⟨_, loadVal_u32_At (off := opOff + 16) (by omega) hP64 hmP, ?_⟩
     simp only [extuw_toBitVec]
@@ -1260,14 +1252,9 @@ private theorem mwCheckGateHi_wp_8_10 (Γ : Env)
   have hOutFit' : outOff + outW ≤ nSL := hOutFit
   have hGSlotEq : slotBase + (1 + s) = gSlot := by omega
   have hOp16 : opOff + 16 ≤ pkgBs.length := by
-    have : (rdU32At pkgBs opOff).toNat = 8 ∨ (rdU32At pkgBs opOff).toNat = 9 ∨
-        (rdU32At pkgBs opOff).toNat = 10 ∨ (rdU32At pkgBs opOff).toNat = 11 ∨
-        (rdU32At pkgBs opOff).toNat = 12 ∨ (rdU32At pkgBs opOff).toNat = 13 ∨
-        (rdU32At pkgBs opOff).toNat = 14 ∨ (rdU32At pkgBs opOff).toNat = 15 ∨
-        (rdU32At pkgBs opOff).toNat = 16 ∨ (rdU32At pkgBs opOff).toNat = 17 ∨
-        (rdU32At pkgBs opOff).toNat = 18 ∨ (rdU32At pkgBs opOff).toNat = 19 := by omega
-    rcases this with h | h | h | h | h | h | h | h | h | h | h | h <;>
-      rw [h] at hOpEnd <;> simp only [w2agOpBytes] at hOpEnd <;> omega
+    have := w2agOpBytes_ge16 (tag := (rdU32At pkgBs opOff).toNat)
+      (p0 := (rdU32At pkgBs (opOff + 4)).toNat) (by omega) (by omega)
+    omega
   have houtOffLt : outOff < 2 ^ 32 := (rdU32At witBs (metaBase + 12 * gSlot)).toNat_lt
   have houtWLt : outW < 2 ^ 32 := (rdU32At witBs (metaBase + 12 * gSlot + 4)).toNat_lt
   have hax0Lt : ax0 < 2 ^ 32 := (rdU32At witBs (metaBase + 12 * gSlot + 8)).toNat_lt
@@ -1330,8 +1317,8 @@ private theorem mwCheckGateHi_wp_8_10 (Γ : Env)
       have h8910 : (rdU32At pkgBs opOff).toNat = 8 ∨ (rdU32At pkgBs opOff).toNat = 9 ∨
           (rdU32At pkgBs opOff).toNat = 10 := by omega
       have hOp20 : opOff + 20 ≤ pkgBs.length := by
-        rcases h8910 with h | h | h <;> rw [h] at hOpEnd <;> simp only [w2agOpBytes] at hOpEnd <;>
-          omega
+        rcases h8910 with h | h | h <;> rw [h] at hOpEnd <;>
+          (change opOff + 20 ≤ _ at hOpEnd; omega)
       wa_step_straight; rw [bv64_add_lit pkg opOff 16 (by omega)]
       refine ⟨_, loadVal_u32_At (off := opOff + 16) (by omega) hP64 hmP, ?_⟩
       simp only [extuw_toBitVec]
@@ -1489,7 +1476,7 @@ private theorem mwCheckGateHi_wp_8_10 (Γ : Env)
                         exact rdU32At_congr (by rw [h12n]; omega)
                   simpa only [hSlO, hRhs] using hsh.2 j hj
               rcases h8910 with h | h | h <;>
-                (dsimp only [ModOpWitOk]; rw [h]; simpa only [kind, h] using hBody)⟩⟩)
+                (dsimp only [ModOpWitOk]; rw [h]; simp only [kind, h] at hBody; exact hBody)⟩⟩)
         fun ⟨rc1, ⟨⟩⟩ m1 ⟨hm1, hrc1⟩ => by rcases hm1 with rfl; t_wp_unfold; exact hQ rc1 hrc1
     · exfalso; have := of_decide_eq_false hGt10; omega
 
@@ -1538,14 +1525,9 @@ private theorem mwCheckGateHi_wp_11_18 (Γ : Env)
   have hOutFit' : outOff + outW ≤ nSL := hOutFit
   have hGSlotEq : slotBase + (1 + s) = gSlot := by omega
   have hOp16 : opOff + 16 ≤ pkgBs.length := by
-    have : (rdU32At pkgBs opOff).toNat = 8 ∨ (rdU32At pkgBs opOff).toNat = 9 ∨
-        (rdU32At pkgBs opOff).toNat = 10 ∨ (rdU32At pkgBs opOff).toNat = 11 ∨
-        (rdU32At pkgBs opOff).toNat = 12 ∨ (rdU32At pkgBs opOff).toNat = 13 ∨
-        (rdU32At pkgBs opOff).toNat = 14 ∨ (rdU32At pkgBs opOff).toNat = 15 ∨
-        (rdU32At pkgBs opOff).toNat = 16 ∨ (rdU32At pkgBs opOff).toNat = 17 ∨
-        (rdU32At pkgBs opOff).toNat = 18 ∨ (rdU32At pkgBs opOff).toNat = 19 := by omega
-    rcases this with h | h | h | h | h | h | h | h | h | h | h | h <;>
-      rw [h] at hOpEnd <;> simp only [w2agOpBytes] at hOpEnd <;> omega
+    have := w2agOpBytes_ge16 (tag := (rdU32At pkgBs opOff).toNat)
+      (p0 := (rdU32At pkgBs (opOff + 4)).toNat) (by omega) (by omega)
+    omega
   have houtOffLt : outOff < 2 ^ 32 := (rdU32At witBs (metaBase + 12 * gSlot)).toNat_lt
   have houtWLt : outW < 2 ^ 32 := (rdU32At witBs (metaBase + 12 * gSlot + 4)).toNat_lt
   have hax0Lt : ax0 < 2 ^ 32 := (rdU32At witBs (metaBase + 12 * gSlot + 8)).toNat_lt
@@ -1808,7 +1790,7 @@ private theorem mwCheckGateHi_wp_11_18 (Γ : Env)
                         rdU32At_congr (by omega)
                       simpa only [hp00, ↓reduceIte, hSlO, hRhs] using hcmp.2
                 rcases h1213 with h | h <;>
-                  (dsimp only [ModOpWitOk]; rw [h]; simpa only [isSlt, h] using hBody)⟩⟩)
+                  (dsimp only [ModOpWitOk]; rw [h]; simp only [isSlt, h] at hBody; exact hBody)⟩⟩)
           fun ⟨rc1, ⟨⟩⟩ m1 ⟨hm1, hrc1⟩ => by rcases hm1 with rfl; t_wp_unfold; exact hQ rc1 hrc1
 
 theorem mwCheckGateHi_wp (Γ : Env)

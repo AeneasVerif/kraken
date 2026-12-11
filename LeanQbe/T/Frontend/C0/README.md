@@ -12,19 +12,59 @@ specifications using **`FrameCalc`** ([`FrameCalc.lean`](../../Logic/FrameCalc.l
   bitfields, fixed arrays, trailing `T arr[]`, `sizeof`/`offsetof`/`_Static_assert`) →
   [`LowerBase.lean`](LowerBase.lean) / [`Lower.lean`](Lower.lean) / [`LowerSwitch.lean`](LowerSwitch.lean)
   (shape-stable SSA/join-point lowering, OPT-12 balanced `.ult` switch bisection for `K ≥ 8` cases,
-  inline `static const` tables, multi-return tuples `C0_RET2..4`/`C0_TIE2..4`, and wrapping
+  inline `static const` tables (`RO-3` arbitrary-length `.rodata` tables via `(rodata := true)` +
+  [`RodataModule.lean`](RodataModule.lean)), `.memOnly` local struct & fixed-size array lowering
+  onto `Expr.stackalloc` (`SA-2`, `f8b14fdd7`, [`CompileSound.lean`](CompileSound.lean)),
+  multi-return tuples `C0_RET2..4`/`C0_TIE2..4`, and wrapping
   intrinsics matching [`c0.h`](c0.h)) → [`Elab.lean`](Elab.lean) (direct PHOAS `LeanQbe.T.Fn`
   elaboration) or [`ToFlat.lean`](ToFlat.lean) (scope-checked `TFlatFn`). The elaborated SSA IR
   also emits wrapping-safe pure C99 via [`PrintC.lean`](../../PrintC.lean) +
   [`tqbe_rt.h`](../../Runtime/tqbe_rt.h) (and C++20 via [`PrintCpp.lean`](../../PrintCpp.lean)).
-- **C++0 frontend ([`Cpp/`](Cpp/), `10` `.lean` files, `8,527` LOC):** A small C++0 subset
+- **C++0 frontend ([`Cpp/`](Cpp/), `29` `.lean` files, `32,560` LOC):** A small C++0 subset
   (`Syntax`, `Lexer`, `Parser`, `Mangle`, `ConstRef`, `ClassRaii`, `ClassRaiiLower`, `EmitC0`,
-  `ElabCore`, [`CoreElab.lean`](Cpp/CoreElab.lean)) exposing `cpp0_core_{header,decl,record_bytes,decl_and_record_bytes}!`
+  `ElabCore`, [`CoreElab.lean`](Cpp/CoreElab.lean), plus templates / monomorphization, move
+  semantics, lambdas, and function pointers) exposing `cpp0_core_{header,decl,record_bytes,decl_and_record_bytes}!`
   and `#cpp0_core_desugar`, desugaring namespaces, `const` references, and value/RAII classes into
-  Extended C0 (taking its formal meaning from the elaborated SSA IR, just like Extended C0).
+  Extended C0 (taking its formal meaning from the elaborated SSA IR, just like Extended C0). Tier-2
+  objects ([`Obj/Hierarchy.lean`](Cpp/Obj/Hierarchy.lean), [`Obj/VTable.lean`](Cpp/Obj/VTable.lean),
+  [`Obj/ObjLower.lean`](Cpp/Obj/ObjLower.lean)) add `virtual` / `override` / `final` / pure `= 0`
+  methods, virtual destructors, and `cpp0::is_a` / `cpp0::dyn_cast`, with slot-indexed `vthunkName`
+  (`<Sub>__<k>__<slotKey>__vthunk`) and fail-closed `topoSortFnDefs` rejecting duplicate function
+  definitions (Audit R67 P1-1, `9afb0766e`), lowering vtables and function pointers / lambdas
+  ([`FnPtrLower.lean`](Cpp/FnPtrLower.lean), [`LambdaDesugar.lean`](Cpp/LambdaDesugar.lean)) to C0
+  `call_table` (`CO-2` + `CPP-LAM-1`, [`CppVirtualBoringTest`](../../../../LeanQbeTest/T/CppVirtualBoringTest.lean))
+  and lowering `.memOnly` ctors, dtors, copy/move, polymorphic stack objects, 1D RAII arrays, and
+  dangling-reference checks onto `Expr.stackalloc` (`SA-2`, `f8b14fdd7`,
+  [`StackallocC0Sa2Test`](../../../../LeanQbeTest/T/StackallocC0Sa2Test.lean)),
+  and verifying a 4-subsystem polymorphic dispatch demo down to closed dual-arch x86-64 and AArch64
+  `byteSem` (`CO-3` Wave-2 finale, `9afb0766e`: [`BoringSslDispatchDemoTest`](../../../../LeanQbeTest/T/BoringSslDispatchDemoTest.lean),
+  [`BoringSslDispatchDemoX64Test`](../../../../LeanQbeTest/T/BoringSslDispatchDemoX64Test.lean),
+  [`BoringSslDispatchDemoArm64Test`](../../../../LeanQbeTest/T/BoringSslDispatchDemoArm64Test.lean),
+  deduplicated via `BoringSslDispatchDemoCommon` `-4,055` net LOC in `21751a3b8`).
+- **Sibling Rust MIR frontends ([`../MiniRust/`](../MiniRust/), `8` `.lean` files, `9,182` LOC; [`../MiniRustSpec/`](../MiniRustSpec/), `44` `.lean` files, `30,284` LOC; shared [`../PhoasKit.lean`](../PhoasKit.lean)):**
+  `MiniRust` ([`CompileSound.lean`](../MiniRust/CompileSound.lean)) proves demonic refinement
+  (`compileFunc_sound`, `compileProgram_sound`) for a Rust MIR subset with stack-allocated `&mut`
+  borrowing, enums, and bounds-checked indexing down to closed dual-arch x86-64/AArch64 `byteSem`
+  ([X64 NativeMiniRust](../../Amd64/Examples/NativeMiniRust.lean),
+  [Arm64 NativeMiniRust](../../Arm64/Examples/NativeMiniRust.lean)). Alongside it, **`MiniRustSpec`**
+  (`c991fa736`) embeds **`22` verbatim AeneasBelt** `Specr` + `MiniRust` operational TCB modules in
+  [`../MiniRustSpec/Upstream/All.lean`](../MiniRustSpec/Upstream/All.lean), proves exact
+  bidirectional operational equivalence (`aeneasCallWp_iff_regFuncWp` in
+  [`BasicMemBridge.lean`](../MiniRustSpec/BasicMemBridge.lean)) and whole-program
+  `Specr.SafeStepsIO` / `MiniRust.Machine.SafeProgram` compiler soundness
+  (`safeStepsIO_of_aeneasCallWp_u64_bin`, `safeProgram_of_aeneasCallWp_u64_bin` in
+  [`AeneasProgramBridge.lean`](../MiniRustSpec/AeneasProgramBridge.lean); `compileFunc_sound_aeneas`,
+  `compileFunc_sound_safeStepsIO_u64_bin` in [`BasicMemBridge.lean`](../MiniRustSpec/BasicMemBridge.lean)),
+  and realizes both `mrSpecGcdFn` and the verbatim 7-local Charon `aeneasGcdFn` symmetrically to
+  closed x86-64 and AArch64 `byteSem` ([X64 NativeMiniRustSpec](../../Amd64/Examples/NativeMiniRustSpec.lean),
+  [Arm64 NativeMiniRustSpec](../../Arm64/Examples/NativeMiniRustSpec.lean); Waves 1–5 landed
+  [`PhoasKit`](../PhoasKit.lean), [`StepKit`](../MiniRustSpec/StepKit.lean),
+  [`ScalarLangKit`](../MiniRustSpec/ScalarLangKit.lean), `WPLemmas`-free
+  [`RegSem`](../MiniRustSpec/RegSem.lean), `CompileSound.olean 823 -> 10 KB`, `Examples.olean -94.3%`,
+  and `99/99` [`minirust.txt`](../../../../scripts/headlines.d/minirust.txt) `<= std3` headlines).
 - **`FrameCalc` engine ([`FrameCalc/`](../../Logic/FrameCalc/), [`FrameCalcExt/`](../../Logic/FrameCalcExt/)):**
   Runs AC heap framing (`framecalc`/`fframe`), record/array/byte slicing with automatic repacking,
-  and symbolic C0 `wp` stepping (`fstep`/`fsteps`/`fsteps_nogrp`/`fcall`/`fcall!`) inside a single
+  and symbolic C0 `wp` stepping (`fstep`/`fsteps`/`fsteps_nogrp`/`fcall`/`fcall!`/`fcall_tbl`) inside a single
   persistent `sym =>` Grind E-graph and `Sym` hash-consing table. Paired with
   [`RecordBytesElab.lean`](RecordBytesElab.lean) (`c0_record_bytes!`), [`TailrecLoop.lean`](../../Logic/TailrecLoop.lean)
   (`floop`/`floop_tailrec`), [`WnfTactics.lean`](../../Logic/FrameCalc/WnfTactics.lean) (`wnf`),
@@ -53,8 +93,16 @@ specifications using **`FrameCalc`** ([`FrameCalc.lean`](../../Logic/FrameCalc.l
 - **Headers, modules, & diagnostics:** `c0_header! "my.h" "..."` registers headers for `#include`.
   `c0_decl! [(opts)] [pfx] "..."` and `c0_file! [(opts)] [pfx] "path.c0"` elaborate acyclic,
   callees-first C0 into `<fn>_body : Func as rs`, `<fn> : Fn`, optional `<fn>_wf`, `<pfx>_fns`, and
-  `<pfx>_module`, with options `(wf, prune_inline, flattenElseIf, balancedSwitch)` (default
-  `balancedSwitch := true`). `c0_export_consts!` exports `enum`/`#define` constants; `#c0_shape`
+  `<pfx>_module`, with options `(wf, prune_inline, flattenElseIf, balancedSwitch, cyclic, rodata)`
+  (default `balancedSwitch := true`; `cyclic := true` admits mutually recursive modules whose cycles
+  go through bounded `call_table`s, checked by `LinkRec.checkCyclic`; `rodata := true` enables
+  `RO-3` arbitrary-length `static const` byte/word/bool `.rodata` tables with `&tbl`/`&tbl[i]`,
+  array-to-pointer decay, `sizeof`, and compile-time read-only write rejection). Bounded indirect
+  calls use C0 `call_table` declarations and call sites, lowered to IR `Expr.callTable` and stepped
+  in proofs with `fcall_tbl` (`CO-1`, [`C0CallTableTest`](../../../../LeanQbeTest/T/C0CallTableTest.lean)).
+  Local fixed-size arrays and `.memOnly` local structs/RAII objects lower onto lexically scoped
+  `Expr.stackalloc` (`SA-2`, [`CompileSound.lean`](CompileSound.lean),
+  [`StackallocC0Sa2Test`](../../../../LeanQbeTest/T/StackallocC0Sa2Test.lean)). `c0_export_consts!` exports `enum`/`#define` constants; `#c0_shape`
   prints join/loop parameter shapes; `#c0_audit` prints `#pragma c0_upstream`/`@fidelity`/loop-bound
   audits. Large suites (`Kissat`, `Cec`, `Bitblast`, `Arisca`) wrap `ProjectElab.elabProjectC0` in
   thin `*/Src/HeaderElab.lean` shims (`kissat_c0!`, `cec_c0!`, `bv_c0!`, `arisca_c0!`) so `Src/`
@@ -67,8 +115,11 @@ specifications using **`FrameCalc`** ([`FrameCalc.lean`](../../Logic/FrameCalc.l
   `S.set_<path>` for `> 8` slots, avoiding `O(N·K²)` blowups on 144-field headers; legacy cell-level
   footprints live in `c0_layout_lemmas!`/`c0_decl_and_layout!`). Large constant tables use
   `c0_rodata_blob! [(ty := u8|u16|u32|u64)] Name <hex|ByteArray>` (`O(1)` `.olean` length/read
-  lemmas), while small inline `static const T tbl[N]` (`total_bits ≤ 64` or `N ≤ 16`) lowers without
-  global memory via [`ConstTableElab.lean`](ConstTableElab.lean).
+  lemmas), small inline `static const T tbl[N]` (`total_bits ≤ 64` or `N ≤ 16`) lowers without
+  global memory via [`ConstTableElab.lean`](ConstTableElab.lean), and `(rodata := true)` (`RO-3`,
+  `42e883686`) lowers arbitrary-length `static const` byte/word/bool tables into `LModule.rodata` /
+  `Expr.roAddr` via [`RodataModule.lean`](RodataModule.lean) (`RoDataImage.toRodataDef`, dual-arch
+  NX `byteSemRo` verified in [`RodataC0LcnfRo3Test`](../../../../LeanQbeTest/T/RodataC0LcnfRo3Test.lean)).
 
 ### 2. Emitting UBSan-Clean C99 (`PrintC` + `c0.h`) & Differential Fuzzing
 
@@ -154,7 +205,7 @@ axioms (`propext`, `Classical.choice`, `Quot.sound`, written `≤ std3`; `0` `so
 
 | Layer / Mechanism | Assurance | Key Theorems / Checks | What Is Guaranteed |
 | :--- | :---: | :--- | :--- |
-| **C0 Elaboration & Helpers** | **QBE** (`≤ std3`) | [`ToFlat.lean`](ToFlat.lean) (`TFlatFn.toFn_wf`, `tflatFnsToFns_wf`), [`ProjectElab.lean`](ProjectElab.lean) (`c0_wf_of_reify`), [`ConstTableElab.lean`](ConstTableElab.lean) (`packBvList_get`), [`BlobElab.lean`](BlobElab.lean) (`hexDecodeExact_toList_length`), [`RecordBytesElab.lean`](RecordBytesElab.lean) (`S.fromBytes_toBytes`, `S.toBytes_fromBytes`, `S.of_region_frame`) | Kernel-checked PHOAS `Func.Wf`, bit-packed const-table soundness, `O(1)` rodata length/load lemmas, and exact struct/union/bitfield byte bijections |
+| **C0 Elaboration, `SA-2` Stackalloc, & Helpers** | **QBE** (`≤ std3`) | [`CompileSound.lean`](CompileSound.lean) (`emitZeroMemLExpr_wp`, `memOnly_frame_non_alias`, `reclaim_memOnly_frame`, `memOnly_stackalloc_zero_wp`, `lFnToTFlatFn_sound`, `lModuleToTFlatFns_sound`), [`ToFlat.lean`](ToFlat.lean) (`TFlatFn.toFn_wf`, `tflatFnsToFns_wf`), [`ProjectElab.lean`](ProjectElab.lean) (`c0_wf_of_reify`), [`ConstTableElab.lean`](ConstTableElab.lean) (`packBvList_get`), [`BlobElab.lean`](BlobElab.lean) (`hexDecodeExact_toList_length`), [`RecordBytesElab.lean`](RecordBytesElab.lean) (`S.fromBytes_toBytes`, `S.toBytes_fromBytes`, `S.of_region_frame`) | Kernel-checked PHOAS `Func.Wf`, `.memOnly` `Expr.stackalloc` zero-init/non-aliasing/reclaim & `LFn → TFlatFn` soundness, bit-packed const-table & `.rodata` soundness, `O(1)` rodata length/load lemmas, and exact struct/union/bitfield byte bijections |
 | **WP Logic & `FrameCalc`** | **QBE** (`≤ std3`, proof-producing) | [`C0LogicAudit.lean`](../../../../LeanQbeTest/T/C0LogicAudit.lean) (`wp_mono`, `wp_call_of_spec`, `wp_loop_group`, `wp_join_group`, `Env.ofTable_moduleOk`), [`TailrecLoop.lean`](../../Logic/TailrecLoop.lean) (`wp_loop_tailrec*`), `framecalc.check true` | Every tactic step emits a kernel-checked term (`0` extra axioms); `framecalc.check true` runs `Lean.Kernel.check` + `isDefEqGuarded` at each helper |
 | **Static Purity & Incrementality Firewalls** | **CI guard** (`<1 s`) | [`check_firewall.py`](../../../../scripts/check_firewall.py) (`[D1]`, `[D2]`, `[P-Ref]`, `[P-Spec]`), [`c0_layout.py`](../../../../scripts/c0_layout.py) (`R1–R11`), [`preflight.sh`](../../../../scripts/preflight.sh), [`check.sh`](../../../../scripts/check.sh) | **`[D1]`** bans direct/transitive proof/spec/lemma imports in `Kissat/Src/*` (`[D2]` bans spurious printer/legal meta imports); **`[P-Ref]`** keeps `<scope>/Ref/*` free of C0/Kraken/tactics/proofs; **`[P-Spec]`** + `R1–R11` enforce 1:1 `Spec`/`Proofs` per C fn, `framecalc.check true` (`R7`), one-way hubs (`R9`), & shrink-only legacy LOC (`R10`/`R11`) across all `7` C0 scopes |
 | **Compiled Targets & `FastInterp`** | **Assembly** (`∀ Host`/`byteSem`) + **QBE** VM | [`Core/Compiler`](../../../Claims/Core/Compiler.lean) (`compileModule_sound`), [`Core/MachineModel`](../../../Claims/Core/MachineModel.lean) | Any `ModuleOk` proven with `FrameCalc` lifts to Kraken Assembly, `AsmV2` `byteSem`, or `Pack64VM` with zero re-proving |
@@ -183,12 +234,16 @@ axioms (`propext`, `Classical.choice`, `Quot.sound`, written `≤ std3`; `0` `so
     managed by an explicit verified C0 allocator such as `LeanLCNF/Runtime`'s `lcnf_alloc`).
   - **Calling convention & acyclicity:** Multi-return C0 functions obey dual-arch register-only
     bounds (`≤ 6` args, `≤ 7` return regs, no `f64` in multi-return tuples; `checkMultiRetAbi` in
-    [`LowerBase.lean`](LowerBase.lean)), and `c0_decl!`/`c0_file!` enforce strictly **acyclic,
-    callees-first** modules (`checkLModuleAcyclic` rejects direct/mutual recursion, forward calls,
-    and recursive `static inline` helpers — C0 uses iterative loops, while cyclic SCCs live at the
-    IR/Wasm/LCNF linker level via `Env.semScc`).
-  - **Rejected C features & no pointer-casting UB:** No mutable globals, `static`/`extern` locals,
-    `&local`, local arrays, by-value aggregates `> 8` B, or function pointers. Pointer
+    [`LowerBase.lean`](LowerBase.lean)), and `c0_decl!`/`c0_file!` enforce **acyclic,
+    callees-first** modules by default (`checkLModuleAcyclic` rejects direct/mutual recursion, forward calls,
+    and recursive `static inline` helpers); `(cyclic := true)` instead admits mutually recursive
+    modules whose cycles pass through `call_table`s (`LinkRec.ModuleRecOk`), while other cyclic
+    SCCs live at the IR/Wasm/LCNF linker level via `Env.semScc`.
+  - **Rejected C features & no pointer-casting UB:** Local fixed-size arrays and `.memOnly` local
+    structs/RAII objects lower onto lexically scoped `Expr.stackalloc` (`SA-2`, `CompileSound.lean`),
+    while mutable globals, `static`/`extern` locals, by-value aggregate ABI params/returns `> 8` B,
+    and raw function pointers remain unsupported (indirect calls go only through bounded
+    `call_table`s). Pointer
     reinterpretation in proofs requires explicit byte-slice/union/`ArrayView` bridges; scalar `f64`
     is unsupported by verified `AsmV2`/`byteSem` codegen (verified C0 uses `u64` bits/soft-float).
   - **Shared downstream TCB:** Lean 4's kernel, `Kraken.{X64,AArch64}`, `XedSpec`/`ArmXmlSpec`, and
@@ -208,8 +263,8 @@ axioms (`propext`, `Classical.choice`, `Quot.sound`, written `≤ std3`; `0` `so
 | **[`Bitblast`](../../../../bv_decide_qbe/README.md)** | `64` (`7` mods, `1,675` fn-body LOC) | `56` (`56`) | `22`-field `BVHdr` record view, `32`-opcode `BVP1` validator/bitblaster, modular `fcall` composition |
 | **[`ARiSCA`](../../Examples/Arisca/README.md)** | `45` standalone (`1,730` fn-body LOC; `47` WasmFull host) | `65` (`65`) | `776 B` `ArCtx` header, `1..128`-bit algebraic polynomial checker, pure `Spec/` (`0` `Src/` imports) |
 | **`LeanLCNF/Runtime`** | `80` core (`5` Rt + `34` BigNum + `22` Containers + `19` Strings) + `15` Ffi | `104` (`104`) | `33,688 B` `LcnfC0FullRt`, `c0_file!`, Möller-Granlund/Lehmer `BigNum` ([`Core/Lcnf`](../../../Claims/Core/Lcnf.lean)) |
-| **`GrindCheckers`** | `44` (`15` [`AC`](../../Examples/GrindCheckers/AC/Program.lean) + `14` [`CC`](../../Examples/GrindCheckers/CC/Program.lean) + `10` [`Linarith`](../../Examples/GrindCheckers/Linarith/LfkProgram.lean) + `4` [`Order`](../../Examples/GrindCheckers/Linarith/OrderProgram.lean) + `1` [`WasmHost`](../../Examples/GrindCheckers/WasmHost/HostProgram.lean)) | `12` (`7`) | `c0_umul128`/`c0_addc64` 128-bit fast path + `7` linked `BigNum` fns, `NativeProc` & `FastInterp` (`WasmHost/HostProofs.lean:289` uses `maxHeartbeats 800000`) |
-| **Standalone & Tests** | `10` [`regex_c0`](../../../../examples/regex_c0/README.md) + `5` [`poly_denote`](../../../../examples/poly_denote/README.md) + `9` Bedrock2 ports | `57` tests + `2/2` Kraken `FrameLemmas` | Direct-IR [`LratBytes`](../../Examples/LratBytes/README.md) also uses `FrameCalc` in `10` (`10`) files; **`1` `maxHeartbeats` override** under `LeanQbe/` (`GrindCheckers/WasmHost/HostProofs.lean:289`; `0` across all core C0 solver/checker suites) |
+| **`GrindCheckers`** | `44` (`15` [`AC`](../../Examples/GrindCheckers/AC/Program.lean) + `14` [`CC`](../../Examples/GrindCheckers/CC/Program.lean) + `10` [`Linarith`](../../Examples/GrindCheckers/Linarith/LfkProgram.lean) + `4` [`Order`](../../Examples/GrindCheckers/Linarith/OrderProgram.lean) + `1` [`WasmHost`](../../Examples/GrindCheckers/WasmHost/HostProgram.lean)) | `12` (`7`) | `c0_umul128`/`c0_addc64` 128-bit fast path + `7` linked `BigNum` fns, `NativeProc` & `FastInterp` |
+| **Standalone & Tests** | `10` [`regex_c0`](../../../../examples/regex_c0/README.md) + `5` [`poly_denote`](../../../../examples/poly_denote/README.md) + `9` Bedrock2 ports | `57` tests + `2/2` Kraken `FrameLemmas` | Direct-IR [`LratBytes`](../../Examples/LratBytes/README.md) also uses `FrameCalc` in `10` (`10`) files; **`0` `maxHeartbeats` overrides** across all `FrameCalc` proof files under `LeanQbe/` |
 
 ### 2. C99 Strict-UBSan Fuzzing & `FrameCalc` Automation Stats
 
@@ -230,10 +285,9 @@ axioms (`propext`, `Classical.choice`, `Quot.sound`, written `≤ std3`; `0` `so
   to `767 ms` / `44 ms` (`n = 40`). `PlainHdr` (`93` slots) `64` sequential `fsteps_nogrp` fits in
   `fc_budget 15,000` (`~234`/step), `FullHdr` (`144` fields) `4 → 16` stores fit in `fc_budget
   4,600 → 23,500`, `Amd64/FrameLemmas.lean` (`980` LOC) checks in `2.04 s` (`1,043 MB` RSS), and
-  `framecalc.check true` adds `~2–13%` overhead on well-factored proofs (`1,219` files under
-  `LeanQbe/` referencing `FrameCalc`, `1,134` with `set_option framecalc.check true`, and `1`
-  `maxHeartbeats` override in [`GrindCheckers/WasmHost/HostProofs.lean:289`](../../Examples/GrindCheckers/WasmHost/HostProofs.lean#L289)
-  — `0` across all core C0 solver/checker suites).
+  `framecalc.check true` adds `~2–13%` overhead on well-factored proofs (`1,428` files under
+  `LeanQbe/` referencing `FrameCalc`, `1,413` with `set_option framecalc.check true`, and `0`
+  `maxHeartbeats` overrides across `FrameCalc` proof files).
 
 ---
 
@@ -241,9 +295,10 @@ axioms (`propext`, `Classical.choice`, `Quot.sound`, written `≤ std3`; `0` `so
 
 | Path | Contents |
 | :--- | :--- |
-| [`LeanQbe/T/Frontend/C0/`](.) (`28` total / `26` `.lean` files, `19,744` `.lean` LOC) & [`../C0.lean`](../C0.lean) | `Syntax`, `Lexer`, `Parser`, `Layout`, `Lower{Base,,Switch}`, `Elab`, `ProjectElab`, `ToFlat`, `RecordBytes{,Spec}Elab`, `LayoutElab`, `ConstTableElab`, `BlobElab`, `Hub`, [`c0.h`](c0.h), plus [`Cpp/`](Cpp/) (`10` `.lean` files, `8,527` LOC: C++0 subset frontend) |
-| [`../../PrintC.lean`](../../PrintC.lean) (`1,364` LOC), [`../../PrintCpp.lean`](../../PrintCpp.lean) (`504` LOC), [`../../Runtime/tqbe_rt.h`](../../Runtime/tqbe_rt.h) (`2,523` LOC) | Untrusted wrapping-safe C99 & C++20 emitters and UB-free C99 runtime header |
-| [`../../Logic/FrameCalc/`](../../Logic/FrameCalc/) (`39` `.lean` files, `19,807` LOC), [`../../Logic/FrameCalcExt/`](../../Logic/FrameCalcExt/) (`3` files, `1,226` LOC), & companions | Framing/repacking engine (`AC`, `Match`, `Rules`, `Session`, `FastProp`, `Repack`, `C0Stepper`, `WnfTactics`, `KStep`), `15` `Std/*` modules, `FrameCalcExt/{SubExpr,LoopTactic,ListSimp}`, [`TailrecLoop.lean`](../../Logic/TailrecLoop.lean) (`1,571` LOC), [`C0Switch.lean`](../../Logic/C0Switch.lean) (`1,144` LOC), [`C0Grind.lean`](../../Logic/C0Grind.lean) (`607` LOC) |
+| [`LeanQbe/T/Frontend/C0/`](.) (`51` total / `48` `.lean` files, `48,419` `.lean` LOC) & [`../C0.lean`](../C0.lean) | `Syntax`, `Lexer`, `Parser`, `Layout`, `Lower{Base,,Switch}`, `Elab`, `ProjectElab`, `ToFlat`, `CompileSound` (`SA-2`), `RodataModule` (`RO-3`), `RecordBytes{,Spec}Elab`, `LayoutElab`, `ConstTableElab`, `BlobElab`, `Hub`, [`c0.h`](c0.h), plus [`Cpp/`](Cpp/) (`29` `.lean` files, `32,560` LOC: C++0 subset frontend) |
+| [`../MiniRust/`](../MiniRust/) (`8` `.lean`, `9,182` LOC), [`../MiniRustSpec/`](../MiniRustSpec/) (`44` `.lean`, `30,284` LOC), & [`../PhoasKit.lean`](../PhoasKit.lean) | Rust MIR frontends: `MiniRust` (`CompileSound`) & verbatim AeneasBelt `MiniRustSpec` (`22` `Upstream/` modules, `StepKit`, `ScalarLangKit`, `RegSem`, `BasicMemBridge`, `AeneasProgramBridge`, `CompileSoundThm`, `Examples`; `99/99` `minirust.txt`) |
+| [`../../PrintC.lean`](../../PrintC.lean) (`1,669` LOC), [`../../PrintCpp.lean`](../../PrintCpp.lean) (`697` LOC), [`../../Runtime/tqbe_rt.h`](../../Runtime/tqbe_rt.h) (`2,550` LOC) | Untrusted wrapping-safe C99 & C++20 emitters and UB-free C99 runtime header |
+| [`../../Logic/FrameCalc/`](../../Logic/FrameCalc/) (`53` `.lean` files, `24,682` LOC), [`../../Logic/FrameCalcExt/`](../../Logic/FrameCalcExt/) (`13` files, `4,807` LOC), & companions | Framing/repacking engine (`AC`, `Match`, `Rules`, `Session`, `FastProp`, `Repack`, `C0Stepper`, `WnfTactics`, `KStep`), `22` `Std/*` modules, `FrameCalcExt/{SubExpr,LoopTactic,ListSimp}`, [`C0Switch.lean`](../../Logic/C0Switch.lean) (`1,144` LOC), and thin post-R66 meta-split facades [`TailrecLoop.lean`](../../Logic/TailrecLoop.lean) (`15` LOC) & [`C0Grind.lean`](../../Logic/C0Grind.lean) (`14` LOC) |
 | [`test/c0/`](../../../../test/c0/) (`124` files), [`test/c/run.sh`](../../../../test/c/run.sh), [`LeanQbeTest/T/FrameCalc/`](../../../../LeanQbeTest/T/FrameCalc/) (`57` files), [`C0LogicAudit.lean`](../../../../LeanQbeTest/T/C0LogicAudit.lean) | `111` differential probes, `libFuzzer`/`trace-pc` UBSan harness, `9` Bedrock2 C0 ports, `PerfTest`/`Record*ScaleTest` budgets, and `≤ std3` logic audit |
 | [`examples/regex_c0/`](../../../../examples/regex_c0/README.md) & [`examples/poly_denote/`](../../../../examples/poly_denote/README.md) | Self-contained verified C0 tactic packages (`regex_c0!`, `poly_c0`/`poly_c0!`) |
 

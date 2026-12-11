@@ -4,6 +4,7 @@ public import LeanQbe.T.Examples.Bignum
 public import LeanQbe.T.Examples.Native.Curve25519Limbs
 public import LeanQbeAttest
 public import Tier1.Host.None
+public import Tier1.PostKit
 import LeanQbe.T.FlatLemmas
 public meta import Lean
 public meta import LeanQbeAttest
@@ -11,6 +12,7 @@ public meta import LeanQbe.T.Native.InterpCodec
 public meta import LeanQbe.T.Examples.Bignum
 public meta import LeanQbe.T.Examples.Native.Curve25519Limbs
 public meta import Tier1.Host.None
+public meta import Tier1.PostKit
 
 /-!
 # End-to-End Mechanism-Agnostic Curve25519 Limb Showcase (`Examples.NativeLimbs`)
@@ -104,9 +106,9 @@ def closeMul4x4Goal (aE bE wantE : Expr) : MetaM Expr := do
   let wantNat ← evalNatReduced wantE
   unless outNat == wantNat do
     throwError "native_mul4x4: output {outNat} != expected {wantNat}"
-  let sb0E := mkApp2 (mkConst ``SizedBytes.mk) (mkNatLit 32) (mkNatLit (encodeByteArray ba0))
-  let sb1E := mkApp2 (mkConst ``SizedBytes.mk) (mkNatLit 32) (mkNatLit (encodeByteArray ba1))
-  let outSbE := mkApp2 (mkConst ``SizedBytes.mk) (mkNatLit 64) (mkNatLit (encodeByteArray outBa))
+  let sb0E := Tier1.PostKit.mkSbLit ba0
+  let sb1E := Tier1.PostKit.mkSbLit ba1
+  let outSbE := Tier1.PostKit.mkSbLit outBa
   let two256E ← Meta.reduce (← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit 256])
   let ha ← mkDecideProof (← mkAppM ``LT.lt #[aE, two256E])
   let hb ← mkDecideProof (← mkAppM ``LT.lt #[bE, two256E])
@@ -131,9 +133,9 @@ def closeMod25519Goal (procName : Name) (aE bE wantE : Expr) : MetaM Expr := do
   let wantNat ← evalNatReduced wantE
   unless outNat == wantNat do
     throwError "native_mod25519: output {outNat} != expected {wantNat}"
-  let sb0E := mkApp2 (mkConst ``SizedBytes.mk) (mkNatLit 32) (mkNatLit (encodeByteArray ba0))
-  let sb1E := mkApp2 (mkConst ``SizedBytes.mk) (mkNatLit 32) (mkNatLit (encodeByteArray ba1))
-  let outSbE := mkApp2 (mkConst ``SizedBytes.mk) (mkNatLit 32) (mkNatLit (encodeByteArray outBa))
+  let sb0E := Tier1.PostKit.mkSbLit ba0
+  let sb1E := Tier1.PostKit.mkSbLit ba1
+  let outSbE := Tier1.PostKit.mkSbLit outBa
   let ha ← mkDecideProof (← mkAppM ``LT.lt #[aE, mkConst ``p25519])
   let hb ← mkDecideProof (← mkAppM ``LT.lt #[bE, mkConst ``p25519])
   let h0 ← mkExpectedTypeHint (← mkEqRefl sb0E)
@@ -268,61 +270,64 @@ elab_rules : tactic
 
 end
 
-/-! ## 3. Arch-Free (`Tier1.Host.None` → `.interp`) Curve25519 Theorems -/
+/-! ## 3. Reusable Showcase Macro & Arch-Free (`Tier1.Host.None` → `.interp`) Theorems -/
 
 public section
-
-theorem curve25519_mul4x4_255_193_attested :
-    (2 ^ 255 - 19) * (2 ^ 192 + 2) =
-      (2 ^ 255 - 19) * 2 ^ 192 + 2 * (2 ^ 255 - 19) := by
-  native_mul4x4
-
-theorem curve25519_mul4x4_255_65_attested :
-    (2 ^ 255 - 19) * (2 ^ 64 + 3) =
-  1067993517960455041371198986940750350436708738691358246753425780909570708949156162885950256447431
-    := by
-  native_mul4x4
-
-theorem curve25519_addMod25519_wrap_attested :
-    addMod25519Op (p25519 - 1) 20 = 19 := by
-  native_add25519
-
-theorem curve25519_subMod25519_borrow_attested :
-    subMod25519Op 5 25 =
-      57896044618658097711785492504343953926634992332820282019728792003956564819929 := by
-  native_sub25519
-
-theorem curve25519_mul4x4_scalar_attested :
-    (2 ^ 62 - 1) * 2 = 9223372036854775806 := by
-  native_mul4x4
-
-theorem curve25519_wrong_mul_rejected : True := by
-  fail_if_success
-    have : (2 ^ 255 - 19) * 3 = 1 := by
-      native_mul4x4
-  trivial
-
-theorem curve25519_noncanonical_rejected : True := by
-  fail_if_success
-    have : addMod25519Op p25519 1 = 1 := by
-      native_add25519
-  trivial
-
+syntax "emit_native_limbs_demo" : command
 end
 
-run_meta do
-  auditLimbsDemo
-    [``curve25519_mul4x4_255_193_attested, ``curve25519_mul4x4_255_65_attested,
-     ``curve25519_addMod25519_wrap_attested, ``curve25519_subMod25519_borrow_attested,
-     ``curve25519_mul4x4_scalar_attested]
-    [``curve25519_wrong_mul_rejected, ``curve25519_noncanonical_rejected]
+public meta section
+macro_rules
+  | `(emit_native_limbs_demo) => do
+    let t1 := Lean.mkIdent `curve25519_mul4x4_255_193_attested
+    let t2 := Lean.mkIdent `curve25519_mul4x4_255_65_attested
+    let t3 := Lean.mkIdent `curve25519_addMod25519_wrap_attested
+    let t4 := Lean.mkIdent `curve25519_subMod25519_borrow_attested
+    let t5 := Lean.mkIdent `curve25519_mul4x4_scalar_attested
+    let t6 := Lean.mkIdent `curve25519_wrong_mul_rejected
+    let t7 := Lean.mkIdent `curve25519_noncanonical_rejected
+    `(public section
+      public theorem $t1 :
+          (2 ^ 255 - 19) * (2 ^ 192 + 2) =
+            (2 ^ 255 - 19) * 2 ^ 192 + 2 * (2 ^ 255 - 19) := by
+        native_mul4x4
+      public theorem $t2 :
+          (2 ^ 255 - 19) * (2 ^ 64 + 3) =
+        1067993517960455041371198986940750350436708738691358246753425780909570708949156162885950256447431
+          := by
+        native_mul4x4
+      public theorem $t3 :
+          LeanQbe.T.Examples.Native.Curve25519Limbs.addMod25519Op
+            (LeanQbe.T.Examples.Bignum.p25519 - 1) 20 = 19 := by
+        native_add25519
+      public theorem $t4 :
+          LeanQbe.T.Examples.Native.Curve25519Limbs.subMod25519Op 5 25 =
+            57896044618658097711785492504343953926634992332820282019728792003956564819929 := by
+        native_sub25519
+      public theorem $t5 :
+          (2 ^ 62 - 1) * 2 = 9223372036854775806 := by
+        native_mul4x4
+      public theorem $t6 : True := by
+        fail_if_success
+          have : (2 ^ 255 - 19) * 3 = 1 := by native_mul4x4
+        trivial
+      public theorem $t7 : True := by
+        fail_if_success
+          have : LeanQbe.T.Examples.Native.Curve25519Limbs.addMod25519Op
+              LeanQbe.T.Examples.Bignum.p25519 1 = 1 := by
+            native_add25519
+        trivial
+      end
+      run_meta LimbsDemo.auditLimbsDemo [``$t1, ``$t2, ``$t3, ``$t4, ``$t5] [``$t6, ``$t7]
+      #print axioms $t1
+      #print axioms $t2
+      #print axioms $t3
+      #print axioms $t4
+      #print axioms $t5
+      #print axioms $t6
+      #print axioms $t7)
+end
 
-#print axioms curve25519_mul4x4_255_193_attested
-#print axioms curve25519_mul4x4_255_65_attested
-#print axioms curve25519_addMod25519_wrap_attested
-#print axioms curve25519_subMod25519_borrow_attested
-#print axioms curve25519_mul4x4_scalar_attested
-#print axioms curve25519_wrong_mul_rejected
-#print axioms curve25519_noncanonical_rejected
+emit_native_limbs_demo
 
 end LimbsDemo

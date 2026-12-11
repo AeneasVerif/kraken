@@ -106,6 +106,73 @@ local macro "ld_ch" off:num sl:ident hm:ident : tactic => `(tactic| (
   refine wp_load_hdr64_u32 $off $hm (congrArg (_ + ·) rfl) (CpcCertHdr.toBytes_length _)
     (by decide) ($sl _) ?_))
 
+local macro "join_sym_bounds" isCertW:ident in0:ident cert:ident m:ident
+    hdag:ident hmPh:ident hhm:ident hJB:ident : tactic => `(tactic| (
+  refine wp_jnz_split' (fun hcB => ?_) (fun h0B => ?_)
+  · have hc : ($isCertW != 0#32) = true :=
+      bne_iff_ne.mpr (of_decide_eq_true
+        (by dsimp only [Arg.val, liftCmp, CmpOp.evalBits] at hcB; exact hcB))
+    have hcertB := ($hdag).2.2; simp only [hc, ↓reduceIte] at hcertB
+    have hmCh := bytes_focus_certHdr hcertB.1.1 (by have := hcertB.2.1; omega)
+      (cpcBufs_cert hc ($hhm).elim)
+    ld_ph 12 CpcProbHdr.slice_n_syms $hmPh; ld_ch 12 CpcCertHdr.slice_n_syms_x hmCh
+    ld_ch 20 CpcCertHdr.slice_n_pool_x hmCh; c0_hfast_nogrp_nobound
+    have hlim : (probHdrAt $in0).toWire.nSyms.toNat + (certHdrAt $cert).toWire.nSymsX.toNat <
+        4294967295 := by simpa [noneId] using hcertB.2.2.2.1
+    refine $hJB ((probHdrAt $in0).n_syms + (certHdrAt $cert).n_syms_x, (certHdrAt $cert).n_pool_x)
+      $m ⟨rfl, ?_, by simp only [rawLocalPoolLit, hc, ↓reduceIte]; rfl⟩
+    simp only [rawSymBound, hc, ↓reduceIte]; rw [BitVec.toNat_add]
+    change ((probHdrAt $in0).toWire.nSyms.toNat +
+      (certHdrAt $cert).toWire.nSymsX.toNat) % 2 ^ 32 = _
+    exact Nat.mod_eq_of_lt (by omega)
+  · have heq0 : $isCertW = 0#32 :=
+      bne_eq_false_iff_eq.mp (by dsimp only [Arg.val] at h0B; exact h0B)
+    have hf : ($isCertW != 0#32) = false := by simp [heq0]
+    c0_hfast_nogrp_nobound
+    exact $hJB ((probHdrAt $in0).n_syms, (probHdrAt $in0).n_pool) $m
+      ⟨rfl, by simp only [rawSymBound, hf, Bool.false_eq_true, ↓reduceIte]; rfl,
+       by simp only [rawLocalPoolLit, hf, Bool.false_eq_true, ↓reduceIte]; rfl⟩))
+
+local macro "join_sym_addr_pb" in0Ptr:ident certPtr:ident isCertW:ident in0:ident cert:ident
+    R:ident m':ident hdag:ident hPoolBase:ident hmPh:ident hhm:ident
+    symId:ident hsymMod:ident hsymP:ident symIsC:ident hJS:ident : tactic => `(tactic| (
+  ld_ph 12 CpcProbHdr.slice_n_syms $hmPh; c0_hstraight
+  refine wp_jnz_split' (fun hltB => ?_) (fun hgeB => ?_)
+  · have hltP : $symId < (probHdrAt $in0).toWire.nSyms.toNat := by
+      have h1 := bv32_ult_true (by dsimp only [Arg.val] at hltB; exact hltB)
+      rwa [show (BitVec.ofNat 32 $symId).toNat = $symId from $hsymMod] at h1
+    have hsymF : $symIsC = false := decide_eq_false (Nat.not_le.mpr hltP)
+    ld_ph 8 CpcProbHdr.slice_n_sorts $hmPh
+    (try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply $hPoolBase
+    refine ⟨($isCertW != 0#32), $in0, $cert, $R, $hdag, fun h => absurd rfl h, ($hhm).elim, ?_⟩
+    c0_hfast_nogrp_nobound
+    have hsa := prob_sym_addr_eq $in0Ptr $certPtr (cert := $cert)
+      (sidW := BitVec.ofNat 32 $symId)
+      (by rwa [show (BitVec.ofNat 32 $symId).toNat = $symId from $hsymMod])
+    rw [show (BitVec.ofNat 32 $symId).toNat = $symId from $hsymMod] at hsa
+    have hpb0 : rawLocalPoolBase (0#32 != 0#32) $in0Ptr $certPtr $in0 $cert =
+        rawLocalPoolBase $symIsC $in0Ptr $certPtr $in0 $cert := by rw [hsymF]; rfl
+    exact $hJS (_, _) $m' ⟨rfl, hsa, hpb0⟩
+  · have hgeP : (probHdrAt $in0).toWire.nSyms.toNat ≤ $symId := by
+      have h1 := bv32_ult_false (by dsimp only [Arg.val] at hgeB; exact hgeB)
+      rwa [show (BitVec.ofNat 32 $symId).toNat = $symId from $hsymMod] at h1
+    have hsymT : $symIsC = true := decide_eq_true hgeP
+    have hc : ($isCertW != 0#32) = true := ($hsymP).1 hsymT
+    have hcertB := ($hdag).2.2; simp only [hc, ↓reduceIte] at hcertB
+    have hmCh := bytes_focus_certHdr hcertB.1.1 (by have := hcertB.2.1; omega)
+      (cpcBufs_cert hc ($hhm).elim)
+    ld_ch 8 CpcCertHdr.slice_n_sorts_x hmCh; ld_ph 12 CpcProbHdr.slice_n_syms $hmPh
+    (try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply $hPoolBase
+    refine ⟨($isCertW != 0#32), $in0, $cert, $R, $hdag, fun _ => hc, ($hhm).elim, ?_⟩
+    c0_hfast_nogrp_nobound
+    have hsa := cert_sym_addr_eq $in0Ptr $certPtr (cert := $cert)
+      (sidW := BitVec.ofNat 32 $symId)
+      (by rwa [show (BitVec.ofNat 32 $symId).toNat = $symId from $hsymMod])
+    rw [show (BitVec.ofNat 32 $symId).toNat = $symId from $hsymMod] at hsa
+    have hpb1 : rawLocalPoolBase (1#32 != 0#32) $in0Ptr $certPtr $in0 $cert =
+        rawLocalPoolBase $symIsC $in0Ptr $certPtr $in0 $cert := by rw [hsymT]; rfl
+    exact $hJS (_, _) $m' ⟨rfl, hsa, hpb1⟩))
+
 private theorem sym_app_ptrs_eq' {isCert symIsC : Bool} {in0Ptr certPtr : BitVec 64}
     {in0 cert : List UInt8} {a0 argOff : BitVec 32} {sOff : Nat}
     (hpb1 : rawLocalPoolBase isCert in0Ptr certPtr in0 cert =
@@ -216,11 +283,11 @@ private theorem dt_updater_witness {isCert : Bool} {in0 cert : List UInt8}
             ((rawLocalPoolLit isCert in0 cert).2.1 / 4 + nr.a0.toNat))).arg_pool_off.toNat)) =
       rawNodeSpack in0 cert (u32AtBytes (rawLocalPoolLit isCert in0 cert).1
         ((rawLocalPoolLit isCert in0 cert).2.1 / 4 + (nr.a0.toNat + 1))))
-    (hretEq : rawSortPack in0 cert (probHdrAt in0).toWire.nSorts.toNat
+    (hretEq : RawSortMatchExact in0 cert (probHdrAt in0).toWire.nSorts.toNat
       (rawSymRec in0 cert (u32AtBytes (rawLocalPoolLit isCert in0 cert).1
-        ((rawLocalPoolLit isCert in0 cert).2.1 / 4 + nr.a0.toNat))).ret_sort.toNat =
-      rawNodeSpack in0 cert (u32AtBytes (rawLocalPoolLit isCert in0 cert).1
-        ((rawLocalPoolLit isCert in0 cert).2.1 / 4 + (nr.a0.toNat + 2)))) :
+        ((rawLocalPoolLit isCert in0 cert).2.1 / 4 + nr.a0.toNat))).ret_sort.toNat
+      (rawNodeRec in0 cert (u32AtBytes (rawLocalPoolLit isCert in0 cert).1
+        ((rawLocalPoolLit isCert in0 cert).2.1 / 4 + (nr.a0.toNat + 2)))).sort_id.toNat) :
     RawNodeDtQuantOk isCert in0 cert selfId := by
   dsimp only [RawNodeDtQuantOk]; rw [hnr]
   exact Or.inr (Or.inl ⟨hopEq, harEq, ha1Eq, ha03Le, hselLt,
@@ -272,32 +339,7 @@ public theorem cpc_check_node_dt_quant_wp (Γ : Env)
       p.2.toNat = (rawLocalPoolLit isCert in0 cert).2.2.1)
     (fun _ ⟨symB, locNP⟩ m' ⟨hm', hsymB, hlocNP⟩ => ?_)
     (fun JB hJB => by
-      refine wp_jnz_split' (fun hcB => ?_) (fun h0B => ?_)
-      · have hc : (isCertW != 0#32) = true :=
-          bne_iff_ne.mpr (of_decide_eq_true
-            (by dsimp only [Arg.val, liftCmp, CmpOp.evalBits] at hcB; exact hcB))
-        have hcertB := hdag.2.2; simp only [hc, ↓reduceIte] at hcertB
-        have hmCh := bytes_focus_certHdr hcertB.1.1 (by have := hcertB.2.1; omega)
-          (cpcBufs_cert hc hhm.elim)
-        ld_ph 12 CpcProbHdr.slice_n_syms hmPh; ld_ch 12 CpcCertHdr.slice_n_syms_x hmCh;
-        ld_ch 20 CpcCertHdr.slice_n_pool_x hmCh
-        c0_hfast_nogrp_nobound
-        have hlim : (probHdrAt in0).toWire.nSyms.toNat + (certHdrAt cert).toWire.nSymsX.toNat <
-            4294967295 := by simpa [noneId] using hcertB.2.2.2.1
-        refine hJB ((probHdrAt in0).n_syms + (certHdrAt cert).n_syms_x, (certHdrAt cert).n_pool_x)
-          m ⟨rfl, ?_, by simp only [isCert, rawLocalPoolLit, hc, ↓reduceIte]; rfl⟩
-        simp only [isCert, rawSymBound, hc, ↓reduceIte]
-        rw [BitVec.toNat_add]
-        change ((probHdrAt in0).toWire.nSyms.toNat +
-          (certHdrAt cert).toWire.nSymsX.toNat) % 2 ^ 32 = _
-        exact Nat.mod_eq_of_lt (by omega)
-      · have heq0 : isCertW = 0#32 :=
-          bne_eq_false_iff_eq.mp (by dsimp only [Arg.val] at h0B; exact h0B)
-        have hf : isCert = false := by simp [isCert, heq0]
-        c0_hfast_nogrp_nobound
-        exact hJB ((probHdrAt in0).n_syms, (probHdrAt in0).n_pool) m
-          ⟨rfl, by simp only [rawSymBound, hf, Bool.false_eq_true, ↓reduceIte]; rfl,
-           by simp only [rawLocalPoolLit, hf, Bool.false_eq_true, ↓reduceIte]; rfl⟩)
+      dsimp only [isCert] at hJB; join_sym_bounds isCertW in0 cert m hdag hmPh hhm hJB)
   subst hm'
   -- Branch 1: `op == CPC_OP_DT_TESTER (0x00A3)`
   c0_hstraight
@@ -489,61 +531,47 @@ public theorem cpc_check_node_dt_quant_wp (Γ : Env)
           have hsasSp : rawSortPack in0 cert (probHdrAt in0).toWire.nSorts.toNat selArgSid =
               rawNodeSpack in0 cert scrut :=
             bne_eq_false_iff_eq.mp (by dsimp only [Arg.val] at hsasB; exact hsasB)
-          refine wp_join_state (ts := [i64]) (fun r : BitVec 64 => (r, ()))
-            (fun r m3 => m3 = m'' ∧ Q (r, ()) m'')
-            (fun _ r m3 ⟨hm3, hq⟩ => by subst hm3; c0_hfast_nogrp_nobound; exact hq)
-            (fun JT hJT => by
-              ld_ph 8 CpcProbHdr.slice_n_sorts hmPh; ld_yr_ret yr hmSym
-              (try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hSortPk
-              refine ⟨isCert, in0, cert, R, hdag, rfl, hsymP.2.2.2.2.1, hhm.elim, ?_⟩
-              (try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
-              refine ⟨isCert, in0, cert, R, hdag, by rw [hnvMod]; exact Nat.lt_trans hnvLt hselfLt,
-                by rw [hnvMod]; exact (hprev _ hnvLt).1, hhm.elim, ?_⟩
-              rw [hnvMod]; c0_hstraight
-              refine wp_jnz_split' (fun heqB => ?_) (fun _ => by
-                c0_hfast_nogrp_nobound; exact hJT 0#64 m'' ⟨rfl, herr0⟩)
-              have hretEq : rawSortPack in0 cert (probHdrAt in0).toWire.nSorts.toNat
-                yr.ret_sort.toNat =
-                  rawNodeSpack in0 cert newVal := eq_of_cmp_eq_arg heqB
+          ld_ph 8 CpcProbHdr.slice_n_sorts hmPh; ld_yr_ret yr hmSym
+          (try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hSortPk
+          refine ⟨isCert, in0, cert, R, hdag, rfl, hsymP.2.2.2.2.1, hhm.elim, ?_⟩
+          (try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
+          refine ⟨isCert, in0, cert, R, hdag, by rw [hnvMod]; exact Nat.lt_trans hnvLt hselfLt,
+            by rw [hnvMod]; exact (hprev _ hnvLt).1, hhm.elim, ?_⟩
+          rw [hnvMod]; c0_hstraight
+          refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun heqB => ?_)
+          have hretSp : rawSortPack in0 cert (probHdrAt in0).toWire.nSorts.toNat
+              yr.ret_sort.toNat = rawNodeSpack in0 cert newVal := eq_of_bne_arg heqB
+          c0_hstraight
+          refine wp_join0_same
+            ((rawSortPack in0 cert (probHdrAt in0).toWire.nSorts.toNat yr.ret_sort.toNat >>> 32) =
+                4#64 →
+              yr.ret_sort.toNat = (rawNodeRec in0 cert newVal).sort_id.toNat)
+            (fun _ harrEq => by
               c0_hfast_nogrp_nobound
-              exact hJT 1#64 m'' ⟨rfl, hQ 1#64 (Or.inr rfl) fun _ =>
+              exact hQ 1#64 (Or.inr rfl) fun _ =>
                 dt_updater_witness rfl hopEq harEq ha1Eq ha03Le hselLt hscrLt hnvLt
-                  hselK har1 hdtTag hdspEq hsasSp hretEq⟩))
+                  hselK har1 hdtTag hdspEq hsasSp ⟨hretSp, harrEq⟩)
+            (fun _ hJArr => by
+              refine wp_jnz_split' (fun _ => ?_) (fun hne4B => by
+                have hne4 : (rawSortPack in0 cert (probHdrAt in0).toWire.nSorts.toNat
+                    yr.ret_sort.toNat >>> 32) ≠ 4#64 :=
+                  of_decide_eq_false
+                    (by dsimp [Arg.val, liftCmp, CmpOp.evalBits, lift2] at hne4B; exact hne4B)
+                c0_hfast_nogrp_nobound; exact hJArr (fun h4 => absurd h4 hne4))
+              (try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hAddr
+              refine ⟨isCert, in0, cert, R, hdag,
+                by rw [hnvMod]; exact Nat.lt_trans hnvLt hselfLt, hhm.elim, ?_⟩
+              rw [hnvMod]
+              obtain ⟨Rnv, hmNv⟩ := focus_rawNodeRec hdag (Nat.lt_trans hnvLt hselfLt) hhm.elim
+              let nvr := rawNodeRec in0 cert newVal
+              ld_yr_ret yr hmSym; ld_nr_sid nvr hmNv; c0_hstraight
+              refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0)
+                (fun hsidB => by
+                  have hsidEq := congrArg BitVec.toNat (eq_of_bne_arg hsidB)
+                  c0_hfast_nogrp_nobound; exact hJArr (fun _ => hsidEq))))
         (fun JS hJS => by
-          ld_ph 12 CpcProbHdr.slice_n_syms hmPh; c0_hstraight
-          refine wp_jnz_split' (fun hltB => ?_) (fun hgeB => ?_)
-          · have hltP : selSym < (probHdrAt in0).toWire.nSyms.toNat := by
-              have h1 := bv32_ult_true (by dsimp only [Arg.val] at hltB; exact hltB)
-              rwa [hselMod] at h1
-            have hsymF : symIsC = false := decide_eq_false (Nat.not_le.mpr hltP)
-            ld_ph 8 CpcProbHdr.slice_n_sorts hmPh
-            (try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hPoolBase
-            refine ⟨isCert, in0, cert, R, hdag, fun h => absurd rfl h, hhm.elim, ?_⟩
-            c0_hfast_nogrp_nobound
-            have hsa := prob_sym_addr_eq in0Ptr certPtr (cert := cert)
-              (sidW := BitVec.ofNat 32 selSym) (by rwa [hselMod])
-            rw [hselMod] at hsa
-            have hpb0 : rawLocalPoolBase (0#32 != 0#32) in0Ptr certPtr in0 cert =
-                rawLocalPoolBase symIsC in0Ptr certPtr in0 cert := by rw [hsymF]; rfl
-            exact hJS (_, _) m' ⟨rfl, hsa, hpb0⟩
-          · have hgeP : (probHdrAt in0).toWire.nSyms.toNat ≤ selSym := by
-              have h1 := bv32_ult_false (by dsimp only [Arg.val] at hgeB; exact hgeB)
-              rwa [hselMod] at h1
-            have hsymT : symIsC = true := decide_eq_true hgeP
-            have hc : (isCertW != 0#32) = true := hsymP.1 hsymT
-            have hcertB := hdag.2.2; simp only [hc, ↓reduceIte] at hcertB
-            have hmCh := bytes_focus_certHdr hcertB.1.1 (by have := hcertB.2.1; omega)
-              (cpcBufs_cert hc hhm.elim)
-            ld_ch 8 CpcCertHdr.slice_n_sorts_x hmCh; ld_ph 12 CpcProbHdr.slice_n_syms hmPh
-            (try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hPoolBase
-            refine ⟨isCert, in0, cert, R, hdag, fun _ => hc, hhm.elim, ?_⟩
-            c0_hfast_nogrp_nobound
-            have hsa := cert_sym_addr_eq in0Ptr certPtr (cert := cert)
-              (sidW := BitVec.ofNat 32 selSym) (by rwa [hselMod])
-            rw [hselMod] at hsa
-            have hpb1 : rawLocalPoolBase (1#32 != 0#32) in0Ptr certPtr in0 cert =
-                rawLocalPoolBase symIsC in0Ptr certPtr in0 cert := by rw [hsymT]; rfl
-            exact hJS (_, _) m' ⟨rfl, hsa, hpb1⟩)
+          join_sym_addr_pb in0Ptr certPtr isCertW in0 cert R m' hdag hPoolBase hmPh hhm
+            selSym hselMod hsymP symIsC hJS)
     · -- Branch 3: `op == CPC_OP_FORALL (0x00A0) || op == CPC_OP_EXISTS (0x00A1)`
       c0_hstraight
       refine wp_join0_same ((nr.op_ar &&& 0xFFFF#32) = 0x00A0#32 ∨
@@ -718,32 +746,7 @@ public theorem cpc_check_node_sym_mode_wp (Γ : Env)
       p.2.toNat = (rawLocalPoolLit isCert in0 cert).2.2.1)
     (fun _ ⟨symB, locNP⟩ m' ⟨hm', hsymB, hlocNP⟩ => ?_)
     (fun JB hJB => by
-      refine wp_jnz_split' (fun hcB => ?_) (fun h0B => ?_)
-      · have hc : (isCertW != 0#32) = true :=
-          bne_iff_ne.mpr (of_decide_eq_true
-            (by dsimp only [Arg.val, liftCmp, CmpOp.evalBits] at hcB; exact hcB))
-        have hcertB := hdag.2.2; simp only [hc, ↓reduceIte] at hcertB
-        have hmCh := bytes_focus_certHdr hcertB.1.1 (by have := hcertB.2.1; omega)
-          (cpcBufs_cert hc hhm.elim)
-        ld_ph 12 CpcProbHdr.slice_n_syms hmPh; ld_ch 12 CpcCertHdr.slice_n_syms_x hmCh;
-        ld_ch 20 CpcCertHdr.slice_n_pool_x hmCh
-        c0_hfast_nogrp_nobound
-        have hlim : (probHdrAt in0).toWire.nSyms.toNat + (certHdrAt cert).toWire.nSymsX.toNat <
-            4294967295 := by simpa [noneId] using hcertB.2.2.2.1
-        refine hJB ((probHdrAt in0).n_syms + (certHdrAt cert).n_syms_x, (certHdrAt cert).n_pool_x)
-          m ⟨rfl, ?_, by simp only [isCert, rawLocalPoolLit, hc, ↓reduceIte]; rfl⟩
-        simp only [isCert, rawSymBound, hc, ↓reduceIte]
-        rw [BitVec.toNat_add]
-        change ((probHdrAt in0).toWire.nSyms.toNat +
-          (certHdrAt cert).toWire.nSymsX.toNat) % 2 ^ 32 = _
-        exact Nat.mod_eq_of_lt (by omega)
-      · have heq0 : isCertW = 0#32 :=
-          bne_eq_false_iff_eq.mp (by dsimp only [Arg.val] at h0B; exact h0B)
-        have hf : isCert = false := by simp [isCert, heq0]
-        c0_hfast_nogrp_nobound
-        exact hJB ((probHdrAt in0).n_syms, (probHdrAt in0).n_pool) m
-          ⟨rfl, by simp only [rawSymBound, hf, Bool.false_eq_true, ↓reduceIte]; rfl,
-           by simp only [rawLocalPoolLit, hf, Bool.false_eq_true, ↓reduceIte]; rfl⟩)
+      dsimp only [isCert] at hJB; join_sym_bounds isCertW in0 cert m hdag hmPh hhm hJB)
   subst hm'
   -- Branch 1: `ar == CPC_AR_SYM_REF (5)`
   c0_hstraight
@@ -781,24 +784,34 @@ public theorem cpc_check_node_sym_mode_wp (Γ : Env)
         c0_hstraight
         refine wp_join0_same ((yr.kind_arity &&& 0xFF#32) = 1#32 → yr.ret_sort = nr.sort_id)
           (fun _ hvarSort => by
-            refine wp_join_state (ts := [i64]) (fun r : BitVec 64 => (r, ()))
-              (fun r m3 => m3 = m'' ∧ Q (r, ()) m'')
-              (fun _ r m3 ⟨hm3, hq⟩ => by subst hm3; c0_hfast_nogrp_nobound; exact hq)
-              (fun JT hJT => by
-                ld_ph 8 CpcProbHdr.slice_n_sorts hmPh; ld_yr_ret yr hmSym
-                (try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hSortPk
-                refine ⟨isCert, in0, cert, R, hdag, rfl, hsymP.2.2.2.2.1, hhm.elim, ?_⟩
-                c0_hstraight
-                refine wp_jnz_split' (fun heqB => ?_) (fun _ => by
-                  c0_hfast_nogrp_nobound; exact hJT 0#64 m'' ⟨rfl, herr0⟩)
-                have hspEq : rawSortPack in0 cert (probHdrAt in0).toWire.nSorts.toNat
-                  yr.ret_sort.toNat =
-                    rawSortPack in0 cert (probHdrAt in0).toWire.nSorts.toNat nr.sort_id.toNat :=
-                  of_decide_eq_true (by dsimp only [Arg.val, liftCmp,
-                    CmpOp.evalBits] at heqB; exact heqB)
+            ld_ph 8 CpcProbHdr.slice_n_sorts hmPh; ld_yr_ret yr hmSym
+            (try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hSortPk
+            refine ⟨isCert, in0, cert, R, hdag, rfl, hsymP.2.2.2.2.1, hhm.elim, ?_⟩
+            c0_hstraight
+            refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun heqB => ?_)
+            have hspEq : rawSortPack in0 cert (probHdrAt in0).toWire.nSorts.toNat
+                yr.ret_sort.toNat =
+              rawSortPack in0 cert (probHdrAt in0).toWire.nSorts.toNat nr.sort_id.toNat :=
+              eq_of_bne_arg heqB
+            c0_hstraight
+            refine wp_jnz_split' (fun _ => ?_) (fun hne4B => by
+              have hne4 : (rawSortPack in0 cert (probHdrAt in0).toWire.nSorts.toNat
+                  yr.ret_sort.toNat >>> 32) ≠ 4#64 := by
+                have h1 := of_decide_eq_false
+                  (by dsimp [Arg.val, liftCmp, CmpOp.evalBits, lift2] at hne4B; exact hne4B)
+                rwa [hspEq]
+              c0_hfast_nogrp_nobound
+              exact hQ 1#64 (Or.inr rfl) (fun _ =>
+                Or.inl ⟨har5, hop0, ha1_0, ha0Lt, har0, hvarSort,
+                  rawSortMatchMode_of_exact ⟨hspEq, fun h4 => absurd h4 hne4⟩⟩))
+            ld_yr_ret yr hmSym; ld_nr_sid nr hmNode; c0_hstraight
+            refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0)
+              (fun hsidB => by
+                have hsidEq := congrArg BitVec.toNat (eq_of_bne_arg hsidB)
                 c0_hfast_nogrp_nobound
-                exact hJT 1#64 m'' ⟨rfl, hQ 1#64 (Or.inr rfl) (fun _ =>
-                  Or.inl ⟨har5, hop0, ha1_0, ha0Lt, har0, hvarSort, hspEq⟩)⟩))
+                exact hQ 1#64 (Or.inr rfl) (fun _ =>
+                  Or.inl ⟨har5, hop0, ha1_0, ha0Lt, har0, hvarSort,
+                    rawSortMatchMode_of_exact ⟨hspEq, fun _ => hsidEq⟩⟩)))
           (fun _ hJV => by
             refine wp_jnz_split' (fun _ => ?_) (fun hnvB => by
               have hne : (yr.kind_arity &&& 0xFF#32) ≠ 1#32 :=
@@ -906,58 +919,190 @@ public theorem cpc_check_node_sym_mode_wp (Γ : Env)
               yr.ret_sort.toNat =
                 rawSortPack in0 cert (probHdrAt in0).toWire.nSorts.toNat nr.sort_id.toNat :=
               bne_eq_false_iff_eq.mp (by dsimp only [Arg.val] at hspB; exact hspB)
-            have hlocNP32 := locNP.isLt
-            have ha0p1_32 : (nr.a0 + (1 : Val i32)).toNat = nr.a0.toNat + 1 := by
-              change (nr.a0 + 1#32).toNat = nr.a0.toNat + 1
-              dsimp only [isCert] at hlocNP
-              rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-                Nat.mod_eq_of_lt (by omega)]
-            ld_nr_a0 nr hmNode
-            (try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hPoolLt
-            refine ⟨if isCert then certPtr else in0Ptr, (rawLocalPoolLit isCert in0 cert).1,
-              (rawLocalPoolLit isCert in0 cert).2.1 / 4, Rbuf, hlpB.2.2.1, hlpB.1,
-              by rw [hargMod]; change nr.a1.toNat - 1 ≤ 4294967295; omega,
-              by rw [ha0p1_32, hargMod]; dsimp only [isCert]; have :=
-                hlpB.2.2.2.1; omega, hmBuf, fun rp hrp01 hrp1 => ?_⟩
             c0_hstraight
-            refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hrpB => ?_)
-            have hrpEq1 : rp = 1#64 := by
-              rcases hrp01 with rfl | rfl
-              · exact False.elim (by dsimp only [Arg.val] at hrpB; simp at hrpB)
-              · rfl
-            have hplt : RawPoolLt (rawLocalPoolLit isCert in0 cert).1
-                ((rawLocalPoolLit isCert in0 cert).2.1 / 4 + nr.a0.toNat + 1)
-                (nr.a1.toNat - 1) selfId.toNat := by
-              have h1 := hrp1 hrpEq1
-              rw [ha0p1_32, hargMod] at h1
-              simpa only [Nat.add_assoc] using h1
-            ld_nr_a0 nr hmNode; ld_yr_off yr hmSym
-            have hptrs := sym_app_ptrs_eq' (a0 := nr.a0) (argOff := yr.arg_pool_off)
-              hlpB.2.2.1 hsymP.2.2.1
-            (try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hAppArgs
-            have ht1 : (rawLocalPoolLit isCert in0 cert).1 = (if isCert then cert else in0) := by
-              cases isCert <;> rfl
-            refine ⟨isCert, symIsC, in0, cert,
-              (rawLocalPoolLit isCert in0 cert).2.1 / 4 + nr.a0.toNat + 1,
-              (rawSymPoolSlice in0 cert symId).2 / 4 + yr.arg_pool_off.toNat, R,
-              hdag, hsymP.1, hptrs.1, hptrs.2,
-              by rw [hargMod]; change nr.a1.toNat - 1 < 4294967295; omega,
-              by rw [← ht1, hargMod]; dsimp only [isCert]; have := hlpB.2.2.2.1; omega,
-              by rw [← hsymP.2.1, hargMod, ← harEq]; exact hsymP.2.2.2.2.2.1,
-              fun j hj => ?_, hhm.elim, fun r hr01 hr1 => ?_⟩
-            · rw [hargMod] at hj
-              have hcidLt : u32AtBytes (if isCert then cert else in0)
-                  ((rawLocalPoolLit isCert in0 cert).2.1 / 4 + nr.a0.toNat + 1 + j) <
-                    selfId.toNat := by
-                rw [← ht1]; exact hplt j hj
-              refine ⟨Nat.lt_trans hcidLt hselfLt, hprev _ hcidLt, ?_⟩
-              rw [← hsymP.2.1]; dsimp only [yr] at harEq; exact hsymP.2.2.2.2.2.2 j (by omega)
-            · c0_hfast_nogrp_nobound
-              exact hQ r hr01 fun h1 => Or.inr ⟨harNe5, hop1, ha1Ge2, ha01Le, hsymLt,
-                hskOk, harEq, hretSp, hplt, fun j hj => by
-                  have hmatch := hr1 h1 j (by rw [hargMod]; exact hj)
-                  rw [← ht1, ← hsymP.2.1] at hmatch
-                  exact hmatch⟩)
+            refine wp_join0_same
+              ((rawSortPack in0 cert (probHdrAt in0).toWire.nSorts.toNat yr.ret_sort.toNat >>>
+                  32) = 4#64 → yr.ret_sort.toNat = nr.sort_id.toNat)
+              (fun _ hretArr => by
+                have hlocNP32 := locNP.isLt
+                have ha0p1_32 : (nr.a0 + (1 : Val i32)).toNat = nr.a0.toNat + 1 := by
+                  change (nr.a0 + 1#32).toNat = nr.a0.toNat + 1
+                  dsimp only [isCert] at hlocNP
+                  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
+                    Nat.mod_eq_of_lt (by omega)]
+                ld_nr_a0 nr hmNode
+                (try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hPoolLt
+                refine ⟨if isCert then certPtr else in0Ptr, (rawLocalPoolLit isCert in0 cert).1,
+                  (rawLocalPoolLit isCert in0 cert).2.1 / 4, Rbuf, hlpB.2.2.1, hlpB.1,
+                  by rw [hargMod]; change nr.a1.toNat - 1 ≤ 4294967295; omega,
+                  by rw [ha0p1_32, hargMod]; dsimp only [isCert]; have :=
+                    hlpB.2.2.2.1; omega, hmBuf, fun rp hrp01 hrp1 => ?_⟩
+                c0_hstraight
+                refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0)
+                  (fun hrpB => ?_)
+                have hrpEq1 : rp = 1#64 := r01_eq1_of_nz hrp01 hrpB
+                have hplt : RawPoolLt (rawLocalPoolLit isCert in0 cert).1
+                    ((rawLocalPoolLit isCert in0 cert).2.1 / 4 + nr.a0.toNat + 1)
+                    (nr.a1.toNat - 1) selfId.toNat := by
+                  have h1 := hrp1 hrpEq1
+                  rw [ha0p1_32, hargMod] at h1
+                  simpa only [Nat.add_assoc] using h1
+                ld_nr_a0 nr hmNode; ld_yr_off yr hmSym
+                have hptrs := sym_app_ptrs_eq' (a0 := nr.a0) (argOff := yr.arg_pool_off)
+                  hlpB.2.2.1 hsymP.2.2.1
+                (try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]
+                apply hAppArgs
+                have ht1 : (rawLocalPoolLit isCert in0 cert).1 =
+                    (if isCert then cert else in0) := by
+                  cases isCert <;> rfl
+                refine ⟨isCert, symIsC, in0, cert,
+                  (rawLocalPoolLit isCert in0 cert).2.1 / 4 + nr.a0.toNat + 1,
+                  (rawSymPoolSlice in0 cert symId).2 / 4 + yr.arg_pool_off.toNat, R,
+                  hdag, hsymP.1, hptrs.1, hptrs.2,
+                  by rw [hargMod]; change nr.a1.toNat - 1 < 4294967295; omega,
+                  by rw [← ht1, hargMod]; dsimp only [isCert]; have := hlpB.2.2.2.1; omega,
+                  by rw [← hsymP.2.1, hargMod, ← harEq]; exact hsymP.2.2.2.2.2.1,
+                  fun j hj => ?_, hhm.elim, fun r hr01 hr1 => ?_⟩
+                · rw [hargMod] at hj
+                  have hcidLt : u32AtBytes (if isCert then cert else in0)
+                      ((rawLocalPoolLit isCert in0 cert).2.1 / 4 + nr.a0.toNat + 1 + j) <
+                        selfId.toNat := by
+                    rw [← ht1]; exact hplt j hj
+                  refine ⟨Nat.lt_trans hcidLt hselfLt, hprev _ hcidLt, ?_⟩
+                  rw [← hsymP.2.1]; dsimp only [yr] at harEq; exact hsymP.2.2.2.2.2.2 j (by omega)
+                · c0_hstraight
+                  refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0)
+                    (fun hrAppB => ?_)
+                  have hspArgs := hr1 (r01_eq1_of_nz hr01 hrAppB)
+                  obtain ⟨RsBuf, hmSBuf, hsFit⟩ :=
+                    sym_pool_buf_focus hdag hhm.elim hsymP.1 hsymP.2.1
+                  c0_hstraight
+                  refine wp_loop_inv_same (ts := [i32])
+                    (fun (j, ()) => j.toNat ≤ (nr.a1 - (1 : Val i32)).toNat ∧
+                      ∀ k < j.toNat,
+                        let cid := u32AtBytes (rawLocalPoolLit isCert in0 cert).1
+                          ((rawLocalPoolLit isCert in0 cert).2.1 / 4 + nr.a0.toNat + 1 + k)
+                        let domSid := u32AtBytes (rawSymPoolSlice in0 cert symId).1
+                          ((rawSymPoolSlice in0 cert symId).2 / 4 + yr.arg_pool_off.toNat + k)
+                        (rawSortPack in0 cert (probHdrAt in0).toWire.nSorts.toNat domSid >>>
+                            32) = 4#64 →
+                          (rawNodeRec in0 cert cid).sort_id.toNat = domSid)
+                    (fun (j, ()) => (nr.a1 - (1 : Val i32)).toNat - j.toNat)
+                    (fun _ hJ0 => by
+                      c0_hfast_nogrp_nobound
+                      exact hJ0 (0#32, ())
+                        ⟨Nat.zero_le _, fun k hk => absurd hk (Nat.not_lt_zero k)⟩)
+                    (fun _ (j, ()) ⟨hjLe, harrPre⟩ ih => ?_)
+                  c0_hstraight
+                  refine wp_jnz_split' (fun hjLtB => ?_) (fun hjGeB => ?_)
+                  · have hjLt : j.toNat < (nr.a1 - (1 : Val i32)).toNat :=
+                      bv32_ult_true (by dsimp only [Arg.val] at hjLtB; exact hjLtB)
+                    have hjLtArg : j.toNat < nr.a1.toNat - 1 := by rwa [← hargMod]
+                    ld_yr_off yr hmSym
+                    have hsOffJ := bv64_sw32_add_toNat yr.arg_pool_off j
+                    (try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]
+                    apply hRd32
+                    refine ⟨if symIsC then certPtr else in0Ptr, (rawSymPoolSlice in0 cert symId).1,
+                      (rawSymPoolSlice in0 cert symId).2 / 4, RsBuf, hsymP.2.2.1, hsFit,
+                      by rw [hsOffJ]; have := hsymP.2.2.2.2.2.1; dsimp only [yr] at harEq ⊢; omega,
+                      hmSBuf, ?_⟩
+                    rw [hsOffJ, ← Nat.add_assoc]
+                    let domSid := u32AtBytes (rawSymPoolSlice in0 cert symId).1
+                      ((rawSymPoolSlice in0 cert symId).2 / 4 + yr.arg_pool_off.toNat + j.toNat)
+                    have hdomMod : (BitVec.ofNat 32 domSid).toNat = domSid :=
+                      bv32_ofNat_u32_toNat _ _
+                    have hdomLt : domSid < rawSortBound isCert in0 cert := by
+                      dsimp only [yr] at harEq
+                      simpa only [domSid, Nat.add_assoc] using hsymP.2.2.2.2.2.2 j.toNat (by omega)
+                    ld_ph 8 CpcProbHdr.slice_n_sorts hmPh
+                    (try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]
+                    apply hSortPk
+                    refine ⟨isCert, in0, cert, R, hdag, rfl, by rw [hdomMod]; exact hdomLt,
+                      hhm.elim, ?_⟩
+                    rw [hdomMod]; c0_hstraight
+                    let cid := u32AtBytes (rawLocalPoolLit isCert in0 cert).1
+                      ((rawLocalPoolLit isCert in0 cert).2.1 / 4 + nr.a0.toNat + 1 + j.toNat)
+                    refine wp_join0_same
+                      ((rawSortPack in0 cert (probHdrAt in0).toWire.nSorts.toNat domSid >>>
+                          32) = 4#64 → (rawNodeRec in0 cert cid).sort_id.toNat = domSid)
+                      (fun _ hjArr => by
+                        have hj1 : (j + 1#32).toNat = j.toNat + 1 := by
+                          have := nr.a1.isLt
+                          rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
+                            Nat.mod_eq_of_lt (by omega)]
+                        c0_hfast_nogrp_nobound
+                        refine ih (j + 1#32, ()) (by dsimp only; rw [hj1]; omega)
+                          ⟨by rw [hj1]; omega, fun k hk => ?_⟩
+                        rw [hj1] at hk
+                        by_cases hkj : k = j.toNat
+                        · subst hkj; exact hjArr
+                        · exact harrPre k (by omega))
+                      (fun _ hJDom => by
+                        refine wp_jnz_split' (fun _ => ?_) (fun hne4B => by
+                          have hne4 := of_decide_eq_false
+                            (by dsimp [Arg.val, liftCmp, CmpOp.evalBits, lift2] at hne4B
+                                exact hne4B)
+                          c0_hfast_nogrp_nobound; exact hJDom (fun h4 => absurd h4 hne4))
+                        ld_nr_a0 nr hmNode
+                        have ha0p1J :
+                            (BitVec.setWidth 64 nr.a0 + (1 : Val i64) +
+                              BitVec.setWidth 64 j).toNat = nr.a0.toNat + 1 + j.toNat := by
+                          have ha1 := bv64_sw32_add_c_toNat nr.a0 (c := 1) (by decide)
+                          have := nr.a0.isLt; have := j.isLt; dsimp only [isCert] at hlocNP
+                          have := locNP.isLt
+                          change (BitVec.setWidth 64 nr.a0 + BitVec.ofNat 64 1 +
+                            BitVec.setWidth 64 j).toNat = _
+                          rw [bv64_add_toNat (by rw [ha1, bv32_setWidth64_toNat]; omega),
+                            ha1, bv32_setWidth64_toNat]
+                        (try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]
+                        apply hRd32
+                        refine ⟨if isCert then certPtr else in0Ptr,
+                          (rawLocalPoolLit isCert in0 cert).1,
+                          (rawLocalPoolLit isCert in0 cert).2.1 / 4, Rbuf, hlpB.2.2.1, hlpB.1,
+                          by rw [ha0p1J]; dsimp only [isCert]; have := hlpB.2.2.2.1; omega,
+                          hmBuf, ?_⟩
+                        rw [ha0p1J, ← Nat.add_assoc, ← Nat.add_assoc]
+                        have hcidMod : (BitVec.ofNat 32 cid).toNat = cid :=
+                          bv32_ofNat_u32_toNat _ _
+                        have hcidLtSelf : cid < selfId.toNat := hplt j.toNat hjLtArg
+                        (try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]
+                        apply hAddr
+                        refine ⟨isCert, in0, cert, R, hdag,
+                          by rw [hcidMod]; exact Nat.lt_trans hcidLtSelf hselfLt, hhm.elim, ?_⟩
+                        rw [hcidMod]
+                        obtain ⟨Rcn, hmCn⟩ :=
+                          focus_rawNodeRec hdag (Nat.lt_trans hcidLtSelf hselfLt) hhm.elim
+                        let cnr := rawNodeRec in0 cert cid
+                        ld_nr_sid cnr hmCn; c0_hstraight
+                        refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0)
+                          (fun hcsidB => by
+                            have hcsidEq : cnr.sort_id.toNat = domSid :=
+                              (congrArg BitVec.toNat (eq_of_bne_arg hcsidB)).trans hdomMod
+                            c0_hfast_nogrp_nobound; exact hJDom (fun _ => hcsidEq)))
+                  · have hjGe : (nr.a1 - (1 : Val i32)).toNat ≤ j.toNat :=
+                      bv32_ult_false (by dsimp only [Arg.val] at hjGeB; exact hjGeB)
+                    have hjEq : j.toNat = nr.a1.toNat - 1 := by omega
+                    c0_hfast_nogrp_nobound
+                    refine hQ 1#64 (Or.inr rfl) fun _ =>
+                      Or.inr ⟨harNe5, hop1, ha1Ge2, ha01Le, hsymLt, hskOk, harEq,
+                        rawSortMatchMode_of_exact ⟨hretSp, hretArr⟩, hplt, fun k hk => ?_⟩
+                    have hmatch := hspArgs k (by rw [hargMod]; exact hk)
+                    rw [← ht1, ← hsymP.2.1] at hmatch
+                    have harrK := harrPre k (by dsimp only [nr] at hjEq; omega)
+                    exact rawSortMatchMode_of_exact ⟨hmatch, fun h4 => harrK (by rwa [← hmatch])⟩)
+              (fun _ hJRet => by
+                refine wp_jnz_split' (fun _ => ?_) (fun hne4B => by
+                  have hne4 : (rawSortPack in0 cert (probHdrAt in0).toWire.nSorts.toNat
+                      yr.ret_sort.toNat >>> 32) ≠ 4#64 := by
+                    have h1 := of_decide_eq_false
+                      (by dsimp [Arg.val, liftCmp, CmpOp.evalBits, lift2] at hne4B; exact hne4B)
+                    rwa [hretSp]
+                  c0_hfast_nogrp_nobound; exact hJRet (fun h4 => absurd h4 hne4))
+                ld_yr_ret yr hmSym; ld_nr_sid nr hmNode; c0_hstraight
+                refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0)
+                  (fun hsidB => by
+                    have hsidEq := congrArg BitVec.toNat (eq_of_bne_arg hsidB)
+                    c0_hfast_nogrp_nobound; exact hJRet (fun _ => hsidEq))))
           (fun _ hJSK => by
             refine wp_jnz_split' (fun _ => ?_) (fun h0B => by
               have h0 : (yr.kind_arity &&& 0xFF#32) = 0#32 :=
@@ -981,39 +1126,7 @@ public theorem cpc_check_node_sym_mode_wp (Γ : Env)
                 bne_eq_false_iff_eq.mp (by dsimp only [Arg.val] at h3B; exact h3B)
               c0_hfast_nogrp_nobound; exact hJSK (Or.inr ⟨hdt, Or.inr h3⟩))))
       (fun JS hJS => by
-        ld_ph 12 CpcProbHdr.slice_n_syms hmPh; c0_hstraight
-        refine wp_jnz_split' (fun hltB => ?_) (fun hgeB => ?_)
-        · have hltP : symId < (probHdrAt in0).toWire.nSyms.toNat := by
-            have h1 := bv32_ult_true (by dsimp only [Arg.val] at hltB; exact hltB)
-            rwa [hsymMod] at h1
-          have hsymF : symIsC = false := decide_eq_false (Nat.not_le.mpr hltP)
-          ld_ph 8 CpcProbHdr.slice_n_sorts hmPh
-          (try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hPoolBase
-          refine ⟨isCert, in0, cert, R, hdag, fun h => absurd rfl h, hhm.elim, ?_⟩
-          c0_hfast_nogrp_nobound
-          have hsa := prob_sym_addr_eq in0Ptr certPtr (cert := cert)
-            (sidW := BitVec.ofNat 32 symId) (by rwa [hsymMod])
-          rw [hsymMod] at hsa
-          have hpb0 : rawLocalPoolBase (0#32 != 0#32) in0Ptr certPtr in0 cert =
-              rawLocalPoolBase symIsC in0Ptr certPtr in0 cert := by rw [hsymF]; rfl
-          exact hJS (_, _) m' ⟨rfl, hsa, hpb0⟩
-        · have hgeP : (probHdrAt in0).toWire.nSyms.toNat ≤ symId := by
-            have h1 := bv32_ult_false (by dsimp only [Arg.val] at hgeB; exact hgeB)
-            rwa [hsymMod] at h1
-          have hsymT : symIsC = true := decide_eq_true hgeP
-          have hc : (isCertW != 0#32) = true := hsymP.1 hsymT
-          have hcertB := hdag.2.2; simp only [hc, ↓reduceIte] at hcertB
-          have hmCh := bytes_focus_certHdr hcertB.1.1 (by have := hcertB.2.1; omega)
-            (cpcBufs_cert hc hhm.elim)
-          ld_ch 8 CpcCertHdr.slice_n_sorts_x hmCh; ld_ph 12 CpcProbHdr.slice_n_syms hmPh
-          (try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hPoolBase
-          refine ⟨isCert, in0, cert, R, hdag, fun _ => hc, hhm.elim, ?_⟩
-          c0_hfast_nogrp_nobound
-          have hsa := cert_sym_addr_eq in0Ptr certPtr (cert := cert)
-            (sidW := BitVec.ofNat 32 symId) (by rwa [hsymMod])
-          rw [hsymMod] at hsa
-          have hpb1 : rawLocalPoolBase (1#32 != 0#32) in0Ptr certPtr in0 cert =
-              rawLocalPoolBase symIsC in0Ptr certPtr in0 cert := by rw [hsymT]; rfl
-          exact hJS (_, _) m' ⟨rfl, hsa, hpb1⟩)
+        join_sym_addr_pb in0Ptr certPtr isCertW in0 cert R m' hdag hPoolBase hmPh hhm
+          symId hsymMod hsymP symIsC hJS)
 
 end LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate

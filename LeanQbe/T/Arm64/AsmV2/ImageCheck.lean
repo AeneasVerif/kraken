@@ -583,8 +583,8 @@ private theorem label_addr (base : Int64) (prog : Program)
       base + Int64.ofNat (codeBytes (prog.take k)) := by
   let hh : _root_.Host := mkArm64V2Host prog (mkArm64V2Layout base) hsmall
   have hu' : @_root_.Host.LabelsUnique hh := fun i j l hi hj => hu i j l hi hj
-  have hl : (letI := hh; _root_.Labels.label sym = hh.addrOf k) := by
-    letI : _root_.Host := hh; exact _root_.Host.label_eq_addrOf_of_unique hu' hk
+  have hl : (letI := hh; Kraken.Labels.label! sym = hh.addrOf k) := by
+    letI : _root_.Host := hh; exact _root_.Host.label!_eq_addrOf_of_unique hu' hk
   have ha : hh.addrOf k = base + Int64.ofNat
       (((mkArm64V2Layout base).apply prog).sizeBefore k) := rfl
   exact hl.trans (ha.trans (by rw [sizeBefore_eq]))
@@ -1072,11 +1072,12 @@ list. Nothing is proved about them: `checkImage` validates the literal they prod
 
 @[expose] public section
 
-/-- Label operand of a branch or label-relative load. -/
+/-- Label operand of a branch, PC-relative `ADR`, or label-relative load. -/
 def instrLabel? : Instr → Option String
   | ⟨_, .B (.label l)⟩ | ⟨_, .BL (.label l)⟩ | ⟨_, .B_cond _ (.label l)⟩
   | ⟨_, .CBZ _ (.label l)⟩ | ⟨_, .CBNZ _ (.label l)⟩
   | ⟨_, .TBZ _ _ (.label l)⟩ | ⟨_, .TBNZ _ _ (.label l)⟩ => some l
+  | ⟨_, .ADR _ (.label l)⟩ => some l
   | ⟨_, .LDR _ (.lit (.addr a))⟩ => some a.label
   | ⟨_, .LDRSW _ (.lit (.addr a))⟩ => some a.label
   | _ => none

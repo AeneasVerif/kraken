@@ -60,17 +60,15 @@ theorem evenOdd_correct (Γ : Env) (X : XPost) (n : BitVec 64) (m : Mem 64) :
   | zero =>
     intro _
     refine ⟨fun hk => hEven _ _ ?_, fun hk => hOdd _ _ ?_⟩
-    · simp only [wp_let_op2, wp_jnz, wp_ret, OpCode.ult, OpCode.wp_cmp, Ty.hasFloat,
-        Bool.false_eq_true, ↓reduceIte, liftCmp, CmpOp.evalBits, cast_eq, vals, Arg.val_var,
-        Arg.val_imm]
+    · simp only [wp_let_op2, wp_jnz, wp_ret, OpCode.ult, OpCode.wp_cmp,
+        liftCmp, CmpOp.evalBits, cast_eq, vals, Arg.val_var, Arg.val_imm]
       have h0 : (0 : BitVec 64).ult (BitVec.ofNat 64 0) = false := by decide
       rw [h0]
       simp only [Bool.false_eq_true, false_implies, true_and]
       have hp : parity n.toNat = 1 := by simp [parity, show n.toNat % 2 = 0 by omega]
       exact fun _ => ⟨hp.symm, trivial⟩
-    · simp only [wp_let_op2, wp_jnz, wp_ret, OpCode.ult, OpCode.wp_cmp, Ty.hasFloat,
-        Bool.false_eq_true, ↓reduceIte, liftCmp, CmpOp.evalBits, cast_eq, vals, Arg.val_var,
-        Arg.val_imm]
+    · simp only [wp_let_op2, wp_jnz, wp_ret, OpCode.ult, OpCode.wp_cmp,
+        liftCmp, CmpOp.evalBits, cast_eq, vals, Arg.val_var, Arg.val_imm]
       have h0 : (0 : BitVec 64).ult (BitVec.ofNat 64 0) = false := by decide
       rw [h0]
       simp only [Bool.false_eq_true, false_implies, true_and]
@@ -86,13 +84,11 @@ theorem evenOdd_correct (Γ : Env) (X : XPost) (n : BitVec 64) (m : Mem 64) :
       simp [BitVec.ult, BitVec.toNat_ofNat]; omega
     refine ⟨fun h => hEven _ _ ?_, fun h => hOdd _ _ ?_⟩
     · simp only [wp_let_op2, wp_jnz, wp_jump, OpCode.ult, OpCode.wp_cmp, OpCode.wp_sub,
-        Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, liftCmp, lift2, CmpOp.evalBits, cast_eq, vals,
-        Arg.val_var, Arg.val_imm]
+        liftCmp, lift2, CmpOp.evalBits, cast_eq, vals, Arg.val_var, Arg.val_imm]
       rw [hpos, hsub]
       exact ⟨fun _ => ih.2 (by omega), fun h0 => absurd h0 (by decide)⟩
     · simp only [wp_let_op2, wp_jnz, wp_jump, OpCode.ult, OpCode.wp_cmp, OpCode.wp_sub,
-        Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, liftCmp, lift2, CmpOp.evalBits, cast_eq, vals,
-        Arg.val_var, Arg.val_imm]
+        liftCmp, lift2, CmpOp.evalBits, cast_eq, vals, Arg.val_var, Arg.val_imm]
       rw [hpos, hsub]
       exact ⟨fun _ => ih.1 (by omega), fun h0 => absurd h0 (by decide)⟩
 
@@ -126,7 +122,7 @@ theorem sumLanes_correct (Γ : Env) (X : XPost) (m : Mem 64) :
     intro acc hacc
     refine hDone _ _ ?_
     simp only [wp_let_op1, wp_ret, OpCode.wp_unpair, OpCode.wp_zext, vals, Arg.val_var, hacc]
-    exact ⟨by decide, rfl, trivial⟩
+    exact ⟨rfl, trivial⟩
   have hl : ∀ k : Nat, k ≤ 10 →
       ∀ acc : Val v4i32, acc.1.1 = BitVec.ofNat 32 (2 ^ (10 - k)) →
       Js.2.1 (BitVec.ofNat 32 (10 - k), acc, ()) m := by
@@ -135,9 +131,8 @@ theorem sumLanes_correct (Γ : Env) (X : XPost) (m : Mem 64) :
     | zero =>
       intro _ acc hacc
       refine hLoop _ _ ?_
-      simp only [wp_let_op2, wp_jnz, wp_jump, OpCode.ult, OpCode.wp_cmp, Ty.hasFloat,
-        Bool.false_eq_true, ↓reduceIte, liftCmp, CmpOp.evalBits, cast_eq, vals, Arg.val_var,
-        Arg.val_imm]
+      simp only [wp_let_op2, wp_jnz, wp_jump, OpCode.ult, OpCode.wp_cmp,
+        liftCmp, CmpOp.evalBits, cast_eq, vals, Arg.val_var, Arg.val_imm]
       have h10 : (10#32).ult 10#32 = false := by decide
       simp only [Nat.sub_zero, BitVec.ofNat_eq_ofNat]
       rw [h10]
@@ -146,8 +141,7 @@ theorem sumLanes_correct (Γ : Env) (X : XPost) (m : Mem 64) :
       intro hk acc hacc
       refine hLoop _ _ ?_
       simp only [wp_let_op2, wp_jnz, wp_jump, OpCode.ult, OpCode.wp_cmp, OpCode.wp_add,
-        Ty.hasFloat, Bool.false_or, Bool.false_eq_true, ↓reduceIte, liftCmp, lift2,
-        CmpOp.evalBits, cast_eq, vals, Arg.val_var, Arg.val_imm]
+        liftCmp, lift2, CmpOp.evalBits, cast_eq, vals, Arg.val_var, Arg.val_imm]
       have hlt : (BitVec.ofNat 32 (10 - (k + 1))).ult 10 = true := by
         simp [BitVec.ult, BitVec.toNat_ofNat]; omega
       rw [hlt]
@@ -176,22 +170,20 @@ theorem tracer_correct (Γ : Env) (X : XPost) (a b p : BitVec 64) (m : Mem 64)
     (hok : storeOk m i64 p) :
     Func.wp Γ tracer (a, b, p, ()) m
       (fun (r, ()) m' => r = a + b ∧ m' = storeMem m i64 p (a + b)) X := by
-  simp only [Func.wp, tracer, wp_let_op2, wp_store, wp_load, wp_ret, OpCode.wp_add, Ty.hasFloat,
-    Bool.false_eq_true, ↓reduceIte, lift2, vals, Arg.val_var]
+  simp only [Func.wp, tracer, wp_let_op2, wp_store, wp_load, wp_ret, OpCode.wp_add,
+    lift2, vals, Arg.val_var]
   refine ⟨hok, a + b, loadVal_storeMem m i64 p (a + b) (by decide), rfl, trivial⟩
 
 theorem tracer_unmapped_false (Γ : Env) (X : XPost) (a b p : BitVec 64) :
     ¬ Func.wp Γ tracer (a, b, p, ()) (∅ : Mem 64) (fun _ _ => True) X := by
-  simp only [Func.wp, tracer, wp_let_op2, wp_store, OpCode.wp_add, Ty.hasFloat, Bool.false_eq_true,
-    ↓reduceIte, lift2, Arg.val_var]
+  simp only [Func.wp, tracer, wp_let_op2, wp_store, OpCode.wp_add, lift2, Arg.val_var]
   rintro ⟨hok, _⟩
   exact storeOk_empty i64 p (by decide) hok
 
 theorem partial_unmapped_store_false (Γ : Env) (X : XPost) (a b p : BitVec 64) (m : Mem 64)
     (hmiss : m.get? (p + 3#64) = none) :
     ¬ Func.wp Γ tracer (a, b, p, ()) m (fun _ _ => True) X := by
-  simp only [Func.wp, tracer, wp_let_op2, wp_store, OpCode.wp_add, Ty.hasFloat, Bool.false_eq_true,
-    ↓reduceIte, lift2, Arg.val_var]
+  simp only [Func.wp, tracer, wp_let_op2, wp_store, OpCode.wp_add, lift2, Arg.val_var]
   rintro ⟨hok, _⟩
   exact not_storeOk_of_unmapped m i64 p ⟨3, by decide, hmiss⟩ hok
 
@@ -276,8 +268,7 @@ theorem fadd_concrete :
 theorem fadd_nan_forall (post : Tup Val [f32] → Prop)
     (h : ∀ r : BitVec 32, isFloatNaN .s r = true → post (r, ())) :
     (OpCode.fadd f32).wp (0x7fc00000#32, 0x3f800000#32, ()) post := by
-  simp only [OpCode.wp_fadd, Ty.isFloatTree, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-    liftFloatRel2, floatResultWp]
+  simp only [OpCode.wp_fadd, liftFloatRel2, floatResultWp]
   have hnan : (Float.Model.UnpackedFloat.add Fmt.s.format
       (unpackFloat .s 0x7fc00000#32) (unpackFloat .s 0x3f800000#32)).isNaN = true := by
     decide
@@ -288,9 +279,8 @@ theorem fadd_v8_split (a b : Val (Ty.vec 3 f32)) (post : Tup Val [Ty.vec 3 f32] 
       (OpCode.fadd v4f32).wp (a.1, b.1, ()) fun (r1, ()) =>
         (OpCode.fadd v4f32).wp (a.2, b.2, ()) fun (r2, ()) => post ((r1, r2), ()) := rfl
 
-theorem fadd_nonfloat_ub (a b : BitVec 32) (post : Tup Val [i32] → Prop) :
-    ¬ (OpCode.fadd i32).wp (a, b, ()) post := by
-  simp [OpCode.wp_fadd]
+theorem fadd_nonfloat_id (a b : BitVec 32) (post : Tup Val [i32] → Prop) :
+    (OpCode.fadd i32).wp (a, b, ()) post = post (a, ()) := rfl
 
 theorem fcmp_concrete :
     (OpCode.fcmp .lt f32).wp (0x3f800000#32, 0x40000000#32, ()) (fun (r, ()) => r = true) := by
@@ -314,12 +304,11 @@ theorem fptoui_concrete :
   rw [htr]
   decide
 
-theorem fptoui_nan_ub (post : Tup Val [i32] → Prop) :
-    ¬ (OpCode.fptoui .s 32).wp (0x7fc00000#32, ()) post := by
+theorem fptoui_nan_unspecified (post : Tup Val [i32] → Prop) :
+    (OpCode.fptoui .s 32).wp (0x7fc00000#32, ()) post ↔ ∀ v : BitVec 32, post (v, ()) := by
   simp only [OpCode.wp_fptoui]
   have htr : truncToInt (unpackFloat .s 0x7fc00000#32) = none := by decide
   rw [htr]
-  exact id
 
 theorem fcvt_concrete :
     (OpCode.fcvt .s .d).wp (0x3f800000#32, ()) (fun (r, ()) => r = 0x3ff0000000000000#64) := by
@@ -525,14 +514,12 @@ theorem fsub_fmul_fdiv_ffma_fsqrt_concrete :
       (fun (r, ()) => r = 0x40500000#32) ∧
     (OpCode.fsqrt f32).wp (0x80000000#32, ()) (fun (r, ()) => r = 0x80000000#32) := by
   simp only [OpCode.wp_fsub, OpCode.wp_fmul, OpCode.wp_fdiv, OpCode.wp_ffma, OpCode.wp_fsqrt,
-    Ty.isFloatTree, Bool.not_true, Bool.false_eq_true, ↓reduceIte, liftFloatRel1, liftFloatRel2,
-    liftFloatRel3, floatResultWp]
+    liftFloatRel1, liftFloatRel2, liftFloatRel3, floatResultWp]
   decide
 
 theorem fsqrt_four_eq_two :
     (OpCode.fsqrt f32).wp (0x40800000#32, ()) (fun (r, ()) => r = 0x40000000#32) := by
-  simp only [OpCode.wp_fsqrt, Ty.isFloatTree, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-    liftFloatRel1, floatResultWp]
+  simp only [OpCode.wp_fsqrt, liftFloatRel1, floatResultWp]
   have h : Float.Model.UnpackedFloat.sqrt Fmt.s.format (unpackFloat .s 0x40800000#32) =
       Float.Model.UnpackedFloat.roundWithAccuracy Fmt.s.format .positive (2 ^ 23) (-22) .exact := by
     have hunp : unpackFloat .s 0x40800000#32 = .finite .positive (2 ^ 23) (-21) (by decide) := rfl
@@ -557,8 +544,7 @@ theorem fsqrt_four_eq_two :
 theorem fdiv_nan_forall (post : Tup Val [f32] → Prop)
     (h : ∀ r : BitVec 32, isFloatNaN .s r = true → post (r, ())) :
     (OpCode.fdiv f32).wp (0x00000000#32, 0x00000000#32, ()) post := by
-  simp only [OpCode.wp_fdiv, Ty.isFloatTree, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-    liftFloatRel2, floatResultWp]
+  simp only [OpCode.wp_fdiv, liftFloatRel2, floatResultWp]
   have hnan : (Float.Model.UnpackedFloat.div Fmt.s.format
       (unpackFloat .s 0x00000000#32) (unpackFloat .s 0x00000000#32)).isNaN = true := by decide
   simpa [hnan] using h
@@ -566,8 +552,7 @@ theorem fdiv_nan_forall (post : Tup Val [f32] → Prop)
 theorem fsqrt_nan_forall (post : Tup Val [f32] → Prop)
     (h : ∀ r : BitVec 32, isFloatNaN .s r = true → post (r, ())) :
     (OpCode.fsqrt f32).wp (0xbf800000#32, ()) post := by
-  simp only [OpCode.wp_fsqrt, Ty.isFloatTree, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-    liftFloatRel1, floatResultWp]
+  simp only [OpCode.wp_fsqrt, liftFloatRel1, floatResultWp]
   have hnan : (Float.Model.UnpackedFloat.sqrt Fmt.s.format
       (unpackFloat .s 0xbf800000#32)).isNaN = true := by decide
   simpa [hnan] using h
@@ -585,11 +570,11 @@ theorem fptoui_neg_half :
   have h : truncToInt (unpackFloat .s 0xbf000000#32) = some 0 := by decide
   rw [h]; decide
 
-theorem fptoui_neg_one_ub (post : Tup Val [i32] → Prop) :
-    ¬ (OpCode.fptoui .s 32).wp (0xbf800000#32, ()) post := by
+theorem fptoui_neg_one_unspecified (post : Tup Val [i32] → Prop) :
+    (OpCode.fptoui .s 32).wp (0xbf800000#32, ()) post ↔ ∀ v : BitVec 32, post (v, ()) := by
   simp only [OpCode.wp_fptoui]
   have h : truncToInt (unpackFloat .s 0xbf800000#32) = some (-1) := by decide
-  rw [h]; omega
+  rw [h]; simp
 
 theorem sitofp_concrete :
     (OpCode.sitofp 32 .s).wp (BitVec.ofInt 32 (-42), ())
@@ -604,11 +589,12 @@ theorem fptosi_concrete :
   have h : truncToInt (unpackFloat .s 0xc22b0000#32) = some (-42) := by decide
   rw [h]; decide
 
-theorem fptosi_overflow_ub (post : Tup Val [i32] → Prop) :
-    ¬ (OpCode.fptosi .d 32).wp (0xc1e0000000200000#64, ()) post := by
+theorem fptosi_overflow_unspecified (post : Tup Val [i32] → Prop) :
+    (OpCode.fptosi .d 32).wp (0xc1e0000000200000#64, ()) post ↔
+      ∀ v : BitVec 32, post (v, ()) := by
   simp only [OpCode.wp_fptosi]
   have h : truncToInt (unpackFloat .d 0xc1e0000000200000#64) = some (-2147483649) := by decide
-  rw [h]; omega
+  rw [h]; simp
 
 theorem fcvt_edge_cases :
     (OpCode.fcvt .d .h).wp (0x3f00000000000000#64, ()) (fun (r, ()) => r = 0x0200#16) ∧
@@ -617,15 +603,13 @@ theorem fcvt_edge_cases :
   simp only [OpCode.wp_fcvt]
   exact ⟨rfl, rfl, rfl⟩
 
-/-! ## 8. Edge cases: `zext`/`sext`/`trunc` direction UB, `bool` load ∈ `{0,1}`, `fcmp .ne` -/
+/-! ## 8. Edge cases: total `zext`/`sext`/`trunc`, `bool` load ∈ `{0,1}`, `fcmp .ne` -/
 
-theorem ext_trunc_wrong_direction_ub (a64 : BitVec 64) (a32 : BitVec 32)
-    (p32 : Tup Val [i32] → Prop) (p64 : Tup Val [i64] → Prop) :
-    ¬ (OpCode.zext 64 32).wp (a64, ()) p32 ∧
-    ¬ (OpCode.sext 64 32).wp (a64, ()) p32 ∧
-    ¬ (OpCode.trunc 32 64).wp (a32, ()) p64 := by
-  simp only [OpCode.wp_zext, OpCode.wp_sext, OpCode.wp_trunc]
-  refine ⟨fun h => by omega, fun h => by omega, fun h => by omega⟩
+theorem ext_trunc_reverse_direction_defined (a64 : BitVec 64) (a32 : BitVec 32) :
+    (OpCode.zext 64 32).wp (a64, ()) (fun (r, ()) => r = a64.setWidth 32) ∧
+    (OpCode.sext 64 32).wp (a64, ()) (fun (r, ()) => r = a64.signExtend 32) ∧
+    (OpCode.trunc 32 64).wp (a32, ()) (fun (r, ()) => r = a32.setWidth 64) := by
+  simp only [OpCode.wp_zext, OpCode.wp_sext, OpCode.wp_trunc, true_and]
 
 theorem load_bool_invalid_byte_ub (Γ : Env) (X : XPost) (p : BitVec 64) (m : Mem 64)
     (b : UInt8) (hget : m.get? p = some b) (hgt : 1 < b.toNat) :
@@ -656,18 +640,18 @@ theorem fcmp_ne_nan_unordered_true :
   ``tracer_correct, ``tracer_unmapped_false, ``partial_unmapped_store_false,
   ``partial_unmapped_load_false, ``store_disjoint_load_preserves, ``caller_correct, ``spin_false,
   ``udiv_zero_ub, ``sdiv_overflow_ub, ``udiv0_zero_eq, ``fadd_concrete, ``fadd_nan_forall,
-  ``fadd_v8_split, ``fadd_nonfloat_ub, ``fcmp_concrete, ``fcmp_uno_nan, ``uitofp_concrete,
-  ``fptoui_concrete, ``fptoui_nan_ub, ``fcvt_concrete, ``fcvt_nan_forall, ``ternlog_concrete,
-  ``ternlog_ite_eval, ``shufd_concrete, ``shufb_concrete, ``alignr_concrete, ``blendw_concrete,
-  ``sha256rnds2_concrete, ``sha256msg1_concrete, ``fshl_concrete, ``fshr_concrete,
-  ``bswap_concrete, ``smulw_concrete, ``opcode_decEq_test, ``opcode_decEq_same,
+  ``fadd_v8_split, ``fadd_nonfloat_id, ``fcmp_concrete, ``fcmp_uno_nan, ``uitofp_concrete,
+  ``fptoui_concrete, ``fptoui_nan_unspecified, ``fcvt_concrete, ``fcvt_nan_forall,
+  ``ternlog_concrete, ``ternlog_ite_eval, ``shufd_concrete, ``shufb_concrete, ``alignr_concrete,
+  ``blendw_concrete, ``sha256rnds2_concrete, ``sha256msg1_concrete, ``fshl_concrete,
+  ``fshr_concrete, ``bswap_concrete, ``smulw_concrete, ``opcode_decEq_test, ``opcode_decEq_same,
   ``opcode_decEq_cmp_fcmp_bitcast, ``sha256rnds2_fips, ``sha256msg2_concrete,
   ``scalar_int_ops_concrete, ``bit_manip_ops_concrete, ``div_rem_ops_edge_cases, ``urem_zero_ub,
   ``srem_overflow_ub, ``sdiv0_overflow, ``nat_sqrt_eq_of_bounds,
   ``fsub_fmul_fdiv_ffma_fsqrt_concrete, ``fsqrt_four_eq_two, ``fdiv_nan_forall,
-  ``fsqrt_nan_forall, ``fneg_fabs_fcmp_edge_cases, ``fptoui_neg_half, ``fptoui_neg_one_ub,
-  ``sitofp_concrete, ``fptosi_concrete, ``fptosi_overflow_ub, ``fcvt_edge_cases,
-  ``ext_trunc_wrong_direction_ub, ``load_bool_invalid_byte_ub, ``store_load_bool_roundtrip,
+  ``fsqrt_nan_forall, ``fneg_fabs_fcmp_edge_cases, ``fptoui_neg_half, ``fptoui_neg_one_unspecified,
+  ``sitofp_concrete, ``fptosi_concrete, ``fptosi_overflow_unspecified, ``fcvt_edge_cases,
+  ``ext_trunc_reverse_direction_defined, ``load_bool_invalid_byte_ub, ``store_load_bool_roundtrip,
   ``fcmp_ne_nan_unordered_true]
 
 end LeanQbe.T.Smoke

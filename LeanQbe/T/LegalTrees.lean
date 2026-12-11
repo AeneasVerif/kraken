@@ -60,23 +60,29 @@ def legalBswapTree (target : LegalTarget) {V : Ty → Type} {L : List Ty → Typ
     (t : Ty) → Tup (Arg V) (target.legalTys t) →
     (Tup (Arg V) (target.legalTys t) → Expr V L rs) → Expr V L rs
   | t, xs, k =>
-    if !t.bswapOk then .hlt
-    else
-      legalUnaryTree target .bswap (fun _ => false)
-        (fun _ _ => .hlt)
-        (fun n x cont =>
-          let w := target.widenWidth n
-          if n == 0 then cont (.imm 0#w)
-          else if n == 8 then cont x
-          else if n == w then
-            .let_ (op1 (.bswap (.bits w)) x) fun (r, ()) => cont (.var r)
-          else if w % 8 == 0 then
-            .let_ (op1 (.bswap (.bits w)) x) fun (bw, ()) =>
-            .let_ (op2 (.lshr (.bits w)) (.var bw) (.imm (BitVec.ofNat w (w - n)))) fun (r, ()) =>
-            cont (.var r)
-          else .hlt)
-        (fun _ _ _ => .hlt)
-        t xs k
+    legalUnaryTree target .bswap (fun _ => false)
+      (fun x cont => cont x)
+      (fun n x cont =>
+        let w := target.widenWidth n
+        let nb := 8 * (n / 8)
+        if nb == 0 then cont (.imm 0#w)
+        else if nb == 8 then
+          if n == 8 then cont x else emitMaskToN 8 w x cont
+        else if n == w then
+          .let_ (op1 (.bswap (.bits w)) x) fun (r, ()) => cont (.var r)
+        else if w % 8 == 0 then
+          .let_ (op1 (.bswap (.bits w)) x) fun (bw, ()) =>
+          .let_ (op2 (.lshr (.bits w)) (.var bw) (.imm (BitVec.ofNat w (w - nb)))) fun (r, ()) =>
+          cont (.var r)
+        else .hlt)
+      (fun f x cont =>
+        let fw := f.width
+        if fw == 8 then cont x
+        else
+          .let_ (op1 (.bitcast (.float f) (.bits fw) rfl) x) fun (bx, ()) =>
+          .let_ (op1 (.bswap (.bits fw)) (.var bx)) fun (br, ()) =>
+          .let_ (op1 (.bitcast (.bits fw) (.float f) rfl) (.var br)) fun (r, ()) => cont (.var r))
+      t xs k
 
 /-- Legalize any leaf-wise ternary op (`ternlog`, `ffma`) over `t`. -/
 @[expose]
@@ -303,7 +309,11 @@ def legalCmpTree (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type}
         emitSextToW n w a fun sa => emitSextToW n w b fun sb =>
           .let_ (op2 (.cmp o (.bits w)) sa sb) fun (r, ()) => k (.var r, ())
       else .let_ (op2 (.cmp o (.bits w)) a b) fun (r, ()) => k (.var r, ())
-  | .float _, _, _, _ => .hlt
+  | .float f, (a, ()), (b, ()), k =>
+    let fw := f.width
+    .let_ (op1 (.bitcast (.float f) (.bits fw) rfl) a) fun (ba, ()) =>
+    .let_ (op1 (.bitcast (.float f) (.bits fw) rfl) b) fun (bb, ()) =>
+    .let_ (op2 (.cmp o (.bits fw)) (.var ba) (.var bb)) fun (r, ()) => k (.var r, ())
   | .pair t1 t2, xs, ys, k =>
     splitLegalToLeaves target (.pair t1 t2) xs fun fx =>
     splitLegalToLeaves target (.pair t1 t2) ys fun fy =>
@@ -323,7 +333,11 @@ def legalCmpTree (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type}
             emitSextToW n w a fun sa => emitSextToW n w b fun sb =>
               .let_ (op2 (.cmp o (.bits w)) sa sb) fun (r, ()) => cont (.var r, ())
           else .let_ (op2 (.cmp o (.bits w)) a b) fun (r, ()) => cont (.var r, ())
-      | .float _, _, _, _ => .hlt
+      | .float f, (a, ()), (b, ()), cont =>
+        let fw := f.width
+        .let_ (op1 (.bitcast (.float f) (.bits fw) rfl) a) fun (ba, ()) =>
+        .let_ (op1 (.bitcast (.float f) (.bits fw) rfl) b) fun (bb, ()) =>
+        .let_ (op2 (.cmp o (.bits fw)) (.var ba) (.var bb)) fun (r, ()) => cont (.var r, ())
       | .pair u1 u2, fxu, fyu, cont =>
         let (fx1, fx2) := tupSplit fxu
         let (fy1, fy2) := tupSplit fyu
@@ -401,8 +415,8 @@ def legalBlendTree (target : LegalTarget) {V : Ty → Type} {L : List Ty → Typ
 def legalFCmpTree (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (o : FCmpOp) : (t : Ty) → Tup (Arg V) (target.legalTys t) → Tup (Arg V) (target.legalTys t) →
     (Tup (Arg V) (target.legalTys t.mask) → Expr V L rs) → Expr V L rs
-  | .bool, _, _, _ => .hlt
-  | .bits _, _, _, _ => .hlt
+  | .bool, _, _, k => k (.imm false, ())
+  | .bits _, _, _, k => k (.imm false, ())
   | .float f, (a, ()), (b, ()), k => .let_ (op2 (.fcmp o (.float f)) a b) fun (r, ()) =>
       k (.var r, ())
   | .pair t1 t2, xs, ys, k =>
@@ -411,13 +425,14 @@ def legalFCmpTree (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type
     let rec goFCmp : (u : Ty) → Tup (Arg V) (target.leafTys u) →
         Tup (Arg V) (target.leafTys u) →
         (Tup (Arg V) (target.leafTys u.mask) → Expr V L rs) → Expr V L rs
+      | .bool, _, _, cont => cont (.imm false, ())
+      | .bits _, _, _, cont => cont (.imm false, ())
       | .float f, (a, ()), (b, ()), cont =>
         .let_ (op2 (.fcmp o (.float f)) a b) fun (r, ()) => cont (.var r, ())
       | .pair u1 u2, fxu, fyu, cont =>
         let (fx1, fx2) := tupSplit fxu
         let (fy1, fy2) := tupSplit fyu
         goFCmp u1 fx1 fy1 fun m1 => goFCmp u2 fx2 fy2 fun m2 => cont (tupAppend m1 m2)
-      | _, _, _, _ => .hlt
     goFCmp (.pair t1 t2) fx fy fun mres => packLeavesToLegal target (Ty.mask (.pair t1 t2)) mres k
 
 /-- Scalarized 128-bit-lane fallback over word streams for shuffles across arbitrary `t`
@@ -450,7 +465,7 @@ def legalSimdScalar128 (target : LegalTarget) {V : Ty → Type} {L : List Ty →
     (imm : BitVec 8) : (t : Ty) → Tup (Arg V) (target.legalTys t) →
     (Tup (Arg V) (target.legalTys t) → Expr V L rs) → Expr V L rs
   | t, xs, k =>
-    if t.size == 0 || t.size % 128 != 0 then .hlt
+    if !simd128Ok t then k xs
     else
       let on128 := fun a0 a1 a2 a3 _ _ _ _ cont =>
         let (r0, r1, r2, r3) := scalarShufd128 imm a0 a1 a2 a3
@@ -477,7 +492,7 @@ def legalSimdScalar128 (target : LegalTarget) {V : Ty → Type} {L : List Ty →
       Tup (Arg V) (target.legalTys t) →
     (Tup (Arg V) (target.legalTys t) → Expr V L rs) → Expr V L rs
   | t, xs, ys, k =>
-    if t.size == 0 || t.size % 128 != 0 then .hlt
+    if !simd128Ok t then k xs
     else
       match t with
       | .pair a b =>
@@ -504,7 +519,7 @@ def legalSimdScalar128 (target : LegalTarget) {V : Ty → Type} {L : List Ty →
       Tup (Arg V) (target.legalTys t) →
     (Tup (Arg V) (target.legalTys t) → Expr V L rs) → Expr V L rs
   | t, xs, ys, k =>
-    if t.size == 0 || t.size % 128 != 0 then .hlt
+    if !simd128Ok t then k xs
     else
       match t with
       | .pair a b =>
@@ -531,7 +546,7 @@ def legalShufb (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {
     (t : Ty) → Tup (Arg V) (target.legalTys t) → Tup (Arg V) (target.legalTys t) →
     (Tup (Arg V) (target.legalTys t) → Expr V L rs) → Expr V L rs
   | t, xs, ys, k =>
-    if t.size == 0 || t.size % 128 != 0 then .hlt
+    if !simd128Ok t then k xs
     else
       match t with
       | .pair a b =>
@@ -566,6 +581,463 @@ def legalShufb (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {
     .let_ (op2 (mkOp fw) (.var bx) (.var by_)) fun (br, ()) =>
     .let_ (op1 (.bitcast (.bits fw) (.float f) rfl) (.var br)) fun (r, ()) => cont (.var r)
 
+/-- Helper: legalize binary raw-bit integer op on a scalar float leaf via bitcast. -/
+@[expose] def legalFloatBits2 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (mkOp : (w : Nat) → OpCode [.bits w, .bits w] [.bits w])
+    (f : Fmt) (x y : Arg V (.float f)) (cont : Arg V (.float f) → Expr V L rs) : Expr V L rs :=
+  let fw := f.width
+  .let_ (op1 (.bitcast (.float f) (.bits fw) rfl) x) fun (bx, ()) =>
+  .let_ (op1 (.bitcast (.float f) (.bits fw) rfl) y) fun (by_, ()) =>
+  .let_ (op2 (mkOp fw) (.var bx) (.var by_)) fun (br, ()) =>
+  .let_ (op1 (.bitcast (.bits fw) (.float f) rfl) (.var br)) fun (r, ()) => cont (.var r)
+
+/-- Helper: legalize unary raw-bit integer op on a scalar float leaf via bitcast. -/
+@[expose] def legalFloatBits1 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (mkOp : (w : Nat) → OpCode [.bits w] [.bits w])
+    (f : Fmt) (x : Arg V (.float f)) (cont : Arg V (.float f) → Expr V L rs) : Expr V L rs :=
+  let fw := f.width
+  .let_ (op1 (.bitcast (.float f) (.bits fw) rfl) x) fun (bx, ()) =>
+  .let_ (op1 (mkOp fw) (.var bx)) fun (br, ()) =>
+  .let_ (op1 (.bitcast (.bits fw) (.float f) rfl) (.var br)) fun (r, ()) => cont (.var r)
+
+theorem LegalTarget.nativeTy_legalTys {target : LegalTarget} {u : Ty}
+    (hu : target.isNativeTy u = true) : target.legalTys u = [u] := by
+  cases u with
+  | bool | float _ => rfl
+  | bits n =>
+    have hw : target.widenWidth n = n := beq_iff_eq.mp ((Bool.and_eq_true _ _).mp hu).2
+    simp [LegalTarget.legalTys, hw]
+  | pair a b =>
+    have hkp : target.keepsPacked (.pair a b) = true := ((Bool.and_eq_true _ _).mp hu).1
+    simp [LegalTarget.legalTys, hkp]
+
+/-- Combine legalized halves `(la, lb)` into `Tup (Arg V) (target.legalTys (.pair a b))`. -/
+@[expose] def combineLegalPair (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type}
+    {rs : List Ty} (a b : Ty)
+    (la : Tup (Arg V) (target.legalTys a)) (lb : Tup (Arg V) (target.legalTys b))
+    (k : Tup (Arg V) (target.legalTys (.pair a b)) → Expr V L rs) : Expr V L rs :=
+  if h : target.keepsPacked (.pair a b) then
+    splitLegalToLeaves target a la fun fa =>
+    splitLegalToLeaves target b lb fun fb =>
+    packLeavesToLegal target (.pair a b) (tupAppend fa fb) k
+  else
+    let hf := Bool.eq_false_iff.mpr h
+    k (tupToSplit hf (tupAppend la lb))
+
+/-- Split legalized `.pair a b` value `lp` into `(la, lb)`. -/
+@[expose] def splitLegalPair (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type}
+    {rs : List Ty} (a b : Ty) (lp : Tup (Arg V) (target.legalTys (.pair a b)))
+    (k : Tup (Arg V) (target.legalTys a) → Tup (Arg V) (target.legalTys b) → Expr V L rs) :
+    Expr V L rs :=
+  if h : target.keepsPacked (.pair a b) then
+    splitLegalToLeaves target (.pair a b) lp fun fab =>
+    let (fa, fb) := tupSplit fab
+    packLeavesToLegal target a fa fun la =>
+    packLeavesToLegal target b fb fun lb => k la lb
+  else
+    let hf := Bool.eq_false_iff.mpr h
+    let (la, lb) := tupSplit (splitToTup hf lp)
+    k la lb
+
+/-- Legalize scalar `.bits n` leaf of `pcmpMask o`. -/
+@[expose] def legalPcmpMaskBits (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type}
+    {rs : List Ty} (o : CmpOp) (n : Nat)
+    (a b : Arg V (.bits (target.widenWidth n)))
+    (cont : Arg V (.bits (target.widenWidth n)) → Expr V L rs) : Expr V L rs :=
+  let w := target.widenWidth n
+  if n == 0 then cont (.imm 0#w)
+  else
+    let finish (x y : Arg V (.bits w)) : Expr V L rs :=
+      let ones : BitVec w := (BitVec.allOnes n).setWidth w
+      .let_ (op2 (.cmp o (.bits w)) x y) fun (c, ()) =>
+      .let_ (op3 (.select (.bits w)) (.var c) (.imm ones) (.imm 0#w)) fun (r, ()) => cont (.var r)
+    if n == w then finish a b
+    else
+      let isSigned := match o with | .slt | .sle | .sgt | .sge => true | _ => false
+      if isSigned then
+        emitSextToW n w a fun sa => emitSextToW n w b fun sb => finish sa sb
+      else finish a b
+
+/-- Legalize `pcmpMask o t` via `legalBinTree`. -/
+@[expose, reducible] def legalOpPcmpMask (target : LegalTarget) {V : Ty → Type}
+    {L : List Ty → Type} {outRs : List Ty} (o : CmpOp) (t : Ty)
+    (args : Tup (Arg (LVar target V)) [t, t])
+    (k : Tup (LVar target V) [t] → Expr V L outRs) : Expr V L outRs :=
+  let (a, b, ()) := args
+  legalBinTree target (.pcmpMask o)
+    (fun u _ => target.vecIntOpSupported (.pcmpMask o u) u false)
+    (fun x _ cont => cont x)
+    (legalPcmpMaskBits target o)
+    (fun _ x _ cont => cont x)
+    (fun _ _ => false)
+    t (legalArg target a) (legalArg target b) none fun r => k (r, ())
+
+/-- Recursive MSB bitmask collector for `vmovemask` into `.bits (target.widenWidth 64)`. -/
+@[expose] def legalCollectMsbs (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type}
+    {rs : List Ty} (h64 : target.widenWidth 64 = 64) :
+    (u : Ty) → Tup (Arg V) (target.legalTys u) →
+    (Arg V (.bits (target.widenWidth 64)) → Expr V L rs) → Expr V L rs
+  | .bits n, (x, ()), cont =>
+    let w := target.widenWidth n
+    let w64 := target.widenWidth 64
+    if n == 0 then cont (.imm 0#w64)
+    else
+      .let_ (op2 (.lshr (.bits w)) x (.imm (BitVec.ofNat w (n - 1)))) fun (sh, ()) =>
+      .let_ (op2 (.and (.bits w)) (.var sh) (.imm (BitVec.ofNat w 1))) fun (b1, ()) =>
+      if hw : w = 64 then
+        cont (castArgBits (hw.trans h64.symm) (.var b1))
+      else if w < 64 then
+        .let_ (op1 (.zext w 64) (.var b1)) fun (z, ()) =>
+          cont (castArgBits h64.symm (.var z))
+      else cont (.imm 0#w64)
+  | .pair u1 u2, xs, cont =>
+    let w64 := target.widenWidth 64
+    if hkp : target.keepsPacked (.pair u1 u2) then
+      if decide (64 ∈ target.bitWidths) && isPosBitsTree (.pair u1 u2) &&
+          decide (leafCount (.pair u1 u2) ≤ 64) &&
+          target.vecIntOpSupported (.vmovemask (.pair u1 u2)) (.pair u1 u2) false then
+        .let_ (op1 (.vmovemask (.pair u1 u2)) (packedToTup hkp xs).1) fun (r, ()) =>
+          cont (castArgBits h64.symm (.var r))
+      else
+        splitLegalPair target u1 u2 xs fun x1 x2 =>
+        legalCollectMsbs target h64 u1 x1 fun m1 =>
+        legalCollectMsbs target h64 u2 x2 fun m2 =>
+        .let_ (op2 (.shl (.bits w64)) m2 (.imm (BitVec.ofNat w64 (leafCount u1)))) fun (m2s, ()) =>
+        .let_ (op2 (.or (.bits w64)) m1 (.var m2s)) fun (res, ()) => cont (.var res)
+    else
+      let hf := Bool.eq_false_iff.mpr hkp
+      let (x1, x2) := tupSplit (splitToTup hf xs)
+      legalCollectMsbs target h64 u1 x1 fun m1 =>
+      legalCollectMsbs target h64 u2 x2 fun m2 =>
+      .let_ (op2 (.shl (.bits w64)) m2 (.imm (BitVec.ofNat w64 (leafCount u1)))) fun (m2s, ()) =>
+      .let_ (op2 (.or (.bits w64)) m1 (.var m2s)) fun (res, ()) => cont (.var res)
+  | _, _, cont => cont (.imm 0#(target.widenWidth 64))
+
+/-- Legalize `vmovemask t`. -/
+@[expose, reducible] def legalOpVmovemask (target : LegalTarget) {V : Ty → Type}
+    {L : List Ty → Type} {outRs : List Ty} (t : Ty)
+    (args : Tup (Arg (LVar target V)) [t])
+    (k : Tup (LVar target V) [i64] → Expr V L outRs) : Expr V L outRs :=
+  let (a, ()) := args
+  let w64 := target.widenWidth 64
+  if h64 : w64 = 64 then
+    if isPosBitsTree t && decide (leafCount t ≤ 64) then
+      legalCollectMsbs target h64 t (legalArg target a) fun r => k ((r, ()), ())
+    else k ((.imm 0#w64, ()), ())
+  else k ((.imm 0#w64, ()), ())
+
+/-- Legalize `splat s v` across native packed vectors, split pairs, and scalar fallbacks. -/
+@[expose] def legalSplat (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type}
+    {rs : List Ty} (s : Ty) (xs : Tup (Arg V) (target.legalTys s)) :
+    (v : Ty) → (Tup (Arg V) (target.legalTys v) → Expr V L rs) → Expr V L rs
+  | .bool, k =>
+    if h : s.beq .bool then k (Ty.beq_iff_eq.mp h ▸ xs)
+    else k (encodeImm target .bool default)
+  | .bits n, k =>
+    if h : s.beq (.bits n) then k (Ty.beq_iff_eq.mp h ▸ xs)
+    else k (encodeImm target (.bits n) default)
+  | .float f, k =>
+    if h : s.beq (.float f) then k (Ty.beq_iff_eq.mp h ▸ xs)
+    else k (encodeImm target (.float f) default)
+  | .pair a b, k =>
+    if h : s.beq (.pair a b) then
+      k (Ty.beq_iff_eq.mp h ▸ xs)
+    else if (factorLanes s (.pair a b)).isNone then
+      k (encodeImm target (.pair a b) default)
+    else if hkp : target.keepsPacked (.pair a b) then
+      if hs : target.isNativeTy s then
+        if target.vecIntOpSupported (.splat s (.pair a b)) (.pair a b) false then
+          let x' : Arg V s := (cast (by rw [target.nativeTy_legalTys hs]) xs : Tup (Arg V) [s]).1
+          .let_ (op1 (.splat s (.pair a b)) x') fun (r, ()) =>
+            k (tupToPacked hkp (.var r, ()))
+        else
+          legalSplat target s xs a fun ra =>
+          legalSplat target s xs b fun rb =>
+          combineLegalPair target a b ra rb k
+      else
+        legalSplat target s xs a fun ra =>
+        legalSplat target s xs b fun rb =>
+        combineLegalPair target a b ra rb k
+    else
+      legalSplat target s xs a fun ra =>
+      legalSplat target s xs b fun rb =>
+      combineLegalPair target a b ra rb k
+
+@[expose, reducible] def legalOpSplat (target : LegalTarget) {V : Ty → Type}
+    {L : List Ty → Type} {outRs : List Ty} (s v : Ty)
+    (args : Tup (Arg (LVar target V)) [s])
+    (k : Tup (LVar target V) [v] → Expr V L outRs) : Expr V L outRs :=
+  let (a, ()) := args
+  legalSplat target s (legalArg target a) v fun r => k (r, ())
+
+/-- Legalize `extractLane v e i` across native packed vectors, split pairs, and projections. -/
+@[expose] def legalExtractLane (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type}
+    {rs : List Ty} (e : Ty) :
+    (v : Ty) → Nat → Tup (Arg V) (target.legalTys v) →
+    (Tup (Arg V) (target.legalTys e) → Expr V L rs) → Expr V L rs
+  | .bool, i, xs, k =>
+    if h : e.beq .bool then
+      if i == 0 then k ((Ty.beq_iff_eq.mp h).symm ▸ xs) else k (encodeImm target e default)
+    else k (encodeImm target e default)
+  | .bits n, i, xs, k =>
+    if h : e.beq (.bits n) then
+      if i == 0 then k ((Ty.beq_iff_eq.mp h).symm ▸ xs) else k (encodeImm target e default)
+    else k (encodeImm target e default)
+  | .float f, i, xs, k =>
+    if h : e.beq (.float f) then
+      if i == 0 then k ((Ty.beq_iff_eq.mp h).symm ▸ xs) else k (encodeImm target e default)
+    else k (encodeImm target e default)
+  | .pair a b, i, xs, k =>
+    if h : e.beq (.pair a b) then
+      if i == 0 then k ((Ty.beq_iff_eq.mp h).symm ▸ xs) else k (encodeImm target e default)
+    else match factorLanes e a, factorLanes e b with
+      | some na, some nb =>
+        if i < na + nb then
+          if hkp : target.keepsPacked (.pair a b) then
+            if he : target.isNativeTy e then
+              if target.vecIntOpSupported (.extractLane (.pair a b) e i) (.pair a b) false then
+                let hle := target.nativeTy_legalTys he
+                .let_ (op1 (.extractLane (.pair a b) e i) (packedToTup hkp xs).1) fun (r, ()) =>
+                  k (cast (by rw [hle.symm]) (show Tup (Arg V) [e] from (.var r, ())))
+              else
+                splitLegalPair target a b xs fun xa xb =>
+                if i < na then legalExtractLane target e a i xa k
+                else legalExtractLane target e b (i - na) xb k
+            else
+              splitLegalPair target a b xs fun xa xb =>
+              if i < na then legalExtractLane target e a i xa k
+              else legalExtractLane target e b (i - na) xb k
+          else
+            splitLegalPair target a b xs fun xa xb =>
+            if i < na then legalExtractLane target e a i xa k
+            else legalExtractLane target e b (i - na) xb k
+        else k (encodeImm target e default)
+      | _, _ => k (encodeImm target e default)
+
+@[expose, reducible] def legalOpExtractLane (target : LegalTarget) {V : Ty → Type}
+    {L : List Ty → Type} {outRs : List Ty} (v e : Ty) (i : Nat)
+    (args : Tup (Arg (LVar target V)) [v])
+    (k : Tup (LVar target V) [e] → Expr V L outRs) : Expr V L outRs :=
+  let (a, ()) := args
+  legalExtractLane target e v i (legalArg target a) fun r => k (r, ())
+
+/-- Legalize `insertLane v e i` across native packed vectors, split pairs, and scalar updates. -/
+@[expose] def legalInsertLane (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type}
+    {rs : List Ty} (e : Ty) (ys : Tup (Arg V) (target.legalTys e)) :
+    (v : Ty) → Nat → Tup (Arg V) (target.legalTys v) →
+    (Tup (Arg V) (target.legalTys v) → Expr V L rs) → Expr V L rs
+  | .bool, i, xs, k =>
+    if h : e.beq .bool then
+      if i == 0 then k (Ty.beq_iff_eq.mp h ▸ ys) else k xs
+    else k xs
+  | .bits n, i, xs, k =>
+    if h : e.beq (.bits n) then
+      if i == 0 then k (Ty.beq_iff_eq.mp h ▸ ys) else k xs
+    else k xs
+  | .float f, i, xs, k =>
+    if h : e.beq (.float f) then
+      if i == 0 then k (Ty.beq_iff_eq.mp h ▸ ys) else k xs
+    else k xs
+  | .pair a b, i, xs, k =>
+    if h : e.beq (.pair a b) then
+      if i == 0 then k (Ty.beq_iff_eq.mp h ▸ ys) else k xs
+    else match factorLanes e a, factorLanes e b with
+      | some na, some nb =>
+        if i < na + nb then
+          if hkp : target.keepsPacked (.pair a b) then
+            if he : target.isNativeTy e then
+              if target.vecIntOpSupported (.insertLane (.pair a b) e i) (.pair a b) false then
+                let y' : Arg V e :=
+                  (cast (by rw [target.nativeTy_legalTys he]) ys : Tup (Arg V) [e]).1
+                .let_ (op2 (.insertLane (.pair a b) e i) (packedToTup hkp xs).1 y') fun (r, ()) =>
+                  k (tupToPacked hkp (.var r, ()))
+              else
+                splitLegalPair target a b xs fun xa xb =>
+                if i < na then
+                  legalInsertLane target e ys a i xa fun xa' =>
+                    combineLegalPair target a b xa' xb k
+                else
+                  legalInsertLane target e ys b (i - na) xb fun xb' =>
+                    combineLegalPair target a b xa xb' k
+            else
+              splitLegalPair target a b xs fun xa xb =>
+              if i < na then
+                legalInsertLane target e ys a i xa fun xa' =>
+                  combineLegalPair target a b xa' xb k
+              else
+                legalInsertLane target e ys b (i - na) xb fun xb' =>
+                  combineLegalPair target a b xa xb' k
+          else
+            splitLegalPair target a b xs fun xa xb =>
+            if i < na then
+              legalInsertLane target e ys a i xa fun xa' =>
+                combineLegalPair target a b xa' xb k
+            else
+              legalInsertLane target e ys b (i - na) xb fun xb' =>
+                combineLegalPair target a b xa xb' k
+        else k xs
+      | _, _ => k xs
+
+@[expose, reducible] def legalOpInsertLane (target : LegalTarget) {V : Ty → Type}
+    {L : List Ty → Type} {outRs : List Ty} (v e : Ty) (i : Nat)
+    (args : Tup (Arg (LVar target V)) [v, e])
+    (k : Tup (LVar target V) [v] → Expr V L outRs) : Expr V L outRs :=
+  let (a, b, ()) := args
+  legalInsertLane target e (legalArg target b) v i (legalArg target a) fun r => k (r, ())
+
+/-- Select one legalized 128-bit half tuple from `(x0, x1)` and `(y0, y1)` with zero-mask bit. -/
+@[expose] def perm128HalfTup {α : Type} (x0 x1 y0 y1 z : α) (ctl : Nat) (zeroBit : Bool) : α :=
+  if zeroBit then z
+  else match ctl % 4 with
+    | 0 => x0
+    | 1 => x1
+    | 2 => y0
+    | _ => y1
+
+/-- Legalize `perm128 t imm` (`vperm2i128` or zero-arithmetic half routing). -/
+@[expose] def legalPerm128 (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type}
+    {rs : List Ty} (imm : BitVec 8) :
+    (t : Ty) → Tup (Arg V) (target.legalTys t) → Tup (Arg V) (target.legalTys t) →
+    (Tup (Arg V) (target.legalTys t) → Expr V L rs) → Expr V L rs
+  | .pair a b, xs, ys, k =>
+    if h : a.beq b then
+      if ha : a.size == 128 then
+        if hkp : target.keepsPacked (.pair a b) then
+          if target.vecIntOpSupported (.perm128 (.pair a b) imm) (.pair a b) false then
+            .let_ (op2 (.perm128 (.pair a b) imm) (packedToTup hkp xs).1 (packedToTup hkp ys).1)
+              fun (r, ()) => k (tupToPacked hkp (.var r, ()))
+          else
+            let heq := Ty.beq_iff_eq.mp h
+            splitLegalPair target a b xs fun x0 x1 =>
+            splitLegalPair target a b ys fun y0 y1 =>
+            let z := encodeImm target a (ofBits a (0#128 |>.cast (of_decide_eq_true ha).symm))
+            let x1' : Tup (Arg V) (target.legalTys a) := heq ▸ x1
+            let y1' : Tup (Arg V) (target.legalTys a) := heq ▸ y1
+            let lo := perm128HalfTup x0 x1' y0 y1' z (imm.toNat % 4) (imm.getLsbD 3)
+            let hi : Tup (Arg V) (target.legalTys b) :=
+              heq ▸ perm128HalfTup x0 x1' y0 y1' z ((imm.toNat / 16) % 4) (imm.getLsbD 7)
+            combineLegalPair target a b lo hi k
+        else
+          let heq := Ty.beq_iff_eq.mp h
+          splitLegalPair target a b xs fun x0 x1 =>
+          splitLegalPair target a b ys fun y0 y1 =>
+          let z := encodeImm target a (ofBits a (0#128 |>.cast (of_decide_eq_true ha).symm))
+          let x1' : Tup (Arg V) (target.legalTys a) := heq ▸ x1
+          let y1' : Tup (Arg V) (target.legalTys a) := heq ▸ y1
+          let lo := perm128HalfTup x0 x1' y0 y1' z (imm.toNat % 4) (imm.getLsbD 3)
+          let hi : Tup (Arg V) (target.legalTys b) :=
+            heq ▸ perm128HalfTup x0 x1' y0 y1' z ((imm.toNat / 16) % 4) (imm.getLsbD 7)
+          combineLegalPair target a b lo hi k
+      else k xs
+    else k xs
+  | _, xs, _, k => k xs
+
+@[expose, reducible] def legalOpPerm128 (target : LegalTarget) {V : Ty → Type}
+    {L : List Ty → Type} {outRs : List Ty} (t : Ty) (imm : BitVec 8)
+    (args : Tup (Arg (LVar target V)) [t, t])
+    (k : Tup (LVar target V) [t] → Expr V L outRs) : Expr V L outRs :=
+  let (ax, ay, ()) := args
+  legalPerm128 target imm t (legalArg target ax) (legalArg target ay) fun r => k (r, ())
+
+/-- Branchless 3-bit binary mux selecting `s_{idx % 8}` for `permd` scalar fallback. -/
+@[expose] def scalarPermdOne {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (w : Nat) (s0 s1 s2 s3 s4 s5 s6 s7 idx : Arg V (.bits w))
+    (cont : Arg V (.bits w) → Expr V L rs) : Expr V L rs :=
+  .let_ (op2 (.and (.bits w)) idx (.imm (BitVec.ofNat w 1))) fun (m0, ()) =>
+  .let_ (op2 (.cmp .ne (.bits w)) (.var m0) (.imm 0#w)) fun (b0, ()) =>
+  .let_ (op3 (.select (.bits w)) (.var b0) s1 s0) fun (p0, ()) =>
+  .let_ (op3 (.select (.bits w)) (.var b0) s3 s2) fun (p1, ()) =>
+  .let_ (op3 (.select (.bits w)) (.var b0) s5 s4) fun (p2, ()) =>
+  .let_ (op3 (.select (.bits w)) (.var b0) s7 s6) fun (p3, ()) =>
+  .let_ (op2 (.and (.bits w)) idx (.imm (BitVec.ofNat w 2))) fun (m1, ()) =>
+  .let_ (op2 (.cmp .ne (.bits w)) (.var m1) (.imm 0#w)) fun (b1, ()) =>
+  .let_ (op3 (.select (.bits w)) (.var b1) (.var p1) (.var p0)) fun (q0, ()) =>
+  .let_ (op3 (.select (.bits w)) (.var b1) (.var p3) (.var p2)) fun (q1, ()) =>
+  .let_ (op2 (.and (.bits w)) idx (.imm (BitVec.ofNat w 4))) fun (m2, ()) =>
+  .let_ (op2 (.cmp .ne (.bits w)) (.var m2) (.imm 0#w)) fun (b2, ()) =>
+  .let_ (op3 (.select (.bits w)) (.var b2) (.var q1) (.var q0)) fun (res, ()) =>
+    cont (.var res)
+
+/-- Legalize `permd idxTy t` (`vpermd` or branchless 8-way leaf mux). -/
+@[expose, reducible] def legalOpPermd (target : LegalTarget) {V : Ty → Type}
+    {L : List Ty → Type} {outRs : List Ty} (idxTy t : Ty)
+    (args : Tup (Arg (LVar target V)) [idxTy, t])
+    (k : Tup (LVar target V) [t] → Expr V L outRs) : Expr V L outRs :=
+  let (aIdx, aSrc, ()) := args
+  let idxL := legalArg target aIdx
+  let srcL := legalArg target aSrc
+  if hi : idxTy.beq v8i32 then
+    if ht : t.beq v8i32 then
+      let hIdx := Ty.beq_iff_eq.mp hi
+      let hT := Ty.beq_iff_eq.mp ht
+      let idx8 : Tup (Arg V) (target.legalTys v8i32) := hIdx ▸ idxL
+      let src8 : Tup (Arg V) (target.legalTys v8i32) := hT ▸ srcL
+      if hkp : target.keepsPacked v8i32 then
+        if target.vecIntOpSupported (.permd v8i32 v8i32) v8i32 false then
+          .let_ (op2 (.permd v8i32 v8i32) (packedToTup hkp idx8).1 (packedToTup hkp src8).1)
+            fun (r, ()) =>
+              let r8 : Tup (Arg V) (target.legalTys v8i32) := tupToPacked hkp (.var r, ())
+              k (hT.symm ▸ r8, ())
+        else
+          let w := target.widenWidth 32
+          splitLegalToLeaves target v8i32 idx8 fun fi =>
+          splitLegalToLeaves target v8i32 src8 fun fs =>
+          let (i0, i1, i2, i3, i4, i5, i6, i7, ()) := fi
+          let (s0, s1, s2, s3, s4, s5, s6, s7, ()) := fs
+          scalarPermdOne w s0 s1 s2 s3 s4 s5 s6 s7 i0 fun r0 =>
+          scalarPermdOne w s0 s1 s2 s3 s4 s5 s6 s7 i1 fun r1 =>
+          scalarPermdOne w s0 s1 s2 s3 s4 s5 s6 s7 i2 fun r2 =>
+          scalarPermdOne w s0 s1 s2 s3 s4 s5 s6 s7 i3 fun r3 =>
+          scalarPermdOne w s0 s1 s2 s3 s4 s5 s6 s7 i4 fun r4 =>
+          scalarPermdOne w s0 s1 s2 s3 s4 s5 s6 s7 i5 fun r5 =>
+          scalarPermdOne w s0 s1 s2 s3 s4 s5 s6 s7 i6 fun r6 =>
+          scalarPermdOne w s0 s1 s2 s3 s4 s5 s6 s7 i7 fun r7 =>
+          packLeavesToLegal target v8i32 (r0, r1, r2, r3, r4, r5, r6, r7, ()) fun res =>
+            k (hT.symm ▸ res, ())
+      else
+        let w := target.widenWidth 32
+        splitLegalToLeaves target v8i32 idx8 fun fi =>
+        splitLegalToLeaves target v8i32 src8 fun fs =>
+        let (i0, i1, i2, i3, i4, i5, i6, i7, ()) := fi
+        let (s0, s1, s2, s3, s4, s5, s6, s7, ()) := fs
+        scalarPermdOne w s0 s1 s2 s3 s4 s5 s6 s7 i0 fun r0 =>
+        scalarPermdOne w s0 s1 s2 s3 s4 s5 s6 s7 i1 fun r1 =>
+        scalarPermdOne w s0 s1 s2 s3 s4 s5 s6 s7 i2 fun r2 =>
+        scalarPermdOne w s0 s1 s2 s3 s4 s5 s6 s7 i3 fun r3 =>
+        scalarPermdOne w s0 s1 s2 s3 s4 s5 s6 s7 i4 fun r4 =>
+        scalarPermdOne w s0 s1 s2 s3 s4 s5 s6 s7 i5 fun r5 =>
+        scalarPermdOne w s0 s1 s2 s3 s4 s5 s6 s7 i6 fun r6 =>
+        scalarPermdOne w s0 s1 s2 s3 s4 s5 s6 s7 i7 fun r7 =>
+        packLeavesToLegal target v8i32 (r0, r1, r2, r3, r4, r5, r6, r7, ()) fun res =>
+          k (hT.symm ▸ res, ())
+    else k (srcL, ())
+  else k (srcL, ())
+
+/-- Helper: legalize widening zero-extension `bits m → bits n` (`m ≤ n`). -/
+@[expose] def legalZextBits (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type}
+    {outRs : List Ty} (m n : Nat) (a' : Arg V (.bits (target.widenWidth m)))
+    (k : Tup (LVar target V) [.bits n] → Expr V L outRs) : Expr V L outRs :=
+  let wm := target.widenWidth m
+  let wn := target.widenWidth n
+  if m == 0 then k ((.imm 0#wn, ()), ())
+  else if h : wm = wn then k ((castArgBits h a', ()), ())
+  else if wm < wn then .let_ (op1 (.zext wm wn) a') fun (r, ()) => k ((.var r, ()), ())
+  else .hlt
+
+/-- Helper: legalize narrowing truncation `bits m → bits n` (`n ≤ m`). -/
+@[expose] def legalTruncBits (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type}
+    {outRs : List Ty} (m n : Nat) (a' : Arg V (.bits (target.widenWidth m)))
+    (k : Tup (LVar target V) [.bits n] → Expr V L outRs) : Expr V L outRs :=
+  let wm := target.widenWidth m
+  let wn := target.widenWidth n
+  if n == 0 then k ((.imm 0#wn, ()), ())
+  else
+    let step1 (cont : Arg V (.bits wn) → Expr V L outRs) : Expr V L outRs :=
+      if h : wn = wm then cont (castArgBits h.symm a')
+      else if wn < wm then .let_ (op1 (.trunc wm wn) a') fun (r, ()) => cont (.var r)
+      else .hlt
+    step1 fun r => emitMaskToN n wn r fun rm => k ((rm, ()), ())
+
 /-- True iff `target` supports native packed 128-bit SHA-256 instruction `code`. -/
 @[expose, reducible] def LegalTarget.sha256Legal (target : LegalTarget) {as rs : List Ty}
     (code : OpCode as rs) : Bool :=
@@ -580,6 +1052,20 @@ def legalShufb (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {
   if h64 : target.widenWidth 64 = 64 then
     .let_ (Op.mk (.prefetch h) (castArgBits h64 (legalArg target a).1, ())) fun () => k ()
   else k ()
+
+/-- Legalize an explicit `declassify` op across split pairs and widened scalar leaves. -/
+@[expose, reducible] def legalOpDeclassify (target : LegalTarget) {V : Ty → Type}
+    {L : List Ty → Type} {outRs : List Ty} (t : Ty)
+    (args : Tup (Arg (LVar target V)) [t])
+    (k : Tup (LVar target V) [t] → Expr V L outRs) : Expr V L outRs :=
+  let (a, ()) := args
+  legalUnaryTree target .declassify (fun _ => true)
+    (fun x cont => .let_ (op1 (.declassify .bool) x) fun (r, ()) => cont (.var r))
+    (fun n x cont =>
+      let w := target.widenWidth n
+      .let_ (op1 (.declassify (.bits w)) x) fun (r, ()) => cont (.var r))
+    (fun f x cont => .let_ (op1 (.declassify (.float f)) x) fun (r, ()) => cont (.var r))
+    t (legalArg target a) fun r => k (r, ())
 
 /-- Legalize total unsigned division/remainder (`udiv0` / `urem0`). -/
 @[expose, reducible] def legalOpUDiv0Rem0 (target : LegalTarget) {V : Ty → Type}
@@ -622,43 +1108,35 @@ def legalShufb (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {
   | .copy _ => let (a, ()) := args; k (legalArg target a, ())
   | .add t =>
     let (a, b, ()) := args
-    if t.hasFloat then .hlt
-    else
-      legalBinTree target .add (fun u unif => target.vecIntOpSupported (.add u) u unif)
-        (fun x y cont => .let_ (op2 (.xor .bool) x y) fun (r, ()) => cont (.var r))
-        (fun n x y cont => legalBitsArith target n (.add (.bits n)) x y cont)
-        (fun _ _ _ _ => .hlt) (fun _ _ => false)
-        t (legalArg target a) (legalArg target b) none fun r => k (r, ())
+    legalBinTree target .add (fun u unif => target.vecIntOpSupported (.add u) u unif)
+      (fun x y cont => .let_ (op2 (.xor .bool) x y) fun (r, ()) => cont (.var r))
+      (fun n x y cont => legalBitsArith target n (.add (.bits n)) x y cont)
+      (legalFloatBits2 fun w => .add (.bits w)) (fun _ _ => false)
+      t (legalArg target a) (legalArg target b) none fun r => k (r, ())
   | .sub t =>
     let (a, b, ()) := args
-    if t.hasFloat then .hlt
-    else
-      legalBinTree target .sub (fun u unif => target.vecIntOpSupported (.sub u) u unif)
-        (fun x y cont => .let_ (op2 (.xor .bool) x y) fun (r, ()) => cont (.var r))
-        (fun n x y cont => legalBitsArith target n (.sub (.bits n)) x y cont)
-        (fun _ _ _ _ => .hlt) (fun _ _ => false)
-        t (legalArg target a) (legalArg target b) none fun r => k (r, ())
+    legalBinTree target .sub (fun u unif => target.vecIntOpSupported (.sub u) u unif)
+      (fun x y cont => .let_ (op2 (.xor .bool) x y) fun (r, ()) => cont (.var r))
+      (fun n x y cont => legalBitsArith target n (.sub (.bits n)) x y cont)
+      (legalFloatBits2 fun w => .sub (.bits w)) (fun _ _ => false)
+      t (legalArg target a) (legalArg target b) none fun r => k (r, ())
   | .mul t =>
     let (a, b, ()) := args
-    if t.hasFloat then .hlt
-    else
-      legalBinTree target .mul (fun u unif => target.vecIntOpSupported (.mul u) u unif)
-        (fun x y cont => .let_ (op2 (.and .bool) x y) fun (r, ()) => cont (.var r))
-        (fun n x y cont => legalBitsArith target n (.mul (.bits n)) x y cont)
-        (fun _ _ _ _ => .hlt) (fun _ _ => false)
-        t (legalArg target a) (legalArg target b) none fun r => k (r, ())
+    legalBinTree target .mul (fun u unif => target.vecIntOpSupported (.mul u) u unif)
+      (fun x y cont => .let_ (op2 (.and .bool) x y) fun (r, ()) => cont (.var r))
+      (fun n x y cont => legalBitsArith target n (.mul (.bits n)) x y cont)
+      (legalFloatBits2 fun w => .mul (.bits w)) (fun _ _ => false)
+      t (legalArg target a) (legalArg target b) none fun r => k (r, ())
   | .neg t =>
     let (a, ()) := args
-    if t.hasFloat then .hlt
-    else
-      legalUnaryTree target .neg (fun u => target.vecIntOpSupported (.neg u) u false)
-        (fun x cont => cont x)
-        (fun n x cont =>
-          let w := target.widenWidth n
-          if n == 0 then cont (.imm 0#w)
-          else .let_ (op1 (.neg (.bits w)) x) fun (r, ()) => emitMaskToN n w (.var r) cont)
-        (fun _ _ _ => .hlt)
-        t (legalArg target a) fun r => k (r, ())
+    legalUnaryTree target .neg (fun u => target.vecIntOpSupported (.neg u) u false)
+      (fun x cont => cont x)
+      (fun n x cont =>
+        let w := target.widenWidth n
+        if n == 0 then cont (.imm 0#w)
+        else .let_ (op1 (.neg (.bits w)) x) fun (r, ()) => emitMaskToN n w (.var r) cont)
+      (legalFloatBits1 fun w => .neg (.bits w))
+      t (legalArg target a) fun r => k (r, ())
   | .and t =>
     let (a, b, ()) := args
     legalBinTree target .and (fun u unif => target.vecIntOpSupported (.and u) u unif)
@@ -728,54 +1206,44 @@ def legalShufb (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {
       t (legalArg target a) (legalArg target b) (legalArg target c) fun r => k (r, ())
   | .shl t =>
     let (a, b, ()) := args
-    if t.hasFloat then .hlt
-    else
-      legalBinTree target .shl (fun u unif => target.vecIntOpSupported (.shl u) u unif)
-        (fun x _ cont => cont x)
-        (fun n x y cont => legalBitsArith target n (.shl (.bits n)) x y cont)
-        (fun _ _ _ _ => .hlt)
-        (fun u rhs => match rhs with | .imm c => (uniformShiftLeaf? u c).isSome | _ => false)
-        t (legalArg target a) (legalArg target b) (some b) fun r => k (r, ())
+    legalBinTree target .shl (fun u unif => target.vecIntOpSupported (.shl u) u unif)
+      (fun x _ cont => cont x)
+      (fun n x y cont => legalBitsArith target n (.shl (.bits n)) x y cont)
+      (legalFloatBits2 fun w => .shl (.bits w))
+      (fun u rhs => match rhs with | .imm c => (uniformShiftLeaf? u c).isSome | _ => false)
+      t (legalArg target a) (legalArg target b) (some b) fun r => k (r, ())
   | .lshr t =>
     let (a, b, ()) := args
-    if t.hasFloat then .hlt
-    else
-      legalBinTree target .lshr (fun u unif => target.vecIntOpSupported (.lshr u) u unif)
-        (fun x _ cont => cont x)
-        (fun n x y cont => legalBitsArith target n (.lshr (.bits n)) x y cont)
-        (fun _ _ _ _ => .hlt)
-        (fun u rhs => match rhs with | .imm c => (uniformShiftLeaf? u c).isSome | _ => false)
-        t (legalArg target a) (legalArg target b) (some b) fun r => k (r, ())
+    legalBinTree target .lshr (fun u unif => target.vecIntOpSupported (.lshr u) u unif)
+      (fun x _ cont => cont x)
+      (fun n x y cont => legalBitsArith target n (.lshr (.bits n)) x y cont)
+      (legalFloatBits2 fun w => .lshr (.bits w))
+      (fun u rhs => match rhs with | .imm c => (uniformShiftLeaf? u c).isSome | _ => false)
+      t (legalArg target a) (legalArg target b) (some b) fun r => k (r, ())
   | .ashr t =>
     let (a, b, ()) := args
-    if t.hasFloat then .hlt
-    else
-      legalBinTree target .ashr (fun u unif => target.vecIntOpSupported (.ashr u) u unif)
-        (fun x _ cont => cont x)
-        (fun n x y cont => legalBitsArith target n (.ashr (.bits n)) x y cont)
-        (fun _ _ _ _ => .hlt)
-        (fun u rhs => match rhs with | .imm c => (uniformShiftLeaf? u c).isSome | _ => false)
-        t (legalArg target a) (legalArg target b) (some b) fun r => k (r, ())
+    legalBinTree target .ashr (fun u unif => target.vecIntOpSupported (.ashr u) u unif)
+      (fun x _ cont => cont x)
+      (fun n x y cont => legalBitsArith target n (.ashr (.bits n)) x y cont)
+      (legalFloatBits2 fun w => .ashr (.bits w))
+      (fun u rhs => match rhs with | .imm c => (uniformShiftLeaf? u c).isSome | _ => false)
+      t (legalArg target a) (legalArg target b) (some b) fun r => k (r, ())
   | .rotl t =>
     let (a, b, ()) := args
-    if t.hasFloat then .hlt
-    else
-      legalBinTree target .rotl (fun u unif => target.vecIntOpSupported (.rotl u) u unif)
-        (fun x _ cont => cont x)
-        (fun n x y cont => legalBitsArith target n (.rotl (.bits n)) x y cont)
-        (fun _ _ _ _ => .hlt)
-        (fun u rhs => match rhs with | .imm c => (uniformShiftLeaf? u c).isSome | _ => false)
-        t (legalArg target a) (legalArg target b) (some b) fun r => k (r, ())
+    legalBinTree target .rotl (fun u unif => target.vecIntOpSupported (.rotl u) u unif)
+      (fun x _ cont => cont x)
+      (fun n x y cont => legalBitsArith target n (.rotl (.bits n)) x y cont)
+      (legalFloatBits2 fun w => .rotl (.bits w))
+      (fun u rhs => match rhs with | .imm c => (uniformShiftLeaf? u c).isSome | _ => false)
+      t (legalArg target a) (legalArg target b) (some b) fun r => k (r, ())
   | .rotr t =>
     let (a, b, ()) := args
-    if t.hasFloat then .hlt
-    else
-      legalBinTree target .rotr (fun u unif => target.vecIntOpSupported (.rotr u) u unif)
-        (fun x _ cont => cont x)
-        (fun n x y cont => legalBitsArith target n (.rotr (.bits n)) x y cont)
-        (fun _ _ _ _ => .hlt)
-        (fun u rhs => match rhs with | .imm c => (uniformShiftLeaf? u c).isSome | _ => false)
-        t (legalArg target a) (legalArg target b) (some b) fun r => k (r, ())
+    legalBinTree target .rotr (fun u unif => target.vecIntOpSupported (.rotr u) u unif)
+      (fun x _ cont => cont x)
+      (fun n x y cont => legalBitsArith target n (.rotr (.bits n)) x y cont)
+      (legalFloatBits2 fun w => .rotr (.bits w))
+      (fun u rhs => match rhs with | .imm c => (uniformShiftLeaf? u c).isSome | _ => false)
+      t (legalArg target a) (legalArg target b) (some b) fun r => k (r, ())
   | .fshl n =>
     let (a, b, c, ()) := args
     let (a', ()) := legalArg target a
@@ -864,10 +1332,8 @@ def legalShufb (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {
     else .let_ (op1 (.popcnt w) a') fun (r, ()) => k ((.var r, ()), ())
   | .cmp o t m h =>
     let (a, b, ()) := args
-    if t.hasFloat then .hlt
-    else
-      legalCmpTree target o t (legalArg target a) (legalArg target b) fun r =>
-        k (by subst h; exact (r, ()))
+    legalCmpTree target o t (legalArg target a) (legalArg target b) fun r =>
+      k (by subst h; exact (r, ()))
   | .select t =>
     let (c, a, b, ()) := args
     let (c', ()) := legalArg target c
@@ -878,20 +1344,14 @@ def legalShufb (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {
     legalBlendTree target t c' (legalArg target a) (legalArg target b) fun r => k (r, ())
   | .zext m n =>
     let (a, ()) := args
-    if m > n then .hlt
-    else
-      let (a', ()) := legalArg target a
-      let wm := target.widenWidth m
-      let wn := target.widenWidth n
-      if m == 0 then k ((.imm 0#wn, ()), ())
-      else if h : wm = wn then k ((castArgBits h a', ()), ())
-      else if wm < wn then .let_ (op1 (.zext wm wn) a') fun (r, ()) => k ((.var r, ()), ())
-      else .hlt
+    let (a', ()) := legalArg target a
+    if m > n then legalTruncBits target m n a' k
+    else legalZextBits target m n a' k
   | .sext m n =>
     let (a, ()) := args
-    if m > n then .hlt
+    let (a', ()) := legalArg target a
+    if m > n then legalTruncBits target m n a' k
     else
-      let (a', ()) := legalArg target a
       let wm := target.widenWidth m
       let wn := target.widenWidth n
       if m == 0 then k ((.imm 0#wn, ()), ())
@@ -904,18 +1364,9 @@ def legalShufb (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {
         step2 fun r => emitMaskToN n wn r fun rm => k ((rm, ()), ())
   | .trunc m n =>
     let (a, ()) := args
-    if n > m then .hlt
-    else
-      let (a', ()) := legalArg target a
-      let wm := target.widenWidth m
-      let wn := target.widenWidth n
-      if n == 0 then k ((.imm 0#wn, ()), ())
-      else
-        let step1 (cont : Arg V (.bits wn) → Expr V L outRs) : Expr V L outRs :=
-          if h : wn = wm then cont (castArgBits h.symm a')
-          else if wn < wm then .let_ (op1 (.trunc wm wn) a') fun (r, ()) => cont (.var r)
-          else .hlt
-        step1 fun r => emitMaskToN n wn r fun rm => k ((rm, ()), ())
+    let (a', ()) := legalArg target a
+    if n > m then legalZextBits target m n a' k
+    else legalTruncBits target m n a' k
   | .ofBool n =>
     let (c, ()) := args
     let (c', ()) := legalArg target c
@@ -1175,107 +1626,83 @@ def legalShufb (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {
       packLeavesToLegal target v4i32 fres fun res => k (res, ())
   | .fadd t =>
     let (a, b, ()) := args
-    if !t.isFloatTree then .hlt
-    else
-      legalBinTree target .fadd (fun u _ => target.vecFloatOpSupported (.fadd u) u)
-        (fun _ _ _ => .hlt) (fun _ _ _ _ => .hlt)
-        (fun f x y cont => .let_ (op2 (.fadd (.float f)) x y) fun (r, ()) => cont (.var r))
-        (fun _ _ => false)
-        t (legalArg target a) (legalArg target b) none fun r => k (r, ())
+    legalBinTree target .fadd (fun u _ => target.vecFloatOpSupported (.fadd u) u)
+      (fun x _ cont => cont x) (fun _ x _ cont => cont x)
+      (fun f x y cont => .let_ (op2 (.fadd (.float f)) x y) fun (r, ()) => cont (.var r))
+      (fun _ _ => false)
+      t (legalArg target a) (legalArg target b) none fun r => k (r, ())
   | .fsub t =>
     let (a, b, ()) := args
-    if !t.isFloatTree then .hlt
-    else
-      legalBinTree target .fsub (fun u _ => target.vecFloatOpSupported (.fsub u) u)
-        (fun _ _ _ => .hlt) (fun _ _ _ _ => .hlt)
-        (fun f x y cont => .let_ (op2 (.fsub (.float f)) x y) fun (r, ()) => cont (.var r))
-        (fun _ _ => false)
-        t (legalArg target a) (legalArg target b) none fun r => k (r, ())
+    legalBinTree target .fsub (fun u _ => target.vecFloatOpSupported (.fsub u) u)
+      (fun x _ cont => cont x) (fun _ x _ cont => cont x)
+      (fun f x y cont => .let_ (op2 (.fsub (.float f)) x y) fun (r, ()) => cont (.var r))
+      (fun _ _ => false)
+      t (legalArg target a) (legalArg target b) none fun r => k (r, ())
   | .fmul t =>
     let (a, b, ()) := args
-    if !t.isFloatTree then .hlt
-    else
-      legalBinTree target .fmul (fun u _ => target.vecFloatOpSupported (.fmul u) u)
-        (fun _ _ _ => .hlt) (fun _ _ _ _ => .hlt)
-        (fun f x y cont => .let_ (op2 (.fmul (.float f)) x y) fun (r, ()) => cont (.var r))
-        (fun _ _ => false)
-        t (legalArg target a) (legalArg target b) none fun r => k (r, ())
+    legalBinTree target .fmul (fun u _ => target.vecFloatOpSupported (.fmul u) u)
+      (fun x _ cont => cont x) (fun _ x _ cont => cont x)
+      (fun f x y cont => .let_ (op2 (.fmul (.float f)) x y) fun (r, ()) => cont (.var r))
+      (fun _ _ => false)
+      t (legalArg target a) (legalArg target b) none fun r => k (r, ())
   | .fdiv t =>
     let (a, b, ()) := args
-    if !t.isFloatTree then .hlt
-    else
-      legalBinTree target .fdiv (fun u _ => target.vecFloatOpSupported (.fdiv u) u)
-        (fun _ _ _ => .hlt) (fun _ _ _ _ => .hlt)
-        (fun f x y cont => .let_ (op2 (.fdiv (.float f)) x y) fun (r, ()) => cont (.var r))
-        (fun _ _ => false)
-        t (legalArg target a) (legalArg target b) none fun r => k (r, ())
+    legalBinTree target .fdiv (fun u _ => target.vecFloatOpSupported (.fdiv u) u)
+      (fun x _ cont => cont x) (fun _ x _ cont => cont x)
+      (fun f x y cont => .let_ (op2 (.fdiv (.float f)) x y) fun (r, ()) => cont (.var r))
+      (fun _ _ => false)
+      t (legalArg target a) (legalArg target b) none fun r => k (r, ())
   | .ffma t =>
     let (a, b, c, ()) := args
-    if !t.isFloatTree then .hlt
-    else
-      legalTernaryTree target .ffma (fun u => target.vecFloatOpSupported (.ffma u) u)
-        (fun _ _ _ _ => .hlt) (fun _ _ _ _ _ => .hlt)
-        (fun f x y z cont => .let_ (op3 (.ffma (.float f)) x y z) fun (r, ()) => cont (.var r))
-        t (legalArg target a) (legalArg target b) (legalArg target c) fun r => k (r, ())
+    legalTernaryTree target .ffma (fun u => target.vecFloatOpSupported (.ffma u) u)
+      (fun x _ _ cont => cont x) (fun _ x _ _ cont => cont x)
+      (fun f x y z cont => .let_ (op3 (.ffma (.float f)) x y z) fun (r, ()) => cont (.var r))
+      t (legalArg target a) (legalArg target b) (legalArg target c) fun r => k (r, ())
   | .fsqrt t =>
-    let (a, ()) := args
-    if !t.isFloatTree then .hlt
-    else
-      legalUnaryTree target .fsqrt (fun u => target.vecFloatOpSupported (.fsqrt u) u)
-        (fun _ _ => .hlt) (fun _ _ _ => .hlt)
-        (fun f x cont => .let_ (op1 (.fsqrt (.float f)) x) fun (r, ()) => cont (.var r))
-        t (legalArg target a) fun r => k (r, ())
+    legalUnaryTree target .fsqrt (fun u => target.vecFloatOpSupported (.fsqrt u) u)
+      (fun x cont => cont x) (fun _ x cont => cont x)
+      (fun f x cont => .let_ (op1 (.fsqrt (.float f)) x) fun (r, ()) => cont (.var r))
+      t (legalArg target args.1) fun r => k (r, ())
   | .fneg t =>
-    let (a, ()) := args
-    if !t.isFloatTree then .hlt
-    else
-      legalUnaryTree target .fneg (fun u => target.vecFloatOpSupported (.fneg u) u)
-        (fun _ _ => .hlt) (fun _ _ _ => .hlt)
-        (fun f x cont => .let_ (op1 (.fneg (.float f)) x) fun (r, ()) => cont (.var r))
-        t (legalArg target a) fun r => k (r, ())
+    legalUnaryTree target .fneg (fun u => target.vecFloatOpSupported (.fneg u) u)
+      (fun x cont => cont x) (fun _ x cont => cont x)
+      (fun f x cont => .let_ (op1 (.fneg (.float f)) x) fun (r, ()) => cont (.var r))
+      t (legalArg target args.1) fun r => k (r, ())
   | .fabs t =>
-    let (a, ()) := args
-    if !t.isFloatTree then .hlt
-    else
-      legalUnaryTree target .fabs (fun u => target.vecFloatOpSupported (.fabs u) u)
-        (fun _ _ => .hlt) (fun _ _ _ => .hlt)
-        (fun f x cont => .let_ (op1 (.fabs (.float f)) x) fun (r, ()) => cont (.var r))
-        t (legalArg target a) fun r => k (r, ())
-  | .fcmp o t m h =>
-    let (a, b, ()) := args
-    if !t.isFloatTree then .hlt
-    else
-      legalFCmpTree target o t (legalArg target a) (legalArg target b) fun r =>
-        k (by subst h; exact (r, ()))
+    legalUnaryTree target .fabs (fun u => target.vecFloatOpSupported (.fabs u) u)
+      (fun x cont => cont x) (fun _ x cont => cont x)
+      (fun f x cont => .let_ (op1 (.fabs (.float f)) x) fun (r, ()) => cont (.var r))
+      t (legalArg target args.1) fun r => k (r, ())
+  | .fcmp o t _ h =>
+    legalFCmpTree target o t (legalArg target args.1) (legalArg target args.2.1) fun r =>
+      k (by subst h; exact (r, ()))
   | .fptoui f n =>
-    let (a, ()) := args
-    let (a', ()) := legalArg target a
+    let (a', ()) := legalArg target args.1
     let w := target.widenWidth n
-    if n == 0 then
-      .let_ (op1 (.fptoui f w) a') fun (_, ()) => k ((.imm 0#w, ()), ())
-    else
+    if n == 0 then k ((.imm 0#w, ()), ())
+    else if n == w then
       .let_ (op1 (.fptoui f w) a') fun (r, ()) => k ((.var r, ()), ())
+    else
+      .let_ (op1 (.fptoui f w) a') fun (r, ()) =>
+      emitMaskToN n w (.var r) fun rm => k ((rm, ()), ())
   | .fptosi f n =>
-    let (a, ()) := args
-    let (a', ()) := legalArg target a
+    let (a', ()) := legalArg target args.1
     let w := target.widenWidth n
-    if n == 0 then .hlt
+    if n == 0 then k ((.imm 0#w, ()), ())
     else if n == w then
       .let_ (op1 (.fptosi f w) a') fun (r, ()) => k ((.var r, ()), ())
     else
       .let_ (op1 (.fptosi f w) a') fun (r, ()) =>
       emitMaskToN n w (.var r) fun rm => k ((rm, ()), ())
   | .uitofp n f =>
-    let (a, ()) := args
-    let (a', ()) := legalArg target a
+    let (a', ()) := legalArg target args.1
     let w := target.widenWidth n
     if n == 0 then
       .let_ (op1 (.uitofp w f) (.imm 0#w)) fun (r, ()) => k ((.var r, ()), ())
     else
       .let_ (op1 (.uitofp w f) a') fun (r, ()) => k ((.var r, ()), ())
   | .sitofp n f =>
-    let (a, ()) := args
-    let (a', ()) := legalArg target a
+    let (a', ()) := legalArg target args.1
     let w := target.widenWidth n
     if n == 0 then
       .let_ (op1 (.sitofp w f) (.imm 0#w)) fun (r, ()) => k ((.var r, ()), ())
@@ -1283,9 +1710,15 @@ def legalShufb (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {
       emitSextToW n w a' fun sa =>
       .let_ (op1 (.sitofp w f) sa) fun (r, ()) => k ((.var r, ()), ())
   | .fcvt f g =>
-    let (a, ()) := args
-    let (a', ()) := legalArg target a
-    .let_ (op1 (.fcvt f g) a') fun (r, ()) => k ((.var r, ()), ())
+    .let_ (op1 (.fcvt f g) (legalArg target args.1).1) fun (r, ()) => k ((.var r, ()), ())
   | .prefetch h => legalOpPrefetch target h args k
+  | .declassify t => legalOpDeclassify target t args k
+  | .pcmpMask o t => legalOpPcmpMask target o t args k
+  | .vmovemask t => legalOpVmovemask target t args k
+  | .splat s v => legalOpSplat target s v args k
+  | .insertLane v e i => legalOpInsertLane target v e i args k
+  | .extractLane v e i => legalOpExtractLane target v e i args k
+  | .perm128 t imm => legalOpPerm128 target t imm args k
+  | .permd idxTy t => legalOpPermd target idxTy t args k
 
 end LeanQbe.T

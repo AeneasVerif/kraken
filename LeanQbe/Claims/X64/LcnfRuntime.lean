@@ -32,7 +32,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.Claims.X64.LcnfRuntime
 
-open Std.ExtHashMap Kraken
+open Std.ExtHashMap
+open Kraken (Labels)
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Spec
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
@@ -120,7 +121,7 @@ theorem recDemoX64_listSum_10_20_30_run :
     Eventually (step1 recDemoX64Cert.host.exe)
       (fun st => st.pc = 0x1234 ∧ st.data.regs.get64 .rax = boxNat 60)
       ⟨x64Init.initState (as := [i64, i64]) (recDemoX64Cert.bound recDemoListSumName)
-          recList3Bytes (0#64, 0x1000#64, ()), Labels.label recDemoListSumName⟩ :=
+          recList3Bytes (0#64, 0x1000#64, ()), Labels.label! recDemoListSumName⟩ :=
   LeanQbe.T.Amd64.recDemoX64_listSum_10_20_30_run
 /-- Demo 2 (`TreeDemo`): `FnSpec` for two-branch `TreeDemo.{treeSum, treeSize}` (`82` fns). -/
 theorem treeDemoX64_treeSum_fnSpec :
@@ -137,7 +138,7 @@ theorem treeDemoX64_treeSum_sample_run :
     Eventually (step1 treeDemoX64Cert.host.exe)
       (fun st => st.pc = 0x1234 ∧ st.data.regs.get64 .rax = boxNat 65)
       ⟨x64Init.initState (as := [i64, i64]) (treeDemoX64Cert.bound treeDemoSumName)
-          sampleTreeBytes (0#64, 0x1000#64, ()), Labels.label treeDemoSumName⟩ :=
+          sampleTreeBytes (0#64, 0x1000#64, ()), Labels.label! treeDemoSumName⟩ :=
   LeanQbe.T.Amd64.treeDemoX64_treeSum_sample_run
 /-- Demo 3 (`LoopDemo`): `FnSpec` for loop-compiled `FactLoop.factStr`. -/
 theorem factLoopX64_factStr_fnSpec :
@@ -176,7 +177,7 @@ theorem mutRecDemoX64_roseSum_sample_run :
     Eventually (step1 mutRecDemoX64Cert.host.exe)
       (fun st => st.pc = 0x1234 ∧ st.data.regs.get64 .rax = boxNat 90)
       ⟨x64Init.initState (as := [i64, i64]) (mutRecDemoX64Cert.bound mutRecDemoRoseName)
-          sampleRoseBytes (0#64, 0x1000#64, ()), Labels.label mutRecDemoRoseName⟩ :=
+          sampleRoseBytes (0#64, 0x1000#64, ()), Labels.label! mutRecDemoRoseName⟩ :=
   LeanQbe.T.Amd64.mutRecDemoX64_roseSum_sample_run
 
 end

@@ -1,0 +1,22 @@
+* Golden CDL for SiGeLink-Ultra Rev 4 Dedicated RX Launch Tile (ZERO TX driver!)
+* Bridged T-Coil (18.4fF cmim + ind3) + 50-ohm VCM_RX rppd + 35-ohm wide TLP rppd + 4x npn13G2 Nx=6 B-C CDM clamps + 2x nmoscl_2
+.SUBCKT sg13g2_hsio_rx_pad_tile VSS VCC_RX VCM_RX RX_BN RX_BP RXN RXP
+Q_VN_N  RX_BN   VSS    VSS    VSS npn13G2 AE=0.063p PE=1.94u NE=6 m=6
+Q_VN_P  RX_BP   VSS    VSS    VSS npn13G2 AE=0.063p PE=1.94u NE=6 m=6
+Q_VP_N  VCC_RX  RX_BN  RX_BN  VSS npn13G2 AE=0.063p PE=1.94u NE=6 m=6
+Q_VP_P  VCC_RX  RX_BP  RX_BP  VSS npn13G2 AE=0.063p PE=1.94u NE=6 m=6
+R_ESD_N RX_BN   CORE_N rppd w=12u l=3.1u m=1
+R_ESD_P RX_BP   CORE_P rppd w=12u l=3.1u m=1
+R_RN    TERM_N  VCM_RX rppd w=8u l=2.82u m=2
+R_RP    TERM_P  VCM_RX rppd w=8u l=2.82u m=2
+C_BR_N  TERM_N  CORE_N cap_cmim w=3.5u l=3.5u A=12.25p P=14u m=1
+C_BR_P  TERM_P  CORE_P cap_cmim w=3.5u l=3.5u A=12.25p P=14u m=1
+L_TC_N  TERM_N  RXN    CORE_N VSS inductor3 w=4u s=2.097u d=42.356u nr_r=2
+L_TC_P  CORE_P  RXP    TERM_P VSS inductor3 w=4u s=2.097u d=42.356u nr_r=2
+D_VDD_N VCC_RX  RXN    VSS    diodevdd_2kv
+D_VDD_P VCC_RX  RXP    VSS    diodevdd_2kv
+D_VSS_N VCC_RX  RXN    VSS    diodevss_2kv
+D_VSS_P VCC_RX  RXP    VSS    diodevss_2kv
+D_CL    VCC_RX  VSS    nmoscl_2 m=2
+R_PTAP  VSS     VSS    ptap1 A=320p P=320u
+.ENDS sg13g2_hsio_rx_pad_tile

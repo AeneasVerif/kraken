@@ -101,28 +101,34 @@ elab_rules : tactic
 
 end
 
-/-! ## 2. Arch-Free (`Tier1.Host.None` → `.interp`) Attested Proofs -/
+/-! ## 2. Reusable Showcase Macro & Arch-Free (`Tier1.Host.None` → `.interp`) Proofs -/
 
 public section
-
-/-- `27` reaches `1` in `111` Collatz steps (checked with fuel `200`). -/
-theorem collatz_27 : collatzReachesOne 200 27 := by native_collatz
-
-/-- `837799` reaches `1` in `524` Collatz steps (checked with fuel `1000`). -/
-theorem collatz_837799 : collatzReachesOne 1000 837799 := by native_collatz
-
-/-- Negative test: insufficient fuel (`50 < 111`) fails cleanly without minting any axiom. -/
-theorem collatz_27_fuel50_rejected : True := by
-  fail_if_success
-    have : collatzReachesOne 50 27 := by native_collatz
-  trivial
-
+syntax "emit_native_collatz_demo" : command
 end
 
-run_meta auditCollatzDemo [``collatz_27, ``collatz_837799] ``collatz_27_fuel50_rejected
+public meta section
+macro_rules
+  | `(emit_native_collatz_demo) => do
+    let t1 := Lean.mkIdent `collatz_27
+    let t2 := Lean.mkIdent `collatz_837799
+    let t3 := Lean.mkIdent `collatz_27_fuel50_rejected
+    `(public section
+      public theorem $t1 : LeanQbe.T.Examples.Native.Collatz.collatzReachesOne 200 27 := by
+        native_collatz
+      public theorem $t2 : LeanQbe.T.Examples.Native.Collatz.collatzReachesOne 1000 837799 := by
+        native_collatz
+      public theorem $t3 : True := by
+        fail_if_success
+          have : LeanQbe.T.Examples.Native.Collatz.collatzReachesOne 50 27 := by native_collatz
+        trivial
+      end
+      run_meta CollatzDemo.auditCollatzDemo [``$t1, ``$t2] ``$t3
+      #print axioms $t1
+      #print axioms $t2
+      #print axioms $t3)
+end
 
-#print axioms collatz_27
-#print axioms collatz_837799
-#print axioms collatz_27_fuel50_rejected
+emit_native_collatz_demo
 
 end CollatzDemo

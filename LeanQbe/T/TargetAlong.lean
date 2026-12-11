@@ -32,6 +32,12 @@ structure MachineAlong (T : Target) (M' : Machine T.Reg T.VReg T.Cond T.Directiv
   prog_eq : ∀ h, M'.prog h = T.mach.prog (πHost h)
   addrOf_eq : ∀ h k, πAddr (M'.addrOf h k) = T.mach.addrOf (πHost h) k
   labelAddr_eq : ∀ h l, πAddr (M'.labelAddr h l) = T.mach.labelAddr (πHost h) l
+  addrBits_eq : ∀ {r}, T.frame.callIdxReg? = some r →
+    ∀ a, M'.addrBits a = T.mach.addrBits (πAddr a) := by intros; first | rfl | contradiction
+  ofBits_eq : ∀ {r}, T.frame.callIdxReg? = some r →
+    ∀ bv, πAddr (M'.ofBits bv) = T.mach.ofBits bv := by intros; first | rfl | contradiction
+  addrBits_ro_eq : ∀ {fn}, T.frame.roAddr? = some fn →
+    ∀ a, M'.addrBits a = T.mach.addrBits (πAddr a) := by intros; first | rfl | contradiction
   label_spec : ∀ {h : M'.Host} {k : Nat} {l : Sym} {s : M'.MData} {post : M'.State → Prop},
     (M'.prog h)[k]? = some (T.frame.label l) → M'.Run h (k + 1) s post → M'.Run h k s post
   sim : ∀ {h : M'.Host} {P : T.mach.State → Prop} {st : M'.State},
@@ -841,6 +847,10 @@ theorem frameSpec_along :
       (by simpa [framePreds, L.addrOf_eq] using hra)
       (by simpa [framePreds, L.mem_eq, L.getGpr_eq, L.addrOf_eq] using hm')
     rwa [← L.πAddr_inj hpc, M'.mk_eta] at hr'
+  preCallVzero_spec hvz :=
+    let ⟨vClob, hft⟩ := T.frameSpec.spec.preCallVzero_spec hvz
+    ⟨vClob, fun {_ _ _ _} => L.fallsTo hft fun s' h _ =>
+      ⟨fun vr => by simpa [L.getVec_eq] using h.1 vr, by rw [L.mem_eq, L.mem_eq]; exact h.2⟩⟩
   exitJmp_spec {h k sym s post} hc hk :=
     L.jump1 (a₂ := M'.labelAddr h sym)
       (fun {_} hrun => T.frameSpec.spec.exitJmp_spec (L.prog_eq h ▸ hc) fun s₁ hfr₁ hm₁ => by
@@ -884,6 +894,44 @@ theorem frameSpec_along :
       fun s' h _ => ⟨by simpa [L.getGpr_eq] using h.1, h.2.1,
         fun r hr => by simpa [L.getGpr_eq] using h.2.2.1 r hr,
         by simpa [framePreds, L.mem_eq, L.getGpr_eq] using h.2.2.2⟩
+  callIdxReg_disj := T.frameSpec.spec.callIdxReg_disj
+  callTable_spec {h k tblName r idx s G post} hr hc hidx hm hk := by
+    let hr' : T.mach.Run (L.πHost h) k (L.πData s)
+        (fun st₁ =>
+          T.mach.pc st₁ = T.mach.ofBits
+            (T.mach.addrBits (T.mach.labelAddr (L.πHost h) tblName) +
+              BitVec.ofNat 64 (T.frame.tableStride * idx.toNat)) ∧
+          T.mach.getGpr (T.mach.data st₁) T.frame.sp =
+            T.mach.getGpr (L.πData s) T.frame.sp - BitVec.ofNat 64 T.frame.raBytes ∧
+          T.mach.Frame T.gpr.condReads (L.πData s) (T.mach.data st₁)
+            (T.frame.sp :: T.frame.raRegs ++ T.frame.scratch) [] FlagMask.all ∧
+          T.frameSpec.raReg (T.mach.data st₁)
+            (T.mach.addrOf (L.πHost h) (k + (T.frame.callTable tblName r).length)) ∧
+          (T.mach.mem (T.mach.data st₁) =⋆
+            T.frameSpec.RetAddr (T.mach.getGpr (T.mach.data st₁) T.frame.sp)
+              (T.mach.addrOf (L.πHost h) (k + (T.frame.callTable tblName r).length)) ⋆ G)) :=
+      T.frameSpec.spec.callTable_spec hr (L.prog_eq h ▸ hc)
+        (by simpa [L.getGpr_eq] using hidx) (by simpa [L.mem_eq, L.getGpr_eq] using hm)
+        fun s₁ hsp hfr hra hm₁ => Eventually.done _
+          ⟨T.mach.pc_mk _ _, by rwa [T.mach.data_mk], by rwa [T.mach.data_mk],
+           by rwa [T.mach.data_mk], by rwa [T.mach.data_mk]⟩
+    have hsim := L.sim (st := M'.mkState s (M'.addrOf h k)) (by
+      simpa [Machine.Run, L.πState_mk, L.addrOf_eq] using hr')
+    refine eventually_trans (M'.step h) _ post _ hsim fun st' ⟨hpc, hsp, hfr, hra, hm'⟩ => ?_
+    rw [L.pc_eq, ← L.labelAddr_eq, ← L.addrBits_eq hr, ← L.ofBits_eq hr] at hpc
+    rw [L.data_eq] at hsp hfr hra hm'
+    have hcont := hk (M'.data st') (by simpa [L.getGpr_eq] using hsp) (L.frame_of hfr)
+      (by simpa [framePreds, L.addrOf_eq] using hra)
+      (by simpa [framePreds, L.mem_eq, L.getGpr_eq, L.addrOf_eq] using hm')
+    rwa [← L.πAddr_inj hpc, M'.mk_eta] at hcont
+  roAddr_spec {fn h k rd sym s post} hfn hns hnsp :=
+    L.fallsTo (T.frameSpec.spec.roAddr_spec hfn hns hnsp) fun s' h _ =>
+      ⟨by rw [L.getGpr_eq, h.1, ← L.labelAddr_eq, ← L.addrBits_ro_eq hfn],
+       by rw [L.mem_eq, L.mem_eq]; exact h.2⟩
+  spOff_spec {fn h k rd off s post} hfn hrd hsp :=
+    L.fallsTo (T.frameSpec.spec.spOff_spec hfn hrd hsp) fun s' h _ =>
+      ⟨by simpa [L.getGpr_eq] using h.1, by rw [L.mem_eq, L.mem_eq]; exact h.2⟩
+  spFrame_aligned := T.frameSpec.spec.spFrame_aligned
 
 @[expose] def frameTarget_along : FrameTarget M' T.frame T.gpr.condReads where
   toFramePreds := L.framePreds T.frameSpec.toFramePreds

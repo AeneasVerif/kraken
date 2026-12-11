@@ -33,7 +33,8 @@ public theorem fallsTo_and8 (s : MachineData) (rd rs : Reg64) :
           decide (((s.regs.get64 rd).setWidth 8 &&& (s.regs.get64 rs).setWidth 8) = 0#8) ∧
         s' = { s with regs := s.regs.set64 rd ((s.regs.get64 rd).replaceLow
           ((s.regs.get64 rd).setWidth 8 &&& (s.regs.get64 rs).setWidth 8)), status }) := by
-  intro _ _ _ _ _ hk; simp only [t_step_simp, Reg64s.set, Effects.All, StatusFlags.from_result]
+  intro _ _ _ _ _ hk; simp only [t_step_simp, Reg64s.set, Kraken.Effects.All,
+    StatusFlags.from_result]
   intro _; exact hk _ ⟨_, rfl, rfl⟩
 
 public theorem fallsTo_or8 (s : MachineData) (rd rs : Reg64) :
@@ -42,7 +43,8 @@ public theorem fallsTo_or8 (s : MachineData) (rd rs : Reg64) :
           decide (((s.regs.get64 rd).setWidth 8 ||| (s.regs.get64 rs).setWidth 8) = 0#8) ∧
         s' = { s with regs := s.regs.set64 rd ((s.regs.get64 rd).replaceLow
           ((s.regs.get64 rd).setWidth 8 ||| (s.regs.get64 rs).setWidth 8)), status }) := by
-  intro _ _ _ _ _ hk; simp only [t_step_simp, Reg64s.set, Effects.All, StatusFlags.from_result]
+  intro _ _ _ _ _ hk; simp only [t_step_simp, Reg64s.set, Kraken.Effects.All,
+    StatusFlags.from_result]
   intro _; exact hk _ ⟨_, rfl, rfl⟩
 
 public theorem fallsTo_xor8 (s : MachineData) (rd rs : Reg64) :
@@ -51,7 +53,8 @@ public theorem fallsTo_xor8 (s : MachineData) (rd rs : Reg64) :
           decide (((s.regs.get64 rd).setWidth 8 ^^^ (s.regs.get64 rs).setWidth 8) = 0#8) ∧
         s' = { s with regs := s.regs.set64 rd ((s.regs.get64 rd).replaceLow
           ((s.regs.get64 rd).setWidth 8 ^^^ (s.regs.get64 rs).setWidth 8)), status }) := by
-  intro _ _ _ _ _ hk; simp only [t_step_simp, Reg64s.set, Effects.All, StatusFlags.from_result]
+  intro _ _ _ _ _ hk; simp only [t_step_simp, Reg64s.set, Kraken.Effects.All,
+    StatusFlags.from_result]
   intro _; exact hk _ ⟨_, rfl, rfl⟩
 
 public theorem fallsTo_xor8_one (s : MachineData) (rd : Reg64) :
@@ -59,7 +62,8 @@ public theorem fallsTo_xor8_one (s : MachineData) (rd : Reg64) :
       ∃ status, status.zf = decide (((s.regs.get64 rd).setWidth 8 ^^^ 1#8) = 0#8) ∧
         s' = { s with regs := (s.regs.set64 rd
           ((s.regs.get64 rd).replaceLow ((s.regs.get64 rd).setWidth 8 ^^^ 1#8))), status }) := by
-  intro _ _ _ _ _ hk; simp only [t_step_simp, Reg64s.set, Effects.All, StatusFlags.from_result]
+  intro _ _ _ _ _ hk; simp only [t_step_simp, Reg64s.set, Kraken.Effects.All,
+    StatusFlags.from_result]
   intro _; exact hk _ ⟨_, rfl, rfl⟩
 
 private theorem exists_setRegW_z (w : Width) (s : MachineData) (rd : Reg64) (v : w.type)
@@ -242,27 +246,27 @@ public theorem fallsTo_aluBinIns_reg_z (w : Width) (k : AluBinKind) (s : Machine
       refine hk _ ?_ <;> simp only [AluBinKind.eval, Width.bits]
     all_goals close_alu_z
   | and =>
-    cases w <;> simp only [aluBinIns, regW, t_step_simp, Effects.All] <;>
+    cases w <;> simp only [aluBinIns, regW, t_step_simp, Kraken.Effects.All] <;>
       intro _ <;> refine hk _ ?_ <;> simp only [AluBinKind.eval, Width.bits]
     all_goals close_alu_z
   | or =>
-    cases w <;> simp only [aluBinIns, regW, t_step_simp, Effects.All] <;>
+    cases w <;> simp only [aluBinIns, regW, t_step_simp, Kraken.Effects.All] <;>
       intro _ <;> refine hk _ ?_ <;> simp only [AluBinKind.eval, Width.bits]
     all_goals close_alu_z
   | xor =>
-    cases w <;> simp only [aluBinIns, regW, t_step_simp, Effects.All] <;>
+    cases w <;> simp only [aluBinIns, regW, t_step_simp, Kraken.Effects.All] <;>
       intro _ <;> refine hk _ ?_ <;> simp only [AluBinKind.eval, Width.bits]
     all_goals close_alu_z
   | mul =>
     cases w with
     | W8 =>
-      simp only [aluBinIns, regW, t_step_simp, Reg.base, Effects.All]
+      simp only [aluBinIns, regW, t_step_simp, Reg.base, Kraken.Effects.All]
       intro _ _ _ _; refine hk _ ⟨_, _, ?_, (fun h => by cases h), trivial, rfl⟩
       rw [BitVec.zeroExtend_eq_setWidth, Width.bits, BitVec.setWidth_setWidth_of_le _ (by decide),
         setWidth_mul_le (by decide), BitVec.setWidth_setWidth_of_le _ (by decide),
         BitVec.setWidth_setWidth_of_le _ (by decide), AluBinKind.eval, BitVec.mul_comm]
     | W16 | W32 | W64 =>
-      simp only [aluBinIns, regW, t_step_simp, Effects.All]
+      simp only [aluBinIns, regW, t_step_simp, Kraken.Effects.All]
       intro _ _ _ _; refine hk _ ?_ <;> simp only [AluBinKind.eval, Width.bits, BitVec.mul_comm] <;>
         close_alu_z
 
@@ -307,21 +311,21 @@ public theorem fallsTo_aluBinIns_imm_z (w : Width) (k : AluBinKind) (s : Machine
       refine hk _ ?_ <;> simp only [Width.bits, AluBinKind.eval]
     all_goals (first | rw [h8] | rw [h16] | rw [h32] | rw [h64]); close_alu_z
   | and =>
-    cases w <;> simp only [aluBinIns, immBitsOp, regW, t_step_simp, Effects.All] <;>
+    cases w <;> simp only [aluBinIns, immBitsOp, regW, t_step_simp, Kraken.Effects.All] <;>
       intro _ <;> refine hk _ ?_ <;> simp only [Width.bits, AluBinKind.eval]
     all_goals (first | rw [h8] | rw [h16] | rw [h32] | rw [h64]); close_alu_z
   | or =>
-    cases w <;> simp only [aluBinIns, immBitsOp, regW, t_step_simp, Effects.All] <;>
+    cases w <;> simp only [aluBinIns, immBitsOp, regW, t_step_simp, Kraken.Effects.All] <;>
       intro _ <;> refine hk _ ?_ <;> simp only [Width.bits, AluBinKind.eval]
     all_goals (first | rw [h8] | rw [h16] | rw [h32] | rw [h64]); close_alu_z
   | xor =>
-    cases w <;> simp only [aluBinIns, immBitsOp, regW, t_step_simp, Effects.All] <;>
+    cases w <;> simp only [aluBinIns, immBitsOp, regW, t_step_simp, Kraken.Effects.All] <;>
       intro _ <;> refine hk _ ?_ <;> simp only [Width.bits, AluBinKind.eval]
     all_goals (first | rw [h8] | rw [h16] | rw [h32] | rw [h64]); close_alu_z
   | mul =>
     cases w with
     | W8 =>
-      simp only [aluBinIns, immBitsOp, t_step_simp, Int64.toBitVec_ofBitVec, Effects.All]
+      simp only [aluBinIns, immBitsOp, t_step_simp, Int64.toBitVec_ofBitVec, Kraken.Effects.All]
       intro _ _ _ _; refine hk _ ⟨_, _, ?_, (fun h => by cases h), trivial, rfl⟩
       have hcb : (cb.signExtend 64).setWidth 8 = cb := by bv_bit_grind
       dsimp only [Width.bits, AluBinKind.eval]
@@ -329,7 +333,7 @@ public theorem fallsTo_aluBinIns_imm_z (w : Width) (k : AluBinKind) (s : Machine
         setWidth_mul_le (by decide), BitVec.setWidth_setWidth_of_le _ (by decide),
         BitVec.setWidth_setWidth_of_le _ (by decide), hcb, BitVec.mul_comm]
     | W16 | W32 | W64 =>
-      simp only [aluBinIns, immBitsOp, regW, t_step_simp, Effects.All]
+      simp only [aluBinIns, immBitsOp, regW, t_step_simp, Kraken.Effects.All]
       intro _ _ _ _; refine hk _ ?_; simp only [AluBinKind.eval, Width.bits]
       first | rw [h16, BitVec.mul_comm] | rw [h32, BitVec.mul_comm]
             | rw [h64, BitVec.setWidth_eq, BitVec.mul_comm]
@@ -366,7 +370,7 @@ public theorem fallsTo_test_reg (w : Width) (s : MachineData) (rx ry : Reg64) :
         status := testFlags ((s.regs.get64 rx).setWidth w.bits)
           ((s.regs.get64 ry).setWidth w.bits) af }) := by
   intro _ _ _ _ _ hk
-  cases w <;> simp only [insW, t_step_simp, Effects.All] <;> intro af <;>
+  cases w <;> simp only [insW, t_step_simp, Kraken.Effects.All] <;> intro af <;>
     exact hk _ ⟨af, rfl⟩
 
 public theorem fallsTo_test_imm (w : Width) (s : MachineData) (rx : Reg64) (cy : BitVec w.bits) :
@@ -377,7 +381,7 @@ public theorem fallsTo_test_imm (w : Width) (s : MachineData) (rx : Reg64) (cy :
   have htr : (cy.signExtend 64).truncate w.bits = cy :=
     truncate_signExtend_64 (width_bits_le_64 w) cy
   cases w <;> simp only [insW, immBitsOp, t_step_simp, Int64.toBitVec_ofBitVec, htr,
-    Effects.All] <;> intro af <;> exact hk _ ⟨af, rfl⟩
+    Kraken.Effects.All] <;> intro af <;> exact hk _ ⟨af, rfl⟩
 
 public theorem fallsTo_rolw8 (s : MachineData) (rd : Reg64) :
     Directive.FallsTo (ins16 (.rol (.reg (h16 rd)) (.imm8 (.int64 8)))) s (fun s' =>

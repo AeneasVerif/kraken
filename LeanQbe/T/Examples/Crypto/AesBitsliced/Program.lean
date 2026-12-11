@@ -151,126 +151,98 @@ def packRkWords (w01 w23 : BitVec 64) : BsWords :=
   let (ev, od) := interleaveInWords w01 w23
   ortho8Words ⟨ev, ev, ev, ev, od, od, od, od⟩
 
+/-- Depth-7 binary register file (128 slots) for compact O(log N) circuit evaluation. -/
+inductive RegTree (α : Type) where
+  | leaf (v : α)
+  | node (l r : RegTree α)
+
+/-- Read slot `i` from a `RegTree`. -/
+def RegTree.get {α : Type} : RegTree α → Nat → α
+  | .leaf v, _ => v
+  | .node l r, i => if i % 2 = 0 then l.get (i / 2) else r.get (i / 2)
+
+/-- Update slot `i` in a `RegTree`. -/
+def RegTree.set {α : Type} : RegTree α → Nat → α → RegTree α
+  | .leaf _, _, v => .leaf v
+  | .node l r, i, v =>
+      if i % 2 = 0 then .node (l.set (i / 2) v) r else .node l (r.set (i / 2) v)
+
+/-- Build a constant `RegTree` of depth `d`. -/
+def RegTree.const {α : Type} : Nat → α → RegTree α
+  | 0, v => .leaf v
+  | d + 1, v => let sub := RegTree.const d v; .node sub sub
+
+/-- Map a function across all slots of a `RegTree`. -/
+def RegTree.map {α β : Type} (f : α → β) : RegTree α → RegTree β
+  | .leaf v => .leaf (f v)
+  | .node l r => .node (l.map f) (r.map f)
+
+/-- Single bitwise gate in the 119-instruction Boyar-Peralta S-box circuit. -/
+inductive BpGate where
+  | xor (dst a b : Nat)
+  | and (dst a b : Nat)
+  | not (dst a : Nat)
+  deriving DecidableEq, Repr
+
+/-- Initialize a 128-slot `RegTree` with the 8 input bit-planes in slots `0..7`. -/
+def bpInitReg {α : Type} (q0 q1 q2 q3 q4 q5 q6 q7 : α) : RegTree α :=
+  ((((((((RegTree.const 7 q0).set 1 q1).set 2 q2).set 3 q3).set 4 q4).set 5 q5).set 6 q6).set 7 q7)
+
+/-- Shared 119-gate Boyar-Peralta AES forward S-box DAG (inputs `0..7`, outputs `s7..s0` at
+`[118, 116, 122, 121, 120, 126, 124, 114]`). -/
+def bpSboxGates : List BpGate := [
+  .xor 8 4 2, .xor 9 7 1, .xor 10 7 4, .xor 11 7 2,
+  .xor 12 6 5, .xor 13 12 0, .xor 14 13 4, .xor 15 9 8,
+  .xor 16 13 7, .xor 17 13 1, .xor 18 17 11, .xor 19 3 15,
+  .xor 20 19 2, .xor 21 19 6, .xor 22 20 0, .xor 23 20 12,
+  .xor 24 21 10, .xor 25 0 24, .xor 26 23 24, .xor 27 23 11,
+  .xor 28 12 24, .xor 29 9 28, .xor 30 7 28, .and 31 15 20,
+  .and 32 18 22, .xor 33 32 31, .and 34 14 0, .xor 35 34 31,
+  .and 36 9 28, .and 37 17 13, .xor 38 37 36, .and 39 16 25,
+  .xor 40 39 36, .and 41 10 24, .and 42 8 26, .xor 43 42 41,
+  .and 44 11 23, .xor 45 44 41, .xor 46 33 43, .xor 47 35 45,
+  .xor 48 38 43, .xor 49 40 45, .xor 50 46 21, .xor 51 47 27,
+  .xor 52 48 29, .xor 53 49 30, .xor 54 50 51, .and 55 50 52,
+  .xor 56 53 55, .and 57 54 56, .xor 58 57 51, .xor 59 52 53,
+  .xor 60 51 55, .and 61 60 59, .xor 62 61 53, .xor 63 52 62,
+  .xor 64 56 62, .and 65 53 64, .xor 66 65 63, .xor 67 56 65,
+  .and 68 58 67, .xor 69 54 68, .xor 70 69 66, .xor 71 58 62,
+  .xor 72 58 69, .xor 73 62 66, .xor 74 71 70, .and 75 73 20,
+  .and 76 66 22, .and 77 62 0, .and 78 72 28, .and 79 69 13,
+  .and 80 58 25, .and 81 71 24, .and 82 74 26, .and 83 70 23,
+  .and 84 73 15, .and 85 66 18, .and 86 62 14, .and 87 72 9,
+  .and 88 69 17, .and 89 58 16, .and 90 71 10, .and 91 74 8,
+  .and 92 70 11, .xor 93 90 91, .xor 94 85 86, .xor 95 80 88,
+  .xor 96 84 85, .xor 97 77 87, .xor 98 77 80, .xor 99 82 83,
+  .xor 100 75 78, .xor 101 81 82, .xor 102 91 92, .xor 103 87 95,
+  .xor 104 97 100, .xor 105 79 93, .xor 106 78 101, .xor 107 93 104,
+  .xor 108 89 104, .xor 109 99 105, .xor 110 96 105, .xor 111 79 106,
+  .xor 112 108 109, .xor 113 76 110, .xor 114 106 110, .xor 115 103 109,
+  .not 116 115, .xor 117 95 107, .not 118 117, .xor 119 111 112,
+  .xor 120 100 113, .xor 121 98 113, .xor 122 94 112, .xor 123 111 120,
+  .not 124 123, .xor 125 102 119, .not 126 125
+]
+
+/-- Polymorphic evaluator for a `BpGate` list over any bitwise algebra. -/
+def evalBpGates {α : Type} (fxor fand : α → α → α) (fnot : α → α)
+    (reg : RegTree α) : List BpGate → RegTree α
+  | [] => reg
+  | .xor dst a b :: gs =>
+      evalBpGates fxor fand fnot (reg.set dst (fxor (reg.get a) (reg.get b))) gs
+  | .and dst a b :: gs =>
+      evalBpGates fxor fand fnot (reg.set dst (fand (reg.get a) (reg.get b))) gs
+  | .not dst a :: gs =>
+      evalBpGates fxor fand fnot (reg.set dst (fnot (reg.get a))) gs
+
+/-- Evaluate a `BpGate` circuit into 8 `BsWords` bit-planes. -/
+def bpSboxWordsOf (gs : List BpGate) (q : BsWords) : BsWords :=
+  let r := evalBpGates (· ^^^ ·) (· &&& ·) (~~~ ·)
+    (bpInitReg q.q0 q.q1 q.q2 q.q3 q.q4 q.q5 q.q6 q.q7) gs
+  ⟨r.get 118, r.get 116, r.get 122, r.get 121, r.get 120, r.get 126, r.get 124, r.get 114⟩
+
 /-- Boyar-Peralta 115-gate bitsliced AES forward S-box over 64 parallel lanes (`BsWords`). -/
 def bpSboxWords (q : BsWords) : BsWords :=
-  let u7 := q.q0; let u6 := q.q1; let u5 := q.q2; let u4 := q.q3
-  let u3 := q.q4; let u2 := q.q5; let u1 := q.q6; let u0 := q.q7
-  let y14 := u3 ^^^ u5
-  let y13 := u0 ^^^ u6
-  let y9  := u0 ^^^ u3
-  let y8  := u0 ^^^ u5
-  let t0  := u1 ^^^ u2
-  let y1  := t0 ^^^ u7
-  let y4  := y1 ^^^ u3
-  let y12 := y13 ^^^ y14
-  let y2  := y1 ^^^ u0
-  let y5  := y1 ^^^ u6
-  let y3  := y5 ^^^ y8
-  let t1  := u4 ^^^ y12
-  let y15 := t1 ^^^ u5
-  let y20 := t1 ^^^ u1
-  let y6  := y15 ^^^ u7
-  let y10 := y15 ^^^ t0
-  let y11 := y20 ^^^ y9
-  let y7  := u7 ^^^ y11
-  let y17 := y10 ^^^ y11
-  let y19 := y10 ^^^ y8
-  let y16 := t0 ^^^ y11
-  let y21 := y13 ^^^ y16
-  let y18 := u0 ^^^ y16
-  let t2  := y12 &&& y15
-  let t3  := y3 &&& y6
-  let t4  := t3 ^^^ t2
-  let t5  := y4 &&& u7
-  let t6  := t5 ^^^ t2
-  let t7  := y13 &&& y16
-  let t8  := y5 &&& y1
-  let t9  := t8 ^^^ t7
-  let t10 := y2 &&& y7
-  let t11 := t10 ^^^ t7
-  let t12 := y9 &&& y11
-  let t13 := y14 &&& y17
-  let t14 := t13 ^^^ t12
-  let t15 := y8 &&& y10
-  let t16 := t15 ^^^ t12
-  let t17 := t4 ^^^ t14
-  let t18 := t6 ^^^ t16
-  let t19 := t9 ^^^ t14
-  let t20 := t11 ^^^ t16
-  let t21 := t17 ^^^ y20
-  let t22 := t18 ^^^ y19
-  let t23 := t19 ^^^ y21
-  let t24 := t20 ^^^ y18
-  let t25 := t21 ^^^ t22
-  let t26 := t21 &&& t23
-  let t27 := t24 ^^^ t26
-  let t28 := t25 &&& t27
-  let t29 := t28 ^^^ t22
-  let t30 := t23 ^^^ t24
-  let t31 := t22 ^^^ t26
-  let t32 := t31 &&& t30
-  let t33 := t32 ^^^ t24
-  let t34 := t23 ^^^ t33
-  let t35 := t27 ^^^ t33
-  let t36 := t24 &&& t35
-  let t37 := t36 ^^^ t34
-  let t38 := t27 ^^^ t36
-  let t39 := t29 &&& t38
-  let t40 := t25 ^^^ t39
-  let t41 := t40 ^^^ t37
-  let t42 := t29 ^^^ t33
-  let t43 := t29 ^^^ t40
-  let t44 := t33 ^^^ t37
-  let t45 := t42 ^^^ t41
-  let z0  := t44 &&& y15
-  let z1  := t37 &&& y6
-  let z2  := t33 &&& u7
-  let z3  := t43 &&& y16
-  let z4  := t40 &&& y1
-  let z5  := t29 &&& y7
-  let z6  := t42 &&& y11
-  let z7  := t45 &&& y17
-  let z8  := t41 &&& y10
-  let z9  := t44 &&& y12
-  let z10 := t37 &&& y3
-  let z11 := t33 &&& y4
-  let z12 := t43 &&& y13
-  let z13 := t40 &&& y5
-  let z14 := t29 &&& y2
-  let z15 := t42 &&& y9
-  let z16 := t45 &&& y14
-  let z17 := t41 &&& y8
-  let t46 := z15 ^^^ z16
-  let t47 := z10 ^^^ z11
-  let t48 := z5 ^^^ z13
-  let t49 := z9 ^^^ z10
-  let t50 := z2 ^^^ z12
-  let t51 := z2 ^^^ z5
-  let t52 := z7 ^^^ z8
-  let t53 := z0 ^^^ z3
-  let t54 := z6 ^^^ z7
-  let t55 := z16 ^^^ z17
-  let t56 := z12 ^^^ t48
-  let t57 := t50 ^^^ t53
-  let t58 := z4 ^^^ t46
-  let t59 := z3 ^^^ t54
-  let t60 := t46 ^^^ t57
-  let t61 := z14 ^^^ t57
-  let t62 := t52 ^^^ t58
-  let t63 := t49 ^^^ t58
-  let t64 := z4 ^^^ t59
-  let t65 := t61 ^^^ t62
-  let t66 := z1 ^^^ t63
-  let s0  := t59 ^^^ t63
-  let s6  := ~~~(t56 ^^^ t62)
-  let s7  := ~~~(t48 ^^^ t60)
-  let t67 := t64 ^^^ t65
-  let s3  := t53 ^^^ t66
-  let s4  := t51 ^^^ t66
-  let s5  := t47 ^^^ t65
-  let s1  := ~~~(t64 ^^^ s3)
-  let s2  := ~~~(t55 ^^^ t67)
-  ⟨s7, s6, s5, s4, s3, s2, s1, s0⟩
+  bpSboxWordsOf bpSboxGates q
 
 /-- Bitsliced `ShiftRows` on a single 64-bit bit-plane word (4 × 16-bit row lanes). -/
 def shiftRowsWord (x : BitVec 64) : BitVec 64 :=
@@ -453,134 +425,35 @@ def ortho8K {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
   orthoPairK 4#64 m4 b3 b7 fun c3 c7 =>
   k c0 c1 c2 c3 c4 c5 c6 c7
 
+/-- PHOAS compiler for a `BpGate` circuit over a `RegTree` of `i64` registers. -/
+def evalBpGatesK {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (reg : RegTree (V i64)) : List BpGate → (RegTree (V i64) → Expr V L rs) → Expr V L rs
+  | [], k => k reg
+  | .xor dst a b :: gs, k =>
+      .let_ (Op.mk (.xor i64) (.var (reg.get a), .var (reg.get b), ())) fun (v, ()) =>
+        evalBpGatesK (reg.set dst v) gs k
+  | .and dst a b :: gs, k =>
+      .let_ (Op.mk (.and i64) (.var (reg.get a), .var (reg.get b), ())) fun (v, ()) =>
+        evalBpGatesK (reg.set dst v) gs k
+  | .not dst a :: gs, k =>
+      .let_ (Op.mk (.not i64) (.var (reg.get a), ())) fun (v, ()) =>
+        evalBpGatesK (reg.set dst v) gs k
+
+/-- PHOAS compiler for a `BpGate` circuit into 8 `i64` outputs. -/
+def bpSboxKOf {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (gs : List BpGate) (q0 q1 q2 q3 q4 q5 q6 q7 : V i64)
+    (k : V i64 → V i64 → V i64 → V i64 → V i64 → V i64 → V i64 → V i64 → Expr V L rs) :
+    Expr V L rs :=
+  evalBpGatesK (bpInitReg q0 q1 q2 q3 q4 q5 q6 q7) gs fun r =>
+    k (r.get 118) (r.get 116) (r.get 122) (r.get 121)
+      (r.get 120) (r.get 126) (r.get 124) (r.get 114)
+
 /-- PHOAS combinator for the 115-gate Boyar-Peralta bitsliced AES S-box (`bpSboxWords`). -/
 def bpSboxK {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (q0 q1 q2 q3 q4 q5 q6 q7 : V i64)
     (k : V i64 → V i64 → V i64 → V i64 → V i64 → V i64 → V i64 → V i64 → Expr V L rs) :
     Expr V L rs :=
-  tqbe {
-    -- u7 = q0 (LSB), ..., u0 = q7 (MSB)
-    %y14:l = xor %q4, %q2
-    %y13:l = xor %q7, %q1
-    %y9:l  = xor %q7, %q4
-    %y8:l  = xor %q7, %q2
-    %t0:l  = xor %q6, %q5
-    %y1:l  = xor %t0, %q0
-    %y4:l  = xor %y1, %q4
-    %y12:l = xor %y13, %y14
-    %y2:l  = xor %y1, %q7
-    %y5:l  = xor %y1, %q1
-    %y3:l  = xor %y5, %y8
-    %t1:l  = xor %q3, %y12
-    %y15:l = xor %t1, %q2
-    %y20:l = xor %t1, %q6
-    %y6:l  = xor %y15, %q0
-    %y10:l = xor %y15, %t0
-    %y11:l = xor %y20, %y9
-    %y7:l  = xor %q0, %y11
-    %y17:l = xor %y10, %y11
-    %y19:l = xor %y10, %y8
-    %y16:l = xor %t0, %y11
-    %y21:l = xor %y13, %y16
-    %y18:l = xor %q7, %y16
-    %t2:l  = and %y12, %y15
-    %t3:l  = and %y3, %y6
-    %t4:l  = xor %t3, %t2
-    %t5:l  = and %y4, %q0
-    %t6:l  = xor %t5, %t2
-    %t7:l  = and %y13, %y16
-    %t8:l  = and %y5, %y1
-    %t9:l  = xor %t8, %t7
-    %t10:l = and %y2, %y7
-    %t11:l = xor %t10, %t7
-    %t12:l = and %y9, %y11
-    %t13:l = and %y14, %y17
-    %t14:l = xor %t13, %t12
-    %t15:l = and %y8, %y10
-    %t16:l = xor %t15, %t12
-    %t17:l = xor %t4, %t14
-    %t18:l = xor %t6, %t16
-    %t19:l = xor %t9, %t14
-    %t20:l = xor %t11, %t16
-    %t21:l = xor %t17, %y20
-    %t22:l = xor %t18, %y19
-    %t23:l = xor %t19, %y21
-    %t24:l = xor %t20, %y18
-    %t25:l = xor %t21, %t22
-    %t26:l = and %t21, %t23
-    %t27:l = xor %t24, %t26
-    %t28:l = and %t25, %t27
-    %t29:l = xor %t28, %t22
-    %t30:l = xor %t23, %t24
-    %t31:l = xor %t22, %t26
-    %t32:l = and %t31, %t30
-    %t33:l = xor %t32, %t24
-    %t34:l = xor %t23, %t33
-    %t35:l = xor %t27, %t33
-    %t36:l = and %t24, %t35
-    %t37:l = xor %t36, %t34
-    %t38:l = xor %t27, %t36
-    %t39:l = and %t29, %t38
-    %t40:l = xor %t25, %t39
-    %t41:l = xor %t40, %t37
-    %t42:l = xor %t29, %t33
-    %t43:l = xor %t29, %t40
-    %t44:l = xor %t33, %t37
-    %t45:l = xor %t42, %t41
-    %z0:l  = and %t44, %y15
-    %z1:l  = and %t37, %y6
-    %z2:l  = and %t33, %q0
-    %z3:l  = and %t43, %y16
-    %z4:l  = and %t40, %y1
-    %z5:l  = and %t29, %y7
-    %z6:l  = and %t42, %y11
-    %z7:l  = and %t45, %y17
-    %z8:l  = and %t41, %y10
-    %z9:l  = and %t44, %y12
-    %z10:l = and %t37, %y3
-    %z11:l = and %t33, %y4
-    %z12:l = and %t43, %y13
-    %z13:l = and %t40, %y5
-    %z14:l = and %t29, %y2
-    %z15:l = and %t42, %y9
-    %z16:l = and %t45, %y14
-    %z17:l = and %t41, %y8
-    %t46:l = xor %z15, %z16
-    %t47:l = xor %z10, %z11
-    %t48:l = xor %z5, %z13
-    %t49:l = xor %z9, %z10
-    %t50:l = xor %z2, %z12
-    %t51:l = xor %z2, %z5
-    %t52:l = xor %z7, %z8
-    %t53:l = xor %z0, %z3
-    %t54:l = xor %z6, %z7
-    %t55:l = xor %z16, %z17
-    %t56:l = xor %z12, %t48
-    %t57:l = xor %t50, %t53
-    %t58:l = xor %z4, %t46
-    %t59:l = xor %z3, %t54
-    %t60:l = xor %t46, %t57
-    %t61:l = xor %z14, %t57
-    %t62:l = xor %t52, %t58
-    %t63:l = xor %t49, %t58
-    %t64:l = xor %z4, %t59
-    %t65:l = xor %t61, %t62
-    %t66:l = xor %z1, %t63
-    %s0:l  = xor %t59, %t63
-    %x6:l  = xor %t56, %t62
-    %s6:l  = not %x6
-    %x7:l  = xor %t48, %t60
-    %s7:l  = not %x7
-    %t67:l = xor %t64, %t65
-    %s3:l  = xor %t53, %t66
-    %s4:l  = xor %t51, %t66
-    %s5:l  = xor %t47, %t65
-    %x1:l  = xor %t64, %s3
-    %s1:l  = not %x1
-    %x2:l  = xor %t55, %t67
-    %s2:l  = not %x2
-    ⟨k s7 s6 s5 s4 s3 s2 s1 s0⟩
-  }
+  bpSboxKOf bpSboxGates q0 q1 q2 q3 q4 q5 q6 q7 k
 
 /-- PHOAS combinator for `shiftRowsWord`. -/
 def shiftRowsWordK {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}

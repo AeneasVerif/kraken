@@ -60,6 +60,7 @@ multi-tier vivification driver preserving `h->probing` and `M6HdrExt` invariants
         h'.min_clr_len = h.min_clr_len →
         h'.extend_len = h.extend_len →
         h'.arena_len = h.arena_len →
+        h'.first_reducible = h.first_reducible →
         arenaClauseRefs vs'.arena h'.arena_len.toNat =
           arenaClauseRefs vs.arena h.arena_len.toNat →
         ((h.oom = 0#64 → DenseWatchLargeOk h vs) → h'.oom = 0#64 → DenseWatchLargeOk h' vs') →

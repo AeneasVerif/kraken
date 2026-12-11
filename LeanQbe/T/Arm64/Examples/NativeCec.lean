@@ -71,7 +71,6 @@ set_option autoImplicit false
 namespace LeanQbe.T.Arm64.Examples.NativeCec
 
 open Std Std.ExtHashMap
-open Kraken
 open LeanQbe.T LeanQbe.T.Native
 open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Spec

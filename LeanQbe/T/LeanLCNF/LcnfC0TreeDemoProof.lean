@@ -480,9 +480,9 @@ stack budget `sb ≥ 272 + 48 * d`, proved via `BudgetEnv.lfp_wf_mkSccOp`. -/
 theorem treeSum_budgetSemScc (extSigs : List SigEntry) (Γext : Env)
     (d sb : Nat) (hsb : treeReqBudget d ≤ sb) :
     ∀ xs m Q X, treeSumSpec d xs m Q X →
-      BudgetEnv.semScc ⟨[treeDemoSumBudgetFn], externsOfSigs extSigs, rtExitSyms⟩
+      BudgetEnv.semScc ⟨[treeDemoSumBudgetFn], externsOfSigs extSigs, rtExitSyms, []⟩
         Γext sb treeDemoSumName [i64, i64] [i64] xs m Q X := by
-  let BM : BudgetModule := ⟨[treeDemoSumBudgetFn], externsOfSigs extSigs, rtExitSyms⟩
+  let BM : BudgetModule := ⟨[treeDemoSumBudgetFn], externsOfSigs extSigs, rtExitSyms, []⟩
   have hsig : (treeDemoSumName, [i64, i64], [i64]) ∈ BM.fnSigs := by
     simp [BM, BudgetModule.fnSigs, treeDemoSumBudgetFn, treeDemoSumFn,
       treeDemoSumName, treeDemoTfs.tf_0, Fn.sig, Frontend.C0.TFlatFn.toFn]
@@ -520,9 +520,9 @@ stack budget `sb ≥ 272 + 48 * d`, proved via `BudgetEnv.lfp_wf_mkSccOp`. -/
 theorem treeSize_budgetSemScc (extSigs : List SigEntry) (Γext : Env)
     (d sb : Nat) (hsb : treeReqBudget d ≤ sb) :
     ∀ xs m Q X, treeSizeSpec d xs m Q X →
-      BudgetEnv.semScc ⟨[treeDemoSizeBudgetFn], externsOfSigs extSigs, rtExitSyms⟩
+      BudgetEnv.semScc ⟨[treeDemoSizeBudgetFn], externsOfSigs extSigs, rtExitSyms, []⟩
         Γext sb treeDemoSizeName [i64, i64] [i64] xs m Q X := by
-  let BM : BudgetModule := ⟨[treeDemoSizeBudgetFn], externsOfSigs extSigs, rtExitSyms⟩
+  let BM : BudgetModule := ⟨[treeDemoSizeBudgetFn], externsOfSigs extSigs, rtExitSyms, []⟩
   have hsig : (treeDemoSizeName, [i64, i64], [i64]) ∈ BM.fnSigs := by
     simp [BM, BudgetModule.fnSigs, treeDemoSizeBudgetFn, treeDemoSizeFn,
       treeDemoSizeName, treeDemoTfs.tf_1, Fn.sig, Frontend.C0.TFlatFn.toFn]

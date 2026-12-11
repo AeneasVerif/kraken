@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Arm64.BlockLayout
 public import LeanQbe.T.Arm64.IselPairLemmas5
 public import LeanQbe.T.BlockLayoutTarget
-import Kraken.LayoutSpec
+import LeanQbe.T.CodeLayout
 import LeanQbe.T.OpsLemmas
 
 /-!
@@ -26,6 +26,7 @@ public section
 namespace LeanQbe.T.Arm64
 
 open Std
+open Kraken (Labels unresolvedLabel)
 open LeanQbe.T
 open LeanQbe.T.BlockLayout
 
@@ -130,7 +131,7 @@ private theorem armPadDir_interp_all [Labels] (s : MachineData) (p : Std.Rco Int
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (P : MachineState → Prop) :
     (armPadDir.interp s p next jmp).All P → False := by
-  simp [armPadDir, Directive.interp, ByteArray.isEmpty, ByteArray.size, Effects.All]
+  simp [armPadDir, Directive.interp, ByteArray.isEmpty, ByteArray.size, Kraken.Effects.All]
 
 private theorem armConstPure_isPureCE {e : ConstExpr} (h : armConstPure e = true) :
     isPureCE e = true := by
@@ -186,7 +187,7 @@ private theorem isPureOp_of_armOpStraightPure {w : RegWidth} {op : Operation w}
   | MOVZ _ imm _ | MOVK _ imm _ | MOVN _ imm _ =>
     exact armConstPure_isPureCE h
   | ADR _ _ | ADRP _ _ | B _ | B_cond _ _ | BL _ | BLR _ | BR _ | RET _
-  | CBZ _ _ | CBNZ _ _ | TBZ _ _ _ | TBNZ _ _ _ | NEON _ =>
+  | CBZ _ _ | CBNZ _ _ | TBZ _ _ _ | TBNZ _ _ _ =>
     cases h
   | _ => rfl
 
@@ -206,7 +207,7 @@ private theorem checkSP_zip (m : AddrExpr) (s : MachineData) {k1 k2 k3 : Unit �
   | SP =>
     dsimp only [AddrExpr.checkSPAlignment] at h1 h2 ⊢
     split at h1
-    · simp [Effects.All] at h1
+    · simp [Kraken.Effects.All] at h1
     · rename_i hsp
       simp only [hsp] at h2 ⊢
       exact hk h1 h2
@@ -223,7 +224,7 @@ private theorem unscaled_checkSP_zip (m : UnscaledAddrExpr) (s : MachineData)
   | SP =>
     dsimp only [UnscaledAddrExpr.checkSPAlignment] at h1 h2 ⊢
     split at h1
-    · simp [Effects.All] at h1
+    · simp [Kraken.Effects.All] at h1
     · rename_i hsp
       simp only [hsp] at h2 ⊢
       exact hk h1 h2
@@ -234,7 +235,7 @@ private theorem load_zip {s : MachineData} {addr : BitVec 64} {w : MemWidth}
     (h1 : (s.load addr w r1).All P1) (h2 : (s.load addr w r2).All P2)
     (hr : ∀ v s', (r1 v s').All P1 → (r2 v s').All P2 → (r3 v s').All P3) :
     (s.load addr w r3).All P3 := by
-  simp only [MachineData.load, Effects.All] at h1 h2 ⊢
+  simp only [MachineData.load, Kraken.Effects.All_require_read_access] at h1 h2 ⊢
   cases hld : Mem.loadInt s.dmem addr w.bytes with
   | none => rw [hld] at h1; exact False.elim h1
   | some i => rw [hld] at h1 h2; exact hr (.ofInt _ i) s h1 h2
@@ -244,7 +245,7 @@ private theorem store_zip {s : MachineData} {addr : BitVec 64} {w : MemWidth} {v
     (h1 : (s.store addr v r1).All P1) (h2 : (s.store addr v r2).All P2)
     (hr : ∀ s', (r1 s').All P1 → (r2 s').All P2 → (r3 s').All P3) :
     (s.store addr v r3).All P3 := by
-  simp only [MachineData.store, Effects.All] at h1 h2 ⊢
+  simp only [MachineData.store, Kraken.Effects.All_require_write_access] at h1 h2 ⊢
   cases hld : Mem.loadInt s.dmem addr w.bytes with
   | none => rw [hld] at h1; exact False.elim h1
   | some _ => rw [hld] at h1 h2; exact hr _ h1 h2
@@ -428,7 +429,7 @@ private theorem armOpStraightPure_zip {w : RegWidth} {L1 L2 L3 : Labels}
     rw [isPureCE_interp_labels L2 L3 hpure p2 p3] at h2
     exact hn _ h1 h2
   | ADR _ _ | ADRP _ _ | B _ | B_cond _ _ | BL _ | BLR _ | BR _ | RET _
-  | CBZ _ _ | CBNZ _ _ | TBZ _ _ _ | TBNZ _ _ _ | NEON _ =>
+  | CBZ _ _ | CBNZ _ _ | TBZ _ _ _ | TBNZ _ _ _ =>
     cases hp
   | _ => exact hn _ h1 h2
 
@@ -596,15 +597,13 @@ private theorem branchHost_labelAddr_none (c : List Directive) (start : Int64)
     (hsz1 : ∀ d ∈ c, (branchLayout start).size d 0 = 1)
     (hnl : Rega.NoLab armTarget.toIsa c) (s : Sym) :
     armMach.labelAddr (mkBranchHost c none start hlen hsz1) s =
-      (none : Option Int64).get! := by
+      Kraken.unresolvedLabel s := by
   letI : Host := mkBranchHost c none start hlen hsz1
-  change (Executable.labels Host.exe).label! s = (none : Option Int64).get!
-  rw [Labels.label!_eq_get!_label?]
+  change (Kraken.Executable.labels Host.exe).label! s = Kraken.unresolvedLabel s
+  unfold Kraken.Labels.label! Kraken.Executable.labels
   suffices hfind : Host.exe.withAddresses.findSome?
-      (fun a => if a.directive = .label s then some a.addr else none) = none by
-    change (Host.exe.withAddresses.findSome?
-      (fun a => if a.directive = .label s then some a.addr else none)).get! = _
-    rw [hfind]
+      (fun a => if a.directive.isLabel s then some a.addr else none) = none by
+    dsimp only; rw [hfind]
   rw [List.findSome?_eq_none_iff]
   intro a ha
   have hdmem : a.directive ∈ branchProg c none := withAddresses_mem_prog ha
@@ -613,14 +612,14 @@ private theorem branchHost_labelAddr_none (c : List Directive) (start : Int64)
     rcases hdmem with hc | heq
     · exact fun h => hnl s (by change Kraken.Directive.label s ∈ c; rw [← h]; exact hc)
     · rw [heq]; intro h; cases h
-  simp [hnotl]
+  simp [Kraken.Directive.isLabel_iff, hnotl]
 
 private theorem branchHost_labelAddr_some (c : List Directive) (l : Sym) (start : Int64)
     (hlen : c.length < 2 ^ 30 + 2)
     (hsz1 : ∀ d ∈ c, (branchLayout start).size d 0 = 1)
     (hnl : Rega.NoLab armTarget.toIsa c) (s : Sym) :
     armMach.labelAddr (mkBranchHost c (some l) start hlen hsz1) s =
-      if s = l then start + Int64.ofNat (c.length + 1) else (none : Option Int64).get! := by
+      if s = l then start + Int64.ofNat (c.length + 1) else Kraken.unresolvedLabel s := by
   letI : Host := mkBranchHost c (some l) start hlen hsz1
   by_cases hsl : s = l
   · subst hsl
@@ -645,13 +644,11 @@ private theorem branchHost_labelAddr_some (c : List Directive) (l : Sym) (start 
     · exact hnl s hc
     · cases hp
   · simp only [hsl, ↓reduceIte]
-    change (Executable.labels Host.exe).label! s = (none : Option Int64).get!
-    rw [Labels.label!_eq_get!_label?]
+    change (Kraken.Executable.labels Host.exe).label! s = Kraken.unresolvedLabel s
+    unfold Kraken.Labels.label! Kraken.Executable.labels
     suffices hfind : Host.exe.withAddresses.findSome?
-        (fun a => if a.directive = .label s then some a.addr else none) = none by
-      change (Host.exe.withAddresses.findSome?
-        (fun a => if a.directive = .label s then some a.addr else none)).get! = _
-      rw [hfind]
+        (fun a => if a.directive.isLabel s then some a.addr else none) = none by
+      dsimp only; rw [hfind]
     rw [List.findSome?_eq_none_iff]
     intro a ha
     have hdmem : a.directive ∈ branchProg c (some l) := withAddresses_mem_prog ha
@@ -662,7 +659,7 @@ private theorem branchHost_labelAddr_some (c : List Directive) (l : Sym) (start 
       · rw [heq]; intro h; cases h
       · rw [heq]; exact fun h => hsl (Kraken.Directive.label.inj h).symm
       · rw [heq]; intro h; cases h
-    simp [hnotl]
+    simp [Kraken.Directive.isLabel_iff, hnotl]
 
 private theorem branchHost_step1_pad_false (c : List Directive) (l? : Option Sym) (start : Int64)
     (hlen : c.length < 2 ^ 30 + 2)
@@ -712,7 +709,7 @@ private theorem eventually_of_directivesAtAddress_nil (h : Host) {a : Int64}
       change (Directives.interp (Host.exe.directivesAtAddress st.pc) st.data st.pc
         (fun pc s => .done ⟨s, pc⟩)).All mid at htr
       rw [hpc, hnil] at htr
-      dsimp only [Directives.interp, Effects.All] at htr
+      dsimp only [Directives.interp, Kraken.Effects.All] at htr
       cases st; simp only at hpc; subst hpc; exact htr
     exact ih st hst hpc
 
@@ -921,7 +918,7 @@ private theorem armMkCond_interp_all [Labels] (bc : ArmBrCond) (l : Sym) (s : Ma
     (p : Std.Rco Int64) (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (P : MachineState → Prop) :
     ((armMkCond bc l).interp s p next jmp).All P ↔
-      (if armBrCondEval s bc then (jmp (Labels.label l) s).All P else (next s).All P) := by
+      (if armBrCondEval s bc then (jmp (Labels.label! l) s).All P else (next s).All P) := by
   cases bc with
   | cond c =>
     dsimp only [armMkCond, armBrCondEval, Directive.interp, Instr.interp, Operation.interp]
@@ -977,12 +974,12 @@ private theorem pair_brCond_step_eventually (hp : PairHost) {idx : Nat} {bc : Ar
     refine Host.eventually_of_interp (d := armMkCond bc l) (p := []) hinf ?_
     rw [armMkCond_interp_all]
     cases hb : armBrCondEval s bc
-    · simpa [Effects.All] using by
+    · simpa [Kraken.Effects.All] using by
         have := hf hb
         dsimp only [pairMach] at this ⊢
         rw [ha1, hstep] at this
         exact this
-    · simpa [Effects.All, pairMach, hostLabel] using ht hb
+    · simpa [Kraken.Effects.All, pairMach, hostLabel] using ht hb
   have hev := eventually_pair_of_arm hp harm
   dsimp only [pairMach]
   rw [ha0]
@@ -1083,9 +1080,9 @@ private theorem arm_sim_branchHost_call_false
   dsimp only at hev1 hev2
   cases hlq : l? with
   | none =>
-    have hz1 : armMach.labelAddr h1 calSym = (none : Option Int64).get! := by
+    have hz1 : armMach.labelAddr h1 calSym = unresolvedLabel calSym := by
       simp only [h1, hlq]; exact branchHost_labelAddr_none c 0x10000000 hlen _ hnl calSym
-    have hz2 : armMach.labelAddr h2 calSym = (none : Option Int64).get! := by
+    have hz2 : armMach.labelAddr h2 calSym = unresolvedLabel calSym := by
       simp only [h2, hlq]; exact branchHost_labelAddr_none c 0x90000000 hlen _ hnl calSym
     change Eventually (armMach.step h1) _ ⟨_, armMach.labelAddr h1 calSym⟩ at hev1
     change Eventually (armMach.step h2) _ ⟨_, armMach.labelAddr h2 calSym⟩ at hev2
@@ -1093,11 +1090,11 @@ private theorem arm_sim_branchHost_call_false
   | some l =>
     have hlab1 : armMach.labelAddr h1 calSym =
         if calSym = l then (0x10000000 : Int64) + Int64.ofNat (c.length + 1)
-        else (none : Option Int64).get! := by
+        else unresolvedLabel calSym := by
       simp only [h1, hlq]; exact branchHost_labelAddr_some c l 0x10000000 hlen _ hnl calSym
     have hlab2 : armMach.labelAddr h2 calSym =
         if calSym = l then (0x90000000 : Int64) + Int64.ofNat (c.length + 1)
-        else (none : Option Int64).get! := by
+        else unresolvedLabel calSym := by
       simp only [h2, hlq]; exact branchHost_labelAddr_some c l 0x90000000 hlen _ hnl calSym
     change Eventually (armMach.step h1) _ ⟨_, armMach.labelAddr h1 calSym⟩ at hev1
     change Eventually (armMach.step h2) _ ⟨_, armMach.labelAddr h2 calSym⟩ at hev2
@@ -1331,11 +1328,11 @@ private theorem arm_sim_branchHost (hl : LayoutHost pairTarget armLayoutOps)
               isPureOp_of_armOpStraightPure hsp
             rw [haddr_ki]
             refine Eventually.step _ _
-              (origProg_pure_step hpair_d hpure_d (Executable.labels hl.base.base.exe)
+              (origProg_pure_step hpair_d hpure_d (Kraken.Executable.labels hl.base.base.exe)
                 (armMach.addrOf h1 i) (armMach.addrOf h1 (i + 1)) st1.data
                 (fun ms => Eventually (pairMach.step hl.base) post ms) ?_)
               (fun _ h => h)
-            simp only [Directive.interp, Instr.interp, Effects.All] at hi1 hi2 ⊢
+            simp only [Directive.interp, Instr.interp, Kraken.Effects.All] at hi1 hi2 ⊢
             refine armOpStraightPure_zip hsp st1.data _ _ _ hi1 hi2 fun s' hm1 hm2 => ?_
             change Eventually (pairMach.step hl.base) post
               ⟨s', pairMach.addrOf hl.base (hl.k0 + hl.mapIdx (k + i) + 1)⟩
@@ -1360,11 +1357,11 @@ private theorem arm_sim_branchHost (hl : LayoutHost pairTarget armLayoutOps)
                 cases hlq : l? with
                 | none =>
                   have hz1 : armMach.labelAddr h1 tgtSym =
-                      (none : Option Int64).get! := by
+                      unresolvedLabel tgtSym := by
                     simp only [h1, hlq]
                     exact branchHost_labelAddr_none c 0x10000000 hlen _ hnl tgtSym
                   have hz2 : armMach.labelAddr h2 tgtSym =
-                      (none : Option Int64).get! := by
+                      unresolvedLabel tgtSym := by
                     simp only [h2, hlq]
                     exact branchHost_labelAddr_none c 0x90000000 hlen _ hnl tgtSym
                   change mid1 ⟨st1.data, armMach.labelAddr h1 tgtSym⟩ at hi1
@@ -1374,12 +1371,12 @@ private theorem arm_sim_branchHost (hl : LayoutHost pairTarget armLayoutOps)
                 | some l =>
                   have hlab1 : armMach.labelAddr h1 tgtSym =
                       if tgtSym = l then (0x10000000 : Int64) + Int64.ofNat (c.length + 1)
-                      else (none : Option Int64).get! := by
+                      else unresolvedLabel tgtSym := by
                     simp only [h1, hlq]
                     exact branchHost_labelAddr_some c l 0x10000000 hlen _ hnl tgtSym
                   have hlab2 : armMach.labelAddr h2 tgtSym =
                       if tgtSym = l then (0x90000000 : Int64) + Int64.ofNat (c.length + 1)
-                      else (none : Option Int64).get! := by
+                      else unresolvedLabel tgtSym := by
                     simp only [h2, hlq]
                     exact branchHost_labelAddr_some c l 0x90000000 hlen _ hnl tgtSym
                   change mid1 ⟨st1.data, armMach.labelAddr h1 tgtSym⟩ at hi1
@@ -1473,16 +1470,16 @@ private theorem arm_sim_branchHost (hl : LayoutHost pairTarget armLayoutOps)
                 | B tgt =>
                   cases tgt <;> try (cases hrel_ci; done)
                   rename_i tgtSym
-                  simp only [Directive.interp, Instr.interp, Operation.interp,
-                    ConstExpr.evalBranchTarget, Effects.All] at hi1 hi2
+                  dsimp only [Directive.interp, Instr.interp, Operation.interp,
+                    ConstExpr.evalBranchTarget, Kraken.Effects.All] at hi1 hi2
                   cases hlq : l? with
                   | none =>
                     have hz1 : armMach.labelAddr h1 tgtSym =
-                        (none : Option Int64).get! := by
+                        unresolvedLabel tgtSym := by
                       simp only [h1, hlq]
                       exact branchHost_labelAddr_none c 0x10000000 hlen _ hnl tgtSym
                     have hz2 : armMach.labelAddr h2 tgtSym =
-                        (none : Option Int64).get! := by
+                        unresolvedLabel tgtSym := by
                       simp only [h2, hlq]
                       exact branchHost_labelAddr_none c 0x90000000 hlen _ hnl tgtSym
                     change mid1 ⟨st1.data, armMach.labelAddr h1 tgtSym⟩ at hi1
@@ -1492,12 +1489,12 @@ private theorem arm_sim_branchHost (hl : LayoutHost pairTarget armLayoutOps)
                   | some l =>
                     have hlab1 : armMach.labelAddr h1 tgtSym =
                         if tgtSym = l then (0x10000000 : Int64) + Int64.ofNat (c.length + 1)
-                        else (none : Option Int64).get! := by
+                        else unresolvedLabel tgtSym := by
                       simp only [h1, hlq]
                       exact branchHost_labelAddr_some c l 0x10000000 hlen _ hnl tgtSym
                     have hlab2 : armMach.labelAddr h2 tgtSym =
                         if tgtSym = l then (0x90000000 : Int64) + Int64.ofNat (c.length + 1)
-                        else (none : Option Int64).get! := by
+                        else unresolvedLabel tgtSym := by
                       simp only [h2, hlq]
                       exact branchHost_labelAddr_some c l 0x90000000 hlen _ hnl tgtSym
                     change mid1 ⟨st1.data, armMach.labelAddr h1 tgtSym⟩ at hi1
@@ -1918,22 +1915,32 @@ private def pairLayoutHostSpec (hcl : Rega.LabelClean armTarget.toIsa) :
   ret_single :=
     ⟨.instr armRetI, rfl, rfl, rfl, rfl, fun h => by cases h⟩
   exitJmp_single sym := ⟨rfl, fun h => by cases h⟩
+  callTable_not_reloc hr tblName := by
+    cases hr
+    exact ⟨armAdr .X16 tblName, List.mem_cons_self, rfl, rfl, fun h => by cases h⟩
+  roAddr_not_reloc hfn rd sym _ hnsp := by
+    cases hfn
+    cases rd with
+    | SP => exact absurd rfl hnsp
+    | reg x =>
+      exact ⟨armDirAdrp x sym, List.mem_cons_self, rfl, rfl, fun h => by cases h⟩
 
-/-- **Main Arm64 W2-A6-WIRE soundness theorem:** if `Rega.lowerFn` emits `origCode` and
-`pairDirs (armLayoutDirs origCode)` is placed at `k₀` in `host`, then `host` satisfies
-`armTarget.FnSpec host f.name (Func.spec Γ f.body) n nX`. -/
-theorem arm_lowerFn_layout_pair_correct (hcl : Rega.LabelClean armTarget.toIsa)
-    (host : armMach.Host) (hints : armTarget.toIsa.Hints) (E : Rega.Ext) (f : Fn)
-    (Γ : Env) (n nX : Nat) (bound : Sym → Nat)
+/-- **Main Arm64 soundness theorem (with indirect call tables):** if `Rega.lowerFn` emits
+`origCode` with `tables` and `pairDirs (armLayoutDirs origCode)` is placed at `k₀` in `host`,
+then `host` satisfies `armTarget.FnSpec host f.name (Func.spec Γ f.body) n nX`. -/
+theorem arm_lowerFn_layout_pair_tables_correct (hcl : Rega.LabelClean armTarget.toIsa)
+    (host : armMach.Host) (hints : armTarget.toIsa.Hints) (E : Rega.Ext) (tables : List CallTable)
+    (f : Fn) (Γ : Env) (n nX : Nat) (bound : Sym → Nat)
     {origCode : List Directive} {k₀ : Nat}
-    (hwf : f.Wf) (hl : Rega.lowerFn armTarget.toIsa hints E f = .ok origCode)
+    (hwf : f.Wf) (hl : Rega.lowerFn armTarget.toIsa hints E f tables = .ok origCode)
     (hc : (pairDirs (armLayoutDirs origCode)).IsInfixAt (armMach.prog host) k₀)
-    (hu : armTarget.LabelsUnique host) (hfr : Rega.effFrame armTarget.toIsa hints E ≤ n)
+    (hu : armTarget.LabelsUnique host) (hfr : Rega.effFrame armTarget.toIsa hints E tables ≤ n)
     (hn : n + armFrame.raBytes ≤ 2 ^ 64)
     (hcal : ∀ (g : Sym) (as bs : List Ty), (g, as, bs) ∈ E.callees →
       armTarget.FnSpec host g (Γ g as bs) (bound g) nX ∧
-        Rega.effFrame armTarget.toIsa hints E + armFrame.raBytes + bound g ≤ n)
-    (hex : ∀ (g : Sym), g ∈ E.exits → armTarget.Defined host g ∧ nX ≤ n) :
+        Rega.effFrame armTarget.toIsa hints E tables + armFrame.raBytes + bound g ≤ n)
+    (hex : ∀ (g : Sym), g ∈ E.exits → armTarget.Defined host g ∧ nX ≤ n)
+    (htables : armTarget.TablesOk host tables) :
     armTarget.FnSpec host f.name (Func.spec Γ f.body) n nX := by
   have hk0 : k₀ + (pairDirs (armLayoutDirs origCode)).length ≤ (armMach.prog host).length := by
     have hne : pairDirs (armLayoutDirs origCode) ≠ [] := by
@@ -1947,9 +1954,9 @@ theorem arm_lowerFn_layout_pair_correct (hcl : Rega.LabelClean armTarget.toIsa)
           all_goals try cases hl
           cases h3 : Rega.bindAbiParams _ _ _ _ <;> rw [h3] at hl <;> dsimp only at hl
           · cases hl
-          · cases h4 : Rega.lowerExpr _ _ _ _ _ _ _ _ _ _ <;> rw [h4] at hl <;> dsimp only at hl
-            · cases hl
+          · split at hl
             · simp only [Except.ok.injEq] at hl; subst hl; exact List.mem_cons_self
+            · cases hl
       have hmem1 : Kraken.Directive.label f.name ∈ armLayoutDirs origCode :=
         armLayoutDirs_label_mem_of_mem origCode f.name hmem0
       exact pairDirs_ne_nil_of_ne_nil (fun hemp => by simp [hemp] at hmem1)
@@ -1972,12 +1979,95 @@ theorem arm_lowerFn_layout_pair_correct (hcl : Rega.LabelClean armTarget.toIsa)
   have hpu : pairTarget.LabelsUnique hp := pair_labelsUnique hu
   have hcal' : ∀ (g : Sym) (as bs : List Ty), (g, as, bs) ∈ E.callees →
       pairTarget.FnSpec hp g (Γ g as bs) (bound g) nX ∧
-        Rega.effFrame pairTarget.toIsa hints E + armFrame.raBytes + bound g ≤ n :=
+        Rega.effFrame pairTarget.toIsa hints E tables + armFrame.raBytes + bound g ≤ n :=
     fun g as bs hg => ⟨pair_fnSpec_of_arm (hcal g as bs hg).1, (hcal g as bs hg).2⟩
   have hex' : ∀ (g : Sym), g ∈ E.exits → pairTarget.Defined hp g ∧ nX ≤ n :=
     fun g hg => ⟨pair_defined_iff.mpr (hex g hg).1, (hex g hg).2⟩
   exact arm_fnSpec_of_pair
-    (layoutDirs_lowerFn_correct (pairLayoutHostSpec hcl) hp hints E f Γ n nX bound
-      hwf hl hmid_inf hpu hfr hn hcal' hex')
+    (layoutDirs_lowerFn_tables_correct (pairLayoutHostSpec hcl) hp hints E tables f Γ n nX bound
+      hwf hl hmid_inf hpu hfr hn hcal' hex' (pair_tablesOk_of_arm htables))
+
+/-- **Main Arm64 soundness theorem (with indirect call tables & SLRO `.rodata`):** if
+`Rega.lowerFn` emits `origCode` with `tables` and `pairDirs (armLayoutDirs origCode)` is placed
+at `k₀` in `host`, then `host` satisfies
+`armTarget.FnSpecRo host ro f.name (Func.specRo ro Γ f.body) n nX`. -/
+theorem arm_lowerFn_layout_pair_tables_ro_correct (hcl : Rega.LabelClean armTarget.toIsa)
+    (host : armMach.Host) (hints : armTarget.toIsa.Hints) (E : Rega.Ext) (tables : List CallTable)
+    (ro : RoState) (f : Fn) (Γ : Env) (n nX : Nat) (bound : Sym → Nat)
+    {origCode : List Directive} {k₀ : Nat}
+    (hwf : f.Wf) (hl : Rega.lowerFn armTarget.toIsa hints E f tables = .ok origCode)
+    (hc : (pairDirs (armLayoutDirs origCode)).IsInfixAt (armMach.prog host) k₀)
+    (hu : armTarget.LabelsUnique host) (hfr : Rega.effFrame armTarget.toIsa hints E tables ≤ n)
+    (hn : n + armFrame.raBytes ≤ 2 ^ 64)
+    (hcal : ∀ (g : Sym) (as bs : List Ty), (g, as, bs) ∈ E.callees →
+      armTarget.FnSpecRo host ro g (Γ g as bs) (bound g) nX ∧
+        Rega.effFrame armTarget.toIsa hints E tables + armFrame.raBytes + bound g ≤ n)
+    (hex : ∀ (g : Sym), g ∈ E.exits → armTarget.Defined host g ∧ nX ≤ n)
+    (htables : armTarget.TablesOk host tables) (hro : armTarget.RoAddrOk host ro) :
+    armTarget.FnSpecRo host ro f.name (Func.specRo ro Γ f.body) n nX := by
+  have hk0 : k₀ + (pairDirs (armLayoutDirs origCode)).length ≤ (armMach.prog host).length := by
+    have hne : pairDirs (armLayoutDirs origCode) ≠ [] := by
+      have hmem0 : Kraken.Directive.label f.name ∈ origCode := by
+        dsimp only [Rega.lowerFn] at hl
+        split at hl
+        · cases hl
+        · cases h1 : armTarget.toIsa.assignArgs f.as <;>
+            cases h2 : armTarget.toIsa.assignRets f.rs <;>
+            rw [h1, h2] at hl <;> dsimp only at hl
+          all_goals try cases hl
+          cases h3 : Rega.bindAbiParams _ _ _ _ <;> rw [h3] at hl <;> dsimp only at hl
+          · cases hl
+          · split at hl
+            · simp only [Except.ok.injEq] at hl; subst hl; exact List.mem_cons_self
+            · cases hl
+      have hmem1 : Kraken.Directive.label f.name ∈ armLayoutDirs origCode :=
+        armLayoutDirs_label_mem_of_mem origCode f.name hmem0
+      exact pairDirs_ne_nil_of_ne_nil (fun hemp => by simp [hemp] at hmem1)
+    have hpos : 0 < (pairDirs (armLayoutDirs origCode)).length :=
+      Nat.pos_of_ne_zero (mt List.length_eq_zero_iff.mp hne)
+    rcases hc with ⟨tl, htl⟩
+    have hlen := congrArg List.length htl
+    dsimp only [armMach] at hlen ⊢
+    simp only [List.length_append, List.length_drop] at hlen
+    omega
+  let hp : PairHost := {
+    base := host
+    origCode := armLayoutDirs origCode
+    k0 := k₀
+    hk0 := hk0
+    hInfix := hc
+  }
+  have hmid_inf : (armLayoutDirs origCode).IsInfixAt (pairTarget.mach.prog hp) k₀ :=
+    origCode_infix_origProg hp
+  have hpu : pairTarget.LabelsUnique hp := pair_labelsUnique hu
+  have hcal' : ∀ (g : Sym) (as bs : List Ty), (g, as, bs) ∈ E.callees →
+      pairTarget.FnSpecRo hp ro g (Γ g as bs) (bound g) nX ∧
+        Rega.effFrame pairTarget.toIsa hints E tables + armFrame.raBytes + bound g ≤ n :=
+    fun g as bs hg => ⟨pair_fnSpecRo_of_arm (hcal g as bs hg).1, (hcal g as bs hg).2⟩
+  have hex' : ∀ (g : Sym), g ∈ E.exits → pairTarget.Defined hp g ∧ nX ≤ n :=
+    fun g hg => ⟨pair_defined_iff.mpr (hex g hg).1, (hex g hg).2⟩
+  exact arm_fnSpecRo_of_pair
+    (layoutDirs_lowerFn_tables_ro_correct (pairLayoutHostSpec hcl) hp hints E tables ro f Γ n nX
+      bound hwf hl hmid_inf hpu hfr hn hcal' hex' (pair_tablesOk_of_arm htables)
+      (pair_roAddrOk_of_arm hro))
+
+/-- **Main Arm64 W2-A6-WIRE soundness theorem:** if `Rega.lowerFn` emits `origCode` and
+`pairDirs (armLayoutDirs origCode)` is placed at `k₀` in `host`, then `host` satisfies
+`armTarget.FnSpec host f.name (Func.spec Γ f.body) n nX`. -/
+theorem arm_lowerFn_layout_pair_correct (hcl : Rega.LabelClean armTarget.toIsa)
+    (host : armMach.Host) (hints : armTarget.toIsa.Hints) (E : Rega.Ext) (f : Fn)
+    (Γ : Env) (n nX : Nat) (bound : Sym → Nat)
+    {origCode : List Directive} {k₀ : Nat}
+    (hwf : f.Wf) (hl : Rega.lowerFn armTarget.toIsa hints E f = .ok origCode)
+    (hc : (pairDirs (armLayoutDirs origCode)).IsInfixAt (armMach.prog host) k₀)
+    (hu : armTarget.LabelsUnique host) (hfr : Rega.effFrame armTarget.toIsa hints E ≤ n)
+    (hn : n + armFrame.raBytes ≤ 2 ^ 64)
+    (hcal : ∀ (g : Sym) (as bs : List Ty), (g, as, bs) ∈ E.callees →
+      armTarget.FnSpec host g (Γ g as bs) (bound g) nX ∧
+        Rega.effFrame armTarget.toIsa hints E + armFrame.raBytes + bound g ≤ n)
+    (hex : ∀ (g : Sym), g ∈ E.exits → armTarget.Defined host g ∧ nX ≤ n) :
+    armTarget.FnSpec host f.name (Func.spec Γ f.body) n nX :=
+  arm_lowerFn_layout_pair_tables_correct hcl host hints E [] f Γ n nX bound
+    hwf hl hc hu hfr hn hcal hex (armTarget.TablesOk_nil host)
 
 end LeanQbe.T.Arm64

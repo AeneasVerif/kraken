@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.Internal
 public import LeanQbe.T.Examples.Kissat.Src.Kitten
 public import LeanQbe.T.Logic.CanonicalEnv
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_max_vars
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_add_ticks
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_init
@@ -39,6 +40,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.Examples.Kissat.Src.Kitten
 open LeanQbe.T.Examples.Kissat.Spec.Kitten
 
@@ -55,38 +57,27 @@ public theorem allSpecs_noExit :
 public theorem cert : SegCert [] Src.Kitten.fns allSpecs := by
   intro Γ _hDeps hOwn
   have hMaxV : Γ.Has "kitten_max_vars" kittenMaxVarsSpec :=
-    Env.Sat.has hOwn (e := ⟨"kitten_max_vars", [i64], [i64], kittenMaxVarsSpec, true⟩)
-      (by simp [allSpecs]) (by xfree)
+    SpecTable.has_at hOwn 0 rfl (by xfree)
   have hAddTicks : Γ.Has "kitten_add_ticks" kittenAddTicksSpec :=
-    Env.Sat.has hOwn (e := ⟨"kitten_add_ticks", [i64, i64], [], kittenAddTicksSpec, true⟩)
-      (by simp [allSpecs]) (by xfree)
+    SpecTable.has_at hOwn 1 rfl (by xfree)
   have hWatch : Γ.Has "kitten_watch_clause" kittenWatchClauseSpec :=
-    Env.Sat.has hOwn (e := ⟨"kitten_watch_clause", [i64, i32, i32, i32], [],
-      kittenWatchClauseSpec, true⟩) (by simp [allSpecs]) (by xfree)
+    SpecTable.has_at hOwn 3 rfl (by xfree)
   have hAssign : Γ.Has "kitten_assign" kittenAssignSpec :=
-    Env.Sat.has hOwn (e := ⟨"kitten_assign", [i64, i32, i32], [], kittenAssignSpec, true⟩)
-      (by simp [allSpecs]) (by xfree)
+    SpecTable.has_at hOwn 4 rfl (by xfree)
   have hMtf : Γ.Has "kitten_move_to_front" kittenMoveToFrontSpec :=
-    Env.Sat.has hOwn (e := ⟨"kitten_move_to_front", [i64, i32], [], kittenMoveToFrontSpec, true⟩)
-      (by simp [allSpecs]) (by xfree)
+    SpecTable.has_at hOwn 6 rfl (by xfree)
   have hBt : Γ.Has "kitten_backtrack" kittenBacktrackSpec :=
-    Env.Sat.has hOwn (e := ⟨"kitten_backtrack", [i64, i32], [], kittenBacktrackSpec, true⟩)
-      (by simp [allSpecs]) (by xfree)
+    SpecTable.has_at hOwn 7 rfl (by xfree)
   have hProp : Γ.Has "kitten_propagate" kittenPropagateSpec :=
-    Env.Sat.has hOwn (e := ⟨"kitten_propagate", [i64], [i32], kittenPropagateSpec, true⟩)
-      (by simp [allSpecs]) (by xfree)
+    SpecTable.has_at hOwn 8 rfl (by xfree)
   have hAnaCl : Γ.Has "kitten_analyze_clause" kittenAnalyzeClauseSpec :=
-    Env.Sat.has hOwn (e := ⟨"kitten_analyze_clause", [i64, i32, i32], [],
-      kittenAnalyzeClauseSpec, true⟩) (by simp [allSpecs]) (by xfree)
+    SpecTable.has_at hOwn 9 rfl (by xfree)
   have hAna : Γ.Has "kitten_analyze" kittenAnalyzeSpec :=
-    Env.Sat.has hOwn (e := ⟨"kitten_analyze", [i64, i32], [.bool], kittenAnalyzeSpec, true⟩)
-      (by simp [allSpecs]) (by xfree)
+    SpecTable.has_at hOwn 10 rfl (by xfree)
   have hRecIncons : Γ.Has "kitten_record_inconsistent_cid" kittenRecordInconsistentCidSpec :=
-    Env.Sat.has hOwn (e := ⟨"kitten_record_inconsistent_cid", [i64, i32], [i32],
-      kittenRecordInconsistentCidSpec, true⟩) (by simp [allSpecs]) (by xfree)
+    SpecTable.has_at hOwn 11 rfl (by xfree)
   have hCompFail : Γ.Has "kitten_compute_failing_cid" kittenComputeFailingCidSpec :=
-    Env.Sat.has hOwn (e := ⟨"kitten_compute_failing_cid", [i64, i32], [i32],
-      kittenComputeFailingCidSpec, true⟩) (by simp [allSpecs]) (by xfree)
+    SpecTable.has_at hOwn 12 rfl (by xfree)
   simp only [Src.Kitten.fns, allSpecs]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kitten_max_vars_wp Γ⟩
@@ -107,6 +98,9 @@ public theorem cert : SegCert [] Src.Kitten.fns allSpecs := by
       kitten_solve_full_wp_spec Γ hMaxV hRecIncons hAssign hProp hAna hCompFail⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kitten_flip_literal_full_wp Γ hMaxV hAddTicks⟩
 
+@[expose] public def subsysCert : SubsystemCert :=
+  ⟨Src.Kitten.fns, allSpecs, [], allSpecs_sigs, allSpecs_noExit, cert⟩
+
 public theorem k3Specs_sigs :
     k3Specs.map SpecEntry.sig = Src.Kitten.k3_fns.map Fn.sig := rfl
 
@@ -120,11 +114,9 @@ public theorem k3Specs_noExit :
 public theorem k3Cert : SegCert allSpecs Src.Kitten.k3_fns k3Specs := by
   intro Γ hDeps _hOwn
   have hMaxV : Γ.Has "kitten_max_vars" kittenMaxVarsSpec :=
-    Env.Sat.has hDeps (e := ⟨"kitten_max_vars", [i64], [i64], kittenMaxVarsSpec, true⟩)
-      (by simp [allSpecs]) (by xfree)
+    SpecTable.has_at hDeps 0 rfl (by xfree)
   have hWatch : Γ.Has "kitten_watch_clause" kittenWatchClauseSpec :=
-    Env.Sat.has hDeps (e := ⟨"kitten_watch_clause", [i64, i32, i32, i32], [],
-      kittenWatchClauseSpec, true⟩) (by simp [allSpecs]) (by xfree)
+    SpecTable.has_at hDeps 3 rfl (by xfree)
   simp only [Src.Kitten.k3_fns, k3Specs]
   refine ⟨?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kitten_shrink_to_clausal_core_wp Γ hMaxV hWatch⟩

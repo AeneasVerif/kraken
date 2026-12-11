@@ -13,6 +13,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Transitive.Base
 public import LeanQbe.T.Examples.Kissat.Proofs.Tiers.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 public import LeanQbe.T.Logic.CanonicalEnv
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
@@ -63,6 +64,7 @@ public structure ProbeDenseInvW (F0 : CNF Nat) (F_cur : List (List Nat))
   marks_clear : ProbeMarksZero h vs.mark vs.lit_mark
   arena_nodup : ArenaVarsNodup h.arena_len.toNat vs.arena
   last_learned : LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned
+  first_red_ok : FirstReducibleOk h.arena_len.toNat h.first_reducible vs.arena
   dense_nz : h.dense_mode ≠ 0#64
   swp_sched_len_le : (vs.glue_used[23]?.getD 0#32).toNat ≤ h.max_vars.toNat + 1
 
@@ -78,21 +80,8 @@ public theorem transReductionArrs_subset_probeArrs : transReductionArrs ⊆ prob
 public theorem flags_mem_probeArrs : ArrayFieldTag.flags ∈ probeArrs := by decide
 public theorem glueUsed_mem_probeArrs : ArrayFieldTag.glue_used ∈ probeArrs := by decide
 
-/-- Merge updated array values for subset `sub` onto existing `ArrVals`. -/
-@[expose] public def mergeArrVals (sub : List ArrayFieldTag) (vs' vs : ArrVals) : ArrVals :=
-  ArrVals.ofFn fun a => if a ∈ sub then vs' a else vs a
-
-public theorem mergeArrVals_mem {sub : List ArrayFieldTag} {vs' vs : ArrVals}
-    {a : ArrayFieldTag} (ha : a ∈ sub) : mergeArrVals sub vs' vs a = vs' a := by
-  unfold mergeArrVals
-  rw [ArrVals.get_ofFn]
-  simp [ha]
-
-public theorem mergeArrVals_not_mem {sub : List ArrayFieldTag} {vs' vs : ArrVals}
-    {a : ArrayFieldTag} (ha : a ∉ sub) : mergeArrVals sub vs' vs a = vs a := by
-  unfold mergeArrVals
-  rw [ArrVals.get_ofFn]
-  simp [ha]
+export LeanQbe.T.Examples.Kissat.Proofs.Lib
+  (mergeArrVals mergeArrVals_mem mergeArrVals_not_mem)
 
 /-! ## 2. `ProbeMem` Carve/Merge & `wmMem` Splitting -/
 
@@ -127,10 +116,8 @@ public theorem probeMem_merge_sub (sub : List ArrayFieldTag) (hsub : sub ⊆ pro
 
 public theorem arrLensOk_merge_sub {sub : List ArrayFieldTag} {h h' : FullHdr} (hc : h.CfgEq h')
     {vs vs' : ArrVals} (hl_sub : ArrLensOk h' sub vs') (hl_all : ArrLensOk h probeArrs vs) :
-    ArrLensOk h' probeArrs (mergeArrVals sub vs' vs) := fun a ha => by
-  by_cases hs : a ∈ sub
-  · rw [mergeArrVals_mem hs]; exact hl_sub a hs
-  · rw [mergeArrVals_not_mem hs, expectedArrLen_congr_hdr hc a]; exact hl_all a ha
+    ArrLensOk h' probeArrs (mergeArrVals sub vs' vs) :=
+  Lib.arrLensOk_merge_sub_gen hc hl_sub hl_all
 
 public theorem probeMem_to_wmMem (hp : BitVec 64) (h : FullHdr) (ext : List (BitVec 64))
     (vs : ArrVals) (R : Mem 64 → Prop) :
@@ -161,11 +148,13 @@ public structure ProbeCoreView where
   dense_mode : BitVec 64
   inconsistent : BitVec 64
   oom : BitVec 64
+  first_reducible : BitVec 64
 
 /-- Reducible projection `FullHdr → ProbeCoreView`. -/
 @[expose, reducible] public def probeView (h : FullHdr) : ProbeCoreView :=
   ⟨h.cfg, h.cur_vars, h.arena_len, h.wlen, h.trail_end, h.propagated, h.cur_level,
-   h.tmp_len, h.min_clr_len, h.extend_len, h.dense_mode, h.inconsistent, h.oom⟩
+   h.tmp_len, h.min_clr_len, h.extend_len, h.dense_mode, h.inconsistent, h.oom,
+   h.first_reducible⟩
 
 public theorem probeView_set_probing (h : FullHdr) (v : BitVec 64) :
     probeView (h.set_probing v) = probeView h := rfl
@@ -322,6 +311,8 @@ public theorem probeSparseInv_of_view {F0 : CNF Nat} {h h' : FullHdr} {vs : ArrV
   have hcl : h'.cur_level = h.cur_level := congrArg ProbeCoreView.cur_level hv
   have hdm : h'.dense_mode = h.dense_mode := congrArg ProbeCoreView.dense_mode hv
   have hoom : h'.oom = h.oom := congrArg ProbeCoreView.oom hv
+  have hfr : h'.first_reducible = h.first_reducible :=
+    congrArg ProbeCoreView.first_reducible hv
   let ⟨F_cur, hw⟩ := hsp
   ⟨F_cur,
     { witness := coreWitnessInv_of_view hv hw.witness
@@ -332,6 +323,7 @@ public theorem probeSparseInv_of_view {F0 : CNF Nat} {h h' : FullHdr} {vs : ArrV
         fun l hl => hw.marks_clear.2 l (hmax ▸ hl)⟩
       arena_nodup := hal ▸ hw.arena_nodup
       last_learned := hal ▸ hw.last_learned
+      first_red_ok := hal ▸ hfr ▸ hw.first_red_ok
       dense_zero := hdm ▸ hw.dense_zero
       swp_sched_len_le := hmax ▸ hw.swp_sched_len_le }⟩
 
@@ -344,6 +336,8 @@ public theorem probeDenseInv_of_view {F0 : CNF Nat} {h h' : FullHdr} {vs : ArrVa
   have hcl : h'.cur_level = h.cur_level := congrArg ProbeCoreView.cur_level hv
   have hdm : h'.dense_mode = h.dense_mode := congrArg ProbeCoreView.dense_mode hv
   have hoom : h'.oom = h.oom := congrArg ProbeCoreView.oom hv
+  have hfr : h'.first_reducible = h.first_reducible :=
+    congrArg ProbeCoreView.first_reducible hv
   let ⟨F_cur, hw⟩ := hdn
   ⟨F_cur,
     { witness := coreWitnessInv_of_view hv hw.witness
@@ -353,6 +347,7 @@ public theorem probeDenseInv_of_view {F0 : CNF Nat} {h h' : FullHdr} {vs : ArrVa
         fun l hl => hw.marks_clear.2 l (hmax ▸ hl)⟩
       arena_nodup := hal ▸ hw.arena_nodup
       last_learned := hal ▸ hw.last_learned
+      first_red_ok := hal ▸ hfr ▸ hw.first_red_ok
       dense_nz := hdm ▸ hw.dense_nz
       swp_sched_len_le := hmax ▸ hw.swp_sched_len_le }⟩
 
@@ -370,6 +365,7 @@ public theorem probeDenseInv_set_glueUsed {F0 : CNF Nat} {h : FullHdr} {vs : Arr
       marks_clear := hw.marks_clear
       arena_nodup := hw.arena_nodup
       last_learned := hw.last_learned
+      first_red_ok := hw.first_red_ok
       dense_nz := hw.dense_nz
       swp_sched_len_le := hx }⟩
 
@@ -386,6 +382,7 @@ private theorem probeEnterCore_of_sparse {F0 : CNF Nat} {h h' : FullHdr} {vs vs'
     (hwat' : h'.oom = 0#64 → DenseWatchLargeOk h' vs')
     (hnd' : ArenaVarsNodup h'.arena_len.toNat vs'.arena)
     (hll' : LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned)
+    (hfrok' : FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena)
     (hlm' : (∀ l < 2 * h.max_vars.toNat, vs.lit_mark[l]?.getD 0#8 = 0#8) →
       ∀ l < 2 * h'.max_vars.toNat, vs'.lit_mark[l]?.getD 0#8 = 0#8) :
     let vs'' := mergeArrVals enterDenseArrs vs' vs
@@ -393,7 +390,8 @@ private theorem probeEnterCore_of_sparse {F0 : CNF Nat} {h h' : FullHdr} {vs vs'
       (h'.oom = 0#64 → DenseWatchLargeOk h' vs'') ∧
       ProbeMarksZero h' vs''.mark vs''.lit_mark ∧
       ArenaVarsNodup h'.arena_len.toNat vs''.arena ∧
-      LastLearnedWf h'.arena_len.toNat vs''.arena vs''.last_learned := by
+      LastLearnedWf h'.arena_len.toNat vs''.arena vs''.last_learned ∧
+      FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs''.arena := by
   let vs'' := mergeArrVals enterDenseArrs vs' vs
   have hmax : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hfr.cfg
   obtain ⟨_, hspW⟩ := hsp
@@ -420,13 +418,14 @@ private theorem probeEnterCore_of_sparse {F0 : CNF Nat} {h h' : FullHdr} {vs vs'
     denseWatchLargeOk_congr (hwat' hoom') rfl rfl rfl rfl har hwv hws
   exact ⟨F_cur', hc'', hwat'', ⟨fun v hv => by rw [hmk]; exact hspW.marks_clear.1 v (hmax ▸ hv),
       fun l hl => by rw [hlm]; exact hlm' hspW.marks_clear.2 l hl⟩,
-    har ▸ hnd', har ▸ hll ▸ hll'⟩
+    har ▸ hnd', har ▸ hll ▸ hll', har ▸ hfrok'⟩
 
 public theorem probeDenseInv_of_enterDense {F0 : CNF Nat} {h h' : FullHdr} {vs vs' : ArrVals}
     (hfr : DenseHdrFrame h h') (hsp : ProbeSparseInv F0 h vs)
     (hw' : ∃ F_cur', CoreWitnessInv F0 F_cur' h' vs')
     (hnd' : ArenaVarsNodup h'.arena_len.toNat vs'.arena)
     (hll' : LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned)
+    (hfrok' : FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena)
     (hcl0' : h'.cur_level = 0#64) (hdm_nz : h'.dense_mode ≠ 0#64)
     (hgu23 : vs'.glue_used[23]? = vs.glue_used[23]?)
     (hlm' : (∀ l < 2 * h.max_vars.toNat, vs.lit_mark[l]?.getD 0#8 = 0#8) →
@@ -436,10 +435,10 @@ public theorem probeDenseInv_of_enterDense {F0 : CNF Nat} {h h' : FullHdr} {vs v
   let hmax : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hfr.cfg
   let hgu_mem : (mergeArrVals enterDenseArrs vs' vs).glue_used = vs'.glue_used :=
     mergeArrVals_mem (a := .glue_used) (by decide)
-  let ⟨F_cur', hc'', _, hm'', hnd'', hll''⟩ :=
+  let ⟨F_cur', hc'', _, hm'', hnd'', hll'', hfrok''⟩ :=
     probeEnterCore_of_sparse hfr hsp hw' (fun _ => denseWatchLargeOk_of_dense_nz hdm_nz)
-      hnd' hll' hlm'
-  ⟨F_cur', ⟨hc'', fun hdm0 => absurd hdm0 hdm_nz, hcl0', hm'', hnd'', hll'', hdm_nz,
+      hnd' hll' hfrok' hlm'
+  ⟨F_cur', ⟨hc'', fun hdm0 => absurd hdm0 hdm_nz, hcl0', hm'', hnd'', hll'', hfrok'', hdm_nz,
     by rw [hgu_mem, hgu23, hmax]; exact hspW.swp_sched_len_le⟩⟩
 
 public theorem probeSparseInv_of_enterDense_fail {F0 : CNF Nat} {h h' : FullHdr} {vs vs' : ArrVals}
@@ -448,6 +447,7 @@ public theorem probeSparseInv_of_enterDense_fail {F0 : CNF Nat} {h h' : FullHdr}
     (hwat' : h'.oom = 0#64 → DenseWatchLargeOk h' vs')
     (hnd' : ArenaVarsNodup h'.arena_len.toNat vs'.arena)
     (hll' : LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned)
+    (hfrok' : FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena)
     (hcl0' : h'.cur_level = 0#64) (hdm0 : h'.dense_mode = 0#64)
     (hgu23 : vs'.glue_used[23]? = vs.glue_used[23]?)
     (hlm' : (∀ l < 2 * h.max_vars.toNat, vs.lit_mark[l]?.getD 0#8 = 0#8) →
@@ -457,9 +457,9 @@ public theorem probeSparseInv_of_enterDense_fail {F0 : CNF Nat} {h h' : FullHdr}
   let hmax : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hfr.cfg
   let hgu_mem : (mergeArrVals enterDenseArrs vs' vs).glue_used = vs'.glue_used :=
     mergeArrVals_mem (a := .glue_used) (by decide)
-  let ⟨F_cur', hc'', hwat'', hm'', hnd'', hll''⟩ :=
-    probeEnterCore_of_sparse hfr hsp hw' hwat' hnd' hll' hlm'
-  ⟨F_cur', ⟨hc'', hwat'', hcl0', hm'', hnd'', hll'', hdm0,
+  let ⟨F_cur', hc'', hwat'', hm'', hnd'', hll'', hfrok''⟩ :=
+    probeEnterCore_of_sparse hfr hsp hw' hwat' hnd' hll' hfrok' hlm'
+  ⟨F_cur', ⟨hc'', hwat'', hcl0', hm'', hnd'', hll'', hfrok'', hdm0,
     by rw [hgu_mem, hgu23, hmax]; exact hspW.swp_sched_len_le⟩⟩
 
 public theorem probeDenseInv_after_roundtrip {F0 : CNF Nat} {F_cur : List (List Nat)} {h : FullHdr}
@@ -518,6 +518,7 @@ public theorem probeDenseInv_after_roundtrip {F0 : CNF Nat} {F_cur : List (List 
       marks_clear := ⟨hdW.marks_clear.1, hmax ▸ hlm'⟩
       arena_nodup := hdW.arena_nodup
       last_learned := hdW.last_learned
+      first_red_ok := hdW.first_red_ok
       dense_nz := hdW.dense_nz
       swp_sched_len_le := hdW.swp_sched_len_le }⟩
 
@@ -561,6 +562,7 @@ public theorem probeSparseInv_of_resume {F0 : CNF Nat} {h h' : FullHdr} {vs vs' 
     (hwat' : h'.oom = 0#64 → DenseWatchLargeOk h' vs')
     (hnd' : ArenaVarsNodup h'.arena_len.toNat vs'.arena)
     (hll' : LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned)
+    (hfrok' : FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena)
     (hdm0 : h'.dense_mode = 0#64)
     (hgu23 : vs'.glue_used[23]? = vs.glue_used[23]?) :
     ProbeSparseInv F0 h' (mergeArrVals resumeSparseArrs vs' vs) := by
@@ -595,6 +597,7 @@ public theorem probeSparseInv_of_resume {F0 : CNF Nat} {h h' : FullHdr} {vs vs' 
         fun l hl => by rw [hlm]; exact hdW.marks_clear.2 l (hmax ▸ hl)⟩
       arena_nodup := har ▸ hnd'
       last_learned := har ▸ hll ▸ hll'
+      first_red_ok := har ▸ hfrok'
       dense_zero := hdm0
       swp_sched_len_le := by rw [hgu, hgu23, hmax]; exact hdW.swp_sched_len_le }⟩
 
@@ -610,6 +613,12 @@ public theorem arenaPermEq_pres_lastLearned {alen : Nat} {ar ar' ll : List (BitV
     (hperm : ArenaPermEq alen ar ar') (hll : LastLearnedWf alen ar ll) :
     LastLearnedWf alen ar' ll := fun i hi => by
   rw [hperm.1]; exact hll i hi
+
+public theorem arenaPermEq_pres_firstReducible {alen : Nat} {fred : BitVec 64}
+    {ar ar' : List (BitVec 32)} (hperm : ArenaPermEq alen ar ar')
+    (hfrok : FirstReducibleOk alen fred ar) :
+    FirstReducibleOk alen fred ar' := by
+  unfold FirstReducibleOk at hfrok ⊢; rwa [hperm.1]
 
 public theorem probeSparseInv_of_transReduction {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h h' : FullHdr} {vs vs' : ArrVals} (hfr : TransReductionFrame h h')
@@ -651,6 +660,9 @@ public theorem probeSparseInv_of_transReduction {F0 : CNF Nat} {F_cur : List (Li
       last_learned := by
         rw [hfr.arena_len, har, hll]
         exact arenaPermEq_pres_lastLearned hperm hspW.last_learned
+      first_red_ok := by
+        rw [FirstReducibleOk, hfr.arena_len, hfr.first_reducible, har]
+        exact arenaPermEq_pres_firstReducible hperm hspW.first_red_ok
       dense_zero := hfr.dense_mode
       swp_sched_len_le := by rw [hgu, hgu23, hmax]; exact hspW.swp_sched_len_le }⟩
 

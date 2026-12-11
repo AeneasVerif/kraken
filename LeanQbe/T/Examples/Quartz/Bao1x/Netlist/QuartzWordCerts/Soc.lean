@@ -14,7 +14,7 @@ Pure `<= std3` modular flattening (`0` child inlining!) of all `19` modules in `
 - `0..12`: `csrBridgeFn`, `irqBankStepFn`, `irqClusterFn` (calling `irqBankStepFn` 20× via
   `.call 1`), `mailboxSubsysFn`, `ticktimerSusresStepFn`, `qCramsocTimer`, `qD11cTime`,
   `qCoreUser`, `qIdleSleep`, `qResetStatus`, `qDebugResetSync`, `qCsrWtest`, `qCsrSubsys`.
-- `13..18`: `qAxiCrossbar`, `qCrossbarAsyncRst`, `qAxiAxilAdapter`, `qFdreCosim`,
+- `13..18`: `qAxiCrossbar`, `crossbarAsyncRstFn`, `qAxiAxilAdapter`, `qFdreCosim`,
   `qRam1024x32Unmasked`, `qCramAxiSoc`.
 -/
 
@@ -75,14 +75,14 @@ def csrSubsysCallees : List (Option Nat) :=
 def fn12_csrSubsys : ModWordFn := flattenModQSeq csrSubsysCallees qCsrSubsys
 
 def fn13_axiCrossbar : ModWordFn := flattenModQSeq [] qAxiCrossbar
-def fn14_crossbarAsyncRst : ModWordFn := flattenModQFnsOpt [] qCrossbarAsyncRst.body
+def fn14_crossbarAsyncRst : ModWordFn := flattenModQFnsOpt [] crossbarAsyncRstFn
 def fn15_axiAxilAdapter : ModWordFn := flattenModQSeq [] qAxiAxilAdapter
 def fn16_fdreCosim : ModWordFn := flattenModQSeq [] qFdreCosim
 def fn17_ram1024x32Unmasked : ModWordFn := flattenModQSeq [] qRam1024x32Unmasked
 
 def cramAxiSocCallees : List (Option Nat) :=
   bindCallee qAxiCrossbar.step 13 ++
-  bindCallee qCrossbarAsyncRst.body 14 ++
+  bindCallee crossbarAsyncRstFn 14 ++
   bindCallee qAxiAxilAdapter.step 15 ++
   bindCallee qFdreCosim.step 16 ++
   bindCallee qRam1024x32Unmasked.step 17 ++
@@ -235,8 +235,8 @@ theorem soc_wf_and_sound (pkg : ModWordPkg)
   have hs12 := flattenModQFnsOpt_sound pkg 12 csrSubsysCallees qCsrSubsys.step h12
     qCsrSubsys_wf.1 hCal12
   have hs13 := flattenModQFnsOpt_sound pkg 13 [] qAxiCrossbar.step h13 qAxiCrossbar_wf.1 trivial
-  have hs14 := flattenModQFnsOpt_sound pkg 14 [] qCrossbarAsyncRst.body h14
-    qCrossbarAsyncRst_wf trivial
+  have hs14 := flattenModQFnsOpt_sound pkg 14 [] crossbarAsyncRstFn h14
+    crossbarAsyncRstFn_wf trivial
   have hs15 := flattenModQFnsOpt_sound pkg 15 [] qAxiAxilAdapter.step h15
     qAxiAxilAdapter_wf.1 trivial
   have hs16 := flattenModQFnsOpt_sound pkg 16 [] qFdreCosim.step h16 qFdreCosim_wf.1 trivial
@@ -247,7 +247,7 @@ theorem soc_wf_and_sound (pkg : ModWordPkg)
     dsimp only [cramAxiSocCallees, qCramAxiSoc, mkSeq, cramAxiSocStepFn]
     refine calleesOk_bindQFns qAxiCrossbar_wf.1 _ _ (by decide)
       ⟨fn13_axiCrossbar, h13, flattenModQSeq_inW _ _, flattenModQSeq_outW _ _⟩ hs13 ?_
-    refine calleesOk_bindQFns qCrossbarAsyncRst_wf _ _ (by decide)
+    refine calleesOk_bindQFns crossbarAsyncRstFn_wf _ _ (by decide)
       ⟨fn14_crossbarAsyncRst, h14, flattenModQFnsOpt_inW _ _, flattenModQFnsOpt_outW _ _⟩ hs14 ?_
     refine calleesOk_bindQFns qAxiAxilAdapter_wf.1 _ _ (by decide)
       ⟨fn15_axiAxilAdapter, h15, flattenModQSeq_inW _ _, flattenModQSeq_outW _ _⟩ hs15 ?_
@@ -280,8 +280,8 @@ theorem soc_wf_and_sound (pkg : ModWordPkg)
   | 11, _ => exact flattenModQSeq_checkWf pkg 11 [] qCsrWtest qCsrWtest_wf trivial
   | 12, _ => exact flattenModQSeq_checkWf pkg 12 csrSubsysCallees qCsrSubsys qCsrSubsys_wf hCal12
   | 13, _ => exact flattenModQSeq_checkWf pkg 13 [] qAxiCrossbar qAxiCrossbar_wf trivial
-  | 14, _ => exact flattenModQFnsOpt_checkWf pkg 14 [] qCrossbarAsyncRst.body
-               qCrossbarAsyncRst_wf trivial
+  | 14, _ => exact flattenModQFnsOpt_checkWf pkg 14 [] crossbarAsyncRstFn
+               crossbarAsyncRstFn_wf trivial
   | 15, _ => exact flattenModQSeq_checkWf pkg 15 [] qAxiAxilAdapter qAxiAxilAdapter_wf trivial
   | 16, _ => exact flattenModQSeq_checkWf pkg 16 [] qFdreCosim qFdreCosim_wf trivial
   | 17, _ => exact flattenModQSeq_checkWf pkg 17 [] qRam1024x32Unmasked

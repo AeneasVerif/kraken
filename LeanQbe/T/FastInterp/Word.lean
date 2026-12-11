@@ -41,7 +41,7 @@ def Ty.wordWidth : Ty → Nat
 Excludes floats, pairs/SIMD (`mkpair`, `unpair`, `blend`, `shuf*`, `alignr`, `blendw`,
 `sha256*`), and niche bitwise ops (`ternlog`, `fshl`, `fshr`, `cls`, `rbit`). -/
 def OpCode.wordSupported : {as rs : List Ty} → OpCode as rs → Bool
-  | _, _, .copy t => t.wordSupported
+  | _, _, .copy t | _, _, .declassify t => t.wordSupported
   | _, _, .add t => t.wordSupported
   | _, _, .sub t => t.wordSupported
   | _, _, .mul t => t.wordSupported
@@ -268,7 +268,7 @@ def popcntAux : Nat → UInt64 → UInt64
 /-- Pure-Lean `UInt64` evaluation of supported `OpCode`s. -/
 def evalWord : {as rs : List Ty} → OpCode as rs →
     Tup (fun _ : Ty => UInt64) as → Option (Tup (fun _ : Ty => UInt64) rs)
-  | _, _, .copy t, (a, ()) =>
+  | _, _, .copy t, (a, ()) | _, _, .declassify t, (a, ()) =>
     if t.wordSupported then some (a, ()) else none
   | _, _, .add t, (a, b, ()) =>
     if t.wordSupported then some ((a + b) &&& mask64 t.wordWidth, ()) else none
@@ -297,7 +297,9 @@ def evalWord : {as rs : List Ty} → OpCode as rs →
   | _, _, .rotr t, (a, b, ()) =>
     if t.wordSupported then some (rotrWord t.wordWidth a b, ()) else none
   | _, _, .bswap t, (a, ()) =>
-    if t.wordSupported && t.bswapOk then some (bswapWord t.wordWidth a, ()) else none
+    if t.wordSupported then
+      some (match t with | .bool => a | _ => bswapWord t.wordWidth a, ())
+    else none
   | _, _, .clz n, (a, ()) =>
     if n ≤ 64 then some (clzAux n a &&& mask64 n, ()) else none
   | _, _, .ctz n, (a, ()) =>
@@ -309,11 +311,11 @@ def evalWord : {as rs : List Ty} → OpCode as rs →
   | _, _, .select t, (c, a, b, ()) =>
     if t.wordSupported then some (if c != 0 then a else b, ()) else none
   | _, _, .zext m n, (a, ()) =>
-    if m ≤ 64 && n ≤ 64 && m ≤ n then some (a, ()) else none
+    if m ≤ 64 && n ≤ 64 then some (if m ≤ n then a else a &&& mask64 n, ()) else none
   | _, _, .sext m n, (a, ()) =>
-    if m ≤ 64 && n ≤ 64 && m ≤ n then some (sextWord m n a, ()) else none
+    if m ≤ 64 && n ≤ 64 then some (if m ≤ n then sextWord m n a else a &&& mask64 n, ()) else none
   | _, _, .trunc m n, (a, ()) =>
-    if m ≤ 64 && n ≤ 64 && n ≤ m then some (a &&& mask64 n, ()) else none
+    if m ≤ 64 && n ≤ 64 then some (if n ≤ m then a &&& mask64 n else a, ()) else none
   | _, _, .ofBool n, (c, ()) =>
     if n ≤ 64 then some (c &&& mask64 n, ()) else none
   | _, _, .addc n, (a, b, c, ()) =>

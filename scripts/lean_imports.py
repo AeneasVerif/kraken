@@ -198,6 +198,7 @@ LOCAL_MODULE_ROOTS: frozenset[str] = frozenset({
     "LeanQbeBootstrap0Test",
     "Kraken",
     "KrakenAArch64",
+    "KrakenRISCV",
     "LeanQbeBedrock2",
 })
 HUNK_NEW_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
@@ -445,8 +446,9 @@ ALL_HUBS: tuple[str, ...] = ROOT_LIBS + SUBSYSTEM_HUBS
 BARRELS: frozenset[str] = frozenset(ALL_HUBS)
 BARREL_PATHS: frozenset[str] = frozenset(mod_to_rel_path(m).as_posix() for m in ALL_HUBS)
 KRAKEN_ROOT_FILES: frozenset[str] = frozenset({
-    "Kraken.lean", "KrakenAArch64.lean",
-    "KrakenRunnerX64.lean", "KrakenRunnerAArch64.lean", "Att2Intel.lean", "Bedrock2C.lean",
+    "Kraken.lean", "KrakenAArch64.lean", "KrakenRISCV.lean",
+    "KrakenRunnerX64.lean", "KrakenRunnerAArch64.lean", "KrakenRunnerRISCV.lean",
+    "Att2Intel.lean", "Bedrock2C.lean",
 })
 BEDROCK2_FROZEN_PREFIX = "LeanQbe/Bedrock2/"
 BEDROCK2_ROOT_FILES: frozenset[str] = frozenset({"LeanQbeBedrock2.lean", "Bedrock2C.lean"})
@@ -1442,28 +1444,208 @@ def _audit_base_long_decls_worker(
     return rel_path, base_long_decls
 
 
+_DELETED_MODULE_GUARD_PREFIXES: tuple[str, ...] = (
+    "LeanQbe/",
+    "LeanQbeTest/",
+    "Kraken/",
+    "tier1/",
+)
+_TIER1_SRCDIR_PREFIXES: tuple[str, ...] = (
+    "Bench/GrindCheckers/field/",
+    "Bench/GrindCheckers/",
+    "Examples/PolyDenote/",
+    "Examples/WasmSfiLz4/",
+    "Test/",
+)
+_HYGIENE_CHANGED_EXCLUDES: tuple[str, ...] = ("bv_decide_qbe/", "tier1/", "native/")
+
+
+def _deleted_lean_module_scope(rel_path: str) -> tuple[str, str | None] | None:
+    """Map a deleted `.lean` path under guarded roots to `(module_name, scope_dir)`."""
+    if not rel_path.endswith(".lean") or not rel_path.startswith(_DELETED_MODULE_GUARD_PREFIXES):
+        return None
+    if rel_path.startswith("tier1/"):
+        sub = rel_path[len("tier1/") :]
+        for sd in _TIER1_SRCDIR_PREFIXES:
+            if sub.startswith(sd):
+                return rel_path_to_mod(sub[len(sd) :]), f"tier1/{sd}"
+        return rel_path_to_mod(sub), None
+    return rel_path_to_mod(rel_path), None
+
+
+def _parse_git_diff_name_status_z(raw: bytes) -> tuple[set[str], set[str]]:
+    """Parse `git diff --name-status --no-renames -z` into `(touched_lean, deleted_lean)`."""
+    touched: set[str] = set()
+    deleted: set[str] = set()
+    tokens = raw.split(b"\0")
+    idx = 0
+    n = len(tokens)
+    while idx + 1 < n:
+        st_b = tokens[idx]
+        if not st_b:
+            idx += 1
+            continue
+        st = st_b.decode("utf-8", errors="replace")
+        if st[0] in ("R", "C"):
+            if idx + 2 >= n:
+                break
+            old_rel = tokens[idx + 1].decode("utf-8", errors="surrogateescape")
+            new_rel = tokens[idx + 2].decode("utf-8", errors="surrogateescape")
+            idx += 3
+            if old_rel.endswith(".lean"):
+                deleted.add(old_rel)
+                touched.add(old_rel)
+            if new_rel.endswith(".lean"):
+                touched.add(new_rel)
+            continue
+        rel = tokens[idx + 1].decode("utf-8", errors="surrogateescape")
+        idx += 2
+        if not rel.endswith(".lean"):
+            continue
+        touched.add(rel)
+        if st.startswith("D"):
+            deleted.add(rel)
+    return touched, deleted
+
+
+def _find_git_grep_import_candidates(
+    root: Path,
+    mods: list[str],
+    scope_dir: str | None,
+    tracked_lean: set[str] | None,
+    untracked_lean: set[str],
+) -> list[str]:
+    """Use `git grep -Flz` to quickly locate surviving `.lean` files mentioning `mods`."""
+    if not mods:
+        return []
+    pathspecs = (f"{scope_dir}*.lean",) if scope_dir is not None else ("*.lean", ":!archive/")
+    candidates: set[str] = set()
+    grep_failed = False
+    for idx in range(0, len(mods), 128):
+        chunk = mods[idx : idx + 128]
+        args: list[str] = ["grep", "-Flz", "--threads=8"]
+        for mod in chunk:
+            args.extend(["-e", mod])
+        args.extend(["--", *pathspecs])
+        res = run_git(root, *args, text=False)
+        if res.returncode == 0:
+            for raw_b in res.stdout.split(b"\0"):
+                if raw_b:
+                    candidates.add(raw_b.decode("utf-8", errors="surrogateescape"))
+        elif res.returncode != 1:
+            grep_failed = True
+            break
+
+    if grep_failed:
+        pool = tracked_lean if tracked_lean is not None else set(list_lean_file_strs(root))
+        for rel in pool:
+            if rel.startswith("archive/"):
+                continue
+            if scope_dir is not None and not rel.startswith(scope_dir):
+                continue
+            candidates.add(rel)
+
+    for rel in untracked_lean:
+        if rel.startswith("archive/"):
+            continue
+        if scope_dir is not None and not rel.startswith(scope_dir):
+            continue
+        candidates.add(rel)
+    return sorted(candidates)
+
+
+def _check_deleted_lean_importers(
+    root: Path,
+    deleted_candidates: AbstractSet[str],
+    tracked_lean: set[str] | None,
+    untracked_lean: set[str],
+) -> list[str]:
+    """Verify no surviving `.lean` file still imports a deleted module."""
+    if not deleted_candidates:
+        return []
+    root_str = os.fspath(root)
+    active_by_scope: dict[str | None, dict[str, str]] = collections.defaultdict(dict)
+    for rel in sorted(deleted_candidates):
+        if rel.startswith("archive/"):
+            continue
+        scope_info = _deleted_lean_module_scope(rel)
+        if scope_info is None:
+            continue
+        on_disk = os.path.isfile(os.path.join(root_str, rel))
+        is_tracked = tracked_lean is None or rel in tracked_lean
+        if on_disk and is_tracked:
+            continue
+        mod, scope_dir = scope_info
+        active_by_scope[scope_dir].setdefault(mod, rel)
+
+    if not active_by_scope:
+        return []
+
+    errs: list[str] = []
+    for scope_dir, mod_to_rel in active_by_scope.items():
+        candidates = _find_git_grep_import_candidates(
+            root, sorted(mod_to_rel), scope_dir, tracked_lean, untracked_lean
+        )
+        for cand_rel in candidates:
+            if cand_rel.startswith("archive/"):
+                continue
+            if scope_dir is not None and not cand_rel.startswith(scope_dir):
+                continue
+            full_str = os.path.join(root_str, cand_rel)
+            if not os.path.isfile(full_str):
+                continue
+            try:
+                _, imps = parse_imports(full_str)
+            except OSError:
+                continue
+            for imp in imps:
+                del_rel = mod_to_rel.get(imp.module)
+                if del_rel is not None:
+                    errs.append(
+                        f"{cand_rel}:{imp.line}: dangling import of deleted module "
+                        f"`{imp.module}` (deleted: {del_rel})"
+                    )
+    return errs
+
+
 def run_preflight_lean_hygiene(root: Path, base: str) -> tuple[int, list[str]]:
     """Run static `.lean` hygiene over files changed since `base` + working tree."""
     changed: set[str] = set()
-    cmds = [("diff", "--name-only", "HEAD"), ("ls-files", "--others", "--exclude-standard")]
+    deleted_candidates: set[str] = set()
+    untracked_lean: set[str] = set()
+    diff_cmds: list[tuple[str, ...]] = [("diff", "--name-status", "--no-renames", "-z", "HEAD")]
     base_tree_ref: str | None = None
     if run_git(root, "rev-parse", "--verify", f"{base}^{{commit}}").returncode == 0:
-        cmds.insert(0, ("diff", "--name-only", f"{base}...HEAD"))
+        diff_cmds.insert(0, ("diff", "--name-status", "--no-renames", "-z", f"{base}...HEAD"))
         mb = run_git(root, "merge-base", base, "HEAD")
         base_tree_ref = mb.stdout.strip() if mb.returncode == 0 else base
     elif run_git(root, "rev-parse", "--verify", "HEAD^{commit}").returncode == 0:
         base_tree_ref = "HEAD"
 
-    for git_args in cmds:
-        r = run_git(root, *git_args)
+    if base_tree_ref is not None:
+        diff_cmds.append(
+            ("diff", "--cached", "--name-status", "--no-renames", "-z", "--diff-filter=D", "HEAD")
+        )
+
+    for idx, git_args in enumerate(diff_cmds):
+        r = run_git(root, *git_args, text=False)
         if r.returncode == 0:
-            changed.update(
-                ln.strip() for ln in r.stdout.splitlines()
-                if ln.strip().endswith(".lean")
-                and not ln.strip().startswith(
-                    ("bv_decide_qbe/", "tier1/", "native/")
-                )
-            )
+            touched, deleted = _parse_git_diff_name_status_z(r.stdout)
+            deleted_candidates.update(deleted)
+            if not (base_tree_ref is not None and idx == len(diff_cmds) - 1):
+                for rel in touched:
+                    if not rel.startswith(_HYGIENE_CHANGED_EXCLUDES):
+                        changed.add(rel)
+
+    untr_res = run_git(root, "ls-files", "-z", "--others", "--exclude-standard", text=False)
+    if untr_res.returncode == 0:
+        for raw_b in untr_res.stdout.split(b"\0"):
+            if not raw_b or not raw_b.endswith(b".lean"):
+                continue
+            rel = raw_b.decode("utf-8", errors="surrogateescape")
+            untracked_lean.add(rel)
+            if not rel.startswith(_HYGIENE_CHANGED_EXCLUDES):
+                changed.add(rel)
 
     changed = {
         f for f in changed
@@ -1480,6 +1662,10 @@ def run_preflight_lean_hygiene(root: Path, base: str) -> tuple[int, list[str]]:
             for b in tr_res.stdout.split(b"\0")
             if b and b.endswith(b".lean")
         }
+
+    del_errs = _check_deleted_lean_importers(
+        root, deleted_candidates, tracked_lean, untracked_lean
+    )
 
     sorted_changed = sorted(changed)
     root_str = os.fspath(root)
@@ -1517,7 +1703,7 @@ def run_preflight_lean_hygiene(root: Path, base: str) -> tuple[int, list[str]]:
             ):
                 base_long_decls_by_file[rel_f] = bmap
 
-    errs: list[str] = []
+    errs: list[str] = list(del_errs)
     for f, rep, imp_errs in file_results:
         if rep is None:
             continue

@@ -146,6 +146,7 @@ public structure SubstSparseInvW (F0 : CNF Nat) (F_cur : List (List Nat))
   lit_mark_zero : LitMarkZero h vs.lit_mark
   arena_nodup : ArenaVarsNodup h.arena_len.toNat vs.arena
   last_learned : LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned
+  first_red_ok : FirstReducibleOk h.arena_len.toNat h.first_reducible vs.arena
   dense_zero : h.dense_mode = 0#64
 
 /-- Existentially witnessed sparse invariant for `kissat_substitute`. -/

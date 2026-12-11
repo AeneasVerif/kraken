@@ -10,7 +10,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_defrag_vectors_impl
 public import LeanQbe.T.Examples.Kissat.Src.Watch
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Watch.Basic
-import LeanQbe.T.Examples.Kissat.Proofs.Watch.SortHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Watch.PushDefragHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb

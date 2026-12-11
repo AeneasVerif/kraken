@@ -245,45 +245,33 @@ private def runLeanStdin (src : String) : IO (UInt32 × String × String) := do
   let err ← IO.ofExcept errTask.get
   pure (rc, out, err)
 
+private def kissatOracleSubsystems : List String :=
+  [ "Float64", "Dimacs", "Limits", "Arena", "Watch", "Heap", "Backtrack", "Clause"
+  , "Tiers", "Bump", "Internal", "PropSearch", "Parse", "Collect", "Compact", "Reduce"
+  , "Deduce", "Minimize", "Learn", "Analyze", "Decide", "Restart", "Extend", "Lucky"
+  , "Vivify", "Backbone", "Transitive", "Substitute", "Dense", "Congruence", "Kitten", "Sweep"
+  , "Forward", "Gates", "Definition", "Eliminate", "Factor", "Reorder", "Probe", "Walk", "Search" ]
+
 /-- Shared target table parameterized by `archDir` (`"Amd64"` or `"Arm64"`). -/
 def standardTargets (archDir : String) : List TargetSpec :=
+  let kHintMods := kissatOracleSubsystems.map fun s =>
+    s!"LeanQbe.T.Examples.Kissat.Build.Oracle.{archDir}.{s}"
+  let bHintMods :=
+    [ s!"LeanQbe.T.Examples.Bitblast.Build.Oracle.{archDir}.Core"
+    , s!"LeanQbe.T.Examples.Bitblast.Build.Oracle.{archDir}.KEntry" ]
+  let allHintExprs := (kHintMods ++ bHintMods).map (· ++ ".hints")
   [ { name := "kissat"
-      extraImports := [s!"LeanQbe.T.Examples.Bitblast.Build.{archDir}.KEmitData"]
-      fnsExpr := s!"LeanQbe.T.Examples.Bitblast.Build.{archDir}.KEmitData.fns"
-      hintsExpr := s!"LeanQbe.T.Examples.Bitblast.Build.{archDir}.KEmitData.hints"
-      exports := ["bv_solve_bytes"] }
-  , { name := "arisca"
       extraImports :=
-        [ "LeanQbe.T.Examples.Arisca.WasmFull.Module"
-        , s!"LeanQbe.T.Examples.Bitblast.Build.{archDir}.AEmitData" ]
-      extExpr := "[(LeanQbe.T.Examples.Arisca.WasmFull.wasmGuestExtern.sig, 30720)]"
-      fnsExpr := s!"LeanQbe.T.Examples.Bitblast.Build.{archDir}.AEmitData.fns"
-      hintsExpr := s!"LeanQbe.T.Examples.Bitblast.Build.{archDir}.AEmitData.hints"
-      exports :=
-        [ "bv_solve_bytes_arisca"
-        , "arisca_full_solve_and_check_aig"
-        , "arisca_full_solve_and_check_bytes"
-        , "arisca_check_bytes" ]
-      relocCheckExpr := "EmitCommon.expectOnlyReloc \"arisca_wasm_solve_aig\"" }
-  , { name := "arisca_guest"
-      extraImports :=
-        [ "LeanQbe.T.Examples.Arisca.Build.GuestEmit"
-        , s!"LeanQbe.T.Examples.Arisca.Build.Oracle.{archDir}.WasmGuestHints" ]
-      fnsExpr := "LeanQbe.T.Examples.Arisca.Build.GuestEmit.fns"
-      hintsExpr := s!"LeanQbe.T.Examples.Arisca.Build.Oracle.{archDir}.WasmGuestHints.hints"
-      exports := ["arisca_wasm_solve_aig"]
-      supportsAsm := false
-      supportsWasm := true }
-  , { name := "cec"
-      extraImports := [s!"LeanQbe.T.Examples.Cec.Build.{archDir}.EmitData"]
-      fnsExpr := s!"LeanQbe.T.Examples.Cec.Build.{archDir}.EmitData.fns"
-      hintsExpr := s!"LeanQbe.T.Examples.Cec.Build.{archDir}.EmitData.hints"
-      exports :=
-        [ "cec_init_ctx"
-        , "cec_run_ctx"
-        , "cec_check_bytes"
-        , "cec_eval_orig_cex"
-        , "cec_compute_layout" ] } ]
+        [ "LeanQbe.T.Examples.Kissat.Src.Full"
+        , "LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan"
+        , "LeanQbe.T.Examples.Bitblast.Src.Split" ] ++ kHintMods ++ bHintMods
+      fnsExpr :=
+        "(LeanQbe.T.Examples.Kissat.Src.Full.kissatModule.inlinePlan " ++
+        "LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan.fullPlan).fns ++ " ++
+        "LeanQbe.T.Examples.Bitblast.Src.Split.bbCoreFns ++ " ++
+        "[LeanQbe.T.Examples.Bitblast.Src.Split.bvSolveBytesFn]"
+      hintsExpr := String.intercalate " ++ " allHintExprs
+      exports := ["bv_solve_bytes"] } ]
 
 /-- Shared CLI entrypoint for `EmitX64.lean` and `EmitArm64.lean`. -/
 def runArchMain (arch : ArchSpec) (args : List String) : IO Unit := do

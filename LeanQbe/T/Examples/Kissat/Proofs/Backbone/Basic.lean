@@ -7,9 +7,9 @@ module
 public import LeanQbe.T.Examples.Kissat.Spec.Backbone.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
-import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shared Pure Helpers & Invariants for `Proofs.Backbone` (`Proofs.Backbone.Basic`)
@@ -89,9 +89,8 @@ public theorem bv32_mask7f_or_bin (x : BitVec 32) :
   grind [pwBinFlag, pwLitMask]
 
 public theorem bv32_mask7f_eq_of_lt {x : BitVec 32} (h : x.toNat < 2 ^ 31) :
-    (x &&& pwLitMask).toNat = x.toNat := by
-  rw [pwLitMask]
-  grind [Nat.and_two_pow_sub_one_eq_mod, show (2147483647 : Nat) = 2 ^ 31 - 1 from rfl]
+    (x &&& pwLitMask).toNat = x.toNat :=
+  Common.bv32_and_7fffffff_toNat_of_lt h
 
 public theorem bv64_ucnt_pack (ucnt : BitVec 64) (incons : Bool) (hlt : ucnt.toNat < 2 ^ 63) :
     let w : BitVec 64 := ucnt ||| (if incons then 0x8000000000000000#64 else 0#64)
@@ -961,9 +960,7 @@ public theorem arrSet_carve_bbTop_keep (h : FullHdr) (vs : ArrVals) :
   ArrSet.carve (h := h) (as := bbTopArrs) (vs := vs) bbKeepArrs
     (by decide) bbTopArrs_nodup bbKeepArrs_nodup
 
-public theorem arrLensOk_congr_hdr {h h' : FullHdr} {as : List ArrayFieldTag} {vs : ArrVals}
-    (hc : h.CfgEq h') (hl : ArrLensOk h as vs) : ArrLensOk h' as vs :=
-  fun a ha => (hl a ha).trans (expectedArrLen_congr_hdr hc a).symm
+export LeanQbe.T.Examples.Kissat.Proofs.Lib (arrLensOk_congr_hdr)
 
 public theorem arrLensOk_mono {h : FullHdr} {as bs : List ArrayFieldTag} {vs : ArrVals}
     (hsub : as ⊆ bs) (hl : ArrLensOk h bs vs) : ArrLensOk h as vs :=

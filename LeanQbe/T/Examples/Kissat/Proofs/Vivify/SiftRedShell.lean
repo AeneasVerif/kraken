@@ -836,8 +836,7 @@ private theorem red_merge_w_wp {Γ : Env} {Q : Post []} {X : XPost}
   rw [Blocks.get_here]; dsimp only
   refine bv_sub_u64 ?_
   refine bv_jnz_ult (fun hlo_lt_sub => ?_) (fun _ => by
-    rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩
-    rw [wp_let_shl_eq, wp_jump]
+    rw [wp_let_sext_eq, wp_let_shl_eq, wp_jump]
     exact hLw (w <<< (1 : Nat), rrL, scrL) mL (by dsimp only; rw [hw_shl]; pruned_omega)
       ⟨by rw [hw_shl]; pruned_omega, hrrL_len, hscrL_len, hrrL_mem, hmL⟩)
   have hlo_lt : lo.toNat < bn.toNat - w.toNat := by rw [← hbn_sub_w]; exact hlo_lt_sub

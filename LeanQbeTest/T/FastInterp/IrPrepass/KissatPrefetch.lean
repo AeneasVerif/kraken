@@ -12,7 +12,7 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.FastInterp.Entry
 meta import LeanQbe.T.FastInterp.IrPrepass
 meta import LeanQbe.T.Examples.FastInterp.KissatFiPrepass
-meta import LeanQbe.T.Examples.FastInterp.SolverInstances
+meta import LeanQbe.T.Examples.FastInterp.KissatFi
 meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
@@ -56,10 +56,12 @@ private def countPrefetchTF {rs : List Ty} : TFlat rs → Nat
       | [], ⟨.prefetch _, _⟩ => 1
       | _, _ => 0
     here + countPrefetchTF k
-  | .load _ _ k | .store _ _ k | .call _ _ _ k => countPrefetchTF k
+  | .load _ _ k | .store _ _ k | .call _ _ _ k _ => countPrefetchTF k
   | .jnz _ t e => countPrefetchTF t + countPrefetchTF e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group bs k => countPrefetchBs bs + countPrefetchTF k
+  | .roAddr _ k | .callTable _ _ _ _ k => countPrefetchTF k
+  | .stackalloc _ _ _ body k => countPrefetchTF body + countPrefetchTF k
 
 private def countPrefetchBs {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
   | _, .nil => 0

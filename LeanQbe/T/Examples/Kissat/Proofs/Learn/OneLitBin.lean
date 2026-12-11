@@ -147,6 +147,7 @@ private theorem bin_jr_ret1_post {F0 : CNF Nat} {F_cur : List (List Nat)}
       cur_level_le := by
         change h2.cur_level.toNat ≤ h.cur_level.toNat; rw [hcl2]; have := hobt.cl_le; omega
       arena_refs_eq := hrefs3
+      first_reducible_eq := hobt.fr_eq
       on_20 := fun hc => by cases hc
       on_1 := fun _ => ⟨hw3, by
         change h2.cur_level.toNat < h.cur_level.toNat; rw [hcl2]; have := hobt.cl_le; omega⟩
@@ -208,7 +209,7 @@ private theorem oneLit_bin_ret20_post {F0 : CNF Nat} {F_cur : List (List Nat)} {
   { cfg_eq := rfl, lengths := hlen, ret_cases := Or.inr (Or.inr (Or.inr rfl)),
     cur_vars_eq := rfl, arena_len_eq := rfl, fuel_eq := rfl, probing_eq := rfl,
     tmp_len_eq := rfl, min_clr_len_eq := rfl, extend_len_eq := rfl,
-    cur_level_le := Nat.le_refl _, arena_refs_eq := rfl,
+    cur_level_le := Nat.le_refl _, arena_refs_eq := rfl, first_reducible_eq := rfl,
     on_20 := fun _ => ⟨hunsat, hw.toLearnOtfsCoreInvW, rfl⟩,
     on_1 := fun hc => by cases hc
     on_2 := fun hc => by cases hc
@@ -225,6 +226,7 @@ private theorem oneLit_bin_ret0_post {F0 : CNF Nat} {F_cur : List (List Nat)}
     tmp_len_eq := hobt.tl_eq, min_clr_len_eq := hobt.mcl_eq,
     extend_len_eq := hobt.el_eq, cur_level_le := hobt.cl1_eq.symm ▸ hcl_le,
     arena_refs_eq := by unfold arenaClauseRefs; rw [hobt.al_eq, hobt.ar_eq],
+    first_reducible_eq := hobt.fr_eq,
     on_20 := fun hc => by cases hc
     on_1 := fun hc => by cases hc
     on_2 := fun hc => by cases hc

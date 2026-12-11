@@ -290,10 +290,11 @@ def stepMulDiv {var fn}
     }
     (st', out))
 
-/-! ## 4. Tier-3 `QCombModule`/`QSeqModule` Exports & `.Wf` Proofs (`<= std3`) -/
+/-! ## 4. Tier-3 `QFns`/`QSeqModule` Exports & `.Wf` Proofs (`<= std3`) -/
 
-def qMulWbResult : QCombModule MulWbResultIn.qtype (.bits 32) :=
-  mkCombE "mul_wb_result" fun x =>
+def mulWbResultFn (var : QType → Type) (fn : QType → QType → Type) :
+    QFns var fn MulWbResultIn.qtype (.bits 32) :=
+  .retFn "mul_wb_result" "inp" fun x =>
     mulWbResultCore (quartz| x.op) (quartz| x.mulLow) (quartz| x.mulHH)
 
 def qMulDiv : QSeqModule MulDivIn.qtype MulDivState.qtype MulDivOut.qtype :=
@@ -310,7 +311,7 @@ theorem mulDiv_layout_checks :
     MulDivState.qtype.hasNoPadding = true := by
   decide
 
-theorem qMulWbResult_wf : qMulWbResult.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem mulWbResultFn_wf : QFns.Wf mulWbResultFn := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 theorem qMulDiv_wf : qMulDiv.Wf := QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
 
 end

@@ -58,7 +58,7 @@ structure QbeConfig extends Lean.Elab.Tactic.BVDecide.BVDecideConfig where
   fraigHints : Option Bool := none
   /-- `D8`: Kitten peel (`K6Mem`). -/
   kitten : Option Bool := none
-  /-- `D9`: Verified CEC v2 CEX pre-filter & status trace (`libcec_qbe`, non-minting). -/
+  /-- `D9`: Verified CEC v2 dispatch (`Cec.verifyBvpFraig` `<= std3` + `runExec` `cecProc`). -/
   cec : Option Bool := none
   /-- `D10`: SAT solver backend variant. -/
   solverVariant : QbeSolverVariant := .fidelity

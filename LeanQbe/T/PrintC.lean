@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.IL
 public import LeanQbe.T.Module
+public import LeanQbe.T.PrintCKit
 public import LeanQbe.T.PrintUtil
 
 /-!
@@ -25,157 +26,45 @@ namespace LeanQbe.T.PrintC
 
 open LeanQbe.T
 
-/-- PHOAS variable representation: C99 variable/parameter identifier string. -/
-abbrev SV : Ty → Type := fun _ => String
-
-/-- PHOAS label representation: monotonic block ID, label name, and block parameter names. -/
-abbrev SL : List Ty → Type := fun ts => Nat × String × Tup SV ts
-
-/-- A rendered basic block to be emitted after the entry body of a C99 function. -/
-structure Block where
-  /-- Monotonic label allocation index used to sort blocks deterministically. -/
-  id : Nat
-  /-- C99 label identifier (e.g. `L_0`). -/
-  label : String
-  /-- Indented statements inside the block. -/
-  body : String
-  /-- Target block IDs jumped to directly from this block body. -/
-  outJumps : Array Nat := #[]
-  deriving Repr
-
-/-- Mutable emitter state for emitting a single C99 function. -/
-structure EmitState where
-  /-- Next fresh local variable index. -/
-  nv : Nat := 0
-  /-- Next fresh basic block label index. -/
-  nl : Nat := 0
-  /-- Next fresh internal scratch variable index. -/
-  ns : Nat := 0
-  /-- Top-level local variable and block-parameter declarations. -/
-  decls : Array String := #[]
-  /-- Accumulated non-entry blocks. -/
-  blocks : Array Block := #[]
-  /-- Block IDs jumped to during the expression currently being emitted. -/
-  curJumps : Array Nat := #[]
-  /-- Value types referenced while emitting this function (for struct typedef collection). -/
-  usedTys : Array Ty := #[]
-  /-- Multi-return signatures referenced while emitting this function. -/
-  usedRets : Array (List Ty) := #[]
-
-/-- Emitter monad threading `EmitState`. -/
-abbrev EmitM := StateM EmitState
-
-/-- Mapping from QBE function symbols to collision-free C99 identifiers. -/
-abbrev SymMap := Sym → String
+export LeanQbe.T.PrintCKit (
+  SV SL
+  Block Block.mk Block.id Block.label Block.body Block.outJumps
+  EmitState EmitState.mk EmitState.nv EmitState.nl EmitState.ns EmitState.nsa
+    EmitState.decls EmitState.blocks EmitState.curJumps EmitState.usedTys EmitState.usedRets
+  EmitM SymMap allDigits escapeCString ppFmtChar natToHex ppTupVars
+  noteTy noteRet freshScratch freshLabel freshStackBuf wrapDo
+  recordJump laneFieldPath? reachableBlockIds allocEntryParams
+)
 
 /-- ISO C99 / C11 / C++20 keywords, reserved runtime identifiers, and standard C macros. -/
 def cKeywords : List String :=
-  [ "auto", "break", "case", "char", "const", "continue", "default", "do", "double"
-  , "else", "enum", "extern", "float", "for", "goto", "if", "inline", "int", "long"
-  , "register", "restrict", "return", "short", "signed", "sizeof", "static", "struct"
-  , "switch", "typedef", "union", "unsigned", "void", "volatile", "while"
-  , "_Alignas", "_Alignof", "_Atomic", "_Bool", "_Complex", "_Generic", "_Imaginary"
-  , "_Noreturn", "_Static_assert", "_Thread_local"
-  , "alignas", "alignof", "and", "and_eq", "asm", "bitand", "bitor", "bool", "catch"
-  , "char8_t", "char16_t", "char32_t", "class", "compl", "concept", "consteval"
-  , "constexpr", "constinit", "const_cast", "co_await", "co_return", "co_yield"
-  , "decltype", "delete", "dynamic_cast", "explicit", "export", "false", "friend"
-  , "mutable", "namespace", "new", "noexcept", "not", "not_eq", "nullptr", "operator"
-  , "or", "or_eq", "private", "protected", "public", "reinterpret_cast", "requires"
-  , "static_assert", "static_cast", "template", "this", "thread_local", "throw"
-  , "true", "try", "typeid", "typename", "using", "virtual", "wchar_t", "xor", "xor_eq"
-  , "main", "tqbe", "std", "mem", "Mem"
-  , "NULL", "EOF", "NAN", "INFINITY", "HUGE_VAL", "stdin", "stdout", "stderr"
-  , "errno", "abort", "exit", "memcpy", "memset", "sqrt", "sqrtf", "fma", "fmaf"
-  , "uint8_t", "uint16_t", "uint32_t", "uint64_t", "int8_t", "int16_t", "int32_t"
-  , "int64_t", "size_t", "uintptr_t", "intptr_t"
+  PrintCKit.commonKeywords ++
+  [ "restrict", "_Alignas", "_Alignof", "_Atomic", "_Bool", "_Complex", "_Generic"
+  , "_Imaginary", "_Noreturn", "_Static_assert", "_Thread_local", "memcpy", "memset"
+  , "sqrt", "sqrtf", "fma", "fmaf", "uint8_t", "uint16_t", "uint32_t", "uint64_t"
+  , "int8_t", "int16_t", "int32_t", "int64_t", "size_t", "uintptr_t", "intptr_t"
   ]
-
-/-- Return `true` if `cs` is a non-empty list of decimal digit characters. -/
-def allDigits (cs : List Char) : Bool :=
-  !cs.isEmpty && cs.all Char.isDigit
 
 /-- Return `true` when `s` matches an emitter-reserved local identifier. -/
 def isLocalPattern (s : String) : Bool :=
-  match s.toList with
-  | 'v' :: rest => allDigits rest
-  | 'p' :: rest => allDigits rest
-  | 's' :: rest => allDigits rest
-  | 'L' :: '_' :: rest => allDigits rest
-  | 'b' :: rest =>
-    let lhs := rest.takeWhile Char.isDigit
-    let after := rest.dropWhile Char.isDigit
-    !lhs.isEmpty && match after with
-      | '_' :: 'p' :: rhs => allDigits rhs
-      | _ => false
-  | _ => false
+  PrintCKit.isLocalPatternWith true s
 
 /-- Deterministically mangle a QBE symbol into a safe C99/C++20 identifier base. -/
 def baseMangle (s : Sym) : String :=
-  let cleaned := String.ofList <| s.toList.map fun c =>
-    if c.isAlphanum || c == '_' then c else '_'
-  match cleaned.toList with
-  | [] => "fn_empty"
-  | c :: _ =>
-    if c.isDigit || c == '_' || cKeywords.contains cleaned ||
-        cleaned.startsWith "tqbe" || isLocalPattern cleaned then
-      "fn_" ++ cleaned
-    else
-      cleaned
+  PrintCKit.baseMangleWith cKeywords true true s
 
 /-- Build an injective `Sym → String` map from `(sym, prefix)` pairs, rejecting duplicates. -/
 def buildSymMapPrefixed (entries : List (Sym × String)) (defaultPfx : String := "") :
-    Except String SymMap := do
-  let mut seen : List Sym := []
-  let mut used : List String := []
-  let mut pairs : List (Sym × String) := []
-  for (name, pfx) in entries do
-    if seen.contains name then
-      throw s!"duplicate function symbol: {name}"
-    seen := name :: seen
-    let base := baseMangle (pfx ++ name)
-    let mut cand := base
-    let mut k : Nat := 2
-    while used.contains cand do
-      cand := s!"{base}_{k}"
-      k := k + 1
-    used := cand :: used
-    pairs := (name, cand) :: pairs
-  pure fun s =>
-    match pairs.find? (fun p => p.1 == s) with
-    | some (_, id) => id
-    | none => baseMangle (defaultPfx ++ s)
+    Except String SymMap :=
+  PrintCKit.buildSymMapPrefixedWith baseMangle entries defaultPfx
 
 /-- Build an injective `Sym → String` map, rejecting exact duplicate symbols. -/
 def buildSymMapNames (syms : List Sym) : Except String SymMap :=
-  buildSymMapPrefixed (syms.map (·, "")) ""
+  PrintCKit.buildSymMapNamesWith baseMangle syms
 
 /-- Build an injective `Sym → String` map across a list of `Fn`s. -/
 def buildSymMap (fns : List Fn) : Except String SymMap :=
-  buildSymMapNames (fns.map Fn.name)
-
-/-- Escape UTF-8 bytes into a valid C99 string literal body (3-digit octal escapes). -/
-def escapeCString (s : String) : String :=
-  let octDigit (n : Nat) : Char := Char.ofNat ('0'.toNat + n)
-  String.ofList <| s.toUTF8.toList.foldr (fun b acc =>
-    let n := b.toNat
-    if n == '\\'.toNat then '\\' :: '\\' :: acc
-    else if n == '"'.toNat then '\\' :: '"' :: acc
-    else if n == '\n'.toNat then '\\' :: 'n' :: acc
-    else if n == '\r'.toNat then '\\' :: 'r' :: acc
-    else if n == '\t'.toNat then '\\' :: 't' :: acc
-    else if n < 32 || n >= 127 then
-      '\\' :: octDigit (n / 64) :: octDigit ((n / 8) % 8) :: octDigit (n % 8) :: acc
-    else
-      Char.ofNat n :: acc
-  ) []
-
-/-- Render `Fmt` to single-char suffix `h`/`s`/`d`/`q`. -/
-def ppFmtChar : Fmt → String
-  | .h => "h"
-  | .s => "s"
-  | .d => "d"
-  | .q => "q"
+  PrintCKit.buildSymMapWith baseMangle fns
 
 /-- Prefix-free injective identifier encoding of `LeanQbe.T.Ty`. -/
 def ppTyEnc : Ty → String
@@ -225,6 +114,7 @@ def ppRetZeroInit : List Ty → String
   | [t] => ppZeroInit t
   | ts => "{" ++ String.intercalate ", " (ts.map ppZeroInit) ++ "}"
 
+/-- Wrap a C99 type definition in `#ifndef TQBE_TYPE_<name>` header guards. -/
 def guardWrap (name decl : String) : String :=
   s!"#ifndef TQBE_TYPE_{name}\n#define TQBE_TYPE_{name}\n{decl}#endif\n"
 
@@ -259,7 +149,8 @@ def collectTyDecls (emitRtPrims : Bool) (t : Ty)
     let st1 := collectTyDecls emitRtPrims a acc
     let st2 := collectTyDecls emitRtPrims b st1
     let name := ppTy (.pair a b)
-    let decl := s!"typedef struct {name} \{\n  {ppTy a} first;\n  {ppTy b} second;\n} {name};\n"
+    let decl :=
+      s!"typedef struct {name} \{\n  {ppTy a} first;\n  {ppTy b} second;\n} {name};\n"
     pushUnique name decl st2
 
 /-- Collect struct typedefs needed for multi-return signatures (`len >= 2`) and types. -/
@@ -280,24 +171,13 @@ def emitTypeDecls (emitRtPrims : Bool) (tys : List Ty) (rets : List (List Ty)) :
   ) st1
   if st2.1.isEmpty then "" else String.intercalate "\n" st2.1.toList ++ "\n"
 
-/-- Render a natural number in base-16 without prefix. -/
-def natToHex (n : Nat) : String :=
-  if n == 0 then "0"
-  else String.ofList (Nat.toDigits 16 n)
-
 /-- Render a `w`-bit unsigned natural as a C99 scalar literal or compound literal. -/
 def ppBitsNat (w n : Nat) : String :=
-  if w == 0 then
-    "(tqbe_bits_0_t){0}"
-  else if w <= 64 then
-    s!"(({ppTy (.bits w)})0x{natToHex n}ULL)"
+  if w == 0 then "(tqbe_bits_0_t){0}"
+  else if w <= 64 then s!"(({ppTy (.bits w)})0x{natToHex n}ULL)"
   else
-    let nw := (w + 63) / 64
-    let mask64 := 1 <<< 64
-    let words := (List.range nw).map fun i =>
-      let limb := (n >>> (64 * i)) % mask64
-      s!"0x{natToHex limb}ULL"
-    s!"({ppTy (.bits w)})\{\{" ++ String.intercalate ", " words ++ "}}"
+    let words := String.intercalate ", " (PrintCKit.bitsLimbsHex w n)
+    s!"({ppTy (.bits w)})\{\{{words}}}"
 
 /-- Render a `LeanQbe.T.Val t` constant as a C99 expression. -/
 def ppVal : (t : Ty) → Val t → String
@@ -307,87 +187,40 @@ def ppVal : (t : Ty) → Val t → String
   | .float .s, v => s!"tqbe_u32_to_f32(0x{natToHex v.toNat}U)"
   | .float .d, v => s!"tqbe_u64_to_f64(0x{natToHex v.toNat}ULL)"
   | .float .q, v =>
-    let mask64 := 1 <<< 64
-    let lo := v.toNat % mask64
-    let hi := v.toNat / mask64
-    s!"(tqbe_f128_t)\{\{0x{natToHex lo}ULL, 0x{natToHex hi}ULL}}"
-  | .pair a b, (va, vb) =>
-    s!"({ppTy (.pair a b)})\{{ppVal a va}, {ppVal b vb}}"
+    let words := String.intercalate ", " (PrintCKit.bitsLimbsHex 128 v.toNat)
+    s!"(tqbe_f128_t)\{\{{words}}}"
+  | .pair a b, (va, vb) => s!"({ppTy (.pair a b)})\{{ppVal a va}, {ppVal b vb}}"
 
 /-- Render an `Arg SV t` operand. -/
-def ppArg : {t : Ty} → Arg SV t → String
-  | _, .var s => s
-  | t, .imm v => ppVal t v
+def ppArg {t : Ty} (a : Arg SV t) : String :=
+  PrintCKit.ppArgWith ppVal a
 
 /-- Flatten a `Tup (Arg SV) ts` into rendered C99 expressions. -/
-def ppArgsList : {ts : List Ty} → Tup (Arg SV) ts → List String
-  | [], _ => []
-  | _ :: _, (a, as) => ppArg a :: ppArgsList as
+def ppArgsList {ts : List Ty} (as : Tup (Arg SV) ts) : List String :=
+  PrintCKit.ppArgsListWith ppVal as
 
-/-- Flatten a `Tup SV ts` into variable names. -/
-def ppTupVars : {ts : List Ty} → Tup SV ts → List String
-  | [], _ => []
-  | _ :: _, (v, vs) => v :: ppTupVars vs
-
-/-- Register a `Ty` as used during emission. -/
-def noteTy (t : Ty) : EmitM Unit :=
-  modify fun st =>
-    if st.usedTys.contains t then st else { st with usedTys := st.usedTys.push t }
-
-/-- Register a return signature list as used during emission. -/
-def noteRet (ts : List Ty) : EmitM Unit := do
-  for t in ts do noteTy t
-  modify fun st =>
-    if ts.length < 2 || st.usedRets.contains ts then st
-    else { st with usedRets := st.usedRets.push ts }
+def declCVar (t : Ty) (name : String) : String :=
+  s!"  TQBE_C_UNUSED {ppTy t} {name} = {ppZeroInit t};"
 
 /-- Allocate a fresh function-scoped local variable `v<idx>`. -/
-def freshVar (t : Ty) (pfx : String := "v") : EmitM String := do
-  noteTy t
-  let st ← get
-  let name := s!"{pfx}{st.nv}"
-  let decl := s!"  TQBE_C_UNUSED {ppTy t} {name} = {ppZeroInit t};"
-  set { st with nv := st.nv + 1, decls := st.decls.push decl }
-  pure name
-
-/-- Allocate fresh scratch variable name inside a local `do { ... } while (0);` scope. -/
-def freshScratch (pfx : String := "_s") : EmitM String :=
-  modifyGet fun st => (s!"{pfx}{st.ns}", { st with ns := st.ns + 1 })
+def freshVar (t : Ty) (pfx : String := "v") : EmitM String :=
+  PrintCKit.freshVarWith true declCVar t pfx
 
 /-- Allocate fresh local variables for a tuple of output types. -/
-def freshTup : (ts : List Ty) → EmitM (Tup SV ts)
-  | [] => pure PUnit.unit
-  | t :: ts => do
-    let v ← freshVar t
-    let vs ← freshTup ts
-    pure (v, vs)
+def freshTup (ts : List Ty) : EmitM (Tup SV ts) :=
+  PrintCKit.freshTupWith (fun t => freshVar t) ts
 
 /-- Allocate labels and hoisted block parameters for a block group signature `sig`. -/
-def allocLabels : (sig : List (List Ty)) → EmitM (Tup SL sig) :=
-  PrintUtil.allocLabelsWith
-    (modifyGet fun st => (st.nl, { st with nl := st.nl + 1 }))
-    (fun lid idx t => do
-      noteTy t
-      let name := s!"b{lid}_p{idx}"
-      let decl := s!"  TQBE_C_UNUSED {ppTy t} {name} = {ppZeroInit t};"
-      modify fun st => { st with decls := st.decls.push decl }
-      pure name)
-    (fun lid ps => (lid, s!"L_{lid}", ps))
+def allocLabels (sig : List (List Ty)) : EmitM (Tup SL sig) :=
+  PrintCKit.allocLabelsWith true declCVar sig
 
 /-- Render `CmpOp` to its `TQBE_CMP_*` enum constant. -/
 def ppCmpEnum (op : CmpOp) : String :=
   "TQBE_CMP_" ++ (PrintUtil.cmpOpName op).toUpper
 
 /-- Render `FCmpOp` to its `TQBE_FCMP_*` enum constant. -/
-def ppFCmpEnum : FCmpOp → String
-  | .eq  => "TQBE_FCMP_EQ"
-  | .ne  => "TQBE_FCMP_NE"
-  | .lt  => "TQBE_FCMP_LT"
-  | .le  => "TQBE_FCMP_LE"
-  | .gt  => "TQBE_FCMP_GT"
-  | .ge  => "TQBE_FCMP_GE"
-  | .ord => "TQBE_FCMP_ORD"
-  | .uno => "TQBE_FCMP_UNO"
+def ppFCmpEnum (op : FCmpOp) : String :=
+  "TQBE_FCMP_" ++ (PrintCKit.ppFCmpName op).toUpper
 
 /-- True iff `bswap` is valid on `t` (byte-multiple bit vectors and pairs thereof). -/
 def bswapOk : Ty → Bool
@@ -402,291 +235,207 @@ def bindLocal (t : Ty) (expr : String) (pfx : String := "_a") : EmitM (String ×
   let v ← freshScratch pfx
   pure (s!"{ppTy t} {v} = {expr};", v)
 
+def isWideLeaf : Ty → Bool
+  | .bits n => n > 64
+  | .float .q => true
+  | _ => false
+
+def leafToU64 (t : Ty) (e : String) : String :=
+  match t with
+  | .bool => s!"(({e}) ? 1ULL : 0ULL)"
+  | .bits _ => s!"(uint64_t)({e})"
+  | .float .h => s!"(uint64_t)({e}).raw"
+  | .float .s => s!"(uint64_t)tqbe_f32_to_u32({e})"
+  | .float .d => s!"tqbe_f64_to_u64({e})"
+  | .float .q | .pair _ _ => "0ULL"
+
+def u64ToLeaf (t : Ty) (e : String) : String :=
+  match t with
+  | .bool => s!"(({e}) != 0ULL)"
+  | .bits _ => s!"({ppTy t}){e}"
+  | .float .h => s!"tqbe_u16_to_f16((uint16_t){e})"
+  | .float .s => s!"tqbe_u32_to_f32((uint32_t){e})"
+  | .float .d => s!"tqbe_u64_to_f64({e})"
+  | .float .q | .pair _ _ => ppZeroInit t
+
 /-- Emit recursive leaf-wise pack statements from `expr : t` into packed `uint64_t` buffer `pk`. -/
 def emitPackAux (pk : String) (off : Nat) (t : Ty) (expr : String) : EmitM String := do
   noteTy t
   match t with
-  | .bool => pure s!"tqbe_pk_insert_u64({pk}, {off}U, 1U, ({expr}) ? 1ULL : 0ULL);"
-  | .bits n =>
-    if n == 0 then pure s!"(void)({expr});"
-    else if n <= 64 then pure s!"tqbe_pk_insert_u64({pk}, {off}U, {n}U, (uint64_t)({expr}));"
-    else
-      let (d, v) ← bindLocal t expr "_pkv"
-      pure s!"{d} tqbe_pk_insert_bv({pk}, {off}U, {n}U, {v}.data);"
-  | .float .h => pure s!"tqbe_pk_insert_u64({pk}, {off}U, 16U, (uint64_t)({expr}).raw);"
-  | .float .s =>
-    pure s!"tqbe_pk_insert_u64({pk}, {off}U, 32U, (uint64_t)tqbe_f32_to_u32({expr}));"
-  | .float .d => pure s!"tqbe_pk_insert_u64({pk}, {off}U, 64U, tqbe_f64_to_u64({expr}));"
-  | .float .q =>
-    let (d, v) ← bindLocal t expr "_pkv"
-    pure s!"{d} tqbe_pk_insert_bv({pk}, {off}U, 128U, {v}.data);"
   | .pair a b =>
     let (d, v) ← bindLocal (.pair a b) expr "_pkp"
     let s1 ← emitPackAux pk off a s!"{v}.first"
     let s2 ← emitPackAux pk (off + a.size) b s!"{v}.second"
     pure s!"{d} {s1} {s2}"
+  | .bits 0 => pure s!"(void)({expr});"
+  | _ =>
+    if isWideLeaf t then
+      let (d, v) ← bindLocal t expr "_pkv"
+      pure s!"{d} tqbe_pk_insert_bv({pk}, {off}U, {t.size}U, {v}.data);"
+    else
+      pure s!"tqbe_pk_insert_u64({pk}, {off}U, {t.size}U, {leafToU64 t expr});"
 
 /-- Emit recursive leaf-wise unpack statements from packed `uint64_t` buffer `pk` into `lval`. -/
 def emitUnpackAux (pk : String) (off : Nat) (t : Ty) (lval : String) : EmitM String := do
   noteTy t
   match t with
-  | .bool => pure s!"{lval} = (tqbe_pk_extract_u64({pk}, {off}U, 1U) != 0ULL);"
-  | .bits n =>
-    if n == 0 then pure s!"{lval} = (tqbe_bits_0_t)\{0};"
-    else if n <= 64 then
-      pure s!"{lval} = ({ppTy (.bits n)})tqbe_pk_extract_u64({pk}, {off}U, {n}U);"
-    else pure s!"tqbe_pk_extract_bv({lval}.data, {n}U, {pk}, {off}U);"
-  | .float .h =>
-    pure s!"{lval} = tqbe_u16_to_f16((uint16_t)tqbe_pk_extract_u64({pk}, {off}U, 16U));"
-  | .float .s =>
-    pure s!"{lval} = tqbe_u32_to_f32((uint32_t)tqbe_pk_extract_u64({pk}, {off}U, 32U));"
-  | .float .d =>
-    pure s!"{lval} = tqbe_u64_to_f64(tqbe_pk_extract_u64({pk}, {off}U, 64U));"
-  | .float .q => pure s!"tqbe_pk_extract_bv({lval}.data, 128U, {pk}, {off}U);"
   | .pair a b =>
     let s1 ← emitUnpackAux pk off a s!"{lval}.first"
     let s2 ← emitUnpackAux pk (off + a.size) b s!"{lval}.second"
     pure s!"{s1} {s2}"
+  | .bits 0 => pure s!"{lval} = (tqbe_bits_0_t)\{0};"
+  | _ =>
+    if isWideLeaf t then
+      pure s!"tqbe_pk_extract_bv({lval}.data, {t.size}U, {pk}, {off}U);"
+    else
+      pure s!"{lval} = {u64ToLeaf t s!"tqbe_pk_extract_u64({pk}, {off}U, {t.size}U)"};"
 
-def wrapDo (stmts : String) : String :=
-  "  do { " ++ stmts ++ " } while (0);\n"
+def emitPairwise (t : Ty) (dst : String) (args : List (Ty × String))
+    (leaf : Ty → String → List String → EmitM String) : EmitM String := do
+  noteTy t
+  match t with
+  | .pair x y =>
+    let bound ← args.zipIdx.mapM fun ((at_, a), i) => bindLocal at_ a s!"_p{i}"
+    let decls := String.intercalate " " (bound.map (·.1))
+    let splitArgs (isFirst : Bool) :=
+      (args.map (·.1)).zip (bound.map (·.2)) |>.map fun (at_, v) =>
+        let sub := match at_ with
+          | .pair a b => if isFirst then a else b
+          | u => u
+        (sub, s!"{v}" ++ if isFirst then ".first" else ".second")
+    let s1 ← emitPairwise x s!"{dst}.first" (splitArgs true) leaf
+    let s2 ← emitPairwise y s!"{dst}.second" (splitArgs false) leaf
+    pure s!"{decls} {s1} {s2}"
+  | _ => leaf t dst (args.map (·.2))
+
+def emitBitLeaf (kind : String) (extraTail : List String)
+    (u : Ty) (dst : String) (args : List String) : EmitM String := do
+  if isWideLeaf u then
+    let bound ← args.zipIdx.mapM fun (a, i) => bindLocal u a s!"_b{i}"
+    let decls := String.intercalate " " (bound.map (·.1))
+    let vas := bound.map fun (_, v) => s!"{v}.data"
+    let callArgs := String.intercalate ", " (vas ++ extraTail ++ [s!"{u.size}U"])
+    pure s!"{decls} tqbe_bv_{kind}({dst}.data, {callArgs});"
+  else
+    let callArgs := String.intercalate ", " (s!"{u.size}U" :: args.map (leafToU64 u) ++ extraTail)
+    pure s!"{dst} = {u64ToLeaf u s!"tqbe_u_{kind}({callArgs})"};"
+
+def emitUnaryBitOp (kind : String) (t : Ty) (dst a : String) : EmitM String :=
+  emitPairwise t dst [(t, a)] fun u d xs =>
+    let x := xs.headD ""
+    match u with
+    | .bool => match kind with
+      | "neg" | "bswap" => pure s!"{d} = {x};"
+      | "not" => pure s!"{d} = !({x});"
+      | _ => pure "TQBE_C_UB(\"unary op bool\");"
+    | .bits 0 => pure s!"(void)({x}); {d} = (tqbe_bits_0_t)\{0};"
+    | .float _ =>
+      if kind != "not" && kind != "neg" && kind != "bswap" then
+        pure s!"(void)({x}); TQBE_C_UB(\"unary int op on float\");"
+      else emitBitLeaf kind [] u d [x]
+    | _ => emitBitLeaf kind [] u d [x]
 
 /-- Emit recursive unary integer/bitwise operation assignment `dst = op(a)`. -/
-def emitUnIntOp (kind : String) (t : Ty) (dst a : String) : EmitM String := do
-  noteTy t
-  match t with
-  | .bool =>
-    match kind with
-    | "neg" => pure s!"{dst} = {a};"
-    | "not" => pure s!"{dst} = !({a});"
-    | _ => pure s!"TQBE_C_UB(\"unary op bool\");"
-  | .bits n =>
-    if n == 0 then pure s!"(void)({a}); {dst} = (tqbe_bits_0_t)\{0};"
-    else if n <= 64 then
-      pure s!"{dst} = ({ppTy t})tqbe_u_{kind}({n}U, (uint64_t)({a}));"
-    else
-      let (d, va) ← bindLocal t a "_ua"
-      pure s!"{d} tqbe_bv_{kind}({dst}.data, {va}.data, {n}U);"
-  | .float f =>
-    if kind == "not" then
-      match f with
-      | .h => pure s!"{dst} = tqbe_u16_to_f16((uint16_t)tqbe_u_not(16U, ({a}).raw));"
-      | .s =>
-        pure s!"{dst} = tqbe_u32_to_f32((uint32_t)tqbe_u_not(32U, tqbe_f32_to_u32({a})));"
-      | .d => pure s!"{dst} = tqbe_u64_to_f64(tqbe_u_not(64U, tqbe_f64_to_u64({a})));"
-      | .q =>
-        let (d, va) ← bindLocal t a "_ua"
-        pure s!"{d} tqbe_bv_not({dst}.data, {va}.data, 128U);"
-    else
-      pure s!"(void)({a}); TQBE_C_UB(\"unary int op on float\");"
-  | .pair x y =>
-    let (d, va) ← bindLocal t a "_up"
-    let s1 ← emitUnIntOp kind x s!"{dst}.first" s!"{va}.first"
-    let s2 ← emitUnIntOp kind y s!"{dst}.second" s!"{va}.second"
-    pure s!"{d} {s1} {s2}"
+def emitUnIntOp (kind : String) (t : Ty) (dst a : String) : EmitM String :=
+  if kind == "bswap" then do
+    noteTy t
+    match t with
+    | .bool => pure "TQBE_C_UB(\"unary op bool\");"
+    | .float _ => pure s!"(void)({a}); TQBE_C_UB(\"unary int op on float\");"
+    | _ => emitUnaryBitOp kind t dst a
+  else emitUnaryBitOp kind t dst a
 
 /-- Emit recursive binary integer/bitwise/shift operation assignment `dst = op(a, b)`. -/
-def emitBinIntOp (kind : String) (allowFloat : Bool) (t : Ty) (dst a b : String) :
-    EmitM String := do
-  noteTy t
-  match t with
-  | .bool =>
-    let expr ← match kind with
-      | "add" | "sub" | "xor" => pure s!"(({a}) != ({b}))"
-      | "mul" | "and" => pure s!"(({a}) && ({b}))"
-      | "or" => pure s!"(({a}) || ({b}))"
-      | "shl" | "lshr" | "ashr" | "rotl" | "rotr" => pure s!"((void)({b}), ({a}))"
-      | _ => pure "false"
-    pure s!"{dst} = {expr};"
-  | .bits n =>
-    if n == 0 then pure s!"(void)({a}); (void)({b}); {dst} = (tqbe_bits_0_t)\{0};"
-    else if n <= 64 then
-      pure s!"{dst} = ({ppTy t})tqbe_u_{kind}({n}U, (uint64_t)({a}), (uint64_t)({b}));"
-    else
-      let (da, va) ← bindLocal t a "_ba"
-      let (db, vb) ← bindLocal t b "_bb"
-      pure s!"{da} {db} tqbe_bv_{kind}({dst}.data, {va}.data, {vb}.data, {n}U);"
-  | .float f =>
-    if !allowFloat then
-      pure s!"(void)({a}); (void)({b}); TQBE_C_UB(\"int op on float\");"
-    else
-      match f with
-      | .h =>
-        pure s!"{dst} = tqbe_u16_to_f16((uint16_t)tqbe_u_{kind}(16U, ({a}).raw, ({b}).raw));"
-      | .s =>
-        let e := s!"tqbe_u_{kind}(32U, tqbe_f32_to_u32({a}), tqbe_f32_to_u32({b}))"
-        pure s!"{dst} = tqbe_u32_to_f32((uint32_t){e});"
-      | .d =>
-        let e := s!"tqbe_u_{kind}(64U, tqbe_f64_to_u64({a}), tqbe_f64_to_u64({b}))"
-        pure s!"{dst} = tqbe_u64_to_f64({e});"
-      | .q =>
-        let (da, va) ← bindLocal t a "_ba"
-        let (db, vb) ← bindLocal t b "_bb"
-        pure s!"{da} {db} tqbe_bv_{kind}({dst}.data, {va}.data, {vb}.data, 128U);"
-  | .pair x y =>
-    let (da, va) ← bindLocal t a "_bpa"
-    let (db, vb) ← bindLocal t b "_bpb"
-    let s1 ← emitBinIntOp kind allowFloat x s!"{dst}.first" s!"{va}.first" s!"{vb}.first"
-    let s2 ← emitBinIntOp kind allowFloat y s!"{dst}.second" s!"{va}.second" s!"{vb}.second"
-    pure s!"{da} {db} {s1} {s2}"
+def emitBinIntOp (kind : String) (_allowFloat : Bool) (t : Ty) (dst a b : String) :
+    EmitM String :=
+  emitPairwise t dst [(t, a), (t, b)] fun u d xs =>
+    match u, xs with
+    | .bool, [x, y] =>
+      let expr := match kind with
+        | "add" | "sub" | "xor" => s!"(({x}) != ({y}))"
+        | "mul" | "and" => s!"(({x}) && ({y}))"
+        | "or" => s!"(({x}) || ({y}))"
+        | "shl" | "lshr" | "ashr" | "rotl" | "rotr" => s!"((void)({y}), ({x}))"
+        | _ => "false"
+      pure s!"{d} = {expr};"
+    | .bits 0, [x, y] => pure s!"(void)({x}); (void)({y}); {d} = (tqbe_bits_0_t)\{0};"
+    | _, [x, y] => emitBitLeaf kind [] u d [x, y]
+    | _, _ => pure ""
 
 /-- Emit recursive `ternlog` assignment `dst = ternlog(a, b, c, imm)`. -/
-def emitTernlog (t : Ty) (imm : Nat) (dst a b c : String) : EmitM String := do
-  noteTy t
-  match t with
-  | .bool =>
-    let (da, va) ← bindLocal t a "_ta"
-    let (db, vb) ← bindLocal t b "_tb"
-    let (dc, vc) ← bindLocal t c "_tc"
-    let idx := s!"(({va} ? 4U : 0U) | ({vb} ? 2U : 0U) | ({vc} ? 1U : 0U))"
-    pure s!"{da} {db} {dc} {dst} = ((({imm}U >> {idx}) & 1U) != 0U);"
-  | .bits n =>
-    if n == 0 then pure s!"(void)({a}); (void)({b}); (void)({c}); {dst} = (tqbe_bits_0_t)\{0};"
-    else if n <= 64 then
-      let e := s!"tqbe_u_ternlog({n}U, (uint64_t)({a}), (uint64_t)({b}), (uint64_t)({c}), {imm}U)"
-      pure s!"{dst} = ({ppTy t}){e};"
-    else
-      let (da, va) ← bindLocal t a "_ta"
-      let (db, vb) ← bindLocal t b "_tb"
-      let (dc, vc) ← bindLocal t c "_tc"
-      let call := s!"tqbe_bv_ternlog({dst}.data, {va}.data, {vb}.data, {vc}.data, {imm}U, {n}U);"
-      pure s!"{da} {db} {dc} {call}"
-  | .float .h =>
-    let e := s!"tqbe_u_ternlog(16U, ({a}).raw, ({b}).raw, ({c}).raw, {imm}U)"
-    pure s!"{dst} = tqbe_u16_to_f16((uint16_t){e});"
-  | .float .s =>
-    let ua := s!"tqbe_f32_to_u32({a})"
-    let ub := s!"tqbe_f32_to_u32({b})"
-    let uc := s!"tqbe_f32_to_u32({c})"
-    pure s!"{dst} = tqbe_u32_to_f32((uint32_t)tqbe_u_ternlog(32U, {ua}, {ub}, {uc}, {imm}U));"
-  | .float .d =>
-    let ua := s!"tqbe_f64_to_u64({a})"
-    let ub := s!"tqbe_f64_to_u64({b})"
-    let uc := s!"tqbe_f64_to_u64({c})"
-    pure s!"{dst} = tqbe_u64_to_f64(tqbe_u_ternlog(64U, {ua}, {ub}, {uc}, {imm}U));"
-  | .float .q =>
-    let (da, va) ← bindLocal t a "_ta"
-    let (db, vb) ← bindLocal t b "_tb"
-    let (dc, vc) ← bindLocal t c "_tc"
-    let call := s!"tqbe_bv_ternlog({dst}.data, {va}.data, {vb}.data, {vc}.data, {imm}U, 128U);"
-    pure s!"{da} {db} {dc} {call}"
-  | .pair x y =>
-    let (da, va) ← bindLocal t a "_tpa"
-    let (db, vb) ← bindLocal t b "_tpb"
-    let (dc, vc) ← bindLocal t c "_tpc"
-    let s1 ← emitTernlog x imm s!"{dst}.first" s!"{va}.first" s!"{vb}.first" s!"{vc}.first"
-    let s2 ← emitTernlog y imm s!"{dst}.second" s!"{va}.second" s!"{vb}.second" s!"{vc}.second"
-    pure s!"{da} {db} {dc} {s1} {s2}"
+def emitTernlog (t : Ty) (imm : Nat) (dst a b c : String) : EmitM String :=
+  emitPairwise t dst [(t, a), (t, b), (t, c)] fun u d xs =>
+    match u, xs with
+    | .bool, [x, y, z] => do
+      let (dx, vx) ← bindLocal u x "_ta"
+      let (dy, vy) ← bindLocal u y "_tb"
+      let (dz, vz) ← bindLocal u z "_tc"
+      let idx := s!"(({vx} ? 4U : 0U) | ({vy} ? 2U : 0U) | ({vz} ? 1U : 0U))"
+      pure s!"{dx} {dy} {dz} {d} = ((({imm}U >> {idx}) & 1U) != 0U);"
+    | .bits 0, [x, y, z] =>
+      pure s!"(void)({x}); (void)({y}); (void)({z}); {d} = (tqbe_bits_0_t)\{0};"
+    | _, [x, y, z] => emitBitLeaf "ternlog" [s!"{imm}U"] u d [x, y, z]
+    | _, _ => pure ""
 
 /-- Emit recursive `cmp` assignment `dst = cmp(op, a, b)`. -/
-def emitCmpOp (op : CmpOp) (t : Ty) (dst a b : String) : EmitM String := do
-  noteTy t
+def emitCmpOp (op : CmpOp) (t : Ty) (dst a b : String) : EmitM String :=
   let opE := ppCmpEnum op
-  match t with
-  | .bool => pure s!"{dst} = tqbe_bool_cmp({opE}, {a}, {b});"
-  | .bits n =>
-    if n == 0 then pure s!"(void)({a}); (void)({b}); {dst} = tqbe_u_cmp({opE}, 0U, 0ULL, 0ULL);"
-    else if n <= 64 then
-      pure s!"{dst} = tqbe_u_cmp({opE}, {n}U, (uint64_t)({a}), (uint64_t)({b}));"
-    else
-      let (da, va) ← bindLocal t a "_ca"
-      let (db, vb) ← bindLocal t b "_cb"
-      pure s!"{da} {db} {dst} = tqbe_bv_cmp({opE}, {n}U, {va}.data, {vb}.data);"
-  | .float _ => pure s!"(void)({a}); (void)({b}); TQBE_C_UB(\"int cmp on float\");"
-  | .pair x y =>
-    let (da, va) ← bindLocal t a "_cpa"
-    let (db, vb) ← bindLocal t b "_cpb"
-    let s1 ← emitCmpOp op x s!"{dst}.first" s!"{va}.first" s!"{vb}.first"
-    let s2 ← emitCmpOp op y s!"{dst}.second" s!"{va}.second" s!"{vb}.second"
-    pure s!"{da} {db} {s1} {s2}"
+  emitPairwise t dst [(t, a), (t, b)] fun u d xs =>
+    match u, xs with
+    | .bool, [x, y] => pure s!"{d} = tqbe_bool_cmp({opE}, {x}, {y});"
+    | .bits 0, [x, y] => pure s!"(void)({x}); (void)({y}); {d} = tqbe_u_cmp({opE}, 0U, 0ULL, 0ULL);"
+    | _, [x, y] =>
+      if isWideLeaf u then do
+        let (dx, vx) ← bindLocal u x "_ca"
+        let (dy, vy) ← bindLocal u y "_cb"
+        pure s!"{dx} {dy} {d} = tqbe_bv_cmp({opE}, {u.size}U, {vx}.data, {vy}.data);"
+      else pure s!"{d} = tqbe_u_cmp({opE}, {u.size}U, {leafToU64 u x}, {leafToU64 u y});"
+    | _, _ => pure ""
 
 /-- Emit recursive `blend` assignment `dst = blend(mask, a, b)`. -/
-def emitBlendOp (t : Ty) (dst m a b : String) : EmitM String := do
-  noteTy t
-  match t with
-  | .pair x y =>
-    let mt := Ty.mask (.pair x y)
-    let (dm, vm) ← bindLocal mt m "_bm"
-    let (da, va) ← bindLocal t a "_ba"
-    let (db, vb) ← bindLocal t b "_bb"
-    let s1 ← emitBlendOp x s!"{dst}.first" s!"{vm}.first" s!"{va}.first" s!"{vb}.first"
-    let s2 ← emitBlendOp y s!"{dst}.second" s!"{vm}.second" s!"{va}.second" s!"{vb}.second"
-    pure s!"{dm} {da} {db} {s1} {s2}"
-  | _ => pure s!"{dst} = ({m}) ? ({a}) : ({b});"
+def emitBlendOp (t : Ty) (dst m a b : String) : EmitM String :=
+  emitPairwise t dst [(Ty.mask t, m), (t, a), (t, b)] fun _ d xs =>
+    match xs with
+    | [vm, va, vb] => pure s!"{d} = ({vm}) ? ({va}) : ({vb});"
+    | _ => pure ""
 
 /-- Emit recursive `bswap` assignment `dst = bswap(a)`. -/
-def emitBswapOp (t : Ty) (dst a : String) : EmitM String := do
-  noteTy t
-  if !bswapOk t then
-    pure s!"(void)({a}); TQBE_C_UB(\"bswap on invalid ty\");"
-  else
-    match t with
-    | .bits n =>
-      if n == 0 then pure s!"(void)({a}); {dst} = (tqbe_bits_0_t)\{0};"
-      else if n <= 64 then pure s!"{dst} = ({ppTy t})tqbe_u_bswap({n}U, (uint64_t)({a}));"
-      else
-        let (da, va) ← bindLocal t a "_bsw"
-        pure s!"{da} tqbe_bv_bswap({dst}.data, {va}.data, {n}U);"
-    | .pair x y =>
-      let (da, va) ← bindLocal t a "_bsp"
-      let s1 ← emitBswapOp x s!"{dst}.first" s!"{va}.first"
-      let s2 ← emitBswapOp y s!"{dst}.second" s!"{va}.second"
-      pure s!"{da} {s1} {s2}"
-    | _ => pure s!"(void)({a}); TQBE_C_UB(\"bswap on invalid ty\");"
+def emitBswapOp (t : Ty) (dst a : String) : EmitM String :=
+  emitUnaryBitOp "bswap" t dst a
 
 /-- Emit recursive floating-point unary/binary/ternary/cmp operation. -/
 def emitFloatOp (kind : String) (fcmpOp? : Option FCmpOp) (t : Ty) (dst : String)
-    (args : List String) : EmitM String := do
-  noteTy t
-  if !t.isFloatTree then
-    let voids := String.intercalate " " (args.map fun x => s!"(void)({x});")
-    pure s!"{voids} TQBE_C_UB(\"float op on nonfloat\");"
+    (args : List String) : EmitM String :=
+  if args.isEmpty || args.length > 3 then do
+    noteTy t
+    pure "TQBE_C_UB(\"bad float arity\");"
   else
-    match t, args with
-    | .float f, [a] =>
-      let fc := ppFmtChar f
-      pure s!"{dst} = tqbe_{kind}_{fc}({a});"
-    | .float f, [a, b] =>
-      let fc := ppFmtChar f
-      match fcmpOp? with
-      | some op => pure s!"{dst} = tqbe_fcmp_{fc}({ppFCmpEnum op}, {a}, {b});"
-      | none => pure s!"{dst} = tqbe_{kind}_{fc}({a}, {b});"
-    | .float f, [a, b, c] =>
-      let fc := ppFmtChar f
-      pure s!"{dst} = tqbe_{kind}_{fc}({a}, {b}, {c});"
-    | .pair x y, [a] =>
-      let (da, va) ← bindLocal t a "_fa"
-      let s1 ← emitFloatOp kind fcmpOp? x s!"{dst}.first" [s!"{va}.first"]
-      let s2 ← emitFloatOp kind fcmpOp? y s!"{dst}.second" [s!"{va}.second"]
-      pure s!"{da} {s1} {s2}"
-    | .pair x y, [a, b] =>
-      let (da, va) ← bindLocal t a "_fa"
-      let (db, vb) ← bindLocal t b "_fb"
-      let s1 ← emitFloatOp kind fcmpOp? x s!"{dst}.first" [s!"{va}.first", s!"{vb}.first"]
-      let s2 ← emitFloatOp kind fcmpOp? y s!"{dst}.second" [s!"{va}.second", s!"{vb}.second"]
-      pure s!"{da} {db} {s1} {s2}"
-    | .pair x y, [a, b, c] =>
-      let (da, va) ← bindLocal t a "_fa"
-      let (db, vb) ← bindLocal t b "_fb"
-      let (dc, vc) ← bindLocal t c "_fc"
-      let as1 := [s!"{va}.first", s!"{vb}.first", s!"{vc}.first"]
-      let as2 := [s!"{va}.second", s!"{vb}.second", s!"{vc}.second"]
-      let s1 ← emitFloatOp kind fcmpOp? x s!"{dst}.first" as1
-      let s2 ← emitFloatOp kind fcmpOp? y s!"{dst}.second" as2
-      pure s!"{da} {db} {dc} {s1} {s2}"
-    | _, _ => pure "TQBE_C_UB(\"bad float arity\");"
+    emitPairwise t dst (args.map (t, ·)) fun u d xs =>
+      match u with
+      | .float f =>
+        let fc := ppFmtChar f
+        match xs, fcmpOp? with
+        | [a, b], some op => pure s!"{d} = tqbe_fcmp_{fc}({ppFCmpEnum op}, {a}, {b});"
+        | _, none => pure s!"{d} = tqbe_{kind}_{fc}({String.intercalate ", " xs});"
+        | _, _ => pure "TQBE_C_UB(\"bad float arity\");"
+      | .bool | .bits _ =>
+        match xs, fcmpOp? with
+        | _, some _ =>
+          let voids := String.intercalate " " (xs.map fun x => s!"(void)({x});")
+          pure s!"{voids} {d} = false;"
+        | a :: rest, none =>
+          let voids := String.intercalate " " (rest.map fun x => s!"(void)({x});")
+          let sep := if voids.isEmpty then "" else s!" {voids}"
+          pure s!"{d} = {a};{sep}"
+        | [], _ => pure "TQBE_C_UB(\"bad float arity\");"
+      | .pair _ _ => pure ""
 
 /-- Emit `zext`, `sext`, or `trunc` between `.bits m` and `.bits n`. -/
 def emitWidthConv (kind : String) (m n : Nat) (dst a : String) : EmitM String := do
   noteTy (.bits m)
   noteTy (.bits n)
-  let bad := (kind != "trunc" && m > n) || (kind == "trunc" && m < n)
-  if bad then
-    pure s!"  (void)({a}); TQBE_C_UB(\"{kind} invalid direction\");\n"
-  else if n == 0 then
-    pure s!"  (void)({a}); {dst} = (tqbe_bits_0_t)\{0};\n"
-  else if m == 0 then
-    pure s!"  (void)({a}); {dst} = {ppZeroInit (.bits n)};\n"
+  if n == 0 then pure s!"  (void)({a}); {dst} = (tqbe_bits_0_t)\{0};\n"
+  else if m == 0 then pure s!"  (void)({a}); {dst} = {ppZeroInit (.bits n)};\n"
   else if m <= 64 && n <= 64 then
     pure s!"  {dst} = ({ppTy (.bits n)})tqbe_u_{kind}({m}U, {n}U, (uint64_t)({a}));\n"
   else if m <= 64 && n > 64 then
@@ -734,37 +483,34 @@ def emitBitsDiv (kind : String) (n : Nat) (dst a b : String) : EmitM String := d
 def emitCarryOrMulw (kind : String) (n : Nat) (v1 v2 a b : String) (c? : Option String) :
     EmitM String := do
   noteTy (.bits n)
-  match c? with
-  | some c =>
-    if n == 0 then
-      pure s!"  (void)({a}); (void)({b}); {v1} = (tqbe_bits_0_t)\{0}; {v2} = ({c});\n"
-    else if n <= 64 then
+  if n == 0 then
+    let r2 := match c? with | some c => s!"({c})" | none => "(tqbe_bits_0_t){0}"
+    pure s!"  (void)({a}); (void)({b}); {v1} = (tqbe_bits_0_t)\{0}; {v2} = {r2};\n"
+  else if n <= 64 then
+    match c? with
+    | some c =>
       let cb ← freshScratch "_cb"
       let rd ← freshScratch "_cr"
       let stmt := s!"bool {cb} = false; uint64_t {rd} = tqbe_u_{kind}({n}U, (uint64_t)({a}), "
         ++ s!"(uint64_t)({b}), ({c}), &{cb}); {v1} = ({ppTy (.bits n)}){rd}; {v2} = {cb};"
       pure (wrapDo stmt)
-    else
-      let (da, va) ← bindLocal (.bits n) a "_ca"
-      let (db, vb) ← bindLocal (.bits n) b "_cbv"
-      let cb ← freshScratch "_cb"
-      let stmt := s!"{da} {db} bool {cb} = false; tqbe_bv_{kind}({v1}.data, &{cb}, "
-        ++ s!"{va}.data, {vb}.data, ({c}), {n}U); {v2} = {cb};"
-      pure (wrapDo stmt)
-  | none =>
-    if n == 0 then
-      pure (s!"  (void)({a}); (void)({b}); {v1} = (tqbe_bits_0_t)\{0}; "
-        ++ s!"{v2} = (tqbe_bits_0_t)\{0};\n")
-    else if n <= 64 then
+    | none =>
       let hi ← freshScratch "_hi"
       let lo ← freshScratch "_lo"
       let stmt := s!"uint64_t {hi} = 0ULL; uint64_t {lo} = tqbe_u_{kind}({n}U, "
         ++ s!"(uint64_t)({a}), (uint64_t)({b}), &{hi}); "
         ++ s!"{v1} = ({ppTy (.bits n)}){lo}; {v2} = ({ppTy (.bits n)}){hi};"
       pure (wrapDo stmt)
-    else
-      let (da, va) ← bindLocal (.bits n) a "_ma"
-      let (db, vb) ← bindLocal (.bits n) b "_mb"
+  else
+    let (da, va) ← bindLocal (.bits n) a "_ca"
+    let (db, vb) ← bindLocal (.bits n) b "_cbv"
+    match c? with
+    | some c =>
+      let cb ← freshScratch "_cb"
+      let stmt := s!"{da} {db} bool {cb} = false; tqbe_bv_{kind}({v1}.data, &{cb}, "
+        ++ s!"{va}.data, {vb}.data, ({c}), {n}U); {v2} = {cb};"
+      pure (wrapDo stmt)
+    | none =>
       pure (wrapDo s!"{da} {db} tqbe_bv_{kind}({v1}.data, {v2}.data, {va}.data, {vb}.data, {n}U);")
 
 /-- Emit `shufd` / `shufb` / `alignr` / `blendw` using bit packing into `uint64_t[]`. -/
@@ -774,33 +520,24 @@ def emitSimdOp (kind : String) (t : Ty) (dst a : String) (b? : Option String)
   let n := t.size
   if n == 0 || n % 128 != 0 then
     let vb := match b? with | some b => s!" (void)({b});" | none => ""
-    pure s!"  (void)({a});{vb} TQBE_C_UB(\"{kind} invalid bit width\");\n"
+    pure s!"  {dst} = {a};{vb}\n"
+  else if b?.isNone && imm?.isNone then pure ""
   else
     let nw := (n + 63) / 64
     let pa ← freshScratch "_sa"
     let pd ← freshScratch "_sd"
     let pka ← emitPackAux pa 0 t a
     let upk ← emitUnpackAux pd 0 t dst
-    match b?, imm? with
-    | none, some imm =>
-      let decl := s!"uint64_t {pa}[{nw}] = \{0}; uint64_t {pd}[{nw}] = \{0};"
-      let call := s!"tqbe_bv_{kind}({pd}, {pa}, {imm}U, {n}U);"
-      pure (wrapDo s!"{decl} {pka} {call} {upk}")
-    | some b, none =>
-      let pb ← freshScratch "_sb"
-      let pkb ← emitPackAux pb 0 t b
-      let decl := s!"uint64_t {pa}[{nw}] = \{0}; uint64_t {pb}[{nw}] = \{0}; "
-        ++ s!"uint64_t {pd}[{nw}] = \{0};"
-      let call := s!"tqbe_bv_{kind}({pd}, {pa}, {pb}, {n}U);"
-      pure (wrapDo s!"{decl} {pka} {pkb} {call} {upk}")
-    | some b, some imm =>
-      let pb ← freshScratch "_sb"
-      let pkb ← emitPackAux pb 0 t b
-      let decl := s!"uint64_t {pa}[{nw}] = \{0}; uint64_t {pb}[{nw}] = \{0}; "
-        ++ s!"uint64_t {pd}[{nw}] = \{0};"
-      let call := s!"tqbe_bv_{kind}({pd}, {pa}, {pb}, {imm}U, {n}U);"
-      pure (wrapDo s!"{decl} {pka} {pkb} {call} {upk}")
-    | none, none => pure ""
+    let (pbDecl, pbPack, pbArg) ← match b? with
+      | none => pure ("", "", [])
+      | some b => do
+        let pb ← freshScratch "_sb"
+        let pkb ← emitPackAux pb 0 t b
+        pure (s!" uint64_t {pb}[{nw}] = \{0};", s!" {pkb}", [pb])
+    let immArg := match imm? with | none => [] | some imm => [s!"{imm}U"]
+    let callArgs := String.intercalate ", " ([pd, pa] ++ pbArg ++ immArg ++ [s!"{n}U"])
+    let decl := s!"uint64_t {pa}[{nw}] = \{0};{pbDecl} uint64_t {pd}[{nw}] = \{0};"
+    pure (wrapDo s!"{decl} {pka}{pbPack} tqbe_bv_{kind}({callArgs}); {upk}")
 
 /-- Emit `sha256rnds2` / `sha256msg1` / `sha256msg2` on `v4i32`. -/
 def emitShaOp (fnName : String) (dst : String) (args : List String) : EmitM String := do
@@ -822,286 +559,197 @@ def emitShaOp (fnName : String) (dst : String) (args : List String) : EmitM Stri
     ++ s!"{dst}.second.first = {out}[2]; {dst}.second.second = {out}[3];"
   pure (wrapDo (String.intercalate " " decls ++ s!" {outDecl} {call} {assign}"))
 
-/-- Render any `OpCode sig rs` statement binding `outs` from `args`. -/
-def ppOpCode : {sig rs : List Ty} → OpCode sig rs → Tup SV rs → Tup (Arg SV) sig →
-    EmitM String
-  | _, _, .copy t, (v, _), (a, _) => do
-    noteTy t
-    pure s!"  {v} = {ppArg a};\n"
-  | _, _, .add t, (v, _), (a, b, _) =>
-    wrapDo <$> emitBinIntOp "add" false t v (ppArg a) (ppArg b)
-  | _, _, .sub t, (v, _), (a, b, _) =>
-    wrapDo <$> emitBinIntOp "sub" false t v (ppArg a) (ppArg b)
-  | _, _, .mul t, (v, _), (a, b, _) =>
-    wrapDo <$> emitBinIntOp "mul" false t v (ppArg a) (ppArg b)
-  | _, _, .neg t, (v, _), (a, _) =>
-    wrapDo <$> emitUnIntOp "neg" t v (ppArg a)
-  | _, _, .and t, (v, _), (a, b, _) =>
-    wrapDo <$> emitBinIntOp "and" true t v (ppArg a) (ppArg b)
-  | _, _, .or t, (v, _), (a, b, _) =>
-    wrapDo <$> emitBinIntOp "or" true t v (ppArg a) (ppArg b)
-  | _, _, .xor t, (v, _), (a, b, _) =>
-    wrapDo <$> emitBinIntOp "xor" true t v (ppArg a) (ppArg b)
-  | _, _, .not t, (v, _), (a, _) =>
-    wrapDo <$> emitUnIntOp "not" t v (ppArg a)
-  | _, _, .ternlog t imm, (v, _), (a, b, c, _) =>
-    wrapDo <$> emitTernlog t imm.toNat v (ppArg a) (ppArg b) (ppArg c)
-  | _, _, .shl t, (v, _), (a, s, _) =>
-    wrapDo <$> emitBinIntOp "shl" false t v (ppArg a) (ppArg s)
-  | _, _, .lshr t, (v, _), (a, s, _) =>
-    wrapDo <$> emitBinIntOp "lshr" false t v (ppArg a) (ppArg s)
-  | _, _, .ashr t, (v, _), (a, s, _) =>
-    wrapDo <$> emitBinIntOp "ashr" false t v (ppArg a) (ppArg s)
-  | _, _, .rotl t, (v, _), (a, s, _) =>
-    wrapDo <$> emitBinIntOp "rotl" false t v (ppArg a) (ppArg s)
-  | _, _, .rotr t, (v, _), (a, s, _) =>
-    wrapDo <$> emitBinIntOp "rotr" false t v (ppArg a) (ppArg s)
-  | _, _, .fshl n, (v, _), (a, b, c, _) => do
-    noteTy (.bits n)
-    if n == 0 then
-      let vs := s!"(void)({ppArg a}); (void)({ppArg b}); (void)({ppArg c});"
-      pure s!"  {vs} {v} = {ppZeroInit (.bits 0)};\n"
-    else if n <= 64 then
-      let call :=
-        s!"tqbe_u_fshl({n}U, (uint64_t)({ppArg a}), (uint64_t)({ppArg b}), (uint64_t)({ppArg c}))"
-      pure s!"  {v} = ({ppTy (.bits n)}){call};\n"
+def cSimdCfg : PrintCKit.SimdCfg EmitM where
+  note := noteTy
+  bind := fun t expr pfx => bindLocal t expr pfx
+  scratch := fun p => freshScratch p
+  zeroExpr := fun t => s!"({ppTy t}){ppZeroInit t}"
+  u32Type := "uint32_t"
+  castIdx := id
+  msbCond := fun n expr =>
+    if n <= 64 then s!"(((uint64_t)({expr}) >> {n - 1}U) & 1ULL) != 0ULL"
     else
-      let (da, va) ← bindLocal (.bits n) (ppArg a) "_fa"
-      let (db, vb) ← bindLocal (.bits n) (ppArg b) "_fb"
-      let (dc, vc) ← bindLocal (.bits n) (ppArg c) "_fc"
-      let call := s!"tqbe_bv_fshl({v}.data, {va}.data, {vb}.data, {vc}.data, {n}U);"
-      pure (wrapDo s!"{da} {db} {dc} {call}")
-  | _, _, .fshr n, (v, _), (a, b, c, _) => do
+      let limb := (n - 1) / 64
+      let bit := (n - 1) % 64
+      s!"(({expr}.data[{limb}] >> {bit}U) & 1ULL) != 0ULL"
+  isCpp := false
+
+/-- Emit recursive `pcmpMask` assignment `dst = pcmpMask(op, a, b)`. -/
+def emitPcmpMaskOp (op : CmpOp) (t : Ty) (dst a b : String) : EmitM String :=
+  let opE := ppCmpEnum op
+  emitPairwise t dst [(t, a), (t, b)] fun u d xs =>
+    match u, xs with
+    | .bool, [x, y] | .float _, [x, y] => pure s!"{d} = {x}; (void)({y});"
+    | .bits 0, [x, y] => pure s!"(void)({x}); (void)({y}); {d} = (tqbe_bits_0_t)\{0};"
+    | .bits n, [x, y] =>
+      let ones := ppBitsNat n ((1 <<< n) - 1)
+      if n <= 64 then
+        pure <| s!"{d} = tqbe_u_cmp({opE}, {n}U, (uint64_t)({x}), (uint64_t)({y})) "
+          ++ s!"? {ones} : ({ppTy u})0ULL;"
+      else do
+        let (dx, vx) ← bindLocal u x "_pma"
+        let (dy, vy) ← bindLocal u y "_pmb"
+        pure <| s!"{dx} {dy} {d} = tqbe_bv_cmp({opE}, {n}U, {vx}.data, {vy}.data) "
+          ++ s!"? {ones} : ({ppTy u}){ppZeroInit u};"
+    | _, _ => pure ""
+
+/-- Emit `vmovemask` collecting MSBs of `≤ 64` `.bits` leaves into `uint64_t`. -/
+def emitVmovemaskOp (t : Ty) (dst a : String) : EmitM String :=
+  PrintCKit.emitVmovemaskWith cSimdCfg t dst a
+
+/-- Emit `splat s v` replicating `a` across all `s`-typed subtrees of `v`. -/
+def emitSplatOp (s v : Ty) (dst a : String) : EmitM String :=
+  PrintCKit.emitSplatWith cSimdCfg "_spl" s v dst a
+
+/-- Emit `insertLane v e i` replacing the `i`-th `e`-typed subtree of `v`. -/
+def emitInsertLaneOp (v e : Ty) (i : Nat) (dst a b : String) : EmitM String :=
+  PrintCKit.emitInsertLaneWith cSimdCfg "_insv" "_inse" v e i dst a b
+
+/-- Emit `extractLane v e i` projecting the `i`-th `e`-typed subtree of `v`. -/
+def emitExtractLaneOp (v e : Ty) (i : Nat) (dst a : String) : EmitM String :=
+  PrintCKit.emitExtractLaneWith cSimdCfg "_extv" v e i dst a
+
+/-- Emit `perm128 t imm` (`vperm2i128` 128-bit half permute with zero-masking). -/
+def emitPerm128Op (t : Ty) (imm : BitVec 8) (dst a b : String) : EmitM String :=
+  PrintCKit.emitPerm128With cSimdCfg "_p128a" "_p128b" t imm dst a b
+
+/-- Emit `permd idxTy t` (`vpermd` 8-lane `v8i32` variable dword permute). -/
+def emitPermdOp (idxTy t : Ty) (dst idx src : String) : EmitM String :=
+  PrintCKit.emitPermdWith cSimdCfg "_pmdi" "_pmds" "_pms" "_pmi" idxTy t dst idx src
+
+def emitFunnelShift (kind : String) (n : Nat) (v a b c : String) : EmitM String := do
+  noteTy (.bits n)
+  if n == 0 then
+    pure s!"  (void)({a}); (void)({b}); (void)({c}); {v} = {ppZeroInit (.bits 0)};\n"
+  else if n <= 64 then
+    let call := s!"tqbe_u_{kind}({n}U, (uint64_t)({a}), (uint64_t)({b}), (uint64_t)({c}))"
+    pure s!"  {v} = ({ppTy (.bits n)}){call};\n"
+  else
+    let (da, va) ← bindLocal (.bits n) a "_fa"
+    let (db, vb) ← bindLocal (.bits n) b "_fb"
+    let (dc, vc) ← bindLocal (.bits n) c "_fc"
+    let call := s!"tqbe_bv_{kind}({v}.data, {va}.data, {vb}.data, {vc}.data, {n}U);"
+    pure (wrapDo s!"{da} {db} {dc} {call}")
+
+def emitFptoi (signed : Bool) (f : Fmt) (n : Nat) (v a : String) : EmitM String := do
+  noteTy (.bits n)
+  noteTy (.float f)
+  let fc := s!"f{f.width}"
+  let sc := if signed then "s" else "u"
+  if n == 0 then
+    pure s!"  (void)tqbe_{fc}_to_{sc}64_w({a}, 0U); {v} = (tqbe_bits_0_t)\{0};\n"
+  else if n <= 64 then
+    pure s!"  {v} = ({ppTy (.bits n)})tqbe_{fc}_to_{sc}64_w({a}, {n}U);\n"
+  else
+    pure (wrapDo s!"tqbe_{fc}_to_bv_{sc}({a}, {v}.data, {n}U);")
+
+def emitItofp (signed : Bool) (n : Nat) (f : Fmt) (v a : String) : EmitM String := do
+  noteTy (.bits n)
+  noteTy (.float f)
+  let fbits := f.width
+  if n == 0 then
+    pure s!"  (void)({a}); {v} = {ppZeroInit (.float f)};\n"
+  else if n <= 64 then
+    let call := if signed then s!"tqbe_s_to_f{fbits}_u64({n}U, (uint64_t)({a}))"
+      else s!"tqbe_u_to_f{fbits}_u64((uint64_t)({a}))"
+    pure s!"  {v} = {call};\n"
+  else
+    let (da, va) ← bindLocal (.bits n) a (if signed then "_sf" else "_uf")
+    let fn := if signed then s!"tqbe_bv_sto_f{fbits}"
+      else if f == .q then "tqbe_bv_to_f128_val"
+      else s!"tqbe_bv_to_f{fbits}"
+    pure (wrapDo s!"{da} {v} = {fn}({va}.data, {n}U);")
+
+def cOpCfg : PrintCKit.OpCfg EmitM where
+  ppVal := ppVal
+  simd := cSimdCfg
+  copy := fun t v a => do noteTy t; pure s!"  {v} = {a};\n"
+  unTy := fun k t v a => wrapDo <$> emitUnaryBitOp k t v a
+  binTy := fun k t v a b => wrapDo <$> emitBinIntOp k true t v a b
+  ternlog := fun t imm v a b c => wrapDo <$> emitTernlog t imm v a b c
+  fsh := emitFunnelShift
+  bitsUn := emitBitsUnary
+  bitsDiv := emitBitsDiv
+  widthConv := emitWidthConv
+  carryMulw := emitCarryOrMulw
+  cmp := fun op t m v a b => do noteTy m; wrapDo <$> emitCmpOp op t v a b
+  select := fun t v c a b => do noteTy t; pure s!"  {v} = ({c}) ? ({a}) : ({b});\n"
+  blend := fun t m v mask a b => do noteTy m; wrapDo <$> emitBlendOp t v mask a b
+  ofBool := fun n v a => do
     noteTy (.bits n)
-    if n == 0 then
-      let vs := s!"(void)({ppArg a}); (void)({ppArg b}); (void)({ppArg c});"
-      pure s!"  {vs} {v} = {ppZeroInit (.bits 0)};\n"
-    else if n <= 64 then
-      let call :=
-        s!"tqbe_u_fshr({n}U, (uint64_t)({ppArg a}), (uint64_t)({ppArg b}), (uint64_t)({ppArg c}))"
-      pure s!"  {v} = ({ppTy (.bits n)}){call};\n"
-    else
-      let (da, va) ← bindLocal (.bits n) (ppArg a) "_fa"
-      let (db, vb) ← bindLocal (.bits n) (ppArg b) "_fb"
-      let (dc, vc) ← bindLocal (.bits n) (ppArg c) "_fc"
-      let call := s!"tqbe_bv_fshr({v}.data, {va}.data, {vb}.data, {vc}.data, {n}U);"
-      pure (wrapDo s!"{da} {db} {dc} {call}")
-  | _, _, .bswap t, (v, _), (a, _) =>
-    wrapDo <$> emitBswapOp t v (ppArg a)
-  | _, _, .clz n, (v, _), (a, _) => emitBitsUnary "clz" n v (ppArg a)
-  | _, _, .cls n, (v, _), (a, _) => emitBitsUnary "cls" n v (ppArg a)
-  | _, _, .rbit n, (v, _), (a, _) => emitBitsUnary "rbit" n v (ppArg a)
-  | _, _, .ctz n, (v, _), (a, _) => emitBitsUnary "ctz" n v (ppArg a)
-  | _, _, .popcnt n, (v, _), (a, _) => emitBitsUnary "popcnt" n v (ppArg a)
-  | _, _, .cmp op t m _, (v, _), (a, b, _) => do
-    noteTy m
-    wrapDo <$> emitCmpOp op t v (ppArg a) (ppArg b)
-  | _, _, .select t, (v, _), (c, a, b, _) => do
-    noteTy t
-    pure s!"  {v} = ({ppArg c}) ? ({ppArg a}) : ({ppArg b});\n"
-  | _, _, .blend t m _, (v, _), (mask, a, b, _) => do
-    noteTy m
-    wrapDo <$> emitBlendOp t v (ppArg mask) (ppArg a) (ppArg b)
-  | _, _, .zext m n, (v, _), (a, _) => emitWidthConv "zext" m n v (ppArg a)
-  | _, _, .sext m n, (v, _), (a, _) => emitWidthConv "sext" m n v (ppArg a)
-  | _, _, .trunc m n, (v, _), (a, _) => emitWidthConv "trunc" m n v (ppArg a)
-  | _, _, .ofBool n, (v, _), (a, _) => do
-    noteTy (.bits n)
-    if n == 0 then pure s!"  (void)({ppArg a}); {v} = (tqbe_bits_0_t)\{0};\n"
-    else if n <= 64 then
-      let t := ppTy (.bits n)
-      pure s!"  {v} = ({ppArg a}) ? ({t})1ULL : ({t})0ULL;\n"
-    else pure (wrapDo s!"tqbe_bv_from_u64({v}.data, ({ppArg a}) ? 1ULL : 0ULL, {n}U);")
-  | _, _, .addc n, (s, c, _), (a, b, cin, _) =>
-    emitCarryOrMulw "addc" n s c (ppArg a) (ppArg b) (some (ppArg cin))
-  | _, _, .subb n, (d, b, _), (x, y, bin, _) =>
-    emitCarryOrMulw "subb" n d b (ppArg x) (ppArg y) (some (ppArg bin))
-  | _, _, .umulw n, (lo, hi, _), (a, b, _) =>
-    emitCarryOrMulw "umulw" n lo hi (ppArg a) (ppArg b) none
-  | _, _, .smulw n, (lo, hi, _), (a, b, _) =>
-    emitCarryOrMulw "smulw" n lo hi (ppArg a) (ppArg b) none
-  | _, _, .udiv n, (v, _), (a, b, _) => emitBitsDiv "udiv" n v (ppArg a) (ppArg b)
-  | _, _, .sdiv n, (v, _), (a, b, _) => emitBitsDiv "sdiv" n v (ppArg a) (ppArg b)
-  | _, _, .urem n, (v, _), (a, b, _) => emitBitsDiv "urem" n v (ppArg a) (ppArg b)
-  | _, _, .srem n, (v, _), (a, b, _) => emitBitsDiv "srem" n v (ppArg a) (ppArg b)
-  | _, _, .udiv0 n, (v, _), (a, b, _) => emitBitsDiv "udiv0" n v (ppArg a) (ppArg b)
-  | _, _, .sdiv0 n, (v, _), (a, b, _) => emitBitsDiv "sdiv0" n v (ppArg a) (ppArg b)
-  | _, _, .urem0 n, (v, _), (a, b, _) => emitBitsDiv "urem0" n v (ppArg a) (ppArg b)
-  | _, _, .srem0 n, (v, _), (a, b, _) => emitBitsDiv "srem0" n v (ppArg a) (ppArg b)
-  | _, _, .mkpair a b, (v, _), (x, y, _) => do
+    if n == 0 then pure s!"  (void)({a}); {v} = (tqbe_bits_0_t)\{0};\n"
+    else if n <= 64 then pure s!"  {v} = ({a}) ? ({ppTy (.bits n)})1ULL : ({ppTy (.bits n)})0ULL;\n"
+    else pure (wrapDo s!"tqbe_bv_from_u64({v}.data, ({a}) ? 1ULL : 0ULL, {n}U);")
+  mkpair := fun a b v x y => do
     noteTy (.pair a b)
-    pure (wrapDo s!"{v}.first = {ppArg x}; {v}.second = {ppArg y};")
-  | _, _, .unpair a b, (x, y, _), (p, _) => do
+    pure (wrapDo s!"{v}.first = {x}; {v}.second = {y};")
+  unpair := fun a b x y p => do
     noteTy (.pair a b)
-    let (dp, vp) ← bindLocal (.pair a b) (ppArg p) "_up"
+    let (dp, vp) ← bindLocal (.pair a b) p "_up"
     pure (wrapDo s!"{dp} {x} = {vp}.first; {y} = {vp}.second;")
-  | _, _, .bitcast s u _, (v, _), (a, _) => do
-    noteTy s
-    noteTy u
+  bitcast := fun s u v a => do
+    noteTy s; noteTy u
     let n := s.size
-    if n == 0 then
-      pure s!"  (void)({ppArg a}); {v} = {ppZeroInit u};\n"
+    if n == 0 then pure s!"  (void)({a}); {v} = {ppZeroInit u};\n"
     else
       let nw := (n + 63) / 64
       let pk ← freshScratch "_bc"
-      let pks ← emitPackAux pk 0 s (ppArg a)
+      let pks ← emitPackAux pk 0 s a
       let upks ← emitUnpackAux pk 0 u v
       pure (wrapDo s!"uint64_t {pk}[{nw}] = \{0}; {pks} {upks}")
-  | _, _, .shufd t imm, (v, _), (a, _) => emitSimdOp "shufd" t v (ppArg a) none (some imm.toNat)
-  | _, _, .shufb t, (v, _), (a, b, _) => emitSimdOp "shufb" t v (ppArg a) (some (ppArg b)) none
-  | _, _, .alignr t imm, (v, _), (hi, lo, _) =>
-    emitSimdOp "alignr" t v (ppArg hi) (some (ppArg lo)) (some imm.toNat)
-  | _, _, .blendw t imm, (v, _), (a, b, _) =>
-    emitSimdOp "blendw" t v (ppArg a) (some (ppArg b)) (some imm.toNat)
-  | _, _, .sha256rnds2, (v, _), (cdgh, abef, wk, _) =>
-    emitShaOp "tqbe_sha256rnds2" v [ppArg cdgh, ppArg abef, ppArg wk]
-  | _, _, .sha256msg1, (v, _), (w0123, w4, _) =>
-    emitShaOp "tqbe_sha256msg1" v [ppArg w0123, ppArg w4]
-  | _, _, .sha256msg2, (v, _), (sums, w, _) =>
-    emitShaOp "tqbe_sha256msg2" v [ppArg sums, ppArg w]
-  | _, _, .fadd t, (v, _), (a, b, _) =>
-    wrapDo <$> emitFloatOp "fadd" none t v [ppArg a, ppArg b]
-  | _, _, .fsub t, (v, _), (a, b, _) =>
-    wrapDo <$> emitFloatOp "fsub" none t v [ppArg a, ppArg b]
-  | _, _, .fmul t, (v, _), (a, b, _) =>
-    wrapDo <$> emitFloatOp "fmul" none t v [ppArg a, ppArg b]
-  | _, _, .fdiv t, (v, _), (a, b, _) =>
-    wrapDo <$> emitFloatOp "fdiv" none t v [ppArg a, ppArg b]
-  | _, _, .ffma t, (v, _), (a, b, c, _) =>
-    wrapDo <$> emitFloatOp "ffma" none t v [ppArg a, ppArg b, ppArg c]
-  | _, _, .fsqrt t, (v, _), (a, _) =>
-    wrapDo <$> emitFloatOp "fsqrt" none t v [ppArg a]
-  | _, _, .fneg t, (v, _), (a, _) =>
-    wrapDo <$> emitFloatOp "fneg" none t v [ppArg a]
-  | _, _, .fabs t, (v, _), (a, _) =>
-    wrapDo <$> emitFloatOp "fabs" none t v [ppArg a]
-  | _, _, .fcmp op t m _, (v, _), (a, b, _) => do
-    noteTy m
-    wrapDo <$> emitFloatOp "fcmp" (some op) t v [ppArg a, ppArg b]
-  | _, _, .fptoui f n, (v, _), (a, _) => do
-    noteTy (.bits n)
-    noteTy (.float f)
-    let fc := match f with | .h => "f16" | .s => "f32" | .d => "f64" | .q => "f128"
-    if n == 0 then
-      pure s!"  (void)tqbe_{fc}_to_u64_w({ppArg a}, 0U); {v} = (tqbe_bits_0_t)\{0};\n"
-    else if n <= 64 then
-      pure s!"  {v} = ({ppTy (.bits n)})tqbe_{fc}_to_u64_w({ppArg a}, {n}U);\n"
-    else
-      pure (wrapDo s!"tqbe_{fc}_to_bv_u({ppArg a}, {v}.data, {n}U);")
-  | _, _, .fptosi f n, (v, _), (a, _) => do
-    noteTy (.bits n)
-    noteTy (.float f)
-    let fc := match f with | .h => "f16" | .s => "f32" | .d => "f64" | .q => "f128"
-    if n == 0 then
-      pure s!"  (void)tqbe_{fc}_to_s64_w({ppArg a}, 0U); {v} = (tqbe_bits_0_t)\{0};\n"
-    else if n <= 64 then
-      pure s!"  {v} = ({ppTy (.bits n)})tqbe_{fc}_to_s64_w({ppArg a}, {n}U);\n"
-    else
-      pure (wrapDo s!"tqbe_{fc}_to_bv_s({ppArg a}, {v}.data, {n}U);")
-  | _, _, .uitofp n f, (v, _), (a, _) => do
-    noteTy (.bits n)
-    noteTy (.float f)
-    let fbits := f.width
-    if n == 0 then
-      pure s!"  (void)({ppArg a}); {v} = {ppZeroInit (.float f)};\n"
-    else if n <= 64 then
-      pure s!"  {v} = tqbe_u_to_f{fbits}_u64((uint64_t)({ppArg a}));\n"
-    else
-      let (da, va) ← bindLocal (.bits n) (ppArg a) "_uf"
-      let fn := if f == .q then "tqbe_bv_to_f128_val" else s!"tqbe_bv_to_f{fbits}"
-      pure (wrapDo s!"{da} {v} = {fn}({va}.data, {n}U);")
-  | _, _, .sitofp n f, (v, _), (a, _) => do
-    noteTy (.bits n)
-    noteTy (.float f)
-    let fbits := f.width
-    if n == 0 then
-      pure s!"  (void)({ppArg a}); {v} = {ppZeroInit (.float f)};\n"
-    else if n <= 64 then
-      pure s!"  {v} = tqbe_s_to_f{fbits}_u64({n}U, (uint64_t)({ppArg a}));\n"
-    else
-      let (da, va) ← bindLocal (.bits n) (ppArg a) "_sf"
-      pure (wrapDo s!"{da} {v} = tqbe_bv_sto_f{fbits}({va}.data, {n}U);")
-  | _, _, .fcvt src dst, (v, _), (a, _) => do
-    noteTy (.float src)
-    noteTy (.float dst)
-    pure s!"  {v} = tqbe_fcvt_{ppFmtChar src}_{ppFmtChar dst}({ppArg a});\n"
-  | _, _, .prefetch _, _, (a, _) => pure s!"  (void)({ppArg a});\n"
+  simdPack := emitSimdOp
+  sha := fun k v args => emitShaOp s!"tqbe_{k}" v args
+  pcmpMask := fun op t v a b => wrapDo <$> emitPcmpMaskOp op t v a b
+  flt := fun k fcmp? t m? v args => do
+    if let some m := m? then noteTy m
+    wrapDo <$> emitFloatOp k fcmp? t v args
+  fptoi := emitFptoi
+  itofp := emitItofp
+  fcvt := fun src dst v a => do
+    noteTy (.float src); noteTy (.float dst)
+    pure s!"  {v} = tqbe_fcvt_{ppFmtChar src}_{ppFmtChar dst}({a});\n"
+
+/-- Render any `OpCode sig rs` statement binding `outs` from `args`. -/
+def ppOpCode : {sig rs : List Ty} → OpCode sig rs → Tup SV rs → Tup (Arg SV) sig →
+    EmitM String :=
+  PrintCKit.ppOpCodeWith cOpCfg
 
 /-- Render a native-ABI C99 call statement (no artificial `Mem&` arg). -/
-def ppAssignCall : (bs : List Ty) → Tup SV bs → String → List String → EmitM String
-  | [], _, callee, args => do
-    let argStr := String.intercalate ", " args
-    pure s!"  (void){callee}({argStr});\n"
-  | [b], (v, _), callee, args => do
-    noteTy b
-    let argStr := String.intercalate ", " args
-    pure s!"  {v} = {callee}({argStr});\n"
-  | bs, outs, callee, args => do
-    noteRet bs
-    let argStr := String.intercalate ", " args
-    let rvar ← freshScratch "_cr"
-    let assigns := (ppTupVars outs).zipIdx.map fun (v, i) => s!"{v} = {rvar}._{i};"
-    let stmt := s!"{ppRetTy bs} {rvar} = {callee}({argStr}); " ++ String.intercalate " " assigns
-    pure (wrapDo stmt)
+def ppAssignCall (bs : List Ty) (outs : Tup SV bs) (callee : String)
+    (args : List String) : EmitM String :=
+  PrintCKit.ppAssignCallWith false noteTy noteRet (fun p => freshScratch p) ppRetTy
+    bs outs callee args
+
+/-- Render a native-ABI C99 `callTable` indirect dispatch via a `static const` function-pointer
+table with explicit unsigned bounds check (`TQBE_C_UB` on empty or out-of-bounds index). -/
+def ppAssignCallTable (tbl : CallTable) (as bs : List Ty) (outs : Tup SV bs)
+    (idxExpr : String) (args : List String) (symMap : SymMap) : EmitM String :=
+  PrintCKit.ppAssignCallTableWith false noteTy noteRet (fun p => freshScratch p) ppTy ppRetTy
+    tbl as bs outs idxExpr args symMap
 
 /-- Render a C99 return statement from a tuple of result arguments. -/
-def ppRetStmt : (rs : List Ty) → Tup (Arg SV) rs → EmitM String
-  | [], _ => pure "  return;\n"
-  | [r], (a, _) => do
-    noteTy r
-    pure s!"  return {ppArg a};\n"
-  | rs, vs => do
-    noteRet rs
-    let rv ← freshScratch "_rv"
-    let assigns := (ppArgsList vs).zipIdx.map fun (a, i) => s!"{rv}._{i} = {a};"
-    let stmt := s!"{ppRetTy rs} {rv} = {ppRetZeroInit rs}; "
-      ++ String.intercalate " " assigns ++ s!" return {rv};"
-    pure (wrapDo stmt)
-
-/-- Record a jump target ID in the active expression's jump set. -/
-def recordJump (lid : Nat) : EmitM Unit :=
-  modify fun st =>
-    if st.curJumps.contains lid then st else { st with curJumps := st.curJumps.push lid }
+def ppRetStmt (rs : List Ty) (vs : Tup (Arg SV) rs) : EmitM String :=
+  PrintCKit.ppRetStmtWith false noteTy noteRet (fun p => freshScratch p) ppVal ppRetTy
+    ppRetZeroInit rs vs
 
 /-- Pair block parameter types/names with their rendered jump arguments. -/
-def collectJumpPairs : (ts : List Ty) → Tup SV ts → Tup (Arg SV) ts →
-    List (Ty × String × String)
-  | [], _, _ => []
-  | t :: ts, (p, ps), (a, as) => (t, p, ppArg a) :: collectJumpPairs ts ps as
+def collectJumpPairs (ts : List Ty) (ps : Tup SV ts) (as : Tup (Arg SV) ts) :
+    List (Ty × String × String) :=
+  PrintCKit.collectJumpPairsWith ppVal ts ps as
 
 /-- Render simultaneous assignments to block parameters before a `goto`. -/
-def ppJumpArgs {ts : List Ty} (ps : Tup SV ts) (as : Tup (Arg SV) ts) : EmitM String := do
-  let pairs := (collectJumpPairs ts ps as).filter fun (_, p, a) => p != a
-  match pairs with
-  | [] => pure ""
-  | [(_, p, a)] => pure s!"  {p} = {a};\n"
-  | _ =>
-    for (t, _, _) in pairs do noteTy t
-    let mut tmps : List String := []
-    let mut assigns : List String := []
-    for (t, p, a) in pairs do
-      let j ← freshScratch "_j"
-      tmps := tmps ++ [s!"    {ppTy t} {j} = {a};"]
-      assigns := assigns ++ [s!"    {p} = {j};"]
-    pure ("  do {\n" ++ String.intercalate "\n" tmps ++ "\n"
-      ++ String.intercalate "\n" assigns ++ "\n  } while (0);\n")
+def ppJumpArgs {ts : List Ty} (ps : Tup SV ts) (as : Tup (Arg SV) ts) : EmitM String :=
+  PrintCKit.ppJumpArgsWith ppVal (fun _ t a => do
+    noteTy t
+    let j ← freshScratch "_j"
+    pure (j, s!"    {ppTy t} {j} = {a};")) ps as
 
 /-- Emit `load t addr` into `out`. -/
 def emitLoad (t : Ty) (out addr : String) : EmitM String := do
   noteTy t
   match t with
   | .bool => pure s!"  {out} = tqbe_load_bool((uint64_t)({addr}));\n"
-  | .bits n =>
-    if n == 0 then pure s!"  (void)({addr}); {out} = (tqbe_bits_0_t)\{0};\n"
-    else if n <= 64 then
-      pure s!"  {out} = ({ppTy t})tqbe_load_u64((uint64_t)({addr}), {n}U);\n"
-    else pure s!"  tqbe_load_bv({out}.data, (uint64_t)({addr}), {n}U);\n"
-  | .float .h =>
-    pure s!"  {out} = tqbe_u16_to_f16((uint16_t)tqbe_load_u64((uint64_t)({addr}), 16U));\n"
-  | .float .s =>
-    pure s!"  {out} = tqbe_u32_to_f32((uint32_t)tqbe_load_u64((uint64_t)({addr}), 32U));\n"
-  | .float .d => pure s!"  {out} = tqbe_u64_to_f64(tqbe_load_u64((uint64_t)({addr}), 64U));\n"
-  | .float .q => pure s!"  tqbe_load_bv({out}.data, (uint64_t)({addr}), 128U);\n"
+  | .bits 0 => pure s!"  (void)({addr}); {out} = (tqbe_bits_0_t)\{0};\n"
   | .pair _ _ =>
     let n := t.size
     if n == 0 then pure s!"  (void)({addr}); {out} = {ppZeroInit t};\n"
@@ -1111,6 +759,11 @@ def emitLoad (t : Ty) (out addr : String) : EmitM String := do
       let upks ← emitUnpackAux lb 0 t out
       let stmt := s!"uint64_t {lb}[{nw}] = \{0}; tqbe_load_bv({lb}, (uint64_t)({addr}), {n}U);"
       pure (wrapDo s!"{stmt} {upks}")
+  | _ =>
+    if isWideLeaf t then
+      pure s!"  tqbe_load_bv({out}.data, (uint64_t)({addr}), {t.size}U);\n"
+    else
+      pure s!"  {out} = {u64ToLeaf t s!"tqbe_load_u64((uint64_t)({addr}), {t.size}U)"};\n"
 
 /-- Emit `store t val addr`. -/
 def emitStore (t : Ty) (val addr : String) : EmitM String := do
@@ -1119,26 +772,18 @@ def emitStore (t : Ty) (val addr : String) : EmitM String := do
   if n == 0 then pure s!"  (void)({val}); (void)({addr});\n"
   else
     match t with
-    | .bool => pure s!"  tqbe_store_u64((uint64_t)({addr}), ({val}) ? 1ULL : 0ULL, 1U);\n"
-    | .bits _ =>
-      if n <= 64 then pure s!"  tqbe_store_u64((uint64_t)({addr}), (uint64_t)({val}), {n}U);\n"
-      else
-        let (ds, vs) ← bindLocal t val "_sv"
-        pure (wrapDo s!"{ds} tqbe_store_bv((uint64_t)({addr}), {vs}.data, {n}U);")
-    | .float .h =>
-      pure s!"  tqbe_store_u64((uint64_t)({addr}), (uint64_t)({val}).raw, 16U);\n"
-    | .float .s =>
-      pure s!"  tqbe_store_u64((uint64_t)({addr}), (uint64_t)tqbe_f32_to_u32({val}), 32U);\n"
-    | .float .d => pure s!"  tqbe_store_u64((uint64_t)({addr}), tqbe_f64_to_u64({val}), 64U);\n"
-    | .float .q =>
-      let (ds, vs) ← bindLocal t val "_sv"
-      pure (wrapDo s!"{ds} tqbe_store_bv((uint64_t)({addr}), {vs}.data, 128U);")
     | .pair _ _ =>
       let nw := (n + 63) / 64
       let sb ← freshScratch "_sb"
       let pks ← emitPackAux sb 0 t val
       let decl := s!"uint64_t {sb}[{nw}] = \{0};"
       pure (wrapDo s!"{decl} {pks} tqbe_store_bv((uint64_t)({addr}), {sb}, {n}U);")
+    | _ =>
+      if isWideLeaf t then
+        let (ds, vs) ← bindLocal t val "_sv"
+        pure (wrapDo s!"{ds} tqbe_store_bv((uint64_t)({addr}), {vs}.data, {n}U);")
+      else
+        pure s!"  tqbe_store_u64((uint64_t)({addr}), {leafToU64 t val}, {n}U);\n"
 
 /-- Emit `exit` call packing arguments into byte arrays cleanly for C99. -/
 def emitExit (f : Sym) : (ts : List Ty) → Tup (Arg SV) ts → EmitM String
@@ -1174,64 +819,34 @@ def emitExit (f : Sym) : (ts : List Ty) → Tup (Arg SV) ts → EmitM String
     let call := s!"TQBE_C_EXIT_CALL(\"{escapeCString f}\", {ts.length}U, {pa}, {la});"
     pure (wrapDo (String.intercalate " " setup ++ s!" {arrDecls} {call}"))
 
-mutual
-  /-- Directly emit C99 statements from a PHOAS `Expr SV SL rs`. -/
-  def ppE (symMap : SymMap) {rs : List Ty} : Expr SV SL rs → EmitM String
-    | .let_ (ts := ts) op k => do
-      let outs ← freshTup ts
-      let s ← ppOpCode op.code outs op.args
-      let rest ← ppE symMap (k outs)
-      pure (s ++ rest)
-    | .load t a k => do
-      let out ← freshVar t
-      let s ← emitLoad t out (ppArg a)
-      let rest ← ppE symMap (k out)
-      pure (s ++ rest)
-    | .store (t := t) v a k => do
-      let s ← emitStore t (ppArg v) (ppArg a)
-      let rest ← ppE symMap k
-      pure (s ++ rest)
-    | .call f (bs := bs) args k => do
-      let outs ← freshTup bs
-      let s ← ppAssignCall bs outs (symMap f) (ppArgsList args)
-      let rest ← ppE symMap (k outs)
-      pure (s ++ rest)
-    | .jnz c t e => do
-      let st ← ppE symMap t
-      let se ← ppE symMap e
-      pure (s!"  if ({ppArg c}) " ++ "{\n" ++ st ++ "  } else {\n" ++ se ++ "  }\n")
-    | .jump j args => do
-      recordJump j.1
-      let ja ← ppJumpArgs j.2.2 args
-      pure (ja ++ s!"  goto {j.2.1};\n")
-    | .ret vs => ppRetStmt rs vs
-    | .exit (as := as) f args => emitExit f as args
-    | .hlt => pure "  TQBE_C_HLT();\n"
-    | .group (sig := sig) bodies k => do
-      let ls ← allocLabels sig
-      ppB symMap ls (bodies ls)
-      ppE symMap (k ls)
+def cEmitCfg : PrintCKit.EmitCfg where
+  ppVal := ppVal
+  noteUsed := true
+  declVar := declCVar
+  ppOpCode := fun code outs args => ppOpCode code outs args
+  roAddrExpr? := some fun symMap sym => s!"(uint64_t)(uintptr_t)({symMap sym})"
+  emitLoad := emitLoad
+  emitStore := emitStore
+  ppAssignCall := ppAssignCall
+  ppAssignCallTable := ppAssignCallTable
+  stackallocUb := "  TQBE_C_UB(\"invalid stackalloc\");\n"
+  stackallocHeader := fun size align buf pVar =>
+    let sz := max 1 size
+    s!"  \{\n    TQBE_ALIGNED({align}) uint8_t {buf}[{sz}] = \{0};\n" ++
+    s!"    {pVar} = (uint64_t)(uintptr_t){buf};\n"
+  ppJumpArgs := ppJumpArgs
+  ppRetStmt := fun {rs} vs => ppRetStmt rs vs
+  emitExit := emitExit
+  hltStmt := "  TQBE_C_HLT();\n"
 
-  /-- Emit all blocks of a mutually recursive PHOAS `Blocks SV SL rs sig`. -/
-  def ppB (symMap : SymMap) {rs : List Ty} :
-      {sig : List (List Ty)} → Tup SL sig → Blocks SV SL rs sig → EmitM Unit
-    | [], _, .nil => pure ()
-    | _ :: _, (l, ls), .cons b bs => do
-      let savedJumps := (← get).curJumps
-      modify fun st => { st with curJumps := #[] }
-      let bodyStr ← ppE symMap (b l.2.2)
-      let blkJumps := (← get).curJumps
-      modify fun st =>
-        { st with
-          curJumps := savedJumps
-          blocks := st.blocks.push
-            { id := l.1, label := l.2.1, body := bodyStr, outJumps := blkJumps } }
-      ppB symMap ls bs
-end
+/-- Directly emit C99 statements from a PHOAS `Expr SV SL rs`. -/
+def ppE (symMap : SymMap) {rs : List Ty} : Expr SV SL rs → EmitM String :=
+  PrintCKit.ppE cEmitCfg symMap
 
-/-- Compute block IDs reachable from entry jumps to avoid `-Wunused-label`. -/
-def reachableBlockIds (blocks : Array Block) (seeds : Array Nat) : Array Nat :=
-  (PrintUtil.liveBlockSet Block.id Block.outJumps blocks seeds).toArray
+/-- Emit all blocks of a mutually recursive PHOAS `Blocks SV SL rs sig`. -/
+def ppB (symMap : SymMap) {rs : List Ty} :
+    {sig : List (List Ty)} → Tup SL sig → Blocks SV SL rs sig → EmitM Unit :=
+  PrintCKit.ppB cEmitCfg symMap
 
 /-- Format C99 native-ABI function parameter declarations (empty list emits `void`),
 parameter suppression statements, and non-full-width bitvector normalization statements. -/
@@ -1239,71 +854,36 @@ def ppFnSigParams (as : List Ty) : String × List String × List String :=
   if as.isEmpty then
     ("void", [], [])
   else
-    let (decls, voids, norms) := as.zipIdx.foldr (fun (t, i) (ds, vs, ns) =>
-      let p := s!"p{i}"
-      let norm := match t with
-        | .bits n =>
-          if n > 0 && n < 64 && n != 8 && n != 16 && n != 32 then
-            [s!"  {p} = ({ppTy t})tqbe_u_norm({n}U, (uint64_t){p});\n"]
-          else []
-        | _ => []
-      (s!"{ppTy t} {p}" :: ds, s!"  (void){p};\n" :: vs, norm ++ ns)
-    ) ([], [], [])
+    let (decls, voids) := PrintCKit.ppFnSigDecls ppTy as
+    let norms := as.zipIdx.foldr (fun (t, i) ns =>
+      match t with
+      | .bits n =>
+        if n > 0 && n < 64 && n != 8 && n != 16 && n != 32 then
+          s!"  p{i} = ({ppTy t})tqbe_u_norm({n}U, (uint64_t)p{i});\n" :: ns
+        else ns
+      | _ => ns
+    ) []
     (String.intercalate ", " decls, voids, norms)
-
-/-- Construct initial parameter names `p0, p1, ...`. -/
-def allocEntryParams : (idx : Nat) → (ts : List Ty) → Tup SV ts
-  | _, [] => PUnit.unit
-  | idx, _ :: ts => (s!"p{idx}", allocEntryParams (idx + 1) ts)
 
 /-- Render a forward declaration for a single `Fn` (native C99 ABI). -/
 def ppFnDecl (symMap : SymMap := baseMangle) (fn : Fn) : String :=
-  let (paramStr, _, _) := ppFnSigParams fn.as
-  s!"{ppRetTy fn.rs} {symMap fn.name}({paramStr});\n"
+  PrintCKit.ppDeclWith ppRetTy (fun as => (ppFnSigParams as).1) symMap fn.name fn.as fn.rs
 
 /-- Render a forward declaration for an `Extern` (native C99 ABI). -/
 def ppExternDecl (symMap : SymMap := baseMangle) (ex : Extern) : String :=
-  let (paramStr, _, _) := ppFnSigParams ex.as
-  s!"{ppRetTy ex.rs} {symMap ex.name}({paramStr});\n"
+  PrintCKit.ppDeclWith ppRetTy (fun as => (ppFnSigParams as).1) symMap ex.name ex.as ex.rs
 
 /-- Render a C99 function body together with accumulated `usedTys`/`usedRets`. -/
 def ppFnWithTypes (symMap : SymMap := baseMangle) (fn : Fn) :
     String × List Ty × List (List Ty) :=
-  let (paramStr, paramVoids, paramNorms) := ppFnSigParams fn.as
-  let initParams := allocEntryParams 0 fn.as
-  let initSt : EmitState := {
-    usedTys := (fn.as ++ fn.rs).toArray
-    usedRets := if fn.rs.length < 2 then #[] else #[fn.rs]
-  }
-  let (entryBody, st) := (ppE symMap (fn.body SV SL initParams)).run initSt
-  let declsStr := String.intercalate "\n" st.decls.toList
-  let declBlock := if st.decls.isEmpty then "" else declsStr ++ "\n"
-  let sortedBlocks := PrintUtil.liveSortedBlocks Block.id Block.outJumps st.blocks st.curJumps
-  let blocksStr := String.join <| sortedBlocks.map fun blk => s!"{blk.label}:\n{blk.body}"
-  let preStr := String.join paramVoids ++ String.join paramNorms
-  let defStr := s!"{ppRetTy fn.rs} {symMap fn.name}({paramStr}) " ++ "{\n"
-    ++ preStr ++ declBlock ++ entryBody ++ blocksStr ++ "  TQBE_C_UB(\"fallthrough\");\n}\n"
-  (defStr, st.usedTys.toList, st.usedRets.toList)
+  let ppSig (as : List Ty) : String × String :=
+    let (paramStr, voids, norms) := ppFnSigParams as
+    (paramStr, String.join voids ++ String.join norms)
+  PrintCKit.ppFnWithCfg cEmitCfg ppRetTy ppSig "TQBE_C_UB" symMap fn
 
 /-- Render a C99 function definition directly from a PHOAS `Fn` (using `tqbe_rt.h`). -/
 def ppFn (symMap : SymMap := baseMangle) (fn : Fn) : String :=
   (ppFnWithTypes symMap fn).1
-
-/-- Render a standalone pure C99/C++20 `extern "C"` header with optional symbol prefix `pfx`. -/
-def ppHeaderPrefixed (pfx : String) (fns : List Fn) : Except String String := do
-  let symMap ← buildSymMapPrefixed (fns.map (fun f => (f.name, pfx))) pfx
-  let allTys := fns.foldl (fun acc f => acc ++ f.as ++ f.rs) []
-  let allRets := fns.map Fn.rs
-  let tyDecls := emitTypeDecls true allTys allRets
-  let fnDecls := String.join (fns.map (ppFnDecl symMap))
-  let hdr := "#include <stdbool.h>\n#include <stddef.h>\n#include <stdint.h>\n\n"
-    ++ "#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n"
-  let ftr := "\n#ifdef __cplusplus\n}\n#endif\n"
-  pure (hdr ++ tyDecls ++ fnDecls ++ ftr)
-
-/-- Render a standalone pure C99/C++20 `extern "C"` header for a list of `Fn`s. -/
-def ppHeader (fns : List Fn) : Except String String :=
-  ppHeaderPrefixed "" fns
 
 /-- Render a `LeanQbe.T.Module` C99/C++20 `extern "C"` header with optional symbol prefixes. -/
 def ppTHeaderPrefixed (fnPfx : String) (extPfx : String := "") (M : Module) :
@@ -1319,31 +899,57 @@ def ppTHeaderPrefixed (fnPfx : String) (extPfx : String := "") (M : Module) :
   let ftr := "\n#ifdef __cplusplus\n}\n#endif\n"
   pure (hdr ++ tyDecls ++ fnDecls ++ ftr)
 
+/-- Render a standalone pure C99/C++20 `extern "C"` header with optional symbol prefix `pfx`. -/
+def ppHeaderPrefixed (pfx : String) (fns : List Fn) : Except String String :=
+  ppTHeaderPrefixed pfx "" { fns := fns }
+
+/-- Render a standalone pure C99/C++20 `extern "C"` header for a list of `Fn`s. -/
+def ppHeader (fns : List Fn) : Except String String :=
+  ppHeaderPrefixed "" fns
+
 /-- Render a standalone pure C99/C++20 `extern "C"` header for a `LeanQbe.T.Module`. -/
 def ppTHeader (M : Module) : Except String String :=
   ppTHeaderPrefixed "" "" M
 
-/-- Render a wrapping-safe C99 translation unit with optional symbol prefix `pfx`. -/
-def ppModulePrefixed (pfx : String) (fns : List Fn) : Except String String := do
-  let symMap ← buildSymMapPrefixed (fns.map (fun f => (f.name, pfx))) pfx
-  let rendered := fns.map (ppFnWithTypes symMap)
-  let defs := rendered.map (·.1)
-  let allTys := rendered.foldl (fun acc (_, ts, _) => acc ++ ts) []
-  let allRets := rendered.foldl (fun acc (_, _, rs) => acc ++ rs) []
-  let tyDecls := emitTypeDecls false allTys allRets
-  let fnDecls := String.join (fns.map (ppFnDecl symMap))
-  let hdr := "#include \"tqbe_rt.h\"\n\n"
-  let sep := if fns.isEmpty then "" else "\n"
-  pure (hdr ++ tyDecls ++ fnDecls ++ sep ++ String.intercalate "\n" defs)
+/-- Format a single byte as a C99 unsigned hex literal (`0x00U`). -/
+def ppHexByte (b : UInt8) : String :=
+  let digits := "0123456789ABCDEF".toList
+  let hi := digits.getD (b.toNat / 16) '0'
+  let lo := digits.getD (b.toNat % 16) '0'
+  s!"0x{hi}{lo}U"
 
-/-- Render a standalone wrapping-safe C99 translation unit for a list of `Fn`s. -/
-def ppModule (fns : List Fn) : Except String String :=
-  ppModulePrefixed "" fns
+/-- Chunk a byte list into rows of at most 16 bytes for clean C99 array emission. -/
+def chunkBytes16 : List UInt8 → List (List UInt8)
+  | [] => []
+  | x :: tl =>
+    let xs := x :: tl
+    let row := xs.take 16
+    let rest := xs.drop 16
+    row :: chunkBytes16 rest
+termination_by xs => xs.length
+decreasing_by
+  simp [List.length_drop]
+  omega
+
+/-- Render a `RodataDef` as a C99 `const uint8_t` array (using `TQBE_C_ALIGNAS` when `align > 1`
+and `max 1 N` length to avoid C99 `-Wpedantic` zero-length array warnings). -/
+def ppRodataDef (symMap : SymMap) (d : RodataDef) : String :=
+  let bs := d.evalBytes
+  let bytesToEmit := if bs.isEmpty then [0] else bs
+  let n := bytesToEmit.length
+  let linkage := if d.isGlobal then "" else "static TQBE_C_UNUSED "
+  let alignAttr := if d.align > 1 then s!"TQBE_C_ALIGNAS({d.align}) " else ""
+  let rows := chunkBytes16 bytesToEmit
+  let body := String.intercalate ",\n  "
+    (rows.map fun row => String.intercalate ", " (row.map ppHexByte))
+  s!"{linkage}{alignAttr}const uint8_t {symMap d.name}[{n}] = " ++ "{\n  " ++ body ++ "\n};\n"
 
 /-- Render a `LeanQbe.T.Module` wrapping-safe C99 TU with optional `fnPfx` / `extPfx`. -/
 def ppTModulePrefixed (fnPfx : String) (extPfx : String := "") (M : Module) :
     Except String String := do
-  let entries := M.externs.map (fun e => (e.name, extPfx)) ++ M.fns.map (fun f => (f.name, fnPfx))
+  let entries := M.externs.map (fun e => (e.name, extPfx)) ++
+    M.fns.map (fun f => (f.name, fnPfx)) ++
+    M.rodata.map (fun d => (d.name, "ro_"))
   let symMap ← buildSymMapPrefixed entries fnPfx
   let rendered := M.fns.map (ppFnWithTypes symMap)
   let defs := rendered.map (·.1)
@@ -1352,12 +958,19 @@ def ppTModulePrefixed (fnPfx : String) (extPfx : String := "") (M : Module) :
   let allTys := rendered.foldl (fun acc (_, ts, _) => acc ++ ts) exTys
   let allRets := rendered.foldl (fun acc (_, _, rs) => acc ++ rs) exRets
   let tyDecls := emitTypeDecls false allTys allRets
+  let roDecls := if M.rodata.isEmpty then ""
+    else String.intercalate "\n" (M.rodata.map (ppRodataDef symMap)) ++ "\n"
   let extDecls := String.join (M.externs.map (ppExternDecl symMap))
   let fnDecls := String.join (M.fns.map (ppFnDecl symMap))
-  let decls := extDecls ++ fnDecls
-  let hdr := "#include \"tqbe_rt.h\"\n\n"
-  let sep := if decls.isEmpty || M.fns.isEmpty then "" else "\n"
-  pure (hdr ++ tyDecls ++ decls ++ sep ++ String.intercalate "\n" defs)
+  pure (PrintCKit.assembleTU "#include \"tqbe_rt.h\"\n\n" tyDecls roDecls extDecls fnDecls defs)
+
+/-- Render a wrapping-safe C99 translation unit with optional symbol prefix `pfx`. -/
+def ppModulePrefixed (pfx : String) (fns : List Fn) : Except String String :=
+  ppTModulePrefixed pfx "" { fns := fns }
+
+/-- Render a standalone wrapping-safe C99 translation unit for a list of `Fn`s. -/
+def ppModule (fns : List Fn) : Except String String :=
+  ppModulePrefixed "" fns
 
 /-- Render a standalone wrapping-safe C99 translation unit for a `LeanQbe.T.Module`. -/
 def ppTModule (M : Module) : Except String String :=

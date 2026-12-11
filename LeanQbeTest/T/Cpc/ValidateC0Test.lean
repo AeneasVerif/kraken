@@ -12,6 +12,8 @@ import LeanQbe.T.Examples.Cpc.Stage1.Holes
 import LeanQbe.T.Examples.Cpc.Stage1.Emit
 import LeanQbe.T.PrintC
 import LeanQbe.T.Native.Std3Guard
+import LeanQbeTest.T.Cpc.CpcTestKit
+meta import LeanQbeTest.T.Cpc.CpcTestKit
 meta import Lean
 meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.Cert
 meta import LeanQbe.T.Examples.Cpc.Ref.Validate
@@ -34,7 +36,7 @@ meta import LeanQbe.T.Native.Std3Guard
    and `PrintC` C99 (`gcc -std=c99 -O2 -fsanitize=undefined,address -fno-sanitize-recover=all`
    with exact-length `malloc` redzones) across multi-theory positive DAGs, `double 64`, 32-deep
    nested scopes, and 45+ malformed negative mutations covering `(0,0,0)`, `(1,0,0)`, and `(1,1,0)`.
-3. **Full Checked-In `test/cpc/corpus` Gate (`174` `.smt2` + `352` `.cpc` × 2 modes = `878` runs)**:
+3. **Full Checked-In `test/cpc/corpus` Gate (`151` `.smt2` + `246` `.cpc` × 2 modes = `643` runs)**:
    verifies 100% two-sided agreement between `FastInterp Pack64`, `PrintC` ASan+UBSan, `FlatInterp`,
    and the Phase-1 Ruling 2 specification across every checked-in corpus file.
 -/
@@ -282,50 +284,15 @@ private def remapStage1Bundle (in0 cert : ByteArray) : Option (ByteArray × Byte
     some (ByteArray.mk (p'.toBytes ++ rom).toArray, c'.toByteArray)
   | _, _ => none
 
-private def emptyCert : Cert :=
-  { header := { magic := certMagic, version := formatVersion,
-                nSortsX := 0, nSymsX := 0, nNodesX := 0, nPoolX := 0, nLitX := 0,
-                nSteps := 0, stepWords := 0, maxDepth := 0, scratchBytes := 0, auxBytes := 0 },
-    sortsX := #[], symsX := #[], nodesX := #[], poolX := #[], litsX := #[],
-    steps := #[], aux := [] }
+open LeanQbeTest.T.Cpc.CpcTestKit (mkStep mkCert)
 
-private def mkProb (sorts : Array SortRec) (syms : Array SymRec) (nodes : Array NodeRec)
+private abbrev emptyCert : Cert := CpcTestKit.emptyCert
+
+private abbrev mkProb (sorts : Array SortRec) (syms : Array SymRec) (nodes : Array NodeRec)
     (pool : Array UInt32 := #[]) (lits : Array UInt64 := #[])
     (asserts : Array TermId := #[]) (lemmas : Array TermId := #[])
     (rom : List UInt8 := []) : Prob × ByteArray :=
-  let hdr0 : ProbHeader :=
-    { magic := probMagic, version := formatVersion,
-      nSorts := UInt32.ofNat sorts.size, nSyms := UInt32.ofNat syms.size,
-      nNodes := UInt32.ofNat nodes.size, nPool := UInt32.ofNat pool.size,
-      nLit := UInt32.ofNat lits.size, nAsserts := UInt32.ofNat asserts.size,
-      nLemmas := UInt32.ofNat lemmas.size, nDt := 0, probBytes := 0,
-      romBytes := UInt32.ofNat rom.length }
-  let p : Prob :=
-    { header := { hdr0 with probBytes := UInt32.ofNat hdr0.layout.totalBytes },
-      sorts, syms, nodes, pool, lits, asserts, lemmas, dt := #[] }
-  (p, ByteArray.mk (p.toBytes ++ rom).toArray)
-
-private def mkStep (op : StepOp) (concl : TermId)
-    (prems : Array FactId := #[]) (args : Array UInt32 := #[])
-    (flags : UInt16 := stepFlagNone) : StepRec :=
-  { header := { opc := op.toUInt16, flags, concl,
-                nPrem := UInt32.ofNat prems.size, nArg := UInt32.ofNat args.size },
-    prems, args }
-
-private def mkCert (steps : Array StepRec) (maxDepth : UInt32 := 4)
-    (sortsX : Array SortRec := #[]) (symsX : Array SymRec := #[])
-    (nodesX : Array NodeRec := #[]) (poolX : Array UInt32 := #[])
-    (litsX : Array UInt64 := #[]) (scratchBytes : UInt32 := 0)
-    (aux : List UInt8 := []) : Cert :=
-  let stepWords : Nat := steps.foldl (fun acc s => acc + 4 + s.prems.size + s.args.size) 0
-  let hdr : CertHeader :=
-    { magic := certMagic, version := formatVersion,
-      nSortsX := UInt32.ofNat sortsX.size, nSymsX := UInt32.ofNat symsX.size,
-      nNodesX := UInt32.ofNat nodesX.size, nPoolX := UInt32.ofNat poolX.size,
-      nLitX := UInt32.ofNat litsX.size, nSteps := UInt32.ofNat steps.size,
-      stepWords := UInt32.ofNat stepWords, maxDepth,
-      scratchBytes, auxBytes := UInt32.ofNat aux.length }
-  { header := hdr, sortsX, symsX, nodesX, poolX, litsX, steps, aux }
+  CpcTestKit.mkProbWithRom sorts syms nodes pool lits asserts lemmas rom
 
 /-- Write a little-endian `u32` at byte offset `off` inside a `ByteArray`. -/
 private def patchU32LE (ba : ByteArray) (off : Nat) (val : UInt32) : ByteArray :=
@@ -809,14 +776,14 @@ private def runFullSuite {P : Prog}
   let negCases := buildNegativeSuite mtProb mtIn0 mtCert
   allCases := allCases ++ negCases
 
-  -- 3. Real checked-in `test/cpc/corpus` (`174` `.smt2` + `352` `.cpc` × 2 Stage-1 modes)
+  -- 3. Real checked-in `test/cpc/corpus` (`151` `.smt2` + `246` `.cpc` × 2 Stage-1 modes)
   let corpusDir : System.FilePath := "test/cpc/corpus"
   let smt2Files := (← collectExtFiles corpusDir "smt2").qsort (fun a b => a.toString < b.toString)
   let cpcFiles  := (← collectExtFiles corpusDir "cpc").qsort  (fun a b => a.toString < b.toString)
-  unless smt2Files.size == 174 do
-    throwError "expected 174 .smt2 files in test/cpc/corpus, found {smt2Files.size}"
-  unless cpcFiles.size == 352 do
-    throwError "expected 352 .cpc files in test/cpc/corpus, found {cpcFiles.size}"
+  unless smt2Files.size == 151 do
+    throwError "expected 151 .smt2 files in test/cpc/corpus, found {smt2Files.size}"
+  unless cpcFiles.size == 246 do
+    throwError "expected 246 .cpc files in test/cpc/corpus, found {cpcFiles.size}"
 
   let emptyCertBA := emptyCert.toByteArray
   let mut smt2P1Pass : Nat := 0
@@ -920,8 +887,8 @@ private def runFullSuite {P : Prog}
     unless outUb.trimAscii.toString == wantOut do
       throwError "PrintC ASan+UBSan output mismatch: got '{outUb.trimAscii}', want '{wantOut}'"
     IO.println (s!"ValidateC0Test OK: {allCases.size} cases (FastInterp+PrintC ASan/UBSan 100%, " ++
-      s!"FlatInterp {vmChecked}); corpus Phase-1 accepted: {smt2P1Pass}/174 .smt2, " ++
-      s!"{cpcCtrlP1Pass}/352 .cpc(ctrl), {cpcHolesP1Pass}/352 .cpc(p1Holes) " ++
+      s!"FlatInterp {vmChecked}); corpus Phase-1 accepted: {smt2P1Pass}/151 .smt2, " ++
+      s!"{cpcCtrlP1Pass}/246 .cpc(ctrl), {cpcHolesP1Pass}/246 .cpc(p1Holes) " ++
       s!"(all non-Phase-1 corpus bundles fail-closed rc=0)!")
   finally
     try IO.FS.removeDirAll dir catch _ => pure ()

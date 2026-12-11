@@ -4,22 +4,27 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import Bao1xNetlist.JitCecCore
-public import Bao1xNetlist.AriscaMulBridge
 public import Bao1xNetlist.Sha256Attest
 public import Bao1xNetlist.WrapperAudit
 public import Bao1xNetlist.WholeAttest
-public import Bao1xNetlist.Layer4Bridge
-public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.WholeChipAlign
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit
+public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts
+public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.ZeroGapCore
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xEndToEnd
 public import LeanQbe.T.Examples.Cec.Netlist.RMapBijectivity
+public import LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge
 public import LeanQbe.T.Examples.Cec.ElabAigNative.Cert
+public import LeanQbe.T.Examples.Cec.VerilogSpanNative.Cert
 public import LeanQbe.T.Examples.Cec.ShardCoverNative.Cert
 public import LeanQbe.T.Examples.Cec.MulCutNative.Cert
+public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.Cert
+public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.ModSound
 public import LeanQbe.T.Examples.Native.CecProc
 import Tier1.Host.CecX64
 import Tier1.Host.AriscaWasmX64
 import Tier1.Host.X64
+import LeanQbe.T.Amd64.Examples.NativeVerilogSpan
 meta import Lean
 meta import LeanQbeAttest
 meta import Bao1xNetlist.JitCecCore
@@ -27,17 +32,27 @@ meta import Bao1xNetlist.AriscaMulBridge
 meta import Bao1xNetlist.Sha256Attest
 meta import Bao1xNetlist.WrapperAudit
 meta import Bao1xNetlist.WholeAttest
-meta import Bao1xNetlist.Layer4Bridge
+meta import Bao1xNetlist.ZeroGapBridge
 meta import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.WholeChipAlign
 meta import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.StdCellsSeq
 meta import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit
+meta import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts
+meta import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.ZeroGapCore
+meta import LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems
+meta import LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xEndToEnd
 meta import Tier1.Host.CecX64
 meta import Tier1.Host.AriscaWasmX64
 meta import Tier1.Host.X64
+meta import LeanQbe.T.Amd64.Examples.NativeVerilogSpan
 meta import LeanQbe.T.Examples.Cec.ElabAigNative.Cert
 meta import LeanQbe.T.Examples.Cec.ElabAigNative.Emit
+meta import LeanQbe.T.Examples.Cec.VerilogSpanNative.Cert
+meta import LeanQbe.T.Examples.Cec.VerilogSpanNative.SiliconEmit
 meta import LeanQbe.T.Examples.Cec.ShardCoverNative.Cert
 meta import LeanQbe.T.Examples.Cec.MulCutNative.Cert
+meta import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.Cert
+meta import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.ModSound
+meta import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.ModEmit
 meta import LeanQbe.T.Examples.Native.CecProc
 meta import LeanQbe.T.Examples.Cec.Netlist.Parser
 meta import LeanQbe.T.Examples.Cec.Netlist.Lower
@@ -48,41 +63,46 @@ meta import LeanQbe.T.Examples.Cec.Netlist.RMapBijectivity
 meta import LeanQbe.T.Examples.Cec.Netlist.NativeWitnessEmit
 
 /-!
-# Live-Silicon Zero-CLI Whole-Chip Baochip-1x (`11,548` FF + `2,319` PO) Layer-4 Theorem Builder
+# Live-Silicon Zero-Gap Whole-Chip Baochip-1x (`11,548` FF + `2,319` PO) Ground Theorem Builder
 (`LiveWholeChip`)
 
 Opt-in live-silicon whole-chip theorem module (kept separate from `@[default_target]` in
-`lakefile.lean` so CI builds arch-free / netlist-free targets without external silicon files).
+`tier1/lakefile.toml` so CI builds arch-free / netlist-free targets without external silicon files).
 
 When built with `BAOCHIP_NETLIST_DIR` pointing at taped-out `vex-redacted-clean.v` (fallback
-`/tmp/bao1x_netlist`), executes ALL **`6` verified x86-64 JIT images** in-process with **zero
-external CLI binaries**:
-1. **`NativeHmacHkdf` (`sha256HashProc`):** fail-closed SHA-256 verification of
-   `vex-redacted-clean.v` and `Cells/tsmc_seq_wrappers.v`, declaring
-   `Live.vexRedactedClean_sha256_verified` and `Live.tsmcSeqWrappers_sha256_verified`.
+`/tmp/bao1x_netlist`), executes ALL **`8` verified x86-64 JIT images** in-process with **zero
+external CLI binaries** and **ZERO `FrontEndLowering` / `NativeLayer4Lowering` hypotheses**:
+1. **`NativeHmacHkdf` (`sha256HashProc` × `1`):** fail-closed SHA-256 verification of
+   `vex-redacted-clean.v` (`Cells/tsmc_seq_wrappers.v` is already attested by `Sha256Attest`).
 2. **Kernel `BijectiveRMap 11548` (`RMapBijectivity.PackedPerm16k`):** proves
-   `Live.bijective_rmap_11548 : BijectiveRMap 11548 Live.rmap` directly inside Lean's kernel
+   `Live.bijective_rmap_11548 : BijectiveRMap 11548 Live.rmap` directly in Lean's kernel
    (`<= std3`, `0` `_native_obs`).
-3. **`NativeElabAig` (`elabAigCheckProc`):** verifies `ElabAigNative.emitElabAigWitnessBA e.nlTicks`
-   over all silicon gates, declaring `Live.elab_aig_11548_verified`.
-4. **`NativeShardCover` (`trimWitnessProc` × `48` + `maskCoverProc` × `1`):** certifies every
-   COI-trimmed `CEC2` shard (`31` non-Mul1 FF + `16` connected PO + `1` MulStage1 FF) and 100%
-   coverage of all `13,867` outputs (`11,548` FF + `2,319` POs).
-5. **`NativeMulCut` (`aigCutSubstCheckProc` × `2`):** certifies Gold and Impl structural
-   cut/substitution for the `132`-FF `MulStage1` cone (`NativeWitnessEmit`).
-6. **`Tier1.Host.CecX64` (`cecProc` × `48` pos + `6` mut) + `Tier1.Host.AriscaWasmX64` (`shippedAriscaProc` × `4`):**
-   - `47` non-Mul1 `CEC2` shards share the EXACT `SizedBytes` `subSb` with `trimWitnessProc`
-     (**zero `FDP1`↔`CEC2` gap!**),
-   - `1` unconditional `132`-FF `MulStage1` shell `CEC2` + `4` `16×16` `MulStage1` `BVP1` lanes,
-   - `6` negative-control cross-subsystem/PO mutants (`mut1..mut6`) with `CEX_PI` counterexamples.
-7. Invokes **`Layer4Bridge.declareLiveWholeChipCertNativeLayer4`** (calling
-   `baochip1x_silicon_correctness_native_layer4_live`), discharging `CecFdShardCover` and
-   `MulStage1Decomposition` completely and leaving ONLY **`NativeLayer4Lowering`**! Audited
-   strictly **`<= std3` + `_native_obs` ONLY** (`6` JIT images, `103` pos + `2` sha256 + `1` elabAig
-   + `6` mut obs, `0` custom axioms).
+3. **`NativeWordAig` (`modWordToMiterCheckProc` × `1`):** verifies the `62`-module `98,160`-op
+   `QuartzWordCerts.baochip1xModWordPkg` (`100` frames, `MWW1` `21.7 MB`) against the left half
+   of `origCec2BA` (`135,203`-gate strashed folded Gold AIG, `13,867` outputs in exact
+   `projSiliconOut` / `siliconOutSrcBit` PO order).
+4. **`NativeElabAig` (`elabAigCheckProc` × `1` + `elabToMiterCheckProc` × `1`):** verifies the
+   `11,548`-FF `ELAG` v1 lowering and `EMAP` right-half linkage into `origCec2BA`.
+5. **`NativeVerilogSpan` (`verilogSpanCheckProc` × `1`):** certifies `VSP1` (`9.3 MB`) raw
+   Verilog byte-span satisfaction directly over SHA-256-pinned `vex-redacted-clean.v`.
+6. **`NativeShardCover` (`trimWitnessProc` × `48` + `maskCoverProc` × `1`):** certifies every
+   COI-trimmed `CEC2` shard and 100% coverage of all `13,867` outputs.
+7. **`NativeMulCut` (`aigCutSubstCheckProc` × `2` + `mulCutLinkCheckProc` × `1`):** certifies
+   Gold/Impl `MulStage1` structural cut/substitution and `MCL1` linkage to `mul1Sub`, `mul1Shell`,
+   and the `4` `16×16` `BVP1` lanes.
+8. **`Tier1.Host.CecX64` (`cecProc` × `48` pos + `6` mut) +
+   `Tier1.Host.AriscaWasmX64` (`shippedAriscaProc` × `4`):**
+   discharges all `47` non-`MulStage1` shards, the `MulStage1` shell, all `4` `BVP1` multiplier
+   lanes, and `6` negative-control mutants.
+9. Invokes **`ZeroGapBridge.declareLiveWholeChipCertZeroGap`** to declare the **100% CLOSED,
+   ZERO-HYPOTHESIS GROUND THEOREM** **`Live.baochip1x_silicon_verified`** (and alias
+   `Live.silicon_correctness`), audited strictly **`<= std3` + `110` `_native_obs` ONLY**
+   (`8` JIT images, `0` custom axioms, `0` `FrontEndLowering`).
 -/
 
 set_option autoImplicit false
+set_option maxHeartbeats 8000000
+set_option maxRecDepth 2048
 set_option leanqbe.exec.policy "auto"
 set_option leanqbe.exec.interpFuel 200000000
 
@@ -94,8 +114,10 @@ open LeanQbe.T.Examples.Crypto.HmacHkdf
 open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Seq
 open LeanQbe.T.Examples.Cec.ElabAigNative
+open LeanQbe.T.Examples.Cec.VerilogSpanNative
 open LeanQbe.T.Examples.Cec.ShardCoverNative
 open LeanQbe.T.Examples.Cec.MulCutNative
+open LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge
 open LeanQbe.T.Examples.Native.CecProc
 open LeanQbe.T.Examples.Cec.Netlist
 open LeanQbe.T.Examples.Cec.Netlist.SeqBridge
@@ -108,14 +130,20 @@ open LeanQbe.T.Examples.Native.AriscaWasmShipped
 open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Backend
 open LeanQbe.T.Examples.Quartz.Backend.TraceEquiv
+open LeanQbe.T.Examples.Quartz.Backend.WordAigNative
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x
+open LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems
+open QuartzWordCerts
 open StdCellsSeq
 open CellLibAudit
 open JitCecCore
+open AriscaBridge
 open AriscaMulBridge
 open Sha256Attest
 open WholeAttest
-open Layer4Bridge
+open Layer4Core
+open ZeroGapCore
+open ZeroGapBridge
 open WholeChipAlign
 
 /-! ## 1. Fail-Closed Netlist Loader, `11,548`-FF Elaborator & Kernel `PackedPerm16k` Builder -/
@@ -133,14 +161,6 @@ private def locateNetlistPath : IO String := do
   let fallback := "/tmp/bao1x_netlist/vex-redacted-clean.v"
   if ← System.FilePath.pathExists fallback then return fallback
   throw <| IO.userError "LiveWholeChip: vex-redacted-clean.v not found; set BAOCHIP_NETLIST_DIR"
-
-private def locateWrappersPath : IO String := do
-  let cands :=
-    [ "../LeanQbe/T/Examples/Quartz/Bao1x/Netlist/Cells/tsmc_seq_wrappers.v"
-    , "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/Cells/tsmc_seq_wrappers.v"
-    , "Cells/tsmc_seq_wrappers.v" ]
-  for p in cands do if ← System.FilePath.pathExists p then return p
-  throw <| IO.userError "LiveWholeChip: could not locate Netlist/Cells/tsmc_seq_wrappers.v"
 
 private def tsmcCellMap : Std.HashMap String CellKind :=
   StdCellsSeq.tsmcEntries.foldl (fun m (nm, k) => m.insert nm k) {}
@@ -273,7 +293,12 @@ private def elabFullCramAxiFromBytes (nlBytes cwBytes : ByteArray) : IO FullChip
         | .const b => .ok (.const b) | .net x => .ok (.net x) | e => .error s!"probe {repr e}"
       | none => .error s!"missing probe drv {id}"
     | none => .error s!"missing probe sig {pIdx}"
-  let keptDrvs := nlProbe.drivers.filter fun d => !probeOutIds.contains d.outId
+  let mut icgQIds : Std.HashSet NetId := {}
+  for k in [:icgs.length] do
+    if let .net qId ← IO.ofExcept (resolveProbe (4 * k + 3)) then
+      icgQIds := icgQIds.insert qId
+  let keptDrvs := nlProbe.drivers.filter fun d =>
+    !probeOutIds.contains d.outId && !icgQIds.contains d.outId
   let mut existingOutIds : Std.HashSet NetId := keptDrvs.foldl (fun s d => s.insert d.outId) {}
   let mut extraDrvs : Array CombNetDriver := Array.mkEmpty (2 * icgs.length)
   let mut nextNetId := nlProbe.numNets
@@ -324,9 +349,10 @@ private def mkPackedPermExpr (p : PackedPerm16k) : Lean.Expr :=
       mkNatLit p.c4, mkNatLit p.c5, mkNatLit p.c6, mkNatLit p.c7]
 
 /-- Declare kernel-checked `BijectiveRMap 11548` directly from a live `fullRMap` using
-`PackedPerm16k.bijectiveRMap_of_checkedPerm` (`<= std3`, `0` `_native_obs`). -/
+`PackedPerm16k.bijectiveRMap_of_checkedPerm` (`<= std3`, `0` `_native_obs`). Returns
+`(rmapC, bijC, fwdC, invC, chkC)`. -/
 private def declareKernelBijectiveRMap (ns : Name) (fullRMap : RMap) :
-    MetaM (Lean.Expr × Lean.Expr) := do
+    MetaM (Lean.Expr × Lean.Expr × Lean.Expr × Lean.Expr × Lean.Expr) := do
   let (fwd, inv) ← IO.ofExcept <| PackedPerm16k.rmapToCheckedPerm fullRMap 11548
   let fwdNm := ns ++ `rmapFwd; let invNm := ns ++ `rmapInv
   let chkNm := ns ++ `rmap_checked; let rmapNm := ns ++ `rmap
@@ -346,17 +372,18 @@ private def declareKernelBijectiveRMap (ns : Name) (fullRMap : RMap) :
     , value := ← mkEqRefl (mkConst ``Bool.true) }
   let rmapVal := mkAppN (mkConst ``PackedPerm16k.permFn)
     #[nE, mkConst fwdNm, mkConst invNm, mkConst chkNm]
-  let finN := mkApp (mkConst ``Fin) (mkConst ``Baochip1xState.size)
+  let stateSzE := mkApp (mkConst ``QType.size) (mkConst ``Baochip1xState)
+  let finN := mkApp (mkConst ``Fin) stateSzE
   addDecl <| .defnDecl
     { name := rmapNm, levelParams := [], type := ← mkArrow finN finN, value := rmapVal
     , hints := .abbrev, safety := .safe }
   let bijVal := mkAppN (mkConst ``PackedPerm16k.bijectiveRMap_of_checkedPerm)
     #[nE, mkConst fwdNm, mkConst invNm, mkConst chkNm]
-  let bijTy := mkApp2 (mkConst ``BijectiveRMap) (mkConst ``Baochip1xState.size) (mkConst rmapNm)
+  let bijTy := mkApp2 (mkConst ``BijectiveRMap) stateSzE (mkConst rmapNm)
   addDecl <| .defnDecl
     { name := bijNm, levelParams := [], type := bijTy, value := bijVal
     , hints := .regular 0, safety := .safe }
-  return (mkConst rmapNm, mkConst bijNm)
+  return (mkConst rmapNm, mkConst bijNm, mkConst fwdNm, mkConst invNm, mkConst chkNm)
 
 private def declareLiveSha256Thm (bytesNm thmNm : Name) (bytes : ByteArray)
     (expectedConstNm : Name) (expectedHex : String) : MetaM Unit := do
@@ -369,7 +396,8 @@ private def declareLiveSha256Thm (bytesNm thmNm : Name) (bytes : ByteArray)
     (mkApp (mkConst ``hexToBytes32) (mkConst expectedConstNm))
   addDecl <| .thmDecl { name := thmNm, levelParams := [], type := thmTy, value := prf }
 
-private def declareLiveElabAigThm (bytesNm thmNm : Name) (wireBA : ByteArray) : MetaM Unit := do
+private def declareLiveElabAigThm (bytesNm thmNm : Name) (wireBA : ByteArray) :
+    MetaM Lean.Expr := do
   let (res, hPost) ← LeanQbe.Attest.runExec (mkConst ``elabAigCheckProc) #[wireBA] {}
   unless res.rc == 1 do
     throwError "LiveWholeChip: elabAigCheckProc returned rc={res.rc} (expected 1)"
@@ -383,6 +411,42 @@ private def declareLiveElabAigThm (bytesNm thmNm : Name) (wireBA : ByteArray) : 
     (mkConst ``Bool.true)
   let prf := mkApp3 (mkConst ``checkElabAigWire_of_runExecPost) wireSb outsE hPost
   addDecl <| .thmDecl { name := thmNm, levelParams := [], type := thmTy, value := prf }
+  return hPost
+
+private def packInvBitMask (rm : RMap) : Nat := Id.run do
+  let mut mask : Nat := 0
+  for u in [0:rm.entries.size] do
+    match rm.entries.getD u .free with
+    | .goldBit _ true => mask := mask ||| (1 <<< u)
+    | _ => pure ()
+  return mask
+
+/-- Project `(gGold, gImpl)` onto the exact `projSiliconOut` PO ordering `keepPos`
+(`(Array.range 2319).map siliconOutSrcBit`) and remap every PO shard's indices accordingly. -/
+private def projectConnectedPoShardsByOrder (gGold gImpl : AigerSeq) (poNames : Array String)
+    (keepPos : Array Nat) (poShards : Array CecShard) :
+    Except String (AigerSeq × AigerSeq × Array CecShard) := do
+  if gGold.O != poNames.size || gImpl.O != poNames.size then
+    .error s!"projectConnectedPoShardsByOrder: O mismatch ({gGold.O}, {gImpl.O}) vs {poNames.size}"
+  let mut oldToNew : Array (Option Nat) := Array.replicate poNames.size none
+  for slot in [0:keepPos.size] do
+    let j := keepPos[slot]!
+    if j ≥ poNames.size || poNames[j]! == "__unconnected__" then
+      .error s!"projectConnectedPoShardsByOrder: slot {slot} targets unconnected PO {j}"
+    if (oldToNew[j]!).isSome then
+      .error s!"projectConnectedPoShardsByOrder: duplicate PO {j}"
+    oldToNew := oldToNew.set! j (some slot)
+  let mut remapped : Array CecShard := Array.mkEmpty poShards.size
+  for sh in poShards do
+    let mut newIdxs : Array Nat := Array.mkEmpty sh.poIdxs.size
+    for j in sh.poIdxs do
+      match oldToNew.getD j none with
+      | some slot => newIdxs := newIdxs.push slot
+      | none => .error s!"projectConnectedPoShardsByOrder: shard `{sh.name}` has unmapped PO {j}"
+    remapped := remapped.push { sh with poIdxs := newIdxs }
+  let projOuts (g : AigerSeq) : AigerSeq :=
+    { g with O := keepPos.size, outs := keepPos.map fun j => g.outs.getD j 0 }
+  .ok (projOuts gGold, projOuts gImpl, remapped)
 
 /-! ## 2. Bit-Parallel Mutant `CEX_PI` Finder & `CEC2` Mutant Builder -/
 
@@ -480,46 +544,64 @@ private def buildSixMutantCec2s (gImpl : AigerSeq) (fullRMap : RMap)
     ← mkMut `mut5_dbg_rst_sync_sat_post   tM5 dbgSyncIdxs #[],
     ← mkMut `mut6_po_ibus_sat_post        tM6 #[]         poIbusIdxs ]
 
-/-! ## 3. Complete Layer-4 Whole-Chip Attestation Command (`attest_baochip1x_whole_chip`) -/
+/-! ## 3. Complete Zero-Gap Whole-Chip Attestation Command (`attest_baochip1x_whole_chip`) -/
 
-elab "attest_baochip1x_whole_chip" : command => liftTermElabM do
+private def runAttestBaochip1xWholeChip : MetaM Unit := do
   let t0 ← IO.monoMsNow
   let liveNs := `LiveWholeChip.Live
   -- 1. Verified native x86-64 SHA-256 attestation (`NativeHmacHkdf`)
   let nlBytes ← IO.FS.readBinFile (← locateNetlistPath)
-  let cwBytes ← IO.FS.readBinFile (← locateWrappersPath)
+  let cwBytes ← IO.FS.readBinFile (← Sha256Attest.locateNetlistAsset "Cells/tsmc_seq_wrappers.v")
   declareLiveSha256Thm (liveNs ++ `vexRedactedClean_bytes)
     (liveNs ++ `vexRedactedClean_sha256_verified)
     nlBytes ``sha256_vexRedactedClean sha256_vexRedactedClean
-  declareLiveSha256Thm (liveNs ++ `tsmcSeqWrappers_bytes)
-    (liveNs ++ `tsmcSeqWrappers_sha256_verified)
-    cwBytes ``sha256_tsmcSeqWrappers sha256_tsmcSeqWrappers
   let tSha := (← IO.monoMsNow) - t0
 
-  -- 2. Elaborate 11,548-FF netlist + kernel `BijectiveRMap 11548` + verified `ELAG` v1 lowering
-  let tGold ←
-    IO.asTask (lowerChipAig "qBaochip1xSiliconWrap" qBaochip1xSiliconWrap) Task.Priority.dedicated
+  -- 2. Elaborate 11,548-FF netlist + kernel `BijectiveRMap 11548` + `ELAG` + `VSP1`
   let e ← elabFullCramAxiFromBytes nlBytes cwBytes
   let (_, rmBase) ← IO.ofExcept <| buildFull11548RMap e
   let (implPiToGoldPi, goldPiAlias, piConsts) ← IO.ofExcept <| buildFullPiAlignment e
   let (goldPoToImplPo, poNamesForShards, connPoCount) ← IO.ofExcept <| buildFullPoAlignment e
+  if connPoCount != 2319 then
+    throwError "LiveWholeChip: expected 2319 connected POs, got {connPoCount}"
   let fullRMap : RMap := { rmBase with piConsts := piConsts }
   unless checkBijectivePermRMap fullRMap 11548 do
     throwError "LiveWholeChip: checkBijectivePermRMap(11548) FAILED!"
-  let (rmapC, bijC) ← declareKernelBijectiveRMap liveNs fullRMap
+  let (rmapC, bijC, rmapFwdC, rmapInvC, rmapChkC) ← declareKernelBijectiveRMap liveNs fullRMap
   let tElab0 ← IO.monoMsNow
-  let (gImplRaw, elabWireBA) ← IO.ofExcept <| ElabAigNative.emitElabAigWitnessBA e.nlTicks
-  declareLiveElabAigThm (liveNs ++ `elabAigWire_bytes) (liveNs ++ `elab_aig_11548_verified)
-    elabWireBA
+  let (gImplRaw, elagWire) ← IO.ofExcept <| emitElabAigWitness e.nlTicks
+  let elabWireBA := fastEncodeElabAigWireBA elagWire
+  let hElabPost ← declareLiveElabAigThm
+    (liveNs ++ `elabAigWire_bytes) (liveNs ++ `elab_aig_11548_verified) elabWireBA
+  let vspBA ← IO.ofExcept <|
+    emitElabVerilogSpanWitnessBA nlBytes e.nlTicks elagWire elabWireBA
+  let (vspRes, hVspPost) ← LeanQbe.Attest.runExec
+    (mkConst ``verilogSpanCheckProc) #[nlBytes, elabWireBA, vspBA] {}
+  unless vspRes.rc == 1 do
+    throwError "LiveWholeChip: verilogSpanCheckProc returned rc={vspRes.rc} (expected 1)"
   let tElabAig := (← IO.monoMsNow) - tElab0
 
-  -- 3. Build full 13,867-output step miter + 48 COI-trimmed shards + Gold/Impl MulCut + 6 mutants
-  let gGold := applyGoldPiAliases (← IO.ofExcept tGold.get) goldPiAlias
+  -- 3. Compile 135,203-gate folded Gold AIG + MWW1 (`buildBaochipModWordToMiterWitnessBA`),
+  --    in EXACT `projSiliconOut` (`siliconOutSrcBit`) 2,319-bit PO order, plus `origCec2BA` +
+  --    `EMAP` + `48` COI-trimmed shards + `MulCut` v2 + `6` mutants
+  let poIdxs : Array Nat := (Array.range 2319).map siliconOutSrcBit
+  let mut poMap : Array Nat := Array.mkEmpty 2319
+  for j in [0:2319] do
+    let srcJ := poIdxs[j]!
+    let some implPo := goldPoToImplPo.getD srcJ none
+      | throwError "LiveWholeChip: projSiliconOut bit {j} (src {srcJ}) missing impl PO index"
+    poMap := poMap.push implPo
+  let pkgBA := encodeModWordPkgBA baochip1xModWordPkg
+  let tGold0 ← IO.monoMsNow
+  let (gGold, mwwBA) ← IO.ofExcept <| buildBaochipModWordToMiterWitnessBA baochip1xModWordPkg
+    Baochip1xSiliconWrapIn.size Baochip1xState.size Baochip1xOut.size goldPiAlias fullRMap poIdxs
+  let tGoldMs := (← IO.monoMsNow) - tGold0
   let gImpl ← IO.ofExcept <| remapImplAigerToGoldIo gImplRaw gGold.I gGold.O
     implPiToGoldPi goldPoToImplPo e.piBitKeysMsb e.domains.size
   let ffShards ← build31NonMul1FfShards fullRMap
   if ffShards.size != 31 then throwError "LiveWholeChip: expected 31 non-Mul1 FF shards"
-  let poGroupsNonEmpty := cramAxiCanonicalPoShardGroups.filter fun (_, pred, _) =>
+  let poGroupsNonEmpty := cramAxiCanonicalPoShardGroups.filter fun grp =>
+    let (_, pred, _) := grp
     poNamesForShards.any fun nm => nm != "__unconnected__" && pred nm
   let (poShards, uncoveredPosRaw) ←
     IO.ofExcept <| buildNamedPoShards poNamesForShards poGroupsNonEmpty .cecFd
@@ -528,28 +610,33 @@ elab "attest_baochip1x_whole_chip" : command => liftTermElabM do
     throwError "LiveWholeChip: {uncoveredConn.size} connected POs uncovered"
   if poShards.size != 16 then throwError "LiveWholeChip: expected 16 PO shards"
   let (gGoldConn, gImplConn, poShardsConn) ←
-    IO.ofExcept <| projectConnectedPoShards gGold gImpl poNamesForShards poShards
+    IO.ofExcept <| projectConnectedPoShardsByOrder gGold gImpl poNamesForShards poIdxs poShards
   let mul1Path := ["vexCore", "cpuAclk", "mulDiv", "mulStage1"]
   let mul1GoldIdxs ← IO.ofExcept <| selectPathRangeIndices Baochip1xState mul1Path
   let mul1ImplIdxs ← IO.ofExcept <| goldLatchesToImplLatches fullRMap 11548 mul1GoldIdxs
   let mul1ShardSpec : CecShard :=
-    { name := "mul1_ff", poIdxs := #[], latchIdxs := mul1ImplIdxs, kind := .cecFd }
+    { name := "mul1_ff", poIdxs := #[], latchIdxs := mul1ImplIdxs, mode := .cecFd }
   let all48Specs := ffShards ++ poShardsConn ++ #[mul1ShardSpec]
   let bundle ← IO.ofExcept <| buildFullMiterAndTrimShards gGoldConn gImplConn fullRMap all48Specs
-  if bundle.shards.size != 48 then throwError "LiveWholeChip: expected 48 trimmed shards"
+  if hSh : bundle.shards.size != 48 then
+    throwError "LiveWholeChip: expected 48 trimmed shards"
+  else
+  have hSh48 : bundle.shards.size = 48 := by simpa using hSh
+  let (_, emapBA) ← IO.ofExcept <| emitElabToMiterWitnessFromRemapBA
+    elagWire gImpl bundle.origProb gGold.I implPiToGoldPi fullRMap poMap gGold.A
   let (gGoldShell, gGoldLanes) ← IO.ofExcept <| buildGoldMul1ShellAndLanes gGold mul1GoldIdxs
   let (gImplShell, gImplLanes) ← IO.ofExcept <| buildImplMul1ShellAndLanes e gGold.I gGold.O
     implPiToGoldPi goldPoToImplPo mul1ImplIdxs fullRMap
-  let (_, goldCutBA) ←
-    IO.ofExcept <| buildMulCutWitnessFromAigerSeq gGold gGoldShell gGoldLanes mul1GoldIdxs
-  let (_, implCutBA) ←
-    IO.ofExcept <| buildMulCutWitnessFromAigerSeq gImpl gImplShell gImplLanes mul1ImplIdxs
+  let (pG, goldCutBA, pI, implCutBA) ← IO.ofExcept <|
+    NativeWitnessEmit.buildMulCutWitnessOnSubProb gGold gImpl gGoldShell gGoldLanes
+      gImplShell gImplLanes fullRMap mul1ImplIdxs (bundle.shards[47]'(by omega)).subProb
   let (shellOrigProb, shellOutsArr, shellLatchOutIdx) ←
     IO.ofExcept <| NativeWitnessEmit.fastBuildStepMiterProb gGoldShell gImplShell fullRMap
   let shellOutIdxs := mul1ImplIdxs.filterMap fun u => shellLatchOutIdx.getD u none
   let shellTw ← IO.ofExcept <| trimCecProbShard "mul1_shell" shellOrigProb shellOutsArr shellOutIdxs
   let laneRanges : Array (String × Nat × Nat) :=
     #[("ll_32", 100, 32), ("lh_34", 66, 34), ("hl_34", 32, 34), ("hh_32", 0, 32)]
+  let laneSlices : Array (Nat × Nat) := laneRanges.map fun (_, lo, len) => (lo, len)
   let mut ariscaBatch : Array ByteArray := Array.mkEmpty 4
   for (lbl, lo, len) in laneRanges do
     let lanePoIdxs := (Array.range len).map (· + lo)
@@ -557,10 +644,24 @@ elab "attest_baochip1x_whole_chip" : command => liftTermElabM do
     let some ws := encodeAigPairToBvp1 lSp.gGold lSp.gImpl
       | throwError "LiveWholeChip: encodeAigPairToBvp1 failed on lane `{lbl}`"
     ariscaBatch := ariscaBatch.push (wordsToByteArrayLE ws)
+  let (cutsAndSubBA, bvpLanesBA, linkWitBA) ← IO.ofExcept <|
+    NativeWitnessEmit.buildMulCutLinkWitness gGold gImpl gGoldLanes gImplLanes fullRMap
+      (bundle.shards[47]'(by omega)) shellTw pG pI goldCutBA implCutBA laneSlices ariscaBatch
   let mutData ← buildSixMutantCec2s gImpl fullRMap goldPiAlias poNamesForShards
   let tPrep := (← IO.monoMsNow) - t0
 
-  -- 4. Dispatch ALL Layer-4 + CEC + ARiSCA batches concurrently on verified x86-64 images
+  -- 4. Dispatch ALL 8 verified x86-64 images (`MWW1`, `EMAP`, `ShardCover`, `MulCut` v2, `CEC`)
+  let tBound0 ← IO.monoMsNow
+  let (mwRes, hModWordPost) ← LeanQbe.Attest.runExec
+    (mkConst ``modWordToMiterCheckProc) #[pkgBA, bundle.origCec2BA, mwwBA] {}
+  unless mwRes.rc == 1 do
+    throwError "LiveWholeChip: modWordToMiterCheckProc returned rc={mwRes.rc} (expected 1)"
+  let (emapRes, hEmapPost) ← LeanQbe.Attest.runExec
+    (mkConst ``elabToMiterCheckProc) #[elabWireBA, bundle.origCec2BA, emapBA] {}
+  unless emapRes.rc == 1 do
+    throwError "LiveWholeChip: elabToMiterCheckProc returned rc={emapRes.rc} (expected 1)"
+  let tBound := (← IO.monoMsNow) - tBound0
+
   let tTrim0 ← IO.monoMsNow
   let trimBatch := bundle.shards.map fun tw => #[bundle.origCec2BA, tw.subCec2BA, tw.witBA]
   let trimResults ← LeanQbe.Attest.runExecBatch (mkConst ``trimWitnessProc) trimBatch {}
@@ -579,14 +680,19 @@ elab "attest_baochip1x_whole_chip" : command => liftTermElabM do
   for i in [0:2] do
     unless (cutResults[i]!).1.rc == 1 do
       throwError "LiveWholeChip: aigCutSubstCheckProc {i} returned rc={(cutResults[i]!).1.rc}"
+  let (linkRes, hMulLinkPost) ← LeanQbe.Attest.runExec
+    (mkConst ``mulCutLinkCheckProc) #[cutsAndSubBA, bvpLanesBA, linkWitBA] {}
+  unless linkRes.rc == 1 do
+    throwError "LiveWholeChip: mulCutLinkCheckProc returned rc={linkRes.rc} (expected 1)"
   let tCut := (← IO.monoMsNow) - tCut0
 
   let tCec0 ← IO.monoMsNow
   let mut cecBatch : Array (Array ByteArray) := Array.mkEmpty 54
   let mut cecWant : Array UInt64 := Array.mkEmpty 54
   for i in [0:47] do
-    cecBatch := cecBatch.push #[(bundle.shards[i]!).subCec2BA, ByteArray.empty]
-    cecWant := cecWant.push 20
+    if hlt : i < bundle.shards.size then
+      cecBatch := cecBatch.push #[(bundle.shards[i]'hlt).subCec2BA, ByteArray.empty]
+      cecWant := cecWant.push 20
   cecBatch := cecBatch.push #[shellTw.subCec2BA, ByteArray.empty]
   cecWant := cecWant.push 20
   for (_, mCec2, mHints, mWant) in mutData do
@@ -612,47 +718,97 @@ elab "attest_baochip1x_whole_chip" : command => liftTermElabM do
     arPrfs := arPrfs.push (mkAppN (mkConst ``attestedBvp1PairPack_of_ariscaWasmPost)
       #[sb, outsE, hPost])
 
-  -- 5. Declare `Live.silicon_correctness` (via Layer-4 native discharge) + 6 mutant theorems
-  let mkSplitData (i : Nat) : LiveShardSplitData :=
-    let tw := bundle.shards[i]!
+  -- 5. Declare `Live.baochip1x_silicon_verified` (zero-gap!) + `6` mutant theorems
+  let mkSplitData (i : Nat) (hi : i < 48) : LiveShardSplitData :=
+    let tw := bundle.shards[i]'(by omega)
     { subCec2BA := tw.subCec2BA
     , origIdxBA := encodeU32ArrayBA tw.origIdx
     , outIdxsBA := encodeU32ArrayBA tw.outIdx
     , hTrimPost := (trimResults[i]!).2 }
-  let nonMul1Splits := (Array.range 47).map mkSplitData
-  let mul1Split := mkSplitData 47
+  let nonMul1Splits := Array.ofFn (n := 47) fun i => mkSplitData i.val (by omega)
+  let mul1Split := mkSplitData 47 (by decide)
   let nonMul1CecPrfs := (Array.range 47).map fun i => (cecResults[i]!).2
-  let vexBytesListE :=
-    mkApp (mkConst ``SizedBytes.toList) (mkConst (liveNs ++ `vexRedactedClean_bytes))
+  let vexSbC := mkConst (liveNs ++ `vexRedactedClean_bytes)
+  let vexBytesListE := mkApp (mkConst ``SizedBytes.toList) vexSbC
+  let hVexShaRawC := mkConst (liveNs ++ `vexRedactedClean_sha256_verified)
   let hArtifactsE := mkApp2 (mkConst ``WholeAttest.mkSiliconArtifactRoot)
-    vexBytesListE (mkConst (liveNs ++ `vexRedactedClean_sha256_verified))
-  declareLiveWholeChipCertNativeLayer4 liveNs maskCoverCapWholeChip cecWorkCapWholeChip
-    hArtifactsE rmapC bijC bundle.origCec2BA bundle.nOrigOuts bundle.totalCoverEntries
-    nonMul1Splits mul1Split nonMul1CecPrfs hCoverPost
-    (cutResults[0]!).2 (cutResults[1]!).2 (cecResults[47]!).2 arSbs arPrfs
+    vexBytesListE hVexShaRawC
+  let hVexShaSpecE := mkApp2 (mkConst ``WholeAttest.vexNetlist_sha256_to_spec)
+    vexBytesListE hVexShaRawC
+  let elabSbC := mkConst (liveNs ++ `elabAigWire_bytes)
+  declareLiveWholeChipCertZeroGap liveNs
+    { covCap := maskCoverCapWholeChip
+    , cecWorkCap := cecWorkCapWholeChip
+    , hArtifactsExpr := hArtifactsE
+    , nlSbExpr := vexSbC
+    , hVexShaExpr := hVexShaSpecE
+    , elabSbExpr := elabSbC
+    , rmapExpr := rmapC
+    , bijPrfExpr := bijC
+    , rmapFwdExpr := rmapFwdC
+    , rmapInvExpr := rmapInvC
+    , rmapChkExpr := rmapChkC
+    , invBitMask := packInvBitMask fullRMap
+    , origCec2BA := bundle.origCec2BA
+    , origOutCount := bundle.nOrigOuts
+    , totalEnt := bundle.totalCoverEntries
+    , nonMul1Shards := nonMul1Splits
+    , mul1Shard := mul1Split
+    , nonMul1CecPrfs := nonMul1CecPrfs
+    , hCoverPost := hCoverPost
+    , hGoldCutPost := (cutResults[0]!).2
+    , hImplCutPost := (cutResults[1]!).2
+    , hMulLinkPost := hMulLinkPost
+    , hMul1ShellCecPost := (cecResults[47]!).2
+    , ariscaSbs := arSbs
+    , ariscaPrfs := arPrfs
+    , hModWordPost := hModWordPost
+    , hElabPost := hElabPost
+    , hEmapPost := hEmapPost
+    , hVspPost := hVspPost
+    , mwwBA := mwwBA
+    , emapBA := emapBA }
   for i in [0:6] do
     let (mutNm, _, _, _) := mutData[i]!; let (_, hMutPost) := cecResults[48 + i]!
     addDecl <| .thmDecl { name := liveNs ++ mutNm, levelParams := []
                         , type := ← inferType hMutPost, value := hMutPost }
+  let mainC := mkConst (liveNs ++ `baochip1x_silicon_verified)
+  let mainTyW ← whnf (← inferType mainC)
+  let certLeft := mkApp3 (mkConst ``And.left) (mainTyW.getArg! 0) (mainTyW.getArg! 1) mainC
+  for (corNm, fnNm) in [
+    (`atpg_two_trace_noninterference, ``silicon_two_trace_atpg_noninterference),
+    (`silicon_runs_addMul32,
+      ``LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.bao1xSilicon_runs_addMul32_of_cert),
+    (`silicon_runs_sumArray32,
+      ``LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.bao1xSilicon_runs_sumArray32_of_cert) ] do
+    let corVal := mkApp5 (mkConst fnNm) (mkConst ``Baochip1xTcbRoot)
+      (mkConst (liveNs ++ `siliconStep)) rmapC (mkConst (liveNs ++ `invBit)) certLeft
+    addDecl <| .thmDecl
+      { name := liveNs ++ corNm, levelParams := [], type := ← inferType corVal, value := corVal }
   let imgs ← LeanQbe.Attest.loadedImages; let fms ← LeanQbe.Attest.loadedFlatModules
-  IO.println <| s!"LiveWholeChip LAYER-4 OK: 11,548/11,548 FF + {connPoCount} POs " ++
-    s!"(2 sha256 + kernel BijectiveRMap + elabAig + 48 trim + 1 cover + 2 mulCut + " ++
-    s!"48 cecProc rc=20 + 4 arisca rc=20 + 6 mut), imgs={imgs}, flat={fms}, " ++
-    s!"sha={tSha}ms, elabAig={tElabAig}ms, prep={tPrep}ms, cover={tCover}ms, " ++
-    s!"mulCut={tCut}ms, cec={tCec}ms, arisca={tAr}ms"
+  IO.println <| s!"LiveWholeChip ZERO-GAP OK: 11,548/11,548 FF + {connPoCount} POs " ++
+    s!"(1 sha256 + kernel BijectiveRMap + VSP1 + ELAG + EMAP + MWW1(goldA={gGold.A}) + " ++
+    s!"48 trim + 1 cover + 2 mulCut + 1 MCL1 + 48 cecProc rc=20 + 4 arisca rc=20 + 6 mut), " ++
+    s!"imgs={imgs}, flat={fms}, sha={tSha}ms, gold={tGoldMs}ms, elabVsp={tElabAig}ms, " ++
+    s!"prep={tPrep}ms, bound={tBound}ms, cover={tCover}ms, mulCut={tCut}ms, " ++
+    s!"cec={tCec}ms, arisca={tAr}ms"
 
 end
 
-/-! ## 4. Live Whole-Chip Attestation & Axiom Audit (`<= std3` + `_native_obs`) -/
+/-! ## 4. Live Zero-Gap Ground Attestation, Turnkey Corollaries & Axiom Audit -/
 
-attest_baochip1x_whole_chip
+public section
+run_meta runAttestBaochip1xWholeChip
+end
 
 #print axioms Live.bijective_rmap_11548
 #print axioms Live.vexRedactedClean_sha256_verified
-#print axioms Live.tsmcSeqWrappers_sha256_verified
 #print axioms Live.elab_aig_11548_verified
 #print axioms Live.baochip1x_silicon_verified
 #print axioms Live.silicon_correctness
+#print axioms Live.atpg_two_trace_noninterference
+#print axioms Live.silicon_runs_addMul32
+#print axioms Live.silicon_runs_sumArray32
 #print axioms Live.mut1_vex_to_xbar_sat_post
 #print axioms Live.mut2_soc_to_vex_irq_sat_post
 #print axioms Live.mut3_vex_to_sram_sat_post
@@ -662,24 +818,26 @@ attest_baochip1x_whole_chip
 
 run_meta do
   let imgs ← LeanQbe.Attest.loadedImages; let fms ← LeanQbe.Attest.loadedFlatModules
-  unless imgs == 6 || (imgs == 0 && fms == 6) do
-    let msg := s!"LiveWholeChip: expected 6 loaded images " ++
-      s!"(sha256+elabAig+shardCover+mulCut+cec+arisca), got ({imgs},{fms})"
+  unless imgs == 8 || (imgs == 0 && fms == 8) do
+    let msg := s!"LiveWholeChip: expected 8 loaded images " ++
+      s!"(sha256+vsp+elabAig+wordAig+shardCover+mulCut+cec+arisca), got ({imgs},{fms})"
     throwError "{msg}"
   let bijAxs ← collectAxioms ``Live.bijective_rmap_11548
   for ax in bijAxs do
     unless LeanQbe.T.Native.Std3Guard.allowedStd3Axioms.contains ax do
       throwError "LiveWholeChip: Live.bijective_rmap_11548 has non-std3 axiom {ax}"
-  auditStd3PlusNativeObs [``Live.baochip1x_silicon_verified, ``Live.silicon_correctness] 108
+  auditStd3PlusNativeObs
+    [``Live.baochip1x_silicon_verified, ``Live.silicon_correctness,
+     ``Live.atpg_two_trace_noninterference,
+     ``Live.silicon_runs_addMul32, ``Live.silicon_runs_sumArray32] 110
   auditStd3PlusNativeObs
     [ ``Live.vexRedactedClean_sha256_verified
-    , ``Live.tsmcSeqWrappers_sha256_verified
     , ``Live.elab_aig_11548_verified ] 1
   auditStd3PlusNativeObs
     [ ``Live.mut1_vex_to_xbar_sat_post, ``Live.mut2_soc_to_vex_irq_sat_post
     , ``Live.mut3_vex_to_sram_sat_post, ``Live.mut4_wfi_to_sleep_sat_post
     , ``Live.mut5_dbg_rst_sync_sat_post, ``Live.mut6_po_ibus_sat_post ] 1
-  IO.println <| s!"LiveWholeChip LAYER-4 AXIOM AUDIT OK: imgs={imgs}, flat={fms}, " ++
-    "kernel_bijective_rmap=std3, 103_pos+2_sha256+1_elabAig+6_mut_obs, strictly_std3_plus_obs=true"
+  IO.println <| s!"LiveWholeChip ZERO-GAP AXIOM AUDIT OK: imgs={imgs}, flat={fms}, " ++
+    "kernel_bijective_rmap=std3, 110_obs_ground_thm, 0_FrontEndLowering, std3_plus_obs=true"
 
 end LiveWholeChip

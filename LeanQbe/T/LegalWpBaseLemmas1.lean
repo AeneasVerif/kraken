@@ -310,7 +310,7 @@ private theorem unpackToLeaves_wp (target : LegalTarget) {Γ : Env} {rs : List T
       dsimp only [LegalTarget.leafTys]
       rw [valsTup_single, val_castArgBits, leafVals, cast_eq_setWidth heq]
     · dsimp only [wp, Op.wp, OpCode.wp]
-      exact ⟨hnw, hk _ rfl⟩
+      exact hk _ rfl
   | .float _, _, a, k, _, hk => hk (a, ()) rfl
   | .pair a b, ht, p, k, m, hk => by
     simp only [LegalTarget.supportsTy, Bool.and_eq_true] at ht
@@ -343,7 +343,7 @@ public theorem unpackToLegal_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
       dsimp only [LegalTarget.legalTys]
       rw [valsTup_single, val_castArgBits, encodeVal, cast_eq_setWidth heq]
     · dsimp only [wp, Op.wp, OpCode.wp]
-      exact ⟨hnw, hk _ rfl⟩
+      exact hk _ rfl
   | .float _, _, a, k, _, hk => hk (a, ()) rfl
   | .pair a b, ht, p, k, m, hk => by
     dsimp only [unpackToLegal]
@@ -380,7 +380,7 @@ public theorem packFromLegal_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
       rw [val_castArgBits, ha, cast_eq_setWidth heq.symm, BitVec.setWidth_setWidth_of_le _ hnw,
         BitVec.setWidth_eq]
     · dsimp only [wp, Op.wp, OpCode.wp]
-      refine ⟨hnw, hk _ ?_⟩
+      refine hk _ ?_
       change (a.val).setWidth n = x
       rw [ha, BitVec.setWidth_setWidth_of_le _ hnw, BitVec.setWidth_eq]
   | .float _, _, (a, ()), x, hla, k, _, hk => hk a (congrArg Prod.fst hla)
@@ -735,13 +735,18 @@ public theorem emitCountMod_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
               by_cases hge : 64 ≤ w
               · exact absurd (by simp [hge]) hwide
               · omega
-            dsimp only [wp, Op.wp, OpCode.wp]
-            refine ⟨by omega, ?_⟩
+            have hzext : ∀ (a : Arg Val (.bits w)) (k' : Tup Val [.bits 64] → Expr Val Cont rs),
+                wp Γ Q X (.let_ (op1 (.zext w 64) a) k') m =
+                wp Γ Q X (k' (a.val.setWidth 64, ())) m := fun _ _ => rfl
+            have htrunc : ∀ (a : Arg Val (.bits 64)) (k' : Tup Val [.bits w] → Expr Val Cont rs),
+                wp Γ Q X (.let_ (op1 (.trunc 64 w) a) k') m =
+                wp Γ Q X (k' (a.val.setWidth w, ())) m := fun _ _ => rfl
+            rw [hzext]
             refine emitCountModMul_wp hn3 (by omega) hnot fun rem hrem => ?_
-            dsimp only [wp, Op.wp, OpCode.wp]
-            refine ⟨by omega, hk (.var _) ?_⟩
+            rw [htrunc]
+            refine hk (.var _) ?_
             have hpoww : w < 2 ^ w := @Nat.lt_pow_self w 2 (by decide)
-            have hpow64 : w < 2 ^ 64 := Nat.lt_trans hwlt64 (by decide)
+            have hpow64 : w < 2 ^ 64 := Nat.lt_trans hwlt64 (Nat.lt_pow_self (by decide))
             have hxw_toNat : (v.setWidth 64).toNat = b.toNat := by
               dsimp only [Arg.val] at hcn
               rw [BitVec.toNat_setWidth, hcn,

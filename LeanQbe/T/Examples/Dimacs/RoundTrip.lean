@@ -201,7 +201,7 @@ theorem cnfMaxVar_le_of_all {cnf : CNF Nat} {bound : Nat}
 
 /-! ## 3. Scanner/clause helpers & generalized DIMACS round-trip -/
 
-private theorem skipWsCommentsAux_false_cons (b : UInt8) (bs : List UInt8) :
+theorem skipWsCommentsAux_false_cons (b : UInt8) (bs : List UInt8) :
     skipWsCommentsAux false (b :: bs) =
       if isDimacsWs b then skipWsCommentsAux false bs
       else if b == 99 then skipWsCommentsAux true bs
@@ -224,7 +224,7 @@ private theorem parseClauseAux_succ_eq (fuel mv : Nat) (acc : List (Literal Nat)
           if 1 ≤ v && v ≤ mv then parseClauseAux fuel mv ((v, true) :: acc) rest' else none
         | none => none := rfl
 
-private theorem parseClauseAux_succ_45 {fuel mv : Nat} {acc : List (Literal Nat)}
+theorem parseClauseAux_succ_45 {fuel mv : Nat} {acc : List (Literal Nat)}
     {bs rest : List UInt8} (h : skipWsComments bs = 45 :: rest) :
     parseClauseAux (fuel + 1) mv acc bs =
       match parseNat rest with
@@ -233,7 +233,7 @@ private theorem parseClauseAux_succ_45 {fuel mv : Nat} {acc : List (Literal Nat)
       | none => none := by
   rw [parseClauseAux_succ_eq, h]; rfl
 
-private theorem parseClauseAux_succ_pos {fuel mv : Nat} {acc : List (Literal Nat)}
+theorem parseClauseAux_succ_pos {fuel mv : Nat} {acc : List (Literal Nat)}
     {bs rest : List UInt8} {b : UInt8} (h : skipWsComments bs = b :: rest) (hb : b ≠ 45) :
     parseClauseAux (fuel + 1) mv acc bs =
       match parseNat (b :: rest) with

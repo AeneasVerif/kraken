@@ -6,9 +6,7 @@ module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0BigNum
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.RtState
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.Base
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.lcnf_nat_slow
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.lcnf_int_op
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import LeanQbe.T.Logic.MemLemmas

@@ -484,6 +484,6 @@ def x25519BytesFn : Fn :=
 def x25519Mod : Module :=
   ⟨[feReduce5Fn, feSqrFn, feSqrNFn, feMulPtFn, feMulA24Fn,
     feAddPtFn, feSubPtFn, feCswap2Fn, feInvFn,
-    x25519ScalarmultFn, x25519BytesFn], [], []⟩
+    x25519ScalarmultFn, x25519BytesFn], [], [], []⟩
 
 end LeanQbe.T.Examples.Crypto.X25519

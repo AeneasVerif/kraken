@@ -46,6 +46,7 @@ tautological, or `≤ 2`-literal clauses garbage (recording units and calling
         SubstRewriteInvW F0 F_cur h' vs' → DenseWatchLargeOk (h'.set_oom 1#64) vs' →
         h'.fuel.toNat ≤ h.fuel.toNat →
         h'.arena_len = h.arena_len →
+        h'.first_reducible = h.first_reducible →
         arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs.arena h.arena_len.toNat →
         ReprEquiv F_cur h'.cur_vars.toNat vs'.repr →
         (ok = false → F0.Unsat) →

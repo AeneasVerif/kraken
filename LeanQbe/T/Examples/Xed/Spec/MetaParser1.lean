@@ -41,12 +41,8 @@ open LeanQbe.T.Examples.Xed.Spec.Lex
 @[expose] public def parseDigit? (c : Char) : Option Nat :=
   if '0' ≤ c && c ≤ '9' then some (c.toNat - '0'.toNat) else none
 
-@[expose] public def parseDecAux (acc : Nat) : List Char → Option Nat
-  | [] => some acc
-  | c :: cs =>
-    match parseDigit? c with
-    | none => none
-    | some d => parseDecAux (acc * 10 + d) cs
+public abbrev parseDecAux (acc : Nat) : List Char → Option Nat :=
+  Lex.parseRadixAux 10 parseDigit? acc
 
 /-- Parse a non-empty unsigned decimal integer string. -/
 @[expose] public def parseNat? (s : String) : Option Nat :=
@@ -54,10 +50,8 @@ open LeanQbe.T.Examples.Xed.Spec.Lex
   | [] => none
   | cs => parseDecAux 0 cs
 
-@[expose] public def natToDecCharsPos (n : Nat) : List Char :=
-  if _h : n = 0 then []
-  else natToDecCharsPos (n / 10) ++ [digitChar (n % 10)]
-termination_by n
+public abbrev natToDecCharsPos (n : Nat) : List Char :=
+  Lex.natToRadixCharsPos 10 (by decide) digitChar n
 
 @[expose] public def natToDecChars (n : Nat) : List Char :=
   if n = 0 then ['0'] else natToDecCharsPos n
@@ -113,39 +107,11 @@ public theorem parseDigit_digitChar {d : Nat} (hd : d < 10) :
   unfold parseDigit?; rw [digitChar_is_digit d]; simp only [↓reduceIte]
   have hto := digitChar_toNat hd; congr 1; change (digitChar d).toNat - 48 = d; omega
 
-private theorem parseDecAux_append (acc : Nat) (xs ys : List Char) :
-    parseDecAux acc (xs ++ ys) =
-      match parseDecAux acc xs with
-      | none => none
-      | some acc' => parseDecAux acc' ys := by
-  induction xs generalizing acc with
-  | nil => rfl
-  | cons c xs ih =>
-    dsimp only [List.cons_append, parseDecAux]
-    cases parseDigit? c with
-    | none => rfl
-    | some d => exact ih (acc * 10 + d)
-
 private theorem parseDecAux_natToDecCharsPos (n : Nat) (hn : n ≠ 0) (acc : Nat) :
     parseDecAux acc (natToDecCharsPos n) =
-      some (acc * 10 ^ (natToDecCharsPos n).length + n) := by
-  induction n using Nat.strongRecOn generalizing acc with
-  | ind n ih =>
-    rw [natToDecCharsPos.eq_def]
-    simp only [hn, ↓reduceDIte]
-    rw [parseDecAux_append]
-    by_cases hq : n / 10 = 0
-    · have hpos : natToDecCharsPos (n / 10) = [] := by
-        rw [natToDecCharsPos.eq_def]; simp [hq]
-      rw [hpos]; dsimp only [List.nil_append, parseDecAux]
-      rw [parseDigit_digitChar (Nat.mod_lt n (by omega))]; dsimp only [parseDecAux]
-      simp only [List.length_singleton, Nat.pow_one]; congr 1; omega
-    · have hdiv : n / 10 < n := Nat.div_lt_self (Nat.pos_of_ne_zero hn) (by decide)
-      rw [ih (n / 10) hdiv hq acc]; dsimp only [parseDecAux]
-      rw [parseDigit_digitChar (Nat.mod_lt n (by omega))]; dsimp only [parseDecAux]
-      simp only [List.length_append, List.length_singleton, Nat.pow_succ]
-      congr 1; have hdm : n / 10 * 10 + n % 10 = n := by omega
-      rw [Nat.add_mul, Nat.mul_assoc, Nat.add_assoc, hdm]
+      some (acc * 10 ^ (natToDecCharsPos n).length + n) :=
+  Lex.parseRadixAux_natToRadixCharsPos 10 (by decide) parseDigit? digitChar
+    parseDigit_digitChar n hn acc
 
 public theorem parseNat_prettyNat (n : Nat) : parseNat? (prettyNat n) = some n := by
   unfold parseNat? prettyNat natToDecChars
@@ -154,7 +120,7 @@ public theorem parseNat_prettyNat (n : Nat) : parseNat? (prettyNat n) = some n :
   · subst hn; decide
   · simp only [hn, ↓reduceIte]
     have hpos : natToDecCharsPos n ≠ [] := by
-      rw [natToDecCharsPos.eq_def]; simp [hn]
+      rw [natToDecCharsPos, Lex.natToRadixCharsPos.eq_def]; simp [hn]
     cases hcs : natToDecCharsPos n with
     | nil => exact False.elim (hpos hcs)
     | cons c cs =>
@@ -163,19 +129,8 @@ public theorem parseNat_prettyNat (n : Nat) : parseNat? (prettyNat n) = some n :
       simpa using h1
 
 private theorem natToDecCharsPos_chars (n : Nat) :
-    ∀ c ∈ natToDecCharsPos n, ∃ d, c = digitChar d := by
-  induction n using Nat.strongRecOn with
-  | ind n ih =>
-    rw [natToDecCharsPos.eq_def]
-    by_cases hn : n = 0
-    · simp only [hn, ↓reduceDIte]; intro c hc; simp at hc
-    · simp only [hn, ↓reduceDIte]
-      intro c hc
-      rw [List.mem_append] at hc
-      rcases hc with hc1 | hc2
-      · exact ih (n / 10) (Nat.div_lt_self (Nat.pos_of_ne_zero hn) (by decide)) c hc1
-      · simp only [List.mem_singleton] at hc2
-        exact ⟨n % 10, hc2⟩
+    ∀ c ∈ natToDecCharsPos n, ∃ d, c = digitChar d :=
+  Lex.natToRadixCharsPos_chars 10 (by decide) digitChar n
 
 public theorem prettyNat_chars (n : Nat) :
     ∀ c ∈ (prettyNat n).toList, ∃ d, c = digitChar d := by

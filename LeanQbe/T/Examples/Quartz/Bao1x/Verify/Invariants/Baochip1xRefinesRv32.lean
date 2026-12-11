@@ -225,7 +225,7 @@ theorem qStepVexCacheSrams_projCmds_transparent
     (vexOut : VexCoreOut.interp) (sExt : VexCacheSramExtIn.qtype.interp)
     (hBist : qget(sExt.cmBist) = 0#1) (hAtpg : qget(sExt.cmAtpg) = 0#1) :
     projCmdsFromVexCacheSramsOut
-      qget((combEval qStepVexCacheSrams (tkNeg, sSt, qget(vexOut.sramCmd), sExt, ())) .out) =
+      qget((evalQFns stepVexCacheSramsFn (tkNeg, sSt, qget(vexOut.sramCmd), sExt, ())) .out) =
       CoreBridge.projCmdsFromCoreOut vexOut := by
   rcases sExt with ⟨aclk, trm, bist, atpg, rB, rIT, rDT, rDD, qB, qIT, qDT, qDD, ⟨⟩⟩
   dsimp only [QPath.get, QType.structGetAt] at hBist hAtpg
@@ -242,7 +242,7 @@ theorem qStepVexCacheSrams_projCmds_transparent
   let cmdDcT := qget(cmds.dcache.tagWays)
   let cmdDcD := qget(cmds.dcache.dataWays)
   have hEval :
-      qget((combEval qStepVexCacheSrams (tkNeg, sSt, cmds, sExt', ())) .out) =
+      qget((evalQFns stepVexCacheSramsFn (tkNeg, sSt, cmds, sExt', ())) .out) =
       ((stepRamWay4 geom512x64 (qRam512x64.step QType.interp QType.interpFn).interp mkRbs512x64
           (.var tkNeg) (.var aclk) (.var 0#1) (.var 0#1) (.var trm)
           (.var stIcB) (.var cmdIcB) (.var rB) (.var qB)).interp.2,
@@ -255,9 +255,9 @@ theorem qStepVexCacheSrams_projCmds_transparent
        (stepRamWay4 geom1024x32m4 (qRam1024x32Mask4.step QType.interp QType.interpFn).interp
           mkRbs1kx32 (.var tkNeg) (.var aclk) (.var 0#1) (.var 0#1) (.var trm)
           (.var stDcD) (.var cmdDcD) (.var rDD) (.var qDD)).interp.2, ()) := by
-    dsimp only [combEval, qStepVexCacheSrams, sExt',
+    dsimp only [evalQFns, stepVexCacheSramsFn, sExt',
       stIcB, stIcT, stDcT, stDcD, cmdIcB, cmdIcT, cmdDcT, cmdDcD]
-    rw [FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp]
+    erw [FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp]
     generalize (qRam512x64.step QType.interp QType.interpFn).interp = f512
     generalize (qRam128x22.step QType.interp QType.interpFn).interp = f128
     generalize (qRam1024x32Mask4.step QType.interp QType.interpFn).interp = f1024
@@ -265,7 +265,7 @@ theorem qStepVexCacheSrams_projCmds_transparent
       QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct]
     rfl
   change projCmdsFromVexCacheSramsOut
-      qget((combEval qStepVexCacheSrams (tkNeg, sSt, cmds, sExt', ())) .out) =
+      qget((evalQFns stepVexCacheSramsFn (tkNeg, sSt, cmds, sExt', ())) .out) =
     CoreBridge.projCmdsFromCoreOut vexOut
   rw [hEval]
   dsimp only [projCmdsFromVexCacheSramsOut, CoreBridge.projCmdsFromCoreOut]
@@ -312,22 +312,10 @@ def mkSocInFromMoore (cpuSt : CpuAclkState.interp)
   let ibusArValid :=
     qget(cpuSt.icache.loader.valid) &&&
       BitVec.ofBool (qget(cpuSt.icache.loader.cmdSent) == 0#1)
-  let dbusAw : Soc.AxiTypes.AxiSlaveAddrChan.qtype.interp :=
-    (qget(axiOut.axiAw.id), qget(axiOut.axiAw.addr), qget(axiOut.axiAw.len),
-     qget(axiOut.axiAw.size), qget(axiOut.axiAw.burst), qget(axiOut.axiAw.lock),
-     qget(axiOut.axiAw.cache), qget(axiOut.axiAw.prot), qget(axiOut.axiAw.qos),
-     0#1, qget(axiOut.axiAw.valid), ())
-  let dbusW : Soc.AxiTypes.AxiWChan.qtype.interp :=
-    ((qget(axiOut.axiWPayload.data), qget(axiOut.axiWPayload.strb),
-      qget(axiOut.axiWPayload.last), ()), 0#1, qget(axiOut.axiWValid), ())
-  let dbusAr : Soc.AxiTypes.AxiSlaveAddrChan.qtype.interp :=
-    (qget(axiOut.axiAr.id), qget(axiOut.axiAr.addr), qget(axiOut.axiAr.len),
-     qget(axiOut.axiAr.size), qget(axiOut.axiAr.burst), qget(axiOut.axiAr.lock),
-     qget(axiOut.axiAr.cache), qget(axiOut.axiAr.prot), qget(axiOut.axiAr.qos),
-     0#1, qget(axiOut.axiAr.valid), ())
   ((qget(tks.aclkPos), qget(tks.aonPos), qget(tks.aclkNeg), ()),
    qget(inp.rst), qget(inp.jtagTrstN),
-   dbusAw, dbusW, qget(axiOut.axiBReady), dbusAr, qget(axiOut.axiRReady),
+   qget(axiOut.axiAw), qget(axiOut.axiW), qget(axiOut.axiBReady),
+   qget(axiOut.axiAr), qget(axiOut.axiRReady),
    qget(inp.pAxiRsp), qget(inp.m2WrIn), qget(inp.m2RdIn),
    qget(inp.irqBanks), qget(inp.extMbox),
    (satpAsid, effPriv, qget(inp.defaultUser), qget(inp.defaultMm), ()),
@@ -355,9 +343,8 @@ def mkVexInFromSocOut (tks : ClockTicks5.qtype.interp) (inp : Baochip1xIn.interp
    qget(socOut.vexReset), qget(socOut.vexDebugReset),
    qget(socOut.externalResetVector), qget(socOut.cpuIrq),
    qget(inp.jtag), qget(inp.ibusRsp),
-   (qget(socOut.dbusAwready), qget(socOut.dbusWready), qget(socOut.dbusB.valid),
-    qget(socOut.dbusArready), qget(socOut.dbusR.valid), qget(socOut.dbusR.resp),
-    qget(socOut.dbusR.data), ()),
+   (qget(socOut.dbusAwready), qget(socOut.dbusWready), qget(socOut.dbusB),
+    qget(socOut.dbusArready), qget(socOut.dbusR), ()),
    sramRd, ())
 
 /-- Effective `VexCoreIn` constructed in Phase 3 of `baochip1xCoreStepFn` from `(st, wInp)` in
@@ -417,21 +404,23 @@ theorem baochip1xSiliconWrap_step_vex_eq
         (feedRamsToBaochip1x rams (ClockTicks5.allActive, 0#1, inp0, ()))
       qget(res.1 .vexCore) = vexRes.1 ∧
       baochip1xOutCacheSrams res.2 =
-        qget((combEval qStepVexCacheSrams
+        qget((evalQFns stepVexCacheSramsFn
           (1#1, sramSt, vexOutSramCmd vexRes.2, sExt', ())) .out) := by
-    dsimp only [feedRamsToBaochip1x, feedRamsToBaochip1xIn, feedRamsToCacheSramExt, inp0,
-      QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt]
-    rw [qBaochip1xSiliconWrap_functional_transparent, qBaochip1x_stepFn_eq]
-    dsimp only [baochip1xCoreStepFn, vexRes, vexInOfBaochip1x, socInOfBaochip1x,
-      feedRamsToVexCore, st0, inp0, sExt', combEval, QSeqModule.stepFn,
+    have hFeed : feedRamsToBaochip1x rams (ClockTicks5.allActive, 0#1, inp0, ()) =
+        (ClockTicks5.allActive, 0#1, feedRamsToBaochip1xIn rams inp0, ()) := rfl
+    rw [hFeed, qBaochip1xSiliconWrap_functional_transparent, qBaochip1x_stepFn_eq]
+    dsimp only [baochip1xCoreStepFn]
+    erw [FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp,
+         FastWf.bindQFns_interp, FastWf.bindQFns_interp]
+    dsimp only [vexRes, vexInOfBaochip1x, socInOfBaochip1x,
+      feedRamsToBaochip1xIn, feedRamsToCacheSramExt,
+      feedRamsToVexCore, st0, inp0, sExt', combEval, evalQFns, QSeqModule.stepFn,
       baochip1xOutCacheSrams, vexOutSramCmd]
-    rw [FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp,
-        FastWf.bindQFns_interp, FastWf.bindQFns_interp]
     generalize (DbusAxi.dbusAxiFullOut.body QType.interp QType.interpFn).interp = fAxi
     generalize (Debug.debugAclkMooreOut.body QType.interp QType.interpFn).interp = fDbg
     generalize (Soc.CramAxiSoc.qCramAxiSoc.step QType.interp QType.interpFn).interp = fSoc
     generalize (Core.qVexRiscvCore.step QType.interp QType.interpFn).interp = fVex
-    generalize (qStepVexCacheSrams.body QType.interp QType.interpFn).interp = fSram
+    generalize (stepVexCacheSramsFn QType.interp QType.interpFn).interp = fSram
     dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
       QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QType.default,
       QType.defaultStruct, mkSocInFromMoore, mkVexInFromSocOut, ClockTicks5.allActive,

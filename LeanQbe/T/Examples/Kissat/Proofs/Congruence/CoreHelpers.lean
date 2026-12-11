@@ -144,7 +144,7 @@ public theorem cg_coreState_of_assignUnit {F0 : CNF Nat} {F_cur : List (List Nat
   have hrp' : vs'.repr = vs.repr := hpost.unowned_eq .repr hna_rp
   have hlen' : ArrLensOk h' big vs' :=
     cg_arrLensOk_merge hhdr.cfg hst.arr_lens hpost.ok_post.arr_lens hpost.unowned_eq
-  have hcore' := cg_congDenseCore_of_assignUnit hst.core hhdr.cfg hhdr.cur_vars hhdr.arena_len
+  have hcore' := cg_congDenseCore_of_assignUnit hst.core hhdr.cfg hhdr.cur_vars hhdr.arena_len rfl
     rfl rfl hpost.ok_post.propagated_le hpost.ok_post.trail_end_le har' hwv' hws'
     hpost.ok_post.trail_ok hpost.cur_level_zero
   have hrefs' : arenaClauseRefs vs'.arena h'.arena_len.toNat =
@@ -211,7 +211,7 @@ public theorem cg_coreState_of_denseProp {F0 : CNF Nat} {F_cur : List (List Nat)
     cgOverlay_not_mem (a := .frame_trail) (by decide)
   have hrp_eq : vs_m.repr = vs.repr := cgOverlay_not_mem (a := .repr) (by decide)
   have hd_m : DensePropFrame h h' vs vs_m :=
-    ⟨hd.hdr, hd.arena_len, hd.wlen, hd.fuel, hd.dense_mode,
+    ⟨hd.hdr, hd.arena_len, hd.first_reducible, hd.wlen, hd.fuel, hd.dense_mode,
       hwv_eq.trans hd.watch_vec, hws_eq.trans hd.watch_stk,
       by rw [har_eq]; exact hd.arena_refs,
       fun idx hi => by rw [har_eq]; exact hd.arena_tail idx hi⟩
@@ -264,7 +264,7 @@ public theorem cg_coreState_of_markTrail {F0 : CNF Nat} {F_cur : List (List Nat)
           dsimp only [vs']
           rw [ArrVals.get_set_ne _ ht tmk', ArrVals.get_set_ne _ hr repr']
         rw [hne]; exact hst.arr_lens a ha
-  have hcore' := cg_congDenseCore_congr hst.core rfl rfl rfl rfl rfl hst.core.cur_level_zero
+  have hcore' := cg_congDenseCore_congr hst.core rfl rfl rfl rfl rfl rfl hst.core.cur_level_zero
     rfl rfl hst.core.witness.inconsistent_sound
     (hun .values (by decide)) (hun .level (by decide)) (hun .reason (by decide))
     rfl (hun .trail_pos (by decide)) (hun .frame_trail (by decide))
@@ -290,7 +290,7 @@ public theorem cg_coreState_of_unitFold {F0 : CNF Nat} {F_cur : List (List Nat)}
     CongCoreState F0 F_cur big h0 h' vs0 (cgOverlay congUnitFoldArrs vs' vs) := by
   let vs_m := cgOverlay congUnitFoldArrs vs' vs
   have heq_uf : ∀ a ∈ congUnitFoldArrs, vs_m a = vs' a := fun a ha => cgOverlay_mem ha
-  have hcore_m := cg_congDenseCore_congr hcore' rfl rfl rfl rfl rfl hcore'.cur_level_zero
+  have hcore_m := cg_congDenseCore_congr hcore' rfl rfl rfl rfl rfl rfl hcore'.cur_level_zero
     rfl rfl hcore'.witness.inconsistent_sound
     (heq_uf .values (by decide)) (heq_uf .level (by decide)) (heq_uf .reason (by decide))
     (heq_uf .trail (by decide)) (heq_uf .trail_pos (by decide)) (heq_uf .frame_trail (by decide))
@@ -318,6 +318,7 @@ public theorem cg_coreState_of_merge {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hmw' : ModeWatchesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat h'.wlen.toNat
       h'.dense_mode vs.arena vs_m.watch_vec vs_m.watch_stk)
     (hcl' : h'.cur_level = 0#64) (hdm' : h'.dense_mode = h.dense_mode)
+    (hfr' : h'.first_reducible = h.first_reducible)
     (hrepr' : CongReprInv F_cur (2 * h'.cur_vars.toNat) vs_m.repr)
     (hgu' : vs_m.glue_used[23]? = vs.glue_used[23]?) :
     CongCoreState F0 F_cur big h0 h' vs0 (cgOverlay congMergeArrs vs_m vs) := by
@@ -390,7 +391,8 @@ public theorem cg_coreState_of_merge {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hnodup' : ArenaVarsNodup h'.arena_len.toNat vs'.arena := by
     rw [har, hhdr.arena_len]; exact hst.core.nodup
   have hcore' : CongDenseCore F0 F_cur h' vs' :=
-    ⟨hdb', cg_congCapBounds_of_cfgEq hst.core.caps hhdr.cfg, hwit', hnodup', hcl', hdnz'⟩
+    ⟨hdb', cg_congCapBounds_of_cfgEq hst.core.caps hhdr.cfg, hwit', hnodup',
+      by rw [har, hhdr.arena_len, hfr']; exact hst.core.first_red_ok, hcl', hdnz'⟩
   have hlen' := cgOverlay_arrLensOk hhdr.cfg hlen_m hst.arr_lens
   have hrefs' : arenaClauseRefs vs'.arena h'.arena_len.toNat =
       arenaClauseRefs vs0.arena h0.arena_len.toNat := by
@@ -415,7 +417,7 @@ public theorem cg_coreState_set_tarjan {F0 : CNF Nat} {F_cur : List (List Nat)}
     by_cases ht : a = .tarjan_mark
     · subst ht; exact htmk_len
     · rw [hun a ht]; exact hst.arr_lens a ha
-  have hcore' := cg_congDenseCore_congr hst.core rfl rfl rfl rfl rfl hst.core.cur_level_zero
+  have hcore' := cg_congDenseCore_congr hst.core rfl rfl rfl rfl rfl rfl hst.core.cur_level_zero
     rfl rfl hst.core.witness.inconsistent_sound
     (hun .values (by decide)) (hun .level (by decide)) (hun .reason (by decide))
     (hun .trail (by decide)) (hun .trail_pos (by decide)) (hun .frame_trail (by decide))

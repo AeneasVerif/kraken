@@ -41,7 +41,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Substitute
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
-open LeanQbe.T.Examples.Kissat.Proofs.Common hiding bv64_mul4_div4
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private theorem rb_m6Ext_refl' (ext : List (BitVec 64)) : M6ExtW2aRel ext ext :=
   fun hi => ⟨hi, fun _ _ _ => rfl⟩
@@ -97,7 +97,7 @@ public theorem kissat_substitute_binaries_wp_framed (F : SubstExtraFrame)
     fsteps_nogrp
     · ftactic =>
         exact hQ true h0 ext vs0 m hm_ext (rb_m6Ext_refl' ext) (DenseHdrFrame.refl h0) hb0 hlen0
-          hinv0 hwat0 (Nat.le_refl _) rfl rfl hrepr0 (fun h => by cases h)
+          hinv0 hwat0 (Nat.le_refl _) rfl rfl rfl hrepr0 (fun h => by cases h)
           (fun _ hoom => by exfalso; exact (by assumption : h0.oom ≠ 0#64) hoom) rfl hm0
     · ftactic =>
         have hoom0 : h0.oom = 0#64 := by assumption
@@ -257,7 +257,7 @@ public theorem kissat_substitute_binaries_wp_framed (F : SubstExtraFrame)
                         (((l <<< (1 : Nat)) + 1#64) * 4#64).toNat / 4 < vs_out.watch_vec.length :=
                       by rw [h2l1_div]; exact h2l1_lt
                     have hl_rp : l.toNat < vs_out.repr.length := by rw [hrpl_o]; omega
-                    have hl_div : (l * 4#64).toNat / 4 = l.toNat := bv64_mul4_div4 l (by omega)
+                    have hl_div : (l * 4#64).toNat / 4 = l.toNat := bv64_mul4_div4 (by omega)
                     have hl_rp' : (l * 4#64).toNat / 4 < vs_out.repr.length := by
                       rw [hl_div]; exact hl_rp
                     let off_bv : BitVec 64 := BitVec.setWidth 64
@@ -304,7 +304,7 @@ public theorem kissat_substitute_binaries_wp_framed (F : SubstExtraFrame)
                           have hp_lt : p.toNat < off + sz := by rwa [hend_bv] at hc_plt
                           have hp1 : (p + 1).toNat = p.toNat + 1 := bv64_add1_toNat (by omega)
                           have hp_div : (p * 4#64).toNat / 4 = p.toNat :=
-                            bv64_mul4_div4 p (by omega)
+                            bv64_mul4_div4 (by omega)
                           have hp_w : p.toNat < vs1.watch_stk.length := by
                             rw [hwsl1, ← hwc_out]; exact Nat.lt_of_lt_of_le hp_lt hend_le
                           have hp_w' : (p * 4#64).toNat / 4 < vs1.watch_stk.length := by
@@ -354,7 +354,7 @@ public theorem kissat_substitute_binaries_wp_framed (F : SubstExtraFrame)
                           have hp_lt : p.toNat < off + sz := by rwa [hend_bv] at hc_plt
                           have hp1 : (p + 1).toNat = p.toNat + 1 := bv64_add1_toNat (by omega)
                           have hp_div : (p * 4#64).toNat / 4 = p.toNat :=
-                            bv64_mul4_div4 p (by omega)
+                            bv64_mul4_div4 (by omega)
                           have hp_w : p.toNat < vs1.watch_stk.length := by
                             rw [hwsl1, ← hwc_out]; exact Nat.lt_of_lt_of_le hp_lt hend_le
                           have hp_w' : (p * 4#64).toNat / 4 < vs1.watch_stk.length := by
@@ -405,9 +405,10 @@ public theorem kissat_substitute_binaries_wp (Γ : Env)
     hPush hDefrag hAddUnit hProp (hp, ()) m Q X
     ⟨F0, F_cur, h0, ext, vs0, R, hm_ext, hb0, hlen0, hinv0, hwat0, hrepr0,
       by unfold substEmpFrame; framecalc using hm0,
-      fun ok h' ext' vs' m' hm_g hm_r hfr hb' hlen' hinv' hwat' hfl hal har hrepr hfail hnol
+      fun ok h' ext' vs' m' hm_g hm_r hfr hb' hlen' hinv' hwat' hfl hal hfred har hrepr hfail hnol
           hgu hm' =>
-        hQ ok h' ext' vs' m' hm_g hm_r hfr hb' hlen' hinv' hwat' hfl hal har hrepr hfail hnol hgu
+        hQ ok h' ext' vs' m' hm_g hm_r hfr hb' hlen' hinv' hwat' hfl hal hfred har hrepr hfail hnol
+          hgu
           (by unfold substEmpFrame at hm'; framecalc using hm')⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Substitute

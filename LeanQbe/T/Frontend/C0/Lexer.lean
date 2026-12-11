@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Frontend.C0.Syntax
+import LeanQbe.T.Frontend.LexKit
 public import Std.Data.HashMap
 public import Std.Data.HashSet
 
@@ -47,30 +48,15 @@ private def c0Keywords : Std.HashSet String :=
   Std.HashSet.ofList
     [ "typedef", "struct", "union", "enum", "static", "inline", "__inline__", "extern"
     , "const", "volatile", "void", "bool", "_Bool", "char", "short", "int", "long"
-    , "signed", "unsigned", "double", "f64", "v4f64", "u8", "u16", "u32", "u64"
+    , "signed", "unsigned", "double", "f64", "v4f64", "v8f64", "u8", "u16", "u32", "u64"
     , "i8", "i16", "i32", "i64", "ref", "if", "else", "while", "do", "for"
     , "switch", "case", "default", "break", "continue", "return", "goto"
     , "fallthrough", "sizeof", "offsetof", "__builtin_offsetof"
-    , "_Static_assert", "static_assert"
+    , "_Static_assert", "static_assert", "call_table"
     , "true", "false", "NULL"
     ]
 
-private def isIdentStart (c : Char) : Bool :=
-  c.isAlpha || c == '_'
-
-private def isIdentCont (c : Char) : Bool :=
-  c.isAlphanum || c == '_'
-
-private def isHexDigit (c : Char) : Bool :=
-  c.isDigit || ('a' ≤ c && c ≤ 'f') || ('A' ≤ c && c ≤ 'F')
-
-private def hexVal (c : Char) : Nat :=
-  if c.isDigit then c.toNat - '0'.toNat
-  else if 'a' ≤ c && c ≤ 'f' then 10 + (c.toNat - 'a'.toNat)
-  else 10 + (c.toNat - 'A'.toNat)
-
-private def isOctDigit (c : Char) : Bool :=
-  '0' ≤ c && c ≤ '7'
+open LeanQbe.T.Frontend.LexKit (isIdentStart isIdentCont isHexDigit hexVal isOctDigit)
 
 private structure LexState where
   chars : Array Char

@@ -30,9 +30,9 @@ open LeanQbe.T
 
 /-! ## 1. Function Contracts & `elabAigEnv` -/
 
-@[expose] public section
+public section
 
-def elabAigRd32Spec : Spec [i64, i64] [i64] :=
+@[expose] def elabAigRd32Spec : Spec [i64, i64] [i64] :=
   fun (buf, idx, ()) m Q _ =>
     ∃ (bs : List UInt8) (R : Mem 64 → Prop),
       buf.toNat + bs.length < 2 ^ 64 ∧
@@ -64,7 +64,7 @@ def elabAigCheckAndsSpec : Spec [i64, i64, i64] [i64] :=
         (rc ≠ 0#64 → checkAndsSection bs baseLits.toNat nAnd.toNat = true) →
         Q (rc, ()) m
 
-def elabAigCheckNetsSpec : Spec [i64, i64, i64, i64] [i64] :=
+@[expose] def elabAigCheckNetsSpec : Spec [i64, i64, i64, i64] [i64] :=
   fun (buf, oN, numNets, maxLit, ()) m Q _ =>
     ∃ (bs : List UInt8) (R : Mem 64 → Prop),
       buf.toNat + bs.length < 2 ^ 64 ∧
@@ -124,7 +124,7 @@ def elabAigCheckOpsSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
             oOp.toNat numNets.toNat nOp.toNat = true) →
         Q (rc, ()) m
 
-def elabAigCheckBytesSpec : Spec [i64, i64] [i64] :=
+@[expose] def elabAigCheckBytesSpec : Spec [i64, i64] [i64] :=
   fun (buf, len, ()) m Q _ =>
     ∃ (bs : List UInt8) (R : Mem 64 → Prop),
       len.toNat = bs.length ∧
@@ -134,7 +134,7 @@ def elabAigCheckBytesSpec : Spec [i64, i64] [i64] :=
         (rc = 1#64 → checkElabAigWire bs = true) →
         Q (rc, ()) m
 
-def cec2CheckAndFoldSpec : Spec [i64, i64, i64] [i64] :=
+@[expose] def cec2CheckAndFoldSpec : Spec [i64, i64, i64] [i64] :=
   fun (outLit, la, lb, ()) m Q _ =>
     ∀ rc : BitVec 64,
       (rc ≠ 0#64 →
@@ -144,7 +144,7 @@ def cec2CheckAndFoldSpec : Spec [i64, i64, i64] [i64] :=
          else false) = true) →
       Q (rc, ()) m
 
-def cec2CheckAndSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+@[expose] def cec2CheckAndSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (origBuf, origBase, origNGates, outLit, la, lb, ()) m Q _ =>
     ∃ (origBs : List UInt8) (R : Mem 64 → Prop),
       origBuf.toNat + origBs.length < 2 ^ 64 ∧
@@ -156,7 +156,7 @@ def cec2CheckAndSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
             outLit.toNat la.toNat lb.toNat = true) →
         Q (rc, ()) m
 
-def emapRemapLitSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+@[expose] def emapRemapLitSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (mapBuf, nPi, nFlop, oGate, nAnd, lit, ()) m Q _ =>
     ∃ (mapBs : List UInt8) (R : Mem 64 → Prop),
       mapBuf.toNat + mapBs.length < 2 ^ 64 ∧
@@ -166,7 +166,7 @@ def emapRemapLitSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
       Q (BitVec.ofNat 64
           (remapElabLitWords mapBs nPi.toNat nFlop.toNat oGate.toNat nAnd.toNat lit.toNat), ()) m
 
-def emapCheckPisSpec : Spec [i64, i64, i64] [i64] :=
+@[expose] def emapCheckPisSpec : Spec [i64, i64, i64] [i64] :=
   fun (mapBuf, nPi, maxOrigLit, ()) m Q _ =>
     ∃ (mapBs : List UInt8) (R : Mem 64 → Prop),
       mapBuf.toNat + mapBs.length < 2 ^ 64 ∧
@@ -179,7 +179,7 @@ def emapCheckPisSpec : Spec [i64, i64, i64] [i64] :=
             e < maxOrigLit.toNat || e == emapDead) = true) →
         Q (rc, ()) m
 
-def emapCheckGatesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+@[expose] def emapCheckGatesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (elabBuf, origBuf, mapBuf, origBase, origNGates, maxOrigLit, ()) m Q _ =>
     ∃ (elabBs origBs mapBs : List UInt8) (R : Mem 64 → Prop),
       elabBuf.toNat + elabBs.length < 2 ^ 64 ∧
@@ -199,7 +199,7 @@ def emapCheckGatesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
             (rdWord mapBs 5) origBase.toNat origNGates.toNat maxOrigLit.toNat = true) →
         Q (rc, ()) m
 
-def emapCheckPosSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+@[expose] def emapCheckPosSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (elabBuf, origBuf, mapBuf, offElabPo, offOrigOuts, maxOrigLit, ()) m Q _ =>
     ∃ (elabBs origBs mapBs : List UInt8) (wNPo : Nat) (R : Mem 64 → Prop),
       elabBuf.toNat + elabBs.length < 2 ^ 64 ∧
@@ -220,7 +220,7 @@ def emapCheckPosSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
             offElabPo.toNat offOrigOuts.toNat maxOrigLit.toNat = true) →
         Q (rc, ()) m
 
-def emapCheckNextsSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+@[expose] def emapCheckNextsSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (elabBuf, origBuf, mapBuf, offElabFlop, offOrigLatchOuts, maxOrigLit, ()) m Q _ =>
     ∃ (elabBs origBs mapBs : List UInt8) (R : Mem 64 → Prop),
       elabBuf.toNat + elabBs.length < 2 ^ 64 ∧
@@ -239,7 +239,7 @@ def emapCheckNextsSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
             offElabFlop.toNat offOrigLatchOuts.toNat maxOrigLit.toNat = true) →
         Q (rc, ()) m
 
-def elabToMiterCheckSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+@[expose] def elabToMiterCheckSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (elabBuf, elabLen, origBuf, origLen, mapBuf, mapLen, ()) m Q _ =>
     ∃ (elabBs origBs mapBs : List UInt8) (R : Mem 64 → Prop),
       elabLen.toNat = elabBs.length ∧
@@ -254,7 +254,7 @@ def elabToMiterCheckSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
         Q (rc, ()) m
 
 /-- Contract environment for all `17` functions of `elabAigMod`. -/
-def elabAigEnv : Env
+@[expose] def elabAigEnv : Env
   | "elab_aig_rd32", [.bits 64, .bits 64], [.bits 64] => elabAigRd32Spec
   | "elab_aig_check_and", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64],
       [.bits 64] => elabAigCheckAndSpec
@@ -356,55 +356,63 @@ private theorem sel_ne0 {P : Prop} [Decidable P] (h : (if P then 1#64 else 0#64)
   · exact hP
   · simp [hP] at h
 
-private theorem ult_true_iff {a b : BitVec 64} :
+theorem ult_true_iff {a b : BitVec 64} :
     (a.ult b = true) ↔ a.toNat < b.toNat := by
   simp [BitVec.ult]
 
-private theorem ult_false_iff {a b : BitVec 64} :
+theorem ult_false_iff {a b : BitVec 64} :
     (a.ult b = false) ↔ b.toNat ≤ a.toNat := by
   simp [BitVec.ult]
 
-private theorem ule_true_iff {a b : BitVec 64} :
+theorem ule_true_iff {a b : BitVec 64} :
     (a.ule b = true) ↔ a.toNat ≤ b.toNat := by
   simp [BitVec.ule]
 
-private theorem ule_false_iff {a b : BitVec 64} :
+theorem ule_false_iff {a b : BitVec 64} :
     (a.ule b = false) ↔ b.toNat < a.toNat := by
   simp [BitVec.ule]
 
 /-- Unfold `wp` of any call inside `elabAigEnv` directly to its contract spec. -/
-private theorem wp_call_elab {f : Sym} {as rs : List Ty} {Q : Post [i64]} {X : XPost}
+theorem wp_call_elab {f : Sym} {as rs : List Ty} {Q : Post [i64]} {X : XPost}
     {args : Tup (Arg Val) as} {k : Tup Val rs → Expr Val Cont [i64]} {m : Mem 64}
     (h : elabAigEnv f as rs (vals args) m (fun r m' => wp elabAigEnv Q X (k r) m') X) :
     wp elabAigEnv Q X (.call f args k) m := by
   simp only [wp]
   exact ⟨_, X, h, fun _ _ hr => hr, fun _ _ _ _ hx => hx⟩
 
-/-- Call-framing combinator for `elab_aig_rd32` on variable arguments. -/
-private theorem wp_call_rd32 {Q : Post [i64]} {X : XPost} {buf idx : BitVec 64}
+/-- Call-framing combinator for any `elabAigRd32Spec`-compatible `rd32` helper on variable
+arguments. -/
+theorem wp_call_rd32 {env : Env} {fn : Sym} {Q : Post [i64]} {X : XPost} {buf idx : BitVec 64}
     {k : Tup Val [i64] → Expr Val Cont [i64]} {bs : List UInt8}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hnw : buf.toNat + bs.length < 2 ^ 64)
     (hin : 4 * idx.toNat + 4 ≤ bs.length)
     (hm : (Eq (bs.At buf) ⋆ R) m)
-    (hk : wp elabAigEnv Q X (k (BitVec.ofNat 64 (rdWord bs idx.toNat), ())) m) :
-    wp elabAigEnv Q X
-      (.call (as := [i64, i64]) (bs := [i64]) "elab_aig_rd32" (.var buf, .var idx, ()) k) m :=
-  wp_call_elab ⟨bs, R, hnw, hin, hm, hk⟩
+    (hk : wp env Q X (k (BitVec.ofNat 64 (rdWord bs idx.toNat), ())) m)
+    (hspec : env fn [i64, i64] [i64] = elabAigRd32Spec := by rfl) :
+    wp env Q X
+      (.call (as := [i64, i64]) (bs := [i64]) fn (.var buf, .var idx, ()) k) m := by
+  simp only [wp]
+  refine ⟨_, X, ?_, fun _ _ hr => hr, fun _ _ _ _ hx => hx⟩
+  rw [hspec]; exact ⟨bs, R, hnw, hin, hm, hk⟩
 
-/-- Call-framing combinator for `elab_aig_rd32` on an immediate word index. -/
-private theorem wp_call_rd32_imm {Q : Post [i64]} {X : XPost} {buf idx : BitVec 64}
+/-- Call-framing combinator for any `elabAigRd32Spec`-compatible `rd32` helper on an immediate
+word index. -/
+theorem wp_call_rd32_imm {env : Env} {fn : Sym} {Q : Post [i64]} {X : XPost} {buf idx : BitVec 64}
     {k : Tup Val [i64] → Expr Val Cont [i64]} {bs : List UInt8}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hnw : buf.toNat + bs.length < 2 ^ 64)
     (hin : 4 * idx.toNat + 4 ≤ bs.length)
     (hm : (Eq (bs.At buf) ⋆ R) m)
-    (hk : wp elabAigEnv Q X (k (BitVec.ofNat 64 (rdWord bs idx.toNat), ())) m) :
-    wp elabAigEnv Q X
-      (.call (as := [i64, i64]) (bs := [i64]) "elab_aig_rd32" (.var buf, .imm idx, ()) k) m :=
-  wp_call_elab ⟨bs, R, hnw, hin, hm, hk⟩
+    (hk : wp env Q X (k (BitVec.ofNat 64 (rdWord bs idx.toNat), ())) m)
+    (hspec : env fn [i64, i64] [i64] = elabAigRd32Spec := by rfl) :
+    wp env Q X
+      (.call (as := [i64, i64]) (bs := [i64]) fn (.var buf, .imm idx, ()) k) m := by
+  simp only [wp]
+  refine ⟨_, X, ?_, fun _ _ hr => hr, fun _ _ _ _ hx => hx⟩
+  rw [hspec]; exact ⟨bs, R, hnw, hin, hm, hk⟩
 
-private theorem u32LE_toBitVec_eq (b0 b1 b2 b3 : UInt8) :
+theorem u32LE_toBitVec_eq (b0 b1 b2 b3 : UInt8) :
     (b0.toUInt32 ||| (b1.toUInt32 <<< 8) ||| (b2.toUInt32 <<< 16) |||
       (b3.toUInt32 <<< 24)).toBitVec =
     BitVec.ofNat 32 b0.toNat |||

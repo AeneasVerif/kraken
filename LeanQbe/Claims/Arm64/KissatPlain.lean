@@ -34,7 +34,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.Claims.Arm64.KissatPlain
 
-open Std.Sat Std.ExtHashMap Kraken
+open Std.Sat Std.ExtHashMap
+open Kraken (Labels)
 open LeanQbe.T LeanQbe.T.Examples.LratBytes LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Plain LeanQbe.T.Arm64
 open LeanQbe.T.Arm64.KissatPlainCert LeanQbe.T.Arm64.KissatPlain
@@ -131,7 +132,7 @@ theorem solve_arm64_correct [hh : Host] (k₀ : Nat)
         st.data.regs.getXReg r = s.regs.getXReg r) ∧ st.data.regs.SP = s.regs.SP ∧
       (st.data.dmem =⋆ (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen) ⋆ region (s.regs.SP.toBitVec
         - BitVec.ofNat 64 (plainCert.bound "kissat_solve_bytes"))
-        (plainCert.bound "kissat_solve_bytes") ⋆ R)) ⟨s, Labels.label "kissat_solve_bytes"⟩ :=
+        (plainCert.bound "kissat_solve_bytes") ⋆ R)) ⟨s, Labels.label! "kissat_solve_bytes"⟩ :=
   LeanQbe.T.Arm64.KissatPlain.solve_arm64_correct k₀ hc hu cnf_ptr work_ptr fuel cnfBytes wlen
     hcfit hwfit s ra R hx0 hx1 hx2 hx3 hx4 hra hsp hmem
 
@@ -158,7 +159,7 @@ theorem solve_arm64_sound [hh : Host] (k₀ : Nat)
         ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) ∧
       ((st.data.regs.getXReg .X0).toBitVec = 10#64 →
         ∃ cnf, parseDimacs cnfBytes = some cnf ∧ ¬ cnf.Unsat ∧ ∃ α, cnf.Sat α))
-      ⟨s, Labels.label "kissat_solve_bytes"⟩ :=
+      ⟨s, Labels.label! "kissat_solve_bytes"⟩ :=
   LeanQbe.T.Arm64.KissatPlain.solve_arm64_sound k₀ hc hu cnf_ptr work_ptr fuel cnfBytes wlen
     hcfit hwfit s ra R hx0 hx1 hx2 hx3 hx4 hra hsp hmem
 
@@ -167,7 +168,7 @@ theorem arm64_unsat_nonvacuous :
     letI : Host := plainHost
     Eventually (step1 Host.exe) (fun st => st.pc = 0x1234 ∧
       (st.data.regs.getXReg .X0).toBitVec = 20#64 ∧ plainNvUnsatCnf.Unsat)
-      ⟨plainUnsatState0, Labels.label "kissat_solve_bytes"⟩ :=
+      ⟨plainUnsatState0, Labels.label! "kissat_solve_bytes"⟩ :=
   LeanQbe.T.Arm64.KissatPlain.arm64_unsat_nonvacuous
 
 /-- Unconditional concrete SAT witness (`X0 = 10#64`) in `plainCert.host`. -/
@@ -175,7 +176,7 @@ theorem arm64_sat_nonvacuous :
     letI : Host := plainHost
     Eventually (step1 Host.exe) (fun st => st.pc = 0x1234 ∧
       (st.data.regs.getXReg .X0).toBitVec = 10#64 ∧ ¬ plainNvSatCnf.Unsat ∧
-      ∃ α, plainNvSatCnf.Sat α) ⟨plainSatState0, Labels.label "kissat_solve_bytes"⟩ :=
+      ∃ α, plainNvSatCnf.Sat α) ⟨plainSatState0, Labels.label! "kissat_solve_bytes"⟩ :=
   LeanQbe.T.Arm64.KissatPlain.arm64_sat_nonvacuous
 end
 

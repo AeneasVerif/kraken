@@ -228,6 +228,7 @@ M1_VERIFIED_EXEC_ALLOWLIST: frozenset[str] = frozenset(
     }
 )
 M1_EXTRA_CERT_ELAB_FILES: tuple[str, ...] = (
+    "LeanQbe/T/MainCertLayoutStaged.lean",
     "LeanQbe/T/MainCertSegStaged.lean",
     "LeanQbe/T/MainCertInline.lean",
     "LeanQbe/T/MainCertScc.lean",
@@ -241,6 +242,7 @@ M3_ALLOWLIST_EXACT_STEMS: frozenset[str] = frozenset(
         "ImageCheckElabCore",
         "MainCertInline",
         "MainCertInlineMeta",
+        "MainCertLayoutStaged",
         "MainCertMeta",
         "MainCertScc",
         "MainCertSegStaged",
@@ -373,12 +375,14 @@ J1_TIER0_TOP_FILES: frozenset[str] = frozenset(
         "LeanQbeBedrock2.lean",
         "Kraken.lean",
         "KrakenAArch64.lean",
+        "KrakenRISCV.lean",
         "Main.lean",
         "MainArm64.lean",
         "Att2Intel.lean",
         "Bedrock2C.lean",
         "KrakenRunnerX64.lean",
         "KrakenRunnerAArch64.lean",
+        "KrakenRunnerRISCV.lean",
         "scripts/AuditAxioms.lean",
     }
 )
@@ -418,8 +422,10 @@ J1_NATIVE_DECIDE_ALLOWLIST: frozenset[str] = frozenset(
 # Pedagogical baseline directory excluded from verified Tier-1 `WordLoopExec` import check.
 J1_PEDAGOGICAL_BASELINE_DIRS: tuple[str, ...] = ("examples/wordloop",)
 # Legacy/frozen Tier-0 subtrees excluded from [J1-b] token scanning.
+# Note: `Kraken/RISCV/` and shared `Kraken/*.lean` are scanned continuously!
 J1_TOKEN_SCAN_EXCLUDED_PREFIXES: tuple[str, ...] = (
-    "Kraken/",
+    "Kraken/AArch64/",
+    "Kraken/X64/",
     "LeanQbe/Bedrock2/",
 )
 J1_TOKEN_SCAN_EXCLUDED_FILES: frozenset[str] = frozenset(
@@ -428,6 +434,8 @@ J1_TOKEN_SCAN_EXCLUDED_FILES: frozenset[str] = frozenset(
         "KrakenAArch64.lean",
         "KrakenRunnerX64.lean",
         "KrakenRunnerAArch64.lean",
+        # Standalone `bv_decide` tactic-ergonomics test suite (never imported by `KrakenRISCV`).
+        "Kraken/RISCV/TacticsTests.lean",
         "Att2Intel.lean",
         "Bedrock2C.lean",
         "LeanQbeBedrock2.lean",

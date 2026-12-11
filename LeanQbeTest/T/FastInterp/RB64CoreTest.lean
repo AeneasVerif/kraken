@@ -398,6 +398,82 @@ private def rb64ParityMod : Module :=
         runFI cp.optLir "arith_mix" args2 m0 == runFI leg "arith_mix" args2 m0
   | _, _ => false
 
+/-- Post-`exp/ir-next` `IC-3` `.callTable` (opcode `131`) & `QbeToRB64.compileFlat` end-to-end
+verification through native `RB64.compileVM` (`slotAlloc ≫ optProg (checkProgOpt) ≫ Prog.toFI ≫
+packProg ≫ checkPacked`). -/
+private def rb64CallTableMod : Module :=
+  let fAdd : Fn := {
+    name := "ct_add", as := [i64, i64], rs := [i64]
+    body := fun _ _ (a, b, ()) =>
+      .let_ (op2 (.add i64) (.var a) (.var b)) fun (s, ()) => .ret (.var s, ())
+  }
+  let fSub : Fn := {
+    name := "ct_sub", as := [i64, i64], rs := [i64]
+    body := fun _ _ (a, b, ()) =>
+      .let_ (op2 (.sub i64) (.var a) (.var b)) fun (s, ()) => .ret (.var s, ())
+  }
+  let tbl : CallTable := { name := "arith_tbl", targets := ["ct_add", "ct_sub"] }
+  let fDisp : Fn := {
+    name := "ct_dispatch", as := [i32, i64, i64], rs := [i64]
+    body := fun _ _ (idx, a, b, ()) =>
+      .callTable tbl (as := [i64, i64]) (bs := [i64]) (.var idx) (.var a, .var b, ())
+        fun (r, ()) => .ret (.var r, ())
+  }
+  { fns := [fAdd, fSub, fDisp] }
+
+#guard
+  let flatFns := rb64CallTableMod.fns.map fnToTFlatFn
+  match QbeToRB64.compileModule rb64CallTableMod, QbeToRB64.compileFlat [] flatFns with
+  | .ok R, .ok Rflat =>
+    match RB64.compileVM R with
+    | .error _ => false
+    | .ok cp =>
+      R.wf && R.closed && R == Rflat && R.callTables == #[#[0, 1]] &&
+        cp.isReady && cp.optLir.callTables == #[#[0, 1]] &&
+        runRB64 R "ct_dispatch" [0, 30, 12] == some [42] &&
+        runRB64 R "ct_dispatch" [1, 30, 12] == some [18] &&
+        runRB64Trap R "ct_dispatch" [2, 30, 12] &&
+        runFI cp.optLir "ct_dispatch" [0, 30, 12] == some [42] &&
+        runFI cp.optLir "ct_dispatch" [1, 30, 12] == some [18]
+  | _, _ => false
+
+-- Post-`exp/ir-next` `SA-3` `.stackAddr` (opcode `132`) + multi-frame `fnStackBytes`/`spInit`
+-- isolation through native `RB64.compileVM` (`slotAlloc ≫ optProg (checkProgOpt) ≫ Prog.toFI ≫
+-- packProg ≫ checkPacked`).
+#guard
+  let m0 := seedMemRange 0#64 0x100 0
+  let P : RB64.Prog := {
+    code := #[
+      -- fn 0 (`inner`, slab 16B): stores `arg0 + 7` at `[sp + 0]`, loads back and returns it
+      .core (.stackAddr 1 0),
+      .core (.addi 2 0 7),
+      .core (.sd 2 1 0),
+      .core (.ld 3 1 0),
+      .core (.bret 3),
+      -- fn 1 (`outer`, slab 16B): stores `arg0` at `[sp + 0]`, calls `inner(arg0)`,
+      -- reloads `[sp + 0]` and returns `reloaded + inner_res`
+      .core (.stackAddr 1 0),
+      .core (.sd 0 1 0),
+      .core (.mov 2 0),
+      .core (.bcall 0 2 3),
+      .core (.ld 4 1 0),
+      .core (.add 5 4 3),
+      .core (.bret 5)
+    ]
+    fns := #[RB64.FnInfo.ofSimple 0 5 1 1 4, RB64.FnInfo.ofSimple 5 7 1 1 6]
+    fnNames := #["inner", "outer"]
+    fnStackBytes := #[16, 16]
+    spInit := 0x100
+  }
+  match RB64.compileVM P with
+  | .error _ => false
+  | .ok cp =>
+    P.wf && P.closed && P.stackActive && cp.isReady &&
+      cp.optLir.stackActive && cp.optLir.fnStackBytes == #[16, 16] && cp.optLir.spInit == 0x100 &&
+      runRB64 P "outer" [10] m0 == some [27] &&
+      runFI cp.lir "outer" [10] m0 == some [27] &&
+      runFI cp.optLir "outer" [10] m0 == some [27]
+
 /-! ## 5. `<= std3` Axiom Audit on PR0 Core Lemmas & Composition Theorem -/
 
 #assert_std3 LeanQbe.T.FastInterp.RB64.run_done_mono

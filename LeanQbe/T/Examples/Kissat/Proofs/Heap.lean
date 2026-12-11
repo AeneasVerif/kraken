@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Src.Heap
 public import LeanQbe.T.Examples.Kissat.Spec.Heap
 public import LeanQbe.T.Logic.CanonicalEnv
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 import LeanQbe.T.Examples.Kissat.Proofs.Heap.kissat_bubble_up
 import LeanQbe.T.Examples.Kissat.Proofs.Heap.kissat_bubble_down
 import LeanQbe.T.Examples.Kissat.Proofs.Heap.kissat_push_heap
@@ -24,6 +25,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Kissat.Proofs.Heap
 
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.Examples.Kissat.Src.Heap
 open LeanQbe.T.Examples.Kissat.Spec.Heap
 
@@ -40,5 +42,8 @@ public theorem cert :
     ⟨⟨rfl, rfl, rfl⟩, kissat_bubble_down_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, kissat_push_heap_wp Γ hUp⟩,
     ⟨⟨rfl, rfl, rfl⟩, kissat_pop_heap_wp Γ hDown⟩, trivial⟩
+
+@[expose] public def subsysCert : SubsystemCert :=
+  ⟨Src.Heap.fns, Spec.Heap.specs, [], specs_sigs, Spec.Heap.specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Heap

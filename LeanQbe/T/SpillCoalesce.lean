@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.SpillEmit
+public import LeanQbe.T.BlockLayout
 
 /-!
 # Back-Edge Coalescing & Iterative Recoloring (`SpillCoalesce`)
@@ -107,7 +108,7 @@ def refineColors {I : Isa} (c : Ctx I) (order : List (Nat × Nat))
     (zextPeers : Trie (List Nat)) (bk : Trie (Nat × SlotWidth × Bool))
     (armEv forceEv : Trie (List Nat)) (usedCs : List Nat)
     (armShareFn : Trie (List Nat) → Nat → Nat → Bool)
-    (hT0 : Trie (Home I.Cond)) : Trie (Home I.Cond) :=
+    (hT0 : Trie (Home I.Cond)) (abiVT : Trie (List (Nat × Nat)) := .empty) : Trie (Home I.Cond) :=
   let isForced (x : Nat) : Bool :=
     (c.varBlks.getD x []).any fun b => natMem x (forceEv.getD b [])
   let stepOne (hT : Trie (Home I.Cond)) (x : Nat) : Trie (Home I.Cond) :=
@@ -144,6 +145,26 @@ def refineColors {I : Isa} (c : Ctx I) (order : List (Nat × Nat))
             let better := Nat.ble (pOld + anNew + 1) (pNew + anOld) ||
               (Nat.beq (pNew + anOld) (pOld + anNew) && Nat.ble (anNew + 1) anOld)
             if better then hT.insert x (.gpr r) else hT
+        | none => hT
+      | .vec vx =>
+        let xI := interf.getD x []
+        let forb := xI.foldl (fun vs y => match hT.getD y .none with
+          | .vec vy => if natMem vy vs || armShareFn armEv y x then vs else vy :: vs
+          | _ => vs) []
+        let cands := c.vAlloc.filter (!natMem · forb)
+        let prefs := (affT.getD x []).foldl (fun ps (y, w) =>
+          match hT.getD y .none with | .vec vy => (vy, w) :: ps | _ => ps) (abiVT.getD x [])
+        let anti := (antiT.getD x []).foldl (fun ps (y, w) =>
+          match hT.getD y .none with | .vec vy => (vy, w) :: ps | _ => ps) []
+        match bestRegNet prefs anti [] (vx :: cands.filter (!Nat.beq · vx)) with
+        | some v =>
+          if Nat.beq v vx then hT
+          else
+            let pNew := regWeight prefs v; let anNew := regWeight anti v
+            let pOld := regWeight prefs vx; let anOld := regWeight anti vx
+            let better := Nat.ble (pOld + anNew + 1) (pNew + anOld) ||
+              (Nat.beq (pNew + anOld) (pOld + anNew) && Nat.ble (anNew + 1) anOld)
+            if better then hT.insert x (.vec v) else hT
         | none => hT
       | _ => hT
   let pass (hT : Trie (Home I.Cond)) := order.foldl (fun h (_, x) => stepOne h x) hT
@@ -338,7 +359,8 @@ def swapColorsArrCore {I : Isa} (c : Ctx I) (order : List (Nat × Nat))
     (zextArr armEvArr _varBlksArr : Array (List Nat)) (forceEv : Trie (List Nat))
     (usedCs : List Nat) (armShareFn : Nat → Nat → Bool)
     (useJumps : Bool) (numG : Nat) (varAnti : Array (List AntiVarJump))
-    (hArr0 : Array (Home I.Cond)) (aSum0 pSum0 : Array Nat) :
+    (hArr0 : Array (Home I.Cond)) (aSum0 pSum0 : Array Nat)
+    (abiVArr : Array (List (Nat × Nat)) := #[]) :
     Array (Home I.Cond) × Array Nat × Array Nat :=
   let forceArr := markForceArr hArr0.size forceEv
   let canMoveArr : Array Bool := Id.run do
@@ -350,6 +372,23 @@ def swapColorsArrCore {I : Isa} (c : Ctx I) (order : List (Nat × Nat))
   let canMove (x : Nat) : Bool := canMoveArr.getD x false
   let edgeSum (arr : Array (List (Nat × Nat))) (u v : Nat) : Nat :=
     (arr.getD u []).foldl (fun s (z, w) => if Nat.beq z v then s + w else s) 0
+  let scoreExclBothVec (hArr : Array (Home I.Cond))
+      (u excl r1 r2 : Nat) : Nat × Nat × Nat × Nat :=
+    let (p1_0, p2_0) := (abiVArr.getD u []).foldl (fun (s1, s2) (r', w) =>
+      (if Nat.beq r1 r' then s1 + w else s1, if Nat.beq r2 r' then s2 + w else s2)) (0, 0)
+    let (p1, p2) := (affArr.getD u []).foldl (fun (s1, s2) (v, w) =>
+      if Nat.beq v excl then (s1, s2)
+      else match hArr.getD v .none with
+        | .vec rv =>
+          (if Nat.beq r1 rv then s1 + w else s1, if Nat.beq r2 rv then s2 + w else s2)
+        | _ => (s1, s2)) (p1_0, p2_0)
+    let (a1, a2) := (antiArr.getD u []).foldl (fun (s1, s2) (v, w) =>
+      if Nat.beq v excl then (s1, s2)
+      else match hArr.getD v .none with
+        | .vec rv =>
+          (if Nat.beq r1 rv then s1 + w else s1, if Nat.beq r2 rv then s2 + w else s2)
+        | _ => (s1, s2)) (0, 0)
+    (p1, a1, p2, a2)
   let scoreExclBoth (hArr : Array (Home I.Cond)) (aS pS : Array Nat)
       (u excl r1 r2 : Nat) : Nat × Nat × Nat × Nat :=
     let (p1_0, p2_0) := (abiGArr.getD u []).foldl (fun (s1, s2) (r', w) =>
@@ -468,6 +507,65 @@ def swapColorsArrCore {I : Isa} (c : Ctx I) (order : List (Nat × Nat))
               let (a2, p2) := moveAntiHome numG (varAnti.getD y []) ry rx a1 p1
               (h1, a2, p2)
             else (h1, aS, pS)
+          | none => (hArr, aS, pS)
+      | .vec vx =>
+        let nvR := c.vAlloc.foldl max vx + 1
+        let xI := interf.getD x []
+        let (blkCnt, blkVar) := xI.foldl (fun (cnt, bv) y =>
+          match hArr.getD y .none with
+          | .vec vy =>
+            if vy < cnt.size then
+              let c0 := cnt[vy]!
+              if Nat.ble 2 c0 || armShareFn y x then (cnt, bv)
+              else
+                let bv' := if c0 == 0 then bv.set! vy y else bv
+                (cnt.set! vy (c0 + 1), bv')
+            else (cnt, bv)
+          | _ => (cnt, bv)) (Array.replicate nvR 0, Array.replicate nvR 0)
+        let eligible := c.vAlloc.filterMap fun vy =>
+          if Nat.beq vy vx || blkCnt.getD vy 0 != 1 then none
+          else
+            let y := blkVar.getD vy 0
+            if !canMove y then none
+            else
+              let yBlocked := (interf.getD y []).any fun z =>
+                match hArr.getD z .none with
+                | .vec vz => Nat.beq vz vx && !Nat.beq z x && !armShareFn z y
+                | _ => false
+              if yBlocked then none else some (y, vy)
+        if eligible.isEmpty then (hArr, aS, pS)
+        else
+          let prefX0 := (abiVArr.getD x []).foldl (fun a (r, w) =>
+            if r < a.size then a.set! r (a[r]! + w) else a) (Array.replicate nvR 0)
+          let prefX := (affArr.getD x []).foldl (fun a (v, w) =>
+            match hArr.getD v .none with
+            | .vec rv => if rv < a.size then a.set! rv (a[rv]! + w) else a
+            | _ => a) prefX0
+          let antiX := (antiArr.getD x []).foldl (fun a (v, w) =>
+            match hArr.getD v .none with
+            | .vec rv => if rv < a.size then a.set! rv (a[rv]! + w) else a
+            | _ => a) (Array.replicate nvR 0)
+          let best := eligible.foldl (fun (b : Option (Nat × Nat × Nat × Nat)) (y, vy) =>
+            let pxO := prefX.getD vx 0; let axO := antiX.getD vx 0
+            let pxN := prefX.getD vy 0 - edgeSum affArr x y
+            let axN := antiX.getD vy 0 - edgeSum antiArr x y
+            let (pyO, ayO, pyN, ayN) := scoreExclBothVec hArr y x vy vx
+            let pOld := pxO + pyO; let anOld := axO + ayO
+            let pNew := pxN + pyN; let anNew := axN + ayN
+            let lhs := pNew + anOld; let rhs := pOld + anNew
+            let ok := Nat.ble (rhs + 1) lhs ||
+              (Nat.beq lhs rhs && Nat.ble (anNew + 1) anOld)
+            if !ok then b
+            else
+              let gain := lhs - rhs; let anDrop := anOld - anNew
+              match b with
+              | none => some (y, vy, gain, anDrop)
+              | some (_, _, bg, ba) =>
+                if Nat.blt bg gain || (Nat.beq gain bg && Nat.blt ba anDrop) then
+                  some (y, vy, gain, anDrop)
+                else b) none
+          match best with
+          | some (y, vy, _, _) => ((hArr.set! x (.vec vy)).set! y (.vec vx), aS, pS)
           | none => (hArr, aS, pS)
       | _ => (hArr, aS, pS)
   order.foldl (fun st (_, x) => stepSwap st x) (hArr0, aSum0, pSum0)
@@ -1075,16 +1173,6 @@ def homeMasks {C : Type} (homeArr : Array (Home C)) (xs excl1 excl2 : List Nat) 
       | .vec v => (gm, vm ||| regBit v)
       | _ => (gm, vm)) (0, 0)
 
-def mergeSorted : Nat → List (Nat × Nat) → List (Nat × Nat) → List (Nat × Nat) →
-    List (Nat × Nat)
-  | 0, _, _, acc => acc.reverse
-  | _, [], ys, acc => acc.reverseAux ys
-  | _, xs, [], acc => acc.reverseAux xs
-  | fuel + 1, x :: xs, y :: ys, acc =>
-    if Nat.ble (y.1 + 1) x.1 || (Nat.beq x.1 y.1 && Nat.ble (x.2 + 1) y.2) then
-      mergeSorted fuel xs (y :: ys) (x :: acc)
-    else mergeSorted fuel (x :: xs) ys (y :: acc)
-
 def addAbiArgs (as : List (Option Nat)) (ids : List (Option (Sum Nat Nat))) (mult : Nat)
     (gAcc vAcc : List (Nat × Nat × Nat)) : List (Nat × Nat × Nat) × List (Nat × Nat × Nat) :=
   (as.zip ids).foldl (fun (ga, va) (ao, ido) =>
@@ -1146,15 +1234,9 @@ def loopBlocksScoped (bs : List (Nat × Nat × Tree)) : Trie Bool × Trie (List 
     if vis.contains l then (lps.insert l true, rch.insert l reach) else (lps, rch))
     (.empty, .empty)
 
-def sortByWeight (nv : Nat) (xs : List (Nat × Nat)) : List (Nat × Nat) :=
-  let rec pass : List (List (Nat × Nat)) → List (List (Nat × Nat))
-    | a :: b :: rest => mergeSorted (nv + 2) a b [] :: pass rest
-    | xss => xss
-  let rec go : Nat → List (List (Nat × Nat)) → List (Nat × Nat)
-    | _, [xs] => xs
-    | fuel + 1, xss@(_ :: _ :: _) => go fuel (pass xss)
-    | _, xss => xss.headD []
-  go (nv + 2) (xs.map (· :: []))
+def sortByWeight (_nv : Nat) (xs : List (Nat × Nat)) : List (Nat × Nat) :=
+  BlockLayout.mergeSort
+    (fun x y => Nat.ble (y.1 + 1) x.1 || (Nat.beq x.1 y.1 && Nat.ble (x.2 + 1) y.2)) xs
 
 def firstFreeSlotRange (k : Nat) (forb : List (Nat × Nat)) : Nat :=
   let rec go : Nat → Nat → Nat
@@ -1265,9 +1347,12 @@ def scanSlotPlocBadFastGo {I : Isa} (c : Ctx I) (homeArr : Array (Home I.Cond))
           paramSlotCnt := paramSlotCnt.insert (s' + off) (paramSlotCnt.getD (s' + off) 0 + 1)
     let mut b := bad
     for p in ps do
-      if let .slot s .w64 := homeArr.getD p .none then
-        if paramSlotCnt.getD s 0 > 1 || liveSlotSet.contains s then
-          b := setArr b p true
+      if let .slot s w := homeArr.getD p .none then
+        if isDirectSlotWidth w then
+          let conflict := (List.range w.slots).any fun off =>
+            paramSlotCnt.getD (s + off) 0 > 1 || liveSlotSet.contains (s + off)
+          if conflict then
+            b := setArr b p true
     b
   | _ => bad
 
@@ -1283,10 +1368,20 @@ end
 def countPlocGprsArr {I : Isa} (banksArr : Array Bank) (homeArr : Array (Home I.Cond))
     (useSlot : Nat → Bool) (ps : List (Nat × Ty)) : Nat :=
   ps.foldl (fun n (p, _) =>
-    match homeArr.getD p .none with
-    | .flag _ | .gpr _ | .vec _ => n
-    | .slot _ .w64 => if (banksArr.getD p .gpr).isVec || useSlot p then n else n + 1
-    | _ => if (banksArr.getD p .gpr).isVec then n else n + 1) 0
+    if (banksArr.getD p .gpr).isVec then n
+    else match homeArr.getD p .none with
+      | .flag _ | .gpr _ | .vec _ => n
+      | .slot _ .w64 => if useSlot p then n else n + 1
+      | _ => n + 1) 0
+
+def countPlocVecsArr {I : Isa} (banksArr : Array Bank) (homeArr : Array (Home I.Cond))
+    (useSlot : Nat → Bool) (ps : List (Nat × Ty)) : Nat :=
+  ps.foldl (fun n (p, _) =>
+    if !(banksArr.getD p .gpr).isVec then n
+    else match homeArr.getD p .none with
+      | .vec _ | .flag _ | .gpr _ => n
+      | .slot _ w => if isDirectSlotWidth w && useSlot p then n else n + 1
+      | _ => n + 1) 0
 
 structure FastEmitOut (I : Isa) where
   destArr : Array (Option I.Loc)
@@ -1298,8 +1393,9 @@ structure FastEmitOut (I : Isa) where
   regInA : Array (List (Nat × Nat × Bool))
   evInA : Array (List Nat)
   lpA : Array (List (Nat × Nat))
+  vecElideIps : List Nat := []
 
-/-- One pass of cross-class (`caller ↔ usedCs`) iterative GPR recoloring, preserving `gPb`
+/-- One pass of cross-class (`caller ↔ usedCs`) iterative GPR & `.vec` recoloring, preserving `gPb`
 pressure budgets, `usedCs`, `zextPeers`, and `armEv`/`forceEv` invariants. -/
 def refinePassArrCore {I : Isa} (c : Ctx I) (order : List (Nat × Nat))
     (interf gVpArr gCpArr : Array (List Nat)) (affArr antiArr abiGArr : Array (List (Nat × Nat)))
@@ -1307,18 +1403,21 @@ def refinePassArrCore {I : Isa} (c : Ctx I) (order : List (Nat × Nat))
     (bkArr : Array (Option (Nat × SlotWidth × Bool))) (forceArr : Array Bool)
     (usedCs : List Nat) (armShareFn : Nat → Nat → Bool)
     (useJumps : Bool) (numG : Nat) (varAnti : Array (List AntiVarJump))
-    (st0 : Array (Home I.Cond) × Array Nat × Array Nat × Array Nat) :
+    (st0 : Array (Home I.Cond) × Array Nat × Array Nat × Array Nat)
+    (numV : Nat := 0) (abiVArr : Array (List (Nat × Nat)) := #[]) :
     Array (Home I.Cond) × Array Nat × Array Nat × Array Nat :=
   let emptyAv : Array Nat := Array.replicate numG 0
   let stepOne (st : Array (Home I.Cond) × Array Nat × Array Nat × Array Nat) (x : Nat) :
       Array (Home I.Cond) × Array Nat × Array Nat × Array Nat :=
     let (hArr, aS, pS, gPb) := st
-    let noAnti := if useJumps then (varAnti.getD x []).isEmpty else (antiArr.getD x []).isEmpty
     if !(armEvArr.getD x []).isEmpty || forceArr.getD x false then (hArr, aS, pS, gPb)
-    else if (abiGArr.getD x []).isEmpty && (affArr.getD x []).isEmpty && noAnti then
-      (hArr, aS, pS, gPb)
     else match hArr.getD x .none with
       | .gpr rx =>
+        let noAnti :=
+          if useJumps then (varAnti.getD x []).isEmpty else (antiArr.getD x []).isEmpty
+        if (abiGArr.getD x []).isEmpty && (affArr.getD x []).isEmpty && noAnti then
+          (hArr, aS, pS, gPb)
+        else
         let isCaller := Nat.blt rx c.nGpr
         let xI := interf.getD x []
         let peers := zextArr.getD x []
@@ -1384,6 +1483,43 @@ def refinePassArrCore {I : Isa} (c : Ctx I) (order : List (Nat × Nat))
                 else (h1, aS, pS, gPb1)
               else (hArr, aS, pS, gPb)
           | none => (hArr, aS, pS, gPb)
+      | .vec vx =>
+        if (abiVArr.getD x []).isEmpty && (affArr.getD x []).isEmpty &&
+            (antiArr.getD x []).isEmpty then
+          (hArr, aS, pS, gPb)
+        else
+          let xI := interf.getD x []
+          let forb : UInt64 := xI.foldl (fun fb y =>
+            match hArr.getD y .none with
+            | .vec vy =>
+              if !hasBit fb vy && ((armEvArr.getD y []).isEmpty || !armShareFn y x) then
+                fb ||| regBit vy
+              else fb
+            | _ => fb) 0
+          let cands := c.vAlloc.filter fun v => !Nat.beq v vx && !hasBit forb v
+          if cands.isEmpty then (hArr, aS, pS, gPb)
+          else
+            let nvR := max numV (c.vAlloc.foldl max vx + 1)
+            let pref0 := (abiVArr.getD x []).foldl (fun a (v, w) =>
+              if v < a.size then a.set! v (a[v]! + w) else a) (Array.replicate nvR 0)
+            let prefArr := (affArr.getD x []).foldl (fun a (y, w) =>
+              match hArr.getD y .none with
+              | .vec vy => if vy < a.size then a.set! vy (a[vy]! + w) else a
+              | _ => a) pref0
+            let antiArr' := (antiArr.getD x []).foldl (fun a (y, w) =>
+              match hArr.getD y .none with
+              | .vec vy => if vy < a.size then a.set! vy (a[vy]! + w) else a
+              | _ => a) (Array.replicate nvR 0)
+            match bestRegNetArr prefArr antiArr' (Array.replicate nvR 0) (vx :: cands) with
+            | some v =>
+              if Nat.beq v vx then (hArr, aS, pS, gPb)
+              else
+                let pNew := prefArr.getD v 0; let anNew := antiArr'.getD v 0
+                let pOld := prefArr.getD vx 0; let anOld := antiArr'.getD vx 0
+                let better := Nat.ble (pOld + anNew + 1) (pNew + anOld) ||
+                  (Nat.beq (pNew + anOld) (pOld + anNew) && Nat.ble (anNew + 1) anOld)
+                if better then (hArr.set! x (.vec v), aS, pS, gPb) else (hArr, aS, pS, gPb)
+            | none => (hArr, aS, pS, gPb)
       | _ => (hArr, aS, pS, gPb)
   order.foldl (fun s (_, x) => stepOne s x) st0
 

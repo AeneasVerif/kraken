@@ -20,7 +20,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CacheSpecs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CoreStageSpecs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.DebugSpecs
 
-@[expose] public section
+public section
 
 /-!
 # Full-Instruction Single-Step ISA Refinement Dispatch & Netlist → `Rv32Trace` Composition
@@ -108,14 +108,14 @@ theorem wbStageComb_aes_spec (wbIn : RegFile.WbStageIn.interp)
     (hAes : wbIn.2.2.2.1 = 1#1)
     (hNoMem : wbIn.2.2.2.2.2.2.2.2.1 = 0#1)
     (hNoPtw : wbIn.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 = 0#1) :
-    (RegFile.qWbStageComb.eval wbIn).1 = wbIn.2.2.2.2.1 ∧
-    (RegFile.qWbStageComb.eval wbIn).2.2.2.2.1 =
+    (evalQFns RegFile.wbStageCombFn wbIn).1 = wbIn.2.2.2.2.1 ∧
+    (evalQFns RegFile.wbStageCombFn wbIn).2.2.2.2.1 =
       wbIn.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 := by
   rcases wbIn with ⟨wbV, f3, rfD, isAes, aesC, isMul, mLo, mHh, memE, lr, wr, dcD, dcEx,
     dcR, dcA, dcM, dcU, ptw, dcH, rfWe, ⟨⟩⟩
   dsimp only at hV hAes hNoMem hNoPtw
   subst hV; subst hAes; subst hNoMem; subst hNoPtw
-  dsimp only [QCombModule.eval, RegFile.qWbStageComb, mkCombE, RegFile.wbStageComb,
+  dsimp only [evalQFns, RegFile.wbStageCombFn, RegFile.wbStageComb,
     RegFile.WbStageIn, RegFile.WbStageInRec.qtype, RegFile.WbStageOut, RegFile.WbStageOutRec.qtype,
     QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
@@ -143,9 +143,9 @@ theorem coreStep_aes_commit_refines_rv32
     (hIsAes : (cpuStages s.1).2.2.1.2.2.2.1.2.1 = 1#1)
     (hNoWbPtw : v.wbIn.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 = 0#1)
     (hAesCalc :
-      let addr := AesZkn.qRomAddr.eval (op.toQ, bs, rs2, ())
+      let addr := evalQFns AesZkn.romAddrFn (op.toQ, bs, rs2, ())
       let romWord := (AesZkn.qRomSeq.stepFn curRom addr).1
-      v.wbIn.2.2.2.2.1 = AesZkn.qAesPost.eval (op.toQ, bs, rs1, romWord, ()))
+      v.wbIn.2.2.2.2.1 = evalQFns AesZkn.aesPostFn (op.toQ, bs, rs1, romWord, ()))
     (hNoWbStuck : v.csrNextIn.2.2.2.2.1.2.2.2.2.1 = 0#1)
     (hNoWbRedo : v.csrNextIn.2.2.1.2.2.2.2.2.2.2.1.2.2.2.2.2.2.2.2.1 = 0#1)
     (hNoWbDcExc : v.csrNextIn.2.2.1.2.2.2.2.2.2.1 = 0#1)
@@ -177,10 +177,10 @@ theorem coreStep_aes_commit_refines_rv32
   have hWbSpec := wbStageComb_aes_spec v.wbIn
     (v.hWbIn.1.trans hWbValid) (v.hWbIn.2.2.1.trans hIsAes)
     (v.hWbIn.2.2.2.2.1.trans hNoMem) hNoWbPtw
-  have hAesRes : (RegFile.qWbStageComb.eval v.wbIn).1 = aesZknIsaSpec op bs rs1 rs2 := by
+  have hAesRes : (evalQFns RegFile.wbStageCombFn v.wbIn).1 = aesZknIsaSpec op bs rs1 rs2 := by
     rw [hWbSpec.1, hAesCalc]
     exact aesZkn_pipelineComb_eq_isa op bs rs1 rs2 curRom
-  have hWbFire : (RegFile.qWbStageComb.eval v.wbIn).2.2.2.2.1 =
+  have hWbFire : (evalQFns RegFile.wbStageCombFn v.wbIn).2.2.2.2.1 =
       (cpuStages s.1).2.2.1.2.2.2.1.2.2.2.2.2.2.1 :=
     hWbSpec.2.trans v.hWbIn.2.2.2.2.2
   have hRegs : (absIsa s'.1 mem).regs =
@@ -254,9 +254,9 @@ theorem wbStageComb_load_spec (wbIn : RegFile.WbStageIn.interp)
               wbIn.2.1 = 4#3 ∨ wbIn.2.1 = 5#3)
     (hAligned : rv32IsMisalignedSpec (wbIn.2.2.1.extractLsb' 0 2)
       (wbIn.2.1.extractLsb' 0 2) = false) :
-    (RegFile.qWbStageComb.eval wbIn).1 =
+    (evalQFns RegFile.wbStageCombFn wbIn).1 =
       rv32LoadFormatSpec wbIn.2.2.2.2.2.2.2.2.2.2.2.1 (wbIn.2.2.1.extractLsb' 0 2) wbIn.2.1 ∧
-    (RegFile.qWbStageComb.eval wbIn).2.2.2.2.1 =
+    (evalQFns RegFile.wbStageCombFn wbIn).2.2.2.2.1 =
       wbIn.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 := by
   rcases wbIn with ⟨wbV, f3, rfD, isAes, aesC, isMul, mLo, mHh, memE, lr, wr, dcD, dcEx,
     dcR, dcA, dcM, dcU, ptw, dcH, rfWe, ⟨⟩⟩
@@ -269,7 +269,7 @@ theorem wbStageComb_load_spec (wbIn : RegFile.WbStageIn.interp)
       rv32LoadFormatSpec dcD (rfD.extractLsb' 0 2) f3 :=
     lsuLoadFormat_spec dcD (rfD.extractLsb' 0 2) f3 hLegal hAligned
   rw [← hMod]
-  dsimp only [QCombModule.eval, RegFile.qWbStageComb, mkCombE, RegFile.wbStageComb,
+  dsimp only [QCombModule.eval, evalQFns, RegFile.wbStageCombFn, RegFile.wbStageComb,
     Lsu.lsuLoadFormatMod, Lsu.lsuLoadFormatFn, Lsu.lsuLoadFormatBody, qMux4,
     RegFile.WbStageIn, RegFile.WbStageInRec.qtype, RegFile.WbStageOut, RegFile.WbStageOutRec.qtype,
     Lsu.LsuLoadFormatIn, Lsu.LsuLoadFormatInRec.qtype,
@@ -409,16 +409,16 @@ theorem wbStageComb_sc_spec (wbIn : RegFile.WbStageIn.interp)
     (hNoMmu : wbIn.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 = 0#1)
     (hNoUnal : wbIn.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 = 0#1)
     (hNoHalt : wbIn.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 = 0#1) :
-    (RegFile.qWbStageComb.eval wbIn).1 =
+    (evalQFns RegFile.wbStageCombFn wbIn).1 =
       (if wbIn.2.2.2.2.2.2.2.2.2.2.2.2.1 = 1#1 then 0#32 else 1#32) ∧
-    (RegFile.qWbStageComb.eval wbIn).2.2.2.2.1 =
+    (evalQFns RegFile.wbStageCombFn wbIn).2.2.2.2.1 =
       wbIn.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 := by
   rcases wbIn with ⟨wbV, f3, rfD, isAes, aesC, isMul, mLo, mHh, memE, lr, wr, dcD, dcEx,
     dcR, dcA, dcM, dcU, ptw, dcH, rfWe, ⟨⟩⟩
   dsimp only at hV hNoAes hNoMul hMem hLrsc hWr hNoRedo hNoAcc hNoMmu hNoUnal hNoHalt
   subst hV; subst hNoAes; subst hNoMul; subst hMem; subst hLrsc; subst hWr
   subst hNoRedo; subst hNoAcc; subst hNoMmu; subst hNoUnal; subst hNoHalt
-  dsimp only [QCombModule.eval, RegFile.qWbStageComb, mkCombE, RegFile.wbStageComb,
+  dsimp only [evalQFns, RegFile.wbStageCombFn, RegFile.wbStageComb,
     RegFile.WbStageIn, RegFile.WbStageInRec.qtype, RegFile.WbStageOut, RegFile.WbStageOutRec.qtype,
     QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
@@ -533,7 +533,7 @@ theorem coreStep_load_commit_refines_rv32
   have hWbSpec := wbStageComb_load_spec v.wbIn
     (v.hWbIn.1.trans hWbValid) (v.hWbIn.2.2.1.trans hNoAes) (v.hWbIn.2.2.2.1.trans hNoMul)
     (v.hWbIn.2.2.2.2.1.trans hMem) hNotSc hNoRedo hNoAcc hNoMmu hNoUnal hNoHalt hLegal hAligned
-  have hWbFire : (RegFile.qWbStageComb.eval v.wbIn).2.2.2.2.1 =
+  have hWbFire : (evalQFns RegFile.wbStageCombFn v.wbIn).2.2.2.2.1 =
       (cpuStages s.1).2.2.1.2.2.2.1.2.2.2.2.2.2.1 :=
     hWbSpec.2.trans v.hWbIn.2.2.2.2.2
   have hRegs : (absIsa s'.1 mem).regs =
@@ -654,7 +654,7 @@ theorem coreStep_store_sc_lr_reservation_spec
     have hWbSpec := wbStageComb_sc_spec v.wbIn
       (v.hWbIn.1.trans hWbValid) (v.hWbIn.2.2.1.trans hNoAes) (v.hWbIn.2.2.2.1.trans hNoMul)
       (v.hWbIn.2.2.2.2.1.trans hMem) hLr hWr hNoR hNoA hNoM hNoU hNoH
-    have hWbFire : (RegFile.qWbStageComb.eval v.wbIn).2.2.2.2.1 =
+    have hWbFire : (evalQFns RegFile.wbStageCombFn v.wbIn).2.2.2.2.1 =
         (cpuStages s.1).2.2.1.2.2.2.1.2.2.2.2.2.2.1 :=
       hWbSpec.2.trans v.hWbIn.2.2.2.2.2
     have hRegs : (absIsa s'.1 mem').regs =
@@ -803,19 +803,27 @@ theorem csrTrapNext_csrWr_target_spec (arg : CsrTrap.CsrTrapNextIn.interp)
   · intro hOh
     have hOh' : oh = csrOneHot .mscratch := hOh
     change (CsrTrap.csrTrapNextMod.eval arg).1.2.2.2.2.1.2.2.2.2.2.2.1 = wdata
-    rw [hMscr, hw, hOh']; simp [csrOneHot, CsrTrap.CsrId.bitIdx]
+    rw [hMscr, hw, hOh']
+    simp only [show ((1#1 &&& (csrOneHot .mscratch).extractLsb' 15 1) != 0#1) = true by decide,
+      ↓reduceIte]
   · intro hOh
     have hOh' : oh = csrOneHot .sscratch := hOh
     change (CsrTrap.csrTrapNextMod.eval arg).1.2.2.2.2.2.1.2.2.2.2.2.2.1 = wdata
-    rw [hSscr, hw, hOh']; simp [csrOneHot, CsrTrap.CsrId.bitIdx]
+    rw [hSscr, hw, hOh']
+    simp only [show ((1#1 &&& (csrOneHot .sscratch).extractLsb' 3 1) != 0#1) = true by decide,
+      ↓reduceIte]
   · intro hOh
     have hOh' : oh = csrOneHot .mepc := hOh
     change (CsrTrap.csrTrapNextMod.eval arg).1.2.2.2.2.1.2.2.1 = wdata
-    rw [hMepc, hw, hOh']; simp [csrOneHot, CsrTrap.CsrId.bitIdx]
+    rw [hMepc, hw, hOh']
+    simp only [show ((1#1 &&& (csrOneHot .mepc).extractLsb' 16 1) != 0#1) = true by decide,
+      ↓reduceIte]
   · intro hOh
     have hOh' : oh = csrOneHot .sepc := hOh
     change (CsrTrap.csrTrapNextMod.eval arg).1.2.2.2.2.2.1.2.2.1 = wdata
-    rw [hSepc, hw, hOh']; simp [csrOneHot, CsrTrap.CsrId.bitIdx]
+    rw [hSepc, hw, hOh']
+    simp only [show ((1#1 &&& (csrOneHot .sepc).extractLsb' 4 1) != 0#1) = true by decide,
+      ↓reduceIte]
   · intro hOh
     have hOh' : oh = csrOneHot .satp := hOh
     have hSatp' : (CsrTrap.csrTrapNextMod.eval arg).1.2.2.1 =
@@ -949,7 +957,7 @@ theorem coreStep_csr_commit_refines_rv32
 `CoreBridge.CoreWithRamsStep` transition `(s, inp) ──▶ s'`. Explicitly surfaces the exact
 per-step architectural discharge obligations (non-reset, post-boot, pipeline/bus hygiene, and
 which of the 9 architectural event classes fires on cycle `t`). -/
-def CoreCommitDispatchOk (s s' : CoreBridge.CoreWithRams) (inp : CpuAclkIn.interp)
+@[expose] def CoreCommitDispatchOk (s s' : CoreBridge.CoreWithRams) (inp : CpuAclkIn.interp)
     (v : CoreStepView s.1 (feedRamsToCpuAclk s.2 inp)) : Prop :=
   -- (A) Global non-reset / post-boot / debug-quiescent / single-cycle event hygiene
   inp.1 = 0#1 ∧
@@ -988,9 +996,9 @@ def CoreCommitDispatchOk (s s' : CoreBridge.CoreWithRams) (inp : CpuAclkIn.inter
    v.wbIn.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 = 0#1 ∧
    wbStuck = 0#1 ∧ wbRedo = 0#1 ∧ wbDcE = 0#1 ∧
    ∃ (op : AesZkn.AesOp) (bs : BitVec 2) (rs1 rs2 curRom nextPc : BitVec 32),
-     v.wbIn.2.2.2.2.1 = AesZkn.qAesPost.eval
+     v.wbIn.2.2.2.2.1 = evalQFns AesZkn.aesPostFn
        (op.toQ, bs, rs1, (AesZkn.qRomSeq.stepFn curRom
-         (AesZkn.qRomAddr.eval (op.toQ, bs, rs2, ()))).1, ()) ∧
+         (evalQFns AesZkn.romAddrFn (op.toQ, bs, rs2, ()))).1, ()) ∧
      absPc s'.1 = (nextPc &&& 0xfffffffe#32)) ∨
   -- Case 4: Load / LR.W / AMO load-return retirement
   (noEvent ∧ wbV = 1#1 ∧ wbAes = 0#1 ∧ wbMul = 0#1 ∧ wbMem = 1#1 ∧
@@ -1035,7 +1043,7 @@ def CoreCommitDispatchOk (s s' : CoreBridge.CoreWithRams) (inp : CpuAclkIn.inter
 
 /-- Unified single-cycle environment hypothesis `CoreCommitEnv s inp` bundling the bus/cache
 hygiene required by `coreStep_preserves_coreInvConcrete` with `CoreCommitDispatchOk`. -/
-def CoreCommitEnv (s : CoreBridge.CoreWithRams) (inp : CpuAclkIn.interp) : Prop :=
+@[expose] def CoreCommitEnv (s : CoreBridge.CoreWithRams) (inp : CpuAclkIn.interp) : Prop :=
   (Fetch.FetchStateRec.ofQ (cpuFetch s.1)).pcReg.extractLsb' 0 1 = 0#1 ∧
   ((Fetch.DecompStateRec.ofQ (cpuDecomp s.1)).throw2Reg = 1#1 →
     (cpuICache s.1).1.1.extractLsb' 16 2 ≠ 3#2) ∧
@@ -1130,7 +1138,7 @@ theorem coreStep_refines_rv32_dispatch (caveats : AuditCaveats) (mem : PhysMem) 
 /-! ## 5. Full `4,625`-FF `Core.qVexRiscvCore` Lifting & End-to-End Netlist → `Rv32Trace` -/
 
 /-- Feed all `16` behavioral cache SRAM registered read outputs into `Core.VexCoreIn`. -/
-def feedRamsToVexCore (rams : CacheRams16) (inp : VexCoreIn.interp) : VexCoreIn.interp :=
+@[expose] def feedRamsToVexCore (rams : CacheRams16) (inp : VexCoreIn.interp) : VexCoreIn.interp :=
   let (ticks, rst, debugReset, resetVec, extIrq, jtag, ibusRsp, dbusAxi, _sramRd, ()) := inp
   let sramRd : CacheSramRdIn.interp :=
     ( qvec4OfFn (fun w => (rams.icacheBanks w).rdReg)
@@ -1142,13 +1150,14 @@ def feedRamsToVexCore (rams : CacheRams16) (inp : VexCoreIn.interp) : VexCoreIn.
   (ticks, rst, debugReset, resetVec, extIrq, jtag, ibusRsp, dbusAxi, sramRd, ())
 
 /-- Extract the effective `CpuAclkIn` fed to `stepCpuAclk` from a `VexCoreState × VexCoreIn`. -/
-def cpuInOfVexCore (st : VexCoreState.interp) (inp : VexCoreIn.interp) : CpuAclkIn.interp :=
+@[expose] def cpuInOfVexCore (st : VexCoreState.interp) (inp : VexCoreIn.interp) :
+    CpuAclkIn.interp :=
   let (_ticks, rst, _debugReset, resetVec, extIrq, _jtag, ibusRsp, dbusAxi, sramRd, ()) := inp
   let dbgMoore := combEval Debug.debugAclkMooreOut st.2.1
   (rst, resetVec, extIrq, ibusRsp, dbusAxi, sramRd, dbgMoore, st.2.2.2.1.1, ())
 
 /-- Lift `coreInvConcrete` (`CpuAclkState × CacheRams16`) to `VexCoreState × CacheRams16`. -/
-def vexCoreInvBundle : CoreInvBundle (CoreInv.CoreWithRams VexCoreState.interp) :=
+@[expose] def vexCoreInvBundle : CoreInvBundle (CoreInv.CoreWithRams VexCoreState.interp) :=
   { fetchDecompInv := fun s => coreInvConcrete.fetchDecompInv (s.1.1, s.2)
   , pipeStagesInv  := fun s => coreInvConcrete.pipeStagesInv (s.1.1, s.2)
   , regFileInv     := fun s => coreInvConcrete.regFileInv (s.1.1, s.2)
@@ -1161,12 +1170,12 @@ def vexCoreInvBundle : CoreInvBundle (CoreInv.CoreWithRams VexCoreState.interp) 
   , debugIdleInv   := fun s => coreInvConcrete.debugIdleInv (s.1.1, s.2) }
 
 /-- Combined Debug-Idle + Pipeline AES mutex invariant carried across `Core.qVexRiscvCore` steps. -/
-def VexCoreAuxInv (s : CoreInv.CoreWithRams VexCoreState.interp) : Prop :=
+@[expose] def VexCoreAuxInv (s : CoreInv.CoreWithRams VexCoreState.interp) : Prop :=
   DebugAclkIdle s.1.2.1 ∧ PipeAesCtrlMutex (cpuStages s.1.1)
 
 /-- Full `4,625`-FF `Core.qVexRiscvCore` environment predicate combining `aclk↑` tick, JTAG CDC
 quiescence, zero `execEbreak` under debug-idle, and `CoreCommitEnv` on the decoupled CPU core. -/
-def VexCoreCommitEnv (s : CoreInv.CoreWithRams VexCoreState.interp)
+@[expose] def VexCoreCommitEnv (s : CoreInv.CoreWithRams VexCoreState.interp)
     (inp : VexCoreIn.interp) : Prop :=
   let effVex := feedRamsToVexCore s.2 inp
   let cpuIn := cpuInOfVexCore s.1 inp

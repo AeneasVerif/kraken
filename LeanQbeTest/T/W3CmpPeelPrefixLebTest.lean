@@ -53,10 +53,12 @@ private def simplifyPostZp {as rs : List Ty} (f : Func as rs) : TFlat rs :=
     (OptFlatValue.foldFlat as (OptFlatValue.copyFlat as tf1))
 
 private def countGroupsTF {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => countGroupsTF k
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ => countGroupsTF k
   | .jnz _ t e => countGroupsTF t + countGroupsTF e
   | .group bs k => 1 + countGroupsBs bs + countGroupsTF k
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
+  | .roAddr _ k | .callTable _ _ _ _ k => countGroupsTF k
+  | .stackalloc _ _ _ body k => countGroupsTF body + countGroupsTF k
 where
   countGroupsBs {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
     | _, .nil => 0
@@ -65,7 +67,7 @@ where
 private def innerTailJnz {rs : List Ty} : TFlat rs → Nat
   | .group (sig := [_]) (.cons b .nil) k =>
     if ZeroPeel.zpJumps 0 b > 0 then ZeroPeel.zpJnz b else innerTailJnz k
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => innerTailJnz k
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ => innerTailJnz k
   | .jnz _ t e => max (innerTailJnz t) (innerTailJnz e)
   | .group _ k => innerTailJnz k
   | _ => 0

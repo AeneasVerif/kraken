@@ -5,10 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0Strings
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.lcnf_array_replicate
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.r2_alloc_array
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.r2_dec_obj
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt.lcnf_mark_persistent
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4cHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
@@ -231,15 +230,10 @@ private theorem array_replicate_rc_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   subst hhdr
   have hoWf := hwf o ho
   have hoRcLt : o.rc.toNat < 2147483648 := (bv32_toNat_of_nonneg o.rc hoWf.2.2.1).1
-  repeat (
-    rw [wp_let]
-    dsimp only [Op.wp, OpCode.wp, Ty.hasFloat, List.any, i64, vals, Arg.val_var, Arg.val_imm, lift2]
-    try rw [ite_eq_right (by decide)])
+  rw [wp_let_and_eq]; dsimp only [lift2, Arg.val_var, Arg.val_imm]
   refine LeanQbe.T.wp_unroll_group fun Js hJs => ?_
-  rw [wp_let]
-  dsimp only [Op.wp, OpCode.wp, Ty.hasFloat, List.any, i64, Ty.bool, vals, Arg.val_var,
-    Arg.val_imm, liftCmp, CmpOp.evalBits, CmpOp.evalBool]
-  try rw [ite_eq_right (by decide)]
+  rw [wp_let_cmp_eq, cast_eq]
+  dsimp only [liftCmp, CmpOp.evalBits, CmpOp.evalBool, Arg.val_var, Arg.val_imm]
   rw [wp_jnz]; dsimp only [Arg.val_var]
   refine ⟨fun hrcNe0B => ?_, fun hrcIs0B => ?_⟩
   · have hrcNe0 : (o.header &&& 4294967295#64) ≠ 0#64 := by
@@ -247,11 +241,8 @@ private theorem array_replicate_rc_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     rw [lcnfObjHeader_and_mask] at hrcNe0
     have hoRcNe : o.rc ≠ 0#32 := fun h0 => hrcNe0 (by simp [h0])
     refine LeanQbe.T.wp_unroll_group fun Js1 hJs1 => ?_
-    repeat (
-      rw [wp_let]
-      dsimp only [Op.wp, OpCode.wp, Ty.hasFloat, List.any, i64, Ty.bool, vals, Arg.val_var,
-        Arg.val_imm, lift2, liftCmp, CmpOp.evalBits, CmpOp.evalBool]
-      try rw [ite_eq_right (by decide)])
+    rw [wp_let_sub_eq, wp_let_sub_eq, wp_let_cmp_eq, cast_eq]
+    dsimp only [lift2, liftCmp, CmpOp.evalBits, CmpOp.evalBool, Arg.val_var, Arg.val_imm]
     rw [wp_jnz]; dsimp only [Arg.val_var]
     have hshEq : shVal = cntBv := BitVec.eq_of_toNat_eq hsh
     rw [hshEq]
@@ -276,11 +267,7 @@ private theorem array_replicate_rc_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       have hvalEq : o.header + (cntBv - 1#64) =
           (o.withRc (o.rc + BitVec.ofNat 32 (cntBv.toNat - 1))).header := by
         rw [hdeltaBv]; exact hdrEq
-      repeat (
-        rw [wp_let]
-        dsimp only [Op.wp, OpCode.wp, Ty.hasFloat, List.any, i64, vals, Arg.val_var,
-          Arg.val_imm, lift2]
-        try rw [ite_eq_right (by decide)])
+      rw [wp_let_sub_eq, wp_let_add_eq]; dsimp only [lift2, Arg.val_var, Arg.val_imm]
       rw [h1k, hvalEq, wp_store]; dsimp only [Arg.val_var]
       rw [hoa] at hstOk hmSt1
       refine ⟨hstOk, ?_⟩

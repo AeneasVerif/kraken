@@ -78,7 +78,7 @@ private def memLoadFn : Fn :=
   }
 
 private def memLoadMod : Module :=
-  ⟨[memLoadFn], [], []⟩
+  ⟨[memLoadFn], [], [], []⟩
 
 private def memLoadExpected (l1 l2 n : BitVec 64) : BitVec 64 :=
   if BitVec.ult n 16#64 then 0#64 else (l1 + 42#64) + (l1 + 42#64) + (l2 + 100#64)
@@ -108,7 +108,6 @@ private theorem memLoadMod_ok : ModuleOk memLoadEnv memLoadMod := by
   unfold Func.wp memLoadFn
   dsimp only [memLoadFn] at Q ⊢
   dsimp only [wp, Op.wp, OpCode.wp, Arg.val, vals, liftCmp, CmpOp.evalBits, lift2]
-  simp only [show i64.hasFloat = false from rfl, Bool.false_eq_true, ↓reduceIte]
   refine ⟨fun hlt => ?_, fun hge => ?_⟩
   · have hlt' : BitVec.ult n 16#64 = true := hlt
     simpa [memLoadExpected, hlt'] using hQ m
@@ -210,7 +209,7 @@ private def assumeBitsFn : Fn :=
   }
 
 private def assumeBitsMod : Module :=
-  ⟨[assumeBitsFn], [], []⟩
+  ⟨[assumeBitsFn], [], [], []⟩
 
 private def assumeBitsExpected (l1 l2 : BitVec 64) : BitVec 64 :=
   (l1 &&& 255#64) + l2
@@ -246,7 +245,6 @@ private theorem assumeBitsMod_ok : ModuleOk assumeBitsEnv assumeBitsMod := by
   unfold Func.wp assumeBitsFn
   dsimp only [assumeBitsFn, assumeBitsEnv, assumeBitsExpected, i64] at Q hc ⊢
   dsimp only [wp, Op.wp, OpCode.wp, Arg.val, vals, liftCmp, CmpOp.evalBits, lift2, Ty.hasFloat]
-  simp only [Bool.false_eq_true, ↓reduceIte]
   change (decide (l2 &&& 1#64 = 0#64) = true →
       Q (((l1 &&& 255#64) &&& 65535#64) + (l2 &&& 18446744073709551614#64), ()) m) ∧
     (decide (l2 &&& 1#64 = 0#64) = false →

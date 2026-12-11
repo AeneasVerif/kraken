@@ -5,7 +5,7 @@ public import LeanQbe.T.Native.Image
 public import LeanQbe.T.Native.CertBridge
 public import LeanQbe.T.BenchmarkCertKit
 public import LeanQbe.T.MainCertScc
-public import Kraken.Layout
+public import LeanQbe.T.CodeLayout
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.MainCertInlineProof
 
@@ -36,7 +36,6 @@ set_option autoImplicit false
 namespace LeanQbe.T.Native
 
 open Std Std.ExtHashMap
-open Kraken
 open LeanQbe.T
 open LeanQbe.T.LinkRec
 open LeanQbe.T.BenchmarkCertKit

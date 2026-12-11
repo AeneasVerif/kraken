@@ -78,6 +78,7 @@ and level-0 falsified literals via `kissat_propagate_ignore` + `kissat_vivify_be
         h'.fuel.toNat ≤ h.fuel.toNat →
         h'.cur_level.toNat ≤ h.cur_level.toNat →
         h'.arena_len = h.arena_len →
+        h'.first_reducible = h.first_reducible →
         h'.tmp_len = h.tmp_len →
         h'.min_clr_len = h.min_clr_len →
         h'.extend_len = h.extend_len →

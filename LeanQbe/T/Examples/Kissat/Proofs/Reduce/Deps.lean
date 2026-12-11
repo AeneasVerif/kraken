@@ -173,6 +173,7 @@ public structure BacktrackPost (F0 : CNF Nat) (F_cur : List (List Nat))
   min_clr_len_eq : h'.min_clr_len = h.min_clr_len
   extend_len_eq : h'.extend_len = h.extend_len
   unflushed_eq : h'.unflushed = h.unflushed
+  first_reducible_eq : h'.first_reducible = h.first_reducible
 
 /-- Small-footprint `ArrSet` (`13`-array) specification of `kissat_backtrack(h, target_lvl)`. -/
 @[expose] public def backtrackSpec : Spec [i64, i64] [] :=
@@ -242,6 +243,8 @@ public structure SearchPropPost (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : B
   on_0 : r = 0#64 → h'.propagated = h'.trail_end ∧ (h.oom = 0#64 → h'.oom = 0#64)
   on_1_root : r = 1#64 → h.cur_level = 0#64 → F0.Unsat
   glue_used23_eq : vs'.glue_used[23]? = vs.glue_used[23]?
+  first_reducible_eq : h'.first_reducible = h.first_reducible
+  arena_refs_eq : arenaClauseRefs h' vs'.arena = arenaClauseRefs h vs.arena
 
 /-- Small-footprint `M6HdrExt + ArrSet` (`12`-array) specification of
 `kissat_search_propagate(h)`. -/
@@ -304,6 +307,7 @@ public structure SparseCollectPost (F0 : CNF Nat) (F_cur : List (List Nat))
   lengths : SparseCollectLengthsOk h' vs'
   unowned_eq : ∀ a, a ∉ sparseCollectArrays → vs' a = vs a
   core : ReduceSparseCoreInvW F0 F_cur h' vs'
+  first_red_ok : FirstReducibleOk h' vs'.arena
   ret_cases : r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 3#64
   cur_level_eq : h'.cur_level.toNat ≤ h.cur_level.toNat
   cur_vars_eq : h'.cur_vars = h.cur_vars

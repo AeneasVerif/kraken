@@ -6,15 +6,7 @@ module
 
 public import LeanQbe.T.Examples.GrindCheckers.Field.Wire
 public import LeanQbe.T.Examples.GrindCheckers.Field.Program
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_trim
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_copy
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_zero
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_cmp_fixed
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_cmp
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_add
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_sub
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_mul
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_divmod
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Logic.CanonicalEnv

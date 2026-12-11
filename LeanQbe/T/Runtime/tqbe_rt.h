@@ -22,6 +22,20 @@ extern "C" {
 #define TQBE_C_UNUSED
 #endif
 
+#if defined(__cplusplus) && (__cplusplus >= 201103L)
+#define TQBE_C_ALIGNAS(n) alignas(n)
+#define TQBE_ALIGNED(n) alignas(n)
+#elif defined(__STDC_VERSION__) && (__STDC_VERSION__ >= 201112L)
+#define TQBE_C_ALIGNAS(n) _Alignas(n)
+#define TQBE_ALIGNED(n) _Alignas(n)
+#elif defined(__GNUC__) || defined(__clang__)
+#define TQBE_C_ALIGNAS(n) __attribute__((aligned(n)))
+#define TQBE_ALIGNED(n) __attribute__((aligned(n)))
+#else
+#define TQBE_C_ALIGNAS(n)
+#define TQBE_ALIGNED(n)
+#endif
+
 #if defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__) && \
     (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
 #error "tqbe_rt.h requires a little-endian host target"
@@ -48,6 +62,15 @@ void tqbe_c_ub_handler(const char *msg);
     __builtin_trap();   \
   } while (0)
 #define TQBE_C_HLT() __builtin_trap()
+#endif
+
+/* Tier B unspecified-value sanitizer hook (default: deterministic witness 0;
+ * -DTQBE_STRICT_UNSPEC traps loudly; -DTQBE_UNSPEC_ALT_WITNESS fills 0x55...
+ * for differential sensitivity testing against FlatInterp). */
+#ifdef TQBE_STRICT_UNSPEC
+#define TQBE_C_UNSPEC(msg) TQBE_C_UB(msg)
+#else
+#define TQBE_C_UNSPEC(msg) ((void)(msg))
 #endif
 
 #ifdef TQBE_C_EXIT_CALLBACK
@@ -279,19 +302,15 @@ static inline uint64_t tqbe_u_popcnt(size_t n, uint64_t a) {
 }
 
 static inline uint64_t tqbe_u_bswap(size_t n, uint64_t a) {
-  if (n % 8U != 0U) {
-    TQBE_C_UB("bswap non-byte-multiple");
-  } else {
-    size_t B = n / 8U;
-    uint64_t x = a & tqbe_mask64(n);
-    uint64_t out = 0ULL;
-    size_t i;
-    for (i = 0U; i < B; ++i) {
-      uint64_t byte_v = (x >> (8U * i)) & 0xFFULL;
-      out |= (byte_v << (8U * (B - 1U - i)));
-    }
-    return out;
+  size_t B = n / 8U;
+  uint64_t x = a & tqbe_mask64(n);
+  uint64_t out = 0ULL;
+  size_t i;
+  for (i = 0U; i < B; ++i) {
+    uint64_t byte_v = (x >> (8U * i)) & 0xFFULL;
+    out |= (byte_v << (8U * (B - 1U - i)));
   }
+  return out;
 }
 
 /* Comparisons */
@@ -365,14 +384,13 @@ static inline bool tqbe_u_cmp(int op, size_t n, uint64_t a, uint64_t b) {
 }
 
 static inline uint64_t tqbe_u_zext(size_t m, size_t n, uint64_t a) {
-  if (m > n) TQBE_C_UB("zext invalid direction");
   return (a & tqbe_mask64(m)) & tqbe_mask64(n);
 }
 
 static inline uint64_t tqbe_u_sext(size_t m, size_t n, uint64_t a) {
-  if (m > n) TQBE_C_UB("sext invalid direction");
   if (m == 0U || n == 0U) return 0ULL;
   uint64_t va = a & tqbe_mask64(m);
+  if (m >= n) return va & tqbe_mask64(n);
   if (((va >> (m - 1U)) & 1ULL) != 0ULL) {
     return va | (tqbe_mask64(n) & ~tqbe_mask64(m));
   }
@@ -380,8 +398,7 @@ static inline uint64_t tqbe_u_sext(size_t m, size_t n, uint64_t a) {
 }
 
 static inline uint64_t tqbe_u_trunc(size_t m, size_t n, uint64_t a) {
-  if (m < n) TQBE_C_UB("trunc invalid direction");
-  return a & tqbe_mask64(n);
+  return (a & tqbe_mask64(m)) & tqbe_mask64(n);
 }
 
 /* Safe unsigned division / remainder / signed div-rem / div0 */
@@ -926,7 +943,6 @@ static inline void tqbe_bv_fshr(uint64_t *d, const uint64_t *a,
 
 static inline void tqbe_bv_zext(uint64_t *d, size_t n,
                                 const uint64_t *a, size_t m) {
-  if (m > n) TQBE_C_UB("zext invalid direction");
   tqbe_bv_zero(d, n);
   if (m == 0U || n == 0U) return;
   size_t mw = (m + 63U) / 64U;
@@ -939,9 +955,8 @@ static inline void tqbe_bv_zext(uint64_t *d, size_t n,
 
 static inline void tqbe_bv_sext(uint64_t *d, size_t n,
                                 const uint64_t *a, size_t m) {
-  if (m > n) TQBE_C_UB("sext invalid direction");
   tqbe_bv_zext(d, n, a, m);
-  if (m == 0U || n == 0U || m == n) return;
+  if (m == 0U || n == 0U || m >= n) return;
   if (tqbe_bv_bit(a, m, m - 1U)) {
     size_t nw = (n + 63U) / 64U;
     size_t fw = m / 64U;
@@ -959,12 +974,7 @@ static inline void tqbe_bv_sext(uint64_t *d, size_t n,
 
 static inline void tqbe_bv_trunc(uint64_t *d, size_t n,
                                  const uint64_t *a, size_t m) {
-  if (m < n) TQBE_C_UB("trunc invalid direction");
-  if (n == 0U) { d[0] = 0ULL; return; }
-  size_t nw = (n + 63U) / 64U;
-  size_t i;
-  for (i = 0U; i < nw; ++i) d[i] = a[i];
-  tqbe_bv_normalize(d, n);
+  tqbe_bv_zext(d, n, a, m);
 }
 
 static inline void tqbe_bv_clz(uint64_t *d, const uint64_t *a, size_t n) {
@@ -1021,7 +1031,6 @@ static inline void tqbe_bv_popcnt(uint64_t *d, const uint64_t *a, size_t n) {
 }
 
 static inline void tqbe_bv_bswap(uint64_t *d, const uint64_t *a, size_t n) {
-  if (n % 8U != 0U) TQBE_C_UB("bswap on invalid bit width");
   if (n == 0U) { d[0] = 0ULL; return; }
   size_t nw = (n + 63U) / 64U;
   uint64_t out[TQBE_C_MAX_WIDE_WORDS];
@@ -2077,23 +2086,36 @@ static inline tqbe_f128_t tqbe_bv_to_f128_val(const uint64_t *a, size_t n) {
 #endif
 }
 
+static inline void tqbe_bv_unspec(uint64_t *dst, size_t n, const char *msg) {
+  TQBE_C_UNSPEC(msg);
+  if (n == 0U) { dst[0] = 0ULL; return; }
+#ifdef TQBE_UNSPEC_ALT_WITNESS
+  size_t nw = (n + 63U) / 64U;
+  size_t i;
+  for (i = 0U; i < nw; ++i) dst[i] = 0x5555555555555555ULL;
+  tqbe_bv_normalize(dst, n);
+#else
+  tqbe_bv_zero(dst, n);
+#endif
+}
+
 /* fptoui / fptosi over unpacked fp parts -> arbitrary width n */
 static inline void tqbe_parts_to_uint(struct tqbe_fp_parts p, uint64_t *dst,
                                       size_t n) {
-  if (p.special) TQBE_C_UB("fptoui NaN or Inf");
+  if (p.special) { tqbe_bv_unspec(dst, n, "fptoui NaN or Inf"); return; }
   if (p.zero) { tqbe_bv_zero(dst, n); return; }
   if (n == 0U) {
-    if (p.exp >= 0) TQBE_C_UB("fptoui overflow bits<0>");
+    if (p.exp >= 0) { tqbe_bv_unspec(dst, 0U, "fptoui overflow bits<0>"); return; }
     dst[0] = 0ULL;
     return;
   }
   if (p.sign) {
-    if (p.exp >= 0) TQBE_C_UB("fptoui negative");
+    if (p.exp >= 0) { tqbe_bv_unspec(dst, n, "fptoui negative"); return; }
     tqbe_bv_zero(dst, n);
     return;
   }
   if (p.exp < 0) { tqbe_bv_zero(dst, n); return; }
-  if ((size_t)p.exp >= n) TQBE_C_UB("fptoui overflow");
+  if ((size_t)p.exp >= n) { tqbe_bv_unspec(dst, n, "fptoui overflow"); return; }
   if (n <= 128U) {
     uint64_t tmp[2];
     if (p.exp >= 112) {
@@ -2122,14 +2144,14 @@ static inline void tqbe_parts_to_sint(struct tqbe_fp_parts p, uint64_t *dst,
                                       size_t n) {
   uint64_t mag[TQBE_C_MAX_WIDE_WORDS];
   size_t nw = (n == 0U) ? 1U : ((n + 63U) / 64U);
-  if (p.special) TQBE_C_UB("fptosi NaN or Inf");
-  if (n == 0U) TQBE_C_UB("fptosi overflow bits<0>");
+  if (n == 0U) { tqbe_bv_unspec(dst, 0U, "fptosi overflow bits<0>"); return; }
+  if (p.special) { tqbe_bv_unspec(dst, n, "fptosi NaN or Inf"); return; }
   if (nw > TQBE_C_MAX_WIDE_WORDS) TQBE_C_UB("fptosi wide overflow");
   if (p.zero || p.exp < 0) { tqbe_bv_zero(dst, n); return; }
   if (!p.sign) {
-    if ((size_t)p.exp >= n - 1U) TQBE_C_UB("fptosi positive overflow");
+    if ((size_t)p.exp >= n - 1U) { tqbe_bv_unspec(dst, n, "fptosi positive overflow"); return; }
   } else {
-    if ((size_t)p.exp > n - 1U) TQBE_C_UB("fptosi negative overflow");
+    if ((size_t)p.exp > n - 1U) { tqbe_bv_unspec(dst, n, "fptosi negative overflow"); return; }
     if ((size_t)p.exp == n - 1U) {
       uint64_t min_sig[2] = {0ULL, 0ULL}, int_sig[2];
       tqbe_bv_set_bit(min_sig, 128U, 112U, true);
@@ -2137,7 +2159,10 @@ static inline void tqbe_parts_to_sint(struct tqbe_fp_parts p, uint64_t *dst,
         uint64_t tmp[2]; uint64_t fb = (uint64_t)(112 - p.exp);
         tqbe_bv_lshr_amt(tmp, p.sig, fb, 128U); tqbe_bv_shl_amt(int_sig, tmp, fb, 128U);
       }
-      if (!tqbe_bv_eq(int_sig, min_sig, 128U)) TQBE_C_UB("fptosi negative overflow");
+      if (!tqbe_bv_eq(int_sig, min_sig, 128U)) {
+        tqbe_bv_unspec(dst, n, "fptosi negative overflow");
+        return;
+      }
       tqbe_bv_zero(dst, n); tqbe_bv_set_bit(dst, n, n - 1U, true); return;
     }
   }
@@ -2395,7 +2420,7 @@ static inline void tqbe_f128_to_bv_s(tqbe_f128_t a, uint64_t *d, size_t n) {
 static inline void tqbe_bv_shufd(uint64_t *dst, const uint64_t *src,
                                  uint8_t imm, size_t n) {
   size_t lanes128, l, i;
-  if (n == 0U || n % 128U != 0U) TQBE_C_UB("shufd invalid bit width");
+  if (n == 0U || n % 128U != 0U) { tqbe_bv_copy(dst, src, n); return; }
   tqbe_bv_zero(dst, n);
   lanes128 = n / 128U;
   for (l = 0U; l < lanes128; ++l) {
@@ -2411,7 +2436,7 @@ static inline void tqbe_bv_shufd(uint64_t *dst, const uint64_t *src,
 static inline void tqbe_bv_shufb(uint64_t *dst, const uint64_t *src,
                                  const uint64_t *ctrl, size_t n) {
   size_t lanes128, l, i;
-  if (n == 0U || n % 128U != 0U) TQBE_C_UB("shufb invalid bit width");
+  if (n == 0U || n % 128U != 0U) { (void)ctrl; tqbe_bv_copy(dst, src, n); return; }
   tqbe_bv_zero(dst, n);
   lanes128 = n / 128U;
   for (l = 0U; l < lanes128; ++l) {
@@ -2431,7 +2456,7 @@ static inline void tqbe_bv_shufb(uint64_t *dst, const uint64_t *src,
 static inline void tqbe_bv_alignr(uint64_t *dst, const uint64_t *hi,
                                   const uint64_t *lo, uint8_t imm, size_t n) {
   size_t lanes128, l, i;
-  if (n == 0U || n % 128U != 0U) TQBE_C_UB("alignr invalid bit width");
+  if (n == 0U || n % 128U != 0U) { (void)lo; (void)imm; tqbe_bv_copy(dst, hi, n); return; }
   tqbe_bv_zero(dst, n);
   lanes128 = n / 128U;
   for (l = 0U; l < lanes128; ++l) {
@@ -2454,7 +2479,7 @@ static inline void tqbe_bv_alignr(uint64_t *dst, const uint64_t *hi,
 static inline void tqbe_bv_blendw(uint64_t *dst, const uint64_t *a,
                                   const uint64_t *b, uint8_t imm, size_t n) {
   size_t lanes128, l, i;
-  if (n == 0U || n % 128U != 0U) TQBE_C_UB("blendw invalid bit width");
+  if (n == 0U || n % 128U != 0U) { (void)b; (void)imm; tqbe_bv_copy(dst, a, n); return; }
   tqbe_bv_zero(dst, n);
   lanes128 = n / 128U;
   for (l = 0U; l < lanes128; ++l) {

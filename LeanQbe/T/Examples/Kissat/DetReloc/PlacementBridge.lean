@@ -46,6 +46,9 @@ open LeanQbe.T.Examples.Kissat.Proofs.Full
 public theorem kissatModule_opsDet : kissatModule.opsDet = true :=
   Module.opsDet_of_exprOpsDet (fun _ hfn => full_moduleOk.wf_mem hfn) (by t_kernel_rfl)
 
+public instance : ModuleNoStackAlloc kissatModule :=
+  ModuleNoStackAlloc.of_opsDet kissatModule_opsDet
+
 public theorem runEnv_kissat_moduleOk : ModuleOk (runEnv kissatModule) kissatModule :=
   ⟨full_moduleOk.nodup, fun pre fn post hsplit =>
     have ⟨hwf, hcalls, _⟩ := full_moduleOk.fnsOk pre fn post hsplit
@@ -333,9 +336,9 @@ public theorem solveBytes_eq_of_iw_eq
       | rw [cast_eq] at h2_sbs)
     c0_hstraight
     have h2_sbs := h2_sbs.2 (by
-      simp only [Arg.val, liftCmp, CmpOp.evalBits, vals]
+      dsimp only [Arg.val, liftCmp, CmpOp.evalBits, vals]
       exact beq_false_of_ne hf_ne)
-    refine wp_jnz_false (by simp only [Arg.val]; exact beq_false_of_ne hf_ne) ?_
+    refine wp_jnz_false (by dsimp only [Arg.val]; exact beq_false_of_ne hf_ne) ?_
     repeat (first
       | rw [LeanQbe.T.op1_eq_mk] at h2_sbs
       | rw [LeanQbe.T.op2_eq_mk] at h2_sbs
@@ -348,9 +351,9 @@ public theorem solveBytes_eq_of_iw_eq
       | rw [cast_eq] at h2_sbs)
     c0_hstraight
     have h2_sbs := h2_sbs.2 (by
-      simp only [Arg.val, liftCmp, CmpOp.evalBits, vals]
+      dsimp only [Arg.val, liftCmp, CmpOp.evalBits, vals]
       exact beq_false_of_ne hc_ne)
-    refine wp_jnz_false (by simp only [Arg.val]; exact beq_false_of_ne hc_ne) ?_
+    refine wp_jnz_false (by dsimp only [Arg.val]; exact beq_false_of_ne hc_ne) ?_
     repeat (first
       | rw [LeanQbe.T.op1_eq_mk] at h2_sbs
       | rw [LeanQbe.T.op2_eq_mk] at h2_sbs
@@ -363,9 +366,9 @@ public theorem solveBytes_eq_of_iw_eq
       | rw [cast_eq] at h2_sbs)
     c0_hstraight
     have h2_sbs := h2_sbs.2 (by
-      simp only [Arg.val, liftCmp, CmpOp.evalBits, vals]
+      dsimp only [Arg.val, liftCmp, CmpOp.evalBits, vals]
       exact beq_false_of_ne hw_ne)
-    refine wp_jnz_false (by simp only [Arg.val]; exact beq_false_of_ne hw_ne) ?_
+    refine wp_jnz_false (by dsimp only [Arg.val]; exact beq_false_of_ne hw_ne) ?_
     repeat (first
       | rw [LeanQbe.T.op1_eq_mk] at h2_sbs
       | rw [LeanQbe.T.op2_eq_mk] at h2_sbs
@@ -378,7 +381,7 @@ public theorem solveBytes_eq_of_iw_eq
       | rw [cast_eq] at h2_sbs)
     c0_hstraight
     have h2_sbs := h2_sbs.2 (by
-      simp only [Arg.val, liftCmp, lift1, lift2, CmpOp.evalBits, vals]
+      dsimp only [Arg.val, liftCmp, lift1, lift2, CmpOp.evalBits, vals]
       exact hlt_c)
     refine wp_jnz_false hlt_c ?_
     repeat (first
@@ -393,7 +396,7 @@ public theorem solveBytes_eq_of_iw_eq
       | rw [cast_eq] at h2_sbs)
     c0_hstraight
     have h2_sbs := h2_sbs.2 (by
-      simp only [Arg.val, liftCmp, lift1, lift2, CmpOp.evalBits, vals]
+      dsimp only [Arg.val, liftCmp, lift1, lift2, CmpOp.evalBits, vals]
       exact hlt_w)
     refine wp_jnz_false hlt_w ?_
     repeat (first
@@ -411,7 +414,7 @@ public theorem solveBytes_eq_of_iw_eq
         ((8 - (workPtr &&& 7) &&& 7) + 3456)) = false := by
       rw [bv64_mod8_0 hmod8, show (0 : BitVec 64) + 3456 = 3456 from rfl]; exact hlt_3456
     have h2_sbs := h2_sbs.2 (by
-      simp only [Arg.val, liftCmp, lift2, CmpOp.evalBits, vals]
+      dsimp only [Arg.val, liftCmp, lift2, CmpOp.evalBits, vals]
       exact hlt_a)
     refine wp_jnz_false hlt_a ?_
     repeat (first
@@ -477,20 +480,25 @@ private def bytesInt64 (xs : List (BitVec 64)) : List UInt8 :=
 private theorem bytesInt64_length (xs : List (BitVec 64)) :
     (bytesInt64 xs).length = 8 * xs.length := by
   induction xs with
-  | nil => simp [bytesInt64]
+  | nil => rfl
   | cons x xs ih =>
-    simp only [bytesInt64, List.flatMap_cons, List.length_append, Int.toBytes_length] at ih ⊢
-    rw [ih, List.length_cons, Nat.mul_succ]; omega
+    dsimp only [bytesInt64] at ih ⊢
+    rw [List.flatMap_cons, List.length_append, Int.toBytes_length, ih, List.length_cons,
+      Nat.mul_succ]
+    omega
 
 private theorem array64_eq_bytesInt64 (a : BitVec 64) (xs : List (BitVec 64))
     (h : 8 * xs.length ≤ 2 ^ 64) :
     array64 a xs = Eq ((bytesInt64 xs).At a) := by
   induction xs generalizing a with
-  | nil => rw [array64_isArray.nil, bytesInt64, List.flatMap_nil, eq_nil_At]
+  | nil =>
+    dsimp only [bytesInt64]
+    rw [array64_isArray.nil, List.flatMap_nil, eq_nil_At]
   | cons x xs ih =>
     have hl := bytesInt64_length xs
     have h' : 8 * xs.length + 8 ≤ 2 ^ 64 := Nat.mul_succ 8 xs.length ▸ h
-    rw [array64_isArray.cons, bytesInt64, List.flatMap_cons, ih _ (by omega)]
+    dsimp only [bytesInt64]
+    rw [array64_isArray.cons, List.flatMap_cons, ih _ (by omega)]
     change Eq ((Int.toBytes 8 x.toInt).At a) ⋆ Eq ((bytesInt64 xs).At (a + 8#64)) =
       Eq ((Int.toBytes 8 x.toInt ++ bytesInt64 xs).At a)
     rw [Mem.At_append_sep _ _ _ (by rw [Int.toBytes_length, hl]; omega), Int.toBytes_length]
@@ -897,7 +905,7 @@ private theorem fullEnv_has_skip_ws_comments :
     fullEnv.Has "kissat_skip_ws_comments" Spec.Dimacs.kissatSkipWsCommentsSpec :=
   Spec.Dimacs.has_kissat_skip_ws_comments fullEnv_sat_dimacs
 
-public theorem dimacs_fns_lt2 : 2 < Src.Dimacs.fns.length := by decide
+private theorem dimacs_fns_lt2 : 2 < Src.Dimacs.fns.length := by decide
 public theorem dimacs_fns_lt5 : 5 < Src.Dimacs.fns.length := by decide
 public theorem internal_fns_lt2 : 2 < Src.Internal.fns.length := by decide
 public theorem internal_fns_lt5 : 5 < Src.Internal.fns.length := by decide
@@ -905,7 +913,7 @@ public theorem internal_fns_lt6 : 6 < Src.Internal.fns.length := by decide
 public theorem internal_fns_lt7 : 7 < Src.Internal.fns.length := by decide
 public theorem internal_fns_lt8 : 8 < Src.Internal.fns.length := by decide
 
-public theorem fnMem_skipWsComments :
+private theorem fnMem_skipWsComments :
     Src.Dimacs.fns[2]'dimacs_fns_lt2 ∈ kissatModule.fns := by
   rw [kissatModule_fns]; unfold kissatFns
   exact List.mem_append_left _ (List.mem_append_left _ (by simp [List.getElem_mem]))
@@ -951,7 +959,8 @@ private theorem loadVal_bytes_At_i8 {p : BitVec 64} {bs : List UInt8} {i : Nat}
   rw [hsl, hb1] at hm
   simp only [loadVal, Ty.bytes, Ty.size]
   have hint : m.loadInt (p + BitVec.ofNat 64 i) 1 = some (Int.ofBytes [bs[i]]) := by
-    rw [bytes, sep_assoc] at hm
+    dsimp only [bytes] at hm
+    rw [sep_assoc] at hm
     exact Mem.loadInt_sep [bs[i]] (p + BitVec.ofNat 64 i) 1 _ m hm (by simp) (by decide)
   rw [hint, Option.bind_some, Option.some.injEq]
   exact ofInt_ofBytes_singleton bs[i]
@@ -977,13 +986,13 @@ public theorem dimacs_At_cells (d : KissatDimacs) (p : BitVec 64) :
     show p + BitVec.ofNat 64 (8 + 8 + 8) = p + 24#64 from rfl]
   simp only [eq_At_cell64]
 
-public theorem sep_eq_uniq2 {a b m₁ m₂ : Mem 64}
+private theorem sep_eq_uniq2 {a b m₁ m₂ : Mem 64}
     (h1 : (Eq a ⋆ Eq b) m₁) (h2 : (Eq a ⋆ Eq b) m₂) : m₁ = m₂ := by
   obtain ⟨_, hm1, _, rfl⟩ := sep_eq_eq_l (a := a) h1
   obtain ⟨_, hm2, _, rfl⟩ := sep_eq_eq_l (a := a) h2
   rw [hm1, hm2]
 
-public theorem sep_eq_uniq5 {a b c d e m₁ m₂ : Mem 64}
+private theorem sep_eq_uniq5 {a b c d e m₁ m₂ : Mem 64}
     (h1 : (Eq a ⋆ (Eq b ⋆ (Eq c ⋆ (Eq d ⋆ Eq e)))) m₁)
     (h2 : (Eq a ⋆ (Eq b ⋆ (Eq c ⋆ (Eq d ⋆ Eq e)))) m₂) : m₁ = m₂ := by
   obtain ⟨_, hm1, _, hb1⟩ := sep_eq_eq_l h1
@@ -1154,14 +1163,16 @@ public theorem parseHeader_cur_lockstep
             Eq ((Int.toBytes 8 d₁.val.toInt).At (hdr_addr + 24#64))))))
             (storeMem m₁ i64 (hdr_addr + 16#64) (p + 1#64)) := by
           have hs := sep_cast hst1.2 (by ac_rfl)
-          simpa only [bytes, ← eq_At_cell64] using hs
+          dsimp only [bytes] at hs
+          simpa only [← eq_At_cell64] using hs
         have h2 : (Eq (cnfBytes.At inPtr) ⋆ (Eq ((Int.toBytes 8 d₁.mv.toInt).At hdr_addr) ⋆
             (Eq ((Int.toBytes 8 d₁.nc.toInt).At (hdr_addr + 8#64)) ⋆
             (Eq ((Int.toBytes 8 (p + 1#64).toInt).At (hdr_addr + 16#64)) ⋆
             Eq ((Int.toBytes 8 d₁.val.toInt).At (hdr_addr + 24#64))))))
             (storeMem m₂ i64 (hdr_addr + 16#64) (p + 1#64)) := by
           have hs := sep_cast hst2.2 (by ac_rfl)
-          simpa only [bytes, ← eq_At_cell64] using hs
+          dsimp only [bytes] at hs
+          simpa only [← eq_At_cell64] using hs
         exact sep_eq_uniq5 h1 h2
       change Func.wp (Env.ofModule kissatModule (runEnv kissatModule))
           Src.Dimacs.kissat_parse_header_body (inPtr, cnf_end, hdr_addr, ()) m₁
@@ -1175,8 +1186,10 @@ public theorem parseHeader_cur_lockstep
         | rw [LeanQbe.T.op2_eq_mk] at hwp1'
         | rw [LeanQbe.T.wp_let_cmp_eq] at hwp1'
         | rw [cast_eq] at hwp1')
-      have hwp1'' := hwp1'.2 (by simpa [LeanQbe.T.Arg.val, LeanQbe.T.liftCmp,
-        LeanQbe.T.CmpOp.evalBits, LeanQbe.T.vals] using hule_f)
+      have hwp1'' := hwp1'.2 (by
+        dsimp only [LeanQbe.T.Arg.val, LeanQbe.T.liftCmp,
+          LeanQbe.T.CmpOp.evalBits, LeanQbe.T.vals]
+        exact hule_f)
       dsimp only [LeanQbe.T.wp, LeanQbe.T.Arg.val] at hwp1''
       rcases hwp1'' with ⟨v1, hlv1, hwp1_v⟩
       rw [hld1, Option.some.injEq] at hlv1; subst hlv1
@@ -1191,7 +1204,7 @@ public theorem parseHeader_cur_lockstep
       dsimp only [LeanQbe.T.wp, LeanQbe.T.vals, LeanQbe.T.Arg.val, LeanQbe.T.lift1,
         LeanQbe.T.lift2, LeanQbe.T.liftCmp, LeanQbe.T.CmpOp.evalBits, LeanQbe.T.Ty.hasFloat]
         at hwp1_v
-      have hwp1_st := hwp1_v.2.2.2.2 (by
+      have hwp1_st := hwp1_v.2 (by
         rw [hc112]; decide)
       repeat (first
         | rw [LeanQbe.T.op2_eq_mk] at hwp1_st

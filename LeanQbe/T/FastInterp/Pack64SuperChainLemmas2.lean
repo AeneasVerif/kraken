@@ -33,23 +33,7 @@ private theorem subb_brw_congr {a a' b b' c c' : UInt64} (ha : a = a') (hb : b =
       0)).toUInt64)) := by
   subst ha; subst hb; subst hc; rfl
 
-/-! ## 1. `skipDead = 0` Secondary Triples (`49, 59, 54, 76, 69, 60`) -/
-
-public theorem execSup49_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp =
-  true) {w : ByteArray} (hw : w = pp.words)
-    {pcByte : USize} {hi mem : ByteArray} {bank : CallBank}
-      (hpB : PackHaltsByte P pcByte hi mem bank)
-    (hInv : Chain3Inv w pcByte hi mem .st8 .addI64 .jmp .none) (hOp : pb0 w hInv.props.2.2.2.1 =
-      49)
-    {pcFall : USize} (hpcFall : pcFall = pcByte + 24) :
-    PackStepOutSpec P w pcByte hi mem bank
-      (execSup49 w pcByte pcFall hi mem hInv
-        fun pc' hi' mem' => .next pc' hi' mem' bank) := by
-  have haux1 := aux_st8 (hhi := hInv.props.1) (hmem := hInv.props.2.1) hInv.h1
-  have hs2 := hInv.h2 haux1; have hmem1 := st8_lt_of_safe hs2
-  subst hpcFall; dsimp only [execSup49, PackStepOutSpec]
-  exact chain3_jmp_sound hchk hw hpB hInv hOp rfl hInv.props.1 hmem1 chain_set_lt hmem1 haux1
-    (aux_step2 (aux_addI64 (hhi := hInv.props.1) (hmem := hmem1) hs2))
+/-! ## 1. `skipDead = 0` Secondary Triples (`59, 54, 76, 69, 60`) -/
 
 public theorem execSup59_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp =
   true) {w : ByteArray} (hw : w = pp.words)
@@ -593,7 +577,7 @@ public theorem execSup149_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked
   have haux1 := aux_cmpUgt (hhi := hInv.props.1) (hmem := hInv.props.2.1) hInv.h1
   rw [ite_decide_eq] at haux1
   subst hpcFall; dsimp only [execSup149, PackStepOutSpec]
-  exact chain2_cmp_select_sound hchk hw hpB hInv hOp rfl _ haux1
+  exact chain2_cmp_select_sound hchk hw hpB hInv hOp rfl (by decide) _ haux1
 
 public theorem execSup150_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp = true)
     {w : ByteArray} (hw : w = pp.words)
@@ -608,7 +592,7 @@ public theorem execSup150_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked
   have haux1 := aux_cmpUlt (hhi := hInv.props.1) (hmem := hInv.props.2.1) hInv.h1
   rw [ite_decide_eq] at haux1
   subst hpcFall; dsimp only [execSup150, PackStepOutSpec]
-  exact chain2_cmp_select_sound hchk hw hpB hInv hOp rfl _ haux1
+  exact chain2_cmp_select_sound hchk hw hpB hInv hOp rfl (by decide) _ haux1
 
 public theorem execSup151_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp = true)
     {w : ByteArray} (hw : w = pp.words)
@@ -621,7 +605,7 @@ public theorem execSup151_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked
       (execSup151 w pcByte pcFall hi mem hInv
         fun pc' hi' mem' => .next pc' hi' mem' bank) := by
   subst hpcFall; dsimp only [execSup151, PackStepOutSpec]
-  exact chain2_cmp_select_sound hchk hw hpB hInv hOp rfl _
+  exact chain2_cmp_select_sound hchk hw hpB hInv hOp rfl (by decide) _
     (aux_cmpIne32 (hhi := hInv.props.1) (hmem := hInv.props.2.1) hInv.h1)
 
 public theorem execSup152_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp = true)
@@ -635,7 +619,7 @@ public theorem execSup152_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked
       (execSup152 w pcByte pcFall hi mem hInv
         fun pc' hi' mem' => .next pc' hi' mem' bank) := by
   subst hpcFall; dsimp only [execSup152, PackStepOutSpec]
-  exact chain2_cmp_select_sound hchk hw hpB hInv hOp rfl _
+  exact chain2_cmp_select_sound hchk hw hpB hInv hOp rfl (by decide) _
     (aux_cmpIeq32 (hhi := hInv.props.1) (hmem := hInv.props.2.1) hInv.h1)
 
 public theorem execSup153_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp = true)
@@ -651,7 +635,7 @@ public theorem execSup153_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked
   have haux1 := aux_cmpUge (hhi := hInv.props.1) (hmem := hInv.props.2.1) hInv.h1
   rw [ite_decide_eq] at haux1
   subst hpcFall; dsimp only [execSup153, PackStepOutSpec]
-  exact chain2_cmp_select_sound hchk hw hpB hInv hOp rfl _ haux1
+  exact chain2_cmp_select_sound hchk hw hpB hInv hOp rfl (by decide) _ haux1
 
 public theorem execSup154_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp = true)
     {w : ByteArray} (hw : w = pp.words)
@@ -666,7 +650,7 @@ public theorem execSup154_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked
   have haux1 := aux_cmpIuge32 (hhi := hInv.props.1) (hmem := hInv.props.2.1) hInv.h1
   rw [ite_decide_eq] at haux1
   subst hpcFall; dsimp only [execSup154, PackStepOutSpec]
-  exact chain2_cmp_select_sound hchk hw hpB hInv hOp rfl _ haux1
+  exact chain2_cmp_select_sound hchk hw hpB hInv hOp rfl (by decide) _ haux1
 
 public theorem execSup155_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp = true)
     {w : ByteArray} (hw : w = pp.words)
@@ -679,7 +663,350 @@ public theorem execSup155_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked
       (execSup155 w pcByte pcFall hi mem hInv
         fun pc' hi' mem' => .next pc' hi' mem' bank) := by
   subst hpcFall; dsimp only [execSup155, PackStepOutSpec]
-  exact chain2_cmp_select_sound hchk hw hpB hInv hOp rfl _
+  exact chain2_cmp_select_sound hchk hw hpB hInv hOp rfl (by decide) _
     (aux_cmpEq (hhi := hInv.props.1) (hmem := hInv.props.2.1) hInv.h1)
+
+/-! ## 5. `FI-SUPEROP-KISSAT-2` Straight-Line Superinstruction Soundness (`156..165`) -/
+
+public theorem execSup156_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp = true)
+    {w : ByteArray} (hw : w = pp.words)
+    {pcByte : USize} {hi mem : ByteArray} {bank : CallBank}
+    (hpB : PackHaltsByte P pcByte hi mem bank)
+    (hInv : Chain2Inv w pcByte hi mem .ld8d .ld8d .pairD1NeS2)
+    (hOp : pb0 w hInv.props.2.2.2.1 = 156)
+    {pcFall : USize} (hpcFall : pcFall = pcByte + 16) :
+    PackStepOutSpec P w pcByte hi mem bank
+      (execSup156 w pcByte pcFall hi mem hInv
+        fun pc' hi' mem' => .next pc' hi' mem' bank) := by
+  have hch := hInv.hch; simp only [checkSuperChainPairBytes, bne_iff_ne] at hch
+  have haux1 := aux_ld8d (hhi := hInv.props.1) (hmem := hInv.props.2.1) hInv.h1
+  have hs2 := hInv.h2 haux1; have hhi1 := set_lt_of_safe hs2
+  have hb2Ok : Frame.SlotOk hi (ss2 w (pcByte + 8) hInv.props.2.2.2.2 hInv.props.2.2.1) := by
+    cok hs2.2.1
+  subst hpcFall; dsimp only [execSup156, PackStepOutSpec]
+  exact chain2_ft_sound hchk hw hpB hInv hOp rfl hhi1 hInv.props.2.1 haux1
+    (aux_step2 (aux_ld8d (hhi := hhi1) (hmem := hInv.props.2.1) hs2))
+    (cset2_congr rfl (cld8_congr (congrArg (· + (simm w (pcByte + 8) hInv.props.2.2.2.2
+      hInv.props.2.2.1).toUInt64)
+      (frame_get_set_other' (chain_u8_toUInt16_ne hch) hb2Ok (hs' := aux_ok hs2.2.1)
+        (hhi' := hhi1))))) rfl
+
+public theorem execSup157_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp = true)
+    {w : ByteArray} (hw : w = pp.words)
+    {pcByte : USize} {hi mem : ByteArray} {bank : CallBank}
+    (hpB : PackHaltsByte P pcByte hi mem bank)
+    (hInv : Chain2Inv w pcByte hi mem .ld8d .jeqI8 .pairD1EqS1)
+    (hOp : pb0 w hInv.props.2.2.2.1 = 157)
+    {pcFall : USize} (hpcFall : pcFall = pcByte + 16) :
+    PackStepOutSpec P w pcByte hi mem bank
+      (execSup157 w pcByte pcFall hi mem hInv
+        fun pc' hi' mem' => .next pc' hi' mem' bank) := by
+  have hch := hInv.hch; simp only [checkSuperChainPairBytes, beq_iff_eq] at hch
+  have haux1 := aux_ld8d (hhi := hInv.props.1) (hmem := hInv.props.2.1) hInv.h1
+  have hs2 := hInv.h2 haux1; have hhi1 := set_lt_of_safe hs2
+  subst hpcFall; dsimp only [execSup157, PackStepOutSpec]
+  exact chain2_br_sound hchk hw hpB hInv hOp rfl rfl hhi1 hInv.props.2.1 haux1
+    (aux_br_step2 (aux_jeqI8 (hhi := hhi1) (hmem := hInv.props.2.1) hs2)) _
+    (if_beq_eq (frame_get_set_same' (chain_u8_toUInt16_eq hch.symm)
+      (hs := aux_ok hs2) (hhi' := hhi1)))
+
+public theorem execSup158_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp = true)
+    {w : ByteArray} (hw : w = pp.words)
+    {pcByte : USize} {hi mem : ByteArray} {bank : CallBank}
+    (hpB : PackHaltsByte P pcByte hi mem bank)
+    (hInv : Chain3Inv w pcByte hi mem .addM64 .ld1 .jsgt8 .triAddLdBr)
+    (hOp : pb0 w hInv.props.2.2.2.1 = 158)
+    {pcFall : USize} (hpcFall : pcFall = pcByte + 24) :
+    PackStepOutSpec P w pcByte hi mem bank
+      (execSup158 w pcByte pcFall hi mem hInv
+        fun pc' hi' mem' => .next pc' hi' mem' bank) := by
+  have hch := hInv.hch; simp only [checkSuperChainTripleBytes, Bool.and_eq_true, beq_iff_eq] at hch
+  have haux1 := aux_addM64 (hhi := hInv.props.1) (hmem := hInv.props.2.1) hInv.h1
+  have hs2 := hInv.h2 haux1; have hhi1 := set_lt_of_safe hs2
+  have haux2 := aux_step2 (aux_ld1 (hhi := hhi1) (hmem := hInv.props.2.1) hs2)
+  have hs3 := hInv.h3 hhi1 hInv.props.2.1 haux1 haux2; have hhi2 := set_lt_of_safe hs3
+  have ha2Eq := frame_get_set_same' (chain_u8_toUInt16_eq hch.1.symm) (hs := aux_ok hs2.2.1)
+    (hhi' := hhi1)
+  have hv2Eq := cld1_congr (mem := mem) (ha := aux_lt (hs2.2.2 hhi1 hs2.2.1))
+    (hb := chain_addr1_eq ha2Eq (hs2.2.2 hhi1 hs2.2.1)) ha2Eq
+  have hb3Eq := (frame_get_set_same' (chain_u8_toUInt16_eq hch.2.symm) (hs := aux_ok hs3)
+    (hhi' := hhi2)).trans hv2Eq
+  have hmask : (Frame.get _ (ss1 w (pcByte + 16) hInv.props.2.2.2.2.2 hInv.props.2.2.1)
+      (aux_ok hs3) hhi2 &&& 0xff) - 1 =
+      ld1 mem (Frame.get hi (ss2 w pcByte hInv.props.2.2.2.1 hInv.props.2.2.1) hInv.h1.2.1
+        hInv.props.1 + Frame.get hi (ss3 w pcByte hInv.props.2.2.2.1 hInv.props.2.2.1)
+        hInv.h1.2.2 hInv.props.1).toUSize (chain_addr1_eq ha2Eq (hs2.2.2 hhi1 hs2.2.1)) - 1 :=
+    (congrArg (fun x => (x &&& 0xff) - 1) hb3Eq).trans
+      (congrArg (· - 1) (superLd1_and_ff mem _ _))
+  subst hpcFall; dsimp only [execSup158, PackStepOutSpec]
+  exact chain3_br_sound hchk hw hpB hInv hOp rfl rfl hhi1 hInv.props.2.1 hhi2 hInv.props.2.1 haux1
+    haux2
+    (aux_br_step3 (aux_jsgt8 (hhi := hhi2) (hmem := hInv.props.2.1) hs3)) _
+    (if_lt_eq hmask rfl)
+    (cset2_congr (hd0' := hInv.h1.1) (hd1' := by cok hs2.1) rfl hv2Eq)
+
+public theorem execSup159_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp = true)
+    {w : ByteArray} (hw : w = pp.words)
+    {pcByte : USize} {hi mem : ByteArray} {bank : CallBank}
+    (hpB : PackHaltsByte P pcByte hi mem bank)
+    (hInv : Chain2Inv w pcByte hi mem .lshrI .ld4x .pairD1EqS3NeS2)
+    (hOp : pb0 w hInv.props.2.2.2.1 = 159)
+    {pcFall : USize} (hpcFall : pcFall = pcByte + 16) :
+    PackStepOutSpec P w pcByte hi mem bank
+      (execSup159 w pcByte pcFall hi mem hInv
+        fun pc' hi' mem' => .next pc' hi' mem' bank) := by
+  have hch := hInv.hch
+  simp only [checkSuperChainPairBytes, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at hch
+  have haux1 := aux_lshrI (hhi := hInv.props.1) (hmem := hInv.props.2.1) hInv.h1
+  have hs2 := hInv.h2 haux1; have hhi1 := set_lt_of_safe hs2
+  have hb2Ok : Frame.SlotOk hi (ss2 w (pcByte + 8) hInv.props.2.2.2.2 hInv.props.2.2.1) := by
+    cok hs2.2.1
+  subst hpcFall; dsimp only [execSup159, PackStepOutSpec]
+  exact chain2_ft_sound hchk hw hpB hInv hOp rfl hhi1 hInv.props.2.1 haux1
+    (aux_step2 (aux_ld4x (hhi := hhi1) (hmem := hInv.props.2.1) hs2))
+    (cset2_congr rfl (cld4_congr (congrArg (· + (simm w (pcByte + 8) hInv.props.2.2.2.2
+      hInv.props.2.2.1).toUInt64)
+      (chain_bin_congr (fun b i => b + (i <<< 2))
+        (frame_get_set_other' (chain_u8_toUInt16_ne hch.2) hb2Ok (hs' := aux_ok hs2.2.1)
+          (hhi' := hhi1))
+        (frame_get_set_same' (chain_u8_toUInt16_eq hch.1.symm) (hs := aux_ok hs2.2.2.1)
+          (hhi' := hhi1)))))) rfl
+
+public theorem execSup160_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp = true)
+    {w : ByteArray} (hw : w = pp.words)
+    {pcByte : USize} {hi mem : ByteArray} {bank : CallBank}
+    (hpB : PackHaltsByte P pcByte hi mem bank)
+    (hInv : Chain2Inv w pcByte hi mem .ld4x .ld4x .pairD1NeS2NeS3)
+    (hOp : pb0 w hInv.props.2.2.2.1 = 160)
+    {pcFall : USize} (hpcFall : pcFall = pcByte + 16) :
+    PackStepOutSpec P w pcByte hi mem bank
+      (execSup160 w pcByte pcFall hi mem hInv
+        fun pc' hi' mem' => .next pc' hi' mem' bank) := by
+  have hch := hInv.hch
+  simp only [checkSuperChainPairBytes, Bool.and_eq_true, bne_iff_ne] at hch
+  have haux1 := aux_ld4x (hhi := hInv.props.1) (hmem := hInv.props.2.1) hInv.h1
+  have hs2 := hInv.h2 haux1; have hhi1 := set_lt_of_safe hs2
+  have hb2Ok : Frame.SlotOk hi (ss2 w (pcByte + 8) hInv.props.2.2.2.2 hInv.props.2.2.1) := by
+    cok hs2.2.1
+  have hi2Ok : Frame.SlotOk hi (ss3 w (pcByte + 8) hInv.props.2.2.2.2 hInv.props.2.2.1) := by
+    cok hs2.2.2.1
+  subst hpcFall; dsimp only [execSup160, PackStepOutSpec]
+  exact chain2_ft_sound hchk hw hpB hInv hOp rfl hhi1 hInv.props.2.1 haux1
+    (aux_step2 (aux_ld4x (hhi := hhi1) (hmem := hInv.props.2.1) hs2))
+    (cset2_congr rfl (cld4_congr (congrArg (· + (simm w (pcByte + 8) hInv.props.2.2.2.2
+      hInv.props.2.2.1).toUInt64)
+      (chain_bin_congr (fun b i => b + (i <<< 2))
+        (frame_get_set_other' (chain_u8_toUInt16_ne hch.1) hb2Ok (hs' := aux_ok hs2.2.1)
+          (hhi' := hhi1))
+        (frame_get_set_other' (chain_u8_toUInt16_ne hch.2) hi2Ok (hs' := aux_ok hs2.2.2.1)
+          (hhi' := hhi1)))))) rfl
+
+public theorem execSup161_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp = true)
+    {w : ByteArray} (hw : w = pp.words)
+    {pcByte : USize} {hi mem : ByteArray} {bank : CallBank}
+    (hpB : PackHaltsByte P pcByte hi mem bank)
+    (hInv : Chain2Inv w pcByte hi mem .ld8 .jeqI8 .pairD1EqS1)
+    (hOp : pb0 w hInv.props.2.2.2.1 = 161)
+    {pcFall : USize} (hpcFall : pcFall = pcByte + 16) :
+    PackStepOutSpec P w pcByte hi mem bank
+      (execSup161 w pcByte pcFall hi mem hInv
+        fun pc' hi' mem' => .next pc' hi' mem' bank) := by
+  have hch := hInv.hch; simp only [checkSuperChainPairBytes, beq_iff_eq] at hch
+  have haux1 := aux_ld8 (hhi := hInv.props.1) (hmem := hInv.props.2.1) hInv.h1
+  have hs2 := hInv.h2 haux1; have hhi1 := set_lt_of_safe hs2
+  subst hpcFall; dsimp only [execSup161, PackStepOutSpec]
+  exact chain2_br_sound hchk hw hpB hInv hOp rfl rfl hhi1 hInv.props.2.1 haux1
+    (aux_br_step2 (aux_jeqI8 (hhi := hhi1) (hmem := hInv.props.2.1) hs2)) _
+    (if_beq_eq (frame_get_set_same' (chain_u8_toUInt16_eq hch.symm)
+      (hs := aux_ok hs2) (hhi' := hhi1)))
+
+public theorem execSup162_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp = true)
+    {w : ByteArray} (hw : w = pp.words)
+    {pcByte : USize} {hi mem : ByteArray} {bank : CallBank}
+    (hpB : PackHaltsByte P pcByte hi mem bank)
+    (hInv : Chain2Inv w pcByte hi mem .movI32 .st8 .pairD1EqS1NeS2)
+    (hOp : pb0 w hInv.props.2.2.2.1 = 162)
+    {pcFall : USize} (hpcFall : pcFall = pcByte + 16) :
+    PackStepOutSpec P w pcByte hi mem bank
+      (execSup162 w pcByte pcFall hi mem hInv
+        fun pc' hi' mem' => .next pc' hi' mem' bank) := by
+  have hch := hInv.hch
+  simp only [checkSuperChainPairBytes, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at hch
+  have haux1 := aux_movI32 (hhi := hInv.props.1) (hmem := hInv.props.2.1) hInv.h1
+  have hs2 := hInv.h2 haux1; have hhi1 := set_lt_of_safe hs2
+  have ha2Ok : Frame.SlotOk hi (ss2 w (pcByte + 8) hInv.props.2.2.2.2 hInv.props.2.2.1) := by
+    cok hs2.2.1
+  subst hpcFall; dsimp only [execSup162, PackStepOutSpec]
+  exact chain2_ft_sound hchk hw hpB hInv hOp rfl hhi1 hInv.props.2.1 haux1
+    (aux_step2 (aux_st8 (hhi := hhi1) (hmem := hInv.props.2.1) hs2)) rfl
+    (cst8_congr
+      (frame_get_set_other' (chain_u8_toUInt16_ne hch.2) ha2Ok (hs' := aux_ok hs2.2.1)
+        (hhi' := hhi1))
+      (frame_get_set_same' (chain_u8_toUInt16_eq hch.1.symm) (hs := aux_ok hs2.1) (hhi' := hhi1)))
+
+public theorem execSup163_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp = true)
+    {w : ByteArray} (hw : w = pp.words)
+    {pcByte : USize} {hi mem : ByteArray} {bank : CallBank}
+    (hpB : PackHaltsByte P pcByte hi mem bank)
+    (hInv : Chain2Inv w pcByte hi mem .st4 .st4 .none)
+    (hOp : pb0 w hInv.props.2.2.2.1 = 163)
+    {pcFall : USize} (hpcFall : pcFall = pcByte + 16) :
+    PackStepOutSpec P w pcByte hi mem bank
+      (execSup163 w pcByte pcFall hi mem hInv
+        fun pc' hi' mem' => .next pc' hi' mem' bank) := by
+  have haux1 := aux_st4 (hhi := hInv.props.1) (hmem := hInv.props.2.1) hInv.h1
+  have hs2 := hInv.h2 haux1; have hmem1 := st4_lt_of_safe hs2
+  subst hpcFall; dsimp only [execSup163, PackStepOutSpec]
+  exact chain2_ft_sound hchk hw hpB hInv hOp rfl hInv.props.1 hmem1 haux1
+    (aux_step2 (aux_st4 (hhi := hInv.props.1) (hmem := hmem1) hs2)) rfl rfl
+
+public theorem execSup164_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp = true)
+    {w : ByteArray} (hw : w = pp.words)
+    {pcByte : USize} {hi mem : ByteArray} {bank : CallBank}
+    (hpB : PackHaltsByte P pcByte hi mem bank)
+    (hInv : Chain2Inv w pcByte hi mem .orI32 .st4 .pairD1EqS1NeS2)
+    (hOp : pb0 w hInv.props.2.2.2.1 = 164)
+    {pcFall : USize} (hpcFall : pcFall = pcByte + 16) :
+    PackStepOutSpec P w pcByte hi mem bank
+      (execSup164 w pcByte pcFall hi mem hInv
+        fun pc' hi' mem' => .next pc' hi' mem' bank) := by
+  subst hpcFall; dsimp only [execSup164, PackStepOutSpec]
+  exact chain2_st4_sound hchk hw hpB hInv hOp rfl
+    (aux_orI32 (hhi := hInv.props.1) (hmem := hInv.props.2.1) hInv.h1)
+
+public theorem execSup165_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp = true)
+    {w : ByteArray} (hw : w = pp.words)
+    {pcByte : USize} {hi mem : ByteArray} {bank : CallBank}
+    (hpB : PackHaltsByte P pcByte hi mem bank)
+    (hInv : Chain2Inv w pcByte hi mem .st4 .addI64 .none)
+    (hOp : pb0 w hInv.props.2.2.2.1 = 165)
+    {pcFall : USize} (hpcFall : pcFall = pcByte + 16) :
+    PackStepOutSpec P w pcByte hi mem bank
+      (execSup165 w pcByte pcFall hi mem hInv
+        fun pc' hi' mem' => .next pc' hi' mem' bank) := by
+  have haux1 := aux_st4 (hhi := hInv.props.1) (hmem := hInv.props.2.1) hInv.h1
+  have hs2 := hInv.h2 haux1; have hmem1 := st4_lt_of_safe hs2
+  subst hpcFall; dsimp only [execSup165, PackStepOutSpec]
+  exact chain2_ft_sound hchk hw hpB hInv hOp rfl hInv.props.1 hmem1 haux1
+    (aux_step2 (aux_addI64 (hhi := hInv.props.1) (hmem := hmem1) hs2)) rfl rfl
+
+/-! ## 6. General `EBB-SUPER-1` Conditional-Branch Fallthrough Soundness (`166..173`) -/
+
+public theorem execSup166_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp = true)
+    {w : ByteArray} (hw : w = pp.words)
+    {pcByte : USize} {hi mem : ByteArray} {bank : CallBank}
+    (hpB : PackHaltsByte P pcByte hi mem bank)
+    (hInv : Chain2Inv w pcByte hi mem .jeqI8 .jeqI8 .none)
+    (hOp : pb0 w hInv.props.2.2.2.1 = 166)
+    {pcFall : USize} (hpcFall : pcFall = pcByte + 16) :
+    PackStepOutSpec P w pcByte hi mem bank
+      (execSup166 w pcByte pcFall hi mem hInv
+        fun pc' hi' mem' => .next pc' hi' mem' bank) := by
+  subst hpcFall; dsimp only [execSup166]
+  exact chain2_ebb_br_sound hchk hw hpB hInv hOp rfl rfl rfl _
+    (aux_jeqI8 (hhi := hInv.props.1) (hmem := hInv.props.2.1) hInv.h1) _
+    fun _ => aux_br_step2 (aux_jeqI8 (hhi := hInv.props.1) (hmem := hInv.props.2.1) _)
+
+public theorem execSup167_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp = true)
+    {w : ByteArray} (hw : w = pp.words)
+    {pcByte : USize} {hi mem : ByteArray} {bank : CallBank}
+    (hpB : PackHaltsByte P pcByte hi mem bank)
+    (hInv : Chain2Inv w pcByte hi mem .jeqI8 .movI32 .none)
+    (hOp : pb0 w hInv.props.2.2.2.1 = 167)
+    {pcFall : USize} (hpcFall : pcFall = pcByte + 16) :
+    PackStepOutSpec P w pcByte hi mem bank
+      (execSup167 w pcByte pcFall hi mem hInv
+        fun pc' hi' mem' => .next pc' hi' mem' bank) := by
+  subst hpcFall; dsimp only [execSup167]
+  exact chain2_ebb_ft_sound hchk hw hpB hInv hOp rfl rfl _
+    (aux_jeqI8 (hhi := hInv.props.1) (hmem := hInv.props.2.1) hInv.h1) _ _
+    fun _ => aux_step2 (aux_movI32 (hhi := hInv.props.1) (hmem := hInv.props.2.1) _)
+
+public theorem execSup168_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp = true)
+    {w : ByteArray} (hw : w = pp.words)
+    {pcByte : USize} {hi mem : ByteArray} {bank : CallBank}
+    (hpB : PackHaltsByte P pcByte hi mem bank)
+    (hInv : Chain2Inv w pcByte hi mem .jeqI8 .ld8d .none)
+    (hOp : pb0 w hInv.props.2.2.2.1 = 168)
+    {pcFall : USize} (hpcFall : pcFall = pcByte + 16) :
+    PackStepOutSpec P w pcByte hi mem bank
+      (execSup168 w pcByte pcFall hi mem hInv
+        fun pc' hi' mem' => .next pc' hi' mem' bank) := by
+  subst hpcFall; dsimp only [execSup168]
+  exact chain2_ebb_ft_sound hchk hw hpB hInv hOp rfl rfl _
+    (aux_jeqI8 (hhi := hInv.props.1) (hmem := hInv.props.2.1) hInv.h1) _ _
+    fun _ => aux_step2 (aux_ld8d (hhi := hInv.props.1) (hmem := hInv.props.2.1) _)
+
+public theorem execSup169_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp = true)
+    {w : ByteArray} (hw : w = pp.words)
+    {pcByte : USize} {hi mem : ByteArray} {bank : CallBank}
+    (hpB : PackHaltsByte P pcByte hi mem bank)
+    (hInv : Chain2Inv w pcByte hi mem .jeqI8 .subI64 .none)
+    (hOp : pb0 w hInv.props.2.2.2.1 = 169)
+    {pcFall : USize} (hpcFall : pcFall = pcByte + 16) :
+    PackStepOutSpec P w pcByte hi mem bank
+      (execSup169 w pcByte pcFall hi mem hInv
+        fun pc' hi' mem' => .next pc' hi' mem' bank) := by
+  subst hpcFall; dsimp only [execSup169]
+  exact chain2_ebb_ft_sound hchk hw hpB hInv hOp rfl rfl _
+    (aux_jeqI8 (hhi := hInv.props.1) (hmem := hInv.props.2.1) hInv.h1) _ _
+    fun _ => aux_step2 (aux_subI64 (hhi := hInv.props.1) (hmem := hInv.props.2.1) _)
+
+public theorem execSup170_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp = true)
+    {w : ByteArray} (hw : w = pp.words)
+    {pcByte : USize} {hi mem : ByteArray} {bank : CallBank}
+    (hpB : PackHaltsByte P pcByte hi mem bank)
+    (hInv : Chain2Inv w pcByte hi mem .juge .st4x .none)
+    (hOp : pb0 w hInv.props.2.2.2.1 = 170)
+    {pcFall : USize} (hpcFall : pcFall = pcByte + 16) :
+    PackStepOutSpec P w pcByte hi mem bank
+      (execSup170 w pcByte pcFall hi mem hInv
+        fun pc' hi' mem' => .next pc' hi' mem' bank) := by
+  subst hpcFall; dsimp only [execSup170]
+  exact chain2_ebb_ft_sound hchk hw hpB hInv hOp rfl rfl _
+    (aux_juge (hhi := hInv.props.1) (hmem := hInv.props.2.1) hInv.h1) _ _
+    fun _ => aux_step2 (aux_st4x (hhi := hInv.props.1) (hmem := hInv.props.2.1) _)
+
+public theorem execSup171_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp = true)
+    {w : ByteArray} (hw : w = pp.words)
+    {pcByte : USize} {hi mem : ByteArray} {bank : CallBank}
+    (hpB : PackHaltsByte P pcByte hi mem bank)
+    (hInv : Chain2Inv w pcByte hi mem .jneI8 .ld1x .none)
+    (hOp : pb0 w hInv.props.2.2.2.1 = 171)
+    {pcFall : USize} (hpcFall : pcFall = pcByte + 16) :
+    PackStepOutSpec P w pcByte hi mem bank
+      (execSup171 w pcByte pcFall hi mem hInv
+        fun pc' hi' mem' => .next pc' hi' mem' bank) := by
+  subst hpcFall; dsimp only [execSup171]
+  exact chain2_ebb_ft_sound hchk hw hpB hInv hOp rfl rfl _
+    (aux_jneI8 (hhi := hInv.props.1) (hmem := hInv.props.2.1) hInv.h1) _ _
+    fun _ => aux_step2 (aux_ld1x (hhi := hInv.props.1) (hmem := hInv.props.2.1) _)
+
+public theorem execSup172_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp = true)
+    {w : ByteArray} (hw : w = pp.words)
+    {pcByte : USize} {hi mem : ByteArray} {bank : CallBank}
+    (hpB : PackHaltsByte P pcByte hi mem bank)
+    (hInv : Chain2Inv w pcByte hi mem .jtst8 .ld4x .none)
+    (hOp : pb0 w hInv.props.2.2.2.1 = 172)
+    {pcFall : USize} (hpcFall : pcFall = pcByte + 16) :
+    PackStepOutSpec P w pcByte hi mem bank
+      (execSup172 w pcByte pcFall hi mem hInv
+        fun pc' hi' mem' => .next pc' hi' mem' bank) := by
+  subst hpcFall; dsimp only [execSup172]
+  exact chain2_ebb_ft_sound hchk hw hpB hInv hOp rfl rfl _
+    (aux_jtst8 (hhi := hInv.props.1) (hmem := hInv.props.2.1) hInv.h1) _ _
+    fun _ => aux_step2 (aux_ld4x (hhi := hInv.props.1) (hmem := hInv.props.2.1) _)
+
+public theorem execSup173_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp = true)
+    {consts w : ByteArray} (hc : consts = pp.consts) (hw : w = pp.words)
+    {pcByte : USize} {hi mem : ByteArray} {bank : CallBank}
+    (hpB : PackHaltsByte P pcByte hi mem bank)
+    (hInv : Chain2C8FirstInv consts w pcByte hi mem .ld4x .none)
+    (hOp : pb0 w hInv.props.2.2.2.1 = 173)
+    {pcFall : USize} (hpcFall : pcFall = pcByte + 16) :
+    PackStepOutSpec P w pcByte hi mem bank
+      (execSup173 consts w pcByte pcFall hi mem hInv
+        fun pc' hi' mem' => .next pc' hi' mem' bank) :=
+  chain2_ebb_jtstC8_ld4x_sound hchk hc hw hpB hInv hOp hpcFall
 
 end LeanQbe.T.FastInterp

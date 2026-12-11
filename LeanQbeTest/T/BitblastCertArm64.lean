@@ -48,7 +48,8 @@ public section
 namespace LeanQbeTest.T.BitblastCertArm64
 
 open Std Std.ExtHashMap Std.Tactic.BVDecide
-open LeanQbe.T LeanQbe.T.Arm64 Kraken LeanQbe.Bedrock2.Test
+open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.Bedrock2.Test
+open Kraken (Labels)
 open LeanQbe.T.Examples.Kissat.Plain
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Ref.BVProg
@@ -193,7 +194,7 @@ theorem bitblastArm64_bv_solve_bytes_unsat_sound [hh : armTarget.mach.Host]
             region (s.regs.SP.toBitVec -
               BitVec.ofNat 64 (bitblastArm64Cert.bound "bv_solve_bytes"))
               (bitblastArm64Cert.bound "bv_solve_bytes") ⋆ R))
-      ⟨s, Labels.label "bv_solve_bytes"⟩ := by
+      ⟨s, Labels.label! "bv_solve_bytes"⟩ := by
   let Q : LeanQbe.T.Post [i64] := fun (r, ()) m' =>
     (bytes progPtr progBytes ⋆ region workPtr workCap.toNat ⋆ Rm) m' ∧
     (r = 20#64 → ∀ prog : BVLogicalExpr, BVProg.parse progBytes = some prog → prog.Unsat) ∧

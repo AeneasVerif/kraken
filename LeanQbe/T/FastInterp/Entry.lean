@@ -29,6 +29,8 @@ import LeanQbe.T.FastInterp.RB64.Statements
 import LeanQbe.T.FastInterp.RB64.WfLemmas
 import LeanQbe.T.FastInterp.RB64.EmitLemmas
 import LeanQbe.T.FastInterp.RB64.CompileLemmas
+import LeanQbe.T.FastInterp.RB64.SlotAllocLemmas
+import LeanQbe.T.FastInterp.RB64.BlockOptLemmas
 import LeanQbe.T.FastInterp.RB64.ToFILemmas
 
 /-!
@@ -174,13 +176,23 @@ private theorem emit_last_isTerminator (base : Nat) (ctx : Ctx) :
     dsimp only [emit]
     rw [list_getLast?_append_right _ _ hk.1]
     exact hk.2
-  | _, .call f bs args k => by
+  | _, .call f bs args k _ => by
     let pre := emitArgsTo ctx.depth ctx.depth args
     have hk := emit_last_isTerminator (base + pre.length + 1) (ctx.pushDepth bs.length) k
     refine ⟨by simp [emit], ?_⟩
     dsimp only [emit]
     rw [list_getLast?_append_right _ _ hk.1]
     exact hk.2
+  | _, .callTable tbl (as := as) bs idx args k => by
+    let preArgs := emitArgsTo ctx.depth ctx.depth args
+    let preIdx := (materializeArg ctx.depth (ctx.depth + as.length) idx).1
+    have hk := emit_last_isTerminator (base + preArgs.length + preIdx.length + 1)
+      (ctx.pushDepth bs.length) k
+    refine ⟨by simp [emit], ?_⟩
+    dsimp only [emit]
+    rw [list_getLast?_append_right _ _ hk.1]
+    exact hk.2
+  | _, .roAddr _ _ => ⟨by simp [emit], .trap, by simp [emit], rfl⟩
   | _, .jnz (.imm true) t _ => emit_last_isTerminator base ctx t
   | _, .jnz (.imm false) _ e => emit_last_isTerminator base ctx e
   | _, .jnz (.var _) t e => by
@@ -198,6 +210,7 @@ private theorem emit_last_isTerminator (base : Nat) (ctx : Ctx) :
   | _, .ret vs => emitRet_last_isTerminator ctx.depth vs
   | _, .exit _ _ => ⟨by simp [emit], .trap, by simp [emit], rfl⟩
   | _, .hlt => ⟨by simp [emit], .trap, by simp [emit], rfl⟩
+  | _, .stackalloc _ _ _ _ _ => ⟨by simp [emit], .trap, by simp [emit], rfl⟩
   | rs, .group (sig := sig) bodies k => by
     match sig, bodies with
     | [], .nil =>
@@ -246,9 +259,10 @@ private theorem emitBlocks_last_isTerminator (base : Nat) (ctx : Ctx) :
         exact hrest.2
 end
 
-private theorem compileTFlatFnsLoop_fns_size (fnTable : List FnEntry) (fnMeta : Array (Nat × Nat)) :
+private theorem compileTFlatFnsLoop_fns_size (fnTable : List FnEntry) (fnMeta : Array (Nat × Nat))
+    (ctTable : List CallTableKey) (callTables : Array (Array UInt32)) :
     ∀ (fns : List TFlatFn) (c : Array Instr) (i : Array FnInfo) (nm : Array String) {P : Prog},
-      compileTFlatFnsLoop fnTable fnMeta fns c i nm = .ok P →
+      compileTFlatFnsLoop fnTable fnMeta ctTable callTables fns c i nm = .ok P →
       P.fns.size = i.size + fns.length
   | [], c, i, nm, P, h => by
     dsimp only [compileTFlatFnsLoop] at h
@@ -259,7 +273,8 @@ private theorem compileTFlatFnsLoop_fns_size (fnTable : List FnEntry) (fnMeta : 
     dsimp only [compileTFlatFnsLoop] at h
     split at h
     · cases h
-    · have ih := compileTFlatFnsLoop_fns_size fnTable fnMeta rest _ (i.push _) (nm.push _) h
+    · have ih := compileTFlatFnsLoop_fns_size fnTable fnMeta ctTable callTables rest
+        _ (i.push _) (nm.push _) h
       rw [Array.size_push] at ih
       simp only [List.length_cons]
       omega
@@ -295,7 +310,7 @@ private theorem compile_fns_size {M : Module} {P : Prog} (hc : compile M = .ok P
         rw [hrf] at hc
         dsimp only at hc
         have hlen := reifyCheckFns_length (M.fns.map Fn.sig) M.fns hrf
-        have hsz := compileTFlatFnsLoop_fns_size _ _ flatFns #[] #[] #[] hc
+        have hsz := compileTFlatFnsLoop_fns_size _ _ _ _ flatFns #[] #[] #[] hc
         simpa [hlen] using hsz
 
 /-- Compiled bytecode programs always satisfy `Prog.closed P = true` (every function ends with
@@ -322,7 +337,8 @@ public theorem compile_closed {M : Module} {P : Prog} (hc : compile M = .ok P) :
   rw [hPfi]
   let ctx : Ctx :=
     { depth := fn.as.length, lbls := [],
-      fnTable := M.fns.mapIdx fun j f => (f.name, j, f.as, f.rs) }
+      fnTable := M.fns.mapIdx fun j f => (f.name, j, f.as, f.rs),
+      ctTable := collectFnsCallTables (M.fns.map fnToTFlatFn) }
   let xs := emit info.entry.toNat ctx (reifyFunc fn.body)
   have hlast := emit_last_isTerminator info.entry.toNat ctx (reifyFunc fn.body)
   obtain ⟨hne, ins, hgetLast, hterm⟩ := hlast
@@ -393,6 +409,7 @@ public structure VerifiedProg (M : Module) (P : Prog) (fn : Fn)
     (Post : List UInt8 → List UInt8 → Nat → BitVec 64 → Mem 64 → Prop) : Prop where
   wf : Prog.wf P = true
   closed : P.closed = true
+  noStackAlloc : ModuleNoStackAlloc M
   fnSpec : ∀ {g : Fn}, g ∈ M.fns →
     ∃ idx info, P.findFn g.name = some idx ∧ P.fns[idx]? = some info ∧
       info.arity.toNat = g.as.length
@@ -478,6 +495,7 @@ public theorem VerifiedProg.ofSpec {Γ : Env} {M : Module} {fn : Fn}
     {P : Prog} (hc : compile M = .ok P) : VerifiedProg M P fn Pre Post where
   wf := compile_wf hc
   closed := compile_closed hc
+  noStackAlloc := compile_noStackAlloc hc
   fnSpec := by
     intro g hg
     rcases compile_fn_info hc hg with
@@ -486,6 +504,7 @@ public theorem VerifiedProg.ofSpec {Γ : Env} {M : Module} {fn : Fn}
   compileSound := fun hg hrun => compile_sound hc hg hrun
   avmSpec := by
     intro bs1 bs2 n hPre hfit64
+    haveI := compile_noStackAlloc hc
     have hwp := hspec.wp bs1 bs2 n hPre hfit64
     obtain ⟨fuel, res, m', hrun, hpost⟩ := interpFn_terminates_of_wp hM hext hfn hwp
     have hAVM := compile_sound hc hfn hrun
@@ -501,6 +520,7 @@ public theorem VerifiedProg.fuse {M : Module} {P : Prog} {fn : Fn}
     VerifiedProg M (FastInterp.fuse P) fn Pre Post where
   wf := fuse_wf P hr.wf
   closed := fuse_closed P hr.closed
+  noStackAlloc := hr.noStackAlloc
   fnSpec := by
     intro g hg
     obtain ⟨idx, info, hfind, hget, har⟩ := hr.fnSpec hg
@@ -671,7 +691,7 @@ public theorem fuse_entryInfo {P : Prog} {name : String} {idx : Nat} {info : FnI
 `compile ⟨fns.map TFlatFn.toFn, externs, exits⟩` whenever all `fns` pass `TFlatFn.wfCheck`. -/
 public theorem compileFlat_eq (externs : List Extern) (exits : List Sym)
     (fns : List TFlatFn) (hwf : ∀ f ∈ fns, f.wfCheck = true) :
-    compileFlat externs fns = compile ⟨fns.map TFlatFn.toFn, externs, exits⟩ :=
+    compileFlat externs fns = compile ⟨fns.map TFlatFn.toFn, externs, exits, []⟩ :=
   compileFlat_eq_compile externs exits fns hwf
 
 /-- Construct a `Verified6` bundle directly from `Spec6At`, `ModuleOk`, and runtime
@@ -1337,6 +1357,7 @@ compilation (possibly followed by `FastInterp.fuse`) of `M`. -/
 public structure VerifiedModProp (M : Module) (P : Prog) : Prop where
   wf : Prog.wf P = true
   closed : P.closed = true
+  noStackAlloc : ModuleNoStackAlloc M
   fnSpec : ∀ {g : Fn}, g ∈ M.fns →
     ∃ idx info, P.findFn g.name = some idx ∧ P.fns[idx]? = some info ∧
       info.arity.toNat = g.as.length
@@ -1349,6 +1370,7 @@ public theorem VerifiedModProp.ofCompile {M : Module} {P : Prog}
     (hc : compile M = .ok P) : VerifiedModProp M P where
   wf := compile_wf hc
   closed := compile_closed hc
+  noStackAlloc := compile_noStackAlloc hc
   fnSpec := by
     intro g hg
     rcases compile_fn_info hc hg with
@@ -1366,6 +1388,8 @@ public theorem VerifiedModProp.ofRB64Split {M : Module} {R : RB64.Prog} {P : Pro
     RB64.lower_shape RB64.lower_sound hc hl
   { wf := hSpec.wf
     closed := hSpec.closed
+    noStackAlloc := ⟨List.all_eq_true.mpr fun fn hfn =>
+      tflat_noStackAlloc_of_fiSupported (reifyFunc fn.body) (RB64.compileModule_fiSupported hc hfn)⟩
     fnSpec := hSpec.fnSpec
     compileSound := hSpec.compileSound }
 
@@ -1385,10 +1409,114 @@ public theorem VerifiedModProp.ofRB64 {M : Module} {P : Prog}
       cases hc
       exact VerifiedModProp.ofRB64Split hC hL
 
+private theorem optProg_fn_getElem? (P : RB64.Prog) (truncSt4 : Bool)
+    (protFn : RB64.Prog → Array (Array Bool) × Array Bool) {idx : Nat} {fn : RB64.FnInfo}
+    (hget : P.fns[idx]? = some fn) :
+    ∃ fn', (RB64.optProg P truncSt4 protFn).fns[idx]? = some fn' ∧
+      fn'.arity = fn.arity ∧ fn'.retCount = fn.retCount := by
+  have hi : idx < P.fns.size := by
+    rcases Nat.lt_or_ge idx P.fns.size with h | h
+    · exact h
+    · rw [Array.getElem?_eq_none h] at hget; cases hget
+  have hfnEq : P.fns[idx] = fn := by
+    rw [Array.getElem?_eq_getElem hi] at hget; exact Option.some.inj hget
+  obtain ⟨_, hsz, hfnSpec⟩ := RB64.optProg_fn_spec P truncSt4 protFn
+  have hi' : idx < (RB64.optProg P truncSt4 protFn).fns.size := hsz.symm ▸ hi
+  refine ⟨(RB64.optProg P truncSt4 protFn).fns[idx]'hi', Array.getElem?_eq_getElem hi', ?_⟩
+  have hspec := hfnSpec idx hi
+  simpa [hfnEq] using hspec
+
+/-- Construct `VerifiedModProp M (RB64.optRB64 R ...).toFI` from `QbeToRB64.compileModule M = .ok R`
+through the native verified `RB64S` pipeline (`RB64.slotAlloc ≫ RB64.optProg ≫ Prog.toFI`,
+`<= std3`, zero legacy FI mid-tier passes). -/
+public theorem VerifiedModProp.ofRB64Prog {M : Module} {R : RB64.Prog}
+    (hc : QbeToRB64.compileModule M = .ok R)
+    (useSlotAlloc : Bool := true) (useBlockOpt : Bool := true) (truncSt4 : Bool := true) :
+    VerifiedModProp M (RB64.optRB64 R useSlotAlloc useBlockOpt truncSt4).toFI := by
+  obtain ⟨hRwf, hRcl, _, hRfn⟩ := RB64.compileModule_wf hc
+  let r1 := if useSlotAlloc then RB64.slotAlloc R else R
+  let r2 := if useBlockOpt then RB64.optProg r1 truncSt4 RB64.fiKernelProt else r1
+  have hr1Wf : r1.wf = true := by
+    dsimp only [r1]; cases useSlotAlloc
+    · exact hRwf
+    · exact RB64.slotAlloc_wf R hRwf
+  have hr1Cl : r1.closed = true := by
+    dsimp only [r1]; cases useSlotAlloc
+    · exact hRcl
+    · exact RB64.slotAlloc_closed R hRcl
+  have hr2Wf : r2.wf = true := by
+    dsimp only [r2]; cases useBlockOpt
+    · exact hr1Wf
+    · exact RB64.optProg_wf r1 hr1Wf truncSt4 RB64.fiKernelProt
+  have hr2Cl : r2.closed = true := by
+    dsimp only [r2]; cases useBlockOpt
+    · exact hr1Cl
+    · exact RB64.optProg_closed r1 hr1Cl truncSt4 RB64.fiKernelProt
+  refine
+    { wf := RB64.prog_toFI_wf hr2Wf
+      closed := RB64.prog_toFI_closed hr2Cl
+      noStackAlloc := ⟨List.all_eq_true.mpr fun fn hfn =>
+        tflat_noStackAlloc_of_fiSupported (reifyFunc fn.body)
+          (RB64.compileModule_fiSupported hc hfn)⟩
+      fnSpec := ?_
+      compileSound := ?_ }
+  · intro g hg
+    obtain ⟨idx, rInfo, hRfind, hRget, hRar, _, _⟩ := hRfn hg
+    have ⟨h1Find, info1, h1Get, h1Ar⟩ :
+        r1.findFn g.name = some idx ∧
+          ∃ info1, r1.fns[idx]? = some info1 ∧ info1.arity = rInfo.arity := by
+      dsimp only [r1]
+      cases useSlotAlloc
+      · exact ⟨hRfind, rInfo, hRget, rfl⟩
+      · obtain ⟨hf1, i1, hg1, har1, _⟩ := RB64.slotAlloc_fn_spec R g.name hRfind hRget
+        exact ⟨hf1, i1, hg1, har1⟩
+    have ⟨h2Find, info2, h2Get, h2Ar⟩ :
+        r2.findFn g.name = some idx ∧
+          ∃ info2, r2.fns[idx]? = some info2 ∧ info2.arity = info1.arity := by
+      dsimp only [r2]
+      cases useBlockOpt
+      · exact ⟨h1Find, info1, h1Get, rfl⟩
+      · obtain ⟨i2, hg2, har2, _⟩ := optProg_fn_getElem? r1 truncSt4 RB64.fiKernelProt h1Get
+        exact ⟨by
+            simp only [↓reduceIte]
+            rw [RB64.optProg_findFn r1 g.name truncSt4 RB64.fiKernelProt, h1Find],
+          i2, hg2, har2⟩
+    exact ⟨idx, info2, h2Find, h2Get, by rw [h2Ar, h1Ar]; exact hRar⟩
+  · intro g fuel args m res m' hg hrun
+    obtain ⟨s0, h0⟩ := RB64.compileModule_sound_of_bundle RB64.emitSoundBundle hc hg hrun
+    obtain ⟨s1, h1⟩ : ∃ steps, RB64.run r1 steps (RB64.init r1 g.name (encTup args) m) =
+        .done (encTup res) m' := by
+      dsimp only [r1]
+      cases useSlotAlloc
+      · exact ⟨s0, h0⟩
+      · exact RB64.slotAlloc_sound hRwf hRcl h0
+    obtain ⟨s2, h2⟩ : ∃ steps, RB64.run r2 steps (RB64.init r2 g.name (encTup args) m) =
+        .done (encTup res) m' := by
+      dsimp only [r2]
+      cases useBlockOpt
+      · exact ⟨s1, h1⟩
+      · exact RB64.optProg_sound hr1Wf truncSt4 RB64.fiKernelProt h1
+    exact ⟨s2, (RB64.toFI_run_eq hr2Wf hr2Cl s2 g.name (encTup args) m).trans h2⟩
+
+/-- Construct `VerifiedModProp M P` directly from `RB64.compileModuleOpt M ... = .ok P`
+(`QBE IR → RB64 → RB64.slotAlloc → RB64.optProg → Prog.toFI`, `<= std3`, zero kernel unfolding). -/
+public theorem VerifiedModProp.ofRB64Opt {M : Module} {P : Prog}
+    {useSlotAlloc useBlockOpt truncSt4 : Bool}
+    (hc : RB64.compileModuleOpt M useSlotAlloc useBlockOpt truncSt4 = .ok P) :
+    VerifiedModProp M P := by
+  unfold RB64.compileModuleOpt at hc
+  cases hC : QbeToRB64.compileModule M with
+  | error e => simp only [hC] at hc; cases hc
+  | ok R =>
+    simp only [hC] at hc
+    cases hc
+    exact VerifiedModProp.ofRB64Prog hC useSlotAlloc useBlockOpt truncSt4
+
 public theorem VerifiedModProp.fuse {M : Module} {P : Prog}
     (hm : VerifiedModProp M P) : VerifiedModProp M (FastInterp.fuse P) where
   wf := fuse_wf P hm.wf
   closed := fuse_closed P hm.closed
+  noStackAlloc := hm.noStackAlloc
   fnSpec := by
     intro g hg
     obtain ⟨idx, info, hfind, hget, har⟩ := hm.fnSpec hg
@@ -1418,6 +1546,13 @@ public structure VerifiedMod where
     (hc : RB64.compileModuleToLIR M = .ok P) : VerifiedMod :=
   { M := M, P := P, hMod := VerifiedModProp.ofRB64 hc }
 
+/-- Build a multi-entry `VerifiedMod` from the full native `RB64S` pipeline
+`hc : RB64.compileModuleOpt M ... = .ok P` (`<= std3`, `0` kernel unfolding). -/
+@[expose] public def VerifiedMod.ofRB64Opt {M : Module} {P : Prog}
+    {useSlotAlloc useBlockOpt truncSt4 : Bool}
+    (hc : RB64.compileModuleOpt M useSlotAlloc useBlockOpt truncSt4 = .ok P) : VerifiedMod :=
+  { M := M, P := P, hMod := VerifiedModProp.ofRB64Opt hc }
+
 /-- Lift any `VerifiedModProp M P` witness into `VerifiedProg M P fn Pre Post` (`<= std3`). -/
 public theorem VerifiedProg.ofVerifiedModProp {Γ : Env} {M : Module} {P : Prog} {fn : Fn}
     {Pre : List UInt8 → List UInt8 → Nat → Prop}
@@ -1427,11 +1562,13 @@ public theorem VerifiedProg.ofVerifiedModProp {Γ : Env} {M : Module} {P : Prog}
     (hm : VerifiedModProp M P) : VerifiedProg M P fn Pre Post where
   wf := hm.wf
   closed := hm.closed
+  noStackAlloc := hm.noStackAlloc
   fnSpec := hm.fnSpec
   compileSound := hm.compileSound
   avmSpec := by
     intro bs1 bs2 n hPre hfit64
     have hwp := hspec.wp bs1 bs2 n hPre hfit64
+    haveI := hm.noStackAlloc
     obtain ⟨fuel, res, m', hrun, hpost⟩ := interpFn_terminates_of_wp hM hext hfn hwp
     have hAVM := hm.compileSound hfn hrun
     rw [encTup_cast_eq hspec.sig.1, encTup_canonArgs, encTup_ret_i64 hspec.sig.2] at hAVM
@@ -1547,6 +1684,7 @@ public theorem VerifiedMod.progAt {Sig : List Ty} {Γ : Env}
   compileSound := VM.hMod.compileSound
   avmSpec := by
     intro args bs hPre hfit64
+    haveI := VM.hMod.noStackAlloc
     have hwp := hspec.wp args bs hPre hfit64
     obtain ⟨fuel, res, m', hrun, hpost⟩ := interpFn_terminates_of_wp hM hext hfn hwp
     have hAVM := VM.hMod.compileSound hfn hrun

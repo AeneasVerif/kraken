@@ -5,6 +5,8 @@ public import LeanQbe.T.Wf
 public import LeanQbe.T.WP
 import LeanQbe.T.OptUtilLemmas
 import LeanQbe.T.OpsLemmas
+public import LeanQbe.T.PassEnvKit
+import LeanQbe.T.StepSimp
 
 /-!
 # Correctness of `copy`
@@ -143,35 +145,30 @@ theorem CopyGood.ofImm (ρ : CEnv) (bound : Nat) :
       trivial, trivial⟩
 
 /-- Context invariant for `copy_wp`: every entry in `G` has `CopyGood ρ bound`. -/
-def CGoodCtx (ρ : CEnv) (bound : Nat) (G : Ctx (CVal Val) Val) : Prop :=
-  ∀ p ∈ G, CopyGood ρ bound p.2.1 p.2.2
+abbrev CGoodCtx (ρ : CEnv) (bound : Nat) (G : Ctx (CVal Val) Val) : Prop :=
+  CtxPred (fun _ => CopyGood ρ bound) G
 
 theorem CGoodCtx.cons {ρ : CEnv} {bound : Nat} {G : Ctx (CVal Val) Val}
     (hG : CGoodCtx ρ bound G) {t : Ty} {c : CVal Val t} {v : Val t}
     (hc : CopyGood ρ bound c v) :
-    CGoodCtx ρ bound (⟨t, c, v⟩ :: G)
-  | _, .head _ => hc
-  | _, .tail _ hp => hG _ hp
+    CGoodCtx ρ bound (⟨t, c, v⟩ :: G) :=
+  CtxPred.cons hc hG
 
 theorem CGoodCtx.upd_all {ρ : CEnv} {bound : Nat} {G : Ctx (CVal Val) Val}
     (hG : CGoodCtx ρ bound G) {ts : List Ty} (xs : Tup Val ts) :
     CGoodCtx (cupdTup ρ bound xs) (bound + ts.length) G :=
-  fun p hp => (hG p hp).cupdTup xs
+  CtxPred.mono (fun h => h.cupdTup xs) hG
 
 theorem CGoodCtx.append {ρ : CEnv} {bound : Nat} {G₁ G₂ : Ctx (CVal Val) Val}
-    (h1 : CGoodCtx ρ bound G₁) (h2 : CGoodCtx ρ bound G₂) : CGoodCtx ρ bound (G₁ ++ G₂) := by
-  intro p hp
-  rcases List.mem_append.1 hp with hp | hp
-  · exact h1 p hp
-  · exact h2 p hp
+    (h1 : CGoodCtx ρ bound G₁) (h2 : CGoodCtx ρ bound G₂) : CGoodCtx ρ bound (G₁ ++ G₂) :=
+  CtxPred.append h1 h2
 
 theorem CGoodCtx.append_tup {ρ : CEnv} {bound : Nat} {G : Ctx (CVal Val) Val}
-    (hG : CGoodCtx ρ bound G) :
-    {ts : List Ty} → {cs : Tup (CVal Val) ts} → {xs : Tup Val ts} →
-    TRel (fun _ => CopyGood ρ bound) cs xs → CGoodCtx ρ bound (Tup.zip cs xs ++ G)
-  | [], (), (), .nil => hG
-  | _ :: _, (_, _), (_, _), .cons hc hs =>
-    (CGoodCtx.append_tup hG hs).cons hc
+    (hG : CGoodCtx ρ bound G)
+    {ts : List Ty} {cs : Tup (CVal Val) ts} {xs : Tup Val ts}
+    (hT : TRel (fun _ => CopyGood ρ bound) cs xs) :
+    CGoodCtx ρ bound (Tup.zip cs xs ++ G) :=
+  CtxPred.append_zip hT hG
 
 private theorem CGoodCtx.freshCVals_only (ρ : CEnv) :
     {ts : List Ty} → (xs : Tup Val ts) → (b : Nat) →
@@ -250,7 +247,7 @@ private theorem mkpairEmitStep_wp {ρ : CEnv} {b : Nat} {G : Ctx (CVal Val) Val}
     | .elim res => ∃ ys, P ys ∧ CGoodCtx ρ b (Tup.zip res ys ++ G)
     | .emit op' next' wrap =>
       op'.wp fun ys => P ys ∧ ∃ ρ', CGoodCtx ρ' next' (Tup.zip (wrap ys) ys ++ G) := by
-  dsimp only [mkpairEmitStep, Op.wp, op2, vals]; simp only [OpCode.wp_mkpair]
+  dsimp only [mkpairEmitStep]; simp only [t_step_simp]
   have hox : cx.out.val = vx := by cases cx; exact hcx.1
   have hoy : cy.out.val = vy := by cases cy; exact hcy.1
   rw [hox, hoy]
@@ -443,15 +440,16 @@ private theorem copy_let {V : Ty → Type} {L : List Ty → Type} {ts rs : List 
   delta copy; dsimp only [Expr.brecOn, Expr.rec, copy._f]
   cases op.copyLet next <;> rfl
 
-theorem copy_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem copy_wp_aux {Γ : Env} {rs : List Ty}
     {G : Ctx (CVal Val) Val} {D : Ctx Cont Cont}
     {e₁ : Expr (CVal Val) Cont rs} {e₂ : Expr Val Cont rs}
     (hwf : Wf G D e₁ e₂) :
+    ∀ {Q : Post rs} {X : XPost},
     (∀ p ∈ D, p.2.1 = p.2.2) →
     ∀ b ρ, CGoodCtx ρ b G → ∀ m, wp Γ Q X e₂ m → wp Γ Q X (copy b e₁) m := by
   induction hwf using Wf.induct with
   | @let_ G D ts op₁ op₂ k₁ k₂ hop _ ih =>
-    intro hD b ρ hG m hw
+    intro Q X hD b ρ hG m hw
     dsimp only [wp] at hw
     cases hop with
     | @mk sig _ code args₁ args₂ hargs =>
@@ -466,50 +464,76 @@ theorem copy_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
         rw [hcl] at hstep
         dsimp only [wp]
         exact Op.wp_mono (fun ys ⟨hk2, ρ', hG'⟩ => ih (wrap ys) ys hD next' ρ' hG' m hk2) hstep
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ hw
+    exact False.elim hw
   | load t ha _ ih =>
-    intro hD b ρ hG m hw
+    intro Q X hD b ρ hG m hw
     dsimp only [wp, copy] at hw ⊢
     rcases hw with ⟨v, hv, hk⟩
     exact ⟨v, ha.cout_val hG ▸ hv,
       ih (CVal.fresh v b) v hD (b + 1) (cupd ρ b v) (hG.freshOne v) m hk⟩
   | store hv ha _ ih =>
-    intro hD b ρ hG m hw
+    intro Q X hD b ρ hG m hw
     dsimp only [wp, copy] at hw ⊢
     rw [ha.cout_val hG, hv.cout_val hG]
     exact ⟨hw.1, ih hD b ρ hG _ hw.2⟩
   | call f hargs _ ih =>
-    intro hD b ρ hG m hw
+    intro Q X hD b ρ hG m hw
     dsimp only [wp, copy] at hw ⊢
     rcases hw with ⟨P, E, hΓ, hP, hE⟩
     rw [hargs.cout_vals hG]
     exact ⟨P, E, hΓ, fun r m' hp =>
       ih (freshCVals _ r b) r hD (b + _) (cupdTup ρ b r) (hG.freshCVals r) m' (hP r m' hp), hE⟩
+  | callTable tbl hidx hargs _ ih =>
+    intro Q X hD b ρ hG m hw
+    dsimp only [wp, copy] at hw ⊢
+    rcases hw with ⟨f, hf, P, E, hΓ, hP, hE⟩
+    rw [hidx.cout_val hG, hargs.cout_vals hG]
+    exact ⟨f, hf, P, E, hΓ, fun r m' hp =>
+      ih (freshCVals _ r b) r hD (b + _) (cupdTup ρ b r) (hG.freshCVals r) m' (hP r m' hp), hE⟩
+  | @stackalloc _ _ size align ts _ _ _ k₂ _ _ ihb ihk =>
+    intro Q X hD b ρ hG m ⟨hok, hw⟩
+    dsimp only [copy, wp]
+    refine ⟨hok, fun p bs hal hlen m_all hm done hdone => ?_⟩
+    have hdone₂ : ∀ res m_out,
+        (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ wp Γ Q X (k₂ res) m') →
+        done res m_out :=
+      fun res m_out ⟨m', hm', hkr⟩ =>
+        hdone res m_out ⟨m', hm',
+          ihk (freshCVals ts res b) res hD (b + ts.length) (cupdTup ρ b res)
+            (hG.freshCVals res) m' hkr⟩
+    have hD_done : ∀ q ∈ ([⟨ts, done, done⟩] : Ctx Cont Cont), q.2.1 = q.2.2 := by
+      intro q hq; rcases List.mem_singleton.1 hq with rfl; rfl
+    exact ihb (CVal.fresh (t := i64) p b) p done done hD_done (b + 1) (cupd ρ b (t := i64) p)
+      (hG.freshOne (t := i64) p) m_all
+      (hw p bs hal hlen m_all hm done hdone₂)
   | jnz hc _ _ iht ihe =>
-    intro hD b ρ hG m hw
+    intro Q X hD b ρ hG m hw
     dsimp only [wp, copy] at hw ⊢
     rw [hc.cout_val hG]
     exact ⟨fun h => iht hD b ρ hG m (hw.1 h), fun h => ihe hD b ρ hG m (hw.2 h)⟩
   | jump hj hargs =>
-    intro hD b ρ hG m hw
+    intro Q X hD b ρ hG m hw
     have hj' := hD _ hj; dsimp only at hj'
     dsimp only [wp, copy] at hw ⊢
     rw [hj', hargs.cout_vals hG]
     exact hw
   | ret hvs =>
-    intro _ b ρ hG m hw
+    intro Q X _ b ρ hG m hw
     dsimp only [wp, copy] at hw ⊢
     rw [hvs.cout_vals hG]
     exact hw
   | exit f hargs =>
-    intro _ b ρ hG m hw
+    intro Q X _ b ρ hG m hw
     dsimp only [wp, copy] at hw ⊢
     rw [hargs.cout_vals hG]
     exact hw
   | hlt =>
-    intro _ _ _ _ _ hw
+    intro _ _ _ _ _ _ _ hw
     exact hw
   | @group G D sig b₁ b₂ k₁ k₂ _ _ ihb ihk =>
-    intro hD b ρ hG m hw
+    intro Q X hD b ρ hG m hw
     dsimp only [wp, copy] at hw ⊢
     intro Js hclosed
     refine ihk Js Js (tup_zip_self_eq hD Js) b ρ hG m (hw Js ?_)
@@ -519,6 +543,14 @@ theorem copy_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       (b + ts.length) (cupdTup ρ b xs) (hG.freshCVals xs) m' hb
     rw [← copyB_get b (b₁ Js) i xs] at hcopy
     exact hclosed i xs m' hcopy
+
+theorem copy_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {G : Ctx (CVal Val) Val} {D : Ctx Cont Cont}
+    {e₁ : Expr (CVal Val) Cont rs} {e₂ : Expr Val Cont rs}
+    (hwf : Wf G D e₁ e₂) :
+    (∀ p ∈ D, p.2.1 = p.2.2) →
+    ∀ b ρ, CGoodCtx ρ b G → ∀ m, wp Γ Q X e₂ m → wp Γ Q X (copy b e₁) m :=
+  copy_wp_aux hwf
 
 /-! ## Relational well-formedness for `copy` (`CRel` and `copy_wf`) -/
 
@@ -805,6 +837,9 @@ theorem copy_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : L
         have hG' : CRelG (Tup.zip xs₁ xs₂ ++ G') G :=
           hG.weaken fun _ hq => List.mem_append_right _ hq
         exact ih _ _ (hG'.append_tup (hw xs₁ xs₂)) next'
+  | roAddr sym _ ih =>
+    intro G' hG b
+    exact .roAddr sym fun v₁ v₂ => ih _ _ (hG.freshOne v₁ v₂ b) (b + 1)
   | load t ha _ ih =>
     intro G' hG b
     exact .load t (ha.cout hG) fun v₁ v₂ => ih _ _ (hG.freshOne v₁ v₂ b) (b + 1)
@@ -814,6 +849,15 @@ theorem copy_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : L
   | call f hargs _ ih =>
     intro G' hG b
     exact .call f (TRel.cout hG hargs) fun xs₁ xs₂ => ih _ _ (hG.freshCVals xs₁ xs₂ b) (b + _)
+  | callTable tbl hidx hargs _ ih =>
+    intro G' hG b
+    exact .callTable tbl (hidx.cout hG) (TRel.cout hG hargs) fun xs₁ xs₂ =>
+      ih _ _ (hG.freshCVals xs₁ xs₂ b) (b + _)
+  | stackalloc size align _ _ ihb ihk =>
+    intro G' hG b
+    exact .stackalloc size align
+      (fun p₁ p₂ d₁ d₂ => ihb _ _ d₁ d₂ (hG.freshOne p₁ p₂ b) (b + 1))
+      (fun xs₁ xs₂ => ihk _ _ (hG.freshCVals xs₁ xs₂ b) (b + _))
   | jnz hc _ _ iht ihe =>
     intro G' hG b
     exact .jnz (hc.cout hG) (iht hG b) (ihe hG b)

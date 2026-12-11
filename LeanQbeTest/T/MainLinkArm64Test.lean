@@ -36,7 +36,7 @@ public section
 namespace LeanQbeTest.T.MainLinkArm64Test
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.Arm64 Kraken
+open LeanQbe.T LeanQbe.T.Arm64
 open LeanQbeTest.T.MainLinkFixtures
 
 export LeanQbeTest.T.MainLinkFixtures (

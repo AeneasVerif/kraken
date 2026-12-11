@@ -8,6 +8,7 @@ public import LeanQbe.T.Logic.FrameCalc
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_extract_ites
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.IteHelpers2
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.C0Ast
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.IteHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
@@ -42,51 +43,8 @@ open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Congruence
 open LeanQbe.T.Examples.Kissat.Proofs.Congruence.IteHelpers2
 
-public abbrev qC32 {rs : List Ty} (o : CmpOp) (a b : Arg Val i32)
-    (k : Arg Val .bool → Expr Val Cont rs) : Expr Val Cont rs :=
-  Expr.let_ { sig := [i32, i32], code := OpCode.cmp o i32 .bool rfl, args := (a, b, ()) }
-    fun r => k (.var r.1)
-
-public abbrev qC64 {rs : List Ty} (o : CmpOp) (a b : Arg Val i64)
-    (k : Arg Val .bool → Expr Val Cont rs) : Expr Val Cont rs :=
-  Expr.let_ { sig := [i64, i64], code := OpCode.cmp o i64 .bool rfl, args := (a, b, ()) }
-    fun r => k (.var r.1)
-
-public abbrev qBin32 {rs : List Ty} (c : OpCode [i32, i32] [i32]) (a b : Arg Val i32)
-    (k : Arg Val i32 → Expr Val Cont rs) : Expr Val Cont rs :=
-  Expr.let_ { sig := [i32, i32], code := c, args := (a, b, ()) } fun r => k (.var r.1)
-
-public abbrev qBin64 {rs : List Ty} (c : OpCode [i64, i64] [i64]) (a b : Arg Val i64)
-    (k : Arg Val i64 → Expr Val Cont rs) : Expr Val Cont rs :=
-  Expr.let_ { sig := [i64, i64], code := c, args := (a, b, ()) } fun r => k (.var r.1)
-
-public abbrev qZ32 {rs : List Ty} (a : Arg Val i32)
-    (k : Arg Val i64 → Expr Val Cont rs) : Expr Val Cont rs :=
-  Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (a, ()) } fun r => k (.var r.1)
-
-public abbrev qTr64 {rs : List Ty} (a : Arg Val i64)
-    (k : Arg Val i32 → Expr Val Cont rs) : Expr Val Cont rs :=
-  Expr.let_ { sig := [i64], code := OpCode.trunc 64 32, args := (a, ()) } fun r => k (.var r.1)
-
-public abbrev qTr8 {rs : List Ty} (a : Arg Val i32)
-    (k : Arg Val i8 → Expr Val Cont rs) : Expr Val Cont rs :=
-  Expr.let_ { sig := [i32], code := OpCode.trunc 32 8, args := (a, ()) } fun r => k (.var r.1)
-
-public abbrev qSext8 {rs : List Ty} (a : Arg Val i8)
-    (k : Arg Val i32 → Expr Val Cont rs) : Expr Val Cont rs :=
-  Expr.let_ { sig := [i8], code := OpCode.sext 8 32, args := (a, ()) } fun r => k (.var r.1)
-
-public abbrev qLd32 {rs : List Ty} (a : Arg Val i64)
-    (k : Arg Val i32 → Expr Val Cont rs) : Expr Val Cont rs :=
-  Expr.load i32 a fun r => k (.var r)
-
-public abbrev qLd64 {rs : List Ty} (a : Arg Val i64)
-    (k : Arg Val i64 → Expr Val Cont rs) : Expr Val Cont rs :=
-  Expr.load i64 a fun r => k (.var r)
-
-public abbrev qLd8 {rs : List Ty} (a : Arg Val i64)
-    (k : Arg Val i8 → Expr Val Cont rs) : Expr Val Cont rs :=
-  Expr.load i8 a fun r => k (.var r)
+export LeanQbe.T.Examples.Kissat.Proofs.Lib.C0Ast
+  (qC32 qC64 qBin32 qBin64 qZ32 qTr64 qTr8 qSext8 qLd32 qLd64 qLd8)
 
 public abbrev phase1ScanAst (Jdone : Cont [i32, i32, i32, i32, .bool, i32])
     (cr64 arPtr valPtr : BitVec 64) (sz : BitVec 32) : Expr Val Cont [i32] :=
@@ -622,9 +580,9 @@ public abbrev phase1Ast
                   Expr.load i32 ptr2 fun sz =>
                   qTr64 (.var p.2.2.1) fun cr32 =>
                   @Expr.call Val Cont [i32] "kissat_arena_next" [i64, i32] [i32]
-                    (.var hp, cr32, ()) fun p_next =>
+                    (.var hp, cr32, ()) (fun p_next =>
                   phase1PostAst Jp.1 arPtr valPtr trPtr scrPtr
-                    p.2.2.1 gCap64 remCap p.1 p.2.1 hdrWord sz p_next.1)
+                    p.2.2.1 gCap64 remCap p.1 p.2.1 hdrWord sz p_next.1) .auto)
                  (Expr.jump Jp_exit.1 ()))
               (Expr.jump Jp_exit.1 ()))
         Blocks.nil)

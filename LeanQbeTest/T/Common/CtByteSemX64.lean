@@ -26,7 +26,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.Common.CtByteSemX64
 
-open Std Std.ExtHashMap Kraken
+open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Examples.Native.Curve25519Limbs
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.ImageCheck
 open LeanQbe.T.Amd64.AsmV2.NativeBridge LeanQbe.T.Amd64.Native
@@ -133,16 +133,6 @@ public def X64ExecCT {img : CodeImage} {entry : String} {abi : NativeAbi}
     st'.data.regs.get64 .rax = obs.rc ∧
     ArenaReadsOuts st'.data.dmem d.scrBufs abi.outs obs.outs
 
-private theorem x64EffectsTrace_ne_nil (eff : Effects) {tr : LeakTrace} {st' : MachineState}
-    (h : x64EffectsTrace tr st' eff) : tr ≠ [] := by
-  induction eff generalizing tr with
-  | done a => rw [h.1]; exact List.cons_ne_nil _ _
-  | unimplemented _ | gp_unaligned _ _ | divide_error
-  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ => exact h.elim
-  | undefined _ ih => rcases h with ⟨v, hv⟩; exact ih v hv
-  | require_exec_access _ _ _ | require_read_access _ _ _ | require_write_access _ _ _ =>
-    rcases h with ⟨_, rfl, _⟩; exact List.cons_ne_nil _ _
-
 private theorem x64_swap_conforming {img : CodeImage} {entry : String} {abi : NativeAbi}
     (d : X64ArenaData img entry abi) {ins : NativeInputs}
     (hlen : ins.toList.map List.length = [32, 32]) :
@@ -198,7 +188,7 @@ public theorem x64ExecCT_sound {img : CodeImage} {entry : String} {abi : NativeA
   cases hsteps with
   | refl hpc => exact absurd hpc hnePc
   | step _ hstep _ =>
-    exact List.append_ne_nil_of_left_ne_nil (x64EffectsTrace_ne_nil _ hstep) _
+    exact List.append_ne_nil_of_left_ne_nil (effectsTrace_ne_nil _ hstep) _
 #assert_std3 x64ExecCT_sound
 
 private theorem x64ExecCT_constantTime_of_ct {img : CodeImage} {hostOf : Int64 → _root_.Host}
@@ -444,5 +434,78 @@ public theorem x64_neg_addMod25519_limbs_wrapper_secret_branch_rejected :
     x64NegAddMod25519WrapperRes = false := by
   unfold x64NegAddMod25519WrapperRes; t_kernel_rfl
 #assert_std3 x64_neg_addMod25519_limbs_wrapper_secret_branch_rejected
+
+/-! ## 5. Byte-Decoded x86-64 `PREFETCHT0`/`PREFETCHT1` Real-Address CT Regression (R62 `P1-1`) -/
+
+private def evalImmZero : Nat → ConstExpr → Except String (BitVec 32) := fun _ _ => .ok 0#32
+
+private def encodeStraightLineBytes (insns : List _root_.Instr) : Option ByteArray :=
+  let rec go : List _root_.Instr → List UInt8 → Option ByteArray
+    | [], acc => some (ByteArray.mk acc.toArray)
+    | ins :: rest, acc =>
+      match encodeNonBranchPacket evalImmZero ins with
+      | .ok pkt => go rest (acc ++ encodePacket pkt)
+      | .error _ => none
+  go insns []
+
+private def decodeBytesToDirProg (bs : ByteArray) : Option (List X64Dir) :=
+  let rec go (fuel off : Nat) (acc : List X64Dir) : Option (List X64Dir) :=
+    if off ≥ bs.size then some ((.label "f") :: acc.reverse)
+    else match fuel with
+      | 0 => none
+      | fuel' + 1 => do
+        let slice := bs.extract off (min (off + 15) bs.size)
+        let x ← decodeXed? slice
+        let step ← decodeToKraken x
+        if 1 ≤ step.len && off + step.len ≤ bs.size then
+          go fuel' (off + step.len) (.instr step.instr :: acc)
+        else none
+  go bs.size 0 []
+
+private def ctCheckDecodedBytes (bs : ByteArray) : Bool :=
+  match decodeBytesToDirProg bs with
+  | some prog => ctCheckProg [] [mkNegSpecX64 prog] prog
+  | none => false
+
+/-- Assembled machine bytes for `prefetcht0 (%rdi); ret` (`0f 18 0f c3`, `%rdi = .sec`). -/
+private def prefetchT0SecretBytes : ByteArray := ByteArray.mk #[0x0f, 0x18, 0x0f, 0xc3]
+
+/-- Assembled machine bytes for `prefetcht1 (%rdi); ret` (`0f 18 17 c3`, `%rdi = .sec`). -/
+private def prefetchT1SecretBytes : ByteArray := ByteArray.mk #[0x0f, 0x18, 0x17, 0xc3]
+
+/-- Assembled machine bytes for `prefetcht0 (%rsi); ret` (`0f 18 0e c3`, `%rsi = .pub`). -/
+private def prefetchT0PubBytes : ByteArray := ByteArray.mk #[0x0f, 0x18, 0x0e, 0xc3]
+
+public def x64BytePrefetchT0SecretRes : Bool := ctCheckDecodedBytes prefetchT0SecretBytes
+public def x64BytePrefetchT1SecretRes : Bool := ctCheckDecodedBytes prefetchT1SecretBytes
+public def x64BytePrefetchT0PubRes : Bool := ctCheckDecodedBytes prefetchT0PubBytes
+
+/-- Assembling `prefetcht0 (%rdi)` and `prefetcht0 (%rsi)` produces exact `0f 18 0f` / `0f 18 0e`
+bytes, verifying that `ctCheckDecodedBytes` exercises the real `AsmV2` -> XED -> `decodeToKraken`
+byte path. -/
+private theorem x64_byte_prefetch_encoding_matches :
+    encodeStraightLineBytes
+      [.regular .W64 .W64 (.prefetch .t0 { base := some (.reg .rdi), idx := none })] =
+      some (ByteArray.mk #[0x0f, 0x18, 0x0f]) ∧
+    encodeStraightLineBytes
+      [.regular .W64 .W64 (.prefetch .t0 { base := some (.reg .rsi), idx := none })] =
+      some (ByteArray.mk #[0x0f, 0x18, 0x0e]) := by
+  exact ⟨by t_kernel_rfl, by t_kernel_rfl⟩
+#assert_std3 x64_byte_prefetch_encoding_matches
+
+/-- Byte-decoded `prefetcht0 (%rdi)` (`%rdi = .sec`) is rejected by byte-level CT checking. -/
+public theorem x64_byte_prefetcht0_secret_rejected : x64BytePrefetchT0SecretRes = false := by
+  unfold x64BytePrefetchT0SecretRes; t_kernel_rfl
+#assert_std3 x64_byte_prefetcht0_secret_rejected
+
+/-- Byte-decoded `prefetcht1 (%rdi)` (`%rdi = .sec`) is rejected by byte-level CT checking. -/
+public theorem x64_byte_prefetcht1_secret_rejected : x64BytePrefetchT1SecretRes = false := by
+  unfold x64BytePrefetchT1SecretRes; t_kernel_rfl
+#assert_std3 x64_byte_prefetcht1_secret_rejected
+
+/-- Byte-decoded `prefetcht0 (%rsi)` (`%rsi = .pub`) is accepted by byte-level CT checking. -/
+public theorem x64_byte_prefetcht0_pub_accepted : x64BytePrefetchT0PubRes = true := by
+  unfold x64BytePrefetchT0PubRes; t_kernel_rfl
+#assert_std3 x64_byte_prefetcht0_pub_accepted
 
 end LeanQbeTest.T.Common.CtByteSemX64

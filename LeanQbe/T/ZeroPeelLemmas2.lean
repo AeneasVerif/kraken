@@ -353,7 +353,7 @@ private theorem matchMultiBodyTail_wf {rs : List Ty} {GOuter : List Ty} {D : Lis
             split at hm
             · cases hm; intro s hs; rw [List.mem_reverse] at hs; exact hAll s hs
             · exact matchMultiBodyTail_wf cont hAll hwf htf.2 hm
-  | .load _ _ _, _, _, _, _, _, _, hm | .call _ _ _ _, _, _, _, _, _, _, hm
+  | .load _ _ _, _, _, _, _, _, _, hm | .call _ _ _ _ _, _, _, _, _, _, _, hm
   | .jnz _ _ _, _, _, _, _, _, _, hm | .jump _ _, _, _, _, _, _, _, hm
   | .ret _, _, _, _, _, _, _, hm | .exit _ _, _, _, _, _, _, _, hm
   | .hlt, _, _, _, _, _, _, hm | .group _ _, _, _, _, _, _, _, hm => by
@@ -401,7 +401,7 @@ public theorem matchMultiFillBody_wf {rs : List Ty} {GOuter : List Ty} {D : List
     | add64 _ _ | add32 _ _ | shlConst64 _ _ | other =>
       rw [hc] at hm; cases hm
   | .load _ _ _, _, _, _, _, hm | .store _ _ _, _, _, _, _, hm
-  | .call _ _ _ _, _, _, _, _, hm | .jump _ _, _, _, _, _, hm
+  | .call _ _ _ _ _, _, _, _, _, hm | .jump _ _, _, _, _, _, hm
   | .ret _, _, _, _, _, hm | .exit _ _, _, _, _, _, hm
   | .hlt, _, _, _, _, hm | .group _ _, _, _, _, _, hm => by
     dsimp only [matchMultiFillBody] at hm; cases hm
@@ -462,10 +462,9 @@ private theorem listGet?_replicate_append {α : Type} (n : Nat) (x : α) (xs : L
       listGet?_cons_succ_eq]
     exact ih
 
-private theorem checkArg_var_eq (G : List Ty) {t : Ty} (idx : Nat) (h : listGet? G idx = some t) :
-    checkArg G t (.var idx) = true := by
-  dsimp only [checkArg]; rw [h]; dsimp only
-  cases tyDecEq t t with | isTrue _ => rfl | isFalse hne => exact absurd rfl hne
+private abbrev checkArg_var_eq (G : List Ty) {t : Ty} (idx : Nat) (h : listGet? G idx = some t) :
+    checkArg G t (.var idx) = true :=
+  PassFlatKit.checkArg_var_of_listGet? h
 
 private theorem wfCheck_jump_self {rs : List Ty} (G : List Ty) (D : List (List Ty))
     (j : Nat) {t : Ty} (a : Arg K t) (hj : listGet? D j = some [t])
@@ -636,9 +635,9 @@ private theorem allIdxPairs_mem {α : Type} {xs : List α} {a b : α}
     · obtain ⟨ha, hb⟩ := ih h2
       exact ⟨List.Mem.tail _ ha, List.Mem.tail _ hb⟩
 
-private theorem listGet?_append_left_lt (G1 G2 : List Ty) {k : Nat} (hk : k < G1.length)
-    (h : listGet? G1 k = some i64) : listGet? (G1 ++ G2) k = some i64 := by
-  rw [listGet?_eq_getElem?, List.getElem?_append_left hk, ← listGet?_eq_getElem?]; exact h
+private abbrev listGet?_append_left_lt (G1 G2 : List Ty) {k : Nat} (hk : k < G1.length)
+    (h : listGet? G1 k = some i64) : listGet? (G1 ++ G2) k = some i64 :=
+  (PassFlatKit.listGet?_append_left (xs := G1) (ys := G2) hk).trans h
 
 private theorem wfCheck_mkPairChecks {rs : List Ty} {GOuter : List Ty} {D : List (List Ty)}
     (w : Nat) (initArg : Arg K (.bits w)) (hInit : checkArg GOuter (.bits w) initArg = true)
@@ -1644,7 +1643,7 @@ public theorem evalSymOpExt_wp {vsOuter : List ((t : Ty) × Val t)} {is32 : Bool
           cases is32
           · exact hNone hwp (by dsimp only [evalSymOp1Ext]; rw [dite_eq_left rfl, hsa]; rfl)
           · rw [OpCode.wp_zext] at hwp; dsimp only [vals, Arg.val] at hwp
-            refine ⟨(va.val.setWidth 64, ()), hwp.2, ?_⟩
+            refine ⟨(va.val.setWidth 64, ()), hwp, ?_⟩
             have hEval : evalSymOpExt true env
                 ⟨.zext 32 64, (a, ())⟩ = [SymExt.loopZext64] := by
               dsimp only [evalSymOpExt, evalSymOp1Ext]; rw [dite_eq_left rfl, hsa]; rfl
@@ -1662,14 +1661,14 @@ public theorem evalSymOpExt_wp {vsOuter : List ((t : Ty) × Val t)} {is32 : Bool
     obtain ⟨hda, hdb⟩ := denoteArgs_pair_some hargs
     by_cases ht64 : t = i64
     · subst ht64
-      rw [OpCode.wp_add] at hwp; dsimp only [lift2, vals, Arg.val, i64, Ty.hasFloat] at hwp
+      rw [OpCode.wp_add] at hwp; dsimp only [lift2, vals, Arg.val, i64] at hwp
       refine ⟨(va.val + vb.val, ()), hwp, ?_⟩
       dsimp only [evalSymOpExt, evalSymOp1Ext]; rw [dite_eq_left rfl, pushTup_singleton]
       exact symExtEnvMatch_push1 hm
         ⟨va.val, vb.val, argToSym_correct hm a hda, argToSym_correct hm b hdb, rfl⟩
     · by_cases ht32 : t = i32
       · subst ht32
-        rw [OpCode.wp_add] at hwp; dsimp only [lift2, vals, Arg.val, i32, Ty.hasFloat] at hwp
+        rw [OpCode.wp_add] at hwp; dsimp only [lift2, vals, Arg.val, i32] at hwp
         refine ⟨(va.val + vb.val, ()), hwp, ?_⟩
         dsimp only [evalSymOpExt, evalSymOp1Ext]
         rw [dite_eq_right ht64, dite_eq_left rfl, pushTup_singleton]
@@ -1683,7 +1682,7 @@ public theorem evalSymOpExt_wp {vsOuter : List ((t : Ty) × Val t)} {is32 : Bool
     · subst ht64
       cases hsb : argToSym is32 env b with
       | const64 c =>
-        rw [OpCode.wp_shl] at hwp; dsimp only [lift2, vals, Arg.val, i64, Ty.hasFloat] at hwp
+        rw [OpCode.wp_shl] at hwp; dsimp only [lift2, vals, Arg.val, i64] at hwp
         have hrelB := argToSym_correct hm b hdb; rw [hsb] at hrelB
         refine ⟨(va.val <<< (vb.val.toNat % 64), ()), hwp, ?_⟩
         have hEval : evalSymOpExt is32 env ⟨.shl i64, (a, b, ())⟩ =
@@ -1703,7 +1702,7 @@ public theorem evalSymOpExt_wp {vsOuter : List ((t : Ty) × Val t)} {is32 : Bool
     · subst ht64
       cases is32
       · rw [OpCode.wp_cmp _ _ rfl] at hwp
-        dsimp only [liftCmp, vals, Arg.val, i64, Ty.hasFloat] at hwp
+        dsimp only [liftCmp, vals, Arg.val, i64] at hwp
         refine ⟨(o.evalBits va.val vb.val, ()), hwp, ?_⟩
         dsimp only [evalSymOpExt, evalSymOp1Ext]
         rw [dite_eq_left rfl, pushTup_singleton (t := i64.mask)]
@@ -1716,7 +1715,7 @@ public theorem evalSymOpExt_wp {vsOuter : List ((t : Ty) × Val t)} {is32 : Bool
         · exact hNone hwp (by
             dsimp only [evalSymOp1Ext]; rw [dite_eq_right ht64, dite_eq_left rfl]; rfl)
         · rw [OpCode.wp_cmp _ _ rfl] at hwp
-          dsimp only [liftCmp, vals, Arg.val, i32, Ty.hasFloat] at hwp
+          dsimp only [liftCmp, vals, Arg.val, i32] at hwp
           refine ⟨(o.evalBits va.val vb.val, ()), hwp, ?_⟩
           dsimp only [evalSymOpExt, evalSymOp1Ext]
           rw [dite_eq_right ht64, dite_eq_left rfl, pushTup_singleton (t := i32.mask)]
@@ -1919,7 +1918,7 @@ public theorem checkJump0Inc1Ext_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
         | bool | float _ | pair _ _ => simp [checkJump0Inc1Ext] at hChk
       · simp [checkJump0Inc1Ext] at hChk
   | .load _ _ _, _, _, _, _, hChk, _, _ | .store _ _ _, _, _, _, _, hChk, _, _
-  | .call _ _ _ _, _, _, _, _, hChk, _, _ | .jnz _ _ _, _, _, _, _, hChk, _, _
+  | .call _ _ _ _ _, _, _, _, _, hChk, _, _ | .jnz _ _ _, _, _, _, _, hChk, _, _
   | .ret _, _, _, _, _, hChk, _, _ | .exit _ _, _, _, _, _, hChk, _, _
   | .hlt, _, _, _, _, hChk, _, _ | .group _ _, _, _, _, _, hChk, _, _ => by
     dsimp only [checkJump0Inc1Ext] at hChk; cases hChk

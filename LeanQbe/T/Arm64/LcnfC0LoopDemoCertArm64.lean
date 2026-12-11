@@ -31,7 +31,8 @@ public section
 namespace LeanQbe.T.Arm64
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.Arm64.Examples.BenchWindow Kraken
+open LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.Arm64.Examples.BenchWindow
+open Kraken (Labels)
 open LeanQbe.T.LeanLCNF.Runtime.Spec Runtime.Spec.Strings Runtime.Proofs.Lib
 open scoped LeanQbe.T
 
@@ -101,7 +102,7 @@ theorem factLoopArm64_fact25_run :
           (st.data.dmem =⋆ Eq m' ⋆
             region (0x1000#64 - BitVec.ofNat 64 b) b ⋆
             region 0x1000#64 loopArm64PadLen))
-      ⟨s0, Labels.label "l_LeanQbe_T_LeanLCNF_FactLoop_factStr"⟩ :=
+      ⟨s0, Labels.label! "l_LeanQbe_T_LeanLCNF_FactLoop_factStr"⟩ :=
   factLoop_fact25_run_of_abi (arm64BenchAbiWindow 2048 1080536)
     factLoopArm64Cert factLoopArm64_factStr_fnSpec.2 factLoopArm64Cert_maxBound
     (by rw [loopRtBytes_len]; decide)

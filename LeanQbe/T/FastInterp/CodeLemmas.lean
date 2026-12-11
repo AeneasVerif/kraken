@@ -70,6 +70,7 @@ private theorem tflatFiSupported_of_checkTFlatErr (sigs : List SigEntry) (fnName
       simp only [hok, Bool.true_and]
       exact tflatFiSupported_of_checkTFlatErr sigs fnName k h
     · cases h
+  | _, .roAddr _ _, h => by dsimp only [checkTFlatErr] at h; cases h
   | _, .load t _ k, h => by
     dsimp only [checkTFlatErr] at h
     dsimp only [tflatFiSupported]
@@ -86,7 +87,7 @@ private theorem tflatFiSupported_of_checkTFlatErr (sigs : List SigEntry) (fnName
       simp only [hok, Bool.true_and]
       exact tflatFiSupported_of_checkTFlatErr sigs fnName k h
     · cases h
-  | _, .call f bs _ k, h => by
+  | _, .call f bs _ k _, h => by
     dsimp only [checkTFlatErr] at h
     dsimp only [tflatFiSupported]
     split at h
@@ -94,6 +95,27 @@ private theorem tflatFiSupported_of_checkTFlatErr (sigs : List SigEntry) (fnName
       simp only [hok, Bool.true_and]
       exact tflatFiSupported_of_checkTFlatErr sigs fnName k h
     · cases h
+  | _, .callTable tbl (as := as) bs _ _ k, h => by
+    dsimp only [checkTFlatErr] at h
+    split at h
+    · cases h
+    · rename_i hlen
+      have hlen' : as.length < 65536 ∧ bs.length < 65536 := by
+        simpa [Bool.and_eq_true, decide_eq_true_eq] using hlen
+      cases hf : tbl.targets.find? (fun f => !sigs.any (SigEntry.beq (f, as, bs))) with
+      | some _ => rw [hf] at h; cases h
+      | none =>
+        rw [hf] at h
+        have hall : tbl.targets.all (fun f => sigs.any (SigEntry.beq (f, as, bs))) = true := by
+          rw [List.all_eq_true]
+          intro f hmem
+          have hnot := List.find?_eq_none.mp hf f hmem
+          cases hsig : sigs.any (SigEntry.beq (f, as, bs)) with
+          | true => rfl
+          | false => exact absurd (by simp [hsig]) hnot
+        simp only [tflatFiSupported, Bool.and_eq_true, decide_eq_true_eq]
+        exact ⟨⟨⟨hlen'.1, hlen'.2⟩, hall⟩, tflatFiSupported_of_checkTFlatErr sigs fnName k h⟩
+  | _, .stackalloc _ _ _ _ _, h => by cases h
   | _, .jnz _ t e, h => by
     dsimp only [checkTFlatErr, bind, Except.bind] at h
     cases ht : checkTFlatErr sigs fnName t with
@@ -183,7 +205,7 @@ private theorem emit_wfMeta (sigs : List SigEntry) (fnTable : List FnEntry)
     · exact emit_wfMeta sigs fnTable fnMeta caller htbl h32
         (base + (emitStore ctx.depth v a).length) ctx k
         hft (by omega) (by omega) hlbls hsup.2 hk hreq
-  | _, base, ctx, .call f (as := as) bs args k, hft, hlo, hhi, hlbls, hsup, ins, hmem, hreq => by
+  | _, base, ctx, .call f (as := as) bs args k _, hft, hlo, hhi, hlbls, hsup, ins, hmem, hreq => by
     dsimp only [emit] at hmem
     simp only [List.mem_append, List.mem_singleton] at hmem
     dsimp only [size] at hhi
@@ -202,6 +224,32 @@ private theorem emit_wfMeta (sigs : List SigEntry) (fnTable : List FnEntry)
       exact hmeta
     · exact emit_wfMeta sigs fnTable fnMeta caller htbl h32
         (base + (emitArgsTo ctx.depth ctx.depth args).length + 1) (ctx.pushDepth bs.length) k
+        hft (by omega) (by rw [ctx_pushDepth_toDepth]; omega) hlbls hsup.2 hk hreq
+  | _, base, ctx, .callTable tbl (as := as) bs idx args k, hft, hlo, hhi, hlbls, hsup, ins,
+      hmem, hreq => by
+    dsimp only [emit] at hmem
+    simp only [List.mem_append, List.mem_singleton] at hmem
+    dsimp only [size] at hhi
+    simp only [tflatFiSupported, Bool.and_eq_true] at hsup
+    have hlenA : (emitArgsTo ctx.depth ctx.depth args).length = as.length :=
+      emitArgsTo_length ctx.depth ctx.depth args
+    have hlenI : (materializeArg ctx.depth (ctx.depth + as.length) idx).1.length =
+        argImmCost idx := by
+      cases idx <;> rfl
+    rcases hmem with ((hpreA | hpreI) | rfl) | hk
+    · exact emitArgsTo_wfMeta fnMeta caller ctx.depth ctx.depth args hpreA hreq
+    · exact materializeArg_wfMeta fnMeta caller hpreI hreq
+    · cases hct : lookupCallTableIdx ctx.ctTable tbl as bs with
+      | none =>
+        rw [hct] at hreq
+        exact instr_nonCall_wf_of_reqSlots fnMeta caller hreq trivial
+      | some tblIdx =>
+        rw [hct] at hreq
+        exact instr_nonCall_wf_of_reqSlots fnMeta caller hreq trivial
+    · exact emit_wfMeta sigs fnTable fnMeta caller htbl h32
+        (base + (emitArgsTo ctx.depth ctx.depth args).length +
+          (materializeArg ctx.depth (ctx.depth + as.length) idx).1.length + 1)
+        (ctx.pushDepth bs.length) k
         hft (by omega) (by rw [ctx_pushDepth_toDepth]; omega) hlbls hsup.2 hk hreq
   | _, base, ctx, .jnz c t e, hft, hlo, hhi, hlbls, hsup, ins, hmem, hreq => by
     cases c with
@@ -245,7 +293,8 @@ private theorem emit_wfMeta (sigs : List SigEntry) (fnTable : List FnEntry)
   | _, _, ctx, .ret vs, _, _, _, _, _, _, hmem, hreq =>
     emitRet_wfMeta fnMeta caller ctx.depth vs hmem hreq
   | _, _, _, .exit _ _, _, _, _, _, _, ins, hmem, hreq
-  | _, _, _, .hlt, _, _, _, _, _, ins, hmem, hreq => by
+  | _, _, _, .hlt, _, _, _, _, _, ins, hmem, hreq
+  | _, _, _, .stackalloc _ _ _ _ _, _, _, _, _, _, ins, hmem, hreq => by
     simp only [emit, List.mem_singleton] at hmem; subst hmem
     exact instr_nonCall_wf_of_reqSlots fnMeta caller hreq trivial
   | _, base, ctx, .group (sig := sig) bodies k, hft, hlo, hhi, hlbls, hsup, ins, hmem, hreq => by
@@ -434,7 +483,7 @@ private theorem reifyCheckFns_ok_iff (sigs : List SigEntry) :
 
 /-- Per-function compilation record produced by `compile` / `compileFlat`. -/
 structure CompiledTFlatFnSpec (P : Prog) (fnTable : List FnEntry) (fnMeta : Array (Nat × Nat))
-    (idx : Nat) (fn : TFlatFn) (info : FnInfo) : Prop where
+    (ctTable : List CallTableKey) (idx : Nat) (fn : TFlatFn) (info : FnInfo) : Prop where
   getInfo : P.fns[idx]? = some info
   getName : P.fnNames[idx]? = some fn.name
   codeLenPos : 0 < info.codeLen.toNat
@@ -445,20 +494,22 @@ structure CompiledTFlatFnSpec (P : Prog) (fnTable : List FnEntry) (fnMeta : Arra
   arityLeSlots : info.arity.toNat ≤ info.numSlots.toNat
   slotsLt65536 : info.numSlots.toNat < 65536
   codeAt : CodeAt P info.entry.toNat
-    { depth := fn.as.length, lbls := [], fnTable := fnTable } fn.body
+    { depth := fn.as.length, lbls := [], fnTable := fnTable, ctTable := ctTable } fn.body
   codeLenEq : info.codeLen.toNat =
-    (emit info.entry.toNat { depth := fn.as.length, lbls := [], fnTable := fnTable }
+    (emit info.entry.toNat
+      { depth := fn.as.length, lbls := [], fnTable := fnTable, ctTable := ctTable }
       fn.body).length
   reqSlotsOk : ∀ ins ∈ emit info.entry.toNat
-      { depth := fn.as.length, lbls := [], fnTable := fnTable } fn.body,
+      { depth := fn.as.length, lbls := [], fnTable := fnTable, ctTable := ctTable } fn.body,
     instrReqSlots fnMeta info.retCount.toNat ins ≤ info.numSlots.toNat
 
 /-- Per-function compilation record produced by `compile` (on `Module` `Fn`). -/
 abbrev CompiledFnSpec (P : Prog) (fnTable : List FnEntry) (fnMeta : Array (Nat × Nat))
-    (idx : Nat) (fn : Fn) (info : FnInfo) : Prop :=
-  CompiledTFlatFnSpec P fnTable fnMeta idx (fnToTFlatFn fn) info
+    (ctTable : List CallTableKey) (idx : Nat) (fn : Fn) (info : FnInfo) : Prop :=
+  CompiledTFlatFnSpec P fnTable fnMeta ctTable idx (fnToTFlatFn fn) info
 
-private theorem compileTFlatFnsLoop_spec (fnTable : List FnEntry) (fnMeta : Array (Nat × Nat)) :
+private theorem compileTFlatFnsLoop_spec (fnTable : List FnEntry) (fnMeta : Array (Nat × Nat))
+    (ctTable : List CallTableKey) (callTables : Array (Array UInt32)) :
     ∀ (rest : List TFlatFn) (codeAcc : Array Instr) (infoAcc : Array FnInfo)
       (nameAcc : Array String) {P : Prog},
     infoAcc.size = nameAcc.size →
@@ -467,16 +518,18 @@ private theorem compileTFlatFnsLoop_spec (fnTable : List FnEntry) (fnMeta : Arra
       ∃ info, infoAcc[i]? = some info ∧ 0 < info.codeLen.toNat ∧
         info.entry.toNat + info.codeLen.toNat ≤ codeAcc.size ∧
         info.arity.toNat ≤ info.numSlots.toNat) →
-    compileTFlatFnsLoop fnTable fnMeta rest codeAcc infoAcc nameAcc = .ok P →
+    compileTFlatFnsLoop fnTable fnMeta ctTable callTables rest codeAcc infoAcc nameAcc = .ok P →
     P.code.size < 2 ^ 32 ∧
     P.fns.size < 2 ^ 32 ∧
+    P.callTables = callTables ∧
+    P.callTables.size < 2 ^ 32 ∧
     P.fns.size = infoAcc.size + rest.length ∧
     P.fnNames.size = nameAcc.size + rest.length ∧
     codeAcc.size ≤ P.code.size ∧
     (∀ i, i < codeAcc.size → P.code[i]? = codeAcc[i]?) ∧
     (∀ i, i < infoAcc.size → P.fns[i]? = infoAcc[i]? ∧ P.fnNames[i]? = nameAcc[i]?) ∧
     (∀ j fn, j < rest.length → rest[j]? = some fn →
-      ∃ info, CompiledTFlatFnSpec P fnTable fnMeta (infoAcc.size + j) fn info)
+      ∃ info, CompiledTFlatFnSpec P fnTable fnMeta ctTable (infoAcc.size + j) fn info)
   | [], codeAcc, infoAcc, nameAcc, P, _, _, _, hloop => by
     dsimp only [compileTFlatFnsLoop] at hloop
     split at hloop
@@ -486,12 +539,12 @@ private theorem compileTFlatFnsLoop_spec (fnTable : List FnEntry) (fnMeta : Arra
       subst hloop
       have h32' := bool_eq_true_of_not_eq_false h32
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h32'
-      exact ⟨h32'.1, h32'.2, by simp, by simp, Nat.le_refl _, fun _ _ => rfl,
+      exact ⟨h32'.1.1, h32'.1.2, rfl, h32'.2, by simp, by simp, Nat.le_refl _, fun _ _ => rfl,
         fun _ _ => ⟨rfl, rfl⟩, fun j _ hj _ => by simp at hj⟩
   | fn :: rest, codeAcc, infoAcc, nameAcc, P, hsz, hlen65, hacc, hloop => by
     dsimp only [compileTFlatFnsLoop] at hloop
     have hfn65 := hlen65 fn (List.mem_cons_self)
-    cases hstep : compileTFlatStep fnTable fnMeta codeAcc.size fn with
+    cases hstep : compileTFlatStep fnTable fnMeta codeAcc.size fn ctTable with
     | error e => rw [hstep] at hloop; cases hloop
     | ok res =>
       rw [hstep] at hloop
@@ -503,7 +556,8 @@ private theorem compileTFlatFnsLoop_spec (fnTable : List FnEntry) (fnMeta : Arra
       split at hstep; · cases hstep
       rename_i hce
       cases hstep
-      let ctx0 : Ctx := { depth := fn.as.length, lbls := [], fnTable := fnTable }
+      let ctx0 : Ctx :=
+        { depth := fn.as.length, lbls := [], fnTable := fnTable, ctTable := ctTable }
       let fnCode := emit codeAcc.size ctx0 fn.body
       let numSlots := computeNumSlots fnMeta fn.as.length fn.rs.length fnCode
       have hns' : numSlots < 65536 := by
@@ -519,8 +573,8 @@ private theorem compileTFlatFnsLoop_spec (fnTable : List FnEntry) (fnMeta : Arra
         retCount := UInt16.ofNat fn.rs.length
         numSlots := UInt16.ofNat numSlots
       }
-      change compileTFlatFnsLoop fnTable fnMeta rest (codeAcc ++ fnCode.toArray)
-        (infoAcc.push info0) (nameAcc.push fn.name) = .ok P at hloop
+      change compileTFlatFnsLoop fnTable fnMeta ctTable callTables rest
+        (codeAcc ++ fnCode.toArray) (infoAcc.push info0) (nameAcc.push fn.name) = .ok P at hloop
       have hinfoEntry : info0.entry.toNat = codeAcc.size := by
         dsimp only [info0]; rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
       have hinfoLen : info0.codeLen.toNat = fnCode.length := by
@@ -552,15 +606,16 @@ private theorem compileTFlatFnsLoop_spec (fnTable : List FnEntry) (fnMeta : Arra
           subst heq
           simp only [Array.getElem?_push_size]
           exact ⟨info0, rfl, by omega, by omega, by omega⟩
-      have hih := compileTFlatFnsLoop_spec fnTable fnMeta rest (codeAcc ++ fnCode.toArray)
-        (infoAcc.push info0) (nameAcc.push fn.name) (by simp [hsz])
+      have hih := compileTFlatFnsLoop_spec fnTable fnMeta ctTable callTables rest
+        (codeAcc ++ fnCode.toArray) (infoAcc.push info0) (nameAcc.push fn.name) (by simp [hsz])
         (fun f hf => hlen65 f (List.mem_cons_of_mem fn hf)) hacc' hloop
-      rcases hih with ⟨hc32, hf32, hfLen, hnLen, hcodeLe, hcodeAt, hprev, hrest⟩
+      rcases hih with ⟨hc32, hf32, hctEq, hct32, hfLen, hnLen, hcodeLe, hcodeAt, hprev, hrest⟩
       have hcodeLeSelf : codeAcc.size ≤ P.code.size := Nat.le_trans (by omega) hcodeLe
       have hcodeEq : ∀ i, i < codeAcc.size → P.code[i]? = codeAcc[i]? := by
         intro i hi
         rw [hcodeAt i (by omega), Array.getElem?_append_left hi]
-      refine ⟨hc32, hf32, by rw [Array.size_push] at hfLen; simp only [List.length_cons]; omega,
+      refine ⟨hc32, hf32, hctEq, hct32,
+        by rw [Array.size_push] at hfLen; simp only [List.length_cons]; omega,
         by rw [Array.size_push] at hnLen; simp only [List.length_cons]; omega,
         hcodeLeSelf, hcodeEq, ?_, ?_⟩
       · intro i hi
@@ -616,15 +671,18 @@ private theorem compile_meta_aux {M : Module} {P : Prog} (h : compile M = .ok P)
     let sigs := M.fns.map Fn.sig
     let fnTable := M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)
     let fnMeta := (M.fns.map fun fn => (fn.as.length, fn.rs.length)).toArray
+    let ctKeys := collectFnsCallTables (M.fns.map fnToTFlatFn)
     M.externs = [] ∧ (P.fnNames.toList).Nodup ∧
     (∀ fn ∈ M.fns, fn.as.all tyFiSupported = true ∧ fn.rs.all tyFiSupported = true ∧
       fn.as.length < 65536 ∧ fn.rs.length < 65536 ∧
       (reifyFunc fn.body).wfCheck (pushTypes fn.as []) [] = true ∧
       tflatFiSupported sigs (reifyFunc fn.body) = true) ∧
     P.code.size < 2 ^ 32 ∧ P.fns.size < 2 ^ 32 ∧
+    P.callTables = resolveCallTables fnTable ctKeys ∧
+    P.callTables.size < 2 ^ 32 ∧
     P.fns.size = M.fns.length ∧ P.fnNames.size = M.fns.length ∧
     (∀ idx fn, idx < M.fns.length → M.fns[idx]? = some fn →
-      ∃ info, CompiledFnSpec P fnTable fnMeta idx fn info) := by
+      ∃ info, CompiledFnSpec P fnTable fnMeta ctKeys idx fn info) := by
   dsimp only [compile] at h
   split at h; · cases h
   rename_i hex
@@ -650,29 +708,36 @@ private theorem compile_meta_aux {M : Module} {P : Prog} (h : compile M = .ok P)
         (flatFns.map fun fn => (fn.as.length, fn.rs.length)).toArray =
           (M.fns.map fun fn => (fn.as.length, fn.rs.length)).toArray := by
       rw [hFlatEq, List.map_map]; rfl
+    have hctKeysEq :
+        collectFnsCallTables flatFns = collectFnsCallTables (M.fns.map fnToTFlatFn) := by
+      rw [hFlatEq]
     have hloop := compileTFlatFnsLoop_spec
       (flatFns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs))
       (flatFns.map fun fn => (fn.as.length, fn.rs.length)).toArray
+      (collectFnsCallTables flatFns)
+      (resolveCallTables (flatFns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs))
+        (collectFnsCallTables flatFns))
       flatFns #[] #[] #[] rfl
       (fun ff hm => by
         rw [hFlatEq] at hm
         obtain ⟨fn, hfn, rfl⟩ := List.mem_map.mp hm
         exact ⟨(hallSpec fn hfn).2.2.1, (hallSpec fn hfn).2.2.2.1⟩)
       (fun i hi => by simp at hi) h
-    rcases hloop with ⟨hc32, hf32, hfLen, hnLen, _, _, _, hspec⟩
+    rcases hloop with ⟨hc32, hf32, hctEq, hct32, hfLen, hnLen, _, _, _, hspec⟩
     have hfLen' : P.fns.size = M.fns.length := by
       rw [hfLen, Array.size_empty, Nat.zero_add, hFlatEq, List.length_map]
     have hnLen' : P.fnNames.size = M.fns.length := by
       rw [hnLen, Array.size_empty, Nat.zero_add, hFlatEq, List.length_map]
     have hspec' : ∀ idx fn, idx < M.fns.length → M.fns[idx]? = some fn →
         ∃ info, CompiledFnSpec P (M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs))
-          (M.fns.map fun fn => (fn.as.length, fn.rs.length)).toArray idx fn info := by
+          (M.fns.map fun fn => (fn.as.length, fn.rs.length)).toArray
+          (collectFnsCallTables (M.fns.map fnToTFlatFn)) idx fn info := by
       intro idx fn hi hget
       have hff : flatFns[idx]? = some (fnToTFlatFn fn) := by
         rw [hFlatEq, List.getElem?_map, hget]; rfl
       have hlt : idx < flatFns.length := by rw [hFlatEq, List.length_map]; exact hi
       rcases hspec idx (fnToTFlatFn fn) hlt hff with ⟨info, hs⟩
-      rw [Array.size_empty, Nat.zero_add, htblEq, hmetaEq] at hs
+      rw [Array.size_empty, Nat.zero_add, htblEq, hmetaEq, hctKeysEq] at hs
       exact ⟨info, hs⟩
     have hnamesEq : P.fnNames.toList = M.fns.map Fn.name := by
       apply List.ext_getElem?
@@ -690,7 +755,8 @@ private theorem compile_meta_aux {M : Module} {P : Prog} (h : compile M = .ok P)
       dsimp only [Module.namesNodup, Module.names] at hnodup
       rw [hexEmpty, List.map_nil, List.append_nil] at hnodup
       exact hnodup
-    exact ⟨hexEmpty, hnodupNames, hallSpec, hc32, hf32, hfLen', hnLen', hspec'⟩
+    rw [htblEq, hctKeysEq] at hctEq
+    exact ⟨hexEmpty, hnodupNames, hallSpec, hc32, hf32, hctEq, hct32, hfLen', hnLen', hspec'⟩
 
 private theorem checkTFlatFns_ok_iff_reify (sigs : List SigEntry) :
     ∀ (fns : List TFlatFn),
@@ -736,7 +802,7 @@ private theorem checkTFlatFns_ok_iff_reify (sigs : List SigEntry) :
 `wfCheck`-valid, with zero `reifyFunc` / `denoteFunc` round-trips. -/
 theorem compileFlat_eq_compile (externs : List Extern) (exits : List Sym)
     (fns : List TFlatFn) (hwf : ∀ f ∈ fns, f.wfCheck = true) :
-    compileFlat externs fns = compile ⟨fns.map TFlatFn.toFn, externs, exits⟩ := by
+    compileFlat externs fns = compile ⟨fns.map TFlatFn.toFn, externs, exits, []⟩ := by
   dsimp only [compileFlat, compile]
   have hndEq : checkTFlatNamesNodup externs fns =
       ({ fns := fns.map TFlatFn.toFn, externs := externs, exits := exits } :
@@ -764,10 +830,11 @@ theorem compileFlat_eq_compile (externs : List Extern) (exits : List Sym)
 /-- Compiled bytecode programs satisfy `Prog.wf P = true`. -/
 theorem compile_wf {M : Module} {P : Prog} (h : compile M = .ok P) : Prog.wf P = true := by
   have hm := compile_meta_aux h
-  rcases hm with ⟨_, hnodupNames, hallSpec, hc32, hf32, hfLen, hnLen, hspec⟩
+  rcases hm with ⟨_, hnodupNames, hallSpec, hc32, hf32, _, _, hfLen, hnLen, hspec⟩
   let sigs := M.fns.map Fn.sig
   let fnTable := M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)
   let fnMeta := (M.fns.map fun fn => (fn.as.length, fn.rs.length)).toArray
+  let ctKeys := collectFnsCallTables (M.fns.map fnToTFlatFn)
   have htbl : ∀ f as bs, sigs.any (SigEntry.beq (f, as, bs)) = true →
       ∃ idx, lookupFnIdx fnTable f as bs = some idx ∧
         idx < 2 ^ 32 ∧ (fnMeta[idx]?).isSome = true := by
@@ -822,13 +889,14 @@ theorem compile_wf {M : Module} {P : Prog} (h : compile M = .ok P) : Prog.wf P =
   have hsupFn := (hallSpec (M.fns[idx]) hmemFn).2.2.2.2.2
   have hwfr : wfRange P.code P.fns info info.entry.toNat info.codeLen.toNat = true := by
     have hCodeLen : info.codeLen.toNat =
-        (emit info.entry.toNat { depth := (M.fns[idx]).as.length, lbls := [], fnTable := fnTable }
+        (emit info.entry.toNat
+          { depth := (M.fns[idx]).as.length, lbls := [], fnTable := fnTable, ctTable := ctKeys }
           (reifyFunc (M.fns[idx]).body)).length := hs.codeLenEq
     have hAt : CodeAt P info.entry.toNat
-        { depth := (M.fns[idx]).as.length, lbls := [], fnTable := fnTable }
+        { depth := (M.fns[idx]).as.length, lbls := [], fnTable := fnTable, ctTable := ctKeys }
         (reifyFunc (M.fns[idx]).body) := hs.codeAt
     have hReq : ∀ ins ∈ emit info.entry.toNat
-        { depth := (M.fns[idx]).as.length, lbls := [], fnTable := fnTable }
+        { depth := (M.fns[idx]).as.length, lbls := [], fnTable := fnTable, ctTable := ctKeys }
         (reifyFunc (M.fns[idx]).body),
         instrReqSlots fnMeta info.retCount.toNat ins ≤ info.numSlots.toNat := hs.reqSlotsOk
     rw [hCodeLen]
@@ -836,7 +904,8 @@ theorem compile_wf {M : Module} {P : Prog} (h : compile M = .ok P) : Prog.wf P =
     intro ins hins
     apply instr_wf_of_meta hmetaLink
     exact emit_wfMeta sigs fnTable fnMeta info htbl hs.codeLt32
-      info.entry.toNat { depth := (M.fns[idx]).as.length, lbls := [], fnTable := fnTable }
+      info.entry.toNat
+      { depth := (M.fns[idx]).as.length, lbls := [], fnTable := fnTable, ctTable := ctKeys }
       (reifyFunc (M.fns[idx]).body) rfl (Nat.le_refl _)
       (by rw [← emit_length info.entry.toNat, ← hCodeLen]; exact Nat.le_refl _)
       (fun _ hmem => by simp at hmem) hsupFn hins (hReq ins hins)
@@ -913,10 +982,11 @@ theorem compile_fn_info {M : Module} {P : Prog} (h : compile M = .ok P) {fn : Fn
       info.numSlots.toNat < 65536 ∧
       CodeAt P info.entry.toNat
         { depth := fn.as.length, lbls := [],
-          fnTable := M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs) }
+          fnTable := M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs),
+          ctTable := collectFnsCallTables (M.fns.map fnToTFlatFn) }
         (reifyFunc fn.body) := by
   have hm := compile_meta_aux h
-  rcases hm with ⟨_, hnodupNames, hallSpec, _, _, hfLen, hnLen, hspec⟩
+  rcases hm with ⟨_, hnodupNames, hallSpec, _, _, _, _, hfLen, hnLen, hspec⟩
   rcases List.getElem_of_mem hfn with ⟨idx, hlt, hfeq⟩
   have hfnGet : M.fns[idx]? = some fn := by rw [← hfeq]; exact List.getElem?_eq_getElem hlt
   rcases hspec idx fn hlt hfnGet with ⟨info, hs⟩
@@ -927,11 +997,50 @@ theorem compile_fn_info {M : Module} {P : Prog} (h : compile M = .ok P) {fn : Fn
   have hCodeLen : info.codeLen.toNat =
       (emit info.entry.toNat
         { depth := fn.as.length, lbls := [],
-          fnTable := M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs) }
+          fnTable := M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs),
+          ctTable := collectFnsCallTables (M.fns.map fnToTFlatFn) }
         (reifyFunc fn.body)).length := hs.codeLenEq
   exact ⟨idx, info, hfnGet, hs.getInfo, hs.getName, hfind, hsup.1, hsup.2.1, hsup.2.2.1,
     hsup.2.2.2.1, hsup.2.2.2.2.1, hsup.2.2.2.2.2,
     (by rw [hCodeLen, emit_length]; rfl), hs.codeBounds, hs.codeLt32,
     hs.arityEq, hs.retCountEq, hs.arityLeSlots, hs.slotsLt65536, hs.codeAt⟩
+
+/-- Call-table resolution and size bound after `compile M = .ok P`. -/
+theorem compile_callTables_eq {M : Module} {P : Prog} (h : compile M = .ok P) :
+    P.callTables = resolveCallTables
+      (M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs))
+      (collectFnsCallTables (M.fns.map fnToTFlatFn)) ∧
+      P.callTables.size < 2 ^ 32 := by
+  rcases compile_meta_aux h with ⟨_, _, _, _, _, hct, hct32, _, _, _⟩
+  exact ⟨hct, hct32⟩
+
+private theorem compileTFlatFnsLoop_fnStackBytes (fnTable : List FnEntry)
+    (fnMeta : Array (Nat × Nat)) (ctTable : List CallTableKey)
+    (callTables : Array (Array UInt32)) :
+    ∀ (fns : List TFlatFn) (cAcc : Array Instr) (iAcc : Array FnInfo)
+      (nAcc : Array String) {P : Prog},
+      compileTFlatFnsLoop fnTable fnMeta ctTable callTables fns cAcc iAcc nAcc = .ok P →
+      P.fnStackBytes = #[]
+  | [], _, _, _, _, h => by
+    unfold compileTFlatFnsLoop at h; split at h; · cases h
+    · cases h; rfl
+  | fn :: rest, cAcc, iAcc, nAcc, _, h => by
+    unfold compileTFlatFnsLoop at h
+    cases hs : compileTFlatStep fnTable fnMeta cAcc.size fn ctTable with
+    | error _ => rw [hs] at h; cases h
+    | ok t =>
+      rcases t with ⟨cArr, inf, nm⟩; rw [hs] at h
+      exact compileTFlatFnsLoop_fnStackBytes fnTable fnMeta ctTable callTables rest _ _ _ h
+
+theorem compile_fnStackBytes {M : Module} {P : Prog} (h : compile M = .ok P) :
+    P.fnStackBytes = #[] := by
+  dsimp only [compile] at h
+  split at h; · cases h
+  · split at h; · cases h
+    · cases hrf : reifyCheckFns (M.fns.map Fn.sig) M.fns with
+      | error _ => rw [hrf] at h; cases h
+      | ok flatFns =>
+        rw [hrf] at h
+        exact compileTFlatFnsLoop_fnStackBytes _ _ _ _ flatFns #[] #[] #[] h
 
 end LeanQbe.T.FastInterp

@@ -312,7 +312,8 @@ u64 qd_floor(BiPool *pool, QDelta *a) {
 
 /-- Complete self-contained `BigInt` + `BigRat` + `QDelta` QBE module (`40` functions, `0` externs,
 `0` exits, acyclic). -/
-def bigNumMod : Module := ⟨biLimbPrims ++ biCore_fns ++ brCore_fns, [], []⟩
+def bigNumMod : Module :=
+  { fns := biLimbPrims ++ biCore_fns ++ brCore_fns, externs := [], exits := [] }
 
 end
 

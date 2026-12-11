@@ -12,12 +12,13 @@ stages plus pure-Lean assembly:
 1. **Early SSA optimization ([`Opt.lean`](Opt.lean), [`MainFlat.lean`](MainFlat.lean)):**
    `fold → canon → copy → gvn → copy → fold → ifOpt → simplifyGroupFast → peelFast 24 →
    zeroPeelWith (peelBudget := 24) → copy → fold → dceP` (with optional module inlining via
-   `Module.optInline` / `inline_seg!` / `inline_mod!`).
+   `Module.optInline` / `inline_seg!` / `inline_mod!` and hybrid per-call-site `InlineHint` /
+   callee `FnInlineAttr` / `InlineTargetProfile` inlining via [`InlineSitePlan.lean`](InlineSitePlan.lean),
+   `INL-2`).
 2. **Target legalization ([`Legal.lean`](Legal.lean), [`LegalFlat.lean`](LegalFlat.lean)):**
    Lowers source types and operations to each target's `LegalTarget` (`x64LegalTarget`: `[8, 16,
    32, 64]` scalar + `[128, 256, 512]` packed `i32`/`f32` SIMD; `armLegalTarget`: `[8, 16, 32, 64]`
-   scalar only, `VReg := Empty`, with experimental `armNeonTarget` / `armNeonLegalTarget` adding
-   `128`-bit NEON `v4i32` / `.pair` in [`Arm64/VecTarg.lean`](Arm64/VecTarg.lean)), gated by
+   scalar only, `VReg := Empty`), gated by
    `supportsSource`.
 3. **Late mid-end optimization ([`Opt.lean`](Opt.lean), [`Main.lean`](Main.lean), [`MainFlat.lean`](MainFlat.lean)):**
    `divConst`, `memLoad`, `loadGather`, `assumeBits`, `ifOptBits`, `simplifyGroupFast`,
@@ -41,6 +42,74 @@ stages plus pure-Lean assembly:
    *(Older docstrings in `Claims/*/AsmV2.lean` & `ArmXmlSpec.lean` still cite pre-expansion `292`
    XED blocks and `148`/`158` Arm XML rows / `17` groups before `prefetch`/`NOP`/`ADR`/`LDP`-pre-post/
    `LDUR` additions.)*
+
+**IR semantics, CT-by-default, `callTable`, `SIMD1`, `.rodata`, `stackalloc`, and hybrid inlining (`exp/ir-next` 100% landed).**
+**100% of `exp/ir-next` is landed and retired** (Wave 1 `IR-UB`/`CT`, Wave 2 `IC-1..IC-4c`/`CO-1..3`/`LP-4`,
+and Phase 3 `SIMD1`, `RO-1..3`, `SA-1..3`, `SH-1`/`3`/`4`, & `INL-2`). The IR gives `27`
+formerly-undefined structural operations defined results and makes out-of-range `fptoui`/`fptosi`
+unspecified (`IR-UB`). Constant time is the default observation model:
+[`CT/Semantics.lean`](CT/Semantics.lean) (`ObsSem.ctDefault`) records addresses, branch outcomes,
+call/return frames (`ObsSem.onRet`), indirect-call table name and index (`ObsSem.onCallTable` in
+[`WPGen.lean`](WPGen.lean) + `LeakEvent.callTable` in [`CT/Profile.lean`](CT/Profile.lean) /
+[`SemExt/CT.lean`](SemExt/CT.lean), closing duplicate-target secret-index leakage in `a83f495c7`),
+and explicit `OpCode.declassify` releases, with noninterference and pass leak refinement in
+[`CT/SmoothCT.lean`](CT/SmoothCT.lean), [`CT/Refines.lean`](CT/Refines.lean),
+[`CT/PublicFlow.lean`](CT/PublicFlow.lean), and [`CT/OptPublic.lean`](CT/OptPublic.lean). Indirect
+calls use bounded function tables (`CallTable`, `Expr.callTable` in [`IL.lean`](IL.lean),
+`TFlat.callTable` in [`Flat.lean`](Flat.lean), `Target.TablesOk`): `fold` devirtualizes constant
+indices, `Fn.legal_tables_spec`, `Rega.lowerFn_tables_correct`, and
+`BlockLayout.layoutDirs_lowerFn_tables_correct` carry tables through legalization, register
+allocation, and layout, target-generic `*Tables` top-level drivers, compositional linkers, and
+certificates (`IC-4a`, `a83f495c7`: `compileModuleTables*`, `LinkedCertTables`,
+`linkChunksTables_fnSpec*`, [`CallTableLinkTest`](../../LeanQbeTest/T/CallTableLinkTest.lean)) lift
+multi-chunk and cyclic-SCC modules with tables, and **both backends** emit `.text` trampoline
+tables — x86-64 8-byte trampolines (`jmp rel32` + `nop`) with pinned `ElfLower` jumps (`IC-4b`:
+`x64CallTable_spec`, `NativeBridge.x64_tablesOk_of_codeImage` in
+[`Amd64/AsmV2/CodeImageBridge.lean`](Amd64/AsmV2/CodeImageBridge.lean)), and AArch64 4-byte
+trampolines (`IC-4c`, `4dc9b7750`: `armFrame` `callIdxReg? = some (.reg .X9)`, `tableStride = 4`,
+`[adr x16, tbl; add x16, x16, x9, lsl #2; blr x16]` + `[b f]`, `ImageCheck.instrLabel?` `.ADR` arm,
+`armPostPair_lowerFn_tables_correct`, `arm64_tablesOk_of_codeImage` in
+[`Arm64/AsmV2/CodeImageBridge.lean`](Arm64/AsmV2/CodeImageBridge.lean), and
+[`CallTableArm64Test`](../../LeanQbeTest/T/CallTableArm64Test.lean) down to host-free
+`Arm64.Native.byteSem`). `Driver.compileTFlatFnsWith` / `compileFnsWith` (`SH-1`, `9b5e9e3f8`)
+wire table-aware lowering through the standalone driver. **Phase 3 `SIMD1`** (`0b73b6ba8`) adds
+`7` total packed-vector `OpCode`s (`pcmpMask`, `vmovemask`, `splat`, `insertLane`, `extractLane`,
+`perm128`, `permd` in [`Ops.lean`](Ops.lean), zero new `Ty`/`Expr`/`TFlat` constructors, DOIT/DIT
+zero-leakage in [`CT/Profile.lean`](CT/Profile.lean)), `v256 → 2× v128` `Legal` splitting
+(`Legal.legal_v256_to_v128_spec` in [`LegalMemLemmas.lean`](LegalMemLemmas.lean)), and
+`v128`/`v256` `Spill`/`Rega` support (`.vec` loop-latch coalescing, `.w128`/`.w256` slot plocs,
+`Pend.vDf`, `DefFact.vecConst`, and conditional `vzeroupper` proved by `Rega.lowerFn_vzeroupper_spec`
+in [`RegaLemmas4.lean`](RegaLemmas4.lean); tested by
+[`Simd1VectorIrTest`](../../LeanQbeTest/T/Simd1VectorIrTest.lean) and
+[`Simd1VectorIrArm64Test`](../../LeanQbeTest/T/Simd1VectorIrArm64Test.lean)).
+**First-class PIC `.rodata` (`RO-1..3`, `5baedd6bb`, `1729ca707`, `42e883686`)** adds
+`Expr.roAddr`, `TFlat.roAddr`, defaulted `Module.rodata` ([`Module.lean`](Module.lean)),
+`RodataItem`/`RodataDef`/`RoState`/`packRodata` ([`Rodata.lean`](Rodata.lean)), SLRO semantics
+`wpRo` / `Func.wpRo_roFrame` / `wpRo_store_rodata_false` / `wp_iff_wpRo_empty` / `ModuleOkRo`
+([`WP.lean`](WP.lean), [`RodataLemmas.lean`](RodataLemmas.lean), [`ModuleLink.lean`](ModuleLink.lean)),
+`FlatInterp` SLRO `interpFlatRo_sound`, `PrintC` `static const`, dual-arch PIC codegen (x86-64
+`leaq sym(%rip)` & AArch64 `ADRP + ADD :lo12:`), NX `RoCodeImage` `byteSemRo`
+([`Native/RoSpec.lean`](Native/RoSpec.lean), [`Amd64/Native/ByteSemRo.lean`](Amd64/Native/ByteSemRo.lean),
+[`Arm64/Native/ByteSemRo.lean`](Arm64/Native/ByteSemRo.lean): `stepBRo_nx_fault`,
+`spec_byteSemRo_of_fnSpecRo`, `x64RoHostOfBuild_loaded`, `arm64RoHostOfBuild_loaded`), ELF64 `.rodata`
+emission (`toElf64InputRo`/`assembleDirectivesToElf64Ro`), and C0/LeanLCNF `.rodata` lowering
+([`RodataCoreRo1Test`](../../LeanQbeTest/T/RodataCoreRo1Test.lean),
+[`RodataDualArchRo2Test`](../../LeanQbeTest/T/RodataDualArchRo2Test.lean),
+[`RodataC0LcnfRo3Test`](../../LeanQbeTest/T/RodataC0LcnfRo3Test.lean)).
+**Lexically scoped `stackalloc` (`SA-1..3`, `4486886b4`, `f8b14fdd7`, `9cc1c2e37`)** adds
+`Expr.stackalloc` & `TFlat.stackalloc` (Decision D5: `StackAllocOk`, isolated body label context
+`D = [done]`, `wp`/`wpRo` separation-logic rules, `FlatInterp` `interpModuleStack_sound`,
+`Hints.{allocBytes,slabBaseSlot,slabSlots}`, and dual-arch `x64SpOff`/`armSpOff` slab lowering in
+[`StackAllocContTest`](../../LeanQbeTest/T/StackAllocContTest.lean)), C0/C++0 `.memOnly` local
+struct/array/RAII lowering (`SA-2`, [`Frontend/C0/CompileSound.lean`](Frontend/C0/CompileSound.lean)),
+and `Pack64VM` `stackAddr` opcode `132` + `CallBank.sp` (`SA-3`,
+[`FastInterp/CompileStackSound.lean`](FastInterp/CompileStackSound.lean)).
+**Hybrid Inlining (`INL-2`, `c2a2d7d0d`)** threads per-call-site `InlineHint` (`.auto`|`.inline`|
+`.noinline`|`.alwaysInline`) and callee `FnInlineAttr` across PHOAS/`TFlat`/legalization/passes/codecs
+with the 3-level precedence lattice `InlineHint > FnInlineAttr > InlineTargetProfile`
+([`InlineSitePlan.lean`](InlineSitePlan.lean), [`InlineSitePlanLemmas.lean`](InlineSitePlanLemmas.lean):
+`Module.optInlineSiteFor_ok`, `compile_sound_inlineSitePlan`,
+[`Inl2CallSiteHintTest`](../../LeanQbeTest/T/Inl2CallSiteHintTest.lean)).
 
 ---
 
@@ -112,10 +181,11 @@ through `LeanQbe.Attest.runExec` (`.auto` native JIT, `.interpOnly` verified VM 
 
 ```bash
 # Run standalone native JIT + W^X / host=none / .kernelOnly showcases
-(cd examples/native_collatz  && lake build --wfail && lake lean CollatzDemo.lean)
-(cd examples/native_lrat     && lake build --wfail && lake lean LratDemo.lean)
-(cd examples/native_limbs    && lake build --wfail && lake lean Curve25519LimbsDemo.lean)
-(cd examples/native_cec      && bash check.sh)
+(cd tier1 && lake build --wfail NativeExamplesCore NativeExamplesX64)
+(cd tier1 && lake lean Examples/NativeCollatzX64.lean)
+(cd tier1 && lake lean Examples/NativeLratX64.lean)
+(cd tier1 && lake lean Examples/NativeLimbsX64.lean)
+bash scripts/tier1_check.sh --suite examples
 (cd examples/collatz_onefile && lake build --wfail && lake lean CollatzOneFile.lean)
 timeout 600 bash scripts/native_ci.sh
 ```
@@ -149,6 +219,7 @@ Every theorem below is kernel-checked using only Lean's three standard axioms (`
 | Layer / Mode | Level | Headline Theorems & `Claims/` Entrypoints | What Is Proved |
 | :--- | :---: | :--- | :--- |
 | **Core Compiler & Machine Model** | **Assembly** (`∀ Host`) + **QBE** | [`Core/Compiler`](../Claims/Core/Compiler.lean) (`compileModule_sound`, `compileFlatFn_eq_compileFn`, `compileModuleFlat_eq`), [`Core/MachineModel`](../Claims/Core/MachineModel.lean) (`Eventually_iff`, `Eventually_least`, `AbiGprHolds_bits_def`, `link_scc_static`, `link_scc_static_of_scc`, `fnSpec_iff_forall_targetSafe_cptr`), [`MainLink`](MainLink.lean) (`linkCompiled{,List}_fnSpec`) | Target-generic total-correctness preservation (`Func.wp → Target.FnSpec`) across all 4 compiler stages, bit-for-bit flat-vs-PHOAS parity, multi-chunk & cyclic-SCC linear stack-bound linking, and exact XCAP `TargetSafe` equivalence |
+| **Indirect Calls (`callTable`), CT-by-Default, `SIMD1`, `.rodata`, `stackalloc` \& `INL-2`** | **Assembly** (x86-64 + AArch64, `byteSemRo`) + **QBE** | [`MainLink`](MainLink.lean) (`compileModuleTables*`), [`MainCertProof`](MainCertProof.lean) (`LinkedCertTables.fnSpec*`), [`MainLinkScc`](MainLinkScc.lean) (`linkChunksTables_fnSpec*`), [`RegaLemmas4`](RegaLemmas4.lean) (`Rega.lowerFn_tables_correct`, `Rega.lowerFn_vzeroupper_spec`), [`LegalMemLemmas`](LegalMemLemmas.lean) (`Fn.legal_tables_spec`, `Legal.legal_v256_to_v128_spec`), [`BlockLayoutTarget`](BlockLayoutTarget.lean) (`layoutDirs_lowerFn_tables_correct`, `layoutDirs_lowerFn_tables_ro_correct`), [`RodataLemmas`](RodataLemmas.lean) (`wp_iff_wpRo_empty`, `wpRo_roFrame`, `wpRo_store_rodata_false`), [`Native/RoSpec`](Native/RoSpec.lean), [`Amd64/Native/ByteSemRo`](Amd64/Native/ByteSemRo.lean) & [`Arm64/Native/ByteSemRo`](Arm64/Native/ByteSemRo.lean) (`stepBRo_nx_fault`, `spec_byteSemRo_of_fnSpecRo`), [`Amd64/AsmV2/CodeImageBridge`](Amd64/AsmV2/CodeImageBridge.lean) (`x64_tablesOk_of_codeImage`), [`Arm64/AsmV2/CodeImageBridge`](Arm64/AsmV2/CodeImageBridge.lean) (`arm64_tablesOk_of_codeImage`), [`InlineSitePlanLemmas`](InlineSitePlanLemmas.lean) (`Module.optInlineSiteFor_ok`, `compile_sound_inlineSitePlan`), [`Det/RelocLockstep`](Det/RelocLockstep.lean) (`Module.relocCheck_sound`), [`CT/SmoothCT`](CT/SmoothCT.lean) (`Func.smoothCT_noninterference`, `CT.secret_cannot_leak`), [`CT/OptPublic`](CT/OptPublic.lean) (`Func.optPublic_passLeakRefines`) | Dual-arch `callTable` lowering & `CodeImage` `TablesOk`, `callTable`-aware Theorem B determinism, `ObsSem.onCallTable`/`LeakEvent.callTable` CT noninterference, `SIMD1` `v256 → 2× v128` + `vzeroupper`, SLRO `.rodata` + dual-arch NX `byteSemRo`, lexically scoped `stackalloc` (`wp`/`wpRo`/`FlatInterp`/dual-arch `spOff`), and 3-level `InlineHint > FnInlineAttr > InlineTargetProfile` hybrid inlining; headlines in `scripts/headlines.d/{ir_next,amd64}.txt` |
 | **x86-64 & AArch64 Backends (`step1`)** | **Assembly** (`∀ Host`) | [`X64/Compiler`](../Claims/X64/Compiler.lean) (`compile_x64_sound`, `linkedCert_x64_fnSpec`, `x64_{gprSpec,vecSpec,frameSpec,labelClean}`, `x64SupportsOp_parity`), [`Arm64/Compiler`](../Claims/Arm64/Compiler.lean) (`compile_arm64_sound`, `linkedCert_arm64_fnSpec`, `armGprSpec`, `arm_frameSpec`, `armLabelClean`), [`X64/Machine`](../Claims/X64/Machine.lean) & [`Arm64/Machine`](../Claims/Arm64/Machine.lean), plus `isEven`/`recSum`/`tracer` specs & concrete witnesses | SysV (`rsp+8 ≡ 0 (16)`, `rbx/rbp/r12–r15`) & AAPCS64 (`SP % 16 = 0`, `X30 = ra`, `X19–X29`) ABI/frame preservation (requiring 64-bit zero-extended sub-64-bit args in `AbiGprHolds`, with `DF`/`MXCSR`/`x18`/`d8–d15` checked statically at `byteSem` via `abiClean`), verified GPR/SIMD isel, label uniqueness, and non-vacuous mutual-recursion, exit-path, and heap-mutation runs |
 | **Untrusted-Hint `[H1]` Firewall & Layout** | **Assembly** + CI guard | [`RegaLemmas`](RegaLemmas.lean) (`lowerFn_correct`, `lowerFn_labelsUnique`), [`BlockLayoutLemmas`](BlockLayoutLemmas.lean) (`layoutDirs_labelsUnique`), [`Main.lean`](Main.lean) (`PostPairOk`), [`scripts/check_firewall.py`](../../scripts/check_firewall.py) (`check_h1_hints_firewall`) | `Live`/`LiveW62`/`Spill` (and `MainHints`/`MainSplice`) sit **100% outside the TCB**: faulty hints can only cause lowering rejection; CI statically forbids transitive `Live`/`Spill` imports in `Build/*`, `MainCert*`, & `Claims/*` (`12` shrink-only grandfathered legacy `Claims/` files) |
 | **Address-Independent Determinism** | **QBE** & **Assembly** (`∀ Host`) | [`Core/Determinism`](../Claims/Core/Determinism.lean) (`kissat_reloc_checked_420`, `{kissat,bv,vibesat}_solve_bytes_det_ir`, `vibesat_reloc_extendRegions`), [`X64/Determinism`](../Claims/X64/Determinism.lean) & [`Arm64/Determinism`](../Claims/Arm64/Determinism.lean) (`{kissat,bv}_solve_bytes_det_{x64,arm64}`) | Existence of a noncomputable (`Classical.choose`) pure buffer-address-free function `F` predicting return code, SAT model, and masked scalar workspace bytes across all valid `DetBuffersOk` buffer placements (`workPtr % 64 = 0`, `2^40` headroom) and arbitrary `Host` embeddings (`kissat_reloc_checked_420` covers `411` phase fns + `6` entry + `init_ptrs` = all `418/418` live Kissat fns; `vibesat_solve_bytes_det_ir` leaves `hGuestReloc` uninstantiated on any concrete Wasm guest) |
@@ -173,14 +244,23 @@ Every theorem below is kernel-checked using only Lean's three standard axioms (`
   relocatable objects (`relocs ≠ []`), ELF64 container serialization ([`Asm/Elf64.lean`](Asm/Elf64.lean)),
   `Driver.lean` / `leanqbe_run.py`, host linkers (`ld`/`lld`), and OS `mmap`/`mprotect`/icache sit
   outside the formal proofs.
+- **Indirect calls, `.rodata`, `stackalloc`, \& constant time:** `callTable` (`IC-4b`/`IC-4c`),
+  PIC `.rodata` (`RO-1..3`), and lexically scoped `stackalloc` (`SA-1..3`) all lower on both x86-64
+  and AArch64, with `ObsSem.onCallTable` + `LeakEvent.callTable` preventing duplicate-target index
+  leakage in CT semantics; `FastInterp.compileStack` handles `stackalloc` (opcode `132`) while
+  rejecting `roAddr`, `RB64` still rejects `callTable`/`stackalloc`/`roAddr`, `PrintQbe` supports
+  at most one return value for table calls, and while the RV32IM backend (`Rv32/CtCompileProof.lean`
+  `CT-3A` + Bao1x `CT-2`/`CT-3` end-to-end silicon) proves end-to-end CT preservation, x86-64/AArch64 `PassLeakRefines` is proved only for
+  `OptPublic` and pass combinators (not `fold`, `gvn`, legalization, or register allocation).
 - **Floating-point, SIMD, & syscall scope:** Scalar floating-point is unsupported (`Ty.float` fails
   `Isa.isLegalTy`/`hasBank`; only 128-bit packed `f32` `fadd`/`fsub` exist on x64 `IselVec`, and
-  `abiClean` rejects SSE FP `addps`/`subps` on `byteSem`). `Amd64/AsmV2/Codec` excludes
-  `AvxOperation` and high-byte `%ah..%dh`; `Arm64/AsmV2/Encode` is scalar-only (`armLegalTarget`,
-  `VReg := Empty`; experimental `armNeonTarget` in [`Arm64/VecTarg.lean`](Arm64/VecTarg.lean) is
-  separate from `AsmV2`) and excludes `BFM`/`BIC_s`/`BICS_s`/`EON_s`. The IR has no syscalls,
-  threads, exceptions, or heap allocator — all memory enters as caller-provided flat byte buffers
-  or declared `exit`s.
+  `abiClean` rejects SSE FP `addps`/`subps` on `byteSem`). `SIMD1` (`0b73b6ba8`) adds `7` total
+  packed-vector `OpCode`s, `v256 → 2× v128` legalization, and `v128`/`v256` `Spill`/`Rega` with
+  conditional `vzeroupper`, while `Amd64/AsmV2/Codec` still excludes `AvxOperation` and high-byte
+  `%ah..%dh`, `Arm64/AsmV2/Encode` is scalar-only (`armLegalTarget`, `VReg := Empty`) and excludes
+  `BFM`/`BIC_s`/`BICS_s`/`EON_s`, and `FastInterp` treats vector ops as unsupported. The IR has no
+  syscalls, threads, exceptions, or heap allocator — all memory enters as caller-provided flat byte
+  buffers or declared `exit`s.
 - **Execution runtime & Lean kernel:** Lean 4's kernel is trusted everywhere; `runExec` native JIT
   (`.nativeOnly`) additionally trusts the `23`-line `W^X` C loader ([`native/LeanQbeNative.lean`](../../native/LeanQbeNative.lean)),
   Kraken, and the host CPU; `.interpOnly` trusts Lean's compiler/runtime (`interpFlatCallBA`,
@@ -256,11 +336,25 @@ between `.s` and `obj-certified` (`92,541` / `82,976` at `4f358198b`).
 
 ## Layout & Further Reading
 
+*Build-speedup, `.olean` diet, & Wave-0/1 consolidation (`9563fa758..415d4a2c6`):* Diet PRs across the core compiler,
+`FastInterp`, `CheckCore.Proofs`, and `Rv32`/`Bao1x` cut public `.olean` sizes and cold elaboration
+time while enforcing `0` simp-bombs repo-wide across `8,244` files (`ccf59eb95`): `LegalCheck2` + `LegalCheck3b` (`12.20 → 0.26 MB`,
+`-97.88%`, `4.09×` faster, `ac402e425`), `OptFlatBranchLemmas{,0}` + `LegalWpBaseLemmas` +
+`OptFlatLoopLemmas2` (`24.99 → 0.45 MB`, `-98.21%`, `5.33×` faster, `0b1d35ddc`),
+`CondThreadOptLemmas` (`7.09 → 0.71 MiB`, `-89.94%`, `97ef7584b`) + `OptFlat{PathCond,Cfg}Lemmas` (`1.52×`
+faster, `a2a489bce`), `Det.RelocBoundary` (`-93.9%`, `333fddbc4`), `Arm64.{Regs,IselLemmas3{a,}}` (`7.96 → 0.27 MB`, `-96.56%`, `2.45×` faster,
+`f5bafefeb`), `FastInterp` MemKernels/Float64/FuseLive/Wave-4 (`24.28 → 6.30 MiB`, `-74.0%`, `535d1ea44`; `-17.25 MB`, `-90.9%`, `1d22a7947`),
+`Cpc.CheckCore.Proofs` (`37.51 → 3.85 MB`, `-89.7%`, `2.80×` faster / `DagBridges 5.21×`, `e26611e0c`),
+and `Rv32`/`Bao1x` (`SumArray32Spec`/`DecodeBridge`/`DecodeDatapath` `13.30 → 0.43 MB`, `-96.74%`, `ab4c561b7`; `CompileDefs -76.5%`, `91f1db4e7`; `Core.olean.private -50.5%`, `8d0ae5baf`), plus Wave-1 `314da47a1` (`ByteSemRoCommon`, `NativeBridgeCommon`, `CtSemCommon`, `-1,541` ISA LOC) and shared [`OracleDecoder`](OracleDecoder.lean) (`784cffa9b`, `-7,228` LOC), with `RegaLabClean` (`~103 KB`, label names split into
+`RegaLabNames`) and `LegalCheck3a` (`~85 KB`) preserved through `SIMD1`, `RO-1..3`, `SA-1..3`, and
+`INL-2`.
+
 | Path | Contents |
 | :--- | :--- |
-| [`LeanQbe/T/`](.) (`289` root `.lean` files) | Core IR (`IL`, `Flat`, `WP`), `Target`, staged mid-end (`Opt*`, `Legal*`, `Main`, `MainFlat`), checked `Rega*` + untrusted `Live*`/`Spill*`/`MainHints`, `BlockLayout*`, compositional certs (`MainLink*`, `MainCert*`, `LinkLfp`), and CLI `Driver` |
-| [`Amd64/`](Amd64/) (`443` files) & [`Arm64/`](Arm64/) (`420` files) | Target `Isa`/`Targ`/`Frame`/`Isel*`/`BlockLayout` backends (`Arm64/VecTarg` adds experimental NEON), `AsmV2/` (`29` x64 XED + `10` Arm64 XML modules), `Native/` (`6` each: `ByteSem*`, `AbiClean`, `Realize*`), and arch-specific `Examples/` realizations & certs |
-| [`Asm/`](Asm/) (`3`), [`Native/`](Native/) (`22`), [`Det/`](Det/) (`23`), [`Xcap/`](Xcap/) (`4`) | Shared `CodeBlob` / `Elf64` / `EmitElf` serializers, `CodeImage` / `NativeProc` / `ExecConfig` / `InterpVM` / `Std3Guard`, address-independent `DetReloc`, and XCAP `TargetSafe` bridges |
+| [`LeanQbe/T/`](.) (`315` root `.lean` files, `308,654` LOC) | Core IR (`IL`, `Flat`, `WP`, `Rodata*`, `OracleDecoder`), `Target`, staged mid-end (`Opt*`, `Inline*`, `Legal*`, `Main`, `MainFlat`), checked `Rega*` + untrusted `Live*`/`Spill*`/`MainHints`, `BlockLayout*`, compositional certs (`MainLink*`, `MainCert*`, `MainCertLayoutStaged`, `LinkLfp`), and CLI `Driver` |
+| [`Amd64/`](Amd64/) (`1,083` `.lean` files) & [`Arm64/`](Arm64/) (`575` `.lean` files) | Target `Isa`/`Targ`/`Frame`/`Isel*`/`BlockLayout` backends, `AsmV2/` (`33` x64 XED + `10` Arm64 XML modules), `Native/` (`15` x64 + `12` Arm64: `ByteSem*`, `ByteSemRo`, `AbiClean`, `Realize*`), and arch-specific `Examples/` realizations & certs (incl. `80+80`-shard `NativeCheckCoreExt` & `24`-fn `NativeWordAig`) |
+| [`Asm/`](Asm/) (`3`), [`Native/`](Native/) (`28`), [`Det/`](Det/) (`24`), [`Xcap/`](Xcap/) (`4`), [`CT/`](CT/) (`6`) | Shared `CodeBlob` / `Elf64` / `EmitElf` serializers, `CodeImage` / `RoSpec` / `NativeProc` / `ExecConfig` / `InterpVM` / `Std3Guard` + `{ByteSemRo,NativeBridge,CtSem}Common`, address-independent `DetReloc`, XCAP `TargetSafe` bridges, and CT-by-default semantics |
+| [`Rv32/`](Rv32/README.md) (`24`, lib `LeanQbeRv32`, wired in `scripts/check.sh`) | Verified RV32IM backend to `Kraken.RISCV` machine bytes (`compileRv32_byteSem_sound`), `CT-3A` constant-time-preserving compiler proof (`compileRv32_preserves_isSmoothCT` + `ct_memequal32`), Quartz `rv32imFullCore` oracle bridge, and end-to-end functional (`Bao1xEndToEnd`) + constant-time (`CT-2` `Bao1xCtRefinesKraken` & `CT-3` `Bao1xCtEndToEnd`) Bao1x silicon execution |
 | [`Main.lean`](../../Main.lean), [`MainArm64.lean`](../../MainArm64.lean), [`tools/leanqbe_run/`](../../tools/leanqbe_run/README.md) | Standalone `leanqbe` / `leanqbe-arm64` CLI binaries and unified multi-frontend Python driver |
 | [`test/kraken_isa/`](../../test/kraken_isa/README.md), [`test/asm_elf64/`](../../test/asm_elf64/), [`examples/native_collatz/`](../../examples/native_collatz/README.md) | Kraken ISA differential-fuzzing suite, ELF64 GAS/LLVM link+exec tests, and `runExec` `byteSem` showcases |
 

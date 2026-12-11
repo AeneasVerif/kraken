@@ -13,7 +13,7 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# Closed Host-Free x86-64 `byteSem` Realization of `bwenCheckerUnit` (`31` fns)
+# Closed Host-Free x86-64 `byteSem` Realization of `bwenCheckerUnit` (`39` fns)
 
 Zero `hbuild` hypotheses, `0` Arm64 imports, `<= std3`, `0` `sorry`:
 - `bwenCheckerReal : Realization byteSem bwenCheckerUnit` (`@[native_realization]`, auto-discovered
@@ -35,7 +35,7 @@ open LeanQbe.T.Examples.NumOpt
 public theorem bwenCheckerImg_ok : ImageOk bwenCheckerImg ["bwen_check_bytes"] :=
   ImageOk.of_checkValidNat bwenCheckerImg.valid
 
-/-- Closed host-free x86-64 `byteSem` realization of `bwenCheckerUnit` (`31` fns, `abiClean`,
+/-- Closed host-free x86-64 `byteSem` realization of `bwenCheckerUnit` (`39` fns, `abiClean`,
 `<= std3`, `@[expose]` for `runExec` discovery). -/
 @[expose, native_realization] public noncomputable def bwenCheckerReal :
     Realization byteSem bwenCheckerUnit :=

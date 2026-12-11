@@ -491,6 +491,153 @@ private theorem sim_call {P : Prog} {a : AVM.State} {c : VM.State} {fn : FnInfo}
             Nat.le_trans hle (Nat.le_succ _), hnext, hr, ?_, hstk⟩
         · rw [hcallee_eq]; exact hcall_wf.2
 
+private theorem sim_callTable {P : Prog} {a : AVM.State} {c : VM.State} {fn : FnInfo}
+    (hwf : Prog.wf P = true) (hrel : StateRel P a c)
+    (hfn : fn ∈ P.fns.toList) (hfr : FrameRel fn.numSlots a.frame c.hi)
+    (hle : fn.entry.toNat ≤ a.pc) (hlt : a.pc < fn.entry.toNat + fn.codeLen.toNat)
+    (hr : a.retCount = fn.retCount.toNat)
+    {tblIdx : UInt32} {idxSlot argBase retBase : Slot} {arity retCount : UInt16}
+    (hget : P.code[a.pc]? = some (.callTable tblIdx idxSlot argBase retBase arity retCount))
+    (hct_wf : (Instr.callTable tblIdx idxSlot argBase retBase arity retCount).wf P.fns fn = true)
+    (hnottrap :
+      AVM.dstep P (Instr.callTable tblIdx idxSlot argBase retBase arity retCount).sem a ≠ .trap) :
+    ∃ (hsafe : VM.InstrSafe P c (.callTable tblIdx idxSlot argBase retBase arity retCount))
+      (a' : AVM.State) (c' : VM.State),
+      AVM.dstep P (Instr.callTable tblIdx idxSlot argBase retBase arity retCount).sem a = .next a' ∧
+      (VM.stepSafeAux P P.fns rfl c.pc c.hi c.mem ⟨c.stk, [], c.retCount, 0⟩
+        hrel.mem_sz hfr.hi_lt_usize (fun _ hx => by cases hx) false
+        (fun h => Bool.noConfusion h)
+        (.callTable tblIdx idxSlot argBase retBase arity retCount) hsafe).toStepOut = .next c' ∧
+      StateRel P a' c' := by
+  unfold Instr.wf at hct_wf
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hct_wf
+  have hidxOk : Frame.SlotOk c.hi idxSlot := hfr.slotOk hct_wf.1.1
+  have hhi := hfr.hi_lt_usize
+  have hidxVal : AVM.frameGet a.frame idxSlot = Frame.get c.hi idxSlot hidxOk hhi :=
+    (hfr.get hct_wf.1.1 hidxOk hhi).symm
+  let vidx := Frame.get c.hi idxSlot hidxOk hhi
+  have hnt := hnottrap
+  unfold Instr.sem AVM.dstep at hnt
+  dsimp only at hnt
+  rw [hidxVal] at hnt
+  split at hnt
+  · next hv32' =>
+    have hv32 : vidx.toNat < 2 ^ 32 := hv32'
+    cases htblL : P.callTables[tblIdx.toNat]? with
+    | none => simp [htblL] at hnt
+    | some tbl =>
+      simp only [htblL] at hnt
+      have htblLt : tblIdx.toNat < P.callTables.size := (Array.getElem?_eq_some_iff.mp htblL).1
+      have htblEq : P.callTables[tblIdx.toNat]'htblLt = tbl :=
+        (Array.getElem?_eq_some_iff.mp htblL).2
+      cases hfnE : tbl[(Frame.get c.hi idxSlot hidxOk hhi).toNat]? with
+      | none => simp [hfnE] at hnt
+      | some fnIdx =>
+        simp only [hfnE] at hnt
+        have hvLt : vidx.toNat < tbl.size := (Array.getElem?_eq_some_iff.mp hfnE).1
+        have hfnIdxEq : tbl[vidx.toNat]'hvLt = fnIdx := (Array.getElem?_eq_some_iff.mp hfnE).2
+        cases hfnL : P.fns[fnIdx.toNat]? with
+        | none => simp [hfnL] at hnt
+        | some callee =>
+          simp only [hfnL] at hnt
+          have hfnLt : fnIdx.toNat < P.fns.size := (Array.getElem?_eq_some_iff.mp hfnL).1
+          have hcalleeEq : P.fns[fnIdx.toNat]'hfnLt = callee :=
+            (Array.getElem?_eq_some_iff.mp hfnL).2
+          by_cases hsig : (callee.arity == arity && callee.retCount == retCount) = true
+          · simp only [Bool.and_eq_true, beq_iff_eq] at hsig
+            have hcallee_mem : callee ∈ P.fns.toList :=
+              Array.mem_toList_iff.mpr (hcalleeEq ▸ Array.getElem_mem hfnLt)
+            have ⟨hcsz, hlen, _, _, _⟩ := prog_wf_fn_props hwf hfn
+            have ⟨_, hclen, _, hcar, _⟩ := prog_wf_fn_props hwf hcallee_mem
+            have harg : Frame.SliceOk c.hi argBase (P.fns[fnIdx.toNat]'hfnLt).arity := by
+              rw [hcalleeEq, hsig.1]; exact hfr.sliceOk hct_wf.1.2
+            have har :
+                (P.fns[fnIdx.toNat]'hfnLt).arity.toNat ≤
+                  (P.fns[fnIdx.toNat]'hfnLt).numSlots.toNat := by
+              rw [hcalleeEq]; exact hcar
+            have hfnIdxEq' :
+                (P.callTables[tblIdx.toNat]'htblLt)[vidx.toNat]'(htblEq.symm ▸ hvLt) = fnIdx := by
+              have hcongr : ∀ {a b : Array UInt32} (hab : a = b) (ha : vidx.toNat < a.size)
+                  (hb : vidx.toNat < b.size), a[vidx.toNat]'ha = b[vidx.toNat]'hb := by
+                intro a b hab ha hb; subst hab; rfl
+              exact (hcongr htblEq _ hvLt).trans hfnIdxEq
+            have hsafe : VM.InstrSafe P c
+                (.callTable tblIdx idxSlot argBase retBase arity retCount) := by
+              refine ⟨hidxOk, htblLt, fun hhi' hidx' htbl' => ?_⟩
+              have hvEq : Frame.get c.hi idxSlot hidx' hhi' = vidx := rfl
+              rw [hvEq]
+              have hvLt' : vidx.toNat < (P.callTables[tblIdx.toNat]'htbl').size := by
+                rw [htblEq]; exact hvLt
+              refine ⟨hv32, hvLt', fun hv'' => ?_⟩
+              have hfiEq : (P.callTables[tblIdx.toNat]'htbl')[vidx.toNat]'hv'' = fnIdx := hfnIdxEq'
+              rw [hfiEq]
+              refine ⟨hfnLt, fun hfn' => ?_⟩
+              have hcEq : P.fns[fnIdx.toNat]'hfn' = callee := hcalleeEq
+              exact ⟨hcEq ▸ hsig.1, hcEq ▸ hsig.2, harg, har⟩
+            let fi := (P.callTables[tblIdx.toNat]'htblLt)[vidx.toNat]'(htblEq.symm ▸ hvLt)
+            have hfiLt : fi.toNat < P.fns.size := by dsimp only [fi]; rw [hfnIdxEq']; exact hfnLt
+            have hcalAt : P.fns[fi.toNat]'hfiLt = callee := by
+              have h1 : P.fns[fi.toNat]'hfiLt = P.fns[fnIdx.toNat]'hfnLt := by
+                congr 1; exact congrArg UInt32.toNat hfnIdxEq'
+              exact h1.trans hcalleeEq
+            have hargFi : Frame.SliceOk c.hi argBase (P.fns[fi.toNat]'hfiLt).arity := by
+              rw [hcalAt, hsig.1]; exact hfr.sliceOk hct_wf.1.2
+            have harFi :
+                (P.fns[fi.toNat]'hfiLt).arity.toNat ≤ (P.fns[fi.toNat]'hfiLt).numSlots.toNat := by
+              rw [hcalAt]; exact hcar
+            let a' : AVM.State :=
+              { pc := callee.entry.toNat
+                frame := AVM.initFrame callee.numSlots.toNat
+                  (AVM.readSlice a.frame argBase.toNat callee.arity.toNat)
+                retCount := callee.retCount.toNat
+                mem := a.mem
+                stk := ⟨a.pc + 1, a.frame, a.retCount, retBase⟩ :: a.stk }
+            let c' : VM.State :=
+              ⟨(P.fns[fi.toNat]'hfiLt).entry.toUSize,
+                Frame.copySlice c.hi argBase (Frame.initRegs (P.fns[fi.toNat]'hfiLt).numSlots) 0
+                  (P.fns[fi.toNat]'hfiLt).arity hargFi (VM.callee_slice_ok _ harFi)
+                  hhi (Frame.initRegs_lt_usize _),
+                c.mem, ⟨c.pc + 1, c.hi, retBase, c.retCount⟩ :: c.stk,
+                (P.fns[fi.toNat]'hfiLt).retCount⟩
+            refine ⟨hsafe, a', c', ?_, ?_, ?_⟩
+            · unfold Instr.sem AVM.dstep; dsimp only
+              rw [hidxVal]
+              simp only [hv32', ↓reduceIte, htblL, hfnE, hfnL, hsig.1, hsig.2,
+                beq_self_eq_true, Bool.and_self]
+              dsimp only [a']; rw [hsig.1, hsig.2]
+            · dsimp only [VM.stepSafeAux]
+              rw [VM.execCallTable_nil_toStepOut]
+            · obtain ⟨hclosed, hapc, hmem, href, har_eq, _, hstk⟩ := hrel
+              have hpc_lt : c.pc.toNat < P.code.size := by omega
+              have hpc1 := pc_add_one_toNat hpc_lt hcsz
+              have hnext := closed_next_in_range (prog_closed_fn hclosed hfn) hlen hle hlt hget rfl
+              have hcopy := Frame.copySlice_rel (srcBase := argBase) (dstBase := 0)
+                (count := (P.fns[fi.toNat]'hfiLt).arity)
+                hfr (FrameRel.initZero (P.fns[fi.toNat]'hfiLt).numSlots)
+                hargFi (VM.callee_slice_ok _ harFi) hhi (Frame.initRegs_lt_usize _)
+                (by rw [hcalAt, hsig.1]; exact hct_wf.1.2)
+                (by rw [show (0 : UInt16).toNat = 0 from rfl, Nat.zero_add]; exact harFi)
+              have hzero_nat : (0 : UInt16).toNat = 0 := rfl
+              rw [hzero_nat] at hcopy
+              have hinit_eq := initFrame_eq_writeSlice_zero (P.fns[fi.toNat]'hfiLt).numSlots.toNat
+                (AVM.readSlice a.frame argBase.toNat (P.fns[fi.toNat]'hfiLt).arity.toNat)
+                (by rw [readSlice_length]; exact harFi)
+              rw [← hinit_eq] at hcopy
+              refine ⟨hclosed, ?_, hmem, href, ?_, ?_, ?_⟩
+              · dsimp only [a', c']; rw [← hcalAt]; exact (VM.u32_toUSize_toNat _).symm
+              · dsimp only [a', c']; rw [← hcalAt]
+              · refine ⟨P.fns[fi.toNat]'hfiLt, hcalAt.symm ▸ hcallee_mem, ?_,
+                  by dsimp only [a']; rw [hcalAt]; omega,
+                  by dsimp only [a']; rw [hcalAt]; omega, by dsimp only [a']; rw [hcalAt]⟩
+                dsimp only [a', c']
+                rw [← hcalAt]
+                exact hcopy
+              · refine ⟨by rw [hpc1, hapc], har_eq.symm, rfl, fn, hfn, hfr,
+                  Nat.le_trans hle (Nat.le_succ _), hnext, hr, ?_, hstk⟩
+                · dsimp only [a']; rw [hsig.2]; exact hct_wf.2
+          · simp [hsig] at hnt
+  · exact absurd rfl hnt
+
 private theorem sim_ret {P : Prog} {a : AVM.State} {c : VM.State} {fn : FnInfo}
     (_hwf : Prog.wf P = true) (hrel : StateRel P a c)
     (_hfn : fn ∈ P.fns.toList) (hfr : FrameRel fn.numSlots a.frame c.hi)
@@ -1082,6 +1229,13 @@ private theorem stepSafe_eq_dstep_mem {P : Prog} {a : AVM.State} {c : VM.State} 
       sim_st_finish hwf hrel hfn hfr hle hlt hr hget rfl (by decide) hload
         (st8_eq_spec c.mem _ _ hfit hmem)⟩
 
+private theorem stackRel_map_pc {P : Prog} :
+    ∀ {rCnt : Nat} {astk : List AVM.SavedFrame} {cstk : List VM.SavedFrame},
+      StackRel P rCnt astk cstk → cstk.map (·.pc.toNat) = astk.map (·.pc)
+  | _, [], [], _ => rfl
+  | _, _ :: _, _ :: _, h => by
+    simp only [List.map_cons, h.1, stackRel_map_pc h.2.2.2.choose_spec.2.2.2.2.2.2]
+
 /-- Bridge between `VM.stepSafe` and `AVM.dstep` via `Instr.sem`. -/
 public theorem stepSafe_eq_dstep {P : Prog} {a : AVM.State} {c : VM.State}
     (hwf : Prog.wf P = true) (hrel : StateRel P a c) (hnottrap : AVM.step P a ≠ .trap) :
@@ -1127,6 +1281,13 @@ public theorem stepSafe_eq_dstep {P : Prog} {a : AVM.State} {c : VM.State}
         .next c' := by
       rw [stepSafe_at h_uget]; unfold VM.stepSafeAux; dsimp only; exact hexec
     rw [hstep, h_uget, hd]; exact hrel'
+  case callTable tblIdx idxSlot argBase retBase arity retCount =>
+    obtain ⟨hsafe, a', c', hd, hexec, hrel'⟩ :=
+      sim_callTable hwf hrel hfn hfr hle hlt hr hget hins_wf hnottrap'
+    refine ⟨⟨hpc, hmem, hhi, h_uget ▸ hsafe⟩, ?_⟩
+    have hstep : VM.stepSafe P c ⟨hpc, hmem, hhi, h_uget ▸ hsafe⟩ = .next c' := by
+      rw [stepSafe_at h_uget]; exact hexec
+    rw [hstep, h_uget, hd]; exact hrel'
   case ret resBase =>
     obtain ⟨hres, hstk, hmatch⟩ := sim_ret hwf hrel hfn hfr hr hins_wf
     refine ⟨⟨hpc, hmem, hhi, h_uget ▸ ⟨hres, hstk⟩⟩, ?_⟩
@@ -1137,6 +1298,19 @@ public theorem stepSafe_eq_dstep {P : Prog} {a : AVM.State} {c : VM.State}
     rw [hstep, h_uget]; exact hmatch
   case trap =>
     exact absurd rfl hnottrap'
+  case stackAddr d off =>
+    have hd : d.toNat < fn.numSlots.toNat := by simpa [Instr.wf] using hins_wf
+    have hslot := hfr.slotOk hd
+    have hstkMap : c.stk.map (·.pc.toNat) = a.stk.map (·.pc) := stackRel_map_pc hrel.2.2.2.2.2.2
+    let v := P.evalSp a.pc (a.stk.map (·.pc)) + off.toUInt64
+    refine ⟨⟨hpc, hmem, hhi, h_uget ▸ hslot⟩, ?_⟩
+    have hstep : VM.stepSafe P c ⟨hpc, hmem, hhi, h_uget ▸ hslot⟩ =
+        .next ⟨c.pc + 1, Frame.set c.hi d v hslot hhi, c.mem, c.stk, c.retCount⟩ := by
+      rw [stepSafe_at h_uget]; unfold VM.stepSafeAux; dsimp only
+      simp only [← hapc, hstkMap]; rfl
+    rw [hstep, h_uget]
+    dsimp only [Instr.sem, AVM.dstep]
+    exact stateRel_next_frame hwf hrel hfn hfr hle hlt hr hget rfl hd v hslot hhi
   case ld1 | ld2 | ld4 | ld8 | ldBool | st1 | st2 | st4 | st8 =>
     obtain ⟨hs, h_ug, a', c', hd, hstep, hrel'⟩ :=
       stepSafe_eq_dstep_mem hwf hrel hfn hfr hle hlt hr _ hget hins_wf hnottrap' trivial

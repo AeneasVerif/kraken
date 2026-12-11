@@ -52,6 +52,11 @@ quartz_enum! (width := 2) AxiAperture where
   | m2     := 2
   | decerr := 3
 
+-- `axi_axil_adapter` read-channel FSM state (totalized 1-bit encoding).
+quartz_enum! (width := 1) AdapterRdFsm where
+  | idle  := 0
+  | burst := 1
+
 -- `axi_axil_adapter` write-channel FSM state (`reserved2` totalizes the 2-bit encoding).
 quartz_enum! (width := 2) AdapterWrFsm where
   | idle      := 0
@@ -289,6 +294,10 @@ def AxiBurst.isArch : AxiBurst → Prop
 def AxiAperture.isArch : AxiAperture → Prop
   | _ => True
 
+/-- Both `AdapterRdFsm` states (`idle`, `burst`) are architectural. -/
+def AdapterRdFsm.isArch : AdapterRdFsm → Prop
+  | _ => True
+
 /-- `AdapterWrFsm` reachable architectural states (`idle`, `data`, `resp`; `reserved2` excluded). -/
 def AdapterWrFsm.isArch : AdapterWrFsm → Prop
   | .reserved2 => False
@@ -306,9 +315,10 @@ theorem axiTypes_enums_wf_noPadding :
     (AxiResp.qtype.wf = true ∧ AxiResp.qtype.hasNoPadding = true) ∧
     (AxiBurst.qtype.wf = true ∧ AxiBurst.qtype.hasNoPadding = true) ∧
     (AxiAperture.qtype.wf = true ∧ AxiAperture.qtype.hasNoPadding = true) ∧
+    (AdapterRdFsm.qtype.wf = true ∧ AdapterRdFsm.qtype.hasNoPadding = true) ∧
     (AdapterWrFsm.qtype.wf = true ∧ AdapterWrFsm.qtype.hasNoPadding = true) ∧
     (CsrBridgeFsm.qtype.wf = true ∧ CsrBridgeFsm.qtype.hasNoPadding = true) :=
-  ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩
+  ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩
 
 theorem axiTypes_channels_wf_noPadding :
     (AxiAddrPayload.qtype.wf = true ∧ AxiAddrPayload.qtype.hasNoPadding = true) ∧

@@ -30,9 +30,9 @@ Runtime conventions (shared with `test/lcnf/lcnf_rt.c`):
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace LeanQbe.T.LeanLCNF
+
+@[expose] public section
 
 open LeanQbe.T
 open LeanQbe.T.Frontend.C0 (LExpr LVar LArg LOp)
@@ -49,6 +49,29 @@ def rtExtraSlots : Nat := 32
 def rtGlobalsOff : Nat := 256
 /-- Number of global once-cells. -/
 def rtGlobalSlots : Nat := 4096
+/-- Offset of overflow `extra_hi[0]` (immediately after `33,688`-byte `LcnfC0FullRt`). -/
+def rtHiExtraOff : Nat := 33688
+/-- Number of overflow `extra_hi` spill slots (parameters `37..292`). -/
+def rtHiExtraSlots : Nat := 256
+/-- Total `extra_args` + `extra_hi` spill capacity (`32 + 256 = 288` spilled arguments). -/
+def rtMaxExtraSlots : Nat := rtExtraSlots + rtHiExtraSlots
+/-- Byte offset in `rt` for extra-argument slot `i`: slots `0..31` sit at `rtExtraOff + 8 * i`
+(`0..248`), while overflow slots `32..` sit at `rtHiExtraOff + 8 * (i - 32)` (`33688..`). -/
+def extraSlotOff (i : Nat) : Nat :=
+  if i < rtExtraSlots then rtExtraOff + 8 * i
+  else rtHiExtraOff + 8 * (i - rtExtraSlots)
+/-- Offset of overflow `globals_hi[0]` (immediately after `extra_hi[0..255]` at `35,736`). -/
+def rtHiGlobalsOff : Nat := rtHiExtraOff + 8 * rtHiExtraSlots
+/-- Number of overflow `globals_hi` once-cells (slots `4096..65535`). -/
+def rtHiGlobalSlots : Nat := 61440
+/-- Total `globals` + `globals_hi` once-cell capacity (`4096 + 61440 = 65536` once-cells). -/
+def rtMaxGlobalSlots : Nat := rtGlobalSlots + rtHiGlobalSlots
+/-- Byte offset in `rt` for global once-cell `slot`: slots `0..4095` sit at
+`rtGlobalsOff + 8 * slot` (`256..33016`), while overflow slots `4096..` sit at
+`rtHiGlobalsOff + 8 * (slot - 4096)` (`35736..`). -/
+def globalSlotOff (slot : Nat) : Nat :=
+  if slot < rtGlobalSlots then rtGlobalsOff + 8 * slot
+  else rtHiGlobalsOff + 8 * (slot - rtGlobalSlots)
 /-- Closure object tag (`LeanClosure`). -/
 def closureTag : Nat := 245
 
@@ -169,6 +192,11 @@ def cmpOp (o : CmpOp) (w : Nat) (a b : LArg) (k : LArg → LM LExpr) : LM LExpr 
 /-- Address `x + off`. -/
 def addrOf (x : LArg) (off : Nat) (k : LArg → LM LExpr) : LM LExpr :=
   if off == 0 then k x else add64 x (imm64 off) k
+
+/-- `roaddr $sym`: materialize the 64-bit address of a read-only `.rodata` symbol. -/
+def roAddr (sym : Sym) (k : LArg → LM LExpr) : LM LExpr := do
+  let v ← freshVar i64
+  pure (.roAddr sym v (← k (vArg v)))
 
 /-- `load t [x + off]`. -/
 def loadAt (t : Ty) (x : LArg) (off : Nat) (k : LArg → LM LExpr) : LM LExpr :=
@@ -292,6 +320,50 @@ def emitDec (rt x : LArg) (ty : LcTy) (n : Nat) (check : Bool) (k : LM LExpr) : 
   match n with
   | 0 => k
   | n + 1 => emitDec1 rt x ty check (emitDec rt x ty n check k)
+
+/-- Hardware-safe `PROT_READ` inline `m_rc += n` for a definite pointer: branches on `m_rc > 0`
+so persistent (`m_rc = 0`) `.rodata` objects incur **zero stores**. -/
+def incRefRo (x : LArg) (n : Nat) (k : LM LExpr) : LM LExpr :=
+  loadAt i32 x 0 fun rc =>
+  cmpOp .sgt 32 rc (imm 32 0) fun pos =>
+  withJoin [] (fun _ => k) fun j => do
+    let upd ← op1 i32 (.add i32) [rc, imm 32 n] fun rc' =>
+      storeAt i32 rc' x 0 (pure (j []))
+    pure (.jnz pos upd (j []))
+
+/-- Hardware-safe `PROT_READ` inline `dec` for a definite pointer: `m_rc == 1` → cold
+`lcnf_dec_ref_cold`, `m_rc > 1` → `m_rc -= 1`, persistent (`m_rc = 0`) → **zero stores**. -/
+def decRefJRo (rt x : LArg) (j : LExpr) : LM LExpr :=
+  loadAt i32 x 0 fun rc =>
+  cmpOp .eq 32 rc (imm 32 1) fun is1 => do
+    let cold ← call0 "lcnf_dec_ref_cold" [i64, i64] [rt, x] (pure j)
+    let hot ← cmpOp .sgt 32 rc (imm 32 1) fun gt => do
+      let dec ← op1 i32 (.sub i32) [rc, imm 32 1] fun rc' =>
+        storeAt i32 rc' x 0 (pure j)
+      pure (.jnz gt dec j)
+    pure (.jnz is1 cold hot)
+
+/-- `PROT_READ`-safe `inc x n` skipping stores on persistent (`m_rc = 0`) `.rodata` objects. -/
+def emitIncRo (x : LArg) (ty : LcTy) (n : Nat) (check : Bool) (k : LM LExpr) : LM LExpr :=
+  if !ty.needsRc || n == 0 then k
+  else if !check || ty == .object then incRefRo x n k
+  else isScalarObj x fun s => withJoin [] (fun _ => k) fun j => do
+    let e ← incRefRo x n (pure (j []))
+    pure (.jnz s (j []) e)
+
+/-- `PROT_READ`-safe `dec x` (once) skipping stores on persistent (`m_rc = 0`) `.rodata` objects. -/
+def emitDec1Ro (rt x : LArg) (ty : LcTy) (check : Bool) (k : LM LExpr) : LM LExpr :=
+  if !ty.needsRc then k
+  else if !check || ty == .object then withJoin [] (fun _ => k) fun j => decRefJRo rt x (j [])
+  else isScalarObj x fun s => withJoin [] (fun _ => k) fun j => do
+    let e ← decRefJRo rt x (j [])
+    pure (.jnz s (j []) e)
+
+/-- `PROT_READ`-safe `dec x n`. -/
+def emitDecRo (rt x : LArg) (ty : LcTy) (n : Nat) (check : Bool) (k : LM LExpr) : LM LExpr :=
+  match n with
+  | 0 => k
+  | n + 1 => emitDec1Ro rt x ty check (emitDecRo rt x ty n check k)
 
 /-! ## Allocation -/
 
@@ -499,6 +571,180 @@ def arrayPrim (rt : LArg) (op : String) (as : List LArg) (k : LArg → LM LExpr)
   | "propagateMark", [_, _, _, ys] => k ys
   | _, _ => lfail s!"LeanLCNF: unsupported Array primitive Array.{op}/{as.length}"
 
+/-- Argument selector for table-driven SH-3 runtime primitives (`extPrimSpec?`). -/
+inductive ExtArgSpec where
+  | arg (idx : Nat)
+  | imm (val : Nat)
+  deriving DecidableEq, Repr
+
+/-- Lowering action for table-driven SH-3 runtime primitives (`extPrimSpec?`). -/
+inductive ExtPrimAction where
+  | rtCall (fn : Sym) (args : List ExtArgSpec) (resW : Nat)
+  | rtSpill0Call (spillIdx : Nat) (fn : Sym) (args : List ExtArgSpec) (resW : Nat)
+  | constImm (w val : Nat)
+  deriving DecidableEq, Repr
+
+/-- Evaluate an `ExtArgSpec` against lowered argument list `as`. -/
+def evalExtArgSpec (as : List LArg) : ExtArgSpec → LArg
+  | .arg idx => as.getD idx (imm64 1)
+  | .imm val => imm64 val
+
+/-- Table of SH-3 `Init`/`Std` and standalone `IO` extern primitives keyed by `(parts, arity)`. -/
+def extPrimSpec? (parts : List String) (arity : Nat) : Option ExtPrimAction :=
+  match parts, arity with
+  | ["mixHash"], 2 => some (.rtCall "lcnf_mix_hash" [.arg 0, .arg 1] 64)
+  | ["String", "hash"], 1 => some (.rtCall "lcnf_string_hash" [.arg 0] 64)
+  | ["String", "Slice", "hash"], 1 => some (.rtCall "lcnf_slice_hash" [.arg 0] 64)
+  | ["ByteArray", "hash"], 1 => some (.rtCall "lcnf_ba_hash" [.arg 0] 64)
+  | ["String", "toByteArray"], 1 | ["String", "toUTF8"], 1 =>
+    some (.rtCall "lcnf_string_to_ba" [.arg 0] 64)
+  | ["String", "ofByteArray"], 2 =>
+    some (.rtCall "lcnf_string_of_ba" [.arg 0] 64)
+  | ["ByteArray", "validateUTF8"], 1 =>
+    some (.rtCall "lcnf_ba_validate_utf8" [.arg 0] 8)
+  | ["ByteArray", "copySlice"], 6 =>
+    some (.rtSpill0Call 5 "lcnf_ba_copy_slice" [.arg 0, .arg 1, .arg 2, .arg 3, .arg 4] 64)
+  | ["String", "Slice", "Pattern", "Internal", "memcmpStr"], 7 =>
+    some (.rtCall "lcnf_string_memcmp" [.arg 0, .arg 1, .arg 2, .arg 3, .arg 4] 8)
+  | ["String", "Pos", "Raw", "set"], 3 | ["String", "set"], 3
+  | ["String", "Internal", "set"], 3 =>
+    some (.rtCall "lcnf_string_utf8_set" [.arg 0, .arg 1, .arg 2, .imm 0] 64)
+  | ["String", "Pos", "set"], 4 =>
+    some (.rtCall "lcnf_string_utf8_set" [.arg 0, .arg 1, .arg 2, .imm 1] 64)
+  | ["String", "Pos", "Raw", "prev"], 2 | ["String", "Pos", "prev"], 2
+  | ["String", "prev"], 2 | ["String", "Internal", "prev"], 2 =>
+    some (.rtCall "lcnf_string_utf8_prev" [.arg 0, .arg 1] 64)
+  | ["String", "Internal", "offsetOfPos"], 2 =>
+    some (.rtCall "lcnf_string_offset_of_pos" [.arg 0, .arg 1] 64)
+  | ["String", "Internal", "posOf"], 2 =>
+    some (.rtCall "lcnf_string_pos_of" [.arg 0, .arg 1] 64)
+  | ["String", "Internal", "pushn"], 3 =>
+    some (.rtCall "lcnf_string_pushn" [.arg 0, .arg 1, .arg 2] 64)
+  | ["String", "Internal", "isPrefixOf"], 2 =>
+    some (.rtCall "lcnf_string_is_prefix_of" [.arg 0, .arg 1] 8)
+  | ["String", "Internal", "isEmpty"], 1 =>
+    some (.rtCall "lcnf_string_is_empty" [.arg 0] 8)
+  | ["String", "Internal", "ugetUTF8Byte"], 3 =>
+    some (.rtCall "lcnf_string_uget_byte" [.arg 0, .arg 1] 8)
+  | ["String", "Internal", "foldl"], 3 =>
+    some (.rtCall (mangleLc "String.Internal.foldlImpl") [.arg 0, .arg 1, .arg 2] 64)
+  | ["String", "Internal", "trim"], 1 =>
+    some (.rtCall (mangleLc "String.Internal.trimImpl") [.arg 0] 64)
+  | ["String", "Internal", "drop"], 2 =>
+    some (.rtCall (mangleLc "String.Internal.dropImpl") [.arg 0, .arg 1] 64)
+  | ["String", "Internal", "dropRight"], 2 =>
+    some (.rtCall (mangleLc "String.Internal.dropRightImpl") [.arg 0, .arg 1] 64)
+  | ["String", "Internal", "nextWhile"], 3 =>
+    some (.rtCall (mangleLc "String.Internal.nextWhileImpl") [.arg 0, .arg 1, .arg 2] 64)
+  | ["String", "Internal", "intercalate"], 2 =>
+    some (.rtCall (mangleLc "String.Internal.intercalateImpl") [.arg 0, .arg 1] 64)
+  | ["String", "Internal", "capitalize"], 1 =>
+    some (.rtCall (mangleLc "String.Internal.capitalizeImpl") [.arg 0] 64)
+  | ["Int64", "ofInt"], 1 => some (.rtCall "lcnf_int64_of_int" [.arg 0] 64)
+  | ["Int32", "ofInt"], 1 => some (.rtCall "lcnf_int64_of_int" [.arg 0] 32)
+  | ["Int16", "ofInt"], 1 => some (.rtCall "lcnf_int64_of_int" [.arg 0] 16)
+  | ["Int8", "ofInt"], 1 => some (.rtCall "lcnf_int64_of_int" [.arg 0] 8)
+  | ["Int32", "toInt"], 1 => some (.rtCall "lcnf_sint_to_int" [.imm 32, .arg 0] 64)
+  | ["Int16", "toInt"], 1 => some (.rtCall "lcnf_sint_to_int" [.imm 16, .arg 0] 64)
+  | ["Int8", "toInt"], 1 => some (.rtCall "lcnf_sint_to_int" [.imm 8, .arg 0] 64)
+  | ["Int64", "div"], 2 => some (.rtCall "lcnf_int64_bin" [.imm 0, .arg 0, .arg 1] 64)
+  | ["Int64", "mod"], 2 => some (.rtCall "lcnf_int64_bin" [.imm 1, .arg 0, .arg 1] 64)
+  | ["Int64", "shiftLeft"], 2 => some (.rtCall "lcnf_int64_bin" [.imm 2, .arg 0, .arg 1] 64)
+  | ["Int64", "shiftRight"], 2 => some (.rtCall "lcnf_int64_bin" [.imm 3, .arg 0, .arg 1] 64)
+  | ["panicCore"], 3 => some (.rtCall "lcnf_panic_core" [.arg 1, .arg 2] 64)
+  | ["panic"], 2 => some (.rtCall "lcnf_panic_core" [.imm 1, .arg 1] 64)
+  | ["IO", "FS", "Handle", "mk"], 3 =>
+    some (.rtCall "lcnf_io_handle_mk" [.arg 0, .arg 1] 64)
+  | ["IO", "FS", "Handle", "read"], 3 =>
+    some (.rtCall "lcnf_io_handle_read" [.arg 0, .arg 1] 64)
+  | ["IO", "FS", "Handle", "write"], 3 =>
+    some (.rtCall "lcnf_io_handle_write" [.arg 0, .arg 1] 64)
+  | ["IO", "FS", "Handle", "flush"], 2 =>
+    some (.rtCall "lcnf_io_handle_flush" [.arg 0] 64)
+  | ["IO", "FS", "Handle", "getLine"], 2 =>
+    some (.rtCall "lcnf_io_handle_get_line" [.arg 0] 64)
+  | ["IO", "FS", "Handle", "putStr"], 3 =>
+    some (.rtCall "lcnf_io_handle_put_str" [.arg 0, .arg 1] 64)
+  | ["IO", "FS", "Handle", "isTty"], 2 =>
+    some (.rtCall "lcnf_io_handle_is_tty" [.arg 0] 8)
+  | ["System", "FilePath", "metadata"], 2 =>
+    some (.rtCall "lcnf_io_metadata" [.arg 0] 64)
+  | ["IO", "getStdin"], 1 =>
+    some (.rtCall (mangleLc "IO.FS.Stream.ofHandle") [.imm 1] 64)
+  | ["IO", "getStdout"], 1 =>
+    some (.rtCall (mangleLc "IO.FS.Stream.ofHandle") [.imm 3] 64)
+  | ["IO", "getStderr"], 1 =>
+    some (.rtCall (mangleLc "IO.FS.Stream.ofHandle") [.imm 5] 64)
+  | ["IO", "getArgs"], 1 =>
+    some (.rtCall "lcnf_io_get_args" [] 64)
+  | ["IO", "Process", "exit"], 3 | ["IO", "Process", "forceExit"], 3 =>
+    some (.rtCall "lcnf_io_exit" [.arg 1] 64)
+  | ["IO", "monoMsNow"], 1 =>
+    some (.rtCall "lcnf_io_mono_ms_now" [] 64)
+  | ["IO", "monoNanosNow"], 1 =>
+    some (.rtCall "lcnf_io_mono_nanos_now" [] 64)
+  | ["IO", "initializing"], 1 =>
+    some (.constImm 8 0)
+  | _, _ => none
+
+/-- Lower an SH-3 extended `Init`/`Std`/`IO` primitive via `extPrimSpec?`, or fail loudly.
+Marked `@[irreducible]` so `Meta.isDefEq` never unfolds the 40-entry `extPrimSpec?` table on
+non-matching `lfail` goals while kernel reduction (`t_kernel_rfl`) and `unfold runExtPrim` work
+transparently. -/
+@[irreducible] def runExtPrim (rt : LArg) (parts : List String) (as : List LArg)
+    (k : LArg → LM LExpr) : LM LExpr :=
+  match extPrimSpec? parts as.length with
+  | some (.rtCall fn specs rw) =>
+    rtCall1 rt fn (specs.map (evalExtArgSpec as)) rw k
+  | some (.rtSpill0Call sidx fn specs rw) =>
+    let sarg := as.getD sidx (imm64 0)
+    convW (argBitsWidth sarg) 64 sarg fun s64 =>
+      storeAt i64 s64 rt 0 (rtCall1 rt fn (specs.map (evalExtArgSpec as)) rw k)
+  | some (.constImm w v) =>
+    k (imm w v)
+  | none =>
+    let nm := String.intercalate "." parts
+    lfail s!"LeanLCNF: unsupported imported callee '{nm}/{as.length}'"
+
+/-- Runtime call signatures (`(name, params, results)`) added by SH-3 (`rtC0IoMod`). -/
+def sh3RtCalls : List (Sym × List Ty × List Ty) :=
+  [ ("lcnf_mix_hash", [i64, i64, i64], [i64])
+  , ("lcnf_string_hash", [i64, i64], [i64])
+  , ("lcnf_slice_hash", [i64, i64], [i64])
+  , ("lcnf_ba_hash", [i64, i64], [i64])
+  , ("lcnf_string_to_ba", [i64, i64], [i64])
+  , ("lcnf_ba_validate_utf8", [i64, i64], [i64])
+  , ("lcnf_string_of_ba", [i64, i64], [i64])
+  , ("lcnf_ba_copy_slice", [i64, i64, i64, i64, i64, i64], [i64])
+  , ("lcnf_string_memcmp", [i64, i64, i64, i64, i64, i64], [i64])
+  , ("lcnf_string_utf8_set", [i64, i64, i64, i64, i64], [i64])
+  , ("lcnf_string_utf8_prev", [i64, i64, i64], [i64])
+  , ("lcnf_string_offset_of_pos", [i64, i64, i64], [i64])
+  , ("lcnf_string_pos_of", [i64, i64, i64], [i64])
+  , ("lcnf_string_pushn", [i64, i64, i64, i64], [i64])
+  , ("lcnf_string_is_prefix_of", [i64, i64, i64], [i64])
+  , ("lcnf_int64_of_int", [i64, i64], [i64])
+  , ("lcnf_sint_to_int", [i64, i64, i64], [i64])
+  , ("lcnf_int64_bin", [i64, i64, i64, i64], [i64])
+  , ("lcnf_panic_core", [i64, i64, i64], [i64])
+  , ("lcnf_io_handle_mk", [i64, i64, i64], [i64])
+  , ("lcnf_io_handle_read", [i64, i64, i64], [i64])
+  , ("lcnf_io_handle_write", [i64, i64, i64], [i64])
+  , ("lcnf_io_handle_put_str", [i64, i64, i64], [i64])
+  , ("lcnf_io_handle_flush", [i64, i64], [i64])
+  , ("lcnf_io_handle_get_line", [i64, i64], [i64])
+  , ("lcnf_io_handle_is_tty", [i64, i64], [i64])
+  , ("lcnf_io_metadata", [i64, i64], [i64])
+  , ("lcnf_io_get_args", [i64], [i64])
+  , ("lcnf_io_mono_ms_now", [i64], [i64])
+  , ("lcnf_io_mono_nanos_now", [i64], [i64])
+  , ("lcnf_io_exit", [i64, i64], [i64]) ]
+
+/-- Runtime call signatures (`(name, params, results)`) added by SH-4 (`rtC0SelfHostMod`). -/
+def sh4RtCalls : List (Sym × List Ty × List Ty) :=
+  [ ("lcnf_string_is_empty", [i64, i64], [i64])
+  , ("lcnf_string_uget_byte", [i64, i64, i64], [i64]) ]
+
 /-- Inline/runtime `String.*` externs. -/
 def stringPrim (rt : LArg) (parts : List String) (as : List LArg) (k : LArg → LM LExpr) :
     LM LExpr :=
@@ -506,9 +752,7 @@ def stringPrim (rt : LArg) (parts : List String) (as : List LArg) (k : LArg → 
   let cmp (c : Nat) (s1 s2 : LArg) := rtCall1 rt "lcnf_string_cmp_op" [imm64 c, s1, s2] 8 k
   let pos (c rw : Nat) (s a1 : LArg) (a2 := imm64 0) :=
     rtCall1 rt "lcnf_string_pos_op" [imm64 c, s, a1, a2] rw k
-  let fail (_ : Unit) :=
-    let p := String.intercalate "." parts
-    lfail s!"LeanLCNF: unsupported String primitive String.{p}/{as.length}"
+  let fail (_ : Unit) := runExtPrim rt ("String" :: parts) as k
   match as with
   | [s] => match parts with
     | ["length"] | ["Internal", "length"] => loadAt i64 s 24 fun n => boxSmall n k
@@ -558,6 +802,8 @@ def byteArrayPrim (rt : LArg) (op : String) (as : List LArg) (k : LArg → LM LE
   | "decidableLT", [a, b] => rtCall1 rt "lcnf_ba_cmp_op" [imm64 1, a, b] 8 k
   | "compare", [a, b] => rtCall1 rt "lcnf_ba_cmp_op" [imm64 2, a, b] 8 k
   | "propagateMark", [_, b] => k b
+  | "hash", [_] | "validateUTF8", [_] | "copySlice", [_, _, _, _, _, _] =>
+    runExtPrim rt ["ByteArray", op] as k
   | _, _ => lfail s!"LeanLCNF: unsupported ByteArray primitive ByteArray.{op}/{as.length}"
 
 /-- `Float.*` operation code and result bit width. -/
@@ -661,7 +907,7 @@ def int64Prim (rt : LArg) (op : String) (as : List LArg) (k : LArg → LM LExpr)
       let slow ← intCall rt "ofInt64" x (imm64 1) 64 fun r => pure (j r)
       let fast ← boxSmall x fun r => pure (j r)
       intFitsSmall x fun ok => pure (.jnz ok fast slow)
-  | _, _ => lfail s!"LeanLCNF: unsupported Int64 primitive Int64.{op}/{as.length}"
+  | _, _ => runExtPrim rt ["Int64", op] as k
 
 /-- `getObjTagNat {α} (x : @& α) : Nat` (`lean_obj_tag_nat`): a tagged scalar is its own tag,
 else `box m_tag`. -/
@@ -703,7 +949,35 @@ def externPrim (rt : LArg) (name : String) (as : List LArg) (k : LArg → LM LEx
   | [ty, op] =>
     match uintWidth? ty with
     | some w => uintPrim rt w op as k
-    | none => lfail s!"LeanLCNF: unsupported imported callee '{name}'"
-  | _ => lfail s!"LeanLCNF: unsupported imported callee '{name}'"
+    | none => runExtPrim rt [ty, op] as k
+  | parts => runExtPrim rt parts as k
+
+end
+
+public section
+
+/-- Slots `0..31` map identically to `rtExtraOff + 8 * i` (preserving `LcnfC0FullRt` layout). -/
+theorem extraSlotOff_of_lt {i : Nat} (hi : i < rtExtraSlots) :
+    extraSlotOff i = rtExtraOff + 8 * i :=
+  ite_eq_left hi
+
+/-- Overflow slots `32..` map to `rtHiExtraOff + 8 * (i - rtExtraSlots)` (`33688..`). -/
+theorem extraSlotOff_of_ge {i : Nat} (hi : rtExtraSlots ≤ i) :
+    extraSlotOff i = rtHiExtraOff + 8 * (i - rtExtraSlots) :=
+  ite_eq_right (Nat.not_lt_of_ge hi)
+
+/-- Global slots `0..4095` map identically to `rtGlobalsOff + 8 * slot` (preserving `LcnfC0FullRt`
+layout and `Claims/*`). -/
+theorem globalSlotOff_of_lt {slot : Nat} (hslot : slot < rtGlobalSlots) :
+    globalSlotOff slot = rtGlobalsOff + 8 * slot :=
+  ite_eq_left hslot
+
+/-- Overflow global slots `4096..` map to `rtHiGlobalsOff + 8 * (slot - rtGlobalSlots)`
+(`35736..`). -/
+theorem globalSlotOff_of_ge {slot : Nat} (hslot : rtGlobalSlots ≤ slot) :
+    globalSlotOff slot = rtHiGlobalsOff + 8 * (slot - rtGlobalSlots) :=
+  ite_eq_right (Nat.not_lt_of_ge hslot)
+
+end
 
 end LeanQbe.T.LeanLCNF

@@ -361,7 +361,7 @@ theorem OpRel.simpProv?_sound {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat �
         have hv' : a₂.val.setWidth em = esrc.val := by
           rw [hev, ek.setWidth_eval_mid (Nat.le_refl _) (Nat.le_of_lt hlt)]
           cases ek <;> simp [ExtKind.eval_sext, ExtKind.eval_zext, BitVec.setWidth_eq]
-        exact ⟨(a₂.val.setWidth em, ()), by simpa [OpCode.wp_trunc, vals] using hw.2,
+        exact ⟨(a₂.val.setWidth em, ()), by simpa [OpCode.wp_trunc, vals] using hw,
           hG.cons ⟨hv'.symm, hv' ▸ hsk, hflt, ExtDefGood.none, trivial, IdiomDefGood.none⟩⟩
       · cases hprov
   | cmp o t m h =>
@@ -371,8 +371,7 @@ theorem OpRel.simpProv?_sound {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat �
       rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
       rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
       dsimp only [Op.simpProv?] at hprov
-      simp only [OpCode.wp_cmp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, liftCmp,
-        vals, cast_eq] at hw
+      simp only [OpCode.wp_cmp, liftCmp, vals, cast_eq] at hw
       cases hc : simpProvCarryCmp? o n a₁ b₁ with
       | some fv =>
         rw [hc] at hprov; cases hprov
@@ -944,7 +943,7 @@ private theorem extTarget_good {G : Ctx (FVal Val) Val} {ρ : FEnv} {b : Nat} (h
 private theorem foldRewrite_ext_wp {G : Ctx (FVal Val) Val} {ρ : FEnv} {b : Nat} (hG : FGood ρ b G)
     (k : ExtKind) {m n : Nat} {a₁ : Arg (FVal Val) (.bits m)} {a₂ : Arg Val (.bits m)}
     (ha : ArgRel G (.bits m) a₁ a₂) {P : Tup Val [.bits n] → Prop}
-    (hw : m ≤ n ∧ P (k.eval n a₂.val, ())) :
+    (hw : P (k.eval n a₂.val, ())) :
     let op₁ : Op (FVal Val) [.bits n] := ⟨k.toOpCode m n, (a₁, ())⟩
     op₁.foldRewrite.wp fun xs =>
       P xs ∧ FGood (fupdTup ρ b xs) (b + 1) (Tup.zip (op₁.foldWrap b xs) xs ++ G) := by
@@ -961,7 +960,7 @@ private theorem foldRewrite_ext_wp {G : Ctx (FVal Val) Val} {ρ : FEnv} {b : Nat
       rcases tg with ⟨tk, tm, thpos, thlt, tsrc, tsk⟩; dsimp only at hk; subst hk
       dsimp only [Op.wp, op1, vals]; simp only [OpCode.wp_sext]
       simp only [ExtKind.eval_sext] at hev hw
-      exact ⟨Nat.le_of_lt thlt, hev ▸ hw.2, by
+      exact ⟨hev ▸ hw, by
         simpa [IdiomDef.none, ExtKind.eval_sext, Tup.zip, List.cons_append, List.nil_append] using
           hG.cons_ext .sext thpos thlt (idm := .none) hsk hflt trivial⟩
   · cases htg : extTarget (n := n) .zext a₁ with
@@ -978,7 +977,7 @@ private theorem foldRewrite_ext_wp {G : Ctx (FVal Val) Val} {ρ : FEnv} {b : Nat
       rcases tg with ⟨tk, tm, thpos, thlt, tsrc, tsk⟩; dsimp only at hk; subst hk
       dsimp only [Op.wp, op1, vals]; simp only [OpCode.wp_zext]
       simp only [ExtKind.eval_zext] at hev hw
-      exact ⟨Nat.le_of_lt thlt, hev ▸ hw.2, by
+      exact ⟨hev ▸ hw, by
         simpa [IdiomDef.none, ExtKind.eval_zext, Tup.zip, List.cons_append, List.nil_append] using
           hG.cons_ext .zext thpos thlt hsk hflt hzid⟩
 
@@ -1018,8 +1017,7 @@ theorem OpRel.foldRewrite_wp {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat →
     cases t with
     | bits n =>
       dsimp only [Op.foldRewrite, Op.foldWrap]
-      simp only [OpCode.wp_cmp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte,
-        liftCmp, vals, cast_eq] at hw
+      simp only [OpCode.wp_cmp, liftCmp, vals, cast_eq] at hw
       cases hneg : selectConstNeg? o n a₁ b₁ with
       | some p =>
         rcases p with ⟨cond, condk⟩
@@ -1033,18 +1031,21 @@ theorem OpRel.foldRewrite_wp {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat →
           (cmpBitsBoolIdiom_good hG o n ha hb)
         cases himm : (narrowCmp o n a₁ b₁).rhs.imm? with
         | some c =>
-          simp only [Op.wp, op2, OpCode.wp_cmp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte,
-            liftCmp, vals, Arg.val_imm, cast_eq, normBitsCmpImm_eval]
+          simp only [Op.wp, op2, OpCode.wp_cmp, liftCmp, vals, Arg.val_imm, cast_eq,
+            normBitsCmpImm_eval]
           rw [← imm?_eq_some_val himm, hev]
         | none =>
-          simp only [Op.wp, op2, OpCode.wp_cmp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte,
-            liftCmp, vals, cast_eq, hev]
-    | float _ => simp [OpCode.wp_cmp, Ty.hasFloat] at hw
+          simp only [Op.wp, op2, OpCode.wp_cmp, liftCmp, vals, cast_eq, hev]
+    | float _ =>
+      dsimp only [Op.foldWrap]; refine hdef _ ?_
+      dsimp only [Op.foldRewrite]
+      simp only [Ty.hasFloat, Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+      simpa only [Op.wp, op2, vals, ha.fout_val hG, hb.fout_val hG] using hw
     | bool | pair _ _ =>
       dsimp only [Op.foldWrap]; refine hdef _ ?_
       dsimp only [Op.foldRewrite]; split
-      · simpa only [Op.wp, op2, OpCode.wp_cmp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte,
-          vals, cast_eq, ha.fout_val hG, hb.fout_val hG, liftCmp_swap] using hw
+      · simpa only [Op.wp, op2, OpCode.wp_cmp, vals, cast_eq, ha.fout_val hG, hb.fout_val hG,
+          liftCmp_swap] using hw
       · simpa only [Op.wp, op2, vals, ha.fout_val hG, hb.fout_val hG] using hw
   | select t =>
     cases t with
@@ -1122,9 +1123,8 @@ theorem OpRel.foldRewrite_wp {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat →
       exact hidm1 (t := .bits n) _ (a₂.val >>> (b₂.val.toNat % n)) (lshrBitsIdiom n a₁ b₁)
         (by
           dsimp only [Op.foldRewrite, Op.rewrite, Op.wp, tupMapArg, vals]
-          simp only [OpCode.wp_lshr, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2,
-            ha.fout_val hG, hb.fout_val hG])
-        (by simpa [OpCode.wp_lshr, Ty.hasFloat, lift2, vals] using hw)
+          simp only [OpCode.wp_lshr, lift2, ha.fout_val hG, hb.fout_val hG])
+        (by simpa [OpCode.wp_lshr, lift2, vals] using hw)
         (lshrBitsIdiom_good hG ha hb)
     | _ => exact hdef _ (Op.rewrite_wp _ _ ((OpRel.mk _ (.cons ha (.cons hb .nil))).fout_wp hG hw))
   | shl t =>
@@ -1136,9 +1136,8 @@ theorem OpRel.foldRewrite_wp {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat →
       exact hidm1 (t := .bits n) _ (a₂.val <<< (b₂.val.toNat % n)) (shlBitsIdiom n a₁ b₁)
         (by
           dsimp only [Op.foldRewrite, Op.rewrite, Op.wp, tupMapArg, vals]
-          simp only [OpCode.wp_shl, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2,
-            ha.fout_val hG, hb.fout_val hG])
-        (by simpa [OpCode.wp_shl, Ty.hasFloat, lift2, vals] using hw)
+          simp only [OpCode.wp_shl, lift2, ha.fout_val hG, hb.fout_val hG])
+        (by simpa [OpCode.wp_shl, lift2, vals] using hw)
         (shlBitsIdiom_good hG ha hb)
     | _ => exact hdef _ (Op.rewrite_wp _ _ ((OpRel.mk _ (.cons ha (.cons hb .nil))).fout_wp hG hw))
   | mul t =>
@@ -1148,12 +1147,12 @@ theorem OpRel.foldRewrite_wp {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat →
     | bits n =>
       dsimp only [Op.foldWrap, Op.foldRewrite]
       refine hidm1 (t := .bits n) _ (a₂.val * b₂.val) (mulBitsIdiom n a₁ b₁) ?_
-        (by simpa [OpCode.wp_mul, Ty.hasFloat, lift2, vals] using hw)
+        (by simpa [OpCode.wp_mul, lift2, vals] using hw)
         (mulBitsIdiom_good hG ha hb)
       exact Op.rewrite_wp _ _ ((OpRel.mk (.mul (.bits n)) (.cons ha (.cons hb .nil))).fout_wp hG
         (by
           dsimp only [Op.wp, vals]
-          simp only [OpCode.wp_mul, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2]))
+          simp only [OpCode.wp_mul, lift2]))
     | _ => exact hdef _ (Op.rewrite_wp _ _ ((OpRel.mk _ (.cons ha (.cons hb .nil))).fout_wp hG hw))
   | add t =>
     rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
@@ -1164,9 +1163,8 @@ theorem OpRel.foldRewrite_wp {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat →
       exact hidm1 (t := .bits n) _ (a₂.val + b₂.val) (addBitsIdiom n a₁ b₁)
         (by
           dsimp only [Op.foldRewrite, Op.rewrite, Op.wp, tupMapArg, vals]
-          simp only [OpCode.wp_add, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2,
-            ha.fout_val hG, hb.fout_val hG])
-        (by simpa [OpCode.wp_add, Ty.hasFloat, lift2, vals] using hw)
+          simp only [OpCode.wp_add, lift2, ha.fout_val hG, hb.fout_val hG])
+        (by simpa [OpCode.wp_add, lift2, vals] using hw)
         (addBitsIdiom_good hG ha hb)
     | _ => exact hdef _ (Op.rewrite_wp _ _ ((OpRel.mk _ (.cons ha (.cons hb .nil))).fout_wp hG hw))
   | sub t =>
@@ -1178,9 +1176,8 @@ theorem OpRel.foldRewrite_wp {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat →
       exact hidm1 (t := .bits n) _ (a₂.val - b₂.val) (subBitsIdiom n a₁ b₁)
         (by
           dsimp only [Op.foldRewrite, Op.rewrite, Op.wp, tupMapArg, vals]
-          simp only [OpCode.wp_sub, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2,
-            ha.fout_val hG, hb.fout_val hG])
-        (by simpa [OpCode.wp_sub, Ty.hasFloat, lift2, vals] using hw)
+          simp only [OpCode.wp_sub, lift2, ha.fout_val hG, hb.fout_val hG])
+        (by simpa [OpCode.wp_sub, lift2, vals] using hw)
         (subBitsIdiom_good hG ha hb)
     | _ => exact hdef _ (Op.rewrite_wp _ _ ((OpRel.mk _ (.cons ha (.cons hb .nil))).fout_wp hG hw))
   | sext m n =>
@@ -1198,8 +1195,8 @@ theorem OpRel.foldRewrite_wp {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat →
     | none =>
       dsimp only [OpCode.wp_trunc, vals] at hw
       exact hidm1 (t := .bits n) _ (a₂.val.setWidth n) (truncIdiom m n a₁)
-        (by simp [Op.wp, op1, OpCode.wp_trunc, vals, ha.fout_val hG, hw.1])
-        hw.2 (truncIdiom_good hG ha)
+        (by simp [Op.wp, op1, OpCode.wp_trunc, vals, ha.fout_val hG])
+        hw (truncIdiom_good hG ha)
     | some _ =>
       dsimp only [truncTarget?] at htg; split at htg
       · next hnm =>
@@ -1215,7 +1212,7 @@ theorem OpRel.foldRewrite_wp {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat →
             cases htg; dsimp only [Op.wp, op1, OpCode.wp_trunc, vals] at hw ⊢
             have hsw : e.src.val.setWidth n = a₂.val.setWidth n := by
               rw [hev]; exact (e.kind.setWidth_eval_narrow hle (Nat.le_of_lt e.hlt) e.src.val).symm
-            exact ⟨hle, hsw ▸ hw.2, hG.freshFVals _⟩
+            exact ⟨hsw ▸ hw, hG.freshFVals _⟩
           · next hnle =>
             cases htg; have hlt : e.m < n := Nat.lt_of_not_ge hnle
             have hsw : e.kind.eval n e.src.val = a₂.val.setWidth n := by
@@ -1225,12 +1222,12 @@ theorem OpRel.foldRewrite_wp {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat →
             cases ek <;> dsimp only [ExtKind.toOpCode, Op.wp, op1, vals] <;>
               simp only [OpCode.wp_trunc, OpCode.wp_sext, OpCode.wp_zext] at hw ⊢
             · simp only [ExtKind.eval_sext] at hsw
-              exact ⟨Nat.le_of_lt hlt, hsw ▸ hw.2, by
+              exact ⟨hsw ▸ hw, by
                 simpa [IdiomDef.none, ExtKind.eval_sext, Tup.zip, List.cons_append,
                   List.nil_append] using
                   hG.cons_ext .sext hpos hlt (idm := .none) hsk hflt trivial⟩
             · simp only [ExtKind.eval_zext] at hsw
-              exact ⟨Nat.le_of_lt hlt, hsw ▸ hw.2, by
+              exact ⟨hsw ▸ hw, by
                 simpa [IdiomDef.none, ExtKind.eval_zext, Tup.zip, List.cons_append,
                   List.nil_append] using
                   hG.cons_ext .zext hpos hlt (idm := .none) hsk hflt trivial⟩
@@ -1244,11 +1241,11 @@ theorem OpRel.foldRewrite_wp {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat →
     rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩; rcases hargs with _ | ⟨ha, _⟩
     dsimp only [Op.foldRewrite, Op.rewrite, Op.foldWrap, Op.wp, tupMapArg, vals]
     simp only [OpCode.wp_bswap] at hw ⊢
-    split at hw; · cases hw
-    · next hnok =>
-      have hok : t.bswapOk = true := by cases h : t.bswapOk <;> simp_all
-      simp only [hok, ↓reduceIte, Bool.not_true, Bool.false_eq_true]
+    by_cases hok : t.bswapOk = true
+    · simp only [hok]
       exact foldRewrite_inv_wp hG .bswap hok ha (by dsimp only [invOpVal, vals] at hw ⊢; exact hw)
+    · simp only [hok]
+      exact ⟨by simpa [vals, ha.fout_val hG] using hw, hG.freshFVals _⟩
   | rbit _ =>
     rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩; rcases hargs with _ | ⟨ha, _⟩
     dsimp only [Op.foldRewrite, Op.rewrite, Op.foldWrap, Op.wp, tupMapArg, vals]
@@ -1625,7 +1622,7 @@ private theorem idiomEmit?_wp {G : Ctx (FVal Val) Val} {ρ : FEnv} {b : Nat}
       rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
       rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
       dsimp only [Op.idiomEmit?] at hidm
-      simp only [OpCode.wp_add, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2, vals] at hw
+      simp only [OpCode.wp_add, lift2, vals] at hw
       cases hms : matchMul128AddStep? b n a₁ b₁ with
       | some step' =>
         rw [hms] at hidm; cases hidm
@@ -1699,7 +1696,7 @@ private theorem idiomEmit?_wp {G : Ctx (FVal Val) Val} {ρ : FEnv} {b : Nat}
       rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
       rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
       dsimp only [Op.idiomEmit?] at hidm
-      simp only [OpCode.wp_sub, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2, vals] at hw
+      simp only [OpCode.wp_sub, lift2, vals] at hw
       split at hidm <;> try cases hidm
       cases hsb : matchSubbIn? n a₁ b₁ with
       | some m =>
@@ -1732,8 +1729,7 @@ private theorem idiomEmit?_wp {G : Ctx (FVal Val) Val} {ρ : FEnv} {b : Nat}
       rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
       rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
       dsimp only [Op.idiomEmit?] at hidm
-      simp only [OpCode.wp_cmp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte,
-        liftCmp, vals, cast_eq] at hw
+      simp only [OpCode.wp_cmp, liftCmp, vals, cast_eq] at hw
       split at hidm <;> try cases hidm
       cases o <;> try cases hidm
       · dsimp only [Op.wp, op3, vals]; simp only [OpCode.wp_subb, Arg.val_imm, Bool.toNat_false]

@@ -158,7 +158,7 @@ when `ovf' = true`, or forwards cleanly to `j4` when `ovf' = false`. -/
                 (@Expr.call _ _ [i64] "kissat_propagate_watch_overflow"
                   [i64, i32, i32, i32] [.bool]
                   (Arg.var ctx.hp, Arg.var repl, Arg.var other, Arg.var cref, ())
-                  fun psh => Expr.jump j6.1 (Arg.var psh.1, ()))
+                  (fun psh => Expr.jump j6.1 (Arg.var psh.1, ())) .auto)
                 (Expr.jump j6.1 (Arg.imm false, ())))
           Blocks.nil)
       fun j5 =>
@@ -166,8 +166,8 @@ when `ovf' = true`, or forwards cleanly to `j4` when `ovf' = false`. -/
         fun hasDi =>
         Expr.jnz (Arg.var hasDi.1)
           (@Expr.call _ _ [i64] "kissat_flush_delayed_watches" [i64, i64] [.bool]
-            (Arg.var ctx.hp, Arg.var di, ()) fun fok =>
-            Expr.jump j5.1 (Arg.imm 0, Arg.var fok.1, ()))
+            (Arg.var ctx.hp, Arg.var di, ()) (fun fok =>
+            Expr.jump j5.1 (Arg.imm 0, Arg.var fok.1, ())) .auto)
           (Expr.jump j5.1 (Arg.var di, Arg.imm true, ())))
     (Expr.jump j4 (Arg.var off, Arg.var p2, Arg.var q, Arg.var ed, Arg.var di, brkOut, ()))
 

@@ -101,7 +101,7 @@ def propCert : SundanceCert :=
   let lratOff := dimacsOff + (pad8 dimacsBytes).length
   let steps := #[
     mkStep .assume    2 #[] #[0],
-    mkStep .cnfAndPos 0 #[] #[2, 0],
+    mkStep .cnfAndPos 0 #[0] #[2, 0],
     mkStep .subLrat   3 #[0, 1]
       #[0, 1, UInt32.ofNat dimacsOff, UInt32.ofNat dimacsBytes.length,
         UInt32.ofNat lratOff, UInt32.ofNat lratBytes.length]

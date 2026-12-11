@@ -215,7 +215,7 @@ def elideRegOp? (I : Isa) (st : SymState I) (lazyT : Bool := false) :
     {sig ts : List Ty} → OpCode sig ts → Tup (Arg VNat) sig →
     Tup (PDst I.Reg I.VReg I.Cond) ts → Option (I.Reg × Bool × Bool)
   | _, _, .zext m n, (.var x, ()), (.gpr rd, ()) =>
-    if Nat.ble n 64 && I.gpr.elideZext32 &&
+    if Nat.ble m n && Nat.ble n 64 && I.gpr.elideZext32 &&
         (holdsVarGprZ I st.regs x rd ||
           (Nat.beq m 32 && st.zeroExt32.contains rd && hasVarGprW I st.regs x rd)) then
       some (rd, true, Nat.beq n 32)
@@ -268,7 +268,7 @@ def tryMoveZextOp? (I : Isa) (st : SymState I) :
     {sig ts : List Ty} → OpCode sig ts → Tup (Arg VNat) sig →
     Tup (PDst I.Reg I.VReg I.Cond) ts → Option (List I.Directive × FlagMask × Bool × Bool)
   | _, _, .zext m n, (.var x, ()), (.gpr rd, ()) =>
-    if Nat.blt m 32 && Nat.ble n 64 && I.gpr.elideZext32 then
+    if Nat.ble m n && Nat.blt m 32 && Nat.ble n 64 && I.gpr.elideZext32 then
       (findGprZFor I st.regs x).map fun rs =>
         (I.gpr.mov rd rs, FlagMask.none, true, Nat.beq n 32)
     else none
@@ -473,7 +473,14 @@ def tryArgPref (I : Isa) (st : SymState I) (pref : List I.Cond) (preferReg : Boo
       k (.imm c) <|>
         if Nat.ble n 64 then tryGpr I st.regs (.immBits n (c.setWidth 64)) (fun r => k (.gpr r))
         else none
-  | .pair _ _, .var x | .float _, .var x => tryVec I st.regs (.var x) (fun v => k (.vec v))
+  | .pair a b, .var x =>
+    tryVec I st.regs (.var x) (fun v => k (.vec v)) <|>
+      match st.defs.find? x, vecWidth? I (.pair a b) with
+      | some (.vecConst w c), some wt =>
+        if slotWidthEq w wt then tryVec I st.regs (.immVec w c) (fun v => k (.vec v))
+        else none
+      | _, _ => none
+  | .float _, .var x => tryVec I st.regs (.var x) (fun v => k (.vec v))
   | .pair a b, .imm c =>
     k (.imm c) <|> match vecWidth? I (.pair a b) with
       | none => none
@@ -683,6 +690,18 @@ def recordDefC (cse : Bool) (defs : Trie DefFact) {sig rs : List Ty} (code : OpC
       code args
   else recordDef defs code args
 
+/-- Record a cheap vector constant definition (`copy`, `declassify`, `splat`) for `vmovi` remat. -/
+def recordDefVec (I : Isa) {sig rs : List Ty} (code : OpCode sig rs)
+    (args : Tup (Arg VNat) sig) : Option (SlotWidth × BitVec 512) :=
+  match sig, rs, code, args with
+  | _, _, .copy (.pair a b), (.imm c, ())
+  | _, _, .declassify (.pair a b), (.imm c, ()) =>
+    (vecWidth? I (.pair a b)).map (·, (toBits (.pair a b) c).setWidth 512)
+  | _, _, .splat s (.pair a b), (.imm cs, ()) =>
+    (vecWidth? I (.pair a b)).map
+      (·, (toBits (.pair a b) (evalSplat s (.pair a b) cs)).setWidth 512)
+  | _, _, _, _ => none
+
 /-! ## Shared `tryArg`, `tryAddr`, and Scratch-Aware / Narrowing Lowering Helpers -/
 
 @[reducible] def tryArg (I : Isa) (st : SymState I) (pref : List I.Cond) {α : Type}
@@ -794,7 +813,8 @@ def isCmpOp {sig rs : List Ty} (code : OpCode sig rs) : Bool :=
   | [.bits _, .bits _], .cmp _ (.bits _) .bool _ => true
   | _, _ => false
 
-/-- Whether scalar `op` must bypass `opScr?` so flag-output specs (`boolFlagOut?`/`aluZeroOut?`) hold. -/
+/-- Whether scalar `op` must bypass `opScr?` so flag-output specs
+(`boolFlagOut?`/`aluZeroOut?`) hold. -/
 def usePlainOp (I : Isa) {sig rs : List Ty} (code : OpCode sig rs)
     (pas : Tup (PArg I.Reg I.VReg I.Cond) sig)
     (dsts : Tup (PDst I.Reg I.VReg I.Cond) rs) : Bool :=
@@ -1133,7 +1153,7 @@ def tryLoadSext (I : Isa) (st : SymState I) (vh : VariantHint) {sig ts : List Ty
   | _, _, .sext m n, (.var x, ()), (.gpr rd, ()) =>
     match st.memDefs.find? x with
     | some (.bits m', addr) =>
-      if Nat.beq m' m && Nat.ble n 64 then
+      if Nat.beq m' m && Nat.ble m n && Nat.ble n 64 then
         (I.gpr.loadSextAddrScr?.bind fun fn =>
           tryAddr I st vh addr (fn st.scrConsts st.scrAddr m n rd)) <|>
         (I.gpr.loadSextZextIdxAddrScr?.bind fun fn =>

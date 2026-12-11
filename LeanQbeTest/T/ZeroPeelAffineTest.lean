@@ -58,24 +58,26 @@ section
 namespace LeanQbeTest.T.ZeroPeelAffineTest
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.Amd64 Kraken
+open LeanQbe.T LeanQbe.T.Amd64
 
 /-! ## Helpers -/
 
 def countStoresTFlat {rs : List Ty} : TFlat rs → Nat
   | .let_ _ k | .load _ _ k => countStoresTFlat k
   | .store _ _ k => 1 + countStoresTFlat k
-  | .call _ _ _ k => countStoresTFlat k
+  | .call _ _ _ k _ => countStoresTFlat k
   | .jnz _ t e => countStoresTFlat t + countStoresTFlat e
   | .group bs k => countStoresBs bs + countStoresTFlat k
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
+  | .roAddr _ k | .callTable _ _ _ _ k => countStoresTFlat k
+  | .stackalloc _ _ _ body k => countStoresTFlat body + countStoresTFlat k
 where
   countStoresBs {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
     | _, .nil => 0
     | _, .cons b bs => countStoresTFlat b + countStoresBs bs
 
 def countAffineHits {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => countAffineHits k
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ => countAffineHits k
   | .jnz _ t e => countAffineHits t + countAffineHits e
   | .group (sig := [ts0]) (.cons b .nil) k =>
     let hit :=
@@ -85,6 +87,8 @@ def countAffineHits {rs : List Ty} : TFlat rs → Nat
     hit + countAffineHits b + countAffineHits k
   | .group bs k => countAffineHitsB bs + countAffineHits k
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
+  | .roAddr _ k | .callTable _ _ _ _ k => countAffineHits k
+  | .stackalloc _ _ _ body k => countAffineHits body + countAffineHits k
 where
   countAffineHitsB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
     | _, .nil => 0

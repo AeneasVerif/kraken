@@ -41,6 +41,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.DatapathIsaSpecs
 
 open LeanQbe.T.Examples.Quartz
+open LeanQbe.T.Examples.Quartz.Bao1x.Arch
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.AluBranchShift
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.MulDiv
@@ -143,7 +144,7 @@ theorem srcPlugin_less_spec
     (inp : SrcPluginIn.qtype.interp)
     (hSub : inp.2.2.2.2.2.2.2.2.2.1 = 1#1)
     (hNz  : inp.2.2.2.2.2.2.2.1 = 0#1) :
-    let out := qSrcPlugin.eval inp
+    let out := evalQFns srcPluginFn inp
     out.2.2.1 = out.1 - out.2.1 ∧
     out.2.2.2.1 = BitVec.ofBool (if inp.2.2.2.2.2.2.2.2.1 ==
       1#1 then out.1.ult out.2.1 else out.1.slt out.2.1) := by
@@ -159,33 +160,35 @@ matches exact RV32I `ADD`, `SUB`, `SLT`, `SLTU`, `XOR`, `OR`, `AND` over all `Bi
 theorem intAlu_eq_rv32i
     (s1 s2 : BitVec 32) :
     let mkSrc (uSub lUns : BitVec 1) : SrcOut.qtype.interp :=
-      qSrcPlugin.eval (0#1, s1, s2, 0#32, 0#25, Src1Ctrl.rs1.toQ, Src2Ctrl.rs2.toQ, 0#1, lUns,
+      evalQFns srcPluginFn (0#1, s1, s2, 0#32, 0#25, Src1Ctrl.rs1.toQ, Src2Ctrl.rs2.toQ, 0#1, lUns,
         uSub, ())
-    qIntAlu.eval (AluCtrl.addSub.toQ,  AluBitwiseCtrl.xorOp.toQ, mkSrc 0#1 0#1, ()) = s1 + s2 ∧
-    qIntAlu.eval (AluCtrl.addSub.toQ,  AluBitwiseCtrl.xorOp.toQ, mkSrc 1#1 0#1, ()) = s1 - s2 ∧
-    qIntAlu.eval (AluCtrl.sltSltu.toQ, AluBitwiseCtrl.xorOp.toQ, mkSrc 1#1 0#1,
+    evalQFns intAluFn (AluCtrl.addSub.toQ,  AluBitwiseCtrl.xorOp.toQ, mkSrc 0#1 0#1, ()) = s1 + s2 ∧
+    evalQFns intAluFn (AluCtrl.addSub.toQ,  AluBitwiseCtrl.xorOp.toQ, mkSrc 1#1 0#1, ()) = s1 - s2 ∧
+    evalQFns intAluFn (AluCtrl.sltSltu.toQ, AluBitwiseCtrl.xorOp.toQ, mkSrc 1#1 0#1,
       ()) = (if s1.slt s2 then 1#32 else 0#32) ∧
-    qIntAlu.eval (AluCtrl.sltSltu.toQ, AluBitwiseCtrl.xorOp.toQ, mkSrc 1#1 1#1,
+    evalQFns intAluFn (AluCtrl.sltSltu.toQ, AluBitwiseCtrl.xorOp.toQ, mkSrc 1#1 1#1,
       ()) = (if s1.ult s2 then 1#32 else 0#32) ∧
-    qIntAlu.eval (AluCtrl.bitwise.toQ, AluBitwiseCtrl.xorOp.toQ, mkSrc 0#1 0#1, ()) = (s1 ^^^ s2) ∧
-    qIntAlu.eval (AluCtrl.bitwise.toQ, AluBitwiseCtrl.orOp.toQ,  mkSrc 0#1 0#1, ()) = (s1 ||| s2) ∧
-    qIntAlu.eval (AluCtrl.bitwise.toQ, AluBitwiseCtrl.andOp.toQ, mkSrc 0#1 0#1,
+    evalQFns intAluFn (AluCtrl.bitwise.toQ, AluBitwiseCtrl.xorOp.toQ, mkSrc 0#1 0#1,
+      ()) = (s1 ^^^ s2) ∧
+    evalQFns intAluFn (AluCtrl.bitwise.toQ, AluBitwiseCtrl.orOp.toQ,  mkSrc 0#1 0#1,
+      ()) = (s1 ||| s2) ∧
+    evalQFns intAluFn (AluCtrl.bitwise.toQ, AluBitwiseCtrl.andOp.toQ, mkSrc 0#1 0#1,
       ()) = (s1 &&& s2) := by
   refine ⟨rfl, rfl, ?_, ?_, rfl, rfl, rfl⟩
-  · have hL : (qSrcPlugin.eval (0#1, s1, s2, 0#32, 0#25, Src1Ctrl.rs1.toQ, Src2Ctrl.rs2.toQ, 0#1,
-    0#1, 1#1, ())).2.2.2.1 =
+  · have hL : (evalQFns srcPluginFn (0#1, s1, s2, 0#32, 0#25, Src1Ctrl.rs1.toQ, Src2Ctrl.rs2.toQ,
+    0#1, 0#1, 1#1, ())).2.2.2.1 =
         BitVec.ofBool (s1.slt s2) :=
       (srcPlugin_less_spec (0#1, s1, s2, 0#32, 0#25, Src1Ctrl.rs1.toQ, Src2Ctrl.rs2.toQ, 0#1, 0#1,
         1#1, ()) rfl rfl).2
-    change BitVec.zeroExtend 32 (qSrcPlugin.eval (0#1, s1, s2, 0#32, 0#25, Src1Ctrl.rs1.toQ,
+    change BitVec.zeroExtend 32 (evalQFns srcPluginFn (0#1, s1, s2, 0#32, 0#25, Src1Ctrl.rs1.toQ,
       Src2Ctrl.rs2.toQ, 0#1, 0#1, 1#1, ())).2.2.2.1 = _
     rw [hL]; cases s1.slt s2 <;> decide
-  · have hL : (qSrcPlugin.eval (0#1, s1, s2, 0#32, 0#25, Src1Ctrl.rs1.toQ, Src2Ctrl.rs2.toQ, 0#1,
-    1#1, 1#1, ())).2.2.2.1 =
+  · have hL : (evalQFns srcPluginFn (0#1, s1, s2, 0#32, 0#25, Src1Ctrl.rs1.toQ, Src2Ctrl.rs2.toQ,
+    0#1, 1#1, 1#1, ())).2.2.2.1 =
         BitVec.ofBool (s1.ult s2) :=
       (srcPlugin_less_spec (0#1, s1, s2, 0#32, 0#25, Src1Ctrl.rs1.toQ, Src2Ctrl.rs2.toQ, 0#1, 1#1,
         1#1, ()) rfl rfl).2
-    change BitVec.zeroExtend 32 (qSrcPlugin.eval (0#1, s1, s2, 0#32, 0#25, Src1Ctrl.rs1.toQ,
+    change BitVec.zeroExtend 32 (evalQFns srcPluginFn (0#1, s1, s2, 0#32, 0#25, Src1Ctrl.rs1.toQ,
       Src2Ctrl.rs2.toQ, 0#1, 1#1, 1#1, ())).2.2.2.1 = _
     rw [hL]; cases s1.ult s2 <;> decide
 
@@ -206,30 +209,31 @@ def rv32iBranchTaken (f3 : BitVec 3) (s1 s2 : BitVec 32) : Bool :=
 theorem branchUnit_eq_rv32i
     (s1 s2 rs1 : BitVec 32) (pcHi : BitVec 31) (instHi : BitVec 25) (pred isRvc : BitVec 1) :
     let mkSrc (lUns : BitVec 1) : SrcOut.qtype.interp :=
-      qSrcPlugin.eval (0#1, s1, s2, 0#32, 0#25, Src1Ctrl.rs1.toQ, Src2Ctrl.rs2.toQ, 0#1, lUns, 1#1,
-        ())
+      evalQFns srcPluginFn (0#1, s1, s2, 0#32, 0#25, Src1Ctrl.rs1.toQ, Src2Ctrl.rs2.toQ, 0#1, lUns,
+        1#1, ())
     let f3 : BitVec 3 := BitVec.extractLsb' 5 3 instHi
-    (qBranchUnit.eval (BranchCtrl.inc.toQ, pred, isRvc, rs1, pcHi, instHi, mkSrc 0#1,
+    (evalQFns branchUnitFn (BranchCtrl.inc.toQ, pred, isRvc, rs1, pcHi, instHi, mkSrc 0#1,
       ())).1 = (0#1 ^^^ pred) ∧
-    (qBranchUnit.eval (BranchCtrl.jal.toQ, pred, isRvc, rs1, pcHi, instHi, mkSrc 0#1,
+    (evalQFns branchUnitFn (BranchCtrl.jal.toQ, pred, isRvc, rs1, pcHi, instHi, mkSrc 0#1,
       ())).1 = (1#1 ^^^ pred) ∧
-    (qBranchUnit.eval (BranchCtrl.jalr.toQ, pred, isRvc, rs1, pcHi, instHi, mkSrc 0#1,
+    (evalQFns branchUnitFn (BranchCtrl.jalr.toQ, pred, isRvc, rs1, pcHi, instHi, mkSrc 0#1,
       ())).1 = (1#1 ^^^ pred) ∧
-    (qBranchUnit.eval (BranchCtrl.jalr.toQ, pred, isRvc, rs1, pcHi, instHi, mkSrc 0#1, ())).2.1 =
+    (evalQFns branchUnitFn (BranchCtrl.jalr.toQ, pred, isRvc, rs1, pcHi, instHi, mkSrc 0#1,
+      ())).2.1 =
       BitVec.extractLsb' 1 31 (rs1 + BitVec.signExtend 32 (BitVec.extractLsb' 13 12 instHi)) ∧
     (f3 = 0#3 ∨ f3 = 1#3 ∨ f3 = 4#3 ∨ f3 = 5#3 ∨ f3 = 6#3 ∨ f3 = 7#3 →
       let lUns : BitVec 1 := BitVec.extractLsb' 1 1 f3
-      (qBranchUnit.eval (BranchCtrl.b.toQ, pred, isRvc, rs1, pcHi, instHi, mkSrc lUns, ())).1 =
+      (evalQFns branchUnitFn (BranchCtrl.b.toQ, pred, isRvc, rs1, pcHi, instHi, mkSrc lUns, ())).1 =
         (BitVec.ofBool (rv32iBranchTaken f3 s1 s2) ^^^ pred)) := by
   refine ⟨rfl, rfl, rfl, rfl, ?_⟩
   intro hf3
-  have hSlt : (qSrcPlugin.eval (0#1, s1, s2, 0#32, 0#25, Src1Ctrl.rs1.toQ, Src2Ctrl.rs2.toQ, 0#1,
-    0#1, 1#1, ())).2.2.2.1 =
+  have hSlt : (evalQFns srcPluginFn (0#1, s1, s2, 0#32, 0#25, Src1Ctrl.rs1.toQ, Src2Ctrl.rs2.toQ,
+    0#1, 0#1, 1#1, ())).2.2.2.1 =
       BitVec.ofBool (s1.slt s2) :=
     (srcPlugin_less_spec (0#1, s1, s2, 0#32, 0#25, Src1Ctrl.rs1.toQ, Src2Ctrl.rs2.toQ, 0#1, 0#1,
       1#1, ()) rfl rfl).2
-  have hUlt : (qSrcPlugin.eval (0#1, s1, s2, 0#32, 0#25, Src1Ctrl.rs1.toQ, Src2Ctrl.rs2.toQ, 0#1,
-    1#1, 1#1, ())).2.2.2.1 =
+  have hUlt : (evalQFns srcPluginFn (0#1, s1, s2, 0#32, 0#25, Src1Ctrl.rs1.toQ, Src2Ctrl.rs2.toQ,
+    0#1, 1#1, 1#1, ())).2.2.2.1 =
       BitVec.ofBool (s1.ult s2) :=
     (srcPlugin_less_spec (0#1, s1, s2, 0#32, 0#25, Src1Ctrl.rs1.toQ, Src2Ctrl.rs2.toQ, 0#1, 1#1,
       1#1, ()) rfl rfl).2
@@ -237,26 +241,26 @@ theorem branchUnit_eq_rv32i
     ((if BitVec.ofBool (BitVec.extractLsb' 1 2 (BitVec.extractLsb' 5 3 instHi) == 0#2) != 0#1 then
         BitVec.ofBool (s1 == s2) ^^^ BitVec.extractLsb' 0 1 (BitVec.extractLsb' 5 3 instHi)
       else if BitVec.extractLsb' 2 1 (BitVec.extractLsb' 5 3 instHi) != 0#1 then
-        (qSrcPlugin.eval (0#1, s1, s2, 0#32, 0#25, Src1Ctrl.rs1.toQ, Src2Ctrl.rs2.toQ, 0#1,
+        (evalQFns srcPluginFn (0#1, s1, s2, 0#32, 0#25, Src1Ctrl.rs1.toQ, Src2Ctrl.rs2.toQ, 0#1,
           BitVec.extractLsb' 1 1 (BitVec.extractLsb' 5 3 instHi), 1#1, ())).2.2.2.1 ^^^
         BitVec.extractLsb' 0 1 (BitVec.extractLsb' 5 3 instHi)
       else
-        (qSrcPlugin.eval (0#1, s1, s2, 0#32, 0#25, Src1Ctrl.rs1.toQ, Src2Ctrl.rs2.toQ, 0#1,
+        (evalQFns srcPluginFn (0#1, s1, s2, 0#32, 0#25, Src1Ctrl.rs1.toQ, Src2Ctrl.rs2.toQ, 0#1,
           BitVec.extractLsb' 1 1 (BitVec.extractLsb' 5 3 instHi), 1#1, ())).2.2.2.1) ^^^ pred) =
     (BitVec.ofBool (rv32iBranchTaken (BitVec.extractLsb' 5 3 instHi) s1 s2) ^^^ pred)
   rcases hf3 with h | h | h | h | h | h <;> rw [h]
   · simp only [rv32iBranchTaken]; cases (s1 == s2) <;> simp
   · simp only [rv32iBranchTaken, bne]; cases (s1 == s2) <;> simp
-  · change ((qSrcPlugin.eval (0#1, s1, s2, 0#32, 0#25, Src1Ctrl.rs1.toQ, Src2Ctrl.rs2.toQ, 0#1,
+  · change ((evalQFns srcPluginFn (0#1, s1, s2, 0#32, 0#25, Src1Ctrl.rs1.toQ, Src2Ctrl.rs2.toQ, 0#1,
     0#1, 1#1, ())).2.2.2.1 ^^^ 0#1) ^^^ pred = _
     rw [hSlt]; simp only [rv32iBranchTaken]; cases s1.slt s2 <;> simp
-  · change ((qSrcPlugin.eval (0#1, s1, s2, 0#32, 0#25, Src1Ctrl.rs1.toQ, Src2Ctrl.rs2.toQ, 0#1,
+  · change ((evalQFns srcPluginFn (0#1, s1, s2, 0#32, 0#25, Src1Ctrl.rs1.toQ, Src2Ctrl.rs2.toQ, 0#1,
     0#1, 1#1, ())).2.2.2.1 ^^^ 1#1) ^^^ pred = _
     rw [hSlt]; simp only [rv32iBranchTaken]; cases s1.slt s2 <;> simp
-  · change ((qSrcPlugin.eval (0#1, s1, s2, 0#32, 0#25, Src1Ctrl.rs1.toQ, Src2Ctrl.rs2.toQ, 0#1,
+  · change ((evalQFns srcPluginFn (0#1, s1, s2, 0#32, 0#25, Src1Ctrl.rs1.toQ, Src2Ctrl.rs2.toQ, 0#1,
     1#1, 1#1, ())).2.2.2.1 ^^^ 0#1) ^^^ pred = _
     rw [hUlt]; simp only [rv32iBranchTaken]; cases s1.ult s2 <;> simp
-  · change ((qSrcPlugin.eval (0#1, s1, s2, 0#32, 0#25, Src1Ctrl.rs1.toQ, Src2Ctrl.rs2.toQ, 0#1,
+  · change ((evalQFns srcPluginFn (0#1, s1, s2, 0#32, 0#25, Src1Ctrl.rs1.toQ, Src2Ctrl.rs2.toQ, 0#1,
     1#1, 1#1, ())).2.2.2.1 ^^^ 1#1) ^^^ pred = _
     rw [hUlt]; simp only [rv32iBranchTaken]; cases s1.ult s2 <;> simp
 
@@ -273,13 +277,13 @@ theorem mul_3stage_eq_rv32m
                 (.const 0#1) (.const op.toQ) (.const a) (.const b) (.const s1Init)).interp
     let s2 := (mulStage2Next (var := QType.interp) (fn := QType.interpFn)
                 (.const 0#1) (.const s1) (.const wbInit)).interp
-    qMulWbResult.eval (op.toQ, s2.1, s2.2.1, ()) = rv32mMulSpec op a b := by
+    evalQFns mulWbResultFn (op.toQ, s2.1, s2.2.1, ()) = rv32mMulSpec op a b := by
   have hEq :
       (let s1 := (mulStage1Next (var := QType.interp) (fn := QType.interpFn)
                    (.const 0#1) (.const op.toQ) (.const a) (.const b) (.const s1Init)).interp
        let s2 := (mulStage2Next (var := QType.interp) (fn := QType.interpFn)
                    (.const 0#1) (.const s1) (.const wbInit)).interp
-       qMulWbResult.eval (op.toQ, s2.1, s2.2.1, ())) =
+       evalQFns mulWbResultFn (op.toQ, s2.1, s2.2.1, ())) =
       mul3StageEval op a b := by
     cases op <;> rfl
   exact hEq.trans (mul_3stage_spec op a b)

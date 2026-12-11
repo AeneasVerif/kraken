@@ -137,6 +137,7 @@ private theorem watchSortArrs_sub :
         h'.dense_mode = 0#64 →
         arenaClauseRefs vs'.arena h'.arena_len.toNat =
           arenaClauseRefs vs.arena h.arena_len.toNat →
+        h'.first_reducible = h.first_reducible →
         h'.cur_level.toNat ≤ h.cur_level.toNat →
         (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
         h'.fuel.toNat ≤ h.fuel.toNat →
@@ -164,7 +165,7 @@ private theorem watchSortArrs_sub :
       ∀ (ast al' fred' ni' nr' wl' wu' nb' oom' : BitVec 64)
         (ar' rsns' wvec' wstk' ll' ws' : List (BitVec 32)) (m' : Mem 64),
         let h' := compactArenaUpdHdr h al' fred' ni' nr' wl' wu' nb' oom'
-        CompactArenaPost F0 F_cur ncv inv h old_cv ast al' wl' oom'
+        CompactArenaPost F0 F_cur ncv inv h old_cv ast al' fred' wl' oom'
           ar ar' vals lvl rsns rsns' ws1 wvec wvec' wstk wstk' ll' ws ws' →
         (Eq (h'.At hp) ⋆ array (t := i32) h.arena ar' ⋆ array (t := i8) h.values vals ⋆
           array (t := i32) h.level lvl ⋆ array (t := i32) h.reason rsns' ⋆
@@ -231,6 +232,7 @@ public theorem compactRewatchSpec_xfree : Spec.XFree compactRewatchSpec := by xf
       DenseWatchLargeOk h vs ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned ∧
+      FirstReducibleOk h.arena_len.toNat h.first_reducible vs.arena ∧
       h.dense_mode = 0#64 ∧
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
         ArrSet h compactArrs vs ⋆ F hp h ⋆ R) m ∧
@@ -243,6 +245,7 @@ public theorem compactRewatchSpec_xfree : Spec.XFree compactRewatchSpec := by xf
         DenseWatchLargeOk h' vs' →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
         LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
+        FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena →
         h'.dense_mode = 0#64 →
         h'.cur_level.toNat ≤ h.cur_level.toNat →
         (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
@@ -366,7 +369,7 @@ public theorem compactRewatchSpec_xfree : Spec.XFree compactRewatchSpec := by xf
           { vs with
             arena := ar', reason := rsns', watch_vec := wvec', watch_stk := wstk',
             last_learned := ll', wsort := ws' }
-        CompactArenaPost F0 F_cur ncv inv h old_cv ast al' wl' oom' vs.arena ar' vs.values
+        CompactArenaPost F0 F_cur ncv inv h old_cv ast al' fred' wl' oom' vs.arena ar' vs.values
           vs.level vs.reason rsns' vs.work_stk1 vs.watch_vec wvec' vs.watch_stk wstk'
           ll' vs.wsort ws' →
         (Eq (h'.At hp) ⋆ ArrSet h' compactArrs vs' ⋆ F hp h' ⋆ R) m' →
@@ -499,10 +502,10 @@ public theorem compactFlushSpecWith_emp_of_spec {Γ : Env}
     ⟨h, F0, ext, vs, R, hg, hb, hdc, hlen, hw, hwat, hnd, hdm, hm, hQ⟩
   refine hFlush (hp, ()) m Q X ⟨h, F0, ext, vs, R, hg, hb, hdc, hlen, hw, hwat, hnd, hdm, ?_, ?_⟩
   · simpa only [compactEmpFrame, sep_emp] using hm
-  · intro r h' ext' vs' m' hg' hw2a' hfr' hb' hlen' hw' hwat' hnd' hdm' href' hcl' hr hfu' h20 h1
-      hgu' hm'
-    exact hQ r h' ext' vs' m' hg' hw2a' hfr' hb' hlen' hw' hwat' hnd' hdm' href' hcl' hr hfu' h20 h1
-      hgu' (by simpa only [compactEmpFrame, sep_emp] using hm')
+  · intro r h' ext' vs' m' hg' hw2a' hfr' hb' hlen' hw' hwat' hnd' hdm' href' hfred_eq hcl' hr
+      hfu' h20 h1 hgu' hm'
+    exact hQ r h' ext' vs' m' hg' hw2a' hfr' hb' hlen' hw' hwat' hnd' hdm' href' hfred_eq hcl' hr
+      hfu' h20 h1 hgu' (by simpa only [compactEmpFrame, sep_emp] using hm')
 
 public theorem compactArenaSpecWith_emp_of_spec {Γ : Env}
     (hArena : Γ.Has "kissat_compact_arena" compactArenaSpec) :
@@ -556,15 +559,15 @@ private theorem compactFlushCall_emp_of_spec {Γ : Env}
     (hFlush : Γ.Has "kissat_compact_flush_trail" compactFlushSpec) :
     Γ.Has "kissat_compact_flush_trail" (compactFlushCallSpecWith compactEmpFrame) := by
   rintro ⟨hp, ⟨⟩⟩ m Q X
-    ⟨h, F0, ext, vs, R, hg, hb, hdc, hlen, hw, hwat, hnd, hll, hdm, hm, hQ⟩
+    ⟨h, F0, ext, vs, R, hg, hb, hdc, hlen, hw, hwat, hnd, hll, hfrok, hdm, hm, hQ⟩
   have hm0 := compact_carve_open compactFlushArrs_subset_compactArrs compactFlushArrs_nodup hm
   have hsub_len : ArrLensOk h compactFlushArrs vs := fun a ha =>
     hlen a (compactFlushArrs_subset_compactArrs ha)
   refine hFlush (hp, ()) m Q X
     ⟨h, F0, ext, vs, ArrSet h (compactArrs.filter (· ∉ compactFlushArrs)) vs ⋆ R,
       hg, hb, hdc, hsub_len, hw, hwat, hnd, hdm, by simpa only [sep_assoc] using hm0, ?_⟩
-  intro r h' ext' vs' m' hg' hw2a' hfr' hb' hlen' hw' hwat' hnd' hdm' href' hcl' hr hfu' h20 h1 hgu'
-    hm'
+  intro r h' ext' vs' m' hg' hw2a' hfr' hb' hlen' hw' hwat' hnd' hdm' href' hfred_eq hcl' hr hfu'
+    h20 h1 hgu' hm'
   let vs_out : ArrVals :=
     { vs' with
       work_stk1 := vs.work_stk1, work_stk2 := vs.work_stk2, extend_stk := vs.extend_stk
@@ -587,6 +590,10 @@ private theorem compactFlushCall_emp_of_spec {Γ : Env}
     have h0 := hll i hi
     dsimp only [LastLearnedWf] at h0 ⊢
     rwa [href']
+  have hfr_out : FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs_out.arena :=
+    hfrok.imp (fun h0 => hfred_eq.trans h0) (fun hm_in => by
+      change h'.first_reducible.toNat ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat
+      rwa [hfred_eq, href'])
   rw [← ArrSet.congr_vals heq_sub] at hm'
   have hm_out : (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
       ArrSet h' compactArrs vs_out ⋆ compactEmpFrame hp h' ⋆ R) m' := by
@@ -602,7 +609,7 @@ private theorem compactFlushCall_emp_of_spec {Γ : Env}
     simpa only [compactEmpFrame, sep_emp, sep_assoc] using hm'
   exact hQ r h' ext' vs_out m' hg' hw2a' hfr' hb' hlen_out heq_out hw_out
     (Proofs.Dense.denseWatchLargeOk_congr hwat' rfl rfl rfl rfl rfl rfl rfl)
-    hnd_out hll_out hdm' hcl' hr hfu' h20 h1 hgu' hm_out
+    hnd_out hll_out hfr_out hdm' hcl' hr hfu' h20 h1 hgu' hm_out
 
 private theorem compactAssignMapCall_emp_of_spec {Γ : Env}
     (hMap : Γ.Has "kissat_compact_assign_map" compactAssignMapSpec) :

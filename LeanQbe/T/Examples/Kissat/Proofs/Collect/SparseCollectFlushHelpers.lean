@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.SweepClauseHelpers
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 set_option autoImplicit false
 
@@ -25,16 +26,8 @@ public theorem bv32_clear_shrk_rsn (hdr : BitVec 32)
     (hng : (hdr &&& 0x00080000#32) = 0#32) :
     let nhdr := hdr &&& ~~~0x00A00000#32
     (nhdr &&& 0x00800000#32) = 0#32 ∧ (nhdr &&& 0x00080000#32) = 0#32 ∧
-    (nhdr &&& 0x00880000#32) = 0#32 := by
-  refine ⟨?_, ?_, ?_⟩
-  · rw [BitVec.and_assoc, show (~~~0x00A00000#32 &&& 0x00800000#32) = 0#32 from rfl,
-      BitVec.and_zero]
-  · rw [BitVec.and_assoc,
-      show (~~~0x00A00000#32 &&& 0x00080000#32) = 0x00080000#32 from rfl]
-    exact hng
-  · rw [BitVec.and_assoc,
-      show (~~~0x00A00000#32 &&& 0x00880000#32) = 0x00080000#32 from rfl]
-    exact hng
+    (nhdr &&& 0x00880000#32) = 0#32 :=
+  Common.bv32_clear_shrk_rsn3 hdr hng
 
 public theorem bv32_nhdr_bits (hdr0 : BitVec 32) (hng : (hdr0 &&& 0x00080000#32) = 0#32) :
     let nh := hdr0 &&& ~~~0x00A00000#32

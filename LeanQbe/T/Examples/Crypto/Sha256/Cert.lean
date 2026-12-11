@@ -62,10 +62,11 @@ run_cmd do
   liftCoreM do
     let (flatConsts, fnConsts) ← InlineMeta.emitMatFnDefs modNm tfs true
     addCertDef fnsNm listFlatTy (InlineMeta.mkListLit .zero flatTy flatConsts) true
-    let modVal := mkApp3 (Lean.mkConst ``LeanQbe.T.Module.mk)
+    let modVal := mkApp4 (Lean.mkConst ``LeanQbe.T.Module.mk)
       (InlineMeta.mkListLit .one fnTy fnConsts)
       (mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.Extern))
       (mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.Sym))
+      (mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.RodataDef))
     addCertDef modNm modTy modVal true
     let flatModFnsE := mkApp (Lean.mkConst ``LeanQbe.T.Module.fns) (Lean.mkConst modNm)
     let mapFlatE := mkApp4 (Lean.mkConst ``List.map [.zero, .one])

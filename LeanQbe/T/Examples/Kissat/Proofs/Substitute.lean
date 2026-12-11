@@ -18,7 +18,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Substitute
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.CertTactics
 import LeanQbe.T.Examples.Kissat.Proofs.Substitute.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Substitute.kissat_tarjan_pop_scc
 import LeanQbe.T.Examples.Kissat.Proofs.Substitute.kissat_determine_representatives
@@ -124,7 +125,7 @@ private theorem substElimVarsCall_of_spec :
     hm6, hb, arrLensOk_mono substElim_sub_subst hlen,
     ⟨hsp.witness, hl0, hsp.arena_nodup, hsp.dense_zero⟩, hwat, hrep, huc,
     by simpa only [sep_assoc] using hm1, ?_⟩
-  intro ok h' ext' vs' m' hm6' hm6r' hfr' hb' hlen' hcore' hwat' hfl' hal' hrefs' hrep' hfail
+  intro ok h' ext' vs' m' hm6' hm6r' hfr' hb' hlen' hcore' hwat' hfl' hal' hfrd' hrefs' hrep' hfail
     hnol hgu hm'
   let vs'' := mergeArrVals substElimArrs vs' vs
   have hm2 := substM6Mem_merge_sub substArrs_nodup substElim_sub_subst substElimArrs_nodup
@@ -152,6 +153,8 @@ private theorem substElimVarsCall_of_spec :
       arena_nodup := by rw [e_ar]; exact hcore'.arena_nodup
       last_learned := by
         rw [e_ar, hll'']; exact lastLearnedWf_of_refs_eq hrefs' hsp.last_learned
+      first_red_ok := by
+        rw [FirstReducibleOk, e_ar]; exact firstReducibleOk_of_refs_eq hfrd' hrefs' hsp.first_red_ok
       dense_zero := hcore'.dense_zero }
   refine hQ ok h' ext' vs'' m' hm6' hm6r' hfr' hb'
     (arrLensOk_merge_sub hfr'.cfg hlen' hlen) hsp'' hwat'' hcore'.cur_level_zero hfl'
@@ -171,8 +174,8 @@ private theorem substBinsCall_of_spec :
     hm6, hb, arrLensOk_mono substBins_sub_subst hlen,
     ⟨⟨hsp.witness, hl0, hsp.arena_nodup, hsp.dense_zero⟩, hsp.lit_mark_zero⟩, hwat, hrep,
     by simpa only [sep_assoc] using hm1, ?_⟩
-  intro ok h' ext' vs' m' hm6' hm6r' hfr' hb' hlen' hrw' hwat' hfl' hal' har' hrep' hfail hnol
-    hgu hm'
+  intro ok h' ext' vs' m' hm6' hm6r' hfr' hb' hlen' hrw' hwat' hfl' hal' hfrd' har' hrep' hfail
+    hnol hgu hm'
   let vs'' := mergeArrVals substBinsArrs vs' vs
   have hm2 := substM6Mem_merge_sub substArrs_nodup substBins_sub_subst substBinsArrs_nodup
     hp hfr'.cfg (Rest := substEmpFrame hp h ⋆ R) (by simpa only [sep_assoc] using hm')
@@ -198,6 +201,8 @@ private theorem substBinsCall_of_spec :
       arena_nodup := by rw [e_ar]; exact hrw'.core.arena_nodup
       last_learned := by
         rw [e_ar, hll'']; exact lastLearnedWf_of_refs_eq har' hsp.last_learned
+      first_red_ok := by
+        rw [FirstReducibleOk, e_ar]; exact firstReducibleOk_of_refs_eq hfrd' har' hsp.first_red_ok
       dense_zero := hrw'.core.dense_zero }
   refine hQ ok h' ext' vs'' m' hm6' hm6r' (substHdrFrame_of_dense hfr') hb'
     (arrLensOk_merge_sub hfr'.cfg hlen' hlen) hsp'' hwat''
@@ -218,8 +223,8 @@ private theorem substClausesCall_of_spec :
     hm6, hb, arrLensOk_mono substClauses_sub_subst hlen,
     ⟨⟨hsp.witness, hl0, hsp.arena_nodup, hsp.dense_zero⟩, hsp.lit_mark_zero⟩, hwat, hnol0, hrep,
     by simpa only [sep_assoc] using hm1, ?_⟩
-  intro ok h' ext' vs' m' hm6' hm6r' hfr' hb' hlen' hrw' hwat' hfl' _ hrefs' hrep' hfail hnol hgu
-    hm'
+  intro ok h' ext' vs' m' hm6' hm6r' hfr' hb' hlen' hrw' hwat' hfl' _ hfrd' hrefs' hrep' hfail
+    hnol hgu hm'
   let vs'' := mergeArrVals substClausesArrs vs' vs
   have hm2 := substM6Mem_merge_sub substArrs_nodup substClauses_sub_subst substClausesArrs_nodup
     hp hfr'.cfg (Rest := substEmpFrame hp h ⋆ R) (by simpa only [sep_assoc] using hm')
@@ -245,6 +250,8 @@ private theorem substClausesCall_of_spec :
       arena_nodup := by rw [e_ar]; exact hrw'.core.arena_nodup
       last_learned := by
         rw [e_ar, hll'']; exact lastLearnedWf_of_refs_eq hrefs' hsp.last_learned
+      first_red_ok := by
+        rw [FirstReducibleOk, e_ar]; exact firstReducibleOk_of_refs_eq hfrd' hrefs' hsp.first_red_ok
       dense_zero := hrw'.core.dense_zero }
   refine hQ ok h' ext' vs'' m' hm6' hm6r' (substHdrFrame_of_dense hfr') hb'
     (arrLensOk_merge_sub hfr'.cfg hlen' hlen) hsp'' hwat''
@@ -256,20 +263,17 @@ private theorem substClausesCall_of_spec :
 
 public theorem cert : SegCert deps Src.Substitute.fns Spec.Substitute.specs := by
   intro Γ hDeps hOwn
-  have hArena : Γ.Sat Spec.Arena.specs := hDeps.left.left.left.left.left.left.left.left
-  have hExtend : Γ.Sat Spec.Extend.specs := hDeps.left.left.left.left.left.left.left.right
-  have hClause : Γ.Sat Spec.Clause.specs := hDeps.left.left.left.left.left.left.right
-  have hWatch : Γ.Sat Spec.Watch.specs := hDeps.left.left.left.left.left.right
-  have hCollect : Γ.Sat Spec.Collect.specs := hDeps.left.left.left.left.right
-  have hPropSearch : Γ.Sat Spec.PropSearch.specs := hDeps.left.left.left.right
-  have hFloat64 : Γ.Sat Spec.Float64.specs := hDeps.left.left.right
-  have hTiers : Γ.Sat Spec.Tiers.specs := hDeps.left.right
+  have hArena : Γ.Sat Spec.Arena.specs := by sat_proj hDeps
+  have hExtend : Γ.Sat Spec.Extend.specs := by sat_proj hDeps
+  have hClause : Γ.Sat Spec.Clause.specs := by sat_proj hDeps
+  have hWatch : Γ.Sat Spec.Watch.specs := by sat_proj hDeps
+  have hCollect : Γ.Sat Spec.Collect.specs := by sat_proj hDeps
+  have hPropSearch : Γ.Sat Spec.PropSearch.specs := by sat_proj hDeps
+  have hFloat64 : Γ.Sat Spec.Float64.specs := by sat_proj hDeps
+  have hTiers : Γ.Sat Spec.Tiers.specs := by sat_proj hDeps
   have hExt := hDeps.right
-  have hArenaNext : Γ.Has "kissat_arena_next" arenaNextSpec :=
-    Spec.Arena.has_kissat_arena_next hArena
-  have hWeakenBin : Γ.Has "kissat_weaken_binary" weakenBinarySpec :=
-    hExtend.has (e := ⟨"kissat_weaken_binary", [i64, i32, i32], [.bool], weakenBinarySpec, true⟩)
-      Spec.Extend.mem_kissat_weaken_binary weakenBinarySpec_xfree
+  have hArenaNext := Spec.Arena.has_kissat_arena_next hArena
+  have hWeakenBin := Spec.Extend.has_kissat_weaken_binary hExtend
   have hDeact : Γ.Has "kissat_deactivate_variable" Spec.Backtrack.kissatDeactivateVariableSpec :=
     SpecTable.has_at hExt 0 rfl (by xfree)
   have hAssignUnit : Γ.Has "kissat_assign_unit" Spec.Clause.assignUnitSpec :=
@@ -342,5 +346,8 @@ public theorem cert : SegCert deps Src.Substitute.fns Spec.Substitute.specs := b
       (fun a m Q X hs => hProp a m Q X
         (propSearchSpecWith_of_spec substArrs_nodup propSearch_sub_subst (by decide) a m Q X hs))
       (fun a m Q X hs => hFlushTrail a m Q X (substFlushTrailSpecWith_of_spec a m Q X hs))⟩
+
+@[expose] public def subsysCert : SubsystemCert :=
+  ⟨Src.Substitute.fns, Spec.Substitute.specs, deps, specs_sigs, specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Substitute

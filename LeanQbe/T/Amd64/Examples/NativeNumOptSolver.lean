@@ -13,7 +13,7 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# Closed Host-Free x86-64 `byteSem` Realization of `bwenVerifiedSolverUnit` (`47` fns)
+# Closed Host-Free x86-64 `byteSem` Realization of `bwenVerifiedSolverUnit` (`55` fns)
 
 Zero `hbuild` hypotheses, `0` Arm64 imports, `<= std3`, `0` `sorry`:
 - `bwenVerifiedSolverReal : Realization byteSem bwenVerifiedSolverUnit` (`@[native_realization]`,
@@ -37,7 +37,7 @@ public theorem bwenVerifiedSolverImg_ok :
     ImageOk bwenVerifiedSolverImg ["bwen_vsolv_solve_and_check_bytes", "bwen_check_bytes"] :=
   ImageOk.of_checkValidNat bwenVerifiedSolverImg.valid
 
-/-- Closed host-free x86-64 `byteSem` realization of `bwenVerifiedSolverUnit` (`47` fns,
+/-- Closed host-free x86-64 `byteSem` realization of `bwenVerifiedSolverUnit` (`55` fns,
 `abiClean`, `<= std3`, `@[expose]` for `runExec` discovery). -/
 @[expose, native_realization] public noncomputable def bwenVerifiedSolverReal :
     Realization byteSem bwenVerifiedSolverUnit :=

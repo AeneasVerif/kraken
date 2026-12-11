@@ -15,9 +15,10 @@ public import LeanQbe.T.Frontend.C0.ToFlat
   to emit a kernel-checked `<tfs>_lower : lowerModule lc = .ok <tfs>_raw`.
 * `lowerDecl`: `rt` + 5 register parameters, the rest reloaded from `rt->extra_args`; closed
   constants (0 parameters) are read through `rt->globals` once-cells and marked persistent.
-* `genApply k`: defunctionalized `lcnf_apply_k` (exact application dispatches on `fun_id` through
-  a balanced `jnz` tree; under-application extends the closure; over-application chains
-  `lcnf_apply_r` and `lcnf_apply_(k-r)`).
+* `genApply k`: defunctionalized `lcnf_apply_k` (exact application dispatches in O(1) on `fun_id`
+  through `LExpr.callTable` `lcnf_apply_tbl_k` to uniform saturation thunks
+  `lcnf_clo_apply_k_fid` / `lcnf_apply_panic_k`; under-application extends the closure;
+  over-application chains `lcnf_apply_r` and `lcnf_apply_(k-r)`).
 * `lowerModule`: every function is scope-checked by `lExprToTFlat` + `TFlat.wfCheck`;
   `Frontend.C0.tflatFnsToFns_wf` gives `Func.Wf` for every reified function.
 -/
@@ -81,26 +82,43 @@ def argOwn (c : LCtx) (a : LcArg) : LM LArg :=
   | .erased => pure (imm64 1)
   | .var x => do pure (← c.var x).1
 
-/-! ## Calls with `extra_args` spilling -/
+/-! ## Calls with `extra_args` + `extra_hi` spilling -/
 
-/-- Store arguments `5..` into `rt->extra_args`. -/
+/-- Store arguments `5..` into `rt->extra_args` (`0..31`) and `rt->extra_hi` (`32..`). -/
 def spillExtras (rt : LArg) : Nat → List (LArg × Ty) → LM LExpr → LM LExpr
   | _, [], k => k
-  | i, (a, t) :: rest, k => storeAt t a rt (rtExtraOff + 8 * i) (spillExtras rt (i + 1) rest k)
+  | i, (a, t) :: rest, k => storeAt t a rt (extraSlotOff i) (spillExtras rt (i + 1) rest k)
 
-/-- Reload parameters `5..` from `rt->extra_args`. -/
+/-- Reload parameters `5..` from `rt->extra_args` (`0..31`) and `rt->extra_hi` (`32..`). -/
 def loadExtras (rt : LArg) : Nat → List Ty → (List LArg → LM LExpr) → LM LExpr
   | _, [], k => k []
-  | i, t :: ts, k => loadAt t rt (rtExtraOff + 8 * i) fun v =>
+  | i, t :: ts, k => loadAt t rt (extraSlotOff i) fun v =>
     loadExtras rt (i + 1) ts fun vs => k (v :: vs)
 
 /-- Call a lowered function `sym(rt, args...)`. -/
 def callFn (rt : LArg) (sym : Sym) (args : List (LArg × Ty)) (ret : Ty)
     (k : LArg → LM LExpr) : LM LExpr := do
-  if args.length > regArgs + rtExtraSlots then lfail s!"LeanLCNF: too many arguments to {sym}"
+  if args.length > regArgs + rtMaxExtraSlots then
+    lfail s!"LeanLCNF: too many arguments to {sym}"
   let regs := args.take regArgs
   spillExtras rt 0 (args.drop regArgs) <|
     call1 sym (i64 :: regs.map (·.2)) ret (rt :: regs.map (·.1)) k
+
+/-- Indirect call with one result through a `CallTable`. -/
+def callTable1 (tbl : CallTable) (as : List Ty) (b : Ty) (idx : LArg) (args : List LArg)
+    (k : LArg → LM LExpr) : LM LExpr := do
+  let r ← freshVar b
+  let body ← k (vArg r)
+  pure (.callTable tbl as [b] idx args [r] body)
+
+/-- Indirect call `tbl[idx](rt, args...)` with `extra_args`/`extra_hi` spilling. -/
+def callTableFn (rt : LArg) (tbl : CallTable) (idx : LArg) (args : List (LArg × Ty))
+    (ret : Ty) (k : LArg → LM LExpr) : LM LExpr := do
+  if args.length > regArgs + rtMaxExtraSlots then
+    lfail s!"LeanLCNF: too many arguments to {tbl.name}"
+  let regs := args.take regArgs
+  spillExtras rt 0 (args.drop regArgs) <|
+    callTable1 tbl (i64 :: regs.map (·.2)) ret idx (rt :: regs.map (·.1)) k
 
 /-! ## Values -/
 
@@ -125,7 +143,7 @@ decreasing_by
 /-- Initialize and read a `rt->globals` once-cell, marking the built object persistent. -/
 def readOnceCell (rt : LArg) (slot : Nat) (build : (LArg → LM LExpr) → LM LExpr)
     (k : LArg → LM LExpr) : LM LExpr :=
-  let off := rtGlobalsOff + 8 * slot
+  let off := globalSlotOff slot
   loadAt i64 rt off fun g => withJoin1 i64 k fun j => do
     let init ← build fun r =>
       call0 "lcnf_mark_persistent" [i64, i64] [rt, r] (storeAt i64 r rt off (pure (j r)))
@@ -209,6 +227,23 @@ def lowerReuse (c : LCtx) (x : LArg) (ci : LcCtor) (upd : Bool) (vs : List LArg)
 /-- Kernel-reducible `s!"lcnf_apply_{k}"` (`Nat.repr` is unexposed in `module` mode). -/
 def applySym (k : Nat) : Sym :=
   "lcnf_apply_" ++ String.ofList (natDigits 10 k)
+
+/-- Tier-H environment key for `LcVal.pap f as` (`HVal.wp`). -/
+def papSym (f : String) : Sym :=
+  "lcnf_pap_" ++ f
+
+/-- Kernel-reducible `CallTable` symbol `lcnf_apply_tbl_<k>`. -/
+def applyTblSym (k : Nat) : Sym :=
+  "lcnf_apply_tbl_" ++ String.ofList (natDigits 10 k)
+
+/-- Kernel-reducible shared panic-stub symbol `lcnf_apply_panic_<k>`. -/
+def applyPanicSym (k : Nat) : Sym :=
+  "lcnf_apply_panic_" ++ String.ofList (natDigits 10 k)
+
+/-- Kernel-reducible uniform saturation-thunk symbol `lcnf_clo_apply_<k>_<fid>`. -/
+def cloThunkSym (k fid : Nat) : Sym :=
+  "lcnf_clo_apply_" ++ String.ofList (natDigits 10 k) ++ "_" ++
+    String.ofList (natDigits 10 fid)
 
 /-- Lower a `LetValue` bound at type `ty`. -/
 def lowerVal (env : LEnv) (c : LCtx) (ty : LcTy) (v : LcVal) (k : LArg → LM LExpr) :
@@ -403,45 +438,70 @@ def lowerDecl (env : LEnv) (d : LcDecl) : Except String Frontend.C0.TFlatFn := d
 /-- A closure-table entry: `(fun_id, symbol, arity)`. -/
 abbrev CloTarget := Nat × Sym × Nat
 
-/-- `lcnf_apply_k`. -/
-def genApply (k : Nat) (targets : List CloTarget) :
-    Except String Frontend.C0.TFlatFn := do
-  let panic (rt : LArg) : LExpr := .exit "lcnf_panic" [i64, i64] [rt, imm64 panicBadClosure]
+/-- O(1) dispatch `CallTable` for `lcnf_apply_k`: entry `i` targets `lcnf_clo_apply_k_fid`
+when `k ≤ arity`, else the ABI-matching `lcnf_apply_panic_k` stub. -/
+def applyTbl (k : Nat) (targets : List CloTarget) : CallTable :=
+  { name := applyTblSym k
+    targets := targets.map fun (fid, _, arity) =>
+      if k ≤ arity then cloThunkSym k fid else applyPanicSym k }
+
+/-- Shared panic stub `lcnf_apply_panic_k` matching `lcnf_apply_k`'s exact ABI signature. -/
+def genApplyPanic (k : Nat) : Except String Frontend.C0.TFlatFn := do
+  if k + 1 > regArgs + rtMaxExtraSlots then
+    throw s!"LeanLCNF: apply_panic_{k} exceeds extra_args"
+  let act := withParams (List.replicate (k + 1) i64) fun rt _ =>
+    pure (.exit "lcnf_panic" [i64, i64] [rt, imm64 panicBadClosure])
+  let ((ps, body), _) ← act.run 1
+  finishFn (applyPanicSym k) ps i64 body
+
+/-- Uniform-ABI saturation thunk `lcnf_clo_apply_k_fid` for `(fid, sym, arity)` (`k ≤ arity`):
+reloads `a_5..a_k` via `withParams` *before* spilling `(cs ++ as).drop 5` to `rt->extra_args`,
+loads `nfix = arity - k` captures from `f[24 + 8*i]`, releases `f` inline (exclusive →
+`lcnf_free_obj`, shared → `inc` captures and `m_rc -= 1`, persistent `m_rc = 0` → no-op),
+and tail-calls `sym(rt, cs ++ as)`. -/
+def genCloThunk (k : Nat) (t : CloTarget) : Except String Frontend.C0.TFlatFn := do
+  let (fid, sym, arity) := t
+  if k + 1 > regArgs + rtMaxExtraSlots then
+    throw s!"LeanLCNF: clo_apply_{k}_{fid} exceeds extra_args"
   let act := withParams (List.replicate (k + 1) i64) fun rt pargs => do
     let f := pargs.headD (imm64 1)
     let as := pargs.drop 1
-    let leaf (t : CloTarget) : LM LExpr := do
-      let (_, sym, arity) := t
-      let nfix := arity - k
-      let rec caps : Nat → (List LArg → LM LExpr) → LM LExpr
-        | 0, kk => kk []
-        | i + 1, kk => caps i fun cs => loadAt i64 f (24 + 8 * i) fun v => kk (cs ++ [v])
-      let incAll (cs : List LArg) (kk : LM LExpr) : LM LExpr :=
-        cs.foldr (fun c acc => emitInc c .tobject 1 true acc) kk
-      -- Release the consumed closure inline (`lean_apply`): an exclusive closure gives its
-      -- captured objects away (cell freed); a shared one keeps them (inc each, `m_rc -= 1`);
-      -- a persistent one (`m_rc = 0`) is left alone.
-      caps nfix fun cs =>
-      loadAt i32 f 0 fun rc =>
-      cmpOp .eq 32 rc (imm 32 1) fun is1 =>
-      withJoin [] (fun _ =>
-        callFn rt sym ((cs ++ as).map (·, i64)) i64 fun r => pure (.ret [i64] [r])) fun j => do
-        let excl ← call0 "lcnf_free_obj" [i64, i64] [rt, f] (pure (j []))
-        let shared ← cmpOp .sgt 32 rc (imm 32 1) fun gt => do
-          let dec ← incAll cs <| op1 i32 (.sub i32) [rc, imm 32 1] fun rc' =>
-            storeAt i32 rc' f 0 (pure (j []))
-          pure (.jnz gt dec (j []))
-        pure (.jnz is1 excl shared)
-    let rec tree (fid : LArg) : Nat → List CloTarget → LM LExpr
-      | _, [] => pure (panic rt)
-      | _, [t] => cmpOp .eq 64 fid (imm64 t.1) fun e => do pure (.jnz e (← leaf t) (panic rt))
-      | 0, _ => pure (panic rt)
-      | fuel + 1, ts =>
-        let l := ts.take (ts.length / 2)
-        let r := ts.drop (ts.length / 2)
-        cmpOp .ult 64 fid (imm64 ((r.headD (0, "", 0)).1)) fun lt => do
-          pure (.jnz lt (← tree fid fuel l) (← tree fid fuel r))
-    let exactTs := targets.filter fun t => t.2.2 ≥ k
+    let nfix := arity - k
+    let rec caps : Nat → (List LArg → LM LExpr) → LM LExpr
+      | 0, kk => kk []
+      | i + 1, kk => caps i fun cs => loadAt i64 f (24 + 8 * i) fun v => kk (cs ++ [v])
+    let incAll (cs : List LArg) (kk : LM LExpr) : LM LExpr :=
+      cs.foldr (fun c acc => emitInc c .tobject 1 true acc) kk
+    caps nfix fun cs =>
+    loadAt i32 f 0 fun rc =>
+    cmpOp .eq 32 rc (imm 32 1) fun is1 =>
+    withJoin [] (fun _ =>
+      callFn rt sym ((cs ++ as).map (·, i64)) i64 fun r => pure (.ret [i64] [r])) fun j => do
+      let excl ← call0 "lcnf_free_obj" [i64, i64] [rt, f] (pure (j []))
+      let shared ← cmpOp .sgt 32 rc (imm 32 1) fun gt => do
+        let dec ← incAll cs <| op1 i32 (.sub i32) [rc, imm 32 1] fun rc' =>
+          storeAt i32 rc' f 0 (pure (j []))
+        pure (.jnz gt dec (j []))
+      pure (.jnz is1 excl shared)
+  let ((ps, body), _) ← act.run 1
+  finishFn (cloThunkSym k fid) ps i64 body
+
+/-- Helper functions backing `applyTbl k targets`: `lcnf_apply_panic_k` plus
+`lcnf_clo_apply_k_fid` for every `(fid, sym, arity) ∈ targets` with `k ≤ arity`. -/
+def genApplyHelpers (k : Nat) (targets : List CloTarget) :
+    Except String (List Frontend.C0.TFlatFn) := do
+  let panicFn ← genApplyPanic k
+  let exactTs := targets.filter fun t => decide (k ≤ t.2.2)
+  let thunks ← exactTs.mapM (genCloThunk k)
+  pure (panicFn :: thunks)
+
+/-- Named-SSA builder action for `lcnf_apply_k` (shared between `genApply` and `genApplyFast`). -/
+def genApplyAct (k : Nat) (targets : List CloTarget) : LM (List LVar × LExpr) :=
+  let panic (rt : LArg) : LExpr := .exit "lcnf_panic" [i64, i64] [rt, imm64 panicBadClosure]
+  let tbl := applyTbl k targets
+  withParams (List.replicate (k + 1) i64) fun rt pargs => do
+    let f := pargs.headD (imm64 1)
+    let as := pargs.drop 1
     let rec over (rem : LArg) : Nat → LM LExpr
       | 0 => pure (panic rt)
       | n + 1 =>
@@ -458,13 +518,27 @@ def genApply (k : Nat) (targets : List CloTarget) :
     op1 i32 (.sub i32) [arity, nfix] fun rem =>
     cmpOp .eq 32 rem (imm 32 k) fun isEq =>
     cmpOp .ugt 32 rem (imm 32 k) fun isUnder => do
-      let exact ← loadAt i64 f 8 fun fid => tree fid (exactTs.length + 1) exactTs
+      let exact ←
+        loadAt i64 f 8 fun fid =>
+        cmpOp .ult 64 fid (imm64 targets.length) fun inB => do
+          let disp ← convW 64 32 fid fun fid32 =>
+            callTableFn rt tbl fid32 ((f :: as).map (·, i64)) i64 fun r =>
+              pure (.ret [i64] [r])
+          pure (.jnz inB disp (panic rt))
       let under ← call1 "lcnf_clo_under" [i64, i64, i64] i64 [rt, f, imm64 k] fun c2 =>
         convW 32 64 nfix fun n64 => shl64 n64 (imm64 3) fun off => add64 c2 off fun base =>
         storeFields base 24 as (pure (.ret [i64] [c2]))
       let ov ← over rem (k - 1)
       pure (.jnz isEq exact (.jnz isUnder under ov))
-  let ((ps, body), _) ← act.run 1
+
+/-- `lcnf_apply_k`: reloads `a_5..a_k` into SSA variables via `withParams` *before* spilling to
+`rt->extra_args`, and dispatches exact application in O(1) via `LExpr.callTable` over
+`applyTbl k targets`. -/
+def genApply (k : Nat) (targets : List CloTarget) :
+    Except String Frontend.C0.TFlatFn := do
+  if k + 1 > regArgs + rtMaxExtraSlots then
+    throw s!"LeanLCNF: apply_{k} exceeds extra_args"
+  let ((ps, body), _) ← (genApplyAct k targets).run 1
   finishFn (applySym k) ps i64 body
 
 /-! ## Modules -/
@@ -523,7 +597,7 @@ def lowerModule (m : LcModule) : Except String (List Frontend.C0.TFlatFn) := do
   let strs := dedupStr (allLits.flatMap (·.1))
   let bigNats := dedupNat (allLits.flatMap (·.2))
   let totalGlobals := consts.length + strs.length + bigNats.length
-  if totalGlobals > rtGlobalSlots then throw "LeanLCNF: too many closed constants/literals"
+  if totalGlobals > rtMaxGlobalSlots then throw "LeanLCNF: too many closed constants/literals"
   let strBase := consts.length
   let natBase := strBase + strs.length
   let env : LEnv :=
@@ -543,6 +617,105 @@ def lowerModule (m : LcModule) : Except String (List Frontend.C0.TFlatFn) := do
   if !symsNodup (all.map (·.name)) then throw "LeanLCNF: mangled symbol collision"
   pure all
 
+mutual
+/-- Accumulate `(direct fap callees, hasAp)` of a code tree in `O(|code|)` (`0` list appends). -/
+def collectFapsAndAp : LcCode → List String × Bool → List String × Bool
+  | .let_ _ _ v k, acc =>
+    let (fs, ha) := collectFapsAndAp k acc
+    match v with
+    | .fap g _ => (g :: fs, ha)
+    | .ap _ _ => (fs, true)
+    | _ => (fs, ha)
+  | .jp _ _ b k, acc => collectFapsAndAp b (collectFapsAndAp k acc)
+  | .cases _ alts, acc => collectAltsFapsAndAp alts acc
+  | .oset _ _ _ k, acc | .uset _ _ _ k, acc | .sset _ _ _ _ _ k, acc | .setTag _ _ k, acc
+  | .inc _ _ _ k, acc | .dec _ _ _ k, acc | .del _ k, acc => collectFapsAndAp k acc
+  | .jmp _ _, acc | .ret _, acc | .unreach, acc => acc
+
+/-- `collectFapsAndAp` over `cases` alternatives. -/
+def collectAltsFapsAndAp : List (LcPat × LcCode) → List String × Bool → List String × Bool
+  | [], acc => acc
+  | (_, b) :: rest, acc => collectFapsAndAp b (collectAltsFapsAndAp rest acc)
+end
+
+/-- Extract `(decl.name, direct fap callees, hasAp)` once per declaration in `O(|module|)`. -/
+def declFapInfos (decls : List LcDecl) : List (String × List String × Bool) :=
+  decls.map fun d =>
+    let (faps, hasAp) := collectFapsAndAp d.body ([], false)
+    (d.name, faps, hasAp)
+
+/-- One fixed-point pass marking declarations that contain `.ap` or `.fap`-call an already marked
+declaration. -/
+def apReachingStep (infos : List (String × List String × Bool)) (marked : List String) :
+    List String × Bool :=
+  infos.foldl (fun (acc, chg) (nm, faps, hasAp) =>
+    if acc.contains nm then (acc, chg)
+    else if hasAp || faps.any (fun g => acc.contains g) then (nm :: acc, true)
+    else (acc, chg)) (marked, false)
+
+/-- Fixed-point loop computing the list of `.ap`-reaching declaration names in `infos`. -/
+def apReachingLoop (infos : List (String × List String × Bool)) :
+    Nat → List String → List String
+  | 0, marked => marked
+  | fuel + 1, marked =>
+    let (marked', chg) := apReachingStep infos marked
+    if chg then apReachingLoop infos fuel marked' else marked'
+
+/-- Compute the list of declaration names in `decls` that transitively reach an `.ap` site via
+direct `fap` calls, so `lowerModuleHo` places non-`.ap`-reaching callees before `lcnf_clo_apply_*`
+and `.ap`-reaching callers after `lcnf_apply_*` (preserving `Module.checkAcyclic` on acyclic
+higher-order programs). -/
+def apReachingDecls (decls : List LcDecl) : List String :=
+  let infos := declFapInfos decls
+  apReachingLoop infos decls.length []
+
+/-- Partition lowered `fns` (paired 1:1 with `decls`) into `(preFns, postFns)` around
+`helperGroups ++ applies` using `marked` (`.ap`-reaching declaration names). -/
+def partitionHoFns (marked : List String) :
+    List LcDecl → List Frontend.C0.TFlatFn →
+    List Frontend.C0.TFlatFn × List Frontend.C0.TFlatFn
+  | d :: ds, f :: fs =>
+    let (pre, post) := partitionHoFns marked ds fs
+    if marked.contains d.name then (pre, f :: post) else (f :: pre, post)
+  | _, fs => (fs, [])
+
+/-- Lower a whole impure LCNF module including all O(1) `callTable` closure saturation thunks
+(`lcnf_clo_apply_<k>_<fid>`), shared panic stubs (`lcnf_apply_panic_<k>`), and dispatchers
+(`lcnf_apply_1..k`), topologically splitting non-`.ap`-reaching callees before `lcnf_clo_apply_*`
+and `.ap`-reaching callers after `lcnf_apply_*`. Coincides with `lowerModule` on closure-free
+modules. -/
+def lowerModuleHo (m : LcModule) : Except String (List Frontend.C0.TFlatFn) := do
+  let targets ← m.cloTargets
+  let consts := m.decls.filter fun d => d.params.isEmpty && !d.retTy.isScalar
+  let allLits := m.decls.map (·.body.lits)
+  let strs := dedupStr (allLits.flatMap (·.1))
+  let bigNats := dedupNat (allLits.flatMap (·.2))
+  let totalGlobals := consts.length + strs.length + bigNats.length
+  if totalGlobals > rtMaxGlobalSlots then throw "LeanLCNF: too many closed constants/literals"
+  let strBase := consts.length
+  let natBase := strBase + strs.length
+  let env : LEnv :=
+    { decls := m.decls.foldl (fun s d => (d.name, d) :: s) []
+      funIds := m.papTargets.zip (List.range m.papTargets.length) |>.foldl
+        (fun s (f, i) => (f, i) :: s) []
+      globals := consts.zip (List.range consts.length) |>.foldl
+        (fun s (d, i) => (d.name, i) :: s) []
+      strLits := strs.zip (List.range strs.length) |>.foldl
+        (fun s (x, i) => (x, strBase + i) :: s) []
+      bigNatLits := bigNats.zip (List.range bigNats.length) |>.foldl
+        (fun s (x, i) => (x, natBase + i) :: s) [] }
+  let fns ← m.decls.mapM (lowerDecl env)
+  let maxK := if targets.isEmpty then m.maxAp else Nat.max 1 m.maxAp
+  let all ←
+    if maxK == 0 then pure fns
+    else do
+      let helperGroups ← (List.range maxK).mapM fun i => genApplyHelpers (i + 1) targets
+      let applies ← (List.range maxK).mapM fun i => genApply (i + 1) targets
+      let (preFns, postFns) := partitionHoFns (apReachingDecls m.decls) m.decls fns
+      pure (preFns ++ helperGroups.flatten ++ applies ++ postFns)
+  if !symsNodup (all.map (·.name)) then throw "LeanLCNF: mangled symbol collision"
+  pure all
+
 /-- Runtime externs as `LeanQbe.T.Extern`s. -/
 def rtExterns : List Extern := rtCalls.map fun (n, as, bs) => { name := n, as, rs := bs }
 
@@ -550,5 +723,470 @@ def rtExterns : List Extern := rtCalls.map fun (n, as, bs) => { name := n, as, r
 `Func.Wf` by `Frontend.C0.tflatFnsToFns_wf`. -/
 def lcnfTModule (tfs : List Frontend.C0.TFlatFn) : Module :=
   { fns := Frontend.C0.tflatFnsToFns tfs, externs := rtExterns, exits := rtExitSyms }
+
+/-! ## Persistent `m_rc = 0` `.rodata` Lowering (`String`, Big-`Nat`, & Scalar `_closed_*`) -/
+
+/-- Encode `val` as `n` little-endian bytes (`List UInt8`, fast kernel reduction). -/
+def leBytesList (n val : Nat) : List UInt8 :=
+  (List.range n).map fun k => UInt8.ofNat ((val >>> (8 * k)) &&& 0xFF)
+
+/-- Overwrite `n` little-endian bytes of `val` into `bs` starting at byte offset `off`. -/
+def writeLEBytesList (bs : List UInt8) (off n val : Nat) : List UInt8 :=
+  (List.range n).foldl (fun acc k =>
+    acc.set (off + k) (UInt8.ofNat ((val >>> (8 * k)) &&& 0xFF))) bs
+
+/-- Kernel-reducible `.rodata` symbol name for string literal `idx`. -/
+def roStrSym (idx : Nat) : Sym :=
+  "lcnf_ro_str_" ++ String.ofList (natDigits 10 idx)
+
+/-- Kernel-reducible `.rodata` symbol name for big-`Nat` literal `idx`. -/
+def roNatSym (idx : Nat) : Sym :=
+  "lcnf_ro_nat_" ++ String.ofList (natDigits 10 idx)
+
+/-- Kernel-reducible `.rodata` symbol name for persistent scalar `_closed_*` constant `name`. -/
+def roClosedSym (name : String) : Sym :=
+  "lcnf_ro_closed_" ++ mangleLc name
+
+/-- Encode a `String` literal as an 8-byte aligned persistent (`m_rc = 0`, `m_other = 1`,
+`m_tag = 249 = 0xf9`, `m_size = m_cap = utf8.size + 1`, `m_len = s.length`, NUL-terminated,
+8-byte padded) `RodataDef` matching `Runtime.Spec.Strings.mkStrObj` / `StrCanon`. -/
+def rodataOfString (sym : Sym) (s : String) : RodataDef :=
+  let utf8 := s.toUTF8.data.toList
+  let cap := utf8.length + 1
+  let hdr := leBytesList 8 0xf901000000000000 ++ leBytesList 8 cap ++
+    leBytesList 8 cap ++ leBytesList 8 s.length
+  let body := hdr ++ utf8 ++ [0]
+  let pad := alignUp body.length 8 - body.length
+  let full := body ++ List.replicate pad 0
+  RodataDef.ofBytes sym (ByteArray.mk full.toArray) 8 false
+
+/-- Encode a big `Nat` literal (`≥ 2^63`) as an 8-byte aligned persistent (`m_rc = 0`,
+`m_tag = 250 = 0xfa`, `cap = sz = limbs.length`, little-endian 64-bit limbs) `RodataDef`
+matching `Runtime.Spec.Strings.mkMpzObj`. -/
+def rodataOfBigNat (sym : Sym) (n : Nat) : RodataDef :=
+  let limbs := natToLimbs n
+  let k := limbs.length
+  let hdr := leBytesList 8 0xfa00000000000000 ++ leBytesList 8 (k + k * 2 ^ 32)
+  let full := hdr ++ (limbs.flatMap (leBytesList 8))
+  RodataDef.ofBytes sym (ByteArray.mk full.toArray) 8 false
+
+/-- Classification of a 0-parameter closed constant (`d.params.isEmpty && !d.retTy.isScalar`)
+that can be lowered without runtime heap allocation or `rt->globals` slots. -/
+inductive ClosedRoInfo where
+  /-- Constant reduces directly to a tagged scalar immediate (`0` `.rodata`, `0` allocs). -/
+  | immScalar (val : Nat)
+  /-- Constant aliases an already-emitted `.rodata` symbol (e.g. `_closed_0 := "hello"`). -/
+  | aliasSym (sym : Sym)
+  /-- Constant emits an 8-byte aligned persistent (`m_rc = 0`) `.rodata` object
+  (boxed `UInt64`/`USize`/`Float`, or scalar/tagged-scalar `ctor`). -/
+  | roObj (rd : RodataDef)
+
+inductive ClosedEvalVal where
+  | tagged (v : Nat)
+  | raw (w v : Nat)
+  | roRef (sym : Sym)
+  | ctorObj (bs : List UInt8)
+
+def closedArgTagged? (vals : List (Nat × ClosedEvalVal)) : LcArg → Option Nat
+  | .erased => some 1
+  | .var x =>
+    match vals.lookup x with
+    | some (.tagged v) => some v
+    | _ => none
+
+def closedArgRaw? (vals : List (Nat × ClosedEvalVal)) (w : Nat) : LcArg → Option Nat
+  | .erased => some 0
+  | .var x =>
+    match vals.lookup x with
+    | some (.raw _ v) => some (v % 2 ^ w)
+    | some (.tagged v) => some (v % 2 ^ w)
+    | _ => none
+
+def classifyClosedCode
+    (roStrs : List (String × Sym)) (roNats : List (Nat × Sym))
+    (immConsts : List (String × Nat)) (symConsts : List (String × Sym))
+    (symName : Sym) (vals : List (Nat × ClosedEvalVal)) : LcCode → Option ClosedRoInfo
+  | .ret (.var x) =>
+    match vals.lookup x with
+    | some (.tagged v) => some (.immScalar v)
+    | some (.roRef s) => some (.aliasSym s)
+    | some (.ctorObj bs) =>
+      some (.roObj (RodataDef.ofBytes symName (ByteArray.mk bs.toArray) 8 false))
+    | _ => none
+  | .ret .erased => some (.immScalar 1)
+  | .let_ x ty v k =>
+    let val? : Option ClosedEvalVal :=
+      match v with
+      | .lit (.nat n) =>
+        if n < 2 ^ 63 then some (.tagged (2 * n + 1))
+        else (roNats.lookup n).map ClosedEvalVal.roRef
+      | .lit (.scalar n) => some (.raw ty.width (n % 2 ^ ty.width))
+      | .lit (.str s) => (roStrs.lookup s).map ClosedEvalVal.roRef
+      | .erased => some (if ty.isScalar then .raw ty.width 0 else .tagged 1)
+      | .ctor ci as =>
+        if ci.isScalar then
+          some (if ty.isScalar then .raw ty.width ci.cidx else .tagged (2 * ci.cidx + 1))
+        else if as.length == ci.size then
+          match as.mapM (closedArgTagged? vals) with
+          | none => none
+          | some fieldVals =>
+            let sz := ci.byteSize
+            let hdrWord := sz * 2 ^ 32 + ci.size * 2 ^ 48 + ci.cidx * 2 ^ 56
+            let buf0 := List.replicate sz (0 : UInt8)
+            let buf1 := writeLEBytesList buf0 0 8 hdrWord
+            let buf2 := (fieldVals.zip (List.range fieldVals.length)).foldl
+              (fun acc (fv, i) => writeLEBytesList acc (8 + 8 * i) 8 fv) buf1
+            some (.ctorObj buf2)
+        else none
+      | .box t y =>
+        match vals.lookup y with
+        | some (.raw _ rv) =>
+          match t with
+          | .uint64 | .usize | .float =>
+            let hdrWord := 16 * 2 ^ 32
+            some (.ctorObj (leBytesList 8 hdrWord ++ leBytesList 8 rv))
+          | .uint8 | .uint16 | .uint32 =>
+            some (.tagged (2 * (rv % 2 ^ t.width) + 1))
+          | _ => none
+        | _ => none
+      | .fap f [] =>
+        match immConsts.lookup f with
+        | some sv => some (.tagged sv)
+        | none => (symConsts.lookup f).map ClosedEvalVal.roRef
+      | _ => none
+    match val? with
+    | some cv => classifyClosedCode roStrs roNats immConsts symConsts symName ((x, cv) :: vals) k
+    | none => none
+  | .oset x i y k =>
+    match vals.lookup x, closedArgTagged? vals y with
+    | some (.ctorObj bs), some fv =>
+      let bs' := writeLEBytesList bs (8 + 8 * i) 8 fv
+      classifyClosedCode roStrs roNats immConsts symConsts symName ((x, .ctorObj bs') :: vals) k
+    | _, _ => none
+  | .uset x i y k =>
+    match vals.lookup x, closedArgRaw? vals 64 (.var y) with
+    | some (.ctorObj bs), some uv =>
+      let bs' := writeLEBytesList bs (8 + 8 * i) 8 uv
+      classifyClosedCode roStrs roNats immConsts symConsts symName ((x, .ctorObj bs') :: vals) k
+    | _, _ => none
+  | .sset x n off y ty k =>
+    let bw := ty.width / 8
+    match vals.lookup x, closedArgRaw? vals ty.width (.var y) with
+    | some (.ctorObj bs), some sv =>
+      if bw == 1 || bw == 2 || bw == 4 || bw == 8 then
+        let bs' := writeLEBytesList bs (8 + 8 * n + off) bw sv
+        classifyClosedCode roStrs roNats immConsts symConsts symName ((x, .ctorObj bs') :: vals) k
+      else none
+    | _, _ => none
+  | .inc _ _ _ k | .dec _ _ _ k =>
+    classifyClosedCode roStrs roNats immConsts symConsts symName vals k
+  | _ => none
+
+/-- Static lowering environment for `.rodata`-enabled `LeanLCNF` lowering (`lowerModuleRo`). -/
+structure LEnvRo where
+  decls : List (String × LcDecl)
+  funIds : List (String × Nat)
+  globals : List (String × Nat)
+  roStrs : List (String × Sym)
+  roNats : List (Nat × Sym)
+  roClosedSyms : List (String × Sym)
+  roClosedImms : List (String × Nat)
+
+/-- `fap f as` under `.rodata`-enabled lowering: persistent `.rodata` strings/closed constants
+emit a single `LExpr.roAddr` (zero heap allocs, zero `rt->globals` slots). -/
+def lowerFapRo (env : LEnvRo) (c : LCtx) (f : String) (as : List LcArg) (ty : LcTy)
+    (k : LArg → LM LExpr) : LM LExpr := do
+  match env.decls.lookup f with
+  | some d =>
+    if d.params.isEmpty && !d.retTy.isScalar then
+      match env.roClosedImms.lookup f with
+      | some v => k (imm64 v)
+      | none =>
+        match env.roClosedSyms.lookup f with
+        | some sym => roAddr sym k
+        | none =>
+          match env.globals.lookup f with
+          | some slot => readConst c.rt (mangleLc f) slot k
+          | none => lfail s!"LeanLCNF: constant {f} has no rodata or global slot"
+    else
+      if as.length != d.params.length then lfail s!"LeanLCNF ({c.fn}): fap {f} arity"
+      let args ← (as.zip d.params).mapM fun (a, p) => do
+        pure (← argAt c a p.ty, p.ty.toTTy)
+      callFn c.rt (mangleLc f) args d.retTy.toTTy fun r => convW d.retTy.width ty.width r k
+  | none =>
+    let args ← as.mapM (argOwn c)
+    externPrim c.rt f args k
+
+/-- `pap f as` under `.rodata`-enabled lowering. -/
+def lowerPapRo (env : LEnvRo) (c : LCtx) (f : String) (as : List LcArg) (k : LArg → LM LExpr) :
+    LM LExpr := do
+  let some fid := env.funIds.lookup f | lfail s!"LeanLCNF: pap target {f} not in closure table"
+  let some d := env.decls.lookup f | lfail s!"LeanLCNF: pap target {f} has no code"
+  let nfix := as.length
+  let sz := 24 + 8 * nfix
+  let vs ← as.mapM (argOwn c)
+  allocObj c.rt sz (1 + sz * 2 ^ 32 + closureTag * 2 ^ 56) fun p =>
+    storeAt i64 (imm64 fid) p 8 <|
+    storeAt i32 (imm 32 (d.params.length + nfix * 65536)) p 16 <|
+    storeAt i32 (imm 32 0) p 20 <|
+    storeFields p 24 vs (k p)
+
+/-- `PROT_READ`-safe `reset n x` using `emitDec1Ro`. -/
+def lowerResetRo (c : LCtx) (n : Nat) (x : LArg) (k : LArg → LM LExpr) : LM LExpr :=
+  withJoin1 i64 k fun j => do
+    let rec decFields : Nat → LM LExpr
+      | 0 => pure (j x)
+      | i + 1 =>
+        let off := 8 + 8 * (n - 1 - i)
+        loadAt i64 x off fun y =>
+        emitDec1Ro c.rt y .tobject true (storeAt i64 (imm64 1) x off (decFields i))
+    let ex ← decFields n
+    let sh ← emitDec1Ro c.rt x .object false (pure (j (imm64 1)))
+    loadAt i32 x 0 fun rc => cmpOp .eq 32 rc (imm 32 1) fun e => pure (.jnz e ex sh)
+
+/-- Lower a `LetValue` with persistent `m_rc = 0` `.rodata` emission for string literals,
+big-`Nat` literals (`≥ 2^63`), and scalar `_closed_*` constants. -/
+def lowerValRo (env : LEnvRo) (c : LCtx) (ty : LcTy) (v : LcVal) (k : LArg → LM LExpr) :
+    LM LExpr := do
+  let w := ty.width
+  match v with
+  | .lit (.nat n) =>
+    if n < 2 ^ 63 then k (imm64 (2 * n + 1))
+    else match env.roNats.lookup n with
+      | some sym => roAddr sym k
+      | none => lfail s!"LeanLCNF ({c.fn}): big Nat literal {n} has no rodata symbol"
+  | .lit (.scalar n) => k (imm w n)
+  | .lit (.str s) =>
+    match env.roStrs.lookup s with
+    | some sym => roAddr sym k
+    | none => lfail s!"LeanLCNF ({c.fn}): string literal has no rodata symbol"
+  | .erased => k (imm w (if ty.isScalar then 0 else 1))
+  | .ap f as =>
+    let (fa, _) ← c.var f
+    let vs ← as.mapM (argOwn c)
+    callFn c.rt (applySym as.length) ((fa :: vs).map (·, i64)) i64 k
+  | .ctor ci as =>
+    if ci.isScalar then k (imm w (if ty.isScalar then ci.cidx else 2 * ci.cidx + 1))
+    else
+      let vs ← as.mapM fun a => argAt c a .tobject
+      allocObj c.rt ci.byteSize ci.header fun p => storeFields p 8 vs (k p)
+  | .oproj i x | .uproj i x => do loadAt i64 (← c.var x).1 (8 + 8 * i) k
+  | .sproj n off x => do loadAt ty.toTTy (← c.var x).1 (8 + 8 * n + off) k
+  | .fap f as => lowerFapRo env c f as ty k
+  | .pap f as => lowerPapRo env c f as k
+  | .reset n x => do lowerResetRo c n (← c.var x).1 k
+  | .reuse x ci upd as => do
+    let vs ← as.mapM fun a => argAt c a .tobject
+    lowerReuse c (← c.var x).1 ci upd vs k
+  | .box t x =>
+    let (xa, _) ← c.var x
+    match t with
+    | .uint64 | .usize | .float => boxU64 c.rt xa k
+    | .uint8 | .uint16 | .uint32 => convW t.width 64 xa fun x64 => boxSmall x64 k
+    | _ => k xa
+  | .unbox x =>
+    let (xa, _) ← c.var x
+    match ty with
+    | .uint64 | .usize | .float => loadAt i64 xa 8 k
+    | _ => lshr64 xa (imm64 1) fun u => convW 64 w u k
+  | .isShared x => do
+    loadAt i32 (← c.var x).1 0 fun rc => cmpOp .ne 32 rc (imm 32 1) fun b => boolToU8 b k
+
+mutual
+/-- Lower `LcCode` with persistent `.rodata` string/closed constants and `PROT_READ`-safe RC. -/
+def lowerCodeRo (env : LEnvRo) (c : LCtx) : LcCode → LM LExpr
+  | .let_ x ty v k =>
+    match selfTailJump? c (.let_ x ty v k) with
+    | some jump => jump
+    | none => lowerValRo env c ty v fun r => lowerCodeRo env (c.bind x r ty) k
+  | .jp j ps body k => do
+    let lbl ← fresh
+    let pvs ← ps.mapM fun p => freshVar p.ty.toTTy
+    let c' := { c with jps := (j, lbl, ps.map (·.ty)) :: c.jps }
+    let b ← lowerCodeRo env (c'.bindAll ps (pvs.map vArg)) body
+    let kk ← lowerCodeRo env c' k
+    pure (.group [(lbl, pvs, b)] kk)
+  | .jmp j as => do
+    let some (lbl, ts) := c.jps.lookup j | lfail s!"LeanLCNF ({c.fn}): unbound join point {j}"
+    if as.length != ts.length then lfail s!"LeanLCNF ({c.fn}): jmp arity"
+    let args ← (as.zip ts).mapM fun (a, t) => argAt c a t
+    pure (.jump lbl (ts.map LcTy.toTTy) args)
+  | .cases x alts => lowerCases c x (lowerAltsRo env c alts)
+  | .ret a => do pure (.ret [c.retTy.toTTy] [← argAt c a c.retTy])
+  | .unreach => pure (.exit "lcnf_panic" [i64, i64] [c.rt, imm64 panicUnreachable])
+  | .oset x i y k => do
+    let (xa, _) ← c.var x
+    storeAt i64 (← argAt c y .tobject) xa (8 + 8 * i) (lowerCodeRo env c k)
+  | .uset x i y k => do
+    storeAt i64 (← c.var y).1 (← c.var x).1 (8 + 8 * i) (lowerCodeRo env c k)
+  | .sset x n off y ty k => do
+    storeAt ty.toTTy (← argAt c (.var y) ty) (← c.var x).1 (8 + 8 * n + off) (lowerCodeRo env c k)
+  | .setTag x cidx k => do storeAt i8 (imm 8 cidx) (← c.var x).1 7 (lowerCodeRo env c k)
+  | .inc x n chk k => do
+    let (xa, xt) ← c.var x
+    emitIncRo xa xt n chk (lowerCodeRo env c k)
+  | .dec x n chk k => do
+    let (xa, xt) ← c.var x
+    emitDecRo c.rt xa xt n chk (lowerCodeRo env c k)
+  | .del x k => do call0 "lcnf_free_obj" [i64, i64] [c.rt, (← c.var x).1] (lowerCodeRo env c k)
+
+/-- `lowerCodeRo` over `cases` alternatives. -/
+def lowerAltsRo (env : LEnvRo) (c : LCtx) : List (LcPat × LcCode) → List (LcPat × LM LExpr)
+  | [] => []
+  | (p, b) :: rest => (p, lowerCodeRo env c b) :: lowerAltsRo env c rest
+end
+
+/-- Lower one declaration under `.rodata`-enabled lowering. Closed constants already promoted to
+`.rodata` or tagged scalars lower to trivial 1-step accessors (`roAddr`/`ret`), eliminating all
+startup allocations. -/
+def lowerDeclRo (env : LEnvRo) (d : LcDecl) : Except String Frontend.C0.TFlatFn := do
+  let tys := d.params.map (·.ty.toTTy)
+  if d.params.isEmpty && !d.retTy.isScalar then
+    match env.roClosedImms.lookup d.name with
+    | some v =>
+      let act := withParams [] fun _ _ => pure (.ret [d.retTy.toTTy] [imm64 v])
+      let ((ps, body), _) ← act.run 1
+      return ← finishFn (mangleLc d.name) ps d.retTy.toTTy body
+    | none =>
+      match env.roClosedSyms.lookup d.name with
+      | some sym =>
+        let act := withParams [] fun _ _ => roAddr sym fun p => pure (.ret [d.retTy.toTTy] [p])
+        let ((ps, body), _) ← act.run 1
+        return ← finishFn (mangleLc d.name) ps d.retTy.toTTy body
+      | none => pure ()
+  let act := withParams tys fun rt pargs => do
+    let c0 : LCtx := { fn := d.name, rt, retTy := d.retTy, params := d.params.map (·.ty) }
+    if hasSelfTail d.name d.params.length d.body then
+      let lbl ← fresh
+      let lvs ← tys.mapM freshVar
+      let b ← lowerCodeRo env ({ c0 with loop? := some lbl }.bindAll d.params (lvs.map vArg)) d.body
+      pure (.group [(lbl, lvs, b)] (.jump lbl tys pargs))
+    else lowerCodeRo env (c0.bindAll d.params pargs) d.body
+  let ((ps, body), _) ← act.run 1
+  finishFn (mangleLc d.name) ps d.retTy.toTTy body
+
+/-- `PROT_READ`-safe closure saturation thunk `lcnf_clo_apply_k_fid` (uses `emitIncRo` on
+captured objects so captured persistent `.rodata` strings incur zero stores). -/
+def genCloThunkRo (k : Nat) (t : CloTarget) : Except String Frontend.C0.TFlatFn := do
+  let (fid, sym, arity) := t
+  if k + 1 > regArgs + rtMaxExtraSlots then
+    throw s!"LeanLCNF: clo_apply_{k}_{fid} exceeds extra_args"
+  let act := withParams (List.replicate (k + 1) i64) fun rt pargs => do
+    let f := pargs.headD (imm64 1)
+    let as := pargs.drop 1
+    let nfix := arity - k
+    let rec caps : Nat → (List LArg → LM LExpr) → LM LExpr
+      | 0, kk => kk []
+      | i + 1, kk => caps i fun cs => loadAt i64 f (24 + 8 * i) fun v => kk (cs ++ [v])
+    let incAll (cs : List LArg) (kk : LM LExpr) : LM LExpr :=
+      cs.foldr (fun c acc => emitIncRo c .tobject 1 true acc) kk
+    caps nfix fun cs =>
+    loadAt i32 f 0 fun rc =>
+    cmpOp .eq 32 rc (imm 32 1) fun is1 =>
+    withJoin [] (fun _ =>
+      callFn rt sym ((cs ++ as).map (·, i64)) i64 fun r => pure (.ret [i64] [r])) fun j => do
+      let excl ← call0 "lcnf_free_obj" [i64, i64] [rt, f] (pure (j []))
+      let shared ← cmpOp .sgt 32 rc (imm 32 1) fun gt => do
+        let dec ← incAll cs <| op1 i32 (.sub i32) [rc, imm 32 1] fun rc' =>
+          storeAt i32 rc' f 0 (pure (j []))
+        pure (.jnz gt dec (j []))
+      pure (.jnz is1 excl shared)
+  let ((ps, body), _) ← act.run 1
+  finishFn (cloThunkSym k fid) ps i64 body
+
+/-- `PROT_READ`-safe helper functions backing `applyTbl k targets`. -/
+def genApplyHelpersRo (k : Nat) (targets : List CloTarget) :
+    Except String (List Frontend.C0.TFlatFn) := do
+  let panicFn ← genApplyPanic k
+  let exactTs := targets.filter fun t => decide (k ≤ t.2.2)
+  let thunks ← exactTs.mapM (genCloThunkRo k)
+  pure (panicFn :: thunks)
+
+/-- Result of `.rodata`-enabled `LeanLCNF` lowering: scope-checked functions, persistent
+(`m_rc = 0`, 8-byte aligned) `.rodata` objects, and remaining dynamic `rt->globals` slot count. -/
+structure LoweredRoResult where
+  fns : List Frontend.C0.TFlatFn
+  rodata : List RodataDef
+  globalSlotsUsed : Nat
+
+/-- Build a `LeanQbe.T.Module` from a `LoweredRoResult` (all functions `Func.Wf` by
+`Frontend.C0.tflatFnsToFns_wf`). -/
+def lcnfTModuleRo (tfs : List Frontend.C0.TFlatFn) (rodata : List RodataDef) : Module :=
+  { fns := Frontend.C0.tflatFnsToFns tfs, externs := rtExterns, exits := rtExitSyms, rodata }
+
+/-- Convert a `LoweredRoResult` into a `LeanQbe.T.Module`. -/
+def LoweredRoResult.toModule (r : LoweredRoResult) : Module :=
+  lcnfTModuleRo r.fns r.rodata
+
+def buildLEnvRo (m : LcModule) : Except String (LEnvRo × List RodataDef × Nat) := do
+  let allLits := m.decls.map (·.body.lits)
+  let strs := dedupStr (allLits.flatMap (·.1))
+  let bigNats := dedupNat (allLits.flatMap (·.2))
+  let roStrEntries := strs.zip (List.range strs.length) |>.map fun (s, i) =>
+    (s, roStrSym i, rodataOfString (roStrSym i) s)
+  let roNatEntries := bigNats.zip (List.range bigNats.length) |>.map fun (n, i) =>
+    (n, roNatSym i, rodataOfBigNat (roNatSym i) n)
+  let roStrs := roStrEntries.foldl (fun acc (s, sym, _) => (s, sym) :: acc) []
+  let roNats := roNatEntries.foldl (fun acc (n, sym, _) => (n, sym) :: acc) []
+  let strRodata := roStrEntries.map (·.2.2)
+  let natRodata := roNatEntries.map (·.2.2)
+  let consts := m.decls.filter fun d => d.params.isEmpty && !d.retTy.isScalar
+  let (immConsts, symConsts, closedRodataRev, dynConstsRev) :=
+    consts.foldl (fun (imms, syms, rds, dyns) d =>
+      match classifyClosedCode roStrs roNats imms syms (roClosedSym d.name) [] d.body with
+      | some (.immScalar v) => ((d.name, v) :: imms, syms, rds, dyns)
+      | some (.aliasSym sym) => (imms, (d.name, sym) :: syms, rds, dyns)
+      | some (.roObj rd) => (imms, (d.name, rd.name) :: syms, rd :: rds, dyns)
+      | none => (imms, syms, rds, d :: dyns))
+      ([], [], [], [])
+  let dynConsts := dynConstsRev.reverse
+  if dynConsts.length > rtMaxGlobalSlots then
+    throw "LeanLCNF: too many dynamic closed constants"
+  let globals := dynConsts.zip (List.range dynConsts.length) |>.foldl
+    (fun s (d, i) => (d.name, i) :: s) []
+  let rodata := strRodata ++ natRodata ++ closedRodataRev.reverse
+  let env : LEnvRo :=
+    { decls := m.decls.foldl (fun s d => (d.name, d) :: s) []
+      funIds := m.papTargets.zip (List.range m.papTargets.length) |>.foldl
+        (fun s (f, i) => (f, i) :: s) []
+      globals
+      roStrs
+      roNats
+      roClosedSyms := symConsts
+      roClosedImms := immConsts }
+  pure (env, rodata, dynConsts.length)
+
+/-- Lower an impure `LcModule` with persistent (`m_rc = 0`, 8-byte aligned) `.rodata` emission
+for string literals, big-`Nat` literals (`≥ 2^63`), and scalar `_closed_*` constants
+(`0` string startup allocations, `PROT_READ`-safe inline RC). -/
+def lowerModuleRo (m : LcModule) : Except String LoweredRoResult := do
+  let targets ← m.cloTargets
+  let (env, rodata, globUsed) ← buildLEnvRo m
+  let fns ← m.decls.mapM (lowerDeclRo env)
+  let maxK := if targets.isEmpty then m.maxAp else Nat.max 1 m.maxAp
+  let applies ← (List.range maxK).mapM fun i => genApply (i + 1) targets
+  let all := fns ++ applies
+  if !symsNodup (all.map (·.name) ++ rodata.map (·.name)) then
+    throw "LeanLCNF: mangled symbol collision"
+  pure { fns := all, rodata, globalSlotsUsed := globUsed }
+
+/-- Higher-order variant of `lowerModuleRo` emitting `PROT_READ`-safe `lcnf_clo_apply_<k>_<fid>`
+thunks, `lcnf_apply_panic_<k>` stubs, and `lcnf_apply_1..k` dispatchers alongside persistent
+`m_rc = 0` `.rodata` constants. -/
+def lowerModuleHoRo (m : LcModule) : Except String LoweredRoResult := do
+  let targets ← m.cloTargets
+  let (env, rodata, globUsed) ← buildLEnvRo m
+  let fns ← m.decls.mapM (lowerDeclRo env)
+  let maxK := if targets.isEmpty then m.maxAp else Nat.max 1 m.maxAp
+  let all ←
+    if maxK == 0 then pure fns
+    else do
+      let helperGroups ← (List.range maxK).mapM fun i => genApplyHelpersRo (i + 1) targets
+      let applies ← (List.range maxK).mapM fun i => genApply (i + 1) targets
+      let (preFns, postFns) := partitionHoFns (apReachingDecls m.decls) m.decls fns
+      pure (preFns ++ helperGroups.flatten ++ applies ++ postFns)
+  if !symsNodup (all.map (·.name) ++ rodata.map (·.name)) then
+    throw "LeanLCNF: mangled symbol collision"
+  pure { fns := all, rodata, globalSlotsUsed := globUsed }
 
 end LeanQbe.T.LeanLCNF

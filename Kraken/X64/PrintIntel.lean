@@ -1,5 +1,6 @@
 module
 
+public import Kraken.PrintKit
 public import Kraken.X64.Syntax
 
 public section
@@ -8,6 +9,8 @@ public section
 This file prints Kraken-supported x64 assembly in Intel syntax.
 This is different from Parser.lean which expects AT&T syntax.
 -/
+
+open Kraken.PrintKit
 
 instance : ToString Reg64 where
   toString r := match r with
@@ -62,22 +65,16 @@ instance : ToString RegOrRip where toString b := b.toStr
 def ConstExpr.toStr : ConstExpr → String
   | .label l => l
   | .int64 i => s!"{i}"
-  | .before_current_instruction => "."
-  | .after_current_instruction => "."
-  | .add e1 e2 => s!"({e1.toStr} + {e2.toStr})"
-  | .sub e1 e2 => s!"({e1.toStr} - {e2.toStr})"
+  | .before_current_instruction | .after_current_instruction => "."
+  | .add e1 e2 => parenAdd e1.toStr e2.toStr
+  | .sub e1 e2 => parenSub e1.toStr e2.toStr
 instance : ToString ConstExpr where toString := ConstExpr.toStr
 
-/-- The assembler directive for a data word of `bytes` bytes. Sizes without a dedicated directive
-use the GNU `.<n>byte` spelling. -/
-def dataWordDirective : Nat → String
-  | 1 => ".byte" | 2 => ".short" | 4 => ".long" | 8 => ".quad"
-  | n => s!".{n}byte"
+def dataWordDirective : Nat → String :=
+  dataWordDirectiveWith ".short" ".long" ".quad"
 
 def AddrExpr.toStr (a : AddrExpr) (addr_w : Width := .W64) : String :=
   let dispStr := match a.base, a.disp with
-    -- Unwrap RIP-relative displacements back to just the label for printing
-    -- (like RelRegOrMem.toStr below)
     | .some .rip, .sub e .after_current_instruction => toString e
     | _, _ => toString a.disp
   "[" ++ "+".intercalate (
@@ -106,7 +103,6 @@ instance {w} : ToString (AvxRegOrMem w) where toString rm := rm.toStr
 def Operand.toStr {w} (op : Operand w) (addr_w : Width := .W64) : String := match op with
   | .regOrMem rm => rm.toStr addr_w
   | .imm (.int64 i) => toString i
-  -- In Intel syntax a bare symbol is a memory operand; its address needs OFFSET
   | .imm v => s!"OFFSET {v}"
 instance {w} : ToString (Operand w) where toString op := op.toStr
 
@@ -125,133 +121,149 @@ instance : ToString ShiftCountExpr where toString
   | .cl => "cl"
   | .imm8 v => ToString.toString v
 
-/-- The width letter Intel syntax gives a string instruction. -/
+instance : ToString PrefetchLevel where toString
+  | .t0 => "t0" | .t1 => "t1" | .t2 => "t2" | .nta => "nta"
+
 def stringSuffix : Width → String | .W8 => "b" | .W16 => "w" | .W32 => "d" | .W64 => "q"
 
-/-- The prefixes of a string instruction: `addr32` for 32-bit addressing, which its implicit
-    operands cannot show, then `rep` when repeated. -/
 def stringPrefix (addr_w : Width) (rep : Bool) : String :=
   (if addr_w == .W32 then "addr32 " else "") ++ (if rep then "rep " else "")
 
-def Operation.toStr {w} (op : Operation w) (addr_w : Width := .W64) : String := match op with
-  | .mov dst src => s!"mov {dst.toStr addr_w}, {src.toStr addr_w}"
+def Operation.toStr {w} (op : Operation w) (addr_w : Width := .W64) : String :=
+  let rm {u} (x : RegOrMem u) := x.toStr addr_w
+  let opd {u} (x : Operand u) := x.toStr addr_w
+  match op with
+  | .mov dst src => op2 "mov" (rm dst) (opd src)
   | @Operation.movsx _ w' dst src =>
-    -- Intel spells the 32-to-64-bit form `movsxd` (opcode 63 /r, AT&T `movslq`).
-    let m := if w == .W64 && w' == .W32 then "movsxd" else "movsx"
-    s!"{m} {dst.toStr addr_w}, {src.toStr addr_w}"
-  | .movzx dst src => s!"movzx {dst.toStr addr_w}, {src.toStr addr_w}"
-  | .push src => s!"push {src.toStr addr_w}"
-  | .pop dst => s!"pop {dst.toStr addr_w}"
+    op2 (if w == .W64 && w' == .W32 then "movsxd" else "movsx") (rm dst) (rm src)
+  | .movzx dst src => op2 "movzx" (rm dst) (rm src)
+  | .push src => op1 "push" (opd src)
+  | .pop dst => op1 "pop" (rm dst)
   | .movs rep => s!"{stringPrefix addr_w rep}movs{stringSuffix w}"
   | .stos rep => s!"{stringPrefix addr_w rep}stos{stringSuffix w}"
-  | .setcc cc dst => s!"set{cc} {dst.toStr addr_w}"
-  | .cmovcc cc dst src => s!"cmov{cc} {dst}, {src.toStr addr_w}"
-  | .lea dst src => s!"lea {dst}, {src.toStr addr_w}"
-  | .add dst src => s!"add {dst.toStr addr_w}, {src.toStr addr_w}"
-  | .adc dst src => s!"adc {dst.toStr addr_w}, {src.toStr addr_w}"
-  | .adcx dst src => s!"adcx {dst}, {src.toStr addr_w}"
-  | .adox dst src => s!"adox {dst}, {src.toStr addr_w}"
-  | .inc dst => s!"inc {dst.toStr addr_w}"
-  | .dec dst => s!"dec {dst.toStr addr_w}"
-  | .neg dst => s!"neg {dst.toStr addr_w}"
-  | .sub dst src => s!"sub {dst.toStr addr_w}, {src.toStr addr_w}"
-  | .sbb dst src => s!"sbb {dst.toStr addr_w}, {src.toStr addr_w}"
-  | .cmp a b => s!"cmp {a.toStr addr_w}, {b.toStr addr_w}"
-  | .mul src => s!"mul {src.toStr addr_w}"
-  | .mulx hi lo src => s!"mulx {hi}, {lo}, {src.toStr addr_w}"
-  | .imul none src1 src2 => s!"imul {src1.toStr addr_w}, {src2.toStr addr_w}"
-  | .imul (some dst) src1 src2 => s!"imul {dst.toStr addr_w}, {src1.toStr addr_w}, {src2.toStr addr_w}"
-  | .imul1 src => s!"imul {src.toStr addr_w}"
-  | .div src => s!"div {src.toStr addr_w}"
-  | .idiv src => s!"idiv {src.toStr addr_w}"
-  | .test a b => s!"test {a.toStr addr_w}, {b.toStr addr_w}"
-  | .and dst src => s!"and {dst.toStr addr_w}, {src.toStr addr_w}"
-  | .not dst => s!"not {dst.toStr addr_w}"
-  | .or dst src => s!"or {dst.toStr addr_w}, {src.toStr addr_w}"
-  | .xor dst src => s!"xor {dst.toStr addr_w}, {src.toStr addr_w}"
-  | .shl dst cnt => s!"shl {dst.toStr addr_w}, {cnt}"
-  | .shr dst cnt => s!"shr {dst.toStr addr_w}, {cnt}"
-  | .sar dst cnt => s!"sar {dst.toStr addr_w}, {cnt}"
-  | .shld dst src cnt => s!"shld {dst.toStr addr_w}, {src}, {cnt}"
-  | .shrd dst src cnt => s!"shrd {dst.toStr addr_w}, {src}, {cnt}"
-  | .rol dst cnt => s!"rol {dst.toStr addr_w}, {cnt}"
-  | .ror dst cnt => s!"ror {dst.toStr addr_w}, {cnt}"
-  | .rcl dst cnt => s!"rcl {dst.toStr addr_w}, {cnt}"
-  | .rcr dst cnt => s!"rcr {dst.toStr addr_w}, {cnt}"
-  | .bswap dst => s!"bswap {dst}"
-  | .lzcnt dst src => s!"lzcnt {dst}, {src.toStr addr_w}"
-  | .tzcnt dst src => s!"tzcnt {dst}, {src.toStr addr_w}"
-  | .popcnt dst src => s!"popcnt {dst}, {src.toStr addr_w}"
-  | .shlx dst src1 src2 => s!"shlx {dst}, {src1.toStr addr_w}, {src2}"
-  | .shrx dst src1 src2 => s!"shrx {dst}, {src1.toStr addr_w}, {src2}"
-  | .sarx dst src1 src2 => s!"sarx {dst}, {src1.toStr addr_w}, {src2}"
-  | .rorx dst src imm => s!"rorx {dst}, {src.toStr addr_w}, {imm}"
+  | .setcc cc dst => op1 s!"set{cc}" (rm dst)
+  | .cmovcc cc dst src => op2 s!"cmov{cc}" (toString dst) (rm src)
+  | .lea dst src => op2 "lea" (toString dst) (src.toStr addr_w)
+  | .add dst src => op2 "add" (rm dst) (opd src)
+  | .adc dst src => op2 "adc" (rm dst) (opd src)
+  | .adcx dst src => op2 "adcx" (toString dst) (rm src)
+  | .adox dst src => op2 "adox" (toString dst) (rm src)
+  | .inc dst => op1 "inc" (rm dst)
+  | .dec dst => op1 "dec" (rm dst)
+  | .neg dst => op1 "neg" (rm dst)
+  | .sub dst src => op2 "sub" (rm dst) (opd src)
+  | .sbb dst src => op2 "sbb" (rm dst) (opd src)
+  | .cmp a b => op2 "cmp" (rm a) (opd b)
+  | .mul src => op1 "mul" (rm src)
+  | .mulx hi lo src => op3 "mulx" (toString hi) (toString lo) (rm src)
+  | .imul none src1 src2 => op2 "imul" (rm src1) (opd src2)
+  | .imul (some dst) src1 src2 => op3 "imul" (rm dst) (rm src1) (opd src2)
+  | .imul1 src => op1 "imul" (rm src)
+  | .div src => op1 "div" (rm src)
+  | .idiv src => op1 "idiv" (rm src)
+  | .test a b => op2 "test" (rm a) (opd b)
+  | .and dst src => op2 "and" (rm dst) (opd src)
+  | .not dst => op1 "not" (rm dst)
+  | .or dst src => op2 "or" (rm dst) (opd src)
+  | .xor dst src => op2 "xor" (rm dst) (opd src)
+  | .shl dst cnt => op2 "shl" (rm dst) (toString cnt)
+  | .shr dst cnt => op2 "shr" (rm dst) (toString cnt)
+  | .sar dst cnt => op2 "sar" (rm dst) (toString cnt)
+  | .shld dst src cnt => op3 "shld" (rm dst) (toString src) (toString cnt)
+  | .shrd dst src cnt => op3 "shrd" (rm dst) (toString src) (toString cnt)
+  | .rol dst cnt => op2 "rol" (rm dst) (toString cnt)
+  | .ror dst cnt => op2 "ror" (rm dst) (toString cnt)
+  | .rcl dst cnt => op2 "rcl" (rm dst) (toString cnt)
+  | .rcr dst cnt => op2 "rcr" (rm dst) (toString cnt)
+  | .bswap dst => op1 "bswap" (toString dst)
+  | .tzcnt dst src => op2 "tzcnt" (toString dst) (rm src)
+  | .lzcnt dst src => op2 "lzcnt" (toString dst) (rm src)
+  | .bsr dst src => op2 "bsr" (toString dst) (rm src)
+  | .popcnt dst src => op2 "popcnt" (toString dst) (rm src)
+  | .btc dst src => op2 "btc" (rm dst) (opd src)
+  | .xchg dst src => op2 "xchg" (rm dst) (toString src)
+  | .rorx dst src imm => op3 "rorx" (toString dst) (rm src) (toString imm)
+  | .shlx dst src cnt => op3 "shlx" (toString dst) (rm src) (toString cnt)
+  | .shrx dst src cnt => op3 "shrx" (toString dst) (rm src) (toString cnt)
+  | .sarx dst src cnt => op3 "sarx" (toString dst) (rm src) (toString cnt)
   | .cld => "cld"
   | .std => "std"
-  | .jcc cc l => s!"j{cc} {l}"
-  | .jmp tgt => s!"jmp {tgt.toStr addr_w}"
-  | .call tgt => s!"call {tgt.toStr addr_w}"
+  | .jcc cc l => op1 s!"j{cc}" l
+  | .jmp tgt => op1 "jmp" (tgt.toStr addr_w)
+  | .call tgt => op1 "call" (tgt.toStr addr_w)
   | .ret => "ret"
-  | .nop n => s!".nops {n}"
-  | .nopalign a none => s!".align {a}"
-  | .nopalign a (some p) => s!".align {a}, {p}"
-  | .prefetch .t0 src => s!"prefetcht0 BYTE PTR {src.toStr addr_w}"
-  | .prefetch .t1 src => s!"prefetcht1 BYTE PTR {src.toStr addr_w}"
+  | .nop n => op1 ".nops" (toString n)
+  | .nopalign a none => op1 ".align" (toString a)
+  | .nopalign a (some p) => op2 ".align" (toString a) (toString p)
+  | .prefetch h src => op1 s!"prefetch{h}" s!"BYTE PTR {src.toStr addr_w}"
 instance {w} : ToString (Operation w) where toString op := op.toStr
 
-/-- The mnemonic of a move between a vector register and 32 or 64 bits elsewhere. -/
 def vmovName (n : Width) : String := if n == .W32 then "vmovd" else "vmovq"
 
-def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : String := match op with
-  | .movups dst src => s!"movups {dst.toStr addr_w}, {src.toStr addr_w}"
-  | .vmovups dst src => s!"vmovups {dst.toStr addr_w}, {src.toStr addr_w}"
-  | .movaps dst src => s!"movaps {dst.toStr addr_w}, {src.toStr addr_w}"
-  | .subps dst src => s!"subps {dst.toStr addr_w}, {src.toStr addr_w}"
-  | .addps dst src => s!"addps {dst.toStr addr_w}, {src.toStr addr_w}"
-  | .movdqu dst src => s!"movdqu {dst.toStr addr_w}, {src.toStr addr_w}"
-  | .movdqa dst src => s!"movdqa {dst.toStr addr_w}, {src.toStr addr_w}"
-  | .paddd dst src => s!"paddd {dst.toStr addr_w}, {src.toStr addr_w}"
-  | .pshufb dst src => s!"pshufb {dst.toStr addr_w}, {src.toStr addr_w}"
-  | .pshufd dst src imm => s!"pshufd {dst.toStr addr_w}, {src.toStr addr_w}, {imm}"
-  | .palignr dst src imm => s!"palignr {dst.toStr addr_w}, {src.toStr addr_w}, {imm}"
-  | .pblendw dst src imm => s!"pblendw {dst.toStr addr_w}, {src.toStr addr_w}, {imm}"
-  | .vmovdqu dst src => s!"vmovdqu {dst.toStr addr_w}, {src.toStr addr_w}"
-  | .vmovIn n dst src => s!"{vmovName n} {dst}, {src.toStr addr_w}"
-  | .vmovOut n dst src => s!"{vmovName n} {dst.toStr addr_w}, {src}"
-  | .vmovq dst src => s!"vmovq {dst}, {src}"
+def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : String :=
+  let arm {u} (x : AvxRegOrMem u) := x.toStr addr_w
+  let two (mn : String) {u} (d x : AvxRegOrMem u) := op2 mn (arm d) (arm x)
+  match op with
+  | .movups d x => two "movups" d x
+  | .vmovups d x => two "vmovups" d x
+  | .movaps d x => two "movaps" d x
+  | .vmovaps d x => two "vmovaps" d x
+  | .vmovdqa d x => two "vmovdqa" d x
+  | .subps d x => two "subps" d x
+  | .addps d x => two "addps" d x
+  | .movdqu d x => two "movdqu" d x
+  | .movdqa d x => two "movdqa" d x
+  | .paddd d x => two "paddd" d x
+  | .pshufb d x => two "pshufb" d x
+  | .pshufd d x imm => op3 "pshufd" (arm d) (arm x) (toString imm)
+  | .palignr d x imm => op3 "palignr" (arm d) (arm x) (toString imm)
+  | .pblendw d x imm => op3 "pblendw" (arm d) (arm x) (toString imm)
+  | .vmovdqu d x => two "vmovdqu" d x
+  | .vmovIn n d x => op2 (vmovName n) (toString d) (x.toStr addr_w)
+  | .vmovOut n d x => op2 (vmovName n) (d.toStr addr_w) (toString x)
+  | .vmovq d x => op2 "vmovq" (toString d) (toString x)
   | .vzeroupper => "vzeroupper"
-  | .sha256rnds2 dst src => s!"sha256rnds2 {dst.toStr addr_w}, {src.toStr addr_w}, xmm0"
-  | .sha256msg1 dst src => s!"sha256msg1 {dst.toStr addr_w}, {src.toStr addr_w}"
-  | .sha256msg2 dst src => s!"sha256msg2 {dst.toStr addr_w}, {src.toStr addr_w}"
-  | .vmovdqu32 dst src => s!"vmovdqu32 {dst.toStr addr_w}, {src.toStr addr_w}"
-  | .vmovdqa32 dst src => s!"vmovdqa32 {dst.toStr addr_w}, {src.toStr addr_w}"
-  | .vpaddd dst a b => s!"vpaddd {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
-  | .vprord dst src imm => s!"vprord {dst.toStr addr_w}, {src.toStr addr_w}, {imm}"
-  | .vpsrld dst src imm => s!"vpsrld {dst.toStr addr_w}, {src.toStr addr_w}, {imm}"
-  | .vpternlogd dst b c imm => s!"vpternlogd {dst.toStr addr_w}, {b.toStr addr_w}, {c.toStr addr_w}, {imm}"
-  | .vaddsd dst a b => s!"vaddsd {dst}, {a}, {b.toStr addr_w}"
-  | .vsubsd dst a b => s!"vsubsd {dst}, {a}, {b.toStr addr_w}"
-  | .vmulsd dst a b => s!"vmulsd {dst}, {a}, {b.toStr addr_w}"
-  | .vdivsd dst a b => s!"vdivsd {dst}, {a}, {b.toStr addr_w}"
-  | .vsqrtsd dst a b => s!"vsqrtsd {dst}, {a}, {b.toStr addr_w}"
-  | .vfmadd231sd dst a b => s!"vfmadd231sd {dst}, {a}, {b.toStr addr_w}"
-  | .vucomisd a b => s!"vucomisd {a}, {b.toStr addr_w}"
-  | .vcvtsi2sd _ dst a b => s!"vcvtsi2sd {dst}, {a}, {b.toStr addr_w}"
-  | .vcvttsd2si _ dst a => s!"vcvttsd2si {dst}, {a.toStr addr_w}"
-  | .vpand dst a b => s!"vpand {dst}, {a}, {b.toStr addr_w}"
-  | .vpxor dst a b => s!"vpxor {dst}, {a}, {b.toStr addr_w}"
-  | .vpcmpeqd dst a b => s!"vpcmpeqd {dst}, {a}, {b.toStr addr_w}"
-  | .vpsrlq dst a imm => s!"vpsrlq {dst}, {a}, {imm}"
-  | .vpsllq dst a imm => s!"vpsllq {dst}, {a}, {imm}"
-  | .vaddpd dst a b => s!"vaddpd {dst}, {a}, {b.toStr addr_w}"
-  | .vsubpd dst a b => s!"vsubpd {dst}, {a}, {b.toStr addr_w}"
-  | .vmulpd dst a b => s!"vmulpd {dst}, {a}, {b.toStr addr_w}"
-  | .vfmadd231pd dst a b => s!"vfmadd231pd {dst}, {a}, {b.toStr addr_w}"
-  | .vbroadcastsd dst a => s!"vbroadcastsd {dst}, {a.toStr addr_w}"
-  | .vunpcklpd dst a b => s!"vunpcklpd {dst}, {a}, {b.toStr addr_w}"
-  | .vinsertf128 dst a b imm => s!"vinsertf128 {dst}, {a}, {b.toStr addr_w}, {imm}"
-  | .vextractf128 dst a imm => s!"vextractf128 {dst.toStr addr_w}, {a}, {imm}"
-instance {w} : ToString (Operation w) where toString op := op.toStr
+  | .sha256rnds2 d x => op3 "sha256rnds2" (arm d) (arm x) "xmm0"
+  | .sha256msg1 d x => two "sha256msg1" d x
+  | .sha256msg2 d x => two "sha256msg2" d x
+  | .vmovdqu32 d x => two "vmovdqu32" d x
+  | .vmovdqa32 d x => two "vmovdqa32" d x
+  | .vpaddd d a b => op3 "vpaddd" (arm d) (arm a) (arm b)
+  | .vprord d x imm => op3 "vprord" (arm d) (arm x) (toString imm)
+  | .vpsrld d x imm => op3 "vpsrld" (arm d) (arm x) (toString imm)
+  | .vpternlogd d b c imm => op4 "vpternlogd" (arm d) (arm b) (arm c) (toString imm)
+  | .vpshufb d a b => op3 "vpshufb" (arm d) (arm a) (arm b)
+  | .vshufps d a b imm => op4 "vshufps" (arm d) (arm a) (arm b) (toString imm)
+  | .vpermi2q d a b => op3 "vpermi2q" (arm d) (arm a) (arm b)
+  | .vpermi2d d a b => op3 "vpermi2d" (arm d) (arm a) (arm b)
+  | .vinserti64x4 d a b imm => op4 "vinserti64x4" (arm d) (arm a) (arm b) (toString imm)
+  | .vaddsd d a b => op3 "vaddsd" (toString d) (toString a) (arm b)
+  | .vsubsd d a b => op3 "vsubsd" (toString d) (toString a) (arm b)
+  | .vmulsd d a b => op3 "vmulsd" (toString d) (toString a) (arm b)
+  | .vdivsd d a b => op3 "vdivsd" (toString d) (toString a) (arm b)
+  | .vsqrtsd d a b => op3 "vsqrtsd" (toString d) (toString a) (arm b)
+  | .vfmadd231sd d a b => op3 "vfmadd231sd" (toString d) (toString a) (arm b)
+  | .vucomisd a b => op2 "vucomisd" (toString a) (arm b)
+  | .vcvtsi2sd _ d a b => op3 "vcvtsi2sd" (toString d) (toString a) (b.toStr addr_w)
+  | .vcvttsd2si _ d a => op2 "vcvttsd2si" (toString d) (arm a)
+  | .vpand d a b => op3 "vpand" (toString d) (toString a) (arm b)
+  | .vpxor d a b => op3 "vpxor" (toString d) (toString a) (arm b)
+  | .vpcmpeqd d a b => op3 "vpcmpeqd" (toString d) (toString a) (arm b)
+  | .vpsrlq d a imm => op3 "vpsrlq" (toString d) (toString a) (toString imm)
+  | .vpsllq d a imm => op3 "vpsllq" (toString d) (toString a) (toString imm)
+  | .vaddpd d a b => op3 "vaddpd" (toString d) (toString a) (arm b)
+  | .vsubpd d a b => op3 "vsubpd" (toString d) (toString a) (arm b)
+  | .vmulpd d a b => op3 "vmulpd" (toString d) (toString a) (arm b)
+  | .vfmadd231pd d a b => op3 "vfmadd231pd" (toString d) (toString a) (arm b)
+  | .vbroadcastsd d a => op2 "vbroadcastsd" (toString d) (arm a)
+  | .vunpcklpd d a b => op3 "vunpcklpd" (toString d) (toString a) (arm b)
+  | .vinsertf128 d a b imm => op4 "vinsertf128" (toString d) (toString a) (arm b) (toString imm)
+  | .vextractf128 d a imm => op3 "vextractf128" (arm d) (toString a) (toString imm)
+  | .vmovupd d x => two "vmovupd" d x
+  | .vpandq d a b => op3 "vpandq" (toString d) (toString a) (arm b)
+  | .vpxorq d a b => op3 "vpxorq" (toString d) (toString a) (arm b)
+  | .vinsertf64x4 d a b imm => op4 "vinsertf64x4" (toString d) (toString a) (arm b) (toString imm)
+  | .vextractf64x4 d a imm => op3 "vextractf64x4" (arm d) (toString a) (toString imm)
 
 instance : ToString Instr where
   toString i := match i with
@@ -259,8 +271,4 @@ instance : ToString Instr where
   | .avx a _ o => o.toStr a
 
 instance : ToString Directive where
-  toString
-  | .instr i => ToString.toString i
-  | .label l => s!"{l}:"
-  | .byteArray bs => ".byte "++", ".intercalate (bs.toList.map (fun b => s!"{b}"))
-  | .word n e => s!"{dataWordDirective n} {e}"
+  toString := directiveWith toString dataWordDirective toString

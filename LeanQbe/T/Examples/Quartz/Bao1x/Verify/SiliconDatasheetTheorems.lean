@@ -96,13 +96,8 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.CorrectnessSpec
 
 /-! ## 0. Physical Output Pin Accessors & Single-Step Subsystem Extractors (`<= std3`) -/
 
-/-- Unpack the `11,548`-FF silicon flop vector back to structured `Baochip1xState.interp` via
-`bij` and `invBit`. -/
-abbrev unpackSiliconState
-    {rmap : Fin Baochip1xState.size → Fin Baochip1xState.size}
-    (bij : BijectiveRMap Baochip1xState.size rmap) (invBit : Fin Baochip1xState.size → Bool)
-    (a : BitVec Baochip1xState.size) : Baochip1xState.interp :=
-  Baochip1xState.unpack (unapplyRMap bij invBit a)
+-- Re-export canonical `unpackSiliconState` from `Baochip1xCorrectnessSpec`.
+export _root_.LeanQbe.T.Examples.Quartz.Bao1x.Verify.CorrectnessSpec (unpackSiliconState)
 
 /-- Extract the physical `8`-bit `coreuserVex` pin directly from a `2,319`-bit silicon output. -/
 def siliconOutCoreuserVex (out2319 : BitVec 2319) : BitVec 8 :=
@@ -248,7 +243,6 @@ theorem transfer_state_inv_silicon
   · have heq : t = k := by omega
     subst heq; exact hFin
 
-set_option maxRecDepth 200000 in
 /-- Single-step whole-chip SoC & VexCore projection: when `testSe = 0#1` and `cmAtpg = 0#1`,
 `qBaochip1xSiliconWrap.stepFn` steps `vexCore` identically to `qVexRiscvCore.stepFn` on
 `vexInOfBaochip1x`, steps `soc` identically to `qCramAxiSoc.stepFn` on `socInOfBaochip1x`, and
@@ -269,33 +263,8 @@ theorem qBaochip1xSiliconWrap_step_soc
     qget(rOut.sleepReq) = qget(sOut.sleepReq) ∧
     baochip1xOutMboxRam0 rOut = socOutMboxRam0 sOut ∧
     baochip1xOutMboxRam1 rOut = socOutMboxRam1 sOut := by
-  rcases q with ⟨vexSt, sramSt, socSt, ⟨⟩⟩
-  rcases wInp with ⟨tks, testSe, ⟨rst, jtagTrstN, jtag, ibusRsp, ibusMon, pAxiRsp,
-    m2WrIn, m2RdIn, irqBanks, extMbox, defaultUser, defaultMm, trimmingReset,
-    ⟨aclk, sramTrm, cBist, cAtpg, icBR, icTR, dcTR, dcDR, icBQ, icTQ, dcTQ, dcDQ, ⟨⟩⟩,
-    mExt, ⟨⟩⟩, ⟨⟩⟩
-  dsimp only [QPath.get, QType.structGetAt] at hSe hAtpg
-  subst hSe; subst hAtpg
-  match icBQ, icTQ, dcTQ, dcDQ with
-  | .cons b0 (.cons b1 (.cons b2 (.cons b3 .nil))),
-    .cons t0 (.cons t1 (.cons t2 (.cons t3 .nil))),
-    .cons g0 (.cons g1 (.cons g2 (.cons g3 .nil))),
-    .cons d0 (.cons d1 (.cons d2 (.cons d3 .nil))) =>
-  dsimp only [socOf]
-  rw [qBaochip1xSiliconWrap_stepFn_of_testSe0]
-  dsimp only [baochip1xCoreStepFn, QSeqModule.stepFn, vexInOfBaochip1x, socInOfBaochip1x,
-    baochip1xOutMboxRam0, baochip1xOutMboxRam1, socOutMboxRam0, socOutMboxRam1, combEval]
-  rw [FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp,
-      FastWf.bindQFns_interp, FastWf.bindQFns_interp]
-  generalize (DbusAxi.dbusAxiFullOut.body QType.interp QType.interpFn).interp = fAxi
-  generalize (Debug.debugAclkMooreOut.body QType.interp QType.interpFn).interp = fDbg
-  generalize (qCramAxiSoc.step QType.interp QType.interpFn).interp = fSoc
-  generalize (Core.qVexRiscvCore.step QType.interp QType.interpFn).interp = fVex
-  generalize (qStepVexCacheSrams.body QType.interp QType.interpFn).interp = fSram
-  dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
-    mkSocInFromMoore, mkVexInFromSocOut, QVec.getD, QVec.replicate, QVec.modify]
-  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have ⟨hVex, hSoc, hOut⟩ := qBaochip1xSiliconWrap_step_decompose q wInp hSe hAtpg
+  refine ⟨hVex, hSoc, ?_, ?_, ?_, ?_⟩ <;> (rw [hOut]; rfl)
 
 set_option maxRecDepth 200000 in
 /-- Single-step whole-chip `qCramAxiSoc` decomposition exposing the exact sub-steps of
@@ -340,7 +309,7 @@ theorem qCramAxiSoc_step_decompose
       FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp,
       FastWf.bindQFns_interp]
   generalize (qAxiCrossbar.step QType.interp QType.interpFn).interp = cbFn
-  generalize (qCrossbarAsyncRst.body QType.interp QType.interpFn).interp = cbAsyncFn
+  generalize (crossbarAsyncRstFn QType.interp QType.interpFn).interp = cbAsyncFn
   generalize (qAxiAxilAdapter.step QType.interp QType.interpFn).interp = adFn
   generalize (qFdreCosim.step QType.interp QType.interpFn).interp = fdFn
   generalize (qRam1024x32Unmasked.step QType.interp QType.interpFn).interp = ramFn
@@ -351,164 +320,38 @@ theorem qCramAxiSoc_step_decompose
   exact ⟨_, _, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 set_option maxRecDepth 200000 in
-/-- Single-step `qCsrSubsys` projection onto `CsrBridge` (`aclk↑` clock-gated). -/
-theorem qCsrSubsys_step_bridge
-    (st : CsrSubsysState.interp) (inp : CsrSubsysIn.qtype.interp) :
-    let res := qCsrSubsys.stepFn st inp
-    let tkAclk := qget(inp.ticks.tickAclk)
-    let rst    := qget(inp.rst)
-    ∃ csrDatR : BitVec 32,
-      let _brOut := (csrBridgeFn QType.interp QType.interpFn).interp
-        (rst, st.1, qget(inp.csrBus), csrDatR, ())
-      res.1.1 = (if tkAclk != 0#1 then qget(_brOut.next) else st.1) := by
-  rcases inp with ⟨⟨tkAclk, tkAon, ⟨⟩⟩, rst, bus, irqBs, mbS, cuS, trim, dbgOut,
-    ⟨wfi, ibR, dbR, dbW, pbR, pbW, ⟨⟩⟩, ⟨⟩⟩
-  dsimp only [QSeqModule.stepFn, qCsrSubsys, mkSeq]
-  repeat rw [FastWf.bindQFns_interp]
-  generalize (csrBridgeFn QType.interp QType.interpFn).interp = bridgeFn
-  generalize (irqClusterFn QType.interp QType.interpFn).interp = irqClustFn
-  generalize (mailboxSubsysFn QType.interp QType.interpFn).interp = mboxFn
-  generalize (ticktimerSusresStepFn QType.interp QType.interpFn).interp = ttSrFn
-  generalize (qCramsocTimer.step QType.interp QType.interpFn).interp = timerFn
-  generalize (qD11cTime.step QType.interp QType.interpFn).interp = d11Fn
-  generalize (qCoreUser.step QType.interp QType.interpFn).interp = coreUserFn
-  generalize (qIdleSleep.step QType.interp QType.interpFn).interp = idleSleepFn
-  generalize (qResetStatus.step QType.interp QType.interpFn).interp = rstStatFn
-  generalize (qDebugResetSync.step QType.interp QType.interpFn).interp = dbgRstFn
-  generalize (qCsrWtest.step QType.interp QType.interpFn).interp = wtestFn
-  dsimp only [QFns.interp]
-  rw [QEExpr.interp, QEExpr.interp, QEExpr.interp, QEExpr.interp, QEExpr.interp, QEExpr.interp]
-  generalize (orIrqReadBanks _ 20).interp = irqOr16
-  rw [QEExpr.interp]
-  generalize (QExpr.binop QBinop.or _ _).interp = datR
-  exact ⟨datR, rfl⟩
-
-set_option maxRecDepth 200000 in
-/-- Single-step `qCsrSubsys` projection onto `MailboxSubsys` (`aclk↑` clock-gated). -/
-theorem qCsrSubsys_step_mailbox
-    (st : CsrSubsysState.interp) (inp : CsrSubsysIn.qtype.interp) :
-    let res := qCsrSubsys.stepFn st inp
-    let tkAclk := qget(inp.ticks.tickAclk)
-    let rst    := qget(inp.rst)
-    ∃ csrDatR : BitVec 32,
-      let _brOut := (csrBridgeFn QType.interp QType.interpFn).interp
-        (rst, st.1, qget(inp.csrBus), csrDatR, ())
-      let mboxRes := (mailboxSubsysFn QType.interp QType.interpFn).interp
-        (st.2.2.1, (rst, qget(_brOut.txn), qget(inp.mboxSide), ()))
-      res.1.2.2.1 = (if tkAclk != 0#1 then mboxRes.1 else st.2.2.1) := by
-  rcases inp with ⟨⟨tkAclk, tkAon, ⟨⟩⟩, rst, bus, irqBs, mbS, cuS, trim, dbgOut,
-    ⟨wfi, ibR, dbR, dbW, pbR, pbW, ⟨⟩⟩, ⟨⟩⟩
-  dsimp only [QSeqModule.stepFn, qCsrSubsys, mkSeq]
-  repeat rw [FastWf.bindQFns_interp]
-  generalize (csrBridgeFn QType.interp QType.interpFn).interp = bridgeFn
-  generalize (irqClusterFn QType.interp QType.interpFn).interp = irqClustFn
-  generalize (mailboxSubsysFn QType.interp QType.interpFn).interp = mboxFn
-  generalize (ticktimerSusresStepFn QType.interp QType.interpFn).interp = ttSrFn
-  generalize (qCramsocTimer.step QType.interp QType.interpFn).interp = timerFn
-  generalize (qD11cTime.step QType.interp QType.interpFn).interp = d11Fn
-  generalize (qCoreUser.step QType.interp QType.interpFn).interp = coreUserFn
-  generalize (qIdleSleep.step QType.interp QType.interpFn).interp = idleSleepFn
-  generalize (qResetStatus.step QType.interp QType.interpFn).interp = rstStatFn
-  generalize (qDebugResetSync.step QType.interp QType.interpFn).interp = dbgRstFn
-  generalize (qCsrWtest.step QType.interp QType.interpFn).interp = wtestFn
-  dsimp only [QFns.interp]
-  rw [QEExpr.interp, QEExpr.interp, QEExpr.interp, QEExpr.interp, QEExpr.interp, QEExpr.interp]
-  generalize (orIrqReadBanks _ 20).interp = irqOr16
-  rw [QEExpr.interp]
-  generalize (QExpr.binop QBinop.or _ _).interp = datR
-  exact ⟨datR, rfl⟩
-
-set_option maxRecDepth 200000 in
-/-- Single-step `qCsrSubsys` projection onto `CoreUser` next-state & `coreuserVex` output. -/
-theorem qCsrSubsys_step_coreUser
-    (st : CsrSubsysState.interp) (inp : CsrSubsysIn.qtype.interp) :
-    let res := qCsrSubsys.stepFn st inp
-    let _resOut := res.2
-    let tkAclk := qget(inp.ticks.tickAclk)
-    let rst    := qget(inp.rst)
-    ∃ csrDatR : BitVec 32,
-      let _brOut := (csrBridgeFn QType.interp QType.interpFn).interp
-        (rst, st.1, qget(inp.csrBus), csrDatR, ())
-      let cuRes := qCoreUser.stepFn st.2.2.2.2.2.2.1
-        (rst, qget(_brOut.txn), qget(inp.coreUserSide), ())
-      let _cuOut := cuRes.2
-      res.1.2.2.2.2.2.2.1 = (if tkAclk != 0#1 then cuRes.1 else st.2.2.2.2.2.2.1) ∧
-      qget(_resOut.coreuserVex) = qget(_cuOut.coreuserVex) := by
-  rcases inp with ⟨⟨tkAclk, tkAon, ⟨⟩⟩, rst, bus, irqBs, mbS, cuS, trim, dbgOut,
-    ⟨wfi, ibR, dbR, dbW, pbR, pbW, ⟨⟩⟩, ⟨⟩⟩
-  dsimp only [QSeqModule.stepFn, qCsrSubsys, mkSeq]
-  repeat rw [FastWf.bindQFns_interp]
-  generalize (csrBridgeFn QType.interp QType.interpFn).interp = bridgeFn
-  generalize (irqClusterFn QType.interp QType.interpFn).interp = irqClustFn
-  generalize (mailboxSubsysFn QType.interp QType.interpFn).interp = mboxFn
-  generalize (ticktimerSusresStepFn QType.interp QType.interpFn).interp = ttSrFn
-  generalize (qCramsocTimer.step QType.interp QType.interpFn).interp = timerFn
-  generalize (qD11cTime.step QType.interp QType.interpFn).interp = d11Fn
-  generalize (qCoreUser.step QType.interp QType.interpFn).interp = coreUserFn
-  generalize (qIdleSleep.step QType.interp QType.interpFn).interp = idleSleepFn
-  generalize (qResetStatus.step QType.interp QType.interpFn).interp = rstStatFn
-  generalize (qDebugResetSync.step QType.interp QType.interpFn).interp = dbgRstFn
-  generalize (qCsrWtest.step QType.interp QType.interpFn).interp = wtestFn
-  dsimp only [QFns.interp]
-  rw [QEExpr.interp, QEExpr.interp, QEExpr.interp, QEExpr.interp, QEExpr.interp, QEExpr.interp]
-  generalize (orIrqReadBanks _ 20).interp = irqOr16
-  rw [QEExpr.interp]
-  generalize (QExpr.binop QBinop.or _ _).interp = datR
-  exact ⟨datR, rfl, rfl⟩
-
-set_option maxRecDepth 200000 in
-/-- Single-step `qCsrSubsys` projection onto `IdleSleep` next-state & `sleepReq` output. -/
-theorem qCsrSubsys_step_idleSleep
+/-- Unified single-step `qCsrSubsys` decomposition returning all 5 subsystem projections
+(`CsrBridge`, `MailboxSubsys`, `CoreUser`, `IdleSleep`, and `CramsocTimer`/`D11cTime`) in a single
+`qCsrSubsys` unfolding (`<= std3`). -/
+theorem qCsrSubsys_step_decompose
     (st : CsrSubsysState.interp) (inp : CsrSubsysIn.qtype.interp) :
     let res := qCsrSubsys.stepFn st inp
     let _resOut := res.2
     let tkAclk := qget(inp.ticks.tickAclk)
     let tkAon  := qget(inp.ticks.tickAon)
     let rst    := qget(inp.rst)
-    ∃ (irq30 : BitVec 1) (extIrq23_0 : BitVec 24),
+    ∃ (csrDatR : BitVec 32) (irq30 : BitVec 1) (extIrq23_0 : BitVec 24),
+      let _brOut := (csrBridgeFn QType.interp QType.interpFn).interp
+        (rst, st.1, qget(inp.csrBus), csrDatR, ())
+      let txn := qget(_brOut.txn)
+      let mboxRes := (mailboxSubsysFn QType.interp QType.interpFn).interp
+        (st.2.2.1, (rst, txn, qget(inp.mboxSide), ()))
+      let cuRes := qCoreUser.stepFn st.2.2.2.2.2.2.1
+        (rst, txn, qget(inp.coreUserSide), ())
+      let _cuOut := cuRes.2
       let _im := qget(inp.idleMon)
       let idleIn : IdleSleepIn.qtype.interp :=
         (rst, tkAclk, tkAon, qget(_im.wfiActive), irq30, extIrq23_0,
          qget(_im.ibusR), qget(_im.dbusR), qget(_im.dbusW), qget(_im.pbusR), qget(_im.pbusW), ())
       let idleRes := qIdleSleep.stepFn st.2.2.2.2.2.2.2.1 idleIn
-      res.1.2.2.2.2.2.2.2.1 = idleRes.1 ∧
-      qget(_resOut.sleepReq) = idleRes.2 := by
-  rcases inp with ⟨⟨tkAclk, tkAon, ⟨⟩⟩, rst, bus, irqBs, mbS, cuS, trim, dbgOut,
-    ⟨wfi, ibR, dbR, dbW, pbR, pbW, ⟨⟩⟩, ⟨⟩⟩
-  dsimp only [QSeqModule.stepFn, qCsrSubsys, mkSeq]
-  repeat rw [FastWf.bindQFns_interp]
-  generalize (csrBridgeFn QType.interp QType.interpFn).interp = bridgeFn
-  generalize (irqClusterFn QType.interp QType.interpFn).interp = irqClustFn
-  generalize (mailboxSubsysFn QType.interp QType.interpFn).interp = mboxFn
-  generalize (ticktimerSusresStepFn QType.interp QType.interpFn).interp = ttSrFn
-  generalize (qCramsocTimer.step QType.interp QType.interpFn).interp = timerFn
-  generalize (qD11cTime.step QType.interp QType.interpFn).interp = d11Fn
-  generalize (qCoreUser.step QType.interp QType.interpFn).interp = coreUserFn
-  generalize (qIdleSleep.step QType.interp QType.interpFn).interp = idleSleepFn
-  generalize (qResetStatus.step QType.interp QType.interpFn).interp = rstStatFn
-  generalize (qDebugResetSync.step QType.interp QType.interpFn).interp = dbgRstFn
-  generalize (qCsrWtest.step QType.interp QType.interpFn).interp = wtestFn
-  dsimp only [QFns.interp]
-  rw [QEExpr.interp, QEExpr.interp, QEExpr.interp, QEExpr.interp, QEExpr.interp, QEExpr.interp]
-  generalize (orIrqReadBanks _ 20).interp = irqOr16
-  rw [QEExpr.interp]
-  generalize (QExpr.binop QBinop.or _ _).interp = datR
-  exact ⟨_, _, rfl, rfl⟩
-
-set_option maxRecDepth 200000 in
-/-- Single-step `qCsrSubsys` projection onto `CramsocTimer` (`aclk↑`) & `D11cTime` (`aon↑`). -/
-theorem qCsrSubsys_step_timers
-    (st : CsrSubsysState.interp) (inp : CsrSubsysIn.qtype.interp) :
-    let res := qCsrSubsys.stepFn st inp
-    let tkAclk := qget(inp.ticks.tickAclk)
-    let tkAon  := qget(inp.ticks.tickAon)
-    let rst    := qget(inp.rst)
-    ∃ csrDatR : BitVec 32,
-      let _brOut := (csrBridgeFn QType.interp QType.interpFn).interp
-        (rst, st.1, qget(inp.csrBus), csrDatR, ())
-      let txn := qget(_brOut.txn)
       let timerRes := qCramsocTimer.stepFn st.2.2.2.2.1 (rst, txn, ())
       let d11Res := qD11cTime.stepFn st.2.2.2.2.2.1 (rst, tkAclk, tkAon, txn, ())
+      res.1.1 = (if tkAclk != 0#1 then qget(_brOut.next) else st.1) ∧
+      res.1.2.2.1 = (if tkAclk != 0#1 then mboxRes.1 else st.2.2.1) ∧
+      res.1.2.2.2.2.2.2.1 = (if tkAclk != 0#1 then cuRes.1 else st.2.2.2.2.2.2.1) ∧
+      qget(_resOut.coreuserVex) = qget(_cuOut.coreuserVex) ∧
+      res.1.2.2.2.2.2.2.2.1 = idleRes.1 ∧
+      qget(_resOut.sleepReq) = idleRes.2 ∧
       res.1.2.2.2.2.1 = (if tkAclk != 0#1 then timerRes.1 else st.2.2.2.2.1) ∧
       res.1.2.2.2.2.2.1 = d11Res.1 := by
   rcases inp with ⟨⟨tkAclk, tkAon, ⟨⟩⟩, rst, bus, irqBs, mbS, cuS, trim, dbgOut,
@@ -531,7 +374,7 @@ theorem qCsrSubsys_step_timers
   generalize (orIrqReadBanks _ 20).interp = irqOr16
   rw [QEExpr.interp]
   generalize (QExpr.binop QBinop.or _ _).interp = datR
-  exact ⟨datR, rfl, rfl⟩
+  exact ⟨datR, _, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-! ## 0b. Peripheral Step Helper Lemmas (`<= std3`) -/
 
@@ -868,8 +711,8 @@ theorem silicon_two_trace_coreuser_hamming_separation
         obtain ⟨_, _, csrIn, _, _, _, _, _, _, _, _, _, _, _, _, hCv, _⟩ :=
           qCramAxiSoc_step_decompose (socOf curQ)
             (socInOfBaochip1x curQ qget(curIn.ticks) qget(curIn.func))
-        obtain ⟨csrDatR, _, hCuOut⟩ :=
-          qCsrSubsys_step_coreUser (csrOf curQ) csrIn
+        obtain ⟨csrDatR, _, _, _, _, _, hCuOut, _, _, _, _⟩ :=
+          qCsrSubsys_step_decompose (csrOf curQ) csrIn
         let brO := (csrBridgeFn QType.interp QType.interpFn).interp
           (qget(csrIn.rst), (csrOf curQ).1, qget(csrIn.csrBus), csrDatR, ())
         have hCu := qCoreUser_step_out_and_codeword (csrOf curQ).2.2.2.2.2.2.1
@@ -956,8 +799,8 @@ theorem silicon_coreuser_sticky_lock_on_silicon
         _, _, hFd', hCsr', _, _⟩ :=
         qCramAxiSoc_step_decompose (socOf (qBaochip1xSiliconWrap.stateAt q0 effIn n)) sIn
       have hSocInRst : qget(sIn.rst) = 0#1 := hRst
-      obtain ⟨csrDatR, hCu', _⟩ :=
-        qCsrSubsys_step_coreUser (csrOf (qBaochip1xSiliconWrap.stateAt q0 effIn n)) csrIn
+      obtain ⟨csrDatR, _, _, _, _, hCu', _, _, _, _, _⟩ :=
+        qCsrSubsys_step_decompose (csrOf (qBaochip1xSiliconWrap.stateAt q0 effIn n)) csrIn
       have hFdEq : fdreOf (qBaochip1xSiliconWrap.stateAt q0 effIn (n + 1)) = (1#1, ()) := by
         dsimp only [QSeqModule.stateAt, fdreOf]
         rw [hSoc.2.1, hFd', hSocInRst]
@@ -1021,8 +864,8 @@ theorem silicon_coreuser_sticky_lock_on_silicon
     obtain ⟨_, _, csrIn, _, _, _, _, _, _, _, _, _, _, _, hCsr', hCv, _⟩ :=
       qCramAxiSoc_step_decompose (socOf curQ)
         (socInOfBaochip1x curQ qget(curIn.ticks) qget(curIn.func))
-    obtain ⟨csrDatR, hCu', hCuOut⟩ :=
-      qCsrSubsys_step_coreUser (csrOf curQ) csrIn
+    obtain ⟨csrDatR, _, _, _, _, hCu', hCuOut, _, _, _, _⟩ :=
+      qCsrSubsys_step_decompose (csrOf curQ) csrIn
     let brO := (csrBridgeFn QType.interp QType.interpFn).interp
       (qget(csrIn.rst), (csrOf curQ).1, qget(csrIn.csrBus), csrDatR, ())
     have hCu := qCoreUser_step_out_and_codeword (csrOf curQ).2.2.2.2.2.2.1
@@ -1217,8 +1060,8 @@ theorem silicon_csr_bridge_hwInv_and_aw_ar_mutex
   have hSoc := qBaochip1xSiliconWrap_step_soc q wInp hP.1 hP.2.2.2.2.1
   obtain ⟨_, _, csrIn, _, _, _, _, _, _, _, _, _, _, _, hCsr', _, _⟩ :=
     qCramAxiSoc_step_decompose (socOf q) (socInOfBaochip1x q qget(wInp.ticks) qget(wInp.func))
-  obtain ⟨csrDatR, hBr'⟩ :=
-    qCsrSubsys_step_bridge (csrOf q) csrIn
+  obtain ⟨csrDatR, _, _, hBr', _, _, _, _, _, _, _⟩ :=
+    qCsrSubsys_step_decompose (csrOf q) csrIn
   dsimp only [csrBridgeOf, csrOf]
   rw [hSoc.2.1, hCsr', hBr']
   split
@@ -1273,8 +1116,8 @@ theorem silicon_mailbox_fifo_abort_invariants_and_no_rdw
     have hSoc := qBaochip1xSiliconWrap_step_soc q wInp hP.1 hP.2.2.2.2.1
     obtain ⟨_, _, csrIn, _, _, _, _, _, _, _, _, _, _, _, hCsr', _, _⟩ :=
       qCramAxiSoc_step_decompose (socOf q) (socInOfBaochip1x q qget(wInp.ticks) qget(wInp.func))
-    obtain ⟨_, hMb'⟩ :=
-      qCsrSubsys_step_mailbox (csrOf q) csrIn
+    obtain ⟨_, _, _, _, hMb', _, _, _, _, _, _⟩ :=
+      qCsrSubsys_step_decompose (csrOf q) csrIn
     dsimp only [MailboxAllHwInv, txFifoOf, rxFifoOf, mbAbortFsmOf, mcAbortFsmOf, mailboxOf, csrOf]
     rw [hSoc.2.1, hCsr', hMb']
     split
@@ -1405,8 +1248,8 @@ theorem silicon_idleSleep_sleepReq_and_timeout_inv
     have hSoc := qBaochip1xSiliconWrap_step_soc q wInp hP.1 hP.2.2.2.2.1
     obtain ⟨_, _, csrIn, _, _, _, _, _, _, _, _, _, _, _, hCsr', _, _⟩ :=
       qCramAxiSoc_step_decompose (socOf q) (socInOfBaochip1x q qget(wInp.ticks) qget(wInp.func))
-    obtain ⟨irq30, extIrq23_0, hIdle', _⟩ :=
-      qCsrSubsys_step_idleSleep (csrOf q) csrIn
+    obtain ⟨_, irq30, extIrq23_0, _, _, _, _, hIdle', _, _, _⟩ :=
+      qCsrSubsys_step_decompose (csrOf q) csrIn
     dsimp only [idleSleepOf, csrOf]
     rw [hSoc.2.1, hCsr', hIdle']
     let im := qget(csrIn.idleMon)
@@ -1426,8 +1269,8 @@ theorem silicon_idleSleep_sleepReq_and_timeout_inv
     have hSoc := qBaochip1xSiliconWrap_step_soc q wInp hP.1 hP.2.2.2.2.1
     obtain ⟨_, _, csrIn, _, _, _, _, _, _, _, _, _, _, _, _, _, hSlp⟩ :=
       qCramAxiSoc_step_decompose (socOf q) (socInOfBaochip1x q qget(wInp.ticks) qget(wInp.func))
-    obtain ⟨irq30, extIrq23_0, _, hCsrSlp⟩ :=
-      qCsrSubsys_step_idleSleep (csrOf q) csrIn
+    obtain ⟨_, irq30, extIrq23_0, _, _, _, _, _, hCsrSlp, _, _⟩ :=
+      qCsrSubsys_step_decompose (csrOf q) csrIn
     rw [hSoc.2.2.2.1, hSlp, hCsrSlp] at hReq
     let im := qget(csrIn.idleMon)
     let idleIn : IdleSleepIn.qtype.interp :=
@@ -1514,8 +1357,8 @@ theorem silicon_cramsocTimer_and_d11ctime_spec
     qget(curIn.ticks) qget(curIn.func)
   obtain ⟨_, _, csrIn, _, _, hCsrRst, hCsrAclk, hCsrAon, _, _, _, _, _, _, hCsr', _, _⟩ :=
     qCramAxiSoc_step_decompose (socOf (qBaochip1xSiliconWrap.stateAt q0 effIn t)) sIn
-  obtain ⟨csrDatR, hTm', hD11'⟩ :=
-    qCsrSubsys_step_timers (csrOf (qBaochip1xSiliconWrap.stateAt q0 effIn t)) csrIn
+  obtain ⟨csrDatR, _, _, _, _, _, _, _, _, hTm', hD11'⟩ :=
+    qCsrSubsys_step_decompose (csrOf (qBaochip1xSiliconWrap.stateAt q0 effIn t)) csrIn
   have hRst0 : qget(csrIn.rst) = 0#1 := hCsrRst.trans hNoRst
   let brO := (csrBridgeFn QType.interp QType.interpFn).interp
     (qget(csrIn.rst), (csrOf (qBaochip1xSiliconWrap.stateAt q0 effIn t)).1,

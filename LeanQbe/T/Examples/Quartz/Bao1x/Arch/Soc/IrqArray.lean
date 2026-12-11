@@ -51,6 +51,16 @@ quartz_struct! IrqBankOut where
   irqOut : BitVec 1
   datR   : BitVec 16
 
+-- `aclk↑` state of one `irqarray` bank: `82`-FF CSR registers + `16`-FF readback bank (`98` FF).
+quartz_struct! IrqBankAclkStateRec where
+  csr      : EventMgrCsrState 16
+  readBank : CsrReadBankState 16
+
+-- Complete per-bank `irqarray` + readback state (`98` `aclk↑` + `32` `always_on↑` = `130` FF).
+quartz_struct! IrqBankStateRec where
+  aclk : IrqBankAclkStateRec
+  aon  : EventFlexState 16
+
 end
 
 @[expose] public section
@@ -65,12 +75,10 @@ def offEnable   : Nat := 5
 
 /-- `aclk↑` state of one `irqarray` bank: `82`-FF CSR registers + `16`-FF readback bank (`98` FF).
 -/
-abbrev IrqBankAclkState : QType := .struct "IrqBankAclkState"
-  [ ("csr", EventMgrCsrState 16), ("readBank", CsrReadBankState 16) ]
+abbrev IrqBankAclkState : QType := IrqBankAclkStateRec.qtype
 
 /-- Complete per-bank `irqarray` + readback state (`98` `aclk↑` + `32` `always_on↑` = `130` FF). -/
-abbrev IrqBankState : QType := .struct "IrqBankState"
-  [ ("aclk", IrqBankAclkState), ("aon", EventFlexState 16) ]
+abbrev IrqBankState : QType := IrqBankStateRec.qtype
 
 /-- Exact flop accounting & zero-padding verification (`130` FF × `20` = `2,600` FF). -/
 theorem irqArray_layout_checks :

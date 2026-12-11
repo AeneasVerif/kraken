@@ -32,7 +32,8 @@ public section
 
 namespace LeanQbe.T.Amd64
 
-open LeanQbe.T LeanQbe.T.LeanLCNF Kraken
+open LeanQbe.T LeanQbe.T.LeanLCNF
+open Kraken (Labels)
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 
 /-! ## 1. `compile_linked_budget_scc!` & Compositional `LinkedCertScc.append` -/
@@ -80,7 +81,7 @@ theorem recDemoX64_listSum_10_20_30_run :
       (fun st => st.pc = 0x1234 ∧ st.data.regs.get64 .rax = boxNat 60)
       ⟨x64Init.initState (as := [i64, i64]) (recDemoX64Cert.bound recDemoListSumName)
           recList3Bytes (0#64, 0x1000#64, ()),
-        Labels.label recDemoListSumName⟩ :=
+        Labels.label! recDemoListSumName⟩ :=
   eventually_weaken _ _ _ _
     (fun st ⟨hpc, hrax⟩ => ⟨hpc, by simpa [x64Init, RecDemo.listSum] using hrax⟩)
     (recDemoCert_listSum_eventually recDemoX64Cert x64Init (by decide) (by decide) (by decide)
@@ -96,7 +97,7 @@ theorem recDemoX64_listSum_nil_run :
       (fun st => st.pc = 0x1234 ∧ st.data.regs.get64 .rax = boxNat 0)
       ⟨x64Init.initState (as := [i64, i64]) (recDemoX64Cert.bound recDemoListSumName)
           [] (0#64, 1#64, ()),
-        Labels.label recDemoListSumName⟩ :=
+        Labels.label! recDemoListSumName⟩ :=
   eventually_weaken _ _ _ _
     (fun st ⟨hpc, hrax⟩ => ⟨hpc, by simpa [x64Init, RecDemo.listSum] using hrax⟩)
     (recDemoCert_listSum_eventually recDemoX64Cert x64Init (by decide) (by decide) (by decide)

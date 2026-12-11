@@ -41,6 +41,7 @@ open LeanQbe.T.Frontend.C0
 /-- Member access specifier inside `class`/`struct` bodies. -/
 inductive Access : Type
   | public_
+  | protected_
   | private_
   deriving BEq, Inhabited, Repr
 
@@ -356,6 +357,10 @@ structure DtorDecl : Type where
   access : Access := .public_
   isInline : Bool := true
   isDefaulted : Bool := false
+  isVirtual : Bool := false
+  isOverride : Bool := false
+  isFinal : Bool := false
+  isPureVirtual : Bool := false
   deriving BEq, Inhabited
 
 /-- Member function declaration/definition inside a class. -/
@@ -370,6 +375,10 @@ structure MethodDecl : Type where
   isInline : Bool := false
   isConstexpr : Bool := false
   isDeleted : Bool := false
+  isVirtual : Bool := false
+  isOverride : Bool := false
+  isFinal : Bool := false
+  isPureVirtual : Bool := false
   pragmas : List C0Pragma := []
   deriving BEq, Inhabited
 
@@ -406,6 +415,14 @@ structure ConstexprDecl : Type where
   init : CppExpr
   access : Access := .public_
   isStatic : Bool := false
+  deriving BEq, Inhabited
+
+/-- Base-class specifier `: [virtual] [public|protected|private] Base` on a class/struct. -/
+structure BaseSpec : Type where
+  access : Option Access := none
+  isVirtual : Bool := false
+  basePath : List String
+  isGlobal : Bool := false
   deriving BEq, Inhabited
 
 /-- Single enumerator item inside an `enum` or `enum class`. -/
@@ -453,6 +470,8 @@ mutual
     name : String
     isClass : Bool
     isUnion : Bool := false
+    isFinal : Bool := false
+    bases : List BaseSpec := []
     baseClass : Option (Bool × List String) := none
     baseTemplateArgs : Option (List TemplateArg) := none
     inheritBaseCtors : List (Bool × List String) := []
@@ -518,8 +537,12 @@ open LeanQbe.T.Frontend.C0.Cpp
 deriving instance Repr for StructBindVar, CppType, QualType, CppFieldDecl, TemplateArg,
   UsingDecl, LambdaCapture, ParamDecl, CppExpr, CppLVal, CppInitVal, CppCallTarget,
   CppSwitchArm, CppStmt, TemplateParam, MemberInit, CtorDecl, DtorDecl, MethodDecl,
-  AssignOpDecl, OperatorDecl, ConstexprDecl, EnumItem, EnumClassDecl, FnDecl, CppConstTableDecl,
-  ClassDecl, CppDecl, CppUnit
+  AssignOpDecl, OperatorDecl, ConstexprDecl, BaseSpec, EnumItem, EnumClassDecl, FnDecl,
+  CppConstTableDecl, ClassDecl, CppDecl, CppUnit
 end ReprInstances
+
+/-- Canonical namespace-qualified stem (`["a", "b", "f"]` -> `"a__b__f"`). -/
+def manglePath (path : List String) : String :=
+  String.intercalate "__" path
 
 end LeanQbe.T.Frontend.C0.Cpp

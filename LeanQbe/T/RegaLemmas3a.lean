@@ -106,6 +106,79 @@ theorem Inv.store {zl : Bool} {m : Mem 64} {s s' : T.mach.MData} {σ : List (Bit
 
 /-! ## Loads and stores -/
 
+theorem lowerRoAddr_ok {zl : Bool}
+    (hsv : ∀ r ∈ hints.saved, r ∈ T.frame.calleeSaved) {G : VCtx} {nv : Nat}
+    {st st' : SymState T.toIsa} {c : List T.Directive} {k : Nat} {s : T.mach.MData}
+    {σ : List (BitVec 64)} {m : Mem 64} {sym : Sym} {p : BitVec 64}
+    (hro : T.mach.addrBits (T.mach.labelAddr host sym) = p)
+    (hl : lowerRoAddr T.toIsa hints nv st sym = some (c, st'))
+    (hc : c.IsInfixAt (T.mach.prog host) k)
+    (hA : Agree T G nv st s σ) (hM : MemDefsOk G m nv st.memDefs)
+    (hI : Inv T hints s₀ ra n Rf m s σ zl)
+    (kont : ∀ s', Agree T (⟨i64, p, nv⟩ :: G) (nv + 1) st' s' σ →
+      MemDefsOk (⟨i64, p, nv⟩ :: G) m (nv + 1) st'.memDefs → Inv T hints s₀ ra n Rf m s' σ zl →
+      T.mach.Run host (k + c.length) s' post) :
+    T.mach.Run host k s post := by
+  unfold lowerRoAddr at hl
+  cases hfn : T.frame.roAddr? with
+  | none => simp [hfn] at hl
+  | some emit =>
+    rw [hfn] at hl; dsimp only at hl
+    cases hd : hints.dest.find? nv with
+    | none => simp [hd] at hl
+    | some loc =>
+      rw [hd] at hl
+      cases loc with
+      | gpr d =>
+        simp only at hl
+        split at hl
+        · simp at hl
+        · rename_i hcond
+          simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true] at hcond
+          simp only [Option.some.injEq, Prod.mk.injEq] at hl
+          rcases hl with ⟨rfl, rfl⟩
+          have hd_ns : d ∉ T.frame.scratch := not_scratch_of_isAllocGpr hsv hcond.1
+          have hd_nsp : d ≠ T.frame.sp := by
+            intro hr; subst hr
+            have sd := T.frameSpec.sp_disj
+            have ha := hcond.1
+            simp only [isAllocGpr, Bool.or_eq_true, List.contains_iff_mem] at ha
+            rcases ha with ((ha | ha) | ha) | ha
+            · exact sd.2.1 ha
+            · exact sd.2.2.1 (hsv _ ha)
+            · exact sd.2.2.2.1 ha
+            · exact sd.2.2.2.2.1 ha
+          have hMgrow : MemDefsOk (⟨i64, p, nv⟩ :: G) m (nv + 1) st.memDefs :=
+            hM.grow (Nat.le_succ _)
+              (fun x hx => (List.mem_cons.mp hx).elim (fun h => Or.inr (h ▸ Nat.le_refl _)) Or.inl)
+              (fun _ h => List.mem_cons_of_mem _ h)
+          refine T.frameSpec.roAddr_spec hfn hd_ns hd_nsp hc fun s' ⟨hgr, hm⟩ hfr => ?_
+          have hk : Agree T G nv
+              { st with
+                regs := killRegs T.toIsa (d :: T.frame.scratch) [] FlagMask.none st.regs
+                zeroExt32 := killZeroExt (d :: T.frame.scratch) st.zeroExt32
+                flags := killFlags T.toIsa FlagMask.none st.flags
+                scrConsts := []
+                scrAddr := none } s' σ :=
+            { hA.kill hfr with scrConsts_ok := scrOk_nil _ _ _, scrAddr_ok := trivial }
+          have hpush := hk.push i64 p _ (fun _ _ => rfl)
+            (fun w h => absurd (hk.vw_lt _ _ h) (Nat.lt_irrefl _))
+            (fun x hx => Option.eq_none_iff_forall_ne_some.mpr fun w h =>
+              absurd (hk.vw_lt _ _ h) (Nat.not_lt.mpr (Nat.le_of_lt hx)))
+            (fun _ => not_vecBank_of_isGprTy hcond.2)
+          have hA' := hpush.consReg (sa := .var nv) (rl := .gpr d)
+            (fun t' v' hm' => by
+              cases mem_cons_top hA.ctx_lt hm'
+              show GprHolds (T.mach.getGpr s' d) i64 p
+              rw [hgr, hro]; exact ⟨by decide, BitVec.setWidth_eq _⟩)
+            (by simp [symArgScopeOk])
+            (fun w0 m c1 hsf he => by
+              have := (hA.subZext_ok w0 m c1 hsf).1; cases he; exact absurd this (Nat.lt_irrefl _))
+          have hI' : Inv T hints s₀ ra n Rf m s' σ zl :=
+            hI.keep hm (keep_of_frame (gs := [d]) hfr.1 (by simpa using hcond.1))
+          exact kont s' hA' hMgrow hI'
+      | _ => simp at hl
+
 theorem lowerLoad_ok {zl : Bool} (hspE : T.frameSpec.spEntry (T.mach.getGpr s₀ T.frame.sp))
     (hsv : ∀ r ∈ hints.saved, r ∈ T.frame.calleeSaved) {G : VCtx} {nv ip : Nat}
     {st st' : SymState T.toIsa} {c : List T.Directive} {k : Nat} {s : T.mach.MData}
@@ -940,7 +1013,7 @@ private theorem tryTestMemVar_ok {zl : Bool} {G : VCtx} {nv w x k : Nat} {neg : 
       | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _ | binVarImm _ _ _ _
       | truncVar _ _ _ | cmpZeroVar _ _ _ | testBitVar _ _ _ _
       | shlVarImm _ _ _ | shiftVarImm _ _ _ _ | negVar _ _
-      | mulVarVar _ _ _ | mulVarImm _ _ _ | ofBoolVar _ _ => simp [hdef] at h
+      | mulVarVar _ _ _ | mulVarImm _ _ _ | ofBoolVar _ _ | vecConst _ _ => simp [hdef] at h
 
 private theorem tryTestGprZext_ok {G : VCtx} {nv w x k : Nat} {neg : Bool}
     {st : SymState T.toIsa} {s : T.mach.MData} {σ : List (BitVec 64)}
@@ -1012,7 +1085,7 @@ private theorem tryTestGprZext_ok {G : VCtx} {nv w x k : Nat} {neg : Bool}
     | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _ | binVarImm _ _ _ _
     | truncVar _ _ _ | cmpZeroVar _ _ _ | testBitVar _ _ _ _
     | shlVarImm _ _ _ | shiftVarImm _ _ _ _ | negVar _ _
-    | mulVarVar _ _ _ | mulVarImm _ _ _ | ofBoolVar _ _ => simp [hdef] at h
+    | mulVarVar _ _ _ | mulVarImm _ _ _ | ofBoolVar _ _ | vecConst _ _ => simp [hdef] at h
 
 private theorem testOpScr_with_extra {w k : Nat} {neg : Bool}
     {scr : List (T.Reg × BitVec 64)} {pa pb : PArg T.Reg T.VReg T.Cond (.bits w)}

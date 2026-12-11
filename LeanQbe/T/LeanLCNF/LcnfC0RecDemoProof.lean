@@ -309,9 +309,9 @@ stack budget `sb ≥ 256 + 32 * d`, proved via `BudgetEnv.lfp_wf_mkSccOp`. -/
 theorem listSum_budgetSemScc (extSigs : List SigEntry) (Γext : Env)
     (d sb : Nat) (hsb : listSumReqBudget d ≤ sb) :
     ∀ xs m Q X, listSumSpec d xs m Q X →
-      BudgetEnv.semScc ⟨[recDemoListSumBudgetFn], externsOfSigs extSigs, rtExitSyms⟩
+      BudgetEnv.semScc ⟨[recDemoListSumBudgetFn], externsOfSigs extSigs, rtExitSyms, []⟩
         Γext sb recDemoListSumName [i64, i64] [i64] xs m Q X := by
-  let BM : BudgetModule := ⟨[recDemoListSumBudgetFn], externsOfSigs extSigs, rtExitSyms⟩
+  let BM : BudgetModule := ⟨[recDemoListSumBudgetFn], externsOfSigs extSigs, rtExitSyms, []⟩
   have hmem : recDemoListSumBudgetFn ∈ BM.fns := List.mem_cons_self
   have hsig : (recDemoListSumName, [i64, i64], [i64]) ∈ BM.fnSigs := by
     simp [BM, BudgetModule.fnSigs, recDemoListSumBudgetFn, recDemoListSumFn,

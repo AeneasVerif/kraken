@@ -108,7 +108,7 @@ private theorem oneLit_large_ret20_post {F0 : CNF Nat} {F_cur : List (List Nat)}
   { cfg_eq := rfl, lengths := hlen, ret_cases := Or.inr (Or.inr (Or.inr rfl)),
     cur_vars_eq := rfl, arena_len_eq := rfl, fuel_eq := rfl, probing_eq := rfl,
     tmp_len_eq := rfl, min_clr_len_eq := rfl, extend_len_eq := rfl,
-    cur_level_le := Nat.le_refl _, arena_refs_eq := rfl,
+    cur_level_le := Nat.le_refl _, arena_refs_eq := rfl, first_reducible_eq := rfl,
     on_20 := fun _ => ⟨hunsat, hw.toLearnOtfsCoreInvW, rfl⟩,
     on_1 := fun hc => by cases hc
     on_2 := fun hc => by cases hc
@@ -126,7 +126,7 @@ private theorem oneLit_large_ret0_post {F0 : CNF Nat} {F_cur : List (List Nat)}
     cur_vars_eq := hpi.cv, arena_len_eq := hpi.al, fuel_eq := hpi.fuel,
     probing_eq := hpi.prob, tmp_len_eq := hpi.tl, min_clr_len_eq := hpi.mcl,
     extend_len_eq := hpi.el, cur_level_le := hpi.cl.symm ▸ hcl_le,
-    arena_refs_eq := hpi.refs_eq,
+    arena_refs_eq := hpi.refs_eq, first_reducible_eq := hpi.fr,
     on_20 := fun hc => by cases hc
     on_1 := fun hc => by cases hc
     on_2 := fun hc => by cases hc
@@ -200,7 +200,8 @@ private theorem oneLit_large_tail_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (Li
   let hpre : OneLitTailPre F0 F_cur h h_c vs vs_c cut1 clvlv.toNat jlvlv.toNat forcedv cref :=
     { cfg_eq := hpi.cfg_eq, len := hpi.len, hw := hpi.hw, cl_eq := hpi.cl, cl_le := hcl_le,
       cv_eq := hpi.cv, al_eq := hpi.al, fuel_eq := hpi.fuel, prob_eq := hpi.prob,
-      tl_eq := hpi.tl, mcl_eq := hpi.mcl, el_eq := hpi.el, refs_eq := hpi.refs_eq,
+      tl_eq := hpi.tl, mcl_eq := hpi.mcl, el_eq := hpi.el, fr_eq := hpi.fr,
+      refs_eq := hpi.refs_eq,
       forced_lt := hfm_lt, forced_lvl := hflv_c, rsn_ne := hcref_ne,
       rsn_pre := by
         rw [ite_eq_right (fun hc => absurd hcref_lg hc)]
@@ -247,6 +248,7 @@ private structure OneLitWState (F_cur : List (List Nat)) (h_in : FullHdr) (vs_in
   tl_eq : h_w.tmp_len = h_in.tmp_len
   mcl_eq : h_w.min_clr_len = h_in.min_clr_len
   el_eq : h_w.extend_len = h_in.extend_len
+  fr_eq : h_w.first_reducible = h_in.first_reducible
   ct_eq : h_w.confl_type = h_in.confl_type
   cr_eq : h_w.confl_ref = h_in.confl_ref
   ar_eq : vs_w.arena = vs_in.arena
@@ -319,7 +321,7 @@ private theorem oneLit_wstack_ensure2_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List
   dsimp only [oneLitEnsure2Ast]
   have hws0 : OneLitWState F_cur h_in vs_in h_in vs_in :=
     ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-     rfl, rfl, rfl, hpi.len, hpi.hw.watches⟩
+     rfl, rfl, rfl, rfl, hpi.len, hpi.hw.watches⟩
   dsimp only [OneLitMem] at hm_in
   sym =>
     fsteps_nogrp
@@ -335,8 +337,8 @@ private theorem oneLit_wstack_ensure2_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List
             · ftactic =>
                 have hpost := oneLit_oom2_post hpi hcl_le hwi.cfg_eq hwi.cv_eq hwi.inc_eq hwi.dm_eq
                   hwi.al_eq hwi.cl_eq hwi.te_eq hwi.fuel_eq hwi.prob_eq hwi.tl_eq hwi.mcl_eq
-                  hwi.el_eq hwi.ar_eq hwi.trl_eq hwi.vals_eq hwi.lvl_eq hwi.rsn_eq hwi.tp_eq
-                  hwi.ft_eq hwi.len hwi.watches
+                  hwi.el_eq hwi.fr_eq hwi.ar_eq hwi.trl_eq hwi.vals_eq hwi.lvl_eq hwi.rsn_eq
+                  hwi.tp_eq hwi.ft_eq hwi.len hwi.watches
                 exact hQ 2#64 (h_i.set_oom 1#64) vs_i _ hpost (by
                   rw [← hF hp h_i (h_i.set_oom 1#64) ⟨rfl, rfl, rfl, rfl, rfl⟩,
                     ← ArrSet.congr_hdr (h := h_i) (h' := h_i.set_oom 1#64) rfl]
@@ -362,7 +364,7 @@ private theorem oneLit_wstack_ensure2_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List
                   ftactic =>
                     exact hJi (h', vs') m'
                       ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-                        rfl, rfl, rfl, rfl, rfl, rfl, oneLitLengths_of_defrag hpi.len hlen',
+                        rfl, rfl, rfl, rfl, rfl, rfl, rfl, oneLitLengths_of_defrag hpi.len hlen',
                         hsw'⟩, hlp', hm'⟩
             · ftactic => exact hJi (h_in, vs_in) m_in ⟨hws0, hpi.lp0, hm_in⟩
     · ftactic => exact hJd h_in vs_in m_in hws0 hpi.lp0 hm_in
@@ -472,6 +474,7 @@ private theorem oneLit_posInv_of_wstate {F0 : CNF Nat} {F_cur : List (List Nat)}
     tl := hw.tl_eq.trans hpi.tl
     mcl := hw.mcl_eq.trans hpi.mcl
     el := hw.el_eq.trans hpi.el
+    fr := hw.fr_eq.trans hpi.fr
     vals := hw.vals_eq.trans hpi.vals
     lvl := hw.lvl_eq.trans hpi.lvl
     trl := hw.trl_eq.trans hpi.trl
@@ -725,6 +728,7 @@ private theorem oneLit_large_swap_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (Li
                             tl := hwd.tl_eq.trans hpi.tl
                             mcl := hwd.mcl_eq.trans hpi.mcl
                             el := hwd.el_eq.trans hpi.el
+                            fr := hwd.fr_eq.trans hpi.fr
                             vals := hwd.vals_eq.trans hpi.vals
                             lvl := hwd.lvl_eq.trans hpi.lvl
                             trl := hwd.trl_eq.trans hpi.trl
@@ -774,8 +778,9 @@ private theorem oneLit_large_swap_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (Li
                       hwd.watches.srch_ok (fun _ _ h0 hng => ⟨h0, hng, rfl, rfl⟩)
                     have hpost := oneLit_oom2_post (h_w := h_p) (vs_w := vs_p) hpi hcl_le
                       hwd.cfg_eq hwd.cv_eq hwd.inc_eq hwd.dm_eq hwd.al_eq hwd.cl_eq hwd.te_eq
-                      hwd.fuel_eq hwd.prob_eq hwd.tl_eq hwd.mcl_eq hwd.el_eq hwd.ar_eq hwd.trl_eq
-                      hwd.vals_eq hwd.lvl_eq hwd.rsn_eq hwd.tp_eq hwd.ft_eq hlen_p' hsw_pf
+                      hwd.fuel_eq hwd.prob_eq hwd.tl_eq hwd.mcl_eq hwd.el_eq hwd.fr_eq hwd.ar_eq
+                      hwd.trl_eq hwd.vals_eq hwd.lvl_eq hwd.rsn_eq hwd.tp_eq hwd.ft_eq hlen_p'
+                      hsw_pf
                     exact hQ 2#64 (h_p.set_oom 1#64) vs_p _ hpost (by
                       rw [← hF hp h_p (h_p.set_oom 1#64) ⟨rfl, rfl, rfl, rfl, rfl⟩,
                         ← ArrSet.congr_hdr (h := h_p) (h' := h_p.set_oom 1#64) rfl]
@@ -956,7 +961,7 @@ private theorem oneLit_large_pos_loop_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List
         hobt.ar_eq hobt.wv_eq hobt.ws_eq hlp,
       cv := hobt.cv_eq, cl := hobt.cl1_eq, al := hobt.al_eq,
       fuel := hobt.fuel_eq, prob := hobt.prob_eq, tl := hobt.tl_eq,
-      mcl := hobt.mcl_eq, el := hobt.el_eq,
+      mcl := hobt.mcl_eq, el := hobt.el_eq, fr := hobt.fr_eq,
       vals := rfl, lvl := rfl, trl := rfl, te := rfl, ct := rfl, cr := rfl,
       refs_eq := by unfold arenaClauseRefs; rw [hobt.al_eq, hobt.ar_eq],
       cref_mem := by

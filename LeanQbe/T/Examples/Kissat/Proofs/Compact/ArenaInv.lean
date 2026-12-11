@@ -342,6 +342,55 @@ public theorem compactArenaPrefix_congr {ncv : Nat} {inv : List (BitVec 32)}
   · rw [hrefs] at hr; rw [hsl r hr]; exact h.nodup r hr
   · rw [hrefs] at hr; rw [hsl r hr]; exact h.entails r hr
 
+/-- Preserves `FirstReducibleOk` when `[0 ..< dst)` is unchanged in `ar2`. -/
+public theorem firstReducibleOk_congr {ncv : Nat} {inv : List (BitVec 32)}
+    {F_cur : List (List Nat)} {ar1 ar2 : List (BitVec 32)} {dst : Nat} {fred : BitVec 64}
+    (h : CompactArenaPrefix ncv inv F_cur ar1 dst)
+    (hpre : ∀ i < dst, ar2[i]? = ar1[i]?)
+    (hfr : FirstReducibleOk dst fred ar1) :
+    FirstReducibleOk dst fred ar2 := by
+  have hnxt : ∀ r ∈ arenaScanRefs ar1 dst 0 dst,
+      arenaNextOff ar2 dst r = arenaNextOff ar1 dst r := by
+    intro r hr
+    have hwf := h.refs_wf r hr
+    have hns := h.no_shrk r hr
+    unfold arenaNextOff
+    simp [show ¬ (r + 3 > dst) by omega, hpre r (by omega), hpre (r + 2) (by omega),
+      show ¬ (r + 3 + (ar1[r + 2]?.getD 0#32).toNat > dst) by omega, hns]
+  have hrefs : arenaScanRefs ar2 dst 0 dst = arenaScanRefs ar1 dst 0 dst :=
+    Dense.arenaScanRefs_congr hnxt
+  exact hfr.imp id (fun hm => by unfold arenaClauseRefs at hm ⊢; rwa [hrefs])
+
+/-- Preserves `FirstReducibleOk` when one clause of size `nsz ≥ 3` is appended at `dst`. -/
+public theorem firstReducibleOk_append {ncv nsz dst : Nat} {fred : BitVec 64}
+    {inv : List (BitVec 32)} {F_cur : List (List Nat)} {ar ar' : List (BitVec 32)}
+    (h : CompactArenaPrefix ncv inv F_cur ar dst) (hnsz : 3 ≤ nsz)
+    (hle : dst + 3 + nsz ≤ ar'.length) (hhold : ∀ i < dst, ar'[i]? = ar[i]?)
+    (hns : (ar'[dst]?.getD 0#32 &&& 0x00800000#32) = 0#32)
+    (hsz : (ar'[dst + 2]?.getD 0#32).toNat = nsz)
+    (hfr : FirstReducibleOk dst fred ar) :
+    FirstReducibleOk (dst + 3 + nsz) fred ar' := by
+  have hpre : CompactArenaPrefix ncv inv F_cur ar' dst :=
+    compactArenaPrefix_congr h (by omega) hhold
+  have hfr' := firstReducibleOk_congr h hhold hfr
+  have hlast : dst = 0 ∨ ∃ r ∈ arenaScanRefs ar' dst 0 dst, arenaNextOff ar' dst r = dst := by
+    rcases hpre.dst_ok with hz | h3
+    · exact Or.inl hz
+    · right; exact arenaScanRefs_last (by omega) h3 fun r hr => (hpre.refs_wf r hr).2.2.2.2
+  have hnxts : ∀ r ∈ arenaScanRefs ar' dst 0 dst,
+      arenaNextOff ar' (dst + 3 + nsz) r = arenaNextOff ar' dst r := fun r hr => by
+    have hwf := hpre.refs_wf r hr
+    have hnsr := hpre.no_shrk r hr
+    unfold arenaNextOff
+    simp [show ¬ (r + 3 > dst) by omega, show ¬ (r + 3 > dst + 3 + nsz) by omega,
+      show ¬ (r + 3 + (ar'[r + 2]?.getD 0#32).toNat > dst) by omega,
+      show ¬ (r + 3 + (ar'[r + 2]?.getD 0#32).toNat > dst + 3 + nsz) by omega, hnsr]
+  exact hfr'.imp id (fun hm => by
+    unfold arenaClauseRefs at hm ⊢
+    rw [arenaScanRefs_eq_of_prefix hnsz hns hsz
+      (fun r hr => (hpre.refs_wf r hr).2.2.2.2) hlast hnxts]
+    exact List.mem_append_left _ hm)
+
 /-- Appends one compacted non-shrunk, non-garbage clause at `dst` to `CompactArenaPrefix`. -/
 public theorem compactArenaPrefix_append {ncv nsz dst : Nat}
     {inv : List (BitVec 32)} {F_cur : List (List Nat)} {ar ar' : List (BitVec 32)}

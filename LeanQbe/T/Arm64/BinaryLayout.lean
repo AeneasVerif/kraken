@@ -2,7 +2,6 @@ module
 
 public import LeanQbe.T.BinaryLayoutArch
 public import LeanQbe.T.Arm64.TargLemmas
-public import Kraken.AArch64.WP.Host
 
 set_option autoImplicit false
 

@@ -22,7 +22,8 @@ namespace LeanQbe.T.Arm64.LratBytes
 
 open Std Std.ExtHashMap Std.Sat
 open LeanQbe.T LeanQbe.T.Examples.LratBytes LeanQbe.T.BenchmarkCertKit
-open LeanQbe.T.Examples.BenchmarkCertKit LeanQbe.T.Arm64 Kraken
+open LeanQbe.T.Examples.BenchmarkCertKit LeanQbe.T.Arm64
+open Kraken (Labels)
 open LeanQbe.T.Examples.LratBytes.Build
 
 @[expose] noncomputable def lratSegs :
@@ -114,7 +115,7 @@ theorem lrat_check_bytes_arm64_of_fnspec {b : Nat}
         (st.data.dmem =⋆
           (Eq (cnfBytes.At cnf_ptr) ⋆ Eq (prfBytes.At prf_ptr) ⋆ region work_ptr work_len) ⋆
           region (s.regs.SP.toBitVec - BitVec.ofNat 64 b) b ⋆ R))
-      ⟨s, Labels.label "lrat_check_bytes"⟩ :=
+      ⟨s, Labels.label! "lrat_check_bytes"⟩ :=
   lrat_check_bytes_of_fnspec_abi arm64BenchAbi hh hfnspec cnf_ptr prf_ptr work_ptr
     cnfBytes prfBytes work_len hcnf hprf hwork s ra R hx0 hx1 hx2 hx3 hx4 hx5 ⟨hra, hsp⟩ hmem
 
@@ -152,7 +153,7 @@ theorem lrat_check_bytes_arm64_correct (k₀ : Nat)
           (Eq (cnfBytes.At cnf_ptr) ⋆ Eq (prfBytes.At prf_ptr) ⋆ region work_ptr work_len) ⋆
           region (s.regs.SP.toBitVec - BitVec.ofNat 64 (compiled.bound "lrat_check_bytes"))
             (compiled.bound "lrat_check_bytes") ⋆ R))
-      ⟨s, Labels.label "lrat_check_bytes"⟩ :=
+      ⟨s, Labels.label! "lrat_check_bytes"⟩ :=
   lrat_check_bytes_correct_abi arm64BenchAbi hh compiled lratBytesFns_supportsSource k₀ hc hu
     cnf_ptr prf_ptr work_ptr cnfBytes prfBytes work_len
     hcnf hprf hwork s ra R hx0 hx1 hx2 hx3 hx4 hx5 ⟨hra, hsp⟩ hmem
@@ -185,7 +186,7 @@ theorem lrat_check_bytes_arm64_unsat (k₀ : Nat)
         ((st.data.regs.getXReg .X0).toBitVec = 0 ∨
           (st.data.regs.getXReg .X0).toBitVec = 1) ∧
         ((st.data.regs.getXReg .X0).toBitVec = 1 → cnf.Unsat))
-      ⟨s, Labels.label "lrat_check_bytes"⟩ :=
+      ⟨s, Labels.label! "lrat_check_bytes"⟩ :=
   lrat_check_bytes_unsat_abi arm64BenchAbi hh compiled lratBytesFns_supportsSource k₀ hc hu
     cnf hvalid cnf_ptr prf_ptr work_ptr prfBytes work_len
     hcnf hprf hwork s ra R hx0 hx1 hx2 hx3 hx4 hx5 ⟨hra, hsp⟩ hmem
@@ -214,7 +215,7 @@ theorem lrat_check_bytes_arm64_accepts :
     Eventually (step1 Host.exe)
       (fun st =>
         st.pc = 0x1234 ∧ (st.data.regs.getXReg .X0).toBitVec = 1 ∧ nvBytesCnf.Unsat)
-      ⟨lratBytesAcceptState0, Labels.label "lrat_check_bytes"⟩ :=
+      ⟨lratBytesAcceptState0, Labels.label! "lrat_check_bytes"⟩ :=
   lrat_check_bytes_accepts_abi arm64BenchAbi compiled lratBytesFns_supportsSource
 
 @[expose] noncomputable def lratBytesRejectState0 : MachineData :=
@@ -224,7 +225,7 @@ theorem lrat_check_bytes_arm64_accepts :
 theorem lrat_check_bytes_arm64_rejects :
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧ (st.data.regs.getXReg .X0).toBitVec = 0)
-      ⟨lratBytesRejectState0, Labels.label "lrat_check_bytes"⟩ :=
+      ⟨lratBytesRejectState0, Labels.label! "lrat_check_bytes"⟩ :=
   lrat_check_bytes_rejects_abi arm64BenchAbi compiled lratBytesFns_supportsSource
 
 end LeanQbe.T.Arm64.LratBytes

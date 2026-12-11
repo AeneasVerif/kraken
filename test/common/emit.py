@@ -52,12 +52,12 @@ def _render_template(arch: str, suite: str) -> str:
         )
     if suite == "lcnf":
         return (
-            "import LeanQbe.T.LeanLCNF.Lower1\nimport LeanQbe.T.LeanLCNF.Demo\n"
+            "import LeanQbe.T.LeanLCNF.Lower1Fast\nimport LeanQbe.T.LeanLCNF.Demo\n"
             f"import LeanQbe.T.LeanLCNF.Coverage\nimport LeanQbe.T.Driver\n{hdr}\n"
             f"open LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.{c['ns']}\n\n"
             "private def emitOne (tag : String) (m : LcModule) (out : System.FilePath) : IO Unit := do\n"
             "  let t0 ← IO.monoMsNow\n"
-            "  let fns := Frontend.C0.tflatFnsToFns (← IO.ofExcept (lowerModule m))\n"
+            "  let fns := Frontend.C0.tflatFnsToFns (← IO.ofExcept (lowerModuleHoFast m))\n"
             f"  let dirs ← IO.ofExcept (Driver.compileFns {c['isa']} {c['legal']} fns)\n"
             f"  IO.FS.writeFile out (Driver.emitAsm {c['pp_fn']} fns dirs)\n"
             f'  IO.eprintln s!"emit_{arch} ({{tag}}): {{fns.length}} functions in {{(← IO.monoMsNow) - t0}} ms"\n\n'
@@ -67,7 +67,7 @@ def _render_template(arch: str, suite: str) -> str:
         )
     if suite == "lcnf_c0rt":
         return (
-            "import LeanQbe.T.LeanLCNF.Lower1\nimport LeanQbe.T.LeanLCNF.LcnfC0Full\n"
+            "import LeanQbe.T.LeanLCNF.Lower1Fast\nimport LeanQbe.T.LeanLCNF.LcnfC0Full\n"
             "import LeanQbe.T.LeanLCNF.LcnfC0Demo\nimport LeanQbe.T.LeanLCNF.Demo\n"
             f"import LeanQbe.T.LeanLCNF.Coverage\nimport LeanQbe.T.Driver\n{hdr}\n"
             f"open LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.{c['ns']}\n\n"
@@ -85,10 +85,10 @@ def _render_template(arch: str, suite: str) -> str:
             "  let [rtOut, p5Out, c0demoOut, demoOut] := args\n"
             f'    | throw (IO.userError "usage: emit_c0rt_{arch} <rt.s> <p5_nf.s> <c0demo.s> <demo.s|->")\n'
             '  emitFns "rtC0Core" rtC0CoreMod.fns rtOut\n'
-            '  emitFns "cov_nofloat" (Frontend.C0.tflatFnsToFns (← IO.ofExcept (lowerModule covNoFloatMod))) p5Out\n'
+            '  emitFns "cov_nofloat" (Frontend.C0.tflatFnsToFns (← IO.ofExcept (lowerModuleHoFast covNoFloatMod))) p5Out\n'
             '  emitFns "c0demo" demoNatStrProgMod.fns c0demoOut\n'
             '  if demoOut != "-" then\n'
-            '    emitFns "demo" (Frontend.C0.tflatFnsToFns (← IO.ofExcept (lowerModule Demo.lcnfProgram))) demoOut\n'
+            '    emitFns "demo" (Frontend.C0.tflatFnsToFns (← IO.ofExcept (lowerModuleHoFast Demo.lcnfProgram))) demoOut\n'
         )
     if suite == "bignum":
         return (

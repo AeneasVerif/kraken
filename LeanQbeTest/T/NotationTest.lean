@@ -727,77 +727,71 @@ theorem nestedLoopNamed_three (Γ : Env) (X : XPost) (m : Mem 64) :
   simp only [Closed, and_true] at hcOuter
   have step3 : JsOuter.1 (3#64, 3#64, ()) m := by
     refine hcOuter _ _ ?_
-    simp only [wp_let, Op.wp, wp_jnz, wp_jump, OpCode.wp_cmp, Ty.hasFloat, Bool.false_eq_true,
-      ↓reduceIte, liftCmp, CmpOp.evalBits, cast_eq, vals, Arg.val_var]
+    simp only [wp_let, Op.wp, wp_jnz, wp_jump, OpCode.wp_cmp, liftCmp, CmpOp.evalBits,
+      cast_eq, vals, Arg.val_var]
     exact ⟨fun _ => hDone, fun h => absurd h (by decide)⟩
   have step2 : JsOuter.1 (2#64, 1#64, ()) m := by
     refine hcOuter _ _ ?_
-    simp only [wp_let, Op.wp, wp_jnz, wp_jump, OpCode.wp_cmp, Ty.hasFloat, Bool.false_eq_true,
-      ↓reduceIte, liftCmp, CmpOp.evalBits, cast_eq, vals, Arg.val_var]
+    simp only [wp_let, Op.wp, wp_jnz, wp_jump, OpCode.wp_cmp, liftCmp, CmpOp.evalBits,
+      cast_eq, vals, Arg.val_var]
     refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
     simp only [wp]
     intro JsInner hcInner
     simp only [Closed, and_true] at hcInner
     have in2 : JsInner.1 (2#64, 3#64, ()) m := by
       refine hcInner _ _ ?_
-      simp only [wp_let, Op.wp, wp_jnz, wp_jump, OpCode.wp_cmp, OpCode.wp_add, Ty.hasFloat,
-        Bool.false_eq_true, ↓reduceIte, liftCmp, lift2, CmpOp.evalBits, cast_eq, vals,
-        Arg.val_var, Arg.val_imm]
+      simp only [wp_let, Op.wp, wp_jnz, wp_jump, OpCode.wp_cmp, OpCode.wp_add, liftCmp, lift2,
+        CmpOp.evalBits, cast_eq, vals, Arg.val_var, Arg.val_imm]
       refine ⟨fun _ => ?_, fun h => absurd h (by decide)⟩
       simpa [show (2#64 + 1#64 : BitVec 64) = 3#64 by decide] using step3
     have in1 : JsInner.1 (1#64, 2#64, ()) m := by
       refine hcInner _ _ ?_
-      simp only [wp_let, Op.wp, wp_jnz, wp_jump, OpCode.wp_cmp, OpCode.wp_add, Ty.hasFloat,
-        Bool.false_eq_true, ↓reduceIte, liftCmp, lift2, CmpOp.evalBits, cast_eq, vals,
-        Arg.val_var, Arg.val_imm]
+      simp only [wp_let, Op.wp, wp_jnz, wp_jump, OpCode.wp_cmp, OpCode.wp_add, liftCmp, lift2,
+        CmpOp.evalBits, cast_eq, vals, Arg.val_var, Arg.val_imm]
       refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
       simpa [show (2#64 + 1#64 : BitVec 64) = 3#64 by decide,
              show (1#64 + 1#64 : BitVec 64) = 2#64 by decide] using in2
     have in0 : JsInner.1 (0#64, 1#64, ()) m := by
       refine hcInner _ _ ?_
-      simp only [wp_let, Op.wp, wp_jnz, wp_jump, OpCode.wp_cmp, OpCode.wp_add, Ty.hasFloat,
-        Bool.false_eq_true, ↓reduceIte, liftCmp, lift2, CmpOp.evalBits, cast_eq, vals,
-        Arg.val_var, Arg.val_imm]
+      simp only [wp_let, Op.wp, wp_jnz, wp_jump, OpCode.wp_cmp, OpCode.wp_add, liftCmp, lift2,
+        CmpOp.evalBits, cast_eq, vals, Arg.val_var, Arg.val_imm]
       refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
       simpa [show (1#64 + 1#64 : BitVec 64) = 2#64 by decide,
              show (0#64 + 1#64 : BitVec 64) = 1#64 by decide] using in1
     simpa [wp_jump, vals, Arg.val_var, Arg.val_imm] using in0
   have step1 : JsOuter.1 (1#64, 0#64, ()) m := by
     refine hcOuter _ _ ?_
-    simp only [wp_let, Op.wp, wp_jnz, wp_jump, OpCode.wp_cmp, Ty.hasFloat, Bool.false_eq_true,
-      ↓reduceIte, liftCmp, CmpOp.evalBits, cast_eq, vals, Arg.val_var]
+    simp only [wp_let, Op.wp, wp_jnz, wp_jump, OpCode.wp_cmp, liftCmp, CmpOp.evalBits,
+      cast_eq, vals, Arg.val_var]
     refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
     simp only [wp]
     intro JsInner hcInner
     simp only [Closed, and_true] at hcInner
     have in1 : JsInner.1 (1#64, 1#64, ()) m := by
       refine hcInner _ _ ?_
-      simp only [wp_let, Op.wp, wp_jnz, wp_jump, OpCode.wp_cmp, OpCode.wp_add, Ty.hasFloat,
-        Bool.false_eq_true, ↓reduceIte, liftCmp, lift2, CmpOp.evalBits, cast_eq, vals,
-        Arg.val_var, Arg.val_imm]
+      simp only [wp_let, Op.wp, wp_jnz, wp_jump, OpCode.wp_cmp, OpCode.wp_add, liftCmp, lift2,
+        CmpOp.evalBits, cast_eq, vals, Arg.val_var, Arg.val_imm]
       refine ⟨fun _ => ?_, fun h => absurd h (by decide)⟩
       simpa [show (1#64 + 1#64 : BitVec 64) = 2#64 by decide] using step2
     have in0 : JsInner.1 (0#64, 0#64, ()) m := by
       refine hcInner _ _ ?_
-      simp only [wp_let, Op.wp, wp_jnz, wp_jump, OpCode.wp_cmp, OpCode.wp_add, Ty.hasFloat,
-        Bool.false_eq_true, ↓reduceIte, liftCmp, lift2, CmpOp.evalBits, cast_eq, vals,
-        Arg.val_var, Arg.val_imm]
+      simp only [wp_let, Op.wp, wp_jnz, wp_jump, OpCode.wp_cmp, OpCode.wp_add, liftCmp, lift2,
+        CmpOp.evalBits, cast_eq, vals, Arg.val_var, Arg.val_imm]
       refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
       simpa [show (0#64 + 1#64 : BitVec 64) = 1#64 by decide] using in1
     simpa [wp_jump, vals, Arg.val_var, Arg.val_imm] using in0
   have step0 : JsOuter.1 (0#64, 0#64, ()) m := by
     refine hcOuter _ _ ?_
-    simp only [wp_let, Op.wp, wp_jnz, wp_jump, OpCode.wp_cmp, Ty.hasFloat, Bool.false_eq_true,
-      ↓reduceIte, liftCmp, CmpOp.evalBits, cast_eq, vals, Arg.val_var]
+    simp only [wp_let, Op.wp, wp_jnz, wp_jump, OpCode.wp_cmp, liftCmp, CmpOp.evalBits,
+      cast_eq, vals, Arg.val_var]
     refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
     simp only [wp]
     intro JsInner hcInner
     simp only [Closed, and_true] at hcInner
     have in0 : JsInner.1 (0#64, 0#64, ()) m := by
       refine hcInner _ _ ?_
-      simp only [wp_let, Op.wp, wp_jnz, wp_jump, OpCode.wp_cmp, OpCode.wp_add, Ty.hasFloat,
-        Bool.false_eq_true, ↓reduceIte, liftCmp, lift2, CmpOp.evalBits, cast_eq, vals,
-        Arg.val_var, Arg.val_imm]
+      simp only [wp_let, Op.wp, wp_jnz, wp_jump, OpCode.wp_cmp, OpCode.wp_add, liftCmp, lift2,
+        CmpOp.evalBits, cast_eq, vals, Arg.val_var, Arg.val_imm]
       refine ⟨fun _ => ?_, fun h => absurd h (by decide)⟩
       simpa [show (0#64 + 1#64 : BitVec 64) = 1#64 by decide] using step1
     simpa [wp_jump, vals, Arg.val_var, Arg.val_imm] using in0

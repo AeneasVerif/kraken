@@ -789,7 +789,7 @@ private theorem uint64_mul_slot_toNat (slot : UInt32) :
 
 private theorem fallsTo_ldAddr64 (rd : Reg64) (addr : AddrExpr) (a v : BitVec 64)
     {R : Mem 64 → Prop} (s : MachineData)
-    (haddr : ∀ [Labels] (p : Std.Rco Int64),
+    (haddr : ∀ [Kraken.Labels] (p : Std.Rco Int64),
       (@AddrExpr.interp _ ⟨.W64⟩ addr s.regs p).zeroExtend 64 = a)
     (hmem : (cell64 a v ⋆ R) s.dmem) :
     Directive.FallsTo (ins (.mov (.reg (q rd)) (.mem addr))) s
@@ -803,7 +803,7 @@ private theorem fallsTo_ldAddr64 (rd : Reg64) (addr : AddrExpr) (a v : BitVec 64
 
 private theorem fallsTo_stAddr64 (r : Reg64) (addr : AddrExpr) (a : BitVec 64)
     {R : Mem 64 → Prop} (s : MachineData)
-    (haddr : ∀ [Labels] (p : Std.Rco Int64),
+    (haddr : ∀ [Kraken.Labels] (p : Std.Rco Int64),
       (@AddrExpr.interp _ ⟨.W64⟩ addr s.regs p).zeroExtend 64 = a)
     (hmem : (region a 8 ⋆ R) s.dmem) :
     Directive.FallsTo (ins (.mov (.mem addr) (.reg (q r)))) s

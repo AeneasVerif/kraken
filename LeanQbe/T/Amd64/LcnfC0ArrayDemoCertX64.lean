@@ -40,7 +40,8 @@ public section
 namespace LeanQbe.T.Amd64
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.Amd64.Examples.BenchWindow Kraken
+open LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.Amd64.Examples.BenchWindow
+open Kraken (Labels)
 open LeanQbe.T.LeanLCNF.Runtime.Spec Runtime.Spec.Containers Runtime.Spec.Strings
 open scoped LeanQbe.T
 
@@ -125,7 +126,7 @@ theorem arrayDemoX64_arrayPushSetGet_run :
       ⟨x64InitState (as := [i64, i64, i64, i64])
           (arrayDemoX64Cert.bound arrayDemoArrName) arrayRtBytes
           (arrayRtBase, boxNat 10, boxNat 20, boxNat 42, ()),
-        Labels.label arrayDemoArrName⟩ :=
+        Labels.label! arrayDemoArrName⟩ :=
   arrayDemo_arrayPushSetGet_run_of_abi (x64BenchAbiWindow 2048 65536)
     arrayDemoX64Cert arrayDemoX64_arrayPushSetGet_fnSpec.2 (by decide) (by decide) (by decide)
 
@@ -141,7 +142,7 @@ theorem arrayDemoX64_baPushSetGet_run :
       ⟨x64InitState (as := [i64, i64, i8, i8, i8])
           (arrayDemoX64Cert.bound arrayDemoBaName) arrayRtBytes
           (arrayRtBase, boxNat 4, 10#8, 20#8, 42#8, ()),
-        Labels.label arrayDemoBaName⟩ :=
+        Labels.label! arrayDemoBaName⟩ :=
   arrayDemo_baPushSetGet_run_of_abi (x64BenchAbiWindow 2048 65536)
     arrayDemoX64Cert arrayDemoX64_baPushSetGet_fnSpec.2 (by decide) (by decide) (by decide)
     (fun _ _ h => x64_retsIn_i8 h)
@@ -160,7 +161,7 @@ theorem arrayDemoX64_baCowSetGet_shared_run :
       ⟨x64InitState (as := [i64, i64, i8])
           (arrayDemoX64Cert.bound arrayDemoBaCowName) arrayCowBytes
           (arrayRtBase, sharedBaAddr, 42#8, ()),
-        Labels.label arrayDemoBaCowName⟩ :=
+        Labels.label! arrayDemoBaCowName⟩ :=
   arrayDemo_baCowSetGet_shared_run_of_abi (x64BenchAbiWindow 2048 65536)
     arrayDemoX64Cert arrayDemoX64_baCowSetGet_fnSpec.2 (by decide) (by decide) (by decide)
     (fun _ _ h => x64_retsIn_i8 h)

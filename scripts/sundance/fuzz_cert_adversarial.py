@@ -6,7 +6,7 @@ Implements the exact wire layouts of `Cpc.Wire.{Format,Opcodes}` and
 `export_leanqbe_vcs.py` share one canonical encoder/validator with zero
 duplication.
 
-Adversarial mutations attack every soundness boundary in `Sundance/Check/*`:
+Adversarial mutations attack every soundness boundary in `Cpc/CheckCore/Src/*`:
 - `bvp1_opcode_swap` (`0x0085` <-> `0x0088` magic-byte collision)
 - `flag_flip` (`subLfk` / `subLia` / `subLrat` flag mutations)
 - `pad8_corrupt` (non-zero 8-byte alignment padding bytes)
@@ -1290,7 +1290,7 @@ def _clause_entailed_by(
 def run_checker_on_mutants(
     mutants: Sequence[AdversarialMutant], checker_cmd: str | None = None
 ) -> dict[str, object]:
-    """Check all mutants with pure-Python validator and optional native `sundance_check_bytes`."""
+    """Check all mutants with pure-Python validator and optional native `cpc_check_sundance_core_bytes`."""
     accepted_sat = 0
     accepted_mutants = 0
     crashes = 0

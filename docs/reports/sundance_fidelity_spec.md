@@ -1,6 +1,6 @@
 # Sundance 3-Tier Cross-Lane Fidelity, Lockstep & Proof-Overhead Specification (`SUN-ROAD-8`)
 
-- **Solver & Checker Modules:** [Driver.lean](../../LeanQbe/T/Examples/Sundance/Src/Driver.lean) (`sundanceSolverMod`) and [Full.lean](../../LeanQbe/T/Examples/Sundance/Check/Full.lean) (`sundanceCheckModule`, `<= std3`)
+- **Solver & Checker Modules:** [Driver.lean](../../LeanQbe/T/Examples/Sundance/Src/Driver.lean) (`sundanceSolverMod`) and [SubAcCrpLia.lean](../../LeanQbe/T/Examples/Cpc/CheckCore/Src/SubAcCrpLia.lean) (`checkCoreExtMod`, `<= std3`)
 - **Lockstep Diff Harness:** [sundance_lockstep_diff.py](../../scripts/perf/sundance_lockstep_diff.py) + [test_sundance_lockstep_diff.py](../../scripts/perf/test_sundance_lockstep_diff.py)
 - **Multi-Lane Benchmark & Proof-Overhead Pipeline:** [run_multilane_bench.py](../../bench/sundance/run_multilane_bench.py), [analyze_sundance_bench.py](../../bench/sundance/analyze_sundance_bench.py), [plot_sundance_survival.py](../../bench/sundance/plot_sundance_survival.py), [test_multilane_bench.py](../../bench/sundance/test_multilane_bench.py)
 

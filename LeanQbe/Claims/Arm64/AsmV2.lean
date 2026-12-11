@@ -57,7 +57,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.Claims.Arm64.AsmV2
 
-open Kraken LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2
+open LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2
+open Kraken (Labels)
 open LeanQbe.T.Arm64.AsmV2.NativeBridge LeanQbe.T.Native LeanQbe.T.LinkRec
 open LeanQbe.T.Arm64.Native LeanQbe.T.Arm64.Examples.NativeLratBytes
 open LeanQbe.T.Examples.LratBytes LeanQbe.T.Examples.Native.LratBytes
@@ -98,7 +99,7 @@ public theorem Arm64V2CodeLoaded_def (DecodeRel : Arm64V2DecodeRel)
       ∀ e ∈ img.entries,
         ∃ k : Nat, h.prog[k]? = some (.label e.1) ∧
           Kraken.Executable.sizeBefore h.exe k = e.2 ∧
-          (letI := h; Labels.label e.1 = baseAddr + Int64.ofNat e.2) :=
+          (letI := h; Labels.label! e.1 = baseAddr + Int64.ofNat e.2) :=
   ⟨fun p => ⟨p.1, p.2, p.3, p.4, p.5, p.6, p.7⟩,
    fun ⟨h1, h2, h3, h4, h5, h6, h7⟩ => ⟨h1, h2, h3, h4, h5, h6, h7⟩⟩
 

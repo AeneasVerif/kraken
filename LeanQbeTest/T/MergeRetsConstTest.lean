@@ -76,7 +76,6 @@ theorem multiGuardRet_merge_spec (Γ : Env) (a b c x : BitVec 64) (m : Mem 64) :
   apply Func.mergeRets_spec multiGuardRet_wf
   dsimp only [Func.spec, Func.wp, multiGuardRet, wp, Op.wp, OpCode.wp, op2, vals, Arg.val,
     lift2, liftCmp, CmpOp.evalBits, Closed]
-  simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
   split <;> simp_all
 
 -- Flat `mergeRetsFlat` agrees with `toTFlat ∘ Func.mergeRets` on `multiGuardRet`.

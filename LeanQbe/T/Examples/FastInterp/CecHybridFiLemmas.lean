@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.FastInterp.KitLemmas
 public import LeanQbe.T.Det.Frame
 public import LeanQbe.T.Examples.Cec.HybLink
 public import LeanQbe.T.Examples.Bitblast.Proofs.AriscaNative
+import LeanQbe.T.Det.InlineDet
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Frontend.C0.ProjectElab
 import LeanQbe.T.Logic.ControlComb
@@ -877,7 +878,7 @@ public theorem cec_hyb_check_fi_base0_wp_of {M : Module} {Γ : Env}
       linkEntryEnv_entry (cecHybFiSpec_of_base0 bs1 bs2 n hfit)⟩
 
 /-- Parametric Level-A operational determinism corollary at base-0 over any closed `(M, Γ)`. -/
-public theorem cec_hyb_check_fi_base0_detOutcome_of {M : Module} {Γ : Env}
+public theorem cec_hyb_check_fi_base0_detOutcome_of {M : Module} [ModuleNoStackAlloc M] {Γ : Env}
     (hM : ModuleOk Γ M) (hExt : M.externs = []) (hEx : M.exits = [])
     (hFresh : "cec_hyb_check_fi" ∉ M.names)
     (hExtMem : cecCheckBytesHybridExtern.sig ∈ M.sigs)
@@ -889,8 +890,10 @@ public theorem cec_hyb_check_fi_base0_detOutcome_of {M : Module} {Γ : Env}
     CecHybFiBase0Post bs1 bs2 n out.1.1 out.2 ∧
       ∃ fuel, interpFn (cecHybFiModOf M) fuel cec_hyb_check_fi
         (fiCanonArgs bs1.length bs2.length n) ((fiInitBytes bs1 bs2 n).At 0#64) =
-        .ok out.1 out.2 :=
-  detOutcome_spec (cecHybFiModOf_moduleOk hM hEx hFresh hExtMem hSpec) hExt
+        .ok out.1 out.2 := by
+  haveI : ModuleNoStackAlloc (cecHybFiModOf M) :=
+    linkEntry_noStackAlloc cec_hyb_check_fi cecCheckBytesHybridExtern (by t_kernel_rfl)
+  exact detOutcome_spec (cecHybFiModOf_moduleOk hM hEx hFresh hExtMem hSpec) hExt
     (cecHybFiModOf_entry_mem M)
     (linkEntryEnv_entry (cecHybFiSpec_of_base0 bs1 bs2 n hfit))
 
@@ -927,6 +930,7 @@ public theorem cec_hyb_check_fi_base0_wp (pkg : AriscaWasmGuestPkg)
 `rc ∈ {20, 10, 0}`, `20 → MiterEquiv`, `10 → MiterNonEquiv`, restored 3-buffer footprint, and
 finite-fuel termination. -/
 public theorem cec_hyb_check_fi_base0_detOutcome (pkg : AriscaWasmGuestPkg)
+    [ModuleNoStackAlloc pkg.topoMod]
     (hDisjK : ∀ nm ∈ fullSpecs.map SpecEntry.name, nm ∉ pkg.topoMod.names)
     (hDisjCec : ∀ nm ∈ cecHybModule.fns.map Fn.name, nm ∉ pkg.topoMod.names)
     (hFreshGuest : "cec_hyb_check_fi" ∉ pkg.topoMod.names)
@@ -936,9 +940,36 @@ public theorem cec_hyb_check_fi_base0_detOutcome (pkg : AriscaWasmGuestPkg)
     CecHybFiBase0Post bs1 bs2 n out.1.1 out.2 ∧
       ∃ fuel, interpFn (cecHybFiClosedModOf pkg.topoMod cecHybPlanLinkedMod) fuel cec_hyb_check_fi
         (fiCanonArgs bs1.length bs2.length n) ((fiInitBytes bs1 bs2 n).At 0#64) =
-        .ok out.1 out.2 :=
-  cec_hyb_check_fi_base0_detOutcome_of
-    (cecHybClosedMod_moduleOk pkg hDisjK hDisjCec) pkg.externs_nil rfl
+        .ok out.1 out.2 := by
+  have hClosedOk := cecHybClosedMod_moduleOk pkg hDisjK hDisjCec
+  have hKwf : ∀ fn ∈ kissatModule.fns, fn.Wf := fun fn hfn => full_moduleOk.wf_mem hfn
+  have hKPlan : (kissatModule.inlinePlan fullPlan).noStackAlloc = true :=
+    (ModuleNoStackAlloc.of_opsDet
+      (Module.inlinePlan_opsDet fullPlan hKwf
+        (Module.opsDet_of_exprOpsDet hKwf (by t_kernel_rfl)))).noStackAlloc
+  have hKNoMul : (kissatNoMul128ModOf (kissatModule.inlinePlan fullPlan)).noStackAlloc = true := by
+    simp only [kissatNoMul128ModOf, Module.noStackAlloc, List.all_eq_true, List.mem_filter]
+    intro fn ⟨hmem, _⟩
+    exact List.all_eq_true.mp hKPlan fn hmem
+  have hBa : baHostMod.noStackAlloc = true :=
+    (ModuleNoStackAlloc.of_opsDet (Module.opsDet_of_exprOpsDet
+      (fun fn hfn => hClosedOk.wf_mem
+        (List.mem_append_right _ (List.mem_append_left _ (List.mem_append_left _ hfn))))
+      (by t_kernel_rfl))).noStackAlloc
+  have hCec : cecHybModule.noStackAlloc = true :=
+    (ModuleNoStackAlloc.of_opsDet (Module.opsDet_of_exprOpsDet
+      (fun fn hfn => hClosedOk.wf_mem
+        (List.mem_append_right _ (List.mem_append_right _ hfn)))
+      (by t_kernel_rfl))).noStackAlloc
+  haveI : ModuleNoStackAlloc cecHybPlanLinkedMod := by
+    refine ⟨?_⟩
+    simp only [cecHybPlanLinkedMod, cecHybLinkedModOf, cecBaKModOf, Module.link,
+      Module.noStackAlloc, List.all_append, Bool.and_eq_true]
+    exact ⟨⟨hBa, hKNoMul⟩, hCec⟩
+  haveI : ModuleNoStackAlloc (cecHybClosedModOf pkg.topoMod cecHybPlanLinkedMod) :=
+    module_link_noStackAlloc
+  exact cec_hyb_check_fi_base0_detOutcome_of
+    hClosedOk pkg.externs_nil rfl
     (not_mem_cecHybClosedModOf_names pkg inlinePlan_kissat_sigs hFreshGuest)
     (cecCheckBytesHybridExtern_sig_mem_closed pkg (kissatModule.inlinePlan fullPlan))
     (fun _ _ _ _ hsp =>
