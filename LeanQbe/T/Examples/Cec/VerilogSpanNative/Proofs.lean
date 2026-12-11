@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Cec.VerilogSpanNative.Spec
 public import LeanQbe.T.Examples.Cec.VerilogSpanNative.Program
 public import LeanQbe.T.Logic.Mem
 import LeanQbe.T.Examples.Cec.ElabAigNative.Proofs
+import LeanQbe.T.Examples.Cec.NativeWpProofKit
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.BytesUnaligned
@@ -28,6 +29,7 @@ namespace LeanQbe.T.Examples.Cec.VerilogSpanNative
 
 open LeanQbe.T
 open LeanQbe.T.Examples.Cec.ElabAigNative
+open LeanQbe.T.Examples.Cec.NativeWpProofKit
 
 /-! ## 1. Function Contracts & `verilogSpanEnv` -/
 
@@ -263,67 +265,7 @@ def vspPass4DeadPosSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
 
 end
 
-/-! ## 2. BitVec Arithmetic, Memory Load Lemmas & Call Combinators -/
-
-private theorem bv64_shl_toNat (x : BitVec 64) {k : Nat} (hk : k < 64)
-    (hBound : x.toNat * 2 ^ k < 2 ^ 64) :
-    (x <<< BitVec.ofNat 64 k).toNat = x.toNat * 2 ^ k := by
-  have hk64 : k < 2 ^ 64 := Nat.lt_trans hk (by decide)
-  change (x <<< (BitVec.ofNat 64 k).toNat).toNat = x.toNat * 2 ^ k
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk64, BitVec.toNat_shiftLeft,
-      Nat.shiftLeft_eq, Nat.mod_eq_of_lt hBound]
-
-private theorem bv64_add_toNat (a b : BitVec 64) (h : a.toNat + b.toNat < 2 ^ 64) :
-    (a + b).toNat = a.toNat + b.toNat := by
-  rw [BitVec.toNat_add, Nat.mod_eq_of_lt h]
-
-private theorem bv64_add_c (a : BitVec 64) (c : Nat) (h : a.toNat + c < 2 ^ 64) :
-    (a + BitVec.ofNat 64 c).toNat = a.toNat + c := by
-  have hc : c < 2 ^ 64 := by omega
-  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hc, Nat.mod_eq_of_lt h]
-
-private theorem bv64_mul_c (a : BitVec 64) (c : Nat) (h : a.toNat * c < 2 ^ 64) (hc : c < 2 ^ 64) :
-    (a * BitVec.ofNat 64 c).toNat = a.toNat * c := by
-  rw [BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hc, Nat.mod_eq_of_lt h]
-
-private theorem bv64_shl1 (x : BitVec 64) (h : 2 * x.toNat < 2 ^ 64) :
-    (x <<< (1 : Nat)).toNat = 2 * x.toNat := by
-  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
-
-private theorem bv64_shl2 (x : BitVec 64) (h : 4 * x.toNat < 2 ^ 64) :
-    (x <<< (2 : Nat)).toNat = 4 * x.toNat := by
-  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
-
-private theorem bv64_add1 (a : BitVec 64) (h : a.toNat + 1 < 2 ^ 64) :
-    (a + 1).toNat = a.toNat + 1 := bv64_add_c a 1 h
-
-private theorem bv64_add2 (a : BitVec 64) (h : a.toNat + 2 < 2 ^ 64) :
-    (a + 2).toNat = a.toNat + 2 := bv64_add_c a 2 h
-
-private theorem bv64_add3 (a : BitVec 64) (h : a.toNat + 3 < 2 ^ 64) :
-    (a + 3).toNat = a.toNat + 3 := bv64_add_c a 3 h
-
-private theorem bv64_add4 (a : BitVec 64) (h : a.toNat + 4 < 2 ^ 64) :
-    (a + 4).toNat = a.toNat + 4 := bv64_add_c a 4 h
-
-private theorem bv64_add5 (a : BitVec 64) (h : a.toNat + 5 < 2 ^ 64) :
-    (a + 5).toNat = a.toNat + 5 := bv64_add_c a 5 h
-
-private theorem bv64_add8 (a : BitVec 64) (h : a.toNat + 8 < 2 ^ 64) :
-    (a + 8).toNat = a.toNat + 8 := bv64_add_c a 8 h
-
-private theorem bv64_add10 (a : BitVec 64) (h : a.toNat + 10 < 2 ^ 64) :
-    (a + 10).toNat = a.toNat + 10 := bv64_add_c a 10 h
-
-private theorem bv64_mul3 (a : BitVec 64) (h : 3 * a.toNat < 2 ^ 64) :
-    (a * 3).toNat = 3 * a.toNat := by
-  have hm := bv64_mul_c a 3 (by omega) (by decide)
-  change (a * 3).toNat = a.toNat * 3 at hm; omega
-
-private theorem bv64_mul6 (a : BitVec 64) (h : 6 * a.toNat < 2 ^ 64) :
-    (a * 6).toNat = 6 * a.toNat := by
-  have hm := bv64_mul_c a 6 (by omega) (by decide)
-  change (a * 6).toNat = a.toNat * 6 at hm; omega
+/-! ## 2. Byte Load & Call Combinators -/
 
 private theorem rdByte_lt_pow8 (bs : List UInt8) (pos : Nat) :
     rdByte bs pos < 256 :=
@@ -332,19 +274,6 @@ private theorem rdByte_lt_pow8 (bs : List UInt8) (pos : Nat) :
 private theorem bv64_ofNat_rdByte_toNat (bs : List UInt8) (pos : Nat) :
     (BitVec.ofNat 64 (rdByte bs pos)).toNat = rdByte bs pos := by
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans (rdByte_lt_pow8 bs pos) (by decide))]
-
-private theorem rdWord_lt_pow32 (bs : List UInt8) (idx : Nat) :
-    rdWord bs idx < 2 ^ 32 :=
-  (rd32At bs (4 * idx)).toNat_lt
-
-private theorem bv64_ofNat_rdWord_toNat (bs : List UInt8) (idx : Nat) :
-    (BitVec.ofNat 64 (rdWord bs idx)).toNat = rdWord bs idx := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans (rdWord_lt_pow32 bs idx) (by decide))]
-
-private theorem sel_ne0 {P : Prop} [Decidable P] (h : (if P then 1#64 else 0#64) ≠ 0#64) : P := by
-  by_cases hP : P
-  · exact hP
-  · simp [hP] at h
 
 private theorem allRange_succ_of {n : Nat} {P : Nat → Bool}
     (h1 : allRange n P = true) (h2 : P n = true) : allRange (n + 1) P = true := by
@@ -356,9 +285,8 @@ private theorem allRange_succ_of {n : Nat} {P : Nat → Bool}
 private theorem wp_call_vsp {f : Sym} {as rs : List Ty} {Q : Post [i64]} {X : XPost}
     {args : Tup (Arg Val) as} {k : Tup Val rs → Expr Val Cont [i64]} {m : Mem 64}
     (h : verilogSpanEnv f as rs (vals args) m (fun r m' => wp verilogSpanEnv Q X (k r) m') X) :
-    wp verilogSpanEnv Q X (.call f args k) m := by
-  simp only [wp]
-  exact ⟨_, X, h, fun _ _ hr => hr, fun _ _ _ _ hx => hx⟩
+    wp verilogSpanEnv Q X (.call f args k) m :=
+  wp_call_env h
 
 private theorem wp_call_rd8 {Q : Post [i64]} {X : XPost} {buf pos : BitVec 64}
     {k : Tup Val [i64] → Expr Val Cont [i64]} {bs : List UInt8}
@@ -370,145 +298,6 @@ private theorem wp_call_rd8 {Q : Post [i64]} {X : XPost} {buf pos : BitVec 64}
     wp verilogSpanEnv Q X
       (.call (as := [i64, i64]) (bs := [i64]) "vsp_rd8" (.var buf, .var pos, ()) k) m :=
   wp_call_vsp ⟨bs, R, hnw, hin, hm, hk⟩
-
-private theorem take1_drop_eq (bs : List UInt8) {off : Nat} (h : off < bs.length) :
-    (bs.drop off).take 1 = [bs[off]] := by
-  have hlen1 : 1 ≤ (bs.drop off).length := by simp; omega
-  rcases hd0 : bs.drop off with _ | ⟨x0, tl0⟩
-  · simp [hd0] at hlen1
-  have hx0 : x0 = bs[off] := by
-    have := congrArg (·[0]?) hd0; simpa [List.getElem?_drop, h] using this.symm
-  simp [hx0]
-
-private theorem loadVal_rd8 {buf pos : BitVec 64} {bs : List UInt8}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hNoWrap : buf.toNat + bs.length < 2 ^ 64)
-    (hIn : pos.toNat < bs.length)
-    (hm : (Eq (bs.At buf) ⋆ R) m) :
-    loadVal m (.bits 8) (buf + pos) = some (bs.getD pos.toNat 0).toBitVec := by
-  let off := pos.toNat
-  have hPosEq : pos = BitVec.ofNat 64 off := by
-    apply BitVec.eq_of_toNat_eq; simp [off]
-  rw [hPosEq]
-  let pfx := bs.take off
-  let mid := (bs.drop off).take 1
-  let sfx := bs.drop (off + 1)
-  have hPfxLen : pfx.length = off := by simp [pfx, Nat.min_eq_left (by omega : off ≤ bs.length)]
-  have hMidLen : mid.length = 1 := by
-    simp [mid, Nat.min_eq_left (by omega : 1 ≤ bs.length - off)]
-  have hSplit1 : bs = pfx ++ bs.drop off := (List.take_append_drop off bs).symm
-  have hSplit2 : bs.drop off = mid ++ sfx := by
-    have h := (List.take_append_drop 1 (bs.drop off)).symm
-    simpa [mid, sfx, List.drop_drop, Nat.add_comm] using h
-  have hSep1 : Eq (bs.At buf) =
-      (Eq (pfx.At buf) ⋆ Eq ((bs.drop off).At (buf + BitVec.ofNat 64 off))) := by
-    conv => lhs; rw [hSplit1]
-    have ha := Mem.At_append_sep pfx (bs.drop off) buf (by simp [pfx]; omega)
-    simpa [hPfxLen] using ha
-  have hSep2 : Eq ((bs.drop off).At (buf + BitVec.ofNat 64 off)) =
-      (Eq (mid.At (buf + BitVec.ofNat 64 off)) ⋆
-        Eq (sfx.At (buf + BitVec.ofNat 64 off + BitVec.ofNat 64 1))) := by
-    conv => lhs; rw [hSplit2]
-    have ha := Mem.At_append_sep mid sfx (buf + BitVec.ofNat 64 off)
-      (by simp [mid, sfx]; omega)
-    simpa [hMidLen] using ha
-  have hmMid : (Eq (mid.At (buf + BitVec.ofNat 64 off)) ⋆
-      (Eq (pfx.At buf) ⋆ Eq (sfx.At (buf + BitVec.ofNat 64 off + BitVec.ofNat 64 1)) ⋆ R)) m := by
-    rw [hSep1, hSep2] at hm
-    exact sep_cast hm (by ac_rfl)
-  have hLoadInt : m.loadInt (buf + BitVec.ofNat 64 off) 1 = some (Int.ofBytes mid) :=
-    Mem.loadInt_sep mid (buf + BitVec.ofNat 64 off) 1 _ m hmMid hMidLen (by decide)
-  simp only [loadVal, Ty.bytes, Ty.size, hLoadInt, Option.bind_some, ofBits, Option.some.injEq]
-  have hMidEq : mid = [bs[off]] := take1_drop_eq bs hIn
-  have hGet : bs.getD off 0 = bs[off] := by
-    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hIn]; rfl
-  have hOffNat : (BitVec.ofNat 64 off).toNat = off := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  rw [hMidEq, hOffNat, hGet]
-  apply BitVec.eq_of_toNat_eq
-  simp [Int.ofBytes]
-
-private theorem take4_drop_eq (bs : List UInt8) {off : Nat} (h : off + 4 ≤ bs.length) :
-    (bs.drop off).take 4 = [bs[off], bs[off + 1], bs[off + 2], bs[off + 3]] := by
-  have h0 : off < bs.length := by omega
-  have h1 : off + 1 < bs.length := by omega
-  have h2 : off + 2 < bs.length := by omega
-  have h3 : off + 3 < bs.length := by omega
-  have hlen4 : 4 ≤ (bs.drop off).length := by simp; omega
-  rcases hd0 : bs.drop off with _ | ⟨x0, tl0⟩
-  · simp [hd0] at hlen4
-  rcases hd1 : tl0 with _ | ⟨x1, tl1⟩
-  · simp [hd0, hd1] at hlen4
-  rcases hd2 : tl1 with _ | ⟨x2, tl2⟩
-  · simp [hd0, hd1, hd2] at hlen4
-  rcases hd3 : tl2 with _ | ⟨x3, tl3⟩
-  · simp [hd0, hd1, hd2, hd3] at hlen4
-  have hx0 : x0 = bs[off] := by
-    have := congrArg (·[0]?) hd0; simpa [List.getElem?_drop, h0] using this.symm
-  have hx1 : x1 = bs[off + 1] := by
-    have := congrArg (·[1]?) hd0; simpa [hd1, List.getElem?_drop, h1] using this.symm
-  have hx2 : x2 = bs[off + 2] := by
-    have := congrArg (·[2]?) hd0; simpa [hd1, hd2, List.getElem?_drop, h2] using this.symm
-  have hx3 : x3 = bs[off + 3] := by
-    have := congrArg (·[3]?) hd0; simpa [hd1, hd2, hd3, List.getElem?_drop, h3] using this.symm
-  simp [hx0, hx1, hx2, hx3]
-
-private theorem rd32At_toBitVec_eq_ofInt_ofBytes (bs : List UInt8) {off : Nat}
-    (h : off + 4 ≤ bs.length) :
-    (rd32At bs off).toBitVec = BitVec.ofInt 32 (Int.ofBytes ((bs.drop off).take 4)) := by
-  have h0 : off < bs.length := by omega
-  have h1 : off + 1 < bs.length := by omega
-  have h2 : off + 2 < bs.length := by omega
-  have h3 : off + 3 < bs.length := by omega
-  have hget : ∀ k, (hk : k < bs.length) → bs.getD k 0 = bs[k] := by
-    intro k hk; simp [List.getD_eq_getElem?_getD, hk]
-  rw [take4_drop_eq bs h, bv32_ofInt_ofBytes]
-  simp only [rd32At, hget off h0, hget (off + 1) h1, hget (off + 2) h2, hget (off + 3) h3]
-  exact u32LE_toBitVec_eq _ _ _ _
-
-private theorem loadVal_rd32At {buf idx : BitVec 64} {bs : List UInt8}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hNoWrap : buf.toNat + bs.length < 2 ^ 64)
-    (hIn : 4 * idx.toNat + 4 ≤ bs.length)
-    (hm : (Eq (bs.At buf) ⋆ R) m) :
-    loadVal m (.bits 32) (buf + (idx <<< 2#64)) = some (rd32At bs (4 * idx.toNat)).toBitVec := by
-  let off := 4 * idx.toNat
-  have hShift : idx <<< 2#64 = BitVec.ofNat 64 off := by
-    apply BitVec.eq_of_toNat_eq
-    rw [bv64_shl_toNat idx (by decide) (by omega), BitVec.toNat_ofNat,
-        Nat.mod_eq_of_lt (by omega)]
-    omega
-  rw [hShift]
-  let pfx := bs.take off
-  let mid := (bs.drop off).take 4
-  let sfx := bs.drop (off + 4)
-  have hPfxLen : pfx.length = off := by simp [pfx, Nat.min_eq_left (by omega : off ≤ bs.length)]
-  have hMidLen : mid.length = 4 := by
-    simp [mid, Nat.min_eq_left (by omega : 4 ≤ bs.length - off)]
-  have hSplit1 : bs = pfx ++ bs.drop off := (List.take_append_drop off bs).symm
-  have hSplit2 : bs.drop off = mid ++ sfx := by
-    have h := (List.take_append_drop 4 (bs.drop off)).symm
-    simpa [mid, sfx, List.drop_drop, Nat.add_comm] using h
-  have hSep1 : Eq (bs.At buf) =
-      (Eq (pfx.At buf) ⋆ Eq ((bs.drop off).At (buf + BitVec.ofNat 64 off))) := by
-    conv => lhs; rw [hSplit1]
-    have ha := Mem.At_append_sep pfx (bs.drop off) buf (by simp [pfx]; omega)
-    simpa [hPfxLen] using ha
-  have hSep2 : Eq ((bs.drop off).At (buf + BitVec.ofNat 64 off)) =
-      (Eq (mid.At (buf + BitVec.ofNat 64 off)) ⋆
-        Eq (sfx.At (buf + BitVec.ofNat 64 off + BitVec.ofNat 64 4))) := by
-    conv => lhs; rw [hSplit2]
-    have ha := Mem.At_append_sep mid sfx (buf + BitVec.ofNat 64 off)
-      (by simp [mid, sfx]; omega)
-    simpa [hMidLen] using ha
-  have hmMid : (Eq (mid.At (buf + BitVec.ofNat 64 off)) ⋆
-      (Eq (pfx.At buf) ⋆ Eq (sfx.At (buf + BitVec.ofNat 64 off + BitVec.ofNat 64 4)) ⋆ R)) m := by
-    rw [hSep1, hSep2] at hm
-    exact sep_cast hm (by ac_rfl)
-  have hLoadInt : m.loadInt (buf + BitVec.ofNat 64 off) 4 = some (Int.ofBytes mid) :=
-    Mem.loadInt_sep mid (buf + BitVec.ofNat 64 off) 4 _ m hmMid hMidLen (by decide)
-  simp only [loadVal, Ty.bytes, Ty.size, hLoadInt, Option.bind_some, ofBits, Option.some.injEq]
-  exact (rd32At_toBitVec_eq_ofInt_ofBytes bs hIn).symm
 
 /-! ## 3. Scanner Bounds Helpers & Well-Formedness -/
 
@@ -593,7 +382,7 @@ private theorem vspRd8_wp (buf pos : BitVec 64) (m : Mem 64) (Q : Post [i64]) (X
   obtain ⟨bs, R, hnw, hin, hm, hQ⟩ := h
   dsimp only [Func.wp, vspRd8Fn]
   t_wp_unfold
-  refine ⟨(bs.getD pos.toNat 0).toBitVec, loadVal_rd8 hnw hin hm, ?_⟩
+  refine ⟨(bs.getD pos.toNat 0).toBitVec, loadVal_rd8_at hnw hin hm, ?_⟩
   have hZext : BitVec.setWidth 64 (bs.getD pos.toNat 0).toBitVec =
       BitVec.ofNat 64 (rdByte bs pos.toNat) := by
     apply BitVec.eq_of_toNat_eq
