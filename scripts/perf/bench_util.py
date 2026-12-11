@@ -122,63 +122,53 @@ def stage_kissat_18_cnfs(root: pathlib.Path, out_dir: pathlib.Path) -> list[str]
     return list(KISSAT_CNFS_REL)
 
 
+def _read_elf64_phdrs(f: Any, path: pathlib.Path) -> tuple[str, int, list[tuple[int, int, int, int]]]:
+    ehdr = f.read(64)
+    if len(ehdr) < 64 or ehdr[:4] != b"\x7fELF":
+        raise RuntimeError(f"{path}: not an ELF file")
+    if ehdr[4] != 2 or ehdr[5] != 1:
+        raise RuntimeError(f"{path}: expected 64-bit little-endian ELF (class={ehdr[4]}, data={ehdr[5]})")
+    e_machine = struct.unpack_from("<H", ehdr, 18)[0]
+    e_phoff = struct.unpack_from("<Q", ehdr, 32)[0]
+    e_phentsize, e_phnum = struct.unpack_from("<HH", ehdr, 54)
+    elf_arch = {0x3E: "x86_64", 0xB7: "aarch64"}.get(e_machine, f"unknown(0x{e_machine:x})")
+    phdrs: list[tuple[int, int, int, int]] = []
+    if e_phoff and e_phnum and e_phentsize >= 4:
+        f.seek(e_phoff)
+        ph_raw = f.read(e_phentsize * e_phnum)
+        for idx in range(e_phnum):
+            base = idx * e_phentsize
+            if base + 4 > len(ph_raw):
+                break
+            if base + 56 <= len(ph_raw):
+                p_type, _flags, p_off, p_va, _pa, p_fsz, _msz, _al = struct.unpack_from("<IIQQQQQQ", ph_raw, base)
+            else:
+                p_type = struct.unpack_from("<I", ph_raw, base)[0]
+                p_off = p_va = p_fsz = 0
+            phdrs.append((p_type, p_off, p_va, p_fsz))
+    return elf_arch, e_machine, phdrs
+
+
 def inspect_elf_static(path: pathlib.Path) -> dict[str, Any]:
     with path.open("rb") as f:
-        ehdr = f.read(64)
-        if len(ehdr) < 64 or ehdr[:4] != b"\x7fELF":
-            raise RuntimeError(f"{path}: not an ELF file")
-        if ehdr[4] != 2 or ehdr[5] != 1:
-            raise RuntimeError(f"{path}: expected 64-bit little-endian ELF (class={ehdr[4]}, data={ehdr[5]})")
-        e_machine = struct.unpack("<H", ehdr[18:20])[0]
-        e_phoff = struct.unpack("<Q", ehdr[32:40])[0]
-        e_phentsize, e_phnum = struct.unpack("<HH", ehdr[54:58])
-        has_interp = has_dynamic = False
-        if e_phoff and e_phnum and e_phentsize >= 4:
-            f.seek(e_phoff)
-            for _ in range(e_phnum):
-                phdr = f.read(e_phentsize)
-                if len(phdr) < 4:
-                    break
-                pt = struct.unpack("<I", phdr[:4])[0]
-                has_interp = has_interp or (pt == 3)
-                has_dynamic = has_dynamic or (pt == 2)
-    elf_arch = {0x3E: "x86_64", 0xB7: "aarch64"}.get(e_machine, f"unknown(0x{e_machine:x})")
-    return {"elf_arch": elf_arch, "e_machine": e_machine, "has_pt_interp": has_interp, "has_pt_dynamic": has_dynamic}
+        elf_arch, e_machine, phdrs = _read_elf64_phdrs(f, path)
+    return {
+        "elf_arch": elf_arch,
+        "e_machine": e_machine,
+        "has_pt_interp": any(pt == 3 for pt, *_ in phdrs),
+        "has_pt_dynamic": any(pt == 2 for pt, *_ in phdrs),
+    }
 
 
 def inspect_elf_needed(path: pathlib.Path) -> tuple[str, list[str]]:
     """Return `(elf_arch, dt_needed)` for a 64-bit little-endian ELF binary or shared library."""
     with path.open("rb") as f:
-        ehdr = f.read(64)
-        if len(ehdr) < 64 or ehdr[:4] != b"\x7fELF":
-            raise RuntimeError(f"{path}: not an ELF file")
-        if ehdr[4] != 2 or ehdr[5] != 1:
-            raise RuntimeError(f"{path}: expected 64-bit little-endian ELF (class={ehdr[4]}, data={ehdr[5]})")
-        e_machine = struct.unpack_from("<H", ehdr, 18)[0]
-        e_phoff = struct.unpack_from("<Q", ehdr, 32)[0]
-        e_phentsize, e_phnum = struct.unpack_from("<HH", ehdr, 54)
-        elf_arch = {0x3E: "x86_64", 0xB7: "aarch64"}.get(e_machine, f"unknown(0x{e_machine:x})")
-        if not e_phoff or not e_phnum or e_phentsize < 56:
+        elf_arch, _e_machine, phdrs = _read_elf64_phdrs(f, path)
+        loads = [(va, fsz, foff) for pt, foff, va, fsz in phdrs if pt == 1]
+        dyn = next(((foff, fsz) for pt, foff, _va, fsz in phdrs if pt == 2 and fsz > 0), None)
+        if not dyn:
             return elf_arch, []
-
-        loads: list[tuple[int, int, int]] = []
-        dyn_off = dyn_sz = 0
-        f.seek(e_phoff)
-        ph_raw = f.read(e_phentsize * e_phnum)
-        for idx in range(e_phnum):
-            base = idx * e_phentsize
-            if base + 56 > len(ph_raw):
-                break
-            p_type, _p_flags, p_offset, p_vaddr, _p_paddr, p_filesz, _p_memsz, _p_align = struct.unpack_from(
-                "<IIQQQQQQ", ph_raw, base
-            )
-            if p_type == 1:
-                loads.append((p_vaddr, p_filesz, p_offset))
-            elif p_type == 2:
-                dyn_off, dyn_sz = p_offset, p_filesz
-
-        if dyn_sz == 0:
-            return elf_arch, []
+        dyn_off, dyn_sz = dyn
         f.seek(dyn_off)
         dyn_raw = f.read(dyn_sz)
         needed_offs: list[int] = []
@@ -623,6 +613,20 @@ class DevRezLeaseGuard:
             raise GateError("; ".join(errors))
 
 
+def _verify_static_elf_for_cli(path: pathlib.Path, target_arch: str) -> None:
+    try:
+        info = inspect_elf_static(path)
+    except Exception as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        raise SystemExit(3) from None
+    if info["elf_arch"] != target_arch:
+        print(f"ERROR: binary {path} is {info['elf_arch']}, expected {target_arch} ELF64", file=sys.stderr)
+        raise SystemExit(3)
+    if info["has_pt_interp"]:
+        print(f"ERROR: binary {path} has PT_INTERP (dynamically linked); must be static!", file=sys.stderr)
+        raise SystemExit(4)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Shared LeanQbe benchmark utility CLI.")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -638,6 +642,12 @@ def main(argv: list[str] | None = None) -> int:
     p_ref = sub.add_parser("verify-ref-dir")
     p_ref.add_argument("--arch", required=True)
     p_ref.add_argument("--ref-dir", type=pathlib.Path, required=True)
+    p_se = sub.add_parser("verify-static-elf")
+    p_se.add_argument("--arch", required=True)
+    g_se = p_se.add_mutually_exclusive_group(required=True)
+    g_se.add_argument("--bin", type=pathlib.Path)
+    g_se.add_argument("--dir", type=pathlib.Path)
+    sub.add_parser("check-remote-lscpu").add_argument("--arch", required=True)
 
     args = ap.parse_args(argv)
     if args.cmd == "pick-idle-cpu":
@@ -663,6 +673,24 @@ def main(argv: list[str] | None = None) -> int:
         n_elfs = sum(1 for p in (args.ref_dir / "bin").iterdir() if p.is_file())
         n_libs = sum(1 for p in (args.ref_dir / "lib").iterdir() if p.is_file())
         print(f"PRE_FLIGHT: ref/ verified ({n_elfs} ELF(s), {n_libs} shared lib(s), closed DT_NEEDED for {norm_arch}).")
+    elif args.cmd == "verify-static-elf":
+        norm_arch = normalize_arch(args.arch, strict=True)
+        if args.bin is not None:
+            _verify_static_elf_for_cli(args.bin, norm_arch)
+        else:
+            bins = sorted(p for p in args.dir.iterdir() if p.is_file() and os.access(p, os.X_OK)) if args.dir.is_dir() else []
+            if not bins:
+                print(f"ERROR: no executable binaries found in {args.dir}", file=sys.stderr)
+                return 3
+            for bp in bins:
+                _verify_static_elf_for_cli(bp, norm_arch)
+            print(f"PRE_FLIGHT: {len(bins)} binaries verified static ELF64 with 0 PT_INTERP ({norm_arch}).")
+    elif args.cmd == "check-remote-lscpu":
+        try:
+            check_remote_lscpu(sys.stdin.read(), normalize_arch(args.arch, strict=True))
+        except SmartNICError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 6
     return 0
 
 
