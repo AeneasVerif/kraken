@@ -49,7 +49,8 @@ of `code`. -/
 public theorem arm64_tablesOk_of_roBuild (globals : List String) (code : _root_.Program)
     (ds : List RodataDef) (img : RoCodeImage) (ablob : Arm64RoBlob)
     (hbuild : assembleArm64RoCodeImage globals code ds = .ok (img, ablob))
-    (baseAddr : Int64) (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64)
+    (baseAddr : Int64) (halign : baseAddr.toUInt64.toNat % 4096 = 0)
+    (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64)
     {tables : List CallTable} {k₀ : Nat}
     (hinf : (emitTables armTarget.toIsa tables).IsInfixAt code k₀) :
     armTarget.TablesOk (arm64RoHostOfBuild globals code ds img ablob hbuild baseAddr) tables := by
@@ -57,7 +58,7 @@ public theorem arm64_tablesOk_of_roBuild (globals : List String) (code : _root_.
   | nil => exact armTarget.TablesOk_nil _
   | cons t₀ ts =>
     obtain ⟨hprog, hlay, _, _, hload, _⟩ :=
-      arm64RoHostOfBuild_loaded globals code ds img ablob hbuild baseAddr hfit
+      arm64RoHostOfBuild_loaded globals code ds img ablob hbuild baseAddr halign hfit
     refine arm64_tablesOk_of_v2Layout_flatMap hload.labels_unique hlay (k₀ := k₀) ?_
     rcases hinf with ⟨rest, hrest⟩
     refine ⟨rest ++ arm64RoTailDirs ablob, ?_⟩
@@ -193,7 +194,7 @@ external native callees `ext₀` embedded in `code` alongside `cert.code`) to a 
       fun ins hdom => hconfBase ins (hspec.arenaDom_of_dom hdom)
     have hdo : isDataOnlyArmProg (arm64RoTailDirs ablob) = true := by
       have hloaded0 := arm64RoHostOfBuild_loaded exports code U.mod.rodata img ablob hbuild 0
-        (by change 0 + img.text.size < 2 ^ 64; omega)
+        (by decide) (by change 0 + img.text.size < 2 ^ 64; omega)
       exact hloaded0.2.2.1
     have hspec0 := hspec
     obtain ⟨body, hmemFn, hsw, _, _⟩ := hspec
@@ -203,14 +204,14 @@ external native callees `ext₀` embedded in `code` alongside `cert.code`) to a 
       harch hcr hrt hsz63 (Nat.le_trans (cert.bound_le_max fn) hmax) hsw hnoLit hdo hconfEx ?_
     intro baseAddr halign hfit
     obtain ⟨hprog, hlay, _, hcodeEnd, hload, hroOk⟩ :=
-      arm64RoHostOfBuild_loaded exports code U.mod.rodata img ablob hbuild baseAddr hfit
+      arm64RoHostOfBuild_loaded exports code U.mod.rodata img ablob hbuild baseAddr halign hfit
     let h := arm64RoHostOfBuild exports code U.mod.rodata img ablob hbuild baseAddr
     have hinfHost : cert.code.IsInfixAt h.prog k₀ := by
       rcases hinf with ⟨rest, hrest⟩
       refine ⟨rest ++ arm64RoTailDirs ablob, ?_⟩
       rw [hprog, List.drop_append_of_le_length hk₀, ← hrest, List.append_assoc]
     have htablesOk : armTarget.TablesOk h tables :=
-      arm64_tablesOk_of_roBuild exports code U.mod.rodata img ablob hbuild baseAddr hfit
+      arm64_tablesOk_of_roBuild exports code U.mod.rodata img ablob hbuild baseAddr halign hfit
         (cert.tables_infix hinf)
     have hconfRo : RoState.Conforms U.mod (img.roStateAt baseAddr) := hroConf baseAddr halign hfit
     have hfnSpec := (cert.fnSpecRo_of_moduleOkRo h (img.roStateAt baseAddr) U.bodyEnv

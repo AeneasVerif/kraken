@@ -124,7 +124,7 @@ public theorem armRoImg_byteSemRo_spec {img : RoCodeImage} (hbuilt : armBuilt im
     hconfBase ins ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp hdom).1).1
   have hdo : Arm64.Native.isDataOnlyArmProg (Arm64.Native.arm64RoTailDirs ablob) = true := by
     have hloaded := Arm64.Native.arm64RoHostOfBuild_loaded ["lookup_and_mix"] armCode roDefs
-      img ablob hbuild 0 (by change 0 + img.text.size < 2 ^ 64; omega)
+      img ablob hbuild 0 (by decide) (by change 0 + img.text.size < 2 ^ 64; omega)
     exact hloaded.2.2.1
   change img.Spec Arm64.Native.byteSemRo lookupDom "lookup_and_mix" lookupAbi lookupPost
   refine Arm64.Native.spec_byteSemRo_of_fnSpecRo
@@ -133,10 +133,10 @@ public theorem armRoImg_byteSemRo_spec {img : RoCodeImage} (hbuilt : armBuilt im
     (hostOf := Arm64.Native.arm64RoHostOfBuild ["lookup_and_mix"] armCode roDefs
       img ablob hbuild)
     harch hcr hrt hsz63 (by unfold maxNativeStack; decide) (by decide) (by decide) hdo hconfEx ?_
-  intro baseAddr _ hfit
+  intro baseAddr halign hfit
   obtain ⟨hprog, hlay, _, hcodeEnd, hload, hroOk⟩ :=
     Arm64.Native.arm64RoHostOfBuild_loaded ["lookup_and_mix"] armCode roDefs
-      img ablob hbuild baseAddr hfit
+      img ablob hbuild baseAddr halign hfit
   refine ⟨hprog, hlay, hcodeEnd, hload,
     Func.specRo (img.roStateAt baseAddr) (fun _ _ _ _ _ _ _ => False) lookupAndMix, ?_, ?_⟩
   · refine Arm64.armPostPair_lowerFn_tables_ro_correct (k₀ := 0)

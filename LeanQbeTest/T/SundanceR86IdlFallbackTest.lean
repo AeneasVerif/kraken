@@ -43,7 +43,15 @@ Arch-isolated (`0` X64/Arm64 imports, strict `[M6]` private-import leaf test, `<
    `idl_decode_hyp`, keeping `idl_mode = 1`, `has_conflict = 1`, `n_conf = 3`, and valid witness.
 4. **Ground `nt == 0` contradiction** (`1 <= 0` at level 1 -> non-IDL fallback at level 2 ->
    `backtrack(1)` stays `UNSAT (20)`, `backtrack(0)` restores `SAT (10)`).
-5. Executed across **`FlatInterp` (`interpModule`)**, **`InterpVM` (`interpFlatCallBA`)**, and
+5. **R89 `P1-9` direct-GCD / floor-ceil / `subst_conf_taut` conflict-level preservation**:
+   - `2*x = 1` at level 1 (`LiraBb.lean:591` `lira_verify_eq_gcd_cand`) + `x >= 10` + `push()` +
+     `backtrack(1)` preserves `has_conflict = 1` and returns `UNSAT (20)` (never false `SAT`).
+   - Empty integer interval `{2*y <= 3, 2*y >= 3}` at level 1 (`LiraBb.lean:643`) + `push()` +
+     `backtrack(1)` preserves `has_conflict = 1` and returns `UNSAT (20)`.
+   - `sundance_lira_subst_conf_taut` (`FarkasEmit.lean:1956`) at level 1 + `push()` +
+     `backtrack(1)` preserves `has_conflict = 1` and returns `UNSAT (20)`.
+   - `backtrack(0)` clears `has_conflict = 0` and `has_gcd_conflict = 0`, restoring `SAT (10)`.
+6. Executed across **`FlatInterp` (`interpModule`)**, **`InterpVM` (`interpFlatCallBA`)**, and
    **`PrintC` (`gcc -std=c99 -O1 -fsanitize=address,undefined`)** with exact parity.
 -/
 
@@ -76,7 +84,7 @@ cpp0_decl! (wf := true, prune_inline := true) r86_idl_scens "
 namespace sundance::lira {
 
 extern \"C\" u64 scen_r86_idl_fallback_and_conflict(u8 *pool, u64 pool_cap) {
-  if (pool_cap < 786432ULL) { return 0ULL; }
+  if (pool_cap < 1048576ULL) { return 0ULL; }
   u64 slice = 262144ULL;
 
   // Case 1 (P0-22 exact counterexample): lvl0 x<=5, push1 x>=10, push2 2*y<=4 (fallback),
@@ -185,6 +193,74 @@ extern \"C\" u64 scen_r86_idl_fallback_and_conflict(u8 *pool, u64 pool_cap) {
   sundance_lira_backtrack(h3, 0u);
   if (sundance_lira_check_lra(h3) != 10ULL) { return 541ULL; }
 
+  // Case 5 (R89 P1-9, LiraBb.lean:591): lvl1 2*x = 1 -> direct eq GCD conflict -> assert x >= 10
+  // -> push(2) -> backtrack(1) MUST preserve has_conflict and return UNSAT (20), NEVER SAT (10)!
+  u64 h4 = sundance_lira_ctx_new(pool + 3ULL * slice, slice, 16u, 64u, 4096u);
+  if (h4 == 0ULL) { return 542ULL; }
+  LiraTableau *t4 = reinterpret_cast<LiraBbState *>(h4)->tab;
+  t4->allow_cutsat = 1u;
+  u32 *vs4 = reinterpret_cast<u32 *>(&t4->limb_scr[360u]);
+  i64 *cs4 = reinterpret_cast<i64 *>(&t4->limb_scr[384u]);
+  u32 vx4 = sundance_lira_add_var(h4, 1u, 600u, 1u);
+  u32 vy4 = sundance_lira_add_var(h4, 1u, 601u, 1u);
+  vs4[0u] = vx4; cs4[0u] = 2;
+  u32 h_2x_eq1 = sundance_lira_add_hyp_i64(h4, 2u, -1, vs4, cs4, 1u);
+  sundance_lira_set_hyp_meta(h4, h_2x_eq1, 20, 700u);
+  vs4[0u] = vx4; cs4[0u] = -1;
+  u32 h_x_ge10 = sundance_lira_add_hyp_i64(h4, 0u, 10, vs4, cs4, 1u);
+  sundance_lira_set_hyp_meta(h4, h_x_ge10, 21, 701u);
+  vs4[0u] = vy4; cs4[0u] = 2;
+  u32 h_2y_le3 = sundance_lira_add_hyp_i64(h4, 0u, -3, vs4, cs4, 1u);
+  sundance_lira_set_hyp_meta(h4, h_2y_le3, 22, 702u);
+  vs4[0u] = vy4; cs4[0u] = -2;
+  u32 h_2y_ge3 = sundance_lira_add_hyp_i64(h4, 0u, 3, vs4, cs4, 1u);
+  sundance_lira_set_hyp_meta(h4, h_2y_ge3, 23, 703u);
+
+  if (sundance_lira_push(h4) != 1u) { return 543ULL; }
+  if (sundance_lira_assert_hyp(h4, h_2x_eq1) != 1u) { return 544ULL; }
+  if (sundance_lira_check_lira(h4) != 20ULL) { return 545ULL; }
+  if (t4->has_conflict == 0u || t4->idl_lfk_meta[3u] != 2u) { return 546ULL; }
+  if (sundance_lira_assert_hyp(h4, h_x_ge10) != 1u) { return 547ULL; }
+  if (sundance_lira_push(h4) != 1u) { return 548ULL; }
+  sundance_lira_backtrack(h4, 1u);
+  if (t4->has_conflict == 0u || t4->idl_lfk_meta[3u] != 2u) { return 549ULL; }
+  if (sundance_lira_check_lra(h4) != 20ULL) { return 550ULL; }
+  if (sundance_lira_check_lira(h4) != 20ULL) { return 551ULL; }
+  sundance_lira_backtrack(h4, 0u);
+  if (t4->has_conflict != 0u || t4->has_gcd_conflict != 0u) { return 552ULL; }
+  if (sundance_lira_check_lira(h4) != 10ULL) { return 553ULL; }
+
+  // Case 6 (R89 P1-9, LiraBb.lean:643): lvl1 {2*y <= 3, 2*y >= 3} -> floor/ceil GCD conflict ->
+  // push(2) -> backtrack(1) preserves conflict; backtrack(0) clears it.
+  if (sundance_lira_push(h4) != 1u) { return 554ULL; }
+  if (sundance_lira_assert_hyp(h4, h_2y_le3) != 1u) { return 555ULL; }
+  if (sundance_lira_assert_hyp(h4, h_2y_ge3) != 1u) { return 556ULL; }
+  if (sundance_lira_check_lira(h4) != 20ULL) { return 557ULL; }
+  if (t4->has_conflict == 0u || t4->idl_lfk_meta[3u] != 2u) { return 558ULL; }
+  if (sundance_lira_push(h4) != 1u) { return 559ULL; }
+  sundance_lira_backtrack(h4, 1u);
+  if (t4->has_conflict == 0u || t4->idl_lfk_meta[3u] != 2u) { return 560ULL; }
+  if (sundance_lira_check_lra(h4) != 20ULL) { return 561ULL; }
+  if (sundance_lira_check_lira(h4) != 20ULL) { return 562ULL; }
+  sundance_lira_backtrack(h4, 0u);
+  if (t4->has_conflict != 0u || t4->has_gcd_conflict != 0u) { return 563ULL; }
+  if (sundance_lira_check_lira(h4) != 10ULL) { return 564ULL; }
+
+  // Case 7 (R89 P1-9, FarkasEmit.lean:1956): sundance_lira_subst_conf_taut at lvl1 ->
+  // push(2) -> backtrack(1) preserves conflict; backtrack(0) clears it.
+  if (sundance_lira_push(h4) != 1u) { return 565ULL; }
+  if (sundance_lira_assert_hyp(h4, h_2x_eq1) != 1u) { return 566ULL; }
+  if (sundance_lira_check_lira(h4) != 20ULL) { return 567ULL; }
+  if (sundance_lira_subst_conf_taut(h4, h_x_ge10) != 1u) { return 568ULL; }
+  if (t4->has_conflict == 0u || t4->idl_lfk_meta[3u] != 2u) { return 569ULL; }
+  if (sundance_lira_push(h4) != 1u) { return 570ULL; }
+  sundance_lira_backtrack(h4, 1u);
+  if (t4->has_conflict == 0u || t4->idl_lfk_meta[3u] != 2u) { return 571ULL; }
+  if (sundance_lira_check_lra(h4) != 20ULL) { return 572ULL; }
+  sundance_lira_backtrack(h4, 0u);
+  if (t4->has_conflict != 0u) { return 573ULL; }
+  if (sundance_lira_check_lira(h4) != 10ULL) { return 574ULL; }
+
   return 10ULL;
 }
 
@@ -215,7 +291,7 @@ open Lean LeanQbeTest.T.Common.AxiomAudit
 
 #eval show IO Unit from do
   -- 1. Exact QBE-IR `FlatInterp` (`interpModule`) execution
-  let poolSz := 786432
+  let poolSz := 1048576
   let m0 : Mem 64 := (List.replicate (poolSz + 64) (0 : UInt8)).At 0#64
   let rcFlat ← match interpModule r86TestMod 10000000 "scen_r86_idl_fallback_and_conflict"
       [i64, i64] [i64] (0#64, BitVec.ofNat 64 poolSz, ()) m0 with
@@ -254,7 +330,7 @@ open Lean LeanQbeTest.T.Common.AxiomAudit
     let mainC :=
       "#include <stdint.h>\n#include <stdlib.h>\n#include \"r86_test.h\"\n" ++
       "int main(void) {\n" ++
-      "  size_t sz = 786432;\n" ++
+      "  size_t sz = 1048576;\n" ++
       "  uint8_t *p = (uint8_t *)calloc(1, sz);\n" ++
       "  if (!p) return 2;\n" ++
       "  uint64_t rc = scen_r86_idl_fallback_and_conflict((uint64_t)(uintptr_t)p, sz);\n" ++

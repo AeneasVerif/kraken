@@ -588,7 +588,7 @@ static bool lira_verify_eq_gcd_cand(LiraTableau *tab) {
     return false;
   }
   if (tab->limb_scr[8u] == BI_ZERO) { return false; }
-  tab->has_conflict = 1u;
+  lra_mark_conflict_at(tab, tab->decision_level);
   tab->has_gcd_conflict = 1u;
   tab->gcd_div_bi = g;
   tab->conflict_basic_var = LIRA_NONE;
@@ -640,7 +640,7 @@ bool lira_check_direct_eq_gcd(LiraTableau *tab) {
             !lira_accum_orig_provenance(tab, tab->lb_hyp[v], one_w)) {
           return false;
         }
-        tab->has_conflict = 1u;
+        lra_mark_conflict_at(tab, tab->decision_level);
         tab->has_gcd_conflict = 1u;
         tab->gcd_div_bi = BI_ONE;
         tab->conflict_basic_var = v;

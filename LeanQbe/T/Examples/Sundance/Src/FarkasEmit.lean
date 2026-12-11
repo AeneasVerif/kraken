@@ -1953,7 +1953,7 @@ extern \"C\" u32 sundance_lira_subst_conf_taut(u64 ctx_h, u32 taut_hid) {
   }
   tab->conf_hyps[out_k] = taut_hid;
   tab->conf_weights[out_k].num = BI_ONE; tab->conf_weights[out_k].den = BI_ONE;
-  tab->n_conf = out_k + 1u; tab->has_conflict = 1u; bb->n_final_nodes = 0u;
+  tab->n_conf = out_k + 1u; lra_mark_conflict_at(tab, tab->decision_level); bb->n_final_nodes = 0u;
   return 1u;
 }
 

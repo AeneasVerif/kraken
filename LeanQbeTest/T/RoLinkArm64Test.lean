@@ -589,12 +589,13 @@ private theorem armMix_xcapBridgeRo_roundtrip {img : RoCodeImage} (hbuilt : armM
   intro ablob h ro
   obtain ⟨hprog, _, _, _, hload, hroOk⟩ :=
     arm64RoHostOfBuild_loaded armExports armMixCert.code roLinkMod.rodata img ablob
-      hbuilt.1.choose_spec baseAddr hFit
+      hbuilt.1.choose_spec baseAddr hAlign hFit
   have hinf : armMixCert.code.IsInfixAt h.prog 0 :=
     ⟨arm64RoTailDirs ablob, by rw [List.drop_zero, hprog]⟩
   have htablesOk : armTarget.TablesOk h [mixTbl] :=
     arm64_tablesOk_of_roBuild armExports armMixCert.code roLinkMod.rodata img ablob
-      hbuilt.1.choose_spec baseAddr hFit (armMixCert.tables_infix (k₀ := 0) ⟨[], List.append_nil _⟩)
+      hbuilt.1.choose_spec baseAddr hAlign hFit
+      (armMixCert.tables_infix (k₀ := 0) ⟨[], List.append_nil _⟩)
   have hconfRo : RoState.Conforms roLinkMod ro :=
     (RoImgConforms.of_check hbuilt.2) baseAddr hAlign hFit
   refine cptr_to_fnSpecRo armAddrCodec fun H => ?_
