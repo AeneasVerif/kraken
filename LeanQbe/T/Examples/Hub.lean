@@ -1591,6 +1591,8 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRegsBio
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PioDivider
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioCellAudit
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioCells
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.AriscaBridge
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CecCore
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit
