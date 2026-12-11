@@ -29,7 +29,7 @@ bundles run inside minimal DevRez `gcontain` containers with no Python or Lean i
 | Script | Purpose |
 | --- | --- |
 | [`stage_c0_8suite_static.py`](stage_c0_8suite_static.py) | 2-lane bundle (`clang -O3` vs LeanQbe) for the 8 C0 suites; builds `fi_suite_runner`, stages fixtures, writes `workloads.tsv` and a JSON manifest. |
-| [`stage_fi_8suite_static.py`](stage_fi_8suite_static.py) | 3-lane bundle adding the `FastInterp` `Pack64VM` pure-bytecode interpreter (one static `fi_pack64` VM binary plus per-suite `.p64` bytecode files) across the 8 suites (29 workloads). Flags include `--vm-flags auto\|default\|fi6\|o3`, `--vm-engine`, `--vm-ir fi\|rb64`, `--fi-only`, and `--summarize <jsonl>`. |
+| [`stage_fi_8suite_static.py`](stage_fi_8suite_static.py) | 3-lane bundle adding the `FastInterp` `Pack64VM` pure-bytecode interpreter (one static `fi_pack64` VM binary plus per-suite `.p64` bytecode files) across the 8 suites (29 workloads). Flags include `--vm-flags auto\|default\|fi6\|o3`, `--vm-engine raw`, `--vm-ir fi\|rb64`, `--fi-only`, and `--summarize <jsonl>`. |
 | [`fi_pack64_rt.c`](fi_pack64_rt.c) | Static C99 runtime shim and driver that links the unmodified Lean-generated `Pack64VM` C objects and loads `.p64` bytecode at runtime. |
 | [`fi_suite_runner.c`](fi_suite_runner.c) | Static C99 runner for 7-column 3-lane manifests (`ABCCBA` palindrome rounds) or 6-column 2-lane manifests (`--lanes clang,leanqbe`). Pins to one Socket-0 core, checks exit-code / `bench_rc` / verdict / checksum parity, emits JSONL rows. |
 | [`analyze_c0_8suite.py`](analyze_c0_8suite.py) | Summarizes `fi_suite_runner` 2-lane JSONL into median / min / trimmed-mean tables, LeanQbe/clang ratios, 8-suite geomeans, and parity counts. |
@@ -97,6 +97,7 @@ No full-archive `Pack64VM` Mode B2 results are checked in; published Kissat full
 | [`test_asm_census.py`](test_asm_census.py) | `asm_census.py`, `dup_edge_blocks.py`, `c0_8suite_profile.py` |
 | [`test_c0_8suite_kit.py`](test_c0_8suite_kit.py) | `stage_c0_8suite_static.py`, 2-lane `fi_suite_runner.c`, `bench_util.py`, `analyze_c0_8suite.py` |
 | [`test_fi_8suite_kit.py`](test_fi_8suite_kit.py) | `stage_fi_8suite_static.py`, 3-lane `fi_suite_runner.c`, `fi_pack64_rt.c` |
+| [`test_check_fi_raw_gate.py`](test_check_fi_raw_gate.py) | `check_fi_raw_gate.py` raw-mode manifest, parity/GM, and `--wrap` probe checks |
 | [`test_devrez_ab_gate.py`](test_devrez_ab_gate.py) | `devrez_ab_gate.py` and `bench/kissat/check_lockstep_table.py` (DevRez/SSH mocked) |
 | [`test_sundance_devrez_kit.py`](test_sundance_devrez_kit.py) | `remote_sundance_runner.c`, `stage_sundance_static.py`, `run_devrez.sh` guards |
 | [`test_sundance_devrez.py`](test_sundance_devrez.py) | `bench/sundance/run_devrez.sh` pre-launch hardening (no leases acquired) |

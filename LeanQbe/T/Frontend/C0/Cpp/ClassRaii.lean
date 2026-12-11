@@ -49,124 +49,13 @@ open LeanQbe.T.Frontend.C0
 /-! ## Pass 1b: Out-of-Line Resolution & `collectClasses` -/
 
 private def paramTypesEq (a b : List ParamDecl) : Bool :=
-  a.length == b.length &&
-  (a.zip b).all fun (pa, pb) => { pa.ty with isConst := false } == { pb.ty with isConst := false }
-
-private def clsScopeUsings (sym : SymbolTable) (ci : ClassInfo) : ScopeUsings :=
-  (sym.activeUsings ci.nsPath).merge { typeAliases := ci.typeAliases }
-
-private def resolveParamListInCls (sym : SymbolTable) (ci : ClassInfo) (desc : String)
-    (ps : List ParamDecl) : Except String (List ParamDecl) := do
-  let us := clsScopeUsings sym ci
-  ps.mapM fun p => do
-    let rty ← resolveTypeInScope sym ci.nsPath us p.ty
-    if rty.hasAuto then
-      throw s!"C++0 does not allow 'auto' in parameter type of '{desc}'"
-    pure { p with ty := rty }
-
-private def resolveClassDeclSigs (sym : SymbolTable) (cd : ClassDecl) :
-    Except String ClassDecl := do
-  let some ci := sym.classes.get? cd.name
-    | throw s!"unknown class '{cd.name}' during collectClasses"
-  let us := clsScopeUsings sym ci
-  let methods' ← cd.methods.mapM fun m => do
-    let rret ← resolveTypeInScope sym ci.nsPath us m.retTy
-    if rret.hasAuto then
-      throw s!"C++0 does not allow 'auto' in return type of '{cd.name}::{m.name}'"
-    let rps ← resolveParamListInCls sym ci s!"{cd.name}::{m.name}" m.params
-    pure { m with retTy := rret, params := rps }
-  let ctors' ← cd.ctors.mapM fun c => do
-    let rps ← resolveParamListInCls sym ci s!"{cd.name}::{cd.name}" c.params
-    pure { c with params := rps }
-  pure { cd with methods := methods', ctors := ctors' }
+  paramTypesEqCore true a b
 
 /-- Resolve in-class method/ctor signatures and merge out-of-line `Cls::m`, `Cls::Cls`, and
 `Cls::~Cls` definitions into their corresponding `ClassDecl`. -/
-def resolveAndMergeClasses (sym : SymbolTable) (unit : CppUnit) : Except String CppUnit := do
-  let mut clsMap : Std.HashMap String ClassDecl := {}
-  for d in unit.decls do
-    if let .classDecl cd := d then
-      if !cd.isForwardDecl then
-        let cd' ← resolveClassDeclSigs sym cd
-        clsMap := clsMap.insert cd.name cd'
-  for d in unit.decls do
-    match d with
-    | .fnDecl fd =>
-      if let some [clsCanon] := fd.qualClass then
-        let some cd := clsMap.get? clsCanon
-          | throw s!"unknown class '{clsCanon}' in out-of-line method '{fd.name}'"
-        let idx? := cd.methods.findIdx? fun m =>
-          m.name == fd.name && m.isConst == fd.isConstMethod && paramTypesEq m.params fd.params
-        let some idx := idx?
-          | throw (s!"out-of-line method '{clsCanon}::{fd.name}' does not match any " ++
-              s!"declaration in class '{clsCanon}' (check signature and 'const' qualifier)")
-        let orig := cd.methods[idx]!
-        if orig.body.isSome && fd.body.isSome then
-          throw s!"duplicate definition of method '{clsCanon}::{fd.name}'"
-        if orig.retTy != fd.retTy then
-          throw (s!"out-of-line method '{clsCanon}::{fd.name}' return type " ++
-            "does not match declaration")
-        let mergedParams := (orig.params.zip fd.params).map fun (op, fp) => {
-          op with
-          name := fp.name.orElse (fun () => op.name)
-          defaultVal := op.defaultVal.orElse (fun () => fp.defaultVal)
-        }
-        let mergedM : MethodDecl := {
-          orig with
-          params := mergedParams
-          body := fd.body.orElse (fun () => orig.body)
-          isInline := orig.isInline || fd.isInline
-          pragmas := orig.pragmas ++ fd.pragmas
-        }
-        clsMap := clsMap.insert clsCanon { cd with methods := cd.methods.set idx mergedM }
-    | .outOfLineCtor [clsCanon] ctor =>
-      let some cd := clsMap.get? clsCanon
-        | throw s!"unknown class '{clsCanon}' in out-of-line constructor"
-      let idx? := cd.ctors.findIdx? fun c => paramTypesEq c.params ctor.params
-      let some idx := idx?
-        | throw s!"out-of-line constructor '{clsCanon}::{clsCanon}' matches no in-class declaration"
-      let orig := cd.ctors[idx]!
-      if orig.isDeleted then
-        throw s!"cannot define deleted constructor of '{clsCanon}'"
-      if orig.body.isSome && ctor.body.isSome then
-        throw s!"duplicate definition of constructor '{clsCanon}::{clsCanon}'"
-      let mergedParams := (orig.params.zip ctor.params).map fun (op, fp) => {
-        op with
-        name := fp.name.orElse (fun () => op.name)
-        defaultVal := op.defaultVal.orElse (fun () => fp.defaultVal)
-      }
-      let mergedC : CtorDecl := {
-        orig with
-        params := mergedParams, inits := ctor.inits
-        body := ctor.body.orElse (fun () => orig.body)
-        isInline := orig.isInline || ctor.isInline
-      }
-      clsMap := clsMap.insert clsCanon { cd with ctors := cd.ctors.set idx mergedC }
-    | .outOfLineDtor [clsCanon] dtor =>
-      let some cd := clsMap.get? clsCanon
-        | throw s!"unknown class '{clsCanon}' in out-of-line destructor"
-      let some orig := cd.dtor
-        | throw s!"out-of-line destructor '{clsCanon}::~{clsCanon}' has no in-class declaration"
-      if orig.body.isSome && dtor.body.isSome then
-        throw s!"duplicate definition of destructor '{clsCanon}::~{clsCanon}'"
-      let mergedD : DtorDecl := {
-        orig with
-        body := dtor.body.orElse (fun () => orig.body)
-        isInline := orig.isInline || dtor.isInline
-      }
-      clsMap := clsMap.insert clsCanon { cd with dtor := some mergedD }
-    | _ => pure ()
-  let mut out : List CppDecl := []
-  for d in unit.decls do
-    match d with
-    | .classDecl cd =>
-      if cd.isForwardDecl then out := out ++ [d]
-      else out := out ++ [.classDecl (clsMap.getD cd.name cd)]
-    | .fnDecl fd =>
-      if fd.qualClass.isNone then out := out ++ [d]
-    | .outOfLineCtor _ _ | .outOfLineDtor _ _ => pure ()
-    | other => out := out ++ [other]
-  pure { decls := out }
+def resolveAndMergeClasses (sym : SymbolTable) (unit : CppUnit) : Except String CppUnit :=
+  mergeOutOfLineIntoClasses sym unit (ignoreTopParamConst := true) (rejectPureVirtual := false)
+    (clsErrCtx := "during collectClasses")
 
 private partial def qualTypeHasDtor (sym : SymbolTable) (qt : QualType) : Bool :=
   match qt.ty with

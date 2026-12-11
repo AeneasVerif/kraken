@@ -4,18 +4,14 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import Bao1xNetlist.JitCecCore
-public import Bao1xNetlist.AriscaMulBridge
 public import Bao1xNetlist.Sha256Attest
 public import Bao1xNetlist.WrapperAudit
 public import Bao1xNetlist.WholeAttest
-public import Bao1xNetlist.Layer4Bridge
-public import Bao1xNetlist.ZeroGapBridge
-public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.WholeChipAlign
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.ZeroGapCore
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xEndToEnd
 public import LeanQbe.T.Examples.Cec.Netlist.RMapBijectivity
 public import LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge
 public import LeanQbe.T.Examples.Cec.ElabAigNative.Cert
@@ -36,13 +32,14 @@ meta import Bao1xNetlist.AriscaMulBridge
 meta import Bao1xNetlist.Sha256Attest
 meta import Bao1xNetlist.WrapperAudit
 meta import Bao1xNetlist.WholeAttest
-meta import Bao1xNetlist.Layer4Bridge
 meta import Bao1xNetlist.ZeroGapBridge
 meta import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.WholeChipAlign
 meta import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.StdCellsSeq
 meta import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit
 meta import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts
 meta import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.ZeroGapCore
+meta import LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems
+meta import LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xEndToEnd
 meta import Tier1.Host.CecX64
 meta import Tier1.Host.AriscaWasmX64
 meta import Tier1.Host.X64
@@ -75,8 +72,8 @@ Opt-in live-silicon whole-chip theorem module (kept separate from `@[default_tar
 When built with `BAOCHIP_NETLIST_DIR` pointing at taped-out `vex-redacted-clean.v` (fallback
 `/tmp/bao1x_netlist`), executes ALL **`8` verified x86-64 JIT images** in-process with **zero
 external CLI binaries** and **ZERO `FrontEndLowering` / `NativeLayer4Lowering` hypotheses**:
-1. **`NativeHmacHkdf` (`sha256HashProc` × `2`):** fail-closed SHA-256 verification of
-   `vex-redacted-clean.v` and `Cells/tsmc_seq_wrappers.v`.
+1. **`NativeHmacHkdf` (`sha256HashProc` × `1`):** fail-closed SHA-256 verification of
+   `vex-redacted-clean.v` (`Cells/tsmc_seq_wrappers.v` is already attested by `Sha256Attest`).
 2. **Kernel `BijectiveRMap 11548` (`RMapBijectivity.PackedPerm16k`):** proves
    `Live.bijective_rmap_11548 : BijectiveRMap 11548 Live.rmap` directly in Lean's kernel
    (`<= std3`, `0` `_native_obs`).
@@ -99,12 +96,13 @@ external CLI binaries** and **ZERO `FrontEndLowering` / `NativeLayer4Lowering` h
    lanes, and `6` negative-control mutants.
 9. Invokes **`ZeroGapBridge.declareLiveWholeChipCertZeroGap`** to declare the **100% CLOSED,
    ZERO-HYPOTHESIS GROUND THEOREM** **`Live.baochip1x_silicon_verified`** (and alias
-   `Live.silicon_correctness`), audited strictly **`<= std3` + `112` `_native_obs` ONLY**
+   `Live.silicon_correctness`), audited strictly **`<= std3` + `110` `_native_obs` ONLY**
    (`8` JIT images, `0` custom axioms, `0` `FrontEndLowering`).
 -/
 
 set_option autoImplicit false
 set_option maxHeartbeats 8000000
+set_option maxRecDepth 2048
 set_option leanqbe.exec.policy "auto"
 set_option leanqbe.exec.interpFuel 200000000
 
@@ -144,7 +142,6 @@ open AriscaMulBridge
 open Sha256Attest
 open WholeAttest
 open Layer4Core
-open Layer4Bridge
 open ZeroGapCore
 open ZeroGapBridge
 open WholeChipAlign
@@ -164,14 +161,6 @@ private def locateNetlistPath : IO String := do
   let fallback := "/tmp/bao1x_netlist/vex-redacted-clean.v"
   if ← System.FilePath.pathExists fallback then return fallback
   throw <| IO.userError "LiveWholeChip: vex-redacted-clean.v not found; set BAOCHIP_NETLIST_DIR"
-
-private def locateWrappersPath : IO String := do
-  let cands :=
-    [ "../LeanQbe/T/Examples/Quartz/Bao1x/Netlist/Cells/tsmc_seq_wrappers.v"
-    , "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/Cells/tsmc_seq_wrappers.v"
-    , "Cells/tsmc_seq_wrappers.v" ]
-  for p in cands do if ← System.FilePath.pathExists p then return p
-  throw <| IO.userError "LiveWholeChip: could not locate Netlist/Cells/tsmc_seq_wrappers.v"
 
 private def tsmcCellMap : Std.HashMap String CellKind :=
   StdCellsSeq.tsmcEntries.foldl (fun m (nm, k) => m.insert nm k) {}
@@ -304,7 +293,12 @@ private def elabFullCramAxiFromBytes (nlBytes cwBytes : ByteArray) : IO FullChip
         | .const b => .ok (.const b) | .net x => .ok (.net x) | e => .error s!"probe {repr e}"
       | none => .error s!"missing probe drv {id}"
     | none => .error s!"missing probe sig {pIdx}"
-  let keptDrvs := nlProbe.drivers.filter fun d => !probeOutIds.contains d.outId
+  let mut icgQIds : Std.HashSet NetId := {}
+  for k in [:icgs.length] do
+    if let .net qId ← IO.ofExcept (resolveProbe (4 * k + 3)) then
+      icgQIds := icgQIds.insert qId
+  let keptDrvs := nlProbe.drivers.filter fun d =>
+    !probeOutIds.contains d.outId && !icgQIds.contains d.outId
   let mut existingOutIds : Std.HashSet NetId := keptDrvs.foldl (fun s d => s.insert d.outId) {}
   let mut extraDrvs : Array CombNetDriver := Array.mkEmpty (2 * icgs.length)
   let mut nextNetId := nlProbe.numNets
@@ -557,13 +551,10 @@ private def runAttestBaochip1xWholeChip : MetaM Unit := do
   let liveNs := `LiveWholeChip.Live
   -- 1. Verified native x86-64 SHA-256 attestation (`NativeHmacHkdf`)
   let nlBytes ← IO.FS.readBinFile (← locateNetlistPath)
-  let cwBytes ← IO.FS.readBinFile (← locateWrappersPath)
+  let cwBytes ← IO.FS.readBinFile (← Sha256Attest.locateNetlistAsset "Cells/tsmc_seq_wrappers.v")
   declareLiveSha256Thm (liveNs ++ `vexRedactedClean_bytes)
     (liveNs ++ `vexRedactedClean_sha256_verified)
     nlBytes ``sha256_vexRedactedClean sha256_vexRedactedClean
-  declareLiveSha256Thm (liveNs ++ `tsmcSeqWrappers_bytes)
-    (liveNs ++ `tsmcSeqWrappers_sha256_verified)
-    cwBytes ``sha256_tsmcSeqWrappers sha256_tsmcSeqWrappers
   let tSha := (← IO.monoMsNow) - t0
 
   -- 2. Elaborate 11,548-FF netlist + kernel `BijectiveRMap 11548` + `ELAG` + `VSP1`
@@ -636,10 +627,9 @@ private def runAttestBaochip1xWholeChip : MetaM Unit := do
   let (gGoldShell, gGoldLanes) ← IO.ofExcept <| buildGoldMul1ShellAndLanes gGold mul1GoldIdxs
   let (gImplShell, gImplLanes) ← IO.ofExcept <| buildImplMul1ShellAndLanes e gGold.I gGold.O
     implPiToGoldPi goldPoToImplPo mul1ImplIdxs fullRMap
-  let (pG, goldCutBA) ←
-    IO.ofExcept <| buildMulCutWitnessFromAigerSeq gGold gGoldShell gGoldLanes mul1GoldIdxs
-  let (pI, implCutBA) ←
-    IO.ofExcept <| buildMulCutWitnessFromAigerSeq gImpl gImplShell gImplLanes mul1ImplIdxs
+  let (pG, goldCutBA, pI, implCutBA) ← IO.ofExcept <|
+    NativeWitnessEmit.buildMulCutWitnessOnSubProb gGold gImpl gGoldShell gGoldLanes
+      gImplShell gImplLanes fullRMap mul1ImplIdxs (bundle.shards[47]'(by omega)).subProb
   let (shellOrigProb, shellOutsArr, shellLatchOutIdx) ←
     IO.ofExcept <| NativeWitnessEmit.fastBuildStepMiterProb gGoldShell gImplShell fullRMap
   let shellOutIdxs := mul1ImplIdxs.filterMap fun u => shellLatchOutIdx.getD u none
@@ -782,9 +772,22 @@ private def runAttestBaochip1xWholeChip : MetaM Unit := do
     let (mutNm, _, _, _) := mutData[i]!; let (_, hMutPost) := cecResults[48 + i]!
     addDecl <| .thmDecl { name := liveNs ++ mutNm, levelParams := []
                         , type := ← inferType hMutPost, value := hMutPost }
+  let mainC := mkConst (liveNs ++ `baochip1x_silicon_verified)
+  let mainTyW ← whnf (← inferType mainC)
+  let certLeft := mkApp3 (mkConst ``And.left) (mainTyW.getArg! 0) (mainTyW.getArg! 1) mainC
+  for (corNm, fnNm) in [
+    (`atpg_two_trace_noninterference, ``silicon_two_trace_atpg_noninterference),
+    (`silicon_runs_addMul32,
+      ``LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.bao1xSilicon_runs_addMul32_of_cert),
+    (`silicon_runs_sumArray32,
+      ``LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.bao1xSilicon_runs_sumArray32_of_cert) ] do
+    let corVal := mkApp5 (mkConst fnNm) (mkConst ``Baochip1xTcbRoot)
+      (mkConst (liveNs ++ `siliconStep)) rmapC (mkConst (liveNs ++ `invBit)) certLeft
+    addDecl <| .thmDecl
+      { name := liveNs ++ corNm, levelParams := [], type := ← inferType corVal, value := corVal }
   let imgs ← LeanQbe.Attest.loadedImages; let fms ← LeanQbe.Attest.loadedFlatModules
   IO.println <| s!"LiveWholeChip ZERO-GAP OK: 11,548/11,548 FF + {connPoCount} POs " ++
-    s!"(2 sha256 + kernel BijectiveRMap + VSP1 + ELAG + EMAP + MWW1(goldA={gGold.A}) + " ++
+    s!"(1 sha256 + kernel BijectiveRMap + VSP1 + ELAG + EMAP + MWW1(goldA={gGold.A}) + " ++
     s!"48 trim + 1 cover + 2 mulCut + 1 MCL1 + 48 cecProc rc=20 + 4 arisca rc=20 + 6 mut), " ++
     s!"imgs={imgs}, flat={fms}, sha={tSha}ms, gold={tGoldMs}ms, elabVsp={tElabAig}ms, " ++
     s!"prep={tPrep}ms, bound={tBound}ms, cover={tCover}ms, mulCut={tCut}ms, " ++
@@ -794,20 +797,18 @@ end
 
 /-! ## 4. Live Zero-Gap Ground Attestation, Turnkey Corollaries & Axiom Audit -/
 
+public section
 run_meta runAttestBaochip1xWholeChip
-
-/-- Turnkey zero-hypothesis 2-trace silicon ATPG noninterference corollary instantiated directly on
-`Live.baochip1x_silicon_verified.1` (`0` `FrontEndLowering` hypotheses!). -/
-public theorem Live.atpg_two_trace_noninterference :=
-  silicon_two_trace_atpg_noninterference Live.baochip1x_silicon_verified.1
+end
 
 #print axioms Live.bijective_rmap_11548
 #print axioms Live.vexRedactedClean_sha256_verified
-#print axioms Live.tsmcSeqWrappers_sha256_verified
 #print axioms Live.elab_aig_11548_verified
 #print axioms Live.baochip1x_silicon_verified
 #print axioms Live.silicon_correctness
 #print axioms Live.atpg_two_trace_noninterference
+#print axioms Live.silicon_runs_addMul32
+#print axioms Live.silicon_runs_sumArray32
 #print axioms Live.mut1_vex_to_xbar_sat_post
 #print axioms Live.mut2_soc_to_vex_irq_sat_post
 #print axioms Live.mut3_vex_to_sram_sat_post
@@ -827,16 +828,16 @@ run_meta do
       throwError "LiveWholeChip: Live.bijective_rmap_11548 has non-std3 axiom {ax}"
   auditStd3PlusNativeObs
     [``Live.baochip1x_silicon_verified, ``Live.silicon_correctness,
-     ``Live.atpg_two_trace_noninterference] 112
+     ``Live.atpg_two_trace_noninterference,
+     ``Live.silicon_runs_addMul32, ``Live.silicon_runs_sumArray32] 110
   auditStd3PlusNativeObs
     [ ``Live.vexRedactedClean_sha256_verified
-    , ``Live.tsmcSeqWrappers_sha256_verified
     , ``Live.elab_aig_11548_verified ] 1
   auditStd3PlusNativeObs
     [ ``Live.mut1_vex_to_xbar_sat_post, ``Live.mut2_soc_to_vex_irq_sat_post
     , ``Live.mut3_vex_to_sram_sat_post, ``Live.mut4_wfi_to_sleep_sat_post
     , ``Live.mut5_dbg_rst_sync_sat_post, ``Live.mut6_po_ibus_sat_post ] 1
   IO.println <| s!"LiveWholeChip ZERO-GAP AXIOM AUDIT OK: imgs={imgs}, flat={fms}, " ++
-    "kernel_bijective_rmap=std3, 112_obs_ground_thm, 0_FrontEndLowering, std3_plus_obs=true"
+    "kernel_bijective_rmap=std3, 110_obs_ground_thm, 0_FrontEndLowering, std3_plus_obs=true"
 
 end LiveWholeChip

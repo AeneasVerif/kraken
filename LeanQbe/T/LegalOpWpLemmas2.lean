@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.LegalOpWpLemmas2a
+import LeanQbe.T.StepSimp
 
 /-!
 # Legalization `legalOp_wp` semantic preservation for all `OpCode`s (Part 3b)
@@ -100,35 +101,17 @@ private theorem legalOp_fsh_widened_wp (target : LegalTarget)
       Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]
     omega
   refine emitCountMod_wp hn_pos hn_lt hceq fun cm hcm => ?_
-  cases isLeft <;> simp only [eq_self, Bool.false_eq_true, ↓reduceIte] at hwid ⊢
-  · rw [wp_let, op2_wp_eq, OpCode.wp_sub, wp_let, op2_wp_eq, OpCode.wp_lshr,
-      wp_let, op2_wp_eq, OpCode.wp_shl, wp_let, op2_wp_eq, OpCode.wp_or]
-    refine emitMaskToN_wp (Nat.le_of_lt hn_lt) rfl fun r hr => hk _ _ (TRel.cons ?_ TRel.nil) hw
+  cases isLeft <;> simp only [eq_self, Bool.false_eq_true, ↓reduceIte, t_step_simp] at hwid ⊢
+  · refine emitMaskToN_wp (Nat.le_of_lt hn_lt) rfl fun r hr => hk _ _ (TRel.cons ?_ TRel.nil) hw
     change (r.val, ()) = (BitVec.setWidth (target.widenWidth n) outVal, ())
     congr 1; rw [hr]; congr 1
-    simp only [Arg.val_var, Arg.val_imm, lift2, haeq, hbeq, hcm]
-    change BitVec.setWidth n
-      ((BitVec.setWidth (target.widenWidth n) b₁ >>>
-          ((BitVec.ofNat (target.widenWidth n) (c₁.toNat % n)).toNat % target.widenWidth n)) |||
-       (BitVec.setWidth (target.widenWidth n) a₁ <<<
-          ((BitVec.ofNat (target.widenWidth n) n -
-            BitVec.ofNat (target.widenWidth n) (c₁.toNat % n)).toNat %
-            target.widenWidth n))) = outVal
-    rw [hm1, hm2]; exact hwid
-  · rw [wp_let, op2_wp_eq, OpCode.wp_sub, wp_let, op2_wp_eq, OpCode.wp_shl,
-      wp_let, op2_wp_eq, OpCode.wp_lshr, wp_let, op2_wp_eq, OpCode.wp_or]
-    refine emitMaskToN_wp (Nat.le_of_lt hn_lt) rfl fun r hr => hk _ _ (TRel.cons ?_ TRel.nil) hw
+    simp only [t_step_simp, haeq, hbeq, hcm, hm1, hm2]
+    exact hwid
+  · refine emitMaskToN_wp (Nat.le_of_lt hn_lt) rfl fun r hr => hk _ _ (TRel.cons ?_ TRel.nil) hw
     change (r.val, ()) = (BitVec.setWidth (target.widenWidth n) outVal, ())
     congr 1; rw [hr]; congr 1
-    simp only [Arg.val_var, Arg.val_imm, lift2, haeq, hbeq, hcm]
-    change BitVec.setWidth n
-      ((BitVec.setWidth (target.widenWidth n) a₁ <<<
-          ((BitVec.ofNat (target.widenWidth n) (c₁.toNat % n)).toNat % target.widenWidth n)) |||
-       (BitVec.setWidth (target.widenWidth n) b₁ >>>
-          ((BitVec.ofNat (target.widenWidth n) n -
-            BitVec.ofNat (target.widenWidth n) (c₁.toNat % n)).toNat %
-            target.widenWidth n))) = outVal
-    rw [hm1, hm2]; exact hwid
+    simp only [t_step_simp, haeq, hbeq, hcm, hm1, hm2]
+    exact hwid
 
 private theorem legalOp_mulw_tail_wp (target : LegalTarget)
     {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
@@ -154,11 +137,9 @@ private theorem legalOp_mulw_tail_wp (target : LegalTarget)
           k ((lo, ()), (hi, ()), ())) m := by
   have _ := hn_pos
   refine emitMaskToN_wp (Nat.le_of_lt hn_lt) rfl fun lo hlo => ?_
-  rw [wp_let, op2_wp_eq, OpCode.wp_lshr, wp_let, op2_wp_eq, OpCode.wp_shl, wp_let, op2_wp_eq,
-    OpCode.wp_or]
+  simp only [t_step_simp] at hlo ⊢
   refine emitMaskToN_wp (Nat.le_of_lt hn_lt) rfl fun hi hhi => ?_
-  simp only [Arg.val_var] at hlo
-  simp only [Arg.val_var, Arg.val_imm, lift2] at hhi
+  simp only [t_step_simp] at hhi
   have hm1 : (BitVec.ofNat (target.widenWidth n) n).toNat % target.widenWidth n = n :=
     opWp_ofNat_toNat_mod hn_lt
   have hm2 :
@@ -230,10 +211,8 @@ private theorem legalZextBits_wp (target : LegalTarget) (hv : target.valid = tru
       rw [hcast _ heqw a'.val, haeq, BitVec.toNat_setWidth,
         Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le a₁.isLt hp1)]
     · have hltw : target.widenWidth m' < target.widenWidth n := Nat.lt_of_le_of_ne hmono heqw
-      simp only [heqw, ↓reduceDIte, hltw, ↓reduceIte]
-      rw [wp_let, op1_wp_eq, OpCode.wp_zext]
+      simp only [heqw, ↓reduceDIte, hltw, ↓reduceIte, t_step_simp]
       refine hk _ _ (TRel.cons ?_ TRel.nil) hwP
-      dsimp only [Arg.val]
       change (BitVec.setWidth (target.widenWidth n) a'.val, ()) =
         (BitVec.setWidth (target.widenWidth n) (BitVec.setWidth n a₁), ())
       congr 1; apply BitVec.eq_of_toNat_eq

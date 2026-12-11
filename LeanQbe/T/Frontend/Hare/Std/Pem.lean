@@ -392,11 +392,6 @@ private def pemNextNonWsSpecFn : FnSpec [.slice .u8, .size] .size :=
       sliceBytes s bs R m ∧ off.toNat ≤ bs.length ∧
       Q (BitVec.ofNat 64 (nextNonWsSpec bs off.toNat)) m
 
-local macro "hare_mem" : tactic =>
-  `(tactic| (
-    (try dsimp only [Tup.zip])
-    repeat first | exact .head _ | assumption | apply List.Mem.tail))
-
 local macro "hare_wf_pem" : tactic =>
   `(tactic| (
     (try dsimp only [Expr.seq, Expr.and_, Expr.or_, Expr.mkTagged, Expr.break_, Expr.doneLit,
@@ -1365,31 +1360,39 @@ private theorem pemB64Pad_wp {body dst : Val (.slice .u8)} {bs ds acc : List UIn
     dsimp only [b64BrkInv, Expr.Wp, Expr.mkTagged, CastOp.wp, List.length_nil, Nat.sub_self, unwind]
     exact hInv (by simp [hpad])
 
+private abbrev PemB64DisjPred (body dst : Val (.slice .u8)) (bs : List UInt8)
+    (Rb Rd : Mem 64 → Prop) : Prop :=
+  ∀ (i : Nat) (b : UInt8) (m' : Mem 64) (ds' : List UInt8),
+    i < ds'.length → sliceBytes body bs Rb m' → sliceBytes dst ds' Rd m' →
+    ∀ p : NonNullPtr, dst.data = some p →
+      sliceBytes body bs Rb
+        (LeanQbe.T.storeMem m' LeanQbe.T.i8 (p.addr + BitVec.ofNat 64 i) b.toBitVec)
+
+private abbrev PemB64ResPost (dst : Val (.slice .u8)) (bs ds : List UInt8)
+    (Rd : Mem 64 → Prop) (Q : Post PemB64ResTy) : Prop :=
+  match pemB64DecodeSpec bs with
+  | .invalid =>
+      ∀ m' ds', sliceBytes dst ds' Rd m' →
+        Q (ValTagged.inj (ts := [.size, errPemInvalid, errPemDstSmall]) (.there .here) ()) m' ∧
+        (ds.length < bs.length →
+          Q (ValTagged.inj (ts := [.size, errPemInvalid, errPemDstSmall])
+            (.there (.there .here)) ()) m')
+  | .ok out =>
+      if out.length ≤ ds.length then
+        ∀ m', sliceBytes dst (out ++ ds.drop out.length) Rd m' →
+          Q (ValTagged.inj (ts := [.size, errPemInvalid, errPemDstSmall]) .here
+            (BitVec.ofNat 64 out.length)) m'
+      else
+        ∀ m' ds', sliceBytes dst ds' Rd m' →
+          Q (ValTagged.inj (ts := [.size, errPemInvalid, errPemDstSmall])
+            (.there (.there .here)) ()) m'
+
 private theorem pemB64FullStep_wp {body dst : Val (.slice .u8)} {bs ds acc restFilt : List UInt8}
     {Rb Rd : Mem 64 → Prop} {mc : Mem 64}
     {Inv : Post (.tuple [.size, .size])} {Q : Post PemB64ResTy} {A : AbortPost}
     {i3 out : Val .size} {c0 c1 c2 c3 : UInt8}
-    (hdisj : ∀ (i : Nat) (b : UInt8) (m' : Mem 64) (ds' : List UInt8),
-      i < ds'.length → sliceBytes body bs Rb m' → sliceBytes dst ds' Rd m' →
-      ∀ p : NonNullPtr, dst.data = some p →
-        sliceBytes body bs Rb
-          (LeanQbe.T.storeMem m' LeanQbe.T.i8 (p.addr + BitVec.ofNat 64 i) b.toBitVec))
-    (hQ : match pemB64DecodeSpec bs with
-      | .invalid =>
-          ∀ m' ds', sliceBytes dst ds' Rd m' →
-            Q (ValTagged.inj (ts := [.size, errPemInvalid, errPemDstSmall]) (.there .here) ()) m' ∧
-            (ds.length < bs.length →
-              Q (ValTagged.inj (ts := [.size, errPemInvalid, errPemDstSmall])
-                (.there (.there .here)) ()) m')
-      | .ok out =>
-          if out.length ≤ ds.length then
-            ∀ m', sliceBytes dst (out ++ ds.drop out.length) Rd m' →
-              Q (ValTagged.inj (ts := [.size, errPemInvalid, errPemDstSmall]) .here
-                (BitVec.ofNat 64 out.length)) m'
-          else
-            ∀ m' ds', sliceBytes dst ds' Rd m' →
-              Q (ValTagged.inj (ts := [.size, errPemInvalid, errPemDstSmall])
-                (.there (.there .here)) ()) m')
+    (hdisj : PemB64DisjPred body dst bs Rb Rd)
+    (hQ : PemB64ResPost dst bs ds Rd Q)
     (hbc : sliceBytes body bs Rb mc)
     (hdc : sliceBytes dst (acc.reverse ++ ds.drop acc.length) Rd mc)
     (hrel : match
@@ -1437,6 +1440,7 @@ private theorem pemB64FullStep_wp {body dst : Val (.slice .u8)} {bs ds acc restF
     IntTy.isSigned, IntTy.width, List.length_nil, Nat.sub_self, unwind]
   refine ⟨fun hsm => ?_, fun hnsm => ?_⟩
   · have hlt : ds.length - acc.length < 3 := pemB64_lt_of_ult hremD hsm
+    dsimp only [PemB64ResPost] at hQ
     cases htr : b64DecodeClean restFilt with
     | invalid =>
         rw [htr] at hrel; dsimp only at hrel; rw [hrel] at hQ
@@ -1480,31 +1484,76 @@ private theorem pemB64FullStep_wp {body dst : Val (.slice .u8)} {bs ds acc restF
     | ok tail =>
         rw [htr] at hrel; dsimp only at hrel ⊢; simpa [o0, o1, o2, List.append_assoc] using hrel
 
+private theorem pemB64PadTail_wp {body dst : Val (.slice .u8)} {bs ds acc tail : List UInt8}
+    {Rb Rd : Mem 64 → Prop} {mc : Mem 64} {Inv : Post (.tuple [.size, .size])}
+    {Q : Post PemB64ResTy} {A : AbortPost} {i3 out : Val .size} {i3N : Nat}
+    (ck mask : UInt8) (hneed64 : tail.length < 2 ^ 64)
+    {onStore : Expr Val Label FnSpec PemB64ResTy (.tuple [.size, .size])}
+    (hQ : PemB64ResPost dst bs ds Rd Q) (hbc : sliceBytes body bs Rb mc)
+    (hdc : sliceBytes dst (acc.reverse ++ ds.drop acc.length) Rd mc)
+    (hrel : match
+        (if (ck &&& mask) != 0 || nextNonWsSpec bs (i3N + 1) < bs.length then
+           PemB64Result.invalid
+         else PemB64Result.ok tail) with
+      | .invalid => pemB64DecodeSpec bs = .invalid
+      | .ok t => pemB64DecodeSpec bs = .ok (acc.reverse ++ t))
+    (hi3p1 : (i3 + 1#64).toNat = i3N + 1) (hi3Le : i3N + 1 ≤ bs.length)
+    (haccLe : acc.length ≤ ds.length) (houtEq : out.toNat = acc.length)
+    (hremD : (dst.len - out).toNat = ds.length - acc.length)
+    (hOk : dst.len.toNat = ds.length → tail.length ≤ ds.length - acc.length →
+      out + BitVec.ofNat 64 tail.length = BitVec.ofNat 64 (acc.reverse ++ tail).length →
+      (∀ m', sliceBytes dst ((acc.reverse ++ tail) ++
+          ds.drop (acc.reverse ++ tail).length) Rd m' →
+        Q (ValTagged.inj (ts := [.size, errPemInvalid, errPemDstSmall]) .here
+          (BitVec.ofNat 64 (acc.reverse ++ tail).length)) m') →
+      Expr.Wp [] Inv Q A onStore mc) :
+    Expr.Wp [] Inv Q A
+      (ifₕ (bitAnd (.var ck.toBitVec) (u8 mask.toBitVec) !=ₕ u8 0#8) thenₕ b64BrkInv (0, Q)
+       elseₕ ifₕ (call2 pemNextNonWsSpecFn (.var body) (.var i3 +ₕ size 1#64) <ₕ
+           .var body.len) thenₕ b64BrkInv (0, Q)
+       elseₕ ifₕ (.var dst.len -ₕ .var out <ₕ size (BitVec.ofNat 64 tail.length)) thenₕ
+           b64BrkSmall (0, Q)
+       elseₕ onStore) mc := by
+  have hlenD := hdc.1
+  simp only [List.length_append, List.length_reverse, List.length_drop,
+    Nat.add_sub_cancel' haccLe] at hlenD
+  dsimp only [PemB64ResPost] at hQ
+  refine pemB64Pad_wp ck mask tail.length hneed64 hbc hi3p1 hi3Le hremD
+    (fun hb => by
+      have hb' : ((ck &&& mask) != 0 || nextNonWsSpec bs (i3N + 1) < bs.length) = true := by
+        simpa using hb
+      simp only [hb', ↓reduceIte] at hrel; rw [hrel] at hQ; exact (hQ mc _ hdc).1)
+    (fun hpad htr hsm => by
+      simp only [hpad, htr, bne_self_eq_false, decide_false, Bool.or_self,
+        Bool.false_eq_true, ↓reduceIte] at hrel
+      rw [hrel] at hQ
+      have hnl : ¬ (acc.reverse ++ tail).length ≤ ds.length := by
+        simp only [List.length_append, List.length_reverse]
+        clear hQ hbc hdc hrel hOk; omega
+      simp only [hnl, ↓reduceIte] at hQ; exact hQ mc _ hdc)
+    (fun hpad htr hge => ?_)
+  simp only [hpad, htr, bne_self_eq_false, decide_false, Bool.or_self,
+    Bool.false_eq_true, ↓reduceIte] at hrel
+  rw [hrel] at hQ
+  have hle : (acc.reverse ++ tail).length ≤ ds.length := by
+    simp only [List.length_append, List.length_reverse]
+    clear hQ hbc hdc hrel hOk; omega
+  simp only [hle, ↓reduceIte] at hQ
+  have hlt : acc.length + tail.length < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (by simp only [List.length_append, List.length_reverse] at hle; omega)
+      (hlenD ▸ (dst.len.isLt : dst.len.toNat < 2 ^ 64))
+  have ho : out + BitVec.ofNat 64 tail.length = BitVec.ofNat 64 (acc.reverse ++ tail).length :=
+    BitVec.eq_of_toNat_eq (by
+      rw [BitVec.toNat_add, houtEq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hneed64,
+        BitVec.toNat_ofNat, List.length_append, List.length_reverse, Nat.mod_eq_of_lt hlt])
+  exact hOk hlenD hge ho hQ
+
 private theorem pemB64Pad2_wp {body dst : Val (.slice .u8)} {bs ds acc : List UInt8}
     {Rb Rd : Mem 64 → Prop} {mc : Mem 64}
     {Inv : Post (.tuple [.size, .size])} {Q : Post PemB64ResTy} {A : AbortPost}
     {i3 out : Val .size} {i3N : Nat} {c0 c1 c2 : UInt8}
-    (hdisj : ∀ (i : Nat) (b : UInt8) (m' : Mem 64) (ds' : List UInt8),
-      i < ds'.length → sliceBytes body bs Rb m' → sliceBytes dst ds' Rd m' →
-      ∀ p : NonNullPtr, dst.data = some p →
-        sliceBytes body bs Rb
-          (LeanQbe.T.storeMem m' LeanQbe.T.i8 (p.addr + BitVec.ofNat 64 i) b.toBitVec))
-    (hQ : match pemB64DecodeSpec bs with
-      | .invalid =>
-          ∀ m' ds', sliceBytes dst ds' Rd m' →
-            Q (ValTagged.inj (ts := [.size, errPemInvalid, errPemDstSmall]) (.there .here) ()) m' ∧
-            (ds.length < bs.length →
-              Q (ValTagged.inj (ts := [.size, errPemInvalid, errPemDstSmall])
-                (.there (.there .here)) ()) m')
-      | .ok out =>
-          if out.length ≤ ds.length then
-            ∀ m', sliceBytes dst (out ++ ds.drop out.length) Rd m' →
-              Q (ValTagged.inj (ts := [.size, errPemInvalid, errPemDstSmall]) .here
-                (BitVec.ofNat 64 out.length)) m'
-          else
-            ∀ m' ds', sliceBytes dst ds' Rd m' →
-              Q (ValTagged.inj (ts := [.size, errPemInvalid, errPemDstSmall])
-                (.there (.there .here)) ()) m')
+    (hdisj : PemB64DisjPred body dst bs Rb Rd)
+    (hQ : PemB64ResPost dst bs ds Rd Q)
     (hbc : sliceBytes body bs Rb mc)
     (hdc : sliceBytes dst (acc.reverse ++ ds.drop acc.length) Rd mc)
     (hrel : match
@@ -1527,42 +1576,15 @@ private theorem pemB64Pad2_wp {body dst : Val (.slice .u8)} {bs ds acc : List UI
          .sliceStore (.var dst) (.var out) (.var o0) ;ₕ
          .sliceStore (.var dst) (.var out +ₕ size 1#64) (.var o1) ;ₕ
          Expr.break_ (0, Q) (.mkTagged .here (.var out +ₕ size 2#64))) mc := by
-  have hlenD := hdc.1
-  simp only [List.length_append, List.length_reverse, List.length_drop,
-    Nat.add_sub_cancel' haccLe] at hlenD
   let o0 : UInt8 := (c0 <<< 2) ||| (c1 >>> 4)
   let o1 : UInt8 := (c1 <<< 4) ||| (c2 >>> 2)
-  refine pemB64Pad_wp c2 0x03 2 pemB64_n2_64 hbc hi3p1 hi3Le hremD
-    (fun hb => by
-      have hb' : ((c2 &&& 0x03) != 0 || nextNonWsSpec bs (i3N + 1) < bs.length) = true := by
-        simpa using hb
-      simp only [hb', ↓reduceIte] at hrel; rw [hrel] at hQ; exact (hQ mc _ hdc).1)
-    (fun hpad htr hsm => by
-      simp only [hpad, htr, bne_self_eq_false, decide_false, Bool.or_self,
-        Bool.false_eq_true, ↓reduceIte] at hrel
-      rw [hrel] at hQ
-      have hnl : ¬ (acc.reverse ++ [o0, o1]).length ≤ ds.length := by
-        simp only [List.length_append, List.length_reverse, List.length_cons, List.length_nil]
-        clear hdisj hQ hbc hdc hrel; omega
-      dsimp only [o0, o1] at hnl
-      simp only [hnl, ↓reduceIte] at hQ; exact hQ mc _ hdc)
-    (fun hpad htr hge => ?_)
-  simp only [hpad, htr, bne_self_eq_false, decide_false, Bool.or_self,
-    Bool.false_eq_true, ↓reduceIte] at hrel
-  rw [hrel] at hQ
-  have hle2 : (acc.reverse ++ [o0, o1]).length ≤ ds.length := by
-    simp only [List.length_append, List.length_reverse, List.length_cons, List.length_nil]
-    clear hdisj hQ hbc hdc hrel; omega
-  dsimp only [o0, o1] at hle2
-  simp only [hle2, ↓reduceIte] at hQ
+  refine pemB64PadTail_wp (tail := [o0, o1]) c2 0x03 pemB64_n2_64 hQ hbc hdc hrel hi3p1 hi3Le
+    haccLe houtEq hremD (fun hlenD hge ho2 hQok => ?_)
+  simp only [List.length_cons, List.length_nil, Nat.zero_add] at hge ho2
   have ⟨hs0, _, _⟩ := pemB64_step_bounds hlenD houtEq haccLe hboundD hge (Nat.zero_lt_succ 1)
   have ⟨hs1, hd1, ho1⟩ := pemB64_step_bounds hlenD houtEq haccLe hboundD hge (Nat.lt_succ_self 1)
   have hs0' : acc.length < ds.length := hs0
   have hd0 : out.toNat < dst.len.toNat := by rw [houtEq, hlenD]; exact hs0'
-  have h2acc : 2 + acc.length ≤ ds.length := Nat.add_le_of_le_sub haccLe hge
-  have hacc2 : acc.length + 2 ≤ ds.length := Nat.add_comm 2 acc.length ▸ h2acc
-  have hlt2 : acc.length + 2 < 2 ^ 64 := Nat.lt_of_le_of_lt hacc2 hboundD
-  have ho2 := pemB64_bv64_add_nat houtEq hlt2
   dsimp only [Expr.Wp, Expr.seq, BinOp.wp, Expr.mkTagged, CastOp.wp, shlWp, shrWp,
     evalShlExact, evalShrExact, IntTy.isSigned, IntTy.width, List.length_nil, Nat.sub_self, unwind]
   intro r1 h1 r2 h2 r3 h3 r4 h4
@@ -1573,38 +1595,15 @@ private theorem pemB64Pad2_wp {body dst : Val (.slice .u8)} {bs ds acc : List UI
     pemB64StoreStep hdisj (idx := out + 1#64) (acc := o0 :: acc) o1 ho1 hs1 hbm1 hdm1
   simp only [hd0, hd1, ↓reduceIte]
   refine ⟨pd0, hpd0, hok0, pd1, hpd1, hok1, ?_⟩
-  rw [show out + 2#64 = BitVec.ofNat 64 (acc.reverse ++ [o0, o1]).length from
-    BitVec.eq_of_toNat_eq (by
-      simp only [List.length_append, List.length_reverse, List.length_cons, List.length_nil,
-        Nat.zero_add]
-      rw [ho2, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt2])]
-  exact hQ _ (by simpa [List.append_assoc, o0, o1, Nat.add_assoc] using hdm2)
+  rw [ho2]
+  exact hQok _ (by simpa [List.append_assoc, o0, o1, Nat.add_assoc] using hdm2)
 
 private theorem pemB64Pad1_wp {body dst : Val (.slice .u8)} {bs ds acc : List UInt8}
     {Rb Rd : Mem 64 → Prop} {mc : Mem 64}
     {Inv : Post (.tuple [.size, .size])} {Q : Post PemB64ResTy} {A : AbortPost}
     {i3 out : Val .size} {i3N : Nat} {c0 c1 : UInt8}
-    (hdisj : ∀ (i : Nat) (b : UInt8) (m' : Mem 64) (ds' : List UInt8),
-      i < ds'.length → sliceBytes body bs Rb m' → sliceBytes dst ds' Rd m' →
-      ∀ p : NonNullPtr, dst.data = some p →
-        sliceBytes body bs Rb
-          (LeanQbe.T.storeMem m' LeanQbe.T.i8 (p.addr + BitVec.ofNat 64 i) b.toBitVec))
-    (hQ : match pemB64DecodeSpec bs with
-      | .invalid =>
-          ∀ m' ds', sliceBytes dst ds' Rd m' →
-            Q (ValTagged.inj (ts := [.size, errPemInvalid, errPemDstSmall]) (.there .here) ()) m' ∧
-            (ds.length < bs.length →
-              Q (ValTagged.inj (ts := [.size, errPemInvalid, errPemDstSmall])
-                (.there (.there .here)) ()) m')
-      | .ok out =>
-          if out.length ≤ ds.length then
-            ∀ m', sliceBytes dst (out ++ ds.drop out.length) Rd m' →
-              Q (ValTagged.inj (ts := [.size, errPemInvalid, errPemDstSmall]) .here
-                (BitVec.ofNat 64 out.length)) m'
-          else
-            ∀ m' ds', sliceBytes dst ds' Rd m' →
-              Q (ValTagged.inj (ts := [.size, errPemInvalid, errPemDstSmall])
-                (.there (.there .here)) ()) m')
+    (hdisj : PemB64DisjPred body dst bs Rb Rd)
+    (hQ : PemB64ResPost dst bs ds Rd Q)
     (hbc : sliceBytes body bs Rb mc)
     (hdc : sliceBytes dst (acc.reverse ++ ds.drop acc.length) Rd mc)
     (hrel : match
@@ -1625,41 +1624,12 @@ private theorem pemB64Pad1_wp {body dst : Val (.slice .u8)} {bs ds acc : List UI
          letₕ o0 := bitOr (.var c0.toBitVec <<ₕ u8 2#8) (.var c1.toBitVec >>ₕ u8 4#8);
          .sliceStore (.var dst) (.var out) (.var o0) ;ₕ
          Expr.break_ (0, Q) (.mkTagged .here (.var out +ₕ size 1#64))) mc := by
-  have hlenD := hdc.1
-  simp only [List.length_append, List.length_reverse, List.length_drop,
-    Nat.add_sub_cancel' haccLe] at hlenD
   let o0 : UInt8 := (c0 <<< 2) ||| (c1 >>> 4)
-  refine pemB64Pad_wp c1 0x0F 1 (Nat.lt_trans (Nat.lt_succ_self 1) pemB64_n2_64) hbc hi3p1
-    hi3Le hremD
-    (fun hb => by
-      have hb' : ((c1 &&& 0x0F) != 0 || nextNonWsSpec bs (i3N + 1) < bs.length) = true := by
-        simpa using hb
-      simp only [hb', ↓reduceIte] at hrel; rw [hrel] at hQ; exact (hQ mc _ hdc).1)
-    (fun hpad htr hsm => by
-      simp only [hpad, htr, bne_self_eq_false, decide_false, Bool.or_self,
-        Bool.false_eq_true, ↓reduceIte] at hrel
-      rw [hrel] at hQ
-      have hnl : ¬ (acc.reverse ++ [o0]).length ≤ ds.length := by
-        simp only [List.length_append, List.length_reverse, List.length_cons, List.length_nil]
-        clear hdisj hQ hbc hdc hrel; omega
-      dsimp only [o0] at hnl
-      simp only [hnl, ↓reduceIte] at hQ; exact hQ mc _ hdc)
-    (fun hpad htr hge => ?_)
-  simp only [hpad, htr, bne_self_eq_false, decide_false, Bool.or_self,
-    Bool.false_eq_true, ↓reduceIte] at hrel
-  rw [hrel] at hQ
-  have hle1 : (acc.reverse ++ [o0]).length ≤ ds.length := by
-    simp only [List.length_append, List.length_reverse, List.length_cons, List.length_nil]
-    clear hdisj hQ hbc hdc hrel; omega
-  dsimp only [o0] at hle1
-  simp only [hle1, ↓reduceIte] at hQ
-  have haccLt : acc.length < ds.length := by clear hdisj hQ hbc hdc hrel; omega
-  have hd0 : out.toNat < dst.len.toNat := by clear hdisj hQ hbc hdc hrel; omega
-  have h1acc : 1 + acc.length ≤ ds.length := Nat.add_le_of_le_sub haccLe hge
-  have hacc1 : acc.length + 1 ≤ ds.length := Nat.add_comm 1 acc.length ▸ h1acc
-  have hlt1 : acc.length + 1 < 2 ^ 64 := Nat.lt_of_le_of_lt hacc1
-    (hlenD ▸ (dst.len.isLt : dst.len.toNat < 2 ^ 64))
-  have ho1 := pemB64_bv64_add_nat houtEq hlt1
+  refine pemB64PadTail_wp (tail := [o0]) c1 0x0F (Nat.lt_trans (Nat.lt_succ_self 1) pemB64_n2_64)
+    hQ hbc hdc hrel hi3p1 hi3Le haccLe houtEq hremD (fun hlenD hge ho1 hQok => ?_)
+  simp only [List.length_cons, List.length_nil, Nat.zero_add] at hge ho1
+  have haccLt : acc.length < ds.length := by clear hdisj hbc hdc hrel hQok; omega
+  have hd0 : out.toNat < dst.len.toNat := by clear hdisj hbc hdc hrel hQok; omega
   dsimp only [Expr.Wp, Expr.seq, BinOp.wp, Expr.mkTagged, CastOp.wp, shlWp, shrWp,
     evalShlExact, evalShrExact, IntTy.isSigned, IntTy.width, List.length_nil, Nat.sub_self, unwind]
   intro r1 h1 r2 h2; rw [h1 pemB64_sh2, h2 pemB64_sh4]
@@ -1667,11 +1637,8 @@ private theorem pemB64Pad1_wp {body dst : Val (.slice .u8)} {bs ds acc : List UI
     pemB64StoreStep hdisj (idx := out) o0 houtEq haccLt hbc hdc
   simp only [hd0, ↓reduceIte]
   refine ⟨pd0, hpd0, hok0, ?_⟩
-  rw [show out + 1#64 = BitVec.ofNat 64 (acc.reverse ++ [o0]).length from
-    BitVec.eq_of_toNat_eq (by
-      simp only [List.length_append, List.length_reverse, List.length_cons, List.length_nil]
-      rw [ho1, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt1])]
-  exact hQ _ (by simpa [List.append_assoc, o0] using hdm1)
+  rw [ho1]
+  exact hQok _ (by simpa [List.append_assoc, o0] using hdm1)
 
 private theorem pemB64DecodeBody_wp :
     ∀ args m Q A, pemB64DecodeSpecFn args m Q A →

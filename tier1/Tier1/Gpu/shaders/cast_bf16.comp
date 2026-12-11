@@ -1,0 +1,129 @@
+#version 460
+#extension GL_EXT_shader_explicit_arithmetic_types_float64 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int16 : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+
+/*
+ * cast_bf16.comp - FP64 -> BF16 (packed uint16_t pairs in uint32_t) & FP32
+ * shadow converter with per-column exact squared norm (col_norm2) and
+ * per-column quantization L2 error bound (max_err_j = ||X_j - X_low_j||_2).
+ *
+ * Target: AMD RDNA 3.5 (gfx1150/gfx1151) & RDNA 4 (gfx120x), Wave32.
+ * Each workgroup (256 threads = 8 Wave32s) processes 1 column j of X (len n).
+ * Zero-TCB: untrusted Stage-1 preprocessing only.
+ */
+
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant) uniform Push {
+  uint n;
+  uint p;
+  uint write_f32; /* 1 => also populate x_f32 shadow */
+  uint reserved;
+} pc;
+
+layout(std430, set = 0, binding = 0) readonly buffer Xf64Buf {
+  double x_f64[]; /* column-major [p * n] */
+};
+
+layout(std430, set = 0, binding = 1) writeonly buffer Xbf16Buf {
+  uint x_bf16_packed[]; /* 2x BF16 per uint32, stride ((n+1)/2) per col */
+};
+
+layout(std430, set = 0, binding = 2) writeonly buffer Xf32Buf {
+  float x_f32[]; /* optional FP32 shadow [p * n] */
+};
+
+layout(std430, set = 0, binding = 3) writeonly buffer ColStatsBuf {
+  float col_norm2[]; /* [p] */
+};
+
+layout(std430, set = 0, binding = 4) writeonly buffer ColErrBuf {
+  float max_err_j[]; /* [p] = sqrt(sum_i (x_f64 - bf16_to_f32(x_bf16))^2) */
+};
+
+shared float s_norm2[8];
+shared float s_err2[8];
+
+/* Round-to-nearest-even FP32 -> BF16 (upper 16 bits of IEEE-754 binary32) */
+uint f32_to_bf16_rne(float v) {
+  uint bits = floatBitsToUint(v);
+  if ((bits & 0x7F800000u) == 0x7F800000u) {
+    /* NaN/Inf: preserve payload quiet bit if NaN */
+    return (bits >> 16u) | (((bits & 0x007FFFFFu) != 0u) ? 0x0040u : 0u);
+  }
+  uint lsb = (bits >> 16u) & 1u;
+  uint rounding_bias = 0x7FFFu + lsb;
+  return (bits + rounding_bias) >> 16u;
+}
+
+float bf16_to_f32(uint h) {
+  return uintBitsToFloat(h << 16u);
+}
+
+void main() {
+  uint j = gl_WorkGroupID.x;
+  if (j >= pc.p) {
+    return;
+  }
+  uint tid = gl_LocalInvocationID.x;
+  uint base = j * pc.n;
+  uint packed_stride = (pc.n + 1u) >> 1u;
+  uint pbase = j * packed_stride;
+
+  float acc_norm2 = 0.0;
+  float acc_err2 = 0.0;
+
+  /* Process pairs (2*k, 2*k+1) so each thread writes one aligned uint32 */
+  for (uint k = tid; k < packed_stride; k += 256u) {
+    uint i0 = k << 1u;
+    uint i1 = i0 + 1u;
+
+    double d0 = x_f64[base + i0];
+    float f0 = float(d0);
+    uint b0 = f32_to_bf16_rne(f0);
+    float q0 = bf16_to_f32(b0);
+    float e0 = float(d0 - double(q0));
+    acc_norm2 = fma(f0, f0, acc_norm2);
+    acc_err2 = fma(e0, e0, acc_err2);
+    if (pc.write_f32 != 0u) {
+      x_f32[base + i0] = f0;
+    }
+
+    uint b1 = 0u;
+    if (i1 < pc.n) {
+      double d1 = x_f64[base + i1];
+      float f1 = float(d1);
+      b1 = f32_to_bf16_rne(f1);
+      float q1 = bf16_to_f32(b1);
+      float e1 = float(d1 - double(q1));
+      acc_norm2 = fma(f1, f1, acc_norm2);
+      acc_err2 = fma(e1, e1, acc_err2);
+      if (pc.write_f32 != 0u) {
+        x_f32[base + i1] = f1;
+      }
+    }
+
+    x_bf16_packed[pbase + k] = (b0 & 0xFFFFu) | (b1 << 16u);
+  }
+
+  /* Wave32 subgroup reduction followed by 8-wave LDS reduction */
+  float w_norm2 = subgroupAdd(acc_norm2);
+  float w_err2 = subgroupAdd(acc_err2);
+  if (gl_SubgroupInvocationID == 0u) {
+    s_norm2[gl_SubgroupID] = w_norm2;
+    s_err2[gl_SubgroupID] = w_err2;
+  }
+  barrier();
+
+  if (tid == 0u) {
+    float tot_n2 = 0.0;
+    float tot_e2 = 0.0;
+    for (uint w = 0u; w < 8u; ++w) {
+      tot_n2 += s_norm2[w];
+      tot_e2 += s_err2[w];
+    }
+    col_norm2[j] = tot_n2;
+    max_err_j[j] = sqrt(max(tot_e2, 0.0));
+  }
+}

@@ -3,7 +3,9 @@ module
 public import LeanQbe.T.MainLemmas
 import LeanQbe.T.MainSplice
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.RegaLemmas3
+import LeanQbe.T.RegaLemmas3a
+import LeanQbe.T.RegaLemmas3b
+import LeanQbe.T.RegaLemmas3c
 public import LeanQbeTest.T.RegaLitmusTarget
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
@@ -468,7 +470,10 @@ private theorem assignSig_cons {t : Ty} {ts : List Ty} {loc : AbiReg Nat Nat t}
             List.not_mem_nil, or_false, decide_eq_true_eq] at hbw
           rcases hbw with rfl | rfl | rfl | rfl <;> decide
         exact ⟨gs', rfl, h', Or.inr ⟨n, rfl, hle⟩⟩
-  | float _ => cases h
+  | float _ =>
+    cases vs with
+    | nil => simp [Isa.assignSig] at h
+    | cons _ _ => simp [Isa.assignSig, isa, vecIsa, vecSlotWidth] at h
   | pair a b =>
     cases vs with
     | nil => cases h

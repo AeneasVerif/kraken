@@ -9,7 +9,7 @@ import LeanQbe.T.Logic.Rules
 import LeanQbe.T.WPGenLemmas
 import LeanQbe.T.OpsLemmas
 
-@[expose] public section
+public section
 
 /-!
 # Read-Only WP Proofs for `MulCutNative` v2 — Part C (Top-Level Linkage & Cut Coverage)
@@ -268,7 +268,7 @@ def checkShellPartSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
         Q (rc, ()) m
 
 /-- Top-level spec for `mul_cut_link_check(%buf0, %len0, %buf1, %len1, %buf2, %len2) -> l`. -/
-def mulCutLinkCheckSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+@[expose] def mulCutLinkCheckSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (buf0, len0, buf1, len1, buf2, len2, ()) m Q _ =>
     ∃ (bs0 bs1 bs2 : List UInt8) (R0 R1 R2 : Mem 64 → Prop),
       len0.toNat = bs0.length ∧ bs0.length < 2 ^ 48 ∧

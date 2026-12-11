@@ -541,4 +541,8 @@ deriving instance Repr for StructBindVar, CppType, QualType, CppFieldDecl, Templ
   CppConstTableDecl, ClassDecl, CppDecl, CppUnit
 end ReprInstances
 
+/-- Canonical namespace-qualified stem (`["a", "b", "f"]` -> `"a__b__f"`). -/
+def manglePath (path : List String) : String :=
+  String.intercalate "__" path
+
 end LeanQbe.T.Frontend.C0.Cpp

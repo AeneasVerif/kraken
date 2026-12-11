@@ -24,6 +24,8 @@ mutual
     | bool
     | int (signed : Bool) (bits : Nat)
     | f64
+    | v4f64
+    | v8f64
     | ptr (elem : C0Type)
     | array (elem : C0Type) (len : Option Nat)
     | structRef (name : String)

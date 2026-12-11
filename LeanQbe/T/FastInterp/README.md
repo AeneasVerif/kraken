@@ -2,7 +2,7 @@
 
 This subsystem provides two cleanly separated execution layers for verified LeanQbe IR programs:
 
-1. **Verified Pure-Bytecode VM ([`LeanQbe/T/FastInterp/`](.), `168` `.lean` files — `166` library modules re-exported by [`Hub.lean`](Hub.lean) plus [`Hub.lean`](Hub.lean) and [`BenchMain.lean`](BenchMain.lean); `193,998` `.lean` LOC):**
+1. **Verified Pure-Bytecode VM ([`LeanQbe/T/FastInterp/`](.), `168` `.lean` files — `166` library modules re-exported by [`Hub.lean`](Hub.lean) plus [`Hub.lean`](Hub.lean) and [`BenchMain.lean`](BenchMain.lean); `194,113` `.lean` LOC):**
    A **100% pure-bytecode** compiler and fuel-free interpreter (`Pack64VM`) with **zero JIT, zero
    native codegen of input programs, zero `unsafe`, zero `partial`, zero `sorry`, and zero custom
    axioms** (`≤ std3`). Input modules run strictly as data through four verified stages:
@@ -150,9 +150,9 @@ Every kernel proof below is checked with only Lean's three standard axioms (`pro
 
 | Layer / Mode | Axioms Minted | Key Theorems & Guards | Exact Trusted Computing Base (TCB) |
 | :--- | :---: | :--- | :--- |
-| **Pure `FastInterp` (`Pack64VM` + `Entry` + `CompileStack`)** | `0` (`≤ std3`) | [`CompileSoundCall`](CompileSoundCall.lean) (`compile_sound`), [`CompileStackSound`](CompileStackSound.lean) (`compileStack_sound`, `compileStack_opt_vm_sound`, `compileStack_pack64_sound`, `execPack64Stack_sound`), [`IrPrepassLemmas`](IrPrepassLemmas.lean) (`fiPrepass_ok`), [`SlotAllocLemmas`](SlotAllocLemmas.lean) (`slotAlloc_avm_sim`), [`FuseLemmas`](FuseLemmas.lean) (`fuse_sound`), [`VMLemmas`](VMLemmas.lean) (`stepSafe_eq_dstep`, `vm_refines`), [`Pack64Lemmas`](Pack64Lemmas.lean) (`pack_checkPacked_sound`, `runPackedSafe_eq_runSafe_u64`), [`Pack64StdKernelLemmas`](Pack64StdKernelLemmas.lean) (`stepPackLimbStd_sound`), [`MemKernelLemmas`](MemKernelLemmas.lean) (`checkMemSideTable_sound`), [`LimbAddKernelLemmas`](LimbAddKernelLemmas.lean), [`ScanKernelLemmas`](ScanKernelLemmas.lean), [`Pack64Float64Lemmas`](Pack64Float64Lemmas.lean), [`Entry`](Entry.lean) (`runFastInterpPacked_eq`, `runFastInterpPackedRc_post`), [`SolverInstances`](../Examples/FastInterp/SolverInstances.lean) | Lean 4 kernel (`≤ std3` proofs see pure-Lean definitions; `Verified6` bundles are conditional on runtime `FastInterp.compile = .ok P` and `hFit < USize.size`). Compiled runtime execution trusts Lean's compiler/runtime + `4` `@[extern c inline]` LE polyfills (`26` C lines) in [`ByteArrayLE.lean`](ByteArrayLE.lean) + out-of-kernel [`opt_pack64_c.py`](../../../scripts/opt_pack64_c.py) C rewrite (+ [`fi_pack64_rt.c`](../../../scripts/perf/fi_pack64_rt.c) for static ELF bundles) |
+| **Pure `FastInterp` (`Pack64VM` + `Entry` + `CompileStack`)** | `0` (`≤ std3`) | [`CompileSoundCall`](CompileSoundCall.lean) (`compile_sound`), [`CompileStackSound`](CompileStackSound.lean) (`compileStack_sound`, `compileStack_opt_vm_sound`, `compileStack_pack64_sound`, `execPack64Stack_sound`), [`IrPrepassLemmas`](IrPrepassLemmas.lean) (`fiPrepass_ok`), [`SlotAllocLemmas`](SlotAllocLemmas.lean) (`slotAlloc_avm_sim`), [`FuseLemmas`](FuseLemmas.lean) (`fuse_sound`), [`VMLemmas`](VMLemmas.lean) (`stepSafe_eq_dstep`, `vm_refines`), [`Pack64Lemmas`](Pack64Lemmas.lean) (`pack_checkPacked_sound`, `runPackedSafe_eq_runSafe_u64`), [`Pack64StdKernelLemmas`](Pack64StdKernelLemmas.lean) (`stepPackLimbStd_sound`), [`MemKernelLemmas`](MemKernelLemmas.lean) (`checkMemSideTable_sound`), [`LimbAddKernelLemmas`](LimbAddKernelLemmas.lean), [`ScanKernelLemmas`](ScanKernelLemmas.lean), [`Pack64Float64Lemmas`](Pack64Float64Lemmas.lean), [`Entry`](Entry.lean) (`runFastInterpPacked_eq`, `runFastInterpPackedRc_post`), [`SolverInstances`](../Examples/FastInterp/SolverInstances.lean) | Lean 4 kernel (`≤ std3` proofs see pure-Lean definitions; `Verified6` bundles are conditional on runtime `FastInterp.compile = .ok P` and `hFit < USize.size`). Compiled runtime execution trusts Lean's compiler/runtime + `4` `@[extern c inline]` LE polyfills (`26` C lines) in [`ByteArrayLE.lean`](ByteArrayLE.lean) over unmodified `leanc` C (+ [`fi_pack64_rt.c`](../../../scripts/perf/fi_pack64_rt.c) for static ELF bundles) |
 | **`runExec` `.kernelOnly`** | **`0`** (`≤ std3`) | [`Interp`](../Native/Interp.lean) (`interpModule_returns`, `interpModule_exists_returns`), verified inline by `#assert_std3` ([`Std3Guard`](../Native/Std3Guard.lean)) | Lean 4 kernel + `QbeUnit`/`NativeProc`/`Func.wp`/`interpFlatCallKernel` definitions only (**zero** Lean compiler/runtime, C, or CPU-ISA trust) |
-| **`runExec` `.interpOnly`** *(or `.auto` fallback)* | `1` (`_interp_obs`) | [`InterpCodec`](../Native/InterpCodec.lean) (`decodeFlatModule_encodeModuleToNat`, `InterpRealization.returns`), [`Interp`](../Native/Interp.lean) (`interpFlatCallBA_eq_interpFlatCall`, `interpFlatCall_returns`), [`AttestBridge`](AttestBridge.lean) (`pack64_opt_eq_interpFlatCallBA_of_func`) | `std3` + `1` narrow `_interp_obs` axiom + [`LeanQbeAttest.lean`](../../../attest/LeanQbeAttest.lean) (`138/150` code lines) + `TCB_RUNTIME_ENCODE` (`28/40` code lines in [`ExecConfigElab.lean`](../Native/ExecConfigElab.lean)) + [`Std3GuardElab.lean`](../Native/Std3GuardElab.lean) (`450/480` code lines) + `12` pure `Native/` runtime files (`0` `@[extern]`/`unsafe`) + Lean compiler/runtime (**zero C loader, CPU-ISA, or hook trust** — arbitrary `.interp` hooks are permanently sealed out of `LeanQbeAttest` and forbidden repo-wide by `native/check.sh`). Standalone [`AttestBridge`](AttestBridge.lean) (`pack64InterpHook`, `0` axioms) can be invoked directly outside `runExec` and adds `Pack64VM` + `ByteArrayLE` + `opt_pack64_c.py` to compiled runtime trust |
+| **`runExec` `.interpOnly`** *(or `.auto` fallback)* | `1` (`_interp_obs`) | [`InterpCodec`](../Native/InterpCodec.lean) (`decodeFlatModule_encodeModuleToNat`, `InterpRealization.returns`), [`Interp`](../Native/Interp.lean) (`interpFlatCallBA_eq_interpFlatCall`, `interpFlatCall_returns`), [`AttestBridge`](AttestBridge.lean) (`pack64_opt_eq_interpFlatCallBA_of_func`) | `std3` + `1` narrow `_interp_obs` axiom + [`LeanQbeAttest.lean`](../../../attest/LeanQbeAttest.lean) (`138/150` code lines) + `TCB_RUNTIME_ENCODE` (`28/40` code lines in [`ExecConfigElab.lean`](../Native/ExecConfigElab.lean)) + [`Std3GuardElab.lean`](../Native/Std3GuardElab.lean) (`450/480` code lines) + `12` pure `Native/` runtime files (`0` `@[extern]`/`unsafe`) + Lean compiler/runtime (**zero C loader, CPU-ISA, or hook trust** — arbitrary `.interp` hooks are permanently sealed out of `LeanQbeAttest` and forbidden repo-wide by `native/check.sh`). Standalone [`AttestBridge`](AttestBridge.lean) (`pack64InterpHook`, `0` axioms) can be invoked directly outside `runExec` and adds `Pack64VM` + `ByteArrayLE` to compiled runtime trust |
 | **`runExec` `.auto` (native) / `.nativeOnly`** | `1` (`_native_obs`) | [`Portable`](../Native/Portable.lean) (`Realization.returns`, `NativeProc.post_of_returns`), [`X64/ByteSem`](../../Claims/X64/ByteSem.lean), [`Arm64/ByteSem`](../../Claims/Arm64/ByteSem.lean), `qbe_realize` (`abiClean`, `noBareRelLabelProg`) | All `.interpOnly` TCB (minus `Interp*`) **plus** [`LeanQbeNative.lean`](../../../native/LeanQbeNative.lean) (`23/40` C lines, `7` `private` externs), OS `mmap`/`mprotect`/W^X/icache, physical CPU, and pinned `byteSem` (`Kraken.{X64,AArch64}` + Intel XED / Arm XML tables) |
 | **`probeExec` / `probeExecBatch`** | **`0`** | `kCheckProbes`, `Std3Guard.ensureStd3ClosedOfTypeIn`, `verifyReal` / `kInterpTarget` | Same execution stack as `runExec`, but **never mints an axiom** (results cannot directly close Lean proof goals without a separate verified checker) |
 
@@ -176,12 +176,13 @@ Every kernel proof below is checked with only Lean's three standard axioms (`pro
     `.c.o` objects it enforces a single opcode `jmp *` jump table (`.rodata ≥ 0x200` / `0x400`), a
     non-straddling 64-byte `runPackedLoop` dispatch header (`STRADDLE_64B=NO`), and zero forbidden
     out-of-line calls (`Mem`/`Frame`/`ByteArrayLE`/`uget`/`uset`) inside hot VM symbols.
-- **No JIT inside `FastInterp` (out-of-kernel `opt_pack64_c.py` C rewrite):** `Pack64VM` never
-  generates native code for input programs. Optional [`scripts/opt_pack64_c.py`](../../../scripts/opt_pack64_c.py)
-  defaults to `--mode 256`, rewriting Lean's generic `runPackedLoop` C `if`-ladder into a **256-way
-  direct-threaded computed-goto (`goto *_p64_jt[...]`)** on GCC/Clang (falling back to ISO C
-  `switch` on non-GNU compilers or `--mode switch256`/`128`, with zero input-program knowledge); it
-  sits outside kernel proofs alongside custom LLVM flags in `lakefile.toml` and `fi_pack64_rt.c`.
+- **No JIT inside `FastInterp` (unmodified `leanc` C):** `Pack64VM` never generates native code for
+  input programs. Canonical execution compiles the unmodified `leanc`-generated C directly
+  (`-O3 -flto=thin -fno-semantic-interposition`, enforced by
+  [`check_fi_raw_gate.py`](../../../scripts/perf/check_fi_raw_gate.py) and
+  [`check_pack64_vm.py`](../../../scripts/check_pack64_vm.py), alongside
+  [`fi_pack64_rt.c`](../../../scripts/perf/fi_pack64_rt.c) for static ELF bundles; the legacy
+  `opt_pack64_c.py` C rewriter has been retired).
 - **Supported `FastInterp` fragment exclusions & unwired kernels:** `Module.fiSupported` requires
   `M.externs = []`, unique function names, well-scoped `TFlat`, and scalar `≤ 64`-bit types (`bool`,
   `.bits n` with `n ≤ 64`, memory widths `1/2/4/8` B). It excludes `.float`, `.pair`/SIMD vectors,
@@ -213,30 +214,29 @@ Every kernel proof below is checked with only Lean's three standard axioms (`pro
 
 ## Grounded Metrics & Verification Commands
 
-- **Live counts, `.olean` diet, & static TCB budgets (at `c2a2d7d0d`):**
-  - `LeanQbe/T/FastInterp/`: **`168`** `.lean` files (`193,998` `.lean` LOC; `169` total w/ README);
+- **Live counts, `.olean` diet, & static TCB budgets (at `415d4a2c6`):**
+  - `LeanQbe/T/FastInterp/`: **`168`** `.lean` files (`194,113` `.lean` LOC; `169` total w/ README);
     `LeanQbe/T/Examples/FastInterp/`: **`32`** `.lean` files (`14,988` LOC, wiring `7` base-0 solver
     suites in `SolverInstances` + `VibesatFi`, `BigNumFiPrepass`, `BenchCollatz`, plus
     `WasmShowcase` & `GrindCheckers`).
-  - **`.olean` diet wave (`db0fff18f`, `36025088d`, `535d1ea44`):** `perf/r63-fastinterp-kernels-olean-diet` cut
+  - **`.olean` diet wave (`db0fff18f`, `36025088d`, `535d1ea44`, `1d22a7947`, `ccf59eb95`):** `perf/r63-fastinterp-kernels-olean-diet` cut
     `42.90 MB` (`-87.4%`) public `.olean` (`49.10 → 6.20 MB`, `-97.5%` `RlzMB`, `0` split/simp
     bombs, `176/176` API parity) across `7` fused-kernel modules; `perf/r68-fastinterp-slot-rel-diet`
     cut `31.10 MiB` (`-95.90%`) public `.olean` (`32.43 → 1.33 MiB`, `-97.46%` `.ir`, `congr_eq`
     `430 → 6`, cold elab `1.72×` faster) across `5` non-kernel lemma modules (`SlotAllocLemmas`,
-    `SlotAllocSpecLemmas`, `RelLemmas`, `CallBankLiveLemmas`, `CleanJmpLemmas`); and
-    `perf/r69-fastinterp-memkernels-diet` (`535d1ea44`) cut `17.98 MiB` (`-74.0%`) public `.olean`
+    `SlotAllocSpecLemmas`, `RelLemmas`, `CallBankLiveLemmas`, `CleanJmpLemmas`); `perf/r69-fastinterp-memkernels-diet` (`535d1ea44`) cut `17.98 MiB` (`-74.0%`) public `.olean`
     (`24.28 → 6.30 MiB`; `FuseLiveLemmas -96.8%`, `Pack64Float64Lemmas -97.3%`, `RlzMB -98.0%`,
     `congr_eq 188 → 0`, `split-bombs 13 → 0`) across `6` modules (`FuseLiveLemmas`, `MemBitKernel`,
-    `MemBitKernelBase`, `MemKernel`, `MemSoaKernel`, `Pack64Float64Lemmas`).
-  - `LeanQbe/T/Native/`: **`26`** `.lean` files (`14,860` LOC, incl. `RoSpec.lean`); `attest/`: **`9`** `.lean` files
+    `MemBitKernelBase`, `MemKernel`, `MemSoaKernel`, `Pack64Float64Lemmas`); R70 Wave-4 (`1d22a7947`) cut `17.25 MB` (`-90.9%`) public `.olean` across `CleanJmpThreadLemmas`, `FuseAmodeFoldLemmas`, `FuseStepLemmas`, `OpBridgeLemmas`, and `Pack64`; and `ccf59eb95` split `CompileStackSound` `Instr.wf` simps (`0` simp-bombs repo-wide).
+  - `LeanQbe/T/Native/`: **`28`** `.lean` files (`16,171` LOC, incl. `RoSpec.lean` plus Wave-1 `314da47a1` shared `ByteSemRoCommon.lean` & `CtSemCommon.lean`, `AbiCleanCommon`, `ByteSemCommon`, `RealizeCommonElab`); `attest/`: **`9`** `.lean` files
     (`12` total; `LeanQbeAttest.lean`: `138/150` code lines, `1` `.axiomDecl` site); `native/`: **`4`** `.lean`
     files (`LeanQbeNative.lean`: `23/40` C lines, `7` `private` externs).
-  - Closed library `@[native_realization]` modules: **`24`** on x86-64 (`17` top-level `Native*.lean`
+  - Closed library `@[native_realization]` modules: **`25`** on x86-64 (`18` top-level `Native*.lean`
     including `Collatz`, `LratBytes`, `Curve25519Limbs`, `AriscaCheck`, `AriscaWasm`, `Cec`, `CecFd`,
-    `GrindLinarith`, `SundanceCheck`, `MiniRust`, `MiniRustSpec`, `HmacHkdf`, `ShardCover`, `MulCut`,
-    `ElabAig`, `VerilogSpan`, `WordAig` + `7` `FiatCrypto/Native*.lean`) and **`16`** on AArch64 (`9`
+    `GrindLinarith`, `SundanceCheck`, `CheckCoreExt`, `MiniRust`, `MiniRustSpec`, `HmacHkdf`, `ShardCover`, `MulCut`,
+    `ElabAig`, `VerilogSpan`, `24`-fn `WordAig` + `7` `FiatCrypto/Native*.lean`) and **`17`** on AArch64 (`10`
     top-level + `7` `FiatCrypto/Native*.lean`).
-  - Tests: **`39`** sharded files (`12,120` LOC) in [`LeanQbeTest/T/FastInterp/`](../../../LeanQbeTest/T/FastInterp/)
+  - Tests: **`39`** sharded files (`12,123` LOC) in [`LeanQbeTest/T/FastInterp/`](../../../LeanQbeTest/T/FastInterp/)
     (`BvArisca` `3`, `CecHybrid` `3`, `Fuse` `3`, `IrPrepass` `4`, `Pack64` `7`, `Parallel` `2`,
     `SlotAlloc` `3`, `VM` `2`, plus `12` top-level files including `BsHarness`, `ScanLimbKernelTest`,
     `Leb128KernelTest`, `MemBitKernelTest`, and `8` `RB64*Test` shards) + `19`
@@ -253,6 +253,7 @@ Every kernel proof below is checked with only Lean's three standard axioms (`pro
     Portable `td_p12_i20` cuts 8-suite slowdown `-5.09%` (`20.220× → 19.191×` vs. C; Kissat `-4.78%`);
     generic synthetic PGO + `td_p12_i20` cuts `-6.64%` (`18.876×`, Kissat `14.262×`), all passing
     `check_pack64_vm.py`.
+  - **Full `76,239`-CNF `Pack64VM` Zen 5 DevRez (`2735a082a`, post-`IC-3`/`SA-3` at `21f77d55a`):** **`62,988 / 76,239`** CNFs solved (`99.60%` of upstream `C1`'s `63,239`, **`55,758 / 55,758`** SAT models verified, **`0`** disagreements, **`0`** crashes), **`5.7658×` W-GM / `8.92×` Median / `9.53×` W-AM** vs. `C1`.
   - **Parallel `runExecBatch` (`841dbf47d`):** `5.76×` `16`-worker speedup with `0` races in
     `CecShardCoverTest` over `Std.Mutex` + `runParallelIO`.
 
@@ -262,10 +263,10 @@ Every kernel proof below is checked with only Lean's three standard axioms (`pro
 
 | Path | Contents |
 | :--- | :--- |
-| [`LeanQbe/T/FastInterp/`](.) (`168` `.lean` files, `193,998` LOC) | `Instr`, `Descr`, `Word*`, `Mem*`, `Frame*`, `ByteArrayLE`, `IrPrepass*`, `Compile*`, `CompileStack*` (`SA-3`), `SlotAlloc*`, `Fuse*`, `FuseAmode*`, `SuperOp*`, `CallBank*`, `VM*`, `MemKernel*`, `LimbAddKernel*`, `ScanKernel*`, `IndirectScanKernel*`, `Pack64*`, `RB64/`, `ParallelCompile`, `Entry`, `DetBridgeLemmas`, `AttestBridge`, `BenchProfile`, `BenchMain`, `Hub` |
-| [`LeanQbe/T/Native/`](../Native/) (`26` files, `14,860` LOC) & [`Examples/FastInterp/`](../Examples/FastInterp/) (`32` files, `14,988` LOC) | `Spec`, `RoSpec`, `Portable`, `Arena`, `Image`, `VerifiedImage`, `Machine`, `CertBridge`, `NatBytes`, `Interp{,VM,Arena*,Codec*}`, `ExecConfig{,Elab}`, `Std3Guard{,Elab,Syntax}`; `SolverInstances`, `Kit*`, `VibesatFi*`, `BigNumFiPrepass` |
+| [`LeanQbe/T/FastInterp/`](.) (`168` `.lean` files, `194,113` LOC) | `Instr`, `Descr`, `Word*`, `Mem*`, `Frame*`, `ByteArrayLE`, `IrPrepass*`, `Compile*`, `CompileStack*` (`SA-3`), `SlotAlloc*`, `Fuse*`, `FuseAmode*`, `SuperOp*`, `CallBank*`, `VM*`, `MemKernel*`, `LimbAddKernel*`, `ScanKernel*`, `IndirectScanKernel*`, `Pack64*`, `RB64/`, `ParallelCompile`, `Entry`, `DetBridgeLemmas`, `AttestBridge`, `BenchProfile`, `BenchMain`, `Hub` |
+| [`LeanQbe/T/Native/`](../Native/) (`28` files, `16,171` LOC) & [`Examples/FastInterp/`](../Examples/FastInterp/) (`32` files, `14,988` LOC) | `Spec`, `RoSpec`, `Portable`, `Arena`, `Image`, `VerifiedImage`, `Machine`, `CertBridge`, `CtMem`, `CtTrace`, `NatBytes`, `{AbiClean,ByteSem,ByteSemRo,CtSem}Common`, `RealizeCommonElab`, `Interp{,VM,Arena*,Codec*}`, `ExecConfig{,Elab}`, `Std3Guard{,Elab,Syntax}`; `SolverInstances`, `Kit*`, `VibesatFi*`, `BigNumFiPrepass` |
 | [`attest/`](../../../attest/) (`12` files) & [`native/`](../../../native/) (`8` files) | `LeanQbeAttest.lean` (`138/150` code lines), `LeanQbeNative.lean` (`23/40` C lines), `native/check.sh`, and `11` security/portability tests (`8` `attest/Test/` + `3` `native/Test/`) |
-| [`LeanQbeTest/T/FastInterp/`](../../../LeanQbeTest/T/FastInterp/) (`39` shards, `12,120` LOC) & [`bench/fastinterp/`](../../../bench/fastinterp/) (`6` files) | Sharded soundness/axiom/parity tests, [`solvers.sh`](../../../bench/fastinterp/solvers.sh), and [`stage_fi_8suite_static.py`](../../../scripts/perf/stage_fi_8suite_static.py) / [`fi_pack64_rt.c`](../../../scripts/perf/fi_pack64_rt.c) |
+| [`LeanQbeTest/T/FastInterp/`](../../../LeanQbeTest/T/FastInterp/) (`39` shards, `12,123` LOC) & [`bench/fastinterp/`](../../../bench/fastinterp/) (`6` files) | Sharded soundness/axiom/parity tests, [`solvers.sh`](../../../bench/fastinterp/solvers.sh), and [`stage_fi_8suite_static.py`](../../../scripts/perf/stage_fi_8suite_static.py) / [`fi_pack64_rt.c`](../../../scripts/perf/fi_pack64_rt.c) |
 
 **Further reading:** [LeanQbe-README.md](../../../LeanQbe-README.md) ·
 [LeanQbe/T/README.md](../README.md) · [Frontend/C0/README.md](../Frontend/C0/README.md) ·

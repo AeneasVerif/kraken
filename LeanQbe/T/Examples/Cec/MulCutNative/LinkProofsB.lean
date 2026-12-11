@@ -9,7 +9,7 @@ import LeanQbe.T.Logic.Rules
 import LeanQbe.T.WPGenLemmas
 import LeanQbe.T.OpsLemmas
 
-@[expose] public section
+public section
 
 /-!
 # Read-Only WP Proofs for `MulCutNative` v2 — Part B (`BVP1` & Lane Embedding)
@@ -151,7 +151,8 @@ def checkBvpTailSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
           (word32At bs (nodesOff.toNat + 5 * (nNodes.toNat - 1) + 4)).toNat = 0) →
         Q (rc, ()) m
 
-def checkBvpWfSpec : Spec [i64, i64, i64] [i64] := fun (bvpBuf, bvpLen, sliceLen, ()) m Q _ =>
+@[expose] def checkBvpWfSpec : Spec [i64, i64, i64] [i64] :=
+  fun (bvpBuf, bvpLen, sliceLen, ()) m Q _ =>
   ∃ (bs : List UInt8) (R : Mem 64 → Prop),
     bvpLen.toNat = bs.length ∧ bs.length ≤ 2 ^ 64 ∧
     (bytes bvpBuf bs ⋆ R) m ∧
@@ -281,7 +282,7 @@ def checkLaneOutsSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
           mo.toNat = bvpOutNode bvpBs nodesOff nCore sliceLen side j) →
         Q (rc, ()) m
 
-def checkOneLaneSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+@[expose] def checkOneLaneSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (bvpPtr, goldBuf, implBuf, witBuf, witCur, slicePacked, ()) m Q _ =>
     ∃ (bvpBs goldBs implBs witBs : List UInt8) (Rb Rg Ri Rw : Mem 64 → Prop)
       (lo sliceLen : Nat),

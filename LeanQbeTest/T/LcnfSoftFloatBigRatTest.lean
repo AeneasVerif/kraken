@@ -103,14 +103,14 @@ private def modSyms (m : Module) : List String :=
 #guard symsNodup (modSyms covFullMod)
 #guard (PrintCpp.ppTModule covFullMod).isOk
 
-#guard rtC0FullWithBigRatMod.fns.length == 143
+#guard rtC0FullWithBigRatMod.fns.length == 137
 #guard rtC0FullWithBigRatMod.externs.isEmpty
 #guard rtC0FullWithBigRatMod.exits == ["lcnf_panic"]
 #guard rtC0FullWithBigRatMod.checkAcyclic == true
 #guard rtC0FullWithBigRatMod.fiSupported == true
 #guard checkC0Externs bigRatC0Externs (some rtC0FullWithBigRatMod) == true
 #guard match FastInterp.compile rtC0FullWithBigRatMod with
-  | .ok P => P.wf && P.fns.size == 143
+  | .ok P => P.wf && P.fns.size == 137
   | .error _ => false
 #guard (PrintC.ppTModule rtC0FullWithBigRatMod).isOk
 

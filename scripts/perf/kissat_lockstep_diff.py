@@ -37,6 +37,7 @@ from _lockstep_common import (  # noqa: E402
     diff_record_fields,
     parse_kv_trace_line,
 )
+import c0_extract_common as cec0  # noqa: E402
 DEFAULT_WORK_DIR = pathlib.Path("/tmp/kis2_diff")
 DEFAULT_WORK_BYTES = 512 * 1024 * 1024
 DEFAULT_FUEL = 10**15
@@ -1205,19 +1206,7 @@ def prepare_and_build_solvers(
         shutil.rmtree(d, ignore_errors=True)
         d.mkdir(parents=True, exist_ok=True)
 
-    subprocess.run(
-        [
-            sys.executable,
-            "-B",
-            str(root / "bench/kissat/extract_c0_direct.py"),
-            "--target",
-            "fidelity",
-            "--split-dir",
-            str(c0_src),
-        ],
-        check=True,
-        stdout=subprocess.DEVNULL,
-    )
+    cec0.run_c0_direct_split(root, c0_src, "fidelity")
     if c0_tu_overrides:
         for fname, content in c0_tu_overrides.items():
             (c0_src / fname).write_text(content, encoding="utf-8")
@@ -1236,15 +1225,11 @@ def prepare_and_build_solvers(
 
     c0_cmds: list[list[str]] = []
     c0_objs: list[str] = []
+    c0_flags = cec0.c0_c99_flags(root, c0_src, unused_fn=True, werror=False)
     for tu in sorted(c0_src.glob("src_*.c")):
         obj = c0_obj / f"{tu.stem}.o"
         c0_objs.append(str(obj))
-        c0_cmds.append([
-            cc, "-std=c99", "-O3", "-fwrapv", "-fno-strict-aliasing",
-            "-Wno-unused-variable", "-Wno-unused-function",
-            f"-I{root / 'LeanQbe/T/Frontend/C0'}", f"-I{c0_src}",
-            "-c", str(tu), "-o", str(obj),
-        ])
+        c0_cmds.append([cc, *c0_flags, "-c", str(tu), "-o", str(obj)])
     main_obj = c0_obj / "bench_main.o"
     c0_cmds.append([
         cc, "-std=c99", "-O3", f"-I{root / 'test/kissat'}",

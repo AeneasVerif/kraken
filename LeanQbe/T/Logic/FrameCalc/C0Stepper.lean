@@ -8,6 +8,7 @@ public import LeanQbe.T.Logic.FrameCalc.HeadCore
 public meta import LeanQbe.T.Logic.FrameCalc.HeadCore
 public import LeanQbe.T.Logic.FrameCalc.Std.Loop
 public meta import LeanQbe.T.Logic.FrameCalc.C0StepperTactics
+public meta import LeanQbe.T.Logic.FrameCalc.C0StepperCore
 
 /-!
 # `framecalc` hybrid C0 stepper
@@ -21,7 +22,8 @@ public meta import LeanQbe.T.Logic.FrameCalc.C0StepperTactics
   `m' := Mem.storeInt m a k v.toInt` and the stored integer is `v.toInt` (justified by
   `storeMem_bits_eq`); other types keep `storeMem`. For **every** hypothesis about `m` that frames
   the footprint, `stepStore` adds the repacked hypothesis about `m'`, with carved payloads named as
-  `let`s / `pk` atoms.
+  `let`s / `pk` atoms. Vector `Ty.vec k f64` (`k > 0`) loads/stores use O(1) `array64` rules in
+  `LeanQbe.T.Logic.FrameCalc.C0StepperCore`.
 * Anything else is one `c0_hstep` (pure operations, groups, branches, returns).
 
 `fsteps` repeats `fstep` on all goals until none is a `wp` goal it can step. Both are `sym =>`
@@ -34,7 +36,8 @@ resulting goals and the session's traces (e.g. `trace.framecalc.solver`) nested 
 
 Runtime/WP and index-normalization lemmas live in `LeanQbe.T.Logic.FrameCalc.C0StepperLemmas`;
 internal `meta` stepping and call-framing routines live in
-`LeanQbe.T.Logic.FrameCalc.C0StepperTactics`.
+`LeanQbe.T.Logic.FrameCalc.C0StepperTactics`; `Ty.vec k f64` `array64` stepping lives in
+`LeanQbe.T.Logic.FrameCalc.C0StepperCore`.
 -/
 
 set_option autoImplicit false
@@ -118,16 +121,16 @@ public def runFcallTblGoal (g : Meta.Grind.Goal) (tblSpec? : Option Expr) (using
 
 @[grind_tactic fstepTac] public def evalFstep : GrindTactic := fun stx => do
   let `(grind| fstep $[using $u]?) := stx | throwUnsupportedSyntax
-  runFstepImpl u
+  runFstepVecImpl u
 
 /-- `fstep` on all goals to a fixpoint: what is left is the goals it cannot step (postconditions
 or stuck memory steps). -/
 @[grind_tactic fstepsTac] public def evalFsteps : GrindTactic := fun _ => do
-  runFstepsImpl (unrollGroup := true) (budget := fstep.stepBudget.get (← getOptions))
+  runFstepsVecImpl (unrollGroup := true) (budget := fstep.stepBudget.get (← getOptions))
 
 /-- `fsteps` stopping before `Expr.group` (matching `c0_hsteps_nogrp`). -/
 @[grind_tactic fstepsNogrpTac] public def evalFstepsNogrp : GrindTactic := fun _ => do
-  runFstepsImpl (unrollGroup := false) (budget := fstep.stepBudget.get (← getOptions))
+  runFstepsVecImpl (unrollGroup := false) (budget := fstep.stepBudget.get (← getOptions))
 
 @[grind_tactic grindFcallTac] public def evalGrindFcall : GrindTactic := fun stx => do
   let `(grind| fcall $[$h]? $[using $u]?) := stx | throwUnsupportedSyntax

@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.LegalOpWpLemmas2
 public import LeanQbe.T.LegalMemLemmas1
+import LeanQbe.T.LegalPassKit
 
 /-!
 # Legalization `legalExpr_wp`, `Func.legal_wp`, and `Func.legal_spec` (Part 4b)
@@ -73,132 +74,75 @@ private inductive ExprSupports (target : LegalTarget) (allowTables : Bool) :
     (∀ Js, ExprSupports target allowTables (k Js)) →
     ExprSupports target allowTables (.group bodies k)
 
-private theorem toTBlocks_supp_get (target : LegalTarget) (allowTables : Bool) {rs : List Ty} :
-    ∀ {sig : List (List Ty)} (bs : Blocks K KL rs sig) {ts} (i : Member ts sig) (nv nl : Nat),
-      (if allowTables then (toTBlocks bs nv nl).supportsSourceTables target
-       else (toTBlocks bs nv nl).supportsSource target) = true →
-      ts.all target.supportsTy = true ∧
-      (if allowTables then
-          (toTFlat (bs.get i (Tup.levels ts nv)) (nv + ts.length) nl).supportsSourceTables target
-       else (toTFlat (bs.get i (Tup.levels ts nv)) (nv + ts.length) nl).supportsSource target) =
-        true
-  | _, .cons _ _, _, .here, _, _, h => by
-    cases allowTables <;>
-      simp only [toTBlocks, TBlocks.supportsSource, TBlocks.supportsSourceTables,
-        ↓reduceIte, Bool.false_eq_true, Bool.and_eq_true] at h ⊢ <;>
-      exact ⟨h.1.1, h.1.2⟩
-  | _, .cons _ bs, _, .there i, nv, nl, h => by
-    cases allowTables <;>
-      simp only [toTBlocks, TBlocks.supportsSource, TBlocks.supportsSourceTables,
-        ↓reduceIte, Bool.false_eq_true, Bool.and_eq_true] at h <;>
-      exact toTBlocks_supp_get target _ bs i nv nl (by simpa using h.2)
-
 private theorem exprSupports_of_wf_toTFlat_with (target : LegalTarget) (allowTables : Bool) :
     {rs : List Ty} → {G : Ctx K Val} → {D : Ctx KL Cont} →
     {eK : Expr K KL rs} → {eV : Expr Val Cont rs} →
     Wf G D eK eV →
     ∀ nv nl,
-      (if allowTables then (toTFlat eK nv nl).supportsSourceTables target
-       else (toTFlat eK nv nl).supportsSource target) = true →
+      LegalPassKit.TFlat.supportsSourceWith target allowTables (toTFlat eK nv nl) = true →
       ExprSupports target allowTables eV := by
   intro rs G D eK eV hwf
   induction hwf using Wf.induct with
-  | @let_ G D ts op₁ op₂ k₁ k₂ hop hk ih =>
+  | @let_ G D ts op₁ op₂ k₁ k₂ hop _ ih =>
     intro nv nl hs
-    rcases hop with ⟨code, _⟩
-    cases allowTables <;>
-      simp only [toTFlat, TFlat.supportsSource, TFlat.supportsSourceTables,
-        ↓reduceIte, Bool.false_eq_true, Bool.and_eq_true] at hs <;>
-      exact ExprSupports.let_ _ k₂ hs.1 fun xs =>
-        ih (Tup.levels ts nv) xs (nv + ts.length) nl (by simpa using hs.2)
-  | @roAddr G D sym k₁ k₂ hk ih =>
+    rcases hop with ⟨_, _⟩
+    simp only [t_step_simp] at hs
+    exact .let_ _ k₂ hs.1 fun xs => ih (Tup.levels ts nv) xs (nv + ts.length) nl hs.2
+  | @roAddr G D sym k₁ k₂ _ ih =>
     intro nv nl hs
-    cases allowTables <;>
-      simp only [toTFlat, TFlat.supportsSource, TFlat.supportsSourceTables,
-        ↓reduceIte, Bool.false_eq_true] at hs <;>
-      exact ExprSupports.roAddr sym k₂ fun p =>
-        ih nv p (nv + 1) nl (by simpa using hs)
-  | @load G D t a₁ a₂ k₁ k₂ ha hk ih =>
+    simp only [t_step_simp] at hs
+    exact .roAddr sym k₂ fun p => ih nv p (nv + 1) nl hs
+  | @load G D t a₁ a₂ k₁ k₂ _ _ ih =>
     intro nv nl hs
-    cases allowTables <;>
-      simp only [toTFlat, TFlat.supportsSource, TFlat.supportsSourceTables,
-        ↓reduceIte, Bool.false_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hs <;>
-      exact ExprSupports.load t a₂ k₂ hs.1.1 hs.1.2 fun v =>
-        ih nv v (nv + 1) nl (by simpa using hs.2)
-  | @store G D t v₁ v₂ a₁ a₂ k₁ k₂ hv ha hk ih =>
+    simp only [t_step_simp] at hs
+    exact .load t a₂ k₂ hs.1.1 hs.1.2 fun v => ih nv v (nv + 1) nl hs.2
+  | @store G D t v₁ v₂ a₁ a₂ k₁ k₂ _ _ _ ih =>
     intro nv nl hs
-    cases allowTables <;>
-      simp only [toTFlat, TFlat.supportsSource, TFlat.supportsSourceTables,
-        ↓reduceIte, Bool.false_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hs <;>
-      exact ExprSupports.store v₂ a₂ k₂ hs.1.1 hs.1.2 (ih nv nl (by simpa using hs.2))
-  | @call G D f as bs _ args₁ args₂ k₁ k₂ hargs hk ih =>
+    simp only [t_step_simp] at hs
+    exact .store v₂ a₂ k₂ hs.1.1 hs.1.2 (ih nv nl hs.2)
+  | @call G D f as bs _ args₁ args₂ k₁ k₂ _ _ ih =>
     intro nv nl hs
-    cases allowTables <;>
-      simp only [toTFlat, TFlat.supportsSource, TFlat.supportsSourceTables,
-        ↓reduceIte, Bool.false_eq_true, Bool.and_eq_true] at hs <;>
-      exact ExprSupports.call f args₂ k₂ hs.1.1 hs.1.2 fun xs =>
-        ih (Tup.levels bs nv) xs (nv + bs.length) nl (by simpa using hs.2)
+    simp only [t_step_simp] at hs
+    exact .call f args₂ k₂ hs.1.1 hs.1.2 fun xs =>
+      ih (Tup.levels bs nv) xs (nv + bs.length) nl hs.2
   | @callTable G D tbl as bs idx₁ idx₂ args₁ args₂ k₁ k₂ _ _ _ ih =>
     intro nv nl hs
-    cases allowTables with
-    | false => simp [toTFlat, TFlat.supportsSource] at hs
-    | true =>
-      simp only [toTFlat, TFlat.supportsSourceTables, ↓reduceIte, Bool.and_eq_true,
-        decide_eq_true_eq] at hs
-      exact ExprSupports.callTable tbl idx₂ args₂ k₂ rfl hs.1.1.1 hs.1.1.2 hs.1.2 fun xs =>
-        ih (Tup.levels bs nv) xs (nv + bs.length) nl (by simpa using hs.2)
+    simp only [t_step_simp] at hs
+    exact .callTable tbl idx₂ args₂ k₂ hs.1 hs.2.1 hs.2.2.1 hs.2.2.2.1 fun xs =>
+      ih (Tup.levels bs nv) xs (nv + bs.length) nl hs.2.2.2.2
   | @stackalloc G D size align ts body₁ body₂ k₁ k₂ _ _ ihb ihk =>
     intro nv nl hs
-    cases allowTables <;>
-      simp only [toTFlat, TFlat.supportsSource, TFlat.supportsSourceTables,
-        ↓reduceIte, Bool.false_eq_true, Bool.and_eq_true] at hs <;>
-      exact ExprSupports.stackalloc size align body₂ k₂ hs.1.1
-        (fun p d => ihb nv p 0 d (nv + 1) 1 (by simpa using hs.1.2))
-        (fun xs => ihk (Tup.levels ts nv) xs (nv + ts.length) nl (by simpa using hs.2))
-  | @jnz G D c₁ c₂ t₁ t₂ e₁ e₂ hc ht he iht ihe =>
+    simp only [t_step_simp] at hs
+    exact .stackalloc size align body₂ k₂ hs.1
+      (fun p d => ihb nv p 0 d (nv + 1) 1 hs.2.1)
+      (fun xs => ihk (Tup.levels ts nv) xs (nv + ts.length) nl hs.2.2)
+  | @jnz G D c₁ c₂ t₁ t₂ e₁ e₂ _ _ _ iht ihe =>
     intro nv nl hs
-    cases allowTables <;>
-      simp only [toTFlat, TFlat.supportsSource, TFlat.supportsSourceTables,
-        ↓reduceIte, Bool.false_eq_true, Bool.and_eq_true] at hs <;>
-      exact ExprSupports.jnz c₂ t₂ e₂ (iht nv nl (by simpa using hs.1))
-        (ihe nv nl (by simpa using hs.2))
-  | @jump G D ts j₁ j₂ args₁ args₂ hj hargs =>
+    simp only [t_step_simp] at hs
+    exact .jnz c₂ t₂ e₂ (iht nv nl hs.1) (ihe nv nl hs.2)
+  | @jump G D ts j₁ j₂ args₁ args₂ _ _ =>
     intro nv nl hs
-    cases allowTables <;>
-      simp only [toTFlat, TFlat.supportsSource, TFlat.supportsSourceTables,
-        ↓reduceIte, Bool.false_eq_true] at hs <;>
-      exact ExprSupports.jump (rs := rs) j₂ args₂ hs
-  | @ret G D vs₁ vs₂ hvs =>
+    simp only [t_step_simp] at hs
+    exact .jump (rs := rs) j₂ args₂ hs
+  | @ret G D vs₁ vs₂ _ =>
     intro nv nl hs
-    cases allowTables <;>
-      simp only [toTFlat, TFlat.supportsSource, TFlat.supportsSourceTables,
-        ↓reduceIte, Bool.false_eq_true] at hs <;>
-      exact ExprSupports.ret vs₂ hs
-  | @exit G D f as args₁ args₂ hargs =>
+    simp only [t_step_simp] at hs
+    exact .ret vs₂ hs
+  | @exit G D f as args₁ args₂ _ =>
     intro nv nl hs
-    cases allowTables <;>
-      simp only [toTFlat, TFlat.supportsSource, TFlat.supportsSourceTables,
-        ↓reduceIte, Bool.false_eq_true] at hs <;>
-      exact ExprSupports.exit (rs := rs) f args₂ hs
-  | @hlt G D =>
+    simp only [t_step_simp] at hs
+    exact .exit (rs := rs) f args₂ hs
+  | hlt =>
     intro _ _ _
-    exact ExprSupports.hlt
-  | @group G D sig b₁ b₂ k₁ k₂ hb hk ihb ihk =>
+    exact .hlt
+  | @group G D sig b₁ b₂ k₁ k₂ _ _ ihb ihk =>
     intro nv nl hs
-    cases allowTables <;>
-      simp only [toTFlat, TFlat.supportsSource, TFlat.supportsSourceTables,
-        ↓reduceIte, Bool.false_eq_true, Bool.and_eq_true] at hs <;>
-      refine ExprSupports.group b₂ k₂ hs.1.1 (fun Js ts i xs => ?_) (fun Js => ?_)
-    · have hget := toTBlocks_supp_get target false (b₁ (Tup.levels sig nl)) i nv (nl + sig.length)
-        (by simpa using hs.1.2)
-      exact ihb (Tup.levels sig nl) Js i (Tup.levels ts nv) xs (nv + ts.length) (nl + sig.length)
-        hget.2
-    · exact ihk (Tup.levels sig nl) Js nv (nl + sig.length) (by simpa using hs.2)
-    · have hget := toTBlocks_supp_get target true (b₁ (Tup.levels sig nl)) i nv (nl + sig.length)
-        (by simpa using hs.1.2)
-      exact ihb (Tup.levels sig nl) Js i (Tup.levels ts nv) xs (nv + ts.length) (nl + sig.length)
-        hget.2
-    · exact ihk (Tup.levels sig nl) Js nv (nl + sig.length) (by simpa using hs.2)
+    simp only [t_step_simp] at hs
+    refine .group b₂ k₂ hs.1 (fun Js ts i xs => ?_)
+      (fun Js => ihk (Tup.levels sig nl) Js nv (nl + sig.length) hs.2.2)
+    exact ihb (Tup.levels sig nl) Js i (Tup.levels ts nv) xs (nv + ts.length) (nl + sig.length)
+      (LegalPassKit.toTBlocks_supportsSourceWith_get_full target allowTables nv
+        (nl + sig.length) (b₁ (Tup.levels sig nl)) hs.2.1 i).2
 
 private theorem exprSupports_of_reify_tables (target : LegalTarget) {as rs : List Ty}
     (f : Func as rs) (hf : f.Wf) (hsupp : f.supportsSourceTables target = true)
@@ -206,7 +150,7 @@ private theorem exprSupports_of_reify_tables (target : LegalTarget) {as rs : Lis
     ExprSupports target true (f Val Cont xs) := by
   simp only [Func.supportsSourceTables, Bool.and_eq_true] at hsupp
   exact exprSupports_of_wf_toTFlat_with target true (hf K Val KL Cont (Tup.levels as 0) xs)
-    as.length 0 (by simpa using hsupp.2)
+    as.length 0 hsupp.2
 
 private theorem exprSupports_of_reify (target : LegalTarget) {as rs : List Ty}
     (f : Func as rs) (hf : f.Wf) (hsupp : f.supportsSource target = true)
@@ -214,7 +158,7 @@ private theorem exprSupports_of_reify (target : LegalTarget) {as rs : List Ty}
     ExprSupports target false (f Val Cont xs) := by
   simp only [Func.supportsSource, Bool.and_eq_true] at hsupp
   exact exprSupports_of_wf_toTFlat_with target false (hf K Val KL Cont (Tup.levels as 0) xs)
-    as.length 0 (by simpa using hsupp.2)
+    as.length 0 hsupp.2
 
 private theorem cast_legalArg_i64_val (target : LegalTarget) (_hv : target.valid = true)
     {G : Ctx Val (LVar target Val)} (hG : CGoodWp target G)

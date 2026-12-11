@@ -24,7 +24,8 @@ rejects `DF`-modifying instructions (`cld`, `std`) and string ops (`movs`, `stos
   | .ret | .nop _ | .nopalign .. | .prefetch .. => true
 
 /-- Explicit check on every `Kraken.X64.AvxOperation` constructor (no catch-all):
-rejects SSE FP arithmetic (`addps`, `subps`) whose hardware behavior depends on/updates `MXCSR`. -/
+rejects legacy SSE packed `f32` (`addps`, `subps`); permits AVX VEX scalar `f64` RN-even ops
+(SysV ABI default `MXCSR = 0x1F80`, with `ldmxcsr`/`fldcw` permanently rejected by `dirClean`). -/
 @[expose] public def avxOpClean {w : AvxWidth} : AvxOperation w → Bool
   | .addps .. | .subps .. => false
   | .movups .. | .vmovups .. | .movaps .. | .vmovaps .. | .movdqu .. | .movdqa .. | .vmovdqa ..
@@ -32,7 +33,13 @@ rejects SSE FP arithmetic (`addps`, `subps`) whose hardware behavior depends on/
   | .vmovOut .. | .vmovq .. | .vzeroupper | .sha256rnds2 .. | .sha256msg1 ..
   | .sha256msg2 .. | .vmovdqu32 .. | .vmovdqa32 .. | .vpaddd .. | .vprord ..
   | .vpsrld .. | .vpternlogd .. | .vpshufb .. | .vshufps .. | .vpermi2q ..
-  | .vpermi2d .. | .vinserti64x4 .. => true
+  | .vpermi2d .. | .vinserti64x4 ..
+  | .vaddsd .. | .vsubsd .. | .vmulsd .. | .vdivsd .. | .vsqrtsd ..
+  | .vfmadd231sd .. | .vucomisd .. | .vcvtsi2sd .. | .vcvttsd2si ..
+  | .vpand .. | .vpxor .. | .vpcmpeqd .. | .vpsrlq .. | .vpsllq ..
+  | .vaddpd .. | .vsubpd .. | .vmulpd .. | .vfmadd231pd ..
+  | .vbroadcastsd .. | .vunpcklpd .. | .vinsertf128 .. | .vextractf128 ..
+  | .vmovupd .. | .vpandq .. | .vpxorq .. | .vinsertf64x4 .. | .vextractf64x4 .. => true
 
 /-- Rejects raw `.byteArray` / `.word` directives that could encode unmodeled opcodes
 such as `ldmxcsr` or `fldcw`, and checks instruction constructors via `opClean`/`avxOpClean`. -/
@@ -45,6 +52,20 @@ such as `ldmxcsr` or `fldcw`, and checks instruction constructors via `opClean`/
 /-- Decidable, kernel-evaluable ABI cleanliness predicate for x86-64 Kraken programs. -/
 @[expose] public def abiClean : List X64Dir → Bool :=
   LeanQbe.T.Native.abiCleanList dirClean
+
+/-- Decidable static guard certifying a directive emits zero EVEX/512-bit AVX-512 instructions
+(safe for AVX2-only baseline hosts such as Zen 3). -/
+@[expose] public def noEvexDir : X64Dir → Bool
+  | .instr (.avx _ .W512 _) => false
+  | .instr (.avx _ _ (.vmovdqu32 ..)) | .instr (.avx _ _ (.vmovdqa32 ..))
+  | .instr (.avx _ _ (.vprord ..)) | .instr (.avx _ _ (.vpternlogd ..))
+  | .instr (.avx _ _ (.vpandq ..)) | .instr (.avx _ _ (.vpxorq ..))
+  | .instr (.avx _ _ (.vinsertf64x4 ..)) | .instr (.avx _ _ (.vextractf64x4 ..)) => false
+  | _ => true
+
+/-- Decidable static guard certifying an entire x86-64 Kraken program emits zero EVEX bytes. -/
+@[expose] public def noEvexProg : List X64Dir → Bool :=
+  LeanQbe.T.Native.abiCleanList noEvexDir
 
 public theorem abiClean_nil : abiClean [] = true := rfl
 #assert_std3 abiClean_nil

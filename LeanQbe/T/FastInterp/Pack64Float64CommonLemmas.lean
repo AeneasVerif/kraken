@@ -308,6 +308,121 @@ public theorem f64uAddSlowCanonRB64_size : f64uAddSlowCanonRB64.size = 43 := rfl
 public theorem f64uAddCanon0RB64_size : f64uAddCanon0RB64.size = 53 := rfl
 public theorem f64uMulCanon0RB64_size : f64uMulCanon0RB64.size = 111 := rfl
 
+public theorem relocCallInstr_relocInstr (e d : UInt32) (fnMap : Array UInt32) (ins : Instr) :
+    relocCallInstr e fnMap (relocInstr d ins) = relocCallInstr (e + d) fnMap ins := by
+  cases ins <;> dsimp only [relocInstr, relocCallInstr] <;> first | rfl | rw [UInt32.add_assoc]
+
+public theorem array_getElem_of_take_eq {α : Type} {full sub : Array α}
+    (htake : full.toList.take sub.size = sub.toList)
+    (i : Nat) (hi : i < sub.size) :
+    ∃ hfull : i < full.size, full[i]'hfull = sub[i]'hi := by
+  have hlen : (full.toList.take sub.size).length = sub.size := by
+    rw [htake]; exact Array.length_toList
+  have hfull : i < full.size := by
+    rw [List.length_take, Array.length_toList] at hlen; omega
+  refine ⟨hfull, ?_⟩
+  have h1 : (full.toList.take sub.size)[i]'(by rw [hlen]; exact hi) =
+      sub.toList[i]'(by rw [Array.length_toList]; exact hi) := by
+    simp only [htake]
+  simpa [List.getElem_take] using h1
+
+public theorem seg_take_reloc_some {P : Prog} {e : UInt32} {fnMap : Array UInt32}
+    {full sub : Array Instr}
+    (hseg : ∀ i (hi : i < full.size),
+      P.code[e.toNat + i]? = some (relocCallInstr e fnMap (full[i]'hi)))
+    (htake : full.toList.take sub.size = sub.toList) :
+    ∀ i (hi : i < sub.size),
+      P.code[e.toNat + i]? = some (relocCallInstr e fnMap (sub[i]'hi)) :=
+  fun i hi => by
+    obtain ⟨hfull, heq⟩ := array_getElem_of_take_eq htake i hi
+    rw [hseg i hfull, heq]
+
+public theorem array_getElem_of_drop_eq {α : Type} {a b : Array α} {k : Nat}
+    (hsz : a.size = b.size) (hdrop : a.toList.drop k = b.toList.drop k)
+    (i : Nat) (hge : k ≤ i) (hi : i < b.size) :
+    a[i]'(by omega) = b[i]'hi := by
+  have ha : i - k < (a.toList.drop k).length := by simp [List.length_drop]; omega
+  have hb : i - k < (b.toList.drop k).length := by simp [List.length_drop]; omega
+  have h1 : (a.toList.drop k)[i - k]'ha = (b.toList.drop k)[i - k]'hb := by simp only [hdrop]
+  simp only [List.getElem_drop, Array.getElem_toList] at h1
+  have hidx : k + (i - k) = i := by omega
+  simpa only [hidx] using h1
+
+public theorem avm_returns_at_ge {P : Prog} {e : UInt32} {fnMap : Array UInt32}
+    {seg : Array Instr} {lb : Nat}
+    (hseg : ∀ i (hi : i < seg.size), lb ≤ i →
+      P.code[e.toNat + i]? = some (relocCallInstr e fnMap (seg[i]'hi)))
+    (i : Nat) (hi : i < seg.size) (hlb : lb ≤ i)
+    {f : List UInt64} {m : Mem 64} {stk : List AVM.SavedFrame}
+    {v : UInt64} {pc' : Nat} {f' : List UInt64}
+    (hd : AVM.dstep P (relocCallInstr e fnMap (seg[i]'hi)).sem ⟨e.toNat + i, f, 1, m, stk⟩ =
+      .next ⟨pc', f', 1, m, stk⟩)
+    (hrest : AvmReturns P ⟨pc', f', 1, m, stk⟩ v m) :
+    AvmReturns P ⟨e.toNat + i, f, 1, m, stk⟩ v m :=
+  avm_returns_step (s1 := ⟨pc', f', 1, m, stk⟩)
+    (by unfold AVM.step; rw [hseg i hi hlb]; exact hd) rfl hrest
+
+public theorem avm_ret_at_ge {P : Prog} {e : UInt32} {fnMap : Array UInt32}
+    {seg : Array Instr} {lb : Nat}
+    (hseg : ∀ i (hi : i < seg.size), lb ≤ i →
+      P.code[e.toNat + i]? = some (relocCallInstr e fnMap (seg[i]'hi)))
+    (i : Nat) (hi : i < seg.size) (hlb : lb ≤ i) {rb : Slot}
+    (hins : seg[i]'hi = .ret rb)
+    {f : List UInt64} {m : Mem 64} {stk : List AVM.SavedFrame} {v : UInt64}
+    (hv : f.getD rb.toNat 0 = v) :
+    AvmReturns P ⟨e.toNat + i, f, 1, m, stk⟩ v m :=
+  avm_returns_ret (by rw [hseg i hi hlb, hins]; rfl) hv
+
+@[expose] public def f64uRoundPackHeadCanon (msbSlot tZ tTail : UInt32) : Array Instr :=
+  let m64 : UInt64 := 0xffffffffffffffff
+  #[
+    .jeqI 1 0 tZ, .cmpI 5 2 1 72057594037927936 0, .jnz 2 16, .cmpI 2 2 1 36028797018963968 0,
+    .jeqI 2 0 tTail, .cmpI 5 2 0 2 0, .jeqI 2 0 tTail, .call msbSlot 1 2, .movI 3 55,
+    .subM 2 3 2 m64, .subI 3 0 1 m64, .cmp 2 4 2 3 0, .select 2 4 2 3, .shlM 1 1 2 64 m64,
+    .subM 0 0 2 m64, .jmp tTail, .call msbSlot 1 2
+  ]
+
+@[expose] public def f64uAddSlowHeadCanon (t0 t1 t7 t20 t21 : UInt32) : Array Instr :=
+  let m64 : UInt64 := 0xffffffffffffffff
+  #[
+    .jeqI 0 0 t0, .jeqI 1 0 t1, .cmp 2 3 0 1 0, .select 2 3 1 0, .select 3 3 0 1, .lshrI 1 2 52,
+    .cmpI 5 0 1 2047 0, .jnz 0 t7, .andI 0 2 4503599627370495, .shlI 5 0 3 m64,
+    .orI 0 0 4503599627370496, .shlI 0 0 3 m64, .cmpI 0 4 1 0 0, .select 5 4 5 0,
+    .andI 0 3 4503599627370495, .shlI 0 0 3 m64, .movI 7 1, .select 1 4 7 1, .subI 3 1 1 m64,
+    .cmpI 5 6 3 57 0, .jnz 6 t20, .jeqI 3 0 t21
+  ]
+
+@[expose] public def f64uAddHeadCanon (t5 t7 t10 : UInt32) : Array Instr :=
+  let m64 : UInt64 := 0xffffffffffffffff
+  #[
+    .cmp 5 3 0 1 0, .select 2 3 0 1, .select 3 3 1 0, .lshrI 0 2 52, .lshrI 1 3 52, .jeqI 1 0 t5,
+    .cmpI 5 4 0 2047 0, .jnz 4 t7, .subM 1 0 1 m64, .cmpI 5 4 1 57 0, .jnz 4 t10,
+    .andI 2 2 4503599627370495, .orI 2 2 4503599627370496, .shlI 4 2 3 m64,
+    .andI 2 3 4503599627370495, .orI 2 2 4503599627370496, .shlI 2 2 3 m64, .movI 3 1,
+    .shlM 3 3 1 64 m64, .subI 3 3 1 m64, .and 3 2 3
+  ]
+
+@[expose] public def f64uMulHeadCanon (t0 t1 t5 t7 t25 t32 : UInt32) : Array Instr :=
+  let m64 : UInt64 := 0xffffffffffffffff
+  #[
+    .jeqI 0 0 t0, .jeqI 1 0 t1, .lshrI 6 0 52, .lshrI 3 1 52, .cmpI 5 2 6 2047 0, .jnz 2 t5,
+    .cmpI 5 2 3 2047 0, .jnz 2 t7, .andI 0 0 4503599627370495, .orI 2 0 4503599627370496,
+    .cmpI 0 5 6 0 0, .select 2 5 0 2, .andI 0 1 4503599627370495, .orI 1 0 4503599627370496,
+    .cmpI 0 4 3 0 0, .select 1 4 0 1, .movI 7 1, .select 0 5 7 6, .select 3 4 7 3,
+    .addM 0 0 3 m64, .jeqI 5 0 27, .call 1 2 3, .movI 8 52, .subM 3 8 3 m64, .shlM 2 2 3 64 m64,
+    .juge 3 0 t25, .subM 0 0 3 m64, .jeqI 4 0 34, .call 1 1 3, .movI 8 52, .subM 3 8 3 m64,
+    .shlM 1 1 3 64 m64, .juge 3 0 t32, .subM 0 0 3 m64
+  ]
+
+public theorem f64uRoundPackHeadCanon_size (msbSlot tZ tTail : UInt32) :
+    (f64uRoundPackHeadCanon msbSlot tZ tTail).size = 17 := rfl
+public theorem f64uAddSlowHeadCanon_size (t0 t1 t7 t20 t21 : UInt32) :
+    (f64uAddSlowHeadCanon t0 t1 t7 t20 t21).size = 22 := rfl
+public theorem f64uAddHeadCanon_size (t5 t7 t10 : UInt32) :
+    (f64uAddHeadCanon t5 t7 t10).size = 21 := rfl
+public theorem f64uMulHeadCanon_size (t0 t1 t5 t7 t25 t32 : UInt32) :
+    (f64uMulHeadCanon t0 t1 t5 t7 t25 t32).size = 34 := rfl
+
 public section
 
 syntax "f64_lt_size" : tactic
@@ -317,7 +432,8 @@ macro_rules
       try simp only [f64uMsb64Canon_size, f64uRoundPackCanon_size, f64uAddSlowCanon_size,
         f64uAddCanon0_size, f64uMulCanon0_size, f64uMsb64CanonRB64_size,
         f64uRoundPackCanonRB64_size, f64uAddSlowCanonRB64_size, f64uAddCanon0RB64_size,
-        f64uMulCanon0RB64_size]
+        f64uMulCanon0RB64_size, f64uRoundPackHeadCanon_size, f64uAddSlowHeadCanon_size,
+        f64uAddHeadCanon_size, f64uMulHeadCanon_size]
       decide))
 
 syntax "f64_step1 " ident num : tactic
@@ -378,6 +494,70 @@ macro_rules
   | `(tactic| f64_ret $hseg $i) =>
     `(tactic| (
       apply avm_ret_at $hseg $i (by f64_lt_size) rfl
+      conv =>
+        lhs
+        simp only [u16_0, u16_1, u16_2, u16_3, u16_4, u16_5, u16_6, u16_7, u16_8, u16_9,
+          u16_10, List.getD_cons_zero, List.getD_cons_succ]
+      try rfl))
+
+syntax "f64_step1_ge " ident num : tactic
+macro_rules
+  | `(tactic| f64_step1_ge $hseg $i) =>
+    `(tactic| (
+      apply avm_returns_at_ge $hseg $i (by f64_lt_size) (by decide)
+      { (conv => lhs; arg 2; whnf)
+        (conv =>
+          lhs
+          first
+            | rw [avm_dstep_const]
+            | rw [avm_dstep_un]
+            | rw [avm_dstep_bin]
+            | rw [avm_dstep_binI]
+            | rw [avm_dstep_tern]
+          simp only [u16_0, u16_1, u16_2, u16_3, u16_4, u16_5, u16_6, u16_7, u16_8, u16_9, u16_10,
+            u8_1, u8_2, u8_3, u8_4, u8_8, u8_16, u8_23, u8_26, u8_32, u8_52, evalCmp_0, evalCmp_1,
+            evalCmp_2, evalCmp_5, ite_prop01_bne0, ite_prop01_eq0, ite01_bne0, ite01_eq0,
+            decide_eq_true_eq, f64_and_m64, f64_shl_mod64, f64_shr_mod64, List.getD_cons_zero,
+            List.getD_cons_succ, List.set_cons_zero, List.set_cons_succ, Nat.add_assoc,
+            Nat.reduceAdd])
+        try rfl }))
+
+syntax "f64_step_ge " ident num+ : tactic
+macro_rules
+  | `(tactic| f64_step_ge $hseg $is:num*) => do
+    let tacs ← is.mapM fun i => `(tactic| f64_step1_ge $hseg $i)
+    `(tactic| ($[$tacs];*))
+
+syntax "f64_br_ge " ident num ident " [" Lean.Parser.Tactic.simpLemma,* "]" : tactic
+macro_rules
+  | `(tactic| f64_br_ge $hseg $i $hb [ $hs,* ]) =>
+    `(tactic| (
+      apply avm_returns_at_ge $hseg $i (by f64_lt_size) (by decide)
+      { (conv => lhs; arg 2; whnf)
+        (conv =>
+          lhs
+          first
+            | rw [avm_dstep_br_none]
+            | rw [avm_dstep_br_some]
+            | rw [avm_dstep_brc]
+            | rw [avm_dstep_brcI]
+          simp only [u16_0, u16_1, u16_2, u16_3, u16_4, u16_5, u16_6, u16_7, u16_8, u16_9, u16_10,
+            u64_1_ne_0, u64_0_ne_0, u64_1_eq_0, u64_0_eq_0, ite_prop01_bne0, ite_prop01_eq0,
+            ite01_bne0, ite01_eq0, decide_eq_true_eq, Bool.not_true, Bool.not_false,
+            Bool.false_eq_true, ↓reduceIte, List.getD_cons_zero, List.getD_cons_succ, Nat.add_assoc,
+            Nat.reduceAdd, $hs,*]
+          try (
+            arg 1; arg 1
+            tactic =>
+              apply u32_add_ofNat
+              exact Nat.lt_of_le_of_lt (Nat.add_le_add_left (by f64_lt_size) _) $hb))
+        try rfl }))
+
+syntax "f64_ret_ge " ident num : tactic
+macro_rules
+  | `(tactic| f64_ret_ge $hseg $i) =>
+    `(tactic| (
+      apply avm_ret_at_ge $hseg $i (by f64_lt_size) (by decide) rfl
       conv =>
         lhs
         simp only [u16_0, u16_1, u16_2, u16_3, u16_4, u16_5, u16_6, u16_7, u16_8, u16_9,
@@ -559,5 +739,751 @@ public theorem list_len11_eq (f0 : List UInt64) {a b : UInt64}
     simp only [List.length_nil, List.length_cons] at hlen <;> try omega
   simp only [List.getD_cons_zero, List.getD_cons_succ] at ha hb
   subst x0; subst x1; exact ⟨x2, x3, x4, x5, x6, x7, x8, x9, x10, rfl⟩
+
+/-! ## 4. Shared Base-PC-Parameterized `Float64` Symbolic Sub-Proofs -/
+
+public abbrev f64uRoundPackTailVal (exp sig : UInt64) : UInt64 :=
+  if exp == 1 && sig < 36028797018963968 then
+    let rem := sig &&& 7
+    let mn := sig >>> 3
+    if 5 ≤ rem || (rem == 4 && (mn &&& 1) != 0) then
+      let m1 := mn + 1
+      if m1 == 4503599627370496 then 4503599627370496 else m1
+    else mn
+  else if 2047 ≤ exp then
+    9218868437227405312
+  else
+    let rem := sig &&& 7
+    let mn := sig >>> 3
+    if 5 ≤ rem || (rem == 4 && (mn &&& 1) != 0) then
+      let m1 := mn + 1
+      if 9007199254740992 ≤ m1 then
+        let m2 := m1 >>> 1
+        let exp2 := exp + 1
+        if 2047 ≤ exp2 then 9218868437227405312
+        else (exp2 <<< 52) ||| (m2 &&& 4503599627370495)
+      else (exp <<< 52) ||| (m1 &&& 4503599627370495)
+    else
+      (exp <<< 52) ||| (mn &&& 4503599627370495)
+
+public theorem f64uRoundPack_tail_common {P : Prog} {e : UInt32} {fnMap : Array UInt32}
+    (hbd : e.toNat + 65 < 2 ^ 32)
+    (hseg : ∀ i (hi : i < (f64uRoundPackCanonRB64 0).size), 26 ≤ i →
+      P.code[e.toNat + i]? = some (relocCallInstr e fnMap ((f64uRoundPackCanonRB64 0)[i]'hi)))
+    (exp sig v2 v3 v4 v5 : UInt64) (m : Mem 64) (stk : List AVM.SavedFrame) :
+    AvmReturns P ⟨e.toNat + 26, [exp, sig, v2, v3, v4, v5], 1, m, stk⟩
+      (f64uRoundPackTailVal exp sig) m := by
+  unfold f64uRoundPackTailVal
+  have h40 : ∀ (v2' v3' v4' v5' : UInt64),
+      AvmReturns P ⟨e.toNat + 40, [exp, sig, v2', v3', v4', v5'], 1, m, stk⟩
+        (if 2047 ≤ exp then 9218868437227405312
+         else
+           let rem := sig &&& 7
+           let mn := sig >>> 3
+           if 5 ≤ rem || (rem == 4 && (mn &&& 1) != 0) then
+             let m1 := mn + 1
+             if 9007199254740992 ≤ m1 then
+               let m2 := m1 >>> 1
+               let exp2 := exp + 1
+               if 2047 ≤ exp2 then 9218868437227405312
+               else (exp2 <<< 52) ||| (m2 &&& 4503599627370495)
+             else (exp <<< 52) ||| (m1 &&& 4503599627370495)
+           else (exp <<< 52) ||| (mn &&& 4503599627370495)) m := by
+    intro v2' v3' v4' v5'
+    f64_step_ge hseg 40
+    by_cases hinf : 2047 ≤ exp
+    · simp only [hinf, ↓reduceIte]
+      f64_br_ge hseg 41 hbd [hinf]
+      f64_step_ge hseg 61; f64_ret_ge hseg 62
+    · simp only [hinf, ↓reduceIte]
+      f64_br_ge hseg 41 hbd [hinf]
+      f64_step_ge hseg 42 43 44
+      let rem := sig &&& 7
+      let mn := sig >>> 3
+      have h48 : ∀ (eP mP a2 a3 a4 a5 : UInt64),
+          AvmReturns P ⟨e.toNat + 48, [eP, mP, a2, a3, a4, a5], 1, m, stk⟩
+            ((eP <<< 52) ||| (mP &&& 4503599627370495)) m := by
+        intro eP mP a2 a3 a4 a5
+        f64_step_ge hseg 48 49 50; f64_ret_ge hseg 51
+      have h52 : ∀ (a2 a3 a4 a5 : UInt64),
+          AvmReturns P ⟨e.toNat + 52, [exp, mn, a2, a3, a4, a5], 1, m, stk⟩
+            (let m1 := mn + 1
+             if 9007199254740992 ≤ m1 then
+               let m2 := m1 >>> 1
+               let exp2 := exp + 1
+               if 2047 ≤ exp2 then 9218868437227405312
+               else (exp2 <<< 52) ||| (m2 &&& 4503599627370495)
+             else (exp <<< 52) ||| (m1 &&& 4503599627370495)) m := by
+        intro a2 a3 a4 a5; dsimp only
+        f64_step_ge hseg 52 53
+        by_cases hov : 9007199254740992 ≤ mn + 1
+        · simp only [hov, ↓reduceIte]
+          f64_br_ge hseg 54 hbd [hov]
+          f64_step_ge hseg 55 56 57
+          by_cases hinf2 : 2047 ≤ exp + 1
+          · simp only [hinf2, ↓reduceIte]
+            f64_br_ge hseg 58 hbd [hinf2]
+            f64_step_ge hseg 59; f64_ret_ge hseg 60
+          · simp only [hinf2, ↓reduceIte]
+            f64_br_ge hseg 58 hbd [hinf2]
+            exact h48 _ _ _ _ _ _
+        · simp only [hov, ↓reduceIte]
+          f64_br_ge hseg 54 hbd [hov]
+          exact h48 _ _ _ _ _ _
+      by_cases h5 : 5 ≤ rem
+      · simp only [rem, h5, decide_true, Bool.true_or, ↓reduceIte]
+        f64_br_ge hseg 45 hbd [rem, h5]
+        exact h52 _ _ _ _
+      · have h5f : decide (5 ≤ rem) = false := decide_eq_false h5
+        f64_br_ge hseg 45 hbd [rem, h5]
+        by_cases h4 : (rem == 4) = true
+        · f64_br_ge hseg 46 hbd [rem, bne_of_beq_true h4]
+          by_cases hodd : ((mn &&& 1) != 0) = true
+          · simp only [rem, mn, h5f, h4, hodd, Bool.and_true, Bool.false_or, ↓reduceIte]
+            f64_br_ge hseg 47 hbd [mn, hodd]
+            exact h52 _ _ _ _
+          · have hoddf : ((mn &&& 1) != 0) = false := Bool.eq_false_iff.mpr hodd
+            simp only [rem, mn, h5f, h4, hoddf, Bool.and_false, Bool.or_self, Bool.false_eq_true,
+              ↓reduceIte]
+            f64_br_ge hseg 47 hbd [mn, hoddf]
+            exact h48 _ _ _ _ _ _
+        · have h4f : (rem == 4) = false := Bool.eq_false_iff.mpr h4
+          simp only [rem, h5f, h4f, Bool.false_and, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
+          f64_br_ge hseg 46 hbd [rem, bne_of_beq_false h4f]
+          exact h48 _ _ _ _ _ _
+  by_cases he1 : (exp == 1) = true
+  · f64_br_ge hseg 26 hbd [bne_of_beq_true he1]
+    f64_step_ge hseg 27
+    by_cases hslt : sig < 36028797018963968
+    · simp only [he1, hslt, decide_true, Bool.and_true, ↓reduceIte]
+      f64_br_ge hseg 28 hbd [hslt]
+      f64_step_ge hseg 29 30 31
+      let rem := sig &&& 7
+      let mn := sig >>> 3
+      have h36 : ∀ (a1 a2 a3 a4 a5 : UInt64),
+          AvmReturns P ⟨e.toNat + 36, [mn, a1, a2, a3, a4, a5], 1, m, stk⟩
+            (let m1 := mn + 1
+             if m1 == 4503599627370496 then 4503599627370496 else m1) m := by
+        intro a1 a2 a3 a4 a5; dsimp only
+        f64_step_ge hseg 36
+        by_cases hcar : (mn + 1 == 4503599627370496) = true
+        · simp only [hcar, ↓reduceIte]
+          f64_br_ge hseg 37 hbd [bne_of_beq_true hcar]
+          f64_step_ge hseg 38; f64_ret_ge hseg 39
+        · have hcarf : (mn + 1 == 4503599627370496) = false := Bool.eq_false_iff.mpr hcar
+          simp only [hcarf, Bool.false_eq_true, ↓reduceIte]
+          f64_br_ge hseg 37 hbd [bne_of_beq_false hcarf]
+          f64_ret_ge hseg 35
+      by_cases h5 : 5 ≤ rem
+      · simp only [rem, h5, decide_true, Bool.true_or, ↓reduceIte]
+        f64_br_ge hseg 32 hbd [rem, h5]
+        exact h36 _ _ _ _ _
+      · have h5f : decide (5 ≤ rem) = false := decide_eq_false h5
+        f64_br_ge hseg 32 hbd [rem, h5]
+        by_cases h4 : (rem == 4) = true
+        · f64_br_ge hseg 33 hbd [rem, bne_of_beq_true h4]
+          by_cases hodd : ((mn &&& 1) != 0) = true
+          · simp only [rem, mn, h5f, h4, hodd, Bool.and_true, Bool.false_or, ↓reduceIte]
+            f64_br_ge hseg 34 hbd [mn, hodd]
+            exact h36 _ _ _ _ _
+          · have hoddf : ((mn &&& 1) != 0) = false := Bool.eq_false_iff.mpr hodd
+            simp only [rem, mn, h5f, h4, hoddf, Bool.and_false, Bool.or_self, Bool.false_eq_true,
+              ↓reduceIte]
+            f64_br_ge hseg 34 hbd [mn, hoddf]
+            f64_ret_ge hseg 35
+        · have h4f : (rem == 4) = false := Bool.eq_false_iff.mpr h4
+          simp only [rem, h5f, h4f, Bool.false_and, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
+          f64_br_ge hseg 33 hbd [rem, bne_of_beq_false h4f]
+          f64_ret_ge hseg 35
+    · have hsltf : decide (sig < 36028797018963968) = false := decide_eq_false hslt
+      simp only [he1, hsltf, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+      f64_br_ge hseg 28 hbd [hslt]
+      exact h40 _ _ _ _
+  · have he1f : (exp == 1) = false := Bool.eq_false_iff.mpr he1
+    simp only [he1f, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+    f64_br_ge hseg 26 hbd [bne_of_beq_false he1f]
+    exact h40 _ _ _ _
+
+private theorem f64uRoundPack0_shift1 :
+    ∀ k : Fin 39,
+      (f64uRoundPackCanon 0)[27 + k.val]'(by rw [f64uRoundPackCanon_size]; omega) =
+        relocInstr 1 ((f64uRoundPackCanonRB64 0)[26 + k.val]'(by
+          rw [f64uRoundPackCanonRB64_size]; omega)) := by
+  decide
+
+public theorem f64uRoundPack_tail_legacy {P : Prog} {e : UInt32} {fnMap : Array UInt32}
+    {msbSlot : UInt32}
+    (hbd : e.toNat + 66 < 2 ^ 32)
+    (hseg : ∀ i (hi : i < (f64uRoundPackCanon msbSlot).size),
+      P.code[e.toNat + i]? = some (relocCallInstr e fnMap ((f64uRoundPackCanon msbSlot)[i]'hi)))
+    (exp sig v2 v3 v4 v5 : UInt64) (m : Mem 64) (stk : List AVM.SavedFrame) :
+    AvmReturns P ⟨e.toNat + 27, [exp, sig, v2, v3, v4, v5], 1, m, stk⟩
+      (f64uRoundPackTailVal exp sig) m := by
+  have he1 : (e + 1).toNat = e.toNat + 1 := u32_add_ofNat e 1 (by omega)
+  have hseg' : ∀ i (hi : i < (f64uRoundPackCanonRB64 0).size), 26 ≤ i →
+      P.code[(e + 1).toNat + i]? =
+        some (relocCallInstr (e + 1) fnMap ((f64uRoundPackCanonRB64 0)[i]'hi)) := by
+    intro i hi hge
+    have hi0 := hi; rw [f64uRoundPackCanonRB64_size] at hi0
+    have hiL : i + 1 < (f64uRoundPackCanon msbSlot).size := by
+      rw [f64uRoundPackCanon_size]; omega
+    have hiL0 : i + 1 < (f64uRoundPackCanon 0).size := by
+      rw [f64uRoundPackCanon_size]; omega
+    have hdrop : (f64uRoundPackCanon msbSlot)[i + 1]'hiL = (f64uRoundPackCanon 0)[i + 1]'hiL0 :=
+      array_getElem_of_drop_eq (a := f64uRoundPackCanon msbSlot) (b := f64uRoundPackCanon 0)
+        (k := 27) rfl rfl (i + 1) (by omega) hiL0
+    have hsh := f64uRoundPack0_shift1 ⟨i - 26, by omega⟩
+    have hidx1 : 27 + (i - 26) = i + 1 := by omega
+    have hidx2 : 26 + (i - 26) = i := by omega
+    simp only [hidx1, hidx2] at hsh
+    rw [he1, show e.toNat + 1 + i = e.toNat + (i + 1) by omega, hseg (i + 1) hiL, hdrop, hsh,
+      relocCallInstr_relocInstr]
+  simpa only [he1, Nat.add_assoc] using
+    f64uRoundPack_tail_common (e := e + 1) (fnMap := fnMap) (by rw [he1]; omega) hseg'
+      exp sig v2 v3 v4 v5 m stk
+
+public theorem f64uRoundPack_tail_rb64 {P : Prog} {e : UInt32} {fnMap : Array UInt32}
+    {msbSlot : UInt32}
+    (hbd : e.toNat + 65 < 2 ^ 32)
+    (hseg : ∀ i (hi : i < (f64uRoundPackCanonRB64 msbSlot).size),
+      P.code[e.toNat + i]? =
+        some (relocCallInstr e fnMap ((f64uRoundPackCanonRB64 msbSlot)[i]'hi)))
+    (exp sig v2 v3 v4 v5 : UInt64) (m : Mem 64) (stk : List AVM.SavedFrame) :
+    AvmReturns P ⟨e.toNat + 26, [exp, sig, v2, v3, v4, v5], 1, m, stk⟩
+      (f64uRoundPackTailVal exp sig) m := by
+  refine f64uRoundPack_tail_common (fnMap := fnMap) hbd (fun i hi hge => ?_)
+    exp sig v2 v3 v4 v5 m stk
+  have hiM : i < (f64uRoundPackCanonRB64 msbSlot).size := by
+    rw [f64uRoundPackCanonRB64_size] at hi ⊢; exact hi
+  have hdrop : (f64uRoundPackCanonRB64 msbSlot)[i]'hiM = (f64uRoundPackCanonRB64 0)[i]'hi :=
+    array_getElem_of_drop_eq (a := f64uRoundPackCanonRB64 msbSlot)
+      (b := f64uRoundPackCanonRB64 0) (k := 26) rfl rfl i hge hi
+  rw [hseg i hiM, hdrop]
+
+public theorem f64uRoundPack_head_common {P : Prog} {e eMsb : UInt32} {fnMap : Array UInt32}
+    {msbSlot tZ tTail : UInt32} {msbInfo : FnInfo}
+    (hbd : e.toNat + 17 < 2 ^ 32)
+    (hseg : ∀ i (hi : i < (f64uRoundPackHeadCanon msbSlot tZ tTail).size),
+      P.code[e.toNat + i]? =
+        some (relocCallInstr e fnMap ((f64uRoundPackHeadCanon msbSlot tZ tTail)[i]'hi)))
+    (hmsbFn : P.fns[(fnMap.getD msbSlot.toNat msbSlot).toNat]? = some msbInfo)
+    (hmsbMeta : msbInfo.entry = eMsb ∧ msbInfo.arity = 1 ∧ msbInfo.retCount = 1 ∧
+      msbInfo.numSlots = 5)
+    (hmsbSeg : ∀ i (hi : i < f64uMsb64CanonRB64.size),
+      P.code[eMsb.toNat + i]? = some (relocCallInstr eMsb fnMap (f64uMsb64CanonRB64[i]'hi)))
+    {exp sig : UInt64} {m : Mem 64} {stk : List AVM.SavedFrame}
+    (hZero : AvmReturns P ⟨(e + tZ).toNat, [exp, 0, 0, 0, 0, 0], 1, m, stk⟩ 0 m)
+    (hHi17 : ∀ msb : UInt64,
+      AvmReturns P ⟨e.toNat + 17, [exp, sig, msb, 0, 0, 0], 1, m, stk⟩
+        (let sh := msb - 55
+         let lost := sig &&& ((1 <<< sh) - 1)
+         let sticky : UInt64 := if lost != 0 then 1 else 0
+         f64uRoundPackTailVal (exp + sh) ((sig >>> sh) ||| sticky)) m)
+    (hTail : ∀ exp' sig' v2 v3 v4 v5 : UInt64,
+      AvmReturns P ⟨(e + tTail).toNat, [exp', sig', v2, v3, v4, v5], 1, m, stk⟩
+        (f64uRoundPackTailVal exp' sig') m) :
+    AvmReturns P ⟨e.toNat, [exp, sig, 0, 0, 0, 0], 1, m, stk⟩ (f64uRoundPack exp sig) m := by
+  rw [show e.toNat = e.toNat + 0 by omega]
+  unfold f64uRoundPack
+  by_cases hz : (sig == 0) = true
+  · simp only [hz, ↓reduceIte]
+    have hsig0 : sig = 0 := beq_iff_eq.mp hz
+    subst hsig0
+    f64_br hseg 0 hbd [hz]
+    exact hZero
+  · have hzf : (sig == 0) = false := Bool.eq_false_iff.mpr hz
+    simp only [hzf, Bool.false_eq_true, ↓reduceIte]
+    f64_br hseg 0 hbd [hzf]
+    f64_step hseg 1
+    by_cases hhi : 72057594037927936 ≤ sig
+    · simp only [hhi, ↓reduceIte]
+      f64_br hseg 2 hbd [hhi]
+      refine avm_call_msb64 hseg 16 (by f64_lt_size) rfl hmsbFn hmsbMeta hmsbSeg ?_
+      simp only [u16_1, u16_2, List.getD_cons_zero, List.getD_cons_succ, List.set_cons_zero,
+        List.set_cons_succ]
+      exact hHi17 (f64uMsb64 sig)
+    · simp only [hhi, ↓reduceIte]
+      f64_br hseg 2 hbd [hhi]
+      f64_step hseg 3
+      by_cases hlo : sig < 36028797018963968
+      · f64_br hseg 4 hbd [hlo]
+        f64_step hseg 5
+        by_cases he2 : 2 ≤ exp
+        · simp only [hlo, he2, decide_true, Bool.and_true, ↓reduceIte]
+          f64_br hseg 6 hbd [he2]
+          refine avm_call_msb64 hseg 7 (by f64_lt_size) rfl hmsbFn hmsbMeta hmsbSeg ?_
+          simp only [u16_1, u16_2, List.getD_cons_zero, List.getD_cons_succ, List.set_cons_zero,
+            List.set_cons_succ]
+          generalize f64uMsb64 sig = msb
+          f64_step hseg 8 9 10 11 12 13 14
+          f64_br hseg 15 hbd []
+          exact hTail _ _ _ _ _ _
+        · have he2f : decide (2 ≤ exp) = false := decide_eq_false he2
+          simp only [hlo, he2f, decide_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+          f64_br hseg 6 hbd [he2]
+          simpa only [f64uRoundPackTailVal, hlo, decide_true, Bool.and_true] using
+            hTail exp sig _ _ _ _
+      · have hlof : decide (sig < 36028797018963968) = false := decide_eq_false hlo
+        simp only [hlof, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+        f64_br hseg 4 hbd [hlo]
+        simpa only [f64uRoundPackTailVal, hlof, Bool.and_false, Bool.false_eq_true,
+          ↓reduceIte] using hTail exp sig _ _ _ _
+
+public theorem avm_call2_6_ret_ge {P : Prog} {e eCallee : UInt32} {fnMap : Array UInt32}
+    {seg : Array Instr} {lb : Nat} {info : FnInfo} {c : UInt32} {ab : Slot}
+    (hseg : ∀ i (hi : i < seg.size), lb ≤ i →
+      P.code[e.toNat + i]? = some (relocCallInstr e fnMap (seg[i]'hi)))
+    (i : Nat) (hi : i < seg.size) (hlb : lb ≤ i) (hins : seg[i]'hi = .call c ab 0)
+    (hi1 : i + 1 < seg.size) (hret : seg[i + 1]'hi1 = .ret 0)
+    (hfn : P.fns[(fnMap.getD c.toNat c).toNat]? = some info)
+    (hmeta : info.entry = eCallee ∧ info.arity = 2 ∧ info.retCount = 1 ∧ info.numSlots = 6)
+    {x0 : UInt64} {xs : List UInt64} {m : Mem 64} {stk : List AVM.SavedFrame} {res : UInt64}
+    (hcall : AvmReturns P
+      ⟨eCallee.toNat,
+        [(x0 :: xs).getD ab.toNat 0, (x0 :: xs).getD (ab.toNat + 1) 0, 0, 0, 0, 0],
+        1, m, ⟨e.toNat + i + 1, x0 :: xs, 1, 0⟩ :: stk⟩ res m) :
+    AvmReturns P ⟨e.toNat + i, x0 :: xs, 1, m, stk⟩ res m := by
+  refine avm_returns_call (vOut := res) (by rw [hseg i hi hlb, hins]; rfl) hfn ?_ ?_
+  · rw [hmeta.1, hmeta.2.1, hmeta.2.2.1, hmeta.2.2.2]
+    unfold AVM.initFrame
+    rw [show (2 : UInt16).toNat = 2 from rfl, show (6 : UInt16).toNat = 6 from rfl]
+    have hread : AVM.readSlice (x0 :: xs) ab.toNat 2 =
+        [(x0 :: xs).getD ab.toNat 0, (x0 :: xs).getD (ab.toNat + 1) 0] := rfl
+    rw [hread]
+    exact hcall
+  · have hws : AVM.writeSlice (x0 :: xs) (0 : Slot).toNat [res] = res :: xs := rfl
+    rw [hws]
+    simpa only [Nat.add_assoc] using
+      avm_ret_at_ge (v := res) hseg (i + 1) hi1 (Nat.le_succ_of_le hlb) hret rfl
+
+private theorem f64uAddSlow_shift1 :
+    ∀ k : Fin 15,
+      f64uAddSlowCanon[29 + k.val]'(by rw [f64uAddSlowCanon_size]; omega) =
+        relocInstr 1 (f64uAddSlowCanonRB64[28 + k.val]'(by
+          rw [f64uAddSlowCanonRB64_size]; omega)) := by
+  decide
+
+public theorem f64uAddSlow_tail_common {P : Prog} {e eRp : UInt32} {fnMap : Array UInt32}
+    {rpInfo : FnInfo} {m : Mem 64}
+    (hbd : e.toNat + 43 < 2 ^ 32)
+    (hseg : ∀ i (hi : i < f64uAddSlowCanonRB64.size), 28 ≤ i →
+      P.code[e.toNat + i]? = some (relocCallInstr e fnMap (f64uAddSlowCanonRB64[i]'hi)))
+    (hrpFn : P.fns[(fnMap.getD 2 2).toNat]? = some rpInfo)
+    (hrpMeta : rpInfo.entry = eRp ∧ rpInfo.arity = 2 ∧ rpInfo.retCount = 1 ∧ rpInfo.numSlots = 6)
+    (hrpExact : ∀ exp sig : UInt64, ∀ stk' : List AVM.SavedFrame,
+      AvmReturns P ⟨eRp.toNat, [exp, sig, 0, 0, 0, 0], 1, m, stk'⟩ (f64uRoundPack exp sig) m)
+    (ea dea ma sb a2 a3 a6 a7 : UInt64) (stk : List AVM.SavedFrame) :
+    AvmReturns P ⟨e.toNat + 28,
+      [sb, dea, a2, a3, if (ea == 0) = true then 1 else 0, ma, a6, a7], 1, m, stk⟩
+      (let sum := ma + sb
+       if ea == 0 then
+         if 36028797018963968 ≤ sum then f64uRoundPack 1 sum else sum >>> 3
+       else f64uRoundPack dea sum) m := by
+  dsimp only
+  f64_step_ge hseg 28
+  by_cases hea0 : (ea == 0) = true
+  · simp only [hea0, ↓reduceIte]
+    f64_br_ge hseg 29 hbd [hea0]
+    f64_step_ge hseg 32
+    by_cases hge55 : 36028797018963968 ≤ ma + sb
+    · simp only [hge55, ↓reduceIte]
+      f64_br_ge hseg 33 hbd [hge55]
+      f64_step_ge hseg 36
+      refine avm_call2_6_ret_ge hseg 37 (by f64_lt_size) (by decide) rfl (by f64_lt_size) rfl
+        hrpFn hrpMeta ?_
+      simp only [u16_1, List.getD_cons_zero, List.getD_cons_succ, Nat.reduceAdd]
+      exact hrpExact 1 (ma + sb) _
+    · simp only [hge55, ↓reduceIte]
+      f64_br_ge hseg 33 hbd [hge55]
+      f64_step_ge hseg 34; f64_ret_ge hseg 35
+  · have hea0f : (ea == 0) = false := Bool.eq_false_iff.mpr hea0
+    simp only [hea0f, Bool.false_eq_true, ↓reduceIte]
+    f64_br_ge hseg 29 hbd [hea0f]
+    refine avm_call2_6_ret_ge hseg 30 (by f64_lt_size) (by decide) rfl (by f64_lt_size) rfl
+      hrpFn hrpMeta ?_
+    simp only [u16_1, List.getD_cons_zero, List.getD_cons_succ, Nat.reduceAdd]
+    exact hrpExact dea (ma + sb) _
+
+public theorem f64uAddSlow_tail_legacy {P : Prog} {e eRp : UInt32} {fnMap : Array UInt32}
+    {rpInfo : FnInfo} {m : Mem 64}
+    (hbd : e.toNat + 44 < 2 ^ 32)
+    (hseg : ∀ i (hi : i < f64uAddSlowCanon.size),
+      P.code[e.toNat + i]? = some (relocCallInstr e fnMap (f64uAddSlowCanon[i]'hi)))
+    (hrpFn : P.fns[(fnMap.getD 2 2).toNat]? = some rpInfo)
+    (hrpMeta : rpInfo.entry = eRp ∧ rpInfo.arity = 2 ∧ rpInfo.retCount = 1 ∧ rpInfo.numSlots = 6)
+    (hrpExact : ∀ exp sig : UInt64, ∀ stk' : List AVM.SavedFrame,
+      AvmReturns P ⟨eRp.toNat, [exp, sig, 0, 0, 0, 0], 1, m, stk'⟩ (f64uRoundPack exp sig) m)
+    (ea dea ma sb a2 a3 a6 a7 : UInt64) (stk : List AVM.SavedFrame) :
+    AvmReturns P ⟨e.toNat + 29,
+      [sb, dea, a2, a3, if (ea == 0) = true then 1 else 0, ma, a6, a7], 1, m, stk⟩
+      (let sum := ma + sb
+       if ea == 0 then
+         if 36028797018963968 ≤ sum then f64uRoundPack 1 sum else sum >>> 3
+       else f64uRoundPack dea sum) m := by
+  have he1 : (e + 1).toNat = e.toNat + 1 := u32_add_ofNat e 1 (by omega)
+  have hseg' : ∀ i (hi : i < f64uAddSlowCanonRB64.size), 28 ≤ i →
+      P.code[(e + 1).toNat + i]? =
+        some (relocCallInstr (e + 1) fnMap (f64uAddSlowCanonRB64[i]'hi)) := by
+    intro i hi hge
+    have hi0 := hi; rw [f64uAddSlowCanonRB64_size] at hi0
+    have hiL : i + 1 < f64uAddSlowCanon.size := by rw [f64uAddSlowCanon_size]; omega
+    have hsh := f64uAddSlow_shift1 ⟨i - 28, by omega⟩
+    have hidx1 : 29 + (i - 28) = i + 1 := by omega
+    have hidx2 : 28 + (i - 28) = i := by omega
+    simp only [hidx1, hidx2] at hsh
+    rw [he1, show e.toNat + 1 + i = e.toNat + (i + 1) by omega, hseg (i + 1) hiL, hsh,
+      relocCallInstr_relocInstr]
+  simpa only [he1, Nat.add_assoc] using
+    f64uAddSlow_tail_common (e := e + 1) (by rw [he1]; omega) hseg' hrpFn hrpMeta hrpExact
+      ea dea ma sb a2 a3 a6 a7 stk
+
+public theorem f64uAddSlow_head_common {P : Prog} {e : UInt32} {fnMap : Array UInt32}
+    {t0 t1 t7 t20 t21 : UInt32}
+    (_hbd : e.toNat + 22 < 2 ^ 32)
+    (hseg : ∀ i (hi : i < (f64uAddSlowHeadCanon t0 t1 t7 t20 t21).size),
+      P.code[e.toNat + i]? =
+        some (relocCallInstr e fnMap ((f64uAddSlowHeadCanon t0 t1 t7 t20 t21)[i]'hi)))
+    {a b : UInt64} {m : Mem 64} {stk : List AVM.SavedFrame}
+    (hRet0 : AvmReturns P ⟨(e + t0).toNat, [0, b, 0, 0, 0, 0, 0, 0], 1, m, stk⟩ b m)
+    (hRet1 : AvmReturns P ⟨(e + t1).toNat, [a, 0, 0, 0, 0, 0, 0, 0], 1, m, stk⟩ a m)
+    (hRetInf : ∀ aa bb : UInt64,
+      AvmReturns P ⟨(e + t7).toNat, [1, aa >>> 52, aa, bb, 0, 0, 0, 0], 1, m, stk⟩ aa m)
+    (hRet57 : ∀ aa ea dea ma mb : UInt64,
+      AvmReturns P ⟨(e + t20).toNat,
+        [mb, dea, aa, dea - 1, if (ea == 0) = true then 1 else 0, ma, 1, 1], 1, m, stk⟩ aa m)
+    (hTail : ∀ ea dea ma sb a2 a3 a6 a7 : UInt64,
+      AvmReturns P ⟨(e + t21).toNat,
+        [sb, dea, a2, a3, if (ea == 0) = true then 1 else 0, ma, a6, a7], 1, m, stk⟩
+        (let sum := ma + sb
+         if ea == 0 then
+           if 36028797018963968 ≤ sum then f64uRoundPack 1 sum else sum >>> 3
+         else f64uRoundPack dea sum) m)
+    (hShift : ∀ aa ea dea ma mb : UInt64, ((dea - 1) == 0) = false →
+      AvmReturns P ⟨e.toNat + 22,
+        [mb, dea, aa, dea - 1, if (ea == 0) = true then 1 else 0, ma, 0, 1], 1, m, stk⟩
+        (let sh := dea - 1
+         let lost := mb &&& ((1 <<< sh) - 1)
+         let sticky : UInt64 := if lost != 0 then 1 else 0
+         let sum := ma + ((mb >>> sh) ||| sticky)
+         if ea == 0 then
+           if 36028797018963968 ≤ sum then f64uRoundPack 1 sum else sum >>> 3
+         else f64uRoundPack dea sum) m) :
+    AvmReturns P ⟨e.toNat, [a, b, 0, 0, 0, 0, 0, 0], 1, m, stk⟩ (f64uAddSlow a b) m := by
+  rw [show e.toNat = e.toNat + 0 by omega]
+  unfold f64uAddSlow
+  by_cases ha0 : (a == 0) = true
+  · simp only [ha0, ↓reduceIte]
+    have haEq : a = 0 := beq_iff_eq.mp ha0; subst haEq
+    f64_br hseg 0 _hbd [ha0]; exact hRet0
+  · have ha0f : (a == 0) = false := Bool.eq_false_iff.mpr ha0
+    simp only [ha0f, Bool.false_eq_true, ↓reduceIte]
+    f64_br hseg 0 _hbd [ha0f]
+    by_cases hb0 : (b == 0) = true
+    · simp only [hb0, ↓reduceIte]
+      have hbEq : b = 0 := beq_iff_eq.mp hb0; subst hbEq
+      f64_br hseg 1 _hbd [hb0]; exact hRet1
+    · have hb0f : (b == 0) = false := Bool.eq_false_iff.mpr hb0
+      simp only [hb0f, Bool.false_eq_true, ↓reduceIte]
+      f64_br hseg 1 _hbd [hb0f]
+      f64_step hseg 2 3 4
+      generalize haa : (if a < b then b else a) = aa
+      generalize hbb : (if a < b then a else b) = bb
+      have hpair : (if a < b then (b, a) else (a, b)) = (aa, bb) := by
+        split <;> simp [← haa, ← hbb, *]
+      rw [hpair]; dsimp only
+      f64_step hseg 5 6
+      let ea := aa >>> 52
+      by_cases hinf : 2047 ≤ ea
+      · simp only [ea, hinf, ↓reduceIte]
+        f64_br hseg 7 _hbd [ea, hinf]; exact hRetInf aa bb
+      · simp only [ea, hinf, ↓reduceIte]
+        f64_br hseg 7 _hbd [ea, hinf]
+        f64_step hseg 8 9 10 11 12 13 14 15 16 17 18 19
+        generalize hma : (if (ea == 0) = true then (aa &&& 4503599627370495) <<< 3
+          else ((aa &&& 4503599627370495) ||| 4503599627370496) <<< 3) = ma
+        generalize hdea : (if (ea == 0) = true then (1 : UInt64) else ea) = dea
+        let mb := (bb &&& 4503599627370495) <<< 3
+        let sh := dea - 1
+        by_cases hsh57 : 57 ≤ sh
+        · simp only [sh, hsh57, ↓reduceIte]
+          f64_br hseg 20 _hbd [sh, hsh57]; exact hRet57 aa ea dea ma mb
+        · simp only [sh, hsh57, ↓reduceIte]
+          f64_br hseg 20 _hbd [sh, hsh57]
+          by_cases hsh0 : (sh == 0) = true
+          · simp only [sh, hsh0, ↓reduceIte]
+            f64_br hseg 21 _hbd [sh, hsh0]
+            exact hTail ea dea ma mb _ _ _ _
+          · have hsh0f : (sh == 0) = false := Bool.eq_false_iff.mpr hsh0
+            simp only [sh, hsh0f, Bool.false_eq_true, ↓reduceIte]
+            f64_br hseg 21 _hbd [sh, hsh0f]
+            exact hShift aa ea dea ma mb hsh0f
+
+public theorem f64uAdd_head_common {P : Prog} {e : UInt32} {fnMap : Array UInt32}
+    {t5 t7 t10 : UInt32}
+    (_hbd : e.toNat + 21 < 2 ^ 32)
+    (hseg : ∀ i (hi : i < (f64uAddHeadCanon t5 t7 t10).size),
+      P.code[e.toNat + i]? =
+        some (relocCallInstr e fnMap ((f64uAddHeadCanon t5 t7 t10)[i]'hi)))
+    {a b r2 r3 r4 : UInt64} {m : Mem 64} {stk : List AVM.SavedFrame}
+    (hSlow5 : ∀ aa bb v0 v1 v4 : UInt64,
+      AvmReturns P ⟨(e + t5).toNat, [v0, v1, aa, bb, v4], 1, m, stk⟩
+        (f64uAddSlow aa bb) m)
+    (hSlow7 : ∀ aa bb v0 v1 v4 : UInt64,
+      AvmReturns P ⟨(e + t7).toNat, [v0, v1, aa, bb, v4], 1, m, stk⟩
+        (f64uAddSlow aa bb) m)
+    (hRet10 : ∀ aa bb v0 v1 v4 : UInt64,
+      AvmReturns P ⟨(e + t10).toNat, [v0, v1, aa, bb, v4], 1, m, stk⟩ aa m)
+    (hCont21 : ∀ aa bb : UInt64,
+      let ea := aa >>> 52
+      let eb := bb >>> 52
+      let sh := ea - eb
+      let ma := ((aa &&& 4503599627370495) ||| 4503599627370496) <<< 3
+      let mb := ((bb &&& 4503599627370495) ||| 4503599627370496) <<< 3
+      let lost := mb &&& ((1 <<< sh) - 1)
+      AvmReturns P ⟨e.toNat + 21, [ea, sh, mb, lost, ma], 1, m, stk⟩
+        (let sticky : UInt64 := if lost != 0 then 1 else 0
+         let sum := ma + ((mb >>> sh) ||| sticky)
+         let (sum, exp) :=
+           if 72057594037927936 ≤ sum then ((sum >>> 1) ||| (sum &&& 1), ea + 1)
+           else (sum, ea)
+         let mn := sum >>> 3
+         let inc : UInt64 := if 5 ≤ (sum &&& 7) + (mn &&& 1) then 1 else 0
+         let mn := mn + inc
+         let ov : UInt64 := if 9007199254740992 ≤ mn then 1 else 0
+         let mn := mn >>> ov
+         let exp := exp + ov
+         if 2047 ≤ exp then 9218868437227405312
+         else (exp <<< 52) ||| (mn &&& 4503599627370495)) m) :
+    AvmReturns P ⟨e.toNat, [a, b, r2, r3, r4], 1, m, stk⟩ (f64uAdd a b) m := by
+  rw [show e.toNat = e.toNat + 0 by omega]
+  unfold f64uAdd
+  f64_step hseg 0 1 2
+  generalize haa : (if b ≤ a then a else b) = aa
+  generalize hbb : (if b ≤ a then b else a) = bb
+  have hpair : (if b ≤ a then (a, b) else (b, a)) = (aa, bb) := by
+    split <;> simp [← haa, ← hbb, *]
+  rw [hpair]; dsimp only
+  f64_step hseg 3 4
+  let ea := aa >>> 52
+  let eb := bb >>> 52
+  by_cases heb0 : (eb == 0) = true
+  · simp only [eb, heb0, ↓reduceIte]
+    f64_br hseg 5 _hbd [eb, heb0]
+    exact hSlow5 aa bb _ _ _
+  · have heb0f : (eb == 0) = false := Bool.eq_false_iff.mpr heb0
+    simp only [eb, heb0f, Bool.false_eq_true, ↓reduceIte]
+    f64_br hseg 5 _hbd [eb, heb0f]
+    f64_step hseg 6
+    by_cases hinf : 2047 ≤ ea
+    · simp only [ea, hinf, ↓reduceIte]
+      f64_br hseg 7 _hbd [ea, hinf]
+      exact hSlow7 aa bb _ _ _
+    · simp only [ea, hinf, ↓reduceIte]
+      f64_br hseg 7 _hbd [ea, hinf]
+      f64_step hseg 8 9
+      let sh := ea - eb
+      by_cases hsh57 : 57 ≤ sh
+      · simp only [sh, ea, eb, hsh57, ↓reduceIte]
+        f64_br hseg 10 _hbd [sh, ea, eb, hsh57]
+        exact hRet10 aa bb _ _ _
+      · simp only [sh, ea, eb, hsh57, ↓reduceIte]
+        f64_br hseg 10 _hbd [sh, ea, eb, hsh57]
+        f64_step hseg 11 12 13 14 15 16 17 18 19 20
+        exact hCont21 aa bb
+
+public theorem f64uMul_head_common {P : Prog} {e eMsb : UInt32} {fnMap : Array UInt32}
+    {t0 t1 t5 t7 t25 t32 : UInt32} {msbInfo : FnInfo}
+    (hbd : e.toNat + 34 < 2 ^ 32)
+    (hseg : ∀ i (hi : i < (f64uMulHeadCanon t0 t1 t5 t7 t25 t32).size),
+      P.code[e.toNat + i]? =
+        some (relocCallInstr e fnMap ((f64uMulHeadCanon t0 t1 t5 t7 t25 t32)[i]'hi)))
+    (hmsbFn : P.fns[(fnMap.getD 1 1).toNat]? = some msbInfo)
+    (hmsbMeta : msbInfo.entry = eMsb ∧ msbInfo.arity = 1 ∧ msbInfo.retCount = 1 ∧
+      msbInfo.numSlots = 5)
+    (hmsbSeg : ∀ i (hi : i < f64uMsb64CanonRB64.size),
+      P.code[eMsb.toNat + i]? = some (relocCallInstr eMsb fnMap (f64uMsb64CanonRB64[i]'hi)))
+    {a b r2 r3 r4 r5 r6 r7 r8 r9 r10 : UInt64} {m : Mem 64} {stk : List AVM.SavedFrame}
+    (hExit0 : ∀ f : List UInt64, f.length = 11 → AvmReturns P ⟨(e + t0).toNat, f, 1, m, stk⟩ 0 m)
+    (hExit1 : ∀ f : List UInt64, f.length = 11 → AvmReturns P ⟨(e + t1).toNat, f, 1, m, stk⟩ 0 m)
+    (hExit5 : ∀ f : List UInt64, f.length = 11 →
+      AvmReturns P ⟨(e + t5).toNat, f, 1, m, stk⟩ 9218868437227405312 m)
+    (hExit7 : ∀ f : List UInt64, f.length = 11 →
+      AvmReturns P ⟨(e + t7).toNat, f, 1, m, stk⟩ 9218868437227405312 m)
+    (hExit25 : ∀ f : List UInt64, f.length = 11 → AvmReturns P ⟨(e + t25).toNat, f, 1, m, stk⟩ 0 m)
+    (hExit32 : ∀ f : List UInt64, f.length = 11 → AvmReturns P ⟨(e + t32).toNat, f, 1, m, stk⟩ 0 m)
+    (hTail34 : ∀ expBias mb ma v3 v4 v5 v6 v8 v9 v10 : UInt64,
+      AvmReturns P ⟨e.toNat + 34, [expBias, mb, ma, v3, v4, v5, v6, 1, v8, v9, v10], 1, m, stk⟩
+        (let aHi := ma >>> 26
+         let aLo := ma &&& 67108863
+         let bHi := mb >>> 26
+         let bLo := mb &&& 67108863
+         let p00 := aLo * bLo
+         let p01 := aLo * bHi
+         let p10 := aHi * bLo
+         let p11 := aHi * bHi
+         let mid := (p01 + p10) + (p00 >>> 26)
+         let loSticky : UInt64 := if (p00 &&& 67108863) != 0 then 1 else 0
+         let top := (p11 <<< 3) + (mid >>> 23)
+         let loSticky := if (mid &&& 8388607) != 0 then 1 else loSticky
+         let sig55 := top ||| loSticky
+         let (expBias, sig55) :=
+           if 72057594037927936 ≤ sig55 then
+             (expBias + 1, (sig55 >>> 1) ||| (sig55 &&& 1))
+           else (expBias, sig55)
+         if expBias < 1024 then
+           let sh := 1024 - expBias
+           if 57 ≤ sh then 0
+           else
+             let lost := sig55 &&& ((1 <<< sh) - 1)
+             let sticky : UInt64 := if lost != 0 then 1 else 0
+             f64uRoundPack 1 ((sig55 >>> sh) ||| sticky)
+         else
+           let exp := expBias - 1023
+           if 2047 ≤ exp then 9218868437227405312
+           else
+             let mn := sig55 >>> 3
+             let inc : UInt64 := if 5 ≤ (sig55 &&& 7) + (mn &&& 1) then 1 else 0
+             let mn := mn + inc
+             let ov : UInt64 := if 9007199254740992 ≤ mn then 1 else 0
+             let mn := mn >>> ov
+             let exp := exp + ov
+             if 2047 ≤ exp then 9218868437227405312
+             else (exp <<< 52) ||| (mn &&& 4503599627370495)) m) :
+    AvmReturns P ⟨e.toNat, [a, b, r2, r3, r4, r5, r6, r7, r8, r9, r10], 1, m, stk⟩
+      (f64uMul a b) m := by
+  rw [show e.toNat = e.toNat + 0 by omega]
+  unfold f64uMul
+  by_cases ha0 : (a == 0) = true
+  · simp only [ha0, ↓reduceIte]
+    f64_br hseg 0 hbd [ha0]; exact hExit0 _ rfl
+  · have ha0f : (a == 0) = false := Bool.eq_false_iff.mpr ha0
+    simp only [ha0f, Bool.false_eq_true, ↓reduceIte]
+    f64_br hseg 0 hbd [ha0f]
+    by_cases hb0 : (b == 0) = true
+    · simp only [hb0, ↓reduceIte]
+      f64_br hseg 1 hbd [hb0]; exact hExit1 _ rfl
+    · have hb0f : (b == 0) = false := Bool.eq_false_iff.mpr hb0
+      simp only [hb0f, Bool.false_eq_true, ↓reduceIte]
+      f64_br hseg 1 hbd [hb0f]
+      f64_step hseg 2 3 4
+      let ea := a >>> 52
+      let eb := b >>> 52
+      by_cases heaI : 2047 ≤ ea
+      · simp only [ea, heaI, ↓reduceIte]
+        f64_br hseg 5 hbd [ea, heaI]; exact hExit5 _ rfl
+      · simp only [ea, heaI, ↓reduceIte]
+        f64_br hseg 5 hbd [ea, heaI]
+        f64_step hseg 6
+        by_cases hebI : 2047 ≤ eb
+        · simp only [eb, hebI, ↓reduceIte]
+          f64_br hseg 7 hbd [eb, hebI]; exact hExit7 _ rfl
+        · simp only [eb, hebI, ↓reduceIte]
+          f64_br hseg 7 hbd [eb, hebI]
+          f64_step hseg 8 9 10 11 12 13 14 15 16 17 18 19
+          generalize hma0 : (if (ea == 0) = true then a &&& 4503599627370495
+            else (a &&& 4503599627370495) ||| 4503599627370496) = ma0
+          generalize hmb0 : (if (eb == 0) = true then b &&& 4503599627370495
+            else (b &&& 4503599627370495) ||| 4503599627370496) = mb0
+          generalize heb0 : ((if (ea == 0) = true then (1 : UInt64) else ea) +
+            (if (eb == 0) = true then 1 else eb)) = eb0
+          have h27 : ∀ (ma eb1 v3 v5 v6 v8 v9 v10 : UInt64),
+              AvmReturns P ⟨e.toNat + 27,
+                [eb1, mb0, ma, v3, if (eb == 0) = true then 1 else 0, v5, v6, 1, v8, v9, v10],
+                1, m, stk⟩
+                (match (if eb == 0 then
+                    let sh := 52 - f64uMsb64 mb0
+                    if eb1 ≤ sh then none else some (mb0 <<< sh, eb1 - sh)
+                  else some (mb0, eb1)) with
+                 | none => 0
+                 | some (mb, expBias) =>
+                   let aHi := ma >>> 26
+                   let aLo := ma &&& 67108863
+                   let bHi := mb >>> 26
+                   let bLo := mb &&& 67108863
+                   let p00 := aLo * bLo
+                   let p01 := aLo * bHi
+                   let p10 := aHi * bLo
+                   let p11 := aHi * bHi
+                   let mid := (p01 + p10) + (p00 >>> 26)
+                   let loSticky : UInt64 := if (p00 &&& 67108863) != 0 then 1 else 0
+                   let top := (p11 <<< 3) + (mid >>> 23)
+                   let loSticky := if (mid &&& 8388607) != 0 then 1 else loSticky
+                   let sig55 := top ||| loSticky
+                   let (expBias, sig55) :=
+                     if 72057594037927936 ≤ sig55 then
+                       (expBias + 1, (sig55 >>> 1) ||| (sig55 &&& 1))
+                     else (expBias, sig55)
+                   if expBias < 1024 then
+                     let sh := 1024 - expBias
+                     if 57 ≤ sh then 0
+                     else
+                       let lost := sig55 &&& ((1 <<< sh) - 1)
+                       let sticky : UInt64 := if lost != 0 then 1 else 0
+                       f64uRoundPack 1 ((sig55 >>> sh) ||| sticky)
+                   else
+                     let exp := expBias - 1023
+                     if 2047 ≤ exp then 9218868437227405312
+                     else
+                       let mn := sig55 >>> 3
+                       let inc : UInt64 := if 5 ≤ (sig55 &&& 7) + (mn &&& 1) then 1 else 0
+                       let mn := mn + inc
+                       let ov : UInt64 := if 9007199254740992 ≤ mn then 1 else 0
+                       let mn := mn >>> ov
+                       let exp := exp + ov
+                       if 2047 ≤ exp then 9218868437227405312
+                       else (exp <<< 52) ||| (mn &&& 4503599627370495)) m := by
+            intro ma eb1 v3 v5 v6 v8 v9 v10
+            by_cases hebz : (eb == 0) = true
+            · simp -zeta only [hebz, ↓reduceIte]
+              f64_br hseg 27 hbd [hebz]
+              refine avm_call_msb64 hseg 28 (by f64_lt_size) rfl hmsbFn hmsbMeta hmsbSeg ?_
+              simp only [u16_1, u16_3, List.getD_cons_zero, List.getD_cons_succ,
+                List.set_cons_zero, List.set_cons_succ]
+              generalize f64uMsb64 mb0 = msbB
+              f64_step hseg 29 30 31
+              by_cases huf : eb1 ≤ 52 - msbB
+              · simp only [huf, ↓reduceIte]
+                f64_br hseg 32 hbd [huf]; exact hExit32 _ rfl
+              · simp only [huf, ↓reduceIte]
+                f64_br hseg 32 hbd [huf]
+                f64_step hseg 33
+                exact hTail34 _ _ _ _ _ _ _ _ _ _
+            · have hebzf : (eb == 0) = false := Bool.eq_false_iff.mpr hebz
+              simp -zeta only [hebzf, Bool.false_eq_true, ↓reduceIte]
+              f64_br hseg 27 hbd [hebzf]
+              exact hTail34 _ _ _ _ _ _ _ _ _ _
+          by_cases heaz : (ea == 0) = true
+          · simp only [ea, heaz, ↓reduceIte]
+            f64_br hseg 20 hbd [ea, heaz]
+            refine avm_call_msb64 hseg 21 (by f64_lt_size) rfl hmsbFn hmsbMeta hmsbSeg ?_
+            simp only [u16_2, u16_3, List.getD_cons_zero, List.getD_cons_succ, List.set_cons_zero,
+              List.set_cons_succ]
+            generalize f64uMsb64 ma0 = msbA
+            f64_step hseg 22 23 24
+            by_cases huf : eb0 ≤ 52 - msbA
+            · simp only [huf, ↓reduceIte]
+              f64_br hseg 25 hbd [huf]; exact hExit25 _ rfl
+            · simp only [huf, ↓reduceIte]
+              f64_br hseg 25 hbd [huf]
+              f64_step hseg 26
+              exact h27 _ _ _ _ _ _ _ _
+          · have heazf : (ea == 0) = false := Bool.eq_false_iff.mpr heaz
+            simp only [ea, heazf, Bool.false_eq_true, ↓reduceIte]
+            f64_br hseg 20 hbd [ea, heazf]
+            exact h27 _ _ _ _ _ _ _ _
+
+public theorem avm_movI10_ret {P : Prog} {e : UInt32} {fnMap : Array UInt32} {seg : Array Instr}
+    (hseg : ∀ i (hi : i < seg.size),
+      P.code[e.toNat + i]? = some (relocCallInstr e fnMap (seg[i]'hi)))
+    (i : Nat) (hi : i + 1 < seg.size) {s : Slot} {imm : UInt64}
+    (h0 : seg[i]'(Nat.lt_of_succ_lt hi) = .movI s imm) (h1 : seg[i + 1]'hi = .ret s)
+    (hsLt : s.toNat < 11) {f : List UInt64} (hlen : f.length = 11)
+    {m : Mem 64} {stk : List AVM.SavedFrame} :
+    AvmReturns P ⟨e.toNat + i, f, 1, m, stk⟩ imm m := by
+  refine avm_returns_at hseg i (Nat.lt_of_succ_lt hi)
+    (pc' := e.toNat + (i + 1)) (f' := f.set s.toNat imm)
+    (by rw [h0]; rfl) ?_
+  refine avm_ret_at hseg (i + 1) hi h1 ?_
+  rw [List.getD_eq_getElem?_getD, List.getElem?_set_self (by omega), Option.getD_some]
 
 end LeanQbe.T.FastInterp

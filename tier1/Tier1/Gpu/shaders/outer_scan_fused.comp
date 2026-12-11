@@ -1,0 +1,187 @@
+#version 460
+#extension GL_KHR_shader_subgroup_arithmetic : require
+
+/*
+ * outer_scan_fused.comp - Arch A Hybrid Celer zero-transpose coalesced outer
+ * epoch scan on RDNA 3.5 / RDNA 4 Wave32.
+ *
+ * Tiles r[n] and theta_ext[n] in WGP LDS (4096 floats each = 32 KiB total),
+ * streams contiguous column-major BF16 (or FP32 escalated) columns of X,
+ * fuses v_r[j] = <X_j, r> and v_ext[j] = <X_j, theta_ext>, computes
+ * error-padded Gap-Safe screening:
+ *   margin_j = rad_safe + max_err_j * theta_norm2
+ * and outputs KKT violation magnitude kkt_viol[j] + dual scale partial max.
+ *
+ * Each workgroup (256 threads = 8 Wave32s) processes 8 columns in parallel
+ * (1 Wave32 per column), maximizing LDS reuse of r and theta_ext.
+ */
+
+layout(local_size_x = 32, local_size_y = 8, local_size_z = 1) in;
+
+#define TILE_N 2048u
+
+layout(push_constant) uniform Push {
+  uint  n;
+  uint  p;
+  uint  use_f32;      /* 0 => BF16 packed shadow, 1 => FP32 escalated shadow */
+  uint  enable_screen;
+  float rad_safe;     /* sqrt(2 * gap_est) */
+  float theta_norm2;  /* ||theta||_2 for error-padded screening */
+  float r_norm2_inv;  /* 1.0 / max(||r||_2, 1e-30) */
+  uint  reserved;
+} pc;
+
+layout(std430, set = 0, binding = 0) readonly buffer Xbf16Buf {
+  uint x_bf16_packed[]; /* 2x BF16 per uint32 */
+};
+
+layout(std430, set = 0, binding = 1) readonly buffer Xf32Buf {
+  float x_f32[];
+};
+
+layout(std430, set = 0, binding = 2) readonly buffer VecBuf {
+  float r_vec[]; /* [n] */
+};
+
+layout(std430, set = 0, binding = 3) readonly buffer ThetaBuf {
+  float theta_ext[]; /* [n] */
+};
+
+layout(std430, set = 0, binding = 4) readonly buffer ParamsBuf {
+  /* Packed per-column metadata: col_norm2, max_err, lam_pos, lam_neg, lo, hi, beta */
+  float lam_pos[];
+};
+
+layout(std430, set = 0, binding = 5) readonly buffer LamNegBuf {
+  float lam_neg[];
+};
+
+layout(std430, set = 0, binding = 6) readonly buffer ColMetaBuf {
+  vec4 col_meta[]; /* .x = col_norm2, .y = max_err_j, .z = beta[j], .w = rho[j] */
+};
+
+layout(std430, set = 0, binding = 7) readonly buffer BoxBuf {
+  vec2 box_lh[]; /* .x = lo[j], .y = hi[j] */
+};
+
+layout(std430, set = 0, binding = 8) buffer OutBuf {
+  vec4 out_scan[]; /* .x = v_r[j], .y = v_ext[j], .z = kkt_viol[j], .w = dual_ratio */
+};
+
+layout(std430, set = 0, binding = 9) buffer ScreenBuf {
+  uint screen_mask[]; /* 0 = active, 1 = zero, 2 = lo, 3 = hi */
+};
+
+shared float s_r[TILE_N];
+shared float s_th[TILE_N];
+
+float bf16_lo(uint packed) {
+  return uintBitsToFloat((packed & 0xFFFFu) << 16u);
+}
+
+float bf16_hi(uint packed) {
+  return uintBitsToFloat(packed & 0xFFFF0000u);
+}
+
+void main() {
+  uint lane = gl_LocalInvocationID.x;      /* 0..31 within Wave32 */
+  uint wave = gl_LocalInvocationID.y;      /* 0..7 */
+  uint tid = wave * 32u + lane;            /* 0..255 */
+  uint j = gl_WorkGroupID.x * 8u + wave;
+
+  bool active_col = (j < pc.p);
+  if (active_col && pc.enable_screen != 0u && screen_mask[j] != 0u) {
+    /* Already Gap-Safe screened in an earlier epoch: skip column */
+    active_col = false;
+  }
+
+  float acc_r = 0.0;
+  float acc_th = 0.0;
+  uint packed_stride = (pc.n + 1u) >> 1u;
+
+  for (uint tile_start = 0u; tile_start < pc.n; tile_start += TILE_N) {
+    uint tile_len = min(TILE_N, pc.n - tile_start);
+
+    /* Cooperatively stage r and theta_ext tile into LDS */
+    for (uint t = tid; t < tile_len; t += 256u) {
+      s_r[t] = r_vec[tile_start + t];
+      s_th[t] = theta_ext[tile_start + t];
+    }
+    barrier();
+
+    if (active_col) {
+      if (pc.use_f32 == 0u) {
+        uint pbase = j * packed_stride + (tile_start >> 1u);
+        uint pairs = (tile_len + 1u) >> 1u;
+        for (uint k = lane; k < pairs; k += 32u) {
+          uint packed = x_bf16_packed[pbase + k];
+          uint i0 = k << 1u;
+          float x0 = bf16_lo(packed);
+          acc_r = fma(x0, s_r[i0], acc_r);
+          acc_th = fma(x0, s_th[i0], acc_th);
+          uint i1 = i0 + 1u;
+          if (i1 < tile_len) {
+            float x1 = bf16_hi(packed);
+            acc_r = fma(x1, s_r[i1], acc_r);
+            acc_th = fma(x1, s_th[i1], acc_th);
+          }
+        }
+      } else {
+        uint base = j * pc.n + tile_start;
+        for (uint t = lane; t < tile_len; t += 32u) {
+          float xv = x_f32[base + t];
+          acc_r = fma(xv, s_r[t], acc_r);
+          acc_th = fma(xv, s_th[t], acc_th);
+        }
+      }
+    }
+    barrier();
+  }
+
+  /* Wave32 butterfly reduction via hardware v_permlane16_b32 */
+  float v_r = subgroupAdd(acc_r);
+  float v_ext = subgroupAdd(acc_th);
+
+  if (active_col && lane == 0u) {
+    vec4 meta = col_meta[j];
+    vec2 lh = box_lh[j];
+    float cn = sqrt(max(meta.x, 0.0));
+    float err_pad = (pc.use_f32 == 0u) ? (meta.y * pc.theta_norm2) : 0.0;
+    float rad_j = cn * pc.rad_safe + err_pad;
+
+    float lp = lam_pos[j];
+    float ln = lam_neg[j];
+    float bj = meta.z;
+    float rhoj = meta.w;
+    float grad = v_r - rhoj * bj;
+
+    /* Error-padded Gap-Safe zero screening (conservative for Tier-1 BWEN) */
+    if (pc.enable_screen != 0u && lh.x <= 0.0 && lh.y >= 0.0 && rhoj == 0.0) {
+      if ((v_ext + rad_j < lp) && (-v_ext + rad_j < ln)) {
+        screen_mask[j] = 1u;
+      }
+    }
+
+    /* KKT violation magnitude for Top-K working-set selection */
+    float viol = 0.0;
+    if (bj > 0.0) {
+      viol = abs(grad - lp);
+    } else if (bj < 0.0) {
+      viol = abs(grad + ln);
+    } else {
+      float vp = max(grad - lp, 0.0);
+      float vn = max(-grad - ln, 0.0);
+      viol = max(vp, vn);
+    }
+
+    float dual_ratio = 0.0;
+    if (lp > 0.0 && v_r > 0.0) {
+      dual_ratio = max(dual_ratio, v_r / lp);
+    }
+    if (ln > 0.0 && v_r < 0.0) {
+      dual_ratio = max(dual_ratio, (-v_r) / ln);
+    }
+
+    out_scan[j] = vec4(v_r, v_ext, viol, dual_ratio);
+  }
+}

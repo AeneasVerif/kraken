@@ -146,50 +146,57 @@ def idPermRMap (n : Nat) : RMap where
 /-- Pure-Lean COI trimmer for `ShardCover.checkTrimWitness`: given `p : CecProb` and output
 indices `outIdxs`, keeps only gates reachable from `outIdxs`, renumbers them in strictly
 ascending original-index order, and returns `(subProb, origIdx, outIdxs)`. -/
-def trimProbCoi (p : CecProb) (outIdxs : List Nat) : CecProb × List Nat × List Nat := Id.run do
-  let nPi := p.orig.A
-  let nG := p.orig.nodes.size
-  let mut keep : Array Bool := Array.replicate nG false
-  let mut stack : Array Nat := #[]
-  let outsArr := p.outs.toArray
-  for oi in outIdxs do
-    if h : oi < outsArr.size then
-      let (l1, l2) := outsArr[oi]
-      let v1 := (l1 >>> 1).toNat
-      let v2 := (l2 >>> 1).toNat
-      if v1 > nPi then stack := stack.push (v1 - (nPi + 1))
-      if v2 > nPi then stack := stack.push (v2 - (nPi + 1))
-  while !stack.isEmpty do
-    let gIdx := stack.back!
-    stack := stack.pop
-    if gIdx < nG && !keep[gIdx]! then
-      keep := keep.set! gIdx true
-      let (a, b) := p.orig.nodes[gIdx]!
+def trimProbCoiDfs (nPi nG : Nat) (nodes : Array (UInt32 × UInt32)) :
+    Nat → List Nat → Array Bool → Array Bool
+  | 0, _, keep => keep
+  | _ + 1, [], keep => keep
+  | fuel + 1, gIdx :: rest, keep =>
+    if gIdx < nG && !(keep.getD gIdx true) then
+      let (a, b) := nodes.getD gIdx (0, 0)
       let va := (a >>> 1).toNat
       let vb := (b >>> 1).toNat
-      if va > nPi then stack := stack.push (va - (nPi + 1))
-      if vb > nPi then stack := stack.push (vb - (nPi + 1))
-  let mut oldToNew : Array Nat := Array.replicate nG 0
-  let mut origIdx : Array Nat := #[]
-  let mut newNodes : Array (UInt32 × UInt32) := #[]
+      let s1 := if va > nPi then (va - (nPi + 1)) :: rest else rest
+      let s2 := if vb > nPi then (vb - (nPi + 1)) :: s1 else s1
+      trimProbCoiDfs nPi nG nodes fuel s2 (keep.setIfInBounds gIdx true)
+    else
+      trimProbCoiDfs nPi nG nodes fuel rest keep
+
+def trimProbCoi (p : CecProb) (outIdxs : List Nat) :
+    CecProb × List Nat × List Nat :=
+  let nPi := p.orig.A
+  let nG := p.orig.nodes.size
+  let nodes := p.orig.nodes
+  let outsArr := p.outs.toArray
+  let pushLit (l : UInt32) (stk : List Nat) : List Nat :=
+    let v := (l >>> 1).toNat
+    if v > nPi then (v - (nPi + 1)) :: stk else stk
+  let initStack : List Nat := outIdxs.foldl (fun stk oi =>
+    if oi < outsArr.size then
+      let (l1, l2) := outsArr.getD oi (0, 0)
+      pushLit l2 (pushLit l1 stk)
+    else stk) []
+  let keep := trimProbCoiDfs nPi nG nodes (4 * (nG + outIdxs.length + 1))
+    initStack (Array.replicate nG false)
   let remapLit (m : Array Nat) (l : UInt32) : UInt32 :=
     let v := (l >>> 1).toNat
     if v ≤ nPi then l
     else UInt32.ofNat (2 * (nPi + 1 + m.getD (v - (nPi + 1)) 0)) ^^^ (l &&& 1)
-  for i in [0:nG] do
-    if keep[i]! then
-      let newIdx := newNodes.size
-      oldToNew := oldToNew.set! i newIdx
-      origIdx := origIdx.push i
-      let (a, b) := p.orig.nodes[i]!
-      newNodes := newNodes.push (remapLit oldToNew a, remapLit oldToNew b)
-  let mut subOuts : Array (UInt32 × UInt32) := #[]
-  for oi in outIdxs do
-    if h : oi < outsArr.size then
-      let (l1, l2) := outsArr[oi]
-      subOuts := subOuts.push (remapLit oldToNew l1, remapLit oldToNew l2)
-  let sub : CecProb := { orig := { A := nPi, nodes := newNodes }, outs := subOuts.toList }
-  return (sub, origIdx.toList, outIdxs)
+  let (oldToNew, revOrig, revNodes) := (List.range nG).foldl
+    (fun (m, oAcc, nAcc) i =>
+      if keep.getD i false then
+        let newIdx := nAcc.length
+        let m' := m.setIfInBounds i newIdx
+        let (a, b) := nodes.getD i (0, 0)
+        (m', i :: oAcc, (remapLit m' a, remapLit m' b) :: nAcc)
+      else (m, oAcc, nAcc))
+    (Array.replicate nG 0, ([] : List Nat), ([] : List (UInt32 × UInt32)))
+  let subOuts := outIdxs.filterMap fun oi =>
+    if oi < outsArr.size then
+      let (l1, l2) := outsArr.getD oi (0, 0)
+      some (remapLit oldToNew l1, remapLit oldToNew l2)
+    else none
+  ({ orig := { A := nPi, nodes := revNodes.reverse.toArray }, outs := subOuts },
+   revOrig.reverse, outIdxs)
 
 end
 
@@ -563,36 +570,25 @@ private theorem traceEquiv_congr_local {c1 c1' c2 c2' : SeqCircuit}
   exact h sG0 sI0 hG hI (hR sG0 sI0 hR0) tr hAG hAI t
 
 
-/-- **Combinational Quartz `QFns` ↔ `ElabNetlist` Equivalence from `cecFdPost` (`<= std3`):**
-Zero-gap equivalence between a typed Quartz combinational spec `fs` and an elaborated gate-level
-netlist `nl` (`nl.flops.size = 0`) certified by a single `cecFdProc` call. -/
-theorem quartzComb_eq_elabNetlist_of_cecFdPost {In Out : QType}
+/-- **Combinational Quartz `QFns` ↔ `ElabNetlist` Equivalence from `evalComb` (`<= std3`):**
+Lifts `∀ iv, g0.evalComb iv = g1.evalComb iv` directly to typed combinational Quartz equivalence. -/
+theorem quartzComb_eq_elabNetlist_of_evalComb {In Out : QType}
     (fs : ∀ var fn, QFns var fn In Out) (hwf : QFns.Wf fs)
     {g0 : AigerSeq} (hg0 : checkAigSeqEq (fastCompileQFnsToAigSeq fs) g0 = true)
     {nl : ElabNetlist} (hnlWf : fastCheckElabWf nl = true)
     {g1 : AigerSeq} (hg1 : checkAigSeqEq (fastElabToAigerSeq nl) g1 = true)
-    (hIn : nl.piIds.size = In.size) (hReg : nl.flops.size = 0) (hOut : nl.poSigs.size = Out.size)
-    (hO : Out.size < 2 ^ 32)
-    {sb0 sb1 : SizedBytes} {outs : NativeOutputs}
-    (h0 : (encodeAigerSeqSized g0).len < 2 ^ 64)
-    (h1 : (encodeAigerSeqSized g1).len < 2 ^ 64)
-    (hsb0 : sb0 = encodeFdPairPackCombAigerSized g0 g1)
-    (hpost : cecFdPost (sizedInputs #[sb0, sb1]) ⟨fdAccept64, outs⟩) :
+    (hIn : nl.piIds.size = In.size) (_hReg : nl.flops.size = 0) (hOut : nl.poSigs.size = Out.size)
+    (hComb : ∀ iv : Nat → Bool, g0.evalComb iv = g1.evalComb iv) :
     ∀ (x : In.interp) (st : Bits nl.flops.size),
       qtypeOfBits Out (Bits.cast hOut
         (evalNetlistOut nl (Bits.cast hIn.symm (qtypeToBits In x)) st)) =
         (fs QType.interp QType.interpFn).interp x := by
   have hc : compileWordToAigSeq (flattenQFns fs) = some g0 :=
     fastCompileQFnsToAigSeq_eq fs (checkAigSeqEq_sound hg0)
-  obtain ⟨hWf0, hI0, hL0, hO0, _, hCirc0⟩ :=
+  obtain ⟨_hWf0, hI0, hL0, hO0, _, hCirc0⟩ :=
     compileWordToAigSeq_sound (flattenQFns fs) (flattenQFns_checkWf fs hwf) hc
-  obtain ⟨hWf1, hI1, hL1, hO1, hCirc1⟩ :=
+  obtain ⟨_hWf1, hI1, hL1, hO1, hCirc1⟩ :=
     fastElabToAigerSeq_toSeqCircuit_eq hnlWf (checkAigSeqEq_sound hg1)
-  have hL0' : g0.L = 0 := by simpa using hL0
-  have hL1' : g1.L = 0 := by rw [hL1, hReg]
-  have hO0' : g0.O < 2 ^ 32 := by simpa [hO0] using hO
-  have hO1' : g1.O < 2 ^ 32 := by rw [hO1, hOut]; exact hO
-  have hComb := (evalComb_eq_of_aigerCecFdPost hWf0 hWf1 hL0' hL1' hO0' hO1' h0 h1 hsb0 hpost).2.2
   intro x st
   let iv : Nat → Bool := fun k => if hk : k < In.size then (In.pack x).getLsbD k else false
   have hbitEq : ∀ j : Fin Out.size,
@@ -668,6 +664,38 @@ theorem quartzComb_eq_elabNetlist_of_cecFdPost {In Out : QType}
     rw [hbitEq j, hstep]
     rfl
   rw [hbitsEq, qtypeOfBits_qtypeToBits]
+
+/-- **Combinational Quartz `QFns` ↔ `ElabNetlist` Equivalence from `cecFdPost` (`<= std3`):**
+Zero-gap equivalence between a typed Quartz combinational spec `fs` and an elaborated gate-level
+netlist `nl` (`nl.flops.size = 0`) certified by a single `cecFdProc` call. -/
+theorem quartzComb_eq_elabNetlist_of_cecFdPost {In Out : QType}
+    (fs : ∀ var fn, QFns var fn In Out) (hwf : QFns.Wf fs)
+    {g0 : AigerSeq} (hg0 : checkAigSeqEq (fastCompileQFnsToAigSeq fs) g0 = true)
+    {nl : ElabNetlist} (hnlWf : fastCheckElabWf nl = true)
+    {g1 : AigerSeq} (hg1 : checkAigSeqEq (fastElabToAigerSeq nl) g1 = true)
+    (hIn : nl.piIds.size = In.size) (hReg : nl.flops.size = 0) (hOut : nl.poSigs.size = Out.size)
+    (hO : Out.size < 2 ^ 32)
+    {sb0 sb1 : SizedBytes} {outs : NativeOutputs}
+    (h0 : (encodeAigerSeqSized g0).len < 2 ^ 64)
+    (h1 : (encodeAigerSeqSized g1).len < 2 ^ 64)
+    (hsb0 : sb0 = encodeFdPairPackCombAigerSized g0 g1)
+    (hpost : cecFdPost (sizedInputs #[sb0, sb1]) ⟨fdAccept64, outs⟩) :
+    ∀ (x : In.interp) (st : Bits nl.flops.size),
+      qtypeOfBits Out (Bits.cast hOut
+        (evalNetlistOut nl (Bits.cast hIn.symm (qtypeToBits In x)) st)) =
+        (fs QType.interp QType.interpFn).interp x := by
+  have hc : compileWordToAigSeq (flattenQFns fs) = some g0 :=
+    fastCompileQFnsToAigSeq_eq fs (checkAigSeqEq_sound hg0)
+  obtain ⟨hWf0, _, hL0, hO0, _, _⟩ :=
+    compileWordToAigSeq_sound (flattenQFns fs) (flattenQFns_checkWf fs hwf) hc
+  obtain ⟨hWf1, _, hL1, hO1, _⟩ :=
+    fastElabToAigerSeq_toSeqCircuit_eq hnlWf (checkAigSeqEq_sound hg1)
+  have hL0' : g0.L = 0 := by simpa using hL0
+  have hL1' : g1.L = 0 := by rw [hL1, hReg]
+  have hO0' : g0.O < 2 ^ 32 := by simpa [hO0] using hO
+  have hO1' : g1.O < 2 ^ 32 := by rw [hO1, hOut]; exact hO
+  exact quartzComb_eq_elabNetlist_of_evalComb fs hwf hg0 hnlWf hg1 hIn hReg hOut
+    (evalComb_eq_of_aigerCecFdPost hWf0 hWf1 hL0' hL1' hO0' hO1' h0 h1 hsb0 hpost).2.2
 
 /-- **Sharded-Miter Quartz ↔ `ElabNetlist` `Cec.Seq.TraceEquiv` Bridge (`<= std3`):**
 Takes ANY `MiterEquiv p.toMiter` (e.g. stitched from multiple JIT-attested `cecFdProc` shard calls
@@ -1135,50 +1163,6 @@ theorem attestedCombShardPack_of_cecFdPost {sb0 sb1 : SizedBytes} {outs : Native
   exact miterEquiv_of_combStepMiter_evalComb (parseAigerSeq_wf hP0) (parseAigerSeq_wf hP1)
     hrm hL0 hL1 hPi hProb (evalComb_eq_of_traceEquiv hrm hL0 hL1 hPi hTe)
 
-/-- Explicit, auditor-visible front-end lowering witness for large taped-out silicon modules
-(e.g. `AxiFabric`, `VexRiscvCore`, `Baochip1x`) whose Verilog parsing, flattening, and COI slicing
-are performed outside the Lean kernel while every COI shard's equivalence is discharged natively
-by LeanQbe's verified `cecFdProc` JIT (`LeanQbe.Attest.runExecBatch`).
-
-Factoring this witness as an explicit theorem hypothesis keeps `#print axioms` strictly
-`<= std3` + `_native_obs` and makes the entire TCB boundary 100% transparent. -/
-structure SiliconFrontEndLoweringWitness {In State Out : QType}
-    (m : QSeqModule In State Out) (shardPacks : List SizedBytes) where
-  netStep : BitVec State.size → BitVec In.size → BitVec State.size × BitVec Out.size
-  rmap    : Fin State.size → Fin State.size
-  invBit  : Fin State.size → Bool
-  bij     : BijectiveRMap State.size rmap
-  fullMiter : CecMiter
-  shards    : List CecMiter
-  shards_len : shards.length = shardPacks.length
-  /-- Each JIT-attested combinational COI shard pack certifies `MiterEquiv shards[i]`. -/
-  shard_of_pack : ∀ (i : Nat) (hi : i < shards.length),
-    AttestedCombShardPack (shardPacks[i]'(shards_len ▸ hi)) → MiterEquiv shards[i]
-  /-- Exact `StepMiter.shard_equiv_of_eval_agree` COI-slice semantic agreement & 100% coverage. -/
-  coi_cover_agree : ∀ p ∈ fullMiter.outs, ∃ s ∈ shards, p ∈ s.outs ∧
-    ∀ ρ : Nat → Bool, s.orig.evalLit ρ p.1 = fullMiter.orig.evalLit ρ p.1 ∧
-                      s.orig.evalLit ρ p.2 = fullMiter.orig.evalLit ρ p.2
-  /-- Full 1-step miter implies `SingleStepEquiv m netStep rmap invBit`. -/
-  miter_implies_step : MiterEquiv fullMiter → SingleStepEquiv m netStep rmap invBit
-
-/-- **Composable Live-Silicon `TraceEquiv` Theorem (`<= std3`):**
-Given `k` JIT-attested `AttestedCombShardPack` theorems (each obtained directly from
-`LeanQbe.Attest.runExecBatch (cecFdProc workCap)`) and an explicit
-`SiliconFrontEndLoweringWitness`, composes all shards via **`StepMiter.shard_equiv_of_eval_agree`**
-into `MiterEquiv fullMiter` → `SingleStepEquiv` → **`Quartz.Backend.TraceEquiv.TraceEquiv`**! -/
-theorem silicon_traceEquiv_of_attested_shards {In State Out : QType}
-    (m : QSeqModule In State Out) (shardPacks : List SizedBytes)
-    (w : SiliconFrontEndLoweringWitness m shardPacks)
-    (hAttested : ∀ sb ∈ shardPacks, AttestedCombShardPack sb) :
-    LeanQbe.T.Examples.Quartz.Backend.TraceEquiv.TraceEquiv m w.netStep w.rmap w.invBit := by
-  have hShards : ∀ s ∈ w.shards, MiterEquiv s := by
-    intro s hs
-    obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hs
-    exact w.shard_of_pack i hi (hAttested _ (List.getElem_mem (w.shards_len ▸ hi)))
-  have hFull : MiterEquiv w.fullMiter :=
-    shard_equiv_of_eval_agree w.fullMiter w.shards w.coi_cover_agree hShards
-  exact traceEquiv_of_singleStepEquiv m w.netStep w.rmap w.invBit w.bij (w.miter_implies_step hFull)
-
 /-- **COI-Trimmed Shard-Cover `TraceEquiv` Bridge (`<= std3`):**
 Composes `ShardCover.MiterEquiv.of_trim_cover` (`checkMaskCover` + `checkTrimWitness` +
 `trimCoi_sound`) directly into `Quartz.Backend.TraceEquiv.TraceEquiv` via `SingleStepEquiv`! -/
@@ -1218,10 +1202,6 @@ end
 /-- info: 'CecCore.quartzComb_eq_elabNetlist_of_cecFdPost' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms quartzComb_eq_elabNetlist_of_cecFdPost
-
-/-- info: 'CecCore.silicon_traceEquiv_of_attested_shards' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms silicon_traceEquiv_of_attested_shards
 
 /-- info: 'CecCore.quartzSeq_bvTraceEquiv_elabNetlist_of_trim_cover' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/

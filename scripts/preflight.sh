@@ -616,15 +616,11 @@ step_3e_pack64_vm() {
       git diff --name-only --diff-filter=ACMRD "$BASE" -- \
         LeanQbe/T/FastInterp \
         scripts/check_pack64_vm.py \
-        scripts/opt_pack64_c.py \
-        'scripts/_opt_pack64*.py' \
         lakefile.toml \
         lean-toolchain 2>/dev/null || true
       git ls-files --others --exclude-standard -- \
         LeanQbe/T/FastInterp \
         scripts/check_pack64_vm.py \
-        scripts/opt_pack64_c.py \
-        'scripts/_opt_pack64*.py' \
         lakefile.toml \
         lean-toolchain 2>/dev/null || true
     } | head -n 1 || true)"
@@ -695,6 +691,11 @@ fi
 if [ -f "$ROOT/scripts/check_wasm_bytes_sha256.py" ]; then
   launch_step "3f" "== preflight: 3f. guestWmWasmBytes canonical SHA-256 guard (<1s) ==" \
     timeout 15 python3 -B "$ROOT/scripts/check_wasm_bytes_sha256.py" --root "$ROOT"
+fi
+
+if [ -f "$ROOT/scripts/check_boot0_bytes_sha256.py" ]; then
+  launch_step "3g" "== preflight: 3g. bao1xBoot0Bytes canonical SHA-256 guard (<1s) ==" \
+    timeout 15 python3 -B "$ROOT/scripts/check_boot0_bytes_sha256.py" --root "$ROOT"
 fi
 
 launch_step "4" "" step_4_kissat_c0

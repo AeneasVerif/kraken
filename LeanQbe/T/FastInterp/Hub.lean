@@ -52,6 +52,7 @@ public import LeanQbe.T.FastInterp.IndirectScanKernelPathLemmas
 public import LeanQbe.T.FastInterp.Instr
 public import LeanQbe.T.FastInterp.IrPrepass
 public import LeanQbe.T.FastInterp.IrPrepassLemmas
+public import LeanQbe.T.FastInterp.KernelMatchKit
 public import LeanQbe.T.FastInterp.KernelProofBase
 public import LeanQbe.T.FastInterp.LayoutLemmas
 public import LeanQbe.T.FastInterp.Leb128Kernel
@@ -144,11 +145,14 @@ public import LeanQbe.T.FastInterp.ScanKernel
 public import LeanQbe.T.FastInterp.ScanKernelDecLemmas
 public import LeanQbe.T.FastInterp.ScanKernelLemmas
 public import LeanQbe.T.FastInterp.ScanKernelLin
+public import LeanQbe.T.FastInterp.ScanKernelRecognizers
 public import LeanQbe.T.FastInterp.ScanKernelRefLemmas
+public import LeanQbe.T.FastInterp.ScanKernelWatchLemmas
 public import LeanQbe.T.FastInterp.SlotAlloc
 public import LeanQbe.T.FastInterp.SlotAllocCopyProp
 public import LeanQbe.T.FastInterp.SlotAllocCopyPropLemmas
 public import LeanQbe.T.FastInterp.SlotAllocFastCertLemmas
+public import LeanQbe.T.FastInterp.SlotAllocHeuristics
 public import LeanQbe.T.FastInterp.SlotAllocLemmas
 public import LeanQbe.T.FastInterp.SlotAllocSpecLemmas
 public import LeanQbe.T.FastInterp.SlotAllocWfLemmas

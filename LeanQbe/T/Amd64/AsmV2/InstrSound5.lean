@@ -595,7 +595,7 @@ theorem encodeCtrlMemInd_sound (isCall : Bool) {a : AddrExpr}
     obtain ⟨o0, hopsEq, ho0⟩ := nonSuppOps_1 hroles1
     have hrex := rexr_of_legacy_mkRex hfin (by rfl : pkt.spine = _)
     obtain ⟨m, hm, hxm⟩ := roleOp_mem_matches hfin rfl ha ⟨hrex.2.1, hrex.2.2⟩
-      (fun c d32 _ _ hr => hrip c d32 hr) ho0
+      (fun c d32 _ _ hr => hrip c d32 hr) ho0 (by cases isCall <;> rfl)
     have hpre := prefix_fields_of_final hfin; have hoszRep := hpre.2.2.2.1 _ _ _ rfl
     have hp66 : env₂.get "PREFIX66" = 0 := prefix66_of_final hfin (by rfl : pkt.spine = _)
     have he3 : env₂.get "EOSZ" = 3 := hfin.2.1 (by simp [ctrlIndDesc]) hoszRep.1
@@ -683,7 +683,7 @@ private theorem encodePrefetch_ok_core (hint : PrefetchLevel) {a : AddrExpr} {ma
   obtain ⟨o0, hopsEq, ho0⟩ := nonSuppOps_1 hroles1
   have hrex := rexr_of_legacy_mkRex hfin (by rfl : pkt0.spine = _)
   obtain ⟨m, hm, hxm⟩ := roleOp_mem_matches hfin rfl ha ⟨hrex.2.1, hrex.2.2⟩
-    (fun c d32 _ _ hr => hrip c d32 hr) ho0
+    (fun c d32 _ _ hr => hrip c d32 hr) ho0 (by cases hint <;> rfl)
   have hpre := prefix_fields_of_final hfin; have hoszRep := hpre.2.2.2.1 _ _ _ rfl
   have hmw : o0.width = "mprefetch" :=
     (mem_width_of_evalForm hfw (by rw [hopsEq]; simp) hm).trans (prefetchDesc_memWidth hint)
@@ -1014,6 +1014,7 @@ private theorem encodeMovups_mem_core (isStore : Bool) {r : RegMm} {r64 : Reg64}
       (by cases isStore <;> rfl) rfl
       (by simp [desc, movupsDesc]; exact option_elim_const_true _)
       (Or.inr ⟨rfl, by cases isStore <;> decide, by cases isStore <;> decide⟩) rfl rfl rfl rfl
+      (by cases isStore <;> rfl)
   obtain ⟨form, env₂, hxd, hfin, hroles, hfw⟩ :=
     encodePacket_decodes_of_desc_w tail (hasFormSpec_movups isStore false) hval hmat
       (fun hc => by cases hc)

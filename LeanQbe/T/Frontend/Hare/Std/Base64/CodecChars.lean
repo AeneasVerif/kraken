@@ -518,9 +518,6 @@ public theorem b32DecCharBody_wp {retTy : HareTy} (flags c : BitVec 8) (m : _roo
     simp only [Bool.false_eq_true, ↓reduceIte, IntTy.width]
     exact h
 
-local macro "hare_mem" : tactic =>
-  `(tactic| (repeat (first | exact .head _ | assumption | apply List.Mem.tail)))
-
 public theorem b64EncCharBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {retTy : HareTy}
     {Gv : VarCtx V₁ V₂} {Gl : LblCtx L₁ L₂} {Gf : FnCtx F₁ F₂}
@@ -840,84 +837,7 @@ public theorem b32EncodedLenCore_wp {retTy : HareTy} (usePad : Bool) (n : BitVec
           · intro h3; simp only [h0, hp, h1, h2, h3, Bool.false_eq_true, ↓reduceIte] at hQ; exact hQ
           · intro h3; simp only [h0, hp, h1, h2, h3, Bool.false_eq_true, ↓reduceIte] at hQ; exact hQ
 
-/-! ### 3d. Clean Slice Index/Store Helpers & Block-Split Pure Lemmas -/
-
-private theorem bv64_add_toNat (a b : BitVec 64) {bound : Nat}
-    (hlt : a.toNat + b.toNat < bound) (hb : bound ≤ 2 ^ 64) :
-    (a + b).toNat = a.toNat + b.toNat := by
-  rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
-
-public theorem wp_sliceIndex_var {retTy : HareTy} {src : SliceVal} {sbs : List UInt8}
-    {R : _root_.Mem 64 → Prop} {m : _root_.Mem 64} {Q : Post .u8} {Qret : Post retTy}
-    {A : AbortPost} (idx : BitVec 64)
-    (hIdx : idx.toNat < sbs.length) (hm : (sliceBytes src sbs ⋆ R) m)
-    (hQ : Q sbs[idx.toNat].toBitVec m) :
-    Expr.Wp [] Q Qret A (.sliceIndex (.var (V := Val) src) (.var (V := Val) idx)) m := by
-  have hPs := sliceBytes_props_of_sep hm
-  dsimp only [Expr.Wp]
-  simp only [show idx.toNat < src.len.toNat from hPs.2.1 ▸ hIdx, ↓reduceIte]
-  obtain ⟨ps, hps, hlds⟩ := loadHare_sliceBytes hIdx hm
-  exact ⟨ps, sbs[idx.toNat].toBitVec, hps, hlds, hQ⟩
-
-public theorem wp_sliceIndex_off {retTy : HareTy} {src : SliceVal} {sbs : List UInt8}
-    {R : _root_.Mem 64 → Prop} {m : _root_.Mem 64} {Q : Post .u8} {Qret : Post retTy}
-    {A : AbortPost} (base k : BitVec 64)
-    (hIdx : base.toNat + k.toNat < sbs.length) (hm : (sliceBytes src sbs ⋆ R) m)
-    (hQ : Q sbs[base.toNat + k.toNat].toBitVec m) :
-    Expr.Wp [] Q Qret A
-      (.sliceIndex (.var (V := Val) src) (.var (V := Val) base +ₕ size k)) m := by
-  have hPs := sliceBytes_props_of_sep hm
-  have hSum : (base + k).toNat = base.toNat + k.toNat :=
-    bv64_add_toNat base k hIdx (Nat.le_of_lt hPs.2.2)
-  have hIdx' : (base + k).toNat < sbs.length := hSum ▸ hIdx
-  dsimp only [Expr.Wp, BinOp.wp]
-  simp only [show (base + k).toNat < src.len.toNat from hPs.2.1 ▸ hIdx', ↓reduceIte]
-  obtain ⟨ps, hps, hlds⟩ := loadHare_sliceBytes hIdx' hm
-  exact ⟨ps, sbs[(base + k).toNat].toBitVec, hps, hlds, by simpa only [hSum] using hQ⟩
-
-private theorem wp_sliceStore_var {retTy : HareTy} {dst : SliceVal} {pref ys : List UInt8}
-    {R : _root_.Mem 64 → Prop} {m : _root_.Mem 64} {Q : Post .void} {Qret : Post retTy}
-    {A : AbortPost} (idx : BitVec 64) (v : BitVec 8)
-    (hIdx : idx.toNat = pref.length) (hy : 1 ≤ ys.length)
-    (hm : (sliceBytes dst (pref ++ ys) ⋆ R) m)
-    (hCont : ∀ m',
-      (sliceBytes dst ((pref ++ [UInt8.ofBitVec v]) ++ ys.drop 1) ⋆ R) m' → Q () m') :
-    Expr.Wp [] Q Qret A
-      (.sliceStore (.var (V := Val) dst) (.var (V := Val) idx)
-        (.var (t := .u8) (V := Val) v)) m := by
-  have hPd := sliceBytes_props_of_sep hm
-  have hLen : pref.length < (pref ++ ys).length := by
-    rw [List.length_append]; omega
-  have hIdx' : idx.toNat < (pref ++ ys).length := hIdx ▸ hLen
-  dsimp only [Expr.Wp]
-  simp only [show idx.toNat < dst.len.toNat from hPd.2.1 ▸ hIdx', ↓reduceIte]
-  obtain ⟨pd, hpd, hok, hm1⟩ := store_sliceBytes v hIdx' hm
-  refine ⟨pd, hpd, hok, hCont _ ?_⟩
-  have hSing := list_set_single_append pref ys hy (UInt8.ofBitVec v)
-  simpa only [hIdx, hSing] using hm1
-
-public theorem wp_sliceStore_off {retTy : HareTy} {dst : SliceVal} {pref ys : List UInt8}
-    {R : _root_.Mem 64 → Prop} {m : _root_.Mem 64} {Q : Post .void} {Qret : Post retTy}
-    {A : AbortPost} (base k : BitVec 64) (v : BitVec 8)
-    (hIdx : base.toNat + k.toNat = pref.length) (hy : 1 ≤ ys.length)
-    (hm : (sliceBytes dst (pref ++ ys) ⋆ R) m)
-    (hCont : ∀ m',
-      (sliceBytes dst ((pref ++ [UInt8.ofBitVec v]) ++ ys.drop 1) ⋆ R) m' → Q () m') :
-    Expr.Wp [] Q Qret A
-      (.sliceStore (.var (V := Val) dst) (.var (V := Val) base +ₕ size k)
-        (.var (t := .u8) (V := Val) v)) m := by
-  have hPd := sliceBytes_props_of_sep hm
-  have hLen : pref.length < (pref ++ ys).length := by
-    rw [List.length_append]; omega
-  have hSum : (base + k).toNat = base.toNat + k.toNat :=
-    bv64_add_toNat base k (hIdx ▸ hLen) (Nat.le_of_lt hPd.2.2)
-  have hIdx' : (base + k).toNat < (pref ++ ys).length := by omega
-  dsimp only [Expr.Wp, BinOp.wp]
-  simp only [show (base + k).toNat < dst.len.toNat from hPd.2.1 ▸ hIdx', ↓reduceIte]
-  obtain ⟨pd, hpd, hok, hm1⟩ := store_sliceBytes v hIdx' hm
-  refine ⟨pd, hpd, hok, hCont _ ?_⟩
-  have hSing := list_set_single_append pref ys hy (UInt8.ofBitVec v)
-  simpa only [hSum, hIdx, hSing] using hm1
+/-! ### 3d. Block-Split Pure Lemmas -/
 
 /-- Decode `q` full 4-char Base64 blocks at the front of `s`. -/
 @[expose] public def b64DecodeFull (isUrl : Bool) : Nat → List UInt8 → Option (List UInt8)

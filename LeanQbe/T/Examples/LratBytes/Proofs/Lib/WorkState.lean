@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.LratBytes.Spec.Prog.Base
+public import LeanQbe.T.Examples.Dimacs.RoundTrip
 import Kraken.Mem
 import Kraken.Separation
 import LeanQbe.T.Logic.FrameCalc
@@ -28,36 +29,14 @@ open scoped LeanQbe.T.FC
 
 /-! ## 1. Bounds of the DIMACS number parser and literal validity -/
 
-public theorem parseDigitsAux_lt_bound {acc : Nat} {bs : List UInt8} {v : Nat} {rest : List UInt8}
-    (hacc : acc < dimacsBound) (h : parseDigitsAux acc bs = some (v, rest)) :
-    v < dimacsBound := by
-  induction bs generalizing acc with
-  | nil => simp [Dimacs.parseDigitsAux] at h; obtain ⟨rfl, _⟩ := h; exact hacc
-  | cons b bs ih =>
-    dsimp only [parseDigitsAux] at h
-    rw [Dimacs.parseDigitsAux.eq_2] at h
-    by_cases hd : Dimacs.isDimacsDigit b
-    · simp only [hd, ↓reduceIte] at h
-      split at h
-      · exact ih ‹_› h
-      · cases h
-    · simp only [hd, Bool.false_eq_true, ↓reduceIte] at h
-      split at h
-      · simp at h; obtain ⟨rfl, _⟩ := h; exact hacc
-      · cases h
+public theorem parseDigitsAux_lt_bound {acc : Nat} {bs : List UInt8} {v : Nat}
+    {rest : List UInt8} (hacc : acc < dimacsBound)
+    (h : parseDigitsAux acc bs = some (v, rest)) : v < dimacsBound :=
+  Dimacs.parseDigitsAux_lt_bound hacc h
 
 public theorem parseNat_lt_bound {bs : List UInt8} {v : Nat} {rest : List UInt8}
-    (h : parseNat bs = some (v, rest)) : v < dimacsBound := by
-  cases bs with
-  | nil => nomatch h
-  | cons b bs =>
-    simp only [parseNat] at h
-    split at h
-    · rename_i hd
-      unfold isDimacsDigit at hd
-      have := b.toNat_lt
-      exact parseDigitsAux_lt_bound (by unfold dimacsBound; omega) h
-    · nomatch h
+    (h : parseNat bs = some (v, rest)) : v < dimacsBound :=
+  Dimacs.parseNat_lt_bound h
 
 private theorem bv64_ofNat_slt_zero {v : Nat} (hv : v < 2 ^ 28) :
     (BitVec.ofNat 64 v).slt 0#64 = false := by

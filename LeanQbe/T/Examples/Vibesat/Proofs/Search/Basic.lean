@@ -360,6 +360,7 @@ public theorem searchSparseInv_congr_prep {F0 : CNF Nat} {h : FullHdr} {vs vs' :
       marks_clear := ⟨hmk ▸ hw.marks_clear.1, hlm ▸ hw.marks_clear.2⟩
       arena_nodup := har ▸ hw.arena_nodup
       last_learned := har ▸ hll ▸ hw.last_learned
+      first_red_ok := har ▸ hw.first_red_ok
       extend_len_le := hw.extend_len_le
       dense_zero := hw.dense_zero
       swp_sched_len_le := hgu ▸ hw.swp_sched_len_le }⟩

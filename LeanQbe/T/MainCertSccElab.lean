@@ -196,21 +196,12 @@ private def evalOneFnStage1Flat (I : Isa) (lt : LegalTarget) (hintsOf : Fn → I
       let mf := midStageFlat lt ef
       .ok (f.name, hintsOf mf.toFn, mf, TFlat.ext mf.body)
 
-private def spawnLowerFlatItems {α β : Type _} (I : Isa) (lt : LegalTarget)
-    (hintsOf : Fn → I.Hints) (xs : List α) (getFn : α → TFlatFn)
-    (mkOut : Sym → I.Hints → List I.Directive → TFlatFn → Rega.Ext → α → β) :
+private def spawnFlatSccTasks {α β : Type _} (xs : List α) (work : α → Except String β) :
     Except String (List β) :=
-  let tasks := xs.map fun x => Task.spawn fun () =>
-    match evalOneFnStage1Flat I lt hintsOf (getFn x) with
-    | .error e => .error e
-    | .ok (nm, h, mf, ext) =>
-      match Rega.lowerFlatFn I h ext mf with
-      | .ok c => .ok (mkOut nm h (I.postPair c) mf ext x)
-      | .error e => .error s!"{nm}: {e}"
   let rec collect : List (Task (Except String β)) → Except String (List β)
     | [] => .ok []
     | t :: ts => do let v ← t.get; .ok (v :: (← collect ts))
-  collect tasks
+  collect (xs.map fun x => Task.spawn fun () => work x)
 
 /-- Pure-executable parallel `MainFlat` lowerer for `compile_linked_budget_scc! ... (flat := true)`.
 Returns raw item tuples matching `SccItem` fields with zero dependency on `MainCertScc`. -/
@@ -218,11 +209,15 @@ def evalLowerFlatSccItems (I : Isa) (lt : LegalTarget) (hintsOf : Fn → I.Hints
     (exits : List Sym) (items : List (TFlatFn × Nat × Nat)) :
     Except String (List (Sym × SigEntry × SigEntry × I.Hints × List I.Directive ×
       Rega.Ext × List SigEntry × Bool × Nat × Nat)) :=
-  spawnLowerFlatItems I lt hintsOf items (·.1) fun nm h c mf ext it =>
-    let (tf, maxFrame, minEntry) := it
-    let cals := (tflatCalleesAux tf.body []).reverse
-    (nm, (tf.name, tf.as, tf.rs), (mf.name, mf.as, mf.rs), h, c, ext, cals,
-      tflatExitsOk exits tf.body, (maxFrame, minEntry))
+  spawnFlatSccTasks items fun (tf, maxFrame, minEntry) =>
+    match evalOneFnStage1Flat I lt hintsOf tf with
+    | .error e => .error e
+    | .ok (nm, h, mf, ext) =>
+      match Rega.lowerFlatFn I h ext mf with
+      | .ok c =>
+        .ok (nm, (tf.name, tf.as, tf.rs), (mf.name, mf.as, mf.rs), h, I.postPair c, ext,
+          (tflatCalleesAux tf.body []).reverse, tflatExitsOk exits tf.body, (maxFrame, minEntry))
+      | .error e => .error s!"{nm}: {e}"
 
 end
 
@@ -359,20 +354,15 @@ def evalLowerFlatSccItemsTables (I : Isa) (lt : LegalTarget) (hintsOf : Fn → I
     (exits : List Sym) (items : List (TFlatFn × Nat × Nat)) :
     Except String (List (Sym × SigEntry × SigEntry × I.Hints × List I.Directive ×
       Rega.Ext × List CallTable × List SigEntry × Bool × Nat × Nat)) :=
-  let tasks := items.map fun it => Task.spawn fun () =>
-    let (tf, maxFrame, minEntry) := it
+  spawnFlatSccTasks items fun (tf, maxFrame, minEntry) =>
     match evalOneFnStage1FlatTables I lt hintsOf tf with
     | .error e => .error e
     | .ok (nm, h, mf, ext, ftbls) =>
       match Rega.lowerFlatFnTables I h ext mf ftbls with
       | .ok c =>
-        let cals := (tflatCalleesAux tf.body []).reverse
         .ok (nm, (tf.name, tf.as, tf.rs), (mf.name, mf.as, mf.rs), h, I.postPair c, ext, ftbls,
-          cals, tflatExitsOk exits tf.body, (maxFrame, minEntry))
+          (tflatCalleesAux tf.body []).reverse, tflatExitsOk exits tf.body, (maxFrame, minEntry))
       | .error e => .error s!"{nm}: {e}"
-  let rec collect : List (Task (Except String _)) → Except String (List _)
-    | [] => .ok [] | t :: ts => do let v ← t.get; .ok (v :: (← collect ts))
-  collect tasks
 
 end
 

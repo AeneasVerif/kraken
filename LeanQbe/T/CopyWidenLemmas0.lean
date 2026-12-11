@@ -3,10 +3,10 @@ module
 public import LeanQbe.T.CopyWiden
 public import LeanQbe.T.CopyWidenLemmas0b
 public import LeanQbe.T.Wf
-public import LeanQbe.T.FlatLemmas
-public import LeanQbe.T.TFlatShiftKitLemmas
-public import LeanQbe.T.ZeroPeelLemmas1
-public import LeanQbe.T.PassFlatKit
+import LeanQbe.T.FlatLemmas
+import LeanQbe.T.TFlatShiftKitLemmas
+import LeanQbe.T.ZeroPeelLemmas1
+import LeanQbe.T.PassFlatKit
 import LeanQbe.T.OptUtilLemmas
 import LeanQbe.T.OpsLemmas
 
@@ -42,85 +42,63 @@ namespace CopyWiden
   | false, (v0, ()), k => (v0 + k, ())
   | true, (v0, v1, ()), k => (v0 + k, v1 + k, ())
 
-@[expose] public def ivTupVal64 (w : Nat) (isTwo : Bool) (vs : Tup Val (ivSig w isTwo)) (idx : Nat)
-  :
-    BitVec 64 :=
+@[expose] public def ivTupVal64 (w : Nat) (isTwo : Bool) (vs : Tup Val (ivSig w isTwo))
+    (idx : Nat) : BitVec 64 :=
   (ivTupVal w isTwo vs idx).setWidth 64
 
 public theorem ivTupVal_add (w : Nat) (isTwo : Bool) (vs : Tup Val (ivSig w isTwo))
     (k : BitVec w) (idx : Nat) :
     ivTupVal w isTwo (ivTupAdd w isTwo vs k) idx = ivTupVal w isTwo vs idx + k := by
   cases isTwo with
-  | false =>
-    cases vs with | mk v0 u =>
-    cases u; rfl
+  | false => rcases vs with ⟨v0, ⟨⟩⟩; rfl
   | true =>
-    cases vs with | mk v0 r =>
-    cases r with | mk v1 u =>
-    cases u
-    dsimp only [ivTupVal, ivTupAdd]; split <;> rfl
+    rcases vs with ⟨v0, v1, ⟨⟩⟩; dsimp only [ivTupVal, ivTupAdd]
+    by_cases h0 : (idx == 0) = true <;> simp only [h0, ↓reduceIte, Bool.false_eq_true]
 
 public theorem ivTupAdd_zero (w : Nat) (isTwo : Bool) (vs : Tup Val (ivSig w isTwo)) :
     ivTupAdd w isTwo vs 0#w = vs := by
   cases isTwo with
-  | false =>
-    cases vs with | mk v0 u =>
-    cases u; simp [ivTupAdd]
-  | true =>
-    cases vs with | mk v0 r =>
-    cases r with | mk v1 u =>
-    cases u; simp [ivTupAdd]
+  | false => rcases vs with ⟨v0, ⟨⟩⟩; simp [ivTupAdd]
+  | true => rcases vs with ⟨v0, v1, ⟨⟩⟩; simp [ivTupAdd]
 
 public theorem ivTupAdd_add (w : Nat) (isTwo : Bool) (vs : Tup Val (ivSig w isTwo))
     (a b : BitVec w) :
     ivTupAdd w isTwo (ivTupAdd w isTwo vs a) b = ivTupAdd w isTwo vs (a + b) := by
   cases isTwo with
-  | false =>
-    cases vs with | mk v0 u =>
-    cases u; simp [ivTupAdd, BitVec.add_assoc]
-  | true =>
-    cases vs with | mk v0 r =>
-    cases r with | mk v1 u =>
-    cases u; simp [ivTupAdd, BitVec.add_assoc]
+  | false => rcases vs with ⟨v0, ⟨⟩⟩; simp [ivTupAdd, BitVec.add_assoc]
+  | true => rcases vs with ⟨v0, v1, ⟨⟩⟩; simp [ivTupAdd, BitVec.add_assoc]
 
-public theorem pushTypes_ivSig (w : Nat) (isTwo : Bool) (G : List Ty) :
+private theorem pushTypes_ivSig (w : Nat) (isTwo : Bool) (G : List Ty) :
     pushTypes (ivSig w isTwo) G =
       if isTwo then .bits w :: .bits w :: G else .bits w :: G := by
   cases isTwo <;> rfl
 
 public theorem listGet?_lvl {α : Type} {l : List α} {lvl : Nat} {x : α}
-    (h : l.reverse[lvl]? = some x) : listGet? l (l.length - 1 - lvl) = some x := by
-  rw [listGet?_eq_getElem?]
-  have hlt : lvl < l.length := by
-    have := (List.getElem?_eq_some_iff.mp h).1; simpa using this
-  rw [List.getElem?_reverse (by omega)] at h
-  exact h
+    (h : l.reverse[lvl]? = some x) : listGet? l (l.length - 1 - lvl) = some x :=
+  PassFlatKit.listGet?_lvl h
 
 public theorem rev_getElem?_cons {α : Type} {l : List α} {lvl : Nat} {x y : α}
     (h : l.reverse[lvl]? = some x) : (y :: l).reverse[lvl]? = some x := by
   have hlt := (List.getElem?_eq_some_iff.mp h).1
   rw [List.reverse_cons, List.getElem?_append_left hlt]; exact h
 
-public theorem checkVar_of_listGet? {G : List Ty} {idx : Nat} {t : Ty}
-    (h : listGet? G idx = some t) : checkArg G t (.var idx) = true := by
-  dsimp only [checkArg]; rw [h]; dsimp only
-  cases tyDecEq t t with
-  | isTrue _ => rfl
-  | isFalse hne => exact absurd rfl hne
+private abbrev checkVar_of_listGet? {G : List Ty} {idx : Nat} {t : Ty}
+    (h : listGet? G idx = some t) : checkArg G t (.var idx) = true :=
+  PassFlatKit.checkArg_var_of_listGet? h
 
-public theorem checkArg_var_append_left {GLocal GRest : List Ty} {t : Ty} {idx : Nat}
+private theorem checkArg_var_append_left {GLocal GRest : List Ty} {t : Ty} {idx : Nat}
     (h : idx < GLocal.length) (hc : checkArg GLocal t (.var idx) = true) :
     checkArg (GLocal ++ GRest) t (.var idx) = true := by
   dsimp only [checkArg] at hc ⊢
   rw [listGet?_eq_getElem?, List.getElem?_append_left h, ← listGet?_eq_getElem?]
   exact hc
 
-public theorem checkArg_tArgShift_len {GLocal GOuter : List Ty} {t : Ty} (a : Arg K t)
+private theorem checkArg_tArgShift_len {GLocal GOuter : List Ty} {t : Ty} (a : Arg K t)
     (d : Nat) (hd : GLocal.length = d) (ha : checkArg GOuter t a = true) :
     checkArg (GLocal ++ GOuter) t (tArgShift d a) = true := by
   subst hd; exact (wfCheck_tArgShift GLocal GOuter a).trans ha
 
-public theorem checkArgs_shiftTupAbove_len {GLocal GOuter : List Ty} {ts : List Ty}
+private theorem checkArgs_shiftTupAbove_len {GLocal GOuter : List Ty} {ts : List Ty}
     (args : Tup (Arg K) ts) (d : Nat) (hd : GLocal.length = d)
     (ha : checkArgs GOuter args = true) :
     checkArgs (GLocal ++ GOuter) (shiftTupAbove 0 d args) = true := by
@@ -128,26 +106,21 @@ public theorem checkArgs_shiftTupAbove_len {GLocal GOuter : List Ty} {ts : List 
   have h := checkArgs_shiftTupAbove [] GLocal GOuter args
   simpa using h.trans ha
 
-public theorem checkArg_getIVArg {G : List Ty} (w : Nat) (isTwo : Bool)
+private theorem checkArg_getIVArg {G : List Ty} (w : Nat) (isTwo : Bool)
     {args : Tup (Arg K) (ivSig w isTwo)} (h : checkArgs G args = true) (idx : Nat) :
     checkArg G (.bits w) (getIVArg w isTwo args idx) = true := by
   cases isTwo with
   | false =>
-    cases args with | mk a0 u =>
-    cases u
-    dsimp only [getIVArg]
-    dsimp only [ivSig, checkArgs] at h
+    rcases args with ⟨a0, ⟨⟩⟩; dsimp only [getIVArg, ivSig, checkArgs] at h ⊢
     exact (Bool.and_eq_true_iff.mp h).1
   | true =>
-    cases args with | mk a0 r =>
-    cases r with | mk a1 u =>
-    cases u
-    rw [checkArgs_pair_eq, Bool.and_eq_true] at h
-    dsimp only [getIVArg]; split
-    · exact h.1
-    · exact h.2
+    rcases args with ⟨a0, a1, ⟨⟩⟩; rw [checkArgs_pair_eq, Bool.and_eq_true] at h
+    dsimp only [getIVArg]
+    by_cases hidx : idx == 0
+    · rw [ite_eq_left hidx]; exact h.1
+    · rw [ite_eq_right hidx]; exact h.2
 
-public theorem checkArg_ivVarIdx {GLocal GOuter : List Ty} (w : Nat) (isTwo : Bool)
+private theorem checkArg_ivVarIdx {GLocal GOuter : List Ty} (w : Nat) (isTwo : Bool)
     (d : Nat) (hd : GLocal.length = d) (idx : Nat) :
     checkArg (GLocal ++ pushTypes (ivSig w isTwo) GOuter) (.bits w)
       (.var (ivVarIdx d isTwo idx)) = true := by
@@ -156,24 +129,16 @@ public theorem checkArg_ivVarIdx {GLocal GOuter : List Ty} (w : Nat) (isTwo : Bo
   | false =>
     change listGet? (GLocal ++ .bits w :: GOuter) d = some (.bits w)
     rw [listGet?_eq_getElem?, List.getElem?_append_right (by omega), show d - GLocal.length = 0 by
-      omega]
-    rfl
+      omega]; rfl
   | true =>
-    by_cases hidx : idx == 0
-    · change listGet? (GLocal ++ .bits w :: .bits w :: GOuter)
-        (if idx == 0 then d + 1 else d) = some (.bits w)
-      simp only [hidx, ↓reduceIte]
-      rw [listGet?_eq_getElem?, List.getElem?_append_right (by omega),
-        show d + 1 - GLocal.length = 1 by omega]
-      rfl
-    · change listGet? (GLocal ++ .bits w :: .bits w :: GOuter)
-        (if idx == 0 then d + 1 else d) = some (.bits w)
-      simp only [hidx, Bool.false_eq_true, ↓reduceIte]
-      rw [listGet?_eq_getElem?, List.getElem?_append_right (by omega),
-        show d - GLocal.length = 0 by omega]
-      rfl
+    by_cases hidx : idx == 0 <;>
+      · change listGet? (GLocal ++ .bits w :: .bits w :: GOuter)
+          (if idx == 0 then d + 1 else d) = some (.bits w)
+        simp only [hidx, ↓reduceIte, Bool.false_eq_true]
+        rw [listGet?_eq_getElem?, List.getElem?_append_right (by omega)]
+        simp [show d + 1 - GLocal.length = 1 by omega, show d - GLocal.length = 0 by omega]
 
-public theorem checkArg_lvl {GLocal GRest : List Ty} {lvl d : Nat} {t : Ty}
+private theorem checkArg_lvl {GLocal GRest : List Ty} {lvl d : Nat} {t : Ty}
     (hd : GLocal.length = d) (h : GLocal.reverse[lvl]? = some t) :
     checkArg (GLocal ++ GRest) t (.var (d - 1 - lvl)) = true := by
   have hlt : lvl < GLocal.length := by
@@ -192,6 +157,257 @@ public theorem checkArg_lvl {GLocal GRest : List Ty} {lvl d : Nat} {t : Ty}
     (isTwo : Bool) → Tup (Arg K) (ivSig w isTwo) → Arg K (.bits w)
   | false, (a, ()) => a
   | true, (a, _, ()) => a
+
+private theorem tflat_nonjump_hasNotBit {rs : List Ty} (k : TFlat rs)
+    (h : ∀ ts j a, k ≠ .jump (ts := ts) j a) : Nat.hasNotBit 256 k.ctorIdx := by
+  cases k with
+  | @jump ts' j a => exact absurd rfl (h ts' j a)
+  | _ => dsimp only [TFlat.ctorIdx, Nat.hasNotBit]; exact Nat.ne_of_beq_eq_false rfl
+
+private theorem tflat_match8_neg {rs : List Ty} (k : TFlat rs)
+    (fJump : ∀ {ts : List Ty}, Nat → Tup (Arg K) ts → Option (TFlat rs))
+    (hNJ : ∀ ts j a, k ≠ .jump (ts := ts) j a) :
+    matchStepTail._sparseCasesOn_8 (motive_1 := fun _ => Option (TFlat rs)) k fJump
+      (fun _ => none) = none :=
+  @matchStepTail._sparseCasesOn_8.else_eq rs (fun _ => Option (TFlat rs)) k
+    (fun {_ts} j a => fJump j a) (fun _ => none) (tflat_nonjump_hasNotBit k hNJ)
+
+private theorem widenCopySingle_match7_pos32_1 {rs : List Ty}
+    (f1 : Tup (Arg K) [i32] → Option (TFlat rs)) (f2 : Tup (Arg K) [i32, i32] → Option (TFlat rs))
+    (f3 : Tup (Arg K) [i64] → Option (TFlat rs)) (f4 : Tup (Arg K) [i64, i64] → Option (TFlat rs))
+    (initArgs : Tup (Arg K) [i32]) :
+    widenCopySingle.match_7 (rs := rs) (fun _ _ => Option (TFlat rs))
+      [i32] (.jump (ts := [i32]) 0 initArgs) f1 f2 f3 f4 (fun _ _ => none) = f1 initArgs := by
+  unfold widenCopySingle.match_7; dsimp only [copyStride._sparseCasesOn_1,
+    copyStride._sparseCasesOn_2, argToSym._sparseCasesOn_1, matchStepTail._sparseCasesOn_8]
+  rw [dite_eq_left rfl, dite_eq_left rfl, dite_eq_left rfl]
+
+private theorem widenCopySingle_match7_pos32_2 {rs : List Ty}
+    (f1 : Tup (Arg K) [i32] → Option (TFlat rs)) (f2 : Tup (Arg K) [i32, i32] → Option (TFlat rs))
+    (f3 : Tup (Arg K) [i64] → Option (TFlat rs)) (f4 : Tup (Arg K) [i64, i64] → Option (TFlat rs))
+    (initArgs : Tup (Arg K) [i32, i32]) :
+    widenCopySingle.match_7 (rs := rs) (fun _ _ => Option (TFlat rs))
+      [i32, i32] (.jump (ts := [i32, i32]) 0 initArgs) f1 f2 f3 f4 (fun _ _ => none) =
+      f2 initArgs := by
+  unfold widenCopySingle.match_7; dsimp only [copyStride._sparseCasesOn_1,
+    copyStride._sparseCasesOn_2, argToSym._sparseCasesOn_1, matchStepTail._sparseCasesOn_8]; rfl
+
+private theorem widenCopySingle_match7_pos64_1 {rs : List Ty}
+    (f1 : Tup (Arg K) [i32] → Option (TFlat rs)) (f2 : Tup (Arg K) [i32, i32] → Option (TFlat rs))
+    (f3 : Tup (Arg K) [i64] → Option (TFlat rs)) (f4 : Tup (Arg K) [i64, i64] → Option (TFlat rs))
+    (initArgs : Tup (Arg K) [i64]) :
+    widenCopySingle.match_7 (rs := rs) (fun _ _ => Option (TFlat rs))
+      [i64] (.jump (ts := [i64]) 0 initArgs) f1 f2 f3 f4 (fun _ _ => none) = f3 initArgs := by
+  unfold widenCopySingle.match_7; dsimp only [copyStride._sparseCasesOn_1,
+    copyStride._sparseCasesOn_2, argToSym._sparseCasesOn_1, matchStepTail._sparseCasesOn_8]; rfl
+
+private theorem widenCopySingle_match7_pos64_2 {rs : List Ty}
+    (f1 : Tup (Arg K) [i32] → Option (TFlat rs)) (f2 : Tup (Arg K) [i32, i32] → Option (TFlat rs))
+    (f3 : Tup (Arg K) [i64] → Option (TFlat rs)) (f4 : Tup (Arg K) [i64, i64] → Option (TFlat rs))
+    (initArgs : Tup (Arg K) [i64, i64]) :
+    widenCopySingle.match_7 (rs := rs) (fun _ _ => Option (TFlat rs))
+      [i64, i64] (.jump (ts := [i64, i64]) 0 initArgs) f1 f2 f3 f4 (fun _ _ => none) =
+      f4 initArgs := by
+  unfold widenCopySingle.match_7; dsimp only [copyStride._sparseCasesOn_1,
+    copyStride._sparseCasesOn_2, argToSym._sparseCasesOn_1, matchStepTail._sparseCasesOn_8]; rfl
+
+private theorem widenCopySingle_match7_neg {rs : List Ty}
+    (f1 : Tup (Arg K) [i32] → Option (TFlat rs))
+    (f2 : Tup (Arg K) [i32, i32] → Option (TFlat rs))
+    (f3 : Tup (Arg K) [i64] → Option (TFlat rs))
+    (f4 : Tup (Arg K) [i64, i64] → Option (TFlat rs))
+    {ts0 : List Ty} {k : TFlat rs}
+    (h1 : ¬∃ a : Tup (Arg K) [i32], ts0 = [i32] ∧ k = .jump (ts := [i32]) 0 a)
+    (h2 : ¬∃ a : Tup (Arg K) [i32, i32], ts0 = [i32, i32] ∧ k = .jump (ts := [i32, i32]) 0 a)
+    (h3 : ¬∃ a : Tup (Arg K) [i64], ts0 = [i64] ∧ k = .jump (ts := [i64]) 0 a)
+    (h4 : ¬∃ a : Tup (Arg K) [i64, i64], ts0 = [i64, i64] ∧ k = .jump (ts := [i64, i64]) 0 a) :
+    widenCopySingle.match_7 (rs := rs) (fun _ _ => Option (TFlat rs))
+      ts0 k f1 f2 f3 f4 (fun _ _ => none) = none := by
+  unfold widenCopySingle.match_7
+  cases ts0 with
+  | nil => rfl
+  | cons t0 tl0 =>
+    cases t0 with
+    | bool | float _ | pair _ _ => rfl
+    | bits w0 =>
+      dsimp only [copyStride._sparseCasesOn_1, copyStride._sparseCasesOn_2,
+        argToSym._sparseCasesOn_1]
+      by_cases hw32 : w0 = 32
+      · subst hw32; rw [dite_eq_left rfl]; dsimp only
+        cases tl0 with
+        | nil =>
+          cases k with
+          | jump j argsK =>
+            dsimp only [matchStepTail._sparseCasesOn_8]
+            rename_i tsK; cases tsK with | nil => rfl | cons tK tlK =>
+            cases tK <;> dsimp only [copyStride._sparseCasesOn_1, argToSym._sparseCasesOn_1] <;>
+              try rfl
+            case bits wK =>
+              by_cases hk32 : wK = 32
+              · subst hk32; rw [dite_eq_left rfl]; dsimp only
+                cases tlK with
+                | cons _ _ => dsimp only [copyStride._sparseCasesOn_2]; try rfl
+                | nil =>
+                  dsimp only [copyStride._sparseCasesOn_2]
+                  cases j with
+                  | zero => exact absurd ⟨argsK, rfl, rfl⟩ h1
+                  | succ _ => rw [dite_eq_right (Nat.succ_ne_zero _)]
+              · rw [dite_eq_right hk32]
+          | _ => exact tflat_match8_neg _ _ fun _ _ _ hh => by cases hh
+        | cons t1 tl1 =>
+          cases t1 <;> dsimp only [copyStride._sparseCasesOn_1, argToSym._sparseCasesOn_1] <;>
+            try rfl
+          case bits w1 =>
+            by_cases hw1 : w1 = 32
+            · subst hw1; rw [dite_eq_left rfl]; dsimp only
+              cases tl1 with
+              | cons _ _ => dsimp only [copyStride._sparseCasesOn_2]; try rfl
+              | nil =>
+                dsimp only [copyStride._sparseCasesOn_2]
+                cases k with
+                | jump j argsK =>
+                  dsimp only [matchStepTail._sparseCasesOn_8]
+                  rename_i tsK; cases tsK with | nil => rfl | cons tK0 tsK1 =>
+                  cases tK0 <;> dsimp only [copyStride._sparseCasesOn_1,
+                    argToSym._sparseCasesOn_1] <;> try rfl
+                  case bits wK0 =>
+                    by_cases hk0 : wK0 = 32
+                    · subst hk0; rw [dite_eq_left rfl]; dsimp only
+                      cases tsK1 with | nil => rfl | cons tK1 tsK2 =>
+                      cases tK1 <;> dsimp only [copyStride._sparseCasesOn_1,
+                        argToSym._sparseCasesOn_1] <;> try rfl
+                      case bits wK1 =>
+                        by_cases hk1 : wK1 = 32
+                        · subst hk1; rw [dite_eq_left rfl]; dsimp only
+                          cases tsK2 with
+                          | cons _ _ => dsimp only [copyStride._sparseCasesOn_2]; try rfl
+                          | nil => dsimp only [copyStride._sparseCasesOn_2]; cases j with
+                            | zero => exact absurd ⟨argsK, rfl, rfl⟩ h2
+                            | succ _ => rw [dite_eq_right (Nat.succ_ne_zero _)]
+                        · rw [dite_eq_right hk1]
+                    · rw [dite_eq_right hk0]
+                | _ => exact tflat_match8_neg _ _ fun _ _ _ hh => by cases hh
+            · rw [dite_eq_right hw1]
+      · by_cases hw64 : w0 = 64
+        · subst hw64; rw [dite_eq_right (by decide : 64 ≠ 32), dite_eq_left rfl]; dsimp only
+          cases tl0 with
+          | nil =>
+            cases k with
+            | jump j argsK =>
+              dsimp only [matchStepTail._sparseCasesOn_8]
+              rename_i tsK; cases tsK with | nil => rfl | cons tK tlK =>
+              cases tK <;> dsimp only [copyStride._sparseCasesOn_1, argToSym._sparseCasesOn_1] <;>
+                try rfl
+              case bits wK =>
+                by_cases hk64 : wK = 64
+                · subst hk64; rw [dite_eq_left rfl]; dsimp only
+                  cases tlK with
+                  | cons _ _ => dsimp only [copyStride._sparseCasesOn_2]; try rfl
+                  | nil =>
+                    dsimp only [copyStride._sparseCasesOn_2]
+                    cases j with
+                    | zero => exact absurd ⟨argsK, rfl, rfl⟩ h3
+                    | succ _ => rw [dite_eq_right (Nat.succ_ne_zero _)]
+                · rw [dite_eq_right hk64]
+            | _ => exact tflat_match8_neg _ _ fun _ _ _ hh => by cases hh
+          | cons t1 tl1 =>
+            cases t1 <;> dsimp only [copyStride._sparseCasesOn_1, argToSym._sparseCasesOn_1] <;>
+              try rfl
+            case bits w1 =>
+              by_cases hw1 : w1 = 64
+              · subst hw1; rw [dite_eq_left rfl]; dsimp only
+                cases tl1 with
+                | cons _ _ => dsimp only [copyStride._sparseCasesOn_2]; try rfl
+                | nil =>
+                  dsimp only [copyStride._sparseCasesOn_2]
+                  cases k with
+                  | jump j argsK =>
+                    dsimp only [matchStepTail._sparseCasesOn_8]
+                    rename_i tsK; cases tsK with | nil => rfl | cons tK0 tsK1 =>
+                    cases tK0 <;> dsimp only [copyStride._sparseCasesOn_1,
+                      argToSym._sparseCasesOn_1] <;> try rfl
+                    case bits wK0 =>
+                      by_cases hk0 : wK0 = 64
+                      · subst hk0; rw [dite_eq_left rfl]; dsimp only
+                        cases tsK1 with | nil => rfl | cons tK1 tsK2 =>
+                        cases tK1 <;> dsimp only [copyStride._sparseCasesOn_1,
+                          argToSym._sparseCasesOn_1] <;> try rfl
+                        case bits wK1 =>
+                          by_cases hk1 : wK1 = 64
+                          · subst hk1; rw [dite_eq_left rfl]; dsimp only
+                            cases tsK2 with
+                            | cons _ _ => dsimp only [copyStride._sparseCasesOn_2]; try rfl
+                            | nil => dsimp only [copyStride._sparseCasesOn_2]; cases j with
+                              | zero => exact absurd ⟨argsK, rfl, rfl⟩ h4
+                              | succ _ => rw [dite_eq_right (Nat.succ_ne_zero _)]
+                          · rw [dite_eq_right hk1]
+                      · rw [dite_eq_right hk0]
+                  | _ => exact tflat_match8_neg _ _ fun _ _ _ hh => by cases hh
+              · rw [dite_eq_right hw1]
+        · cases tl0 <;> dsimp only [copyStride._sparseCasesOn_2] <;>
+            rw [dite_eq_right hw32, dite_eq_right hw64]
+
+private theorem widenCopySingle_arm1 {cfg : CopyWidenConfig} {rs : List Ty}
+    {cenv : ZeroPeel.ConstEnv} {benv : BaseOffEnv} (is32 isLt : Bool) (ivIdx : Nat)
+    (initArgs : Tup (Arg K) (ivSig (if is32 then 32 else 64) false))
+    (bnd : Arg K (.bits (if is32 then 32 else 64)))
+    (sts : List CopyStream) (p? : Option (BitVec 32)) (body g : TFlat rs)
+    (h : (match match sts, p? with
+          | [st], none =>
+            trySmallDisjointCopy cenv benv (if is32 then 32 else 64) isLt initArgs.1 bnd st body
+          | _, _ => none with
+        | some g' => some g'
+        | none =>
+          if 1 ≤ sts.length && sts.length ≤ 4 then
+            some (.group (sig := [ivSig (if is32 then 32 else 64) false]) (.cons body .nil)
+              (mkCopyWideWrapper cfg (if is32 then 32 else 64) false isLt ivIdx initArgs bnd sts
+                p?))
+          else none) = some g) :
+    (∃ st, sts = [st] ∧ p? = none ∧
+      trySmallDisjointCopy cenv benv (if is32 then 32 else 64) isLt initArgs.1 bnd st body =
+        some g) ∨
+    (1 ≤ sts.length ∧ sts.length ≤ 4 ∧
+      g = .group (sig := [ivSig (if is32 then 32 else 64) false]) (.cons body .nil)
+        (mkCopyWideWrapper cfg (if is32 then 32 else 64) false isLt ivIdx initArgs
+          bnd sts p?)) := by
+  cases sts with
+  | nil => cases h
+  | cons st rest =>
+    cases rest with
+    | cons st1 rest1 =>
+      dsimp only at h
+      by_cases hlen : (1 ≤ (st :: st1 :: rest1).length && (st :: st1 :: rest1).length ≤ 4) = true
+      · rw [ite_eq_left hlen] at h; cases h
+        have ⟨h1, h4⟩ := Bool.and_eq_true_iff.mp hlen
+        exact Or.inr ⟨of_decide_eq_true h1, of_decide_eq_true h4, rfl⟩
+      · rw [ite_eq_right hlen] at h; cases h
+    | nil =>
+      cases p? with
+      | some pv => dsimp only at h; cases h; exact Or.inr ⟨by simp, by simp, rfl⟩
+      | none =>
+        dsimp only at h
+        cases hs : trySmallDisjointCopy cenv benv (if is32 then 32 else 64) isLt initArgs.1 bnd
+            st body with
+        | some g' => rw [hs] at h; cases h; exact Or.inl ⟨st, rfl, rfl, hs⟩
+        | none => rw [hs] at h; cases h; exact Or.inr ⟨by simp, by simp, rfl⟩
+
+private theorem widenCopySingle_arm2 {cfg : CopyWidenConfig} {rs : List Ty}
+    (is32 isLt : Bool) (ivIdx : Nat)
+    (initArgs : Tup (Arg K) (ivSig (if is32 then 32 else 64) true))
+    (bnd : Arg K (.bits (if is32 then 32 else 64)))
+    (sts : List CopyStream) (p? : Option (BitVec 32)) (body g : TFlat rs)
+    (h : (if 1 ≤ sts.length && sts.length ≤ 4 then
+            some (.group (sig := [ivSig (if is32 then 32 else 64) true]) (.cons body .nil)
+              (mkCopyWideWrapper cfg (if is32 then 32 else 64) true isLt ivIdx initArgs bnd sts p?))
+          else none) = some g) :
+    1 ≤ sts.length ∧ sts.length ≤ 4 ∧
+      g = .group (sig := [ivSig (if is32 then 32 else 64) true]) (.cons body .nil)
+        (mkCopyWideWrapper cfg (if is32 then 32 else 64) true isLt ivIdx initArgs bnd sts p?) := by
+  by_cases hlen : (1 ≤ sts.length && sts.length ≤ 4) = true
+  · rw [ite_eq_left hlen] at h; cases h
+    have ⟨h1, h4⟩ := Bool.and_eq_true_iff.mp hlen
+    exact ⟨of_decide_eq_true h1, of_decide_eq_true h4, rfl⟩
+  · rw [ite_eq_right hlen] at h; cases h
 
 /-- Inversion theorem for `widenCopySingle`, avoiding 4-way case duplication in WF/`CallsOk`/WP. -/
 public theorem widenCopySingle_eq_some {cfg : CopyWidenConfig} {rs : List Ty} {ts0 : List Ty}
@@ -212,99 +428,67 @@ public theorem widenCopySingle_eq_some {cfg : CopyWidenConfig} {rs : List Ty} {t
         g = .group (sig := [ivSig (if is32 then 32 else 64) isTwo]) (.cons body .nil)
           (mkCopyWideWrapper cfg (if is32 then 32 else 64) isTwo isLt ivIdx initArgs bnd streams
             poison?))) := by
-  unfold widenCopySingle at h
-  split at h
-  · next initArgs =>
+  by_cases h32_1 : ∃ initArgs : Tup (Arg K) [i32], ts0 = [i32] ∧ k = .jump (ts := [i32]) 0 initArgs
+  · rcases h32_1 with ⟨initArgs, rfl, rfl⟩
+    unfold widenCopySingle at h; rw [widenCopySingle_match7_pos32_1] at h
     cases hm : matchCopyBody true false #[] body with
     | none => rw [hm] at h; cases h
     | some trip =>
       rcases trip with ⟨bnd, sts, p?⟩; rw [hm] at h
       cases bnd with
+      | b64 _ _ _ => cases h
       | b32 isLt ivIdx b =>
         dsimp only at h
-        split at h
-        · next g' hs =>
-          cases h
-          cases sts with
-          | nil => simp at hs
-          | cons st rest =>
-            cases rest with
-            | cons _ _ => simp at hs
-            | nil =>
-              cases p? with
-              | some _ => simp at hs
-              | none =>
-                exact ⟨true, false, isLt, ivIdx, rfl, initArgs, b, [st], none, rfl, hm,
-                  Or.inl ⟨rfl, st, rfl, rfl, hs⟩⟩
-        · split at h
-          · next hlen =>
-            cases h
-            have ⟨h1, h4⟩ := Bool.and_eq_true_iff.mp hlen
-            exact ⟨true, false, isLt, ivIdx, rfl, initArgs, b, sts, p?, rfl, hm,
-              Or.inr ⟨of_decide_eq_true h1, of_decide_eq_true h4, rfl⟩⟩
-          · cases h
-      | b64 _ _ _ => cases h
-  · next initArgs =>
-    cases hm : matchCopyBody true true #[] body with
-    | none => rw [hm] at h; cases h
-    | some trip =>
-      rcases trip with ⟨bnd, sts, p?⟩; rw [hm] at h
-      cases bnd with
-      | b32 isLt ivIdx b =>
-        dsimp only at h; split at h
-        · next hlen =>
-          cases h
-          have ⟨h1, h4⟩ := Bool.and_eq_true_iff.mp hlen
+        rcases widenCopySingle_arm1 true isLt ivIdx initArgs b sts p? body g h with hr | hr
+        · exact ⟨true, false, isLt, ivIdx, rfl, initArgs, b, sts, p?, rfl, hm, Or.inl ⟨rfl, hr⟩⟩
+        · exact ⟨true, false, isLt, ivIdx, rfl, initArgs, b, sts, p?, rfl, hm, Or.inr hr⟩
+  · by_cases h32_2 : ∃ initArgs : Tup (Arg K) [i32, i32],
+        ts0 = [i32, i32] ∧ k = .jump (ts := [i32, i32]) 0 initArgs
+    · rcases h32_2 with ⟨initArgs, rfl, rfl⟩
+      unfold widenCopySingle at h; rw [widenCopySingle_match7_pos32_2] at h
+      cases hm : matchCopyBody true true #[] body with
+      | none => rw [hm] at h; cases h
+      | some trip =>
+        rcases trip with ⟨bnd, sts, p?⟩; rw [hm] at h
+        cases bnd with
+        | b64 _ _ _ => cases h
+        | b32 isLt ivIdx b =>
+          dsimp only at h
           exact ⟨true, true, isLt, ivIdx, rfl, initArgs, b, sts, p?, rfl, hm,
-            Or.inr ⟨of_decide_eq_true h1, of_decide_eq_true h4, rfl⟩⟩
-        · cases h
-      | b64 _ _ _ => cases h
-  · next initArgs =>
-    cases hm : matchCopyBody false false #[] body with
-    | none => rw [hm] at h; cases h
-    | some trip =>
-      rcases trip with ⟨bnd, sts, p?⟩; rw [hm] at h
-      cases bnd with
-      | b64 isLt ivIdx b =>
-        dsimp only at h
-        split at h
-        · next g' hs =>
+            Or.inr (widenCopySingle_arm2 true isLt ivIdx initArgs b sts p? body g h)⟩
+    · by_cases h64_1 : ∃ initArgs : Tup (Arg K) [i64],
+          ts0 = [i64] ∧ k = .jump (ts := [i64]) 0 initArgs
+      · rcases h64_1 with ⟨initArgs, rfl, rfl⟩
+        unfold widenCopySingle at h; rw [widenCopySingle_match7_pos64_1] at h
+        cases hm : matchCopyBody false false #[] body with
+        | none => rw [hm] at h; cases h
+        | some trip =>
+          rcases trip with ⟨bnd, sts, p?⟩; rw [hm] at h
+          cases bnd with
+          | b32 _ _ _ => cases h
+          | b64 isLt ivIdx b =>
+            dsimp only at h
+            rcases widenCopySingle_arm1 false isLt ivIdx initArgs b sts p? body g h with hr | hr
+            · exact ⟨false, false, isLt, ivIdx, rfl, initArgs, b, sts, p?, rfl, hm,
+                Or.inl ⟨rfl, hr⟩⟩
+            · exact ⟨false, false, isLt, ivIdx, rfl, initArgs, b, sts, p?, rfl, hm, Or.inr hr⟩
+      · by_cases h64_2 : ∃ initArgs : Tup (Arg K) [i64, i64],
+            ts0 = [i64, i64] ∧ k = .jump (ts := [i64, i64]) 0 initArgs
+        · rcases h64_2 with ⟨initArgs, rfl, rfl⟩
+          unfold widenCopySingle at h; rw [widenCopySingle_match7_pos64_2] at h
+          cases hm : matchCopyBody false true #[] body with
+          | none => rw [hm] at h; cases h
+          | some trip =>
+            rcases trip with ⟨bnd, sts, p?⟩; rw [hm] at h
+            cases bnd with
+            | b32 _ _ _ => cases h
+            | b64 isLt ivIdx b =>
+              dsimp only at h
+              exact ⟨false, true, isLt, ivIdx, rfl, initArgs, b, sts, p?, rfl, hm,
+                Or.inr (widenCopySingle_arm2 false isLt ivIdx initArgs b sts p? body g h)⟩
+        · unfold widenCopySingle at h
+          rw [widenCopySingle_match7_neg _ _ _ _ h32_1 h32_2 h64_1 h64_2] at h
           cases h
-          cases sts with
-          | nil => simp at hs
-          | cons st rest =>
-            cases rest with
-            | cons _ _ => simp at hs
-            | nil =>
-              cases p? with
-              | some _ => simp at hs
-              | none =>
-                exact ⟨false, false, isLt, ivIdx, rfl, initArgs, b, [st], none, rfl, hm,
-                  Or.inl ⟨rfl, st, rfl, rfl, hs⟩⟩
-        · split at h
-          · next hlen =>
-            cases h
-            have ⟨h1, h4⟩ := Bool.and_eq_true_iff.mp hlen
-            exact ⟨false, false, isLt, ivIdx, rfl, initArgs, b, sts, p?, rfl, hm,
-              Or.inr ⟨of_decide_eq_true h1, of_decide_eq_true h4, rfl⟩⟩
-          · cases h
-      | b32 _ _ _ => cases h
-  · next initArgs =>
-    cases hm : matchCopyBody false true #[] body with
-    | none => rw [hm] at h; cases h
-    | some trip =>
-      rcases trip with ⟨bnd, sts, p?⟩; rw [hm] at h
-      cases bnd with
-      | b64 isLt ivIdx b =>
-        dsimp only at h; split at h
-        · next hlen =>
-          cases h
-          have ⟨h1, h4⟩ := Bool.and_eq_true_iff.mp hlen
-          exact ⟨false, true, isLt, ivIdx, rfl, initArgs, b, sts, p?, rfl, hm,
-            Or.inr ⟨of_decide_eq_true h1, of_decide_eq_true h4, rfl⟩⟩
-        · cases h
-      | b32 _ _ _ => cases h
-  · cases h
 
 /-! ## Section 2: Symbolic Matcher WF (`matchCopyBody_wf`) -/
 
@@ -356,7 +540,10 @@ public theorem argToSym_var (is32 : Bool) (nIV : Nat) (env : Array SymCopy) {t :
     · subst h64; rfl
     · by_cases h32 : n = 32
       · subst h32; rfl
-      · simp [argToSym, h64, h32]
+      · unfold argToSym argToSym.match_1
+        dsimp only [argToSym._sparseCasesOn_1]
+        rw [dite_eq_right (by intro heq; exact h64 (by omega)),
+            dite_eq_right (by intro heq; exact h32 (by omega))]
 
 private theorem symToOuter64_wf {GOuter : List Ty} {nIV : Nat} {s : SymCopy} {a : Arg K i64}
     (hs : SymOuterOk GOuter nIV s) (hm : symToOuter64 s = some a) :
@@ -379,13 +566,15 @@ private theorem matchLoopIdx64_wf {GOuter : List Ty} {nIV : Nat} {is32 : Bool}
     (hm : matchLoopIdx64 is32 s = some k) : k < nIV := by
   cases s with
   | ivZext j =>
-    dsimp only [matchLoopIdx64] at hm; split at hm
-    · cases hm; exact hs
-    · cases hm
+    dsimp only [matchLoopIdx64] at hm
+    by_cases his : is32 = true
+    · rw [ite_eq_left his] at hm; cases hm; exact hs
+    · rw [ite_eq_right his] at hm; cases hm
   | iv j =>
-    dsimp only [matchLoopIdx64] at hm; split at hm
-    · cases hm; exact hs
-    · cases hm
+    dsimp only [matchLoopIdx64] at hm
+    by_cases his : is32 = false
+    · rw [ite_eq_left (by simp [his])] at hm; cases hm; exact hs
+    · rw [ite_eq_right (by simp [his])] at hm; cases hm
   | _ => dsimp only [matchLoopIdx64] at hm; cases hm
 
 private theorem matchOffLoop_wf {GOuter : List Ty} {nIV : Nat} {is32 : Bool}
@@ -443,17 +632,32 @@ private theorem matchAddr_wf {GOuter : List Ty} {nIV : Nat} {is32 : Bool}
         | shlConst64 inner sc =>
           dsimp only [SymOuterOk] at hidx
           dsimp only at hc
-          split at hc
-          · rcases Option.map_eq_some_iff.mp hc with ⟨⟨ivIdx, off?⟩, hm', rfl⟩
+          by_cases hsc : (sc == sh) = true
+          · rw [ite_eq_left hsc] at hc
+            rcases Option.map_eq_some_iff.mp hc with ⟨⟨ivIdx, off?⟩, hm', rfl⟩
             have ⟨hiv, hoff⟩ := matchOffLoop_wf hidx hm'
             exact ⟨symToOuter64_wf hp hp', hoff, hiv⟩
-          · cases hc
+          · rw [ite_eq_right hsc] at hc; cases hc
         | _ => cases hc
-    split at hm
-    · next r hr =>
-      cases hm
-      exact hchk x y hs.1 hs.2 hr
-    · exact hchk y x hs.2 hs.1 hm
+    cases hx : symToOuter64 x with
+    | none => rw [hx] at hm; exact hchk y x hs.2 hs.1 hm
+    | some base =>
+      cases y with
+      | shlConst64 inner sc =>
+        by_cases hsc : (sc == sh) = true
+        · cases hm' : (matchOffLoop is32 inner).map fun (ivIdx, off?) =>
+              ({ base, off?, ivIdx } : AddrSpec) with
+          | none =>
+            rw [hx] at hm; dsimp only at hm; rw [ite_eq_left hsc, hm'] at hm; dsimp only at hm
+            exact hchk (.shlConst64 inner sc) x hs.2 hs.1 hm
+          | some r =>
+            rw [hx] at hm; dsimp only at hm; rw [ite_eq_left hsc, hm'] at hm; cases hm
+            exact hchk x (.shlConst64 inner sc) hs.1 hs.2
+              (by rw [hx]; dsimp only; rw [ite_eq_left hsc, hm'])
+        · rw [hx] at hm; dsimp only at hm; rw [ite_eq_right hsc] at hm; dsimp only at hm
+          exact hchk (.shlConst64 inner sc) x hs.2 hs.1 hm
+      | _ =>
+        rw [hx] at hm; dsimp only at hm; exact hchk _ x hs.2 hs.1 hm
   | _ => dsimp only [matchAddr] at hm; cases hm
 
 private theorem argToSym_wf {GOuter GLocal : List Ty} {is32 isTwo : Bool}
@@ -470,7 +674,11 @@ private theorem argToSym_wf {GOuter GLocal : List Ty} {is32 isTwo : Bool}
       · subst h64; trivial
       · by_cases h32 : n = 32
         · subst h32; trivial
-        · dsimp only [argToSym]; split <;> trivial
+        · unfold argToSym argToSym.match_1
+          dsimp only [argToSym._sparseCasesOn_1]
+          rw [dite_eq_right (by intro heq; exact h64 (by omega)),
+              dite_eq_right (by intro heq; exact h32 (by omega))]
+          trivial
     | _ => trivial
   | var idx =>
     dsimp only [K] at idx
@@ -486,9 +694,9 @@ private theorem argToSym_wf {GOuter GLocal : List Ty} {is32 isTwo : Bool}
     · simp only [hlt, ↓reduceIte]
       by_cases hlt2 : idx < env.size + numIVs isTwo
       · simp only [hlt2, ↓reduceIte]
-        split
-        · dsimp only [SymOuterOk]; omega
-        · trivial
+        by_cases hcond : ((is32 && t == i32) || (!is32 && t == i64)) = true
+        · rw [ite_eq_left hcond]; dsimp only [SymOuterOk]; omega
+        · rw [ite_eq_right hcond]; trivial
       · simp only [hlt2, ↓reduceIte]
         have hget : listGet? GOuter (idx - (env.size + numIVs isTwo)) = some t := by
           dsimp only [checkArg] at ha
@@ -516,17 +724,18 @@ private theorem argToSym_wf {GOuter GLocal : List Ty} {is32 isTwo : Bool}
             cases hdec : tyDecEq t' t with
             | isTrue heq => subst heq; rfl
             | isFalse _ => rw [hdec] at ha; cases ha
-        split
-        · next ht64 =>
+        by_cases ht64 : (t == i64) = true
+        · rw [ite_eq_left ht64]
           have hteq : t = i64 := beq_iff_eq.mp ht64
           subst hteq; exact checkVar_of_listGet? hget
-        · split
-          · next ht32 =>
+        · rw [ite_eq_right ht64]
+          by_cases ht32 : (t == i32) = true
+          · rw [ite_eq_left ht32]
             have hteq : t = i32 := beq_iff_eq.mp ht32
             subst hteq; exact checkVar_of_listGet? hget
-          · trivial
+          · rw [ite_eq_right ht32]; trivial
 
-public theorem evalSymOp_len (is32 : Bool) (nIV : Nat) (env : Array SymCopy)
+private theorem evalSymOp_len (is32 : Bool) (nIV : Nat) (env : Array SymCopy)
     {ts : List Ty} (op : Op K ts) : (evalSymOp is32 nIV env op).length = ts.length := by
   unfold evalSymOp
   cases ts with
@@ -577,117 +786,111 @@ private theorem evalSymOp_wf {GOuter GLocal : List Ty} {is32 isTwo : Bool}
         dsimp only at hargs
         dsimp only [evalSymOp1] at h1
         cases code with
-        | copy u =>
-          dsimp only at h1
-          split at h1
-          · next hu =>
-            subst hu; cases h1
-            simp only [checkArgs, Bool.and_eq_true] at hargs
-            exact argToSym_wf henv hargs.1
-          · split at h1
-            · next hu =>
-              subst hu; cases h1
-              simp only [checkArgs, Bool.and_eq_true] at hargs
-              exact argToSym_wf henv hargs.1
-            · cases h1
+        | copy _ =>
+          dsimp only at h1; simp only [checkArgs, Bool.and_eq_true] at hargs
+          by_cases hu64 : t = i64
+          · subst hu64; rw [dite_eq_left rfl] at h1; cases h1; exact argToSym_wf henv hargs.1
+          · rw [dite_eq_right hu64] at h1
+            by_cases hu32 : t = i32
+            · subst hu32; rw [dite_eq_left rfl] at h1; cases h1; exact argToSym_wf henv hargs.1
+            · rw [dite_eq_right hu32] at h1; cases h1
         | zext m n =>
           dsimp only at h1
-          split at h1
-          · next hm =>
-            subst hm; split at h1
-            · cases harg : argToSym is32 (numIVs isTwo) env args.1 with
-              | iv k =>
-                rw [harg] at h1
-                cases his : is32 <;> simp [his] at h1
-                subst h1
+          by_cases hm : m = 32
+          · subst hm; rw [dite_eq_left rfl] at h1
+            by_cases hn64 : (n == 64) = true
+            · rw [ite_eq_left hn64] at h1
+              cases harg : argToSym is32 (numIVs isTwo) env args.1 with
+              | iv _ =>
+                rw [harg] at h1; cases his : is32 <;> simp [his] at h1; subst h1
                 simp only [checkArgs, Bool.and_eq_true] at hargs
                 have hwf := argToSym_wf (is32 := true) henv (by simpa [his] using hargs.1)
                 rw [his] at harg; rw [harg] at hwf; exact hwf
               | _ => rw [harg] at h1; cases h1
-            · cases h1
-          · cases h1
-        | add u =>
-          dsimp only at h1
-          split at h1
-          · next hu =>
-            subst hu; cases h1
-            rcases args with ⟨a, b, ⟨⟩⟩
-            simp only [checkArgs, Bool.and_eq_true] at hargs
+            · rw [ite_eq_right hn64] at h1; cases h1
+          · rw [dite_eq_right hm] at h1; cases h1
+        | add _ =>
+          dsimp only at h1; rcases args with ⟨a, b, ⟨⟩⟩
+          simp only [checkArgs, Bool.and_eq_true] at hargs
+          by_cases hu64 : t = i64
+          · subst hu64; rw [dite_eq_left rfl] at h1; cases h1
             exact ⟨argToSym_wf henv hargs.1, argToSym_wf henv hargs.2.1⟩
-          · split at h1
-            · next hu =>
-              subst hu; cases h1
-              rcases args with ⟨a, b, ⟨⟩⟩
-              simp only [checkArgs, Bool.and_eq_true] at hargs
+          · rw [dite_eq_right hu64] at h1
+            by_cases hu32 : t = i32
+            · subst hu32; rw [dite_eq_left rfl] at h1; cases h1
               exact ⟨argToSym_wf henv hargs.1, argToSym_wf henv hargs.2.1⟩
-            · cases h1
-        | shl u =>
-          dsimp only at h1
-          split at h1
-          · next hu =>
-            subst hu; cases h1
-            rcases args with ⟨a, b, ⟨⟩⟩
+            · rw [dite_eq_right hu32] at h1; cases h1
+        | shl _ =>
+          dsimp only at h1; rcases args with ⟨a, b, ⟨⟩⟩
+          by_cases hu64 : t = i64
+          · subst hu64; rw [dite_eq_left rfl] at h1; cases h1
             simp only [checkArgs, Bool.and_eq_true] at hargs
-            cases argToSym is32 (numIVs isTwo) env b with
-            | const64 _ => exact argToSym_wf henv hargs.1
-            | _ => trivial
-          · cases h1
-        | cmp o u m hm =>
-          dsimp only at h1
-          split at h1
-          · next hu =>
-            subst hu; split at h1
-            · cases h1
-            · next his32 =>
-              have hisF : is32 = false := Bool.eq_false_iff.mpr his32
-              subst hisF; cases h1
-              rcases args with ⟨a, b, ⟨⟩⟩
-              simp only [checkArgs, Bool.and_eq_true] at hargs
+            cases argToSym is32 (numIVs isTwo) env b <;>
+              first | trivial | exact argToSym_wf henv hargs.1
+          · rw [dite_eq_right hu64] at h1; cases h1
+        | cmp o u _ _ =>
+          dsimp only at h1; rcases args with ⟨a, b, ⟨⟩⟩
+          simp only [checkArgs, Bool.and_eq_true] at hargs
+          by_cases hu64 : u = i64
+          · subst hu64; rw [dite_eq_left rfl] at h1
+            by_cases his32 : is32 = true
+            · rw [ite_eq_left his32] at h1; cases h1
+            · rw [ite_eq_right his32] at h1; cases h1
+              have hisF : is32 = false := Bool.eq_false_iff.mpr his32; subst hisF
               have hwa := argToSym_wf (is32 := false) henv hargs.1
               have hwb := argToSym_wf (is32 := false) henv hargs.2.1
               cases o <;> dsimp only
-              all_goals first
+              all_goals
+                first
                 | trivial
                 | (cases ha' : argToSym false (numIVs isTwo) env a <;>
-                   cases hb' : argToSym false (numIVs isTwo) env b <;>
-                   dsimp only <;>
-                   first
+                   cases hb' : argToSym false (numIVs isTwo) env b <;> dsimp only
+                   all_goals
+                     first
                      | trivial
                      | (cases hso : symToOuter64 _ with
                         | none => trivial
                         | some bnd =>
                           rw [ha'] at hwa; rw [hb'] at hwb
                           first
-                            | exact ⟨hwa, symToOuter64_wf hwb hso⟩
-                            | exact ⟨hwb, symToOuter64_wf hwa hso⟩))
-          · split at h1
-            · next hu =>
-              subst hu; split at h1
-              · cases h1
-              · next his32 =>
+                          | exact ⟨hwa, symToOuter64_wf hwb hso⟩
+                          | exact ⟨hwb, symToOuter64_wf hwa hso⟩))
+          · rw [dite_eq_right hu64] at h1
+            by_cases hu32 : u = i32
+            · subst hu32; rw [dite_eq_left rfl] at h1
+              by_cases hn32 : (!is32) = true
+              · rw [ite_eq_left hn32] at h1; cases h1
+              · rw [ite_eq_right hn32] at h1; cases h1
                 have hisT : is32 = true := by cases is32 <;> simp_all
-                subst hisT; cases h1
-                rcases args with ⟨a, b, ⟨⟩⟩
-                simp only [checkArgs, Bool.and_eq_true] at hargs
+                subst hisT
                 have hwa := argToSym_wf (is32 := true) henv hargs.1
                 have hwb := argToSym_wf (is32 := true) henv hargs.2.1
                 cases o <;> dsimp only
-                all_goals first
+                all_goals
+                  first
                   | trivial
                   | (cases ha' : argToSym true (numIVs isTwo) env a <;>
-                     cases hb' : argToSym true (numIVs isTwo) env b <;>
-                     dsimp only <;>
-                     first
+                     cases hb' : argToSym true (numIVs isTwo) env b <;> dsimp only
+                     all_goals
+                       first
                        | trivial
                        | (cases hso : symToOuter32 _ with
                           | none => trivial
                           | some bnd =>
                             rw [ha'] at hwa; rw [hb'] at hwb
                             first
-                              | exact ⟨hwa, symToOuter32_wf hwb hso⟩
-                              | exact ⟨hwb, symToOuter32_wf hwa hso⟩))
-            · cases h1
+                            | exact ⟨hwa, symToOuter32_wf hwb hso⟩
+                            | exact ⟨hwb, symToOuter32_wf hwa hso⟩))
+            · rw [dite_eq_right hu32] at h1; cases h1
         | _ => cases h1
+
+private theorem symEnvWf_push_loaded {GOuter GLocal : List Ty} {nIV : Nat}
+    {env : Array SymCopy} {t : Ty} {is64 : Bool} {addr : AddrSpec}
+    (henv : SymEnvWf GOuter GLocal nIV env) (haddr : addr.Wf GOuter nIV) :
+    SymEnvWf GOuter (t :: GLocal) nIV (env.push (.loaded is64 addr)) := by
+  refine ⟨by simp [henv.1], fun s hs => ?_⟩
+  rw [Array.toList_push, List.mem_append, List.mem_singleton] at hs
+  rcases hs with h1 | rfl <;> first | exact henv.2 s h1 | exact haddr
 
 private theorem matchCopyTail_wf {rs : List Ty} {GOuter : List Ty} {D : List (List Ty)}
     {is32 isTwo : Bool} :
@@ -704,56 +907,48 @@ private theorem matchCopyTail_wf {rs : List Ty} {GOuter : List Ty} {D : List (Li
   | GLocal, env, acc, pIn, .let_ (ts := ts) op k, streams, pOut, henv, hacc, hpIn, hwf, hm => by
     rw [wfCheck_let_eq, Bool.and_eq_true] at hwf
     dsimp only [matchCopyTail] at hm
-    split at hm
-    · have henv' := symEnvWf_append henv (evalSymOp_len is32 (numIVs isTwo) env op)
+    by_cases hpure : isTotalPureOp op.code = true
+    · rw [ite_eq_left hpure] at hm
+      have henv' := symEnvWf_append henv (evalSymOp_len is32 (numIVs isTwo) env op)
         (evalSymOp_wf henv hwf.1)
       have hwf' : k.wfCheck (pushTypes ts GLocal ++
           pushTypes (ivSig (if is32 then 32 else 64) isTwo) GOuter) D = true := by
         rw [← pushTypes_append]; exact hwf.2
       exact matchCopyTail_wf henv' hacc hpIn hwf' hm
-    · cases hm
+    · rw [ite_eq_right hpure] at hm; cases hm
   | GLocal, env, acc, pIn, .load t a k, streams, pOut, henv, hacc, _, hwf, hm => by
     rw [wfCheck_load_eq, Bool.and_eq_true] at hwf
     dsimp only [matchCopyTail] at hm
-    split at hm
-    · cases hm
-    · have hwa := argToSym_wf henv hwf.1
-      split at hm
-      · cases hma : matchAddr is32 2 (argToSym is32 (numIVs isTwo) env a) with
+    by_cases hpoi : pIn.isSome = true
+    · rw [ite_eq_left hpoi] at hm; cases hm
+    · rw [ite_eq_right hpoi] at hm
+      have hwa := argToSym_wf henv hwf.1
+      by_cases ht32 : (t == i32) = true
+      · rw [ite_eq_left ht32] at hm
+        cases hma : matchAddr is32 2 (argToSym is32 (numIVs isTwo) env a) with
         | none => rw [hma] at hm; cases hm
         | some addr =>
           rw [hma] at hm
-          have haddr := matchAddr_wf hwa hma
-          have henv' : SymEnvWf GOuter (t :: GLocal) (numIVs isTwo)
-              (env.push (.loaded false addr)) := by
-            refine ⟨by simp [henv.1], fun s hs => ?_⟩
-            rw [Array.toList_push, List.mem_append, List.mem_singleton] at hs
-            rcases hs with h1 | rfl
-            · exact henv.2 s h1
-            · exact haddr
-          exact matchCopyTail_wf henv' hacc (fun h => by cases h) hwf.2 hm
-      · split at hm
-        · cases hma : matchAddr is32 3 (argToSym is32 (numIVs isTwo) env a) with
+          exact matchCopyTail_wf (symEnvWf_push_loaded henv (matchAddr_wf hwa hma))
+            hacc (fun h => by cases h) hwf.2 hm
+      · rw [ite_eq_right ht32] at hm
+        by_cases ht64 : (t == i64) = true
+        · rw [ite_eq_left ht64] at hm
+          cases hma : matchAddr is32 3 (argToSym is32 (numIVs isTwo) env a) with
           | none => rw [hma] at hm; cases hm
           | some addr =>
             rw [hma] at hm
-            have haddr := matchAddr_wf hwa hma
-            have henv' : SymEnvWf GOuter (t :: GLocal) (numIVs isTwo)
-                (env.push (.loaded true addr)) := by
-              refine ⟨by simp [henv.1], fun s hs => ?_⟩
-              rw [Array.toList_push, List.mem_append, List.mem_singleton] at hs
-              rcases hs with h1 | rfl
-              · exact henv.2 s h1
-              · exact haddr
-            exact matchCopyTail_wf henv' hacc (fun h => by cases h) hwf.2 hm
-        · cases hm
+            exact matchCopyTail_wf (symEnvWf_push_loaded henv (matchAddr_wf hwa hma))
+              hacc (fun h => by cases h) hwf.2 hm
+        · rw [ite_eq_right ht64] at hm; cases hm
   | GLocal, env, acc, pIn, .store (t := t) v a k, streams, pOut, henv, hacc, _, hwf, hm => by
     rw [wfCheck_store_eq, Bool.and_eq_true, Bool.and_eq_true] at hwf
     unfold matchCopyTail at hm
     dsimp only at hm
-    split at hm
-    · cases hm
-    · cases hv : argToSym is32 (numIVs isTwo) env v with
+    by_cases hpoi : pIn.isSome = true
+    · rw [ite_eq_left hpoi] at hm; cases hm
+    · rw [ite_eq_right hpoi] at hm
+      cases hv : argToSym is32 (numIVs isTwo) env v with
       | loaded is64 srcAddr =>
         rw [hv] at hm; dsimp only at hm
         by_cases hlen : acc.length ≥ 4
@@ -817,12 +1012,9 @@ private theorem matchCopyTail_wf {rs : List Ty} {GOuter : List Ty} {D : List (Li
           exact ⟨st, rfl, his⟩
         · simp only [hinc, Bool.false_eq_true, ↓reduceIte] at hm; cases hm
     | succ _ => unfold matchCopyTail at hm; cases hm
-  | _, _, _, _, .call .., _, _, _, _, _, _, hm => by unfold matchCopyTail at hm; cases hm
-  | _, _, _, _, .stackalloc .., _, _, _, _, _, _, hm => by unfold matchCopyTail at hm; cases hm
-  | _, _, _, _, .jnz .., _, _, _, _, _, _, hm => by unfold matchCopyTail at hm; cases hm
-  | _, _, _, _, .ret _, _, _, _, _, _, _, hm => by unfold matchCopyTail at hm; cases hm
-  | _, _, _, _, .exit .., _, _, _, _, _, _, hm => by unfold matchCopyTail at hm; cases hm
-  | _, _, _, _, .hlt, _, _, _, _, _, _, hm => by unfold matchCopyTail at hm; cases hm
+  | _, _, _, _, .call .., _, _, _, _, _, _, hm | _, _, _, _, .stackalloc .., _, _, _, _, _, _, hm
+  | _, _, _, _, .jnz .., _, _, _, _, _, _, hm | _, _, _, _, .ret _, _, _, _, _, _, _, hm
+  | _, _, _, _, .exit .., _, _, _, _, _, _, hm | _, _, _, _, .hlt, _, _, _, _, _, _, hm
   | _, _, _, _, .group .., _, _, _, _, _, _, hm => by unfold matchCopyTail at hm; cases hm
 
 public theorem matchCopyBody_wf {rs : List Ty} {GOuter : List Ty} {D : List (List Ty)}
@@ -840,14 +1032,15 @@ public theorem matchCopyBody_wf {rs : List Ty} {GOuter : List Ty} {D : List (Lis
   | GLocal, env, .let_ (ts := ts) op k, bnd, streams, poison?, henv, hwf, hm => by
     rw [wfCheck_let_eq, Bool.and_eq_true] at hwf
     dsimp only [matchCopyBody] at hm
-    split at hm
-    · have henv' := symEnvWf_append henv (evalSymOp_len is32 (numIVs isTwo) env op)
+    by_cases hpure : isTotalPureOp op.code = true
+    · rw [ite_eq_left hpure] at hm
+      have henv' := symEnvWf_append henv (evalSymOp_len is32 (numIVs isTwo) env op)
         (evalSymOp_wf henv hwf.1)
       have hwf' : k.wfCheck (pushTypes ts GLocal ++
           pushTypes (ivSig (if is32 then 32 else 64) isTwo) GOuter) D = true := by
         rw [← pushTypes_append]; exact hwf.2
       exact matchCopyBody_wf henv' hwf' hm
-    · cases hm
+    · rw [ite_eq_right hpure] at hm; cases hm
   | GLocal, env, .jnz c t e, bnd, streams, poison?, henv, hwf, hm => by
     rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at hwf
     dsimp only [matchCopyBody] at hm
@@ -879,14 +1072,10 @@ public theorem matchCopyBody_wf {rs : List Ty} {GOuter : List Ty} {D : List (Lis
         exact ⟨⟨rfl, of_decide_eq_true hiv, hwc.2⟩, hwS, hpS⟩
       · simp only [hcond, Bool.false_eq_true, ↓reduceIte] at hm; cases hm
     | _ => rw [hc] at hm; cases hm
-  | _, _, .load .., _, _, _, _, _, hm => by unfold matchCopyBody at hm; cases hm
-  | _, _, .store .., _, _, _, _, _, hm => by unfold matchCopyBody at hm; cases hm
-  | _, _, .call .., _, _, _, _, _, hm => by unfold matchCopyBody at hm; cases hm
-  | _, _, .stackalloc .., _, _, _, _, _, hm => by unfold matchCopyBody at hm; cases hm
-  | _, _, .jump .., _, _, _, _, _, hm => by unfold matchCopyBody at hm; cases hm
-  | _, _, .ret _, _, _, _, _, _, hm => by unfold matchCopyBody at hm; cases hm
-  | _, _, .exit .., _, _, _, _, _, hm => by unfold matchCopyBody at hm; cases hm
-  | _, _, .hlt, _, _, _, _, _, hm => by unfold matchCopyBody at hm; cases hm
+  | _, _, .load .., _, _, _, _, _, hm | _, _, .store .., _, _, _, _, _, hm
+  | _, _, .call .., _, _, _, _, _, hm | _, _, .stackalloc .., _, _, _, _, _, hm
+  | _, _, .jump .., _, _, _, _, _, hm | _, _, .ret _, _, _, _, _, _, hm
+  | _, _, .exit .., _, _, _, _, _, hm | _, _, .hlt, _, _, _, _, _, hm
   | _, _, .group .., _, _, _, _, _, hm => by unfold matchCopyBody at hm; cases hm
 
 /-! ## Section 3: Builder WF (`wfCheck_mkCopyWideWrapper`, `wfCheck_copyWidenTF`) -/
@@ -1066,6 +1255,59 @@ private theorem wfCheck_emitPoison32B {rs : List Ty} {GLocal GRest : List Ty}
   refine ⟨⟨rfl, h0⟩, ⟨h0, rfl⟩, ⟨rfl, checkVar_of_listGet? rfl⟩, ⟨h1, rfl⟩,
     ⟨rfl, checkVar_of_listGet? rfl⟩, ⟨h2, rfl⟩, ⟨rfl, checkVar_of_listGet? rfl⟩, hcont⟩
 
+private theorem rev_getElem?_rep_i64 {G : List Ty} {lvl : Nat} :
+    ∀ (k : Nat), G.reverse[lvl]? = some i64 → (List.replicate k i64 ++ G).reverse[lvl]? = some i64
+  | 0, h => h
+  | k + 1, h => rev_getElem?_cons (rev_getElem?_rep_i64 k h)
+
+private theorem checkArg_lvl_rep_i64 {G GRest : List Ty} {d : Nat} (hd : G.length = d)
+    (k off lvl : Nat) (hget : G.reverse[lvl]? = some i64) (heq : d + k - 1 - lvl = off) :
+    checkArg ((List.replicate k i64 ++ G) ++ GRest) i64 (.var off) = true := by
+  rw [← heq]
+  exact checkArg_lvl (GLocal := List.replicate k i64 ++ G) (by simp [hd]; omega)
+    (rev_getElem?_rep_i64 k hget)
+
+private theorem bodyIv64Ok_rep_i64 {w : Nat} {isTwo : Bool} {G : List Ty} :
+    ∀ (k : Nat), BodyIv64Ok w isTwo G → BodyIv64Ok w isTwo (List.replicate k i64 ++ G)
+  | 0, h => h
+  | k + 1, h => bodyIv64Ok_cons (bodyIv64Ok_rep_i64 k h)
+
+private theorem wfCheck_copy32B_scalar4 {rs : List Ty} {G2 GOuter : List Ty} {D : List (List Ty)}
+    {srcLvl dstLvl d2 : Nat} {cont : TFlat rs}
+    (hd2 : G2.length = d2) (hsrc2 : G2.reverse[srcLvl]? = some i64)
+    (hdst2 : G2.reverse[dstLvl]? = some i64)
+    (hcont : cont.wfCheck ((List.replicate 10 i64 ++ G2) ++ GOuter) D = true) :
+    (TFlat.load i64 (.var (d2 - 1 - srcLvl))
+      (.let_ (op2 (.add i64) (.var (d2 - srcLvl)) (.imm 8#64))
+      (.load i64 (.var 0) (.let_ (op2 (.add i64) (.var (d2 + 2 - srcLvl)) (.imm 16#64))
+        (.load i64 (.var 0) (.let_ (op2 (.add i64) (.var (d2 + 4 - srcLvl)) (.imm 24#64))
+          (.load i64 (.var 0) (.store (t := i64) (.var 6) (.var (d2 + 6 - dstLvl))
+            (.let_ (op2 (.add i64) (.var (d2 + 6 - dstLvl)) (.imm 8#64))
+              (.store (t := i64) (.var 5) (.var 0)
+                (.let_ (op2 (.add i64) (.var (d2 + 7 - dstLvl)) (.imm 16#64))
+                  (.store (t := i64) (.var 4) (.var 0)
+                    (.let_ (op2 (.add i64) (.var (d2 + 8 - dstLvl)) (.imm 24#64))
+                      (.store (t := i64) (.var 3) (.var 0) cont)))))))))))))).wfCheck
+      (G2 ++ GOuter) D = true := by
+  rw [wfCheck_load_eq, wfCheck_let_eq, wfCheck_load_eq, wfCheck_let_eq, wfCheck_load_eq,
+    wfCheck_let_eq, wfCheck_load_eq, wfCheck_store_eq, wfCheck_let_eq, wfCheck_store_eq,
+    wfCheck_let_eq, wfCheck_store_eq, wfCheck_let_eq, wfCheck_store_eq]
+  simp only [op2, checkArgs, pushTypes, Bool.and_eq_true, and_true]
+  exact ⟨checkArg_lvl hd2 hsrc2,
+    ⟨checkArg_lvl_rep_i64 hd2 1 (d2 - srcLvl) srcLvl hsrc2 (by omega), rfl⟩,
+    checkVar_of_listGet? rfl,
+    ⟨checkArg_lvl_rep_i64 hd2 3 (d2 + 2 - srcLvl) srcLvl hsrc2 (by omega), rfl⟩,
+    checkVar_of_listGet? rfl,
+    ⟨checkArg_lvl_rep_i64 hd2 5 (d2 + 4 - srcLvl) srcLvl hsrc2 (by omega), rfl⟩,
+    checkVar_of_listGet? rfl, ⟨checkVar_of_listGet? rfl,
+      checkArg_lvl_rep_i64 hd2 7 (d2 + 6 - dstLvl) dstLvl hdst2 (by omega)⟩,
+    ⟨checkArg_lvl_rep_i64 hd2 7 (d2 + 6 - dstLvl) dstLvl hdst2 (by omega), rfl⟩,
+    ⟨checkVar_of_listGet? rfl, checkVar_of_listGet? rfl⟩,
+    ⟨checkArg_lvl_rep_i64 hd2 8 (d2 + 7 - dstLvl) dstLvl hdst2 (by omega), rfl⟩,
+    ⟨checkVar_of_listGet? rfl, checkVar_of_listGet? rfl⟩,
+    ⟨checkArg_lvl_rep_i64 hd2 9 (d2 + 8 - dstLvl) dstLvl hdst2 (by omega), rfl⟩,
+    ⟨checkVar_of_listGet? rfl, checkVar_of_listGet? rfl⟩, hcont⟩
+
 private theorem wfCheck_emitWideCopySingle32B {rs : List Ty} {GPre GOuter : List Ty}
     {DOuter : List (List Ty)} (w : Nat) (isTwo useVec : Bool) (outerShift : Nat)
     (st : CopyStream) (poison? : Option (BitVec 32)) (GLocal : List Ty) (d : Nat)
@@ -1119,40 +1361,9 @@ private theorem wfCheck_emitWideCopySingle32B {rs : List Ty} {GPre GOuter : List
           simpa [heq] using h, rfl⟩,
       ⟨checkVar_of_listGet? rfl, checkVar_of_listGet? rfl⟩,
       hafter (i64 :: v4i32 :: i64 :: v4i32 :: G2) (d2 + 4) (by simp [hd2]) hs4⟩
-  · rw [wfCheck_load_eq, wfCheck_let_eq, wfCheck_load_eq, wfCheck_let_eq, wfCheck_load_eq,
-      wfCheck_let_eq, wfCheck_load_eq, wfCheck_store_eq, wfCheck_let_eq, wfCheck_store_eq,
-      wfCheck_let_eq, wfCheck_store_eq, wfCheck_let_eq, wfCheck_store_eq]
-    simp only [op2, checkArgs, pushTypes, Bool.and_eq_true, and_true]
-    have hpush : ∀ (k : Nat) (lvl : Nat), G2.reverse[lvl]? = some i64 →
-        (List.replicate k i64 ++ G2).reverse[lvl]? = some i64 := by
-      intro k; induction k with
-      | zero => intro _ h; exact h
-      | succ k ih => intro lvl h; exact rev_getElem?_cons (ih lvl h)
-    have hchk : ∀ (k off lvl : Nat), G2.reverse[lvl]? = some i64 →
-        d2 + k - 1 - lvl = off →
-        checkArg ((List.replicate k i64 ++ G2) ++ pushTypes (ivSig w isTwo) (GPre ++ GOuter))
-          i64 (.var off) = true := by
-      intro k off lvl hget heq
-      rw [← heq]
-      exact checkArg_lvl (GLocal := List.replicate k i64 ++ G2) (by simp [hd2]; omega)
-        (hpush k lvl hget)
-    refine ⟨checkArg_lvl hd2 hsrc2,
-      ⟨hchk 1 (d2 - srcLvl) srcLvl hsrc2 (by omega), rfl⟩,
-      checkVar_of_listGet? rfl,
-      ⟨hchk 3 (d2 + 2 - srcLvl) srcLvl hsrc2 (by omega), rfl⟩,
-      checkVar_of_listGet? rfl,
-      ⟨hchk 5 (d2 + 4 - srcLvl) srcLvl hsrc2 (by omega), rfl⟩,
-      checkVar_of_listGet? rfl,
-      ⟨checkVar_of_listGet? rfl, hchk 7 (d2 + 6 - dstLvl) dstLvl hdst2 (by omega)⟩,
-      ⟨hchk 7 (d2 + 6 - dstLvl) dstLvl hdst2 (by omega), rfl⟩,
-      ⟨checkVar_of_listGet? rfl, checkVar_of_listGet? rfl⟩,
-      ⟨hchk 8 (d2 + 7 - dstLvl) dstLvl hdst2 (by omega), rfl⟩,
-      ⟨checkVar_of_listGet? rfl, checkVar_of_listGet? rfl⟩,
-      ⟨hchk 9 (d2 + 8 - dstLvl) dstLvl hdst2 (by omega), rfl⟩,
-      ⟨checkVar_of_listGet? rfl, checkVar_of_listGet? rfl⟩,
-      hafter (List.replicate 10 i64 ++ G2) (d2 + 10)
-        (by rw [List.length_append, List.length_replicate, hd2]; omega)
-        (hpush 10 srcLvl hsrc2)⟩
+  · exact wfCheck_copy32B_scalar4 hd2 hsrc2 hdst2 (hafter (List.replicate 10 i64 ++ G2) (d2 + 10)
+      (by rw [List.length_append, List.length_replicate, hd2]; omega)
+      (rev_getElem?_rep_i64 10 hsrc2))
 
 private theorem wfCheck_emitWideCopyStreams {rs : List Ty} {GPre GOuter : List Ty}
     {DOuter : List (List Ty)} (w : Nat) (isTwo useVec16 : Bool) (outerShift : Nat)
@@ -1173,38 +1384,31 @@ private theorem wfCheck_emitWideCopyStreams {rs : List Ty} {GPre GOuter : List T
     refine wfCheck_emitBodyAddr hd1 ho hok1 hst.2 fun G2 dstLvl d2 hd2 hdst2 hext2 hok2 => ?_
     have hsrc2 : G2.reverse[srcLvl]? = some i64 := hext2 srcLvl i64 hsrc1
     split
-    · rw [wfCheck_load_eq, wfCheck_store_eq]
-      simp only [Bool.and_eq_true]
-      refine ⟨checkArg_lvl hd2 hsrc2, ⟨checkVar_of_listGet? rfl, ?_⟩,
+    · rw [wfCheck_load_eq, wfCheck_store_eq]; simp only [Bool.and_eq_true]
+      refine ⟨checkArg_lvl hd2 hsrc2, ⟨checkVar_of_listGet? rfl, by
+        simpa [Nat.add_sub_cancel] using checkArg_lvl (GLocal := i64 :: G2)
+          (GRest := pushTypes (ivSig w isTwo) (GPre ++ GOuter))
+          (d := d2 + 1) (by simp [hd2]) (rev_getElem?_cons hdst2)⟩,
         wfCheck_emitWideCopyStreams w isTwo useVec16 outerShift ho rest (i64 :: G2) (d2 + 1)
           (by simp [hd2]) (bodyIv64Ok_cons hok2) hrest⟩
-      have h := checkArg_lvl (GLocal := i64 :: G2)
-        (GRest := pushTypes (ivSig w isTwo) (GPre ++ GOuter))
-        (d := d2 + 1) (by simp [hd2]) (rev_getElem?_cons hdst2)
-      simpa [Nat.add_sub_cancel] using h
     · split
-      · rw [wfCheck_load_eq, wfCheck_store_eq]
-        simp only [Bool.and_eq_true]
-        refine ⟨checkArg_lvl hd2 hsrc2, ⟨checkVar_of_listGet? rfl, ?_⟩,
+      · rw [wfCheck_load_eq, wfCheck_store_eq]; simp only [Bool.and_eq_true]
+        refine ⟨checkArg_lvl hd2 hsrc2, ⟨checkVar_of_listGet? rfl, by
+          simpa [Nat.add_sub_cancel] using checkArg_lvl (GLocal := v4i32 :: G2)
+            (GRest := pushTypes (ivSig w isTwo) (GPre ++ GOuter))
+            (d := d2 + 1) (by simp [hd2]) (rev_getElem?_cons hdst2)⟩,
           wfCheck_emitWideCopyStreams w isTwo useVec16 outerShift ho rest (v4i32 :: G2) (d2 + 1)
             (by simp [hd2]) (bodyIv64Ok_cons hok2) hrest⟩
-        have h := checkArg_lvl (GLocal := v4i32 :: G2)
-          (GRest := pushTypes (ivSig w isTwo) (GPre ++ GOuter))
-          (d := d2 + 1) (by simp [hd2]) (rev_getElem?_cons hdst2)
-        simpa [Nat.add_sub_cancel] using h
       · rw [wfCheck_load_eq, wfCheck_let_eq, wfCheck_load_eq, wfCheck_store_eq,
           wfCheck_let_eq, wfCheck_store_eq]
         simp only [op2, checkArgs, pushTypes, Bool.and_eq_true, and_true]
         have hsrc3 : (i64 :: G2).reverse[srcLvl]? = some i64 := rev_getElem?_cons hsrc2
-        have hv0_5 : (i64 :: i64 :: i64 :: G2).reverse[d2]? = some i64 := by
-          have h1 : (i64 :: G2).reverse[d2]? = some i64 := by simp [List.reverse_cons, hd2]
-          exact rev_getElem?_cons (rev_getElem?_cons h1)
+        have hv0_5 : (i64 :: i64 :: i64 :: G2).reverse[d2]? = some i64 :=
+          rev_getElem?_cons (rev_getElem?_cons (by simp [List.reverse_cons, hd2]))
         have hdst_5 : (i64 :: i64 :: i64 :: G2).reverse[dstLvl]? = some i64 :=
           rev_getElem?_cons (rev_getElem?_cons (rev_getElem?_cons hdst2))
-        have hv1_6 : (i64 :: i64 :: i64 :: i64 :: G2).reverse[d2 + 2]? = some i64 := by
-          have h1 : (i64 :: i64 :: i64 :: G2).reverse[d2 + 2]? = some i64 := by
-            simp [List.reverse_cons, hd2]
-          exact rev_getElem?_cons h1
+        have hv1_6 : (i64 :: i64 :: i64 :: i64 :: G2).reverse[d2 + 2]? = some i64 :=
+          rev_getElem?_cons (by simp [List.reverse_cons, hd2])
         refine ⟨checkArg_lvl hd2 hsrc2, ⟨checkArg_lvl (by simp [hd2]) hsrc3, rfl⟩,
           checkVar_of_listGet? rfl,
           ⟨checkArg_lvl (d := d2 + 3) (by simp [hd2]) hv0_5,
@@ -1239,57 +1443,25 @@ private theorem wfCheck_emitWideCopyStreams4 {rs : List Ty} {GPre GOuter : List 
     refine wfCheck_emitBodyAddr hd ho hok hst.1 fun G1 srcLvl d1 hd1 hsrc1 _ hok1 => ?_
     refine wfCheck_emitBodyAddr hd1 ho hok1 hst.2 fun G2 dstLvl d2 hd2 hdst2 hext2 hok2 => ?_
     have hsrc2 : G2.reverse[srcLvl]? = some i64 := hext2 srcLvl i64 hsrc1
-    have hpush : ∀ (k : Nat) (lvl : Nat), G2.reverse[lvl]? = some i64 →
-        (List.replicate k i64 ++ G2).reverse[lvl]? = some i64 := by
-      intro k; induction k with
-      | zero => intro _ h; exact h
-      | succ k ih => intro lvl h; exact rev_getElem?_cons (ih lvl h)
-    have hchk : ∀ (k off lvl : Nat), G2.reverse[lvl]? = some i64 →
-        d2 + k - 1 - lvl = off →
-        checkArg ((List.replicate k i64 ++ G2) ++ pushTypes (ivSig w isTwo) (GPre ++ GOuter))
-          i64 (.var off) = true := by
-      intro k off lvl hget heq
-      rw [← heq]
-      exact checkArg_lvl (GLocal := List.replicate k i64 ++ G2) (by simp [hd2]; omega)
-        (hpush k lvl hget)
-    have hokRep : ∀ k, BodyIv64Ok w isTwo (List.replicate k i64 ++ G2) := by
-      intro k; induction k with
-      | zero => exact hok2
-      | succ k ih => exact bodyIv64Ok_cons ih
     split
     · rw [wfCheck_load_eq, wfCheck_let_eq, wfCheck_load_eq, wfCheck_store_eq,
         wfCheck_let_eq, wfCheck_store_eq]
       simp only [op2, checkArgs, pushTypes, Bool.and_eq_true, and_true]
       refine ⟨checkArg_lvl hd2 hsrc2,
-        ⟨hchk 1 (d2 - srcLvl) srcLvl hsrc2 (by omega), rfl⟩,
+        ⟨checkArg_lvl_rep_i64 hd2 1 (d2 - srcLvl) srcLvl hsrc2 (by omega), rfl⟩,
         checkVar_of_listGet? rfl,
-        ⟨checkVar_of_listGet? rfl, hchk 3 (d2 + 2 - dstLvl) dstLvl hdst2 (by omega)⟩,
-        ⟨hchk 3 (d2 + 2 - dstLvl) dstLvl hdst2 (by omega), rfl⟩,
+        ⟨checkVar_of_listGet? rfl,
+         checkArg_lvl_rep_i64 hd2 3 (d2 + 2 - dstLvl) dstLvl hdst2 (by omega)⟩,
+        ⟨checkArg_lvl_rep_i64 hd2 3 (d2 + 2 - dstLvl) dstLvl hdst2 (by omega), rfl⟩,
         ⟨checkVar_of_listGet? rfl, checkVar_of_listGet? rfl⟩,
         wfCheck_emitWideCopyStreams4 w isTwo outerShift ho rest
           (List.replicate 4 i64 ++ G2) (d2 + 4)
-          (by rw [List.length_append, List.length_replicate, hd2]; omega) (hokRep 4) hrest⟩
-    · rw [wfCheck_load_eq, wfCheck_let_eq, wfCheck_load_eq, wfCheck_let_eq, wfCheck_load_eq,
-        wfCheck_let_eq, wfCheck_load_eq, wfCheck_store_eq, wfCheck_let_eq, wfCheck_store_eq,
-        wfCheck_let_eq, wfCheck_store_eq, wfCheck_let_eq, wfCheck_store_eq]
-      simp only [op2, checkArgs, pushTypes, Bool.and_eq_true, and_true]
-      refine ⟨checkArg_lvl hd2 hsrc2,
-        ⟨hchk 1 (d2 - srcLvl) srcLvl hsrc2 (by omega), rfl⟩,
-        checkVar_of_listGet? rfl,
-        ⟨hchk 3 (d2 + 2 - srcLvl) srcLvl hsrc2 (by omega), rfl⟩,
-        checkVar_of_listGet? rfl,
-        ⟨hchk 5 (d2 + 4 - srcLvl) srcLvl hsrc2 (by omega), rfl⟩,
-        checkVar_of_listGet? rfl,
-        ⟨checkVar_of_listGet? rfl, hchk 7 (d2 + 6 - dstLvl) dstLvl hdst2 (by omega)⟩,
-        ⟨hchk 7 (d2 + 6 - dstLvl) dstLvl hdst2 (by omega), rfl⟩,
-        ⟨checkVar_of_listGet? rfl, checkVar_of_listGet? rfl⟩,
-        ⟨hchk 8 (d2 + 7 - dstLvl) dstLvl hdst2 (by omega), rfl⟩,
-        ⟨checkVar_of_listGet? rfl, checkVar_of_listGet? rfl⟩,
-        ⟨hchk 9 (d2 + 8 - dstLvl) dstLvl hdst2 (by omega), rfl⟩,
-        ⟨checkVar_of_listGet? rfl, checkVar_of_listGet? rfl⟩,
-        wfCheck_emitWideCopyStreams4 w isTwo outerShift ho rest
-          (List.replicate 10 i64 ++ G2) (d2 + 10)
-          (by rw [List.length_append, List.length_replicate, hd2]; omega) (hokRep 10) hrest⟩
+          (by rw [List.length_append, List.length_replicate, hd2]; omega)
+          (bodyIv64Ok_rep_i64 4 hok2) hrest⟩
+    · exact wfCheck_copy32B_scalar4 hd2 hsrc2 hdst2 (wfCheck_emitWideCopyStreams4 w isTwo outerShift
+        ho rest (List.replicate 10 i64 ++ G2) (d2 + 10)
+        (by rw [List.length_append, List.length_replicate, hd2]; omega)
+        (bodyIv64Ok_rep_i64 10 hok2) hrest)
 
 private theorem wfCheck_mkCopyWideBody {rs : List Ty} {GPre GOuter : List Ty}
     {DOuter : List (List Ty)} (cfg : CopyWidenConfig) {w : Nat} (hw : w = 32 ∨ w = 64)
@@ -1361,7 +1533,7 @@ private theorem wfCheck_mkCopyWideBody {rs : List Ty} {GPre GOuter : List Ty}
       exact hCore [Ty.bool] 1 rfl ⟨Or.inr rfl, fun h => by omega⟩
   · exact wfCheck_mkTailJump (GLocal := [Ty.bool]) w isTwo 1 rfl
 
-public theorem dedupIntervalPairs_mem {xs : List ((Nat × Nat) × (Nat × Nat))}
+private theorem dedupIntervalPairs_mem {xs : List ((Nat × Nat) × (Nat × Nat))}
     {p : (Nat × Nat) × (Nat × Nat)} (h : p ∈ dedupIntervalPairs xs) : p ∈ xs := by
   induction xs with
   | nil => simp [dedupIntervalPairs] at h
@@ -1416,26 +1588,23 @@ private theorem wfCheck_mkPairChecksTup {rs : List Ty} {GOuter : List Ty}
         (Ty.bool :: Ty.bool :: Ty.bool :: GLocal).reverse[p.1.1]? = some i64 ∧
         (Ty.bool :: Ty.bool :: Ty.bool :: GLocal).reverse[p.1.2]? = some i64 ∧
         (Ty.bool :: Ty.bool :: Ty.bool :: GLocal).reverse[p.2.1]? = some i64 ∧
-        (Ty.bool :: Ty.bool :: Ty.bool :: GLocal).reverse[p.2.2]? = some i64 := by
-      intro p hp'
-      have h := hp p (List.mem_cons_of_mem _ hp')
-      exact ⟨rev_getElem?_cons (rev_getElem?_cons (rev_getElem?_cons h.1)),
-        rev_getElem?_cons (rev_getElem?_cons (rev_getElem?_cons h.2.1)),
-        rev_getElem?_cons (rev_getElem?_cons (rev_getElem?_cons h.2.2.1)),
-        rev_getElem?_cons (rev_getElem?_cons (rev_getElem?_cons h.2.2.2))⟩
+        (Ty.bool :: Ty.bool :: Ty.bool :: GLocal).reverse[p.2.2]? = some i64 := fun p hp' =>
+      let ⟨a, b, c, d⟩ := hp p (List.mem_cons_of_mem _ hp')
+      ⟨rev_getElem?_cons (rev_getElem?_cons (rev_getElem?_cons a)),
+       rev_getElem?_cons (rev_getElem?_cons (rev_getElem?_cons b)),
+       rev_getElem?_cons (rev_getElem?_cons (rev_getElem?_cons c)),
+       rev_getElem?_cons (rev_getElem?_cons (rev_getElem?_cons d))⟩
     refine ⟨⟨checkArg_lvl hd h0.2.1, checkArg_lvl hd h0.2.2.1⟩,
-      ⟨?_, ?_⟩, ⟨checkVar_of_listGet? rfl, checkVar_of_listGet? rfl⟩,
+      ⟨by simpa [Nat.add_sub_cancel] using checkArg_lvl (GLocal := Ty.bool :: GLocal)
+            (GRest := GOuter) (d := d + 1) (by simp [hd]) (rev_getElem?_cons h0.2.2.2),
+       by simpa [Nat.add_sub_cancel] using checkArg_lvl (GLocal := Ty.bool :: GLocal)
+            (GRest := GOuter) (d := d + 1) (by simp [hd]) (rev_getElem?_cons h0.1)⟩,
+      ⟨checkVar_of_listGet? rfl, checkVar_of_listGet? rfl⟩,
       ⟨checkVar_of_listGet? rfl,
        wfCheck_mkPairChecksTup w isTwo hinit hpass rest (Ty.bool :: Ty.bool :: Ty.bool :: GLocal)
          (d + 3) (by simp [hd]) hrest⟩,
       checkArgs_shiftTupAbove_len (GLocal := Ty.bool :: Ty.bool :: Ty.bool :: GLocal)
         initArgs (d + 3) (by simp [hd]) hinit⟩
-    · have h := checkArg_lvl (GLocal := Ty.bool :: GLocal) (GRest := GOuter) (d := d + 1)
-        (by simp [hd]) (rev_getElem?_cons h0.2.2.2)
-      simpa [Nat.add_sub_cancel] using h
-    · have h := checkArg_lvl (GLocal := Ty.bool :: GLocal) (GRest := GOuter) (d := d + 1)
-        (by simp [hd]) (rev_getElem?_cons h0.1)
-      simpa [Nat.add_sub_cancel] using h
 
 private theorem wfCheck_mkForwardCheckTup {rs : List Ty} {GLocal GOuter : List Ty}
     {DOuter : List (List Ty)} (w : Nat) (isTwo : Bool)
@@ -1626,22 +1795,14 @@ private theorem wfCheck_mkCopyBoundsMulti {rs : List Ty} {GOuter : List Ty}
         (GLocal ++ GOuter) (ivSig w isTwo :: DOuter) = true
   | [], GLocal, d, _, srcIvs, dstIvs, hd, _, _, _, _, hsrc, hdst, _ => by
     dsimp only [mkCopyBoundsMulti]
-    refine wfCheck_mkPairChecksTup w isTwo hinit hpass _ GLocal d hd ?_
-    intro p hp
-    have hp' := dedupIntervalPairs_mem hp
-    rw [List.mem_append] at hp'
-    rcases hp' with hsd | hdd
-    · rw [List.mem_flatMap] at hsd
-      rcases hsd with ⟨s, hs, hdm⟩
-      rw [List.mem_map] at hdm
-      rcases hdm with ⟨dst, hd', rfl⟩
-      have ⟨hs1, hs2⟩ := hsrc s hs
-      have ⟨hd1, hd2⟩ := hdst dst hd'
+    refine wfCheck_mkPairChecksTup w isTwo hinit hpass _ GLocal d hd fun p hp => ?_
+    rcases List.mem_append.mp (dedupIntervalPairs_mem hp) with hsd | hdd
+    · rw [List.mem_flatMap] at hsd; rcases hsd with ⟨s, hs, hdm⟩
+      rw [List.mem_map] at hdm; rcases hdm with ⟨dst, hd', rfl⟩
+      have ⟨hs1, hs2⟩ := hsrc s hs; have ⟨hd1, hd2⟩ := hdst dst hd'
       exact ⟨hs1, hs2, hd1, hd2⟩
     · have ⟨hp1, hp2⟩ := allIdxPairs_mem hdd
-      have ⟨h1, h2⟩ := hdst p.1 hp1
-      have ⟨h3, h4⟩ := hdst p.2 hp2
-      exact ⟨h1, h2, h3, h4⟩
+      exact ⟨(hdst p.1 hp1).1, (hdst p.1 hp1).2, (hdst p.2 hp2).1, (hdst p.2 hp2).2⟩
   | st :: rest, GLocal, d, seen, srcIvs, dstIvs, hd, hrem, hi0, hi1, hseen, hsrc, hdst, hsts => by
     dsimp only [mkCopyBoundsMulti]
     have hst := hsts st (List.mem_cons_self ..)
@@ -1656,16 +1817,12 @@ private theorem wfCheck_mkCopyBoundsMulti {rs : List Ty} {GOuter : List Ty}
       rest G2 d2 seen2 ((sLo, sHi) :: srcIvs) ((dLo, dHi) :: dstIvs) hd2
       (hext2 _ _ (hext1 _ _ hrem)) (hext2 _ _ (hext1 _ _ hi0))
       (fun ht => hext2 _ _ (hext1 _ _ (hi1 ht))) hseen2 ?_ ?_ hrest
-    · intro iv hiv; rw [List.mem_cons] at hiv
-      rcases hiv with rfl | hiv
+    · intro iv hiv; rcases List.mem_cons.mp hiv with rfl | hiv
       · exact ⟨hext2 _ _ hsLo, hext2 _ _ hsHi⟩
-      · have ⟨a, b⟩ := hsrc iv hiv
-        exact ⟨hext2 _ _ (hext1 _ _ a), hext2 _ _ (hext1 _ _ b)⟩
-    · intro iv hiv; rw [List.mem_cons] at hiv
-      rcases hiv with rfl | hiv
+      · have ⟨a, b⟩ := hsrc iv hiv; exact ⟨hext2 _ _ (hext1 _ _ a), hext2 _ _ (hext1 _ _ b)⟩
+    · intro iv hiv; rcases List.mem_cons.mp hiv with rfl | hiv
       · exact ⟨hdLo, hdHi⟩
-      · have ⟨a, b⟩ := hdst iv hiv
-        exact ⟨hext2 _ _ (hext1 _ _ a), hext2 _ _ (hext1 _ _ b)⟩
+      · have ⟨a, b⟩ := hdst iv hiv; exact ⟨hext2 _ _ (hext1 _ _ a), hext2 _ _ (hext1 _ _ b)⟩
 
 private theorem wfCheck_mkCopyBounds {rs : List Ty} {GLocal GOuter : List Ty}
     {DOuter : List (List Ty)} (w : Nat) (isTwo : Bool)
@@ -1682,26 +1839,24 @@ private theorem wfCheck_mkCopyBounds {rs : List Ty} {GLocal GOuter : List Ty}
       streams d).wfCheck (GLocal ++ GOuter) (ivSig w isTwo :: DOuter) = true := by
   dsimp only [mkCopyBounds]
   cases streams with
-  | nil =>
-    exact wfCheck_mkCopyBoundsMulti w isTwo rem64Lvl init64Lvl0 init64Lvl1 hinit hpass
-      [] GLocal d [] [] [] hd hrem hi0 hi1 (fun _ h => by cases h) (fun _ h => by cases h)
-      (fun _ h => by cases h) hsts
   | cons st rest =>
     cases rest with
     | nil =>
       have hst := hsts st (List.mem_cons_self ..)
       refine wfCheck_emitGuardInterval hd hinit hrem hi0 hi1 hst.1
-        fun G1 sLo sHi d1 hd1 hsLo hsHi hext1 => ?_
-      refine wfCheck_emitGuardInterval hd1 hinit (hext1 _ _ hrem) (hext1 _ _ hi0)
-        (fun ht => hext1 _ _ (hi1 ht)) hst.2 fun G2 dLo _ d2 hd2 hdLo _ hext2 => ?_
-      exact wfCheck_mkForwardCheckTup w isTwo hd2 hinit (hext2 _ _ hsLo) (hext2 _ _ hsHi)
-        hdLo hpass
+        fun _ sLo sHi _ hd1 hsLo hsHi hext1 => wfCheck_emitGuardInterval hd1 hinit (hext1 _ _ hrem)
+          (hext1 _ _ hi0) (fun ht => hext1 _ _ (hi1 ht)) hst.2 fun _ dLo _ _ hd2 hdLo _ hext2 =>
+            wfCheck_mkForwardCheckTup w isTwo hd2 hinit (hext2 _ _ hsLo) (hext2 _ _ hsHi) hdLo hpass
     | cons _ _ =>
       exact wfCheck_mkCopyBoundsMulti w isTwo rem64Lvl init64Lvl0 init64Lvl1 hinit hpass
         _ GLocal d [] [] [] hd hrem hi0 hi1 (fun _ h => by cases h) (fun _ h => by cases h)
         (fun _ h => by cases h) hsts
+  | nil =>
+    exact wfCheck_mkCopyBoundsMulti w isTwo rem64Lvl init64Lvl0 init64Lvl1 hinit hpass
+      _ GLocal d [] [] [] hd hrem hi0 hi1 (fun _ h => by cases h) (fun _ h => by cases h)
+      (fun _ h => by cases h) hsts
 
-public theorem wfCheck_mkCopyWideWrapper {rs : List Ty} {GOuter : List Ty}
+private theorem wfCheck_mkCopyWideWrapper {rs : List Ty} {GOuter : List Ty}
     {DOuter : List (List Ty)} (cfg : CopyWidenConfig) {w : Nat} (hw : w = 32 ∨ w = 64)
     (isTwo isLt : Bool) (ivIdx : Nat) {initArgs : Tup (Arg K) (ivSig w isTwo)}
     {bound : Arg K (.bits w)} {streams : List CopyStream} {poison? : Option (BitVec 32)}
@@ -1729,12 +1884,10 @@ public theorem wfCheck_mkCopyWideWrapper {rs : List Ty} {GOuter : List Ty}
     checkArgs_shiftTupAbove_len (GLocal := [Ty.bool]) initArgs 1 rfl hinit⟩
   split
   · next hw32 =>
-    subst hw32
-    rw [wfCheck_let_eq, wfCheck_let_eq]
+    subst hw32; rw [wfCheck_let_eq, wfCheck_let_eq]
     simp only [op1, checkArgs, pushTypes, Bool.and_eq_true, and_true]
-    refine ⟨checkVar_of_listGet? rfl,
-      checkArg_tArgShift_len (GLocal := [i64, Ty.bool, i32, Ty.bool]) _ 4 rfl
-        (checkArg_getIVArg 32 isTwo hinit 0), ?_⟩
+    refine ⟨checkVar_of_listGet? rfl, checkArg_tArgShift_len
+      (GLocal := [i64, Ty.bool, i32, Ty.bool]) _ 4 rfl (checkArg_getIVArg 32 isTwo hinit 0), ?_⟩
     cases isTwo with
     | true =>
       simp only [↓reduceIte]
@@ -1744,9 +1897,9 @@ public theorem wfCheck_mkCopyWideWrapper {rs : List Ty} {GOuter : List Ty}
           (checkArg_getIVArg 32 true hinit 1),
         ⟨by split <;> exact checkVar_of_listGet? rfl, checkVar_of_listGet? rfl⟩,
         ⟨checkVar_of_listGet? rfl, rfl⟩,
-        ⟨checkVar_of_listGet? rfl,
-         wfCheck_mkCopyBounds (GLocal := [Ty.bool, i64, i64, i64, i64, Ty.bool, i32, Ty.bool])
-           32 true 3 4 5 streams 8 rfl hinit rfl rfl (fun _ => rfl) hsts hpass⟩,
+        ⟨checkVar_of_listGet? rfl, wfCheck_mkCopyBounds
+          (GLocal := [Ty.bool, i64, i64, i64, i64, Ty.bool, i32, Ty.bool])
+          32 true 3 4 5 streams 8 rfl hinit rfl rfl (fun _ => rfl) hsts hpass⟩,
         checkArgs_shiftTupAbove_len
           (GLocal := [Ty.bool, i64, i64, i64, i64, Ty.bool, i32, Ty.bool]) initArgs 8 rfl hinit⟩
     | false =>
@@ -1755,19 +1908,16 @@ public theorem wfCheck_mkCopyWideWrapper {rs : List Ty} {GOuter : List Ty}
         32 false 3 4 4 streams 5 rfl hinit rfl rfl (fun h => by cases h) hsts hpass
   · split
     · next hw64 =>
-      subst hw64
-      rw [wfCheck_let_eq, wfCheck_jnz_eq, wfCheck_let_eq, wfCheck_jump_0]
+      subst hw64; rw [wfCheck_let_eq, wfCheck_jnz_eq, wfCheck_let_eq, wfCheck_jump_0]
       simp only [op1, checkArgs, pushTypes, Bool.and_eq_true, and_true]
-      refine ⟨⟨checkVar_of_listGet? rfl, rfl⟩,
-        ⟨checkVar_of_listGet? rfl,
-         checkArg_tArgShift_len (GLocal := [Ty.bool, Ty.bool, i64, Ty.bool]) _ 4 rfl
-           (checkArg_getIVArg 64 isTwo hinit 0), ?_⟩,
-        checkArgs_shiftTupAbove_len (GLocal := [Ty.bool, Ty.bool, i64, Ty.bool])
-          initArgs 4 rfl hinit⟩
+      refine ⟨⟨checkVar_of_listGet? rfl, rfl⟩, ⟨checkVar_of_listGet? rfl,
+        checkArg_tArgShift_len (GLocal := [Ty.bool, Ty.bool, i64, Ty.bool]) _ 4 rfl
+          (checkArg_getIVArg 64 isTwo hinit 0), ?_⟩,
+        checkArgs_shiftTupAbove_len
+          (GLocal := [Ty.bool, Ty.bool, i64, Ty.bool]) initArgs 4 rfl hinit⟩
       cases isTwo with
       | true =>
-        simp only [↓reduceIte]
-        rw [wfCheck_let_eq]
+        simp only [↓reduceIte]; rw [wfCheck_let_eq]
         simp only [checkArgs, pushTypes, Bool.and_eq_true, and_true]
         refine ⟨checkArg_tArgShift_len (GLocal := [i64, Ty.bool, Ty.bool, i64, Ty.bool]) _ 5 rfl
             (checkArg_getIVArg 64 true hinit 1),
@@ -1830,7 +1980,7 @@ public theorem copyWidenTFAux_group_single (cfg : CopyWidenConfig) (cenv : ZeroP
 
 /-! ## Section 4: Static Call-Closure Helpers (`NoCalls`, `callsOk_widenCopySingle`) -/
 
-@[expose] public def NoCalls {rs : List Ty} : TFlat rs → Prop
+private def NoCalls {rs : List Ty} : TFlat rs → Prop
   | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k => NoCalls k
   | .jnz _ t e => NoCalls t ∧ NoCalls e
   | .jump _ _ | .ret _ | .hlt => True
@@ -1841,7 +1991,7 @@ where
     | _, .nil => True
     | _, .cons b bs => NoCalls b ∧ NoCallsB bs
 
-public theorem callsOkTF_of_noCalls {allowed : List SigEntry} {exits : List Sym} {rs : List Ty} :
+private theorem callsOkTF_of_noCalls {allowed : List SigEntry} {exits : List Sym} {rs : List Ty} :
     ∀ (tf : TFlat rs), NoCalls tf → PassFlatKit.callsOkTF allowed exits tf
   | .let_ _ k, h | .roAddr _ k, h | .load _ _ k, h | .store _ _ k, h => callsOkTF_of_noCalls k h
   | .jnz _ t e, ⟨ht, he⟩ => ⟨callsOkTF_of_noCalls t ht, callsOkTF_of_noCalls e he⟩
@@ -1856,62 +2006,11 @@ where
     | _, .cons b bs, h =>
       ⟨callsOkTF_of_noCalls b h.1, callsOkBs_of_noCalls bs h.2⟩
 
-public theorem callsOk_of_noCalls {allowed : List SigEntry} {exits : List Sym} {rs : List Ty} :
-    ∀ (tf : TFlat rs) (vs : List ((_ : Ty) × Unit)) (ls : List ((_ : List Ty) × Unit)),
-      NoCalls tf → (denote (fun _ => Unit) (fun _ => Unit) tf vs ls).callsOk allowed exits
-  | .let_ _ k, vs, ls, h => by
-    rw [denote_let_eq]; split
-    · exact callsOk_of_noCalls k _ ls h
-    · trivial
-  | .roAddr _ k, vs, ls, h => by
-    rw [denote_roAddr_eq]
-    exact callsOk_of_noCalls k _ ls h
-  | .load _ _ k, vs, ls, h => by
-    rw [denote_load_eq]; split
-    · exact callsOk_of_noCalls k _ ls h
-    · trivial
-  | .store _ _ k, vs, ls, h => by
-    rw [denote_store_eq]
-    cases denoteArg vs _ with
-    | none => trivial
-    | some _ =>
-      cases denoteArg vs _ with
-      | none => trivial
-      | some _ => exact callsOk_of_noCalls k vs ls h
-  | .jnz _ t e, vs, ls, ⟨ht, he⟩ => by
-    rw [denote_jnz_eq]; split
-    · exact ⟨callsOk_of_noCalls t vs ls ht, callsOk_of_noCalls e vs ls he⟩
-    · trivial
-  | .jump _ _, vs, ls, _ => by
-    rw [denote_jump_eq]
-    cases lookupL ls _ _ <;> cases denoteArgs vs _ <;> trivial
-  | .ret _, vs, ls, _ => by
-    rw [denote_ret_eq]; split <;> trivial
-  | .hlt, _, _, _ => trivial
-  | .call .., _, _, h | .callTable .., _, _, h | .stackalloc .., _, _, h | .exit .., _, _, h =>
-    False.elim h
-  | .group bs k, vs, ls, ⟨hbs, hk⟩ => by
-    rw [denote_group_eq]
-    exact ⟨callsOkB_of_noCallsB bs vs _ hbs, callsOk_of_noCalls k vs _ hk⟩
-where
-  callsOkB_of_noCallsB {allowed : List SigEntry} {exits : List Sym} {rs : List Ty} :
-      ∀ {sig : List (List Ty)} (bs : TBlocks rs sig) (vs : List ((t : Ty) × Unit))
-        (ls : List ((ts : List Ty) × Unit)),
-        NoCalls.NoCallsB bs →
-        (denoteB (fun _ => Unit) (fun _ => Unit) bs vs ls).callsOk allowed exits
-    | _, .nil, _, _, _ => trivial
-    | _, .cons b bs, vs, ls, h => by
-      dsimp only [NoCalls.NoCallsB] at h
-      rw [denoteB_cons_eq]
-      exact ⟨callsOk_of_noCalls b _ ls h.1, callsOkB_of_noCallsB bs vs ls h.2⟩
-
 private theorem noCalls_mkStepJump {rs : List Ty} (w : Nat) (isTwo : Bool) (d step : Nat) :
-    NoCalls (mkStepJump (rs := rs) w isTwo d step) := by
-  cases isTwo <;> trivial
+    NoCalls (mkStepJump (rs := rs) w isTwo d step) := by cases isTwo <;> trivial
 
 private theorem noCalls_mkTailJump {rs : List Ty} (w : Nat) (isTwo : Bool) (d : Nat) :
-    NoCalls (mkTailJump (rs := rs) w isTwo d) := by
-  cases isTwo <;> trivial
+    NoCalls (mkTailJump (rs := rs) w isTwo d) := by cases isTwo <;> trivial
 
 private theorem noCalls_emitBodyAddr {rs : List Ty} (w : Nat) (isTwo : Bool) (outerShift : Nat)
     (addr : AddrSpec) (sh d : Nat) {cont : Nat → Nat → TFlat rs}
@@ -1944,9 +2043,7 @@ private theorem noCalls_emitWideCopyStreams {rs : List Ty} (w : Nat) (isTwo useV
       noCalls_emitBodyAddr _ _ _ _ _ _ fun _ _ => ?_
     split
     · exact noCalls_emitWideCopyStreams w isTwo useVec16 outerShift rest _
-    · split
-      · exact noCalls_emitWideCopyStreams w isTwo useVec16 outerShift rest _
-      · exact noCalls_emitWideCopyStreams w isTwo useVec16 outerShift rest _
+    · split <;> exact noCalls_emitWideCopyStreams w isTwo useVec16 outerShift rest _
 
 private theorem noCalls_emitWideCopyStreams4 {rs : List Ty} (w : Nat) (isTwo : Bool)
     (outerShift : Nat) :
@@ -1957,43 +2054,39 @@ private theorem noCalls_emitWideCopyStreams4 {rs : List Ty} (w : Nat) (isTwo : B
     dsimp only [emitWideCopyStreams4]
     refine noCalls_emitBodyAddr _ _ _ _ _ _ fun _ _ =>
       noCalls_emitBodyAddr _ _ _ _ _ _ fun _ _ => ?_
-    split
-    · exact noCalls_emitWideCopyStreams4 w isTwo outerShift rest _
-    · exact noCalls_emitWideCopyStreams4 w isTwo outerShift rest _
+    split <;> exact noCalls_emitWideCopyStreams4 w isTwo outerShift rest _
 
 private theorem noCalls_mkCopyWideBody {rs : List Ty} (cfg : CopyWidenConfig) (w : Nat)
     (isTwo : Bool) (ivIdx outerShift : Nat) (streams : List CopyStream)
     (poison? : Option (BitVec 32)) :
     NoCalls (mkCopyWideBody (rs := rs) cfg w isTwo ivIdx outerShift streams poison?) := by
+  have hArms : ∀ (b : Bool) (d : Nat),
+      NoCalls (match streams with
+        | [st] => emitWideCopySingle32B (rs := rs) w b
+            (cfg.useVec16 && (st.is64 || cfg.useVec16U32)) outerShift st poison? d
+        | _ => if cfg.useVec16 then emitWideCopyStreams (rs := rs) w b true outerShift streams d
+          else emitWideCopyStreams4 (rs := rs) w b outerShift streams d) := by
+    intro b d
+    have hGen : ∀ sts, NoCalls (if cfg.useVec16 then
+        emitWideCopyStreams (rs := rs) w b true outerShift sts d
+      else emitWideCopyStreams4 (rs := rs) w b outerShift sts d) := fun sts => by
+      cases h : cfg.useVec16 with
+      | false =>
+        rw [ite_eq_right (by simp)]; exact noCalls_emitWideCopyStreams4 w b outerShift sts d
+      | true =>
+        rw [ite_eq_left (by simp)]; exact noCalls_emitWideCopyStreams w b true outerShift sts d
+    cases streams with
+    | nil => exact hGen []
+    | cons st rest => cases rest with
+      | nil => exact noCalls_emitWideCopySingle32B w b _ outerShift st poison? d
+      | cons _ _ => exact hGen _
   dsimp only [mkCopyWideBody]
   refine ⟨?_, noCalls_mkTailJump w isTwo 1⟩
   split
-  · cases isTwo <;>
-      (simp only [↓reduceIte, Bool.false_eq_true, NoCalls];
-       cases streams with
-       | nil =>
-         cases cfg.useVec16
-         · simpa using noCalls_emitWideCopyStreams4 w _ outerShift [] _
-         · simpa using noCalls_emitWideCopyStreams w _ true outerShift [] _
-       | cons st rest =>
-         cases rest with
-         | nil => exact noCalls_emitWideCopySingle32B w _ _ outerShift st poison? _
-         | cons _ _ =>
-           cases cfg.useVec16
-           · exact noCalls_emitWideCopyStreams4 w _ outerShift _ _
-           · exact noCalls_emitWideCopyStreams w _ true outerShift _ _)
-  · cases streams with
-    | nil =>
-      cases cfg.useVec16
-      · exact noCalls_emitWideCopyStreams4 w isTwo outerShift [] 1
-      · exact noCalls_emitWideCopyStreams w isTwo true outerShift [] 1
-    | cons st rest =>
-      cases rest with
-      | nil => exact noCalls_emitWideCopySingle32B w isTwo _ outerShift st poison? 1
-      | cons _ _ =>
-        cases cfg.useVec16
-        · exact noCalls_emitWideCopyStreams4 w isTwo outerShift _ 1
-        · exact noCalls_emitWideCopyStreams w isTwo true outerShift _ 1
+  · cases isTwo with
+    | false => exact hArms false _
+    | true => exact hArms true _
+  · exact hArms isTwo 1
 
 private theorem noCalls_mkWideEntryLeaf {rs : List Ty} (cfg : CopyWidenConfig) (w : Nat)
     (isTwo : Bool) (ivIdx : Nat) (initArgs : Tup (Arg K) (ivSig w isTwo))
@@ -2055,8 +2148,7 @@ private theorem noCalls_mkCopyBounds {rs : List Ty} (w : Nat) (isTwo : Bool)
   dsimp only [mkCopyBounds]
   cases streams with
   | nil => exact noCalls_mkCopyBoundsMulti w isTwo initArgs hp r i0 i1 [] d [] [] []
-  | cons st rest =>
-    cases rest with
+  | cons st rest => cases rest with
     | nil =>
       exact noCalls_emitGuardInterval _ _ _ _ _ _ _ _ _ fun sLo sHi _ =>
         noCalls_emitGuardInterval _ _ _ _ _ _ _ _ _ fun dLo _ d2 =>
@@ -2080,7 +2172,7 @@ private theorem noCalls_mkCopyWideWrapper {rs : List Ty} (cfg : CopyWidenConfig)
       cases isTwo <;> exact noCalls_mkCopyBounds _ _ _ hp _ _ _ _ _
     · trivial
 
-public theorem callsOkTF_widenCopySingle {allowed : List SigEntry} {exits : List Sym}
+private theorem callsOkTF_widenCopySingle {allowed : List SigEntry} {exits : List Sym}
     {cfg : CopyWidenConfig} {rs : List Ty} {ts0 : List Ty} {body k g : TFlat rs}
     {cenv : ZeroPeel.ConstEnv} {benv : BaseOffEnv}
     (hb : PassFlatKit.callsOkTF allowed exits body)
@@ -2105,66 +2197,52 @@ public theorem widenFillVec16Single_eq_some {cfg : CopyWidenConfig} {rs : List T
         (buildFillVec16Entry sp initArg
           (buildFillVec16Body sp (1 + sp.hdrDepth + sp.preDepth + 2) 1 body)
           (1 + sp.hdrDepth + sp.preDepth + 2) body) := by
-  dsimp only [widenFillVec16Single] at h; split at h
-  · cases h
-  · cases ts0 with
-    | nil => cases h
+  dsimp only [widenFillVec16Single] at h
+  by_cases hnv : (!cfg.useVec16) = true
+  · rw [ite_eq_left hnv] at h; cases h
+  · rw [ite_eq_right hnv] at h; unfold widenFillVec16Single.match_3 at h
+    cases ts0 with
+    | nil => dsimp only [copyStride._sparseCasesOn_2] at h; cases h
     | cons t0 tl0 =>
-      cases tl0 with
-      | cons _ _ => simp at h
-      | nil =>
-        cases t0 with
-        | bits w =>
-          cases k with
-          | @jump tsK j argsK =>
-            cases tsK with
-            | nil => cases h
-            | cons tK tlK =>
-              cases tlK with
-              | cons _ _ => simp at h
-              | nil =>
-                cases tK with
-                | bits w' =>
-                  cases j with
-                  | succ _ => simp at h
-                  | zero =>
-                    rcases argsK with ⟨initArg, ⟨⟩⟩
-                    have h' : (if hwCond : ((w == 32 || w == 64) && w' == w) = true then
-                        let hw : w' = w := beq_iff_eq.mp (Bool.and_eq_true _ _ |>.mp hwCond |>.2)
-                        let initArg' : Arg K (.bits w) := hw ▸ initArg
-                        match matchFillVec16Header w 0 body with
-                        | some sp =>
-                          if hsp : sp.w = w then
-                            let sp' : FillVec16Spec :=
-                              { w := w, hdrDepth := sp.hdrDepth, preDepth := sp.preDepth,
-                                ptrIdx := sp.ptrIdx, fill64 := sp.fill64, halfN := sp.halfN,
-                                iIdx := sp.iIdx, step := hsp ▸ sp.step }
-                            let extraDepth := 1 + sp'.hdrDepth + sp'.preDepth + 2
-                            some (letBindTup (ts := [.bits w]) (initArg', ()) 0
-                              (buildFillVec16Entry sp' initArg'
-                                (buildFillVec16Body sp' extraDepth 1 body) extraDepth body))
-                          else none
-                        | none => none
-                      else none) = some g := h
-                    split at h'
-                    · next hwCond =>
-                      have hw : w' = w := beq_iff_eq.mp (Bool.and_eq_true _ _ |>.mp hwCond |>.2)
-                      subst hw
-                      cases hm : matchFillVec16Header w' 0 body with
-                      | none => rw [hm] at h'; cases h'
-                      | some sp =>
-                        rw [hm] at h'; dsimp only at h'; split at h'
-                        · next hsp =>
-                          cases sp with
-                          | mk w0 hd pd pi f64 hn ii st =>
-                            dsimp only at hsp; subst hsp; cases h'
-                            exact ⟨⟨w0, hd, pd, pi, f64, hn, ii, st⟩, initArg,
-                              rfl, rfl, hm, rfl⟩
-                        · cases h'
-                    · cases h'
-                | _ => simp at h
-          | _ => simp at h
-        | _ => simp at h
+      cases t0 <;> cases tl0 <;> dsimp only [copyStride._sparseCasesOn_1,
+        copyStride._sparseCasesOn_2, argToSym._sparseCasesOn_1] at h <;> first | cases h | skip
+      case bits.nil w =>
+        cases k with
+        | jump j argsK =>
+          dsimp only [matchStepTail._sparseCasesOn_8] at h
+          rename_i tsK
+          cases tsK with
+          | nil => dsimp only [copyStride._sparseCasesOn_1] at h; cases h
+          | cons tK tlK =>
+            cases tK <;> cases tlK <;> dsimp only [copyStride._sparseCasesOn_1,
+              copyStride._sparseCasesOn_2, argToSym._sparseCasesOn_1] at h <;> first
+              | cases h | skip
+            case bits.nil w' =>
+              cases j with
+              | succ _ => rw [dite_eq_right (Nat.succ_ne_zero _)] at h; cases h
+              | zero =>
+                rcases argsK with ⟨initArg, ⟨⟩⟩
+                rw [dite_eq_left rfl] at h; dsimp only at h
+                by_cases hwCond : ((w == 32 || w == 64) && w' == w) = true
+                · rw [dite_eq_left hwCond] at h
+                  have hw : w' = w := beq_iff_eq.mp (Bool.and_eq_true _ _ |>.mp hwCond |>.2)
+                  subst hw
+                  cases hm : matchFillVec16Header w' 0 body with
+                  | none => rw [hm] at h; cases h
+                  | some sp =>
+                    rw [hm] at h; dsimp only at h
+                    by_cases hsp : sp.w = w'
+                    · rw [dite_eq_left hsp] at h
+                      cases sp with
+                      | mk w0 hd pd pi f64 hn ii st =>
+                        dsimp only at hsp; subst hsp; cases h
+                        exact ⟨⟨w0, hd, pd, pi, f64, hn, ii, st⟩, initArg, rfl, rfl, hm, rfl⟩
+                    · rw [dite_eq_right hsp] at h; cases h
+                · rw [dite_eq_right hwCond] at h; cases h
+        | _ =>
+          rw [matchStepTail._sparseCasesOn_8.else_eq _ _ _
+            (by dsimp only [TFlat.ctorIdx, Nat.hasNotBit]; exact Nat.ne_of_beq_eq_false rfl)] at h
+          cases h
 
 private theorem noCalls_of_noCallsBool {rs : List Ty} :
     ∀ (tf : TFlat rs), noCallsBool tf = true → NoCalls tf
@@ -2260,8 +2338,8 @@ private theorem noCalls_buildFillVec16Prefix {rs : List Ty} (sp : FillVec16Spec)
     ∀ (cut : Nat) (t : TFlat rs), NoCalls (buildFillVec16Prefix sp extraDepth cut t)
   | cut, .let_ (ts := ts) _ k => noCalls_buildFillVec16Prefix sp extraDepth (cut + ts.length) k
   | cut, .roAddr .. | cut, .load .. | cut, .store .. | cut, .call .. | cut, .callTable ..
-  | cut, .stackalloc ..
-  | cut, .jnz .. | cut, .jump .. | cut, .ret .. | cut, .exit .. | cut, .hlt | cut, .group .. =>
+  | cut, .stackalloc .. | cut, .jnz .. | cut, .jump .. | cut, .ret .. | cut, .exit ..
+  | cut, .hlt | cut, .group .. =>
     noCalls_mkV4i32StoreChain cut sp.ptrIdx sp.halfN trivial
 
 private theorem noCalls_buildFillVec16Body {rs : List Ty} {w : Nat} {sp : FillVec16Spec}
@@ -2280,11 +2358,9 @@ private theorem noCalls_buildFillVec16Body {rs : List Ty} {w : Nat} {sp : FillVe
         noCalls_shiftTFlat cut extraDepth e
           (noCalls_of_noCallsBool e (Bool.and_eq_true _ _ |>.mp hcond).2)⟩
     · cases hm
-  | _, _, .roAddr .., hm
-  | _, _, .load .., hm | _, _, .store .., hm | _, _, .call .., hm | _, _, .callTable .., hm
-  | _, _, .stackalloc .., hm
-  | _, _, .jump .., hm | _, _, .ret .., hm | _, _, .exit .., hm | _, _, .hlt, hm
-  | _, _, .group .., hm => by
+  | _, _, .roAddr .., hm | _, _, .load .., hm | _, _, .store .., hm | _, _, .call .., hm
+  | _, _, .callTable .., hm | _, _, .stackalloc .., hm | _, _, .jump .., hm | _, _, .ret .., hm
+  | _, _, .exit .., hm | _, _, .hlt, hm | _, _, .group .., hm => by
     dsimp only [matchFillVec16Header] at hm; cases hm
 
 private theorem noCalls_buildFillVec16EntryPrefix {rs : List Ty} (sp : FillVec16Spec)
@@ -2293,9 +2369,7 @@ private theorem noCalls_buildFillVec16EntryPrefix {rs : List Ty} (sp : FillVec16
     ∀ (t : TFlat rs), NoCalls (buildFillVec16EntryPrefix sp initArg vecBody extraDepth t)
   | .let_ _ k => noCalls_buildFillVec16EntryPrefix sp initArg extraDepth hv k
   | .roAddr .. | .load .. | .store .. | .call .. | .callTable .. | .stackalloc ..
-  | .jnz .. | .jump .. | .ret ..
-  | .exit .. | .hlt | .group .. =>
-    ⟨⟨hv, trivial⟩, trivial⟩
+  | .jnz .. | .jump .. | .ret .. | .exit .. | .hlt | .group .. => ⟨⟨hv, trivial⟩, trivial⟩
 
 private theorem noCalls_buildFillVec16Entry {rs : List Ty} {w : Nat} {sp : FillVec16Spec}
     (initArg : Arg K (.bits sp.w)) {vecBody : TFlat rs} (extraDepth : Nat)
@@ -2314,13 +2388,12 @@ private theorem noCalls_buildFillVec16Entry {rs : List Ty} {w : Nat} {sp : FillV
         noCalls_unshiftLabelsTFlat 0 e
           (noCalls_of_noCallsBool e (Bool.and_eq_true _ _ |>.mp hcond).2)⟩
     · cases hm
-  | _, .roAddr .., hm
-  | _, .load .., hm | _, .store .., hm | _, .call .., hm | _, .callTable .., hm
-  | _, .stackalloc .., hm
-  | _, .jump .., hm | _, .ret .., hm | _, .exit .., hm | _, .hlt, hm | _, .group .., hm => by
+  | _, .roAddr .., hm | _, .load .., hm | _, .store .., hm | _, .call .., hm
+  | _, .callTable .., hm | _, .stackalloc .., hm | _, .jump .., hm | _, .ret .., hm
+  | _, .exit .., hm | _, .hlt, hm | _, .group .., hm => by
     dsimp only [matchFillVec16Header] at hm; cases hm
 
-public theorem callsOkTF_widenFillVec16Single {allowed : List SigEntry} {exits : List Sym}
+private theorem callsOkTF_widenFillVec16Single {allowed : List SigEntry} {exits : List Sym}
     {cfg : CopyWidenConfig} {rs : List Ty} {ts0 : List Ty} {body k g : TFlat rs}
     (h : widenFillVec16Single cfg ts0 body k = some g) :
     PassFlatKit.callsOkTF allowed exits g := by
@@ -2331,15 +2404,14 @@ public theorem callsOkTF_widenFillVec16Single {allowed : List SigEntry} {exits :
     (noCalls_buildFillVec16Entry initArg (1 + sp.hdrDepth + sp.preDepth + 2) hv 0 body hm)
 
 mutual
-public theorem callsOkTF_copyWidenTFAux (cfg : CopyWidenConfig)
+private theorem callsOkTF_copyWidenTFAux (cfg : CopyWidenConfig)
     {allowed : List SigEntry} {exits : List Sym} {rs : List Ty} :
     ∀ (cenv : ZeroPeel.ConstEnv) (benv : BaseOffEnv) (tf : TFlat rs),
       PassFlatKit.callsOkTF allowed exits tf →
       PassFlatKit.callsOkTF allowed exits (copyWidenTFAux cfg cenv benv tf)
-  | cenv, benv, .let_ op k, h => callsOkTF_copyWidenTFAux cfg _ _ k h
-  | cenv, benv, .roAddr _ k, h => callsOkTF_copyWidenTFAux cfg _ _ k h
-  | cenv, benv, .load _ _ k, h => callsOkTF_copyWidenTFAux cfg _ _ k h
-  | cenv, benv, .store _ _ k, h => callsOkTF_copyWidenTFAux cfg cenv benv k h
+  | _, _, .let_ _ k, h | _, _, .roAddr _ k, h
+  | _, _, .load _ _ k, h | _, _, .store _ _ k, h =>
+    callsOkTF_copyWidenTFAux cfg _ _ k h
   | cenv, benv, .call _ _ _ k _, h => ⟨h.1, callsOkTF_copyWidenTFAux cfg _ _ k h.2⟩
   | cenv, benv, .callTable _ _ _ _ k, h => ⟨h.1, callsOkTF_copyWidenTFAux cfg _ _ k h.2⟩
   | cenv, benv, .stackalloc _ _ _ body k, h =>
@@ -2376,7 +2448,7 @@ public theorem callsOkTF_copyWidenTFAux (cfg : CopyWidenConfig)
                   | some g => exact callsOk_trySmallConstFillSingle hbs'.1 hs
                   | none => exact ⟨⟨hbs'.1, trivial⟩, hk'⟩
 
-public theorem callsOkTF_copyWidenBsAux (cfg : CopyWidenConfig)
+private theorem callsOkTF_copyWidenBsAux (cfg : CopyWidenConfig)
     {allowed : List SigEntry} {exits : List Sym} {rs : List Ty} :
     ∀ (cenv : ZeroPeel.ConstEnv) (benv : BaseOffEnv) {sig : List (List Ty)} (bs : TBlocks rs sig),
       PassFlatKit.callsOkBs allowed exits bs →
@@ -2386,7 +2458,7 @@ public theorem callsOkTF_copyWidenBsAux (cfg : CopyWidenConfig)
     ⟨callsOkTF_copyWidenTFAux cfg _ _ b h.1, callsOkTF_copyWidenBsAux cfg cenv benv bs h.2⟩
 end
 
-public theorem callsOkTF_copyWidenTF (cfg : CopyWidenConfig)
+private theorem callsOkTF_copyWidenTF (cfg : CopyWidenConfig)
     {allowed : List SigEntry} {exits : List Sym} {rs : List Ty} (tf : TFlat rs)
     (h : PassFlatKit.callsOkTF allowed exits tf) :
     PassFlatKit.callsOkTF allowed exits (copyWidenTF cfg tf) :=

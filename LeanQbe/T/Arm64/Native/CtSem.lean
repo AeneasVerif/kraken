@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.Native.CtTrace
 public import LeanQbe.T.Native.CtMem
 public import LeanQbe.T.Native.EffectsSem
+public import LeanQbe.T.Native.CtSemCommon
 public import LeanQbe.T.Arm64.Native.ByteSem
 public import LeanQbe.T.Arm64.Native.AbiClean
 meta import LeanQbe.T.Native.Std3Guard
@@ -78,7 +79,7 @@ public theorem arm64EffectsTrace_require_write_access {addr : BitVec 64} {bytes 
 /-- Single-step leakage-instrumented transition under host-free AArch64 `stepB`. -/
 @[expose] public def byteStepCT (img : CodeImage) (baseAddr : Int64) (st : MachineState)
     (tr : LeakTrace) (st' : MachineState) : Prop :=
-  arm64EffectsTrace tr st' (stepB img baseAddr st .done)
+  byteStepCTCore (fun img baseAddr s => stepB img baseAddr s .done) img baseAddr st tr st'
 
 /-- Multi-step leakage-instrumented execution under `stepB`, stopping at the first arrival at
 return address `ra` (`st.pc ≠ ra` on every taken step, eliminating post-return stutter). -/
@@ -89,21 +90,21 @@ public abbrev ByteStepsCT (img : CodeImage) (baseAddr ra : Int64) :
 public theorem byteStepCT_to_byteStepRel {img : CodeImage} {baseAddr : Int64}
     {st st' : MachineState} {tr : LeakTrace}
     (h : byteStepCT img baseAddr st tr st') : byteStepRel img baseAddr st st' :=
-  arm64EffectsTrace_to_reach (stepB img baseAddr st .done) h
+  byteStepCTCore_to_reach h
 #assert_std3 byteStepCT_to_byteStepRel
 
 public theorem byteStepCT_sound {img : CodeImage} {baseAddr : Int64}
     {st st' : MachineState} {tr : LeakTrace} {P : MachineState → Prop}
     (hstep : byteStep1 img baseAddr st P)
     (hct : byteStepCT img baseAddr st tr st') : P st' :=
-  byteStepRel_sound hstep (byteStepCT_to_byteStepRel hct)
+  byteStepCTCore_sound (fun img baseAddr s => stepB img baseAddr s .done) hstep hct
 #assert_std3 byteStepCT_sound
 
 public theorem byteStepCT_exists {img : CodeImage} {baseAddr : Int64}
     {st : MachineState} {P : MachineState → Prop}
     (hstep : byteStep1 img baseAddr st P) :
     ∃ tr st', byteStepCT img baseAddr st tr st' ∧ P st' :=
-  arm64EffectsTrace_exists (stepB img baseAddr st .done) hstep
+  byteStepCTCore_exists (fun img baseAddr s => stepB img baseAddr s .done) hstep
 #assert_std3 byteStepCT_exists
 
 public theorem ByteStepsCT.pc_eq_ra {img : CodeImage} {baseAddr ra : Int64}
@@ -146,12 +147,11 @@ public theorem byteStepsCT_exists_of_spec {img : CodeImage} {dom : NativeDom}
     ∃ tr st', ByteStepsCT img baseAddr ra ⟨s, baseAddr + Int64.ofNat off⟩ tr st' ∧
       ∃ outs : NativeOutputs,
         ArenaReadsOuts st'.data.dmem scrBufs abi.outs outs ∧
-        post ins ⟨(st'.data.regs.getXReg .X0).toBitVec, outs⟩ := by
-  rcases hspec.2.2 with ⟨_, bound, hle, hM, _, hwp⟩
-  exact stepsCT_exists_of_returnPost (M := arm64Machine) (step1 := byteStep1) (stepCT := byteStepCT)
-    hle hM hconf byteStepCT_exists
-    (fun h hpc => byte_eventually_sound_at_ra hconf.ra_outside h (.refl _) hpc) (fun _ => Iff.rfl)
-    (fun R' hconfB => hwp baseAddr halign hfit off hent hoff ins hdom inBufs scrBufs s ra R' hconfB)
+        post ins ⟨(st'.data.regs.getXReg .X0).toBitVec, outs⟩ :=
+  byteStepsCT_exists_of_spec_base (M := arm64Machine) (BaseOk := fun b => b.toUInt64.toNat % 4 = 0)
+    (step1 := byteStep1) (stepCT := byteStepCT) (fun {_ _ _ _} => byteStepCT_exists)
+    (fun {_ _ _} hra {_ _} h hpc => byte_eventually_sound_at_ra hra h (.refl _) hpc)
+    (fun _ _ => Iff.rfl) hspec.2.2 halign hfit hent hoff hdom hconf
 #assert_std3 byteStepsCT_exists_of_spec
 
 /-! ## 3. Direct `stepB` = `Instr.interp` Bridge at Loaded Instruction Indices -/
@@ -170,7 +170,7 @@ public theorem baseAlign_of_byteStepCT_at_instr
   obtain ⟨_, _, _, _, hlo, hhi⟩ := instr_pc_bounds_of_loaded hload hpk hpc
   have hinRange : baseAddr.toUInt64.toNat ≤ st.pc.toUInt64.toNat ∧
       st.pc.toUInt64.toNat < baseAddr.toUInt64.toNat + img.text.size := by omega
-  unfold byteStepCT stepB at hstep; dsimp only at hstep
+  unfold byteStepCT byteStepCTCore stepB at hstep; dsimp only at hstep
   rw [dite_eq_left hinRange] at hstep
   by_cases hal : baseAddr.toUInt64.toNat % 4 = 0 ∧
       st.pc.toUInt64.toNat % 4 = 0 ∧
@@ -233,11 +233,8 @@ public theorem load_trace_lockstep {d₁ d₂ : MachineData}
       Mem.loadInt d₁.dmem addr w.bytes = some i₁ ∧
       Mem.loadInt d₂.dmem addr w.bytes = some i₂ ∧
       arm64EffectsTrace tr₁' st₁' (ret₁ (.ofInt _ i₁) d₁) ∧
-      arm64EffectsTrace tr₂' st₂' (ret₂ (.ofInt _ i₂) d₂) := by
-  unfold MachineData.load at htr₁ htr₂; rw [arm64EffectsTrace_require_read_access] at htr₁ htr₂
-  rcases htr₁ with ⟨tr₁', rfl, hk₁⟩; rcases htr₂ with ⟨tr₂', rfl, hk₂⟩
-  obtain ⟨i₁, i₂, hl1, hl2, h1, h2⟩ := loadInt_option_lockstep hk₁ hk₂ id id
-  exact ⟨tr₁', tr₂', i₁, i₂, rfl, rfl, hl1, hl2, h1, h2⟩
+      arm64EffectsTrace tr₂' st₂' (ret₂ (.ofInt _ i₂) d₂) :=
+  read_loadInt_trace_lockstep id id htr₁ htr₂
 
 public theorem store_trace_lockstep {d₁ d₂ : MachineData}
     {addr : BitVec 64} {w : MemWidth} {v₁ v₂ : w.type}
@@ -252,11 +249,8 @@ public theorem store_trace_lockstep {d₁ d₂ : MachineData}
       arm64EffectsTrace tr₁' st₁'
         (ret₁ { d₁ with dmem := Mem.storeInt d₁.dmem addr w.bytes v₁.toInt }) ∧
       arm64EffectsTrace tr₂' st₂'
-        (ret₂ { d₂ with dmem := Mem.storeInt d₂.dmem addr w.bytes v₂.toInt }) := by
-  unfold MachineData.store at htr₁ htr₂; rw [arm64EffectsTrace_require_write_access] at htr₁ htr₂
-  rcases htr₁ with ⟨tr₁', rfl, hk₁⟩; rcases htr₂ with ⟨tr₂', rfl, hk₂⟩
-  obtain ⟨i₁, i₂, hl1, hl2, h1, h2⟩ := loadInt_option_lockstep hk₁ hk₂ id id
-  exact ⟨tr₁', tr₂', i₁, i₂, rfl, rfl, hl1, hl2, h1, h2⟩
+        (ret₂ { d₂ with dmem := Mem.storeInt d₂.dmem addr w.bytes v₂.toInt }) :=
+  write_loadInt_trace_lockstep id id htr₁ htr₂
 
 public theorem addrExpr_checkSPAlignment_trace {mem : AddrExpr} {d : MachineData}
     {ok : Unit → Effects} {tr : LeakTrace} {st' : MachineState}

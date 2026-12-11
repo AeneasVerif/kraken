@@ -50,7 +50,7 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants
   Rv32IsaSpec CoreInv CoreBridge CoreInvConcrete Baochip1xRefinesRv32 Baochip1xChipRams18
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines
 
-@[expose] public section
+public section
 
 /-- RISC-V ILP32 callee-saved register indices `s0..s11` (`x8`, `x9`, `x18`–`x27`). -/
 def ctMemEqualCalleeSavedRegs : List (Fin 32) :=

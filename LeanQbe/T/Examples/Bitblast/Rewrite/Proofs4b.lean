@@ -96,7 +96,7 @@ private theorem wp_let_trunc64_32 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     {a : Arg Val i64} {k : Tup Val [i32] → Expr Val Cont rs}
     (h : wp Γ Q X (k (BitVec.setWidth 32 a.val, ())) m) :
     wp Γ Q X (.let_ { sig := [i64], code := .trunc 64 32, args := (a, ()) } k) m := by
-  rw [wp_let_trunc_eq]; exact ⟨by decide, h⟩
+  rw [wp_let_trunc_eq]; exact h
 
 private theorem ok_getD_eq_zero {rch : List (BitVec 64)} {idx k : Nat}
     {h : idx < rch.length} (heq : idx = k) (hz : rch[idx]'h = 0#64) :

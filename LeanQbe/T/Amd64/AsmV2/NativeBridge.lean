@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.Native.Machine
 public import LeanQbe.T.Native.EffectsSem
+public import LeanQbe.T.AsmV2.NativeBridgeCommon
 public import LeanQbe.T.Amd64.AsmV2.CodeImageBridge
 public import LeanQbe.T.Amd64.BenchAbi
 import LeanQbe.T.Native.ByteSemCommon
@@ -11,13 +12,9 @@ import LeanQbe.T.Logic.MemLemmas
 # SysV x86-64 External-ISA Native Execution Bridge (`Amd64.AsmV2.NativeBridge`)
 
 Pure, arch-isolated (`0` Arm64, `0` legacy `Amd64/Asm/*`, `0` `@[extern]`/`unsafe`, `<= std3`)
-bridge instantiating the arch-free `LeanQbe.T.Native.Machine` (`NativeMachine`, `hostNativeSem`,
-`universalNativeSem`) with Kraken x86-64 (`XedKrakenDecodeRel` over `292` verbatim Intel XED
-blocks, `X64V2CodeLoaded` from `CodeImageBridge`, `x64BenchAbi`):
-1. Operational `x64EffectsReach` / `x64StepRel` & `x64_stepRel_stutter_of_ra_outside`.
-2. `x64_initMemAt_split_bound` & `x64Machine : NativeMachine` / `x64LoadedOk`.
-3. Backwards-compatible aliases and thin lifting wrappers (`X64ConformingCall`, `X64Steps`,
-   `x64V2HostNativeSem`, `x64V2NativeSem`, `x64V2_linkedCert*_native_spec`).
+bridge instantiating `LeanQbe.T.Native.Machine` and `LeanQbe.T.AsmV2.NativeBridgeCommon` with
+Kraken x86-64 (`XedKrakenDecodeRel` over `292` verbatim Intel XED blocks, `X64V2CodeLoaded`
+from `CodeImageBridge`, `x64BenchAbi`).
 -/
 
 set_option autoImplicit false
@@ -27,6 +24,7 @@ namespace LeanQbe.T.Amd64.AsmV2.NativeBridge
 open Std Std.ExtHashMap Std.Sat
 open LeanQbe.T
 open LeanQbe.T.Asm
+open LeanQbe.T.AsmV2
 open LeanQbe.T.Amd64
 open LeanQbe.T.Amd64.AsmV2
 open LeanQbe.T.Native
@@ -48,16 +46,16 @@ public theorem x64EffectsReach_exists (eff : Effects) {P : MachineState → Prop
 
 /-- Operational single-step transition relation dual to `Kraken.X64.step1`. -/
 @[expose] public def x64StepRel (e : Executable) (s st' : MachineState) : Prop :=
-  x64EffectsReach st' (Executable.step e s .done)
+  krakenStepRel (fun st => Executable.step e st .done) s st'
 
 public theorem x64StepRel_sound {e : Executable} {s st' : MachineState}
     {P : MachineState → Prop} (hstep : step1 e s P) (hr : x64StepRel e s st') : P st' :=
-  x64EffectsReach_sound (Executable.step e s .done) hstep hr
+  krakenStepRel_sound (fun st => Executable.step e st .done) hstep hr
 
 public theorem x64StepRel_exists {e : Executable} {s : MachineState}
     {P : MachineState → Prop} (hstep : step1 e s P) :
     ∃ st', x64StepRel e s st' ∧ P st' :=
-  x64EffectsReach_exists (Executable.step e s .done) hstep
+  krakenStepRel_exists (fun st => Executable.step e st .done) hstep
 
 /-- When `ra` lies strictly outside `[baseAddr, baseAddr + img.text.size]` of an `X64V2CodeLoaded`
 image, `x64StepRel` stutters at `pc = ra` (`x64StepRel e st st' ↔ st' = st`). -/
@@ -69,15 +67,10 @@ public theorem x64_stepRel_stutter_of_ra_outside
     letI := h
     ∀ st st', st.pc = ra → (x64StepRel (@Host.exe h) st st' ↔ st' = st) := by
   letI : _root_.Host := h
-  have htot : Kraken.Executable.sizeBefore (@Host.exe h)
-      (Kraken.Executable.program (@Host.exe h)).length = img.text.size := by
-    have hlen : (Kraken.Executable.program (@Host.exe h)).length = h.prog.length := by
-      simp [Host.exe, Kraken.Layout.apply]
-    rw [hlen]; exact hload.refines_prog.1.symm
-  intro ⟨data, pc⟩ st' hpc; dsimp only at hpc; subst hpc
-  exact host_stepRel_stutter_of_ra_outside (effReach := x64EffectsReach st')
-    (interp := @_root_.Directives.interp (Kraken.Executable.labels (@Host.exe h)))
-    hload.layout_start htot hload.fits_addr hra data (fun pc' s' => .done ⟨s', pc'⟩) rfl
+  exact kraken_stepRel_stutter_of_ra_outside
+    (@_root_.Directives.interp (Kraken.Executable.labels (@Host.exe h)))
+    (fun _ _ _ => rfl) (by simp [Host.exe, Kraken.Layout.apply])
+    hload.layout_start hload.refines_prog.1.symm hload.fits_addr hra
 
 /-- Split the `maxNativeStack`-byte stack reservation of `x64InitMemAt sp0 maxNativeStack ra bs`
 for ANY `b ≤ maxNativeStack` and ANY payload `bs.length ≤ maxNativeArenaBytes` (`2^40` B). -/
@@ -92,6 +85,57 @@ public theorem x64_initMemAt_split_bound (sp0 : BitVec 64) (ra : Int64) (bs : Li
         (sp0 - BitVec.ofNat 64 maxNativeStack)) :=
   stackZeros_ra_split_bound sp0 ra bs b hb hbs
 
+/-- Low-memory (`< 2^63`) 6-argument SysV x86-64 initial call-state operations shared by
+`x64Machine` and `Amd64.Native.ByteSemRo`. -/
+@[expose] public def x64LowInitOps : LowInitStateOps x64BenchAbi where
+  arenaBase := 0x20010#64
+  loAddr := 0x20008#64 - BitVec.ofNat 64 maxNativeStack
+  mkInit payload a0 a1 a2 a3 a4 a5 :=
+    x64InitStateAt 0x20008#64 (as := [i64, i64, i64, i64, i64, i64]) maxNativeStack
+      payload (a0, a1, a2, a3, a4, a5, ())
+  memBytes payload :=
+    (stackZeros maxNativeStack ++ Int.toBytes 8 (0x1234 : Int64).toBitVec.toInt) ++ payload
+  setMem s m := { s with dmem := m }
+
+public theorem x64LowInitOk : LowInitStateOk rfl x64LowInitOps where
+  mem_eq _ _ _ _ _ _ _ := rfl
+  mem_below_2pow63 {payload} hpayLen := by
+    have hspSub : (0x20008#64 - BitVec.ofNat 64 maxNativeStack).toNat =
+        0x20008 - maxNativeStack := by unfold maxNativeStack; decide
+    dsimp only [x64LowInitOps]
+    rw [hspSub]; simp only [List.length_append, stackZeros_length, Int.toBytes_length]
+    unfold maxNativeArenaBytes at hpayLen; unfold maxNativeStack; omega
+  stack_pre payload a0 a1 a2 a3 a4 a5 := by
+    have hsp : (x64LowInitOps.mkInit payload a0 a1 a2 a3 a4 a5).regs.get64 .rsp = 0x20008#64 :=
+      x64InitStateAt_get_sp 0x20008#64 (as := [i64, i64, i64, i64, i64, i64])
+        maxNativeStack payload (a0, a1, a2, a3, a4, a5, ())
+    show ((x64LowInitOps.mkInit payload a0 a1 a2 a3 a4 a5).regs.get64 .rsp + 8#64).toNat % 16 = 0
+    rw [hsp]; decide
+  args_eq payload a0 a1 a2 a3 a4 a5 :=
+    unpack_argsIn_6 x64BenchAbi .rdi .rsi .rdx .rcx .r8 .r9 rfl rfl rfl rfl rfl rfl rfl
+      (x64InitStateAt_argsIn 0x20008#64 (as := [i64, i64, i64, i64, i64, i64])
+        maxNativeStack payload (a0, a1, a2, a3, a4, a5, ()) (by decide))
+  mem_split {payload} hpayLen a0 a1 a2 a3 a4 a5 := by
+    have hsp : (x64LowInitOps.mkInit payload a0 a1 a2 a3 a4 a5).regs.get64 .rsp = 0x20008#64 :=
+      x64InitStateAt_get_sp 0x20008#64 (as := [i64, i64, i64, i64, i64, i64])
+        maxNativeStack payload (a0, a1, a2, a3, a4, a5, ())
+    have hsplit := x64_initMemAt_split_bound 0x20008#64 0x1234 payload maxNativeStack
+      (Nat.le_refl _) hpayLen (by unfold maxNativeStack; decide)
+      (by unfold maxNativeArenaBytes; decide)
+    dsimp only [x64LowInitOps, x64BenchAbi]
+    show (Eq (payload.At 0x20010#64) ⋆
+        (region ((x64LowInitOps.mkInit payload a0 a1 a2 a3 a4 a5).regs.get64 .rsp -
+          BitVec.ofNat 64 maxNativeStack) maxNativeStack ⋆
+          cell64 ((x64LowInitOps.mkInit payload a0 a1 a2 a3 a4 a5).regs.get64 .rsp)
+            (0x1234 : Int64).toBitVec) ⋆
+        Eq (((stackZeros maxNativeStack).take (maxNativeStack - maxNativeStack)).At
+          (0x20008#64 - BitVec.ofNat 64 maxNativeStack))) _
+    rw [hsp]; exact hsplit
+  mem_setMem _ _ := rfl
+  argAt_setMem _ _ _ := rfl
+  stackPre_setMem _ _ _ := rfl
+  entryFrame_setMem _ _ _ _ := rfl
+
 /-! ## 2. `x64Machine : NativeMachine` & `x64LoadedOk` Instantiation -/
 
 /-- SysV x86-64 `NativeMachine` instance over `x64BenchAbi`. -/
@@ -100,55 +144,34 @@ public theorem x64_initMemAt_split_bound (sp0 : BitVec 64) (ra : Int64) (bs : Li
   abi := x64BenchAbi
   addrEq := rfl
   stepRel := fun h => x64StepRel (@Host.exe h)
-  stepRel_sound := fun {h _ _ _} hstep hr => x64StepRel_sound hstep hr
-  stepRel_exists := fun {h _ _} hstep => x64StepRel_exists hstep
+  stepRel_sound := fun {_ _ _ _} hstep hr => x64StepRel_sound hstep hr
+  stepRel_exists := fun {_ _ _} hstep => x64StepRel_exists hstep
   argsIn_0 := ⟨_, rfl, .nil⟩
-  argsIn_4 {s _ _ _ _} h0 h1 h2 h3 :=
-    ⟨_, rfl, .cons ⟨by decide, by simpa using show s.regs.get64 .rdi = _ from h0⟩
-      (.cons ⟨by decide, by simpa using show s.regs.get64 .rsi = _ from h1⟩
-        (.cons ⟨by decide, by simpa using show s.regs.get64 .rdx = _ from h2⟩
-          (.cons ⟨by decide, by simpa using show s.regs.get64 .rcx = _ from h3⟩ .nil)))⟩
+  argsIn_4 := argsIn_4_of_assign4 x64BenchAbi .rdi .rsi .rdx .rcx rfl rfl rfl rfl rfl
   shrink_entryFrame s ra bound maxStack hble hM _ hm := by
     let rsp := s.regs.get64 .rsp
     refine ⟨region (rsp - BitVec.ofNat 64 maxStack) (maxStack - bound), ?_⟩
     exact sep_cast (sep_mono (fun _ hr => region_split_bound rsp hble hM hr) hm) (sep_assoc _ _ _)
   arenaBase := 0x20010#64
   arenaBase_fit := by unfold maxNativeStack maxNativeArenaBytes; decide
-  conforming_init img hsz63 payload hpayLen a0 a1 a2 a3 a4 a5 := by
-    let s := x64InitStateAt 0x20008#64 (as := [i64, i64, i64, i64, i64, i64]) maxNativeStack
-      payload (a0, a1, a2, a3, a4, a5, ())
-    have hspEq : s.regs.get64 .rsp = 0x20008#64 :=
-      x64InitStateAt_get_sp 0x20008#64 (as := [i64, i64, i64, i64, i64, i64]) maxNativeStack
-        payload (a0, a1, a2, a3, a4, a5, ())
-    have hsplit := x64_initMemAt_split_bound 0x20008#64 0x1234 payload maxNativeStack
-      (Nat.le_refl _) hpayLen (by unfold maxNativeStack; decide)
-      (by unfold maxNativeArenaBytes; decide)
-    have hargsIn := x64InitStateAt_argsIn 0x20008#64 (as := [i64, i64, i64, i64, i64, i64])
-      maxNativeStack payload (a0, a1, a2, a3, a4, a5, ()) (by decide)
-    rcases hargsIn with ⟨locs, hlocs, htrel⟩
-    have hassign : x64Target.toIsa.assignArgs [i64, i64, i64, i64, i64, i64] =
-        some (.gpr .rdi, .gpr .rsi, .gpr .rdx, .gpr .rcx, .gpr .r8, .gpr .r9, ()) := rfl
-    rw [hassign] at hlocs
-    have hlocsEq := Option.some.inj hlocs.symm; subst hlocsEq
-    rcases htrel with _ | ⟨hrdi, _ | ⟨hrsi, _ | ⟨hrdx, _ | ⟨hrcx, _ | ⟨hr8, _ | ⟨hr9, _⟩⟩⟩⟩⟩⟩
-    have hfit0 : (0x400000 : Int64).toUInt64.toNat + img.text.size < 2 ^ 64 := by
-      change 0x400000 + img.text.size < 2 ^ 64; omega
-    refine ⟨0x400000, s, 0x1234,
-      Eq (((stackZeros maxNativeStack).take (maxNativeStack - maxNativeStack)).At
-        (0x20008#64 - BitVec.ofNat 64 maxNativeStack)),
-      hfit0, Or.inl (by decide),
-      by show (s.regs.get64 .rsp + 8#64).toNat % 16 = 0; rw [hspEq]; decide,
-      ⟨hrdi.2, hrsi.2, hrdx.2, hrcx.2, hr8.2, hr9.2⟩, ?_⟩
-    show (Eq (payload.At 0x20010#64) ⋆
-        (region (s.regs.get64 .rsp - BitVec.ofNat 64 maxNativeStack) maxNativeStack ⋆
-          cell64 (s.regs.get64 .rsp) (0x1234 : Int64).toBitVec) ⋆
-        Eq (((stackZeros maxNativeStack).take (maxNativeStack - maxNativeStack)).At
-          (0x20008#64 - BitVec.ofNat 64 maxNativeStack))) s.dmem
-    rw [hspEq]; exact hsplit
+  conforming_init := conformingInit_of_lowInitState x64LowInitOk
+
+/-- AVX-512F SysV x86-64 `NativeMachine` instance over `x64Avx512BenchAbi` (shares `x64Target`,
+`x64StepRel`, and `x64LoadedOk`). -/
+@[expose, reducible] public def x64Avx512Machine : NativeMachine :=
+  { x64Machine with abi := x64Avx512BenchAbi }
 
 /-- `LoadedOk x64Machine (X64V2CodeLoaded DecodeRel)`. -/
 public theorem x64LoadedOk (DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr) :
     LoadedOk x64Machine (X64V2CodeLoaded DecodeRel) where
+  arch_eq h := h.arch_eq
+  labels_unique h i j l hi hj := h.labels_unique i j l hi hj
+  entry_label_eq h hent := h.entry_label_eq hent
+  stutter_of_ra_outside h hra := x64_stepRel_stutter_of_ra_outside h hra
+
+/-- `LoadedOk x64Avx512Machine (X64V2CodeLoaded DecodeRel)`. -/
+public theorem x64Avx512LoadedOk (DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr) :
+    LoadedOk x64Avx512Machine (X64V2CodeLoaded DecodeRel) where
   arch_eq h := h.arch_eq
   labels_unique h i j l hi hj := h.labels_unique i j l hi hj
   entry_label_eq h hent := h.entry_label_eq hent
@@ -262,6 +285,23 @@ public theorem x64V2_returns_of_eventually
   x64Machine.returns_of_eventually baseAddr₀ hfit₀ hload off hent hoff inBufs scrBufs s ra R
     hconf hev
 
+private theorem x64V2_build_loaded_infix {rc : RelaxChoices} {globals : List String}
+    {code : _root_.Program} {img : CodeImage}
+    (hbuild : assembleX64CodeImage rc globals code = .ok img) :
+    img.arch = .x86_64 ∧
+    (∀ g ∈ globals, ∃ off, img.entry? g = some off ∧ off < img.text.size) ∧
+    (∀ baseAddr : Int64, baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 →
+      X64V2CodeLoaded XedKrakenDecodeRel img baseAddr
+        (x64V2HostOfBuild rc globals code img hbuild baseAddr) ∧
+      code.IsInfixAt
+        (x64Machine.abi.T.mach.prog (x64V2HostOfBuild rc globals code img hbuild baseAddr)) 0) := by
+  obtain ⟨_, _, _, _, _, _, _, harch, _, _, _, hcov⟩ :=
+    assembleX64CodeImage_spec rc globals code img hbuild
+  refine ⟨harch, hcov, fun baseAddr hfit => ?_⟩
+  obtain ⟨hprog, _, hload⟩ := x64V2HostOfBuild_loaded rc globals code img hbuild baseAddr hfit
+  exact ⟨hload, by
+    dsimp only [x64Machine, x64BenchAbi, x64Target]; rw [hprog]; exact List.prefix_refl _⟩
+
 public theorem x64V2_linkedCert_native_spec
     {mod : Module} {nX maxBound : Nat}
     (cert : LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean mod [] [] nX maxBound)
@@ -289,17 +329,9 @@ public theorem x64V2_linkedCert_native_spec
     img.Spec (x64V2HostNativeSem XedKrakenDecodeRel
         (x64V2HostOfBuild rc globals cert.code img hbuild) maxStack)
       domOk f.name abi Q := by
-  obtain ⟨_, _, _, _, _, _, _, harch, _, _, _, hcov⟩ :=
-    assembleX64CodeImage_spec rc globals cert.code img hbuild
-  have hwf : img.WellFormed (x64V2HostNativeSem XedKrakenDecodeRel
-      (x64V2HostOfBuild rc globals cert.code img hbuild) maxStack) f.name abi :=
-    ⟨harch, hcov f.name hg, hscrWf⟩
-  refine x64Machine.linkedCert_native_spec cert (fun baseAddr hfit => by
-    obtain ⟨hprog, _, hload⟩ :=
-      x64V2HostOfBuild_loaded rc globals cert.code img hbuild baseAddr hfit
-    exact ⟨hload, by
-      dsimp only [x64Machine, x64BenchAbi, x64Target]; rw [hprog]; exact List.prefix_refl _⟩)
-    Γ hacyc hwfFns hwp hf hbound hM hwf hdomAbi hconfEx hleg hpre
+  obtain ⟨harch, hcov, hloadInfix⟩ := x64V2_build_loaded_infix hbuild
+  exact x64Machine.linkedCert_native_spec cert hloadInfix Γ hacyc hwfFns hwp hf hbound hM
+    ⟨harch, hcov f.name hg, hscrWf⟩ hdomAbi hconfEx hleg hpre
 
 public theorem x64V2_linkedCertScc_native_spec
     {mod : Module} {nX maxBound : Nat}
@@ -328,16 +360,8 @@ public theorem x64V2_linkedCertScc_native_spec
     img.Spec (x64V2HostNativeSem XedKrakenDecodeRel
         (x64V2HostOfBuild rc globals cert.code img hbuild) maxStack)
       domOk f.name abi Q := by
-  obtain ⟨_, _, _, _, _, _, _, harch, _, _, _, hcov⟩ :=
-    assembleX64CodeImage_spec rc globals cert.code img hbuild
-  have hwf : img.WellFormed (x64V2HostNativeSem XedKrakenDecodeRel
-      (x64V2HostOfBuild rc globals cert.code img hbuild) maxStack) f.name abi :=
-    ⟨harch, hcov f.name hg, hscrWf⟩
-  refine x64Machine.linkedCertScc_native_spec cert (fun baseAddr hfit => by
-    obtain ⟨hprog, _, hload⟩ :=
-      x64V2HostOfBuild_loaded rc globals cert.code img hbuild baseAddr hfit
-    exact ⟨hload, by
-      dsimp only [x64Machine, x64BenchAbi, x64Target]; rw [hprog]; exact List.prefix_refl _⟩)
-    hwfFns hf hbound hM hwf hdomAbi hconfEx hleg hpre
+  obtain ⟨harch, hcov, hloadInfix⟩ := x64V2_build_loaded_infix hbuild
+  exact x64Machine.linkedCertScc_native_spec cert hloadInfix hwfFns hf hbound hM
+    ⟨harch, hcov f.name hg, hscrWf⟩ hdomAbi hconfEx hleg hpre
 
 end LeanQbe.T.Amd64.AsmV2.NativeBridge

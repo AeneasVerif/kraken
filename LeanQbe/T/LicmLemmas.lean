@@ -5,7 +5,7 @@ public import LeanQbe.T.GvnLemmas
 public import LeanQbe.T.FlatLemmas
 public import LeanQbe.T.Legal
 public import LeanQbe.T.LicmRoLemmas
-import LeanQbe.T.PassFlatKit
+public import LeanQbe.T.PassFlatKit
 import LeanQbe.T.LegalPassKit
 
 /-!
@@ -73,32 +73,21 @@ theorem OpCode.isLicmPure_spec : {as rs : List Ty} → (c : OpCode as rs) →
 /-! ## Lexical environment WP invariants (`EnvWp`, `resolveArgs_wp`, `emitHoists_wp`) -/
 
 /-- Every entry in `env : VEnv Val` has level `< b` and agrees with valuation `ρ`. -/
-def EnvWp (ρ : FEnv) (b : Nat) (env : VEnv Val) : Prop :=
-  ∀ (lvl : Nat) (p : (t : Ty) × Val t), env.find? lvl = some p → lvl < b ∧ ρ p.1 lvl = p.2
+abbrev EnvWp (ρ : FEnv) (b : Nat) (env : VEnv Val) : Prop :=
+  PassFlatKit.TrieEnvWp ρ b env
 
 theorem EnvWp.empty (ρ : FEnv) (b : Nat) : EnvWp ρ b .empty :=
-  fun _ _ h => nomatch h
+  PassFlatKit.TrieEnvWp.empty ρ b
 
 theorem EnvWp.insert_fresh {ρ : FEnv} {b : Nat} {env : VEnv Val} (hE : EnvWp ρ b env)
-    {t : Ty} (v : Val t) : EnvWp (fupd ρ b v) (b + 1) (env.insert b ⟨t, v⟩) := by
-  intro lvl p hfind
-  rw [Trie.find?_insert] at hfind
-  split at hfind
-  · next heq =>
-    subst heq; cases hfind
-    exact ⟨Nat.lt_succ_self _, fupd_eq ρ lvl v⟩
-  · next hne =>
-    obtain ⟨hlt, hev⟩ := hE lvl p hfind
-    exact ⟨Nat.lt_succ_of_lt hlt, (fupd_ne ρ v hne).trans hev⟩
+    {t : Ty} (v : Val t) : EnvWp (fupd ρ b v) (b + 1) (env.insert b ⟨t, v⟩) :=
+  PassFlatKit.TrieEnvWp.insert_fresh hE v
 
-theorem EnvWp.insertTup {ρ : FEnv} {b : Nat} {env : VEnv Val} (hE : EnvWp ρ b env) :
-    {ts : List Ty} → (xs : Tup Val ts) →
-    EnvWp (fupdTup ρ b xs) (b + ts.length) (envInsertTup env b xs)
-  | [], () => hE
-  | _ :: ts, (x, xs) => by
-    dsimp only [envInsertTup, fupdTup]; simp only [List.length_cons]
-    have h1 := (hE.insert_fresh x).insertTup xs
-    rwa [show b + 1 + ts.length = b + (ts.length + 1) by omega] at h1
+theorem EnvWp.insertTup {ρ : FEnv} {b : Nat} {env : VEnv Val} (hE : EnvWp ρ b env)
+    {ts : List Ty} (xs : Tup Val ts) :
+    EnvWp (fupdTup ρ b xs) (b + ts.length) (envInsertTup env b xs) := by
+  rw [envInsertTup_eq_flat]
+  exact PassFlatKit.TrieEnvWp.insertTup hE xs
 
 theorem resolveArg_wp {ρ : FEnv} {b : Nat} {env : VEnv Val} (hE : EnvWp ρ b env)
     {t : Ty} {a : Arg K t} {a' : Arg Val t} (h : resolveArg env a = some a') :
@@ -697,7 +686,7 @@ private theorem licmSweep_supportsSource (target : LegalTarget) {rs : List Ty}
     intro b env tbl plan nv₁ nl₁ nv₂ nl₂ hsupp hplan
     cases hop with
     | mk code _ =>
-      dsimp only [toTFlat, TFlat.supportsSource] at hsupp; simp only [Bool.and_eq_true] at hsupp
+      simp only [t_step_simp] at hsupp
       rw [licmSweep_let]
       dsimp only
       have hp' := HoistPlan.supports_node1 hplan
@@ -705,40 +694,36 @@ private theorem licmSweep_supportsSource (target : LegalTarget) {rs : List Ty}
       | some cached =>
         exact ih (Tup.levels ts nv₁) cached b env tbl _ (nv₁ + ts.length) nl₁ nv₂ nl₂ hsupp.2 hp'
       | none =>
-        dsimp only [toTFlat, TFlat.supportsSource]; simp only [Bool.and_eq_true]
+        simp only [t_step_simp]
         exact ⟨hsupp.1,
           ih (Tup.levels ts nv₁) (freshGVals ts (Tup.levels ts nv₂) b)
             (b + ts.length) _ tbl _ (nv₁ + ts.length) nl₁ (nv₂ + ts.length) nl₂ hsupp.2 hp'⟩
   | roAddr _ _ ih =>
     intro b env tbl plan nv₁ nl₁ nv₂ nl₂ hsupp hplan
-    dsimp only [toTFlat, TFlat.supportsSource] at hsupp
-    dsimp only [licmSweep, toTFlat, TFlat.supportsSource]
+    dsimp only [licmSweep]; simp only [t_step_simp] at hsupp ⊢
     exact ih nv₁ (nv₂, b) (b + 1) _ tbl _ (nv₁ + 1) nl₁ (nv₂ + 1) nl₂ hsupp
       (HoistPlan.supports_node1 hplan)
-  | load t _ _ ih =>
+  | load _ _ _ ih =>
     intro b env tbl plan nv₁ nl₁ nv₂ nl₂ hsupp hplan
-    dsimp only [toTFlat, TFlat.supportsSource] at hsupp; simp only [Bool.and_eq_true] at hsupp
-    dsimp only [licmSweep, toTFlat, TFlat.supportsSource]; simp only [Bool.and_eq_true]
+    dsimp only [licmSweep]; simp only [t_step_simp] at hsupp ⊢
     exact ⟨hsupp.1, ih nv₁ (nv₂, b) (b + 1) _ tbl _ (nv₁ + 1) nl₁ (nv₂ + 1) nl₂ hsupp.2
       (HoistPlan.supports_node1 hplan)⟩
   | store _ _ _ ih =>
     intro b env tbl plan nv₁ nl₁ nv₂ nl₂ hsupp hplan
-    dsimp only [toTFlat, TFlat.supportsSource] at hsupp; simp only [Bool.and_eq_true] at hsupp
-    dsimp only [licmSweep, toTFlat, TFlat.supportsSource]; simp only [Bool.and_eq_true]
+    dsimp only [licmSweep]; simp only [t_step_simp] at hsupp ⊢
     exact ⟨hsupp.1, ih b env tbl _ nv₁ nl₁ nv₂ nl₂ hsupp.2 (HoistPlan.supports_node1 hplan)⟩
-  | call f _ _ ih =>
+  | call _ _ _ ih =>
     intro b env tbl plan nv₁ nl₁ nv₂ nl₂ hsupp hplan
-    dsimp only [toTFlat, TFlat.supportsSource] at hsupp; simp only [Bool.and_eq_true] at hsupp
-    dsimp only [licmSweep, toTFlat, TFlat.supportsSource]; simp only [Bool.and_eq_true]
+    dsimp only [licmSweep]; simp only [t_step_simp] at hsupp ⊢
     exact ⟨hsupp.1,
       ih (Tup.levels _ nv₁) (freshGVals _ (Tup.levels _ nv₂) b) (b + _) _ tbl _
         (nv₁ + _) nl₁ (nv₂ + _) nl₂ hsupp.2 (HoistPlan.supports_node1 hplan)⟩
   | callTable _ _ _ _ _ =>
     intro _ _ _ _ _ _ _ _ hsupp _
-    dsimp only [toTFlat, TFlat.supportsSource] at hsupp; cases hsupp
+    dsimp only [toTFlat] at hsupp; simp only [t_step_simp] at hsupp; cases hsupp
   | @stackalloc _ _ _ _ ts _ _ _ _ _ _ ihb ihk =>
     intro b env tbl plan nv₁ nl₁ nv₂ nl₂ hsupp hplan
-    dsimp only [toTFlat, TFlat.supportsSource] at hsupp; simp only [Bool.and_eq_true] at hsupp
+    simp only [t_step_simp] at hsupp
     have hp2 :
         let p := match plan with | .node2 pt pe => (pt, pe) | _ => (.leaf, .leaf)
         p.1.supports target = true ∧ p.2.supports target = true := by
@@ -747,14 +732,14 @@ private theorem licmSweep_supportsSource (target : LegalTarget) {rs : List Ty}
       · exact ⟨trivial, trivial⟩
       · exact hplan
       · exact ⟨trivial, trivial⟩
-    dsimp only [licmSweep, toTFlat, TFlat.supportsSource]; simp only [Bool.and_eq_true]
-    exact ⟨⟨hsupp.1.1,
-      ihb nv₁ (nv₂, b) 0 0 (b + 1) _ tbl _ (nv₁ + 1) 1 (nv₂ + 1) 1 hsupp.1.2 hp2.1⟩,
+    dsimp only [licmSweep]; simp only [t_step_simp]
+    exact ⟨hsupp.1,
+      ihb nv₁ (nv₂, b) 0 0 (b + 1) _ tbl _ (nv₁ + 1) 1 (nv₂ + 1) 1 hsupp.2.1 hp2.1,
       ihk (Tup.levels ts nv₁) (freshGVals ts (Tup.levels ts nv₂) b) (b + ts.length) _ tbl _
-        (nv₁ + ts.length) nl₁ (nv₂ + ts.length) nl₂ hsupp.2 hp2.2⟩
+        (nv₁ + ts.length) nl₁ (nv₂ + ts.length) nl₂ hsupp.2.2 hp2.2⟩
   | jnz _ _ _ iht ihe =>
     intro b env tbl plan nv₁ nl₁ nv₂ nl₂ hsupp hplan
-    dsimp only [toTFlat, TFlat.supportsSource] at hsupp; simp only [Bool.and_eq_true] at hsupp
+    simp only [t_step_simp] at hsupp
     have hp2 :
         let p := match plan with | .node2 pt pe => (pt, pe) | _ => (.leaf, .leaf)
         p.1.supports target = true ∧ p.2.supports target = true := by
@@ -763,8 +748,7 @@ private theorem licmSweep_supportsSource (target : LegalTarget) {rs : List Ty}
       · exact ⟨trivial, trivial⟩
       · exact hplan
       · exact ⟨trivial, trivial⟩
-    dsimp only [licmSweep, toTFlat, TFlat.supportsSource]
-    rw [Bool.and_eq_true]
+    dsimp only [licmSweep]; simp only [t_step_simp]
     exact ⟨iht b env tbl _ nv₁ nl₁ nv₂ nl₂ hsupp.1 hp2.1,
            ihe b env tbl _ nv₁ nl₁ nv₂ nl₂ hsupp.2 hp2.2⟩
   | jump _ _ =>

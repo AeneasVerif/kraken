@@ -40,6 +40,16 @@ open Std Std.ExtHashMap LeanQbe.T
     array (t := i64) a xs = array64 a xs :=
   (array64_eq_array a xs).symm
 
+@[framecalc norm] theorem cell_f64_eq (a v : BitVec 64) :
+    cell (t := f64) a v = cell64 a v := by
+  unfold cell cell64; rfl
+
+@[framecalc norm] theorem array_f64_eq (a : BitVec 64) (xs : List (BitVec 64)) :
+    array (t := f64) a xs = array64 a xs := by
+  induction xs generalizing a with
+  | nil => rfl
+  | cons x xs ih => simp only [array, array64, cell_f64_eq, ih]; rfl
+
 /-! ## Cells of 8, 16, and 32 bits -/
 
 private theorem cell_bits_eq_bytes (n k : Nat) (hn : n = 8 * k) (a : BitVec 64) (v : BitVec n) :

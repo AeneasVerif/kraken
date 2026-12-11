@@ -743,6 +743,7 @@ public theorem encodePacket_split (p : EncPacket) :
       headOk && !(h66 && hF3 && p.opcodes == [0x0F, 0x38, 0xF6])
     | .vex3 .. => !p.opcodes.isEmpty
     | .vexAvx .. => !p.opcodes.isEmpty
+    | .evex _ _ _ _ map .. => !p.opcodes.isEmpty && map.toNat < 4
   spineOk &&
   p.srm?.all (fun (base, _) => base.toNat % 8 == 0 && base.toNat / 8 < 32) &&
   p.modrm?.all (fun (_, rm) => validRm rm) &&
@@ -756,6 +757,7 @@ public theorem encodePacket_split (p : EncPacket) :
     | _ => if h66 then 1 else 2
   | .vex3 _ _ _ _ w _ _ => if w then 3 else 2
   | .vexAvx _ _ _ _ w _ _ _ => if w then 3 else 2
+  | .evex _ _ _ _ _ w _ _ _ _ _ _ _ => if w then 3 else 2
 
 @[expose] public def PacketMatchesDesc (p : EncPacket) (isOne isRel : Bool) (d : XedFormDesc) :
     Bool :=
@@ -784,7 +786,7 @@ public theorem encodePacket_split (p : EncPacket) :
     | some (reg3, .mem _) => d.key.modIs3? == some false && d.key.regFixed?.all (· == reg3.toNat)
   let spineOk := match p.spine with
     | .legacy h66 hF3 rex? =>
-      !d.key.isVex &&
+      !d.key.isVex && !rolesUseZmm d.roles &&
       d.mapNo == expectedLegacyMap p.opcodes &&
       d.key.req66?.all (· == h66) &&
       (d.key.reqF3 == hF3) &&
@@ -812,6 +814,15 @@ public theorem encodePacket_split (p : EncPacket) :
       d.key.reqRexW?.all (· == w) &&
       d.key.vexPp == decodeVexPp pp.toNat &&
       (!d.reqNovsr || vvvv == 0#4)
+    | .evex _ r4 _ _ map w vvvv v4 pp z vl bcrc aaa =>
+      !d.key.isVex && rolesUseZmm d.roles &&
+      d.mapNo == map.toNat &&
+      d.key.req66?.isNone &&
+      !d.key.reqF3 &&
+      d.key.reqRexW?.all (· == w) &&
+      d.key.vexPp == decodeVexPp pp.toNat &&
+      (!d.reqNovsr || (vvvv == 0#4 && !v4)) &&
+      !r4 && !v4 && !z && vl == 2#2 && !bcrc && aaa == 0#3
   let dfOk := !(d.hasDf64 || d.hasForce64) ||
     ((match p.spine with | .legacy true _ _ => false | _ => true) &&
       d.key.immShape != .simmz && d.key.immShape != .uimmv)
@@ -839,6 +850,7 @@ public structure ScanMono (st stEnd : PatScanState) : Prop where
   df64 : st.hasDf64 → stEnd.hasDf64 = true
   force64 : st.hasForce64 → stEnd.hasForce64 = true
   vex : st.seenVex → stEnd.seenVex = true
+  evex : st.seenEvex → stEnd.seenEvex = true
   req66 : st.req66?.isSome → stEnd.req66? = st.req66?
   rep0 : st.seenRep0 → stEnd.seenRep0 = true ∧ stEnd.reqF3 = false
   repNot3 : st.reqNotF3 → stEnd.reqNotF3 = true ∧ stEnd.reqF3 = false
@@ -925,6 +937,8 @@ private theorem applyGuardState_mono {st st1 stEnd : PatScanState} {fld : String
     | some b => cases b <;> simp [hq] at hc heq ⊢; exact heq
   · injection hg with hg; subst hg
     have ih := hnb1 hnb; exact { ih with vex := fun _ => ih.vex rfl }
+  · injection hg with hg; subst hg
+    have ih := hnb1 hnb; exact { ih with evex := fun _ => ih.evex rfl }
   · cases hq : st.reqMap? with
     | some m0 =>
       rw [hq] at hg; dsimp only at hg
@@ -952,6 +966,15 @@ private theorem applyGuardState_mono {st st1 stEnd : PatScanState} {fld : String
     have ih := hnb1 hnb; exact { ih with novsr := fun _ => ih.novsr rfl }
   · injection hg with hg; subst hg
     have ih := hnb1 hnb; exact { ih with novsr := fun _ => ih.novsr rfl }
+  · injection hg with hg; subst hg
+    have ih := hnb1 hnb
+    exact { ih with evex := fun _ => ih.evex rfl, novsr := fun _ => ih.novsr rfl }
+  · injection hg with hg; subst hg
+    have ih := hnb1 hnb; exact { ih with evex := fun _ => ih.evex rfl }
+  · injection hg with hg; subst hg
+    have ih := hnb1 hnb; exact { ih with evex := fun _ => ih.evex rfl }
+  · injection hg with hg; subst hg
+    have ih := hnb1 hnb; exact { ih with evex := fun _ => ih.evex rfl }
 
 private theorem bool_false_of_not_true {b : Bool} (h : ¬b = true) : !b = true := by
   cases b <;> simp at h ⊢
@@ -1036,49 +1059,75 @@ public theorem scanPatToks_bits_elim {st stEnd : PatScanState}
 private theorem scanPatToks_capture_elim_priv {st stEnd : PatScanState} {fld : String}
     {bs : List XedBitVal} {rest : List XedPatTok}
     (h : scanPatToks st (.capture fld bs :: rest) = some stEnd) :
-    (∃ rp rest2 rf,
+    (∃ mid rp rest2 rf,
+      (mid = [] ∨ mid = [.guard "BCRC" .eq 0, .guard "UBIT" .eq 1]) ∧
       fld = "MOD" ∧ bs = [.b1, .b1] ∧
-      rest = [.guard "MOD" .eq 3, .capture "REG" rp, .capture "RM" [.wild, .wild, .wild]] ++ rest2 ∧
+      rest = .guard "MOD" .eq 3 :: mid ++
+        [.capture "REG" rp, .capture "RM" [.wild, .wild, .wild]] ++ rest2 ∧
       !(st.modIs3?.isSome || st.srmBase?.isSome || st.immShape != .none) = true ∧
       parseRegPat? rp = some rf ∧
-      scanPatToks { st with modIs3? := some true, regFixed? := rf } rest2 = some stEnd) ∨
-    (∃ rp rest2 rf,
+      scanPatToks { st with
+        seenEvex := st.seenEvex || !mid.isEmpty
+        modIs3? := some true, regFixed? := rf } rest2 = some stEnd) ∨
+    (∃ mid rp rest2 rf,
+      (mid = [] ∨ mid = [.guard "UBIT" .eq 1]) ∧
       fld = "MOD" ∧ bs = [.wild, .wild] ∧
-      rest = [.guard "MOD" .neq 3, .capture "REG" rp,
-        .capture "RM" [.wild, .wild, .wild]] ++ rest2 ∧
+      rest = .guard "MOD" .neq 3 :: mid ++
+        [.capture "REG" rp, .capture "RM" [.wild, .wild, .wild]] ++ rest2 ∧
       !(st.modIs3?.isSome || st.srmBase?.isSome || st.immShape != .none) = true ∧
       parseRegPat? rp = some rf ∧
-      scanPatToks { st with modIs3? := some false, regFixed? := rf } rest2 = some stEnd) := by
+      scanPatToks { st with
+        seenEvex := st.seenEvex || !mid.isEmpty
+        modIs3? := some false, regFixed? := rf } rest2 = some stEnd) := by
   pm_elim_some h
   · dsimp only [bind, Option.bind] at h
     rcases Option.bind_eq_some_iff.mp h with ⟨rf, hp, hrec⟩
     try dsimp only at hrec
     rw [scanPatToks_brec_eq] at hrec
-    exact Or.inl ⟨_, _, rf, rfl, rfl, rfl, bool_false_of_not_true hc, hp,
-      scanPatToks_go_fst hrec⟩
+    exact Or.inl ⟨[], _, _, rf, Or.inl rfl, rfl, rfl, rfl,
+      bool_false_of_not_true hc, hp, by simpa using scanPatToks_go_fst hrec⟩
   · dsimp only [bind, Option.bind] at h
     rcases Option.bind_eq_some_iff.mp h with ⟨rf, hp, hrec⟩
     try dsimp only at hrec
     rw [scanPatToks_brec_eq] at hrec
-    exact Or.inr ⟨_, _, rf, rfl, rfl, rfl, bool_false_of_not_true hc, hp,
-      scanPatToks_go_fst hrec⟩
+    exact Or.inl ⟨[.guard "BCRC" .eq 0, .guard "UBIT" .eq 1], _, _, rf, Or.inr rfl, rfl, rfl, rfl,
+      bool_false_of_not_true hc, hp, by simpa using scanPatToks_go_fst hrec⟩
+  · dsimp only [bind, Option.bind] at h
+    rcases Option.bind_eq_some_iff.mp h with ⟨rf, hp, hrec⟩
+    try dsimp only at hrec
+    rw [scanPatToks_brec_eq] at hrec
+    exact Or.inr ⟨[], _, _, rf, Or.inl rfl, rfl, rfl, rfl,
+      bool_false_of_not_true hc, hp, by simpa using scanPatToks_go_fst hrec⟩
+  · dsimp only [bind, Option.bind] at h
+    rcases Option.bind_eq_some_iff.mp h with ⟨rf, hp, hrec⟩
+    try dsimp only at hrec
+    rw [scanPatToks_brec_eq] at hrec
+    exact Or.inr ⟨[.guard "UBIT" .eq 1], _, _, rf, Or.inr rfl, rfl, rfl, rfl,
+      bool_false_of_not_true hc, hp, by simpa using scanPatToks_go_fst hrec⟩
 
 public theorem scanPatToks_capture_elim {st stEnd : PatScanState} {fld : String}
     {bs : List XedBitVal} {rest : List XedPatTok}
     (h : scanPatToks st (.capture fld bs :: rest) = some stEnd) :
-    (∃ rp rest2 rf,
+    (∃ mid rp rest2 rf,
+      (mid = [] ∨ mid = [.guard "BCRC" .eq 0, .guard "UBIT" .eq 1]) ∧
       fld = "MOD" ∧ bs = [.b1, .b1] ∧
-      rest = [.guard "MOD" .eq 3, .capture "REG" rp, .capture "RM" [.wild, .wild, .wild]] ++ rest2 ∧
+      rest = .guard "MOD" .eq 3 :: mid ++
+        [.capture "REG" rp, .capture "RM" [.wild, .wild, .wild]] ++ rest2 ∧
       !(st.modIs3?.isSome || st.srmBase?.isSome || st.immShape != .none) = true ∧
       parseRegPat? rp = some rf ∧
-      scanPatToks { st with modIs3? := some true, regFixed? := rf } rest2 = some stEnd) ∨
-    (∃ rp rest2 rf,
+      scanPatToks { st with
+        seenEvex := st.seenEvex || !mid.isEmpty
+        modIs3? := some true, regFixed? := rf } rest2 = some stEnd) ∨
+    (∃ mid rp rest2 rf,
+      (mid = [] ∨ mid = [.guard "UBIT" .eq 1]) ∧
       fld = "MOD" ∧ bs = [.wild, .wild] ∧
-      rest = [.guard "MOD" .neq 3, .capture "REG" rp,
-        .capture "RM" [.wild, .wild, .wild]] ++ rest2 ∧
+      rest = .guard "MOD" .neq 3 :: mid ++
+        [.capture "REG" rp, .capture "RM" [.wild, .wild, .wild]] ++ rest2 ∧
       !(st.modIs3?.isSome || st.srmBase?.isSome || st.immShape != .none) = true ∧
       parseRegPat? rp = some rf ∧
-      scanPatToks { st with modIs3? := some false, regFixed? := rf } rest2 = some stEnd) :=
+      scanPatToks { st with
+        seenEvex := st.seenEvex || !mid.isEmpty
+        modIs3? := some false, regFixed? := rf } rest2 = some stEnd) :=
   scanPatToks_capture_elim_priv h
 
 private theorem scanPatToks_mono_priv :
@@ -1090,7 +1139,7 @@ private theorem scanPatToks_mono_priv :
   | st, [], stEnd, hnb, _, h => by
     change some st = some stEnd at h; injection h with h; subst h
     refine ⟨⟨[], by simp⟩, fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ => ⟨rfl, rfl⟩,
-      fun _ => ⟨rfl, rfl⟩, id, fun _ => rfl, fun _ => rfl, id, id, id, fun _ => rfl,
+      fun _ => ⟨rfl, rfl⟩, id, fun _ => rfl, fun _ => rfl, id, id, id, id, fun _ => rfl,
       fun h0 => ⟨h0, ?_⟩, fun h0 => ⟨h0, ?_⟩, id, fun _ => rfl, fun _ => rfl,
       fun h0 => ⟨h0, rfl⟩, fun h0 => ⟨h0, rfl⟩, id, id, id, id⟩
     · simp only [h0, Bool.true_or, Bool.true_and, Bool.not_eq_true'] at hnb; exact hnb
@@ -1144,12 +1193,18 @@ private theorem scanPatToks_mono_priv :
             rcases hbad with ((h1 | h2) | h3) | h4 <;> simp_all }
     | capture fld bs =>
       rcases scanPatToks_capture_elim_priv h with
-        ⟨rp, rest2, rf, _, _, _, hok, _, hrec⟩ | ⟨rp, rest2, rf, _, _, _, hok, _, hrec⟩
-      · have ih := (scanPatToks_mono_priv · · hrec) hnb (fun _ => rfl)
+        ⟨mid, rp, rest2, rf, hmid, _, _, hrest, hok, _, hrec⟩ |
+        ⟨mid, rp, rest2, rf, hmid, _, _, hrest, hok, _, hrec⟩
+      · have ih : ScanMono { st with
+            seenEvex := st.seenEvex || !mid.isEmpty
+            modIs3? := some true, regFixed? := rf } stEnd := by
+          rcases hmid with rfl | rfl <;>
+            (subst hrest; exact scanPatToks_mono_priv hnb (fun _ => rfl) hrec)
         have hopEq := ih.opFrozen (by simp)
         have hsrmEq := ih.srmFrozen (by simp)
         simp only [Bool.not_eq_true', decide_eq_false_iff_not, Bool.or_eq_true, not_or] at hok
         exact { ih with
+          evex := fun hev => ih.evex (by simp [hev])
           opPrefix := ⟨[], by simpa using hopEq⟩
           opFrozen := fun _ => hopEq
           srmEq := fun _ => hsrmEq
@@ -1163,11 +1218,16 @@ private theorem scanPatToks_mono_priv :
             · exact hok.1.1 (hmnt h2)
             · exact hok.2 h3
           modrmNtFrozen := fun him => absurd him hok.2 }
-      · have ih := (scanPatToks_mono_priv · · hrec) hnb (fun _ => rfl)
+      · have ih : ScanMono { st with
+            seenEvex := st.seenEvex || !mid.isEmpty
+            modIs3? := some false, regFixed? := rf } stEnd := by
+          rcases hmid with rfl | rfl <;>
+            (subst hrest; exact scanPatToks_mono_priv hnb (fun _ => rfl) hrec)
         have hopEq := ih.opFrozen (by simp)
         have hsrmEq := ih.srmFrozen (by simp)
         simp only [Bool.not_eq_true', decide_eq_false_iff_not, Bool.or_eq_true, not_or] at hok
         exact { ih with
+          evex := fun hev => ih.evex (by simp [hev])
           opPrefix := ⟨[], by simpa using hopEq⟩
           opFrozen := fun _ => hopEq
           srmEq := fun _ => hsrmEq
@@ -1197,6 +1257,17 @@ private theorem scanPatToks_mono_priv :
         if !st.hasDf64 then none else scanPatToks st rest
       else if nm == "BRANCH_HINT" || nm == "CET_NO_TRACK" || nm == "REMOVE_SEGMENT" then
         scanPatToks st rest
+      else if nm == "ESIZE_32_BITS" then
+        scanPatToks { st with seenEvex := true, evexEsize := 32 } rest
+      else if nm == "ESIZE_64_BITS" then
+        scanPatToks { st with seenEvex := true, evexEsize := 64 } rest
+      else if nm == "NELEM_FULL" || nm == "NELEM_FULLMEM" then
+        let ne := if st.evexEsize == 64 then 8 else 16
+        scanPatToks { st with seenEvex := true, evexNelem := ne } rest
+      else if nm == "NELEM_ONE" then
+        scanPatToks { st with seenEvex := true, evexNelem := 1 } rest
+      else if nm == "NELEM_TUPLE4" then
+        scanPatToks { st with seenEvex := true, evexNelem := 4 } rest
       else
         match ntImmShape? nm with
         | some ish =>
@@ -1267,33 +1338,70 @@ private theorem scanPatToks_mono_priv :
                       (nm == "BRANCH_HINT" || nm == "CET_NO_TRACK" || nm == "REMOVE_SEGMENT") = true
                   · rw [ite_eq_left hbh] at h; exact scanPatToks_mono_priv hnb hmnt h
                   · rw [ite_eq_right hbh] at h
-                    cases hni : ntImmShape? nm with
-                    | none => rw [hni] at h; cases h
-                    | some ish =>
-                      rw [hni] at h; dsimp only at h
-                      by_cases himm : st.immShape = .none
-                      · have himmF : (st.immShape != .none) = false := by simp [himm]
-                        simp only [himmF, Bool.false_eq_true, ↓reduceIte] at h
-                        have hishNe : ish ≠ .none := by
-                          pm_elim_some hni
-                          all_goals (injection hni with hni; subst hni; decide)
+                    by_cases he32 : nm = "ESIZE_32_BITS"
+                    · subst he32; simp only [beq_self_eq_true, ↓reduceIte] at h
+                      have ih := scanPatToks_mono_priv
+                        (st := { st with seenEvex := true, evexEsize := 32 }) hnb hmnt h
+                      exact { ih with evex := fun _ => ih.evex rfl }
+                    · have he32b : (nm == "ESIZE_32_BITS") = false := beq_false_of_ne he32
+                      simp only [he32b, Bool.false_eq_true, ↓reduceIte] at h
+                      by_cases he64 : nm = "ESIZE_64_BITS"
+                      · subst he64; simp only [beq_self_eq_true, ↓reduceIte] at h
                         have ih := scanPatToks_mono_priv
-                          (st := { st with immShape := ish }) hnb hmnt h
-                        have hopEq := ih.opFrozen (by simp [hishNe])
-                        have hsrmEq := ih.srmFrozen (by simp [hishNe])
-                        have hmodEq := ih.modFrozen (by simp [hishNe])
-                        have hntEq := ih.modrmNtFrozen (by simp [hishNe])
-                        exact { ih with
-                          opPrefix := ⟨[], by simpa using hopEq⟩
-                          opFrozen := fun _ => hopEq
-                          srmEq := fun _ => hsrmEq
-                          srmFrozen := fun _ => hsrmEq
-                          modEq := fun _ => hmodEq
-                          modFrozen := fun _ => hmodEq
-                          modrmNtFrozen := fun _ => hntEq
-                          immEq := fun hbad => by simp [himm] at hbad }
-                      · have himmT : (st.immShape != .none) = true := by simp [himm]
-                        simp only [himmT, ↓reduceIte] at h; cases h
+                          (st := { st with seenEvex := true, evexEsize := 64 }) hnb hmnt h
+                        exact { ih with evex := fun _ => ih.evex rfl }
+                      · have he64b : (nm == "ESIZE_64_BITS") = false := beq_false_of_ne he64
+                        simp only [he64b, Bool.false_eq_true, ↓reduceIte] at h
+                        by_cases hnf : (nm == "NELEM_FULL" || nm == "NELEM_FULLMEM") = true
+                        · simp only [hnf, ↓reduceIte] at h
+                          let ne := if st.evexEsize == 64 then 8 else 16
+                          have ih := scanPatToks_mono_priv
+                            (st := { st with seenEvex := true, evexNelem := ne }) hnb hmnt h
+                          exact { ih with evex := fun _ => ih.evex rfl }
+                        · have hnfb : (nm == "NELEM_FULL" || nm == "NELEM_FULLMEM") = false :=
+                            Bool.eq_false_iff.mpr hnf
+                          simp only [hnfb, Bool.false_eq_true, ↓reduceIte] at h
+                          by_cases hno : nm = "NELEM_ONE"
+                          · subst hno; simp only [beq_self_eq_true, ↓reduceIte] at h
+                            have ih := scanPatToks_mono_priv
+                              (st := { st with seenEvex := true, evexNelem := 1 }) hnb hmnt h
+                            exact { ih with evex := fun _ => ih.evex rfl }
+                          · have hnob : (nm == "NELEM_ONE") = false := beq_false_of_ne hno
+                            simp only [hnob, Bool.false_eq_true, ↓reduceIte] at h
+                            by_cases hnt4 : nm = "NELEM_TUPLE4"
+                            · subst hnt4; simp only [beq_self_eq_true, ↓reduceIte] at h
+                              have ih := scanPatToks_mono_priv
+                                (st := { st with seenEvex := true, evexNelem := 4 }) hnb hmnt h
+                              exact { ih with evex := fun _ => ih.evex rfl }
+                            · have hnt4b : (nm == "NELEM_TUPLE4") = false := beq_false_of_ne hnt4
+                              simp only [hnt4b, Bool.false_eq_true, ↓reduceIte] at h
+                              cases hni : ntImmShape? nm with
+                              | none => rw [hni] at h; cases h
+                              | some ish =>
+                                rw [hni] at h; dsimp only at h
+                                by_cases himm : st.immShape = .none
+                                · have himmF : (st.immShape != .none) = false := by simp [himm]
+                                  simp only [himmF, Bool.false_eq_true, ↓reduceIte] at h
+                                  have hishNe : ish ≠ .none := by
+                                    pm_elim_some hni
+                                    all_goals (injection hni with hni; subst hni; decide)
+                                  have ih := scanPatToks_mono_priv
+                                    (st := { st with immShape := ish }) hnb hmnt h
+                                  have hopEq := ih.opFrozen (by simp [hishNe])
+                                  have hsrmEq := ih.srmFrozen (by simp [hishNe])
+                                  have hmodEq := ih.modFrozen (by simp [hishNe])
+                                  have hntEq := ih.modrmNtFrozen (by simp [hishNe])
+                                  exact { ih with
+                                    opPrefix := ⟨[], by simpa using hopEq⟩
+                                    opFrozen := fun _ => hopEq
+                                    srmEq := fun _ => hsrmEq
+                                    srmFrozen := fun _ => hsrmEq
+                                    modEq := fun _ => hmodEq
+                                    modFrozen := fun _ => hmodEq
+                                    modrmNtFrozen := fun _ => hntEq
+                                    immEq := fun hbad => by simp [himm] at hbad }
+                                · have himmT : (st.immShape != .none) = true := by simp [himm]
+                                  simp only [himmT, ↓reduceIte] at h; cases h
 
 public theorem scanPatToks_mono :
     ∀ {st : PatScanState} {toks : List XedPatTok} {stEnd : PatScanState},
@@ -1306,7 +1414,7 @@ public theorem scanPatToks_mono :
 @[expose] public def spineFieldNames : List String :=
   [ "MODE", "REX2", "REXB4", "LOCK", "ASZ", "SEG_OVD", "LZCNT", "TZCNT", "OSZ", "PREFIX66",
     "REP", "REX", "REXW", "REXR", "REXX", "REXB", "VEXVALID", "MAP", "VEX_PREFIX",
-    "VL", "VEXDEST3", "VEXDEST210" ]
+    "VL", "VEXDEST3", "VEXDEST210", "REXR4", "UBIT", "ZEROING", "BCRC", "VEXDEST4", "MASK" ]
 
 @[expose] public def SpineEnvInv (p : EncPacket) (checkEosz : Bool) (env : FieldEnv)
     (imm66 : Bool := false) : Prop :=
@@ -1353,6 +1461,23 @@ public theorem scanPatToks_mono :
     env.get "REXB" = (if b then 1 else 0) ∧
     env.get "VEXDEST3" = ((15 - vvvv.toNat) / 8) % 2 ∧
     env.get "VEXDEST210" = (15 - vvvv.toNat) % 8
+  | .evex r r4 x b map w vvvv v4 pp z vl bcrc aaa =>
+    env.get "VEXVALID" = 2 ∧ env.get "MAP" = map.toNat ∧
+    (env.get "VL" = vl.toNat ∧ env.get "PREFIX66" = 0) ∧
+    env.get "OSZ" = 0 ∧ env.get "REP" = 0 ∧ env.get "REX" = 0 ∧
+    env.get "VEX_PREFIX" = decodeVexPp pp.toNat ∧
+    env.get "REXW" = (if w then 1 else 0) ∧
+    env.get "REXR" = (if r then 1 else 0) ∧
+    env.get "REXR4" = (if r4 then 1 else 0) ∧
+    env.get "REXX" = (if x then 1 else 0) ∧
+    env.get "REXB" = (if b then 1 else 0) ∧
+    env.get "VEXDEST3" = ((15 - vvvv.toNat) / 8) % 2 ∧
+    env.get "VEXDEST210" = (15 - vvvv.toNat) % 8 ∧
+    env.get "VEXDEST4" = (if v4 then 1 else 0) ∧
+    env.get "UBIT" = 1 ∧
+    env.get "ZEROING" = (if z then 1 else 0) ∧
+    env.get "BCRC" = (if bcrc then 1 else 0) ∧
+    env.get "MASK" = aaa.toNat
 
 private theorem spineEnvInv_set_priv {p : EncPacket} {ce imm66 : Bool} {env : FieldEnv}
     (h : SpineEnvInv p ce env imm66) {k : String} (hk : k ∉ spineFieldNames)
@@ -1416,6 +1541,30 @@ private theorem spineEnvInv_set_priv {p : EncPacket} {ce imm66 : Bool} {env : Fi
       by rw [hget "REXB" (by decide)]; exact hb,
       by rw [hget "VEXDEST3" (by decide)]; exact hd3,
       by rw [hget "VEXDEST210" (by decide)]; exact hd210⟩
+  | evex r r4 x b map w vvvv v4 pp z vl bcrc aaa =>
+    rw [hs] at hsp
+    rcases hsp with ⟨hvv, hmp, ⟨hvl, hp66⟩, hosz, hrep, hrex, hvpp, hw, hr, hr4, hx, hb,
+      hd3, hd210, hv4, hub, hz, hbc, hmsk⟩
+    exact ⟨by rw [hget "VEXVALID" (by decide)]; exact hvv,
+      by rw [hget "MAP" (by decide)]; exact hmp,
+      ⟨by rw [hget "VL" (by decide)]; exact hvl,
+       by rw [hget "PREFIX66" (by decide)]; exact hp66⟩,
+      by rw [hget "OSZ" (by decide)]; exact hosz,
+      by rw [hget "REP" (by decide)]; exact hrep,
+      by rw [hget "REX" (by decide)]; exact hrex,
+      by rw [hget "VEX_PREFIX" (by decide)]; exact hvpp,
+      by rw [hget "REXW" (by decide)]; exact hw,
+      by rw [hget "REXR" (by decide)]; exact hr,
+      by rw [hget "REXR4" (by decide)]; exact hr4,
+      by rw [hget "REXX" (by decide)]; exact hx,
+      by rw [hget "REXB" (by decide)]; exact hb,
+      by rw [hget "VEXDEST3" (by decide)]; exact hd3,
+      by rw [hget "VEXDEST210" (by decide)]; exact hd210,
+      by rw [hget "VEXDEST4" (by decide)]; exact hv4,
+      by rw [hget "UBIT" (by decide)]; exact hub,
+      by rw [hget "ZEROING" (by decide)]; exact hz,
+      by rw [hget "BCRC" (by decide)]; exact hbc,
+      by rw [hget "MASK" (by decide)]; exact hmsk⟩
 
 public theorem spineEnvInv_set {p : EncPacket} {ce imm66 : Bool} {env : FieldEnv}
     (h : SpineEnvInv p ce env imm66) {k : String} (hk : k ∉ spineFieldNames)
@@ -1646,16 +1795,87 @@ private theorem decodeVex3_fields (r x b : Bool) (mmmmm : BitVec 5)
   exact ⟨hm2, hrex2, hlock, hosz, hrep, hlz, htz, heosz, hvv, hmp, hrw, hrr, hrx, hrb,
     hv3, hv210, hvpp, hvl, hrex, hdisp, hdw⟩
 
+private theorem decodeEvex_fields (r r4 x b : Bool) (map : BitVec 3) (w : Bool)
+    (vvvv : BitVec 4) (v4 : Bool) (pp : BitVec 2)
+    (z : Bool) (vl : BitVec 2) (bcrc : Bool) (aaa : BitVec 3) (hmap : map.toNat < 4) :
+    let env := decodeEvex
+      (((FieldEnv.empty.set "MODE" 2).set "LZCNT" 1).set "TZCNT" 1)
+      (UInt8.ofNat ((if r then 0 else 1) * 128 + (if x then 0 else 1) * 64 +
+        (if b then 0 else 1) * 32 + (if r4 then 0 else 1) * 16 + map.toNat))
+      (UInt8.ofNat ((if w then 128 else 0) + (15 - vvvv.toNat) * 8 + 4 + pp.toNat))
+      (UInt8.ofNat ((if z then 128 else 0) + vl.toNat * 32 +
+        (if bcrc then 16 else 0) + (if v4 then 0 else 1) * 8 + aaa.toNat))
+    env.get "MODE" = 2 ∧ (env.get "REX2" = 0 ∧ env.get "REXB4" = 0) ∧
+    (env.get "LOCK" = 0 ∧ env.get "ASZ" = 0 ∧ env.get "SEG_OVD" = 0) ∧
+    env.get "OSZ" = 0 ∧ env.get "REP" = 0 ∧
+    env.get "LZCNT" = 1 ∧ env.get "TZCNT" = 1 ∧
+    env.get "EOSZ" = (if w then 3 else 2) ∧
+    env.get "VEXVALID" = 2 ∧ env.get "MAP" = map.toNat ∧
+    env.get "REXW" = (if w then 1 else 0) ∧
+    env.get "REXR" = (if r then 1 else 0) ∧
+    env.get "REXR4" = (if r4 then 1 else 0) ∧
+    env.get "REXX" = (if x then 1 else 0) ∧
+    env.get "REXB" = (if b then 1 else 0) ∧
+    env.get "VEXDEST3" = ((15 - vvvv.toNat) / 8) % 2 ∧
+    env.get "VEXDEST210" = (15 - vvvv.toNat) % 8 ∧
+    env.get "VEXDEST4" = (if v4 then 1 else 0) ∧
+    env.get "UBIT" = 1 ∧
+    env.get "VEX_PREFIX" = decodeVexPp pp.toNat ∧
+    env.get "ZEROING" = (if z then 1 else 0) ∧
+    env.get "VL" = vl.toNat ∧
+    env.get "BCRC" = (if bcrc then 1 else 0) ∧
+    env.get "MASK" = aaa.toNat ∧
+    env.get "REX" = 0 ∧ env.get "PREFIX66" = 0 ∧
+    env.get "DISP" = 0 ∧ env.get "DISP_WIDTH" = 0 := by
+  intro env
+  have hv := vvvv.isLt; have hp := pp.isLt; have hvl := vl.isLt; have ha := aaa.isLt
+  have hp0lt : (if r then 0 else 1) * 128 + (if x then 0 else 1) * 64 +
+      (if b then 0 else 1) * 32 + (if r4 then 0 else 1) * 16 + map.toNat < 256 := by
+    cases r <;> cases x <;> cases b <;> cases r4 <;> simp <;> omega
+  have hp1lt : (if w then 128 else 0) + (15 - vvvv.toNat) * 8 + 4 + pp.toNat < 256 := by
+    cases w <;> simp <;> omega
+  have hp2lt : (if z then 128 else 0) + vl.toNat * 32 +
+      (if bcrc then 16 else 0) + (if v4 then 0 else 1) * 8 + aaa.toNat < 256 := by
+    cases z <;> cases bcrc <;> cases v4 <;> simp <;> omega
+  have hp0n := toNat_ofNat_lt_256 hp0lt
+  have hp1n := toNat_ofNat_lt_256 hp1lt
+  have hp2n := toNat_ofNat_lt_256 hp2lt
+  dsimp only [env, decodeEvex, setLong64Sizes]
+  simp only [FieldEnv.get_set_iff, FieldEnv.get_empty, beq_iff_eq, String.reduceEq,
+    ↓reduceIte, beq_self_eq_true, hp0n, hp1n, hp2n]
+  refine ⟨trivial, ⟨trivial, trivial⟩, ⟨trivial, trivial, trivial⟩, trivial, trivial, trivial,
+    trivial, ?_, trivial, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    trivial, trivial, trivial, trivial⟩
+  · cases w <;> simp <;> omega
+  · cases r <;> cases x <;> cases b <;> cases r4 <;> simp <;> omega
+  · cases w <;> simp <;> omega
+  · cases r <;> cases x <;> cases b <;> cases r4 <;> simp <;> omega
+  · cases r <;> cases x <;> cases b <;> cases r4 <;> simp <;> omega
+  · cases r <;> cases x <;> cases b <;> cases r4 <;> simp <;> omega
+  · cases r <;> cases x <;> cases b <;> cases r4 <;> simp <;> omega
+  · cases w <;> simp <;> omega
+  · cases w <;> simp <;> omega
+  · cases z <;> cases bcrc <;> cases v4 <;> simp <;> omega
+  · cases w <;> simp <;> omega
+  · cases w <;> simp <;> congr 1 <;> omega
+  · cases z <;> cases bcrc <;> cases v4 <;> simp <;> omega
+  · cases z <;> cases bcrc <;> cases v4 <;> simp <;> omega
+  · cases z <;> cases bcrc <;> cases v4 <;> simp <;> omega
+  · cases z <;> cases bcrc <;> cases v4 <;> simp <;> omega
+
 private theorem evalSpinePrefix_of_validPacket_priv (p : EncPacket) (tail : List UInt8)
     (hval : validPacket p = true) :
     ∃ (sp : XedSpace) (mp : Nat) (env₁ : FieldEnv),
       evalSpinePrefix (ByteArray.mk (encodePacket p ++ tail).toArray) =
         some (sp, mp, env₁, (encodeSpine p.spine).length) ∧
-      sp = (match p.spine with | .legacy .. => .legacy | .vex3 .. => .vex | .vexAvx .. => .vex) ∧
+      sp = (match p.spine with
+            | .legacy .. => .legacy | .vex3 .. => .vex | .vexAvx .. => .vex
+            | .evex .. => .evex) ∧
       mp = (match p.spine with
             | .legacy .. => expectedLegacyMap p.opcodes
             | .vex3 _ _ _ mmmmm _ _ _ => mmmmm.toNat
-            | .vexAvx _ _ _ mmmmm _ _ _ _ => mmmmm.toNat) ∧
+            | .vexAvx _ _ _ mmmmm _ _ _ _ => mmmmm.toNat
+            | .evex _ _ _ _ map _ _ _ _ _ _ _ _ => map.toNat) ∧
       SpineEnvInv p true env₁ ∧
       env₁.get "DISP" = 0 ∧ env₁.get "DISP_WIDTH" = 0 := by
   have henc : encodePacket p ++ tail =
@@ -1761,17 +1981,47 @@ private theorem evalSpinePrefix_of_validPacket_priv (p : EncPacket) (tail : List
     · intro _; rw [hsp]; dsimp only [expectedEosz]; exact heosz
     · rw [hsp]
       exact ⟨hvv, hmp, ⟨hvl, rfl⟩, hosz, hrep, hrex, hpp, hrw, hrr, hrx, hrb, hv3, hv210⟩
+  | evex r r4 x b map w vvvv v4 pp z vl bcrc aaa =>
+    have hmapLt : map.toNat < 4 := by
+      unfold validPacket at hval
+      rw [hsp] at hval
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hval
+      exact hval.1.1.1.2
+    rw [henc, hsp]
+    have hev := evalSpinePrefix_evex r r4 x b map w vvvv v4 pp z vl bcrc aaa hmapLt
+      (p.opcodes ++ srmBytes p ++ modrmHeadBytes p ++ modrmTailBytes p ++ encodeImm p.imm ++ tail)
+    dsimp only at hev
+    have hf := decodeEvex_fields r r4 x b map w vvvv v4 pp z vl bcrc aaa hmapLt
+    dsimp only at hf
+    rcases hf with ⟨hm2, hrex2, hlock, hosz, hrep, hlz, htz, heosz, hvv, hmp, hrw, hrr, hrr4,
+      hrx, hrb, hv3, hv210, hv4, hub, hpp, hz, hvl, hbc, hmsk, hrex, hp66, hdisp, hdw⟩
+    refine ⟨.evex, map.toNat,
+      decodeEvex (((FieldEnv.empty.set "MODE" 2).set "LZCNT" 1).set "TZCNT" 1)
+        (UInt8.ofNat ((if r then 0 else 1) * 128 + (if x then 0 else 1) * 64 +
+          (if b then 0 else 1) * 32 + (if r4 then 0 else 1) * 16 + map.toNat))
+        (UInt8.ofNat ((if w then 128 else 0) + (15 - vvvv.toNat) * 8 + 4 + pp.toNat))
+        (UInt8.ofNat ((if z then 128 else 0) + vl.toNat * 32 +
+          (if bcrc then 16 else 0) + (if v4 then 0 else 1) * 8 + aaa.toNat)),
+      hev, rfl, rfl, ?_, hdisp, hdw⟩
+    refine ⟨hm2, hrex2, hlock, hlz, htz, ?_, ?_⟩
+    · intro _; rw [hsp]; dsimp only [expectedEosz]; exact heosz
+    · rw [hsp]
+      exact ⟨hvv, hmp, ⟨hvl, hp66⟩, hosz, hrep, hrex, hpp, hrw, hrr, hrr4, hrx, hrb,
+        hv3, hv210, hv4, hub, hz, hbc, hmsk⟩
 
 public theorem evalSpinePrefix_of_validPacket (p : EncPacket) (tail : List UInt8)
     (hval : validPacket p = true) :
     ∃ (sp : XedSpace) (mp : Nat) (env₁ : FieldEnv),
       evalSpinePrefix (ByteArray.mk (encodePacket p ++ tail).toArray) =
         some (sp, mp, env₁, (encodeSpine p.spine).length) ∧
-      sp = (match p.spine with | .legacy .. => .legacy | .vex3 .. => .vex | .vexAvx .. => .vex) ∧
+      sp = (match p.spine with
+            | .legacy .. => .legacy | .vex3 .. => .vex | .vexAvx .. => .vex
+            | .evex .. => .evex) ∧
       mp = (match p.spine with
             | .legacy .. => expectedLegacyMap p.opcodes
             | .vex3 _ _ _ mmmmm _ _ _ => mmmmm.toNat
-            | .vexAvx _ _ _ mmmmm _ _ _ _ => mmmmm.toNat) ∧
+            | .vexAvx _ _ _ mmmmm _ _ _ _ => mmmmm.toNat
+            | .evex _ _ _ _ map _ _ _ _ _ _ _ _ => map.toNat) ∧
       SpineEnvInv p true env₁ ∧
       env₁.get "DISP" = 0 ∧ env₁.get "DISP_WIDTH" = 0 :=
   evalSpinePrefix_of_validPacket_priv p tail hval

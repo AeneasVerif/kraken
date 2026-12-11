@@ -8,10 +8,16 @@ public import Bao1xNetlist.JitCecCore
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.SramWrappers
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AddrMap
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Lsu
+import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AddrMap
+import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CecCore
+import LeanQbe.T.Examples.Cec.Seq.Model
+import LeanQbe.T.Examples.Cec.Seq.Aiger
+import LeanQbe.T.Examples.Quartz.Backend.WordNetlist
 import Tier1.Host.CecFdX64
 meta import Lean
 meta import LeanQbeAttest
 meta import Bao1xNetlist.JitCecCore
+meta import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CecCore
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 meta import Tier1.Host.CecFdX64
@@ -94,6 +100,9 @@ end
 
 @[expose] public section
 
+def emptyAigSeq : AigerSeq :=
+  { I := 0, L := 0, O := 0, A := 0, latchNext := #[], latchReset := #[], outs := #[], ands := #[] }
+
 /-- Multi-output sequential Quartz specification (`10` PI, `9` FF, `9` PO):
 independent 4-bit accumulating adder (`acc`/`sum`), 4-bit XOR datapath (`tag`/`xorOut`), and
 1-bit parity tracker (`parity`/`valid`) sharing async reset `rst` and clock enable `en`. -/
@@ -125,15 +134,18 @@ def dualPipeNl : ElabNetlist :=
   , piIds := #[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
   , poSigs := #[.net 14, .net 19, .net 20, .net 21, .net 22, .net 23, .net 28, .net 31, .net 34]
   , flops :=
-      #[ { instName := "tag_0", qId := 10, dSig := .net 35, enConds := enC, rst := rstC }
-       , { instName := "tag_1", qId := 11, dSig := .net 36, enConds := enC, rst := rstC }
-       , { instName := "tag_2", qId := 12, dSig := .net 37, enConds := enC, rst := rstC }
-       , { instName := "tag_3", qId := 13, dSig := .net 38, enConds := enC, rst := rstC }
-       , { instName := "par_0", qId := 14, dSig := .net 39, enConds := enC, rst := rstC }
-       , { instName := "acc_0", qId := 15, dSig := .net 40, enConds := enC, rst := rstC }
-       , { instName := "acc_1", qId := 16, dSig := .net 42, enConds := enC, rst := rstC }
-       , { instName := "acc_2", qId := 17, dSig := .net 45, enConds := enC, rst := rstC }
-       , { instName := "acc_3", qId := 18, dSig := .net 47, enConds := enC, rst := rstC } ]
+      let mkFl (nm : String) (q : NetId) (d : NetSig) : ElabFlop :=
+        { instName := nm, laneIdx := 0, qId := q, dSig := d, enConds := enC, rst := rstC,
+          rootClock := .const true, clkPol := .posedge }
+      #[ mkFl "tag_0" 10 (.net 35)
+       , mkFl "tag_1" 11 (.net 36)
+       , mkFl "tag_2" 12 (.net 37)
+       , mkFl "tag_3" 13 (.net 38)
+       , mkFl "par_0" 14 (.net 39)
+       , mkFl "acc_0" 15 (.net 40)
+       , mkFl "acc_1" 16 (.net 42)
+       , mkFl "acc_2" 17 (.net 45)
+       , mkFl "acc_3" 18 (.net 47) ]
   , drivers :=
       [ -- xorOut[0..3] = tag[0..3] ^ a[0..3]
         { outId := 19, expr := .xor (.net 10) (.net 4) }
@@ -173,9 +185,9 @@ def dualPipeNl : ElabNetlist :=
   , blackboxes := [] }
 
 def dualPipeGold : AigerSeq :=
-  (fastCompileQSeqToAigSeq qDualPipe).getD default
+  (fastCompileQSeqToAigSeq qDualPipe).getD emptyAigSeq
 def dualPipeImpl : AigerSeq :=
-  (fastElabToAigerSeq dualPipeNl).getD default
+  (fastElabToAigerSeq dualPipeNl).getD emptyAigSeq
 def dualPipeRMap : RMap := idPermRMap 9
 def dualPipeProb : CecProb :=
   (fastBuildStepMiterProb dualPipeGold dualPipeImpl dualPipeRMap).getD
@@ -280,7 +292,7 @@ theorem dualPipe_cecSeq_traceEquiv :
       (hOut : dualPipeNl.poSigs.size = [DualPipeOut.qtype.size].sum)
       (hrm' : dualPipeRMap.Wf [DualPipeIn.qtype.size].sum [DualPipeState.qtype.size].sum
         dualPipeNl.flops.size),
-      Cec.Seq.TraceEquiv
+      LeanQbe.T.Examples.Cec.Seq.TraceEquiv
         ((flattenQSeq qDualPipe).toSeqCircuit dualPipeRMap.piConsts)
         (elabToSeqCircuit dualPipeNl dualPipeRMap.piConsts)
         hIn hOut
@@ -293,7 +305,7 @@ theorem dualPipe_cecSeq_traceEquiv :
 Composed from 3 separate JIT-attested `cecFdProc` shard proofs → `StepMiter.shard_equiv_of_chunks`
 → `SingleStepEquiv` → `Quartz.Backend.TraceEquiv.traceEquiv_of_singleStepEquiv`! -/
 theorem dualPipe_bv_traceEquiv :
-    Quartz.Backend.TraceEquiv.TraceEquiv qDualPipe
+    LeanQbe.T.Examples.Quartz.Backend.TraceEquiv.TraceEquiv qDualPipe
       (elabNetStep dualPipeNl (rfl : dualPipeNl.piIds.size = DualPipeIn.qtype.size)
         (rfl : dualPipeNl.flops.size = DualPipeState.qtype.size)
         (rfl : dualPipeNl.poSigs.size = DualPipeOut.qtype.size))
@@ -312,7 +324,7 @@ theorem dualPipe_miter_equiv_coi_trimmed : MiterEquiv dualPipeProb.toMiter := by
 
 /-- Same end-to-end `TraceEquiv` driven by the parallel `runExecBatch` sharded proof. -/
 theorem dualPipe_bv_traceEquiv_batch :
-    Quartz.Backend.TraceEquiv.TraceEquiv qDualPipe
+    LeanQbe.T.Examples.Quartz.Backend.TraceEquiv.TraceEquiv qDualPipe
       (elabNetStep dualPipeNl (rfl : dualPipeNl.piIds.size = DualPipeIn.qtype.size)
         (rfl : dualPipeNl.flops.size = DualPipeState.qtype.size)
         (rfl : dualPipeNl.poSigs.size = DualPipeOut.qtype.size))
@@ -324,7 +336,7 @@ theorem dualPipe_bv_traceEquiv_batch :
 
 /-- **End-to-End Zero-Gap COI-Trimmed `TraceEquiv` (`ShardCover.MiterEquiv.of_trim_cover`):** -/
 theorem dualPipe_bv_traceEquiv_coi_trimmed :
-    Quartz.Backend.TraceEquiv.TraceEquiv qDualPipe
+    LeanQbe.T.Examples.Quartz.Backend.TraceEquiv.TraceEquiv qDualPipe
       (elabNetStep dualPipeNl (rfl : dualPipeNl.piIds.size = DualPipeIn.qtype.size)
         (rfl : dualPipeNl.flops.size = DualPipeState.qtype.size)
         (rfl : dualPipeNl.poSigs.size = DualPipeOut.qtype.size))
@@ -349,10 +361,13 @@ def fdreCosimNl : ElabNetlist where
   poSigs := #[.net 3]
   flops :=
     #[ { instName := "u_sdfcnqd"
+       , laneIdx := 0
        , qId := 3
        , dSig := .net 4
        , enConds := []
-       , rst := { kind := .async, sig? := some (.net 5), active := false, resetVal := false } } ]
+       , rst := { kind := .async, sig? := some (.net 5), active := false, resetVal := false }
+       , rootClock := .const true
+       , clkPol := .posedge } ]
   drivers :=
     [ { outId := 4, expr := .ite (.net 1) (.const true) (.net 3) } -- MUX2D(I0=Q, I1=1, S=CE)
     , { outId := 5, expr := .not (.net 2) } ]                       -- INVD(.I(R), .ZN(cdn))
@@ -365,18 +380,21 @@ def fdreCosimMutNl : ElabNetlist where
   poSigs := #[.net 3]
   flops :=
     #[ { instName := "u_sdfcnqd_mut"
+       , laneIdx := 0
        , qId := 3
        , dSig := .net 4
        , enConds := []
-       , rst := { kind := .async, sig? := some (.net 5), active := false, resetVal := false } } ]
+       , rst := { kind := .async, sig? := some (.net 5), active := false, resetVal := false }
+       , rootClock := .const true
+       , clkPol := .posedge } ]
   drivers :=
     [ { outId := 4, expr := .ite (.net 1) (.net 0) (.net 3) } -- BUG: feeds `d` instead of `1'b1`
     , { outId := 5, expr := .not (.net 2) } ]
   blackboxes := []
 
-def fdreGold : AigerSeq := (fastCompileQSeqToAigSeq qFdreCosim).getD default
-def fdreImpl : AigerSeq := (fastElabToAigerSeq fdreCosimNl).getD default
-def fdreMutImpl : AigerSeq := (fastElabToAigerSeq fdreCosimMutNl).getD default
+def fdreGold : AigerSeq := (fastCompileQSeqToAigSeq qFdreCosim).getD emptyAigSeq
+def fdreImpl : AigerSeq := (fastElabToAigerSeq fdreCosimNl).getD emptyAigSeq
+def fdreMutImpl : AigerSeq := (fastElabToAigerSeq fdreCosimMutNl).getD emptyAigSeq
 def fdreRMap : RMap := idPermRMap 1
 def fdreProb : CecProb :=
   (fastBuildStepMiterProb fdreGold fdreImpl fdreRMap).getD
@@ -431,7 +449,7 @@ theorem fdreCosim_cecSeq_traceEquiv :
       (hOut : fdreCosimNl.poSigs.size = [QType.bool.size].sum)
       (hrm' : fdreRMap.Wf [FdreIn.qtype.size].sum [FdreState.qtype.size].sum
         fdreCosimNl.flops.size),
-      Cec.Seq.TraceEquiv
+      LeanQbe.T.Examples.Cec.Seq.TraceEquiv
         ((flattenQSeq qFdreCosim).toSeqCircuit fdreRMap.piConsts)
         (elabToSeqCircuit fdreCosimNl fdreRMap.piConsts)
         hIn hOut
@@ -441,7 +459,7 @@ theorem fdreCosim_cecSeq_traceEquiv :
 
 /-- **Real Bao1x `qFdreCosim` vs `fdreCosimNl` Typed BitVec `TraceEquiv` (zero-gap).** -/
 theorem fdreCosim_bv_traceEquiv :
-    Quartz.Backend.TraceEquiv.TraceEquiv qFdreCosim
+    LeanQbe.T.Examples.Quartz.Backend.TraceEquiv.TraceEquiv qFdreCosim
       (elabNetStep fdreCosimNl (rfl : fdreCosimNl.piIds.size = FdreIn.qtype.size)
         (rfl : fdreCosimNl.flops.size = FdreState.qtype.size)
         (rfl : fdreCosimNl.poSigs.size = QType.bool.size))
@@ -517,22 +535,23 @@ def addrMapIsIoHi3Nl : ElabNetlist where
     , { outId := 6, expr := .or (.net 3) (.net 5) } ]
   blackboxes := []
 
-def addrMapCrossbarGold : AigerSeq := (fastCompileQFnsToAigSeq (@addrMapCrossbarFn)).getD default
-def addrMapCrossbarImpl : AigerSeq := (fastElabToAigerSeq addrMapCrossbarNl).getD default
-def addrMapIsIoGold : AigerSeq := (fastCompileQFnsToAigSeq (@addrMapIsIoHi3Fn)).getD default
-def addrMapIsIoImpl : AigerSeq := (fastElabToAigerSeq addrMapIsIoHi3Nl).getD default
+def addrMapCrossbarGold : AigerSeq :=
+  (fastCompileQFnsToAigSeq (@addrMapCrossbarFn)).getD emptyAigSeq
+def addrMapCrossbarImpl : AigerSeq := (fastElabToAigerSeq addrMapCrossbarNl).getD emptyAigSeq
+def addrMapIsIoGold : AigerSeq := (fastCompileQFnsToAigSeq (@addrMapIsIoHi3Fn)).getD emptyAigSeq
+def addrMapIsIoImpl : AigerSeq := (fastElabToAigerSeq addrMapIsIoHi3Nl).getD emptyAigSeq
 
 end
 
 public section
 
 theorem addrMapCrossbarFn_wf : QFns.Wf (@addrMapCrossbarFn) := by
-  intro var1 var2 fn1 fn2 γv γf
-  refine QFnsRel.retFn fun x1 x2 hx => QEExprRel.ret (decodeCrossbarAperture_rel (QExprRel.var hx))
+  dsimp only [QFns.Wf, addrMapCrossbarFn, decodeCrossbarAperture]
+  quartz_wf
 
 theorem addrMapIsIoHi3Fn_wf : QFns.Wf (@addrMapIsIoHi3Fn) := by
-  intro var1 var2 fn1 fn2 γv γf
-  refine QFnsRel.retFn fun x1 x2 hx => QEExprRel.ret (isIoRangeHi3_rel (QExprRel.var hx))
+  dsimp only [QFns.Wf, addrMapIsIoHi3Fn, isIoRangeHi3]
+  quartz_wf
 
 theorem addrMapCrossbarGold_eq :
     checkAigSeqEq (fastCompileQFnsToAigSeq (@addrMapCrossbarFn)) addrMapCrossbarGold = true := by
@@ -550,97 +569,8 @@ theorem addrMapIsIoImpl_eq :
     checkAigSeqEq (fastElabToAigerSeq addrMapIsIoHi3Nl) addrMapIsIoImpl = true := by
   decide +kernel
 
-/-- Helper tactic closing a combinational `QFns` vs `ElabNetlist` goal via `runExec cecFdProc`. -/
-private theorem comb_eval_to_quartz {In Out : QType}
-    (fs : ∀ var fn, QFns var fn In Out) (hwf : QFns.Wf fs)
-    {g0 : AigerSeq} (hg0 : checkAigSeqEq (fastCompileQFnsToAigSeq fs) g0 = true)
-    {nl : ElabNetlist} (hnlWf : fastCheckElabWf nl = true)
-    {g1 : AigerSeq} (hg1 : checkAigSeqEq (fastElabToAigerSeq nl) g1 = true)
-    (hIn : nl.piIds.size = In.size) (hReg : nl.flops.size = 0) (hOut : nl.poSigs.size = Out.size)
-    (heq : ∀ iv : Nat → Bool, g0.evalComb iv = g1.evalComb iv) :
-    ∀ (x : In.interp) (st : Bits nl.flops.size),
-      qtypeOfBits Out (Bits.cast hOut
-        (evalNetlistOut nl (Bits.cast hIn.symm (qtypeToBits In x)) st)) =
-        (fs QType.interp QType.interpFn).interp x := by
-  have hc : compileWordToAigSeq (flattenQFns fs) = some g0 :=
-    fastCompileQFnsToAigSeq_eq fs (checkAigSeqEq_sound hg0)
-  obtain ⟨hWf0, hI0, hL0, hO0, _, hCirc0⟩ :=
-    compileWordToAigSeq_sound (flattenQFns fs) (flattenQFns_checkWf fs hwf) hc
-  obtain ⟨hWf1, hI1, hL1, hO1, hCirc1⟩ :=
-    fastElabToAigerSeq_toSeqCircuit_eq hnlWf (checkAigSeqEq_sound hg1)
-  intro x st
-  let iv : Nat → Bool := fun k => if hk : k < In.size then (In.pack x).getLsbD k else false
-  have hbitEq : ∀ j : Fin Out.size,
-      evalNetlistOut nl (Bits.cast hIn.symm (qtypeToBits In x)) st (j.cast hOut.symm) =
-        ((flattenQFns fs).toSeqCircuit []).outFn (Bits.cast (sum_singleton In.size).symm
-          (qtypeToBits In x)) (Bits.zero 0) (j.cast (sum_singleton Out.size).symm) := fun j => by
-    have hEqJ := congrArg (fun xs : List Bool => xs.getD j.val false) (heq iv)
-    have hLval : (g0.evalComb iv).getD j.val false =
-        (g0.toSeqCircuit []).outFn (fun i : Fin g0.I => iv i.val) (Bits.zero g0.L)
-          ⟨j.val, by simpa [hO0] using j.isLt⟩ := by
-      have hj0 : j.val < (g0.evalComb iv).length := by simp [AigerSeq.evalComb, hO0, j.isLt]
-      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hj0, Option.getD_some]
-      simp [AigerSeq.evalComb, AigerSeq.toSeqCircuit]
-    have hRval : (g1.evalComb iv).getD j.val false =
-        (g1.toSeqCircuit []).outFn (fun i : Fin g1.I => iv i.val) (Bits.zero g1.L)
-          ⟨j.val, by rw [hO1, hOut]; exact j.isLt⟩ := by
-      have hj1 : j.val < (g1.evalComb iv).length := by
-        simp [AigerSeq.evalComb, hO1, hOut, j.isLt]
-      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hj1, Option.getD_some]
-      simp [AigerSeq.evalComb, AigerSeq.toSeqCircuit]
-    rw [hLval, hRval] at hEqJ
-    have hC0 := hCirc0 []
-    have hC1 := hCirc1 []
-    have hOut1 : (g1.toSeqCircuit []).outFn (fun i : Fin g1.I => iv i.val) (Bits.zero g1.L)
-        ⟨j.val, by rw [hO1, hOut]; exact j.isLt⟩ =
-        evalNetlistOut nl (Bits.cast hIn.symm (qtypeToBits In x)) st (j.cast hOut.symm) := by
-      have hstEq : Bits.zero g1.L = Bits.cast hL1.symm st := by
-        funext i; have := i.isLt; omega
-      have hinEq : (fun i : Fin g1.I => iv i.val) =
-          Bits.cast hI1.symm (Bits.cast hIn.symm (qtypeToBits In x)) := by
-        funext i; have hi : i.val < In.size := by omega
-        simp [iv, hi, Bits.cast, qtypeToBits]
-      rw [hstEq, hinEq]
-      cases g1 with | mk gI gL gO gA gLN gLR gOuts gAnds =>
-      dsimp only at hI1 hL1 hO1 hC1 ⊢
-      subst hI1 hL1 hO1
-      rw [hC1]; rfl
-    have hOut0 : (g0.toSeqCircuit []).outFn (fun i : Fin g0.I => iv i.val) (Bits.zero g0.L)
-        ⟨j.val, by simpa [hO0] using j.isLt⟩ =
-        ((flattenQFns fs).toSeqCircuit []).outFn
-          (Bits.cast (sum_singleton In.size).symm (qtypeToBits In x)) (Bits.zero 0)
-          (j.cast (sum_singleton Out.size).symm) := by
-      have hinEq : (fun i : Fin g0.I => iv i.val) =
-          Bits.cast hI0.symm (Bits.cast (sum_singleton In.size).symm (qtypeToBits In x)) := by
-        funext i; have hi : i.val < In.size := by simp [hI0] at *; exact i.isLt
-        simp [iv, hi, Bits.cast, qtypeToBits]
-      rw [hinEq]
-      cases g0 with | mk gI gL gO gA gLN gLR gOuts gAnds =>
-      dsimp only at hI0 hL0 hO0 hC0 ⊢
-      have hL0z : gL = 0 := by simpa using hL0
-      subst hI0 hL0z hO0
-      rw [hC0]; rfl
-    rw [← hOut1, ← hOut0, hEqJ]
-  have hflat := flattenQFns_sound fs hwf x
-  have hstep : ((flattenQFns fs).toSeqCircuit []).outFn
-      (Bits.cast (sum_singleton In.size).symm (qtypeToBits In x)) (Bits.zero 0) =
-      Bits.cast (sum_singleton Out.size).symm (qtypeToBits Out
-        ((fs QType.interp QType.interpFn).interp x)) := by
-    funext j
-    have hpackIn : packBits (ws := [In.size]) (In.pack x, ()) =
-        Bits.cast (sum_singleton In.size).symm (qtypeToBits In x) := by
-      funext i; have hi : i.val < In.size := by simpa using i.isLt
-      simp [packBits, qtypeToBits, Bits.cast, hi]
-    have hj : j.val < Out.size := by simpa using j.isLt
-    change (packBits ((flattenQFns fs).evalComb (unpackBits _))) j = _
-    rw [← hpackIn, unpackBits_packBits, hflat]
-    simp [packBits, qtypeToBits, Bits.cast, hj]
-  have hbitsEq : Bits.cast hOut (evalNetlistOut nl (Bits.cast hIn.symm (qtypeToBits In x)) st) =
-      qtypeToBits Out ((fs QType.interp QType.interpFn).interp x) := by
-    funext j
-    change evalNetlistOut nl (Bits.cast hIn.symm (qtypeToBits In x)) st (j.cast hOut.symm) = _
-    rw [hbitEq j, hstep]; rfl
-  rw [hbitsEq, qtypeOfBits_qtypeToBits]
+/-- Helper lemma closing a combinational `QFns` vs `ElabNetlist` goal via `CecCore`. -/
+private abbrev comb_eval_to_quartz := @CecCore.quartzComb_eq_elabNetlist_of_evalComb
 
 /-- **Real Bao1x `AddrMap.decodeCrossbarAperture` vs Gate-Level Netlist (`runExec cecFdProc`).** -/
 theorem addrMapCrossbar_eq_netlist :
@@ -650,7 +580,7 @@ theorem addrMapCrossbar_eq_netlist :
           (evalNetlistOut addrMapCrossbarNl
             (Bits.cast (rfl : addrMapCrossbarNl.piIds.size = (QType.bits 4).size).symm
               (qtypeToBits (.bits 4) x)) st)) =
-        (addrMapCrossbarFn QType.interp QType.interpFn).interp x := by
+        (@addrMapCrossbarFn QType.interp QType.interpFn).interp x := by
   have hWf0 : addrMapCrossbarGold.Wf :=
     (compileWordToAigSeq_sound (flattenQFns (@addrMapCrossbarFn))
       (flattenQFns_checkWf (@addrMapCrossbarFn) addrMapCrossbarFn_wf)
@@ -659,8 +589,8 @@ theorem addrMapCrossbar_eq_netlist :
     (fastElabToAigerSeq_toSeqCircuit_eq addrMapCrossbarNl_wf
       (checkAigSeqEq_sound addrMapCrossbarImpl_eq)).1
   have hComb : ∀ iv : Nat → Bool,
-      addrMapCrossbarGold.evalComb iv = addrMapCrossbarImpl.evalComb iv := by
-    jit_cecfd_comb addrMapCrossbarGold addrMapCrossbarImpl hWf0 hWf1
+      addrMapCrossbarGold.evalComb iv = addrMapCrossbarImpl.evalComb iv :=
+    (by jit_cecfd_comb addrMapCrossbarGold addrMapCrossbarImpl hWf0 hWf1)
   exact comb_eval_to_quartz (@addrMapCrossbarFn) addrMapCrossbarFn_wf
     addrMapCrossbarGold_eq addrMapCrossbarNl_wf addrMapCrossbarImpl_eq rfl rfl rfl hComb
 
@@ -672,7 +602,7 @@ theorem addrMapIsIoHi3_eq_netlist :
           (evalNetlistOut addrMapIsIoHi3Nl
             (Bits.cast (rfl : addrMapIsIoHi3Nl.piIds.size = (QType.bits 3).size).symm
               (qtypeToBits (.bits 3) x)) st)) =
-        (addrMapIsIoHi3Fn QType.interp QType.interpFn).interp x := by
+        (@addrMapIsIoHi3Fn QType.interp QType.interpFn).interp x := by
   have hWf0 : addrMapIsIoGold.Wf :=
     (compileWordToAigSeq_sound (flattenQFns (@addrMapIsIoHi3Fn))
       (flattenQFns_checkWf (@addrMapIsIoHi3Fn) addrMapIsIoHi3Fn_wf)
@@ -680,8 +610,8 @@ theorem addrMapIsIoHi3_eq_netlist :
   have hWf1 : addrMapIsIoImpl.Wf :=
     (fastElabToAigerSeq_toSeqCircuit_eq addrMapIsIoNl_wf
       (checkAigSeqEq_sound addrMapIsIoImpl_eq)).1
-  have hComb : ∀ iv : Nat → Bool, addrMapIsIoGold.evalComb iv = addrMapIsIoImpl.evalComb iv := by
-    jit_cecfd_comb addrMapIsIoGold addrMapIsIoImpl hWf0 hWf1
+  have hComb : ∀ iv : Nat → Bool, addrMapIsIoGold.evalComb iv = addrMapIsIoImpl.evalComb iv :=
+    (by jit_cecfd_comb addrMapIsIoGold addrMapIsIoImpl hWf0 hWf1)
   exact comb_eval_to_quartz (@addrMapIsIoHi3Fn) addrMapIsIoHi3Fn_wf
     addrMapIsIoGold_eq addrMapIsIoNl_wf addrMapIsIoImpl_eq rfl rfl rfl hComb
 
@@ -723,10 +653,11 @@ def lsuIsMisalignedNl : ElabNetlist where
     , { outId := 6, expr := .and (.net 4) (.net 5) } ]
   blackboxes := []
 
-def lsuByteMaskGold : AigerSeq := (fastCompileQFnsToAigSeq lsuByteMaskMod.body).getD default
-def lsuByteMaskImpl : AigerSeq := (fastElabToAigerSeq lsuByteMaskNl).getD default
-def lsuMisalignedGold : AigerSeq := (fastCompileQFnsToAigSeq lsuIsMisalignedMod.body).getD default
-def lsuMisalignedImpl : AigerSeq := (fastElabToAigerSeq lsuIsMisalignedNl).getD default
+def lsuByteMaskGold : AigerSeq := (fastCompileQFnsToAigSeq lsuByteMaskMod.body).getD emptyAigSeq
+def lsuByteMaskImpl : AigerSeq := (fastElabToAigerSeq lsuByteMaskNl).getD emptyAigSeq
+def lsuMisalignedGold : AigerSeq :=
+  (fastCompileQFnsToAigSeq lsuIsMisalignedMod.body).getD emptyAigSeq
+def lsuMisalignedImpl : AigerSeq := (fastElabToAigerSeq lsuIsMisalignedNl).getD emptyAigSeq
 
 end
 
@@ -764,8 +695,8 @@ theorem lsuByteMask_eq_netlist :
   have hWf1 : lsuByteMaskImpl.Wf :=
     (fastElabToAigerSeq_toSeqCircuit_eq lsuByteMaskNl_wf
       (checkAigSeqEq_sound lsuByteMaskImpl_eq)).1
-  have hComb : ∀ iv : Nat → Bool, lsuByteMaskGold.evalComb iv = lsuByteMaskImpl.evalComb iv := by
-    jit_cecfd_comb lsuByteMaskGold lsuByteMaskImpl hWf0 hWf1
+  have hComb : ∀ iv : Nat → Bool, lsuByteMaskGold.evalComb iv = lsuByteMaskImpl.evalComb iv :=
+    (by jit_cecfd_comb lsuByteMaskGold lsuByteMaskImpl hWf0 hWf1)
   exact comb_eval_to_quartz lsuByteMaskMod.body lsuByteMaskMod_wf
     lsuByteMaskGold_eq lsuByteMaskNl_wf lsuByteMaskImpl_eq rfl rfl rfl hComb
 
@@ -786,8 +717,8 @@ theorem lsuIsMisaligned_eq_netlist :
     (fastElabToAigerSeq_toSeqCircuit_eq lsuMisalignedNl_wf
       (checkAigSeqEq_sound lsuMisalignedImpl_eq)).1
   have hComb : ∀ iv : Nat → Bool,
-      lsuMisalignedGold.evalComb iv = lsuMisalignedImpl.evalComb iv := by
-    jit_cecfd_comb lsuMisalignedGold lsuMisalignedImpl hWf0 hWf1
+      lsuMisalignedGold.evalComb iv = lsuMisalignedImpl.evalComb iv :=
+    (by jit_cecfd_comb lsuMisalignedGold lsuMisalignedImpl hWf0 hWf1)
   exact comb_eval_to_quartz lsuIsMisalignedMod.body lsuIsMisalignedMod_wf
     lsuMisalignedGold_eq lsuMisalignedNl_wf lsuMisalignedImpl_eq rfl rfl rfl hComb
 

@@ -27,28 +27,17 @@ namespace LeanQbe.T
 namespace OptFlatLoadGather
 
 open OptFlatPlanKit
+open PassFlatKit (listGet?_pushTypes_right ctxTypes_listGet?_rev lookupV_lt)
 
-public theorem ctxTypes_listGet? {α : Type} {f : α → Type} :
-    {Γ : List α} → {vs : List ((a : α) × f a)} → CtxTypes Γ vs →
-    ∀ {i : Nat} {a : α}, listGet? Γ i = some a →
-    ∃ v : f a, listGet? vs i = some ⟨a, v⟩ ∧ i < vs.length
-  | [], [], .nil, _, _, h => nomatch h
-  | a :: _, ⟨_, v⟩ :: vs, .cons _, 0, _, h => by
-    dsimp only [listGet?] at h; cases h
-    exact ⟨v, rfl, Nat.zero_lt_succ _⟩
-  | _ :: _, _ :: _, .cons hrest, i + 1, _, h => by
-    obtain ⟨v, hg, hlt⟩ := ctxTypes_listGet? hrest h
-    exact ⟨v, hg, Nat.succ_lt_succ hlt⟩
+public theorem ctxTypes_listGet? {α : Type} {f : α → Type}
+    {Γ : List α} {vs : List ((a : α) × f a)} (hΓ : CtxTypes Γ vs)
+    {i : Nat} {a : α} (h : listGet? Γ i = some a) :
+    ∃ v : f a, listGet? vs i = some ⟨a, v⟩ ∧ i < vs.length :=
+  PassFlatKit.ctxTypes_listGet? hΓ h
 
 public theorem checkArg_eq_true_iff {Γ : List Ty} {t : Ty} {idx : Nat} :
-    checkArg Γ t (.var idx) = true ↔ listGet? Γ idx = some t := by
-  dsimp only [checkArg]
-  cases h : listGet? Γ idx with
-  | none => simp
-  | some t' =>
-    cases hdec : tyDecEq t' t with
-    | isFalse hne => simp [hdec]; exact hne
-    | isTrue heq => subst heq; simp [hdec]
+    checkArg Γ t (.var idx) = true ↔ listGet? Γ idx = some t :=
+  PassFlatKit.checkArg_var_iff
 
 /-! ## 1. BitVec & `loadVal` Little-Endian Byte-Gather Lemmas -/
 
@@ -279,59 +268,6 @@ private theorem loadVal_gather_bits {m : Mem 64} {k : Nat} {a : BitVec 64}
 
 /-! ## 2. Context, `FKeyTy`, `EnvWf`, `EnvVal`, `EnvFEnv`, and `GatherMapOk` -/
 
-private theorem listGet?_lt {α : Type} :
-    {l : List α} → {i : Nat} → {x : α} → listGet? l i = some x → i < l.length
-  | [], _, _, h => by cases h
-  | _ :: _, 0, _, _ => Nat.zero_lt_succ _
-  | _ :: tl, i + 1, _, h => Nat.succ_lt_succ (listGet?_lt (l := tl) h)
-
-private theorem listGet?_pushTypes_right {α : Type} :
-    ∀ (ts Γ : List α) (idx : Nat),
-      listGet? (pushTypes ts Γ) (idx + ts.length) = listGet? Γ idx
-  | [], _, _ => rfl
-  | t :: ts, Γ, idx => by
-    simp only [pushTypes, List.length_cons]
-    rw [show idx + (ts.length + 1) = (idx + 1) + ts.length by omega]
-    exact listGet?_pushTypes_right ts (t :: Γ) (idx + 1)
-
-private theorem ctxTypes_length {α : Type} {f : α → Type} :
-    {Γ : List α} → {vs : List ((a : α) × f a)} → CtxTypes Γ vs → Γ.length = vs.length
-  | [], [], .nil => rfl
-  | _ :: _, _ :: _, .cons h => congrArg Nat.succ (ctxTypes_length h)
-
-private theorem castTy_eq_ty {f : Ty → Type} {t' t : Ty} {v' : f t'} {v : f t}
-    (h : castTy t' t v' = some v) : ∃ eq : t' = t, eq ▸ v' = v := by
-  cases t' <;> cases t <;> dsimp only [castTy] at h <;> try contradiction
-  · cases h; exact ⟨rfl, rfl⟩
-  · split at h <;> try contradiction
-    next heq => subst heq; cases h; exact ⟨rfl, rfl⟩
-  · split at h <;> try contradiction
-    next heq => subst heq; cases h; exact ⟨rfl, rfl⟩
-  · rename_i a1 b1 a2 b2
-    cases h1 : tyDecEq a1 a2 <;> simp only [h1] at h
-    · cases h
-    · cases h2 : tyDecEq b1 b2 <;> simp only [h2] at h
-      · cases h
-      · next heq1 heq2 =>
-        subst heq1; subst heq2; cases h; exact ⟨rfl, rfl⟩
-
-private theorem ctxTypes_listGet?_rev {α : Type} {f : α → Type} :
-    {Γ : List α} → {vs : List ((a : α) × f a)} → CtxTypes Γ vs →
-    ∀ {i : Nat} {a : α} {v : f a}, listGet? vs i = some ⟨a, v⟩ → listGet? Γ i = some a
-  | [], [], .nil, _, _, _, h => by cases h
-  | a :: _, ⟨_, _⟩ :: _, .cons _, 0, _, _, h => by
-    dsimp only [listGet?] at h
-    cases h
-    rfl
-  | _ :: _, _ :: _, .cons hrest, i + 1, _, _, h => ctxTypes_listGet?_rev hrest h
-
-private theorem lookupV_lt {V : Ty → Type} {vs : List ((t : Ty) × V t)} {t : Ty} {idx : Nat}
-    {v : V t} (h : lookupV vs t idx = some v) : idx < vs.length := by
-  dsimp only [lookupV] at h
-  cases hg : listGet? vs idx with
-  | none => rw [hg] at h; cases h
-  | some p => exact listGet?_lt hg
-
 @[expose, reducible] public def FKeyTy (Γ : List Ty) (inD : Nat) : FKey i64 → Prop
   | .imm _ => True
   | .var lvl => (lvl : Nat) < inD ∧ listGet? Γ (inD - 1 - (lvl : Nat)) = some i64
@@ -361,7 +297,7 @@ public theorem fKeyTy_levelArg_len {Γ : List Ty} {inD : Nat} (hlen : Γ.length 
     dsimp only [levelArg, FKeyTy]
     let idxN : Nat := idx
     have hg : listGet? Γ idxN = some i64 := checkArg_eq_true_iff.mp hc
-    have hlt : idxN < inD := hlen ▸ listGet?_lt hg
+    have hlt : idxN < inD := hlen ▸ PassFlatKit.listGet?_lt_length hg
     change inD - 1 - idxN < inD ∧ listGet? Γ (inD - 1 - (inD - 1 - idxN)) = some i64
     refine ⟨by omega, ?_⟩
     rw [show inD - 1 - (inD - 1 - idxN) = idxN by omega]
@@ -396,7 +332,7 @@ public theorem EnvWf.cons_fresh {Γ Γ' : List Ty} {inD outD : Nat} {inEnv : Tri
   | succ idx' =>
     simp only [listGet?] at hg
     obtain ⟨outLvl, hlk, hlt, hg'⟩ := h u idx' hg
-    have hltIdx : idx' < inD := hl1 ▸ listGet?_lt hg
+    have hltIdx : idx' < inD := hl1 ▸ PassFlatKit.listGet?_lt_length hg
     have hne : inD - 1 - idx' ≠ inD := by omega
     refine ⟨outLvl, ?_, Nat.lt_succ_of_lt hlt, ?_⟩
     · simp only [lookupEnv, show inD + 1 - 1 - (idx' + 1) = inD - 1 - idx' by omega,
@@ -441,7 +377,7 @@ public theorem EnvWf.cons_load_zext {Γ Γ' : List Ty} {inD outD : Nat}
   | succ idx' =>
     simp only [listGet?] at hg
     obtain ⟨outLvl, hlk, hlt, hg'⟩ := h u idx' hg
-    have hltIdx : idx' < inD := hl1 ▸ listGet?_lt hg
+    have hltIdx : idx' < inD := hl1 ▸ PassFlatKit.listGet?_lt_length hg
     have hne : inD - 1 - idx' ≠ inD := by omega
     refine ⟨outLvl, ?_, by omega, ?_⟩
     · simp only [lookupEnv, show inD + 1 - 1 - (idx' + 1) = inD - 1 - idx' by omega,
@@ -492,7 +428,7 @@ public theorem checkArg_remapFKey {Γ Γ' : List Ty} {inD outD : Nat}
     | some p =>
       rcases p with ⟨t', v'⟩
       rw [hf] at hlk; dsimp only at hlk
-      obtain ⟨heq, rfl⟩ := castTy_eq_ty hlk
+      obtain ⟨heq, rfl⟩ := PassFlatKit.castTy_some_eq hlk
       subst heq
       dsimp only [remapFKey]
       rw [hf]
@@ -666,8 +602,8 @@ public theorem EnvVal.toEnvWf {Γ Γ' : List Ty} {inD outD : Nat} {inEnv : Trie 
     {inVs outVs : List ((t : Ty) × Val t)} (h : EnvVal Γ Γ' inD outD inEnv inVs outVs) :
     EnvWf Γ Γ' inD outD inEnv := by
   obtain ⟨hΓ, hΓ', h1, h2, hv⟩ := h
-  refine ⟨by rw [← h1]; exact ctxTypes_length hΓ,
-    by rw [← h2]; exact ctxTypes_length hΓ', ?_⟩
+  refine ⟨by rw [← h1]; exact PassFlatKit.ctxTypes_len_eq hΓ,
+    by rw [← h2]; exact PassFlatKit.ctxTypes_len_eq hΓ', ?_⟩
   intro t idx hg
   obtain ⟨v, hget, _⟩ := ctxTypes_listGet? hΓ hg
   have hlk : lookupV inVs t idx = some v := by
@@ -680,7 +616,7 @@ public theorem EnvVal.toEnvWf {Γ Γ' : List Ty} {inD outD : Nat} {inEnv : Trie 
   | some p =>
     rcases p with ⟨t', v'⟩
     rw [hg'] at hlk'
-    obtain ⟨ht', _⟩ := castTy_eq_ty hlk'
+    obtain ⟨ht', _⟩ := PassFlatKit.castTy_some_eq hlk'
     subst ht'
     exact ctxTypes_listGet?_rev hΓ' hg'
 
@@ -695,7 +631,7 @@ public theorem EnvVal.cons_fresh {Γ Γ' : List Ty} {inD outD : Nat} {inEnv : Tr
   cases idx with
   | zero =>
     simp only [lookupV, listGet?] at hlk
-    obtain ⟨rfl, rfl⟩ := castTy_eq_ty hlk
+    obtain ⟨rfl, rfl⟩ := PassFlatKit.castTy_some_eq hlk
     refine ⟨outD, ?_, Nat.lt_succ_self _, ?_⟩
     · simp [lookupEnv, Trie.find?_insert_self, PassFlatKit.castTy_self]
     · simp [lookupV, listGet?, PassFlatKit.castTy_self]
@@ -737,7 +673,7 @@ public theorem EnvVal.cons_load_zext {Γ Γ' : List Ty} {inD outD : Nat}
   cases idx with
   | zero =>
     simp only [lookupV, listGet?] at hlk
-    obtain ⟨rfl, rfl⟩ := castTy_eq_ty hlk
+    obtain ⟨rfl, rfl⟩ := PassFlatKit.castTy_some_eq hlk
     refine ⟨outD + 1, ?_, by omega, ?_⟩
     · simp [lookupEnv, Trie.find?_insert_self, PassFlatKit.castTy_self]
     · simp [lookupV, listGet?, PassFlatKit.castTy_self]
@@ -802,7 +738,7 @@ public theorem EnvFEnv.cons {ρ : FEnv} {inD : Nat} {inVs : List ((t : Ty) × Va
   cases idx with
   | zero =>
     simp only [lookupV, listGet?] at hlk
-    obtain ⟨rfl, rfl⟩ := castTy_eq_ty hlk
+    obtain ⟨rfl, rfl⟩ := PassFlatKit.castTy_some_eq hlk
     refine ⟨by omega, ?_⟩
     rw [show inD + 1 - 1 - 0 = inD by omega, fupd_eq]
   | succ idx' =>
@@ -848,7 +784,7 @@ public theorem denoteArg_remapFKey {Γ Γ' : List Ty} {inD outD : Nat}
     | some p =>
       rcases p with ⟨t', v'⟩
       rw [hf] at hle; dsimp only at hle
-      obtain ⟨rfl, rfl⟩ := castTy_eq_ty hle
+      obtain ⟨rfl, rfl⟩ := PassFlatKit.castTy_some_eq hle
       refine ⟨.var v, ?_, hρv.symm⟩
       dsimp only [remapFKey]
       rw [hf]

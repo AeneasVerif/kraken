@@ -1,0 +1,109 @@
+# One per line: <module to import> <fully qualified constant>.
+# Baochip-1x `bao1x-boot0.img` (v0.10.0, commit 5397e1b4, 93,296 bytes) <= std3 headline theorems.
+
+# Binary image, header/pubkeys/.rodata certificates, and verifier core
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0ImageData LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0Bytes_size
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0ImageData LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.boot0_spot_checks
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Header LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_header_and_pubkeys_exact
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Header LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.validateImageJumpTable_exact
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Header LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_kat_and_hash_tables_exact
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0VerifierCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.boot0FetchDecode_eq_kraken
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0VerifierCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.trappedInBoot0_of_selfLoop
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0VerifierCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.symExecSteps_sound
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0VerifierCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.cfgClosed_nonEscape
+
+# Silicon & hardware decode/aperture bridges
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0HwDecodeBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_mmio_aperture_routing
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0HwDecodeBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_decode_agrees_with_vexRiscv
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0SiliconBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.baochip1xSilicon_reset_to_boot0_entry
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0SiliconBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.qBaochip1xSiliconWrap_pAxi_write_pins
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0SiliconBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.qBaochip1xSiliconWrap_pAxi_read_pins
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0SiliconBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.baochip1xSilicon_boot0_inNetlist_and_m0_pins
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0SiliconBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.baochip1xSilicon_pAxi_handshakes_adapter0
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0AuditCaveatsProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_discharges_auditCaveats
+
+# Entry trampolines, abort/die traps, and all 7 hardware early-init blocks
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0EarlyInitProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_entry_trampolines
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0EarlyInitProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_abort_and_die_trapped
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0EarlyInitProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_rrc_secMode_init
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0EarlyInitProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_coreUser_set_init
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0EarlyInitProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_clock_350mhz_init
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0EarlyInitProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_sram_irq_sensor_mesh_init
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0EarlyInitProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_timer0_init
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0EarlyInitProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_hash_engine_init_and_kat
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0EarlyInitProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_entry_to_coreUser
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0EarlyInitProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_earlyInit_complete
+
+# Whole-binary CFG non-escape and rust_entry security policy
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0CfgScan LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.boot0_scan_all_slots
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0CfgAndPolicyProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_whole_binary_nonEscape
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0CfgAndPolicyProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_jump_to_exact
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0CfgAndPolicyProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_devKey_forces_erase_secrets
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0CfgAndPolicyProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_policy_dichotomy
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0CfgAndPolicyProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_policy_dichotomy_nonvacuous
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0RustEntryPolicyProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_rustEntry_sites_exact
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0RustEntryPolicyProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_rustEntry_bootOrder_select
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0RustEntryPolicyProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_rustEntry_devKey_forces_wipe
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0RustEntryPolicyProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_rustEntry_skipDisable_and_jumpTo
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0RustEntryPolicyProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_rustEntry_boot_policy
+
+# Signature validation (validate_image) & secret wiping (erase_secrets)
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0ValidateGates LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_validateImage_pkMagic_gate
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0ValidateGates LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_validateImage_sigMagic_gate
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0ValidateGates LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_validateImage_version_gate
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0ValidateGates LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_validateImage_funcCode_loop
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0ValidateGates LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_revocation_check_exact
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0ValidateSound LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_validateImage_aadLenMax_gate
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0ValidateSound LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_validateImage_jumpTable_safe
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0ValidateSound LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_validateImage_ok_packaging
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0ValidateSound LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.sha512HasherHolds_nonvacuous
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0ValidateSound LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.sigCheckCallContract_nonvacuous_acceptAll
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0ValidateSound LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.sigCheckCallContract_mk_rfc8032
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0ValidateSound LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_validate_image_sound
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0EraseSecretsProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_coreuser_set_gates
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0EraseSecretsProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_eraseSecrets_rrc_secMode
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0EraseSecretsProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_aoram_zeroize_exact
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0EraseSecretsProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_eraseSecrets_devMode_owc_gate
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0EraseSecretsProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_erase_secrets_sound
+
+# Crypto KAT, COMBOHASH MMIO, & RFC 8032 Ed25519 spec/machine-code proofs
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0CryptoKat LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_sha256_constants_match_fips180_4
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0CryptoKat LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_sha512_constants_match_fips180_4
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0CryptoKat LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_sha512_kat_matches_fips180_4
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0CryptoKat LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_all_13_combohash_tables_exact
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0CryptoKat LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_jumpTo_exec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0CryptoKat LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_boot1_handoff_abi
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0CryptoKat LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_combohash_init_mmio
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0CryptoKat LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_combohash_ifstart_mmio
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0CryptoKat LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_combohash_sha256_trigger_mmio
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0CryptoKat LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_combohash_sha512_setup
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0CryptoKat LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_combohash_sha512_trigger_mmio
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0CryptoKat LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_combohash_post_poll_clear_ifstart
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0CryptoKat LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_combohash_poll_loops_exact
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0CryptoKat LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_combohash_poll_loops_exec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Spec LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.rfc8032StrictOracle_refines_sig
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Spec LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.rfc8032Oracle_rejects_noncanonical_S
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Spec LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.rfc8032StrictOracle_rejects_small_pk
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Spec LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.rfc8032StrictOracle_rejects_small_R
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Spec LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_pubkeys_valid_ed25519
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Spec LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_ed25519_rodata_exact
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Spec LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_self_sig_header_and_points_valid
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Spec LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.rfc8032_ed25519ph_abc_points_valid
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CodeProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_subtle_black_box_correct
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CodeProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_fe2625_ct_assign_correct
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CodeProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_scalar29_to_bytes_correct
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CodeProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_memcmp_correct
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CodeProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_fe2625_reduce_mod_p25519
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519GatesProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_fe2625_neg_mod_p25519
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519GatesProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_fe2625_sub_mod_p25519
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519GatesProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_scalar_highbit_check_exact
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519GatesProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_verify_prehashed_gates
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519GatesProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_verify_strict_gates
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519GatesProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_verify_raw_domain_and_combohash
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519GatesProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_is_small_order_calls_exact
+
+# Public end-to-end auditor entrypoint
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Bao1xBoot0EndToEnd LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_silicon_reset_caveats_and_earlyInit
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Bao1xBoot0EndToEnd LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_noncrypto_boot_security_endToEnd
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Bao1xBoot0EndToEnd LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_crypto_kat_ed25519_and_boot1_abi
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Bao1xBoot0EndToEnd LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_endToEnd_nonvacuity_witness

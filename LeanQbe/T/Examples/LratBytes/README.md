@@ -164,7 +164,7 @@ Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`). The except
   axioms. The native path trusts the `W^X` loader in
   [`native/LeanQbeNative.lean`](../../../../native/LeanQbeNative.lean) and OS
   `mmap`/`mprotect`. The `.interp` path trusts Lean's compiler and runtime. Compiled `Pack64VM`
-  runs (`fastinterp_bench`, staged bundles) also trust `scripts/opt_pack64_c.py` rewrites and
+  runs (`fastinterp_bench`, staged bundles) also trust unmodified `leanc` C and
   `scripts/perf/fi_pack64_rt.c`. The Lean kernel is trusted in all modes.
 
 ---
@@ -199,8 +199,8 @@ and runs `× 50` with a `2 MiB` work buffer. The baseline is the C mirror
 - **Pre-PR-V1 dispatch sweep** (`fi_clang_dispatch_sweep.md`, base `85e13ad97`): `lrat_chain`
   makes `113,613,150` dispatches (`2,272,263 × 50`). The best flag set took `359.108 ms`
   (`46.22×` the C run of `7.769 ms`, `3.161 ns/op`).
-- `scripts/opt_pack64_c.py` now defaults to `--mode 256`. The `37596ed12` report measured the
-  earlier 128-way `switch` build.
+- The `37596ed12` report measured an earlier 128-way `switch` build from the retired
+  `scripts/opt_pack64_c.py` rewriter (unmodified `leanc` raw mode is now canonical).
 
 ---
 
@@ -209,7 +209,7 @@ and runs `× 50` with a `2 MiB` work buffer. The baseline is the C mirror
 | Path | Contents |
 | :--- | :--- |
 | [`../LratBytesProg.lean`](../LratBytesProg.lean), [`../LratBytes.lean`](../LratBytes.lean) | The `8`-function IR (`lratBytesFns`) and a re-export shell. `5` other legacy re-export shells: `../LratBytes{Spec,DimacsLemmas,RupLemmas,CheckLemmas,Lemmas}.lean` |
-| This directory (`34` `.lean` files, `8,211` lines) | `Ref/` (`1`: [`Format.lean`](Ref/Format.lean)); `Spec/` (`12`: `Lib/{Module,TopContracts}`, the `Prog.lean` hub, `Prog/Base.lean`, and `8` per-function specs); `Proofs/` (`20`: `LegacyEnv.lean`, the `Prog.lean` hub, `10` `Lib/` soundness modules, and `8` per-function `Prog/` proofs); `Build/Flat.lean` (materialized `TFlatFn` data) |
+| This directory (`34` `.lean` files, `8,212` lines) | `Ref/` (`1`: [`Format.lean`](Ref/Format.lean)); `Spec/` (`12`: `Lib/{Module,TopContracts}`, the `Prog.lean` hub, `Prog/Base.lean`, and `8` per-function specs); `Proofs/` (`20`: `LegacyEnv.lean`, the `Prog.lean` hub, `10` `Lib/` soundness modules, and `8` per-function `Prog/` proofs); `Build/Flat.lean` (materialized `TFlatFn` data) |
 | [`../Native/LratBytes.lean`](../Native/LratBytes.lean), [`../../Amd64/LratBytes.lean`](../../Amd64/LratBytes.lean), [`../../Arm64/LratBytes.lean`](../../Arm64/LratBytes.lean), [`../../Amd64/Examples/NativeLratBytes.lean`](../../Amd64/Examples/NativeLratBytes.lean), [`../../Arm64/Examples/NativeLratBytes.lean`](../../Arm64/Examples/NativeLratBytes.lean) | `lratUnit`/`lratProc`, the dual-arch `lratCert` certificates, and the `byteSem` `lratReal` realizations |
 | [`test/lrat_bytes_main.c`](../../../../test/lrat_bytes_main.c), [`test/t_lrat/run.sh`](../../../../test/t_lrat/run.sh), [`LeanQbeTest/T/LratBytesTest.lean`](../../../../LeanQbeTest/T/LratBytesTest.lean), [`bench/fastinterp/lrat_bytes_c.c`](../../../../bench/fastinterp/lrat_bytes_c.c) | Guarded-page C harness, `26`-case × `5`-target C++20 differential suite, and the C benchmark baseline |
 

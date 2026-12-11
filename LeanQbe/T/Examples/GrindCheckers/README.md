@@ -4,7 +4,7 @@ Byte-level decision procedures and certificate checkers for the theories behind 
 (`Init.Grind`), written in pure acyclic [Extended C0](../../Frontend/C0/README.md), proved sound
 with `FrameCalc` (`ModuleOk`, `≤ std3`) and packaged as arch-free `QbeUnit` / `NativeProc` /
 [`FastInterp`](../../FastInterp/README.md) `Verified6` bundles. All `114` `.lean` modules
-(`93,056` LOC) are re-exported by [`Hub.lean`](../Hub.lean); the directory also holds `3`
+(`93,091` LOC) are re-exported by [`Hub.lean`](../Hub.lean); the directory also holds `3`
 untrusted Wasm-guest C++20/Python files (`2,272` LOC).
 
 Shared design: problems arrive as little-endian `SizedBytes` buffers

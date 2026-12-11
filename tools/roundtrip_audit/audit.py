@@ -43,6 +43,7 @@ for _p in (THIS_DIR, PERF_DIR):
         sys.path.insert(0, str(_p))
 
 import asm_census as ac  # noqa: E402
+import c0_extract_common as cec0  # noqa: E402
 from score_roundtrip import (  # noqa: E402
     DEFAULT_LLVM_BIN,
     classify_loss_blame,
@@ -192,32 +193,12 @@ def stage_clang_o3_8suite_asm(
     ext_dir.mkdir(parents=True, exist_ok=True)
     ks_dir.mkdir(parents=True, exist_ok=True)
 
-    subprocess.run(
-        [
-            sys.executable, "-B", str(ROOT / "bench/fastinterp/extract_c0_prog.py"),
-            "--root", str(ROOT), "--out-dir", str(ext_dir), "--target", "all",
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    subprocess.run(
-        [
-            sys.executable, "-B", str(ROOT / "bench/kissat/extract_c0_direct.py"),
-            "--target", "fidelity", "--split-dir", str(ks_dir),
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
+    cec0.run_c0_prog_extract(ROOT, ext_dir, "all")
+    cec0.run_c0_direct_split(ROOT, ks_dir, "fidelity")
 
     drv_c = ROOT / "bench/fastinterp/c0_bench_driver.c"
     c0_inc = f"-I{ROOT / 'LeanQbe/T/Frontend/C0'}"
-    common_flags = [
-        "-std=c99", "-O3", "-fwrapv", "-fno-strict-aliasing",
-        "-fno-asynchronous-unwind-tables", "-fno-unwind-tables", "-fno-ident",
-        "-Wno-unused-variable", "-Wno-unused-parameter", "-Wno-unused-command-line-argument",
-    ]
+    common_flags = cec0.c0_c99_flags(ROOT, werror=False, unwind=False)[:-1]
 
     ks_srcs = sorted(ks_dir.glob("src_*.c"))[:8]
 

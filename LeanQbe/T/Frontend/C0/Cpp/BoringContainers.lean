@@ -753,6 +753,36 @@ private def elemHasDefaultInit? (st : MonoState) (elem : QualType) : Option Stri
   | some cls => if clsNeedsInitInMono st [] cls then some cls else none
   | none => none
 
+private def mkMoveOnlySpecials (clsNm : String) (constRefSelf rvalRefSelf retRefSelf : QualType)
+    (extraCtors : List CtorDecl) (moveFields : List (String × CppExpr))
+    (assignPfx : List CppStmt) : List CtorDecl × List AssignOpDecl :=
+  let moveCtor : CtorDecl := {
+    className := clsNm, params := [{ ty := rvalRefSelf, name := some "other" }]
+    inits := moveFields.map fun (f, _) => { fieldName := f, args := [.field (.var "other") f] }
+    body := some (moveFields.map fun (f, z) => .assign (.dot (.var "other") f) none z)
+    isInline := true
+  }
+  let ctors := extraCtors ++ [
+    { className := clsNm, params := [{ ty := constRefSelf, name := some "other" }],
+      isDeleted := true },
+    moveCtor
+  ]
+  let assignOps : List AssignOpDecl := [
+    { className := clsNm, retTy := retRefSelf,
+      param := { ty := constRefSelf, name := some "other" }, isDeleted := true },
+    { className := clsNm, retTy := retRefSelf,
+      param := { ty := rvalRefSelf, name := some "other" }
+      body := some [
+        .ifStmt (.binary .ne .thisExpr (.unary .addrOf (.var "other")))
+          (.block (assignPfx ++
+            moveFields.map (fun (f, _) => .assign (.var f) none (.field (.var "other") f)) ++
+            moveFields.map (fun (f, z) => .assign (.dot (.var "other") f) none z))) none,
+        .retStmt [.unary .deref .thisExpr]
+      ]
+      isInline := true }
+  ]
+  (ctors, assignOps)
+
 private def synthesizeUniquePtrClass (st : MonoState) (elem : QualType) :
     Except String ClassDecl := do
   let sym := st.sym
@@ -866,6 +896,21 @@ private def synthesizeUniquePtrClass (st : MonoState) (elem : QualType) :
       isStatic := true, isInline := true
     }]
 
+  let (uptrCtors, uptrAssignOps) := mkMoveOnlySpecials clsNm constRefSelf rvalRefSelf retRefSelf [
+    { className := clsNm, params := []
+      inits := [{ fieldName := "m_ptr", args := [.nullptr] },
+                { fieldName := "m_heap", args := [.nullptr] }]
+      body := some [], isInline := true },
+    { className := clsNm, params := [{ ty := ptrTy, name := some "p" }]
+      inits := [{ fieldName := "m_ptr", args := [.var "p"] },
+                { fieldName := "m_heap", args := [.nullptr] }]
+      body := some [], isExplicit := false, isInline := true },
+    { className := clsNm
+      params := [{ ty := voidPtrTy, name := some "h" }, { ty := ptrTy, name := some "p" }]
+      inits := [{ fieldName := "m_ptr", args := [.var "p"] },
+                { fieldName := "m_heap", args := [.var "h"] }]
+      body := some [], isInline := true }
+  ] [("m_ptr", .nullptr), ("m_heap", .nullptr)] [.exprStmt (.call ["reset"] false [])]
   pure {
     name := clsNm
     isClass := true
@@ -873,64 +918,8 @@ private def synthesizeUniquePtrClass (st : MonoState) (elem : QualType) :
       { name := some "m_ptr", ty := ptrTy, access := .private_ },
       { name := some "m_heap", ty := voidPtrTy, access := .private_ }
     ]
-    ctors := [
-      {
-        className := clsNm, params := []
-        inits := [{ fieldName := "m_ptr", args := [.nullptr] },
-                  { fieldName := "m_heap", args := [.nullptr] }]
-        body := some [], isInline := true
-      },
-      {
-        className := clsNm, params := [{ ty := ptrTy, name := some "p" }]
-        inits := [{ fieldName := "m_ptr", args := [.var "p"] },
-                  { fieldName := "m_heap", args := [.nullptr] }]
-        body := some [], isExplicit := false, isInline := true
-      },
-      {
-        className := clsNm
-        params := [{ ty := voidPtrTy, name := some "h" }, { ty := ptrTy, name := some "p" }]
-        inits := [{ fieldName := "m_ptr", args := [.var "p"] },
-                  { fieldName := "m_heap", args := [.var "h"] }]
-        body := some [], isInline := true
-      },
-      {
-        className := clsNm, params := [{ ty := constRefSelf, name := some "other" }]
-        isDeleted := true
-      },
-      {
-        className := clsNm, params := [{ ty := rvalRefSelf, name := some "other" }]
-        inits := [{ fieldName := "m_ptr", args := [.field (.var "other") "m_ptr"] },
-                  { fieldName := "m_heap", args := [.field (.var "other") "m_heap"] }]
-        body := some [
-          .assign (.dot (.var "other") "m_ptr") none .nullptr,
-          .assign (.dot (.var "other") "m_heap") none .nullptr
-        ]
-        isInline := true
-      }
-    ]
-    assignOps := [
-      {
-        className := clsNm, retTy := retRefSelf
-        param := { ty := constRefSelf, name := some "other" }
-        isDeleted := true
-      },
-      {
-        className := clsNm, retTy := retRefSelf
-        param := { ty := rvalRefSelf, name := some "other" }
-        body := some [
-          .ifStmt (.binary .ne .thisExpr (.unary .addrOf (.var "other")))
-            (.block [
-              .exprStmt (.call ["reset"] false []),
-              .assign (.var "m_ptr") none (.field (.var "other") "m_ptr"),
-              .assign (.var "m_heap") none (.field (.var "other") "m_heap"),
-              .assign (.dot (.var "other") "m_ptr") none .nullptr,
-              .assign (.dot (.var "other") "m_heap") none .nullptr
-            ]) none,
-          .retStmt [.unary .deref .thisExpr]
-        ]
-        isInline := true
-      }
-    ]
+    ctors := uptrCtors
+    assignOps := uptrAssignOps
     dtor := some {
       className := clsNm
       body := some [.exprStmt (.call ["reset"] false [])]
@@ -1038,6 +1027,18 @@ private def synthesizeBoringArrayClass (st : MonoState) (elem0 : QualType) :
     .retStmt [.boolLit true]
   ]
 
+  let (arrCtors, arrAssignOps) := mkMoveOnlySpecials clsNm constRefSelf rvalRefSelf retRefSelf [
+    { className := clsNm, params := []
+      inits := [{ fieldName := "m_data", args := [.nullptr] },
+                { fieldName := "m_size", args := [.intLit 0 .ull true] },
+                { fieldName := "m_heap", args := [.nullptr] }]
+      body := some [], isInline := true },
+    { className := clsNm, params := [{ ty := voidPtrTy, name := some "h" }]
+      inits := [{ fieldName := "m_data", args := [.nullptr] },
+                { fieldName := "m_size", args := [.intLit 0 .ull true] },
+                { fieldName := "m_heap", args := [.var "h"] }]
+      body := some [], isExplicit := true, isInline := true }
+  ] [("m_data", .nullptr), ("m_size", .intLit 0 .ull true), ("m_heap", .nullptr)] resetStmts
   pure {
     name := clsNm
     isClass := true
@@ -1046,62 +1047,8 @@ private def synthesizeBoringArrayClass (st : MonoState) (elem0 : QualType) :
       { name := some "m_size", ty := u64Ty, access := .private_ },
       { name := some "m_heap", ty := voidPtrTy, access := .private_ }
     ]
-    ctors := [
-      {
-        className := clsNm, params := []
-        inits := [{ fieldName := "m_data", args := [.nullptr] },
-                  { fieldName := "m_size", args := [.intLit 0 .ull true] },
-                  { fieldName := "m_heap", args := [.nullptr] }]
-        body := some [], isInline := true
-      },
-      {
-        className := clsNm, params := [{ ty := voidPtrTy, name := some "h" }]
-        inits := [{ fieldName := "m_data", args := [.nullptr] },
-                  { fieldName := "m_size", args := [.intLit 0 .ull true] },
-                  { fieldName := "m_heap", args := [.var "h"] }]
-        body := some [], isExplicit := true, isInline := true
-      },
-      {
-        className := clsNm, params := [{ ty := constRefSelf, name := some "other" }]
-        isDeleted := true
-      },
-      {
-        className := clsNm, params := [{ ty := rvalRefSelf, name := some "other" }]
-        inits := [{ fieldName := "m_data", args := [.field (.var "other") "m_data"] },
-                  { fieldName := "m_size", args := [.field (.var "other") "m_size"] },
-                  { fieldName := "m_heap", args := [.field (.var "other") "m_heap"] }]
-        body := some [
-          .assign (.dot (.var "other") "m_data") none .nullptr,
-          .assign (.dot (.var "other") "m_size") none (.intLit 0 .ull true),
-          .assign (.dot (.var "other") "m_heap") none .nullptr
-        ]
-        isInline := true
-      }
-    ]
-    assignOps := [
-      {
-        className := clsNm, retTy := retRefSelf
-        param := { ty := constRefSelf, name := some "other" }
-        isDeleted := true
-      },
-      {
-        className := clsNm, retTy := retRefSelf
-        param := { ty := rvalRefSelf, name := some "other" }
-        body := some ([
-          .ifStmt (.binary .ne .thisExpr (.unary .addrOf (.var "other")))
-            (.block (resetStmts ++ [
-              .assign (.var "m_data") none (.field (.var "other") "m_data"),
-              .assign (.var "m_size") none (.field (.var "other") "m_size"),
-              .assign (.var "m_heap") none (.field (.var "other") "m_heap"),
-              .assign (.dot (.var "other") "m_data") none .nullptr,
-              .assign (.dot (.var "other") "m_size") none (.intLit 0 .ull true),
-              .assign (.dot (.var "other") "m_heap") none .nullptr
-            ])) none,
-          .retStmt [.unary .deref .thisExpr]
-        ])
-        isInline := true
-      }
-    ]
+    ctors := arrCtors
+    assignOps := arrAssignOps
     dtor := some {
       className := clsNm, body := some resetStmts, isInline := true
     }

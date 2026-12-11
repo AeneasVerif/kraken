@@ -13,7 +13,7 @@ import LeanQbe.T.WPGenLemmas
 import LeanQbe.T.OpsLemmas
 import Kraken.SeparationMem
 
-@[expose] public section
+public section
 
 /-!
 # Read-Only WP Proofs for `MulCutNative` v2 — Part A (`CEC2`, `CutHdr`, `TgtEq`, `Shell`)
@@ -37,7 +37,7 @@ open LeanQbe.T.Examples.Cec.Ref
 /-! ## 1. Shared `readU32Spec`, `stepCall`, `stepRead`, `bytes_slice`, & Arithmetic Helpers -/
 
 /-- Spec for `mul_cut_read_u32(%buf, %idx) -> l`. -/
-def readU32Spec : Spec [i64, i64] [i64] := fun (buf, idx, ()) m Q _ =>
+@[expose] def readU32Spec : Spec [i64, i64] [i64] := fun (buf, idx, ()) m Q _ =>
   ∃ (bs : List UInt8) (R : Mem 64 → Prop),
     4 * idx.toNat + 4 ≤ bs.length ∧ bs.length ≤ 2 ^ 64 ∧
     (bytes buf bs ⋆ R) m ∧
@@ -222,13 +222,13 @@ def checkCec2OutsSpec : Spec [i64, i64, i64, i64] [i64] :=
           ((word32At bs (offOuts.toNat + 2 * o + 1)) >>> 1).toNat < origLen.toNat) →
         Q (rc, ()) m
 
-def checkCec2Spec : Spec [i64, i64] [i64] := fun (buf, len, ()) m Q _ =>
+@[expose] def checkCec2Spec : Spec [i64, i64] [i64] := fun (buf, len, ()) m Q _ =>
   ∃ (bs : List UInt8) (R : Mem 64 → Prop),
     len.toNat = bs.length ∧ bs.length ≤ 2 ^ 64 ∧
     (bytes buf bs ⋆ R) m ∧
     ∀ rc : BitVec 64, (rc = 1#64 → cec2ValidBs bs) → Q (rc, ()) m
 
-def checkCutHdrSpec : Spec [i64, i64] [i64] := fun (buf, len, ()) m Q _ =>
+@[expose] def checkCutHdrSpec : Spec [i64, i64] [i64] := fun (buf, len, ()) m Q _ =>
   ∃ (bs : List UInt8) (R : Mem 64 → Prop),
     len.toNat = bs.length ∧ bs.length ≤ 2 ^ 64 ∧
     (bytes buf bs ⋆ R) m ∧
@@ -258,7 +258,8 @@ def checkCutHdrSpec : Spec [i64, i64] [i64] := fun (buf, len, ()) m Q _ =>
             p.lanes.nodes.size + 2 * p.shell.nodes.size) p.nOut) →
       Q (rc, ()) m
 
-def checkTgtGatesSpec : Spec [i64, i64, i64] [i64] := fun (subBuf, cutBuf, nGates, ()) m Q _ =>
+@[expose] def checkTgtGatesSpec : Spec [i64, i64, i64] [i64] :=
+  fun (subBuf, cutBuf, nGates, ()) m Q _ =>
   ∃ (subBs cutBs : List UInt8) (Rs Rc : Mem 64 → Prop),
     nGates.toNat < mulCutMaxCount ∧
     4 * (5 + 2 * nGates.toNat) ≤ subBs.length ∧ subBs.length ≤ 2 ^ 64 ∧
@@ -268,7 +269,7 @@ def checkTgtGatesSpec : Spec [i64, i64, i64] [i64] := fun (subBuf, cutBuf, nGate
       (rc = 1#64 → readAndPairs cutBs 6 nGates.toNat = readAndPairs subBs 5 nGates.toNat) →
       Q (rc, ()) m
 
-def checkTgtOutsSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
+@[expose] def checkTgtOutsSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
   fun (subBuf, cutBuf, nGates, nOut, side, ()) m Q _ =>
     ∃ (subBs cutBs : List UInt8) (Rs Rc : Mem 64 → Prop),
       nGates.toNat < mulCutMaxCount ∧ nOut.toNat < mulCutMaxCount ∧ side.toNat ≤ 1 ∧
@@ -281,7 +282,7 @@ def checkTgtOutsSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
             word32At cutBs (6 + 2 * nGates.toNat + o)) →
         Q (rc, ()) m
 
-def checkShellPiMapSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
+@[expose] def checkShellPiMapSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
   fun (witBuf, offPiToCec, offCecToPi, nShellPi, cecNPi, ()) m Q _ =>
     ∃ (witBs : List UInt8) (R : Mem 64 → Prop),
       nShellPi.toNat < mulCutMaxCount ∧ cecNPi.toNat < mulCutMaxCount ∧
@@ -321,7 +322,7 @@ def mapShellLitLinkSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
             (readWords witBs offGateMap.toNat nShell)
             (UInt32.ofNat lit.toNat)).toNat, ()) m
 
-def checkShellGatesSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
+@[expose] def checkShellGatesSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
   fun (shellCecBuf, cutBuf, witBuf, offPiToCec, offGateMap, ()) m Q _ =>
     ∃ (cecBs cutBs witBs : List UInt8) (Rcec Rcut Rwit : Mem 64 → Prop),
       let nPi := (word32At cutBs 0).toNat
@@ -357,7 +358,7 @@ def checkShellGatesSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
             (gateMap.getD j 0) = true) →
         Q (rc, ()) m
 
-def checkShellOutsSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+@[expose] def checkShellOutsSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (shellCecBuf, cutBuf, witBuf, offPiToCec, offGateMap, side, ()) m Q _ =>
     ∃ (cecBs cutBs witBs : List UInt8) (Rcec Rcut Rwit : Mem 64 → Prop),
       let nPi := (word32At cutBs 0).toNat

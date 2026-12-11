@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.FabricM2Base
 import LeanQbe.T.Examples.Quartz.Elab.Notation
 meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 
-@[expose] public section
+public section
 
 /-!
 # Baochip-1x Whole-Chip M2 Fabric Round-Trips & Step Extraction
@@ -243,29 +243,33 @@ private theorem rd_m2_single_cycles
   · intro e he
     refine (stepCrossbarRdFn_decompose _ 0#4 0#1 0#2 rMk dRid dRlast 0#1 dLen _ _ _
       0#1 sA 1#1 p0' p1' e.m2RdIn).trans ?_
-    simp only [mkAddrSt_projs, hSaA, hP01, hM2In, he, hM2Ap, h02B, QUnop.interp, quartz_simp]
+    dsimp only [QUnop.interp]
+    simp only [mkAddrSt_projs, hSaA, hP01, hM2In, he, hM2Ap, quartz_simp]
     rw [rdMasterEval_cases.1, rdMasterEval_cases.1, rdMasterEval_cases.2.1]
     simp only [hSaA, h01, ite_self, quartz_simp]
     rw [addrRouterEval_cases.2.2.1, hBv0, arb4Eval_cases.1]; rfl
   · intro e he
     refine (stepCrossbarRdFn_decompose _ 0#4 0#1 0#2 rMk dRid dRlast 0#1 dLen _ _ _
       0#1 sA 1#1 p0' p1' e.m2RdIn).trans ?_
+    dsimp only [QExpr.interp, QUnop.interp]
     simp only [mkAddrSt_projs, hSaA, hP01, hM2In, he, hM2Ap, h02B,
-      QExpr.interp, QUnop.interp, quartz_simp]
+      quartz_simp]
     rw [rdMasterEval_cases.1, rdMasterEval_cases.1, rdMasterEval_cases.2.2.1]
     simp only [hSaA, h01, quartz_simp, ↓reduceIte]
     rw [addrRouterEval_cases.2.2.2.1, hBv0, arb4Eval_cases.1]; rfl
   · intro e he
     refine (stepCrossbarRdFn_decompose _ 0#4 0#1 0#2 rMk dRid dRlast 0#1 dLen _ _ _
       0#1 sA 1#1 p0' p1' e.m2RdIn).trans ?_
-    simp only [mkAddrSt_projs, hSaA, hP01, hM2In, he, h02B, QUnop.interp, quartz_simp]
+    dsimp only [QUnop.interp]
+    simp only [mkAddrSt_projs, hSaA, hP01, hM2In, he, quartz_simp]
     rw [rdMasterEval_cases.1, rdMasterEval_cases.1, rdMasterEval_cases.2.2.2.1]
     simp only [hSaA, quartz_simp]
     rw [addrRouterEval_cases.2.2.2.2.1, hBv0, arb4Eval_cases.1]; rfl
   · intro e he hrm
     refine (stepCrossbarRdFn_decompose _ 0#4 0#1 0#2 rMk dRid dRlast 0#1 dLen _ _ _
       0#1 sI 1#1 p0' p1' e.m2RdIn).trans ?_
-    simp only [mkAddrSt_projs, hSaI, hP01, hM2In, he, hrm, h02B, h04B, QUnop.interp,
+    dsimp only [QUnop.interp]
+    simp only [mkAddrSt_projs, hSaI, hP01, hM2In, he, hrm, h04B,
       quartz_simp, beq_self_eq_true, ↓reduceIte]
     rw [rdMasterEval_cases.1, rdMasterEval_cases.1, rdMasterEval_cases.2.2.2.2.1]
     simp only [hSaI, quartz_simp]
@@ -273,8 +277,9 @@ private theorem rd_m2_single_cycles
   · intro e he hrm hid
     refine (stepCrossbarRdFn_decompose _ 4#4 1#1 2#2 4#3 dRid dRlast 0#1 dLen
       _ _ _ 0#1 sI 1#1 p0' p1' e.m2RdIn).trans ?_
+    dsimp only [QExpr.interp, QUnop.interp]
     simp only [mkAddrSt_projs, hSaI, hP01, hM2In, he, hrm, hid, hM2Eq, hM2Ap, h44B,
-      QExpr.interp, QUnop.interp, quartz_simp, beq_self_eq_true, ↓reduceIte]
+      quartz_simp, beq_self_eq_true, ↓reduceIte]
     rw [rdMasterEval_cases.1, rdMasterEval_cases.1, rdMasterEval_cases.2.2.2.2.2]
     simp only [hSaI, h01, quartz_simp, ↓reduceIte]
     rw [hBv0, hBv4, arb4Eval_cases.2.2, addrRouterEval_cases.2.2.2.2.2.2]; rfl
@@ -595,7 +600,8 @@ private theorem wr_m2_single_cycles
   · intro e he
     refine (stepCrossbarWrFn_decompose _ 0#1 0#4 0#1 0#2 bMk AxiAperture.m2.toQ 0#1 1#1 s0Bid 0#1
       _ _ _ 0#1 sA sWA 1#1 p0' p1' e.m2WrIn).trans ?_
-    simp only [mkAddrSt_projs, hSaA, hSwA, hP01, hM2In, he, hM2Ap, QExpr.interp, QUnop.interp,
+    dsimp only [QExpr.interp, QUnop.interp]
+    simp only [mkAddrSt_projs, hSaA, hSwA, hP01, hM2In, he, hM2Ap,
       quartz_simp, ↓reduceIte]
     rw [wrMasterEval_cases.1, wrMasterEval_cases.1, wrMasterEval_cases.2.2.1]
     dsimp only [qMux3, QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp]
@@ -605,7 +611,8 @@ private theorem wr_m2_single_cycles
   · intro e he
     refine (stepCrossbarWrFn_decompose _ 0#1 0#4 0#1 0#2 bMk AxiAperture.m2.toQ 0#1 1#1 s0Bid 0#1
       _ _ _ 0#1 sA sWA 1#1 p0' p1' e.m2WrIn).trans ?_
-    simp only [mkAddrSt_projs, hSaA, hSwA, hP01, hM2In, he, hM2Ap, QExpr.interp, QUnop.interp,
+    dsimp only [QExpr.interp, QUnop.interp]
+    simp only [mkAddrSt_projs, hSaA, hSwA, hP01, hM2In, he, hM2Ap,
       quartz_simp, ↓reduceIte]
     rw [wrMasterEval_cases.1, wrMasterEval_cases.1, wrMasterEval_cases.2.2.2.1]
     dsimp only [qMux3, QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp]
@@ -615,7 +622,8 @@ private theorem wr_m2_single_cycles
   · intro e he
     refine (stepCrossbarWrFn_decompose _ 0#1 0#4 0#1 0#2 bMk AxiAperture.m2.toQ 0#1 0#1 s0Bid 0#1
       _ _ _ 0#1 sI sWI 1#1 p0' p1' e.m2WrIn).trans ?_
-    simp only [mkAddrSt_projs, hSaI, hSwI, hP01, hM2In, he, hM2Ap, QExpr.interp, QUnop.interp,
+    dsimp only [QExpr.interp, QUnop.interp]
+    simp only [mkAddrSt_projs, hSaI, hSwI, hP01, hM2In, he, hM2Ap,
       quartz_simp, ↓reduceIte]
     rw [wrMasterEval_cases.1, wrMasterEval_cases.1, wrMasterEval_cases.2.2.2.2.1]
     simp only [ite_self]
@@ -624,7 +632,8 @@ private theorem wr_m2_single_cycles
   · intro e he
     refine (stepCrossbarWrFn_decompose _ 0#1 0#4 0#1 0#2 bMk AxiAperture.m2.toQ 0#1 0#1 s0Bid 0#1
       _ _ _ 0#1 sI sWI 1#1 p0' p1' e.m2WrIn).trans ?_
-    simp only [mkAddrSt_projs, hSaI, hSwI, hP01, hM2In, he, hM2Ap, h04B, QExpr.interp, QUnop.interp,
+    dsimp only [QExpr.interp, QUnop.interp]
+    simp only [mkAddrSt_projs, hSaI, hSwI, hP01, hM2In, he, hM2Ap, h04B,
       quartz_simp, ↓reduceIte]
     rw [wrMasterEval_cases.1, wrMasterEval_cases.1, wrMasterEval_cases.2.2.2.2.2.1]
     simp only [ite_self]
@@ -633,8 +642,9 @@ private theorem wr_m2_single_cycles
   · intro e he hid
     refine (stepCrossbarWrFn_decompose _ 0#1 4#4 1#1 2#2 4#3 AxiAperture.m2.toQ 0#1 0#1 s0Bid 0#1
       _ _ _ 0#1 sI sWI 1#1 p0' p1' e.m2WrIn).trans ?_
+    dsimp only [QExpr.interp, QUnop.interp]
     simp only [mkAddrSt_projs, hSaI, hSwI, hP01, hM2In, he, hid, hM2Eq, hM2Ap, h44B,
-      QExpr.interp, QUnop.interp, quartz_simp, ↓reduceIte]
+      quartz_simp, ↓reduceIte]
     rw [wrMasterEval_cases.1, wrMasterEval_cases.1, wrMasterEval_cases.2.2.2.2.2.2]
     simp only [h01, quartz_simp, ↓reduceIte]
     rw [addrRouterEval_cases.2.2.2.2.2.2, hBv0, hBv4, arb4Eval_cases.2.2]
@@ -842,11 +852,11 @@ theorem qAxiCrossbar_m2_write_single_roundtrip
 
 /-! ### 3E. Whole-SoC & Whole-Chip Core + M2 Fabric Step Extraction -/
 
-def adWrIn (ad : AxiAxilAdapterOut.qtype.interp) : AxiMasterWrIn.qtype.interp :=
+@[expose] def adWrIn (ad : AxiAxilAdapterOut.qtype.interp) : AxiMasterWrIn.qtype.interp :=
   (qget(ad.wrSlave.awready), qget(ad.wrSlave.wready), qget(ad.wrSlave.bid),
    qget(ad.wrSlave.bresp), 0#1, qget(ad.wrSlave.bvalid), ())
 
-def adRdIn (ad : AxiAxilAdapterOut.qtype.interp) : AxiMasterRdIn.qtype.interp :=
+@[expose] def adRdIn (ad : AxiAxilAdapterOut.qtype.interp) : AxiMasterRdIn.qtype.interp :=
   (qget(ad.sArready), qget(ad.rdSlave.rid), qget(ad.rdSlave.rdata),
    qget(ad.rdSlave.rresp), qget(ad.rdSlave.rlast), 0#1, qget(ad.rdSlave.rvalid), ())
 
@@ -854,7 +864,7 @@ def adRdIn (ad : AxiAxilAdapterOut.qtype.interp) : AxiMasterRdIn.qtype.interp :=
 M0/M1 slave responses come purely from `adapterCombOut soc.adapter{0,1}`, M2 comes directly
 from `inp.{m2WrIn, m2RdIn}`, and slave channels come from `inp.{dbusAw, dbusW, dbusBready,
 dbusAr, dbusRready}`. -/
-def cbInOfSoc (soc : CramAxiSocState.interp) (inp : CramAxiSocIn.interp) :
+@[expose] def cbInOfSoc (soc : CramAxiSocState.interp) (inp : CramAxiSocIn.interp) :
     CrossbarIn.qtype.interp :=
   let ad0 := (adapterCombOut (var := QType.interp) (fn := QType.interpFn)
     (.var qget(soc.adapter0))).interp

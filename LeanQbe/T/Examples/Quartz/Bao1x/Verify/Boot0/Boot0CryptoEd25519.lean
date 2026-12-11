@@ -1,0 +1,33 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Spec
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0CryptoSym
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CodeProof
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519GatesProof
+
+/-!
+# Umbrella Module: Bao1x `boot0` Ed25519 / Curve25519 Cryptographic Verification
+(`LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0CryptoEd25519`)
+
+Re-exports the four modular, strictly `<= std3` (`[propext, Classical.choice, Quot.sound]`),
+zero-`sorry`, zero-`native_decide`, zero-`bv_decide` Ed25519 / Curve25519 verification files
+targeting the exact pinned `93,296`-byte `bao1x-boot0.img` binary:
+
+- `Boot0Ed25519Spec`: RFC 8032 Ed25519ph / strict oracles (`rfc8032Ed25519phOracle`,
+  `rfc8032Ed25519phStrictOracle`), all 4 burned-in pubkeys verified canonical non-small-order
+  Curve25519 points (`bao1xBoot0_pubkeys_valid_ed25519`), exact `.rodata` cryptographic constants
+  (`bao1xBoot0_ed25519_rodata_exact`), self-signature header/points & RFC 8032 `"abc"` vector.
+- `Boot0CryptoSym`: Linear-time strict-CPS SRAM+register separation-logic symbolic executor
+  (`cryptoSymTrace_sound`, `boot0Step_ret`, `boot0Step_beq`, `boot0Step_bne`, `cryptoStep_mmio_sw`).
+- `Boot0Ed25519CodeProof`: Universal RV32IMC machine-code proofs over `Boot0Steps` for
+  `subtle::black_box`, `FieldElement2625::conditional_assign` (86 steps), `Scalar29::to_bytes`
+  (104 steps), `memcmp` (arbitrary `n < 2^32`), and `FieldElement2625::reduce` (178 steps mod `p`).
+- `Boot0Ed25519GatesProof`: Composed multi-function machine-code proofs for `FieldElement2625::neg`
+  (231 steps) and `sub_assign` (252 steps), `InternalSignature::try_from` scalar range/rejection,
+  `VerifyingKey::verify_prehashed` and `verify_strict` (all 4 gates + 32-byte `memcmp`),
+  `verify_raw` M0 `COMBOHASH` MMIO + Ed25519ph domain setup, and `EdwardsPoint::is_small_order`.
+-/

@@ -170,6 +170,110 @@ Concise provenance for verified benchmark and elaboration-speedup milestones lan
 
 ---
 
+## Paired AArch64 Neoverse-V2 `76,239`-CNF `Pack64VM` Sweep & Clang Tail-Dup DevRez A/B (`549d3bf57`, `2026-12-11`)
+
+- **Base Commit & Date:** `549d3bf57f40609dd2364a7ee6f1a4974957a59b` (`549d3bf57`, `2026-12-11`),
+  identical `Pack64VM` semantics & `kissat.p64` payload to `21f77d55a` / `2735a082a`
+  (`508,066 B`, `sha256=789ba61ebc2b2c3d47eda0f8ca91ada8a4acf5a0bfc5f41a8f3da5f53f76367a`,
+  `vm_ir=fi`, `fns=419`, `insns=57,898`, `words_bytes=463,184`, `consts_bytes=728`,
+  `std_kernels=357`), with `0` `.lean` edits (`Pack64VM.c
+  sha256=b48c2fe2920a9a01dc023fa62d4aa215c187e5c34076783d9892d3c60e8f75eb`, `unmodified_leanc_c=true`,
+  `opt_pack64_c_invoked=false`).
+- **`Pack64VM` & Worker Binary Verification (`scripts/check_pack64_vm.py` + `objdump` / `llvm-objdump`):**
+  - Source & built `.o.export` (`Pack64VMStep + Pack64VM + Pack64SuperChain`): `dispatch=flat_packop`,
+    `flat_arms=162`, `wildcards=1`, `runtime_args=6<=6`, `hot_funcs=140`,
+    `opcode_jmp*=[stepPacked:1, redArg:1, loop:1]`, `header_mod64=0..46 (47 B)`, `STRADDLE_64B=NO`.
+  - **`x86_64` Stock `-O3 -flto=thin` Baseline ELF64:** `1,474,088 B`,
+    `sha256=f29f9887ae7c252bd0e0fbb13f98f4832bb76f0421e844c2e73b1e41f8010ba9`,
+    `opcode_jmp_tables=1`, `total_jmp*=1`, `ofbyte_calls=0`, `header=0x2c6ed0 (mod64=16..43, 28B)`,
+    `STRADDLE_64B=NO`; `runPackedLoop___redArg`: `0x2c6e50..0x2cc6e7` (`5,445` insns, `1` `jmp *`
+    at `0x2c6ee5`, `410` uncond `jmp`, `192` `call`).
+  - **`x86_64` Tail-Dup Variant (`-mllvm -tail-dup-placement-threshold=12 -mllvm -tail-dup-indirect-size=20` compile & `-Wl,-mllvm,...` ThinLTO):**
+    `1,479,880 B`, `sha256=ef454c5ccc108c489440d4807a28df67066ab08e3126f624bf3b8ad1caf5bbbb`,
+    `opcode_jmp_tables=1`, `total_jmp*=1`, `ofbyte_calls=0`, `header=0x2c8f00 (mod64=0..27, 28B)`,
+    `STRADDLE_64B=NO`; `runPackedLoop___redArg`: `0x2c8e90..0x2ce8b8` (`5,546` insns [`+101`], `1`
+    `jmp *` at `0x2c8f15`, `404` uncond `jmp` [`-6`], `192` `call`).
+  - **`aarch64` Stock `-O3 -flto=thin` ELF64 (deployed for Lease #2):** `2,591,856 B`,
+    `sha256=1c7eb89b37e39d563dc7899fa4318ed13c9016feffc53f76aaa722078798e548`,
+    `check_pack64_vm: elf OK` (`ofbyte_calls=0`, `STRADDLE_64B=NO`); `llvm-objdump`
+    `runPackedLoop___redArg`: `0x28b5a0..0x2905dc` (`5,136` insns / `20,544 B`, `1` `br x9` at
+    `0x28b64c`, `347` uncond `b`, `158` calls). *(Local `aarch64` tail-dup check ELF:
+    `2,602,608 B`, `sha256=40f8fa9da6076295de5a26e5ff713bd13020ad0085996ca49d462016beb1e479`,
+    `5,251` insns [`+115`] / `21,004 B`, `1` `br x9` at `0x28da4c`, `341` uncond `b` [`-6`].)*
+- **Zen 5 Paired `ABBA` Tail-Dup A/B (Lease #1, `tjbp16.prod.google.com`, Decision Gate = Retain Stock `-O3 -flto=thin`):**
+  - Host & lease: AMD EPYC Zen 5 `tjbp16.prod.google.com` (`AMD EPYC 9B45 128-Core Processor`,
+    CPU family `26`, `512` CPUs across `2` sockets, `160` concurrent workers,
+    `memory.limit_in_bytes = 419,430,400,000`, `POST_BENCH_MEM_FAILCNT=0` on all `4` rounds,
+    lease `2026-12-10_22:34:25-andreser-2809309039558652051`, cleanly released `matched=0`).
+  - Workload: `500` stratified `5–15 s` hard competition CNFs (`480` `C1`-solved + `20` fastest `C1`-TO,
+    `@ 150 s`) + `18` `std18` (`518` tasks/round × `4` rounds = `2,072` executions; `0`
+    disagreements, `1,213 / 1,213` SAT models ok, `0` OOM retries):
+    - `R1 base`: `wall_s = 247.051 s` (`481` hard solved, `sum_wall_s = 36,143.45 s`),
+      `R2 taildup`: `wall_s = 249.278 s` (`479` hard solved, `sum_wall_s = 36,573.81 s`),
+      `R3 taildup`: `wall_s = 248.390 s` (`479` hard solved, `sum_wall_s = 36,145.51 s`),
+      `R4 base`: `wall_s = 247.611 s` (`482` hard solved, `sum_wall_s = 36,267.52 s`).
+    - On `5–15 s` (`475` mutual across all `4` rounds, `483` base-solved / `483` taildup-solved):
+      tail-dup vs. baseline **`GM_mean = 1.0011×`** (`GM_min = 0.9987×`), **`W-AM_mean = 1.0027×`**
+      (`32,568.77 s` vs. `32,656.47 s`), `Med_mean = 0.9996×`. On `std18` (`18/18`): **`GM_mean =
+      1.0123×`**, `W-AM_mean = 1.0142×` (`0.614 s` vs. `0.623 s`), `W–L = 5–12`.
+  - Conclusion: Unlike pre-flat-dispatch non-LTO `85e13ad97` ([fi_clang_dispatch_sweep.md](reports/fi_clang_dispatch_sweep.md)),
+    flat 256-way dispatch + `-flto=thin` + `IC-3`/`SA-3` already lowers `runPackedLoop___redArg`
+    with `1` `jmp *` (`STRADDLE_64B=NO`); tail-dup eliminates only `6/410` unconditional jumps while
+    adding `+101` instructions (`+401 B`) and fails the `>= 1.5%` speedup gate (`1.0011×` `GM_mean`).
+    Stock `-O3 -flto=thin` was retained (retaining the `21f77d55a` / `2735a082a` `5.7658×` Zen 5
+    full `76,239`-CNF baseline below without a redundant Zen 5 rerun).
+- **Full `76,239`-CNF `AArch64` Neoverse-V2 Mode `B2` Sweep (Lease #2, `yscxt9-n1.prod.google.com`):**
+  - Host & lease: Arm `yscxt9-n1.prod.google.com` (`Neoverse-V2` `athena/maple`, `80` physical
+    cores in `1` socket @ `3.0 GHz`, `160 MiB L2`, `80 MiB L3`, `78` concurrent workers,
+    `memory.limit_in_bytes = 419,430,400,000`, `worker wall_s = 4,234.519 s`, `330,256.7 s` total
+    task wall time = `328,472.6 s` solver + `1,700.1 s` xz decode, lease
+    `2026-12-10_22:53:28-andreser-6307498103146303220`, cleanly released `matched=0`). Paired against
+    the `43629c2d1` Arm64 native `C1`/`C0-direct`/`C4` dataset.
+  - **Soundness & Stability (`N = 76,239`):** `0` SAT/UNSAT disagreements (`0` vs. archive, `C1`,
+    `C0-direct`, and `C4`), `55,279 / 55,279` (`100.000%`) SAT witness models verified, `0` crashes,
+    `0` I/O errors (`io_err=0`), `0` OOM retries (`oom_retries=0`, `POST_BENCH_MEM_FAILCNT=9,744,553`
+    cgroup v1 page-cache reclaim hits without OOM kill/retry), `26` `UNKNOWN` (`rc=0`) exits (`18` at
+    the `512 MiB` workspace cap on `>= 98 MB` inputs [`1` in `C1`-solved + `17` in `C1`-TO] + `8`
+    `16 MiB` `SATLIB` DIMACS parse edge cases; the other `15` `512 MiB` `UNK`s seen on Zen 5 hit
+    wall timeout first on `Neoverse-V2`).
+  - **Cross-Arch `Pack64VM` Scaling Note (`N = 62,260` mutual solved):** Arm64 Neoverse-V2
+    `Pack64VM` matched Zen 5 overall (`W-GM = 0.9958×`, `raw-GM = 1.0075×`) and ran faster per wall
+    second on `>= 500 ms` tasks (`8,946` mutual: `run_ms` `GM = 0.9111×`, `AM = 0.9054×`; `9,001`
+    mutual `wall_ms`: `GM = 0.9094×`, `W-AM = 0.9053×`), narrowing the `Pack64VM / C1` slowdown gap
+    vs. native (`4.9369×` `W-GM` / `5.5638×` `W-AM` on Neoverse-V2 vs. `5.7658×` / `9.5278×` on Zen 5).
+
+| Mode (`N = 76,239`, Arm64 Neoverse-V2) | Solved (`%`) | SAT / UNSAT / TO / UNK | `PAR-2` | vs. `C1` (`W-GM / W-AM / Med / p90`, W–L) | vs. `C0-direct` (`W-GM / W-AM / Med / p90`, W–L) | vs. `C4` (`W-GM / W-AM / Med / p90`, W–L) |
+|---|---:|---:|---:|---:|---:|---:|
+| **Mode `B2`** (`@150s` `C1`-solved / `@15s` `C1`-TO) | **`62,266`** (`81.67%`, `99.80%` of `C1`) | `55,279 / 6,987 / 13,947 / 26` | **`7.3079 s`** | `4.9369× / 5.5638× / 8.5926× / 9.4404×` (`+1 / -125`, `mut=62,265`) | `5.1079× / 6.2959× / 9.6873× / 10.7806×` (`+33 / -257`, `mut=62,233`) | `5.0526× / 6.2099× / 9.3103× / 10.3707×` (`+61 / -288`, `mut=62,205`) |
+| **Mode `A` projection** (`@15.0s` flat) | **`60,482`** (`79.33%`) | `54,288 / 6,194 / 15,731 / 26` | **`6.6792 s`** | `4.9113× / 5.4784× / 8.5998× / 9.4331×` (`+1 / -1,909`, `mut=60,481`) | `5.0723× / 6.3156× / 9.6968× / 10.7877×` (`+2 / -2,010`, `mut=60,480`) | `5.0164× / 6.0602× / 9.3185× / 10.3778×` (`+0 / -2,011`, `mut=60,482`) |
+
+- *(Reference Arm64 `43629c2d1` `@15s` native `PAR-2`: `C1 = 5.7080 s`, `C0-direct = 5.6634 s`, `C4 = 5.6677 s`. On the `N = 62,390` `C1`-solved `@150s` Mode `B1` subset, `Pack64VM` solves `62,265 / 62,390` [`99.80%`] with `PAR-2 = 2.2711 s` vs. `C1 = 0.3158 s`. Raw unfloored `GM` vs. `C1` in Mode `B2`: `6.7742×`; Mode `A` `@15s`: `6.8023×`. Unique `Pack64VM` Mode `B2` & `@15s` win over Arm64 `C1` and `C0-direct`: `2012-2016_2013_scheduling_09519`, `SAT` in `14.125 s`, `model_ok=1`.)*
+
+#### `run_fi_76k_devrez.sh` Difficulty Buckets (`549d3bf57`, `AArch64` Mode `B2` vs. Arm64 `C1`)
+
+| Native `C1` Bucket | Tasks | `C1` Solved | `Pack64VM` Solved (`SAT / UNSAT`) | Mutual | `W-GM` (`20ms`) | `W-AM` | `Median` | `p90` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `<50ms` | `52,985` | `52,985` | `52,985` (`48,747 / 4,238`) | `52,985` | `4.79×` | `7.51×` | `8.63×` | `9.46×` |
+| `50-200ms` | `1,960` | `1,960` | `1,960` (`1,116 / 844`) | `1,960` | `6.27×` | `7.17×` | `7.08×` | `10.78×` |
+| `0.2-0.5s` | `1,259` | `1,259` | `1,259` (`867 / 392`) | `1,259` | `7.44×` | `7.84×` | `7.37×` | `10.64×` |
+| `0.5-1.5s` | `3,530` | `3,530` | `3,530` (`3,064 / 466`) | `3,530` | `5.92×` | `6.29×` | `6.75×` | `7.82×` |
+| `1.5-5s` | `1,455` | `1,455` | `1,402` (`844 / 558`) | `1,402` | `5.22×` | `5.85×` | `5.90×` | `8.70×` |
+| `5-15s` | `1,201` | `1,201` | `1,129` (`640 / 489`) | `1,129` | `4.55×` | `4.94×` | `5.36×` | `7.11×` |
+| `unpaired/C1-TO` | `13,849` | `0` | `1` (`1 / 0`) | `0` | `—` | `—` | `—` | `—` |
+| **ALL `C1`-Solved** | `62,390` | `62,390` | `62,265` (`55,278 / 6,987`) | `62,265` | **`4.94×`** | **`5.56×`** | **`8.59×`** | **`9.44×`** |
+
+#### Corpus Super-Group Breakdown (`549d3bf57`, `AArch64` Mode `B2` & `@15s`, `N = 76,239`)
+
+| Corpus Group | `N` | `Pack64VM` Mode `B2` (`SAT / UNSAT / TO / UNK`) | `@15s` Mode `A` | vs. `C1` (`W-GM / W-AM / Med`) | vs. `C0-direct` (`W-GM / W-AM`) | vs. `C4` (`W-GM / W-AM`) |
+|---|---:|---:|---:|---:|---:|---:|
+| `SATLIB` | `50,304` | `50,280` (`47,485 / 2,795 / 16 / 8`) | `50,198` | `4.840× / 6.793× / 8.627×` | `4.922× / 7.729×` | `4.898× / 7.502×` |
+| `GBD (SAT Comp 2002–2026 + Untracked)` | `25,080` | `11,173` (`7,429 / 3,744 / 13,889 / 18`) | `9,505` | `5.739× / 5.457× / 6.871×` | `6.408× / 6.160×` | `6.174× / 6.080×` |
+| `SMT/HW/SV` | `855` | `813` (`365 / 448 / 42 / 0`) | `779` | `2.132× / 5.595× / 3.980×` | `2.254× / 6.914×` | `2.241× / 7.084×` |
+
+> *Automated tooling disclosure (`CONTRIBUTING.md`):* Section prose, tables, and DevRez analysis compiled by Jetski from the Zen 5 `ABBA` tail-duplication DevRez A/B run (`tjbp16`), the `AArch64` `run_fi_76k_devrez.sh` Mode `B2` DevRez run (`yscxt9-n1`), `check_pack64_vm.py` / disassembly checks, and paired `results_arm64.jsonl.xz` native baselines.
+
+---
+
 ## Full-Archive Pure-Lean `Pack64VM` Kissat Benchmark (`21f77d55a`, `2026-12-11`, Post-`IC-3` & Post-`SA-3`)
 
 - **Base Commit & Date:** `21f77d55afbb7ae461d8c0b44c5c8141b7821fef` (`21f77d55a`, `2026-12-11`),

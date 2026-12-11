@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.PipeAuxPreserve
+import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreCpuStepView
 import LeanQbe.T.Examples.Quartz.Elab.Notation
 meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 
@@ -47,21 +48,6 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines
 
 /-! ## 1. O(N) Fetch/Decomp/ICache/Stages View (`FetchStageViewAt`) -/
-
-private theorem qFetchStep_modIn_eq (ft : Fetch.FetchState.interp) (x : Fetch.FetchModIn.interp)
-    (r : BitVec 1) (rv : BitVec 32) (h1 : x.1 = r) (h2 : x.2.1 = rv) :
-    (Fetch.qFetchStep.stepFn ft x).1 = (Fetch.qFetchStep.stepFn ft (r, rv, x.2.2.1, ())).1 := by
-  rcases x with ⟨a, b, c, ⟨⟩⟩; dsimp only at h1 h2; subst h1 h2; rfl
-private theorem qDecompStep_modIn_eq (dc : Fetch.DecompState.interp) (x : Fetch.DecompModIn.interp)
-    (r : BitVec 1) (rv : BitVec 32) (h1 : x.1 = r) (h2 : x.2.1 = rv) :
-    (Fetch.qDecompStep.stepFn dc x).1 = (Fetch.qDecompStep.stepFn dc (r, rv, x.2.2.1, ())).1 := by
-  rcases x with ⟨a, b, c, ⟨⟩⟩; dsimp only at h1 h2; subst h1 h2; rfl
-private theorem qStageRegsStep_in_eq (st : StageRegs.PipeStagesState.interp)
-    (x : StageRegs.StageRegsStepIn.interp) (r : BitVec 1) (a : StageRegs.StageArbCtrl.interp)
-    (h1 : x.1 = r) (h2 : x.2.1 = a) :
-    (StageRegs.qStageRegsStep.stepFn st x).1 =
-      (StageRegs.qStageRegsStep.stepFn st (r, a, x.2.2.1, ())).1 := by
-  rcases x with ⟨x1, x2, x3, ⟨⟩⟩; dsimp only at h1 h2; subst h1 h2; rfl
 
 /-- O(N) DAG-preserving view of `stepCpuAclk` exposing exact `Fetch`, `Decomp`, `ICache`,
 `StageRegs`, `WbCommit`, `FourStageArb`, and `JumpArb` equations simultaneously. -/
@@ -215,192 +201,83 @@ structure FetchStageViewAt (st : CpuAclkState.interp) (inp : CpuAclkIn.interp)
 abbrev FetchStageView (st : CpuAclkState.interp) (inp : CpuAclkIn.interp) :=
   FetchStageViewAt st inp (cpuAclkStepFn st inp).1
 
-private def FetchStageGoal (st : CpuAclkState.interp) (inp : CpuAclkIn.interp)
-    (out : CpuAclkStepOut.interp) : Prop := Nonempty (FetchStageViewAt st inp out.1)
-private def FetchStageBody (st : CpuAclkState.interp) (inp : CpuAclkIn.interp)
-    (cpuN : CpuAclkState.interp) : Prop := Nonempty (FetchStageViewAt st inp cpuN)
-
-set_option maxHeartbeats 800000 in
 theorem stepCpuAclk_fetchStageView (st : CpuAclkState.interp) (inp : CpuAclkIn.interp) :
     Nonempty (FetchStageView st inp) := by
-  have hMain : FetchStageGoal st inp (Core.combEval Core.stepCpuAclk (st, inp)) := by
-    dsimp only [Core.combEval, Core.stepCpuAclk]; repeat rw [FastWf.bindQFns_interp]
-    dsimp only [QFns.interp]
-    refine qLet fun st_ hSt => qLet fun inp_ hInp => qLet fun rst hRst => qLet fun ft hFt =>
-      qLet fun decSt hDecSt => qLet fun stages hStages => qLet fun ex hEx => qLet fun mem hMem =>
-      qLet fun wb hWb => qLet fun ptwSh hPtwSh => qSL fun _ => qLet fun md hMd => qSL fun _ =>
-      qLet fun csr hCsr => qLet fun mmu hMmu => qLet fun ic hIc => qLet fun dc hDc =>
-      qLet fun axi hAxi => qLet fun dbgM hDbgM => qSL fun _ => qLet fun dbgInj hDbgInj =>
-      qLet fun axiOut hAxiOut => qLet fun dcWbValid hDcWbValid => qBind fun dcComb hDcComb =>
-      qLet fun dcCpu hDcCpu => qSL fun _ => qSB fun _ => qBind fun csrEarly hCsrEarly =>
-      qLet fun mmuView hMmuView => qBind fun mmuRes hMmuRes => qLet fun itlbOut hItlbOut =>
-      qSL fun _ => qBind fun icMmu hIcMmu => qBind fun icRes hIcRes => qBind fun ibusCls hIbusCls =>
-      qBind fun stitch hStitch => qLet fun dec hDec => qLet fun icFlush hIcFlush =>
-      qLet fun icPrefHalt hIcPrefHalt => qSB fun _ => qSB fun _ => qSB fun _ => qSB fun _ =>
-      qSB fun _ => qSB fun _ => qSB fun _ => qSB fun _ => qBind fun wbCommit hWbCommit =>
-      qSB fun _ => qSB fun _ => qSB fun _ => qSB fun _ => qSB fun _ => qSL fun _ => qSL fun _ =>
-      qLet fun wt hWt => qLet fun csrJumpValid hCsrJumpValid =>
-      qLet fun exDbgBreakFire hExDbgBreakFire => qLet fun branchJumpValid hBranchJumpValid =>
-      qSL fun _ => qSL fun _ => qLet fun csrSelfExc hCsrSelfExc =>
-      qLet fun csrWriteSatp hCsrWriteSatp => qLet fun reschedNxt hReschedNxt =>
-      qLet fun mmuBusy hMmuBusy => qLet fun predJumpVal hPredJumpVal =>
-      qLet fun anyDecExc hAnyDecExc => qLet fun decFlushNext hDecFlushNext =>
-      qLet fun wbExcValid hWbExcValid => qSL fun _ => qSL fun _ => qBind fun arbOut hArbOut =>
-      qSL fun _ => qSL fun _ => qSL fun _ => qLet fun dInstHi hDInstHi =>
-      qLet fun predImmJ hPredImmJ => qLet fun predImmB hPredImmB =>
-      qLet fun predJumpPc hPredJumpPc => qBind fun jumpOut hJumpOut => qBind fun pcSel hPcSel =>
-      qSL fun _ => qSL fun _ => qLet fun ibusFlush hIbusFlush =>
-      qLet fun fetcherHalt hFetcherHalt => qLet fun mmuIbusBusy hMmuIbusBusy =>
-      qLet fun s1OutRdy hS1OutRdy => qLet fun s1InRdy hS1InRdy =>
-      qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
-      qBind fun fetchRes hFetchRes => qBind fun decompRes hDecompRes =>
-      qSL fun _ => qSL fun _ => qSB fun _ => qBind fun stagesRes hStagesRes =>
-      qSB fun _ => qSB fun _ => qSB fun _ => qSL fun _ => qSB fun _ => qSL fun _ =>
-      qSB fun _ => qSL fun _ => qSB fun _ => qSB fun _ => qSL fun _ => qSB fun _ =>
-      qLet fun icFillValid hIcFillValid => qBind fun icNext hIcNext => qSL fun _ => qSB fun _ =>
-      qSL fun _ => qSB fun _ => qBind fun cpuNext hCpuNext => qSB fun _ => qSB fun _ => ?_
-    repeat first | (refine qLet fun _ _ => ?_) | (refine qBind fun _ _ => ?_)
-    rename_i u7 hU7 u5 hU5 u3 hU3 u1 hU1
-    have hStEq : st_ = st := hSt; have hInpEq : inp_ = inp := hInp; subst st_; subst inp_
-    have hRstEq : rst = inp.1 := hRst; have hFtEq : ft = cpuFetch st := hFt
-    have hDecEq : decSt = cpuDecomp st := hDecSt; have hStgEq : stages = cpuStages st := hStages
-    have hExEq : ex = (cpuStages st).1 := by rw [hEx, hStgEq]; rfl
-    have hMemEq : mem = (cpuStages st).2.1 := by rw [hMem, hStgEq]; rfl
-    have hWbEq : wb = (cpuStages st).2.2.1 := by rw [hWb, hStgEq]; rfl
-    have hPtwEq : ptwSh = (cpuStages st).2.2.2.1 := by rw [hPtwSh, hStgEq]; rfl
-    have hMdEq : md = cpuMulDiv st := hMd; have hCsrEq : csr = cpuCsrTrap st := hCsr
-    have hMmuEq : mmu = cpuMmu st := hMmu; have hIcEq : ic = cpuICache st := hIc
-    have hDcEq : dc = cpuDCache st := hDc; have hAxiEq : axi = cpuDbusAxi st := hAxi
-    have hDbgInjEq : dbgInj = inp.2.2.2.2.2.2.1.2.2.1 := by rw [hDbgInj, hDbgM]; rfl
-    have hAxiOutEq : axiOut = DbusAxi.dbusAxiFullOut.eval (cpuDbusAxi st) := by
-      rw [hAxiOut, ← hAxiEq]; rfl
-    have hDcWbV : dcWbValid = (((cpuStages st).2.2.1.1 &&& (cpuStages st).2.2.1.2.2.2.1.2.2.2.1) |||
-        (cpuStages st).2.2.2.1.2.1) := by rw [hDcWbValid, ← hWbEq, ← hPtwEq]; rfl
-    have hDcCombEv : dcComb = DataCache.dcacheWbCombMod.eval (cpuDCache st, dcWbValid,
-        (cpuStages st).2.2.1.2.2.2.2.2.1, axiOut.1, axiOut.2.1.1, axiOut.2.1.2.2.1,
-        axiOut.2.1.2.1, ()) := by
-      rw [hDcComb, qcomb_bind_eq DataCache.dcacheWbCombMod, ← hDcEq, ← hWbEq]; rfl
-    have hCsrEv := hCsrEarly.trans (qcomb_bind_eq CsrTrap.csrTrapEarlyMod _)
-    have hMmuEv := hMmuRes.trans (qcomb_bind_eq Mmu.mmuLookup _)
-    have hIcResEv := hIcRes.trans (qfns_bind_eq ICache.icacheLookupFn _)
-    have hWbComEv : wbCommit = PipeArb.wbCommitEval.eval ((cpuStages st).2.2.1.1,
-        (cpuStages st).2.2.1.2.2.2.1.2.2.2.1, (cpuStages st).2.2.2.1.2.1,
-        (cpuStages st).2.2.1.2.2.2.1.2.2.2.2.2.2.1, (cpuStages st).2.2.1.2.2.2.1.1,
-        dcComb.1.2.2.2.2.2.2.2.2.2.2.1, dcComb.1.2.2.2.1, dcComb.1.2.2.2.2.2.2.2.2.1,
-        dcComb.1.2.2.2.2.2.2.1, dcComb.1.2.2.2.2.2.2.2.1, ()) := by
-      rw [hWbCommit, qcomb_bind_eq PipeArb.wbCommitEval, ← hWbEq, ← hPtwEq, hDcCpu]; rfl
-    have hArbEv := hArbOut.trans (qcomb_bind_eq PipeArb.fourStageArb _)
-    have hJmpEv := hJumpOut.trans (qcomb_bind_eq PipeArb.jumpArb _)
-    have hPcEv := hPcSel.trans (qfns_bind_eq Fetch.nextPcFn _)
-    have hIcNxtEv := hIcNext.trans (qfns_bind_eq ICache.icacheNextFn _)
-    dsimp only [FetchStageGoal]
-    have hU1_1 : u1.1 = cpuNext := by
-      rw [hU1]; change u3.1 = cpuNext; rw [hU3]; change u5.1 = cpuNext
-      rw [hU5]; change u7.1 = cpuNext; rw [hU7]; rfl
-    change FetchStageBody st inp u1.1
-    rw [hU1_1, hCpuNext]
-    refine qUpd fun vFt hVFt _ hCf0 => qUpd fun vDec hVDec _ hCf1 =>
-      qUpd fun vStg hVStg _ hCf2 => qUpd fun _ _ _ hCf3 => qUpd fun _ _ _ hCf4 =>
-      qUpd fun _ _ _ hCf5 => qUpd fun _ _ _ hCf6 => qUpd fun _ _ _ hCf7 =>
-      qUpd fun vIc hVIc _ hCf8 => qUpd fun _ _ _ hCf9 => ?_
-    subst hCf0 hCf1 hCf2 hCf3 hCf4 hCf5 hCf6 hCf7 hCf8 hCf9
-    have hFtStep : vFt = (Fetch.qFetchStep.stepFn (cpuFetch st) (inp.1, inp.2.1,
-        (icPrefHalt, decSt.2.2.2.2.2.1, arbOut.1.2.2.2.1, decFlushNext, stitch.2.2.2.1, ibusCls.1,
-         mmuIbusBusy, fetcherHalt, ibusFlush, ibusCls.2.1, jumpOut.1, jumpOut.2.1, ()), ())).1 := by
-      have h1 : vFt = (Fetch.qFetchStep.stepFn ft _).1 :=
-        hVFt.trans (hFetchRes ▸ qseq_bind_pairL_eq Fetch.qFetchStep ft _)
-      rw [h1, hFtEq]; exact qFetchStep_modIn_eq _ _ inp.1 inp.2.1 hRstEq rfl
-    have hDecStep : vDec = (Fetch.qDecompStep.stepFn (cpuDecomp st) (inp.1, inp.2.1,
-        (icRes.2.2.1, arbOut.1.2.2.2.1, arbOut.1.2.1, decFlushNext, arbOut.1.2.2.2.2.2.1,
-         jumpOut.1, jumpOut.2.1, ibusCls.2.2.2.1, stitch.1, stitch.2.1, stitch.2.2.1,
-         stitch.2.2.2.1, stitch.2.2.2.2.1, stitch.2.2.2.2.2.2.1, ()), ())).1 := by
-      have h1 : vDec = (Fetch.qDecompStep.stepFn decSt _).1 :=
-        hVDec.trans (hDecompRes ▸ qseq_bind_pairL_eq Fetch.qDecompStep decSt _)
-      rw [h1, hDecEq]; exact qDecompStep_modIn_eq _ _ inp.1 inp.2.1 hRstEq rfl
-    have hExQuiet : (let e := StageRegs.ExStageRec.ofQ (cpuStages st).1
-        (e.valid = 0#1 ∨ (e.ctrl.doEbreak = 0#1 ∧ e.ctrl.mem.isCsr = 0#1 ∧
-          e.ctrl.isSfenceVma = 0#1 ∧ e.ctrl.mem.wb.envCtrl = EnvCtrl.none.toQ)) →
-        exDbgBreakFire = 0#1 ∧ (reschedNxt ||| csrSelfExc) = 0#1 ∧ csrSelfExc = 0#1 ∧
-        reschedNxt = 0#1) := by
-      dsimp only; intro hQ
-      have hEx0Or : ex.1 = 0#1 ∨ (ex.2.2.2.2.1.2.2.2.2.2.2.2.1 = 0#1 ∧ ex.2.2.2.2.1.1.2.2.1 = 0#1 ∧
-          ex.2.2.2.2.1.2.2.2.2.2.2.2.2.2.2.1 = 0#1 ∧ ex.2.2.2.2.1.1.1.1 = EnvCtrl.none.toQ) := by
-        rw [hExEq]; exact hQ
-      rcases hEx0Or with h0 | ⟨hEb, hCsr0, hSf0, hEnv0⟩
-      · have h1 : exDbgBreakFire = 0#1 := by
-          rw [hExDbgBreakFire]; change (ex.1 &&& _) = 0#1; rw [h0]; simp
-        have h2 : csrSelfExc = 0#1 := by
-          rw [hCsrSelfExc]; change (ex.1 &&& _) = 0#1; rw [h0]; simp
-        have h3 : reschedNxt = 0#1 := by
-          rw [hReschedNxt, hCsrWriteSatp]
-          change ((ex.1 &&& _) ||| (_ &&& (ex.1 &&& _))) = 0#1; rw [h0]; simp
-        exact ⟨h1, by rw [h2, h3]; rfl, h2, h3⟩
-      · have h1 : exDbgBreakFire = 0#1 := by
-          rw [hExDbgBreakFire]; change (ex.1 &&& (ex.2.2.2.2.1.2.2.2.2.2.2.2.1 &&& _)) = 0#1
-          rw [hEb]; simp
-        have h2 : csrSelfExc = 0#1 := by
-          rw [hCsrSelfExc]
-          change (ex.1 &&& ((ex.2.2.2.2.1.1.2.2.1 &&& _) |||
-            ((BitVec.ofBool (asBv3 ex.2.2.2.2.1.1.1.1 == EnvCtrl.xret.toQ) &&& _) |||
-             (BitVec.ofBool (asBv3 ex.2.2.2.2.1.1.1.1 == EnvCtrl.ecall.toQ) |||
-              (BitVec.ofBool (asBv3 ex.2.2.2.2.1.1.1.1 == EnvCtrl.ebreak.toQ) &&& _))))) = 0#1
-          rw [hCsr0, hEnv0]; simp [EnvCtrl.toQ, asBv3]
-        have h3 : reschedNxt = 0#1 := by
-          rw [hReschedNxt, hCsrWriteSatp]
-          change ((ex.1 &&& ex.2.2.2.2.1.2.2.2.2.2.2.2.2.2.2.1) |||
-            (_ &&& (ex.1 &&& (ex.2.2.2.2.1.1.2.2.1 &&& _)))) = 0#1
-          rw [hSf0, hCsr0]; simp
-        exact ⟨h1, by rw [h2, h3]; rfl, h2, h3⟩
-    have hIcStep : vIc = (evalQFns ICache.icacheNextFn
-        (rst, ic, icRes.2.2.2.2.2.2.2.2.2.2.2.1, icMmu,
-          (icFlush, BitVec.cast (by decide : 31 + 1 = 32) (pcSel.extractLsb' 1 31 ++ 0#1),
-           ft.2.2.2.1, BitVec.ofBool (s1InRdy == 0#1), BitVec.ofBool (s1OutRdy == 0#1),
-           icFillValid, inp.2.2.2.1.1, inp.2.2.2.1.2.1, inp.2.2.2.1.2.2.1,
-           BitVec.ofBool (BitVec.ofBool (asBv2 inp.2.2.2.1.2.2.2.1 ==
-             AxiResp.okay.toQ) == 0#1), ()), ())).1 := by
-      rw [hVIc, hIcNxtEv]; rfl
-    refine ⟨{
-      dcWbValid := dcWbValid, dcComb := dcComb, csrEIn := _, csrEarly := csrEarly,
-      mmuLIn := _, mmuRes := mmuRes, icMmu := icMmu, icRes := icRes, ibusCls := ibusCls,
-      stitch := stitch, dec := dec, wbCommit := wbCommit, decFlushNext := decFlushNext,
-      arbIn := _, arbOut := arbOut, jumpIn := _, jumpOut := jumpOut, pcSel := pcSel,
-      ibusFlush := ibusFlush, s1OutRdy := s1OutRdy, s1InRdy := s1InRdy,
-      fIn := _, dIn := _, stgDp := _, icIn := _,
-      hCsrMmu := ⟨hDcWbV, hAxiOutEq ▸ hDcCombEv, hCsrEv, hCsrEq,
-        by change (wb.1, wb.2.2.2.1.2.2.2.1, dcCpu.2.2.2.2.2.2.2.2.2.2.1, wb.2.2.2.1.1,
-            wb.2.2.1.1, dcCpu.2.2.2.2.2.2.1, dcCpu.2.2.2.2.2.2.2.2.1,
-            dcCpu.2.2.2.2.2.2.2.1, ()) = _; rw [← hWbEq, hDcCpu]; rfl,
-        hMmuEv, by rw [hMmuView]; rfl,
-        by change ft.2.2.1.extractLsb' 12 20 = _; rw [hFtEq],
-        by rw [hIcMmu, hItlbOut, hFtEq]; rfl⟩,
-      hLookup := ⟨by rw [hIcResEv]; change evalQFns ICache.icacheLookupFn (ic, 0#1, ft.2.2.1, icMmu,
-          inp.2.2.2.2.2.1.1, inp.2.2.2.2.2.1.2.1, ()) = _; rw [hIcEq, hFtEq],
-        by rw [hIbusCls, hFtEq]; rfl, by rw [hStitch, hDecEq, hFtEq, hDbgInjEq]; rfl, hDec,
-        by rw [hWbComEv, hDcCombEv, hAxiOutEq, hDcWbV]; rfl, hWbComEv⟩,
-      hArbJmp := ⟨hArbEv, hJmpEv,
-        by rw [hDecFlushNext, hPredJumpVal, hAnyDecExc]; rfl,
-        rfl, by change dbgInj.2.1 = _; rw [hDbgInjEq], rfl, hAnyDecExc, hExQuiet, rfl,
-        by change (mem.1 &&& (mem.2.2.2.1.2.2.2.1 &&& BitVec.ofBool (md.1.2.2.2.2.1 == 0#1))) = _
-           rw [hMemEq, hMdEq],
-        rfl, rfl, by rw [hBranchJumpValid, hMemEq]; rfl, rfl, rfl, rfl, rfl,
-        by change (wbCommit.2.1 ||| (wbCommit.2.2.1 ||| csrJumpValid)) = _
-           rw [hCsrJumpValid, hWt]; rfl,
-        rfl, by rw [hWbEq]; rfl, by rw [hCsrJumpValid, hWt]; rfl,
-        by rw [hBranchJumpValid, hMemEq]; rfl,
-        by rw [hPredJumpVal]; rfl,
-        by rw [hPredJumpPc, hDecEq, hPredImmJ, hPredImmB, hDInstHi]; rfl⟩,
-      hFetchDecomp := ⟨hFtStep, by rw [hDecEq], rfl, rfl, rfl, rfl,
-        by rw [hMmuIbusBusy, hMmuBusy, hMmuEq]; rfl, rfl, rfl, rfl, rfl,
-        by rw [hS1OutRdy, hFtEq]; rfl, by rw [hS1InRdy]; rfl,
-        by rw [hIbusFlush]; rfl,
-        by rw [hPcEv, hFtEq]; rfl,
-        hDecStep, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩,
-      hStgIc := ⟨by
-          change vStg = _; rw [hVStg, hStagesRes, ← hStgEq, ← hRstEq]
-          exact (qseq_bind_pairL_eq StageRegs.qStageRegsStep stages _).trans
-            (qStageRegsStep_in_eq stages _ rst _ rfl (by rw [hWbExcValid, hCsrEq]; rfl)),
-        by rw [← hDecEq]; rfl, hIcStep, hRstEq, hIcEq, rfl, rfl, rfl⟩ }⟩
-  exact hMain
+  obtain ⟨c⟩ := CoreCpuStepView.stepCpuAclk_canonView st inp
+  rcases c.hW1 with ⟨hAxiOut, hDcWbV, hDcComb, hCsrEarly, hCsrEIn, hMmuComb, hMmuLIn⟩
+  rcases c.hW2 with ⟨hIcMmu, hIcRes, hIbusCls, hStitch, hDec, _, _⟩
+  rcases c.hW3 with ⟨hWbCommit, _, _, hDecFln, hArbOut, hJmpOut, hPcSel, hIbusFlush,
+    hS1Out, hS1In, _, _, _⟩
+  have hArbDet := c.hArbDet
+  rcases c.hJmpDet with ⟨hJ1, hJ211, _, hJ221, hJ2221, hJ22221⟩
+  rcases c.hW4Front with ⟨hFtN, hDecN, hIcN, hFIn, hDIn, hIcIn⟩
+  rcases c.hW4Pipe with ⟨hStgN, hStgArb, hStgDp, _, _, _⟩
+  have hExQuiet : (let ex := StageRegs.ExStageRec.ofQ (cpuStages st).1
+      (ex.valid = 0#1 ∨ (ex.ctrl.doEbreak = 0#1 ∧ ex.ctrl.mem.isCsr = 0#1 ∧
+        ex.ctrl.isSfenceVma = 0#1 ∧ ex.ctrl.mem.wb.envCtrl = EnvCtrl.none.toQ)) →
+      c.arbIn.2.2.1.2.2.2.1 = 0#1 ∧ c.arbIn.2.2.1.2.2.2.2.1 = 0#1 ∧
+      c.arbIn.2.2.1.2.2.2.2.2.1 = 0#1 ∧ c.jumpIn.2.2.2.1.1 = 0#1) := by
+    dsimp only; intro hQ
+    have hEx0Or : qget(st.stages).1.1 = 0#1 ∨
+        (qget(st.stages).1.2.2.2.2.1.2.2.2.2.2.2.2.1 = 0#1 ∧
+         qget(st.stages).1.2.2.2.2.1.1.2.2.1 = 0#1 ∧
+         qget(st.stages).1.2.2.2.2.1.2.2.2.2.2.2.2.2.2.2.1 = 0#1 ∧
+         qget(st.stages).1.2.2.2.2.1.1.1.1 = EnvCtrl.none.toQ) := hQ
+    rw [hArbDet, hJ2221]
+    change (qget(st.stages).1.1 &&& (qget(st.stages).1.2.2.2.2.1.2.2.2.2.2.2.2.1 &&&
+        (BitVec.ofBool (qget(st.stages).2.1.1 == 0#1) &&&
+         BitVec.ofBool (qget(st.stages).2.2.1.1 == 0#1)))) = 0#1 ∧
+      (CoreCpuStepView.canonReschedNxt st c.csrEarly.1 |||
+        CoreCpuStepView.canonCsrSelfExc st inp c.csrEarly.1) = 0#1 ∧
+      CoreCpuStepView.canonCsrSelfExc st inp c.csrEarly.1 = 0#1 ∧
+      CoreCpuStepView.canonReschedNxt st c.csrEarly.1 = 0#1
+    rcases hEx0Or with h0 | ⟨hEb, hCsr0, hSf0, hEnv0⟩
+    · have h1 : (qget(st.stages).1.1 &&& (qget(st.stages).1.2.2.2.2.1.2.2.2.2.2.2.2.1 &&&
+          (BitVec.ofBool (qget(st.stages).2.1.1 == 0#1) &&&
+           BitVec.ofBool (qget(st.stages).2.2.1.1 == 0#1)))) = 0#1 := by rw [h0]; simp
+      have h2 : CoreCpuStepView.canonCsrSelfExc st inp c.csrEarly.1 = 0#1 := by
+        dsimp only [CoreCpuStepView.canonCsrSelfExc]; rw [h0]; simp
+      have h3 : CoreCpuStepView.canonReschedNxt st c.csrEarly.1 = 0#1 := by
+        dsimp only [CoreCpuStepView.canonReschedNxt, CoreCpuStepView.canonCsrWriteSatp]
+        rw [h0]; simp
+      exact ⟨h1, by rw [h3, h2]; rfl, h2, h3⟩
+    · have h1 : (qget(st.stages).1.1 &&& (qget(st.stages).1.2.2.2.2.1.2.2.2.2.2.2.2.1 &&&
+          (BitVec.ofBool (qget(st.stages).2.1.1 == 0#1) &&&
+           BitVec.ofBool (qget(st.stages).2.2.1.1 == 0#1)))) = 0#1 := by rw [hEb]; simp
+      have h2 : CoreCpuStepView.canonCsrSelfExc st inp c.csrEarly.1 = 0#1 := by
+        dsimp only [CoreCpuStepView.canonCsrSelfExc]
+        rw [hCsr0, hEnv0]; simp [EnvCtrl.toQ]
+      have h3 : CoreCpuStepView.canonReschedNxt st c.csrEarly.1 = 0#1 := by
+        dsimp only [CoreCpuStepView.canonReschedNxt, CoreCpuStepView.canonCsrWriteSatp]
+        rw [hSf0, hCsr0]; simp
+      exact ⟨h1, by rw [h3, h2]; rfl, h2, h3⟩
+  exact ⟨{
+    dcWbValid := c.dcWbValid, dcComb := c.dcComb, csrEIn := c.csrEIn, csrEarly := c.csrEarly,
+    mmuLIn := c.mmuLIn, mmuRes := c.mmuComb, icMmu := c.icMmu, icRes := c.icRes,
+    ibusCls := c.ibusCls, stitch := c.stitch, dec := c.dec, wbCommit := c.wbCommit,
+    decFlushNext := c.decFlushNext, arbIn := c.arbIn, arbOut := c.arbOut,
+    jumpIn := c.jumpIn, jumpOut := c.jumpOut, pcSel := c.pcSel, ibusFlush := c.ibusFlush,
+    s1OutRdy := c.s1OutRdy, s1InRdy := c.s1InRdy, fIn := c.fIn, dIn := c.dIn,
+    stgDp := c.stgDp, icIn := c.icNextIn,
+    hCsrMmu := ⟨hDcWbV, hAxiOut ▸ hDcComb, hCsrEarly,
+      by rw [hCsrEIn], by rw [hCsrEIn], hMmuComb,
+      by rw [hMmuLIn], by rw [hMmuLIn], hIcMmu⟩,
+    hLookup := ⟨hIcRes, hIbusCls, hStitch, hDec,
+      by rw [hWbCommit, hDcComb, hAxiOut, hDcWbV]; rfl, hWbCommit⟩,
+    hArbJmp := ⟨hArbOut, hJmpOut, hDecFln,
+      by rw [hArbDet], by rw [hArbDet], by rw [hArbDet], by rw [hArbDet],
+      hExQuiet, by rw [hArbDet], by rw [hArbDet], by rw [hArbDet], by rw [hArbDet],
+      by rw [hArbDet], by rw [hArbDet], by rw [hArbDet], by rw [hArbDet], by rw [hArbDet],
+      by rw [hArbDet], by rw [hArbDet], hJ1, hJ211, hJ221,
+      by rw [hJ22221], by rw [hJ22221]; rfl⟩,
+    hFetchDecomp := ⟨hFtN,
+      by rw [hFIn], by rw [hFIn], by rw [hFIn], by rw [hFIn], by rw [hFIn],
+      by rw [hFIn]; rfl, by rw [hFIn], by rw [hFIn], by rw [hFIn], by rw [hFIn],
+      by rw [hS1Out, hFIn], by rw [hS1In, hFIn], hIbusFlush, by rw [hPcSel, hFIn],
+      hDecN, by rw [hDIn], by rw [hDIn], by rw [hDIn], by rw [hDIn], by rw [hDIn],
+      by rw [hDIn], by rw [hDIn]⟩,
+    hStgIc := ⟨hStgArb ▸ hStgN, by rw [hStgDp], hIcN,
+      by rw [hIcIn], by rw [hIcIn], by rw [hIcIn], by rw [hIcIn], by rw [hIcIn]; rfl⟩ }⟩
 
 /-! ## 2. Fetch-PC Lockstep & Speculative-Decode Definitions -/
 

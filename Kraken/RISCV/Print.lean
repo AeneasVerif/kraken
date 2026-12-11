@@ -1,5 +1,7 @@
 module
 
+public import Kraken.PrintKit
+meta import Kraken.PrintKit
 public import Kraken.RISCV.Syntax
 meta import Kraken.RISCV.Syntax
 
@@ -20,8 +22,8 @@ def constRaw : ConstExpr → String
   | .hi20 e => s!"%hi({constRaw e})"
   | .lo12 e => s!"%lo({constRaw e})"
   | .before_current_instruction | .after_current_instruction => "."
-  | .add a b => s!"({constRaw a} + {constRaw b})"
-  | .sub a b => s!"({constRaw a} - {constRaw b})"
+  | .add a b => Kraken.PrintKit.parenAdd (constRaw a) (constRaw b)
+  | .sub a b => Kraken.PrintKit.parenSub (constRaw a) (constRaw b)
 
 def mem (m : MemExpr) : String :=
   s!"{constRaw m.offset}({reg m.base})"
@@ -38,8 +40,8 @@ def fenceBits (b : BitVec 4) : String :=
   if s.isEmpty then "0" else s
 
 def operation (op : Operation) : String :=
-  let two (mn a b : String) := s!"{mn} {a}, {b}"
-  let three (mn a b c : String) := s!"{mn} {a}, {b}, {c}"
+  let two := Kraken.PrintKit.op2
+  let three := Kraken.PrintKit.op3
   match op with
   -- Upper immediates
   | .LUI rd imm => two "lui" (reg rd) (constRaw imm)
@@ -142,17 +144,11 @@ def operation (op : Operation) : String :=
 
 def instr (i : Instr) : String := operation i.op
 
-/-- The assembler directive for a data word of `bytes` bytes, in the GNU RISC-V spelling.
-Sizes without a dedicated directive use the GNU `.<n>byte` spelling. -/
-def dataWordDirective : Nat → String
-  | 1 => ".byte" | 2 => ".half" | 4 => ".word" | 8 => ".dword"
-  | n => s!".{n}byte"
+def dataWordDirective : Nat → String :=
+  Kraken.PrintKit.dataWordDirectiveWith ".half" ".word" ".dword"
 
-def directive : Directive → String
-  | .instr i => instr i
-  | .label l => s!"{l}:"
-  | .byteArray bs => ".byte " ++ ", ".intercalate (bs.toList.map toString)
-  | .word n e => s!"{dataWordDirective n} {constRaw e}"
+def directive : Directive → String :=
+  Kraken.PrintKit.directiveWith instr dataWordDirective constRaw
 
 end Kraken.RISCV.Print
 
@@ -163,7 +159,7 @@ instance : ToString Directive := ⟨Print.directive⟩
 
 /-- Print a program in RISC-V assembly syntax, one directive per line. -/
 def print (p : Program) : String :=
-  "\n".intercalate (p.map Print.directive)
+  Kraken.PrintKit.printProgram Print.directive p
 
 end Kraken.RISCV
 

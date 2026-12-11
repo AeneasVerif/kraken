@@ -36,19 +36,9 @@ namespace {
 
 using namespace cec_tools;
 
-struct HybridConfig {
-  std::string prob_path;
-  std::string hints_path;
-  std::string mode = "fraig";  // fraig | mono | empty
-  uint64_t seed = 0x5EED2026ULL;
-  uint64_t merge_budget = 4000ULL;
-  uint64_t out_budget = 200000ULL;
-  uint32_t sim_words = 16u;
-  uint32_t cut_limit = 8192u;
-  uint32_t jobs = 1u;
+struct HybridConfig : CommonSweepConfig {
   bool art_cut = true;
   ArtDetectConfig art_cfg;
-  bool quiet = false;
 };
 
 // splitmix64, pack_pi_cex, verify_cex_on_orig, run_initial_sim, ConeScratch,
@@ -184,15 +174,7 @@ SweepPassOutput run_sweep_pass(
 
   std::unordered_map<SigKey, std::vector<uint32_t>, SigKeyHash> sig_map;
   sig_map.reserve(prob.n_gates + prob.n_pi + 16u);
-  {
-    uint32_t p = 0;
-    sig_map[sim_tbl.norm_key(0u, p)].push_back(0u);
-    for (uint32_t i = 1u; i <= prob.n_pi; ++i) {
-      const uint32_t lit = 2u * i;
-      SigKey k = sim_tbl.norm_key(lit, p);
-      sig_map[k].push_back(lit ^ p);
-    }
-  }
+  seed_sig_map(sim_tbl, prob.n_pi, sig_map);
 
   ConeScratch scratch;
   SimCutScratch sim_scratch;
@@ -470,44 +452,15 @@ SweepPassOutput run_sweep_pass(
     }
   }
 
-  uint32_t acc = 0u;
-  for (const auto [ol, or_] : prob.outs) {
-    const uint32_t nl = subst[ol >> 1] ^ (ol & 1u);
-    const uint32_t nr = subst[or_ >> 1] ^ (or_ & 1u);
-    const uint32_t x = waig.aig_xor(nl, nr);
-    acc = waig.aig_or(acc, x);
-  }
-  if (acc == 0u) {
-    writer.add_output_sat({});
-    out.status = (out.art_cuts > 0u) ? "UNSAT_ART_STRASH" : "UNSAT_STRASH";
-    return out;
-  }
-
-  std::vector<uint32_t> out_cone;
-  bool dummy_cut = false;
-  scratch.extract(waig, acc, 0u, /*stop_shared=*/false, 0u, out_cone, dummy_cut);
   const uint64_t final_budget =
       (cfg.art_cut && !out.unresolved_pos.empty())
           ? std::min<uint64_t>(cfg.out_budget, 2000ULL)
           : cfg.out_budget;
-  auto final_res = solve_cone_with_core(waig, scratch, out_cone, acc, 0u,
-                                        false, final_budget);
-  if (final_res.status == SatStatus::Sat && final_res.has_cex) {
-    if (verify_cex_on_orig(prob, final_res.pi_bits)) {
-      writer.clear();
-      writer.add_cex_pi(pack_pi_cex(prob.n_pi, final_res.pi_bits));
-      out.status = "SAT_FINAL";
-      return out;
-    }
-  }
-  if (final_res.status == SatStatus::Unsat) {
-    writer.add_output_sat(final_res.cone);
-    out.status = (out.art_cuts > 0u) ? "UNSAT_ART_SAT" : "UNSAT_SAT";
-    return out;
-  }
-
-  writer.add_output_sat(out_cone);
-  out.status = "UNKNOWN";
+  fold_and_solve_final_miter(
+      prob, waig, subst, scratch, final_budget, writer,
+      (out.art_cuts > 0u) ? "UNSAT_ART_STRASH" : "UNSAT_STRASH",
+      (out.art_cuts > 0u) ? "UNSAT_ART_SAT" : "UNSAT_SAT",
+      out.status);
   return out;
 }
 
@@ -631,16 +584,6 @@ void print_usage() {
             << "[--arisca-promo-max-terms N] [-j|--jobs N] [-q|--quiet]\n";
 }
 
-bool parse_u64_arg(const char* s, uint64_t& out) {
-  if (!s || !*s || s[0] == '-') return false;
-  errno = 0;
-  char* end = nullptr;
-  const unsigned long long v = std::strtoull(s, &end, 10);
-  if (errno != 0 || !end || *end != '\0') return false;
-  out = static_cast<uint64_t>(v);
-  return true;
-}
-
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -651,9 +594,11 @@ int main(int argc, char** argv) {
     if (arg == "-h" || arg == "--help") {
       print_usage();
       return 0;
-    } else if (arg == "-q" || arg == "--quiet") {
-      cfg.quiet = true;
-    } else if (arg == "-v" || arg == "--verbose") {
+    }
+    const int cr = parse_common_sweep_cli_arg(argc, argv, i, "cec_hyb_gen", cfg, print_usage);
+    if (cr == 2) return 2;
+    if (cr == 1) continue;
+    if (arg == "-v" || arg == "--verbose") {
       cfg.art_cfg.verbose = true;
     } else if (arg == "--art-cut") {
       cfg.art_cut = true;
@@ -699,53 +644,7 @@ int main(int argc, char** argv) {
       }
       cfg.art_cfg.arisca_promo_max_terms = static_cast<size_t>(pmt);
       cfg.art_cfg.promo_max_terms_explicit = true;
-    } else if (arg == "--mode" && i + 1 < argc) {
-      cfg.mode = argv[++i];
-      if (cfg.mode != "fraig" && cfg.mode != "mono" && cfg.mode != "empty") {
-        std::cerr << "cec_hyb_gen: unknown --mode '" << cfg.mode << "'\n";
-        print_usage();
-        return 2;
-      }
-    } else if (arg == "--seed" && i + 1 < argc) {
-      if (!parse_u64_arg(argv[++i], cfg.seed)) {
-        std::cerr << "cec_hyb_gen: invalid --seed\n";
-        return 2;
-      }
-    } else if (arg == "--sim-words" && i + 1 < argc) {
-      uint64_t sw = 0;
-      if (!parse_u64_arg(argv[++i], sw) || sw == 0 || sw > 1024ULL) {
-        std::cerr << "cec_hyb_gen: --sim-words expects integer in [1, 1024]\n";
-        return 2;
-      }
-      cfg.sim_words = static_cast<uint32_t>(sw);
-    } else if (arg == "--merge-budget" && i + 1 < argc) {
-      if (!parse_u64_arg(argv[++i], cfg.merge_budget)) {
-        std::cerr << "cec_hyb_gen: invalid --merge-budget\n";
-        return 2;
-      }
-    } else if (arg == "--out-budget" && i + 1 < argc) {
-      if (!parse_u64_arg(argv[++i], cfg.out_budget)) {
-        std::cerr << "cec_hyb_gen: invalid --out-budget\n";
-        return 2;
-      }
-    } else if ((arg == "-j" || arg == "--jobs") && i + 1 < argc) {
-      uint64_t jv = 0;
-      if (!parse_u64_arg(argv[++i], jv) || jv == 0 || jv > 128ULL) {
-        std::cerr << "cec_hyb_gen: -j/--jobs expects integer in [1, 128]\n";
-        return 2;
-      }
-      cfg.jobs = static_cast<uint32_t>(jv);
-    } else if (!arg.empty() && arg[0] == '-') {
-      std::cerr << "cec_hyb_gen: unknown option " << arg << "\n";
-      print_usage();
-      return 2;
-    } else if (cfg.prob_path.empty()) {
-      cfg.prob_path = arg;
-    } else if (cfg.hints_path.empty()) {
-      cfg.hints_path = arg;
-    } else {
-      std::cerr << "cec_hyb_gen: unexpected argument " << arg << "\n";
-      print_usage();
+    } else if (assign_positional_cli_arg(arg, "cec_hyb_gen", cfg, print_usage) != 0) {
       return 2;
     }
   }
@@ -759,12 +658,7 @@ int main(int argc, char** argv) {
     const CecProb prob = read_cec2_file(cfg.prob_path);
     Ceh2Writer writer;
     SweepPassOutput res = run_hybrid_sweeper(prob, cfg, writer);
-    if (cfg.mode == "empty") {
-      std::ofstream ofs(cfg.hints_path, std::ios::binary);
-      if (!ofs) throw std::runtime_error("cannot open " + cfg.hints_path);
-    } else {
-      writer.write_file(cfg.hints_path);
-    }
+    write_ceh2_or_empty(cfg.mode, cfg.hints_path, writer);
     const auto t1 = std::chrono::steady_clock::now();
     const double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
     if (!cfg.quiet) {

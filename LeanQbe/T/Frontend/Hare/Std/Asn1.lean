@@ -831,15 +831,6 @@ private theorem wp_let_u8_sliceIndex {σ : HareTy}
     Expr.Wp [] Q Q A (((Expr.var s).sliceIndex (Expr.var idx)).let_ K) m := by
   dsimp only [Expr.Wp]; exact h
 
-private theorem wp_if {σ : HareTy} {Q : Post σ} {A : AbortPost} {m : Mem 64}
-    {c : Expr Val Label FnSpec σ .bool} {eT eF : Expr Val Label FnSpec σ σ} {b : Bool}
-    (hc : ∀ P : Post .bool, P b m → Expr.Wp [] P Q A c m)
-    (hT : b = true → Expr.Wp [] Q Q A eT m)
-    (hF : b = false → Expr.Wp [] Q Q A eF m) :
-    Expr.Wp [] Q Q A (c.if_ eT eF) m := by
-  dsimp only [Expr.Wp]
-  exact hc _ ⟨fun ht => by cases ht; exact hT rfl, fun hf => by cases hf; exact hF rfl⟩
-
 private theorem wp_if_sliceEq {σ : HareTy} {Q : Post σ} {A : AbortPost} {m : Mem 64}
     {s : Val HareTy.u8.slice} {bs : List UInt8} {R : Mem 64 → Prop}
     (hs : sliceBytes s bs R m) (pat : List UInt8) (hpat : pat.length < 2 ^ 64)
@@ -847,7 +838,7 @@ private theorem wp_if_sliceEq {σ : HareTy} {Q : Post σ} {A : AbortPost} {m : M
     (hT : (bs == pat) = true → Expr.Wp [] Q Q A eT m)
     (hF : (bs == pat) = false → Expr.Wp [] Q Q A eF m) :
     Expr.Wp [] Q Q A ((sliceEqConstExpr s pat).if_ eT eF) m :=
-  wp_if (fun _ hP => sliceEqConstExpr_wp hs pat hpat hP) hT hF
+  wp_if_eval (fun _ hP => sliceEqConstExpr_wp hs pat hpat hP) hT hF
 
 private theorem wp_if_not_sliceEq {σ : HareTy} {Q : Post σ} {A : AbortPost} {m : Mem 64}
     {s : Val HareTy.u8.slice} {bs : List UInt8} {R : Mem 64 → Prop}
@@ -856,7 +847,7 @@ private theorem wp_if_not_sliceEq {σ : HareTy} {Q : Post σ} {A : AbortPost} {m
     (hT : (bs != pat) = true → Expr.Wp [] Q Q A eT m)
     (hF : (bs != pat) = false → Expr.Wp [] Q Q A eF m) :
     Expr.Wp [] Q Q A ((!ₕ sliceEqConstExpr s pat).if_ eT eF) m :=
-  wp_if (b := (bs != pat)) (fun _ hP => by
+  wp_if_eval (b0 := (bs != pat)) (fun _ hP => by
     dsimp only [Expr.Wp, UnOp.wp, UnOp.eval]
     exact sliceEqConstExpr_wp hs pat hpat hP) hT hF
 
@@ -1231,7 +1222,7 @@ private theorem derParseSpkiBody_wp :
   refine derCallTryProp_wp rfl derNextTlvSpec derTlvToVal hseq
     (fun h => by rw [h] at hQ; exact hQ) (fun h => by rw [h] at hQ; exact hQ) fun tAlg htAlg => ?_
   rw [htAlg] at hQ; dsimp only at hQ; obtain ⟨hAlgSum, hAlgLe, _⟩ := der_tlv_canonical htAlg
-  refine wp_if (b := (tAlg.tag != 0x30))
+  refine wp_if_eval (b0 := (tAlg.tag != 0x30))
     (fun P hP => by
       dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits, derTlvToVal, vs_get_here, vs_get_there]
       rwa [u8_bne_bv tAlg.tag 0x30 0x30#8])

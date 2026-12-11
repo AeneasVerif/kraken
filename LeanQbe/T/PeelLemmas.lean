@@ -29,35 +29,13 @@ namespace LeanQbe.T
 namespace Peel
 
 open OptFlatPlanKit
+open PassFlatKit (listGet?_self_none ctxTypes_len_eq ctxTypes_pushTup)
 
 /-! ## Local Context-Extension and Environment Helpers -/
 
-private theorem listGet?_lt_len {α : Type} :
-    (l : List α) → {i : Nat} → {x : α} → listGet? l i = some x → i < l.length
-  | [], _, _, h => nomatch h
-  | _ :: _, 0, _, _ => Nat.zero_lt_succ _
-  | _ :: xs, _ + 1, _, h => Nat.succ_lt_succ (listGet?_lt_len xs h)
-
-private theorem listGet?_self_none {α : Type} : (l : List α) → listGet? l l.length = none
-  | [] => rfl
-  | _ :: xs => listGet?_self_none xs
-
-private theorem ctxTypes_len_eq {α : Type} {f : α → Type} :
-    {Γ : List α} → {vs : List ((a : α) × f a)} → CtxTypes Γ vs → Γ.length = vs.length
-  | _, _, .nil => rfl
-  | _, _, .cons h => by simp [ctxTypes_len_eq h]
-
-private theorem ctxTypes_pushTup {α : Type} {f : α → Type} :
-    {ts : List α} → {Γ : List α} → {vs : List ((a : α) × f a)} →
-    CtxTypes Γ vs → (xs : Tup f ts) → CtxTypes (pushTypes ts Γ) (pushTup xs vs)
-  | [], _, _, h, () => h
-  | _ :: _, _, _, h, (_, xs) => ctxTypes_pushTup (.cons h) xs
-
-private theorem length_pushTypes {α : Type} :
-    (ts acc : List α) → (pushTypes ts acc).length = acc.length + ts.length
-  | [], _ => rfl
-  | _ :: ts, acc => by
-    dsimp only [pushTypes]; rw [length_pushTypes ts]; simp [List.length_cons]; omega
+private theorem length_pushTypes {α : Type} (ts acc : List α) :
+    (pushTypes ts acc).length = acc.length + ts.length := by
+  rw [PassFlatKit.pushTypes_length, Nat.add_comm]
 
 private theorem wf_cons {rs : List Ty} {ts : List Ty} {sig' : List (List Ty)}
     {b : TFlat rs} {bs : TBlocks rs sig'} {Γ : List Ty} {Δ : List (List Ty)}
@@ -66,88 +44,52 @@ private theorem wf_cons {rs : List Ty} {ts : List Ty} {sig' : List (List Ty)}
   dsimp only [TBlocks.wfCheck] at h
   exact Bool.and_eq_true _ _ |>.mp h
 
-private def VExtends (Γ₀ Γ₁ : List Ty) : Prop :=
-  Γ₀.length ≤ Γ₁.length ∧
-  ∀ l < Γ₀.length, listGet? Γ₁ (Γ₁.length - 1 - l) = listGet? Γ₀ (Γ₀.length - 1 - l)
-
-private theorem VExtends.refl (Γ : List Ty) : VExtends Γ Γ :=
-  ⟨Nat.le_refl _, fun _ _ => rfl⟩
-
+private abbrev VExtends (Γ₀ Γ₁ : List Ty) : Prop := PassFlatKit.LvlExtends Γ₀ Γ₁
+private theorem VExtends.refl (Γ : List Ty) : VExtends Γ Γ := PassFlatKit.LvlExtends.refl Γ
 private theorem VExtends.trans {Γ₀ Γ₁ Γ₂ : List Ty}
     (h1 : VExtends Γ₀ Γ₁) (h2 : VExtends Γ₁ Γ₂) : VExtends Γ₀ Γ₂ :=
-  ⟨Nat.le_trans h1.1 h2.1, fun l hl =>
-    (h2.2 l (Nat.lt_of_lt_of_le hl h1.1)).trans (h1.2 l hl)⟩
-
+  PassFlatKit.LvlExtends.trans h1 h2
 private theorem VExtends.cons_right (t : Ty) (Γ : List Ty) : VExtends Γ (t :: Γ) :=
-  ⟨Nat.le_succ _, fun l hl => by
-    rw [List.length_cons, show Γ.length + 1 - 1 - l = (Γ.length - 1 - l) + 1 by omega]
-    rfl⟩
+  PassFlatKit.LvlExtends.cons_right t Γ
+private theorem VExtends.pushTypes_right (ts suf : List Ty) : VExtends suf (pushTypes ts suf) :=
+  PassFlatKit.LvlExtends.pushTypes_right ts suf
 
-private theorem VExtends.pushTypes_right : (ts suf : List Ty) → VExtends suf (pushTypes ts suf)
-  | [], _ => VExtends.refl _
-  | t :: ts, suf => (VExtends.cons_right t suf).trans (VExtends.pushTypes_right ts (t :: suf))
-
-private def VExtendsVal {V : Ty → Type} (vs₀ vs₁ : List ((t : Ty) × V t)) : Prop :=
-  vs₀.length ≤ vs₁.length ∧
-  ∀ l < vs₀.length, listGet? vs₁ (vs₁.length - 1 - l) = listGet? vs₀ (vs₀.length - 1 - l)
-
+private abbrev VExtendsVal {V : Ty → Type} (vs₀ vs₁ : List ((t : Ty) × V t)) : Prop :=
+  PassFlatKit.LvlExtends vs₀ vs₁
 private theorem VExtendsVal.refl {V : Ty → Type} (vs : List ((t : Ty) × V t)) :
     VExtendsVal vs vs :=
-  ⟨Nat.le_refl _, fun _ _ => rfl⟩
-
+  PassFlatKit.LvlExtends.refl vs
 private theorem VExtendsVal.trans {V : Ty → Type} {vs₀ vs₁ vs₂ : List ((t : Ty) × V t)}
     (h1 : VExtendsVal vs₀ vs₁) (h2 : VExtendsVal vs₁ vs₂) : VExtendsVal vs₀ vs₂ :=
-  ⟨Nat.le_trans h1.1 h2.1, fun l hl =>
-    (h2.2 l (Nat.lt_of_lt_of_le hl h1.1)).trans (h1.2 l hl)⟩
-
+  PassFlatKit.LvlExtends.trans h1 h2
 private theorem VExtendsVal.cons_right {V : Ty → Type} {t : Ty} (x : V t)
     (vs : List ((u : Ty) × V u)) : VExtendsVal vs (⟨t, x⟩ :: vs) :=
-  ⟨Nat.le_succ _, fun l hl => by
-    rw [List.length_cons, show vs.length + 1 - 1 - l = (vs.length - 1 - l) + 1 by omega]
-    rfl⟩
+  PassFlatKit.LvlExtends.cons_right ⟨t, x⟩ vs
+private theorem VExtendsVal.pushTup_right {V : Ty → Type}
+    {ts : List Ty} (xs : Tup V ts) (vs : List ((t : Ty) × V t)) :
+    VExtendsVal vs (pushTup xs vs) :=
+  PassFlatKit.LvlExtends.pushTup_right xs vs
 
-private theorem VExtendsVal.pushTup_right {V : Ty → Type} :
-    {ts : List Ty} → (xs : Tup V ts) → (vs : List ((t : Ty) × V t)) →
-    VExtendsVal vs (pushTup xs vs)
-  | [], (), vs => VExtendsVal.refl vs
-  | _ :: _, (x, xs), vs =>
-    (VExtendsVal.cons_right x vs).trans (VExtendsVal.pushTup_right xs (⟨_, x⟩ :: vs))
-
-private def LExtends (Δ₀ Δ₁ : List (List Ty)) : Prop :=
-  Δ₀.length ≤ Δ₁.length ∧
-  ∀ l < Δ₀.length, listGet? Δ₁ (Δ₁.length - 1 - l) = listGet? Δ₀ (Δ₀.length - 1 - l)
-
-private theorem LExtends.refl (Δ : List (List Ty)) : LExtends Δ Δ :=
-  ⟨Nat.le_refl _, fun _ _ => rfl⟩
-
+private abbrev LExtends (Δ₀ Δ₁ : List (List Ty)) : Prop := PassFlatKit.LvlExtends Δ₀ Δ₁
+private theorem LExtends.refl (Δ : List (List Ty)) : LExtends Δ Δ := PassFlatKit.LvlExtends.refl Δ
 private theorem LExtends.trans {Δ₀ Δ₁ Δ₂ : List (List Ty)}
     (h1 : LExtends Δ₀ Δ₁) (h2 : LExtends Δ₁ Δ₂) : LExtends Δ₀ Δ₂ :=
-  ⟨Nat.le_trans h1.1 h2.1, fun l hl =>
-    (h2.2 l (Nat.lt_of_lt_of_le hl h1.1)).trans (h1.2 l hl)⟩
-
+  PassFlatKit.LvlExtends.trans h1 h2
 private theorem LExtends.cons_right (us : List Ty) (Δ : List (List Ty)) : LExtends Δ (us :: Δ) :=
-  ⟨Nat.le_succ _, fun l hl => by
-    rw [List.length_cons, show Δ.length + 1 - 1 - l = (Δ.length - 1 - l) + 1 by omega]
-    rfl⟩
+  PassFlatKit.LvlExtends.cons_right us Δ
 
-private def LExtendsCont {L : List Ty → Type} (ls₀ ls₁ : List ((ts : List Ty) × L ts)) : Prop :=
-  ls₀.length ≤ ls₁.length ∧
-  ∀ l < ls₀.length, listGet? ls₁ (ls₁.length - 1 - l) = listGet? ls₀ (ls₀.length - 1 - l)
-
+private abbrev LExtendsCont {L : List Ty → Type}
+    (ls₀ ls₁ : List ((ts : List Ty) × L ts)) : Prop :=
+  PassFlatKit.LvlExtends ls₀ ls₁
 private theorem LExtendsCont.refl {L : List Ty → Type} (ls : List ((ts : List Ty) × L ts)) :
     LExtendsCont ls ls :=
-  ⟨Nat.le_refl _, fun _ _ => rfl⟩
-
+  PassFlatKit.LvlExtends.refl ls
 private theorem LExtendsCont.trans {L : List Ty → Type} {ls₀ ls₁ ls₂ : List ((ts : List Ty) × L ts)}
     (h1 : LExtendsCont ls₀ ls₁) (h2 : LExtendsCont ls₁ ls₂) : LExtendsCont ls₀ ls₂ :=
-  ⟨Nat.le_trans h1.1 h2.1, fun l hl =>
-    (h2.2 l (Nat.lt_of_lt_of_le hl h1.1)).trans (h1.2 l hl)⟩
-
+  PassFlatKit.LvlExtends.trans h1 h2
 private theorem LExtendsCont.cons_right {L : List Ty → Type} {us : List Ty} (J : L us)
     (ls : List ((ts : List Ty) × L ts)) : LExtendsCont ls (⟨us, J⟩ :: ls) :=
-  ⟨Nat.le_succ _, fun l hl => by
-    rw [List.length_cons, show ls.length + 1 - 1 - l = (ls.length - 1 - l) + 1 by omega]
-    rfl⟩
+  PassFlatKit.LvlExtends.cons_right ⟨us, J⟩ ls
 
 private theorem insertFreshWith_var_eq :
     (ts : List Ty) → (inD outD : Nat) → (env : Trie ((t : Ty) × Arg K t)) →
@@ -264,7 +206,7 @@ private theorem checkArg_resolveEnvArg {Γ Γ' : List Ty} {inVD outVD : Nat}
   | imm _ => rfl
   | var idx =>
     have hget := checkArg_eq_true_iff.mp hc
-    obtain ⟨w, hf, hcw⟩ := hV.2.2 t idx (listGet?_lt_len Γ hget) hget
+    obtain ⟨w, hf, hcw⟩ := hV.2.2 t idx (PassFlatKit.listGet?_lt_length hget) hget
     dsimp only [resolveEnvArg, lookupEnv]; rw [hf]; dsimp only
     rw [PassFlatKit.castTy_self]; exact hcw
 
@@ -445,7 +387,7 @@ private theorem denoteArg_resolveEnvArg_val {Γ Γ' : List Ty} {inVD outVD : Nat
     | imm _ => rfl
     | var idx =>
       have hget := checkArg_eq_true_iff.mp hc
-      obtain ⟨w, hf, _, hwd⟩ := hV.2.2.2.2 t idx (listGet?_lt_len Γ hget) hget
+      obtain ⟨w, hf, _, hwd⟩ := hV.2.2.2.2 t idx (PassFlatKit.listGet?_lt_length hget) hget
       dsimp only [resolveEnvArg, lookupEnv]; rw [hf]; dsimp only
       rw [PassFlatKit.castTy_self]; dsimp only [flattenArg]
       rw [hwd]
@@ -620,7 +562,7 @@ private theorem peelAuxFlat_callsOk {a : List SigEntry} {x : List Sym} {rs : Lis
     have hjlt : j < inLD := by
       cases hget : listGet? Δ j with
       | none => rw [hget] at hwf; cases hwf.1
-      | some _ => exact hΔ ▸ listGet?_lt_len Δ hget
+      | some _ => exact hΔ ▸ PassFlatKit.listGet?_lt_length hget
     dsimp only [peelAuxFlat]
     cases hres : resolveLabel inLD inLE _ j with
     | none => exact trivial
@@ -883,7 +825,7 @@ private theorem peelAuxFlat_wfCheck {rs : List Ty} :
     cases hget : listGet? Δ j with
     | none => simp [hget] at hwf
     | some ts' =>
-      have hjlt : j < Δ.length := listGet?_lt_len Δ hget
+      have hjlt : j < Δ.length := PassFlatKit.listGet?_lt_length hget
       rw [hget] at hwf
       have hts : ts' = ts := by
         have h1 := hwf.1
@@ -1420,7 +1362,7 @@ private theorem peelAuxFlat_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X : X
     cases hget : listGet? Δ j with
     | none => simp [hget] at hwf
     | some ts' =>
-      have hjlt : j < Δ.length := listGet?_lt_len Δ hget
+      have hjlt : j < Δ.length := PassFlatKit.listGet?_lt_length hget
       rw [hget] at hwf
       have hts : ts' = ts := by
         have h1 := hwf.1

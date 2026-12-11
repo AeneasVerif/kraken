@@ -449,12 +449,6 @@ private def liftEnv {V : Ty → Type} :
     List ((t : Ty) × V t) → List ((t : Ty) × Arg V t) :=
   List.map fun p => ⟨p.1, Arg.var p.2⟩
 
-private theorem listGet?_map {α β : Type} (f : α → β) :
-    (l : List α) → (i : Nat) → listGet? (l.map f) i = (listGet? l i).map f
-  | [], _ => rfl
-  | _ :: _, 0 => rfl
-  | _ :: xs, i + 1 => listGet?_map f xs i
-
 private theorem liftEnv_pushTup {V : Ty → Type} :
     {ts : List Ty} → (xs : Tup V ts) → (vs : List ((t : Ty) × V t)) →
     pushTup (toArgTup xs) (liftEnv vs) = liftEnv (pushTup xs vs)
@@ -481,11 +475,10 @@ private theorem denoteArg_liftEnv {V : Ty → Type} {Γ : List Ty}
   | .imm c, _ => ⟨.imm c, rfl, rfl⟩
   | .var idx, hc => by
     obtain ⟨v, hget, _⟩ := ctxTypes_listGet? hΓ (checkArg_eq_true_iff.mp hc)
-    have h1 : denoteArg vs (.var (t := t) idx) = some (.var v) := by
-      dsimp only [denoteArg, lookupV]; rw [hget]; dsimp only; rw [PassFlatKit.castTy_self]
-    have h2 : denoteArg (liftEnv vs) (.var (t := t) idx) = some (.var (.var v)) := by
-      dsimp only [denoteArg, lookupV, liftEnv]; rw [listGet?_map, hget]
-      simp only [Option.map_some]; rw [PassFlatKit.castTy_self]
+    have h1 := PassFlatKit.denoteArg_var_of_listGet? hget
+    have h2 : denoteArg (liftEnv vs) (.var (t := t) idx) = some (.var (.var v)) :=
+      PassFlatKit.denoteArg_var_of_listGet? (by
+        dsimp only [liftEnv]; rw [PassFlatKit.listGet?_map, hget]; rfl)
     exact ⟨.var v, h1, h2⟩
 
 private theorem denoteArgs_liftEnv {V : Ty → Type} {Γ : List Ty}

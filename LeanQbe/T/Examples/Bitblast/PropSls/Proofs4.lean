@@ -819,7 +819,7 @@ private theorem linkGuestWithHost_eq_link (guestFns : List Fn) :
     linkGuestWithHost guestFns = (topoGuestMod guestFns).link bvpropHostModule := by
   dsimp only [linkGuestWithHost, Module.link, topoGuestMod, wasmTopoGuestMod, topoSortFns,
     bvpropHostModule]
-  rw [List.append_assoc]
+  rw [List.append_assoc, List.nil_append]
 
 /-- Concrete closed `ModuleOk` instantiation for `Host.linkGuestWithHost` on
 `GuestBytes.validLoweredRes` (`validBvPropWasmBytes`, `<= std3`). -/

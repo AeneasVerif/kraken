@@ -1052,7 +1052,7 @@ private partial def extractFnListConsts (e : Lean.Expr) (acc : Array Name := #[]
   | _ => .error s!"expected `List Fn` literal of constants, got {e}"
 
 /-- Build a balanced binary `fns_wf` proof tree (`depth ≤ ⌈log₂ N⌉`) over `entries`. -/
-private partial def buildFnsWfTree (fnType listFnTy : Lean.Expr)
+partial def buildFnsWfTree (fnType listFnTy : Lean.Expr)
     (entries : Array (Name × Name)) (lo hi : Nat) : Lean.Expr × Lean.Expr :=
   if hi ≤ lo then
     (mkApp (Lean.mkConst ``List.nil [.one]) fnType, Lean.mkConst ``c0_fns_wf_nil)

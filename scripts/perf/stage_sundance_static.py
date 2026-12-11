@@ -46,6 +46,7 @@ from bench_util import (  # noqa: E402
     verify_static_binary,
 )
 import c0_8suite_profile as prof  # noqa: E402
+import c0_extract_common as cec0  # noqa: E402
 import link_native  # noqa: E402
 import stage_c0_8suite_static as stg8  # noqa: E402
 
@@ -979,12 +980,13 @@ int main(int argc, char **argv) {
 }
 """
 
-_HDR_RE = re.compile(r'(?:c0_header!|cpp0_header!)\s+"([^"]+)"\s+"((?:\\.|[^"\\])*)"', re.S)
-_BLK_RE = re.compile(
-    r'(?:sundance_c0!|grind_c0!|alloc_c0!|bi_c0!|br_c0!|bitblast_c0!|rt_r1_c0!|cpp0_decl!|cpp0!)'
-    r'(?:\s*\([^)]*\))?\s+([A-Za-z0-9_]+)\s+"((?:\\.|[^"\\])*)"',
-    re.S,
+_HDR_RE = cec0.CPP0_HEADER_RE
+_BLK_RE = cec0.make_c0_block_re(
+    ("sundance_c0!", "grind_c0!", "alloc_c0!", "bi_c0!", "br_c0!", "bitblast_c0!", "rt_r1_c0!", "cpp0_decl!", "cpp0!"),
+    allow_parens=True,
 )
+BITBLAST_CORE_LEAN_FILES = cec0.BITBLAST_CORE_LEAN_FILES
+_unesc = cec0.unescape_lean_c0_str
 
 SUNDANCE_SRC_LEAN_FILES: list[str] = [
     "LeanQbe/T/Examples/Sundance/Src/Header.lean",
@@ -1015,26 +1017,6 @@ SUNDANCE_SRC_LEAN_FILES: list[str] = [
     "LeanQbe/T/Examples/Sundance/Src/Driver.lean",
 ]
 
-BITBLAST_CORE_LEAN_FILES: list[str] = [
-    "LeanQbe/T/Examples/Bitblast/Src/Header.lean",
-    "LeanQbe/T/Examples/Bitblast/Src/Validate.lean",
-    "LeanQbe/T/Examples/Bitblast/Src/Aig.lean",
-    "LeanQbe/T/Examples/Bitblast/Src/Tseitin.lean",
-    "LeanQbe/T/Examples/Bitblast/Src/OpsCore.lean",
-    "LeanQbe/T/Examples/Bitblast/Src/OpsShiftMul.lean",
-    "LeanQbe/T/Examples/Bitblast/Src/OpsDivCpop.lean",
-    "LeanQbe/T/Examples/Bitblast/Src/Driver.lean",
-]
-
-
-def _unesc(raw: str) -> str:
-    return (
-        raw.replace('\\"', '"')
-        .replace("\\n", "\n")
-        .replace("\\t", "\t")
-        .replace("\\\\", "\\")
-    )
-
 
 def extract_sundance_c0_sources(
     root: pathlib.Path, work_dir: pathlib.Path, checker: str = "checkcore"
@@ -1055,10 +1037,7 @@ def extract_sundance_c0_sources(
         shutil.copy2(hp, inc_dir / hp.name)
 
     if not (ks_dir / "kissat_common.h").is_file():
-        prof._run([
-            sys.executable, "-B", str(root / "bench/kissat/extract_c0_direct.py"),
-            "--target", "fidelity", "--split-dir", str(ks_dir),
-        ])
+        cec0.run_c0_direct_split(root, ks_dir, "fidelity")
 
     header_sources = [
         "LeanQbe/T/Std/Alloc/Src/Header.lean",
@@ -1066,30 +1045,14 @@ def extract_sundance_c0_sources(
         *BITBLAST_CORE_LEAN_FILES,
         *SUNDANCE_SRC_LEAN_FILES,
     ]
-    for rel in header_sources:
-        txt = (root / rel).read_text(encoding="utf-8")
-        for hm in _HDR_RE.finditer(txt):
-            hname = hm.group(1)
-            hbody = _unesc(hm.group(2))
-            if hname.endswith(".hpp"):
-                # `cpp0.h` already declares `c0_calloc(void *, ...)` / `c0_free(void *, ...)`.
-                hbody = re.sub(
-                    r"^\s*(?:u64\s+c0_calloc|void\s+c0_free)\s*\(C0Heap\s*\*[^;]+;\s*$",
-                    "",
-                    hbody,
-                    flags=re.M,
-                )
-            (inc_dir / hname).write_text(f"#pragma once\n{hbody}\n", encoding="utf-8")
+    cec0.extract_c0_headers(
+        root, header_sources, inc_dir, include_cpp0=True, strip_cpp0_alloc_decls=True
+    )
 
     def _dump_tu(rel_files: list[str], dest: pathlib.Path, *, is_cpp: bool = False) -> pathlib.Path:
-        if not dest.is_file():
-            parts = ['#include "cpp0.h"\n' if is_cpp else '#include "c0.h"\n']
-            for rel in rel_files:
-                txt = (root / rel).read_text(encoding="utf-8")
-                for bm in _BLK_RE.finditer(txt):
-                    parts.append(f"/* {rel}:{bm.group(1)} */\n{_unesc(bm.group(2))}\n")
-            dest.write_text("\n".join(parts), encoding="utf-8")
-        return dest
+        return cec0.dump_c0_tu(
+            root, rel_files, dest, block_re=_BLK_RE, is_cpp=is_cpp, require_match=False
+        )
 
     alloc_c = _dump_tu(
         ["LeanQbe/T/Std/Alloc/Src/PageBuddy.lean", "LeanQbe/T/Std/Alloc/Src/Slab.lean"],
@@ -1122,7 +1085,7 @@ def extract_sundance_c0_sources(
             root,
             {
                 "bn_trim", "bn_copy", "bn_zero", "bn_cmp_fixed", "bn_cmp",
-                "bn_add", "bn_add_one", "bn_sub", "bn_mul",
+                "bn_add", "bn_add_one", "bn_sub", "bn_mul", "bn_divmod",
             },
             ext_dir / "sundance_sol_bn.c",
         )
@@ -1899,25 +1862,12 @@ def stage_sundance_arch_bundle(
 
         obj_dir = wdir / f"sundance_objs_{checker}_{arch}"
         obj_dir.mkdir(parents=True, exist_ok=True)
-        c0_flags = [
-            "-std=c99", "-O3", "-fwrapv", "-fno-strict-aliasing",
-            "-Wall", "-Wextra", "-Werror",
-            "-Wno-unused-variable", "-Wno-unused-but-set-variable", "-Wno-unused-parameter",
-            "-Wno-unused-function",
-            "-Wno-unused-command-line-argument",
-            f"-I{ROOT / 'LeanQbe/T/Frontend/C0'}",
-            f"-I{srcs['inc_dir']}",
-        ]
+        c0_flags = cec0.c0_c99_flags(ROOT, srcs["inc_dir"], unused_fn=True)
         cpp0_flags = [
-            "-x", "c++", "-std=c++17", "-O3", "-fwrapv", "-fno-strict-aliasing",
-            "-fno-exceptions", "-fno-rtti",
-            "-Wall", "-Wextra", "-Werror",
-            "-Wno-unused-variable", "-Wno-unused-but-set-variable", "-Wno-unused-parameter",
-            "-Wno-unused-function",
-            "-Wno-unused-command-line-argument",
-            f"-I{ROOT / 'LeanQbe/T/Frontend/C0/Cpp'}",
-            f"-I{ROOT / 'LeanQbe/T/Frontend/C0'}",
-            f"-I{srcs['inc_dir']}",
+            "-x", "c++", "-std=c++17", *cec0.C0_C99_BASE_FLAGS[1:], "-fno-exceptions", "-fno-rtti",
+            "-Wall", "-Wextra", "-Werror", "-Wno-unused-variable", "-Wno-unused-but-set-variable",
+            "-Wno-unused-parameter", "-Wno-unused-function", "-Wno-unused-command-line-argument",
+            f"-I{ROOT / 'LeanQbe/T/Frontend/C0/Cpp'}", *c0_flags[-2:],
         ]
         chk_def = f"-DSUNDANCE_CHECKER_CHECKCORE={1 if checker == 'checkcore' else 0}"
         cli_flags = [

@@ -5,6 +5,7 @@ public import LeanQbe.T.CopyWidenLemmas0
 public import LeanQbe.T.CopyWidenLemmas2
 public import LeanQbe.T.CopyWidenLemmas3
 public import LeanQbe.T.ZeroPeelLemmas
+import LeanQbe.T.ZeroPeelLemmas4
 import LeanQbe.T.CopyWidenLemmas1
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.OptUtilLemmas
@@ -91,17 +92,6 @@ private theorem disjoint_sameBase_bytes {srcOff dstOff : BitVec 64} {n : Nat}
         Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
     omega
 
-private theorem cmpBound_false {w : Nat} {isLt : Bool} (x bnd : BitVec w)
-    (hNotCond : ¬ ((if isLt then decide (x < bnd) else decide (x ≤ bnd)) = true)) :
-    (if isLt then x.ult bnd else x.ule bnd) = false := by
-  cases isLt
-  · simp only [Bool.false_eq_true, ↓reduceIte, decide_eq_true_eq] at hNotCond ⊢
-    rw [BitVec.le_def] at hNotCond
-    dsimp only [BitVec.ule]; exact decide_eq_false hNotCond
-  · simp only [↓reduceIte, decide_eq_true_eq] at hNotCond ⊢
-    rw [BitVec.lt_def] at hNotCond
-    dsimp only [BitVec.ult]; exact decide_eq_false hNotCond
-
 /-- False-arm extraction for `matchCopyBody`: when `cond(iv, bnd) = false`, `stripJnzFalse` is
 implied by the loop body WP. -/
 private theorem matchCopyBody_stripJnzFalse_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -125,8 +115,8 @@ private theorem matchCopyBody_stripJnzFalse_wp {Γ : Env} {rs : List Ty} {Q : Po
         (⟨ivSig (if is32 then 32 else 64) isTwo, JLoop⟩ :: lsOuter)) m0
   | vsLocal, env, .let_ (ts := ts) op k, streams, henv, hm, hwp => by
     dsimp only [matchCopyBody] at hm
-    split at hm
-    · next htot =>
+    by_cases htot : isTotalPureOp op.code = true
+    · rw [ite_eq_left htot] at hm
       dsimp only [ZeroPeel.stripJnzFalse]
       rw [denote_let_eq] at hwp ⊢
       cases hda : denoteArgs (vsLocal ++ pushTup ivs vsOuter) op.args with
@@ -142,7 +132,7 @@ private theorem matchCopyBody_stripJnzFalse_wp {Γ : Env} {rs : List Ty} {Q : Po
         have hRec := matchCopyBody_stripJnzFalse_wp hBnd hNotCond henv' hm hP
         refine (hDet _).1 ?_
         rw [pushTup_append_assoc]; exact hRec
-    · cases hm
+    · rw [ite_eq_right htot] at hm; cases hm
   | vsLocal, env, .jnz c t e, streams, henv, hm, hwp => by
     dsimp only [matchCopyBody] at hm; dsimp only [ZeroPeel.stripJnzFalse]
     rw [denote_jnz_eq] at hwp
@@ -150,47 +140,27 @@ private theorem matchCopyBody_stripJnzFalse_wp {Γ : Env} {rs : List Ty} {Q : Po
     | none => rw [hdc] at hwp; exact False.elim (wp_hlt_false hwp)
     | some vc =>
       rw [hdc] at hwp; dsimp only [wp] at hwp
-      have hcOk := argToSym_correct henv c hdc
       cases hcSym : argToSym is32 (numIVs isTwo) env c with
       | cmpU32 isLt' ivIdx' b' =>
-        rw [hcSym] at hm hcOk; dsimp only at hm
+        rw [hcSym] at hm; dsimp only at hm
         by_cases hcondB : (is32 && decide (ivIdx' < numIVs isTwo)) = true
         · simp only [hcondB, ↓reduceIte] at hm
-          have hisT : is32 = true := (Bool.and_eq_true_iff.mp hcondB).1
-          subst hisT
-          rcases Option.map_eq_some_iff.mp hm with ⟨⟨sts, p?⟩, _, heq⟩
-          cases heq
-          rcases hcOk with ⟨bA', _, hbA', hvEq⟩
-          rw [hBnd] at hbA'; cases hbA'
-          have hsw32 : (ivTupVal64 32 isTwo ivs ivIdx).setWidth 32 = ivTupVal 32 isTwo ivs ivIdx :=
-            BitVec.setWidth_setWidth_of_le (x := ivTupVal 32 isTwo ivs ivIdx) (by decide)
-          have hvEq' : vc.val =
-              (if isLt then ((ivTupVal64 32 isTwo ivs ivIdx).setWidth 32).ult bndA.val
-               else ((ivTupVal64 32 isTwo ivs ivIdx).setWidth 32).ule bndA.val) := by
-            injection hvEq with _ h
-          rw [hsw32] at hvEq'
-          exact hwp.2 (hvEq'.trans (cmpBound_false _ _ hNotCond))
+          have hisT : is32 = true := (Bool.and_eq_true_iff.mp hcondB).1; subst hisT
+          rcases Option.map_eq_some_iff.mp hm with ⟨⟨sts, p?⟩, _, heq⟩; cases heq
+          have hvc := argToSym_cmpU32_wp henv hdc hcSym hBnd
+          exact hwp.2 (hvc.trans (Bool.eq_false_iff.mpr hNotCond))
         · simp only [hcondB, Bool.false_eq_true, ↓reduceIte] at hm; cases hm
       | cmpU64 isLt' ivIdx' b' =>
-        rw [hcSym] at hm hcOk; dsimp only at hm
+        rw [hcSym] at hm; dsimp only at hm
         by_cases hcondB : (!is32 && decide (ivIdx' < numIVs isTwo)) = true
         · simp only [hcondB, ↓reduceIte] at hm
           have hisF : is32 = false := by
             have hAnd := (Bool.and_eq_true_iff.mp hcondB).1
-            cases is32 with
-            | false => rfl
-            | true => cases hAnd
+            cases is32 with | false => rfl | true => cases hAnd
           subst hisF
-          rcases Option.map_eq_some_iff.mp hm with ⟨⟨sts, p?⟩, _, heq⟩
-          cases heq
-          rcases hcOk with ⟨bA', _, hbA', hvEq⟩
-          rw [hBnd] at hbA'; cases hbA'
-          have hvEq' : vc.val =
-              (if isLt then (ivTupVal64 64 isTwo ivs ivIdx).ult bndA.val
-               else (ivTupVal64 64 isTwo ivs ivIdx).ule bndA.val) := by
-            injection hvEq with _ h
-          dsimp only [ivTupVal64] at hvEq'; rw [BitVec.setWidth_eq] at hvEq'
-          exact hwp.2 (hvEq'.trans (cmpBound_false _ _ hNotCond))
+          rcases Option.map_eq_some_iff.mp hm with ⟨⟨sts, p?⟩, _, heq⟩; cases heq
+          have hvc := argToSym_cmpU64_wp henv hdc hcSym hBnd
+          exact hwp.2 (hvc.trans (Bool.eq_false_iff.mpr hNotCond))
         · simp only [hcondB, Bool.false_eq_true, ↓reduceIte] at hm; cases hm
       | _ => rw [hcSym] at hm; cases hm
   | _, _, .load .., _, _, hm, _ | _, _, .store .., _, _, hm, _ | _, _, .call .., _, _, hm, _
@@ -1324,6 +1294,9 @@ public theorem trySmallDisjointCopy_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
     change wp Γ Q X ((denoteB Val Cont (.cons (ts := [.bits w]) body .nil) vsOuter
       (pushTup (lfp Γ Q X bodies) lsOuter)).get Member.here (i', ())) m' at hUnr
     rwa [hPushJs, denoteB_cons_eq] at hUnr
+  have hiv : ∀ i' : BitVec w,
+      ivTupVal (if is32 then 32 else 64) false (i', ()) ivIdx = i' := fun i' => by
+    cases is32 <;> rfl
   have hStep : ∀ (i' : BitVec w) (m' : Mem 64),
       (if isLt then decide (i' < bv) else decide (i' ≤ bv)) = true →
       JLoop (i', ()) m' →
@@ -1333,7 +1306,7 @@ public theorem trySmallDisjointCopy_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
     have hDisj1Step := trySmallDisjointCopy_step_disj iv i' rfl hSrcEq hDstEq hTripPos hDisj1 hDisj2
     have hRes := matchCopyBody_spec (vsLocal := []) (env := #[]) (is32 := is32)
       (isTwo := false) (ivIdx := ivIdx) (ivs := (i', ())) (cAll := [cs]) (poison? := none)
-      hdBnd (by simpa [ivTupVal, hBV] using hCmp) hDisj1Step symEnvMatch_empty hEvSts hm
+      hdBnd (by rw [hiv i', hBV]; exact hCmp) hDisj1Step symEnvMatch_empty hEvSts hm
       (by simpa [pushTup, ivSig, w] using hBodyStep i' m' hJi)
     rw [applyCopyPoisonBytes_none] at hRes
     exact ⟨hRes.1, by simpa [ivTupAdd] using hRes.2⟩
@@ -1345,7 +1318,7 @@ public theorem trySmallDisjointCopy_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
     intro i' m' hNotCmp hJi
     exact matchCopyBody_stripJnzFalse_wp (vsLocal := []) (env := #[]) (is32 := is32)
       (isTwo := false) (ivIdx := ivIdx) (ivs := (i', ())) (poison? := none)
-      hdBnd (by simpa [ivTupVal, hBV] using hNotCmp) symEnvMatch_empty hm
+      hdBnd (by rw [hiv i', hBV]; exact hNotCmp) symEnvMatch_empty hm
       (by simpa [pushTup, ivSig, w] using hBodyStep i' m' hJi)
   exact mkSmallDisjointCopy_wp hwEq iv bv hTrip hTripPos hBytesLe hEvSt hdBase
     hdSrcBase hdDstBase hSrcEq hDstEq hEvSrc hEvDst hDisj1 hDisj2 hJmp0 hJInit
