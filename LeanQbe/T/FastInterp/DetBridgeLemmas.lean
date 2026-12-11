@@ -10,8 +10,6 @@ public import LeanQbe.T.Det.Frame
 public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.Native.Interp
 import LeanQbe.T.FastInterp.Descr
-import LeanQbe.T.FastInterp.CodeLemmas
-import LeanQbe.T.FastInterp.CompileSoundCall
 import LeanQbe.T.FastInterp.LayoutLemmas
 
 /-!

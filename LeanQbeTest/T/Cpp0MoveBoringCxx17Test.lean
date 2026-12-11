@@ -18,8 +18,7 @@ import LeanQbe.T.Std.Alloc.Src.PageBuddy
 import LeanQbe.T.Std.Alloc.Src.Slab
 import LeanQbe.T.PrintC
 import LeanQbe.T.FlatInterp
-import LeanQbe.T.FastInterp.Compile
-import LeanQbe.T.FastInterp.Fuse
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.FastInterp.Mem
 import LeanQbe.T.Native.Std3Guard
@@ -32,8 +31,7 @@ meta import LeanQbe.T.Std.Alloc.Src.PageBuddy
 meta import LeanQbe.T.Std.Alloc.Src.Slab
 meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.FlatInterp
-meta import LeanQbe.T.FastInterp.Compile
-meta import LeanQbe.T.FastInterp.Fuse
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
 meta import LeanQbe.T.Native.Std3Guard
@@ -787,8 +785,7 @@ private def leToU64 (m : Mem 64) (addr : Nat) : BitVec 64 :=
     acc ||| (b.toNat <<< (8 * i))) 0
 
 private def runFastInterpPipeline (fused : Bool) : Option (Bool × BitVec 64 × BitVec 64) := do
-  let prog0 ← (FastInterp.compile tls13FullMod).toOption
-  let prog := if fused then FastInterp.fuse prog0 else prog0
+  let prog ← (FastInterp.RB64.compileModuleOpt tls13FullMod fused fused true).toOption
   let poolCap : Nat := 65536
   let helloOff : Nat := poolCap + 64
   let m0 : Mem 64 :=

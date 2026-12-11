@@ -4,18 +4,14 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-import LeanQbe.T.FastInterp.Compile
-import LeanQbe.T.FastInterp.SlotAlloc
-import LeanQbe.T.FastInterp.Fuse
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.IrPrepass
 import LeanQbe.T.FastInterp.AddMulKernel
 import LeanQbe.T.FastInterp.AddMulKernelLemmas
 import LeanQbe.T.Examples.FastInterp.BigNumFiPrepass
 import LeanQbe.T.Native.Std3Guard
 import LeanQbeTest.T.Common.MemFixtures
-meta import LeanQbe.T.FastInterp.Compile
-meta import LeanQbe.T.FastInterp.SlotAlloc
-meta import LeanQbe.T.FastInterp.Fuse
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.IrPrepass
 meta import LeanQbe.T.FastInterp.AddMulKernel
 meta import LeanQbe.T.Examples.FastInterp.BigNumFiPrepass
@@ -119,7 +115,7 @@ open LeanQbeTest.T.Common.MemFixtures
 private def compileFused (M : Module) : Option Prog :=
   match FastInterp.compile M with
   | .error _ => none
-  | .ok p => some (FastInterp.fuse (FastInterp.slotAlloc p))
+  | .ok p => some (p)
 
 private def frameAgreeBool (ns : Nat) (row : Array Bool) (f1 f2 : List UInt64) : Bool :=
   f1.length == ns && f2.length == ns && row.size == ns &&

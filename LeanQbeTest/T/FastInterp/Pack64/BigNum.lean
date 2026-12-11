@@ -8,14 +8,11 @@ import LeanQbe.T.FastInterp.Pack64
 import LeanQbe.T.FastInterp.Pack64VM
 import LeanQbe.T.FastInterp.Entry
 import LeanQbe.T.FastInterp.LimbAddKernelLemmas
-import LeanQbe.T.FastInterp.SlotAllocLemmas
 import LeanQbe.T.Examples.FastInterp.BigNumFiPrepass
 import LeanQbe.T.Examples.FastInterp.KitLemmas
 meta import LeanQbe.T.FastInterp.Pack64
 meta import LeanQbe.T.FastInterp.Pack64VM
 meta import LeanQbe.T.FastInterp.Entry
-meta import LeanQbe.T.FastInterp.SlotAlloc
-meta import LeanQbe.T.FastInterp.SlotAllocLemmas
 meta import LeanQbe.T.Examples.FastInterp.BigNumFiPrepass
 meta import LeanQbe.T.Examples.FastInterp.Kit
 meta import LeanQbe.T.Examples.FastInterp.KitLemmas
@@ -50,7 +47,7 @@ private def encodeU64LimbsBA (xs : List UInt64) : ByteArray := Id.run do
 private theorem bn_pack64_sound {prog : Prog}
     (hc : FastInterp.compile bignumFiOptMod = .ok prog)
     (bs1 bs2 : ByteArray) (n : Nat) (hFit : bs1.size + bs2.size + n < USize.size) :
-    let V := (bignumFiOpt_verified6 hc).slotAlloc.fuse
+    let V := bignumFiOpt_verified6 hc
     ∃ m' : Mem 64,
       BignumFiPost bs1.data.toList bs2.data.toList n
         (runFastInterpPackedRc V V.pack64 bs1 bs2 n trivial hFit).toBitVec m' := by
@@ -74,9 +71,7 @@ private def readOutLimbs (len1 len2 count : Nat) (outSlice : ByteArray) : List U
   match hc : FastInterp.compile bignumFiOptMod with
   | .error _ => false
   | .ok P =>
-    let Psa := FastInterp.slotAlloc P
-    let PsaF := FastInterp.fuse Psa
-    let V := ((bignumFiOpt_verified6 hc).slotAllocWith Psa rfl).fuseWith PsaF rfl
+    let V := bignumFiOpt_verified6 hc
     let pp := V.pack64
     let a4L := mkDetLimbs 4 0x123456789abcdef0 0x9e3779b97f4a7c15
     let b4L := mkDetLimbs 4 0xfedcba9876543210 0xbf58476d1ce4e5b9

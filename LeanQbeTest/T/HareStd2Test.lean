@@ -9,8 +9,8 @@ import LeanQbe.T.Frontend.Hare.Std.Bytes
 import LeanQbe.T.Frontend.Hare.Std.Pem
 import LeanQbe.T.Frontend.Hare.Std.Asn1
 import LeanQbe.T.FlatInterp
-import LeanQbe.T.FastInterp.Compile
-import LeanQbe.T.FastInterp.CompileSoundCall
+import LeanQbe.T.FastInterp.RB64
+import LeanQbe.T.FastInterp.Entry
 import LeanQbe.T.PrintC
 import LeanQbe.T.Legal
 import LeanQbe.T.MainCertCore
@@ -22,7 +22,7 @@ meta import LeanQbe.T.Frontend.Hare.Std.Bytes
 meta import LeanQbe.T.Frontend.Hare.Std.Pem
 meta import LeanQbe.T.Frontend.Hare.Std.Asn1
 meta import LeanQbe.T.FlatInterp
-meta import LeanQbe.T.FastInterp.Compile
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.Legal
 meta import LeanQbe.T.MainCertCore

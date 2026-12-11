@@ -6,7 +6,7 @@ module
 
 import LeanQbe.T.FastInterp.Instr
 import LeanQbe.T.FastInterp.Descr
-import LeanQbe.T.FastInterp.Compile
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.Mem
 import LeanQbe.T.FastInterp.Frame
 import LeanQbe.T.FastInterp.VM
@@ -17,7 +17,7 @@ import LeanQbeTest.T.FastInterp.BsHarness
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.FastInterp.Instr
 meta import LeanQbe.T.FastInterp.Descr
-meta import LeanQbe.T.FastInterp.Compile
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.Mem
 meta import LeanQbe.T.FastInterp.Frame
 meta import LeanQbe.T.FastInterp.VM
@@ -219,34 +219,37 @@ private theorem loadBool_halts :
 /-! ## 3. `Bignum.mul4x4` End-to-End Execution -/
 
 private def mul4Code : List Instr :=
-  emit 0 ⟨3, [], [("mul4x4", 0, [i64, i64, i64], [])], []⟩ (reifyFunc Bignum.mul4x4Fn.body)
+  (QbeToRB64.emit 0 ⟨3, [], [("mul4x4", 0, [i64, i64, i64], [])], []⟩
+    (reifyFunc Bignum.mul4x4Fn.body)).map RB64.Instr.toFI
 
 private def mul4P : Prog := {
   code := mul4Code.toArray
-  fns := #[⟨0, 91, 3, 0, 118⟩]
+  fns := #[⟨0, 91, 3, 0, 120⟩]
   fnNames := #["mul4x4"]
 }
 
-private def mul4x4Info : FnInfo := ⟨0, 91, 3, 0, 118⟩
+private def mul4x4Info : FnInfo := ⟨0, 91, 3, 0, 120⟩
 private def bignumList : List UInt8 :=
   List.replicate 32 0 ++ [0x39, 0x30, 0, 0, 0, 0, 0, 0] ++ List.replicate 24 0 ++
     [0x32, 0x09, 0x01, 0, 0, 0, 0, 0] ++ List.replicate 24 0
 private def bignumInBs : ByteArray := ByteArray.mk bignumList.toArray
 private def bignumMem : ByteArray := initMemRaw bignumInBs ByteArray.empty 0
 
-#guard match compile ⟨[Bignum.mul4x4Fn], [], [], []⟩ with | .ok P => P == mul4P | .error _ => false
+#guard match QbeToRB64.compileModule ⟨[Bignum.mul4x4Fn], [], [], []⟩ with
+  | .ok R => R.toFI == mul4P
+  | .error _ => false
 
 private theorem mul4_find : mul4P.findFn "mul4x4" = some 0 := by
   rw [Prog.findFn, Array.findIdx?, Array.findIdx?.loop]; decide
 
 private def mul4MidFrame : List UInt64 :=
   [0, 32, 64, 12345, 40, 0, 48, 0, 56, 0, 67890, 72, 0, 80, 0, 88, 0, 838102050] ++
-    List.replicate 100 0
+    List.replicate 102 0
 
 private def mul4Mid : StateBs := ⟨45, mul4MidFrame, 0, bignumList, []⟩
 
 private theorem mul4x4_run_ok :
-    runBs mul4P 92 ⟨0, AVM.initFrame 118 [0, 32, 64], 0, bignumList, []⟩ = true := by
+    runBs mul4P 92 ⟨0, AVM.initFrame 120 [0, 32, 64], 0, bignumList, []⟩ = true := by
   exact runBs_of_check mul4P 45 47 _ mul4Mid (by decide) (by decide)
 
 private theorem mul4x4_halts :

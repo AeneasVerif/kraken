@@ -10,9 +10,7 @@ import LeanQbe.T.FlatInterp
 import LeanQbe.T.PrintC
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.PrintQbe
-import LeanQbe.T.FastInterp.Compile
-import LeanQbe.T.FastInterp.SlotAlloc
-import LeanQbe.T.FastInterp.Fuse
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.Pack64
 import LeanQbe.T.FastInterp.Pack64VM
 import LeanQbeTest.T.Common.StackAllocContCommon
@@ -22,9 +20,7 @@ meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.PrintQbe
-meta import LeanQbe.T.FastInterp.Compile
-meta import LeanQbe.T.FastInterp.SlotAlloc
-meta import LeanQbe.T.FastInterp.Fuse
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.Pack64
 meta import LeanQbe.T.FastInterp.Pack64VM
 meta import LeanQbe.T.Native.Std3Guard
@@ -144,8 +140,8 @@ theorem fastInterp_rejects_stackalloc :
 private meta def runFastInterpRef (x : BitVec 64) : Option (BitVec 64) :=
   match FastInterp.compile saRefMod with
   | .ok prog =>
-    let progS := FastInterp.slotAlloc prog
-    let progF := FastInterp.fuse progS
+    let progS := prog
+    let progF := progS
     match FastInterp.AVM.run progF 200
         (FastInterp.AVM.init progF "sa_ref" [UInt64.ofBitVec x] ∅) with
     | .done rets _ => (rets[0]?).map (·.toBitVec)

@@ -582,7 +582,7 @@ end
 
 /-- Single-compile fused `VerifiedMod` covering all 10 functions in `codecsModule`. -/
 def codecsVerifiedMod {P : Prog} (hc : FastInterp.compile codecsModule = .ok P) : VerifiedMod :=
-  (VerifiedMod.ofCompile hc).fuse
+  VerifiedMod.ofCompile hc
 
 /-- Single shared `Pack64` bytecode bundle for `codecsVerifiedMod`. -/
 def codecsPackedProg {P : Prog} (hc : FastInterp.compile codecsModule = .ok P) : PackedProg :=
@@ -810,7 +810,7 @@ end
 def crc32cFiVerified {P : Prog} (hc : FastInterp.compile codecsModule = .ok P) :
     Verified [i64, i64, i64, i64] :=
   (codecsVerifiedMod hc).entry codecsModule_ok rfl
-    (by dsimp [codecsVerifiedMod, VerifiedMod.fuse, VerifiedMod.fuseWith, VerifiedMod.ofCompile,
+    (by dsimp [codecsVerifiedMod, VerifiedMod.ofCompile,
       codecsModule, codecs_fns]; simp)
     crc32c_specAt
 
@@ -818,7 +818,7 @@ def crc32cFiVerified {P : Prog} (hc : FastInterp.compile codecsModule = .ok P) :
 def utf8FiVerified {P : Prog} (hc : FastInterp.compile codecsModule = .ok P) :
     Verified [i64, i64] :=
   (codecsVerifiedMod hc).entry codecsModule_ok rfl
-    (by dsimp [codecsVerifiedMod, VerifiedMod.fuse, VerifiedMod.fuseWith, VerifiedMod.ofCompile,
+    (by dsimp [codecsVerifiedMod, VerifiedMod.ofCompile,
       codecsModule, codecs_fns]; simp)
     utf8_specAt
 
@@ -826,7 +826,7 @@ def utf8FiVerified {P : Prog} (hc : FastInterp.compile codecsModule = .ok P) :
 def lz4CompressFiVerified {P : Prog} (hc : FastInterp.compile codecsModule = .ok P)
     (dstCap : Nat := defaultLz4Cap) : Verified [i64, i64, i64, i64, i64, i64] :=
   (codecsVerifiedMod hc).entry codecsModule_ok rfl
-    (by dsimp [codecsVerifiedMod, VerifiedMod.fuse, VerifiedMod.fuseWith, VerifiedMod.ofCompile,
+    (by dsimp [codecsVerifiedMod, VerifiedMod.ofCompile,
       codecsModule, codecs_fns]; simp)
     (lz4Compress_specAt dstCap)
 
@@ -834,7 +834,7 @@ def lz4CompressFiVerified {P : Prog} (hc : FastInterp.compile codecsModule = .ok
 def lz4DecompressFiVerified {P : Prog} (hc : FastInterp.compile codecsModule = .ok P)
     (dstCap : Nat := defaultLz4Cap) : Verified [i64, i64, i64, i64] :=
   (codecsVerifiedMod hc).entry codecsModule_ok rfl
-    (by dsimp [codecsVerifiedMod, VerifiedMod.fuse, VerifiedMod.fuseWith, VerifiedMod.ofCompile,
+    (by dsimp [codecsVerifiedMod, VerifiedMod.ofCompile,
       codecsModule, codecs_fns]; simp)
     (lz4Decompress_specAt dstCap)
 

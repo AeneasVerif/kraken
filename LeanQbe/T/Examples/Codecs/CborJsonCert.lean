@@ -829,7 +829,7 @@ end
 
 /-- Single-compile fused `VerifiedMod` covering all 28 functions in `cborModule`. -/
 def cborVerifiedMod {P : Prog} (hc : FastInterp.compile cborModule = .ok P) : VerifiedMod :=
-  (VerifiedMod.ofCompile hc).fuse
+  VerifiedMod.ofCompile hc
 
 /-- Single shared `Pack64` bytecode bundle for `cborVerifiedMod`. -/
 def cborPackedProg {P : Prog} (hc : FastInterp.compile cborModule = .ok P) : PackedProg :=
@@ -837,7 +837,7 @@ def cborPackedProg {P : Prog} (hc : FastInterp.compile cborModule = .ok P) : Pac
 
 /-- Single-compile fused `VerifiedMod` covering all 27 functions in `jsonModule`. -/
 def jsonVerifiedMod {P : Prog} (hc : FastInterp.compile jsonModule = .ok P) : VerifiedMod :=
-  (VerifiedMod.ofCompile hc).fuse
+  VerifiedMod.ofCompile hc
 
 /-- Single shared `Pack64` bytecode bundle for `jsonVerifiedMod`. -/
 def jsonPackedProg {P : Prog} (hc : FastInterp.compile jsonModule = .ok P) : PackedProg :=
@@ -1131,7 +1131,7 @@ def cborEncodeFiVerified {P : Prog} (hc : FastInterp.compile cborModule = .ok P)
     (isText : Bool) (dstCap : Nat := defaultCborCap) :
     Verified [i64, i64, i64, i64, i64] :=
   (cborVerifiedMod hc).entry cborModule_ok rfl
-    (by dsimp [cborVerifiedMod, VerifiedMod.fuse, VerifiedMod.fuseWith, VerifiedMod.ofCompile,
+    (by dsimp [cborVerifiedMod, VerifiedMod.ofCompile,
       cborModule, cbor_fns]; simp)
     (cborEncode_specAt isText dstCap)
 
@@ -1140,7 +1140,7 @@ def cborDecodeFiVerified {P : Prog} (hc : FastInterp.compile cborModule = .ok P)
     (expectedMt : UInt64) (dstCap : Nat := defaultCborCap) :
     Verified [i64, i64, i64, i64, i64] :=
   (cborVerifiedMod hc).entry cborModule_ok rfl
-    (by dsimp [cborVerifiedMod, VerifiedMod.fuse, VerifiedMod.fuseWith, VerifiedMod.ofCompile,
+    (by dsimp [cborVerifiedMod, VerifiedMod.ofCompile,
       cborModule, cbor_fns]; simp)
     (cborDecode_specAt expectedMt dstCap)
 
@@ -1148,7 +1148,7 @@ def cborDecodeFiVerified {P : Prog} (hc : FastInterp.compile cborModule = .ok P)
 def cborValidateDetFiVerified {P : Prog} (hc : FastInterp.compile cborModule = .ok P)
     (workCap : Nat := cborWorkDetBytes) : Verified [i64, i64, i64, i64] :=
   (cborVerifiedMod hc).entry cborModule_ok rfl
-    (by dsimp [cborVerifiedMod, VerifiedMod.fuse, VerifiedMod.fuseWith, VerifiedMod.ofCompile,
+    (by dsimp [cborVerifiedMod, VerifiedMod.ofCompile,
       cborModule, cbor_fns]; simp)
     (cborValidateDet_specAt workCap)
 
@@ -1156,7 +1156,7 @@ def cborValidateDetFiVerified {P : Prog} (hc : FastInterp.compile cborModule = .
 def jsonValidateFiVerified {P : Prog} (hc : FastInterp.compile jsonModule = .ok P)
     (workCap : Nat := jsonWorkBytes) : Verified [i64, i64, i64, i64] :=
   (jsonVerifiedMod hc).entry jsonModule_ok rfl
-    (by dsimp [jsonVerifiedMod, VerifiedMod.fuse, VerifiedMod.fuseWith, VerifiedMod.ofCompile,
+    (by dsimp [jsonVerifiedMod, VerifiedMod.ofCompile,
       jsonModule, json_fns]; simp)
     (jsonValidate_specAt workCap)
 
@@ -1164,7 +1164,7 @@ def jsonValidateFiVerified {P : Prog} (hc : FastInterp.compile jsonModule = .ok 
 def jsonScanStatsFiVerified {P : Prog} (hc : FastInterp.compile jsonModule = .ok P)
     (workCap : Nat := jsonWorkBytes) : Verified [i64, i64, i64, i64, i64] :=
   (jsonVerifiedMod hc).entry jsonModule_ok rfl
-    (by dsimp [jsonVerifiedMod, VerifiedMod.fuse, VerifiedMod.fuseWith, VerifiedMod.ofCompile,
+    (by dsimp [jsonVerifiedMod, VerifiedMod.ofCompile,
       jsonModule, json_fns]; simp)
     (jsonScanStats_specAt workCap)
 

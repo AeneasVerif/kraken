@@ -9,8 +9,7 @@ import LeanQbe.T.Native.Interp
 import LeanQbe.T.Native.InterpVM
 import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.PrintC
-import LeanQbe.T.FastInterp.Compile
-import LeanQbe.T.FastInterp.Fuse
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.FastInterp.Mem
 import LeanQbe.T.Frontend.C0.Cpp.Elab
@@ -33,8 +32,7 @@ meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.Native.Interp
 meta import LeanQbe.T.Native.InterpVM
 meta import LeanQbe.T.PrintC
-meta import LeanQbe.T.FastInterp.Compile
-meta import LeanQbe.T.FastInterp.Fuse
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
 meta import LeanQbe.T.Frontend.C0.Cpp.Elab
@@ -883,7 +881,7 @@ private def runW2Cdclt (fn : Sym) (extraArg? : Option UInt32 := none) : IO UInt6
   let prog0 ← match LeanQbe.T.FastInterp.compile w2CdcltModule with
     | .ok p => pure p
     | .error e => throw (IO.userError s!"FastInterp.compile w2CdcltModule: {repr e}")
-  let prog := LeanQbe.T.FastInterp.fuse prog0
+  let prog := prog0
   let argsList := match extraArg? with
     | none => [0, arenaCap.toUInt64]
     | some mode => [0, arenaCap.toUInt64, mode.toUInt64]

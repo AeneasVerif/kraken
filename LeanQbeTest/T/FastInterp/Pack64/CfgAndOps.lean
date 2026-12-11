@@ -7,11 +7,11 @@ module
 import LeanQbe.T.FastInterp.Pack64
 import LeanQbe.T.FastInterp.CallBank
 import LeanQbe.T.FastInterp.CallBankLemmas
-import LeanQbe.T.FastInterp.Fuse
+import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.Pack64
 meta import LeanQbe.T.FastInterp.CallBank
 meta import LeanQbe.T.FastInterp.CallBankLemmas
-meta import LeanQbe.T.FastInterp.Fuse
+meta import LeanQbe.T.FastInterp.RB64
 
 /-!
 # FastInterp Pack64 CFG-Safety, Dirty-Frame & Promoted Opcodes (`Pack64.CfgAndOps`)
@@ -338,31 +338,33 @@ private def testCheckCallRet (fns : Array FnInfo) (src mem : ByteArray)
     ppCold.words[8]! == coldOpcode && ppCold.words[16]! == coldOpcode && ppCold.cold.size == 3
 
 #guard
-  -- Multi-use shared `shlI 3` + 2 `addM` + `ld8` + `st8` collapses via `fuseAmode` into
-  -- `ld8x` + `st8x`, deleting BOTH dead `addM`s AND the shared dead `shlI 3` (6 -> 3 ops).
+  -- Multi-use shared `slli 3` + 2 `add` + `ld` + `sd` collapses via `RB64.optProg` into
+  -- `ld8x` + `st8x`, deleting BOTH dead `add`s AND the shared dead `slli 3` (6 -> 3 ops).
   let m64 : UInt64 := 0xffffffffffffffff
-  let pShared : Prog := {
+  let rShared : RB64.Prog := {
     code := #[
-      .shlI 3 2 3 m64,
-      .addM 4 0 3 m64,
-      .ld8 5 4 m64,
-      .addM 6 1 3 m64,
-      .st8 5 6,
-      .ret 5]
-    fns := #[⟨0, 6, 3, 1, 7⟩]
+      .slli 3 2 3,
+      .add 4 0 3,
+      .ld 5 4 0,
+      .add 6 1 3,
+      .sd 5 6 0,
+      .bret 5]
+    fns := #[RB64.FnInfo.ofSimple 0 6 3 1 7]
     fnNames := #["copy_elem"] }
-  let pf := fuseAmode pShared
+  let pShared := rShared.toFI
+  let pf := (RB64.optProg rShared true RB64.fiKernelProt).toFI
   let ppf := packProg pf
-  -- Profitability guard: when the address slot `4` is live (`ret 4`), do NOT fold `ld8`!
-  let pLiveAddr : Prog := {
+  -- Profitability guard: when the address slot `4` is live (`bret 4`), do NOT fold `ld`!
+  let rLiveAddr : RB64.Prog := {
     code := #[
-      .shlI 3 2 3 m64,
-      .addM 4 0 3 m64,
-      .ld8 5 4 m64,
-      .ret 4]
-    fns := #[⟨0, 4, 3, 1, 6⟩]
+      .slli 3 2 3,
+      .add 4 0 3,
+      .ld 5 4 0,
+      .bret 4]
+    fns := #[RB64.FnInfo.ofSimple 0 4 3 1 6]
     fnNames := #["keep_live_addr"] }
-  let pfLive := fuseAmode pLiveAddr
+  let pLiveAddr := rLiveAddr.toFI
+  let pfLive := (RB64.optProg rLiveAddr true RB64.fiKernelProt).toFI
   -- Semantic parity on concrete 64-byte memory: copy `mem[0 + 2*8]` -> `mem[32 + 2*8]`.
   let baseMem := (List.range 64).foldl
     (fun m i => m.insert (BitVec.ofNat 64 i) (0 : UInt8)) ∅

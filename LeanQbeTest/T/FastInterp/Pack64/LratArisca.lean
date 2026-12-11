@@ -7,7 +7,6 @@ module
 import LeanQbe.T.FastInterp.Pack64
 import LeanQbe.T.FastInterp.Pack64VM
 import LeanQbe.T.FastInterp.Entry
-import LeanQbe.T.FastInterp.SlotAllocLemmas
 import LeanQbe.T.Examples.FastInterp.LratFiLemmas
 import LeanQbe.T.Examples.FastInterp.AriscaFiLemmas
 import LeanQbe.T.Examples.FastInterp.KitLemmas
@@ -17,8 +16,6 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.FastInterp.Pack64
 meta import LeanQbe.T.FastInterp.Pack64VM
 meta import LeanQbe.T.FastInterp.Entry
-meta import LeanQbe.T.FastInterp.SlotAlloc
-meta import LeanQbe.T.FastInterp.SlotAllocLemmas
 meta import LeanQbe.T.Examples.FastInterp.LratFiLemmas
 meta import LeanQbe.T.Examples.FastInterp.AriscaFiLemmas
 meta import LeanQbe.T.Examples.FastInterp.Kit
@@ -93,9 +90,8 @@ private theorem ariscaFi_spec6At :
   match hc : FastInterp.compile lratBytesModule with
   | .error _ => false
   | .ok _ =>
-    let V0 := Verified6.ofSpec lratBytesExactEnv_moduleOk lratBytesModule_externs
+    let V := Verified6.ofSpec lratBytesExactEnv_moduleOk lratBytesModule_externs
       lratCheckBytes_mem_module lratBytes_spec6At hc
-    let V := V0.slotAlloc.fuse
     let pp := V.pack64
     let cnf := toBA nvDimacsBytes
     let prfOk := toBA nvLratAcceptBytes
@@ -120,9 +116,8 @@ private theorem ariscaFi_spec6At :
   match hc : FastInterp.compile ariscaFiMod with
   | .error _ => false
   | .ok _ =>
-    let V0 := Verified6.ofSpec ariscaFiMod_moduleOk ariscaFiMod_externs
+    let V := Verified6.ofSpec ariscaFiMod_moduleOk ariscaFiMod_externs
       ariscaFiMod_entry_mem ariscaFi_spec6At hc
-    let V := V0.slotAlloc.fuse
     let pp := V.pack64
     let bs1 := ariscaFiInput1 (toBA mul2AigBytes)
     let bs2 := toBA mul2ArtBytes

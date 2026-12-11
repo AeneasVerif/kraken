@@ -10,7 +10,7 @@ import LeanQbe.T.Examples.FastInterp.AriscaFiLemmas
 import LeanQbe.T.Examples.FastInterp.CecFi
 import LeanQbe.T.Examples.FastInterp.CecFiLemmas
 import LeanQbe.T.Examples.FastInterp.LratFiLemmas
-import LeanQbe.T.FastInterp.Compile
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FlatInterp
 import LeanQbe.T.Notation
 import LeanQbe.T.Native.Std3Guard
@@ -20,7 +20,7 @@ meta import LeanQbe.T.Examples.FastInterp.CecFi
 meta import LeanQbe.T.Examples.Arisca.Src.Module
 meta import LeanQbe.T.Examples.LratBytes.Spec.Lib.Module
 meta import LeanQbe.T.Examples.LratBytes.Ref.Format
-meta import LeanQbe.T.FastInterp.Compile
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.Notation
 meta import LeanQbeTest.T.Common.AxiomAudit

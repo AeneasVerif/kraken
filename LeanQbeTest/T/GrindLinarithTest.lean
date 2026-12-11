@@ -6,13 +6,11 @@ module
 
 import LeanQbe.T.Examples.GrindCheckers.Linarith.Norm
 import LeanQbe.T.FastInterp.Entry
-import LeanQbe.T.FastInterp.SlotAllocLemmas
 import LeanQbe.T.Native.Interp
 import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.FlatLemmas
 meta import LeanQbe.T.Examples.GrindCheckers.Linarith.Norm
 meta import LeanQbe.T.FastInterp.Entry
-meta import LeanQbe.T.FastInterp.SlotAllocLemmas
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -103,7 +101,7 @@ private def runLfkFi (prob cert : ByteArray) (workLen : Nat) : IO UInt64 := do
     if hdom : lfkCanon3Dom workLen #[prob.data.toList, cert.data.toList] = true then
       if hFit : prob.size + cert.size + workLen < USize.size then
         let V0 := Verified6.ofSpec lfkUnit.modOk rfl lfk_check_bytes_mem (lfkSpec6At workLen) hc
-        let V := V0.slotAlloc.fuse
+        let V := V0
         let pp := V.pack64
         pure (runFastInterpPackedRc V pp prob cert workLen ⟨rfl, hdom⟩ hFit)
       else throw (IO.userError "lfk arena exceeds USize.size")
@@ -117,7 +115,7 @@ private def runOrderFi (prob : ByteArray) (workLen : Nat) : IO UInt64 := do
       if hFit : prob.size + ByteArray.empty.size + workLen < USize.size then
         let V0 := Verified6.ofSpec orderUnit.modOk rfl order_check_unsat_bytes_mem
           (orderSpec6At workLen) hc
-        let V := V0.slotAlloc.fuse
+        let V := V0
         let pp := V.pack64
         pure (runFastInterpPackedRc V pp prob ByteArray.empty workLen ⟨rfl, hdom⟩ hFit)
       else throw (IO.userError "order arena exceeds USize.size")

@@ -52,18 +52,18 @@ open LeanQbe.T.Examples.FastInterp
 
 example : CompileModuleSound := RB64.compileModule_sound
 
-example {M : Module} {P : FastInterp.Prog} (hc : RB64.compileModuleToLIR M = .ok P) :
-    VerifiedModProp M (FastInterp.fuse (FastInterp.slotAlloc P)) :=
-  RB64.qbe_to_optLir_rb64_verifiedModProp hc
+example {M : Module} {P : FastInterp.Prog}
+    (hc : RB64.compileModuleOpt M true true true = .ok P) :
+    VerifiedModProp M P :=
+  RB64.qbe_to_optRB64_toFI_verifiedModProp hc
 
-/-- Proof-carrying `Verified6.ofSpecRB64` + `slotAlloc` + `fuse` + `Pack64` postcondition theorem
+/-- Proof-carrying `Verified6.ofSpec` + `Pack64` postcondition theorem
 on `collatzFiMod` (`<= std3`, zero kernel unfolding). -/
 theorem collatzFi_rb64_packed_rc_sound {P : FastInterp.Prog}
-    (hc : RB64.compileModuleToLIR collatzFiMod = .ok P)
+    (hc : FastInterp.compile collatzFiMod = .ok P)
     (bs1 bs2 : ByteArray) (n : Nat) (hFit : bs1.size + bs2.size + n < USize.size) :
-    let V0 := Verified6.ofSpecRB64 collatzFiMod_ok rfl
+    let V := Verified6.ofSpec collatzFiMod_ok rfl
       (entry_mem_linkEntry collatzMod collatzFiFn collatzFiExtern) collatzFi_spec6At hc
-    let V := V0.slotAlloc.fuse
     ∃ (mem' : ByteArray) (m' : Mem 64),
       mem'.size = bs1.size + bs2.size + n ∧
       MemRefines mem' m' ∧
@@ -85,34 +85,30 @@ theorem collatzUnit_rb64_runChecked_returns
   fi.runChecked_returns (collatzProc n fuel) rfl #[]
     (by simpa [collatzProc] using collatzDom_empty n fuel) USize.size_pos
 
-/-! ## 2. Runtime End-to-End Execution Guards (`RB64 == Legacy`) -/
+/-! ## 2. Runtime End-to-End Execution Guards (`RB64S`) -/
 
--- `FastInterpRealization.compile` with `{ frontend := .rb64 }` and `compileRB64Strict` on
--- `collatzUnit`, checking `runChecked` bit-for-bit parity against `.legacy`!
+-- `FastInterpRealization.compile` and `compileRB64Strict` on `collatzUnit`.
 #guard
   let hFit : arenaTotalBytes #[] (collatzProc 27 200).abi.scratch < USize.size := USize.size_pos
-  match FastInterpRealization.compile collatzUnit rfl { frontend := .legacy },
-        FastInterpRealization.compile collatzUnit rfl { frontend := .rb64 },
+  match FastInterpRealization.compile collatzUnit rfl { frontend := .rb64 },
         FastInterpRealization.compileRB64Strict collatzUnit rfl with
-  | .ok fiLeg, .ok fiRb, .ok fiStrict =>
+  | .ok fiRb, .ok fiStrict =>
     let cases : List (UInt64 × UInt64 × UInt64) :=
       [(6, 8, 1), (27, 200, 1), (27, 50, 0), (837799, 1000, 1)]
     cases.all fun (n, fuel, exp) =>
       let hdom : (collatzProc n fuel).dom (Array.map (fun x : ByteArray => x.data.toList) #[]) =
           true := by simpa [collatzProc] using collatzDom_empty n fuel
-      let rLeg := (fiLeg.runChecked (collatzProc n fuel) rfl #[] hdom hFit).1
       let rRb := (fiRb.runChecked (collatzProc n fuel) rfl #[] hdom hFit).1
       let rSt := (fiStrict.runChecked (collatzProc n fuel) rfl #[] hdom hFit).1
-      rLeg == exp && rRb == exp && rSt == exp
-  | _, _, _ => false
+      rRb == exp && rSt == exp
+  | _, _ => false
 
--- `Verified6.ofSpecRB64` + `compileToPack64RB64` end-to-end on `collatzFiMod`.
+-- `Verified6.ofSpec` + `compileToPack64RB64` end-to-end on `collatzFiMod`.
 #guard
-  match hC : RB64.compileModuleToLIR collatzFiMod, RB64.compileToPack64RB64 collatzFiMod false with
+  match hC : FastInterp.compile collatzFiMod, RB64.compileToPack64RB64 collatzFiMod false with
   | .ok _, .ok vp =>
-    let V0 := Verified6.ofSpecRB64 collatzFiMod_ok rfl
+    let V := Verified6.ofSpec collatzFiMod_ok rfl
       (entry_mem_linkEntry collatzMod collatzFiFn collatzFiExtern) collatzFi_spec6At hC
-    let V := V0.slotAlloc.fuse
     let pp := V.pack64
     let bs1 := mkFiInput1 27 200 ByteArray.empty
     let bs2 := ByteArray.empty
@@ -130,9 +126,8 @@ theorem collatzUnit_rb64_runChecked_returns
 #assert_std3 LeanQbe.T.FastInterp.FiCompileOpts
 #assert_std3 LeanQbe.T.FastInterp.RB64.compileModule_sound
 #assert_std3 LeanQbe.T.FastInterp.RB64.compileModuleToLIR_spec
-#assert_std3 LeanQbe.T.FastInterp.RB64.qbe_to_fusedLir_rb64_verifiedModProp
-#assert_std3 LeanQbe.T.FastInterp.RB64.qbe_to_fusedLir_rb64_sound
-#assert_std3 LeanQbe.T.FastInterp.RB64.rb64_to_fusedLir_sound
+#assert_std3 LeanQbe.T.FastInterp.RB64.qbe_to_optRB64_toFI_verifiedModProp
+#assert_std3 LeanQbe.T.FastInterp.RB64.qbe_to_optRB64_toFI_sound
 #assert_std3 LeanQbe.T.FastInterp.RB64.rb64_to_optRB64_toFI_sound
 #assert_std3 LeanQbe.T.FastInterp.VerifiedModProp.ofRB64Split
 #assert_std3 LeanQbe.T.FastInterp.VerifiedModProp.ofRB64Prog
@@ -148,9 +143,8 @@ theorem collatzUnit_rb64_runChecked_returns
   ``LeanQbe.T.FastInterp.FiCompileOpts,
   ``LeanQbe.T.FastInterp.RB64.compileModule_sound,
   ``LeanQbe.T.FastInterp.RB64.compileModuleToLIR_spec,
-  ``LeanQbe.T.FastInterp.RB64.qbe_to_fusedLir_rb64_verifiedModProp,
-  ``LeanQbe.T.FastInterp.RB64.qbe_to_fusedLir_rb64_sound,
-  ``LeanQbe.T.FastInterp.RB64.rb64_to_fusedLir_sound,
+  ``LeanQbe.T.FastInterp.RB64.qbe_to_optRB64_toFI_verifiedModProp,
+  ``LeanQbe.T.FastInterp.RB64.qbe_to_optRB64_toFI_sound,
   ``LeanQbe.T.FastInterp.RB64.rb64_to_optRB64_toFI_sound,
   ``LeanQbe.T.FastInterp.VerifiedModProp.ofRB64Split,
   ``LeanQbe.T.FastInterp.VerifiedModProp.ofRB64Prog,
@@ -162,28 +156,7 @@ theorem collatzUnit_rb64_runChecked_returns
   ``LeanQbe.T.FastInterp.VerifiedProg.ofRB64
 ]
 
--- Full `SlotAlloc` / `Pack64VM` (`ByteArrayLE`) / `Task.spawn` end-to-end theorems (`<= std3`):
-
-/-- info:
-'LeanQbe.T.FastInterp.RB64.qbe_to_optLir_rb64_verifiedModProp'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.FastInterp.RB64.qbe_to_optLir_rb64_verifiedModProp
-
-/-- info:
-'LeanQbe.T.FastInterp.RB64.qbe_to_optLir_rb64_sound'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.FastInterp.RB64.qbe_to_optLir_rb64_sound
-
-/-- info:
-'LeanQbe.T.FastInterp.RB64.rb64_to_optLir_sound'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.FastInterp.RB64.rb64_to_optLir_sound
+-- Full `Pack64VM` (`ByteArrayLE`) / `Task.spawn` end-to-end theorems (`<= std3`):
 
 /-- info:
 'LeanQbe.T.FastInterp.RB64.compileVM_runLIR_sound'
@@ -242,9 +215,6 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 #print axioms LeanQbe.T.FastInterp.FastInterpRealization.compileRB64Strict
 
 #eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
-  ``LeanQbe.T.FastInterp.RB64.qbe_to_optLir_rb64_verifiedModProp,
-  ``LeanQbe.T.FastInterp.RB64.qbe_to_optLir_rb64_sound,
-  ``LeanQbe.T.FastInterp.RB64.rb64_to_optLir_sound,
   ``LeanQbe.T.FastInterp.RB64.compileModulePar_wf,
   ``LeanQbe.T.FastInterp.RB64.compileModulePar_sound,
   ``LeanQbe.T.FastInterp.RB64.compileModuleToLIRPar_eq,
