@@ -28,8 +28,6 @@ deterministic public leakage simulation (`PubSteps` / `PubRun`) for the slot-bac
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace LeanQbe.T.Rv32
 
 open Kraken.RISCV
@@ -37,6 +35,8 @@ open Kraken.RISCV.CT
 open Kraken.RISCV.Stack
 open Std
 open Std.ExtHashMap
+
+public section
 
 /-! ## 1. Label Stepping & Calling-Convention CT Contracts -/
 
@@ -64,7 +64,7 @@ theorem stepCT_label_with_pub [Host] {k : Nat} {lbl : Label} {post : MachineStat
 /-- Public abstract state invariant inside a compiled function body with frame pointer `sp1`,
 saved return address `ra`, outer saved-RA stack `raStack₀`, and outer return-index stack
 `retIdxStack₀`. -/
-def BodyPubOk (sp1 ra : BitVec 32) (raStack₀ : List (BitVec 32)) (retIdxStack₀ : List Nat)
+@[expose] def BodyPubOk (sp1 ra : BitVec 32) (raStack₀ : List (BitVec 32)) (retIdxStack₀ : List Nat)
     (ps : PubState) (s : MachineData 32) : Prop :=
   PubStateAgrees ps s ∧
   ps.sp = sp1 ∧
@@ -74,7 +74,8 @@ def BodyPubOk (sp1 ra : BitVec 32) (raStack₀ : List (BitVec 32)) (retIdxStack�
 /-- Relationship between entry `ps₀` and post-`JALR` `ps'` upon function return:
 halts when `ps₀.retIdxStack = []` (top-level call) and pops `kRet` while preserving
 `PubStateAgrees` and outer stack metadata when returning to an internal caller. -/
-def FnExitPubOk (ps₀ : PubState) (ra : BitVec 32) (ps' : PubState) (dRet : MachineData 32) : Prop :=
+@[expose] def FnExitPubOk (ps₀ : PubState) (ra : BitVec 32) (ps' : PubState)
+    (dRet : MachineData 32) : Prop :=
   match ps₀.retIdxStack with
   | [] => ps'.halted = true
   | kRet :: rest =>
@@ -87,7 +88,7 @@ def FnExitPubOk (ps₀ : PubState) (ra : BitVec 32) (ps' : PubState) (dRet : Mac
 
 /-- Function-return machine + leakage postcondition for a constant-time RV32IM call returning to
 `ra` from entry trace origin `(src₀, ps₀, tgt₀)`. -/
-def Rv32FnPostCT [Host] {rs : List Ty} (Q : PostG LeanQbe.T.CT.LeakTrace rs)
+@[expose] def Rv32FnPostCT [Host] {rs : List Ty} (Q : PostG LeanQbe.T.CT.LeakTrace rs)
     (initRegs : RegFile 32) (ra : BitVec 32) (bound : Nat) (R : Mem 32 → Prop)
     (src₀ : LeanQbe.T.CT.LeakTrace) (ps₀ : PubState) (tgt₀ : Kraken.RISCV.CT.LeakTrace 32)
     (st : MachineStateCT 32) : Prop :=
@@ -104,7 +105,7 @@ def Rv32FnPostCT [Host] {rs : List Ty} (Q : PostG LeanQbe.T.CT.LeakTrace rs)
 
 /-- Directive-level RV32IM constant-time calling-convention contract over `[Host]` for symbol `sym`
 implementing `spec : SpecG LeanQbe.T.CT.LeakTrace as rs` within stack bound `bound`. -/
-def Rv32FnSpecCT [Host] {as rs : List Ty} (sym : Sym)
+@[expose] def Rv32FnSpecCT [Host] {as rs : List Ty} (sym : Sym)
     (spec : SpecG LeanQbe.T.CT.LeakTrace as rs) (bound : Nat) : Prop :=
   ∀ (args : Tup Val as) (m32 : Mem 32) (m64 : Mem 64)
     (Q : PostG LeanQbe.T.CT.LeakTrace rs)
@@ -129,7 +130,7 @@ def Rv32FnSpecCT [Host] {as rs : List Ty} (sym : Sym)
 /-- Relational invariant between `TFlat`'s CT continuation environment `ls` and the compiler's
 block label stack `lblStack : List (Label × Nat)` relative to fixed function-entry trace origin
 `(src₀, ps₀, tgt₀)`. -/
-def LabelEnvRelCT [Host] (finalPost : MachineStateCT 32 → Prop)
+@[expose] def LabelEnvRelCT [Host] (finalPost : MachineStateCT 32 → Prop)
     (initRegs : RegFile 32) (ra sp1 : BitVec 32)
     (tmpBase numSlots : Nat) (R_body : Mem 32 → Prop)
     (src₀ : LeanQbe.T.CT.LeakTrace) (ps₀ : PubState) (tgt₀ : Kraken.RISCV.CT.LeakTrace 32)
@@ -158,7 +159,7 @@ def LabelEnvRelCT [Host] (finalPost : MachineStateCT 32 → Prop)
             ⟨⟨s, Kraken.label! entry.1⟩, tgt₀ ++ tgtPref⟩
 
 /-- Callee environment invariant for constant-time internal RV32IM calls. -/
-def CallEnvRelCT [Host] (Γ : WpEnvG LeanQbe.T.CT.LeakTrace) (allowed : List SigEntry)
+@[expose] def CallEnvRelCT [Host] (Γ : WpEnvG LeanQbe.T.CT.LeakTrace) (allowed : List SigEntry)
     (called : List Sym) (calleeBudget : Nat) : Prop :=
   ∀ g as bs, (g, as, bs) ∈ allowed → g ∈ called →
     Rv32HostOk ∧
@@ -203,7 +204,7 @@ theorem labelEnvRelCT_pushTup [Host] {finalPost : MachineStateCT 32 → Prop}
   | _ :: _, (v, xs) => labelEnvRelCT_pushTup (labelEnvRelCT_cons_var h v) xs
 
 /-- Concrete CT machine continuations chosen for a `.group` block list `entries`. -/
-def mkGroupContsCT [Host] (finalPost : MachineStateCT 32 → Prop)
+@[expose] def mkGroupContsCT [Host] (finalPost : MachineStateCT 32 → Prop)
     (initRegs : RegFile 32) (ra sp1 : BitVec 32)
     (numSlots : Nat) (R_body : Mem 32 → Prop)
     (src₀ : LeanQbe.T.CT.LeakTrace) (ps₀ : PubState) (tgt₀ : Kraken.RISCV.CT.LeakTrace 32)
@@ -409,6 +410,68 @@ private theorem isAligned_W32_setWidth32_of_mod4_ct {a : BitVec 64} (h : a.toNat
 
 section BodyCompilerCTProof
 
+/-- Generic CPS lockstep lifting for any straight-line `PubPlainSeq` prefix `p` inside a compiled
+function body: runs `stepCT_of_wp_pubPlainSeq`, advances `k0` to `k0 + p.length`, appends the
+silent target leakage delta `Δ` onto `tgtPref`, composes `PubSteps`, and preserves `BodyPubOk`. -/
+private theorem stepCT_pubPlain_body [Host]
+    {p : Program} {k0 : Nat} {Q : MachineData 32 → Prop}
+    {sp1 ra : BitVec 32} {raStack₀ : List (BitVec 32)} {retIdxStack₀ : List Nat}
+    {ps₀ ps : PubState} {srcPref : LeanQbe.T.CT.LeakTrace}
+    {tgt₀ tgtPref : Kraken.RISCV.CT.LeakTrace 32}
+    {s : MachineData 32} {finalPost : MachineStateCT 32 → Prop}
+    (hp : ∃ b', PubPlainSeq p false b')
+    (hstr : IsStraightRv32im p)
+    (hkP : WP.IsInfixAt p Host.prog k0)
+    (hwp : ∀ [h : Kraken.RISCV.Host], @Program.wp .rv32im h p Q (fun _ _ => False) s)
+    (hpsK : ps.k = k0)
+    (hsteps : PubSteps ps₀ srcPref tgtPref ps)
+    (hpubOk : BodyPubOk sp1 ra raStack₀ retIdxStack₀ ps s)
+    (hcont : ∀ {s' : MachineData 32} {ps' : PubState} {Δ : Kraken.RISCV.CT.LeakTrace 32},
+      Q s' →
+      ps'.k = k0 + p.length →
+      PubSteps ps [] Δ ps' →
+      PubSteps ps₀ srcPref (tgtPref ++ Δ) ps' →
+      BodyPubOk sp1 ra raStack₀ retIdxStack₀ ps' s' →
+      Eventually (stepCT .rv32im .zkt Host.exe) finalPost
+        ⟨⟨s', Host.addrOf (k0 + p.length)⟩, tgt₀ ++ (tgtPref ++ Δ)⟩) :
+    Eventually (stepCT .rv32im .zkt Host.exe) finalPost
+      ⟨⟨s, Host.addrOf k0⟩, tgt₀ ++ tgtPref⟩ := by
+  obtain ⟨_, hplain⟩ := hp
+  have hev := stepCT_of_wp_pubPlainSeq (tr := tgt₀ ++ tgtPref) hplain hstr.2.2 hkP hwp
+    hpsK hpubOk.1 (fun h => by cases h)
+  refine eventually_trans _ _ _ _ hev ?_
+  rintro ⟨⟨s', pc'⟩, lk'⟩ ⟨hpc', hq', ps', Δ, hag', hk', hsp', _, hras', hret', _, hst', hlk'⟩
+  dsimp only at hpc' hq' hag' hlk' ⊢
+  subst hpc'; subst hlk'
+  rw [List.append_assoc]
+  exact hcont hq' hk' hst' (by simpa using hsteps.trans hst')
+    ⟨hag', hsp'.trans hpubOk.2.1, hras'.trans hpubOk.2.2.1, hret'.trans hpubOk.2.2.2⟩
+
+/-- Update `BodyStateOk` and `SlotEnvRel` after writing canonical value `w` for `v : Val rTy`
+into slot `vs.length` while modifying only scratch registers. -/
+private theorem bodyStateOk_set_slot
+    {initRegs r' : RegFile 32} {ra sp1 : BitVec 32} {numSlots : Nat} {R_body : Mem 32 → Prop}
+    {s : MachineData 32} {dmem' : Mem 32} {slots : List (BitVec 32)} {m32 : Mem 32} {m64 : Mem 64}
+    {vs : List ((t : Ty) × Val t)} {rTy : Ty} {v : Val rTy} {w : BitVec 32}
+    (hbody : BodyStateOk initRegs ra sp1 numSlots R_body s slots m32 m64)
+    (hvs : SlotEnvRel vs slots)
+    (hnv_lt : vs.length < numSlots)
+    (hscr : ScratchOnly s.regs r')
+    (hdmem' : dmem' =⋆ SlotMem (s.regs.get .sp) (slots.set vs.length w) ⋆ Eq m32 ⋆ R_body)
+    (hv : Rv32ValHolds w rTy v) :
+    BodyStateOk initRegs ra sp1 numSlots R_body { s with regs := r', dmem := dmem' }
+        (slots.set vs.length w) m32 m64 ∧
+      SlotEnvRel (⟨rTy, v⟩ :: vs) (slots.set vs.length w) := by
+  obtain ⟨hspEq, hcs, hslen, ⟨hraLt, hraVal⟩, hemb, _⟩ := hbody
+  have hnv_slots : vs.length < slots.length := by omega
+  refine ⟨⟨(scratchOnly_sp hscr).trans hspEq,
+    fun r hr => (hscr r (scratch_not_mem_calleeSaved r hr)).trans (hcs r hr),
+    by simpa using hslen,
+    ⟨by simpa using hraLt, by rw [List.getElem_set_ne (by omega)]; exact hraVal⟩,
+    hemb, by rwa [hspEq] at hdmem'⟩, ?_⟩
+  refine slotEnvRel_cons ?_ (by simpa using hnv_slots) (by simpa using hv)
+  exact slotEnvRel_of_agree hvs (by simp [hvs.1]) fun _ _ => List.getElem?_set_ne (by omega)
+
 private theorem compileTFlat_let_ct [Host]
     {Γ : WpEnvG LeanQbe.T.CT.LeakTrace} {allowed : List SigEntry} {fnName : Sym}
     {tmpBase numSlots fb : Nat} {rs ts : List Ty} {Q : PostG LeanQbe.T.CT.LeakTrace rs}
@@ -459,7 +522,7 @@ private theorem compileTFlat_let_ct [Host]
           ⟨⟨s', Host.addrOf k1⟩, tgt₀ ++ tgtPref'⟩) :
     Eventually (stepCT .rv32im .zkt Host.exe) finalPost
       ⟨⟨s, Host.addrOf k0⟩, tgt₀ ++ tgtPref⟩ := by
-  simp only [checkTFlat, Bool.and_eq_true, beq_iff_eq] at hchk
+  dsimp only [checkTFlat] at hchk; simp only [Bool.and_eq_true, beq_iff_eq] at hchk
   rcases hchk with ⟨⟨⟨⟨_, hts1⟩, _⟩, _⟩, hkchk⟩
   cases ts with
   | nil => simp at hts1
@@ -473,7 +536,7 @@ private theorem compileTFlat_let_ct [Host]
       | some args' =>
         rw [hda] at hwp
         dsimp only [wpGen, ctAlignedObs, ObsSem.ctDefault, Op.wp] at hwp
-        simp only [compileTFlat, List.length_singleton, rangeFrom] at hcomp
+        dsimp only [compileTFlat] at hcomp; simp only [List.length_singleton, rangeFrom] at hcomp
         cases hop : emitOp op.code op.args [vs.length] (slotOfDepth vs.length) with
         | none => simp [hop] at hcomp
         | some cOp =>
@@ -485,7 +548,7 @@ private theorem compileTFlat_let_ct [Host]
             simp only [hop, hk, Option.some.injEq, Prod.mk.injEq] at hcomp
             rcases hcomp with ⟨rfl, rfl⟩
             obtain ⟨hkOp, hkK⟩ := WP.IsInfixAt.append hk0
-            obtain ⟨hspEq, hcs, hslen, ⟨hraLt, hraVal⟩, hemb, hdmem⟩ := hbody
+            have ⟨hspEq, hcs, hslen, ⟨hraLt, hraVal⟩, hemb, hdmem⟩ := hbody
             have hmaxSK : maxSlotsFlat k (vs.length + 1) ≤ tmpBase := by
               simpa [maxSlotsFlat] using hmaxS
             have hnv_lt_tmp : vs.length + 1 ≤ tmpBase :=
@@ -508,18 +571,8 @@ private theorem compileTFlat_let_ct [Host]
               (OpCode.wp_mono op.code (vals args') (fun res hres => by
                 rcases res with ⟨v, ⟨⟩⟩
                 intro r' dmem' w hscr hdmem' hv
-                have hsp' : r'.get .sp = sp1 := (scratchOnly_sp hscr).trans hspEq
-                have hcs' : ∀ r ∈ calleeSaved, r'.get r = initRegs.get r := fun r hr =>
-                  (hscr r (scratch_not_mem_calleeSaved r hr)).trans (hcs r hr)
-                have hbody' : BodyStateOk initRegs ra sp1 numSlots R_body
-                    { s with regs := r', dmem := dmem' } (slots.set vs.length w) m32 m64 := by
-                  refine ⟨hsp', hcs', by simpa using hslen, ⟨by simpa using hraLt, ?_⟩, hemb, ?_⟩
-                  · rw [List.getElem_set_ne (by omega)]; exact hraVal
-                  · rw [hspEq] at hdmem'; rwa [← sep_assoc] at hdmem'
-                have hvs' : SlotEnvRel (⟨rTy, v⟩ :: vs) (slots.set vs.length w) := by
-                  refine slotEnvRel_cons ?_ (by simpa using hnv_lt_slots) (by simpa using hv)
-                  exact slotEnvRel_of_agree hvs (by simp [hvs.1]) fun i hi =>
-                    List.getElem?_set_ne (by omega)
+                obtain ⟨hbody', hvs'⟩ := bodyStateOk_set_slot hbody hvs (by omega) hscr
+                  (by rwa [← sep_assoc] at hdmem') hv
                 exact ⟨v, slots.set vs.length w, hbody', hvs', hres⟩) hwp)
               hkOp hpsK hpubOk.1
             refine eventually_trans _ _ _ _ hevOp ?_
@@ -582,7 +635,7 @@ private theorem compileTFlat_load_ct [Host]
           ⟨⟨s', Host.addrOf k1⟩, tgt₀ ++ tgtPref'⟩) :
     Eventually (stepCT .rv32im .zkt Host.exe) finalPost
       ⟨⟨s, Host.addrOf k0⟩, tgt₀ ++ tgtPref⟩ := by
-  simp only [checkTFlat, Bool.and_eq_true] at hchk
+  dsimp only [checkTFlat] at hchk; simp only [Bool.and_eq_true] at hchk
   dsimp only [denote] at hwp
   cases hda : denoteArg vs a with
   | none => rw [hda] at hwp; exact False.elim hwp
@@ -590,7 +643,7 @@ private theorem compileTFlat_load_ct [Host]
     rw [hda] at hwp
     dsimp only [wpGen, ctAlignedObs, ObsSem.ctDefault] at hwp
     obtain ⟨v, hload, hwpK⟩ := hwp
-    simp only [compileTFlat] at hcomp
+    dsimp only [compileTFlat] at hcomp
     cases hl : emitLoadHeap t a vs.length (slotOfDepth vs.length) with
     | none => simp [hl] at hcomp
     | some cL =>
@@ -601,7 +654,7 @@ private theorem compileTFlat_load_ct [Host]
         simp only [hl, hk, Option.some.injEq, Prod.mk.injEq] at hcomp
         rcases hcomp with ⟨rfl, rfl⟩
         obtain ⟨hkL, hkK⟩ := WP.IsInfixAt.append hk0
-        obtain ⟨hspEq, hcs, hslen, ⟨hraLt, hraVal⟩, hemb, hdmem⟩ := hbody
+        have ⟨hspEq, hcs, hslen, ⟨hraLt, hraVal⟩, hemb, hdmem⟩ := hbody
         have hnv_lt_tmp : vs.length + 1 ≤ tmpBase :=
           Nat.le_trans (le_maxSlotsFlat k (vs.length + 1)) hmaxS
         have hnv_lt_slots : vs.length < slots.length := by omega
@@ -613,18 +666,7 @@ private theorem compileTFlat_load_ct [Host]
           (by rw [hspEq]; exact mod4_of_mod16 hsp1_mod16)
           (by rw [hspEq]; exact hdmem) hemb (argHolds_of_denoteArg hvs hda) hload hnv_lt_slots
           (fun r' dmem' w hscr hdmem' hv => by
-            have hsp' : r'.get .sp = sp1 := (scratchOnly_sp hscr).trans hspEq
-            have hcs' : ∀ r ∈ calleeSaved, r'.get r = initRegs.get r := fun r hr =>
-              (hscr r (scratch_not_mem_calleeSaved r hr)).trans (hcs r hr)
-            have hbody' : BodyStateOk initRegs ra sp1 numSlots R_body
-                { s with regs := r', dmem := dmem' } (slots.set vs.length w) m32 m64 := by
-              refine ⟨hsp', hcs', by simpa using hslen, ⟨by simpa using hraLt, ?_⟩, hemb, ?_⟩
-              · rw [List.getElem_set_ne (by omega)]; exact hraVal
-              · rwa [hspEq] at hdmem'
-            have hvs' : SlotEnvRel (⟨t, v⟩ :: vs) (slots.set vs.length w) := by
-              refine slotEnvRel_cons ?_ (by simpa using hnv_lt_slots) (by simpa using hv)
-              exact slotEnvRel_of_agree hvs (by simp [hvs.1]) fun i hi =>
-                List.getElem?_set_ne (by omega)
+            obtain ⟨hbody', hvs'⟩ := bodyStateOk_set_slot hbody hvs (by omega) hscr hdmem' hv
             exact ⟨slots.set vs.length w, hbody', hvs'⟩)
           hkL hpsK hpubOk.1
         refine eventually_trans _ _ _ _ hevL ?_
@@ -677,7 +719,7 @@ private theorem compileTFlat_store_ct [Host]
           ⟨⟨s', Host.addrOf k1⟩, tgt₀ ++ tgtPref'⟩) :
     Eventually (stepCT .rv32im .zkt Host.exe) finalPost
       ⟨⟨s, Host.addrOf k0⟩, tgt₀ ++ tgtPref⟩ := by
-  simp only [checkTFlat, Bool.and_eq_true] at hchk
+  dsimp only [checkTFlat] at hchk; simp only [Bool.and_eq_true] at hchk
   dsimp only [denote] at hwp
   cases hdv : denoteArg vs v with
   | none => rw [hdv] at hwp; exact False.elim hwp
@@ -688,7 +730,7 @@ private theorem compileTFlat_store_ct [Host]
       rw [hdv, hda] at hwp
       dsimp only [wpGen, ctAlignedObs] at hwp
       obtain ⟨hok, halign64, hwpK⟩ := hwp
-      simp only [compileTFlat] at hcomp
+      dsimp only [compileTFlat] at hcomp
       cases hs : emitStoreHeap t v a (slotOfDepth vs.length) with
       | none => simp [hs] at hcomp
       | some cS =>
@@ -786,7 +828,8 @@ private theorem compileTFlat_call_ct [Host]
           ⟨⟨s', Host.addrOf k1⟩, tgt₀ ++ tgtPref'⟩) :
     Eventually (stepCT .rv32im .zkt Host.exe) finalPost
       ⟨⟨s, Host.addrOf k0⟩, tgt₀ ++ tgtPref⟩ := by
-  simp only [checkTFlat, Bool.and_eq_true, List.any_eq_true, SigEntry.beq_iff_eq] at hchk
+  dsimp only [checkTFlat] at hchk
+  simp only [Bool.and_eq_true, List.any_eq_true, SigEntry.beq_iff_eq] at hchk
   rcases hchk with ⟨⟨⟨⟨⟨⟨_, _⟩, _⟩, _⟩, ⟨sigE, hsigMem, hsigEq⟩⟩, _⟩, hkchk⟩
   have hmemAllow : (g, as, bs) ∈ allowed := hsigEq ▸ hsigMem
   have hgCalled : g ∈ called := hcalSub g List.mem_cons_self
@@ -802,7 +845,7 @@ private theorem compileTFlat_call_ct [Host]
     have hE_eq : E = fun _ _ _ _ _ => False := by
       funext h cs xs m' tr'; exact propext ⟨hE h cs xs m' tr', False.elim⟩
     rw [hE_eq] at hΓg
-    simp only [compileTFlat] at hcomp
+    dsimp only [compileTFlat] at hcomp
     cases hA : emitLoadArgsToRegs (slotOfDepth vs.length) argRegs args with
     | none => simp [hA] at hcomp
     | some cA =>
@@ -827,29 +870,22 @@ private theorem compileTFlat_call_ct [Host]
                 Owned pad (sp1 + BitVec.ofNat 32 (4 * (numSlots + 1))) ⋆ R)) := by
             rw [hspEq]; rwa [sep_assoc] at hdmem
           -- Step 1: Load arguments into `argRegs`
-          obtain ⟨bA, hplainA⟩ := pubPlainSeq_emitLoadArgsToRegs (slotOfDepth vs.length) hA
-            (fun r hr => ⟨argRegs_ne_sp r hr, argRegs_ne_ra r hr, argRegs_ne_t3 r hr⟩) false
-          have hstrA := isStraightRv32im_emitLoadArgsToRegs hA
           have hwpA : ∀ [h : Kraken.RISCV.Host],
               @Program.wp .rv32im h cA
                 (fun s1 => s1.dmem = s.dmem ∧
                   RegsEqOutside (argRegs ++ [.t3]) s.regs s1.regs ∧
                   Rv32ArgsIn s1.regs (vals args'))
-                (fun _ _ => False) s := by
-            intro h
-            exact @emitLoadArgsToRegs_wp h _ _ (slotOfDepth vs.length) argRegs _ args cA hA
+                (fun _ _ => False) s := fun {h} =>
+            @emitLoadArgsToRegs_wp h _ _ (slotOfDepth vs.length) argRegs _ args cA hA
               argRegs_nodup
               (fun r hr => ⟨argRegs_ne_x0 r hr, argRegs_ne_t3 r hr, argRegs_ne_sp r hr⟩)
               s slots _ (vals args') (by rw [hspEq]; exact mod4_of_mod16 hsp1_mod16) hdmem_slots
-              (argsHolds_of_denoteArgs hvs hda) fun r1 h1 hargs1 => ⟨rfl, h1, hargs1⟩
-          have hevA := stepCT_of_wp_pubPlainSeq (tr := tgt₀ ++ tgtPref) hplainA hstrA.2.2
-            hkA hwpA hpsK hpubOk.1 (fun h => by cases h)
-          refine eventually_trans _ _ _ _ hevA ?_
-          rintro ⟨⟨s1, pc1⟩, lk1⟩
-            ⟨hpc1, ⟨hdmem1, h1, hargs1⟩, ps1, ΔA, hag1, hk1, hspA, _, hrasA, hretA, _,
-              hstepsA, hleakA⟩
-          dsimp only at hpc1 hdmem1 h1 hargs1 hag1 hleakA ⊢
-          subst hpc1; subst hleakA
+              (argsHolds_of_denoteArgs hvs hda) fun _ h1 hargs1 => ⟨rfl, h1, hargs1⟩
+          refine stepCT_pubPlain_body
+            (pubPlainSeq_emitLoadArgsToRegs (slotOfDepth vs.length) hA
+              (fun r hr => ⟨argRegs_ne_sp r hr, argRegs_ne_ra r hr, argRegs_ne_t3 r hr⟩) false)
+            (isStraightRv32im_emitLoadArgsToRegs hA) hkA hwpA hpsK hsteps hpubOk ?_
+          rintro s1 ps1 ΔA ⟨hdmem1, h1, hargs1⟩ hk1 hstepsA _ ⟨hag1, hspPs1, hrasPs1, hretPs1⟩
           have hsp1' : s1.regs.get .sp = sp1 := by
             rw [h1 .sp (by simp [sp_not_mem_argRegs]), hspEq]
           have hcs1 : ∀ r ∈ calleeSaved, s1.regs.get r = initRegs.get r := fun r hr => by
@@ -878,7 +914,7 @@ private theorem compileTFlat_call_ct [Host]
           have hra2 : s2.regs.get .ra = link :=
             RegFile.get_set_same s1.regs (show Reg.ra ≠ .x0 by decide) link
           have hagCall : PubStateAgrees psCall s2 :=
-            ⟨hag1.1, by rw [hsp2]; exact (hspA.trans hpubOk.2.1).symm, hra2,
+            ⟨hag1.1, by rw [hsp2]; exact hspPs1.symm, hra2,
               fun v hv => by
                 dsimp only [s2]; rw [RegFile.get_set_of_ne _ (by decide)]; exact hag1.2.2.2 v hv⟩
           let R_outer := Owned pad (sp1 + BitVec.ofNat 32 (4 * (numSlots + 1))) ⋆ R
@@ -893,7 +929,7 @@ private theorem compileTFlat_call_ct [Host]
           -- Step 3: Invoke callee `g`'s `Rv32FnSpecCT`
           have hcallEv := hfnSpec (vals args') m32 m64 P s2 link R_call
             ((src₀ ++ srcPref) ++ [.call g]) psCall
-            (((tgt₀ ++ tgtPref) ++ ΔA) ++ [.execPc (Host.addrOf kJal), .jump])
+            ((tgt₀ ++ (tgtPref ++ ΔA)) ++ [.execPc (Host.addrOf kJal), .jump])
             kCallee hkCallee rfl hagCall hemb hΓg hlinkRT.1 hargs2 hra2
             (by rw [hsp2]; exact hsp1_mod16) (by rw [hsp2]; omega) hdmem_call
           refine eventually_trans _ _ _ _ hcallEv ?_
@@ -904,7 +940,7 @@ private theorem compileTFlat_call_ct [Host]
           have hpcEq : pcRet = Host.addrOf (kJal + 1) := hpcRet.trans hlinkRT.2
           subst hpcEq; subst hleakRet
           have hretStackEq : psCall.retIdxStack = (kJal + 1) :: ps₀.retIdxStack := by
-            dsimp only [psCall]; rw [hretA.trans hpubOk.2.2.2]
+            dsimp only [psCall]; rw [hretPs1]
           dsimp only [FnExitPubOk] at hexitG
           rw [hretStackEq] at hexitG
           obtain ⟨hagRet, hkRet, hspPsRet, _, hrasPsRet, hretPsRet⟩ := hexitG
@@ -928,8 +964,6 @@ private theorem compileTFlat_call_ct [Host]
               simp only [kJal, List.length_append, List.length_singleton]; omega
             rwa [← hidx]
           -- Step 4: Store `retRegs` into stack slots `[vs.length, vs.length + bs.length)`
-          obtain ⟨bR, hplainR⟩ := pubPlainSeq_emitStoreRegsToSlots hR retRegs_ne_ra false
-          have hstrR := isStraightRv32im_emitStoreRegsToSlots hR
           have hwpR : ∀ [h : Kraken.RISCV.Host],
               @Program.wp .rv32im h cR
                 (fun s3 => ∃ slots3,
@@ -959,42 +993,25 @@ private theorem compileTFlat_call_ct [Host]
                       Owned pad (sp1 + BitVec.ofNat 32 (4 * (numSlots + 1))) ⋆ R)
                     { dRet with regs := r3, dmem := dmem3 } slots3 m32' m64' := by
                   refine ⟨hsp3, hcs3, hlen3.trans hslen, hra3, hemb', ?_⟩
-                  rw [hspRet] at hdmem3
-                  rw [← sep_assoc] at hdmem3
+                  rw [hspRet] at hdmem3; rw [← sep_assoc] at hdmem3
                   dsimp only [R_outer] at hdmem3
                   rwa [sep_assoc (Reserve calleeBudget sp1)]
-                have hvs3 : SlotEnvRel (pushTup rets vs) slots3 :=
-                  slotEnvRel_pushTup
-                    (slotEnvRel_of_agree hvs (by rw [hlen3]; exact hvs.1) hlo3) htup3
-                exact ⟨slots3, hbody3, hvs3⟩
-          have hevR := stepCT_of_wp_pubPlainSeq
-            (tr := (((tgt₀ ++ tgtPref) ++ ΔA) ++ [.execPc (Host.addrOf kJal), .jump]) ++ tgtΔg)
-            hplainR hstrR.2.2 hkR' hwpR hkRet hagRet (fun h => by cases h)
-          refine eventually_trans _ _ _ _ hevR ?_
-          rintro ⟨⟨s3, pc3⟩, lk3⟩
-            ⟨hpc3, ⟨slots3, hbody3, hvs3⟩, ps3, ΔR, hag3, hk3, hsp3, _, hras3, hret3, _,
-              hstepsR, hleak3⟩
-          dsimp only at hpc3 hbody3 hvs3 hag3 hleak3 ⊢
-          subst hpc3; subst hleak3
-          let srcPref' := srcPref ++ [.call g] ++ srcΔg
-          let tgtPref' := tgtPref ++ ΔA ++ [.execPc (Host.addrOf kJal), .jump] ++ tgtΔg ++ ΔR
-          have hsrcEq : ((src₀ ++ srcPref) ++ [.call g]) ++ srcΔg = src₀ ++ srcPref' := by
-            simp [srcPref', List.append_assoc]
-          have htgtEq :
-              ((((tgt₀ ++ tgtPref) ++ ΔA) ++ [.execPc (Host.addrOf kJal), .jump]) ++ tgtΔg) ++ ΔR =
-                tgt₀ ++ tgtPref' := by
-            simp [tgtPref', List.append_assoc]
-          rw [htgtEq]
-          have hstepsAll : PubSteps ps₀ srcPref' tgtPref' ps3 := by
-            have h12 := (hsteps.trans hstepsA).trans hstepJal
-            have h123 := h12.trans hstepsG
-            have h1234 := h123.trans hstepsR
-            simpa [srcPref', tgtPref', List.append_assoc] using h1234
-          have hpubOk3 : BodyPubOk sp1 ra ps₀.raStack ps₀.retIdxStack ps3 s3 := by
-            refine ⟨hag3, ?_, ?_, hret3.trans hretPsRet⟩
-            · exact hsp3.trans (hspPsRet.trans (hspA.trans hpubOk.2.1))
-            · exact hras3.trans (hrasPsRet.trans (hrasA.trans hpubOk.2.2.1))
-          have hwpK := hP rets m64' (src₀ ++ srcPref') (by rwa [← hsrcEq])
+                exact ⟨slots3, hbody3, slotEnvRel_pushTup
+                  (slotEnvRel_of_agree hvs (by rw [hlen3]; exact hvs.1) hlo3) htup3⟩
+          have htgtMid : ((tgt₀ ++ (tgtPref ++ ΔA)) ++ [.execPc (Host.addrOf kJal), .jump]) ++
+              tgtΔg = tgt₀ ++ (tgtPref ++ ΔA ++ [.execPc (Host.addrOf kJal), .jump] ++ tgtΔg) := by
+            simp [List.append_assoc]
+          rw [htgtMid]
+          have hstepsMid : PubSteps ps₀ (srcPref ++ [.call g] ++ srcΔg)
+              (tgtPref ++ ΔA ++ [.execPc (Host.addrOf kJal), .jump] ++ tgtΔg) psRet := by
+            simpa [List.append_assoc] using (((hsteps.trans hstepsA).trans hstepJal).trans hstepsG)
+          refine stepCT_pubPlain_body
+            (pubPlainSeq_emitStoreRegsToSlots hR retRegs_ne_ra false)
+            (isStraightRv32im_emitStoreRegsToSlots hR) hkR' hwpR hkRet hstepsMid
+            ⟨hagRet, hspPsRet.trans hspPs1, hrasPsRet.trans hrasPs1, hretPsRet⟩ ?_
+          rintro s3 ps3 ΔR ⟨slots3, hbody3, hvs3⟩ hk3 _ hstepsAll hpubOk3
+          have hwpK := hP rets m64' (src₀ ++ (srcPref ++ [.call g] ++ srcΔg))
+            (by simpa [List.append_assoc] using hPrets)
           exact hK rets hk hkchk (labelEnvRelCT_pushTup hls rets) hpubOk3 hbody3 hvs3
             hstepsAll hwpK (kJal + 1 + cR.length) hk3 hkK'
 
@@ -1050,14 +1067,14 @@ private theorem compileTFlat_jnz_ct [Host]
           ⟨⟨s', Host.addrOf k1⟩, tgt₀ ++ tgtPref'⟩) :
     Eventually (stepCT .rv32im .zkt Host.exe) finalPost
       ⟨⟨s, Host.addrOf k0⟩, tgt₀ ++ tgtPref⟩ := by
-  simp only [checkTFlat, Bool.and_eq_true] at hchk
+  dsimp only [checkTFlat] at hchk; simp only [Bool.and_eq_true] at hchk
   dsimp only [denote] at hwp
   cases hdc : denoteArg vs c with
   | none => rw [hdc] at hwp; exact False.elim hwp
   | some c' =>
     rw [hdc] at hwp
     dsimp only [wpGen, ctAlignedObs, ObsSem.ctDefault] at hwp
-    simp only [compileTFlat] at hcomp
+    dsimp only [compileTFlat] at hcomp
     cases hC : emitLoadArg .t0 .bool c (slotOfDepth vs.length) with
     | none => simp [hC] at hcomp
     | some cC =>
@@ -1079,32 +1096,24 @@ private theorem compileTFlat_jnz_ct [Host]
           obtain ⟨hspEq, hcs, hslen, ⟨hraLt, hraVal⟩, hemb, hdmem⟩ := hbody
           have hdmem_slots : s.dmem =⋆ SlotMem (s.regs.get .sp) slots ⋆ (Eq m32 ⋆ R_body) := by
             rw [hspEq]; rwa [sep_assoc] at hdmem
-          obtain ⟨bC, hplainC⟩ :=
-            pubPlainSeq_emitLoadArg hC (by decide) (by decide) (by decide) false
-          have hstrC := isStraightRv32im_emitLoadArg hC
           have hwpC : ∀ [h : Kraken.RISCV.Host],
               @Program.wp .rv32im h cC
                 (fun s1 => BodyStateOk initRegs ra sp1 numSlots R_body s1 slots m32 m64 ∧
                   s1.regs.get .t0 = BitVec.ofNat 32 c'.val.toNat)
-                (fun _ _ => False) s := by
-            intro h
-            exact @emitLoadArg_wp h _ _ s .t0 (by decide) .bool c (slotOfDepth vs.length) cC hC
+                (fun _ _ => False) s := fun {h} =>
+            @emitLoadArg_wp h _ _ s .t0 (by decide) .bool c (slotOfDepth vs.length) cC hC
               slots (Eq m32 ⋆ R_body) c'.val (by rw [hspEq]; exact mod4_of_mod16 hsp1_mod16)
               hdmem_slots (argHolds_of_denoteArg hvs hdc) fun r1 h1 hc1 => by
                 have hscr1 : ScratchOnly s.regs r1 :=
                   regsEqOutside_mono
                     (fun r hr => by simp at hr; rcases hr with rfl | rfl <;> simp [scratchRegs]) h1
-                have hsp1' : r1.get .sp = sp1 := (scratchOnly_sp hscr1).trans hspEq
-                have hcs1 : ∀ r ∈ calleeSaved, r1.get r = initRegs.get r := fun r hr =>
-                  (hscr1 r (scratch_not_mem_calleeSaved r hr)).trans (hcs r hr)
-                exact ⟨⟨hsp1', hcs1, hslen, ⟨hraLt, hraVal⟩, hemb, hdmem⟩, hc1⟩
-          have hevC := stepCT_of_wp_pubPlainSeq (tr := tgt₀ ++ tgtPref) hplainC hstrC.2.2
-            hkC hwpC hpsK hpubOk.1 (fun h => by cases h)
-          refine eventually_trans _ _ _ _ hevC ?_
-          rintro ⟨⟨s1, pc1⟩, lk1⟩
-            ⟨hpc1, ⟨hbody1, hc1⟩, ps1, ΔC, hag1, hk1, hsp1, _, hras1, hret1, _, hstepsC, hleakC⟩
-          dsimp only at hpc1 hbody1 hc1 hag1 hleakC ⊢
-          subst hpc1; subst hleakC
+                exact ⟨⟨(scratchOnly_sp hscr1).trans hspEq,
+                  fun r hr => (hscr1 r (scratch_not_mem_calleeSaved r hr)).trans (hcs r hr),
+                  hslen, ⟨hraLt, hraVal⟩, hemb, hdmem⟩, hc1⟩
+          refine stepCT_pubPlain_body
+            (pubPlainSeq_emitLoadArg hC (by decide) (by decide) (by decide) false)
+            (isStraightRv32im_emitLoadArg hC) hkC hwpC hpsK hsteps hpubOk ?_
+          rintro s1 ps1 ΔC ⟨hbody1, hc1⟩ hk1 _ hstepsCA ⟨hag1, hspPs1, hrasPs1, hretPs1⟩
           let lblT := mkBlockLabel fnName nextLbl
           let kLbl := k0 + (cC ++ ([.instr ⟨.BNE .t0 .x0 (.label lblT)⟩] : Program) ++ cE).length
           have hLblAt : Host.prog[kLbl]? = some (.label lblT) := hkLbl.cons.1
@@ -1118,39 +1127,30 @@ private theorem compileTFlat_jnz_ct [Host]
               simpa [kLbl, lblT, List.length_append, List.length_singleton, Nat.add_assoc] using hkT
             have hwpT := hwp.1 htrue
             rw [htrue, List.append_assoc] at hwpT
-            have hstepsT : PubSteps ps₀ (srcPref ++ [.branch true])
-                (tgtPref ++ ΔC ++ [.execPc (Host.addrOf (k0 + cC.length)), .branch true])
-                { ps1 with k := kLbl + 1 } := by
-              simpa [List.append_assoc] using
-                ((hsteps.trans hstepsC).trans hstepBne).trans hstepLbl
-            have htgtEq : ((tgt₀ ++ tgtPref) ++ ΔC) ++
+            have htgtEq : (tgt₀ ++ (tgtPref ++ ΔC)) ++
                 [.execPc (Host.addrOf (k0 + cC.length)), .branch true] =
                 tgt₀ ++ (tgtPref ++ ΔC ++
                   [.execPc (Host.addrOf (k0 + cC.length)), .branch true]) := by
               simp [List.append_assoc]
             rw [htgtEq]
-            exact hT hT' hchk.1.2
-              ⟨hag2, hsp1.trans hpubOk.2.1, hras1.trans hpubOk.2.2.1, hret1.trans hpubOk.2.2.2⟩
-              hbody1 hstepsT hwpT (kLbl + 1) rfl hkT'
+            exact hT hT' hchk.1.2 ⟨hag2, hspPs1, hrasPs1, hretPs1⟩ hbody1
+              (by simpa [List.append_assoc] using (hstepsCA.trans hstepBne).trans hstepLbl)
+              hwpT (kLbl + 1) rfl hkT'
           · intro hfalse hstepBne
             have hkE' : WP.IsInfixAt cE Host.prog (k0 + cC.length + 1) := by
               simpa [List.length_append, List.length_singleton, Nat.add_assoc] using hkE
             have hwpE := hwp.2 hfalse
             rw [hfalse, List.append_assoc] at hwpE
-            have hstepsE : PubSteps ps₀ (srcPref ++ [.branch false])
-                (tgtPref ++ ΔC ++ [.execPc (Host.addrOf (k0 + cC.length)), .branch false])
-                { ps1 with k := k0 + cC.length + 1 } := by
-              simpa [List.append_assoc] using (hsteps.trans hstepsC).trans hstepBne
-            have htgtEq : ((tgt₀ ++ tgtPref) ++ ΔC) ++
+            have htgtEq : (tgt₀ ++ (tgtPref ++ ΔC)) ++
                 [.execPc (Host.addrOf (k0 + cC.length)), .branch false] =
                 tgt₀ ++ (tgtPref ++ ΔC ++
                   [.execPc (Host.addrOf (k0 + cC.length)), .branch false]) := by
               simp [List.append_assoc]
             rw [htgtEq]
             exact hE (ps' := { ps1 with k := k0 + cC.length + 1 }) hE' hchk.2
-              ⟨⟨hag1.1, hag1.2.1, hag1.2.2.1, hag1.2.2.2⟩,
-               hsp1.trans hpubOk.2.1, hras1.trans hpubOk.2.2.1, hret1.trans hpubOk.2.2.2⟩
-              hbody1 hstepsE hwpE (k0 + cC.length + 1) rfl hkE'
+              ⟨⟨hag1.1, hag1.2.1, hag1.2.2.1, hag1.2.2.2⟩, hspPs1, hrasPs1, hretPs1⟩ hbody1
+              (by simpa [List.append_assoc] using hstepsCA.trans hstepBne)
+              hwpE (k0 + cC.length + 1) rfl hkE'
 
 private theorem compileTFlat_jump_ct [Host]
     {Γ : WpEnvG LeanQbe.T.CT.LeakTrace} {fnName : Sym} {tmpBase numSlots fb : Nat}
@@ -1191,7 +1191,7 @@ private theorem compileTFlat_jump_ct [Host]
     | some args' =>
       rw [hll, hda] at hwp
       dsimp only [wpGen, ctAlignedObs, ObsSem.ctDefault] at hwp
-      simp only [compileTFlat] at hcomp
+      dsimp only [compileTFlat] at hcomp
       cases hlg : listGet? lblStack j with
       | none => simp [hlg] at hcomp
       | some entry =>
@@ -1210,8 +1210,6 @@ private theorem compileTFlat_jump_ct [Host]
           have htmp_le_slots : tmpBase + ts.length ≤ slots.length := by omega
           have hdmem_slots : s.dmem =⋆ SlotMem (s.regs.get .sp) slots ⋆ (Eq m32 ⋆ R_body) := by
             rw [hspEq]; rwa [sep_assoc] at hdmem
-          obtain ⟨bM, hplainM⟩ := pubPlainSeq_emitParallelArgMoves hm false
-          have hstrM := isStraightRv32im_emitParallelArgMoves hm
           have hwpM : ∀ [h : Kraken.RISCV.Host],
               @Program.wp .rv32im h cM
                 (fun s' => ∃ slots',
@@ -1225,47 +1223,36 @@ private theorem compileTFlat_jump_ct [Host]
               (by rw [hspEq]; exact mod4_of_mod16 hsp1_mod16) hdmem_slots hvs hda
               hnv_le_tmp hdst_tmp htmp_le_slots
               fun r' dmem' slots' hscr hdmem' hlen' hlo hhi htup => by
-                have hsp' : r'.get .sp = sp1 := (scratchOnly_sp hscr).trans hspEq
-                have hcs' : ∀ r ∈ calleeSaved, r'.get r = initRegs.get r := fun r hr =>
-                  (hscr r (scratch_not_mem_calleeSaved r hr)).trans (hcs r hr)
                 have hra' : ∃ h : numSlots < slots'.length, slots'[numSlots] = ra := by
                   have hlt' : numSlots < slots'.length := by rw [hlen']; exact hraLt
                   refine ⟨hlt', ?_⟩
                   have hq := hhi numSlots (by omega)
                   rw [List.getElem?_eq_getElem hlt', List.getElem?_eq_getElem hraLt] at hq
                   exact (Option.some.inj hq).trans hraVal
-                have hbody' : BodyStateOk initRegs ra sp1 numSlots R_body
-                    { s with regs := r', dmem := dmem' } slots' m32 m64 := by
-                  refine ⟨hsp', hcs', hlen'.trans hslen, hra', hemb, ?_⟩
-                  rw [hspEq] at hdmem'; rwa [← sep_assoc] at hdmem'
-                have hpref' : SlotPrefixHolds vs slots' dstBase :=
+                exact ⟨slots',
+                  ⟨(scratchOnly_sp hscr).trans hspEq,
+                    fun r hr => (hscr r (scratch_not_mem_calleeSaved r hr)).trans (hcs r hr),
+                    hlen'.trans hslen, hra', hemb,
+                    by rw [hspEq] at hdmem'; rwa [← sep_assoc] at hdmem'⟩,
                   slotPrefixHolds_of_agree
                     (slotPrefixHolds_mono hdst_le_vs ((slotEnvRel_iff_prefix vs slots).mp hvs))
-                    (by rw [hlen']; have := hvs.1; omega) hlo
-                exact ⟨slots', hbody', hpref', htup⟩
-          have hevM := stepCT_of_wp_pubPlainSeq (tr := tgt₀ ++ tgtPref) hplainM hstrM.2.2
-            hkM hwpM hpsK hpubOk.1 (fun h => by cases h)
-          refine eventually_trans _ _ _ _ hevM ?_
-          rintro ⟨⟨s', pc'⟩, lk'⟩
-            ⟨hpc', ⟨slots', hbody', hpref', htup'⟩, ps', ΔM, hag', hk', hsp', _, hras', hret', _,
-              hstepsM, hleakM⟩
-          dsimp only at hpc' hbody' hpref' htup' hag' hleakM ⊢
-          subst hpc'; subst hleakM
+                    (by rw [hlen']; have := hvs.1; omega) hlo,
+                  htup⟩
+          refine stepCT_pubPlain_body (pubPlainSeq_emitParallelArgMoves hm false)
+            (isStraightRv32im_emitParallelArgMoves hm) hkM hwpM hpsK hsteps hpubOk ?_
+          rintro s' ps' ΔM ⟨slots', hbody', hpref', htup'⟩ hk' _ hstepsMA
+            ⟨hag', hspPs', hrasPs', hretPs'⟩
           apply stepCT_jal_x0 hkJal.cons.1 hkLbl hk' hag'.1
           intro hstepJal
-          have htgtEq :
-              ((tgt₀ ++ tgtPref) ++ ΔM) ++ [.execPc (Host.addrOf (k0 + cM.length)), .jump] =
-                tgt₀ ++ (tgtPref ++ ΔM ++ [.execPc (Host.addrOf (k0 + cM.length)), .jump]) := by
+          have htgtEq : (tgt₀ ++ (tgtPref ++ ΔM)) ++
+              [.execPc (Host.addrOf (k0 + cM.length)), .jump] =
+              tgt₀ ++ (tgtPref ++ ΔM ++ [.execPc (Host.addrOf (k0 + cM.length)), .jump]) := by
             simp [List.append_assoc]
           rw [htgtEq]
-          have hstepsAll : PubSteps ps₀ srcPref
-              (tgtPref ++ ΔM ++ [.execPc (Host.addrOf (k0 + cM.length)), .jump])
-              { ps' with k := kLbl } := by
-            simpa [List.append_assoc] using (hsteps.trans hstepsM).trans hstepJal
           exact hcont (vals args') m64 (src₀ ++ srcPref) hwp s' slots' m32
-            { ps' with k := kLbl } srcPref _ kLbl rfl hkLbl rfl hstepsAll
-            ⟨⟨hag'.1, hag'.2.1, hag'.2.2.1, hag'.2.2.2⟩,
-             hsp'.trans hpubOk.2.1, hras'.trans hpubOk.2.2.1, hret'.trans hpubOk.2.2.2⟩
+            { ps' with k := kLbl } srcPref _ kLbl rfl hkLbl rfl
+            (by simpa [List.append_assoc] using hstepsMA.trans hstepJal)
+            ⟨⟨hag'.1, hag'.2.1, hag'.2.2.1, hag'.2.2.2⟩, hspPs', hrasPs', hretPs'⟩
             hbody' hpref' htup'
 
 private theorem compileTFlat_ret_ct [Host]
@@ -1309,7 +1296,7 @@ private theorem compileTFlat_ret_ct [Host]
   | some vs'' =>
     rw [hda] at hwp
     dsimp only [wpGen, ctAlignedObs, ObsSem.ctDefault] at hwp
-    simp only [compileTFlat] at hcomp
+    dsimp only [compileTFlat] at hcomp
     cases hR : emitLoadArgsToRegs (slotOfDepth vs.length) retRegs vs' with
     | none => simp [hR] at hcomp
     | some cR =>
@@ -1470,9 +1457,9 @@ private theorem compileTFlat_group_ct [Host]
         ⟨⟨s, Host.addrOf k0⟩, tgt₀ ++ tgtPref⟩) :
     Eventually (stepCT .rv32im .zkt Host.exe) finalPost
       ⟨⟨s, Host.addrOf k0⟩, tgt₀ ++ tgtPref⟩ := by
-  simp only [checkTFlat, Bool.and_eq_true] at hchk
+  dsimp only [checkTFlat] at hchk; simp only [Bool.and_eq_true] at hchk
   dsimp only [denote, wpGen] at hwp
-  simp only [compileTFlat] at hcomp
+  dsimp only [compileTFlat] at hcomp
   let newEntries := allocBlockLabels fnName vs.length nextLbl sig.length
   let lblStack' := pushTypes newEntries lblStack
   cases hK' : compileTFlat fnName tmpBase numSlots fb k
@@ -2102,6 +2089,8 @@ theorem compileTFlatModule_ctSpec [Host]
       func_wpCtAligned_of_noStores .portable (hns f hf) (hModSpec f hf xs m tr Q X hg))
 
 end FunctionAndModuleCTProof
+
+end
 
 /-! ## 5. Axiom Hygiene Verification (`<= std3`) -/
 
