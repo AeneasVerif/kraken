@@ -112,6 +112,9 @@ name = "SundanceTactic"
 roots = [
   "SundanceTactic",
   "SundanceTactic.Checker",
+  "SundanceTactic.Datatypes",
+  "SundanceTactic.Derive",
+  "SundanceTactic.IteLemmas",
   "SundanceTactic.Model",
   "SundanceTactic.Preprocess",
   "SundanceTactic.Reify",

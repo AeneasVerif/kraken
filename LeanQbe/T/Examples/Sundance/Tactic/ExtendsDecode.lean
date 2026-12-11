@@ -142,8 +142,8 @@ def checkProbPrefixNat (p : SundanceProb) (len n : Nat) : Bool :=
       (hdr.probBytes.toNat == lay.totalBytes) &&
       (len == lay.totalBytes) &&
       (hdr.nLemmas == 0) &&
-      (hdr.nDt == 0) &&
-      p.dts.toList.isEmpty &&
+      (hdr.nDt.toNat == p.dtRaw.size) &&
+      decide (decodeDtTable? p.dtRaw = some p.dts) &&
       (hdr.nSorts.toNat == pSorts.length) &&
       (hdr.nSyms.toNat == pSyms.length) &&
       (hdr.nAsserts.toNat == pAsserts.length) &&
@@ -162,7 +162,8 @@ def checkProbPrefixNat (p : SundanceProb) (len n : Nat) : Bool :=
         pNodes &&
       matchNatPrefixK UInt32.toNat 4 32 4294967295 len n lay.poolOff pPool &&
       matchNatPrefixK UInt64.toNat 8 64 18446744073709551615 len n lay.litOff pLits &&
-      matchNatPrefixK UInt32.toNat 4 32 4294967295 len n lay.assertOff pAsserts
+      matchNatPrefixK UInt32.toNat 4 32 4294967295 len n lay.assertOff pAsserts &&
+      matchNatPrefixK UInt32.toNat 4 32 4294967295 len n lay.dtOff p.dtRaw.toList
 
 end -- @[expose] public section
 
@@ -615,7 +616,7 @@ theorem checkProbPrefixNat_hdr {p : SundanceProb} {len n : Nat}
     ∃ hdr : ProbHeader,
       natU32Array? len (probHdrBitsK n) 0 probHeaderWords = some hdr.toWords ∧
       hdr.headerValid = true ∧ hdr.probBytes.toNat = hdr.layout.totalBytes ∧
-      len = hdr.layout.totalBytes ∧ hdr.nLemmas = 0 ∧ hdr.nDt = 0 := by
+      len = hdr.layout.totalBytes ∧ hdr.nLemmas = 0 ∧ hdr.nDt.toNat = p.dtRaw.size := by
   unfold checkProbPrefixNat at hchk
   split at hchk
   · cases hchk
@@ -625,8 +626,8 @@ theorem checkProbPrefixNat_hdr {p : SundanceProb} {len n : Nat}
     · next hdr h1 =>
       dsimp only at hchk
       simp only [Bool.and_eq_true, beq_iff_eq] at hchk
-      rcases hchk with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hv, hb⟩, hl⟩, hlem⟩, hdt⟩, _⟩, _⟩, _⟩, _⟩,
-        _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩
+      rcases hchk with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hv, hb⟩, hl⟩, hlem⟩, hdt⟩, _⟩, _⟩, _⟩, _⟩,
+        _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩
       have hws : hdrWs = hdr.toWords := (toWords_of_probHeaderOfWords? h1).symm
       subst hws
       exact ⟨hdr, h0, hv, hb, hl, hlem, hdt⟩
@@ -772,6 +773,27 @@ private theorem rec16_size_eq {α : Type} {dec : List UInt8 → Option α} :
         simp only [List.length_cons] at this
         omega
 
+/-- The `PROB.DT` words decoded from `(len, n)` under `checkProbPrefixNat p len n` are
+`p.dtRaw`, which decodes to `p.dts`. -/
+theorem checkProbPrefixNat_dtWords {p : SundanceProb} {len n : Nat} {hdr : ProbHeader}
+    {out : Array UInt32} (hchk : checkProbPrefixNat p len n = true)
+    (h0 : natU32Array? len (probHdrBitsK n) 0 probHeaderWords = some hdr.toWords)
+    (hdec : decodeU32Array? (SizedBytes.toList ⟨len, n⟩) hdr.layout.dtOff hdr.nDt.toNat =
+      some out) :
+    out = p.dtRaw ∧ decodeDtTable? p.dtRaw = some p.dts := by
+  unfold checkProbPrefixNat at hchk
+  rw [h0] at hchk
+  dsimp only at hchk
+  rw [ProbHeader.ofWords?_toWords] at hchk
+  dsimp only at hchk
+  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, List.all_eq_true] at hchk
+  rcases hchk with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_, _⟩, _⟩, _⟩, hDt0⟩, hPdts⟩, _⟩, _⟩,
+    _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, hMDt⟩
+  have hlt : hdr.nDt.toNat < 2 ^ 33 := Nat.lt_trans hdr.nDt.toBitVec.isLt (by decide)
+  have hsz := u32Array_size_eq_of_decode hdec
+  have hp := u32Section_prefix hdec (by simp; omega) (by simp; omega) hMDt
+  exact ⟨(Array.toList_inj.mp (list_eq_of_prefix_len hp (by simp; omega))).symm, hPdts⟩
+
 /-- **Prefix-only soundness bridge (`O(|p|)`)**: if `decodeProbBytes?` succeeds on
 `SizedBytes.toList ⟨len, n⟩` yielding `q` and `checkProbPrefixNat p len n = true`, then
 `probExtends p q = true` and `q.lemmas = #[]`, without kernel-decoding `q`'s extensions. -/
@@ -790,9 +812,9 @@ theorem checkProbPrefixNat_of_decodeProbBytes? {p q : SundanceProb} {len n : Nat
   rw [ProbHeader.ofWords?_toWords] at hchk
   dsimp only at hchk
   simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, List.all_eq_true] at hchk
-  rcases hchk with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_, _⟩, _⟩, hLem0⟩, hDt0⟩, hPdts⟩, hNSorts⟩, hNSyms⟩,
+  rcases hchk with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_, _⟩, _⟩, hLem0⟩, hDt0⟩, hPdts⟩, hNSorts⟩, hNSyms⟩,
     hNAsserts⟩, hNNodes⟩, hNPool⟩, hNLits⟩, hSymsOk⟩, hAssertsOk⟩, hNodesOk⟩,
-    hMSorts⟩, hMSyms⟩, hMNodes⟩, hMPool⟩, hMLits⟩, hMAsserts⟩
+    hMSorts⟩, hMSyms⟩, hMNodes⟩, hMPool⟩, hMLits⟩, hMAsserts⟩, hMDt⟩
   have hSortsLen : q.sorts.toList.length = q.hdr.nSorts.toNat := by
     unfold decodeSortRecs? at hSortsDec
     split at hSortsDec
@@ -853,23 +875,18 @@ theorem checkProbPrefixNat_of_decodeProbBytes? {p q : SundanceProb} {len n : Nat
     have hlt : q.hdr.nLit.toNat < 2 ^ 33 := Nat.lt_trans q.hdr.nLit.toBitVec.isLt (by decide)
     obtain ⟨suf, hsuf⟩ := u64Section_prefix hLitsDec hNLits (by omega) hMLits
     rw [hsuf]; exact listPrefixB_append _ _
-  have hQdts : q.dts.toList.isEmpty = true := by
-    have hdtRawSz := u32Array_size_eq_of_decode hDtDec
-    have hdtRawNil : q.dtRaw = #[] := by
-      apply Array.ext'
-      apply List.eq_nil_of_length_eq_zero
-      have : q.hdr.nDt.toNat = 0 := by simp [hDt0]
-      simpa [this] using hdtRawSz
-    have hdts : q.dts = #[] := by
-      rw [hdtRawNil] at hDtsDec
-      have h2 : decodeDtTable? #[] = some #[] := rfl
-      rw [h2] at hDtsDec
-      exact (Option.some.inj hDtsDec).symm
-    simp [hdts]
+  have hDtRawEq : p.dtRaw.toList = q.dtRaw.toList := by
+    have hlt : q.hdr.nDt.toNat < 2 ^ 33 := Nat.lt_trans q.hdr.nDt.toBitVec.isLt (by decide)
+    have hqsz := u32Array_size_eq_of_decode hDtDec
+    have hp := u32Section_prefix hDtDec (by simp; omega) (by simp; omega) hMDt
+    exact list_eq_of_prefix_len hp (by simp; omega)
+  have hDtsEq : p.dts.toList = q.dts.toList := by
+    rw [show q.dtRaw = p.dtRaw from (Array.toList_inj.mp hDtRawEq).symm, hPdts] at hDtsDec
+    rw [Option.some.inj hDtsDec]
   refine ⟨?_, hLemmasEmpty⟩
   unfold probExtends
   simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true]
-  exact ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hSortsEq, hSymsEq⟩, hAssertsEq⟩, hPdts⟩, hQdts⟩, hNodesPfx⟩,
+  exact ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hSortsEq, hSymsEq⟩, hAssertsEq⟩, hDtsEq⟩, hDtRawEq⟩, hNodesPfx⟩,
     hPoolPfx⟩, hLitsPfx⟩, fun sr hsr => (hSymsOk sr hsr).2⟩, hAssertsOk⟩, hNodesOk⟩
 
 end -- public section

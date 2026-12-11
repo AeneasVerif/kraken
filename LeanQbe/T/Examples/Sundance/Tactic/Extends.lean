@@ -83,7 +83,7 @@ def probExtends (p q : SundanceProb) : Bool :=
   decide (p.sorts.toList = q.sorts.toList) &&
   decide (p.syms.toList = q.syms.toList) &&
   decide (p.asserts.toList = q.asserts.toList) &&
-  p.dts.toList.isEmpty && q.dts.toList.isEmpty &&
+  decide (p.dts.toList = q.dts.toList) && decide (p.dtRaw.toList = q.dtRaw.toList) &&
   listPrefixB p.nodes.toList q.nodes.toList &&
   listPrefixB p.pool.toList q.pool.toList &&
   listPrefixB p.lits.toList q.lits.toList &&
@@ -342,8 +342,8 @@ structure ProbExtendsFacts (p q : SundanceProb) : Prop where
   sorts : q.sorts = p.sorts
   syms : q.syms = p.syms
   asserts : q.asserts = p.asserts
-  pdts : p.dts = #[]
-  qdts : q.dts = #[]
+  dts : q.dts = p.dts
+  dtRaw : q.dtRaw = p.dtRaw
   nodes : ∃ x, q.nodes = p.nodes ++ x
   pool : ∃ x, q.pool = p.pool ++ x
   lits : ∃ x, q.lits = p.lits ++ x
@@ -353,13 +353,12 @@ structure ProbExtendsFacts (p q : SundanceProb) : Prop where
 
 theorem probExtends_facts {p q : SundanceProb} (h : probExtends p q = true) :
     ProbExtendsFacts p q := by
-  simp only [probExtends, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true,
-    List.isEmpty_iff] at h
+  simp only [probExtends, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hs, hy⟩, ha⟩, hpd⟩, hqd⟩, hn⟩, hp⟩, hl⟩, hsy⟩, has⟩, hno⟩ := h
   replace hno := nodesOkB_spec hno
   refine ⟨(Array.toList_inj.mp hs).symm, (Array.toList_inj.mp hy).symm,
-    (Array.toList_inj.mp ha).symm, Array.toList_inj.mp (by simpa using hpd),
-    Array.toList_inj.mp (by simpa using hqd), array_prefix_of_listPrefixB hn,
+    (Array.toList_inj.mp ha).symm, (Array.toList_inj.mp hpd).symm,
+    (Array.toList_inj.mp hqd).symm, array_prefix_of_listPrefixB hn,
     array_prefix_of_listPrefixB hp, array_prefix_of_listPrefixB hl, hsy, has, ?_⟩
   intro i hi
   exact hno _ (Array.getElem_mem_toList hi)
@@ -384,7 +383,7 @@ theorem probToDtDecls_eq_nil {p : SundanceProb} (h : p.dts = #[]) : probToDtDecl
   DtModelAxioms sig dts M ∧ ∀ tid ∈ asserts.toList, evalBoolNode dag M (defaultVarEnv M) tid
 
 theorem probExtends_unsat {p q : SundanceProb} (h : probExtends p q = true)
-    (hq : SundanceUnsat q) : SundanceUnsat p := by
+    (hp : p.dts = #[]) (hq : SundanceUnsat q) : SundanceUnsat p := by
   have hf := probExtends_facts h
   obtain ⟨xn, hxn⟩ := hf.nodes
   obtain ⟨xp, hxp⟩ := hf.pool
@@ -393,12 +392,12 @@ theorem probExtends_unsat {p q : SundanceProb} (h : probExtends p q = true)
     simp only [probToDag, extDag, hf.sorts, hf.syms, hxn, hxp, hxl]
   have hq' : ∀ M : Model (probToSig q),
       ¬ EvalProbAt (probToDag q) (probToDtDecls q) q.asserts (probToSig q) M := hq
-  rw [probToSig_eq_of_facts hf, hdag, probToDtDecls_eq_nil hf.qdts, hf.asserts] at hq'
+  rw [probToSig_eq_of_facts hf, hdag, probToDtDecls_eq_nil (hf.dts.trans hp), hf.asserts] at hq'
   intro M hM
   apply hq' M
   refine ⟨?_, ?_⟩
   · have := hM.1
-    rwa [probToDtDecls_eq_nil hf.pdts] at this
+    rwa [probToDtDecls_eq_nil hp] at this
   · intro tid htid
     have := hM.2 tid htid
     unfold evalBoolNode at this ⊢

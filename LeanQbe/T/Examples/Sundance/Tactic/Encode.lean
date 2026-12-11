@@ -35,6 +35,7 @@ Layout, following the conventions of the SMT-LIB2 front end (`sundance_frontend_
 * symbol `f` is function `f` of `g.funs` (argument sort ids in the pool), followed by one
   nullary symbol per `atom` node; constants are `symRef` nodes and applications `symApp` nodes
   (pool segment `[f, arg₁, …, argₖ]`);
+* `ite s c a b` is the pooled node `ite` with pool segment `[c, a, b]`;
 * `iff` and equality are `eq`, `imp` is `implies`, `neg` is `intNegOp`, `mulLit z a` is
   `intMul` of its literal node and `a`; integer literals are `intPos`/`intNeg` with
   little-endian `u64` limbs of the magnitude (no limbs for `0`); `BitVec w` literals are `bvLit`
@@ -60,6 +61,7 @@ def Srt.sid? (nU : Nat) (bvs : List Nat := []) : Srt → Option Nat
   | .int => some 1
   | .usort j => if j < nU then some (j + 3) else none
   | .bv w => (bvIdx? w bvs).map (nU + 3 + ·)
+  | .dt j => if j < nU then some (j + 3) else none
 
 /-- `CPC1` sort id of a goal sort (totalized on declared sorts). -/
 def Srt.sid (nU : Nat := 0) (bvs : List Nat := []) : Srt → Nat
@@ -67,10 +69,12 @@ def Srt.sid (nU : Nat := 0) (bvs : List Nat := []) : Srt → Nat
   | .int => 1
   | .usort j => j + 3
   | .bv w => nU + 3 + (bvIdx? w bvs).getD 0
+  | .dt j => j + 3
 
 /-- Number of uninterpreted sorts that must be declared for `s` to resolve. -/
 def Srt.need : Srt → Nat
   | .usort j => j + 1
+  | .dt j => j + 1
   | _ => 0
 
 /-- Number of uninterpreted sorts that must be declared for all sorts of `sig` to resolve. -/
@@ -91,10 +95,15 @@ def srtsBvOk (bvs : List Nat) : Lean.RArray Srt → Bool
   | .leaf s => s.bvOk bvs
   | .branch _ l r => srtsBvOk bvs l && srtsBvOk bvs r
 
-/-- What a Sundance symbol stands for: function `f` of the goal, or the atom node `k`. -/
+/-- What a Sundance symbol stands for: function `f` of the goal, the atom node `k`, a bound
+variable, the quantifier `(all, ss, b)` as a function of the enclosing bound variables, or the
+Skolem function of its `i`-th binder. -/
 inductive SymSrc where
   | fn (f : Nat)
   | atom (k : Nat)
+  | bvar
+  | qf (funs : List FnSig) (all : Bool) (ss : List Srt) (b : QTerm)
+  | sk (funs : List FnSig) (all : Bool) (ss : List Srt) (b : QTerm) (i : Nat)
 
 /-- An entry of the encoder's symbol table. -/
 structure SymEntry where
@@ -216,6 +225,17 @@ def EncState.pushApp : EncState → Nat → List Nat → Srt → Option EncState
           ⟨sy, nsy, ns, nn, ids.foldl (fun po i => UInt32.ofNat i :: po) (UInt32.ofNat m :: po),
             np', li, nl, nU, bvs, mls, mi⟩
           (mkNodeRec .symApp .symApp np (ids.length + 1) s nU bvs)
+      else none
+
+/-- Append the pooled node `op` with children `ids` (pool segment `[ids…]`). -/
+def EncState.pushPooled : EncState → NodeOp → List Nat → Srt → Option EncState
+  | ⟨sy, nsy, ns, nn, po, np, li, nl, nU, bvs, mls, mi⟩, op, ids, s =>
+    withNat (np + ids.length) fun np' =>
+      if np' < sizeBound then
+        EncState.push
+          ⟨sy, nsy, ns, nn, ids.foldl (fun po i => UInt32.ofNat i :: po) po, np', li, nl, nU, bvs,
+            mls, mi⟩
+          (mkNodeRec op .pooled np ids.length s nU bvs)
       else none
 
 /-- Append a unary node. -/
@@ -360,6 +380,17 @@ def encNode (g : Goal) (L : Nat) (st : EncState) (k : Nat) : Node → Option Enc
   | .bvule w a b => encBvCmp g L st k .bvule w a b
   | .bvslt w a b => encBvCmp g L st k .bvslt w a b
   | .bvsle w a b => encBvCmp g L st k .bvsle w a b
+  | .ite s p a b =>
+    if g.srts.get k = s ∧ g.child k .bool p = true ∧ g.child k s a = true ∧
+        g.child k s b = true then
+      st.pushPooled .ite [Goal.nid L p, Goal.nid L a, Goal.nid L b] s
+    else none
+  | .qall _ _ _ _ | .qex _ _ _ _ =>
+    if g.srts.get k = .bool then
+      match st.addSym (.atom k) ⟨[], .bool⟩ with
+      | some st' => st'.push (mkNodeRec .symRef .symRef st.nSyms 0 .bool st.nU st.bvs)
+      | none => none
+    else none
 
 /-- Encode the nodes `ns`, the first of which is node `k` of `g`; returns the final state and the
 index after the last node. -/
@@ -418,11 +449,16 @@ def mkBvSorts (base : Nat) : List Nat → List SortRec
   | [] => []
   | w :: ws => ⟨UInt32.ofNat base, .bv, UInt32.ofNat w, 0⟩ :: mkBvSorts (base + 1) ws
 
-/-- Sort table declaring `nU` uninterpreted sorts followed by `BitVec` widths `bvs`. -/
-def mkSorts (nU : Nat) (bvs : List Nat := []) : Array SortRec :=
+/-- Kind of the sort record of slot `j`: a datatype if `j` is in `ds`, else uninterpreted. -/
+def slotKind (ds : List Nat) (j : Nat) : SortKind :=
+  if ds.contains j then .dt else .usort
+
+/-- Sort table declaring `nU` slots (datatypes for the slots in `ds`, uninterpreted sorts
+otherwise) followed by `BitVec` widths `bvs`. -/
+def mkSorts (nU : Nat) (bvs : List Nat := []) (ds : List Nat := []) : Array SortRec :=
   #[⟨0, .bool, 0, 0⟩, ⟨1, .int, 0, 0⟩, ⟨2, .real, 0, 0⟩] ++
     ((List.range nU).map fun j =>
-      (⟨UInt32.ofNat (j + 3), .usort, UInt32.ofNat j, 0⟩ : SortRec)).toArray ++
+      (⟨UInt32.ofNat (j + 3), slotKind ds j, UInt32.ofNat j, 0⟩ : SortRec)).toArray ++
     (mkBvSorts (nU + 3) bvs).toArray
 
 /-- The final checks of `encode`, with `n` the number of nodes of `g`. -/
@@ -433,6 +469,354 @@ def Goal.finalOk (g : Goal) (n : Nat) : Bool :=
     srtsBvOk g.bvWidths g.srts && g.funs.all (FnSig.bvOk g.bvWidths) &&
     decide (g.nU + 3 + g.bvWidths.length < sizeBound)
 
+/-- Whether `s` uses slots as declared: `dt j` exactly for the datatype slots `ds`. -/
+def Srt.dtOk (ds : List Nat) : Srt → Bool
+  | .usort j => !ds.contains j
+  | .dt j => ds.contains j
+  | _ => true
+
+/-- Whether all sorts of `sig` use slots as declared. -/
+def FnSig.dtOk (ds : List Nat) (sig : FnSig) : Bool :=
+  sig.ret.dtOk ds && sig.args.all (Srt.dtOk ds)
+
+/-- Whether all sorts of `a` use slots as declared. -/
+def srtsDtOk (ds : List Nat) : Lean.RArray Srt → Bool
+  | .leaf s => s.dtOk ds
+  | .branch _ l r => srtsDtOk ds l && srtsDtOk ds r
+
+/-- The selectors `sels` of a constructor with argument sorts `args` of datatype `.dt j`:
+selector `i` has signature `[.dt j] → args[i]`. -/
+def selsOk (funs : List FnSig) (j : Nat) : List Srt → List Nat → Bool
+  | [], [] => true
+  | a :: as, s :: ss => decide (funs[s]? = some ⟨[.dt j], a⟩) && selsOk funs j as ss
+  | _, _ => false
+
+/-- Constructor `ct` of datatype `.dt j` has signature `ct.args → .dt j` and matching
+selectors. -/
+def CtorSpec.ok (funs : List FnSig) (j : Nat) (ct : CtorSpec) : Bool :=
+  decide (funs[ct.fn]? = some ⟨ct.args, .dt j⟩) && selsOk funs j ct.args ct.sels
+
+/-- The datatype slots of `g`. -/
+def Goal.ds (g : Goal) : List Nat := g.dts.map (·.slot)
+
+/-- The constructor and selector function indices of `g.dts` (constructors first). -/
+def Goal.dtSyms (g : Goal) : List Nat :=
+  g.dts.flatMap (fun d => d.ctors.map (·.fn)) ++ g.dts.flatMap (fun d => d.ctors.flatMap (·.sels))
+
+/-- The datatype declarations of `g` are consistent with its sorts and signatures, declare
+distinct slots with non-empty constructor lists, and use distinct constructor and selector
+functions. -/
+def Goal.dtsOk (g : Goal) : Bool :=
+  srtsDtOk g.ds g.srts && g.funs.all (FnSig.dtOk g.ds) &&
+    g.dts.all (fun d => decide (d.slot < g.nU) && d.ctors.all (CtorSpec.ok g.funs d.slot)) &&
+    g.dts.all (fun d => !d.ctors.isEmpty) && natListNodupB g.ds && natListNodupB g.dtSyms
+
+/-- Kind of the symbol standing for `src`: constructors and selectors of `dts` get their own
+kinds. -/
+def symKind (dts : List DtSpec) : SymSrc → SymKind
+  | .fn f =>
+    if dts.any (fun d => d.ctors.any (·.fn == f)) then .ctorSym
+    else if dts.any (fun d => d.ctors.any (·.sels.contains f)) then .selSym
+    else .funSym
+  | .atom _ | .qf .. | .sk .. => .funSym
+  | .bvar => .varSym
+
+/-- The symbol record of `e` with its kind. -/
+def SymEntry.wireRec (dts : List DtSpec) (e : SymEntry) : SymRec :=
+  { e.symRec with kind := symKind dts e.src }
+
+/-- `PROB.DT` entry of a datatype declaration (sort id `slot + 3`). -/
+def DtSpec.toWire (d : DtSpec) : DtDeclWire :=
+  ⟨UInt32.ofNat (d.slot + 3), (d.ctors.map fun ct =>
+    (⟨UInt32.ofNat ct.fn, (ct.sels.map UInt32.ofNat).toArray⟩ : DtCtorWire)).toArray⟩
+
+/-! ## Quantifier bodies
+
+In the main pass a quantifier node `k` is encoded like a Boolean atom `q` (a fresh nullary
+symbol). After all nodes, `encQuants` adds, for every quantifier `∀/∃ ȳ, φ(x̄, ȳ)` with head
+`H(x̄)` (the atom `q`, or for a quantifier nested in a body a fresh symbol `Q(x̄)`), the
+assertions
+* `∀`: `∀x̄ȳ. H ⇒ φ` and `∀x̄. φ(x̄, sk(x̄)) ⇒ H`,
+* `∃`: `∀x̄ȳ. H ∨ ¬φ` and `∀x̄. H ⇒ φ(x̄, sk(x̄))`,
+with fresh Skolem symbols `sk`. Bound variables are fresh `varSym` symbols; `forall` nodes are
+`pooled` nodes `[x₁, …, xₙ, body]`. -/
+
+/-- Append symbol `m` applied to `ids` (a `symRef` node if `ids = []`). -/
+def EncState.pushSymApp (st : EncState) (m : Nat) (ids : List Nat) (s : Srt) :
+    Option EncState :=
+  match ids with
+  | [] => st.push (mkNodeRec .symRef .symRef m 0 s st.nU st.bvs)
+  | _ :: _ => st.pushApp m ids s
+
+/-- Append `∀ xs, b` (`b` itself if `xs = []`); returns the state and the node. The children
+must be earlier nodes. -/
+def EncState.forallOver (st : EncState) (xs : List Nat) (b : Nat) : Option (EncState × Nat) :=
+  match xs with
+  | [] => some (st, b)
+  | _ :: _ =>
+    if (xs ++ [b]).all (fun i => decide (i < st.nNodes)) then
+      (st.pushPooled .forallOp (xs ++ [b]) .bool).map fun st' => (st', st.nNodes)
+    else none
+
+/-- Declare bound variables of sorts `ss`: a `varSym` symbol and its `symRef` node each; returns
+the state and the `(node, sort)` pairs. -/
+def EncState.addVars (st : EncState) : List Srt → Option (EncState × List (Nat × Srt))
+  | [] => some (st, [])
+  | s :: ss =>
+    match st.addSym .bvar ⟨[], s⟩ with
+    | some st₁ =>
+      match st₁.push (mkNodeRec .symRef .symRef st.nSyms 0 s st.nU st.bvs) with
+      | some st₂ =>
+        match st₂.addVars ss with
+        | some (st₃, vs) => some (st₃, (st₁.nNodes, s) :: vs)
+        | none => none
+      | none => none
+    | none => none
+
+/-- Declare the Skolem symbols `sk_i : ts → s_i` for the remaining binder sorts `rs` (starting
+at binder `i`) of the quantifier `(all, ss, b)` and append `sk_i(xs)`; returns the `(node, sort)`
+pairs. -/
+def EncState.addSkolems (funs : List FnSig) (all : Bool) (ss : List Srt) (b : QTerm)
+    (ts : List Srt) (xs : List Nat) (st : EncState) (i : Nat) :
+    List Srt → Option (EncState × List (Nat × Srt))
+  | [] => some (st, [])
+  | s :: rs =>
+    match st.addSym (.sk funs all ss b i) ⟨ts, s⟩ with
+    | some st₁ =>
+      match st₁.pushSymApp st.nSyms xs s with
+      | some st₂ =>
+        match st₂.addSkolems funs all ss b ts xs (i + 1) rs with
+        | some (st₃, vs) => some (st₃, (st₁.nNodes, s) :: vs)
+        | none => none
+      | none => none
+    | none => none
+
+/-- State of the quantifier pass: the encoder state and the extra assertions (newest first). -/
+abbrev QSt := EncState × List Nat
+
+/-- Encode the binary operation `op` on the terms encoded by `ea`, `eb` (both of sort `sa`) with
+result sort `s`. -/
+def encQBin (σ : QSt) (op : NodeOp) (sa s : Srt)
+    (ea eb : QSt → Option (QSt × Nat × Srt)) : Option (QSt × Nat × Srt) :=
+  match ea σ with
+  | some (σ₁, a', sa') =>
+    if sa' = sa then
+      match eb σ₁ with
+      | some (σ₂, b', sb') =>
+        if sb' = sa then (σ₂.1.push2 op a' b' s).map fun st₃ => ((st₃, σ₂.2), σ₂.1.nNodes, s)
+        else none
+      | none => none
+    else none
+  | none => none
+
+/-- Add `∀ x̄ ȳ. H ⇒ φ` (`∀`) or `∀ x̄ ȳ. H ∨ ¬φ` (`∃`) for the quantifier `(all, ss)` with head
+node `h` over the bound variables `xs`; `eb pos neg env` encodes its body at polarity
+`(pos, neg)` with bound variables `env`. -/
+def encQA1 (all : Bool) (ss : List Srt) (xs : List (Nat × Srt)) (h : Nat)
+    (eb : Bool → Bool → List (Nat × Srt) → QSt → Option (QSt × Nat × Srt)) (σ : QSt) :
+    Option QSt :=
+  match σ.1.addVars ss with
+  | some (st₁, ys) =>
+    match eb all (!all) (xs ++ ys) (st₁, σ.2) with
+    | some ((st₂, as₂), φ, .bool) =>
+      match (if all then (st₂.push2 .implies h φ .bool).map fun st => (st, st₂.nNodes)
+        else (st₂.push1 .not φ .bool).bind fun st =>
+          (st.push2 .or h st₂.nNodes .bool).map fun st' => (st', st.nNodes)) with
+      | some (st₃, c₁) =>
+        (st₃.forallOver ((xs ++ ys).map (·.1)) c₁).map fun (st₄, a₁) => (st₄, a₁ :: as₂)
+      | none => none
+    | _ => none
+  | none => none
+
+/-- Add `∀ x̄. φ(x̄, sk(x̄)) ⇒ H` (`∀`) or `∀ x̄. H ⇒ φ(x̄, sk(x̄))` (`∃`) for the quantifier
+`(all, ss, b)` with head node `h` over the bound variables `xs`, with fresh Skolem symbols. -/
+def encQA2 (funs : List FnSig) (all : Bool) (ss : List Srt) (b : QTerm)
+    (xs : List (Nat × Srt)) (h : Nat)
+    (eb : Bool → Bool → List (Nat × Srt) → QSt → Option (QSt × Nat × Srt)) (σ : QSt) :
+    Option QSt :=
+  match σ.1.addSkolems funs all ss b (xs.map (·.2)) (xs.map (·.1)) 0 ss with
+  | some (st₁, sks) =>
+    match eb (!all) all (xs ++ sks) (st₁, σ.2) with
+    | some ((st₂, as₂), φ, .bool) =>
+      match (if all then st₂.push2 .implies φ h .bool else st₂.push2 .implies h φ .bool) with
+      | some st₃ =>
+        (st₃.forallOver (xs.map (·.1)) st₂.nNodes).map fun (st₄, a₂) => (st₄, a₂ :: as₂)
+      | none => none
+    | _ => none
+  | none => none
+
+/-- Add the assertions of the quantifier `(all, ss, b)` with head node `h` at polarity
+`(pos, neg)` over the bound variables `xs`: `encQA1` if the head may be true (`∀`) or false
+(`∃`) in a refutation, and `encQA2` in the other case. -/
+def encQJob (funs : List FnSig) (all pos neg : Bool) (ss : List Srt) (b : QTerm)
+    (xs : List (Nat × Srt)) (h : Nat)
+    (eb : Bool → Bool → List (Nat × Srt) → QSt → Option (QSt × Nat × Srt)) (σ : QSt) :
+    Option QSt :=
+  if ss.isEmpty || !ss.all (fun s => decide (s.need ≤ σ.1.nU) && s.bvOk σ.1.bvs) then none else
+  match (if (if all then pos else neg) then encQA1 all ss xs h eb σ else some σ) with
+  | some σ₁ => if (if all then neg else pos) then encQA2 funs all ss b xs h eb σ₁ else some σ₁
+  | none => none
+
+/-- Encode the quantifier `(all, ss, b)` at polarity `(pos, neg)` nested in a body with bound
+variables `env`: a fresh symbol `Q` over the sorts of `env`, the node `Q(env)`, and the
+assertions of the quantifier with head `Q(zs)` over fresh variables `zs`. -/
+def encQNest (funs : List FnSig) (pos neg : Bool) (env : List (Nat × Srt)) (all : Bool)
+    (ss : List Srt) (b : QTerm)
+    (eb : Bool → Bool → List (Nat × Srt) → QSt → Option (QSt × Nat × Srt)) (σ : QSt) :
+    Option (QSt × Nat × Srt) :=
+  match σ.1.addSym (.qf funs all ss b) ⟨env.map (·.2), .bool⟩ with
+  | some st₁ =>
+    match st₁.pushSymApp σ.1.nSyms (env.map (·.1)) .bool with
+    | some st₂ =>
+      match st₂.addVars (env.map (·.2)) with
+      | some (st₃, zs) =>
+        match st₃.pushSymApp σ.1.nSyms (zs.map (·.1)) .bool with
+        | some st₄ =>
+          (encQJob funs all pos neg ss b zs st₃.nNodes eb (st₄, σ.2)).map
+            fun σ' => (σ', st₁.nNodes, .bool)
+        | none => none
+      | none => none
+    | none => none
+  | none => none
+
+mutual
+
+/-- Encode the quantifier-body term `t` with bound variables `env` (`(node, sort)` by level) at
+polarity `(pos, neg)` in a goal with `n` nodes; returns the state, the node of `t` and its sort. -/
+def encQ (g : Goal) (L n : Nat) (pos neg : Bool) (env : List (Nat × Srt)) (σ : QSt) :
+    QTerm → Option (QSt × Nat × Srt)
+  | .gnd k => if k < n then some (σ, Goal.nid L k, g.srts.get k) else none
+  | .bvar i =>
+    match env[i]? with
+    | some (x, s) => some (σ, x, s)
+    | none => none
+  | .app f args =>
+    match g.funs[f]? with
+    | some sig =>
+      match encQArgs g L n (pos || neg) (pos || neg) env σ sig.args args with
+      | some (σ₁, ids) =>
+        (σ₁.1.pushSymApp f ids sig.ret).map fun st₂ => ((st₂, σ₁.2), σ₁.1.nNodes, sig.ret)
+      | none => none
+    | none => none
+  | .not a =>
+    match encQ g L n neg pos env σ a with
+    | some (σ₁, a', .bool) =>
+      (σ₁.1.push1 .not a' .bool).map fun st₂ => ((st₂, σ₁.2), σ₁.1.nNodes, .bool)
+    | _ => none
+  | .neg a =>
+    match encQ g L n pos neg env σ a with
+    | some (σ₁, a', .int) =>
+      (σ₁.1.push1 .intNegOp a' .int).map fun st₂ => ((st₂, σ₁.2), σ₁.1.nNodes, .int)
+    | _ => none
+  | .mulLit z a =>
+    match encQ g L n pos neg env σ a with
+    | some (σ₁, a', .int) =>
+      match σ₁.1.pushLit z with
+      | some st₂ =>
+        (st₂.push2 .intMul σ₁.1.nNodes a' .int).map fun st₃ => ((st₃, σ₁.2), st₂.nNodes, .int)
+      | none => none
+    | _ => none
+  | .and a b => encQBin σ .and .bool .bool (encQ g L n pos neg env · a) (encQ g L n pos neg env · b)
+  | .or a b => encQBin σ .or .bool .bool (encQ g L n pos neg env · a) (encQ g L n pos neg env · b)
+  | .imp a b =>
+    encQBin σ .implies .bool .bool (encQ g L n neg pos env · a) (encQ g L n pos neg env · b)
+  | .iff a b =>
+    encQBin σ .eq .bool .bool (encQ g L n (pos || neg) (pos || neg) env · a)
+      (encQ g L n (pos || neg) (pos || neg) env · b)
+  | .eq s a b =>
+    encQBin σ .eq s .bool (encQ g L n (pos || neg) (pos || neg) env · a)
+      (encQ g L n (pos || neg) (pos || neg) env · b)
+  | .add a b =>
+    encQBin σ .intAdd .int .int (encQ g L n pos neg env · a) (encQ g L n pos neg env · b)
+  | .sub a b =>
+    encQBin σ .intSub .int .int (encQ g L n pos neg env · a) (encQ g L n pos neg env · b)
+  | .le a b => encQBin σ .intLe .int .bool (encQ g L n pos neg env · a) (encQ g L n pos neg env · b)
+  | .lt a b => encQBin σ .intLt .int .bool (encQ g L n pos neg env · a) (encQ g L n pos neg env · b)
+  | .qall ss b => encQNest g.funs pos neg env true ss b (encQ g L n · · · · b) σ
+  | .qex ss b => encQNest g.funs pos neg env false ss b (encQ g L n · · · · b) σ
+  termination_by structural t => t
+
+/-- Encode the arguments `args` at sorts `ss`; returns their nodes. -/
+def encQArgs (g : Goal) (L n : Nat) (pos neg : Bool) (env : List (Nat × Srt)) (σ : QSt) :
+    List Srt → QArgs → Option (QSt × List Nat)
+  | [], .nil => some (σ, [])
+  | s :: ss, .cons a as =>
+    match encQ g L n pos neg env σ a with
+    | some (σ₁, a', sa) =>
+      if sa = s then
+        match encQArgs g L n pos neg env σ₁ ss as with
+        | some (σ₂, ids) => some (σ₂, a' :: ids)
+        | none => none
+      else none
+    | none => none
+  | _, _ => none
+  termination_by structural _ as => as
+
+end
+
+/-- A quantifier node `k` of a goal: `∀` (`all`) or `∃` over `ss` with body `b` at polarity hint
+`(pos, neg)`. -/
+structure QItem where
+  k : Nat
+  all : Bool
+  pos : Bool
+  neg : Bool
+  ss : List Srt
+  b : QTerm
+
+/-- Quantifier nodes of `ns`, the first of which is node `k`. -/
+def quantNodes (k : Nat) : List Node → List QItem
+  | [] => []
+  | .qall pos neg ss b :: ns =>
+    ⟨k, true, pos, neg, ss, b⟩ :: withNat (k + 1) fun k' => quantNodes k' ns
+  | .qex pos neg ss b :: ns =>
+    ⟨k, false, pos, neg, ss, b⟩ :: withNat (k + 1) fun k' => quantNodes k' ns
+  | _ :: ns => withNat (k + 1) fun k' => quantNodes k' ns
+
+/-- Add the assertions of the quantifier nodes `qs` of a goal with `n` nodes. Every `forall`
+node is a top-level assertion of the PROB (`TacticProbWf.forallOk` relies on this); a `forall`
+node must not occur under other structure. -/
+def encQuants (g : Goal) (L n : Nat) (σ : QSt) : List QItem → Option QSt
+  | [] => some σ
+  | q :: qs =>
+    if q.k < n ∧ g.srts.get q.k = .bool then
+      match encQJob g.funs q.all q.pos q.neg q.ss q.b [] (Goal.nid L q.k)
+          (encQ g L n · · · · q.b) σ with
+      | some σ' => encQuants g L n σ' qs
+      | none => none
+    else none
+
+/-- A binder sort of a quantifier: not a datatype, and no datatype slot as `usort`. -/
+def qBinderOk (ds : List Nat) : Srt → Bool
+  | .dt _ => false
+  | s => s.dtOk ds
+
+mutual
+/-- `t` has binder sorts accepted by `qBinderOk` and applies no constructor or selector `syms`. -/
+def QTerm.dtFree (ds syms : List Nat) : QTerm → Bool
+  | .gnd _ | .bvar _ => true
+  | .app f as => !syms.contains f && QArgs.dtFree ds syms as
+  | .not a | .neg a | .mulLit _ a => a.dtFree ds syms
+  | .and a b | .or a b | .imp a b | .iff a b | .eq _ a b | .add a b | .sub a b | .le a b
+  | .lt a b => a.dtFree ds syms && b.dtFree ds syms
+  | .qall ss b | .qex ss b => ss.all (qBinderOk ds) && b.dtFree ds syms
+  termination_by structural t => t
+/-- `QTerm.dtFree` on argument lists. -/
+def QArgs.dtFree (ds syms : List Nat) : QArgs → Bool
+  | .nil => true
+  | .cons a as => a.dtFree ds syms && QArgs.dtFree ds syms as
+  termination_by structural as => as
+end
+
+/-- A quantifier node has `qBinderOk` binder sorts and a `QTerm.dtFree` body. -/
+def Node.quantDtOk (ds syms : List Nat) : Node → Bool
+  | .qall _ _ ss b | .qex _ _ ss b => ss.all (qBinderOk ds) && b.dtFree ds syms
+  | _ => true
+
+/-- The quantifier nodes of `g` satisfy `Node.quantDtOk` (datatype binders are not supported). -/
+def Goal.quantDtOk (g : Goal) : Bool :=
+  g.nodes.all (Node.quantDtOk g.ds g.dtSyms)
+
 /-- The `CPC1` problem asserting the roots of `g` (`none` if `g` violates the conventions of
 `Goal`, a table would overflow `u32` ids, or a literal exceeds the limb bound). -/
 def encode (g : Goal) : Option SundanceProb :=
@@ -442,11 +826,18 @@ def encode (g : Goal) : Option SundanceProb :=
     | some st0 =>
       let L := st0.nNodes - 2
       match encNodes g L st0 2 rest with
-      | some (st, n) =>
-        if g.finalOk n then
-          some (mkSundanceProb (mkSorts st.nU st.bvs) (st.symsR.reverse.map (·.symRec)).toArray
-            st.nodes st.pool st.lits (g.roots.map fun r => UInt32.ofNat (Goal.nid L r)).toArray #[])
-        else none
+      | some (st1, n) =>
+        match encQuants g L n (st1, []) (quantNodes 2 rest) with
+        | some (st, qas) =>
+          if g.finalOk n && g.dtsOk && g.quantDtOk then
+            some (mkSundanceProb (mkSorts st.nU st.bvs g.ds)
+              (st.symsR.reverse.map (·.wireRec g.dts)).toArray
+              st.nodes st.pool st.lits
+              ((g.roots.map fun r => UInt32.ofNat (Goal.nid L r)) ++
+                qas.reverse.map UInt32.ofNat).toArray #[]
+              (g.dts.map DtSpec.toWire).toArray)
+          else none
+        | none => none
       | none => none
     | none => none
   | _ => none
@@ -497,6 +888,9 @@ def Goal.nodeSorted (g : Goal) (k : Nat) : Node → Bool
     decide (g.srts.get k = .bv (w₁ + w₂)) && g.child k (.bv w₁) a && g.child k (.bv w₂) b
   | .bvult w a b | .bvule w a b | .bvslt w a b | .bvsle w a b =>
     decide (g.srts.get k = .bool) && g.child k (.bv w) a && g.child k (.bv w) b
+  | .ite s p a b =>
+    decide (g.srts.get k = s) && g.child k .bool p && g.child k s a && g.child k s b
+  | .qall _ _ _ _ | .qex _ _ _ _ => false
 
 /-- Nodes `ns` (starting at index `k`) and all roots of `g` are well-sorted. -/
 def Goal.nodesSorted (g : Goal) (k : Nat) : List Node → Bool
@@ -521,6 +915,7 @@ def FnSig.lowerUflia (sig : FnSig) : FnSig :=
 def Node.lowerUflia : Node → Node
   | .atom s => .atom s.lowerUflia
   | .eq s a b => .eq s.lowerUflia a b
+  | .ite s p a b => .ite s.lowerUflia p a b
   | n => n
 
 /-- Map `Srt.lowerUflia` across a sort `RArray`. -/
@@ -529,9 +924,10 @@ def srtsLowerUflia : Lean.RArray Srt → Lean.RArray Srt
   | .branch p l r => .branch p (srtsLowerUflia l) (srtsLowerUflia r)
 
 /-- Lower all uninterpreted sorts of a mixed `QF_UFLIA` goal `g` to `.int` (identity when
-`g.mixUflia = false`, so pure `UF + Prop`, pure `LIA`, and `BitVec` goals are unchanged). -/
+`g.mixUflia = false`, so pure `UF + Prop`, pure `LIA`, and `BitVec` goals are unchanged, and on
+goals with datatypes). -/
 def Goal.lowerUfliaRaw (g : Goal) : Goal :=
-  if g.mixUflia then
+  if g.mixUflia && g.dts.isEmpty then
     { funs := g.funs.map FnSig.lowerUflia
       nodes := g.nodes.map Node.lowerUflia
       srts := srtsLowerUflia g.srts
@@ -645,11 +1041,10 @@ def Goal.addIntTri (g : Goal) : Goal :=
     | [] => g
     | items =>
       let (extraNs, extraRs) := buildTriNodes N items
-      { funs := g.funs
+      { g with
         nodes := g.nodes ++ extraNs
         srts := .branch N g.srts (.leaf .bool)
-        roots := g.roots ++ extraRs
-        bvWidths := g.bvWidths }
+        roots := g.roots ++ extraRs }
   else g
 
 /-- Lower uninterpreted sorts of a mixed `QF_UFLIA` goal to `.int` and pre-assert any needed

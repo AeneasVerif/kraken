@@ -32,6 +32,7 @@ import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersDriver
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Det.FlatInterpDet
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
@@ -411,16 +412,22 @@ theorem sundanceDom_empty {workLen : Nat} (hw : workLen ≤ maxNativeArenaBytes)
     sundanceDom workLen #[ [], [] ] = true :=
   sundanceDom_of_len_le (by simpa using hw)
 
+private theorem sundanceCheckModule_noStackAlloc : ModuleNoStackAlloc sundanceCheckModule :=
+  .of_opsDet (Module.opsDet_of_exprOpsDet (fun _ hfn => sundanceCheckModule_ok.wf_mem hfn)
+    (by t_kernel_rfl))
+
 /-- Consistency: `sundance_callSpec` is non-vacuous at every valid `workLen`. -/
 theorem sundanceProc_consistent {workLen : Nat} (hw : workLen ≤ maxNativeArenaBytes) :
     ¬ QbeCallSpec sundanceUnit "sundance_check_bytes" (sundanceAbi workLen) (sundanceDom workLen)
-      (fun _ _ => False) :=
-  (nativeProc_consistent_closed (P := sundanceProc workLen) (ins := #[ [], [] ])
+      (fun _ _ => False) := by
+  haveI : ModuleNoStackAlloc (sundanceProc workLen).unit.mod := sundanceCheckModule_noStackAlloc
+  exact (nativeProc_consistent_closed (P := sundanceProc workLen) (ins := #[ [], [] ])
     sundanceCheckModule_externs (sundanceDom_empty hw)).1
 
 /-- Totality: every valid `workLen` has a verified `sundanceProc` run satisfying `sundancePost`. -/
 theorem sundanceProc_exists_returns {workLen : Nat} (hw : workLen ≤ maxNativeArenaBytes) :
     ∃ obs, (sundanceProc workLen).Returns #[ [], [] ] obs ∧ sundancePost #[ [], [] ] obs := by
+  haveI : ModuleNoStackAlloc (sundanceProc workLen).unit.mod := sundanceCheckModule_noStackAlloc
   obtain ⟨obs, hret, hpost⟩ :=
     interpModule_exists_returns (P := sundanceProc workLen) (ins := #[ [], [] ])
       sundanceCheckModule_externs (sundanceDom_empty hw)
