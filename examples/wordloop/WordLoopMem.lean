@@ -304,6 +304,10 @@ theorem readsBytes_of_sep {m : Mem 64} {a : BitVec 64} {len : Nat} {bs : ByteArr
 
 /-- Top-level 3-ByteArray external call specification (`CallSpec`).
 
+Single-shot semantics: each top-level call runs with fresh module initialization from `(0, ∅)`
+(no state is persisted across separate external calls); `letmemLiteral` behaves as mutable
+initialized `.data`, and `0#64` is a valid allocation address.
+
 A module `mod` satisfies `CallSpec mod bs₁ bs₂ bs₃ Q` iff:
 1. Initializing module globals (`letconst`, `letmemUninit`, `letmemLiteral`) at all disjoint
    non-wrapping placements leaves total static footprint `used` with
@@ -333,7 +337,7 @@ def CallSpec (mod : PModuleTy byteArraySig) (bs₁ bs₂ bs₃ : ByteArray)
             ReadsBytes mem' addr₃ bs₃.size bs₃' ∧
             Q (bs₁', bs₂', bs₃', val)
 
-/-- Alias matching the naming in `mm.patch`. -/
+/-- Alias for `CallSpec`. -/
 abbrev CallWp := CallSpec
 
 /-- Safety & termination witness for a 3-ByteArray call (independent of any specific `Q`). -/
@@ -664,8 +668,7 @@ end WfAndSim
 
 macro "sim_auto" : tactic => `(tactic| repeat (first | assumption | intro _ | constructor))
 macro "wf_auto" : tactic =>
-  `(tactic| repeat (first | constructor | intro _ |
-    (simp [VarsInCtx, FnsInCtx, zipVars])))
+  `(tactic| repeat (first | (simp [VarsInCtx, FnsInCtx, zipVars]) | intro _ | constructor!))
 
 /-! ## 4. Goal 1: All Sound Interpreters Are Deterministic on Singleton `CallSpec` -/
 
@@ -691,7 +694,7 @@ structure SoundCallInterp where
             CallSpec mod bs₁ bs₂ bs₃ Q →
             Q (run mod hwf bs₁ bs₂ bs₃ hsafe hdom)
 
-/-- A total sound interpreter (`Dom = True`) matching the `CallInterpTy` signature. -/
+/-- A total sound interpreter (`Dom = True`) over all well-formed safe 3-ByteArray calls. -/
 structure TotalSoundCallInterp where
   eval : (mod : PModuleTy byteArraySig) → mod.Wf →
          (bs₁ bs₂ bs₃ : ByteArray) →
@@ -745,7 +748,22 @@ theorem totalSoundCallInterp_det (I₁ I₂ : TotalSoundCallInterp)
   soundCallInterp_det I₁.toSoundCallInterp I₂.toSoundCallInterp hwf bs₁ bs₂ bs₃
     (CallSafe.ofSingleton hsingle) trivial trivial hsingle
 
-/-- **Goal 1d (Relational / General Sound-Outcome Determinism):** Even for arbitrary sound
+/-- **Goal 1d (General Subsingleton Postcondition Determinism):** Any two sound interpreters
+agree whenever `CallSpec mod bs₁ bs₂ bs₃ Q` holds for ANY subsingleton predicate `Q` (not only
+syntactic `Eq y`). -/
+theorem soundCallInterp_det_subsingleton (I₁ I₂ : SoundCallInterp)
+    {mod : PModuleTy byteArraySig} (hwf : mod.Wf)
+    (bs₁ bs₂ bs₃ : ByteArray)
+    (hsafe : CallSafe mod bs₁ bs₂ bs₃)
+    (hd₁ : I₁.Dom mod bs₁ bs₂ bs₃) (hd₂ : I₂.Dom mod bs₁ bs₂ bs₃)
+    {Q : ByteArrayRetTy → Prop} (hsub : ∀ a b, Q a → Q b → a = b)
+    (hQ : CallSpec mod bs₁ bs₂ bs₃ Q) :
+    I₁.run mod hwf bs₁ bs₂ bs₃ hsafe hd₁ = I₂.run mod hwf bs₁ bs₂ bs₃ hsafe hd₂ :=
+  hsub _ _
+    (I₁.sound mod hwf bs₁ bs₂ bs₃ hsafe hd₁ Q hQ)
+    (I₂.sound mod hwf bs₁ bs₂ bs₃ hsafe hd₂ Q hQ)
+
+/-- **Goal 1e (Relational / General Sound-Outcome Determinism):** Even for arbitrary sound
 relational or partial evaluators (not packaged as `SoundCallInterp`), any two sound outcomes of
 a singleton-postcondition call are equal. -/
 theorem soundOutcome_det {mod : PModuleTy byteArraySig} {bs₁ bs₂ bs₃ : ByteArray}
@@ -840,8 +858,8 @@ def Op.eval {t : type} : (argts : List type) → Op argts t → vars type.Interp
   | _, .add, (a, b, ()) => a + b
   | _, .ceq, (a, b, ()) => if a = b then 1 else 0
   | _, .cult, (a, b, ()) => if a < b then 1 else 0
-  | _, .shl, (a, b, ()) => a <<< b
-  | _, .lshr, (a, b, ()) => lshr64 a b
+  | _, .shl, (a, b, ()) => if b.toNat < 64 then a <<< b else 0#64
+  | _, .lshr, (a, b, ()) => if b.toNat < 64 then lshr64 a b else 0#64
 
 def MemOp.eval {ts : List type} (m : Mem 64) :
     (argts : List type) → MemOp argts ts → vars type.Interp argts →
@@ -939,7 +957,12 @@ theorem Op.Wp_eval {t : type} {argts : List type} (op : Op argts t)
     Q (op.eval argts args) := by
   cases op with
   | const | add | ceq | cult => exact h
-  | shl | lshr => exact h _ (fun _ => rfl)
+  | shl =>
+    rcases args with ⟨a, b, ⟨⟩⟩
+    exact h _ fun hlt => ite_eq_left hlt
+  | lshr =>
+    rcases args with ⟨a, b, ⟨⟩⟩
+    exact h _ fun hlt => ite_eq_left hlt
 
 theorem MemOp.Wp_eval {ts : List type} {argts : List type} (m : Mem 64) (op : MemOp argts ts)
     (args : vars type.Interp argts) (Q : Mem 64 → vars type.Interp ts → Prop)
@@ -1630,5 +1653,45 @@ theorem flag_eq_zero {p : Prop} [Decidable p] : (if p then (1 : BitVec 64) else 
     h (flag_ne_zero.mp h')⟩
 
 end ProofRules
+
+/-! ## 8. Axiom Audit (`<= std3`, `0` sorry, `0` custom axioms) -/
+
+/-- info:
+'WordLoopMem.soundCallInterp_det' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms WordLoopMem.soundCallInterp_det
+
+/-- info:
+'WordLoopMem.soundCallInterp_det_subsingleton'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms WordLoopMem.soundCallInterp_det_subsingleton
+
+/-- info:
+'WordLoopMem.CallSpec.not_false' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms WordLoopMem.CallSpec.not_false
+
+/-- info:
+'WordLoopMem.refRunCall_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms WordLoopMem.refRunCall_sound
+
+/-- info:
+'WordLoopMem.refRunCall_total' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms WordLoopMem.refRunCall_total
+
+/-- info:
+'WordLoopMem.refInterp_eq_soundCallInterp'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms WordLoopMem.refInterp_eq_soundCallInterp
 
 end WordLoopMem
