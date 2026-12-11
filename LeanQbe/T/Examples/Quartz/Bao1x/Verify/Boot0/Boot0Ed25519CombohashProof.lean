@@ -1908,7 +1908,15 @@ private theorem evalEffectsMmio_read_sound {env : MmioEnv 32} {priv : PrivMode}
       refine ih _ h fun v hv => ?_; rcases List.mem_cons.mp hv with heq | hmem
       · cases heq
       · exact hLog v hmem
-  | unimplemented _ | gp_unaligned _ _ =>
+  | unimplemented _ =>
+      cases priv with
+      | U => simp [evalEffectsMmio] at h
+      | M =>
+        dsimp only [evalEffectsMmio] at h
+        split at h
+        · cases h
+        · injection h with hp; injection hp with _ h2; exact h2 ▸ hLog
+  | gp_unaligned _ _ =>
       cases priv with
       | U => simp [evalEffectsMmio] at h
       | M => simp only [evalEffectsMmio, Option.some.injEq, Prod.mk.injEq] at h; exact h.2 ▸ hLog

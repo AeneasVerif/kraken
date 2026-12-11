@@ -56,7 +56,9 @@ open Kraken.RISCV
 Bao1x `cflush.d.l1`). -/
 abbrev bao1xCfg : Kraken.RISCV.Config := Kraken.RISCV.Config.rv32imacM
 
-/-- Single step of `bao1x-boot0.img` directly under `Kraken.RISCV.MmioByteStep .rv32imacM`. -/
+/-- Single step of `bao1x-boot0.img` directly under `Kraken.RISCV.MmioByteStep .rv32imacM`.
+Models in-M-mode execution (matching `boot0`, which runs exclusively in M-mode); an out-of-model
+`MRET` with `mstatus.MPP ≠ 3` is stuck (`evalEffectsMmio = none`, never fabricating a trap). -/
 abbrev Boot0Step (env : MmioEnv 32) (st st' : MmioState 32) : Prop :=
   MmioByteStep bao1xCfg bao1xBoot0Bytes BOOT0_START env st st'
 
