@@ -243,6 +243,76 @@ public def fe2625MulContract_concrete (env : MmioEnv 32) : FeMulContract env whe
       rw [hOutFn]; exact dalekReduceSpec63_tight _
     exact ⟨1255, st', stackW', outW, hB, hLog, hPc', hSp', hCal, hMem', hMod, hTight⟩
 
+public theorem fe2625_mul_gen (env : MmioEnv 32)
+    (st : MmioState 32) (frame : Mem 32 → Prop)
+    (spBase pOut pA pB : BitVec 32) (stackW outInit aW bW : Nat → BitVec 32) (ra : BitVec 32)
+    {Ba Bb : Nat} (hOk : Fe2625MulBoundsOk Ba Bb)
+    (hPc : st.mach.pc = pc64 PC_FE2625_MUL)
+    (hSp : st.mach.data.regs.get .sp = spBase + 896#32)
+    (hA0 : st.mach.data.regs.get .a0 = pOut) (hA1 : st.mach.data.regs.get .a1 = pA)
+    (hA2 : st.mach.data.regs.get .a2 = pB) (hRa : st.mach.data.regs.get .ra = ra)
+    (hRaAl : ra.toNat % 2 = 0)
+    (hV0 : (CryptoRegionV2.word spBase 224 stackW).Valid)
+    (hV1 : (CryptoRegionV2.word pOut 10 outInit).Valid)
+    (hV2 : (CryptoRegionV2.word pA 10 aW).Valid) (hV3 : (CryptoRegionV2.word pB 10 bW).Valid)
+    (hAB : ∀ i < 10, (aW i).toNat < Ba) (hBB : ∀ i < 10, (bW i).toNat < Bb)
+    (hMem : st.mach.data.dmem =⋆
+      (CryptoRegionV2.word spBase 224 stackW).asSep ⋆
+      (CryptoRegionV2.word pOut 10 outInit).asSep ⋆
+      (CryptoRegionV2.word pA 10 aW).asSep ⋆
+      (CryptoRegionV2.word pB 10 bW).asSep ⋆ frame) :
+    ∃ (st' : MmioState 32) (stackW' outW : Nat → BitVec 32),
+      Boot0Steps env 1255 st st' ∧ st'.mmioLog = st.mmioLog ∧ st'.mach.pc = pc64 ra ∧
+      st'.mach.data.regs.get .sp = spBase + 896#32 ∧
+      (∀ r ∈ rvCalleeSaved, st'.mach.data.regs.get r = st.mach.data.regs.get r) ∧
+      (st'.mach.data.dmem =⋆
+        (CryptoRegionV2.word spBase 224 stackW').asSep ⋆
+        (CryptoRegionV2.word pOut 10 outW).asSep ⋆
+        (CryptoRegionV2.word pA 10 aW).asSep ⋆
+        (CryptoRegionV2.word pB 10 bW).asSep ⋆ frame) ∧
+      fe2625Val (fun i => outW i.val) % p25519 =
+        (fe2625Val (fun i => aW i.val) * fe2625Val (fun i => bW i.val)) % p25519 ∧
+      Fe2625TightBound (fun i => outW i.val) := by
+  obtain ⟨st', stackW', outW, hB, hLog, hPc', hSp', hCal, hMem', hSpec, hMod, _⟩ :=
+    bao1xBoot0_fe2625_mul_mod_p25519_gen env st frame spBase pOut pA pB stackW outInit aW bW ra
+      hOk hPc hSp hA0 hA1 hA2 hRa hRaAl hV0 hV1 hV2 hV3 hAB hBB hMem
+  have hOutFn : (fun i : Fin 10 => outW i.val) =
+      dalekMulSpec (fun i => aW i.val) (fun i => bW i.val) := funext hSpec
+  exact ⟨st', stackW', outW, hB, hLog, hPc', hSp', hCal, hMem', hMod,
+    by rw [hOutFn]; exact dalekReduceSpec63_tight _⟩
+
+public theorem fe2625_mul_bnd27 (env : MmioEnv 32)
+    (st : MmioState 32) (frame : Mem 32 → Prop)
+    (spBase pOut pA pB : BitVec 32) (stackW outInit aW bW : Nat → BitVec 32) (ra : BitVec 32)
+    (hPc : st.mach.pc = pc64 PC_FE2625_MUL)
+    (hSp : st.mach.data.regs.get .sp = spBase + 896#32)
+    (hA0 : st.mach.data.regs.get .a0 = pOut) (hA1 : st.mach.data.regs.get .a1 = pA)
+    (hA2 : st.mach.data.regs.get .a2 = pB) (hRa : st.mach.data.regs.get .ra = ra)
+    (hRaAl : ra.toNat % 2 = 0)
+    (hV0 : (CryptoRegionV2.word spBase 224 stackW).Valid)
+    (hV1 : (CryptoRegionV2.word pOut 10 outInit).Valid)
+    (hV2 : (CryptoRegionV2.word pA 10 aW).Valid) (hV3 : (CryptoRegionV2.word pB 10 bW).Valid)
+    (hAB : ∀ i < 10, (aW i).toNat < 2 ^ 27) (hBB : ∀ i < 10, (bW i).toNat < 2 ^ 27)
+    (hMem : st.mach.data.dmem =⋆
+      (CryptoRegionV2.word spBase 224 stackW).asSep ⋆
+      (CryptoRegionV2.word pOut 10 outInit).asSep ⋆
+      (CryptoRegionV2.word pA 10 aW).asSep ⋆
+      (CryptoRegionV2.word pB 10 bW).asSep ⋆ frame) :
+    ∃ (st' : MmioState 32) (stackW' outW : Nat → BitVec 32),
+      Boot0Steps env 1255 st st' ∧ st'.mmioLog = st.mmioLog ∧ st'.mach.pc = pc64 ra ∧
+      st'.mach.data.regs.get .sp = spBase + 896#32 ∧
+      (∀ r ∈ rvCalleeSaved, st'.mach.data.regs.get r = st.mach.data.regs.get r) ∧
+      (st'.mach.data.dmem =⋆
+        (CryptoRegionV2.word spBase 224 stackW').asSep ⋆
+        (CryptoRegionV2.word pOut 10 outW).asSep ⋆
+        (CryptoRegionV2.word pA 10 aW).asSep ⋆
+        (CryptoRegionV2.word pB 10 bW).asSep ⋆ frame) ∧
+      fe2625Val (fun i => outW i.val) % p25519 =
+        (fe2625Val (fun i => aW i.val) * fe2625Val (fun i => bW i.val)) % p25519 ∧
+      Fe2625TightBound (fun i => outW i.val) :=
+  fe2625_mul_gen env st frame spBase pOut pA pB stackW outInit aW bW ra
+    ⟨by decide, by decide, by decide⟩ hPc hSp hA0 hA1 hA2 hRa hRaAl hV0 hV1 hV2 hV3 hAB hBB hMem
+
 public theorem fe2625_mul_tight (env : MmioEnv 32)
     (st : MmioState 32) (frame : Mem 32 → Prop)
     (spBase pOut pA pB : BitVec 32) (stackW outInit aW bW : Nat → BitVec 32) (ra : BitVec 32)
@@ -271,15 +341,10 @@ public theorem fe2625_mul_tight (env : MmioEnv 32)
         (CryptoRegionV2.word pB 10 bW).asSep ⋆ frame) ∧
       fe2625Val (fun i => outW i.val) % p25519 =
         (fe2625Val (fun i => aW i.val) * fe2625Val (fun i => bW i.val)) % p25519 ∧
-      Fe2625TightBound (fun i => outW i.val) := by
-  obtain ⟨st', stackW', outW, hB, hLog, hPc', hSp', hCal, hMem', hSpec, hMod, _⟩ :=
-    bao1xBoot0_fe2625_mul_mod_p25519 env st frame spBase pOut pA pB stackW outInit aW bW ra
-      hPc hSp hA0 hA1 hA2 hRa hRaAl hV0 hV1 hV2 hV3
-      (fe2625TightBound_lt27 hAT) (fe2625TightBound_lt27 hBT) hMem
-  have hOutFn : (fun i : Fin 10 => outW i.val) =
-      dalekMulSpec (fun i => aW i.val) (fun i => bW i.val) := funext hSpec
-  exact ⟨st', stackW', outW, hB, hLog, hPc', hSp', hCal, hMem', hMod,
-    by rw [hOutFn]; exact dalekReduceSpec63_tight _⟩
+      Fe2625TightBound (fun i => outW i.val) :=
+  fe2625_mul_bnd27 env st frame spBase pOut pA pB stackW outInit aW bW ra
+    hPc hSp hA0 hA1 hA2 hRa hRaAl hV0 hV1 hV2 hV3
+    (fe2625TightBound_lt27 hAT) (fe2625TightBound_lt27 hBT) hMem
 
 
 /-! ## 2. `FieldElement2625::ct_eq` (`0x6000_f0ac`, 1,389 `Boot0Steps` → CT Field Equality) -/
@@ -1069,14 +1134,16 @@ private theorem chk_as_ext_3 : boot0CheckTrace tr_as_ext_3 := by decide
 private theorem chk_as_ext_4 : boot0CheckTrace tr_as_ext_4 := by decide
 
 /-- **Machine-Code Proof of `CompletedPoint::as_projective` (`0x6001_0db8`) Directly on
-`bao1x-boot0.img`:**
-Executes `3,792` branchless `Boot0Steps` (2 direct calls + 1 tail-call to `fe2625_mul`), emits
-ZERO MMIO events, restores `sp` and ALL callee-saved registers `s0..s11`, returns to `ra`, and
-writes `(X*T, Y*Z, Z*T) mod p25519` with `Fe2625TightBound` on all 3 output coordinates. -/
-public theorem bao1xBoot0_completedPoint_as_projective_correct (env : MmioEnv 32)
+`bao1x-boot0.img` (Generalized `Fe2625MulBoundsOk` Input Bounds):**
+Covers `proj_double` (`< 2^27`), `ed_add_niels` (`Z < 3 * 2^26`), and `ed_sub_niels`
+(`T < 3 * 2^26`) directly without re-reduction! -/
+public theorem bao1xBoot0_completedPoint_as_projective_gen (env : MmioEnv 32)
     (st : MmioState 32) (frame : Mem 32 → Prop)
     (spBase pOut pIn ra : BitVec 32)
     (stackW outX0 outY0 outZ0 inX inY inZ inT : Nat → BitVec 32)
+    {Bx By Bz Bt : Nat}
+    (hOkXT : Fe2625MulBoundsOk Bx Bt) (hOkYZ : Fe2625MulBoundsOk By Bz)
+    (hOkZT : Fe2625MulBoundsOk Bz Bt)
     (hPc : st.mach.pc = pc64 PC_COMPLETED_AS_PROJ)
     (hSp : st.mach.data.regs.get .sp = spBase + 912#32)
     (hA0 : st.mach.data.regs.get .a0 = pOut) (hA1 : st.mach.data.regs.get .a1 = pIn)
@@ -1089,8 +1156,8 @@ public theorem bao1xBoot0_completedPoint_as_projective_correct (env : MmioEnv 32
     (hIYV : (CryptoRegionV2.word (pIn + 40#32) 10 inY).Valid)
     (hIZV : (CryptoRegionV2.word (pIn + 80#32) 10 inZ).Valid)
     (hITV : (CryptoRegionV2.word (pIn + 120#32) 10 inT).Valid)
-    (hXT : Fe2625TightBound (fun i => inX i.val)) (hYT : Fe2625TightBound (fun i => inY i.val))
-    (hZT : Fe2625TightBound (fun i => inZ i.val)) (hTT : Fe2625TightBound (fun i => inT i.val))
+    (hXT : ∀ i < 10, (inX i).toNat < Bx) (hYT : ∀ i < 10, (inY i).toNat < By)
+    (hZT : ∀ i < 10, (inZ i).toNat < Bz) (hTT : ∀ i < 10, (inT i).toNat < Bt)
     (hMem : (st.mach.data.dmem =⋆
       (CryptoRegionV2.word spBase 228 stackW).asSep ⋆
       (CryptoRegionV2.word pOut 10 outX0).asSep ⋆
@@ -1189,7 +1256,8 @@ public theorem bao1xBoot0_completedPoint_as_projective_correct (env : MmioEnv 32
     (CryptoRegionV2.word (pIn + 40#32) 10 inY).asSep ⋆
     (CryptoRegionV2.word (pIn + 80#32) 10 inZ).asSep ⋆ frame
   obtain ⟨st2, stW2, outX, hB2, hL2, h2Pc, h2Sp, h2CalF, hM2, hXMod, hXT'⟩ :=
-    fe2625_mul_tight env st1 fP1 spBase pOut pIn (pIn + 120#32) stackW outX0 inX inT 0x60010dd4#32
+    fe2625_mul_gen env st1 fP1 spBase pOut pIn (pIn + 120#32) stackW outX0 inX inT 0x60010dd4#32
+      hOkXT
       (hP1.trans (congrArg pc64 (congrArg Prod.fst hE1)))
       (((hR1 .sp).1.trans (congrArg (fun t => t.2.1) hE1)).trans (BitVec.add_zero spF))
       ((hR1 .a0).1.trans (congrArg (fun t => t.2.2.1) hE1))
@@ -1226,9 +1294,8 @@ public theorem bao1xBoot0_completedPoint_as_projective_correct (env : MmioEnv 32
     (CryptoRegionV2.word pIn 10 inX).asSep ⋆
     (CryptoRegionV2.word (pIn + 120#32) 10 inT).asSep ⋆ frame
   obtain ⟨st4, stW4, outY, hB4, hL4, h4Pc, h4Sp, h4CalF, hM4, hYMod, hYT'⟩ :=
-    fe2625_mul_tight env st3 fP2 spBase (pOut + 40#32) (pIn + 40#32) (pIn + 80#32) stW2 outY0
-      inY inZ
-      0x60010dea#32
+    fe2625_mul_gen env st3 fP2 spBase (pOut + 40#32) (pIn + 40#32) (pIn + 80#32) stW2 outY0
+      inY inZ 0x60010dea#32 hOkYZ
       (hP3.trans (congrArg pc64 (congrArg Prod.fst hE3)))
       ((hR3 .sp).1.trans ((congrArg (fun t => t.2.1) hE3).trans h2Sp))
       ((hR3 .a0).1.trans ((congrArg (fun t => t.2.2.1) hE3).trans (by dsimp only; rw [h2S1])))
@@ -1300,8 +1367,8 @@ public theorem bao1xBoot0_completedPoint_as_projective_correct (env : MmioEnv 32
         show BitVec.ofNat 32 (4 * 4) = 16#32 from rfl] at hm
     exact sep_ac (by dsimp only [fPTail]; ac_rfl) hm
   obtain ⟨st6, stW6, outZ, hB6, hL6, h6Pc, h6Sp, h6CalF, hM6, hZMod, hZT'⟩ :=
-    fe2625_mul_tight env st5 fPTail (spBase + 16#32) (pOut + 80#32) (pIn + 80#32) (pIn + 120#32)
-      (fun i => stAll5 (4 + i)) outZ0 inZ inT ra
+    fe2625_mul_gen env st5 fPTail (spBase + 16#32) (pOut + 80#32) (pIn + 80#32) (pIn + 120#32)
+      (fun i => stAll5 (4 + i)) outZ0 inZ inT ra hOkZT
       (hP5.trans (congrArg pc64 (congrArg Prod.fst hE5)))
       (((hR5 .sp).1.trans (congrArg (fun t => t.2.1) hE5)).trans (hSpAdd.trans hTailSp.symm))
       ((hR5 .a0).1.trans ((congrArg (fun t => t.2.2.1) hE5).trans
@@ -1333,10 +1400,121 @@ public theorem bao1xBoot0_completedPoint_as_projective_correct (env : MmioEnv 32
     fun r hr => (h6CalF r hr).trans (calleeRegs_to_forall h5Cal r hr),
     hFinalMem, hXMod, hYMod, hZMod, hXT', hYT', hZT'⟩
 
+/-- `< 2 ^ 27` uniform-bound corollary of `bao1xBoot0_completedPoint_as_projective_gen`. -/
+public theorem bao1xBoot0_completedPoint_as_projective_bnd27 (env : MmioEnv 32)
+    (st : MmioState 32) (frame : Mem 32 → Prop)
+    (spBase pOut pIn ra : BitVec 32)
+    (stackW outX0 outY0 outZ0 inX inY inZ inT : Nat → BitVec 32)
+    (hPc : st.mach.pc = pc64 PC_COMPLETED_AS_PROJ)
+    (hSp : st.mach.data.regs.get .sp = spBase + 912#32)
+    (hA0 : st.mach.data.regs.get .a0 = pOut) (hA1 : st.mach.data.regs.get .a1 = pIn)
+    (hRa : st.mach.data.regs.get .ra = ra) (hRaAl : ra.toNat % 2 = 0)
+    (hSpVal : (CryptoRegionV2.word spBase 228 stackW).Valid)
+    (hOXV : (CryptoRegionV2.word pOut 10 outX0).Valid)
+    (hOYV : (CryptoRegionV2.word (pOut + 40#32) 10 outY0).Valid)
+    (hOZV : (CryptoRegionV2.word (pOut + 80#32) 10 outZ0).Valid)
+    (hIXV : (CryptoRegionV2.word pIn 10 inX).Valid)
+    (hIYV : (CryptoRegionV2.word (pIn + 40#32) 10 inY).Valid)
+    (hIZV : (CryptoRegionV2.word (pIn + 80#32) 10 inZ).Valid)
+    (hITV : (CryptoRegionV2.word (pIn + 120#32) 10 inT).Valid)
+    (hXT : ∀ i < 10, (inX i).toNat < 2 ^ 27) (hYT : ∀ i < 10, (inY i).toNat < 2 ^ 27)
+    (hZT : ∀ i < 10, (inZ i).toNat < 2 ^ 27) (hTT : ∀ i < 10, (inT i).toNat < 2 ^ 27)
+    (hMem : (st.mach.data.dmem =⋆
+      (CryptoRegionV2.word spBase 228 stackW).asSep ⋆
+      (CryptoRegionV2.word pOut 10 outX0).asSep ⋆
+      (CryptoRegionV2.word (pOut + 40#32) 10 outY0).asSep ⋆
+      (CryptoRegionV2.word (pOut + 80#32) 10 outZ0).asSep ⋆
+      (CryptoRegionV2.word pIn 10 inX).asSep ⋆
+      (CryptoRegionV2.word (pIn + 40#32) 10 inY).asSep ⋆
+      (CryptoRegionV2.word (pIn + 80#32) 10 inZ).asSep ⋆
+      (CryptoRegionV2.word (pIn + 120#32) 10 inT).asSep ⋆ frame)) :
+    ∃ (k : Nat) (st' : MmioState 32) (stackW' outX outY outZ : Nat → BitVec 32),
+      Boot0Steps env k st st' ∧ st'.mmioLog = st.mmioLog ∧ st'.mach.pc = pc64 ra ∧
+      st'.mach.data.regs.get .sp = spBase + 912#32 ∧
+      (∀ r ∈ rvCalleeSaved, st'.mach.data.regs.get r = st.mach.data.regs.get r) ∧
+      (st'.mach.data.dmem =⋆
+        (CryptoRegionV2.word spBase 228 stackW').asSep ⋆
+        (CryptoRegionV2.word pOut 10 outX).asSep ⋆
+        (CryptoRegionV2.word (pOut + 40#32) 10 outY).asSep ⋆
+        (CryptoRegionV2.word (pOut + 80#32) 10 outZ).asSep ⋆
+        (CryptoRegionV2.word pIn 10 inX).asSep ⋆
+        (CryptoRegionV2.word (pIn + 40#32) 10 inY).asSep ⋆
+        (CryptoRegionV2.word (pIn + 80#32) 10 inZ).asSep ⋆
+        (CryptoRegionV2.word (pIn + 120#32) 10 inT).asSep ⋆ frame) ∧
+      fe2625Val (fun i => outX i.val) % p25519 =
+        (fe2625Val (fun i => inX i.val) * fe2625Val (fun i => inT i.val)) % p25519 ∧
+      fe2625Val (fun i => outY i.val) % p25519 =
+        (fe2625Val (fun i => inY i.val) * fe2625Val (fun i => inZ i.val)) % p25519 ∧
+      fe2625Val (fun i => outZ i.val) % p25519 =
+        (fe2625Val (fun i => inZ i.val) * fe2625Val (fun i => inT i.val)) % p25519 ∧
+      Fe2625TightBound (fun i => outX i.val) ∧ Fe2625TightBound (fun i => outY i.val) ∧
+      Fe2625TightBound (fun i => outZ i.val) :=
+  bao1xBoot0_completedPoint_as_projective_gen env st frame spBase pOut pIn ra stackW outX0
+    outY0 outZ0 inX inY inZ inT ⟨by decide, by decide, by decide⟩
+    ⟨by decide, by decide, by decide⟩ ⟨by decide, by decide, by decide⟩
+    hPc hSp hA0 hA1 hRa hRaAl hSpVal hOXV hOYV hOZV hIXV hIYV hIZV hITV hXT hYT hZT hTT hMem
+
+/-- Backward-compatible `Fe2625TightBound` corollary of
+`bao1xBoot0_completedPoint_as_projective_bnd27`. -/
+public theorem bao1xBoot0_completedPoint_as_projective_correct (env : MmioEnv 32)
+    (st : MmioState 32) (frame : Mem 32 → Prop)
+    (spBase pOut pIn ra : BitVec 32)
+    (stackW outX0 outY0 outZ0 inX inY inZ inT : Nat → BitVec 32)
+    (hPc : st.mach.pc = pc64 PC_COMPLETED_AS_PROJ)
+    (hSp : st.mach.data.regs.get .sp = spBase + 912#32)
+    (hA0 : st.mach.data.regs.get .a0 = pOut) (hA1 : st.mach.data.regs.get .a1 = pIn)
+    (hRa : st.mach.data.regs.get .ra = ra) (hRaAl : ra.toNat % 2 = 0)
+    (hSpVal : (CryptoRegionV2.word spBase 228 stackW).Valid)
+    (hOXV : (CryptoRegionV2.word pOut 10 outX0).Valid)
+    (hOYV : (CryptoRegionV2.word (pOut + 40#32) 10 outY0).Valid)
+    (hOZV : (CryptoRegionV2.word (pOut + 80#32) 10 outZ0).Valid)
+    (hIXV : (CryptoRegionV2.word pIn 10 inX).Valid)
+    (hIYV : (CryptoRegionV2.word (pIn + 40#32) 10 inY).Valid)
+    (hIZV : (CryptoRegionV2.word (pIn + 80#32) 10 inZ).Valid)
+    (hITV : (CryptoRegionV2.word (pIn + 120#32) 10 inT).Valid)
+    (hXT : Fe2625TightBound (fun i => inX i.val)) (hYT : Fe2625TightBound (fun i => inY i.val))
+    (hZT : Fe2625TightBound (fun i => inZ i.val)) (hTT : Fe2625TightBound (fun i => inT i.val))
+    (hMem : (st.mach.data.dmem =⋆
+      (CryptoRegionV2.word spBase 228 stackW).asSep ⋆
+      (CryptoRegionV2.word pOut 10 outX0).asSep ⋆
+      (CryptoRegionV2.word (pOut + 40#32) 10 outY0).asSep ⋆
+      (CryptoRegionV2.word (pOut + 80#32) 10 outZ0).asSep ⋆
+      (CryptoRegionV2.word pIn 10 inX).asSep ⋆
+      (CryptoRegionV2.word (pIn + 40#32) 10 inY).asSep ⋆
+      (CryptoRegionV2.word (pIn + 80#32) 10 inZ).asSep ⋆
+      (CryptoRegionV2.word (pIn + 120#32) 10 inT).asSep ⋆ frame)) :
+    ∃ (k : Nat) (st' : MmioState 32) (stackW' outX outY outZ : Nat → BitVec 32),
+      Boot0Steps env k st st' ∧ st'.mmioLog = st.mmioLog ∧ st'.mach.pc = pc64 ra ∧
+      st'.mach.data.regs.get .sp = spBase + 912#32 ∧
+      (∀ r ∈ rvCalleeSaved, st'.mach.data.regs.get r = st.mach.data.regs.get r) ∧
+      (st'.mach.data.dmem =⋆
+        (CryptoRegionV2.word spBase 228 stackW').asSep ⋆
+        (CryptoRegionV2.word pOut 10 outX).asSep ⋆
+        (CryptoRegionV2.word (pOut + 40#32) 10 outY).asSep ⋆
+        (CryptoRegionV2.word (pOut + 80#32) 10 outZ).asSep ⋆
+        (CryptoRegionV2.word pIn 10 inX).asSep ⋆
+        (CryptoRegionV2.word (pIn + 40#32) 10 inY).asSep ⋆
+        (CryptoRegionV2.word (pIn + 80#32) 10 inZ).asSep ⋆
+        (CryptoRegionV2.word (pIn + 120#32) 10 inT).asSep ⋆ frame) ∧
+      fe2625Val (fun i => outX i.val) % p25519 =
+        (fe2625Val (fun i => inX i.val) * fe2625Val (fun i => inT i.val)) % p25519 ∧
+      fe2625Val (fun i => outY i.val) % p25519 =
+        (fe2625Val (fun i => inY i.val) * fe2625Val (fun i => inZ i.val)) % p25519 ∧
+      fe2625Val (fun i => outZ i.val) % p25519 =
+        (fe2625Val (fun i => inZ i.val) * fe2625Val (fun i => inT i.val)) % p25519 ∧
+      Fe2625TightBound (fun i => outX i.val) ∧ Fe2625TightBound (fun i => outY i.val) ∧
+      Fe2625TightBound (fun i => outZ i.val) :=
+  bao1xBoot0_completedPoint_as_projective_bnd27 env st frame spBase pOut pIn ra stackW outX0
+    outY0 outZ0 inX inY inZ inT hPc hSp hA0 hA1 hRa hRaAl hSpVal hOXV hOYV hOZV hIXV hIYV hIZV
+    hITV (fe2625TightBound_lt27 hXT) (fe2625TightBound_lt27 hYT) (fe2625TightBound_lt27 hZT)
+    (fe2625TightBound_lt27 hTT) hMem
+
 private theorem completedPoint_as_ext_p12 (env : MmioEnv 32)
     (st : MmioState 32) (frame : Mem 32 → Prop)
     (spBase pOut pIn ra : BitVec 32)
     (stackW outX0 outY0 outZ0 outT0 inX inY inZ inT : Nat → BitVec 32)
+    {Bx By Bz Bt : Nat}
+    (hOkXT : Fe2625MulBoundsOk Bx Bt) (hOkYZ : Fe2625MulBoundsOk By Bz)
     (hPc : st.mach.pc = pc64 PC_COMPLETED_AS_EXT)
     (hSp : st.mach.data.regs.get .sp = spBase + 928#32)
     (hA0 : st.mach.data.regs.get .a0 = pOut) (hA1 : st.mach.data.regs.get .a1 = pIn)
@@ -1348,8 +1526,8 @@ private theorem completedPoint_as_ext_p12 (env : MmioEnv 32)
     (hIYV : (CryptoRegionV2.word (pIn + 40#32) 10 inY).Valid)
     (hIZV : (CryptoRegionV2.word (pIn + 80#32) 10 inZ).Valid)
     (hITV : (CryptoRegionV2.word (pIn + 120#32) 10 inT).Valid)
-    (hXT : Fe2625TightBound (fun i => inX i.val)) (hYT : Fe2625TightBound (fun i => inY i.val))
-    (hZT : Fe2625TightBound (fun i => inZ i.val)) (hTT : Fe2625TightBound (fun i => inT i.val))
+    (hXT : ∀ i < 10, (inX i).toNat < Bx) (hYT : ∀ i < 10, (inY i).toNat < By)
+    (hZT : ∀ i < 10, (inZ i).toNat < Bz) (hTT : ∀ i < 10, (inT i).toNat < Bt)
     (hMem : (st.mach.data.dmem =⋆
       (CryptoRegionV2.word spBase 232 stackW).asSep ⋆
       (CryptoRegionV2.word pOut 10 outX0).asSep ⋆
@@ -1453,7 +1631,8 @@ private theorem completedPoint_as_ext_p12 (env : MmioEnv 32)
     (CryptoRegionV2.word (pIn + 40#32) 10 inY).asSep ⋆
     (CryptoRegionV2.word (pIn + 80#32) 10 inZ).asSep ⋆ frame
   obtain ⟨st2, stW2, outX, hB2, hL2, h2Pc, h2Sp, h2CalF, hM2, hXMod, hXT'⟩ :=
-    fe2625_mul_tight env st1 fE1 spBase pOut pIn (pIn + 120#32) stackW outX0 inX inT 0x60010f8a#32
+    fe2625_mul_gen env st1 fE1 spBase pOut pIn (pIn + 120#32) stackW outX0 inX inT 0x60010f8a#32
+      hOkXT
       (hP1.trans (congrArg pc64 (congrArg Prod.fst hE1)))
       (((hR1 .sp).1.trans (congrArg (fun t => t.2.1) hE1)).trans (BitVec.add_zero spF))
       ((hR1 .a0).1.trans (congrArg (fun t => t.2.2.1) hE1))
@@ -1494,9 +1673,8 @@ private theorem completedPoint_as_ext_p12 (env : MmioEnv 32)
     (CryptoRegionV2.word pIn 10 inX).asSep ⋆
     (CryptoRegionV2.word (pIn + 120#32) 10 inT).asSep ⋆ frame
   obtain ⟨st4, stW4, outY, hB4, hL4, h4Pc, h4Sp, h4CalF, hM4, hYMod, hYT'⟩ :=
-    fe2625_mul_tight env st3 fE2 spBase (pOut + 40#32) (pIn + 40#32) (pIn + 80#32) stW2 outY0
-      inY inZ
-      0x60010fa2#32
+    fe2625_mul_gen env st3 fE2 spBase (pOut + 40#32) (pIn + 40#32) (pIn + 80#32) stW2 outY0
+      inY inZ 0x60010fa2#32 hOkYZ
       (hP3.trans (congrArg pc64 (congrArg Prod.fst hE3)))
       ((hR3 .sp).1.trans ((congrArg (fun t => t.2.1) hE3).trans h2Sp))
       ((hR3 .a0).1.trans ((congrArg (fun t => t.2.2.1) hE3).trans (by dsimp only; rw [h2S1])))
@@ -1517,14 +1695,16 @@ private theorem completedPoint_as_ext_p12 (env : MmioEnv 32)
     hXMod, hYMod, hXT', hYT'⟩
 
 /-- **Machine-Code Proof of `CompletedPoint::as_extended` (`0x6001_0f6a`) Directly on
-`bao1x-boot0.img`:**
-Executes `5,057` branchless `Boot0Steps` (3 direct calls + 1 tail-call to `fe2625_mul`), emits
-ZERO MMIO events, restores `sp` and ALL callee-saved registers `s0..s11`, returns to `ra`, and
-writes `(X*T, Y*Z, Z*T, X*Y) mod p25519` with `Fe2625TightBound` on all 4 output coordinates. -/
-public theorem bao1xBoot0_completedPoint_as_extended_correct (env : MmioEnv 32)
+`bao1x-boot0.img` (Generalized `Fe2625MulBoundsOk` Input Bounds):**
+Covers `proj_double` (`< 2^27`), `ed_add_niels` (`Z < 3 * 2^26`), and `ed_sub_niels`
+(`T < 3 * 2^26`) directly without re-reduction! -/
+public theorem bao1xBoot0_completedPoint_as_extended_gen (env : MmioEnv 32)
     (st : MmioState 32) (frame : Mem 32 → Prop)
     (spBase pOut pIn ra : BitVec 32)
     (stackW outX0 outY0 outZ0 outT0 inX inY inZ inT : Nat → BitVec 32)
+    {Bx By Bz Bt : Nat}
+    (hOkXT : Fe2625MulBoundsOk Bx Bt) (hOkYZ : Fe2625MulBoundsOk By Bz)
+    (hOkZT : Fe2625MulBoundsOk Bz Bt) (hOkXY : Fe2625MulBoundsOk Bx By)
     (hPc : st.mach.pc = pc64 PC_COMPLETED_AS_EXT)
     (hSp : st.mach.data.regs.get .sp = spBase + 928#32)
     (hA0 : st.mach.data.regs.get .a0 = pOut) (hA1 : st.mach.data.regs.get .a1 = pIn)
@@ -1538,8 +1718,8 @@ public theorem bao1xBoot0_completedPoint_as_extended_correct (env : MmioEnv 32)
     (hIYV : (CryptoRegionV2.word (pIn + 40#32) 10 inY).Valid)
     (hIZV : (CryptoRegionV2.word (pIn + 80#32) 10 inZ).Valid)
     (hITV : (CryptoRegionV2.word (pIn + 120#32) 10 inT).Valid)
-    (hXT : Fe2625TightBound (fun i => inX i.val)) (hYT : Fe2625TightBound (fun i => inY i.val))
-    (hZT : Fe2625TightBound (fun i => inZ i.val)) (hTT : Fe2625TightBound (fun i => inT i.val))
+    (hXT : ∀ i < 10, (inX i).toNat < Bx) (hYT : ∀ i < 10, (inY i).toNat < By)
+    (hZT : ∀ i < 10, (inZ i).toNat < Bz) (hTT : ∀ i < 10, (inT i).toNat < Bt)
     (hMem : (st.mach.data.dmem =⋆
       (CryptoRegionV2.word spBase 232 stackW).asSep ⋆
       (CryptoRegionV2.word pOut 10 outX0).asSep ⋆
@@ -1583,7 +1763,8 @@ public theorem bao1xBoot0_completedPoint_as_extended_correct (env : MmioEnv 32)
   obtain ⟨k14, st4, stW4, fW1, outX, outY, hB14, hL14, h4Pc, h4Sp, h4Cal,
       h1S4, h1S3, h1S2, h1S1, h1S0, h1RaS, hM4, hXMod, hYMod, hXT', hYT'⟩ :=
     completedPoint_as_ext_p12 env st frame spBase pOut pIn ra stackW outX0 outY0 outZ0 outT0
-      inX inY inZ inT hPc hSp hA0 hA1 hRa hSpVal hOXV hOYV hIXV hIYV hIZV hITV hXT hYT hZT hTT hMem
+      inX inY inZ inT hOkXT hOkYZ hPc hSp hA0 hA1 hRa hSpVal hOXV hOYV hIXV hIYV hIZV hITV
+      hXT hYT hZT hTT hMem
   -- 3. tr_as_ext_3 -> mul(pOut+80, pIn+80, pIn+120)
   obtain ⟨_, st5, hB5, hL5, ⟨hP5, hR5, hM5⟩, hE5⟩ :=
     symV2_ckpt env tr_as_ext_3 chk_as_ext_3
@@ -1608,9 +1789,8 @@ public theorem bao1xBoot0_completedPoint_as_extended_correct (env : MmioEnv 32)
     (CryptoRegionV2.word pIn 10 inX).asSep ⋆
     (CryptoRegionV2.word (pIn + 40#32) 10 inY).asSep ⋆ frame
   obtain ⟨st6, stW6, outZ, hB6, hL6, h6Pc, h6Sp, h6CalF, hM6, hZMod, hZT'⟩ :=
-    fe2625_mul_tight env st5 fE3 spBase (pOut + 80#32) (pIn + 80#32) (pIn + 120#32) stW4 outZ0
-      inZ inT
-      0x60010fb2#32
+    fe2625_mul_gen env st5 fE3 spBase (pOut + 80#32) (pIn + 80#32) (pIn + 120#32) stW4 outZ0
+      inZ inT 0x60010fb2#32 hOkZT
       (hP5.trans (congrArg pc64 (congrArg Prod.fst hE5)))
       ((hR5 .sp).1.trans ((congrArg (fun t => t.2.1) hE5).trans h4Sp))
       ((hR5 .a0).1.trans ((congrArg (fun t => t.2.2.1) hE5).trans
@@ -1693,8 +1873,8 @@ public theorem bao1xBoot0_completedPoint_as_extended_correct (env : MmioEnv 32)
         show BitVec.ofNat 32 (4 * 8) = 32#32 from rfl] at hm
     exact sep_ac (by dsimp only [fETail]; ac_rfl) hm
   obtain ⟨st8, stW8, outT, hB8, hL8, h8Pc, h8Sp, h8CalF, hM8, hTMod, hTT'⟩ :=
-    fe2625_mul_tight env st7 fETail (spBase + 32#32) (pOut + 120#32) pIn (pIn + 40#32)
-      (fun i => stAll7 (8 + i)) outT0 inX inY ra
+    fe2625_mul_gen env st7 fETail (spBase + 32#32) (pOut + 120#32) pIn (pIn + 40#32)
+      (fun i => stAll7 (8 + i)) outT0 inX inY ra hOkXY
       (hP7.trans (congrArg pc64 (congrArg Prod.fst hE7)))
       (((hR7 .sp).1.trans (congrArg (fun t => t.2.1) hE7)).trans (hSpAdd.trans hTailSp.symm))
       ((hR7 .a0).1.trans ((congrArg (fun t => t.2.2.1) hE7).trans
@@ -1726,5 +1906,125 @@ public theorem bao1xBoot0_completedPoint_as_extended_correct (env : MmioEnv 32)
     h8Pc, h8Sp.trans hTailSp,
     fun r hr => (h8CalF r hr).trans (calleeRegs_to_forall h7Cal r hr),
     hFinalMem, hXMod, hYMod, hZMod, hTMod, hXT', hYT', hZT', hTT'⟩
+
+/-- `< 2 ^ 27` uniform-bound corollary of `bao1xBoot0_completedPoint_as_extended_gen`. -/
+public theorem bao1xBoot0_completedPoint_as_extended_bnd27 (env : MmioEnv 32)
+    (st : MmioState 32) (frame : Mem 32 → Prop)
+    (spBase pOut pIn ra : BitVec 32)
+    (stackW outX0 outY0 outZ0 outT0 inX inY inZ inT : Nat → BitVec 32)
+    (hPc : st.mach.pc = pc64 PC_COMPLETED_AS_EXT)
+    (hSp : st.mach.data.regs.get .sp = spBase + 928#32)
+    (hA0 : st.mach.data.regs.get .a0 = pOut) (hA1 : st.mach.data.regs.get .a1 = pIn)
+    (hRa : st.mach.data.regs.get .ra = ra) (hRaAl : ra.toNat % 2 = 0)
+    (hSpVal : (CryptoRegionV2.word spBase 232 stackW).Valid)
+    (hOXV : (CryptoRegionV2.word pOut 10 outX0).Valid)
+    (hOYV : (CryptoRegionV2.word (pOut + 40#32) 10 outY0).Valid)
+    (hOZV : (CryptoRegionV2.word (pOut + 80#32) 10 outZ0).Valid)
+    (hOTV : (CryptoRegionV2.word (pOut + 120#32) 10 outT0).Valid)
+    (hIXV : (CryptoRegionV2.word pIn 10 inX).Valid)
+    (hIYV : (CryptoRegionV2.word (pIn + 40#32) 10 inY).Valid)
+    (hIZV : (CryptoRegionV2.word (pIn + 80#32) 10 inZ).Valid)
+    (hITV : (CryptoRegionV2.word (pIn + 120#32) 10 inT).Valid)
+    (hXT : ∀ i < 10, (inX i).toNat < 2 ^ 27) (hYT : ∀ i < 10, (inY i).toNat < 2 ^ 27)
+    (hZT : ∀ i < 10, (inZ i).toNat < 2 ^ 27) (hTT : ∀ i < 10, (inT i).toNat < 2 ^ 27)
+    (hMem : (st.mach.data.dmem =⋆
+      (CryptoRegionV2.word spBase 232 stackW).asSep ⋆
+      (CryptoRegionV2.word pOut 10 outX0).asSep ⋆
+      (CryptoRegionV2.word (pOut + 40#32) 10 outY0).asSep ⋆
+      (CryptoRegionV2.word (pOut + 80#32) 10 outZ0).asSep ⋆
+      (CryptoRegionV2.word (pOut + 120#32) 10 outT0).asSep ⋆
+      (CryptoRegionV2.word pIn 10 inX).asSep ⋆
+      (CryptoRegionV2.word (pIn + 40#32) 10 inY).asSep ⋆
+      (CryptoRegionV2.word (pIn + 80#32) 10 inZ).asSep ⋆
+      (CryptoRegionV2.word (pIn + 120#32) 10 inT).asSep ⋆ frame)) :
+    ∃ (k : Nat) (st' : MmioState 32) (stackW' outX outY outZ outT : Nat → BitVec 32),
+      Boot0Steps env k st st' ∧ st'.mmioLog = st.mmioLog ∧ st'.mach.pc = pc64 ra ∧
+      st'.mach.data.regs.get .sp = spBase + 928#32 ∧
+      (∀ r ∈ rvCalleeSaved, st'.mach.data.regs.get r = st.mach.data.regs.get r) ∧
+      (st'.mach.data.dmem =⋆
+        (CryptoRegionV2.word spBase 232 stackW').asSep ⋆
+        (CryptoRegionV2.word pOut 10 outX).asSep ⋆
+        (CryptoRegionV2.word (pOut + 40#32) 10 outY).asSep ⋆
+        (CryptoRegionV2.word (pOut + 80#32) 10 outZ).asSep ⋆
+        (CryptoRegionV2.word (pOut + 120#32) 10 outT).asSep ⋆
+        (CryptoRegionV2.word pIn 10 inX).asSep ⋆
+        (CryptoRegionV2.word (pIn + 40#32) 10 inY).asSep ⋆
+        (CryptoRegionV2.word (pIn + 80#32) 10 inZ).asSep ⋆
+        (CryptoRegionV2.word (pIn + 120#32) 10 inT).asSep ⋆ frame) ∧
+      fe2625Val (fun i => outX i.val) % p25519 =
+        (fe2625Val (fun i => inX i.val) * fe2625Val (fun i => inT i.val)) % p25519 ∧
+      fe2625Val (fun i => outY i.val) % p25519 =
+        (fe2625Val (fun i => inY i.val) * fe2625Val (fun i => inZ i.val)) % p25519 ∧
+      fe2625Val (fun i => outZ i.val) % p25519 =
+        (fe2625Val (fun i => inZ i.val) * fe2625Val (fun i => inT i.val)) % p25519 ∧
+      fe2625Val (fun i => outT i.val) % p25519 =
+        (fe2625Val (fun i => inX i.val) * fe2625Val (fun i => inY i.val)) % p25519 ∧
+      Fe2625TightBound (fun i => outX i.val) ∧ Fe2625TightBound (fun i => outY i.val) ∧
+      Fe2625TightBound (fun i => outZ i.val) ∧ Fe2625TightBound (fun i => outT i.val) :=
+  bao1xBoot0_completedPoint_as_extended_gen env st frame spBase pOut pIn ra stackW outX0 outY0
+    outZ0 outT0 inX inY inZ inT ⟨by decide, by decide, by decide⟩
+    ⟨by decide, by decide, by decide⟩ ⟨by decide, by decide, by decide⟩
+    ⟨by decide, by decide, by decide⟩ hPc hSp hA0 hA1 hRa hRaAl hSpVal hOXV hOYV hOZV hOTV
+    hIXV hIYV hIZV hITV hXT hYT hZT hTT hMem
+
+/-- Backward-compatible `Fe2625TightBound` corollary of
+`bao1xBoot0_completedPoint_as_extended_bnd27`. -/
+public theorem bao1xBoot0_completedPoint_as_extended_correct (env : MmioEnv 32)
+    (st : MmioState 32) (frame : Mem 32 → Prop)
+    (spBase pOut pIn ra : BitVec 32)
+    (stackW outX0 outY0 outZ0 outT0 inX inY inZ inT : Nat → BitVec 32)
+    (hPc : st.mach.pc = pc64 PC_COMPLETED_AS_EXT)
+    (hSp : st.mach.data.regs.get .sp = spBase + 928#32)
+    (hA0 : st.mach.data.regs.get .a0 = pOut) (hA1 : st.mach.data.regs.get .a1 = pIn)
+    (hRa : st.mach.data.regs.get .ra = ra) (hRaAl : ra.toNat % 2 = 0)
+    (hSpVal : (CryptoRegionV2.word spBase 232 stackW).Valid)
+    (hOXV : (CryptoRegionV2.word pOut 10 outX0).Valid)
+    (hOYV : (CryptoRegionV2.word (pOut + 40#32) 10 outY0).Valid)
+    (hOZV : (CryptoRegionV2.word (pOut + 80#32) 10 outZ0).Valid)
+    (hOTV : (CryptoRegionV2.word (pOut + 120#32) 10 outT0).Valid)
+    (hIXV : (CryptoRegionV2.word pIn 10 inX).Valid)
+    (hIYV : (CryptoRegionV2.word (pIn + 40#32) 10 inY).Valid)
+    (hIZV : (CryptoRegionV2.word (pIn + 80#32) 10 inZ).Valid)
+    (hITV : (CryptoRegionV2.word (pIn + 120#32) 10 inT).Valid)
+    (hXT : Fe2625TightBound (fun i => inX i.val)) (hYT : Fe2625TightBound (fun i => inY i.val))
+    (hZT : Fe2625TightBound (fun i => inZ i.val)) (hTT : Fe2625TightBound (fun i => inT i.val))
+    (hMem : (st.mach.data.dmem =⋆
+      (CryptoRegionV2.word spBase 232 stackW).asSep ⋆
+      (CryptoRegionV2.word pOut 10 outX0).asSep ⋆
+      (CryptoRegionV2.word (pOut + 40#32) 10 outY0).asSep ⋆
+      (CryptoRegionV2.word (pOut + 80#32) 10 outZ0).asSep ⋆
+      (CryptoRegionV2.word (pOut + 120#32) 10 outT0).asSep ⋆
+      (CryptoRegionV2.word pIn 10 inX).asSep ⋆
+      (CryptoRegionV2.word (pIn + 40#32) 10 inY).asSep ⋆
+      (CryptoRegionV2.word (pIn + 80#32) 10 inZ).asSep ⋆
+      (CryptoRegionV2.word (pIn + 120#32) 10 inT).asSep ⋆ frame)) :
+    ∃ (k : Nat) (st' : MmioState 32) (stackW' outX outY outZ outT : Nat → BitVec 32),
+      Boot0Steps env k st st' ∧ st'.mmioLog = st.mmioLog ∧ st'.mach.pc = pc64 ra ∧
+      st'.mach.data.regs.get .sp = spBase + 928#32 ∧
+      (∀ r ∈ rvCalleeSaved, st'.mach.data.regs.get r = st.mach.data.regs.get r) ∧
+      (st'.mach.data.dmem =⋆
+        (CryptoRegionV2.word spBase 232 stackW').asSep ⋆
+        (CryptoRegionV2.word pOut 10 outX).asSep ⋆
+        (CryptoRegionV2.word (pOut + 40#32) 10 outY).asSep ⋆
+        (CryptoRegionV2.word (pOut + 80#32) 10 outZ).asSep ⋆
+        (CryptoRegionV2.word (pOut + 120#32) 10 outT).asSep ⋆
+        (CryptoRegionV2.word pIn 10 inX).asSep ⋆
+        (CryptoRegionV2.word (pIn + 40#32) 10 inY).asSep ⋆
+        (CryptoRegionV2.word (pIn + 80#32) 10 inZ).asSep ⋆
+        (CryptoRegionV2.word (pIn + 120#32) 10 inT).asSep ⋆ frame) ∧
+      fe2625Val (fun i => outX i.val) % p25519 =
+        (fe2625Val (fun i => inX i.val) * fe2625Val (fun i => inT i.val)) % p25519 ∧
+      fe2625Val (fun i => outY i.val) % p25519 =
+        (fe2625Val (fun i => inY i.val) * fe2625Val (fun i => inZ i.val)) % p25519 ∧
+      fe2625Val (fun i => outZ i.val) % p25519 =
+        (fe2625Val (fun i => inZ i.val) * fe2625Val (fun i => inT i.val)) % p25519 ∧
+      fe2625Val (fun i => outT i.val) % p25519 =
+        (fe2625Val (fun i => inX i.val) * fe2625Val (fun i => inY i.val)) % p25519 ∧
+      Fe2625TightBound (fun i => outX i.val) ∧ Fe2625TightBound (fun i => outY i.val) ∧
+      Fe2625TightBound (fun i => outZ i.val) ∧ Fe2625TightBound (fun i => outT i.val) :=
+  bao1xBoot0_completedPoint_as_extended_bnd27 env st frame spBase pOut pIn ra stackW outX0 outY0
+    outZ0 outT0 inX inY inZ inT hPc hSp hA0 hA1 hRa hRaAl hSpVal hOXV hOYV hOZV hOTV hIXV hIYV
+    hIZV hITV (fe2625TightBound_lt27 hXT) (fe2625TightBound_lt27 hYT) (fe2625TightBound_lt27 hZT)
+    (fe2625TightBound_lt27 hTT) hMem
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0

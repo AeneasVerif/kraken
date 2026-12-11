@@ -2190,16 +2190,26 @@ private theorem fe2625_mul_epilogue (env : MmioEnv 32) (st : MmioState 32)
 @[expose] def dalekMulSpec (a b : Fin 10 → BitVec 32) : Fin 10 → BitVec 32 :=
   dalekReduceSpec63 (dalekMulRawSpec a b)
 
+/-- **Generalized Algebraic Soundness (`dalekMulSpec_mod_p25519_gen`, `<= std3`):**
+For ALL 10-limb inputs satisfying `Fe2625MulBoundsOk Ba Bb` (including `(2^27, 3 * 2^26)` and
+`(3 * 2^26, 2^27)`), `dalekMulSpec a b` is exact mod `p25519` with `< 2 ^ 26` output limbs! -/
+theorem dalekMulSpec_mod_p25519_gen (a b : Fin 10 → BitVec 32) {Ba Bb : Nat}
+    (hOk : Fe2625MulBoundsOk Ba Bb)
+    (hA : ∀ i : Fin 10, (a i).toNat < Ba) (hB : ∀ i : Fin 10, (b i).toNat < Bb) :
+    fe2625Val (dalekMulSpec a b) % p25519 = (fe2625Val a * fe2625Val b) % p25519 ∧
+    ∀ i : Fin 10, (dalekMulSpec a b i).toNat < 2 ^ 26 := by
+  have hBnd := dalekMulRawSpec_lt_2_63_gen a b hOk hA hB
+  have hRed := dalekReduceSpec63_mod_p25519 (dalekMulRawSpec a b) hBnd
+  exact ⟨hRed.1.trans (dalekMulRawSpec_mod_p25519_gen a b hOk hA hB), hRed.2⟩
+
 /-- **Pure Algebraic Soundness (`dalekMulSpec_mod_p25519`, `<= std3`):**
 For ALL 10-limb inputs with `< 2 ^ 27` per limb, `dalekMulSpec a b` is exact modulo
 `p25519 = 2 ^ 255 - 19` and every output limb fits strictly below `2 ^ 26`! -/
 theorem dalekMulSpec_mod_p25519 (a b : Fin 10 → BitVec 32)
     (hA : ∀ i : Fin 10, (a i).toNat < 2 ^ 27) (hB : ∀ i : Fin 10, (b i).toNat < 2 ^ 27) :
     fe2625Val (dalekMulSpec a b) % p25519 = (fe2625Val a * fe2625Val b) % p25519 ∧
-    ∀ i : Fin 10, (dalekMulSpec a b i).toNat < 2 ^ 26 := by
-  have hBnd := dalekMulRawSpec_lt_2_63 a b hA hB
-  have hRed := dalekReduceSpec63_mod_p25519 (dalekMulRawSpec a b) hBnd
-  exact ⟨hRed.1.trans (dalekMulRawSpec_mod_p25519 a b hA hB), hRed.2⟩
+    ∀ i : Fin 10, (dalekMulSpec a b i).toNat < 2 ^ 26 :=
+  dalekMulSpec_mod_p25519_gen a b ⟨by decide, by decide, by decide⟩ hA hB
 
 private theorem wordRegionV2_valid_split {base : BitVec 32} {n1 n2 : Nat} {w : Nat → BitVec 32}
     (hN2 : 0 < n2) (hV : (CryptoRegionV2.word base (n1 + n2) w).Valid) :
@@ -2245,30 +2255,22 @@ local instance : Std.Commutative (fun P Q : Mem 32 → Prop => P ⋆ Q) :=
 private theorem sep_ac {m : Mem 32} {P Q : Mem 32 → Prop} (h : P = Q) (hm : m =⋆ P) : m =⋆ Q :=
   h ▸ hm
 
-/-- **Universal 1,255-Step Machine-Code Correctness of `FieldElement2625::mul`
-(`0x6000_f630`, `47` callers in `bao1x-boot0.img`, `<= std3`):**
-Directly on the exact `93,296`-byte `bao1x-boot0.img` binary under `Boot0Steps`, for ANY valid
-`896`-byte (`224`-word) stack, `40`-byte output buffer, and two `40`-byte input buffers with
-`∀ i < 10, (aW i).toNat < 2 ^ 27 ∧ (bW i).toNat < 2 ^ 27`, executes all `1,255` strictly
-branchless RV32IMAC instructions (`437` Phase 1 + `625` Phase 2 + `178` `fe2625_reduce` + `15`
-epilogue) with ZERO MMIO events, restores `sp` and all 12 callee-saved registers `s0..s11`,
-writes `outW i = dalekMulSpec a b i` with every output limb `< 2 ^ 26`, and proves exact
-modular multiplication `fe2625Val out % p25519 = (fe2625Val a * fe2625Val b) % p25519`! -/
-theorem bao1xBoot0_fe2625_mul_mod_p25519 (env : MmioEnv 32)
+/-- **Generalized 1,255-Step Machine-Code Correctness of `FieldElement2625::mul`
+(`0x6000_f630`, `<= std3`, arbitrary `Fe2625MulBoundsOk Ba Bb`):**
+Covers `(2^27, 2^27)`, `(2^27, 3 * 2^26)`, `(3 * 2^26, 2^27)` for direct Wave-2 composition! -/
+theorem bao1xBoot0_fe2625_mul_mod_p25519_gen (env : MmioEnv 32)
     (st : MmioState 32) (frame : Mem 32 → Prop)
     (spBase pOut pA pB : BitVec 32) (stackW outInit aW bW : Nat → BitVec 32) (ra : BitVec 32)
+    {Ba Bb : Nat} (hOk : Fe2625MulBoundsOk Ba Bb)
     (hPc : st.mach.pc = pc64 0x6000_f630#32)
     (hSp : st.mach.data.regs.get .sp = spBase + 896#32)
-    (hA0 : st.mach.data.regs.get .a0 = pOut)
-    (hA1 : st.mach.data.regs.get .a1 = pA)
+    (hA0 : st.mach.data.regs.get .a0 = pOut) (hA1 : st.mach.data.regs.get .a1 = pA)
     (hA2 : st.mach.data.regs.get .a2 = pB)
     (hRa : st.mach.data.regs.get .ra = ra) (hRaAl : ra.toNat % 2 = 0)
     (hStV : (CryptoRegionV2.word spBase 224 stackW).Valid)
     (hOutV : (CryptoRegionV2.word pOut 10 outInit).Valid)
-    (hAV : (CryptoRegionV2.word pA 10 aW).Valid)
-    (hBV : (CryptoRegionV2.word pB 10 bW).Valid)
-    (hABnd : ∀ i < 10, (aW i).toNat < 2 ^ 27)
-    (hBBnd : ∀ i < 10, (bW i).toNat < 2 ^ 27)
+    (hAV : (CryptoRegionV2.word pA 10 aW).Valid) (hBV : (CryptoRegionV2.word pB 10 bW).Valid)
+    (hABnd : ∀ i < 10, (aW i).toNat < Ba) (hBBnd : ∀ i < 10, (bW i).toNat < Bb)
     (hMem : st.mach.data.dmem =⋆
       (CryptoRegionV2.word spBase 224 stackW).asSep ⋆
       (CryptoRegionV2.word pOut 10 outInit).asSep ⋆
@@ -2375,12 +2377,46 @@ theorem bao1xBoot0_fe2625_mul_mod_p25519 (env : MmioEnv 32)
       (CryptoRegionV2.word pB 10 bW).asSep ⋆ frame := by
     rw [← wordRegionV2_merge spBase 8 216 stackW8' sw216 (by decide)]
     exact sep_ac (by ac_rfl) hMem4
-  have hAlg := dalekMulSpec_mod_p25519 a b
+  have hAlg := dalekMulSpec_mod_p25519_gen a b hOk
     (fun i => hABnd i.val i.isLt) (fun i => hBBnd i.val i.isLt)
   have hOutFn : (fun i : Fin 10 => outW i.val) = dalekMulSpec a b := funext hOutSpec
   refine ⟨st1255, stackW', outW, ((hB1.trans hB2).trans hB3).trans hB4,
     by rw [hL4, hL3, hL2, hL1], hPc4, hSp4.trans hSpEq.symm, hCal4, hMemFinal, hOutSpec,
     by rw [hOutFn]; exact hAlg.1, fun i hi => by rw [hOutSpec ⟨i, hi⟩]; exact hAlg.2 ⟨i, hi⟩⟩
+
+/-- **Universal 1,255-Step Machine-Code Correctness of `FieldElement2625::mul`
+(`0x6000_f630`, `47` callers in `bao1x-boot0.img`, `< 2 ^ 27` symmetric corollary, `<= std3`).** -/
+theorem bao1xBoot0_fe2625_mul_mod_p25519 (env : MmioEnv 32)
+    (st : MmioState 32) (frame : Mem 32 → Prop)
+    (spBase pOut pA pB : BitVec 32) (stackW outInit aW bW : Nat → BitVec 32) (ra : BitVec 32)
+    (hPc : st.mach.pc = pc64 0x6000_f630#32)
+    (hSp : st.mach.data.regs.get .sp = spBase + 896#32)
+    (hA0 : st.mach.data.regs.get .a0 = pOut) (hA1 : st.mach.data.regs.get .a1 = pA)
+    (hA2 : st.mach.data.regs.get .a2 = pB)
+    (hRa : st.mach.data.regs.get .ra = ra) (hRaAl : ra.toNat % 2 = 0)
+    (hStV : (CryptoRegionV2.word spBase 224 stackW).Valid)
+    (hOutV : (CryptoRegionV2.word pOut 10 outInit).Valid)
+    (hAV : (CryptoRegionV2.word pA 10 aW).Valid) (hBV : (CryptoRegionV2.word pB 10 bW).Valid)
+    (hABnd : ∀ i < 10, (aW i).toNat < 2 ^ 27) (hBBnd : ∀ i < 10, (bW i).toNat < 2 ^ 27)
+    (hMem : st.mach.data.dmem =⋆
+      (CryptoRegionV2.word spBase 224 stackW).asSep ⋆ (CryptoRegionV2.word pOut 10 outInit).asSep ⋆
+      (CryptoRegionV2.word pA 10 aW).asSep ⋆ (CryptoRegionV2.word pB 10 bW).asSep ⋆ frame) :
+    let a : Fin 10 → BitVec 32 := fun i => aW i.val
+    let b : Fin 10 → BitVec 32 := fun i => bW i.val
+    ∃ (st' : MmioState 32) (stackW' outW : Nat → BitVec 32),
+      Boot0Steps env 1255 st st' ∧ st'.mmioLog = st.mmioLog ∧ st'.mach.pc = pc64 ra ∧
+      st'.mach.data.regs.get .sp = spBase + 896#32 ∧
+      (∀ r ∈ [Reg.s0, .s1, .s2, .s3, .s4, .s5, .s6, .s7, .s8, .s9, .s10, .s11],
+        st'.mach.data.regs.get r = st.mach.data.regs.get r) ∧
+      (st'.mach.data.dmem =⋆
+        (CryptoRegionV2.word spBase 224 stackW').asSep ⋆ (CryptoRegionV2.word pOut 10 outW).asSep ⋆
+        (CryptoRegionV2.word pA 10 aW).asSep ⋆ (CryptoRegionV2.word pB 10 bW).asSep ⋆ frame) ∧
+      (∀ i : Fin 10, outW i.val = dalekMulSpec a b i) ∧
+      fe2625Val (fun i => outW i.val) % p25519 = (fe2625Val a * fe2625Val b) % p25519 ∧
+      (∀ i < 10, (outW i).toNat < 2 ^ 26) :=
+  bao1xBoot0_fe2625_mul_mod_p25519_gen env st frame spBase pOut pA pB stackW outInit aW bW ra
+    ⟨by decide, by decide, by decide⟩ hPc hSp hA0 hA1 hA2 hRa hRaAl hStV hOutV hAV hBV
+    hABnd hBBnd hMem
 
 /-- **Compositional `CryptoCallSpec` for `FieldElement2625::mul` (`0x6000_f630`, `224` words):**
 Directly reusable by all `47` callers in `bao1x-boot0.img` via `cryptoCallSpec_frame`! -/
