@@ -107,7 +107,7 @@ quartz_struct! CdcBlindedState where
       if inp.reset then 0#1
       else if ps_ack_i then !st.ps_ack_toggle_i
       else st.ps_ack_toggle_i
-    let st' : CdcBlindedState := {
+    let st_next : CdcBlindedState := {
       blind             := if inp.tick_a then blind_a else st.blind,
       ps_toggle_i       := if inp.tick_a then ps_toggle_i_a else st.ps_toggle_i,
       ps_ack_toggle_o_r := if inp.tick_a then ps_ack_toggle_o else st.ps_ack_toggle_o_r,
@@ -119,7 +119,7 @@ quartz_struct! CdcBlindedState where
       multiregimpl01    := if inp.tick_b then st.multiregimpl00 else st.multiregimpl01
     }
     let out : CdcBlindedOut := { out_b := ps_o }
-    (st', out))
+    (st_next, out))
 
 /-- Sequential Quartz module for `cdc_blinded` (`9` FF bits). -/
 @[expose] def qCdcBlinded :
@@ -143,6 +143,154 @@ theorem cdcBlinded_layout_checks :
 
 theorem qCdcBlinded_wf : qCdcBlinded.Wf :=
   QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
+
+/-! ## 4. Functional Semantics & Theorems -/
+
+/-- Plain-Lean step specification equivalent to `qCdcBlinded.stepFn`. -/
+@[expose] def cdcBlindedStepSpec (st : CdcBlindedState) (inp : CdcBlindedIn) :
+    CdcBlindedState × CdcBlindedOut :=
+  let ps_i : BitVec 1 := inp.in_a &&& ~~~st.blind
+  let ps_toggle_o : BitVec 1 := st.multiregimpl01
+  let ps_ack_toggle_o : BitVec 1 := st.multiregimpl11
+  let ps_o : BitVec 1 := ps_toggle_o ^^^ st.ps_toggle_o_r
+  let ps_ack_o : BitVec 1 := ps_ack_toggle_o ^^^ st.ps_ack_toggle_o_r
+  let blind_a : BitVec 1 :=
+    if inp.reset != 0#1 then 0#1
+    else if ps_ack_o != 0#1 then 0#1
+    else if inp.in_a != 0#1 then 1#1
+    else st.blind
+  let ps_toggle_i_a : BitVec 1 :=
+    if inp.reset != 0#1 then 0#1
+    else if ps_i != 0#1 then ~~~st.ps_toggle_i
+    else st.ps_toggle_i
+  let ps_ack_toggle_i_b : BitVec 1 :=
+    if inp.reset != 0#1 then 0#1
+    else if ps_o != 0#1 then ~~~st.ps_ack_toggle_i
+    else st.ps_ack_toggle_i
+  let st' : CdcBlindedState := {
+    blind             := if inp.tick_a != 0#1 then blind_a else st.blind,
+    ps_toggle_i       := if inp.tick_a != 0#1 then ps_toggle_i_a else st.ps_toggle_i,
+    ps_ack_toggle_o_r := if inp.tick_a != 0#1 then ps_ack_toggle_o else st.ps_ack_toggle_o_r,
+    multiregimpl10    := if inp.tick_a != 0#1 then st.ps_ack_toggle_i else st.multiregimpl10,
+    multiregimpl11    := if inp.tick_a != 0#1 then st.multiregimpl10 else st.multiregimpl11,
+    ps_ack_toggle_i   := if inp.tick_b != 0#1 then ps_ack_toggle_i_b else st.ps_ack_toggle_i,
+    ps_toggle_o_r     := if inp.tick_b != 0#1 then ps_toggle_o else st.ps_toggle_o_r,
+    multiregimpl00    := if inp.tick_b != 0#1 then st.ps_toggle_i else st.multiregimpl00,
+    multiregimpl01    := if inp.tick_b != 0#1 then st.multiregimpl00 else st.multiregimpl01
+  }
+  (st', { out_b := ps_o })
+
+/-- Settled all-zero quiescent state of `cdc_blinded`. -/
+@[expose] def cdcBlindedZeroState : CdcBlindedState :=
+  { blind := 0#1, ps_toggle_i := 0#1, ps_ack_toggle_o_r := 0#1,
+    multiregimpl10 := 0#1, multiregimpl11 := 0#1,
+    ps_ack_toggle_i := 0#1, ps_toggle_o_r := 0#1,
+    multiregimpl00 := 0#1, multiregimpl01 := 0#1 }
+
+private theorem bv1_ofBool_eq_zero (b : BitVec 1) :
+    BitVec.ofBool (b == 0#1) = ~~~b := by
+  revert b; decide
+
+/-- Exact denotational bridge between `qCdcBlinded.stepFn` and `cdcBlindedStepSpec`. -/
+theorem qCdcBlinded_stepFn_eq (st : CdcBlindedState) (inp : CdcBlindedIn) :
+    let res := qCdcBlinded.stepFn st.toQ inp.toQ
+    (CdcBlindedState.ofQ res.1, CdcBlindedOut.ofQ res.2) = cdcBlindedStepSpec st inp := by
+  rcases st with ⟨bl, ti, aor, m10, m11, ati, tor, m00, m01⟩
+  rcases inp with ⟨rst, ta, tb, ina⟩
+  let st0 : CdcBlindedState := ⟨bl, ti, aor, m10, m11, ati, tor, m00, m01⟩
+  let inp0 : CdcBlindedIn := ⟨rst, ta, tb, ina⟩
+  have h1 :
+      (CdcBlindedState.ofQ (qCdcBlinded.stepFn st0.toQ inp0.toQ).1,
+       CdcBlindedOut.ofQ (qCdcBlinded.stepFn st0.toQ inp0.toQ).2) =
+      ({ blind := if ta != 0#1 then
+            (if rst != 0#1 then 0#1 else if m11 ^^^ aor != 0#1 then 0#1
+             else if ina != 0#1 then 1#1 else bl)
+          else bl,
+         ps_toggle_i := if ta != 0#1 then
+            (if rst != 0#1 then 0#1 else if ina &&& BitVec.ofBool (bl == 0#1) != 0#1 then
+              BitVec.ofBool (ti == 0#1) else ti)
+          else ti,
+         ps_ack_toggle_o_r := if ta != 0#1 then m11 else aor,
+         multiregimpl10 := if ta != 0#1 then ati else m10,
+         multiregimpl11 := if ta != 0#1 then m10 else m11,
+         ps_ack_toggle_i := if tb != 0#1 then
+            (if rst != 0#1 then 0#1 else if m01 ^^^ tor != 0#1 then
+              BitVec.ofBool (ati == 0#1) else ati)
+          else ati,
+         ps_toggle_o_r := if tb != 0#1 then m01 else tor,
+         multiregimpl00 := if tb != 0#1 then ti else m00,
+         multiregimpl01 := if tb != 0#1 then m00 else m01 },
+       { out_b := m01 ^^^ tor }) := rfl
+  dsimp only [cdcBlindedStepSpec]
+  rw [h1]
+  simp only [bv1_ofBool_eq_zero]
+
+/-- Clock-domain isolation: `tick_a = 0` holds all 5 `clk_a` flops; `tick_b = 0` holds all
+4 `clk_b` flops. -/
+theorem qCdcBlinded_domain_isolation (st : CdcBlindedState) (inp : CdcBlindedIn) :
+    let st' := CdcBlindedState.ofQ (qCdcBlinded.stepFn st.toQ inp.toQ).1
+    (inp.tick_a = 0#1 →
+      st'.blind = st.blind ∧ st'.ps_toggle_i = st.ps_toggle_i ∧
+      st'.ps_ack_toggle_o_r = st.ps_ack_toggle_o_r ∧
+      st'.multiregimpl10 = st.multiregimpl10 ∧ st'.multiregimpl11 = st.multiregimpl11) ∧
+    (inp.tick_b = 0#1 →
+      st'.ps_ack_toggle_i = st.ps_ack_toggle_i ∧ st'.ps_toggle_o_r = st.ps_toggle_o_r ∧
+      st'.multiregimpl00 = st.multiregimpl00 ∧ st'.multiregimpl01 = st.multiregimpl01) := by
+  have h := congrArg Prod.fst (qCdcBlinded_stepFn_eq st inp)
+  dsimp only at h
+  constructor
+  · intro hta
+    rw [h]
+    simp [cdcBlindedStepSpec, hta]
+  · intro htb
+    rw [h]
+    simp [cdcBlindedStepSpec, htb]
+
+/-- Quiescence: from `cdcBlindedZeroState`, keeping `in_a = 0` preserves the zero state and
+produces `out_b = 0` for arbitrary `reset`, `tick_a`, `tick_b`. -/
+theorem qCdcBlinded_quiescent (rst ta tb : BitVec 1) :
+    let inp : CdcBlindedIn := { reset := rst, tick_a := ta, tick_b := tb, in_a := 0#1 }
+    let res := qCdcBlinded.stepFn cdcBlindedZeroState.toQ inp.toQ
+    CdcBlindedState.ofQ res.1 = cdcBlindedZeroState ∧ (CdcBlindedOut.ofQ res.2).out_b = 0#1 := by
+  have h := qCdcBlinded_stepFn_eq cdcBlindedZeroState
+    { reset := rst, tick_a := ta, tick_b := tb, in_a := 0#1 }
+  dsimp only at h
+  have h1 := congrArg Prod.fst h
+  have h2 := congrArg Prod.snd h
+  dsimp only at h1 h2
+  refine ⟨?_, ?_⟩
+  · rw [h1]
+    simp only [cdcBlindedStepSpec, cdcBlindedZeroState]
+    cases (ta != 0#1) <;> cases (tb != 0#1) <;> cases (rst != 0#1) <;> simp
+  · rw [h2]; rfl
+
+/-- End-to-end blinded pulse handshake (concrete non-vacuous trace):
+1. `clk_a` pulse (`in_a = 1`) latches `blind = 1` and toggles `ps_toggle_i`.
+2. A second `clk_a` pulse while blinded is ignored (`ps_toggle_i` unchanged).
+3. Two `clk_b` ticks deliver a single-cycle `out_b = 1` pulse and launch the ack toggle.
+4. A third `clk_b` tick clears `out_b` back to `0`.
+5. Three `clk_a` ticks synchronize the ack toggle and clear `blind` back to `0`. -/
+theorem qCdcBlinded_pulse_handshake :
+    let tickA (ina : BitVec 1) : CdcBlindedIn :=
+      { reset := 0#1, tick_a := 1#1, tick_b := 0#1, in_a := ina }
+    let tickB : CdcBlindedIn :=
+      { reset := 0#1, tick_a := 0#1, tick_b := 1#1, in_a := 0#1 }
+    let s0 := cdcBlindedZeroState
+    let s1 := CdcBlindedState.ofQ (qCdcBlinded.stepFn s0.toQ (tickA 1#1).toQ).1
+    let s2 := CdcBlindedState.ofQ (qCdcBlinded.stepFn s1.toQ (tickA 1#1).toQ).1
+    let s3 := CdcBlindedState.ofQ (qCdcBlinded.stepFn s2.toQ tickB.toQ).1
+    let s4 := CdcBlindedState.ofQ (qCdcBlinded.stepFn s3.toQ tickB.toQ).1
+    let o4 := CdcBlindedOut.ofQ (qCdcBlinded.stepFn s4.toQ tickB.toQ).2
+    let s5 := CdcBlindedState.ofQ (qCdcBlinded.stepFn s4.toQ tickB.toQ).1
+    let o5 := CdcBlindedOut.ofQ (qCdcBlinded.stepFn s5.toQ tickB.toQ).2
+    let s6 := CdcBlindedState.ofQ (qCdcBlinded.stepFn s5.toQ (tickA 0#1).toQ).1
+    let s7 := CdcBlindedState.ofQ (qCdcBlinded.stepFn s6.toQ (tickA 0#1).toQ).1
+    let s8 := CdcBlindedState.ofQ (qCdcBlinded.stepFn s7.toQ (tickA 0#1).toQ).1
+    s1.blind = 1#1 ∧ s1.ps_toggle_i = 1#1 ∧
+    s2.blind = 1#1 ∧ s2.ps_toggle_i = 1#1 ∧
+    o4.out_b = 1#1 ∧ o5.out_b = 0#1 ∧
+    s8.blind = 0#1 := by
+  decide
 
 end
 
