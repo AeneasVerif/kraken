@@ -162,7 +162,7 @@ def instrUses (fns : Array FnInfo) (caller : FnInfo) (ins : Instr) : List Nat :=
   | .select _ c a b => [c.toNat, a.toNat, b.toNat]
   | .addc _ _ a b c _ _ | .subb _ _ a b c _
   | .st4x a b c _ | .st1x a b c _ | .st8x a b c _ => [a.toNat, b.toNat, c.toNat]
-  | .movI _ _ | .jmp _ | .trap => []
+  | .movI _ _ | .stackAddr _ _ | .jmp _ | .trap => []
   | .call fnIdx argBase _ =>
     match fns[fnIdx.toNat]? with
     | none => []
@@ -1912,6 +1912,7 @@ def slotAlloc (P : Prog) : Prog :=
   else
     match buildAllSlotFns P 0 #[] 0 false with
     | none => P
-    | some (builds, _) => emitAllSlotFns P.fnNames builds 0 0 #[] #[] P.callTables
+    | some (builds, _) =>
+      Prog.copyStackMeta P (emitAllSlotFns P.fnNames builds 0 0 #[] #[] P.callTables)
 
 end LeanQbe.T.FastInterp

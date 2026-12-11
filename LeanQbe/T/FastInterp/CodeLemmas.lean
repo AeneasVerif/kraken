@@ -1014,6 +1014,35 @@ theorem compile_callTables_eq {M : Module} {P : Prog} (h : compile M = .ok P) :
   rcases compile_meta_aux h with ⟨_, _, _, _, _, hct, hct32, _, _, _⟩
   exact ⟨hct, hct32⟩
 
+private theorem compileTFlatFnsLoop_fnStackBytes (fnTable : List FnEntry)
+    (fnMeta : Array (Nat × Nat)) (ctTable : List CallTableKey)
+    (callTables : Array (Array UInt32)) :
+    ∀ (fns : List TFlatFn) (cAcc : Array Instr) (iAcc : Array FnInfo)
+      (nAcc : Array String) {P : Prog},
+      compileTFlatFnsLoop fnTable fnMeta ctTable callTables fns cAcc iAcc nAcc = .ok P →
+      P.fnStackBytes = #[]
+  | [], _, _, _, _, h => by
+    unfold compileTFlatFnsLoop at h; split at h; · cases h
+    · cases h; rfl
+  | fn :: rest, cAcc, iAcc, nAcc, _, h => by
+    unfold compileTFlatFnsLoop at h
+    cases hs : compileTFlatStep fnTable fnMeta cAcc.size fn ctTable with
+    | error _ => rw [hs] at h; cases h
+    | ok t =>
+      rcases t with ⟨cArr, inf, nm⟩; rw [hs] at h
+      exact compileTFlatFnsLoop_fnStackBytes fnTable fnMeta ctTable callTables rest _ _ _ h
+
+theorem compile_fnStackBytes {M : Module} {P : Prog} (h : compile M = .ok P) :
+    P.fnStackBytes = #[] := by
+  dsimp only [compile] at h
+  split at h; · cases h
+  · split at h; · cases h
+    · cases hrf : reifyCheckFns (M.fns.map Fn.sig) M.fns with
+      | error _ => rw [hrf] at h; cases h
+      | ok flatFns =>
+        rw [hrf] at h
+        exact compileTFlatFnsLoop_fnStackBytes _ _ _ _ flatFns #[] #[] #[] h
+
 theorem callTableKey_beq_iff_eq {a b : CallTableKey} :
     CallTableKey.beq a b = true ↔ a = b := by
   rcases a with ⟨ta, asa, bsa⟩

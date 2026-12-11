@@ -484,8 +484,16 @@ struct WsCdclAux {
   u64 *w_ptr;
   u32 *w_len;
   u32 *w_cap;
+  u64 b_heap;
+  u64 b_pos;
+  u64 b_seen;
+  u64 b_guards;
+  u64 b_wptr;
+  u64 b_wlen;
+  u64 b_wcap;
   u32 size;
   u32 cap;
+  u32 w_init_cap;
   u32 n_seen_bvars;
   u32 seen_len;
   u32 n_guards;
@@ -592,30 +600,84 @@ static inline bool ws_watch_push(SmtLiraWs *ws, WsCdclAux *aux, u32 li,
   return true;
 }
 
+static inline void ws_cdcl_aux_free(SmtLiraWs *ws, WsCdclAux *aux) {
+  if (ws == nullptr || aux == nullptr) { return; }
+  u64 nl = static_cast<u64>(aux->w_init_cap) * 2ULL;
+  if (aux->w_ptr != nullptr && nl > 0ULL) {
+    for (u64 li = 0ULL; li < nl; li = li + 1ULL) {
+      if (aux->w_ptr[li] != 0ULL && (aux->w_cap == nullptr || aux->w_cap[li] != 0u)) {
+        c0_free(ws->heap, aux->w_ptr[li]);
+      }
+    }
+  }
+  if (aux->heap != nullptr && aux->b_heap != 0ULL) {
+    sd_pages_free(ws->heap, reinterpret_cast<u64>(aux->heap), aux->b_heap);
+  }
+  if (aux->pos != nullptr && aux->b_pos != 0ULL) {
+    sd_pages_free(ws->heap, reinterpret_cast<u64>(aux->pos), aux->b_pos);
+  }
+  if (aux->seen_stk != nullptr && aux->b_seen != 0ULL) {
+    sd_pages_free(ws->heap, reinterpret_cast<u64>(aux->seen_stk), aux->b_seen);
+  }
+  if (aux->guards != nullptr && aux->b_guards != 0ULL) {
+    sd_pages_free(ws->heap, reinterpret_cast<u64>(aux->guards), aux->b_guards);
+  }
+  if (aux->w_ptr != nullptr && aux->b_wptr != 0ULL) {
+    sd_pages_free(ws->heap, reinterpret_cast<u64>(aux->w_ptr), aux->b_wptr);
+  }
+  if (aux->w_len != nullptr && aux->b_wlen != 0ULL) {
+    sd_pages_free(ws->heap, reinterpret_cast<u64>(aux->w_len), aux->b_wlen);
+  }
+  if (aux->w_cap != nullptr && aux->b_wcap != 0ULL) {
+    sd_pages_free(ws->heap, reinterpret_cast<u64>(aux->w_cap), aux->b_wcap);
+  }
+  aux->heap = nullptr; aux->pos = nullptr; aux->seen_stk = nullptr; aux->guards = nullptr;
+  aux->w_ptr = nullptr; aux->w_len = nullptr; aux->w_cap = nullptr;
+  aux->b_heap = 0ULL; aux->b_pos = 0ULL; aux->b_seen = 0ULL; aux->b_guards = 0ULL;
+  aux->b_wptr = 0ULL; aux->b_wlen = 0ULL; aux->b_wcap = 0ULL;
+  aux->size = 0u; aux->cap = 0u; aux->w_init_cap = 0u;
+  aux->n_seen_bvars = 0u; aux->seen_len = 0u; aux->n_guards = 0u; aux->zero_cursor = 0u;
+}
+
+static inline u64 ws_aux_realloc(SmtLiraWs *ws, WsCdclAux *aux, u64 ptr,
+                                 u64 *cur_bytes, u64 new_bytes) {
+  u64 np = sd_pages_realloc(ws->heap, ptr, *cur_bytes, new_bytes);
+  if (np == 0ULL) {
+    ws_cdcl_aux_free(ws, aux);
+    ws->err = 1u;
+    return 0ULL;
+  }
+  *cur_bytes = new_bytes;
+  return np;
+}
+
 static inline bool ws_cdcl_aux_sync(SmtLiraWs *ws, WsCdclAux *aux) {
   if (aux->cap < ws->cap_sat) {
     u32 oc = aux->cap; u32 nc = ws->cap_sat;
-    u64 ob = static_cast<u64>(oc) * 4ULL; u64 nb = static_cast<u64>(nc) * 4ULL;
-    u64 ph = sd_pages_realloc(ws->heap, reinterpret_cast<u64>(aux->heap), ob, nb);
-    if (ph == 0ULL) { aux->cap = 0u; ws->err = 1u; return false; }
+    u64 nb = static_cast<u64>(nc) * 4ULL;
+    u64 ph = ws_aux_realloc(ws, aux, reinterpret_cast<u64>(aux->heap), &aux->b_heap, nb);
+    if (ph == 0ULL) { return false; }
     aux->heap = reinterpret_cast<u32 *>(ph);
-    u64 pp = sd_pages_realloc(ws->heap, reinterpret_cast<u64>(aux->pos), ob, nb);
-    if (pp == 0ULL) { aux->cap = 0u; ws->err = 1u; return false; }
+    u64 pp = ws_aux_realloc(ws, aux, reinterpret_cast<u64>(aux->pos), &aux->b_pos, nb);
+    if (pp == 0ULL) { return false; }
     aux->pos = reinterpret_cast<u32 *>(pp);
-    u64 ps = sd_pages_realloc(ws->heap, reinterpret_cast<u64>(aux->seen_stk), ob, nb);
-    if (ps == 0ULL) { aux->cap = 0u; ws->err = 1u; return false; }
+    u64 ps = ws_aux_realloc(ws, aux, reinterpret_cast<u64>(aux->seen_stk), &aux->b_seen, nb);
+    if (ps == 0ULL) { return false; }
     aux->seen_stk = reinterpret_cast<u32 *>(ps);
-    u64 pg = sd_pages_realloc(ws->heap, reinterpret_cast<u64>(aux->guards), ob, nb);
-    if (pg == 0ULL) { aux->cap = 0u; ws->err = 1u; return false; }
+    u64 pg = ws_aux_realloc(ws, aux, reinterpret_cast<u64>(aux->guards), &aux->b_guards, nb);
+    if (pg == 0ULL) { return false; }
     aux->guards = reinterpret_cast<u32 *>(pg);
-    u64 pwp = sd_pages_realloc(ws->heap, reinterpret_cast<u64>(aux->w_ptr), ob * 4ULL, nb * 4ULL);
-    if (pwp == 0ULL) { aux->cap = 0u; ws->err = 1u; return false; }
+    u64 pwp = ws_aux_realloc(ws, aux, reinterpret_cast<u64>(aux->w_ptr),
+                             &aux->b_wptr, nb * 4ULL);
+    if (pwp == 0ULL) { return false; }
     aux->w_ptr = reinterpret_cast<u64 *>(pwp);
-    u64 pwl = sd_pages_realloc(ws->heap, reinterpret_cast<u64>(aux->w_len), ob * 2ULL, nb * 2ULL);
-    if (pwl == 0ULL) { aux->cap = 0u; ws->err = 1u; return false; }
+    u64 pwl = ws_aux_realloc(ws, aux, reinterpret_cast<u64>(aux->w_len),
+                             &aux->b_wlen, nb * 2ULL);
+    if (pwl == 0ULL) { return false; }
     aux->w_len = reinterpret_cast<u32 *>(pwl);
-    u64 pwc = sd_pages_realloc(ws->heap, reinterpret_cast<u64>(aux->w_cap), ob * 2ULL, nb * 2ULL);
-    if (pwc == 0ULL) { aux->cap = 0u; ws->err = 1u; return false; }
+    u64 pwc = ws_aux_realloc(ws, aux, reinterpret_cast<u64>(aux->w_cap),
+                             &aux->b_wcap, nb * 2ULL);
+    if (pwc == 0ULL) { return false; }
     aux->w_cap = reinterpret_cast<u32 *>(pwc);
     for (u32 i = oc; i < nc; i = i + 1u) {
       aux->pos[i] = WS_NONE_U32;
@@ -623,6 +685,7 @@ static inline bool ws_cdcl_aux_sync(SmtLiraWs *ws, WsCdclAux *aux) {
       aux->w_len[2u * i] = 0u; aux->w_len[2u * i + 1u] = 0u;
       aux->w_cap[2u * i] = 0u; aux->w_cap[2u * i + 1u] = 0u;
     }
+    aux->w_init_cap = nc;
     aux->cap = nc;
   }
   while (aux->n_seen_bvars < ws->n_bvars) {
@@ -639,35 +702,6 @@ static inline void ws_cdcl_aux_clear_seen(SmtLiraWs *ws, WsCdclAux *aux) {
     ws->ana_seen[aux->seen_stk[s]] = static_cast<u8>(0u);
   }
   aux->seen_len = 0u;
-}
-
-static inline void ws_cdcl_aux_free(SmtLiraWs *ws, WsCdclAux *aux) {
-  if (aux == nullptr || aux->cap == 0u) { return; }
-  u32 nl = aux->cap * 2u;
-  if (aux->w_ptr != nullptr) {
-    for (u32 li = 0u; li < nl; li = li + 1u) {
-      if (aux->w_ptr[li] != 0ULL) { c0_free(ws->heap, aux->w_ptr[li]); }
-    }
-  }
-  u64 nb = static_cast<u64>(aux->cap) * 4ULL;
-  if (aux->heap != nullptr) { sd_pages_free(ws->heap, reinterpret_cast<u64>(aux->heap), nb); }
-  if (aux->pos != nullptr) { sd_pages_free(ws->heap, reinterpret_cast<u64>(aux->pos), nb); }
-  if (aux->seen_stk != nullptr) {
-    sd_pages_free(ws->heap, reinterpret_cast<u64>(aux->seen_stk), nb);
-  }
-  if (aux->guards != nullptr) { sd_pages_free(ws->heap, reinterpret_cast<u64>(aux->guards), nb); }
-  if (aux->w_ptr != nullptr) {
-    sd_pages_free(ws->heap, reinterpret_cast<u64>(aux->w_ptr), nb * 4ULL);
-  }
-  if (aux->w_len != nullptr) {
-    sd_pages_free(ws->heap, reinterpret_cast<u64>(aux->w_len), nb * 2ULL);
-  }
-  if (aux->w_cap != nullptr) {
-    sd_pages_free(ws->heap, reinterpret_cast<u64>(aux->w_cap), nb * 2ULL);
-  }
-  aux->heap = nullptr; aux->pos = nullptr; aux->seen_stk = nullptr; aux->guards = nullptr;
-  aux->w_ptr = nullptr; aux->w_len = nullptr; aux->w_cap = nullptr;
-  aux->size = 0u; aux->cap = 0u;
 }
 
 } // namespace sundance::lira

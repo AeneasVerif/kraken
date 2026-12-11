@@ -194,16 +194,104 @@ inductive Instr where
   | jslt8 (a : Slot) (tgt : UInt32)
   /-- Loop increment-and-branch: `i := i + 1; if i < lim then goto tgt`. -/
   | incjlt (i lim : Slot) (tgt : UInt32)
+  /-- Compute 64-bit stack slab address `d := sp + off.toUInt64` from active `sp`. -/
+  | stackAddr (d : Slot) (off : UInt32)
   deriving DecidableEq, Repr, Inhabited
 
 /-- Compiled bytecode program. `fnNames[i]` holds the symbol name of `fns[i]`.
-`callTables[t]` holds the resolved callee function indices for indirect-call table `t`. -/
+`callTables[t]` holds the resolved callee function indices for indirect-call table `t`.
+`fnStackBytes[i]` holds the 16-byte-aligned stack slab size of `fns[i]` (`#[]` when unused),
+and `spInit` holds the initial guest stack top in linear memory (`0` when unused). -/
 structure Prog where
   code : Array Instr
   fns : Array FnInfo
   fnNames : Array String
   callTables : Array (Array UInt32) := #[]
+  fnStackBytes : Array UInt32 := #[]
+  spInit : UInt64 := 0
   deriving DecidableEq, Repr, Inhabited
+
+/-- Return `P` with an updated initial guest stack top `spInit` (preserving bytecode verbatim). -/
+@[inline] def Prog.withSp (P : Prog) (spInit : UInt64) : Prog :=
+  { P with spInit := spInit }
+
+/-- Check that `fns` has contiguous non-empty code ranges starting at `0`. -/
+def checkFnContigLoop (fns : Array FnInfo) (idx curEntry : Nat) : Bool :=
+  if h : idx < fns.size then
+    let fn := fns[idx]
+    0 < fn.codeLen.toNat &&
+    fn.entry.toNat == curEntry &&
+    checkFnContigLoop fns (idx + 1) (curEntry + fn.codeLen.toNat)
+  else
+    true
+termination_by fns.size - idx
+
+/-- Check that `fns` has contiguous non-empty code ranges starting at `0`. -/
+def checkFnContig (fns : Array FnInfo) : Bool :=
+  checkFnContigLoop fns 0 0
+
+/-- Sum of `codeLen` across `fns`, used to verify full `[0, codeSize)` coverage. -/
+def totalFnCodeLen (fns : Array FnInfo) : Nat :=
+  fns.foldl (fun acc fn => acc + fn.codeLen.toNat) 0
+
+/-- Check that `fns` partitions `[0, codeSize)` completely into contiguous non-empty ranges. -/
+def checkFnCover (fns : Array FnInfo) (codeSize : Nat) : Bool :=
+  checkFnContig fns && totalFnCodeLen fns == codeSize
+
+/-- Check that `(fns, fnStackBytes)` activates per-function stack-slab tracking. -/
+def stackLayoutOk (fns : Array FnInfo) (fnStackBytes : Array UInt32) : Bool :=
+  !fnStackBytes.isEmpty &&
+  fnStackBytes.size == fns.size &&
+  checkFnContig fns
+
+/-- Per-function stack slab byte size (`0` when `fnStackBytes` is empty or out of range). -/
+@[inline] def fnStackBytesAt (fnStackBytes : Array UInt32) (fnIdx : Nat) : UInt32 :=
+  fnStackBytes.getD fnIdx 0
+
+/-- Find the stack slab byte size of the first function in `fns` containing `pc` (`0` if none). -/
+def pcStackBytesLoop (fns : Array FnInfo) (fnStackBytes : Array UInt32) (pc idx : Nat) : UInt32 :=
+  if h : idx < fns.size then
+    let fn := fns[idx]
+    if fn.entry.toNat ≤ pc && pc < fn.entry.toNat + fn.codeLen.toNat then
+      fnStackBytes.getD idx 0
+    else
+      pcStackBytesLoop fns fnStackBytes pc (idx + 1)
+  else 0
+termination_by fns.size - idx
+
+/-- Per-PC active function stack slab size (`0` when `fnStackBytes` is empty). -/
+@[inline] def pcStackBytes (fns : Array FnInfo) (fnStackBytes : Array UInt32) (pc : Nat) : UInt32 :=
+  if fnStackBytes.isEmpty then 0
+  else pcStackBytesLoop fns fnStackBytes pc 0
+
+/-- Sum of caller stack slab sizes across saved return PCs. -/
+def sumStackBytes (fns : Array FnInfo) (fnStackBytes : Array UInt32) : List Nat → UInt64
+  | [] => 0
+  | retPc :: rest =>
+    (pcStackBytes fns fnStackBytes retPc).toUInt64 + sumStackBytes fns fnStackBytes rest
+
+/-- Canonical guest stack pointer `sp` at `(pc, stkPcs)` from `spInit` (`0` when inactive). -/
+@[inline] def evalSpAt (fns : Array FnInfo) (fnStackBytes : Array UInt32) (spInit : UInt64)
+    (pc : Nat) (stkPcs : List Nat) : UInt64 :=
+  if stackLayoutOk fns fnStackBytes then
+    spInit - (pcStackBytes fns fnStackBytes pc).toUInt64 -
+      sumStackBytes fns fnStackBytes stkPcs
+  else 0
+
+/-- Whether `P` has active per-function stack-slab metadata. -/
+@[inline] def Prog.stackActive (P : Prog) : Bool :=
+  stackLayoutOk P.fns P.fnStackBytes
+
+/-- Canonical guest stack pointer `sp` in `P` at `(pc, stkPcs)`. -/
+@[inline] def Prog.evalSp (P : Prog) (pc : Nat) (stkPcs : List Nat) : UInt64 :=
+  evalSpAt P.fns P.fnStackBytes P.spInit pc stkPcs
+
+/-- Copy active stack-slab metadata `(fnStackBytes, spInit)` from `src` onto `dst` when
+`src.stackActive` holds (leaving `dst` with `#[]` / `0` otherwise). -/
+@[inline] def Prog.copyStackMeta (src dst : Prog) : Prog :=
+  { dst with
+    fnStackBytes := if src.stackActive then src.fnStackBytes else #[]
+    spInit := if src.stackActive then src.spInit else 0 }
 
 /-- Find function index by symbol name (used once at initialization, not in the dispatch loop). -/
 def Prog.findFn (P : Prog) (name : String) : Option Nat :=
@@ -238,7 +326,7 @@ def Instr.wf (fns : Array FnInfo) (caller : FnInfo) (ins : Instr) : Bool :=
     ok2 d a && amt.toNat + sh.toNat < 64
   | .rotlI d a amt n _ | .rotrI d a amt n _ =>
     ok2 d a && okWidth n && amt.toNat < n.toNat
-  | .movI d _ =>
+  | .movI d _ | .stackAddr d _ =>
     ok1 d
   | .cmp o d a b sh =>
     ok3 d a b && o.toNat < 10 && sh.toNat < 64

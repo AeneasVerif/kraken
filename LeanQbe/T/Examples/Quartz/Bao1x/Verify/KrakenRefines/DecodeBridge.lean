@@ -46,8 +46,6 @@ multiplier/divider agree bit-for-bit with `Kraken.RISCV`:
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines
 
 open Kraken.RISCV
@@ -70,7 +68,7 @@ private theorem bv32_extract31_eq_ofBool_msb (x : BitVec 32) :
     x.extractLsb' 31 1 = BitVec.ofBool x.msb := by
   rw [bv1_extract_eq_ofBool, BitVec.msb_eq_getLsbD_last]
 
-theorem bv_extract_extract {w s1 len1 s2 len2 : Nat} (x : BitVec w)
+public theorem bv_extract_extract {w s1 len1 s2 len2 : Nat} (x : BitVec w)
     (h : s2 + len2 ≤ len1) :
     (x.extractLsb' s1 len1).extractLsb' s2 len2 = x.extractLsb' (s1 + s2) len2 := by
   apply BitVec.eq_of_getLsbD_eq
@@ -98,7 +96,7 @@ private theorem reg_ofBitVec5_eq_x0_iff (r : BitVec 5) :
     exact hto
   · intro h; subst h; rfl
 
-theorem reg_ofBitVec5_bne_x0 (r : BitVec 5) :
+public theorem reg_ofBitVec5_bne_x0 (r : BitVec 5) :
     (Reg.ofBitVec5 r != .x0) = (r != 0#5) := by
   simp only [bne, reg_beq_x0]
   by_cases h : r = 0#5
@@ -108,7 +106,7 @@ theorem reg_ofBitVec5_bne_x0 (r : BitVec 5) :
 
 /-- Immediate extraction agreement: Bao1x `AluBranchShift.immI/S/B/U/J` on `w[31:7]` match
 `Kraken.RISCV.rvImmI/S/B/U/J w` projected to 32 bits identically. -/
-theorem imm_extract_eq_kraken (w : BitVec 32) :
+public theorem imm_extract_eq_kraken (w : BitVec 32) :
     let instHi := w.extractLsb' 7 25
     (AluBranchShift.immI (var := QType.interp) (fn := QType.interpFn) (.var instHi)).interp =
       (Kraken.RISCV.rvImmI w).toBitVec.setWidth 32 ∧
@@ -184,7 +182,7 @@ Closes the M3-4 coverage gap in `DatapathIsaSpecs.div_rv32m_spec`: for ALL `a b 
 Bao1x's live `MulDiv.divSigns` → 32-iteration `MulDiv.divStep` → `MulDiv.divPost` (`divRun`)
 agrees bit-for-bit with `Kraken.RISCV.rvDiv`, `rvRem`, `rvDivu`, and `rvRemu` — covering all
 4 sign quadrants, divide-by-zero, and signed `INT_MIN / -1` overflow. -/
-theorem div_rv32m_signed_complete (a b : BitVec 32) :
+public theorem div_rv32m_signed_complete (a b : BitVec 32) :
     divRun 0#1 1#1 a b = rvDiv a b ∧
     divRun 1#1 1#1 a b = rvRem a b ∧
     divRun 0#1 0#1 a b = rvDivu a b ∧
@@ -236,7 +234,8 @@ theorem div_rv32m_signed_complete (a b : BitVec 32) :
         rw [hDivSigns 0#1, hDivPost]
         simp only [bv32_extract31_eq_ofBool_msb, bv1_one_and, bv1_and_one, hb0F,
           show (0#1 == 0#1) = true by decide, bv1_ofBool_true, bv1_ofBool_false,
-          bv1_zero_ne_zero, Bool.false_eq_true, ↓reduceIte, BitVec.sdiv]
+          bv1_zero_ne_zero, Bool.false_eq_true, ↓reduceIte]
+        dsimp only [BitVec.sdiv]
         cases ha : a.msb <;> cases hb : b.msb
         · have h32 := (div_32iter_spec a b).1 hb0
           simp [h32.2]
@@ -265,7 +264,8 @@ theorem div_rv32m_signed_complete (a b : BitVec 32) :
         simp only [bv32_extract31_eq_ofBool_msb, bv1_one_and, bv1_and_one, hb0F,
           show (1#1 == 0#1) = false by decide, show (0#1 == 0#1) = true by decide,
           bv1_ofBool_true, bv1_ofBool_false, bv1_and_zero, bv1_xor_zero,
-          bv1_one_ne_zero, ↓reduceIte, BitVec.srem]
+          bv1_one_ne_zero, ↓reduceIte]
+        dsimp only [BitVec.srem]
         cases ha : a.msb <;> cases hb : b.msb
         · have h32 := (div_32iter_spec a b).1 hb0
           simp [h32.1]
@@ -291,7 +291,7 @@ theorem div_rv32m_signed_complete (a b : BitVec 32) :
 /-- **RV32M 3-Stage Multiplier Agreement (`mul_3stage_eq_kraken_rv32m`):**
 Bao1x's live 3-stage 4-lane Karatsuba multiplier (`mul3StageEval`) matches `Kraken.RISCV`
 `MUL`, `MULH`, `MULHSU`, and `MULHU` for ALL `a b : BitVec 32`. -/
-theorem mul_3stage_eq_kraken_rv32m (a b : BitVec 32) :
+public theorem mul_3stage_eq_kraken_rv32m (a b : BitVec 32) :
     mul3StageEval .mul a b = a * b ∧
     mul3StageEval .mulh a b = rvMulh a b ∧
     mul3StageEval .mulhsu a b = rvMulhsu a b ∧
@@ -310,7 +310,7 @@ theorem mul_3stage_eq_kraken_rv32m (a b : BitVec 32) :
 /-! ## 2. Instruction Decode Agreement
 (`bao1x_decode_legal_of_kraken`, `bao1x_decode_ctrl_of_kraken`) -/
 
-theorem ite_eq_some_iff {α : Type} {c : Bool} {a b : Option α} {x : α}
+public theorem ite_eq_some_iff {α : Type} {c : Bool} {a b : Option α} {x : α}
     (h : (if c = true then a else b) = some x) :
     (c = true ∧ a = some x) ∨ (c = false ∧ b = some x) := by
   cases c <;> simp_all
@@ -318,7 +318,7 @@ theorem ite_eq_some_iff {α : Type} {c : Bool} {a b : Option α} {x : α}
 /-- **Decode Legality Agreement (`bao1x_decode_legal_of_kraken`):**
 Every 32-bit word accepted by `Kraken.RISCV.decode32 .RV32` is accepted by Bao1x's live
 Quartz hardware decoder (`DecodeSpecs.rv32LegalEval w = 1#1`). -/
-theorem bao1x_decode_legal_of_kraken (w : BitVec 32) (ins : Kraken.RISCV.Instr)
+public theorem bao1x_decode_legal_of_kraken (w : BitVec 32) (ins : Kraken.RISCV.Instr)
     (hdec : Kraken.RISCV.decode32 .RV32 w = some ins) :
     DecodeSpecs.rv32LegalEval w = 1#1 := by
   rw [DecodeSpecs.rv32Legal_eq_isa]
@@ -452,7 +452,7 @@ theorem bao1x_decode_legal_of_kraken (w : BitVec 32) (ins : Kraken.RISCV.Instr)
 /-- **RV32C Decompressor Agreement (`bao1x_rvcDecomp_of_kraken`):**
 Every 16-bit RV32C halfword accepted by `Kraken.RISCV.expandRvc .RV32` expands identically
 under Bao1x's live `DecodeSpecs.rvcDecompEval` and produces a Bao1x-legal 32-bit word. -/
-theorem bao1x_rvcDecomp_of_kraken (c : BitVec 16) (w : BitVec 32)
+public theorem bao1x_rvcDecomp_of_kraken (c : BitVec 16) (w : BitVec 32)
     (hexp : Kraken.RISCV.expandRvc .RV32 c = some w) :
     DecodeSpecs.rvcDecompEval c = w ∧ DecodeSpecs.rv32LegalEval w = 1#1 := by
   have hExpEq : ∀ h : Kraken.RISCV.rvcLegal c = true,
@@ -484,8 +484,9 @@ theorem bao1x_rvcDecomp_of_kraken (c : BitVec 16) (w : BitVec 32)
         · simp_all
       have hEq : DecodeSpecs.rvcDecompEval c = Rv32DecodeRef.rv32ExpandSpec c := by
         unfold DecodeSpecs.rvcDecompEval rvcDecompBody Rv32DecodeRef.rv32ExpandSpec
-        simp only [QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-          Rv32DecodeRef.encU, bv1_ofBool_ne_zero, hLuiX0.1, hLuiX0.2.1, hLuiX0.2.2]
+        dsimp only [QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
+          Rv32DecodeRef.encU]
+        simp only [bv1_ofBool_ne_zero, hLuiX0.1, hLuiX0.2.1, hLuiX0.2.2]
         simp
       have hOp : (Rv32DecodeRef.rv32ExpandSpec c).extractLsb' 0 7 = Rv32DecodeRef.opLui := by
         unfold Rv32DecodeRef.rv32ExpandSpec Rv32DecodeRef.encU
@@ -506,7 +507,8 @@ theorem bao1x_rvcDecomp_of_kraken (c : BitVec 16) (w : BitVec 32)
 
 /-- Expected Bao1x `Rv32DecodedRec` control signals for every RV32IM + `FENCE`/`FENCE.I` +
 `ECALL`/`EBREAK` instruction class produced by `Kraken.RISCV.decode32 .RV32`. -/
-def Bao1xCtrlExpect (w : BitVec 32) (op : Kraken.RISCV.Operation) (d : Rv32DecodedRec) : Prop :=
+@[expose] public def Bao1xCtrlExpect (w : BitVec 32) (op : Kraken.RISCV.Operation)
+    (d : Rv32DecodedRec) : Prop :=
   let c := d.ctrl
   let common : Prop :=
     d.legal = 1#1 ∧ c.isCsr = 0#1 ∧ c.isAes = 0#1 ∧
@@ -942,9 +944,9 @@ private theorem ctrlOf_lui (w : BitVec 32) :
     QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
     QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
     Decode.Rv32Class, Rv32ClassRec.qtype, Rv32Decoded, Rv32DecodedRec.qtype,
-    DecodedCtrl, DecodedCtrlRec.qtype, QExpr.btrue, QExpr.bfalse]
-  simp only [quartz_simp, bne, Src1Ctrl.ofQ, Src1Ctrl.toQ, Src2Ctrl.ofQ, Src2Ctrl.toQ,
-    AluCtrl.ofQ, AluCtrl.toQ, BranchCtrl.ofQ, BranchCtrl.toQ, ShiftCtrl.ofQ, ShiftCtrl.toQ]
+    DecodedCtrl, DecodedCtrlRec.qtype, QExpr.btrue, QExpr.bfalse,
+    Src1Ctrl.toQ, Src2Ctrl.toQ, AluCtrl.toQ, BranchCtrl.toQ, ShiftCtrl.toQ]
+  simp only [quartz_simp, bne]
   repeat (first | constructor | rfl | trivial)
 
 private theorem ctrlOf_auipc (w : BitVec 32) :
@@ -958,9 +960,9 @@ private theorem ctrlOf_auipc (w : BitVec 32) :
     QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
     QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
     Decode.Rv32Class, Rv32ClassRec.qtype, Rv32Decoded, Rv32DecodedRec.qtype,
-    DecodedCtrl, DecodedCtrlRec.qtype, QExpr.btrue, QExpr.bfalse]
-  simp only [quartz_simp, bne, Src1Ctrl.ofQ, Src1Ctrl.toQ, Src2Ctrl.ofQ, Src2Ctrl.toQ,
-    AluCtrl.ofQ, AluCtrl.toQ, BranchCtrl.ofQ, BranchCtrl.toQ, ShiftCtrl.ofQ, ShiftCtrl.toQ]
+    DecodedCtrl, DecodedCtrlRec.qtype, QExpr.btrue, QExpr.bfalse,
+    Src1Ctrl.toQ, Src2Ctrl.toQ, AluCtrl.toQ, BranchCtrl.toQ, ShiftCtrl.toQ]
+  simp only [quartz_simp, bne]
   repeat (first | constructor | rfl | trivial)
 
 private theorem ctrlOf_jal (w : BitVec 32) :
@@ -974,9 +976,9 @@ private theorem ctrlOf_jal (w : BitVec 32) :
     QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
     QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
     Decode.Rv32Class, Rv32ClassRec.qtype, Rv32Decoded, Rv32DecodedRec.qtype,
-    DecodedCtrl, DecodedCtrlRec.qtype, QExpr.btrue, QExpr.bfalse]
-  simp only [quartz_simp, bne, Src1Ctrl.ofQ, Src1Ctrl.toQ, Src2Ctrl.ofQ, Src2Ctrl.toQ,
-    AluCtrl.ofQ, AluCtrl.toQ, BranchCtrl.ofQ, BranchCtrl.toQ, ShiftCtrl.ofQ, ShiftCtrl.toQ]
+    DecodedCtrl, DecodedCtrlRec.qtype, QExpr.btrue, QExpr.bfalse,
+    Src1Ctrl.toQ, Src2Ctrl.toQ, AluCtrl.toQ, BranchCtrl.toQ, ShiftCtrl.toQ]
+  simp only [quartz_simp, bne]
   repeat (first | constructor | rfl | trivial)
 
 private theorem ctrlOf_jalr (w : BitVec 32) :
@@ -990,9 +992,9 @@ private theorem ctrlOf_jalr (w : BitVec 32) :
     QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
     QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
     Decode.Rv32Class, Rv32ClassRec.qtype, Rv32Decoded, Rv32DecodedRec.qtype,
-    DecodedCtrl, DecodedCtrlRec.qtype, QExpr.btrue, QExpr.bfalse]
-  simp only [quartz_simp, bne, Src1Ctrl.ofQ, Src1Ctrl.toQ, Src2Ctrl.ofQ, Src2Ctrl.toQ,
-    AluCtrl.ofQ, AluCtrl.toQ, BranchCtrl.ofQ, BranchCtrl.toQ, ShiftCtrl.ofQ, ShiftCtrl.toQ]
+    DecodedCtrl, DecodedCtrlRec.qtype, QExpr.btrue, QExpr.bfalse,
+    Src1Ctrl.toQ, Src2Ctrl.toQ, AluCtrl.toQ, BranchCtrl.toQ, ShiftCtrl.toQ]
+  simp only [quartz_simp, bne]
   repeat (first | constructor | rfl | trivial)
 
 private theorem ctrlOf_branch (w : BitVec 32) (f3 : BitVec 3) (hf : w.extractLsb' 12 3 = f3) :
@@ -1010,8 +1012,8 @@ private theorem ctrlOf_branch (w : BitVec 32) (f3 : BitVec 3) (hf : w.extractLsb
     Decode.Rv32Class, Rv32ClassRec.qtype, Rv32Decoded, Rv32DecodedRec.qtype,
     DecodedCtrl, DecodedCtrlRec.qtype, QExpr.btrue, QExpr.bfalse]
   subst f3
-  simp only [quartz_simp, Src1Ctrl.ofQ, Src1Ctrl.toQ, Src2Ctrl.ofQ, Src2Ctrl.toQ,
-    BranchCtrl.ofQ, BranchCtrl.toQ, ShiftCtrl.ofQ, ShiftCtrl.toQ]
+  dsimp only [Src1Ctrl.toQ, Src2Ctrl.toQ, BranchCtrl.toQ, ShiftCtrl.toQ]
+  simp only [quartz_simp]
   repeat (first | constructor | rfl | trivial)
 
 private theorem ctrlOf_load (w : BitVec 32) :
@@ -1026,9 +1028,9 @@ private theorem ctrlOf_load (w : BitVec 32) :
     QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
     QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
     Decode.Rv32Class, Rv32ClassRec.qtype, Rv32Decoded, Rv32DecodedRec.qtype,
-    DecodedCtrl, DecodedCtrlRec.qtype, QExpr.btrue, QExpr.bfalse]
-  simp only [quartz_simp, bne, Src1Ctrl.ofQ, Src1Ctrl.toQ, Src2Ctrl.ofQ, Src2Ctrl.toQ,
-    AluCtrl.ofQ, AluCtrl.toQ, BranchCtrl.ofQ, BranchCtrl.toQ, ShiftCtrl.ofQ, ShiftCtrl.toQ]
+    DecodedCtrl, DecodedCtrlRec.qtype, QExpr.btrue, QExpr.bfalse,
+    Src1Ctrl.toQ, Src2Ctrl.toQ, AluCtrl.toQ, BranchCtrl.toQ, ShiftCtrl.toQ]
+  simp only [quartz_simp, bne]
   repeat (first | constructor | rfl | trivial)
 
 private theorem ctrlOf_store (w : BitVec 32) :
@@ -1043,9 +1045,9 @@ private theorem ctrlOf_store (w : BitVec 32) :
     QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
     QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
     Decode.Rv32Class, Rv32ClassRec.qtype, Rv32Decoded, Rv32DecodedRec.qtype,
-    DecodedCtrl, DecodedCtrlRec.qtype, QExpr.btrue, QExpr.bfalse]
-  simp only [quartz_simp, Src1Ctrl.ofQ, Src1Ctrl.toQ, Src2Ctrl.ofQ, Src2Ctrl.toQ,
-    AluCtrl.ofQ, AluCtrl.toQ, BranchCtrl.ofQ, BranchCtrl.toQ, ShiftCtrl.ofQ, ShiftCtrl.toQ]
+    DecodedCtrl, DecodedCtrlRec.qtype, QExpr.btrue, QExpr.bfalse,
+    Src1Ctrl.toQ, Src2Ctrl.toQ, AluCtrl.toQ, BranchCtrl.toQ, ShiftCtrl.toQ]
+  simp only [quartz_simp]
   repeat (first | constructor | rfl | trivial)
 
 private theorem ctrlOf_opi (w : BitVec 32) (f3 : BitVec 3) (b30 : BitVec 1)
@@ -1076,9 +1078,9 @@ private theorem ctrlOf_opi (w : BitVec 32) (f3 : BitVec 3) (b30 : BitVec 1)
     Decode.Rv32Class, Rv32ClassRec.qtype, Rv32Decoded, Rv32DecodedRec.qtype,
     DecodedCtrl, DecodedCtrlRec.qtype, QExpr.btrue, QExpr.bfalse]
   subst f3; subst b30
+  dsimp only [Src1Ctrl.toQ, Src2Ctrl.toQ, BranchCtrl.toQ]
   simp only [quartz_simp, bne, beq_self_eq_true, Bool.not_true, Bool.not_not,
-    Bool.false_eq_true, ↓reduceIte, Src1Ctrl.ofQ, Src1Ctrl.toQ, Src2Ctrl.ofQ, Src2Ctrl.toQ,
-    BranchCtrl.ofQ, BranchCtrl.toQ]
+    Bool.false_eq_true, ↓reduceIte]
   repeat (first | constructor | rfl | trivial)
 
 private theorem ctrlOf_opr (w : BitVec 32) (f3 : BitVec 3) (b30 : BitVec 1)
@@ -1109,9 +1111,9 @@ private theorem ctrlOf_opr (w : BitVec 32) (f3 : BitVec 3) (b30 : BitVec 1)
     Decode.Rv32Class, Rv32ClassRec.qtype, Rv32Decoded, Rv32DecodedRec.qtype,
     DecodedCtrl, DecodedCtrlRec.qtype, QExpr.btrue, QExpr.bfalse]
   subst f3; subst b30
+  dsimp only [Src1Ctrl.toQ, Src2Ctrl.toQ, BranchCtrl.toQ]
   simp only [quartz_simp, bne, beq_self_eq_true, Bool.not_true, Bool.not_not,
-    Bool.false_eq_true, ↓reduceIte, Src1Ctrl.ofQ, Src1Ctrl.toQ, Src2Ctrl.ofQ, Src2Ctrl.toQ,
-    BranchCtrl.ofQ, BranchCtrl.toQ]
+    Bool.false_eq_true, ↓reduceIte]
   repeat (first | constructor | rfl | trivial)
 
 private theorem ctrlOf_m (w : BitVec 32) (f3 : BitVec 3) (hf : w.extractLsb' 12 3 = f3) :
@@ -1132,8 +1134,8 @@ private theorem ctrlOf_m (w : BitVec 32) (f3 : BitVec 3) (hf : w.extractLsb' 12 
     Decode.Rv32Class, Rv32ClassRec.qtype, Rv32Decoded, Rv32DecodedRec.qtype,
     DecodedCtrl, DecodedCtrlRec.qtype, QExpr.btrue, QExpr.bfalse]
   rw [hf, hb12]
-  simp only [quartz_simp, bne, Src1Ctrl.ofQ, Src1Ctrl.toQ, Src2Ctrl.ofQ, Src2Ctrl.toQ,
-    BranchCtrl.ofQ, BranchCtrl.toQ, ShiftCtrl.ofQ, ShiftCtrl.toQ]
+  dsimp only [Src1Ctrl.toQ, Src2Ctrl.toQ, BranchCtrl.toQ, ShiftCtrl.toQ]
+  simp only [quartz_simp, bne]
   repeat (first | constructor | rfl | trivial)
 
 private theorem ctrlOf_fence (w : BitVec 32) :
@@ -1146,8 +1148,9 @@ private theorem ctrlOf_fence (w : BitVec 32) :
     QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
     QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
     Decode.Rv32Class, Rv32ClassRec.qtype, Rv32Decoded, Rv32DecodedRec.qtype,
-    DecodedCtrl, DecodedCtrlRec.qtype, QExpr.btrue, QExpr.bfalse]
-  simp only [quartz_simp, BranchCtrl.ofQ, BranchCtrl.toQ, ShiftCtrl.ofQ, ShiftCtrl.toQ]
+    DecodedCtrl, DecodedCtrlRec.qtype, QExpr.btrue, QExpr.bfalse,
+    BranchCtrl.toQ, ShiftCtrl.toQ]
+  simp only [quartz_simp]
   repeat (first | constructor | rfl | trivial)
 
 private theorem bao1x_decode_ctrl_opImm (w : BitVec 32) (ins : Kraken.RISCV.Instr)
@@ -1180,7 +1183,7 @@ private theorem bao1x_decode_ctrl_opImm (w : BitVec 32) (ins : Kraken.RISCV.Inst
     rw [hcls]
     have hcom := ctrlOf_oneHot_common w 2 (by simp)
     have hspec := ctrlOf_opi w _ _ hf rfl
-    simp only [Bao1xCtrlExpect, reg_ofBitVec5_bne_x0]
+    dsimp only [Bao1xCtrlExpect]; simp only [reg_ofBitVec5_bne_x0]
     exact ⟨⟨hcom.1, hcom.2.1, hcom.2.2.1, hcom.2.2.2.1, hcom.2.2.2.2.1, hcom.2.2.2.2.2.1,
       hcom.2.2.2.2.2.2.1⟩, hspec.1, hspec.2.1, hspec.2.2.1, hspec.2.2.2.1, hspec.2.2.2.2.1,
       hspec.2.2.2.2.2.1, hspec.2.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2.2.1,
@@ -1196,7 +1199,7 @@ private theorem bao1x_decode_ctrl_opImm (w : BitVec 32) (ins : Kraken.RISCV.Inst
       rw [hcls]
       have hcom := ctrlOf_oneHot_common w 2 (by simp)
       have hspec := ctrlOf_opi w _ _ hf rfl
-      simp only [Bao1xCtrlExpect, reg_ofBitVec5_bne_x0]
+      dsimp only [Bao1xCtrlExpect]; simp only [reg_ofBitVec5_bne_x0]
       exact ⟨⟨hcom.1, hcom.2.1, hcom.2.2.1, hcom.2.2.2.1, hcom.2.2.2.2.1, hcom.2.2.2.2.2.1,
         hcom.2.2.2.2.2.2.1⟩, hspec.1, hspec.2.1, hspec.2.2.1, hspec.2.2.2.1, hspec.2.2.2.2.1,
         hspec.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2.2.2.2.2.1,
@@ -1210,7 +1213,7 @@ private theorem bao1x_decode_ctrl_opImm (w : BitVec 32) (ins : Kraken.RISCV.Inst
     rw [hcls]
     have hcom := ctrlOf_oneHot_common w 2 (by simp)
     have hspec := ctrlOf_opi w _ _ hf rfl
-    simp only [Bao1xCtrlExpect, reg_ofBitVec5_bne_x0]
+    dsimp only [Bao1xCtrlExpect]; simp only [reg_ofBitVec5_bne_x0]
     exact ⟨⟨hcom.1, hcom.2.1, hcom.2.2.1, hcom.2.2.2.1, hcom.2.2.2.2.1, hcom.2.2.2.2.2.1,
       hcom.2.2.2.2.2.2.1⟩, hspec.1, hspec.2.1, hspec.2.2.1, hspec.2.2.2.1, hspec.2.2.2.2.1,
       hspec.2.2.2.2.2.1, hspec.2.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2.2.1,
@@ -1224,7 +1227,7 @@ private theorem bao1x_decode_ctrl_opImm (w : BitVec 32) (ins : Kraken.RISCV.Inst
     rw [hcls]
     have hcom := ctrlOf_oneHot_common w 2 (by simp)
     have hspec := ctrlOf_opi w _ _ hf rfl
-    simp only [Bao1xCtrlExpect, reg_ofBitVec5_bne_x0]
+    dsimp only [Bao1xCtrlExpect]; simp only [reg_ofBitVec5_bne_x0]
     exact ⟨⟨hcom.1, hcom.2.1, hcom.2.2.1, hcom.2.2.2.1, hcom.2.2.2.2.1, hcom.2.2.2.2.2.1,
       hcom.2.2.2.2.2.2.1⟩, hspec.1, hspec.2.1, hspec.2.2.1, hspec.2.2.2.1, hspec.2.2.2.2.1,
       hspec.2.2.2.2.2.1, hspec.2.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2.2.1,
@@ -1238,7 +1241,7 @@ private theorem bao1x_decode_ctrl_opImm (w : BitVec 32) (ins : Kraken.RISCV.Inst
     rw [hcls]
     have hcom := ctrlOf_oneHot_common w 2 (by simp)
     have hspec := ctrlOf_opi w _ _ hf rfl
-    simp only [Bao1xCtrlExpect, reg_ofBitVec5_bne_x0]
+    dsimp only [Bao1xCtrlExpect]; simp only [reg_ofBitVec5_bne_x0]
     exact ⟨⟨hcom.1, hcom.2.1, hcom.2.2.1, hcom.2.2.2.1, hcom.2.2.2.2.1, hcom.2.2.2.2.2.1,
       hcom.2.2.2.2.2.2.1⟩, hspec.1, hspec.2.1, hspec.2.2.1, hspec.2.2.2.1, hspec.2.2.2.2.1,
       hspec.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2.2.2.1,
@@ -1255,7 +1258,7 @@ private theorem bao1x_decode_ctrl_opImm (w : BitVec 32) (ins : Kraken.RISCV.Inst
       rw [hcls]
       have hcom := ctrlOf_oneHot_common w 2 (by simp)
       have hspec := ctrlOf_opi w _ _ hf hb30
-      simp only [Bao1xCtrlExpect, reg_ofBitVec5_bne_x0]
+      dsimp only [Bao1xCtrlExpect]; simp only [reg_ofBitVec5_bne_x0]
       exact ⟨⟨hcom.1, hcom.2.1, hcom.2.2.1, hcom.2.2.2.1, hcom.2.2.2.2.1, hcom.2.2.2.2.2.1,
         hcom.2.2.2.2.2.2.1⟩, hspec.1, hspec.2.1, hspec.2.2.1, hspec.2.2.2.1, hspec.2.2.2.2.1,
         hspec.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2.2.2.2.2.1,
@@ -1271,7 +1274,7 @@ private theorem bao1x_decode_ctrl_opImm (w : BitVec 32) (ins : Kraken.RISCV.Inst
         rw [hcls]
         have hcom := ctrlOf_oneHot_common w 2 (by simp)
         have hspec := ctrlOf_opi w _ _ hf hb30
-        simp only [Bao1xCtrlExpect, reg_ofBitVec5_bne_x0]
+        dsimp only [Bao1xCtrlExpect]; simp only [reg_ofBitVec5_bne_x0]
         exact ⟨⟨hcom.1, hcom.2.1, hcom.2.2.1, hcom.2.2.2.1, hcom.2.2.2.2.1, hcom.2.2.2.2.2.1,
           hcom.2.2.2.2.2.2.1⟩, hspec.1, hspec.2.1, hspec.2.2.1, hspec.2.2.2.1, hspec.2.2.2.2.1,
           hspec.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2.2.2.2.2.1,
@@ -1285,7 +1288,7 @@ private theorem bao1x_decode_ctrl_opImm (w : BitVec 32) (ins : Kraken.RISCV.Inst
     rw [hcls]
     have hcom := ctrlOf_oneHot_common w 2 (by simp)
     have hspec := ctrlOf_opi w _ _ hf rfl
-    simp only [Bao1xCtrlExpect, reg_ofBitVec5_bne_x0]
+    dsimp only [Bao1xCtrlExpect]; simp only [reg_ofBitVec5_bne_x0]
     exact ⟨⟨hcom.1, hcom.2.1, hcom.2.2.1, hcom.2.2.2.1, hcom.2.2.2.2.1, hcom.2.2.2.2.2.1,
       hcom.2.2.2.2.2.2.1⟩, hspec.1, hspec.2.1, hspec.2.2.1, hspec.2.2.2.1, hspec.2.2.2.2.1,
       hspec.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2.2.2.1,
@@ -1299,7 +1302,7 @@ private theorem bao1x_decode_ctrl_opImm (w : BitVec 32) (ins : Kraken.RISCV.Inst
     rw [hcls]
     have hcom := ctrlOf_oneHot_common w 2 (by simp)
     have hspec := ctrlOf_opi w _ _ hf rfl
-    simp only [Bao1xCtrlExpect, reg_ofBitVec5_bne_x0]
+    dsimp only [Bao1xCtrlExpect]; simp only [reg_ofBitVec5_bne_x0]
     exact ⟨⟨hcom.1, hcom.2.1, hcom.2.2.1, hcom.2.2.2.1, hcom.2.2.2.2.1, hcom.2.2.2.2.2.1,
       hcom.2.2.2.2.2.2.1⟩, hspec.1, hspec.2.1, hspec.2.2.1, hspec.2.2.2.1, hspec.2.2.2.2.1,
       hspec.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2.2.2.1,
@@ -1339,7 +1342,7 @@ private theorem bao1x_decode_ctrl_opReg (w : BitVec 32) (ins : Kraken.RISCV.Inst
        cases h3; rw [hcls];
        have hcom := ctrlOf_oneHot_common w 3 (by simp);
        have hspec := ctrlOf_opr w _ _ hf hb30;
-       simp only [Bao1xCtrlExpect, reg_ofBitVec5_bne_x0])
+       dsimp only [Bao1xCtrlExpect]; simp only [reg_ofBitVec5_bne_x0])
     · exact ⟨⟨hcom.1, hcom.2.1, hcom.2.2.1, hcom.2.2.2.1, hcom.2.2.2.2.1, hcom.2.2.2.2.2.1,
         hcom.2.2.2.2.2.2.1⟩, hspec.1, hspec.2.1, hspec.2.2.1, hspec.2.2.2.1, hspec.2.2.2.2.1,
         hspec.2.2.2.2.2.1, hspec.2.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2.2.1,
@@ -1407,7 +1410,7 @@ private theorem bao1x_decode_ctrl_opReg (w : BitVec 32) (ins : Kraken.RISCV.Inst
         rw [hcls]
         have hcom := ctrlOf_oneHot_common w 3 (by simp)
         have hspec := ctrlOf_opr w _ _ hf hb30
-        simp only [Bao1xCtrlExpect, reg_ofBitVec5_bne_x0]
+        dsimp only [Bao1xCtrlExpect]; simp only [reg_ofBitVec5_bne_x0]
         exact ⟨⟨hcom.1, hcom.2.1, hcom.2.2.1, hcom.2.2.2.1, hcom.2.2.2.2.1, hcom.2.2.2.2.2.1,
           hcom.2.2.2.2.2.2.1⟩, hspec.1, hspec.2.1, hspec.2.2.1, hspec.2.2.2.1, hspec.2.2.2.2.1,
           hspec.2.2.2.2.2.1, hspec.2.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2.2.1,
@@ -1421,7 +1424,7 @@ private theorem bao1x_decode_ctrl_opReg (w : BitVec 32) (ins : Kraken.RISCV.Inst
         rw [hcls]
         have hcom := ctrlOf_oneHot_common w 3 (by simp)
         have hspec := ctrlOf_opr w _ _ hf hb30
-        simp only [Bao1xCtrlExpect, reg_ofBitVec5_bne_x0]
+        dsimp only [Bao1xCtrlExpect]; simp only [reg_ofBitVec5_bne_x0]
         exact ⟨⟨hcom.1, hcom.2.1, hcom.2.2.1, hcom.2.2.2.1, hcom.2.2.2.2.1, hcom.2.2.2.2.2.1,
           hcom.2.2.2.2.2.2.1⟩, hspec.1, hspec.2.1, hspec.2.2.1, hspec.2.2.2.1, hspec.2.2.2.2.1,
           hspec.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2.2.2.2.2.1,
@@ -1454,7 +1457,7 @@ private theorem bao1x_decode_ctrl_opReg (w : BitVec 32) (ins : Kraken.RISCV.Inst
            rw [hcls];
            have hcom := ctrlOf_oneHot_common w 4 (by simp);
            have hspec := ctrlOf_m w _ hf;
-           simp only [Bao1xCtrlExpect, reg_ofBitVec5_bne_x0])
+           dsimp only [Bao1xCtrlExpect]; simp only [reg_ofBitVec5_bne_x0])
         · exact ⟨⟨hcom.1, hcom.2.1, hcom.2.2.1, hcom.2.2.2.1, hcom.2.2.2.2.1, hcom.2.2.2.2.2.1,
             hcom.2.2.2.2.2.2.1⟩, hspec.1, hspec.2.1, hspec.2.2.1, hspec.2.2.2.1, hspec.2.2.2.2.1,
             hspec.2.2.2.2.2.1, hspec.2.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2.1,
@@ -1505,7 +1508,7 @@ private theorem bao1x_decode_ctrl_opReg (w : BitVec 32) (ins : Kraken.RISCV.Inst
 For every 32-bit word `w` decoded by `Kraken.RISCV.decode32 .RV32 w = some ins`, Bao1x's live
 hardware decoder `DecodeSpecs.rv32DecodeEval w` emits the exact expected control signals
 (`Bao1xCtrlExpect`) for every RV32IM + `FENCE`/`FENCE.I` + `ECALL`/`EBREAK` instruction class. -/
-theorem bao1x_decode_ctrl_of_kraken (w : BitVec 32) (ins : Kraken.RISCV.Instr)
+public theorem bao1x_decode_ctrl_of_kraken (w : BitVec 32) (ins : Kraken.RISCV.Instr)
     (hdec : Kraken.RISCV.decode32 .RV32 w = some ins) :
     Bao1xCtrlExpect w ins.op (Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)) := by
   have hleg : DecodeSpecs.rv32LegalEval w = 1#1 := bao1x_decode_legal_of_kraken w ins hdec
@@ -1520,7 +1523,7 @@ theorem bao1x_decode_ctrl_of_kraken (w : BitVec 32) (ins : Kraken.RISCV.Instr)
     injection hins with hins; subst hins; rw [hcls]
     have hcom := ctrlOf_oneHot_common w 11 (by simp)
     have hspec := ctrlOf_lui w
-    simp only [Bao1xCtrlExpect, reg_ofBitVec5_bne_x0]
+    dsimp only [Bao1xCtrlExpect]; simp only [reg_ofBitVec5_bne_x0]
     exact ⟨⟨hcom.1, hcom.2.1, hcom.2.2.1, hcom.2.2.2.1, hcom.2.2.2.2.1, hcom.2.2.2.2.2.1,
       hcom.2.2.2.2.2.2.1⟩, hspec.1, hspec.2.1, hspec.2.2.1, hspec.2.2.2.1, hspec.2.2.2.2.1,
       hspec.2.2.2.2.2.1, hspec.2.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2.2.1,
@@ -1533,7 +1536,7 @@ theorem bao1x_decode_ctrl_of_kraken (w : BitVec 32) (ins : Kraken.RISCV.Instr)
     injection hins with hins; subst hins; rw [hcls]
     have hcom := ctrlOf_oneHot_common w 12 (by simp)
     have hspec := ctrlOf_auipc w
-    simp only [Bao1xCtrlExpect, reg_ofBitVec5_bne_x0]
+    dsimp only [Bao1xCtrlExpect]; simp only [reg_ofBitVec5_bne_x0]
     exact ⟨⟨hcom.1, hcom.2.1, hcom.2.2.1, hcom.2.2.2.1, hcom.2.2.2.2.1, hcom.2.2.2.2.2.1,
       hcom.2.2.2.2.2.2.1⟩, hspec.1, hspec.2.1, hspec.2.2.1, hspec.2.2.2.1, hspec.2.2.2.2.1,
       hspec.2.2.2.2.2.1, hspec.2.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2.2.1,
@@ -1546,7 +1549,7 @@ theorem bao1x_decode_ctrl_of_kraken (w : BitVec 32) (ins : Kraken.RISCV.Instr)
     injection hins with hins; subst hins; rw [hcls]
     have hcom := ctrlOf_oneHot_common w 13 (by simp)
     have hspec := ctrlOf_jal w
-    simp only [Bao1xCtrlExpect, reg_ofBitVec5_bne_x0]
+    dsimp only [Bao1xCtrlExpect]; simp only [reg_ofBitVec5_bne_x0]
     exact ⟨⟨hcom.1, hcom.2.1, hcom.2.2.1, hcom.2.2.2.1, hcom.2.2.2.2.1, hcom.2.2.2.2.2.1,
       hcom.2.2.2.2.2.2.1⟩, hspec.1, hspec.2.1, hspec.2.2.1, hspec.2.2.2.1, hspec.2.2.2.2.1,
       hspec.2.2.2.2.2.1, hspec.2.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2.2.1,
@@ -1561,7 +1564,7 @@ theorem bao1x_decode_ctrl_of_kraken (w : BitVec 32) (ins : Kraken.RISCV.Instr)
       injection hins with hins; subst hins; rw [hcls]
       have hcom := ctrlOf_oneHot_common w 14 (by simp)
       have hspec := ctrlOf_jalr w
-      simp only [Bao1xCtrlExpect, reg_ofBitVec5_bne_x0]
+      dsimp only [Bao1xCtrlExpect]; simp only [reg_ofBitVec5_bne_x0]
       exact ⟨⟨hcom.1, hcom.2.1, hcom.2.2.1, hcom.2.2.2.1, hcom.2.2.2.2.1, hcom.2.2.2.2.2.1,
         hcom.2.2.2.2.2.2.1⟩, hspec.1, hspec.2.1, hspec.2.2.1, hspec.2.2.2.1, hspec.2.2.2.2.1,
         hspec.2.2.2.2.2.1, hspec.2.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2.2.1,
@@ -1595,7 +1598,7 @@ theorem bao1x_decode_ctrl_of_kraken (w : BitVec 32) (ins : Kraken.RISCV.Instr)
       rw [hcls]
       have hcom := ctrlOf_oneHot_common w 15 (by simp)
       have hspec := ctrlOf_branch w _ hf
-      simp only [Bao1xCtrlExpect]
+      dsimp only [Bao1xCtrlExpect]
       exact ⟨⟨hcom.1, hcom.2.1, hcom.2.2.1, hcom.2.2.2.1, hcom.2.2.2.2.1, hcom.2.2.2.2.2.1,
         hcom.2.2.2.2.2.2.1⟩, hspec.1, hspec.2.1, hspec.2.2.1, hspec.2.2.2.1, hspec.2.2.2.2.1,
         hspec.2.2.2.2.2.1, hspec.2.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2.2.1,
@@ -1628,7 +1631,7 @@ theorem bao1x_decode_ctrl_of_kraken (w : BitVec 32) (ins : Kraken.RISCV.Instr)
       rw [hcls]
       have hcom := ctrlOf_oneHot_common w 0 (by simp)
       have hspec := ctrlOf_load w
-      simp only [Bao1xCtrlExpect, reg_ofBitVec5_bne_x0]
+      dsimp only [Bao1xCtrlExpect]; simp only [reg_ofBitVec5_bne_x0]
       exact ⟨⟨hcom.1, hcom.2.1, hcom.2.2.1, hcom.2.2.2.1, hcom.2.2.2.2.1, hcom.2.2.2.2.2.1,
         hcom.2.2.2.2.2.2.1⟩, hspec.1, hspec.2.1, hspec.2.2.1, hspec.2.2.2.1, hspec.2.2.2.2.1,
         hspec.2.2.2.2.2.1, hspec.2.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2.2.1,
@@ -1661,7 +1664,7 @@ theorem bao1x_decode_ctrl_of_kraken (w : BitVec 32) (ins : Kraken.RISCV.Instr)
       rw [hcls]
       have hcom := ctrlOf_oneHot_common w 1 (by simp)
       have hspec := ctrlOf_store w
-      simp only [Bao1xCtrlExpect]
+      dsimp only [Bao1xCtrlExpect]
       exact ⟨⟨hcom.1, hcom.2.1, hcom.2.2.1, hcom.2.2.2.1, hcom.2.2.2.2.1, hcom.2.2.2.2.2.1,
         hcom.2.2.2.2.2.2.1⟩, hspec.1, hspec.2.1, hspec.2.2.1, hspec.2.2.2.1, hspec.2.2.2.2.1,
         hspec.2.2.2.2.2.1, hspec.2.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2.2.1,
@@ -1700,7 +1703,7 @@ theorem bao1x_decode_ctrl_of_kraken (w : BitVec 32) (ins : Kraken.RISCV.Instr)
         unfold DecodeSpecs.isFenceI Decode.isFenceI
         dsimp only [QExpr.interp, QUnop.interp, QBinop.interp]
         rw [hb12]; simp
-      simp only [Bao1xCtrlExpect]
+      dsimp only [Bao1xCtrlExpect]
       exact ⟨⟨hcom.1, hcom.2.1, hcom.2.2.1, hcom.2.2.2.1, hcom.2.2.2.2.1, hcom.2.2.2.2.2.1,
         hcom.2.2.2.2.2.2.1⟩, hspec.1, hspec.2.1, hspec.2.2.1, hspec.2.2.2.1, hspec.2.2.2.2.1,
         hspec.2.2.2.2.2.1, hspec.2.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2, hcom.2.2.2.2.2.2.2, hfi⟩
@@ -1714,7 +1717,7 @@ theorem bao1x_decode_ctrl_of_kraken (w : BitVec 32) (ins : Kraken.RISCV.Instr)
         have hfi : DecodeSpecs.isFenceI w = 1#1 :=
           (DecodeSpecs.isFenceI_spec w hleg).mpr (by
             unfold Rv32DecodeRef.isFenceI; rw [hop', hf3']; rfl)
-        simp only [Bao1xCtrlExpect]
+        dsimp only [Bao1xCtrlExpect]
         exact ⟨⟨hcom.1, hcom.2.1, hcom.2.2.1, hcom.2.2.2.1, hcom.2.2.2.2.1, hcom.2.2.2.2.2.1,
           hcom.2.2.2.2.2.2.1⟩, hspec.1, hspec.2.1, hspec.2.2.1, hspec.2.2.2.1, hspec.2.2.2.2.1,
           hspec.2.2.2.2.2.1, hspec.2.2.2.2.2.2.1, hspec.2.2.2.2.2.2.2, hcom.2.2.2.2.2.2.2, hfi⟩
@@ -1768,5 +1771,3 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 #guard_msgs (whitespace := lax) in #print axioms mul_3stage_eq_kraken_rv32m
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines
-
-end
