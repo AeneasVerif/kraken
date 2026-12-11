@@ -20,7 +20,7 @@ All proofs are strictly `<= std3` (zero `sorry`, zero `bv_decide`, zero `native_
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Rv32
 
@@ -57,7 +57,8 @@ theorem wp_addi {rd rs1 : Reg} {imm : Int64}
 theorem wp_lui {rd : Reg} {imm : Int64}
     (hQ : Q { s with regs := s.regs.set rd ((imm.toBitVec.setWidth 32) <<< 12) }) :
     Program.wp .rv32im [.instr ⟨.LUI rd (.int64 imm)⟩] Q E s :=
-  wp_reg_instr (fun _ _ => by simp [Operation.interp, ConstExpr.interp!, MachineData.setReg]) hQ
+  wp_reg_instr (fun _ _ => by
+    dsimp only [Operation.interp, ConstExpr.interp!, MachineData.setReg]; simp) hQ
 
 theorem wp_sltiu {rd rs1 : Reg} {imm : Int64}
     (hQ : Q { s with
@@ -80,22 +81,22 @@ theorem wp_slli {rd rs1 : Reg} {shamt : Nat} (hsh : shamt < 32)
     (hQ : Q { s with regs := s.regs.set rd (s.regs.get rs1 <<< shamt) }) :
     Program.wp .rv32im [.instr ⟨.SLLI rd rs1 shamt⟩] Q E s :=
   wp_reg_instr (fun _ _ => by
-    simp only [Operation.interp, Config.bits, Xlen.bits, MachineData.setReg,
-      decide_eq_true hsh]) hQ
+    dsimp only [Operation.interp, Config.bits, Xlen.bits, MachineData.setReg]
+    simp only [decide_eq_true hsh]) hQ
 
 theorem wp_srli {rd rs1 : Reg} {shamt : Nat} (hsh : shamt < 32)
     (hQ : Q { s with regs := s.regs.set rd ((s.regs.get rs1).ushiftRight shamt) }) :
     Program.wp .rv32im [.instr ⟨.SRLI rd rs1 shamt⟩] Q E s :=
   wp_reg_instr (fun _ _ => by
-    simp only [Operation.interp, Config.bits, Xlen.bits, MachineData.setReg,
-      decide_eq_true hsh]) hQ
+    dsimp only [Operation.interp, Config.bits, Xlen.bits, MachineData.setReg]
+    simp only [decide_eq_true hsh]) hQ
 
 theorem wp_srai {rd rs1 : Reg} {shamt : Nat} (hsh : shamt < 32)
     (hQ : Q { s with regs := s.regs.set rd ((s.regs.get rs1).sshiftRight shamt) }) :
     Program.wp .rv32im [.instr ⟨.SRAI rd rs1 shamt⟩] Q E s :=
   wp_reg_instr (fun _ _ => by
-    simp only [Operation.interp, Config.bits, Xlen.bits, MachineData.setReg,
-      decide_eq_true hsh]) hQ
+    dsimp only [Operation.interp, Config.bits, Xlen.bits, MachineData.setReg]
+    simp only [decide_eq_true hsh]) hQ
 
 theorem wp_add {rd rs1 rs2 : Reg}
     (hQ : Q { s with regs := s.regs.set rd (s.regs.get rs1 + s.regs.get rs2) }) :
@@ -187,9 +188,9 @@ theorem wp_lw {rd base : Reg} {off : Int64} {z : Int}
     Program.wp .rv32im [.instr ⟨.LW rd { base, offset := .int64 off }⟩] Q E s := by
   apply Program.wp_singleton
   intro k _
-  simp only [Directive.interp, Instr.interp, Kraken.Effects.All, Operation.interp, MemExpr.eval,
-    ConstExpr.interp!, Config.bits, Xlen.bits, MachineData.load, halign, Bool.not_true,
-    Bool.false_eq_true, ↓reduceIte, MemWidth.bytes]
+  dsimp only [Directive.interp, Instr.interp, Kraken.Effects.All, Operation.interp, MemExpr.eval,
+    ConstExpr.interp!, Config.bits, Xlen.bits, MachineData.load, MemWidth.bytes]
+  simp only [halign, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   rw [Kraken.Effects.All_require_read_access, hload]
   simp only [MachineData.setReg, Kraken.Effects.All,
     BitVec.signExtend_eq_setWidth_of_le _ (Nat.le_refl 32), BitVec.setWidth_eq]
@@ -201,9 +202,9 @@ theorem wp_lbu {rd base : Reg} {off : Int64} {z : Int}
     Program.wp .rv32im [.instr ⟨.LBU rd { base, offset := .int64 off }⟩] Q E s := by
   apply Program.wp_singleton
   intro k _
-  simp only [Directive.interp, Instr.interp, Kraken.Effects.All, Operation.interp, MemExpr.eval,
-    ConstExpr.interp!, Config.bits, Xlen.bits, MachineData.load, isAligned, Bool.not_true,
-    Bool.false_eq_true, ↓reduceIte, MemWidth.bytes]
+  dsimp only [Directive.interp, Instr.interp, Kraken.Effects.All, Operation.interp, MemExpr.eval,
+    ConstExpr.interp!, Config.bits, Xlen.bits, MachineData.load, isAligned, MemWidth.bytes]
+  simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   rw [Kraken.Effects.All_require_read_access, hload]
   simp only [MachineData.setReg, Kraken.Effects.All]
   exact Or.inl ⟨trivial, hQ⟩
@@ -218,9 +219,9 @@ theorem wp_sw {rs2 base : Reg} {off : Int64}
   obtain ⟨z, hz⟩ := hload
   apply Program.wp_singleton
   intro k _
-  simp only [Directive.interp, Instr.interp, Kraken.Effects.All, Operation.interp, MemExpr.eval,
-    ConstExpr.interp!, Config.bits, Xlen.bits, MachineData.store, halign, Bool.not_true,
-    Bool.false_eq_true, ↓reduceIte, MemWidth.bytes]
+  dsimp only [Directive.interp, Instr.interp, Kraken.Effects.All, Operation.interp, MemExpr.eval,
+    ConstExpr.interp!, Config.bits, Xlen.bits, MachineData.store, MemWidth.bytes]
+  simp only [halign, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   rw [Kraken.Effects.All_require_write_access, hz]
   simp only [Kraken.Effects.All, BitVec.setWidth_eq]
   exact Or.inl ⟨trivial, hQ⟩

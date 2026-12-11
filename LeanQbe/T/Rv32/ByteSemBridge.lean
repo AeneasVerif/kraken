@@ -35,7 +35,7 @@ to obtain host-free Harvard byte-fetching soundness (`Kraken.RISCV.byteStep1 .rv
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Rv32
 
@@ -49,7 +49,7 @@ open Std.ExtHashMap
 /-- Compile a checked acyclic `List TFlatFn` module directly into raw little-endian RV32IM
 machine code bytes, its `(label, byteOffset)` entry table, and its `(fnName, stackBoundBytes)`
 table. Pure structural recursion (no `HashMap`, no well-founded recursion). -/
-def compileTFlatModuleToBytes (fns : List TFlatFn) :
+@[expose] def compileTFlatModuleToBytes (fns : List TFlatFn) :
     Option (ByteArray × List (String × Nat) × List (String × Nat)) :=
   if checkTFlatModule fns then
     match compileTFlatModule fns with

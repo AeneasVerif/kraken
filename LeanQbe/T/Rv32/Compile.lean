@@ -1287,7 +1287,9 @@ private theorem compileTFlat_usedLabels_mem {fnName : Sym} {tmpBase numSlots fb 
     simp only [compileTFlat, Option.some.injEq, Prod.mk.injEq] at h
     rcases h with ⟨rfl, _⟩
     intro l hlu
-    simp [Program.usedLabels, Directive.usedLabels, Instr.usedLabels, Operation.usedLabels] at hlu
+    dsimp only [Program.usedLabels, Directive.usedLabels, Instr.usedLabels,
+      Operation.usedLabels] at hlu
+    cases hlu
   | .group (sig := sig) bodies k, nv, lblStack, nextLbl, prog, nextLbl', h => by
     simp only [compileTFlat] at h
     cases hk : compileTFlat fnName tmpBase numSlots fb k nv

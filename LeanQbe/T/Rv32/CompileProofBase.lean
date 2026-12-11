@@ -35,7 +35,7 @@ Foundational definitions and helper lemmas for the RV32IM compiler soundness pro
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Rv32
 
@@ -50,7 +50,7 @@ mutual
 /-- Total-correctness weakest precondition strengthened at `.store` nodes with 4-byte alignment
 (`a.val.toNat % 4 = 0`), matching RV32IM's full-word `SW` alignment requirement. For store-free
 programs (`TFlat.noStores = true`), `wpAligned` is equivalent to standard `LeanQbe.T.wp`. -/
-def wpAligned (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) :
+@[expose] def wpAligned (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) :
     Expr Val Cont rs → Mem 64 → Prop
   | .let_ op k, m => op.wp (fun r => wpAligned Γ Q X (k r) m)
   | .roAddr _ _, _ => False
@@ -76,7 +76,7 @@ def wpAligned (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) :
   | .group bodies k, m => ∀ Js, ClosedAligned Γ Q X (bodies Js) Js → wpAligned Γ Q X (k Js) m
 
 /-- Block-closure companion to `wpAligned`. -/
-def ClosedAligned (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) :
+@[expose] def ClosedAligned (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) :
     {sig : List (List Ty)} → Blocks Val Cont rs sig → Tup Cont sig → Prop
   | [], .nil, () => True
   | _ :: _, .cons b bs, Js =>
@@ -84,12 +84,12 @@ def ClosedAligned (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) :
 end
 
 /-- Function-level aligned-store weakest precondition. -/
-def Func.wpAligned {as rs : List Ty} (Γ : Env) (f : Func as rs) : Spec as rs :=
+@[expose] def Func.wpAligned {as rs : List Ty} (Γ : Env) (f : Func as rs) : Spec as rs :=
   fun xs m Q X => _root_.LeanQbe.T.Rv32.wpAligned Γ Q X (f Val Cont xs) m
 
 mutual
 /-- Kernel-reducible check verifying `tf` contains no heap `.store` instructions. -/
-def noStoresFlat {rs : List Ty} : TFlat rs → Bool
+@[expose] def noStoresFlat {rs : List Ty} : TFlat rs → Bool
   | .let_ _ k => noStoresFlat k
   | .roAddr _ k => noStoresFlat k
   | .load _ _ k => noStoresFlat k
@@ -105,7 +105,7 @@ def noStoresFlat {rs : List Ty} : TFlat rs → Bool
   | .group bodies k => noStoresBlocks bodies && noStoresFlat k
 
 /-- Kernel-reducible check verifying `bs` contains no heap `.store` instructions. -/
-def noStoresBlocks {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Bool
+@[expose] def noStoresBlocks {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Bool
   | _, .nil => true
   | _, .cons b bs => noStoresFlat b && noStoresBlocks bs
 end
@@ -221,12 +221,12 @@ theorem func_wpAligned_of_noStores {as rs : List Ty} {Γ : Env} {tf : TFlat rs}
 
 /-- The ambient `Kraken.RISCV.Host` places every directive boundary at a 4-byte-aligned 32-bit
 address, ensuring `JAL .ra` return addresses round-trip losslessly via 32-bit `ra` and `JALR`. -/
-def Rv32HostOk [Host] : Prop :=
+@[expose] def Rv32HostOk [Host] : Prop :=
   ∀ k, k ≤ Host.prog.length →
     (Host.addrOf k).toUInt64.toNat < 2 ^ 32 ∧ (Host.addrOf k).toUInt64.toNat % 4 = 0
 
 /-- Function-return machine postcondition for an RV32IM call returning to `ra`. -/
-def Rv32FnPost {rs : List Ty} (Q : Post rs) (initRegs : RegFile 32) (ra : BitVec 32)
+@[expose] def Rv32FnPost {rs : List Ty} (Q : Post rs) (initRegs : RegFile 32) (ra : BitVec 32)
     (bound : Nat) (R : Mem 32 → Prop) (st : MachineState 32) : Prop :=
   st.pc = Int64.ofBitVec (ra.zeroExtend 64) ∧
   ∃ rets m32' m64',
@@ -238,7 +238,8 @@ def Rv32FnPost {rs : List Ty} (Q : Post rs) (initRegs : RegFile 32) (ra : BitVec
 
 /-- Directive-level RV32IM ILP32 calling-convention contract over `[Host]` for symbol `sym`
 implementing `spec` within static stack bound `bound` (in bytes). -/
-def Rv32FnSpec [Host] {as rs : List Ty} (sym : Sym) (spec : Spec as rs) (bound : Nat) : Prop :=
+@[expose] def Rv32FnSpec [Host] {as rs : List Ty}
+    (sym : Sym) (spec : Spec as rs) (bound : Nat) : Prop :=
   ∀ (args : Tup Val as) (m32 : Mem 32) (m64 : Mem 64) (Q : Post rs)
     (s : MachineData 32) (ra : BitVec 32) (R : Mem 32 → Prop),
     MemEmb m32 m64 →
@@ -255,7 +256,7 @@ def Rv32FnSpec [Host] {as rs : List Ty} (sym : Sym) (spec : Spec as rs) (bound :
 
 /-- Relational invariant between `TFlat`'s de Bruijn value environment `vs` (`0` = newest)
 and stack slot array `slots` (`slotOfDepth vs.length idx = vs.length - 1 - idx`). -/
-def SlotEnvRel (vs : List ((t : Ty) × Val t)) (slots : List (BitVec 32)) : Prop :=
+@[expose] def SlotEnvRel (vs : List ((t : Ty) × Val t)) (slots : List (BitVec 32)) : Prop :=
   ∃ hlen : vs.length ≤ slots.length,
     ∀ idx (hidx : idx < vs.length),
       Rv32ValHolds (slots[slotOfDepth vs.length idx]'(by unfold slotOfDepth; omega))
@@ -263,7 +264,8 @@ def SlotEnvRel (vs : List ((t : Ty) × Val t)) (slots : List (BitVec 32)) : Prop
 
 /-- First `k` slots `[0, k)` hold the oldest `k` entries of `vs`
 (`slots[i]` holds `vs[vs.length - 1 - i]` for all `i < k`). -/
-def SlotPrefixHolds (vs : List ((t : Ty) × Val t)) (slots : List (BitVec 32)) (k : Nat) : Prop :=
+@[expose] def SlotPrefixHolds
+    (vs : List ((t : Ty) × Val t)) (slots : List (BitVec 32)) (k : Nat) : Prop :=
   ∃ (h1 : k ≤ vs.length) (h2 : k ≤ slots.length),
     ∀ i (hi : i < k),
       Rv32ValHolds (slots[i]'(by omega))
@@ -271,14 +273,15 @@ def SlotPrefixHolds (vs : List ((t : Ty) × Val t)) (slots : List (BitVec 32)) (
         (vs[vs.length - 1 - i]'(by omega)).2
 
 /-- Contiguous slots `[base, base + ts.length)` hold typed tuple `xs : Tup Val ts` canonically. -/
-def TupSlotsHold (slots : List (BitVec 32)) (base : Nat) : {ts : List Ty} → Tup Val ts → Prop
+@[expose] def TupSlotsHold
+    (slots : List (BitVec 32)) (base : Nat) : {ts : List Ty} → Tup Val ts → Prop
   | [], () => True
   | t :: _, (v, vs) =>
       (∃ h : base < slots.length, Rv32ValHolds (slots[base]) t v) ∧
       TupSlotsHold slots (base + 1) vs
 
 /-- Machine-state invariant maintained at every control-flow point inside a compiled body. -/
-def BodyStateOk (initRegs : RegFile 32) (ra sp1 : BitVec 32)
+@[expose] def BodyStateOk (initRegs : RegFile 32) (ra sp1 : BitVec 32)
     (numSlots : Nat) (R_body : Mem 32 → Prop)
     (s : MachineData 32) (slots : List (BitVec 32)) (m32 : Mem 32) (m64 : Mem 64) : Prop :=
   s.regs.get .sp = sp1 ∧
@@ -290,7 +293,7 @@ def BodyStateOk (initRegs : RegFile 32) (ra sp1 : BitVec 32)
 
 /-- Relational invariant between `TFlat`'s continuation environment `ls` and the compiler's
 block label stack `lblStack : List (Label × Nat)` at current value context `vs`. -/
-def LabelEnvRel [Host] (finalPost : MachineState 32 → Prop)
+@[expose] def LabelEnvRel [Host] (finalPost : MachineState 32 → Prop)
     (initRegs : RegFile 32) (ra sp1 : BitVec 32)
     (tmpBase numSlots : Nat) (R_body : Mem 32 → Prop)
     (vs : List ((t : Ty) × Val t))
@@ -311,7 +314,7 @@ def LabelEnvRel [Host] (finalPost : MachineState 32 → Prop)
           Eventually (step1 .rv32im Host.exe) finalPost ⟨s, Kraken.label! entry.1⟩
 
 /-- Callee-contract environment invariant for internal calls in `called` permitted by `allowed`. -/
-def CallEnvRel [Host] (Γ : Env) (allowed : List SigEntry) (called : List Sym)
+@[expose] def CallEnvRel [Host] (Γ : Env) (allowed : List SigEntry) (called : List Sym)
     (calleeBudget : Nat) : Prop :=
   ∀ g as bs, (g, as, bs) ∈ allowed → g ∈ called →
     Rv32HostOk ∧ ∃ bound ≤ calleeBudget, Rv32FnSpec g (Γ g as bs) bound
@@ -1059,8 +1062,9 @@ theorem step_jal_x0 {k : Nat} {lbl : Label} {post : MachineState 32 → Prop}
   apply Host.eventually_of_interp_cps .rv32im hk
   change (Operation.interp .rv32im (.JAL .x0 (.label lbl))
     ⟨Host.addrOf k, Host.addrOf (k + 1)⟩ s _ _).All _
-  simpa [Operation.interp, MachineData.setReg, ConstExpr.evalBranchTarget, ConstExpr.interp!,
-    RegFile.set_x0, Kraken.Effects.All] using hnext
+  dsimp only [Operation.interp, MachineData.setReg, ConstExpr.evalBranchTarget, ConstExpr.interp!,
+    Kraken.Effects.All]
+  simpa [RegFile.set_x0] using hnext
 
 theorem step_jal_ra {k : Nat} {g : Label} {post : MachineState 32 → Prop}
     {s : MachineData 32}
@@ -1072,8 +1076,9 @@ theorem step_jal_ra {k : Nat} {g : Label} {post : MachineState 32 → Prop}
   apply Host.eventually_of_interp_cps .rv32im hk
   change (Operation.interp .rv32im (.JAL .ra (.label g))
     ⟨Host.addrOf k, Host.addrOf (k + 1)⟩ s _ _).All _
-  simpa [Operation.interp, MachineData.setReg, ConstExpr.evalBranchTarget, ConstExpr.interp!,
-    Kraken.Effects.All] using hnext
+  dsimp only [Operation.interp, MachineData.setReg, ConstExpr.evalBranchTarget, ConstExpr.interp!,
+    Kraken.Effects.All]
+  simpa using hnext
 
 theorem step_jalr_ret {k : Nat} {ra : BitVec 32} {post : MachineState 32 → Prop}
     {s : MachineData 32}
