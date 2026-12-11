@@ -525,9 +525,11 @@ theorem crossbarM2IdleInv_of_syncReset (st : CrossbarState.qtype.interp)
 
 /-! ### 3B. Direct `qAxiCrossbar` Channel Splitting & Exact Arbiter/Slice Lemmas -/
 
+@[expose]
 def priEnc4Eval (x : BitVec 4) : PriEnc4Res.interp :=
   (priEnc4Body (var := QType.interp) (fn := QType.interpFn) (.var x)).interp
 
+@[expose]
 def arb4Eval (arg : Arbiter4State.qtype.interp × Arbiter4StepIn.qtype.interp) :
     Arbiter4State.qtype.interp :=
   (stepArbiter4 (var := QType.interp) (fn := QType.interpFn) priEnc4Eval (.var arg)).interp
@@ -648,7 +650,7 @@ theorem qAxiCrossbar_stepFn_split (cb : CrossbarState.qtype.interp)
 def qv3 {α : Type} (a b c : α) : QVec α 3 := QVec.cons a (QVec.cons b (QVec.cons c QVec.nil))
 @[expose] def mkArb4 (gr : BitVec 4) (gv : BitVec 1) (ge : BitVec 2) (mk : BitVec 3) :
     Arbiter4State.qtype.interp := (gr, gv, ge, mk, ())
-def mkArb4In (rst : BitVec 1) (req ack : BitVec 4) : Arbiter4StepIn.qtype.interp :=
+@[expose] def mkArb4In (rst : BitVec 1) (req ack : BitVec 4) : Arbiter4StepIn.qtype.interp :=
   (rst, req, ack, ())
 @[expose] def mkRdM (tc : BitVec 3) (g gv ge : BitVec 1) (pay : AxiAddrPayload.qtype.interp)
     (mv sr : BitVec 1) : CrossbarRdMasterState.qtype.interp :=
