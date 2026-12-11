@@ -488,7 +488,7 @@ private theorem forEachUse_dfPre_ofNat (fns : Array FnInfo) (fn : FnInfo) (ins :
     intro u hu1 hu2
     have h0 := h u hu1 hu2
     rw [h16 hdwf hu1 hu2] at h0; exact h0
-  | const _ _ | trap => rfl
+  | const _ _ | stackAddr _ _ | trap => rfl
   | _ =>
     rw [hsem] at h hdwf
     dsimp only [saDescrForEachUse] at h ⊢
@@ -752,24 +752,59 @@ private theorem step_remap_mkSet2 {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM
     refine hlive_d _ hms v hv hlv ?_
     exact saDescrIsDefSlot_def2 h0 h1 hv0 hv1
 
-private theorem step_remap_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.State}
-    {idx : Nat} (hidx : idx < P.fns.size) {k j : Nat} (hk : k < (ctx.slice hidx).size)
-    {dfPre : Array Bool} {pcA : Array (Option UInt64)} {peA : Array (Option Slot)}
-    {ins ins' : Instr} {d0 d1 argB retB resB : Slot}
+private theorem stackRel_S_pcListRel {P : Prog} (ctx : SlotAllocCtx P)
+    {r : Nat} {stk stk' : List AVM.SavedFrame} (h : StackRel_S ctx r stk stk') :
+    PcListRel P ctx.P' (stk.map (·.pc)) (stk'.map (·.pc)) := by
+  induction h with
+  | nil => exact .nil
+  | @cons _ idx hidx k sf sf' _ _ hk hpc hpc' _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ih =>
+    have hj := (ctx.cmap_ok_at hidx hk).1
+    have hk_cl : k < P.fns[idx].codeLen.toNat := by
+      simpa [SlotAllocCtx.slice, extractSlice_size] using hk
+    have hj_cl : (ctx.b hidx).pcMap.getD k 0 < (ctx.fn' hidx).codeLen.toNat := by
+      rw [(ctx.fn'_info hidx).2.1]; exact hj
+    exact .cons ⟨idx, hidx, ctx.P'_fns_sz ▸ hidx,
+      by dsimp only; rw [hpc]; exact Nat.le_add_right _ _,
+      by dsimp only; rw [hpc]; exact Nat.add_lt_add_left hk_cl _,
+      by dsimp only; rw [hpc']; exact Nat.le_add_right _ _,
+      by dsimp only; rw [hpc']; exact Nat.add_lt_add_left hj_cl _⟩ ih
+
+private theorem slotAllocCtx_evalSp_eq {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.State}
+    {idx : Nat} (hidx : idx < P.fns.size) {k j : Nat}
+    (hk : k < (ctx.slice hidx).size) (hj : j < (ctx.b hidx).pre.size)
     (hs_pc : s.pc = P.fns[idx].entry.toNat + k)
     (hs'_pc : s'A.pc = (ctx.fn' hidx).entry.toNat + j)
+    (hstk : StackRel_S ctx s.retCount s.stk s'A.stk) :
+    ctx.P'.evalSp s'A.pc (s'A.stk.map (·.pc)) = P.evalSp s.pc (s.stk.map (·.pc)) := by
+  have hk_cl : k < P.fns[idx].codeLen.toNat := by
+    simpa [SlotAllocCtx.slice, extractSlice_size] using hk
+  have hj_cl : j < (ctx.fn' hidx).codeLen.toNat := by
+    rw [(ctx.fn'_info hidx).2.1]; exact hj
+  exact (slotAllocCtx_sameStackMeta ctx).evalSp_eq (pc := s.pc) (pc' := s'A.pc)
+    ⟨idx, hidx, ctx.P'_fns_sz ▸ hidx,
+      by rw [hs_pc]; exact Nat.le_add_right _ _,
+      by rw [hs_pc]; exact Nat.add_lt_add_left hk_cl _,
+      by rw [hs'_pc]; exact Nat.le_add_right _ _,
+      by rw [hs'_pc]; exact Nat.add_lt_add_left hj_cl _⟩
+    (stackRel_S_pcListRel ctx hstk)
+
+private theorem step_remap_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.State}
+    {idx : Nat} (hidx : idx < P.fns.size) {k j : Nat}
+    (hk : k < (ctx.slice hidx).size) (hj : j < (ctx.b hidx).pre.size)
+    {dfPre : Array Bool} {pcA : Array (Option UInt64)} {peA : Array (Option Slot)}
+    {ins ins' : Instr} {d0 d1 argB retB resB : Slot}
+    (hs_pc : s.pc = P.fns[idx].entry.toNat + k) (hs'_pc : s'A.pc = (ctx.fn' hidx).entry.toNat + j)
     (hs_rc : s.retCount = P.fns[idx].retCount.toNat)
-    (hs'_rc : s'A.retCount = P.fns[idx].retCount.toNat) (hmem : s.mem = s'A.mem)
-    (hins : ins = (ctx.slice hidx)[k]'hk)
+    (hs'_rc : s'A.retCount = P.fns[idx].retCount.toNat)
+    (hmem : s.mem = s'A.mem) (hins : ins = (ctx.slice hidx)[k]'hk)
     (hc' : ctx.P'.code[s'A.pc]? =
       some (remapInstr (ctx.b hidx).pcMap P.fns[idx].entry.toNat (ctx.fn' hidx).entry.toNat ins'))
     (hfrA : CertFrameRel P.fns[idx].numSlots.toNat (ctx.fn' hidx).numSlots.toNat
       ((ctx.liveIn hidx).getD k #[]) ((ctx.cmap hidx).getD k #[])
       ((certAt ctx hidx).vConst.getD k #[]) dfPre pcA peA s.frame s'A.frame)
-    (hstk : StackRel_S ctx s.retCount s.stk s'A.stk)
-    (hd0_eq : d0 = (instrDef0? ins').getD 0) (_hd1_eq : d1 = (instrDef1? ins').getD 0)
-    (_hargB : argB = (instrCallBases ins').1) (_hretB : retB = (instrCallBases ins').2)
-    (_hresB : resB = instrRetBase ins')
+    (hstk : StackRel_S ctx s.retCount s.stk s'A.stk) (hd0_eq : d0 = (instrDef0? ins').getD 0)
+    (_hd1_eq : d1 = (instrDef1? ins').getD 0) (_hargB : argB = (instrCallBases ins').1)
+    (_hretB : retB = (instrCallBases ins').2) (_hresB : resB = instrRetBase ins')
     (hwf' : ins'.wf P.fns { P.fns[idx] with numSlots := (ctx.b hidx).newNumSlots } = true)
     (heq : ins' = remapSlots (fun u => ((ctx.cmap hidx).getD k #[]).getD u.toNat 0)
       d0 d1 argB retB resB ins)
@@ -957,55 +992,49 @@ private theorem step_remap_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.St
   rw [hd_eq] at hfall_ok htgt_u32 mkSet1 mkSet1_other mkSame mkCond
   cases d with
   | const dst v =>
-    dsimp only [saDescrRemap, saDescrSlotWf] at hdwf hdwf'
-    simp only [decide_eq_true_eq] at hdwf hdwf'
-    refine Or.inr (Or.inr ⟨_, _, rfl, rfl,
-      mkSet1 v rfl rfl rfl hdwf hdwf' rfl ?_ ?_⟩)
+    simp only [saDescrRemap, saDescrSlotWf, decide_eq_true_eq] at hdwf hdwf'
+    refine Or.inr (Or.inr ⟨_, _, rfl, rfl, mkSet1 v rfl rfl rfl hdwf hdwf' rfl ?_ ?_⟩)
     · intro imm him; rw [heq] at him
-      obtain ⟨sd0, him_ins, _⟩ := remapSlots_movI_eq him
-      rw [him_ins] at hd_eq; cases hd_eq; rfl
+      obtain ⟨_, him_ins, _⟩ := remapSlots_movI_eq him; rw [him_ins] at hd_eq; cases hd_eq; rfl
     · intro a' hcp; rw [heq] at hcp
-      obtain ⟨sd0, a, hcp_ins, _⟩ := remapSlots_copy_eq hcp
+      obtain ⟨_, _, hcp_ins, _⟩ := remapSlots_copy_eq hcp
       rcases hcp_ins with h1 | h1 <;> rw [h1] at hd_eq <;> cases hd_eq
   | un f dst a =>
-    dsimp only [saDescrRemap, saDescrSlotWf, saDescrForEachUse] at hdwf hdwf' huse hmat_d
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hdwf hdwf' huse hmat_d
+    simp only [saDescrRemap, saDescrSlotWf, saDescrForEachUse, Bool.and_eq_true,
+      decide_eq_true_eq] at hdwf hdwf' huse hmat_d
     dsimp only [AVM.dstep, saDescrRemap, saDescrRemapTgt]
-    have ha_eq := certFrameRel_get hfrA hdwf.2 huse (by simpa using hmat_d)
-    rw [← ha_eq]
+    have ha_eq := certFrameRel_get hfrA hdwf.2 huse (by simpa using hmat_d); rw [← ha_eq]
     refine Or.inr (Or.inr ⟨_, _, rfl, rfl, mkSet1 _ rfl rfl rfl hdwf.1 hdwf'.1 rfl ?_ ?_⟩)
     · intro imm him; rw [heq] at him
-      obtain ⟨sd0, him_ins, _⟩ := remapSlots_movI_eq him
-      rw [him_ins] at hd_eq; cases hd_eq
+      obtain ⟨_, him_ins, _⟩ := remapSlots_movI_eq him; rw [him_ins] at hd_eq; cases hd_eq
     · intro a' hcp; rw [heq] at hcp
-      obtain ⟨sd0, a0, hcp_ins, _, ha0⟩ := remapSlots_copy_eq hcp
+      obtain ⟨_, _, hcp_ins, _, ha0⟩ := remapSlots_copy_eq hcp
       rcases hcp_ins with h1 | h1 <;> rw [h1] at hd_eq <;> cases hd_eq <;>
         exact ⟨by rw [ha0]; exact hns'_eq ▸ hdwf'.2, by simp only [id, ha0]; exact ha_eq⟩
   | bin f dst a b =>
-    dsimp only [saDescrRemap, saDescrSlotWf, saDescrForEachUse] at hdwf hdwf' huse hmat_d
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hdwf hdwf' huse hmat_d
+    simp only [saDescrRemap, saDescrSlotWf, saDescrForEachUse, Bool.and_eq_true,
+      decide_eq_true_eq] at hdwf hdwf' huse hmat_d
     dsimp only [AVM.dstep, saDescrRemap, saDescrRemapTgt]
     rw [← certFrameRel_get hfrA hdwf.1.2 huse.1 (by simpa using hmat_d.1),
       ← certFrameRel_get hfrA hdwf.2 huse.2 (by simpa using hmat_d.2)]
     exact Or.inr (Or.inr ⟨_, _, rfl, rfl, mkSet1_other _ rfl rfl rfl
       (fun _ _ h => by cases h) (fun _ _ _ h => by cases h) hdwf.1.1 hdwf'.1.1 rfl⟩)
   | binI f dst a imm =>
-    dsimp only [saDescrRemap, saDescrSlotWf, saDescrForEachUse] at hdwf hdwf' huse hmat_d
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hdwf hdwf' huse hmat_d
+    simp only [saDescrRemap, saDescrSlotWf, saDescrForEachUse, Bool.and_eq_true,
+      decide_eq_true_eq] at hdwf hdwf' huse hmat_d
     dsimp only [AVM.dstep, saDescrRemap, saDescrRemapTgt]
     rw [← certFrameRel_get hfrA hdwf.2 huse (by simpa using hmat_d)]
     exact Or.inr (Or.inr ⟨_, _, rfl, rfl, mkSet1_other _ rfl rfl rfl
       (fun _ _ h => by cases h) (fun _ _ _ h => by cases h) hdwf.1 hdwf'.1 rfl⟩)
   | binTrap f dst a b =>
-    dsimp only [saDescrRemap, saDescrSlotWf, saDescrForEachUse] at hdwf hdwf' huse hmat_d
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hdwf hdwf' huse hmat_d
+    simp only [saDescrRemap, saDescrSlotWf, saDescrForEachUse, Bool.and_eq_true,
+      decide_eq_true_eq] at hdwf hdwf' huse hmat_d
     dsimp only [AVM.dstep, saDescrRemap, saDescrRemapTgt]
     rw [← certFrameRel_get hfrA hdwf.1.2 huse.1 (by simpa using hmat_d.1),
       ← certFrameRel_get hfrA hdwf.2 huse.2 (by simpa using hmat_d.2)]
     cases hf : f (AVM.frameGet s.frame a) (AVM.frameGet s.frame b) with
     | none => exact Or.inr (Or.inl rfl)
-    | some v =>
-      exact Or.inr (Or.inr ⟨_, _, rfl, rfl, mkSet1_other v rfl rfl rfl
+    | some v => exact Or.inr (Or.inr ⟨_, _, rfl, rfl, mkSet1_other v rfl rfl rfl
         (fun _ _ h => by cases h) (fun _ _ _ h => by cases h)
         hdwf.1.1 hdwf'.1.1 (by dsimp only [AVM.dstep]; rw [hf])⟩)
   | tern f dst a b c =>
@@ -1126,8 +1155,8 @@ private theorem step_remap_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.St
     · exact Or.inr (Or.inr h2)
   | trap => exact Or.inr (Or.inl rfl)
   | ldx bytes scale dst b i disp mask =>
-    dsimp only [saDescrRemap, saDescrSlotWf, saDescrForEachUse] at hdwf hdwf' huse hmat_d
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hdwf hdwf' huse hmat_d
+    simp only [saDescrRemap, saDescrSlotWf, saDescrForEachUse, Bool.and_eq_true,
+      decide_eq_true_eq] at hdwf hdwf' huse hmat_d
     dsimp only [AVM.dstep, saDescrRemap, saDescrRemapTgt]
     rw [← certFrameRel_get hfrA hdwf.1.2 huse.1 (by simpa using hmat_d.1),
       ← certFrameRel_get hfrA hdwf.2 huse.2 (by simpa using hmat_d.2),
@@ -1139,8 +1168,8 @@ private theorem step_remap_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.St
         (fun _ _ h => by cases h) (fun _ _ _ h => by cases h) hdwf.1.1 hdwf'.1.1
         (by dsimp only [AVM.dstep]; rw [hld])⟩)
   | stx bytes scale v b i disp =>
-    dsimp only [saDescrSlotWf, saDescrForEachUse] at hdwf huse hmat_d
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hdwf huse hmat_d
+    simp only [saDescrSlotWf, saDescrForEachUse, Bool.and_eq_true,
+      decide_eq_true_eq] at hdwf huse hmat_d
     dsimp only [AVM.dstep, saDescrRemap, saDescrRemapTgt]
     rw [← certFrameRel_get hfrA hdwf.1.1 huse.1.1 (by simpa using hmat_d.1.1),
       ← certFrameRel_get hfrA hdwf.1.2 huse.1.2 (by simpa using hmat_d.1.2),
@@ -1152,8 +1181,8 @@ private theorem step_remap_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.St
             | exact Or.inr (Or.inr ⟨_, _, rfl, rfl, mkSame _ rfl rfl
                 (fun _ _ _ h => by cases h) (fun _ _ _ _ _ _ h => by cases h)⟩)
   | ldd bytes dst b disp mask =>
-    dsimp only [saDescrRemap, saDescrSlotWf, saDescrForEachUse] at hdwf hdwf' huse hmat_d
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hdwf hdwf' huse hmat_d
+    simp only [saDescrRemap, saDescrSlotWf, saDescrForEachUse, Bool.and_eq_true,
+      decide_eq_true_eq] at hdwf hdwf' huse hmat_d
     dsimp only [AVM.dstep, saDescrRemap, saDescrRemapTgt]
     rw [← certFrameRel_get hfrA hdwf.2 huse (by simpa using hmat_d), congrArg AVM.memLoad hmem.symm]
     cases hld : AVM.memLoad s.mem bytes false (AVM.frameGet s.frame b + disp) mask with
@@ -1162,8 +1191,8 @@ private theorem step_remap_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.St
         (fun _ _ h => by cases h) (fun _ _ _ h => by cases h) hdwf.1 hdwf'.1
         (by dsimp only [AVM.dstep]; rw [hld])⟩)
   | std bytes v b disp =>
-    dsimp only [saDescrSlotWf, saDescrForEachUse] at hdwf huse hmat_d
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hdwf huse hmat_d
+    simp only [saDescrSlotWf, saDescrForEachUse, Bool.and_eq_true,
+      decide_eq_true_eq] at hdwf huse hmat_d
     dsimp only [AVM.dstep, saDescrRemap, saDescrRemapTgt]
     rw [← certFrameRel_get hfrA hdwf.1 huse.1 (by simpa using hmat_d.1),
       ← certFrameRel_get hfrA hdwf.2 huse.2 (by simpa using hmat_d.2), ← hmem]
@@ -1172,23 +1201,22 @@ private theorem step_remap_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.St
             | exact Or.inr (Or.inr ⟨_, _, rfl, rfl, mkSame _ rfl rfl
                 (fun _ _ _ h => by cases h) (fun _ _ _ _ _ _ h => by cases h)⟩)
   | brc p a b tgt =>
-    dsimp only [saDescrSlotWf, saDescrForEachUse] at hdwf huse hmat_d
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hdwf huse hmat_d
+    simp only [saDescrSlotWf, saDescrForEachUse, Bool.and_eq_true,
+      decide_eq_true_eq] at hdwf huse hmat_d
     dsimp only [AVM.dstep, saDescrRemap, saDescrRemapTgt]
     rw [← certFrameRel_get hfrA hdwf.1 huse.1 (by simpa using hmat_d.1),
       ← certFrameRel_get hfrA hdwf.2 huse.2 (by simpa using hmat_d.2)]
     exact Or.inr (Or.inr ⟨_, _, rfl, rfl, mkCond _ rfl rfl rfl
       (fun _ _ _ h => by cases h) (fun _ _ _ _ _ _ h => by cases h)⟩)
   | brcI p a imm tgt =>
-    dsimp only [saDescrSlotWf, saDescrForEachUse] at hdwf huse hmat_d
-    simp only [decide_eq_true_eq] at hdwf huse hmat_d
+    simp only [saDescrSlotWf, saDescrForEachUse, decide_eq_true_eq] at hdwf huse hmat_d
     dsimp only [AVM.dstep, saDescrRemap, saDescrRemapTgt]
     rw [← certFrameRel_get hfrA hdwf huse (by simpa using hmat_d)]
     exact Or.inr (Or.inr ⟨_, _, rfl, rfl, mkCond _ rfl rfl rfl
       (fun _ _ _ h => by cases h) (fun _ _ _ _ _ _ h => by cases h)⟩)
   | brv p b i tgt =>
-    dsimp only [saDescrSlotWf, saDescrForEachUse] at hdwf huse hmat_d
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hdwf huse hmat_d
+    simp only [saDescrSlotWf, saDescrForEachUse, Bool.and_eq_true,
+      decide_eq_true_eq] at hdwf huse hmat_d
     dsimp only [AVM.dstep, saDescrRemap, saDescrRemapTgt]
     rw [← certFrameRel_get hfrA hdwf.1 huse.1 (by simpa using hmat_d.1),
       ← certFrameRel_get hfrA hdwf.2 huse.2 (by simpa using hmat_d.2),
@@ -1200,7 +1228,12 @@ private theorem step_remap_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.St
   | incbr i lim tgt =>
     exact step_remap_incbr ctx hidx hk hs_pc hs'_pc hs_rc hs'_rc hmem hins hwf_ins hfrA hstk
       hns'_eq heq hd_eq hd0_sem hdwf hdwf' huse hmat_d hextra hfall_ok htgt_u32 hsucc_d
-
+  | stackAddr dst off =>
+    simp only [saDescrRemap, saDescrSlotWf, decide_eq_true_eq] at hdwf hdwf'
+    dsimp only [AVM.dstep, saDescrRemap, saDescrRemapTgt]
+    rw [slotAllocCtx_evalSp_eq ctx hidx hk hj hs_pc hs'_pc hstk]
+    exact Or.inr (Or.inr ⟨_, _, rfl, rfl, mkSet1_other _ rfl rfl rfl
+      (fun _ _ h => by cases h) (fun _ _ _ h => by cases h) hdwf hdwf' rfl⟩)
 
 private theorem checkFnSlotAlloc_skip {P : Prog} (ctx : SlotAllocCtx P) {s s' : AVM.State}
     {idx : Nat} (hidx : idx < P.fns.size) {k : Nat} (hk : k < (ctx.slice hidx).size)
@@ -1624,7 +1657,7 @@ public theorem checkFnSlotAlloc_sound {P : Prog} (ctx : SlotAllocCtx P) {s s' : 
             (ins' == .jmp ((instrTgt? ins).getD 0)) = true) := by
           intro h; rw [← Bool.and_eq_true, hfoldF] at h; cases h
         rw [hfoldF] at hsucc_all; simp only [hfold_p, ↓reduceIte] at hsucc_all
-        rcases step_remap_sim ctx hidx hk hs_pc hs'A_pc hs_rc hs'A_rc hmemA.symm rfl hc'A
+        rcases step_remap_sim ctx hidx hk hj_lt hs_pc hs'A_pc hs_rc hs'A_rc hmemA.symm rfl hc'A
             hfrA hstk' rfl rfl rfl rfl rfl hwf' hins'_eq hspec.1 hspec.2 htgt_p hfall_p
             (fun t ht => hsucc_all t ht) with
           ⟨res, m, hd1, hd2⟩ | htrap | ⟨s₁, s₁', hs1, hs'1, hrel1⟩

@@ -1509,7 +1509,7 @@ def elimDeadProg1 (P : Prog) (prot : Array (Array Bool)) (wholeFn : Array Bool) 
 /-- Top-level verified block-local CISC address-mode folding + dead-temp elimination pass
 (Stage 1 `foldAmodeProg` + up to 4 rounds of Stage 2 `elimDeadProg1` for 2-level affine chains). -/
 def fuseAmode (P : Prog) : Prog :=
-  if !P.wf || !progClosed P || P.fns.size == 0 then P
+  if !P.wf || !progClosed P || P.fns.size == 0 || !P.fnStackBytes.isEmpty || P.spInit != 0 then P
   else
     let (prot, wholeFn) := computeKernelProt P
     let P1 := foldAmodeProg P prot wholeFn

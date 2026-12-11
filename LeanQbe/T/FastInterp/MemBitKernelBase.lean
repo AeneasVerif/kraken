@@ -296,7 +296,8 @@ public theorem bSt8_off_congr {mem : ByteArray} {x y : USize} {v : UInt64}
 private theorem stepBank_nonCallRet_bit {P : Prog} {c : BankCfg} {ins0 ins : Instr}
     (hmem : c.mem.size < USize.size) (hhi : c.hi.size < USize.size) (hbank : CallBankOk c.bank)
     (hins0 : VM.InstrSafe P c.toState ins0) (heq : ins0 = ins) (hcr : isCallOrRet ins = false) :
-    stepBankAux P P.fns rfl P.callTables rfl c.pc c.hi c.mem c.bank hmem hhi hbank ins0 hins0 =
+    stepBankAux P P.fns rfl P.callTables rfl P.fnStackBytes rfl
+      c.pc c.hi c.mem c.bank hmem hhi hbank ins0 hins0 =
       BankOut.ofLoopOut c.bank (bVmStep0 P c.pc c.hi c.mem hmem hhi ins
         (instrSafe_nonCallRet_irrel hcr (heq ▸ hins0))) := by
   subst heq; unfold stepBankAux; simp only [hcr, ↓reduceDIte]

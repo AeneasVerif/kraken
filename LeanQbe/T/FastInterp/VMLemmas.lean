@@ -1229,6 +1229,13 @@ private theorem stepSafe_eq_dstep_mem {P : Prog} {a : AVM.State} {c : VM.State} 
       sim_st_finish hwf hrel hfn hfr hle hlt hr hget rfl (by decide) hload
         (st8_eq_spec c.mem _ _ hfit hmem)⟩
 
+private theorem stackRel_map_pc {P : Prog} :
+    ∀ {rCnt : Nat} {astk : List AVM.SavedFrame} {cstk : List VM.SavedFrame},
+      StackRel P rCnt astk cstk → cstk.map (·.pc.toNat) = astk.map (·.pc)
+  | _, [], [], _ => rfl
+  | _, _ :: _, _ :: _, h => by
+    simp only [List.map_cons, h.1, stackRel_map_pc h.2.2.2.choose_spec.2.2.2.2.2.2]
+
 /-- Bridge between `VM.stepSafe` and `AVM.dstep` via `Instr.sem`. -/
 public theorem stepSafe_eq_dstep {P : Prog} {a : AVM.State} {c : VM.State}
     (hwf : Prog.wf P = true) (hrel : StateRel P a c) (hnottrap : AVM.step P a ≠ .trap) :
@@ -1291,6 +1298,19 @@ public theorem stepSafe_eq_dstep {P : Prog} {a : AVM.State} {c : VM.State}
     rw [hstep, h_uget]; exact hmatch
   case trap =>
     exact absurd rfl hnottrap'
+  case stackAddr d off =>
+    have hd : d.toNat < fn.numSlots.toNat := by simpa [Instr.wf] using hins_wf
+    have hslot := hfr.slotOk hd
+    have hstkMap : c.stk.map (·.pc.toNat) = a.stk.map (·.pc) := stackRel_map_pc hrel.2.2.2.2.2.2
+    let v := P.evalSp a.pc (a.stk.map (·.pc)) + off.toUInt64
+    refine ⟨⟨hpc, hmem, hhi, h_uget ▸ hslot⟩, ?_⟩
+    have hstep : VM.stepSafe P c ⟨hpc, hmem, hhi, h_uget ▸ hslot⟩ =
+        .next ⟨c.pc + 1, Frame.set c.hi d v hslot hhi, c.mem, c.stk, c.retCount⟩ := by
+      rw [stepSafe_at h_uget]; unfold VM.stepSafeAux; dsimp only
+      simp only [← hapc, hstkMap]; rfl
+    rw [hstep, h_uget]
+    dsimp only [Instr.sem, AVM.dstep]
+    exact stateRel_next_frame hwf hrel hfn hfr hle hlt hr hget rfl hd v hslot hhi
   case ld1 | ld2 | ld4 | ld8 | ldBool | st1 | st2 | st4 | st8 =>
     obtain ⟨hs, h_ug, a', c', hd, hstep, hrel'⟩ :=
       stepSafe_eq_dstep_mem hwf hrel hfn hfr hle hlt hr _ hget hins_wf hnottrap' trivial

@@ -808,6 +808,14 @@ static void init_v6_prog(CompiledProg *cp, const V6Src *src) {
     cp->key_seplogic = (uint8_t)v6_std_seplogic_enabled();
     cp->n_raw = wsz / 8; cp->n_fns = nf;
     if (cp->n_raw == 0 || nf == 0) { cp->fallback_only = 1; return; }
+    for (size_t wi = 0; wi < cp->n_raw; wi++) {
+        uint8_t op0 = wb[wi * 8];
+        if (op0 == 131 || op0 == 132) { cp->fallback_only = 1; return; }
+    }
+    for (size_t ci = 0; ci < cp->key_cold_size; ci++) {
+        unsigned t = lean_obj_tag(lean_array_uget_borrowed(src->cold_arr, ci));
+        if (t == 58 || t >= 86) { cp->fallback_only = 1; return; }
+    }
 
     cp->orig_fns = (RawFn *)calloc(nf + 1, sizeof(RawFn));
     cp->fns = (FnMeta *)calloc(nf + 1, sizeof(FnMeta));
@@ -1479,16 +1487,23 @@ static inline void ensure_v6_runtime_bufs(void) {
     }
 }
 
+static inline int p64_pp_fb(lean_object *pp, unsigned n) {
+    return n >= 8 && (lean_array_size(lean_ctor_get(pp, 6)) || lean_array_size(lean_ctor_get(pp, 7)) ||
+        lean_ctor_get_uint64(pp, sizeof(void*) * 8));
+}
+static inline V6Src p64_pp_src(lean_object *pp, unsigned n, lean_object *w, const uint8_t *wp, size_t ws) {
+    lean_object *co = lean_ctor_get(pp, 1);
+    return (V6Src){ w, wp, ws, lean_ctor_get(pp, 3), co, lean_sarray_cptr(co), lean_ctor_get(pp, 2),
+        n == 7 ? lean_ctor_get(pp, 5) : NULL,
+        n == 7 ? lean_ctor_get(pp, 6) : (n >= 6 ? lean_ctor_get(pp, 5) : NULL) };
+}
+
 LEAN_EXPORT void p64_v6_prewarm(lean_object *pp) {
     if (!pp || lean_is_scalar(pp)) return;
-    lean_object *w = lean_ctor_get(pp, 0), *co = lean_ctor_get(pp, 1);
-    unsigned n_objs = lean_ctor_num_objs(pp);
-    V6Src src = {
-        w, lean_sarray_cptr(w), lean_sarray_size(w),
-        lean_ctor_get(pp, 3), co, lean_sarray_cptr(co),
-        lean_ctor_get(pp, 2), (n_objs >= 7) ? lean_ctor_get(pp, 5) : NULL,
-        (n_objs >= 7) ? lean_ctor_get(pp, 6) : ((n_objs >= 6) ? lean_ctor_get(pp, 5) : NULL)
-    };
+    unsigned n = lean_ctor_num_objs(pp);
+    if (p64_pp_fb(pp, n)) return;
+    lean_object *w = lean_ctor_get(pp, 0);
+    V6Src src = p64_pp_src(pp, n, w, lean_sarray_cptr(w), lean_sarray_size(w));
     ensure_v6_prog(&src);
     if (g_v6_cache.fallback_only) return;
     ensure_v6_runtime_bufs();
@@ -1529,18 +1544,19 @@ static lean_object* p64_v6_entry(
     lean_object* env, lean_object* w, size_t pc_raw, lean_object* hi, lean_object* mem, lean_object* bank) {
     lean_object *overflow = lean_ctor_get(bank, 2);
     size_t depth = lean_ctor_get_usize(bank, 3);
-    if (__builtin_expect(lean_obj_tag(overflow) != 0 || depth != 0, 0)) {
+    unsigned en = lean_ctor_num_objs(env);
+    size_t bsp = (((lean_ctor_object *)bank)->m_header.m_cs_sz >=
+        sizeof(lean_ctor_object) + sizeof(void*) * 3 + sizeof(size_t) + 10) ? 8U : 0U;
+    if (__builtin_expect(lean_obj_tag(overflow) != 0 || depth != 0 ||
+            (en >= 6 && (lean_array_size(lean_ctor_get(env, 4)) || lean_array_size(lean_ctor_get(env, 5)))) ||
+            (bsp && lean_ctor_get_uint64(bank, sizeof(void*) * 4)), 0)) {
         return p64_v6_fallback_loop(env, w, pc_raw, hi, mem, bank);
     }
     size_t pc = P64_IS_PC_BYTE ? (pc_raw >> 3) : pc_raw;
     lean_object *co = lean_ctor_get(env, 1);
-    unsigned env_objs = lean_ctor_num_objs(env);
-    V6Src src = {
-        w, lean_sarray_cptr(w), lean_sarray_size(w),
-        lean_ctor_get(env, 0), co, lean_sarray_cptr(co),
-        lean_ctor_get(env, 2), (env_objs >= 5) ? lean_ctor_get(env, 3) : NULL,
-        (env_objs >= 5) ? lean_ctor_get(env, 4) : ((env_objs >= 4) ? lean_ctor_get(env, 3) : NULL)
-    };
+    V6Src src = { w, lean_sarray_cptr(w), lean_sarray_size(w), lean_ctor_get(env, 0), co, lean_sarray_cptr(co),
+        lean_ctor_get(env, 2), en == 5 ? lean_ctor_get(env, 3) : NULL,
+        en == 5 ? lean_ctor_get(env, 4) : (en >= 4 ? lean_ctor_get(env, 3) : NULL) };
     ensure_v6_prog(&src);
     if (__builtin_expect(g_v6_cache.fallback_only || pc >= g_v6_cache.n_raw, 0)) {
         return p64_v6_fallback_loop(env, w, pc_raw, hi, mem, bank);
@@ -1553,7 +1569,7 @@ static lean_object* p64_v6_entry(
     }
     if (__builtin_expect(entry_fi == UINT32_MAX, 0)) return p64_v6_fallback_loop(env, w, pc_raw, hi, mem, bank);
     const RawFn *ofn = &g_v6_cache.orig_fns[entry_fi];
-    uint16_t rc = lean_ctor_get_uint16(bank, sizeof(void*) * 4);
+    uint16_t rc = lean_ctor_get_uint16(bank, sizeof(void*) * 4 + bsp);
     size_t hi_bytes = lean_sarray_size(hi), ar_b = (size_t)ofn->arity * 8U;
     if (__builtin_expect(pc != ofn->entry || rc != ofn->ret_count || hi_bytes < (size_t)ofn->num_slots * 8U || hi_bytes < ar_b, 0)) {
         return p64_v6_fallback_loop(env, w, pc_raw, hi, mem, bank);
@@ -1582,17 +1598,14 @@ static __attribute__((unused)) lean_object* p64_v6_run_safe_fast(
             g_v6_cache.key_seplogic == (uint8_t)v6_std_seplogic_enabled() &&
             hi_bytes >= (size_t)g_v6_cache.fast_orig_slots * 8U, 1)) {
         unsigned no = lean_ctor_num_objs(pp);
-        lean_object *co = lean_ctor_get(pp, 1);
-        V6Src src = { g_v6_cache.key_w_obj, g_v6_cache.key_w_ptr, g_v6_cache.key_w_size, lean_ctor_get(pp, 3),
-            co, lean_sarray_cptr(co), lean_ctor_get(pp, 2), (no >= 7) ? lean_ctor_get(pp, 5) : NULL,
-            (no >= 7) ? lean_ctor_get(pp, 6) : ((no >= 6) ? lean_ctor_get(pp, 5) : NULL) };
+        if (p64_pp_fb(pp, no)) return NULL;
+        V6Src src = p64_pp_src(pp, no, g_v6_cache.key_w_obj, g_v6_cache.key_w_ptr, g_v6_cache.key_w_size);
         return p64_v6_launch(g_v6_cache.fast_fi, hi_bytes, hi, mem, ret_count, &src);
     }
-    unsigned n_objs = lean_ctor_num_objs(pp);
-    lean_object *w = lean_ctor_get(pp, 0), *co = lean_ctor_get(pp, 1);
-    V6Src src = { w, lean_sarray_cptr(w), lean_sarray_size(w), lean_ctor_get(pp, 3),
-        co, lean_sarray_cptr(co), lean_ctor_get(pp, 2), (n_objs >= 7) ? lean_ctor_get(pp, 5) : NULL,
-        (n_objs >= 7) ? lean_ctor_get(pp, 6) : ((n_objs >= 6) ? lean_ctor_get(pp, 5) : NULL) };
+    unsigned n = lean_ctor_num_objs(pp);
+    if (p64_pp_fb(pp, n)) return NULL;
+    lean_object *w = lean_ctor_get(pp, 0);
+    V6Src src = p64_pp_src(pp, n, w, lean_sarray_cptr(w), lean_sarray_size(w));
     ensure_v6_prog(&src);
     if (g_v6_cache.fallback_only || pc >= g_v6_cache.n_raw) return NULL;
     ensure_v6_runtime_bufs();

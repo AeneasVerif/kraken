@@ -648,7 +648,8 @@ then emits bytecode sequentially with `emitAllSlotFns`. -/
       rw [res.2, Array.size_ofFn]
     match foldSlotBuilds P res.1 hSz 0 (Array.mkEmpty P.fns.size) 0 false with
     | none => P
-    | some (builds, _) => emitAllSlotFns P.fnNames builds 0 0 #[] #[] P.callTables
+    | some (builds, _) =>
+      Prog.copyStackMeta P (emitAllSlotFns P.fnNames builds 0 0 #[] #[] P.callTables)
 
 /-- `slotAllocPar` returns the exact bit-identical `Prog` as `FastInterp.slotAlloc P`. -/
 public theorem slotAllocPar_eq (P : Prog)
@@ -679,10 +680,12 @@ public theorem slotAllocPar_eq (P : Prog)
         simp [hEq, g, slices]
       change (match foldSlotBuilds P res.1 hRes 0 (Array.mkEmpty P.fns.size) 0 false with
         | none => P
-        | some (builds, _) => emitAllSlotFns P.fnNames builds 0 0 #[] #[] P.callTables) =
+        | some (builds, _) =>
+          Prog.copyStackMeta P (emitAllSlotFns P.fnNames builds 0 0 #[] #[] P.callTables)) =
         match buildAllSlotFns P 0 #[] 0 false with
         | none => P
-        | some (builds, _) => emitAllSlotFns P.fnNames builds 0 0 #[] #[] P.callTables
+        | some (builds, _) =>
+          Prog.copyStackMeta P (emitAllSlotFns P.fnNames builds 0 0 #[] #[] P.callTables)
       rw [array_mkEmpty_eq_empty,
         foldSlotBuilds_eq_buildAllSlotFns P res.1 hRes hSpec 0 #[] 0 false]
 
@@ -783,7 +786,8 @@ and scan verification across `workers` tasks, then emits fused code sequentially
       rw [res.2, Array.size_ofFn]
     match foldFuseBuilds P res.1 hSz 0 (Array.mkEmpty P.fns.size) 0 false with
     | none => P
-    | some (builds, _) => emitAllFns P.fnNames builds 0 0 #[] #[] P.callTables
+    | some (builds, _) =>
+      Prog.copyStackMeta P (emitAllFns P.fnNames builds 0 0 #[] #[] P.callTables)
 
 /-- `fuseCorePar` returns the exact bit-identical `Prog` as `fuseCore P`. -/
 public theorem fuseCorePar_eq (P : Prog)
@@ -814,10 +818,12 @@ public theorem fuseCorePar_eq (P : Prog)
         simp [hEq, g, slices]
       change (match foldFuseBuilds P res.1 hRes 0 (Array.mkEmpty P.fns.size) 0 false with
         | none => P
-        | some (builds, _) => emitAllFns P.fnNames builds 0 0 #[] #[] P.callTables) =
+        | some (builds, _) =>
+          Prog.copyStackMeta P (emitAllFns P.fnNames builds 0 0 #[] #[] P.callTables)) =
         match buildAllFns P 0 #[] 0 false with
         | none => P
-        | some (builds, _) => emitAllFns P.fnNames builds 0 0 #[] #[] P.callTables
+        | some (builds, _) =>
+          Prog.copyStackMeta P (emitAllFns P.fnNames builds 0 0 #[] #[] P.callTables)
       rw [array_mkEmpty_eq_empty, foldFuseBuilds_eq_buildAllFns P res.1 hRes hSpec 0 #[] 0 false]
 
 @[expose] public def cleanJmpWorker (fns : Array FnInfo) (slices : Array (Array Instr))
@@ -846,7 +852,7 @@ public theorem fuseCorePar_eq (P : Prog)
       ⟨cloneFnInfo P.fns[i.1], slices[i.1]'(Nat.lt_of_lt_of_eq i.2 hSlices.symm)⟩
     let res := parEvalFinLptCore workers threshold costs P.fns.size g mkItem
       (cleanJmpWorker P.fns slices hSlices)
-    let out := packSlicesZero P.fnNames P.fns res.1 P.callTables
+    let out := packSlicesFor P res.1
     if out.wf && progClosed out then out else P
 
 /-- `cleanProgJmpsPar` returns the exact bit-identical `Prog` as `cleanProgJmps P`. -/

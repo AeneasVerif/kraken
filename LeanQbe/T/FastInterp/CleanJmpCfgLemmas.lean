@@ -528,20 +528,18 @@ private theorem cfgStep_callTable_step {P : Prog}
     (hmem : s'.mem = s.mem) (hstk : StackCfgRel P slices slices' hrel s.stk s'.stk)
     (hfall' : ValidLocCfg P.fns P.fns[idx] (slices.getD idx #[]) (slices'.getD idx #[])
       (k + 1) (j + 1))
-    (hget_P : (packSlicesZero P.fnNames P.fns slices P.callTables).code[s.pc]? =
+    (hget_P : (packSlicesFor P slices).code[s.pc]? =
       some (.callTable tblIdx idxSlot argBase retBase arity retCount))
-    (hget_P' : (packSlicesZero P.fnNames P.fns slices' P.callTables).code[s'.pc]? =
+    (hget_P' : (packSlicesFor P slices').code[s'.pc]? =
       some (.callTable tblIdx idxSlot argBase retBase arity retCount)) :
-    let Q := packSlicesZero P.fnNames P.fns slices P.callTables
-    let Q' := packSlicesZero P.fnNames P.fns slices' P.callTables
+    let Q := packSlicesFor P slices
+    let Q' := packSlicesFor P slices'
     AVM.step Q s = .trap ∨
     ∃ s₁ s₁', AVM.step Q s = .next s₁ ∧ AVM.step Q' s' = .next s₁' ∧
       StateCfgRel P slices slices' hrel s₁ s₁' := by
   intro Q Q'
-  obtain ⟨_, hfns_q, _, hper_q⟩ :=
-    packSlicesZero_props P.fnNames P.fns slices htot_lt P.callTables
-  obtain ⟨_, hfns_q', _, hper_q'⟩ :=
-    packSlicesZero_props P.fnNames P.fns slices' htot_lt' P.callTables
+  obtain ⟨_, hfns_q, _, hper_q⟩ := packSlicesFor_props P slices htot_lt
+  obtain ⟨_, hfns_q', _, hper_q'⟩ := packSlicesFor_props P slices' htot_lt'
   have hct_q : Q.callTables = P.callTables :=
     packSlicesZero_callTables P.fnNames P.fns slices P.callTables
   have hct_q' : Q'.callTables = P.callTables :=
@@ -612,6 +610,37 @@ private theorem cfgStep_callTable_step {P : Prog}
           · simp only [hsig] at hsQ; exact Or.inl hsQ
   · simp only [hv32, ↓reduceIte] at hsQ; exact Or.inl hsQ
 
+private theorem stackCfgRel_pcListRel {P : Prog}
+    (slices slices' : Array (Array Instr))
+    (htot_lt : prefixSliceSum slices P.fns.size < 2 ^ 32)
+    (htot_lt' : prefixSliceSum slices' P.fns.size < 2 ^ 32)
+    (hrel : ∀ i (hi : i < P.fns.size),
+      FnCfgRel P.fns P.fns[i] (slices.getD i #[]) (slices'.getD i #[])) :
+    ∀ {stk stk'}, StackCfgRel P slices slices' hrel stk stk' →
+      PcListRel (packSlicesFor P slices) (packSlicesFor P slices')
+        (stk.map (·.pc)) (stk'.map (·.pc))
+  | _, _, .nil => .nil
+  | _, _, .cons ⟨idx, k, j, hidx, hloc, hpc, hpc', _, _, _, _, _⟩ hrest => by
+    obtain ⟨_, hfns_q, _, hper_q⟩ :=
+      packSlicesZero_props P.fnNames P.fns slices htot_lt P.callTables
+    obtain ⟨_, hfns_q', _, hper_q'⟩ :=
+      packSlicesZero_props P.fnNames P.fns slices' htot_lt' P.callTables
+    have ⟨hk, hj⟩ := validLocCfg_lt hloc
+    have hq_idx : idx < (packSlicesFor P slices).fns.size := hfns_q ▸ hidx
+    have hq'_idx : idx < (packSlicesFor P slices').fns.size := hfns_q' ▸ hidx
+    obtain ⟨he, hcl, _, _, _, _⟩ := hper_q idx hidx
+    obtain ⟨he', hcl', _, _, _, _⟩ := hper_q' idx hidx
+    have he1 : (packSlicesFor P slices).fns[idx].entry.toNat = prefixSliceSum slices idx := he
+    have hcl1 : (packSlicesFor P slices).fns[idx].codeLen.toNat =
+        (slices.getD idx #[]).size := hcl
+    have he2 : (packSlicesFor P slices').fns[idx].entry.toNat = prefixSliceSum slices' idx := he'
+    have hcl2 : (packSlicesFor P slices').fns[idx].codeLen.toNat =
+        (slices'.getD idx #[]).size := hcl'
+    exact .cons ⟨idx, hq_idx, hq'_idx,
+        by dsimp only; rw [hpc]; omega, by dsimp only; rw [hpc]; omega,
+        by dsimp only; rw [hpc']; omega, by dsimp only; rw [hpc']; omega⟩
+      (stackCfgRel_pcListRel slices slices' htot_lt htot_lt' hrel hrest)
+
 private theorem packSlicesZero_cfgStep_aux {P : Prog} (hwf : P.wf = true)
     (slices slices' : Array (Array Instr))
     (_hsz : slices.size = P.fns.size) (_hsz' : slices'.size = P.fns.size)
@@ -622,23 +651,21 @@ private theorem packSlicesZero_cfgStep_aux {P : Prog} (hwf : P.wf = true)
     {rs : List UInt64} {m' : Mem 64} :
     ∀ (n : Nat) (s s' : AVM.State),
       StateCfgRel P slices slices' hrel s s' →
-      AVM.run (packSlicesZero P.fnNames P.fns slices P.callTables) n s = .done rs m' →
-      ∃ n', AVM.run (packSlicesZero P.fnNames P.fns slices' P.callTables) n' s' = .done rs m' := by
+      AVM.run (packSlicesFor P slices) n s = .done rs m' →
+      ∃ n', AVM.run (packSlicesFor P slices') n' s' = .done rs m' := by
   intro n
   induction n using nat_strong_ind with
   | h n ih =>
     intro s s' hsrel hrun
-    let Q := packSlicesZero P.fnNames P.fns slices P.callTables
-    let Q' := packSlicesZero P.fnNames P.fns slices' P.callTables
+    let Q := packSlicesFor P slices
+    let Q' := packSlicesFor P slices'
     have htot_lt' : prefixSliceSum slices' P.fns.size < 2 ^ 32 :=
       Nat.lt_of_le_of_lt (prefixSliceSum_mono_fn slices slices' hrel P.fns.size (Nat.le_refl _))
         htot_lt
     have hsw' : ∀ i (hi : i < P.fns.size), Slice0Wf P.fns P.fns[i] (slices'.getD i #[]) :=
       fun i hi => fnCfgRel_slice0Wf (hsw i hi) (hrel i hi)
-    obtain ⟨hfn_q, hfns_q, _, hper_q⟩ :=
-      packSlicesZero_props P.fnNames P.fns slices htot_lt P.callTables
-    obtain ⟨hfn_q', hfns_q', _, hper_q'⟩ :=
-      packSlicesZero_props P.fnNames P.fns slices' htot_lt' P.callTables
+    obtain ⟨hfn_q, hfns_q, _, hper_q⟩ := packSlicesFor_props P slices htot_lt
+    obtain ⟨hfn_q', hfns_q', _, hper_q'⟩ := packSlicesFor_props P slices' htot_lt'
     have hqwc := packSlicesZero_wf_closed hwf slices htot_lt hsw
     have hfns_eq : Q'.fns.size = Q.fns.size := by rw [hfns_q', hfns_q]
     rcases hsrel with ⟨idx, k, j, hidx, hloc, hspc, hs'pc, hsfr, hflen, hsrc, hrc, hmem, hstk⟩
@@ -927,7 +954,23 @@ private theorem packSlicesZero_cfgStep_aux {P : Prog} (hwf : P.wf = true)
         rw [htgt_none ht, reloc0_eq_none _ ht] at hget_P'
         have hsQ : AVM.step Q s = AVM.dstep Q ins.sem s := by simp [AVM.step, hget_P]
         have hsQ' : AVM.step Q' s' = AVM.dstep Q' ins.sem s' := by simp [AVM.step, hget_P']
-        rcases dstep_nonCtrl Q Q' ins ht hnoCall hnoCallTbl hnoRet h_trap s s' hsfr hmem with
+        have hsm_qq' : SameStackMeta Q Q' :=
+          sameStackMeta_of_both_contig hfns_eq
+            (packSlicesFor_checkFnContig slices htot_lt hsw)
+            (packSlicesFor_checkFnContig slices' htot_lt' hsw') rfl rfl
+        have hcl_q : (Q.fns[idx]'(hfns_q ▸ hidx)).codeLen.toNat =
+            (slices.getD idx #[]).size := (hper_q idx hidx).2.1
+        have hcl_q' : (Q'.fns[idx]'(hfns_q' ▸ hidx)).codeLen.toNat =
+            (slices'.getD idx #[]).size := (hper_q' idx hidx).2.1
+        have hsp_qq' := hsm_qq'.evalSp_eq (pc := s.pc) (pc' := s'.pc)
+          ⟨idx, hfns_q ▸ hidx, hfns_q' ▸ hidx,
+            by rw [hspc, ← he_q]; exact Nat.le_add_right _ _,
+            by rw [hspc, ← he_q, hcl_q]; exact Nat.add_lt_add_left hk _,
+            by rw [hs'pc, ← he_q']; exact Nat.le_add_right _ _,
+            by rw [hs'pc, ← he_q', hcl_q']; exact Nat.add_lt_add_left hj _⟩
+          (stackCfgRel_pcListRel slices slices' htot_lt htot_lt' hrel hstk)
+        rcases dstep_nonCtrl Q Q' ins ht hnoCall hnoCallTbl hnoRet h_trap s s' hsfr hmem
+            hsp_qq' with
           ⟨ht1, _⟩ | ⟨f1, m1, hd1, hd2⟩
         · exact absurd hrun (run_step_trap (by rw [hsQ, ht1]) n rs m')
         · obtain ⟨n1, rfl, _, hrun1⟩ := run_step_next (by rw [hsQ, hd1]) n rs m' hrun
@@ -1025,19 +1068,17 @@ public theorem packSlicesZero_cfgStep_sound {P : Prog} (hwf : P.wf = true)
     (hrel : ∀ i (hi : i < P.fns.size),
       FnCfgRel P.fns P.fns[i] (slices.getD i #[]) (slices'.getD i #[]))
     {fn : String} {args : List UInt64} {m m' : Mem 64} {n : Nat} {rs : List UInt64}
-    (hrun : AVM.run (packSlicesZero P.fnNames P.fns slices P.callTables) n
-      (AVM.init (packSlicesZero P.fnNames P.fns slices P.callTables) fn args m) = .done rs m') :
-    ∃ n', AVM.run (packSlicesZero P.fnNames P.fns slices' P.callTables) n'
-      (AVM.init (packSlicesZero P.fnNames P.fns slices' P.callTables) fn args m) = .done rs m' := by
-  let Q := packSlicesZero P.fnNames P.fns slices P.callTables
-  let Q' := packSlicesZero P.fnNames P.fns slices' P.callTables
+    (hrun : AVM.run (packSlicesFor P slices) n
+      (AVM.init (packSlicesFor P slices) fn args m) = .done rs m') :
+    ∃ n', AVM.run (packSlicesFor P slices') n'
+      (AVM.init (packSlicesFor P slices') fn args m) = .done rs m' := by
+  let Q := packSlicesFor P slices
+  let Q' := packSlicesFor P slices'
   have htot_lt' : prefixSliceSum slices' P.fns.size < 2 ^ 32 :=
     Nat.lt_of_le_of_lt (prefixSliceSum_mono_fn slices slices' hrel P.fns.size (Nat.le_refl _))
       htot_lt
-  obtain ⟨hfn_q, hfns_q, _, hper_q⟩ :=
-    packSlicesZero_props P.fnNames P.fns slices htot_lt P.callTables
-  obtain ⟨hfn_q', hfns_q', _, hper_q'⟩ :=
-    packSlicesZero_props P.fnNames P.fns slices' htot_lt' P.callTables
+  obtain ⟨hfn_q, hfns_q, _, hper_q⟩ := packSlicesFor_props P slices htot_lt
+  obtain ⟨hfn_q', hfns_q', _, hper_q'⟩ := packSlicesFor_props P slices' htot_lt'
   change AVM.run Q n (AVM.init Q fn args m) = .done rs m' at hrun
   change ∃ n', AVM.run Q' n' (AVM.init Q' fn args m) = .done rs m'
   unfold AVM.init at hrun ⊢
@@ -1237,12 +1278,12 @@ private theorem packSlicesZero_cleanRound_sound {P : Prog} (hwf : P.wf = true)
     (htot_lt : prefixSliceSum slices P.fns.size < 2 ^ 32)
     (hsw : ∀ i (hi : i < P.fns.size), Slice0Wf P.fns P.fns[i] (slices.getD i #[]))
     {fn : String} {args : List UInt64} {m m' : Mem 64} {n : Nat} {rs : List UInt64}
-    (hrun : AVM.run (packSlicesZero P.fnNames P.fns slices P.callTables) n
-      (AVM.init (packSlicesZero P.fnNames P.fns slices P.callTables) fn args m) = .done rs m') :
+    (hrun : AVM.run (packSlicesFor P slices) n
+      (AVM.init (packSlicesFor P slices) fn args m) = .done rs m') :
     let slices' := Array.ofFn fun i : Fin P.fns.size =>
       cleanFnOnce0 P.fns P.fns[i.1] (slices.getD i.1 #[])
-    ∃ n', AVM.run (packSlicesZero P.fnNames P.fns slices' P.callTables) n'
-      (AVM.init (packSlicesZero P.fnNames P.fns slices' P.callTables) fn args m) = .done rs m' := by
+    ∃ n', AVM.run (packSlicesFor P slices') n'
+      (AVM.init (packSlicesFor P slices') fn args m) = .done rs m' := by
   intro slices'
   let s1 := slices.map optThread0
   let s2 := Array.ofFn fun i : Fin P.fns.size =>
@@ -1312,8 +1353,9 @@ private theorem packSlicesZero_cleanRound_sound {P : Prog} (hwf : P.wf = true)
     simpa [s5] using peepholeJmpCleanupChecked_rel P.fns P.fns[i] (s4.getD i #[])
   obtain ⟨n5, hrun5⟩ := packSlicesZero_cfgStep_sound hwf s4 s5 hsz4 (by simp [s5]) htot4 hsw4
     hrel45 hrun4
-  have hpack_eq : packSlicesZero P.fnNames P.fns s5 P.callTables =
-      packSlicesZero P.fnNames P.fns slices' P.callTables := by
+  have hpack_eq : packSlicesFor P s5 = packSlicesFor P slices' := by
+    unfold packSlicesFor
+    congr 1
     apply packSlicesZero_congr (P := P) s5 slices' (by simp [s5]) (by simp [slices'])
     intro i hi
     rw [array_getD_lt s5 #[] (by simp [s5, hi]), array_getD_lt slices' #[] (by simp [slices', hi])]
@@ -1375,7 +1417,7 @@ public theorem cleanProgJmps_fn_spec (P : Prog) (name : String) {idx : Nat} {fn 
     have hfn_eq : P.fns[idx] = fn :=
       Option.some.inj (by rw [← Array.getElem?_eq_getElem hidx, hfn])
     let slices := cleanSlicesSeq P
-    let out := packSlicesZero P.fnNames P.fns slices P.callTables
+    let out := packSlicesFor P slices
     by_cases hout : (out.wf && progClosed out) = true
     · have hcp : cleanProgJmps P = out := by
         unfold cleanProgJmps
@@ -1410,8 +1452,7 @@ public theorem cleanProgJmps_fn_spec (P : Prog) (name : String) {idx : Nat} {fn 
         rw [← hs2_eq]
         exact Nat.lt_of_le_of_lt (prefixSliceSum_cleanRound_le s1 P.fns.size (Nat.le_refl _))
           htot1_lt
-      obtain ⟨hfnNames, hfns_eq, _, hper⟩ :=
-        packSlicesZero_props P.fnNames P.fns slices htot2_lt P.callTables
+      obtain ⟨hfnNames, hfns_eq, _, hper⟩ := packSlicesFor_props P slices htot2_lt
       have hidx' : idx < out.fns.size := hfns_eq ▸ hidx
       have hget' : out.fns[idx]? = some out.fns[idx] := Array.getElem?_eq_getElem hidx'
       have hprops := hper idx hidx
@@ -1446,7 +1487,7 @@ public theorem cleanProgJmps_sound {P : Prog} {fn : String} {args : List UInt64}
     have hc : P.closed = true := by rw [← progClosed_eq_closed P]; exact hg.1.1.2
     have hpos : 0 < P.fns.size := Nat.pos_of_ne_zero (by simpa using hg.1.2)
     have htot_lt : totalCodeLen P < 2 ^ 32 := by omega
-    let out := packSlicesZero P.fnNames P.fns (cleanSlicesSeq P) P.callTables
+    let out := packSlicesFor P (cleanSlicesSeq P)
     by_cases hout : (out.wf && progClosed out) = true
     · have hcp : cleanProgJmps P = out := by
         unfold cleanProgJmps

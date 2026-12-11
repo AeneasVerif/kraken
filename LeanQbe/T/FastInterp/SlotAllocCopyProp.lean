@@ -49,7 +49,8 @@ def instrDef0? : Instr → Option Slot
   | .udiv d .. | .sdiv d .. | .urem d .. | .srem d .. | .udiv0 d .. | .sdiv0 d ..
   | .clz d .. | .ctz d .. | .popcnt d .. | .bswap d ..
   | .ld1 d .. | .ld2 d .. | .ld4 d .. | .ld8 d .. | .ldBool d ..
-  | .ld4x d .. | .ld1x d .. | .ld8d d .. | .ld8x d .. | .ld4d d .. | .ld1d d .. | .incjlt d .. =>
+  | .ld4x d .. | .ld1x d .. | .ld8d d .. | .ld8x d .. | .ld4d d .. | .ld1d d ..
+  | .incjlt d .. | .stackAddr d .. =>
     some d
   | .st1 .. | .st2 .. | .st4 .. | .st8 .. | .st4x .. | .st1x .. | .st8d ..
   | .st8x .. | .st4d .. | .st1d ..
@@ -167,6 +168,7 @@ def remapSlots (src : Slot → Slot) (d0 d1 argB retB resB : Slot) : Instr → I
   | .jsgt8 a tgt => .jsgt8 (src a) tgt
   | .jslt8 a tgt => .jslt8 (src a) tgt
   | .incjlt i lim tgt => .incjlt (src i) (src lim) tgt
+  | .stackAddr _ off => .stackAddr d0 off
 
 /-- Minimum `numSlots` required by a single instruction `ins`. -/
 def slotReqOf (fns : Array FnInfo) (retCount : Nat) : Instr → Nat
@@ -192,7 +194,7 @@ def slotReqOf (fns : Array FnInfo) (retCount : Nat) : Instr → Nat
   | .jeq d a _ | .jne d a _ | .jult d a _ | .juge d a _
   | .jvgt d a _ | .jvge d a _ | .incjlt d a _ =>
     max (d.toNat + 1) (a.toNat + 1)
-  | .movI d _ | .jnz d _ | .jeqI d _ _ | .jneI d _ _ | .jtst d _ _ | .jntst d _ _
+  | .movI d _ | .stackAddr d _ | .jnz d _ | .jeqI d _ _ | .jneI d _ _ | .jtst d _ _ | .jntst d _ _
   | .jsgt8 d _ | .jslt8 d _ =>
     d.toNat + 1
   | .select d c a b | .umulw d c a b _ _ | .smulw d c a b _ _ _ =>

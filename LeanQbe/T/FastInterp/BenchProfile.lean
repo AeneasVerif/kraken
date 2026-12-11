@@ -163,7 +163,7 @@ private structure ProfResult where
   biCounts : Array UInt64
   triCounts : Array UInt64
 
-private def profNOps : Nat := 94
+private def profNOps : Nat := 95
 
 private def profOpNames : Array String :=
   #[ "jmp", "jnz", "jeq", "jne", "jult", "juge", "jeqI", "jneI", "jtst", "jntst"
@@ -178,7 +178,7 @@ private def profOpNames : Array String :=
    , "clz", "ctz", "popcnt", "bswap"
    , "ld1", "ld2", "ld4", "ld8", "ldBool", "st1", "st2", "st4", "st8"
    , "ld4x", "st4x", "ld1x", "st1x", "ld8d", "st8d"
-   , "ld8x", "st8x", "ld4d", "st4d", "ld1d", "st1d", "callTable" ]
+   , "ld8x", "st8x", "ld4d", "st4d", "ld1d", "st1d", "callTable", "stackAddr" ]
 
 private def profOpId (ins : Instr) : Nat :=
   let m64 : UInt64 := 0xffffffffffffffff
@@ -210,7 +210,7 @@ private def profOpId (ins : Instr) : Nat :=
   | .ld4x .. => 81 | .st4x .. => 82 | .ld1x .. => 83 | .st1x .. => 84
   | .ld8d .. => 85 | .st8d .. => 86
   | .ld8x .. => 87 | .st8x .. => 88 | .ld4d .. => 89 | .st4d .. => 90
-  | .ld1d .. => 91 | .st1d .. => 92 | .callTable .. => 93
+  | .ld1d .. => 91 | .st1d .. => 92 | .callTable .. => 93 | .stackAddr .. => 94
 
 private def isCtrlBreak : Instr → Bool
   | .jmp _ | .call .. | .callTable .. | .ret _ | .trap => true
