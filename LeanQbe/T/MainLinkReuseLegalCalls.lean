@@ -16,18 +16,33 @@ Proves that `Func.legal` preserves `Expr.callsOk`, mapping each callee signature
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T
 
 /-- Map a pre-legal `SigEntry` through `target.legalSig`. -/
-@[expose] def sigEntryLegal (target : LegalTarget) (e : SigEntry) : SigEntry :=
+@[expose] public def sigEntryLegal (target : LegalTarget) (e : SigEntry) : SigEntry :=
   (e.1, target.legalSig e.2.1, target.legalSig e.2.2)
 
 section LegalCallsHelpers
 
 private abbrev UArg := Arg (fun _ => Unit)
 private abbrev UExpr := Expr (fun _ => Unit) (fun _ => Unit)
+
+private theorem callsOk_ite {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}
+    {c : Prop} [Decidable c] {t e : UExpr rs}
+    (ht : c → t.callsOk allowed exits) (hf : ¬c → e.callsOk allowed exits) :
+    (if c then t else e).callsOk allowed exits := by
+  by_cases h : c <;> simp [h, ht, hf]
+
+private theorem callsOk_dite {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}
+    {c : Prop} [Decidable c] {t : c → UExpr rs} {e : ¬c → UExpr rs}
+    (ht : ∀ h, (t h).callsOk allowed exits) (hf : ∀ h, (e h).callsOk allowed exits) :
+    (dite c t e).callsOk allowed exits := by
+  by_cases h : c <;> simp [h, ht, hf]
+
+private theorem callsOk_let {allowed : List SigEntry} {exits : List Sym} {rs ts : List Ty}
+    {op : Op (fun _ => Unit) ts} {k : Tup (fun _ => Unit) ts → UExpr rs}
+    (h : ∀ xs, (k xs).callsOk allowed exits) :
+    (Expr.let_ op k).callsOk allowed exits := h _
 
 local macro "solve_calls_cps" h:ident : tactic =>
   `(tactic| (
@@ -40,8 +55,9 @@ local macro "solve_calls_cps" h:ident : tactic =>
       | exact $h _ _ _
       | exact $h _ _ _ _
       | exact $h _ _ _ _ _ _ _ _
-      | dsimp only [Expr.callsOk]
-      | split)))
+      | (dsimp only [Expr.callsOk]; try intro _)
+      | (refine callsOk_ite (fun _ => ?_) (fun _ => ?_))
+      | (refine callsOk_dite (fun _ => ?_) (fun _ => ?_)))))
 
 section BaseCalls
 
@@ -79,7 +95,7 @@ private theorem emitCountMod_callsOk {n w : Nat} {c : UArg (.bits w)}
 private theorem emitBoolCmp_callsOk {o : CmpOp} {a b : UArg .bool}
     {k : UArg .bool → UExpr rs} (hk : ∀ r, (k r).callsOk allowed exits) :
     (emitBoolCmp o a b k).callsOk allowed exits := by
-  unfold emitBoolCmp; solve_calls_cps hk
+  cases o <;> dsimp only [emitBoolCmp, Expr.callsOk] <;> exact hk _
 
 private theorem emitBoolSelect_callsOk {c a b : UArg .bool}
     {k : UArg .bool → UExpr rs} (hk : ∀ r, (k r).callsOk allowed exits) :
@@ -119,12 +135,14 @@ private theorem bytes4ToDword_callsOk {b0 b1 b2 b3 : UArg i8}
 private theorem scalarBlendwLane_callsOk {imm : BitVec 8} {idx : Nat} {ai bi : UArg i32}
     {k : UArg i32 → UExpr rs} (hk : ∀ r, (k r).callsOk allowed exits) :
     (scalarBlendwLane imm idx ai bi k).callsOk allowed exits := by
-  unfold scalarBlendwLane; solve_calls_cps hk
+  dsimp only [scalarBlendwLane]
+  cases imm.getLsbD (2 * idx) <;> cases imm.getLsbD (2 * idx + 1) <;> solve_calls_cps hk
 
 private theorem emitShaMix3_callsOk {thirdLshr : Bool} {n1 n2 n3 : Nat} {x : UArg i32}
     {k : UArg i32 → UExpr rs} (hk : ∀ r, (k r).callsOk allowed exits) :
     (emitShaMix3 thirdLshr n1 n2 n3 x k).callsOk allowed exits := by
-  unfold emitShaMix3 emitRotr32 emitLshr32 emitXor32; solve_calls_cps hk
+  cases thirdLshr <;> dsimp only [emitShaMix3, emitRotr32, emitLshr32, emitXor32] <;>
+    solve_calls_cps hk
 
 private theorem emitShaCh_callsOk {x y z : UArg i32}
     {k : UArg i32 → UExpr rs} (hk : ∀ r, (k r).callsOk allowed exits) :
@@ -149,7 +167,7 @@ local macro "solve_legal_cps" h:ident : tactic =>
       | exact $h _ _ _
       | exact $h _ _ _ _
       | exact $h _ _ _ _ _ _ _ _
-      | dsimp only [Expr.callsOk]
+      | (dsimp only [Expr.callsOk]; try intro _)
       | (refine emitSextToW_callsOk fun _ => ?_)
       | (refine emitMaskToN_callsOk fun _ => ?_)
       | (refine emitCountMod_callsOk fun _ => ?_)
@@ -162,7 +180,8 @@ local macro "solve_legal_cps" h:ident : tactic =>
       | (refine emitShaMix3_callsOk fun _ => ?_)
       | (refine emitShaCh_callsOk fun _ => ?_)
       | (refine emitShaMaj_callsOk fun _ => ?_)
-      | split)))
+      | (refine callsOk_ite (fun _ => ?_) (fun _ => ?_))
+      | (refine callsOk_dite (fun _ => ?_) (fun _ => ?_)))))
 
 local macro "solve_op_cps" h:ident : tactic =>
   `(tactic| (
@@ -171,13 +190,14 @@ local macro "solve_op_cps" h:ident : tactic =>
       | exact trivial
       | assumption
       | exact $h _
-      | dsimp only [Expr.callsOk]
+      | (dsimp only [Expr.callsOk]; try intro _)
       | (refine emitSextToW_callsOk fun _ => ?_)
       | (refine emitMaskToN_callsOk fun _ => ?_)
       | (refine emitCountMod_callsOk fun _ => ?_)
       | (refine emitBoolCmp_callsOk fun _ => ?_)
       | (refine emitBoolSelect_callsOk fun _ => ?_)
-      | split)))
+      | (refine callsOk_ite (fun _ => ?_) (fun _ => ?_))
+      | (refine callsOk_dite (fun _ => ?_) (fun _ => ?_)))))
 
 section BaseCallsMore
 
@@ -505,13 +525,15 @@ private theorem emitLoadBits_go_callsOk (n w : Nat) (ptr : UArg i64) (k : UArg (
   | _, [], none => hk _
   | _, [], some _ => emitMaskToN_callsOk hk
   | byteOff, c :: rest, acc => by
-    unfold emitLoadBits.go
+    dsimp only [emitLoadBits.go]
     have hgo : ∀ acc', (emitLoadBits.go n w ptr k (byteOff + c) rest acc').callsOk allowed exits :=
       fun acc' => emitLoadBits_go_callsOk n w ptr k hk (byteOff + c) rest acc'
     cases acc <;>
       repeat' (first
         | exact hgo _ | (dsimp only [Expr.callsOk]; exact hgo _)
-        | dsimp only [Expr.callsOk] | split)
+        | (dsimp only [Expr.callsOk]; try intro _)
+        | (refine callsOk_ite (fun _ => ?_) (fun _ => ?_))
+        | (refine callsOk_dite (fun _ => ?_) (fun _ => ?_)))
 
 private theorem emitLoadBits_callsOk (bitWidths : List Nat) (n w : Nat) (ptr : UArg i64)
     (k : UArg (.bits w) → UExpr rs) (hk : ∀ r, (k r).callsOk allowed exits) :
@@ -524,10 +546,13 @@ private theorem emitStoreBits_go_callsOk (w : Nat) (v : UArg (.bits w)) (ptr : U
     ∀ (byteOff : Nat) (cs : List Nat), (emitStoreBits.go w v ptr k byteOff cs).callsOk allowed exits
   | _, [] => hk
   | byteOff, c :: rest => by
-    unfold emitStoreBits.go
+    dsimp only [emitStoreBits.go]
     have hgo := emitStoreBits_go_callsOk w v ptr k hk (byteOff + c) rest
     repeat' (first
-      | exact hgo | (dsimp only [Expr.callsOk]; exact hgo) | dsimp only [Expr.callsOk] | split)
+      | exact hgo | (dsimp only [Expr.callsOk]; exact hgo)
+      | (dsimp only [Expr.callsOk]; try intro _)
+      | (refine callsOk_ite (fun _ => ?_) (fun _ => ?_))
+      | (refine callsOk_dite (fun _ => ?_) (fun _ => ?_)))
 
 private theorem emitStoreBits_callsOk (bitWidths : List Nat) (n w : Nat) (v : UArg (.bits w))
     (ptr : UArg i64) (k : UExpr rs) (hk : k.callsOk allowed exits) :
@@ -890,8 +915,28 @@ private theorem legalBitsArith_callsOk (n : Nat) (code : OpCode [.bits n, .bits 
       Expr (fun _ => Unit) (fun _ => Unit) rs)
     (hk : ∀ r, (k r).callsOk allowed exits) :
     (legalBitsArith target n code a b k).callsOk allowed exits := by
-  unfold legalBitsArith
-  solve_legal_cps hk
+  dsimp only [legalBitsArith]
+  refine callsOk_ite (fun _ => hk _) (fun _ => ?_)
+  cases code with
+  | add _ | sub _ | mul _ =>
+    exact callsOk_let fun _ => emitMaskToN_callsOk hk
+  | and _ | or _ | xor _ =>
+    exact callsOk_let fun _ => hk _
+  | shl _ | lshr _ =>
+    refine callsOk_ite (fun _ => by dsimp only [Expr.callsOk]; exact hk _) (fun _ => ?_)
+    refine emitCountMod_callsOk fun _ => ?_
+    dsimp only [Expr.callsOk]
+    first | exact hk _ | exact emitMaskToN_callsOk hk
+  | ashr _ =>
+    refine callsOk_ite (fun _ => by dsimp only [Expr.callsOk]; exact hk _) (fun _ => ?_)
+    exact emitCountMod_callsOk fun _ =>
+      emitSextToW_callsOk fun _ => by dsimp only [Expr.callsOk]; exact emitMaskToN_callsOk hk
+  | rotl _ | rotr _ =>
+    refine callsOk_ite (fun _ => by dsimp only [Expr.callsOk]; exact hk _) (fun _ => ?_)
+    refine emitCountMod_callsOk fun _ => ?_
+    dsimp only [Expr.callsOk]
+    exact emitMaskToN_callsOk hk
+  | _ => exact trivial
 
 private theorem legalCmpTree_goMask_callsOk (o : CmpOp) :
     ∀ (u : Ty) (fx fy : Tup (Arg (fun _ => Unit)) (target.leafTys u))
@@ -907,11 +952,12 @@ private theorem legalCmpTree_goMask_callsOk (o : CmpOp) :
   | bits n =>
     intro (_, ()) (_, ()) k hc
     dsimp only [legalCmpTree.goMask]
-    split
-    · exact hc _
-    · split
-      · exact hc _
-      · cases o <;> solve_legal_cps hc
+    refine callsOk_ite (fun _ => hc _) (fun _ => ?_)
+    refine callsOk_ite (fun _ => by dsimp only [Expr.callsOk]; exact hc _) (fun _ => ?_)
+    cases o <;> dsimp only <;> refine callsOk_ite (fun _ => ?_) (fun _ => ?_) <;> first
+      | (dsimp only [Expr.callsOk]; exact hc _)
+      | exact emitSextToW_callsOk fun _ => emitSextToW_callsOk fun _ => by
+          dsimp only [Expr.callsOk]; exact hc _
   | float f => intro (_, ()) (_, ()) k hc; dsimp only [legalCmpTree.goMask]; solve_calls_cps hc
   | pair u1 u2 ih1 ih2 =>
     intro fx fy k hc
@@ -931,11 +977,12 @@ private theorem legalCmpTree_callsOk (o : CmpOp) :
   | bits n =>
     intro (_, ()) (_, ()) k hk
     dsimp only [legalCmpTree]
-    split
-    · exact hk _
-    · split
-      · exact hk _
-      · cases o <;> solve_legal_cps hk
+    refine callsOk_ite (fun _ => hk _) (fun _ => ?_)
+    refine callsOk_ite (fun _ => by dsimp only [Expr.callsOk]; exact hk _) (fun _ => ?_)
+    cases o <;> dsimp only <;> refine callsOk_ite (fun _ => ?_) (fun _ => ?_) <;> first
+      | (dsimp only [Expr.callsOk]; exact hk _)
+      | exact emitSextToW_callsOk fun _ => emitSextToW_callsOk fun _ => by
+          dsimp only [Expr.callsOk]; exact hk _
   | float f => intro (_, ()) (_, ()) k hk; dsimp only [legalCmpTree]; solve_calls_cps hk
   | pair t1 t2 _ _ =>
     intro xs ys k hk
@@ -1097,60 +1144,65 @@ private theorem legalShufd_callsOk (imm : BitVec 8) :
       (∀ res, (k res).callsOk allowed exits) →
       (legalShufd target imm t xs k).callsOk allowed exits
   | t, xs, k, hk => by
-    unfold legalShufd
-    split
-    · exact hk _
-    · cases t with
-      | bool | bits _ | float _ =>
+    cases t with
+    | bool | bits _ | float _ =>
+      dsimp only [legalShufd]
+      refine callsOk_ite (fun _ => hk _) (fun _ => ?_)
+      exact legalSimdScalar128_callsOk target _ (fun _ _ _ _ _ _ _ _ _ hc => hc _ _ _ _)
+        _ xs xs k hk
+    | pair a b =>
+      dsimp only [legalShufd]
+      refine callsOk_ite (fun _ => hk _) (fun _ => ?_)
+      refine callsOk_dite (fun _ => ?_) (fun _ => ?_)
+      · refine callsOk_ite (fun _ => by dsimp only [Expr.callsOk]; exact hk _) (fun _ => ?_)
         exact legalSimdScalar128_callsOk target _ (fun _ _ _ _ _ _ _ _ _ hc => hc _ _ _ _)
-          _ xs xs k hk
-      | pair a b =>
-        dsimp only; split
-        · split
-          · exact hk _
-          · exact legalSimdScalar128_callsOk target _ (fun _ _ _ _ _ _ _ _ _ hc => hc _ _ _ _)
-              (.pair a b) xs xs k hk
-        · split
-          · exact legalShufd_callsOk imm a _ _ fun _ =>
-              legalShufd_callsOk imm b _ _ fun _ => hk _
-          · exact legalSimdScalar128_callsOk target _ (fun _ _ _ _ _ _ _ _ _ hc => hc _ _ _ _)
-              (.pair a b) xs xs k hk
+          (.pair a b) xs xs k hk
+      · refine callsOk_dite (fun _ => ?_) (fun _ => ?_)
+        · exact legalShufd_callsOk imm a _ _ fun _ =>
+            legalShufd_callsOk imm b _ _ fun _ => hk _
+        · exact legalSimdScalar128_callsOk target _ (fun _ _ _ _ _ _ _ _ _ hc => hc _ _ _ _)
+            (.pair a b) xs xs k hk
 
-local macro "solve_simd128_bin" targ:ident fn:ident lem:ident rec:term : tactic =>
+local macro "solve_simd128_bin" targ:ident unfoldFn:tactic lem:ident rec:term : tactic =>
   `(tactic| (
     intro t xs ys k hk
-    unfold $fn; split; · exact hk _
-    · cases t with
-      | bool | bits _ | float _ =>
-        exact legalSimdScalar128_callsOk $targ _ (fun _ _ _ _ _ _ _ _ _ hc => $lem hc)
-          _ xs ys k hk
-      | pair a b =>
-        dsimp only; split
-        · split; · exact hk _
-          · exact legalSimdScalar128_callsOk $targ _
-              (fun _ _ _ _ _ _ _ _ _ hc => $lem hc) (.pair a b) xs ys k hk
-        · split
-          · exact $rec a _ _ _ fun _ => $rec b _ _ _ fun _ => hk _
-          · exact legalSimdScalar128_callsOk $targ _
-              (fun _ _ _ _ _ _ _ _ _ hc => $lem hc) (.pair a b) xs ys k hk))
+    cases t with
+    | bool | bits _ | float _ =>
+      $unfoldFn
+      refine callsOk_ite (fun _ => hk _) (fun _ => ?_)
+      exact legalSimdScalar128_callsOk $targ _ (fun _ _ _ _ _ _ _ _ _ hc => $lem hc)
+        _ xs ys k hk
+    | pair a b =>
+      $unfoldFn
+      refine callsOk_ite (fun _ => hk _) (fun _ => ?_)
+      refine callsOk_dite (fun _ => ?_) (fun _ => ?_)
+      · refine callsOk_ite (fun _ => by dsimp only [Expr.callsOk]; exact hk _) (fun _ => ?_)
+        exact legalSimdScalar128_callsOk $targ _
+          (fun _ _ _ _ _ _ _ _ _ hc => $lem hc) (.pair a b) xs ys k hk
+      · refine callsOk_dite (fun _ => ?_) (fun _ => ?_)
+        · exact $rec a _ _ _ fun _ => $rec b _ _ _ fun _ => hk _
+        · exact legalSimdScalar128_callsOk $targ _
+            (fun _ _ _ _ _ _ _ _ _ hc => $lem hc) (.pair a b) xs ys k hk))
 
 private theorem legalBlendw_callsOk (imm : BitVec 8) :
     ∀ (t : Ty) (xs ys : Tup UArg (target.legalTys t)) (k : Tup UArg (target.legalTys t) → UExpr rs),
       (∀ res, (k res).callsOk allowed exits) →
       (legalBlendw target imm t xs ys k).callsOk allowed exits := by
-  solve_simd128_bin target legalBlendw scalarBlendw128_callsOk (legalBlendw_callsOk imm)
+  solve_simd128_bin target (dsimp only [legalBlendw]) scalarBlendw128_callsOk
+    (legalBlendw_callsOk imm)
 
 private theorem legalAlignr_callsOk (imm : BitVec 8) :
     ∀ (t : Ty) (xs ys : Tup UArg (target.legalTys t)) (k : Tup UArg (target.legalTys t) → UExpr rs),
       (∀ res, (k res).callsOk allowed exits) →
       (legalAlignr target imm t xs ys k).callsOk allowed exits := by
-  solve_simd128_bin target legalAlignr scalarAlignr128_callsOk (legalAlignr_callsOk imm)
+  solve_simd128_bin target (dsimp only [legalAlignr]) scalarAlignr128_callsOk
+    (legalAlignr_callsOk imm)
 
 private theorem legalShufb_callsOk :
     ∀ (t : Ty) (xs ys : Tup UArg (target.legalTys t)) (k : Tup UArg (target.legalTys t) → UExpr rs),
       (∀ res, (k res).callsOk allowed exits) →
       (legalShufb target t xs ys k).callsOk allowed exits := by
-  solve_simd128_bin target legalShufb scalarShufb128_callsOk legalShufb_callsOk
+  solve_simd128_bin target (dsimp only [legalShufb]) scalarShufb128_callsOk legalShufb_callsOk
 
 private theorem legalFloatBit2_callsOk
     (mkOp : (w : Nat) → OpCode [.bits w, .bits w] [.bits w])
@@ -1158,55 +1210,55 @@ private theorem legalFloatBit2_callsOk
     (f : Fmt) (x y : UArg (.float f)) (k : UArg (.float f) → UExpr rs)
     (hk : ∀ r, (k r).callsOk allowed exits) :
     (legalFloatBit2 target mkOp mkFOp f x y k).callsOk allowed exits := by
-  unfold legalFloatBit2; solve_calls_cps hk
+  dsimp only [legalFloatBit2]; solve_calls_cps hk
 
 private theorem legalFloatBits2_callsOk
     (mkOp : (w : Nat) → OpCode [.bits w, .bits w] [.bits w])
     (f : Fmt) (x y : UArg (.float f)) (k : UArg (.float f) → UExpr rs)
     (hk : ∀ r, (k r).callsOk allowed exits) :
     (legalFloatBits2 mkOp f x y k).callsOk allowed exits := by
-  unfold legalFloatBits2; solve_calls_cps hk
+  dsimp only [legalFloatBits2]; solve_calls_cps hk
 
 private theorem legalFloatBits1_callsOk
     (mkOp : (w : Nat) → OpCode [.bits w] [.bits w])
     (f : Fmt) (x : UArg (.float f)) (k : UArg (.float f) → UExpr rs)
     (hk : ∀ r, (k r).callsOk allowed exits) :
     (legalFloatBits1 mkOp f x k).callsOk allowed exits := by
-  unfold legalFloatBits1; solve_calls_cps hk
+  dsimp only [legalFloatBits1]; solve_calls_cps hk
 
 private theorem legalZextBits_callsOk (m n : Nat)
     (a' : UArg (.bits (target.widenWidth m)))
     (k : Tup (LVar target (fun _ => Unit)) [.bits n] → UExpr rs)
     (hk : ∀ r, (k r).callsOk allowed exits) :
     (legalZextBits target m n a' k).callsOk allowed exits := by
-  unfold legalZextBits; solve_calls_cps hk
+  dsimp only [legalZextBits]; solve_calls_cps hk
 
 private theorem legalTruncBits_callsOk (m n : Nat)
     (a' : UArg (.bits (target.widenWidth m)))
     (k : Tup (LVar target (fun _ => Unit)) [.bits n] → UExpr rs)
     (hk : ∀ r, (k r).callsOk allowed exits) :
     (legalTruncBits target m n a' k).callsOk allowed exits := by
-  unfold legalTruncBits; solve_legal_cps hk
+  dsimp only [legalTruncBits]; solve_legal_cps hk
 
 end TreeCalls
 
 local macro "solve_sha_legal" targ:ident lem:ident hk:ident : tactic =>
   `(tactic| (
-    dsimp only [legalOp]; split
-    · dsimp only [Expr.callsOk]; exact $hk _
-    · exact splitLegalToLeaves_callsOk $targ _ _ _ fun _ =>
-        splitLegalToLeaves_callsOk $targ _ _ _ fun _ =>
+    dsimp only [legalOp]
+    refine callsOk_dite (fun _ => by dsimp only [Expr.callsOk]; exact $hk _) (fun _ => ?_)
+    exact splitLegalToLeaves_callsOk $targ _ _ _ fun _ =>
+      splitLegalToLeaves_callsOk $targ _ _ _ fun _ =>
+        packLeavesToWords64_callsOk $targ _ _ _ fun _ =>
           packLeavesToWords64_callsOk $targ _ _ _ fun _ =>
-            packLeavesToWords64_callsOk $targ _ _ _ fun _ =>
+            words2ToDwords4_callsOk fun _ _ _ _ =>
               words2ToDwords4_callsOk fun _ _ _ _ =>
-                words2ToDwords4_callsOk fun _ _ _ _ =>
-                  $lem fun _ _ _ _ =>
-                    dwords4ToWords2_callsOk fun _ _ =>
-                      unpackWords64ToLeaves_callsOk $targ _ 0 _ _ fun _ =>
-                        packLeavesToLegal_callsOk $targ _ _ _ fun _ => $hk _))
+                $lem fun _ _ _ _ =>
+                  dwords4ToWords2_callsOk fun _ _ =>
+                    unpackWords64ToLeaves_callsOk $targ _ 0 _ _ fun _ =>
+                      packLeavesToLegal_callsOk $targ _ _ _ fun _ => $hk _))
 
 /-- `legalOp` introduces no `.call` or `.exit` instructions outside continuation `k`. -/
-theorem legalOp_callsOk (target : LegalTarget) {allowed : List SigEntry} {exits : List Sym}
+public theorem legalOp_callsOk (target : LegalTarget) {allowed : List SigEntry} {exits : List Sym}
     {outRs rs' : List Ty} (op : Op (LVar target (fun _ => Unit)) rs')
     (k : Tup (LVar target (fun _ => Unit)) rs' → Expr (fun _ => Unit) (fun _ => Unit) outRs)
     (hk : ∀ res, (k res).callsOk allowed exits) :
@@ -1321,19 +1373,19 @@ theorem legalOp_callsOk (target : LegalTarget) {allowed : List SigEntry} {exits 
     exact legalBlendTree_callsOk target t _ _ _ _ fun _ => hk _
   | zext m n =>
     dsimp only [legalOp]
-    split; split
-    · exact legalTruncBits_callsOk target m n _ _ hk
-    · exact legalZextBits_callsOk target m n _ _ hk
+    rcases legalArg target args.fst with ⟨a', ⟨⟩⟩
+    exact callsOk_ite (fun _ => legalTruncBits_callsOk target m n _ _ hk)
+      (fun _ => legalZextBits_callsOk target m n _ _ hk)
   | sext m n =>
     dsimp only [legalOp]
-    split; split
-    · exact legalTruncBits_callsOk target m n _ _ hk
-    · solve_op_cps hk
+    rcases legalArg target args.fst with ⟨a', ⟨⟩⟩
+    refine callsOk_ite (fun _ => legalTruncBits_callsOk target m n _ _ hk) (fun _ => ?_)
+    solve_op_cps hk
   | trunc m n =>
     dsimp only [legalOp]
-    split; split
-    · exact legalZextBits_callsOk target m n _ _ hk
-    · exact legalTruncBits_callsOk target m n _ _ hk
+    rcases legalArg target args.fst with ⟨a', ⟨⟩⟩
+    exact callsOk_ite (fun _ => legalZextBits_callsOk target m n _ _ hk)
+      (fun _ => legalTruncBits_callsOk target m n _ _ hk)
   | ofBool n =>
     dsimp only [legalOp]; solve_op_cps hk
   | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ =>
@@ -1356,18 +1408,19 @@ theorem legalOp_callsOk (target : LegalTarget) {allowed : List SigEntry} {exits 
       | (dsimp only [Expr.callsOk]; exact hk _)
       | split)
   | mkpair a b =>
-    dsimp only [legalOp]; split
-    · exact packFromLegal_callsOk target a _ _ fun _ =>
-        packFromLegal_callsOk target b _ _ fun _ => by dsimp only [Expr.callsOk]; exact hk _
-    · exact hk _
+    dsimp only [legalOp]
+    refine callsOk_dite (fun _ => ?_) (fun _ => hk _)
+    exact packFromLegal_callsOk target a _ _ fun _ =>
+      packFromLegal_callsOk target b _ _ fun _ => by dsimp only [Expr.callsOk]; exact hk _
   | unpair a b =>
-    dsimp only [legalOp]; split
-    · split
-      · exact hk _
-      · dsimp only [Expr.callsOk]
-        exact unpackToLegal_callsOk target a _ _ fun _ =>
-          unpackToLegal_callsOk target b _ _ fun _ => hk _
-    · exact hk _
+    dsimp only [legalOp]
+    refine callsOk_dite (fun hkp => ?_) (fun _ => hk _)
+    cases (packedToTup hkp (legalArg target args.fst)).fst with
+    | imm _ => exact hk _
+    | var _ =>
+      dsimp only [Expr.callsOk]
+      exact unpackToLegal_callsOk target a _ _ fun _ =>
+        unpackToLegal_callsOk target b _ _ fun _ => hk _
   | shufd t imm =>
     dsimp only [legalOp]
     exact legalShufd_callsOk target imm t _ _ fun _ => hk _
@@ -1381,9 +1434,9 @@ theorem legalOp_callsOk (target : LegalTarget) {allowed : List SigEntry} {exits 
     dsimp only [legalOp]
     exact legalShufb_callsOk target t _ _ _ fun _ => hk _
   | sha256rnds2 =>
-    dsimp only [legalOp]; split
-    · dsimp only [Expr.callsOk]; exact hk _
-    · exact splitLegalToLeaves_callsOk target _ _ _ fun _ =>
+    dsimp only [legalOp]
+    refine callsOk_dite (fun _ => by dsimp only [Expr.callsOk]; exact hk _) (fun _ => ?_)
+    exact splitLegalToLeaves_callsOk target _ _ _ fun _ =>
         splitLegalToLeaves_callsOk target _ _ _ fun _ =>
           splitLegalToLeaves_callsOk target _ _ _ fun _ =>
             packLeavesToWords64_callsOk target _ _ _ fun _ =>
@@ -1399,21 +1452,19 @@ theorem legalOp_callsOk (target : LegalTarget) {allowed : List SigEntry} {exits 
   | sha256msg1 => solve_sha_legal target scalarSha256msg1_callsOk hk
   | sha256msg2 => solve_sha_legal target scalarSha256msg2_callsOk hk
   | prefetch _ =>
-    dsimp only [legalOp, legalOpPrefetch]; split
-    · dsimp only [Expr.callsOk]; exact hk ()
-    · exact hk ()
+    dsimp only [legalOp, legalOpPrefetch]
+    refine callsOk_dite (fun _ => by dsimp only [Expr.callsOk]; exact hk ()) (fun _ => hk ())
   | pcmpMask o t =>
     dsimp only [legalOp, legalOpPcmpMask]
     refine legalBinTree_callsOk target _ _ _ ?_ ?_ ?_ t _ _ none _ fun _ => hk _
     · intro _ _ _ h; exact h _
-    · intro n _ _ _ h; unfold legalPcmpMaskBits; solve_op_cps h
+    · intro n _ _ _ h; dsimp only [legalPcmpMaskBits]; solve_op_cps h
     · intro _ _ _ _ h; exact h _
   | vmovemask t =>
-    dsimp only [legalOp, legalOpVmovemask]; split
-    · split
-      · exact legalCollectMsbs_callsOk target _ t _ _ fun _ => hk _
-      · exact hk _
-    · exact hk _
+    dsimp only [legalOp, legalOpVmovemask]
+    refine callsOk_dite (fun _ => ?_) (fun _ => hk _)
+    exact callsOk_ite (fun _ => legalCollectMsbs_callsOk target _ t _ _ fun _ => hk _)
+      (fun _ => hk _)
   | splat s v =>
     dsimp only [legalOp, legalOpSplat]
     exact legalSplat_callsOk target s _ v _ fun _ => hk _
@@ -1428,44 +1479,40 @@ theorem legalOp_callsOk (target : LegalTarget) {allowed : List SigEntry} {exits 
     cases t with
     | bool | bits _ | float _ => exact hk _
     | pair a b =>
-      dsimp only [legalPerm128]; split
-      · split
-        · split
-          · split
-            · dsimp only [Expr.callsOk]; exact hk _
-            · exact splitLegalPair_callsOk target a b _ _ fun _ _ =>
-                splitLegalPair_callsOk target a b _ _ fun _ _ =>
-                  combineLegalPair_callsOk target a b _ _ _ fun _ => hk _
-          · exact splitLegalPair_callsOk target a b _ _ fun _ _ =>
-              splitLegalPair_callsOk target a b _ _ fun _ _ =>
-                combineLegalPair_callsOk target a b _ _ _ fun _ => hk _
-        · exact hk _
-      · exact hk _
+      dsimp only [legalPerm128]
+      refine callsOk_dite (fun _ => ?_) (fun _ => hk _)
+      refine callsOk_dite (fun _ => ?_) (fun _ => hk _)
+      refine callsOk_dite (fun _ => ?_) (fun _ => ?_)
+      · refine callsOk_ite (fun _ => by dsimp only [Expr.callsOk]; exact hk _) (fun _ => ?_)
+        exact splitLegalPair_callsOk target a b _ _ fun _ _ =>
+          splitLegalPair_callsOk target a b _ _ fun _ _ =>
+            combineLegalPair_callsOk target a b _ _ _ fun _ => hk _
+      · exact splitLegalPair_callsOk target a b _ _ fun _ _ =>
+          splitLegalPair_callsOk target a b _ _ fun _ _ =>
+            combineLegalPair_callsOk target a b _ _ _ fun _ => hk _
   | permd idxTy t =>
-    dsimp only [legalOp, legalOpPermd]; split
-    · split
-      · split
-        · split
-          · dsimp only [Expr.callsOk]; exact hk _
-          · refine splitLegalToLeaves_callsOk target v8i32 _ _ fun fi =>
-              splitLegalToLeaves_callsOk target v8i32 _ _ fun fs => ?_
-            rcases fi with ⟨_, _, _, _, _, _, _, _, ⟨⟩⟩
-            rcases fs with ⟨_, _, _, _, _, _, _, _, ⟨⟩⟩
-            dsimp only [scalarPermdOne, Expr.callsOk]
-            exact packLeavesToLegal_callsOk target v8i32 _ _ fun _ => hk _
-        · refine splitLegalToLeaves_callsOk target v8i32 _ _ fun fi =>
-            splitLegalToLeaves_callsOk target v8i32 _ _ fun fs => ?_
-          rcases fi with ⟨_, _, _, _, _, _, _, _, ⟨⟩⟩
-          rcases fs with ⟨_, _, _, _, _, _, _, _, ⟨⟩⟩
-          dsimp only [scalarPermdOne, Expr.callsOk]
-          exact packLeavesToLegal_callsOk target v8i32 _ _ fun _ => hk _
-      · exact hk _
-    · exact hk _
+    dsimp only [legalOp, legalOpPermd]
+    refine callsOk_dite (fun _ => ?_) (fun _ => hk _)
+    refine callsOk_dite (fun _ => ?_) (fun _ => hk _)
+    refine callsOk_dite (fun _ => ?_) (fun _ => ?_)
+    · refine callsOk_ite (fun _ => by dsimp only [Expr.callsOk]; exact hk _) (fun _ => ?_)
+      refine splitLegalToLeaves_callsOk target v8i32 _ _ fun fi =>
+        splitLegalToLeaves_callsOk target v8i32 _ _ fun fs => ?_
+      rcases fi with ⟨_, _, _, _, _, _, _, _, ⟨⟩⟩
+      rcases fs with ⟨_, _, _, _, _, _, _, _, ⟨⟩⟩
+      dsimp only [scalarPermdOne, Expr.callsOk]
+      exact packLeavesToLegal_callsOk target v8i32 _ _ fun _ => hk _
+    · refine splitLegalToLeaves_callsOk target v8i32 _ _ fun fi =>
+        splitLegalToLeaves_callsOk target v8i32 _ _ fun fs => ?_
+      rcases fi with ⟨_, _, _, _, _, _, _, _, ⟨⟩⟩
+      rcases fs with ⟨_, _, _, _, _, _, _, _, ⟨⟩⟩
+      dsimp only [scalarPermdOne, Expr.callsOk]
+      exact packLeavesToLegal_callsOk target v8i32 _ _ fun _ => hk _
 
 end LegalCallsHelpers
 
 /-- `legalLoad` introduces no `.call` or `.exit` instructions outside continuation `k`. -/
-theorem legalLoad_callsOk (target : LegalTarget) {allowed : List SigEntry} {exits : List Sym}
+public theorem legalLoad_callsOk (target : LegalTarget) {allowed : List SigEntry} {exits : List Sym}
     {rs : List Ty} :
     ∀ (t : Ty) (ptr : Arg (fun _ => Unit) i64)
       (k : LVar target (fun _ => Unit) t → Expr (fun _ => Unit) (fun _ => Unit) rs),
@@ -1496,8 +1543,8 @@ theorem legalLoad_callsOk (target : LegalTarget) {allowed : List SigEntry} {exit
               packLeavesToLegal_callsOk target (.pair a b) _ k hk
 
 /-- `legalStore` introduces no `.call` or `.exit` instructions outside continuation `k`. -/
-theorem legalStore_callsOk (target : LegalTarget) {allowed : List SigEntry} {exits : List Sym}
-    {rs : List Ty} :
+public theorem legalStore_callsOk (target : LegalTarget) {allowed : List SigEntry}
+    {exits : List Sym} {rs : List Ty} :
     ∀ (t : Ty) (v : LVar target (fun _ => Unit) t) (ptr : Arg (fun _ => Unit) i64)
       (k : Expr (fun _ => Unit) (fun _ => Unit) rs),
       k.callsOk allowed exits →
@@ -1543,7 +1590,7 @@ private theorem legalBlocks_callsOk_aux (target : LegalTarget) {allowed : List S
 
 /-- `legalExpr` maps every callee signature in `e` through `sigEntryLegal target` and preserves
 `exits`. -/
-theorem legalExpr_callsOk (target : LegalTarget) {allowed : List SigEntry} {exits : List Sym}
+public theorem legalExpr_callsOk (target : LegalTarget) {allowed : List SigEntry} {exits : List Sym}
     {rs : List Ty}
     {G : Ctx (LVar target (fun _ => Unit)) (fun _ => Unit)}
     {D : Ctx (LLab target (fun _ => Unit)) (fun _ => Unit)}
@@ -1611,8 +1658,8 @@ theorem legalExpr_callsOk (target : LegalTarget) {allowed : List SigEntry} {exit
       exact hk
 
 /-- Closed-function `callsOk` preservation for `Func.legal`. -/
-theorem Func.legal_callsOk (target : LegalTarget) {allowed : List SigEntry} {exits : List Sym}
-    {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
+public theorem Func.legal_callsOk (target : LegalTarget) {allowed : List SigEntry}
+    {exits : List Sym} {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
     (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
     ((Func.legal target f) (fun _ => Unit) (fun _ => Unit)
       (Tup.units (target.legalSig as))).callsOk
