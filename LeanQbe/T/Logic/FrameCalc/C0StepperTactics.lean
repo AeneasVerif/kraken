@@ -208,17 +208,16 @@ private def stepStore (args : Array Expr) (t v a k : Expr) (using? : Option Expr
     let roMem := mkApp (mkConst ``LeanQbe.T.RoState.mem) ro
     let (disjProp, disjPf) ← FC.withCtx do
       let hdisj ← if isSymm then mkAppM `FC.Head.head_wpRo_disj_symm #[hdisjRaw] else pure hdisjRaw
-      let aVal ← mkAppM ``LeanQbe.T.Arg.val #[a]
-      let hok' ← mkExpectedTypeHint hok (← mkAppM ``LeanQbe.T.storeOk #[m, t, aVal])
+      let hok' ← mkExpectedTypeHint hok (← mkAppM ``LeanQbe.T.storeOk #[m, t, addr])
       let pf ←
         if let some (isFl, _, wE, wN) := bvStoreInfo? then
           let hn ← mkExpectedTypeHint (← mkEqRefl (mkNatLit wN))
             (← mkEq wE (← mkAppM ``HMul.hMul #[mkNatLit 8, mkNatLit n]))
           let thm := if isFl then `FC.Head.storeInt_float_inter_eq_empty
                      else `FC.Head.storeInt_bits_inter_eq_empty
-          mkAppM thm #[hn, hdisj, hok']
+          mkAppM thm #[val, hn, hdisj, hok']
         else
-          mkAppM `FC.Head.storeMem_roDisj_of #[hdisj, hok']
+          mkAppM `FC.Head.storeMem_roDisj_of #[hdisj, val, hok']
       let emptyMem ← mkAppOptM ``EmptyCollection.emptyCollection #[some memTy, none]
       let prop ← mkEq (← mkAppM ``Std.ExtHashMap.inter #[m', roMem]) emptyMem
       pure (prop, ← mkExpectedTypeHint pf prop)
@@ -229,14 +228,15 @@ private def stepStore (args : Array Expr) (t v a k : Expr) (using? : Option Expr
   FC.withCtx do
     let aVal ← mkAppM ``LeanQbe.T.Arg.val #[a]
     let hok' ← mkExpectedTypeHint hok (← mkAppM ``LeanQbe.T.storeOk #[m, t, aVal])
-    let postMem ← mkAppM ``Mem.storeInt
-      #[m, aVal, mkNatLit n, ← mkAppM ``BitVec.toInt #[← mkAppM ``LeanQbe.T.Arg.val #[v]]]
+    let postMem? ← bvStoreInfo?.mapM fun _ => do
+      mkAppM ``Mem.storeInt
+        #[m, aVal, mkNatLit n, ← mkAppM ``BitVec.toInt #[← mkAppM ``LeanQbe.T.Arg.val #[v]]]
     match roStore? with
     | none =>
       if let some (isFl, argE, wE, wN) := bvStoreInfo? then
         let hn ← mkExpectedTypeHint (← mkEqRefl (mkNatLit wN))
           (← mkEq wE (← mkAppM ``HMul.hMul #[mkNatLit 8, mkNatLit n]))
-        let hk' ← mkExpectedTypeHint cont (mkApp6 (mkConst ``LeanQbe.T.wp) Γ rs Q X k postMem)
+        let hk' ← mkExpectedTypeHint cont (mkApp6 (mkConst ``LeanQbe.T.wp) Γ rs Q X k postMem?.get!)
         let thmNm := if isFl then ``wp_store_float_of else ``wp_store_bits_of
         return mkAppN (mkConst thmNm) #[rs, Γ, Q, X, argE, mkNatLit n, v, a, k, m, hn, hok', hk']
       else
@@ -246,7 +246,7 @@ private def stepStore (args : Array Expr) (t v a k : Expr) (using? : Option Expr
         let hn ← mkExpectedTypeHint (← mkEqRefl (mkNatLit wN))
           (← mkEq wE (← mkAppM ``HMul.hMul #[mkNatLit 8, mkNatLit n]))
         let hk' ← mkExpectedTypeHint cont
-          (mkAppN (mkConst ``LeanQbe.T.wpRo) #[ro, Γ, rs, Q, X, k, postMem])
+          (mkAppN (mkConst ``LeanQbe.T.wpRo) #[ro, Γ, rs, Q, X, k, postMem?.get!])
         let thmNm := if isFl then `FC.Head.head_wpRo_store_float_of
                      else `FC.Head.head_wpRo_store_bits_of
         return mkAppN (mkConst thmNm)
@@ -1268,7 +1268,7 @@ private def stepWpRoNonMem (g : MVarId) (roArgs : Array Expr) (e : Expr)
         Expr.lam `P postTy
           (Expr.lam `hc sideTy
             (Expr.lam `h (mkApp (Expr.bvar 1) rVal)
-              (mkApp4 (mkConst ``And.intro) sideTy (mkApp (Expr.bvar 1) rVal)
+              (mkApp4 (mkConst ``And.intro) sideTy (mkApp (Expr.bvar 2) rVal)
                 (Expr.bvar 1) (Expr.bvar 0)) .default) .default) .default
       let pf := mkAppN (mkConst `FC.Head.head_wpRo_let_cond_of)
         #[ro, Γ, rs, Q, X, m, ts, op, k, sideTy, rVal, hop, mvSide, mvCont]
@@ -1354,23 +1354,29 @@ private def stepWpRoNonMem (g : MVarId) (roArgs : Array Expr) (e : Expr)
     let body := e.getArg! 6; let k := e.getArg! 7
     let (hOk, hBody) ← FC.Head.assignHead2 g `FC.Head.head_wpRo_stackalloc_direct
       #[ro, Γ, rs, Q, X, m, ts, size, align, body, k]
+    let introBody (hb : MVarId) : MetaM MVarId := do
+      let (fvs, gBody) ← hb.intros
+      gBody.withContext do
+        let roMem := mkApp (mkConst ``LeanQbe.T.RoState.mem) ro
+        if hsz : fvs.size ≥ 7 then
+          if let some (isSymm, hdisjRaw) ← findRoDisjHyp m roMem then
+            let hdisjM ← if isSymm then mkAppM `FC.Head.head_wpRo_disj_symm #[hdisjRaw]
+                         else pure hdisjRaw
+            let pf ← mkAppM `LeanQbe.T.inter_ro_empty_of_sep_bytes
+              #[hdisjM, mkFVar fvs[6], mkFVar fvs[4]]
+            return (← gBody.note `hdisjRoAll pf).2
+        return gBody
     let s ← saveState
     try
       setGoals [hOk]
       evalTactic (← `(tactic| refine ⟨by decide, by decide, by decide⟩))
       if (← getUnsolvedGoals).isEmpty then
-        let (_, gBody) ← hBody.intros
-        setGoals [gBody]
-        return true
+        setGoals [← introBody hBody]; return true
       s.restore
-      let (_, gBody) ← hBody.intros
-      setGoals [hOk, gBody]
-      return true
+      setGoals [hOk, ← introBody hBody]; return true
     catch _ =>
       s.restore
-      let (_, gBody) ← hBody.intros
-      setGoals [hOk, gBody]
-      return true
+      setGoals [hOk, ← introBody hBody]; return true
   | some ``LeanQbe.T.Expr.group =>
     if unrollGroup && e.getAppNumArgs == 6 then
       if let .lam _ _ b _ := (e.getArg! 4).consumeMData then

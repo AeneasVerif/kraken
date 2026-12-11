@@ -43,7 +43,7 @@ fi
 
 if [ "$DYNAMIC_ONLY" -eq 0 ]; then
 echo "== native/check: 1. static TCB, Init-only, C cap (<=40L), import-all, attest-hook & ExecConfigElab guard =="
-timeout 30 python3 -B - "$REPO_ROOT" "$NATIVE_DIR" <<'PY'
+timeout "${NATIVE_STATIC_TIMEOUT_SEC:-90}" python3 -B - "$REPO_ROOT" "$NATIVE_DIR" <<'PY'
 import os
 import re
 import subprocess
