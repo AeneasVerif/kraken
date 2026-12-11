@@ -18,7 +18,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.BusModel
 import LeanQbe.T.Examples.Quartz.Elab.Notation
 meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 
-@[expose] public section
+public section
 
 /-!
 # Baochip-1x Whole-Chip M2 Fabric Base (Closed-Loop, Silicon Lift & Crossbar Helpers)
@@ -66,7 +66,7 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.CorrectnessSpec
 /-! ## 1. Closed-Loop Chip + 18-SRAM + Two-Port Bus Automaton Execution -/
 
 /-- Closed-loop `k`-cycle execution of `(qBaochip1xSiliconWrap ⊗ ChipRams18 ⊗ Bao1xBusEnvState)`. -/
-def QuartzChipClosedRun (q0 : Baochip1xState.interp)
+@[expose] def QuartzChipClosedRun (q0 : Baochip1xState.interp)
     (inputs : Nat → Baochip1xSiliconWrapIn.interp)
     (ramTrace : Nat → ChipRams18) (envTrace : Nat → Bao1xBusEnvState) (k : Nat) : Prop :=
   let effIn := fun t => feedChipRams18 (ramTrace t) (feedChipBusEnv (envTrace t) (inputs t))
@@ -76,7 +76,7 @@ def QuartzChipClosedRun (q0 : Baochip1xState.interp)
     Bao1xBusEnvStep (busCmdOfSiliconOut out2319) (envTrace t) (envTrace (t + 1))
 
 /-- Closed-loop `k`-cycle execution of `(siliconStep ⊗ ChipRams18 ⊗ Bao1xBusEnvState)`. -/
-def SiliconChipClosedRun
+@[expose] def SiliconChipClosedRun
     (siliconStep : BitVec Baochip1xState.size → Baochip1xSiliconWrapIn.interp →
                    BitVec Baochip1xState.size × BitVec 2319)
     (a0 : BitVec Baochip1xState.size) (inputs : Nat → Baochip1xSiliconWrapIn.interp)
@@ -401,32 +401,32 @@ theorem siliconChip_transfer_of_cert {tcbProp : Prop}
 
 /-! ## 3. Exact `AxiFabric` & `CramAxiSoc` M2 Invariants and Pipeline Latency Proofs -/
 
-def qvecHead {α : Type} {n : Nat} : QVec α (n + 1) → α | .cons a _ => a
-def qvecTail {α : Type} {n : Nat} : QVec α (n + 1) → QVec α n | .cons _ tl => tl
+@[expose] def qvecHead {α : Type} {n : Nat} : QVec α (n + 1) → α | .cons a _ => a
+@[expose] def qvecTail {α : Type} {n : Nat} : QVec α (n + 1) → QVec α n | .cons _ tl => tl
 @[simp] theorem qvecHead_cons {α : Type} {n : Nat} (a : α) (tl : QVec α n) :
     qvecHead (QVec.cons a tl) = a := rfl
 @[simp] theorem qvecTail_cons {α : Type} {n : Nat} (a : α) (tl : QVec α n) :
     qvecTail (QVec.cons a tl) = tl := rfl
 
 /-- Exact indexing into a length-2 `QVec` (`AxiThreadTrack2.threads`). -/
-def qvec2Get {α : Type} (v : QVec α 2) (i : Fin 2) : α :=
+@[expose] def qvec2Get {α : Type} (v : QVec α 2) (i : Fin 2) : α :=
   match i.val with | 0 => qvecHead v | _ => qvecHead (qvecTail v)
 
 /-- Exact indexing into a length-3 `QVec` (`3` crossbar master ports `m0, m1, m2`). -/
-def qvec3Get {α : Type} (v : QVec α 3) (i : Fin 3) : α :=
+@[expose] def qvec3Get {α : Type} (v : QVec α 3) (i : Fin 3) : α :=
   match i.val with
   | 0 => qvecHead v
   | 1 => qvecHead (qvecTail v)
   | _ => qvecHead (qvecTail (qvecTail v))
 
 /-- Quiescent idle invariant for an `AxiAxilAdapter` (`adapter0` M0 or `adapter1` M1). -/
-def AdapterIdleInv (ad : AxiAxilAdapterState.qtype.interp) : Prop :=
+@[expose] def AdapterIdleInv (ad : AxiAxilAdapterState.qtype.interp) : Prop :=
   qget(ad.rd.state) = 0#1 ∧ qget(ad.rd.sR.rvalid) = 0#1 ∧ qget(ad.rd.mAr.valid) = 0#1 ∧
   qget(ad.wr.state) = AdapterWrFsm.idle.toQ ∧ qget(ad.wr.sOut.bvalid) = 0#1 ∧
   qget(ad.wr.mAw.valid) = 0#1 ∧ qget(ad.wr.mW.valid) = 0#1
 
 /-- Exact idle invariant for the `259`-FF Read crossbar (`CrossbarRdState`). -/
-def CrossbarRdM2IdleInv (rd : CrossbarRdState.qtype.interp) : Prop :=
+@[expose] def CrossbarRdM2IdleInv (rd : CrossbarRdState.qtype.interp) : Prop :=
   qget(rd.addr.ctrl.state) = 0#1 ∧ qget(rd.addr.ctrl.sAready) = 0#1 ∧
   qget(rd.addr.ctrl.mAvalid) = 0#1 ∧ qget(rd.addr.ctrl.mDecerr) = 0#1 ∧
   qget(rd.addr.ctrl.mRcValid) = 0#1 ∧ qget(rd.addr.track.transCount) = 0#5 ∧
@@ -438,7 +438,7 @@ def CrossbarRdM2IdleInv (rd : CrossbarRdState.qtype.interp) : Prop :=
     qget(m.ar.mValid) = 0#1
 
 /-- Exact idle invariant for the `495`-FF Write crossbar (`CrossbarWrState`). -/
-def CrossbarWrM2IdleInv (wr : CrossbarWrState.qtype.interp) : Prop :=
+@[expose] def CrossbarWrM2IdleInv (wr : CrossbarWrState.qtype.interp) : Prop :=
   qget(wr.addr.ctrl.state) = 0#1 ∧ qget(wr.addr.ctrl.sAready) = 0#1 ∧
   qget(wr.addr.ctrl.mAvalid) = 0#1 ∧ qget(wr.addr.ctrl.mDecerr) = 0#1 ∧
   qget(wr.addr.ctrl.mRcValid) = 0#1 ∧ qget(wr.addr.track.transCount) = 0#5 ∧
@@ -452,11 +452,11 @@ def CrossbarWrM2IdleInv (wr : CrossbarWrState.qtype.interp) : Prop :=
     qget(m.aw.mValid) = 0#1 ∧ qget(m.w.main.valid) = 0#1 ∧ qget(m.w.temp.valid) = 0#1
 
 /-- Combined idle invariant across all `754` FFs of `qAxiCrossbar`. -/
-def CrossbarM2IdleInv (cb : CrossbarState.qtype.interp) : Prop :=
+@[expose] def CrossbarM2IdleInv (cb : CrossbarState.qtype.interp) : Prop :=
   CrossbarRdM2IdleInv qget(cb.rd) ∧ CrossbarWrM2IdleInv qget(cb.wr)
 
 /-- Whole-SoC fabric idle invariant (`1,250` FFs = `754` crossbar + `2 × 248` M0/M1 adapters). -/
-def CramAxiSocM2IdleInv (soc : CramAxiSocState.interp) : Prop :=
+@[expose] def CramAxiSocM2IdleInv (soc : CramAxiSocState.interp) : Prop :=
   CrossbarM2IdleInv qget(soc.crossbar) ∧
   AdapterIdleInv qget(soc.adapter0) ∧ AdapterIdleInv qget(soc.adapter1)
 
@@ -532,16 +532,18 @@ def arb4Eval (arg : Arbiter4State.qtype.interp × Arbiter4StepIn.qtype.interp) :
     Arbiter4State.qtype.interp :=
   (stepArbiter4 (var := QType.interp) (fn := QType.interpFn) priEnc4Eval (.var arg)).interp
 
+@[expose]
 def rdMasterEval (arg : CrossbarRdMasterState.qtype.interp × RdMasterStepIn.qtype.interp) :
     CrossbarRdMasterState.qtype.interp × RdMasterStepOut.qtype.interp :=
   (stepCrossbarRdMaster (var := QType.interp) (fn := QType.interpFn) (.var arg)).interp
 
+@[expose]
 def wrMasterEval (arg : CrossbarWrMasterState.qtype.interp × WrMasterStepIn.qtype.interp) :
     CrossbarWrMasterState.qtype.interp × WrMasterStepOut.qtype.interp :=
   (stepCrossbarWrMaster (var := QType.interp) (fn := QType.interpFn) (.var arg)).interp
 
 /-- Denotational step of the Read channel inside `qAxiCrossbar`. -/
-def stepCrossbarRdFn (rd : CrossbarRdState.qtype.interp) (rst : BitVec 1)
+@[expose] def stepCrossbarRdFn (rd : CrossbarRdState.qtype.interp) (rst : BitVec 1)
     (sAr : AxiSlaveAddrChan.qtype.interp) (sRready : BitVec 1)
     (mRd : AxiMasterRdInArray3.qtype.interp) :
     CrossbarRdState.qtype.interp × CrossbarRdOut.qtype.interp :=
@@ -549,7 +551,7 @@ def stepCrossbarRdFn (rd : CrossbarRdState.qtype.interp) (rst : BitVec 1)
     arb4Eval rdMasterEval (.var rst) (.var sAr) (.var sRready) (.var mRd) (.var rd)).interp
 
 /-- Denotational step of the Write channel inside `qAxiCrossbar`. -/
-def stepCrossbarWrFn (wr : CrossbarWrState.qtype.interp) (rst : BitVec 1)
+@[expose] def stepCrossbarWrFn (wr : CrossbarWrState.qtype.interp) (rst : BitVec 1)
     (sAw : AxiSlaveAddrChan.qtype.interp) (sW : AxiWChan.qtype.interp) (sBready : BitVec 1)
     (mWr : AxiMasterWrInArray3.qtype.interp) :
     CrossbarWrState.qtype.interp × CrossbarWrOut.qtype.interp :=
@@ -557,7 +559,7 @@ def stepCrossbarWrFn (wr : CrossbarWrState.qtype.interp) (rst : BitVec 1)
     (.var rst) (.var sAw) (.var sW) (.var sBready) (.var mWr) (.var wr)).interp
 
 /-- Denotational step of the shared 2-thread crossbar address router. -/
-def addrRouterEval (rst sAid : BitVec 1) (top4 : BitVec 4)
+@[expose] def addrRouterEval (rst sAid : BitVec 1) (top4 : BitVec 4)
     (sAvalid mAready extraHold mRcReady sCplId sCplValid : BitVec 1)
     (st : CrossbarAddrRouterState.qtype.interp) :
     CrossbarAddrRouterState.qtype.interp × BitVec 1 :=
@@ -642,44 +644,45 @@ theorem qAxiCrossbar_stepFn_split (cb : CrossbarState.qtype.interp)
   dsimp only [QPath.get, QType.structGetAt]; rw [hPair]
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
+@[expose]
 def qv3 {α : Type} (a b c : α) : QVec α 3 := QVec.cons a (QVec.cons b (QVec.cons c QVec.nil))
-def mkArb4 (gr : BitVec 4) (gv : BitVec 1) (ge : BitVec 2) (mk : BitVec 3) :
+@[expose] def mkArb4 (gr : BitVec 4) (gv : BitVec 1) (ge : BitVec 2) (mk : BitVec 3) :
     Arbiter4State.qtype.interp := (gr, gv, ge, mk, ())
 def mkArb4In (rst : BitVec 1) (req ack : BitVec 4) : Arbiter4StepIn.qtype.interp :=
   (rst, req, ack, ())
-def mkRdM (tc : BitVec 3) (g gv ge : BitVec 1) (pay : AxiAddrPayload.qtype.interp)
+@[expose] def mkRdM (tc : BitVec 3) (g gv ge : BitVec 1) (pay : AxiAddrPayload.qtype.interp)
     (mv sr : BitVec 1) : CrossbarRdMasterState.qtype.interp :=
   (tc, (g, gv, ge, ()), (pay, mv, sr, ()), ())
-def mkRdIn (rst : BitVec 1) (sAr : AxiSlaveAddrChan.qtype.interp)
+@[expose] def mkRdIn (rst : BitVec 1) (sAr : AxiSlaveAddrChan.qtype.interp)
     (iAv iRr mArr mRl mRv : BitVec 1) : RdMasterStepIn.qtype.interp :=
   (rst, sAr, iAv, iRr, mArr, mRl, mRv, ())
-def mkWrM (tc : BitVec 3) (wsn ws wsv g gv ge : BitVec 1)
+@[expose] def mkWrM (tc : BitVec 3) (wsn ws wsv g gv ge : BitVec 1)
     (awPay : AxiAddrPayload.qtype.interp) (awMv awSr : BitVec 1)
     (wMp : AxiWPayload.qtype.interp) (wMv wSr : BitVec 1) (wTp : AxiWPayload.qtype.interp)
     (wTv : BitVec 1) : CrossbarWrMasterState.qtype.interp :=
   ((tc, wsn, ws, wsv, ()), (g, gv, ge, ()), (awPay, awMv, awSr, ()),
    ((wMp, wMv, ()), wSr, (wTp, wTv, ()), ()), ())
-def mkWrIn (rst : BitVec 1) (sAw : AxiSlaveAddrChan.qtype.interp)
+@[expose] def mkWrIn (rst : BitVec 1) (sAw : AxiSlaveAddrChan.qtype.interp)
     (sWpay : AxiWPayload.qtype.interp) (iAwv iWv iBr mAwr mWr mBv : BitVec 1) :
     WrMasterStepIn.qtype.interp := (rst, sAw, sWpay, iAwv, iWv, iBr, mAwr, mWr, mBv, ())
-def mkAddrSt (st sa ma : BitVec 1) (ms : AxiAperture.qtype.interp) (dec rc : BitVec 1)
+@[expose] def mkAddrSt (st sa ma : BitVec 1) (ms : AxiAperture.qtype.interp) (dec rc : BitVec 1)
     (tc : BitVec 5) (t0id : BitVec 1) (t0m : AxiAperture.qtype.interp) (t0c : BitVec 5)
     (t1id : BitVec 1) (t1m : AxiAperture.qtype.interp) (t1c : BitVec 5) :
     CrossbarAddrRouterState.qtype.interp :=
   ((st, sa, ma, ms, dec, rc, ()),
    (tc, QVec.cons (t0id, t0m, t0c, ()) (QVec.cons (t1id, t1m, t1c, ()) QVec.nil), ()), ())
-def mkRdDec (rid rlast rvalid : BitVec 1) (len : BitVec 8) :
+@[expose] def mkRdDec (rid rlast rvalid : BitVec 1) (len : BitVec 8) :
     CrossbarRdDecerrState.qtype.interp := (rid, rlast, rvalid, len, ())
-def mkWrS0 (ws : AxiAperture.qtype.interp) (wd wv bid bv : BitVec 1) :
+@[expose] def mkWrS0 (ws : AxiAperture.qtype.interp) (wd wv bid bv : BitVec 1) :
     CrossbarWrSlaveState.qtype.interp := (ws, wd, wv, bid, bv, ())
-def mkAddrPay (sAddr : AxiSlaveAddrChan.qtype.interp) (idMux : BitVec 1) :
+@[expose] def mkAddrPay (sAddr : AxiSlaveAddrChan.qtype.interp) (idMux : BitVec 1) :
     AxiAddrPayload.qtype.interp :=
   (idMux, qget(sAddr.addr), qget(sAddr.len), qget(sAddr.size), qget(sAddr.burst),
    qget(sAddr.lock), qget(sAddr.cache), qget(sAddr.prot), qget(sAddr.qos), 0#4, ())
-def mkRdSt (a : CrossbarAddrRouterState.qtype.interp) (arb : Arbiter4State.qtype.interp)
+@[expose] def mkRdSt (a : CrossbarAddrRouterState.qtype.interp) (arb : Arbiter4State.qtype.interp)
     (dec : CrossbarRdDecerrState.qtype.interp) (m0 m1 m2 : CrossbarRdMasterState.qtype.interp) :
     CrossbarRdState.qtype.interp := (a, arb, dec, qv3 m0 m1 m2, ())
-def mkWrSt (a : CrossbarAddrRouterState.qtype.interp) (mwc : BitVec 1)
+@[expose] def mkWrSt (a : CrossbarAddrRouterState.qtype.interp) (mwc : BitVec 1)
     (arb : Arbiter4State.qtype.interp) (s0 : CrossbarWrSlaveState.qtype.interp)
     (m0 m1 m2 : CrossbarWrMasterState.qtype.interp) : CrossbarWrState.qtype.interp :=
   (a, mwc, arb, s0, qv3 m0 m1 m2, ())
