@@ -91,23 +91,91 @@ private def lvalTakesAddrIn (acc : Std.HashSet String)
     (lv : CppLVal) : Std.HashSet String :=
   AstMap.foldLValExprs exprTakesAddrIn acc lv
 
-private partial def stmtTakesAddrIn (acc : Std.HashSet String)
-    (s : CppStmt) : Std.HashSet String :=
+private def classIsValueReg (ci : ClassInfo) : Bool :=
+  !ci.isUnion && !ci.isPolymorphic &&
+    (ci.sizeBytes == 1 || ci.sizeBytes == 2 || ci.sizeBytes == 4 || ci.sizeBytes == 8)
+
+private def constRefNeedsMemBacking (sym : SymbolTable) : Nat → QualType → Bool
+  | 0, _ => true
+  | fuel + 1, inner =>
+    if !inner.isConst then true
+    else
+      match inner.ty with
+      | .bool | .int _ _ | .f64 | .ptr _ | .enumTag _ _ => false
+      | .structTag p _ | .named p _ =>
+        let key := manglePath p
+        match sym.classes.get? key with
+        | some ci => !classIsValueReg ci
+        | none =>
+          match sym.typedefs.get? key with
+          | some target => constRefNeedsMemBacking sym fuel { target with isConst := true }
+          | none =>
+            if sym.enums.contains key then false
+            else
+              match p.getLast? with
+              | some raw =>
+                let matching := sym.classes.toList.filterMap fun (_, ci) =>
+                  if ci.rawName == raw then some ci else none
+                if !matching.isEmpty && matching.all classIsValueReg then false
+                else if sym.enums.toList.any (fun (_, ei) =>
+                    ei.canonName == raw || ei.canonName.endsWith s!"__{raw}") then false
+                else true
+              | none => true
+      | _ => true
+
+private partial def collectLocalDeclTysStmt (acc : Std.HashMap String QualType)
+    (s : CppStmt) : Std.HashMap String QualType :=
   let acc1 := match s with
-    | .decl ty _ (.expr initE) =>
-      if ty.isRef then
-        match rootVarOfFieldChain? initE with
-        | some nm => acc.insert nm
-        | none => acc
-      else acc
-    | .autoDecl ty _ initE =>
-      if ty.isRef then
-        match rootVarOfFieldChain? initE with
-        | some nm => acc.insert nm
-        | none => acc
-      else acc
+    | .decl ty nm _ | .ctorDecl ty nm _ => acc.insert nm ty
+    | .autoDecl _ nm (.ctorCall ty _) => acc.insert nm ty
     | _ => acc
-  AstMap.foldStmtChildren exprTakesAddrIn lvalTakesAddrIn stmtTakesAddrIn acc1 s
+  AstMap.foldStmtChildren (fun a _ => a) (fun a _ => a) collectLocalDeclTysStmt acc1 s
+
+private def refDeclNeedsMemBacking (sym : SymbolTable) (localTys : Std.HashMap String QualType)
+    (inner : QualType) (initE : CppExpr) : Bool :=
+  if !inner.isConst then true
+  else if inner.ty == .auto then
+    match initE with
+    | .var nm =>
+      match localTys.get? nm with
+      | some vty => constRefNeedsMemBacking sym 8 { vty with isConst := true }
+      | none => false
+    | _ => false
+  else constRefNeedsMemBacking sym 8 inner
+
+private partial def stmtTakesAddrIn (sym : SymbolTable) (localTys : Std.HashMap String QualType)
+    (state : Std.HashSet String × List (String × String))
+    (s : CppStmt) : Std.HashSet String × List (String × String) :=
+  let (acc0, edges0) := state
+  let (acc1, edges1) := match s with
+    | .decl ty refNm (.expr initE) | .autoDecl ty refNm initE =>
+      match ty.ty with
+      | .ref inner =>
+        match rootVarOfFieldChain? initE with
+        | some nm =>
+          if refDeclNeedsMemBacking sym localTys inner initE then (acc0.insert nm, edges0)
+          else (acc0, (refNm, nm) :: edges0)
+        | none => (acc0, edges0)
+      | _ => (acc0, edges0)
+    | _ => (acc0, edges0)
+  AstMap.foldStmtChildren
+    (fun (a, es) e => (exprTakesAddrIn a e, es))
+    (fun (a, es) lv => (lvalTakesAddrIn a lv, es))
+    (stmtTakesAddrIn sym localTys)
+    (acc1, edges1) s
+
+private def propagateValRefEdges (edges : List (String × String))
+    (acc0 : Std.HashSet String) : Std.HashSet String :=
+  if edges.isEmpty then acc0
+  else
+    let rec go : Nat → Std.HashSet String → Std.HashSet String
+      | 0, acc => acc
+      | fuel + 1, acc =>
+        let (acc', changed) := edges.foldl (fun (s, ch) (refNm, rootNm) =>
+          if s.contains refNm && !s.contains rootNm then (s.insert rootNm, true)
+          else (s, ch)) (acc, false)
+        if changed then go fuel acc' else acc'
+    go edges.length acc0
 
 private def markRefCallArgs (includeFnRef : Bool) (acc0 : Std.HashSet String)
     (params : List ParamDecl) (args : List CppExpr) : Std.HashSet String :=
@@ -205,8 +273,10 @@ Note: only class/struct/union locals (NOT scalars) are promoted by callers, pres
 `&scalar` fail-closed diagnostics! -/
 def collectAddrTakenInStmts (sym : SymbolTable) (ss : List CppStmt)
     (includeFnRef : Bool := true) : Std.HashSet String :=
-  let base := ss.foldl stmtTakesAddrIn {}
-  ss.foldl (scanRefCallStmt sym includeFnRef) base
+  let localTys := ss.foldl collectLocalDeclTysStmt {}
+  let (base, valRefEdges) := ss.foldl (stmtTakesAddrIn sym localTys) ({}, [])
+  let withCalls := ss.foldl (scanRefCallStmt sym includeFnRef) base
+  propagateValRefEdges valRefEdges withCalls
 
 /-! ## 2. Fail-Closed Stack-Pointer Escape Checker (`checkNoStackPointerEscape`) -/
 
