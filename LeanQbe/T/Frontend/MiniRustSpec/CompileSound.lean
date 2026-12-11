@@ -16,8 +16,12 @@ promoted-local `RegFrameState` semantics and `LeanQbe.T` (`<= std3`, `0` sorry, 
   promoted-local frame semantics faithfully mirroring `Upstream/Lang/LangStep.lean`
   (including zero-sized `unitTy` initialization, `Transmute(bool -> 1-byte Int)`,
   `StorageDead` declared-local validation, and `Intrinsic` return-place validation).
-- **`inferCoreExprTy`, `CoreStmtWf`, `CoreTermWf`, `CoreFnOk`**: pure decidable type/CFG checker
-  for the compiled scalar-local fragment (`u64`, `u8`, `bool`, `unitTy`, raw thin `ptr`).
+- **`inferCoreExprTy`, `CoreStmtWf`, `CoreTermWf`, `CoreFnOk`, `checkCoreFnOk`**: pure decidable
+  type/CFG checker (`coreFnOk_of_check` reduces via `rfl` / `by decide`) for the compiled
+  scalar-local fragment (`u64`, `u8`, `bool`, `unitTy`, raw thin `ptr`).
+- **`RegStepKit`**: compact `regEvalVal` / `RegSafeExec` / `RegFuncWp` stepping lemmas
+  (`regSafe_validate`, `regSafe_storageLive`, `regSafe_storageDead`, `regSafe_assign`,
+  `regSafe_goto`, `regSafe_switch`, `regSafe_switch_bool`, `regSafe_assume`, `regSafe_return`).
 - **`MachineStepWp`, `AeneasMachineReach`, `AeneasMachineCallWp`**: total-correctness call
   specification directly over unmodified `MiniRust.Machine.step` and `MiniRust.Machine.createFrame`
   (with `ConcurrentMemory`, `Thread.stepLang`, `expandNonAtomic`, and `stepUntilYield`).
@@ -335,6 +339,90 @@ def CoreFnOk (pf : ParsedFn) : Prop :=
   (∀ p ∈ pf.bbEntries,
     (∀ s ∈ p.2.statements, CoreStmtWf pf.fn s = true) ∧
     CoreTermWf pf.fn p.2.terminator = true)
+
+/-- Kernel-reducible structural equality for core scalar `MiniRust.Ty`s
+(avoids well-founded `Ty.beq` so `rfl` / `decide` reduce directly). -/
+def coreTyEq (t1 t2 : Ty) : Bool :=
+  let tag : Ty → Option (Sum (Sum IntType Bool) (Sum PtrType TupleHeadLayout))
+    | .Int a => some (.inl (.inl a))
+    | .Bool => some (.inl (.inr true))
+    | .Ptr a => some (.inr (.inl a))
+    | .Tuple [] h none => some (.inr (.inr h))
+    | _ => none
+  match tag t1 with
+  | some k1 =>
+      match tag t2 with
+      | some k2 => decide (k1 = k2)
+      | none => false
+  | none => false
+
+/-- Kernel-reducible well-formedness check for a scalar `ValueExpr`. -/
+def checkCoreExprOk (fn : Function) (e : ValueExpr) : Bool :=
+  (inferCoreExprTy fn 32 e).isSome
+
+/-- Kernel-reducible statement check matching `CoreStmtWf` (uses `coreTyEq` instead of `Ty.beq`). -/
+def checkCoreStmtOk (fn : Function) (s : Statement) : Bool :=
+  match s with
+  | .StorageLive nm => (fn.locals.get nm).isSome
+  | .StorageDead nm => (fn.locals.get nm).isSome
+  | .Validate (.Local nm) _ => (fn.locals.get nm).isSome
+  | .PlaceMention (.Local nm) => (fn.locals.get nm).isSome
+  | .Deinit (.Local nm) => (fn.locals.get nm).isSome
+  | .Assign (.Local nm) rhs =>
+      match fn.locals.get nm with
+      | some dstTy =>
+          match inferCoreExprTy fn 32 rhs with
+          | some rhsTy => coreTyEq rhsTy dstTy
+          | none => false
+      | none => false
+  | _ => false
+
+/-- Kernel-reducible terminator check matching `CoreTermWf` (avoids `Ty.beq`). -/
+def checkCoreTermOk (fn : Function) (t : Terminator) : Bool :=
+  match t with
+  | .Goto target => (fn.blocks.get target).isSome
+  | .Unreachable => true
+  | .Return => true
+  | .Intrinsic .Abort [] (.Local retLoc) _ => (fn.locals.get retLoc).isSome
+  | .Intrinsic .Assume [cond] (.Local retLoc) (some nb) =>
+      (match fn.locals.get retLoc with
+       | some ty => coreTyEq ty MiniRust.unitTy
+       | none => false) &&
+      (fn.blocks.get nb).isSome &&
+      (match inferCoreExprTy fn 32 cond with
+       | some ty => coreTyEq ty .Bool
+       | none => false)
+  | .Switch val cases fallback =>
+      match inferCoreExprTy fn 32 val with
+      | some (.Int it) =>
+          (fn.blocks.get fallback).isSome &&
+          cases.entries.all (fun (k, bb) => it.canRepresent k && (fn.blocks.get bb).isSome)
+      | _ => false
+  | _ => false
+
+/-- Kernel-reducible well-formedness check for a `BasicBlock`. -/
+def checkCoreBlockOk (fn : Function) (blk : BasicBlock) : Bool :=
+  blk.statements.all (checkCoreStmtOk fn) && checkCoreTermOk fn blk.terminator
+
+/-- Check that every `(nm, _)` at index `i` in `bbs` maps via `findBbIdx bbs nm` to `some i`. -/
+def checkBbIdxMap (bbs : List (BbName × BasicBlock)) : Bool :=
+  let rec go (i : Nat) : List (BbName × BasicBlock) → Bool
+    | [] => true
+    | (nm, _) :: rest => (findBbIdx bbs nm == some i) && go (i + 1) rest
+  go 0 bbs
+
+/-- Kernel-reducible checker for `CoreFnOk pf` (discharged via `coreFnOk_of_check (by decide)`
+or `coreFnOk_of_check rfl`). -/
+def checkCoreFnOk (pf : ParsedFn) : Bool :=
+  (pf.fn.locals.entries.all fun (nm, ty) =>
+    match findLocalIdx pf.localEntries nm with
+    | some (_, s1) =>
+        match STy.ofTy ty with
+        | some s2 => decide (s1 = s2)
+        | none => false
+    | none => false) &&
+  checkBbIdxMap pf.bbEntries &&
+  (pf.bbEntries.all fun (_, blk) => checkCoreBlockOk pf.fn blk)
 
 /-! ## 3. Direct AeneasBelt `MiniRust.Machine.step` Function-Call Specification -/
 
@@ -855,6 +943,840 @@ theorem findLocalIdx_lt {locs : List (LocalName × STy)} {nm : LocalName}
         · have := ih (k + 1) h0
           simp only [List.length_cons]; omega
   simpa using go 0 locs h
+
+/-! ## 7. Core `Ty` Reflexive `BEq`, `initLocalVal`, `SpecMap Int` & Pure Operator Helpers -/
+
+private theorem size_beq_refl (s : Size) : (s == s) = true := by
+  rcases s with ⟨n⟩; exact beq_self_eq_true n
+
+private theorem align_beq_refl (a : Align) : (a == a) = true := by
+  rcases a with ⟨n⟩; exact beq_self_eq_true n
+
+private theorem traitName_beq_refl (n : TraitName) : (n == n) = true := by
+  rcases n with ⟨⟨r⟩⟩; exact beq_self_eq_true r
+
+private theorem intType_beq_refl (it : IntType) : (it == it) = true := by
+  rcases it with ⟨s, ⟨n⟩⟩
+  change (s == s && n == n) = true
+  have hs : (s == s) = true := by cases s <;> rfl
+  rw [hs]; exact beq_self_eq_true n
+
+private theorem tupleHeadLayout_beq_refl (h : TupleHeadLayout) : (h == h) = true := by
+  rcases h with ⟨⟨e⟩, ⟨a⟩, p⟩
+  cases p with
+  | none =>
+      change (e == e && a == a && true) = true
+      rw [beq_self_eq_true e, beq_self_eq_true a]; rfl
+  | some pa =>
+      rcases pa with ⟨k⟩
+      change (e == e && a == a && (k == k)) = true
+      rw [beq_self_eq_true e, beq_self_eq_true a, beq_self_eq_true k]; rfl
+
+private theorem layoutStrategy_beq_refl (l : LayoutStrategy) : (l == l) = true := by
+  induction l with
+  | Sized s a =>
+      change (s == s && a == a) = true
+      rw [size_beq_refl, align_beq_refl]; rfl
+  | Slice s a =>
+      change (s == s && a == a) = true
+      rw [size_beq_refl, align_beq_refl]; rfl
+  | TraitObject n => exact traitName_beq_refl n
+  | Tuple h t ih =>
+      change (h == h && t == t) = true
+      rw [tupleHeadLayout_beq_refl, ih]; rfl
+
+private theorem list_offset_size_beq_refl (xs : List (Offset × Size)) : (xs == xs) = true := by
+  induction xs with
+  | nil => rfl
+  | cons hd tl ih =>
+      rcases hd with ⟨a, b⟩
+      change ((a == a && b == b) && (tl == tl)) = true
+      rw [size_beq_refl, size_beq_refl, ih]; rfl
+
+private theorem unsafeCellStrategy_beq_refl (u : UnsafeCellStrategy) : (u == u) = true := by
+  induction u with
+  | Sized cs => exact list_offset_size_beq_refl cs
+  | Slice cs => exact list_offset_size_beq_refl cs
+  | TraitObject => rfl
+  | Tuple cs t ih =>
+      change (cs == cs && t == t) = true
+      rw [list_offset_size_beq_refl, ih]; rfl
+
+private theorem pointeeInfo_beq_refl (info : PointeeInfo) : (info == info) = true := by
+  rcases info with ⟨lay, inh, uc, fr, unp⟩
+  change (lay == lay && (inh == inh && (uc == uc && (fr == fr && unp == unp)))) = true
+  rw [layoutStrategy_beq_refl, unsafeCellStrategy_beq_refl,
+    beq_self_eq_true inh, beq_self_eq_true fr, beq_self_eq_true unp]; rfl
+
+private theorem ptrType_beq_refl (p : PtrType) : (p == p) = true := by
+  cases p with
+  | Ref m info =>
+      have hm : (m == m) = true := by cases m <;> rfl
+      change (m == m && info == info) = true
+      rw [hm, pointeeInfo_beq_refl]; rfl
+  | Box info => exact pointeeInfo_beq_refl info
+  | Raw mk =>
+      cases mk with
+      | None => rfl
+      | ElementCount => rfl
+      | VTablePointer n => exact traitName_beq_refl n
+  | FnPtr => rfl
+  | VTablePtr n => exact traitName_beq_refl n
+
+private theorem primPattern_beq_refl (p : PrimPattern) : (p == p) = true := by
+  cases p with
+  | PatternedInt ns =>
+      change (ns == ns) = true
+      induction ns with
+      | nil => rfl
+      | cons hd tl ih =>
+          rcases hd with ⟨a, b⟩
+          change ((a == a && b == b) && (tl == tl)) = true
+          rw [beq_self_eq_true a, beq_self_eq_true b, ih]; rfl
+  | PatternedPtrNonNull => rfl
+
+theorem ty_beq_int (it : IntType) : (Ty.Int it == .Int it) = true := by
+  show MiniRust.Ty.beq (.Int it) (.Int it) = true
+  rw [MiniRust.Ty.beq.eq_def]; exact intType_beq_refl it
+
+theorem ty_beq_bool : (Ty.Bool == .Bool) = true := by
+  show MiniRust.Ty.beq .Bool .Bool = true
+  rw [MiniRust.Ty.beq.eq_def]
+
+theorem ty_beq_ptr (pt : PtrType) : (Ty.Ptr pt == .Ptr pt) = true := by
+  show MiniRust.Ty.beq (.Ptr pt) (.Ptr pt) = true
+  rw [MiniRust.Ty.beq.eq_def]; exact ptrType_beq_refl pt
+
+theorem ty_beq_tuple_empty (h : TupleHeadLayout) :
+    (Ty.Tuple [] h none == .Tuple [] h none) = true := by
+  show MiniRust.Ty.beq (.Tuple [] h none) (.Tuple [] h none) = true
+  rw [MiniRust.Ty.beq.eq_def]; dsimp only
+  rw [MiniRust.Ty.beqFields.eq_def, MiniRust.Ty.beqOpt.eq_def]; dsimp only
+  rw [tupleHeadLayout_beq_refl h]; rfl
+
+theorem ty_beq_unit : (MiniRust.unitTy == MiniRust.unitTy) = true :=
+  ty_beq_tuple_empty ⟨Size.ZERO, Align.ONE, none⟩
+
+theorem ty_beq_patternedPrim {t : Ty} (ht : (t == t) = true) (p : PrimPattern) :
+    (Ty.PatternedPrim t p == .PatternedPrim t p) = true := by
+  show MiniRust.Ty.beq (.PatternedPrim t p) (.PatternedPrim t p) = true
+  rw [MiniRust.Ty.beq.eq_def]; dsimp only
+  have ht' : MiniRust.Ty.beq t t = true := ht
+  rw [ht', primPattern_beq_refl p]; rfl
+
+theorem initLocalVal_int (it : IntType) : initLocalVal (.Int it) = none := by
+  unfold initLocalVal
+  have h : (Ty.Int it == MiniRust.unitTy) = false := by
+    show MiniRust.Ty.beq (.Int it) MiniRust.unitTy = false
+    unfold MiniRust.unitTy; rw [MiniRust.Ty.beq.eq_def]
+  rw [h]; rfl
+
+theorem initLocalVal_bool : initLocalVal .Bool = none := by
+  unfold initLocalVal
+  have h : (Ty.Bool == MiniRust.unitTy) = false := by
+    show MiniRust.Ty.beq .Bool MiniRust.unitTy = false
+    unfold MiniRust.unitTy; rw [MiniRust.Ty.beq.eq_def]
+  rw [h]; rfl
+
+theorem initLocalVal_ptr (pt : PtrType) : initLocalVal (.Ptr pt) = none := by
+  unfold initLocalVal
+  have h : (Ty.Ptr pt == MiniRust.unitTy) = false := by
+    show MiniRust.Ty.beq (.Ptr pt) MiniRust.unitTy = false
+    unfold MiniRust.unitTy; rw [MiniRust.Ty.beq.eq_def]
+  rw [h]; rfl
+
+theorem initLocalVal_unit : initLocalVal MiniRust.unitTy = some MiniRust.unitValue := by
+  unfold initLocalVal
+  rw [ty_beq_unit]; rfl
+
+theorem specMap_int_get_nil {V : Type} (k : Int) :
+    (SpecMap.mk ([] : List (Int × V))).get k = none := rfl
+
+theorem specMap_int_get_cons_eq {V : Type} {k1 k2 : Int} {v : V} {rest : List (Int × V)}
+    (heq : k1 = k2) :
+    (SpecMap.mk ((k1, v) :: rest)).get k2 = some v := by
+  subst heq
+  unfold SpecMap.get
+  have h : (compare k1 k1 == .eq) = true := by
+    unfold compare instOrdInt compareOfLessAndEq
+    have hnl : ¬ (k1 < k1) := Int.lt_irrefl k1
+    simp only [hnl, ↓reduceIte]; rfl
+  dsimp only [List.find?]
+  rw [h]
+
+theorem specMap_int_get_cons_ne {V : Type} {k1 k2 : Int} {v : V} {rest : List (Int × V)}
+    (hne : k1 ≠ k2) :
+    (SpecMap.mk ((k1, v) :: rest)).get k2 = (SpecMap.mk rest).get k2 := by
+  unfold SpecMap.get
+  have h : (compare k1 k2 == .eq) = false := by
+    unfold compare instOrdInt compareOfLessAndEq
+    by_cases hlt : k1 < k2
+    · simp only [hlt, ↓reduceIte]; rfl
+    · simp only [hlt, hne, ↓reduceIte]; rfl
+  dsimp only [List.find?]
+  rw [h]
+
+theorem specMap_int_getD_singleton_ne {V : Type} {k1 k2 : Int} {v fb : V} (hne : k1 ≠ k2) :
+    ((SpecMap.mk [(k1, v)]).get k2).getD fb = fb := by
+  rw [specMap_int_get_cons_ne hne]; rfl
+
+theorem evalPureIntBinOp_rem_unsigned {it : IntType}
+    (hs : it.signed = .Unsigned)
+    (hsz : it.size.raw = 1 ∨ it.size.raw = 2 ∨ it.size.raw = 4 ∨ it.size.raw = 8)
+    {a b : Nat} (ha : a < 2 ^ (it.size.raw * 8)) (hb0 : b ≠ 0) :
+    evalPureIntBinOp .Rem it (Int.ofNat a) (Int.ofNat b) = some (Int.ofNat (a % b)) := by
+  unfold evalPureIntBinOp
+  dsimp only
+  have hbne : (Int.ofNat b == 0) = false :=
+    Bool.eq_false_iff.mpr fun h => hb0 (Int.ofNat.inj (beq_iff_eq.mp h))
+  have htdiv : SpecInt.tdiv (Int.ofNat a) (Int.ofNat b) = Int.ofNat (a / b) := rfl
+  have hdivRep : it.canRepresent (Int.ofNat (a / b)) = true :=
+    canRepresent_ofNat_unsigned it hs hsz (Nat.lt_of_le_of_lt (Nat.div_le_self _ _) ha)
+  have htmod : SpecInt.tmod (Int.ofNat a) (Int.ofNat b) = Int.ofNat (a % b) := rfl
+  have hremRep : it.canRepresent (Int.ofNat (a % b)) = true :=
+    canRepresent_ofNat_unsigned it hs hsz (Nat.lt_of_le_of_lt (Nat.mod_le _ _) ha)
+  rw [hbne, htdiv, hdivRep, htmod, bringInBounds_of_canRepresent hremRep]; rfl
+
+theorem evalPureIntBinOp_div_unsigned {it : IntType}
+    (hs : it.signed = .Unsigned)
+    (hsz : it.size.raw = 1 ∨ it.size.raw = 2 ∨ it.size.raw = 4 ∨ it.size.raw = 8)
+    {a b : Nat} (ha : a < 2 ^ (it.size.raw * 8)) (hb0 : b ≠ 0) :
+    evalPureIntBinOp .Div it (Int.ofNat a) (Int.ofNat b) = some (Int.ofNat (a / b)) := by
+  unfold evalPureIntBinOp
+  dsimp only
+  have hbne : (Int.ofNat b == 0) = false :=
+    Bool.eq_false_iff.mpr fun h => hb0 (Int.ofNat.inj (beq_iff_eq.mp h))
+  have htdiv : SpecInt.tdiv (Int.ofNat a) (Int.ofNat b) = Int.ofNat (a / b) := rfl
+  have hdivRep : it.canRepresent (Int.ofNat (a / b)) = true :=
+    canRepresent_ofNat_unsigned it hs hsz (Nat.lt_of_le_of_lt (Nat.div_le_self _ _) ha)
+  rw [hbne]
+  rw [htdiv, hdivRep]; rfl
+
+theorem evalPureRelOp_eq_of_eq {l r : Int} (h : l = r) :
+    evalPureRelOp .Eq l r = some true := by
+  subst h; unfold evalPureRelOp; dsimp only; rw [beq_self_eq_true]
+
+theorem evalPureRelOp_eq_of_ne {l r : Int} (h : l ≠ r) :
+    evalPureRelOp .Eq l r = some false := by
+  unfold evalPureRelOp; dsimp only
+  rw [beq_eq_false_iff_ne.mpr h]
+
+theorem evalPureRelOp_ne_of_ne {l r : Int} (h : l ≠ r) :
+    evalPureRelOp .Ne l r = some true := by
+  unfold evalPureRelOp; dsimp only
+  rw [bne_iff_ne.mpr h]
+
+theorem evalPureRelOp_ne_of_eq {l r : Int} (h : l = r) :
+    evalPureRelOp .Ne l r = some false := by
+  subst h; unfold evalPureRelOp; dsimp only; rw [bne_self_eq_false]
+
+/-! ## 8. Computable `checkCoreFnOk` Soundness (`coreFnOk_of_check`) -/
+
+private theorem bbName_compare_eq_iff (a b : BbName) :
+    compare a b = .eq ↔ a = b := by
+  rcases a with ⟨⟨r1⟩⟩; rcases b with ⟨⟨r2⟩⟩
+  change compare r1 r2 = .eq ↔ BbName.mk ⟨r1⟩ = BbName.mk ⟨r2⟩
+  simp only [compare, compareOfLessAndEq, UInt32.lt_iff_toNat_lt]
+  by_cases hlt : r1.toNat < r2.toNat
+  · simp only [hlt, ↓reduceIte]
+    constructor
+    · intro h; cases h
+    · intro h; cases h; omega
+  · by_cases heq : r1 = r2
+    · subst heq; simp [hlt]
+    · simp only [hlt, heq, ↓reduceIte]
+      constructor
+      · intro h; cases h
+      · intro h; cases h; exact (heq rfl).elim
+
+private theorem coreTyEq_eq_and_beq {t1 t2 : Ty} (h : coreTyEq t1 t2 = true) :
+    t1 = t2 ∧ (t1 == t2) = true := by
+  cases t1 with
+  | Int a =>
+      cases t2 with
+      | Int b =>
+          have hab : Sum.inl (Sum.inl a : Sum IntType Bool) =
+              (Sum.inl (Sum.inl b) : Sum (Sum IntType Bool) (Sum PtrType TupleHeadLayout)) :=
+            of_decide_eq_true h
+          cases hab; exact ⟨rfl, ty_beq_int a⟩
+      | Bool => cases h
+      | Ptr _ => cases h
+      | Tuple f2 _ u2 => cases f2 <;> cases u2 <;> cases h
+      | PatternedPrim _ _ | Array _ _ | Slice _ | Union _ _ _ _ | Enum _ _ _ _ _
+      | TraitObject _ => cases h
+  | Bool =>
+      cases t2 with
+      | Bool => exact ⟨rfl, ty_beq_bool⟩
+      | Int _ => cases h
+      | Ptr _ => cases h
+      | Tuple f2 _ u2 => cases f2 <;> cases u2 <;> cases h
+      | PatternedPrim _ _ | Array _ _ | Slice _ | Union _ _ _ _ | Enum _ _ _ _ _
+      | TraitObject _ => cases h
+  | Ptr a =>
+      cases t2 with
+      | Ptr b =>
+          have hab : Sum.inr (Sum.inl a : Sum PtrType TupleHeadLayout) =
+              (Sum.inr (Sum.inl b) : Sum (Sum IntType Bool) (Sum PtrType TupleHeadLayout)) :=
+            of_decide_eq_true h
+          cases hab; exact ⟨rfl, ty_beq_ptr a⟩
+      | Int _ => cases h
+      | Bool => cases h
+      | Tuple f2 _ u2 => cases f2 <;> cases u2 <;> cases h
+      | PatternedPrim _ _ | Array _ _ | Slice _ | Union _ _ _ _ | Enum _ _ _ _ _
+      | TraitObject _ => cases h
+  | Tuple f1 h1 u1 =>
+      cases f1 with
+      | nil =>
+          cases u1 with
+          | none =>
+              cases t2 with
+              | Tuple f2 h2 u2 =>
+                  cases f2 with
+                  | nil =>
+                      cases u2 with
+                      | none =>
+                          have hh : Sum.inr (Sum.inr h1 : Sum PtrType TupleHeadLayout) =
+                              (Sum.inr (Sum.inr h2) :
+                                Sum (Sum IntType Bool) (Sum PtrType TupleHeadLayout)) :=
+                            of_decide_eq_true h
+                          cases hh; exact ⟨rfl, ty_beq_tuple_empty h1⟩
+                      | some _ => cases h
+                  | cons _ _ => cases h
+              | Int _ | Bool | Ptr _ => cases h
+              | PatternedPrim _ _ | Array _ _ | Slice _ | Union _ _ _ _ | Enum _ _ _ _ _
+              | TraitObject _ => cases h
+          | some _ => cases h
+      | cons _ _ => cases h
+  | PatternedPrim _ _ | Array _ _ | Slice _ | Union _ _ _ _ | Enum _ _ _ _ _
+  | TraitObject _ => cases h
+
+theorem ty_beq_of_coreTyEq {t1 t2 : Ty} (h : coreTyEq t1 t2 = true) :
+    (t1 == t2) = true :=
+  (coreTyEq_eq_and_beq h).2
+
+private theorem list_find?_exists_getElem {α : Type} (p : α → Bool) (xs : List α) {x : α}
+    (h : xs.find? p = some x) :
+    ∃ idx : Nat, xs[idx]? = some x := by
+  induction xs with
+  | nil => cases h
+  | cons hd tl ih =>
+      dsimp only [List.find?] at h
+      cases hp : p hd with
+      | true =>
+          rw [hp] at h; cases h
+          exact ⟨0, rfl⟩
+      | false =>
+          rw [hp] at h
+          obtain ⟨idx, hidx⟩ := ih h
+          exact ⟨idx + 1, hidx⟩
+
+private theorem checkBbIdxMap_getElem {bbs : List (BbName × BasicBlock)}
+    (hmap : checkBbIdxMap bbs = true) {idx : Nat} {nm : BbName} {blk : BasicBlock}
+    (hget : bbs[idx]? = some (nm, blk)) :
+    findBbIdx bbs nm = some idx := by
+  have go : ∀ (xs : List (BbName × BasicBlock)) (base k : Nat),
+      checkBbIdxMap.go bbs base xs = true →
+      xs[k]? = some (nm, blk) →
+      findBbIdx bbs nm = some (base + k) := by
+    intro xs
+    induction xs with
+    | nil => intro _ _ _ h; cases h
+    | cons hd tl ih =>
+        intro base k hgo hk
+        rcases hd with ⟨nm', blk'⟩
+        have hp := Bool.and_eq_true_iff.mp hgo
+        cases k with
+        | zero =>
+            cases hk
+            exact beq_iff_eq.mp hp.1
+        | succ k' =>
+            have hrec := ih (base + 1) k' hp.2 hk
+            rw [Nat.add_right_comm] at hrec
+            exact hrec
+  simpa only [Nat.zero_add] using go bbs 0 idx hmap hget
+
+private theorem coreStmtWf_of_check {fn : Function} {s : Statement}
+    (h : checkCoreStmtOk fn s = true) : CoreStmtWf fn s = true := by
+  cases s with
+  | StorageLive _ | StorageDead _ => exact h
+  | Validate p _ | PlaceMention p | Deinit p => cases p <;> exact h
+  | Assign p rhs =>
+      cases p with
+      | Local nm =>
+          change (match fn.locals.get nm with
+            | some dstTy =>
+                match inferCoreExprTy fn 32 rhs with
+                | some rhsTy => coreTyEq rhsTy dstTy
+                | none => false
+            | none => false) = true at h
+          change (match fn.locals.get nm, inferCoreExprTy fn 32 rhs with
+            | some dstTy, some rhsTy => rhsTy == dstTy
+            | _, _ => false) = true
+          cases hloc : fn.locals.get nm with
+          | none => rw [hloc] at h; cases h
+          | some dstTy =>
+              rw [hloc] at h; dsimp only at h
+              cases hrhs : inferCoreExprTy fn 32 rhs with
+              | none => rw [hrhs] at h; cases h
+              | some rhsTy =>
+                  rw [hrhs] at h
+                  exact (coreTyEq_eq_and_beq h).2
+      | _ => cases h
+  | SetDiscriminant _ _ => cases h
+
+private theorem coreTermWf_of_check {fn : Function} {t : Terminator}
+    (h : checkCoreTermOk fn t = true) : CoreTermWf fn t = true := by
+  cases t with
+  | Goto _ | Unreachable | Return => exact h
+  | Intrinsic op args ret nb =>
+      cases op with
+      | Abort =>
+          cases args with
+          | nil => cases ret <;> exact h
+          | cons _ _ => cases h
+      | Assume =>
+          cases args with
+          | cons cond tail =>
+              cases tail with
+              | nil =>
+                  cases ret with
+                  | Local retLoc =>
+                      cases nb with
+                      | some nb' =>
+                          change ((match fn.locals.get retLoc with
+                              | some ty => coreTyEq ty MiniRust.unitTy
+                              | none => false) &&
+                            (fn.blocks.get nb').isSome &&
+                            (match inferCoreExprTy fn 32 cond with
+                             | some ty => coreTyEq ty .Bool
+                             | none => false)) = true at h
+                          change ((fn.locals.get retLoc == some MiniRust.unitTy) &&
+                            (fn.blocks.get nb').isSome &&
+                            (inferCoreExprTy fn 32 cond == some .Bool)) = true
+                          have h1 := Bool.and_eq_true_iff.mp h
+                          have h2 := Bool.and_eq_true_iff.mp h1.1
+                          cases hloc : fn.locals.get retLoc with
+                          | none => rw [hloc] at h2; cases h2.1
+                          | some ty =>
+                              rw [hloc] at h2; dsimp only at h2
+                              have hpair := coreTyEq_eq_and_beq h2.1
+                              cases hty : inferCoreExprTy fn 32 cond with
+                              | none => rw [hty] at h1; cases h1.2
+                              | some cty =>
+                                  rw [hty] at h1; dsimp only at h1
+                                  have hc := coreTyEq_eq_and_beq h1.2
+                                  have hretEq : (some ty == some MiniRust.unitTy) = true := by
+                                    change (ty == MiniRust.unitTy) = true
+                                    exact hpair.2
+                                  have hboolEq : (some cty == some Ty.Bool) = true := by
+                                    change (cty == Ty.Bool) = true
+                                    exact hc.2
+                                  rw [hretEq, h2.2, hboolEq]; rfl
+                      | none => cases h
+                  | _ => cases h
+              | cons _ _ => cases h
+          | nil => cases h
+      | _ => cases h
+  | Switch val cases fallback => exact h
+  | Call _ _ _ _ _ _ | StartUnwind _ _ | StopUnwind _ | ResumeUnwind => cases h
+
+/-- Soundness of the computable checker `checkCoreFnOk`: discharges `CoreFnOk pf` via
+`coreFnOk_of_check (by decide)` or `coreFnOk_of_check rfl`. -/
+theorem coreFnOk_of_check {pf : ParsedFn} (h : checkCoreFnOk pf = true)
+    (hbb : pf.bbEntries = pf.fn.blocks.entries := by rfl) : CoreFnOk pf := by
+  unfold checkCoreFnOk at h
+  have h1 := Bool.and_eq_true_iff.mp h
+  have h2 := Bool.and_eq_true_iff.mp h1.1
+  have hLoc := h2.1
+  have hBb := h2.2
+  have hWf := h1.2
+  refine ⟨?_, ?_, ?_⟩
+  · intro nm ty hget
+    unfold SpecMap.get at hget
+    cases hf : pf.fn.locals.entries.find? (fun (ek, _) => compare ek nm == .eq) with
+    | none => rw [hf] at hget; cases hget
+    | some p =>
+        rw [hf] at hget
+        cases hget
+        have hmem := List.mem_of_find?_eq_some hf
+        have hps := List.find?_some hf
+        have hnm : p.1 = nm := (localName_compare_eq_iff p.1 nm).mp (beq_iff_eq.mp hps)
+        have hok := List.all_eq_true.mp hLoc p hmem
+        dsimp only at hok
+        rw [hnm] at hok
+        cases hfi : findLocalIdx pf.localEntries nm with
+        | none => rw [hfi] at hok; cases hok
+        | some is =>
+            rw [hfi] at hok; dsimp only at hok
+            cases hst : STy.ofTy p.2 with
+            | none => rw [hst] at hok; cases hok
+            | some s2 =>
+                rw [hst] at hok; dsimp only at hok
+                rcases is with ⟨idx, s1⟩
+                have heq : s1 = s2 := of_decide_eq_true hok
+                subst heq
+                exact ⟨idx, s1, rfl, rfl⟩
+  · intro nm blk hget
+    unfold SpecMap.get at hget
+    rw [← hbb] at hget
+    cases hf : pf.bbEntries.find? (fun (ek, _) => compare ek nm == .eq) with
+    | none => rw [hf] at hget; cases hget
+    | some p =>
+        rw [hf] at hget
+        cases hget
+        have hps := List.find?_some hf
+        have hnm : p.1 = nm := (bbName_compare_eq_iff p.1 nm).mp (beq_iff_eq.mp hps)
+        obtain ⟨idx, hgetElem⟩ := list_find?_exists_getElem _ _ hf
+        have hpEq : p = (nm, p.2) := by cases p; dsimp only at hnm; subst hnm; rfl
+        rw [hpEq] at hgetElem
+        exact ⟨idx, checkBbIdxMap_getElem hBb hgetElem, hgetElem⟩
+  · intro p hp
+    have hok := List.all_eq_true.mp hWf p hp
+    unfold checkCoreBlockOk at hok
+    have hp' := Bool.and_eq_true_iff.mp hok
+    exact ⟨fun s hs => coreStmtWf_of_check (List.all_eq_true.mp hp'.1 s hs),
+      coreTermWf_of_check hp'.2⟩
+
+/-! ## 9. `RegStepKit` — `regEvalVal` & `RegSafeExec` Stepping Lemmas -/
+
+theorem regEvalVal_const_int {fn : Function}
+    {locals : SpecMap LocalName (Option (Value BasicProv))}
+    {i : Int} {it : IntType} (hrep : it.canRepresent i = true) :
+    regEvalVal fn locals (.Constant (.Int i) (.Int it)) = some ⟨.Int i, .Int it⟩ := by
+  change (if it.canRepresent i then some (TypedValue.mk (.Int i) (.Int it)) else none) = _
+  rw [hrep]; rfl
+
+theorem regEvalVal_const_bool (fn : Function)
+    (locals : SpecMap LocalName (Option (Value BasicProv))) (b : Bool) :
+    regEvalVal fn locals (.Constant (.Bool b) .Bool) = some ⟨.Bool b, .Bool⟩ := rfl
+
+theorem regEvalVal_unit (fn : Function)
+    (locals : SpecMap LocalName (Option (Value BasicProv))) :
+    regEvalVal fn locals (.Tuple [] MiniRust.unitTy) =
+      some ⟨MiniRust.unitValue, MiniRust.unitTy⟩ := by
+  change (if MiniRust.unitTy == MiniRust.unitTy then
+    some (TypedValue.mk MiniRust.unitValue MiniRust.unitTy) else none) = _
+  rw [ty_beq_unit]; rfl
+
+theorem regEvalVal_load {fn : Function}
+    {locals : SpecMap LocalName (Option (Value BasicProv))}
+    {nm : LocalName} {ty : Ty} {v : Value BasicProv}
+    (hloc : fn.locals.get nm = some ty)
+    (hval : locals.get nm = some (some v)) :
+    regEvalVal fn locals (.Load (.Local nm)) = some ⟨v, ty⟩ := by
+  change (Option.bind (fn.locals.get nm) fun ty =>
+    Option.bind (locals.get nm) fun optV =>
+      Option.bind optV fun v => some (TypedValue.mk v ty)) = _
+  rw [hloc, hval]; rfl
+
+theorem regEvalUnOp_neg {fn : Function}
+    {locals : SpecMap LocalName (Option (Value BasicProv))}
+    {arg : ValueExpr} {v : Int} {it : IntType}
+    (harg : regEvalVal fn locals arg = some ⟨.Int v, .Int it⟩) :
+    regEvalVal fn locals (.UnOp (.Int .Neg) arg) =
+      some ⟨.Int (it.bringInBounds (-v)), .Int it⟩ := by
+  change (Option.bind (regEvalVal fn locals arg) fun tv =>
+    match tv with
+    | ⟨.Int v, .Int it⟩ => some (TypedValue.mk (.Int (it.bringInBounds (-v))) (.Int it))
+    | _ => none) = _
+  rw [harg]; rfl
+
+theorem regEvalUnOp_transmute_bool {fn : Function}
+    {locals : SpecMap LocalName (Option (Value BasicProv))}
+    {arg : ValueExpr} {b : Bool} {dst : IntType}
+    (harg : regEvalVal fn locals arg = some ⟨.Bool b, .Bool⟩)
+    (hsz : dst.size.raw = 1) :
+    regEvalVal fn locals (.UnOp (.Cast (.Transmute (.Int dst))) arg) =
+      some ⟨.Int (if b then 1 else 0), .Int dst⟩ := by
+  change (Option.bind (regEvalVal fn locals arg) fun tv =>
+    match tv with
+    | ⟨.Bool b, .Bool⟩ =>
+        if dst.size.raw == 1 then
+          some (TypedValue.mk (.Int (if b then 1 else 0)) (.Int dst))
+        else none
+    | _ => none) = _
+  rw [harg, hsz]; rfl
+
+private theorem regEvalVal_binOp_eq (fn : Function)
+    (locals : SpecMap LocalName (Option (Value BasicProv)))
+    (op : BinOp) (lhs rhs : ValueExpr) :
+    regEvalVal fn locals (.BinOp op lhs rhs) =
+      (Option.bind (regEvalVal fn locals lhs) fun lv =>
+        Option.bind (regEvalVal fn locals rhs) fun rv =>
+          match op, lv.val, lv.ty, rv.val, rv.ty with
+          | .Int iop, .Int l, .Int it1, .Int r, .Int it2 =>
+              if it2 == it1 then
+                Option.bind (evalPureIntBinOp iop it1 l r) fun res =>
+                  some (TypedValue.mk (.Int res) (.Int it1))
+              else none
+          | .Rel rop, .Int l, .Int it1, .Int r, .Int it2 =>
+              if it2 == it1 then
+                Option.bind (evalPureRelOp rop l r) fun b =>
+                  some (TypedValue.mk (.Bool b) .Bool)
+              else none
+          | .Rel rop, .Ptr lp, .Ptr pt1, .Ptr rp, .Ptr pt2 =>
+              if pt1 == .Raw .None && pt2 == .Raw .None &&
+                  lp.metadata.isNone && rp.metadata.isNone then
+                Option.bind (evalPureRelOp rop lp.thin_pointer.addr rp.thin_pointer.addr) fun b =>
+                  some (TypedValue.mk (.Bool b) .Bool)
+              else none
+          | _, _, _, _, _ => none) := rfl
+
+theorem regEvalBinOp_int {fn : Function}
+    {locals : SpecMap LocalName (Option (Value BasicProv))}
+    {iop : IntBinOp} {lhs rhs : ValueExpr} {l r res : Int} {it : IntType}
+    (hl : regEvalVal fn locals lhs = some ⟨.Int l, .Int it⟩)
+    (hr : regEvalVal fn locals rhs = some ⟨.Int r, .Int it⟩)
+    (hop : evalPureIntBinOp iop it l r = some res) :
+    regEvalVal fn locals (.BinOp (.Int iop) lhs rhs) = some ⟨.Int res, .Int it⟩ := by
+  rw [regEvalVal_binOp_eq, hl, hr]; dsimp only [Option.bind]; rw [intType_beq_refl it, hop]; rfl
+
+theorem regEvalBinOp_rel_int {fn : Function}
+    {locals : SpecMap LocalName (Option (Value BasicProv))}
+    {rop : RelOp} {lhs rhs : ValueExpr} {l r : Int} {it : IntType} {b : Bool}
+    (hl : regEvalVal fn locals lhs = some ⟨.Int l, .Int it⟩)
+    (hr : regEvalVal fn locals rhs = some ⟨.Int r, .Int it⟩)
+    (hop : evalPureRelOp rop l r = some b) :
+    regEvalVal fn locals (.BinOp (.Rel rop) lhs rhs) = some ⟨.Bool b, .Bool⟩ := by
+  rw [regEvalVal_binOp_eq, hl, hr]; dsimp only [Option.bind]; rw [intType_beq_refl it, hop]; rfl
+
+theorem regEvalBinOp_rel_ptr {fn : Function}
+    {locals : SpecMap LocalName (Option (Value BasicProv))}
+    {rop : RelOp} {lhs rhs : ValueExpr}
+    {lp rp : Pointer BasicProv} {b : Bool}
+    (hl : regEvalVal fn locals lhs = some ⟨.Ptr lp, .Ptr (.Raw .None)⟩)
+    (hr : regEvalVal fn locals rhs = some ⟨.Ptr rp, .Ptr (.Raw .None)⟩)
+    (hlm : lp.metadata = none) (hrm : rp.metadata = none)
+    (hop : evalPureRelOp rop lp.thin_pointer.addr rp.thin_pointer.addr = some b) :
+    regEvalVal fn locals (.BinOp (.Rel rop) lhs rhs) = some ⟨.Bool b, .Bool⟩ := by
+  rw [regEvalVal_binOp_eq, hl, hr]; dsimp only [Option.bind]
+  have hpt : (PtrType.Raw .None == .Raw .None) = true := rfl
+  rw [hpt, hlm, hrm]; dsimp only [Option.isNone]; rw [hop]; rfl
+
+theorem regFuncWp_of_init {calleeEnv : FnSpecEnv X86_64} {fn : Function}
+    {argVals : List (Value BasicProv)} {mem : BasicMem X86_64}
+    {Q : Value BasicProv → BasicMem X86_64 → Prop} {A : BasicMem X86_64 → Prop}
+    {retTy : Ty} {retInit : Option (Value BasicProv)}
+    (hret : fn.locals.get fn.ret = some retTy)
+    (hinit : initLocalVal retTy = retInit)
+    (h : RegSafeExec calleeEnv fn Q A
+      ⟨fn.start, 0,
+        (fn.args.zip argVals).foldl (fun m (nm, v) => m.insertOnly nm (some v))
+          (SpecMap.empty.insertOnly fn.ret retInit),
+        mem⟩) :
+    RegFuncWp calleeEnv fn argVals mem Q A := by
+  unfold RegFuncWp initRegFrame
+  dsimp only
+  rw [hret]; dsimp only; rw [hinit]
+  exact h
+
+theorem regSafe_validate {calleeEnv : FnSpecEnv X86_64} {fn : Function}
+    {Q : Value BasicProv → BasicMem X86_64 → Prop} {A : BasicMem X86_64 → Prop}
+    {st : RegFrameState} {blk : BasicBlock} {nm : LocalName} {fnEntry : Bool}
+    {ty : Ty} {v : Value BasicProv}
+    (hblk : fn.blocks.get st.bb = some blk)
+    (hstmt : blk.statements[st.stmtIdx]? = some (.Validate (.Local nm) fnEntry))
+    (hloc : fn.locals.get nm = some ty)
+    (hval : st.locals.get nm = some (some v))
+    (hk : RegSafeExec calleeEnv fn Q A { st with stmtIdx := st.stmtIdx + 1 }) :
+    RegSafeExec calleeEnv fn Q A st := by
+  apply RegSafeExec.step_intro
+  unfold regStep; rw [hblk]; dsimp only; rw [hstmt]; dsimp only
+  unfold regStepStmt; dsimp only; rw [hloc, hval]
+  exact hk
+
+theorem regSafe_storageLive {calleeEnv : FnSpecEnv X86_64} {fn : Function}
+    {Q : Value BasicProv → BasicMem X86_64 → Prop} {A : BasicMem X86_64 → Prop}
+    {st : RegFrameState} {blk : BasicBlock} {nm : LocalName} {ty : Ty}
+    {initVal : Option (Value BasicProv)}
+    (hblk : fn.blocks.get st.bb = some blk)
+    (hstmt : blk.statements[st.stmtIdx]? = some (.StorageLive nm))
+    (hloc : fn.locals.get nm = some ty)
+    (hinit : initLocalVal ty = initVal)
+    (hk : RegSafeExec calleeEnv fn Q A
+      { st with stmtIdx := st.stmtIdx + 1,
+                locals := st.locals.insertOnly nm initVal }) :
+    RegSafeExec calleeEnv fn Q A st := by
+  apply RegSafeExec.step_intro
+  unfold regStep; rw [hblk]; dsimp only; rw [hstmt]; dsimp only
+  unfold regStepStmt; dsimp only; rw [hloc]; dsimp only; rw [hinit]
+  exact hk
+
+theorem regSafe_storageDead {calleeEnv : FnSpecEnv X86_64} {fn : Function}
+    {Q : Value BasicProv → BasicMem X86_64 → Prop} {A : BasicMem X86_64 → Prop}
+    {st : RegFrameState} {blk : BasicBlock} {nm : LocalName}
+    (hblk : fn.blocks.get st.bb = some blk)
+    (hstmt : blk.statements[st.stmtIdx]? = some (.StorageDead nm))
+    (hloc : (fn.locals.get nm).isSome = true)
+    (hk : RegSafeExec calleeEnv fn Q A
+      { st with stmtIdx := st.stmtIdx + 1,
+                locals := (st.locals.remove nm).2 }) :
+    RegSafeExec calleeEnv fn Q A st := by
+  apply RegSafeExec.step_intro
+  have hnone : (fn.locals.get nm).isNone = false := by
+    cases h : fn.locals.get nm with
+    | none => rw [h] at hloc; cases hloc
+    | some _ => rfl
+  unfold regStep; rw [hblk]; dsimp only; rw [hstmt]; dsimp only
+  unfold regStepStmt; dsimp only; rw [hnone]
+  exact hk
+
+theorem regSafe_placeMention {calleeEnv : FnSpecEnv X86_64} {fn : Function}
+    {Q : Value BasicProv → BasicMem X86_64 → Prop} {A : BasicMem X86_64 → Prop}
+    {st : RegFrameState} {blk : BasicBlock} {nm : LocalName}
+    (hblk : fn.blocks.get st.bb = some blk)
+    (hstmt : blk.statements[st.stmtIdx]? = some (.PlaceMention (.Local nm)))
+    (hloc : (fn.locals.get nm).isSome = true)
+    (hlive : st.locals.containsKey nm = true)
+    (hk : RegSafeExec calleeEnv fn Q A { st with stmtIdx := st.stmtIdx + 1 }) :
+    RegSafeExec calleeEnv fn Q A st := by
+  apply RegSafeExec.step_intro
+  unfold regStep; rw [hblk]; dsimp only; rw [hstmt]; dsimp only
+  unfold regStepStmt; dsimp only; rw [hloc, hlive]
+  exact hk
+
+theorem regSafe_deinit {calleeEnv : FnSpecEnv X86_64} {fn : Function}
+    {Q : Value BasicProv → BasicMem X86_64 → Prop} {A : BasicMem X86_64 → Prop}
+    {st : RegFrameState} {blk : BasicBlock} {nm : LocalName} {ty : Ty}
+    {initVal : Option (Value BasicProv)}
+    (hblk : fn.blocks.get st.bb = some blk)
+    (hstmt : blk.statements[st.stmtIdx]? = some (.Deinit (.Local nm)))
+    (hloc : fn.locals.get nm = some ty)
+    (hlive : st.locals.containsKey nm = true)
+    (hinit : initLocalVal ty = initVal)
+    (hk : RegSafeExec calleeEnv fn Q A
+      { st with stmtIdx := st.stmtIdx + 1,
+                locals := st.locals.insertOnly nm initVal }) :
+    RegSafeExec calleeEnv fn Q A st := by
+  apply RegSafeExec.step_intro
+  unfold regStep; rw [hblk]; dsimp only; rw [hstmt]; dsimp only
+  unfold regStepStmt; dsimp only; rw [hloc]; dsimp only; rw [hlive, hinit]
+  exact hk
+
+theorem regSafe_assign {calleeEnv : FnSpecEnv X86_64} {fn : Function}
+    {Q : Value BasicProv → BasicMem X86_64 → Prop} {A : BasicMem X86_64 → Prop}
+    {st : RegFrameState} {blk : BasicBlock} {nm : LocalName} {rhs : ValueExpr}
+    {dstTy : Ty} {v : Value BasicProv}
+    (hblk : fn.blocks.get st.bb = some blk)
+    (hstmt : blk.statements[st.stmtIdx]? = some (.Assign (.Local nm) rhs))
+    (hloc : fn.locals.get nm = some dstTy)
+    (hlive : st.locals.containsKey nm = true)
+    (heval : regEvalVal fn st.locals rhs = some ⟨v, dstTy⟩)
+    (hk : RegSafeExec calleeEnv fn Q A
+      { st with stmtIdx := st.stmtIdx + 1,
+                locals := st.locals.insertOnly nm (some v) })
+    (hty : (dstTy == dstTy) = true := by exact ty_beq_of_coreTyEq rfl) :
+    RegSafeExec calleeEnv fn Q A st := by
+  apply RegSafeExec.step_intro
+  have hbne : (dstTy != dstTy) = false := by
+    change (!(dstTy == dstTy)) = false; rw [hty]; rfl
+  unfold regStep; rw [hblk]; dsimp only; rw [hstmt]; dsimp only
+  unfold regStepStmt; dsimp only [Bind.bind, Option.bind]
+  rw [hloc]; dsimp only; rw [hlive]
+  rw [heval]; dsimp only; rw [hbne]
+  exact hk
+
+theorem regSafe_goto {calleeEnv : FnSpecEnv X86_64} {fn : Function}
+    {Q : Value BasicProv → BasicMem X86_64 → Prop} {A : BasicMem X86_64 → Prop}
+    {st : RegFrameState} {blk : BasicBlock} {target : BbName}
+    (hblk : fn.blocks.get st.bb = some blk)
+    (hend : blk.statements[st.stmtIdx]? = none)
+    (hterm : blk.terminator = .Goto target)
+    (htgt : (fn.blocks.get target).isSome = true)
+    (hk : RegSafeExec calleeEnv fn Q A { st with bb := target, stmtIdx := 0 }) :
+    RegSafeExec calleeEnv fn Q A st := by
+  apply RegSafeExec.step_intro
+  unfold regStep; rw [hblk]; dsimp only; rw [hend]; dsimp only; rw [hterm]
+  unfold regStepTerm; dsimp only; rw [htgt]
+  exact hk
+
+theorem regSafe_switch {calleeEnv : FnSpecEnv X86_64} {fn : Function}
+    {Q : Value BasicProv → BasicMem X86_64 → Prop} {A : BasicMem X86_64 → Prop}
+    {st : RegFrameState} {blk : BasicBlock} {val : ValueExpr}
+    {cases : SpecMap Int BbName} {fallback target : BbName}
+    {i : Int} {it : IntType}
+    (hblk : fn.blocks.get st.bb = some blk)
+    (hend : blk.statements[st.stmtIdx]? = none)
+    (hterm : blk.terminator = .Switch val cases fallback)
+    (heval : regEvalVal fn st.locals val = some ⟨.Int i, .Int it⟩)
+    (hcase : (cases.get i).getD fallback = target)
+    (htgt : (fn.blocks.get target).isSome = true)
+    (hk : RegSafeExec calleeEnv fn Q A { st with bb := target, stmtIdx := 0 }) :
+    RegSafeExec calleeEnv fn Q A st := by
+  apply RegSafeExec.step_intro
+  unfold regStep; rw [hblk]; dsimp only; rw [hend]; dsimp only; rw [hterm]
+  unfold regStepTerm; dsimp only; rw [heval]; dsimp only; rw [hcase, htgt]
+  exact hk
+
+theorem regSafe_switch_bool {calleeEnv : FnSpecEnv X86_64} {fn : Function}
+    {Q : Value BasicProv → BasicMem X86_64 → Prop} {A : BasicMem X86_64 → Prop}
+    {st : RegFrameState} {blk : BasicBlock} {cond : ValueExpr} {dst : IntType}
+    {cases : SpecMap Int BbName} {fallback target : BbName} {b : Bool}
+    (hblk : fn.blocks.get st.bb = some blk)
+    (hend : blk.statements[st.stmtIdx]? = none)
+    (hterm : blk.terminator =
+      .Switch (.UnOp (.Cast (.Transmute (.Int dst))) cond) cases fallback)
+    (hsz : dst.size.raw = 1)
+    (hcond : regEvalVal fn st.locals cond = some ⟨.Bool b, .Bool⟩)
+    (hcase : (cases.get (if b then 1 else 0)).getD fallback = target)
+    (htgt : (fn.blocks.get target).isSome = true)
+    (hk : RegSafeExec calleeEnv fn Q A { st with bb := target, stmtIdx := 0 }) :
+    RegSafeExec calleeEnv fn Q A st :=
+  regSafe_switch hblk hend hterm (regEvalUnOp_transmute_bool hcond hsz) hcase htgt hk
+
+theorem regSafe_assume {calleeEnv : FnSpecEnv X86_64} {fn : Function}
+    {Q : Value BasicProv → BasicMem X86_64 → Prop} {A : BasicMem X86_64 → Prop}
+    {st : RegFrameState} {blk : BasicBlock} {condExpr : ValueExpr}
+    {retLoc : LocalName} {nb : BbName}
+    (hblk : fn.blocks.get st.bb = some blk)
+    (hend : blk.statements[st.stmtIdx]? = none)
+    (hterm : blk.terminator = .Intrinsic .Assume [condExpr] (.Local retLoc) (some nb))
+    (hret : fn.locals.get retLoc = some MiniRust.unitTy)
+    (hlive : st.locals.containsKey retLoc = true)
+    (hnb : (fn.blocks.get nb).isSome = true)
+    (hcond : regEvalVal fn st.locals condExpr = some ⟨.Bool true, .Bool⟩)
+    (hk : RegSafeExec calleeEnv fn Q A
+      { st with bb := nb, stmtIdx := 0,
+                locals := st.locals.insertOnly retLoc (some MiniRust.unitValue) }) :
+    RegSafeExec calleeEnv fn Q A st := by
+  apply RegSafeExec.step_intro
+  have hretEq : (fn.locals.get retLoc == some MiniRust.unitTy) = true := by
+    rw [hret]
+    change (MiniRust.unitTy == MiniRust.unitTy) = true
+    exact ty_beq_unit
+  unfold regStep; rw [hblk]; dsimp only; rw [hend]; dsimp only; rw [hterm]
+  unfold regStepTerm; dsimp only; rw [hretEq, hlive, hnb]; rw [hcond]
+  exact hk
+
+theorem regSafe_return {calleeEnv : FnSpecEnv X86_64} {fn : Function}
+    {Q : Value BasicProv → BasicMem X86_64 → Prop} {A : BasicMem X86_64 → Prop}
+    {st : RegFrameState} {blk : BasicBlock} {ty : Ty} {v : Value BasicProv}
+    (hblk : fn.blocks.get st.bb = some blk)
+    (hend : blk.statements[st.stmtIdx]? = none)
+    (hterm : blk.terminator = .Return)
+    (hret : fn.locals.get fn.ret = some ty)
+    (hval : st.locals.get fn.ret = some (some v))
+    (hQ : Q v st.mem) :
+    RegSafeExec calleeEnv fn Q A st := by
+  apply RegSafeExec.step_intro
+  unfold regStep; rw [hblk]; dsimp only; rw [hend]; dsimp only; rw [hterm]
+  unfold regStepTerm; dsimp only; rw [hret, hval]
+  exact hQ
+
+theorem regSafe_abort {calleeEnv : FnSpecEnv X86_64} {fn : Function}
+    {Q : Value BasicProv → BasicMem X86_64 → Prop} {A : BasicMem X86_64 → Prop}
+    {st : RegFrameState} {blk : BasicBlock} {retLoc : LocalName} {nb : Option BbName}
+    (hblk : fn.blocks.get st.bb = some blk)
+    (hend : blk.statements[st.stmtIdx]? = none)
+    (hterm : blk.terminator = .Intrinsic .Abort [] (.Local retLoc) nb)
+    (hret : (fn.locals.get retLoc).isSome = true)
+    (hlive : st.locals.containsKey retLoc = true)
+    (hA : A st.mem) :
+    RegSafeExec calleeEnv fn Q A st := by
+  apply RegSafeExec.step_intro
+  unfold regStep; rw [hblk]; dsimp only; rw [hend]; dsimp only; rw [hterm]
+  unfold regStepTerm; dsimp only; rw [hret, hlive]
+  exact hA
 
 end
 
