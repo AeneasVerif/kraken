@@ -23,7 +23,7 @@ LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.FabricM2 LeanQbe.T.Examples
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.FabricM2Base LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.siliconChip_transfer_of_cert
 Kraken.RISCV.ByteSem Kraken.RISCV.byteStep1_of_fetch32
 Kraken.RISCV.CTByteSem Kraken.RISCV.CT.byte_eventually_ct_sound_at_ra
-Kraken.RISCV.CTTheory Kraken.RISCV.CT.AdmitsLeakTransformRel.preserves_ct
+Kraken.CTTheory Kraken.CT.AdmitsLeakTransformRel.preserves_ct
 LeanQbe.T.Rv32.CompileProof LeanQbe.T.Rv32.compileTFlatModule_fnSpec
 LeanQbe.T.Rv32.CompileProof LeanQbe.T.Rv32.compileTFlatModule_fnSpec_aligned
 LeanQbe.T.Rv32.CompileProof LeanQbe.T.Rv32.compileTFlatModule_phoas_fnSpec
@@ -60,7 +60,7 @@ Kraken.RISCV.CT Kraken.RISCV.CT.zkt_op_leak_spec
 Kraken.RISCV.CT Kraken.RISCV.CT.IsConstantTimeAt.noninterference_operational_total
 Kraken.RISCV.CTByteSem Kraken.RISCV.CT.ByteIsConstantTimeAt.noninterference_operational_total
 Kraken.RISCV.CTByteSem Kraken.RISCV.CT.byteStepsCT_lockstep_deltas
-Kraken.RISCV.CTTheory Kraken.RISCV.CT.Theory.theorem_4_3
+Kraken.CTTheory Kraken.CT.Theory.theorem_4_3
 LeanQbe.T.Rv32.CtCompileProof LeanQbe.T.Rv32.compileRv32_byteSemCT_sound_framed
 LeanQbe.T.Rv32.CtCompileProof LeanQbe.T.Rv32.compileRv32_preserves_isSmoothCT
 LeanQbe.T.Rv32.CtCompileProof LeanQbe.T.Rv32.ctMemEqual32_byteIsConstantTimeAt

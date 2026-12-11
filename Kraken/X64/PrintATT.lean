@@ -181,11 +181,11 @@ def instr : Instr → String
 def directive : _root_.Directive → String
   | .instr i => instr i
   | .label l => s!"{l}:"
-  | d@(.byteArray _) => toString d
+  | .byteArray bs => Kraken.PrintKit.byteArrayDirective bs
   | .word n e => s!"{dataWordDirective n} {const e}"
 
 end Kraken.X64.ATT
 
 /-- Print a program in AT&T syntax, one directive per line. -/
 def Kraken.X64.toATT (p : _root_.Program) : String :=
-  "\n".intercalate (p.map ATT.directive)
+  Kraken.PrintKit.printProgram ATT.directive p
