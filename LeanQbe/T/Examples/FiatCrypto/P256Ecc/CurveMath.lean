@@ -36,7 +36,7 @@ namespace LeanQbe.T.Examples.FiatCrypto.P256Ecc
 
 /-! ## 1. NIST P-256 Curve Parameters & Montgomery Constants -/
 
-export LeanQbe.T.Examples.FiatCrypto.P256.P256AddSubMath (p256)
+export LeanQbe.T.Examples.FiatCrypto.P256.P256AddSubMath (p256 p256R p256RInv)
 
 /-- Weierstrass coefficient `a = -3 mod p256`. -/
 def a256 : Nat := p256 - 3
@@ -57,9 +57,6 @@ def Gx : Nat :=
 def Gy : Nat :=
   0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5
 
-/-- Montgomery radix `R = 2^256`. -/
-def p256R : Nat := 2 ^ 256
-
 /-- Montgomery representation of `1`: `R mod p256`. -/
 def p256RMod : Nat :=
   0x00000000fffffffeffffffffffffffffffffffff000000000000000000000001
@@ -67,10 +64,6 @@ def p256RMod : Nat :=
 /-- Montgomery conversion factor `R^2 mod p256`. -/
 def p256R2 : Nat :=
   0x00000004fffffffdfffffffffffffffefffffffbffffffff0000000000000003
-
-/-- Modular inverse `R⁻¹ mod p256`. -/
-def p256RInv : Nat :=
-  0xfffffffe00000003fffffffd0000000200000001fffffffe0000000300000000
 
 /-- 64-bit little-endian limbs of `R mod p256`. -/
 def rMod_0 : BitVec 64 := 0x0000000000000001#64
@@ -127,10 +120,10 @@ def fpInvChain (a : Nat) : Nat :=
   fpMul (fpSqrN r 2) a
 
 /-- Canonical Montgomery multiplication `(a * b * R⁻¹) mod p256` (matches `P256ADX.p256MontMul`). -/
-def montMul (a b : Nat) : Nat := (a * b * p256RInv) % p256
+abbrev montMul (a b : Nat) : Nat := P256.P256AddSubMath.p256MontMul a b
 
 /-- Canonical Montgomery squaring `(a * a * R⁻¹) mod p256` (matches `P256ADX.p256MontSqr`). -/
-def montSqr (a : Nat) : Nat := (a * a * p256RInv) % p256
+abbrev montSqr (a : Nat) : Nat := P256.P256AddSubMath.p256MontSqr a
 
 /-- Map standard field element into Montgomery domain: `(a * R) mod p256`. -/
 def toMont (a : Nat) : Nat := (a * p256R) % p256
@@ -586,7 +579,7 @@ theorem montMul_R2 (a : Nat) : montMul a p256R2 = toMont a := by
     _ = (a * p256R) % p256 := by rw [p256R_mul_RInv, Nat.mul_one]
 
 theorem montMul_one (a : Nat) : montMul a 1 = fromMont a := by
-  unfold montMul fromMont; simp
+  unfold montMul P256.P256AddSubMath.p256MontMul fromMont; simp
 
 theorem fromMont_fpAdd (a b : Nat) :
     fromMont (fpAdd a b) = fpAdd (fromMont a) (fromMont b) := by

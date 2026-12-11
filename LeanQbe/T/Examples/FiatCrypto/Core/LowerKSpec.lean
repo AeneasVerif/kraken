@@ -1599,4 +1599,46 @@ public theorem lowerListSchedK_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty
     lowerListK_wf es (insRel_mono hsub1 hins) hc1 fun G₂ ss₁ ss₂ c₁'' c₂'' hsub2 hss hc2 =>
       hk G₂ ss₁ ss₂ c₁'' c₂'' (fun z hz => hsub2 z (hsub1 z hz)) hss hc2
 
+/-- Computable gate checking that every expression in `es` fits in `< 2^64` under `B`. -/
+@[expose] public def checkExprsFit64 (B : Nat → Nat × Nat) (es : List E) : Bool :=
+  es.all fun e =>
+    match e.rng B with
+    | some (_, hi) => decide (hi < W64)
+    | none => false
+
+public theorem checkExprsFit64_ok {B : Nat → Nat × Nat} {es : List E}
+    (h : checkExprsFit64 B es = true) :
+    ∀ e ∈ es, ∃ lo hi, e.rng B = some (lo, hi) ∧ hi < W64 := by
+  intro e he
+  unfold checkExprsFit64 at h
+  rw [List.all_eq_true] at h
+  have he' := h e he
+  cases hr : e.rng B with
+  | none => rw [hr] at he'; cases he'
+  | some p =>
+    rcases p with ⟨lo, hi⟩
+    rw [hr] at he'
+    exact ⟨lo, hi, rfl, of_decide_eq_true he'⟩
+
+/-- Canonical `n`-limb binary input environment mapping `0..n-1 ↦ as` and `n..2n-1 ↦ bs`. -/
+public abbrev mkBinEnvN (n : Nat) (as bs : List (BitVec 64)) (i : Nat) : Nat :=
+  if i < n then (as[i]?.getD 0#64).toNat
+  else if i < 2 * n then (bs[i - n]?.getD 0#64).toNat
+  else 0
+
+/-- Canonical `n`-limb unary input environment mapping `0..n-1 ↦ as`. -/
+public abbrev mkUnaryEnvN (n : Nat) (as : List (BitVec 64)) (i : Nat) : Nat :=
+  if i < n then (as[i]?.getD 0#64).toNat else 0
+
+public theorem list_eq_of_map_ofNat {xs ys : List Nat}
+    (h : xs.map Int.ofNat = ys.map Int.ofNat) : xs = ys := by
+  induction xs generalizing ys with
+  | nil => cases ys <;> simp at h ⊢
+  | cons x xt ih =>
+    cases ys with
+    | nil => simp at h
+    | cons y yt =>
+      simp only [List.map_cons, List.cons.injEq] at h
+      rw [Int.ofNat.inj h.1, ih h.2]
+
 end LeanQbe.T.Examples.FiatCrypto.Core
