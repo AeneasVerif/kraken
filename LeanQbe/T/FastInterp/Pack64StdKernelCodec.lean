@@ -264,12 +264,14 @@ def encodeStdKernelEntry (out : ByteArray) (ent : StdKernelEntry) : ByteArray :=
   | .mem d =>
     let opKind : UInt8 := match d.op with
       | .memset (.const _) => 0 | .memset (.slot _) => 1 | .memcpy _ => 2
+      | .copyFill _ (.const _) => 3 | .copyFill _ (.slot _) => 4
     let (srcHasOff, srcOff32, valOrSrcBase, srcOff, valOrSrcDisp) :
         Bool × Bool × Slot × Slot × UInt64 :=
       match d.op with
       | .memset (.const v) => (false, false, 0, 0, v)
       | .memset (.slot s) => (false, false, s, 0, 0)
-      | .memcpy src => (src.sOff?.isSome, src.off32, src.sBase, src.sOff?.getD 0, src.disp)
+      | .memcpy src | .copyFill src _ =>
+        (src.sOff?.isSome, src.off32, src.sBase, src.sOff?.getD 0, src.disp)
     let (limIsImm, sLim, limImm) : Bool × Slot × UInt64 := match d.lim with
       | .slot s => (false, s, 0) | .imm v => (true, 0, v)
     let (hasFix, sFix, fixVal) : Bool × Slot × UInt64 := match d.constFixup? with
@@ -287,8 +289,12 @@ def encodeStdKernelEntry (out : ByteArray) (ent : StdKernelEntry) : ByteArray :=
     let o := skPushU64 (skPushU64 o limImm) fixVal
     let o := skPushU64 (skPushU16 (skPushU16 o d.dst.sBase) (d.dst.sOff?.getD 0)) d.dst.disp
     let o := skPushU64 (skPushU16 (skPushU16 o valOrSrcBase) srcOff) valOrSrcDisp
-    skPushU32 (skPushU32 (skPushU32 o (UInt32.ofNat d.headerOff)) (UInt32.ofNat d.bodyOff))
+    let o := skPushU32 (skPushU32 (skPushU32 o (UInt32.ofNat d.headerOff)) (UInt32.ofNat d.bodyOff))
       (UInt32.ofNat d.exitOff)
+    match d.op with
+    | .copyFill _ (.const c) => skPushU64 o c
+    | .copyFill _ (.slot s) => skPushU16 o s
+    | _ => o
   | .limbAdd d =>
     let fl : UInt8 := (if d.sAlen?.isSome then 1 else 0) ||| (if d.sBlen?.isSome then 2 else 0)
     let o := o.push fl
@@ -341,7 +347,7 @@ def encodeStdKernelEntry (out : ByteArray) (ent : StdKernelEntry) : ByteArray :=
   | .leb128 d =>
     let fl : UInt8 :=
       (if d.ptrCmpGe then 1 else 0) ||| (if d.isRotated then 2 else 0) |||
-      (if d.signExt then 4 else 0)
+      (if d.signExt then 4 else 0) ||| (if d.zeroInit then 8 else 0)
     let o := o.push fl
     let o := skPushU16 (skPushU16 (skPushU16 (skPushU16 o d.sPtr) d.sEnd) d.sAcc) d.sSh
     let o := skPushU64 (skPushU16 (skPushU16 (skPushU16 o d.sByte) d.sLo) d.sTmp) d.maxShift
@@ -485,12 +491,15 @@ def decodeStdKernelEntry (b : ByteArray) (o : Nat) : Option (StdKernelEntry × N
     let (valOrSrcBase, o) ← skRdU16 b o; let (srcOff, o) ← skRdU16 b o
     let (valOrSrcDisp, o) ← skRdU64 b o; let (hdr, o) ← skRdU32 b o; let (body, o) ← skRdU32 b o
     let (ex, o) ← skRdU32 b o
-    let op : MemKernelOp ← match opKind.toNat with
-      | 0 => some (.memset (.const valOrSrcDisp))
-      | 1 => some (.memset (.slot valOrSrcBase))
-      | 2 => some (.memcpy {
-          sBase := valOrSrcBase, sOff? := if (fl2 &&& 1) != 0 then some srcOff else none
-          off32 := (fl2 &&& 2) != 0, disp := valOrSrcDisp })
+    let srcSpec : MemAddrSpec := {
+      sBase := valOrSrcBase, sOff? := if (fl2 &&& 1) != 0 then some srcOff else none
+      off32 := (fl2 &&& 2) != 0, disp := valOrSrcDisp }
+    let (op, o) ← match opKind.toNat with
+      | 0 => some (MemKernelOp.memset (.const valOrSrcDisp), o)
+      | 1 => some (MemKernelOp.memset (.slot valOrSrcBase), o)
+      | 2 => some (MemKernelOp.memcpy srcSpec, o)
+      | 3 => (skRdU64 b o).map fun (c, o') => (MemKernelOp.copyFill srcSpec (.const c), o')
+      | 4 => (skRdU16 b o).map fun (s, o') => (MemKernelOp.copyFill srcSpec (.slot s), o')
       | _ => none
     let desc : MemKernelDesc := {
       width := w, op := op
@@ -577,6 +586,7 @@ def decodeStdKernelEntry (b : ByteArray) (o : Nat) : Option (StdKernelEntry × N
       sPtr := sPtr, sEnd := sEnd, sAcc := sAcc, sSh := sSh
       sByte := sByte, sLo := sLo, sTmp := sTmp, maxShift := maxSh
       ptrCmpGe := (fl &&& 1) != 0, isRotated := (fl &&& 2) != 0, signExt := (fl &&& 4) != 0
+      zeroInit := (fl &&& 8) != 0
       headerOff := hdr.toNat, contOff := cont.toNat, doneOff := dn.toNat, failOff := flOff.toNat
     }⟩, o)
   | 4 =>
