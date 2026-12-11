@@ -29,6 +29,7 @@ public import LeanQbe.T.Frontend.C0.Cpp.Obj.VTable
 public import LeanQbe.T.Frontend.C0.Cpp.OverloadStd
 public import LeanQbe.T.Frontend.C0.Cpp.ParseBase
 public import LeanQbe.T.Frontend.C0.Cpp.Parser
+public import LeanQbe.T.Frontend.C0.Cpp.RodataElab
 public import LeanQbe.T.Frontend.C0.Cpp.StdTypes
 public import LeanQbe.T.Frontend.C0.Cpp.Syntax
 public import LeanQbe.T.Frontend.C0.Cpp.TemplateDeduce

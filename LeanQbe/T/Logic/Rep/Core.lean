@@ -10,6 +10,7 @@ public import LeanQbe.T.Logic.SpecTable
 public import LeanQbe.T.Logic.FrameCalc.Std.RecordSupport
 public import LeanQbe.T.Logic.Rep.Tup
 import LeanQbe.T.TyLemmas
+import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -24,7 +25,7 @@ Core zero-meta representation-polymorphic scaffolding over `BitVec 64` pointers 
   variadic `RepPack`.
 * `BytesRep α`: exact-footprint byte-bijective refinement with `atPtr_to_region`, `of_region`,
   and canonical constructors (`scalar`, `u8`..`u64`, `f32`, `f64`, `ptr`, `bool`, `unit`,
-  `mkRegHandle`, `mkSroa`, `mkMemOnly`, `c0Arr`).
+  `mkRegHandle`, `mkSroa`, `mkMemOnly`, `c0Arr`, `prodSroa`, `prodMemOnly`, `prod`).
 -/
 
 set_option autoImplicit false
@@ -40,10 +41,6 @@ open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC
 /-- Pure separation-logic assertion holding on the empty heap when `φ` holds. -/
 def pureSep (φ : Prop) : Mem 64 → Prop :=
   fun m => φ ∧ emp m
-
-/-- Side-condition pointer alignment (`p.toNat % align = 0`), never baked into `Rep.atPtr`. -/
-def aligned (p : BitVec 64) (align : Nat) : Prop :=
-  p.toNat % align = 0
 
 /-- Round `x` up to the next multiple of `a` (for `0 < a`). -/
 def alignUp (x a : Nat) : Nat :=
@@ -185,6 +182,28 @@ def boolFromBytes (bs : List UInt8) : Bool :=
   | b :: _ => b != 0
   | []     => false
 
+/-- SysV LP64 byte offset of the second field in a product of `R₁` and `R₂`. -/
+def BytesRep.prodOff₂ {α β : Type} (R₁ : BytesRep α) (R₂ : BytesRep β) : Nat :=
+  alignUp R₁.size R₂.align
+
+/-- SysV LP64 total byte size of a product of `R₁` and `R₂`. -/
+def BytesRep.prodSize {α β : Type} (R₁ : BytesRep α) (R₂ : BytesRep β) : Nat :=
+  alignUp (R₁.prodOff₂ R₂ + R₂.size) (max R₁.align R₂.align)
+
+/-- Encode `(a, b) : α × β` into SysV LP64 padded byte layout (zero-filled padding). -/
+def BytesRep.prodToBytes {α β : Type} (R₁ : BytesRep α) (R₂ : BytesRep β)
+    (ab : α × β) : List UInt8 :=
+  let off₂ := R₁.prodOff₂ R₂
+  let sz := R₁.prodSize R₂
+  R₁.toBytes ab.1 ++ List.replicate (off₂ - R₁.size) 0 ++
+    R₂.toBytes ab.2 ++ List.replicate (sz - (off₂ + R₂.size)) 0
+
+/-- Decode `(a, b) : α × β` from SysV LP64 padded byte layout. -/
+def BytesRep.prodFromBytes {α β : Type} (R₁ : BytesRep α) (R₂ : BytesRep β)
+    (bs : List UInt8) : α × β :=
+  (R₁.fromBytes (bs.take R₁.size),
+   R₂.fromBytes ((bs.drop (R₁.prodOff₂ R₂)).take R₂.size))
+
 end
 
 /-! ## 2. Pure Kernel Theorems & Constructor Proof Obligations -/
@@ -218,6 +237,96 @@ theorem pureSep_and {φ ψ : Prop} :
   rw [pureSep_sep_l]
   dsimp only [pureSep]
   exact ⟨fun ⟨⟨h1, h2⟩, he⟩ => ⟨h1, h2, he⟩, fun ⟨h1, h2, he⟩ => ⟨⟨h1, h2⟩, he⟩⟩
+
+theorem pureSep_of_sep4_1 {φ : Prop} {B C D : Mem 64 → Prop} {m : Mem 64}
+    (h : (pureSep φ ⋆ B ⋆ C ⋆ D) m) : φ := by
+  have h1 : (pureSep φ ⋆ (B ⋆ C ⋆ D)) m := sep_cast h (by ac_rfl)
+  exact (pureSep_sep_l.mp h1).1
+
+theorem pureSep_of_sep4_2 {φ : Prop} {A C D : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ pureSep φ ⋆ C ⋆ D) m) : φ := by
+  have h1 : (pureSep φ ⋆ (A ⋆ C ⋆ D)) m := sep_cast h (by ac_rfl)
+  exact (pureSep_sep_l.mp h1).1
+
+theorem pureSep_of_sep4_3 {φ : Prop} {A B D : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ pureSep φ ⋆ D) m) : φ := by
+  have h1 : (pureSep φ ⋆ (A ⋆ B ⋆ D)) m := sep_cast h (by ac_rfl)
+  exact (pureSep_sep_l.mp h1).1
+
+theorem pureSep_of_sep5_1 {φ : Prop} {B C D E : Mem 64 → Prop} {m : Mem 64}
+    (h : (pureSep φ ⋆ B ⋆ C ⋆ D ⋆ E) m) : φ := by
+  have h1 : (pureSep φ ⋆ (B ⋆ C ⋆ D ⋆ E)) m := sep_cast h (by ac_rfl)
+  exact (pureSep_sep_l.mp h1).1
+
+theorem pureSep_of_sep5_2 {φ : Prop} {A C D E : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ pureSep φ ⋆ C ⋆ D ⋆ E) m) : φ := by
+  have h1 : (pureSep φ ⋆ (A ⋆ C ⋆ D ⋆ E)) m := sep_cast h (by ac_rfl)
+  exact (pureSep_sep_l.mp h1).1
+
+theorem pureSep_of_sep5_3 {φ : Prop} {A B D E : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ pureSep φ ⋆ D ⋆ E) m) : φ := by
+  have h1 : (pureSep φ ⋆ (A ⋆ B ⋆ D ⋆ E)) m := sep_cast h (by ac_rfl)
+  exact (pureSep_sep_l.mp h1).1
+
+theorem region_zero_eq (p : BitVec 64) : region p 0 = emp := by
+  funext m
+  apply propext
+  constructor
+  · rintro ⟨bs, hl, rfl⟩
+    rw [List.eq_nil_of_length_eq_zero hl, emp_iff, list_At_nil_eq_empty]
+  · intro hm
+    rw [emp_iff] at hm
+    exact ⟨[], rfl, by rw [hm, list_At_nil_eq_empty]⟩
+
+theorem region_split_add (p : BitVec 64) (a b : Nat) (h : a + b ≤ 2 ^ 64) :
+    region p (a + b) = (region p a ⋆ region (p + BitVec.ofNat 64 a) b) := by
+  funext m
+  apply propext
+  constructor
+  · rintro ⟨bs, hl, rfl⟩
+    have htake : (bs.take a).length = a := List.length_take_of_le (by omega)
+    have hdrop : (bs.drop a).length = b := by rw [List.length_drop]; omega
+    have happ := Mem.At_append_sep (bs.take a) (bs.drop a) p (by omega)
+    rw [List.take_append_drop, htake] at happ
+    obtain ⟨m₁, m₂, hu, hd, h₁, h₂⟩ := sep_iff.mp ((congrFun happ (bs.At p)).mp rfl)
+    exact sep_iff.mpr ⟨m₁, m₂, hu, hd, ⟨bs.take a, htake, h₁.symm⟩,
+      ⟨bs.drop a, hdrop, h₂.symm⟩⟩
+  · intro hsep
+    obtain ⟨m₁, m₂, hu, hd, ⟨bs₁, hl₁, rfl⟩, ⟨bs₂, hl₂, rfl⟩⟩ := sep_iff.mp hsep
+    have happ := Mem.At_append_sep bs₁ bs₂ p (by omega)
+    rw [hl₁] at happ
+    exact ⟨bs₁ ++ bs₂, by rw [List.length_append]; omega,
+      ((congrFun happ m).mpr (sep_iff.mpr ⟨_, _, hu, hd, rfl, rfl⟩)).symm⟩
+
+theorem Rep.Fits.zero {α : Type} (R : Rep α) (base : BitVec 64) : R.Fits base 0 := by
+  dsimp only [Rep.Fits]
+  simp only [Nat.mul_zero, Nat.add_zero]
+  exact ⟨by decide, Nat.le_of_lt base.isLt⟩
+
+theorem Rep.Fits.add {α : Type} {R : Rep α} {base : BitVec 64} {a b : Nat}
+    (hf : R.Fits base (a + b)) :
+    R.Fits base a ∧ R.Fits (base + BitVec.ofNat 64 (R.size * a)) b := by
+  refine ⟨⟨Nat.lt_of_le_of_lt (Nat.mul_le_mul_left R.size (Nat.le_add_right a b)) hf.1,
+    Nat.le_trans (Nat.add_le_add_left (Nat.mul_le_mul_left R.size (Nat.le_add_right a b)) _)
+      hf.2⟩, ?_⟩
+  by_cases ha : a = 0
+  · subst ha
+    simpa using hf
+  · by_cases hb : b = 0
+    · subst hb
+      simp only [Rep.Fits, Nat.mul_zero, Nat.add_zero]
+      exact ⟨by decide, Nat.le_of_lt (base + BitVec.ofNat 64 (R.size * a)).isLt⟩
+    · have hmul : R.size * a + R.size * b = R.size * (a + b) := (Nat.mul_add R.size a b).symm
+      have hpos : 0 < R.size * b := Nat.mul_pos R.size_pos (Nat.pos_of_ne_zero hb)
+      have h1 := hf.1
+      have h2 := hf.2
+      have hno : base.toNat + R.size * a < 2 ^ 64 := by omega
+      have hsk : R.size * a < 2 ^ 64 := by omega
+      have haddr : (base + BitVec.ofNat 64 (R.size * a)).toNat = base.toNat + R.size * a := by
+        rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hsk, Nat.mod_eq_of_lt hno]
+      refine ⟨by omega, ?_⟩
+      rw [haddr]
+      omega
 
 theorem aligned_iff_dvd {p : BitVec 64} {align : Nat} :
     aligned p align ↔ align ∣ p.toNat :=
@@ -372,6 +481,73 @@ theorem c0Arr_toBytes_fromBytes {α : Type} (R : BytesRep α) (n : Nat)
 theorem prod_size_pos {s₁ a₁ s₂ a₂ : Nat} (ha₁ : 0 < a₁) (hs₂ : 0 < s₂) (ha₂ : 0 < a₂) :
     0 < alignUp (alignUp s₁ a₂ + s₂) (Nat.lcm a₁ a₂) :=
   alignUp_pos (by omega) (lcm_pos ha₁ ha₂)
+
+theorem max_pos {a b : Nat} (ha : 0 < a) : 0 < max a b :=
+  Nat.lt_of_lt_of_le ha (Nat.le_max_left a b)
+
+theorem prod_max_size_pos {s₁ a₁ s₂ a₂ : Nat} (ha₁ : 0 < a₁) (hs₂ : 0 < s₂) (_ha₂ : 0 < a₂) :
+    0 < alignUp (alignUp s₁ a₂ + s₂) (max a₁ a₂) :=
+  alignUp_pos (by omega) (max_pos ha₁)
+
+theorem prodToBytes_length {α β : Type} (R₁ : BytesRep α) (R₂ : BytesRep β) (ab : α × β) :
+    (R₁.prodToBytes R₂ ab).length = R₁.prodSize R₂ := by
+  dsimp only [BytesRep.prodToBytes, BytesRep.prodSize, BytesRep.prodOff₂]
+  have hOff : R₁.size ≤ alignUp R₁.size R₂.align := le_alignUp R₁.size R₂.align_pos
+  have hSz : alignUp R₁.size R₂.align + R₂.size ≤
+      alignUp (alignUp R₁.size R₂.align + R₂.size) (max R₁.align R₂.align) :=
+    le_alignUp _ (max_pos R₁.align_pos)
+  simp only [List.length_append, R₁.toBytes_length, R₂.toBytes_length, List.length_replicate]
+  omega
+
+theorem prodFromBytes_toBytes {α β : Type} (R₁ : BytesRep α) (R₂ : BytesRep β) (ab : α × β) :
+    R₁.prodFromBytes R₂ (R₁.prodToBytes R₂ ab) = ab := by
+  rcases ab with ⟨a, b⟩
+  dsimp only [BytesRep.prodFromBytes, BytesRep.prodToBytes]
+  have hOff : R₁.size ≤ R₁.prodOff₂ R₂ := le_alignUp R₁.size R₂.align_pos
+  have hL₁ : (R₁.toBytes a).length = R₁.size := R₁.toBytes_length a
+  have hL₂ : (R₂.toBytes b).length = R₂.size := R₂.toBytes_length b
+  have hP₁ : (List.replicate (R₁.prodOff₂ R₂ - R₁.size) (0 : UInt8)).length =
+      R₁.prodOff₂ R₂ - R₁.size := List.length_replicate
+  have hTake₁ : (R₁.toBytes a ++ List.replicate (R₁.prodOff₂ R₂ - R₁.size) 0 ++
+      R₂.toBytes b ++ List.replicate (R₁.prodSize R₂ - (R₁.prodOff₂ R₂ + R₂.size)) 0).take
+        R₁.size = R₁.toBytes a := by
+    rw [List.append_assoc, List.append_assoc,
+      List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
+  have hPreLen : (R₁.toBytes a ++ List.replicate (R₁.prodOff₂ R₂ - R₁.size) (0 : UInt8)).length =
+      R₁.prodOff₂ R₂ := by
+    rw [List.length_append, hL₁, hP₁]; omega
+  have hDrop₂ : (R₁.toBytes a ++ List.replicate (R₁.prodOff₂ R₂ - R₁.size) 0 ++
+      R₂.toBytes b ++ List.replicate (R₁.prodSize R₂ - (R₁.prodOff₂ R₂ + R₂.size)) 0).drop
+        (R₁.prodOff₂ R₂) =
+      R₂.toBytes b ++ List.replicate (R₁.prodSize R₂ - (R₁.prodOff₂ R₂ + R₂.size)) 0 := by
+    rw [List.append_assoc _ (R₂.toBytes b),
+      List.drop_append_of_le_length (by omega),
+      List.drop_of_length_le (by omega), List.nil_append]
+  have hTake₂ : ((R₁.toBytes a ++ List.replicate (R₁.prodOff₂ R₂ - R₁.size) 0 ++
+      R₂.toBytes b ++ List.replicate (R₁.prodSize R₂ - (R₁.prodOff₂ R₂ + R₂.size)) 0).drop
+        (R₁.prodOff₂ R₂)).take R₂.size = R₂.toBytes b := by
+    rw [hDrop₂, List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
+  rw [hTake₁, hTake₂, R₁.fromBytes_toBytes, R₂.fromBytes_toBytes]
+
+theorem prodToBytes_fromBytes {α β : Type} (R₁ : BytesRep α) (R₂ : BytesRep β)
+    (hSurj : (R₁.surjective && R₂.surjective &&
+      decide (R₁.prodOff₂ R₂ = R₁.size ∧ R₁.prodSize R₂ = R₁.prodOff₂ R₂ + R₂.size)) = true)
+    (bs : List UInt8) (hbs : bs.length = R₁.prodSize R₂) :
+    R₁.prodToBytes R₂ (R₁.prodFromBytes R₂ bs) = bs := by
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hSurj
+  rcases hSurj with ⟨⟨hS₁, hS₂⟩, hOff, hSz⟩
+  dsimp only [BytesRep.prodToBytes, BytesRep.prodFromBytes]
+  have hRep0 : List.replicate 0 (0 : UInt8) = [] := rfl
+  rw [hSz, Nat.sub_self, hOff, Nat.sub_self, hRep0, List.append_nil, List.append_nil]
+  have hbsLen : bs.length = R₁.size + R₂.size := by rw [hbs, hSz, hOff]
+  have hLen₁ : (bs.take R₁.size).length = R₁.size := List.length_take_of_le (by omega)
+  have hDropLen : (bs.drop R₁.size).length = R₂.size := by rw [List.length_drop]; omega
+  have hLen₂ : ((bs.drop R₁.size).take R₂.size).length = R₂.size :=
+    List.length_take_of_le (by omega)
+  have hTakeDrop : (bs.drop R₁.size).take R₂.size = bs.drop R₁.size :=
+    List.take_of_length_le (by omega)
+  rw [R₁.toBytes_fromBytes hS₁ _ hLen₁, R₂.toBytes_fromBytes hS₂ _ hLen₂,
+    hTakeDrop, List.take_append_drop]
 
 end
 
@@ -536,6 +712,57 @@ def BytesRep.c0Arr {α : Type} (R : BytesRep α) (n : Nat) (hn : 0 < n) :
     (c0ArrFromBytes_toBytes R.size n R.toBytes R.fromBytes R.toBytes_length R.fromBytes_toBytes)
     R.surjective
     (c0Arr_toBytes_fromBytes R n)
+
+/-- Byte-bijective `.sroa` product of two `BytesRep`s with SysV LP64 alignment padding. -/
+def BytesRep.prodSroa {α β : Type} (R₁ : BytesRep α) (R₂ : BytesRep β) :
+    BytesRep (α × β) where
+  size := R₁.prodSize R₂
+  align := max R₁.align R₂.align
+  abi := .sroa (R₁.abi.valTys ++ R₂.abi.valTys)
+  atPtr := fun p ab => bytes p (R₁.prodToBytes R₂ ab)
+  argPred := fun vs ab =>
+    let sp := Tup.split vs
+    R₁.argPred sp.1 ab.1 ⋆ R₂.argPred sp.2 ab.2
+  size_pos := prod_max_size_pos R₁.align_pos R₂.size_pos R₂.align_pos
+  align_pos := max_pos R₁.align_pos
+  align_dvd_size := alignUp_dvd _ _
+  memOnly_argPred := fun hm _ _ => nomatch_sroa_memOnly hm
+  toBytes := R₁.prodToBytes R₂
+  fromBytes := R₁.prodFromBytes R₂
+  toBytes_length := prodToBytes_length R₁ R₂
+  fromBytes_toBytes := prodFromBytes_toBytes R₁ R₂
+  atPtr_eq_bytes := fun _ _ => rfl
+  surjective := R₁.surjective && R₂.surjective &&
+    decide (R₁.prodOff₂ R₂ = R₁.size ∧ R₁.prodSize R₂ = R₁.prodOff₂ R₂ + R₂.size)
+  toBytes_fromBytes := prodToBytes_fromBytes R₁ R₂
+
+/-- Byte-bijective `.memOnly` product of two `BytesRep`s with SysV LP64 alignment padding. -/
+def BytesRep.prodMemOnly {α β : Type} (R₁ : BytesRep α) (R₂ : BytesRep β) :
+    BytesRep (α × β) :=
+  BytesRep.mkMemOnly
+    (R₁.prodSize R₂)
+    (max R₁.align R₂.align)
+    (R₁.prodToBytes R₂)
+    (R₁.prodFromBytes R₂)
+    (prod_max_size_pos R₁.align_pos R₂.size_pos R₂.align_pos)
+    (max_pos R₁.align_pos)
+    (alignUp_dvd _ _)
+    (prodToBytes_length R₁ R₂)
+    (prodFromBytes_toBytes R₁ R₂)
+    (R₁.surjective && R₂.surjective &&
+      decide (R₁.prodOff₂ R₂ = R₁.size ∧ R₁.prodSize R₂ = R₁.prodOff₂ R₂ + R₂.size))
+    (prodToBytes_fromBytes R₁ R₂)
+
+/-- Byte-bijective product of two `BytesRep`s following C++0's ABI rule: `.sroa` when
+`valTys.length ≤ 7`, neither field is `.memOnly`, and no float registers appear; else `.memOnly`.
+-/
+def BytesRep.prod {α β : Type} (R₁ : BytesRep α) (R₂ : BytesRep β) : BytesRep (α × β) :=
+  let ts := R₁.abi.valTys ++ R₂.abi.valTys
+  if R₁.abi != .memOnly && R₂.abi != .memOnly &&
+      ts.length ≤ 7 && !(ts.any Ty.hasFloat) then
+    R₁.prodSroa R₂
+  else
+    R₁.prodMemOnly R₂
 
 abbrev Rep.u8   : Rep (BitVec 8)  := BytesRep.u8.toRep
 abbrev Rep.u16  : Rep (BitVec 16) := BytesRep.u16.toRep

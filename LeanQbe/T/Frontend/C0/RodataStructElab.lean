@@ -617,6 +617,40 @@ private meta def emitRoFieldAndSliceDecls (nm sRef exp : String) (desc : RoStruc
         s!"  exact LeanQbe.T.Frontend.C0.roTable_load_field_wp (bits := {bits})\n" ++
         s!"    (fOff := {sl.off}) (proj := {sRef}.{sl.name}) (by decide) {nm}.bytes_length\n" ++
         s!"    (by decide) {sRef}.toBytes_fromBytes {slicePfStr} (by decide) hm i hi hAddr hk"
+      elabRoCmd <|
+        s!"theorem {nm}.load_{sl.name}_ro " ++
+        "{ro : LeanQbe.T.RoState} {base addr : BitVec 64}\n" ++
+        "    {bs : List UInt8} {R_ro : Mem 64 → Prop} {m : Mem 64}\n" ++
+        s!"    (hwf : {nm}.TableWf bs) (hdisj : m.inter ro.mem = ∅)\n" ++
+        "    (hro : (LeanQbe.T.bytes base bs ⋆ R_ro) ro.mem)\n" ++
+        s!"    (i : Nat) (hi : i < {count})\n" ++
+        s!"    (hAddr : addr = base + BitVec.ofNat 64 ({desc.elemSize} * i + {sl.off})) :\n" ++
+        s!"    LeanQbe.T.loadVal (LeanQbe.T.roLoadMem ro.mem m) (LeanQbe.T.Ty.bits {bits}) " ++
+        "addr =\n" ++
+        s!"      some ({nm}.field_{sl.name} i) := by\n" ++
+        s!"  rw [hwf.eq_bytes] at hro\n" ++
+        s!"  exact LeanQbe.T.Frontend.C0.roTable_loadVal_roLoadMem (bits := {bits})\n" ++
+        s!"    (fOff := {sl.off}) (proj := {sRef}.{sl.name}) (by decide) {nm}.bytes_length\n" ++
+        s!"    (by decide) {sRef}.toBytes_fromBytes {slicePfStr} (by decide) hdisj hro i hi hAddr"
+      elabRoCmd <|
+        s!"theorem {nm}.load_{sl.name}_wpRo " ++
+        "{ro : LeanQbe.T.RoState} {Γ : LeanQbe.T.Env}\n" ++
+        "    {rs : List LeanQbe.T.Ty} {Q : LeanQbe.T.Post rs} {X : LeanQbe.T.XPost}\n" ++
+        "    {base : BitVec 64} {a : LeanQbe.T.Arg LeanQbe.T.Val LeanQbe.T.i64}\n" ++
+        s!"    " ++ "{k : LeanQbe.T.Val (LeanQbe.T.Ty.bits " ++ s!"{bits}" ++ ") →\n" ++
+        "      LeanQbe.T.Expr LeanQbe.T.Val LeanQbe.T.Cont rs}\n" ++
+        "    {bs : List UInt8} {R_ro : Mem 64 → Prop} {m : Mem 64}\n" ++
+        s!"    (hwf : {nm}.TableWf bs) (hdisj : m.inter ro.mem = ∅)\n" ++
+        "    (hro : (LeanQbe.T.bytes base bs ⋆ R_ro) ro.mem)\n" ++
+        s!"    (i : Nat) (hi : i < {count})\n" ++
+        s!"    (hAddr : a.val = base + BitVec.ofNat 64 ({desc.elemSize} * i + {sl.off}))\n" ++
+        s!"    (hk : LeanQbe.T.wpRo ro Γ Q X (k ({nm}.field_{sl.name} i)) m) :\n" ++
+        s!"    LeanQbe.T.wpRo ro Γ Q X (.load (LeanQbe.T.Ty.bits {bits}) a k) m := by\n" ++
+        s!"  rw [hwf.eq_bytes] at hro\n" ++
+        s!"  exact LeanQbe.T.Frontend.C0.roTable_load_field_wpRo (bits := {bits})\n" ++
+        s!"    (fOff := {sl.off}) (proj := {sRef}.{sl.name}) (by decide) {nm}.bytes_length\n" ++
+        s!"    (by decide) {sRef}.toBytes_fromBytes {slicePfStr} (by decide)\n" ++
+        "    hdisj hro i hi hAddr hk"
   let mut usedSliceNames : Std.HashSet String := {}
   for (offFld, lenFld) in slicePairs do
     let baseAcc := deriveSliceAccessorName offFld lenFld
@@ -685,8 +719,30 @@ private meta def emitRoLookupAndC99Decls (nm cSym exp : String) (desc : RoStruct
   elabRoCmd <|
     s!"{exp}def {nm}.ppC99 : String :=\n" ++
     s!"  {nm}.roImage.ppC99Consts"
+  elabRoCmd <|
+    s!"{exp}def {nm}.rodataDef : LeanQbe.T.RodataDef :=\n" ++
+    s!"  LeanQbe.T.RodataDef.ofBytes {nm}.cSym {nm}.ba {desc.elemAlign} false"
+  if poolByteLen > 0 then
+    elabRoCmd <|
+      s!"{exp}def {nm}.poolRodataDef : LeanQbe.T.RodataDef :=\n" ++
+      s!"  LeanQbe.T.RodataDef.ofBytes ({nm}.cSym ++ \"_pool\") {nm}.poolBa 1 false"
+    elabRoCmd <|
+      s!"{exp}def {nm}.rodataDefs : List LeanQbe.T.RodataDef :=\n" ++
+      s!"  [{nm}.rodataDef, {nm}.poolRodataDef]"
+  else
+    elabRoCmd <|
+      s!"{exp}def {nm}.rodataDefs : List LeanQbe.T.RodataDef :=\n" ++
+      s!"  [{nm}.rodataDef]"
+  elabRoCmd <|
+    s!"theorem {nm}.rodataDef_evalBytes : {nm}.rodataDef.evalBytes = {nm}.bytes := by\n" ++
+    s!"  simp [{nm}.rodataDef, LeanQbe.T.RodataDef.ofBytes, LeanQbe.T.RodataDef.evalBytes,\n" ++
+    s!"    LeanQbe.T.RodataItem.listEvalBytes, LeanQbe.T.RodataItem.evalBytes, {nm}.bytes]"
+  elabRoCmd <|
+    s!"theorem {nm}.rodataDef_alignOk : {nm}.rodataDef.alignOk = true := by\n" ++
+    s!"  dsimp only [{nm}.rodataDef, LeanQbe.T.RodataDef.ofBytes]\n" ++
+    "  decide"
 
-private meta def elabRodataStructTableCore (tblId sId : Syntax)
+public meta def elabRodataStructTableCore (tblId sId : Syntax)
     (symOpt? : Option (TSyntax `str))
     (rowStxs : Array (TSyntax ``roStructRow)) : CommandElabM Unit := do
   let nm := tblId.getId.toString
