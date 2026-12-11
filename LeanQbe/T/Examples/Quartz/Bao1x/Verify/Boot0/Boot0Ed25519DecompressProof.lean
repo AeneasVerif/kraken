@@ -20,8 +20,14 @@ directly over `Boot0Steps` on the exact `93,296`-byte `bao1x-boot0.img` binary:
   `mmioLog` unchanged, `sp` restored, all 12 `rvCalleeSaved` preserved, output discriminant
   `tag = if (dalekDecompressSpec pk).1 then 1#32 else 0#32` at `outPtr`, valid tight-bounded
   `ExtPointRegion (outPtr + 4#32)` matching `(dalekDecompressSpec pk).2` (`ExtPoint.Valid`,
-  `ExtPoint.OnCurve`, `Z = 1`, `T = feMul X Y`, `X ≠ 0 → X % 2 = (pk 31).toNat / 128`), and
-  exact bidirectional equivalence to RFC 8032 `Ed25519.Spec.edPointDecode`.
+  `ExtPoint.OnCurve`, `Z = 1`, `T = feMul X Y`, `Y = yRaw % p25519`,
+  `X ≠ 0 → X % 2 = (pk 31).toNat / 128`). Faithfully models `curve25519-dalek`'s non-canonical
+  `yRaw ≥ p25519` reduction (`fe2625_reduce`) and negative-zero `(X = 0, sign = 1)` acceptance,
+  and proves exact equivalence to RFC 8032 `Ed25519.Spec.edPointDecode` on canonical inputs
+  (`yRaw < p25519 ∧ ¬(X = 0 ∧ sign = 1)` / `¬edIsSmallOrder`), which suffices both for all 4
+  canonical burned-in root keys and for `verify_prehashed`/`verify_strict` (where
+  `memcmp(R'.compress(), sig.take 32, 32) == 0` enforces canonical `edPointEncode` via
+  `edPointDecode_edPointEncode`).
 -/
 
 set_option autoImplicit false
@@ -1864,9 +1870,13 @@ Executes `Boot0Steps` from `PC_VERIFYING_KEY_NEW` to exact return PC `ra` with z
 preserves `sp`, ALL 12 `rvCalleeSaved`, `pk`, `.rodata`, and arbitrary `frame`, writes
 `tag = if (dalekDecompressSpec pk).1 then 1#32 else 0#32` to `outPtr`, and whenever accepted
 (`tag = 1#32`), writes tight-bounded extended coordinates `(X, Y, Z, T)` at `outPtr + 4`
-satisfying `ExtPoint.Valid`, `ExtPoint.OnCurve`, `Z = 1`, `T = feMul X Y`,
-`X ≠ 0 → X % 2 = (pk 31).toNat / 128`, and exact bidirectional equivalence to RFC 8032
-`Ed25519.Spec.edPointDecode`. -/
+satisfying `ExtPoint.Valid`, `ExtPoint.OnCurve`, `Z = 1`, `T = feMul X Y`, `Y = yRaw % p25519`,
+`X ≠ 0 → X % 2 = (pk 31).toNat / 128`. Faithfully captures `curve25519-dalek`'s non-canonical
+`yRaw ≥ p25519` modular reduction (`fe2625_reduce`) and negative-zero `(X = 0, sign = 1)`
+acceptance, proving exact equivalence to RFC 8032 `Ed25519.Spec.edPointDecode` on canonical inputs
+(`yRaw < p25519 ∧ ¬(X = 0 ∧ sign = 1)` / `¬edIsSmallOrder`) — sound for both the 4 canonical
+burned-in root keys and `verify_prehashed`/`verify_strict` (`memcmp` vs canonical `edPointEncode`
+via `edPointDecode_edPointEncode`). -/
 public theorem bao1xBoot0_decompress_correct (env : MmioEnv 32)
     (st : MmioState 32) (frame : Mem 32 → Prop)
     (spBase outPtr pkPtr ra : BitVec 32)

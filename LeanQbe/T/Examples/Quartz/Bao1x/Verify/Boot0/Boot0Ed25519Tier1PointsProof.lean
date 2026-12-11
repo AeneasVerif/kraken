@@ -10,7 +10,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519MulProof
 
 /-!
 # Phase-2B Tier-1 Machine-Code Verification of Ed25519 Primitives in `bao1x-boot0.img`
-(`LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Tier1Proof`)
+(`LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Tier1PointsProof`)
 
 End-to-end, zero-assumption, strictly `<= std3` (`[propext, Classical.choice, Quot.sound]`),
 zero-`sorry`, zero-`native_decide`, zero-`bv_decide`, zero-custom-axiom RV32IMC machine-code
@@ -19,7 +19,8 @@ proofs directly over `Boot0Steps` on the exact `93,296`-byte `bao1x-boot0.img` b
 1. `bao1xBoot0_memset_aligned_correct` (`0x6001_3dfc`, re-exported from `Tier1MemProof`)
 2. `bao1xBoot0_memcpy_aligned_correct` (`0x6001_3df4`, re-exported from `Tier1MemProof`)
 3. `bao1xBoot0_fe2625_to_bytes_correct` (`0x6000_f124`, re-exported from `Tier1BytesProof`)
-4. `bao1xBoot0_fe2625_ct_eq_correct` (`0x6000_f0ac`, 1,389 `Boot0Steps` → CT field equality)
+4. `bao1xBoot0_fe2625_ct_eq_correct` (`0x6000_f0ac`, 1,389 `Boot0Steps` → fixed-step-count /
+   branchless field equality)
 5. `bao1xBoot0_completedPoint_as_projective_correct` (`0x6001_0db8`, concrete via `fe2625_mul`)
 6. `bao1xBoot0_completedPoint_as_extended_correct` (`0x6001_0f6a`, concrete via `fe2625_mul`)
 7. `bao1xBoot0_fe2625_pow2k_correct` (`0x6001_0578`, `k ≥ 2`, concrete via `square_internal`)
@@ -347,7 +348,7 @@ public theorem fe2625_mul_tight (env : MmioEnv 32)
     (fe2625TightBound_lt27 hAT) (fe2625TightBound_lt27 hBT) hMem
 
 
-/-! ## 2. `FieldElement2625::ct_eq` (`0x6000_f0ac`, 1,389 `Boot0Steps` → CT Field Equality) -/
+/-! ## 2. `FieldElement2625::ct_eq` (`0x6000_f0ac`, 1,389 `Boot0Steps`, Branchless Equality) -/
 
 private noncomputable def tr_fe_ct_eq_p1 : List (BitVec 32 × Nat × Operation) := [
   (0x6000f0ac#32, 2, .ADDI .sp .sp (.int64 (-96))), (0x6000f0ae#32, 2, .SW .ra ⟨.sp, (.int64 92)⟩),

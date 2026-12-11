@@ -117,11 +117,15 @@ Burned-in Ed25519 root public keys (`0x6000_00bc`, `4 × 36` B):
    `Boot0Ed25519GatesProof`) discharge the FIPS 180-4 constants/KAT, hardware `COMBOHASH` MMIO
    driver, burned-in Curve25519 point validity, `curve25519-dalek` fixed-step-count / branchless
    field/scalar primitives (functional & fixed-step-count correctness, not relational CT
-   non-interference), zero-assumption Curve25519 group/NAF routines, pure RFC 8032 Straus finale
-   algebra (`Boot0Ed25519FieldPrime`, `Boot0Ed25519VerifyMath`), and `verify_prehashed` /
-   `verify_strict` / `is_small_order` machine-code gates.
-   Full end-to-end machine-code discharge of the outer Ed25519 scalar-multiplication loop remains
-   the Phase-2B follow-on (no axioms assumed).
+   non-interference), zero-assumption Curve25519
+   group/NAF/decompression/Straus+compress/Scalar29/`InternalSignature::try_from` machine-code
+   proofs (`Boot0Ed25519{Mul,Tier1*,Curve*,Naf*,Decompress*,Straus*,Scalar*,SigTryFrom*}`), pure
+   RFC 8032 Straus finale algebra (`Boot0Ed25519FieldPrime`, `Boot0Ed25519VerifyMath`), and
+   `verify_prehashed` / `verify_strict` / `is_small_order` machine-code gates.
+   Remaining Phase-2B follow-on work to discharge `SigCheckRunContract env rfc8032Ed25519phOracle
+   hRun` unconditionally (no axioms assumed): `COMBOHASH` SHA-512 challenge hashing + 512-bit
+   `Scalar::from_bytes_mod_order_wide` in `verify_raw`, and outer composition of
+   `verify_prehashed` / `verify_strict` into `sigCheckCallContract_mk_rfc8032`.
 3. **External Peripheral Liveness & Indirect-Call Discipline:**
    `Boot0EarlyInitProof` assumes explicit external MMIO readiness predicates (`DuartReadyLiveness`,
    `PllLockLiveness`, `HashDoneLiveness`) for external M0 polls; `Boot0CfgNonEscape` assumes
