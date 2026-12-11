@@ -12,6 +12,7 @@ public import LeanQbe.T.Frontend.C0.Cpp.ClassRaiiLower
 public import LeanQbe.T.Frontend.C0.Cpp.ClassRaii
 public import LeanQbe.T.Frontend.C0.Cpp.OverloadStd
 public import LeanQbe.T.Frontend.C0.Cpp.MoveSemHelpers
+public import LeanQbe.T.Frontend.C0.Cpp.CopySem
 public import Std.Data.HashMap
 public import Std.Data.HashSet
 
@@ -43,16 +44,6 @@ namespace LeanQbe.T.Frontend.C0.Cpp
 open LeanQbe.T.Frontend.C0
 
 /-! ## 1. Move-Constructor & Move-Assignment Collection (`collectMoveSemantics`) -/
-
-private def resolveAssignOpsInCls (sym : SymbolTable) (cd : ClassDecl) :
-    Except String ClassDecl := do
-  let some ci := sym.classes.get? cd.name | return cd
-  let us := (sym.activeUsings ci.nsPath).merge { typeAliases := ci.typeAliases }
-  let aops' ← cd.assignOps.mapM fun aop => do
-    let rRet ← resolveTypeInScope sym ci.nsPath us aop.retTy
-    let rParamTy ← resolveTypeInScope sym ci.nsPath us aop.param.ty
-    pure { aop with retTy := rRet, param := { aop.param with ty := rParamTy } }
-  pure { cd with assignOps := aops' }
 
 /-- Merge out-of-line `Cls::operator=` definitions and compute `hasMoveCtor`, `hasMoveAssign`,
 `isMoveOnly`, and `hasDeletedCopyAssign` across all classes in `sym`. -/
@@ -89,13 +80,19 @@ def collectMoveSemantics (unit0 : CppUnit) (sym0 : SymbolTable) :
     if let .classDecl cd := d then
       if !cd.isForwardDecl then
         let cd' := clsMap.getD cd.name cd
-        -- [P1-5] & [P1-6]: Reject unsupported custom copy/other `operator=` and
-        -- declared-but-undefined move ctors / move assignments fail-closed!
+        let ci0? := sym0.classes.get? cd'.name
+        let canUserCopy := ci0?.any fun ci =>
+          (ci.kind matches .regHandle _) && ci.needsDtor &&
+            cd'.ctors.any (isUserCopyCtorDecl cd'.name)
         for aop in cd'.assignOps do
           if isCopyAssignParam sym0 cd'.name aop.param then
             if !aop.isDeleted && !aop.isDefaulted then
-              throw (s!"user-defined copy assignment '{cd'.name}::operator=' is unsupported " ++
-                s!"in C++0 (use '= default', '= delete', or 'operator=({cd'.name} &&)')")
+              if !canUserCopy then
+                throw (s!"user-defined copy assignment '{cd'.name}::operator=' is unsupported " ++
+                  s!"in C++0 (use '= default', '= delete', or 'operator=({cd'.name} &&)')")
+              else if aop.body.isNone then
+                throw (s!"copy assignment '{cd'.name}::operator=(const {cd'.name} &)' " ++
+                  "is declared without a definition")
           else if isMoveAssignParam sym0 cd'.name aop.param then
             if !aop.isDeleted && !aop.isDefaulted && aop.body.isNone then
               throw (s!"move assignment '{cd'.name}::operator=({cd'.name} &&)' " ++
@@ -174,18 +171,28 @@ def collectMoveSemantics (unit0 : CppUnit) (sym0 : SymbolTable) :
       let isDelMa : Bool :=
         expMoveAssign?.any fun ma => ma.isDeleted || (ma.isDefaulted && !allFieldsCanMoveAssign)
 
+      let isRegRaii := (ci.kind matches .regHandle _) && ci.needsDtor
+      let hasCopyCtor : Bool :=
+        isRegRaii && (expCopyCtor?.any (isUserCopyCtorDecl cd.name))
+      let hasCopyAssign : Bool :=
+        hasCopyCtor && (expCopyAssign?.any (isUserCopyAssignDecl sym cd.name))
+      let copyCtorMangled : Option String :=
+        if hasCopyCtor then some s!"{cd.name}__copy_ctor__val" else none
+      let copyAssignMangled : Option String :=
+        if hasCopyAssign then some s!"{cd.name}__copy_assign__val" else none
       let delCopyCtor : Bool :=
         (expCopyCtor?.any (·.isDeleted)) ||
-        (expCopyCtor?.isNone &&
+        (!hasCopyCtor && expCopyCtor?.isNone &&
           (expMoveCtor?.isSome || expMoveAssign?.isSome || anyFieldMoveOnly || ci.needsDtor))
       let delCopyAssign : Bool :=
         (expCopyAssign?.any fun ca =>
           ca.isDeleted || (ca.isDefaulted && (ci.needsDtor || !allFieldsCanCopyAssign))) ||
-        (expCopyAssign?.isNone &&
+        (!hasCopyAssign && expCopyAssign?.isNone &&
           (expMoveCtor?.isSome || expMoveAssign?.isSome || anyFieldMoveOnly || ci.needsDtor))
       let isMoveOnly := delCopyCtor || delCopyAssign
 
       if hasMoveCtor != ci.hasMoveCtor || hasMoveAssign != ci.hasMoveAssign ||
+         hasCopyCtor != ci.hasCopyCtor || hasCopyAssign != ci.hasCopyAssign ||
          isMoveOnly != ci.isMoveOnly || delCopyAssign != ci.hasDeletedCopyAssign ||
          isDelMc != delMoveCtorSet.contains cd.name ||
          isDelMa != delMoveAssignSet.contains cd.name then
@@ -196,7 +203,9 @@ def collectMoveSemantics (unit0 : CppUnit) (sym0 : SymbolTable) :
         else delMoveAssignSet := delMoveAssignSet.erase cd.name
         let ci' := {
           ci with
-          hasMoveCtor, hasMoveAssign, isMoveOnly, hasDeletedCopyAssign := delCopyAssign
+          hasMoveCtor, hasMoveAssign, hasCopyCtor, hasCopyAssign
+          copyCtorMangled, copyAssignMangled
+          isMoveOnly, hasDeletedCopyAssign := delCopyAssign
         }
         sym := { sym with classes := sym.classes.insert cd.name ci' }
     if !changed then break
@@ -273,15 +282,16 @@ private def checkMoveOrCopyInit (sym : SymbolTable) (rty : QualType) (src : Type
   if !canonTypeEq sym rty.ty src.ty.stripRef.ty then
     throw s!"{ctxDesc}: expected '{ppQualType rty}', got '{ppQualType src.ty}'"
   if src.isLVal then
-    if ci.isMoveOnly then
+    if ci.isMoveOnly && !isCopyableRaiiRegHandle ci then
       throw (s!"{ctxDesc}: cannot copy move-only type '{ppQualType rty}' " ++
         "(copy constructor is deleted; use std::move(...))")
-  else
-    if (ci.isMoveOnly || ci.hasMoveCtor) && src.ty.stripRef.isConst then
+  else if !isCopyableRaiiRegHandle ci || ci.hasMoveCtor then
+    if (ci.isMoveOnly || ci.hasMoveCtor) && src.ty.stripRef.isConst &&
+        !isCopyableRaiiRegHandle ci then
       throw s!"{ctxDesc}: cannot move from const '{ppQualType src.ty}'"
-    if hasDeletedMoveCtor sym clsCanon ci then
+    if hasDeletedMoveCtor sym clsCanon ci && !isCopyableRaiiRegHandle ci then
       throw s!"{ctxDesc}: move constructor of '{clsCanon}' is deleted"
-    if ci.isMoveOnly && !ci.hasMoveCtor then
+    if ci.isMoveOnly && !ci.hasMoveCtor && !isCopyableRaiiRegHandle ci then
       throw s!"{ctxDesc}: class '{clsCanon}' has deleted copy and no move constructor"
 
 /-- Pass-3 `ResolveHooks` for `std::move`, move-only variable initializations, move assignments,
@@ -422,7 +432,8 @@ def moveHooks : ResolveHooks := {
         let lvBase := loc.ty.stripRef
         if let some clsCanon := classNameOfQualType? ctx.sym lvBase then
           if let some ci := ctx.sym.classes.get? clsCanon then
-            if ci.isMoveOnly || ci.hasMoveAssign || ci.hasDeletedCopyAssign then
+            if ci.isMoveOnly || ci.hasMoveAssign || ci.hasDeletedCopyAssign ||
+                isCopyAssignableRaiiRegHandle ci then
               ctx.checkNotFrozenVar nm
               if loc.ty.isConst || (loc.ty.isAnyRef && lvBase.isConst) then
                 throw s!"cannot modify const variable '{nm}'"
@@ -433,10 +444,11 @@ def moveHooks : ResolveHooks := {
                 throw (s!"assignment to '{nm}': expected '{ppQualType lvBase}', " ++
                   s!"got '{ppQualType tr.ty}'")
               if tr.isLVal then
-                if ci.isMoveOnly || ci.hasDeletedCopyAssign then
+                if !isCopyAssignableRaiiRegHandle ci &&
+                    (ci.isMoveOnly || ci.hasDeletedCopyAssign) then
                   throw (s!"cannot copy-assign move-only type '{ppQualType lvBase}' " ++
                     "(copy assignment is deleted; use std::move(...))")
-              else
+              else if !isCopyAssignableRaiiRegHandle ci then
                 if (ci.isMoveOnly || ci.hasMoveAssign) && tr.ty.stripRef.isConst then
                   throw s!"cannot move-assign from const '{ppQualType tr.ty}'"
                 if ci.isMoveOnly && !ci.hasMoveAssign then
@@ -453,7 +465,7 @@ def moveHooks : ResolveHooks := {
                   if let some subCls := classNameOfQualType? ctx.sym fi.ty then
                     if let some subCi := ctx.sym.classes.get? subCls then
                       if subCi.isMoveOnly || subCi.hasMoveAssign ||
-                         subCi.hasDeletedCopyAssign then
+                         subCi.hasDeletedCopyAssign || isCopyAssignableRaiiRegHandle subCi then
                         ctx.checkNotFrozenVar baseNm
                         checkMemberAccess ctx.sym ctx.enclosingClass ownerCls fi.access
                           s!"field '{ownerCls}::{fld}'"
@@ -464,10 +476,11 @@ def moveHooks : ResolveHooks := {
                           throw (s!"assignment to '{baseNm}.{fld}': expected " ++
                             s!"'{ppQualType fi.ty}', got '{ppQualType tr.ty}'")
                         if tr.isLVal then
-                          if subCi.isMoveOnly || subCi.hasDeletedCopyAssign then
+                          if !isCopyAssignableRaiiRegHandle subCi &&
+                              (subCi.isMoveOnly || subCi.hasDeletedCopyAssign) then
                             throw (s!"cannot copy-assign move-only field '{fld}' of type " ++
                               s!"'{ppQualType fi.ty}' (use std::move(...))")
-                        else
+                        else if !isCopyAssignableRaiiRegHandle subCi then
                           if (subCi.isMoveOnly || subCi.hasMoveAssign) &&
                              tr.ty.stripRef.isConst then
                             throw s!"cannot move-assign from const '{ppQualType tr.ty}'"
@@ -505,15 +518,20 @@ def moveHooks : ResolveHooks := {
                   match ctx.lookupLocal nm with
                   | some loc =>
                     if !loc.ty.isRef && !loc.ty.isConst && !loc.ty.stripRef.isConst then
-                      if hasDeletedMoveCtor ctx.sym clsCanon ci then
-                        throw s!"return value: move constructor of '{clsCanon}' is deleted"
-                      return some (.retStmt [.stdMove (.var nm)], [])
+                      if ci.hasMoveCtor then
+                        if hasDeletedMoveCtor ctx.sym clsCanon ci then
+                          throw s!"return value: move constructor of '{clsCanon}' is deleted"
+                        return some (.retStmt [.stdMove (.var nm)], [])
+                      else if !isCopyableRaiiRegHandle ci then
+                        if hasDeletedMoveCtor ctx.sym clsCanon ci then
+                          throw s!"return value: move constructor of '{clsCanon}' is deleted"
+                        return some (.retStmt [.stdMove (.var nm)], [])
                   | none => pure ()
                 | _ => pure ()
-                if ci.isMoveOnly then
+                if ci.isMoveOnly && !isCopyableRaiiRegHandle ci then
                   throw (s!"cannot return lvalue of move-only type '{ppQualType ctx.retTy}' " ++
                     "by copy (use std::move on an owned local variable)")
-              else
+              else if !isCopyableRaiiRegHandle ci then
                 if (ci.isMoveOnly || ci.hasMoveCtor) && tv.ty.stripRef.isConst then
                   throw s!"cannot move-return const '{ppQualType tv.ty}'"
                 if hasDeletedMoveCtor ctx.sym clsCanon ci then
@@ -1200,30 +1218,6 @@ private def emitSubobjCtorInit (subCls : String) (subCi : ClassInfo)
       pure ([declS] ++ xfer ++ [mkMarkDead subTmp])
     | .memOnly =>
       throw s!"non-SROA member class '{subCls}' cannot be initialized in non-memory object"
-
-/-- Emit polymorphic `__vtag` assignment for derived class `ci` after `__base` initialization. -/
-private def emitDerivedVtagStmt (sym : SymbolTable) (ci : ClassInfo) (dstExpr : CppExpr)
-    (dstIsMem : Bool) : List CppStmt :=
-  if !ci.isPolymorphic || !dstIsMem then []
-  else match ci.vtag, ci.polyRoot with
-    | some vt, some root =>
-      let depth := (baseChainDepth sym ci.canonName root).getD 1
-      let rec mkVtagLv (d : Nat) : CppLVal :=
-        match dstExpr with
-        | .thisExpr =>
-          if d == 0 then .arrow .thisExpr "__vtag"
-          else
-            let b0 := CppLVal.arrow .thisExpr "__base"
-            let bk := (List.range (d - 1)).foldl (fun acc _ => .dot acc "__base") b0
-            .dot bk "__vtag"
-        | _ =>
-          match exprToMoveLVal? dstExpr with
-          | some baseLv =>
-            let bk := (List.range d).foldl (fun acc _ => .dot acc "__base") baseLv
-            .dot bk "__vtag"
-          | none => .arrow .thisExpr "__vtag"
-      [.assign (mkVtagLv depth) none (.intLit (Int.ofNat vt) .u true)]
-    | _, _ => []
 
 private def exprToMoveLValSt? (st : MoveLowerState) (e : CppExpr) : Option CppLVal :=
   exprToMoveLValIn? st.sym st.enclosingClass? st.thisIsConst st.localTys e
@@ -2031,9 +2025,10 @@ mutual
         if let some clsCanon := classNameOfQualType? st.sym lty.stripRef then
           if let some ci := st.sym.classes.get? clsCanon then
             let isCopyLVal :=
-              !ci.isMoveOnly && !ci.hasDeletedCopyAssign && !ci.needsDtor &&
+              !ci.isMoveOnly && !ci.hasDeletedCopyAssign && (!ci.needsDtor || ci.hasCopyAssign) &&
               isSyntacticLValIn st.sym st.enclosingClass? st.thisIsConst st.localTys rhs
-            if !isCopyLVal &&
+            let deferToCopy := isCopyAssignableRaiiRegHandle ci && !ci.hasMoveAssign
+            if !isCopyLVal && !deferToCopy &&
                (ci.hasMoveAssign || ci.isMoveOnly || ci.needsDtor ||
                 st.mt.deletedMoveAssign.contains clsCanon) then
               return ← lowerMoveAssignVar fuel dstNm lty clsCanon ci rhs
@@ -2055,9 +2050,10 @@ mutual
         if let some clsCanon := classNameOfQualType? stPre.sym valTy then
           if let some ci := stPre.sym.classes.get? clsCanon then
             let isCopyLVal :=
-              !ci.isMoveOnly && !ci.hasDeletedCopyAssign && !ci.needsDtor &&
+              !ci.isMoveOnly && !ci.hasDeletedCopyAssign && (!ci.needsDtor || ci.hasCopyAssign) &&
               isSyntacticLValIn stPre.sym stPre.enclosingClass? stPre.thisIsConst stPre.localTys rhs
-            if !isCopyLVal &&
+            let deferToCopy := isCopyAssignableRaiiRegHandle ci && !ci.hasMoveAssign
+            if !isCopyLVal && !deferToCopy &&
                (ci.hasMoveAssign || ci.isMoveOnly || ci.needsDtor ||
                 stPre.mt.deletedMoveAssign.contains clsCanon) then
               -- Pure identical field self-move (`this->m_h = std::move(this->m_h)` / `x.f = ...`)
@@ -2380,6 +2376,11 @@ def checkAndLowerMoves (hooks : ResolveHooks) (sym0 : SymbolTable) (mt0 : MoveTa
     (unit0 : CppUnit) : Except String (CppUnit × SymbolTable) := do
   checkMoveUseAfterMove sym0 unit0
   let mt ← checkMoveAssignBodies hooks sym0 unit0 mt0
+  let copyClasses := unit0.decls.filterMap fun
+    | .classDecl cd => if !cd.isForwardDecl then some cd else none
+    | _ => none
+  let ct0 ← collectCopySpecs sym0 copyClasses
+  let ct ← checkCopyAssignBodies hooks sym0 unit0 ct0
   let mut sym := sym0
   let mut outDecls : List CppDecl := []
   for d in unit0.decls do
@@ -2444,27 +2445,7 @@ def checkAndLowerMoves (hooks : ResolveHooks) (sym0 : SymbolTable) (mt0 : MoveTa
       retTy := stripRValRefType fi.retTy
       params := fi.params.map fun p => { p with ty := stripRValRefType p.ty }
     }) ({} : Std.HashMap String FnInfo)
-  pure ({ decls := outDecls }, { sym with fnByMangled := strippedByMangled })
-
-/-! ## 5. Post-RAII Destructor Suppression & Conditional Guarding (`pruneMovedDtors`) -/
-
-/-- Post-RAII pass: suppresses RAII destructor calls on statically moved-from locals (`0` overhead)
-and guards destructor calls on conditionally moved-from locals (`if (__cpp_alive_x)`). -/
-def pruneMovedDtors (sym : SymbolTable) (unit : CppUnit) : CppUnit :=
-  let decls' := unit.decls.map fun
-    | .fnDecl fd =>
-      .fnDecl { fd with body := fd.body.map (pruneBodyDtors sym fd.params) }
-    | .classDecl cd =>
-      if cd.isForwardDecl then .classDecl cd
-      else
-        let meths' := cd.methods.map fun m =>
-          { m with body := m.body.map (pruneBodyDtors sym m.params) }
-        let ctors' := cd.ctors.map fun c =>
-          { c with body := c.body.map (pruneBodyDtors sym c.params) }
-        let dtor' := cd.dtor.map fun dt =>
-          { dt with body := dt.body.map (pruneBodyDtors sym []) }
-        .classDecl { cd with methods := meths', ctors := ctors', dtor := dtor' }
-    | other => other
-  { decls := decls' }
+  let symMid : SymbolTable := { sym with fnByMangled := strippedByMangled }
+  synthesizeAndLowerCopies symMid ct { decls := outDecls }
 
 end LeanQbe.T.Frontend.C0.Cpp

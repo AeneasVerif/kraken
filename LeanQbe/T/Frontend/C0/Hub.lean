@@ -4,12 +4,14 @@ public import LeanQbe.T.Frontend.C0
 public import LeanQbe.T.Frontend.C0.BlobElab
 public import LeanQbe.T.Frontend.C0.CompileSound
 public import LeanQbe.T.Frontend.C0.ConstTableElab
+public import LeanQbe.T.Frontend.C0.Cpp.Abi16B
 public import LeanQbe.T.Frontend.C0.Cpp.AstMap
 public import LeanQbe.T.Frontend.C0.Cpp.BoringContainers
 public import LeanQbe.T.Frontend.C0.Cpp.ClassRaii
 public import LeanQbe.T.Frontend.C0.Cpp.ClassRaiiLower
 public import LeanQbe.T.Frontend.C0.Cpp.ConstEval
 public import LeanQbe.T.Frontend.C0.Cpp.ConstRef
+public import LeanQbe.T.Frontend.C0.Cpp.CopySem
 public import LeanQbe.T.Frontend.C0.Cpp.CoreElab
 public import LeanQbe.T.Frontend.C0.Cpp.Cxx17Sugar
 public import LeanQbe.T.Frontend.C0.Cpp.Elab
@@ -28,6 +30,7 @@ public import LeanQbe.T.Frontend.C0.Cpp.MonoState
 public import LeanQbe.T.Frontend.C0.Cpp.MonoTemplates
 public import LeanQbe.T.Frontend.C0.Cpp.MoveSem
 public import LeanQbe.T.Frontend.C0.Cpp.MoveSemHelpers
+public import LeanQbe.T.Frontend.C0.Cpp.MultiTuMerge
 public import LeanQbe.T.Frontend.C0.Cpp.Obj.Hierarchy
 public import LeanQbe.T.Frontend.C0.Cpp.Obj.MethodStruct
 public import LeanQbe.T.Frontend.C0.Cpp.Obj.ObjLower

@@ -790,7 +790,9 @@ def checkTernaryMoveSafety (sym : SymbolTable) (enclosingClass? : Option String)
   for br in [thn, els] do
     if let some bTy := inferMoveExprTyIn sym enclosingClass? thisIsConst localTys br then
       if let some cls := classNameOfQualType? sym bTy then
-        if isMoveSensitiveClass sym cls then
+        let copyReg := (sym.classes.get? cls).any fun ci =>
+          (ci.kind matches .regHandle _) && ci.hasCopyCtor && !ci.isMoveOnly
+        if !copyReg && isMoveSensitiveClass sym cls then
           throw (s!"ternary '?:' on move-only/RAII class '{cls}' is unsupported " ++
             "(use an if/else statement)")
 
@@ -1600,7 +1602,7 @@ mutual
     match s with
     | .decl ty nm _ =>
       recordShadowPrune env nm
-      let isRaii := !ty.isAnyRef && !(nm.endsWith "__mvin") &&
+      let isRaii := !ty.isAnyRef && !(nm.endsWith "__mvin") && !(nm.endsWith "__cpin") &&
         (classNameOfQualType? st.sym ty).any fun cls =>
           (st.sym.classes.get? cls).any (·.needsDtor)
       let env' := if isRaii then env.insert nm .live else env.erase nm
@@ -1860,7 +1862,7 @@ def pruneBodyDtors (sym : SymbolTable) (params : List ParamDecl)
   let initEnv : MoveEnv := params.foldl (fun m p =>
     match p.name with
     | some pnm =>
-      let isRaii := !p.ty.isAnyRef && !(pnm.endsWith "__mvin") &&
+      let isRaii := !p.ty.isAnyRef && !(pnm.endsWith "__mvin") && !(pnm.endsWith "__cpin") &&
         (classNameOfQualType? sym p.ty).any fun cls =>
           (sym.classes.get? cls).any (·.needsDtor)
       if isRaii then m.insert pnm .live else m
@@ -1880,10 +1882,64 @@ def pruneBodyDtors (sym : SymbolTable) (params : List ParamDecl)
   let paramAliveDecls : List CppStmt := params.filterMap fun p =>
     match p.name with
     | some pnm =>
-      if !(pnm.endsWith "__mvin") && st.needsAliveVar.contains pnm then
+      if !(pnm.endsWith "__mvin") && !(pnm.endsWith "__cpin") && st.needsAliveVar.contains pnm then
         some (.decl (QualType.plain .bool) (aliveFlagName pnm) (.expr (.boolLit true)))
       else none
     | none => none
   return paramAliveDecls ++ finalizeAliveMarkers st.needsAliveVar body1
+
+/-- Resolve parameter/return types on in-class `operator=` declarations in `cd`. -/
+def resolveAssignOpsInCls (sym : SymbolTable) (cd : ClassDecl) :
+    Except String ClassDecl := do
+  let some ci := sym.classes.get? cd.name | return cd
+  let us := (sym.activeUsings ci.nsPath).merge { typeAliases := ci.typeAliases }
+  let aops' ← cd.assignOps.mapM fun aop => do
+    let rRet ← resolveTypeInScope sym ci.nsPath us aop.retTy
+    let rParamTy ← resolveTypeInScope sym ci.nsPath us aop.param.ty
+    pure { aop with retTy := rRet, param := { aop.param with ty := rParamTy } }
+  pure { cd with assignOps := aops' }
+
+/-- Emit polymorphic `__vtag` assignment for derived class `ci` after `__base` initialization. -/
+def emitDerivedVtagStmt (sym : SymbolTable) (ci : ClassInfo) (dstExpr : CppExpr)
+    (dstIsMem : Bool) : List CppStmt :=
+  if !ci.isPolymorphic || !dstIsMem then []
+  else match ci.vtag, ci.polyRoot with
+    | some vt, some root =>
+      let depth := (baseChainDepth sym ci.canonName root).getD 1
+      let rec mkVtagLv (d : Nat) : CppLVal :=
+        match dstExpr with
+        | .thisExpr =>
+          if d == 0 then .arrow .thisExpr "__vtag"
+          else
+            let b0 := CppLVal.arrow .thisExpr "__base"
+            let bk := (List.range (d - 1)).foldl (fun acc _ => .dot acc "__base") b0
+            .dot bk "__vtag"
+        | _ =>
+          match exprToMoveLVal? dstExpr with
+          | some baseLv =>
+            let bk := (List.range d).foldl (fun acc _ => .dot acc "__base") baseLv
+            .dot bk "__vtag"
+          | none => .arrow .thisExpr "__vtag"
+      [.assign (mkVtagLv depth) none (.intLit (Int.ofNat vt) .u true)]
+    | _, _ => []
+
+/-- Post-RAII pass: suppresses RAII destructor calls on statically moved-from locals (`0` overhead)
+and guards destructor calls on conditionally moved-from locals (`if (__cpp_alive_x)`). -/
+def pruneMovedDtors (sym : SymbolTable) (unit : CppUnit) : CppUnit :=
+  let decls' := unit.decls.map fun
+    | .fnDecl fd =>
+      .fnDecl { fd with body := fd.body.map (pruneBodyDtors sym fd.params) }
+    | .classDecl cd =>
+      if cd.isForwardDecl then .classDecl cd
+      else
+        let meths' := cd.methods.map fun m =>
+          { m with body := m.body.map (pruneBodyDtors sym m.params) }
+        let ctors' := cd.ctors.map fun c =>
+          { c with body := c.body.map (pruneBodyDtors sym c.params) }
+        let dtor' := cd.dtor.map fun dt =>
+          { dt with body := dt.body.map (pruneBodyDtors sym []) }
+        .classDecl { cd with methods := meths', ctors := ctors', dtor := dtor' }
+    | other => other
+  { decls := decls' }
 
 end LeanQbe.T.Frontend.C0.Cpp

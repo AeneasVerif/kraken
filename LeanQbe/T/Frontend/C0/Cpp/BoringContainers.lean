@@ -1755,15 +1755,13 @@ private def monoDecl (d : CppDecl) : MonoM CppDecl := do
     let d' ← if withDef then p.defaultVal.mapM (monoExpr curNs usings) else pure p.defaultVal
     pure { p with ty := ← ensureBoringType curNs usings p.ty, defaultVal := d' }
   let clsNsUs (cls : String) : List String × ScopeUsings :=
-    let curNs := (sym.classes.get? cls).map (·.nsPath) |>.getD []
-    (curNs, sym.activeUsings curNs)
+    let ci? := sym.classes.get? cls
+    let curNs := ci?.map (·.nsPath) |>.getD []
+    (curNs, (sym.activeUsings curNs).merge { typeAliases := ci?.map (·.typeAliases) |>.getD {} })
   match d with
   | .classDecl cd =>
     if cd.isForwardDecl then return d
-    let ci? := sym.classes.get? cd.name
-    let curNs := ci?.map (·.nsPath) |>.getD []
-    let usings :=
-      (sym.activeUsings curNs).merge { typeAliases := ci?.map (·.typeAliases) |>.getD {} }
+    let (curNs, usings) := clsNsUs cd.name
     let fields' ← cd.fields.mapM fun f => do
       pure { f with ty := ← ensureBoringType curNs usings f.ty }
     let fDefs' ← cd.fieldDefaults.mapM fun (nm, e) => do
@@ -1794,10 +1792,11 @@ private def monoDecl (d : CppDecl) : MonoM CppDecl := do
       methods := meths', assignOps := aops', operators := ops', dtor := dtor'
     })
   | .fnDecl fd =>
-    let curNs := match fd.qualClass with
-      | some [clsCanon] => (sym.classes.get? clsCanon).map (·.nsPath) |>.getD []
-      | _ => sym.fnEnclosingNs.getD fd.name []
-    let usings := sym.fnScopeUsings.getD fd.name (sym.activeUsings curNs)
+    let (curNs, usings) := match fd.qualClass with
+      | some [clsCanon] => clsNsUs clsCanon
+      | _ =>
+        let ns := sym.fnEnclosingNs.getD fd.name []
+        (ns, sym.fnScopeUsings.getD fd.name (sym.activeUsings ns))
     let ps ← fd.params.mapM (monoP curNs usings true)
     let b ← monoBodyWithParams curNs usings ps fd.body
     let restoredName := if fd.qualClass.isSome || fd.isExternC then fd.name
@@ -2073,14 +2072,14 @@ private def checkBoringAssignTarget (sym : SymbolTable) (dstTy : QualType) (op? 
     (tr : TypedExpr) (ctxDesc : String) : Except String Unit := do
   if let some cls := classNameOfQualType? sym dstTy.stripRef then
     if let some ci := sym.classes.get? cls then
-      if ci.isMoveOnly || ci.hasDeletedCopyAssign || ci.needsDtor || ci.hasMoveAssign then
-        if op?.isSome then
-          throw s!"{ctxDesc}: compound assignment is disallowed on '{cls}'"
+      let cpAss := (ci.kind matches .regHandle _) && ci.hasCopyAssign
+      if ci.isMoveOnly || ci.hasDeletedCopyAssign || ci.needsDtor || ci.hasMoveAssign || cpAss then
+        if op?.isSome then throw s!"{ctxDesc}: compound assignment is disallowed on '{cls}'"
         if tr.isLVal then
-          if ci.isMoveOnly || ci.hasDeletedCopyAssign || ci.needsDtor then
+          if !cpAss && (ci.isMoveOnly || ci.hasDeletedCopyAssign || ci.needsDtor) then
             throw (s!"{ctxDesc}: cannot copy-assign move-only type '{ppQualType dstTy}' " ++
               "(copy assignment is deleted; use std::move(...))")
-        else
+        else if !cpAss then
           if (ci.isMoveOnly || ci.needsDtor) && tr.ty.stripRef.isConst then
             throw s!"{ctxDesc}: cannot move-assign from const '{ppQualType tr.ty}'"
           if (ci.isMoveOnly || ci.needsDtor) && !ci.hasMoveAssign then

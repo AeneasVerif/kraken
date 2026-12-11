@@ -478,6 +478,7 @@ structure CheckCtx : Type where
   locals : List LocalVarInfo := []
   frozenLocals : Std.HashMap String String := {}
   addrTakenLocals : Std.HashSet String := {}
+  promoteScalarAddr : Bool := true
   deriving Inhabited
 
 def CheckCtx.lookupLocal (ctx : CheckCtx) (nm : String) : Option LocalVarInfo :=
@@ -782,18 +783,20 @@ def checkValueInitMoveCopy (sym : SymbolTable) (dstTy : QualType) (src : TypedEx
   if let some cls := cls? then
     if let some ci := sym.classes.get? cls then
       let needsDtor := ci.hasUserDtor || ci.hasSubobjDtor || ci.hasVirtualDtor
+      let copyableReg := (ci.kind matches .regHandle _) && ci.hasCopyCtor
       let hasDelCopy := ci.ctors.any fun c =>
         c.isDeleted && c.params.length == 1 && !c.params.head!.ty.isRValRef
-      let nonCopy := ci.isMoveOnly || needsDtor || hasDelCopy
+      let nonCopy := !copyableReg && (ci.isMoveOnly || needsDtor || hasDelCopy)
       if src.isLVal then
-        if needsDtor && !ci.hasMoveCtor && !ci.isMoveOnly then
-          throw (s!"{ctxDesc}: class '{cls}' has a destructor and is non-copyable in C++0 " ++
-            "(pass by 'T &' / 'T *' instead of copying by value)")
-        if hasDelCopy && !ci.hasMoveCtor && !ci.isMoveOnly then
-          throw s!"{ctxDesc}: class '{cls}' has a deleted copy constructor and cannot be copied"
-        if nonCopy then
-          throw (s!"{ctxDesc}: cannot copy move-only type '{cls}' " ++
-            "(copy constructor is deleted; use std::move(...))")
+        if !copyableReg then
+          if needsDtor && !ci.hasMoveCtor && !ci.isMoveOnly then
+            throw (s!"{ctxDesc}: class '{cls}' has a destructor and is non-copyable in C++0 " ++
+              "(pass by 'T &' / 'T *' instead of copying by value)")
+          if hasDelCopy && !ci.hasMoveCtor && !ci.isMoveOnly then
+            throw s!"{ctxDesc}: class '{cls}' has a deleted copy constructor and cannot be copied"
+          if nonCopy then
+            throw (s!"{ctxDesc}: cannot copy move-only type '{cls}' " ++
+              "(copy constructor is deleted; use std::move(...))")
       else
         if nonCopy && src.ty.stripRef.isConst then
           throw s!"{ctxDesc}: cannot move from const '{cls}'"
@@ -813,17 +816,20 @@ def checkValueAssignMoveCopy (sym : SymbolTable) (dstTy : QualType) (op? : Optio
   if let some cls := cls? then
     if let some ci := sym.classes.get? cls then
       let needsDtor := ci.hasUserDtor || ci.hasSubobjDtor || ci.hasVirtualDtor
-      if ci.isMoveOnly || ci.hasDeletedCopyAssign || needsDtor || ci.hasMoveAssign then
+      let copyAssignReg := (ci.kind matches .regHandle _) && ci.hasCopyAssign
+      if ci.isMoveOnly || ci.hasDeletedCopyAssign || needsDtor || ci.hasMoveAssign ||
+          copyAssignReg then
         if op?.isSome then
           throw s!"{ctxDesc}: compound assignment is disallowed on '{cls}'"
         if src.isLVal then
-          if needsDtor && !ci.hasMoveAssign && !ci.isMoveOnly then
-            throw (s!"{ctxDesc}: class '{cls}' has a destructor and is non-copyable in C++0 " ++
-              "(pass by 'T &' / 'T *' instead of copying by value)")
-          if ci.isMoveOnly || ci.hasDeletedCopyAssign || needsDtor then
-            throw (s!"{ctxDesc}: cannot copy-assign move-only type '{cls}' " ++
-              "(copy assignment is deleted; use std::move(...))")
-        else
+          if !copyAssignReg then
+            if needsDtor && !ci.hasMoveAssign && !ci.isMoveOnly then
+              throw (s!"{ctxDesc}: class '{cls}' has a destructor and is non-copyable in C++0 " ++
+                "(pass by 'T &' / 'T *' instead of copying by value)")
+            if ci.isMoveOnly || ci.hasDeletedCopyAssign || needsDtor then
+              throw (s!"{ctxDesc}: cannot copy-assign move-only type '{cls}' " ++
+                "(copy assignment is deleted; use std::move(...))")
+        else if !copyAssignReg then
           if (ci.isMoveOnly || needsDtor) && src.ty.stripRef.isConst then
             throw s!"{ctxDesc}: cannot move-assign from const '{cls}'"
           if (ci.isMoveOnly || needsDtor) && !ci.hasMoveAssign then
@@ -1010,7 +1016,8 @@ private partial def isLocalNonMemRef (ctx : CheckCtx) : CppExpr → Option Strin
   | .var nm =>
     match ctx.lookupLocal nm with
     | some lv =>
-      if !lv.isParam && (!lv.ty.isRef || !lv.isMemBacked || lv.pointsToLocal) then some nm
+      if (!lv.isParam || !lv.ty.isRef) && (!lv.ty.isRef || !lv.isMemBacked || lv.pointsToLocal) then
+        some nm
       else none
     | none => none
   | .field base _ => isLocalNonMemRef ctx base
@@ -1720,8 +1727,9 @@ mutual
           else if localConstRefIsMemBacked ctx.sym ti.expr ti.isMemBacked then true
           else refAbiOf ctx.sym true false inner.ty == .memPtr
         | _ =>
-          isMemOnlyStackQualTy ctx.sym deduced ||
-            ((cppClassOfType? ctx.sym deduced.ty).isSome && ctx.addrTakenLocals.contains nm)
+          let canProm := if ctx.promoteScalarAddr then isPromotableLocalQualTy ctx.sym deduced
+            else (cppClassOfType? ctx.sym deduced.ty).isSome
+          isMemOnlyStackQualTy ctx.sym deduced || (canProm && ctx.addrTakenLocals.contains nm)
       let cval? :=
         if deduced.isConst && !deduced.isRef && (isIntCppTy deduced.ty ||
             (scopedEnumInfo? ctx.sym deduced.ty).isSome) then
@@ -1808,8 +1816,9 @@ mutual
                 refAbiOf ctx.sym true false inner.ty == .memPtr
             | none => refAbiOf ctx.sym inner.isConst false inner.ty == .memPtr
         | _ =>
-          isMemOnlyStackQualTy ctx.sym rty ||
-            ((cppClassOfType? ctx.sym rty.ty).isSome && ctx.addrTakenLocals.contains nm)
+          let canProm := if ctx.promoteScalarAddr then isPromotableLocalQualTy ctx.sym rty
+            else (cppClassOfType? ctx.sym rty.ty).isSome
+          isMemOnlyStackQualTy ctx.sym rty || (canProm && ctx.addrTakenLocals.contains nm)
       let ptsLoc := rty.isRef && (teOpt.bind fun te => isLocalNonMemRef ctx te.expr).isSome
       let lv : LocalVarInfo := {
         name := nm, ty := rty, isLVal := true, isMemBacked := isMem
@@ -1982,8 +1991,8 @@ mutual
 end
 
 /-- Pass 3 entry point: type-check and resolve all function bodies in `unit` bottom-up. -/
-def checkAndResolveBodies (hooks : ResolveHooks := {}) (sym : SymbolTable) (unit : CppUnit) :
-    Except String CppUnit := do
+def checkAndResolveBodies (hooks : ResolveHooks := {}) (sym : SymbolTable) (unit : CppUnit)
+    (promoteScalarAddr : Bool := true) : Except String CppUnit := do
   let decls' ← unit.decls.mapM fun d =>
     match d with
     | .fnDecl fd => do
@@ -1992,6 +2001,7 @@ def checkAndResolveBodies (hooks : ResolveHooks := {}) (sym : SymbolTable) (unit
       | some body =>
         let curNs := sym.fnEnclosingNs.getD fd.name []
         let curUsings := sym.fnScopeUsings.getD fd.name (sym.activeUsings curNs)
+        let addrTaken := collectAddrTakenInStmts sym body
         let mut initLocals : List LocalVarInfo := []
         for idx in [:fd.params.length] do
           let p := fd.params[idx]!
@@ -1999,13 +2009,14 @@ def checkAndResolveBodies (hooks : ResolveHooks := {}) (sym : SymbolTable) (unit
             | throw s!"function '{fd.name}' definition requires named parameters"
           let isMem := match p.ty.ty with
             | .ref inner => fnParamRefAbiAt sym fd.name idx inner == .memPtr
-            | _ => false
+            | _ =>
+              promoteScalarAddr && isPromotableLocalQualTy sym p.ty && addrTaken.contains pnm
           initLocals := {
             name := pnm, ty := p.ty, isLVal := true, isMemBacked := isMem, isParam := true
           } :: initLocals
         let ctx : CheckCtx := {
           sym, curNs, curUsings, retTy := fd.retTy, locals := initLocals
-          addrTakenLocals := collectAddrTakenInStmts sym body
+          addrTakenLocals := addrTaken, promoteScalarAddr
         }
         let (body', _) ← checkStmtList hooks ctx body
         pure (.fnDecl { fd with body := some body' })
@@ -2295,7 +2306,7 @@ mutual
         | .ctorArgs _ => throw s!"unlowered constructor init for '{nm}'"
       let isMemLoc := abi?.isNone &&
         (isMemOnlyStackQualTy ctx.sym ty ||
-          ((cppClassOfType? ctx.sym ty.ty).isSome && ctx.addrTakenLocals.contains nm))
+          (isPromotableLocalQualTy ctx.sym ty && ctx.addrTakenLocals.contains nm))
       pure (.decl c0ty nm c0Init, ctx.pushVar nm abi? isMemLoc)
     | .assign lv op? rhs =>
       pure (.assign (← lowerLValToC0 ctx lv) op? (← lowerExprToC0 ctx rhs), ctx)
@@ -2426,8 +2437,12 @@ def lowerRefsAndEmitC0 (sym : SymbolTable) (unit : CppUnit) : Except String Tran
           match nm? with
           | some nm => pure (t, nm)
           | none => throw s!"function '{fd.name}' definition requires named parameters"
+        let addrTaken := collectAddrTakenInStmts sym body false
+        let varMemLocals := fd.params.filterMap fun p =>
+          p.name.map fun nm =>
+            (nm, !p.ty.isAnyRef && isPromotableLocalQualTy sym p.ty && addrTaken.contains nm)
         let rctx : LowerRefCtx := {
-          sym, varAbis, addrTakenLocals := collectAddrTakenInStmts sym body false
+          sym, varAbis, varMemLocals, addrTakenLocals := addrTaken
           retIsMemRef := fd.retTy.isRef, retC0Ty := retC0
         }
         let (c0Body, _) ← lowerStmtListToC0 rctx body
@@ -2468,7 +2483,7 @@ def compileCpp0Core (src : String) (headers : Std.HashMap String String := {})
   let unit0 ← parseCpp0 src headers
   let (unit1, sym0) ← resolveNamespacesAndCollect unit0
   let sym := populateAliasReinterpretInfo sym0 unit1
-  let unit3 ← checkAndResolveBodies hooks sym unit1
+  let unit3 ← checkAndResolveBodies hooks sym unit1 (promoteScalarAddr := false)
   lowerRefsAndEmitC0 sym unit3
 
 end LeanQbe.T.Frontend.C0.Cpp
