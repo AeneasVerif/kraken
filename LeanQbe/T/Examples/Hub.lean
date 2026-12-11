@@ -1637,6 +1637,9 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0ImageDataTypes
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0ProofKit
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0RomGmp
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0RustEntryPolicyProof
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Sha512CodeCert
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Sha512Kit
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Sha512PartCert
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0SiliconBridge
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Specs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0ValidateGates
