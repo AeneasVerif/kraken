@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.CondThreadOptLemmas0
+import LeanQbe.T.FlatLemmas
 import LeanQbe.T.OptUtilLemmas
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.WPLemmas
@@ -164,7 +165,7 @@ public theorem pcStep_rel {G' : Ctx V₁ V₂} {G : Ctx (PVal V₁) (PVal V₂)}
     dsimp only [pcStepAux]
     rw [pRelArg_pFKey_eq hG ha]
     by_cases hm : m ≤ n
-    · simp only [hm, ↓reduceDIte]
+    · rw [dite_eq_left hm, dite_eq_left hm]
       cases pFKey _ with
       | some sk =>
         exact .emit (.mk _ (.cons (argRel_pRel hG ha).1 .nil))
@@ -172,7 +173,7 @@ public theorem pcStep_rel {G' : Ctx V₁ V₂} {G : Ctx (PVal V₁) (PVal V₂)}
       | none =>
         exact .emit (.mk _ (.cons (argRel_pRel hG ha).1 .nil))
           fun xs₁ xs₂ => trel_freshPVals_rel xs₁ xs₂ next
-    · simp only [hm, ↓reduceDIte]
+    · rw [dite_eq_right hm, dite_eq_right hm]
       exact .emit (.mk _ (.cons (argRel_pRel hG ha).1 .nil))
         fun xs₁ xs₂ => trel_freshPVals_rel xs₁ xs₂ next
   | sext m n =>
@@ -180,7 +181,7 @@ public theorem pcStep_rel {G' : Ctx V₁ V₂} {G : Ctx (PVal V₁) (PVal V₂)}
     dsimp only [pcStepAux]
     rw [pRelArg_pFKey_eq hG ha]
     by_cases hm : m ≤ n
-    · simp only [hm, ↓reduceDIte]
+    · rw [dite_eq_left hm, dite_eq_left hm]
       cases pFKey _ with
       | some sk =>
         exact .emit (.mk _ (.cons (argRel_pRel hG ha).1 .nil))
@@ -188,7 +189,7 @@ public theorem pcStep_rel {G' : Ctx V₁ V₂} {G : Ctx (PVal V₁) (PVal V₂)}
       | none =>
         exact .emit (.mk _ (.cons (argRel_pRel hG ha).1 .nil))
           fun xs₁ xs₂ => trel_freshPVals_rel xs₁ xs₂ next
-    · simp only [hm, ↓reduceDIte]
+    · rw [dite_eq_right hm, dite_eq_right hm]
       exact .emit (.mk _ (.cons (argRel_pRel hG ha).1 .nil))
         fun xs₁ xs₂ => trel_freshPVals_rel xs₁ xs₂ next
   | cmp o t m h =>
