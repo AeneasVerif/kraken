@@ -1611,6 +1611,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CurveBase
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CurveClosed
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CurveOps
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CurveProof
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519FieldPrime
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519GatesProof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519MulPhase1
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519MulProof
@@ -1622,6 +1623,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Tier1Byte
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Tier1MemProof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Tier1PointsProof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Tier1Proof
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519VerifyMath
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0EntryAndTrapsProof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0EraseSecretsProof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0HashAndKatProof
