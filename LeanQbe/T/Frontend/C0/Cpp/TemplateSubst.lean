@@ -103,8 +103,7 @@ def mkRefCollapsed (isRVal : Bool) (inner : QualType) : QualType :=
   | _ => QualType.plain (if isRVal then .rvalRef inner else .ref inner)
 
 private def selfClassTag (instPath : List String) (isUnion : Bool) : CppType :=
-  let isG := instPath.length > 1
-  if isUnion then .unionTag instPath isG else .structTag instPath isG
+  if isUnion then .unionTag instPath true else .structTag instPath true
 
 private def isEnvSelfName (env : SubstEnv) (nm : String) : Option (List String × Bool) :=
   match env.selfClass? with
@@ -117,7 +116,7 @@ private def dedupStrings (xs : List String) : List String :=
 mutual
   private partial def collectPacksQualType (env : SubstEnv) (qt : QualType) : List String :=
     match qt.ty with
-    | .void | .bool | .int _ _ | .f64 | .auto | .nullptrTy | .enumTag _ _ => []
+    | .void | .bool | .int _ _ | .f64 | .auto | .nullptrTy => []
     | .ptr e | .ref e | .rvalRef e | .array e _ | .optional e | .span e
     | .uniquePtr e | .boringArray e | .inplaceVector e _ => collectPacksQualType env e
     | .arrayExpr e lenE => collectPacksQualType env e ++ collectPacksExpr env lenE
@@ -130,9 +129,10 @@ mutual
       flds.foldl (fun acc f =>
         acc ++ collectPacksQualType env f.ty ++
           (match f.bitWidthExpr with | some e => collectPacksExpr env e | none => [])) []
-    | .named (head :: _) false | .structTag (head :: _) false | .unionTag (head :: _) false =>
+    | .named (head :: _) false | .structTag (head :: _) false
+    | .unionTag (head :: _) false | .enumTag (head :: _) false =>
       if env.typePackMap.contains head then [head] else []
-    | .named _ _ | .structTag _ _ | .unionTag _ _ => []
+    | .named _ _ | .structTag _ _ | .unionTag _ _ | .enumTag _ _ => []
     | .templateApp _ _ args _ =>
       args.foldl (fun acc a => acc ++ collectPacksTemplateArg env a) []
 
@@ -266,7 +266,7 @@ private def rewriteDependentTemplatePath (env : SubstEnv) (path : List String)
         let rStr := String.intercalate "::" rest
         throw s!"cannot access nested template '::{rStr}' on non-class type {repr other}"
     if let some (instPath, _) := isEnvSelfName env head then
-      return (instPath ++ rest, instPath.length > 1)
+      return (instPath ++ rest, true)
     pure (path, false)
   | [] => pure (path, false)
 
@@ -349,7 +349,7 @@ mutual
               throw (s!"cannot access nested type '::{String.intercalate "::" rest}' " ++
                 s!"on non-class type {repr other}")
           if let some (instPath, _) := isEnvSelfName env head then
-            return { ty := .named (instPath ++ rest) (instPath.length > 1), isConst := qt.isConst }
+            return { ty := .named (instPath ++ rest) true, isConst := qt.isConst }
           pure qt
         | [] => pure qt
       else pure qt
@@ -364,18 +364,77 @@ mutual
           if let some (instPath, isUnion) := isEnvSelfName env nm then
             return { ty := selfClassTag instPath isUnion, isConst := qt.isConst }
           pure qt
-        | _ => pure qt
+        | head :: rest =>
+          if env.typePackMap.contains head then
+            throw s!"unexpanded type parameter pack '{head}' (use '...' or 'sizeof...')"
+          if let some sub := env.typeMap.get? head then
+            match sub.ty with
+            | .structTag p g | .named p g | .unionTag p g | .enumTag p g =>
+              return { ty := .structTag (p ++ rest) g, isConst := qt.isConst }
+            | .templateApp tp tg targs ttail =>
+              return { ty := .templateApp tp tg targs (ttail ++ rest), isConst := qt.isConst }
+            | other =>
+              throw (s!"cannot access nested type '::{String.intercalate "::" rest}' " ++
+                s!"on non-class type {repr other}")
+          if let some (instPath, _) := isEnvSelfName env head then
+            return { ty := .structTag (instPath ++ rest) true, isConst := qt.isConst }
+          pure qt
+        | [] => pure qt
       else pure qt
     | .unionTag path isG =>
       if !isG then
         match path with
         | [nm] =>
+          if env.typePackMap.contains nm then
+            throw s!"unexpanded type parameter pack '{nm}' (use '...' or 'sizeof...')"
+          if let some sub := env.typeMap.get? nm then
+            return composeQual qt.isConst sub
           if let some (instPath, isUnion) := isEnvSelfName env nm then
             return { ty := selfClassTag instPath isUnion, isConst := qt.isConst }
           pure qt
-        | _ => pure qt
+        | head :: rest =>
+          if env.typePackMap.contains head then
+            throw s!"unexpanded type parameter pack '{head}' (use '...' or 'sizeof...')"
+          if let some sub := env.typeMap.get? head then
+            match sub.ty with
+            | .structTag p g | .named p g | .unionTag p g | .enumTag p g =>
+              return { ty := .unionTag (p ++ rest) g, isConst := qt.isConst }
+            | .templateApp tp tg targs ttail =>
+              return { ty := .templateApp tp tg targs (ttail ++ rest), isConst := qt.isConst }
+            | other =>
+              throw (s!"cannot access nested type '::{String.intercalate "::" rest}' " ++
+                s!"on non-class type {repr other}")
+          if let some (instPath, _) := isEnvSelfName env head then
+            return { ty := .unionTag (instPath ++ rest) true, isConst := qt.isConst }
+          pure qt
+        | [] => pure qt
       else pure qt
-    | .enumTag _ _ => pure qt
+    | .enumTag path isG =>
+      if !isG then
+        match path with
+        | [nm] =>
+          if env.typePackMap.contains nm then
+            throw s!"unexpanded type parameter pack '{nm}' (use '...' or 'sizeof...')"
+          if let some sub := env.typeMap.get? nm then
+            return composeQual qt.isConst sub
+          pure qt
+        | head :: rest =>
+          if env.typePackMap.contains head then
+            throw s!"unexpanded type parameter pack '{head}' (use '...' or 'sizeof...')"
+          if let some sub := env.typeMap.get? head then
+            match sub.ty with
+            | .structTag p g | .named p g | .unionTag p g | .enumTag p g =>
+              return { ty := .enumTag (p ++ rest) g, isConst := qt.isConst }
+            | .templateApp tp tg targs ttail =>
+              return { ty := .templateApp tp tg targs (ttail ++ rest), isConst := qt.isConst }
+            | other =>
+              throw (s!"cannot access nested type '::{String.intercalate "::" rest}' " ++
+                s!"on non-class type {repr other}")
+          if let some (instPath, _) := isEnvSelfName env head then
+            return { ty := .enumTag (instPath ++ rest) true, isConst := qt.isConst }
+          pure qt
+        | [] => pure qt
+      else pure qt
     | .templateApp path isG args tail =>
       let (path', isG') ← rewriteDependentTemplatePath env path isG
       let args' ← substTemplateArgList env args
@@ -545,7 +604,7 @@ mutual
                 throw (s!"cannot access member '::{String.intercalate "::" rest}' " ++
                   s!"on non-class type {repr other}")
             if let some (instPath, _) := isEnvSelfName env head then
-              return .qualVar (instPath ++ rest) (instPath.length > 1)
+              return .qualVar (instPath ++ rest) true
           pure e
         | [] => pure e
       else pure e
@@ -599,7 +658,7 @@ mutual
               let mStr := String.intercalate "::" rest
               throw s!"cannot call '::{mStr}' on non-class type {repr other}"
           if let some (instPath, _) := isEnvSelfName env head then
-            return .call (instPath ++ rest) (instPath.length > 1) args'
+            return .call (instPath ++ rest) true args'
           pure (.call path false args')
         | [] => pure (.call path false args')
       else pure (.call path true args')
@@ -792,7 +851,29 @@ mutual
         | .lval lv => tgts' := tgts' ++ [.lval (← substLVal cur lv)]
         | .discard => tgts' := tgts' ++ [.discard]
       let args' ← substExprList env args
-      pure (.callStmt tgts' fn isG args', cur)
+      let (fn', isG') ←
+        if isG then pure (fn, true)
+        else match fn with
+        | [nm] =>
+          if let some (.var realNm) := env.exprMap.get? nm then
+            pure ([realNm], false)
+          else if env.exprPackMap.contains nm then
+            throw s!"unexpanded parameter pack '{nm}' in call statement"
+          else pure (fn, false)
+        | head :: rest =>
+          if env.typePackMap.contains head then
+            throw s!"unexpanded type parameter pack '{head}' in call statement"
+          else if let some sub := env.typeMap.get? head then
+            match sub.ty with
+            | .structTag p g | .named p g | .unionTag p g => pure (p ++ rest, g)
+            | other =>
+              let mStr := String.intercalate "::" rest
+              throw s!"cannot call '::{mStr}' on non-class type {repr other}"
+          else if let some (instPath, _) := isEnvSelfName env head then
+            pure (instPath ++ rest, true)
+          else pure (fn, false)
+        | [] => pure (fn, false)
+      pure (.callStmt tgts' fn' isG' args', cur)
     | .ifStmt c t e? =>
       let c' ← substExpr env c
       let (t', _) ← substStmt env t
@@ -868,13 +949,13 @@ def substParamList (env : SubstEnv) (params : List ParamDecl) :
   let mut out : List ParamDecl := []
   for p in params do
     if p.isPack then
-      let packs := dedupStrings (collectPacksQualType env p.ty)
+      let packs := dedupStrings (collectPacksQualType cur p.ty)
       if packs.isEmpty then
         throw "function parameter pack does not reference any template parameter pack"
-      let n ← checkPackLengths env packs
+      let n ← checkPackLengths cur packs
       let mut packVars : List CppExpr := []
       for i in [:n] do
-        let ei ← envForPackIndex env packs i
+        let ei ← envForPackIndex cur packs i
         let ty_i ← substQualType ei p.ty
         let nm_i := p.name.map fun pnm => s!"__pack_{pnm}_{i}"
         out := out ++ [{ p with ty := ty_i, name := nm_i, defaultVal := none, isPack := false }]
@@ -884,7 +965,7 @@ def substParamList (env : SubstEnv) (params : List ParamDecl) :
       if let some pnm := p.name then
         cur := { cur.shadowVal pnm with exprPackMap := cur.exprPackMap.insert pnm packVars }
     else
-      let ty' ← substQualType env p.ty
+      let ty' ← substQualType cur p.ty
       let def'? ← p.defaultVal.mapM (substExpr cur)
       out := out ++ [{ p with ty := ty', defaultVal := def'? }]
       if let some nm := p.name then
@@ -974,7 +1055,7 @@ private def substBasePath (env : SubstEnv) (isG : Bool) (path : List String)
         | other =>
           throw s!"cannot inherit from non-class type {repr other}"
       else if let some (instPath, _) := isEnvSelfName env nm then
-        pure (instPath.length > 1, instPath, none, none)
+        pure (true, instPath, none, none)
       else
         pure (false, path, none, none)
     | head :: rest =>
@@ -987,7 +1068,7 @@ private def substBasePath (env : SubstEnv) (isG : Bool) (path : List String)
         | other =>
           throw s!"cannot inherit from nested type on non-class {repr other}"
       else if let some (instPath, _) := isEnvSelfName env head then
-        pure (instPath.length > 1, instPath ++ rest, none, none)
+        pure (true, instPath ++ rest, none, none)
       else
         pure (false, path, none, none)
     | [] => pure (false, path, none, none)
@@ -1043,19 +1124,18 @@ partial def substClassDecl (env : SubstEnv) (instLocalName : String) (cd : Class
   for nd in cd.nestedDecls do
     match nd with
     | .classDecl subCd =>
-      let subBase := match curClsEnv.selfClass? with
+      let shadowed := curClsEnv.shadowType subCd.name
+      let subEnv := match curClsEnv.selfClass? with
         | some (outerRaw, outerInst, outerUnion) =>
           let withOuter :=
             if outerRaw != subCd.name then
-              { curClsEnv with
-                typeMap := curClsEnv.typeMap.insert outerRaw
+              { shadowed with
+                typeMap := shadowed.typeMap.insert outerRaw
                   (QualType.plain (selfClassTag outerInst outerUnion)) }
-            else curClsEnv
+            else shadowed
           { withOuter with
             selfClass? := some (subCd.name, outerInst ++ [subCd.name], subCd.isUnion) }
-        | none =>
-          { curClsEnv with selfClass? := some (subCd.name, [subCd.name], subCd.isUnion) }
-      let subEnv := subBase.shadowType subCd.name
+        | none => shadowed
       nestedDecls' := nestedDecls' ++ [.classDecl (← substClassDecl subEnv subCd.name subCd)]
       curClsEnv := curClsEnv.shadowType subCd.name
     | .enumDecl ed =>
@@ -1081,13 +1161,12 @@ partial def substClassDecl (env : SubstEnv) (instLocalName : String) (cd : Class
     let init' ← substExpr curClsEnv c.init
     consts' := consts' ++ [{ c with ty := ty', init := init' }]
     curClsEnv := curClsEnv.shadowVal c.name
-  -- Substitute fields and defaults (respecting nested typedef shadowing)
+  -- Substitute fields, then shadow member field names BEFORE field defaults and methods
   let fields' ← cd.fields.mapM (substFieldDecl curClsEnv)
-  let fieldDefaults' ← cd.fieldDefaults.mapM fun (nm, e) => do
-    pure (nm, ← substExpr curClsEnv e)
-  -- Shadow member field names in method/ctor/dtor bodies
   let memberEnv := fields'.foldl (fun acc f =>
     match f.name with | some nm => acc.shadowVal nm | none => acc) curClsEnv
+  let fieldDefaults' ← cd.fieldDefaults.mapM fun (nm, e) => do
+    pure (nm, ← substExpr memberEnv e)
   let staticAsserts' ← cd.staticAsserts.mapM fun (c, msg) => do
     pure (← substExpr curClsEnv c, msg)
   let fieldNames := fields'.filterMap (·.name)
