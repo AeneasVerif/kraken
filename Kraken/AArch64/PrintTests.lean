@@ -70,6 +70,20 @@ def corpus : List String := [
   "prfm pldl1keep, [sp]", "prfm pldl2strm, [x1, #64]", "prfm plil3keep, [x0, :lo12:sym]",
   "prfm pstl1keep, [x0, x2, lsl #3]", "prfm pstl2strm, [x0, x2, sxtx #0]",
   "prfm pldl3strm, [x0, w2, uxtw #3]", "prfm plil1strm, [x0, w2, sxtw #3]",
+  -- Advanced SIMD (NEON)
+  "movi v0.8b, #0", "movi v16.16b, #255", "movi v1.4h, #18", "movi v2.8h, #52, lsl #8",
+  "movi v3.2s, #17, lsl #16", "movi v4.4s, #34, lsl #24", "movi v5.2d, #0x00ff00ff00ff00ff",
+  "dup v0.8b, w1", "dup v1.16b, wzr", "dup v2.4h, w2", "dup v3.8h, w3",
+  "dup v4.2s, w4", "dup v5.4s, w5", "dup v6.2d, x11",
+  "bit v0.8b, v1.8b, v2.8b", "bit v16.16b, v25.16b, v3.16b",
+  "ld1 {v25.2d}, [x1], #16", "ld1 {v26.2d, v27.2d}, [x1], #32",
+  "ld1 {v25.2d, v26.2d, v27.2d, v28.2d}, [x1], #64",
+  "ld1 {v30.8b, v31.8b, v0.8b}, [sp], x2",
+  "st1 {v24.2d}, [x10]", "st1 {v20.2d, v21.2d}, [x10]",
+  "st1 {v16.2d, v17.2d, v18.2d, v19.2d}, [x10], #64",
+  -- data directives and integer arithmetic expressions
+  "str x16, [sp, #8*0]", "ldr x3, [x2, #8*(0+2)]", "ldp x6, x7, [x25, #96+16]",
+  ".byte 1", ".hword 2", ".word 4", ".xword 8", ".quad 0xffffffff00000001, 0, 1",
   "foo:\nbar: ret\n\nbaz:"
 ]
 

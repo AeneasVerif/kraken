@@ -25,19 +25,23 @@ open Lean Kraken.Fuzzer
 
 structure StateSummary where
   regs : List (String × UInt64)
+  vregs : List (String × VRegValue)
   flags : List (String × Bool)
 
 instance : ToJson StateSummary where
   toJson s :=
     let regs := s.regs.map (fun (k, v) => (k, Json.num v.toNat))
+    let vregs := s.vregs.filterMap (fun (k, v) => if v == 0#128 then none else some (k, Json.str (String.ofList (Nat.toDigits 16 v.toNat))))
     let flags := s.flags.map (fun (k, v) => (k, toJson v))
     Json.mkObj [
       ("regs", Json.mkObj regs),
+      ("vregs", Json.mkObj vregs),
       ("flags", Json.mkObj flags)
     ]
 
 def summarize (s : MachineData) : StateSummary :=
   let r := s.regs
+  let v := s.vregs
   let f := s.status
   { regs := [("x0", r.X0), ("x1", r.X1), ("x2", r.X2), ("x3", r.X3),
              ("x4", r.X4), ("x5", r.X5), ("x6", r.X6), ("x7", r.X7),
@@ -47,6 +51,14 @@ def summarize (s : MachineData) : StateSummary :=
              ("x20", r.X20), ("x21", r.X21), ("x22", r.X22), ("x23", r.X23),
              ("x24", r.X24), ("x25", r.X25), ("x26", r.X26), ("x27", r.X27),
              ("x28", r.X28), ("x29", r.X29), ("x30", r.X30), ("sp", r.SP)],
+    vregs := [("v0", v.V0), ("v1", v.V1), ("v2", v.V2), ("v3", v.V3),
+              ("v4", v.V4), ("v5", v.V5), ("v6", v.V6), ("v7", v.V7),
+              ("v8", v.V8), ("v9", v.V9), ("v10", v.V10), ("v11", v.V11),
+              ("v12", v.V12), ("v13", v.V13), ("v14", v.V14), ("v15", v.V15),
+              ("v16", v.V16), ("v17", v.V17), ("v18", v.V18), ("v19", v.V19),
+              ("v20", v.V20), ("v21", v.V21), ("v22", v.V22), ("v23", v.V23),
+              ("v24", v.V24), ("v25", v.V25), ("v26", v.V26), ("v27", v.V27),
+              ("v28", v.V28), ("v29", v.V29), ("v30", v.V30), ("v31", v.V31)],
     flags := [("n", f.n), ("z", f.z), ("c", f.c), ("v", f.v)] }
 
 -- Map the stack at a 16B/256B-aligned address that fits within qemu-aarch64's guest
@@ -120,6 +132,18 @@ instance : Gen ExtRegExpr := ⟨gen_ctors% ExtRegExpr⟩
 instance : Gen MemExtRegExpr := ⟨gen_ctors% MemExtRegExpr⟩
 instance : Gen CondCode := ⟨gen_ctors% CondCode⟩
 instance : Gen PrefetchOp := ⟨gen_ctors% PrefetchOp⟩
+instance : Gen Bool := ⟨pick #[true, false]⟩
+instance : Gen UInt8 := ⟨UInt8.ofNat <$> oneOf #[pick #[0, 1, 0x55, 0xaa, 0xff], nextNat 256]⟩
+instance : Gen VReg := ⟨gen_ctors% VReg⟩
+instance : Gen VecWidth := ⟨gen_ctors% VecWidth⟩
+instance : Gen VecArrange := ⟨gen_ctors% VecArrange⟩
+instance {w} : Gen (VecDupArrange w) where gen := match w with
+  | .W32 => pick #[.B8, .B16, .H4, .H8, .S2, .S4]
+  | .W64 => pure .D2
+instance : Gen MoviWordShift := ⟨gen_ctors% MoviWordShift⟩
+instance : Gen MoviOp := ⟨gen_ctors% MoviOp⟩
+instance : Gen VecListCount := ⟨gen_ctors% VecListCount⟩
+instance : Gen VecPostIndex := ⟨gen_ctors% VecPostIndex⟩
 
 -- Bit positions, bitfield bounds and condition flags are in 0..63.
 instance : Gen Nat := ⟨oneOf #[nextNat 16, nextNat 32, nextNat 64]⟩

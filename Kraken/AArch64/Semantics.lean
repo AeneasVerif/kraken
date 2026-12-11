@@ -135,6 +135,72 @@ structure Reg64s where
   | .low r .W64 => s.setRegOrZr64 r v
   | .low r .W32 => s.setRegOrZr64 r (v.zeroExtend _)
 
+def VRegValue : Type := BitVec 128
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+
+structure VRegs where
+  V0  : VRegValue := 0#128
+  V1  : VRegValue := 0#128
+  V2  : VRegValue := 0#128
+  V3  : VRegValue := 0#128
+  V4  : VRegValue := 0#128
+  V5  : VRegValue := 0#128
+  V6  : VRegValue := 0#128
+  V7  : VRegValue := 0#128
+  V8  : VRegValue := 0#128
+  V9  : VRegValue := 0#128
+  V10 : VRegValue := 0#128
+  V11 : VRegValue := 0#128
+  V12 : VRegValue := 0#128
+  V13 : VRegValue := 0#128
+  V14 : VRegValue := 0#128
+  V15 : VRegValue := 0#128
+  V16 : VRegValue := 0#128
+  V17 : VRegValue := 0#128
+  V18 : VRegValue := 0#128
+  V19 : VRegValue := 0#128
+  V20 : VRegValue := 0#128
+  V21 : VRegValue := 0#128
+  V22 : VRegValue := 0#128
+  V23 : VRegValue := 0#128
+  V24 : VRegValue := 0#128
+  V25 : VRegValue := 0#128
+  V26 : VRegValue := 0#128
+  V27 : VRegValue := 0#128
+  V28 : VRegValue := 0#128
+  V29 : VRegValue := 0#128
+  V30 : VRegValue := 0#128
+  V31 : VRegValue := 0#128
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+
+@[kstep] def VRegs.get (s : VRegs) (r : VReg) : BitVec 128 := match r with
+  |  .V0 =>  s.V0 |  .V1 =>  s.V1 |  .V2 =>  s.V2 |  .V3 =>  s.V3
+  |  .V4 =>  s.V4 |  .V5 =>  s.V5 |  .V6 =>  s.V6 |  .V7 =>  s.V7
+  |  .V8 =>  s.V8 |  .V9 =>  s.V9 | .V10 => s.V10 | .V11 => s.V11
+  | .V12 => s.V12 | .V13 => s.V13 | .V14 => s.V14 | .V15 => s.V15
+  | .V16 => s.V16 | .V17 => s.V17 | .V18 => s.V18 | .V19 => s.V19
+  | .V20 => s.V20 | .V21 => s.V21 | .V22 => s.V22 | .V23 => s.V23
+  | .V24 => s.V24 | .V25 => s.V25 | .V26 => s.V26 | .V27 => s.V27
+  | .V28 => s.V28 | .V29 => s.V29 | .V30 => s.V30 | .V31 => s.V31
+
+@[kstep] def VRegs.set (s : VRegs) (r : VReg) (v : BitVec 128) : VRegs := match r with
+  |  .V0 => { s with  V0 := v } |  .V1 => { s with  V1 := v }
+  |  .V2 => { s with  V2 := v } |  .V3 => { s with  V3 := v }
+  |  .V4 => { s with  V4 := v } |  .V5 => { s with  V5 := v }
+  |  .V6 => { s with  V6 := v } |  .V7 => { s with  V7 := v }
+  |  .V8 => { s with  V8 := v } |  .V9 => { s with  V9 := v }
+  | .V10 => { s with V10 := v } | .V11 => { s with V11 := v }
+  | .V12 => { s with V12 := v } | .V13 => { s with V13 := v }
+  | .V14 => { s with V14 := v } | .V15 => { s with V15 := v }
+  | .V16 => { s with V16 := v } | .V17 => { s with V17 := v }
+  | .V18 => { s with V18 := v } | .V19 => { s with V19 := v }
+  | .V20 => { s with V20 := v } | .V21 => { s with V21 := v }
+  | .V22 => { s with V22 := v } | .V23 => { s with V23 := v }
+  | .V24 => { s with V24 := v } | .V25 => { s with V25 := v }
+  | .V26 => { s with V26 := v } | .V27 => { s with V27 := v }
+  | .V28 => { s with V28 := v } | .V29 => { s with V29 := v }
+  | .V30 => { s with V30 := v } | .V31 => { s with V31 := v }
+
 structure StatusFlags where
   n : Bool
   z : Bool
@@ -144,6 +210,7 @@ structure StatusFlags where
 
 structure MachineData where -- does not include code or program position
   regs : Reg64s := {}
+  vregs : VRegs := {}
   status : StatusFlags := .mk false false false false
   dmem : DataMem := ∅
   deriving Repr, BEq, DecidableEq
@@ -357,6 +424,96 @@ open Kraken (Labels label!)
 
 @[kstep] def MachineData.setRegOrZr (s : MachineData) {w} (r : RegOrZr w) (v : w.type) (ret : MachineData → Effects) : Effects :=
   ret { s with regs := s.regs.setRegOrZr r v }
+
+@[kstep] def MachineData.setVReg (s : MachineData) (r : VReg) (v : BitVec 128) (ret : MachineData → Effects) : Effects :=
+  ret { s with vregs := s.vregs.set r v }
+
+@[kstep] def checkBaseSPAlignment (base : RegOrSp .W64) (s : MachineData) (ok : Unit → Effects) : Effects :=
+  match base with
+  | .SP =>
+    if s.regs.getRegOrSp .SP % 16#64 != 0#64 then
+      .unaligned_sp (s.regs.getRegOrSp .SP)
+    else
+      ok ()
+  | _ => ok ()
+
+@[kstep, simp] def rep64Of8 (b : BitVec 8) : BitVec 64 :=
+  let h := b ++ b
+  let w := h ++ h
+  w ++ w
+
+@[kstep, simp] def rep64Of16 (h : BitVec 16) : BitVec 64 :=
+  let w := h ++ h
+  w ++ w
+
+@[kstep, simp] def rep64Of32 (w : BitVec 32) : BitVec 64 :=
+  w ++ w
+
+@[kstep, simp] def packVec (w : VecWidth) (lo : BitVec 64) : BitVec 128 :=
+  match w with
+  | .W64 => lo.zeroExtend 128
+  | .W128 => lo ++ lo
+
+@[kstep, simp] def MoviOp.eval : MoviOp → BitVec 128
+  | .byte w imm8 => packVec w (rep64Of8 imm8.toBitVec)
+  | .half w imm8 lsl8 =>
+    let lane : BitVec 16 := imm8.toBitVec.zeroExtend 16 <<< (if lsl8 then 8 else 0)
+    packVec w (rep64Of16 lane)
+  | .word w imm8 shift =>
+    let lane : BitVec 32 := imm8.toBitVec.zeroExtend 32 <<< shift.toNat
+    packVec w (rep64Of32 lane)
+  | .dword imm8 =>
+    let lo := (MoviOp.expandByteMask64 imm8).toBitVec
+    lo ++ lo
+
+@[kstep, simp] def VecDupArrange.eval {w : RegWidth} (arr : VecDupArrange w) (val : w.type) : BitVec 128 :=
+  match arr with
+  | .B8  => packVec .W64  (rep64Of8 (val.take 8))
+  | .B16 => packVec .W128 (rep64Of8 (val.take 8))
+  | .H4  => packVec .W64  (rep64Of16 (val.take 16))
+  | .H8  => packVec .W128 (rep64Of16 (val.take 16))
+  | .S2  => packVec .W64  (rep64Of32 val)
+  | .S4  => packVec .W128 (rep64Of32 val)
+  | .D2  => val ++ val
+
+@[kstep] def loadVecList (first : VReg) (arr : VecArrange) (addr : BitVec 64) :
+    Nat → Nat → MachineData → (MachineData → Effects) → Effects
+  | _, 0, s, next => next s
+  | i, rem + 1, s, next =>
+    let r := first.next i
+    let a := addr + BitVec.ofNat 64 (i * arr.bytes)
+    match arr.width with
+    | .W64 =>
+      s.load a .W64 (fun lo s' =>
+        s'.setVReg r (lo.zeroExtend 128) (fun s'' =>
+          loadVecList first arr addr (i + 1) rem s'' next))
+    | .W128 =>
+      s.load a .W64 (fun lo s' =>
+        s'.load (a + MemWidth.W64.bytesv) .W64 (fun hi s'' =>
+          s''.setVReg r (hi ++ lo) (fun s''' =>
+            loadVecList first arr addr (i + 1) rem s''' next)))
+
+@[kstep] def storeVecList (first : VReg) (arr : VecArrange) (addr : BitVec 64) :
+    Nat → Nat → MachineData → (MachineData → Effects) → Effects
+  | _, 0, s, next => next s
+  | i, rem + 1, s, next =>
+    let val := s.vregs.get (first.next i)
+    let a := addr + BitVec.ofNat 64 (i * arr.bytes)
+    match arr.width with
+    | .W64 =>
+      s.store a (w := .W64) (val.take 64) (fun s' =>
+        storeVecList first arr addr (i + 1) rem s' next)
+    | .W128 =>
+      s.store a (w := .W64) (val.take 64) (fun s' =>
+        s'.store (a + MemWidth.W64.bytesv) (w := .W64) (val.drop 64) (fun s'' =>
+          storeVecList first arr addr (i + 1) rem s'' next))
+
+@[kstep] def applyVecPostIndex (base : RegOrSp .W64) (addr : BitVec 64)
+    (totalBytes : Nat) (post : VecPostIndex) (s : MachineData) (next : MachineData → Effects) : Effects :=
+  match post with
+  | .none => next s
+  | .imm => s.setRegOrSp base (addr + BitVec.ofNat 64 totalBytes) next
+  | .reg xm => s.setRegOrSp base (addr + s.regs.getRegOrZr64 (.reg xm)) next
 
 @[kstep, simp] def CondCode.interp (cc : CondCode) (s : StatusFlags) : Bool := match cc with
   | .EQ => s.z
@@ -905,6 +1062,30 @@ set_option maxHeartbeats 1000000
       jmp (target.evalBranchTarget p) s
     else
       next s
+  | .MOVI dst op =>
+    s.setVReg dst op.eval next
+  | .DUP dst arr src =>
+    let val := s.regs.getRegOrZr src
+    s.setVReg dst (arr.eval val) next
+  | .BIT dst src mask vw =>
+    let d := s.vregs.get dst
+    let n := s.vregs.get src
+    let m := s.vregs.get mask
+    let res128 := (n &&& m) ||| (d &&& ~~~m)
+    let res := match vw with
+      | .W64 => (res128.take 64).zeroExtend 128
+      | .W128 => res128
+    s.setVReg dst res next
+  | .LD1 first count arr base post =>
+    checkBaseSPAlignment base s (fun _unit =>
+      let addr := s.regs.getRegOrSp base
+      loadVecList first arr addr 0 count.toNat s (fun s' =>
+        applyVecPostIndex base addr (count.toNat * arr.bytes) post s' next))
+  | .ST1 first count arr base post =>
+    checkBaseSPAlignment base s (fun _unit =>
+      let addr := s.regs.getRegOrSp base
+      storeVecList first arr addr 0 count.toNat s (fun s' =>
+        applyVecPostIndex base addr (count.toNat * arr.bytes) post s' next))
   | .NOP => next s
   | .PRFM _ _ => next s
 
@@ -952,8 +1133,9 @@ theorem inert_of_size_zero {prog : Program} [layout : Layout prog] [Labels] {i :
 def Executable.directivesFromLabel (e : Executable) (l : Label) : List (Kraken.Sized Directive) :=
   e.program.dropWhile (·.directive != .label l)
 
-def Executable.step (e : Executable) (s : MachineState) (ret : MachineState → Effects) : Effects :=
-  let := e.labels
+def Executable.step (e : Executable) (s : MachineState) (ret : MachineState → Effects)
+    (L : Labels := e.labels) : Effects :=
+  letI := L
   Directives.interp (e.directivesAtAddress s.pc) s.data s.pc (fun pc s => ret ⟨s, pc⟩)
 
 -- -- Concrete evaluators for expedient testing

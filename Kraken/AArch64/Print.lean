@@ -31,6 +31,45 @@ def regOrZr {w} : RegOrZr w → String
   | .low .XZR .W32 => "wzr"
   | .low .XZR .W64 => "xzr"
 
+def vreg (r : VReg) : String := s!"v{r.toNat}"
+
+def vecWidthBytes : VecWidth → String
+  | .W64 => "8b" | .W128 => "16b"
+
+def vecArrange : VecArrange → String
+  | .B8 => "8b" | .B16 => "16b" | .H4 => "4h" | .H8 => "8h"
+  | .S2 => "2s" | .S4 => "4s" | .D1 => "1d" | .D2 => "2d"
+
+def vecDupArrange {w} : VecDupArrange w → String
+  | .B8 => "8b" | .B16 => "16b" | .H4 => "4h" | .H8 => "8h"
+  | .S2 => "2s" | .S4 => "4s" | .D2 => "2d"
+
+def vecList (first : VReg) (count : VecListCount) (arr : VecArrange) : String :=
+  let sfx := vecArrange arr
+  let regs := (List.range count.toNat).map fun i => s!"{vreg (first.next i)}.{sfx}"
+  "{" ++ ", ".intercalate regs ++ "}"
+
+def vecMem (base : RegOrSp .W64) (totalBytes : Nat) (post : VecPostIndex) : String :=
+  match post with
+  | .none => s!"[{regOrSp base}]"
+  | .imm => s!"[{regOrSp base}], #{totalBytes}"
+  | .reg xm => s!"[{regOrSp base}], {xreg .W64 xm}"
+
+def moviOp (dst : VReg) : MoviOp → String
+  | .byte w imm8 =>
+    s!"movi {vreg dst}.{vecWidthBytes w}, #{imm8.toNat}"
+  | .half w imm8 lsl8 =>
+    let arr := match w with | .W64 => "4h" | .W128 => "8h"
+    if lsl8 then s!"movi {vreg dst}.{arr}, #{imm8.toNat}, lsl #8"
+    else s!"movi {vreg dst}.{arr}, #{imm8.toNat}"
+  | .word w imm8 shift =>
+    let arr := match w with | .W64 => "2s" | .W128 => "4s"
+    if shift == .LSL0 then s!"movi {vreg dst}.{arr}, #{imm8.toNat}"
+    else s!"movi {vreg dst}.{arr}, #{imm8.toNat}, lsl #{shift.toNat}"
+  | .dword imm8 =>
+    let v := MoviOp.expandByteMask64 imm8
+    s!"movi {vreg dst}.2d, #0x{String.ofList (Nat.toDigits 16 v.toNat)}"
+
 def constRaw : ConstExpr → String
   | .label l => l
   | .int64 i => toString i
@@ -199,6 +238,15 @@ def operation {w} (op : Operation w) : String :=
   | .CBNZ r t => two "cbnz" (regOrZr r) (const t)
   | .TBZ r b t => three "tbz" (regOrZr r) s!"#{b}" (const t)
   | .TBNZ r b t => three "tbnz" (regOrZr r) s!"#{b}" (const t)
+  | .MOVI d op => moviOp d op
+  | .DUP d arr s => two "dup" s!"{vreg d}.{vecDupArrange arr}" (regOrZr s)
+  | .BIT d s m vw =>
+    let sfx := vecWidthBytes vw
+    three "bit" s!"{vreg d}.{sfx}" s!"{vreg s}.{sfx}" s!"{vreg m}.{sfx}"
+  | .LD1 first count arr base post =>
+    two "ld1" (vecList first count arr) (vecMem base (count.toNat * arr.bytes) post)
+  | .ST1 first count arr base post =>
+    two "st1" (vecList first count arr) (vecMem base (count.toNat * arr.bytes) post)
   | .NOP => "nop"
   | .PRFM op a => two "prfm" (toString op) (addr a)
 

@@ -642,13 +642,17 @@ def gpr? : Expr → Option Expr
 -- Immediate, Constant Expression & Condition Code Evaluation / Elaboration
 -- ============================================================================
 
-/-- Evaluate an `aarch64_int` into a signed integer. -/
-def evalInt (stx : TSyntax `aarch64_int) : TermElabM Int := withRef stx do
+/-- Evaluate an `aarch64_int` constant expression into a signed integer. -/
+partial def evalInt (stx : TSyntax `aarch64_int) : TermElabM Int := withRef stx do
   match stx with
-  | `(aarch64_int| $n:num)
-  | `(aarch64_int| +$n:num) => pure (getAsmNat n)
-  | `(aarch64_int| -$n:num) => pure (-(getAsmNat n))
-  | _ => throwError "expected integer literal"
+  | `(aarch64_int| $n:num)                          => pure (getAsmNat n)
+  | `(aarch64_int| ($i:aarch64_int))                => evalInt i
+  | `(aarch64_int| +$i:aarch64_int)                 => evalInt i
+  | `(aarch64_int| -$i:aarch64_int)                 => pure (-(← evalInt i))
+  | `(aarch64_int| $a:aarch64_int * $b:aarch64_int) => pure ((← evalInt a) * (← evalInt b))
+  | `(aarch64_int| $a:aarch64_int + $b:aarch64_int) => pure ((← evalInt a) + (← evalInt b))
+  | `(aarch64_int| $a:aarch64_int - $b:aarch64_int) => pure ((← evalInt a) - (← evalInt b))
+  | _ => throwError "expected integer constant expression"
 
 /-- Evaluate a concrete `aarch64_imm` into a signed integer. -/
 def evalImm (stx : TSyntax `aarch64_imm) : TermElabM Int := withRef stx do
@@ -1693,6 +1697,14 @@ def elabInstr (stx : TSyntax `aarch64_instr) : AArch64ElabM Expr := withRef stx 
     let cond ← evalCond op
     setOperandWidth (toExpr RegWidth.W64)
     mkInstr (mkApp2 (mkConst ``Operation.B_cond) (toExpr cond) (← elabConst target checkBCondOffset))
+  | `(aarch64_instr| movi $vd:aarch64_vreg, $imm:aarch64_imm $[, $shift?:aarch64_modifier]?) =>
+    elabMovi vd imm shift?
+  | `(aarch64_instr| dup $vd:aarch64_vreg, $rn:aarch64_reg) =>
+    elabDup vd rn
+  | `(aarch64_instr| bit $vd:aarch64_vreg, $vn:aarch64_vreg, $vm:aarch64_vreg) =>
+    elabBit vd vn vm
+  | `(aarch64_instr| $op:aarch64_vec_ls_op $vlist:aarch64_vreg_list, $mem:aarch64_vec_mem) =>
+    elabVecLoadStore op vlist mem
   | `(aarch64_instr| nop) =>
     mkClosedInstr .NOP
   | `(aarch64_instr| prfm $prf:aarch64_prfop, $m:aarch64_mem) =>
@@ -1705,29 +1717,228 @@ where
   /-- A 64-bit instruction without operands to infer widths from. -/
   mkClosedInstr (op : Operation .W64) : AArch64ElabM Expr :=
     pure (toExpr (Instr.mk .W64 op))
+  evalVRegName (stx : TSyntax `aarch64_vreg_name) : TermElabM VReg := withRef stx do
+    let (_, sfx) ← splitSuffixed stx
+    let some n := sfx.toNat? | throwError "invalid vector register '{sfx}'"
+    if n < 32 then pure (VReg.ofNatMod32 n)
+    else throwError "vector register index {n} out of range [0, 31]"
+  elabVRegName (stx : TSyntax `aarch64_vreg_name) : TermElabM Expr := withRef stx do
+    if let `(aarch64_vreg_name| ❰ $t ❱) := stx then
+      return ← elabAntiquot t (mkConst ``VReg)
+    return toExpr (← evalVRegName stx)
+  evalVecArrange (stx : TSyntax `aarch64_vec_arrange) : TermElabM VecArrange := withRef stx do
+    let tok ← getAsmIdent stx
+    match tok with
+    | ".8b"  => pure .B8  | ".16b" => pure .B16
+    | ".4h"  => pure .H4  | ".8h"  => pure .H8
+    | ".2s"  => pure .S2  | ".4s"  => pure .S4
+    | ".1d"  => pure .D1  | ".2d"  => pure .D2
+    | _      => throwError "invalid vector arrangement '{tok}'"
+  elabVReg (stx : TSyntax `aarch64_vreg) : TermElabM (Expr × VecArrange) := withRef stx do
+    let `(aarch64_vreg| $vn:aarch64_vreg_name$arr:aarch64_vec_arrange) := stx
+      | throwError "expected vector register with arrangement"
+    return (← elabVRegName vn, ← evalVecArrange arr)
+  evalMoviByteMask64? (v : UInt64) : Option UInt8 := Id.run do
+    let mut mask : Nat := 0
+    for i in [:8] do
+      let byte := (v.toNat >>> (8 * i)) &&& 0xFF
+      if byte == 0xFF then
+        mask := mask ||| (1 <<< i)
+      else if byte != 0x00 then
+        return none
+    return some (UInt8.ofNat mask)
+  elabMovi (vd : TSyntax `aarch64_vreg) (imm : TSyntax `aarch64_imm)
+      (shift? : Option (TSyntax `aarch64_modifier)) : AArch64ElabM Expr := do
+    setOperandWidth (toExpr RegWidth.W64)
+    let (dst, arr) ← elabVReg vd
+    let checkNoShift : TermElabM Unit := do
+      if let some sh := shift? then
+        throwErrorAt sh "`movi` with this arrangement does not take a shift modifier"
+    let checkImm8 : TermElabM UInt8 := do
+      let n ← evalImmNat imm
+      if n > 255 then throwErrorAt imm "movi immediate {n} out of 8-bit unsigned range [0, 255]"
+      pure (UInt8.ofNat n)
+    let evalLslShift (allowed : List Nat) : TermElabM Nat := do
+      let some sh := shift? | return 0
+      let m ← evalModifier sh
+      unless m.name == "lsl" do throwErrorAt sh "`movi` only supports `lsl` shift, got `{m.name}`"
+      let amt ← m.evalAmount
+      unless allowed.contains amt do
+        throwErrorAt sh "`movi` shift #{amt} not allowed for this arrangement (expected one of {allowed})"
+      pure amt
+    let op : MoviOp ← match arr with
+      | .B8 | .B16 =>
+        checkNoShift
+        pure (.byte arr.width (← checkImm8))
+      | .H4 | .H8 =>
+        let imm8 ← checkImm8
+        let amt ← evalLslShift [0, 8]
+        pure (.half arr.width imm8 (amt == 8))
+      | .S2 | .S4 =>
+        let imm8 ← checkImm8
+        let amt ← evalLslShift [0, 8, 16, 24]
+        let ws : MoviWordShift := match amt with
+          | 0 => .LSL0 | 8 => .LSL8 | 16 => .LSL16 | _ => .LSL24
+        pure (.word arr.width imm8 ws)
+      | .D2 =>
+        checkNoShift
+        let v ← evalImm64 imm
+        let some imm8 := evalMoviByteMask64? v.toUInt64
+          | throwErrorAt imm "movi `.2d` immediate must have every byte equal to 0x00 or 0xFF"
+        pure (.dword imm8)
+      | .D1 =>
+        throwErrorAt vd "`movi` does not support `.1d` arrangement"
+    mkInstr (mkApp2 (mkConst ``Operation.MOVI) dst (toExpr op))
+  elabDup (vd : TSyntax `aarch64_vreg) (rn : TSyntax `aarch64_reg) : AArch64ElabM Expr := do
+    let (dst, arr) ← elabVReg vd
+    match arr with
+    | .D1 => throwErrorAt vd "`dup` does not support `.1d` arrangement"
+    | .D2 =>
+      setOperandWidth (toExpr RegWidth.W64)
+      let src ← elabRegOrZr rn
+      mkInstr (mkApp4 (mkConst ``Operation.DUP) (toExpr RegWidth.W64) dst (toExpr VecDupArrange.D2) src)
+    | _ =>
+      setOperandWidth (toExpr RegWidth.W32)
+      let src ← elabRegOrZr rn
+      let dupArr : VecDupArrange .W32 := match arr with
+        | .B8 => .B8 | .B16 => .B16 | .H4 => .H4 | .H8 => .H8 | .S2 => .S2 | _ => .S4
+      mkInstr (mkApp4 (mkConst ``Operation.DUP) (toExpr RegWidth.W32) dst (toExpr dupArr) src)
+  elabBit (vd vn vm : TSyntax `aarch64_vreg) : AArch64ElabM Expr := do
+    setOperandWidth (toExpr RegWidth.W64)
+    let (d, a1) ← elabVReg vd
+    let (n, a2) ← elabVReg vn
+    let (m, a3) ← elabVReg vm
+    unless a1 == a2 && a2 == a3 do
+      throwError "`bit` operands must have matching arrangements"
+    unless a1 == .B8 || a1 == .B16 do
+      throwErrorAt vd "`bit` requires `.8b` or `.16b` arrangement"
+    mkInstr (mkApp4 (mkConst ``Operation.BIT) d n m (toExpr a1.width))
+  elabVRegList (stx : TSyntax `aarch64_vreg_list) : TermElabM (Expr × VecListCount × VecArrange) := withRef stx do
+    match stx with
+    | `(aarch64_vreg_list| { $vs:aarch64_vreg,* }) =>
+      let elems := vs.getElems
+      let count : VecListCount ← match elems.size with
+        | 1 => pure .R1 | 2 => pure .R2 | 3 => pure .R3 | 4 => pure .R4
+        | n => throwError "vector register list must have 1 to 4 registers, got {n}"
+      if elems.size == 1 then
+        let (firstExpr, arr) ← elabVReg elems[0]!
+        return (firstExpr, count, arr)
+      else
+        let mut regs : Array (VReg × TSyntax `aarch64_vreg) := #[]
+        let mut arr? : Option VecArrange := none
+        for elem in elems do
+          let `(aarch64_vreg| $vn:aarch64_vreg_name$a:aarch64_vec_arrange) := elem
+            | throwErrorAt elem "expected vector register"
+          let r ← evalVRegName vn
+          let arr ← evalVecArrange a
+          match arr? with
+          | none => arr? := some arr
+          | some prev =>
+            unless prev == arr do throwErrorAt elem "all registers in vector list must have the same arrangement"
+          regs := regs.push (r, elem)
+        let some arr := arr? | throwError "empty vector register list"
+        let (first, _) :: rest := regs.toList | throwError "empty vector register list"
+        let mut offset := 1
+        for (r, elem) in rest do
+          unless r == first.next offset do
+            throwErrorAt elem "vector register list must be consecutive modulo 32 (expected v{(first.next offset).toNat}, got v{r.toNat})"
+          offset := offset + 1
+        return (toExpr first, count, arr)
+    | `(aarch64_vreg_list| { $v1:aarch64_vreg - $v2:aarch64_vreg }) =>
+      let `(aarch64_vreg| $vn1:aarch64_vreg_name$a1:aarch64_vec_arrange) := v1
+        | throwErrorAt v1 "expected vector register"
+      let `(aarch64_vreg| $vn2:aarch64_vreg_name$a2:aarch64_vec_arrange) := v2
+        | throwErrorAt v2 "expected vector register"
+      let r1 ← evalVRegName vn1
+      let r2 ← evalVRegName vn2
+      let arr1 ← evalVecArrange a1
+      let arr2 ← evalVecArrange a2
+      unless arr1 == arr2 do throwErrorAt v2 "vector register range endpoints must have the same arrangement"
+      let len := (r2.toNat + 32 - r1.toNat) % 32 + 1
+      let count : VecListCount ← match len with
+        | 1 => pure .R1 | 2 => pure .R2 | 3 => pure .R3 | 4 => pure .R4
+        | n => throwError "vector register range must have 1 to 4 registers, got {n}"
+      return (toExpr r1, count, arr1)
+    | _ => throwError "invalid vector register list"
+  elabVecMem (stx : TSyntax `aarch64_vec_mem) (expectedBytes : Nat) : AArch64ElabM (Expr × Expr) := withRef stx do
+    let `(aarch64_vec_mem| [$b:aarch64_reg] $[, $post?:aarch64_reg_or_imm]?) := stx
+      | throwError "invalid vector memory operand"
+    let base ← elabBaseReg b
+    let post ← match post? with
+      | none => pure (toExpr VecPostIndex.none)
+      | some p =>
+        match p with
+        | `(aarch64_reg_or_imm| $imm:aarch64_imm) =>
+          let n ← evalImmNat imm
+          unless n == expectedBytes do
+            throwErrorAt imm "invalid post-index immediate #{n} for {expectedBytes}-byte vector transfer; expected #{expectedBytes}"
+          pure (toExpr VecPostIndex.imm)
+        | `(aarch64_reg_or_imm| $rm:aarch64_reg) =>
+          let ⟨w, r⟩ ← evalAnyReg rm
+          unless w == .W64 do
+            throwErrorAt rm "post-index register must be a 64-bit GPR (`x0`..`x30`)"
+          match r with
+          | .gpr xm => pure (toExpr (VecPostIndex.reg xm))
+          | .sp | .xzr => throwErrorAt rm "post-index register cannot be `sp` or `xzr`"
+        | _ => throwErrorAt p "invalid post-index operand"
+    return (base, post)
+  elabVecLoadStore (op : TSyntax `aarch64_vec_ls_op) (vlist : TSyntax `aarch64_vreg_list)
+      (mem : TSyntax `aarch64_vec_mem) : AArch64ElabM Expr := do
+    setOperandWidth (toExpr RegWidth.W64)
+    let ctor ← match op with
+      | `(aarch64_vec_ls_op| ld1) => pure (mkConst ``Operation.LD1)
+      | `(aarch64_vec_ls_op| st1) => pure (mkConst ``Operation.ST1)
+      | _ => throwErrorAt op "expected `ld1` or `st1`"
+    let (first, count, arr) ← elabVRegList vlist
+    let (base, post) ← elabVecMem mem (count.toNat * arr.bytes)
+    mkInstr (mkApp5 ctor first (toExpr count) (toExpr arr) base post)
 
 -- ============================================================================
 -- Directive & Program Elaboration
 -- ============================================================================
 
-/-- Elaborate an `aarch64_directive` syntax node into a `Lean.Expr` of type `Directive`. -/
-def elabDirective (stx : TSyntax `aarch64_directive) : TermElabM Expr := withRef stx do
+/-- Byte width of an `aarch64_data_op` data-word directive. -/
+def evalDataOpBytes (stx : TSyntax `aarch64_data_op) : TermElabM Nat := withRef stx do
+  let tok ← getAsmIdent stx
+  match tok with
+  | ".byte" => pure 1
+  | ".hword" | ".short" | ".2byte" => pure 2
+  | ".word"  | ".long"  | ".4byte" => pure 4
+  | ".xword" | ".quad"  | ".8byte" => pure 8
+  | _ => throwError "invalid data directive '{tok}'"
+
+/-- Elaborate a single `aarch64_directive` syntax node into one or more `Lean.Expr`s of type `Directive`.
+    Comma-separated data-word directives (e.g. `.quad a, b, c`) expand to one `Directive.word` per item. -/
+def elabDirectiveList (stx : TSyntax `aarch64_directive) : TermElabM (List Expr) := withRef stx do
   match stx with
   | `(aarch64_directive| $lbl:aarch64_label :) =>
-    return mkApp3 (mkConst ``Kraken.Directive.label) (mkConst ``Instr) (mkConst ``ConstExpr) (← elabLabel lbl)
+    return [mkApp3 (mkConst ``Kraken.Directive.label) (mkConst ``Instr) (mkConst ``ConstExpr) (← elabLabel lbl)]
   | `(aarch64_directive| $ins:aarch64_instr) =>
     let ins ← ins.raw.replaceM resolveRegOrConstChoice
-    return mkApp3 (mkConst ``Kraken.Directive.instr) (mkConst ``Instr) (mkConst ``ConstExpr) (← (elabInstr ⟨ins⟩).run')
+    return [mkApp3 (mkConst ``Kraken.Directive.instr) (mkConst ``Instr) (mkConst ``ConstExpr) (← (elabInstr ⟨ins⟩).run')]
+  | `(aarch64_directive| $op:aarch64_data_op $cs:aarch64_const,*) =>
+    let bytes ← evalDataOpBytes op
+    let mut out : List Expr := []
+    for c in cs.getElems do
+      let ce ← elabConst c
+      out := out ++ [mkApp4 (mkConst ``Kraken.Directive.word) (mkConst ``Instr) (mkConst ``ConstExpr) (toExpr bytes) ce]
+    return out
   | `(aarch64_directive| ❰ $t:term ❱) =>
-    elabAntiquot t (mkConst ``_root_.Directive)
+    return [← elabAntiquot t (mkConst ``_root_.Directive)]
   | _ => throwError "invalid assembly directive"
+
+/-- Elaborate an `aarch64_directive` syntax node into a `Lean.Expr` of type `Directive`. -/
+def elabDirective (stx : TSyntax `aarch64_directive) : TermElabM Expr := withRef stx do
+  match ← elabDirectiveList stx with
+  | [d] => pure d
+  | _ => throwError "expected a single directive (multi-value data directives are only valid in programs)"
 
 /-- Elaborate an `aarch64_prog` syntax node into a `Lean.Expr` of type `Program` (`List Directive`). -/
 def elabProgram (stx : TSyntax `aarch64_prog) : TermElabM Expr := withRef stx do
   match stx with
   | `(aarch64_prog| $dirs:aarch64_directive*) =>
-    let dirExprs ← dirs.mapM elabDirective
-    mkListLit (mkConst ``_root_.Directive) dirExprs.toList
+    let dirExprs := (← dirs.mapM elabDirectiveList).toList.flatten
+    mkListLit (mkConst ``_root_.Directive) dirExprs
   | _ => throwError "invalid assembly program"
 
 -- ============================================================================

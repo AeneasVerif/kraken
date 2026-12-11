@@ -57,7 +57,8 @@ def Operation.usedLabels {w} : Operation w → List Label
   | .LSLV _ _ _ | .LSRV _ _ _ | .ASRV _ _ _ | .RORV _ _ _
   | .CSEL _ _ _ _ | .CSINC _ _ _ _ | .CSINV _ _ _ _ | .CSNEG _ _ _ _
   | .CCMP_reg _ _ _ _ | .CCMP_imm _ _ _ _ | .CCMN_reg _ _ _ _ | .CCMN_imm _ _ _ _
-  | .BLR _ | .BR _ | .RET _ | .NOP => []
+  | .BLR _ | .BR _ | .RET _ | .NOP
+  | .MOVI _ _ | .DUP _ _ _ | .BIT _ _ _ _ | .LD1 _ _ _ _ _ | .ST1 _ _ _ _ _ => []
 
 def Instr.usedLabels (i : Instr) : List Label := i.operation.usedLabels
 

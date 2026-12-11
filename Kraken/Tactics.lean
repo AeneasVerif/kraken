@@ -656,12 +656,16 @@ partial def evalSymKStep : Grind.GrindTactic :=
                   let wExpr := args[2]!
                   let vExpr := args[3]!
                   let wType ← whnf (← inferType wExpr)
-                  if wType.isConstOf `Width then
+                  let bytesFn? :=
+                    if wType.isConstOf `Width then some `Width.bytes
+                    else if wType.isConstOf `MemWidth then some `MemWidth.bytes
+                    else none
+                  if let some bytesFn := bytesFn? then
                     let bsExpr ← instantiateMVars (.mvar bsG.mvarId)
                     let rExpr ← instantiateMVars (.mvar rG.mvarId)
                     let hMemExpr ← instantiateMVars (.mvar hMemG.mvarId)
                     let hLenExpr ← instantiateMVars (.mvar hLenG.mvarId)
-                    let nExpr ← whnf (← mkAppM `Width.bytes #[wExpr])
+                    let nExpr ← whnf (← mkAppM bytesFn #[wExpr])
                     let mExpr ← mkAppM `MachineData.dmem #[sExpr]
                     let vIntExpr ← mkAppM ``BitVec.toInt #[vExpr]
                     let hPair ← mkAppM ``And.intro #[hMemExpr, hLenExpr]
