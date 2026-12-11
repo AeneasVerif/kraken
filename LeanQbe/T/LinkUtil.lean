@@ -4,10 +4,9 @@ public import LeanQbe.T.MainLemmas
 import LeanQbe.T.RegaLemmas
 
 /-!
-# Shared Linking, Label-Uniqueness, Loop, & TargetInit Utilities (`LinkUtil`)
+# Shared Linking, Label-Uniqueness, & Sequential Loop Utilities (`LinkUtil`)
 
-Pure, non-`MainLemmas`-modifying utilities shared across `MainLinkScc`, `MainCertProof`,
-and `MainCertScc`.
+Pure utilities shared across `MainLinkScc`, `MainCertProof`, and `MainCertScc`.
 -/
 
 set_option autoImplicit false
@@ -42,38 +41,31 @@ theorem fn_name_not_mem_externs_mod {M : Module} (hnd : M.namesNodup)
 
 private def compileBy (I : Isa) (fnMid : Fn → I.Hints → Fn) :
     List Fn → List I.Hints → Except String (List I.Directive)
-  | [], [] => Except.ok []
+  | [], [] => .ok []
   | f :: fs, h :: hs =>
     let mf := fnMid f h
     let c1 : Except String (List I.Directive) :=
       match Rega.lowerFn I h mf.ext mf with
-      | .ok c => Except.ok (I.postPair c)
-      | .error e => Except.error e
+      | .ok c => .ok (I.postPair c)
+      | .error e => .error e
     match c1, compileBy I fnMid fs hs with
-    | Except.ok c, Except.ok cs => Except.ok (c ++ cs)
-    | Except.error e, _ => Except.error s!"{f.name}: {e}"
-    | _, Except.error e => Except.error e
-  | _, _ => Except.error "compile: fn/hints length mismatch"
+    | .ok c, .ok cs => .ok (c ++ cs)
+    | .error e, _ => .error s!"{f.name}: {e}"
+    | _, .error e => .error e
+  | _, _ => .error "compile: fn/hints length mismatch"
 
 private theorem compileBy_eq_compile (I : Isa) (lt : LegalTarget) :
     ∀ fs hs, compileBy I (fun f _ => f.mid lt) fs hs = compile I lt fs hs
-  | [], [] => rfl
-  | [], _ :: _ => rfl
-  | _ :: _, [] => rfl
-  | f :: fs, h :: hs => by
-    dsimp only [compileBy, compile, compileFn]
-    rw [compileBy_eq_compile I lt fs hs]
-    rfl
+  | [], [] | [], _ :: _ | _ :: _, [] => rfl
+  | _ :: fs, _ :: hs => by
+    dsimp only [compileBy, compile, compileFn]; rw [compileBy_eq_compile I lt fs hs]; rfl
 
 private theorem compileBy_eq_compileWith (I : Isa) (lt : LegalTarget) :
     ∀ fs hs, compileBy I (fun f h => Fn.midWith lt h.crossData f) fs hs = compileWith I lt fs hs
-  | [], [] => rfl
-  | [], _ :: _ => rfl
-  | _ :: _, [] => rfl
-  | f :: fs, h :: hs => by
+  | [], [] | [], _ :: _ | _ :: _, [] => rfl
+  | _ :: fs, _ :: hs => by
     dsimp only [compileBy, compileWith, compileFnWith]
-    rw [compileBy_eq_compileWith I lt fs hs]
-    rfl
+    rw [compileBy_eq_compileWith I lt fs hs]; rfl
 
 private theorem compileBy_code_labels {T : Target} (hcl : Rega.LabelClean T.toIsa)
     (fnMid : Fn → T.toIsa.Hints → Fn) (hname : ∀ f h, (fnMid f h).name = f.name) :
@@ -85,61 +77,36 @@ private theorem compileBy_code_labels {T : Target} (hcl : Rega.LabelClean T.toIs
       (∀ (i j : Nat) (l : Sym), code[i]? = some (T.frame.label l) →
         code[j]? = some (T.frame.label l) → i = j)
   | [], [], _, hcm, _, _ => by
-      dsimp only [compileBy] at hcm; simp only [Except.ok.injEq] at hcm; subst hcm
-      exact ⟨fun _ _ hi => by simp at hi, fun _ _ _ hi => by simp at hi⟩
+    dsimp only [compileBy] at hcm; cases hcm; exact ⟨by simp, by simp⟩
   | [], _ :: _, _, hcm, _, _ | _ :: _, [], _, hcm, _, _ => by
-      dsimp only [compileBy] at hcm; cases hcm
-  | f :: fs, h :: hs, code, hcm, hnd, hok => by
-      simp only [List.map_cons, List.nodup_cons, List.mem_map, not_exists, not_and] at hnd
-      simp only [List.all_cons, Bool.and_eq_true] at hok; dsimp only [compileBy] at hcm
-      split at hcm
-      · rename_i c cs hl hrest
-        simp only [Except.ok.injEq] at hcm; subst hcm
-        obtain ⟨ih_mem, ih_uniq⟩ := compileBy_code_labels hcl fnMid hname hrest hnd.2 hok.2
-        cases hlow : Rega.lowerFn T.toIsa h (fnMid f h).ext (fnMid f h) with
-        | error _ => simp [hlow] at hl
-        | ok origCode =>
-          simp only [hlow, Except.ok.injEq] at hl; subst hl
-          have hc_mem : ∀ (i : Nat) (l : Sym),
-              (T.toIsa.postPair origCode)[i]? = some (T.frame.label l) →
-              l = f.name ∨ ∃ a, l = Rega.lname f.name a := by
-            intro i l hi
-            simpa [hname f h] using lowerFn_postPair_label_mem hcl hlow i l hi
-          have hc_uniq := lowerFn_postPair_labelsUnique hcl hlow
-          constructor
-          · intro i l hi
-            by_cases hlt : i < (T.toIsa.postPair origCode).length
-            · rw [List.getElem?_append_left hlt] at hi
-              exact ⟨f, List.mem_cons_self, hc_mem i l hi⟩
-            · rw [List.getElem?_append_right (Nat.le_of_not_lt hlt)] at hi
-              obtain ⟨g, hg, hl'⟩ := ih_mem (i - (T.toIsa.postPair origCode).length) l hi
-              exact ⟨g, List.mem_cons_of_mem f hg, hl'⟩
-          · intro i j l hi hj
-            have disj : ∀ {i₁ j₁ : Nat},
-                (T.toIsa.postPair origCode)[i₁]? = some (T.frame.label l) →
-                cs[j₁]? = some (T.frame.label l) → False := by
-              intro i₁ j₁ hi₁ hj₁; obtain ⟨g, hg, hlg⟩ := ih_mem j₁ l hj₁
-              have hgok := List.all_eq_true.mp hok.2 g hg
-              rcases hc_mem i₁ l hi₁ with rfl | ⟨a, rfl⟩ <;> rcases hlg with hgl | ⟨b, hgl⟩
-              · exact hnd.1 g hg hgl.symm
-              · exact lname_ne_cross hok.1 hgl.symm
-              · exact lname_ne_cross hgok hgl
-              · exact hnd.1 g hg (lname_inj_cross hok.1 hgok hgl).1.symm
-            by_cases hic : i < (T.toIsa.postPair origCode).length <;>
-              by_cases hjc : j < (T.toIsa.postPair origCode).length
-            · rw [List.getElem?_append_left hic] at hi; rw [List.getElem?_append_left hjc] at hj
-              exact hc_uniq i j l hi hj
-            · rw [List.getElem?_append_left hic] at hi
-              rw [List.getElem?_append_right (Nat.le_of_not_lt hjc)] at hj
-              exact absurd hi (fun h' => disj h' hj)
-            · rw [List.getElem?_append_right (Nat.le_of_not_lt hic)] at hi
-              rw [List.getElem?_append_left hjc] at hj; exact absurd hj (fun h' => disj h' hi)
-            · rw [List.getElem?_append_right (Nat.le_of_not_lt hic)] at hi
-              rw [List.getElem?_append_right (Nat.le_of_not_lt hjc)] at hj
-              have heq := ih_uniq (i - (T.toIsa.postPair origCode).length)
-                (j - (T.toIsa.postPair origCode).length) l hi hj; omega
-      · simp at hcm
-      · simp at hcm
+    dsimp only [compileBy] at hcm; cases hcm
+  | f :: fs, h :: hs, _, hcm, hnd, hok => by
+    simp only [List.map_cons, List.nodup_cons, List.mem_map, not_exists, not_and] at hnd
+    simp only [List.all_cons, Bool.and_eq_true] at hok; dsimp only [compileBy] at hcm
+    split at hcm
+    · rename_i c cs hl hrest
+      simp only [Except.ok.injEq] at hcm; subst hcm
+      obtain ⟨ih_mem, ih_uniq⟩ := compileBy_code_labels hcl fnMid hname hrest hnd.2 hok.2
+      cases hlow : Rega.lowerFn T.toIsa h (fnMid f h).ext (fnMid f h) with
+      | error _ => simp [hlow] at hl
+      | ok origCode =>
+        simp only [hlow, Except.ok.injEq] at hl; subst hl
+        have hc_mem : ∀ (i : Nat) (l : Sym),
+            (T.toIsa.postPair origCode)[i]? = some (T.frame.label l) →
+            l = f.name ∨ ∃ a, l = Rega.lname f.name a := fun i l hi => by
+          simpa [hname f h] using lowerFn_postPair_label_mem hcl hlow i l hi
+        refine ⟨fun i l hi => (append_label_mem T.frame.label hc_mem ih_mem i l hi).elim
+          (⟨f, List.mem_cons_self, ·⟩) (fun ⟨g, hg, hl'⟩ => ⟨g, List.mem_cons_of_mem f hg, hl'⟩),
+          append_label_unique T.frame.label (lowerFn_postPair_labelsUnique hcl hlow) ih_uniq
+            fun i₁ j₁ l hi₁ hj₁ => ?_⟩
+        obtain ⟨g, hg, hlg⟩ := ih_mem j₁ l hj₁; have hgok := List.all_eq_true.mp hok.2 g hg
+        rcases hc_mem i₁ l hi₁ with rfl | ⟨a, rfl⟩ <;> rcases hlg with hgl | ⟨b, hgl⟩
+        · exact hnd.1 g hg hgl.symm
+        · exact lname_ne_cross hok.1 hgl.symm
+        · exact lname_ne_cross hgok hgl
+        · exact hnd.1 g hg (lname_inj_cross hok.1 hgok hgl).1.symm
+    · simp at hcm
+    · simp at hcm
 
 theorem compile_code_labels {T : Target} (hcl : Rega.LabelClean T.toIsa) (lt : LegalTarget)
     {fs : List Fn} {hints : List T.toIsa.Hints} {code : List T.Directive}
@@ -176,33 +143,14 @@ theorem append_exits_labelsUnique {T : Target} (hcl : Rega.LabelClean T.toIsa)
       (code ++ exits.map T.frame.label)[j]? = some (T.frame.label l) → i = j := by
   have hnd_split := List.nodup_append.mp hnd
   simp only [List.all_append, Bool.and_eq_true, List.all_map] at hok
-  have hEx : ∀ (k : Nat) (l : Sym),
-      (exits.map T.frame.label)[k]? = some (T.frame.label l) → exits[k]? = some l := by
-    intro k l hk; rw [List.getElem?_map] at hk
-    cases hx : exits[k]? with
-    | none => simp [hx] at hk
-    | some e => simp only [hx, Option.map_some, Option.some.injEq] at hk; rw [hcl.label_inj e l hk]
-  have hdisj : ∀ (i₁ k₂ : Nat) (l : Sym), code[i₁]? = some (T.frame.label l) →
-      (exits.map T.frame.label)[k₂]? = some (T.frame.label l) → False := by
-    intro i₁ k₂ l hi₁ hk₂
-    have hmemE := List.mem_of_getElem? (hEx k₂ l hk₂)
-    obtain ⟨f, hf, hlf⟩ := hmem i₁ l hi₁
-    rcases hlf with rfl | ⟨_, rfl⟩
-    · exact hnd_split.2.2 f.name (List.mem_map_of_mem hf) f.name hmemE rfl
-    · exact lname_ne_cross (List.all_eq_true.mp hok.2 _ hmemE) rfl
-  intro i j l hi hj
-  by_cases hic : i < code.length <;> by_cases hjc : j < code.length
-  · rw [List.getElem?_append_left hic] at hi; rw [List.getElem?_append_left hjc] at hj
-    exact huniq i j l hi hj
-  · rw [List.getElem?_append_left hic] at hi
-    rw [List.getElem?_append_right (Nat.le_of_not_lt hjc)] at hj
-    exact absurd hi (fun h' => hdisj i (j - code.length) l h' hj)
-  · rw [List.getElem?_append_right (Nat.le_of_not_lt hic)] at hi
-    rw [List.getElem?_append_left hjc] at hj
-    exact absurd hj (fun h' => hdisj j (i - code.length) l h' hi)
-  · rw [List.getElem?_append_right (Nat.le_of_not_lt hic)] at hi
-    rw [List.getElem?_append_right (Nat.le_of_not_lt hjc)] at hj
-    have heq := nodup_getElem?_inj hnd_split.2.1 (hEx _ _ hi) (hEx _ _ hj); omega
+  refine append_label_unique T.frame.label huniq
+    (fun i j l hi hj => nodup_getElem?_inj hnd_split.2.1 (exits_label_getElem? hcl hi)
+      (exits_label_getElem? hcl hj))
+    fun i₁ k₂ l hi₁ hk₂ => ?_
+  have hmemE := List.mem_of_getElem? (exits_label_getElem? hcl hk₂)
+  obtain ⟨f, hf, rfl | ⟨_, rfl⟩⟩ := hmem i₁ l hi₁
+  · exact hnd_split.2.2 f.name (List.mem_map_of_mem hf) f.name hmemE rfl
+  · exact lname_ne_cross (List.all_eq_true.mp hok.2 _ hmemE) rfl
 
 theorem compile_labelsUnique {T : Target} (hcl : Rega.LabelClean T.toIsa) {lt : LegalTarget}
     {fs : List Fn} {hints : List T.toIsa.Hints} {exits : List Sym} {code : List T.Directive}
@@ -254,8 +202,7 @@ theorem compileSeqLoop_append {α β : Type _} {I : Isa} {unit : β} {combine : 
           cases hrest : compileSeqLoop unit combine step err xs₁ hs₁ with
           | error _ => simp [hrest] at h₁
           | ok _ =>
-              simp only [hrest, Except.ok.injEq, Prod.mk.injEq] at h₁
-              rcases h₁ with ⟨rfl, rfl⟩
+              simp only [hrest, Except.ok.injEq, Prod.mk.injEq] at h₁; rcases h₁ with ⟨rfl, rfl⟩
               rw [compileSeqLoop_append hunit hassoc hrest h₂]
               simp only [List.append_assoc, hassoc]
 
@@ -297,11 +244,10 @@ theorem compileSeqLoop_mem {α β : Type _} {I : Isa} {unit : β} {combine : β 
               simp only [hrest, Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, _⟩
               rcases List.mem_cons.mp hx with rfl | hx'
               · exact ⟨hint, p.1, 0, p.2, hst, ⟨res.1, rfl⟩, Nat.zero_le _⟩
-              · obtain ⟨hint', c', k', vx', hst', hinf', hklen'⟩ := compileSeqLoop_mem hrest x hx'
-                obtain ⟨tail, htail⟩ := hinf'
+              · obtain ⟨hint', c', k', vx', hst', ⟨tail, htail⟩, hklen'⟩ :=
+                  compileSeqLoop_mem hrest x hx'
                 refine ⟨hint', c', p.1.length + k', vx', hst', ⟨tail, ?_⟩, by simp; exact hklen'⟩
-                have hd : (p.1 ++ res.1).drop p.1.length = res.1 := List.drop_left' rfl
-                rw [← List.drop_drop, hd, htail]
+                rw [← List.drop_drop, List.drop_left' rfl, htail]
 
 theorem compileSeqLoop_compile {α β : Type _} {I : Isa} {lt : LegalTarget} (toFn : α → Fn)
     {unit : β} {combine : β → β → β}
@@ -352,63 +298,5 @@ theorem compileSeqLoop_supp_of {α β : Type _} {I : Isa} {lt : LegalTarget} (to
               obtain ⟨ih_mid, ih_supp⟩ := compileSeqLoop_supp_of toFn hsupp_gate hrest
               rw [ih_mid]; refine ⟨h, fun y hy => ?_⟩
               rcases List.mem_cons.mp hy with rfl | hy'; exact hs_x; exact ih_supp y hy'
-
-/-! ## 4. Generic `TargetInit` Execution Runners -/
-
-section TargetInitOf
-
-variable {T : Target} {maxStack maxMem : Nat} (I : TargetInit T maxStack maxMem)
-
-theorem TargetInit.run_fnSpec_of (host : T.mach.Host) (bound : Sym → Nat) (maxBound : Nat)
-    (hbound_le : ∀ nm, bound nm ≤ maxBound) {nm : Sym} {as bs : List Ty} {spec : Spec as bs}
-    {nX : Nat} (hf : T.FnSpec host nm spec (bound nm) nX) (bsMem : List UInt8) (args : Tup Val as)
-    (hbs : bsMem.length ≤ maxMem) (hargs : (T.toIsa.assignArgs as).isSome = true)
-    {Q : Post bs} {X : XPost} (hspec : spec args (bsMem.At 0x1000#64) Q X)
-    {post : T.mach.State → Prop}
-    (hpost : ∀ st,
-      (T.mach.pc st = I.ra0 ∧ ∃ rets m', Q rets m' ∧ T.RetsIn rets (T.mach.data st) ∧
-        (T.mach.mem (T.mach.data st) =⋆ Eq m' ⋆ T.Exit I.sp0 (bound nm) ⋆ Std.ExtHashMap.emp)) ∨
-      (∃ (sym' : Sym) (cs : List Ty) (xs : Tup Val cs) (m' : Mem 64), X sym' cs xs m' ∧
-        T.mach.pc st = T.mach.labelAddr host sym' ∧ T.ArgsIn xs (T.mach.data st)) → post st)
-    (hbound : maxBound ≤ maxStack := by omega) :
-    Eventually (T.mach.step host) post
-      (T.mach.mkState (I.initState (bound nm) bsMem args) (T.mach.labelAddr host nm)) := by
-  have hmem := I.mem_entry (bound nm) bsMem args (Nat.le_trans (hbound_le nm) hbound) hbs
-  rw [← I.get_sp (bound nm) bsMem args] at hmem
-  refine eventually_weaken _ _ _ _ ?_ (hf args (bsMem.At 0x1000#64) Q X hspec
-    (I.initState (bound nm) bsMem args) I.ra0 Std.ExtHashMap.emp (I.argsIn _ _ _ hargs)
-    (I.raReg _ _ _) (by rw [I.get_sp]; exact I.spEntry) hmem)
-  rintro st (⟨hpc, rets, m', hQ, hrets, _, hm'⟩ | ⟨sym', cs, xs, m', hX, _, hpc, has, _⟩)
-  · rw [I.get_sp] at hm'; exact hpost st (Or.inl ⟨hpc, rets, m', hQ, hrets, hm'⟩)
-  · exact hpost st (Or.inr ⟨sym', cs, xs, m', hX, hpc, has⟩)
-
-theorem TargetInit.run_ret1_of (host : T.mach.Host) (bound : Sym → Nat) (maxBound : Nat)
-    (hbound_le : ∀ nm, bound nm ≤ maxBound) {nm : Sym} {as : List Ty} {t : Ty}
-    {spec : Spec as [t]} {nX : Nat} (hf : T.FnSpec host nm spec (bound nm) nX)
-    (bsMem : List UInt8) (args : Tup Val as) (v : Val t) (hbs : bsMem.length ≤ maxMem)
-    (hargs : (T.toIsa.assignArgs as).isSome = true) {Q : Post [t]}
-    (hspec : spec args (bsMem.At 0x1000#64) Q (fun _ _ _ _ => False))
-    (hQ : ∀ rets m', Q rets m' → rets = (v, ())) (hbound : maxBound ≤ maxStack := by omega) :
-    Eventually (T.mach.step host)
-      (fun st => T.mach.pc st = I.ra0 ∧ T.RetsIn (bs := [t]) (v, ()) (T.mach.data st))
-      (T.mach.mkState (I.initState (bound nm) bsMem args) (T.mach.labelAddr host nm)) := by
-  refine I.run_fnSpec_of host bound maxBound hbound_le hf bsMem args hbs hargs hspec ?_ hbound
-  rintro st (⟨hpc, rets, m', hq, hrets, _⟩ | ⟨_, _, _, _, hx, _⟩)
-  · have hr := hQ rets m' hq; subst hr; exact ⟨hpc, hrets⟩
-  · exact hx.elim
-
-theorem TargetInit.run_ret1_i64_of (host : T.mach.Host) (bound : Sym → Nat) (maxBound : Nat)
-    (hbound_le : ∀ nm, bound nm ≤ maxBound) {nm : Sym} {as : List Ty} {spec : Spec as [i64]}
-    {nX : Nat} (hf : T.FnSpec host nm spec (bound nm) nX) (bsMem : List UInt8) (args : Tup Val as)
-    (v : Val i64) (hbs : bsMem.length ≤ maxMem) (hargs : (T.toIsa.assignArgs as).isSome = true)
-    {Q : Post [i64]} (hspec : spec args (bsMem.At 0x1000#64) Q (fun _ _ _ _ => False))
-    (hQ : ∀ rets m', Q rets m' → rets = (v, ())) (hbound : maxBound ≤ maxStack := by omega) :
-    Eventually (T.mach.step host)
-      (fun st => T.mach.pc st = I.ra0 ∧ T.mach.getGpr (T.mach.data st) I.ret0 = v)
-      (T.mach.mkState (I.initState (bound nm) bsMem args) (T.mach.labelAddr host nm)) :=
-  eventually_weaken _ _ _ _ (fun _ h => ⟨h.1, I.retsIn_singleton v _ h.2⟩)
-    (I.run_ret1_of host bound maxBound hbound_le hf bsMem args v hbs hargs hspec hQ hbound)
-
-end TargetInitOf
 
 end LeanQbe.T

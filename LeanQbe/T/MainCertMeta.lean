@@ -83,15 +83,21 @@ def evalOneFnStage1 (I : Isa) (lt : LegalTarget) (hintsOf : Fn → I.Hints) (f :
   if !ef.body.supportsSource lt then .error s!"{f.name}: unsupported source op for target"
   else let mf := Fn.midFromEarly lt ef; .ok (f.name, hintsOf mf, mf, mf.ext)
 
-/-- Sequential callee stack-bound check over pre-evaluated hints and `Rega.Ext`. -/
-def evalOneFnBoundCheck (I : Isa) (raBytes : Nat) (exits : List Sym) (nX maxBound : Nat)
-    (acc : List (SigEntry × Nat)) (name : Sym) (h : I.Hints) (ext : Rega.Ext) :
-    Except String Nat :=
-  match checkAndBoundExt I raBytes exits nX acc h ext with
+/-- Sequential callee stack-bound check over pre-evaluated hints, `Rega.Ext`, and `fnTables`. -/
+def evalOneFnBoundCheckTables (I : Isa) (raBytes : Nat) (exits : List Sym) (nX maxBound : Nat)
+    (acc : List (SigEntry × Nat)) (name : Sym) (h : I.Hints) (ext : Rega.Ext)
+    (fnTables : List CallTable) : Except String Nat :=
+  match checkAndBoundExtTables I raBytes exits nX acc h ext fnTables with
   | some b =>
     if !Nat.ble b maxBound then .error s!"{name}: stack bound {b} exceeds maxBound={maxBound}"
     else .ok b
   | none => .error s!"{name}: unknown callee, undeclared exit, or stack overflow"
+
+/-- Sequential callee stack-bound check over pre-evaluated hints and `Rega.Ext` (`tables := []`). -/
+def evalOneFnBoundCheck (I : Isa) (raBytes : Nat) (exits : List Sym) (nX maxBound : Nat)
+    (acc : List (SigEntry × Nat)) (name : Sym) (h : I.Hints) (ext : Rega.Ext) :
+    Except String Nat :=
+  evalOneFnBoundCheckTables I raBytes exits nX maxBound acc name h ext []
 
 /-- Single-function fused meta pass matching `compileModule` without repeating `earlyOpt`/`mid`. -/
 def evalOneFn (I : Isa) (lt : LegalTarget) (hintsOf : Fn → I.Hints) (raBytes : Nat)
@@ -113,20 +119,23 @@ def pruneExtCallees (callees : List SigEntry)
     if seen.any (SigEntry.beq · g) then seen else seen ++ [g]) []
   uniq.filterMap fun g => (lookupBound acc g).map fun b => (g, b)
 
+private def spawnTasks {α β : Type _} (xs : List α) (work : α → Except String β) :
+    Except String (List β) :=
+  let rec collect : List (Task (Except String β)) → Except String (List β)
+    | [] => .ok [] | t :: ts => do let v ← t.get; .ok (v :: (← collect ts))
+  collect (xs.map fun x => Task.spawn fun () => work x)
+
 /-- Spawn stage-1 + `Rega.lowerFn` across worker threads and collect outputs in source order. -/
 def spawnLowerItems {α β : Type _} (I : Isa) (lt : LegalTarget) (hintsOf : Fn → I.Hints)
     (xs : List α) (getFn : α → Fn)
     (mkOut : Sym → I.Hints → List I.Directive → Fn → Rega.Ext → α → β) :
     Except String (List β) :=
-  let tasks := xs.map fun x => Task.spawn fun () =>
+  spawnTasks xs fun x =>
     match evalOneFnStage1 I lt hintsOf (getFn x) with
     | .error e => .error e
     | .ok (nm, h, mf, ext) =>
       match Rega.lowerFn I h ext mf with
       | .ok c => .ok (mkOut nm h (I.postPair c) mf ext x) | .error e => .error s!"{nm}: {e}"
-  let rec collect : List (Task (Except String β)) → Except String (List β)
-    | [] => .ok [] | t :: ts => do let v ← t.get; .ok (v :: (← collect ts))
-  collect tasks
 
 /-- Greedily take a chunk prefix bounded by item count `k` and optional directive cap `maxDirs`. -/
 def takeDirBounded {α : Type _} (k maxDirs : Nat) (getDirs : α → Nat) (first : α)
@@ -140,14 +149,25 @@ def takeDirBounded {α : Type _} (k maxDirs : Nat) (getDirs : α → Nat) (first
       else (rev.reverse, x :: xs)
   go 1 (getDirs first) [first] rest
 
-/-- Shared chunk binder/grouper over pre-lowered `(name, hints, code, ext, sig)` records, used
-by `MainCertSegElab` and `MainCertSegStaged`. -/
-def evalLinkedChunksCore (I : Isa) (raBytes : Nat)
+def resolveModuleTables (tablesOpt : Option (List CallTable))
+    (perFnTables : List (Sym × List CallTable)) : Except String (List CallTable) := do
+  let tables := match tablesOpt with
+    | some ts => ts
+    | none => perFnTables.foldl (fun acc (_, ts) => ts.foldl (fun a t => addCallTable t a) acc) []
+  if let some (nm, _) := perFnTables.find? (fun (_, ts) => !checkTablesIn ts tables) then
+    throw s!"{nm}: undeclared or mismatched call table"
+  return tables
+
+/-- Table-aware chunk binder/grouper over pre-lowered `(name, hints, code, ext, ftbls, sig)`
+records; 0-table `evalLinkedChunksCore` is the `tablesOpt := some []` specialization. -/
+def evalLinkedChunksTablesCore (I : Isa) (raBytes : Nat)
     (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
     (chunkSize maxBound maxDirs : Nat) (pruneExt : Bool := false)
-    (lowered : List (Sym × I.Hints × List I.Directive × Rega.Ext × SigEntry))
+    (tablesOpt : Option (List CallTable) := none)
+    (lowered : List (Sym × I.Hints × List I.Directive × Rega.Ext × List CallTable × SigEntry))
     [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)] :
     Except String EvalModuleData := do
+  let tables ← resolveModuleTables tablesOpt (lowered.map fun x => (x.1, x.2.2.2.2.1))
   let k := Nat.max chunkSize 1
   if lowered.isEmpty then
     let extLit := Lean.toExpr (if pruneExt then ([] : List (SigEntry × Nat)) else ext0)
@@ -159,21 +179,22 @@ def evalLinkedChunksCore (I : Isa) (raBytes : Nat)
         boundsLit := Lean.toExpr ([] : List (Sym × Nat))
       }]
       finalExtLit := Lean.toExpr ext0
+      tables := tables
     }
   else
     let rec bindAll (acc : List (SigEntry × Nat)) :
-        List (Sym × I.Hints × List I.Directive × Rega.Ext × SigEntry) →
+        List (Sym × I.Hints × List I.Directive × Rega.Ext × List CallTable × SigEntry) →
         Except String (List (Sym × I.Hints × List I.Directive × Nat × SigEntry × Rega.Ext))
       | [] => .ok []
-      | (nm, h, c, ext, sig) :: rest => do
-        let b ← evalOneFnBoundCheck I raBytes exits nX maxBound acc nm h ext
+      | (nm, h, c, ext, ftbls, sig) :: rest => do
+        let b ← evalOneFnBoundCheckTables I raBytes exits nX maxBound acc nm h ext ftbls
         .ok ((nm, h, c, b, sig, ext) :: (← bindAll ((sig, b) :: acc) rest))
     let compiled ← bindAll ext0 lowered
     let rec groupChunks : Nat → Nat → List (SigEntry × Nat) →
         List (Sym × I.Hints × List I.Directive × Nat × SigEntry × Rega.Ext) →
         List EvalChunkData → EvalModuleData
       | 0, _, acc, _, out | _, _, acc, [], out =>
-        { chunks := out.reverse, finalExtLit := Lean.toExpr acc }
+        { chunks := out.reverse, finalExtLit := Lean.toExpr acc, tables := tables }
       | fuel + 1, idx, acc, first :: rest, out =>
         let (grp, rest') := takeDirBounded k maxDirs (·.2.2.1.length) first rest
         let chunkExt :=
@@ -189,6 +210,17 @@ def evalLinkedChunksCore (I : Isa) (raBytes : Nat)
         let sigs := grp.map fun x => (x.2.2.2.2.1, x.2.2.2.1)
         groupChunks fuel (idx + grp.length) (sigs.reverse ++ acc) rest' (entry :: out)
     pure (groupChunks (compiled.length + 1) 0 ext0 compiled [])
+
+/-- Shared 0-table chunk binder/grouper over pre-lowered `(name, hints, code, ext, sig)` records,
+used by `MainCertSegElab` and `MainCertSegStaged`. -/
+def evalLinkedChunksCore (I : Isa) (raBytes : Nat)
+    (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
+    (chunkSize maxBound maxDirs : Nat) (pruneExt : Bool := false)
+    (lowered : List (Sym × I.Hints × List I.Directive × Rega.Ext × SigEntry))
+    [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)] :
+    Except String EvalModuleData :=
+  evalLinkedChunksTablesCore I raBytes ext0 exits nX chunkSize maxBound maxDirs pruneExt (some [])
+    (lowered.map fun (nm, h, c, ext, sig) => (nm, h, c, ext, [], sig))
 
 def addCertDef (declNm : Name) (ty val : Lean.Expr) (compile : Bool := true) : CoreM Unit :=
   withCurrHeartbeats do
@@ -433,26 +465,29 @@ def emitAcycChunkDefs (auxNs : Name) (pfx : String) (compileCert : Bool)
     flatNm?, cmFlatNm?
   }
 
-/-- Pass-2 kernel equality theorems (`compileModule` & `checkCompileLit`) for `.acyc`.
-When `flatCtx?` and `ac.flatNm?`/`ac.cmFlatNm?` are present, reduces `compileModuleFlat` in the
-kernel and derives `ac.cmNm` in O(1) via `compileModule_of_flat_eq`. -/
-def emitAcycChunkThms (b : CertBaseEnv) (ac : AcycChunkNames)
-    (flatCtx? : Option (Lean.Expr × Lean.Expr × Name) := none) : CoreM Unit := do
+private def emitAcycChunkThmsAux (b : CertBaseEnv) (ac : AcycChunkNames)
+    (flatCtx? : Option (Lean.Expr × Lean.Expr × Name)) (tablesE? : Option Lean.Expr) :
+    CoreM Unit := do
   let tys := mkCertTypes
   let okPairTy := mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) b.listDirTy tys.listBoundsTy
   let excTy := mkApp2 (Lean.mkConst ``Except [.zero, .zero]) (Lean.mkConst ``String) okPairTy
-  let cmLhs := mkAppN (Lean.mkConst ``LeanQbe.T.compileModule)
-    #[b.isaE, b.ltE, b.raE, Lean.mkConst ac.extNm, b.exitsE, b.nXE,
-      Lean.mkConst ac.fnsNm, Lean.mkConst ac.hintsNm]
+  let tblArg := match tablesE? with | some te => #[te] | none => #[]
+  let baseArgs := #[b.isaE, b.ltE, b.raE, Lean.mkConst ac.extNm, b.exitsE, b.nXE] ++ tblArg
+  let cmConst :=
+    if tablesE?.isSome then ``LeanQbe.T.compileModuleTablesAux else ``LeanQbe.T.compileModule
+  let cmLhs := mkAppN (Lean.mkConst cmConst)
+    (baseArgs ++ #[Lean.mkConst ac.fnsNm, Lean.mkConst ac.hintsNm])
   let cmRhs := mkApp3 (Lean.mkConst ``Except.ok [.zero, .zero]) (Lean.mkConst ``String) okPairTy
     (mkApp4 (Lean.mkConst ``Prod.mk [.zero, .zero]) b.listDirTy tys.listBoundsTy
       (Lean.mkConst ac.codeNm) (Lean.mkConst ac.boundsNm))
   match flatCtx?, ac.flatNm?, ac.cmFlatNm? with
   | some (fnsBaseE, flatFnsConstE, fnsFlatEqNm), some flatNm, some cmFlatNm =>
     let flatTy := Lean.mkConst ``LeanQbe.T.TFlatFn
-    let cmFlatLhs := mkAppN (Lean.mkConst `LeanQbe.T.compileModuleFlat)
-      #[b.isaE, b.ltE, b.raE, Lean.mkConst ac.extNm, b.exitsE, b.nXE,
-        Lean.mkConst flatNm, Lean.mkConst ac.hintsNm]
+    let cmFlatConst :=
+      if tablesE?.isSome then `LeanQbe.T.compileModuleFlatTablesAux
+      else `LeanQbe.T.compileModuleFlat
+    let cmFlatLhs := mkAppN (Lean.mkConst cmFlatConst)
+      (baseArgs ++ #[Lean.mkConst flatNm, Lean.mkConst ac.hintsNm])
     addKernelEqThm cmFlatNm excTy cmFlatLhs cmRhs .zero
     let sliceEqPf := if ac.isLast then
       mkAppN (Lean.mkConst `LeanQbe.T.map_drop_eq [.zero, .one])
@@ -463,19 +498,29 @@ def emitAcycChunkThms (b : CertBaseEnv) (ac : AcycChunkNames)
         #[flatTy, tys.fnTy, Lean.mkConst ``LeanQbe.T.TFlatFn.toFn, fnsBaseE, flatFnsConstE,
           Lean.mkConst fnsFlatEqNm, mkNatLit ac.startIdx, mkNatLit ac.fnCount]
     let cmTy := mkApp3 (Lean.mkConst ``Eq [.succ .zero]) excTy cmLhs cmRhs
-    let cmVal := mkAppN (Lean.mkConst `LeanQbe.T.compileModule_of_flat_eq)
-      #[b.isaE, b.ltE, b.raE, Lean.mkConst ac.extNm, b.exitsE, b.nXE,
-        Lean.mkConst ac.fnsNm, Lean.mkConst flatNm, Lean.mkConst ac.hintsNm,
-        Lean.mkConst ac.codeNm, Lean.mkConst ac.boundsNm, sliceEqPf, Lean.mkConst cmFlatNm]
+    let ofFlatConst :=
+      if tablesE?.isSome then `LeanQbe.T.compileModuleTablesAux_of_flat_eq
+      else `LeanQbe.T.compileModule_of_flat_eq
+    let cmVal := mkAppN (Lean.mkConst ofFlatConst)
+      (baseArgs ++ #[Lean.mkConst ac.fnsNm, Lean.mkConst flatNm, Lean.mkConst ac.hintsNm,
+        Lean.mkConst ac.codeNm, Lean.mkConst ac.boundsNm, sliceEqPf, Lean.mkConst cmFlatNm])
     addCertThm ac.cmNm cmTy cmVal
   | _, _, _ =>
     addKernelEqThm ac.cmNm excTy cmLhs cmRhs .zero
   let fnNamesE := mkApp4 (Lean.mkConst ``List.map [1, .zero])
     tys.fnTy tys.symTy (Lean.mkConst ``LeanQbe.T.Fn.name) (Lean.mkConst ac.fnsNm)
-  let metaLhs := mkAppN (Lean.mkConst `LeanQbe.T.checkCompileLit)
-    #[b.dirTy, b.labelE, b.progSmallE, Lean.mkConst ac.codeNm, Lean.mkConst ac.boundsNm,
-      fnNamesE, b.exitsE, b.maxBE]
+  let metaLhs := match tablesE? with
+    | none => mkAppN (Lean.mkConst `LeanQbe.T.checkCompileLit)
+        #[b.dirTy, b.labelE, b.progSmallE, Lean.mkConst ac.codeNm, Lean.mkConst ac.boundsNm,
+          fnNamesE, b.exitsE, b.maxBE]
+    | some _ => mkApp3 (Lean.mkConst `LeanQbe.T.checkChunkTablesBounds)
+        (Lean.mkConst ac.boundsNm) fnNamesE b.maxBE
   addKernelEqThm ac.metaNm (Lean.mkConst ``Bool) metaLhs (Lean.mkConst ``Bool.true) .zero
+
+/-- Pass-2 kernel equality theorems (`compileModule` & `checkCompileLit`) for `.acyc`. -/
+def emitAcycChunkThms (b : CertBaseEnv) (ac : AcycChunkNames)
+    (flatCtx? : Option (Lean.Expr × Lean.Expr × Name) := none) : CoreM Unit :=
+  emitAcycChunkThmsAux b ac flatCtx? none
 
 /-- Pass-3 assembly of `Compiled` and `CompiledChunk.mk` for one `.acyc` chunk. -/
 def emitAcycCompiledChunk (b : CertBaseEnv) (ac : AcycChunkNames) : CoreM Lean.Expr := do
@@ -499,129 +544,20 @@ def evalOneFnStage1Tables (I : Isa) (lt : LegalTarget) (hintsOf : Fn → I.Hints
   if !ef.body.supportsSourceTables lt then .error s!"{f.name}: unsupported source op for target"
   else let mf := Fn.midFromEarlyTables lt ef; .ok (f.name, hintsOf mf, mf, mf.ext, mf.tables)
 
-def evalOneFnBoundCheckTables (I : Isa) (raBytes : Nat) (exits : List Sym) (nX maxBound : Nat)
-    (acc : List (SigEntry × Nat)) (name : Sym) (h : I.Hints) (ext : Rega.Ext)
-    (fnTables : List CallTable) : Except String Nat :=
-  match checkAndBoundExtTables I raBytes exits nX acc h ext fnTables with
-  | some b =>
-    if !Nat.ble b maxBound then .error s!"{name}: stack bound {b} exceeds maxBound={maxBound}"
-    else .ok b
-  | none => .error s!"{name}: unknown callee, undeclared exit, or stack overflow"
-
 def spawnLowerItemsTables {α β : Type _} (I : Isa) (lt : LegalTarget) (hintsOf : Fn → I.Hints)
     (xs : List α) (getFn : α → Fn)
     (mkOut : Sym → I.Hints → List I.Directive → Fn → Rega.Ext → List CallTable → α → β) :
     Except String (List β) :=
-  let tasks := xs.map fun x => Task.spawn fun () =>
+  spawnTasks xs fun x =>
     match evalOneFnStage1Tables I lt hintsOf (getFn x) with
     | .error e => .error e
     | .ok (nm, h, mf, ext, ftbls) =>
       match Rega.lowerFn I h ext mf ftbls with
-      | .ok c => .ok (mkOut nm h (I.postPair c) mf ext ftbls x)
-      | .error e => .error s!"{nm}: {e}"
-  let rec collect : List (Task (Except String β)) → Except String (List β)
-    | [] => .ok [] | t :: ts => do let v ← t.get; .ok (v :: (← collect ts))
-  collect tasks
-
-def resolveModuleTables (tablesOpt : Option (List CallTable))
-    (perFnTables : List (Sym × List CallTable)) : Except String (List CallTable) := do
-  let tables := match tablesOpt with
-    | some ts => ts
-    | none => perFnTables.foldl (fun acc (_, ts) => ts.foldl (fun a t => addCallTable t a) acc) []
-  if let some (nm, _) := perFnTables.find? (fun (_, ts) => !checkTablesIn ts tables) then
-    throw s!"{nm}: undeclared or mismatched call table"
-  return tables
-
-def evalLinkedChunksTablesCore (I : Isa) (raBytes : Nat)
-    (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
-    (chunkSize maxBound maxDirs : Nat) (pruneExt : Bool := false)
-    (tablesOpt : Option (List CallTable) := none)
-    (lowered : List (Sym × I.Hints × List I.Directive × Rega.Ext × List CallTable × SigEntry))
-    [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)] :
-    Except String EvalModuleData := do
-  let tables ← resolveModuleTables tablesOpt (lowered.map fun x => (x.1, x.2.2.2.2.1))
-  let k := Nat.max chunkSize 1
-  if lowered.isEmpty then
-    let extLit := Lean.toExpr (if pruneExt then ([] : List (SigEntry × Nat)) else ext0)
-    pure {
-      chunks := [{
-        startIdx := 0, fnCount := 0, isLast := true, extLit := extLit
-        hintsLit := Lean.toExpr ([] : List I.Hints)
-        codeLit := Lean.toExpr ([] : List I.Directive)
-        boundsLit := Lean.toExpr ([] : List (Sym × Nat))
-      }]
-      finalExtLit := Lean.toExpr ext0
-      tables := tables
-    }
-  else
-    let rec bindAll (acc : List (SigEntry × Nat)) :
-        List (Sym × I.Hints × List I.Directive × Rega.Ext × List CallTable × SigEntry) →
-        Except String (List (Sym × I.Hints × List I.Directive × Nat × SigEntry × Rega.Ext))
-      | [] => .ok []
-      | (nm, h, c, ext, ftbls, sig) :: rest => do
-        let b ← evalOneFnBoundCheckTables I raBytes exits nX maxBound acc nm h ext ftbls
-        .ok ((nm, h, c, b, sig, ext) :: (← bindAll ((sig, b) :: acc) rest))
-    let compiled ← bindAll ext0 lowered
-    let rec groupChunks : Nat → Nat → List (SigEntry × Nat) →
-        List (Sym × I.Hints × List I.Directive × Nat × SigEntry × Rega.Ext) →
-        List EvalChunkData → EvalModuleData
-      | 0, _, acc, _, out | _, _, acc, [], out =>
-        { chunks := out.reverse, finalExtLit := Lean.toExpr acc, tables := tables }
-      | fuel + 1, idx, acc, first :: rest, out =>
-        let (grp, rest') := takeDirBounded k maxDirs (·.2.2.1.length) first rest
-        let chunkExt :=
-          if pruneExt then
-            pruneExtCallees (grp.foldr (fun x cs => x.2.2.2.2.2.callees ++ cs) []) acc
-          else acc
-        let entry : EvalChunkData := {
-          startIdx := idx, fnCount := grp.length, isLast := rest'.isEmpty
-          extLit := Lean.toExpr chunkExt, hintsLit := Lean.toExpr (grp.map (·.2.1))
-          codeLit := Lean.toExpr (grp.foldr (fun x cs => x.2.2.1 ++ cs) [])
-          boundsLit := Lean.toExpr (grp.map fun x => (x.1, x.2.2.2.1))
-        }
-        let sigs := grp.map fun x => (x.2.2.2.2.1, x.2.2.2.1)
-        groupChunks fuel (idx + grp.length) (sigs.reverse ++ acc) rest' (entry :: out)
-    pure (groupChunks (compiled.length + 1) 0 ext0 compiled [])
+      | .ok c => .ok (mkOut nm h (I.postPair c) mf ext ftbls x) | .error e => .error s!"{nm}: {e}"
 
 def emitAcycChunkTablesThms (b : CertBaseEnv) (tablesE : Lean.Expr) (ac : AcycChunkNames)
-    (flatCtx? : Option (Lean.Expr × Lean.Expr × Name) := none) : CoreM Unit := do
-  let tys := mkCertTypes
-  let okPairTy := mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) b.listDirTy tys.listBoundsTy
-  let excTy := mkApp2 (Lean.mkConst ``Except [.zero, .zero]) (Lean.mkConst ``String) okPairTy
-  let cmLhs := mkAppN (Lean.mkConst ``LeanQbe.T.compileModuleTablesAux)
-    #[b.isaE, b.ltE, b.raE, Lean.mkConst ac.extNm, b.exitsE, b.nXE, tablesE,
-      Lean.mkConst ac.fnsNm, Lean.mkConst ac.hintsNm]
-  let cmRhs := mkApp3 (Lean.mkConst ``Except.ok [.zero, .zero]) (Lean.mkConst ``String) okPairTy
-    (mkApp4 (Lean.mkConst ``Prod.mk [.zero, .zero]) b.listDirTy tys.listBoundsTy
-      (Lean.mkConst ac.codeNm) (Lean.mkConst ac.boundsNm))
-  match flatCtx?, ac.flatNm?, ac.cmFlatNm? with
-  | some (fnsBaseE, flatFnsConstE, fnsFlatEqNm), some flatNm, some cmFlatNm =>
-    let flatTy := Lean.mkConst ``LeanQbe.T.TFlatFn
-    let cmFlatLhs := mkAppN (Lean.mkConst `LeanQbe.T.compileModuleFlatTablesAux)
-      #[b.isaE, b.ltE, b.raE, Lean.mkConst ac.extNm, b.exitsE, b.nXE, tablesE,
-        Lean.mkConst flatNm, Lean.mkConst ac.hintsNm]
-    addKernelEqThm cmFlatNm excTy cmFlatLhs cmRhs .zero
-    let sliceEqPf := if ac.isLast then
-      mkAppN (Lean.mkConst `LeanQbe.T.map_drop_eq [.zero, .one])
-        #[flatTy, tys.fnTy, Lean.mkConst ``LeanQbe.T.TFlatFn.toFn, fnsBaseE, flatFnsConstE,
-          Lean.mkConst fnsFlatEqNm, mkNatLit ac.startIdx]
-    else
-      mkAppN (Lean.mkConst `LeanQbe.T.map_slice_eq [.zero, .one])
-        #[flatTy, tys.fnTy, Lean.mkConst ``LeanQbe.T.TFlatFn.toFn, fnsBaseE, flatFnsConstE,
-          Lean.mkConst fnsFlatEqNm, mkNatLit ac.startIdx, mkNatLit ac.fnCount]
-    let cmTy := mkApp3 (Lean.mkConst ``Eq [.succ .zero]) excTy cmLhs cmRhs
-    let cmVal := mkAppN (Lean.mkConst `LeanQbe.T.compileModuleTablesAux_of_flat_eq)
-      #[b.isaE, b.ltE, b.raE, Lean.mkConst ac.extNm, b.exitsE, b.nXE, tablesE,
-        Lean.mkConst ac.fnsNm, Lean.mkConst flatNm, Lean.mkConst ac.hintsNm,
-        Lean.mkConst ac.codeNm, Lean.mkConst ac.boundsNm, sliceEqPf, Lean.mkConst cmFlatNm]
-    addCertThm ac.cmNm cmTy cmVal
-  | _, _, _ =>
-    addKernelEqThm ac.cmNm excTy cmLhs cmRhs .zero
-  let fnNamesE := mkApp4 (Lean.mkConst ``List.map [1, .zero])
-    tys.fnTy tys.symTy (Lean.mkConst ``LeanQbe.T.Fn.name) (Lean.mkConst ac.fnsNm)
-  let metaLhs := mkApp3 (Lean.mkConst `LeanQbe.T.checkChunkTablesBounds)
-    (Lean.mkConst ac.boundsNm) fnNamesE b.maxBE
-  addKernelEqThm ac.metaNm (Lean.mkConst ``Bool) metaLhs (Lean.mkConst ``Bool.true) .zero
+    (flatCtx? : Option (Lean.Expr × Lean.Expr × Name) := none) : CoreM Unit :=
+  emitAcycChunkThmsAux b ac flatCtx? (some tablesE)
 
 def emitAcycCompiledChunkTables (b : CertBaseEnv) (tablesE : Lean.Expr) (ac : AcycChunkNames) :
     CoreM Lean.Expr := do
