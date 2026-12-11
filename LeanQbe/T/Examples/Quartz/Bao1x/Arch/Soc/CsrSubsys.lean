@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
+public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.FastWf
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AddrMap
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.IrqMap
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.CsrBus
@@ -403,17 +404,13 @@ theorem qCsrSubsys_wf : qCsrSubsys.Wf := by
   refine ⟨?_, fun _ h => by dsimp only [qCsrSubsys, mkSeq] at h; cases h⟩
   dsimp only [qCsrSubsys, mkSeq]
   intro _ _ _ _
-  refine QFnsRel.bindClosed csrBridgeFn_wf fun _ _ =>
-    QFnsRel.bindClosed irqClusterFn_wf fun _ _ =>
-    QFnsRel.bindClosed mailboxSubsysFn_wf fun _ _ =>
-    QFnsRel.bindClosed ticktimerSusresStepFn_wf fun _ _ =>
-    QFnsRel.bindClosed qCramsocTimer_wf.1 fun _ _ =>
-    QFnsRel.bindClosed qD11cTime_wf.1 fun _ _ =>
-    QFnsRel.bindClosed qCoreUser_wf.1 fun _ _ =>
-    QFnsRel.bindClosed qIdleSleep_wf.1 fun _ _ =>
-    QFnsRel.bindClosed qResetStatus_wf.1 fun _ _ =>
-    QFnsRel.bindClosed qDebugResetSync_wf.1 fun _ _ =>
-    QFnsRel.bindClosed qCsrWtest_wf.1 fun _ _ => ?_
+  refine FastWf.QFnsRel.bindClosed6
+    csrBridgeFn_wf irqClusterFn_wf mailboxSubsysFn_wf ticktimerSusresStepFn_wf
+    qCramsocTimer_wf.1 qD11cTime_wf.1
+    fun _ _ _ _ _ _ _ _ _ _ _ _ =>
+    FastWf.QFnsRel.bindClosed5
+      qCoreUser_wf.1 qIdleSleep_wf.1 qResetStatus_wf.1 qDebugResetSync_wf.1 qCsrWtest_wf.1
+      fun _ _ _ _ _ _ _ _ _ _ => ?_
   fast_quartz_wf
 
 end
