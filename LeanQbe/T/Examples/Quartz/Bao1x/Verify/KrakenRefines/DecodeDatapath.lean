@@ -833,9 +833,14 @@ per-class proof composition). -/
     (next : Kraken.RISCV.MachineData 32 → Kraken.RISCV.Effects 32)
     (jmp32 : BitVec 32 → Kraken.RISCV.MachineData 32 → Kraken.RISCV.Effects 32) :
     Kraken.RISCV.Effects 32 :=
-  match c.envCtrl with
+  if c.isCsr == 1#1 then .unimplemented "Zicsr extension disabled"
+  else if c.memMgmt == 1#1 then .unimplemented "cflush.d.l1 disabled"
+  else if c.memEn == 1#1 && (c.memLrsc == 1#1 || c.memAmo == 1#1) then .unimplemented "A extension disabled"
+  else match c.envCtrl with
   | .ecall  => .unimplemented "ecall"
   | .ebreak => .unimplemented "ebreak"
+  | .xret   => .unimplemented "MRET requires M-mode"
+  | .wfi    => .unimplemented "WFI requires M-mode"
   | _ =>
     let rd := Reg.ofBitVec5 (w.extractLsb' 7 5)
     let rs1 := s.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5))
@@ -1024,7 +1029,7 @@ private theorem datapath_eq_branch [Kraken.Labels]
       Kraken.RISCV.Operation.interp .rv32im ins.op p s next
         (fun t s' => jmp32 (t.toBitVec.setWidth 32) s') := by
   rcases d with ⟨dL, dR1, dR2, c⟩
-  rcases hctrl with ⟨⟨_, hIsCsr, _, _, _, _, _⟩, hOpCtrl⟩
+  rcases hctrl with ⟨⟨_, hIsCsr, _, _, _, hMemMgmt, _⟩, hOpCtrl⟩
   unfold Kraken.RISCV.decodeBranch at hdec
   dsimp only [Kraken.RISCV.rvFunct3, Kraken.RISCV.rvRs1, Kraken.RISCV.rvRs2] at hdec
   have hBrSpec := branch_cond_of_ctrl
@@ -1052,10 +1057,10 @@ private theorem datapath_eq_branch [Kraken.Labels]
       ⟨_, _, hRfWe, hS1, hS2, hFz, hSub, hLUns, hBr, hSh, hMul, hDiv, hMemEn, hEnv⟩
     unfold bao1xDatapathStepOfCtrl
     dsimp only at *
-    rw [hEnv]; dsimp only
-    rw [hS1, hS2, hFz, hSub, hLUns, hBr, hSh, hMul, hDiv, hIsCsr, hMemEn, hRfWe]
+    rw [hIsCsr, hMemMgmt, hMemEn, hEnv]; dsimp only
+    rw [hS1, hS2, hFz, hSub, hLUns, hBr, hSh, hMul, hDiv, hRfWe]
     dsimp only [Operation.interp, ConstExpr.evalBranchTarget]
-    simp only [show (0#1 == 1#1) = false by decide, Bool.false_eq_true, ↓reduceIte,
+    simp only [show (0#1 == 1#1) = false by decide, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
       int64_add_setWidth32, hPcLo]
   · rw [hBrSpec.1 hf, hBrSpec.2.2.2.2.2.2 0#1, bv1_ofBool_eq_one]
   · rw [hBrSpec.2.1 hf, hBrSpec.2.2.2.2.2.2 1#1, bv1_ofBool_eq_one]
@@ -1092,7 +1097,7 @@ private theorem bao1xDatapathStepOfCtrl_alu (c : DecodedCtrlRec) (w pc : BitVec 
     (jmp32 : BitVec 32 → Kraken.RISCV.MachineData 32 → Kraken.RISCV.Effects 32)
     (hEnv : c.envCtrl = .none) (hMemEn : c.memEn = 0#1) (hBr : c.branchCtrl = .inc)
     (hSh : c.shiftCtrl = .disable) (hMul : c.isMul = 0#1) (hDiv : c.isDiv = 0#1)
-    (hCsr : c.isCsr = 0#1) :
+    (hCsr : c.isCsr = 0#1) (hMemMgmt : c.memMgmt = 0#1) :
     let rs1 := s.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5))
     let rs2 := s.regs.get (Reg.ofBitVec5 (w.extractLsb' 20 5))
     let srcOut := evalQFns srcPluginFn
@@ -1103,18 +1108,19 @@ private theorem bao1xDatapathStepOfCtrl_alu (c : DecodedCtrlRec) (w pc : BitVec 
       next (if c.rfWe == 1#1 then
         { s with regs := s.regs.set (Reg.ofBitVec5 (w.extractLsb' 7 5)) aluOut } else s) := by
   unfold bao1xDatapathStepOfCtrl
-  rw [hEnv]; dsimp only
-  rw [hMemEn, hBr, hSh, hMul, hDiv, hCsr]
+  rw [hCsr, hMemMgmt, hMemEn, hEnv]; dsimp only
+  rw [hBr, hSh, hMul, hDiv]
   rw [brOut_inc_branchDo]
   simp only [memMux_eq_alu_of_disable, show (0#1 == 1#1) = false by decide,
-    Bool.false_eq_true, ↓reduceIte]
+    Bool.false_and, Bool.false_eq_true, ↓reduceIte]
 
 private theorem bao1xDatapathStepOfCtrl_shift (c : DecodedCtrlRec) (w pc : BitVec 32)
     (s : Kraken.RISCV.MachineData 32)
     (next : Kraken.RISCV.MachineData 32 → Kraken.RISCV.Effects 32)
     (jmp32 : BitVec 32 → Kraken.RISCV.MachineData 32 → Kraken.RISCV.Effects 32)
     (hEnv : c.envCtrl = .none) (hMemEn : c.memEn = 0#1) (hBr : c.branchCtrl = .inc)
-    (hMul : c.isMul = 0#1) (hDiv : c.isDiv = 0#1) (hCsr : c.isCsr = 0#1) :
+    (hMul : c.isMul = 0#1) (hDiv : c.isDiv = 0#1) (hCsr : c.isCsr = 0#1)
+    (hMemMgmt : c.memMgmt = 0#1) :
     let rs1 := s.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5))
     let rs2 := s.regs.get (Reg.ofBitVec5 (w.extractLsb' 20 5))
     let srcOut := evalQFns srcPluginFn
@@ -1129,18 +1135,18 @@ private theorem bao1xDatapathStepOfCtrl_shift (c : DecodedCtrlRec) (w pc : BitVe
       next (if c.rfWe == 1#1 then
         { s with regs := s.regs.set (Reg.ofBitVec5 (w.extractLsb' 7 5)) shOut } else s) := by
   unfold bao1xDatapathStepOfCtrl
-  rw [hEnv]; dsimp only
-  rw [hMemEn, hBr, hMul, hDiv, hCsr]
+  rw [hCsr, hMemMgmt, hMemEn, hEnv]; dsimp only
+  rw [hBr, hMul, hDiv]
   rw [brOut_inc_branchDo]
   simp only [memMux_eq_shift, show (0#1 == 1#1) = false by decide,
-    Bool.false_eq_true, ↓reduceIte]
+    Bool.false_and, Bool.false_eq_true, ↓reduceIte]
 
 private theorem bao1xDatapathStepOfCtrl_mul (c : DecodedCtrlRec) (w pc : BitVec 32)
     (s : Kraken.RISCV.MachineData 32)
     (next : Kraken.RISCV.MachineData 32 → Kraken.RISCV.Effects 32)
     (jmp32 : BitVec 32 → Kraken.RISCV.MachineData 32 → Kraken.RISCV.Effects 32)
     (hEnv : c.envCtrl = .none) (hMemEn : c.memEn = 0#1) (hBr : c.branchCtrl = .inc)
-    (hMul : c.isMul = 1#1) :
+    (hMul : c.isMul = 1#1) (hCsr : c.isCsr = 0#1) (hMemMgmt : c.memMgmt = 0#1) :
     let rs1 := s.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5))
     let rs2 := s.regs.get (Reg.ofBitVec5 (w.extractLsb' 20 5))
     let mulRes := Rv32DatapathRef.mul3StageEval (MulOp.ofQ (w.extractLsb' 12 2)) rs1 rs2
@@ -1148,18 +1154,19 @@ private theorem bao1xDatapathStepOfCtrl_mul (c : DecodedCtrlRec) (w pc : BitVec 
       next (if c.rfWe == 1#1 then
         { s with regs := s.regs.set (Reg.ofBitVec5 (w.extractLsb' 7 5)) mulRes } else s) := by
   unfold bao1xDatapathStepOfCtrl
-  rw [hEnv]; dsimp only
-  rw [hMemEn, hBr, hMul]
+  rw [hCsr, hMemMgmt, hMemEn, hEnv]; dsimp only
+  rw [hBr, hMul]
   rw [brOut_inc_branchDo]
   simp only [beq_self_eq_true, show (0#1 == 1#1) = false by decide,
-    Bool.false_eq_true, ↓reduceIte]
+    Bool.false_and, Bool.false_eq_true, ↓reduceIte]
 
 private theorem bao1xDatapathStepOfCtrl_div (c : DecodedCtrlRec) (w pc : BitVec 32)
     (s : Kraken.RISCV.MachineData 32)
     (next : Kraken.RISCV.MachineData 32 → Kraken.RISCV.Effects 32)
     (jmp32 : BitVec 32 → Kraken.RISCV.MachineData 32 → Kraken.RISCV.Effects 32)
     (hEnv : c.envCtrl = .none) (hMemEn : c.memEn = 0#1) (hBr : c.branchCtrl = .inc)
-    (hMul : c.isMul = 0#1) (hDiv : c.isDiv = 1#1) (hCsr : c.isCsr = 0#1) :
+    (hMul : c.isMul = 0#1) (hDiv : c.isDiv = 1#1) (hCsr : c.isCsr = 0#1)
+    (hMemMgmt : c.memMgmt = 0#1) :
     let rs1 := s.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5))
     let rs2 := s.regs.get (Reg.ofBitVec5 (w.extractLsb' 20 5))
     let divRes := DatapathIsaSpecs.divRun (w.extractLsb' 13 1) c.isRs1Signed rs1 rs2
@@ -1167,11 +1174,11 @@ private theorem bao1xDatapathStepOfCtrl_div (c : DecodedCtrlRec) (w pc : BitVec 
       next (if c.rfWe == 1#1 then
         { s with regs := s.regs.set (Reg.ofBitVec5 (w.extractLsb' 7 5)) divRes } else s) := by
   unfold bao1xDatapathStepOfCtrl
-  rw [hEnv]; dsimp only
-  rw [hMemEn, hBr, hMul, hDiv, hCsr]
+  rw [hCsr, hMemMgmt, hMemEn, hEnv]; dsimp only
+  rw [hBr, hMul, hDiv]
   rw [brOut_inc_branchDo]
   simp only [memMux_eq_div, show (0#1 == 1#1) = false by decide,
-    Bool.false_eq_true, ↓reduceIte]
+    Bool.false_and, Bool.false_eq_true, ↓reduceIte]
 
 private theorem bao1xDatapathStepOfCtrl_load (c : DecodedCtrlRec) (w pc : BitVec 32)
     (s : Kraken.RISCV.MachineData 32)
@@ -1179,7 +1186,8 @@ private theorem bao1xDatapathStepOfCtrl_load (c : DecodedCtrlRec) (w pc : BitVec
     (jmp32 : BitVec 32 → Kraken.RISCV.MachineData 32 → Kraken.RISCV.Effects 32)
     (hEnv : c.envCtrl = .none) (hMemEn : c.memEn = 1#1) (hMemWr : c.memWr = 0#1)
     (hS1 : c.src1Ctrl = .rs1) (hS2 : c.src2Ctrl = .imi) (hFz : c.src2ForceZero = 0#1)
-    (hSub : c.srcUseSubLess = 0#1) :
+    (hSub : c.srcUseSubLess = 0#1) (hCsr : c.isCsr = 0#1) (hMemMgmt : c.memMgmt = 0#1)
+    (hLrsc : c.memLrsc = 0#1) (hAmo : c.memAmo = 0#1) :
     let effAddr := s.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5)) +
       (Kraken.RISCV.rvImmI w).toBitVec.setWidth 32
     let wordAddr := effAddr &&& ~~~3#32
@@ -1202,8 +1210,8 @@ private theorem bao1xDatapathStepOfCtrl_load (c : DecodedCtrlRec) (w pc : BitVec
           | none => .unimplemented "bao1xDatapathStep: unmapped word" := by
   have hImm := (imm_extract_eq_kraken w).1
   unfold bao1xDatapathStepOfCtrl
-  rw [hEnv]; dsimp only
-  rw [hMemEn, hMemWr, hS1, hS2, hFz, hSub]
+  rw [hCsr, hMemMgmt, hMemEn, hLrsc, hAmo, hEnv]; dsimp only
+  rw [hMemWr, hS1, hS2, hFz, hSub]
   have hAddr : (evalQFns srcPluginFn (0#1, s.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5)),
       s.regs.get (Reg.ofBitVec5 (w.extractLsb' 20 5)), pc, w.extractLsb' 7 25,
       Src1Ctrl.rs1.toQ, Src2Ctrl.imi.toQ, 0#1, c.srcLessUns, 0#1, ())).2.2.1 =
@@ -1212,7 +1220,7 @@ private theorem bao1xDatapathStepOfCtrl_load (c : DecodedCtrlRec) (w pc : BitVec
     rw [← hImm]; rfl
   rw [hAddr]
   simp only [beq_self_eq_true, show (0#1 == 1#1) = false by decide,
-    Bool.false_eq_true, ↓reduceIte]
+    Bool.or_false, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
 
 private theorem bao1xDatapathStepOfCtrl_store (c : DecodedCtrlRec) (w pc : BitVec 32)
     (s : Kraken.RISCV.MachineData 32)
@@ -1220,7 +1228,8 @@ private theorem bao1xDatapathStepOfCtrl_store (c : DecodedCtrlRec) (w pc : BitVe
     (jmp32 : BitVec 32 → Kraken.RISCV.MachineData 32 → Kraken.RISCV.Effects 32)
     (hEnv : c.envCtrl = .none) (hMemEn : c.memEn = 1#1) (hMemWr : c.memWr = 1#1)
     (hS1 : c.src1Ctrl = .rs1) (hS2 : c.src2Ctrl = .ims) (hFz : c.src2ForceZero = 0#1)
-    (hSub : c.srcUseSubLess = 0#1) :
+    (hSub : c.srcUseSubLess = 0#1) (hCsr : c.isCsr = 0#1) (hMemMgmt : c.memMgmt = 0#1)
+    (hLrsc : c.memLrsc = 0#1) (hAmo : c.memAmo = 0#1) :
     let effAddr := s.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5)) +
       (Kraken.RISCV.rvImmS w).toBitVec.setWidth 32
     let wordAddr := effAddr &&& ~~~3#32
@@ -1238,8 +1247,8 @@ private theorem bao1xDatapathStepOfCtrl_store (c : DecodedCtrlRec) (w pc : BitVe
           next { s with dmem := applyMaskedWord32 s.dmem wordAddr storeWord storeMask } := by
   have hImm := (imm_extract_eq_kraken w).2.1
   unfold bao1xDatapathStepOfCtrl
-  rw [hEnv]; dsimp only
-  rw [hMemEn, hMemWr, hS1, hS2, hFz, hSub]
+  rw [hCsr, hMemMgmt, hMemEn, hLrsc, hAmo, hEnv]; dsimp only
+  rw [hMemWr, hS1, hS2, hFz, hSub]
   have hAddr : (evalQFns srcPluginFn (0#1, s.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5)),
       s.regs.get (Reg.ofBitVec5 (w.extractLsb' 20 5)), pc, w.extractLsb' 7 25,
       Src1Ctrl.rs1.toQ, Src2Ctrl.ims.toQ, 0#1, c.srcLessUns, 0#1, ())).2.2.1 =
@@ -1247,7 +1256,8 @@ private theorem bao1xDatapathStepOfCtrl_store (c : DecodedCtrlRec) (w pc : BitVe
         (Kraken.RISCV.rvImmS w).toBitVec.setWidth 32 := by
     rw [← hImm]; rfl
   rw [hAddr]
-  simp only [beq_self_eq_true, ↓reduceIte]
+  simp only [beq_self_eq_true, show (0#1 == 1#1) = false by decide,
+    Bool.or_false, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
 
 private theorem bao1xMemWordMappedOfCtrl_load (c : DecodedCtrlRec) (w pc : BitVec 32)
     (s : Kraken.RISCV.MachineData 32)
@@ -1446,7 +1456,7 @@ private theorem datapath_eq_load [Kraken.Labels]
       Kraken.RISCV.Operation.interp .rv32im ins.op p s next
         (fun t s' => jmp32 (t.toBitVec.setWidth 32) s') := by
   rcases d with ⟨dL, dR1, dR2, c⟩
-  rcases hctrl with ⟨_, hOpCtrl⟩
+  rcases hctrl with ⟨⟨_, hIsCsr, _, _, _, hMemMgmt, _⟩, hOpCtrl⟩
   unfold Kraken.RISCV.decodeLoad at hdec
   dsimp only [Kraken.RISCV.rvFunct3, Kraken.RISCV.rvRs1, Kraken.RISCV.rvRd] at hdec
   rcases bv3_cases (w.extractLsb' 12 3) with hf | hf | hf | hf | hf | hf | hf | hf <;>
@@ -1468,10 +1478,10 @@ private theorem datapath_eq_load [Kraken.Labels]
   all_goals cases hdec
   all_goals
     rcases hOpCtrl with ⟨_, _, hRfWe, hS1, hS2, hFz, hSub, _, _, _, _, _,
-      hMemEn, hMemWr, _, _, hEnv⟩
-    dsimp only at hRfWe hS1 hS2 hFz hSub hMemEn hMemWr hEnv
+      hMemEn, hMemWr, hLrsc, hAmo, hEnv⟩
+    dsimp only at hRfWe hS1 hS2 hFz hSub hMemEn hMemWr hLrsc hAmo hEnv
     have hMapFn := bao1xMemWordMappedOfCtrl_load c w pc s hMem hMemEn hS1 hS2 hFz hSub
-    rw [bao1xDatapathStepOfCtrl_load c w pc s next jmp32 hEnv hMemEn hMemWr hS1 hS2 hFz hSub]
+    rw [bao1xDatapathStepOfCtrl_load c w pc s next jmp32 hEnv hMemEn hMemWr hS1 hS2 hFz hSub hIsCsr hMemMgmt hLrsc hAmo]
     dsimp only at hMapFn ⊢
     rw [hRfWe, reg_ofBitVec5_bne_x0]
     rw [hf] at hMapFn ⊢
@@ -1568,7 +1578,7 @@ private theorem datapath_eq_store [Kraken.Labels]
       Kraken.RISCV.Operation.interp .rv32im ins.op p s next
         (fun t s' => jmp32 (t.toBitVec.setWidth 32) s') := by
   rcases d with ⟨dL, dR1, dR2, c⟩
-  rcases hctrl with ⟨_, hOpCtrl⟩
+  rcases hctrl with ⟨⟨_, hIsCsr, _, _, _, hMemMgmt, _⟩, hOpCtrl⟩
   unfold Kraken.RISCV.decodeStore at hdec
   dsimp only [Kraken.RISCV.rvFunct3, Kraken.RISCV.rvRs1, Kraken.RISCV.rvRs2] at hdec
   rcases bv3_cases (w.extractLsb' 12 3) with hf | hf | hf | hf | hf | hf | hf | hf <;>
@@ -1587,10 +1597,10 @@ private theorem datapath_eq_store [Kraken.Labels]
   all_goals cases hdec
   all_goals
     rcases hOpCtrl with ⟨_, _, _, hS1, hS2, hFz, hSub, _, _, _, _, _,
-      hMemEn, hMemWr, _, _, hEnv⟩
-    dsimp only at hS1 hS2 hFz hSub hMemEn hMemWr hEnv
+      hMemEn, hMemWr, hLrsc, hAmo, hEnv⟩
+    dsimp only at hS1 hS2 hFz hSub hMemEn hMemWr hLrsc hAmo hEnv
     have hMapFn := bao1xMemWordMappedOfCtrl_store c w pc s hMem hMemEn hS1 hS2 hFz hSub
-    rw [bao1xDatapathStepOfCtrl_store c w pc s next jmp32 hEnv hMemEn hMemWr hS1 hS2 hFz hSub]
+    rw [bao1xDatapathStepOfCtrl_store c w pc s next jmp32 hEnv hMemEn hMemWr hS1 hS2 hFz hSub hIsCsr hMemMgmt hLrsc hAmo]
     dsimp only at hMapFn ⊢
     rw [hf] at hMapFn ⊢
   · exact store_sb_step_eq s (s.regs.get (Reg.ofBitVec5 (w.extractLsb' 20 5))) _ next hMapFn
@@ -1608,7 +1618,7 @@ private theorem datapath_eq_opImm [Kraken.Labels]
       Kraken.RISCV.Operation.interp .rv32im ins.op p s next
         (fun t s' => jmp32 (t.toBitVec.setWidth 32) s') := by
   rcases d with ⟨dL, dR1, dR2, c⟩
-  rcases hctrl with ⟨⟨_, hIsCsr, _, _, _, _, _⟩, hOpCtrl⟩
+  rcases hctrl with ⟨⟨_, hIsCsr, _, _, _, hMemMgmt, _⟩, hOpCtrl⟩
   have hImms := imm_extract_eq_kraken w
   unfold Kraken.RISCV.decodeOpImm at hdec
   dsimp only [Kraken.RISCV.rvFunct3, Kraken.RISCV.rvFunct7, Kraken.RISCV.rvRs1,
@@ -1632,7 +1642,7 @@ private theorem datapath_eq_opImm [Kraken.Labels]
   · -- ADDI
     cases hdec
     rcases hOpCtrl with ⟨_, _, hRfWe, hS1, hS2, hFz, hSub, hAlu, hBr, hSh, hMul, hDiv, hMemEn, hEnv⟩
-    rw [bao1xDatapathStepOfCtrl_alu c w pc s next jmp32 hEnv hMemEn hBr hSh hMul hDiv hIsCsr]
+    rw [bao1xDatapathStepOfCtrl_alu c w pc s next jmp32 hEnv hMemEn hBr hSh hMul hDiv hIsCsr hMemMgmt]
     dsimp only; rw [hS1, hS2, hFz, hSub, hAlu, hRfWe, reg_ofBitVec5_bne_x0, setMachineData_if_rfWe]
     dsimp only [Operation.interp, ConstExpr.interp!, MachineData.setReg]
     rw [← hImms.1]; rfl
@@ -1640,7 +1650,7 @@ private theorem datapath_eq_opImm [Kraken.Labels]
     rcases ite_eq_some_iff hdec with ⟨_, hins⟩ | ⟨_, hnone⟩
     · cases hins
       rcases hOpCtrl with ⟨_, _, hRfWe, hS1, hS2, hFz, hBr, hSh, hMul, hDiv, hMemEn, hEnv⟩
-      rw [bao1xDatapathStepOfCtrl_shift c w pc s next jmp32 hEnv hMemEn hBr hMul hDiv hIsCsr]
+      rw [bao1xDatapathStepOfCtrl_shift c w pc s next jmp32 hEnv hMemEn hBr hMul hDiv hIsCsr hMemMgmt]
       dsimp only; rw [hS1, hS2, hFz, hSh, hRfWe, reg_ofBitVec5_bne_x0, setMachineData_if_rfWe]
       have hLt : decide ((w.extractLsb' 20 5).toNat < 32) = true :=
         decide_eq_true (w.extractLsb' 20 5).isLt
@@ -1654,7 +1664,7 @@ private theorem datapath_eq_opImm [Kraken.Labels]
     cases hdec
     rcases hOpCtrl with ⟨_, _, hRfWe, hS1, hS2, hFz, hSub, hLUns, hAlu, hBr, hSh, hMul, hDiv,
       hMemEn, hEnv⟩
-    rw [bao1xDatapathStepOfCtrl_alu c w pc s next jmp32 hEnv hMemEn hBr hSh hMul hDiv hIsCsr]
+    rw [bao1xDatapathStepOfCtrl_alu c w pc s next jmp32 hEnv hMemEn hBr hSh hMul hDiv hIsCsr hMemMgmt]
     dsimp only; rw [hS1, hS2, hFz, hSub, hLUns, hAlu, hRfWe, reg_ofBitVec5_bne_x0,
       setMachineData_if_rfWe]
     rw [qIntAlu_sltSltu c.aluBwCtrl]
@@ -1671,7 +1681,7 @@ private theorem datapath_eq_opImm [Kraken.Labels]
     cases hdec
     rcases hOpCtrl with ⟨_, _, hRfWe, hS1, hS2, hFz, hSub, hLUns, hAlu, hBr, hSh, hMul, hDiv,
       hMemEn, hEnv⟩
-    rw [bao1xDatapathStepOfCtrl_alu c w pc s next jmp32 hEnv hMemEn hBr hSh hMul hDiv hIsCsr]
+    rw [bao1xDatapathStepOfCtrl_alu c w pc s next jmp32 hEnv hMemEn hBr hSh hMul hDiv hIsCsr hMemMgmt]
     dsimp only; rw [hS1, hS2, hFz, hSub, hLUns, hAlu, hRfWe, reg_ofBitVec5_bne_x0,
       setMachineData_if_rfWe]
     rw [qIntAlu_sltSltu c.aluBwCtrl]
@@ -1686,7 +1696,7 @@ private theorem datapath_eq_opImm [Kraken.Labels]
   · -- XORI
     cases hdec
     rcases hOpCtrl with ⟨_, _, hRfWe, hS1, hS2, hFz, hAlu, hBw, hBr, hSh, hMul, hDiv, hMemEn, hEnv⟩
-    rw [bao1xDatapathStepOfCtrl_alu c w pc s next jmp32 hEnv hMemEn hBr hSh hMul hDiv hIsCsr]
+    rw [bao1xDatapathStepOfCtrl_alu c w pc s next jmp32 hEnv hMemEn hBr hSh hMul hDiv hIsCsr hMemMgmt]
     dsimp only; rw [hS1, hS2, hFz, hAlu, hBw, hRfWe, reg_ofBitVec5_bne_x0, setMachineData_if_rfWe]
     dsimp only [Operation.interp, ConstExpr.interp!, MachineData.setReg]
     rw [← hImms.1]; rfl
@@ -1694,7 +1704,7 @@ private theorem datapath_eq_opImm [Kraken.Labels]
     rcases ite_eq_some_iff hdec with ⟨_, hins⟩ | ⟨_, hdec⟩
     · cases hins
       rcases hOpCtrl with ⟨_, _, hRfWe, hS1, hS2, hFz, hBr, hSh, hMul, hDiv, hMemEn, hEnv⟩
-      rw [bao1xDatapathStepOfCtrl_shift c w pc s next jmp32 hEnv hMemEn hBr hMul hDiv hIsCsr]
+      rw [bao1xDatapathStepOfCtrl_shift c w pc s next jmp32 hEnv hMemEn hBr hMul hDiv hIsCsr hMemMgmt]
       dsimp only; rw [hS1, hS2, hFz, hSh, hRfWe, reg_ofBitVec5_bne_x0, setMachineData_if_rfWe]
       have hLt : decide ((w.extractLsb' 20 5).toNat < 32) = true :=
         decide_eq_true (w.extractLsb' 20 5).isLt
@@ -1707,7 +1717,7 @@ private theorem datapath_eq_opImm [Kraken.Labels]
     · rcases ite_eq_some_iff hdec with ⟨_, hins⟩ | ⟨_, hnone⟩
       · cases hins
         rcases hOpCtrl with ⟨_, _, hRfWe, hS1, hS2, hFz, hBr, hSh, hMul, hDiv, hMemEn, hEnv⟩
-        rw [bao1xDatapathStepOfCtrl_shift c w pc s next jmp32 hEnv hMemEn hBr hMul hDiv hIsCsr]
+        rw [bao1xDatapathStepOfCtrl_shift c w pc s next jmp32 hEnv hMemEn hBr hMul hDiv hIsCsr hMemMgmt]
         dsimp only; rw [hS1, hS2, hFz, hSh, hRfWe, reg_ofBitVec5_bne_x0, setMachineData_if_rfWe]
         have hLt : decide ((w.extractLsb' 20 5).toNat < 32) = true :=
           decide_eq_true (w.extractLsb' 20 5).isLt
@@ -1720,14 +1730,14 @@ private theorem datapath_eq_opImm [Kraken.Labels]
   · -- ORI
     cases hdec
     rcases hOpCtrl with ⟨_, _, hRfWe, hS1, hS2, hFz, hAlu, hBw, hBr, hSh, hMul, hDiv, hMemEn, hEnv⟩
-    rw [bao1xDatapathStepOfCtrl_alu c w pc s next jmp32 hEnv hMemEn hBr hSh hMul hDiv hIsCsr]
+    rw [bao1xDatapathStepOfCtrl_alu c w pc s next jmp32 hEnv hMemEn hBr hSh hMul hDiv hIsCsr hMemMgmt]
     dsimp only; rw [hS1, hS2, hFz, hAlu, hBw, hRfWe, reg_ofBitVec5_bne_x0, setMachineData_if_rfWe]
     dsimp only [Operation.interp, ConstExpr.interp!, MachineData.setReg]
     rw [← hImms.1]; rfl
   · -- ANDI
     cases hdec
     rcases hOpCtrl with ⟨_, _, hRfWe, hS1, hS2, hFz, hAlu, hBw, hBr, hSh, hMul, hDiv, hMemEn, hEnv⟩
-    rw [bao1xDatapathStepOfCtrl_alu c w pc s next jmp32 hEnv hMemEn hBr hSh hMul hDiv hIsCsr]
+    rw [bao1xDatapathStepOfCtrl_alu c w pc s next jmp32 hEnv hMemEn hBr hSh hMul hDiv hIsCsr hMemMgmt]
     dsimp only; rw [hS1, hS2, hFz, hAlu, hBw, hRfWe, reg_ofBitVec5_bne_x0, setMachineData_if_rfWe]
     dsimp only [Operation.interp, ConstExpr.interp!, MachineData.setReg]
     rw [← hImms.1]; rfl
@@ -1743,7 +1753,7 @@ private theorem datapath_eq_opReg_m [Kraken.Labels]
       Kraken.RISCV.Operation.interp .rv32im ins.op p s next
         (fun t s' => jmp32 (t.toBitVec.setWidth 32) s') := by
   rcases d with ⟨dL, dR1, dR2, c⟩
-  rcases hctrl with ⟨⟨_, hIsCsr, _, _, _, _, _⟩, hOpCtrl⟩
+  rcases hctrl with ⟨⟨_, hIsCsr, _, _, _, hMemMgmt, _⟩, hOpCtrl⟩
   unfold Kraken.RISCV.decodeOpReg at hdec
   dsimp only [Kraken.RISCV.rvFunct3, Kraken.RISCV.rvFunct7, Kraken.RISCV.rvRs1,
     Kraken.RISCV.rvRs2, Kraken.RISCV.rvRd] at hdec
@@ -1769,12 +1779,12 @@ private theorem datapath_eq_opReg_m [Kraken.Labels]
     · -- ADD
       rcases hOpCtrl with ⟨_, _, hRfWe, hS1, hS2, hFz, hSub, hAlu, hBr, hSh, hMul, hDiv,
         hMemEn, hEnv⟩
-      rw [bao1xDatapathStepOfCtrl_alu c w pc s next jmp32 hEnv hMemEn hBr hSh hMul hDiv hIsCsr]
+      rw [bao1xDatapathStepOfCtrl_alu c w pc s next jmp32 hEnv hMemEn hBr hSh hMul hDiv hIsCsr hMemMgmt]
       dsimp only; rw [hS1, hS2, hFz, hSub, hAlu, hRfWe, reg_ofBitVec5_bne_x0,
         setMachineData_if_rfWe]; rfl
     · -- SLL
       rcases hOpCtrl with ⟨_, _, hRfWe, hS1, hS2, hFz, hBr, hSh, hMul, hDiv, hMemEn, hEnv⟩
-      rw [bao1xDatapathStepOfCtrl_shift c w pc s next jmp32 hEnv hMemEn hBr hMul hDiv hIsCsr]
+      rw [bao1xDatapathStepOfCtrl_shift c w pc s next jmp32 hEnv hMemEn hBr hMul hDiv hIsCsr hMemMgmt]
       dsimp only; rw [hS1, hS2, hFz, hSh, hRfWe, reg_ofBitVec5_bne_x0, setMachineData_if_rfWe]
       have hSrc := qSrcPlugin_rs1_rs2 (s.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5)))
         (s.regs.get (Reg.ofBitVec5 (w.extractLsb' 20 5))) pc (w.extractLsb' 7 25)
@@ -1784,7 +1794,7 @@ private theorem datapath_eq_opReg_m [Kraken.Labels]
     · -- SLT
       rcases hOpCtrl with ⟨_, _, hRfWe, hS1, hS2, hFz, hSub, hLUns, hAlu, hBr, hSh, hMul, hDiv,
         hMemEn, hEnv⟩
-      rw [bao1xDatapathStepOfCtrl_alu c w pc s next jmp32 hEnv hMemEn hBr hSh hMul hDiv hIsCsr]
+      rw [bao1xDatapathStepOfCtrl_alu c w pc s next jmp32 hEnv hMemEn hBr hSh hMul hDiv hIsCsr hMemMgmt]
       dsimp only; rw [hS1, hS2, hFz, hSub, hLUns, hAlu, hRfWe, reg_ofBitVec5_bne_x0,
         setMachineData_if_rfWe]
       rw [qIntAlu_sltSltu c.aluBwCtrl]
@@ -1801,7 +1811,7 @@ private theorem datapath_eq_opReg_m [Kraken.Labels]
     · -- SLTU
       rcases hOpCtrl with ⟨_, _, hRfWe, hS1, hS2, hFz, hSub, hLUns, hAlu, hBr, hSh, hMul, hDiv,
         hMemEn, hEnv⟩
-      rw [bao1xDatapathStepOfCtrl_alu c w pc s next jmp32 hEnv hMemEn hBr hSh hMul hDiv hIsCsr]
+      rw [bao1xDatapathStepOfCtrl_alu c w pc s next jmp32 hEnv hMemEn hBr hSh hMul hDiv hIsCsr hMemMgmt]
       dsimp only; rw [hS1, hS2, hFz, hSub, hLUns, hAlu, hRfWe, reg_ofBitVec5_bne_x0,
         setMachineData_if_rfWe]
       rw [qIntAlu_sltSltu c.aluBwCtrl]
@@ -1818,12 +1828,12 @@ private theorem datapath_eq_opReg_m [Kraken.Labels]
     · -- XOR
       rcases hOpCtrl with ⟨_, _, hRfWe, hS1, hS2, hFz, hAlu, hBw, hBr, hSh, hMul, hDiv,
         hMemEn, hEnv⟩
-      rw [bao1xDatapathStepOfCtrl_alu c w pc s next jmp32 hEnv hMemEn hBr hSh hMul hDiv hIsCsr]
+      rw [bao1xDatapathStepOfCtrl_alu c w pc s next jmp32 hEnv hMemEn hBr hSh hMul hDiv hIsCsr hMemMgmt]
       dsimp only; rw [hS1, hS2, hFz, hAlu, hBw, hRfWe, reg_ofBitVec5_bne_x0,
         setMachineData_if_rfWe]; rfl
     · -- SRL
       rcases hOpCtrl with ⟨_, _, hRfWe, hS1, hS2, hFz, hBr, hSh, hMul, hDiv, hMemEn, hEnv⟩
-      rw [bao1xDatapathStepOfCtrl_shift c w pc s next jmp32 hEnv hMemEn hBr hMul hDiv hIsCsr]
+      rw [bao1xDatapathStepOfCtrl_shift c w pc s next jmp32 hEnv hMemEn hBr hMul hDiv hIsCsr hMemMgmt]
       dsimp only; rw [hS1, hS2, hFz, hSh, hRfWe, reg_ofBitVec5_bne_x0, setMachineData_if_rfWe]
       have hSrc := qSrcPlugin_rs1_rs2 (s.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5)))
         (s.regs.get (Reg.ofBitVec5 (w.extractLsb' 20 5))) pc (w.extractLsb' 7 25)
@@ -1833,13 +1843,13 @@ private theorem datapath_eq_opReg_m [Kraken.Labels]
     · -- OR
       rcases hOpCtrl with ⟨_, _, hRfWe, hS1, hS2, hFz, hAlu, hBw, hBr, hSh, hMul, hDiv,
         hMemEn, hEnv⟩
-      rw [bao1xDatapathStepOfCtrl_alu c w pc s next jmp32 hEnv hMemEn hBr hSh hMul hDiv hIsCsr]
+      rw [bao1xDatapathStepOfCtrl_alu c w pc s next jmp32 hEnv hMemEn hBr hSh hMul hDiv hIsCsr hMemMgmt]
       dsimp only; rw [hS1, hS2, hFz, hAlu, hBw, hRfWe, reg_ofBitVec5_bne_x0,
         setMachineData_if_rfWe]; rfl
     · -- AND
       rcases hOpCtrl with ⟨_, _, hRfWe, hS1, hS2, hFz, hAlu, hBw, hBr, hSh, hMul, hDiv,
         hMemEn, hEnv⟩
-      rw [bao1xDatapathStepOfCtrl_alu c w pc s next jmp32 hEnv hMemEn hBr hSh hMul hDiv hIsCsr]
+      rw [bao1xDatapathStepOfCtrl_alu c w pc s next jmp32 hEnv hMemEn hBr hSh hMul hDiv hIsCsr hMemMgmt]
       dsimp only; rw [hS1, hS2, hFz, hAlu, hBw, hRfWe, reg_ofBitVec5_bne_x0,
         setMachineData_if_rfWe]; rfl
   · rcases ite_eq_some_iff hdec with ⟨_, h3⟩ | ⟨_, hdec⟩
@@ -1857,12 +1867,12 @@ private theorem datapath_eq_opReg_m [Kraken.Labels]
       · -- SUB
         rcases hOpCtrl with ⟨_, _, hRfWe, hS1, hS2, hFz, hSub, hAlu, hBr, hSh, hMul, hDiv,
           hMemEn, hEnv⟩
-        rw [bao1xDatapathStepOfCtrl_alu c w pc s next jmp32 hEnv hMemEn hBr hSh hMul hDiv hIsCsr]
+        rw [bao1xDatapathStepOfCtrl_alu c w pc s next jmp32 hEnv hMemEn hBr hSh hMul hDiv hIsCsr hMemMgmt]
         dsimp only; rw [hS1, hS2, hFz, hSub, hAlu, hRfWe, reg_ofBitVec5_bne_x0,
           setMachineData_if_rfWe]; rfl
       · -- SRA
         rcases hOpCtrl with ⟨_, _, hRfWe, hS1, hS2, hFz, hBr, hSh, hMul, hDiv, hMemEn, hEnv⟩
-        rw [bao1xDatapathStepOfCtrl_shift c w pc s next jmp32 hEnv hMemEn hBr hMul hDiv hIsCsr]
+        rw [bao1xDatapathStepOfCtrl_shift c w pc s next jmp32 hEnv hMemEn hBr hMul hDiv hIsCsr hMemMgmt]
         dsimp only; rw [hS1, hS2, hFz, hSh, hRfWe, reg_ofBitVec5_bne_x0, setMachineData_if_rfWe]
         have hSrc := qSrcPlugin_rs1_rs2 (s.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5)))
           (s.regs.get (Reg.ofBitVec5 (w.extractLsb' 20 5))) pc (w.extractLsb' 7 25)
@@ -1890,46 +1900,46 @@ private theorem datapath_eq_opReg_m [Kraken.Labels]
            cases h3)
         · -- MUL
           rcases hOpCtrl with ⟨_, _, hRfWe, _, _, _, hBr, _, hMul, _, hMOp, hMemEn, hEnv⟩
-          rw [bao1xDatapathStepOfCtrl_mul c w pc s next jmp32 hEnv hMemEn hBr hMul]
+          rw [bao1xDatapathStepOfCtrl_mul c w pc s next jmp32 hEnv hMemEn hBr hMul hIsCsr hMemMgmt]
           dsimp only; rw [hRfWe, hMOp, reg_ofBitVec5_bne_x0, setMachineData_if_rfWe,
             (mul_3stage_eq_kraken_rv32m _ _).1]; rfl
         · -- MULH
           rcases hOpCtrl with ⟨_, _, hRfWe, _, _, _, hBr, _, hMul, _, hMOp, hMemEn, hEnv⟩
-          rw [bao1xDatapathStepOfCtrl_mul c w pc s next jmp32 hEnv hMemEn hBr hMul]
+          rw [bao1xDatapathStepOfCtrl_mul c w pc s next jmp32 hEnv hMemEn hBr hMul hIsCsr hMemMgmt]
           dsimp only; rw [hRfWe, hMOp, reg_ofBitVec5_bne_x0, setMachineData_if_rfWe,
             (mul_3stage_eq_kraken_rv32m _ _).2.1]; rfl
         · -- MULHSU
           rcases hOpCtrl with ⟨_, _, hRfWe, _, _, _, hBr, _, hMul, _, hMOp, hMemEn, hEnv⟩
-          rw [bao1xDatapathStepOfCtrl_mul c w pc s next jmp32 hEnv hMemEn hBr hMul]
+          rw [bao1xDatapathStepOfCtrl_mul c w pc s next jmp32 hEnv hMemEn hBr hMul hIsCsr hMemMgmt]
           dsimp only; rw [hRfWe, hMOp, reg_ofBitVec5_bne_x0, setMachineData_if_rfWe,
             (mul_3stage_eq_kraken_rv32m _ _).2.2.1]; rfl
         · -- MULHU
           rcases hOpCtrl with ⟨_, _, hRfWe, _, _, _, hBr, _, hMul, _, hMOp, hMemEn, hEnv⟩
-          rw [bao1xDatapathStepOfCtrl_mul c w pc s next jmp32 hEnv hMemEn hBr hMul]
+          rw [bao1xDatapathStepOfCtrl_mul c w pc s next jmp32 hEnv hMemEn hBr hMul hIsCsr hMemMgmt]
           dsimp only; rw [hRfWe, hMOp, reg_ofBitVec5_bne_x0, setMachineData_if_rfWe,
             (mul_3stage_eq_kraken_rv32m _ _).2.2.2]; rfl
         · -- DIV
           rcases hOpCtrl with ⟨_, _, hRfWe, _, _, _, hBr, _, hMul, hDiv, hSgn1, _,
             hb13, hMemEn, hEnv⟩
-          rw [bao1xDatapathStepOfCtrl_div c w pc s next jmp32 hEnv hMemEn hBr hMul hDiv hIsCsr]
+          rw [bao1xDatapathStepOfCtrl_div c w pc s next jmp32 hEnv hMemEn hBr hMul hDiv hIsCsr hMemMgmt]
           dsimp only; rw [hRfWe, hSgn1, hb13, reg_ofBitVec5_bne_x0, setMachineData_if_rfWe,
             (div_rv32m_signed_complete _ _).1]; rfl
         · -- DIVU
           rcases hOpCtrl with ⟨_, _, hRfWe, _, _, _, hBr, _, hMul, hDiv, hSgn1, _,
             hb13, hMemEn, hEnv⟩
-          rw [bao1xDatapathStepOfCtrl_div c w pc s next jmp32 hEnv hMemEn hBr hMul hDiv hIsCsr]
+          rw [bao1xDatapathStepOfCtrl_div c w pc s next jmp32 hEnv hMemEn hBr hMul hDiv hIsCsr hMemMgmt]
           dsimp only; rw [hRfWe, hSgn1, hb13, reg_ofBitVec5_bne_x0, setMachineData_if_rfWe,
             (div_rv32m_signed_complete _ _).2.2.1]; rfl
         · -- REM
           rcases hOpCtrl with ⟨_, _, hRfWe, _, _, _, hBr, _, hMul, hDiv, hSgn1, _,
             hb13, hMemEn, hEnv⟩
-          rw [bao1xDatapathStepOfCtrl_div c w pc s next jmp32 hEnv hMemEn hBr hMul hDiv hIsCsr]
+          rw [bao1xDatapathStepOfCtrl_div c w pc s next jmp32 hEnv hMemEn hBr hMul hDiv hIsCsr hMemMgmt]
           dsimp only; rw [hRfWe, hSgn1, hb13, reg_ofBitVec5_bne_x0, setMachineData_if_rfWe,
             (div_rv32m_signed_complete _ _).2.1]; rfl
         · -- REMU
           rcases hOpCtrl with ⟨_, _, hRfWe, _, _, _, hBr, _, hMul, hDiv, hSgn1, _,
             hb13, hMemEn, hEnv⟩
-          rw [bao1xDatapathStepOfCtrl_div c w pc s next jmp32 hEnv hMemEn hBr hMul hDiv hIsCsr]
+          rw [bao1xDatapathStepOfCtrl_div c w pc s next jmp32 hEnv hMemEn hBr hMul hDiv hIsCsr hMemMgmt]
           dsimp only; rw [hRfWe, hSgn1, hb13, reg_ofBitVec5_bne_x0, setMachineData_if_rfWe,
             (div_rv32m_signed_complete _ _).2.2.2]; rfl
       · cases hnone
@@ -1969,13 +1979,13 @@ public theorem bao1x_datapath_eq_kraken_rv32im [Kraken.Labels]
   rcases ite_eq_some_iff hdec with ⟨_, hins⟩ | ⟨_, hdec⟩
   · cases hins
     rcases dec with ⟨dL, dR1, dR2, c⟩
-    rcases hctrl with ⟨⟨_, hIsCsr, _, _, _, _, _⟩,
+    rcases hctrl with ⟨⟨_, hIsCsr, _, _, _, hMemMgmt, _⟩,
       _, _, hRfWe, hS1, hS2, hFz, hSub, hAlu, hBr, hSh, hMul, hDiv, hMemEn, hEnv⟩
-    unfold bao1xDatapathStepOfCtrl; dsimp only at *; rw [hEnv]; dsimp only
-    rw [hS1, hS2, hFz, hSub, hAlu, hBr, hSh, hMul, hDiv, hIsCsr, hMemEn, hRfWe,
+    unfold bao1xDatapathStepOfCtrl; dsimp only at *; rw [hIsCsr, hMemMgmt, hMemEn, hEnv]; dsimp only
+    rw [hS1, hS2, hFz, hSub, hAlu, hBr, hSh, hMul, hDiv, hRfWe,
       reg_ofBitVec5_bne_x0]
     rw [brOut_inc_branchDo]; dsimp only [Operation.interp, ConstExpr.interp!, MachineData.setReg]
-    simp only [memMux_eq_alu_of_disable, show (0#1 == 1#1) = false by decide, Bool.false_eq_true,
+    simp only [memMux_eq_alu_of_disable, show (0#1 == 1#1) = false by decide, Bool.false_and, Bool.false_eq_true,
       ↓reduceIte, BitVec.signExtend_eq, setMachineData_if_rfWe]
     have hVal : evalQFns intAluFn (AluCtrl.addSub.toQ, c.aluBwCtrl.toQ,
         evalQFns srcPluginFn (0#1, s.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5)),
@@ -1988,13 +1998,13 @@ public theorem bao1x_datapath_eq_kraken_rv32im [Kraken.Labels]
   rcases ite_eq_some_iff hdec with ⟨_, hins⟩ | ⟨_, hdec⟩
   · cases hins
     rcases dec with ⟨dL, dR1, dR2, c⟩
-    rcases hctrl with ⟨⟨_, hIsCsr, _, _, _, _, _⟩,
+    rcases hctrl with ⟨⟨_, hIsCsr, _, _, _, hMemMgmt, _⟩,
       _, _, hRfWe, hS1, hS2, hFz, hSub, hAlu, hBr, hSh, hMul, hDiv, hMemEn, hEnv⟩
-    unfold bao1xDatapathStepOfCtrl; dsimp only at *; rw [hEnv]; dsimp only
-    rw [hS1, hS2, hFz, hSub, hAlu, hBr, hSh, hMul, hDiv, hIsCsr, hMemEn, hRfWe,
+    unfold bao1xDatapathStepOfCtrl; dsimp only at *; rw [hIsCsr, hMemMgmt, hMemEn, hEnv]; dsimp only
+    rw [hS1, hS2, hFz, hSub, hAlu, hBr, hSh, hMul, hDiv, hRfWe,
       reg_ofBitVec5_bne_x0]
     rw [brOut_inc_branchDo]; dsimp only [Operation.interp, ConstExpr.interp!, MachineData.setReg]
-    simp only [memMux_eq_alu_of_disable, show (0#1 == 1#1) = false by decide, Bool.false_eq_true,
+    simp only [memMux_eq_alu_of_disable, show (0#1 == 1#1) = false by decide, Bool.false_and, Bool.false_eq_true,
       ↓reduceIte, BitVec.signExtend_eq, hPcLo, setMachineData_if_rfWe]
     have hVal : evalQFns intAluFn (AluCtrl.addSub.toQ, c.aluBwCtrl.toQ,
         evalQFns srcPluginFn (0#1, s.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5)),
@@ -2007,10 +2017,10 @@ public theorem bao1x_datapath_eq_kraken_rv32im [Kraken.Labels]
   rcases ite_eq_some_iff hdec with ⟨_, hins⟩ | ⟨_, hdec⟩
   · cases hins
     rcases dec with ⟨dL, dR1, dR2, c⟩
-    rcases hctrl with ⟨⟨_, hIsCsr, _, _, _, _, _⟩,
+    rcases hctrl with ⟨⟨_, hIsCsr, _, _, _, hMemMgmt, _⟩,
       _, _, hRfWe, hS1, hS2, hFz, hSub, hAlu, hBr, hSh, hMul, hDiv, hMemEn, hEnv⟩
-    unfold bao1xDatapathStepOfCtrl; dsimp only at *; rw [hEnv]; dsimp only
-    rw [hS1, hS2, hFz, hSub, hAlu, hBr, hSh, hMul, hDiv, hIsCsr, hMemEn, hRfWe,
+    unfold bao1xDatapathStepOfCtrl; dsimp only at *; rw [hIsCsr, hMemMgmt, hMemEn, hEnv]; dsimp only
+    rw [hS1, hS2, hFz, hSub, hAlu, hBr, hSh, hMul, hDiv, hRfWe,
       reg_ofBitVec5_bne_x0]
     have hJ := brOut_jal_spec (s.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5)))
       (pc.extractLsb' 1 31) w
@@ -2019,7 +2029,7 @@ public theorem bao1x_datapath_eq_kraken_rv32im [Kraken.Labels]
         Src1Ctrl.pcInc.toQ, Src2Ctrl.pc.toQ, 0#1, c.srcLessUns, 0#1, ()))
     dsimp only [Operation.interp, ConstExpr.evalBranchTarget, MachineData.setReg]
     simp only [hJ.1, hJ.2, hPcRec, memMux_eq_alu_of_disable, beq_self_eq_true,
-      show (0#1 == 1#1) = false by decide, Bool.false_eq_true, ↓reduceIte,
+      show (0#1 == 1#1) = false by decide, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
       hPcHi, int64_add_setWidth32, hPcLo, setMachineData_if_rfWe]
     have hLink : evalQFns intAluFn (AluCtrl.addSub.toQ, c.aluBwCtrl.toQ,
         evalQFns srcPluginFn (0#1, s.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5)),
@@ -2035,10 +2045,10 @@ public theorem bao1x_datapath_eq_kraken_rv32im [Kraken.Labels]
   · rcases ite_eq_some_iff h with ⟨_, hins⟩ | ⟨_, hnone⟩
     · cases hins
       rcases dec with ⟨dL, dR1, dR2, c⟩
-      rcases hctrl with ⟨⟨_, hIsCsr, _, _, _, _, _⟩,
+      rcases hctrl with ⟨⟨_, hIsCsr, _, _, _, hMemMgmt, _⟩,
         _, _, hRfWe, hS1, hS2, hFz, hSub, hAlu, hBr, hSh, hMul, hDiv, hMemEn, hEnv⟩
-      unfold bao1xDatapathStepOfCtrl; dsimp only at *; rw [hEnv]; dsimp only
-      rw [hS1, hS2, hFz, hSub, hAlu, hBr, hSh, hMul, hDiv, hIsCsr, hMemEn, hRfWe,
+      unfold bao1xDatapathStepOfCtrl; dsimp only at *; rw [hIsCsr, hMemMgmt, hMemEn, hEnv]; dsimp only
+      rw [hS1, hS2, hFz, hSub, hAlu, hBr, hSh, hMul, hDiv, hRfWe,
         reg_ofBitVec5_bne_x0]
       have hJr := brOut_jalr_spec (s.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5)))
         (pc.extractLsb' 1 31) w
@@ -2047,7 +2057,7 @@ public theorem bao1x_datapath_eq_kraken_rv32im [Kraken.Labels]
           Src1Ctrl.pcInc.toQ, Src2Ctrl.pc.toQ, 0#1, c.srcLessUns, 0#1, ()))
       dsimp only [Operation.interp, ConstExpr.interp!, MachineData.setReg]
       simp only [hJr.1, hJr.2, memMux_eq_alu_of_disable, beq_self_eq_true,
-        show (0#1 == 1#1) = false by decide, Bool.false_eq_true, ↓reduceIte,
+        show (0#1 == 1#1) = false by decide, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
         hPcHi, Int64.toBitVec_ofBitVec, bv32_setWidth_zeroExtend64, setMachineData_if_rfWe]
       have hLink : evalQFns intAluFn (AluCtrl.addSub.toQ, c.aluBwCtrl.toQ,
           evalQFns srcPluginFn (0#1, s.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5)),
@@ -2077,40 +2087,80 @@ public theorem bao1x_datapath_eq_kraken_rv32im [Kraken.Labels]
   -- 11. OP-REG-32 (none on RV32)
   rcases ite_eq_some_iff hdec with ⟨_, h⟩ | ⟨_, hdec⟩
   · cases h
-  -- 12. MISC-MEM (FENCE / FENCE.I)
+  -- 12. MISC-MEM (FENCE / FENCE.I / CFLUSH.D.L1)
   rcases ite_eq_some_iff hdec with ⟨_, h⟩ | ⟨_, hdec⟩
   · unfold Kraken.RISCV.decodeMiscMem at h
     rcases ite_eq_some_iff h with ⟨_, hins⟩ | ⟨_, h⟩
     · cases hins
       rcases dec with ⟨dL, dR1, dR2, c⟩
-      rcases hctrl with ⟨⟨_, hIsCsr, _, _, _, _, _⟩,
+      rcases hctrl with ⟨⟨_, hIsCsr, _, _, _, hMemMgmt, _⟩,
         _, _, hRfWe, hBr, hSh, hMul, hDiv, hMemEn, hEnv, _⟩
-      unfold bao1xDatapathStepOfCtrl; dsimp only at *; rw [hEnv]; dsimp only
-      rw [hBr, hSh, hMul, hDiv, hIsCsr, hMemEn, hRfWe]
+      unfold bao1xDatapathStepOfCtrl; dsimp only at *; rw [hIsCsr, hMemMgmt, hMemEn, hEnv]; dsimp only
+      rw [hBr, hSh, hMul, hDiv, hRfWe]
       rw [brOut_inc_branchDo]; dsimp only [Operation.interp]; simp
-    · rcases ite_eq_some_iff h with ⟨_, hins⟩ | ⟨_, hnone⟩
+    · rcases ite_eq_some_iff h with ⟨_, hins⟩ | ⟨_, h⟩
       · cases hins
         rcases dec with ⟨dL, dR1, dR2, c⟩
-        rcases hctrl with ⟨⟨_, hIsCsr, _, _, _, _, _⟩,
+        rcases hctrl with ⟨⟨_, hIsCsr, _, _, _, hMemMgmt, _⟩,
           _, _, hRfWe, hBr, hSh, hMul, hDiv, hMemEn, hEnv, _⟩
-        unfold bao1xDatapathStepOfCtrl; dsimp only at *; rw [hEnv]; dsimp only
-        rw [hBr, hSh, hMul, hDiv, hIsCsr, hMemEn, hRfWe]
+        unfold bao1xDatapathStepOfCtrl; dsimp only at *; rw [hIsCsr, hMemMgmt, hMemEn, hEnv]; dsimp only
+        rw [hBr, hSh, hMul, hDiv, hRfWe]
         rw [brOut_inc_branchDo]; dsimp only [Operation.interp]; simp
-      · cases hnone
-  -- 13. SYSTEM (ECALL / EBREAK)
-  rcases ite_eq_some_iff hdec with ⟨_, h⟩ | ⟨_, hnone⟩
-  · unfold Kraken.RISCV.decodeSystem at h
-    rcases ite_eq_some_iff h with ⟨_, hins⟩ | ⟨_, h⟩
-    · cases hins
-      rcases dec with ⟨dL, dR1, dR2, c⟩
-      rcases hctrl with ⟨_, _, _, _, _, _, _, _, _, hEnv⟩
-      unfold bao1xDatapathStepOfCtrl; dsimp only at *; rw [hEnv]; rfl
-    · rcases ite_eq_some_iff h with ⟨_, hins⟩ | ⟨_, hnone⟩
-      · cases hins
+      · rcases ite_eq_some_iff h with ⟨_, hins⟩ | ⟨_, hnone⟩
+        · cases hins
+          rcases dec with ⟨dL, dR1, dR2, c⟩
+          rcases hctrl with ⟨⟨_, hIsCsr, _, _, _, hMemMgmt, _⟩, _, _⟩
+          unfold bao1xDatapathStepOfCtrl; dsimp only at *; rw [hIsCsr, hMemMgmt]; rfl
+        · cases hnone
+  -- 13. AMO (LR.W / SC.W / AMO*.W — disabled under `.rv32im`)
+  rcases ite_eq_some_iff hdec with ⟨_, h⟩ | ⟨_, hdec⟩
+  · unfold Kraken.RISCV.decodeAmo at h; dsimp only at h
+    rcases ite_eq_some_iff h with ⟨_, h⟩ | ⟨_, hnone⟩
+    · have hDisAmo : ∀ {op}, (op = .LR_W (Reg.ofBitVec5 (w.extractLsb' 7 5)) (Reg.ofBitVec5 (w.extractLsb' 15 5)) ∨
+          op = .SC_W (Reg.ofBitVec5 (w.extractLsb' 7 5)) (Reg.ofBitVec5 (w.extractLsb' 15 5)) (Reg.ofBitVec5 (w.extractLsb' 20 5)) ∨
+          ∃ a, op = .AMO_W a (Reg.ofBitVec5 (w.extractLsb' 7 5)) (Reg.ofBitVec5 (w.extractLsb' 15 5)) (Reg.ofBitVec5 (w.extractLsb' 20 5))) →
+          Bao1xCtrlExpect w op dec →
+          bao1xDatapathStepOfCtrl dec.ctrl w pc s next jmp32 =
+            Kraken.RISCV.Operation.interp .rv32im op p s next
+              (fun t s' => jmp32 (t.toBitVec.setWidth 32) s') := by
+        intro op hop hc
         rcases dec with ⟨dL, dR1, dR2, c⟩
-        rcases hctrl with ⟨_, _, _, _, _, _, _, _, _, hEnv⟩
-        unfold bao1xDatapathStepOfCtrl; dsimp only at *; rw [hEnv]; rfl
-      · cases hnone
+        rcases hop with rfl | rfl | ⟨a, rfl⟩ <;>
+        · rcases hc with ⟨⟨_, hIsCsr, _, _, _, hMemMgmt, _⟩, hMemEn, hLrsc, hAmo, _⟩
+          unfold bao1xDatapathStepOfCtrl; dsimp only at *
+          rw [hIsCsr, hMemMgmt, hMemEn, hLrsc, hAmo]; rfl
+      rcases ite_eq_some_iff h with ⟨_, h⟩ | ⟨_, h⟩
+      · rcases ite_eq_some_iff h with ⟨_, hins⟩ | ⟨_, hnone⟩
+        · cases hins; exact hDisAmo (Or.inl rfl) hctrl
+        · cases hnone
+      · rcases ite_eq_some_iff h with ⟨_, hins⟩ | ⟨_, h⟩
+        · cases hins; exact hDisAmo (Or.inr (Or.inl rfl)) hctrl
+        · repeat (rcases ite_eq_some_iff h with ⟨_, hins⟩ | ⟨_, h⟩; · (cases hins; exact hDisAmo (Or.inr (Or.inr ⟨_, rfl⟩)) hctrl))
+          cases h
+    · cases hnone
+  -- 14. SYSTEM (ECALL / EBREAK / MRET / WFI / Zicsr — disabled under `.rv32im`)
+  rcases ite_eq_some_iff hdec with ⟨_, h⟩ | ⟨_, hnone⟩
+  · unfold Kraken.RISCV.decodeSystem at h; dsimp only at h
+    rcases ite_eq_some_iff h with ⟨_, h⟩ | ⟨_, h⟩
+    · rcases ite_eq_some_iff h with ⟨_, hins⟩ | ⟨_, h⟩
+      · cases hins; rcases dec with ⟨dL, dR1, dR2, c⟩
+        rcases hctrl with ⟨⟨_, hIsCsr, _, _, _, hMemMgmt, _⟩, _, _, _, _, _, _, _, hMemEn, hEnv⟩
+        unfold bao1xDatapathStepOfCtrl; dsimp only at *; rw [hIsCsr, hMemMgmt, hMemEn, hEnv]; rfl
+      · rcases ite_eq_some_iff h with ⟨_, hins⟩ | ⟨_, h⟩
+        · cases hins; rcases dec with ⟨dL, dR1, dR2, c⟩
+          rcases hctrl with ⟨⟨_, hIsCsr, _, _, _, hMemMgmt, _⟩, _, _, _, _, _, _, _, hMemEn, hEnv⟩
+          unfold bao1xDatapathStepOfCtrl; dsimp only at *; rw [hIsCsr, hMemMgmt, hMemEn, hEnv]; rfl
+        · rcases ite_eq_some_iff h with ⟨_, hins⟩ | ⟨_, h⟩
+          · cases hins; rcases dec with ⟨dL, dR1, dR2, c⟩
+            rcases hctrl with ⟨⟨_, hIsCsr, _, _, _, hMemMgmt, _⟩, hMemEn, hEnv⟩
+            unfold bao1xDatapathStepOfCtrl; dsimp only at *; rw [hIsCsr, hMemMgmt, hMemEn, hEnv]; rfl
+          · rcases ite_eq_some_iff h with ⟨_, hins⟩ | ⟨_, hnone⟩
+            · cases hins; rcases dec with ⟨dL, dR1, dR2, c⟩
+              rcases hctrl with ⟨⟨_, hIsCsr, _, _, _, hMemMgmt, _⟩, hMemEn, hEnv⟩
+              unfold bao1xDatapathStepOfCtrl; dsimp only at *; rw [hIsCsr, hMemMgmt, hMemEn, hEnv]; rfl
+            · cases hnone
+    · repeat (rcases ite_eq_some_iff h with ⟨_, hins⟩ | ⟨_, h⟩; · (cases hins; rcases dec with ⟨dL, dR1, dR2, c⟩; rcases hctrl with ⟨⟨_, hIsCsr, _, _, _, _, _⟩, _, _⟩; unfold bao1xDatapathStepOfCtrl; dsimp only at *; rw [hIsCsr]; rfl))
+      cases h
   · cases hnone
 
 /-! ## 5. Axiom Hygiene Audit (`<= std3`, Zero `sorry`, Zero `native_decide`, Zero `bv_decide`) -/

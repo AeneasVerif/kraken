@@ -802,7 +802,7 @@ private theorem div_rem_ct_helper [Host] {n : Nat} (hn : n = 8 ∨ n = 16 ∨ n 
       ∀ [h : Kraken.RISCV.Host],
         @Program.wp .rv32im h preBody
           (fun s3 => s3.regs.get .t0 = lhs ∧ s3.regs.get .t1 = rhs)
-          (fun _ _ => False) { regs := r2, dmem := s.dmem })
+          (fun _ _ => False) { s with regs := r2, dmem := s.dmem })
     (hpubEv : ∀ ps₁, ps₁.halted = false → Host.prog[ps₁.k]? = some (.instr ⟨divOp⟩) →
       pubStepEvent ps₁ srcEv =
         some ({ ps₁ with k := ps₁.k + 1 }, [.execPc (Host.addrOf ps₁.k), .varOp rvK lhs rhs]))
@@ -945,7 +945,7 @@ theorem emitOp_ct [Host] {sig rs : List Ty} (code : OpCode sig rs) (args : Tup (
           ScratchOnly s.regs r' →
           (dmem' =⋆ SlotMem (s.regs.get .sp) (slots.set dst w) ⋆ R) →
           Rv32ValHolds w rTy v →
-          Q { regs := r', dmem := dmem' }
+          Q { s with regs := r', dmem := dmem' }
       | _, _, _ => False)
     (hk0 : WP.IsInfixAt prog Host.prog k0)
     (hk : ps.k = k0) (hag : PubStateAgrees ps s) :
@@ -1400,7 +1400,7 @@ theorem emitLoadHeap_ct [Host] (t : Ty) (addrArg : Arg K i64) (dstSlot : Nat)
     (hQ : ∀ r' dmem' w, ScratchOnly s.regs r' →
       (dmem' =⋆ SlotMem (s.regs.get .sp) (slots.set dstSlot w) ⋆ Eq m32 ⋆ R) →
       Rv32ValHolds w t v →
-      Q { regs := r', dmem := dmem' })
+      Q { s with regs := r', dmem := dmem' })
     (hk0 : WP.IsInfixAt prog Host.prog k0)
     (hk : ps.k = k0) (hag : PubStateAgrees ps s) :
     Eventually (stepCT .rv32im .zkt Host.exe)
@@ -1804,7 +1804,7 @@ theorem emitStoreHeap_ct [Host] (t : Ty) (valArg : Arg K t) (addrArg : Arg K i64
     (hQ : ∀ r' dmem' m32', ScratchOnly s.regs r' →
       (dmem' =⋆ SlotMem (s.regs.get .sp) slots ⋆ Eq m32' ⋆ R) →
       MemEmb m32' (storeMem m64 t addr64 v) →
-      Q { regs := r', dmem := dmem' })
+      Q { s with regs := r', dmem := dmem' })
     (hk0 : WP.IsInfixAt prog Host.prog k0)
     (hk : ps.k = k0) (hag : PubStateAgrees ps s) :
     Eventually (stepCT .rv32im .zkt Host.exe)

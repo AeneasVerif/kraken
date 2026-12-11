@@ -33,7 +33,11 @@ def Operation.usedLabels : Operation → List Label
   | .MUL _ _ _ | .MULH _ _ _ | .MULHSU _ _ _ | .MULHU _ _ _
   | .DIV _ _ _ | .DIVU _ _ _ | .REM _ _ _ | .REMU _ _ _
   | .MULW _ _ _ | .DIVW _ _ _ | .DIVUW _ _ _ | .REMW _ _ _ | .REMUW _ _ _
-  | .FENCE _ _ | .FENCE_I | .ECALL | .EBREAK => []
+  | .FENCE _ _ | .FENCE_I | .ECALL | .EBREAK
+  | .LR_W _ _ | .SC_W _ _ _ | .AMO_W _ _ _ _
+  | .CSRRW _ _ _ | .CSRRS _ _ _ | .CSRRC _ _ _
+  | .CSRRWI _ _ _ | .CSRRSI _ _ _ | .CSRRCI _ _ _
+  | .MRET | .WFI | .CFLUSH_D_L1 => []
 
 def Instr.usedLabels (i : Instr) : List Label := i.op.usedLabels
 

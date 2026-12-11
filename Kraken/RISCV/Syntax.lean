@@ -51,29 +51,50 @@ unif_hint (w : MemWidth) where
 unif_hint (w : MemWidth) where
   w =?= MemWidth.W64 |- MemWidth.type w =?= BitVec 64
 
+/-- Architectural privilege level (`U` user-mode or `M` machine-mode). -/
+inductive PrivMode | U | M
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+
+instance : ToString PrivMode where
+  toString | .U => "u" | .M => "m"
+
 /--
-Architectural configuration selecting base integer width and enabled standard extensions.
+Architectural configuration selecting base integer width, privilege mode, and enabled extensions.
 Memory accesses always enforce natural alignment (strict alignment is sound on both
 hardware that traps on misaligned accesses, such as Baochip-1x, and lenient EEIs such as QEMU).
 -/
 structure Config where
-  xlen : Xlen
-  hasM : Bool := true
-  hasC : Bool := false
+  xlen      : Xlen
+  hasM      : Bool := true
+  hasC      : Bool := false
+  hasA      : Bool := false
+  hasZicsr  : Bool := false
+  priv      : PrivMode := .U
+  hasCflush : Bool := false
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
 
 namespace Config
 @[kstep, simp, reducible] def bits (cfg : Config) : Nat := cfg.xlen.bits
 @[kstep, simp, reducible] def ialign (cfg : Config) : Nat := if cfg.hasC then 2 else 4
 
-@[kstep, simp] abbrev rv32i   : Config := { xlen := .RV32, hasM := false, hasC := false }
-@[kstep, simp] abbrev rv32im  : Config := { xlen := .RV32, hasM := true,  hasC := false }
-@[kstep, simp] abbrev rv32imc : Config := { xlen := .RV32, hasM := true,  hasC := true  }
-@[kstep, simp] abbrev rv64im  : Config := { xlen := .RV64, hasM := true,  hasC := false }
+@[kstep, simp] abbrev rv32i     : Config := { xlen := .RV32, hasM := false, hasC := false }
+@[kstep, simp] abbrev rv32im    : Config := { xlen := .RV32, hasM := true,  hasC := false }
+@[kstep, simp] abbrev rv32imc   : Config := { xlen := .RV32, hasM := true,  hasC := true  }
+@[kstep, simp] abbrev rv32imacM : Config :=
+  { xlen := .RV32, hasM := true, hasC := true, hasA := true, hasZicsr := true,
+    priv := .M, hasCflush := true }
+@[kstep, simp] abbrev rv64im    : Config := { xlen := .RV64, hasM := true,  hasC := false }
 
-/-- `cfg₁ ⊆ cfg₂`: same `xlen` and every extension enabled in `cfg₁` is enabled in `cfg₂`. -/
+/-- `cfg₁ ⊆ cfg₂`: same `xlen`, non-decreasing privilege (`U ≤ M`), and every extension enabled
+in `cfg₁` is enabled in `cfg₂`. -/
 def SubConfig (cfg₁ cfg₂ : Config) : Prop :=
-  cfg₁.xlen = cfg₂.xlen ∧ (cfg₁.hasM = true → cfg₂.hasM = true) ∧ (cfg₁.hasC = true → cfg₂.hasC = true)
+  cfg₁.xlen = cfg₂.xlen ∧
+  (cfg₁.hasM = true → cfg₂.hasM = true) ∧
+  (cfg₁.hasC = true → cfg₂.hasC = true) ∧
+  (cfg₁.hasA = true → cfg₂.hasA = true) ∧
+  (cfg₁.hasZicsr = true → cfg₂.hasZicsr = true) ∧
+  (cfg₁.priv = .M → cfg₂.priv = .M) ∧
+  (cfg₁.hasCflush = true → cfg₂.hasCflush = true)
 
 theorem SubConfig.bits_eq {cfg₁ cfg₂ : Config} (h : cfg₁.SubConfig cfg₂) :
     cfg₁.bits = cfg₂.bits :=
@@ -206,8 +227,14 @@ structure MemExpr where
   offset : ConstExpr := .int64 0
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
 
+/-- RISC-V A-extension atomic memory operation (32-bit `AMO*.W`). -/
+inductive AmoOp
+  | swap | add | xor | and | or | min | max | minu | maxu
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+
 /--
-RISC-V RV32IM / RV64IM (+ Zifencei) instructions in a single uniform AST.
+RISC-V RV32IMAC / RV64IMAC (+ Zicsr, Zifencei, M-mode, Bao1x `cflush.d.l1`) instructions
+in a single uniform AST.
 Assembly encoding bounds (e.g. 12-bit signed immediate limits) are checked during parsing/encoding,
 not in the AST, following Kraken's semantics guidelines.
 -/
@@ -290,6 +317,21 @@ inductive Operation
   | FENCE_I
   | ECALL
   | EBREAK
+  -- A extension (32-bit word atomics)
+  | LR_W    (rd rs1 : Reg)
+  | SC_W    (rd rs1 rs2 : Reg)
+  | AMO_W   (amo : AmoOp) (rd rs1 rs2 : Reg)
+  -- Zicsr extension
+  | CSRRW   (rd rs1 : Reg) (csr : BitVec 12)
+  | CSRRS   (rd rs1 : Reg) (csr : BitVec 12)
+  | CSRRC   (rd rs1 : Reg) (csr : BitVec 12)
+  | CSRRWI  (rd : Reg) (uimm : Nat) (csr : BitVec 12)
+  | CSRRSI  (rd : Reg) (uimm : Nat) (csr : BitVec 12)
+  | CSRRCI  (rd : Reg) (uimm : Nat) (csr : BitVec 12)
+  -- Machine-mode privileged & Bao1x cache-management
+  | MRET
+  | WFI
+  | CFLUSH_D_L1
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
 
 structure Instr where

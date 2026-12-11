@@ -432,7 +432,8 @@ private theorem test_byte_profile_refines_and_ct_combinators :
     exact Eventually.done _ ⟨rfl, rfl, rfl⟩
   have h1 := hbase.of_refines CtProfile.serialShiftEarlyOutMul_refines_zkt
   have h2 := h1.of_refines CtProfile.zkt_refines_bao1x
-  have hsub : Config.rv32im.SubConfig .rv32imc := ⟨rfl, id, fun hc => Bool.noConfusion hc⟩
+  have hsub : Config.rv32im.SubConfig .rv32imc :=
+    ⟨rfl, id, fun hc => Bool.noConfusion hc, id, id, id, id⟩
   have h3 := ByteIsConstantTimeAt.mono_config hsub h2
   have _hfn := h3.to_functional (pub := ()) (sec := ({} : MachineData 32)) trivial
   have _hni := h3.noninterference (pub := ())
@@ -705,7 +706,8 @@ private theorem test_ct_combinators_and_adequacy [WellFormedLayout mulProg] :
   have _hni := mul_constant_time_zkt.noninterference (pub := ())
     (sec₁ := (2#32, 3#32)) (sec₂ := (4#32, 5#32)) trivial trivial
   have hbao := mul_constant_time_zkt.of_refines CtProfile.zkt_refines_bao1x
-  have hsub : Config.rv32im.SubConfig .rv32imc := ⟨rfl, id, fun hc => Bool.noConfusion hc⟩
+  have hsub : Config.rv32im.SubConfig .rv32imc :=
+    ⟨rfl, id, fun hc => Bool.noConfusion hc, id, id, id, id⟩
   exact IsConstantTimeAt.mono_config hsub hbao
 
 /-! ## 8. Generic `ct.pdf` Theory Tests: `AdmitsLeakTransformRel.preserves_ct` & `corollary_5_4` -/

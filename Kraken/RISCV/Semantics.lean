@@ -84,10 +84,73 @@ structure RegFile (w : Nat) where
   | .x28 => { regs with X28 := v } | .x29 => { regs with X29 := v } | .x30 => { regs with X30 := v }
   | .x31 => { regs with X31 := v }
 
-/-- Architectural data state of a `w`-bit RISC-V core (registers + partial byte-addressed memory). -/
+/-- Architectural RISC-V CSR file (machine-mode trap/status CSRs, VexRiscv custom external IRQ
+mask `mim = 0xBC0` & pending `mip = 0xFC0`, and LR/SC reservation bit). Defaults to zero for all
+user-mode executions. -/
+structure CsrFile (w : Nat) where
+  mstatus  : BitVec w := 0#w
+  mie      : BitVec w := 0#w
+  mtvec    : BitVec w := 0#w
+  mscratch : BitVec w := 0#w
+  mepc     : BitVec w := 0#w
+  mcause   : BitVec w := 0#w
+  mtval    : BitVec w := 0#w
+  mim      : BitVec w := 0#w   -- VexRiscv custom CSR 0xBC0 (`mExtIrqMask`)
+  mip      : BitVec w := 0#w   -- VexRiscv custom CSR 0xFC0 (`mExtIrqPending`)
+  lrRes    : Bool     := false -- 1-bit addressless LR.W/SC.W reservation
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+
+/-- Privilege accessibility check for CSR index `csr` under privilege mode `priv`
+(RISC-V Privileged Spec §2.1: `csr[9:8]` encodes minimum privilege, `00 = U`, `11 = M`). -/
+@[kstep] def csrAccessible (priv : PrivMode) (csr : BitVec 12) : Bool :=
+  match priv with
+  | .M => true
+  | .U => csr.extractLsb' 8 2 == 0#2
+
+/-- Read a CSR register from `CsrFile w`. -/
+@[kstep] def CsrFile.read {w : Nat} (c : CsrFile w) (csr : BitVec 12) : BitVec w :=
+  if csr == 0x300#12 then c.mstatus
+  else if csr == 0x304#12 then c.mie
+  else if csr == 0x305#12 then c.mtvec
+  else if csr == 0x340#12 then c.mscratch
+  else if csr == 0x341#12 then c.mepc
+  else if csr == 0x342#12 then c.mcause
+  else if csr == 0x343#12 then c.mtval
+  else if csr == 0xbc0#12 then c.mim
+  else if csr == 0xfc0#12 then c.mip
+  else 0#w
+
+/-- Write a CSR register in `CsrFile w`. -/
+@[kstep] def CsrFile.write {w : Nat} (c : CsrFile w) (csr : BitVec 12) (v : BitVec w) : CsrFile w :=
+  if csr == 0x300#12 then { c with mstatus := v }
+  else if csr == 0x304#12 then { c with mie := v }
+  else if csr == 0x305#12 then { c with mtvec := v }
+  else if csr == 0x340#12 then { c with mscratch := v }
+  else if csr == 0x341#12 then { c with mepc := v }
+  else if csr == 0x342#12 then { c with mcause := v }
+  else if csr == 0x343#12 then { c with mtval := v }
+  else if csr == 0xbc0#12 then { c with mim := v }
+  else c
+
+/-- Evaluate a 32-bit RISC-V A-extension `AMO*.W` arithmetic/bitwise operation. -/
+@[kstep] def AmoOp.eval (op : AmoOp) (oldVal srcVal : BitVec 32) : BitVec 32 :=
+  match op with
+  | .swap => srcVal
+  | .add  => oldVal + srcVal
+  | .xor  => oldVal ^^^ srcVal
+  | .and  => oldVal &&& srcVal
+  | .or   => oldVal ||| srcVal
+  | .min  => if oldVal.slt srcVal then oldVal else srcVal
+  | .max  => if oldVal.slt srcVal then srcVal else oldVal
+  | .minu => if oldVal.ult srcVal then oldVal else srcVal
+  | .maxu => if oldVal.ult srcVal then srcVal else oldVal
+
+/-- Architectural data state of a `w`-bit RISC-V core (registers, partial byte-addressed memory,
+and machine-mode CSR file). `csrs` defaults to `{}` for user-mode code. -/
 structure MachineData (w : Nat) where
   regs : RegFile w := {}
   dmem : Mem w := ∅
+  csrs : CsrFile w := {}
   deriving Repr, BEq, DecidableEq
 
 abbrev MachineState (w : Nat) := Kraken.MachineState (MachineData w)
@@ -433,6 +496,127 @@ Byte-level PC bounds, wrapping, and `IALIGN` checks are enforced in `Kraken.RISC
   | .FENCE_I   => next s
   | .ECALL     => .unimplemented "ecall"
   | .EBREAK    => .unimplemented "ebreak"
+  -- A extension (32-bit word atomics)
+  | .LR_W rd rs1 =>
+    match cfg.hasA with
+    | false => .unimplemented "A extension disabled"
+    | true =>
+      s.load (s.regs.get rs1) .W32 fun val s' =>
+        let s'' := { s' with csrs := { s'.csrs with lrRes := true } }
+        s''.setReg rd (val.signExtend cfg.bits) next
+  | .SC_W rd rs1 rs2 =>
+    match cfg.hasA with
+    | false => .unimplemented "A extension disabled"
+    | true =>
+      let addr := s.regs.get rs1
+      if !isAligned .W32 addr then .gp_unaligned addr 4
+      else if s.csrs.lrRes then
+        s.store addr (mw := .W32) ((s.regs.get rs2).setWidth 32) fun s' =>
+          let s'' := { s' with csrs := { s'.csrs with lrRes := false } }
+          s''.setReg rd 0#(cfg.bits) next
+      else
+        let s' := { s with csrs := { s.csrs with lrRes := false } }
+        s'.setReg rd 1#(cfg.bits) next
+  | .AMO_W amo rd rs1 rs2 =>
+    match cfg.hasA with
+    | false => .unimplemented "A extension disabled"
+    | true =>
+      let addr := s.regs.get rs1
+      let srcVal : BitVec 32 := (s.regs.get rs2).setWidth 32
+      s.load addr .W32 fun oldVal s' =>
+        let newVal := amo.eval oldVal srcVal
+        s'.store addr (mw := .W32) newVal fun s'' =>
+          s''.setReg rd (oldVal.signExtend cfg.bits) next
+  -- Zicsr extension
+  | .CSRRW rd rs1 csr =>
+    match cfg.hasZicsr with
+    | false => .unimplemented "Zicsr extension disabled"
+    | true =>
+      match csrAccessible cfg.priv csr with
+      | false => .unimplemented "CSR privilege violation"
+      | true =>
+        let oldVal := s.csrs.read csr
+        let newVal := s.regs.get rs1
+        let s' := { s with csrs := s.csrs.write csr newVal }
+        s'.setReg rd oldVal next
+  | .CSRRS rd rs1 csr =>
+    match cfg.hasZicsr with
+    | false => .unimplemented "Zicsr extension disabled"
+    | true =>
+      match csrAccessible cfg.priv csr with
+      | false => .unimplemented "CSR privilege violation"
+      | true =>
+        let oldVal := s.csrs.read csr
+        let s' :=
+          if rs1 == .x0 then s
+          else { s with csrs := s.csrs.write csr (oldVal ||| s.regs.get rs1) }
+        s'.setReg rd oldVal next
+  | .CSRRC rd rs1 csr =>
+    match cfg.hasZicsr with
+    | false => .unimplemented "Zicsr extension disabled"
+    | true =>
+      match csrAccessible cfg.priv csr with
+      | false => .unimplemented "CSR privilege violation"
+      | true =>
+        let oldVal := s.csrs.read csr
+        let s' :=
+          if rs1 == .x0 then s
+          else { s with csrs := s.csrs.write csr (oldVal &&& ~~~(s.regs.get rs1)) }
+        s'.setReg rd oldVal next
+  | .CSRRWI rd uimm csr =>
+    match cfg.hasZicsr with
+    | false => .unimplemented "Zicsr extension disabled"
+    | true =>
+      match csrAccessible cfg.priv csr with
+      | false => .unimplemented "CSR privilege violation"
+      | true =>
+        let oldVal := s.csrs.read csr
+        let newVal : BitVec cfg.bits := BitVec.ofNat cfg.bits (uimm % 32)
+        let s' := { s with csrs := s.csrs.write csr newVal }
+        s'.setReg rd oldVal next
+  | .CSRRSI rd uimm csr =>
+    match cfg.hasZicsr with
+    | false => .unimplemented "Zicsr extension disabled"
+    | true =>
+      match csrAccessible cfg.priv csr with
+      | false => .unimplemented "CSR privilege violation"
+      | true =>
+        let oldVal := s.csrs.read csr
+        let s' :=
+          if uimm % 32 == 0 then s
+          else { s with csrs := s.csrs.write csr (oldVal ||| BitVec.ofNat cfg.bits (uimm % 32)) }
+        s'.setReg rd oldVal next
+  | .CSRRCI rd uimm csr =>
+    match cfg.hasZicsr with
+    | false => .unimplemented "Zicsr extension disabled"
+    | true =>
+      match csrAccessible cfg.priv csr with
+      | false => .unimplemented "CSR privilege violation"
+      | true =>
+        let oldVal := s.csrs.read csr
+        let s' :=
+          if uimm % 32 == 0 then s
+          else { s with csrs := s.csrs.write csr (oldVal &&& ~~~(BitVec.ofNat cfg.bits (uimm % 32))) }
+        s'.setReg rd oldVal next
+  -- Machine-mode privileged & Bao1x cache-management
+  | .MRET =>
+    match cfg.priv with
+    | .U => .unimplemented "MRET requires M-mode"
+    | .M =>
+      let ms := s.csrs.mstatus
+      let mpie := (ms.ushiftRight 7) &&& 1#(cfg.bits)
+      let ms' := (ms &&& ~~~(0x88#(cfg.bits))) ||| (mpie <<< 3) ||| 0x80#(cfg.bits)
+      let tgt := s.csrs.mepc &&& ~~~1#(cfg.bits)
+      let s' := { s with csrs := { s.csrs with mstatus := ms' } }
+      jmp (Int64.ofBitVec (tgt.zeroExtend 64)) s'
+  | .WFI =>
+    match cfg.priv with
+    | .U => .unimplemented "WFI requires M-mode"
+    | .M => next s
+  | .CFLUSH_D_L1 =>
+    match cfg.hasCflush with
+    | false => .unimplemented "cflush.d.l1 disabled"
+    | true => next s
 
 @[kstep] def Instr.interp [Labels] (cfg : Config) (i : Instr)
     (s : MachineData cfg.bits) (p : Std.Rco Int64)

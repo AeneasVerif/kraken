@@ -40,9 +40,129 @@ private theorem scratchOnly_of_t3 {r1 r2 : RegFile 32}
 
 /-! ## 1. Unary and Binary Lowering Combinators (`emitUnOp_wp`, `emitBinOp_wp`) -/
 
+private theorem load_preserves_csrs {s : MachineData 32} {addr : BitVec 32} {mw : MemWidth}
+    {ret : mw.type → MachineData 32 → Effects 32} {P Q : MachineState 32 → Prop}
+    (hret : ∀ v s', s'.csrs = s.csrs → (ret v s').All P → (ret v s').All Q)
+    (h : (s.load addr (mw := mw) ret).All P) : (s.load addr (mw := mw) ret).All Q := by
+  unfold MachineData.load at h ⊢
+  cases ha : (!isAligned mw addr) with
+  | true => simp only [ha, ite_true, Kraken.Effects.All] at h
+  | false =>
+    simp only [ha, Bool.false_eq_true, ite_false, Kraken.Effects.All_require_read_access] at h ⊢
+    cases hld : Mem.loadInt s.dmem addr mw.bytes with
+    | some i => rw [hld] at h; exact hret _ s rfl h
+    | none => rw [hld] at h; exact False.elim h
+
+private theorem store_preserves_csrs {s : MachineData 32} {addr : BitVec 32} {mw : MemWidth}
+    {v : mw.type} {ret : MachineData 32 → Effects 32} {P Q : MachineState 32 → Prop}
+    (hret : ∀ s', s'.csrs = s.csrs → (ret s').All P → (ret s').All Q)
+    (h : (s.store addr (mw := mw) v ret).All P) : (s.store addr (mw := mw) v ret).All Q := by
+  unfold MachineData.store at h ⊢
+  cases ha : (!isAligned mw addr) with
+  | true => simp only [ha, ite_true, Kraken.Effects.All] at h
+  | false =>
+    simp only [ha, Bool.false_eq_true, ite_false, Kraken.Effects.All_require_write_access] at h ⊢
+    cases hld : Mem.loadInt s.dmem addr mw.bytes with
+    | some i => rw [hld] at h; exact hret _ rfl h
+    | none => rw [hld] at h; exact False.elim h
+
+private theorem op_rv32im_preserves_csrs [Kraken.Labels] (op : Operation)
+    (p : Std.Rco Int64) (s : MachineData 32)
+    (next : MachineData 32 → Effects 32) (jmp : Int64 → MachineData 32 → Effects 32)
+    {P Q : MachineState 32 → Prop}
+    (hnext : ∀ s', s'.csrs = s.csrs → (next s').All P → (next s').All Q)
+    (hjmp : ∀ a s', s'.csrs = s.csrs → (jmp a s').All P → (jmp a s').All Q)
+    (h : (op.interp .rv32im p s next jmp).All P) :
+    (op.interp .rv32im p s next jmp).All Q := by
+  cases op with
+  | LB _ _ | LH _ _ | LW _ _ | LBU _ _ | LHU _ _ =>
+    dsimp only [Operation.interp, MachineData.setReg] at h ⊢
+    exact load_preserves_csrs (fun _ s' hc => hnext _ hc) h
+  | SB _ _ | SH _ _ | SW _ _ =>
+    exact store_preserves_csrs hnext h
+  | BEQ _ _ _ | BNE _ _ _ | BLT _ _ _ | BGE _ _ _ | BLTU _ _ _ | BGEU _ _ _ =>
+    unfold Operation.interp at h ⊢; dsimp only at h ⊢
+    split at h
+    · rename_i hcond; simp only [hcond, ite_true]; exact hjmp _ s rfl h
+    · rename_i hcond; simp only [hcond]; exact hnext s rfl h
+  | JAL _ _ =>
+    exact hjmp _ _ rfl h
+  | JALR _ _ _ =>
+    dsimp only [Operation.interp, Config.rv32im, MachineData.setReg] at h ⊢
+    split at h
+    · exact False.elim h
+    · rename_i hal; simp only [hal]; exact hjmp _ _ rfl h
+  | SLLI _ _ shamt | SRLI _ _ shamt | SRAI _ _ shamt =>
+    unfold Operation.interp at h ⊢; dsimp only at h ⊢
+    cases hsh : decide (shamt < Config.rv32im.bits) with
+    | false => simp only [hsh] at h; exact False.elim h
+    | true => simp only [hsh] at h ⊢; exact hnext _ rfl h
+  | LUI _ _ | AUIPC _ _ | ADDI _ _ _ | SLTI _ _ _ | SLTIU _ _ _ | XORI _ _ _ | ORI _ _ _
+  | ANDI _ _ _ | ADD _ _ _ | SUB _ _ _ | SLL _ _ _ | SLT _ _ _ | SLTU _ _ _ | XOR _ _ _
+  | SRL _ _ _ | SRA _ _ _ | OR _ _ _ | AND _ _ _ | FENCE | FENCE_I
+  | MUL _ _ _ | MULH _ _ _ | MULHSU _ _ _ | MULHU _ _ _ | DIV _ _ _ | DIVU _ _ _
+  | REM _ _ _ | REMU _ _ _ =>
+    exact hnext _ rfl h
+  | LWU _ _ | LD _ _ | SD _ _ | ADDIW _ _ _ | SLLIW _ _ _ | SRLIW _ _ _ | SRAIW _ _ _
+  | ADDW _ _ _ | SUBW _ _ _ | SLLW _ _ _ | SRLW _ _ _ | SRAW _ _ _ | MULW _ _ _ | DIVW _ _ _
+  | DIVUW _ _ _ | REMW _ _ _ | REMUW _ _ _ | ECALL | EBREAK | CFLUSH_D_L1
+  | LR_W _ _ | SC_W _ _ _ | AMO_W _ _ _ _ | MRET | WFI
+  | CSRRW _ _ _ | CSRRS _ _ _ | CSRRC _ _ _ | CSRRWI _ _ _ | CSRRSI _ _ _ | CSRRCI _ _ _ =>
+    exact False.elim h
+
+private theorem dirs_rv32im_preserves_csrs [Kraken.Labels]
+    (ds : List (Kraken.Sized Directive)) (s : MachineData 32) (pc : Int64)
+    (ret : Int64 → MachineData 32 → Effects 32) {P Q : MachineState 32 → Prop}
+    (hret : ∀ a s', s'.csrs = s.csrs → (ret a s').All P → (ret a s').All Q)
+    (h : (Directives.interp .rv32im ds s pc ret).All P) :
+    (Directives.interp .rv32im ds s pc ret).All Q := by
+  induction ds generalizing s pc with
+  | nil => exact hret pc s rfl h
+  | cons d ds ih =>
+    rcases d with ⟨dir, sz⟩
+    cases dir with
+    | label _ => exact ih s _ hret h
+    | instr ins =>
+      exact op_rv32im_preserves_csrs ins.op _ s _ ret
+        (fun s' hc => ih s' _ (fun a s'' hc' => hret a s'' (hc'.trans hc))) hret h
+    | byteArray bs =>
+      unfold Directives.interp Directive.interp at h ⊢
+      cases hemp : bs.isEmpty with
+      | true => simp only [hemp, ite_true] at h ⊢; exact ih s _ hret h
+      | false => simp only [hemp, Bool.false_eq_true, ite_false] at h; exact False.elim h
+    | word w _ =>
+      cases w with
+      | zero => exact ih s _ hret h
+      | succ _ => exact False.elim h
+
+private theorem eventually_rv32im_preserves_csrs (e : Executable)
+    {P : MachineState 32 → Prop} {st : MachineState 32}
+    (h : Eventually (step1 .rv32im e) P st) :
+    Eventually (step1 .rv32im e) (fun st' => P st' ∧ st'.data.csrs = st.data.csrs) st := by
+  induction h with
+  | done st hp => exact .done st ⟨hp, rfl⟩
+  | step st mid hstep _ ih =>
+    refine .step st (fun st' => mid st' ∧ st'.data.csrs = st.data.csrs) ?_ ?_
+    · unfold step1 Executable.step at hstep ⊢
+      exact @dirs_rv32im_preserves_csrs e.labels _ st.data st.pc (fun pc s => .done ⟨s, pc⟩)
+        mid (fun st' => mid st' ∧ st'.data.csrs = st.data.csrs)
+        (fun a s' hc hm => ⟨hm, hc⟩) hstep
+    · intro st' ⟨hmid, hc⟩
+      exact eventually_weaken _ _ _ _ (fun _ ⟨hp, hc'⟩ => ⟨hp, hc'.trans hc⟩) (ih st' hmid)
+
 section OpCombinators
 
 variable [Host] {Q : MachineData 32 → Prop} {E : Int64 → MachineData 32 → Prop} {s : MachineData 32}
+
+private theorem wp_rv32im_preserves_csrs {p : Program}
+    {Q₁ : MachineData 32 → Prop} {E₁ : Int64 → MachineData 32 → Prop} {s₀ : MachineData 32}
+    (h : Program.wp .rv32im p Q₁ E₁ s₀) :
+    Program.wp .rv32im p (fun s' => Q₁ s' ∧ s'.csrs = s₀.csrs) E₁ s₀ := by
+  intro k hk
+  refine eventually_weaken _ _ _ _ ?_ (eventually_rv32im_preserves_csrs Host.exe (h k hk))
+  rintro st ⟨(⟨ha, hq⟩ | he), hc⟩
+  · exact Or.inl ⟨ha, hq, hc⟩
+  · exact Or.inr he
 
 /-- Reusable framing combinator for unary `OpCode` lowering (`emitUnOp`). -/
 theorem emitUnOp_wp {t u : Ty} {a : Arg K t} {body : List Directive}
@@ -58,11 +178,11 @@ theorem emitUnOp_wp {t u : Ty} {a : Arg K t} {body : List Directive}
       Rv32ValHolds (r1.get .t0) t va →
       Program.wp .rv32im body
         (fun s2 => s2.dmem = s.dmem ∧ ScratchOnly s.regs s2.regs ∧
-          Rv32ValHolds (s2.regs.get .t0) u vr) E { regs := r1, dmem := s.dmem })
+          Rv32ValHolds (s2.regs.get .t0) u vr) E { s with regs := r1, dmem := s.dmem })
     (hQ : ∀ r' dmem' w, ScratchOnly s.regs r' →
       (dmem' =⋆ SlotMem (s.regs.get .sp) (slots.set dstSlot w) ⋆ R) →
       Rv32ValHolds w u vr →
-      Q { regs := r', dmem := dmem' }) :
+      Q { s with regs := r', dmem := dmem' }) :
     Program.wp .rv32im code Q E s := by
   unfold emitUnOp at hemit
   cases hc0 : emitLoadArg .t0 t a slotOf with
@@ -76,9 +196,9 @@ theorem emitUnOp_wp {t u : Ty} {a : Arg K t} {body : List Directive}
     have hscr1 : ScratchOnly s.regs r1 :=
       scratchOnly_of_pair (by simp) (by simp) h1
     apply Program.wp_mono (cfg := .rv32im)
-      (Q₁ := fun s2 => s2.dmem = s.dmem ∧ ScratchOnly s.regs s2.regs ∧
-        Rv32ValHolds (s2.regs.get .t0) u vr) (E₁ := E)
-    · rintro s2 ⟨hdmem2, hscr2, hvr⟩
+      (Q₁ := fun s2 => (s2.dmem = s.dmem ∧ ScratchOnly s.regs s2.regs ∧
+        Rv32ValHolds (s2.regs.get .t0) u vr) ∧ s2.csrs = s.csrs) (E₁ := E)
+    · rintro s2 ⟨⟨hdmem2, hscr2, hvr⟩, hcsrs2⟩
       have hsp2 : s2.regs.get .sp = s.regs.get .sp := scratchOnly_sp hscr2
       apply emitStoreSlot_wp .t0 dstSlot (by decide)
         (by rwa [hsp2]) (by rw [hdmem2, hsp2]; exact hmem) hdst
@@ -87,9 +207,10 @@ theorem emitUnOp_wp {t u : Ty} {a : Arg K t} {body : List Directive}
         regsEqOutside_trans hscr2
           (scratchOnly_of_t3 h3)
       rw [hsp2] at hmem3
-      exact hQ r3 dmem3 (s2.regs.get .t0) hscr3 hmem3 hvr
+      have hQ' := hQ r3 dmem3 (s2.regs.get .t0) hscr3 hmem3 hvr
+      rwa [← hcsrs2] at hQ'
     · exact fun _ _ h => h
-    · exact hbody r1 hscr1 hv0
+    · exact wp_rv32im_preserves_csrs (hbody r1 hscr1 hv0)
 
 /-- Reusable framing combinator for binary `OpCode` lowering (`emitBinOp`). -/
 theorem emitBinOp_wp {t u : Ty} {a b : Arg K t} {body : List Directive}
@@ -107,11 +228,11 @@ theorem emitBinOp_wp {t u : Ty} {a b : Arg K t} {body : List Directive}
       Rv32ValHolds (r2.get .t1) t vb →
       Program.wp .rv32im body
         (fun s3 => s3.dmem = s.dmem ∧ ScratchOnly s.regs s3.regs ∧
-          Rv32ValHolds (s3.regs.get .t0) u vr) E { regs := r2, dmem := s.dmem })
+          Rv32ValHolds (s3.regs.get .t0) u vr) E { s with regs := r2, dmem := s.dmem })
     (hQ : ∀ r' dmem' w, ScratchOnly s.regs r' →
       (dmem' =⋆ SlotMem (s.regs.get .sp) (slots.set dstSlot w) ⋆ R) →
       Rv32ValHolds w u vr →
-      Q { regs := r', dmem := dmem' }) :
+      Q { s with regs := r', dmem := dmem' }) :
     Program.wp .rv32im code Q E s := by
   unfold emitBinOp at hemit
   cases hc0 : emitLoadArg .t0 t a slotOf with
@@ -136,9 +257,9 @@ theorem emitBinOp_wp {t u : Ty} {a b : Arg K t} {body : List Directive}
           (scratchOnly_of_pair (by simp) (by simp) h2)
       have ht0_pres : r2.get .t0 = r1.get .t0 := h2 .t0 (by simp)
       apply Program.wp_mono (cfg := .rv32im)
-        (Q₁ := fun s3 => s3.dmem = s.dmem ∧ ScratchOnly s.regs s3.regs ∧
-          Rv32ValHolds (s3.regs.get .t0) u vr) (E₁ := E)
-      · rintro s3 ⟨hdmem3, hscr3, hvr⟩
+        (Q₁ := fun s3 => (s3.dmem = s.dmem ∧ ScratchOnly s.regs s3.regs ∧
+          Rv32ValHolds (s3.regs.get .t0) u vr) ∧ s3.csrs = s.csrs) (E₁ := E)
+      · rintro s3 ⟨⟨hdmem3, hscr3, hvr⟩, hcsrs3⟩
         have hsp3 : s3.regs.get .sp = s.regs.get .sp := scratchOnly_sp hscr3
         apply emitStoreSlot_wp .t0 dstSlot (by decide)
           (by rwa [hsp3]) (by rw [hdmem3, hsp3]; exact hmem) hdst
@@ -147,9 +268,10 @@ theorem emitBinOp_wp {t u : Ty} {a b : Arg K t} {body : List Directive}
           regsEqOutside_trans hscr3
             (scratchOnly_of_t3 h4)
         rw [hsp3] at hmem4
-        exact hQ r4 dmem4 (s3.regs.get .t0) hscr4 hmem4 hvr
+        have hQ' := hQ r4 dmem4 (s3.regs.get .t0) hscr4 hmem4 hvr
+        rwa [← hcsrs3] at hQ'
       · exact fun _ _ h => h
-      · exact hbody r2 hscr2 (by rw [ht0_pres]; exact hv0) hv1
+      · exact wp_rv32im_preserves_csrs (hbody r2 hscr2 (by rw [ht0_pres]; exact hv0) hv1)
 
 end OpCombinators
 
@@ -221,8 +343,8 @@ private theorem body_arith_wp {n : Nat} (hn : n = 8 ∨ n = 16 ∨ n = 32)
     {r2 : RegFile 32} {a b : BitVec n}
     (hop : ∀ r' : RegFile 32,
       Program.wp .rv32im [.instr ⟨op⟩]
-        (fun s' => s' = { regs := r'.set .t0 (f32 (r'.get .t0) (r'.get .t1)), dmem := s.dmem })
-        E { regs := r', dmem := s.dmem })
+        (fun s' => s' = { s with regs := r'.set .t0 (f32 (r'.get .t0) (r'.get .t1)), dmem := s.dmem })
+        E { s with regs := r', dmem := s.dmem })
     (hf : ((f32 (a.zeroExtend 32) (b.zeroExtend 32)).setWidth n) = fn a b)
     (hscr : ScratchOnly s.regs r2)
     (ha : Rv32ValHolds (r2.get .t0) (.bits n) a)
@@ -230,12 +352,12 @@ private theorem body_arith_wp {n : Nat} (hn : n = 8 ∨ n = 16 ∨ n = 32)
     Program.wp .rv32im ([.instr ⟨op⟩] ++ emitMaskWidth .t0 n)
       (fun s3 => s3.dmem = s.dmem ∧ ScratchOnly s.regs s3.regs ∧
         Rv32ValHolds (s3.regs.get .t0) (.bits n) (fn a b))
-      E { regs := r2, dmem := s.dmem } := by
+      E { s with regs := r2, dmem := s.dmem } := by
   have ht0 := (rv32ValHolds_bits_iff hn).mp ha
   have ht1 := (rv32ValHolds_bits_iff hn).mp hb
   apply Program.wp_append
   apply Program.wp_mono (cfg := .rv32im) (Q₁ := fun s' =>
-    s' = { regs := r2.set .t0 (f32 (r2.get .t0) (r2.get .t1)), dmem := s.dmem }) (E₁ := E)
+    s' = { s with regs := r2.set .t0 (f32 (r2.get .t0) (r2.get .t1)), dmem := s.dmem }) (E₁ := E)
   · rintro _ rfl
     apply emitMaskWidth_wp .t0 (by decide) hn
     simp only [RegFile.get_set_same _ (show Reg.t0 ≠ .x0 by decide), RegFile.set_set_same,
@@ -249,8 +371,8 @@ private theorem body_bit_bool_wp {op : Operation}
     {r2 : RegFile 32} {a b : Bool}
     (hop : ∀ r' : RegFile 32,
       Program.wp .rv32im [.instr ⟨op⟩]
-        (fun s' => s' = { regs := r'.set .t0 (f32 (r'.get .t0) (r'.get .t1)), dmem := s.dmem })
-        E { regs := r', dmem := s.dmem })
+        (fun s' => s' = { s with regs := r'.set .t0 (f32 (r'.get .t0) (r'.get .t1)), dmem := s.dmem })
+        E { s with regs := r', dmem := s.dmem })
     (hf : f32 (BitVec.ofNat 32 a.toNat) (BitVec.ofNat 32 b.toNat) = BitVec.ofNat 32 (fb a b).toNat)
     (hscr : ScratchOnly s.regs r2)
     (ha : Rv32ValHolds (r2.get .t0) .bool a)
@@ -258,9 +380,9 @@ private theorem body_bit_bool_wp {op : Operation}
     Program.wp .rv32im [.instr ⟨op⟩]
       (fun s3 => s3.dmem = s.dmem ∧ ScratchOnly s.regs s3.regs ∧
         Rv32ValHolds (s3.regs.get .t0) .bool (fb a b))
-      E { regs := r2, dmem := s.dmem } := by
+      E { s with regs := r2, dmem := s.dmem } := by
   apply Program.wp_mono (cfg := .rv32im) (Q₁ := fun s' =>
-    s' = { regs := r2.set .t0 (f32 (r2.get .t0) (r2.get .t1)), dmem := s.dmem }) (E₁ := E)
+    s' = { s with regs := r2.set .t0 (f32 (r2.get .t0) (r2.get .t1)), dmem := s.dmem }) (E₁ := E)
   · rintro _ rfl
     refine ⟨rfl, scratchOnly_set_t0 hscr _, ?_⟩
     simp only [Rv32ValHolds, RegFile.get_set_same _ (show Reg.t0 ≠ .x0 by decide)]
@@ -273,8 +395,8 @@ private theorem body_bit_bits_wp {n : Nat} (hn : n = 8 ∨ n = 16 ∨ n = 32)
     {r2 : RegFile 32} {a b : BitVec n}
     (hop : ∀ r' : RegFile 32,
       Program.wp .rv32im [.instr ⟨op⟩]
-        (fun s' => s' = { regs := r'.set .t0 (f32 (r'.get .t0) (r'.get .t1)), dmem := s.dmem })
-        E { regs := r', dmem := s.dmem })
+        (fun s' => s' = { s with regs := r'.set .t0 (f32 (r'.get .t0) (r'.get .t1)), dmem := s.dmem })
+        E { s with regs := r', dmem := s.dmem })
     (hf : f32 (a.zeroExtend 32) (b.zeroExtend 32) = (fn a b).zeroExtend 32)
     (hscr : ScratchOnly s.regs r2)
     (ha : Rv32ValHolds (r2.get .t0) (.bits n) a)
@@ -282,11 +404,11 @@ private theorem body_bit_bits_wp {n : Nat} (hn : n = 8 ∨ n = 16 ∨ n = 32)
     Program.wp .rv32im [.instr ⟨op⟩]
       (fun s3 => s3.dmem = s.dmem ∧ ScratchOnly s.regs s3.regs ∧
         Rv32ValHolds (s3.regs.get .t0) (.bits n) (fn a b))
-      E { regs := r2, dmem := s.dmem } := by
+      E { s with regs := r2, dmem := s.dmem } := by
   have ht0 := (rv32ValHolds_bits_iff hn).mp ha
   have ht1 := (rv32ValHolds_bits_iff hn).mp hb
   apply Program.wp_mono (cfg := .rv32im) (Q₁ := fun s' =>
-    s' = { regs := r2.set .t0 (f32 (r2.get .t0) (r2.get .t1)), dmem := s.dmem }) (E₁ := E)
+    s' = { s with regs := r2.set .t0 (f32 (r2.get .t0) (r2.get .t1)), dmem := s.dmem }) (E₁ := E)
   · rintro _ rfl
     refine ⟨rfl, scratchOnly_set_t0 hscr _, (rv32ValHolds_bits_iff hn).mpr ?_⟩
     rw [RegFile.get_set_same _ (by decide), ht0, ht1, hf]
@@ -301,7 +423,7 @@ private theorem body_shl_sub_wp {n : Nat} (hn : n = 8 ∨ n = 16)
     Program.wp .rv32im (emitMaskShiftAmt n ++ [.instr ⟨.SLL .t0 .t0 .t1⟩] ++ emitMaskWidth .t0 n)
       (fun s3 => s3.dmem = s.dmem ∧ ScratchOnly s.regs s3.regs ∧
         Rv32ValHolds (s3.regs.get .t0) (.bits n) (a <<< (b.toNat % n)))
-      E { regs := r2, dmem := s.dmem } := by
+      E { s with regs := r2, dmem := s.dmem } := by
   have hn32 : n ≤ 32 := by rcases hn with rfl | rfl <;> decide
   have hn' : n = 8 ∨ n = 16 ∨ n = 32 := hn.imp id Or.inl
   have ht0 := (rv32ValHolds_bits_iff hn').mp ha
@@ -329,7 +451,7 @@ private theorem body_lshr_sub_wp {n : Nat} (hn : n = 8 ∨ n = 16)
     Program.wp .rv32im (emitMaskShiftAmt n ++ [.instr ⟨.SRL .t0 .t0 .t1⟩])
       (fun s3 => s3.dmem = s.dmem ∧ ScratchOnly s.regs s3.regs ∧
         Rv32ValHolds (s3.regs.get .t0) (.bits n) (a >>> (b.toNat % n)))
-      E { regs := r2, dmem := s.dmem } := by
+      E { s with regs := r2, dmem := s.dmem } := by
   have hn32 : n ≤ 32 := by rcases hn with rfl | rfl <;> decide
   have hn' : n = 8 ∨ n = 16 ∨ n = 32 := hn.imp id Or.inl
   have ht0 := (rv32ValHolds_bits_iff hn').mp ha
@@ -357,7 +479,7 @@ private theorem body_ashr_sub_wp {n : Nat} (hn : n = 8 ∨ n = 16)
         emitMaskWidth .t0 n)
       (fun s3 => s3.dmem = s.dmem ∧ ScratchOnly s.regs s3.regs ∧
         Rv32ValHolds (s3.regs.get .t0) (.bits n) (a.sshiftRight (b.toNat % n)))
-      E { regs := r2, dmem := s.dmem } := by
+      E { s with regs := r2, dmem := s.dmem } := by
   have hn0 : 0 < n := by rcases hn with rfl | rfl <;> decide
   have hn32 : n ≤ 32 := by rcases hn with rfl | rfl <;> decide
   have hn' : n = 8 ∨ n = 16 ∨ n = 32 := hn.imp id Or.inl
@@ -388,7 +510,7 @@ private theorem body_sdiv_sub_wp {n : Nat} (hn : n = 8 ∨ n = 16)
         emitMaskWidth .t0 n)
       (fun s3 => s3.dmem = s.dmem ∧ ScratchOnly s.regs s3.regs ∧
         Rv32ValHolds (s3.regs.get .t0) (.bits n) (a.sdiv b))
-      E { regs := r2, dmem := s.dmem } := by
+      E { s with regs := r2, dmem := s.dmem } := by
   have hn32 : n ≤ 32 := by rcases hn with rfl | rfl <;> decide
   have hn' : n = 8 ∨ n = 16 ∨ n = 32 := hn.imp id Or.inl
   have ht0 := (rv32ValHolds_bits_iff hn').mp ha
@@ -415,7 +537,7 @@ private theorem body_srem_sub_wp {n : Nat} (hn : n = 8 ∨ n = 16)
         emitMaskWidth .t0 n)
       (fun s3 => s3.dmem = s.dmem ∧ ScratchOnly s.regs s3.regs ∧
         Rv32ValHolds (s3.regs.get .t0) (.bits n) (a.srem b))
-      E { regs := r2, dmem := s.dmem } := by
+      E { s with regs := r2, dmem := s.dmem } := by
   have hn32 : n ≤ 32 := by rcases hn with rfl | rfl <;> decide
   have hn' : n = 8 ∨ n = 16 ∨ n = 32 := hn.imp id Or.inl
   have ht0 := (rv32ValHolds_bits_iff hn').mp ha
@@ -446,7 +568,7 @@ private theorem emitOp_select_wp (t : Ty) (c : Arg K .bool) (a b : Arg K t)
       ScratchOnly s.regs r' →
       (dmem' =⋆ SlotMem (s.regs.get .sp) (slots.set dst w) ⋆ R) →
       Rv32ValHolds w t (if vc then va else vb) →
-      Q { regs := r', dmem := dmem' }) :
+      Q { s with regs := r', dmem := dmem' }) :
     Program.wp .rv32im prog Q E s := by
   dsimp only [emitOp] at hemit
   cases hc0 : emitLoadArg .t0 .bool c slotOf with
@@ -504,7 +626,7 @@ private theorem emitOp_select_wp (t : Ty) (c : Arg K .bool) (a b : Arg K t)
           scratchOnly_set_t0
             (scratchOnly_set_t1 (scratchOnly_set_t1 (scratchOnly_set_t0 hscr3 _) _) _) _
         have hsp4 := scratchOnly_sp hscr4
-        change Program.wp .rv32im (emitStoreSlot .t0 dst) Q E { regs := r4, dmem := s.dmem }
+        change Program.wp .rv32im (emitStoreSlot .t0 dst) Q E { s with regs := r4, dmem := s.dmem }
         apply emitStoreSlot_wp .t0 dst (by decide)
           (by rwa [hsp4]) (by rw [hsp4]; exact hmem) hdst'
         intro r5 dmem5 h5 hmem5
@@ -540,7 +662,7 @@ theorem emitOp_wp {sig rs : List Ty} (code : OpCode sig rs)
           ScratchOnly s.regs r' →
           (dmem' =⋆ SlotMem (s.regs.get .sp) (slots.set dst w) ⋆ R) →
           Rv32ValHolds w rTy v →
-          Q { regs := r', dmem := dmem' }
+          Q { s with regs := r', dmem := dmem' }
       | _, _, _ => False) :
     Program.wp .rv32im prog Q E s := by
   cases dstSlots with
@@ -1104,7 +1226,7 @@ theorem emitLoadHeap_wp (t : Ty) (addrArg : Arg K i64) (dstSlot : Nat) (slotOf :
     (hQ : ∀ r' dmem' w, ScratchOnly s.regs r' →
       (dmem' =⋆ SlotMem (s.regs.get .sp) (slots.set dstSlot w) ⋆ Eq m32 ⋆ R) →
       Rv32ValHolds w t v →
-      Q { regs := r', dmem := dmem' }) :
+      Q { s with regs := r', dmem := dmem' }) :
     Program.wp .rv32im prog Q E s := by
   have hmem_slots : s.dmem =⋆ SlotMem (s.regs.get .sp) slots ⋆ (Eq m32 ⋆ R) := by
     rwa [← sep_assoc]
@@ -1248,7 +1370,7 @@ theorem emitLoadHeap_wp (t : Ty) (addrArg : Arg K i64) (dstSlot : Nat) (slotOf :
                       rA = ((((r1.set .t1 w0).set .t2 w1).set .t2 (w1 <<< 8)).set
                         .t0 (w0 ||| (w1 <<< 8))) →
                       Program.wp .rv32im (emitStoreSlot .t0 dstSlot) Q E
-                        { regs := rA, dmem := s.dmem } := by
+                        { s with regs := rA, dmem := s.dmem } := by
                   rintro _ rfl
                   have hscr2 : ScratchOnly s.regs _ :=
                     scratchOnly_set_t0
@@ -1354,7 +1476,7 @@ theorem emitLoadHeap_wp (t : Ty) (addrArg : Arg K i64) (dstSlot : Nat) (slotOf :
                               .t2 w3).set .t2 (w3 <<< 24)).set
                               .t0 (((w0 ||| (w1 <<< 8)) ||| (w2 <<< 16)) ||| (w3 <<< 24)) →
                             Program.wp .rv32im (emitStoreSlot .t0 dstSlot) Q E
-                              { regs := rA, dmem := s.dmem } := by
+                              { s with regs := rA, dmem := s.dmem } := by
                         rintro _ rfl
                         have hscr2 : ScratchOnly s.regs _ :=
                           scratchOnly_set_t0
@@ -1423,7 +1545,7 @@ theorem emitStoreHeap_wp (t : Ty) (valArg : Arg K t) (addrArg : Arg K i64) (slot
     (hQ : ∀ r' dmem' m32', ScratchOnly s.regs r' →
       (dmem' =⋆ SlotMem (s.regs.get .sp) slots ⋆ Eq m32' ⋆ R) →
       MemEmb m32' (storeMem m64 t addr64 v) →
-      Q { regs := r', dmem := dmem' }) :
+      Q { s with regs := r', dmem := dmem' }) :
     Program.wp .rv32im prog Q E s := by
   cases t with
   | bool | float _ | pair _ _ => cases hemit
@@ -1596,7 +1718,7 @@ private theorem emitCopyToTmp_wp (moves : List (Nat × Nat)) (origLimit tmpBase 
     (horig : ∀ i < origLimit, slots[i]? = orig[i]?)
     (hQ : ∀ r' dmem', ScratchOnly s.regs r' →
       (dmem' =⋆ SlotMem (s.regs.get .sp) (writeTmpSlots orig slots moves tmpBase) ⋆ R) →
-      Q { regs := r', dmem := dmem' }) :
+      Q { s with regs := r', dmem := dmem' }) :
     Program.wp .rv32im (emitCopyToTmp moves tmpBase) Q E s := by
   induction moves generalizing s slots tmpBase with
   | nil =>
@@ -1651,7 +1773,7 @@ private theorem emitCopyFromTmp_wp (moves : List (Nat × Nat)) (tmpBase : Nat)
     (htmp : ∀ k (hk : k < moves.length), slots[tmpBase + k]? = some (orig.getD moves[k].1 0#32))
     (hQ : ∀ r' dmem', ScratchOnly s.regs r' →
       (dmem' =⋆ SlotMem (s.regs.get .sp) (writeDstSlots orig slots moves) ⋆ R) →
-      Q { regs := r', dmem := dmem' }) :
+      Q { s with regs := r', dmem := dmem' }) :
     Program.wp .rv32im (emitCopyFromTmp moves tmpBase) Q E s := by
   induction moves generalizing s slots tmpBase with
   | nil =>
@@ -1709,7 +1831,7 @@ theorem emitParallelMoves_wp (moves : List (Nat × Nat)) (tmpBaseSlot : Nat)
       slots'.length = slots.length →
       (∀ i < tmpBaseSlot, i ∉ moves.map Prod.snd → slots'[i]? = slots[i]?) →
       ((moves.map Prod.snd).Nodup → ∀ src dst, (src, dst) ∈ moves → slots'[dst]? = slots[src]?) →
-      Q { regs := r', dmem := dmem' }) :
+      Q { s with regs := r', dmem := dmem' }) :
     Program.wp .rv32im (emitParallelMoves moves tmpBaseSlot) Q E s := by
   unfold emitParallelMoves
   apply Program.wp_append
