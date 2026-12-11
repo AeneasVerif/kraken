@@ -127,7 +127,7 @@ inductive SymVal where
   | sp
   | loadRes (id : Nat) (bytes : Nat)
   | divRes (id : Nat)
-  | pureRes (id : Nat)
+  | pureRes (id : Nat) (bytes : Nat)
   | add (terms : List (SymVal × UInt64)) (off : UInt64)
   | shlI (a : SymVal) (amt : UInt8)
   | andI (a : SymVal) (imm : UInt64)
@@ -146,7 +146,7 @@ def SymVal.beq (x y : SymVal) : Bool :=
   | .sp => match y with | .sp => true | _ => false
   | .loadRes i1 b1 => match y with | .loadRes i2 b2 => i1 == i2 && b1 == b2 | _ => false
   | .divRes i1 => match y with | .divRes i2 => i1 == i2 | _ => false
-  | .pureRes i1 => match y with | .pureRes i2 => i1 == i2 | _ => false
+  | .pureRes i1 b1 => match y with | .pureRes i2 b2 => i1 == i2 && b1 == b2 | _ => false
   | .add ts1 o1 => match y with | .add ts2 o2 => SymVal.beqTerms ts1 ts2 && o1 == o2 | _ => false
   | .shlI a1 s1 => match y with | .shlI a2 s2 => SymVal.beq a1 a2 && s1 == s2 | _ => false
   | .andI a1 m1 => match y with | .andI a2 m2 => SymVal.beq a1 a2 && m1 == m2 | _ => false
@@ -216,6 +216,12 @@ def SymEvent.beq (x y : SymEvent) : Bool :=
 
 instance : BEq SymEvent := ⟨SymEvent.beq⟩
 
+/-- True iff `ev` does not write memory (so a terminating source block with only `isNoStore`
+events leaves linear memory unchanged even when elided to `0` destination steps). -/
+def SymEvent.isNoStore : SymEvent → Bool
+  | .store .. => false
+  | _ => true
+
 /-- Canonical symbolic branch predicate with exact involution `SymCond.neg`. -/
 inductive SymCond where
   | eq (a b : SymVal)
@@ -264,7 +270,7 @@ private def ElimUnTag.ordCode : ElimUnTag → Nat × UInt64
 /-- Numeric constructor tag for `SymVal`. -/
 private def SymVal.ctorCode : SymVal → Nat
   | .slot _ => 0 | .imm _ => 1 | .sp => 2 | .loadRes _ _ => 3 | .divRes _ => 4
-  | .pureRes _ => 5 | .add _ _ => 6 | .shlI _ _ => 7 | .andI _ _ => 8
+  | .pureRes _ _ => 5 | .add _ _ => 6 | .shlI _ _ => 7 | .andI _ _ => 8
   | .cmp _ _ _ _ => 9 | .elim1 _ _ => 10 | .elim2 _ _ => 11
 
 /-- Lexicographic comparator on `UInt64`. -/
@@ -287,7 +293,7 @@ private def SymVal.cmpVal : SymVal → SymVal → Ordering
   | .sp, .sp => .eq
   | .loadRes i1 b1, .loadRes i2 b2 => ordThen (cmpNat i1 i2) (cmpNat b1 b2)
   | .divRes i1, .divRes i2 => cmpNat i1 i2
-  | .pureRes i1, .pureRes i2 => cmpNat i1 i2
+  | .pureRes i1 b1, .pureRes i2 b2 => ordThen (cmpNat i1 i2) (cmpNat b1 b2)
   | .add ts1 o1, .add ts2 o2 => ordThen (cmpU64 o1 o2) (SymVal.cmpTerms ts1 ts2)
   | .shlI a1 s1, .shlI a2 s2 => ordThen (cmpNat s1.toNat s2.toNat) (SymVal.cmpVal a1 a2)
   | .andI a1 m1, .andI a2 m2 => ordThen (cmpU64 m1 m2) (SymVal.cmpVal a1 a2)
@@ -370,18 +376,46 @@ def mkShlI (e : SymVal) (amt : UInt8) : SymVal :=
     | _ => .shlI e a
 
 /-- Canonical 64-bit bitwise AND immediate constructor normalizing `&&& mask64`,
-associativity of nested `andI`, and redundant masks on zero-extended `loadRes`. -/
+constant folding, associativity of nested `andI`, and redundant masks on zero-extended `loadRes`,
+width-bounded `pureRes`, boolean `cmp`, and 32-bit `elim1`/`elim2`. -/
 def mkAndI (e : SymVal) (imm : UInt64) : SymVal :=
   if imm == 0xffffffffffffffff then e
   else
     match e with
+    | .imm c => .imm (c &&& imm)
     | .andI e0 m0 =>
       let m := m0 &&& imm
       if m == 0xffffffffffffffff then e0 else .andI e0 m
-    | .loadRes _ 1 => if (imm &&& 0xff) == 0xff then e else .andI e imm
-    | .loadRes _ 2 => if (imm &&& 0xffff) == 0xffff then e else .andI e imm
-    | .loadRes _ 4 => if (imm &&& 0xffffffff) == 0xffffffff then e else .andI e imm
+    | .loadRes _ 1 | .pureRes _ 1 => if (imm &&& 0xff) == 0xff then e else .andI e imm
+    | .loadRes _ 2 | .pureRes _ 2 => if (imm &&& 0xffff) == 0xffff then e else .andI e imm
+    | .loadRes _ 4 | .pureRes _ 4 => if (imm &&& 0xffffffff) == 0xffffffff then e else .andI e imm
+    | .cmp _ _ _ _ => if (imm &&& 1) == 1 then e else .imm 0
+    | .elim1 _ _ | .elim2 _ _ =>
+      if (imm &&& 0xffffffff) == 0xffffffff then e else .andI e imm
     | _ => .andI e imm
+
+/-- Canonical 32-bit zero-extended add-immediate constructor normalizing `imm` modulo `2^32`. -/
+@[inline] def mkAddizw (e : SymVal) (imm : UInt64) : SymVal :=
+  .elim1 (.addizw (imm &&& 0xffffffff)) e
+
+/-- Canonical immediate comparison constructor normalizing `.w64` `ule`/`ugt`/`== mask64`/
+`!= mask64` into packable `Pack64` comparison codes `{0, 1, 2, 5}` (or constant `0`/`1`). -/
+def mkCmpI (o : CmpCode) (w : Width) (a : SymVal) (imm : UInt64) : SymVal :=
+  if w == .w64 then
+    if o == 0 && imm == 0xffffffffffffffff then
+      .cmp 5 .w64 a (.imm 0xffffffffffffffff)
+    else if o == 1 && imm == 0xffffffffffffffff then
+      .cmp 2 .w64 a (.imm 0xffffffffffffffff)
+    else if o == 3 then
+      if imm == 0xffffffffffffffff then .imm 1
+      else if imm == 0 then .cmp 0 .w64 a (.imm 0)
+      else .cmp 2 .w64 a (.imm (imm + 1))
+    else if o == 4 then
+      if imm == 0xffffffffffffffff then .imm 0
+      else if imm == 0 then .cmp 1 .w64 a (.imm 0)
+      else .cmp 5 .w64 a (.imm (imm + 1))
+    else .cmp o w a (.imm imm)
+  else .cmp o w a (.imm imm)
 
 /-- Strip redundant outer bitmasks that do not affect the low `bytes` stored by `AVM.memStore`
 (validates `FUSEAMODE-TRUNC-ST4` `zextw → sw/st4x` and `andi 0xff → sb/st1x` automatically). -/
@@ -401,17 +435,33 @@ def mkEq (a b : SymVal) : SymCond :=
 def mkNe (a b : SymVal) : SymCond :=
   if SymVal.leVal a b then .ne a b else .ne b a
 
-/-- Canonical unsigned `<` predicate (`0 < a ↔ a ≠ 0`). -/
+/-- Canonical unsigned `<` predicate (`0 < b ↔ b ≠ 0`, `a < mask64 ↔ a ≠ mask64`). -/
 def mkUlt (a b : SymVal) : SymCond :=
   match a with
-  | .imm 0 => mkNe b (.imm 0)
-  | _ => .ult a b
+  | .imm va =>
+    if va == 0 then mkNe b (.imm 0)
+    else
+      match b with
+      | .imm vb => if vb == 0xffffffffffffffff then mkNe a (.imm 0xffffffffffffffff) else .ult a b
+      | _ => .ult a b
+  | _ =>
+    match b with
+    | .imm vb => if vb == 0xffffffffffffffff then mkNe a (.imm 0xffffffffffffffff) else .ult a b
+    | _ => .ult a b
 
-/-- Canonical unsigned `≥` predicate (`0 ≥ a ↔ a = 0`). -/
+/-- Canonical unsigned `≥` predicate (`0 ≥ b ↔ b = 0`, `a ≥ mask64 ↔ a = mask64`). -/
 def mkUge (a b : SymVal) : SymCond :=
   match a with
-  | .imm 0 => mkEq b (.imm 0)
-  | _ => .uge a b
+  | .imm va =>
+    if va == 0 then mkEq b (.imm 0)
+    else
+      match b with
+      | .imm vb => if vb == 0xffffffffffffffff then mkEq a (.imm 0xffffffffffffffff) else .uge a b
+      | _ => .uge a b
+  | _ =>
+    match b with
+    | .imm vb => if vb == 0xffffffffffffffff then mkEq a (.imm 0xffffffffffffffff) else .uge a b
+    | _ => .uge a b
 
 /-- Exact logical negation of a `SymCond`. -/
 def SymCond.neg : SymCond → SymCond
@@ -448,7 +498,7 @@ mutual
 /-- Check that every `.slot s` leaf in `e` has bit `s` set in packed bitset `row`. -/
 def SymVal.allSlotsLive (row : Array UInt64) : SymVal → Bool
   | .slot s => liveBitGet row s.toNat
-  | .imm _ | .sp | .loadRes _ _ | .divRes _ | .pureRes _ => true
+  | .imm _ | .sp | .loadRes _ _ | .divRes _ | .pureRes _ _ => true
   | .add ts _ => SymVal.allSlotsLiveTerms row ts
   | .shlI a _ | .andI a _ | .elim1 _ a => a.allSlotsLive row
   | .cmp _ _ a b | .elim2 a b => a.allSlotsLive row && b.allSlotsLive row

@@ -175,6 +175,7 @@ def pack64_noinline_mllvm_flags(raw_vm_c: pathlib.Path) -> tuple[list[str], list
     noinl_set: set[str] = set()
     cold_set: set[str] = {
         "lean_copy_sarray_nonlinear",
+        "lean_copy_expand_array_nonlinear",
         "lean_copy_expand_array",
         "lean_dec_ref_cold",
     }
@@ -1515,8 +1516,16 @@ LEAN_EXPORT lean_object *lean_apply_1(lean_object *f, lean_object *a1) {
             link_errs.append(f"[attempt {idx}: {lcmd[0]}]\n{err_msg}")
         raise RuntimeError(f"Failed linking static fi_pack64 for {arch}:\n" + "\n---\n".join(link_errs))
 
+    def _run_pack64_check() -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-B", str(ROOT / "scripts/check_pack64_vm.py"),
+             "--root", str(ROOT), "--elf", str(out_bin), "--objdump", od_bin],
+            capture_output=True, text=True, check=False,
+        )
+
     _try_link([])
     od_bin = ac.find_objdump(arch)
+    chk = _run_pack64_check()
     if arch == "x86_64":
         straddle_retries: list[tuple[list[str], list[str] | None]] = [
             ([], list(reversed(all_objs))),
@@ -1525,14 +1534,14 @@ LEAN_EXPORT lean_object *lean_apply_1(lean_object *f, lean_object *a1) {
             (["-Wl,-mllvm,-x86-experimental-pref-innermost-loop-alignment=5"], None),
         ]
         for retry_fl, retry_objs in straddle_retries:
-            chk = subprocess.run(
-                [sys.executable, "-B", str(ROOT / "scripts/check_pack64_vm.py"),
-                 "--root", str(ROOT), "--elf", str(out_bin), "--objdump", od_bin],
-                capture_output=True, text=True, check=False,
-            )
             if chk.returncode == 0 or "STRADDLE_64B=YES" not in (chk.stderr + chk.stdout):
                 break
             _try_link(retry_fl, retry_objs)
+            chk = _run_pack64_check()
+    if chk.returncode != 0:
+        sys.stderr.write(chk.stdout)
+        sys.stderr.write(chk.stderr)
+        raise RuntimeError(f"check_pack64_vm.py --elf failed on {out_bin} ({arch})")
 
     bin_info = stg_c0.verify_static_binary(out_bin, arch)
 

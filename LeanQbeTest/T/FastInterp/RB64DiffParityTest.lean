@@ -596,7 +596,9 @@ private def stageAriscaMod : Module :=
       db.cRb.stdSubops.getD 4 0 == 4 &&
       db.cRb.stdSubops.getD 10 0 == 1 &&
       db.cFi.coldOp255 == 10 && db.cRb.coldOp255 == 0 &&
-      db.cRb.superSkipDead > 0 && db.cRb.amodeWords == db.cFi.amodeWords &&
+      db.cRb.superSkipDead > 0 && db.cRb.insns < db.cFi.insns &&
+      db.cRb.amodeInstrs ≥ db.cFi.amodeInstrs &&
+      db.cRb.amodeWords * 1000 ≥ db.cFi.amodeWords * 995 &&
       diffParity6 db "arisca_check_fi" bs1 bs2 65536 500000 (some 20)
 
 -- Suite 6: Bitblast (`stageBvMod`, `op130 = 344/344`, `coldOp255: 232 -> 26`, `trivUnsat -> 20`)
