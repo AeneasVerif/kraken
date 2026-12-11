@@ -2146,15 +2146,18 @@ def _evaluate_regression(
             warm_stale = False
             warm_root = warm_d.parent.parent.parent.parent  # <wt>/.lake/build/lib/lean -> <wt>
             if (warm_root / ".git").exists():
-                w_sha = subprocess.run(
-                    ["git", "-C", str(warm_root), "rev-parse", "HEAD"],
-                    capture_output=True, text=True, check=False, timeout=5,
-                ).stdout.strip()
-                b_sha = subprocess.run(
-                    ["git", "-C", str(root), "rev-parse", f"{base_ref}^{{commit}}"],
-                    capture_output=True, text=True, check=False, timeout=5,
-                ).stdout.strip()
-                if w_sha and b_sha and w_sha != b_sha:
+                try:
+                    w_sha = subprocess.run(
+                        ["git", "-C", str(warm_root), "rev-parse", "HEAD"],
+                        capture_output=True, text=True, check=False, timeout=5,
+                    ).stdout.strip()
+                    b_sha = subprocess.run(
+                        ["git", "-C", str(root), "rev-parse", f"{base_ref}^{{commit}}"],
+                        capture_output=True, text=True, check=False, timeout=5,
+                    ).stdout.strip()
+                    if w_sha and b_sha and w_sha != b_sha:
+                        warm_stale = True
+                except subprocess.TimeoutExpired:
                     warm_stale = True
             if not warm_stale:
                 bkind, base_map = f"warm:{warm_d}", _scan_dir_base_bytes(warm_d, rdep_set, byte_field)
@@ -2171,7 +2174,7 @@ def _evaluate_regression(
             base_bytes = base_map[mod]
         elif bkind.startswith("warm:") and cur.source == "warm":
             base_bytes = cur_bytes
-        elif bkind != "none" and not _module_existed_at_git_ref(root, base_ref, mod):
+        elif bkind != "none" and not bkind.startswith("warm-stale:") and not _module_existed_at_git_ref(root, base_ref, mod):
             base_bytes = 0
         elif missing_existing_base_zero and bkind.startswith(("dir:", "warm:")):
             base_bytes = 0
