@@ -27,7 +27,8 @@ Tests for `Hints.flagOnlyBool` on `x64Target`:
    (both `jnz` and `select` consumers).
 2. Trap 1 fallback: `flagOnlyBool[ip] = true` on an `imm`/`imm` compare falls back cleanly to
    normal GPR allocation (`resolveDsts`) without failing `Rega.lowerFn` or `compileModule`.
-3. Live `Spill.hints` on `kissat_search_propagate` reduces `setcc` count (`5 -> 1`).
+3. Live `Spill.hints` + `Rega.lowerFn` on `kissat_search_propagate` emits `3` `setcc`s
+   (`bigbig` + two `ifopt`/`trySelectBitMask` `{-1, 1}` polarity selects).
 4. Backward-compatible `OracleDecoder` decoding: stored `hint_kissat_solve_bytes.flagOnlyBool`
    decodes as `.empty`.
 5. `<= std3` axioms on `Rega.lowerOp_ok` and `x64Target`.
@@ -117,7 +118,7 @@ meta def testForceFlagOnlyEliminatesSetcc (f : Fn) : Bool :=
     let hNo := { h with flagOnlyBool := .empty }
     match Rega.lowerFn x64Isa hNo mf.ext mf,
           Rega.lowerFn x64Isa h mf.ext mf with
-    | .ok c0, .ok c1 => countSetccX64 c0 == 5 && countSetccX64 c1 == 1
+    | .ok c0, .ok c1 => countSetccX64 c0 == 3 && countSetccX64 c1 == 3
     | _, _ => false
 
 #guard

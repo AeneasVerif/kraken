@@ -940,6 +940,10 @@ public theorem lz4Fi_spec6At :
     (hc : FastInterp.compile lz4FiMod = .ok P) : Verified6 :=
   Verified6.ofSpec lz4FiMod_moduleOk rfl lz4FiMod_entry_mem lz4Fi_spec6At hc
 
+public instance lz4FiMod_noStackAlloc : ModuleNoStackAlloc lz4FiMod :=
+  ModuleNoStackAlloc.of_opsDet
+    (Module.opsDet_of_exprOpsDet (fun _ hf => lz4FiMod_moduleOk.wf_mem hf) (by t_kernel_rfl))
+
 /-- Level-A `detOutcome` soundness at base-0 for `lz4FiMod`: every `lz4_fi` call terminates
 and satisfies `lz4FiPost` (`status ∈ {0, 1, 2, 3}` and restored input/workspace separation). -/
 public theorem lz4Fi_detOutcome_post (bs1 bs2 : List UInt8) (n : Nat)

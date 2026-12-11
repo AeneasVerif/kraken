@@ -294,7 +294,7 @@ private theorem wp_cmp32_eq {Γ : Env} {Q : Post [i32]} {X : XPost} {m : Mem 64}
     wp Γ Q X (eLet2 (cmp32 .eq) (.var x) (.imm c) fun p =>
       Expr.jnz (.var p.fst) eT eF) m := by
   unfold eLet2 cmp32; rw [wp_let_cmp_eq]
-  simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, cast_eq, liftCmp, evalBits_eq_beq,
+  simp only [cast_eq, liftCmp, evalBits_eq_beq,
     wp_jnz, Arg.val]
   exact ⟨fun h => hT (beq_iff_eq.mp h), fun h => hF (beq_eq_false_iff_ne.mp h)⟩
 
@@ -306,7 +306,7 @@ private theorem wp_cmp32_ule {Γ : Env} {Q : Post [i32]} {X : XPost} {m : Mem 64
     wp Γ Q X (eLet2 (cmp32 .ule) (.var x) (.imm c) fun p =>
       Expr.jnz (.var p.fst) eT eF) m := by
   unfold eLet2 cmp32; rw [wp_let_cmp_eq]
-  simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, cast_eq, liftCmp, evalBits_ule_eq_decide,
+  simp only [cast_eq, liftCmp, evalBits_ule_eq_decide,
     wp_jnz, Arg.val, hk]
   exact ⟨fun h => hT (of_decide_eq_true h), fun h => hF (of_decide_eq_false h)⟩
 

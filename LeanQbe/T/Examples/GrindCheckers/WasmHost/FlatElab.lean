@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.GrindCheckers.WasmHost.HostCompose
 public import LeanQbe.T.MainCertInline
 public meta import Lean
 public meta import LeanQbe.T.MainCertInline
+import LeanQbe.T.InlineLemmas
 
 /-!
 # `GrindCheckers.WasmHost.FlatElab`: Safe Per-Function `TFlatFn` Elaborator (`<= std3`)
@@ -35,6 +36,11 @@ public theorem fn_eq_renormNil_of_singleton {x y : Fn} {M : Module}
     (h2 : M.fns =
       ((Module.mk [y] [] [] []).optInlinePolicy (InlinePolicy.const 0)).fns) :
     x = fnRenormNil y := by
+  have hnil : ∀ policy scs, selectCandsForCallerWithSites policy scs [] y = [] := fun p s =>
+    List.eq_nil_iff_forall_not_mem.mpr fun g hg =>
+      nomatch (selectCandsForCallerWithSites_mem p s [] y g hg)
+  simp only [Module.optInlinePolicy, Module.inlinePolicy, inlineFnsPolicy, hnil, List.map_cons,
+    List.map_nil] at h2
   have h : [x] = [fnRenormNil y] := h1.symm.trans h2
   exact (List.cons.inj h).1
 
