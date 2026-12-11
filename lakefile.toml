@@ -294,15 +294,16 @@ name = "gen_oracle_arm64"
 root = "scripts.GenOracleArm64"
 allowNonModules = true
 
-# Kraken (same repository). Not in defaultTargets: build explicitly with
-# `lake build Kraken KrakenAArch64 ...` when needed.
+# Kraken (same repository). Split into arch-free `KrakenCore` plus isolated `KrakenX64` and
+# `KrakenAArch64` libraries (`roots = []` so Lake's `Package.findModule?` never cross-links X64 and
+# AArch64), with `Kraken` kept as an aggregate `extraDep` target for `lake build Kraken`.
 
 [[lean_lib]]
-name = "Kraken"
-roots = ["Kraken"]
+name = "KrakenCore"
+roots = []
 globs = [
-  "Kraken",
   "Kraken.Attribute",
+  "Kraken.CTTheory",
   "Kraken.Effects",
   "Kraken.Eval",
   "Kraken.ForLean",
@@ -311,24 +312,33 @@ globs = [
   "Kraken.Mem",
   "Kraken.OmniSemantics",
   "Kraken.Parser",
+  "Kraken.PrintKit",
+  "Kraken.RunnerKit",
   "Kraken.Separation",
   "Kraken.SeparationMem",
   "Kraken.SeparationTactics",
+  "Kraken.Stack",
   "Kraken.SyntaxAffixed",
   "Kraken.Tactics",
   "Kraken.ToBytes",
-  "Kraken.AArch64.Examples.+",
-  "Kraken.AArch64.LabelSet",
-  "Kraken.AArch64.Monotonicity",
-  "Kraken.AArch64.OmniSemantics",
-  "Kraken.AArch64.Parser",
-  "Kraken.AArch64.Parser.+",
-  "Kraken.AArch64.Print",
-  "Kraken.AArch64.Semantics",
-  "Kraken.AArch64.Sep",
-  "Kraken.AArch64.Syntax",
+]
+
+[[lean_lib]]
+name = "KrakenX64"
+roots = []
+globs = [
+  "Kraken",
   "Kraken.X64.BitVec",
-  "Kraken.X64.Examples.+",
+  "Kraken.X64.Examples.CallConv.+",
+  "Kraken.X64.Examples.ControlFlow",
+  "Kraken.X64.Examples.IncrementMMIO",
+  "Kraken.X64.Examples.Loops",
+  "Kraken.X64.Examples.Memcpy",
+  "Kraken.X64.Examples.Memory",
+  "Kraken.X64.Examples.RipRelative",
+  "Kraken.X64.Examples.Straightline",
+  "Kraken.X64.LabelSet",
+  "Kraken.X64.Monotonicity",
   "Kraken.X64.OmniSemantics",
   "Kraken.X64.Parser",
   "Kraken.X64.Parser.+",
@@ -338,11 +348,44 @@ globs = [
   "Kraken.X64.Semantics",
   "Kraken.X64.Sep",
   "Kraken.X64.Sha256",
+  "Kraken.X64.Stack",
   "Kraken.X64.Syntax",
+  "Kraken.X64.SysV",
+  "Kraken.X64.Win64",
 ]
+
+# Unfinished upstream DMA stub (`sorry`); kept separate so `lake build --wfail KrakenX64 Kraken`
+# passes cleanly with `--wfail`.
+[[lean_lib]]
+name = "KrakenX64WIP"
+roots = []
+globs = ["Kraken.X64.Examples.IncrementDMA"]
 
 [[lean_lib]]
 name = "KrakenAArch64"
+roots = ["KrakenAArch64"]
+globs = [
+  "KrakenAArch64",
+  "Kraken.AArch64.AAPCS64",
+  "Kraken.AArch64.Examples.+",
+  "Kraken.AArch64.LabelSet",
+  "Kraken.AArch64.Monotonicity",
+  "Kraken.AArch64.OmniSemantics",
+  "Kraken.AArch64.Parser",
+  "Kraken.AArch64.Parser.+",
+  "Kraken.AArch64.Print",
+  "Kraken.AArch64.Semantics",
+  "Kraken.AArch64.Sep",
+  "Kraken.AArch64.Stack",
+  "Kraken.AArch64.Syntax",
+]
+
+[[lean_lib]]
+name = "Kraken"
+roots = []
+globs = []
+needs = ["KrakenCore", "KrakenX64", "KrakenAArch64"]
+defaultFacets = ["extraDep"]
 
 [[lean_lib]]
 name = "KrakenRISCV"
