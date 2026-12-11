@@ -404,6 +404,7 @@ public import LeanQbe.T.MainCertFlatDecode
 public import LeanQbe.T.MainCertInline
 public import LeanQbe.T.MainCertInlineMeta
 public import LeanQbe.T.MainCertInlineProof
+public import LeanQbe.T.MainCertLayoutStaged
 public import LeanQbe.T.MainCertMeta
 public import LeanQbe.T.MainCertProof
 public import LeanQbe.T.MainCertScc
