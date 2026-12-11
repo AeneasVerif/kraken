@@ -337,8 +337,10 @@ private theorem evalEffectsMmio_noStore_dmem {env : MmioEnv 32} {stIn : MachineS
     · simp only [hSh, decide_true] at hEq; unfold MachineData.setReg at hEq
       dsimp only [evalEffectsMmio] at hEq
       simp only [Option.some.injEq, Prod.mk.injEq] at hEq; rw [← hEq.1]
-    · simp only [hSh, decide_false, evalEffectsMmio, Option.some.injEq, Prod.mk.injEq] at hEq
-      rw [← hEq.1]; rfl
+    · simp only [hSh, decide_false, evalEffectsMmio] at hEq
+      split at hEq
+      · cases hEq
+      · injection hEq with hp; injection hp with h1 _; rw [← h1]; rfl
   | ADD _ _ _ | SUB _ _ _ | SLL _ _ _ | SLT _ _ _ | SLTU _ _ _ | XOR _ _ _
   | SRL _ _ _ | SRA _ _ _ | OR _ _ _ | AND _ _ _ | MUL _ _ _ | MULHU _ _ _ =>
     unfold MachineData.setReg at hEq; dsimp only [evalEffectsMmio] at hEq

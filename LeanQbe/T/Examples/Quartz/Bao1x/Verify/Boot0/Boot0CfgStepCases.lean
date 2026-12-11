@@ -1220,8 +1220,10 @@ private theorem stepCasePost_of_unimp {env : MmioEnv 32} {dIn : MachineData 32}
       some (mach', log')) :
     StepCasePost pc sz op dIn mach' := by
   dsimp only [evalEffectsMmio, mModeTrap] at h
-  injection h with hp; injection hp with hm _; subst hm
-  exact stepCasePost_of_trap rfl rfl
+  split at h
+  · cases h
+  · injection h with hp; injection hp with hm _; subst hm
+    exact stepCasePost_of_trap rfl rfl
 
 private theorem stepCasePost_of_done {env : MmioEnv 32} {dIn d' : MachineData 32}
     {pc : BitVec 32} {tick sz uCause : Nat} {log log' : List (MmioEvent 32)}
@@ -1432,7 +1434,7 @@ private theorem execDecoded_step_cases {env : MmioEnv 32} {dIn : MachineData 32}
   | MRET =>
     dsimp only [Operation.interp, Config.rv32imacM, Config.bits] at hRes
     split at hRes
-    · exact stepCasePost_of_unimp hRes
+    · simp only [evalEffectsMmio, beq_self_eq_true, ↓reduceIte] at hRes; cases hRes
     · rcases evalEffectsMmio_jmp_elim hRes with ⟨ht1, ht2⟩ | ⟨hj1, hj2⟩
       · exact stepCasePost_of_trap ht1 ht2
       · refine ⟨by rw [hj1, pc32_pc64], Or.inr ?_⟩
@@ -1512,11 +1514,13 @@ private theorem boot0Step_step_cases_gen (img : ByteArray)
       rcases stepB_none_is_trap bao1xCfg img (dIn := dIn) hInImg hKr with ⟨msg, hUn⟩ | ⟨addr, al,
         hGp⟩
       · rw [hUn] at hRes; dsimp only [evalEffectsMmio, mModeTrap] at hRes
-        injection hRes with hp; injection hp with hm _; subst hm
-        exact ⟨by unfold pc32; rw [show (Int64.ofBitVec
-          ((st.mach.data.csrs.mtvec &&& ~~~3#32).zeroExtend 64)).toBitVec.setWidth 32 =
-          st.mach.data.csrs.mtvec &&& ~~~3#32 from pc32_pc64 _]; rfl,
-               Or.inl ⟨by unfold pc32; exact pc32_pc64 _, rfl⟩⟩
+        split at hRes
+        · cases hRes
+        · injection hRes with hp; injection hp with hm _; subst hm
+          exact ⟨by unfold pc32; rw [show (Int64.ofBitVec
+            ((st.mach.data.csrs.mtvec &&& ~~~3#32).zeroExtend 64)).toBitVec.setWidth 32 =
+            st.mach.data.csrs.mtvec &&& ~~~3#32 from pc32_pc64 _]; rfl,
+                 Or.inl ⟨by unfold pc32; exact pc32_pc64 _, rfl⟩⟩
       · rw [hGp] at hRes; dsimp only [evalEffectsMmio, mModeTrap] at hRes
         injection hRes with hp; injection hp with hm _; subst hm
         exact ⟨by unfold pc32; rw [show (Int64.ofBitVec

@@ -23,9 +23,11 @@ I/O peripherals:
   `MmioEvent.read`,
 - `.nonmem_store dmem addr val cont` → appends `MmioEvent.write` and continues,
 - `.require_{read,write,exec}_access _ ok` → continues `ok ()`,
-- `.unimplemented _` / `.gp_unaligned _ _` (when `cfg.priv = .M`) → synchronous M-mode trap to
+- `.unimplemented msg` / `.gp_unaligned _ _` (when `cfg.priv = .M`) → synchronous M-mode trap to
   `st.data.csrs.mtvec &&& ~~~3#w` updating `mstatus` (`MPIE := MIE; MIE := 0; MPP := 0b11`),
-  `mepc := st.pc`, `mcause`, and `mtval`.
+  `mepc := st.pc`, `mcause`, and `mtval` — except out-of-model privilege drops
+  (`"MRET to non-M privilege"`, `MPP ≠ 3`), which return `none` (stuck) rather than fabricating a
+  trap.
 
 In addition, `evalEffectsMmio_of_all` proves that every deterministic safe non-MMIO `Effects.All`
 transition agrees identically with `evalEffectsMmio` and emits zero MMIO events.
@@ -86,7 +88,9 @@ def unalignedCauseOfStep (cfg : Config) (img : ByteArray) (baseAddr : BitVec cfg
 /-- Interpret a `Kraken.Effects (MachineData w) w` tree produced by `Kraken.RISCV.stepB`,
 handling `.nonmem_load`/`.nonmem_store` via `env` and (in `.M` mode) synchronous traps via
 `mModeTrap` (`mcause = 11` for `ecall`, `3` for `ebreak`, `2` for illegal instruction, and
-`unalignedCause` ∈ `{0, 4, 6}` for `.gp_unaligned`). -/
+`unalignedCause` ∈ `{0, 4, 6}` for `.gp_unaligned`). Out-of-model privilege drops
+(`"MRET to non-M privilege"`, `MPP ≠ 3`) return `none` (stuck) rather than fabricating an
+illegal-instruction trap. -/
 def evalEffectsMmio {w : Nat} (priv : PrivMode) (env : MmioEnv w)
     (orig : MachineState w) (tick : Nat) (log : List (MmioEvent w))
     (e : Effects w) (unalignedCause : Nat := 4) :
@@ -105,12 +109,14 @@ def evalEffectsMmio {w : Nat} (priv : PrivMode) (env : MmioEnv w)
   | .unimplemented msg =>
     match priv with
     | .M =>
-      let pcWord := orig.pc.toBitVec.setWidth w
-      let (cause, tval) :=
-        if msg == "ecall" then (11, 0#w)
-        else if msg == "ebreak" then (3, pcWord)
-        else (2, 0#w)
-      some (mModeTrap orig cause tval, log)
+      if msg == "MRET to non-M privilege" then none
+      else
+        let pcWord := orig.pc.toBitVec.setWidth w
+        let (cause, tval) :=
+          if msg == "ecall" then (11, 0#w)
+          else if msg == "ebreak" then (3, pcWord)
+          else (2, 0#w)
+        some (mModeTrap orig cause tval, log)
     | .U => none
   | .gp_unaligned addr _ =>
     match priv with
@@ -189,7 +195,11 @@ theorem evalEffectsMmio_log_extends {w : Nat} (priv : PrivMode) (env : MmioEnv w
   | unimplemented _ =>
     cases priv with
     | U => simp [evalEffectsMmio] at h
-    | M => simp only [evalEffectsMmio, Option.some.injEq, Prod.mk.injEq] at h; exact ⟨[], h.2.symm⟩
+    | M =>
+      dsimp only [evalEffectsMmio] at h
+      split at h
+      · cases h
+      · injection h with hp; exact ⟨[], (congrArg Prod.snd hp).symm⟩
   | gp_unaligned _ _ =>
     cases priv with
     | U => simp [evalEffectsMmio] at h
@@ -215,6 +225,14 @@ theorem evalEffectsMmio_of_all {w : Nat} (priv : PrivMode) (env : MmioEnv w)
     exact False.elim hAll
   | undefined _ =>
     simp [Kraken.Effects.deterministic] at hDet
+
+/-- Out-of-model `MRET` to a non-M privilege (`mstatus.MPP ≠ 3`) is stuck (`none`), never
+fabricating an architectural illegal-instruction trap (`mcause = 2`). -/
+theorem evalEffectsMmio_mret_nonM_none {w : Nat} (priv : PrivMode) (env : MmioEnv w)
+    (orig : MachineState w) (tick : Nat) (log : List (MmioEvent w)) (uCause : Nat) :
+    evalEffectsMmio priv env orig tick log (.unimplemented "MRET to non-M privilege") uCause =
+      none := by
+  cases priv <;> rfl
 
 /-- **Single-Step `MmioByteStep` Monotonicity of `mmioLog`:** -/
 theorem MmioByteStep.log_extends {cfg : Config} {img : ByteArray} {baseAddr : BitVec cfg.bits}

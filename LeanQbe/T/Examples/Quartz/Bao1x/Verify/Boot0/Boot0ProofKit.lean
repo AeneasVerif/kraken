@@ -58,7 +58,17 @@ theorem evalEffectsMmio_append_log {w : Nat} (priv : PrivMode) (env : MmioEnv w)
     exact ih () log h
   | nonmem_load _ _ _ _ ih => exact ih _ _ (_ :: log) h
   | nonmem_store _ _ _ _ ih => exact ih _ (_ :: log) h
-  | unimplemented _ | gp_unaligned _ _ =>
+  | unimplemented _ =>
+    cases priv with
+    | U => simp [evalEffectsMmio] at h
+    | M =>
+      dsimp only [evalEffectsMmio] at h ⊢
+      split at h
+      · cases h
+      · rename_i hne
+        injection h with hp; injection hp with h1 h2
+        simp only [hne, Bool.false_eq_true, ↓reduceIte, h1, h2]
+  | gp_unaligned _ _ =>
     cases priv with
     | U => simp [evalEffectsMmio] at h
     | M =>
