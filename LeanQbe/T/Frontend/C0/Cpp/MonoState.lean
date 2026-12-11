@@ -451,11 +451,6 @@ def buildSubstEnvFromBinds (binds : DeduceBindings)
     selfClass?
   }
 
-def wrapScopedBranchMono : CppStmt → CppStmt
-  | .block ss => .block ss
-  | .empty => .empty
-  | single => .block [single]
-
 def resolveClassNameCanon? (st : MonoState) (curNs : List String) (usings : ScopeUsings)
     (qt : QualType) : Option String :=
   match qt.stripRef.ty with

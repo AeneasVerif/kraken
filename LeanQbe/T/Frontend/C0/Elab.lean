@@ -1083,13 +1083,8 @@ meta def checkLModuleAcyclic (m : LModule) : Except String Unit := do
 
 /-! ## Commands: `c0_decl!`, `c0_file!`, and `#c0_shape` -/
 
-/-- Elaborate a C0 translation unit into kernel `<fn>_body : Func as rs` / `<fn> : Fn` defs in
-the current namespace, plus `<pfx>_fns` (and, if `emitModule`, `<pfx>_module`) when a prefix
-is given. `exits` lists runtime symbols whose calls are promoted into `.exit` terminators;
-`forceExpose` exports all bodies; `registerShapes` records `#c0_shape` metadata;
-`emitWf := true` proves `<fn>_wf : Func.Wf <fn>_body` via `Func.wf_of_reify`;
-`pruneInline := true` omits `static inline` helper definitions from the elaborated module. -/
-private meta def addExposedAbbrev (name : Name) (type value : Lean.Expr)
+/-- Elaborate a reducible `@[expose]` abbrev declaration in the current environment. -/
+meta def addExposedAbbrev (name : Name) (type value : Lean.Expr)
     (forceExpose : Bool := false) : CoreM Unit := do
   let decl := .defnDecl {
     name, levelParams := [], type, value, hints := .abbrev, safety := .safe
@@ -1099,17 +1094,11 @@ private meta def addExposedAbbrev (name : Name) (type value : Lean.Expr)
   compileDecl decl
   enableRealizationsForConst name
 
-meta def elabC0Module (modPrefix? : Option Name) (src : String) (exits : List Sym := [])
-    (forceExpose : Bool := false) (registerShapes : Bool := true) (emitModule : Bool := true)
-    (emitWf : Bool := false) (pruneInline : Bool := false)
-    (flattenElseIf : Bool := false) (balancedSwitch : Bool := true)
-    (cyclic : Bool := false) (rodataTables : Bool := false) :
-    CommandElabM Unit := do
-  let env ← getEnv
-  let hdrMap := getC0Headers env
-  let tu ← match parseC0 src hdrMap with
-    | .ok tu => pure tu
-    | .error err => throwError err
+/-- Lower a parsed `TranslationUnit`, verify cyclic/acyclic call structure, and elaborate
+const-tables and indirect `CallTable` declarations, returning the lowered `LModule`. -/
+meta def elabC0LModPrelude (tu : TranslationUnit) (exits : List Sym := [])
+    (forceExpose pruneInline flattenElseIf balancedSwitch cyclic rodataTables : Bool := false) :
+    CommandElabM LModule := do
   let layout ← match buildLayoutEnv tu (allowRodata := rodataTables) with
     | .ok e => pure e
     | .error err => throwError err
@@ -1129,6 +1118,7 @@ meta def elabC0Module (modPrefix? : Option Name) (src : String) (exits : List Sy
   else
     if let .error err := checkLModuleAcyclic lmod then
       throwError err
+  let env ← getEnv
   let ns ← getCurrNamespace
   let hasWp := env.contains `LeanQbe.T.wp_join_group
   for tbl in tblList do
@@ -1140,6 +1130,64 @@ meta def elabC0Module (modPrefix? : Option Name) (src : String) (exits : List Sy
       (listLit (Lean.mkConst ``LeanQbe.T.Sym) (ct.targets.map mkStrLit))
     let (ctTy, ctVal) ← c0ShareCommon (Lean.mkConst ``LeanQbe.T.CallTable, ctVal)
     liftCoreM <| addExposedAbbrev ctName ctTy ctVal forceExpose
+  pure lmod
+
+/-- Emit `<pfx>_fns`, optional `<pfx>_rodata` def (when `emitRodataDef`), and optional
+`<pfx>_module` for an elaborated `LModule`. -/
+meta def elabC0ModuleFooter (ns pfx : Name) (fnConstNames : List Name) (lmod : LModule)
+    (forceExpose emitModule emitRodataDef : Bool := false) : CommandElabM Name := do
+  let fnType := Lean.mkConst ``LeanQbe.T.Fn
+  let fnsName := ns ++ Name.mkSimple (pfx.toString ++ "_fns")
+  let fnsTy := mkApp (Lean.mkConst ``List [.one]) fnType
+  let fnsVal := listLit fnType (fnConstNames.map Lean.mkConst) .one
+  let (fnsTy, fnsVal) ← c0ShareCommon (fnsTy, fnsVal)
+  liftCoreM <| addExposedDecl fnsName fnsTy fnsVal forceExpose
+  let roExpr ←
+    if lmod.rodata.isEmpty then
+      pure (listLit (Lean.mkConst ``LeanQbe.T.RodataDef) [])
+    else
+      let rdType := Lean.mkConst ``LeanQbe.T.RodataDef
+      let roVal := listLit rdType (lmod.rodata.map fun rd =>
+        Lean.mkConst (ns ++ Name.mkSimple (rd.name ++ "_rodata")))
+      if emitRodataDef then
+        let roName := ns ++ Name.mkSimple (pfx.toString ++ "_rodata")
+        let roTy := mkApp (Lean.mkConst ``List [.zero]) rdType
+        liftCoreM <| addExposedDecl roName roTy roVal forceExpose
+        pure (Lean.mkConst roName)
+      else
+        pure roVal
+  if emitModule then
+    let modName := ns ++ Name.mkSimple (pfx.toString ++ "_module")
+    let extsExpr := listLit (Lean.mkConst ``LeanQbe.T.Extern) <| lmod.externs.map fun ex =>
+      mkApp3 (Lean.mkConst ``LeanQbe.T.Extern.mk) (mkStrLit ex.name)
+        (listLit tyConst (ex.as.map tyToExpr)) (listLit tyConst (ex.rs.map tyToExpr))
+    let exitsExpr := listLit (Lean.mkConst ``LeanQbe.T.Sym) (lmod.exits.map mkStrLit)
+    let modVal := mkApp4 (Lean.mkConst ``LeanQbe.T.Module.mk)
+      (Lean.mkConst fnsName) extsExpr exitsExpr roExpr
+    let (modTy, modVal) ← c0ShareCommon (Lean.mkConst ``LeanQbe.T.Module, modVal)
+    liftCoreM <| addExposedDecl modName modTy modVal forceExpose
+  pure fnsName
+
+/-- Elaborate a C0 translation unit into kernel `<fn>_body : Func as rs` / `<fn> : Fn` defs in
+the current namespace, plus `<pfx>_fns` (and, if `emitModule`, `<pfx>_module`) when a prefix
+is given. `exits` lists runtime symbols whose calls are promoted into `.exit` terminators;
+`forceExpose` exports all bodies; `registerShapes` records `#c0_shape` metadata;
+`emitWf := true` proves `<fn>_wf : Func.Wf <fn>_body` via `Func.wf_of_reify`;
+`pruneInline := true` omits `static inline` helper definitions from the elaborated module. -/
+meta def elabC0Module (modPrefix? : Option Name) (src : String) (exits : List Sym := [])
+    (forceExpose : Bool := false) (registerShapes : Bool := true) (emitModule : Bool := true)
+    (emitWf : Bool := false) (pruneInline : Bool := false)
+    (flattenElseIf : Bool := false) (balancedSwitch : Bool := true)
+    (cyclic : Bool := false) (rodataTables : Bool := false) :
+    CommandElabM Unit := do
+  let env ← getEnv
+  let hdrMap := getC0Headers env
+  let tu ← match parseC0 src hdrMap with
+    | .ok tu => pure tu
+    | .error err => throwError err
+  let lmod ← elabC0LModPrelude tu exits forceExpose pruneInline flattenElseIf
+    balancedSwitch cyclic rodataTables
+  let ns ← getCurrNamespace
   let modAudit := auditTranslationUnit tu (modPrefix?.map (·.toString) |>.getD "anon_module")
   let fnAuditMap : Std.HashMap String FnAuditReport :=
     modAudit.fnReports.foldl (fun m r => m.insert r.fnName r) {}
@@ -1183,33 +1231,7 @@ meta def elabC0Module (modPrefix? : Option Name) (src : String) (exits : List Sy
   if let some pfx := modPrefix? then
     let modLeanName := ns ++ pfx
     modifyEnv fun env => c0AuditExt.addEntry env (modLeanName, .mod modAudit)
-    let fnType := Lean.mkConst ``LeanQbe.T.Fn
-    let fnsName := ns ++ Name.mkSimple (pfx.toString ++ "_fns")
-    let fnsTy := mkApp (Lean.mkConst ``List [.one]) fnType
-    let fnsVal := listLit fnType (fnConstNames.toList.map Lean.mkConst) .one
-    let (fnsTy, fnsVal) ← c0ShareCommon (fnsTy, fnsVal)
-    liftCoreM <| addExposedDecl fnsName fnsTy fnsVal forceExpose
-    let roExpr ←
-      if lmod.rodata.isEmpty then
-        pure (listLit (Lean.mkConst ``LeanQbe.T.RodataDef) [])
-      else
-        let rdType := Lean.mkConst ``LeanQbe.T.RodataDef
-        let roName := ns ++ Name.mkSimple (pfx.toString ++ "_rodata")
-        let roTy := mkApp (Lean.mkConst ``List [.zero]) rdType
-        let roVal := listLit rdType (lmod.rodata.map fun rd =>
-          Lean.mkConst (ns ++ Name.mkSimple (rd.name ++ "_rodata")))
-        liftCoreM <| addExposedDecl roName roTy roVal forceExpose
-        pure (Lean.mkConst roName)
-    if emitModule then
-      let modName := ns ++ Name.mkSimple (pfx.toString ++ "_module")
-      let extsExpr := listLit (Lean.mkConst ``LeanQbe.T.Extern) <| lmod.externs.map fun ex =>
-        mkApp3 (Lean.mkConst ``LeanQbe.T.Extern.mk) (mkStrLit ex.name)
-          (listLit tyConst (ex.as.map tyToExpr)) (listLit tyConst (ex.rs.map tyToExpr))
-      let exitsExpr := listLit (Lean.mkConst ``LeanQbe.T.Sym) (lmod.exits.map mkStrLit)
-      let modVal := mkApp4 (Lean.mkConst ``LeanQbe.T.Module.mk)
-        (Lean.mkConst fnsName) extsExpr exitsExpr roExpr
-      let (modTy, modVal) ← c0ShareCommon (Lean.mkConst ``LeanQbe.T.Module, modVal)
-      liftCoreM <| addExposedDecl modName modTy modVal forceExpose
+    let _ ← elabC0ModuleFooter ns pfx fnConstNames.toList lmod forceExpose emitModule true
 
 /-- Export Lean `def`s in the current namespace for all `enum` constants and constant-integer
 `#define` object macros found in `srcOrHdr` (either a registered header name or C0 source). -/
@@ -1294,30 +1316,35 @@ meta structure C0DeclOptsCfg where
   cyclic : Bool := false
   rodata : Bool := false
 
-meta def parseC0DeclOpts (opts? : Option (TSyntax ``c0DeclOpts)) :
-    CommandElabM C0DeclOptsCfg := do
-  let some opts := opts? | return {}
-  let mut cfg : C0DeclOptsCfg := {}
-  match opts with
-  | `(c0DeclOpts| ($[$items],*)) =>
-    for item in items do
-      match item with
-      | `(c0DeclOpt| $k:ident := $v:ident) =>
-        let b ← match v.getId with
-          | `true => pure true
-          | `false => pure false
-          | _ => throwErrorAt v s!"expected 'true' or 'false', got '{v.getId}'"
-        match k.getId with
-        | `wf => cfg := { cfg with emitWf := b }
-        | `prune_inline => cfg := { cfg with pruneInline := b }
-        | `flattenElseIf => cfg := { cfg with flattenElseIf := b }
-        | `balancedSwitch => cfg := { cfg with balancedSwitch := b }
-        | `cyclic => cfg := { cfg with cyclic := b }
-        | `rodata => cfg := { cfg with rodata := b }
-        | _ => throwErrorAt k s!"unknown c0_decl!/c0_file! option '{k.getId}'"
-      | _ => throwErrorAt item "invalid c0_decl!/c0_file! option"
-  | _ => throwErrorAt opts "invalid c0_decl!/c0_file! options"
+/-- Parse boolean `(k := true/false, ...)` declaration option lists
+shared by C0 and C++0 commands. -/
+meta def parseBoolDeclOptSyntax {α : Type} (cmdLabel : String) (opts? : Option Syntax)
+    (init : α) (onOpt : α → Ident → Bool → CommandElabM α) : CommandElabM α := do
+  let some opts := opts? | return init
+  let mut cfg := init
+  for item in (opts.getArg 1).getSepArgs do
+    let k : Ident := ⟨item.getArg 0⟩
+    let v : Ident := ⟨item.getArg 2⟩
+    let b ← match v.getId with
+      | `true => pure true
+      | `false => pure false
+      | _ => throwErrorAt v s!"expected 'true' or 'false', got '{v.getId}'"
+    cfg ← onOpt cfg k b
+  if (opts.getArg 1).getSepArgs.isEmpty then
+    throwErrorAt opts s!"invalid {cmdLabel} options"
   return cfg
+
+meta def parseC0DeclOpts (opts? : Option (TSyntax ``c0DeclOpts)) :
+    CommandElabM C0DeclOptsCfg :=
+  parseBoolDeclOptSyntax "c0_decl!/c0_file!" (opts?.map (·.raw)) {} fun cfg k b =>
+    match k.getId with
+    | `wf => pure { cfg with emitWf := b }
+    | `prune_inline => pure { cfg with pruneInline := b }
+    | `flattenElseIf => pure { cfg with flattenElseIf := b }
+    | `balancedSwitch => pure { cfg with balancedSwitch := b }
+    | `cyclic => pure { cfg with cyclic := b }
+    | `rodata => pure { cfg with rodata := b }
+    | _ => throwErrorAt k s!"unknown c0_decl!/c0_file! option '{k.getId}'"
 
 syntax "c0_header! " ident str : command
 syntax "c0_header! " str str : command

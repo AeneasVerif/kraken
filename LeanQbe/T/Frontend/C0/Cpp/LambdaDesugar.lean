@@ -1590,6 +1590,19 @@ def desugarLambdas (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUnit) :
             }
             initClsDecls := initClsDecls.insert clsCanon { cd with methods := cd.methods ++ [md] }
   let runUnit : LambdaM (List CppDecl) := do
+    let mkOutOfLineEnv (qc : List String) (retTy : QualType) (ps : List ParamDecl) :
+        LambdaM LambdaEnv := do
+      let st ← get
+      let clsCanon := qc.headD ""
+      let ci? := st.sym.classes.get? clsCanon
+      let cNs := ci?.map (·.nsPath) |>.getD []
+      let cUs := (st.sym.activeUsings cNs).merge
+        { typeAliases := ci?.map (·.typeAliases) |>.getD {} }
+      pure {
+        sym := st.sym, clsDecls := st.clsDecls, moveOnlyClasses := st.moveOnlyClasses
+        curNs := cNs, curUsings := cUs, enclosingClass? := some (clsCanon, false)
+        locals := mkParamLocals st.sym retTy ps
+      }
     let mut out : List CppDecl := []
     for (d : CppDecl) in unit0.decls do
       modify fun s => { s with emittedClasses := [] }
@@ -1708,46 +1721,17 @@ def desugarLambdas (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUnit) :
           let b' ← od.body.mapM fun b => do pure (← desugarStmtList env b).1
           pure (.operatorDecl { od with body := b' })
         | .outOfLineCtor qc ctor => do
-          let st ← get
-          let clsCanon := qc.headD ""
-          let ci? := st.sym.classes.get? clsCanon
-          let cNs := ci?.map (·.nsPath) |>.getD []
-          let cUs := (st.sym.activeUsings cNs).merge
-            { typeAliases := ci?.map (·.typeAliases) |>.getD {} }
-          let env : LambdaEnv := {
-            sym := st.sym, clsDecls := st.clsDecls, moveOnlyClasses := st.moveOnlyClasses
-            curNs := cNs, curUsings := cUs, enclosingClass? := some (clsCanon, false)
-            locals := mkParamLocals st.sym (QualType.plain .void) ctor.params
-          }
+          let env ← mkOutOfLineEnv qc (QualType.plain .void) ctor.params
           let ins' ← ctor.inits.mapM fun mi => do
             pure { mi with args := ← mi.args.mapM (desugarExpr env) }
           let b' ← ctor.body.mapM fun b => do pure (← desugarStmtList env b).1
           pure (.outOfLineCtor qc { ctor with inits := ins', body := b' })
         | .outOfLineDtor qc dtor => do
-          let st ← get
-          let clsCanon := qc.headD ""
-          let ci? := st.sym.classes.get? clsCanon
-          let cNs := ci?.map (·.nsPath) |>.getD []
-          let cUs := (st.sym.activeUsings cNs).merge
-            { typeAliases := ci?.map (·.typeAliases) |>.getD {} }
-          let env : LambdaEnv := {
-            sym := st.sym, clsDecls := st.clsDecls, moveOnlyClasses := st.moveOnlyClasses
-            curNs := cNs, curUsings := cUs, enclosingClass? := some (clsCanon, false)
-          }
+          let env ← mkOutOfLineEnv qc (QualType.plain .void) []
           let b' ← dtor.body.mapM fun b => do pure (← desugarStmtList env b).1
           pure (.outOfLineDtor qc { dtor with body := b' })
         | .outOfLineAssignOp qc aop => do
-          let st ← get
-          let clsCanon := qc.headD ""
-          let ci? := st.sym.classes.get? clsCanon
-          let cNs := ci?.map (·.nsPath) |>.getD []
-          let cUs := (st.sym.activeUsings cNs).merge
-            { typeAliases := ci?.map (·.typeAliases) |>.getD {} }
-          let env : LambdaEnv := {
-            sym := st.sym, clsDecls := st.clsDecls, moveOnlyClasses := st.moveOnlyClasses
-            curNs := cNs, curUsings := cUs, enclosingClass? := some (clsCanon, false)
-            locals := mkParamLocals st.sym aop.retTy [aop.param]
-          }
+          let env ← mkOutOfLineEnv qc aop.retTy [aop.param]
           let b' ← aop.body.mapM fun b => do pure (← desugarStmtList env b).1
           pure (.outOfLineAssignOp qc { aop with body := b' })
         | other => pure other

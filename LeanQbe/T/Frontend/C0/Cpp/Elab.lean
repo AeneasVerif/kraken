@@ -247,28 +247,8 @@ syntax cpp0DeclOpt := ident " := " ident
 syntax cpp0DeclOpts := "(" sepBy1(cpp0DeclOpt, ",") ")"
 
 meta def parseFullCpp0DeclOpts (opts? : Option (TSyntax ``cpp0DeclOpts)) :
-    CommandElabM Cpp0DeclOptsCfg := do
-  let some opts := opts? | return {}
-  let mut cfg : Cpp0DeclOptsCfg := {}
-  match opts with
-  | `(cpp0DeclOpts| ($[$items],*)) =>
-    for item in items do
-      match item with
-      | `(cpp0DeclOpt| $k:ident := $v:ident) =>
-        let b ← match v.getId with
-          | `true => pure true
-          | `false => pure false
-          | _ => throwErrorAt v s!"expected 'true' or 'false', got '{v.getId}'"
-        match k.getId with
-        | `wf => cfg := { cfg with emitWf := b }
-        | `prune_inline => cfg := { cfg with pruneInline := b }
-        | `flattenElseIf => cfg := { cfg with flattenElseIf := b }
-        | `balancedSwitch => cfg := { cfg with balancedSwitch := b }
-        | `cyclic => cfg := { cfg with cyclic := b }
-        | _ => throwErrorAt k s!"unknown cpp0 option '{k.getId}'"
-      | _ => throwErrorAt item "invalid cpp0 option"
-  | _ => throwErrorAt opts "invalid cpp0 options"
-  return cfg
+    CommandElabM Cpp0DeclOptsCfg :=
+  parseCpp0OptsCfg (opts?.map (·.raw))
 
 syntax "cpp0_header! " ident str : command
 syntax "cpp0_header! " str str : command

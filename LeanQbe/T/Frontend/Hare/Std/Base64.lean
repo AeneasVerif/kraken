@@ -32,9 +32,6 @@ open LeanQbe.T.Frontend.Hare
 open LeanQbe.T.Frontend.Hare.Builders
 open scoped LeanQbe.T.Frontend.Hare.Notation
 
-local macro "hare_mem" : tactic =>
-  `(tactic| (repeat (first | exact .head _ | assumption | apply List.Mem.tail)))
-
 /-! ### Section 5: Closed Module, Helper & Export Specs, and End-to-End `toT_ok` Proof -/
 
 private noncomputable def b64EncCharSpec : FnSpec [.u8, .u8] .u8 :=

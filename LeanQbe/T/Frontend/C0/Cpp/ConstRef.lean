@@ -1464,7 +1464,10 @@ mutual
       isMemBacked := fi.retTy.isRef
     }
 
-  partial def checkIndirectFnPtrCall (hooks : ResolveHooks) (ctx : CheckCtx)
+  partial def checkIndirectFnPtrCallWith
+      (coerceArg : SymbolTable → QualType → TypedExpr → String → Option RefAbi →
+        Except String CppExpr)
+      (hooks : ResolveHooks) (ctx : CheckCtx)
       (calleeExpr : CppExpr) (retTy : QualType) (paramTys : List QualType)
       (targs : List TypedExpr) : Except String TypedExpr := do
     if targs.length != paramTys.length then
@@ -1479,7 +1482,7 @@ mutual
       let abi? := match pt.ty with
         | .ref inner => some (fnParamRefAbiForSig ctx.sym false retTy sigPs idx inner)
         | _ => none
-      let ce ← coerceAssignCompat ctx.sym pt a "argument to function-pointer call" abi?
+      let ce ← coerceArg ctx.sym pt a "argument to function-pointer call" abi?
       if !pt.isAnyRef then
         checkValueInitMoveCopy ctx.sym pt a "argument to function-pointer call"
         hooks.checkCopyable ctx pt
@@ -1491,6 +1494,12 @@ mutual
       isLVal := retTy.isRef
       isMemBacked := retTy.isRef
     }
+
+  partial def checkIndirectFnPtrCall (hooks : ResolveHooks) (ctx : CheckCtx)
+      (calleeExpr : CppExpr) (retTy : QualType) (paramTys : List QualType)
+      (targs : List TypedExpr) : Except String TypedExpr :=
+    checkIndirectFnPtrCallWith (fun sym pt a desc abi? => coerceAssignCompat sym pt a desc abi?)
+      hooks ctx calleeExpr retTy paramTys targs
 
   /-- Validate mutability and type of an assignable `CppLVal`. -/
   partial def checkLValMutable (hooks : ResolveHooks) (ctx : CheckCtx) (lv : CppLVal) :

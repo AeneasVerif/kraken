@@ -58,30 +58,9 @@ private def parseFnCallSentinel? (fn : String) : Option String :=
 
 private def resolveStdFnPtrCall (ctx : CheckCtx) (calleeExpr : CppExpr)
     (retTy : QualType) (paramTys : List QualType) (targs : List TypedExpr) :
-    Except String TypedExpr := do
-  if targs.length != paramTys.length then
-    throw (s!"function-pointer call arity mismatch: " ++
-      s!"expected {paramTys.length}, got {targs.length}")
-  let sigPs : List ParamDecl := paramTys.zipIdx.map fun (pt, k) =>
-    { ty := normFnPtrParamTy pt, name := some s!"__fp_{k}" }
-  let mut finalExprs : List CppExpr := []
-  for idx in [:paramTys.length] do
-    let pt := sigPs[idx]!.ty
-    let a := targs[idx]!
-    let abi? := match pt.ty with
-      | .ref inner => some (fnParamRefAbiForSig ctx.sym false retTy sigPs idx inner)
-      | _ => none
-    let ce ← checkStdOrBaseCompat ctx.sym pt a "argument to function-pointer call" abi?
-    if !pt.isAnyRef then
-      checkValueInitMoveCopy ctx.sym pt a "argument to function-pointer call"
-      classHooks.checkCopyable ctx pt
-    finalExprs := finalExprs ++ [ce]
-  pure {
-    expr := mkFnCallExpr (fnPtrSigKey retTy paramTys) calleeExpr finalExprs
-    ty := retTy
-    isLVal := retTy.isRef
-    isMemBacked := retTy.isRef
-  }
+    Except String TypedExpr :=
+  checkIndirectFnPtrCallWith (fun sym pt a desc abi? => checkStdOrBaseCompat sym pt a desc abi?)
+    { checkCopyable := classHooks.checkCopyable } ctx calleeExpr retTy paramTys targs
 
 /-- Pass 3 hooks for unary `+` stateless-lambda decay, `&fn`/`*cb`/`!cb`, `fnPtr` `==`/`!=` and
 boolean context conversion, and std-aware indirect function-pointer calls. -/

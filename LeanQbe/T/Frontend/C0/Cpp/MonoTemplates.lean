@@ -810,11 +810,11 @@ mutual
       let vc ← evalMonoConstInt curNs usings constLocs cond
       if vc != 0 then
         let (thn', _) ← pruneIfConstexprStmt curNs usings constLocs thn
-        pure (wrapScopedBranchMono thn', constLocs)
+        pure (wrapScopedBranch thn', constLocs)
       else match els? with
         | some els =>
           let (els', _) ← pruneIfConstexprStmt curNs usings constLocs els
-          pure (wrapScopedBranchMono els', constLocs)
+          pure (wrapScopedBranch els', constLocs)
         | none => pure (.empty, constLocs)
     | .staticAssertStmt cond msg =>
       let vc ← evalMonoConstInt curNs usings constLocs cond
