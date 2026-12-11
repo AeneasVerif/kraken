@@ -85,10 +85,12 @@ Depends strictly on `(xPtr, yPtr, n)` and is completely independent of secret co
 def ctMemEqual32PubLeak (xPtr yPtr : BitVec 64) (n : Nat) : LeakTrace :=
   ctMemEqual32LoopLeak xPtr yPtr 0 n
 
+end
+
 /-! ## PHOAS Definition and First-Order `TFlat` Reification -/
 
 /-- PHOAS body of `ctMemEqual32(xPtr, yPtr, n)`. -/
-def ctMemEqual32 : Func [i64, i64, i32] [i32] :=
+public def ctMemEqual32 : Func [i64, i64, i32] [i32] :=
   fun _ _ (xPtr, yPtr, n, ()) =>
     .let_ (op1 (.trunc 64 32) (.var xPtr)) fun (xPtr32, ()) =>
     .let_ (op1 (.trunc 64 32) (.var yPtr)) fun (yPtr32, ()) =>
@@ -111,6 +113,8 @@ def ctMemEqual32 : Func [i64, i64, i32] [i32] :=
            .let_ (op3 (.select i32) (.var isZero) (.imm 1#32) (.imm 0#32)) fun (res, ()) =>
            .ret (.var res, ())))
       (fun lp => .jump lp (.imm 0#32, .imm 0#32, ()))
+
+@[expose] public section
 
 /-- Named typed IR function `ctMemEqual32`. -/
 def ctMemEqual32Fn : Fn :=
@@ -149,23 +153,23 @@ end
 public section
 
 theorem ctMemEqual32Flat_eq :
-    toTFlat (ctMemEqual32 K KL (Tup.levels [i64, i64, i32] 0)) 3 0 = ctMemEqual32Flat :=
+    toTFlat (ctMemEqual32 K KL (Tup.levels [i64, i64, i32] 0)) 3 0 = ctMemEqual32Flat := by
   rfl
 
 theorem ctMemEqual32_toTFlat :
     toTFlat (ctMemEqual32Fn.body K KL (Tup.levels ctMemEqual32Fn.as 0))
-      ctMemEqual32Fn.as.length 0 = ctMemEqual32Flat :=
+      ctMemEqual32Fn.as.length 0 = ctMemEqual32Flat := by
   rfl
 
 theorem ctMemEqual32Flat_wfCheck :
-    ctMemEqual32Flat.wfCheck (pushTypes ctMemEqual32Fn.as []) [] = true :=
+    ctMemEqual32Flat.wfCheck (pushTypes ctMemEqual32Fn.as []) [] = true := by
   rfl
 
-theorem ctMemEqual32Flat_noHlt : ctMemEqual32Flat.noHlt = true :=
+theorem ctMemEqual32Flat_noHlt : ctMemEqual32Flat.noHlt = true := by
   rfl
 
 theorem ctMemEqual32_denoteFunc :
-    denoteFunc (as := ctMemEqual32Fn.as) ctMemEqual32Flat = ctMemEqual32Fn.body :=
+    denoteFunc (as := ctMemEqual32Fn.as) ctMemEqual32Flat = ctMemEqual32Fn.body := by
   rfl
 
 theorem ctMemEqual32_wf : ctMemEqual32.Wf :=

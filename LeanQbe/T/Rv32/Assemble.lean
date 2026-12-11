@@ -41,12 +41,12 @@ byte-fetching semantics (`Kraken.RISCV.byteStep1 .rv32im img baseAddr`):
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace LeanQbe.T.Rv32
 
 open Kraken.RISCV
 open LeanQbe.T (listNodup listNodup_iff listNodup_nodup)
+
+@[expose] public section
 
 /-! ## 1. Label-Offset Table & RV32IM Assembler -/
 
@@ -182,12 +182,20 @@ def checkUsedLabels (p : Program) : Bool :=
   let lbls := Kraken.Program.labels p
   p.usedLabels.all (fun l => lbls.contains l)
 
+end
+
+public section
+
 theorem checkUsedLabels_sound {p : Program} (h : checkUsedLabels p = true) :
     p.usedLabels ⊆ Kraken.Program.labels p := by
   intro l hl
   unfold checkUsedLabels at h
   rw [List.all_eq_true] at h
   exact List.contains_iff_mem.mp (h l hl)
+
+end
+
+@[expose] public section
 
 /-! ## 2. Kernel-Fast Decidable Image & Store Checkers -/
 
@@ -237,6 +245,10 @@ decodes under RV32 to `.SB` or `.SH` (so every store in `img` is a full-word `SW
 Bao1x `SyncRamStep` RDW safety). -/
 def allStoresFullWord (img : ByteArray) : Bool :=
   (img.size % 4 == 0) && allStoresFullWordAux img (img.size / 4)
+
+end
+
+public section
 
 private theorem allStoresFullWordAux_sound {img : ByteArray} :
     ∀ {n : Nat}, allStoresFullWordAux img n = true →
@@ -818,7 +830,7 @@ theorem assembleProg_props {p : Program} {img : ByteArray} {tbl : List (String �
       · simpa [ByteArray.getElem_eq_getElem_data] using hb3
 
 /-- Return address `ra` lies outside the 32-bit code image `[baseAddr, baseAddr + imgSize)`. -/
-def RaOutside32 (baseAddr : BitVec 32) (imgSize : Nat) (ra : BitVec 32) : Prop :=
+@[expose] def RaOutside32 (baseAddr : BitVec 32) (imgSize : Nat) (ra : BitVec 32) : Prop :=
   ra.toNat < baseAddr.toNat ∨ baseAddr.toNat + imgSize ≤ ra.toNat
 
 instance (baseAddr : BitVec 32) (imgSize : Nat) (ra : BitVec 32) :
@@ -840,7 +852,7 @@ theorem RaOutside32.not_pcInImage {baseAddr ra : BitVec 32} {imgSize : Nat}
   rcases hra with hlt | hge <;> omega
 
 /-- Uniform 4-byte-instruction `Kraken.Layout` for `p` starting at `baseAddr`. -/
-@[instance_reducible]
+@[expose, instance_reducible]
 def layoutOfProg (p : Program) (baseAddr : BitVec 32) : Kraken.Layout p where
   start := Int64.ofBitVec (baseAddr.zeroExtend 64)
   instrSize _ := 4
@@ -870,7 +882,7 @@ theorem layoutOfProg_size_eq (p : Program) (baseAddr : BitVec 32) :
   rw [hmap, list_sum_map_dirByteSize]
 
 /-- Well-formed uniform 4-byte-instruction layout for `p` starting at `baseAddr`. -/
-@[instance_reducible]
+@[expose, instance_reducible]
 def wfLayoutOfProg (p : Program) (baseAddr : BitVec 32)
     (hsize : baseAddr.toNat + progByteSize p < 2 ^ 32)
     (hnodup : (Kraken.Program.labels p).Nodup) : Kraken.WellFormedLayout p :=
@@ -882,7 +894,7 @@ def wfLayoutOfProg (p : Program) (baseAddr : BitVec 32)
 
 /-- Concrete `Kraken.RISCV.Host` with uniform 4-byte RV32IM instruction layout starting at
 `Int64.ofBitVec (baseAddr.zeroExtend 64)`. -/
-@[instance_reducible]
+@[expose, instance_reducible]
 def hostOfProg (p : Program) (baseAddr : BitVec 32)
     (hsize : baseAddr.toNat + progByteSize p < 2 ^ 32)
     (hnodup : (Kraken.Program.labels p).Nodup) : Kraken.RISCV.Host where
@@ -1698,5 +1710,7 @@ example :
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.Rv32.allStoresFullWord_sound
+
+end
 
 end LeanQbe.T.Rv32

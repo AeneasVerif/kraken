@@ -31,11 +31,11 @@ aligned stack frames:
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace LeanQbe.T.Rv32
 
 open Kraken.RISCV
+
+@[expose] public section
 
 /-! ## 1. Slot Counting & Frame Sizing -/
 
@@ -102,6 +102,10 @@ slot `fnNumSlots f`). -/
 def fnFrameBytes (f : TFlatFn) : Nat :=
   frameBytes (fnNumSlots f)
 
+end
+
+public section
+
 mutual
 theorem le_maxSlotsFlat {rs : List Ty} :
     (tf : TFlat rs) → (nv : Nat) → nv ≤ maxSlotsFlat tf nv
@@ -146,6 +150,10 @@ theorem fnFrameBytes_ge (f : TFlatFn) : 4 * fnNumSlots f + 4 ≤ fnFrameBytes f 
 
 theorem fnFrameBytes_pos (f : TFlatFn) : 0 < fnFrameBytes f :=
   frameBytes_pos (fnNumSlots f)
+
+end
+
+@[expose] public section
 
 /-! ## 2. Acyclic Call-Chain Stack Bound -/
 
@@ -199,6 +207,10 @@ def fnStackBound (fns : List TFlatFn) (f : TFlatFn) : Nat :=
 /-- Static stack bounds `(f.name, stackBoundBytes)` for every function in `fns`. -/
 def moduleStackBounds (fns : List TFlatFn) : List (Sym × Nat) :=
   fns.map fun f => (f.name, fnStackBound fns f)
+
+end
+
+public section
 
 theorem listMaxBy_le {α : Type} {val : α → Nat} {xs : List α} {x : α} (hx : x ∈ xs) :
     val x ≤ listMaxBy val xs := by
@@ -266,6 +278,10 @@ theorem findFlatFn_of_append_nodup {pre post : List TFlatFn} {f : TFlatFn}
       exact hnd.1 f (by simp) heq.symm
     simp only [List.cons_append, findFlatFn, hne, Bool.false_eq_true, ↓reduceIte]
     exact ih hnd.2
+
+end
+
+@[expose] public section
 
 /-! ## 3. Explicit Whitelist & Closure Check -/
 
@@ -583,34 +599,70 @@ def isWordOnlyStoreDirective : Directive → Bool
   | .label _ => true
   | .byteArray _ | .word _ _ => false
 
+/-- Constant expression is a literal integer offset `.int64 _`. -/
+def isSimpleConst : ConstExpr → Bool
+  | .int64 _ => true
+  | _        => false
+
+/-- Branch/jump target is either `.int64 _` or `.label _`. -/
+def isSimpleTarget : ConstExpr → Bool
+  | .int64 _ => true
+  | .label _ => true
+  | _        => false
+
+/-- Every instruction emitted by `LeanQbe.T.Rv32` uses literal `.int64` immediates/offsets and
+`.label` / `.int64` PC-relative branch/jump targets. -/
+def isSimplePicOp : Operation → Bool
+  | .LUI _ imm | .AUIPC _ imm => isSimpleConst imm
+  | .JAL _ target => isSimpleTarget target
+  | .JALR _ _ offset => isSimpleConst offset
+  | .BEQ _ _ target | .BNE _ _ target | .BLT _ _ target | .BGE _ _ target
+  | .BLTU _ _ target | .BGEU _ _ target => isSimpleTarget target
+  | .LB _ src | .LH _ src | .LW _ src | .LD _ src
+  | .LBU _ src | .LHU _ src | .LWU _ src => isSimpleConst src.offset
+  | .SB _ dst | .SH _ dst | .SW _ dst | .SD _ dst => isSimpleConst dst.offset
+  | .ADDI _ _ imm | .SLTI _ _ imm | .SLTIU _ _ imm | .XORI _ _ imm
+  | .ORI _ _ imm | .ANDI _ _ imm | .ADDIW _ _ imm => isSimpleConst imm
+  | _ => true
+
+/-- True iff `d` is a label or simple-PIC instruction directive. -/
+def isSimplePicDir : Directive → Bool
+  | .label _ => true
+  | .instr i => isSimplePicOp i.op
+  | _        => false
+
+/-- True iff every directive in `p` satisfies `isSimplePicDir`. -/
+def isSimplePicProg (p : Program) : Bool :=
+  p.all isSimplePicDir
+
 /-- Straight-line instruction sequence: only RV32IM instructions, no labels, no sub-word stores,
-and zero `usedLabels`. -/
+simple-PIC encoding, and zero `usedLabels`. -/
 def IsStraightRv32im (ds : List Directive) : Prop :=
-  (∀ d ∈ ds, isRv32imDirective d = true ∧ isWordOnlyStoreDirective d = true) ∧
+  (∀ d ∈ ds,
+    isRv32imDirective d = true ∧ isWordOnlyStoreDirective d = true ∧ isSimplePicDir d = true) ∧
   Kraken.Program.labels ds = [] ∧
   Program.usedLabels ds = []
+
+end
+
+public section
 
 private theorem isStraightRv32im_nil : IsStraightRv32im [] :=
   ⟨fun _ h => False.elim (List.not_mem_nil h), rfl, rfl⟩
 
-private theorem isStraightRv32im_cons_instr {op : Operation} {ds : List Directive}
-    (h1 : isRv32imOp op = true)
-    (h2 : isWordOnlyStoreOp op = true)
-    (h3 : Operation.usedLabels op = [])
-    (hds : IsStraightRv32im ds) :
-    IsStraightRv32im (.instr ⟨op⟩ :: ds) := by
-  refine ⟨?_, hds.2.1, ?_⟩
-  · intro d hd
-    cases hd with
-    | head => exact ⟨h1, h2⟩
-    | tail _ h => exact hds.1 d h
-  · simp only [Program.usedLabels, List.flatMap_cons, Directive.usedLabels, Instr.usedLabels, h3,
-      List.nil_append]
-    exact hds.2.2
+theorem isStraightRv32im_of_all {ds : List Directive}
+    (hall : (ds.all fun d =>
+      isRv32imDirective d && isWordOnlyStoreDirective d && isSimplePicDir d) = true)
+    (hlbl : Kraken.Program.labels ds = [])
+    (hused : Program.usedLabels ds = []) :
+    IsStraightRv32im ds := by
+  refine ⟨fun d hd => ?_, hlbl, hused⟩
+  have h := List.all_eq_true.mp hall d hd
+  simp only [Bool.and_eq_true] at h
+  exact ⟨h.1.1, h.1.2, h.2⟩
 
 local macro "solve_straight_rv32im" : tactic =>
-  `(tactic|
-    (repeat' refine isStraightRv32im_cons_instr rfl rfl rfl ?_) <;> exact isStraightRv32im_nil)
+  `(tactic| exact isStraightRv32im_of_all rfl rfl rfl)
 
 private theorem isStraightRv32im_append {a b : List Directive}
     (ha : IsStraightRv32im a) (hb : IsStraightRv32im b) : IsStraightRv32im (a ++ b) := by
@@ -731,9 +783,29 @@ private theorem isStraightRv32im_emitUnOp {t : Ty} {a : Arg K t} {body : List Di
       (isStraightRv32im_append (isStraightRv32im_emitLoadArg h0) hbody)
       (isStraightRv32im_emitStoreSlot .t0 dstSlot)
 
+private theorem ite_none_eq_some_cd {α : Type} {c : Bool} {x : Option α} {y : α}
+    (h : (if c then x else none) = some y) : c = true ∧ x = some y := by
+  cases c with
+  | true => exact ⟨rfl, h⟩
+  | false => cases h
+
+private theorem ite2_none_eq_some_cd {α : Type} {c1 c2 : Bool} {x y : Option α} {z : α}
+    (h : (if c1 then x else if c2 then y else none) = some z) :
+    (c1 = true ∧ x = some z) ∨ (c1 = false ∧ c2 = true ∧ y = some z) := by
+  cases c1 with
+  | true => exact Or.inl ⟨rfl, h⟩
+  | false => exact Or.inr ⟨rfl, ite_none_eq_some_cd h⟩
+
 theorem isStraightRv32im_emitOp {sig rs : List Ty} {code : OpCode sig rs}
     {args : Tup (Arg K) sig} {dstSlots : List Nat} {slotOf : Nat → Nat} {ds : List Directive}
     (h : emitOp code args dstSlots slotOf = some ds) : IsStraightRv32im ds := by
+  have hbodyBits : ∀ n,
+      IsStraightRv32im (emitMaskWidth .t0 n) ∧
+      IsStraightRv32im (emitSextFrom .t0 n) ∧
+      IsStraightRv32im (emitSextFrom .t1 n) ∧
+      IsStraightRv32im (emitMaskShiftAmt n) := fun n =>
+    ⟨isStraightRv32im_emitMaskWidth .t0 n, isStraightRv32im_emitSextFrom .t0 n,
+     isStraightRv32im_emitSextFrom .t1 n, isStraightRv32im_emitMaskShiftAmt n⟩
   cases dstSlots with
   | nil => cases h
   | cons dstSlot rest =>
@@ -744,76 +816,78 @@ theorem isStraightRv32im_emitOp {sig rs : List Ty} {code : OpCode sig rs}
       | copy t =>
         rcases args with ⟨a, ⟨⟩⟩
         exact isStraightRv32im_emitUnOp isStraightRv32im_nil h
-      | add t | sub t | mul t | and t | or t | xor t | shl t | lshr t | ashr t =>
+      | add t | sub t | mul t =>
         rcases args with ⟨a, b, ⟨⟩⟩
         cases t with
-        | bool =>
-          first
-            | cases h
-            | (apply isStraightRv32im_emitBinOp _ h
-               solve_straight_rv32im)
         | bits n =>
-          match n with
-          | 8 | 16 | 32 =>
-            apply isStraightRv32im_emitBinOp _ h
+          obtain ⟨_, h⟩ := ite_none_eq_some_cd h
+          apply isStraightRv32im_emitBinOp _ h
+          exact isStraightRv32im_append (by solve_straight_rv32im) (hbodyBits n).1
+        | bool | float _ | pair _ _ => cases h
+      | and t | or t | xor t =>
+        rcases args with ⟨a, b, ⟨⟩⟩
+        cases t with
+        | bool => exact isStraightRv32im_emitBinOp (by solve_straight_rv32im) h
+        | bits _ =>
+          obtain ⟨_, h⟩ := ite_none_eq_some_cd h
+          exact isStraightRv32im_emitBinOp (by solve_straight_rv32im) h
+        | float _ | pair _ _ => cases h
+      | shl t | lshr t | ashr t =>
+        rcases args with ⟨a, b, ⟨⟩⟩
+        cases t with
+        | bits n =>
+          rcases ite2_none_eq_some_cd h with ⟨_, h⟩ | ⟨_, _, h⟩
+          · apply isStraightRv32im_emitBinOp _ h
             repeat apply isStraightRv32im_append
             all_goals first
-              | exact isStraightRv32im_emitMaskWidth _ _
-              | exact isStraightRv32im_emitSextFrom _ _
-              | exact isStraightRv32im_emitMaskShiftAmt _
+              | exact (hbodyBits n).1
+              | exact (hbodyBits n).2.1
+              | exact (hbodyBits n).2.2.2
               | solve_straight_rv32im
-          | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 9 | 10 | 11 | 12 | 13 | 14 | 15
-          | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31
-          | _ + 33 => cases h
-        | float _ | pair _ _ => cases h
-      | neg t | not t =>
+          · exact isStraightRv32im_emitBinOp (by solve_straight_rv32im) h
+        | bool | float _ | pair _ _ => cases h
+      | neg t =>
         rcases args with ⟨a, ⟨⟩⟩
         cases t with
-        | bool =>
-          first
-            | cases h
-            | (apply isStraightRv32im_emitUnOp _ h
-               solve_straight_rv32im)
         | bits n =>
-          match n with
-          | 8 | 16 | 32 =>
-            apply isStraightRv32im_emitUnOp _ h
-            repeat apply isStraightRv32im_append
-            all_goals first
-              | exact isStraightRv32im_emitMaskWidth _ _
-              | solve_straight_rv32im
-          | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 9 | 10 | 11 | 12 | 13 | 14 | 15
-          | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31
-          | _ + 33 => cases h
+          obtain ⟨_, h⟩ := ite_none_eq_some_cd h
+          exact isStraightRv32im_emitUnOp
+            (isStraightRv32im_append (by solve_straight_rv32im) (hbodyBits n).1) h
+        | bool | float _ | pair _ _ => cases h
+      | not t =>
+        rcases args with ⟨a, ⟨⟩⟩
+        cases t with
+        | bool => exact isStraightRv32im_emitUnOp (by solve_straight_rv32im) h
+        | bits n =>
+          obtain ⟨_, h⟩ := ite_none_eq_some_cd h
+          exact isStraightRv32im_emitUnOp
+            (isStraightRv32im_append (by solve_straight_rv32im) (hbodyBits n).1) h
         | float _ | pair _ _ => cases h
-      | udiv n | sdiv n | urem n | srem n =>
+      | udiv _ | urem _ =>
         rcases args with ⟨a, b, ⟨⟩⟩
-        match n with
-        | 8 | 16 | 32 =>
-          apply isStraightRv32im_emitBinOp _ h
+        obtain ⟨_, h⟩ := ite_none_eq_some_cd h
+        exact isStraightRv32im_emitBinOp (by solve_straight_rv32im) h
+      | sdiv n | srem n =>
+        rcases args with ⟨a, b, ⟨⟩⟩
+        rcases ite2_none_eq_some_cd h with ⟨_, h⟩ | ⟨_, _, h⟩
+        · apply isStraightRv32im_emitBinOp _ h
           repeat apply isStraightRv32im_append
           all_goals first
-            | exact isStraightRv32im_emitMaskWidth _ _
-            | exact isStraightRv32im_emitSextFrom _ _
+            | exact (hbodyBits n).1
+            | exact (hbodyBits n).2.1
+            | exact (hbodyBits n).2.2.1
             | solve_straight_rv32im
-        | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 9 | 10 | 11 | 12 | 13 | 14 | 15
-        | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31
-        | _ + 33 => cases h
-      | cmp o t m hm =>
+        · exact isStraightRv32im_emitBinOp (by solve_straight_rv32im) h
+      | cmp o t _ _ =>
         rcases args with ⟨a, b, ⟨⟩⟩
         cases t with
         | bits n =>
-          match n with
-          | 8 => exact isStraightRv32im_emitBinOp (isStraightRv32im_emitCmp o 8) h
-          | 16 => exact isStraightRv32im_emitBinOp (isStraightRv32im_emitCmp o 16) h
-          | 32 => exact isStraightRv32im_emitBinOp (isStraightRv32im_emitCmp o 32) h
-          | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 9 | 10 | 11 | 12 | 13 | 14 | 15
-          | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31
-          | _ + 33 => cases h
+          obtain ⟨_, h⟩ := ite_none_eq_some_cd h
+          exact isStraightRv32im_emitBinOp (isStraightRv32im_emitCmp o n) h
         | bool | float _ | pair _ _ => cases h
       | select t =>
         rcases args with ⟨c, a, b, ⟨⟩⟩
-        unfold emitOp at h
+        dsimp only [emitOp] at h
         cases h0 : emitLoadArg .t0 .bool c slotOf with
         | none => simp [h0] at h
         | some c0 =>
@@ -833,117 +907,65 @@ theorem isStraightRv32im_emitOp {sig rs : List Ty} {code : OpCode sig rs}
                     (isStraightRv32im_emitLoadArg h2)) ?_)
                 (isStraightRv32im_emitStoreSlot .t0 dstSlot)
               solve_straight_rv32im
-      | ofBool n =>
-        rcases args with ⟨c, ⟨⟩⟩
-        match n with
-        | 8 | 16 | 32 => exact isStraightRv32im_emitUnOp isStraightRv32im_nil h
-        | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 9 | 10 | 11 | 12 | 13 | 14 | 15
-        | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31
-        | _ + 33 => cases h
-      | zext m n =>
-        rcases args with ⟨a, ⟨⟩⟩
-        match m with
-        | 8 =>
-          match n with
-          | 16 | 32 | 64 => exact isStraightRv32im_emitUnOp isStraightRv32im_nil h
-          | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15
-          | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31
-          | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42 | 43 | 44 | 45 | 46 | 47
-          | 48 | 49 | 50 | 51 | 52 | 53 | 54 | 55 | 56 | 57 | 58 | 59 | 60 | 61 | 62 | 63
-          | _ + 65 => cases h
-        | 16 =>
-          match n with
-          | 32 | 64 => exact isStraightRv32im_emitUnOp isStraightRv32im_nil h
-          | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15
-          | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31
-          | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42 | 43 | 44 | 45 | 46 | 47
-          | 48 | 49 | 50 | 51 | 52 | 53 | 54 | 55 | 56 | 57 | 58 | 59 | 60 | 61 | 62 | 63
-          | _ + 65 => cases h
-        | 32 =>
-          match n with
-          | 64 => exact isStraightRv32im_emitUnOp isStraightRv32im_nil h
-          | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15
-          | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31
-          | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42 | 43 | 44 | 45 | 46 | 47
-          | 48 | 49 | 50 | 51 | 52 | 53 | 54 | 55 | 56 | 57 | 58 | 59 | 60 | 61 | 62 | 63
-          | _ + 65 => cases h
-        | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 9 | 10 | 11 | 12 | 13 | 14 | 15
-        | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31
-        | _ + 33 => cases h
+      | ofBool _ | zext _ _ =>
+        rcases args with ⟨_, ⟨⟩⟩
+        obtain ⟨_, h⟩ := ite_none_eq_some_cd h
+        exact isStraightRv32im_emitUnOp isStraightRv32im_nil h
       | sext m n =>
-        rcases args with ⟨a, ⟨⟩⟩
-        match m with
-        | 8 =>
-          match n with
-          | 16 =>
-            exact isStraightRv32im_emitUnOp
-              (isStraightRv32im_append (isStraightRv32im_emitSextFrom .t0 8)
-                (isStraightRv32im_emitMaskWidth .t0 16)) h
-          | 32 => exact isStraightRv32im_emitUnOp (isStraightRv32im_emitSextFrom .t0 8) h
-          | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15
-          | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31
-          | _ + 33 => cases h
-        | 16 =>
-          match n with
-          | 32 => exact isStraightRv32im_emitUnOp (isStraightRv32im_emitSextFrom .t0 16) h
-          | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15
-          | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31
-          | _ + 33 => cases h
-        | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 9 | 10 | 11 | 12 | 13 | 14 | 15
-        | _ + 17 => cases h
-      | trunc m n =>
-        rcases args with ⟨a, ⟨⟩⟩
-        match m with
-        | 64 =>
-          match n with
-          | 32 => exact isStraightRv32im_emitUnOp isStraightRv32im_nil h
-          | 16 => exact isStraightRv32im_emitUnOp (isStraightRv32im_emitMaskWidth .t0 16) h
-          | 8 => exact isStraightRv32im_emitUnOp (isStraightRv32im_emitMaskWidth .t0 8) h
-          | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 9 | 10 | 11 | 12 | 13 | 14 | 15
-          | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31
-          | _ + 33 => cases h
-        | 32 =>
-          match n with
-          | 16 => exact isStraightRv32im_emitUnOp (isStraightRv32im_emitMaskWidth .t0 16) h
-          | 8 => exact isStraightRv32im_emitUnOp (isStraightRv32im_emitMaskWidth .t0 8) h
-          | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 9 | 10 | 11 | 12 | 13 | 14 | 15
-          | _ + 17 => cases h
-        | 16 =>
-          match n with
-          | 8 => exact isStraightRv32im_emitUnOp (isStraightRv32im_emitMaskWidth .t0 8) h
-          | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | _ + 9 => cases h
-        | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15
-        | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31
-        | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42 | 43 | 44 | 45 | 46 | 47
-        | 48 | 49 | 50 | 51 | 52 | 53 | 54 | 55 | 56 | 57 | 58 | 59 | 60 | 61 | 62 | 63
-        | _ + 65 => cases h
+        rcases args with ⟨_, ⟨⟩⟩
+        obtain ⟨_, h⟩ := ite_none_eq_some_cd h
+        exact isStraightRv32im_emitUnOp
+          (isStraightRv32im_append (isStraightRv32im_emitSextFrom .t0 m)
+            (isStraightRv32im_emitMaskWidth .t0 n)) h
+      | trunc _ n =>
+        rcases args with ⟨_, ⟨⟩⟩
+        obtain ⟨_, h⟩ := ite_none_eq_some_cd h
+        exact isStraightRv32im_emitUnOp (isStraightRv32im_emitMaskWidth .t0 n) h
       | _ => cases h
 
 theorem isStraightRv32im_emitLoadHeap {t : Ty} {addrArg : Arg K i64} {dstSlot : Nat}
     {slotOf : Nat → Nat} {ds : List Directive}
     (h : emitLoadHeap t addrArg dstSlot slotOf = some ds) : IsStraightRv32im ds := by
-  unfold emitLoadHeap at h
-  split at h
-  all_goals first
-    | exact (by cases h)
-    | (cases hc : emitLoadArg .t0 i64 addrArg slotOf with
-       | none => simp [hc] at h
-       | some cAddr =>
-         simp only [hc, Option.map_some, Option.some.injEq] at h
-         subst h
-         refine isStraightRv32im_append
-           (isStraightRv32im_append (isStraightRv32im_emitLoadArg hc) ?_)
-           (isStraightRv32im_emitStoreSlot .t0 dstSlot)
-         solve_straight_rv32im)
+  have hmk : ∀ (body : List Directive),
+      IsStraightRv32im body →
+      (emitLoadArg .t0 i64 addrArg slotOf).map
+        (fun cAddr => cAddr ++ body ++ emitStoreSlot .t0 dstSlot) = some ds →
+      IsStraightRv32im ds := by
+    intro body hbody hm
+    cases hc : emitLoadArg .t0 i64 addrArg slotOf with
+    | none => simp [hc] at hm
+    | some cAddr =>
+      simp only [hc, Option.map_some, Option.some.injEq] at hm; subst hm
+      exact isStraightRv32im_append
+        (isStraightRv32im_append (isStraightRv32im_emitLoadArg hc) hbody)
+        (isStraightRv32im_emitStoreSlot .t0 dstSlot)
+  cases t with
+  | bool => exact hmk _ (by solve_straight_rv32im) h
+  | bits n =>
+    dsimp only [emitLoadHeap] at h
+    cases h8 : n == 8
+    · simp only [h8, Bool.false_eq_true, ↓reduceIte] at h
+      cases h16 : n == 16
+      · simp only [h16, Bool.false_eq_true, ↓reduceIte] at h
+        obtain ⟨_, h⟩ := ite_none_eq_some_cd h
+        exact hmk _ (by solve_straight_rv32im) h
+      · simp only [h16, ↓reduceIte] at h
+        exact hmk _ (by solve_straight_rv32im) h
+    · simp only [h8, ↓reduceIte] at h
+      exact hmk _ (by solve_straight_rv32im) h
+  | float _ | pair _ _ => cases h
 
 theorem isStraightRv32im_emitStoreHeap {t : Ty} {v : Arg K t} {a : Arg K i64}
     {slotOf : Nat → Nat} {ds : List Directive}
     (h : emitStoreHeap t v a slotOf = some ds) : IsStraightRv32im ds := by
   cases t with
   | bits n =>
-    match n with
-    | 32 =>
-      unfold emitStoreHeap at h
+    by_cases hn : n = 32
+    · subst hn
+      change (match emitLoadArg .t0 i64 a slotOf, emitLoadArg .t1 (.bits 32) v slotOf with
+        | some cAddr, some cVal =>
+          some (cAddr ++ cVal ++ [.instr ⟨.SW .t1 { base := .t0, offset := .int64 0 }⟩])
+        | _, _ => none) = some ds at h
       cases h0 : emitLoadArg .t0 i64 a slotOf with
       | none => simp [h0] at h
       | some cAddr =>
@@ -956,9 +978,9 @@ theorem isStraightRv32im_emitStoreHeap {t : Ty} {v : Arg K t} {a : Arg K i64}
             (isStraightRv32im_append (isStraightRv32im_emitLoadArg h0)
               (isStraightRv32im_emitLoadArg h1)) ?_
           solve_straight_rv32im
-    | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15
-    | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31
-    | _ + 33 => cases h
+    · dsimp only [emitStoreHeap] at h
+      rw [dite_eq_right_iff.mpr (fun heq => absurd heq hn)] at h
+      cases h
   | bool | float _ | pair _ _ => cases h
 
 theorem isStraightRv32im_emitStoreRegsToSlots :
@@ -1047,9 +1069,10 @@ private theorem compileTFlat_instrs_ok {fnName : Sym} {tmpBase numSlots fb : Nat
     ∀ (tf : TFlat rs) (nv : Nat) (lblStack : List (Label × Nat)) (nextLbl : Nat)
       {prog : Program} {nextLbl' : Nat},
       compileTFlat fnName tmpBase numSlots fb tf nv lblStack nextLbl = some (prog, nextLbl') →
-      ∀ d ∈ prog, isRv32imDirective d = true ∧ isWordOnlyStoreDirective d = true
+      ∀ d ∈ prog,
+        isRv32imDirective d = true ∧ isWordOnlyStoreDirective d = true ∧ isSimplePicDir d = true
   | .let_ (ts := ts) op k, nv, lblStack, nextLbl, prog, nextLbl', h => by
-    simp only [compileTFlat] at h
+    dsimp only [compileTFlat] at h
     cases hop : emitOp op.code op.args (rangeFrom nv ts.length) (slotOfDepth nv) with
     | none => simp [hop] at h
     | some cOp =>
@@ -1064,7 +1087,7 @@ private theorem compileTFlat_instrs_ok {fnName : Sym} {tmpBase numSlots fb : Nat
         · exact (isStraightRv32im_emitOp hop).1 d h1
         · exact compileTFlat_instrs_ok k (nv + ts.length) lblStack nextLbl hk d h2
   | .load t a k, nv, lblStack, nextLbl, prog, nextLbl', h => by
-    simp only [compileTFlat] at h
+    dsimp only [compileTFlat] at h
     cases hl : emitLoadHeap t a nv (slotOfDepth nv) with
     | none => simp [hl] at h
     | some cL =>
@@ -1079,7 +1102,7 @@ private theorem compileTFlat_instrs_ok {fnName : Sym} {tmpBase numSlots fb : Nat
         · exact (isStraightRv32im_emitLoadHeap hl).1 d h1
         · exact compileTFlat_instrs_ok k (nv + 1) lblStack nextLbl hk d h2
   | .store v a k, nv, lblStack, nextLbl, prog, nextLbl', h => by
-    simp only [compileTFlat] at h
+    dsimp only [compileTFlat] at h
     cases hs : emitStoreHeap _ v a (slotOfDepth nv) with
     | none => simp [hs] at h
     | some cS =>
@@ -1094,7 +1117,7 @@ private theorem compileTFlat_instrs_ok {fnName : Sym} {tmpBase numSlots fb : Nat
         · exact (isStraightRv32im_emitStoreHeap hs).1 d h1
         · exact compileTFlat_instrs_ok k nv lblStack nextLbl hk d h2
   | .call g bs args k _, nv, lblStack, nextLbl, prog, nextLbl', h => by
-    simp only [compileTFlat] at h
+    dsimp only [compileTFlat] at h
     cases ha : emitLoadArgsToRegs (slotOfDepth nv) argRegs args with
     | none => simp [ha] at h
     | some cA =>
@@ -1111,14 +1134,14 @@ private theorem compileTFlat_instrs_ok {fnName : Sym} {tmpBase numSlots fb : Nat
           simp only [List.mem_append, List.mem_singleton] at hd
           rcases hd with ((h1 | rfl) | h2) | h3
           · exact (isStraightRv32im_emitLoadArgsToRegs ha).1 d h1
-          · exact ⟨rfl, rfl⟩
+          · exact ⟨rfl, rfl, rfl⟩
           · exact (isStraightRv32im_emitStoreRegsToSlots hr).1 d h2
           · exact compileTFlat_instrs_ok k (nv + bs.length) lblStack nextLbl hk d h3
   | .callTable .., _, _, _, _, _, h => by cases h
   | .roAddr .., _, _, _, _, _, h => by cases h
   | .stackalloc .., _, _, _, _, _, h => by cases h
   | .jnz c t e, nv, lblStack, nextLbl, prog, nextLbl', h => by
-    simp only [compileTFlat] at h
+    dsimp only [compileTFlat] at h
     cases hc : emitLoadArg .t0 .bool c (slotOfDepth nv) with
     | none => simp [hc] at h
     | some cC =>
@@ -1137,12 +1160,12 @@ private theorem compileTFlat_instrs_ok {fnName : Sym} {tmpBase numSlots fb : Nat
           simp only [List.mem_append, List.mem_singleton] at hd
           rcases hd with (((h1 | rfl) | h2) | rfl) | h3
           · exact (isStraightRv32im_emitLoadArg hc).1 d h1
-          · exact ⟨rfl, rfl⟩
+          · exact ⟨rfl, rfl, rfl⟩
           · exact compileTFlat_instrs_ok e nv lblStack (nextLbl + 1) he d h2
-          · exact ⟨rfl, rfl⟩
+          · exact ⟨rfl, rfl, rfl⟩
           · exact compileTFlat_instrs_ok t nv lblStack nl1 ht d h3
   | .jump j args, nv, lblStack, nextLbl, prog, nextLbl', h => by
-    simp only [compileTFlat] at h
+    dsimp only [compileTFlat] at h
     cases hl : listGet? lblStack j with
     | none => simp [hl] at h
     | some entry =>
@@ -1157,9 +1180,9 @@ private theorem compileTFlat_instrs_ok {fnName : Sym} {tmpBase numSlots fb : Nat
         simp only [List.mem_append, List.mem_singleton] at hd
         rcases hd with h1 | rfl
         · exact (isStraightRv32im_emitParallelArgMoves hm).1 d h1
-        · exact ⟨rfl, rfl⟩
+        · exact ⟨rfl, rfl, rfl⟩
   | .ret vs, nv, _, nextLbl, prog, nextLbl', h => by
-    simp only [compileTFlat] at h
+    dsimp only [compileTFlat] at h
     cases hr : emitLoadArgsToRegs (slotOfDepth nv) retRegs vs with
     | none => simp [hr] at h
     | some cR =>
@@ -1171,16 +1194,17 @@ private theorem compileTFlat_instrs_ok {fnName : Sym} {tmpBase numSlots fb : Nat
       · exact (isStraightRv32im_emitLoadArgsToRegs hr).1 d h1
       · exact (isStraightRv32im_emitLoadSlot .ra numSlots).1 d h2
       · exact (isStraightRv32im_emitAddSpImm .sp .sp (fb : Int)).1 d h3
-      · exact ⟨rfl, rfl⟩
+      · exact ⟨rfl, rfl, rfl⟩
   | .exit _ _, _, _, _, _, _, h => by cases h
   | .hlt, _, _, _, prog, _, h => by
-    simp only [compileTFlat, Option.some.injEq, Prod.mk.injEq] at h
+    dsimp only [compileTFlat] at h
+    simp only [Option.some.injEq, Prod.mk.injEq] at h
     rcases h with ⟨rfl, _⟩
     intro d hd
     simp only [List.mem_singleton] at hd
-    subst hd; exact ⟨rfl, rfl⟩
+    subst hd; exact ⟨rfl, rfl, rfl⟩
   | .group (sig := sig) bodies k, nv, lblStack, nextLbl, prog, nextLbl', h => by
-    simp only [compileTFlat] at h
+    dsimp only [compileTFlat] at h
     cases hk : compileTFlat fnName tmpBase numSlots fb k nv
         (pushTypes (allocBlockLabels fnName nv nextLbl sig.length) lblStack)
         (nextLbl + sig.length) with
@@ -1208,15 +1232,17 @@ private theorem compileTBlocks_instrs_ok {fnName : Sym} {tmpBase numSlots fb : N
       {prog : Program} {nextLbl' : Nat},
       compileTBlocks fnName tmpBase numSlots fb bs nv lblStack entries nextLbl =
         some (prog, nextLbl') →
-      ∀ d ∈ prog, isRv32imDirective d = true ∧ isWordOnlyStoreDirective d = true
+      ∀ d ∈ prog,
+        isRv32imDirective d = true ∧ isWordOnlyStoreDirective d = true ∧ isSimplePicDir d = true
   | _, .nil, _, _, [], _, _, _, h => by
-    simp only [compileTBlocks, Option.some.injEq, Prod.mk.injEq] at h
+    dsimp only [compileTBlocks] at h
+    simp only [Option.some.injEq, Prod.mk.injEq] at h
     rcases h with ⟨rfl, _⟩
     intro d hd; cases hd
   | _, .nil, _, _, _ :: _, _, _, _, h => by cases h
   | _, .cons _ _, _, _, [], _, _, _, h => by cases h
   | _, .cons (ts := ts) b bs, nv, lblStack, (lbl, _) :: rest, nextLbl, prog, nextLbl', h => by
-    simp only [compileTBlocks] at h
+    dsimp only [compileTBlocks] at h
     cases hb : compileTFlat fnName tmpBase numSlots fb b (nv + ts.length) lblStack nextLbl with
     | none => simp [hb] at h
     | some resB =>
@@ -1231,106 +1257,90 @@ private theorem compileTBlocks_instrs_ok {fnName : Sym} {tmpBase numSlots fb : N
         intro d hd
         simp only [List.mem_cons, List.mem_append] at hd
         rcases hd with rfl | h1 | h2
-        · exact ⟨rfl, rfl⟩
+        · exact ⟨rfl, rfl, rfl⟩
         · exact compileTFlat_instrs_ok b (nv + ts.length) lblStack nextLbl hb d h1
         · exact compileTBlocks_instrs_ok bs nv lblStack rest nl1 hbs d h2
 end
+
+private theorem compileTFlatFn_instrs_ok {f : TFlatFn} {prog : Program}
+    (h : compileTFlatFn f = some prog) :
+    ∀ d ∈ prog,
+      isRv32imDirective d = true ∧ isWordOnlyStoreDirective d = true ∧ isSimplePicDir d = true := by
+  unfold compileTFlatFn at h
+  cases hs : emitStoreRegsToSlots argRegs 0 f.as.length with
+  | none => simp [hs] at h
+  | some storeArgs =>
+    cases hb : compileTFlat f.name (fnVarSlots f) (fnNumSlots f) (fnFrameBytes f)
+        f.body f.as.length [] 0 with
+    | none => simp [hs, hb] at h
+    | some res =>
+      rcases res with ⟨codeBody, nl'⟩
+      simp only [hs, hb, Option.some.injEq] at h
+      subst h
+      intro d hd
+      simp only [List.mem_append] at hd
+      rcases hd with ((h1 | h2) | h3) | h4
+      · exact (isStraightRv32im_emitAddSpImm .sp .sp _).1 d h1
+      · exact (isStraightRv32im_emitStoreSlot .ra _).1 d h2
+      · exact (isStraightRv32im_emitStoreRegsToSlots hs).1 d h3
+      · exact compileTFlat_instrs_ok f.body f.as.length [] 0 hb d h4
+
+private theorem compileTFlatModule_instrs_ok :
+    ∀ {fns : List TFlatFn} {prog : Program},
+      compileTFlatModule fns = some prog →
+      ∀ d ∈ prog,
+        isRv32imDirective d = true ∧ isWordOnlyStoreDirective d = true ∧ isSimplePicDir d = true
+  | [], _, h => by
+    simp only [compileTFlatModule, Option.some.injEq] at h
+    subst h; intro d hd; cases hd
+  | f :: rest, prog, h => by
+    simp only [compileTFlatModule] at h
+    cases hf : compileTFlatFn f with
+    | none => simp [hf] at h
+    | some cF =>
+      cases hr : compileTFlatModule rest with
+      | none => simp [hf, hr] at h
+      | some cR =>
+        simp only [hf, hr, Option.some.injEq] at h
+        subst h
+        intro d hd
+        simp only [List.mem_cons, List.mem_append] at hd
+        rcases hd with rfl | h1 | h2
+        · exact ⟨rfl, rfl, rfl⟩
+        · exact compileTFlatFn_instrs_ok hf d h1
+        · exact compileTFlatModule_instrs_ok hr d h2
 
 /-- Every directive emitted by `compileTFlatFn` is a label or valid RV32IM instruction
 (no RV64 ops, no `FENCE_I`, no `.byteArray`/`.word`, shift immediates `< 32`). -/
 theorem compileTFlatFn_all_instrs_rv32im {f : TFlatFn} {prog : Program}
     (h : compileTFlatFn f = some prog) :
-    ∀ d ∈ prog, isRv32imDirective d = true := by
-  unfold compileTFlatFn at h
-  cases hs : emitStoreRegsToSlots argRegs 0 f.as.length with
-  | none => simp [hs] at h
-  | some storeArgs =>
-    cases hb : compileTFlat f.name (fnVarSlots f) (fnNumSlots f) (fnFrameBytes f)
-        f.body f.as.length [] 0 with
-    | none => simp [hs, hb] at h
-    | some res =>
-      rcases res with ⟨codeBody, nl'⟩
-      simp only [hs, hb, Option.some.injEq] at h
-      subst h
-      intro d hd
-      simp only [List.mem_append] at hd
-      rcases hd with ((h1 | h2) | h3) | h4
-      · exact ((isStraightRv32im_emitAddSpImm .sp .sp _).1 d h1).1
-      · exact ((isStraightRv32im_emitStoreSlot .ra _).1 d h2).1
-      · exact ((isStraightRv32im_emitStoreRegsToSlots hs).1 d h3).1
-      · exact (compileTFlat_instrs_ok f.body f.as.length [] 0 hb d h4).1
+    ∀ d ∈ prog, isRv32imDirective d = true :=
+  fun d hd => (compileTFlatFn_instrs_ok h d hd).1
 
 /-- Every directive emitted by `compileTFlatFn` is free of sub-word stores (`SB`, `SH`, `SD`). -/
 theorem compileTFlatFn_word_only_stores {f : TFlatFn} {prog : Program}
     (h : compileTFlatFn f = some prog) :
-    ∀ d ∈ prog, isWordOnlyStoreDirective d = true := by
-  unfold compileTFlatFn at h
-  cases hs : emitStoreRegsToSlots argRegs 0 f.as.length with
-  | none => simp [hs] at h
-  | some storeArgs =>
-    cases hb : compileTFlat f.name (fnVarSlots f) (fnNumSlots f) (fnFrameBytes f)
-        f.body f.as.length [] 0 with
-    | none => simp [hs, hb] at h
-    | some res =>
-      rcases res with ⟨codeBody, nl'⟩
-      simp only [hs, hb, Option.some.injEq] at h
-      subst h
-      intro d hd
-      simp only [List.mem_append] at hd
-      rcases hd with ((h1 | h2) | h3) | h4
-      · exact ((isStraightRv32im_emitAddSpImm .sp .sp _).1 d h1).2
-      · exact ((isStraightRv32im_emitStoreSlot .ra _).1 d h2).2
-      · exact ((isStraightRv32im_emitStoreRegsToSlots hs).1 d h3).2
-      · exact (compileTFlat_instrs_ok f.body f.as.length [] 0 hb d h4).2
+    ∀ d ∈ prog, isWordOnlyStoreDirective d = true :=
+  fun d hd => (compileTFlatFn_instrs_ok h d hd).2.1
 
 /-- Every directive emitted by `compileTFlatModule` is a label or valid RV32IM instruction. -/
-theorem compileTFlatModule_all_instrs_rv32im :
-    ∀ {fns : List TFlatFn} {prog : Program},
-      compileTFlatModule fns = some prog →
-      ∀ d ∈ prog, isRv32imDirective d = true
-  | [], _, h => by
-    simp only [compileTFlatModule, Option.some.injEq] at h
-    subst h; intro d hd; cases hd
-  | f :: rest, prog, h => by
-    simp only [compileTFlatModule] at h
-    cases hf : compileTFlatFn f with
-    | none => simp [hf] at h
-    | some cF =>
-      cases hr : compileTFlatModule rest with
-      | none => simp [hf, hr] at h
-      | some cR =>
-        simp only [hf, hr, Option.some.injEq] at h
-        subst h
-        intro d hd
-        simp only [List.mem_cons, List.mem_append] at hd
-        rcases hd with rfl | h1 | h2
-        · rfl
-        · exact compileTFlatFn_all_instrs_rv32im hf d h1
-        · exact compileTFlatModule_all_instrs_rv32im hr d h2
+theorem compileTFlatModule_all_instrs_rv32im {fns : List TFlatFn} {prog : Program}
+    (h : compileTFlatModule fns = some prog) :
+    ∀ d ∈ prog, isRv32imDirective d = true :=
+  fun d hd => (compileTFlatModule_instrs_ok h d hd).1
 
 /-- Every directive emitted by `compileTFlatModule` is free of sub-word stores (`SB`/`SH`/`SD`). -/
-theorem compileTFlatModule_word_only_stores :
-    ∀ {fns : List TFlatFn} {prog : Program},
-      compileTFlatModule fns = some prog →
-      ∀ d ∈ prog, isWordOnlyStoreDirective d = true
-  | [], _, h => by
-    simp only [compileTFlatModule, Option.some.injEq] at h
-    subst h; intro d hd; cases hd
-  | f :: rest, prog, h => by
-    simp only [compileTFlatModule] at h
-    cases hf : compileTFlatFn f with
-    | none => simp [hf] at h
-    | some cF =>
-      cases hr : compileTFlatModule rest with
-      | none => simp [hf, hr] at h
-      | some cR =>
-        simp only [hf, hr, Option.some.injEq] at h
-        subst h
-        intro d hd
-        simp only [List.mem_cons, List.mem_append] at hd
-        rcases hd with rfl | h1 | h2
-        · rfl
-        · exact compileTFlatFn_word_only_stores hf d h1
-        · exact compileTFlatModule_word_only_stores hr d h2
+theorem compileTFlatModule_word_only_stores {fns : List TFlatFn} {prog : Program}
+    (h : compileTFlatModule fns = some prog) :
+    ∀ d ∈ prog, isWordOnlyStoreDirective d = true :=
+  fun d hd => (compileTFlatModule_instrs_ok h d hd).2.1
+
+/-- Every directive emitted by `compileTFlatModule` is simple-PIC. -/
+theorem compileTFlatModule_isSimplePic {fns : List TFlatFn} {prog : Program}
+    (h : compileTFlatModule fns = some prog) :
+    isSimplePicProg prog = true :=
+  List.all_eq_true.mpr fun d hd => (compileTFlatModule_instrs_ok h d hd).2.2
+
+end
 
 end LeanQbe.T.Rv32

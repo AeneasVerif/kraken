@@ -213,7 +213,7 @@ private theorem compileTFlat_let_wp [Host]
       ∀ k1, WP.IsInfixAt cK Host.prog k1 →
         Eventually (step1 .rv32im Host.exe) finalPost ⟨s', Host.addrOf k1⟩) :
     Eventually (step1 .rv32im Host.exe) finalPost ⟨s, Host.addrOf k0⟩ := by
-  simp only [checkTFlat, Bool.and_eq_true, beq_iff_eq] at hchk
+  dsimp only [checkTFlat] at hchk; simp only [Bool.and_eq_true, beq_iff_eq] at hchk
   rcases hchk with ⟨⟨⟨⟨_, hts1⟩, _⟩, _⟩, hkchk⟩
   cases ts with
   | nil => simp at hts1
@@ -227,7 +227,7 @@ private theorem compileTFlat_let_wp [Host]
       | some args' =>
         rw [hda] at hwp
         dsimp only [wpAligned, Op.wp] at hwp
-        simp only [compileTFlat, List.length_singleton, rangeFrom] at hcomp
+        dsimp only [compileTFlat] at hcomp; simp only [List.length_singleton, rangeFrom] at hcomp
         cases hop : emitOp op.code op.args [vs.length] (slotOfDepth vs.length) with
         | none => simp [hop] at hcomp
         | some cOp =>
@@ -303,7 +303,7 @@ private theorem compileTFlat_load_wp [Host]
       ∀ k1, WP.IsInfixAt cK Host.prog k1 →
         Eventually (step1 .rv32im Host.exe) finalPost ⟨s', Host.addrOf k1⟩) :
     Eventually (step1 .rv32im Host.exe) finalPost ⟨s, Host.addrOf k0⟩ := by
-  simp only [checkTFlat, Bool.and_eq_true] at hchk
+  dsimp only [checkTFlat] at hchk; simp only [Bool.and_eq_true] at hchk
   dsimp only [denote] at hwp
   cases hda : denoteArg vs a with
   | none => rw [hda] at hwp; exact False.elim hwp
@@ -311,7 +311,7 @@ private theorem compileTFlat_load_wp [Host]
     rw [hda] at hwp
     dsimp only [wpAligned] at hwp
     obtain ⟨v, hload, hwpK⟩ := hwp
-    simp only [compileTFlat] at hcomp
+    dsimp only [compileTFlat] at hcomp
     cases hl : emitLoadHeap t a vs.length (slotOfDepth vs.length) with
     | none => simp [hl] at hcomp
     | some cL =>
@@ -372,7 +372,7 @@ private theorem compileTFlat_store_wp [Host]
       ∀ k1, WP.IsInfixAt cK Host.prog k1 →
         Eventually (step1 .rv32im Host.exe) finalPost ⟨s', Host.addrOf k1⟩) :
     Eventually (step1 .rv32im Host.exe) finalPost ⟨s, Host.addrOf k0⟩ := by
-  simp only [checkTFlat, Bool.and_eq_true] at hchk
+  dsimp only [checkTFlat] at hchk; simp only [Bool.and_eq_true] at hchk
   dsimp only [denote] at hwp
   cases hdv : denoteArg vs v with
   | none => rw [hdv] at hwp; exact False.elim hwp
@@ -383,7 +383,7 @@ private theorem compileTFlat_store_wp [Host]
       rw [hdv, hda] at hwp
       dsimp only [wpAligned] at hwp
       obtain ⟨hok, halign64, hwpK⟩ := hwp
-      simp only [compileTFlat] at hcomp
+      dsimp only [compileTFlat] at hcomp
       cases hs : emitStoreHeap t v a (slotOfDepth vs.length) with
       | none => simp [hs] at hcomp
       | some cS =>
@@ -454,7 +454,8 @@ private theorem compileTFlat_call_wp [Host]
       ∀ k1, WP.IsInfixAt cK Host.prog k1 →
         Eventually (step1 .rv32im Host.exe) finalPost ⟨s', Host.addrOf k1⟩) :
     Eventually (step1 .rv32im Host.exe) finalPost ⟨s, Host.addrOf k0⟩ := by
-  simp only [checkTFlat, Bool.and_eq_true, List.any_eq_true, SigEntry.beq_iff_eq] at hchk
+  dsimp only [checkTFlat] at hchk
+  simp only [Bool.and_eq_true, List.any_eq_true, SigEntry.beq_iff_eq] at hchk
   rcases hchk with ⟨⟨⟨⟨⟨⟨_, _⟩, _⟩, _⟩, ⟨sigE, hsigMem, hsigEq⟩⟩, _⟩, hkchk⟩
   have hmemAllow : (g, as, bs) ∈ allowed := hsigEq ▸ hsigMem
   have hgCalled : g ∈ called := hcalSub g List.mem_cons_self
@@ -469,7 +470,7 @@ private theorem compileTFlat_call_wp [Host]
     have hE_eq : E = fun _ _ _ _ => False := by
       funext h cs xs m'; exact propext ⟨hE h cs xs m', False.elim⟩
     rw [hE_eq] at hΓg
-    simp only [compileTFlat] at hcomp
+    dsimp only [compileTFlat] at hcomp
     cases hA : emitLoadArgsToRegs (slotOfDepth vs.length) argRegs args with
     | none => simp [hA] at hcomp
     | some cA =>
@@ -622,14 +623,14 @@ private theorem compileTFlat_jnz_wp [Host]
       ∀ k1, WP.IsInfixAt cE Host.prog k1 →
         Eventually (step1 .rv32im Host.exe) finalPost ⟨s', Host.addrOf k1⟩) :
     Eventually (step1 .rv32im Host.exe) finalPost ⟨s, Host.addrOf k0⟩ := by
-  simp only [checkTFlat, Bool.and_eq_true] at hchk
+  dsimp only [checkTFlat] at hchk; simp only [Bool.and_eq_true] at hchk
   dsimp only [denote] at hwp
   cases hdc : denoteArg vs c with
   | none => rw [hdc] at hwp; exact False.elim hwp
   | some c' =>
     rw [hdc] at hwp
     dsimp only [wpAligned] at hwp
-    simp only [compileTFlat] at hcomp
+    dsimp only [compileTFlat] at hcomp
     cases hC : emitLoadArg .t0 .bool c (slotOfDepth vs.length) with
     | none => simp [hC] at hcomp
     | some cC =>
@@ -715,7 +716,7 @@ private theorem compileTFlat_jump_wp [Host]
     | some args' =>
       rw [hll, hda] at hwp
       dsimp only [wpAligned] at hwp
-      simp only [compileTFlat] at hcomp
+      dsimp only [compileTFlat] at hcomp
       cases hlg : listGet? lblStack j with
       | none => simp [hlg] at hcomp
       | some entry =>
@@ -790,7 +791,7 @@ private theorem compileTFlat_ret_wp [Host]
   | some vs'' =>
     rw [hda] at hwp
     dsimp only [wpAligned] at hwp
-    simp only [compileTFlat] at hcomp
+    dsimp only [compileTFlat] at hcomp
     cases hR : emitLoadArgsToRegs (slotOfDepth vs.length) retRegs vs' with
     | none => simp [hR] at hcomp
     | some cR =>
@@ -888,9 +889,9 @@ private theorem compileTFlat_group_wp [Host]
       ∀ k1, WP.IsInfixAt cK Host.prog k1 →
         Eventually (step1 .rv32im Host.exe) finalPost ⟨s, Host.addrOf k1⟩) :
     Eventually (step1 .rv32im Host.exe) finalPost ⟨s, Host.addrOf k0⟩ := by
-  simp only [checkTFlat, Bool.and_eq_true] at hchk
+  dsimp only [checkTFlat] at hchk; simp only [Bool.and_eq_true] at hchk
   dsimp only [denote, wpAligned] at hwp
-  simp only [compileTFlat] at hcomp
+  dsimp only [compileTFlat] at hcomp
   let newEntries := allocBlockLabels fnName vs.length nextLbl sig.length
   let lblStack' := pushTypes newEntries lblStack
   cases hK' : compileTFlat fnName tmpBase numSlots fb k
