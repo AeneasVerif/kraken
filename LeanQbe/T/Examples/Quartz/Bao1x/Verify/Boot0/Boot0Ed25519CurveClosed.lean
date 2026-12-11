@@ -854,6 +854,12 @@ noncomputable def curveBaseContracts_concrete (env : MmioEnv 32) : CurveBaseCont
     bao1xBoot0_fe2625_sub_assign_v2_correct env st frame spBase pA pB stackW aW bW ra
       hPc hSp hA0 hA1 hRa hRaAl hVSp hVA hVB hBA hBB hMem
 
+theorem curveBaseContracts_concrete_memcpyStack (env : MmioEnv 32) :
+    (curveBaseContracts_concrete env).memcpyStack = 4 := by rfl
+
+theorem curveBaseContracts_concrete_subStack (env : MmioEnv 32) :
+    (curveBaseContracts_concrete env).subStack = 44 := by rfl
+
 /-- Zero-assumption instantiation of `SmallOrderContracts`: discharges ALL 4 remaining callees
 (`memset(0, 40)`, `CompletedPoint::as_projective`, `CompletedPoint::as_extended`,
 `FieldElement2625::ct_eq`) directly from `Tier1MemProof` & `Tier1PointsProof`! -/

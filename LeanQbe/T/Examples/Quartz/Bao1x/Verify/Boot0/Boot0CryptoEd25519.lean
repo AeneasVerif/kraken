@@ -13,6 +13,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519MulProof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Tier1Proof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CurveProof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CurveClosed
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519NafProof
 
 /-!
 # Umbrella Module: Bao1x `boot0` Ed25519 / Curve25519 Cryptographic Verification
@@ -44,4 +45,7 @@ targeting the exact pinned `93,296`-byte `bao1x-boot0.img` binary:
   `CurveBaseContracts` & `SmallOrderContracts`, and all 5 zero-assumption Curve25519 group
   operations (`as_projective_niels`, `ProjectivePoint::double`, semantic `is_small_order`, and
   `EdwardsPoint` add/sub `ProjectiveNielsPoint`).
+- `Boot0Ed25519Naf{Base,Proof}`: Zero-assumption machine-code proofs of width-5 NAF
+  (`Scalar::non_adjacent_form(5)`, discharging the sole panic edge in `verify_raw`) and
+  `NafLookupTable5::<ProjectiveNielsPoint>::from` (`[P, 3P, ..., 15P]`).
 -/

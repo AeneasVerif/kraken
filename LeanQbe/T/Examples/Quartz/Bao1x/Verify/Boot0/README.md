@@ -33,7 +33,7 @@ Burned-in Ed25519 root public keys (`0x6000_00bc`, `4 × 36` B):
 
 ---
 
-## Module Inventory (`48` Core Modules + Public Entrypoint)
+## Module Inventory (`50` Core Modules + Public Entrypoint)
 
 | Layer | Module | Role & Headline Theorems |
 | :--- | :--- | :--- |
@@ -74,7 +74,8 @@ Burned-in Ed25519 root public keys (`0x6000_00bc`, `4 × 36` B):
 | | `Boot0Ed25519Mul{Phase1,Proof}.lean` | `1,255`-step `FieldElement2625::mul` (`47` callers) machine-code proof mod `p25519` (`bao1xBoot0_fe2625_mul_mod_p25519`, `fe2625MulCallSpec`) |
 | | `Boot0Ed25519Tier1{Mem,Bytes,Points,}Proof.lean` | Tier-1 `curve25519-dalek` machine-code proofs: `memset`, `memcpy`, `FieldElement2625::to_bytes`, `ct_eq`, `CompletedPoint::{as_projective,as_extended}`, `pow2k`, and `25`-call `pow22501` |
 | | `Boot0Ed25519Curve{Base,Ops,Proof,Closed}.lean` | Curve25519 arithmetic machine-code proofs (`fe2625_reduce63`, full return-to-`ra` `FieldElement2625::{neg,sub_assign}`, zero-assumption `CurveBaseContracts`/`SmallOrderContracts`, and all 5 zero-assumption Curve25519 group ops: `as_projective_niels`, `ProjectivePoint::double`, semantic `is_small_order`, `EdwardsPoint` add/sub `ProjectiveNielsPoint`) |
-| | `Boot0CryptoEd25519.lean` | Clean umbrella re-exporting all Ed25519 / Curve25519 verification modules (`Spec`, `CryptoSym{,V2}`, `CodeProof`, `GatesProof`, `SqProof`, `MulProof`, `Tier1Proof`, `CurveProof`, `CurveClosed`) |
+| | `Boot0Ed25519Naf{Base,Proof}.lean` | Zero-assumption width-5 NAF (`Scalar::non_adjacent_form(5)`, discharging the sole panic edge in `verify_raw`) & `NafLookupTable5::<ProjectiveNielsPoint>::from` (`[P, 3P, ..., 15P]`) machine-code proofs |
+| | `Boot0CryptoEd25519.lean` | Clean umbrella re-exporting all Ed25519 / Curve25519 verification modules (`Spec`, `CryptoSym{,V2}`, `CodeProof`, `GatesProof`, `SqProof`, `MulProof`, `Tier1Proof`, `CurveProof`, `CurveClosed`, `NafProof`) |
 | **Public Auditor Entrypoint** | `Bao1xBoot0EndToEnd.lean` | Unified top-level theorem `bao1xBoot0_v0100_verified_endToEnd` (pinning both official `v0.10.0` `baobit` SHA-512 digests + all silicon/early-init/security/crypto/non-vacuity guarantees), plus `bao1xBoot0_silicon_reset_caveats_and_earlyInit`, `bao1xBoot0_noncrypto_boot_security_endToEnd`, `bao1xBoot0_crypto_kat_ed25519_and_boot1_abi`, `bao1xBoot0_endToEnd_nonvacuity_witness` |
 
 ---
