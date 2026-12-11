@@ -14,10 +14,11 @@ meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.Examples.NativeNumOpt.Bounds
 
 /-!
-# `NumOpt` Amd64 Cert Shard `S05` (`[23..24)`)
+# `NumOpt` Amd64 Cert Shard `S05` (`[25..28)`)
 -/
 
 set_option autoImplicit false
+set_option maxHeartbeats 2000000
 
 namespace LeanQbe.T.Amd64.Examples.NativeNumOpt
 

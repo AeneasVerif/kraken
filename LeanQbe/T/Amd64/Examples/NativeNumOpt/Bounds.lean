@@ -16,9 +16,9 @@ meta import LeanQbe.T.Examples.NumOpt.Src.VerifiedSolver
 /-!
 # Sharded Live Hints & Stack Bounds for `NumOpt` (`NativeNumOpt.Bounds`)
 
-Computes live register-allocation hints (`hints0..hints13`) and reverse-accumulated
-callee stack bounds (`ext0..ext13`) across all `14` slices
-(`47` verified functions) in parallel with zero `*Lemmas*` imports.
+Computes live register-allocation hints (`hints0..hints14`) and reverse-accumulated
+callee stack bounds (`ext0..ext14`) across all `15` slices
+(`53` verified functions) in parallel with zero `*Lemmas*` imports.
 -/
 
 set_option autoImplicit false
@@ -38,8 +38,8 @@ run_cmd do
   let flats : Array TFlatFn :=
     (LeanQbe.T.Examples.NumOpt.Src.VerifiedSolver.bwenVerifiedSolverMod.fns.map fun f =>
       ⟨f.name, f.as, f.rs, reifyFunc f.body⟩).toArray
-  if flats.size != 47 then
-    throwError "NativeNumOpt.Bounds: expected 47 functions, got {flats.size}"
+  if flats.size != 53 then
+    throwError "NativeNumOpt.Bounds: expected 53 functions, got {flats.size}"
   let hintsFn := spillHintsFn x64Isa
   let tasks := flats.map fun tf => Task.spawn fun () =>
     let ef := earlyOptFlat tf
@@ -63,8 +63,8 @@ run_cmd do
     i := i + 1
   let slices : Array (Nat × Nat) :=
     #[
-      (0, 12), (12, 16), (16, 20), (20, 21), (21, 23), (23, 24), (24, 27), (27, 28), (28, 31),
-      (31, 35), (35, 37), (37, 40), (40, 44), (44, 47)]
+      (0, 12), (12, 16), (16, 20), (20, 24), (24, 25), (25, 28), (28, 29), (29, 32), (32, 33),
+      (33, 37), (37, 41), (41, 43), (43, 46), (46, 50), (50, 53)]
   let listHintsTy := Lean.toTypeExpr (List x64Isa.Hints)
   let extElemTy := Lean.toTypeExpr (SigEntry × Nat)
   let tys := mkCertTypes

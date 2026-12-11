@@ -14,7 +14,7 @@ meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.Examples.NativeNumOpt.Bounds
 
 /-!
-# `NumOpt` Amd64 Cert Shard `S04` (`[21..23)`)
+# `NumOpt` Amd64 Cert Shard `S04` (`[24..25)`)
 -/
 
 set_option autoImplicit false

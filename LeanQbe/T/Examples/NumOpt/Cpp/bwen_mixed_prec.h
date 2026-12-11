@@ -733,7 +733,7 @@ static inline f64 bwen_group_conj_hi_x32(const BwenProb *prob,
     f64 norm_hi = f64_sqrt_hi(sq64_hi);
     if (!iv_is_finite(norm_hi) || !(norm_hi <= gw)) {
       /* Tier-3 boundary fallback: tighter abs_s enclosure via bwen_group_conj_hi */
-      return bwen_group_conj_hi(prob, g, beta, theta, out);
+      return bwen_group_conj_hi(prob, g, beta, theta, out, tau_hi);
     }
     return 0.0;
   }
@@ -834,7 +834,7 @@ static inline f64 bwen_group_conj_hi_x32(const BwenProb *prob,
       j = j + 1ULL;
     }
   }
-  return bwen_group_conj_hi(prob, g, beta, theta, out);
+  return bwen_group_conj_hi(prob, g, beta, theta, out, tau_hi);
 }
 
 static inline bool bwen_dual_lower_x32(const BwenProb *prob,

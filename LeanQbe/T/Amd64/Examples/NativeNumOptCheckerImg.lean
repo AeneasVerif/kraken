@@ -22,7 +22,7 @@ meta import LeanQbe.T.Amd64.Examples.NativeNumOpt.CheckerChk0
 meta import LeanQbe.T.Amd64.Examples.NativeNumOpt.CheckerChk1
 
 /-!
-# Closed x86-64 `CodeImage` of `NumOpt.Src.Checker` (`bwen_check_bytes`, 31 fns)
+# Closed x86-64 `CodeImage` of `NumOpt.Src.Checker` (`bwen_check_bytes`, 37 fns)
 -/
 
 set_option autoImplicit false
