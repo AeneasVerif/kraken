@@ -620,6 +620,7 @@ variable {p : Program} [l : Kraken.Layout p] in
 info: ⸨prog|
   tzcnt %rax, %rbx
   lzcnt %rax, %rcx
+  bsf %eax, %ecx
   bsr %eax, %ecx
   popcnt %rax, %rbx
   btcq $3, %rax
@@ -638,6 +639,7 @@ info: ⸨prog|
 #check ⸨prog|
   tzcnt %rax, %rbx
   lzcnt %rax, %rcx
+  bsf %eax, %ecx
   bsr %eax, %ecx
   popcnt %rax, %rbx
   btcq $3, %rax
