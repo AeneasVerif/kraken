@@ -10,7 +10,7 @@
  *      max_i |X_ij| is outside [2^-60, 2^60] (100% exact IEEE-754 scaling).
  *   2. Single-Pass Fused `bwen_build_x32_cache` computing X_f32[n*p],
  *      col_scale[p], col_norm2[p], col_norm_hi[p], cn32_hi[p], delta_hi[p].
- *   3. Theorem 1 (`iv_dot_norm_f64`) & Theorem 2 (`iv_dot_x32_f64`) outward-
+ *   3. Theorem 1 (`bwen_iv_dot_norm_f64`) & Theorem 2 (`iv_dot_x32_f64`) outward-
  *      rounded enclosures with AVX2 `_mm256_cvtps_pd` + `_mm256_fmadd_pd`.
  *   4. 3-Phase Mixed-Precision Stage-1 Solver (`bwen_solve_mixed_f32`) with
  *      f64 residual/beta/Anderson/Gram, f64 active-set polish on |W| << p,
@@ -509,12 +509,12 @@ static inline void bwen_axpy_x32_f64(f64 *dst, const float *x32,
 }
 
 /* ============================================================================
- * Theorem 1 (`iv_dot_norm_f64`) & Theorem 2 (`iv_dot_x32_f64`) Enclosures
+ * Theorem 1 (`bwen_iv_dot_norm_f64`) & Theorem 2 (`iv_dot_x32_f64`) Enclosures
  * ============================================================================ */
 
-static inline bool iv_dot_norm_f64(const f64 *a, const f64 *b, u64 n,
-                                   f64 ca_hi, f64 cb_hi,
-                                   f64 *lo_out, f64 *hi_out) {
+static inline bool bwen_iv_dot_norm_f64(const f64 *a, const f64 *b, u64 n,
+                                        f64 ca_hi, f64 cb_hi,
+                                        f64 *lo_out, f64 *hi_out) {
   if (n == 0ULL) {
     *lo_out = 0.0;
     *hi_out = 0.0;
@@ -621,9 +621,9 @@ static inline f64 bwen_group_conj_hi_x32(const BwenProb *prob,
         if (stats != NULL) {
           stats->f64_fallback_cols = stats->f64_fallback_cols + 1ULL;
         }
-        if (!iv_dot_norm_f64(prob->X + j * n, theta, n,
-                             cache->col_norm_hi[j], tau_hi,
-                             &out->tmp_lo, &out->tmp_hi)) {
+        if (!bwen_iv_dot_norm_f64(prob->X + j * n, theta, n,
+                                  cache->col_norm_hi[j], tau_hi,
+                                  &out->tmp_lo, &out->tmp_hi)) {
           return iv_pinf();
         }
         f64 cj = bwen_coord_conj_hi_p(prob, j, out->tmp_lo, out->tmp_hi);
@@ -715,9 +715,9 @@ static inline f64 bwen_group_conj_hi_x32(const BwenProb *prob,
         if (stats != NULL) {
           stats->f64_fallback_cols = stats->f64_fallback_cols + 1ULL;
         }
-        if (!iv_dot_norm_f64(prob->X + j * n, theta, n,
-                             cache->col_norm_hi[j], tau_hi,
-                             &out->tmp_lo, &out->tmp_hi)) {
+        if (!bwen_iv_dot_norm_f64(prob->X + j * n, theta, n,
+                                  cache->col_norm_hi[j], tau_hi,
+                                  &out->tmp_lo, &out->tmp_hi)) {
           return iv_pinf();
         }
         f64 sp = f64_sub_hi(out->tmp_hi, prob->lam_pos[j]);
@@ -798,9 +798,9 @@ static inline f64 bwen_group_conj_hi_x32(const BwenProb *prob,
         if (stats != NULL) {
           stats->f64_fallback_cols = stats->f64_fallback_cols + 1ULL;
         }
-        if (!iv_dot_norm_f64(prob->X + j * n, theta, n,
-                             cache->col_norm_hi[j], tau_hi,
-                             &out->tmp_lo, &out->tmp_hi)) {
+        if (!bwen_iv_dot_norm_f64(prob->X + j * n, theta, n,
+                                  cache->col_norm_hi[j], tau_hi,
+                                  &out->tmp_lo, &out->tmp_hi)) {
           return iv_pinf();
         }
         f64 sp = f64_sub_hi(out->tmp_hi, prob->lam_pos[j]);

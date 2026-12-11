@@ -693,6 +693,112 @@ theorem lane_vecF64OfList : ∀ (k : Nat) (ys : List (BitVec 64)) (i : Nat),
       simp only [List.getD_eq_getElem?_getD, List.getElem?_drop]
       congr 2; omega
 
+/-- Lane extraction from a flattened `vecF64ToList`. -/
+theorem vecF64ToList_getD {d l : Nat} {v : Val (Ty.vec d f64)} (hl : l < 2 ^ d) :
+    (vecF64ToList d v).getD l 0#64 = lane d v l := by
+  have h := lane_vecF64OfList d (vecF64ToList d v) l hl
+  rw [vecF64OfList_toList] at h
+  exact h.symm
+
+/-- Lane extraction from a sliced `array64` vector load. -/
+theorem lane_vecF64OfList_slice {d i l : Nat} {xs : List (BitVec 64)}
+    (_hi : i + 2 ^ d ≤ xs.length) (hl : l < 2 ^ d) :
+    lane d (vecF64OfList d ((xs.drop i).take (2 ^ d))) l = xs.getD (i + l) 0#64 := by
+  rw [lane_vecF64OfList d _ l hl]
+  simp only [List.getD_eq_getElem?_getD, List.getElem?_take_of_lt hl, List.getElem?_drop]
+
+/-- `getD` characterization after `stepStoreVecF64` repacks an `array64` slice. -/
+theorem array64_splice_vecF64_getD {d i idx : Nat} {xs : List (BitVec 64)}
+    {v : Val (Ty.vec d f64)}
+    (hi : i + 2 ^ d ≤ xs.length) (_hidx : idx < xs.length) :
+    (xs.take i ++ vecF64ToList d v ++ xs.drop (i + 2 ^ d)).getD idx 0#64 =
+      if i ≤ idx ∧ idx < i + 2 ^ d then lane d v (idx - i) else xs.getD idx 0#64 := by
+  have hlen1 : (xs.take i).length = i := by
+    rw [List.length_take]
+    exact Nat.min_eq_left (Nat.le_trans (Nat.le_add_right i (2 ^ d)) hi)
+  have hlen2 : (vecF64ToList d v).length = 2 ^ d := vecF64ToList_length d v
+  have hlen12 : (xs.take i ++ vecF64ToList d v).length = i + 2 ^ d := by
+    rw [List.length_append, hlen1, hlen2]
+  by_cases hmid : i ≤ idx ∧ idx < i + 2 ^ d
+  · simp only [hmid, and_self, ↓reduceIte]
+    rw [List.getD_eq_getElem?_getD, List.getElem?_append_left (by omega),
+      List.getElem?_append_right (by omega), hlen1, ← List.getD_eq_getElem?_getD]
+    exact vecF64ToList_getD (by omega)
+  · simp only [hmid, ↓reduceIte]
+    by_cases hlo : idx < i
+    · rw [List.getD_eq_getElem?_getD, List.getElem?_append_left (by omega),
+        List.getElem?_append_left (by omega), List.getElem?_take_of_lt hlo,
+        ← List.getD_eq_getElem?_getD]
+    · have hhi : i + 2 ^ d ≤ idx := by omega
+      rw [List.getD_eq_getElem?_getD, List.getElem?_append_right (by omega), hlen12,
+        List.getElem?_drop, ← List.getD_eq_getElem?_getD]
+      congr 1; omega
+
+/-- Arbitrary power-of-2 stride mask: `n &&& ~~~(2^k - 1) = n - n % 2^k`. -/
+theorem bv64_and_not_pow2_sub1_toNat (k : Nat) (hk : k ≤ 63) (n : BitVec 64) :
+    (n &&& ~~~(BitVec.ofNat 64 (2 ^ k - 1))).toNat = n.toNat - n.toNat % 2 ^ k := by
+  have hdiv : n.toNat - n.toNat % 2 ^ k = (n.toNat >>> k) <<< k := by
+    rw [Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow]
+    have := Nat.div_add_mod n.toNat (2 ^ k)
+    rw [Nat.mul_comm] at this; omega
+  rw [hdiv]
+  apply Nat.eq_of_testBit_eq
+  intro j
+  rw [BitVec.testBit_toNat, BitVec.getLsbD_and, BitVec.getLsbD_not,
+    BitVec.getLsbD_ofNat, Nat.testBit_shiftLeft, Nat.testBit_shiftRight,
+    Nat.testBit_two_pow_sub_one]
+  by_cases hj : j < 64
+  · simp only [hj, decide_true, Bool.true_and]
+    rw [← BitVec.testBit_toNat]
+    by_cases hjk : k ≤ j
+    · have hnotlt : ¬(j < k) := by omega
+      simp [hjk, hnotlt, Nat.add_sub_cancel' hjk]
+    · have hlt : j < k := by omega
+      simp [hjk, hlt]
+  · have hge : 64 ≤ j := by omega
+    have hnTest : n.toNat.testBit j = false :=
+      Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le n.isLt (Nat.pow_le_pow_right (by decide) hge))
+    have hkj : k ≤ j := by omega
+    simp only [hj, decide_false, Bool.false_and, Bool.and_false, hkj, decide_true, Bool.true_and]
+    rw [Nat.add_sub_cancel' hkj, hnTest]
+
+/-- Arbitrary power-of-2 stride loop measure step (generalizes `bv64_measure_sub4`). -/
+theorem bv64_measure_sub_pow2 {k : Nat} {x : BitVec 64} {n : Nat}
+    (hk : k ≤ 63) (hlt : x.toNat < n - n % 2 ^ k) (hmod : x.toNat % 2 ^ k = 0)
+    (hn : n < 2 ^ 64) :
+    (x + BitVec.ofNat 64 (2 ^ k)).toNat = x.toNat + 2 ^ k ∧
+    x.toNat + 2 ^ k ≤ n ∧
+    (n - n % 2 ^ k) - (x + BitVec.ofNat 64 (2 ^ k)).toNat < (n - n % 2 ^ k) - x.toNat ∧
+    (x + BitVec.ofNat 64 (2 ^ k)).toNat ≤ n - n % 2 ^ k ∧
+    (x + BitVec.ofNat 64 (2 ^ k)).toNat % 2 ^ k = 0 := by
+  have hpowPos : 0 < 2 ^ k := Nat.two_pow_pos k
+  have hpowLt : 2 ^ k < 2 ^ 64 := Nat.pow_lt_pow_right (by decide) (by omega)
+  have hmodN : (n - n % 2 ^ k) % 2 ^ k = 0 := by
+    have := Nat.div_add_mod n (2 ^ k)
+    have heq : n - n % 2 ^ k = 2 ^ k * (n / 2 ^ k) := by omega
+    rw [heq, Nat.mul_mod_right]
+  have hle : x.toNat + 2 ^ k ≤ n - n % 2 ^ k := by
+    have hx : x.toNat = 2 ^ k * (x.toNat / 2 ^ k) := by
+      have := Nat.div_add_mod x.toNat (2 ^ k); omega
+    have hm : n - n % 2 ^ k = 2 ^ k * ((n - n % 2 ^ k) / 2 ^ k) := by
+      have := Nat.div_add_mod (n - n % 2 ^ k) (2 ^ k); omega
+    have hdivLt : x.toNat / 2 ^ k < (n - n % 2 ^ k) / 2 ^ k := by
+      match Nat.lt_or_ge (x.toNat / 2 ^ k) ((n - n % 2 ^ k) / 2 ^ k) with
+      | .inl h => exact h
+      | .inr hge =>
+        have : 2 ^ k * ((n - n % 2 ^ k) / 2 ^ k) ≤ 2 ^ k * (x.toNat / 2 ^ k) :=
+          Nat.mul_le_mul_left (2 ^ k) hge
+        omega
+    have : 2 ^ k * (x.toNat / 2 ^ k + 1) ≤ 2 ^ k * ((n - n % 2 ^ k) / 2 ^ k) :=
+      Nat.mul_le_mul_left (2 ^ k) hdivLt
+    rw [Nat.mul_add, Nat.mul_one] at this
+    omega
+  have hadd : (x + BitVec.ofNat 64 (2 ^ k)).toNat = x.toNat + 2 ^ k := by
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hpowLt,
+      Nat.mod_eq_of_lt (by omega)]
+  refine ⟨hadd, by omega, by rw [hadd]; omega, by rw [hadd]; omega, ?_⟩
+  rw [hadd, Nat.add_mod, hmod, Nat.mod_self, Nat.add_zero, Nat.zero_mod]
+
 theorem vecF64_size : ∀ k : Nat, (Ty.vec k f64).size = 64 * 2 ^ k
   | 0 => rfl
   | k + 1 => by simp only [Ty.size, vecF64_size k]; omega
