@@ -67,37 +67,6 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.Timers
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.SysCtrl
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
 
-/-! ## 0. Local 1-Bit / BitVec Helpers -/
-
-private theorem bv1_and_eq_one_iff (a b : BitVec 1) :
-    (a &&& b) = 1#1 ↔ a = 1#1 ∧ b = 1#1 := by
-  rcases bv1_cases a with rfl | rfl <;> rcases bv1_cases b with rfl | rfl <;> decide
-
-private theorem bv1_or_eq_zero_iff (a b : BitVec 1) :
-    (a ||| b) = 0#1 ↔ a = 0#1 ∧ b = 0#1 := by
-  rcases bv1_cases a with rfl | rfl <;> rcases bv1_cases b with rfl | rfl <;> decide
-
-private theorem bv1_not_eq_one_iff (a : BitVec 1) :
-    BitVec.ofBool (a == 0#1) = 1#1 ↔ a = 0#1 := by
-  rcases bv1_cases a with rfl | rfl <;> decide
-
-private theorem bv1_ofBool_eq_one_iff (p : Bool) :
-    BitVec.ofBool p = 1#1 ↔ p = true := by
-  cases p <;> decide
-
-private theorem bv1_not_self (a : BitVec 1) :
-    BitVec.ofBool (a == 0#1) = ~~~a := by
-  rcases bv1_cases a with rfl | rfl <;> decide
-
-private theorem bv1_eq_zero_iff_ne_one (a : BitVec 1) : a = 0#1 ↔ a ≠ 1#1 := by
-  rcases bv1_cases a with rfl | rfl <;> decide
-
-private theorem qne_eq_one_iff {w : Nat} (a b : BitVec w) :
-    BitVec.ofBool (BitVec.ofBool (a == b) == 0#1) = 1#1 ↔ a ≠ b := by
-  by_cases h : a = b
-  · subst h; simp
-  · simp [beq_false_of_ne h, h]
-
 /-! ## 1. `Timers`: Live `cramsoc_timer` & `d11ctime` Datasheet Specs -/
 
 /-- **`cramsoc_timer` Countdown, Reload & Disable-Hold Spec:**

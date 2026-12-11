@@ -37,15 +37,6 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants Rv32IsaSpec CoreInv CoreB
 
 /-! ## 1. BitVec, Byte-Extraction & Unmasked SRAM Helpers -/
 
-private theorem bv1_or_eq_one_iff (a b : BitVec 1) : (a ||| b) = 1#1 ↔ a = 1#1 ∨ b = 1#1 := by
-  rcases bv1_cases a with rfl | rfl <;> rcases bv1_cases b with rfl | rfl <;> decide
-private theorem bv1_or_eq_zero_iff (a b : BitVec 1) : (a ||| b) = 0#1 ↔ a = 0#1 ∧ b = 0#1 := by
-  rcases bv1_cases a with rfl | rfl <;> rcases bv1_cases b with rfl | rfl <;> decide
-private theorem bv1_not_eq_zero_iff (a : BitVec 1) : BitVec.ofBool (a == 0#1) = 0#1 ↔ a = 1#1 := by
-  rcases bv1_cases a with rfl | rfl <;> decide
-private theorem bv1_double_not (a : BitVec 1) :
-    BitVec.ofBool (BitVec.ofBool (a == 0#1) == 0#1) = a := by
-  rcases bv1_cases a with rfl | rfl <;> decide
 private theorem bv_append_toNat {m n : Nat} (x : BitVec m) (y : BitVec n) :
     (x ++ y).toNat = x.toNat * 2 ^ n + y.toNat := by
   rw [BitVec.toNat_append, ← Nat.shiftLeft_add_eq_or_of_lt y.isLt, Nat.shiftLeft_eq]
@@ -398,41 +389,6 @@ theorem icacheNext_postFlush_eqs (inp : ICache.ICacheNextModIn.interp)
 
 /-! ## 3. O(N) DAG-Preserving `ICacheStepView` (`stepCpuAclk_icacheView`) -/
 
-private theorem qLet {tx t : QType} {nm : String} {a : QExpr QType.interp QType.interpFn tx}
-    {body : tx.interp → QEExpr QType.interp QType.interpFn t} {P : t.interp → Prop}
-    (h : ∀ x, x = a.interp → P (body x).interp) : P (QEExpr.letE nm a body).interp := h _ rfl
-private theorem qBind {tx t : QType} {nm : String} {a : QEExpr QType.interp QType.interpFn tx}
-    {body : tx.interp → QEExpr QType.interp QType.interpFn t} {P : t.interp → Prop}
-    (h : ∀ x, x = a.interp → P (body x).interp) : P (QEExpr.bind nm a body).interp := h _ rfl
-private theorem qUpd {t t2 : QType} {nm : String} {p : QPath}
-    {idx : QExpr QType.interp QType.interpFn p.indices}
-    {s : QExpr QType.interp QType.interpFn (p.plug t)} {v : QExpr QType.interp QType.interpFn t}
-    {body : (p.plug t).interp → QEExpr QType.interp QType.interpFn t2} {P : t2.interp → Prop}
-    (h : ∀ x, x = v.interp → ∀ u, u = p.upd s.interp idx.interp (fun _ => x) → P (body u).interp) :
-    P (QEExpr.bind nm (QEExpr.upd p idx s v) body).interp := h _ rfl _ rfl
-private theorem qSL {tx t : QType} {nm : String} {a : QExpr QType.interp QType.interpFn tx}
-    {b : tx.interp → QEExpr QType.interp QType.interpFn t} {P : t.interp → Prop}
-    (h : ∀ x, P (b x).interp) : P (QEExpr.letE nm a b).interp := h a.interp
-private theorem qSB {tx t : QType} {nm : String} {a : QEExpr QType.interp QType.interpFn tx}
-    {b : tx.interp → QEExpr QType.interp QType.interpFn t} {P : t.interp → Prop}
-    (h : ∀ x, P (b x).interp) : P (QEExpr.bind nm a b).interp := h a.interp
-private theorem qseq_bind_pairL_eq {In State Out : QType} (m : QSeqModule In State Out)
-    (st : State.interp) (arg : QEExpr QType.interp QType.interpFn In) :
-    (QExpr.get (QPath.hole.pairL Out) (QExpr.var (QEExpr.bind "anf_elem" arg (fun anf_elem =>
-      QEExpr.ret (QExpr.call (m.step QType.interp QType.interpFn).interp
-        (QExpr.binop QBinop.mkPair (QExpr.var st) (QExpr.var anf_elem))))).interp)
-      QExpr.tt).interp = (m.stepFn st arg.interp).1 := rfl
-private theorem qcomb_bind_eq {In Out : QType} (m : QCombModule In Out)
-    (arg : QEExpr QType.interp QType.interpFn In) :
-    (QEExpr.bind "anf_elem" arg (fun anf_elem => QEExpr.ret (QExpr.call
-      (m.body QType.interp QType.interpFn).interp (QExpr.var anf_elem)))).interp =
-      m.eval arg.interp := rfl
-private theorem qfns_bind_eq {In Out : QType}
-    (f : ∀ (var : QType → Type) (fn : QType → QType → Type), QFns var fn In Out)
-    (arg : QEExpr QType.interp QType.interpFn In) :
-    (QEExpr.bind "anf_elem" arg (fun anf_elem => QEExpr.ret (QExpr.call
-      (f QType.interp QType.interpFn).interp (QExpr.var anf_elem)))).interp =
-      evalQFns f arg.interp := rfl
 private theorem qFetchStep_modIn_eq (ft : Fetch.FetchState.interp) (x : Fetch.FetchModIn.interp)
     (r : BitVec 1) (rv : BitVec 32) (h1 : x.1 = r) (h2 : x.2.1 = rv) :
     (Fetch.qFetchStep.stepFn ft x).1 = (Fetch.qFetchStep.stepFn ft (r, rv, x.2.2.1, ())).1 := by
