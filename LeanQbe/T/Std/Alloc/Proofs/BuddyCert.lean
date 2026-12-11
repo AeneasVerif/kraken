@@ -179,127 +179,6 @@ private theorem large_meta_of_liveAt {st : HeapState} {h poolBase : BitVec 64} {
       · nomatch hlive
     · rw [ite_eq_right hsl] at hlive; nomatch hlive
 
-/-- Right-to-left sum bound: total `pageFree` + `pageLarge` spans never exceed `pages.length`. -/
-private theorem free_plus_large_le_length {pages : List C0PageMeta} (hbw : PagesBlockWf pages)
-    {pidx : Nat} (hp : pidx < pages.length) (hlg : (pages.getD pidx default).state = pageLarge) :
-    freePagesCount pages + (pages.getD pidx default).run_pages.toNat ≤ pages.length := by
-  let w : C0PageMeta → Nat := fun pm =>
-    if pm.state = pageFree then 1 <<< pm.sc_or_ord.toNat
-    else if pm.state = pageLarge then pm.run_pages.toNat
-    else 0
-  have hw_int : ∀ pm : C0PageMeta, pm.state = pageInterior → w pm = 0 := fun pm hi => by
-    dsimp only [w]
-    rw [ite_eq_right (by rw [hi]; decide), ite_eq_right (by rw [hi]; decide)]
-  have hdrop_skip : ∀ (i k : Nat), i < k → k ≤ pages.length →
-      (∀ j, i < j → j < k → (pages.getD j default).state = pageInterior) →
-      ∀ hi : i < pages.length,
-      ((pages.drop i).map w).sum = w (pages.getD i default) + ((pages.drop k).map w).sum := by
-    intro i k hik hkle hint hi
-    have hstep : ∀ d, i + 1 + d ≤ k →
-        ((pages.drop (i + 1)).map w).sum =
-          ((pages.drop (i + 1 + d)).map w).sum := by
-      intro d
-      induction d with
-      | zero => intro _; simp
-      | succ d ih =>
-        intro hd
-        have hlt_j : i + 1 + d < pages.length := by omega
-        have hdrop_eq : pages.drop (i + 1 + d) =
-            pages[i + 1 + d]'hlt_j :: pages.drop (i + 1 + d + 1) :=
-          List.drop_eq_getElem_cons hlt_j
-        have h_int : (pages[i + 1 + d]'hlt_j).state = pageInterior := by
-          rw [← getD_eq_getElem_pm pages hlt_j]; exact hint (i + 1 + d) (by omega) (by omega)
-        rw [ih (by omega), hdrop_eq, List.map_cons, List.sum_cons, hw_int _ h_int, Nat.zero_add]
-        have : i + 1 + (d + 1) = i + 1 + d + 1 := by omega
-        rw [this]
-    have hd_eq := hstep (k - (i + 1)) (by omega)
-    have hidx : i + 1 + (k - (i + 1)) = k := by omega
-    rw [hidx] at hd_eq
-    rw [List.drop_eq_getElem_cons hi, List.map_cons, List.sum_cons,
-      ← getD_eq_getElem_pm pages hi, hd_eq]
-  have hbound_drop : ∀ d, d ≤ pages.length →
-      ((pages.drop (pages.length - d)).map w).sum ≤ d := by
-    intro d
-    refine Nat.strongRecOn d ?_
-    intro d ih hdle
-    cases d with
-    | zero => simp
-    | succ d' =>
-      let i := pages.length - (d' + 1)
-      have hi : i < pages.length := by omega
-      have hbw_i := hbw i hi
-      by_cases hfr : (pages.getD i default).state = pageFree
-      · have hfb := hbw_i.2.1 hfr
-        have hsp_pos : 0 < 1 <<< (pages.getD i default).sc_or_ord.toNat := by
-          rw [shiftLeft_one_eq_pow]; exact Nat.two_pow_pos _
-        let sp := 1 <<< (pages.getD i default).sc_or_ord.toNat
-        have hskip := hdrop_skip i (i + sp) (by omega) hfb.2.2.1 hfb.2.2.2 hi
-        have hwi : w (pages.getD i default) = sp := by dsimp only [w]; rw [ite_eq_left hfr]
-        have hrec := ih (pages.length - (i + sp)) (by omega) (by omega)
-        have hidx : pages.length - (pages.length - (i + sp)) = i + sp := by omega
-        rw [hidx] at hrec
-        change ((pages.drop i).map w).sum ≤ d' + 1
-        rw [hskip, hwi]; omega
-      · by_cases hlg_i : (pages.getD i default).state = pageLarge
-        · have hlb := hbw_i.2.2.1 hlg_i
-          let sp := (pages.getD i default).run_pages.toNat
-          have hskip := hdrop_skip i (i + sp) (by omega) hlb.2.1 hlb.2.2 hi
-          have hwi : w (pages.getD i default) = sp := by
-            dsimp only [w]; rw [ite_eq_right hfr, ite_eq_left hlg_i]
-          have hrec := ih (pages.length - (i + sp)) (by omega) (by omega)
-          have hidx : pages.length - (pages.length - (i + sp)) = i + sp := by omega
-          rw [hidx] at hrec
-          change ((pages.drop i).map w).sum ≤ d' + 1
-          rw [hskip, hwi]; omega
-        · have hwi : w (pages.getD i default) = 0 := by
-            dsimp only [w]; rw [ite_eq_right hfr, ite_eq_right hlg_i]
-          have hrec := ih d' (by omega) (by omega)
-          have hidx : pages.length - d' = i + 1 := by omega
-          rw [hidx] at hrec
-          change ((pages.drop i).map w).sum ≤ d' + 1
-          rw [List.drop_eq_getElem_cons hi, List.map_cons, List.sum_cons,
-            ← getD_eq_getElem_pm pages hi, hwi, Nat.zero_add]
-          omega
-  have htot := hbound_drop pages.length (Nat.le_refl _)
-  rw [Nat.sub_self, List.drop_zero] at htot
-  have hle_sum : ∀ (xs : List C0PageMeta),
-      (xs.map fun pm => if pm.state = pageFree then 1 <<< pm.sc_or_ord.toNat else 0).sum ≤
-        (xs.map w).sum := by
-    intro xs
-    induction xs with
-    | nil => simp
-    | cons x xs ih =>
-      simp only [List.map_cons, List.sum_cons]
-      have hx : (if x.state = pageFree then 1 <<< x.sc_or_ord.toNat else 0) ≤ w x := by
-        dsimp only [w]; split <;> omega
-      omega
-  have hsplit : pages = pages.take pidx ++ [pages[pidx]'hp] ++ pages.drop (pidx + 1) := by
-    have h1 := List.take_append_drop pidx pages
-    rw [List.drop_eq_getElem_cons hp] at h1
-    rw [List.append_assoc]; exact h1.symm
-  have hnf_p : (pages[pidx]'hp).state ≠ pageFree := by
-    rw [← getD_eq_getElem_pm pages hp, hlg]; decide
-  have hw_p : w (pages[pidx]'hp) = (pages.getD pidx default).run_pages.toNat := by
-    rw [← getD_eq_getElem_pm pages hp]; dsimp only [w]
-    rw [ite_eq_right (by rw [hlg]; decide), ite_eq_left hlg]
-  have hfc_eq : freePagesCount pages =
-      ((pages.take pidx).map fun pm =>
-        if pm.state = pageFree then 1 <<< pm.sc_or_ord.toNat else 0).sum +
-      ((pages.drop (pidx + 1)).map fun pm =>
-        if pm.state = pageFree then 1 <<< pm.sc_or_ord.toNat else 0).sum := by
-    unfold freePagesCount
-    conv => lhs; rw [hsplit]
-    simp only [List.map_append, List.sum_append, List.map_singleton, List.sum_singleton,
-      ite_eq_right hnf_p, Nat.add_zero]
-  have htot_eq : (pages.map w).sum =
-      ((pages.take pidx).map w).sum + (pages.getD pidx default).run_pages.toNat +
-      ((pages.drop (pidx + 1)).map w).sum := by
-    conv => lhs; rw [hsplit]
-    simp only [List.map_append, List.sum_append, List.map_singleton, List.sum_singleton, hw_p]
-  have h1 := hle_sum (pages.take pidx)
-  have h2 := hle_sum (pages.drop (pidx + 1))
-  omega
-
 /-- Freeing any live `PAGE_LARGE` block `(pidx, ord)` restores `Wf` and erases `pageAddr pidx`. -/
 public theorem c0_buddy_free_large_sound {h poolBase : BitVec 64} {poolCap : Nat}
     {st : HeapState} {pidx ord : BitVec 32} {R : Mem 64 → Prop} {m : Mem 64}
@@ -353,8 +232,13 @@ public theorem c0_buddy_free_large_sound {h poolBase : BitVec 64} {poolCap : Nat
       · rw [getD_set_ne_pm st.pages hne pmInt]; exact hine
       · rw [getD_set_ne_pm st.pages hne pmInt]; exact hispan
   have hfp_le : st.hdr.free_pages.toNat + (1 <<< ord.toNat) ≤ st.numPages := by
-    have hle := free_plus_large_le_length hbw hp_len hlg
-    rw [hfp, ← hrp, ← hplen]; exact hle
+    have hle := free_plus_nonfree_le_length hbw hp_len (Or.inl hlg)
+    have hsp : blockSpan (st.pages.getD pidx.toNat default) =
+        (st.pages.getD pidx.toNat default).run_pages.toNat := by
+      unfold blockSpan
+      have hnf : (st.pages.getD pidx.toNat default).state ≠ pageFree := by rw [hlg]; decide
+      rw [ite_eq_right hnf, ite_eq_left hlg]
+    rw [hfp, ← hrp, ← hplen, ← hsp]; exact hle
   exact c0_buddy_free_sound (h, pidx, ord, ()) m Q X
     ⟨poolBase, poolCap, st, fun _ => False, R, hlay, hbm, hnob, hfp, hord, halign, hbound, hfp_le,
       Or.inr ⟨hlg, hrp⟩, hunc0, hcov0, hm,

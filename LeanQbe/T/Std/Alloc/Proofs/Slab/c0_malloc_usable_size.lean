@@ -35,15 +35,6 @@ open LeanQbe.T.Std.Alloc.Spec.Slab
 open LeanQbe.T.Std.Alloc.Proofs.Lib
 open scoped LeanQbe.T.FC
 
-private theorem bv8_state_eq_of_sw32 {x : BitVec 8} {k : Nat} (hk : k < 256)
-    (heq : BitVec.setWidth 32 x = BitVec.ofNat 32 k) : x = BitVec.ofNat 8 k := by
-  apply BitVec.eq_of_toNat_eq
-  have h1 := congrArg BitVec.toNat heq
-  rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide)),
-    Nat.mod_eq_of_lt (by omega)] at h1
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk]; exact h1
-
 public section
 
 /-- Canonical `Γ`-parametric WP soundness proof for `c0_malloc_usable_size`. -/
@@ -71,69 +62,19 @@ theorem c0_malloc_usable_size_wp (Γ : Env)
     have hbm := hwf.2.1
     have hha : h = st.hdrAddr := hlay.2.2.2.2.1
     have hplen := layoutWf_pages_len hlay
-    have hnp_max := layoutWf_numPages_le_max hlay
     have hde := layoutWf_dataEnd_toNat hlay
-    have hm_hdr :
-        (bytes h st.hdr.toBytes ⋆
-         (region st.poolBase st.prefixPad ⋆
-          array (t := i32) (h + 80#64) st.buddyHeads ⋆
-          array (t := i32) (h + 176#64) st.slabHeads ⋆
-          cell (t := i32) (h + 268#64) st.flags ⋆
-          pageMetaArray st.metaAddr st.pages ⋆
-          dataPagesMem st.dataBase st.pages st.pages.length ⋆
-          region st.dataEnd st.tailSlack ⋆ R)) m := by
-      unfold heapMem at hm; rw [← hha] at hm; framecalc using hm
-    clear hm
     by_cases hin : st.dataBase.toNat ≤ p.toNat ∧ p.toNat < st.dataEnd.toNat
     · have hdb_le : st.hdr.data_base.toNat ≤ p.toNat := hin.1
       have hde_gt : p.toNat < st.hdr.data_end.toNat := hin.2
-      have hoff_toNat : (p - st.hdr.data_base).toNat = p.toNat - st.dataBase.toNat :=
-        BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; exact hin.1)
-      have hoff_lt : p.toNat - st.dataBase.toNat < Spec.pageSize * st.numPages := by omega
-      have hpidx_toNat : (BitVec.setWidth 32 ((p - st.hdr.data_base) >>> 12)).toNat =
-          (p.toNat - st.dataBase.toNat) >>> pageShift := by
-        rw [BitVec.toNat_setWidth, BitVec.toNat_ushiftRight, hoff_toNat]
-        have hlt : (p.toNat - st.dataBase.toNat) >>> pageShift < st.numPages := by
-          rw [Nat.shiftRight_eq_div_pow]; unfold pageShift Spec.pageSize at *; omega
-        have hlt' : (p.toNat - st.dataBase.toNat) >>> 12 < 2 ^ 32 := by
-          unfold pageShift at hlt; unfold maxPages at hnp_max; omega
-        rw [Nat.mod_eq_of_lt hlt']; rfl
-      have hpo_toNat : (BitVec.setWidth 32 ((p - st.hdr.data_base) &&& 4095#64)).toNat =
-          (p.toNat - st.dataBase.toNat) &&& pageMask := by
-        rw [BitVec.toNat_setWidth, BitVec.toNat_and, hoff_toNat,
-          show (4095#64 : BitVec 64).toNat = 4095 from rfl]
-        have hlt4096 : (p.toNat - st.dataBase.toNat) &&& 4095 < 4096 := by
-          have : (4095 : Nat) = 2 ^ 12 - 1 := rfl
-          rw [this, Nat.and_two_pow_sub_one_eq_mod]; omega
-        rw [Nat.mod_eq_of_lt (by omega)]; rfl
+      obtain ⟨hpidx_toNat, hpo_toNat, hp_np, hpo_lt, _⟩ := heapState_decode_ptr hlay hin
       let pidxBv := BitVec.setWidth 32 ((p - st.hdr.data_base) >>> (12 : Nat))
       let poBv := BitVec.setWidth 32 ((p - st.hdr.data_base) &&& 4095#64)
-      have hp_np : pidxBv.toNat < st.numPages := by
-        rw [hpidx_toNat, Nat.shiftRight_eq_div_pow]; unfold pageShift Spec.pageSize at *; omega
-      have hp_lt : pidxBv.toNat < st.pages.length := by omega
-      have hpo_lt : poBv.toNat < Spec.pageSize := by
-        rw [hpo_toNat]; unfold pageMask Spec.pageSize
-        have : (4095 : Nat) = 2 ^ 12 - 1 := rfl
-        rw [this, Nat.and_two_pow_sub_one_eq_mod]; omega
+      have hp_np : pidxBv.toNat < st.numPages := hp_np
+      have hp_lt : pidxBv.toNat < st.pages.length := hplen ▸ hp_np
+      have hpo_lt : poBv.toNat < Spec.pageSize := hpo_lt
       have hgd := getD_eq_getElem_pm st.pages hp_lt
-      have hmul_pidx := bv32_sw64_mul48 pidxBv
-      rw [pageMetaArray_split_mul st.metaAddr st.pages pidxBv.toNat hp_lt] at hm_hdr
-      unfold pageMetaCell at hm_hdr
-      have hm_pm :
-          (bytes h st.hdr.toBytes ⋆
-           bytes (st.hdr.meta_ptr + BitVec.setWidth 64 pidxBv * 48#64)
-             (st.pages[pidxBv.toNat]'hp_lt).toBytes ⋆
-           (region st.poolBase st.prefixPad ⋆
-            array (t := i32) (h + 80#64) st.buddyHeads ⋆
-            array (t := i32) (h + 176#64) st.slabHeads ⋆
-            cell (t := i32) (h + 268#64) st.flags ⋆
-            pageMetaArray st.metaAddr (st.pages.take pidxBv.toNat) ⋆
-            pageMetaArray (st.metaAddr + BitVec.ofNat 64 (48 * pidxBv.toNat + 48))
-              (st.pages.drop (pidxBv.toNat + 1)) ⋆
-            dataPagesMem st.dataBase st.pages st.pages.length ⋆
-            region st.dataEnd st.tailSlack ⋆ R)) m := by
-        rw [hmul_pidx]; unfold HeapState.metaAddr at hm_hdr ⊢; framecalc using hm_hdr
-      clear hm_hdr hmul_pidx
+      have hm_pm := heapMem_split_pageMeta (P := R) hha hp_lt hm
+      clear hm
       generalize haMeta : st.hdr.meta_ptr + BitVec.setWidth 64 pidxBv * 48#64 = aMeta at hm_pm
       have hlive_in : st.liveAt p =
           let pm := st.pages.getD pidxBv.toNat default
@@ -154,7 +95,7 @@ theorem c0_malloc_usable_size_wp (Γ : Env)
         · ftactic =>
             rename_i hc_st
             have hlg : (st.pages.getD pidxBv.toNat default).state = pageLarge := by
-              rw [hgd]; exact bv8_state_eq_of_sw32 (by decide) hc_st
+              rw [hgd]; exact (bv8_sw32_eq_iff (by decide)).mp hc_st
             have hpo_ne0 : poBv.toNat ≠ 0 := fun hz => hc (BitVec.eq_of_toNat_eq hz)
             rw [ite_eq_right hp0, hlive_in]; dsimp only
             have hnl : ¬((st.pages.getD pidxBv.toNat default).state = pageLarge ∧
@@ -165,7 +106,7 @@ theorem c0_malloc_usable_size_wp (Γ : Env)
         · ftactic =>
             rename_i hc_st
             have hlg : (st.pages.getD pidxBv.toNat default).state = pageLarge := by
-              rw [hgd]; exact bv8_state_eq_of_sw32 (by decide) hc_st
+              rw [hgd]; exact (bv8_sw32_eq_iff (by decide)).mp hc_st
             have hpo_nat0 : poBv.toNat = 0 := congrArg BitVec.toNat hc
             rw [ite_eq_right hp0, hlive_in]; dsimp only
             rw [ite_eq_left ⟨hlg, hpo_nat0⟩]; dsimp only [Option.getD]
@@ -176,7 +117,7 @@ theorem c0_malloc_usable_size_wp (Γ : Env)
         · ftactic =>
             rename_i hc_st
             have hsl : (st.pages.getD pidxBv.toNat default).state = pageSlab := by
-              rw [hgd]; exact bv8_state_eq_of_sw32 (by decide) hc_st
+              rw [hgd]; exact (bv8_sw32_eq_iff (by decide)).mp hc_st
             have hlg : (st.pages.getD pidxBv.toNat default).state ≠ pageLarge := by
               rw [hsl]; decide
             let scNat := (st.pages.getD pidxBv.toNat default).sc_or_ord.toNat
@@ -196,7 +137,7 @@ theorem c0_malloc_usable_size_wp (Γ : Env)
         · ftactic =>
             rename_i hc_st
             have hsl : (st.pages.getD pidxBv.toNat default).state = pageSlab := by
-              rw [hgd]; exact bv8_state_eq_of_sw32 (by decide) hc_st
+              rw [hgd]; exact (bv8_sw32_eq_iff (by decide)).mp hc_st
             have hlg : (st.pages.getD pidxBv.toNat default).state ≠ pageLarge := by
               rw [hsl]; decide
             let scNat := (st.pages.getD pidxBv.toNat default).sc_or_ord.toNat
@@ -334,7 +275,8 @@ theorem c0_malloc_usable_size_wp (Γ : Env)
               hc (by rw [← hgd, h]; rfl)
             rw [ite_eq_right hp0, hlive_in]; dsimp only
             rw [ite_eq_right (fun h => hlg h.1), ite_eq_right hsl]; rfl
-    · by_cases hlt_db : p.toNat < st.hdr.data_base.toNat
+    · have hm_hdr := heapMem_split_hdr hha hm
+      by_cases hlt_db : p.toNat < st.hdr.data_base.toNat
       · sym =>
           fsteps
           tactic =>

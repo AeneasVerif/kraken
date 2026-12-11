@@ -269,6 +269,34 @@ private theorem Vec.At_to_hdr_region {v buf : BitVec 64} {cap bufCap : Nat}
   rw [hlen] at h1
   exact sep_cast h1 (by ac_rfl)
 
+private theorem vec_memWf_len_facts {buf : BitVec 64} {cap bufCap : Nat} {xs : List (BitVec 64)}
+    (hwf : Vec.MemWf buf cap bufCap xs) :
+    xs.length ≤ cap ∧ cap ≤ vecMaxCap ∧ xs.length < 2 ^ 64 ∧
+      (BitVec.ofNat 64 xs.length).toNat = xs.length := by
+  have hlen_le := hwf.1; have hcap_le := hwf.2.1
+  have h264 : xs.length < 2 ^ 64 := by unfold vecMaxCap at hcap_le; omega
+  exact ⟨hlen_le, hcap_le, h264, bv64_ofNat_toNat_of_lt h264⟩
+
+private theorem vec_idx_split {v buf idx : BitVec 64} {cap bufCap : Nat} {xs : List (BitVec 64)}
+    {R : Mem 64 → Prop} {m : Mem 64}
+    (hwf : Vec.MemWf buf cap bufCap xs) (hlt : idx.toNat < xs.length)
+    (hm : (Vec.At v buf cap bufCap xs ⋆ R) m) :
+    buf ≠ 0#64 ∧ idx * 8#64 = BitVec.ofNat 64 (8 * idx.toNat) ∧
+    (bytes v ({ data := buf, len := BitVec.ofNat 64 xs.length,
+                cap := BitVec.ofNat 64 cap } : C0Vec).toBytes ⋆
+      (cell64 (buf + idx * 8#64) xs[idx.toNat] ⋆
+        (array64 buf (xs.take idx.toNat) ⋆
+         array64 (buf + BitVec.ofNat 64 (8 * idx.toNat + 8)) (xs.drop (idx.toNat + 1)))) ⋆
+      region (buf + BitVec.ofNat 64 (8 * xs.length)) (bufCap - 8 * xs.length) ⋆ R) m := by
+  have hb : buf ≠ 0#64 := fun hb0 => by
+    have hbuf_eq := hwf.2.2; rw [ite_eq_left hb0] at hbuf_eq; rw [hbuf_eq.2.2] at hlt; cases hlt
+  have hmem' := hwf; rcases hmem' with ⟨_, _, hrest⟩; rw [ite_eq_right hb] at hrest
+  rcases hrest with ⟨_, h8c, _, hbb⟩
+  have hmul_eq : idx * 8#64 = BitVec.ofNat 64 (8 * idx.toNat) := bv64_mul8_eq (by omega)
+  unfold Vec.At at hm
+  rw [ite_eq_right hb, array64_split_idx buf xs idx.toNat hlt, ← hmul_eq] at hm
+  exact ⟨hb, hmul_eq, sep_cast hm (by ac_rfl)⟩
+
 public section
 
 /-! ## 2. Function WP Proofs -/
@@ -745,20 +773,12 @@ theorem c0_vec_reserve_wp (Γ : Env) (hRealloc : Γ.Has "c0_realloc" c0ReallocSp
                          | exact sep_cast hm_hdr (by ac_rfl)
              · intro J1 hJ1
                by_cases hcz : cap = 0
-               · sym =>
-                   fsteps
-                   all_goals ftactic =>
-                     first
-                     | exact False.elim (by omega)
-                     | (have : nc0 = 8 := by simp only [nc0, hcz, ↓reduceIte]
-                        rw [this]; exact ⟨rfl, rfl⟩)
-               · sym =>
-                   fsteps
-                   all_goals ftactic =>
-                     first
-                     | exact False.elim (by omega)
-                     | (have : nc0 = cap := by simp only [nc0, hcz, ↓reduceIte]
-                        rw [this]; exact ⟨rfl, rfl⟩))
+               · sym => fsteps; all_goals ftactic => first | exact False.elim (by omega) |
+                   (have h8 : nc0 = 8 := by dsimp only [nc0]; rw [ite_eq_left hcz]
+                    rw [h8]; exact ⟨rfl, rfl⟩)
+               · sym => fsteps; all_goals ftactic => first | exact False.elim (by omega) |
+                   (have hc : nc0 = cap := by dsimp only [nc0]; rw [ite_eq_right hcz]
+                    rw [hc]; exact ⟨rfl, rfl⟩))
 
 /-- WP soundness proof for `c0_vec_push`. -/
 theorem c0_vec_push_wp (Γ : Env) (hReserve : Γ.Has "c0_vec_reserve" c0VecReserveSpec) :
@@ -768,12 +788,8 @@ theorem c0_vec_push_wp (Γ : Env) (hReserve : Γ.Has "c0_vec_reserve" c0VecReser
   rintro ⟨h, v, val, ⟨⟩⟩ m Q X ⟨poolBase, poolCap, live, buf, cap, bufCap, xs, R, hwf, hm, hQ⟩
   unfold Func.wp c0_vec_push_body
   have hmem := hwf.1
-  have hlen_le_cap : xs.length ≤ cap := hmem.1
-  have hcap_le_max : cap ≤ vecMaxCap := hmem.2.1
-  have hlen_264 : xs.length < 2 ^ 64 := by unfold vecMaxCap at hcap_le_max; omega
+  obtain ⟨hlen_le_cap, hcap_le_max, hlen_264, hlen_bv⟩ := vec_memWf_len_facts hmem
   have hcap_264 : cap < 2 ^ 64 := by unfold vecMaxCap at hcap_le_max; omega
-  have hlen_bv : (BitVec.ofNat 64 xs.length).toNat = xs.length :=
-    bv64_ofNat_toNat_of_lt hlen_264
   have hcap_bv : (BitVec.ofNat 64 cap).toNat = cap := bv64_ofNat_toNat_of_lt hcap_264
   have hm_hdr : (bytes v
       ({ data := buf, len := BitVec.ofNat 64 xs.length,
@@ -911,11 +927,8 @@ theorem c0_vec_pop_wp (Γ : Env) :
   dsimp [c0_vec_pop]
   rintro ⟨v, ⟨⟩⟩ m Q X ⟨buf, cap, bufCap, xs, R, hwf, hm, hQ⟩
   unfold Func.wp c0_vec_pop_body
-  have hlen_le : xs.length ≤ cap := hwf.1
-  have hcap_le : cap ≤ vecMaxCap := hwf.2.1
-  have h264 : xs.length < 2 ^ 64 := by unfold vecMaxCap at hcap_le; omega
+  obtain ⟨hlen_le, hcap_le, h264, hlen_bv⟩ := vec_memWf_len_facts hwf
   have hcap_264 : cap < 2 ^ 64 := by unfold vecMaxCap at hcap_le; omega
-  have hlen_bv : (BitVec.ofNat 64 xs.length).toNat = xs.length := bv64_ofNat_toNat_of_lt h264
   by_cases hne : xs = []
   · subst hne
     unfold Vec.At at hm
@@ -974,22 +987,9 @@ theorem c0_vec_get_wp (Γ : Env) :
   dsimp [c0_vec_get]
   rintro ⟨v, idx, ⟨⟩⟩ m Q X ⟨buf, cap, bufCap, xs, R, hwf, hm, hQ⟩
   unfold Func.wp c0_vec_get_body
-  have hlen_le : xs.length ≤ cap := hwf.1
-  have hcap_le : cap ≤ vecMaxCap := hwf.2.1
-  have h264 : xs.length < 2 ^ 64 := by unfold vecMaxCap at hcap_le; omega
-  have hlen_bv : (BitVec.ofNat 64 xs.length).toNat = xs.length := bv64_ofNat_toNat_of_lt h264
+  obtain ⟨hlen_le, hcap_le, h264, hlen_bv⟩ := vec_memWf_len_facts hwf
   by_cases hlt : idx.toNat < xs.length
-  · have hb : buf ≠ 0#64 := fun hb0 => by
-      have hbuf_eq := hwf.2.2; rw [ite_eq_left hb0] at hbuf_eq
-      rw [hbuf_eq.2.2] at hlt; cases hlt
-    have hmem' := hwf
-    rcases hmem' with ⟨_, _, hrest⟩
-    rw [ite_eq_right hb] at hrest
-    rcases hrest with ⟨_, h8c, _, hbb⟩
-    have hmul_eq : idx * 8#64 = BitVec.ofNat 64 (8 * idx.toNat) := bv64_mul8_eq (by omega)
-    unfold Vec.At at hm
-    rw [ite_eq_right hb, array64_split_idx buf xs idx.toNat hlt] at hm
-    rw [← hmul_eq] at hm
+  · obtain ⟨hb, hmul_eq, hm⟩ := vec_idx_split hwf hlt hm
     sym =>
       fsteps
       all_goals ftactic =>
@@ -1013,23 +1013,10 @@ theorem c0_vec_set_wp (Γ : Env) :
   dsimp [c0_vec_set]
   rintro ⟨v, idx, val, ⟨⟩⟩ m Q X ⟨buf, cap, bufCap, xs, R, hwf, hm, hQ⟩
   unfold Func.wp c0_vec_set_body
-  have hlen_le : xs.length ≤ cap := hwf.1
-  have hcap_le : cap ≤ vecMaxCap := hwf.2.1
-  have h264 : xs.length < 2 ^ 64 := by unfold vecMaxCap at hcap_le; omega
-  have hlen_bv : (BitVec.ofNat 64 xs.length).toNat = xs.length := bv64_ofNat_toNat_of_lt h264
+  obtain ⟨hlen_le, hcap_le, h264, hlen_bv⟩ := vec_memWf_len_facts hwf
   by_cases hlt : idx.toNat < xs.length
-  · have hb : buf ≠ 0#64 := fun hb0 => by
-      have hbuf_eq := hwf.2.2; rw [ite_eq_left hb0] at hbuf_eq
-      rw [hbuf_eq.2.2] at hlt; cases hlt
-    have hmem' := hwf
-    rcases hmem' with ⟨_, _, hrest⟩
-    rw [ite_eq_right hb] at hrest
-    rcases hrest with ⟨_, h8c, _, hbb⟩
-    have hmul_eq : idx * 8#64 = BitVec.ofNat 64 (8 * idx.toNat) := bv64_mul8_eq (by omega)
+  · obtain ⟨hb, hmul_eq, hm⟩ := vec_idx_split hwf hlt hm
     have hdec : decide (idx.toNat < xs.length) = true := decide_eq_true hlt
-    unfold Vec.At at hm
-    rw [ite_eq_right hb, array64_split_idx buf xs idx.toNat hlt] at hm
-    rw [← hmul_eq] at hm
     sym =>
       fsteps
       all_goals ftactic =>
