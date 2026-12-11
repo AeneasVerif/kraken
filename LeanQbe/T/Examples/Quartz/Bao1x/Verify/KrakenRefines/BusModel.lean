@@ -1148,15 +1148,8 @@ theorem coreCleanPins_feedCoreBusEnv (env : Bao1xBusEnvState) (inp : Core.CpuAcl
     CoreCleanPins (feedCoreBusEnv env inp) ↔ CoreCleanPins inp :=
   Iff.rfl
 
-/-- Unpack a `11,548`-FF silicon flop vector `a` back to structured `Baochip1xState.interp` via
-any bijective register map `hBij : BijectiveRMap Baochip1xState.size rmap` and optional per-flop
-polarity inversion `invBit` (zero `hCert` / `AuditCaveats` / `Kraken`). -/
-abbrev unpackSiliconState
-    {rmap : Fin Baochip1xState.size → Fin Baochip1xState.size}
-    (hBij : BijectiveRMap Baochip1xState.size rmap)
-    (invBit : Fin Baochip1xState.size → Bool := fun _ => false)
-    (a : BitVec Baochip1xState.size) : Baochip1xState.interp :=
-  Baochip1xState.unpack (unapplyRMap hBij invBit a)
+-- Re-export canonical `unpackSiliconState` from `Baochip1xCorrectnessSpec`.
+export _root_.LeanQbe.T.Examples.Quartz.Bao1x.Verify.CorrectnessSpec (unpackSiliconState)
 
 /-- Abstract architectural PC of a `11,548`-FF silicon state vector `a`, defined directly via
 `unpackSiliconState` and `CoreBridge.absPc` (zero `hCert` / `AuditCaveats` / `Kraken`). -/

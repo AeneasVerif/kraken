@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
+public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.FastWf
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Types
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.EnumElab
@@ -129,15 +130,8 @@ variable {var : QType → Type} {fn : QType → QType → Type}
     QExpr var fn .bool :=
   (quartz| !$rst && ($inFire || ($curValid && $curStuck && !$curFlushed)))
 
-/-- Generic priority-ordered flow arbiter (head = highest priority).
-Returns `(anyValid, highestPriorityPayload)`. -/
-@[reducible] def qPriorityFlow {t : QType} (defaultVal : QExpr var fn t) :
-    List (QExpr var fn .bool × QExpr var fn t) → QExpr var fn (.pair .bool t)
-  | [] => (quartz| (false, $defaultVal))
-  | [(v, p)] => (quartz| ($v, $p))
-  | (v, p) :: rest =>
-    let tail := qPriorityFlow defaultVal rest
-    (quartz| ($v || ($tail).1, if $v then $p else ($tail).2))
+-- Generic priority-ordered flow arbiter (head = highest priority), re-exported from `Arch.FastWf`.
+export _root_.LeanQbe.T.Examples.Quartz.Bao1x.Arch.FastWf (qPriorityFlow)
 
 end LeafCombinators
 

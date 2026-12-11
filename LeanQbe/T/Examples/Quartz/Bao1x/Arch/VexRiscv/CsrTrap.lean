@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
+public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AddrMap
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Types
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.EnumElab
@@ -368,8 +369,8 @@ def CsrId.bitIdx : CsrId → Nat
   | .mvendorid   => 32 | .marchid     => 33 | .mimpid      => 34 | .mhartid     => 35
   | .mExtIrqPend => 36
 
-/-- Taped-out CramSoC external IRQ pin mask (`{0..23, 30}`). -/
-def cpuIrqPinMask : BitVec 32 := 0x40FFFFFF#32
+-- Taped-out CramSoC external IRQ pin mask (`{0..23, 30}`), re-exported from `Arch.Soc.AddrMap`.
+export _root_.LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AddrMap (cpuIrqPinMask)
 
 /-! ## 4. Tier-1 Leaf `QExpr` Combinators & Multi-Field CSR `pack`/`unpack` -/
 
