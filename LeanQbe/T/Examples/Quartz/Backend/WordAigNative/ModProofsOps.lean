@@ -197,6 +197,9 @@ theorem wp_let_select_var {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m
       wp Γ Q X (k (if c then a.val else b.val, ())) m :=
   wp_let_select_eq t (.var c, a, b, ()) k
 
+/-- `w2agOpBytes 0 p0` unfolds without triggering `w2agOpBytes` matcher equations. -/
+theorem w2agOpBytes_0 (p0 : Nat) : w2agOpBytes 0 p0 = 12 + 4 * ((p0 + 31) / 32) := rfl
+
 /-- `w2agOpBytes tag p0 ≤ 20` for any `1 ≤ tag ≤ 20`. -/
 theorem w2agOpBytes_nonzero_le20 {tag p0 : Nat} (hpos : 1 ≤ tag) (hle : tag ≤ 20) :
     w2agOpBytes tag p0 ≤ 20 := by
@@ -204,7 +207,18 @@ theorem w2agOpBytes_nonzero_le20 {tag p0 : Nat} (hpos : 1 ≤ tag) (hle : tag �
       tag = 8 ∨ tag = 9 ∨ tag = 10 ∨ tag = 11 ∨ tag = 12 ∨ tag = 13 ∨ tag = 14 ∨
       tag = 15 ∨ tag = 16 ∨ tag = 17 ∨ tag = 18 ∨ tag = 19 ∨ tag = 20 := by omega
   rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp [w2agOpBytes]
+      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+    exact Nat.le_of_ble_eq_true rfl
+
+/-- `16 ≤ w2agOpBytes tag p0` for any `2 ≤ tag ≤ 20`. -/
+theorem w2agOpBytes_ge16 {tag p0 : Nat} (hpos : 2 ≤ tag) (hle : tag ≤ 20) :
+    16 ≤ w2agOpBytes tag p0 := by
+  have : tag = 2 ∨ tag = 3 ∨ tag = 4 ∨ tag = 5 ∨ tag = 6 ∨ tag = 7 ∨ tag = 8 ∨
+      tag = 9 ∨ tag = 10 ∨ tag = 11 ∨ tag = 12 ∨ tag = 13 ∨ tag = 14 ∨ tag = 15 ∨
+      tag = 16 ∨ tag = 17 ∨ tag = 18 ∨ tag = 19 ∨ tag = 20 := by omega
+  rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+    exact Nat.le_of_ble_eq_true rfl
 
 /-- Exact byte-size lower bound on `opOff` from `W2agOpsSpan`. -/
 theorem w2agOpsSpan_step_le {pkgBs : List UInt8} {k pos endOff : Nat}
@@ -528,7 +542,7 @@ theorem mwCheckFnSpan_wp (Γ : Env) :
       have hNL : nL = (p0 + 31) / 32 := (bv64_ofNat_eq_iff (by omega) (by omega)).mp hNLEq
       wa_step_straight
       have hStepEq : 12 + 4 * ((p0 + 31) / 32) = w2agOpBytes tag p0 := by
-        simp only [w2agOpBytes, hTag0]
+        rw [hTag0, w2agOpBytes_0]
       have hStepLe64 : pos + w2agOpBytes tag p0 < 2 ^ 64 := by rw [← hStepEq]; omega
       rw [show (BitVec.ofNat 64 ((p0 + 31) / 32) <<< 2) =
             BitVec.ofNat 64 (4 * ((p0 + 31) / 32)) by
@@ -578,7 +592,7 @@ theorem mwCheckFnSpan_wp (Γ : Env) :
         dsimp only [tag]
         rcases hcases with h | h | h | h | h | h | h | h | h | h |
             h | h | h | h | h | h | h | h | h | h <;>
-          simp only [h, w2agOpBytes] <;> decide
+          (rw [h]; rfl)
       rw [hSel, bv64_ofNat_add (by omega : pos + w2agOpBytes tag p0 < 2 ^ 64),
         bv64_ule_ofNat (by omega) (by omega)]
       refine wp_jnz_split (fun hSFit => ?_) (fun _ => by t_wp_unfold; exact hRet0)
@@ -822,7 +836,7 @@ theorem mwCheckWireLo_wp (Γ : Env) :
     refine wp_jnz_eq_split (fun hNLEq => ?_) (fun _ => by t_wp_unfold; exact hRet0)
     have hP1Eq : p1 = (p0 + 31) / 32 := (bv64_ofNat_eq_iff (by omega) (by omega)).mp hNLEq
     have hLimbsEnd : opOff + 12 + 4 * ((p0 + 31) / 32) ≤ pkgBs.length := by
-      rw [hTag0] at hOpEnd; simp only [w2agOpBytes] at hOpEnd; omega
+      rw [hTag0, w2agOpBytes_0] at hOpEnd; omega
     wa_step_straight
     refine wp_jnz_eq_split (fun hW0 => ?_) (fun hWNe => ?_)
     · have hp00 : p0 = 0 := (bv64_ofNat_eq_iff (by omega) (by decide)).mp hW0
@@ -1047,11 +1061,9 @@ private theorem mwCheckWireHi_wp_14_15 (Γ : Env) :
   have hOutFit' : outOff + outW ≤ nSL := hOutFit
   have hGSlotEq : slotBase + (1 + s) = gSlot := by omega
   have hOp16 : opOff + 16 ≤ pkgBs.length := by
-    have : (rdU32At pkgBs opOff).toNat = 14 ∨ (rdU32At pkgBs opOff).toNat = 15 ∨
-        (rdU32At pkgBs opOff).toNat = 16 ∨ (rdU32At pkgBs opOff).toNat = 17 ∨
-        (rdU32At pkgBs opOff).toNat = 18 := by omega
-    rcases this with h | h | h | h | h <;> rw [h] at hOpEnd <;>
-      simp only [w2agOpBytes] at hOpEnd <;> omega
+    have := w2agOpBytes_ge16 (tag := (rdU32At pkgBs opOff).toNat)
+      (p0 := (rdU32At pkgBs (opOff + 4)).toNat) (by omega) (by omega)
+    omega
   have hOutOffEq : mwwSlotLitsOff (rdU32At witBs 4).toNat (rdU32At witBs 8).toNat
         (rdU32At witBs 12).toNat + 4 * mwwSlotLitOff witBs (rdU32At witBs 4).toNat
         (rdU32At witBs 8).toNat (slotBase + 1 + s) = slBase + 4 * outOff := rfl
@@ -1089,7 +1101,7 @@ private theorem mwCheckWireHi_wp_14_15 (Γ : Env) :
     have hTag14 : (rdU32At pkgBs opOff).toNat = 14 :=
       (bv64_ofNat_eq_iff (by omega) (by decide)).mp hT14
     have hOp20 : opOff + 20 ≤ pkgBs.length := by
-      rw [hTag14] at hOpEnd; simp only [w2agOpBytes] at hOpEnd; omega
+      rw [hTag14, show w2agOpBytes 14 _ = 20 from rfl] at hOpEnd; omega
     wa_step_straight; rw [bv64_add_lit pkg opOff 16 (by omega)]
     refine ⟨_, loadVal_u32_At (off := opOff + 16) (by omega) hP64 hmP, ?_⟩
     simp only [extuw_toBitVec]
@@ -1219,7 +1231,7 @@ private theorem mwCheckWireHi_wp_14_15 (Γ : Env) :
       have hTag15 : (rdU32At pkgBs opOff).toNat = 15 :=
         (bv64_ofNat_eq_iff (by omega) (by decide)).mp hT15
       have hOp20 : opOff + 20 ≤ pkgBs.length := by
-        rw [hTag15] at hOpEnd; simp only [w2agOpBytes] at hOpEnd; omega
+        rw [hTag15, show w2agOpBytes 15 _ = 20 from rfl] at hOpEnd; omega
       wa_step_straight; rw [bv64_add_lit pkg opOff 16 (by omega)]
       refine ⟨_, loadVal_u32_At (off := opOff + 16) (by omega) hP64 hmP, ?_⟩
       simp only [extuw_toBitVec]
@@ -1410,11 +1422,9 @@ private theorem mwCheckWireHi_wp_16_17 (Γ : Env) :
   have hOutFit' : outOff + outW ≤ nSL := hOutFit
   have hGSlotEq : slotBase + (1 + s) = gSlot := by omega
   have hOp16 : opOff + 16 ≤ pkgBs.length := by
-    have : (rdU32At pkgBs opOff).toNat = 14 ∨ (rdU32At pkgBs opOff).toNat = 15 ∨
-        (rdU32At pkgBs opOff).toNat = 16 ∨ (rdU32At pkgBs opOff).toNat = 17 ∨
-        (rdU32At pkgBs opOff).toNat = 18 := by omega
-    rcases this with h | h | h | h | h <;> rw [h] at hOpEnd <;>
-      simp only [w2agOpBytes] at hOpEnd <;> omega
+    have := w2agOpBytes_ge16 (tag := (rdU32At pkgBs opOff).toNat)
+      (p0 := (rdU32At pkgBs (opOff + 4)).toNat) (by omega) (by omega)
+    omega
   have hOutOffEq : mwwSlotLitsOff (rdU32At witBs 4).toNat (rdU32At witBs 8).toNat
         (rdU32At witBs 12).toNat + 4 * mwwSlotLitOff witBs (rdU32At witBs 4).toNat
         (rdU32At witBs 8).toNat (slotBase + 1 + s) = slBase + 4 * outOff := rfl
@@ -1805,11 +1815,9 @@ private theorem mwCheckWireHi_wp_18 (Γ : Env) :
   have hOutFit' : outOff + outW ≤ nSL := hOutFit
   have hGSlotEq : slotBase + (1 + s) = gSlot := by omega
   have hOp16 : opOff + 16 ≤ pkgBs.length := by
-    have : (rdU32At pkgBs opOff).toNat = 14 ∨ (rdU32At pkgBs opOff).toNat = 15 ∨
-        (rdU32At pkgBs opOff).toNat = 16 ∨ (rdU32At pkgBs opOff).toNat = 17 ∨
-        (rdU32At pkgBs opOff).toNat = 18 := by omega
-    rcases this with h | h | h | h | h <;> rw [h] at hOpEnd <;>
-      simp only [w2agOpBytes] at hOpEnd <;> omega
+    have := w2agOpBytes_ge16 (tag := (rdU32At pkgBs opOff).toNat)
+      (p0 := (rdU32At pkgBs (opOff + 4)).toNat) (by omega) (by omega)
+    omega
   have hOutOffEq : mwwSlotLitsOff (rdU32At witBs 4).toNat (rdU32At witBs 8).toNat
         (rdU32At witBs 12).toNat + 4 * mwwSlotLitOff witBs (rdU32At witBs 4).toNat
         (rdU32At witBs 8).toNat (slotBase + 1 + s) = slBase + 4 * outOff := rfl
