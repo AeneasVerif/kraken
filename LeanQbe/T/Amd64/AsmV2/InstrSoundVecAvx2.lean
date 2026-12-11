@@ -89,7 +89,8 @@ private theorem roleOp_avxRegN {aw : AvxWidth} {reg : AvxReg aw} {r64 : Reg64}
   | 4 => ("VSUBPD",      1#5, false, 0x5C)
   | 5 => ("VMULPD",      1#5, false, 0x59)
   | 6 => ("VFMADD231PD", 2#5, true,  0xB8)
-  | _ => ("VUNPCKLPD",   1#5, false, 0x14)
+  | 7 => ("VUNPCKLPD",   1#5, false, 0x14)
+  | _ => ("VUNPCKHPD",   1#5, false, 0x15)
 
 @[expose] def vexPd3Desc (k : Nat) (isYmm isReg : Bool) : XedFormDesc :=
   let (ic, m, w, opc) := vexPd3Info k
@@ -131,7 +132,7 @@ private theorem avx2BitDescs_ok :
 
 private theorem avx2PdDescs_ok :
     (let c := [ruleChunkVecAvx2Pd]
-     ([3, 4, 5, 6, 7].all fun k => [false, true].all fun y => [false, true].all fun r =>
+     ([3, 4, 5, 6, 7, 8].all fun k => [false, true].all fun y => [false, true].all fun r =>
        hasFormInChunks c (vexPd3Desc k y r)) &&
      ([false, true].all fun r => hasFormInChunks c (vbroadcastsdDesc r)) &&
      ([false, true].all fun r => hasFormInChunks c (vinsertf128Desc r)) &&
@@ -142,17 +143,18 @@ private theorem hasFormSpec_vexPd3_bit {k : Nat} (hk : k ∈ [0, 1, 2])
     (y r : Bool) : hasFormSpec (vexPd3Desc k y r) = true := by
   has_form_spec_auto avx2BitDescs_ok [ruleChunkVecAvx2Bit]
 
-private theorem hasFormSpec_vexPd3_pd {k : Nat} (hk : k ∈ [3, 4, 5, 6, 7])
+private theorem hasFormSpec_vexPd3_pd {k : Nat} (hk : k ∈ [3, 4, 5, 6, 7, 8])
     (y r : Bool) : hasFormSpec (vexPd3Desc k y r) = true := by
   has_form_spec_auto avx2PdDescs_ok [ruleChunkVecAvx2Pd]
 
-private theorem hasFormSpec_vexPd3 {k : Nat} (hk : k ∈ [0, 1, 2, 3, 4, 5, 6, 7])
+private theorem hasFormSpec_vexPd3 {k : Nat} (hk : k ∈ [0, 1, 2, 3, 4, 5, 6, 7, 8])
     (y r : Bool) : hasFormSpec (vexPd3Desc k y r) = true := by
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
-  rcases hk with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  rcases hk with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact hasFormSpec_vexPd3_bit (by decide) y r
   · exact hasFormSpec_vexPd3_bit (by decide) y r
   · exact hasFormSpec_vexPd3_bit (by decide) y r
+  · exact hasFormSpec_vexPd3_pd (by decide) y r
   · exact hasFormSpec_vexPd3_pd (by decide) y r
   · exact hasFormSpec_vexPd3_pd (by decide) y r
   · exact hasFormSpec_vexPd3_pd (by decide) y r
@@ -310,7 +312,7 @@ theorem encodeVextractf128_ok_zero {rr : Nat → ConstExpr → Except String (Bi
 
 /-! ## 4. Per-Family AVX2 Encoding Soundness Theorems -/
 
-private theorem vexPd3Desc_props {k : Nat} (hk : k ∈ [0, 1, 2, 3, 4, 5, 6, 7])
+private theorem vexPd3Desc_props {k : Nat} (hk : k ∈ [0, 1, 2, 3, 4, 5, 6, 7, 8])
     (isYmm isReg : Bool) :
     let (ic, m, w, opc) := vexPd3Info k
     let d := vexPd3Desc k isYmm isReg
@@ -318,10 +320,10 @@ private theorem vexPd3Desc_props {k : Nat} (hk : k ∈ [0, 1, 2, 3, 4, 5, 6, 7])
     d.key.reqRexW?.all (· == w) = true ∧ d.key.vexPp = decodeVexPp (1#2).toNat ∧
     d.key.opcodes = [opc] ∧ descExpectedMemWidth d = (if isYmm then "qq" else "dq") := by
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
-  rcases hk with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+  rcases hk with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
     cases isYmm <;> cases isReg <;> decide
 
-theorem encodeVexPd3_core {k : Nat} (hk : k ∈ [0, 1, 2, 3, 4, 5, 6, 7]) {aw : AvxWidth}
+theorem encodeVexPd3_core {k : Nat} (hk : k ∈ [0, 1, 2, 3, 4, 5, 6, 7, 8]) {aw : AvxWidth}
     {resRip : Nat → ConstExpr → Except String (BitVec 32)}
     {rd r1 : AvxReg aw} {s2 : AvxRegOrMem aw} {p : EncPacket}
     {pc : Int64} {labels : Kraken.Label → Int64} (tail : List UInt8)

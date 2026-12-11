@@ -42,7 +42,8 @@ open LeanQbe.T.Examples.NumOpt.Src
   NativeNumOpt.chkSegs ++ gL0_0 ++ gL0_1
 
 public theorem bwenL0VerifiedSolver_fns_eq :
-    L0VerifiedSolver.bwenL0VerifiedSolverMod.fns = SegChunks.allFns l0Segs := by
+    (L0VerifiedSolver.bwenL0VerifiedSolverMod.inlinePlan NativeNumOpt.numOptInlPlan).fns =
+      SegChunks.allFns l0Segs := by
   rw [← bwenL0VerifiedSolver_fns_split, NativeNumOpt.bwenChecker_fns_eq]
   dsimp only [l0Segs, gL0_0, gL0_1]
   simp only [SegChunks.allFns_append, SegChunks.allFns, List.append_nil, List.append_assoc]
@@ -54,7 +55,8 @@ public theorem bwenL0VerifiedSolver_link :
 
 @[expose] public noncomputable def bwenL0VerifiedSolverCert :
     LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
-      L0VerifiedSolver.bwenL0VerifiedSolverMod [] [] 0 4096 :=
+      (L0VerifiedSolver.bwenL0VerifiedSolverMod.inlinePlan NativeNumOpt.numOptInlPlan) [] []
+      0 4096 :=
   LinkedCert.ofSegs l0Segs bwenL0VerifiedSolver_fns_eq bwenL0VerifiedSolver_link
 
 @[expose] public noncomputable def dsL0_0 : _root_.Program :=

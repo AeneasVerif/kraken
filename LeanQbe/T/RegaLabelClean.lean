@@ -202,6 +202,9 @@ structure LabelClean (I : Isa) : Prop where
     I.vec.vop code pas dsts vh = some (c, cl) → NoLab I c
   (vload : ∀ t d a c cl, I.vec.vload t d a = some (c, cl) → NoLab I c)
   (vstore : ∀ t s a c cl, I.vec.vstore t s a = some (c, cl) → NoLab I c)
+  vffmaMem : ∀ fn t vd pa a pc c cl,
+    I.vec.vffmaMem? = some fn → fn t vd pa a pc = some (c, cl) → NoLab I c :=
+    by intro _ _ _ _ _ _ _ _ h; cases h
   (prologue : ∀ n, NoLab I (I.frame.prologue n).1)
   (epilogue : ∀ n, NoLab I (I.frame.epilogue n).1)
   (slotSt : ∀ i r, NoLab I (I.frame.slotSt i r)) (slotLd : ∀ r i, NoLab I (I.frame.slotLd r i))
@@ -217,6 +220,9 @@ structure LabelClean (I : Isa) : Prop where
     by intro _ _ h; cases h
   preCallVzero : ∀ vz,
     I.frame.preCallVzero? = some vz → NoLab I vz :=
+    by intro _ h; cases h
+  epilogueVzero : ∀ vz,
+    I.frame.epilogueVzero? = some vz → NoLab I vz :=
     by intro _ h; cases h
   roAddr : ∀ fn rd sym,
     I.frame.roAddr? = some fn → NoLab I (fn rd sym) :=

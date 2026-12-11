@@ -644,7 +644,8 @@ namespace LeanQbe.T.Amd64.AsmV2
   | .avx .W64 aw (.vsubpd rd r1 s2)
   | .avx .W64 aw (.vmulpd rd r1 s2)
   | .avx .W64 aw (.vfmadd231pd rd r1 s2)
-  | .avx .W64 aw (.vunpcklpd rd r1 s2) =>
+  | .avx .W64 aw (.vunpcklpd rd r1 s2)
+  | .avx .W64 aw (.vunpckhpd rd r1 s2) =>
     let ic := match inst with
       | .avx _ _ (.vpand ..) => "VPAND"
       | .avx _ _ (.vpxor ..) => "VPXOR"
@@ -653,7 +654,8 @@ namespace LeanQbe.T.Amd64.AsmV2
       | .avx _ _ (.vsubpd ..) => "VSUBPD"
       | .avx _ _ (.vmulpd ..) => "VMULPD"
       | .avx _ _ (.vfmadd231pd ..) => "VFMADD231PD"
-      | _ => "VUNPCKLPD"
+      | .avx _ _ (.vunpcklpd ..) => "VUNPCKLPD"
+      | _ => "VUNPCKHPD"
     let memW := if aw == .W256 then "qq" else "dq"
     (aw = .W128 ∨ aw = .W256) ∧ x.iclass = ic ∧ x.env.get "OSZ" = 0 ∧
     ∃ o0 o1 o2, ops = [o0, o1, o2] ∧

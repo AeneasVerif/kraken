@@ -926,7 +926,7 @@ theorem x64FrameSpec_spec :
   callTable_spec {h} {_} {_} {_} {_} {_} {_} {_} hr hc hidx hmem hk := by
     cases hr
     exact x64CallTable_spec (h := h) (by simp [x64Scratch]) hc hidx hmem hk
-  preCallVzero_spec {vz} hvz := by
+  epilogueVzero_spec {vz} hvz := by
     cases hvz
     have hgetSet : ∀ (zm : RegZmms) (r vr : RegMm) (v : BitVec 512),
         (zm.set512 r v).get512 vr = if vr = r then v else zm.get512 vr := by

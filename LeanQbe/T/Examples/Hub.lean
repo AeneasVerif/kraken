@@ -1533,6 +1533,7 @@ public import LeanQbe.T.Examples.NumOpt.Spec.Wire
 public import LeanQbe.T.Examples.NumOpt.Spec.WireCsc
 public import LeanQbe.T.Examples.NumOpt.Spec.WireShard
 public import LeanQbe.T.Examples.NumOpt.Src.Checker
+public import LeanQbe.T.Examples.NumOpt.Src.CscSolver
 public import LeanQbe.T.Examples.NumOpt.Src.HeaderElab
 public import LeanQbe.T.Examples.NumOpt.Src.L0Checker
 public import LeanQbe.T.Examples.NumOpt.Src.L0VerifiedSolver

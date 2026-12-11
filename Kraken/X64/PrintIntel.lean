@@ -257,6 +257,7 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
   | .vfmadd231pd d a b => op3 "vfmadd231pd" (toString d) (toString a) (arm b)
   | .vbroadcastsd d a => op2 "vbroadcastsd" (toString d) (arm a)
   | .vunpcklpd d a b => op3 "vunpcklpd" (toString d) (toString a) (arm b)
+  | .vunpckhpd d a b => op3 "vunpckhpd" (toString d) (toString a) (arm b)
   | .vinsertf128 d a b imm => op4 "vinsertf128" (toString d) (toString a) (arm b) (toString imm)
   | .vextractf128 d a imm => op3 "vextractf128" (arm d) (toString a) (toString imm)
   | .vmovupd d x => two "vmovupd" d x
