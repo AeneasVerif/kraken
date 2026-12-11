@@ -33,7 +33,7 @@ and `hNoEbreakAll` across all four Baochip-1x hardware tiers:
 set_option autoImplicit false
 set_option maxRecDepth 200000
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd
 
@@ -316,7 +316,7 @@ theorem pipeGhostInv_append_left {img pad : ByteArray} {baseAddr : BitVec 32}
     codeMemHasImg := physMemHasBytes_append_left h.codeMemHasImg }
 
 /-- M2 data-memory domain containment predicate on `Kraken.RISCV.MachineState 32`. -/
-def KrakenDmemInM2 (ks : Kraken.RISCV.MachineState 32) : Prop :=
+@[expose] def KrakenDmemInM2 (ks : Kraken.RISCV.MachineState 32) : Prop :=
   ∀ a : BitVec 32, ks.data.dmem.get? a ≠ none → InM2Addr a
 
 private theorem mapM_id_mem_some {α : Type} {f : Nat → Option α} :
@@ -419,7 +419,7 @@ private theorem opInterp_preserves_dmem_dom [Kraken.Labels] (op : Operation) (p 
     (h : (op.interp .rv32im p d next jmp).All Q) :
     (op.interp .rv32im p d next jmp).All (fun s => Q s ∧ KrakenDmemInM2 s) := by
   rcases d with ⟨regs, dmem⟩; dsimp only at hDom h ⊢
-  cases op <;> simp only [Operation.interp, MachineData.setReg, MemExpr.eval,
+  cases op <;> dsimp only [Operation.interp, MachineData.setReg, MemExpr.eval,
     Config.rv32im, Config.bits, Xlen.bits] at h ⊢
   all_goals first
     | exact hNext _ hDom h

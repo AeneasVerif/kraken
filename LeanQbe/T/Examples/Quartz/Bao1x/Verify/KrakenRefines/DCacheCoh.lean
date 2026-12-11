@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.PipeInv
 import LeanQbe.T.Examples.Quartz.Elab.Notation
 meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 
-@[expose] public section
+public section
 
 /-!
 # Write-Through DCache–DBus Coherence & Tag-Uniqueness Preservation
@@ -48,11 +48,11 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants Rv32IsaSpec CoreInv CoreB
 /-! ## 0. Address, Word-Memory, One-Hot & RDW-Shielding Helpers -/
 
 /-- 32-byte-aligned DCache line base address (`pa[31:5] ++ 0#5`). -/
-def dcLineBase (pa : BitVec 32) : BitVec 32 :=
+@[expose] def dcLineBase (pa : BitVec 32) : BitVec 32 :=
   BitVec.cast (by decide : 27 + 5 = 32) (pa.extractLsb' 5 27 ++ 0#5)
 
 /-- 4-byte-aligned word address of beat `b` (`0..7`) within `pa`'s 32-byte cache line. -/
-def dcBeatAddr (pa : BitVec 32) (b : Nat) : BitVec 32 :=
+@[expose] def dcBeatAddr (pa : BitVec 32) (b : Nat) : BitVec 32 :=
   BitVec.cast (by decide : 27 + 3 + 2 = 32)
     ((pa.extractLsb' 5 27 ++ BitVec.ofNat 3 b) ++ 0#2)
 
@@ -253,7 +253,8 @@ theorem dcacheData_rdw_sets_collision_of_fullWord
 
 /-- Active/idle 5-phase refill coupling between `DataCache` loader, `DbusAxi`, and
 `Bao1xBusEnvState`. -/
-def DCacheRefillCoupling (s : CoreBridge.CoreWithRams) (env : Bao1xBusEnvState) : Prop :=
+@[expose] def DCacheRefillCoupling (s : CoreBridge.CoreWithRams) (env : Bao1xBusEnvState) :
+    Prop :=
   let c := dcCtrl (cpuDCache s.1)
   let sBPhys := qget((cpuDCache s.1) .stageBMmu.physicalAddress)
   let axi := DbusAxi.DbusAxiStateRec.ofQ (cpuDbusAxi s.1)
@@ -1059,19 +1060,21 @@ private theorem wbCommit_redo_zero (inp : PipeArb.WbCommitIn.interp)
     (hDcr : inp.2.2.2.2.2.1 = 0#1) : (PipeArb.wbCommitEval.eval inp).2.1 = 0#1 := by
   rcases inp with ⟨wv, wme, wds, wrf, wenv, dcr, dch, dca, dcm, dcu, ⟨⟩⟩
   dsimp only at hDcr; subst hDcr
-  simp [QCombModule.eval, PipeArb.wbCommitEval, mkCombE, PipeArb.wbCommitBody, PipeArb.WbCommitIn,
-    PipeArb.WbCommitInRec.qtype, PipeArb.WbCommit, PipeArb.WbCommitRec.qtype, QFns.interp,
-    QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
+  dsimp only [QCombModule.eval, PipeArb.wbCommitEval, mkCombE, PipeArb.wbCommitBody,
+    PipeArb.WbCommitIn, PipeArb.WbCommitInRec.qtype, PipeArb.WbCommit, PipeArb.WbCommitRec.qtype,
+    QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
     QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct, QType.interp]
+  simp
 private theorem wbCommit_stuck_zero (inp : PipeArb.WbCommitIn.interp)
     (hWds : inp.2.2.1 = 0#1) (hDch : inp.2.2.2.2.2.2.1 = 0#1) :
     (PipeArb.wbCommitEval.eval inp).2.2.2.1 = 0#1 := by
   rcases inp with ⟨wv, wme, wds, wrf, wenv, dcr, dch, dca, dcm, dcu, ⟨⟩⟩
   dsimp only at hWds hDch; subst hWds hDch
-  simp [QCombModule.eval, PipeArb.wbCommitEval, mkCombE, PipeArb.wbCommitBody, PipeArb.WbCommitIn,
-    PipeArb.WbCommitInRec.qtype, PipeArb.WbCommit, PipeArb.WbCommitRec.qtype, QFns.interp,
-    QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
+  dsimp only [QCombModule.eval, PipeArb.wbCommitEval, mkCombE, PipeArb.wbCommitBody,
+    PipeArb.WbCommitIn, PipeArb.WbCommitInRec.qtype, PipeArb.WbCommit, PipeArb.WbCommitRec.qtype,
+    QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
     QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct, QType.interp]
+  simp
 
 
 /-! ## 4. Modular Preservation Helpers & Main `dcacheBusInv_preserve` -/

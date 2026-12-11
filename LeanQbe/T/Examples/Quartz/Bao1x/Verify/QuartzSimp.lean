@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
 
-@[expose] public section
+public section
 
 /-!
 # Quartz Evaluation & Normalization Simp Library
@@ -192,8 +192,8 @@ theorem qvecMap_modify_eq {α β : Type} (d : α) (f : α → β) (v' : α) :
 
 /-! ## 3. Small-BitVec (`BitVec 1/2/3`) & `BitVec.ofBool` Boolean Algebra -/
 
-@[inline] def is1 (b : BitVec 1) : Bool := b != 0#1
-@[inline] def b1 (p : Bool) : BitVec 1 := BitVec.ofBool p
+@[expose, inline] def is1 (b : BitVec 1) : Bool := b != 0#1
+@[expose, inline] def b1 (p : Bool) : BitVec 1 := BitVec.ofBool p
 
 theorem bv_eq_ofNat {w : Nat} (x : BitVec w) : x = BitVec.ofNat w x.toNat :=
   BitVec.eq_of_toNat_eq (by simp)
@@ -372,16 +372,16 @@ theorem qMux3_interp {t : QType}
   match hs : sel.interp.toNat with
   | 0 =>
     have heq : sel.interp = 0#2 := BitVec.eq_of_toNat_eq hs
-    simp only [QExpr.interp, QUnop.interp, heq]; rfl
+    dsimp only [qMux3, QExpr.interp, QUnop.interp]; simp only [heq]; rfl
   | 1 =>
     have heq : sel.interp = 1#2 := BitVec.eq_of_toNat_eq hs
-    simp only [QExpr.interp, QUnop.interp, heq]; rfl
+    dsimp only [qMux3, QExpr.interp, QUnop.interp]; simp only [heq]; rfl
   | 2 =>
     have heq : sel.interp = 2#2 := BitVec.eq_of_toNat_eq hs
-    simp only [QExpr.interp, QUnop.interp, heq]; rfl
+    dsimp only [qMux3, QExpr.interp, QUnop.interp]; simp only [heq]; rfl
   | 3 =>
     have heq : sel.interp = 3#2 := BitVec.eq_of_toNat_eq hs
-    simp only [QExpr.interp, QUnop.interp, heq]; rfl
+    dsimp only [qMux3, QExpr.interp, QUnop.interp]; simp only [heq]; rfl
   | n + 4 => omega
 
 theorem qMux4_interp {t : QType}
@@ -397,16 +397,16 @@ theorem qMux4_interp {t : QType}
   match hs : sel.interp.toNat with
   | 0 =>
     have heq : sel.interp = 0#2 := BitVec.eq_of_toNat_eq hs
-    simp only [QExpr.interp, QUnop.interp, heq]; rfl
+    dsimp only [qMux4, QExpr.interp, QUnop.interp]; simp only [heq]; rfl
   | 1 =>
     have heq : sel.interp = 1#2 := BitVec.eq_of_toNat_eq hs
-    simp only [QExpr.interp, QUnop.interp, heq]; rfl
+    dsimp only [qMux4, QExpr.interp, QUnop.interp]; simp only [heq]; rfl
   | 2 =>
     have heq : sel.interp = 2#2 := BitVec.eq_of_toNat_eq hs
-    simp only [QExpr.interp, QUnop.interp, heq]; rfl
+    dsimp only [qMux4, QExpr.interp, QUnop.interp]; simp only [heq]; rfl
   | 3 =>
     have heq : sel.interp = 3#2 := BitVec.eq_of_toNat_eq hs
-    simp only [QExpr.interp, QUnop.interp, heq]; rfl
+    dsimp only [qMux4, QExpr.interp, QUnop.interp]; simp only [heq]; rfl
   | n + 4 => omega
 
 theorem qStepSrLatch_interp
