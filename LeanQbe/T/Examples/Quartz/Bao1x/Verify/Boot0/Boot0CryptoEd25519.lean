@@ -18,6 +18,8 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519FieldPrim
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519VerifyMath
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519DecompressProof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519StrausProof
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519ScalarProof
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519SigTryFromProof
 
 /-!
 # Umbrella Module: Bao1x `boot0` Ed25519 / Curve25519 Cryptographic Verification
@@ -67,4 +69,12 @@ targeting the exact pinned `93,296`-byte `bao1x-boot0.img` binary:
   panic edges via `naf5_dispatch_spec`), `ProjectivePoint::as_extended`, `EdwardsPoint::compress`,
   and 13-register epilogue (`bao1xBoot0_verify_raw_straus_compress_zeroAssump`), bridged directly
   to `edPointEncode (edPointAdd (edZMul (nafSum aNaf) A) (edZMul (nafSum bNaf) B))`.
+- `Boot0Ed25519Scalar{SubL,Phase1,Phase2A,Phase2B,Proof}`: Zero-assumption machine-code proofs of
+  `Scalar29::sub_l` (`bao1xBoot0_scalar29_sub_l_correct`) and `Scalar29::montgomery_mul` mod `edL`
+  (`dalekScalarMontMulSpec_mod_L`, `bao1xBoot0_scalar29_montgomery_mul_mod_L`).
+- `Boot0Ed25519SigTryFrom{Phase1,Phase2A,Phase2B,Phase2C,Memcpy,Proof}`: Zero-assumption
+  machine-code proofs of canonical scalar rejection (`canonical_bytes_iff_lt_edL`), unaligned
+  64-byte `memcpy(dst+1, src, 64)` (`bao1xBoot0_memcpy_unaligned_64_to1`), and full
+  `InternalSignature::try_from` (`bao1xBoot0_internalSignature_tryFrom_correct`,
+  `internalSigTryFromCallSpec`).
 -/
