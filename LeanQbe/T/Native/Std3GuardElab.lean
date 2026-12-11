@@ -298,7 +298,9 @@ private def checkDeclsKernel (pe : Environment) (decls : Array (Name × Constant
         then return some err
     if checkCyc then if let (.defnInfo dv, some ir0) := (ci, IR.findEnvDecl pe c) then
       if dv.safety == .safe && !(← withoutModifyingEnv do
-          setEnv pe
+          let s := closedTermCacheExt.getState pe; setEnv (closedTermCacheExt.setState pe {})
+          for e in s.revExprs.reverse do if let some n := s.map.find? e then
+            if !c.isPrefixOf n then modifyEnv (cacheClosedTermName · e n)
           try Lean.compileDecl (.defnDecl dv) false
               pure ((IR.findEnvDecl (← getEnv) c).map toString == some (toString ir0))
           catch _ => pure false) then return some s!"@[csimp] / compiled IR mismatch in {c}"

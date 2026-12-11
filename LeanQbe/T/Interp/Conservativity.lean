@@ -11,26 +11,32 @@ Tier-0 (`<= std3`, `0` ISA imports, `0` `FastInterp`/`LeanQbeNative` imports, `0
 definitional conservativity framework, `EnvPinned` closure metadata, and concrete ground CIC
 `t_kernel_rfl` reduction witnesses for `LK-1`:
 
-1. **Abstract CIC Ground Definitional Adequacy (`CicGroundModel`, Layer 3 Step 3c):**
-   - `interpSpec_ground_defeq_conservative` & `interpSafe_ground_defeq_conservative`: pure
-     structural evaluation lifts propositional `.ok` equality directly into unmodified CIC
-     `IsDefEq` under `EnvPinned` with zero new definitional-equality axioms.
-   - `jitReduce_sound_of_stepUb` & `jitSfiReduce_sound_of_stepUb`: full Layer 3 (`3a+3b+3c`)
-     composition from `JitStepUbRefines` / `JitSfiStepUbRefines` + `ByteSem` return +
-     `stepUb ≤ fuel` into unmodified CIC `IsDefEq`.
+1. **Abstract CIC Ground Definitional Adequacy (`CicGroundModel`, Layer 3 Step 3c Interface):**
+   - `CicGroundModel` is an **abstract Step-3c interface** packaging unmodified-CIC (`lean4lean`)
+     ground $\beta\delta\iota\zeta$ adequacy obligations (to be instantiated against `lean4lean`
+     in `LK-2`/`LK-4`, and exercised on a concrete non-trivial ground reduction model in
+     `InterpSpecTest.lean`), explicitly threading Mode V's 6th proof argument `hSafe` + `HasType`
+     judgment and Mode S's `.trapped kind` outcomes.
+   - `interpSpec_ground_defeq_conservative`, `interpSafe_ground_defeq_conservative`, &
+     `interpSafe_trapped_ground_defeq_conservative`: pure structural evaluation lifts ground
+     outcomes into unmodified CIC `IsDefEq` under `EnvPinned` with zero new defeq axioms.
+   - `jitReduce_sound_of_stepUb`, `jitSfiReduce_sound_of_stepUb`, &
+     `jitSfiReduce_trapped_sound_of_stepUb`: full Layer 3 (`3a+3b+3c`) composition from
+     `JitStepUbRefines` / `JitSfiStepUbRefines` + `ByteSem` return + `stepUb ≤ fuel` into
+     unmodified CIC `IsDefEq`.
 2. **Canonical `EnvPinned` Closure Metadata (`InterpSpecPin`, `canonicalInterpSpecPin`):**
    - Freezes trigger signatures, `NON_GROUND_MASK = 0xFFFFFF0000000000`, wire magic (`LQB0\x01`),
-     `.rodata` tag (`0x52`), lexical `.stackalloc` & unbounded internal-arity flags, forbidden
+     `.rodata` tag (`0x52`), memory geometry (`arenaBase`, `arenaPageStride`, `guestStackTop`),
+     stack budget & guard gap (`defaultSfiStackBytes`, `stackGuardBytes`), core semantics/decoder
+     entrypoints + `ConstDigestEntry` declaration metadata (`declDigests`), forbidden
      non-conservative constants (`WellFounded.fix`, `Acc.rec`, `Lean.ofReduceBool`, etc.), and
-     canonical structural FNV-1a metadata digest ready for `LK-2`/`LK-4`.
+     complete structural FNV-1a metadata digest verified by `InterpSpecPin.wellFormed` (with
+     cryptographic SHA-256 `ConstantInfo` Merkle body/type hashing in `LK-2`/`LK-4`).
 3. **Concrete Ground Definitional Adequacy Witnesses (`t_kernel_rfl`, `<= std3`):**
-   - Mode V loop (`sumToMod`, exact backedge fuel boundary `10` vs `11` vs `50`).
-   - Mode V `LQB0\x01`-framed input/scratch output read-back (`copyDoubleMod`).
-   - Porting-fidelity showcase (`fidelityShowcaseMod`): `.rodata` table (`RO-1..5`) + lexical
-     `.stackalloc` (`SA-1..4`) + `8`-argument (`>6`, `IC-5`) internal callee + `.rodata` write
-     trapping cleanly in Mode S!
-   - Mode S total SFI traps: OOB memory (`.oobMem`), unsigned div-by-zero & signed `INT_MIN / -1`
-     overflow (`.divByZero`), and call-depth overflow (`.callDepth`).
+   - Mode V loop (`sumToMod`), `LQB0\x01` I/O (`copyDoubleMod`), `.rodata` + `.stackalloc` +
+     `8`-arg callee (`fidelityMod`) + non-empty `.rodata` roundtrips (`decodeFlatBytes` /
+     `decodeLqb0FlatBytes`), `.stackalloc` straddling / inter-frame overflow / outer-frame access /
+     oversized stack budget / read-only input slice traps, and Mode S SFI traps.
 -/
 
 set_option autoImplicit false
@@ -39,58 +45,77 @@ namespace LeanQbe.T.Interp
 
 open LeanQbe.T LeanQbe.T.Native
 
-/-! ## 1. Abstract CIC Ground Definitional Adequacy (`Layer 3 Step 3c`) -/
+/-! ## 1. Abstract CIC Ground Definitional Adequacy Interface (`Layer 3 Step 3c`) -/
 
-/-- Abstract interface for unmodified CIC (`lean4lean` `VEnv`/`VExpr`/`IsDefEq`) capturing
-ground definitional adequacy of the pure structurally-recursive `InterpSpec` entrypoints
-when the environment passes `EnvPinned`. -/
+/-- **Abstract Step-3c Interface** for unmodified CIC (`lean4lean` `VEnv`/`VExpr`/`HasType`/
+`IsDefEq`) packaging the ground $\beta\delta\iota\zeta$ adequacy obligations of the pure
+structurally-recursive `InterpSpec` entrypoints when the environment passes `EnvPinned`.
+Intended to be instantiated against `lean4lean` in `LK-2`/`LK-4` (and instantiated on a concrete
+non-trivial ground reduction model `miniCicModel` in `InterpSpecTest.lean`). -/
 public structure CicGroundModel where
   VEnv : Type
   VExpr : Type
   WF : VEnv → Prop
   EnvPinned : VEnv → Prop
+  HasType : VEnv → VExpr → VExpr → Prop
   IsDefEq : VEnv → VExpr → VExpr → VExpr → Prop
   interpCallResultTy : VExpr
   sfiCallResultTy : VExpr
+  /-- Translated proposition type `FlatCallSafe prog fn abi ins` for Mode V's 6th argument. -/
+  trFlatCallSafe :
+    (prog : SizedBytes) → (fn : Sym) → (abi : NativeAbi) →
+    (ins : Array SizedBytes) → VExpr
+  /-- Translated 6-argument Mode V call `runVerifiedFlatNat prog fn abi ins fuel hSafe`. -/
   trVerifiedCall :
     (prog : SizedBytes) → (fn : Sym) → (abi : NativeAbi) →
-    (ins : Array SizedBytes) → (fuel : Nat) → VExpr
+    (ins : Array SizedBytes) → (fuel : Nat) → (hSafe : VExpr) → VExpr
   trInterpOk : NativeObs → VExpr
   trSafeCall :
     (prog : SizedBytes) → (fn : Sym) → (abi : NativeAbi) →
     (ins : Array SizedBytes) → (fuel : Nat) → VExpr
   trSfiOk : NativeObs → VExpr
-  /-- Pure $\beta\delta\iota\zeta$ ground adequacy for Mode V (`runVerifiedFlatNat`): holds in
-  unmodified CIC because `runVerifiedFlatNat` is structurally recursive (`Nat.rec` + `TFlat.rec`)
-  and ignores its erased `FlatCallSafe` argument. -/
+  trSfiTrapped : SfiTrapKind → VExpr
+  /-- Pure $\beta\delta\iota\zeta$ ground adequacy obligation for Mode V (`runVerifiedFlatNat`),
+  requiring a well-typed 6th proof term `hSafeTerm : FlatCallSafe prog fn abi ins`. -/
   betaDeltaIotaVerified :
     ∀ {E : VEnv}, WF E → EnvPinned E →
       ∀ {prog : SizedBytes} {fn : Sym} {abi : NativeAbi}
-        {ins : Array SizedBytes} {fuel : Nat} {obs : NativeObs},
+        {ins : Array SizedBytes} {fuel : Nat} {obs : NativeObs} {hSafeTerm : VExpr},
+        HasType E hSafeTerm (trFlatCallSafe prog fn abi ins) →
         interpFlatBytesBackedge prog fn abi ins fuel = .ok obs →
-        IsDefEq E (trVerifiedCall prog fn abi ins fuel) (trInterpOk obs) interpCallResultTy
-  /-- Pure $\beta\delta\iota\zeta$ ground adequacy for Mode S (`runSafeFlatNat`). -/
+        IsDefEq E (trVerifiedCall prog fn abi ins fuel hSafeTerm)
+          (trInterpOk obs) interpCallResultTy
+  /-- Pure $\beta\delta\iota\zeta$ ground adequacy obligation for Mode S `.ok` outcomes. -/
   betaDeltaIotaSafe :
     ∀ {E : VEnv}, WF E → EnvPinned E →
       ∀ {prog : SizedBytes} {fn : Sym} {abi : NativeAbi}
         {ins : Array SizedBytes} {fuel : Nat} {obs : NativeObs},
         runSafeFlatNat prog fn abi ins fuel = .ok obs →
         IsDefEq E (trSafeCall prog fn abi ins fuel) (trSfiOk obs) sfiCallResultTy
+  /-- Pure $\beta\delta\iota\zeta$ ground adequacy obligation for Mode S `.trapped` outcomes. -/
+  betaDeltaIotaSafeTrapped :
+    ∀ {E : VEnv}, WF E → EnvPinned E →
+      ∀ {prog : SizedBytes} {fn : Sym} {abi : NativeAbi}
+        {ins : Array SizedBytes} {fuel : Nat} {kind : SfiTrapKind},
+        runSafeFlatNat prog fn abi ins fuel = .trapped kind →
+        IsDefEq E (trSafeCall prog fn abi ins fuel) (trSfiTrapped kind) sfiCallResultTy
 
 /-- **Layer 3 Step 3c (Mode V Ground Definitional Conservativity):**
-Under `M.WF E` and `M.EnvPinned E`, any ground `runVerifiedFlatNat ... = .ok obs` equation is
-already derivable in unmodified CIC `M.IsDefEq` with zero new defeq axioms. -/
+Under `M.WF E`, `M.EnvPinned E`, and a well-typed 6th proof argument `hSafeTerm`, any ground
+`runVerifiedFlatNat ... = .ok obs` equation lifts into unmodified CIC `M.IsDefEq`. -/
 public theorem interpSpec_ground_defeq_conservative (M : CicGroundModel)
     {E : M.VEnv} (hWF : M.WF E) (hPin : M.EnvPinned E)
     {prog : SizedBytes} {fn : Sym} {abi : NativeAbi} {ins : Array SizedBytes}
     {fuel : Nat} {obs : NativeObs} {hSafe : FlatCallSafe prog fn abi ins}
+    {hSafeTerm : M.VExpr} (hTy : M.HasType E hSafeTerm (M.trFlatCallSafe prog fn abi ins))
     (heval : runVerifiedFlatNat prog fn abi ins fuel hSafe = .ok obs) :
-    M.IsDefEq E (M.trVerifiedCall prog fn abi ins fuel) (M.trInterpOk obs) M.interpCallResultTy :=
-  M.betaDeltaIotaVerified hWF hPin heval
+    M.IsDefEq E (M.trVerifiedCall prog fn abi ins fuel hSafeTerm)
+      (M.trInterpOk obs) M.interpCallResultTy :=
+  M.betaDeltaIotaVerified hWF hPin hTy heval
 
-/-- **Layer 3 Step 3c (Mode S Ground Definitional Conservativity):**
-Under `M.WF E` and `M.EnvPinned E`, any ground `runSafeFlatNat ... = .ok obs` equation is
-already derivable in unmodified CIC `M.IsDefEq` with zero new defeq axioms. -/
+/-- **Layer 3 Step 3c (Mode S `.ok` Ground Definitional Conservativity):**
+Under `M.WF E` and `M.EnvPinned E`, any ground `runSafeFlatNat ... = .ok obs` equation lifts
+into unmodified CIC `M.IsDefEq`. -/
 public theorem interpSafe_ground_defeq_conservative (M : CicGroundModel)
     {E : M.VEnv} (hWF : M.WF E) (hPin : M.EnvPinned E)
     {prog : SizedBytes} {fn : Sym} {abi : NativeAbi} {ins : Array SizedBytes}
@@ -98,6 +123,17 @@ public theorem interpSafe_ground_defeq_conservative (M : CicGroundModel)
     (heval : runSafeFlatNat prog fn abi ins fuel = .ok obs) :
     M.IsDefEq E (M.trSafeCall prog fn abi ins fuel) (M.trSfiOk obs) M.sfiCallResultTy :=
   M.betaDeltaIotaSafe hWF hPin heval
+
+/-- **Layer 3 Step 3c (Mode S `.trapped` Ground Definitional Conservativity):**
+Under `M.WF E` and `M.EnvPinned E`, any ground `runSafeFlatNat ... = .trapped kind` equation
+lifts into unmodified CIC `M.IsDefEq`. -/
+public theorem interpSafe_trapped_ground_defeq_conservative (M : CicGroundModel)
+    {E : M.VEnv} (hWF : M.WF E) (hPin : M.EnvPinned E)
+    {prog : SizedBytes} {fn : Sym} {abi : NativeAbi} {ins : Array SizedBytes}
+    {fuel : Nat} {kind : SfiTrapKind}
+    (heval : runSafeFlatNat prog fn abi ins fuel = .trapped kind) :
+    M.IsDefEq E (M.trSafeCall prog fn abi ins fuel) (M.trSfiTrapped kind) M.sfiCallResultTy :=
+  M.betaDeltaIotaSafeTrapped hWF hPin heval
 
 /-- **Full Layer 3 Composition (Mode V: `ByteSem` + `stepUb ≤ fuel` → Unmodified CIC `IsDefEq`):**
 Composes Steps `3a + 3b + 3c`, discharging `JitReduceSound` for Mode V native JIT execution. -/
@@ -107,16 +143,17 @@ public theorem jitReduce_sound_of_stepUb (M : CicGroundModel)
     {domOk : NativeDom} {abiStep : NativeAbi} {decodeObs : NativeObs → JitObs}
     (href : JitStepUbRefines sem img prog fn abi domOk abiStep decodeObs)
     {ins : Array SizedBytes} {fuel : Nat} {rawObs : NativeObs}
+    {hSafeTerm : M.VExpr} (hTy : M.HasType E hSafeTerm (M.trFlatCallSafe prog fn abi ins))
     (hdom : domOk (sizedInputs ins) = true)
     (hret : img.Returns sem fn abiStep (sizedInputs ins) rawObs)
     (hok : (decodeObs rawObs).status = .ok)
     (hle : (decodeObs rawObs).stepUb ≤ fuel) :
-    M.IsDefEq E (M.trVerifiedCall prog fn abi ins fuel)
+    M.IsDefEq E (M.trVerifiedCall prog fn abi ins fuel hSafeTerm)
       (M.trInterpOk (decodeObs rawObs).obs) M.interpCallResultTy :=
-  M.betaDeltaIotaVerified hWF hPin (jit_bytesem_implies_interpSpec href hdom hret hok hle)
+  M.betaDeltaIotaVerified hWF hPin hTy (jit_bytesem_implies_interpSpec href hdom hret hok hle)
 
-/-- **Full Layer 3 Composition (Mode S: `ByteSem` + `stepUb ≤ fuel` → Unmodified CIC `IsDefEq`):**
-Composes Steps `3a + 3b + 3c`, discharging `JitReduceSound` for Mode S SFI JIT execution. -/
+/-- **Full Layer 3 Composition (Mode S `.ok`: `ByteSem` + `stepUb ≤ fuel` → CIC `IsDefEq`):**
+Composes Steps `3a + 3b + 3c`, discharging `JitReduceSound` for Mode S SFI `.ok` execution. -/
 public theorem jitSfiReduce_sound_of_stepUb (M : CicGroundModel)
     {E : M.VEnv} (hWF : M.WF E) (hPin : M.EnvPinned E)
     {sem : NativeSem} {img : CodeImage} {prog : SizedBytes} {fn : Sym} {abi : NativeAbi}
@@ -130,6 +167,22 @@ public theorem jitSfiReduce_sound_of_stepUb (M : CicGroundModel)
     M.IsDefEq E (M.trSafeCall prog fn abi ins fuel)
       (M.trSfiOk (decodeObs rawObs).obs) M.sfiCallResultTy :=
   M.betaDeltaIotaSafe hWF hPin (jit_bytesem_implies_runSafeFlatNat href hdom hret hok hle)
+
+/-- **Full Layer 3 Composition (Mode S `.trapped`: `ByteSem` + `stepUb ≤ fuel` → CIC `IsDefEq`):**
+Composes Steps `3a + 3b + 3c`, discharging `JitReduceSound` for Mode S SFI `.trapped` execution. -/
+public theorem jitSfiReduce_trapped_sound_of_stepUb (M : CicGroundModel)
+    {E : M.VEnv} (hWF : M.WF E) (hPin : M.EnvPinned E)
+    {sem : NativeSem} {img : CodeImage} {prog : SizedBytes} {fn : Sym} {abi : NativeAbi}
+    {domOk : NativeDom} {abiStep : NativeAbi} {decodeObs : NativeObs → JitObs}
+    (href : JitSfiStepUbRefines sem img prog fn abi domOk abiStep decodeObs)
+    {ins : Array SizedBytes} {fuel : Nat} {rawObs : NativeObs} {kind : SfiTrapKind}
+    (hdom : domOk (sizedInputs ins) = true)
+    (hret : img.Returns sem fn abiStep (sizedInputs ins) rawObs)
+    (htrap : (decodeObs rawObs).status = .trapped kind)
+    (hle : (decodeObs rawObs).stepUb ≤ fuel) :
+    M.IsDefEq E (M.trSafeCall prog fn abi ins fuel) (M.trSfiTrapped kind) M.sfiCallResultTy :=
+  M.betaDeltaIotaSafeTrapped hWF hPin
+    (jit_bytesem_implies_runSafeFlatNat_trapped href hdom hret htrap hle)
 
 /-! ## 2. Canonical `EnvPinned` Transitive-Closure Metadata (`InterpSpecPin`) -/
 
@@ -151,19 +204,47 @@ public structure InterpTriggerSpec where
   wireFormat : String
   deriving Repr, BEq, DecidableEq, Inhabited
 
+/-- Expected `ConstantInfo` declaration kind for a pinned `InterpSpec` constant. -/
+public inductive PinnedConstKind where
+  | defnInfo
+  | ctorInfo
+  | recursorInfo
+  | inductInfo
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- Declaration metadata & structural digest tag pinned for one `InterpSpec` constant.
+Cryptographic SHA-256 `ConstantInfo` Merkle body/type hashing runs against the live Lean
+`Environment` in `LK-2`/`LK-4`; `InterpSpecTest.lean` performs live structural `ConstantInfo`
+body+type verification against every entry here. -/
+public structure ConstDigestEntry where
+  constName : String
+  kind : PinnedConstKind
+  numUnivParams : Nat := 0
+  requireNoExtern : Bool := true
+  requireSafe : Bool := true
+  constInfoDigestFnv64 : UInt64 := 0
+  deriving Repr, BEq, DecidableEq, Inhabited
+
 /-- Canonical transitive-closure pin metadata consumed by `LK-2`/`LK-4`'s `EnvPinned` checker
-(`verify_interp_pin_cached`) to reject shadowed or axiomatized environments. -/
+(`verify_interp_pin_cached`) to reject shadowed, mutated, or axiomatized environments. -/
 public structure InterpSpecPin where
   specVersion : Nat
   nonGroundMask : UInt64
   lqb0WireMagic : List UInt8
   rodataTag : UInt8
   defaultSfiDepth : Nat
+  defaultSfiStackBytes : Nat
+  stackGuardBytes : Nat
+  arenaBase : Nat
+  arenaPageStride : Nat
+  guestStackTop : Nat
   supportsRodata : Bool
   supportsStackAlloc : Bool
   unboundedInternalArity : Bool
   triggers : List InterpTriggerSpec
   coreEntrypoints : List String
+  declDigests : List ConstDigestEntry
+  constInfoHashScheme : String
   forbiddenConsts : List String
   allowedAxioms : List String
   metadataFnv64 : UInt64
@@ -178,17 +259,74 @@ public structure InterpSpecPin where
 public theorem nonGroundMask_eq : nonGroundMask = 0xFFFFFF0000000000 := by
   decide
 
-/-- Pure structural FNV-1a 64-bit digest over a byte list (used for deterministic pin tagging). -/
-@[expose] public def fnv1a64Step (h : UInt64) : List UInt8 → UInt64
+/-- Kernel-native 8-bit XOR using only C++ kernel-reduced `Nat` arithmetic (`add`/`mul`/`div`/
+`mod`), bit-identical to `Nat.xor (a % 256) (b % 256)` with zero `Nat.bitwise` recursion. -/
+@[expose] public def xor8 (a b : Nat) : Nat :=
+  let b0 := (a + b) % 2
+  let b1 := (a / 2 + b / 2) % 2
+  let b2 := (a / 4 + b / 4) % 2
+  let b3 := (a / 8 + b / 8) % 2
+  let b4 := (a / 16 + b / 16) % 2
+  let b5 := (a / 32 + b / 32) % 2
+  let b6 := (a / 64 + b / 64) % 2
+  let b7 := (a / 128 + b / 128) % 2
+  b0 + b1 * 2 + b2 * 4 + b3 * 8 + b4 * 16 + b5 * 32 + b6 * 64 + b7 * 128
+
+/-- Kernel-fast FNV-1a 64-bit fold of a single byte (`(h ^^^ (b % 256)) * FNV_PRIME mod 2^64`). -/
+@[expose] public def fnv1a64ByteNat (h b : Nat) : Nat :=
+  let lo := xor8 (h % 256) (b % 256)
+  ((h - h % 256 + lo) * 0x100000001b3) % 0x10000000000000000
+
+/-- Kernel-fast pure structural FNV-1a 64-bit step over `Nat` (`mod 2^64`). -/
+@[expose] public def fnv1a64StepNat (h : Nat) : List UInt8 → Nat
   | [] => h
-  | b :: rest => fnv1a64Step ((h ^^^ b.toUInt64) * 0x100000001b3) rest
+  | b :: rest => fnv1a64StepNat (fnv1a64ByteNat h b.toNat) rest
+
+/-- Pure structural FNV-1a 64-bit digest over a byte list (used for deterministic pin tagging). -/
+@[expose] public def fnv1a64Step (h : UInt64) (bs : List UInt8) : UInt64 :=
+  UInt64.ofNat (fnv1a64StepNat h.toNat bs)
+
+/-- Kernel-fast pure structural FNV-1a 64-bit fold of a 64-bit `Nat` (8 LE bytes). -/
+@[expose] public def fnv1a64NatCore (h n : Nat) : Nat :=
+  let h := fnv1a64ByteNat h n
+  let h := fnv1a64ByteNat h (n / 256)
+  let h := fnv1a64ByteNat h (n / 65536)
+  let h := fnv1a64ByteNat h (n / 16777216)
+  let h := fnv1a64ByteNat h (n / 4294967296)
+  let h := fnv1a64ByteNat h (n / 1099511627776)
+  let h := fnv1a64ByteNat h (n / 281474976710656)
+  fnv1a64ByteNat h (n / 72057594037927936)
+
+/-- Kernel-fast FNV-1a 64-bit fold of a `Bool`. -/
+@[expose] public def fnv1a64BoolNat (h : Nat) (b : Bool) : Nat :=
+  fnv1a64ByteNat h (if b then 1 else 0)
+
+/-- Kernel-fast FNV-1a 64-bit fold of a NUL-terminated UTF-8 string. -/
+@[expose] public def fnv1a64StringNat (h : Nat) (s : String) : Nat :=
+  fnv1a64ByteNat (fnv1a64StepNat h s.toByteArray.data.toList) 0
+
+/-- Kernel-fast FNV-1a 64-bit fold over a delimited list of strings. -/
+@[expose] public def fnv1a64StringListNat : List String → Nat → Nat
+  | [], h => fnv1a64ByteNat h 0xFF
+  | s :: rest, h => fnv1a64StringListNat rest (fnv1a64StringNat h s)
 
 /-- Pure structural FNV-1a 64-bit digest over a list of strings (NUL-separated). -/
 @[expose] public def fnv1a64Strings (xs : List String) : UInt64 :=
-  let rec go (h : UInt64) : List String → UInt64
-    | [] => h
-    | s :: rest => go (fnv1a64Step (fnv1a64Step h s.toByteArray.data.toList) [0]) rest
-  go 0xcbf29ce484222325 xs
+  UInt64.ofNat (fnv1a64StringListNat xs 0xcbf29ce484222325)
+
+/-- Canonical byte tag for `InterpTriggerMode`. -/
+@[expose] public def triggerModeTag : InterpTriggerMode → UInt8
+  | .modeVFlat => 1
+  | .modeSFlat => 2
+  | .modeVLqb0 => 3
+  | .modeSLqb0 => 4
+
+/-- Canonical byte tag for `PinnedConstKind`. -/
+@[expose] public def constKindTag : PinnedConstKind → UInt8
+  | .defnInfo => 1
+  | .ctorInfo => 2
+  | .recursorInfo => 3
+  | .inductInfo => 4
 
 /-- Canonical trigger specifications for `LK-1..LK-6`. -/
 @[expose] public def canonicalInterpTriggers : List InterpTriggerSpec :=
@@ -217,14 +355,30 @@ public theorem nonGroundMask_eq : nonGroundMask = 0xFFFFFF0000000000 := by
         requiresWellTypedProof := false
         wireFormat := "LQB0v1+OptRodata" } ]
 
-/-- Core pinned constant names defining the `InterpSpec` executable closure. -/
+/-- Core pinned constant names defining the `InterpSpec` executable closure (semantics, decoders,
+memory geometry, stack budget/guard, and Mode V / Mode S entrypoints). -/
 @[expose] public def canonicalCoreEntrypoints : List String :=
-  [ "LeanQbe.T.Interp.decodeFlatModuleBytes"
+  [ "LeanQbe.T.OpCode.eval?"
+    , "LeanQbe.T.Native.decodeVarNat"
+    , "LeanQbe.T.Native.decodeSym"
+    , "LeanQbe.T.Native.decodeFlatFn"
+    , "LeanQbe.T.Native.decodeFlatFnListAux"
+    , "LeanQbe.T.Native.arenaBaseAddr"
+    , "LeanQbe.T.Native.arenaStride"
+    , "LeanQbe.T.defaultGuestSp"
+    , "LeanQbe.T.checkStackAllocOk"
+    , "LeanQbe.T.Interp.defaultSfiCallDepth"
+    , "LeanQbe.T.Interp.defaultSfiStackBytes"
+    , "LeanQbe.T.Interp.stackGuardBytes"
+    , "LeanQbe.T.Interp.nextSpecStackSp"
+    , "LeanQbe.T.Interp.decodeRodataSection"
+    , "LeanQbe.T.Interp.decodeFlatModuleBytes"
     , "LeanQbe.T.Interp.decodeFlatBytes"
     , "LeanQbe.T.Interp.decodeLqb0FlatBytes"
     , "LeanQbe.T.Interp.SpecArena.init"
     , "LeanQbe.T.Interp.SpecArena.loadVal"
     , "LeanQbe.T.Interp.SpecArena.storeMem"
+    , "LeanQbe.T.Interp.SpecArena.storeMemSfi"
     , "LeanQbe.T.Interp.SpecArena.readOuts"
     , "LeanQbe.T.Interp.lookupFnList"
     , "LeanQbe.T.Interp.evalStraight"
@@ -238,6 +392,24 @@ public theorem nonGroundMask_eq : nonGroundMask = 0xFFFFFF0000000000 := by
     , "LeanQbe.T.Interp.runVerifiedLqb0Nat"
     , "LeanQbe.T.Interp.runSafeLqb0Nat" ]
 
+/-- Construct a deterministic canonical `ConstDigestEntry` for one pinned constant. -/
+@[expose] public def ConstDigestEntry.mkCanonical (constName : String)
+    (kind : PinnedConstKind := .defnInfo) (numUnivParams : Nat := 0) : ConstDigestEntry :=
+  let h0 := fnv1a64StringNat 0xcbf29ce484222325 constName
+  let h1 := fnv1a64ByteNat h0 (constKindTag kind).toNat
+  let h2 := fnv1a64NatCore h1 numUnivParams
+  let h3 := fnv1a64BoolNat (fnv1a64BoolNat h2 true) true
+  { constName := constName
+    kind := kind
+    numUnivParams := numUnivParams
+    requireNoExtern := true
+    requireSafe := true
+    constInfoDigestFnv64 := UInt64.ofNat h3 }
+
+/-- Canonical declaration metadata entries for every core `InterpSpec` entrypoint. -/
+@[expose] public def canonicalDeclDigests : List ConstDigestEntry :=
+  canonicalCoreEntrypoints.map fun nm => ConstDigestEntry.mkCanonical nm .defnInfo 0
+
 /-- Constants strictly forbidden in the transitive executable closure of `InterpSpec`. -/
 @[expose] public def canonicalForbiddenConsts : List String :=
   [ "WellFounded.fix"
@@ -249,49 +421,108 @@ public theorem nonGroundMask_eq : nonGroundMask = 0xFFFFFF0000000000 := by
     , "Lean.trustCompiler"
     , "sorryAx" ]
 
-/-- Pure structural FNV-1a 64-bit digest over trigger specs + core entrypoint names
-(avoids opaque `String.append` so `canonicalInterpSpecPin` reduces purely by `t_kernel_rfl`). -/
-@[expose] public def fnv1a64Triggers (ts : List InterpTriggerSpec) (h : UInt64) : UInt64 :=
+/-- Kernel-fast pure structural FNV-1a 64-bit fold over EVERY field of every `InterpTriggerSpec`. -/
+@[expose] public def fnv1a64TriggersNat (ts : List InterpTriggerSpec) (h : Nat) : Nat :=
   match ts with
-  | [] => h
+  | [] => fnv1a64ByteNat h 0xFE
   | t :: rest =>
-    let h1 := fnv1a64Step h t.constName.toByteArray.data.toList
-    let h2 := fnv1a64Step h1 [UInt8.ofNat t.arity, UInt8.ofNat t.numUnivParams]
-    let h3 := fnv1a64Step h2 t.wireFormat.toByteArray.data.toList
-    fnv1a64Triggers rest (fnv1a64Step h3 [0])
+    let h1 := fnv1a64ByteNat h (triggerModeTag t.mode).toNat
+    let h2 := fnv1a64StringNat h1 t.constName
+    let h3 := fnv1a64NatCore (fnv1a64NatCore h2 t.arity) t.numUnivParams
+    let h4 := fnv1a64BoolNat h3 t.requiresWellTypedProof
+    let h5 := fnv1a64StringNat h4 t.wireFormat
+    fnv1a64TriggersNat rest h5
 
-/-- Canonical `LK-1` `InterpSpecPin` metadata descriptor ready for `LK-2`/`LK-4` `EnvPinned`. -/
-@[expose] public def canonicalInterpSpecPin : InterpSpecPin :=
-  let h0 := fnv1a64Triggers canonicalInterpTriggers 0xcbf29ce484222325
-  let h1 := canonicalCoreEntrypoints.foldl
-    (fun acc s => fnv1a64Step (fnv1a64Step acc s.toByteArray.data.toList) [0]) h0
+/-- Pure structural FNV-1a 64-bit fold over EVERY field of every `InterpTriggerSpec`. -/
+@[expose] public def fnv1a64Triggers (ts : List InterpTriggerSpec) (h : UInt64) : UInt64 :=
+  UInt64.ofNat (fnv1a64TriggersNat ts h.toNat)
+
+/-- Kernel-fast pure structural FNV-1a 64-bit fold over EVERY field of every `ConstDigestEntry`. -/
+@[expose] public def fnv1a64DeclDigestsNat (ds : List ConstDigestEntry) (h : Nat) : Nat :=
+  match ds with
+  | [] => fnv1a64ByteNat h 0xFD
+  | d :: rest =>
+    let h1 := fnv1a64StringNat h d.constName
+    let h2 := fnv1a64ByteNat h1 (constKindTag d.kind).toNat
+    let h3 := fnv1a64NatCore h2 d.numUnivParams
+    let h4 := fnv1a64BoolNat (fnv1a64BoolNat h3 d.requireNoExtern) d.requireSafe
+    let h5 := fnv1a64NatCore h4 d.constInfoDigestFnv64.toNat
+    fnv1a64DeclDigestsNat rest h5
+
+/-- Compute the complete structural FNV-1a 64-bit digest over EVERY field of `InterpSpecPin`
+(excluding `metadataFnv64` itself) so any single-field tampering invalidates `wellFormed`. -/
+@[expose] public def InterpSpecPin.computeMetadataFnv64 (p : InterpSpecPin) : UInt64 :=
+  let h := 0xcbf29ce484222325
+  let h := fnv1a64NatCore h p.specVersion
+  let h := fnv1a64NatCore h p.nonGroundMask.toNat
+  let h := fnv1a64StepNat (fnv1a64NatCore h p.lqb0WireMagic.length) p.lqb0WireMagic
+  let h := fnv1a64ByteNat h p.rodataTag.toNat
+  let h := fnv1a64NatCore h p.defaultSfiDepth
+  let h := fnv1a64NatCore h p.defaultSfiStackBytes
+  let h := fnv1a64NatCore h p.stackGuardBytes
+  let h := fnv1a64NatCore h p.arenaBase
+  let h := fnv1a64NatCore h p.arenaPageStride
+  let h := fnv1a64NatCore h p.guestStackTop
+  let h := fnv1a64BoolNat (fnv1a64BoolNat (fnv1a64BoolNat h p.supportsRodata) p.supportsStackAlloc)
+    p.unboundedInternalArity
+  let h := fnv1a64TriggersNat p.triggers h
+  let h := fnv1a64StringListNat p.coreEntrypoints h
+  let h := fnv1a64DeclDigestsNat p.declDigests h
+  let h := fnv1a64StringNat h p.constInfoHashScheme
+  let h := fnv1a64StringListNat p.forbiddenConsts h
+  UInt64.ofNat (fnv1a64StringListNat p.allowedAxioms h)
+
+/-- Base canonical `InterpSpecPin` before stamping `metadataFnv64`. -/
+@[expose] public def canonicalInterpSpecPinBase : InterpSpecPin :=
   { specVersion := 1
     nonGroundMask := nonGroundMask
     lqb0WireMagic := lqb0Magic
     rodataTag := rodataSectionTag
     defaultSfiDepth := defaultSfiCallDepth
+    defaultSfiStackBytes := defaultSfiStackBytes
+    stackGuardBytes := stackGuardBytes
+    arenaBase := arenaBaseAddr
+    arenaPageStride := arenaStride 0
+    guestStackTop := defaultGuestSp
     supportsRodata := true
     supportsStackAlloc := true
     unboundedInternalArity := true
     triggers := canonicalInterpTriggers
     coreEntrypoints := canonicalCoreEntrypoints
+    declDigests := canonicalDeclDigests
+    constInfoHashScheme := "fnv1a64-pin+lk2-sha256-constinfo"
     forbiddenConsts := canonicalForbiddenConsts
     allowedAxioms := ["propext", "Classical.choice", "Quot.sound"]
-    metadataFnv64 := h1 }
+    metadataFnv64 := 0 }
 
-/-- Decidable structural sanity check on an `InterpSpecPin`. -/
+/-- Canonical `LK-1` `InterpSpecPin` metadata descriptor ready for `LK-2`/`LK-4` `EnvPinned`. -/
+@[expose] public def canonicalInterpSpecPin : InterpSpecPin :=
+  { canonicalInterpSpecPinBase with
+    metadataFnv64 := canonicalInterpSpecPinBase.computeMetadataFnv64 }
+
+/-- Decidable structural & tamper-detection check on an `InterpSpecPin`. -/
 @[expose] public def InterpSpecPin.wellFormed (p : InterpSpecPin) : Bool :=
   p.specVersion == 1 &&
   p.nonGroundMask == 0xFFFFFF0000000000 &&
   p.lqb0WireMagic == lqb0Magic &&
   p.rodataTag == rodataSectionTag &&
+  p.defaultSfiDepth == defaultSfiCallDepth &&
+  p.defaultSfiStackBytes == LeanQbe.T.Interp.defaultSfiStackBytes &&
+  p.stackGuardBytes == LeanQbe.T.Interp.stackGuardBytes &&
+  p.arenaBase == arenaBaseAddr &&
+  p.arenaPageStride == arenaStride 0 &&
+  p.guestStackTop == defaultGuestSp &&
   p.supportsRodata &&
   p.supportsStackAlloc &&
   p.unboundedInternalArity &&
   p.triggers.length == 4 &&
   p.triggers.all (fun t => t.numUnivParams == 0 && (t.arity == 5 || t.arity == 6)) &&
+  !p.declDigests.isEmpty &&
+  p.declDigests.length == p.coreEntrypoints.length &&
+  p.declDigests.all (fun d => d.constInfoDigestFnv64 != 0 && d.requireSafe) &&
   p.allowedAxioms == ["propext", "Classical.choice", "Quot.sound"] &&
-  p.metadataFnv64 != 0
+  (let h := p.metadataFnv64
+   h != 0 && h == p.computeMetadataFnv64)
 
 public theorem canonicalInterpSpecPin_wellFormed :
     canonicalInterpSpecPin.wellFormed = true := by
@@ -479,10 +710,140 @@ public theorem sfi_sdivOverflow_traps_rfl :
       .trapped .divByZero := by
   t_kernel_rfl
 
+/-- Ground `t_kernel_rfl` witness: non-empty `.rodata` module (`M.rodata ≠ []`) roundtrips
+end-to-end through `encodeModuleToSizedBytes` → `decodeFlatBytes`! -/
+public theorem fidelity_rodata_decodeFlatBytes_rfl :
+    decodeFlatBytes fidelityProg =
+      some ⟨fidelityMod.fns.map FlatFn.ofFn, moduleRodataEntries fidelityMod⟩ := by
+  t_kernel_rfl
+
+/-- Ground `t_kernel_rfl` witness: non-empty `.rodata` module (`M.rodata ≠ []`) roundtrips
+end-to-end through `encodeLqb0Module` → `decodeLqb0FlatBytes`! -/
+public theorem fidelity_rodata_decodeLqb0FlatBytes_rfl :
+    decodeLqb0FlatBytes (encodeLqb0Module fidelityMod) =
+      some ⟨fidelityMod.fns.map FlatFn.ofFn, moduleRodataEntries fidelityMod⟩ := by
+  t_kernel_rfl
+
 /-- Ground `t_kernel_rfl` witness: Mode S catches call-depth limit cleanly as `.callDepth`. -/
 public theorem sfi_callDepth_traps_rfl :
     interpFlatBytesSfiBackedge fidelityProg "fidelity_entry" fidelityAbi #[] 4 0 =
       .trapped .callDepth := by
+  t_kernel_rfl
+
+/-! ### Witness 5: Guard-Gapped `.stackalloc` Isolation, Budget, & Read-Only Input Slices -/
+
+/-- Nested 16B `.stackalloc` frames attempting a straddling `load i64 (sp2 + 12)`. -/
+@[expose] public def nestedStraddleFn : Fn where
+  name := "nested_straddle"
+  as := []
+  rs := [i64]
+  body _ _ := fun () =>
+    .stackalloc 16 8 (ts := [i64])
+      (fun _sp1 done1 =>
+        .stackalloc 16 8 (ts := [i64])
+          (fun sp2 done2 =>
+            .let_ ⟨.add i64, (.var sp2, .imm 12#64, ())⟩ fun (p, ()) =>
+            .load i64 (.var p) fun v => .jump done2 (.var v, ()))
+          (fun (v, ()) => .jump done1 (.var v, ())))
+      (fun (r, ()) => .ret (.var r, ()))
+
+/-- Nested 16B `.stackalloc` frames attempting an inter-frame `store i64 v (sp2 + 16)`. -/
+@[expose] public def nestedOverflowFn : Fn where
+  name := "nested_overflow"
+  as := []
+  rs := [i64]
+  body _ _ := fun () =>
+    .stackalloc 16 8 (ts := [i64])
+      (fun sp1 done1 =>
+        .store (t := i64) (.imm 0x1122334455667788#64) (.var sp1)
+          (.stackalloc 16 8 (ts := [i64])
+            (fun sp2 done2 =>
+              .let_ ⟨.add i64, (.var sp2, .imm 16#64, ())⟩ fun (p, ()) =>
+              .store (t := i64) (.imm 0xdeadbeef#64) (.var p)
+                (.jump done2 (.imm 0#64, ())))
+            (fun (_, ()) => .load i64 (.var sp1) fun v => .jump done1 (.var v, ()))))
+      (fun (r, ()) => .ret (.var r, ()))
+
+/-- Valid outer-frame pointer `sp1` read & updated cleanly from inside an inner `.stackalloc`. -/
+@[expose] public def nestedOuterAccessFn : Fn where
+  name := "nested_outer_ok"
+  as := []
+  rs := [i64]
+  body _ _ := fun () =>
+    .stackalloc 16 8 (ts := [i64])
+      (fun sp1 done1 =>
+        .store (t := i64) (.imm 42#64) (.var sp1)
+          (.stackalloc 16 8 (ts := [i64])
+            (fun sp2 done2 =>
+              .store (t := i64) (.imm 99#64) (.var sp2)
+                (.load i64 (.var sp1) fun v1 =>
+                 .load i64 (.var sp2) fun v2 =>
+                 .let_ ⟨.add i64, (.var v1, .var v2, ())⟩ fun (s, ()) =>
+                 .store (t := i64) (.var s) (.var sp1)
+                   (.jump done2 (.var s, ()))))
+            (fun (_, ()) => .load i64 (.var sp1) fun v => .jump done1 (.var v, ()))))
+      (fun (r, ()) => .ret (.var r, ()))
+
+/-- Oversized `.stackalloc 0x10000000 16` exceeding `defaultSfiStackBytes` (`32768` B). -/
+@[expose] public def oversizeStackFn : Fn where
+  name := "oversize_stack"
+  as := []
+  rs := [i64]
+  body _ _ := fun () =>
+    .stackalloc 0x10000000 16 (ts := [i64])
+      (fun _sp done => .jump done (.imm 1#64, ()))
+      (fun (r, ()) => .ret (.var r, ()))
+
+/-- Writing directly into input slice `in[0]` (read-only in Mode S). -/
+@[expose] public def inputWriteFn : Fn where
+  name := "input_write"
+  as := [i64]
+  rs := [i64]
+  body _ _ := fun (inP, ()) =>
+    .store (t := i8) (.imm 7#8) (.var inP)
+      (.ret (.imm 0#64, ()))
+
+@[expose] public def nestedStraddleProg : SizedBytes :=
+  encodeModuleToSizedBytes ⟨[nestedStraddleFn], [], [], []⟩
+@[expose] public def nestedOverflowProg : SizedBytes :=
+  encodeModuleToSizedBytes ⟨[nestedOverflowFn], [], [], []⟩
+@[expose] public def nestedOuterAccessProg : SizedBytes :=
+  encodeModuleToSizedBytes ⟨[nestedOuterAccessFn], [], [], []⟩
+@[expose] public def oversizeStackProg : SizedBytes :=
+  encodeModuleToSizedBytes ⟨[oversizeStackFn], [], [], []⟩
+@[expose] public def inputWriteProg : SizedBytes :=
+  encodeModuleToSizedBytes ⟨[inputWriteFn], [], [], []⟩
+
+/-- Ground `t_kernel_rfl`: straddling `load i64 (sp2 + 12)` across nested 16B frames traps. -/
+public theorem sfi_stackalloc_straddle_traps_rfl :
+    runSafeFlatNat nestedStraddleProg "nested_straddle" (NativeAbi.ofArgs #[]) #[] 4 =
+      .trapped .oobMem := by
+  t_kernel_rfl
+
+/-- Ground `t_kernel_rfl`: inter-frame overflow `store i64 (sp2 + 16)` traps without corrupting
+outer Frame 1 (blocked by mandatory 4096B inter-frame guard gap). -/
+public theorem sfi_stackalloc_overflow_traps_rfl :
+    runSafeFlatNat nestedOverflowProg "nested_overflow" (NativeAbi.ofArgs #[]) #[] 4 =
+      .trapped .oobMem := by
+  t_kernel_rfl
+
+/-- Ground `t_kernel_rfl`: valid outer-frame pointer `sp1` passed into an inner `.stackalloc`
+still reads and updates outer Frame 1 cleanly (`42 + 99 = 141`). -/
+public theorem sfi_stackalloc_outer_access_ok_rfl :
+    runSafeFlatNat nestedOuterAccessProg "nested_outer_ok" (NativeAbi.ofArgs #[]) #[] 4 =
+      .ok { rc := 141#64, outs := #[] } := by
+  t_kernel_rfl
+
+/-- Ground `t_kernel_rfl`: oversized `.stackalloc 0x10000000 16` traps `.oobMem` in Mode S. -/
+public theorem sfi_stackalloc_oversize_traps_rfl :
+    runSafeFlatNat oversizeStackProg "oversize_stack" (NativeAbi.ofArgs #[]) #[] 4 =
+      .trapped .oobMem := by
+  t_kernel_rfl
+
+/-- Ground `t_kernel_rfl`: writing to read-only input slice `in[0]` traps `.oobMem` in Mode S. -/
+public theorem sfi_input_write_traps_rfl :
+    runSafeFlatNat inputWriteProg "input_write" (NativeAbi.ofArgs #[.ptr 0])
+      #[SizedBytes.ofList [1, 2, 3, 4]] 4 = .trapped .oobMem := by
   t_kernel_rfl
 
 end LeanQbe.T.Interp
