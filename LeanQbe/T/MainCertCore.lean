@@ -881,4 +881,136 @@ theorem bound_at_fn_idx (cert : LinkedCertTables T L lt hcl mod tables ext₀ ex
 
 end LinkedCertTables
 
+/-! ## Stack-Argument + CallTable Verified Certificate (`LinkedCertTablesStack`, `IC-5`) -/
+
+/-- Verified compilation certificate for `compileModuleTablesStack` (`>6`-arg x64 / `>8`-arg Arm64
+stack-passed arguments + `.callTable` indirect dispatch, `0` diff on `LeanQbe/Claims/*`). -/
+structure LinkedCertTablesStack (T : Target) (L : TargetLayout T) (lt : LegalTarget)
+    (_hcl : Rega.LabelClean T.toIsa) (mod : Module) (tables : List CallTable := [])
+    (ext₀ : List (SigEntry × Nat) := []) (exits : List Sym := []) (nX : Nat := 0)
+    (maxBound : Nat := 2048) where
+  hints : List T.toIsa.Hints
+  code : List T.Directive
+  bounds : List (Sym × Nat)
+  compile_eq :
+    compileModuleTablesStack T.toIsa lt T.frame.raBytes ext₀ exits nX tables mod.fns hints =
+      .ok (code, bounds)
+  small : L.progSmall (code ++ exits.map T.frame.label) = true
+  labelsUnique_pf : T.LabelsUnique (L.layoutOf (code ++ exits.map T.frame.label) small)
+  bounds_le : ∀ p ∈ bounds, p.2 ≤ maxBound
+  bounds_cov : ∀ f ∈ mod.fns, (lookupFnBound bounds f.name).isSome = true
+
+namespace LinkedCertTablesStack
+
+variable {T : Target} {L : TargetLayout T} {lt : LegalTarget}
+  {hcl : Rega.LabelClean T.toIsa} {mod : Module} {tables : List CallTable}
+  {ext₀ : List (SigEntry × Nat)} {exits : List Sym} {nX maxBound : Nat}
+
+@[expose] noncomputable def ofCheck (htcl : EmitTableClean T.toIsa) (hints : List T.toIsa.Hints)
+    (hchk : checkCompileTablesResult T.frame.label L.progSmall
+      (compileModuleTablesStack T.toIsa lt T.frame.raBytes ext₀ exits nX tables mod.fns hints)
+      (mod.fns.map Fn.name) (tables.map CallTable.name) exits maxBound = true) :
+    LinkedCertTablesStack T L lt hcl mod tables ext₀ exits nX maxBound :=
+  have hp := checkCompileTablesResult_parts hchk
+  let res := compileModuleTablesStack T.toIsa lt T.frame.raBytes ext₀ exits nX tables mod.fns hints
+  have hok : ((mod.fns.map Fn.name ++ tables.map CallTable.name) ++ exits).all fnNameOk = true := by
+    simp only [List.all_append, Bool.and_eq_true]; exact ⟨⟨hp.2.1, hp.2.2.1⟩, hp.2.2.2.1⟩
+  have hu : T.LabelsUnique (L.layoutOf (extractCode res ++ exits.map T.frame.label)
+      hp.2.2.2.2.2.1) := by
+    intro i j l hi hj
+    rw [L.prog_layoutOf] at hi hj
+    exact compileModuleTablesStack_labelsUnique hcl htcl hp.1 hp.2.2.2.2.1 hok i j l hi hj
+  { hints
+    code := extractCode res
+    bounds := extractBounds res
+    compile_eq := hp.1
+    small := hp.2.2.2.2.2.1
+    labelsUnique_pf := hu
+    bounds_le := fun p hpm => Nat.ble_eq.mp (List.all_eq_true.mp hp.2.2.2.2.2.2.1 p hpm)
+    bounds_cov := fun f hf =>
+      List.all_eq_true.mp hp.2.2.2.2.2.2.2 f.name (List.mem_map_of_mem hf) }
+
+@[expose] noncomputable def ofCheckWithLabels (hints : List T.toIsa.Hints)
+    (hchk : checkCompileTablesResultWithLabels T.frame.label L.labelsNodup L.progSmall
+      (compileModuleTablesStack T.toIsa lt T.frame.raBytes ext₀ exits nX tables mod.fns hints)
+      (mod.fns.map Fn.name) (tables.map CallTable.name) exits maxBound = true) :
+    LinkedCertTablesStack T L lt hcl mod tables ext₀ exits nX maxBound :=
+  have hp := checkTablesWithLabels_parts hchk
+  let res := compileModuleTablesStack T.toIsa lt T.frame.raBytes ext₀ exits nX tables mod.fns hints
+  { hints
+    code := extractCode res
+    bounds := extractBounds res
+    compile_eq := hp.1
+    small := hp.2.2.2.1
+    labelsUnique_pf := L.labelsUnique_layoutOf hp.2.2.2.1 hp.2.2.1
+    bounds_le := fun p hpm => Nat.ble_eq.mp (List.all_eq_true.mp hp.2.2.2.2.1 p hpm)
+    bounds_cov := fun f hf =>
+      List.all_eq_true.mp hp.2.2.2.2.2 f.name (List.mem_map_of_mem hf) }
+
+@[expose] noncomputable def host
+    (cert : LinkedCertTablesStack T L lt hcl mod tables ext₀ exits nX maxBound) : T.mach.Host :=
+  L.layoutOf (cert.code ++ exits.map T.frame.label) cert.small
+
+@[expose] def bound
+    (cert : LinkedCertTablesStack T L lt hcl mod tables ext₀ exits nX maxBound) (nm : Sym) : Nat :=
+  (lookupFnBound cert.bounds nm).getD 0
+
+theorem bounds_names (cert : LinkedCertTablesStack T L lt hcl mod tables ext₀ exits nX maxBound) :
+    cert.bounds.map Prod.fst = mod.fns.map Fn.name :=
+  compileModuleTablesStack_bounds_names cert.compile_eq
+
+theorem bounds_nodup (cert : LinkedCertTablesStack T L lt hcl mod tables ext₀ exits nX maxBound)
+    (hnd : (mod.fns.map Fn.name).Nodup) : (cert.bounds.map Prod.fst).Nodup :=
+  cert.bounds_names ▸ hnd
+
+theorem bound_mem_of_mem
+    (cert : LinkedCertTablesStack T L lt hcl mod tables ext₀ exits nX maxBound)
+    {f : Fn} (hf : f ∈ mod.fns) : (f.name, cert.bound f.name) ∈ cert.bounds := by
+  have hcov := cert.bounds_cov f hf
+  cases hlk : lookupFnBound cert.bounds f.name with
+  | none => rw [hlk] at hcov; cases hcov
+  | some b =>
+    have hb : cert.bound f.name = b := by dsimp only [bound]; rw [hlk]; rfl
+    rw [hb]
+    dsimp only [lookupFnBound] at hlk
+    cases hfnd : cert.bounds.find? (fun p => p.1 == f.name) with
+    | none => rw [hfnd] at hlk; cases hlk
+    | some p =>
+      rw [hfnd] at hlk; simp only [Option.map_some, Option.some.injEq] at hlk
+      have hm := List.mem_of_find?_eq_some hfnd
+      have hnm : p.1 = f.name := beq_iff_eq.mp (by simpa using List.find?_some hfnd)
+      rcases p with ⟨a, c⟩; dsimp only at hnm hlk; subst hnm; subst hlk; exact hm
+
+theorem bound_le_max (cert : LinkedCertTablesStack T L lt hcl mod tables ext₀ exits nX maxBound)
+    {f : Fn} (hf : f ∈ mod.fns) : cert.bound f.name ≤ maxBound :=
+  cert.bounds_le _ (cert.bound_mem_of_mem hf)
+
+theorem prog_host (cert : LinkedCertTablesStack T L lt hcl mod tables ext₀ exits nX maxBound) :
+    T.mach.prog cert.host = cert.code ++ exits.map T.frame.label :=
+  L.prog_layoutOf _ cert.small
+
+theorem code_infix_host
+    (cert : LinkedCertTablesStack T L lt hcl mod tables ext₀ exits nX maxBound) :
+    cert.code.IsInfixAt (T.mach.prog cert.host) 0 := by
+  rw [cert.prog_host]
+  exact List.isInfixAt_iff_getElem?.mpr fun i hi => by
+    simp [List.getElem?_append_left hi, List.getElem?_eq_getElem hi]
+
+theorem labelsUnique (cert : LinkedCertTablesStack T L lt hcl mod tables ext₀ exits nX maxBound) :
+    T.LabelsUnique cert.host := cert.labelsUnique_pf
+
+theorem defined_exit_host
+    (cert : LinkedCertTablesStack T L lt hcl mod tables ext₀ exits nX maxBound)
+    {g : Sym} (hg : g ∈ exits) : T.Defined cert.host g := by
+  obtain ⟨k, hk, hgk⟩ := List.getElem_of_mem hg
+  refine ⟨cert.code.length + k, ?_⟩
+  rw [cert.prog_host, List.getElem?_append_right (Nat.le_add_right _ _),
+    Nat.add_sub_cancel_left, List.getElem?_map, List.getElem?_eq_getElem hk, hgk]; rfl
+
+theorem supportsAll (cert : LinkedCertTablesStack T L lt hcl mod tables ext₀ exits nX maxBound) :
+    ∀ f ∈ mod.fns, (f.earlyOpt).body.supportsSourceTables lt = true :=
+  compileModuleTablesStack_supportsSourceTables cert.compile_eq
+
+end LinkedCertTablesStack
+
 end LeanQbe.T
