@@ -308,6 +308,74 @@ static int run_idl_fast_bounds(void) {
   sundance_lira_assert_hyp(ctx, sundance_lira_add_hyp_i64(
     ctx, 0u, (uint64_t)(-1LL), (uint64_t)(uintptr_t)p01, (uint64_t)(uintptr_t)c23, 2u));
   if (sundance_lira_check_lira(ctx) != 10ULL) { free(pool); return 38; }
+
+  /* 4. Audit R86 P0-22: lvl0 x<=5, lvl1 x>=10, lvl2 2*y<=4 (fallback), backtrack(1) -> UNSAT */
+  memset(pool, 0, psz);
+  ctx = sundance_lira_ctx_new((uint64_t)(uintptr_t)pool, (uint64_t)psz, 16u, 256u, 20000u);
+  if (ctx == 0ULL) { free(pool); return 39; }
+  uint32_t rx = sundance_lira_add_var(ctx, 1u, 600u, 1u);
+  uint32_t ry = sundance_lira_add_var(ctx, 1u, 601u, 1u);
+  uint32_t ux[1] = {rx}, uy[1] = {ry};
+  int64_t c2[1] = {2};
+  uint32_t rh0 = sundance_lira_add_hyp_i64(
+    ctx, 0u, (uint64_t)(-5LL), (uint64_t)(uintptr_t)ux, (uint64_t)(uintptr_t)c_pos, 1u);
+  uint32_t rh1 = sundance_lira_add_hyp_i64(
+    ctx, 0u, 10ULL, (uint64_t)(uintptr_t)ux, (uint64_t)(uintptr_t)c_neg, 1u);
+  uint32_t rh2 = sundance_lira_add_hyp_i64(
+    ctx, 0u, (uint64_t)(-4LL), (uint64_t)(uintptr_t)uy, (uint64_t)(uintptr_t)c2, 1u);
+  sundance_lira_set_hyp_meta(ctx, rh0, 1, 700u);
+  sundance_lira_set_hyp_meta(ctx, rh1, 2, 701u);
+  sundance_lira_set_hyp_meta(ctx, rh2, 3, 702u);
+  sundance_lira_assert_hyp(ctx, rh0);
+  sundance_lira_push(ctx);
+  sundance_lira_assert_hyp(ctx, rh1);
+  sundance_lira_push(ctx);
+  sundance_lira_assert_hyp(ctx, rh2);
+  sundance_lira_backtrack(ctx, 1u);
+  if (sundance_lira_check_lra(ctx) != 20ULL) { free(pool); return 40; }
+  if (sundance_lira_check_lira(ctx) != 20ULL) { free(pool); return 41; }
+  int32_t rlits[8] = {0};
+  uint32_t rnc = sundance_lira_extract_conflict_lits(ctx, (uint64_t)(uintptr_t)rlits, 8u);
+  if (rnc != 2u || !((rlits[0] == -1 && rlits[1] == -2) || (rlits[0] == -2 && rlits[1] == -1))) {
+    free(pool); return 42;
+  }
+  sundance_lira_backtrack(ctx, 0u);
+  if (sundance_lira_check_lra(ctx) != 10ULL) { free(pool); return 43; }
+
+  /* 5. Audit R86 P1-21: active IDL 3-cycle conflict + non-IDL hyp must NOT wipe conflict/witness */
+  memset(pool, 0, psz);
+  ctx = sundance_lira_ctx_new((uint64_t)(uintptr_t)pool, (uint64_t)psz, 16u, 256u, 20000u);
+  if (ctx == 0ULL) { free(pool); return 44; }
+  uint32_t ca = sundance_lira_add_var(ctx, 1u, 800u, 1u);
+  uint32_t cb = sundance_lira_add_var(ctx, 1u, 801u, 1u);
+  uint32_t cc = sundance_lira_add_var(ctx, 1u, 802u, 1u);
+  uint32_t cd = sundance_lira_add_var(ctx, 1u, 803u, 1u);
+  uint32_t pab[2] = {ca, cb}, pbc[2] = {cb, cc}, pca[2] = {cc, ca}, ud[1] = {cd};
+  uint32_t ch0 = sundance_lira_add_hyp_i64(
+    ctx, 0u, 0ULL, (uint64_t)(uintptr_t)pab, (uint64_t)(uintptr_t)d2, 2u);
+  uint32_t ch1 = sundance_lira_add_hyp_i64(
+    ctx, 0u, 0ULL, (uint64_t)(uintptr_t)pbc, (uint64_t)(uintptr_t)d2, 2u);
+  uint32_t ch2 = sundance_lira_add_hyp_i64(
+    ctx, 0u, 1ULL, (uint64_t)(uintptr_t)pca, (uint64_t)(uintptr_t)d2, 2u);
+  uint32_t cnon = sundance_lira_add_hyp_i64(
+    ctx, 0u, (uint64_t)(-4LL), (uint64_t)(uintptr_t)ud, (uint64_t)(uintptr_t)c2, 1u);
+  sundance_lira_set_hyp_meta(ctx, ch0, 10, 900u);
+  sundance_lira_set_hyp_meta(ctx, ch1, 11, 901u);
+  sundance_lira_set_hyp_meta(ctx, ch2, 12, 902u);
+  sundance_lira_set_hyp_meta(ctx, cnon, 13, 903u);
+  sundance_lira_assert_hyp(ctx, ch0);
+  sundance_lira_push(ctx);
+  sundance_lira_assert_hyp(ctx, ch1);
+  sundance_lira_assert_hyp(ctx, ch2);
+  if (sundance_lira_check_lra(ctx) != 20ULL) { free(pool); return 45; }
+  sundance_lira_assert_hyp(ctx, cnon);
+  uint64_t cwlen = sundance_lira_emit_witness(ctx, (uint64_t)(uintptr_t)wbuf, sizeof(wbuf), 0u);
+  if (cwlen < 48ULL || rd32(wbuf, 0) != 2u || rd32(wbuf, 24) != 0x314B464Cu) {
+    free(pool); return 46;
+  }
+  if (sundance_lira_check_lra(ctx) != 20ULL) { free(pool); return 47; }
+  sundance_lira_backtrack(ctx, 0u);
+  if (sundance_lira_check_lra(ctx) != 10ULL) { free(pool); return 48; }
   free(pool);
   return 0;
 }
@@ -441,6 +509,18 @@ int main(int argc, char **argv) {
     checkUnsat "nop_auflia_dist2_unsat"
       ("(set-logic QF_AUFLIA)\n(declare-const a (Array Int Int)) (declare-const i Int)\n" ++
        "(assert (and true (not false) (= i i) (< 0 1) (distinct (select (store a i 5) i) 5)))\n" ++
+       "(check-sat)\n") 5
+    --    (e2) Audit R86 `P0-22` end-to-end `NopCombine` (`QF_AUFLIA`, eng=5):
+    --         IDL `{x <= 5, x >= 10}` + non-IDL `2*y <= 4` + boolean backjumping!
+    checkUnsat "nop_r86_p0_22_idl_fallback_unsat"
+      ("(set-logic QF_AUFLIA)\n(declare-const a (Array Int Int)) (declare-const x Int)\n" ++
+       "(declare-const y Int) (declare-const p Bool) (declare-const q Bool)\n" ++
+       "(assert (<= x 5))\n" ++
+       "(assert (or (>= x 10) (distinct (select (store a 0 1) 0) 1)))\n" ++
+       "(assert (or (not p) (<= (* 2 y) 4)))\n" ++
+       "(assert (or p (<= (* 2 y) 4)))\n" ++
+       "(assert (or (not q) p))\n" ++
+       "(assert (or q p))\n" ++
        "(check-sat)\n") 5
 
     --    (f) Audit R66 `P1-1` + `SUN-IDL-FAST`: `>= 65` cancelled/vmap vars on 2-edge conflicts
