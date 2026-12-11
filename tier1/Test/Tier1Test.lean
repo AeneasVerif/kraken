@@ -36,16 +36,47 @@ public theorem mem_cons_elim_unit {x a : Nat} {xs : List Nat} (h : x ∈ a :: xs
     x = a ∨ x ∈ xs :=
   mem_cons_elim h
 
-meta section
+public meta section
 
 open Lean Meta
 
-private def mkLe32Bytes (lo : UInt8) : ByteArray := Id.run do
+def mkLe32Bytes (lo : UInt8) : ByteArray := Id.run do
   let mut ba := ByteArray.emptyWithCapacity 32
   ba := ba.push lo
   for _ in [1:32] do
     ba := ba.push 0
   return ba
+
+def runPostKitAutoTest (arch : LeanQbe.Native.Arch) (hostMod : String)
+    (a b : UInt8) (nm : Name) : Elab.Term.TermElabM Unit := do
+  let hasArch ← Tier1.Host.hostHasNativeRealization ``curve25519Unit
+  if LeanQbe.Native.hostArch? == some arch && !hasArch then
+    throwError "expected {hostMod} to register curve25519Unit realization on {repr arch}"
+  let aBA := mkLe32Bytes a
+  let bBA := mkLe32Bytes b
+  let (res, hPost) ← LeanQbe.Attest.runExec (mkConst ``addMod25519Proc) #[aBA, bBA]
+    { policy := some .auto }
+  unless res.rc == 1 do
+    throwError "expected rc=1, got rc={res.rc}"
+  let nArch : NativeArch := match arch with | .x86_64 => .x86_64 | .aarch64 => .aarch64
+  if hasArch && res.mechanism != .native nArch then
+    throwError "expected .native {repr arch} on {repr arch} host, got {repr res.mechanism}"
+  let parts ← destructNativePost hPost 2 (some 1)
+  unless parts.inSbs.size == 2 && parts.outSbs?.map Array.size == some 1 do
+    throwError "unexpected destructNativePost sizes"
+  let postTy ← inferType hPost
+  addDecl <| .thmDecl {
+    name := (← getCurrNamespace) ++ nm
+    levelParams := []
+    type := postTy
+    value := hPost
+  }
+
+end
+
+meta section
+
+open Lean Meta
 
 private def checkKernelExpr (e expectedTy : Expr) : MetaM Unit := do
   let env := (← getEnv).setExporting false
