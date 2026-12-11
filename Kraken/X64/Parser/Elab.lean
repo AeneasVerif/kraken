@@ -481,11 +481,11 @@ def elabImmOperand (stx : TSyntax `x64_operand) : TermElabM Expr := withRef stx 
   | `(x64_operand| $i:x64_imm) => elabImm i
   | `(x64_operand| $sym:x64_operand + $n:num) =>
     let s ← getAntiquotSym sym.raw
-    let i ← withRef n <| Int64.ofNatNoOverflow n.getNat
+    let i ← withRef n <| Int64.ofNatNoOverflow (getAsmNat n)
     return toExpr (ConstExpr.add (.label s) (.int64 i))
   | `(x64_operand| $sym:x64_operand - $n:num) =>
     let s ← getAntiquotSym sym.raw
-    let i ← withRef n <| Int64.ofNatNoOverflow n.getNat
+    let i ← withRef n <| Int64.ofNatNoOverflow (getAsmNat n)
     return toExpr (ConstExpr.sub (.label s) (.int64 i))
   | `(x64_operand| $sym:x64_operand - $b:x64_ident) =>
     let s := toExpr (ConstExpr.label (← getAntiquotSym sym.raw))
