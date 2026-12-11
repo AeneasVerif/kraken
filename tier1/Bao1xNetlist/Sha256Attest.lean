@@ -181,6 +181,12 @@ private def declareAttestedSha256 (bytesDefName thmName : Name) (relPath : Strin
     , value := msgSb
     , hints := .regular 0
     , safety := .safe }
+  let eqDefTy ← mkEq (mkConst bytesDefName) msgSb
+  addDecl <| .thmDecl
+    { name := bytesDefName ++ `eq
+    , levelParams := []
+    , type := eqDefTy
+    , value := ← mkEqRefl msgSb }
   let thmTy ← mkEq
     (mkApp (mkConst ``sha256Digest) (mkApp (mkConst ``SizedBytes.toList) (mkConst bytesDefName)))
     (mkApp (mkConst ``hexToBytes32) (mkConst expectedConstName))

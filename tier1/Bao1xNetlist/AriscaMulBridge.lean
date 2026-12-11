@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.AriscaBridge
+public import Bao1xNetlist.JitCecCore
 public import LeanQbe.T.Native.ExecConfig
 public import Tier1.PostKit
 public import LeanQbeAttest

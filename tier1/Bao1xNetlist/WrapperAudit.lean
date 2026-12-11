@@ -13,6 +13,7 @@ public import LeanQbe.T.Examples.Crypto.HmacHkdf.Spec
 public import LeanQbeAttest
 meta import Lean
 meta import LeanQbeAttest
+meta import Tier1.PostKit
 meta import Bao1xNetlist.Sha256Attest
 meta import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit
 meta import Bao1xNetlist.JitCecCore
@@ -314,24 +315,39 @@ theorem sha256Digest_asciiBytes_of_sb (src : String) (msgSb : SizedBytes) (expec
 
 end
 
-public section
+meta section
 
-/-- SHA-256 verification of `canonicalWrappersSrc` reusing `Sha256Attest.tsmcSeqWrappers_sha256_verified`
-(`0` redundant JIT runs). -/
-theorem canonicalWrappers_sha256_verified :
-    sha256Digest (asciiBytes canonicalWrappersSrc) = hexToBytes32 sha256_tsmcSeqWrappers :=
-  sha256Digest_asciiBytes_of_sb canonicalWrappersSrc tsmcSeqWrappers_bytes
-    (hexToBytes32 sha256_tsmcSeqWrappers) rfl tsmcSeqWrappers_sha256_verified
+private def declareReusedSrcSha256 (thmName srcConst bytesConst shaPrfConst expectedConst : Name) :
+    MetaM Unit := do
+  let sbTy := Lean.mkConst ``SizedBytes
+  let asciiE := mkApp (Lean.mkConst ``asciiBytes) (Lean.mkConst srcConst)
+  let ofListE := mkApp (Lean.mkConst ``SizedBytes.ofList) asciiE
+  let msgSb := Lean.mkConst bytesConst
+  let eqConst := Lean.mkConst (bytesConst ++ `eq)
+  let eqTy ← inferType eqConst
+  let msgSbLit := eqTy.getArg! 2
+  let hEqLit := Tier1.PostKit.mkDefEqRefl sbTy ofListE msgSbLit
+  let hEq ← mkEqTrans hEqLit (← mkEqSymm eqConst)
+  let expectedE := mkApp (Lean.mkConst ``hexToBytes32) (Lean.mkConst expectedConst)
+  let fullPrf := mkApp5 (Lean.mkConst ``sha256Digest_asciiBytes_of_sb)
+    (Lean.mkConst srcConst) msgSb expectedE hEq (Lean.mkConst shaPrfConst)
+  let thmTy ← mkEq (mkApp (Lean.mkConst ``sha256Digest) asciiE) expectedE
+  addDecl <| .thmDecl
+    { name := thmName, levelParams := [], type := thmTy, value := fullPrf }
 
-/-- SHA-256 verification of `vendorSyncWrappersSrc` reusing
-`Sha256Attest.tsmcSeqWrappersVendorSync_sha256_verified` (`0` redundant JIT runs). -/
-theorem vendorSyncWrappers_sha256_verified :
-    sha256Digest (asciiBytes vendorSyncWrappersSrc) =
-      hexToBytes32 sha256_tsmcSeqWrappersVendorSync :=
-  sha256Digest_asciiBytes_of_sb vendorSyncWrappersSrc tsmcSeqWrappersVendorSync_bytes
-    (hexToBytes32 sha256_tsmcSeqWrappersVendorSync) rfl tsmcSeqWrappersVendorSync_sha256_verified
+elab "reuse_wrapper_sources_sha256" : command => liftTermElabM do
+  declareReusedSrcSha256
+    `WrapperAudit.canonicalWrappers_sha256_verified
+    ``canonicalWrappersSrc ``tsmcSeqWrappers_bytes ``tsmcSeqWrappers_sha256_verified
+    ``sha256_tsmcSeqWrappers
+  declareReusedSrcSha256
+    `WrapperAudit.vendorSyncWrappers_sha256_verified
+    ``vendorSyncWrappersSrc ``tsmcSeqWrappersVendorSync_bytes
+    ``tsmcSeqWrappersVendorSync_sha256_verified ``sha256_tsmcSeqWrappersVendorSync
 
 end
+
+reuse_wrapper_sources_sha256
 
 /-! ## 4. Empty-Driver-Map Clock/Reset Inversion & `RawNetlistReactiveRound` Helpers (`<= std3`) -/
 
