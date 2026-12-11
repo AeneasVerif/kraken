@@ -3,6 +3,8 @@ module
 public import Kraken.RISCV.Syntax
 public meta import Kraken.RISCV.Syntax
 
+public import Kraken.Mem
+
 public section
 
 structure Regs (w : Nat) where
@@ -110,6 +112,10 @@ def Regs.writeReg {w} (regs : Regs w) (dst : RISCV.XReg) (val : BitVec w) : Regs
 structure MachineState (w : Nat) where
   regs : Regs w := {}
   pc : BitVec w := 0
+  mem : Mem w := ∅
+
+#check BitVec.ofInt
+
 
 def interp {w} (op : RISCV.Operation) (state : MachineState w) (next : Regs w -> MachineState w) (jump : Nat -> MachineState w): MachineState w :=
   match op with
@@ -133,6 +139,14 @@ def interp {w} (op : RISCV.Operation) (state : MachineState w) (next : Regs w ->
         jump off
       else
         next state.regs
+  -- Memory
+    | .LW dst off base =>
+      let start_addr := state.regs.readReg base + BitVec.ofInt w off
+      match Mem.loadInt state.mem start_addr 4 with
+        | some v => next (state.regs.writeReg dst v)
+        | none => Except String (MachineState w)
+
+
   --| TODO: model the rest of the instructions...
 
 
@@ -149,6 +163,16 @@ def step {w} (op : RISCV.Operation) (state : MachineState w) : MachineState w :=
 
 
 -- TESTING
+def demoMem : Mem 32 := ([42, 0, 0, 0] : List UInt8).At 0x1008
+
+/-- info: (42, 4100)-/
+#guard_msgs in
+#eval
+  let initialState : MachineState 32 :=
+    { regs := { X1 := 0x1000 }, pc := 0x1000, mem := demoMem }
+  let afterLoad := step (.LW .X3 8 .X1) initialState
+  (afterLoad.regs.X3.toNat, afterLoad.pc.toNat)
+
 /-- info: (12, 4100) -/
 #guard_msgs in
 #eval

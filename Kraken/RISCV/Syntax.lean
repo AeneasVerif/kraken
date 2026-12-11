@@ -20,6 +20,9 @@ inductive Operation
   | BEQ (rs1 : XReg) (rs2 :XReg) (off : Nat) : Operation
   | BNE (rs1 : XReg) (rs2 :XReg) (off : Nat) : Operation
 
+  -- Memory
+  | LW (dst : XReg) (offset : Int) (base : XReg) : Operation
+
 end RISCV
 
 #check RISCV.Operation.ADD
