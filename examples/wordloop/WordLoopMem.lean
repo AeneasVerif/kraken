@@ -20,8 +20,9 @@ sound reference interpreter (**Goal 2**):
      `letmemUninit` (arbitrary initial bytes) and `letmemLiteral`, and passes `(used, mem, funcs)`
      to the continuation at `export_` so exported specs remain in scope of module global addresses.
    - `CallSpec` pins the three caller `ByteArray`s in-place at their exact input addresses and
-     lengths via `ReadsBytes` (with `readsBytes_of_sep` bridge), plus a consequence rule making
-     `CallSpec` unconditionally monotonic (`CallSpec.mono`).
+     lengths via `ReadsBytes` (with `readsBytes_of_sep` bridge), passing the read-back postcondition
+     directly to the exported function without an extra `∃ Q' ... ∀` consequence wrapper
+     (`CallSpec.mono` follows from parametricity via `Module.Wp.sim_mono`).
 2. **Goal 1 (Sound-Interpreter Determinism)**:
    - `SoundCallInterp`, `TotalSoundCallInterp`, `SoundFuelCallInterp`.
    - `soundCallInterp_det`, `totalSoundCallInterp_det`, `soundFuelCallInterp_det`,
@@ -324,18 +325,16 @@ def CallSpec (mod : PModuleTy byteArraySig) (bs₁ bs₂ bs₃ : ByteArray)
     AdjoinBytes mem bs₁ fun addr₁ mem₁ =>
     AdjoinBytes mem₁ bs₂ fun addr₂ mem₂ =>
     AdjoinBytes mem₂ bs₃ fun addr₃ mem₃ =>
-      ∃ Q' : Mem 64 → BitVec 64 → Prop,
-        funcs.1 mem₃
-          (addr₁, BitVec.ofNat 64 bs₁.size,
-           addr₂, BitVec.ofNat 64 bs₂.size,
-           addr₃, BitVec.ofNat 64 bs₃.size, ())
-          Q' ∧
-        ∀ mem' val, Q' mem' val →
+      funcs.1 mem₃
+        (addr₁, BitVec.ofNat 64 bs₁.size,
+         addr₂, BitVec.ofNat 64 bs₂.size,
+         addr₃, BitVec.ofNat 64 bs₃.size, ())
+        (fun mem' val =>
           ∃ bs₁' bs₂' bs₃' : ByteArray,
             ReadsBytes mem' addr₁ bs₁.size bs₁' ∧
             ReadsBytes mem' addr₂ bs₂.size bs₂' ∧
             ReadsBytes mem' addr₃ bs₃.size bs₃' ∧
-            Q (bs₁', bs₂', bs₃', val)
+            Q (bs₁', bs₂', bs₃', val))
 
 /-- Alias for `CallSpec`. -/
 abbrev CallWp := CallSpec
@@ -343,28 +342,6 @@ abbrev CallWp := CallSpec
 /-- Safety & termination witness for a 3-ByteArray call (independent of any specific `Q`). -/
 def CallSafe (mod : PModuleTy byteArraySig) (bs₁ bs₂ bs₃ : ByteArray) : Prop :=
   CallSpec mod bs₁ bs₂ bs₃ (fun _ => True)
-
-theorem CallSpec.mono {mod : PModuleTy byteArraySig} {bs₁ bs₂ bs₃ : ByteArray}
-    {Q₁ Q₂ : ByteArrayRetTy → Prop} (himp : ∀ r, Q₁ r → Q₂ r)
-    (h : CallSpec mod bs₁ bs₂ bs₃ Q₁) : CallSpec mod bs₁ bs₂ bs₃ Q₂ :=
-  Module.Wp.mono
-    (fun _ _ _ ⟨hfit, hcall⟩ =>
-      ⟨hfit, fun a₁ hw₁ hd₁ a₂ hw₂ hd₂ a₃ hw₃ hd₃ =>
-        let ⟨Q', hf, hpost⟩ := hcall a₁ hw₁ hd₁ a₂ hw₂ hd₂ a₃ hw₃ hd₃
-        ⟨Q', hf, fun m' v hq =>
-          let ⟨b₁', b₂', b₃', hr₁, hr₂, hr₃, hq₁⟩ := hpost m' v hq
-          ⟨b₁', b₂', b₃', hr₁, hr₂, hr₃, himp _ hq₁⟩⟩⟩)
-    h
-
-theorem CallSpec.toSafe {mod : PModuleTy byteArraySig} {bs₁ bs₂ bs₃ : ByteArray}
-    {Q : ByteArrayRetTy → Prop} (h : CallSpec mod bs₁ bs₂ bs₃ Q) :
-    CallSafe mod bs₁ bs₂ bs₃ :=
-  h.mono fun _ _ => trivial
-
-theorem CallSafe.ofSingleton {mod : PModuleTy byteArraySig} {bs₁ bs₂ bs₃ : ByteArray}
-    (h : ∃ y, CallSpec mod bs₁ bs₂ bs₃ (Eq y)) : CallSafe mod bs₁ bs₂ bs₃ :=
-  let ⟨_, hy⟩ := h
-  hy.toSafe
 
 /-! ## 3. Relational Well-Formedness (`Wf`) and Parametricity (`Sim`) -/
 
@@ -664,6 +641,94 @@ theorem PModuleTy.Wf.toParametric {sig : List FnTy} {m : PModuleTy sig}
   fun _ => (hwf type.Interp type.Interp _ _ _ _).toSim
     (fun _ hp => nomatch hp) (fun _ hp => nomatch hp)
 
+def PreLe : ∀ ts, Pre ts → Pre ts → Prop :=
+  fun _ P₁ P₂ => ∀ m a, P₁ m a → P₂ m a
+
+def FnWpLe : ∀ as t, FnWp as t → FnWp as t → Prop :=
+  fun _ _ F₁ F₂ => ∀ m a Q₁ Q₂, (∀ m' v, Q₁ m' v → Q₂ m' v) → F₁ m a Q₁ → F₂ m a Q₂
+
+theorem Body.Wp.sim_mono {t : type} {mem : Mem 64}
+    {b₁ b₂ : Body type.Interp Pre FnWp t} {Q₁ Q₂ : Mem 64 → type.Interp t → Prop}
+    (hsim : Body.Sim PreLe FnWpLe b₁ b₂)
+    (himp : ∀ m' v, Q₁ m' v → Q₂ m' v)
+    (hw : Body.Wp mem b₁ Q₁) : Body.Wp mem b₂ Q₂ := by
+  induction hsim generalizing mem Q₁ Q₂ with
+  | ret => cases hw with | ret hq => exact .ret (himp _ _ hq)
+  | call hf _ ih =>
+    cases hw with | call hfx hk =>
+    exact .call (hf _ _ _ _ (fun _ _ h => h) hfx)
+      fun m' r hr => ih r himp (hk m' r hr)
+  | letin _ ih =>
+    cases hw with | letin hop hk =>
+    exact .letin hop fun x hx => ih x himp (hk x hx)
+  | memop _ ih =>
+    cases hw with | memop hop hk =>
+    exact .memop hop fun m' x hx => ih x himp (hk m' x hx)
+  | ifnz _ _ iht ihf =>
+    cases hw with | ifnz ht hf =>
+    exact .ifnz (fun h => iht himp (ht h)) (fun h => ihf himp (hf h))
+  | goto hl =>
+    cases hw with | goto hp => exact .goto (hl _ _ hp)
+  | @loop _ _ init body₁ body₂ after₁ after₂ _ _ ihb iha =>
+    refine Body.Wp.loop_induction
+      (motive := fun m a => Body.Wp m (.loop a body₂ after₂) Q₂) ?_ hw
+    intro P_c P_b m a hbody ihc hafter
+    exact .loop P_c P_b
+      (ihb P_c P_c P_b P_b (fun _ _ h => h) (fun _ _ h => h) a himp hbody)
+      ihc
+      (fun m' b hb => iha b himp (hafter m' b hb))
+  | unreach => cases hw
+
+theorem Module.Wp.sim_mono {sig : List FnTy} {used : Nat} {mem : Mem 64}
+    {m₁ m₂ : Module type.Interp Pre FnWp sig}
+    {Q₁ Q₂ : Nat → Mem 64 → fns FnWp sig → Prop}
+    (hsim : Module.Sim FnWpLe m₁ m₂)
+    (himp : ∀ u m fs₁ fs₂, FnsRel FnWpLe sig fs₁ fs₂ → Q₁ u m fs₁ → Q₂ u m fs₂)
+    (hw : Module.Wp used mem m₁ Q₁) : Module.Wp used mem m₂ Q₂ := by
+  induction hsim generalizing used mem with
+  | letconst _ ih =>
+    obtain ⟨Q', hop, hk⟩ := hw
+    exact ⟨Q', hop, fun x hx => ih x (hk x hx)⟩
+  | letmemUninit _ ih =>
+    obtain ⟨hfit, hall⟩ := hw
+    exact ⟨hfit, fun a b hlen hwrap hdisj => ih a (hall a b hlen hwrap hdisj)⟩
+  | letmemLiteral _ ih =>
+    obtain ⟨hfit, hall⟩ := hw
+    exact ⟨hfit, fun a hwrap hdisj => ih a (hall a hwrap hdisj)⟩
+  | letfn hf _ ih =>
+    obtain ⟨F₁, hF₁, hk⟩ := hw
+    let F₂ : FnWp _ _ := fun m a Q => ∃ Q₀, F₁ m a Q₀ ∧ ∀ m' v, Q₀ m' v → Q m' v
+    refine ⟨F₂, ?_, ih F₁ F₂ (fun m a Q₁ Q₂ h12 h0 => ⟨Q₁, h0, h12⟩) hk⟩
+    rintro m a Q ⟨Q₀, h0, h0Q⟩
+    exact Body.Wp.sim_mono (hf PreLe a) h0Q (hF₁ m a Q₀ h0)
+  | export_ hfs =>
+    exact himp used mem _ _ hfs hw
+
+theorem CallSpec.mono {mod : PModuleTy byteArraySig} (hpar : mod.Parametric)
+    {bs₁ bs₂ bs₃ : ByteArray} {Q₁ Q₂ : ByteArrayRetTy → Prop}
+    (himp : ∀ r, Q₁ r → Q₂ r)
+    (h : CallSpec mod bs₁ bs₂ bs₃ Q₁) : CallSpec mod bs₁ bs₂ bs₃ Q₂ :=
+  Module.Wp.sim_mono (hpar FnWpLe)
+    (fun _ _ _ _ hfs ⟨hfit, hcall⟩ =>
+      ⟨hfit, fun a₁ hw₁ hd₁ a₂ hw₂ hd₂ a₃ hw₃ hd₃ =>
+        match hfs with
+        | .cons hf _ =>
+          hf _ _ _ _ (fun _ _ ⟨b₁', b₂', b₃', hr₁, hr₂, hr₃, hq₁⟩ =>
+            ⟨b₁', b₂', b₃', hr₁, hr₂, hr₃, himp _ hq₁⟩)
+            (hcall a₁ hw₁ hd₁ a₂ hw₂ hd₂ a₃ hw₃ hd₃)⟩)
+    h
+
+theorem CallSpec.toSafe {mod : PModuleTy byteArraySig} (hpar : mod.Parametric)
+    {bs₁ bs₂ bs₃ : ByteArray} {Q : ByteArrayRetTy → Prop}
+    (h : CallSpec mod bs₁ bs₂ bs₃ Q) : CallSafe mod bs₁ bs₂ bs₃ :=
+  h.mono hpar fun _ _ => trivial
+
+theorem CallSafe.ofSingleton {mod : PModuleTy byteArraySig} (hpar : mod.Parametric)
+    {bs₁ bs₂ bs₃ : ByteArray}
+    (h : ∃ y, CallSpec mod bs₁ bs₂ bs₃ (Eq y)) : CallSafe mod bs₁ bs₂ bs₃ :=
+  let ⟨_, hy⟩ := h
+  hy.toSafe hpar
+
 end WfAndSim
 
 macro "sim_auto" : tactic => `(tactic| repeat (first | assumption | intro _ | constructor))
@@ -743,10 +808,10 @@ theorem totalSoundCallInterp_det (I₁ I₂ : TotalSoundCallInterp)
     {mod : PModuleTy byteArraySig} (hwf : mod.Wf)
     (bs₁ bs₂ bs₃ : ByteArray)
     (hsingle : ∃ y, CallSpec mod bs₁ bs₂ bs₃ (Eq y)) :
-    I₁.eval mod hwf bs₁ bs₂ bs₃ (CallSafe.ofSingleton hsingle) =
-    I₂.eval mod hwf bs₁ bs₂ bs₃ (CallSafe.ofSingleton hsingle) :=
+    I₁.eval mod hwf bs₁ bs₂ bs₃ (CallSafe.ofSingleton hwf.toParametric hsingle) =
+    I₂.eval mod hwf bs₁ bs₂ bs₃ (CallSafe.ofSingleton hwf.toParametric hsingle) :=
   soundCallInterp_det I₁.toSoundCallInterp I₂.toSoundCallInterp hwf bs₁ bs₂ bs₃
-    (CallSafe.ofSingleton hsingle) trivial trivial hsingle
+    (CallSafe.ofSingleton hwf.toParametric hsingle) trivial trivial hsingle
 
 /-- **Goal 1d (General Subsingleton Postcondition Determinism):** Any two sound interpreters
 agree whenever `CallSpec mod bs₁ bs₂ bs₃ Q` holds for ANY subsingleton predicate `Q` (not only
@@ -1393,12 +1458,10 @@ theorem refRunCall_sat {mod : PModuleTy byteArraySig} (hpar : mod.Parametric)
     (BitVec.ofNat 64 used) hw1 hd1
     (BitVec.ofNat 64 (used + bs₁.size)) hw2 hd2
     (BitVec.ofNat 64 (used + bs₁.size + bs₂.size)) hw3 hd3
-  obtain ⟨Q', hQ', hpost⟩ := hcall'
   cases hrel with
   | cons hf _ =>
-    refine (hf _ _ Q' hQ' fuel).bind ?_
-    rintro ⟨mem', val⟩ hq'
-    obtain ⟨b₁', b₂', b₃', hr₁, hr₂, hr₃, hq⟩ := hpost mem' val hq'
+    refine (hf _ _ _ hcall' fuel).bind ?_
+    rintro ⟨mem', val⟩ ⟨b₁', b₂', b₃', hr₁, hr₂, hr₃, hq⟩
     unfold ReadsBytes at hr₁ hr₂ hr₃
     dsimp only
     rw [hr₁, hr₂, hr₃]
@@ -1441,11 +1504,9 @@ theorem refRunCall_total {mod : PModuleTy byteArraySig} (hpar : mod.Parametric)
     (BitVec.ofNat 64 used) hw1 hd1
     (BitVec.ofNat 64 (used + bs₁.size)) hw2 hd2
     (BitVec.ofNat 64 (used + bs₁.size + bs₂.size)) hw3 hd3
-  obtain ⟨Q', hQ', hpost⟩ := hcall'
   cases hrel with
   | cons hf _ =>
-    obtain ⟨mem', val, hq', N, hN⟩ := hf _ _ Q' hQ'
-    obtain ⟨b₁', b₂', b₃', hr₁, hr₂, hr₃, hq⟩ := hpost mem' val hq'
+    obtain ⟨mem', val, ⟨b₁', b₂', b₃', hr₁, hr₂, hr₃, hq⟩, N, hN⟩ := hf _ _ _ hcall'
     refine ⟨(b₁', b₂', b₃', val), hq, N, fun fuel hfuel => ?_⟩
     dsimp only
     rw [hN fuel hfuel]
@@ -1587,8 +1648,8 @@ theorem refTotalInterp_eq_totalSoundCallInterp (I : TotalSoundCallInterp)
     {mod : PModuleTy byteArraySig} (hwf : mod.Wf)
     (bs₁ bs₂ bs₃ : ByteArray)
     (hsingle : ∃ y, CallSpec mod bs₁ bs₂ bs₃ (Eq y)) :
-    refEvalCall mod hwf.toParametric bs₁ bs₂ bs₃ (CallSafe.ofSingleton hsingle) =
-    I.eval mod hwf bs₁ bs₂ bs₃ (CallSafe.ofSingleton hsingle) :=
+    refEvalCall mod hwf.toParametric bs₁ bs₂ bs₃ (CallSafe.ofSingleton hwf.toParametric hsingle) =
+    I.eval mod hwf bs₁ bs₂ bs₃ (CallSafe.ofSingleton hwf.toParametric hsingle) :=
   totalSoundCallInterp_det refTotalCallInterp I hwf bs₁ bs₂ bs₃ hsingle
 
 /-- **Goal 2c (Fuel-indexed Reference Run Agreement):** Any terminating `refRunCall` output

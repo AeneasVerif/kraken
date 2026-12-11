@@ -456,33 +456,23 @@ theorem demoMod_callSpec (bs₁ bs₂ bs₃ : ByteArray)
   have hd_sym : ∀ {p q : Mem 64}, p.inter q = ∅ → q.inter p = ∅ := by
     intro p q h
     simpa only [eq_empty_iff_forall_not_mem, inter_eq, mem_inter_iff, and_comm] using h
-  refine ⟨fun m' val =>
-      if bs₁.size < 8 ∨ bs₂.size < 8 ∨ bs₃.size < 8 then
-        m' = m5 ∧ val = 0#64
-      else
-        let acc := (((readWord64 bs₁ + 7#64) + readWord64 bs₂) + readWord64 bs₂) + readWord64 bs₂
-        loadBytes m' a₁ bs₁.size = some bs₁.data.toList ∧
-        loadBytes m' a₂ bs₂.size = some bs₂.data.toList ∧
-        loadBytes m' a₃ bs₃.size = some (writeWord64 bs₃ acc).data.toList ∧
-        val = acc,
-    ?_, ?_⟩
-  · refine ⟨bs₁, bs₂, bs₃, rfl, rfl, rfl, hfit, hsalt_load, ⟨scratchInit.data.toList, hsc_load⟩,
-      hb1_load, hb2_load, hb3_load, ?_, ?_, ?_, ?_, ?_, fun _ _ h => h⟩
-    · intro i hi
-      exact not_mem_of_inter_empty (hd_sym h1_d.2)
-        (mem_atBytes_of_lt (by rw [Array.length_toList]; exact hi))
-    · intro i hi
-      exact not_mem_of_inter_empty (hd_sym h2_d1.2)
-        (mem_atBytes_of_lt (by rw [Array.length_toList]; exact hi))
-    · intro i hi
-      exact not_mem_of_inter_empty (hd_sym h3_d2.2)
-        (mem_atBytes_of_lt (by rw [Array.length_toList]; exact hi))
-    · intro i hi
-      exact not_mem_of_inter_empty h3_d1.2
-        (mem_atBytes_of_lt (by rw [Array.length_toList]; exact hi))
-    · intro i hi
-      exact not_mem_of_inter_empty h3_d.2
-        (mem_atBytes_of_lt (by rw [Array.length_toList]; exact hi))
+  refine ⟨bs₁, bs₂, bs₃, rfl, rfl, rfl, hfit, hsalt_load, ⟨scratchInit.data.toList, hsc_load⟩,
+    hb1_load, hb2_load, hb3_load, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro i hi
+    exact not_mem_of_inter_empty (hd_sym h1_d.2)
+      (mem_atBytes_of_lt (by rw [Array.length_toList]; exact hi))
+  · intro i hi
+    exact not_mem_of_inter_empty (hd_sym h2_d1.2)
+      (mem_atBytes_of_lt (by rw [Array.length_toList]; exact hi))
+  · intro i hi
+    exact not_mem_of_inter_empty (hd_sym h3_d2.2)
+      (mem_atBytes_of_lt (by rw [Array.length_toList]; exact hi))
+  · intro i hi
+    exact not_mem_of_inter_empty h3_d1.2
+      (mem_atBytes_of_lt (by rw [Array.length_toList]; exact hi))
+  · intro i hi
+    exact not_mem_of_inter_empty h3_d.2
+      (mem_atBytes_of_lt (by rw [Array.length_toList]; exact hi))
   · intro m' val hpost
     by_cases hlt : bs₁.size < 8 ∨ bs₂.size < 8 ∨ bs₃.size < 8
     · rw [ite_eq_left hlt] at hpost
