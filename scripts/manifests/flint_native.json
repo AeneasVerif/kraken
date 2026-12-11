@@ -143,7 +143,7 @@
     },
     {
       "id": "FlintQqbar",
-      "enabled": false,
+      "enabled": true,
       "stem": "flintQqbar",
       "build_ns": "LeanQbe.T.Examples.Flint.Build.Qqbar",
       "native_name": "NativeFlintQqbar",
@@ -180,9 +180,116 @@
         "qqbar_pow_ui",
         "qqbar_abs",
         "qqbar_cmp_re",
-        "qqbar_cmp_im"
+        "qqbar_cmp_im",
+        "qqbar_clamp_prec",
+        "qqbar_u64_gcd",
+        "qqbar_u64_isqrt",
+        "qqbar_degree",
+        "qqbar_is_rational",
+        "qqbar_is_zero",
+        "qqbar_is_one",
+        "acb_is_finite",
+        "acb_is_zero",
+        "acb_is_real"
       ],
-      "lifted_specs": []
+      "lifted_specs": [
+        {
+          "name": "qqbarClampPrec",
+          "fn": "qqbar_clamp_prec",
+          "abi": "(qqbarClampPrecAbi wp)",
+          "dom": "(qqbarClampPrecDom wp)",
+          "post": "(qqbarClampPrecPost wp)",
+          "call_spec": "(qqbarClampPrec_callSpec realRefSpec wp)",
+          "params": [
+            "(wp : UInt64)"
+          ]
+        },
+        {
+          "name": "qqbarU64Gcd",
+          "fn": "qqbar_u64_gcd",
+          "abi": "(qqbarU64GcdAbi a b)",
+          "dom": "(qqbarU64GcdDom a b)",
+          "post": "(qqbarU64GcdPost a b)",
+          "call_spec": "(qqbarU64Gcd_callSpec realRefSpec a b)",
+          "params": [
+            "(a b : UInt64)"
+          ]
+        },
+        {
+          "name": "qqbarU64Isqrt",
+          "fn": "qqbar_u64_isqrt",
+          "abi": "(qqbarU64IsqrtAbi n)",
+          "dom": "(qqbarU64IsqrtDom n)",
+          "post": "(qqbarU64IsqrtPost n)",
+          "call_spec": "(qqbarU64Isqrt_callSpec realRefSpec n)",
+          "params": [
+            "(n : UInt64)"
+          ]
+        },
+        {
+          "name": "qqbarDegree",
+          "fn": "qqbar_degree",
+          "abi": "qqbar1PtrAbi",
+          "dom": "qqbarHdr1Dom",
+          "post": "qqbarDegreePost",
+          "call_spec": "(qqbarDegree_callSpec realRefSpec)",
+          "params": []
+        },
+        {
+          "name": "qqbarIsRational",
+          "fn": "qqbar_is_rational",
+          "abi": "qqbar1PtrAbi",
+          "dom": "qqbarHdr1Dom",
+          "post": "qqbarIsRationalPost",
+          "call_spec": "(qqbarIsRational_callSpec realRefSpec)",
+          "params": []
+        },
+        {
+          "name": "qqbarIsZero",
+          "fn": "qqbar_is_zero",
+          "abi": "qqbar1PtrAbi",
+          "dom": "qqbarNonRat1Dom",
+          "post": "qqbarIsZeroPost",
+          "call_spec": "(qqbarIsZero_callSpec realRefSpec)",
+          "params": []
+        },
+        {
+          "name": "qqbarIsOne",
+          "fn": "qqbar_is_one",
+          "abi": "qqbar1PtrAbi",
+          "dom": "qqbarNonRat1Dom",
+          "post": "qqbarIsOnePost",
+          "call_spec": "(qqbarIsOne_callSpec realRefSpec)",
+          "params": []
+        },
+        {
+          "name": "acbIsFinite",
+          "fn": "acb_is_finite",
+          "abi": "acb1PtrAbi",
+          "dom": "acbInline1Dom",
+          "post": "acbIsFinitePost",
+          "call_spec": "(acbIsFinite_callSpec realRefSpec)",
+          "params": []
+        },
+        {
+          "name": "acbIsZero",
+          "fn": "acb_is_zero",
+          "abi": "acb1PtrAbi",
+          "dom": "acbInline1Dom",
+          "post": "acbIsZeroPost",
+          "call_spec": "(acbIsZero_callSpec realRefSpec)",
+          "params": []
+        },
+        {
+          "name": "acbIsReal",
+          "fn": "acb_is_real",
+          "abi": "acb1PtrAbi",
+          "dom": "acbInline1Dom",
+          "post": "acbIsRealPost",
+          "call_spec": "(acbIsReal_callSpec realRefSpec)",
+          "params": []
+        }
+      ]
     },
     {
       "id": "FlintQqbarRoots",

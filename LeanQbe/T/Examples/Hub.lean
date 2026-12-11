@@ -1219,6 +1219,10 @@ public import LeanQbe.T.Examples.FiatCrypto.Secp256k1.Fe52Spec
 public import LeanQbe.T.Examples.FiatCrypto.WideMath.P384Curve448Math
 public import LeanQbe.T.Examples.FlatMatElab
 public import LeanQbe.T.Examples.Flint.Build.Arf.Flat
+public import LeanQbe.T.Examples.Flint.Build.Qqbar.Flat
+public import LeanQbe.T.Examples.Flint.Build.Qqbar.FlatB0
+public import LeanQbe.T.Examples.Flint.Build.Qqbar.FlatB1
+public import LeanQbe.T.Examples.Flint.Build.Qqbar.FlatB2
 public import LeanQbe.T.Examples.Flint.Proofs.AcbArith
 public import LeanQbe.T.Examples.Flint.Proofs.AcbCore
 public import LeanQbe.T.Examples.Flint.Proofs.AcbKit

@@ -37,8 +37,14 @@ class TestGenNativeSharded(unittest.TestCase):
         self.assertTrue(arf.multi_file_image)
         self.assertEqual(len(arf.lifted_specs), 6)
 
+        qqbar = by_id["FlintQqbar"]
+        self.assertTrue(qqbar.enabled)
+        self.assertEqual(qqbar.fn_count, 293)
+        self.assertTrue(qqbar.multi_file_image)
+        self.assertEqual(qqbar.max_bound, 4096)
+        self.assertEqual(len(qqbar.lifted_specs), 10)
+
         for tid, expected_fns in [
-            ("FlintQqbar", 293),
             ("FlintQqbarRoots", 330),
             ("FlintCalcium", 492),
         ]:
