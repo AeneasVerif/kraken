@@ -1065,7 +1065,7 @@ for arch in arches:
         stem = mod.rsplit(".", 1)[-1]
         c_src = ir_dir / f"{mod.replace('.', '/')}.c"
         o_out = obj_dir / f"{stem}.o"
-        extra_cc = vm_noinline_cc if stem == "Pack64VM" else []
+        extra_cc = vm_noinline_cc if stem in ("Pack64VM", "Pack64VMStep", "CallBank") else []
         compile_tasks.append((stem, [str(clang23), *lean_common_flags, *extra_cc, "-c", str(c_src), "-o", str(o_out)], o_out))
 
     loader_o = obj_dir / "FiPack64Loader.o"
@@ -1171,13 +1171,19 @@ for arch in arches:
         capture_output=True, text=True, check=False,
     )
     if chk.returncode != 0 and arch == "x86_64" and "STRADDLE_64B=YES" in (chk.stderr + chk.stdout):
-        # 64B function alignment puts runPackedLoop___redArg entry at mod64=0 -> header mod64=40..60 (STRADDLE_64B=NO).
-        try_link(["-Wl,-mllvm,-align-all-functions=6"])
-        chk = subprocess.run(
-            [sys.executable, "-B", str(root / "scripts/check_pack64_vm.py"),
-             "--root", str(root), "--elf", str(out_bin), "--objdump", objdump_bin],
-            capture_output=True, text=True, check=False,
-        )
+        for retry_fl in (
+            ["-Wl,-mllvm,-align-all-functions=6"],
+            ["-Wl,-mllvm,-align-all-functions=5"],
+            ["-Wl,-mllvm,-x86-experimental-pref-innermost-loop-alignment=5"],
+        ):
+            try_link(retry_fl)
+            chk = subprocess.run(
+                [sys.executable, "-B", str(root / "scripts/check_pack64_vm.py"),
+                 "--root", str(root), "--elf", str(out_bin), "--objdump", objdump_bin],
+                capture_output=True, text=True, check=False,
+            )
+            if chk.returncode == 0 or "STRADDLE_64B=YES" not in (chk.stderr + chk.stdout):
+                break
 
     if chk.returncode != 0:
         sys.stderr.write(chk.stdout)
