@@ -1154,6 +1154,7 @@ public import LeanQbe.T.Examples.Crypto.X25519.Proofs2
 public import LeanQbe.T.Examples.Crypto.X25519.Spec
 public import LeanQbe.T.Examples.Dimacs.Format
 public import LeanQbe.T.Examples.Dimacs.RoundTrip
+public import LeanQbe.T.Examples.ExampleCertCommonKit
 public import LeanQbe.T.Examples.FastInterp.AriscaFi
 public import LeanQbe.T.Examples.FastInterp.AriscaFiLemmas
 public import LeanQbe.T.Examples.FastInterp.BenchCollatz
