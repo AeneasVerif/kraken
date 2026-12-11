@@ -741,6 +741,7 @@ theorem memRel_fullHdr_replace {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissat
 /-- Direct carve relocation lemma for `kissat_init_ptrs(hp, hdr_addr, max_v)` (ZERO `Kissat.Proof.*`
 imports, parameterized over any `ModuleOk Γ M` whose `Γ` satisfies `kissatInitPtrsSpec`). -/
 theorem kissat_init_ptrs_carve_reloc {Γ : Env} {M : Module}
+    [ModuleNoStackAlloc M]
     (hM : ModuleOk Γ M) (hext : M.externs = [])
     (hSpec : Γ.Has "kissat_init_ptrs" kissatInitPtrsSpec)
     {body : Func [i64, i64, i64] []}
@@ -815,6 +816,7 @@ theorem kissat_init_ptrs_carve_reloc {Γ : Env} {M : Module}
 `Fn.relocCheckEntry_sound` (any `ModuleOk Γ M` whose `"kissat_init_ptrs"` spec matches
 `kissatInitPtrsSpec`). -/
 theorem kissat_init_ptrs_calleeBoundary {Γ : Env} {M : Module}
+    [ModuleNoStackAlloc M]
     (hM : ModuleOk Γ M) (hext : M.externs = [])
     (hSpec : ∀ xs m Q X,
       Γ "kissat_init_ptrs" [i64, i64, i64] [] xs m Q X ↔ kissatInitPtrsSpec xs m Q X)
@@ -843,6 +845,7 @@ theorem kissat_init_ptrs_calleeBoundary {Γ : Env} {M : Module}
 (ZERO `Kissat.Proof.*` imports, parameterized over any `ModuleOk Γ M` satisfying
 `kissatInitArenasSpec`). -/
 theorem kissat_init_arenas_carve_reloc {Γ : Env} {M : Module}
+    [ModuleNoStackAlloc M]
     (hM : ModuleOk Γ M) (hext : M.externs = [])
     (hSpec : Γ.Has "kissat_init_arenas" kissatInitArenasSpec)
     {body : Func [i64, i64, i64, i64] []}
@@ -924,6 +927,7 @@ theorem kissat_init_arenas_carve_reloc {Γ : Env} {M : Module}
 /-- Package `kissat_init_arenas` directly as a `CalleeBoundaryReloc` entry for
 `Fn.relocCheckEntry_sound`. -/
 theorem kissat_init_arenas_calleeBoundary {Γ : Env} {M : Module}
+    [ModuleNoStackAlloc M]
     (hM : ModuleOk Γ M) (hext : M.externs = [])
     (hSpec : ∀ xs m Q X,
       Γ "kissat_init_arenas" [i64, i64, i64, i64] [] xs m Q X ↔
