@@ -8,11 +8,15 @@ import LeanQbe.T.FlatInterp
 import LeanQbe.T.Native.Interp
 import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.PrintC
+import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.FastInterp.Compile
+import LeanQbe.T.FastInterp.Entry
+import LeanQbe.T.FastInterp.SlotAllocLemmas
 import LeanQbe.T.Examples.Cpc.Wire.Format
 import LeanQbe.T.Examples.Cpc.Wire.Opcodes
+import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges
+import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SundanceProcBridge
 import LeanQbe.T.Examples.GrindCheckers.BvPoly.Cert
-import LeanQbe.T.Examples.Sundance.Proofs.CheckCert
 import LeanQbe.T.Examples.Sundance.Src.KissatBridge
 import LeanQbe.T.Examples.Sundance.Src.FarkasEmit
 import LeanQbe.T.Examples.Sundance.Src.LiraSmt2
@@ -23,12 +27,15 @@ meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.Native.Interp
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.PrintC
+meta import LeanQbe.T.Logic.FrameCalc
 meta import LeanQbe.T.FastInterp.Compile
 meta import LeanQbe.T.FastInterp.Entry
+meta import LeanQbe.T.FastInterp.SlotAllocLemmas
 meta import LeanQbe.T.Examples.Cpc.Wire.Format
 meta import LeanQbe.T.Examples.Cpc.Wire.Opcodes
+meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges
+meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SundanceProcBridge
 meta import LeanQbe.T.Examples.GrindCheckers.BvPoly.Cert
-meta import LeanQbe.T.Examples.Sundance.Proofs.CheckCert
 meta import LeanQbe.T.Examples.Sundance.Src.KissatBridge
 meta import LeanQbe.T.Examples.Sundance.Src.FarkasEmit
 meta import LeanQbe.T.Examples.Sundance.Src.LiraSmt2
@@ -40,16 +47,16 @@ meta import LeanQbeTest.T.Common.StrUtil
 # Sundance Wave-1 (`SUN-ROAD-5`) End-to-End Multi-Step `CPCP -> subLrat` Proof Closure Test Suite
 
 M6 leaf test (`rdeps == 0`, private `import` and `meta import` only, `0` Hub imports, `0` X64/Arm64
-arch imports) verifying end-to-end SMT-LIB2 -> solver -> `sundance_check_bytes == 1` closure and
-binary SAT model serialization across all Sundance Wave-1 engines:
+arch imports) verifying end-to-end SMT-LIB2 -> solver -> `cpc_check_sundance_core_bytes == 1`
+closure and binary SAT model serialization across all Sundance Wave-1 engines:
 
 1. **`Prop` (`KissatBridge.sundance_prop_solve_smt2`)**: Tseitin `let`/`and`/`or`/`=>`/`xor`/`=`/
    `ite` + nested `not` double-negation + PHP(3,2) pigeonhole UNSAT -> `CPCP -> StepOp.subLrat`
    (`0x0083`); configurable `solve_fuel`; symbol-indexed `"SATM"` (`0x4D544153`) SAT models.
 2. **Modular `QF_BV` (`KissatBridge.sundance_bv_solve_smt2` & `sundance_bv_can_route_prob`)**:
    `BvPoly` ring wraparound & nilpotent `2*x = 1` UNSAT -> `StepOp.subBvp` (`0x0085`) with `vmap`
-   accepted by `sundance_check_bytes == 1`; `"BVMD"` (`0x444D5642`) SAT models; `int2bv` mixed
-   `QF_BVLIA` fail-closed routing guard (`0`).
+   accepted by `cpc_check_sundance_core_bytes == 1`; `"BVMD"` (`0x444D5642`) SAT models; `int2bv`
+   mixed `QF_BVLIA` fail-closed routing guard (`0`).
 3. **`QF_LRA`, `QF_RDL`, `QF_LIA`, `QF_LIRA` (`LiraSmt2.sundance_lira_solve_cpcp`)**: multi-branch
    Simplex Farkas `LFK1` (`subLfk` `flags=0`), difference-logic `ORD1` (`subLfk` `flags=1`),
    pruned Branch-and-Bound (`subLia` `0x0087`), and mixed `Int`+`Real` multi-branch refutations
@@ -60,9 +67,10 @@ binary SAT model serialization across all Sundance Wave-1 engines:
    `instantiate` (`0x00C0`) + negated-`exists` `skolemize` (`0x00C1`) closed by `StepOp.subLrat`;
    `"UFMD"` (`0x444D4655`) and `"DTMD"` (`0x444D5444`) SAT models.
 5. **Incremental `push` / `pop` / `reset-assertions` Multi-`check-sat` Closure** across `Prop`,
-   `QF_LIRA`, and `QF_UF`, verifying UNSAT before `pop` (`sundance_check_bytes == 1`), SAT after
-   `pop` (valid model), and UNSAT after `reset-assertions` (`sundance_check_bytes == 1`).
-6. **3-Lane Checker Verification (`InterpVM` + `FastInterp` `sundanceVerified6` `Pack64` +
+   `QF_LIRA`, and `QF_UF`, verifying UNSAT before `pop` (`cpc_check_sundance_core_bytes == 1`),
+   SAT after `pop` (valid model), and UNSAT after `reset-assertions`
+   (`cpc_check_sundance_core_bytes == 1`).
+6. **3-Lane Checker Verification (`InterpVM` + `FastInterp` `checkCoreVerified6` `Pack64` +
    `PrintC` C99 `-O2 -fsanitize=address,undefined`) & Solver `InterpVM` == `PrintC-ASan` Parity**.
 -/
 
@@ -70,13 +78,18 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.SundanceCertClosureTest
 
+open _root_.Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Native
 open LeanQbe.T.FastInterp
+open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Cpc.Wire
+open LeanQbe.T.Examples.Cpc.Dag
+open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia
+open LeanQbe.T.Examples.Cpc.CheckCore.Spec.SubDispatch
+open LeanQbe.T.Examples.Cpc.CheckCore.Proofs
+open LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub
 open LeanQbe.T.Examples.GrindCheckers.BvPoly
-open LeanQbe.T.Examples.Sundance.Check
-open LeanQbe.T.Examples.Sundance.Proofs
 open LeanQbe.T.Examples.Sundance.Src
 open LeanQbe.T.Examples.Sundance.Src.KissatBridge
 open LeanQbe.T.Examples.Sundance.Src.FarkasEmit
@@ -118,12 +131,76 @@ theorem fullPropBvMod_wf : ∀ f ∈ fullPropBvMod.fns, f.Wf :=
 #guard (PrintC.ppTModule fullPropBvMod).isOk
 #guard (PrintC.ppTModule sundanceLiraFullMod).isOk
 #guard (PrintC.ppTModule cdclTFullModule).isOk
-#guard (PrintC.ppTModule sundanceCheckModule).isOk
+#guard (PrintC.ppTModule checkCoreExtMod).isOk
 
-#assert_std3 sundanceCheckModule_ok
-#assert_std3 sundanceInterpReal
-#assert_std3 sundance_callSpec
-#assert_std3 sundance_check_bytes_unsat_sound
+private def CheckCoreFiPre (in0 cert : List UInt8) (workLen : Nat) : Prop :=
+  in0.length < 2 ^ 60 ∧ cert.length < 2 ^ 60 ∧ workLen < 2 ^ 60
+
+private def CheckCoreFiPost (in0 cert : List UInt8) (_workLen : Nat)
+    (rc : BitVec 64) (_m' : Mem 64) : Prop :=
+  (rc = 0#64 ∨ rc = 1#64) ∧
+  (rc = 1#64 → ∃ (p : Prob) (rom : List UInt8) (c : Cert),
+    splitIn0 in0 = some (p, rom) ∧ decodeCert cert = some c ∧
+    LeanQbe.T.Examples.Cpc.Wire.DtDeclsWf p ∧ p.UnsatDt)
+
+private theorem toNat_ofNat_len {n : Nat} (h : n < 2 ^ 64) : (BitVec.ofNat 64 n).toNat = n := by
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
+
+private theorem cpc_check_sundance_core_bytes_mem :
+    Entry.cpc_check_sundance_core_bytes ∈ checkCoreExtMod.fns := by
+  change Entry.cpc_check_sundance_core_bytes ∈ checkCoreExtFns
+  simp [checkCoreExtFns, Entry.cpc_core_entry_fns]
+
+private theorem checkCoreSpec6At :
+    Spec6At checkCoreExtEnv checkCoreExtMod Entry.cpc_check_sundance_core_bytes
+      CheckCoreFiPre CheckCoreFiPost := by
+  refine Spec6At.ofAllAddrs (AddrOk := fun _ _ _ => True) ⟨rfl, rfl⟩
+    (fun _ _ _ _ => trivial) ?_
+  intro bs1 bs2 n p1' p2' po' m ⟨h1, h2, h3⟩ _ _ _ _ hm
+  have hwLenEq : (BitVec.ofNat 64 n).toNat = n := toNat_ofNat_len (by omega)
+  have hm3 :
+      (bytes p1' bs1 ⋆ bytes p2' bs2 ⋆ region po' (BitVec.ofNat 64 n).toNat ⋆ emp) m := by
+    rw [hwLenEq, sep_emp]; exact hm
+  have hHas : checkCoreExtEnv.Has "cpc_check_sundance_core_bytes"
+      (cpcCheckSundanceCoreBytesSpec (RawCheckCoreRuleOk 7#64)) :=
+    sat_local_checkCoreExtEnv.has
+      (e := ⟨"cpc_check_sundance_core_bytes", [i64, i64, i64, i64, i64, i64], [i64],
+        cpcCheckSundanceCoreBytesSpec (RawCheckCoreRuleOk 7#64), true⟩)
+      (by simp [checkCoreLocalSpecs])
+      (cpcCheckSundanceCoreBytesSpec_xfree (RawCheckCoreRuleOk 7#64))
+  apply checkCoreExtModule_ok.ofModule.wp_mem cpc_check_sundance_core_bytes_mem
+  refine ⟨List.mem_append_left _ (List.mem_map_of_mem cpc_check_sundance_core_bytes_mem), ?_⟩
+  exact hHas _ m _ _ ⟨bs1, bs2, emp, toNat_ofNat_len (by omega), toNat_ofNat_len (by omega),
+    hm3, fun r _ hr01 _ hok => ⟨hr01, fun hr1 => by
+      rcases hok hr1 with ⟨p, rom, c, hsp, hdc, hdtWf, hraw⟩
+      exact ⟨p, rom, c, hsp, hdc, hdtWf, unsatDt_of_rawProofOkExt rfl hraw⟩⟩⟩
+
+private def checkCoreVerified6 {P : Prog}
+    (hc : FastInterp.compile checkCoreExtMod = .ok P) : Verified6 :=
+  (Verified6.ofSpec checkCoreExtModule_ok checkCoreExtMod_externs
+    cpc_check_sundance_core_bytes_mem checkCoreSpec6At hc).slotAlloc.fuse
+
+private theorem checkCore_fastinterp_unsatDt_sound {P : Prog}
+    (hc : FastInterp.compile checkCoreExtMod = .ok P)
+    (pp : PackedProg := (checkCoreVerified6 hc).pack64)
+    (probBA certBA : ByteArray) (workLen : Nat)
+    (hPre : CheckCoreFiPre probBA.data.toList certBA.data.toList workLen)
+    (hFit : probBA.size + certBA.size + workLen < USize.size)
+    (h1 : runFastInterpPackedRc (checkCoreVerified6 hc) pp probBA certBA workLen hPre hFit = 1)
+    {p : Prob} {rom : List UInt8}
+    (hsp : splitIn0 probBA.data.toList = some (p, rom)) :
+    LeanQbe.T.Examples.Cpc.Wire.DtDeclsWf p ∧ p.UnsatDt := by
+  obtain ⟨_, _, _, _, _, hok⟩ :=
+    runFastInterpPackedRc_post (checkCoreVerified6 hc) pp probBA certBA workLen hPre hFit
+  obtain ⟨p', rom', _, hsp', _, hdtWf, hunsat⟩ := hok (congrArg UInt64.toBitVec h1)
+  rw [hsp, Option.some.injEq, Prod.mk.injEq] at hsp'
+  rcases hsp' with ⟨rfl, rfl⟩
+  exact ⟨hdtWf, hunsat⟩
+
+#assert_std3 checkCoreExtModule_ok
+#assert_std3 checkCoreExtSundance_callSpec
+#assert_std3 checkCoreExt_sundance_unsatDt_sound
+#assert_std3 checkCoreSpec6At
 #assert_std3 fullPropBvMod_wf
 #assert_std3 farkasEmitFns_wf
 #assert_std3 sundanceLiraCoreMod_wf
@@ -138,11 +215,25 @@ meta section
 
 open Lean LeanQbeTest.T.Common.AxiomAudit
 
+private def checkCoreFlatMod : FlatModule :=
+  FlatModule.ofModule checkCoreExtMod
+
+private def checkCoreInterpCallBA (workLen : Nat) (probBA certBA : ByteArray)
+    (fuel : Nat := 20000000) : InterpBAResult :=
+  interpFlatCallBA checkCoreFlatMod "cpc_check_sundance_core_bytes"
+    (checkCoreExtSundanceAbi workLen) #[probBA, certBA] fuel
+
+private def checkCoreVerified6Meta {P : Prog}
+    (hc : FastInterp.compile checkCoreExtMod = .ok P) : Verified6 :=
+  (Verified6.ofSpec checkCoreExtModule_ok checkCoreExtMod_externs
+    cpc_check_sundance_core_bytes_mem checkCoreSpec6At hc).slotAlloc.fuse
+
 #eval show MetaM Unit from do
   checkAllowedAxioms
-    [ ``sundanceCheckModule_ok
-    , ``sundance_check_bytes_unsat_sound
-    , ``sundance_fastinterp_unsat_sound
+    [ ``checkCoreExtModule_ok
+    , ``cpc_check_sundance_core_bytes_unsatDt
+    , ``checkCoreExt_sundance_unsatDt_sound
+    , ``checkCore_fastinterp_unsatDt_sound
     , ``kissatBridgeModule_wf
     , ``sundanceBvBackendModule_wf
     , ``sundancePropBvModule_wf
@@ -469,7 +560,7 @@ private def cdcltDriverC : String :=
 
 private def chkDriverC : String :=
   cCommonHelpers ++
-  "extern uint64_t sundance_check_bytes(uint64_t,uint64_t,uint64_t,uint64_t," ++
+  "extern uint64_t cpc_check_sundance_core_bytes(uint64_t,uint64_t,uint64_t,uint64_t," ++
   "uint64_t,uint64_t);\n" ++
   "int main(int argc, char **argv) {\n" ++
   "  if (argc < 4) return 1;\n" ++
@@ -477,7 +568,7 @@ private def chkDriverC : String :=
   "  uint8_t *pb = rd_bin(argv[1], &plen), *cb = rd_bin(argv[2], &clen);\n" ++
   "  size_t wlen = (size_t)strtoull(argv[3], NULL, 10);\n" ++
   "  uint8_t *wb = (uint8_t *)calloc(wlen, 1);\n" ++
-  "  uint64_t rc = sundance_check_bytes((uint64_t)(uintptr_t)pb, (uint64_t)plen, " ++
+  "  uint64_t rc = cpc_check_sundance_core_bytes((uint64_t)(uintptr_t)pb, (uint64_t)plen, " ++
   "(uint64_t)(uintptr_t)cb, (uint64_t)clen, (uint64_t)(uintptr_t)wb, (uint64_t)wlen);\n" ++
   "  printf(\"RC=%llu\\n\", (unsigned long long)rc);\n" ++
   "  free(pb); free(cb); free(wb); return 0;\n}\n"
@@ -506,10 +597,10 @@ run_meta do
   match FastInterp.compile sundanceLiraFullMod with
   | .error e => throwError "FastInterp.compile sundanceLiraFullMod failed: {reprStr e}"
   | .ok _ => pure ()
-  match hc : FastInterp.compile sundanceCheckModule with
-  | .error e => throwError "FastInterp.compile sundanceCheckModule failed: {reprStr e}"
+  match hc : FastInterp.compile checkCoreExtMod with
+  | .error e => throwError "FastInterp.compile checkCoreExtMod failed: {reprStr e}"
   | .ok _ =>
-  let chkCompiled := sundanceVerified6 hc
+  let chkCompiled := checkCoreVerified6Meta hc
   let chkPack := chkCompiled.pack64
 
   let propBvFlat := FlatModule.ofModule (linkSundancePropBvBackend bvpoly_fns)
@@ -528,21 +619,21 @@ run_meta do
       propBvDriverC
     let liraBin   ← compilePrintCBin dir "lira" sundanceLiraFullMod liraDriverC
     let cdcltBin  ← compilePrintCBin dir "cdclt" cdclTFullModule cdcltDriverC
-    let chkBin    ← compilePrintCBin dir "chk" sundanceCheckModule chkDriverC
+    let chkBin    ← compilePrintCBin dir "chk" checkCoreExtMod chkDriverC
 
     -- Verify `(probBA, certBA)` across ALL THREE checker lanes (`InterpVM`, `FastInterp`, `PrintC`)
     let checkAll3Lanes (label : String) (probBA certBA : ByteArray)
         (wantRc : UInt64 := 1) (workLen : Nat := 262144) : Lean.MetaM Unit := do
-      let rcVm ← match sundanceInterpCallBA workLen probBA certBA with
+      let rcVm ← match checkCoreInterpCallBA workLen probBA certBA with
         | .ok r _ => pure r
-        | _ => throwError "{label}: sundanceInterpCallBA failed"
+        | _ => throwError "{label}: checkCoreInterpCallBA failed"
       let rcFi ←
         if hPre : probBA.data.toList.length < 2 ^ 60 ∧
             certBA.data.toList.length < 2 ^ 60 ∧ workLen < 2 ^ 60 then
           if hFit : probBA.size + certBA.size + workLen < USize.size then
             pure (runFastInterpPackedRc chkCompiled chkPack probBA certBA workLen hPre hFit)
           else throwError "{label}: USize overflow"
-        else throwError "{label}: SundanceFiPre failed"
+        else throwError "{label}: CheckCoreFiPre failed"
       let pf := dir / s!"{label}_chk.prob"
       let cf := dir / s!"{label}_chk.cert"
       IO.FS.writeBinFile pf probBA
@@ -733,7 +824,7 @@ run_meta do
       let fOut := dir / s!"{name}.scpr"
       IO.FS.writeFile fIn smt2
       let rcS ← runCmdIO liraBin.toString
-        #[fIn.toString, toString qEnc, "131072", "2097152", "0", fOut.toString]
+        #[fIn.toString, toString qEnc, "131072", "4194304", "0", fOut.toString]
       let rc : UInt64 :=
         if rcS.trimAscii.toString == "RC=20" then 20
         else if rcS.trimAscii.toString == "RC=10" then 10 else 0
@@ -752,7 +843,7 @@ run_meta do
     let nLfkSteps := (lraSteps.filter (fun (op, _) => op == 0x0084)).size
     unless nLfkSteps >= 2 do
       throwError "lra_multibranch: expected >= 2 branch subLfk steps, got {nLfkSteps}"
-    match interpFlatProbeBA liraFlat "sundance_lira_solve_cpcp" (solveAbi 131072 2097152)
+    match interpFlatProbeBA liraFlat "sundance_lira_solve_cpcp" (solveAbi 131072 4194304)
         #[lraMultiSmt2.toUTF8] #[(0, 0, lraBA.size)] 30000000 with
     | .ok rcVm #[vmOut] =>
       unless rcVm == 20 && vmOut == lraBA do
@@ -782,7 +873,7 @@ run_meta do
     let liaSteps := (extractCertSteps liaB.payBA).getD #[]
     unless (liaSteps.filter (fun (op, _) => op == 0x0087)).size >= 2 do
       throwError "lia_multibranch_bb: expected >= 2 branch subLia B&B steps in {repr liaSteps}"
-    match interpFlatProbeBA liraFlat "sundance_lira_solve_cpcp" (solveAbi 131072 2097152)
+    match interpFlatProbeBA liraFlat "sundance_lira_solve_cpcp" (solveAbi 131072 4194304)
         #[liaMultiSmt2.toUTF8] #[(0, 0, liaBA.size)] 40000000 with
     | .ok rcVm #[vmOut] =>
       unless rcVm == 20 && vmOut == liaBA do
