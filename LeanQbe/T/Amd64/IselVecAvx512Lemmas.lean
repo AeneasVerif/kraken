@@ -969,4 +969,3 @@ public theorem x64EmitUnpairV4F64_spec {h : Host} {k : Nat} {v0 v1 : RegMm}
         exact BitVec.setWidth_eq (toBits (Ty.vec 2 f64) va1)
 
 end LeanQbe.T.Amd64
-
