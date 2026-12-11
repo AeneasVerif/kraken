@@ -216,7 +216,7 @@ private abbrev gcdLoopExpr (pool pU pV pQ pR u0 v0 : Arg Val i64) : Expr Val Con
     Expr.let_ (Op.mk (OpCode.cmp CmpOp.ugt (Ty.bits 64) Ty.bool rfl)
       (Arg.var puv.snd.fst, Arg.imm 0, PUnit.unit)) fun p_17 =>
     Expr.jnz (Arg.var p_17.fst)
-      (Expr.call (as := [i64, i64, i64, i64, i64, i64]) (bs := []) "bi_bn_divmod"
+      (Expr.call (as := [i64, i64, i64, i64, i64, i64]) (bs := []) "bn_divmod"
         (pU, Arg.var puv.fst, pV, Arg.var puv.snd.fst, pQ, pR, PUnit.unit) fun _ =>
       Expr.call (as := [i64, i64]) (bs := [i64]) "bn_trim"
         (pR, Arg.var puv.snd.fst, PUnit.unit) fun p_18 =>
@@ -439,7 +439,7 @@ private def biDivModGeneralWorkExpr
     (Arg.var p_22.fst, Arg.imm 1, PUnit.unit)) fun p_24 =>
   Expr.let_ (Op.mk (OpCode.and (Ty.bits 64))
     (Arg.var p_23.fst, Arg.imm 1, PUnit.unit)) fun p_25 =>
-  Expr.call (as := [i64, i64, i64, i64, i64, i64]) (bs := []) "bi_bn_divmod"
+  Expr.call (as := [i64, i64, i64, i64, i64, i64]) (bs := []) "bn_divmod"
     (pA, naBv, pB, nbBv, pQ, pR, PUnit.unit) fun _ =>
   Expr.call (as := [i64, i64]) (bs := [i64]) "bn_trim"
     (pQ, naBv, PUnit.unit) fun p_26 =>
@@ -720,7 +720,7 @@ private theorem bi_divmod_neg_adjust_wp {Γ : Env}
 
 private theorem bi_divmod_general_work_wp {Γ : Env}
     (hUnpack : Γ.Has "bi_unpack_mag" biUnpackMagSpec)
-    (hDiv : Γ.Has "bi_bn_divmod" bnDivModSpec)
+    (hDiv : Γ.Has "bn_divmod" bnDivModSpec)
     (hTrim : Γ.Has "bn_trim" bnTrimSpec)
     (hAdd1 : Γ.Has "bn_add_one" bnAddOneSpec)
     (hSub : Γ.Has "bn_sub" bnSubSpec)
@@ -953,7 +953,7 @@ private theorem bi_divmod_general_work_wp {Γ : Env}
 private theorem bi_divmod_general_wp {Γ : Env}
     (hLen : Γ.Has "bi_limb_len" biLimbLenSpec)
     (hUnpack : Γ.Has "bi_unpack_mag" biUnpackMagSpec)
-    (hDiv : Γ.Has "bi_bn_divmod" bnDivModSpec)
+    (hDiv : Γ.Has "bn_divmod" bnDivModSpec)
     (hTrim : Γ.Has "bn_trim" bnTrimSpec)
     (hAdd1 : Γ.Has "bn_add_one" bnAddOneSpec)
     (hSub : Γ.Has "bn_sub" bnSubSpec)
@@ -1182,7 +1182,7 @@ theorem bi_divmod_wp (Γ : Env)
     (hMag1 : Γ.Has "bi_from_mag1" biFromMag1Spec)
     (hLen : Γ.Has "bi_limb_len" biLimbLenSpec)
     (hUnpack : Γ.Has "bi_unpack_mag" biUnpackMagSpec)
-    (hDiv : Γ.Has "bi_bn_divmod" bnDivModSpec)
+    (hDiv : Γ.Has "bn_divmod" bnDivModSpec)
     (hTrim : Γ.Has "bn_trim" bnTrimSpec)
     (hAdd1 : Γ.Has "bn_add_one" bnAddOneSpec)
     (hSub : Γ.Has "bn_sub" bnSubSpec)
@@ -1281,7 +1281,7 @@ theorem bi_divmod_wp (Γ : Env)
 end
 
 private theorem bi_gcd_loop_step_wp {Γ : Env}
-    (hDiv : Γ.Has "bi_bn_divmod" bnDivModSpec)
+    (hDiv : Γ.Has "bn_divmod" bnDivModSpec)
     (hTrim : Γ.Has "bn_trim" bnTrimSpec)
     (hCopy : Γ.Has "bn_copy" bnCopySpec)
     {pool nu nv : BitVec 64} {st : PoolState} {za zb : Int} {n : Nat}
@@ -1318,7 +1318,7 @@ private theorem bi_gcd_loop_step_wp {Γ : Env}
       J uv' m') :
     let maxn := max (biLimbs za) (biLimbs zb)
     wp Γ Q X
-      (Expr.call (as := [i64, i64, i64, i64, i64, i64]) (bs := []) "bi_bn_divmod"
+      (Expr.call (as := [i64, i64, i64, i64, i64, i64]) (bs := []) "bn_divmod"
         (Arg.var st.scratchPtr, Arg.var nu,
          Arg.var (st.scratchPtr + BitVec.ofNat 64 (8 * maxn)), Arg.var nv,
          Arg.var (st.scratchPtr + BitVec.ofNat 64 (8 * (2 * maxn))),
@@ -1497,7 +1497,7 @@ private theorem bi_gcd_loop_exit_wp {Γ : Env}
 
 /-- Private helper for the multi-limb Euclidean GCD loop of `bi_gcd`. -/
 private theorem bi_gcd_loop_wp {Γ : Env}
-    (hDiv : Γ.Has "bi_bn_divmod" bnDivModSpec)
+    (hDiv : Γ.Has "bn_divmod" bnDivModSpec)
     (hTrim : Γ.Has "bn_trim" bnTrimSpec)
     (hCopy : Γ.Has "bn_copy" bnCopySpec)
     (hPack : Γ.Has "bi_pack_limbs" biPackLimbsSpec)
@@ -1576,7 +1576,7 @@ private theorem bi_gcd_loop_wp {Γ : Env}
 private theorem bi_gcd_general_wp {Γ : Env}
     (hLen : Γ.Has "bi_limb_len" biLimbLenSpec)
     (hUnpack : Γ.Has "bi_unpack_mag" biUnpackMagSpec)
-    (hDiv : Γ.Has "bi_bn_divmod" bnDivModSpec)
+    (hDiv : Γ.Has "bn_divmod" bnDivModSpec)
     (hTrim : Γ.Has "bn_trim" bnTrimSpec)
     (hCopy : Γ.Has "bn_copy" bnCopySpec)
     (hPack : Γ.Has "bi_pack_limbs" biPackLimbsSpec)
@@ -1753,7 +1753,7 @@ theorem bi_gcd_wp (Γ : Env)
     (hMag1 : Γ.Has "bi_from_mag1" biFromMag1Spec)
     (hLen : Γ.Has "bi_limb_len" biLimbLenSpec)
     (hUnpack : Γ.Has "bi_unpack_mag" biUnpackMagSpec)
-    (hDiv : Γ.Has "bi_bn_divmod" bnDivModSpec)
+    (hDiv : Γ.Has "bn_divmod" bnDivModSpec)
     (hTrim : Γ.Has "bn_trim" bnTrimSpec)
     (hCopy : Γ.Has "bn_copy" bnCopySpec)
     (hPack : Γ.Has "bi_pack_limbs" biPackLimbsSpec) :

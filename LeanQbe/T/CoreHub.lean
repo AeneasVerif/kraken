@@ -618,7 +618,6 @@ public import LeanQbe.T.Std.BigNum.Proofs.BigIntProofs
 public import LeanQbe.T.Std.BigNum.Proofs.BigRatMath
 public import LeanQbe.T.Std.BigNum.Proofs.BigRatOps
 public import LeanQbe.T.Std.BigNum.Proofs.BigRatProofs
-public import LeanQbe.T.Std.BigNum.Proofs.LimbOpsProofs
 public import LeanQbe.T.Std.BigNum.Proofs.QDeltaOps
 public import LeanQbe.T.Std.BigNum.Spec
 public import LeanQbe.T.Std.BigNum.Src.BigInt

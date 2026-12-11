@@ -1085,7 +1085,7 @@ def extract_sundance_c0_sources(
             root,
             {
                 "bn_trim", "bn_copy", "bn_zero", "bn_cmp_fixed", "bn_cmp",
-                "bn_add", "bn_add_one", "bn_sub", "bn_mul",
+                "bn_add", "bn_add_one", "bn_sub", "bn_mul", "bn_divmod",
             },
             ext_dir / "sundance_sol_bn.c",
         )
