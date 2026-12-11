@@ -6,24 +6,69 @@ module
 
 public import LeanQbe.T.InlinePlanSeg
 public import LeanQbe.T.Examples.Kissat.Src.Internal
+public import LeanQbe.T.Examples.Kissat.Src.Reduce
+public import LeanQbe.T.Examples.Kissat.Src.Eliminate
+public import LeanQbe.T.Examples.Kissat.Src.Search
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Internal
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Reduce
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Eliminate
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Search
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Float64.Exports
+public import LeanQbe.T.Examples.Kissat.Build.Inl.Arena.Exports
+public import LeanQbe.T.Examples.Kissat.Build.Inl.Limits.Exports
+public import LeanQbe.T.Examples.Kissat.Build.Inl.Tiers.Exports
+public import LeanQbe.T.Examples.Kissat.Build.Inl.Collect.Exports
+public import LeanQbe.T.Examples.Kissat.Build.Inl.Clause.Exports
+public import LeanQbe.T.Examples.Kissat.Build.Inl.Extend.Exports
+public import LeanQbe.T.Examples.Kissat.Build.Inl.Watch.Exports
+public import LeanQbe.T.Examples.Kissat.Build.Inl.Dense.Exports
+public import LeanQbe.T.Examples.Kissat.Build.Inl.Gates.Exports
+public import LeanQbe.T.Examples.Kissat.Build.Inl.Eliminate.Exports
+public import LeanQbe.T.Examples.Kissat.Build.Inl.Reorder.Exports
+public import LeanQbe.T.Examples.Kissat.Build.Inl.Restart.Exports
+public import LeanQbe.T.Examples.Kissat.Build.Inl.Parse.Exports
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Examples.Kissat.Src.Internal
+meta import LeanQbe.T.Examples.Kissat.Src.Reduce
+meta import LeanQbe.T.Examples.Kissat.Src.Eliminate
+meta import LeanQbe.T.Examples.Kissat.Src.Search
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Internal
+meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Reduce
+meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Eliminate
+meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Search
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Float64.Exports
+meta import LeanQbe.T.Examples.Kissat.Build.Inl.Arena.Exports
+meta import LeanQbe.T.Examples.Kissat.Build.Inl.Limits.Exports
+meta import LeanQbe.T.Examples.Kissat.Build.Inl.Tiers.Exports
+meta import LeanQbe.T.Examples.Kissat.Build.Inl.Collect.Exports
+meta import LeanQbe.T.Examples.Kissat.Build.Inl.Clause.Exports
+meta import LeanQbe.T.Examples.Kissat.Build.Inl.Extend.Exports
+meta import LeanQbe.T.Examples.Kissat.Build.Inl.Watch.Exports
+meta import LeanQbe.T.Examples.Kissat.Build.Inl.Dense.Exports
+meta import LeanQbe.T.Examples.Kissat.Build.Inl.Gates.Exports
+meta import LeanQbe.T.Examples.Kissat.Build.Inl.Eliminate.Exports
+meta import LeanQbe.T.Examples.Kissat.Build.Inl.Reorder.Exports
+meta import LeanQbe.T.Examples.Kissat.Build.Inl.Restart.Exports
+meta import LeanQbe.T.Examples.Kissat.Build.Inl.Parse.Exports
 
-/-! # Live Plan-Inlined Subsystem `Internal` for `BvDecideQbe.CecInterp` -/
+/-!
+# Live Plan-Inlined Subsystems (`Internal`, `Reduce`, `Eliminate`, `Search`) for `CecInterp`
+
+Consolidates the 4 live `inline_seg!` segments (`Internal`, `Reduce`, `Eliminate`, `Search`)
+consumed by `BvDecideQbe.CecInterp.InlFull`.
+-/
 
 set_option autoImplicit false
 
 public section
 
-namespace BvDecideQbe.CecInterp.InlInternal
-
 open LeanQbe.T
 open scoped LeanQbe.T
+
+namespace BvDecideQbe.CecInterp.InlLive
+
+namespace Internal
 
 @[expose] def flat0 : TFlatFn := {
   name := "kissat_classify",
@@ -115,4 +160,54 @@ inline_seg! inl LeanQbe.T.Examples.Kissat.Src.Internal.fns
   (deps := LeanQbe.T.Examples.Kissat.Build.Inl.Float64.Exports.fns)
   (exports := exportsFns)
 
-end BvDecideQbe.CecInterp.InlInternal
+end Internal
+
+namespace Reduce
+
+inline_seg! inl LeanQbe.T.Examples.Kissat.Src.Reduce.fns
+  (plan := LeanQbe.T.Examples.Kissat.Build.Oracle.Reduce.plan)
+  (deps :=
+    LeanQbe.T.Examples.Kissat.Build.Inl.Collect.Exports.fns
+    ++ LeanQbe.T.Examples.Kissat.Build.Inl.Tiers.Exports.fns
+    ++ LeanQbe.T.Examples.Kissat.Build.Inl.Float64.Exports.fns
+    ++ LeanQbe.T.Examples.Kissat.Build.Inl.Limits.Exports.fns
+    ++ LeanQbe.T.Examples.Kissat.Build.Inl.Arena.Exports.fns
+    ++ Internal.exportsFns)
+
+end Reduce
+
+namespace Eliminate
+
+inline_seg! inl LeanQbe.T.Examples.Kissat.Src.Eliminate.fns
+  (plan := LeanQbe.T.Examples.Kissat.Build.Oracle.Eliminate.plan)
+  (deps :=
+    LeanQbe.T.Examples.Kissat.Build.Inl.Gates.Exports.fns
+    ++ LeanQbe.T.Examples.Kissat.Build.Inl.Limits.Exports.fns
+    ++ LeanQbe.T.Examples.Kissat.Build.Inl.Dense.Exports.fns
+    ++ LeanQbe.T.Examples.Kissat.Build.Inl.Watch.Exports.fns
+    ++ LeanQbe.T.Examples.Kissat.Build.Inl.Extend.Exports.fns
+    ++ LeanQbe.T.Examples.Kissat.Build.Inl.Clause.Exports.fns
+    ++ LeanQbe.T.Examples.Kissat.Build.Inl.Arena.Exports.fns
+    ++ LeanQbe.T.Examples.Kissat.Build.Inl.Collect.Exports.fns
+    ++ LeanQbe.T.Examples.Kissat.Build.Inl.Float64.Exports.fns
+    ++ Internal.exportsFns)
+  (exports := LeanQbe.T.Examples.Kissat.Build.Inl.Eliminate.Exports.fns)
+
+end Eliminate
+
+namespace Search
+
+inline_seg! inl LeanQbe.T.Examples.Kissat.Src.Search.fns
+  (plan := LeanQbe.T.Examples.Kissat.Build.Oracle.Search.plan)
+  (deps :=
+    LeanQbe.T.Examples.Kissat.Build.Inl.Collect.Exports.fns
+    ++ LeanQbe.T.Examples.Kissat.Build.Inl.Eliminate.Exports.fns
+    ++ LeanQbe.T.Examples.Kissat.Build.Inl.Reorder.Exports.fns
+    ++ Internal.exportsFns
+    ++ LeanQbe.T.Examples.Kissat.Build.Inl.Restart.Exports.fns
+    ++ LeanQbe.T.Examples.Kissat.Build.Inl.Parse.Exports.fns
+    ++ LeanQbe.T.Examples.Kissat.Build.Inl.Extend.Exports.fns)
+
+end Search
+
+end BvDecideQbe.CecInterp.InlLive

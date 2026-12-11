@@ -71,9 +71,8 @@ python3 -B tools/vibebv/vibebv.py problem.smt2 --mode arisca --stats
 Both need `import BvDecideQbe.AriscaRunExec`
 ([`AriscaRunExec.lean`](../../../../bv_decide_qbe/BvDecideQbe/AriscaRunExec.lean)); without it,
 `bv_decide_qbe (arisca := true)` throws an error on ARiSCA miters. There is no ARiSCA shared library
-or FFI: [`AriscaFFI.lean`](../../../../bv_decide_qbe/BvDecideQbe/AriscaFFI.lean) is a thin facade
-over `AriscaRunExec`. The tactic reflects a `1..128`-bit `BitVec` equality miter and dispatches by
-execution policy:
+or FFI; all ARiSCA probing and certification live directly in `AriscaRunExec`. The tactic reflects a
+`1..128`-bit `BitVec` equality miter and dispatches by execution policy:
 
 - `.auto`: if the host registers a `@[native_realization]` for `shippedAriscaWasmUnit` (x86-64
   `shippedAriscaRealX64`), runs `shippedAriscaProc` natively through `probeExec` / `runExec`.
