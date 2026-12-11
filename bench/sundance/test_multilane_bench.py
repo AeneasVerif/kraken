@@ -344,7 +344,7 @@ class MultilaneBenchUnitTests(unittest.TestCase):
             self.assertNotIn("sundanceCheckModule", src)
         fi_src = rmb._build_chk_fi_lean_source("checkcore")
         self.assertEqual(fi_src, rmb._build_chk_fi_lean_source("legacy"))
-        self.assertIn("import LeanQbe.T.FastInterp.SlotAllocLemmas", fi_src)
+        self.assertIn("import LeanQbe.T.FastInterp.RB64", fi_src)
         self.assertNotIn("Sundance.Proofs.CheckCert", fi_src)
 
 
