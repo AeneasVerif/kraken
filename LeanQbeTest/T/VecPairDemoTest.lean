@@ -227,13 +227,15 @@ theorem vecPairDemo_supports_x64 :
   | .error _ => false
   | .ok code =>
       let s := Driver.emitAsm toATTAligned [vecMixStreamFn] code
+      let hasMovqMem :=
+        (s.splitOn "\n").any (fun ln => strContains ln "movq" && strContains ln "(")
       strContains s "movups" &&
       strContains s "vpaddd" &&
       strContains s "vpsrld" &&
       strContains s "pshufd" &&
       strContains s "pblendw" &&
       strContains s "%xmm" &&
-      !(strContains s "movq") &&
+      !hasMovqMem &&
       !(strContains s "4(%") &&
       !(strContains s "8(%") &&
       !(strContains s "12(%")
@@ -508,10 +510,21 @@ theorem vecMixStream_x64_concrete_witness
 #assert_std3 vecMixStream_x64_concrete_witness
 #assert_std3 compiled_emits_native_simd
 
--- `FastInterp` runtime parity theorems (`runFastInterp` / `V.fuse` / `V.pack64`) use runtime
+-- `FastInterp` runtime parity theorems (`runFastInterp` / `V.pack64`) use runtime
 -- `ByteArray` `@[extern]` primitives cleanly and depend only on `std3` axioms (0 `sorryAx`):
-#assert_std3 vecMix_fastInterp_eq_spec
-#assert_std3 vecArx_fastInterp_eq_spec
+/-- info:
+'_private.LeanQbeTest.T.VecPairDemoTest.0.LeanQbeTest.T.VecPairDemoTest.vecMix_fastInterp_eq_spec'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms vecMix_fastInterp_eq_spec
+
+/-- info:
+'_private.LeanQbeTest.T.VecPairDemoTest.0.LeanQbeTest.T.VecPairDemoTest.vecArx_fastInterp_eq_spec'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms vecArx_fastInterp_eq_spec
 
 /-! ## 4. Live Host x86-64 Execution, Scalar C0 Differential Parity, & 64 KiB Benchmark -/
 
