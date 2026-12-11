@@ -22,8 +22,6 @@ reaches a state extending `EnvRel` with `pushTup r vs`, leaving slots `< vs.leng
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.FastInterp
 
 open LeanQbe.T
@@ -105,21 +103,26 @@ private theorem bv0_encVal_eq_zero (x : Val (.bits 0)) : encVal (t := .bits 0) x
   decide
 
 local macro "wf2_lt" : term =>
-  `(fun _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
+  `(fun _ _ h => by
+    dsimp only [Instr.wf] at h; simp only [Bool.and_eq_true, decide_eq_true_eq] at h; omega)
 
 local macro "wf3_lt" : term =>
-  `(fun _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
+  `(fun _ _ _ h => by
+    dsimp only [Instr.wf] at h; simp only [Bool.and_eq_true, decide_eq_true_eq] at h; omega)
 
 local macro "wf4_lt" : term =>
-  `(fun _ _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
+  `(fun _ _ _ _ h => by
+    dsimp only [Instr.wf] at h; simp only [Bool.and_eq_true, decide_eq_true_eq] at h; omega)
 
 local macro "wf4_pair_lt" : term =>
   `(fun _ _ _ _ h => by
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; exact ⟨by omega, by omega⟩)
+    dsimp only [Instr.wf] at h
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h; exact ⟨by omega, by omega⟩)
 
 local macro "wf5_pair_lt" : term =>
   `(fun _ _ _ _ _ h => by
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; exact ⟨by omega, by omega⟩)
+    dsimp only [Instr.wf] at h
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h; exact ⟨by omega, by omega⟩)
 
 private theorem reachIn_emitBitwiseComm {P : Prog} {info : FnInfo}
     (hwf : wfRange P.code P.fns info info.entry.toNat info.codeLen.toNat = true)
@@ -1021,9 +1024,12 @@ private theorem reachIn_emitOp_wideDiv {P : Prog} {info : FnInfo}
     rcases evalArgs_two hxs with ⟨ha, hb⟩
     dsimp only [evalWord, encWordTup] at hsim
     dsimp only [opCodeFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
-    simp only [hsup] at hsim
-    split at hsim <;> try cases hsim
-    rename_i hbnz
+    simp only [hsup, decide_true, Bool.true_and] at hsim
+    have hbnz : (enc (.bits n) vb != 0) = true := by
+      cases h : enc (.bits n) vb != 0
+      · rw [h] at hsim; cases hsim
+      · rfl
+    simp only [hbnz, ↓reduceIte] at hsim
     change CodeSliceAt P.code s.pc (if n == 0 then _ else _) at hcode
     change s.pc + List.length (if n == 0 then _ else _) ≤ _ at hhi
     change ∃ frame', ReachIn P (List.length (if n == 0 then _ else _)) s
@@ -1057,9 +1063,11 @@ private theorem reachIn_emitOp_wideDiv {P : Prog} {info : FnInfo}
     dsimp only [evalWord, encWordTup] at hsim
     dsimp only [opCodeFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
     simp only [hsup, decide_true, Bool.true_and] at hsim
-    split at hsim <;> try cases hsim
-    rename_i hok
-    simp only [Option.some.injEq, Prod.mk.injEq] at hsim
+    have hok : sdivWordOk n (enc (.bits n) va) (enc (.bits n) vb) = true := by
+      cases h : sdivWordOk n (enc (.bits n) va) (enc (.bits n) vb)
+      · rw [h] at hsim; cases hsim
+      · rfl
+    simp only [hok, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
     have hn0 : n ≠ 0 := by
       intro hz; subst hz
       dsimp only [sdivWordOk] at hok; cases hok
@@ -1086,9 +1094,12 @@ private theorem reachIn_emitOp_wideDiv {P : Prog} {info : FnInfo}
     rcases evalArgs_two hxs with ⟨ha, hb⟩
     dsimp only [evalWord, encWordTup] at hsim
     dsimp only [opCodeFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
-    simp only [hsup] at hsim
-    split at hsim <;> try cases hsim
-    rename_i hbnz
+    simp only [hsup, decide_true, Bool.true_and] at hsim
+    have hbnz : (enc (.bits n) vb != 0) = true := by
+      cases h : enc (.bits n) vb != 0
+      · rw [h] at hsim; cases hsim
+      · rfl
+    simp only [hbnz, ↓reduceIte] at hsim
     change CodeSliceAt P.code s.pc (if n == 0 then _ else _) at hcode
     change s.pc + List.length (if n == 0 then _ else _) ≤ _ at hhi
     change ∃ frame', ReachIn P (List.length (if n == 0 then _ else _)) s
@@ -1122,9 +1133,11 @@ private theorem reachIn_emitOp_wideDiv {P : Prog} {info : FnInfo}
     dsimp only [evalWord, encWordTup] at hsim
     dsimp only [opCodeFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
     simp only [hsup, decide_true, Bool.true_and] at hsim
-    split at hsim <;> try cases hsim
-    rename_i hok
-    simp only [Option.some.injEq, Prod.mk.injEq] at hsim
+    have hok : sdivWordOk n (enc (.bits n) va) (enc (.bits n) vb) = true := by
+      cases h : sdivWordOk n (enc (.bits n) va) (enc (.bits n) vb)
+      · rw [h] at hsim; cases hsim
+      · rfl
+    simp only [hok, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
     have hn0 : n ≠ 0 := by
       intro hz; subst hz
       dsimp only [sdivWordOk] at hok; cases hok
@@ -1206,7 +1219,7 @@ private theorem reachIn_emitOp_wideDiv {P : Prog} {info : FnInfo}
 
 /-- Execute `emitOp vs.length op` under `EnvRel vs s.frame` when `opCodeFiSupported op.code`
 and `evalOp vs op = some r`. Preserves all outer frame slots `< vs.length`. -/
-theorem reachIn_emitOp {P : Prog} {info : FnInfo}
+public theorem reachIn_emitOp {P : Prog} {info : FnInfo}
     (hwf : wfRange P.code P.fns info info.entry.toNat info.codeLen.toNat = true)
     (h65 : info.numSlots.toNat < 65536) (s : AVM.State) (vs : List ((t : Ty) × Val t))
     {rs : List Ty} (op : Op K rs) (r : Tup Val rs)
