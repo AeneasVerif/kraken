@@ -28,13 +28,11 @@ set_option autoImplicit false
 
 namespace LeanQbe.T
 
-public section
-
 /-! ## 1. `CalleeBoundaryReloc` & Combinators -/
 
 /-- Callee relocation summary for boundary calls inside an entry wrapper, threaded with
 `Env.ofModule M Γ` so every callee's unary precondition and module signature are available. -/
-@[expose] def CalleeBoundaryReloc (cfg : RelocCfg) (ρ₁ ρ₂ : Placement)
+@[expose] public def CalleeBoundaryReloc (cfg : RelocCfg) (ρ₁ ρ₂ : Placement)
     (Γ : Env) (M : Module) (sigs : SigLookup) : Prop :=
   ∀ (g : Sym) (as bs : List Ty) (sig : RelocSig),
     sigs g = some sig →
@@ -50,11 +48,13 @@ public section
             TupValRel cfg ρ₁ ρ₂ sig.retKinds bs r₁ r₂ ∧
             MemRel cfg ρ₁ ρ₂ m₁' m₂'
 
-theorem CalleeBoundaryReloc.empty {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {Γ : Env} {M : Module} :
+public theorem CalleeBoundaryReloc.empty {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
+    {Γ : Env} {M : Module} :
     CalleeBoundaryReloc cfg ρ₁ ρ₂ Γ M (fun _ => none) :=
   fun _ _ _ _ h => by cases h
 
-theorem CalleeBoundaryReloc.union {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {Γ : Env} {M : Module}
+public theorem CalleeBoundaryReloc.union {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
+    {Γ : Env} {M : Module}
     {sigs₁ sigs₂ : SigLookup}
     (h1 : CalleeBoundaryReloc cfg ρ₁ ρ₂ Γ M sigs₁)
     (h2 : CalleeBoundaryReloc cfg ρ₁ ρ₂ Γ M sigs₂) :
@@ -69,7 +69,8 @@ theorem CalleeBoundaryReloc.union {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {Γ
     rw [hs1, Option.none_or] at hsig
     exact h2 g as bs sig hsig xs₁ xs₂ m₁ m₂ Q₁ hΓ hargs hm
 
-theorem CalleeBoundaryReloc.of_mono {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {Γ : Env} {M : Module}
+public theorem CalleeBoundaryReloc.of_mono {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
+    {Γ : Env} {M : Module}
     {sigs₁ sigs₂ : SigLookup}
     (hsub : ∀ g sig, sigs₁ g = some sig → sigs₂ g = some sig)
     (h : CalleeBoundaryReloc cfg ρ₁ ρ₂ Γ M sigs₂) :
@@ -78,7 +79,7 @@ theorem CalleeBoundaryReloc.of_mono {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {
 
 /-- Lift a single concrete function `fn ∈ M.fns` with a pointwise relocation summary into a
 singleton `CalleeBoundaryReloc` entry. -/
-theorem calleeBoundary_of_fn {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {Γ : Env} {M : Module}
+public theorem calleeBoundary_of_fn {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {Γ : Env} {M : Module}
     (hnd : M.namesNodup) {fn : Fn} (hfn : fn ∈ M.fns) {sig : RelocSig}
     (hrel : ∀ (xs₁ xs₂ : Tup Val fn.as) (m₁ m₂ : Mem 64) (Q₁ : Post fn.rs),
       Γ fn.name fn.as fn.rs xs₁ m₁ Q₁ (fun _ _ _ _ => False) →
@@ -93,19 +94,19 @@ theorem calleeBoundary_of_fn {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {Γ : En
     CalleeBoundaryReloc cfg ρ₁ ρ₂ Γ M (fun g => if g == fn.name then some sig else none) := by
   intro g as bs sig' hsig xs₁ xs₂ m₁ m₂ Q₁ hΓ hargs hm
   dsimp only at hsig
-  split at hsig
-  · next hgn =>
-    simp only [beq_iff_eq] at hgn; subst hgn; cases hsig
+  by_cases hgn : g = fn.name
+  · simp only [hgn, beq_self_eq_true, ↓reduceIte, Option.some.injEq] at hsig
+    subst hgn; subst hsig
     by_cases hty : (as, bs) = (fn.as, fn.rs)
     · rcases Prod.mk.inj hty with ⟨rfl, rfl⟩
       exact ⟨fn.body, lookupFn_of_mem hnd hfn, hrel xs₁ xs₂ m₁ m₂ Q₁ hΓ.2 hargs hm⟩
     · exact False.elim (Env.ofModule_empty_off_sig hnd Γ hfn hty xs₁ m₁ Q₁ _ hΓ)
-  · cases hsig
+  · simp only [beq_iff_eq, hgn, ↓reduceIte] at hsig; cases hsig
 
 /-- One-line constructor for any checked phase function via `Fn.detOutcome_reloc_any_valid`:
 given `FnRelocLockstep` + a header-move lemma `hmove` showing `Γ fn.name` transfers across
 `MemRel` to ANY valid placement `ρ`, immediately produces a `CalleeBoundaryReloc` entry. -/
-theorem calleeBoundary_of_phase {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {Γ : Env} {M : Module}
+public theorem calleeBoundary_of_phase {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {Γ : Env} {M : Module}
     (hM : ModuleOk Γ M) (hext : M.externs = [])
     (hV₁ : ValidPlacement cfg ρ₁) (hV₂ : ValidPlacement cfg ρ₂)
     (hsz : ∀ r < cfg.numRegions, ρ₁.size r = ρ₂.size r)
@@ -137,10 +138,11 @@ private theorem evalOp_some_of_checkOp {cfg : RelocCfg} {ρ₁ ρ₂ : Placement
     (hchk : checkOp cfg nv env op = some vis)
     {r₁ : Tup Val rs} (he₁ : evalOp vs₁ op = some r₁) :
     ∃ r₂, evalOp vs₂ op = some r₂ := by
-  unfold checkOp at hchk
-  split at hchk
-  · cases hchk
-  · rcases op with ⟨code, args⟩
+  dsimp only [checkOp] at hchk
+  cases hdet : NvKit.opCodeIsDet op.code
+  · rw [hdet] at hchk; simp only [Bool.not_false, ↓reduceIte] at hchk; cases hchk
+  · rw [hdet] at hchk; simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hchk
+    rcases op with ⟨code, args⟩
     dsimp only at hchk he₁ ⊢
     have hfall : checkAllScalArgs nv env args = true → ∃ r₂, evalOp vs₂ ⟨code, args⟩ = some r₂ := by
       intro hsc
@@ -153,6 +155,13 @@ private theorem evalOp_some_of_checkOp {cfg : RelocCfg} {ρ₁ ρ₂ : Placement
         have heq := checkAllScalArgs_sound henv hsc ha1 ha2
         subst heq
         exact ⟨r₁, by rw [ha2]; exact he₁⟩
+    have hfallChk : (if checkAllScalArgs nv env args then
+        some (rs.map fun _ => .ofKind (.scal .any)) else none) = some vis →
+        ∃ r₂, evalOp vs₂ ⟨code, args⟩ = some r₂ := by
+      intro hc
+      cases hsc : checkAllScalArgs nv env args <;> rw [hsc] at hc
+      · cases hc
+      · exact hfall hsc
     have hbin : ∀ {n : Nat} {a b : Arg K (.bits n)} {r₁' : Tup Val [.bits n]}
         (f : OpCode [.bits n, .bits n] [.bits n]),
         (∀ x y : BitVec n, ∃ z, f.eval? (x, y, ()) = some z) →
@@ -198,11 +207,9 @@ private theorem evalOp_some_of_checkOp {cfg : RelocCfg} {ρ₁ ρ₂ : Placement
         dsimp only [evalOp, evalArgs] at he₁ ⊢
         peel1 he₁ => _a₁ ha1
         obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
-        exact ⟨(~~~a₂, ()), by rw [ha2]; simp [OpCode.eval?, lift1]⟩
+        exact ⟨(~~~a₂, ()), by rw [ha2]; dsimp only [OpCode.eval?, lift1]⟩
       | float _ | pair _ _ =>
-        dsimp only [checkOpCode] at hchk; split at hchk
-        · next hsc => exact hfall hsc
-        · cases hchk
+        dsimp only [checkOpCode] at hchk; exact hfallChk hchk
     | select t =>
       rcases args with ⟨c, a, b, ⟨⟩⟩
       dsimp only [checkOpCode] at hchk
@@ -219,24 +226,26 @@ private theorem evalOp_some_of_checkOp {cfg : RelocCfg} {ρ₁ ρ₂ : Placement
       exact ⟨(if c₂ then a₂ else b₂, ()), by rw [hc2, ha2, hb2]; rfl⟩
     | zext m n =>
       rcases args with ⟨a, ⟨⟩⟩
-      dsimp only [checkOpCode] at hchk; split at hchk
-      · next _hle =>
+      dsimp only [checkOpCode] at hchk
+      by_cases hle : m ≤ n
+      · simp only [hle, ↓reduceIte] at hchk
         peel1 hchk => _vi hai
         dsimp only [evalOp, evalArgs] at he₁ ⊢
         peel1 he₁ => _a₁ ha1
         obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
-        exact ⟨(a₂.setWidth n, ()), by rw [ha2]; simp [OpCode.eval?]⟩
-      · cases hchk
+        exact ⟨(a₂.setWidth n, ()), by rw [ha2]; dsimp only [OpCode.eval?]⟩
+      · simp only [hle, ↓reduceIte] at hchk; cases hchk
     | trunc m n =>
       rcases args with ⟨a, ⟨⟩⟩
-      dsimp only [checkOpCode] at hchk; split at hchk
-      · next _hle =>
+      dsimp only [checkOpCode] at hchk
+      by_cases hle : n ≤ m
+      · simp only [hle, ↓reduceIte] at hchk
         peel1 hchk => _vi hai
         dsimp only [evalOp, evalArgs] at he₁ ⊢
         peel1 he₁ => _a₁ ha1
         obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
-        exact ⟨(a₂.setWidth n, ()), by rw [ha2]; simp [OpCode.eval?]⟩
-      · cases hchk
+        exact ⟨(a₂.setWidth n, ()), by rw [ha2]; dsimp only [OpCode.eval?]⟩
+      · simp only [hle, ↓reduceIte] at hchk; cases hchk
     | ofBool n =>
       rcases args with ⟨a, ⟨⟩⟩
       dsimp only [checkOpCode] at hchk
@@ -263,12 +272,11 @@ private theorem evalOp_some_of_checkOp {cfg : RelocCfg} {ρ₁ ρ₂ : Placement
               | ptr _ bnd => cases bnd <;> cases hchk
               | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ => cases hchk
             | some vb =>
-              exact hbin _ (fun x y => by dsimp [OpCode.eval?, Ty.hasFloat, lift2]; exact ⟨_, rfl⟩)
+              exact hbin _ (fun x y => by
+                  dsimp only [OpCode.eval?, Ty.hasFloat, lift2]; exact ⟨_, rfl⟩)
                 ⟨va, hai⟩ ⟨vb, hbi⟩ he₁
         | bool | float _ | pair _ _ =>
-          dsimp only [checkOpCode] at hchk; split at hchk
-          · next hsc => exact hfall hsc
-          · cases hchk
+          dsimp only [checkOpCode] at hchk; exact hfallChk hchk
     | cmp o t _ hm =>
       subst hm
       cases t with
@@ -283,7 +291,7 @@ private theorem evalOp_some_of_checkOp {cfg : RelocCfg} {ρ₁ ρ₂ : Placement
         obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
         obtain ⟨b₂, hb2⟩ := evalArg_some_of_argInfo henv hbi hb1
         exact ⟨(o.evalBits a₂ b₂, ()), by
-          rw [ha2, hb2]; simp [OpCode.eval?, liftCmp]⟩
+          rw [ha2, hb2]; dsimp only [OpCode.eval?, liftCmp]; rfl⟩
       | bool =>
         rcases args with ⟨a, b, ⟨⟩⟩
         dsimp only [checkOpCode] at hchk
@@ -295,21 +303,20 @@ private theorem evalOp_some_of_checkOp {cfg : RelocCfg} {ρ₁ ρ₂ : Placement
         obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
         obtain ⟨b₂, hb2⟩ := evalArg_some_of_argInfo henv hbi hb1
         exact ⟨(o.evalBool a₂ b₂, ()), by
-          rw [ha2, hb2]; simp [OpCode.eval?, liftCmp]⟩
+          rw [ha2, hb2]; dsimp only [OpCode.eval?, liftCmp]; rfl⟩
       | float _ | pair _ _ =>
-        dsimp only [checkOpCode] at hchk; split at hchk
-        · next hsc => exact hfall hsc
-        · cases hchk
+        dsimp only [checkOpCode] at hchk; exact hfallChk hchk
     | sext m n =>
       rcases args with ⟨a, ⟨⟩⟩
-      dsimp only [checkOpCode] at hchk; split at hchk
-      · next _hle =>
+      dsimp only [checkOpCode] at hchk
+      by_cases hle : m ≤ n
+      · simp only [hle, ↓reduceIte] at hchk
         peel1 hchk => _vi hai
         dsimp only [evalOp, evalArgs] at he₁ ⊢
         peel1 he₁ => _a₁ ha1
         obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
-        exact ⟨(a₂.signExtend n, ()), by rw [ha2]; simp [OpCode.eval?]⟩
-      · cases hchk
+        exact ⟨(a₂.signExtend n, ()), by rw [ha2]; dsimp only [OpCode.eval?]⟩
+      · simp only [hle, ↓reduceIte] at hchk; cases hchk
     | prefetch _ =>
       rcases args with ⟨a, ⟨⟩⟩
       dsimp only [checkOpCode] at hchk
@@ -331,9 +338,7 @@ private theorem evalOp_some_of_checkOp {cfg : RelocCfg} {ρ₁ ρ₂ : Placement
     | extractLane _ _ _ | perm128 _ _ | permd _ _
     | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _ | fabs _ | fcmp _ _ _ _
     | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ =>
-      dsimp only [checkOpCode] at hchk; split at hchk
-      · next hsc => exact hfall hsc
-      · cases hchk
+      dsimp only [checkOpCode] at hchk; exact hfallChk hchk
 
 /-! ## 3. Structural `TFlat` Entry-Wrapper Soundness (ZERO `GoodPair`) -/
 
@@ -413,7 +418,7 @@ private theorem EntryEntriesRel.lengths {cfg : RelocCfg} {ρ₁ ρ₂ : Placemen
     es.length = ss.length ∧ ds.length = ss.length := by
   induction h with
   | nil => exact ⟨rfl, rfl⟩
-  | cons _ _ _ _ _ ih => simp [ih.1, ih.2]
+  | cons _ _ _ _ _ ih => exact ⟨Nat.succ_inj.mpr ih.1, Nat.succ_inj.mpr ih.2⟩
 
 private theorem EntryEntriesRel.append {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {M : Module}
     {rs : List Ty} {retKinds : List RKind} {Q₁ : Post rs}
@@ -774,7 +779,9 @@ private theorem entryReloc_flat {cfg : RelocCfg} {sigs : SigLookup} {hints : Blo
       obtain ⟨b₂, hc2⟩ := evalArg_some_of_argInfo henv hci hc1
       obtain ⟨hcv, _, hcb⟩ := argInfo_sound henv hci hc1 hc2
       have hb_eq : dc.val = b₂ := by
-        cases hk : ci.kind <;> rw [hk] at hsc hcv <;> simp [RKind.isScal] at hsc; exact hcv.1
+        cases hk : ci.kind <;> rw [hk] at hsc hcv
+        · exact hcv.1
+        all_goals dsimp only [RKind.isScal] at hsc; cases hsc
       subst hb_eq
       obtain ⟨ht_refs, hf_refs, hkb⟩ := hcb rfl
       simp only [cast_eq] at ht_refs hf_refs hkb
@@ -927,7 +934,7 @@ end
 /-! ## 4. Top-Level Entry-Wrapper Theorems (`Fn.relocCheckEntry_sound`, `detFunc_of_reloc`) -/
 
 /-- Core entry-wrapper relocation soundness (ZERO `GoodPair`, arbitrary `ValidPair`). -/
-theorem Fn.relocCheckEntry_exec {cfg : RelocCfg} {sigs : SigLookup} {Γ : Env} {M : Module}
+public theorem Fn.relocCheckEntry_exec {cfg : RelocCfg} {sigs : SigLookup} {Γ : Env} {M : Module}
     [ModuleNoStackAlloc M]
     (hM : ModuleOk Γ M) (hext : M.externs = [])
     {ρ₁ ρ₂ : Placement} (hvp : ValidPair cfg ρ₁ ρ₂)
@@ -958,7 +965,7 @@ theorem Fn.relocCheckEntry_exec {cfg : RelocCfg} {sigs : SigLookup} {Γ : Env} {
 /-- Lift a checked entry wrapper itself into `CalleeBoundaryReloc` for multi-layer entry chaining
 (e.g. `kissat_init_state_impl` → `kissat_init_state` → `kissat_init_workspace` →
 `kissat_solve_bytes_seeded` → `kissat_solve_bytes`). -/
-theorem Fn.relocCheckEntry_cal {cfg : RelocCfg} {sigs : SigLookup} {Γ : Env} {M : Module}
+public theorem Fn.relocCheckEntry_cal {cfg : RelocCfg} {sigs : SigLookup} {Γ : Env} {M : Module}
     [ModuleNoStackAlloc M]
     (hM : ModuleOk Γ M) (hext : M.externs = [])
     {ρ₁ ρ₂ : Placement} (hvp : ValidPair cfg ρ₁ ρ₂)
@@ -975,7 +982,8 @@ theorem Fn.relocCheckEntry_cal {cfg : RelocCfg} {sigs : SigLookup} {Γ : Env} {M
   exact ⟨f2', r2', m2'', hrun2', hret, hm'⟩
 
 /-- Core entry-wrapper `detOutcome` relocation soundness (ZERO `GoodPair`). -/
-theorem Fn.relocCheckEntry_sound_valid {cfg : RelocCfg} {sigs : SigLookup} {Γ : Env} {M : Module}
+public theorem Fn.relocCheckEntry_sound_valid {cfg : RelocCfg} {sigs : SigLookup} {Γ : Env}
+    {M : Module}
     [ModuleNoStackAlloc M]
     (hM : ModuleOk Γ M) (hext : M.externs = [])
     {ρ₁ ρ₂ : Placement} (hV₁ : ValidPlacement cfg ρ₁) (hV₂ : ValidPlacement cfg ρ₂)
@@ -996,7 +1004,7 @@ theorem Fn.relocCheckEntry_sound_valid {cfg : RelocCfg} {sigs : SigLookup} {Γ :
   exact ⟨hret, hm'⟩
 
 /-- Blueprint §2.2 entry-wrapper relocation soundness (NO `GoodPair`, `TotalFit` parameters). -/
-theorem Fn.relocCheckEntry_sound {cfg : RelocCfg} {sigs : SigLookup} {Γ : Env} {M : Module}
+public theorem Fn.relocCheckEntry_sound {cfg : RelocCfg} {sigs : SigLookup} {Γ : Env} {M : Module}
     [ModuleNoStackAlloc M]
     (hM : ModuleOk Γ M) (hext : M.externs = [])
     {ρ₁ ρ₂ : Placement} (hV₁ : ValidPlacement cfg ρ₁) (hV₂ : ValidPlacement cfg ρ₂)
@@ -1017,14 +1025,12 @@ theorem Fn.relocCheckEntry_sound {cfg : RelocCfg} {sigs : SigLookup} {Γ : Env} 
 /-- Generic `Classical.choice` packaging turning pairwise placement invariance (plus existence of
 one canonical valid placement per input) into an explicit pure function `F : In → Out`
 independent of buffer base addresses. -/
-theorem detFunc_of_reloc {In Plac Out : Type}
+public theorem detFunc_of_reloc {In Plac Out : Type}
     (Valid : In → Plac → Prop) (Obs : In → Plac → Out)
     (hcanon : ∀ x : In, ∃ p : Plac, Valid x p)
     (hinv : ∀ x p₁ p₂, Valid x p₁ → Valid x p₂ → Obs x p₁ = Obs x p₂) :
     ∃ F : In → Out, ∀ x p, Valid x p → Obs x p = F x :=
   ⟨fun x => Obs x (Classical.choose (hcanon x)),
    fun x p hp => hinv x p _ hp (Classical.choose_spec (hcanon x))⟩
-
-end
 
 end LeanQbe.T
