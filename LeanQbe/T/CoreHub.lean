@@ -355,6 +355,7 @@ public import LeanQbe.T.Logic.FrameCalc.WnfLemmas
 public import LeanQbe.T.Logic.FrameCalc.WnfSyntax
 public import LeanQbe.T.Logic.FrameCalc.WnfTactics
 public import LeanQbe.T.Logic.FrameCalc.WnfTacticsCore
+public import LeanQbe.T.Logic.FrameCalc.WpRoHeadRules
 public import LeanQbe.T.Logic.FrameCalcExt.ListSimp
 public import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 public import LeanQbe.T.Logic.FrameCalcExt.LoopTacticLemmas
@@ -445,6 +446,8 @@ public import LeanQbe.T.MemLoadLemmas2
 public import LeanQbe.T.MemLoadLemmas3
 public import LeanQbe.T.MemLoadLemmas4
 public import LeanQbe.T.MemLoadLemmas5
+public import LeanQbe.T.Mix.CodeMap
+public import LeanQbe.T.Mix.RoLink
 public import LeanQbe.T.Module
 public import LeanQbe.T.ModuleLink
 public import LeanQbe.T.Native.AbiCleanCommon
@@ -469,6 +472,7 @@ public import LeanQbe.T.Native.Machine
 public import LeanQbe.T.Native.NatBytes
 public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.Native.RealizeCommonElab
+public import LeanQbe.T.Native.RoPortable
 public import LeanQbe.T.Native.RoSpec
 public import LeanQbe.T.Native.Spec
 public import LeanQbe.T.Native.Std3Guard
@@ -680,6 +684,7 @@ public import LeanQbe.T.WPLemmas
 public import LeanQbe.T.Wf
 public import LeanQbe.T.WfLemmas
 public import LeanQbe.T.Xcap.Bridge
+public import LeanQbe.T.Xcap.BridgeRo
 public import LeanQbe.T.Xcap.Core
 public import LeanQbe.T.Xcap.Lfp
 public import LeanQbe.T.Xcap.Link
