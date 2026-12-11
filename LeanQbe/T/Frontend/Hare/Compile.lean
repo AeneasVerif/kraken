@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Frontend.Hare.CompileTy
 public import LeanQbe.T.Frontend.Hare.Syntax
+public import LeanQbe.T.Frontend.PhoasKit
 public import LeanQbe.T.Module
 
 /-!
@@ -46,6 +47,7 @@ namespace LeanQbe.T.Frontend.Hare
 @[expose] public section
 
 open LeanQbe.T (Ty Arg Tup TRel Member Sym CmpOp OpCode op1 op2)
+open PhoasKit (letOp1 letOp2 letOp1Arg letOp2Arg)
 
 /-- Shorthand for `LeanQbe.T.Expr` inside the `Hare` namespace. -/
 abbrev QExpr : (Ty → Type) → (List Ty → Type) → List Ty → Type := LeanQbe.T.Expr
@@ -85,7 +87,7 @@ def emitAbort {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
 def emitAddOff {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (base : Arg V qi64) (off : Nat) (k : Arg V qi64 → QExpr V L rs) : QExpr V L rs :=
   if off == 0 then k base
-  else .let_ (op2 (.add qi64) base (.imm (BitVec.ofNat 64 off))) fun (a, ()) => k (.var a)
+  else letOp2Arg (.add qi64) base (.imm (BitVec.ofNat 64 off)) k
 
 /-- Convert a Hare comparison predicate plus signedness into a `LeanQbe.T.CmpOp`. -/
 def HareCmp.toQbeCmp (signed : Bool) : HareCmp → CmpOp
@@ -102,11 +104,11 @@ def HareCmp.toQbeCmp (signed : Bool) : HareCmp → CmpOp
 def emitUnOp {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
     {a b : HareTy} → UnOp a b → HVar V a → (HVar V b → QExpr V L rs) → QExpr V L rs
   | _, _, .intNeg it, (x, ()), k =>
-      .let_ (op1 (.neg it.toQbeTy) x) fun (r, ()) => k (.var r, ())
+      letOp1 (.neg it.toQbeTy) x fun r => k (.var r, ())
   | _, _, .bitNot it, (x, ()), k =>
-      .let_ (op1 (.not it.toQbeTy) x) fun (r, ()) => k (.var r, ())
+      letOp1 (.not it.toQbeTy) x fun r => k (.var r, ())
   | _, _, .boolNot, (x, ()), k =>
-      .let_ (op1 (.not .bool) x) fun (r, ()) => k (.var r, ())
+      letOp1 (.not .bool) x fun r => k (.var r, ())
 
 /-- Width-convert an integer operand from `m` bits to `n` bits (`sext`/`zext`/`trunc`,
 zero-instruction no-op when `m = n`). -/
@@ -116,9 +118,9 @@ def emitIntWidthCast {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
   if h : m = n then
     k (h ▸ x)
   else if m < n then
-    .let_ (op1 (if signed then .sext m n else .zext m n) x) fun (r, ()) => k (.var r)
+    letOp1Arg (if signed then .sext m n else .zext m n) x k
   else
-    .let_ (op1 (.trunc m n) x) fun (r, ()) => k (.var r)
+    letOp1Arg (.trunc m n) x k
 
 /-- Emit a raw same-width left or right shift (`shl`, `ashr` for signed, `lshr` for unsigned). -/
 def emitShiftRaw {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
@@ -128,7 +130,7 @@ def emitShiftRaw {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     if isLeft then .shl lt.toQbeTy
     else if lt.isSigned then .ashr lt.toQbeTy
     else .lshr lt.toQbeTy
-  .let_ (op2 code a c) fun (r, ()) => k (.var r)
+  letOp2Arg code a c k
 
 /-- Lower Hare §6.7.39 shift (`shl` when `isLeft = true`, `shr` when `false`):
 signed negative RHS counts negate and flip direction (`<<` ↔ `>>`). -/
@@ -137,9 +139,9 @@ def emitShift {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (k : Arg V lt.toQbeTy → QExpr V L rs) : QExpr V L rs :=
   if rt.isSigned then
     withJoin (.int lt) (fun r => k r.1) fun kj =>
-      .let_ (op2 (.cmp .slt rt.toQbeTy) b (.imm 0#rt.width)) fun (isNeg, ()) =>
+      letOp2 (.cmp .slt rt.toQbeTy) b (.imm 0#rt.width) fun isNeg =>
       .jnz (.var isNeg)
-        (.let_ (op1 (.neg rt.toQbeTy) b) fun (nb, ()) =>
+        (letOp1 (.neg rt.toQbeTy) b fun nb =>
           emitIntWidthCast false rt.width lt.width (.var nb) fun c =>
             emitShiftRaw (!isLeft) lt a c fun r => kj (r, ()))
         (emitIntWidthCast false rt.width lt.width b fun c =>
@@ -153,48 +155,48 @@ def emitBinOp {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
     {a b c : HareTy} → BinOp a b c → HVar V a → HVar V b →
     (HVar V c → QExpr V L rs) → QExpr V L rs
   | _, _, _, .add it, (x, ()), (y, ()), k =>
-      .let_ (op2 (.add it.toQbeTy) x y) fun (r, ()) => k (.var r, ())
+      letOp2 (.add it.toQbeTy) x y fun r => k (.var r, ())
   | _, _, _, .sub it, (x, ()), (y, ()), k =>
-      .let_ (op2 (.sub it.toQbeTy) x y) fun (r, ()) => k (.var r, ())
+      letOp2 (.sub it.toQbeTy) x y fun r => k (.var r, ())
   | _, _, _, .mul it, (x, ()), (y, ()), k =>
-      .let_ (op2 (.mul it.toQbeTy) x y) fun (r, ()) => k (.var r, ())
+      letOp2 (.mul it.toQbeTy) x y fun r => k (.var r, ())
   | _, _, _, .div it, (x, ()), (y, ()), k =>
       let code : OpCode [it.toQbeTy, it.toQbeTy] [it.toQbeTy] :=
         if it.isSigned then .sdiv it.width else .udiv it.width
-      .let_ (op2 code x y) fun (r, ()) => k (.var r, ())
+      letOp2 code x y fun r => k (.var r, ())
   | _, _, _, .rem it, (x, ()), (y, ()), k =>
       let code : OpCode [it.toQbeTy, it.toQbeTy] [it.toQbeTy] :=
         if it.isSigned then .srem it.width else .urem it.width
-      .let_ (op2 code x y) fun (r, ()) => k (.var r, ())
+      letOp2 code x y fun r => k (.var r, ())
   | _, _, _, .bitAnd it, (x, ()), (y, ()), k =>
-      .let_ (op2 (.and it.toQbeTy) x y) fun (r, ()) => k (.var r, ())
+      letOp2 (.and it.toQbeTy) x y fun r => k (.var r, ())
   | _, _, _, .bitOr it, (x, ()), (y, ()), k =>
-      .let_ (op2 (.or it.toQbeTy) x y) fun (r, ()) => k (.var r, ())
+      letOp2 (.or it.toQbeTy) x y fun r => k (.var r, ())
   | _, _, _, .bitXor it, (x, ()), (y, ()), k =>
-      .let_ (op2 (.xor it.toQbeTy) x y) fun (r, ()) => k (.var r, ())
+      letOp2 (.xor it.toQbeTy) x y fun r => k (.var r, ())
   | _, _, _, .shl lt rt, (x, ()), (y, ()), k =>
       emitShift true lt rt x y fun r => k (r, ())
   | _, _, _, .shr lt rt, (x, ()), (y, ()), k =>
       emitShift false lt rt x y fun r => k (r, ())
   | _, _, _, .intCmp o it, (x, ()), (y, ()), k =>
-      .let_ (op2 (.cmp (o.toQbeCmp it.isSigned) it.toQbeTy) x y) fun (r, ()) => k (.var r, ())
+      letOp2 (.cmp (o.toQbeCmp it.isSigned) it.toQbeTy) x y fun r => k (.var r, ())
   | _, _, _, .boolXor, (x, ()), (y, ()), k =>
-      .let_ (op2 (.xor .bool) x y) fun (r, ()) => k (.var r, ())
+      letOp2 (.xor .bool) x y fun r => k (.var r, ())
   | _, _, _, .boolEq, (x, ()), (y, ()), k =>
-      .let_ (op2 (.xor .bool) x y) fun (d, ()) =>
-      .let_ (op1 (.not .bool) (.var d)) fun (r, ()) => k (.var r, ())
+      letOp2 (.xor .bool) x y fun d =>
+      letOp1 (.not .bool) (.var d) fun r => k (.var r, ())
   | _, _, _, .boolNe, (x, ()), (y, ()), k =>
-      .let_ (op2 (.xor .bool) x y) fun (r, ()) => k (.var r, ())
+      letOp2 (.xor .bool) x y fun r => k (.var r, ())
   | _, _, _, .runeCmp o, (x, ()), (y, ()), k =>
-      .let_ (op2 (.cmp (o.toQbeCmp false) qi32) x y) fun (r, ()) => k (.var r, ())
+      letOp2 (.cmp (o.toQbeCmp false) qi32) x y fun r => k (.var r, ())
   | _, _, _, .ptrEq _, (x, ()), (y, ()), k =>
-      .let_ (op2 (.cmp .eq qi64) x y) fun (r, ()) => k (.var r, ())
+      letOp2 (.cmp .eq qi64) x y fun r => k (.var r, ())
   | _, _, _, .ptrNe _, (x, ()), (y, ()), k =>
-      .let_ (op2 (.cmp .ne qi64) x y) fun (r, ()) => k (.var r, ())
+      letOp2 (.cmp .ne qi64) x y fun r => k (.var r, ())
   | _, _, _, .nullablePtrEq _, (x, ()), (y, ()), k =>
-      .let_ (op2 (.cmp .eq qi64) x y) fun (r, ()) => k (.var r, ())
+      letOp2 (.cmp .eq qi64) x y fun r => k (.var r, ())
   | _, _, _, .nullablePtrNe _, (x, ()), (y, ()), k =>
-      .let_ (op2 (.cmp .ne qi64) x y) fun (r, ()) => k (.var r, ())
+      letOp2 (.cmp .ne qi64) x y fun r => k (.var r, ())
 
 /-- Checked tagged-union narrowing (`e as T`): aborts with `.typeAssertFail` on tag mismatch. -/
 def emitTaggedNarrow {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
@@ -327,9 +329,9 @@ mutual
     | .nullablePtr _, addr, k => .load qi64 addr fun v => k (.var v, ())
     | .slice _, addr, k =>
         .load qi64 addr fun d =>
-        .let_ (op2 (.add qi64) addr (.imm 8#64)) fun (a8, ()) =>
+        letOp2 (.add qi64) addr (.imm 8#64) fun a8 =>
         .load qi64 (.var a8) fun l =>
-        .let_ (op2 (.add qi64) addr (.imm 16#64)) fun (a16, ()) =>
+        letOp2 (.add qi64) addr (.imm 16#64) fun a16 =>
         .load qi64 (.var a16) fun c =>
           k (.var d, .var l, .var c, ())
     | .err t, addr, k => emitLoadHare t addr k
@@ -399,9 +401,9 @@ mutual
     | .nullablePtr _, addr, (v, ()), k => .store (t := qi64) v addr k
     | .slice _, addr, (d, l, c, ()), k =>
         .store (t := qi64) d addr
-          (.let_ (op2 (.add qi64) addr (.imm 8#64)) fun (a8, ()) =>
+          (letOp2 (.add qi64) addr (.imm 8#64) fun a8 =>
            .store (t := qi64) l (.var a8)
-             (.let_ (op2 (.add qi64) addr (.imm 16#64)) fun (a16, ()) =>
+             (letOp2 (.add qi64) addr (.imm 16#64) fun a16 =>
               .store (t := qi64) c (.var a16) k))
     | .err t, addr, v, k => emitStoreHare t addr v k
     | .alias _ t, addr, v, k => emitStoreHare t addr v k
@@ -487,7 +489,7 @@ mutual
         compileExpr cds (fun x => emitIsType idx x fun b => k (b, ())) retK e
     | _, _, cds, k, retK, .isNull (t := u) e =>
         compileExpr (t := .nullablePtr u) cds (fun (addr, ()) =>
-          .let_ (op2 (.cmp .eq qi64) addr (.imm 0#64)) fun (b, ()) => k (.var b, ())) retK e
+          letOp2 (.cmp .eq qi64) addr (.imm 0#64) fun b => k (.var b, ())) retK e
     | _, _, cds, k, retK, .mkTuple elems =>
         compileExprList cds (fun vs => k (joinArgTup vs)) retK elems
     | _, _, cds, k, retK, .projTuple idx e =>
@@ -515,34 +517,34 @@ mutual
     | _, elemTy, cds, k, retK, .sliceIndex eS eI =>
         compileExpr (t := .slice elemTy) cds (fun (d, l, _, ()) =>
           compileExpr (t := .size) cds (fun (idx, ()) =>
-            .let_ (op2 (.cmp .ult qi64) idx l) fun (inB, ()) =>
+            letOp2 (.cmp .ult qi64) idx l fun inB =>
             .jnz (.var inB)
-              (.let_ (op2 (.mul qi64) idx (.imm (BitVec.ofNat 64 elemTy.stride))) fun (off, ()) =>
-               .let_ (op2 (.add qi64) d (.var off)) fun (ea, ()) =>
+              (letOp2 (.mul qi64) idx (.imm (BitVec.ofNat 64 elemTy.stride)) fun off =>
+               letOp2 (.add qi64) d (.var off) fun ea =>
                  emitLoadHare elemTy (.var ea) k)
               (emitAbort .indexOob)) retK eI) retK eS
     | _, _, cds, k, retK, .sliceStore (t := elemTy) eS eI eV =>
         compileExpr (t := .slice elemTy) cds (fun (d, l, _, ()) =>
           compileExpr (t := .size) cds (fun (idx, ()) =>
-            .let_ (op2 (.cmp .ult qi64) idx l) fun (inB, ()) =>
+            letOp2 (.cmp .ult qi64) idx l fun inB =>
             .jnz (.var inB)
               (compileExpr cds (fun v =>
-                .let_ (op2 (.mul qi64) idx (.imm (BitVec.ofNat 64 elemTy.stride))) fun (off, ()) =>
-                .let_ (op2 (.add qi64) d (.var off)) fun (ea, ()) =>
+                letOp2 (.mul qi64) idx (.imm (BitVec.ofNat 64 elemTy.stride)) fun off =>
+                letOp2 (.add qi64) d (.var off) fun ea =>
                   emitStoreHare elemTy (.var ea) v (k ())) retK eV)
               (emitAbort .indexOob)) retK eI) retK eS
     | _, .slice elemTy, cds, k, retK, .subslice eS eLo eHi =>
         compileExpr (t := .slice elemTy) cds (fun (d, l, c, ()) =>
           compileExpr (t := .size) cds (fun (lo, ()) =>
             compileExpr (t := .size) cds (fun (hi, ()) =>
-              .let_ (op2 (.cmp .ule qi64) lo hi) fun (ok1, ()) =>
-              .let_ (op2 (.cmp .ule qi64) hi l) fun (ok2, ()) =>
-              .let_ (op2 (.and .bool) (.var ok1) (.var ok2)) fun (ok, ()) =>
+              letOp2 (.cmp .ule qi64) lo hi fun ok1 =>
+              letOp2 (.cmp .ule qi64) hi l fun ok2 =>
+              letOp2 (.and .bool) (.var ok1) (.var ok2) fun ok =>
               .jnz (.var ok)
-                (.let_ (op2 (.mul qi64) lo (.imm (BitVec.ofNat 64 elemTy.stride))) fun (off, ()) =>
-                 .let_ (op2 (.add qi64) d (.var off)) fun (d', ()) =>
-                 .let_ (op2 (.sub qi64) hi lo) fun (l', ()) =>
-                 .let_ (op2 (.sub qi64) c lo) fun (c', ()) =>
+                (letOp2 (.mul qi64) lo (.imm (BitVec.ofNat 64 elemTy.stride)) fun off =>
+                 letOp2 (.add qi64) d (.var off) fun d' =>
+                 letOp2 (.sub qi64) hi lo fun l' =>
+                 letOp2 (.sub qi64) c lo fun c' =>
                    k (.var d', .var l', .var c', ()))
                 (emitAbort .sliceOob)) retK eHi) retK eLo) retK eS
     | _, _, cds, k, retK, .let_ e body =>
@@ -560,7 +562,7 @@ mutual
     | _, t, cds, k, retK, .matchNull (u := u) scrut onNull onPtr =>
         withJoin t k fun kj =>
           compileExpr (t := .nullablePtr u) cds (fun (addr, ()) =>
-            .let_ (op2 (.cmp .eq qi64) addr (.imm 0#64)) fun (isNull, ()) =>
+            letOp2 (.cmp .eq qi64) addr (.imm 0#64) fun isNull =>
             .jnz (.var isNull)
               (compileExpr cds kj retK onNull)
               (compileExpr cds kj retK (onPtr (addr, ())))) retK scrut

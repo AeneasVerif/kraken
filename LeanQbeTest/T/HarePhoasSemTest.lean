@@ -777,11 +777,8 @@ private def deferRetAbortFn : Func [] .void :=
     deferₕ (.ret (.abort .abortCall));
     Expr.voidLit
 
-theorem deferRetAbortFn_not_wf : ¬ deferRetAbortFn.Wf := by
-  intro hwf
-  have h := hwf Val Val Label Label FnSpec FnSpec () ()
-  cases h with
-  | defer_ hnr _ _ _ => cases hnr
+theorem deferRetAbortFn_not_wf : ¬ deferRetAbortFn.Wf := fun hwf =>
+  Expr.NoRet.not_ret _ (hwf Val Val Label Label FnSpec FnSpec () ()).defer_inv.1
 
 /-! ## 7. Program 6: Non-Null `*T`, `nullable *T`, `matchNull`, & `as *T` Abort -/
 
