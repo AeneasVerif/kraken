@@ -305,6 +305,7 @@ public import LeanQbe.T.Logic.FrameCalcExt.BitVecBridge
 public import LeanQbe.T.Logic.FrameCalcExt.ListSimp
 public import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 public import LeanQbe.T.Logic.FrameCalcExt.MonoPool
+public import LeanQbe.T.Logic.FrameCalcExt.OomFrame
 public import LeanQbe.T.Logic.FrameCalcExt.StateLens
 public import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 public import LeanQbe.T.Logic.LimbGrind
