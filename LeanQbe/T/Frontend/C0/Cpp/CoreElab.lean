@@ -106,7 +106,8 @@ meta def elabCpp0TU (modPrefix? : Option Name) (tu : TranslationUnit)
     (registerShapes : Bool := true) (emitModule : Bool := true)
     (emitWf : Bool := false) (pruneInline : Bool := false)
     (flattenElseIf : Bool := false) (balancedSwitch : Bool := true)
-    (cyclic : Bool := false) (rodataTables : Bool := false) :
+    (cyclic : Bool := false) (rodataTables : Bool := false)
+    (forceCompact : Bool := false) :
     CommandElabM Unit := do
   let layout ← match buildLayoutEnv tu (allowRodata := rodataTables) with
     | .ok e => pure e
@@ -144,7 +145,8 @@ meta def elabCpp0TU (modPrefix? : Option Name) (tu : TranslationUnit)
       "elabCpp0TU (emitWf := true): import LeanQbe.T.Frontend.C0.ProjectElab"
   let hasLocalWp := hasWp || env.contains `LeanQbe.T.FC.cell_i64_eq
   let useCompactDenote :=
-    emitWf && !forceExpose && !hasLocalWp && env.contains ``C0.c0_wf_decode_func
+    emitWf && !forceExpose && (forceCompact || !hasLocalWp) &&
+      env.contains ``C0.c0_wf_decode_func
   let mut fnConstNames : Array Name := #[]
   let mut wfEntries : Array (Name × Name) := #[]
   for lfn in lmod.fns do
@@ -269,13 +271,14 @@ meta def elabCpp0ModuleWith
     (forceExpose : Bool := false) (registerShapes : Bool := true)
     (emitModule : Bool := true) (emitWf : Bool := false)
     (pruneInline : Bool := false) (flattenElseIf : Bool := false)
-    (balancedSwitch : Bool := true) (cyclic : Bool := false) : CommandElabM Unit := do
+    (balancedSwitch : Bool := true) (cyclic : Bool := false)
+    (forceCompact : Bool := false) : CommandElabM Unit := do
   let hdrMap := getC0Headers (← getEnv)
   let tu ← match compile src hdrMap with
     | .ok tu => pure tu
     | .error err => throwError err
   elabCpp0TU modPrefix? tu exits forceExpose registerShapes emitModule
-    emitWf pruneInline flattenElseIf balancedSwitch cyclic
+    emitWf pruneInline flattenElseIf balancedSwitch cyclic (forceCompact := forceCompact)
 
 /-- Compile C++0 source with `compile` and generate `c0_record_bytes!` views & `@[fc_bytes]`
 lemmas for all structs/classes via `EmitC0.emitC0StructsOnly`. -/
@@ -298,7 +301,7 @@ meta def elabCpp0DeclAndRecordBytesWith
     (registerShapes : Bool := true) (emitModule : Bool := true)
     (emitWf : Bool := false) (pruneInline : Bool := false)
     (flattenElseIf : Bool := false) (balancedSwitch : Bool := true)
-    (cyclic : Bool := false) : CommandElabM Unit := do
+    (cyclic : Bool := false) (forceCompact : Bool := false) : CommandElabM Unit := do
   let hdrMap := getC0Headers (← getEnv)
   let tu ← match compile src hdrMap with
     | .ok tu => pure tu
@@ -306,7 +309,7 @@ meta def elabCpp0DeclAndRecordBytesWith
   let structsSrc := emitC0StructsOnly tu
   elabC0RecordBytes filter? structsSrc
   elabCpp0TU modPrefix? tu exits forceExpose registerShapes emitModule
-    emitWf pruneInline flattenElseIf balancedSwitch cyclic
+    emitWf pruneInline flattenElseIf balancedSwitch cyclic (forceCompact := forceCompact)
 
 /-- Register a C++0 header in `C0.c0HeaderExt` so `#include "<name>.h"` works across C0/C++0. -/
 meta def elabCpp0Header (name : String) (src : String) : CommandElabM Unit :=
@@ -327,6 +330,22 @@ meta def elabCpp0DesugarWith
 syntax cpp0CoreOpt := ident " := " ident
 syntax cpp0CoreOpts := "(" sepBy1(cpp0CoreOpt, ",") ")"
 
+/-- Apply a single `(k := v)` option pair shared by `cpp0_core_*!` and `cpp0_*!`. -/
+meta def applyCpp0DeclOpt (cfg : Cpp0DeclOptsCfg) (k v : Ident) :
+    CommandElabM Cpp0DeclOptsCfg := do
+  let b ← match v.getId with
+    | `true => pure true
+    | `false => pure false
+    | _ => throwErrorAt v s!"expected 'true' or 'false', got '{v.getId}'"
+  match k.getId with
+  | `wf => pure { cfg with emitWf := b }
+  | `prune_inline => pure { cfg with pruneInline := b }
+  | `flattenElseIf => pure { cfg with flattenElseIf := b }
+  | `balancedSwitch => pure { cfg with balancedSwitch := b }
+  | `cyclic => pure { cfg with cyclic := b }
+  | `compact => pure { cfg with forceCompact := b }
+  | _ => throwErrorAt k s!"unknown cpp0 option '{k.getId}'"
+
 meta def parseCpp0DeclOpts (opts? : Option (TSyntax ``cpp0CoreOpts)) :
     CommandElabM Cpp0DeclOptsCfg := do
   let some opts := opts? | return {}
@@ -336,17 +355,7 @@ meta def parseCpp0DeclOpts (opts? : Option (TSyntax ``cpp0CoreOpts)) :
     for item in items do
       match item with
       | `(cpp0CoreOpt| $k:ident := $v:ident) =>
-        let b ← match v.getId with
-          | `true => pure true
-          | `false => pure false
-          | _ => throwErrorAt v s!"expected 'true' or 'false', got '{v.getId}'"
-        match k.getId with
-        | `wf => cfg := { cfg with emitWf := b }
-        | `prune_inline => cfg := { cfg with pruneInline := b }
-        | `flattenElseIf => cfg := { cfg with flattenElseIf := b }
-        | `balancedSwitch => cfg := { cfg with balancedSwitch := b }
-        | `cyclic => cfg := { cfg with cyclic := b }
-        | _ => throwErrorAt k s!"unknown cpp0 option '{k.getId}'"
+        cfg ← applyCpp0DeclOpt cfg k v
       | _ => throwErrorAt item "invalid cpp0 option"
   | _ => throwErrorAt opts "invalid cpp0 options"
   return cfg
@@ -369,7 +378,7 @@ elab_rules : command
       (pfx.map (·.getId)) src.getString
       (emitWf := cfg.emitWf) (pruneInline := cfg.pruneInline)
       (flattenElseIf := cfg.flattenElseIf) (balancedSwitch := cfg.balancedSwitch)
-      (cyclic := cfg.cyclic)
+      (cyclic := cfg.cyclic) (forceCompact := cfg.forceCompact)
   | `(cpp0_core_record_bytes! $[ [ $ss:ident,* ] ]? $src:str) =>
     elabCpp0RecordBytesWith (fun s h => compileCpp0Core s h)
       (ss.map fun xs => xs.getElems.toList.map (·.getId.toString)) src.getString
@@ -381,7 +390,7 @@ elab_rules : command
       (ss.map fun xs => xs.getElems.toList.map (·.getId.toString)) src.getString
       (emitWf := cfg.emitWf) (pruneInline := cfg.pruneInline)
       (flattenElseIf := cfg.flattenElseIf) (balancedSwitch := cfg.balancedSwitch)
-      (cyclic := cfg.cyclic)
+      (cyclic := cfg.cyclic) (forceCompact := cfg.forceCompact)
   | `(#cpp0_core_desugar $src:str) =>
     elabCpp0DesugarWith (fun s h => compileCpp0Core s h) src.getString
 
