@@ -55,6 +55,9 @@ DEFAULT_FLAT_BATCH_SIZE = 160
 DEFAULT_MAX_BOUND = 2048
 DEFAULT_CHUNK_SIZE = 1
 DEFAULT_MAX_DIRS = 600
+DEFAULT_MAX_SEG_DIRS = 550
+DEFAULT_HEAVY_FN_DIRS = 200
+DEFAULT_STAGED_FN_DIRS = 165
 DEFAULT_MANIFEST = "scripts/manifests/flint_native.json"
 
 LICENSE_HEADER = [
@@ -244,6 +247,199 @@ def partition_profiled_slices(
     return tuple(out)
 
 
+def estimate_c0_fn_dirs(body: str) -> int:
+    """Offline static x64 directive-count estimator for one C0 function body."""
+    stmts = body.count(";")
+    branches = len(re.findall(r"\b(?:if|else|while|for)\b", body))
+    calls = len(re.findall(r"\b[a-zA-Z_]\w*\s*\(", body))
+    ops = len(re.findall(r"(?:==|!=|<=|>=|<<|>>|&&|\|\||[+\-*/%&|^])", body))
+    return max(12, int(round(1.32 * (1.6 * stmts + 2.5 * branches + 1.2 * calls + 0.4 * ops))))
+
+
+def parse_c0_blocks_from_lean(lean_path: Path) -> dict[str, list[tuple[str, int]]]:
+    """Extract `{block_name: [(fn_name, est_dirs), ...]}` from C0 macro blocks in a `.lean` file."""
+    blocks: dict[str, list[tuple[str, int]]] = {}
+    in_c0, bname, buf = False, "", []
+    for ln in lean_path.read_text(encoding="utf-8").splitlines():
+        if not in_c0:
+            m = re.match(r'^(?:flint_c0!|bi_c0!|br_c0!|c0!)\s+(\w+)\s+"(.*)$', ln)
+            if m:
+                in_c0, bname, buf = True, m.group(1), [m.group(2)]
+            continue
+        if ln.strip() != '"':
+            buf.append(ln)
+            continue
+        in_c0 = False
+        code = re.sub(r"//.*", "", re.sub(r"/\*.*?\*/", "", "\n".join(buf), flags=re.S))
+        fns: list[tuple[str, int]] = []
+        i, n, sig_start = 0, len(code), 0
+        while i < n:
+            if code[i] == ";":
+                sig_start = i + 1
+                i += 1
+            elif code[i] == "{":
+                header = code[sig_start:i].strip()
+                depth, j = 1, i + 1
+                while j < n and depth > 0:
+                    depth += (code[j] == "{") - (code[j] == "}")
+                    j += 1
+                mfn = re.search(r"\b([a-zA-Z_]\w*)\s*\([^()]*\)\s*$", header, re.S)
+                if mfn and not header.startswith(("typedef", "struct", "enum", "union")):
+                    fns.append((mfn.group(1), estimate_c0_fn_dirs(header + " " + code[i:j])))
+                sig_start = i = j
+            else:
+                i += 1
+        blocks[bname] = fns
+    return blocks
+
+
+def resolve_module_fn_weights(
+    repo_root: Path, src_mod: str, src_mod_sym: str
+) -> list[tuple[str, int]]:
+    """Statically resolve `[(fn_name, est_dirs), ...]` for `src_mod.src_mod_sym.fns`."""
+    parsed_blocks: dict[str, dict[str, list[tuple[str, int]]]] = {}
+    parsed_defs: dict[str, dict[str, str]] = {}
+    parsed_imps: dict[str, list[str]] = {}
+    def_pat = re.compile(
+        r"^\s*(?:@\[[^\]]*\]\s*)*(?:public\s+)?def\s+(\w+)\s*:\s*"
+        r"(?:Module|List\s+Fn)\s*:=\s*(.*?)(?=\n\s*(?:/--|def\s|theorem\s|end\b|$))",
+        re.M | re.S,
+    )
+
+    def _load_mod(mod: str) -> None:
+        if mod in parsed_defs:
+            return
+        p = repo_root / ns_to_rel_path(mod)
+        if not p.is_file():
+            parsed_blocks[mod], parsed_defs[mod], parsed_imps[mod] = {}, {}, []
+            return
+        txt = p.read_text(encoding="utf-8")
+        parsed_blocks[mod] = parse_c0_blocks_from_lean(p)
+        parsed_imps[mod] = re.findall(r"^\s*(?:public\s+)?import\s+([\w.]+)", txt, re.M)
+        parsed_defs[mod] = {m.group(1): m.group(2).strip() for m in def_pat.finditer(txt)}
+
+    def _find_sym(mod: str, sym: str, visited: set[str]) -> tuple[str, str] | None:
+        if mod in visited:
+            return None
+        visited.add(mod)
+        _load_mod(mod)
+        if sym in parsed_defs[mod]:
+            return (mod, parsed_defs[mod][sym])
+        if sym.endswith("_fns") and sym[:-4] in parsed_blocks[mod]:
+            return (mod, f"__BLOCK__:{sym[:-4]}")
+        for imp in parsed_imps[mod]:
+            if imp.startswith("LeanQbe.T."):
+                hit = _find_sym(imp, sym, visited)
+                if hit is not None:
+                    return hit
+        return None
+
+    def _eval_expr(mod: str, expr: str) -> list[tuple[str, int]]:
+        s = expr.strip()
+        if s.startswith("⟨"):
+            s = s[1:].split(",", 1)[0].strip()
+        out: list[tuple[str, int]] = []
+        for part in (p.strip() for p in s.split("++") if p.strip()):
+            if part.startswith("[") and part.endswith("]"):
+                out.extend((t.strip(), 25) for t in part[1:-1].split(",") if t.strip())
+                continue
+            sym = (part[:-4] if part.endswith(".fns") else part).split(".")[-1]
+            hit = _find_sym(mod, sym, set())
+            if hit is None:
+                raise ValueError(f"cannot resolve `{part}` from `{mod}`")
+            if hit[1].startswith("__BLOCK__:"):
+                out.extend(parsed_blocks[hit[0]][hit[1].split(":", 1)[1]])
+            else:
+                out.extend(_eval_expr(hit[0], hit[1]))
+        return out
+
+    hit = _find_sym(src_mod, src_mod_sym, set())
+    if hit is None:
+        raise ValueError(f"cannot locate `{src_mod_sym}` in `{src_mod}` under `{repo_root}`")
+    return _eval_expr(hit[0], hit[1])
+
+
+def partition_weighted_groups(
+    weights: list[int], n_groups: int
+) -> tuple[tuple[int, ...], ...]:
+    """Contiguously partition `0..len(weights)-1` into `g` groups minimizing max group weight."""
+    n = len(weights)
+    if n <= 0:
+        raise ValueError("weights must be non-empty")
+    g = max(1, min(n_groups, n))
+    if g == 1:
+        return (tuple(range(n)),)
+    if g == n:
+        return tuple((i,) for i in range(n))
+
+    def _can_pack(cap: int) -> bool:
+        used, cur = 1, 0
+        for w in weights:
+            if cur + w > cap:
+                used, cur = used + 1, w
+                if used > g:
+                    return False
+            else:
+                cur += w
+        return True
+
+    lo, hi = max(weights), sum(weights)
+    while lo < hi:
+        mid = (lo + hi) // 2
+        lo, hi = (lo, mid) if _can_pack(mid) else (mid + 1, hi)
+    out: list[tuple[int, ...]] = []
+    pos = 0
+    for grp_idx in range(g):
+        limit = n - (g - grp_idx - 1)
+        cur_w, end = weights[pos], pos + 1
+        while end < limit and cur_w + weights[end] <= lo:
+            cur_w += weights[end]
+            end += 1
+        out.append(tuple(range(pos, end)))
+        pos = end
+    return tuple(out)
+
+
+def auto_partition_weights(
+    dir_counts: list[int],
+    *,
+    max_seg_dirs: int = DEFAULT_MAX_SEG_DIRS,
+    max_seg_fns: int = DEFAULT_SEG_SIZE,
+    heavy_fn_dirs: int = DEFAULT_HEAVY_FN_DIRS,
+    staged_fn_dirs: int = DEFAULT_STAGED_FN_DIRS,
+    n_image_shards: int | None = None,
+) -> tuple[tuple[tuple[int, int], ...], tuple[tuple[int, ...], ...], frozenset[int]]:
+    """Auto-slice functions by directive weight, isolate heavy fns, mark staged segs, and group."""
+    slices = partition_profiled_slices(
+        dir_counts, max_seg_dirs=max_seg_dirs, max_seg_fns=max_seg_fns, heavy_dirs=heavy_fn_dirs
+    )
+    staged_segs = frozenset(
+        si
+        for si, (a, b) in enumerate(slices)
+        if any(dir_counts[i] >= staged_fn_dirs for i in range(a, b))
+    )
+    seg_weights = [sum(dir_counts[a:b]) for a, b in slices]
+    image_groups = (
+        partition_weighted_groups(seg_weights, n_image_shards)
+        if n_image_shards is not None
+        else tuple((i,) for i in range(len(slices)))
+    )
+    return slices, image_groups, staged_segs
+
+
+def _find_src_root(manifest_path: Path, repo_root: Path | None, src_mod: str) -> Path:
+    rel = ns_to_rel_path(src_mod)
+    cands: list[Path] = []
+    if repo_root is not None:
+        cands.append(repo_root.resolve())
+    cur = manifest_path.resolve().parent
+    cands.extend((cur, *cur.parents, Path(__file__).resolve().parent.parent))
+    for cand in cands:
+        if (cand / rel).is_file():
+            return cand
+    return cands[0]
+
+
 def group_indices_even(n_items: int, n_groups: int) -> tuple[tuple[int, ...], ...]:
     """Partition `0..n_items-1` evenly into `min(n_items, max(1, n_groups))` non-empty tuples."""
     if n_items <= 0:
@@ -360,7 +556,9 @@ def format_exports_lit(exports: tuple[str, ...]) -> list[str]:
     return [f'"{e}"' for e in exports]
 
 
-def load_manifest(manifest_path: Path) -> tuple[int, tuple[TargetSpec, ...]]:
+def load_manifest(
+    manifest_path: Path, repo_root: Path | None = None
+) -> tuple[int, tuple[TargetSpec, ...]]:
     """Parse and strictly validate a `dual_arch_native_sharded` JSON manifest."""
     raw = json.loads(manifest_path.read_text(encoding="utf-8"))
     if not isinstance(raw, dict) or raw.get("kind") != "dual_arch_native_sharded":
@@ -389,6 +587,13 @@ def load_manifest(manifest_path: Path) -> tuple[int, tuple[TargetSpec, ...]]:
         flat_batch_size = int(entry.get("flat_batch_size", DEFAULT_FLAT_BATCH_SIZE))
 
         raw_slices = entry.get("slices")
+        raw_weights = entry.get("fn_weights")
+        use_auto_slice = bool(entry.get("auto_slice", False)) or raw_weights is not None or any(
+            k in entry for k in ("max_seg_dirs", "heavy_fn_dirs", "staged_fn_dirs")
+        )
+        auto_groups: tuple[tuple[int, ...], ...] | None = None
+        auto_staged: frozenset[int] = frozenset()
+
         if raw_slices is not None:
             slices = tuple((int(pair[0]), int(pair[1])) for pair in raw_slices)
             if not slices or slices[0][0] != 0 or slices[-1][1] != fn_count:
@@ -402,6 +607,31 @@ def load_manifest(manifest_path: Path) -> tuple[int, tuple[TargetSpec, ...]]:
                     raise ValueError(
                         f"{tid}: non-contiguous slices at {idx}: {slices[idx - 1]} -> ({a}, {b})"
                     )
+        elif use_auto_slice:
+            if raw_weights is not None:
+                dir_counts = [int(w) for w in raw_weights]
+            else:
+                src_root = _find_src_root(manifest_path, repo_root, str(entry["src_mod"]))
+                fn_ws = resolve_module_fn_weights(
+                    src_root, str(entry["src_mod"]), str(entry["src_mod_sym"])
+                )
+                dir_counts = [w for _, w in fn_ws]
+            if len(dir_counts) != fn_count:
+                raise ValueError(
+                    f"{tid}: auto_slice got {len(dir_counts)} fn weights != fn_count={fn_count}"
+                )
+            max_seg_dirs = int(entry.get("max_seg_dirs", DEFAULT_MAX_SEG_DIRS))
+            heavy_fn_dirs = int(entry.get("heavy_fn_dirs", DEFAULT_HEAVY_FN_DIRS))
+            staged_fn_dirs = int(entry.get("staged_fn_dirs", DEFAULT_STAGED_FN_DIRS))
+            n_img_opt = int(entry["image_shards"]) if "image_shards" in entry else None
+            slices, auto_groups, auto_staged = auto_partition_weights(
+                dir_counts,
+                max_seg_dirs=max_seg_dirs,
+                max_seg_fns=seg_size,
+                heavy_fn_dirs=heavy_fn_dirs,
+                staged_fn_dirs=staged_fn_dirs,
+                n_image_shards=n_img_opt,
+            )
         else:
             slices = partition_even_ranges(fn_count, seg_size)
 
@@ -414,6 +644,8 @@ def load_manifest(manifest_path: Path) -> tuple[int, tuple[TargetSpec, ...]]:
                 raise ValueError(
                     f"{tid}: image_groups must partition 0..{n_segs - 1} in exact order"
                 )
+        elif auto_groups is not None:
+            image_groups = auto_groups
         else:
             n_img = int(entry.get("image_shards", n_segs))
             image_groups = group_indices_even(n_segs, n_img)
@@ -457,7 +689,7 @@ def load_manifest(manifest_path: Path) -> tuple[int, tuple[TargetSpec, ...]]:
         if x64_sort_shards < 0:
             raise ValueError(f"{tid}: x64_sort_shards must be >= 0")
         x64_sort_slices = int(entry.get("x64_sort_slices", max(1, min(8, n_shards))))
-        staged_segs = frozenset(int(x) for x in entry.get("staged_segs", []))
+        staged_segs = auto_staged | frozenset(int(x) for x in entry.get("staged_segs", []))
         for s_idx in staged_segs:
             if s_idx < 0 or s_idx >= n_segs:
                 raise ValueError(f"{tid}: staged_segs index {s_idx} out of range 0..{n_segs - 1}")
@@ -1107,7 +1339,6 @@ def render_cert(t: TargetSpec, arch: ArchConfig, manifest_label: str) -> str:
         ]
 
     # Build right-associated `ds0 ++ (ds1 ++ ... (ds{S-1} ++ []))` change term
-    rhs_chain = " ++ (".join(ds_names) + " ++ []" + ")" * (n_groups - 1)
     change_tokens: list[str] = []
     for idx, dn in enumerate(ds_names):
         if idx + 1 < n_groups:
@@ -2109,7 +2340,7 @@ def build_plan(
     include_disabled: bool = False,
 ) -> tuple[list[TargetSpec], list[tuple[str, str]]]:
     """Load manifest, select targets, render all files, and validate invariants."""
-    _, all_targets = load_manifest(manifest_path)
+    _, all_targets = load_manifest(manifest_path, repo_root=repo_root)
     if target_filter is not None:
         known = {t.id for t in all_targets}
         unknown = sorted(target_filter - known)
@@ -2149,46 +2380,21 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Deterministic dual-arch sharded native realization generator."
     )
+    parser.add_argument("--manifest", default=DEFAULT_MANIFEST, help="JSON manifest path.")
     parser.add_argument(
-        "--manifest",
-        default=DEFAULT_MANIFEST,
-        help=f"Path to dual_arch_native_sharded JSON manifest (default: {DEFAULT_MANIFEST})",
+        "--root", default=str(Path(__file__).resolve().parent.parent), help="Repository root dir."
     )
+    parser.add_argument("--arch", default="amd64,arm64", help="Comma-separated arches.")
+    parser.add_argument("--targets", default=None, help="Comma-separated target IDs.")
     parser.add_argument(
-        "--root",
-        default=str(Path(__file__).resolve().parent.parent),
-        help="Repository root directory.",
-    )
-    parser.add_argument(
-        "--arch",
-        default="amd64,arm64",
-        help="Comma-separated target architectures: amd64,arm64 (default: amd64,arm64).",
-    )
-    parser.add_argument(
-        "--targets",
-        default=None,
-        help="Comma-separated target IDs to select (overrides `enabled` filter).",
-    )
-    parser.add_argument(
-        "--include-disabled",
-        action="store_true",
-        help="Include targets marked `enabled: false` (useful for dry-runs/tests).",
+        "--include-disabled", action="store_true", help="Include disabled targets (dry-runs/tests)."
     )
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="Verify disk parity (default).")
+    mode.add_argument("--write", action="store_true", help="Write generated files to disk.")
+    mode.add_argument("--list", action="store_true", help="Print planned targets and files.")
     mode.add_argument(
-        "--check",
-        action="store_true",
-        help="Verify all generated files on disk match byte-for-byte (default).",
-    )
-    mode.add_argument(
-        "--write",
-        action="store_true",
-        help="Write generated files deterministically to disk.",
-    )
-    mode.add_argument(
-        "--list",
-        action="store_true",
-        help="Print planned targets and generated file paths without touching disk.",
+        "--profile-slices", action="store_true", help="Print offline C0 directive-weight profile."
     )
     args = parser.parse_args(argv)
 
@@ -2210,6 +2416,23 @@ def main(argv: list[str] | None = None) -> int:
         target_filter=target_filter,
         include_disabled=args.include_disabled,
     )
+
+    if args.profile_slices:
+        for t in selected:
+            src_root = _find_src_root(manifest_path, root, t.src_mod)
+            ws = resolve_module_fn_weights(src_root, t.src_mod, t.src_mod_sym)
+            dirs = [w for _, w in ws]
+            seg_dirs = [sum(dirs[a:b]) for a, b in t.slices]
+            grp_dirs = [sum(seg_dirs[si] for si in grp) for grp in t.image_groups]
+            iso_fns = [ws[a][0] for a, b in t.slices if b - a == 1]
+            print(
+                f"target={t.id} fns={t.fn_count} est_dirs={sum(dirs)} segs={len(t.slices)} "
+                f"isolated_1fn={len(iso_fns)} staged={len(t.staged_segs)} "
+                f"max_seg_dirs={max(seg_dirs)} img_shards={len(t.image_groups)} "
+                f"ds_dirs=[{min(grp_dirs)}..{max(grp_dirs)}] "
+                f"sk={t.sk_files} enc={t.enc_files} chk={t.chk_files} sort={t.x64_sort_shards}"
+            )
+        return 0
 
     if args.list:
         for t in selected:

@@ -131,6 +131,119 @@ class TestGenNativeSharded(unittest.TestCase):
         )
         self.assertEqual(slices, ((0, 2), (2, 3), (3, 5), (5, 6), (6, 7), (7, 8)))
 
+    def test_auto_slicer_and_weighted_image_groups(self) -> None:
+        # Minimax contiguous partitioner balances skewed segment weights.
+        grps = gns.partition_weighted_groups([100, 100, 100, 500, 150, 150], 3)
+        self.assertEqual(grps, ((0, 1, 2), (3,), (4, 5)))
+        self.assertEqual([sum([100, 100, 100, 500, 150, 150][i] for i in g) for g in grps], [300, 500, 300])
+
+        # auto_partition_weights isolates heavy fns, marks staged segs, and balances groups.
+        weights = [60, 70, 240, 80, 175, 50, 50, 310]
+        slices, img_grps, staged = gns.auto_partition_weights(
+            weights,
+            max_seg_dirs=260,
+            max_seg_fns=4,
+            heavy_fn_dirs=200,
+            staged_fn_dirs=170,
+            n_image_shards=3,
+        )
+        self.assertEqual(slices, ((0, 2), (2, 3), (3, 5), (5, 7), (7, 8)))
+        self.assertEqual(staged, frozenset({1, 2, 4}))
+        self.assertEqual(len(img_grps), 3)
+        self.assertEqual([x for g in img_grps for x in g], list(range(len(slices))))
+
+        # Manifest-driven fn_weights auto-slicer emits `(staged := true)` on heavy Seg* files.
+        with tempfile.TemporaryDirectory() as tmp:
+            mf = Path(tmp) / "auto.json"
+            mf.write_text(
+                json.dumps(
+                    {
+                        "kind": "dual_arch_native_sharded",
+                        "targets": [
+                            {
+                                "id": "AutoDemo",
+                                "enabled": True,
+                                "stem": "autoDemo",
+                                "build_ns": "LeanQbe.T.Examples.Flint.Build.AutoDemo",
+                                "native_name": "NativeAutoDemo",
+                                "src_mod": "LeanQbe.T.Examples.Flint.Src.Mag",
+                                "src_mod_sym": "flintMagMod",
+                                "unit_mod": "LeanQbe.T.Examples.Flint.Proofs.MagUnit",
+                                "unit_sym": "flintMagUnit",
+                                "fn_count": len(weights),
+                                "fn_weights": weights,
+                                "max_seg_dirs": 260,
+                                "heavy_fn_dirs": 200,
+                                "staged_fn_dirs": 170,
+                                "image_shards": 3,
+                                "multi_file_image": False,
+                                "exports": ["mag_cmp"],
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            _, files = gns.build_plan(mf, Path(tmp))
+            by_path = dict(files)
+            self.assertNotIn("(staged := true)", by_path["LeanQbe/T/Amd64/Examples/NativeAutoDemo/Seg00.lean"])
+            self.assertIn("(staged := true)", by_path["LeanQbe/T/Amd64/Examples/NativeAutoDemo/Seg01.lean"])
+            self.assertIn("(staged := true)", by_path["LeanQbe/T/Arm64/Examples/NativeAutoDemo/Seg04.lean"])
+
+    def test_tuned_flint_disabled_targets_sharding_and_dry_run_invariants(self) -> None:
+        _, targets = gns.load_manifest(self.manifest_path, repo_root=_REPO_ROOT)
+        by_id = {t.id: t for t in targets}
+
+        expected_sharding = {
+            "FlintArf": (7, 2, 2, 4, 2),
+            "FlintQqbar": (16, 8, 8, 16, 8),
+            "FlintQqbarRoots": (16, 8, 8, 16, 8),
+            "FlintCalcium": (24, 12, 12, 24, 16),
+        }
+        for tid, (n_img, sk, enc, chk, sort_sh) in expected_sharding.items():
+            t = by_id[tid]
+            self.assertEqual(len(t.image_groups), n_img, tid)
+            self.assertEqual((t.sk_files, t.enc_files, t.chk_files, t.x64_sort_shards), (sk, enc, chk, sort_sh), tid)
+
+        # Verify heavy functions in FlintCalcium are isolated into 1-fn staged Seg* shards.
+        calc = by_id["FlintCalcium"]
+        calc_ws = gns.resolve_module_fn_weights(_REPO_ROOT, calc.src_mod, calc.src_mod_sym)
+        self.assertEqual(len(calc_ws), calc.fn_count)
+        idx_by_name = {nm: idx for idx, (nm, _) in enumerate(calc_ws)}
+        slice_by_fn = {a: (si, b - a) for si, (a, b) in enumerate(calc.slices) if b - a == 1}
+        for heavy_nm in (
+            "arf_bi_shr_rnd",
+            "arf_add_err",
+            "arf_div_err",
+            "fmpz_poly_gcd_modular",
+            "qqbar_aberth_isolate_all",
+            "fmpz_mpoly_divrem_ideal_monic",
+            "ca_log",
+            "ca_mat_det",
+        ):
+            fn_idx = idx_by_name[heavy_nm]
+            self.assertIn(fn_idx, slice_by_fn, f"{heavy_nm} should be isolated in a 1-fn Seg*")
+            si, width = slice_by_fn[fn_idx]
+            self.assertEqual(width, 1)
+            self.assertIn(si, calc.staged_segs, f"{heavy_nm} Seg{si:02d} should be staged")
+
+        # Verify dry-run generation + strict invariant checks across all 4 targets & both arches.
+        _, all_files = gns.build_plan(
+            self.manifest_path, _REPO_ROOT, arches=("amd64", "arm64"), include_disabled=True
+        )
+        gns.validate_generated_files(all_files)
+        for rel, content in all_files:
+            lines = content.splitlines()
+            self.assertLess(len(lines), 1500, f"{rel}: {len(lines)} LOC >= 1500")
+            for ln in lines:
+                self.assertLessEqual(len(ln), 100, f"{rel}: line exceeds 100 cols")
+
+        # Verify --profile-slices CLI exits 0 cleanly.
+        rc = gns.main(
+            ["--manifest", str(self.manifest_path), "--root", str(_REPO_ROOT), "--include-disabled", "--profile-slices"]
+        )
+        self.assertEqual(rc, 0)
+
     def test_single_file_qbe_realize_and_inline_sort_modes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             mf = Path(tmp) / "custom.json"
