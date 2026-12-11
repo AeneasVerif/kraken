@@ -24,6 +24,7 @@ Proves (`<= std3`, `0` sorry):
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 
@@ -378,6 +379,50 @@ public theorem crp_bv64_check_cert_unsat_wp (Γ : Env)
 
 /-! ## 4. Top-Level `crp_bv64_check_words` & `crp_bv64_check` WP Proofs -/
 
+private theorem check_sep_w3 {A B C D : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ (B ⋆ (C ⋆ D))) m) : (C ⋆ (A ⋆ B ⋆ D)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem check_sep_assoc_l4 {A B C D : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ (B ⋆ (C ⋆ D))) m) : (A ⋆ B ⋆ C ⋆ D) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem bv64_words_init {prob pwords cert work wwords : BitVec 64}
+    {ps cs ws : List (BitVec 64)} (pk6 : List (BitVec 64)) {R : Mem 64 → Prop} {m1 : Mem 64}
+    (hpsL : ps.length = pwords.toNat) (hwsL : ws.length = wwords.toNat)
+    (hws58 : ws.length < 2 ^ 58)
+    (hcP : ¬pwords.toNat < (2#64 : BitVec 64).toNat)
+    (hcW : ¬wwords.toNat < (2560#64 : BitVec 64).toNat)
+    (hpk6 : pk6 = (((((ws.set 0 1#64).set 1 0#64).set 2 0#64).set 3 0#64).set
+      4 0#64).set 2048 0#64)
+    (hm1 : (array64 work pk6 ⋆ (array64 prob ps ⋆ array64 cert cs ⋆ R)) m1) :
+    let u := (wwords - 2048#64) >>> (3 : Nat)
+    2 ≤ ps.length ∧ 2048 + 8 * u.toNat ≤ ws.length ∧
+    ∃ (hdr0 pool0 tm0 tc0 tmpM0 tmpC0 ix0 ix20 tail : List (BitVec 64)),
+      tail.length = ws.length - (2048 + 8 * u.toNat) ∧
+      (Bv64WorkMem work u.toNat hdr0 pool0 tm0 tc0 tmpM0 tmpC0 ix0 ix20 ⋆
+        array64 prob ps ⋆
+        (array64 (work + BitVec.ofNat 64 (8 * (2048 + 8 * u.toNat))) tail ⋆
+          array64 cert cs ⋆ R)) m1 ∧
+      Bv64StateWf u.toNat hdr0 pool0 tm0 tc0 ∧
+      Bv64IdealSound hdr0 pool0 tm0 tc0 ∧
+      hdr0.getD 2 0#64 = 0#64 ∧ hdr0.getD 3 0#64 = 0#64 ∧ hdr0.getD 4 0#64 = 0#64 := by
+  intro u
+  have hp2 : 2 ≤ ps.length := by
+    rw [show (2#64 : BitVec 64).toNat = 2 from rfl] at hcP; omega
+  have hw2560 : 2560 ≤ ws.length := by
+    rw [show (2560#64 : BitVec 64).toNat = 2560 from rfl] at hcW; omega
+  obtain ⟨_, hu64, hfitW⟩ := bv64_unit_of_wwords hwsL hw2560 hws58
+  obtain ⟨hdr0, pool0, tm0, tc0, tmpM0, tmpC0, ix0, ix20, tail, htailL, hwm0,
+    hwf0, hideal0, hsp0, hnh0, hns0⟩ := bv64_work_init_split hu64 hfitW hws58 hpk6 hm1
+  exact ⟨hp2, hfitW, hdr0, pool0, tm0, tc0, tmpM0, tmpC0, ix0, ix20, tail, htailL,
+    sep_cast hwm0 (by ac_rfl), hwf0, hideal0, hsp0, hnh0, hns0⟩
+
+private theorem bv64_ps_mode {ps : List (BitVec 64)} {k : BitVec 64}
+    (hp2 : 2 ≤ ps.length) (hc : ps[0]'(Nat.lt_of_lt_of_le (by decide) hp2) >>> 32 = k) :
+    (ps.getD 0 0#64 >>> 32).toNat = k.toNat := by
+  rw [← bv64_getElem_getD0 ps (Nat.lt_of_lt_of_le (by decide) hp2) rfl, hc]
+
 /-- `crp_bv64_check_words` satisfies `bv64CheckWordsSpec`. -/
 public theorem crp_bv64_check_words_wp (Γ : Env)
     (hHyps : Γ.Has "crp_bv64_load_hyps" bv64LoadHypsSpec)
@@ -391,124 +436,104 @@ public theorem crp_bv64_check_words_wp (Γ : Env)
   unfold Func.wp crp_bv64_check_words_body
   dsimp only
   sym =>
-    fsteps_nogrp
+    fsteps
     · tactic => exact hQ 0#64 ws mem rfl hm (fun h => absurd h (by decide))
     · tactic => exact hQ 0#64 ws mem rfl hm (fun h => absurd h (by decide))
     · tactic => exact hQ 0#64 ws mem rfl hm (fun h => absurd h (by decide))
     · tactic =>
-        refine hQ 0#64 _ _ ?_ (by framecalc) (fun h => absurd h (by decide)); simp [*]
+        refine hQ 0#64 _ _ ?_ (check_sep_assoc_l4 (by assumption)) (fun h => absurd h (by decide))
+        simp only [*, List.length_set]
     · -- Mode 0 (`RING_EQ`)
       tactic =>
         rename_i hcP hcW _ _ pk1 hpk1 _ _ _ pk2 hpk2 _ _ _ pk3 hpk3 _ _ _ pk4 hpk4 _ _
           _ pk5 hpk5 _ _ m1 pk6 hpk6 _ _ hcMode0
-        have hp2 : 2 ≤ ps.length := by
-          change ¬pwords.toNat < (2#64 : BitVec 64).toNat at hcP
-          rw [show (2#64 : BitVec 64).toNat = 2 from rfl] at hcP; omega
-        have hw2560 : 2560 ≤ ws.length := by
-          change ¬wwords.toNat < (2560#64 : BitVec 64).toNat at hcW
-          rw [show (2560#64 : BitVec 64).toNat = 2560 from rfl] at hcW; omega
-        obtain ⟨_, hu64, hfitW⟩ := bv64_unit_of_wwords hwsL hw2560 hws58
-        have hpk6' : pk6 = (((((ws.set 0 1#64).set 1 0#64).set 2 0#64).set 3 0#64).set
-            4 0#64).set 2048 0#64 := by rw [hpk6, hpk5, hpk4, hpk3, hpk2, hpk1]
-        have hm1W : (array64 work pk6 ⋆ (array64 prob ps ⋆ array64 cert cs ⋆ R)) m1 := by framecalc
-        obtain ⟨hdr0, pool0, tm0, tc0, tmpM0, tmpC0, ix0, ix20, tail, htailL, hwm0,
-          hwf0, hideal0, hsp0, _, _⟩ := bv64_work_init_split hu64 hfitW hws58 hpk6' hm1W
-        have hmode0 : (ps.getD 0 0#64 >>> 32).toNat = 0 := by
-          rw [← bv64_getElem_getD0 ps (by omega : 0 < ps.length) rfl, hcMode0]; rfl
+        have hm1W := check_sep_w3 (by assumption)
+        obtain ⟨hp2, hfitW, hdr0, pool0, tm0, tc0, tmpM0, tmpC0, ix0, ix20, tail, htailL,
+          hwm0, hwf0, hideal0, hsp0, _, _⟩ :=
+          bv64_words_init pk6 hpsL hwsL hws58 hcP hcW
+            (by rw [hpk6, hpk5, hpk4, hpk3, hpk2, hpk1]) hm1W
+        have hmode0 := bv64_ps_mode hp2 hcMode0
+        have hp1 : 1 < ps.length := Nat.lt_of_lt_of_le (by decide) hp2
         have hn2 : (ps.getD 1 0#64 &&& 0xFFFFFFFF#64).toNat = 2 := by
-          have h2 : ps[1]'(by omega) &&& 4294967295#64 = 2#64 := by simpa using hc
-          rw [← bv64_getElem_getD0 ps (by omega : 1 < ps.length) rfl,
+          have h2 : ps[1]'hp1 &&& 4294967295#64 = 2#64 := by simpa using hc
+          rw [← bv64_getElem_getD0 ps hp1 rfl,
             show (0xFFFFFFFF#64 : BitVec 64) = 4294967295#64 from rfl, h2]; rfl
         exact bv64RpnKit.check_words_mode0_wp (Bv64ProbValid ps) "crp_bv64_eval_diff" Γ
           (bv64_has_evalDiff hDiff) prob pwords cert work ((wwords - 2048#64) >>> (3 : Nat))
           ps cs ws.length hdr0 ⟨pool0, tm0, tc0, tmpM0, tmpC0, ix0, ix20⟩ _ R m1 Q X
-          hpsL hps58 hsp0 hwf0 ((bv64RpnKit_ideal_iff _ _).mpr hideal0)
-          (sep_cast hwm0 (by ac_rfl))
+          hpsL hps58 hsp0 hwf0 ((bv64RpnKit_ideal_iff _ _).mpr hideal0) hwm0
           (fun _ _ _ _ hm' => bv64_work_rejoin htailL hfitW hws58 hm')
           (fun h => ⟨hp2, Or.inl ⟨hmode0, hn2, fun ctx => h ⟨⟩ ctx⟩⟩) hQ
     · tactic =>
-        refine hQ 0#64 _ _ ?_ (by framecalc) (fun h => absurd h (by decide)); simp [*]
+        refine hQ 0#64 _ _ ?_ (check_sep_assoc_l4 (by assumption)) (fun h => absurd h (by decide))
+        simp only [*, List.length_set]
     · tactic =>
-        refine hQ 0#64 _ _ ?_ (by framecalc) (fun h => absurd h (by decide)); simp [*]
+        refine hQ 0#64 _ _ ?_ (check_sep_assoc_l4 (by assumption)) (fun h => absurd h (by decide))
+        simp only [*, List.length_set]
     · -- Mode 1 (`IDEAL_EQ`)
       tactic =>
         rename_i hcP hcW _ _ pk1 hpk1 _ _ _ pk2 hpk2 _ _ _ pk3 hpk3 _ _ _ pk4 hpk4 _ _
           _ pk5 hpk5 _ _ m1 pk6 hpk6 _ _ _ hcMode1 hcN2
-        have hp2 : 2 ≤ ps.length := by
-          change ¬pwords.toNat < (2#64 : BitVec 64).toNat at hcP
-          rw [show (2#64 : BitVec 64).toNat = 2 from rfl] at hcP; omega
-        have hw2560 : 2560 ≤ ws.length := by
-          change ¬wwords.toNat < (2560#64 : BitVec 64).toNat at hcW
-          rw [show (2560#64 : BitVec 64).toNat = 2560 from rfl] at hcW; omega
-        obtain ⟨_, hu64, hfitW⟩ := bv64_unit_of_wwords hwsL hw2560 hws58
-        have hpk6' : pk6 = (((((ws.set 0 1#64).set 1 0#64).set 2 0#64).set 3 0#64).set
-            4 0#64).set 2048 0#64 := by rw [hpk6, hpk5, hpk4, hpk3, hpk2, hpk1]
-        have hm1W : (array64 work pk6 ⋆ (array64 prob ps ⋆ array64 cert cs ⋆ R)) m1 := by framecalc
-        obtain ⟨hdr0, pool0, tm0, tc0, tmpM0, tmpC0, ix0, ix20, tail, htailL, hwm0,
-          hwf0, hideal0, hsp0, hnh0, hns0⟩ :=
-          bv64_work_init_split hu64 hfitW hws58 hpk6' hm1W
-        have hmode1 : (ps.getD 0 0#64 >>> 32).toNat = 1 := by
-          rw [← bv64_getElem_getD0 ps (by omega : 0 < ps.length) rfl, hcMode1]; rfl
-        have hw1Eq : ps[1]'(by omega) = ps.getD 1 0#64 := bv64_getElem_getD0 ps (by omega) rfl
+        have hm1W := check_sep_w3 (by assumption)
+        obtain ⟨hp2, hfitW, hdr0, pool0, tm0, tc0, tmpM0, tmpC0, ix0, ix20, tail, htailL,
+          hwm0, hwf0, hideal0, hsp0, hnh0, hns0⟩ :=
+          bv64_words_init pk6 hpsL hwsL hws58 hcP hcW
+            (by rw [hpk6, hpk5, hpk4, hpk3, hpk2, hpk1]) hm1W
+        have hmode1 := bv64_ps_mode hp2 hcMode1
+        have hp1 : 1 < ps.length := Nat.lt_of_lt_of_le (by decide) hp2
+        have hw1Eq : ps[1]'hp1 = ps.getD 1 0#64 := bv64_getElem_getD0 ps hp1 rfl
         have hn2 : 2 ≤ (ps.getD 1 0#64 &&& 0xFFFFFFFF#64).toNat := by
-          change ¬(ps[1]'(by omega) &&& 4294967295#64).toNat < (2#64 : BitVec 64).toNat at hcN2
+          change ¬(ps[1]'hp1 &&& 4294967295#64).toNat < (2#64 : BitVec 64).toNat at hcN2
           rw [show (2#64 : BitVec 64).toNat = 2 from rfl] at hcN2
           rw [← hw1Eq, show (0xFFFFFFFF#64 : BitVec 64) = 4294967295#64 from rfl]; omega
-        have hmEq : ((ps[1]'(by omega) &&& 4294967295#64) - 2#64).toNat =
+        have hmEq : ((ps[1]'hp1 &&& 4294967295#64) - 2#64).toNat =
             (ps.getD 1 0#64 &&& 0xFFFFFFFF#64).toNat - 2 := by
           rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by
             rw [← hw1Eq, show (0xFFFFFFFF#64 : BitVec 64) = 4294967295#64 from rfl] at hn2
             rw [show (2#64 : BitVec 64).toNat = 2 from rfl]; exact hn2)),
             show (2#64 : BitVec 64).toNat = 2 from rfl, hw1Eq]
-        have hm256 : ((ps[1]'(by omega) &&& 4294967295#64) - 2#64).toNat ≤ 256 := by
+        have hm256 : ((ps[1]'hp1 &&& 4294967295#64) - 2#64).toNat ≤ 256 := by
           change ¬(256#64 : BitVec 64).toNat <
-            ((ps[1]'(by omega) &&& 4294967295#64) - 2#64).toNat at hc
+            ((ps[1]'hp1 &&& 4294967295#64) - 2#64).toNat at hc
           rw [show (256#64 : BitVec 64).toNat = 256 from rfl] at hc; omega
         exact bv64RpnKit.check_words_mode1_wp (Bv64ProbValid ps)
           "crp_bv64_load_hyps" "crp_bv64_eval_diff" "crp_bv64_check_cert_eq" Γ
           (bv64_has_loadHyps hHyps) (bv64_has_evalDiff hDiff) (bv64_has_checkCertEq hCertEq)
           prob pwords cert cwords work ((wwords - 2048#64) >>> (3 : Nat))
-          ((ps[1]'(by omega) &&& 4294967295#64) - 2#64) ps cs ws.length hdr0
+          ((ps[1]'hp1 &&& 4294967295#64) - 2#64) ps cs ws.length hdr0
           ⟨pool0, tm0, tc0, tmpM0, tmpC0, ix0, ix20⟩ _ R m1 Q X
           hpsL hps58 hp2 hcsL hcs58 hm256 hsp0 hnh0 hns0 hwf0
-          ((bv64RpnKit_ideal_iff _ _).mpr hideal0) (sep_cast hwm0 (by ac_rfl))
+          ((bv64RpnKit_ideal_iff _ _).mpr hideal0) hwm0
           (fun _ _ _ _ hm' => bv64_work_rejoin htailL hfitW hws58 hm')
           (fun h => ⟨hp2, Or.inr (Or.inl ⟨hmode1, hn2, fun ctx hhyps => by
             simpa [denoteGoalLhsK, denoteGoalRhsK, hmEq] using
               h ⟨⟩ ctx (by simpa [hmEq] using hhyps)⟩)⟩) hQ
     · tactic =>
-        refine hQ 0#64 _ _ ?_ (by framecalc) (fun h => absurd h (by decide)); simp [*]
+        refine hQ 0#64 _ _ ?_ (check_sep_assoc_l4 (by assumption)) (fun h => absurd h (by decide))
+        simp only [*, List.length_set]
     · -- Mode 2 (`IDEAL_UNSAT`)
       tactic =>
         rename_i hcP hcW _ _ pk1 hpk1 _ _ _ pk2 hpk2 _ _ _ pk3 hpk3 _ _ _ pk4 hpk4 _ _
           _ pk5 hpk5 _ _ m1 pk6 hpk6 _ _ _ _ hcMode2
-        have hp2 : 2 ≤ ps.length := by
-          change ¬pwords.toNat < (2#64 : BitVec 64).toNat at hcP
-          rw [show (2#64 : BitVec 64).toNat = 2 from rfl] at hcP; omega
-        have hw2560 : 2560 ≤ ws.length := by
-          change ¬wwords.toNat < (2560#64 : BitVec 64).toNat at hcW
-          rw [show (2560#64 : BitVec 64).toNat = 2560 from rfl] at hcW; omega
-        obtain ⟨_, hu64, hfitW⟩ := bv64_unit_of_wwords hwsL hw2560 hws58
-        have hpk6' : pk6 = (((((ws.set 0 1#64).set 1 0#64).set 2 0#64).set 3 0#64).set
-            4 0#64).set 2048 0#64 := by rw [hpk6, hpk5, hpk4, hpk3, hpk2, hpk1]
-        have hm1W : (array64 work pk6 ⋆ (array64 prob ps ⋆ array64 cert cs ⋆ R)) m1 := by framecalc
-        obtain ⟨hdr0, pool0, tm0, tc0, tmpM0, tmpC0, ix0, ix20, tail, htailL, hwm0,
-          hwf0, hideal0, hsp0, hnh0, hns0⟩ :=
-          bv64_work_init_split hu64 hfitW hws58 hpk6' hm1W
-        have hmode2 : (ps.getD 0 0#64 >>> 32).toNat = 2 := by
-          rw [← bv64_getElem_getD0 ps (by omega : 0 < ps.length) rfl, hcMode2]; rfl
-        have hw1Eq : ps[1]'(by omega) = ps.getD 1 0#64 := bv64_getElem_getD0 ps (by omega) rfl
-        have hm256 : (ps[1]'(by omega) &&& 4294967295#64).toNat ≤ 256 := by
-          change ¬(256#64 : BitVec 64).toNat < (ps[1]'(by omega) &&& 4294967295#64).toNat at hc
+        have hm1W := check_sep_w3 (by assumption)
+        obtain ⟨hp2, hfitW, hdr0, pool0, tm0, tc0, tmpM0, tmpC0, ix0, ix20, tail, htailL,
+          hwm0, hwf0, hideal0, hsp0, hnh0, hns0⟩ :=
+          bv64_words_init pk6 hpsL hwsL hws58 hcP hcW
+            (by rw [hpk6, hpk5, hpk4, hpk3, hpk2, hpk1]) hm1W
+        have hmode2 := bv64_ps_mode hp2 hcMode2
+        have hp1 : 1 < ps.length := Nat.lt_of_lt_of_le (by decide) hp2
+        have hw1Eq : ps[1]'hp1 = ps.getD 1 0#64 := bv64_getElem_getD0 ps hp1 rfl
+        have hm256 : (ps[1]'hp1 &&& 4294967295#64).toNat ≤ 256 := by
+          change ¬(256#64 : BitVec 64).toNat < (ps[1]'hp1 &&& 4294967295#64).toNat at hc
           rw [show (256#64 : BitVec 64).toNat = 256 from rfl] at hc; omega
         exact bv64RpnKit.check_words_mode2_wp (Bv64ProbValid ps) _
           "crp_bv64_load_hyps" "crp_bv64_check_cert_unsat" Γ
           (bv64_has_loadHyps hHyps) (bv64_has_checkCertUnsat hCertUnsat)
           prob pwords cert cwords work ((wwords - 2048#64) >>> (3 : Nat))
-          (ps[1]'(by omega) &&& 4294967295#64) ps cs ws.length hdr0
+          (ps[1]'hp1 &&& 4294967295#64) ps cs ws.length hdr0
           ⟨pool0, tm0, tc0, tmpM0, tmpC0, ix0, ix20⟩ _ R m1 Q X
           hpsL hps58 hp2 hcsL hcs58 hm256 hsp0 hnh0 hns0 hwf0
-          ((bv64RpnKit_ideal_iff _ _).mpr hideal0) (sep_cast hwm0 (by ac_rfl))
+          ((bv64RpnKit_ideal_iff _ _).mpr hideal0) hwm0
           (fun _ _ _ _ hm' => bv64_work_rejoin htailL hfitW hws58 hm')
           (fun hdrH _ hnhH hhypsDen hunsat =>
             ⟨hp2, Or.inr (Or.inr ⟨hmode2, fun ctx hhypsIn =>
@@ -518,7 +543,8 @@ public theorem crp_bv64_check_words_wp (Γ : Env)
                   simpa [hw1Eq, show (0xFFFFFFFF#64 : BitVec 64) = 4294967295#64 from rfl]
                     using hhypsIn) h hh⟩)⟩) hQ
     · tactic =>
-        refine hQ 0#64 _ _ ?_ (by framecalc) (fun h => absurd h (by decide)); simp [*]
+        refine hQ 0#64 _ _ ?_ (check_sep_assoc_l4 (by assumption)) (fun h => absurd h (by decide))
+        simp only [*, List.length_set]
 
 /-- `crp_bv64_check` satisfies `bv64CheckSpec`. -/
 public theorem crp_bv64_check_wp (Γ : Env)

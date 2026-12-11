@@ -36,6 +36,11 @@ private theorem eval_len_set {l : List (BitVec 64)} {i n : Nat} {v : BitVec 64}
     (h : l.length = n) : (l.set i v).length = n := by
   rw [List.length_set, h]
 
+private theorem eval_sep_assoc_l9 {A B C D E F G H R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ (B ⋆ (C ⋆ (D ⋆ (E ⋆ (F ⋆ (G ⋆ (H ⋆ R)))))))) m) :
+    (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ R) m :=
+  sep_cast h (by ac_rfl)
+
 private theorem eval_eq_len_le {a b u : Nat} (h : a ≤ u) (he : b = u) : a ≤ b := he ▸ h
 
 private theorem eval_eq_len_lt {a b u : Nat} (h : a < u) (he : b = u) : a < b := he ▸ h
@@ -596,7 +601,7 @@ private theorem crp_bv64_eval_step_op01_wp (Γ : Env) :
                 _ pkH5 hpkH5 _ _ mF pkH6 hpkH6 _ _
               exact bv64_eval_op0_wrap hptrs hhL hpL htmL htcL htmpML htmpCL hixL hix2L hu64 hu58
                 hwf hideal hop0 hargLt hspLt hmtopFit httLt hmEq htEq hsEq hpkP1 hpkP2 hpkM hpkC
-                hpkH1 hpkH2 hpkH3 hpkH4 hpkH5 hpkH6 (by framecalc) hQ
+                hpkH1 hpkH2 hpkH3 hpkH4 hpkH5 hpkH6 (eval_sep_assoc_l9 (by assumption)) hQ
     · -- op == 1 (PUSH_INT64, since op < 2 and op != 0)
       tactic =>
         have hopNe0 : (w &&& 255#64).toNat ≠ 0 := fun hz =>
@@ -636,7 +641,8 @@ private theorem crp_bv64_eval_step_op01_wp (Γ : Env) :
                       rw [bv64_getElem_getD0 hdr (hhL ▸ by decide : 2 < hdr.length) rfl] at hcSp
                       exact Nat.lt_of_not_le hcSp
                     exact bv64_eval_op1z_wrap hptrs hhL hpL htmL htcL htmpML htmpCL hixL hix2L
-                      hu64 hu58 hwf hideal hop1 hc hspLt hpkH1 hpkH2 hpkH3 hpkH4 (by framecalc) hQ
+                      hu64 hu58 hwf hideal hop1 hc hspLt hpkH1 hpkH2 hpkH3 hpkH4
+                      (eval_sep_assoc_l9 (by assumption)) hQ
                 · -- c != 0 (already stepped to return 1!)
                   tactic =>
                     rename_i hcSp hcT _ pkM hpkM _ _ _ pkC hpkC _ _ _ pkH1 hpkH1 _ _
@@ -649,7 +655,7 @@ private theorem crp_bv64_eval_step_op01_wp (Γ : Env) :
                       exact Nat.lt_of_not_le hcT
                     exact bv64_eval_op1nz_wrap hptrs hhL hpL htmL htcL htmpML htmpCL hixL hix2L
                       hu64 hu58 hwf hideal hop1 hspLt httLt hpkM hpkC hpkH1 hpkH2 hpkH3 hpkH4
-                      hpkH5 (by framecalc) hQ
+                      hpkH5 (eval_sep_assoc_l9 (by assumption)) hQ
 
 /-- `crp_bv64_eval_step` satisfies `bv64EvalStepSpec`. -/
 public theorem crp_bv64_eval_step_wp (Γ : Env)
