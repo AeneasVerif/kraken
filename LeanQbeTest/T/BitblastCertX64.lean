@@ -6,7 +6,10 @@ module
 
 public import LeanQbe.T.MainCertCore
 public import LeanQbe.T.MainCertProof
+public import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.MainCertFlat
+import LeanQbe.T.MainCertSegElab
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.Amd64.KissatPlainBounds
 public import LeanQbe.T.Amd64.KissatPlainCert
@@ -19,14 +22,13 @@ public import LeanQbe.T.Examples.Bitblast.Proofs.Full
 public import LeanQbe.T.Examples.Bitblast.Build.Flat
 public import LeanQbe.T.Logic.Mem
 public import LeanQbeTest.T.BitblastCertCommon
-public import LeanQbeTest.T.BitblastCertX64S0
-public import LeanQbeTest.T.BitblastCertX64S1
-public import LeanQbeTest.T.BitblastCertX64S2
-public import LeanQbeTest.T.BitblastCertX64S3
-public import LeanQbeTest.T.BitblastCertX64S4
-public import LeanQbeTest.T.BitblastCertX64S5
 public import Kraken.Mem
 public import Kraken.Separation
+meta import Lean
+meta import LeanQbe.T.Amd64.Isa
+meta import LeanQbe.T.Amd64.KissatPlainBounds
+meta import LeanQbe.T.Examples.Bitblast.Build.Flat
+meta import LeanQbe.T.MainHints
 meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
@@ -58,12 +60,54 @@ open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Proofs.Full
 open LeanQbe.T.Examples.Bitblast.Build
 open LeanQbeTest.T.BitblastCertCommon
-open LeanQbeTest.T.BitblastCertX64S0
-open LeanQbeTest.T.BitblastCertX64S1
-open LeanQbeTest.T.BitblastCertX64S2
-open LeanQbeTest.T.BitblastCertX64S3
-open LeanQbeTest.T.BitblastCertX64S4
-open LeanQbeTest.T.BitblastCertX64S5
+
+/-- Slice 0 sub-module (`[0, 11)`, `11` functions). -/
+@[expose] noncomputable def bitblastSlice0ModX64 : Module :=
+  { fns := bitblastFlatMod.fns.take 11 }
+/-- Slice 1 sub-module (`[11, 22)`, `11` functions). -/
+@[expose] noncomputable def bitblastSlice1ModX64 : Module :=
+  { fns := (bitblastFlatMod.fns.drop 11).take 11 }
+/-- Slice 2 sub-module (`[22, 33)`, `11` functions). -/
+@[expose] noncomputable def bitblastSlice2ModX64 : Module :=
+  { fns := (bitblastFlatMod.fns.drop 22).take 11 }
+/-- Slice 3 sub-module (`[33, 44)`, `11` functions). -/
+@[expose] noncomputable def bitblastSlice3ModX64 : Module :=
+  { fns := (bitblastFlatMod.fns.drop 33).take 11 }
+/-- Slice 4 sub-module (`[44, 54)`, `10` functions). -/
+@[expose] noncomputable def bitblastSlice4ModX64 : Module :=
+  { fns := (bitblastFlatMod.fns.drop 44).take 10 }
+/-- Slice 5 sub-module (`[54, 64)`, `10` functions). -/
+@[expose] noncomputable def bitblastSlice5ModX64 : Module :=
+  { fns := bitblastFlatMod.fns.drop 54 }
+
+section
+open scoped LeanQbe.T
+
+linked_seg_cert! bitblastCertX64S0 x64Target x64Layout x64LegalTarget x64LabelClean
+  bitblastSlice0ModX64 (hints := live) (ext := KissatPlainBounds.plainAllExt)
+  (chunkSize := 4) (maxDirs := 2500) (compileExt := true)
+
+linked_seg_cert! bitblastCertX64S1 x64Target x64Layout x64LegalTarget x64LabelClean
+  bitblastSlice1ModX64 (hints := live) (ext := bitblastCertX64S0.exportedExt)
+  (chunkSize := 4) (maxDirs := 2500) (compileExt := true)
+
+linked_seg_cert! bitblastCertX64S2 x64Target x64Layout x64LegalTarget x64LabelClean
+  bitblastSlice2ModX64 (hints := live) (ext := bitblastCertX64S1.exportedExt)
+  (chunkSize := 4) (maxDirs := 2500) (compileExt := true)
+
+linked_seg_cert! bitblastCertX64S3 x64Target x64Layout x64LegalTarget x64LabelClean
+  bitblastSlice3ModX64 (hints := live) (ext := bitblastCertX64S2.exportedExt)
+  (chunkSize := 4) (maxDirs := 2500) (compileExt := true)
+
+linked_seg_cert! bitblastCertX64S4 x64Target x64Layout x64LegalTarget x64LabelClean
+  bitblastSlice4ModX64 (hints := live) (ext := bitblastCertX64S3.exportedExt)
+  (chunkSize := 4) (maxDirs := 2500) (compileExt := true)
+
+linked_seg_cert! bitblastCertX64S5 x64Target x64Layout x64LegalTarget x64LabelClean
+  bitblastSlice5ModX64 (hints := live) (ext := bitblastCertX64S4.exportedExt)
+  (chunkSize := 4) (maxDirs := 2500)
+
+end
 
 /-- Prefix sub-module `[0, 22)`. -/
 @[expose] noncomputable def bitblastPref1ModX64 : Module :=

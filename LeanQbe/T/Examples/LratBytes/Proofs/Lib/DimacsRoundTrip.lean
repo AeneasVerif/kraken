@@ -92,7 +92,7 @@ private theorem parseBodyPure_sound_aux {mv k poolRem poolRem' : Nat}
     · simp only [↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hbody; obtain ⟨rfl, _⟩ := hbody
       have hsw' : (Dimacs.skipWsComments bs).isEmpty = true := hsw
       exact ⟨fun cnf0 => by
-          dsimp only [parseClauses]; rw [Dimacs.parseClauses]; simp only [hsw', ↓reduceIte],
+          dsimp only [parseClauses]; rw [Dimacs.parseClauses.eq_def]; simp only [hsw', ↓reduceIte],
         by simp, fun cl hcl => hrev cl (List.mem_reverse.mp hcl)⟩
   | succ k ih =>
     rcases hcl : parseClausePure (bs.length + 1) mv poolRem [] bs with _ | ⟨clits, poolRem1, bs'⟩
@@ -103,7 +103,7 @@ private theorem parseBodyPure_sound_aux {mv k poolRem poolRem' : Nat}
       obtain ⟨hcnf_eq, hlen, hval_all⟩ := ih (fun cl hmem => by
         rcases List.mem_cons.mp hmem with rfl | hmem; exact hcl_val; exact hrev cl hmem) hbody
       refine ⟨fun cnf0 => ?_, by simp [hlen]; omega, hval_all⟩
-      dsimp only [parseClauses]; rw [Dimacs.parseClauses, hparse_cl]; grind
+      dsimp only [parseClauses]; rw [Dimacs.parseClauses.eq_def]; dsimp; rw [hparse_cl]; grind
 
 public theorem parseBodyPure_sound {cnfBytes bodyRest : List UInt8} {mv nc poolInts poolRem' : Nat}
     {clauses : List (List (BitVec 64))} (hhdr : parseHeader cnfBytes = some (mv, nc, bodyRest))

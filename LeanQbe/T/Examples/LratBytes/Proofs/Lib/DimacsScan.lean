@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.LratBytesProg
 public import LeanQbe.T.Examples.LratBytes.Spec.Prog.Base
+public import LeanQbe.T.Examples.Dimacs.RoundTrip
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WorkState
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WsAccessors
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -57,7 +58,41 @@ public theorem skipWsCommentsAux_true_cons (c : UInt8) (bs : List UInt8) :
 public theorem skipWsCommentsAux_false_cons (b : UInt8) (bs : List UInt8) :
     skipWsCommentsAux false (b :: bs) =
       if isDimacsWs b then skipWsCommentsAux false bs
-      else if b == 99 then skipWsCommentsAux true bs else b :: bs := rfl
+      else if b == 99 then skipWsCommentsAux true bs
+      else b :: bs :=
+  Dimacs.skipWsCommentsAux_false_cons b bs
+
+public theorem skipWsComments_length_le (bs : List UInt8) :
+    (skipWsComments bs).length ≤ bs.length :=
+  Dimacs.skipWsComments_length_le bs
+
+public theorem parseNat_length_lt {bs rest : List UInt8} {n : Nat}
+    (h : parseNat bs = some (n, rest)) : rest.length < bs.length :=
+  Dimacs.parseNat_length_lt h
+
+public theorem parseClauseAux_succ_45 {fuel mv : Nat} {acc : List (Literal Nat)}
+    {bs rest : List UInt8} (h : skipWsComments bs = 45 :: rest) :
+    parseClauseAux (fuel + 1) mv acc bs =
+      match parseNat rest with
+      | some (v, rest') =>
+        if 1 ≤ v && v ≤ mv then parseClauseAux fuel mv ((v, false) :: acc) rest' else none
+      | none => none :=
+  Dimacs.parseClauseAux_succ_45 h
+
+public theorem parseClauseAux_succ_pos {fuel mv : Nat} {acc : List (Literal Nat)}
+    {bs rest : List UInt8} {b : UInt8} (h : skipWsComments bs = b :: rest) (hb : b ≠ 45) :
+    parseClauseAux (fuel + 1) mv acc bs =
+      match parseNat (b :: rest) with
+      | some (0, rest') => some (CNF.Clause.ofLiterals acc.reverse, rest')
+      | some (v, rest') =>
+        if 1 ≤ v && v ≤ mv then parseClauseAux fuel mv ((v, true) :: acc) rest' else none
+      | none => none :=
+  Dimacs.parseClauseAux_succ_pos h hb
+
+public theorem parseClauseAux_fuel_irrel {f1 f2 mv : Nat} {acc : List (Literal Nat)}
+    {bs : List UInt8} (h1 : bs.length < f1) (h2 : bs.length < f2) :
+    parseClauseAux f1 mv acc bs = parseClauseAux f2 mv acc bs :=
+  Dimacs.parseClauseAux_fuel_irrel h1 h2
 
 public theorem parseClausePure_succ_eq (fuel mv poolRem : Nat)
     (acc : List (BitVec 64)) (bs : List UInt8) :
@@ -285,45 +320,6 @@ public theorem readDimacsNat_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
 
 /-! ## 3. Pure length bounds, fuel irrelevance, and `toLiteral` lemmas -/
 
-private theorem skipWsCommentsAux_length_le (inC : Bool) (bs : List UInt8) :
-    (skipWsCommentsAux inC bs).length ≤ bs.length := by
-  induction bs generalizing inC with
-  | nil => cases inC <;> simp [skipWsCommentsAux, Dimacs.skipWsCommentsAux]
-  | cons b bs ih =>
-    cases inC
-    · rw [skipWsCommentsAux_false_cons]; grind
-    · rw [skipWsCommentsAux_true_cons]; split <;> exact Nat.le_trans (ih _) (by simp)
-
-public theorem skipWsComments_length_le (bs : List UInt8) :
-    (skipWsComments bs).length ≤ bs.length := skipWsCommentsAux_length_le false bs
-
-private theorem parseDigitsAux_length_le {acc : Nat} {bs : List UInt8} {v : Nat}
-    {rest : List UInt8} (h : parseDigitsAux acc bs = some (v, rest)) :
-    rest.length ≤ bs.length := by
-  induction bs generalizing acc with
-  | nil =>
-    simp [parseDigitsAux, Dimacs.parseDigitsAux] at h
-    obtain ⟨_, rfl⟩ := h; exact Nat.le_refl _
-  | cons b bs ih =>
-    dsimp only [parseDigitsAux] at h
-    rw [Dimacs.parseDigitsAux.eq_2] at h
-    by_cases hd : Dimacs.isDimacsDigit b
-    · simp only [hd, ↓reduceIte] at h; split at h
-      · exact Nat.le_trans (ih h) (Nat.le_succ _)
-      · cases h
-    · by_cases hws : Dimacs.isDimacsWs b <;>
-        simp only [hd, hws, Bool.false_eq_true, ↓reduceIte] at h <;> cases h; exact Nat.le_refl _
-
-public theorem parseNat_length_lt {bs : List UInt8} {v : Nat} {rest : List UInt8}
-    (h : parseNat bs = some (v, rest)) : rest.length < bs.length := by
-  cases bs with
-  | nil => nomatch h
-  | cons b bs =>
-    rw [parseNat] at h
-    by_cases hd : isDimacsDigit b
-    · simp only [hd, ↓reduceIte] at h; exact Nat.lt_succ_of_le (parseDigitsAux_length_le h)
-    · simp only [hd, Bool.false_eq_true, ↓reduceIte] at h; cases h
-
 public theorem parseClausePure_succ_45 {fuel mv poolRem : Nat} {acc : List (BitVec 64)}
     {bs rest : List UInt8} (h : skipWsComments bs = 45 :: rest) :
     parseClausePure (fuel + 1) mv poolRem acc bs =
@@ -373,52 +369,6 @@ public theorem parseClausePure_fuel_irrel {f1 f2 mv poolRem : Nat} {acc : List (
           split; · rfl
           rcases hp : parseNat (b :: rest) with _ | ⟨v, rest'⟩; · rfl
           have := parseNat_length_lt hp; grind
-
-public theorem parseClauseAux_succ_45 {fuel mv : Nat} {acc : List (Literal Nat)}
-    {bs rest : List UInt8} (h : skipWsComments bs = 45 :: rest) :
-    parseClauseAux (fuel + 1) mv acc bs =
-      match parseNat rest with
-      | some (v, rest') =>
-        if 1 ≤ v && v ≤ mv then parseClauseAux fuel mv ((v, false) :: acc) rest' else none
-      | none => none := by
-  rw [parseClauseAux_succ_eq, h]; rfl
-
-public theorem parseClauseAux_succ_pos {fuel mv : Nat} {acc : List (Literal Nat)}
-    {b : UInt8} {bs rest : List UInt8} (h : skipWsComments bs = b :: rest) (hb : b ≠ 45) :
-    parseClauseAux (fuel + 1) mv acc bs =
-      match parseNat (b :: rest) with
-      | some (0, rest') => some (CNF.Clause.ofLiterals acc.reverse, rest')
-      | some (v, rest') =>
-        if 1 ≤ v && v ≤ mv then parseClauseAux fuel mv ((v, true) :: acc) rest' else none
-      | none => none := by
-  rw [parseClauseAux_succ_eq, h]; split
-  · cases ‹_ = []›
-  · exact absurd (List.cons.inj ‹_›).1 hb
-  · cases ‹b :: rest = _ :: _›; rfl
-
-public theorem parseClauseAux_fuel_irrel {f1 f2 mv : Nat} {acc : List (Literal Nat)}
-    {bs : List UInt8} (h1 : bs.length < f1) (h2 : bs.length < f2) :
-    parseClauseAux f1 mv acc bs = parseClauseAux f2 mv acc bs := by
-  induction f1 generalizing f2 acc bs with
-  | zero => omega
-  | succ fuel1 ih =>
-    cases f2 with
-    | zero => omega
-    | succ fuel2 =>
-      have hsw_len := skipWsComments_length_le bs
-      cases hsw : skipWsComments bs with
-      | nil => simp [parseClauseAux_succ_eq, hsw]
-      | cons b rest =>
-        have hcr_len : (b :: rest).length ≤ bs.length := by rwa [← hsw]
-        by_cases hb : b = 45
-        · subst hb; rw [parseClauseAux_succ_45 hsw, parseClauseAux_succ_45 hsw]
-          rcases hpn : parseNat rest with _ | ⟨v, rest'⟩
-          · rfl
-          · have := parseNat_length_lt hpn; grind
-        · rw [parseClauseAux_succ_pos hsw hb, parseClauseAux_succ_pos hsw hb]
-          rcases hpn : parseNat (b :: rest) with _ | ⟨v, rest'⟩
-          · rfl
-          · cases v with | zero => rfl | succ _ => have := parseNat_length_lt hpn; grind
 
 public theorem toLiteral_ofNat {v : Nat} (_hv1 : 1 ≤ v) (hvb : v < dimacsBound) :
     toLiteral (BitVec.ofNat 64 v) = (v, true) := by

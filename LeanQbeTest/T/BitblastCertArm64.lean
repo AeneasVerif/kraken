@@ -6,7 +6,10 @@ module
 
 public import LeanQbe.T.MainCertCore
 public import LeanQbe.T.MainCertProof
+public import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.MainCertFlat
+import LeanQbe.T.MainCertSegElab
 public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.Arm64.KissatPlainBounds
 public import LeanQbe.T.Arm64.KissatPlainCert
@@ -19,14 +22,13 @@ public import LeanQbe.T.Examples.Bitblast.Proofs.Full
 public import LeanQbe.T.Examples.Bitblast.Build.Flat
 public import LeanQbe.T.Logic.Mem
 public import LeanQbeTest.T.BitblastCertCommon
-public import LeanQbeTest.T.BitblastCertArm64S0
-public import LeanQbeTest.T.BitblastCertArm64S1
-public import LeanQbeTest.T.BitblastCertArm64S2
-public import LeanQbeTest.T.BitblastCertArm64S3
-public import LeanQbeTest.T.BitblastCertArm64S4
-public import LeanQbeTest.T.BitblastCertArm64S5
 public import Kraken.Mem
 public import Kraken.Separation
+meta import Lean
+meta import LeanQbe.T.Arm64.Isa
+meta import LeanQbe.T.Arm64.KissatPlainBounds
+meta import LeanQbe.T.Examples.Bitblast.Build.Flat
+meta import LeanQbe.T.MainHints
 meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
@@ -58,12 +60,54 @@ open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Proofs.Full
 open LeanQbe.T.Examples.Bitblast.Build
 open LeanQbeTest.T.BitblastCertCommon
-open LeanQbeTest.T.BitblastCertArm64S0
-open LeanQbeTest.T.BitblastCertArm64S1
-open LeanQbeTest.T.BitblastCertArm64S2
-open LeanQbeTest.T.BitblastCertArm64S3
-open LeanQbeTest.T.BitblastCertArm64S4
-open LeanQbeTest.T.BitblastCertArm64S5
+
+/-- Slice 0 sub-module (`[0, 11)`, `11` functions). -/
+@[expose] noncomputable def bitblastSlice0ModArm64 : Module :=
+  { fns := bitblastFlatMod.fns.take 11 }
+/-- Slice 1 sub-module (`[11, 22)`, `11` functions). -/
+@[expose] noncomputable def bitblastSlice1ModArm64 : Module :=
+  { fns := (bitblastFlatMod.fns.drop 11).take 11 }
+/-- Slice 2 sub-module (`[22, 33)`, `11` functions). -/
+@[expose] noncomputable def bitblastSlice2ModArm64 : Module :=
+  { fns := (bitblastFlatMod.fns.drop 22).take 11 }
+/-- Slice 3 sub-module (`[33, 44)`, `11` functions). -/
+@[expose] noncomputable def bitblastSlice3ModArm64 : Module :=
+  { fns := (bitblastFlatMod.fns.drop 33).take 11 }
+/-- Slice 4 sub-module (`[44, 54)`, `10` functions). -/
+@[expose] noncomputable def bitblastSlice4ModArm64 : Module :=
+  { fns := (bitblastFlatMod.fns.drop 44).take 10 }
+/-- Slice 5 sub-module (`[54, 64)`, `10` functions). -/
+@[expose] noncomputable def bitblastSlice5ModArm64 : Module :=
+  { fns := bitblastFlatMod.fns.drop 54 }
+
+section
+open scoped LeanQbe.T
+
+linked_seg_cert! bitblastCertArm64S0 armTarget armLayout armLegalTarget armLabelClean
+  bitblastSlice0ModArm64 (hints := live) (ext := KissatPlainBounds.plainAllExt)
+  (chunkSize := 4) (maxDirs := 2500) (compileExt := true)
+
+linked_seg_cert! bitblastCertArm64S1 armTarget armLayout armLegalTarget armLabelClean
+  bitblastSlice1ModArm64 (hints := live) (ext := bitblastCertArm64S0.exportedExt)
+  (chunkSize := 4) (maxDirs := 2500) (compileExt := true)
+
+linked_seg_cert! bitblastCertArm64S2 armTarget armLayout armLegalTarget armLabelClean
+  bitblastSlice2ModArm64 (hints := live) (ext := bitblastCertArm64S1.exportedExt)
+  (chunkSize := 4) (maxDirs := 2500) (compileExt := true)
+
+linked_seg_cert! bitblastCertArm64S3 armTarget armLayout armLegalTarget armLabelClean
+  bitblastSlice3ModArm64 (hints := live) (ext := bitblastCertArm64S2.exportedExt)
+  (chunkSize := 4) (maxDirs := 2500) (compileExt := true)
+
+linked_seg_cert! bitblastCertArm64S4 armTarget armLayout armLegalTarget armLabelClean
+  bitblastSlice4ModArm64 (hints := live) (ext := bitblastCertArm64S3.exportedExt)
+  (chunkSize := 4) (maxDirs := 2500) (compileExt := true)
+
+linked_seg_cert! bitblastCertArm64S5 armTarget armLayout armLegalTarget armLabelClean
+  bitblastSlice5ModArm64 (hints := live) (ext := bitblastCertArm64S4.exportedExt)
+  (chunkSize := 4) (maxDirs := 2500)
+
+end
 
 /-- Prefix sub-module `[0, 22)`. -/
 @[expose] noncomputable def bitblastPref1ModArm64 : Module :=

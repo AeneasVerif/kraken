@@ -542,70 +542,16 @@ theorem leBytesToNat_bytes64 (xs : List (BitVec 64)) :
     leBytesToNat (bytes64 xs) = limbsVal xs := by
   rw [leBytesToNat_eq_littleEndian, Native.Curve25519Limbs.littleEndian_bytes64]
 
-private theorem toBytes_ofInt64_eq (x : Int) :
-    Int.toBytes 8 (BitVec.ofInt 64 x).toInt = Int.toBytes 8 x := by
-  rw [← Int.toBytes_emod 8, ← Int.toBytes_emod 8 x]
-  congr 1
-  simp only [Int.take, BitVec.toInt_eq_msb_cond]
-  have hpos : (0 : Int) < 2 ^ 64 := Int.pow_pos (by decide)
-  have hx : ((BitVec.ofInt 64 x).toNat : Int) = x % (2 ^ 64 : Int) := by
-    rw [BitVec.toNat_ofInt]
-    exact Int.toNat_of_nonneg (Int.emod_nonneg _ (Int.ne_of_gt hpos))
-  rw [hx]
-  cases (BitVec.ofInt 64 x).msb
-  · simp
-  · simp only [↓reduceIte]
-    rw [show (2 : Int) ^ 64 = ((2 ^ 64 : Nat) : Int) from rfl, Int.sub_emod_right, Int.emod_emod]
-
-theorem bytes_to_words64 :
-    ∀ (m : Nat) (bs : List UInt8),
-      bs.length = 8 * m → ∃ xs : List (BitVec 64), xs.length = m ∧ bytes64 xs = bs
-  | 0, [], _ => ⟨[], rfl, rfl⟩
-  | 0, _ :: _, hlen => by simp at hlen
-  | m + 1, bs, hlen => by
-    have h8 : 8 ≤ bs.length := by omega
-    let bs1 := bs.take 8
-    let bs2 := bs.drop 8
-    have hlen1 : bs1.length = 8 := List.length_take_of_le h8
-    have hlen2 : bs2.length = 8 * m := by dsimp [bs2]; rw [List.length_drop, hlen]; omega
-    obtain ⟨xs, hxs, hbx⟩ := bytes_to_words64 m bs2 hlen2
-    let w : BitVec 64 := BitVec.ofInt 64 (Int.ofBytes bs1)
-    refine ⟨w :: xs, by simp [hxs], ?_⟩
-    change Int.toBytes 8 w.toInt ++ bytes64 xs = bs
-    rw [hbx, show Int.toBytes 8 w.toInt = bs1 from by
-      dsimp only [w]
-      rw [toBytes_ofInt64_eq]
-      have htb := Int.toBytes_ofBytes_all bs1
-      rwa [hlen1] at htb]
-    exact List.take_append_drop 8 bs
-
-private theorem bytesOf_i64_eq_bytes64 (xs : List (BitVec 64)) :
-    bytesOf (t := i64) xs = bytes64 xs := by
-  induction xs with
-  | nil => rfl
-  | cons x rest ih =>
-    change Int.toBytes 8 ((toBits i64 x).setWidth 64).toInt ++ bytesOf (t := i64) rest =
-      Int.toBytes 8 x.toInt ++ bytes64 rest
-    rw [ih]; rfl
-
-theorem array64_eq_bytes_pred (p : BitVec 64) (xs : List (BitVec 64))
-    (hfit : 8 * xs.length ≤ 2 ^ 64) :
-    array64 p xs = Eq ((bytes64 xs).At p) := by
-  funext m; apply propext; constructor
-  · intro hm
-    rw [array64_eq_array] at hm
-    exact ((array_eq_bytesOf (t := i64) p xs hfit hm).trans
-      (congrArg (·.At p) (bytesOf_i64_eq_bytes64 xs))).symm
-  · intro hm; rw [← hm]; exact array64_bytes p xs hfit
+public section
+export LeanQbe.T.Examples.Crypto.Curve25519 (bytes_to_words64 array64_eq_bytes_pred)
+end
 
 theorem eq_At_to_array64 {p : BitVec 64} {bs : List UInt8} (k : Nat)
     (hk : 8 * k ≤ 2 ^ 64) (hlen : bs.length = 8 * k) :
     ∃ xs : List (BitVec 64),
       xs.length = k ∧ limbsVal xs = leBytesToNat bs ∧ Eq (bs.At p) = array64 p xs := by
-  obtain ⟨xs, hxs, hbx⟩ := bytes_to_words64 k bs hlen
-  refine ⟨xs, hxs, ?_, ?_⟩
-  · rw [← hbx, leBytesToNat_bytes64]
-  · rw [array64_eq_bytes_pred p xs (hxs ▸ hk), hbx]
+  simpa only [leBytesToNat_eq_littleEndian] using
+    Curve25519.eq_At_to_array64_littleEndian (p := p) k hk hlen
 
 theorem eq_At_to_array64_4 {p : BitVec 64} {bs : List UInt8} (h : bs.length = 32) :
     ∃ xs : List (BitVec 64),
@@ -1041,7 +987,7 @@ theorem stepFeSqr {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 6
       limbsVal [r0, r1, r2, r3] < p25519 →
       wp Γ Q X (k (r0, r1, r2, r3, ())) m) :
     wp Γ Q X (@Expr.call Val Cont rs "fe_sqr" [i64, i64, i64, i64] [i64, i64, i64, i64]
-      (Arg.var a0, Arg.var a1, Arg.var a2, Arg.var a3, ()) k) m := by
+      (Arg.var a0, Arg.var a1, Arg.var a2, Arg.var a3, ()) k .auto) m := by
   refine wp_call_of_spec _ k (hSqr _ m _ X fun r0 r1 r2 r3 hr hlt => ?_)
   exact hk r0 r1 r2 r3 hr hlt
 
@@ -1053,7 +999,8 @@ private theorem stepFeSqrN {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {
       limbsVal [r0, r1, r2, r3] < p25519 →
       wp Γ Q X (k (r0, r1, r2, r3, ())) m) :
     wp Γ Q X (@Expr.call Val Cont rs "fe_sqr_n" [i64, i64, i64, i64, i64] [i64, i64, i64, i64]
-      (Arg.var a0, Arg.var a1, Arg.var a2, Arg.var a3, Arg.imm (BitVec.ofNat 64 n), ()) k) m := by
+      (Arg.var a0, Arg.var a1, Arg.var a2, Arg.var a3, Arg.imm (BitVec.ofNat 64 n), ())
+      k .auto) m := by
   refine wp_call_of_spec _ k (hSqrN _ m _ X
     ⟨by simpa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn64] using hn,
      fun r0 r1 r2 r3 hr hlt => ?_⟩)
@@ -1119,7 +1066,7 @@ private theorem stepFeInv {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m
       tmpMem4 tmp R m' →
       wp Γ Q X (k (r0, r1, r2, r3, ())) m') :
     wp Γ Q X (@Expr.call Val Cont rs "fe_inv" [i64, i64, i64, i64, i64] [i64, i64, i64, i64]
-      (Arg.var tmp, Arg.var z0, Arg.var z1, Arg.var z2, Arg.var z3, ()) k) m := by
+      (Arg.var tmp, Arg.var z0, Arg.var z1, Arg.var z2, Arg.var z3, ()) k .auto) m := by
   rcases htmp with ⟨tmp0, hlen, hm⟩
   refine wp_call_of_spec _ k (hInv _ m _ X
     ⟨tmp0, R, hlen, hm, fun r0 r1 r2 r3 tmp1 m' h1 hr hlt hm' => ?_⟩)
