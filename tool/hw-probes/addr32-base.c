@@ -5,8 +5,8 @@
 
    Why it exists: Intel SDE 10.13.1 gets this wrong for `lzcnt`, `tzcnt`, the SHA instructions and
    EVEX-encoded instructions when the operand is a base register alone with a zero displacement
-  . An AMD processor runs the legacy cases correctly; the EVEX case needs a processor
-   with AVX-512.
+   (sde-67-base/REPORT.md). An AMD processor runs the legacy cases correctly; the EVEX case needs
+   a processor with AVX-512.
 
    Each case runs in a child process. Exit status: 0 if every supported case truncates.
    Build: cc -O0 -o addr32 addr32-base.c */

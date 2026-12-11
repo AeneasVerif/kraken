@@ -123,7 +123,8 @@ Known disagreements that are not findings about Kraken or the model (2026-12-10)
   a zero displacement. If the register's upper half is nonzero, SDE crashes or reads the wrong
   address, so `hw-diff.py --sde` reports a false `KRAKEN!=HW` and `SPEC!=HW` (about one test in
   4,000). Other instructions and operand shapes are correct, and an AMD processor truncates as the
-  SDM says. Probe: `tool/hw-probes/addr32-base.c`.
+  SDM says. Probe: `tool/hw-probes/addr32-base.c`; report and reproducers for Intel:
+  `tool/hw-probes/sde-67-base/`.
 - **Misaligned legacy SHA operands complete on an AMD processor** (open). `sha256msg1`,
   `sha256msg2` and `sha256rnds2` with a memory operand that is not 16-byte aligned complete, where
   the SDM, the model and Kraken raise #GP; `paddd` and `pshufb` fault there as expected. Kraken is
