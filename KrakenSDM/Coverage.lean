@@ -89,9 +89,9 @@ def opCoverage : List (Name × Coverage) :=
    (`btc, .proved), (`xchg, .proved), (`rorx, .proved), (`shlx, .proved),
    (`shrx, .proved), (`sarx, .proved), (`cld, .proved),
    (`std, .proved), (`jcc, .proved),
-   -- `jrcxz` (kraken#255): not encoded yet. Its forms are `JRCXZ`/`JECXZ` (`E3 cb`, chosen by
-   -- address size).
-   (`jrcxz, .unmapped),
+   -- `jrcxz` (kraken#255): `JRCXZ_RELBRb` (`E3 cb`) and, at a 32-bit address size,
+   -- `JECXZ_RELBRb_1` (`67 E3 cb`). `jcxz` (16-bit address size) has no 64-bit-mode encoding.
+   (`jrcxz, .proved),
    (`jmp, .proved), (`call, .proved), (`ret, .proved),
    -- `nop`: interim spec `interim/NOP.xml` (intel/SDM#11), proved for 1 to 11 bytes. `nop 0` (no
    -- bytes) and `nop n` for n ≥ 12 (several instructions) are not one instruction, and the encoder
@@ -172,6 +172,7 @@ def opProved : (w : Width) → Operation w → Bool
     (w == .W32 || w == .W64) && src.inScope
   | w, .imul dst src1 src2 => w != .W8 && imulShape dst src1 src2
   | _, .jcc _ _ => true
+  | _, .jrcxz _ => true
   | _, .jmp (.rel _) => true
   | _, .call (.rel _) => true
   | _, .jmp (.reg _) => true
@@ -343,6 +344,8 @@ none (an absolute address, or an index alone), with or without an index, or `rip
   an assembler encodes without APX), with any constant as the immediate; with a memory operand also
   at a 32-bit address size (`67`), every operand `AddrExpr.inScope32` admits;
 - `jcc` to any label;
+- `jrcxz` to any label, and `jecxz` (a 32-bit address size, `67`); only a `rel8` form exists, so
+  the encoder accepts only a label in its range;
 - `jmp` and `call` to a relative target (any constant), through a register, or through a memory operand in scope; through memory
   also at a 32-bit address size (`67`), every operand `AddrExpr.inScope32` admits;
 - `ret`;
@@ -436,6 +439,7 @@ def _root_.Instr.proved : Instr → Bool
   | .regular .W64 w op => opProved w op
   | .avx .W64 w op => avxProved w op
   | .regular .W32 _ (.movs rep) | .regular .W32 _ (.stos rep) => !rep
+  | .regular .W32 _ (.jrcxz _) => true
   | .regular .W32 _ (.inc d) | .regular .W32 _ (.dec d) | .regular .W32 _ (.neg d)
   | .regular .W32 _ (.not d) => memInScope32 d.mem?
   | .regular .W32 _ (.mov dst src) => memInScope32 (memOf? dst src)

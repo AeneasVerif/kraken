@@ -625,8 +625,25 @@ where
       return .regular aw w (if (← rndBool) then .movs rep else .stos rep)
     | 8 => rndBits
     | _ =>
+      if (← (rnd 3 : R Nat)) == 0 then
+        -- `jrcxz` (`E3 cb`) or, at a 32-bit address size, `jecxz` (`67 E3 cb`): `rel8` only, so
+        -- targets near either end of its range and beyond it (`placeJrcxz` chooses `rcx`).
+        let _ ← rndConst (Int64.ofInt (← rndRel8)) .branch
+        let aw := if (← rndBool) then Width.W32 else .W64
+        return .regular aw .W64 (.jrcxz "L0")
       let _ ← rndConst (Int64.ofInt (← rndRel)) .branch
       return .regular .W64 .W64 (.jcc (← rndCond) "L0")
+  /-- A `rel8` branch offset: in range (half of the time within 4 of either end), or out of it by
+  16 to 23 at either end, more than an instruction's length, as `encodingLines` needs. -/
+  rndRel8 : R Int := do
+    match ← (rnd 4 : R Nat) with
+    | 0 => pure ((← rnd 256 : Nat) - 128)
+    | 1 =>
+      let d : Nat ← rnd 4
+      pure (if (← rndBool) then 127 - (d : Int) else -128 + (d : Int))
+    | _ =>
+      let d : Nat ← rnd 8
+      pure (if (← rndBool) then 143 + (d : Int) else -144 - (d : Int))
   /-- `tzcnt`, `lzcnt`, `popcnt`, `bsr`, `btc` and `xchg`; widths an assembler rejects are generated
   too. `btc`'s register bit offset into memory is chosen by `placeBitOffset`. -/
   rndBits : StateT Slots R Instr := do
@@ -880,6 +897,20 @@ def placeString (i : Instr) (s : MachineData) : R MachineData := do
   let rdi := (← upper) + memBase + BitVec.ofNat 64 (← rnd memSize)
   return { s with regs := (s.regs.set64 .rsi rsi).set64 .rdi rdi }
 
+/-- Give `jrcxz`/`jecxz` an `rcx` that is often zero, so that both outcomes are seen: zero, zero in
+the low 32 bits only (taken by `jecxz` but not `jrcxz`), nonzero only in the low 32 bits, or
+random. -/
+def placeJrcxz (i : Instr) (s : MachineData) : R MachineData := do
+  let .regular _ _ (.jrcxz _) := i | return s
+  let hi := BitVec.ofNat 64 ((1 + (← rnd (2 ^ 32 - 1))) * 2 ^ 32)
+  let lo := BitVec.ofNat 64 (1 + (← rnd (2 ^ 32 - 1)))
+  let rcx ← match ← (rnd 4 : R Nat) with
+    | 0 => pure 0
+    | 1 => pure hi
+    | 2 => pure lo
+    | _ => pure (s.regs.get64 .rcx)
+  return { s with regs := s.regs.set64 .rcx rcx }
+
 /-- For `btc` into memory with a register bit offset (bit-string addressing, `Calculate_Bit_Offset`):
 most of the time, choose the offset so that the word it selects lies in the data memory. The
 offset may be negative or large: half of the time the base register is moved away by up to the
@@ -965,7 +996,7 @@ def placeDivide (i : Instr) (val : Val) (upper : BitVec 64) (s : MachineData) : 
 
 /-- A random starting state for `i` placed at `pc` with `len` bytes. -/
 def rndStateFor (i : Instr) (val : Val) (pc : BitVec 64) (len : Nat) : R MachineData := do
-  let s ← placeString i (← placeStack i (← rndState))
+  let s ← placeJrcxz i (← placeString i (← placeStack i (← rndState)))
   let s ← placeMemory i val s
   let s ← placeBitOffset i val (pc + BitVec.ofNat 64 len) s
   let s ← placeDivide i val (pc + BitVec.ofNat 64 len) s

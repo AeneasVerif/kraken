@@ -661,6 +661,18 @@ theorem isEncodable_jcc (w : Width) (cc : CondCode) (l : Label) (val : Val) :
     (Instr.regular .W64 w (.jcc cc l)).isEncodable val =
       fitsSigned 32 (val (relTo l)).toInt := rfl
 
+theorem rows_jrcxz (w : Width) (l : Label) (val : Val) :
+    rows (.regular .W64 w (.jrcxz l)) val = jrcxzRows .JRCXZ_RELBRb (val (relTo l)) := rfl
+theorem inScope_jrcxz (w : Width) (l : Label) : (Instr.regular .W64 w (.jrcxz l)).inScope = true := rfl
+theorem isEncodable_jrcxz (w : Width) (l : Label) (val : Val) :
+    (Instr.regular .W64 w (.jrcxz l)).isEncodable val = fitsSigned 8 (val (relTo l)).toInt := rfl
+theorem rows_jrcxz32 (w : Width) (l : Label) (val : Val) :
+    rows (.regular .W32 w (.jrcxz l)) val =
+      (jrcxzRows .JECXZ_RELBRb_1 (val (relTo l))).map (·.withAsz true) := rfl
+theorem inScope_jrcxz32 (w : Width) (l : Label) : (Instr.regular .W32 w (.jrcxz l)).inScope = true := rfl
+theorem isEncodable_jrcxz32 (w : Width) (l : Label) (val : Val) :
+    (Instr.regular .W32 w (.jrcxz l)).isEncodable val = fitsSigned 8 (val (relTo l)).toInt := rfl
+
 theorem rows_test (w : Width) (a : RegOrMem w) (b : Operand w) (val : Val) :
     rows (.regular .W64 w (.test a b)) val = testRows val w a b := rfl
 theorem inScope_test (w : Width) (a : RegOrMem w) (b : Operand w) :
@@ -904,6 +916,28 @@ theorem jcc_encodable (w : Width) (cc : CondCode) (l : Label) (val : Val) :
     simp only [fitsSigned, decide_eq_true_eq]; omega
   by_cases hs : fitsSigned 8 rel.toInt = true <;> by_cases hn : fitsSigned 32 rel.toInt = true <;>
     simp [hs, hn, hrow] at * <;> simp_all
+
+/-- `jrcxzRows` gives an encoding exactly when the displacement fits in 8 bits. -/
+theorem jrcxzRows_any (form : FormName) (rel : Int64) (val : Val) :
+    ((jrcxzRows form rel).any fun r => (r.encode val false).isSome) = fitsSigned 8 rel.toInt := by
+  have hrow : ∀ (bs : List UInt8), ((row0 form [.imm bs]).encode val false).isSome = true := by
+    intro bs
+    rw [row0_encode_isSome _ _ _ (by simp), rexInfo_imm]; rfl
+  simp only [jrcxzRows]
+  by_cases hs : fitsSigned 8 rel.toInt = true <;> simp [hs, hrow]
+
+theorem jrcxz_encodable (w : Width) (l : Label) (val : Val) :
+    (encodings (.regular .W64 w (.jrcxz l)) val).isEmpty =
+      !((Instr.regular .W64 w (.jrcxz l)).inScope && (Instr.regular .W64 w (.jrcxz l)).isEncodable val) := by
+  rw [encodings_isEmpty, rows_jrcxz, inScope_jrcxz, isEncodable_jrcxz, jrcxzRows_any, Bool.true_and]
+
+theorem jrcxz32_encodable (w : Width) (l : Label) (val : Val) :
+    (encodings (.regular .W32 w (.jrcxz l)) val).isEmpty =
+      !((Instr.regular .W32 w (.jrcxz l)).inScope && (Instr.regular .W32 w (.jrcxz l)).isEncodable val) := by
+  rw [encodings_isEmpty, rows_jrcxz32, inScope_jrcxz32, isEncodable_jrcxz32, Bool.true_and,
+    List.any_map]
+  simp only [Function.comp_def, Row.encode_withAsz_isSome]
+  rw [jrcxzRows_any]
 
 /-- `Instr.isEncodable` of an SSE `op xmm, xmm/m128` with one form each way (`psRows`). -/
 def psOk (val : Val) : (aw : AvxWidth) → AvxDst aw → AvxRegOrMem aw → Bool
@@ -2496,6 +2530,7 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
       case movs rep | stos rep =>
         rw [encodings_isEmpty]
         cases rep <;> cases w <;> rfl
+      case jrcxz => exact jrcxz32_encodable _ _ _
       case inc d =>
         exact encodings32_isEmpty _ (.regular .W64 w (.inc d)) d.mem? val rfl rfl rfl (inScope_of_memInScope32 d)
           (un_encodable .inc _ _ _ _ (fun _ => rfl) rfl rfl)
@@ -2671,6 +2706,7 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
     case rcl => exact shift_encodable .rcl _ _ _ _ _ (fun _ => rfl) rfl rfl
     case rcr => exact shift_encodable .rcr _ _ _ _ _ (fun _ => rfl) rfl rfl
     case jcc => exact jcc_encodable _ _ _ _
+    case jrcxz => exact jrcxz_encodable _ _ _
     case mov => exact mov_encodable _ _ _ _
     case movsx w' _ _ => exact movx_encodable true _ w' _ _ _ _ (fun _ => rfl) rfl (by cases w <;> cases w' <;> rfl)
     case movzx w' _ _ => exact movx_encodable false _ w' _ _ _ _ (fun _ => rfl) rfl (by cases w <;> cases w' <;> rfl)

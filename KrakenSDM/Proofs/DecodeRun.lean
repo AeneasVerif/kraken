@@ -1445,6 +1445,22 @@ theorem jcc_rows_ok (cc : CondCode) (rel : Int64) : ∀ r ∈ jccRows cc rel, r.
   simp only [jccRows, List.mem_append] at hr
   rcases hr with hr | hr <;> split at hr <;> simp at hr <;> subst hr <;> cases cc <;> rowOk
 
+theorem jrcxz_rows_ok (rel : Int64) : ∀ r ∈ jrcxzRows .JRCXZ_RELBRb rel, r.Ok := by
+  intro r hr
+  simp only [jrcxzRows] at hr
+  split at hr <;> simp at hr; subst hr; rowOk
+
+theorem jecxz_rows_ok (rel : Int64) : ∀ r ∈ jrcxzRows .JECXZ_RELBRb_1 rel, r.Ok := by
+  intro r hr
+  simp only [jrcxzRows] at hr
+  split at hr <;> simp at hr; subst hr; rowOk
+
+/-- The rows of `jecxz`: those of `JECXZ_RELBRb_1` with a `67`. -/
+theorem jrcxz_rows_ok32 (rel : Int64) : ∀ r ∈ (jrcxzRows .JECXZ_RELBRb_1 rel).map (·.withAsz true), r.OkA := by
+  intro r hr
+  obtain ⟨r₀, h₀, rfl⟩ := List.mem_map.mp hr
+  exact Row.Ok.okA_withAsz (jecxz_rows_ok rel r₀ h₀) true
+
 theorem paddd_rows_ok (aw : AvxWidth) (dst : AvxDst aw) (src : AvxRegOrMem aw) : ∀ r ∈ padddRows aw dst src, r.Ok := by
   intro r hr
   rcases aw with _ | _ | _ <;> rcases dst with (d | d | d) | m <;> simp only [padddRows] at hr
@@ -1825,6 +1841,7 @@ theorem rows_ok64_regular (w : Width) (op : Operation w) (val : Val) (hi : op.ve
   case rcl => exact shift_rows_ok .rcl (by simp) _ _ _ _
   case rcr => exact shift_rows_ok .rcr (by simp) _ _ _ _
   case jcc => exact jcc_rows_ok _ _
+  case jrcxz => exact jrcxz_rows_ok _
   case mov => exact mov_rows_ok _ _ _ _
   case movsx => exact movx_rows_ok true _ _ _ _
   case movzx => exact movx_rows_ok false _ _ _ _
@@ -1906,6 +1923,7 @@ theorem rows_ok32 (i : Instr) (val : Val) (hi : i.addr64 = false) (hl : i.legacy
     cases op
     case movs rep => exact string_rows_ok32 true rep w
     case stos rep => exact string_rows_ok32 false rep w
+    case jrcxz => exact jrcxz_rows_ok32 _
     case inc d => exact rows32_ok _ _ (rows_ok64_regular w (.inc d) val rfl)
     case dec d => exact rows32_ok _ _ (rows_ok64_regular w (.dec d) val rfl)
     case neg d => exact rows32_ok _ _ (rows_ok64_regular w (.neg d) val rfl)

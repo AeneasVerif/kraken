@@ -1617,6 +1617,13 @@ def jccRows (cc : CondCode) (rel : Int64) : List Row :=
   let near := if fitsSigned 32 disp then [row0 cc.jccForm32 [.imm (leBytes 4 (disp % 2 ^ 32).toNat)]] else []
   short ++ near
 
+/-- The rows for `jrcxz label` with the form `form` (`JRCXZ_RELBRb`, or `JECXZ_RELBRb_1` for
+`jecxz`, which the caller gives a `67`), where `rel` is the label's offset from the end of the
+instruction: `E3 cb`, only if it fits, since there is no `rel32` form. -/
+def jrcxzRows (form : FormName) (rel : Int64) : List Row :=
+  let disp := rel.toInt
+  if fitsSigned 8 disp then [row0 form [.imm (leBytes 1 (disp % 256).toNat)]] else []
+
 /-- The rows for `push src`, at 64 or 16 bits: `50+r` and `FF /6` for a register, `FF /6` for
 memory, and `6A ib` (if the value fits) and `68 iz` for an immediate (at 64 bits a sign-extended
 32-bit value). The forms default to operand size 64, so `row` gives them no `REX.W`. -/
@@ -1776,6 +1783,7 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .regular .W64 w (.rcl dst count) => shiftRows .rcl val w dst count
   | .regular .W64 w (.rcr dst count) => shiftRows .rcr val w dst count
   | .regular .W64 _ (.jcc cc l) => jccRows cc (val (relTo l))
+  | .regular .W64 _ (.jrcxz l) => jrcxzRows .JRCXZ_RELBRb (val (relTo l))
   | .regular .W64 w (.push src) => pushRows val w src
   | .regular .W64 w (.pop dst) => popRows w dst
   | .regular .W64 _ (.jmp t) => branchRows val false t
@@ -1786,6 +1794,7 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .regular .W64 w (.stos rep) => stringRows false rep w
   | .regular .W32 w (.movs rep) => (stringRows true rep w).map (·.withAsz true)
   | .regular .W32 w (.stos rep) => (stringRows false rep w).map (·.withAsz true)
+  | .regular .W32 _ (.jrcxz l) => (jrcxzRows .JECXZ_RELBRb_1 (val (relTo l))).map (·.withAsz true)
   | .regular .W32 w (.inc d) => rows32 d.mem? (unRows .inc w d)
   | .regular .W32 w (.dec d) => rows32 d.mem? (unRows .dec w d)
   | .regular .W32 w (.neg d) => rows32 d.mem? (unRows .neg w d)

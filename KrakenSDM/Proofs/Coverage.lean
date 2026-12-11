@@ -18,6 +18,7 @@ public import KrakenSDM.Proofs.Flag
 public import KrakenSDM.Proofs.Imul2
 public import KrakenSDM.Proofs.Div
 public import KrakenSDM.Proofs.Jcc
+public import KrakenSDM.Proofs.Jrcxz
 public import KrakenSDM.Proofs.Pop
 public import KrakenSDM.Proofs.Push
 public import KrakenSDM.Proofs.Setcc
@@ -963,6 +964,11 @@ theorem string32_proved (movs : Bool) (w : Width) :
     MatchesSDM (.regular .W32 w (strOp movs false)) ∧ Placeable (.regular .W32 w (strOp movs false)) :=
   ⟨str32_matches movs w, str32_placeable movs false w⟩
 
+/-- `jrcxz` (address size 64) and `jecxz` (address size 32, `67`) to any label. -/
+theorem jrcxz_proved (a32 : Bool) (w : Width) (l : Label) :
+    MatchesSDM (.regular (aW a32) w (.jrcxz l)) ∧ Placeable (.regular (aW a32) w (.jrcxz l)) :=
+  ⟨jrcxz_matches a32 w l, jrcxz_placeable a32 w l⟩
+
 /-- Everything `Instr.proved` admits has `MatchesSDM` and `Placeable`. Each case is the theorem for
 its constructor. `kraken_matches_sdm` (`Proofs/Headline.lean`) derives the headline from it. -/
 theorem proved_matches (i : Instr) (h : i.proved) : MatchesSDM i ∧ Placeable i := by
@@ -972,6 +978,7 @@ theorem proved_matches (i : Instr) (h : i.proved) : MatchesSDM i ∧ Placeable i
       cases op
       case movs rep => cases rep; exact string32_proved true w; exact absurd h Bool.false_ne_true
       case stos rep => cases rep; exact string32_proved false w; exact absurd h Bool.false_ne_true
+      case jrcxz l => exact jrcxz_proved true w l
       case inc => exact un32_proved .inc _ _
       case dec => exact un32_proved .dec _ _
       case neg => exact un32_proved .neg _ _
@@ -1086,6 +1093,7 @@ theorem proved_matches (i : Instr) (h : i.proved) : MatchesSDM i ∧ Placeable i
       simp only [Bool.and_eq_true] at h
       exact imul_proved _ _ _ _ (fun e => by subst e; exact absurd h.1 (by decide)) h.2
     case jcc => exact ⟨jcc_matches _ _ _, jcc_placeable _ _ _⟩
+    case jrcxz l => exact jrcxz_proved false w l
     case jmp => exact jmp_proved _ _
     case call => exact call_proved _ _
     case ret => exact ⟨ret_matches _, ret_placeable _⟩
