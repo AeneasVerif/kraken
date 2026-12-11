@@ -55,7 +55,7 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Src.ValidateExt LeanQbe.T.Examples.Cpc.Che
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec.ValidateExt LeanQbe.T.Examples.Cpc.CheckCore.Spec.Rules
 open LeanQbe.T.Examples.Cpc.CheckCore.Proofs LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC CpcWpKit
 
 /-! ## 1. Pure `PROB.DT`, `RawDagCtx`, `BitVec`, & Call/Load Helpers -/
 

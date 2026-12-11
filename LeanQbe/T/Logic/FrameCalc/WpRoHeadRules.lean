@@ -27,7 +27,7 @@ Pure, zero-`meta` (`<= std3`, `0` ISA imports) single-step `wpRo` head lemmas fo
 * `.call` & `.callTable` (`head_wpRo_call`, `head_wpRo_call_ret`, `head_wpRo_callTable`,
   `head_wpRo_callTable_hasTable`, `head_wpRo_callTable_ret`).
 * `.stackalloc` (`head_wpRo_stackalloc`, `head_wpRo_stackalloc_tail`,
-  `head_wpRo_stackalloc_roDisj`).
+  `head_wpRo_stackalloc_direct`).
 * Control flow & groups (`head_wpRo_jnz`, `head_wpRo_jump`, `head_wpRo_ret`, `head_wpRo_exit`,
   `wpRo_unroll_group`, `wpRo_join_group`).
 -/
@@ -246,20 +246,20 @@ theorem head_wpRo_disj_symm {m₁ m₂ : Mem 64} (h : m₁.inter m₂ = ∅) : m
   disjoint_symm h
 
 theorem storeMem_roDisj_of {m r : Mem 64} (hdisj : m.inter r = ∅)
-    {t : Ty} {a : BitVec 64} {v : Val t} (hok : storeOk m t a) :
+    {t : Ty} {a : BitVec 64} (v : Val t) (hok : storeOk m t a) :
     (storeMem m t a v).inter r = ∅ :=
   storeMem_inter_eq_empty_of_disjoint hdisj hok
 
 /-- Propagate `m.inter r = ∅` across byte-aligned `Mem.storeInt` updates (for preserving
 `m'.inter ro.mem = ∅` across mutable stores in `C0StepperTactics`). -/
-theorem storeInt_bits_inter_eq_empty {m r : Mem 64} {n k : Nat} {a : BitVec 64} {v : BitVec n}
+theorem storeInt_bits_inter_eq_empty {m r : Mem 64} {n k : Nat} {a : BitVec 64} (v : BitVec n)
     (hn : n = 8 * k) (hdisj : m.inter r = ∅) (hok : storeOk m (.bits n) a) :
     (Mem.storeInt m a k v.toInt).inter r = ∅ := by
   rw [← FC.C0Stepper.storeMem_bits_eq hn]
   exact storeMem_inter_eq_empty_of_disjoint hdisj hok
 
 theorem storeInt_float_inter_eq_empty {m r : Mem 64} {f : Fmt} {k : Nat} {a : BitVec 64}
-    {v : BitVec f.width} (hf : f.width = 8 * k) (hdisj : m.inter r = ∅)
+    (v : BitVec f.width) (hf : f.width = 8 * k) (hdisj : m.inter r = ∅)
     (hok : storeOk m (.float f) a) :
     (Mem.storeInt m a k v.toInt).inter r = ∅ := by
   rw [← FC.C0Stepper.storeMem_float_eq hf]
@@ -343,7 +343,7 @@ theorem head_wpRo_stackalloc {ts : List Ty} {size align : Nat}
     {body : Val i64 → Cont ts → Expr Val Cont rs} {k : Tup Val ts → Expr Val Cont rs}
     {H : Mem 64 → Prop} (hm : H m) (hok : StackAllocOk size align)
     (hbody : ∀ (p : BitVec 64) (bs : List UInt8),
-      aligned p align → bs.length = size →
+      aligned p align → bs.length = size → (bs.At p).inter ro.mem = ∅ →
       ∀ m_all, (H ⋆ bytes p bs) m_all →
       ∀ (done : Cont ts),
         (∀ res m_out, (∃ m', (Eq m' ⋆ region p size) m_out ∧ wpRo ro Γ Q X (k res) m') →
@@ -352,10 +352,10 @@ theorem head_wpRo_stackalloc {ts : List Ty} {size align : Nat}
           (fun f cs xs => X f cs xs ⋆ region p size)
           (body p done) m_all) :
     WR (.stackalloc size align body k) := by
-  refine ⟨hok, fun p bs hal hlen _hdisj m_all hm_eq done hdone => ?_⟩
+  refine ⟨hok, fun p bs hal hlen hdisj m_all hm_eq done hdone => ?_⟩
   have hm_H : (H ⋆ bytes p bs) m_all :=
     Std.ExtHashMap.sep_mono (fun _ h => h ▸ hm) (fun _ h => h) hm_eq
-  exact hbody p bs hal hlen m_all hm_H done hdone
+  exact hbody p bs hal hlen hdisj m_all hm_H done hdone
 
 theorem head_wpRo_stackalloc_tail {ts : List Ty} {size align : Nat}
     {body : Val i64 → Cont ts → Expr Val Cont rs} {retK : Tup Val ts → Tup (Arg Val) rs}
@@ -363,7 +363,7 @@ theorem head_wpRo_stackalloc_tail {ts : List Ty} {size align : Nat}
     (hm : H m) (hks : (fun r m' => Q (vals (retK r)) m') = outQ)
     (hok : StackAllocOk size align)
     (hbody : ∀ (p : BitVec 64) (bs : List UInt8),
-      aligned p align → bs.length = size →
+      aligned p align → bs.length = size → (bs.At p).inter ro.mem = ∅ →
       ∀ m_all, (H ⋆ bytes p bs) m_all →
       ∀ (done : Cont ts),
         (∀ res m_out, (∃ m', (Eq m' ⋆ region p size) m_out ∧ outQ res m') →
@@ -376,12 +376,12 @@ theorem head_wpRo_stackalloc_tail {ts : List Ty} {size align : Nat}
   exact head_wpRo_stackalloc hm hok hbody
 
 /-- Direct `stackalloc` stepper rule without requiring an explicit heap summary `H`: keeps
-`(Eq m ⋆ bytes p bs) m_all` directly in context for `fsteps`. -/
+`(bs.At p).inter ro.mem = ∅` and `(Eq m ⋆ bytes p bs) m_all` directly in context for `fsteps`. -/
 theorem head_wpRo_stackalloc_direct {ts : List Ty} {size align : Nat}
     {body : Val i64 → Cont ts → Expr Val Cont rs} {k : Tup Val ts → Expr Val Cont rs}
     (hok : StackAllocOk size align)
     (hbody : ∀ (p : BitVec 64) (bs : List UInt8),
-      aligned p align → bs.length = size →
+      aligned p align → bs.length = size → (bs.At p).inter ro.mem = ∅ →
       ∀ m_all, (Eq m ⋆ bytes p bs) m_all →
       ∀ (done : Cont ts),
         (∀ res m_out, (∃ m', (Eq m' ⋆ region p size) m_out ∧ wpRo ro Γ Q X (k res) m') →
@@ -390,7 +390,7 @@ theorem head_wpRo_stackalloc_direct {ts : List Ty} {size align : Nat}
           (fun f cs xs => X f cs xs ⋆ region p size)
           (body p done) m_all) :
     WR (.stackalloc size align body k) :=
-  ⟨hok, fun p bs hal hlen _hdisj => hbody p bs hal hlen⟩
+  ⟨hok, hbody⟩
 
 /-- Unroll a non-recursive single-block `.group` in `wpRo` (mirroring `wp_unroll_group`). -/
 theorem wpRo_unroll_group {ts : List Ty}
