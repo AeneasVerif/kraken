@@ -269,6 +269,31 @@ gate_conflicts() {
   return "$rc"
 }
 
+gate_olean_bloat() {
+  local scope_mode="${1:-full}"
+  local ratchet_mb="${LEANQBE_PRIV_RATCHET_MB:-0.0}"
+  local base_ref="${CHECK_BASE:-HEAD~1}"
+  if [ "$scope_mode" = "class0" ] || [ -z "${CHECK_BASE:-}" ]; then
+    timeout 30 python3 -B "$ROOT/scripts/audit_olean_bloat.py" \
+      --root "$ROOT" --exclude-kraken --top 0 --no-census \
+      --check-simp-bombs --fail-on-simp-bombs || return $?
+    if [ "$scope_mode" != "class0" ] && git rev-parse --verify "${base_ref}^{commit}" >/dev/null 2>&1; then
+      timeout 60 python3 -B "$ROOT/scripts/audit_olean_bloat.py" \
+        --root "$ROOT" --base "$base_ref" --top 0 --no-census \
+        --fail-on-priv-regression "$ratchet_mb" || return $?
+    fi
+    return 0
+  fi
+  local -a args=(
+    --root "$ROOT" --exclude-kraken --top 0 --no-census
+    --check-simp-bombs --fail-on-simp-bombs
+  )
+  if git rev-parse --verify "${base_ref}^{commit}" >/dev/null 2>&1; then
+    args+=(--base "$base_ref" --fail-on-priv-regression "$ratchet_mb")
+  fi
+  timeout 60 python3 -B "$ROOT/scripts/audit_olean_bloat.py" "${args[@]}"
+}
+
 run_scripts_unit_tests() {
   local no_lake="${1:-0}"
   local -a env_args=(-u CHECK_SCOPE -u CHECK_BASE PYTHONDONTWRITEBYTECODE=1)
@@ -367,6 +392,10 @@ if [ "$RESOLVED_SCOPE" = "class0" ]; then
   if [ -f "$ROOT/scripts/check_pack64_vm.py" ]; then
     launch_gate "" "Pack64VM primary switch-cliff / disasm guard failed (check_pack64_vm.py)" "$TMP/c0_gate_$((gidx++)).log" 0 \
       timeout 30 python3 -B "$ROOT/scripts/check_pack64_vm.py" --root "$ROOT"
+  fi
+  if [ -f "$ROOT/scripts/audit_olean_bloat.py" ]; then
+    launch_gate "" "simp-bomb guard failed (audit_olean_bloat.py --check-simp-bombs)" "$TMP/c0_gate_$((gidx++)).log" 0 \
+      gate_olean_bloat class0
   fi
   launch_gate "" "E1/G5 hygiene check failed" "$TMP/c0_gate_$((gidx++)).log" 0 check_e1_g5_hygiene
   launch_gate "" "merge conflict marker in changed file(s)" "$TMP/c0_gate_$((gidx++)).log" 0 gate_conflicts
@@ -580,6 +609,11 @@ fi
 if [ -f "$ROOT/scripts/check_pack64_vm.py" ]; then
   launch_gate "$step4_header" "Pack64VM primary switch-cliff / disasm guard failed (check_pack64_vm.py)" \
     "$TMP/gate_$((gidx++)).log" 0 timeout 30 python3 -B "$ROOT/scripts/check_pack64_vm.py" --root "$ROOT"
+  step4_header=""
+fi
+if [ -f "$ROOT/scripts/audit_olean_bloat.py" ]; then
+  launch_gate "$step4_header" "simp-bomb / .olean.private bloat ratchet failed (audit_olean_bloat.py)" \
+    "$TMP/gate_$((gidx++)).log" 0 gate_olean_bloat "$RESOLVED_SCOPE"
   step4_header=""
 fi
 wait_gates
