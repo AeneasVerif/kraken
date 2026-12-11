@@ -818,7 +818,7 @@ private def ordSqrPrologueProg (entryLbl bodyLbl loopLbl : Label) : Program :=
     movq %rdx, %rbp
     jmp ❰.rel (.sub (.label loopLbl) .after_current_instruction)❱
   ⸩ ++
-  [.instr (.regular .W64 .W64 (.nopalign 32 none))]
+  [.align 32 none]
 
 private abbrev ordSqrPostLoopProg (epilogueLbl : Label) : Program :=
   ordStore6RdiProg ++

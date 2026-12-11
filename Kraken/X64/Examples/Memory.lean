@@ -131,15 +131,12 @@ theorem loadOpenPremises_correct [WellFormedLayout loadOpenPremises] (v : UInt64
       (fun s s' => s'.regs.rsp = s.regs.rsp) := by
   intro s h_mem
   kprologue loadOpenPremises with s
-  have h_addr : rsp.toBitVec + BitVec.ofInt 64 (-8) = rsp.toBitVec - 8#64 := by grind
-  rw [← h_addr] at h_mem
+  have h_addr : rsp.toBitVec + 18446744073709551608#64 = rsp.toBitVec - 8#64 := by grind
   sym =>
   kstep
   case h_mem =>
     tactic =>
-      simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
-        BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
-        show Int64.toInt (-8) = -8 from rfl, BitVec.add_zero]
+      rw [h_addr]
       exact h_mem
   case h_len => exact UInt64.toBytes_length _
   tactic =>
@@ -156,27 +153,16 @@ theorem xchgSlot_correct [WellFormedLayout xchgSlot] (v : UInt64) (R : DataMem �
           Eq ((Int.toBytes 8 s.regs.rax.toBitVec.toInt).At (s.regs.rsp.toBitVec - 8#64)) ⋆ R) := by
   intro s h_mem
   kprologue xchgSlot with s
-  have h_addr : rsp.toBitVec + BitVec.ofInt 64 (-8) = rsp.toBitVec - 8#64 := by grind
+  have h_addr : rsp.toBitVec + 18446744073709551608#64 = rsp.toBitVec - 8#64 := by grind
   rw [← h_addr] at h_mem
-  have h_mem1 := Mem.storeInt_sep (rsp.toBitVec + BitVec.ofInt 64 (-8)) 8 v.toBytes R mem
+  have h_mem1 := Mem.storeInt_sep (rsp.toBitVec + 18446744073709551608#64) 8 v.toBytes R mem
     ⟨h_mem, UInt64.toBytes_length _⟩ rax.toBitVec.toInt
   sym =>
-  kstep
-  case h_mem =>
-    tactic =>
-      simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
-        BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
-        show Int64.toInt (-8) = -8 from rfl, BitVec.add_zero]
-      exact h_mem
-  case h_len => exact UInt64.toBytes_length _
   kstep
   tactic =>
   refine .done _ ⟨rfl, ?_, ?_⟩
   · exact UInt64.eq_of_toBitVec_eq (BitVec.ofInt_ofBytes_toBytes 64 8 rfl v.toBitVec)
-  · simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
-      BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
-      show Int64.toInt (-8) = -8 from rfl, BitVec.add_zero]
-    rw [← h_addr]
+  · rw [← h_addr]
     exact h_mem1
 
 def dynamicBufferSlice : Program := ⸨prog|

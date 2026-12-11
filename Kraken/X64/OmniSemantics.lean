@@ -53,7 +53,8 @@ abbrev FragmentSpec (p : Program) [WellFormedLayout p]
 abbrev CallSpec (p : Program) [WellFormedLayout p]
     (ra : Int64) (Pre : MachineData → Prop) (Post : MachineData → MachineData → Prop)
     (entry : Option Label := none)
-    (h : match entry with | none => True | some e => e ∈ Kraken.Program.labels p := by first | trivial | decide)
+    (h : match (generalizing := false) entry with
+      | none => True | some e => e ∈ Kraken.Program.labels p := by solve_entry)
     (L : Labels := p.toExecutable.labels) : Prop :=
   Kraken.CallSpec (fun e => step1 e L) p ra Pre Post entry h
 
@@ -164,7 +165,7 @@ theorem Eventually.mono_of_zeroSizePrefix {L : Labels} {p q : Program}
       dsimp only [step1, Executable.step] at hstep
       letI := L
       rw [Directives.interp_directivesAtAddress_of_zeroSizePrefix hall0,
-          Directives.interp, Effects.All] at hstep
+          Directives.interp, Kraken.Effects.All] at hstep
       exact ih ⟨s.data, s.pc⟩ hstep
 
 theorem Eventually.append_left (p₁ p₂ : Program) [layout : Kraken.WellFormedLayout (p₁ ++ p₂)]
@@ -216,17 +217,15 @@ theorem CallSpec.cast {p q : Program} [WellFormedLayout q] {L : Labels}
   subst heq; exact hs
 
 theorem FragmentSpec.append {p₁ p₂ : Program} [layout : WellFormedLayout (p₁ ++ p₂)] {L : Labels}
-    {Pre Pre₁ Pre₂ : MachineData → Prop} {Post₁ Post₂ Post : MachineData → MachineData → Prop}
+    {Pre₁ Pre₂ : MachineData → Prop} {Post₁ Post₂ Post : MachineData → MachineData → Prop}
     (hs₁ : ∀ [WellFormedLayout p₁], FragmentSpec p₁ Pre₁ Post₁ L)
     (hs₂ : ∀ [WellFormedLayout p₂], FragmentSpec p₂ Pre₂ Post₂ L)
-    (hpre : ∀ s₀, Pre s₀ → Pre₁ s₀ := by first | exact fun _ h => h | grind)
-    (hmid : ∀ s₀ s₁, Pre s₀ → Post₁ s₀ s₁ → Pre₂ s₁ := by grind)
-    (hpost : ∀ s₀ s₁ s₂, Pre s₀ → Post₁ s₀ s₁ → Post₂ s₁ s₂ → Post s₀ s₂ := by
-      first | exact fun _ s₁ _ _ h₁ h₂ => Exists.intro s₁ (And.intro h₁ h₂) | grind) :
-    FragmentSpec (p₁ ++ p₂) Pre Post L := by
+    (hmid : ∀ s₀ s₁, Pre₁ s₀ → Post₁ s₀ s₁ → Pre₂ s₁ := by grind)
+    (hpost : ∀ s₀ s₁ s₂, Pre₁ s₀ → Post₁ s₀ s₁ → Post₂ s₁ s₂ → Post s₀ s₂ := by grind) :
+    FragmentSpec (p₁ ++ p₂) Pre₁ Post L := by
   intro s₀ hp
   refine eventually_trans _ _ _ _
-    (Eventually.append_left p₁ p₂ _ _ (@hs₁ (layout.take p₁) s₀ (hpre s₀ hp))) ?_
+    (Eventually.append_left p₁ p₂ _ _ (@hs₁ (layout.take p₁) s₀ hp)) ?_
   rintro ⟨s₁, pc₁⟩ ⟨hpc₁, hp₁⟩
   have hpc₁ : pc₁ = (layout.drop p₁).start :=
     hpc₁.trans (Kraken.Program.addrOf_take_length p₁ p₂ (l := layout.toLayout))
@@ -332,6 +331,119 @@ theorem CallSpec.of_slice {p sub : Program} [layout : WellFormedLayout p] {L : L
   dsimp only at hs'
   rw [hget_sub] at hs'
   exact Eventually.append_left (pre ++ sub) post _ _ (Eventually.append_right pre sub _ _ hs')
+
+private theorem append_core_closed {p₁ p₂ : Program} [layout : WellFormedLayout (p₁ ++ p₂)]
+    {ra : Int64} {Pre Pre₁ Pre₂ : MachineData → Prop}
+    {Post₁ Post₂ Post : MachineData → MachineData → Prop}
+    (hs₁ : letI := layout.take p₁; FragmentSpec p₁ Pre₁ Post₁)
+    (hs₂ : letI := layout.drop p₁; CallSpec p₂ ra Pre₂ Post₂)
+    (hpre : ∀ s₀, Pre s₀ → Pre₁ s₀)
+    (hmid : ∀ s₀ s₁, Pre s₀ → Post₁ s₀ s₁ → Pre₂ s₁)
+    (hpost : ∀ s₀ s₁ s₂, Pre s₀ → Post₁ s₀ s₁ → Post₂ s₁ s₂ → Post s₀ s₂)
+    (h₁ : p₁.LabelClosed) (h₂ : p₂.LabelClosed) :
+    CallSpec (p₁ ++ p₂) ra Pre Post := by
+  intro s₀ hp
+  have hev₁ : Eventually (step1 (p₁ ++ p₂).toExecutable)
+      (fun st => st.pc = (letI := layout.take p₁; p₁.toExecutable.addrOf p₁.length) ∧ Post₁ s₀ st.data)
+      ⟨s₀, (layout.take p₁).start⟩ :=
+    letI := layout.take p₁
+    Eventually.append_left p₁ p₂ _ _
+      (Eventually.mono_labels (labels_append_left_subset p₁ p₂) h₁ (hs₁ s₀ (hpre s₀ hp)))
+  refine eventually_trans _ _ _ _ hev₁ ?_
+  rintro ⟨s₁, pc₁⟩ ⟨rfl, hp₁⟩
+  exact Kraken.Program.addrOf_take_length p₁ p₂ (l := layout.toLayout) ▸
+    eventually_weaken _ _ _ _
+      (fun _ ⟨hpc₂, hp₂⟩ => ⟨hpc₂, hpost s₀ s₁ _ hp hp₁ hp₂⟩)
+      (letI := layout.drop p₁
+       Eventually.append_right p₁ p₂ _ _
+         (Eventually.mono_labels (labels_append_right_subset p₁ p₂) h₂
+           (hs₂ s₁ (hmid s₀ s₁ hp hp₁))))
+
+theorem CallSpec.append_closed {p₁ p₂ : Program} [layout : WellFormedLayout (p₁ ++ p₂)]
+    {ra : Int64} {Pre Pre₁ Pre₂ : MachineData → Prop}
+    {Post₁ Post₂ Post : MachineData → MachineData → Prop}
+    (hs₁ : ∀ [WellFormedLayout p₁], FragmentSpec p₁ Pre₁ Post₁)
+    (hs₂ : ∀ [WellFormedLayout p₂], CallSpec p₂ ra Pre₂ Post₂)
+    (hpre : ∀ s₀, Pre s₀ → Pre₁ s₀ := by first | exact fun _ h => h | grind)
+    (hmid : ∀ s₀ s₁, Pre s₀ → Post₁ s₀ s₁ → Pre₂ s₁ := by grind)
+    (hpost : ∀ s₀ s₁ s₂, Pre s₀ → Post₁ s₀ s₁ → Post₂ s₁ s₂ → Post s₀ s₂ := by
+      first | exact fun _ s₁ _ _ h₁ h₂ => Exists.intro s₁ (And.intro h₁ h₂) | grind)
+    (h₁ : p₁.LabelClosed := by solve_side) (h₂ : p₂.LabelClosed := by solve_side) :
+    CallSpec (p₁ ++ p₂) ra Pre Post :=
+  append_core_closed (@hs₁ (layout.take p₁)) (@hs₂ (layout.drop p₁)) hpre hmid hpost h₁ h₂
+
+theorem FragmentSpec.append_closed {p₁ p₂ : Program} [layout : WellFormedLayout (p₁ ++ p₂)]
+    {Pre Pre₁ Pre₂ : MachineData → Prop} {Post₁ Post₂ Post : MachineData → MachineData → Prop}
+    (hs₁ : ∀ [WellFormedLayout p₁], FragmentSpec p₁ Pre₁ Post₁)
+    (hs₂ : ∀ [WellFormedLayout p₂], FragmentSpec p₂ Pre₂ Post₂)
+    (hpre : ∀ s₀, Pre s₀ → Pre₁ s₀ := by first | exact fun _ h => h | grind)
+    (hmid : ∀ s₀ s₁, Pre s₀ → Post₁ s₀ s₁ → Pre₂ s₁ := by grind)
+    (hpost : ∀ s₀ s₁ s₂, Pre s₀ → Post₁ s₀ s₁ → Post₂ s₁ s₂ → Post s₀ s₂ := by
+      first | exact fun _ s₁ _ _ h₁ h₂ => Exists.intro s₁ (And.intro h₁ h₂) | grind)
+    (h₁ : p₁.LabelClosed := by solve_side) (h₂ : p₂.LabelClosed := by solve_side) :
+    FragmentSpec (p₁ ++ p₂) Pre Post := by
+  rw [FragmentSpec, Kraken.FragmentSpec, List.length_append,
+    ← Kraken.Program.addrOf_drop p₁ p₂ p₂.length (l := layout.toLayout)]
+  exact append_core_closed (@hs₁ (layout.take p₁)) (@hs₂ (layout.drop p₁)) hpre hmid hpost h₁ h₂
+
+theorem CallSpec.cons_label_closed {lbl : Kraken.Label} {body : Program}
+    [layout : WellFormedLayout (.label lbl :: body)] {ra : Int64}
+    {Pre : MachineData → Prop} {Post : MachineData → MachineData → Prop}
+    (h : ∀ [WellFormedLayout body], CallSpec body ra Pre Post)
+    (hbound : body.LabelClosed := by solve_side) :
+    CallSpec (.label lbl :: body) ra Pre Post := by
+  intro s₀ hp
+  letI l : WellFormedLayout ([.label lbl] ++ body) := layout
+  simpa [CallSpec, Kraken.CallSpec, Kraken.Layout.size, Kraken.Layout.start, l] using
+    Eventually.append_right [.label lbl] body _ _
+      (letI := l.drop [.label lbl]
+       Eventually.mono_labels (labels_append_right_subset [.label lbl] body) hbound (@h _ s₀ hp))
+
+theorem CallSpec.of_slice_closed {p sub : Program} [layout : WellFormedLayout p]
+    {entry : Option Kraken.Label} {ra : Int64}
+    {Pre : MachineData → Prop} {Post : MachineData → MachineData → Prop}
+    {hsub : match (generalizing := false) entry with
+      | none => True | some e => e ∈ Kraken.Program.labels sub}
+    (hs : ∀ [WellFormedLayout sub], CallSpec sub ra Pre Post entry hsub)
+    (k : Nat := entry.elim 0 fun e => p.findIdx (·.isLabel e) - sub.findIdx (·.isLabel e))
+    (hdrop : (p.drop k).take sub.length = sub := by first | decide +kernel | rfl)
+    (hk : entry = none → k = 0 := by
+      intro h; first | exact (Option.some_ne_none _ h).elim | rfl | (rw [h] <;> rfl))
+    (hbound : sub.LabelClosed := by solve_side) :
+    CallSpec p ra Pre Post entry (by
+      cases entry with
+      | none => trivial
+      | some e => grind [Kraken.Program.labels, List.mem_of_mem_drop, List.mem_of_mem_take]) := by
+  cases entry with
+  | none =>
+    have hsplit : p = sub ++ p.drop sub.length := by grind [List.take_append_drop]
+    generalize p.drop sub.length = post at hsplit
+    subst hsplit
+    exact fun s₀ hpre =>
+      Eventually.append_left sub post _ _
+        (letI := layout.take sub
+         Eventually.mono_labels (labels_append_left_subset sub post) hbound (@hs _ s₀ hpre))
+  | some e =>
+    have hsplit : p = (p.take k ++ sub) ++ p.drop (k + sub.length) := by
+      grind [List.take_append_drop, List.drop_drop]
+    generalize p.take k = pre at hsplit
+    generalize p.drop (k + sub.length) = post at hsplit
+    subst hsplit
+    letI l_pm : WellFormedLayout (pre ++ sub) := layout.take (pre ++ sub)
+    letI l_sub : WellFormedLayout sub := l_pm.drop pre
+    have hsub_labels : sub.toExecutable.labels ⊆ ((pre ++ sub) ++ post).toExecutable.labels :=
+      fun lbl addr ha =>
+        labels_append_left_subset (pre ++ sub) post lbl addr
+          (labels_append_right_subset pre sub lbl addr ha)
+    intro s₀ hpre
+    obtain ⟨a, ha⟩ := Option.isSome_iff_exists.mp (label?_isSome_of_mem hsub)
+    simpa [ha, hsub_labels e a ha] using
+      Eventually.mono_of_zeroSizePrefix
+        (fun pc hpc => by
+          rw [Kraken.Program.directivesAtAddress_append_left (pre ++ sub) post pc
+            (Kraken.Program.containsAddr_append_right pre sub pc hpc)]
+          exact Kraken.Program.directivesAtAddress_append_right pre sub pc hpc)
+        (Eventually.mono_labels hsub_labels hbound (@hs l_sub s₀ hpre))
 
 @[simp, ksimp] theorem bv64_drop0_take64 (x : BitVec 64) :
     (x.drop 0).take 64 = x := by

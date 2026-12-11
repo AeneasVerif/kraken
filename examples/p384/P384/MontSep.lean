@@ -186,7 +186,7 @@ theorem step_mov_mr_owned {L : Kraken.Labels} {prog : Program} [WellFormedLayout
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, Operand.interp, RegOrMem.interp,
     MachineData.set]
-  rw [Effects.All, get_low64, reg_addr_interp]
+  rw [Kraken.Effects.All, get_low64, reg_addr_interp]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
   exact store64_bytes hbs hlen (hk _ (storeInt_bytes hbs hlen))
 
@@ -205,7 +205,7 @@ theorem step_mov_mr_add_owned {L : Kraken.Labels} {prog : Program} [WellFormedLa
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, Operand.interp, RegOrMem.interp,
     MachineData.set]
-  rw [Effects.All, get_low64, reg_addr_add_interp]
+  rw [Kraken.Effects.All, get_low64, reg_addr_add_interp]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
   exact store64_bytes hbs hlen (hk _ (storeInt_bytes hbs hlen))
 

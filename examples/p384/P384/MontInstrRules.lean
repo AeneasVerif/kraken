@@ -55,7 +55,7 @@ theorem step_xorl_self {L : Kraken.Labels} {prog : Program} [WellFormedLayout pr
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, Operand.interp, RegOrMem.interp,
-    MachineData.set, MachineData.setReg, StatusFlags.from_result, Effects.All]
+    MachineData.set, MachineData.setReg, StatusFlags.from_result, Kraken.Effects.All]
   intro _af
   rw [get_low32, set_low32, BitVec.xor_self]
   exact hk _ rfl rfl
@@ -70,7 +70,7 @@ theorem step_movl_ri {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   simpa only [Directive.interp, Instr.interp, Operation.interp, Operand.interp,
-    ConstExpr.interp!, MachineData.set, MachineData.setReg, set_low32, Effects.All] using hk
+    ConstExpr.interp!, MachineData.set, MachineData.setReg, set_low32, Kraken.Effects.All] using hk
 
 theorem step_addl_rr {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {dst src : Reg64}
     (hd : prog[k]? = some (.instr (.regular .W64 .W32
@@ -87,7 +87,7 @@ theorem step_addl_rr {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, Operand.interp, RegOrMem.interp,
-    MachineData.set, MachineData.setReg, StatusFlags.from_result, Effects.All]
+    MachineData.set, MachineData.setReg, StatusFlags.from_result, Kraken.Effects.All]
   rw [get_low32, get_low32, set_low32]
   exact hk _ _ _ rfl (add32_cf_eq _ _)
 
@@ -102,13 +102,13 @@ theorem step_shlq_32 {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, RegOrMem.interp,
-    ShiftCountExpr.interpMasked, ShiftCountExpr.interp, ConstExpr.interp!, Effects.All]
+    ShiftCountExpr.interpMasked, ShiftCountExpr.interp, ConstExpr.interp!, Kraken.Effects.All]
   rw [get_low64]
   have hcnt : ((32 : Int64).toBitVec.take 8).toNat &&& 0x3f = 32 := by decide
   simp only [hcnt, Width.bits, beq_iff_eq, OfNat.ofNat_ne_zero, ↓reduceIte,
-    Nat.reduceLT, Nat.reduceEqDiff, Effects.All]
+    Nat.reduceLT, Nat.reduceEqDiff, Kraken.Effects.All]
   intro _af _of
-  dsimp only [MachineData.set, MachineData.setReg, set_low64, Effects.All]
+  dsimp only [MachineData.set, MachineData.setReg, set_low64, Kraken.Effects.All]
   exact hk _
 
 theorem step_shrq_32 {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {dst : Reg64}
@@ -122,13 +122,13 @@ theorem step_shrq_32 {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, RegOrMem.interp,
-    ShiftCountExpr.interpMasked, ShiftCountExpr.interp, ConstExpr.interp!, Effects.All]
+    ShiftCountExpr.interpMasked, ShiftCountExpr.interp, ConstExpr.interp!, Kraken.Effects.All]
   rw [get_low64]
   have hcnt : ((32 : Int64).toBitVec.take 8).toNat &&& 0x3f = 32 := by decide
   simp only [hcnt, Width.bits, beq_iff_eq, OfNat.ofNat_ne_zero, ↓reduceIte,
-    Nat.reduceLT, Nat.reduceEqDiff, Effects.All]
+    Nat.reduceLT, Nat.reduceEqDiff, Kraken.Effects.All]
   intro _af _of
-  dsimp only [MachineData.set, MachineData.setReg, set_low64, Effects.All]
+  dsimp only [MachineData.set, MachineData.setReg, set_low64, Kraken.Effects.All]
   exact hk _
 
 theorem step_rorxq_32 {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {dst src : Reg64}
@@ -141,7 +141,7 @@ theorem step_rorxq_32 {L : Kraken.Labels} {prog : Program} [WellFormedLayout pro
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, RegOrMem.interp,
-    ConstExpr.interp!, MachineData.setReg, Effects.All]
+    ConstExpr.interp!, MachineData.setReg, Kraken.Effects.All]
   rw [get_low64, set_low64]
   have hcnt : ((Int64.toBitVec 32).take 8).toNat &&& 0x3f = 32 := by decide
   rw [hcnt]
@@ -157,7 +157,7 @@ theorem step_lea_idx1 {L : Kraken.Labels} {prog : Program} [WellFormedLayout pro
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, AddrExpr.interp,
-    ConstExpr.interp!, MachineData.setReg, Width.bytes, Width.bits, Effects.All]
+    ConstExpr.interp!, MachineData.setReg, Width.bytes, Width.bits, Kraken.Effects.All]
   rw [bv64_toAddressSize64, bv64_toAddressSize64, set_low64]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
   have haddr : BitVec.ofInt 64 ((s.regs.get64 base).signed + (s.regs.get64 idx).signed * ((1 : ℕ) : ℤ) +
@@ -181,7 +181,7 @@ theorem step_setc_low8 {L : Kraken.Labels} {prog : Program} [WellFormedLayout pr
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, CondCode.interp,
-    MachineData.set, MachineData.setReg, Reg64s.set, Effects.All]
+    MachineData.set, MachineData.setReg, Reg64s.set, Kraken.Effects.All]
   rw [replaceLow8_of_hi_zero hhi]
   exact hk
 
@@ -199,7 +199,7 @@ theorem step_adcxq_rr {L : Kraken.Labels} {prog : Program} [WellFormedLayout pro
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, RegOrMem.interp, Reg.interp,
-    Width.bits, Effects.All]
+    Width.bits, Kraken.Effects.All]
   rw [get_low64, get_low64, set_low64]
   exact hk _ _ _ rfl rfl (adc64_cf_eq _ _ _)
 
@@ -217,7 +217,7 @@ theorem step_adoxq_rr {L : Kraken.Labels} {prog : Program} [WellFormedLayout pro
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, RegOrMem.interp, Reg.interp,
-    Width.bits, Effects.All]
+    Width.bits, Kraken.Effects.All]
   rw [get_low64, get_low64, set_low64]
   exact hk _ _ _ rfl rfl (adc64_cf_eq _ _ _)
 
@@ -235,10 +235,10 @@ theorem step_mulxq_rm {L : Kraken.Labels} {prog : Program} [WellFormedLayout pro
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, RegOrMem.interp]
-  rw [Effects.All, reg_addr_interp]
+  rw [Kraken.Effects.All, reg_addr_interp]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
   exact load64_word hmem (by
-    dsimp only [MachineData.setReg, Width.bits, BitVec.unsigned, Effects.All]
+    dsimp only [MachineData.setReg, Width.bits, BitVec.unsigned, Kraken.Effects.All]
     rw [get_low64, set_low64, set_low64]
     exact hk _ _ (mul64_lo_hi_eq val (s.regs.get64 .rdx)))
 
@@ -254,7 +254,7 @@ theorem step_mulxq_rr {L : Kraken.Labels} {prog : Program} [WellFormedLayout pro
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, RegOrMem.interp,
-    MachineData.setReg, Width.bits, BitVec.unsigned, Effects.All]
+    MachineData.setReg, Width.bits, BitVec.unsigned, Kraken.Effects.All]
   rw [get_low64, get_low64, set_low64, set_low64]
   exact hk _ _ (mul64_lo_hi_eq (s.regs.get64 src) (s.regs.get64 .rdx))
 
@@ -273,11 +273,11 @@ theorem step_mulq_rm {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, RegOrMem.interp]
-  rw [Effects.All, reg_addr_interp]
+  rw [Kraken.Effects.All, reg_addr_interp]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
   exact load64_word hmem (by
     dsimp only [MachineData.setReg, Width.bits, BitVec.unsigned, beq_iff_eq,
-      reduceCtorEq, ↓reduceIte, Effects.All]
+      reduceCtorEq, ↓reduceIte, Kraken.Effects.All]
     intro _sf _zf _af _pf
     rw [get_low64, set_low64, set_low64, mul64_mul_eq_ofInt]
     exact hk _ _ _ (mul64_lo_hi_eq (s.regs.get64 .rax) val))
@@ -296,7 +296,7 @@ theorem step_mulq_rr {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, RegOrMem.interp,
     MachineData.setReg, Width.bits, BitVec.unsigned, beq_iff_eq,
-    reduceCtorEq, ↓reduceIte, Effects.All]
+    reduceCtorEq, ↓reduceIte, Kraken.Effects.All]
   intro _sf _zf _af _pf
   rw [get_low64, get_low64, set_low64, set_low64, mul64_mul_eq_ofInt]
   exact hk _ _ _ (mul64_lo_hi_eq (s.regs.get64 .rax) (s.regs.get64 src))
@@ -314,7 +314,7 @@ theorem step_adc_ri0 {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, Operand.interp, ConstExpr.interp!,
-    RegOrMem.interp, MachineData.set, MachineData.setReg, StatusFlags.from_result, Effects.All]
+    RegOrMem.interp, MachineData.set, MachineData.setReg, StatusFlags.from_result, Kraken.Effects.All]
   rw [get_low64, set_low64]
   simp only [BitVec.truncate, BitVec.setWidth_eq]
   exact hk _ _ _ rfl (by
@@ -336,7 +336,7 @@ theorem step_adc_ri0_bv {L : Kraken.Labels} {prog : Program} [WellFormedLayout p
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, Operand.interp, ConstExpr.interp!,
-    RegOrMem.interp, MachineData.set, MachineData.setReg, StatusFlags.from_result, Effects.All]
+    RegOrMem.interp, MachineData.set, MachineData.setReg, StatusFlags.from_result, Kraken.Effects.All]
   rw [get_low64, set_low64]
   simpa [BitVec.truncate, BitVec.setWidth_eq, Int64.toBitVec_ofNat] using hk _
 
@@ -356,11 +356,11 @@ theorem step_add_rm_add {L : Kraken.Labels} {prog : Program} [WellFormedLayout p
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, Operand.interp, RegOrMem.interp]
-  rw [Effects.All, reg_addr_add_interp]
+  rw [Kraken.Effects.All, reg_addr_add_interp]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
   exact load64_word hmem (by
     dsimp only [MachineData.set, MachineData.setReg, RegOrMem.interp, StatusFlags.from_result]
-    rw [Effects.All, get_low64, set_low64]
+    rw [Kraken.Effects.All, get_low64, set_low64]
     exact hk _ _ _ rfl (by
       have h := add64_cf_eq val (s.regs.get64 dst)
       dsimp only at h ⊢
@@ -383,11 +383,11 @@ theorem step_adc_rm_add {L : Kraken.Labels} {prog : Program} [WellFormedLayout p
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, Operand.interp, RegOrMem.interp]
-  rw [Effects.All, reg_addr_add_interp]
+  rw [Kraken.Effects.All, reg_addr_add_interp]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
   exact load64_word hmem (by
     dsimp only [MachineData.set, MachineData.setReg, RegOrMem.interp, StatusFlags.from_result]
-    rw [Effects.All, get_low64, set_low64]
+    rw [Kraken.Effects.All, get_low64, set_low64]
     exact hk _ _ _ rfl (by
       have h := adc64_cf_eq val (s.regs.get64 dst) s.status.cf
       dsimp only at h ⊢
@@ -411,7 +411,7 @@ theorem step_add_mr {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog]
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, Operand.interp, RegOrMem.interp]
-  rw [Effects.All, get_low64, reg_addr_interp]
+  rw [Kraken.Effects.All, get_low64, reg_addr_interp]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
   exact load64_word hmem (by
     dsimp only [MachineData.set, StatusFlags.from_result]
@@ -436,7 +436,7 @@ theorem step_adc_mr {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog]
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, Operand.interp, RegOrMem.interp]
-  rw [Effects.All, get_low64, reg_addr_interp]
+  rw [Kraken.Effects.All, get_low64, reg_addr_interp]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
   exact load64_word hmem (by
     dsimp only [MachineData.set, StatusFlags.from_result]
@@ -456,7 +456,7 @@ theorem step_sub_ri_add {L : Kraken.Labels} {prog : Program} [WellFormedLayout p
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, Operand.interp, ConstExpr.interp!,
-    RegOrMem.interp, MachineData.set, MachineData.setReg, Effects.All]
+    RegOrMem.interp, MachineData.set, MachineData.setReg, Kraken.Effects.All]
   rw [get_low64, set_low64]
   simp only [BitVec.truncate, BitVec.setWidth_eq]
   exact hk _
@@ -479,9 +479,9 @@ theorem step_call_lbl {L : Kraken.Labels} {prog : Program} [WellFormedLayout pro
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, RelRegOrMem.interp,
     ConstExpr.interp!]
-  rw [Effects.All, Kraken.Labels.label!_of_label? hlbl, int64_add_sub_cancel_left]
+  rw [Kraken.Effects.All, Kraken.Labels.label!_of_label? hlbl, int64_add_sub_cancel_left]
   exact store64_bytes hmem hlen (by
-    rw [Effects.All, Int64.ofBitVec_toBitVec]
+    rw [Kraken.Effects.All, Int64.ofBitVec_toBitVec]
     exact hk)
 
 end P384

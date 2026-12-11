@@ -55,8 +55,13 @@ private theorem toAffineEquiv_mk {X Y Z : Fp}
     (hns : curve.toJacobian.Nonsingular ![X, Y, Z]) (hZ : Z ≠ 0) :
     ∃ ha : curve.toAffine.Nonsingular (X / Z ^ 2) (Y / Z ^ 3),
       jacobianToAffineEquiv (Jacobian.Point.mk (point := ⟦![X, Y, Z]⟧) hns) =
-        Affine.Point.some (X / Z ^ 2) (Y / Z ^ 3) ha :=
-  ⟨(Jacobian.nonsingular_of_Z_ne_zero hZ).mp hns, Jacobian.Point.toAffine_of_Z_ne_zero hns hZ⟩
+        Affine.Point.some (X / Z ^ 2) (Y / Z ^ 3) ha := by
+  have h1 := (Jacobian.nonsingular_of_Z_ne_zero (P := ![X, Y, Z]) hZ).mp hns
+  have h2 := Jacobian.Point.toAffine_of_Z_ne_zero (P := ![X, Y, Z]) hns hZ
+  simp only [Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val_two,
+    Matrix.head_cons, Matrix.tail_cons] at h1 h2
+  exact ⟨h1, (Jacobian.Point.toAffineAddEquiv_apply _ _).trans
+    ((Jacobian.Point.toAffineLift_eq (P := ![X, Y, Z]) hns).trans h2)⟩
 
 private theorem jacobianRep_toAffine_of_Z_ne_zero {raw : RawJacobianPoint} {P : JacobianPoint}
     (hrep : JacobianRep raw P) (hZ : raw.Z.toFpMont ≠ 0) :

@@ -27,7 +27,7 @@ open P384.SelectW5 (select1)
 
 namespace P384.Linked
 
-private def align32 : Directive := .instr (.regular .W64 .W64 (.nopalign 32 none))
+private def align32 : Directive := .align 32 none
 
 private def rodataProg : Program := fullProg.take 48
 

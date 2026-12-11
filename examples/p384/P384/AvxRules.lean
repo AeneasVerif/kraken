@@ -404,65 +404,24 @@ theorem vpermd_0_zeroExtend (v : BitVec 32) :
   simp [BitVec.lane, BitVec.zeroExtend,
     show i % 32 < 32 by omega, show i % 32 < 256 by omega]
 
-private theorem packedBinOp_getLsbD (c : Nat) (hc : 0 < c) (op : BitVec c → BitVec c → BitVec c) :
-    ∀ (k : Nat) (a b : BitVec (c * k)) (i : Nat), i < c * k →
-      (BitVec.packedBinOp c op a b).getLsbD i =
-        (op (a.lane c (i / c)) (b.lane c (i / c))).getLsbD (i % c)
-  | 0, _, _, i, hi => by simp at hi
-  | k + 1, a, b, i, hi => by
-    have hge : ¬(c = 0 ∨ c * (k + 1) < c) := by
-      have : c ≤ c * (k + 1) := Nat.le_mul_of_pos_right c (by omega)
-      omega
-    unfold BitVec.packedBinOp
-    rw [dite_eq_right hge]
-    simp only [BitVec.getLsbD_setWidth, hi, decide_true, Bool.true_and]
-    change (BitVec.packedBinOp c op (a.drop c) (b.drop c) ++ op (a.take c) (b.take c)).getLsbD i = _
-    rw [BitVec.getLsbD_append]
-    by_cases hlt : i < c
-    · simp only [hlt, ↓reduceIte, Nat.div_eq_of_lt hlt, Nat.mod_eq_of_lt hlt]
-      have ht (x : BitVec (c * (k + 1))) : x.take c = x.lane c 0 := by
-        simp [BitVec.take, BitVec.lane]
-      rw [ht a, ht b]
-    · simp only [hlt, ↓reduceIte]
-      have hsub : c * (k + 1) - c = c * k := by rw [Nat.mul_succ]; omega
-      have hhi : i - c < c * k := by omega
-      have hrec := packedBinOp_getLsbD c hc op k ((a.drop c).cast hsub) ((b.drop c).cast hsub) (i - c) hhi
-      have hcast_pb : ∀ {w1 w2 : Nat} (hw : w1 = w2) (x y : BitVec w1),
-          (BitVec.packedBinOp c op x y).getLsbD (i - c) =
-            (BitVec.packedBinOp c op (x.cast hw) (y.cast hw)).getLsbD (i - c) := by
-        intro w1 w2 hw x y; cases hw; rfl
-      rw [hcast_pb hsub (a.drop c) (b.drop c), hrec]
-      have hdiv : i / c = (i - c) / c + 1 := by
-        have h1 : i = (i - c) + c := by omega
-        conv_lhs => rw [h1]
-        rw [Nat.add_div_right _ hc]
-      have hmod : (i - c) % c = i % c := by
-        have h1 : i = (i - c) + c := by omega
-        conv_rhs => rw [h1]
-        rw [Nat.add_mod_right]
-      have hlane (x : BitVec (c * (k + 1))) :
-          ((x.drop c).cast hsub).lane c ((i - c) / c) = x.lane c (i / c) := by
-        apply BitVec.eq_of_getLsbD_eq; intro j hj
-        simp only [BitVec.lane, BitVec.getLsbD_extractLsb', BitVec.getLsbD_cast, BitVec.drop, hj,
-          decide_true, Bool.true_and]
-        have h1 : c + (c * ((i - c) / c) + j) = c * (i / c) + j := by
-          rw [hdiv, Nat.mul_succ]; omega
-        have h2 : c * ((i - c) / c) + j < c * (k + 1) - c := by
-          have := Nat.mul_div_le (i - c) c
-          have hdm := Nat.div_add_mod (i - c) c
-          have hq : (i - c) / c < k := Nat.div_lt_of_lt_mul hhi
-          have hle : c * ((i - c) / c + 1) ≤ c * k := Nat.mul_le_mul_left c hq
-          rw [Nat.mul_succ] at hle; omega
-        rw [decide_eq_true h2, Bool.true_and, h1]
-      rw [hlane a, hlane b, hmod]
+private theorem packedBinOp_W128_W32 (op : BitVec 32 → BitVec 32 → BitVec 32)
+    (a b : BitVec 128) :
+    BitVec.packedBinOp (simdW := .W128) .W32 op a b =
+      BitVec.ofLanes 128 32 (fun j => op (a.lane 32 j) (b.lane 32 j)) := rfl
 
-private theorem packedBinOp_ofLanes_const (k : Nat) (op : BitVec 32 → BitVec 32 → BitVec 32)
+private theorem packedBinOp_W256_W32 (op : BitVec 32 → BitVec 32 → BitVec 32)
+    (a b : BitVec 256) :
+    BitVec.packedBinOp (simdW := .W256) .W32 op a b =
+      BitVec.ofLanes 256 32 (fun j => op (a.lane 32 j) (b.lane 32 j)) := rfl
+
+private theorem ofLanes_packedBinOp_const (k : Nat) (op : BitVec 32 → BitVec 32 → BitVec 32)
     (a b : BitVec 32) :
-    BitVec.packedBinOp 32 op (BitVec.ofLanes (32 * k) 32 (fun _ => a))
-      (BitVec.ofLanes (32 * k) 32 (fun _ => b)) =
+    BitVec.ofLanes (32 * k) 32 (fun j =>
+      op ((BitVec.ofLanes (32 * k) 32 (fun _ => a)).lane 32 j)
+         ((BitVec.ofLanes (32 * k) 32 (fun _ => b)).lane 32 j)) =
       BitVec.ofLanes (32 * k) 32 (fun _ => op a b) := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
-  rw [packedBinOp_getLsbD 32 (by omega) op k _ _ i hi,
+  rw [ofLanes_getLsbD (32 * k) 32 (by omega) ⟨k, rfl⟩ _ hi,
       ofLanes_getLsbD (32 * k) 32 (by omega) ⟨k, rfl⟩ _ hi]
   have hl (x : BitVec 32) : (BitVec.ofLanes (32 * k) 32 (fun _ => x)).lane 32 (i / 32) = x := by
     apply BitVec.eq_of_getLsbD_eq; intro j hj
@@ -472,26 +431,32 @@ private theorem packedBinOp_ofLanes_const (k : Nat) (op : BitVec 32 → BitVec 3
   rw [hl a, hl b]
 
 theorem paddd_broadcast4 (a b : BitVec 32) :
-    BitVec.packedBinOp 32 (· + ·) (broadcast4 a) (broadcast4 b) = broadcast4 (a + b) :=
-  packedBinOp_ofLanes_const 4 (· + ·) a b
+    BitVec.packedBinOp (simdW := .W128) .W32 (· + · : BitVec 32 → BitVec 32 → BitVec 32)
+      (broadcast4 a) (broadcast4 b) = broadcast4 (a + b) := by
+  rw [packedBinOp_W128_W32]; exact ofLanes_packedBinOp_const 4 (· + ·) a b
 
 theorem vpaddd_broadcast8 (a b : BitVec 32) :
-    BitVec.packedBinOp 32 (· + ·) (broadcast8 a) (broadcast8 b) = broadcast8 (a + b) :=
-  packedBinOp_ofLanes_const 8 (· + ·) a b
+    BitVec.packedBinOp (simdW := .W256) .W32 (· + · : BitVec 32 → BitVec 32 → BitVec 32)
+      (broadcast8 a) (broadcast8 b) = broadcast8 (a + b) := by
+  rw [packedBinOp_W256_W32]; exact ofLanes_packedBinOp_const 8 (· + ·) a b
 
 theorem pcmpeqd_broadcast4 (a b : BitVec 32) :
-    BitVec.packedBinOp 32 (fun x y => if x == y then 0xffffffff#32 else 0#32)
+    BitVec.packedBinOp (simdW := .W128) .W32 (fun x y => if x == y then 0xffffffff#32 else 0#32)
       (broadcast4 a) (broadcast4 b) =
       if a == b then BitVec.allOnes 128 else 0#128 := by
-  rw [broadcast4, broadcast4, packedBinOp_ofLanes_const 4]
-  split_ifs <;> decide
+  rw [packedBinOp_W128_W32, broadcast4, broadcast4]
+  trans BitVec.ofLanes 128 32 (fun _ => if a == b then 0xffffffff#32 else 0#32)
+  · exact ofLanes_packedBinOp_const 4 (fun x y => if x == y then 0xffffffff#32 else 0#32) a b
+  · split_ifs <;> decide
 
 theorem vpcmpeqd_broadcast8 (a b : BitVec 32) :
-    BitVec.packedBinOp 32 (fun x y => if x == y then 0xffffffff#32 else 0#32)
+    BitVec.packedBinOp (simdW := .W256) .W32 (fun x y => if x == y then 0xffffffff#32 else 0#32)
       (broadcast8 a) (broadcast8 b) =
       if a == b then BitVec.allOnes 256 else 0#256 := by
-  rw [broadcast8, broadcast8, packedBinOp_ofLanes_const 8]
-  split_ifs <;> decide
+  rw [packedBinOp_W256_W32, broadcast8, broadcast8]
+  trans BitVec.ofLanes 256 32 (fun _ => if a == b then 0xffffffff#32 else 0#32)
+  · exact ofLanes_packedBinOp_const 8 (fun x y => if x == y then 0xffffffff#32 else 0#32) a b
+  · split_ifs <;> decide
 
 theorem zero256_take_128 : (0#256).take 128 = 0#128 := by decide
 
@@ -515,7 +480,7 @@ theorem ct_select128 (c : Bool) (a b : BitVec 128) :
 theorem sse_is_zero_mask_eq (x : BitVec 128) :
     let s1 := x ||| x.shuffleDwords 0xb1#8
     let s2 := s1 ||| s1.shuffleDwords 0x1e#8
-    let eq0 := BitVec.packedBinOp 32 (fun a b => if a == b then 0xffffffff#32 else 0#32) s2 0#128
+    let eq0 := BitVec.packedBinOp (simdW := .W128) .W32 (fun a b => if a == b then 0xffffffff#32 else 0#32) s2 0#128
     eq0.shuffleDwords 0#8 = if x == 0#128 then BitVec.allOnes 128 else 0#128 := by
   dsimp only
   have hshuf (v : BitVec 128) (imm : BitVec 8) (k : Nat) (hk : k < 4) :
@@ -562,13 +527,14 @@ theorem sse_is_zero_mask_eq (x : BitVec 128) :
       | n + 4 => omega
     · rintro rfl; decide
   have heq0_0 :
-      (BitVec.packedBinOp 32 (fun a b => if a == b then 0xffffffff#32 else 0#32)
+      (BitVec.packedBinOp (simdW := .W128) .W32 (fun a b => if a == b then 0xffffffff#32 else 0#32)
         ((x ||| x.shuffleDwords 0xb1#8) ||| (x ||| x.shuffleDwords 0xb1#8).shuffleDwords 0x1e#8)
         0#128).lane 32 0 =
         if x == 0#128 then 0xffffffff#32 else 0#32 := by
     apply BitVec.eq_of_getLsbD_eq; intro j hj
     dsimp only [BitVec.lane]
-    rw [BitVec.getLsbD_extractLsb', packedBinOp_getLsbD 32 (by omega) _ 4 _ _ (32 * 0 + j) (by omega)]
+    rw [packedBinOp_W128_W32, BitVec.getLsbD_extractLsb',
+        ofLanes_getLsbD 128 32 (by omega) ⟨4, rfl⟩ _ (show 32 * 0 + j < 128 by omega)]
     have hq : (32 * 0 + j) / 32 = 0 := by omega
     have hr : (32 * 0 + j) % 32 = j := by omega
     rw [hq, hr, hs2_0, show (0#128).lane 32 0 = 0#32 by decide, hzero_iff]
@@ -699,7 +665,7 @@ private theorem loadAvx_word {w : AvxWidth} {s : MachineData} {addr : BitVec 64}
   rw [hc, ite_eq_right Bool.false_ne_true]
   simp only [Mem.loadInt_sep (Int.toBytes w.bytes v.toInt) addr w.bytes R s.dmem hmem
     (Int.toBytes_length w.bytes _) hle]
-  rw [Effects.All_require_read_access]
+  rw [Kraken.Effects.All_require_read_access]
   simpa [BitVec.ofInt_ofBytes_toBytes w.bits w.bytes hbits] using hk
 
 private theorem storeAvx_word {w : AvxWidth} {s : MachineData} {addr : BitVec 64}
@@ -718,7 +684,7 @@ private theorem storeAvx_word {w : AvxWidth} {s : MachineData} {addr : BitVec 64
   rw [hc, ite_eq_right Bool.false_ne_true]
   simp only [Mem.loadInt_sep (Int.toBytes w.bytes old.toInt) addr w.bytes R s.dmem hmem
     (Int.toBytes_length w.bytes _) hle]
-  rw [Effects.All_require_write_access]
+  rw [Kraken.Effects.All_require_write_access]
   exact hk
 
 private theorem storeInt_word {w : AvxWidth} {m : DataMem} {addr : BitVec 64}
@@ -729,12 +695,12 @@ private theorem storeInt_word {w : AvxWidth} {m : DataMem} {addr : BitVec 64}
     ⟨hmem, Int.toBytes_length w.bytes _⟩ v.toInt
 
 theorem step_prefetcht0 {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {a : AddrExpr}
-    (hd : prog[k]? = some (.instr (.regular .W64 .W64 (.prefetcht0 a))))
+    (hd : prog[k]? = some (.instr (.regular .W64 .W64 (.prefetch .t0 a))))
     {s : MachineData} {post : @Post MachineState}
     (hk : Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf (k + 1)⟩) :
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
-  simpa only [Directive.interp, Instr.interp, Operation.interp, Effects.All] using hk
+  simpa only [Directive.interp, Instr.interp, Operation.interp, Kraken.Effects.All] using hk
 
 theorem step_movdqa_r_rip {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {dst : RegMm}
     {lbl : Label} {laddr : Int64} {val : BitVec 128} {R : DataMem → Prop}
@@ -750,7 +716,7 @@ theorem step_movdqa_r_rip {L : Kraken.Labels} {prog : Program} [WellFormedLayout
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp]
-  rw [Effects.All, rip_addr_base_interp hlbl]
+  rw [Kraken.Effects.All, rip_addr_base_interp hlbl]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
   exact loadAvx_word (w := .W128) (fun _ => halign) hmem hk
 
@@ -766,7 +732,7 @@ theorem step_movdqa_rm {L : Kraken.Labels} {prog : Program} [WellFormedLayout pr
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp]
-  rw [Effects.All, reg_addr_interp]
+  rw [Kraken.Effects.All, reg_addr_interp]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
   exact loadAvx_word (w := .W128) (fun _ => halign) hmem hk
 
@@ -784,7 +750,7 @@ theorem step_movdqa_mr {L : Kraken.Labels} {prog : Program} [WellFormedLayout pr
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp,
     MachineData.setAvxLegacy]
-  rw [Effects.All, reg_addr_interp]
+  rw [Kraken.Effects.All, reg_addr_interp]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
   exact storeAvx_word (w := .W128) (fun _ => halign) hmem (hk _ (storeInt_word (w := .W128) hmem))
 
@@ -802,7 +768,7 @@ theorem step_movdqa_mr_add {L : Kraken.Labels} {prog : Program} [WellFormedLayou
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp,
     MachineData.setAvxLegacy]
-  rw [Effects.All, reg_addr_add_interp]
+  rw [Kraken.Effects.All, reg_addr_add_interp]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
   exact storeAvx_word (w := .W128) (fun _ => halign) hmem (hk _ (storeInt_word (w := .W128) hmem))
 
@@ -816,7 +782,7 @@ theorem step_movdqa_rr {L : Kraken.Labels} {prog : Program} [WellFormedLayout pr
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   simpa only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp,
-    MachineData.setAvxLegacy, MachineData.setAvxLegacyReg, Effects.All] using hk
+    MachineData.setAvxLegacy, MachineData.setAvxLegacyReg, Kraken.Effects.All] using hk
 
 theorem step_movdqu_rm {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {dst : RegMm}
     {base : Reg64} {off : Int64} {val : BitVec 128} {R : DataMem → Prop}
@@ -829,7 +795,7 @@ theorem step_movdqu_rm {L : Kraken.Labels} {prog : Program} [WellFormedLayout pr
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp]
-  rw [Effects.All, reg_addr_interp]
+  rw [Kraken.Effects.All, reg_addr_interp]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
   exact loadAvx_word (w := .W128) (fun h => by contradiction) hmem hk
 
@@ -846,7 +812,7 @@ theorem step_movdqu_mr {L : Kraken.Labels} {prog : Program} [WellFormedLayout pr
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp,
     MachineData.setAvxLegacy]
-  rw [Effects.All, reg_addr_interp]
+  rw [Kraken.Effects.All, reg_addr_interp]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
   exact storeAvx_word (w := .W128) (fun h => by contradiction) hmem (hk _ (storeInt_word (w := .W128) hmem))
 
@@ -863,7 +829,7 @@ theorem step_movdqu_mr_add {L : Kraken.Labels} {prog : Program} [WellFormedLayou
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp,
     MachineData.setAvxLegacy]
-  rw [Effects.All, reg_addr_add_interp]
+  rw [Kraken.Effects.All, reg_addr_add_interp]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
   exact storeAvx_word (w := .W128) (fun h => by contradiction) hmem (hk _ (storeInt_word (w := .W128) hmem))
 
@@ -878,7 +844,7 @@ theorem step_movd_r32_xmm {L : Kraken.Labels} {prog : Program} [WellFormedLayout
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, AvxOperation.interp, RegOrMem.interp,
-    MachineData.setAvxLegacyReg, Reg64s.get, Reg.base, Reg.offset, Width.bits, Effects.All]
+    MachineData.setAvxLegacyReg, Reg64s.get, Reg.base, Reg.offset, Width.bits, Kraken.Effects.All]
   have hd0 : ((s.regs.get64 src).drop 0).take 32 = (s.regs.get64 src).take 32 := by
     apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [BitVec.take, BitVec.drop, hi]
   rw [hd0]; exact hk
@@ -895,7 +861,7 @@ theorem step_movq_r64_xmm {L : Kraken.Labels} {prog : Program} [WellFormedLayout
   refine step_at hd ?_
   simpa only [Directive.interp, Instr.interp, AvxOperation.interp, RegOrMem.interp,
     MachineData.setAvxLegacyReg, Reg64s.get, Reg.base, Reg.offset, Width.bits,
-    bv64_drop0_take64, Effects.All] using hk
+    bv64_drop0_take64, Kraken.Effects.All] using hk
 
 theorem step_movq_xmm_r64 {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {dst : Reg64}
     {src : RegMm}
@@ -908,7 +874,7 @@ theorem step_movq_xmm_r64 {L : Kraken.Labels} {prog : Program} [WellFormedLayout
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   simpa only [Directive.interp, Instr.interp, AvxOperation.interp, MachineData.set,
-    MachineData.setReg, Reg64s.set, Width.bits, Effects.All] using hk
+    MachineData.setReg, Reg64s.set, Width.bits, Kraken.Effects.All] using hk
 
 private theorem step_pxor_rr {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {dst src : RegMm}
     (hd : prog[k]? = some (.instr (.avx .W64 .W128
@@ -920,7 +886,7 @@ private theorem step_pxor_rr {L : Kraken.Labels} {prog : Program} [WellFormedLay
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   simpa only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp,
-    MachineData.setAvxLegacy, MachineData.setAvxLegacyReg, Effects.All] using hk
+    MachineData.setAvxLegacy, MachineData.setAvxLegacyReg, Kraken.Effects.All] using hk
 
 theorem step_pxor_self {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {r : RegMm}
     (hd : prog[k]? = some (.instr (.avx .W64 .W128
@@ -943,20 +909,20 @@ theorem step_pshufd_ri {L : Kraken.Labels} {prog : Program} [WellFormedLayout pr
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   simpa only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp,
-    ConstExpr.interp!, MachineData.setAvxLegacy, MachineData.setAvxLegacyReg, Effects.All] using hk
+    ConstExpr.interp!, MachineData.setAvxLegacy, MachineData.setAvxLegacyReg, Kraken.Effects.All] using hk
 
 theorem step_paddd_rr {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {dst src : RegMm}
     (hd : prog[k]? = some (.instr (.avx .W64 .W128
-      (.paddd (.avx (.xmm dst)) (.avx (.xmm src))))))
+      (.padd .W32 (.avx (.xmm dst)) (.avx (.xmm src))))))
     {s : MachineData} {post : @Post MachineState}
     (hk : Eventually (step1 prog.toExecutable L) post
       ⟨{ s with zmms := (s.zmms.setLegacy (.xmm dst)
-          (BitVec.packedBinOp 32 (· + ·) (s.zmms.get (.xmm dst)) (s.zmms.get (.xmm src)))) },
+          (BitVec.packedBinOp (simdW := .W128) .W32 (· + ·) (s.zmms.get (.xmm dst)) (s.zmms.get (.xmm src)))) },
        prog.toExecutable.addrOf (k + 1)⟩) :
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   simpa only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp,
-    MachineData.setAvxLegacy, MachineData.setAvxLegacyReg, Effects.All] using hk
+    Width.toLaneWidth, MachineData.setAvxLegacy, MachineData.setAvxLegacyReg, Kraken.Effects.All] using hk
 
 theorem step_pcmpeqd_rr {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {dst src : RegMm}
     (hd : prog[k]? = some (.instr (.avx .W64 .W128
@@ -964,13 +930,13 @@ theorem step_pcmpeqd_rr {L : Kraken.Labels} {prog : Program} [WellFormedLayout p
     {s : MachineData} {post : @Post MachineState}
     (hk : Eventually (step1 prog.toExecutable L) post
       ⟨{ s with zmms := (s.zmms.setLegacy (.xmm dst)
-          (BitVec.packedBinOp 32 (fun x y => if x == y then 0xffffffff#32 else 0#32)
+          (BitVec.packedBinOp (simdW := .W128) .W32 (fun x y => if x == y then 0xffffffff#32 else 0#32)
             (s.zmms.get (.xmm dst)) (s.zmms.get (.xmm src)))) },
        prog.toExecutable.addrOf (k + 1)⟩) :
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   simpa only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp,
-    MachineData.setAvxLegacy, MachineData.setAvxLegacyReg, Effects.All] using hk
+    MachineData.setAvxLegacy, MachineData.setAvxLegacyReg, Kraken.Effects.All] using hk
 
 theorem step_pand_rr {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {dst src : RegMm}
     (hd : prog[k]? = some (.instr (.avx .W64 .W128
@@ -982,7 +948,7 @@ theorem step_pand_rr {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   simpa only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp,
-    MachineData.setAvxLegacy, MachineData.setAvxLegacyReg, Effects.All] using hk
+    MachineData.setAvxLegacy, MachineData.setAvxLegacyReg, Kraken.Effects.All] using hk
 
 theorem step_pand_rm_add {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {dst : RegMm}
     {base : Reg64} {d1 d2 : Int64} {val : BitVec 128} {R : DataMem → Prop}
@@ -997,7 +963,7 @@ theorem step_pand_rm_add {L : Kraken.Labels} {prog : Program} [WellFormedLayout 
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp]
-  rw [Effects.All, reg_addr_add_interp]
+  rw [Kraken.Effects.All, reg_addr_add_interp]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
   exact loadAvx_word (w := .W128) (fun _ => halign) hmem hk
 
@@ -1016,7 +982,7 @@ theorem step_pand_r_rip_off {L : Kraken.Labels} {prog : Program} [WellFormedLayo
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp]
-  rw [Effects.All, rip_addr_interp hlbl]
+  rw [Kraken.Effects.All, rip_addr_interp hlbl]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
   exact loadAvx_word (w := .W128) (fun _ => halign) hmem hk
 
@@ -1031,7 +997,7 @@ theorem step_pandn_rr {L : Kraken.Labels} {prog : Program} [WellFormedLayout pro
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   simpa only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp,
-    MachineData.setAvxLegacy, MachineData.setAvxLegacyReg, Effects.All] using hk
+    MachineData.setAvxLegacy, MachineData.setAvxLegacyReg, Kraken.Effects.All] using hk
 
 theorem step_pandn_rm_add {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {dst : RegMm}
     {base : Reg64} {d1 d2 : Int64} {val : BitVec 128} {R : DataMem → Prop}
@@ -1046,7 +1012,7 @@ theorem step_pandn_rm_add {L : Kraken.Labels} {prog : Program} [WellFormedLayout
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp]
-  rw [Effects.All, reg_addr_add_interp]
+  rw [Kraken.Effects.All, reg_addr_add_interp]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
   exact loadAvx_word (w := .W128) (fun _ => halign) hmem hk
 
@@ -1060,7 +1026,7 @@ theorem step_por_rr {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog]
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   simpa only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp,
-    MachineData.setAvxLegacy, MachineData.setAvxLegacyReg, Effects.All] using hk
+    MachineData.setAvxLegacy, MachineData.setAvxLegacyReg, Kraken.Effects.All] using hk
 
 theorem step_vzeroupper {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat}
     (hd : prog[k]? = some (.instr (.avx .W64 .W128 .vzeroupper)))
@@ -1069,7 +1035,7 @@ theorem step_vzeroupper {L : Kraken.Labels} {prog : Program} [WellFormedLayout p
       ⟨{ s with zmms := s.zmms.zeroUpper }, prog.toExecutable.addrOf (k + 1)⟩) :
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
-  simpa only [Directive.interp, Instr.interp, AvxOperation.interp, Effects.All] using hk
+  simpa only [Directive.interp, Instr.interp, AvxOperation.interp, Kraken.Effects.All] using hk
 
 theorem step_vmovdqa_r_rip {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {dst : RegMm}
     {lbl : Label} {laddr : Int64} {val : BitVec 256} {R : DataMem → Prop}
@@ -1085,7 +1051,7 @@ theorem step_vmovdqa_r_rip {L : Kraken.Labels} {prog : Program} [WellFormedLayou
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp]
-  rw [Effects.All, rip_addr_base_interp hlbl]
+  rw [Kraken.Effects.All, rip_addr_base_interp hlbl]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
   exact loadAvx_word (w := .W256) (fun _ => halign) hmem hk
 
@@ -1101,7 +1067,7 @@ theorem step_vmovdqa_rm {L : Kraken.Labels} {prog : Program} [WellFormedLayout p
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp]
-  rw [Effects.All, reg_addr_interp]
+  rw [Kraken.Effects.All, reg_addr_interp]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
   exact loadAvx_word (w := .W256) (fun _ => halign) hmem hk
 
@@ -1118,7 +1084,7 @@ theorem step_vmovdqu_mr {L : Kraken.Labels} {prog : Program} [WellFormedLayout p
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp,
     MachineData.setAvx]
-  rw [Effects.All, reg_addr_interp]
+  rw [Kraken.Effects.All, reg_addr_interp]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
   exact storeAvx_word (w := .W256) (fun h => by contradiction) hmem (hk _ (storeInt_word (w := .W256) hmem))
 
@@ -1135,7 +1101,7 @@ theorem step_vmovdqu_xmm_mr {L : Kraken.Labels} {prog : Program} [WellFormedLayo
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp,
     MachineData.setAvx]
-  rw [Effects.All, reg_addr_interp]
+  rw [Kraken.Effects.All, reg_addr_interp]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
   exact storeAvx_word (w := .W128) (fun h => by contradiction) hmem (hk _ (storeInt_word (w := .W128) hmem))
 
@@ -1150,7 +1116,7 @@ theorem step_vmovd_r32_xmm {L : Kraken.Labels} {prog : Program} [WellFormedLayou
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, AvxOperation.interp, RegOrMem.interp,
-    MachineData.setAvxReg, Reg64s.get, Reg.base, Reg.offset, Width.bits, Effects.All]
+    MachineData.setAvxReg, Reg64s.get, Reg.base, Reg.offset, Width.bits, Kraken.Effects.All]
   have hd0 : ((s.regs.get64 src).drop 0).take 32 = (s.regs.get64 src).take 32 := by
     apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [BitVec.take, BitVec.drop, hi]
   rw [hd0]; exact hk
@@ -1165,7 +1131,7 @@ theorem step_vpxor_rrr {L : Kraken.Labels} {prog : Program} [WellFormedLayout pr
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   simpa only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp,
-    MachineData.setAvx, MachineData.setAvxReg, Effects.All] using hk
+    MachineData.setAvx, MachineData.setAvxReg, Kraken.Effects.All] using hk
 
 theorem step_vpxor_self {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {r : RegMm}
     (hd : prog[k]? = some (.instr (.avx .W64 .W256
@@ -1186,7 +1152,7 @@ theorem step_vpxor_xmm_rrr {L : Kraken.Labels} {prog : Program} [WellFormedLayou
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   simpa only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp,
-    MachineData.setAvx, MachineData.setAvxReg, Effects.All] using hk
+    MachineData.setAvx, MachineData.setAvxReg, Kraken.Effects.All] using hk
 
 theorem step_vpermd_rrr {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {dst s1 s2 : RegMm}
     (hd : prog[k]? = some (.instr (.avx .W64 .W256
@@ -1200,7 +1166,7 @@ theorem step_vpermd_rrr {L : Kraken.Labels} {prog : Program} [WellFormedLayout p
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   simpa only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp,
-    MachineData.setAvx, MachineData.setAvxReg, AvxWidth.bits, Effects.All] using hk
+    MachineData.setAvx, MachineData.setAvxReg, AvxWidth.bits, Kraken.Effects.All] using hk
 
 theorem step_vpcmpeqd_rrr {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {dst s1 s2 : RegMm}
     (hd : prog[k]? = some (.instr (.avx .W64 .W256
@@ -1208,26 +1174,26 @@ theorem step_vpcmpeqd_rrr {L : Kraken.Labels} {prog : Program} [WellFormedLayout
     {s : MachineData} {post : @Post MachineState}
     (hk : Eventually (step1 prog.toExecutable L) post
       ⟨{ s with zmms := (s.zmms.set (.ymm dst)
-          (BitVec.packedBinOp 32 (fun x y => if x == y then 0xffffffff#32 else 0#32)
+          (BitVec.packedBinOp (simdW := .W256) .W32 (fun x y => if x == y then 0xffffffff#32 else 0#32)
             (s.zmms.get (.ymm s1)) (s.zmms.get (.ymm s2)))) },
        prog.toExecutable.addrOf (k + 1)⟩) :
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   simpa only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp,
-    MachineData.setAvx, MachineData.setAvxReg, Effects.All] using hk
+    MachineData.setAvx, MachineData.setAvxReg, Kraken.Effects.All] using hk
 
 theorem step_vpaddd_rrr {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {dst s1 s2 : RegMm}
     (hd : prog[k]? = some (.instr (.avx .W64 .W256
-      (.vpaddd (.avx (.ymm dst)) (.avx (.ymm s1)) (.avx (.ymm s2))))))
+      (.vpadd .W32 (.avx (.ymm dst)) (.avx (.ymm s1)) (.avx (.ymm s2))))))
     {s : MachineData} {post : @Post MachineState}
     (hk : Eventually (step1 prog.toExecutable L) post
       ⟨{ s with zmms := (s.zmms.set (.ymm dst)
-          (BitVec.packedBinOp 32 (· + ·) (s.zmms.get (.ymm s1)) (s.zmms.get (.ymm s2)))) },
+          (BitVec.packedBinOp (simdW := .W256) .W32 (· + ·) (s.zmms.get (.ymm s1)) (s.zmms.get (.ymm s2)))) },
        prog.toExecutable.addrOf (k + 1)⟩) :
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   simpa only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp,
-    MachineData.setAvx, MachineData.setAvxReg, Effects.All] using hk
+    Width.toLaneWidth, MachineData.setAvx, MachineData.setAvxReg, Kraken.Effects.All] using hk
 
 theorem step_vpand_rrr {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {dst s1 s2 : RegMm}
     (hd : prog[k]? = some (.instr (.avx .W64 .W256
@@ -1239,7 +1205,7 @@ theorem step_vpand_rrr {L : Kraken.Labels} {prog : Program} [WellFormedLayout pr
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   simpa only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp,
-    MachineData.setAvx, MachineData.setAvxReg, Effects.All] using hk
+    MachineData.setAvx, MachineData.setAvxReg, Kraken.Effects.All] using hk
 
 theorem step_vpand_rrm {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {dst s1 : RegMm}
     {base : Reg64} {off : Int64} {val : BitVec 256} {R : DataMem → Prop}
@@ -1253,7 +1219,7 @@ theorem step_vpand_rrm {L : Kraken.Labels} {prog : Program} [WellFormedLayout pr
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp]
-  rw [Effects.All, reg_addr_interp]
+  rw [Kraken.Effects.All, reg_addr_interp]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
   exact loadAvx_word (w := .W256) (fun h => by contradiction) hmem hk
 
@@ -1269,7 +1235,7 @@ theorem step_vpand_xmm_rrm {L : Kraken.Labels} {prog : Program} [WellFormedLayou
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp]
-  rw [Effects.All, reg_addr_interp]
+  rw [Kraken.Effects.All, reg_addr_interp]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
   exact loadAvx_word (w := .W128) (fun h => by contradiction) hmem hk
 

@@ -125,7 +125,8 @@ local notation "Prog" => Program Instr Const
     (ra : Int64)
     (Pre : Data → Prop) (Post : Data → Data → Prop)
     (entry : Option Label := none)
-    (h : match entry with | none => True | some e => e ∈ p.labels := by solve_entry) : Prop :=
+    (h : match (generalizing := false) entry with
+      | none => True | some e => e ∈ p.labels := by solve_entry) : Prop :=
   ∀ s : Data, Pre s →
     Eventually (step p.toExecutable)
       (fun st => st.pc = ra ∧ Post s st.data)
@@ -186,20 +187,6 @@ theorem CallSpec.of_label?
   dsimp only [CallSpec]
   rw [hget]
   exact hspec s hs
-
-theorem CallSpec.of_infix
-    {step : Executable Instr Const → MachineState Data → @Post (MachineState Data) → Prop}
-    {p sub : Prog} [WellFormedLayout p]
-    {k : Nat} {entry : Label} {ra : Int64}
-    {Pre : Data → Prop} {Post : Data → Data → Prop}
-    (hk : sub.IsInfixAt p k) (h0 : 0 < sub.length) (hd : sub[0] = .label entry)
-    (hspec : ∀ s : Data, Pre s →
-      Eventually (step p.toExecutable) (fun st => st.pc = ra ∧ Post s st.data)
-        ⟨s, p.toExecutable.addrOf k⟩) :
-    CallSpec step p ra Pre Post (some entry) (Program.mem_labels_of_infix hk h0 hd) := by
-  have hlbl := label?_of_infix hk h0 hd
-  rw [Nat.add_zero] at hlbl
-  exact CallSpec.of_label? hlbl hspec
 
 end
 
