@@ -196,7 +196,10 @@ theorem Operation.interp_all_mono [Labels] (cfg : Config) (op : Operation)
         | true => exact match_bool_all_mono _ h (fun _ h => False.elim h) (fun _ => hnext _))
     | (cases priv with
         | U => cases h
-        | M => first | exact hjmp _ _ h | exact hnext _ h)
+        | M => first
+            | exact hjmp _ _ h
+            | exact hnext _ h
+            | exact ite_all_mono h (fun _ h => False.elim h) (fun _ => hjmp _ _))
     | (cases cf with
         | false => cases h
         | true => exact hnext _ h)
