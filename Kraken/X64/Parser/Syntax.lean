@@ -372,6 +372,8 @@ syntax &"pblendw" : x64_avx_imm_op
 syntax &"vprord" : x64_avx_imm_op
 /-- Shift packed doublewords logical right by immediate count (AVX-512). -/
 syntax &"vpsrld" : x64_avx_imm_op
+/-- Shift packed doublewords left, logically. -/
+syntax &"vpslld" : x64_avx_imm_op
 
 /-- AVX 3-operand vector instruction mnemonics (`src2, src1, dst`). -/
 declare_syntax_cat x64_avx3_op (behavior := both)
@@ -383,6 +385,14 @@ syntax &"vpshufb" : x64_avx3_op
 syntax &"vpermi2q" : x64_avx3_op
 /-- Permute doublewords from two tables, overwriting the indices. -/
 syntax &"vpermi2d" : x64_avx3_op
+/-- Bitwise AND. -/
+syntax &"vpand" : x64_avx3_op
+/-- Bitwise AND of the complement of the first source with the second. -/
+syntax &"vpandn" : x64_avx3_op
+/-- Bitwise OR. -/
+syntax &"vpor" : x64_avx3_op
+/-- Bitwise XOR. -/
+syntax &"vpxor" : x64_avx3_op
 
 /-- AVX 3-operand vector instruction mnemonics taking an 8-bit immediate (`$imm, src2, src1, dst`). -/
 declare_syntax_cat x64_avx3_imm_op (behavior := both)
