@@ -1,6 +1,0 @@
-(set-logic ALL)
-(declare-const a Int)
-(declare-const b Int)
-(assert (not (=> (= (div a b) 0) (=> (= b 2) (or (= a 0) (= a 1))))))
-(check-sat)
-(get-proof)

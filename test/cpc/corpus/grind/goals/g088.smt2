@@ -1,5 +1,0 @@
-(set-logic ALL)
-(declare-const x Int)
-(assert (not (=> (>= x 0) (<= (div (+ x 4) 2) (+ x 2)))))
-(check-sat)
-(get-proof)

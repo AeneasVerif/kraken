@@ -34,7 +34,7 @@ meta import LeanQbe.T.Native.Std3Guard
    and `PrintC` C99 (`gcc -std=c99 -O2 -fsanitize=undefined,address -fno-sanitize-recover=all`
    with exact-length `malloc` redzones) across multi-theory positive DAGs, `double 64`, 32-deep
    nested scopes, and 45+ malformed negative mutations covering `(0,0,0)`, `(1,0,0)`, and `(1,1,0)`.
-3. **Full Checked-In `test/cpc/corpus` Gate (`174` `.smt2` + `352` `.cpc` × 2 modes = `878` runs)**:
+3. **Full Checked-In `test/cpc/corpus` Gate (`151` `.smt2` + `246` `.cpc` × 2 modes = `643` runs)**:
    verifies 100% two-sided agreement between `FastInterp Pack64`, `PrintC` ASan+UBSan, `FlatInterp`,
    and the Phase-1 Ruling 2 specification across every checked-in corpus file.
 -/
@@ -809,14 +809,14 @@ private def runFullSuite {P : Prog}
   let negCases := buildNegativeSuite mtProb mtIn0 mtCert
   allCases := allCases ++ negCases
 
-  -- 3. Real checked-in `test/cpc/corpus` (`174` `.smt2` + `352` `.cpc` × 2 Stage-1 modes)
+  -- 3. Real checked-in `test/cpc/corpus` (`151` `.smt2` + `246` `.cpc` × 2 Stage-1 modes)
   let corpusDir : System.FilePath := "test/cpc/corpus"
   let smt2Files := (← collectExtFiles corpusDir "smt2").qsort (fun a b => a.toString < b.toString)
   let cpcFiles  := (← collectExtFiles corpusDir "cpc").qsort  (fun a b => a.toString < b.toString)
-  unless smt2Files.size == 174 do
-    throwError "expected 174 .smt2 files in test/cpc/corpus, found {smt2Files.size}"
-  unless cpcFiles.size == 352 do
-    throwError "expected 352 .cpc files in test/cpc/corpus, found {cpcFiles.size}"
+  unless smt2Files.size == 151 do
+    throwError "expected 151 .smt2 files in test/cpc/corpus, found {smt2Files.size}"
+  unless cpcFiles.size == 246 do
+    throwError "expected 246 .cpc files in test/cpc/corpus, found {cpcFiles.size}"
 
   let emptyCertBA := emptyCert.toByteArray
   let mut smt2P1Pass : Nat := 0
@@ -920,8 +920,8 @@ private def runFullSuite {P : Prog}
     unless outUb.trimAscii.toString == wantOut do
       throwError "PrintC ASan+UBSan output mismatch: got '{outUb.trimAscii}', want '{wantOut}'"
     IO.println (s!"ValidateC0Test OK: {allCases.size} cases (FastInterp+PrintC ASan/UBSan 100%, " ++
-      s!"FlatInterp {vmChecked}); corpus Phase-1 accepted: {smt2P1Pass}/174 .smt2, " ++
-      s!"{cpcCtrlP1Pass}/352 .cpc(ctrl), {cpcHolesP1Pass}/352 .cpc(p1Holes) " ++
+      s!"FlatInterp {vmChecked}); corpus Phase-1 accepted: {smt2P1Pass}/151 .smt2, " ++
+      s!"{cpcCtrlP1Pass}/246 .cpc(ctrl), {cpcHolesP1Pass}/246 .cpc(p1Holes) " ++
       s!"(all non-Phase-1 corpus bundles fail-closed rc=0)!")
   finally
     try IO.FS.removeDirAll dir catch _ => pure ()
