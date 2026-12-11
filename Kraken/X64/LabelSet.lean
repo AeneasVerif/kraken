@@ -75,3 +75,5 @@ def Directive.usedLabels : Directive → List Label
   | .label _ | .byteArray _ => []
 
 def Program.usedLabels (p : Program) : List Label := p.flatMap Directive.usedLabels
+
+abbrev Program.LabelClosed (p : Program) : Prop := p.usedLabels ⊆ Kraken.Program.labels p

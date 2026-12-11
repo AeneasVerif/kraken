@@ -76,7 +76,7 @@ theorem step_at {p : Program} [WellFormedLayout p] {k : Nat} {d : Directive}
 
 theorem Eventually.mono_of_zeroSizePrefix {p q : Program} [Kraken.Layout p] [Kraken.Layout q]
     (hlabels : p.toExecutable.labels ⊆ q.toExecutable.labels)
-    (hbound : p.usedLabels ⊆ Kraken.Program.labels p)
+    (hbound : p.LabelClosed)
     (hdirs : ∀ pc, Kraken.Program.ContainsAddr p pc →
       Kraken.ZeroSizePrefix (q.toExecutable.directivesAtAddress pc)
         (p.toExecutable.directivesAtAddress pc))
@@ -105,7 +105,7 @@ theorem Eventually.mono_of_zeroSizePrefix {p q : Program} [Kraken.Layout p] [Kra
       exact ih ⟨s.data, s.pc⟩ hstep
 
 theorem Eventually.append_left (p₁ p₂ : Program) [layout : Kraken.WellFormedLayout (p₁ ++ p₂)]
-    (hbound : p₁.usedLabels ⊆ Kraken.Program.labels p₁)
+    (hbound : p₁.LabelClosed)
     (post : MachineState → Prop) (init : MachineState)
     (h : letI := layout.take p₁
          Eventually (step1 p₁.toExecutable) post init) :
@@ -115,7 +115,7 @@ theorem Eventually.append_left (p₁ p₂ : Program) [layout : Kraken.WellFormed
     (fun pc hpc => ⟨[], by rw [Kraken.Program.directivesAtAddress_append_left p₁ p₂ pc hpc]; rfl, by simp⟩) h
 
 theorem Eventually.append_right (p₁ p₂ : Program) [layout : Kraken.WellFormedLayout (p₁ ++ p₂)]
-    (hbound : p₂.usedLabels ⊆ Kraken.Program.labels p₂)
+    (hbound : p₂.LabelClosed)
     (post : MachineState → Prop) (init : MachineState)
     (h : letI := layout.drop p₁
          Eventually (step1 p₂.toExecutable) post init) :
@@ -123,3 +123,25 @@ theorem Eventually.append_right (p₁ p₂ : Program) [layout : Kraken.WellForme
   letI := layout.drop p₁
   Eventually.mono_of_zeroSizePrefix (labels_append_right_subset p₁ p₂) hbound
     (Kraken.Program.directivesAtAddress_append_right p₁ p₂) h
+
+theorem FragmentSpec.append {p₁ p₂ : Program} [layout : WellFormedLayout (p₁ ++ p₂)]
+    {Pre₁ Pre₂ : MachineData → Prop} {Post₁ Post₂ Post : MachineData → MachineData → Prop}
+    (hs₁ : ∀ [WellFormedLayout p₁], FragmentSpec p₁ Pre₁ Post₁)
+    (hs₂ : ∀ [WellFormedLayout p₂], FragmentSpec p₂ Pre₂ Post₂)
+    (hmid : ∀ s₀ s₁, Pre₁ s₀ → Post₁ s₀ s₁ → Pre₂ s₁ := by grind)
+    (hpost : ∀ s₀ s₁ s₂, Pre₁ s₀ → Post₁ s₀ s₁ → Post₂ s₁ s₂ → Post s₀ s₂ := by grind)
+    (h₁ : p₁.LabelClosed := by decide) (h₂ : p₂.LabelClosed := by decide) :
+    FragmentSpec (p₁ ++ p₂) Pre₁ Post := by
+  intro s₀ hp
+  refine eventually_trans _ _ _ _
+    (Eventually.append_left p₁ p₂ h₁ _ _ (@hs₁ (layout.take p₁) s₀ hp)) ?_
+  rintro ⟨s₁, pc₁⟩ ⟨hpc₁, hp₁⟩
+  have hpc₁ : pc₁ = (layout.drop p₁).start :=
+    hpc₁.trans (Kraken.Program.addrOf_take_length p₁ p₂ (l := layout.toLayout))
+  subst hpc₁
+  refine eventually_weaken _ _ _ _ ?_
+    (Eventually.append_right p₁ p₂ h₂ _ _ (@hs₂ (layout.drop p₁) s₁ (hmid s₀ s₁ hp hp₁)))
+  rintro ⟨s₂, pc₂⟩ ⟨hpc₂, hp₂⟩
+  exact ⟨hpc₂.trans ((Kraken.Program.addrOf_drop p₁ p₂ p₂.length (l := layout.toLayout)).trans
+      (by rw [List.length_append])),
+    hpost s₀ s₁ s₂ hp hp₁ hp₂⟩
