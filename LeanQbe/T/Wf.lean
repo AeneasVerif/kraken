@@ -52,11 +52,12 @@ inductive Wf {rs : List Ty} : Ctx V₁ V₂ → Ctx L₁ L₂ → Expr V₁ L₁
   | store {G D t v₁ v₂ a₁ a₂ k₁ k₂} :
       ArgRel G t v₁ v₂ → ArgRel G i64 a₁ a₂ → Wf G D k₁ k₂ →
       Wf G D (.store (t := t) v₁ a₁ k₁) (.store v₂ a₂ k₂)
-  | call {G D} (f : Sym) {as bs args₁ args₂ k₁ k₂} :
+  | call {G D} (f : Sym) {as bs} {hint : InlineHint} {args₁ args₂ k₁ k₂} :
       TRel (ArgRel G) args₁ args₂ →
       (∀ (xs₁ : Tup V₁ bs) (xs₂ : Tup V₂ bs),
         Wf (Tup.zip xs₁ xs₂ ++ G) D (k₁ xs₁) (k₂ xs₂)) →
-      Wf G D (.call f (as := as) (bs := bs) args₁ k₁) (.call f args₂ k₂)
+      Wf G D (.call f (as := as) (bs := bs) (hint := hint) args₁ k₁)
+        (.call f (hint := hint) args₂ k₂)
   | callTable {G D} (tbl : CallTable) {as bs idx₁ idx₂ args₁ args₂ k₁ k₂} :
       ArgRel G i32 idx₁ idx₂ →
       TRel (ArgRel G) args₁ args₂ →

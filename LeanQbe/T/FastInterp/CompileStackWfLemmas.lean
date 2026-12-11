@@ -47,7 +47,7 @@ theorem stackAlignUp_dvd {off align : Nat} : align ∣ stackAlignUp off align :=
 mutual
 theorem tflatMaxStackBytes_ge (spCur : Nat) :
     {rs : List Ty} → (tf : TFlat rs) → spCur ≤ tflatMaxStackBytes spCur tf
-  | _, .let_ _ k | _, .roAddr _ k | _, .load _ _ k | _, .store _ _ k | _, .call _ _ _ k
+  | _, .let_ _ k | _, .roAddr _ k | _, .load _ _ k | _, .store _ _ k | _, .call _ _ _ k _
   | _, .callTable _ _ _ _ k => tflatMaxStackBytes_ge spCur k
   | _, .stackalloc _ _ _ _ k =>
     Nat.le_trans (tflatMaxStackBytes_ge spCur k) (Nat.le_max_right _ _)
@@ -134,7 +134,7 @@ theorem emitStack_length (base : Nat) (ctx : Ctx) (spCur : Nat) :
   | _, .store v a k => by
     rw [emitStack, sizeStack]
     rw [List.length_append, emitStore_length, emitStack_length _ ctx spCur k]
-  | _, .call f bs args k => by
+  | _, .call f bs args k _ => by
     rw [emitStack, sizeStack]
     simp only [List.length_append, List.length_singleton, emitArgsTo_length]
     rw [emitStack_length _ (ctx.pushDepth bs.length) spCur k, ctx_pushDepth_toDepth]
@@ -204,7 +204,7 @@ theorem sizeStack_pos (dctx : DepthCtx) :
   | _, .roAddr _ _ => by rw [sizeStack]; omega
   | _, .load _ _ _ => by rw [sizeStack]; omega
   | _, .store _ _ _ => by rw [sizeStack]; omega
-  | _, .call _ _ _ _ => by rw [sizeStack]; omega
+  | _, .call _ _ _ _ _ => by rw [sizeStack]; omega
   | _, .callTable _ _ _ _ _ => by rw [sizeStack]; omega
   | _, .stackalloc _ _ _ _ _ => by rw [sizeStack]; dsimp only; omega
   | _, .jnz (.imm true) t _ => by rw [sizeStack]; exact sizeStack_pos dctx t
@@ -253,8 +253,9 @@ theorem codeAtStack_store {P : Prog} {pc : Nat} {ctx : Ctx} {spCur : Nat} {rs : 
   exact ⟨codeSliceAt_append_left h, codeSliceAt_append_right h⟩
 
 theorem codeAtStack_call {P : Prog} {pc : Nat} {ctx : Ctx} {spCur : Nat} {rs : List Ty}
-    {f : Sym} {as : List Ty} {bs : List Ty} {args : Tup (Arg K) as} {k : TFlat rs}
-    (h : CodeAtStack P pc ctx spCur (.call f bs args k)) :
+    {f : Sym} {as : List Ty} {bs : List Ty} {hint : InlineHint}
+    {args : Tup (Arg K) as} {k : TFlat rs}
+    (h : CodeAtStack P pc ctx spCur (.call f bs args k hint)) :
     let pre := emitArgsTo ctx.depth ctx.depth args
     let callIns := match lookupFnIdx ctx.fnTable f as bs with
       | some idx => .call (UInt32.ofNat idx) (UInt16.ofNat ctx.depth) (UInt16.ofNat ctx.depth)
@@ -483,7 +484,7 @@ theorem emitStack_last_isTerminator (base : Nat) (ctx : Ctx) (spCur : Nat) :
       (base + (emitStore ctx.depth v a).length) ctx spCur k
     refine ⟨by simp [emitStack, hk.1], ?_⟩
     dsimp only [emitStack]; rw [list_getLast?_append_r _ _ hk.1]; exact hk.2
-  | _, .call _ bs args k => by
+  | _, .call _ bs args k _ => by
     let pre := emitArgsTo ctx.depth ctx.depth args
     have hk := emitStack_last_isTerminator
       (base + pre.length + 1) (ctx.pushDepth bs.length) spCur k
@@ -586,7 +587,7 @@ mutual
 private theorem tflatFiStackSupported_of_check (sigs : List SigEntry) (fnName : String) :
     {rs : List Ty} → (tf : TFlat rs) →
     checkTFlatStackErr sigs fnName tf = .ok () → tflatFiStackSupported sigs tf = true
-  | _, .let_ _ k, h | _, .load _ _ k, h | _, .store _ _ k, h | _, .call _ _ _ k, h => by
+  | _, .let_ _ k, h | _, .load _ _ k, h | _, .store _ _ k, h | _, .call _ _ _ k _, h => by
     dsimp only [checkTFlatStackErr] at h; dsimp only [tflatFiStackSupported]
     split at h
     · rename_i hok; simp only [hok, Bool.true_and]
@@ -715,7 +716,7 @@ private theorem emitStack_wfMeta (sigs : List SigEntry) (fnTable : List FnEntry)
     · exact emitStack_wfMeta sigs fnTable fnMeta caller htbl h32
         (base + (emitStore ctx.depth v a).length) ctx spCur k
         hft (by omega) (by omega) hlbls hsup.2 hk hreq
-  | _, base, ctx, spCur, .call f (as := as) bs args k, hft, hlo, hhi, hlbls, hsup, ins, hmem,
+  | _, base, ctx, spCur, .call f (as := as) bs args k _, hft, hlo, hhi, hlbls, hsup, ins, hmem,
       hreq => by
     rw [emitStack] at hmem; simp only [List.mem_append, List.mem_singleton] at hmem
     rw [sizeStack] at hhi
@@ -881,7 +882,7 @@ end
 mutual
 /-- Every `.callTable` key inside `tf` (including inside `.stackalloc`) belongs to `ct`. -/
 @[expose] def tflatStackCallTablesIn (ct : List CallTableKey) {rs : List Ty} : TFlat rs → Prop
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k =>
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ =>
     tflatStackCallTablesIn ct k
   | .callTable tbl (as := as) bs _ _ k => (tbl, as, bs) ∈ ct ∧ tflatStackCallTablesIn ct k
   | .stackalloc _ _ _ body k => tflatStackCallTablesIn ct body ∧ tflatStackCallTablesIn ct k
@@ -899,7 +900,7 @@ mutual
 private theorem tflatStackCallTablesIn_mono {ct1 ct2 : List CallTableKey}
     (hsub : ∀ x ∈ ct1, x ∈ ct2) {rs : List Ty} :
     (tf : TFlat rs) → tflatStackCallTablesIn ct1 tf → tflatStackCallTablesIn ct2 tf
-  | .let_ _ k, h | .roAddr _ k, h | .load _ _ k, h | .store _ _ k, h | .call _ _ _ k, h => by
+  | .let_ _ k, h | .roAddr _ k, h | .load _ _ k, h | .store _ _ k, h | .call _ _ _ k _, h => by
     rw [tflatStackCallTablesIn] at h ⊢; exact tflatStackCallTablesIn_mono hsub k h
   | .callTable _ _ _ _ k, h => by
     rw [tflatStackCallTablesIn] at h ⊢; exact ⟨hsub _ h.1, tflatStackCallTablesIn_mono hsub k h.2⟩
@@ -928,7 +929,7 @@ mutual
 private theorem collectTFlatCallTablesStack_sub {rs : List Ty} (acc : List CallTableKey) :
     (tf : TFlat rs) → ∀ x ∈ acc, x ∈ collectTFlatCallTablesStack acc tf
   | .let_ _ k, x, hx | .roAddr _ k, x, hx | .load _ _ k, x, hx | .store _ _ k, x, hx
-  | .call _ _ _ k, x, hx =>
+  | .call _ _ _ k _, x, hx =>
     collectTFlatCallTablesStack_sub acc k x hx
   | .callTable tbl (as := as) bs _ _ k, x, hx => by
     dsimp only [collectTFlatCallTablesStack]
@@ -954,7 +955,7 @@ end
 mutual
 private theorem collectTFlatCallTablesStack_self {rs : List Ty} (acc : List CallTableKey) :
     (tf : TFlat rs) → tflatStackCallTablesIn (collectTFlatCallTablesStack acc tf) tf
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k =>
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ =>
     collectTFlatCallTablesStack_self acc k
   | .callTable tbl (as := as) bs _ _ k => by
     dsimp only [collectTFlatCallTablesStack, tflatStackCallTablesIn]

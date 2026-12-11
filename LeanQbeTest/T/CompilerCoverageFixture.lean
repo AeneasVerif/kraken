@@ -112,7 +112,7 @@ end
 mutual
 def hasCallNamed (target : Sym) : {rs : List Ty} → TFlat rs → Bool
   | _, .let_ _ k | _, .load _ _ k | _, .store _ _ k => hasCallNamed target k
-  | _, .call f _ _ k => f == target || hasCallNamed target k
+  | _, .call f _ _ k _ => f == target || hasCallNamed target k
   | _, .jnz _ t e => hasCallNamed target t || hasCallNamed target e
   | _, .group bs k => hasCallBlocksNamed target bs || hasCallNamed target k
   | _, .jump _ _ | _, .ret _ | _, .exit _ _ | _, .hlt => false

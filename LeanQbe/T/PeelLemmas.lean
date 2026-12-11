@@ -590,7 +590,7 @@ private theorem peelAuxFlat_callsOk {a : List SigEntry} {x : List Sym} {rs : Lis
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [peelAuxFlat, PassFlatKit.callsOkTF]
     exact peelAuxFlat_callsOk k budget depth _ _ _ _ _ _ hΔ hwf.2 hL hc
-  | .call _ _ _ k, budget, depth, inVD, outVD, inLD, outLD, inVE, inLE, _, _, hΔ, hwf,
+  | .call _ _ _ k _, budget, depth, inVD, outVD, inLD, outLD, inVE, inLE, _, _, hΔ, hwf,
       hL, hc => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [peelAuxFlat, PassFlatKit.callsOkTF] at hc ⊢
@@ -847,7 +847,7 @@ private theorem peelAuxFlat_wfCheck {rs : List Ty} :
     dsimp only [peelAuxFlat, TFlat.wfCheck]; simp only [Bool.and_eq_true]
     exact ⟨⟨checkArg_resolveEnvArg hV hwf.1.1, checkArg_resolveEnvArg hV hwf.1.2⟩,
       peelAuxFlat_wfCheck k budget depth hV hL hwf.2⟩
-  | .call _ bs _ k, budget, depth, _, _, _, _, _, _, _, _, _, _, hV, hL, hwf => by
+  | .call _ bs _ k _, budget, depth, _, _, _, _, _, _, _, _, _, _, hV, hL, hwf => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [peelAuxFlat, TFlat.wfCheck]; simp only [Bool.and_eq_true]
     refine ⟨checkArgs_resolveEnvArgs hV hwf.1, ?_⟩
@@ -1070,7 +1070,7 @@ private theorem denote_wp_mono (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X : X
       | some a' =>
         rw [hdv, hda] at h
         exact ⟨h.1, denote_wp_mono Γ₀ Q X k hmono _ h.2⟩
-  | .call _ _ args k, vs, _, _, hmono, m, h => by
+  | .call _ _ args k _, vs, _, _, hmono, m, h => by
     dsimp only [denote] at h ⊢
     cases hda : denoteArgs vs args
     · rw [hda] at h; exact h
@@ -1345,7 +1345,7 @@ private theorem peelAuxFlat_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X : X
     dsimp only [wp] at h ⊢
     rw [hvv, hva]
     exact ⟨h.1, peelAuxFlat_wp Γ₀ Q X k budget depth hV hL hwf.2 _ h.2⟩
-  | .call _ _ args k, budget, depth, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+  | .call _ _ args k _, budget, depth, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
       hV, hL, hwf, _, h => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     obtain ⟨args', hda⟩ := denoteArgs_eq_of_checkArgs_isSome hV.2.1 hwf.1

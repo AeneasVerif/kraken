@@ -428,7 +428,7 @@ theorem wp_terminates_flat {M : Module} {Γ : Env} (hEnv : EnvTerminates M Γ)
     dsimp only [interpFlat]
     rw [evalArg_of_denoteArg hv, evalArg_of_denoteArg ha]; dsimp only
     rw [hload_int]; exact hrun
-  | .call f bs args k, hno, ls_i, ls_d, vs, m, hrel, hwp => by
+  | .call f bs args k _, hno, ls_i, ls_d, vs, m, hrel, hwp => by
     dsimp only [denote] at hwp; peel1 hwp => dargs hargs
     dsimp only [wp] at hwp; rcases hwp with ⟨P, E, hΓ, hP, hE⟩
     obtain ⟨calleeBody, hlook, f_c, res_c, hrun_c, hne_c, hok_c⟩ :=
@@ -1029,7 +1029,7 @@ theorem TFlat.noStackAlloc_of_opsDet {rs : List Ty} :
   | .let_ op k, h => by
     simp only [TFlat.opsDet, Bool.and_eq_true] at h
     exact TFlat.noStackAlloc_of_opsDet k h.2
-  | .roAddr _ k, h | .load _ _ k, h | .store _ _ k, h | .call _ _ _ k, h
+  | .roAddr _ k, h | .load _ _ k, h | .store _ _ k, h | .call _ _ _ k _, h
   | .callTable _ _ _ _ k, h =>
     TFlat.noStackAlloc_of_opsDet k h
   | .stackalloc _ _ _ _ _, h => by cases h
@@ -1083,7 +1083,7 @@ mutual
 /-- True iff `tf : TFlat rs` contains no `.exit` node. -/
 def TFlat.noExit {rs : List Ty} : TFlat rs → Bool
   | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k
-  | .call _ _ _ k | .callTable _ _ _ _ k => k.noExit
+  | .call _ _ _ k _ | .callTable _ _ _ _ k => k.noExit
   | .stackalloc _ _ _ body k => body.noExit && k.noExit
   | .jnz _ t e => t.noExit && e.noExit
   | .jump _ _ | .ret _ | .hlt => true

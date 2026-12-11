@@ -151,7 +151,7 @@ private theorem expr_callsOk_mono {s₁ s₂ ex} (hsub : ∀ x ∈ s₁, x ∈ s
   | .let_ _ k, hc => expr_callsOk_mono hsub (k (Tup.units _)) hc
   | .roAddr _ k, hc | .load _ _ k, hc => expr_callsOk_mono hsub (k ()) hc
   | .store _ _ k, hc => expr_callsOk_mono hsub k hc
-  | .call _ _ k, hc => ⟨hsub _ hc.1, expr_callsOk_mono hsub (k (Tup.units _)) hc.2⟩
+  | .call _ _ k _, hc => ⟨hsub _ hc.1, expr_callsOk_mono hsub (k (Tup.units _)) hc.2⟩
   | .callTable _ _ _ k, hc =>
       ⟨fun f hf => hsub _ (hc.1 f hf), expr_callsOk_mono hsub (k (Tup.units _)) hc.2⟩
   | .stackalloc _ _ body k, hc =>

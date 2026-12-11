@@ -638,7 +638,7 @@ private theorem step_call_pre {M : Module} {spInit : UInt64} {P : Prog}
     (hwfr : wfRange P.code P.fns info info.entry.toNat info.codeLen.toNat = true)
     (h65 : info.numSlots.toNat < 65536)
     (hEnv : EnvStackSound P M spLo spInit Γ_sub fnIdx)
-    {rs as bs : List Ty} {f : Sym} {args : Tup (Arg K) as} {k : TFlat rs}
+    {rs as bs : List Ty} {f : Sym} {hint : InlineHint} {args : Tup (Arg K) as} {k : TFlat rs}
     {frameBase spCur : Nat} {R_frame : Mem 64 → Prop}
     {stk0 : List AVM.SavedFrame} {vs : List ((t : Ty) × Val t)}
     {ctx : Ctx} {m_cur : Mem 64} {s : AVM.State}
@@ -663,7 +663,7 @@ private theorem step_call_pre {M : Module} {spInit : UInt64} {P : Prog}
     (hrel : EnvRel vs s.frame)
     (hmem : FrameMemInv spLo frameBase slab spCur R_frame m_cur s.mem)
     (hfnt : ctx.fnTable = (M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)))
-    (hcode : CodeAtStack P s.pc ctx spCur (.call f bs args k))
+    (hcode : CodeAtStack P s.pc ctx spCur (.call f bs args k hint))
     (hfsig : (M.fns.map Fn.sig).any (SigEntry.beq (f, as, bs)) = true) :
     ∃ (rets : Tup Val bs) (m_ret m_mid : Mem 64) (postFrame : List UInt64) (kSteps : Nat),
       PostC rets m_ret ∧
@@ -1177,7 +1177,7 @@ private theorem tflatStack_simCont {M : Module} {spInit : UInt64} {P : Prog}
             (by dsimp only; omega) (by dsimp only; omega)
             hdep hdepLe hflen' hrel' hmem' hlbl hfnt hct hcK hsup.2 hctIn hwpK
         exact ⟨rets, m_end, hgoal, simCont_of_reachIn hrSt rfl hsimK⟩
-  | .call f (as := as) bs args k, frameBase, spCur, R_frame, Q, X, RetGoal, stk0, vs, ls_d,
+  | .call f (as := as) bs args k _, frameBase, spCur, R_frame, Q, X, RetGoal, stk0, vs, ls_d,
       ctx, m_cur, s, hX, hRet, hbud, hfbHi, hfb16, hsum, hmax, hrc, hrcLen, hstk, hlo, hhi, hdep,
       hdepLe, hflen, hrel, hmem, hlbl, hfnt, hct, hcode, hsup, hctIn, hwp => by
     dsimp only [denote] at hwp

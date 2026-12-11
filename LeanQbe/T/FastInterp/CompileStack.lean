@@ -39,7 +39,7 @@ def stackAlignUp (off align : Nat) : Nat :=
 mutual
 /-- Lexical high-water-mark stack byte offset required by `tf` starting from `spCur`. -/
 def tflatMaxStackBytes (spCur : Nat) {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k =>
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ | .callTable _ _ _ _ k =>
     tflatMaxStackBytes spCur k
   | .stackalloc size align _ body k =>
     let relOff := stackAlignUp spCur align
@@ -78,7 +78,7 @@ def tflatFiStackSupported (sigs : List SigEntry) {rs : List Ty} : TFlat rs → B
   | .roAddr _ _ => false
   | .load t _ k => tyFiMemSupported t && tflatFiStackSupported sigs k
   | .store (t := t) _ _ k => tyFiMemSupported t && tflatFiStackSupported sigs k
-  | .call f (as := as) bs _ k =>
+  | .call f (as := as) bs _ k _ =>
     sigs.any (SigEntry.beq (f, as, bs)) && tflatFiStackSupported sigs k
   | .callTable tbl (as := as) bs _ _ k =>
     as.length < 65536 && bs.length < 65536 &&
@@ -121,7 +121,7 @@ mutual
 -/
 def collectTFlatCallTablesStack {rs : List Ty} (acc : List CallTableKey) :
     TFlat rs → List CallTableKey
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k =>
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ =>
     collectTFlatCallTablesStack acc k
   | .callTable tbl (as := as) bs _ _ k =>
     let key : CallTableKey := (tbl, as, bs)
@@ -153,7 +153,7 @@ def sizeStack (dctx : DepthCtx) {rs : List Ty} : TFlat rs → Nat
   | .roAddr _ _ => 1
   | .load _ a k => argImmCost a + 1 + sizeStack (dctx.pushDepth 1) k
   | .store v a k => argImmCost v + argImmCost a + 1 + sizeStack dctx k
-  | .call _ (as := as) bs _ k => as.length + 1 + sizeStack (dctx.pushDepth bs.length) k
+  | .call _ (as := as) bs _ k _ => as.length + 1 + sizeStack (dctx.pushDepth bs.length) k
   | .callTable _ (as := as) bs idx _ k =>
     as.length + argImmCost idx + 1 + sizeStack (dctx.pushDepth bs.length) k
   | .stackalloc _ _ ts body k =>
@@ -204,7 +204,7 @@ def emitStack (base : Nat) (ctx : Ctx) (spCur : Nat) {rs : List Ty} : TFlat rs �
   | .store v a k =>
     let codeSt := emitStore ctx.depth v a
     codeSt ++ emitStack (base + codeSt.length) ctx spCur k
-  | .call f (as := as) bs args k =>
+  | .call f (as := as) bs args k _ =>
     let pre := emitArgsTo ctx.depth ctx.depth args
     let callIns := match lookupFnIdx ctx.fnTable f as bs with
       | some idx => .call (UInt32.ofNat idx) (UInt16.ofNat ctx.depth) (UInt16.ofNat ctx.depth)
@@ -278,7 +278,7 @@ def checkTFlatStackErr (sigs : List SigEntry) (fnName : String) {rs : List Ty} :
   | .store (t := t) _ _ k =>
     if tyFiMemSupported t then checkTFlatStackErr sigs fnName k
     else .error (.unsupportedConstruct fnName "unsupported store type")
-  | .call f (as := as) bs _ k =>
+  | .call f (as := as) bs _ k _ =>
     if sigs.any (SigEntry.beq (f, as, bs)) then checkTFlatStackErr sigs fnName k
     else .error (.unknownCall fnName f)
   | .callTable tbl (as := as) bs _ _ k =>

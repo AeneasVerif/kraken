@@ -205,7 +205,7 @@ theorem denote_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs :
       cases f₁ : denoteArg vs₁ a <;> cases f₂ : denoteArg vs₂ a <;> rw [f₁, f₂] at ha <;>
       dsimp only [ORel] at ha ⊢ <;>
       first | exact .hlt | exact .store hv ha (denote_wf k hvs hls)
-  | .call f _ args k, _, _, vs₁, vs₂, ls₁, ls₂, hvs, hls => by
+  | .call f _ args k _, _, _, vs₁, vs₂, ls₁, ls₂, hvs, hls => by
     have hr := denoteArgs_rel hvs args
     dsimp only [denote]
     cases e₁ : denoteArgs vs₁ args <;> cases e₂ : denoteArgs vs₂ args <;>
@@ -401,8 +401,8 @@ inductive Expr.NoHlt {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
   | roAddr {sym k} : (∀ p, Expr.NoHlt (k p)) → Expr.NoHlt (.roAddr sym k)
   | load {t a k} : (∀ v, Expr.NoHlt (k v)) → Expr.NoHlt (.load t a k)
   | store {t v a k} : Expr.NoHlt k → Expr.NoHlt (.store (t := t) v a k)
-  | call {f as bs args k} : (∀ xs, Expr.NoHlt (k xs)) →
-      Expr.NoHlt (.call f (as := as) (bs := bs) args k)
+  | call {f as bs hint args k} : (∀ xs, Expr.NoHlt (k xs)) →
+      Expr.NoHlt (.call f (as := as) (bs := bs) (hint := hint) args k)
   | callTable {tbl as bs idx args k} : (∀ xs, Expr.NoHlt (k xs)) →
       Expr.NoHlt (.callTable tbl (as := as) (bs := bs) idx args k)
   | stackalloc {size align ts body k} :
@@ -455,7 +455,7 @@ theorem denote_noHlt_of_wfCheck {V : Ty → Type} {L : List Ty → Type} {rs : L
     rcases Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1.2) with ⟨a', ha⟩
     dsimp only [denote]; rw [hv, ha]
     exact .store (denote_noHlt_of_wfCheck k hΓ hΔ hwf.2 hno)
-  | .call f bs args k, _, _, vs, ls, hΓ, hΔ, hwf, hno => by
+  | .call f bs args k _, _, _, vs, ls, hΓ, hΔ, hwf, hno => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [TFlat.noHlt] at hno
     rcases Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.1) with ⟨args', ha⟩

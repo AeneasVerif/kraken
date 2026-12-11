@@ -455,14 +455,19 @@ private meta partial def spliceRo3TFlat (rsE : Lean.Expr) {rs : List Ty} :
     let aE := spliceRo3ArgK (tyToExpr i64) a
     let kE ← spliceRo3TFlat rsE k
     pure <| Lean.mkAppN (Lean.mkConst ``LeanQbe.T.TFlat.store) #[rsE, tE, vE, aE, kE]
-  | .call f (as := as) bs args k => do
+  | .call f (as := as) bs (hint := hint) args k => do
     let tyC := Lean.mkConst ``LeanQbe.T.Ty
     let asE := LeanQbe.T.Notation.listLit tyC (as.map tyToExpr)
     let bsE := LeanQbe.T.Notation.listLit tyC (bs.map tyToExpr)
     let argsE := spliceRo3TupArgK as args
     let kE ← spliceRo3TFlat rsE k
+    let hintE := match hint with
+      | .auto => Lean.mkConst ``LeanQbe.T.InlineHint.auto
+      | .inline => Lean.mkConst ``LeanQbe.T.InlineHint.inline
+      | .noinline => Lean.mkConst ``LeanQbe.T.InlineHint.noinline
+      | .alwaysInline => Lean.mkConst ``LeanQbe.T.InlineHint.alwaysInline
     pure <| Lean.mkAppN (Lean.mkConst ``LeanQbe.T.TFlat.call)
-      #[rsE, Lean.mkStrLit f, asE, bsE, argsE, kE]
+      #[rsE, Lean.mkStrLit f, asE, bsE, argsE, kE, hintE]
   | .jnz c t e => do
     let cE := spliceRo3ArgK (tyToExpr .bool) c
     let tE ← spliceRo3TFlat rsE t
@@ -654,7 +659,7 @@ mutual
 /-- Check that a `TFlat` tree contains ZERO calls to `sym`. -/
 @[expose] public def tflatNoCall (sym : Sym) : ∀ {rs : List Ty}, TFlat rs → Bool
   | _, .let_ _ k | _, .roAddr _ k | _, .load _ _ k | _, .store _ _ k => tflatNoCall sym k
-  | _, .call f _ _ k => f != sym && tflatNoCall sym k
+  | _, .call f _ _ k _ => f != sym && tflatNoCall sym k
   | _, .callTable tbl _ _ _ k => !tbl.targets.contains sym && tflatNoCall sym k
   | _, .stackalloc _ _ _ body k => tflatNoCall sym body && tflatNoCall sym k
   | _, .jnz _ t e => tflatNoCall sym t && tflatNoCall sym e

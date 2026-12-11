@@ -330,27 +330,30 @@ private theorem inlineExpr_supportsSource (target : LegalTarget) {cands : List F
       intro _ _ _ _ hs
       dsimp only [inlineExpr, toTFlat, TFlat.supportsSource] at hs ⊢
       exact bool_and_keep_left hs (ih _ _ _ _)
-  | @call _ _ f as bs args₁ _ _ _ _ _ ih =>
+  | @call _ _ f as bs _ args₁ _ _ _ _ _ ih =>
       intro nv₁ nl₁ nv₂ nl₂ hs
       dsimp only [toTFlat, TFlat.supportsSource] at hs
       rw [Bool.and_eq_true, Bool.and_eq_true] at hs
       rw [inlineExpr_call]
-      cases hlook : lookupCallee cands f as bs with
-      | none =>
-          dsimp only [toTFlat, TFlat.supportsSource]
-          rw [Bool.and_eq_true, Bool.and_eq_true]; exact ⟨hs.1, ih _ _ _ _ _ _ hs.2⟩
-      | some _ =>
-          obtain ⟨fn, hfn, _, ha, hr, rfl⟩ := lookupCallee_mem hlook
-          subst ha; subst hr
-          obtain ⟨hwf_fn, hsupp_fn⟩ := hcands fn hfn
-          dsimp only [Func.supportsSource] at hsupp_fn; rw [Bool.and_eq_true] at hsupp_fn
-          dsimp only [toTFlat, toTBlocks, TFlat.supportsSource, TBlocks.supportsSource, List.all]
-          simp only [Bool.and_true, Bool.and_eq_true]
-          exact ⟨⟨hs.1.2, ⟨hs.1.2, ih (Tup.levels fn.rs nv₁) (Tup.levels fn.rs nv₂)
-            (nv₁ + fn.rs.length) (nl₁ + 1) (nv₂ + fn.rs.length) nl₂ hs.2⟩⟩,
-            spliceRet_supportsSource target
-              (hwf_fn (Arg K) K KL KL args₁ (Tup.levels fn.as 0))
-              nv₁ (nl₁ + 1) fn.as.length 0 hsupp_fn.2⟩
+      split
+      · dsimp only [toTFlat, TFlat.supportsSource]
+        rw [Bool.and_eq_true, Bool.and_eq_true]; exact ⟨hs.1, ih _ _ _ _ _ _ hs.2⟩
+      · cases hlook : lookupCallee cands f as bs with
+        | none =>
+            dsimp only [toTFlat, TFlat.supportsSource]
+            rw [Bool.and_eq_true, Bool.and_eq_true]; exact ⟨hs.1, ih _ _ _ _ _ _ hs.2⟩
+        | some _ =>
+            obtain ⟨fn, hfn, _, ha, hr, rfl⟩ := lookupCallee_mem hlook
+            subst ha; subst hr
+            obtain ⟨hwf_fn, hsupp_fn⟩ := hcands fn hfn
+            dsimp only [Func.supportsSource] at hsupp_fn; rw [Bool.and_eq_true] at hsupp_fn
+            dsimp only [toTFlat, toTBlocks, TFlat.supportsSource, TBlocks.supportsSource, List.all]
+            simp only [Bool.and_true, Bool.and_eq_true]
+            exact ⟨⟨hs.1.2, ⟨hs.1.2, ih (Tup.levels fn.rs nv₁) (Tup.levels fn.rs nv₂)
+              (nv₁ + fn.rs.length) (nl₁ + 1) (nv₂ + fn.rs.length) nl₂ hs.2⟩⟩,
+              spliceRet_supportsSource target
+                (hwf_fn (Arg K) K KL KL args₁ (Tup.levels fn.as 0))
+                nv₁ (nl₁ + 1) fn.as.length 0 hsupp_fn.2⟩
   | callTable _ _ _ _ _ => intro _ _ _ _ hs; cases hs
   | stackalloc _ _ _ _ ihb ihk =>
       intro nv₁ nl₁ nv₂ nl₂ hs
@@ -402,7 +405,7 @@ private theorem toTFlat_denote_supportsSource (target : LegalTarget) :
           | rfl
           | exact bool_and_keep_left hs fun h =>
               toTFlat_denote_supportsSource target k h vs ls nv nl
-  | _, .call _ _ args k, hs, vs, ls, _, nl => by
+  | _, .call _ _ args k _, hs, vs, ls, _, nl => by
       dsimp only [TFlat.supportsSource, denote] at hs ⊢
       cases denoteArgs vs args <;> first
         | rfl
@@ -463,10 +466,12 @@ theorem Module.inlinePolicy_supportsSource (lt : LegalTarget) {M : Module}
     (policy : InlinePolicy := {}) (hwf : ∀ f ∈ M.fns, f.Wf)
     (hsupp : ∀ f ∈ M.fns, f.body.supportsSource lt = true) :
     ∀ f ∈ (M.inlinePolicy policy).fns, f.body.supportsSource lt = true := by
+  let policy' := policy.withModuleHints M.fns
   have hP := inlineFnsPolicy_preserve
     (fun fn => fn.Wf ∧ fn.body.supportsSource lt = true)
-    policy (if policy.singleSiteMax > 0 || policy.maxTotalDup > 0 then fnsCallSites M.fns else [])
-    (if policy.requireLoopSite then fnsLoopCallSites M.fns else [])
+    policy'
+    (if policy'.singleSiteMax > 0 || policy'.maxTotalDup > 0 then fnsCallSites M.fns else [])
+    (if policy'.requireLoopSite then fnsLoopCallSites M.fns else [])
     (M.externs.map Extern.sig) M.exits
     (fun cands fn hc hfn => by
       refine ⟨Fn.inline_wf (fun c hc' => (hc c hc').1) hfn.1, ?_⟩
@@ -886,25 +891,28 @@ private theorem inlineExpr_supportsSourceTables (target : LegalTarget) {cands : 
       intro _ _ _ _ hs
       dsimp only [inlineExpr, toTFlat, TFlat.supportsSourceTables] at hs ⊢
       exact bool_and_keep_left hs (ih _ _ _ _)
-  | @call _ _ f as bs args₁ _ _ _ _ _ ih =>
+  | @call _ _ f as bs _ args₁ _ _ _ _ _ ih =>
       intro nv₁ nl₁ nv₂ nl₂ hs
       dsimp only [toTFlat, TFlat.supportsSourceTables] at hs
       rw [Bool.and_eq_true, Bool.and_eq_true] at hs
       rw [inlineExpr_call]
-      cases hlook : lookupCallee cands f as bs with
-      | none =>
-          dsimp only [toTFlat, TFlat.supportsSourceTables]
-          rw [Bool.and_eq_true, Bool.and_eq_true]; exact ⟨hs.1, ih _ _ _ _ _ _ hs.2⟩
-      | some _ =>
-          obtain ⟨fn, hfn, _, ha, hr, rfl⟩ := lookupCallee_mem hlook
-          subst ha; subst hr
-          obtain ⟨hwf_fn, hsupp_fn⟩ := hcands fn hfn
-          dsimp only [Func.supportsSourceTables] at hsupp_fn; rw [Bool.and_eq_true] at hsupp_fn
-          dsimp only [toTFlat, toTBlocks, TFlat.supportsSourceTables,
-            TBlocks.supportsSourceTables, List.all]
-          simp only [Bool.and_true, Bool.and_eq_true]
-          exact ⟨⟨hs.1.2, ⟨hs.1.2, ih (Tup.levels fn.rs nv₁) (Tup.levels fn.rs nv₂)
-            (nv₁ + fn.rs.length) (nl₁ + 1) (nv₂ + fn.rs.length) nl₂ hs.2⟩⟩,
+      split
+      · dsimp only [toTFlat, TFlat.supportsSourceTables]
+        rw [Bool.and_eq_true, Bool.and_eq_true]; exact ⟨hs.1, ih _ _ _ _ _ _ hs.2⟩
+      · cases hlook : lookupCallee cands f as bs with
+        | none =>
+            dsimp only [toTFlat, TFlat.supportsSourceTables]
+            rw [Bool.and_eq_true, Bool.and_eq_true]; exact ⟨hs.1, ih _ _ _ _ _ _ hs.2⟩
+        | some _ =>
+            obtain ⟨fn, hfn, _, ha, hr, rfl⟩ := lookupCallee_mem hlook
+            subst ha; subst hr
+            obtain ⟨hwf_fn, hsupp_fn⟩ := hcands fn hfn
+            dsimp only [Func.supportsSourceTables] at hsupp_fn; rw [Bool.and_eq_true] at hsupp_fn
+            dsimp only [toTFlat, toTBlocks, TFlat.supportsSourceTables,
+              TBlocks.supportsSourceTables, List.all]
+            simp only [Bool.and_true, Bool.and_eq_true]
+            exact ⟨⟨hs.1.2, ⟨hs.1.2, ih (Tup.levels fn.rs nv₁) (Tup.levels fn.rs nv₂)
+              (nv₁ + fn.rs.length) (nl₁ + 1) (nv₂ + fn.rs.length) nl₂ hs.2⟩⟩,
             spliceRet_supportsSourceTables target
               (hwf_fn (Arg K) K KL KL args₁ (Tup.levels fn.as 0))
               nv₁ (nl₁ + 1) fn.as.length 0 hsupp_fn.2⟩
@@ -963,7 +971,7 @@ private theorem toTFlat_denote_supportsSourceTables (target : LegalTarget) :
           | rfl
           | exact bool_and_keep_left hs
               fun h => toTFlat_denote_supportsSourceTables target k h vs ls nv nl
-  | _, .call _ _ args k, hs, vs, ls, _, nl => by
+  | _, .call _ _ args k _, hs, vs, ls, _, nl => by
       dsimp only [TFlat.supportsSourceTables, denote] at hs ⊢
       cases denoteArgs vs args <;> first
         | rfl
@@ -1033,10 +1041,12 @@ theorem Module.inlinePolicy_supportsSourceTables (lt : LegalTarget) {M : Module}
     (policy : InlinePolicy := {}) (hwf : ∀ f ∈ M.fns, f.Wf)
     (hsupp : ∀ f ∈ M.fns, f.body.supportsSourceTables lt = true) :
     ∀ f ∈ (M.inlinePolicy policy).fns, f.body.supportsSourceTables lt = true := by
+  let policy' := policy.withModuleHints M.fns
   have hP := inlineFnsPolicy_preserve
     (fun fn => fn.Wf ∧ fn.body.supportsSourceTables lt = true)
-    policy (if policy.singleSiteMax > 0 || policy.maxTotalDup > 0 then fnsCallSites M.fns else [])
-    (if policy.requireLoopSite then fnsLoopCallSites M.fns else [])
+    policy'
+    (if policy'.singleSiteMax > 0 || policy'.maxTotalDup > 0 then fnsCallSites M.fns else [])
+    (if policy'.requireLoopSite then fnsLoopCallSites M.fns else [])
     (M.externs.map Extern.sig) M.exits
     (fun cands fn hc hfn => by
       refine ⟨Fn.inline_wf (fun c hc' => (hc c hc').1) hfn.1, ?_⟩

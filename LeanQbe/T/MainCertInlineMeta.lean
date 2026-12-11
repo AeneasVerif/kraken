@@ -221,6 +221,12 @@ def opKToExpr {rs : List Ty} (op : Op K rs) : Lean.Expr :=
   mkApp5 (Lean.mkConst ``LeanQbe.T.Op.mk) (Lean.mkConst ``LeanQbe.T.K)
     (listTyToExpr rs) (listTyToExpr op.sig) (opCodeToExpr op.code) (tupArgKToExpr op.sig op.args)
 
+def inlineHintToExpr : InlineHint → Lean.Expr
+  | .auto => Lean.mkConst ``LeanQbe.T.InlineHint.auto
+  | .inline => Lean.mkConst ``LeanQbe.T.InlineHint.inline
+  | .noinline => Lean.mkConst ``LeanQbe.T.InlineHint.noinline
+  | .alwaysInline => Lean.mkConst ``LeanQbe.T.InlineHint.alwaysInline
+
 mutual
 def tflatToExpr (rs : List Ty) : TFlat rs → Lean.Expr
   | .let_ (ts := ts) op k =>
@@ -235,9 +241,10 @@ def tflatToExpr (rs : List Ty) : TFlat rs → Lean.Expr
   | .store (t := t) v a k =>
     mkApp5 (Lean.mkConst ``LeanQbe.T.TFlat.store) (listTyToExpr rs) (tyToExpr t)
       (argKToExpr t v) (argKToExpr i64 a) (tflatToExpr rs k)
-  | .call f (as := as) bs args k =>
-    mkApp6 (Lean.mkConst ``LeanQbe.T.TFlat.call) (listTyToExpr rs) (Lean.toExpr f)
-      (listTyToExpr as) (listTyToExpr bs) (tupArgKToExpr as args) (tflatToExpr rs k)
+  | .call f (as := as) bs (hint := hint) args k =>
+    mkAppN (Lean.mkConst ``LeanQbe.T.TFlat.call)
+      #[listTyToExpr rs, Lean.toExpr f, listTyToExpr as, listTyToExpr bs,
+        tupArgKToExpr as args, tflatToExpr rs k, inlineHintToExpr hint]
   | .callTable tbl (as := as) bs idx args k =>
     let tblE := mkApp2 (Lean.mkConst ``LeanQbe.T.CallTable.mk)
       (Lean.toExpr tbl.name) (Lean.toExpr tbl.targets)

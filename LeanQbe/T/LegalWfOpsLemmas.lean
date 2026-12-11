@@ -1668,7 +1668,7 @@ theorem legalExpr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {r
         (castArgBits_rel h64 (legalArg_cons_rel target hc ha rfl rfl rfl))
         fun hG' => ihk (CGood.weaken target hG' hc) hd
     · exact .hlt
-  · intro LG LD f as bs args₁ args₂ k₁ k₂ hargs hk ihk G D hc hd
+  · intro LG LD f as bs _ args₁ args₂ k₁ k₂ hargs hk ihk G D hc hd
     dsimp only [legalExpr]
     exact .call f (joinArgs_rel target hc hargs) fun res₁ res₂ =>
       ihk (splitParams target bs res₁) (splitParams target bs res₂)

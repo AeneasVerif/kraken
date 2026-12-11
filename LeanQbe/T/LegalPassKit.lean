@@ -80,8 +80,8 @@ theorem TFlat.supportsSource_store {target : LegalTarget} {rs : List Ty}
   simp [TFlat.supportsSource, Bool.and_assoc, and_assoc]
 
 theorem TFlat.supportsSource_call {target : LegalTarget} {rs : List Ty}
-    {f : Sym} {as bs : List Ty} {args : Tup (Arg K) as} {k : TFlat rs} :
-    (TFlat.call f bs args k).supportsSource target = true ↔
+    {f : Sym} {as bs : List Ty} {hint : InlineHint} {args : Tup (Arg K) as} {k : TFlat rs} :
+    (TFlat.call f bs (hint := hint) args k).supportsSource target = true ↔
       (as.all target.supportsTy = true ∧ bs.all target.supportsTy = true) ∧
         k.supportsSource target = true := by
   simp [TFlat.supportsSource, Bool.and_assoc, and_assoc]
@@ -142,9 +142,9 @@ theorem toTFlat_supportsSource_store {target : LegalTarget} {rs : List Ty}
   TFlat.supportsSource_store
 
 theorem toTFlat_supportsSource_call {target : LegalTarget} {rs : List Ty}
-    {f : Sym} {as bs : List Ty} {args : Tup (Arg K) as}
+    {f : Sym} {as bs : List Ty} {hint : InlineHint} {args : Tup (Arg K) as}
     {k : Tup K bs → Expr K KL rs} {nv nl : Nat} :
-    (toTFlat (.call f (bs := bs) args k) nv nl).supportsSource target = true ↔
+    (toTFlat (.call f (bs := bs) (hint := hint) args k) nv nl).supportsSource target = true ↔
       (as.all target.supportsTy = true ∧ bs.all target.supportsTy = true) ∧
         (toTFlat (k (Tup.levels bs nv)) (nv + bs.length) nl).supportsSource target = true :=
   TFlat.supportsSource_call

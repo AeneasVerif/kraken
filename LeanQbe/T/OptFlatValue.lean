@@ -50,7 +50,7 @@ def peekFlagsFlat {rs : List Ty}
     peekFlagsFlat stepFlags fuel (nk + 1) (inD + 1) (inE.insert inD ⟨t, dummyFVal nk⟩) k
   | fuel + 1, nk, inD, inE, .store _ _ k =>
     peekFlagsFlat stepFlags fuel nk inD inE k
-  | fuel + 1, nk, inD, inE, .call _ bs _ k
+  | fuel + 1, nk, inD, inE, .call _ bs _ k _
   | fuel + 1, nk, inD, inE, .callTable _ bs _ _ k =>
     peekFlagsFlat stepFlags fuel (nk + bs.length) (inD + bs.length)
       (insertTupEnv inD inE (dummyFVals bs nk)) k
@@ -116,9 +116,9 @@ def foldFlatRun {rs : List Ty} : TFlat rs → Nat → Trie ((t : Ty) × FVal K t
     let v' := (resolveEnvArg inD inE v).fout
     let a' := (resolveEnvArg inD inE a).fout
     .store (idxArg outD v') (idxArg outD a') (foldFlatRun k inD inE outD)
-  | .call f bs args k, inD, inE, outD =>
+  | .call f bs (hint := h) args k, inD, inE, outD =>
     let args' := mapArgTup Arg.fout (resolveEnvArgs inD inE args)
-    .call f bs (idxArgs outD args')
+    .call f bs (hint := h) (idxArgs outD args')
       (foldFlatRun k (inD + bs.length)
         (insertTupEnv inD inE (freshFVals bs (Tup.levels bs outD) outD)) (outD + bs.length))
   | .callTable tbl bs idx args k, inD, inE, outD =>

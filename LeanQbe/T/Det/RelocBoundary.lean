@@ -713,7 +713,7 @@ private theorem entryReloc_flat {cfg : RelocCfg} {sigs : SigLookup} {hints : Blo
         · cases hchk
       · cases hchk
   | .stackalloc _ _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hchk, _ => by cases hchk
-  | .call f bs args k, ls_chk, ls₁, ls₂, ls_d, nv, env, vs₁, vs₂, hid, hid', m₁, m₂,
+  | .call f bs args k _, ls_chk, ls₁, ls₂, ls_d, nv, env, vs₁, vs₂, hid, hid', m₁, m₂,
       hfr, henv, hm, hchk, hwp => by
       dsimp only [denote] at hwp
       peel1 hwp => dargs hargs

@@ -46,7 +46,7 @@ def vibesatFullSigs (guestTbl : SigTable) : SigLookup :=
 mutual
 def tflatCallsPred (keep : Sym → Bool) {rs : List Ty} : TFlat rs → Bool
   | .let_ _ k | .load _ _ k | .store _ _ k => tflatCallsPred keep k
-  | .call f _ _ k => keep f && tflatCallsPred keep k
+  | .call f _ _ k _ => keep f && tflatCallsPred keep k
   | .jnz _ t e => tflatCallsPred keep t && tflatCallsPred keep e
   | .jump _ _ | .ret _ | .hlt | .exit _ _ => true
   | .group bodies k => tblocksCallsPred keep bodies && tflatCallsPred keep k

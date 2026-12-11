@@ -111,7 +111,7 @@ def exprMaxStackBytes {rs : List Ty} (spCur : Nat) :
   | .roAddr _ k => exprMaxStackBytes spCur (k ())
   | .load _ _ k => exprMaxStackBytes spCur (k ())
   | .store _ _ k => exprMaxStackBytes spCur k
-  | .call _ (bs := bs) _ k => exprMaxStackBytes spCur (k (Tup.units bs))
+  | .call _ (bs := bs) _ k _ => exprMaxStackBytes spCur (k (Tup.units bs))
   | .callTable _ (bs := bs) _ _ k => exprMaxStackBytes spCur (k (Tup.units bs))
   | .stackalloc size align (ts := ts) body k =>
     let spNext := stackAlignUp spCur align + size
@@ -279,7 +279,7 @@ def exprUsesYmm {rs : List Ty} : Expr (fun _ => Unit) (fun _ => Unit) rs → Boo
   | .roAddr _ k => exprUsesYmm (k ())
   | .load t _ k => tyIsYmm t || exprUsesYmm (k ())
   | .store (t := t) _ _ k => tyIsYmm t || exprUsesYmm k
-  | .call _ (as := as) (bs := bs) _ k =>
+  | .call _ (as := as) (bs := bs) _ k _ =>
     tysHasYmm as || tysHasYmm bs || exprUsesYmm (k (Tup.units bs))
   | .callTable _ (as := as) (bs := bs) _ _ k =>
     tysHasYmm as || tysHasYmm bs || exprUsesYmm (k (Tup.units bs))

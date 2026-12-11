@@ -1023,7 +1023,7 @@ def relocCheckFlatAux (cfg : RelocCfg) (sigs : SigLookup) (hints : BlockHints)
               relocCheckFlatAux cfg sigs hints retKinds ls nv env' hid k hdrOnly
           | none => none
       | _, _ => none
-  | .call f (as := as) bs args k =>
+  | .call f (as := as) bs args k _ =>
       match sigs f with
       | some sig =>
           if sig.argKinds.length == as.length && sig.retKinds.length == bs.length &&
@@ -1198,7 +1198,7 @@ theorem relocCheckFlatAux_opsDet {cfg : RelocCfg} {sigs : SigLookup} {hints : Bl
   | .store v a k, h => by
       dsimp only [relocCheckFlatAux] at h
       peel_det h <;> exact relocCheckFlatAux_opsDet k h
-  | .call f _ _ k, h => by
+  | .call f _ _ k _, h => by
       dsimp only [relocCheckFlatAux] at h
       peel_det h
       exact relocCheckFlatAux_opsDet k h

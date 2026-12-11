@@ -339,7 +339,7 @@ private theorem wfCheck_mergeRetsAux {rs : List Ty} (consts : List (Tup Val rs))
     wfCheck_mergeRetsAux consts k _ hwf hex hcs hpre
   | .let_ _ k, _, _, _, _, hwf, hex, hcs, hpre | .load _ _ k, _, _, _, _, hwf, hex, hcs, hpre
   | .store _ _ k, _, _, _, _, hwf, hex, hcs, hpre
-  | .call _ _ _ k, _, _, _, _, hwf, hex, hcs, hpre
+  | .call _ _ _ k _, _, _, _, _, hwf, hex, hcs, hpre
   | .callTable _ _ _ _ k, _, _, _, _, hwf, hex, hcs, hpre => by
     dsimp only [TFlat.wfCheck, TFlat.mergeRetsAux] at hwf ⊢
     simp only [Bool.and_eq_true] at hwf ⊢
@@ -528,7 +528,7 @@ private theorem mergeRetsAux_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
     dsimp only [TFlat.mergeRetsAux, denote] at h ⊢
     rw [hv, ha] at h ⊢; dsimp only [wp] at h ⊢
     exact ⟨h.1, mergeRetsAux_wp consts hexitQ k baseIdx hG hΔ hwf.2 hex hc hpre _ h.2⟩
-  | .call f bs args k, _, _, vs, ls, ls', baseIdx, hG, hΔ, hwf, hex, hc, hpre, m, h => by
+  | .call f bs args k _, _, _, vs, ls, ls', baseIdx, hG, hΔ, hwf, hex, hc, hpre, m, h => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     obtain ⟨args', ha⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hG hwf.1)
     dsimp only [TFlat.mergeRetsAux, denote] at h ⊢

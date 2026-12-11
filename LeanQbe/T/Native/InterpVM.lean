@@ -374,7 +374,7 @@ Strict tail recursion on `.let_`, `.load`, `.store`, `.jnz`, `.jump`, and `.grou
         | some arena' => interpFlatCore lookup shrinkFn fuel ls vs k arena'
         | none => .ub
       | _, _ => .ub
-    | .call f (as := as) bs args k =>
+    | .call f (as := as) bs args k _ =>
       match evalArgsArray vs args with
       | some vargs =>
         match lookup f as bs with
@@ -638,7 +638,7 @@ public theorem ArenaSameBases.trans {a b c : ArenaMem}
         | some _ => specInterpFlat fm fuel ls vs k (storeMem m t a_val v_val)
         | none => .ub
       | _, _ => .ub
-    | .call f (as := as) bs args k =>
+    | .call f (as := as) bs args k _ =>
       match specEvalArgs vs args with
       | some vargs =>
         match lookupFnLinear fm f as bs with

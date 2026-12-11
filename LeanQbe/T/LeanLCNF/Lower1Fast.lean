@@ -321,7 +321,7 @@ def wfCheckFast {rs : List Ty} (vd : Nat) (vm : NatMap Ty) (Δ : List (List Ty))
     checkArgFast vd vm i64 a && wfCheckFast (vd + 1) (vm.insert vd t) Δ k
   | .store (t := t) v a k =>
     checkArgFast vd vm t v && checkArgFast vd vm i64 a && wfCheckFast vd vm Δ k
-  | .call _ bs args k =>
+  | .call _ bs args k _ =>
     let (vd', vm') := pushTypesTrie bs (vd, vm)
     checkArgsFast vd vm args && wfCheckFast vd' vm' Δ k
   | .callTable _ bs idx args k =>
@@ -1175,7 +1175,7 @@ theorem wfCheckFast_eq {rs : List Ty} :
     simp only [wfCheckFast, TFlat.wfCheck, checkArgFast_eq h, wfCheckFast_eq (h.cons t) Δ k]
   | vd, vm, Γ, h, Δ, .store v a k => by
     simp only [wfCheckFast, TFlat.wfCheck, checkArgFast_eq h, wfCheckFast_eq h Δ k]
-  | vd, vm, Γ, h, Δ, .call _ bs args k => by
+  | vd, vm, Γ, h, Δ, .call _ bs args k _ => by
     have h' := VStackRel.pushTypes bs h
     rcases hp : pushTypesTrie bs (vd, vm) with ⟨vd', vm'⟩
     rw [hp] at h'

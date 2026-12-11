@@ -103,14 +103,14 @@ private theorem rewriteRotWithFlat_eq {rs : List Ty} (allowHdr : Bool) :
       hval, hΓ, hm, hΔ, hrl, hwf => by
     rcases hval with ⟨inLEb, hval⟩
     cases tf with
-    | call f bs args k =>
+    | @call f _ bs args k hint =>
       obtain ⟨ha, hk⟩ := wf_call hwf
       dsimp only [validateRotPlanWithFlat] at hval
       have hval' : ValEx allowHdr p k (inVD + bs.length) inLD := ⟨inLEb, isSome_bind hval⟩
       dsimp only [denote, rewriteRotWithFlat]
       rw [denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha, rewriteRotWith.eq_6]
       dsimp only [toTFlat]
-      exact congrArg (TFlat.call f bs _)
+      exact congrArg (TFlat.call f bs _ · hint)
         (rewriteRotWithFlat_eq allowHdr p k hval' (CtxTypes.push _ hΓ)
           (trieCtxMatch_insertTupEnv hm (someVarsToOpt (Tup.levels bs outVD))) hΔ hrl hk)
     | callTable tbl bs idx args k =>

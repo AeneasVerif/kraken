@@ -161,7 +161,7 @@ def tflatIsDoitSafe {rs : List Ty} : TFlat rs → Bool
   | .roAddr _ k => tflatIsDoitSafe k
   | .load _ _ k => tflatIsDoitSafe k
   | .store _ _ k => tflatIsDoitSafe k
-  | .call _ _ _ k => tflatIsDoitSafe k
+  | .call _ _ _ k _ => tflatIsDoitSafe k
   | .callTable _ _ _ _ _ => false
   | .stackalloc _ _ _ body k => tflatIsDoitSafe body && tflatIsDoitSafe k
   | .jnz _ t e => tflatIsDoitSafe t && tflatIsDoitSafe e

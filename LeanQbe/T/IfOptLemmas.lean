@@ -102,15 +102,16 @@ private theorem hoistStoreTail_callsOk {allowed : List SigEntry} {exits : List S
   | .let_ rest, next, .let_ _ _, cont, hcont =>
     hoistStoreTail_callsOk jTs rest _ hcont
   | .jump, _, .let_ _ _, _, _ | .jump, _, .roAddr _ _, _, _ | .jump, _, .load _ _ _, _, _
-  | .jump, _, .store _ _ _, _, _ | .jump, _, .call _ _ _, _, _ | .jump, _, .callTable _ _ _ _, _, _
+  | .jump, _, .store _ _ _, _, _ | .jump, _, .call _ _ _ _, _, _
+  | .jump, _, .callTable _ _ _ _, _, _
   | .jump, _, .stackalloc _ _ _ _, _, _ | .jump, _, .jnz _ _ _, _, _ | .jump, _, .ret _, _, _
   | .jump, _, .exit _ _, _, _ | .jump, _, .hlt, _, _ | .jump, _, .group _ _, _, _
   | .ret, _, .let_ _ _, _, _ | .ret, _, .roAddr _ _, _, _ | .ret, _, .load _ _ _, _, _
-  | .ret, _, .store _ _ _, _, _ | .ret, _, .call _ _ _, _, _ | .ret, _, .callTable _ _ _ _, _, _
+  | .ret, _, .store _ _ _, _, _ | .ret, _, .call _ _ _ _, _, _ | .ret, _, .callTable _ _ _ _, _, _
   | .ret, _, .stackalloc _ _ _ _, _, _ | .ret, _, .jnz _ _ _, _, _ | .ret, _, .jump _ _, _, _
   | .ret, _, .exit _ _, _, _ | .ret, _, .hlt, _, _ | .ret, _, .group _ _, _, _
   | .let_ _, _, .roAddr _ _, _, _ | .let_ _, _, .load _ _ _, _, _ | .let_ _, _, .store _ _ _, _, _
-  | .let_ _, _, .call _ _ _, _, _ | .let_ _, _, .callTable _ _ _ _, _, _
+  | .let_ _, _, .call _ _ _ _, _, _ | .let_ _, _, .callTable _ _ _ _, _, _
   | .let_ _, _, .stackalloc _ _ _ _, _, _
   | .let_ _, _, .jnz _ _ _, _, _ | .let_ _, _, .jump _ _, _, _
   | .let_ _, _, .ret _, _, _ | .let_ _, _, .exit _ _, _, _ | .let_ _, _, .hlt, _, _
@@ -147,28 +148,28 @@ private theorem hoistStoreStep_callsOk {allowed : List SigEntry} {exits : List S
       exact hoistStoreTail_callsOk jTs tail next fun next' args => hcont next' loads _ _ args
   | .let_ _, _, _, .roAddr _ _, _, _ | .let_ _, _, _, .load _ _ _, _, _
   | .let_ _, _, _, .store _ _ _, _, _
-  | .let_ _, _, _, .call _ _ _, _, _ | .let_ _, _, _, .callTable _ _ _ _, _, _
+  | .let_ _, _, _, .call _ _ _ _, _, _ | .let_ _, _, _, .callTable _ _ _ _, _, _
   | .let_ _, _, _, .stackalloc _ _ _ _, _, _ | .let_ _, _, _, .jnz _ _ _, _, _
   | .let_ _, _, _, .jump _ _, _, _ | .let_ _, _, _, .ret _, _, _
   | .let_ _, _, _, .exit _ _, _, _ | .let_ _, _, _, .hlt, _, _
   | .let_ _, _, _, .group _ _, _, _
   | .loadEmit _, _, _, .let_ _ _, _, _ | .loadEmit _, _, _, .roAddr _ _, _, _
   | .loadEmit _, _, _, .store _ _ _, _, _
-  | .loadEmit _, _, _, .call _ _ _, _, _ | .loadEmit _, _, _, .callTable _ _ _ _, _, _
+  | .loadEmit _, _, _, .call _ _ _ _, _, _ | .loadEmit _, _, _, .callTable _ _ _ _, _, _
   | .loadEmit _, _, _, .stackalloc _ _ _ _, _, _ | .loadEmit _, _, _, .jnz _ _ _, _, _
   | .loadEmit _, _, _, .jump _ _, _, _ | .loadEmit _, _, _, .ret _, _, _
   | .loadEmit _, _, _, .exit _ _, _, _ | .loadEmit _, _, _, .hlt, _, _
   | .loadEmit _, _, _, .group _ _, _, _
   | .loadReuse _ _, _, _, .let_ _ _, _, _ | .loadReuse _ _, _, _, .roAddr _ _, _, _
   | .loadReuse _ _, _, _, .store _ _ _, _, _
-  | .loadReuse _ _, _, _, .call _ _ _, _, _ | .loadReuse _ _, _, _, .callTable _ _ _ _, _, _
+  | .loadReuse _ _, _, _, .call _ _ _ _, _, _ | .loadReuse _ _, _, _, .callTable _ _ _ _, _, _
   | .loadReuse _ _, _, _, .stackalloc _ _ _ _, _, _ | .loadReuse _ _, _, _, .jnz _ _ _, _, _
   | .loadReuse _ _, _, _, .jump _ _, _, _ | .loadReuse _ _, _, _, .ret _, _, _
   | .loadReuse _ _, _, _, .exit _ _, _, _ | .loadReuse _ _, _, _, .hlt, _, _
   | .loadReuse _ _, _, _, .group _ _, _, _
   | .store _, _, _, .let_ _ _, _, _ | .store _, _, _, .roAddr _ _, _, _
   | .store _, _, _, .load _ _ _, _, _
-  | .store _, _, _, .call _ _ _, _, _ | .store _, _, _, .callTable _ _ _ _, _, _
+  | .store _, _, _, .call _ _ _ _, _, _ | .store _, _, _, .callTable _ _ _ _, _, _
   | .store _, _, _, .stackalloc _ _ _ _, _, _ | .store _, _, _, .jnz _ _ _, _, _
   | .store _, _, _, .jump _ _, _, _ | .store _, _, _, .ret _, _, _
   | .store _, _, _, .exit _ _, _, _ | .store _, _, _, .hlt, _, _
@@ -208,20 +209,21 @@ private theorem hoistArm_callsOk {allowed : List SigEntry} {exits : List Sym} {r
       hoistArm_callsOk jTs pE next₁ (e := e) fun next₂ _ =>
         emitSelectTupIVal_callsOk (iout c) jTs next₂ _ _ hcont
   | .jump, _, .let_ _ _, _, _ | .jump, _, .roAddr _ _, _, _ | .jump, _, .load _ _ _, _, _
-  | .jump, _, .store _ _ _, _, _ | .jump, _, .call _ _ _, _, _ | .jump, _, .callTable _ _ _ _, _, _
+  | .jump, _, .store _ _ _, _, _ | .jump, _, .call _ _ _ _, _, _
+  | .jump, _, .callTable _ _ _ _, _, _
   | .jump, _, .stackalloc _ _ _ _, _, _ | .jump, _, .jnz _ _ _, _, _ | .jump, _, .ret _, _, _
   | .jump, _, .exit _ _, _, _ | .jump, _, .hlt, _, _ | .jump, _, .group _ _, _, _
   | .ret, _, .let_ _ _, _, _ | .ret, _, .roAddr _ _, _, _ | .ret, _, .load _ _ _, _, _
-  | .ret, _, .store _ _ _, _, _ | .ret, _, .call _ _ _, _, _ | .ret, _, .callTable _ _ _ _, _, _
+  | .ret, _, .store _ _ _, _, _ | .ret, _, .call _ _ _ _, _, _ | .ret, _, .callTable _ _ _ _, _, _
   | .ret, _, .stackalloc _ _ _ _, _, _ | .ret, _, .jnz _ _ _, _, _ | .ret, _, .jump _ _, _, _
   | .ret, _, .exit _ _, _, _ | .ret, _, .hlt, _, _ | .ret, _, .group _ _, _, _
   | .let_ _, _, .roAddr _ _, _, _ | .let_ _, _, .load _ _ _, _, _ | .let_ _, _, .store _ _ _, _, _
-  | .let_ _, _, .call _ _ _, _, _ | .let_ _, _, .callTable _ _ _ _, _, _
+  | .let_ _, _, .call _ _ _ _, _, _ | .let_ _, _, .callTable _ _ _ _, _, _
   | .let_ _, _, .stackalloc _ _ _ _, _, _
   | .let_ _, _, .jnz _ _ _, _, _ | .let_ _, _, .jump _ _, _, _ | .let_ _, _, .ret _, _, _
   | .let_ _, _, .exit _ _, _, _ | .let_ _, _, .hlt, _, _ | .let_ _, _, .group _ _, _, _
   | .jnz _ _, _, .let_ _ _, _, _ | .jnz _ _, _, .roAddr _ _, _, _ | .jnz _ _, _, .load _ _ _, _, _
-  | .jnz _ _, _, .store _ _ _, _, _ | .jnz _ _, _, .call _ _ _, _, _
+  | .jnz _ _, _, .store _ _ _, _, _ | .jnz _ _, _, .call _ _ _ _, _, _
   | .jnz _ _, _, .callTable _ _ _ _, _, _ | .jnz _ _, _, .stackalloc _ _ _ _, _, _
   | .jnz _ _, _, .jump _ _, _, _ | .jnz _ _, _, .ret _, _, _ | .jnz _ _, _, .exit _ _, _, _
   | .jnz _ _, _, .hlt, _, _ | .jnz _ _, _, .group _ _, _, _ => trivial

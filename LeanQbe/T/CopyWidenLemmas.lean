@@ -2106,7 +2106,7 @@ private theorem copyWidenTFAux_wp (cfg : CopyWidenConfig) {Γ : Env} {rs : List 
         rw [hv, ha] at hwp; dsimp only [wp] at hwp ⊢
         exact ⟨hwp.1, copyWidenTFAux_wp cfg cenv benv k G D hBenvWf hwf.2 Q X vs ls₁ ls₂
           hCtxV hC hB hD₁ hD₂ hLe hwp.2⟩
-  | cenv, benv, .call f bs args k, G, D, hBenvWf, hwf, Q, X, vs, ls₁, ls₂,
+  | cenv, benv, .call f bs args k _, G, D, hBenvWf, hwf, Q, X, vs, ls₁, ls₂,
       hCtxV, hC, hB, hD₁, hD₂, hLe, m, hwp => by
     rw [wfCheck_call_eq, Bool.and_eq_true] at hwf
     rw [denote_call_eq] at hwp

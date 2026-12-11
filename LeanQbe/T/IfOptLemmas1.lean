@@ -650,7 +650,7 @@ theorem isSafeOp_ts_pos {sig ts : List Ty} (code : OpCode sig ts)
   | .load rest, .load _ _ k =>
     ∀ v, DiamondSpec j (next + 1) (fupd ρ next v) rest (k v)
   | .store rest, .store _ _ k => DiamondSpec j next ρ rest k
-  | .call rest, .call _ (bs := bs) _ k =>
+  | .call rest, .call _ (bs := bs) _ k _ =>
     ∀ xs, DiamondSpec j (next + bs.length) (fupdTup ρ next xs) rest (k xs)
   | _, _ => False
 

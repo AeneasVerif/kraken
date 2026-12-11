@@ -166,7 +166,7 @@ def exprIpCount {rs : List Ty} : Expr VNat LNat rs → Nat → Nat → Nat × Na
   | .store _ _ k, nv, nl =>
     let (nv1, nl1, d) := exprIpCount k nv nl
     (nv1, nl1, d + 1)
-  | .call (bs := bs) _ _ k, nv, nl =>
+  | .call (bs := bs) _ _ k _, nv, nl =>
     let (nv1, nl1, d) := exprIpCount (k (Tup.levels bs nv)) (nv + bs.length) nl
     (nv1, nl1, d + 1)
   | .callTable (bs := bs) _ _ _ k, nv, nl =>
@@ -216,7 +216,7 @@ def exprFreeOfVar {I : Isa} (h : I.Hints) (x : Nat) {rs : List Ty} :
     !argHasVar a x && exprFreeOfVar h x (k nv) (nv + 1)
   | .store v a k, nv =>
     !argHasVar v x && !argHasVar a x && exprFreeOfVar h x k nv
-  | .call (bs := bs) _ args k, nv =>
+  | .call (bs := bs) _ args k _, nv =>
     !argsHaveVar args x && exprFreeOfVar h x (k (Tup.levels bs nv)) (nv + bs.length)
   | .callTable (bs := bs) _ idx args k, nv =>
     !argHasVar idx x && !argsHaveVar args x &&

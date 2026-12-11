@@ -65,7 +65,7 @@ open LeanQbe.T LeanQbe.T.Amd64
 def countStoresTFlat {rs : List Ty} : TFlat rs → Nat
   | .let_ _ k | .load _ _ k => countStoresTFlat k
   | .store _ _ k => 1 + countStoresTFlat k
-  | .call _ _ _ k => countStoresTFlat k
+  | .call _ _ _ k _ => countStoresTFlat k
   | .jnz _ t e => countStoresTFlat t + countStoresTFlat e
   | .group bs k => countStoresBs bs + countStoresTFlat k
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
@@ -75,7 +75,7 @@ where
     | _, .cons b bs => countStoresTFlat b + countStoresBs bs
 
 def countAffineHits {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => countAffineHits k
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ => countAffineHits k
   | .jnz _ t e => countAffineHits t + countAffineHits e
   | .group (sig := [ts0]) (.cons b .nil) k =>
     let hit :=

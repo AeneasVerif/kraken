@@ -158,7 +158,7 @@ public theorem wfCheck_stripJnzTrue {rs : List Ty} :
     exact ⟨h.1, wfCheck_stripJnzTrue k _ D h.2⟩
   | .jnz _ _ _, _, _, h => by
     rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at h; exact h.1.2
-  | .roAddr _ _, _, _, h | .load _ _ _, _, _, h | .store _ _ _, _, _, h | .call _ _ _ _, _, _, h
+  | .roAddr _ _, _, _, h | .load _ _ _, _, _, h | .store _ _ _, _, _, h | .call _ _ _ _ _, _, _, h
   | .callTable _ _ _ _ _, _, _, h | .stackalloc _ _ _ _ _, _, _, h | .jump _ _, _, _, h
   | .ret _, _, _, h | .exit _ _, _, _, h | .hlt, _, _, h | .group _ _, _, _, h => h
 public theorem wfCheck_stripJnzFalse {rs : List Ty} :
@@ -169,7 +169,7 @@ public theorem wfCheck_stripJnzFalse {rs : List Ty} :
     exact ⟨h.1, wfCheck_stripJnzFalse k _ D h.2⟩
   | .jnz _ _ _, _, _, h => by
     rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at h; exact h.2
-  | .roAddr _ _, _, _, h | .load _ _ _, _, _, h | .store _ _ _, _, _, h | .call _ _ _ _, _, _, h
+  | .roAddr _ _, _, _, h | .load _ _ _, _, _, h | .store _ _ _, _, _, h | .call _ _ _ _ _, _, _, h
   | .callTable _ _ _ _ _, _, _, h | .stackalloc _ _ _ _ _, _, _, h | .jump _ _, _, _, h
   | .ret _, _, _, h | .exit _ _, _, _, h | .hlt, _, _, h | .group _ _, _, _, h => h
 
@@ -188,9 +188,11 @@ public theorem inlineJumpTarget2_store {rs : List Ty} {t : Ty} (nb : TFlat rs) (
     inlineJumpTarget2 nb t0 t1 tl d (.store v a k) =
       .store v a (inlineJumpTarget2 nb t0 t1 tl d k) := rfl
 public theorem inlineJumpTarget2_call {rs as : List Ty} (nb : TFlat rs) (t0 t1 : Ty)
-    (tl d : Nat) (f : Sym) (bs : List Ty) (args : Tup (Arg K) as) (k : TFlat rs) :
-    inlineJumpTarget2 nb t0 t1 tl d (.call f bs args k) =
-      .call f bs args (inlineJumpTarget2 nb t0 t1 tl (d + bs.length) k) := rfl
+    (tl d : Nat) (f : Sym) (bs : List Ty) {hint : InlineHint}
+    (args : Tup (Arg K) as) (k : TFlat rs) :
+    inlineJumpTarget2 nb t0 t1 tl d (.call f bs (hint := hint) args k) =
+      .call f bs (hint := hint) args
+        (inlineJumpTarget2 nb t0 t1 tl (d + bs.length) k) := rfl
 public theorem inlineJumpTarget2_callTable {rs as : List Ty} (nb : TFlat rs) (t0 t1 : Ty)
     (tl d : Nat) (tbl : CallTable) (bs : List Ty) (idx : Arg K i32)
     (args : Tup (Arg K) as) (k : TFlat rs) :
@@ -256,7 +258,7 @@ public theorem wfCheck_inlineJumpTarget2 {rs : List Ty} (nb : TFlat rs) (t0 t1 :
   | .store _ _ k, GLocal, DLocal, h => by
     rw [inlineJumpTarget2_store]; rw [wfCheck_store_eq, Bool.and_eq_true, Bool.and_eq_true] at h ⊢
     exact ⟨h.1, wfCheck_inlineJumpTarget2 nb t0 t1 GOuter DOuter hNext k GLocal DLocal h.2⟩
-  | .call _ bs _ k, GLocal, DLocal, h => by
+  | .call _ bs _ k _, GLocal, DLocal, h => by
     rw [inlineJumpTarget2_call]; rw [wfCheck_call_eq, Bool.and_eq_true] at h ⊢; refine ⟨h.1, ?_⟩
     have hk := h.2; rw [pushTypes_append] at hk
     have hRec := wfCheck_inlineJumpTarget2 nb t0 t1 GOuter DOuter hNext k (pushTypes bs GLocal)
@@ -1412,7 +1414,7 @@ public theorem matchScan4Tail_wf {rs : List Ty} {GOuter : List Ty} {D : List (Li
     have hOk := argToSym2_wf (is32 := true) hEnv (checkArg_getPairAcc 32 .bool ivIsSecond htf.2)
     rw [hAcc] at hOk; exact ⟨hBnd, hOk.1, hOk.2.1, hOk.2.2⟩
   | .jump (_ + 1) _, _, _, _, _, _, hm | .store _ _ _, _, _, _, _, _, hm
-  | .call _ _ _ _, _, _, _, _, _, hm | .jnz _ _ _, _, _, _, _, _, hm
+  | .call _ _ _ _ _, _, _, _, _, _, hm | .jnz _ _ _, _, _, _, _, _, hm
   | .ret _, _, _, _, _, _, hm | .exit _ _, _, _, _, _, _, hm
   | .hlt, _, _, _, _, _, hm | .group _ _, _, _, _, _, _, hm => by cases hm
 
@@ -1436,7 +1438,7 @@ public theorem matchScan4Body_wf {rs : List Ty} {GOuter : List Ty} {D : List (Li
     obtain ⟨_, _, hsc, hm'⟩ := matchScan4Body_jnz_elim hm
     have hc := argToSym2_wf (is32 := true) hEnv htf.1.1; rw [hsc] at hc
     exact matchScan4Tail_wf hc t hEnv htf.1.2 hm'
-  | .load _ _ _, _, _, _, _, hm | .store _ _ _, _, _, _, _, hm | .call _ _ _ _, _, _, _, _, hm
+  | .load _ _ _, _, _, _, _, hm | .store _ _ _, _, _, _, _, hm | .call _ _ _ _ _, _, _, _, _, hm
   | .jump _ _, _, _, _, _, hm | .ret _, _, _, _, _, hm | .exit _ _, _, _, _, _, hm
   | .hlt, _, _, _, _, hm | .group _ _, _, _, _, _, hm => by cases hm
 
@@ -1474,7 +1476,7 @@ public theorem matchPrefixSum4Tail_wf {rs : List Ty} {GOuter : List Ty} {D : Lis
     obtain ⟨_, _, b0, d0, o0, hLa, _, _, rfl⟩ := matchPrefixSum4Tail_jump0_elim hm
     have ⟨hb, ho⟩ := hLd b0 d0 o0 hLa; exact ⟨hBnd, hb, ho⟩
   | .jump (_ + 1) _, _, _, _, _, _, _, _, hm
-  | .call _ _ _ _, _, _, _, _, _, _, _, hm | .jnz _ _ _, _, _, _, _, _, _, _, hm
+  | .call _ _ _ _ _, _, _, _, _, _, _, _, hm | .jnz _ _ _, _, _, _, _, _, _, _, hm
   | .ret _, _, _, _, _, _, _, _, hm | .exit _ _, _, _, _, _, _, _, _, hm
   | .hlt, _, _, _, _, _, _, _, hm | .group _ _, _, _, _, _, _, _, _, hm => by cases hm
 
@@ -1498,7 +1500,7 @@ public theorem matchPrefixSum4Body_wf {rs : List Ty} {GOuter : List Ty} {D : Lis
     obtain ⟨_, _, hsc, hm'⟩ := matchPrefixSum4Body_jnz_elim hm
     have hc := argToSym2_wf (is32 := false) hEnv htf.1.1; rw [hsc] at hc
     exact matchPrefixSum4Tail_wf hc t hEnv (fun _ _ _ h => by cases h) htf.1.2 hm'
-  | .load _ _ _, _, _, _, _, hm | .store _ _ _, _, _, _, _, hm | .call _ _ _ _, _, _, _, _, hm
+  | .load _ _ _, _, _, _, _, hm | .store _ _ _, _, _, _, _, hm | .call _ _ _ _ _, _, _, _, _, hm
   | .jump _ _, _, _, _, _, hm | .ret _, _, _, _, _, hm | .exit _ _, _, _, _, _, hm
   | .hlt, _, _, _, _, hm | .group _ _, _, _, _, _, hm => by cases hm
 
@@ -1525,7 +1527,7 @@ public theorem matchCountedBody2_wf {rs : List Ty} {GOuter : List Ty} {D : List 
     have hc := argToSym2_wf hEnv htf.1.1
     rcases (matchCountedBody2_jnz_elim hm).2 with ⟨_, _, rfl, rfl, hsc⟩ | ⟨_, _, rfl, rfl, hsc⟩ <;>
       (rw [hsc] at hc; exact ⟨rfl, hc⟩)
-  | .load _ _ _, _, _, _, _, hm | .store _ _ _, _, _, _, _, hm | .call _ _ _ _, _, _, _, _, hm
+  | .load _ _ _, _, _, _, _, hm | .store _ _ _, _, _, _, _, hm | .call _ _ _ _ _, _, _, _, _, hm
   | .jump _ _, _, _, _, _, hm | .ret _, _, _, _, _, hm | .exit _ _, _, _, _, _, hm
   | .hlt, _, _, _, _, hm | .group _ _, _, _, _, _, hm => by cases hm
 
@@ -1548,7 +1550,7 @@ public theorem checkTrueArm2_wf_labels {rs : List Ty} {is32 ivIsSecond : Bool} {
     if hTs : ts = pairSig (if is32 then 32 else 64) tAcc ivIsSecond then
       subst hTs; exact checkJumpPair rfl hwf.2
     else rw [dite_eq_right hTs] at hc; cases hc
-  | .jump (_ + 1) _, _, _, _, _, hc, _ | .call _ _ _ _, _, _, _, _, hc, _
+  | .jump (_ + 1) _, _, _, _, _, hc, _ | .call _ _ _ _ _, _, _, _, _, hc, _
   | .jnz _ _ _, _, _, _, _, hc, _ | .ret _, _, _, _, _, hc, _
   | .exit _ _, _, _, _, _, hc, _ | .hlt, _, _, _, _, hc, _
   | .group _ _, _, _, _, _, hc, _ => by cases hc
@@ -1565,7 +1567,7 @@ public theorem matchCountedBody2_checkTrueArm {rs : List Ty} {is32 ivIsSecond : 
       rw [ite_eq_left rfl] at hm; rw [stripJnzTrue_let, checkTrueArm2_let, Bool.and_eq_true]
       exact ⟨hp, matchCountedBody2_checkTrueArm k hm⟩
   | .jnz _ _ _, _, hm => (matchCountedBody2_jnz_elim hm).1
-  | .load _ _ _, _, hm | .store _ _ _, _, hm | .call _ _ _ _, _, hm | .jump _ _, _, hm
+  | .load _ _ _, _, hm | .store _ _ _, _, hm | .call _ _ _ _ _, _, hm | .jump _ _, _, hm
   | .ret _, _, hm | .exit _ _, _, hm | .hlt, _, hm | .group _ _, _, hm => by cases hm
 
 end ZeroPeelUnroll2

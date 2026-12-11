@@ -35,7 +35,7 @@ def Expr.calleesAux {rs : List Ty} :
   | .roAddr _ k, cs => Expr.calleesAux (k ()) cs
   | .load _ _ k, cs => Expr.calleesAux (k ()) cs
   | .store _ _ k, cs => Expr.calleesAux k cs
-  | .call f (as := as) (bs := bs) _ k, cs =>
+  | .call f (as := as) (bs := bs) _ k _, cs =>
       Expr.calleesAux (k (Tup.units bs)) (addCalleeEntry (f, as, bs) cs)
   | .callTable tbl (as := as) (bs := bs) _ _ k, cs =>
       Expr.calleesAux (k (Tup.units bs))

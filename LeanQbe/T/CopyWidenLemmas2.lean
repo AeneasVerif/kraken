@@ -2286,7 +2286,7 @@ public theorem CopyWiden.wfCheck_copyWidenTFAux (cfg : CopyWidenConfig) {rs : Li
     rw [wfCheck_store_eq, Bool.and_eq_true] at h; dsimp only [CopyWiden.copyWidenTFAux]
     rw [wfCheck_store_eq, Bool.and_eq_true]
     exact ⟨h.1, CopyWiden.wfCheck_copyWidenTFAux cfg cenv benv k G D hBenv h.2⟩
-  | cenv, benv, .call f bs args k, G, D, hBenv, h => by
+  | cenv, benv, .call f bs args k _, G, D, hBenv, h => by
     rw [wfCheck_call_eq, Bool.and_eq_true] at h; dsimp only [CopyWiden.copyWidenTFAux]
     rw [wfCheck_call_eq, Bool.and_eq_true]
     exact ⟨h.1, CopyWiden.wfCheck_copyWidenTFAux cfg _ _ k _ D

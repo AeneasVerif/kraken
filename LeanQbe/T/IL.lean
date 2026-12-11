@@ -23,6 +23,44 @@ namespace LeanQbe.T
 /-- Global symbol name (function; later data). -/
 abbrev Sym := String
 
+/-- Per-call-site inlining override hint attached to `Expr.call` / `TFlat.call`
+(pure pre-inlining metadata, semantically erased in `wp`, `ObsSem.ct`, and machine backends). -/
+inductive InlineHint where
+  | auto
+  | inline
+  | noinline
+  | alwaysInline
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Kernel-fast structural equality on `InlineHint`. -/
+def InlineHint.beq : InlineHint → InlineHint → Bool
+  | .auto, .auto
+  | .inline, .inline
+  | .noinline, .noinline
+  | .alwaysInline, .alwaysInline => true
+  | _, _ => false
+
+theorem InlineHint.beq_iff_eq {a b : InlineHint} : InlineHint.beq a b = true ↔ a = b := by
+  cases a <;> cases b <;> simp [InlineHint.beq]
+
+/-- Callee-level inlining attribute resolved below call-site `InlineHint` and above the
+target-aware heuristic (`InlineTargetProfile`). -/
+inductive FnInlineAttr where
+  | auto
+  | inline
+  | noinline
+  | alwaysInline
+  | cold
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Symbol-keyed callee inline attribute map (default `.auto` for unlisted functions). -/
+abbrev FnInlineAttrs := List (Sym × FnInlineAttr)
+
+/-- Look up a callee's `FnInlineAttr` in `attrs` (`.auto` if absent). -/
+def lookupFnInlineAttr : FnInlineAttrs → Sym → FnInlineAttr
+  | [], _ => .auto
+  | (k, a) :: rest, f => if k == f then a else lookupFnInlineAttr rest f
+
 /-- Indirect-call jump table: symbol name and ordered list of callee targets. -/
 structure CallTable where
   name    : Sym
@@ -49,6 +87,7 @@ inductive Expr (V : Ty → Type) (L : List Ty → Type) (rs : List Ty) : Type
   | store {t : Ty} (v : Arg V t) (a : Arg V i64) (k : Expr V L rs)
   /-- `(%r₁, …, %rₖ) = call $f(args)` -/
   | call (f : Sym) {as bs : List Ty} (args : Tup (Arg V) as) (k : Tup V bs → Expr V L rs)
+      (hint : InlineHint := .auto)
   /-- `(%r₁, …, %rₖ) = call_table $tbl[%idx](args)` -/
   | callTable (tbl : CallTable) {as bs : List Ty}
       (idx : Arg V i32) (args : Tup (Arg V) as) (k : Tup V bs → Expr V L rs)

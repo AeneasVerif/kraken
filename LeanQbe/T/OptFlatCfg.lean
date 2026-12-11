@@ -52,7 +52,7 @@ mutual
   | .store v a k =>
     let (s, kt) := liveVarsFlat dropLets dropLoads b k
     (addArgKey (levelArg b v) (addArgKey (levelArg b a) s), .node1 kt)
-  | .call _ bs args k =>
+  | .call _ bs args k _ =>
     let (s, kt) := liveVarsFlat dropLets dropLoads (b + bs.length) k
     (addArgKeys (levelArgs b args) s, .node1 kt)
   | .callTable _ bs idx args k =>
@@ -119,12 +119,12 @@ mutual
       let a' := idxArg outD (argSweep (resolveEnvArg inD inE a))
       .store v' a' (dceSweepFlat kt' k inD inE outD)
     | _ => .hlt
-  | .call f bs args k, inD, inE, outD =>
+  | .call f bs (hint := h) args k, inD, inE, outD =>
     match kt with
     | .node1 kt' =>
       let args' := idxArgs outD (argsSweep (resolveEnvArgs inD inE args))
       let wrapped := someTup bs (Tup.levels bs outD)
-      .call f bs args'
+      .call f bs (hint := h) args'
         (dceSweepFlat kt' k (inD + bs.length) (insertTupEnv inD inE wrapped) (outD + bs.length))
     | _ => .hlt
   | .callTable tbl bs idx args k, inD, inE, outD =>
@@ -231,7 +231,7 @@ plan, mirroring `DceParam.liveVarsP`. -/
   | .store v a k =>
     let (s, kt, ok) := liveVarsPFlat dropLets dropLoads g.sub1 b inLD inLE k
     (addArgKey (levelArg b v) (addArgKey (levelArg b a) s), .node1 kt, ok)
-  | .call _ bs args k =>
+  | .call _ bs args k _ =>
     let (s, kt, ok) := liveVarsPFlat dropLets dropLoads g.sub1 (b + bs.length) inLD inLE k
     (addArgKeys (levelArgs b args) s, .node1 kt, ok)
   | .callTable _ bs idx args k =>
@@ -315,12 +315,12 @@ mutual
       let a' := idxArg outVD (argSweep (resolveEnvArg inVD inVE a))
       .store v' a' (dceSweepPFlat kt' k inVD inVE inLD inLE outVD outLD)
     | _ => .hlt
-  | .call f bs args k, inVD, inVE, inLD, inLE, outVD, outLD =>
+  | .call f bs (hint := h) args k, inVD, inVE, inLD, inLE, outVD, outLD =>
     match kt with
     | .node1 kt' =>
       let args' := idxArgs outVD (argsSweep (resolveEnvArgs inVD inVE args))
       let wrapped := someTup bs (Tup.levels bs outVD)
-      .call f bs args'
+      .call f bs (hint := h) args'
         (dceSweepPFlat kt' k (inVD + bs.length) (insertTupEnv inVD inVE wrapped)
           inLD inLE (outVD + bs.length) outLD)
     | _ => .hlt
@@ -600,7 +600,7 @@ termination_by structural tf
     (checkDiamondFlat bitsOnly jId jTs (inVD + 1) inVE' inLD inLE (outVD + 1) k).map .load
   | .store _ _ k =>
     (checkDiamondFlat bitsOnly jId jTs inVD inVE inLD inLE outVD k).map .store
-  | .call _ bs _ k =>
+  | .call _ bs _ k _ =>
     let wrapped := dummyIVals (V := K) bs outVD
     (checkDiamondFlat bitsOnly jId jTs (inVD + bs.length) (insertTupEnv inVD inVE wrapped)
       inLD inLE (outVD + bs.length) k).map .call
@@ -828,10 +828,10 @@ termination_by structural tf
     let a' := iout (resolveEnvArg inVD inVE a)
     .store (idxArg outVD v') (idxArg outVD a')
       (hoistDiamondFlat jLbl rest k inVD inVE outVD outLD)
-  | .call rest, .call f bs args k, inVD, inVE, outVD, outLD =>
+  | .call rest, .call f bs (hint := h) args k, inVD, inVE, outVD, outLD =>
     let args' := resolveEnvArgs inVD inVE args
     let wrapped := freshIVals bs (Tup.levels bs outVD) outVD
-    .call f bs (idxArgs outVD (tupIOut args'))
+    .call f bs (hint := h) (idxArgs outVD (tupIOut args'))
       (hoistDiamondFlat jLbl rest k (inVD + bs.length) (insertTupEnv inVD inVE wrapped)
         (outVD + bs.length) outLD)
   | _, _, _, _, _, _ => .hlt
@@ -941,7 +941,7 @@ termination_by structural tf
   | fuel + 1, bId, inLD, inLE, _, .roAddr _ k => noTagJumpFlat fuel bId inLD inLE k
   | fuel + 1, bId, inLD, inLE, _, .load _ _ k => noTagJumpFlat fuel bId inLD inLE k
   | fuel + 1, bId, inLD, inLE, _, .store _ _ k => noTagJumpFlat fuel bId inLD inLE k
-  | fuel + 1, bId, inLD, inLE, _, .call _ _ _ k => noTagJumpFlat fuel bId inLD inLE k
+  | fuel + 1, bId, inLD, inLE, _, .call _ _ _ k _ => noTagJumpFlat fuel bId inLD inLE k
   | fuel + 1, bId, inLD, inLE, _, .callTable _ _ _ _ k => noTagJumpFlat fuel bId inLD inLE k
   | fuel + 1, bId, inLD, inLE, _, .jnz _ t e =>
     noTagJumpFlat fuel bId inLD inLE t && noTagJumpFlat fuel bId inLD inLE e
@@ -960,7 +960,7 @@ termination_by structural tf
   | fuel + 1, _, .roAddr _ k => noGroupFlat fuel k
   | fuel + 1, _, .load _ _ k => noGroupFlat fuel k
   | fuel + 1, _, .store _ _ k => noGroupFlat fuel k
-  | fuel + 1, _, .call _ _ _ k => noGroupFlat fuel k
+  | fuel + 1, _, .call _ _ _ k _ => noGroupFlat fuel k
   | fuel + 1, _, .callTable _ _ _ _ k => noGroupFlat fuel k
   | fuel + 1, _, .jnz _ t e => noGroupFlat fuel t && noGroupFlat fuel e
   | _ + 1, _, .jump _ _ | _ + 1, _, .ret _ | _ + 1, _, .exit _ _ | _ + 1, _, .hlt => true
@@ -996,7 +996,7 @@ termination_by structural tf
     hasShortCandFlat bId b0 inVD0 inVE0 fuel (inVD + 1) inVE' inLD inLE (outVD + 1) k
   | fuel + 1, inVD, inVE, inLD, inLE, outVD, .store _ _ k =>
     hasShortCandFlat bId b0 inVD0 inVE0 fuel inVD inVE inLD inLE outVD k
-  | fuel + 1, inVD, inVE, inLD, inLE, outVD, .call _ bs _ k =>
+  | fuel + 1, inVD, inVE, inLD, inLE, outVD, .call _ bs _ k _ =>
     let wrapped := dummyIVals (V := K) bs outVD
     hasShortCandFlat bId b0 inVD0 inVE0 fuel
       (inVD + bs.length) (insertTupEnv inVD inVE wrapped) inLD inLE (outVD + bs.length) k
@@ -1056,10 +1056,10 @@ termination_by structural tf
     let a' := iout (resolveEnvArg inVD inVE a)
     .store (idxArg outVD v') (idxArg outVD a')
       (ifOptShortFlat bId b0 inVD0 inVE0 fuel k inVD inVE inLD inLE outVD outLD)
-  | fuel + 1, .call f bs args k, inVD, inVE, inLD, inLE, outVD, outLD =>
+  | fuel + 1, .call f bs (hint := h) args k, inVD, inVE, inLD, inLE, outVD, outLD =>
     let args' := resolveEnvArgs inVD inVE args
     let wrapped := freshIVals bs (Tup.levels bs outVD) outVD
-    .call f bs (idxArgs outVD (tupIOut args'))
+    .call f bs (hint := h) (idxArgs outVD (tupIOut args'))
       (ifOptShortFlat bId b0 inVD0 inVE0 fuel k
         (inVD + bs.length) (insertTupEnv inVD inVE wrapped) inLD inLE (outVD + bs.length) outLD)
   | fuel + 1, .callTable tbl bs idx args k, inVD, inVE, inLD, inLE, outVD, outLD =>
@@ -1117,10 +1117,10 @@ mutual
     let a' := iout (resolveEnvArg inVD inVE a)
     .store (idxArg outVD v') (idxArg outVD a')
       (ifOptWithFlat bitsOnly depth k inVD inVE inLD inLE outVD outLD)
-  | .call f bs args k, inVD, inVE, inLD, inLE, outVD, outLD =>
+  | .call f bs (hint := h) args k, inVD, inVE, inLD, inLE, outVD, outLD =>
     let args' := resolveEnvArgs inVD inVE args
     let wrapped := freshIVals bs (Tup.levels bs outVD) outVD
-    .call f bs (idxArgs outVD (tupIOut args'))
+    .call f bs (hint := h) (idxArgs outVD (tupIOut args'))
       (ifOptWithFlat bitsOnly depth k (inVD + bs.length) (insertTupEnv inVD inVE wrapped)
         inLD inLE (outVD + bs.length) outLD)
   | .callTable tbl bs idx args k, inVD, inVE, inLD, inLE, outVD, outLD =>
@@ -1351,10 +1351,10 @@ mutual
     matArgFlat outVD mat (resolveEnvArg inVD inVE v) fun od₁ mat₁ v' =>
     matArgFlat od₁ mat₁ (resolveEnvArg inVD inVE a) fun od₂ mat₂ a' =>
       .store (idxArg od₂ v') (idxArg od₂ a') (cmpSinkWithFlat k inVD inVE od₂ mat₂)
-  | .call f bs args k, inVD, inVE, outVD, mat =>
+  | .call f bs (hint := h) args k, inVD, inVE, outVD, mat =>
     matArgsFlat outVD mat (resolveEnvArgs inVD inVE args) fun od' mat' args' =>
       let wrapped := freshSVals bs (Tup.levels bs od') inVD
-      .call f bs (idxArgs od' args')
+      .call f bs (hint := h) (idxArgs od' args')
         (cmpSinkWithFlat k (inVD + bs.length) (insertTupEnv inVD inVE wrapped)
           (od' + bs.length) mat')
   | .callTable tbl bs idx args k, inVD, inVE, outVD, mat =>

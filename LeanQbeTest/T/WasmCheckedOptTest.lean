@@ -258,7 +258,7 @@ def countUle64 {rs : List Ty} : TFlat rs → Nat
   | .let_ (.mk code _) k => isUle64Code code + countUle64 k
   | .load _ _ k => countUle64 k
   | .store _ _ k => countUle64 k
-  | .call _ _ _ k => countUle64 k
+  | .call _ _ _ k _ => countUle64 k
   | .jnz _ t e => countUle64 t + countUle64 e
   | .jump _ _ => 0
   | .ret _ => 0

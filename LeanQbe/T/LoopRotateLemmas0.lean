@@ -814,25 +814,25 @@ theorem peelHdrK_of_validateHdr {rs : List Ty} : (hdr : HdrPlan) → {ek : Expr 
     rcases Option.bind_eq_some_iff.1 h1 with ⟨⟨_, _, _, _⟩, h', ⟨⟩⟩
     exact peelHdrK_of_validateHdr ss h'
   | [], .let_ _ _, _, _, _, _, _, h | [], .load _ _ _, _, _, _, _, _, h
-  | [], .store _ _ _, _, _, _, _, _, h | [], .call _ _ _, _, _, _, _, _, h
+  | [], .store _ _ _, _, _, _, _, _, h | [], .call _ _ _ _, _, _, _, _, _, h
   | [], .stackalloc _ _ _ _, _, _, _, _, _, h
   | [], .jump _ _, _, _, _, _, _, h | [], .ret _, _, _, _, _, _, h
   | [], .exit _ _, _, _, _, _, _, h | [], .hlt, _, _, _, _, _, h
   | [], .group _ _, _, _, _, _, _, h
   | .let_ _ :: _, .jnz _ _ _, _, _, _, _, _, h | .let_ _ :: _, .load _ _ _, _, _, _, _, _, h
-  | .let_ _ :: _, .store _ _ _, _, _, _, _, _, h | .let_ _ :: _, .call _ _ _, _, _, _, _, _, h
+  | .let_ _ :: _, .store _ _ _, _, _, _, _, _, h | .let_ _ :: _, .call _ _ _ _, _, _, _, _, _, h
   | .let_ _ :: _, .stackalloc _ _ _ _, _, _, _, _, _, h
   | .let_ _ :: _, .jump _ _, _, _, _, _, _, h | .let_ _ :: _, .ret _, _, _, _, _, _, h
   | .let_ _ :: _, .exit _ _, _, _, _, _, _, h | .let_ _ :: _, .hlt, _, _, _, _, _, h
   | .let_ _ :: _, .group _ _, _, _, _, _, _, h
   | .load _ :: _, .jnz _ _ _, _, _, _, _, _, h | .load _ :: _, .let_ _ _, _, _, _, _, _, h
-  | .load _ :: _, .store _ _ _, _, _, _, _, _, h | .load _ :: _, .call _ _ _, _, _, _, _, _, h
+  | .load _ :: _, .store _ _ _, _, _, _, _, _, h | .load _ :: _, .call _ _ _ _, _, _, _, _, _, h
   | .load _ :: _, .stackalloc _ _ _ _, _, _, _, _, _, h
   | .load _ :: _, .jump _ _, _, _, _, _, _, h | .load _ :: _, .ret _, _, _, _, _, _, h
   | .load _ :: _, .exit _ _, _, _, _, _, _, h | .load _ :: _, .hlt, _, _, _, _, _, h
   | .load _ :: _, .group _ _, _, _, _, _, _, h
   | .test _ :: _, .let_ _ _, _, _, _, _, _, h | .test _ :: _, .load _ _ _, _, _, _, _, _, h
-  | .test _ :: _, .store _ _ _, _, _, _, _, _, h | .test _ :: _, .call _ _ _, _, _, _, _, _, h
+  | .test _ :: _, .store _ _ _, _, _, _, _, _, h | .test _ :: _, .call _ _ _ _, _, _, _, _, _, h
   | .test _ :: _, .stackalloc _ _ _ _, _, _, _, _, _, h
   | .test _ :: _, .jump _ _, _, _, _, _, _, h | .test _ :: _, .ret _, _, _, _, _, _, h
   | .test _ :: _, .exit _ _, _, _, _, _, _, h | .test _ :: _, .hlt, _, _, _, _, _, h

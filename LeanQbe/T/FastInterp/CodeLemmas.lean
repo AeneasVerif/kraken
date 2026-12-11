@@ -87,7 +87,7 @@ private theorem tflatFiSupported_of_checkTFlatErr (sigs : List SigEntry) (fnName
       simp only [hok, Bool.true_and]
       exact tflatFiSupported_of_checkTFlatErr sigs fnName k h
     · cases h
-  | _, .call f bs _ k, h => by
+  | _, .call f bs _ k _, h => by
     dsimp only [checkTFlatErr] at h
     dsimp only [tflatFiSupported]
     split at h
@@ -205,7 +205,7 @@ private theorem emit_wfMeta (sigs : List SigEntry) (fnTable : List FnEntry)
     · exact emit_wfMeta sigs fnTable fnMeta caller htbl h32
         (base + (emitStore ctx.depth v a).length) ctx k
         hft (by omega) (by omega) hlbls hsup.2 hk hreq
-  | _, base, ctx, .call f (as := as) bs args k, hft, hlo, hhi, hlbls, hsup, ins, hmem, hreq => by
+  | _, base, ctx, .call f (as := as) bs args k _, hft, hlo, hhi, hlbls, hsup, ins, hmem, hreq => by
     dsimp only [emit] at hmem
     simp only [List.mem_append, List.mem_singleton] at hmem
     dsimp only [size] at hhi
@@ -1053,7 +1053,7 @@ theorem callTableKey_beq_iff_eq {a b : CallTableKey} :
 mutual
 /-- Every `.callTable` site in `tf` appears in `ct`. -/
 @[expose] def tflatCallTablesIn (ct : List CallTableKey) {rs : List Ty} : TFlat rs → Prop
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k =>
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ =>
     tflatCallTablesIn ct k
   | .callTable tbl (as := as) bs _ _ k => (tbl, as, bs) ∈ ct ∧ tflatCallTablesIn ct k
   | .jnz _ t e => tflatCallTablesIn ct t ∧ tflatCallTablesIn ct e
@@ -1070,7 +1070,7 @@ end
 mutual
 theorem tflatCallTablesIn_mono {ct1 ct2 : List CallTableKey} (hsub : ∀ x, x ∈ ct1 → x ∈ ct2)
     {rs : List Ty} : (tf : TFlat rs) → tflatCallTablesIn ct1 tf → tflatCallTablesIn ct2 tf
-  | .let_ _ k, h | .roAddr _ k, h | .load _ _ k, h | .store _ _ k, h | .call _ _ _ k, h =>
+  | .let_ _ k, h | .roAddr _ k, h | .load _ _ k, h | .store _ _ k, h | .call _ _ _ k _, h =>
     tflatCallTablesIn_mono hsub k h
   | .callTable _ _ _ _ k, ⟨hm, hk⟩ => ⟨hsub _ hm, tflatCallTablesIn_mono hsub k hk⟩
   | .jnz _ t e, ⟨ht, he⟩ =>
@@ -1093,7 +1093,7 @@ private theorem collectTFlatCallTables_subset {rs : List Ty} :
     (acc : List CallTableKey) → (tf : TFlat rs) →
     ∀ x, x ∈ acc → x ∈ collectTFlatCallTables acc tf
   | acc, .let_ _ k, x, hx | acc, .roAddr _ k, x, hx | acc, .load _ _ k, x, hx
-  | acc, .store _ _ k, x, hx | acc, .call _ _ _ k, x, hx =>
+  | acc, .store _ _ k, x, hx | acc, .call _ _ _ k _, x, hx =>
     collectTFlatCallTables_subset acc k x hx
   | acc, .callTable tbl (as := as) bs _ _ k, x, hx => by
     dsimp only [collectTFlatCallTables]
@@ -1122,7 +1122,7 @@ private theorem collectTFlatCallTables_in {rs : List Ty} :
     (acc : List CallTableKey) → (tf : TFlat rs) →
     tflatCallTablesIn (collectTFlatCallTables acc tf) tf
   | acc, .let_ _ k | acc, .roAddr _ k | acc, .load _ _ k | acc, .store _ _ k
-  | acc, .call _ _ _ k =>
+  | acc, .call _ _ _ k _ =>
     collectTFlatCallTables_in acc k
   | acc, .callTable tbl (as := as) bs _ _ k => by
     dsimp only [collectTFlatCallTables, tflatCallTablesIn]

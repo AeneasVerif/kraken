@@ -46,7 +46,7 @@ mutual
     | .roAddr _ k, h => expr_callsOk_mono ha (k ()) h
     | .load _ _ k, h => expr_callsOk_mono ha (k ()) h
     | .store _ _ k, h => expr_callsOk_mono ha k h
-    | .call _ _ k, ⟨hm, hk⟩ => ⟨ha _ hm, expr_callsOk_mono ha (k _) hk⟩
+    | .call _ _ k _, ⟨hm, hk⟩ => ⟨ha _ hm, expr_callsOk_mono ha (k _) hk⟩
     | .callTable _ _ _ k, ⟨hm, hk⟩ => ⟨fun f hf => ha _ (hm f hf), expr_callsOk_mono ha (k _) hk⟩
     | .stackalloc _ _ body k, ⟨hb, hk⟩ =>
         ⟨expr_callsOk_mono ha (body () ()) hb, expr_callsOk_mono ha (k _) hk⟩

@@ -208,7 +208,7 @@ private theorem denote_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Typ
       cases f₁ : denoteArg vs₁ a <;> cases f₂ : denoteArg vs₂ a <;> rw [f₁, f₂] at ha <;>
       dsimp only [ORel] at ha ⊢ <;>
       first | exact .hlt | exact .store hv ha (denote_wf k hvs hls)
-  | .call f _ args k, _, _, vs₁, vs₂, ls₁, ls₂, hvs, hls => by
+  | .call f _ args k _, _, _, vs₁, vs₂, ls₁, ls₂, hvs, hls => by
     have hr := denoteArgs_rel hvs args
     dsimp only [denote]
     cases e₁ : denoteArgs vs₁ args <;> cases e₂ : denoteArgs vs₂ args <;>
@@ -774,10 +774,11 @@ private partial def lExprToTFlatExpr (c : FastTFlatCtx) (rs : List Ty) (rsE : Le
   | .call f as bs args binders k => do
     let asE := listLit tyConst (as.map tyToExpr)
     let bsE := listLit tyConst (bs.map tyToExpr)
+    let hintE := Lean.mkConst ``LeanQbe.T.InlineHint.auto
     let argsE ← flatArgsToTupExpr c as args
     let kE ← lExprToTFlatExpr (c.pushVars binders) rs rsE k
     pure <| mkAppN (Lean.mkConst ``LeanQbe.T.TFlat.call)
-      #[rsE, mkStrLit f, asE, bsE, argsE, kE]
+      #[rsE, mkStrLit f, asE, bsE, argsE, kE, hintE]
   | .callTable tbl as bs idx args binders k => do
     let tblE := mkApp2 (Lean.mkConst ``LeanQbe.T.CallTable.mk)
       (mkStrLit tbl.name)

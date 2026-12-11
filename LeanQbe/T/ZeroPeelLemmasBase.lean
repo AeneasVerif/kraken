@@ -201,7 +201,7 @@ public theorem inlineJump0_callsOk {allowed : List SigEntry} {exits : List Sym}
   | _, .roAddr _ k, hk => inlineJump0_callsOk body ts0 hb _ k hk
   | _, .load _ _ k, hk => inlineJump0_callsOk body ts0 hb _ k hk
   | _, .store _ _ k, hk => inlineJump0_callsOk body ts0 hb _ k hk
-  | _, .call _ _ _ k, hk => by
+  | _, .call _ _ _ k _, hk => by
     dsimp only [inlineJump0, callsOkTF] at hk ⊢
     exact ⟨hk.1, inlineJump0_callsOk body ts0 hb _ k hk.2⟩
   | _, .callTable _ _ _ _ k, hk => by
@@ -257,10 +257,10 @@ mutual
     match rArg extra v, rArg extra a, remapTFlatWith rArg extra k with
     | some v', some a', some k' => some (.store v' a' k')
     | _, _, _ => none
-  | .call f bs args k =>
+  | .call f bs (hint := h) args k =>
     match remapTupWith rArg extra args,
         remapTFlatWith rArg (extra + bs.length) k with
-    | some args', some k' => some (.call f bs args' k')
+    | some args', some k' => some (.call f bs (hint := h) args' k')
     | _, _ => none
   | .callTable tbl bs idx args k =>
     match rArg extra idx, remapTupWith rArg extra args,
@@ -374,7 +374,7 @@ public theorem remapTFlatWith_wf
     simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf ⊢
     exact ⟨⟨hArg GExtra h1 hwf.1.1, hArg GExtra h2 hwf.1.2⟩,
       remapTFlatWith_wf hArg k GExtra h3 hwf.2⟩
-  | .call _ bs args k, GExtra, _, hr => by
+  | .call _ bs args k _, GExtra, _, hr => by
     intro hwf
     dsimp only [remapTFlatWith] at hr
     cases h1 : remapTupWith rArg GExtra.length args <;> simp [h1] at hr
@@ -519,7 +519,7 @@ public theorem zpJumps_remapTFlatWith
     cases h3 : remapTFlatWith rArg extra k <;> simp [h3] at hr
     subst hr; dsimp only [zpJumps]
     exact zpJumps_remapTFlatWith rArg k extra l h3
-  | .call _ bs args k, extra, l, _, hr => by
+  | .call _ bs args k _, extra, l, _, hr => by
     dsimp only [remapTFlatWith] at hr
     cases h1 : remapTupWith rArg extra args <;> simp [h1] at hr
     cases h2 : remapTFlatWith rArg (extra + bs.length) k <;> simp [h2] at hr
@@ -655,7 +655,7 @@ public theorem denote_remapTFlatWith
     cases hk : remapTFlatWith rArg vsExtra.length k <;> simp [hk] at hr
     subst hr; rw [denote_store_eq, denote_store_eq, hArg vsExtra hv,
       hArg vsExtra ha, denote_remapTFlatWith V L hArg k vsExtra ls hk]
-  | .call _ bs args k, vsExtra, ls, _, hr => by
+  | .call _ bs args k _, vsExtra, ls, _, hr => by
     dsimp only [remapTFlatWith] at hr
     cases ha : remapTupWith rArg vsExtra.length args <;> simp [ha] at hr
     cases hk : remapTFlatWith rArg (vsExtra.length + bs.length) k <;> simp [hk] at hr
@@ -788,7 +788,7 @@ public theorem remapTFlatWith_callsOk
     cases h3 : remapTFlatWith rArg extra k <;> simp [h3] at hr
     subst hr; dsimp only [callsOkTF] at h ⊢
     exact remapTFlatWith_callsOk k extra h3 h
-  | .call _ bs args k, extra, _, hr, h => by
+  | .call _ bs args k _, extra, _, hr, h => by
     dsimp only [remapTFlatWith] at hr
     cases h1 : remapTupWith rArg extra args <;> simp [h1] at hr
     cases h2 : remapTFlatWith rArg (extra + bs.length) k <;> simp [h2] at hr

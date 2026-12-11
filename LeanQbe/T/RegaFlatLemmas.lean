@@ -215,7 +215,7 @@ private theorem exprIpCountFlat_eq {rs : List Ty} :
     obtain ⟨a', ha⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1.2)
     dsimp only [exprIpCountFlat, denote]; rw [hv, ha]; dsimp only [exprIpCount]
     rw [exprIpCountFlat_eq k hΓ hΔ hwf.2 nv nl]
-  | .call f bs args k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, nv, nl => by
+  | .call f bs args k _, Γ, Δ, vs, ls, hΓ, hΔ, hwf, nv, nl => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     obtain ⟨args', ha⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.1)
     dsimp only [exprIpCountFlat, denote]; rw [ha]; dsimp only [exprIpCount]
@@ -732,7 +732,7 @@ private theorem exprFreeOfVarFlat_eq {I : Isa} (h : I.Hints) (x : Nat) {rs : Lis
     rw [denoteArg_eq_flatArg hΓ hvm v hwf.1.1, denoteArg_eq_flatArg hΓ hvm a hwf.1.2]
     dsimp only [exprFreeOfVarL]
     rw [exprFreeOfVarFlat_eq h x k hΓ hΔ hvm hlm hwf.2 nv nl]
-  | .call (bs := bs) f args k, Γ, Δ, vs, ls, vd, ve, le, hΓ, hΔ, hvm, hlm, hwf, nv, nl => by
+  | .call (bs := bs) f args k _, Γ, Δ, vs, ls, vd, ve, le, hΓ, hΔ, hvm, hlm, hwf, nv, nl => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [exprFreeOfVarFlat, denote]
     rw [denoteArgs_eq_flatArgs hΓ hvm args hwf.1]
@@ -1177,7 +1177,7 @@ private theorem flatUsesYmm_eq {rs : List Ty} :
     obtain ⟨a', ha⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1.2)
     dsimp only [flatUsesYmm, denote]; rw [hv, ha]; dsimp only [exprUsesYmm]
     rw [flatUsesYmm_eq k hΓ hΔ hwf.2]
-  | .call f bs args k, _, _, vs, ls, hΓ, hΔ, hwf => by
+  | .call f bs args k _, _, _, vs, ls, hΓ, hΔ, hwf => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     obtain ⟨args', ha⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.1)
     dsimp only [flatUsesYmm, denote]; rw [ha]; dsimp only [exprUsesYmm]
@@ -1329,7 +1329,7 @@ theorem lowerFlatExpr_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {tables : 
         dsimp only
         rw [lowerFlatExpr_eq I h E fn k hΓ hΔ hvm hlm hwf.2 nv nl (ip + 1) q.2 ft fwd fwdTgts
           spCur]
-  | .call f (as := as) bs args k, Γ, Δ, vs, ls, vDepth, vEnv, lEnv, hΓ, hΔ, hvm, hlm, hwf,
+  | .call f (as := as) bs args k _, Γ, Δ, vs, ls, vDepth, vEnv, lEnv, hΓ, hΔ, hvm, hlm, hwf,
       nv, nl, ip, st, ft, fwd, fwdTgts, spCur => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [lowerFlatExpr, denote]

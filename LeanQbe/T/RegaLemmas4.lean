@@ -1292,7 +1292,7 @@ theorem lowerExpr_correct (hy : Hyps T host hints E Γ s₀ n nX bound tables ro
     exact ⟨lowerExpr_store_step hy hv ha ih.1,
       ccmpChain_none (by simp [lowerCcmpChain]), ccmpJnz_none (by simp [lowerCcmpJnz])⟩
   · -- call
-    intro G D f as bs args₁ args₂ k₁ k₂ hargs _ ih
+    intro G D f as bs _ args₁ args₂ k₁ k₂ hargs _ ih
     refine ⟨?_,
       ccmpChain_none (by simp [lowerCcmpChain]),
       ccmpJnz_none (by simp [lowerCcmpJnz])⟩

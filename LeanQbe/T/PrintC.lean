@@ -1419,7 +1419,7 @@ mutual
       let s ← emitStore t (ppArg v) (ppArg a)
       let rest ← ppE symMap k
       pure (s ++ rest)
-    | .call f (bs := bs) args k => do
+    | .call f (bs := bs) args k _ => do
       let outs ← freshTup bs
       let s ← ppAssignCall bs outs (symMap f) (ppArgsList args)
       let rest ← ppE symMap (k outs)

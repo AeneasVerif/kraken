@@ -82,11 +82,11 @@ public theorem flatExprFlat_both {rs : List Ty} :
       have ha' := denoteArg_eq_some_resolveEnvArg hΓ hm a ha
       dsimp only [denote, flatExprFlat]; rw [hv', ha']; dsimp only [flatExpr, toTFlat]
       exact congrArg (TFlat.store _ _) (ih () hΓ hm hlr hk),
-    @fun _ _ _ _ _ _ outVD _ _ _ _ _ f bs args k hΓ _ hm hlr hwf ih => by
+    @fun _ _ _ _ _ _ outVD _ _ _ _ hint _ f bs args k hΓ _ hm hlr hwf ih => by
       obtain ⟨ha, hk⟩ := wf_call hwf
       have hargs := denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha
       dsimp only [denote, flatExprFlat]; rw [hargs]; dsimp only [flatExpr, toTFlat]
-      exact congrArg (TFlat.call f bs _)
+      exact congrArg (TFlat.call f bs _ · hint)
         (ih () (CtxTypes.push _ hΓ)
           (trieCtxMatch_insertTupEnv hm (someVarsToOpt (Tup.levels bs outVD))) hlr hk),
     @fun _ _ _ _ _ _ outVD _ _ _ _ _ tbl bs idx args k hΓ _ hm hlr hwf ih => by

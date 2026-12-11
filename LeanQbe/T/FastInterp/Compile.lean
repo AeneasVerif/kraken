@@ -341,7 +341,7 @@ def size (dctx : DepthCtx) {rs : List Ty} : TFlat rs → Nat
   | .roAddr _ _ => 1
   | .load _ a k => argImmCost a + 1 + size (dctx.pushDepth 1) k
   | .store v a k => argImmCost v + argImmCost a + 1 + size dctx k
-  | .call _ (as := as) bs _ k => as.length + 1 + size (dctx.pushDepth bs.length) k
+  | .call _ (as := as) bs _ k _ => as.length + 1 + size (dctx.pushDepth bs.length) k
   | .callTable _ (as := as) bs idx _ k =>
     as.length + argImmCost idx + 1 + size (dctx.pushDepth bs.length) k
   | .stackalloc _ _ _ _ _ => 1
@@ -389,7 +389,7 @@ def emit (base : Nat) (ctx : Ctx) {rs : List Ty} : TFlat rs → List Instr
   | .store v a k =>
     let codeSt := emitStore ctx.depth v a
     codeSt ++ emit (base + codeSt.length) ctx k
-  | .call f (as := as) bs args k =>
+  | .call f (as := as) bs args k _ =>
     let pre := emitArgsTo ctx.depth ctx.depth args
     let callIns := match lookupFnIdx ctx.fnTable f as bs with
       | some idx => .call (UInt32.ofNat idx) (UInt16.ofNat ctx.depth) (UInt16.ofNat ctx.depth)

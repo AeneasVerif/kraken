@@ -105,12 +105,13 @@ variable {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     (hv : ArgRel G t v₁ v₂) (ha : ArgRel G i64 a₁ a₂) (hk : Wf G D k₁ k₂),
     motive G D k₁ k₂ hk →
     motive G D (.store v₁ a₁ k₁) (.store v₂ a₂ k₂) (.store hv ha hk))
-  (call : ∀ {G D} (f : Sym) {as bs args₁ args₂}
+  (call : ∀ {G D} (f : Sym) {as bs} {hint : InlineHint} {args₁ args₂}
     {k₁ : Tup V₁ bs → Expr V₁ L₁ rs} {k₂ : Tup V₂ bs → Expr V₂ L₂ rs}
     (hargs : TRel (ArgRel G) args₁ args₂)
     (hk : ∀ xs₁ xs₂, Wf (Tup.zip xs₁ xs₂ ++ G) D (k₁ xs₁) (k₂ xs₂)),
     (∀ xs₁ xs₂, motive _ _ _ _ (hk xs₁ xs₂)) →
-    motive G D (.call f (as := as) (bs := bs) args₁ k₁) (.call f args₂ k₂) (.call f hargs hk))
+    motive G D (.call f (as := as) (bs := bs) (hint := hint) args₁ k₁)
+      (.call f (hint := hint) args₂ k₂) (.call f hargs hk))
   (callTable : ∀ {G D} (tbl : CallTable) {as bs idx₁ idx₂ args₁ args₂}
     {k₁ : Tup V₁ bs → Expr V₁ L₁ rs} {k₂ : Tup V₂ bs → Expr V₂ L₂ rs}
     (hidx : ArgRel G i32 idx₁ idx₂)
@@ -474,10 +475,10 @@ theorem OpRel.mk_iff {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} {sig rs : Lis
   ⟨fun h => by cases h with | mk _ ha => exact ha, .mk code⟩
 
 theorem Wf.call_inv {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
-    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {f : Sym} {as bs : List Ty}
+    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {f : Sym} {as bs : List Ty} {hint : InlineHint}
     {args₁ : Tup (Arg V₁) as} {args₂ : Tup (Arg V₂) as}
     {k₁ : Tup V₁ bs → Expr V₁ L₁ rs} {k₂ : Tup V₂ bs → Expr V₂ L₂ rs}
-    (h : Wf G D (.call f args₁ k₁) (.call f args₂ k₂)) :
+    (h : Wf G D (.call f (hint := hint) args₁ k₁) (.call f (hint := hint) args₂ k₂)) :
     TRel (ArgRel G) args₁ args₂ ∧
     ∀ xs₁ xs₂, Wf (Tup.zip xs₁ xs₂ ++ G) D (k₁ xs₁) (k₂ xs₂) := by
   cases h with
@@ -580,9 +581,10 @@ theorem Wf.rhs_store {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {t : Ty}
   | store hv ha hk => exact ⟨_, _, _, rfl, hv, ha, hk⟩
 
 theorem Wf.rhs_call {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {f : Sym} {as bs : List Ty}
-    {e₁ : Expr V₁ L₁ rs} {args₂ : Tup (Arg V₂) as} {k₂ : Tup V₂ bs → Expr V₂ L₂ rs}
-    (h : Wf G D e₁ (.call f args₂ k₂)) :
-    ∃ args₁ k₁, e₁ = .call f args₁ k₁ ∧ TRel (ArgRel G) args₁ args₂ ∧
+    {hint : InlineHint} {e₁ : Expr V₁ L₁ rs} {args₂ : Tup (Arg V₂) as}
+    {k₂ : Tup V₂ bs → Expr V₂ L₂ rs}
+    (h : Wf G D e₁ (.call f (hint := hint) args₂ k₂)) :
+    ∃ args₁ k₁, e₁ = .call f (hint := hint) args₁ k₁ ∧ TRel (ArgRel G) args₁ args₂ ∧
       ∀ xs₁ xs₂, Wf (Tup.zip xs₁ xs₂ ++ G) D (k₁ xs₁) (k₂ xs₂) := by
   cases h with
   | call _ hargs hk => exact ⟨_, _, rfl, hargs, hk⟩

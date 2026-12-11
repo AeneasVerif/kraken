@@ -1108,7 +1108,7 @@ private theorem expr_callsOk_of_nil {allowed : List SigEntry} {exits : List Sym}
   | .let_ _ k, h => expr_callsOk_of_nil (k (Tup.units _)) h
   | .load _ _ k, h => expr_callsOk_of_nil (k ()) h
   | .store _ _ k, h => expr_callsOk_of_nil k h
-  | .call _ _ _, h => nomatch h.1
+  | .call _ _ _ _, h => nomatch h.1
   | .jnz _ t e, ⟨h1, h2⟩ => ⟨expr_callsOk_of_nil t h1, expr_callsOk_of_nil e h2⟩
   | .jump _ _, _ => trivial
   | .ret _, _ => trivial

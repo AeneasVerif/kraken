@@ -414,7 +414,7 @@ private theorem compileTFlat_call_wp [Host]
     {fnName : Sym} {tmpBase numSlots fb pad calleeBudget : Nat}
     {rs as bs : List Ty} {Q : Post rs} {finalPost : MachineState 32 → Prop}
     {initRegs : RegFile 32} {ra sp1 : BitVec 32} {R : Mem 32 → Prop}
-    {g : Sym} {args : Tup (Arg K) as} {k : TFlat rs}
+    {g : Sym} {hint : InlineHint} {args : Tup (Arg K) as} {k : TFlat rs}
     {vs : List ((t : Ty) × Val t)} {ls : List ((ts : List Ty) × Cont ts)}
     {lblStack : List (Label × Nat)} {nextLbl : Nat} {prog : Program} {nextLbl' : Nat}
     {s : MachineData 32} {slots : List (BitVec 32)} {m32 : Mem 32} {m64 : Mem 64} {k0 : Nat}
@@ -422,12 +422,12 @@ private theorem compileTFlat_call_wp [Host]
     (hcal_le_sp1 : calleeBudget ≤ sp1.toNat)
     (hcal_fit : calleeBudget ≤ 2 ^ 32)
     (hCallees : CallEnvRel Γ allowed called calleeBudget)
-    (hcomp : compileTFlat fnName tmpBase numSlots fb (.call g bs args k)
+    (hcomp : compileTFlat fnName tmpBase numSlots fb (.call g bs (hint := hint) args k)
       vs.length lblStack nextLbl = some (prog, nextLbl'))
-    (hchk : checkTFlat allowed (.call g bs args k) = true)
-    (hcalSub : ∀ c ∈ flatCallees (.call g bs args k), c ∈ called)
-    (hmaxS : maxSlotsFlat (.call g bs args k) vs.length ≤ tmpBase)
-    (hmaxJ : tmpBase + maxJumpArityFlat (.call g bs args k) ≤ numSlots)
+    (hchk : checkTFlat allowed (.call g bs (hint := hint) args k) = true)
+    (hcalSub : ∀ c ∈ flatCallees (.call g bs (hint := hint) args k), c ∈ called)
+    (hmaxS : maxSlotsFlat (.call g bs (hint := hint) args k) vs.length ≤ tmpBase)
+    (hmaxJ : tmpBase + maxJumpArityFlat (.call g bs (hint := hint) args k) ≤ numSlots)
     (hls : LabelEnvRel finalPost initRegs ra sp1 tmpBase numSlots
       (Reserve calleeBudget sp1 ⋆ Owned pad (sp1 + BitVec.ofNat 32 (4 * (numSlots + 1))) ⋆ R)
       vs ls lblStack)
@@ -435,7 +435,8 @@ private theorem compileTFlat_call_wp [Host]
       (Reserve calleeBudget sp1 ⋆ Owned pad (sp1 + BitVec.ofNat 32 (4 * (numSlots + 1))) ⋆ R)
       s slots m32 m64)
     (hvs : SlotEnvRel vs slots)
-    (hwp : wpAligned Γ Q (fun _ _ _ _ => False) (denote Val Cont (.call g bs args k) vs ls) m64)
+    (hwp : wpAligned Γ Q (fun _ _ _ _ => False)
+      (denote Val Cont (.call g bs (hint := hint) args k) vs ls) m64)
     (hk0 : WP.IsInfixAt prog Host.prog k0)
     (hK : ∀ {m32' : Mem 32} {m64' : Mem 64} {cK : Program} {nl' : Nat}
         {s' : MachineData 32} {slots' : List (BitVec 32)} (rets : Tup Val bs),
@@ -984,7 +985,7 @@ theorem compileTFlat_wp [Host]
         compileTFlat_wp hraMod hsp1_eq hsp1_add hsp1_mod16 hcal_le_sp1 hfb_eq
           hbound_eq hbound_fit hcal_fit hCallees k vs ls lblStack nextLbl
           hk hkchk hcalSub hmaxS hmaxJ hls hbody' hvs hwpK k1 hk1
-  | .call _ bs _ k, vs, ls, lblStack, nextLbl, _, _,
+  | .call _ bs _ k _, vs, ls, lblStack, nextLbl, _, _,
       hcomp, hchk, hcalSub, hmaxS, hmaxJ, hls, _, _, _, _, hbody, hvs, hwp, _, hk0 =>
     compileTFlat_call_wp hsp1_mod16 hcal_le_sp1 hcal_fit hCallees hcomp hchk hcalSub hmaxS hmaxJ
       hls hbody hvs hwp hk0 fun rets hk hkchk hls3 hbody3 hvs3 hwpK k1 hk1 =>

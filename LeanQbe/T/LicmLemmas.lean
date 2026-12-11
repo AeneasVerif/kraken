@@ -542,7 +542,7 @@ private theorem scanTFlat_supports (target : LegalTarget) {rs : List Ty} :
   | .store _ _ k, senv, rt, st, hsupp, hacc => by
     simp only [TFlat.supportsSource, Bool.and_eq_true] at hsupp
     exact scanTFlat_supports target k _ _ st hsupp.2 hacc
-  | .call _ _ _ k, senv, rt, st, hsupp, hacc => by
+  | .call _ _ _ k _, senv, rt, st, hsupp, hacc => by
     simp only [TFlat.supportsSource, Bool.and_eq_true] at hsupp
     exact scanTFlat_supports target k _ _ st hsupp.2 hacc
   | .stackalloc _ _ _ _ k, senv, rt, st, hsupp, hacc => by
@@ -609,7 +609,7 @@ private theorem analyzeTFlat_supports (target : LegalTarget) {rs : List Ty} :
   | .store _ _ k, next, env, tbl, hsupp => by
     simp only [TFlat.supportsSource, Bool.and_eq_true] at hsupp
     exact analyzeTFlat_supports target k _ _ tbl hsupp.2
-  | .call _ _ _ k, next, env, tbl, hsupp => by
+  | .call _ _ _ k _, next, env, tbl, hsupp => by
     simp only [TFlat.supportsSource, Bool.and_eq_true] at hsupp
     exact analyzeTFlat_supports target k _ _ tbl hsupp.2
   | .stackalloc _ _ _ body k, next, env, tbl, hsupp => by

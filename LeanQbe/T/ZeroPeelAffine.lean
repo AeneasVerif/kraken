@@ -626,8 +626,8 @@ mutual
   | .roAddr sym k => .roAddr sym (inlineJumpTarget2 nextBody t0 t1 targetL (d + 1) k)
   | .load t a k => .load t a (inlineJumpTarget2 nextBody t0 t1 targetL (d + 1) k)
   | .store v a k => .store v a (inlineJumpTarget2 nextBody t0 t1 targetL d k)
-  | .call f bs args k =>
-    .call f bs args (inlineJumpTarget2 nextBody t0 t1 targetL (d + bs.length) k)
+  | .call f bs (hint := h) args k =>
+    .call f bs (hint := h) args (inlineJumpTarget2 nextBody t0 t1 targetL (d + bs.length) k)
   | .callTable tbl bs idx args k =>
     .callTable tbl bs idx args (inlineJumpTarget2 nextBody t0 t1 targetL (d + bs.length) k)
   | .stackalloc size align ts body k =>

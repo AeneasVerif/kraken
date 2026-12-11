@@ -1715,11 +1715,12 @@ private theorem rewriteCrossTail_store {V : Ty → Type} {L : List Ty → Type} 
     (delta rewriteCrossTail; dsimp only [Expr.brecOn, rewriteCrossTail._f]; rw [hrv, hra])
 
 private theorem rewriteCrossTail_call {V : Ty → Type} {L : List Ty → Type} {rs as bs : List Ty}
-    (next : Nat) (F : List BoolFact) (f : Sym) (args : Tup (Arg (PVal (CTOptV V))) as)
+    {hint : InlineHint} (next : Nat) (F : List BoolFact) (f : Sym)
+    (args : Tup (Arg (PVal (CTOptV V))) as)
     (k : Tup (PVal (CTOptV V)) bs → Expr (PVal (CTOptV V)) (CrossLabel V L rs) rs) :
-    rewriteCrossTail next F (.call f args k) =
+    rewriteCrossTail next F (.call f (hint := hint) args k) =
       Option.casesOn (toRealArgs? (tupPOut args)) .hlt fun rargs =>
-        .call f rargs fun xs =>
+        .call f (hint := hint) rargs fun xs =>
           rewriteCrossTail (next + bs.length) F (k (freshOptPVals bs xs next)) := by
   cases hr : toRealArgs? (tupPOut args) <;>
     (delta rewriteCrossTail; dsimp only [Expr.brecOn, rewriteCrossTail._f]; rw [hr])
@@ -2046,12 +2047,12 @@ private theorem rewriteCrossPlan_store {V : Ty → Type} {L : List Ty → Type} 
     (delta rewriteCrossPlan; dsimp only [CrossPlan.brecOn, rewriteCrossPlan._f]; rw [h1, h2])
 
 private theorem rewriteCrossPlan_call {V : Ty → Type} {L : List Ty → Type} {rs as bs : List Ty}
-    (next : Nat) (F : List BoolFact) (pk : CrossPlan) (f : Sym)
+    {hint : InlineHint} (next : Nat) (F : List BoolFact) (pk : CrossPlan) (f : Sym)
     (args : Tup (Arg (PVal (CTOptV V))) as)
     (k : Tup (PVal (CTOptV V)) bs → Expr (PVal (CTOptV V)) (CrossLabel V L rs) rs) :
-    rewriteCrossPlan next F (.node1 pk) (.call f args k) =
+    rewriteCrossPlan next F (.node1 pk) (.call f (hint := hint) args k) =
       Option.casesOn (toRealArgs? (tupPOut args)) .hlt fun rargs =>
-        .call f rargs fun xs =>
+        .call f (hint := hint) rargs fun xs =>
           rewriteCrossPlan (next + bs.length) F pk (k (freshOptPVals bs xs next)) := by
   cases h : toRealArgs? (tupPOut args) <;>
     (delta rewriteCrossPlan; dsimp only [CrossPlan.brecOn, rewriteCrossPlan._f]; rw [h])

@@ -112,27 +112,30 @@ private theorem inlineExpr_opsDet {cands : List Fn}
   | store _ _ _ ih =>
     intro h; dsimp only [inlineExpr, Expr.opsDet] at h ⊢
     exact ih h
-  | @call _ _ f as bs args₁ _ _ _ _ _ ih =>
+  | @call _ _ f as bs _ args₁ _ _ _ _ _ ih =>
     intro h
     rw [inlineExpr_call]
-    cases hlook : lookupCallee cands f as bs with
-    | none =>
-      dsimp only [Expr.opsDet] at h ⊢
+    split
+    · dsimp only [Expr.opsDet] at h ⊢
       exact ih _ _ h
-    | some _ =>
-      obtain ⟨fn, hfn, _, ha, hr, rfl⟩ := lookupCallee_mem hlook
-      subst ha; subst hr
-      obtain ⟨hwf_fn, hdet_fn⟩ := hcands fn hfn
-      have hexpr_fn :
-          (fn.body (fun _ => Unit) (fun _ => Unit) (Tup.units fn.as)).opsDet = true := by
-        change fn.body.opsDet = true at hdet_fn
-        rwa [← Func.opsDet_eq_expr hwf_fn]
-      dsimp only [Expr.opsDet, Blocks.opsDet]
-      simp only [Bool.and_true, Bool.and_eq_true]
-      dsimp only [Expr.opsDet] at h
-      refine ⟨ih _ _ h, ?_⟩
-      exact spliceRet_opsDet () (hwf_fn (Arg (fun _ => Unit)) (fun _ => Unit)
-        (fun _ => Unit) (fun _ => Unit) args₁ (Tup.units fn.as)) hexpr_fn
+    · cases hlook : lookupCallee cands f as bs with
+      | none =>
+        dsimp only [Expr.opsDet] at h ⊢
+        exact ih _ _ h
+      | some _ =>
+        obtain ⟨fn, hfn, _, ha, hr, rfl⟩ := lookupCallee_mem hlook
+        subst ha; subst hr
+        obtain ⟨hwf_fn, hdet_fn⟩ := hcands fn hfn
+        have hexpr_fn :
+            (fn.body (fun _ => Unit) (fun _ => Unit) (Tup.units fn.as)).opsDet = true := by
+          change fn.body.opsDet = true at hdet_fn
+          rwa [← Func.opsDet_eq_expr hwf_fn]
+        dsimp only [Expr.opsDet, Blocks.opsDet]
+        simp only [Bool.and_true, Bool.and_eq_true]
+        dsimp only [Expr.opsDet] at h
+        refine ⟨ih _ _ h, ?_⟩
+        exact spliceRet_opsDet () (hwf_fn (Arg (fun _ => Unit)) (fun _ => Unit)
+          (fun _ => Unit) (fun _ => Unit) args₁ (Tup.units fn.as)) hexpr_fn
   | callTable _ _ _ _ ih =>
     intro h; dsimp only [inlineExpr, Expr.opsDet] at h ⊢
     exact ih _ _ h

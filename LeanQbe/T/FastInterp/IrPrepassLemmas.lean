@@ -294,7 +294,7 @@ public theorem stripPrefetchFlat_wfCheck {rs : List Ty} :
   | .store _ _ k, _, _, hwf => by
     simp only [stripPrefetchFlat, TFlat.wfCheck, Bool.and_eq_true] at hwf ⊢
     exact ⟨hwf.1, stripPrefetchFlat_wfCheck k hwf.2⟩
-  | .call _ _ _ k, _, _, hwf => by
+  | .call _ _ _ k _, _, _, hwf => by
     simp only [stripPrefetchFlat, TFlat.wfCheck, Bool.and_eq_true] at hwf ⊢
     exact ⟨hwf.1, stripPrefetchFlat_wfCheck k hwf.2⟩
   | .callTable _ _ _ _ k, _, _, hwf => by
@@ -337,7 +337,7 @@ private theorem stripPrefetchFlat_callsOkTF {allowed : List SigEntry} {exits : L
   | .roAddr _ k, hc => stripPrefetchFlat_callsOkTF k hc
   | .load _ _ k, hc => stripPrefetchFlat_callsOkTF k hc
   | .store _ _ k, hc => stripPrefetchFlat_callsOkTF k hc
-  | .call _ _ _ k, hc => ⟨hc.1, stripPrefetchFlat_callsOkTF k hc.2⟩
+  | .call _ _ _ k _, hc => ⟨hc.1, stripPrefetchFlat_callsOkTF k hc.2⟩
   | .callTable _ _ _ _ k, hc => ⟨hc.1, stripPrefetchFlat_callsOkTF k hc.2⟩
   | .stackalloc _ _ _ b k, hc => ⟨stripPrefetchFlat_callsOkTF b hc.1,
       stripPrefetchFlat_callsOkTF k hc.2⟩
@@ -398,7 +398,7 @@ private theorem stripPrefetchFlat_wp {Γ_env : Env} {rs : List Ty} :
     rw [hdv, hda]
     dsimp only [wp]
     exact and_congr_right fun _ => stripPrefetchFlat_wp k hΓ hΔ hwf.2 _
-  | .call f bs args k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, m => by
+  | .call f bs args k _, Γ, Δ, vs, ls, hΓ, hΔ, hwf, m => by
     simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
     obtain ⟨args', hda⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.1)
     dsimp only [stripPrefetchFlat, denote]

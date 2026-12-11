@@ -353,7 +353,7 @@ private theorem matchMultiBodyTail_wf {rs : List Ty} {GOuter : List Ty} {D : Lis
             split at hm
             · cases hm; intro s hs; rw [List.mem_reverse] at hs; exact hAll s hs
             · exact matchMultiBodyTail_wf cont hAll hwf htf.2 hm
-  | .load _ _ _, _, _, _, _, _, _, hm | .call _ _ _ _, _, _, _, _, _, _, hm
+  | .load _ _ _, _, _, _, _, _, _, hm | .call _ _ _ _ _, _, _, _, _, _, _, hm
   | .jnz _ _ _, _, _, _, _, _, _, hm | .jump _ _, _, _, _, _, _, _, hm
   | .ret _, _, _, _, _, _, _, hm | .exit _ _, _, _, _, _, _, _, hm
   | .hlt, _, _, _, _, _, _, hm | .group _ _, _, _, _, _, _, _, hm => by
@@ -401,7 +401,7 @@ public theorem matchMultiFillBody_wf {rs : List Ty} {GOuter : List Ty} {D : List
     | add64 _ _ | add32 _ _ | shlConst64 _ _ | other =>
       rw [hc] at hm; cases hm
   | .load _ _ _, _, _, _, _, hm | .store _ _ _, _, _, _, _, hm
-  | .call _ _ _ _, _, _, _, _, hm | .jump _ _, _, _, _, _, hm
+  | .call _ _ _ _ _, _, _, _, _, hm | .jump _ _, _, _, _, _, hm
   | .ret _, _, _, _, _, hm | .exit _ _, _, _, _, _, hm
   | .hlt, _, _, _, _, hm | .group _ _, _, _, _, _, hm => by
     dsimp only [matchMultiFillBody] at hm; cases hm
@@ -1919,7 +1919,7 @@ public theorem checkJump0Inc1Ext_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
         | bool | float _ | pair _ _ => simp [checkJump0Inc1Ext] at hChk
       · simp [checkJump0Inc1Ext] at hChk
   | .load _ _ _, _, _, _, _, hChk, _, _ | .store _ _ _, _, _, _, _, hChk, _, _
-  | .call _ _ _ _, _, _, _, _, hChk, _, _ | .jnz _ _ _, _, _, _, _, hChk, _, _
+  | .call _ _ _ _ _, _, _, _, _, hChk, _, _ | .jnz _ _ _, _, _, _, _, hChk, _, _
   | .ret _, _, _, _, _, hChk, _, _ | .exit _ _, _, _, _, _, hChk, _, _
   | .hlt, _, _, _, _, hChk, _, _ | .group _ _, _, _, _, _, hChk, _, _ => by
     dsimp only [checkJump0Inc1Ext] at hChk; cases hChk

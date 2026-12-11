@@ -106,7 +106,8 @@ def inlineJump0 {rs : List Ty} (body : TFlat rs) (ts0 : List Ty) : Nat → TFlat
   | d, .roAddr sym k => .roAddr sym (inlineJump0 body ts0 (d + 1) k)
   | d, .load t a k => .load t a (inlineJump0 body ts0 (d + 1) k)
   | d, .store v a k => .store v a (inlineJump0 body ts0 d k)
-  | d, .call f bs args k => .call f bs args (inlineJump0 body ts0 (d + bs.length) k)
+  | d, .call f bs (hint := h) args k =>
+    .call f bs (hint := h) args (inlineJump0 body ts0 (d + bs.length) k)
   | d, .callTable tbl bs idx args k =>
     .callTable tbl bs idx args (inlineJump0 body ts0 (d + bs.length) k)
   | d, .stackalloc size align ts b k =>
@@ -133,7 +134,7 @@ def inlineJump0 {rs : List Ty} (body : TFlat rs) (ts0 : List Ty) : Nat → TFlat
 
 /-- True iff some label-`0` jump in `tf` passes at least one `.imm` operand. -/
 @[expose] def kJump0HasImm {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
   | .callTable _ _ _ _ k | .stackalloc _ _ _ _ k =>
     kJump0HasImm k
   | .jnz _ t e => kJump0HasImm t || kJump0HasImm e
@@ -142,7 +143,7 @@ def inlineJump0 {rs : List Ty} (body : TFlat rs) (ts0 : List Ty) : Nat → TFlat
 
 /-- True iff `tf` contains any nested `.group` node outside nested block bodies. -/
 @[expose] def hasGroup {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
   | .callTable _ _ _ _ k | .stackalloc _ _ _ _ k => hasGroup k
   | .jnz _ t e => hasGroup t || hasGroup e
   | .group _ _ => true
@@ -150,7 +151,7 @@ def inlineJump0 {rs : List Ty} (body : TFlat rs) (ts0 : List Ty) : Nat → TFlat
 
 /-- Count occurrences of `.jump 0` in `tf` (without entering nested `.group`s). -/
 @[expose] def countJump0 {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
   | .callTable _ _ _ _ k | .stackalloc _ _ _ _ k => countJump0 k
   | .jnz _ t e => countJump0 t + countJump0 e
   | .jump 0 _ => 1
@@ -159,7 +160,7 @@ def inlineJump0 {rs : List Ty} (body : TFlat rs) (ts0 : List Ty) : Nat → TFlat
 mutual
 /-- Node count of a `TFlat` term. -/
 @[expose] def zpSize {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
   | .callTable _ _ _ _ k => 1 + zpSize k
   | .stackalloc _ _ _ b k => 1 + zpSize b + zpSize k
   | .jnz _ t e => 1 + zpSize t + zpSize e
@@ -175,7 +176,7 @@ end
 mutual
 /-- Count `.jnz` branch nodes in a `TFlat` term (including nested `.group` blocks). -/
 @[expose] def zpJnz {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
   | .callTable _ _ _ _ k => zpJnz k
   | .stackalloc _ _ _ b k => zpJnz b + zpJnz k
   | .jnz _ t e => 1 + zpJnz t + zpJnz e
@@ -191,7 +192,7 @@ end
 mutual
 /-- Count explicit jumps to de Bruijn label `l` in a `TFlat` term. -/
 @[expose] def zpJumps (l : Nat) {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
   | .callTable _ _ _ _ k | .stackalloc _ _ _ _ k => zpJumps l k
   | .jnz _ t e => zpJumps l t + zpJumps l e
   | .jump j _ => if j == l then 1 else 0
@@ -207,7 +208,7 @@ end
 mutual
 /-- Count single-block self-jumping loops inside a `TFlat` term. -/
 @[expose] def zpLoops {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
   | .callTable _ _ _ _ k => zpLoops k
   | .stackalloc _ _ _ b k => zpLoops b + zpLoops k
   | .jnz _ t e => zpLoops t + zpLoops e
@@ -470,7 +471,7 @@ are already shifted into `GOuter'`. -/
 mutual
 /-- True iff `tf` contains at least one `.store` instruction. -/
 @[expose] def hasStore {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .call _ _ _ k | .callTable _ _ _ _ k => hasStore k
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .call _ _ _ k _ | .callTable _ _ _ _ k => hasStore k
   | .stackalloc _ _ _ b k => hasStore b || hasStore k
   | .store _ _ _ => true
   | .jnz _ t e => hasStore t || hasStore e
@@ -893,7 +894,7 @@ def checkTrueArmCounted (is32 : Bool) (env : Array SymExt) (targetL : Nat) {rs :
 mutual
 /-- Count jumps to `targetL` across `TFlat` (entering non-loop `.group`s). -/
 @[expose] def countJumpTarget (targetL : Nat) {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
   | .callTable _ _ _ _ k | .stackalloc _ _ _ _ k =>
     countJumpTarget targetL k
   | .jnz _ t e => countJumpTarget targetL t + countJumpTarget targetL e
@@ -947,8 +948,8 @@ mutual
   | .roAddr sym k => .roAddr sym (inlineJumpTarget nextBody ivTy targetL (d + 1) k)
   | .load t a k => .load t a (inlineJumpTarget nextBody ivTy targetL (d + 1) k)
   | .store v a k => .store v a (inlineJumpTarget nextBody ivTy targetL d k)
-  | .call f bs args k =>
-    .call f bs args (inlineJumpTarget nextBody ivTy targetL (d + bs.length) k)
+  | .call f bs (hint := h) args k =>
+    .call f bs (hint := h) args (inlineJumpTarget nextBody ivTy targetL (d + bs.length) k)
   | .callTable tbl bs idx args k =>
     .callTable tbl bs idx args (inlineJumpTarget nextBody ivTy targetL (d + bs.length) k)
   | .stackalloc size align ts b k =>
@@ -1144,7 +1145,7 @@ on an earlier `.load` result (directly or through `.let_`s). -/
     hasIndirectStoreAux (tainted ++ (ts.map fun _ => hasT).toArray) k
   | .load _ _ k => hasIndirectStoreAux (tainted.push true) k
   | .store _ a k => argUsesTaint tainted a || hasIndirectStoreAux tainted k
-  | .call _ bs _ k => hasIndirectStoreAux (tainted ++ (bs.map fun _ => false).toArray) k
+  | .call _ bs _ k _ => hasIndirectStoreAux (tainted ++ (bs.map fun _ => false).toArray) k
   | .jnz _ t e => hasIndirectStoreAux tainted t || hasIndirectStoreAux tainted e
   | .group bs k => hasIndirectStoreBAux tainted bs || hasIndirectStoreAux tainted k
   | _ => false
@@ -1205,7 +1206,8 @@ mutual
   | .roAddr sym k => .roAddr sym (unshiftLabelsTFlat dl k)
   | .load t a k => .load t a (unshiftLabelsTFlat dl k)
   | .store v a k => .store v a (unshiftLabelsTFlat dl k)
-  | .call f bs args k => .call f bs args (unshiftLabelsTFlat dl k)
+  | .call f bs (hint := h) args k =>
+    .call f bs (hint := h) args (unshiftLabelsTFlat dl k)
   | .callTable tbl bs idx args k => .callTable tbl bs idx args (unshiftLabelsTFlat dl k)
   | .stackalloc size align ts b k => .stackalloc size align ts b (unshiftLabelsTFlat dl k)
   | .jnz c t e => .jnz c (unshiftLabelsTFlat dl t) (unshiftLabelsTFlat dl e)
@@ -1374,7 +1376,8 @@ mutual
   | .roAddr sym k => .roAddr sym (specIvGeConst w lo (d + 1) k)
   | .load t a k => .load t a (specIvGeConst w lo (d + 1) k)
   | .store v a k => .store v a (specIvGeConst w lo d k)
-  | .call f bs args k => .call f bs args (specIvGeConst w lo (d + bs.length) k)
+  | .call f bs (hint := h) args k =>
+    .call f bs (hint := h) args (specIvGeConst w lo (d + bs.length) k)
   | .callTable tbl bs idx args k =>
     .callTable tbl bs idx args (specIvGeConst w lo (d + bs.length) k)
   | .stackalloc size align ts b k =>
@@ -1443,7 +1446,7 @@ constants `c ∈ [initNat, initNat + maxK)`, returning `(hitCount, maxRequiredLo
   | .roAddr _ k => scanIvCmp w initNat maxK (d + 1) k
   | .load _ _ k => scanIvCmp w initNat maxK (d + 1) k
   | .store _ _ k => scanIvCmp w initNat maxK d k
-  | .call _ bs _ k | .callTable _ bs _ _ k => scanIvCmp w initNat maxK (d + bs.length) k
+  | .call _ bs _ k _ | .callTable _ bs _ _ k => scanIvCmp w initNat maxK (d + bs.length) k
   | .stackalloc _ _ ts b k =>
     let (h1, m1) := scanIvCmp w initNat maxK (d + 1) b
     let (h2, m2) := scanIvCmp w initNat maxK (d + ts.length) k
@@ -1648,9 +1651,9 @@ outlined join block. -/
         remapTFlat2 span i0 i1 extra k with
     | some v', some a', some k' => some (.store v' a' k')
     | _, _, _ => none
-  | .call f bs args k =>
+  | .call f bs (hint := h) args k =>
     match remapTup2 span i0 i1 extra args, remapTFlat2 span i0 i1 (extra + bs.length) k with
-    | some args', some k' => some (.call f bs args' k')
+    | some args', some k' => some (.call f bs (hint := h) args' k')
     | _, _ => none
   | .callTable tbl bs idx args k =>
     match remapArg2 span i0 i1 extra idx, remapTup2 span i0 i1 extra args,
@@ -1715,7 +1718,7 @@ mutual
   | .store v a k, acc =>
     collectFreeLocal span extra k
       (collectFreeArg extra span a (collectFreeArg extra span v acc))
-  | .call _ bs args k, acc =>
+  | .call _ bs args k _, acc =>
     collectFreeLocal span (extra + bs.length) k (collectFreeTup extra span args acc)
   | .callTable _ bs idx args k, acc =>
     collectFreeLocal span (extra + bs.length) k
@@ -2118,8 +2121,8 @@ mutual
   | .roAddr sym k => .roAddr sym (zpeelTFAux cfg (constEnv.push none) (hasOff.push false) k)
   | .load t a k => .load t a (zpeelTFAux cfg (constEnv.push none) (hasOff.push false) k)
   | .store v a k => .store v a (zpeelTFAux cfg constEnv hasOff k)
-  | .call f bs args k =>
-    .call f bs args (zpeelTFAux cfg (constEnv ++ (bs.map fun _ => none).toArray)
+  | .call f bs (hint := h) args k =>
+    .call f bs (hint := h) args (zpeelTFAux cfg (constEnv ++ (bs.map fun _ => none).toArray)
       (hasOff ++ (bs.map fun _ => false).toArray) k)
   | .callTable tbl bs idx args k =>
     .callTable tbl bs idx args (zpeelTFAux cfg (constEnv ++ (bs.map fun _ => none).toArray)

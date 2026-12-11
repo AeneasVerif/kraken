@@ -248,7 +248,7 @@ theorem validateBoolL_eq {rs : List Ty} (plan : BoolLPlan GroupBoolSpec) :
     obtain ⟨_, ha⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1.2)
     cases plan <;> simp [denote, hv, ha, validateBoolLPhoas, validateBoolLFlat]
     exact validateBoolL_eq _ k hΓ hΔ hmL hwf.2
-  | .call _ bs _ k, _, _, _, _, _, _, hΓ, hΔ, hmL, hwf => by
+  | .call _ bs _ k _, _, _, _, _, _, _, hΓ, hΔ, hmL, hwf => by
     simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
     obtain ⟨_, ha⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.1)
     cases plan <;> simp [denote, ha, validateBoolLPhoas, validateBoolLFlat]

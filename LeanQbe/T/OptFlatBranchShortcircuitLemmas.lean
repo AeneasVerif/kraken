@@ -88,7 +88,7 @@ private theorem shiftTFlat_unshiftTFlat (d : Nat) {rs : List Ty} :
     dsimp only [unshiftTFlat]; unfold shiftTFlat
     rw [shiftArgAbove_unshiftArg d v h.1.1, shiftArgAbove_unshiftArg d a h.1.2,
       shiftTFlat_unshiftTFlat d k h.2]
-  | .call f bs args k, h => by
+  | .call f bs args k _, h => by
     dsimp only [hasVarTFlat] at h; simp only [Bool.or_eq_false_iff] at h
     dsimp only [unshiftTFlat]; unfold shiftTFlat
     rw [shiftTupAbove_unshiftArgs d args h.1, shiftTFlat_unshiftTFlat (d + bs.length) k h.2]
@@ -192,7 +192,7 @@ private theorem callsOk_unshiftTFlat {allowed : List SigEntry} {exits : List Sym
   | .roAddr _ k, h => callsOk_unshiftTFlat (d + 1) k h
   | .load _ _ k, h => callsOk_unshiftTFlat (d + 1) k h
   | .store _ _ k, h => callsOk_unshiftTFlat d k h
-  | .call _ bs _ k, h => ⟨h.1, callsOk_unshiftTFlat (d + bs.length) k h.2⟩
+  | .call _ bs _ k _, h => ⟨h.1, callsOk_unshiftTFlat (d + bs.length) k h.2⟩
   | .callTable _ bs _ _ k, h => ⟨h.1, callsOk_unshiftTFlat (d + bs.length) k h.2⟩
   | .jnz _ t e, h => ⟨callsOk_unshiftTFlat d t h.1, callsOk_unshiftTFlat d e h.2⟩
   | .jump _ _, _ | .ret _, _ | .hlt, _ => trivial
@@ -294,7 +294,7 @@ private theorem wfCheck_swapVarTFlat {rs : List Ty} (GPre : List Ty) (t₁ t₂ 
   | .store v a k => by
     dsimp only [swapVarTFlat]; rw [wfCheck_store_eq, wfCheck_store_eq,
       checkArg_swapVarArg, checkArg_swapVarArg, wfCheck_swapVarTFlat GPre t₁ t₂ GPost D k]
-  | .call f bs args k => by
+  | .call f bs args k _ => by
     dsimp only [swapVarTFlat]; rw [wfCheck_call_eq, wfCheck_call_eq, checkArgs_swapVarArgs]
     have ih := wfCheck_swapVarTFlat (pushTypes bs GPre) t₁ t₂ GPost D k
     rw [pushTypes_length, ← pushTypes_append, ← pushTypes_append] at ih
@@ -379,7 +379,7 @@ private theorem denote_swapVarTFlat (V : Ty → Type) (L : List Ty → Type) {rs
       | none => rfl
       | some a' =>
         dsimp only; congr 1; exact denote_swapVarTFlat V L v₁ v₂ k vsPre vsPost ls
-  | .call f bs args k, vsPre, vsPost, ls => by
+  | .call f bs args k _, vsPre, vsPost, ls => by
     dsimp only [swapVarTFlat]; rw [denote_call_eq, denote_call_eq, denoteArgs_swapVarArgs]
     cases denoteArgs (vsPre ++ ⟨t₁, v₁⟩ :: ⟨t₂, v₂⟩ :: vsPost) args with
     | none => rfl
@@ -456,7 +456,7 @@ private theorem callsOk_swapVarTFlat {allowed : List SigEntry} {exits : List Sym
   | .roAddr _ k, h => callsOk_swapVarTFlat (d + 1) k h
   | .load _ _ k, h => callsOk_swapVarTFlat (d + 1) k h
   | .store _ _ k, h => callsOk_swapVarTFlat d k h
-  | .call _ bs _ k, h => ⟨h.1, callsOk_swapVarTFlat (d + bs.length) k h.2⟩
+  | .call _ bs _ k _, h => ⟨h.1, callsOk_swapVarTFlat (d + bs.length) k h.2⟩
   | .callTable _ bs _ _ k, h => ⟨h.1, callsOk_swapVarTFlat (d + bs.length) k h.2⟩
   | .jnz _ t e, h => ⟨callsOk_swapVarTFlat d t h.1, callsOk_swapVarTFlat d e h.2⟩
   | .jump _ _, _ | .ret _, _ | .hlt, _ => trivial
@@ -1327,7 +1327,7 @@ private theorem scWalkTFlat_wfCheck (addSubOnly : Bool) (dupB : Nat) {rs : List 
     rw [wfCheck_store_eq, Bool.and_eq_true, Bool.and_eq_true] at h
     dsimp only [scWalkTFlat]
     rw [wfCheck_store_eq, h.1.1, h.1.2, scWalkTFlat_wfCheck addSubOnly dupB k h.2]; rfl
-  | .call f bs args k, G, D, h => by
+  | .call f bs args k _, G, D, h => by
     rw [wfCheck_call_eq, Bool.and_eq_true] at h
     dsimp only [scWalkTFlat]
     rw [wfCheck_call_eq, h.1, scWalkTFlat_wfCheck addSubOnly dupB k h.2]; rfl
@@ -1382,7 +1382,7 @@ private theorem scWalkTFlat_callsOk {allowed : List SigEntry} {exits : List Sym}
   | .roAddr _ k, h => scWalkTFlat_callsOk addSubOnly dupB k h
   | .load _ _ k, h => scWalkTFlat_callsOk addSubOnly dupB k h
   | .store _ _ k, h => scWalkTFlat_callsOk addSubOnly dupB k h
-  | .call _ _ _ k, h => ⟨h.1, scWalkTFlat_callsOk addSubOnly dupB k h.2⟩
+  | .call _ _ _ k _, h => ⟨h.1, scWalkTFlat_callsOk addSubOnly dupB k h.2⟩
   | .callTable _ _ _ _ k, h => ⟨h.1, scWalkTFlat_callsOk addSubOnly dupB k h.2⟩
   | .jnz _ t e, h =>
     ⟨scWalkTFlat_callsOk addSubOnly dupB t h.1, scWalkTFlat_callsOk addSubOnly dupB e h.2⟩
@@ -1468,7 +1468,7 @@ private theorem scWalkTFlat_wp {Γ_env : Env} {rs : List Ty}
       | some a' =>
         rw [hv, ha] at h; dsimp only [wp] at h ⊢
         exact ⟨h.1, scWalkTFlat_wp addSubOnly dupB k vs ls _ h.2⟩
-  | .call f bs args k, vs, ls, m => by
+  | .call f bs args k _, vs, ls, m => by
     intro h
     dsimp only [scWalkTFlat]; rw [denote_call_eq] at h ⊢
     cases ha : denoteArgs vs args with

@@ -42,7 +42,9 @@ def Expr.callsOk (allowed : List SigEntry) (exits : List Sym) {rs : List Ty} :
   | .roAddr _ k => (k ()).callsOk allowed exits
   | .load _ _ k => (k ()).callsOk allowed exits
   | .store _ _ k => k.callsOk allowed exits
-  | .call f (as := as) (bs := bs) _ k => (f, as, bs) ∈ allowed ∧ (k (Tup.units bs)).callsOk allowed exits
+
+  | .call f (as := as) (bs := bs) _ k _ =>
+      (f, as, bs) ∈ allowed ∧ (k (Tup.units bs)).callsOk allowed exits
   | .callTable tbl (as := as) (bs := bs) _ _ k =>
       (∀ f ∈ tbl.targets, (f, as, bs) ∈ allowed) ∧ (k (Tup.units bs)).callsOk allowed exits
   | .stackalloc _ _ (ts := ts) body k =>
@@ -280,7 +282,7 @@ def Expr.checkCallsOk (allowed : List SigEntry) (exits : List Sym) {rs : List Ty
   | .roAddr _ k => (k ()).checkCallsOk allowed exits
   | .load _ _ k => (k ()).checkCallsOk allowed exits
   | .store _ _ k => k.checkCallsOk allowed exits
-  | .call f (as := as) (bs := bs) _ k =>
+  | .call f (as := as) (bs := bs) _ k _ =>
       allowed.any (SigEntry.beq (f, as, bs)) &&
         (k (Tup.units bs)).checkCallsOk allowed exits
   | .callTable tbl (as := as) (bs := bs) _ _ k =>
@@ -312,7 +314,7 @@ theorem Expr.callsOk_of_checkCallsOk {allowed : List SigEntry} {exits : List Sym
   | .roAddr _ k, h => Expr.callsOk_of_checkCallsOk (k ()) h
   | .load _ _ k, h => Expr.callsOk_of_checkCallsOk (k ()) h
   | .store _ _ k, h => Expr.callsOk_of_checkCallsOk k h
-  | .call f (as := as) (bs := bs) _ k, h => by
+  | .call f (as := as) (bs := bs) _ k _, h => by
     simp only [Expr.checkCallsOk, Bool.and_eq_true, List.any_eq_true, SigEntry.beq_iff_eq] at h
     rcases h with ⟨⟨s, hs, heq⟩, hk⟩
     exact ⟨heq ▸ hs, Expr.callsOk_of_checkCallsOk (k (Tup.units bs)) hk⟩
@@ -428,7 +430,7 @@ def Expr.roOk (roNames : List Sym) {rs : List Ty} :
   | .roAddr sym k => sym ∈ roNames ∧ (k ()).roOk roNames
   | .load _ _ k => (k ()).roOk roNames
   | .store _ _ k => k.roOk roNames
-  | .call _ (bs := bs) _ k => (k (Tup.units bs)).roOk roNames
+  | .call _ (bs := bs) _ k _ => (k (Tup.units bs)).roOk roNames
   | .callTable _ (bs := bs) _ _ k => (k (Tup.units bs)).roOk roNames
   | .stackalloc _ _ (ts := ts) body k =>
       (body () ()).roOk roNames ∧ (k (Tup.units ts)).roOk roNames
@@ -453,7 +455,7 @@ def Expr.checkRoOk (roNames : List Sym) {rs : List Ty} :
   | .roAddr sym k => roNames.any (fun r => sym == r) && (k ()).checkRoOk roNames
   | .load _ _ k => (k ()).checkRoOk roNames
   | .store _ _ k => k.checkRoOk roNames
-  | .call _ (bs := bs) _ k => (k (Tup.units bs)).checkRoOk roNames
+  | .call _ (bs := bs) _ k _ => (k (Tup.units bs)).checkRoOk roNames
   | .callTable _ (bs := bs) _ _ k => (k (Tup.units bs)).checkRoOk roNames
   | .stackalloc _ _ (ts := ts) body k =>
       (body () ()).checkRoOk roNames && (k (Tup.units ts)).checkRoOk roNames
@@ -479,7 +481,7 @@ theorem Expr.roOk_of_checkRoOk {roNames : List Sym} {rs : List Ty} :
     exact ⟨hr, Expr.roOk_of_checkRoOk (k ()) hk⟩
   | .load _ _ k, h => Expr.roOk_of_checkRoOk (k ()) h
   | .store _ _ k, h => Expr.roOk_of_checkRoOk k h
-  | .call _ (bs := bs) _ k, h => Expr.roOk_of_checkRoOk (k (Tup.units bs)) h
+  | .call _ (bs := bs) _ k _, h => Expr.roOk_of_checkRoOk (k (Tup.units bs)) h
   | .callTable _ (bs := bs) _ _ k, h => Expr.roOk_of_checkRoOk (k (Tup.units bs)) h
   | .stackalloc _ _ (ts := ts) body k, h => by
     simp only [Expr.checkRoOk, Bool.and_eq_true] at h

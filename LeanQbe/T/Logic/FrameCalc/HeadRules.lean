@@ -350,17 +350,17 @@ theorem head_wp_ret {args : Tup (Arg Val) rs} {vs : Tup Val rs}
 theorem head_wp_exit {as : List Ty} {f : Sym} {args : Tup (Arg Val) as} {vs : Tup Val as}
     (hvs : vals args = vs) (h : X f as vs m) : W (.exit f args) := by subst hvs; exact h
 
-theorem head_wp_call {as bs : List Ty} {f : Sym} {args : Tup (Arg Val) as} {vs : Tup Val as}
-    {k : Tup Val bs → Expr Val Cont rs}
+theorem head_wp_call {as bs : List Ty} {hint : InlineHint} {f : Sym} {args : Tup (Arg Val) as}
+    {vs : Tup Val as} {k : Tup Val bs → Expr Val Cont rs}
     (hvs : vals args = vs) (h : Γ f as bs vs m (fun r m' => wp Γ Q X (k r) m') X) :
-    W (.call f args k) := by
+    W (.call f (hint := hint) args k) := by
   subst hvs; exact wp_call_of_spec args k h
 
-theorem head_wp_call_ret {as bs : List Ty} {f : Sym} {args : Tup (Arg Val) as}
+theorem head_wp_call_ret {as bs : List Ty} {hint : InlineHint} {f : Sym} {args : Tup (Arg Val) as}
     {vs : Tup Val as} {retK : Tup Val bs → Tup (Arg Val) rs} {outPost : Post bs}
     (hvs : vals args = vs) (hks : (fun r m' => Q (vals (retK r)) m') = outPost)
     (h : Γ f as bs vs m outPost X) :
-    W (.call f args fun r => .ret (retK r)) := by
+    W (.call f (hint := hint) args fun r => .ret (retK r)) := by
   subst hvs; subst hks
   refine wp_call_of_spec _ _ ?_
   simp only [wp_ret]; exact h

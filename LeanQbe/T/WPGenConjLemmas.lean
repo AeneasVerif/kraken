@@ -604,7 +604,7 @@ private theorem denote_conj_prod {W₁ W₂ : Type} {S₁ : ObsSem W₁} {S₂ :
       exact ⟨hok, hS₁.store_mono _ _ w₁ _ _ (fun w₁' hw₁' =>
         hS₂.store_mono _ _ w₂ _ _ (fun w₂' hw₂' =>
           denote_conj_prod hS₁ hS₂ k hQ hX vs hls _ w₁' w₂' hw₁' hw₂') hs₂) hs₁⟩
-  | .call f bs args k, _, _, _, _, _, _, hQ, hX, vs, _, _, _, hls, m, w₁, w₂, h₁, h₂ => by
+  | .call f bs args k _, _, _, _, _, _, _, hQ, hX, vs, _, _, _, hls, m, w₁, w₂, h₁, h₂ => by
     dsimp only [denote] at h₁ h₂ ⊢
     cases hda : denoteArgs vs args <;> simp only [hda] at h₁ h₂ ⊢
     · exact ⟨h₁, h₂⟩

@@ -305,7 +305,7 @@ private theorem exprCheckCallsOk_of_exits_nil {allowed : List SigEntry} {exits' 
   | .roAddr _ k, h => exprCheckCallsOk_of_exits_nil (k ()) h
   | .load _ _ k, h => exprCheckCallsOk_of_exits_nil (k ()) h
   | .store _ _ k, h => exprCheckCallsOk_of_exits_nil k h
-  | .call _ _ k, h => by
+  | .call _ _ k _, h => by
     simp only [Expr.checkCallsOk, Bool.and_eq_true] at h ⊢
     exact ⟨h.1, exprCheckCallsOk_of_exits_nil (k (Tup.units _)) h.2⟩
   | .callTable _ _ _ k, h => by
@@ -345,7 +345,7 @@ private theorem exprCheckCallsOk_mono_exits {allowed : List SigEntry} {exits exi
   | .roAddr _ k, h => exprCheckCallsOk_mono_exits hsub (k ()) h
   | .load _ _ k, h => exprCheckCallsOk_mono_exits hsub (k ()) h
   | .store _ _ k, h => exprCheckCallsOk_mono_exits hsub k h
-  | .call _ _ k, h => by
+  | .call _ _ k _, h => by
     simp only [Expr.checkCallsOk, Bool.and_eq_true] at h ⊢
     exact ⟨h.1, exprCheckCallsOk_mono_exits hsub (k (Tup.units _)) h.2⟩
   | .callTable _ _ _ k, h => by

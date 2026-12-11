@@ -189,7 +189,7 @@ private theorem dceWith_wp_aux (dropLets dropLoads : Bool) {Γ : Env} {rs : List
     have haval := argSweep_val_of_inSet hnd hG hak ha (Arg.InSet.addArgKey2 vk ak _)
     rw [hvval, haval]
     exact ⟨hw.1, ih hD hG b kk hkk (NoneDead.sub_addArgKey2 vk ak hnd) _ hw.2⟩
-  | @call _ _ f _ bs _ _ _ _ hargs _ ih =>
+  | @call _ _ f _ bs _ _ _ _ _ hargs _ ih =>
     intro Q X hD hG Gk Dk b ek hwk hnd m hw
     rcases hwk.rhs_call with ⟨argsk, kk, rfl, hargsk, hkk⟩
     dsimp only [liveVarsWith] at hnd ⊢
@@ -388,7 +388,7 @@ theorem dceWith_wf (dropLets dropLoads : Bool)
     exact .store (argSweep_rel_of_inSet hnd hrel hvk hv (Arg.InSet.addArgKey vk _))
       (argSweep_rel_of_inSet hnd hrel hak ha (Arg.InSet.addArgKey2 vk ak _))
       (ih hrel b kk hkk (NoneDead.sub_addArgKey2 vk ak hnd))
-  | @call _ _ f _ bs _ _ _ _ hargs _ ih =>
+  | @call _ _ f _ bs _ _ _ _ _ hargs _ ih =>
     intro G' hrel Gk Dk b ek hwk hnd
     rcases hwk.rhs_call with ⟨argsk, kk, rfl, hargsk, hkk⟩
     dsimp only [liveVarsWith] at hnd ⊢

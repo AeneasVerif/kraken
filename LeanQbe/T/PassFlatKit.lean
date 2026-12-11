@@ -418,7 +418,7 @@ theorem denote_wf_src {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {
     dsimp only [toTFlat, denote]
     rw [hdv, hda]
     exact .store hrelv hrela (ih hG hD)
-  | @call G D f as bs args₁ args₂ k₁ k₂ hargs _ ih =>
+  | @call G D f as bs _ args₁ args₂ k₁ k₂ hargs _ ih =>
     intro nv nl G₁₃ D₁₃ vs ls hG hD
     obtain ⟨args', hda, hrels⟩ := denoteArgs_idxArgs_rel hG hargs
     dsimp only [toTFlat, denote]
@@ -511,7 +511,7 @@ mutual
   | .roAddr _ k => callsOkTF allowed exits k
   | .load _ _ k => callsOkTF allowed exits k
   | .store _ _ k => callsOkTF allowed exits k
-  | .call f (as := as) bs _ k => (f, as, bs) ∈ allowed ∧ callsOkTF allowed exits k
+  | .call f (as := as) bs _ k _ => (f, as, bs) ∈ allowed ∧ callsOkTF allowed exits k
   | .callTable tbl (as := as) bs _ _ k =>
       (∀ f ∈ tbl.targets, (f, as, bs) ∈ allowed) ∧ callsOkTF allowed exits k
   | .stackalloc _ _ _ body k => callsOkTF allowed exits body ∧ callsOkTF allowed exits k
@@ -540,8 +540,8 @@ end
     (v : Arg K t) (ptr : Arg K i64) (k : TFlat rs) :
     callsOkTF a e (.store v ptr k) = callsOkTF a e k := rfl
 @[simp] theorem callsOkTF_call (a : List SigEntry) (e : List Sym) {rs : List Ty} (f : Sym)
-    {as : List Ty} (bs : List Ty) (args : Tup (Arg K) as) (k : TFlat rs) :
-    callsOkTF a e (.call f bs args k) = ((f, as, bs) ∈ a ∧ callsOkTF a e k) := rfl
+    {as : List Ty} (bs : List Ty) {hint : InlineHint} (args : Tup (Arg K) as) (k : TFlat rs) :
+    callsOkTF a e (.call f bs (hint := hint) args k) = ((f, as, bs) ∈ a ∧ callsOkTF a e k) := rfl
 @[simp] theorem callsOkTF_callTable (a : List SigEntry) (e : List Sym) {rs : List Ty}
     (tbl : CallTable) {as : List Ty} (bs : List Ty) (idx : Arg K i32)
     (args : Tup (Arg K) as) (k : TFlat rs) :
@@ -617,7 +617,7 @@ theorem callsOkTF_denote {allowed : List SigEntry} {exits : List Sym} {rs : List
     dsimp only [denote]
     cases denoteArg vs v <;> cases denoteArg vs a <;>
       first | trivial | exact callsOkTF_denote k h vs ls
-  | .call f bs args k, h, vs, ls => by
+  | .call f bs args k _, h, vs, ls => by
     dsimp only [denote]
     cases denoteArgs vs args with
     | none => trivial
@@ -702,7 +702,7 @@ theorem callsOkTF_of_denote {allowed : List SigEntry} {exits : List Sym} {rs : L
     dsimp only [denote] at hc
     rw [hdv, hda] at hc
     exact callsOkTF_of_denote k hΓ hΔ hwf.2 hc
-  | .call f bs args k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, hc => by
+  | .call f bs args k _, Γ, Δ, vs, ls, hΓ, hΔ, hwf, hc => by
     simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
     obtain ⟨args', hda⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.1)
     dsimp only [denote] at hc

@@ -353,7 +353,7 @@ public theorem checkJoinEntry0_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
         · simp at hc
       · rw [ite_eq_right hjT] at hc; cases hc
   | .roAddr _ _, _, _, _, _, _, _, _, _, hc, _, _
-  | .call _ _ _ _, _, _, _, _, _, _, _, _, hc, _, _ | .ret _, _, _, _, _, _, _, _, _, hc, _, _
+  | .call _ _ _ _ _, _, _, _, _, _, _, _, _, hc, _, _ | .ret _, _, _, _, _, _, _, _, _, hc, _, _
   | .exit _ _, _, _, _, _, _, _, _, _, hc, _, _ | .hlt, _, _, _, _, _, _, _, _, hc, _, _
   | .group _ _, _, _, _, _, _, _, _, _, hc, _, _ => by
     dsimp only [checkJoinEntry0] at hc; cases hc
@@ -575,7 +575,7 @@ public theorem checkTrueArmCounted_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X
 mutual
 public theorem zpJumps_shiftLabelsTFlat {rs : List Ty} (l dl nl : Nat) (hl : l ≤ dl) :
     (tf : TFlat rs) → zpJumps l (shiftLabelsTFlat (dl + 1) nl tf) = zpJumps l tf
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
   | .callTable _ _ _ _ k | .stackalloc _ _ _ _ k => by
     unfold shiftLabelsTFlat zpJumps; exact zpJumps_shiftLabelsTFlat l dl nl hl k
   | .jnz _ t e => by
@@ -625,7 +625,7 @@ public theorem checkJoinEntry0_shiftLabels {rs : List Ty} (is32 : Bool) (dl nl :
       simp [beq_false_of_ne (by omega : j + nl ≠ 0), beq_false_of_ne (by omega : j + nl ≠ dl),
         beq_false_of_ne (by omega : j ≠ 0), beq_false_of_ne (by omega : j ≠ dl)]
     · rfl
-  | .roAddr _ _, _ | .call _ _ _ _, _ | .callTable _ _ _ _ _, _ | .stackalloc _ _ _ _ _, _
+  | .roAddr _ _, _ | .call _ _ _ _ _, _ | .callTable _ _ _ _ _, _ | .stackalloc _ _ _ _ _, _
   | .ret _, _ | .exit _ _, _ | .hlt, _ | .group _ _, _ => by
     unfold shiftLabelsTFlat checkJoinEntry0; rfl
 
@@ -666,7 +666,7 @@ public theorem checkTrueArmCounted_shiftLabels {rs : List Ty} (is32 : Bool) (dl 
       checkTrueArmCounted_shiftLabels is32 (dl + 1) nl b1,
       checkJoinEntry0_shiftLabels is32 (dl + 1) nl (by omega) k1]
   | .group .nil _, _ | .group (.cons _ (.cons _ _)) _, _ | .roAddr _ _, _
-  | .call _ _ _ _, _ | .callTable _ _ _ _ _, _ | .stackalloc _ _ _ _ _, _
+  | .call _ _ _ _ _, _ | .callTable _ _ _ _ _, _ | .stackalloc _ _ _ _ _, _
   | .ret _, _ | .exit _ _, _ | .hlt, _ => by
     unfold shiftLabelsTFlat; try unfold shiftLabelsTBlocks
     rfl
@@ -1243,7 +1243,7 @@ private theorem checkJump0Inc1Ext_checkTrueArm {rs : List Ty} {is32 : Bool} :
         | bool | float _ | pair _ _ => cases h
       · simp [checkJump0Inc1Ext] at h
   | .roAddr _ _, _, h
-  | .load _ _ _, _, h | .store _ _ _, _, h | .call _ _ _ _, _, h | .jnz _ _ _, _, h
+  | .load _ _ _, _, h | .store _ _ _, _, h | .call _ _ _ _ _, _, h | .jnz _ _ _, _, h
   | .ret _, _, h | .exit _ _, _, h | .hlt, _, h | .group _ _, _, h => by cases h
 
 private theorem matchMultiBodyTail_checkTrueArm {rs : List Ty} {is32 : Bool}
@@ -1275,7 +1275,7 @@ private theorem matchMultiBodyTail_checkTrueArm {rs : List Ty} {is32 : Bool}
             · next hc => exact checkJump0Inc1Ext_checkTrueArm cont env hc
             · exact matchMultiBodyTail_checkTrueArm cont env _ h
   | .roAddr _ _, _, _, h
-  | .load _ _ _, _, _, h | .call _ _ _ _, _, _, h | .jnz _ _ _, _, _, h
+  | .load _ _ _, _, _, h | .call _ _ _ _ _, _, _, h | .jnz _ _ _, _, _, h
   | .jump _ _, _, _, h | .ret _, _, _, h | .exit _ _, _, _, h
   | .hlt, _, _, h | .group _ _, _, _, h => by cases h
 
@@ -1297,7 +1297,7 @@ private theorem matchMultiFillBody_checkTrueArm {rs : List Ty} {is32 : Bool}
       | cases h
       | (cases is32 <;> simp at h; exact matchMultiBodyTail_checkTrueArm t env [] h.1)
   | .roAddr _ _, _, h
-  | .load _ _ _, _, h | .store _ _ _, _, h | .call _ _ _ _, _, h | .jump _ _, _, h
+  | .load _ _ _, _, h | .store _ _ _, _, h | .call _ _ _ _ _, _, h | .jump _ _, _, h
   | .ret _, _, h | .exit _ _, _, h | .hlt, _, h | .group _ _, _, h => by cases h
 
 public theorem matchMultiFillBody_stripJnz_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -1361,7 +1361,7 @@ public theorem matchMultiFillBody_stripJnz_wp {Γ : Env} {rs : List Ty} {Q : Pos
                dsimp only [cmpBoundOk] at hC; rw [sigma_val_eq hCEq]; exact hC))⟩)
   | .roAddr _ _, _, _, _, _, hm, _
   | .load _ _ _, _, _, _, _, hm, _ | .store _ _ _, _, _, _, _, hm, _
-  | .call _ _ _ _, _, _, _, _, hm, _ | .jump _ _, _, _, _, _, hm, _
+  | .call _ _ _ _ _, _, _, _, _, hm, _ | .jump _ _, _, _, _, _, hm, _
   | .ret _, _, _, _, _, hm, _ | .exit _ _, _, _, _, _, hm, _
   | .hlt, _, _, _, _, hm, _ | .group _ _, _, _, _, _, hm, _ => by
     dsimp only [matchMultiFillBody] at hm; cases hm
@@ -1738,7 +1738,7 @@ private theorem wfCheck_checkJoinEntry0 {rs : List Ty} {GOuter : List Ty} {is32 
         rw [hL1] at hwf; rw [hL2]; exact hwf
       · rw [ite_eq_right (by simp [hjT])] at hc; cases hc
   | .roAddr _ _, _, _, _, _, _, _, hc, _
-  | .call _ _ _ _, _, _, _, _, _, _, hc, _ | .ret _, _, _, _, _, _, _, hc, _
+  | .call _ _ _ _ _, _, _, _, _, _, _, hc, _ | .ret _, _, _, _, _, _, _, hc, _
   | .exit _ _, _, _, _, _, _, _, hc, _ | .hlt, _, _, _, _, _, _, hc, _
   | .group _ _, _, _, _, _, _, _, hc, _ => by
     dsimp only [checkJoinEntry0] at hc; cases hc
@@ -1800,7 +1800,7 @@ public theorem wfCheck_checkTrueArmCounted {rs : List Ty} {GOuter : List Ty} {is
   | .group .nil _, _, _, _, _, _, hc, _
   | .group (.cons _ (.cons _ _)) _, _, _, _, _, _, hc, _
   | .roAddr _ _, _, _, _, _, _, hc, _
-  | .call _ _ _ _, _, _, _, _, _, hc, _ | .ret _, _, _, _, _, _, hc, _
+  | .call _ _ _ _ _, _, _, _, _, _, hc, _ | .ret _, _, _, _, _, _, hc, _
   | .exit _ _, _, _, _, _, _, hc, _ | .hlt, _, _, _, _, _, hc, _ => by
     change false = true at hc; cases hc
 
@@ -1900,7 +1900,7 @@ private theorem wfCheck_checkJoinEntry0_elim {rs : List Ty} {GOuter : List Ty} {
         · simp at hc
       · rw [ite_eq_right hjT] at hc; cases hc
   | .roAddr _ _, _, _, _, _, hc, _
-  | .call _ _ _ _, _, _, _, _, hc, _ | .ret _, _, _, _, _, hc, _
+  | .call _ _ _ _ _, _, _, _, _, hc, _ | .ret _, _, _, _, _, hc, _
   | .exit _ _, _, _, _, _, hc, _ | .hlt, _, _, _, _, hc, _
   | .group _ _, _, _, _, _, hc, _ => by
     dsimp only [checkJoinEntry0] at hc; cases hc
@@ -1979,7 +1979,7 @@ private theorem wfCheck_checkTrueArmCounted_elim {rs : List Ty} {GOuter : List T
   | .group .nil _, _, _, _, hc, _
   | .group (.cons _ (.cons _ _)) _, _, _, _, hc, _
   | .roAddr _ _, _, _, _, hc, _
-  | .call _ _ _ _, _, _, _, hc, _ | .ret _, _, _, _, hc, _
+  | .call _ _ _ _ _, _, _, _, hc, _ | .ret _, _, _, _, hc, _
   | .exit _ _, _, _, _, hc, _ | .hlt, _, _, _, hc, _ => by
     change false = true at hc; cases hc
 

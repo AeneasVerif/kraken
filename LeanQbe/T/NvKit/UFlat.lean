@@ -722,7 +722,7 @@ def compileU (sigs : List SigEntry) (Δ : List (List Ty)) (Γ : List Ty) {rs : L
       | some uk => some (.store nb uv ua uk)
       | none => none
     | _, _, _ => none
-  | .call f (as := as) bs args k =>
+  | .call f (as := as) bs args k _ =>
     match findSigIdx (f, as, bs) sigs 0, compileUArgs Γ args with
     | some fnId, some uargs =>
       match compileU sigs Δ (pushTypes bs Γ) k with

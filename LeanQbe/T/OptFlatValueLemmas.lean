@@ -209,12 +209,12 @@ private theorem foldFlatAux_both :
       denoteArg_eq_some_resolveEnvArg hΓ hm a ha, foldFlatRun.eq_def, fold.eq_def]
     simp only [toTFlat]
     exact congrArg (TFlat.store _ _) (ih () hΓ hm hk)
-  · intro rs as Γ Δ vs ls inD outD inE _ f bs args k hΓ _ _ hm hwf ih
+  · intro rs as Γ Δ vs ls inD outD inE hint _ f bs args k hΓ _ _ hm hwf ih
     have ⟨ha, hk⟩ := wf_call hwf
     simp only [denote]
     rw [denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha, foldFlatRun.eq_def, fold.eq_def]
     simp only [tupMapArg_fout_eq, toTFlat]
-    exact congrArg (TFlat.call f bs _)
+    exact congrArg (TFlat.call f bs _ · hint)
       (ih () (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk)
   · intro rs as Γ Δ vs ls inD outD inE _ tbl bs idx args k hΓ _ _ hm hwf ih
     have ⟨hi, ha, hk⟩ := wf_callTable hwf
@@ -228,7 +228,7 @@ private theorem foldFlatAux_both :
       cases tbl.targets[c.toNat]? with
       | some f =>
         simp only [tupMapArg_fout_eq, toTFlat]
-        exact congrArg (TFlat.call f bs _)
+        exact congrArg (TFlat.call f bs _ ·)
           (ih () (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk)
       | none => rfl
     | var _ =>

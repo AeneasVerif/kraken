@@ -132,7 +132,7 @@ theorem legalExpr_isLegal_tables_wf (target : LegalTarget) (hv : target.valid = 
       ArgNormal.cast h64w (legalArg_isNormal hc hs64 ha).1
     refine legalStore_isLegal target hv t (legalArg target v₂) _ hs.1.1 hvN haN fun Γ' hExt => ?_
     exact ih nv₁ nl₁ (hc.mono hExt) hd hs.2 hrs
-  | @call G D f as bs args₁ args₂ k₁ k₂ hargs hk ih =>
+  | @call G D f as bs _ args₁ args₂ k₁ k₂ hargs hk ih =>
     intro Γ Δ nv₁ nl₁ hc hd hs hrs
     rw [toTFlat_call] at hs
     simp only [TFlat.supportsSourceTables, Bool.and_eq_true] at hs

@@ -387,7 +387,7 @@ arms of every `.jnz` and every block of every `.group`. -/
   | .roAddr _ k, cs => Expr.rawLegalCallsAux lt (k ()) cs
   | .load _ _ k, cs => Expr.rawLegalCallsAux lt (k ()) cs
   | .store _ _ k, cs => Expr.rawLegalCallsAux lt k cs
-  | .call g (as := as) (bs := bs) _ k, cs =>
+  | .call g (as := as) (bs := bs) _ k _, cs =>
     Expr.rawLegalCallsAux lt (k (Tup.units bs)) (addCalleeSig g (lt.legalSig as) (lt.legalSig bs) cs)
   | .callTable tbl (as := as) (bs := bs) _ _ k, cs =>
     Expr.rawLegalCallsAux lt (k (Tup.units bs))

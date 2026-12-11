@@ -2340,7 +2340,7 @@ public theorem callsOkTF_copyWidenTFAux (cfg : CopyWidenConfig)
   | cenv, benv, .roAddr _ k, h => callsOkTF_copyWidenTFAux cfg _ _ k h
   | cenv, benv, .load _ _ k, h => callsOkTF_copyWidenTFAux cfg _ _ k h
   | cenv, benv, .store _ _ k, h => callsOkTF_copyWidenTFAux cfg cenv benv k h
-  | cenv, benv, .call _ _ _ k, h => ⟨h.1, callsOkTF_copyWidenTFAux cfg _ _ k h.2⟩
+  | cenv, benv, .call _ _ _ k _, h => ⟨h.1, callsOkTF_copyWidenTFAux cfg _ _ k h.2⟩
   | cenv, benv, .callTable _ _ _ _ k, h => ⟨h.1, callsOkTF_copyWidenTFAux cfg _ _ k h.2⟩
   | cenv, benv, .stackalloc _ _ _ body k, h =>
     ⟨callsOkTF_copyWidenTFAux cfg _ _ body h.1, callsOkTF_copyWidenTFAux cfg _ _ k h.2⟩

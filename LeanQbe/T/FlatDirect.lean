@@ -36,7 +36,7 @@ def TFlat.extAux {rs : List Ty} :
   | .roAddr _ k, cs, xs, hsa => k.extAux cs xs hsa
   | .load _ _ k, cs, xs, hsa => k.extAux cs xs hsa
   | .store _ _ k, cs, xs, hsa => k.extAux cs xs hsa
-  | .call g (as := as) bs _ k, cs, xs, hsa => k.extAux (addCalleeSig g as bs cs) xs hsa
+  | .call g (as := as) bs _ k _, cs, xs, hsa => k.extAux (addCalleeSig g as bs cs) xs hsa
   | .callTable tbl (as := as) bs _ _ k, cs, xs, hsa =>
     let cs₁ := tbl.targets.foldl (fun acc g => addCalleeSig g as bs acc) cs
     k.extAux cs₁ xs hsa

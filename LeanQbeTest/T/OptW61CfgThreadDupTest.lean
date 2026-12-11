@@ -47,7 +47,7 @@ open LeanQbe.T.Amd64
 
 mutual
 meta def countJnz {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => countJnz k
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ => countJnz k
   | .jnz _ t e => 1 + countJnz t + countJnz e
   | .group bs k => countJnzB bs + countJnz k
   | _ => 0
@@ -59,7 +59,7 @@ end
 
 mutual
 meta def countBlocks {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => countBlocks k
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ => countBlocks k
   | .jnz _ t e => countBlocks t + countBlocks e
   | .group (sig := sig) bs k => sig.length + countBlocksB bs + countBlocks k
   | _ => 0

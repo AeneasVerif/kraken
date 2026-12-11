@@ -453,7 +453,7 @@ private def dropSeqPrefix {rs : List Ty} : Nat → TFlat rs → TFlat rs
   | n + 1, .let_ _ k => dropSeqPrefix n k
   | n + 1, .load _ _ k => dropSeqPrefix n k
   | n + 1, .store _ _ k => dropSeqPrefix n k
-  | n + 1, .call _ _ _ k => dropSeqPrefix n k
+  | n + 1, .call _ _ _ k _ => dropSeqPrefix n k
   | _ + 1, tf => tf
 
 private def tflatPrefixToExpr (rs : List Ty) (restE : Lean.Expr) : Nat → TFlat rs → Lean.Expr
@@ -467,10 +467,10 @@ private def tflatPrefixToExpr (rs : List Ty) (restE : Lean.Expr) : Nat → TFlat
   | n + 1, .store (t := t) v a k =>
     mkApp5 (Lean.mkConst ``LeanQbe.T.TFlat.store) (listTyToExpr rs) (tyToExpr t)
       (argKToExpr t v) (argKToExpr i64 a) (tflatPrefixToExpr rs restE n k)
-  | n + 1, .call f (as := as) bs args k =>
-    mkApp6 (Lean.mkConst ``LeanQbe.T.TFlat.call) (listTyToExpr rs) (Lean.toExpr f)
-      (listTyToExpr as) (listTyToExpr bs) (tupArgKToExpr as args)
-      (tflatPrefixToExpr rs restE n k)
+  | n + 1, .call f (as := as) bs (hint := hint) args k =>
+    mkAppN (Lean.mkConst ``LeanQbe.T.TFlat.call)
+      #[listTyToExpr rs, Lean.toExpr f, listTyToExpr as, listTyToExpr bs,
+        tupArgKToExpr as args, tflatPrefixToExpr rs restE n k, inlineHintToExpr hint]
   | _ + 1, tf => tflatToExpr rs tf
 
 private def tblocksSizeLocal {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat

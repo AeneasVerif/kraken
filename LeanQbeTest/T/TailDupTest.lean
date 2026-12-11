@@ -408,7 +408,7 @@ def chainLitmusFn : Fn := ⟨"chain_litmus", [i64, i64], [i64], fun _ _ (a, n, (
 
 mutual
 meta def countTFlatJumps {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => countTFlatJumps k
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ => countTFlatJumps k
   | .jnz _ t e => countTFlatJumps t + countTFlatJumps e
   | .jump _ _ => 1
   | .ret _ | .exit _ _ | .hlt => 0
@@ -421,7 +421,7 @@ end
 
 mutual
 meta def countTFlatBlocks {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => countTFlatBlocks k
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ => countTFlatBlocks k
   | .jnz _ t e => countTFlatBlocks t + countTFlatBlocks e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group (sig := sig) bs k => sig.length + countTFlatBlocksB bs + countTFlatBlocks k

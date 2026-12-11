@@ -482,7 +482,7 @@ private theorem rewriteCTInlineFlat_eq {rs : List Ty} :
           | none => rfl
           | some _ => dsimp only [toTFlat]; exact congrArg (TFlat.store _ _) (ih pk hΓ hmV hlr hk)
       | _ => rfl,
-    @fun _ _ _ _ _ inVD outVD _ _ inVE _ plan f bs args k hΓ _ hmV hlr hwf ih => by
+    @fun _ _ _ _ _ inVD outVD _ _ inVE _ hint plan f bs args k hΓ _ hmV hlr hwf ih => by
       obtain ⟨ha, hk⟩ := wf_call hwf; dsimp only [denote]
       rw [denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha ctDflt]; dsimp only
       cases plan with
@@ -495,7 +495,8 @@ private theorem rewriteCTInlineFlat_eq {rs : List Ty} :
           have hfresh := trieCtxMatch_insertFreshWith
             (fun _ _ od => Arg.var (some od)) hmV bs outVD
           rw [mkFreshOptArg_eq_toOptArgTup] at hfresh
-          exact congrArg (TFlat.call f bs _) (ih pk (ctxTypes_pushTup_rev _ hΓ) hfresh hlr hk)
+          exact congrArg (TFlat.call f bs _ · hint)
+            (ih pk (ctxTypes_pushTup_rev _ hΓ) hfresh hlr hk)
       | _ => rfl,
     @fun _ _ _ _ _ inVD outVD _ _ inVE _ plan tbl bs idx args k hΓ _ hmV hlr hwf ih => by
       obtain ⟨hi, ha, hk⟩ := wf_callTable hwf; dsimp only [denote]
@@ -1093,7 +1094,7 @@ private theorem rewriteCTFlat_both {rs : List Ty} :
           | none => rfl
           | some _ => dsimp only [toTFlat]; exact congrArg (TFlat.store _ _) (ih pk hΓ hmV hlr hk)
       | _ => rfl,
-    @fun _ _ _ _ _ inVD outVD _ _ inVE _ plan f bs args k hΓ _ hmV hlr hwf ih => by
+    @fun _ _ _ _ _ inVD outVD _ _ inVE _ hint plan f bs args k hΓ _ hmV hlr hwf ih => by
       obtain ⟨ha, hk⟩ := wf_call hwf; dsimp only [denote]
       rw [denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha ctDflt]; dsimp only
       cases plan with
@@ -1106,7 +1107,8 @@ private theorem rewriteCTFlat_both {rs : List Ty} :
           have hfresh := trieCtxMatch_insertFreshWith
             (fun _ _ od => Arg.var (some od)) hmV bs outVD
           rw [mkFreshOptArg_eq_toOptArgTup] at hfresh
-          exact congrArg (TFlat.call f bs _) (ih pk (ctxTypes_pushTup_rev _ hΓ) hfresh hlr hk)
+          exact congrArg (TFlat.call f bs _ · hint)
+            (ih pk (ctxTypes_pushTup_rev _ hΓ) hfresh hlr hk)
       | _ => rfl,
     @fun _ _ _ _ _ inVD outVD _ _ inVE _ plan tbl bs idx args k hΓ _ hmV hlr hwf ih => by
       obtain ⟨hi, ha, hk⟩ := wf_callTable hwf; dsimp only [denote]

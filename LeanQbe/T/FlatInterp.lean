@@ -195,7 +195,7 @@ inductive CoreResult (rs : List Ty) where
         | some _ => interpCore M sp fuel doneSig? ls vs k (storeMem m t a_val v_val)
         | none => .ub
       | _, _ => .ub
-    | .call f (as := as) bs args k =>
+    | .call f (as := as) bs args k _ =>
       match evalArgs vs args with
       | some vargs =>
         match lookupFn M f as bs with
@@ -328,7 +328,7 @@ inductive CoreResult (rs : List Ty) where
         | some _ => interpFlat M fuel ls vs k (storeMem m t a_val v_val)
         | none => .ub
       | _, _ => .ub
-    | .call f (as := as) bs args k =>
+    | .call f (as := as) bs args k _ =>
       match evalArgs vs args with
       | some vargs =>
         match lookupFn M f as bs with
@@ -429,7 +429,7 @@ mutual
   | .roAddr _ k => k.noStackAlloc
   | .load _ _ k => k.noStackAlloc
   | .store _ _ k => k.noStackAlloc
-  | .call _ _ _ k => k.noStackAlloc
+  | .call _ _ _ k _ => k.noStackAlloc
   | .callTable _ _ _ _ k => k.noStackAlloc
   | .stackalloc _ _ _ _ _ => false
   | .jnz _ t e => t.noStackAlloc && e.noStackAlloc
@@ -1862,7 +1862,7 @@ so writes to disjoint `.rodata` deterministically return `.ub`. -/
         | some _ => interpFlatRo M ro fuel ls vs k (storeMem m t a_val v_val)
         | none => .ub
       | _, _ => .ub
-    | .call f (as := as) bs args k =>
+    | .call f (as := as) bs args k _ =>
       match evalArgs vs args with
       | some vargs =>
         match lookupFn M f as bs with

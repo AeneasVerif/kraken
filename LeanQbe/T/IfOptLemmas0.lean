@@ -756,7 +756,7 @@ theorem emitSelectTup_wf {rs : List Ty} {G' : Ctx V₁ V₂} {D' : Ctx L₁ L₂
   | .let_ rest, .let_ _ k => ∀ xs, HasDiamondShape jTs rest (k xs)
   | .load rest, .load _ _ k => ∀ v, HasDiamondShape jTs rest (k v)
   | .store rest, .store _ _ k => HasDiamondShape jTs rest k
-  | .call rest, .call _ _ k => ∀ xs, HasDiamondShape jTs rest (k xs)
+  | .call rest, .call _ _ k _ => ∀ xs, HasDiamondShape jTs rest (k xs)
   | _, _ => False
 
 @[expose] def IKeyEq {V₁ V₂ : Ty → Type} (G : Ctx (IVal V₁) (IVal V₂)) : Prop :=
@@ -1338,9 +1338,9 @@ theorem checkDiamond_peel_of_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty �
       P next G (.load rest) (.load t a k))
     (hstore : ∀ {next G rest t v a k}, P next G rest k →
       P next G (.store rest) (.store (t := t) v a k))
-    (hcall : ∀ {next G rest f as bs args k},
+    (hcall : ∀ {next G rest f as bs hint args k},
       (∀ xs, P (next + bs.length) (Tup.zip (dummyIVals bs next) xs ++ G) rest (k xs)) →
-      P next G (.call rest) (.call f (as := as) (bs := bs) args k))
+      P next G (.call rest) (.call f (as := as) (bs := bs) (hint := hint) args k))
     (hjnz : ∀ {pT pE c next G} {t₁ e₁ : Expr (IVal V₁) (JLabel L₁) rs}
       {t₂ e₂ : Expr V₂ L₂ rs},
       Wf G D t₁ t₂ → Wf G D e₁ e₂ →

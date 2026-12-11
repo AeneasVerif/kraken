@@ -70,7 +70,7 @@ def liveVarsWith (dropLets dropLoads : Bool) {rs : List Ty} (b : Nat) :
   | .store v a k =>
     let (s, kt) := liveVarsWith dropLets dropLoads b k
     (addArgKey v (addArgKey a s), .node1 kt)
-  | .call _ (bs := bs) args k =>
+  | .call _ (bs := bs) args k _ =>
     let (s, kt) := liveVarsWith dropLets dropLoads (b + bs.length) (k (Tup.levels bs b))
     (addArgKeys args s, .node1 kt)
   | .callTable _ (bs := bs) idx args k =>
@@ -126,10 +126,10 @@ def dceSweep {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     match kt with
     | .node1 kt' => .store (argSweep v) (argSweep a) (dceSweep kt' k)
     | _ => .hlt
-  | .call f (bs := bs) args k =>
+  | .call f (bs := bs) (hint := h) args k =>
     match kt with
     | .node1 kt' =>
-      .call f (argsSweep args) (fun xs => dceSweep kt' (k (someTup bs xs)))
+      .call f (hint := h) (argsSweep args) (fun xs => dceSweep kt' (k (someTup bs xs)))
     | _ => .hlt
   | .callTable tbl (bs := bs) idx args k =>
     match kt with

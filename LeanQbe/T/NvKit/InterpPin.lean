@@ -470,7 +470,7 @@ def interp (tbl : List TFlatFn) (fuel : Nat) {rs : List Ty}
         | some s' => interp tbl fuel ls vs k s'
         | none => none
       | _, _ => none
-    | .call f (as := as) bs args k =>
+    | .call f (as := as) bs args k _ =>
       match slabEvalArgs vs args with
       | some vargs =>
         match lookupFlat tbl f as bs with

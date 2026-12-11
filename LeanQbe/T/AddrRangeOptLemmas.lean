@@ -2027,7 +2027,7 @@ private theorem addrRangeSweepFlat_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs)
       exact ha1.arOut_val hV.2.2.2
     rw [hvev, haev]
     exact ⟨hw.1, addrRangeSweepFlat_wp Γ₀ Q X k curD next plan.step1 hV hL hk _ hw.2⟩
-  | .call _ bs args k, curD, next, plan, hV, hL, hwf, m, hw => by
+  | .call _ bs args k _, curD, next, plan, hV, hL, hwf, m, hw => by
     dsimp only [TFlat.wfCheck] at hwf; have ⟨ha, hk⟩ := (Bool.and_eq_true _ _).mp hwf
     obtain ⟨argsVal, hda⟩ := denoteArgs_eq_of_checkArgs_isSome hV.2.1 ha
     have hrel := resolveEnvArgs_rel hV ha hda

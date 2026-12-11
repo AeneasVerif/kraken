@@ -188,7 +188,7 @@ def liveVarsP (dropLets dropLoads : Bool) {rs : List Ty} (g : PTree) (b : Nat) :
   | .store v a k =>
     let (s, kt, ok) := liveVarsP dropLets dropLoads g.sub1 b k
     (addArgKey v (addArgKey a s), .node1 kt, ok)
-  | .call _ (bs := bs) args k =>
+  | .call _ (bs := bs) args k _ =>
     let (s, kt, ok) :=
       liveVarsP dropLets dropLoads g.sub1 (b + bs.length) (k (Tup.levels bs b))
     (addArgKeys args s, .node1 kt, ok)
@@ -252,9 +252,10 @@ def dceSweepP {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     match kt with
     | .node1 kt' => .store (argSweep v) (argSweep a) (dceSweepP kt' k)
     | _ => .hlt
-  | .call f (bs := bs) args k =>
+  | .call f (bs := bs) (hint := h) args k =>
     match kt with
-    | .node1 kt' => .call f (argsSweep args) (fun xs => dceSweepP kt' (k (someTup bs xs)))
+    | .node1 kt' =>
+      .call f (hint := h) (argsSweep args) (fun xs => dceSweepP kt' (k (someTup bs xs)))
     | _ => .hlt
   | .callTable tbl (bs := bs) idx args k =>
     match kt with

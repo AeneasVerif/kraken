@@ -335,7 +335,7 @@ private theorem dceP_wp_aux (dl dld : Bool) {Γ : Env} {rs : List Ty}
     have haval := argSweep_val_of_inSet hnd hG hak ha (Arg.InSet.addArgKey2 vk ak _)
     rw [hvval, haval]
     exact ⟨hw.1, ih hD hG g.sub1 b kk hkk hMk hok (NoneDead.sub_addArgKey2 vk ak hnd) _ hw.2⟩
-  | @call _ _ f _ bs _ _ _ _ hargs _ ih =>
+  | @call _ _ f _ bs _ _ _ _ _ hargs _ ih =>
     intro Q X hD hG Gk Dk g b ek hwk hMk hok hnd m hw
     rcases hwk.rhs_call with ⟨argsk, kk, rfl, hargsk, hkk⟩
     dsimp only [liveVarsP] at hnd hok ⊢
@@ -600,7 +600,7 @@ theorem dceP_wf (dl dld : Bool) {rs : List Ty}
     exact .store (argSweep_rel_of_inSet hnd hrel hvk hv (Arg.InSet.addArgKey vk _))
       (argSweep_rel_of_inSet hnd hrel hak ha (Arg.InSet.addArgKey2 vk ak _))
       (ih hrel hD g.sub1 b kk hkk hMk hok (NoneDead.sub_addArgKey2 vk ak hnd))
-  | @call _ _ f _ bs _ _ _ _ hargs _ ih =>
+  | @call _ _ f _ bs _ _ _ _ _ hargs _ ih =>
     intro G' D' hrel hD Gk Dk g b ek hwk hMk hok hnd
     rcases hwk.rhs_call with ⟨argsk, kk, rfl, hargsk, hkk⟩
     dsimp only [liveVarsP] at hnd hok ⊢
@@ -735,7 +735,7 @@ theorem liveVarsP_leaf_ok (dl dld : Bool) {rs : List Ty} :
   | b, .store _ _ k => by
     dsimp only [liveVarsP, PTree.sub1]
     exact liveVarsP_leaf_ok dl dld b k
-  | b, .call _ (bs := bs) _ k => by
+  | b, .call _ (bs := bs) _ k _ => by
     dsimp only [liveVarsP, PTree.sub1]
     exact liveVarsP_leaf_ok dl dld (b + bs.length) (k (Tup.levels bs b))
   | b, .callTable _ (bs := bs) _ _ k => by

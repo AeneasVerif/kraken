@@ -258,8 +258,8 @@ def divConst {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
   | .roAddr sym k => .roAddr sym fun p => divConst (k (.var p))
   | .load t a k => .load t (flattenArg a) fun v => divConst (k (.var v))
   | .store v a k => .store (flattenArg v) (flattenArg a) (divConst k)
-  | .call f args k =>
-    .call f (flattenArgs args) fun xs => divConst (k (toArgTup xs))
+  | .call f (hint := h) args k =>
+    .call f (hint := h) (flattenArgs args) fun xs => divConst (k (toArgTup xs))
   | .callTable tbl idx args k =>
     .callTable tbl (flattenArg idx) (flattenArgs args) fun xs => divConst (k (toArgTup xs))
   | .stackalloc size align body k =>

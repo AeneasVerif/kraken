@@ -166,10 +166,10 @@ private theorem dceSweepFlat_both :
       dsimp only [denote]
       rw [denoteArg_eq_some_resolveEnvArg hΓ hm v hv, denoteArg_eq_some_resolveEnvArg hΓ hm a ha]
       dce_node1 kt, dceSweep, dceSweepFlat, TFlat.store _ _, (exact ih _ hΓ hm hk),
-    fun kt f bs args k hΓ _ _ hm hwf ih => by
+    @fun _ _ _ _ _ _ _ _ _ hint kt f bs args k hΓ _ _ hm hwf ih => by
       obtain ⟨ha, hk⟩ := wf_call hwf
       dsimp only [denote]; rw [denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha]
-      dce_node1 kt, dceSweep, dceSweepFlat, TFlat.call f bs _,
+      dce_node1 kt, dceSweep, dceSweepFlat, (TFlat.call f bs _ · hint),
         (exact ih _ (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk),
     fun kt tbl bs idx args k hΓ _ _ hm hwf ih => by
       obtain ⟨hi, ha, hk⟩ := wf_callTable hwf
@@ -391,10 +391,10 @@ private theorem dceSweepPFlat_both {rs : List Ty} :
       dsimp only [denote]
       rw [denoteArg_eq_some_resolveEnvArg hΓ hmV v hv, denoteArg_eq_some_resolveEnvArg hΓ hmV a ha]
       dce_node1 kt, dceSweepP, dceSweepPFlat, TFlat.store _ _, (exact ih _ hΓ hmV hmL hk),
-    fun kt f bs args k hΓ _ hmV hmL hwf ih => by
+    @fun _ _ _ _ _ _ _ _ _ _ _ hint kt f bs args k hΓ _ hmV hmL hwf ih => by
       obtain ⟨ha, hk⟩ := wf_call hwf
       dsimp only [denote]; rw [denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha]
-      dce_node1 kt, dceSweepP, dceSweepPFlat, TFlat.call f bs _,
+      dce_node1 kt, dceSweepP, dceSweepPFlat, (TFlat.call f bs _ · hint),
         (exact ih _ (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hmL hk),
     fun kt tbl bs idx args k hΓ _ hmV hmL hwf ih => by
       obtain ⟨hi, ha, hk⟩ := wf_callTable hwf

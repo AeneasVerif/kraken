@@ -142,24 +142,27 @@ private theorem inlineExpr_opsDet {cands : List Fn}
       intro _ _ _ _ hs
       dsimp only [inlineExpr, toTFlat, TFlat.opsDet] at hs ⊢
       exact ih _ _ _ _ hs
-  | @call _ _ f as bs args₁ _ _ _ _ _ ih =>
+  | @call _ _ f as bs _ args₁ _ _ _ _ _ ih =>
       intro nv₁ nl₁ nv₂ nl₂ hs
       dsimp only [toTFlat, TFlat.opsDet] at hs
       rw [inlineExpr_call]
-      cases hlook : lookupCallee cands f as bs with
-      | none =>
-          dsimp only [toTFlat, TFlat.opsDet]
-          exact ih _ _ _ _ _ _ hs
-      | some _ =>
-          obtain ⟨fn, hfn, _, ha, hr, rfl⟩ := lookupCallee_mem hlook
-          subst ha; subst hr
-          obtain ⟨hwf_fn, hdet_fn⟩ := hcands fn hfn
-          dsimp only [toTFlat, toTBlocks, TFlat.opsDet, TBlocks.opsDet]
-          simp only [Bool.and_true, Bool.and_eq_true]
-          exact ⟨ih (Tup.levels fn.rs nv₁) (Tup.levels fn.rs nv₂)
-            (nv₁ + fn.rs.length) (nl₁ + 1) (nv₂ + fn.rs.length) nl₂ hs,
-            spliceRet_opsDet (hwf_fn (Arg K) K KL KL args₁ (Tup.levels fn.as 0))
-              nv₁ (nl₁ + 1) fn.as.length 0 hdet_fn⟩
+      split
+      · dsimp only [toTFlat, TFlat.opsDet]
+        exact ih _ _ _ _ _ _ hs
+      · cases hlook : lookupCallee cands f as bs with
+        | none =>
+            dsimp only [toTFlat, TFlat.opsDet]
+            exact ih _ _ _ _ _ _ hs
+        | some _ =>
+            obtain ⟨fn, hfn, _, ha, hr, rfl⟩ := lookupCallee_mem hlook
+            subst ha; subst hr
+            obtain ⟨hwf_fn, hdet_fn⟩ := hcands fn hfn
+            dsimp only [toTFlat, toTBlocks, TFlat.opsDet, TBlocks.opsDet]
+            simp only [Bool.and_true, Bool.and_eq_true]
+            exact ⟨ih (Tup.levels fn.rs nv₁) (Tup.levels fn.rs nv₂)
+              (nv₁ + fn.rs.length) (nl₁ + 1) (nv₂ + fn.rs.length) nl₂ hs,
+              spliceRet_opsDet (hwf_fn (Arg K) K KL KL args₁ (Tup.levels fn.as 0))
+                nv₁ (nl₁ + 1) fn.as.length 0 hdet_fn⟩
   | jnz _ _ _ iht ihe =>
       intro _ _ _ _ hs
       dsimp only [inlineExpr, toTFlat, TFlat.opsDet] at hs ⊢
@@ -198,7 +201,7 @@ private theorem toTFlat_denote_opsDet :
       · cases denoteArg vs a <;> first
           | rfl
           | exact toTFlat_denote_opsDet k hs vs ls nv nl
-  | _, .call _ _ args k, hs, vs, ls, _, nl => by
+  | _, .call _ _ args k _, hs, vs, ls, _, nl => by
       dsimp only [TFlat.opsDet, denote] at hs ⊢
       cases denoteArgs vs args <;> first
         | rfl
