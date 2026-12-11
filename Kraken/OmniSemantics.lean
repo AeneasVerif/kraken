@@ -2,7 +2,6 @@ module
 
 import Kraken.Attribute
 public import Kraken.Effects
-public import Kraken.Layout
 
 public section
 
@@ -97,39 +96,3 @@ namespace Kraken
   split <;> rfl
 
 end Kraken
-
-@[expose] def Kraken.FragmentSpec {Instr Const Data : Type}
-    (step : Kraken.Executable Instr Const → Kraken.MachineState Data →
-      @Post (Kraken.MachineState Data) → Prop)
-    (p : Kraken.Program Instr Const) [layout : Kraken.WellFormedLayout p]
-    (Pre : Data → Prop) (Post : Data → Data → Prop) : Prop :=
-  ∀ s : Data, Pre s →
-    Eventually (step p.toExecutable)
-      (fun st => st.pc = p.toExecutable.addrOf p.length ∧ Post s st.data)
-      ⟨s, layout.start⟩
-
-@[expose] def Kraken.CallSpec {Instr Const Data : Type}
-    (step : Kraken.Executable Instr Const → Kraken.MachineState Data →
-      @Post (Kraken.MachineState Data) → Prop)
-    (p : Kraken.Program Instr Const) [Kraken.WellFormedLayout p]
-    (entry : Kraken.Label) (ra : Int64)
-    (Pre : Data → Prop) (Post : Data → Data → Prop)
-    (h : entry ∈ p.labels := by decide) : Prop :=
-  ∀ s : Data, Pre s →
-    Eventually (step p.toExecutable)
-      (fun st => st.pc = ra ∧ Post s st.data)
-      ⟨s, (p.toExecutable.labels.label? entry).get (Kraken.label?_isSome_of_mem h)⟩
-
-theorem Kraken.CallSpec.eq_of_findIdx? {Instr Const Data : Type}
-    {step : Kraken.Executable Instr Const → Kraken.MachineState Data →
-      @Post (Kraken.MachineState Data) → Prop}
-    {p : Kraken.Program Instr Const} [Kraken.WellFormedLayout p] {entry : Kraken.Label} {k : Nat}
-    (hk : p.findIdx? (·.isLabel entry) = some k) {ra : Int64}
-    {Pre : Data → Prop} {Post : Data → Data → Prop}
-    {h : entry ∈ p.labels} :
-    Kraken.CallSpec step p entry ra Pre Post h =
-      ∀ s : Data, Pre s →
-        Eventually (step p.toExecutable)
-          (fun st => st.pc = ra ∧ Post s st.data)
-          ⟨s, p.toExecutable.addrOf k⟩ := by
-  simp [Kraken.CallSpec, Kraken.label?_eq_some_addrOf hk]

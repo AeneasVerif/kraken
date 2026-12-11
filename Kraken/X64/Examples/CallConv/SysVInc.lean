@@ -36,26 +36,66 @@ sysv_caller:
   addq $8, %rsp
   ret⸩
 
+private def incWork : Program := ⸨prog|
+  movq %rdi, %rax
+  addq $1, %rax⸩
+
+private def incRet : Program := ⸨prog|
+  ret⸩
+
+private abbrev incBody : Program := incWork ++ incRet
+private abbrev incProg : Program := .label "sysv_inc" :: incBody
+
+private theorem incWork_spec [WellFormedLayout incWork] (n : BitVec 64) :
+    FragmentSpec incWork
+      (fun t => ArgU64 t n)
+      (fun t s =>
+        s.regs.rsp = t.regs.rsp ∧ s.df = t.df ∧ SysV.SavedRegs t s ∧
+        s.dmem = t.dmem ∧ RetU64 s (n + 1)) := by
+  intro t harg
+  kprologue incWork with t
+  sym => kstep; tactic =>
+  refine Eventually.done _ ⟨rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, ?_⟩
+  dsimp only at harg
+  simp (config := { zetaDelta := true }) [harg, BitVec.add_comm]
+
+private theorem incRet_spec [WellFormedLayout incRet] (R : Mem 64 → Prop) (ra : Int64) :
+    CallSpec incRet none ra
+      (fun t => t.dmem =⋆ RetCell ra t.regs.rsp.toBitVec ⋆ R)
+      (fun t s =>
+        s.regs.rsp.toBitVec = t.regs.rsp.toBitVec + 8 ∧ s.df = t.df ∧
+        SysV.SavedRegs t s ∧ s.regs.rax = t.regs.rax ∧
+        s.dmem =⋆ Owned 8 t.regs.rsp.toBitVec ⋆ R) := by
+  intro t hmem
+  kprologue incRet with t
+  sym => kstep; tactic =>
+  refine Eventually.done _ ⟨?_, ?_, rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, ?_⟩
+  · rw [BitVec.ofInt_ofBytes_toBytes 64 8 rfl, Int64.ofBitVec_toBitVec]
+  · simp (config := { zetaDelta := true })
+  · exact Owned.intro hmem (Int.toBytes_length _ _)
+
+private theorem incProg_spec [WellFormedLayout incProg]
+    (n : BitVec 64) (R : Mem 64 → Prop) (ra : Int64) :
+    CallSpec incProg (some "sysv_inc") ra
+      (fun t => SysV.Call 0 R ra t ∧ ArgU64 t n)
+      (fun t s => SysV.Ret 0 R ra t s ∧ RetU64 s (n + 1)) :=
+  Kraken.CallSpec.of_label_cons
+    (Kraken.CallSpec.append (incWork_spec n) (incRet_spec R ra)
+      (hmid := by grind [Owned.zero, emp_sep])
+      (hpost := by grind [Owned.zero, emp_sep]))
+
 variable [WellFormedLayout prog]
 
 /-- The specification of an increment procedure at `entry` that needs `d` bytes of stack. -/
 abbrev IncSpec (d : Nat) (entry : Label)
     (h : entry ∈ Kraken.Program.labels prog := by decide) : Prop :=
   ∀ (n : BitVec 64) (R : Mem 64 → Prop) (ra : Int64),
-    CallSpec prog entry ra
+    CallSpec prog (some entry) ra
       (fun t => SysV.Call d R ra t ∧ ArgU64 t n)
       (fun t s => SysV.Ret d R ra t s ∧ RetU64 s (n + 1)) h
 
-theorem inc_spec : IncSpec 0 "sysv_inc" := by
-  intro n R ra
-  rw [CallSpec, Kraken.CallSpec.eq_of_findIdx? rfl]
-  rintro t ⟨⟨-, hdf, hmem⟩, harg⟩
-  sym => kstep; tactic =>
-  refine Eventually.done _ ⟨?_, ⟨?_, hdf, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, ?_⟩, ?_⟩
-  · rw [BitVec.ofInt_ofBytes_toBytes 64 8 rfl, Int64.ofBitVec_toBitVec]
-  · simp (config := { zetaDelta := true })
-  · exact Owned.intro hmem (Int.toBytes_length _ _)
-  · simp (config := { zetaDelta := true }) [harg, BitVec.add_comm]
+theorem inc_spec : IncSpec 0 "sysv_inc" := fun n R ra =>
+  Kraken.CallSpec.of_slice 0 (incProg_spec n R ra)
 
 omit [WellFormedLayout prog] in
 private theorem reserve16_eq (r : BitVec 64) :

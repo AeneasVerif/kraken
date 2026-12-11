@@ -42,7 +42,7 @@ private theorem reserve24_eq (r : BitVec 64) :
 variable [WellFormedLayout prog]
 
 theorem spill_spec (R : Mem 64 → Prop) (ra : Int64) :
-    CallSpec prog "win64_spill" ra
+    CallSpec prog (some "win64_spill") ra
       (Win64.Call 24 R ra)
       (fun t s => Win64.Ret 24 R ra t s ∧ s.zmms.get (.xmm .mm1) = t.zmms.get (.xmm .mm0)) := by
   rw [CallSpec, Kraken.CallSpec.eq_of_findIdx? rfl]

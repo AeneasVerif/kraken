@@ -673,4 +673,16 @@ theorem Program.directivesAtAddress_append_right (p₁ p₂ : Program Instr Cons
         List.map_append]
     · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hc
       exact (hw₁'_prop x hx).2
+
+theorem Program.containsAddr_append_right (p₁ p₂ : Program Instr Const) [l : Layout (p₁ ++ p₂)]
+    (pc : Int64) (hpc : letI := l.drop p₁; p₂.ContainsAddr pc) :
+    (p₁ ++ p₂).ContainsAddr pc := by
+  letI := l.take p₁; letI := l.drop p₁
+  obtain ⟨off, hoff, rfl⟩ := hpc
+  refine ⟨p₁.size + off, ?_, ?_⟩
+  · rw [Program.size_append p₁ p₂]; omega
+  · rw [Int64.ofNat_add, ← Int64.add_assoc, ← Program.addrOf_take_length p₁ p₂,
+      Program.addrOf_length p₁]
+    rfl
+
 end Kraken
