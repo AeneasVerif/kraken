@@ -456,4 +456,48 @@ public theorem RareSortGuard.ofUInt8?_toUInt8 (g : RareSortGuard) :
     RareSortGuard.ofUInt8? g.toUInt8 = some g := by
   cases g <;> rfl
 
+/-! ## 5. Zero-Explosion `LawfulBEq` & Control-Opcode Classification Lemmas -/
+
+public theorem SortKind.beq_iff (a b : SortKind) : (a == b) = true ↔ a = b := by
+  change (a.ctorIdx == b.ctorIdx) = true ↔ a = b
+  rw [beq_iff_eq]
+  exact ⟨fun h => by rw [← SortKind.ofNat_ctorIdx a, ← SortKind.ofNat_ctorIdx b, h],
+    congrArg SortKind.ctorIdx⟩
+
+public theorem SymKind.beq_iff (a b : SymKind) : (a == b) = true ↔ a = b := by
+  change (a.ctorIdx == b.ctorIdx) = true ↔ a = b
+  rw [beq_iff_eq]
+  exact ⟨fun h => by rw [← SymKind.ofNat_ctorIdx a, ← SymKind.ofNat_ctorIdx b, h],
+    congrArg SymKind.ctorIdx⟩
+
+public theorem ArityCode.beq_iff (a b : ArityCode) : (a == b) = true ↔ a = b := by
+  change (a.ctorIdx == b.ctorIdx) = true ↔ a = b
+  rw [beq_iff_eq]
+  exact ⟨fun h => by rw [← ArityCode.ofNat_ctorIdx a, ← ArityCode.ofNat_ctorIdx b, h],
+    congrArg ArityCode.ctorIdx⟩
+
+public theorem NodeOp.beq_iff (a b : NodeOp) : (a == b) = true ↔ a = b := by
+  change (a.ctorIdx == b.ctorIdx) = true ↔ a = b
+  rw [beq_iff_eq]
+  exact ⟨fun h => by rw [← NodeOp.ofNat_ctorIdx a, ← NodeOp.ofNat_ctorIdx b, h],
+    congrArg NodeOp.ctorIdx⟩
+
+public theorem StepOp.beq_iff (a b : StepOp) : (a == b) = true ↔ a = b := by
+  change (a.ctorIdx == b.ctorIdx) = true ↔ a = b
+  rw [beq_iff_eq]
+  exact ⟨fun h => by rw [← StepOp.ofNat_ctorIdx a, ← StepOp.ofNat_ctorIdx b, h],
+    congrArg StepOp.ctorIdx⟩
+
+public theorem StepOp.control_cases (opc : StepOp) :
+    opc = .assume ∨ opc = .lemma ∨ opc = .push ∨ opc = .pop ∨
+    ∀ {α : Type} (a l pu po dflt : α),
+      (match opc with
+       | .assume => a | .lemma => l | .push => pu | .pop => po | _ => dflt) = dflt := by
+  cases opc with
+  | assume => exact Or.inl rfl
+  | lemma  => exact Or.inr (Or.inl rfl)
+  | push   => exact Or.inr (Or.inr (Or.inl rfl))
+  | pop    => exact Or.inr (Or.inr (Or.inr (Or.inl rfl)))
+  | _      => exact Or.inr (Or.inr (Or.inr (Or.inr (fun _ _ _ _ _ => rfl))))
+
 end LeanQbe.T.Examples.Cpc.Wire
