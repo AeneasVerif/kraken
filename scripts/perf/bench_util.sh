@@ -28,53 +28,11 @@ bench_populate_kissat_18_cnfs() {
 }
 
 bench_verify_static_elf() {
-  local arch="$1" b="$2"
-  local readelf_bin="${READELF:-$(command -v readelf || command -v llvm-readelf || true)}"
-  [[ -n "$readelf_bin" ]] || { echo "ERROR: readelf / llvm-readelf not found in PATH" >&2; exit 2; }
-  local hdr phdrs
-  hdr="$("$readelf_bin" -h "$b" 2>&1)" || {
-    echo "ERROR: binary $b is not a readable ELF file" >&2
-    exit 3
-  }
-  grep -qE 'Class:[[:space:]]+ELF64' <<<"$hdr" || {
-    echo "ERROR: binary $b is not ELF64" >&2
-    exit 3
-  }
-  if [[ "$arch" == "x86_64" ]]; then
-    grep -qE 'Machine:[[:space:]]+Advanced Micro Devices X86-64' <<<"$hdr" || {
-      echo "ERROR: binary $b is not x86-64 ELF64" >&2
-      exit 3
-    }
-  else
-    grep -qE 'Machine:[[:space:]]+AArch64' <<<"$hdr" || {
-      echo "ERROR: binary $b is not AArch64 ELF64" >&2
-      exit 3
-    }
-  fi
-  phdrs="$("$readelf_bin" -lW "$b" 2>&1)" || {
-    echo "ERROR: failed to inspect ELF program headers of $b" >&2
-    exit 4
-  }
-  if grep -qE '^[[:space:]]*INTERP([[:space:]]|$)' <<<"$phdrs"; then
-    echo "ERROR: binary $b has PT_INTERP (dynamically linked); must be static!" >&2
-    grep -E '^[[:space:]]*INTERP([[:space:]]|$)|Requesting program interpreter' <<<"$phdrs" >&2 || true
-    exit 4
-  fi
+  python3 -B "$BENCH_UTIL_PY" verify-static-elf --arch "$1" --bin "$2"
 }
 
 bench_verify_static_elf_dir() {
-  local arch="$1" bins_dir="$2"
-  local checked_bins=0 b
-  for b in "$bins_dir"/*; do
-    [[ -x "$b" && -f "$b" ]] || continue
-    bench_verify_static_elf "$arch" "$b"
-    checked_bins=$((checked_bins + 1))
-  done
-  if [[ "$checked_bins" -eq 0 ]]; then
-    echo "ERROR: no executable binaries found in $bins_dir" >&2
-    exit 3
-  fi
-  echo "PRE_FLIGHT: $checked_bins binaries verified static ELF64 with 0 PT_INTERP ($arch)."
+  python3 -B "$BENCH_UTIL_PY" verify-static-elf --arch "$1" --dir "$2"
 }
 
 bench_verify_ref_dir() {
@@ -126,20 +84,22 @@ devrez_request_one() {
 
 devrez_acquire_lease() {
   local arch="$1" purpose="$2" pool="${3:-kernel-development}" duration="${4:-1h}"
-  local req_out=""
+  local req_out="" pair fam gen
+  local -a specs
   if [[ "$arch" == "x86_64" ]]; then
-    req_out="$(
-      devrez_request_one "$pool" astoria turin "$duration" "$purpose" \
-      || devrez_request_one "$pool" astoria genoa "$duration" "$purpose" \
-      || devrez_request_one "$pool" arcadia milan "$duration" "$purpose"
-    )"
+    specs=("astoria:turin" "astoria:genoa" "arcadia:milan")
   else
-    req_out="$(
-      devrez_request_one "$pool" athena maple "$duration" "$purpose" \
-      || devrez_request_one "$pool" conan altra "$duration" "$purpose"
-    )"
+    specs=("athena:maple" "conan:altra")
   fi
-  python3 -B "$BENCH_UTIL_PY" parse-lease-req <<<"$req_out"
+  for pair in "${specs[@]}"; do
+    fam="${pair%%:*}"
+    gen="${pair#*:}"
+    if req_out="$(devrez_request_one "$pool" "$fam" "$gen" "$duration" "$purpose")"; then
+      python3 -B "$BENCH_UTIL_PY" parse-lease-req <<<"$req_out"
+      return 0
+    fi
+  done
+  return 1
 }
 
 devrez_resolve_and_verify_host() {
@@ -147,18 +107,10 @@ devrez_resolve_and_verify_host() {
   local ne_out compute_host compute_fqdn lscpu_out
   ne_out="$("$DEVREZ_NE_BIN" lookup "$base_host" 2>&1 || true)"
   [[ -n "$out_dir" ]] && printf '%s\n' "$ne_out" >"$out_dir/node_entities.txt"
-  compute_host="$(python3 -B "$BENCH_UTIL_PY" resolve-compute-host --base-host "$base_host" --arch "$arch" <<<"$ne_out")"
+  compute_host="$(python3 -B "$BENCH_UTIL_PY" resolve-compute-host --base-host "$base_host" --arch "$arch" <<<"$ne_out")" || exit $?
   compute_fqdn="${compute_host}.prod.google.com"
-  lscpu_out="$(ssh "${DEVREZ_SSH_OPTS[@]}" "root@${compute_fqdn}" "uname -a; lscpu")"
+  lscpu_out="$(ssh "${DEVREZ_SSH_OPTS[@]}" "root@${compute_fqdn}" "uname -a; lscpu")" || exit $?
   [[ -n "$out_dir" ]] && printf '%s\n' "$lscpu_out" >"$out_dir/host_meta.txt"
-  if [[ "$arch" == "x86_64" ]]; then
-    grep -q "x86_64" <<<"$lscpu_out" || { echo "ERROR: remote host is not x86_64!" >&2; exit 6; }
-  else
-    grep -q "aarch64" <<<"$lscpu_out" || { echo "ERROR: remote host is not aarch64!" >&2; exit 6; }
-    if grep -Eq "0xd0c|Neoverse-N1" <<<"$lscpu_out" && grep -Eq "^CPU\(s\):[[:space:]]*16\b" <<<"$lscpu_out"; then
-      echo "ERROR: landed on 16-core Diorite SmartNIC! Aborting." >&2
-      exit 6
-    fi
-  fi
+  python3 -B "$BENCH_UTIL_PY" check-remote-lscpu --arch "$arch" <<<"$lscpu_out" || exit $?
   printf '%s\n' "$compute_fqdn"
 }

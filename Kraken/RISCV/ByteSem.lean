@@ -669,7 +669,11 @@ private theorem operation_interp_frame_mem [Kraken.Labels] {cfg : Config} (op : 
     dsimp only [Operation.interp] at hop ⊢
     cases priv with
     | U => exact hop.elim
-    | M => exact hjmp _ regs dmem _ hdisj hop
+    | M =>
+      dsimp only at hop ⊢
+      split at hop
+      · exact hop.elim
+      · next h => simp only [h]; exact hjmp _ regs dmem _ hdisj hop
   | WFI =>
     dsimp only [Operation.interp] at hop ⊢
     cases priv with

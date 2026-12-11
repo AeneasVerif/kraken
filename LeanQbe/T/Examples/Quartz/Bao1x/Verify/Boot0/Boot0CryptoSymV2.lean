@@ -1803,7 +1803,9 @@ public theorem boot0Step_bgeu (env : MmioEnv 32) {st : MmioState 32} {pc : BitVe
 
 /-- **Compositional Callee Contract (`CryptoCallSpec`):**
 Captures any verified `Boot0Steps` callee at `entryPc` returning cleanly to `ra` with zero MMIO
-and a framed memory-region transition `P → Q`. -/
+and a framed memory-region transition `P → Q`. Note: `Pre`/`Post` do not carry an explicit
+ghost-variable parameter; callers needing exact pre/post heap correlation (relating input limbs
+to output limbs) compose the underlying framed universal machine-code theorems directly. -/
 public structure CryptoCallSpec (env : MmioEnv 32) (entryPc : BitVec 32) where
   Pre   : RegFile 32 → (Mem 32 → Prop) → Prop
   Post  : RegFile 32 → RegFile 32 → (Mem 32 → Prop) → Prop

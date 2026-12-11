@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Reduce
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS15
@@ -115,19 +116,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "yz+zmfd/udlx+k/dltiYf+/t/umg/vxyz+zmfd/xod//+d/dllt/l///tt/xyltt/rp/lk+tV0001724567800", "0"]
   { h with crossData := CrossOracleS16.cd_arm_kissat_reduce }
 @[expose] def ext_kissat_reduce : List (SigEntry × Nat) :=
-  [(("kissat_backtrack", [i64, i64], []), 192),
-   (("kissat_search_propagate", [i64], [i64]), 928),
-   (("kissat_compacting", [i64], [.bool]), 112),
-   (("kissat_compute_tier_limits_mode", [i64, i64], []), 128),
-   (("kissat_sort_reducibles", [i64, i64], []), 0),
-   (("f64u_log10_u64", [i64], [i64]), 64),
-   (("f64u_div", [i64, i64], [i64]), 80),
-   (("f64u_sub", [i64, i64], [i64]), 48),
-   (("f64u_from_u64", [i64], [i64]), 16),
-   (("f64u_mul", [i64, i64], [i64]), 80),
-   (("kissat_sparse_collect_impl", [i64, .bool], [i64]), 448),
-   (("kissat_compact", [i64], [i64]), 1008),
-   (("kissat_set_watermark", [i64, i64, i64], []), 32)]
+  Oracle.Reduce.sigs_kissat_reduce.zip [192, 928, 112, 128, 0, 64, 80, 48, 16, 80, 448, 1008, 32]
 
 @[expose] def hint_kissat_reduce_purge : armIsa.Hints :=
   let h := _decH #[
@@ -146,26 +135,13 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "k/kuap/x++Z//t+jxp/dlptxsXa/+//yl+k+/l+////lyltN00001200"]
   { h with crossData := CrossOracleS16.cd_arm_kissat_reduce_purge }
 @[expose] def ext_kissat_reduce_purge : List (SigEntry × Nat) :=
-  [(("kissat_backtrack", [i64, i64], []), 192),
-   (("kissat_search_propagate", [i64], [i64]), 928),
-   (("kissat_sparse_collect_impl", [i64, .bool], [i64]), 448)]
+  Oracle.Reduce.sigs_kissat_reduce_purge.zip [192, 928, 448]
 
 @[expose] def hints : List armIsa.Hints := [hint_kissat_reducible_less,
     hint_kissat_reducible_sift, hint_kissat_sort_reducibles, hint_kissat_reduce,
     hint_kissat_reduce_purge]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("kissat_backtrack", [i64, i64], []), 192),
-   (("kissat_search_propagate", [i64], [i64]), 928),
-   (("kissat_compacting", [i64], [.bool]), 112),
-   (("kissat_compute_tier_limits_mode", [i64, i64], []), 128),
-   (("f64u_log10_u64", [i64], [i64]), 64),
-   (("f64u_div", [i64, i64], [i64]), 80),
-   (("f64u_sub", [i64, i64], [i64]), 48),
-   (("f64u_from_u64", [i64], [i64]), 16),
-   (("f64u_mul", [i64, i64], [i64]), 80),
-   (("kissat_sparse_collect_impl", [i64, .bool], [i64]), 448),
-   (("kissat_compact", [i64], [i64]), 1008),
-   (("kissat_set_watermark", [i64, i64, i64], []), 32)]
+  Oracle.Reduce.sigs.zip [192, 928, 112, 128, 64, 80, 48, 16, 80, 448, 1008, 32]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Reduce

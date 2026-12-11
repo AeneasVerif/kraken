@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Kitten
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Amd64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS50
@@ -110,7 +111,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "ktu//xydn/laX/xV0004436AB00"]
   { h with crossData := CrossOracleS50.cd_x64_kitten_add_clause }
 @[expose] def ext_kitten_add_clause : List (SigEntry × Nat) :=
-  [(("kitten_watch_clause", [i64, i32, i32, i32], []), 40)]
+  Oracle.Kitten.sigs_kitten_add_clause.zip [40]
 
 @[expose] def hint_kitten_move_to_front : x64Isa.Hints := _decH #[
   "X4240126130505051D0505051E050505150303031833150C3F260000014133015400041436600000002959",
@@ -151,7 +152,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "/zx/s/p///tezz//z/+/+/+X//l/k/zty///zwbyt/zlzl///tl//+//////////+V000K636AB0C00"]
   { h with crossData := CrossOracleS50.cd_x64_kitten_propagate }
 @[expose] def ext_kitten_propagate : List (SigEntry × Nat) :=
-  [(("kitten_assign", [i64, i32, i32], []), 120)]
+  Oracle.Kitten.sigs_kitten_propagate.zip [120]
 
 @[expose] def hint_kitten_analyze_clause : x64Isa.Hints :=
   let h := _decH #[
@@ -189,11 +190,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "///bc//d/l/xkf//tkl/++x/tZll//j///////////V0009636AB0C00"]
   { h with crossData := CrossOracleS51.cd_x64_kitten_analyze }
 @[expose] def ext_kitten_analyze : List (SigEntry × Nat) :=
-  [(("kitten_analyze_clause", [i64, i32, i32], []), 136),
-   (("kitten_move_to_front", [i64, i32], []), 24),
-   (("kitten_backtrack", [i64, i32], []), 56),
-   (("kitten_watch_clause", [i64, i32, i32, i32], []), 40),
-   (("kitten_assign", [i64, i32, i32], []), 120)]
+  Oracle.Kitten.sigs_kitten_analyze.zip [136, 24, 56, 40, 120]
 
 @[expose] def hint_kitten_record_inconsistent_cid : x64Isa.Hints :=
   let h := _decH #[
@@ -278,11 +275,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "+zx+b/x+hz/jj/yil/s+//ll/il///lx+//zd///r///+/f///zl/z/+//////////////lm+7000I636AB0C0", "0"]
   { h with crossData := CrossOracleS51.cd_x64_kitten_solve }
 @[expose] def ext_kitten_solve : List (SigEntry × Nat) :=
-  [(("kitten_assign", [i64, i32, i32], []), 120),
-   (("kitten_record_inconsistent_cid", [i64, i32], [i32]), 104),
-   (("kitten_propagate", [i64], [i32]), 344),
-   (("kitten_compute_failing_cid", [i64, i32], [i32]), 152),
-   (("kitten_analyze", [i64, i32], [.bool]), 264)]
+  Oracle.Kitten.sigs_kitten_solve.zip [120, 104, 344, 152, 264]
 
 @[expose] def hint_kitten_flip_literal : x64Isa.Hints :=
   let h := _decH #[

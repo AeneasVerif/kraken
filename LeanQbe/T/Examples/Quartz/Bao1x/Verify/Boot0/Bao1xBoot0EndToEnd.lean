@@ -26,7 +26,7 @@ import LeanQbe.T.OpsLemmas
 # Baochip-1x `boot0` End-to-End Formal Verification — Public Auditor Entrypoint
 (`LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Bao1xBoot0EndToEnd`)
 
-Single top-level public entrypoint composing all `37` verified `Boot0` modules (`36` core +
+Single top-level public entrypoint composing all `53` verified `Boot0` modules (`52` core +
 `Bao1xBoot0EndToEnd`) directly over the exact `93,296`-byte official `v0.10.0` `bao1x-boot0.img`
 binary (commit `5397e1b48`, `baobit` `441559d7e1984623ec0a52f60f90240c740b6c41`, load address
 `0x6000_0000`, SHA-256 `c16498abcbbdd4d5eadc9cfb9bc2db4087b54bdc98bb3d10a29bd1b30f6ab97f`,
@@ -59,7 +59,8 @@ zero-`native_decide`, zero-`bv_decide`, and zero-custom-axiom:
    ABI, RFC 8032 Ed25519ph spec & all 4 burned-in root keys valid non-small-order Curve25519
    points, the conditional Phase-2B RFC 8032 modular composition constructor
    `sigCheckCallContract_mk_rfc8032` for `SigCheckRunContract env rfc8032Ed25519phOracle hRun`,
-   and `curve25519-dalek` / Ed25519 machine-code primitives & gates.
+   and `curve25519-dalek` / Ed25519 zero-assumption Phase-2B machine-code primitives, Curve25519
+   group/NAF ops, and pure-algebraic RFC 8032 Straus finale bridge (`Phase2BEd25519Verified`).
 4. **`bao1xBoot0_endToEnd_nonvacuity_witness`** — Concrete `MmioEnv 32`, concrete `Mem 32`
    (`bao1xBoot0Bytes` at `0x6000_0000` + mapped 2 MiB SRAM, M0/M1 unmapped), live concrete
    `Boot0Steps` executions (`0x6000_0000 → rust_entry → coreUser`, `jump_to → JumpedToBoot1`,
@@ -519,6 +520,211 @@ theorem bao1xBoot0_noncrypto_boot_security_endToEnd
      let h := (bao1xBoot0_rustEntry_boot_policy env oracle).2 spMain st0 stTrap hRej
      ⟨h.1, h.2.2.2.2.2⟩⟩
 
+/-- **Zero-Assumption Phase-2B Ed25519 Machine-Code & Pure-Algebraic RFC 8032 Finale Bundle:**
+Packages the headline zero-assumption RV32IMAC machine-code theorems on `bao1x-boot0.img`
+(`FieldElement2625::{mul, square, pow22501}`, `EdwardsPoint::is_small_order`,
+`Scalar::non_adjacent_form(5)`, `NafLookupTable5::<ProjectiveNielsPoint>::from`) together with
+the kernel-verified primality of `p25519`, Twisted-Edwards associativity, and the RFC 8032
+Straus finale theorems (`Boot0Ed25519FieldPrime`, `Boot0Ed25519VerifyMath`). -/
+structure Phase2BEd25519Verified (env : MmioEnv 32) : Prop where
+  fe2625Mul : ∀ (st : MmioState 32) (frame : Mem 32 → Prop)
+      (spBase pOut pA pB : BitVec 32) (stackW outInit aW bW : Nat → BitVec 32) (ra : BitVec 32),
+      st.mach.pc = pc64 0x6000_f630#32 → st.mach.data.regs.get .sp = spBase + 896#32 →
+      st.mach.data.regs.get .a0 = pOut → st.mach.data.regs.get .a1 = pA →
+      st.mach.data.regs.get .a2 = pB → st.mach.data.regs.get .ra = ra → ra.toNat % 2 = 0 →
+      (CryptoRegionV2.word spBase 224 stackW).Valid →
+      (CryptoRegionV2.word pOut 10 outInit).Valid →
+      (CryptoRegionV2.word pA 10 aW).Valid → (CryptoRegionV2.word pB 10 bW).Valid →
+      (∀ i < 10, (aW i).toNat < 2 ^ 27) → (∀ i < 10, (bW i).toNat < 2 ^ 27) →
+      (st.mach.data.dmem =⋆
+        (CryptoRegionV2.word spBase 224 stackW).asSep ⋆
+        (CryptoRegionV2.word pOut 10 outInit).asSep ⋆
+        (CryptoRegionV2.word pA 10 aW).asSep ⋆ (CryptoRegionV2.word pB 10 bW).asSep ⋆ frame) →
+      let a : Fin 10 → BitVec 32 := fun i => aW i.val
+      let b : Fin 10 → BitVec 32 := fun i => bW i.val
+      ∃ (st' : MmioState 32) (stackW' outW : Nat → BitVec 32),
+        Boot0Steps env 1255 st st' ∧ st'.mmioLog = st.mmioLog ∧ st'.mach.pc = pc64 ra ∧
+        st'.mach.data.regs.get .sp = spBase + 896#32 ∧
+        (∀ r ∈ [Reg.s0, .s1, .s2, .s3, .s4, .s5, .s6, .s7, .s8, .s9, .s10, .s11],
+          st'.mach.data.regs.get r = st.mach.data.regs.get r) ∧
+        (st'.mach.data.dmem =⋆
+          (CryptoRegionV2.word spBase 224 stackW').asSep ⋆
+          (CryptoRegionV2.word pOut 10 outW).asSep ⋆
+          (CryptoRegionV2.word pA 10 aW).asSep ⋆ (CryptoRegionV2.word pB 10 bW).asSep ⋆ frame) ∧
+        (∀ i : Fin 10, outW i.val = dalekMulSpec a b i) ∧
+        fe2625Val (fun i => outW i.val) % p25519 = (fe2625Val a * fe2625Val b) % p25519 ∧
+        (∀ i < 10, (outW i).toNat < 2 ^ 26)
+  fe2625Square : ∀ (stSq stRed : MmioState 32) (frame frameRed : Mem 32 → Prop)
+      (spSq spRed pTmp64 pOut pIn : BitVec 32)
+      (stackSqW stackRedW tmpInit outInit inW : Nat → BitVec 32) (raSq raRed : BitVec 32),
+      stSq.mach.pc = pc64 0x6001_05d2#32 → stSq.mach.data.regs.get .sp = spSq + 272#32 →
+      stSq.mach.data.regs.get .a0 = pTmp64 → stSq.mach.data.regs.get .a1 = pIn →
+      stSq.mach.data.regs.get .ra = raSq → raSq.toNat % 2 = 0 →
+      (CryptoRegionV2.word spSq 68 stackSqW).Valid →
+      (CryptoRegionV2.word pTmp64 20 tmpInit).Valid →
+      (CryptoRegionV2.word pIn 10 inW).Valid →
+      (CryptoRegionV2.word spRed 8 stackRedW).Valid →
+      (CryptoRegionV2.word pOut 10 outInit).Valid →
+      Fe2625TightBound (fun i => inW i.val) →
+      (stSq.mach.data.dmem =⋆
+        (CryptoRegionV2.word spSq 68 stackSqW).asSep ⋆
+        (CryptoRegionV2.word pTmp64 20 tmpInit).asSep ⋆
+        (CryptoRegionV2.word pIn 10 inW).asSep ⋆ frame) →
+      stRed.mach.pc = pc64 PC_FE2625_REDUCE → stRed.mach.data.regs.get .sp = spRed + 32#32 →
+      stRed.mach.data.regs.get .a0 = pOut → stRed.mach.data.regs.get .a1 = pTmp64 →
+      stRed.mach.data.regs.get .ra = raRed → raRed.toNat % 2 = 0 →
+      (∀ (stSq' : MmioState 32) (stackSqW' tmpW : Nat → BitVec 32),
+        Boot0Steps env 579 stSq stSq' →
+        stSq'.mach.pc = pc64 raSq → stSq'.mach.data.regs.get .sp = spSq + 272#32 →
+        (∀ r ∈ [Reg.s0, .s1, .s2, .s3, .s4, .s5, .s6, .s7, .s8, .s9, .s10, .s11],
+          stSq'.mach.data.regs.get r = stSq.mach.data.regs.get r) →
+        (stSq'.mach.data.dmem =⋆
+          (CryptoRegionV2.word spSq 68 stackSqW').asSep ⋆
+          (CryptoRegionV2.word pTmp64 20 tmpW).asSep ⋆
+          (CryptoRegionV2.word pIn 10 inW).asSep ⋆ frame) →
+        (∀ i : Fin 10, tmpW (2 * i.val) = u64Lo (dalekSqInternalSpec (fun j => inW j.val) i)) →
+        (∀ i : Fin 10, tmpW (2 * i.val + 1) = u64Hi (dalekSqInternalSpec (fun j => inW j.val) i)) →
+        ∃ nMid : Nat,
+          Boot0Steps env nMid stSq' stRed ∧ stRed.mmioLog = stSq'.mmioLog ∧
+          (stRed.mach.data.dmem =⋆
+            (CryptoRegionV2.word spRed 8 stackRedW).asSep ⋆
+            (CryptoRegionV2.word pOut 10 outInit).asSep ⋆
+            (CryptoRegionV2.word pTmp64 20 tmpW).asSep ⋆ frameRed)) →
+      ∃ (N : Nat) (stDone : MmioState 32) (stackRedW' outW tmpW' : Nat → BitVec 32),
+        Boot0Steps env N stSq stDone ∧ stDone.mmioLog = stSq.mmioLog ∧
+        stDone.mach.pc = pc64 raRed ∧ stDone.mach.data.regs.get .sp = spRed + 32#32 ∧
+        (∀ r ∈ [Reg.s0, .s1, .s2, .s3, .s4, .s5, .s6, .s7, .s8, .s9, .s10, .s11],
+          stDone.mach.data.regs.get r = stRed.mach.data.regs.get r) ∧
+        (stDone.mach.data.dmem =⋆
+          (CryptoRegionV2.word spRed 8 stackRedW').asSep ⋆
+          (CryptoRegionV2.word pOut 10 outW).asSep ⋆
+          (CryptoRegionV2.word pTmp64 20 tmpW').asSep ⋆ frameRed) ∧
+        (∀ i : Fin 10, outW i.val = dalekReduceSpec (dalekSqInternalSpec (fun j => inW j.val)) i) ∧
+        fe2625Val (fun i => outW i.val) % p25519 =
+          (fe2625Val (fun i => inW i.val) * fe2625Val (fun i => inW i.val)) % p25519 ∧
+        Fe2625TightBound (fun i => outW i.val) ∧ (∀ i < 10, (outW i).toNat < 2 ^ 26)
+  fe2625Pow22501 : ∀ (st : MmioState 32) (frame : Mem 32 → Prop)
+      (spBase pOut pIn ra : BitVec 32) (stackW out0Init out1Init inW : Nat → BitVec 32),
+      st.mach.pc = pc64 PC_FE2625_POW22501 → st.mach.data.regs.get .sp = spBase + 1712#32 →
+      st.mach.data.regs.get .a0 = pOut → st.mach.data.regs.get .a1 = pIn →
+      st.mach.data.regs.get .ra = ra → ra.toNat % 2 = 0 →
+      (CryptoRegionV2.word spBase 428 stackW).Valid →
+      pOut.toNat % 4 = 0 → pOut.toNat + 80 < 2 ^ 32 →
+      (CryptoRegionV2.word pIn 10 inW).Valid → Fe2625TightBound (fun i => inW i.val) →
+      (st.mach.data.dmem =⋆
+        (CryptoRegionV2.word spBase 428 stackW).asSep ⋆
+        (CryptoRegionV2.word pOut 10 out0Init).asSep ⋆
+        (CryptoRegionV2.word (pOut + 40#32) 10 out1Init).asSep ⋆
+        (CryptoRegionV2.word pIn 10 inW).asSep ⋆ frame) →
+      let x := fe2625Val (fun i => inW i.val)
+      ∃ (n : Nat) (st' : MmioState 32) (stackW' out0 out1 : Nat → BitVec 32),
+        Boot0Steps env n st st' ∧ st'.mmioLog = st.mmioLog ∧ st'.mach.pc = pc64 ra ∧
+        st'.mach.data.regs.get .sp = spBase + 1712#32 ∧
+        (∀ r ∈ rvCalleeSaved, st'.mach.data.regs.get r = st.mach.data.regs.get r) ∧
+        (st'.mach.data.dmem =⋆
+          (CryptoRegionV2.word spBase 428 stackW').asSep ⋆
+          (CryptoRegionV2.word pOut 10 out0).asSep ⋆
+          (CryptoRegionV2.word (pOut + 40#32) 10 out1).asSep ⋆
+          (CryptoRegionV2.word pIn 10 inW).asSep ⋆ frame) ∧
+        fe2625Val (fun i => out0 i.val) % p25519 = x ^ (2 ^ 250 - 1) % p25519 ∧
+        fe2625Val (fun i => out1 i.val) % p25519 = x ^ 11 % p25519 ∧
+        Fe2625TightBound (fun i => out0 i.val) ∧ Fe2625TightBound (fun i => out1 i.val)
+  edIsSmallOrderCode : ∀ (st : MmioState 32) (frame : Mem 32 → Prop)
+      (spBase pIn : BitVec 32) (stackW xW yW zW tW : Nat → BitVec 32) (ra : BitVec 32),
+      st.mach.pc = pc64 PC_ED_IS_SMALL_ORDER → st.mach.data.regs.get .sp = spBase + 1632#32 →
+      st.mach.data.regs.get .a0 = pIn → st.mach.data.regs.get .ra = ra → ra.toNat % 2 = 0 →
+      WordNoWrap spBase 408 → ExtPointValid pIn →
+      Fe2625Bnd (2 ^ 26) xW → Fe2625Bnd (2 ^ 26) yW → Fe2625Bnd (2 ^ 26) zW →
+      (st.mach.data.dmem =⋆
+        (CryptoRegionV2.word spBase 408 stackW).asSep ⋆
+        ExtPointRegion pIn xW yW zW tW ⋆
+        (CryptoRegionV2.rodata RODATA_FE2625_ONE_OFF 40).asSep ⋆ frame) →
+      let P : ExtPoint := ⟨feVal xW, feVal yW, feVal zW, feVal tW⟩
+      ∃ (k : Nat) (st' : MmioState 32) (stackW' : Nat → BitVec 32),
+        Boot0Steps env k st st' ∧ st'.mmioLog = st.mmioLog ∧ st'.mach.pc = pc64 ra ∧
+        st'.mach.data.regs.get .sp = spBase + 1632#32 ∧
+        (∀ r ∈ curveCalleeRegs, st'.mach.data.regs.get r = st.mach.data.regs.get r) ∧
+        (st'.mach.data.dmem =⋆
+          (CryptoRegionV2.word spBase 408 stackW').asSep ⋆
+          ExtPointRegion pIn xW yW zW tW ⋆
+          (CryptoRegionV2.rodata RODATA_FE2625_ONE_OFF 40).asSep ⋆ frame) ∧
+        (st'.mach.data.regs.get .a0 = 0#32 ∨ st'.mach.data.regs.get .a0 = 1#32) ∧
+        (st'.mach.data.regs.get .a0 = 1#32 ↔ edIsSmallOrder P)
+  scalarNaf5 : ∀ (calWords : Nat), 4 ≤ calWords →
+      ∀ (st : MmioState 32) (frame : Mem 32 → Prop)
+        (spCal pOut pScalar : BitVec 32) (calW stkW : Nat → BitVec 32)
+        (outInit sB : Nat → UInt8) (ra : BitVec 32),
+        st.mach.pc = pc64 PC_SCALAR_NAF5 →
+        st.mach.data.regs.get .sp = spCal + BitVec.ofNat 32 (4 * (calWords + 84)) →
+        st.mach.data.regs.get .a0 = pOut → st.mach.data.regs.get .a1 = pScalar →
+        st.mach.data.regs.get .ra = ra → ra.toNat % 2 = 0 →
+        (CryptoRegionV2.word spCal calWords calW).Valid →
+        spCal.toNat + 4 * calWords < 2 ^ 32 →
+        (CryptoRegionV2.word (spCal + BitVec.ofNat 32 (4 * calWords)) 84 stkW).Valid →
+        pOut.toNat % 4 = 0 → pOut.toNat + 256 < 2 ^ 32 →
+        pScalar.toNat % 4 = 0 → pScalar.toNat + 32 < 2 ^ 32 →
+        leBytesToNat ((List.range 32).map sB) < edL →
+        (st.mach.data.dmem =⋆
+          (CryptoRegionV2.word spCal calWords calW).asSep ⋆
+          (CryptoRegionV2.word (spCal + BitVec.ofNat 32 (4 * calWords)) 84 stkW).asSep ⋆
+          (CryptoRegionV2.byte pOut 256 outInit).asSep ⋆
+          (CryptoRegionV2.byte pScalar 32 sB).asSep ⋆ frame) →
+        ∃ (k : Nat) (st' : MmioState 32) (calW' stkW' : Nat → BitVec 32) (nafOut : Nat → UInt8),
+          Boot0Steps env k st st' ∧ st'.mmioLog = st.mmioLog ∧ st'.mach.pc = pc64 ra ∧
+          st'.mach.data.regs.get .sp = spCal + BitVec.ofNat 32 (4 * (calWords + 84)) ∧
+          (∀ r ∈ curveCalleeRegs, st'.mach.data.regs.get r = st.mach.data.regs.get r) ∧
+          (st'.mach.data.dmem =⋆
+            (CryptoRegionV2.word spCal calWords calW').asSep ⋆
+            (CryptoRegionV2.word (spCal + BitVec.ofNat 32 (4 * calWords)) 84 stkW').asSep ⋆
+            (CryptoRegionV2.byte pOut 256 nafOut).asSep ⋆
+            (CryptoRegionV2.byte pScalar 32 sB).asSep ⋆ frame) ∧
+          (∀ j < 256, naf5ValidDigit (nafOut j)) ∧
+          (∀ j < 256, i8Val (nafOut j) ≠ 0 → ((i8Val (nafOut j)).natAbs - 1) / 2 < 8) ∧
+          nafSum nafOut = (leBytesToNat ((List.range 32).map sB) : Int)
+  nafTable5From : ∀ (st : MmioState 32) (frame : Mem 32 → Prop)
+      (spBase pOut pP : BitVec 32) (stackW outInit xW yW zW tW : Nat → BitVec 32) (ra : BitVec 32),
+      st.mach.pc = pc64 PC_NAF_TABLE5_FROM → st.mach.data.regs.get .sp = spBase + 3232#32 →
+      st.mach.data.regs.get .a0 = pOut → st.mach.data.regs.get .a1 = pP →
+      st.mach.data.regs.get .ra = ra → ra.toNat % 2 = 0 →
+      WordNoWrap spBase 808 → WordNoWrap pOut 320 → ExtPointValid pP →
+      Fe2625Bnd (2 ^ 26) xW → Fe2625Bnd (2 ^ 26) yW →
+      Fe2625Bnd (2 ^ 26) zW → Fe2625Bnd (2 ^ 26) tW →
+      (st.mach.data.dmem =⋆
+        (CryptoRegionV2.word spBase 808 stackW).asSep ⋆
+        (CryptoRegionV2.word pOut 320 outInit).asSep ⋆
+        ExtPointRegion pP xW yW zW tW ⋆
+        (CryptoRegionV2.rodata RODATA_EDWARDS_D2_OFF 40).asSep ⋆ frame) →
+      let P : ExtPoint := ⟨feVal xW, feVal yW, feVal zW, feVal tW⟩
+      ∃ (k : Nat) (st' : MmioState 32) (stackW' outW : Nat → BitVec 32),
+        Boot0Steps env k st st' ∧ st'.mmioLog = st.mmioLog ∧ st'.mach.pc = pc64 ra ∧
+        st'.mach.data.regs.get .sp = spBase + 3232#32 ∧
+        (∀ r ∈ curveCalleeRegs, st'.mach.data.regs.get r = st.mach.data.regs.get r) ∧
+        (st'.mach.data.dmem =⋆
+          (CryptoRegionV2.word spBase 808 stackW').asSep ⋆
+          (CryptoRegionV2.word pOut 320 outW).asSep ⋆
+          ExtPointRegion pP xW yW zW tW ⋆
+          (CryptoRegionV2.rodata RODATA_EDWARDS_D2_OFF 40).asSep ⋆ frame) ∧
+        (∀ j < 8, NafTable5EntryOk P outW j)
+  p25519Prime : IsPrime p25519
+  edPointAddAssoc : ∀ {P Q R : ExtPoint}, P.Valid → Q.Valid → R.Valid →
+      (edPointAdd (edPointAdd P Q) R).Equiv (edPointAdd P (edPointAdd Q R))
+  strausVerifyPrehashed : ∀ (pkBytes sigBytes ctx msg : List UInt8) (A R' : ExtPoint),
+      ctx.length ≤ 255 → pkBytes.length = 32 → sigBytes.length = 64 →
+      edPointDecode pkBytes = some A → leBytesToNat (sigBytes.drop 32) < edL → R'.Valid →
+      (let S := leBytesToNat (sigBytes.drop 32)
+       let h := leBytesToNat (sha512
+         (ed25519phDom2 1 ctx ++ sigBytes.take 32 ++ pkBytes ++ sha512 msg)) % edL
+       R'.Equiv (edPointAdd (edScalarmult S edPointBase) (edScalarmult h (edPointNeg A)))) →
+      edPointEncode R' = sigBytes.take 32 → ed25519phVerifySpec pkBytes sigBytes ctx msg
+  strausVerifyStrict : ∀ (pkBytes sigBytes msg : List UInt8) (A R R' : ExtPoint),
+      pkBytes.length = 32 → sigBytes.length = 64 →
+      edPointDecode pkBytes = some A → edPointDecode (sigBytes.take 32) = some R →
+      ¬ edIsSmallOrder A → ¬ edIsSmallOrder R → leBytesToNat (sigBytes.drop 32) < edL → R'.Valid →
+      (let S := leBytesToNat (sigBytes.drop 32)
+       let h := leBytesToNat (sha512 (sigBytes.take 32 ++ pkBytes ++ msg)) % edL
+       R'.Equiv (edPointAdd (edScalarmult S edPointBase) (edScalarmult h (edPointNeg A)))) →
+      edPointEncode R' = sigBytes.take 32 → ed25519VerifyStrictSpec pkBytes sigBytes msg
+
 /-- **HEADLINE THEOREM 3 — Cryptographic Constants, FIPS 180-4 SHA-512 KAT, RFC 8032 Ed25519ph
 Oracle & Conditional Modular Composition Constructor, `curve25519-dalek` Primitives/Gates, &
 `bao1x-boot1.img` Handoff ABI (`bao1xBoot0_crypto_kat_ed25519_and_boot1_abi`, `<= std3`):**
@@ -537,7 +743,10 @@ Oracle & Conditional Modular Composition Constructor, `curve25519-dalek` Primiti
    assembles `SigCheckRunContract env rfc8032Ed25519phOracle hRun`,
 5. Verified `curve25519-dalek` & Ed25519 machine-code gates (`is_small_order` call-graph cert,
    `scalar_highbit_check_exact`, `verify_prehashed_gates`, `verify_strict_gates`,
-   `verify_raw_domain_and_combohash`). -/
+   `verify_raw_domain_and_combohash`),
+6. Zero-assumption Phase-2B Ed25519 machine-code proofs & pure-algebraic RFC 8032 Straus finale
+   (`Phase2BEd25519Verified env`: `mul`, `square`, `pow22501`, `is_small_order`, `scalar_naf5`,
+   `naf_table5_from`, `p25519_prime`, `edPointAdd_assoc`, `strausVerifyPrehashed/Strict`). -/
 theorem bao1xBoot0_crypto_kat_ed25519_and_boot1_abi (env : MmioEnv 32) :
     -- 1. FIPS 180-4 SHA-256/SHA-512 constants, KAT, 13 COMBOHASH tables, & poll loops
     (boot0ReadU32s 0x145c4 8 = LeanQbe.T.Examples.Crypto.HmacHkdf.H0.toWords ∧
@@ -626,7 +835,9 @@ theorem bao1xBoot0_crypto_kat_ed25519_and_boot1_abi (env : MmioEnv 32) :
     (((List.range 32).all fun i =>
         boot0ByteAt (RODATA_ED25519PH_DOM_OFF + i) == ed25519phDomStr.getD i 0) = true ∧
      ((0x6001_1c18#32 + ((0xffffc : Int64).toBitVec.setWidth 32 <<< 12) +
-       (784 : Int64).toBitVec.setWidth 32) = PC_SUBTLE_BLACK_BOX)) := by
+       (784 : Int64).toBitVec.setWidth 32) = PC_SUBTLE_BLACK_BOX)) ∧
+    -- 6. Zero-assumption Phase-2B Ed25519 machine-code & RFC 8032 Straus finale bundle
+    Phase2BEd25519Verified env := by
   refine ⟨⟨bao1xBoot0_sha256_constants_match_fips180_4.1,
            bao1xBoot0_sha512_kat_matches_fips180_4.2.2.1,
            bao1xBoot0_all_13_combohash_tables_exact.1,
@@ -646,7 +857,17 @@ theorem bao1xBoot0_crypto_kat_ed25519_and_boot1_abi (env : MmioEnv 32) :
                 ed25519VerifyStrictSpec (bv256ToLEBytes pk) (bv512ToLEBytes sig) msg)
               hFrom hPh hSt,
           ⟨bao1xBoot0_ed25519_rodata_exact.1,
-           bao1xBoot0_is_small_order_calls_exact.2.2.2.2.2.2.2.2⟩⟩
+           bao1xBoot0_is_small_order_calls_exact.2.2.2.2.2.2.2.2⟩,
+          ⟨bao1xBoot0_fe2625_mul_mod_p25519 env,
+           bao1xBoot0_fe2625_square_mod_p25519 env,
+           bao1xBoot0_fe2625_pow22501_correct env,
+           bao1xBoot0_ed_is_small_order_zeroAssump env,
+           bao1xBoot0_scalar_naf5_canonical env,
+           bao1xBoot0_naf_table5_from_zeroAssump env,
+           p25519_prime,
+           fun hP hQ hR => edPointAdd_assoc hP hQ hR,
+           ed25519_straus_implies_verify_prehashed,
+           ed25519_straus_implies_verify_strict⟩⟩
 
 /-- **HEADLINE THEOREM 4 — Concrete Non-Vacuity Witness
 (`bao1xBoot0_endToEnd_nonvacuity_witness`, `<= std3`):**
@@ -872,7 +1093,9 @@ theorem bao1xBoot0_v0100_verified_endToEnd
        JumpedToBoot1 stBoot1 BOOT1_START) ∧
      TrappedInBoot0 boot0ConcreteEnv boot0ConcreteTrapState ∧
      rfc8032Ed25519phStrictOracle.sigAccepted rfc8032DemoPk rfc8032DemoSig
-       BOOT1_START 0#32 0#32 boot0ConcreteDmem) := by
+       BOOT1_START 0#32 0#32 boot0ConcreteDmem) ∧
+    -- 9. Zero-assumption Phase-2B Ed25519 machine-code proofs & RFC 8032 Straus finale
+    Phase2BEd25519Verified env := by
   have hSil := bao1xBoot0_silicon_reset_caveats_and_earlyInit env
   have hSec := bao1xBoot0_noncrypto_boot_security_endToEnd env oracle
   have hCry := bao1xBoot0_crypto_kat_ed25519_and_boot1_abi env
@@ -888,7 +1111,8 @@ theorem bao1xBoot0_v0100_verified_endToEnd
          hSil.1,
          ⟨hCry.1.2.1, hCry.1.2.2.1, hCry.2.1.1, fun k => (hCry.2.2.1 k).1⟩,
          ⟨hNon.1, hNon.2.1, hNon.2.2.2.2.2.2.2.2.1, hNon.2.2.2.2.2.2.2.2.2.1,
-          hNon.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.2.1⟩⟩
+          hNon.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.2.1⟩,
+         hCry.2.2.2.2.2⟩
 
 /-! ## 5. Axiom Hygiene Audit (`<= std3`: strictly `[propext, Classical.choice, Quot.sound]`) -/
 

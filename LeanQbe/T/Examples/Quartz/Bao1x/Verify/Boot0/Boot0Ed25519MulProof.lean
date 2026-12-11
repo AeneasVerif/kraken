@@ -2418,8 +2418,9 @@ theorem bao1xBoot0_fe2625_mul_mod_p25519 (env : MmioEnv 32)
     ⟨by decide, by decide, by decide⟩ hPc hSp hA0 hA1 hA2 hRa hRaAl hStV hOutV hAV hBV
     hABnd hBBnd hMem
 
-/-- **Compositional `CryptoCallSpec` for `FieldElement2625::mul` (`0x6000_f630`, `224` words):**
-Directly reusable by all `47` callers in `bao1x-boot0.img` via `cryptoCallSpec_frame`! -/
+/-- **Compositional `CryptoCallSpec` wrapper for `FieldElement2625::mul` (`0x6000_f630`, `224` w):**
+Because `CryptoCallSpec` carries no ghost heap variable, `Post` existentially quantifies input
+limbs; Boot0 callers compose `bao1xBoot0_fe2625_mul_mod_p25519{_gen}` directly for limb binding. -/
 @[expose] def fe2625MulCallSpec (env : MmioEnv 32) : CryptoCallSpec env 0x6000_f630#32 where
   Pre rf P := ∃ (spBase pOut pA pB : BitVec 32) (stackW outInit aW bW : Nat → BitVec 32),
     rf.get .sp = spBase + 896#32 ∧ rf.get .a0 = pOut ∧ rf.get .a1 = pA ∧ rf.get .a2 = pB ∧

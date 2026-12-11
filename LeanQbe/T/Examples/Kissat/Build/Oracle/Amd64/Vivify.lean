@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Vivify
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Amd64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS23
@@ -42,7 +43,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "G40111213043505440607100607000607200000001548E3C259A116581000mZvmgJ0YWmYWWWW00XafXaWXW",
   "40umW00dytbyt/z/N0000000"]
 @[expose] def ext_kissat_vivify_unreason : List (SigEntry × Nat) :=
-  [(("kissat_backtrack", [i64, i64], []), 232)]
+  Oracle.Vivify.sigs_kissat_vivify_unreason.zip [232]
 
 @[expose] def hint_kissat_vivify_best_watch_slice : x64Isa.Hints := _decH #[
   "N55123A3B0631060736283B0807083807030106071406253000000003FA596C16351116FA596C7DB295331",
@@ -64,8 +65,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "WeayWv00l//z/tl//z+//tZz/tl////tx/xz///l/+zzt+Xv/yt//h+/xt/+l+h+h//xvX//l/V00024024800"]
   { h with crossData := CrossOracleS23.cd_x64_kissat_vivify_simplify }
 @[expose] def ext_kissat_vivify_simplify : List (SigEntry × Nat) :=
-  [(("kissat_new_binary_clause_impl", [i64, i32, i32], [i64]), 376),
-   (("kissat_assign_unit", [i64, i32], [.bool]), 264)]
+  Oracle.Vivify.sigs_kissat_vivify_simplify.zip [376, 264]
 
 @[expose] def hint_kissat_vivify_commit : x64Isa.Hints :=
   let h := _decH #[
@@ -90,13 +90,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "+hclkl//t/+////kf/vl//t//zvd/b//+//+ho+h/+/x+jqZt/V000460248B900"]
   { h with crossData := CrossOracleS23.cd_x64_kissat_vivify_commit }
 @[expose] def ext_kissat_vivify_commit : List (SigEntry × Nat) :=
-  [(("kissat_backtrack", [i64, i64], []), 232),
-   (("kissat_unwatch_large", [i64, i32, i32], []), 24),
-   (("kissat_mark_added_literal", [i64, i32], []), 0),
-   (("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 328),
-   (("kissat_new_binary_clause_impl", [i64, i32, i32], [i64]), 376),
-   (("kissat_assign_unit", [i64, i32], [.bool]), 264),
-   (("kissat_propagate_ignore_hot", [i64, i64], [i64]), 792)]
+  Oracle.Vivify.sigs_kissat_vivify_commit.zip [232, 24, 0, 328, 376, 264, 792]
 
 @[expose] def hint_kissat_vivify_mark_garbage : x64Isa.Hints :=
   let h := _decH #[
@@ -106,7 +100,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "mXnmWWXWcXWWWWWWumW00Z/lp//z//x/k//+//ytbyt/z/N000020200"]
   { h with crossData := CrossOracleS23.cd_x64_kissat_vivify_mark_garbage }
 @[expose] def ext_kissat_vivify_mark_garbage : List (SigEntry × Nat) :=
-  [(("kissat_backtrack", [i64, i64], []), 232)]
+  Oracle.Vivify.sigs_kissat_vivify_mark_garbage.zip [232]
 
 @[expose] def hint_kissat_vivify_subsumes_binary : x64Isa.Hints := _decH #[
   "B451318342B0940442B0240300160010000000004C862A38516421000XyckXyckL0mWWWmW00YWemYWem00i",
@@ -161,7 +155,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "/y/ytb+h+h/z/xyz/tt/+///tzpx/tly//l//V000I60248B900"]
   { h with crossData := CrossOracleS24.cd_x64_kissat_vivify_deduce }
 @[expose] def ext_kissat_vivify_deduce : List (SigEntry × Nat) :=
-  [(("kissat_recompute_and_promote", [i64, i32], []), 56)]
+  Oracle.Vivify.sigs_kissat_vivify_deduce.zip [56]
 
 @[expose] def hint_kissat_vivify_best_implied : x64Isa.Hints := _decH #[
   "J3D1C1A0435263F0507033307010800020805072001200110459BA9C7D3285413700dWZsWL0aWWYWWW00YW",
@@ -173,7 +167,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "2V6K1S9136XC10154875XA3X22V6195O10124875192010300000000dWdWxkzf+H0YaWWWmWaWaWWWWW00XYW",
   "YWgWYWYWWWYW40ZWZWfciWa00lyxjhhh/x/x///x/N0000000"]
 @[expose] def ext_kissat_vivify_reestablish : List (SigEntry × Nat) :=
-  [(("kissat_backtrack", [i64, i64], []), 232)]
+  Oracle.Vivify.sigs_kissat_vivify_reestablish.zip [232]
 
 @[expose] def hint_kissat_vivify_instantiate : x64Isa.Hints :=
   let h := _decH #[
@@ -202,13 +196,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "m7000560248B900"]
   { h with crossData := CrossOracleS25.cd_x64_kissat_vivify_instantiate }
 @[expose] def ext_kissat_vivify_instantiate : List (SigEntry × Nat) :=
-  [(("kissat_backtrack", [i64, i64], []), 232),
-   (("kissat_assign_at_level", [i64, i32, i32, i32], []), 216),
-   (("kissat_propagate_ignore_hot", [i64, i64], [i64]), 792),
-   (("kissat_unwatch_large", [i64, i32, i32], []), 24),
-   (("kissat_mark_added_literal", [i64, i32], []), 0),
-   (("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 328),
-   (("kissat_new_binary_clause_impl", [i64, i32, i32], [i64]), 376)]
+  Oracle.Vivify.sigs_kissat_vivify_instantiate.zip [232, 216, 792, 24, 0, 328, 376]
 
 @[expose] def hint_kissat_vivify_finish : x64Isa.Hints :=
   let h := _decH #[
@@ -222,13 +210,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "l//x//x//z/lz/yx/oyttz///tz/lk//l+/V000160248B900"]
   { h with crossData := CrossOracleS26.cd_x64_kissat_vivify_finish }
 @[expose] def ext_kissat_vivify_finish : List (SigEntry × Nat) :=
-  [(("kissat_vivify_deduce", [i64, i32, i32, i32], [i32]), 264),
-   (("kissat_vivify_commit", [i64, i32, i32, i32], [i64]), 888),
-   (("kissat_vivify_reestablish", [i64, i32], []), 248),
-   (("kissat_vivify_mark_garbage", [i64, i32], []), 264),
-   (("kissat_backtrack", [i64, i64], []), 232),
-   (("kissat_vivify_instantiate", [i64, i32, i32], [i64]), 888),
-   (("kissat_mark_added_literal", [i64, i32], []), 0)]
+  Oracle.Vivify.sigs_kissat_vivify_finish.zip [264, 888, 248, 264, 232, 888, 0]
 
 @[expose] def hint_kissat_vivify_sift_counts : x64Isa.Hints := _decH #[
   "U461301020759350C072A31070H0K080002090807020901554700072102074000000003A3866E312D30301",
@@ -269,13 +251,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "xvhof/vl//kl/yto/+h/yl//dZ+klz/////llz/oyn/+dd/vb+////cltV000660248B900"]
   { h with crossData := CrossOracleS26.cd_x64_kissat_vivify_clause }
 @[expose] def ext_kissat_vivify_clause : List (SigEntry × Nat) :=
-  [(("kissat_vivify_mark_garbage", [i64, i32], []), 264),
-   (("kissat_backtrack", [i64, i64], []), 232),
-   (("kissat_vivify_sort_by_counts", [i64, i32], []), 88),
-   (("kissat_assign_at_level", [i64, i32, i32, i32], []), 216),
-   (("kissat_propagate_ignore_hot", [i64, i64], [i64]), 792),
-   (("kissat_vivify_finish", [i64, i32, i32, .bool, i32, .bool], [i64]), 952),
-   (("kissat_assign_unit", [i64, i32], [.bool]), 264)]
+  Oracle.Vivify.sigs_kissat_vivify_clause.zip [264, 232, 88, 216, 792, 952, 264]
 
 @[expose] def hint_kissat_vivify_tier_match : x64Isa.Hints := _decH #[
   "B46090900000027372G3G1640016001030160010201600103016001000ZWccWiW10eWWWWW00aWeeWmgG000",
@@ -300,7 +276,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "WWW00Z+l/ylr+h/x+ud/cvpiulstpytyt/t/l/dlptxsX/d/vjw+lyd//+h/V000A60248B900"]
   { h with crossData := CrossOracleS27.cd_x64_kissat_vivify_collect }
 @[expose] def ext_kissat_vivify_collect : List (SigEntry × Nat) :=
-  [(("kissat_vivify_simplify", [i64, i32], [i64]), 440)]
+  Oracle.Vivify.sigs_kissat_vivify_collect.zip [440]
 
 @[expose] def hint_kissat_vivify_sort_sift : x64Isa.Hints :=
   let h := _decH #[
@@ -372,7 +348,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW00"]
   { h with crossData := CrossOracleS28.cd_x64_kissat_vivify_sort_sift }
 @[expose] def ext_kissat_vivify_sort_sift : List (SigEntry × Nat) :=
-  [(("kissat_vivify_sort_by_counts", [i64, i32], []), 88)]
+  Oracle.Vivify.sigs_kissat_vivify_sort_sift.zip [88]
 
 @[expose] def hint_kissat_vivify_sort_schedule : x64Isa.Hints :=
   let h := _decH #[
@@ -402,15 +378,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "209AZF22A1122A1222A1222A11S3YXmaWWWYaWueaeX/oWWZYZcemC0aWnaWWWWWXWXWaWWWaWWWWWX00YWeoW",
   "qefeWmemoWaWmaWqeWWH0iWWWWWWWWWWWWWW00X///x/kv+dlil+/k+x/t+/t+tl/+T000260248B900"]
 @[expose] def ext_kissat_vivify_tier : List (SigEntry × Nat) :=
-  [(("kissat_backtrack", [i64, i64], []), 232),
-   (("kissat_flush_large_watches_dedup", [i64], []), 264),
-   (("kissat_vivify_collect", [i64, i64], [i64]), 584),
-   (("kissat_vivify_sort_schedule", [i64, i64], []), 152),
-   (("kissat_vivify_sort_sift", [i64, i64, i64], []), 280),
-   (("kissat_watch_large_clauses", [i64], []), 392),
-   (("kissat_tiers_init", [i64], []), 0),
-   (("kissat_vivify_clause", [i64, i32], [i64]), 1064),
-   (("kissat_propagate_ignore_hot", [i64, i64], [i64]), 792)]
+  Oracle.Vivify.sigs_kissat_vivify_tier.zip [232, 264, 584, 152, 280, 392, 0, 1064, 792]
 
 @[expose] def hint_kissat_vivify : x64Isa.Hints :=
   let h := _decH #[
@@ -425,12 +393,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "WYqWbeWgmWWmWaWWZWWWWWWW00dtllllk/z/dz//zs/+/ylzu/xnztZx+yl+/+/d//lx+//N000360248B900"]
   { h with crossData := CrossOracleS30.cd_x64_kissat_vivify }
 @[expose] def ext_kissat_vivify : List (SigEntry × Nat) :=
-  [(("kissat_backtrack", [i64, i64], []), 232),
-   (("kissat_get_tier1_limit", [i64, .bool], [i64]), 32),
-   (("kissat_get_tier2_limit", [i64, .bool], [i64]), 32),
-   (("kissat_tiers_init", [i64], []), 0),
-   (("kissat_vivify_tier", [i64, i64, i64, i64], [i64]), 1144),
-   (("kissat_flush_trail", [i64], [i64]), 1096)]
+  Oracle.Vivify.sigs_kissat_vivify.zip [232, 32, 32, 0, 1144, 1096]
 
 @[expose] def hints : List x64Isa.Hints := [hint_kissat_vivify_unreason,
     hint_kissat_vivify_best_watch_slice, hint_kissat_vivify_simplify, hint_kissat_vivify_commit,
@@ -443,19 +406,6 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
     hint_kissat_vivify_tier, hint_kissat_vivify]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("kissat_backtrack", [i64, i64], []), 232),
-   (("kissat_new_binary_clause_impl", [i64, i32, i32], [i64]), 376),
-   (("kissat_assign_unit", [i64, i32], [.bool]), 264),
-   (("kissat_unwatch_large", [i64, i32, i32], []), 24),
-   (("kissat_mark_added_literal", [i64, i32], []), 0),
-   (("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 328),
-   (("kissat_propagate_ignore_hot", [i64, i64], [i64]), 792),
-   (("kissat_assign_at_level", [i64, i32, i32, i32], []), 216),
-   (("kissat_flush_large_watches_dedup", [i64], []), 264),
-   (("kissat_watch_large_clauses", [i64], []), 392),
-   (("kissat_tiers_init", [i64], []), 0),
-   (("kissat_get_tier1_limit", [i64, .bool], [i64]), 32),
-   (("kissat_get_tier2_limit", [i64, .bool], [i64]), 32),
-   (("kissat_flush_trail", [i64], [i64]), 1096)]
+  Oracle.Vivify.sigs.zip [232, 376, 264, 24, 0, 328, 792, 216, 264, 392, 0, 32, 32, 1096]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Vivify

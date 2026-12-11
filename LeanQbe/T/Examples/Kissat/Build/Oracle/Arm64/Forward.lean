@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Forward
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS55
@@ -66,11 +67,11 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "z//V000082304567800"]
   { h with crossData := CrossOracleS55.cd_arm_kissat_remove_duplicated_binaries }
 @[expose] def ext_kissat_remove_duplicated_binaries : List (SigEntry × Nat) :=
-  [(("kissat_assign_unit", [i64, i32], [.bool]), 224)]
+  Oracle.Forward.sigs_kissat_remove_duplicated_binaries.zip [224]
 
 @[expose] def hint_kissat_forward_flush_large : armIsa.Hints := _decH #["00000000000030000000"]
 @[expose] def ext_kissat_forward_flush_large : List (SigEntry × Nat) :=
-  [(("kissat_factor_flush_large", [i64], []), 128)]
+  Oracle.Forward.sigs_kissat_forward_flush_large.zip [128]
 
 @[expose] def hint_kissat_forward_reconnect_irredundant : armIsa.Hints :=
   let h := _decH #[
@@ -83,9 +84,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "WWWmXWaWYWemmWeWW00Zxdl/z/+//z/b/+/ztj/yz+k/kuap/zz/V0000923045678900"]
   { h with crossData := CrossOracleS55.cd_arm_kissat_forward_reconnect_irredundant }
 @[expose] def ext_kissat_forward_reconnect_irredundant : List (SigEntry × Nat) :=
-  [(("kissat_factor_flush_large", [i64], []), 128),
-   (("kissat_forward_mark_removed_clause", [i64, i32], []), 0),
-   (("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 208)]
+  Oracle.Forward.sigs_kissat_forward_reconnect_irredundant.zip [128, 0, 208]
 
 @[expose] def hint_kissat_forward_scan_literal : armIsa.Hints :=
   let h := _decH #[
@@ -110,7 +109,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "/zvtd/yZ///+/bnu+fs/h+o/udzx///r/+t///x+h/vZyt/xxh/yt+/u/x///V0003B230456789GH00"]
   { h with crossData := CrossOracleS56.cd_arm_kissat_forward_scan_literal }
 @[expose] def ext_kissat_forward_scan_literal : List (SigEntry × Nat) :=
-  [(("kissat_forward_mark_removed_clause", [i64, i32], []), 0)]
+  Oracle.Forward.ext_kissat_forward_scan_literal
 
 @[expose] def hint_kissat_forward_check_clause : armIsa.Hints :=
   let h := _decH #[
@@ -137,19 +136,14 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "//akdo/o///uy///td/////lvtyn/+t//V0006B230456789GH00"]
   { h with crossData := CrossOracleS56.cd_arm_kissat_forward_check_clause }
 @[expose] def ext_kissat_forward_check_clause : List (SigEntry × Nat) :=
-  [(("kissat_forward_mark_removed_clause", [i64, i32], []), 0),
-   (("kissat_forward_scan_literal", [i64, i32, i32, i32, .bool], [i32]), 128),
-   (("kissat_mark_added_literal", [i64, i32], []), 0),
-   (("kissat_new_binary_clause_impl", [i64, i32, i32], [i64]), 256),
-   (("kissat_assign_unit", [i64, i32], [.bool]), 224),
-   (("kissat_dense_flush_units", [i64], [.bool]), 224)]
+  Oracle.Forward.sigs_kissat_forward_check_clause.zip [0, 128, 0, 256, 224, 224]
 
 @[expose] def hint_kissat_forward_connect_subsumer : armIsa.Hints := _decH #[
   "U3I171O2I081G160L0I6B0J3J160F0E1C380M0J0H0C0N0H0F0E260L0G58084000000024BO425KHG2NH4C23",
   "06BO425KHG97LI3NHF6C37400000010202168686D6H6B696ymWWWZoWhpmbcL0oYWWWeWWWWW00fXWWaamWXe",
   "W00iWWWWXoWfvmac00d///jyolto//zl/V0000323000"]
 @[expose] def ext_kissat_forward_connect_subsumer : List (SigEntry × Nat) :=
-  [(("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 208)]
+  Oracle.Forward.sigs_kissat_forward_connect_subsumer.zip [208]
 
 @[expose] def hint_kissat_forward_collect_and_sort : armIsa.Hints :=
   let h := _decH #[
@@ -172,7 +166,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "/ztjxk//+/sx+hv///tszt/ptvxzxWol/x//V0000B230456789GH00"]
   { h with crossData := CrossOracleS56.cd_arm_kissat_forward_collect_and_sort }
 @[expose] def ext_kissat_forward_collect_and_sort : List (SigEntry × Nat) :=
-  [(("kissat_forward_mark_removed_clause", [i64, i32], []), 0)]
+  Oracle.Forward.ext_kissat_forward_collect_and_sort
 
 @[expose] def hint_kissat_forward_subsume_during_elimination : armIsa.Hints :=
   let h := _decH #[
@@ -201,13 +195,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "/ul///vltltkvz/tilZ/z/t//k//+l/ul///+h/x/T0003B230456789GH00"]
   { h with crossData := CrossOracleS57.cd_arm_kissat_forward_subsume_during_elimination }
 @[expose] def ext_kissat_forward_subsume_during_elimination : List (SigEntry × Nat) :=
-  [(("kissat_remove_duplicated_binaries", [i64], [.bool]), 304),
-   (("kissat_dense_flush_units", [i64], [.bool]), 224),
-   (("kissat_forward_collect_and_sort", [i64], [i64]), 96),
-   (("kissat_factor_flush_large", [i64], []), 128),
-   (("kissat_forward_check_clause", [i64, i32], [.bool]), 400),
-   (("kissat_forward_connect_subsumer", [i64, i32], []), 240),
-   (("kissat_forward_reconnect_irredundant", [i64], []), 288)]
+  Oracle.Forward.sigs_kissat_forward_subsume_during_elimination.zip
+    [304, 224, 96, 128, 400, 240, 288]
 
 @[expose] def hints : List armIsa.Hints := [hint_kissat_remove_duplicated_binaries,
     hint_kissat_forward_flush_large, hint_kissat_forward_reconnect_irredundant,
@@ -215,13 +204,6 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
     hint_kissat_forward_connect_subsumer, hint_kissat_forward_collect_and_sort,
     hint_kissat_forward_subsume_during_elimination]
 
-@[expose] def ext : List (SigEntry × Nat) :=
-  [(("kissat_assign_unit", [i64, i32], [.bool]), 224),
-   (("kissat_factor_flush_large", [i64], []), 128),
-   (("kissat_forward_mark_removed_clause", [i64, i32], []), 0),
-   (("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 208),
-   (("kissat_mark_added_literal", [i64, i32], []), 0),
-   (("kissat_new_binary_clause_impl", [i64, i32, i32], [i64]), 256),
-   (("kissat_dense_flush_units", [i64], [.bool]), 224)]
+@[expose] def ext : List (SigEntry × Nat) := Oracle.Forward.sigs.zip [224, 128, 0, 208, 0, 256, 224]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Forward
