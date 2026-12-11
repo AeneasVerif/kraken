@@ -24,10 +24,12 @@ downstream PRs can execute concurrently with zero file conflicts and zero signat
   `EmitSoundBundle`.
 * **PR3 (`Code/Wf/Rel/Sound*Lemmas`):** `CompileModuleWf`, `CompileModuleSound`,
   `CompileModuleSoundOf`, `CompileModuleSoundOfBundle`, `CompileModuleParEq`.
-* **PR4 (`Pack64*RB64*Lemmas`):** `KernelTemplateExact`, `KernelCheckPackedCompat`.
-* **PR5 (`DiffParityTest` / static gate):** `ParityCaseOk`.
-* **PR6 (`EndToEndLemmas`):** `RB64VerifiedModSpec` (matching `FastInterp.VerifiedModProp`
-  field-for-field, with `rb64_verifiedModSpec_of` already proved here in PR0) and `VMBackendSound`.
+* **PR4 (`Pack64*RB64*Lemmas`):** `KernelCheckPackedCompat` (top-level `Float64` exactness
+  `KernelTemplateExactTop` lives in `RB64.KernelParityLemmas`).
+* **PR6 (`E2ELemmas`):** `RB64VerifiedModSpec` (matching `FastInterp.VerifiedModProp`
+  field-for-field, with `rb64_verifiedModSpec_of` already proved here in PR0); `RB64.VM` backend
+  refinement (`compileVM_runLIR_sound` and `compileVM_runPackedSafe_sound`, gated on
+  `cp.packedValid = true`) is proved directly in `RB64.E2ELemmas`.
 -/
 
 set_option autoImplicit false
@@ -225,33 +227,12 @@ def CompileModuleParEq : Prop :=
   ∀ (M : Module) (workers threshold : Nat),
     QbeToRB64.compileModulePar M workers threshold = QbeToRB64.compileModule M
 
-/-! ## PR4 & PR5 Frozen Interfaces: Kernel Templates & Parity Gates -/
-
-/-- PR4 exact AVM contract for an RB64-pipeline canonical kernel template recognizer (`Float64`,
-`NatDiv`, `NatGcd`) at entry PC `pc` of an optimized LIR `FastInterp.Prog`. -/
-def KernelTemplateExact (check : FastInterp.Prog → Nat → Bool)
-    (spec : List UInt64 → Mem 64 → Option (List UInt64 × Mem 64)) : Prop :=
-  ∀ (P : FastInterp.Prog) (pc : Nat) (s : FastInterp.AVM.State)
-    (res : List UInt64) (m' : Mem 64),
-    FastInterp.Prog.wf P = true →
-    check P pc = true →
-    s.pc = pc →
-    spec s.frame s.mem = some (res, m') →
-    ∃ steps, FastInterp.AVM.run P steps s = .done res m'
+/-! ## PR4 Frozen Interface: `checkPacked` Compatibility -/
 
 /-- PR4/PR5 compatibility invariant against post-FI-ROAD-6b `Pack64.checkPacked`
 (`verifySuperDead`). -/
 def KernelCheckPackedCompat (P : FastInterp.Prog) (pp : PackedProg) : Prop :=
   FastInterp.checkPacked P pp = true
-
-/-- PR5 differential parity property for one `(M, entry, args, m, fuel)` workload. -/
-def ParityCaseOk (M : Module) (entry : String) (args : List UInt64)
-    (m : Mem 64) (fuel : Nat) : Prop :=
-  ∃ R cp,
-    QbeToRB64.compileModule M = .ok R ∧
-    RB64.compileVM R = .ok cp ∧
-    cp.isReady = true ∧
-    cp.runSem fuel entry args m = cp.runLIR fuel entry args m
 
 /-! ## PR6 Composition Interface (`VerifiedModProp` & `RB64.VM` Backend) -/
 
@@ -290,14 +271,5 @@ theorem rb64_verifiedModSpec_of
   · intro g fuel args m res m' hg hinterp
     obtain ⟨rbSteps, hrbRun⟩ := hSound hc hg hinterp
     exact hLSound hRwf hRclosed hl hrbRun
-
-/-- End-to-end backend refinement contract for the `RB64.VM` facade (`compileVM`). -/
-def VMBackendSound : Prop :=
-  ∀ {R : RB64.Prog} {cp : CompiledProg},
-    R.wf = true → R.closed = true → RB64.compileVM R = .ok cp →
-      cp.packedValid = true ∧
-      ∀ {entry : String} {args : List UInt64} {m m' : Mem 64} {res : List UInt64} {fuel : Nat},
-        cp.runSem fuel entry args m = .done res m' →
-        ∃ steps, cp.runLIR steps entry args m = .done res m'
 
 end LeanQbe.T.FastInterp.RB64
