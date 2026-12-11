@@ -33,7 +33,7 @@ Burned-in Ed25519 root public keys (`0x6000_00bc`, `4 × 36` B):
 
 ---
 
-## Module Inventory (`36` Core Modules + Public Entrypoint)
+## Module Inventory (`47` Core Modules + Public Entrypoint)
 
 | Layer | Module | Role & Headline Theorems |
 | :--- | :--- | :--- |
@@ -69,7 +69,12 @@ Burned-in Ed25519 root public keys (`0x6000_00bc`, `4 × 36` B):
 | | `Boot0CryptoSym.lean` | Flat-register symbolic execution engine for constant-time field/scalar routines |
 | | `Boot0Ed25519CodeProof.lean` | `curve25519-dalek` machine-code proofs (`bao1xBoot0_subtle_black_box_correct`, `bao1xBoot0_fe2625_ct_assign_correct`, `bao1xBoot0_scalar29_to_bytes_correct`, `bao1xBoot0_memcmp_correct`, `bao1xBoot0_fe2625_reduce_mod_p25519`) |
 | | `Boot0Ed25519GatesProof.lean` | Composed Ed25519 field & signature verification gates (`bao1xBoot0_fe2625_neg_mod_p25519`, `bao1xBoot0_fe2625_sub_mod_p25519`, `bao1xBoot0_scalar_highbit_check_exact`, `bao1xBoot0_verify_prehashed_gates`, `bao1xBoot0_verify_strict_gates`, `bao1xBoot0_verify_raw_domain_and_combohash`, `bao1xBoot0_is_small_order_calls_exact`) |
-| | `Boot0CryptoEd25519.lean` | Clean umbrella re-exporting all 4 Ed25519 modules (`Spec`, `CryptoSym`, `CodeProof`, `GatesProof`) |
+| | `Boot0CryptoSymV2.lean` | Scalable Phase-2B symbolic execution & arithmetic kit (`WordTree4`, `CryptoRegsV2`, `CryptoMemV2`, `CryptoCallSpec`, `fe2625_shift_mul`) |
+| | `Boot0Ed25519SqProof.lean` | `FieldElement2625::square_internal` & reduced `square` machine-code proofs mod `p25519` (`bao1xBoot0_fe2625_square_internal_correct`, `bao1xBoot0_fe2625_square_mod_p25519`) |
+| | `Boot0Ed25519Mul{Phase1,Proof}.lean` | `1,255`-step `FieldElement2625::mul` (`47` callers) machine-code proof mod `p25519` (`bao1xBoot0_fe2625_mul_mod_p25519`, `fe2625MulCallSpec`) |
+| | `Boot0Ed25519Tier1{Mem,Bytes,Points,}Proof.lean` | Tier-1 `curve25519-dalek` machine-code proofs: `memset`, `memcpy`, `FieldElement2625::to_bytes`, `ct_eq`, `CompletedPoint::{as_projective,as_extended}`, `pow2k`, and `25`-call `pow22501` |
+| | `Boot0Ed25519Curve{Base,Ops,Proof}.lean` | Curve25519 arithmetic machine-code proofs: `fe2625_reduce63`, `EdwardsPoint::as_projective_niels`, `ProjectivePoint::double`, semantic `is_small_order`, and `EdwardsPoint +/- ProjectiveNielsPoint` |
+| | `Boot0CryptoEd25519.lean` | Clean umbrella re-exporting all Ed25519 / Curve25519 verification modules (`Spec`, `CryptoSym{,V2}`, `CodeProof`, `GatesProof`, `SqProof`, `MulProof`, `Tier1Proof`, `CurveProof`) |
 | **Public Auditor Entrypoint** | `Bao1xBoot0EndToEnd.lean` | Unified top-level theorem `bao1xBoot0_v0100_verified_endToEnd` (pinning both official `v0.10.0` `baobit` SHA-512 digests + all silicon/early-init/security/crypto/non-vacuity guarantees), plus `bao1xBoot0_silicon_reset_caveats_and_earlyInit`, `bao1xBoot0_noncrypto_boot_security_endToEnd`, `bao1xBoot0_crypto_kat_ed25519_and_boot1_abi`, `bao1xBoot0_endToEnd_nonvacuity_witness` |
 
 ---
