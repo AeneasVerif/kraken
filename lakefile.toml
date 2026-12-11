@@ -591,6 +591,8 @@ globs = [
   "LeanQbe.T.RodataLemmas",
   "LeanQbe.T.SimplifyGroupPlan",
   "LeanQbe.T.Slice",
+  "LeanQbe.T.StepSimp",
+  "LeanQbe.T.StepSimpAttr",
   "LeanQbe.T.TFlatShiftKit",
   "LeanQbe.T.TailDup",
   "LeanQbe.T.Target",

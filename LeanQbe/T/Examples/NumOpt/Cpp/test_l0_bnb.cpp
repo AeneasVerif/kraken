@@ -347,6 +347,23 @@ bool test_brute_force_parity() {
                   c.name, (int)vok, vout.err_code, diff);
       return false;
     }
+
+    if (c.kind == 2) {
+      l0bnb::L0BnbConfig dcfg = cfg;
+      dcfg.enable_best_first = false;
+      l0bnb::L0BnbSolver dsolver;
+      l0bnb::L0BnbResult dres = dsolver.solve(op.view(), op.lam0.data(), dcfg);
+      l0bnb::L0B1VerifyOut dvout;
+      bool dvok = dres.certified && verify_both_checkers(pbuf, dres.l0b1_bytes, &dvout);
+      f64 ddiff = std::fabs(dres.P_hi - bf_P);
+      bool dlo_ok = iv_is_finite(dres.D_lo) && dres.D_lo <= dres.P_hi &&
+                    f64_sub_hi(dres.P_hi, dres.D_lo) <= dcfg.tol;
+      if (!dvok || ddiff > 1e-10 || !dlo_ok) {
+        std::printf("  [FAIL] %s (DFS mode): dvok=%d dlo_ok=%d D_lo=%.10f P_hi=%.10f diff=%.3e\n",
+                    c.name, (int)dvok, (int)dlo_ok, dres.D_lo, dres.P_hi, ddiff);
+        return false;
+      }
+    }
   }
   return true;
 }

@@ -5,7 +5,7 @@
  * bwen_l0_verified_solver.h - Direct verified in-place C0 l0 Branch-and-Bound
  * solver for l0-regularized Box-Constrained Weighted Elastic Net (L0-BWEN).
  *
- * Reuses all 31 verified functions of iv64.h + bwen_checker.h verbatim via
+ * Reuses all 39 verified functions of iv64.h + bwen_checker.h verbatim via
  * #include, and adds 8 clean BWEN_FN functions:
  *   - Explicit O(p^2)-byte DFS stack of open boxes (0 recursion, 0 tree I/O).
  *   - Fast bounded-fuel node-relaxation proposal helper (memory-safety only).
