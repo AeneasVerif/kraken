@@ -752,19 +752,19 @@ theorem toTBlocks_supportsSourceWith_of_get (target : LegalTarget) (allowTables 
 @[t_step_simp] theorem checkLegalArgs_nil (Γ : List (Ty × VarKind)) :
     checkLegalArgs Γ (ts := []) () = true := rfl
 
-@[t_step_simp] theorem checkLegalArgs_cons_eq_true (Γ : List (Ty × VarKind)) {t : Ty}
+@[t_step_simp ↓] theorem checkLegalArgs_cons_eq_true (Γ : List (Ty × VarKind)) {t : Ty}
     {ts : List Ty} (a : Arg K t) (as : Tup (Arg K) ts) :
     checkLegalArgs Γ (ts := t :: ts) (a, as) = true ↔
       checkLegalArg Γ t a = true ∧ checkLegalArgs Γ as = true := by
   dsimp only [checkLegalArgs]; exact Bool.and_eq_true_iff
 
-@[t_step_simp] theorem TFlat.isLegal_roAddr_eq_true {target : LegalTarget}
+@[t_step_simp ↓] theorem TFlat.isLegal_roAddr_eq_true {target : LegalTarget}
     {Γ : List (Ty × VarKind)} {Δ : List (List Ty)} {rs : List Ty} {sym : Sym} {k : TFlat rs} :
     (TFlat.roAddr sym k).isLegal target Γ Δ = true ↔
       target.isLegalTy i64 = true ∧ k.isLegal target ((i64, .normal) :: Γ) Δ = true := by
   dsimp only [TFlat.isLegal]; exact Bool.and_eq_true_iff
 
-@[t_step_simp] theorem TFlat.isLegal_load_eq_true {target : LegalTarget}
+@[t_step_simp ↓] theorem TFlat.isLegal_load_eq_true {target : LegalTarget}
     {Γ : List (Ty × VarKind)} {Δ : List (List Ty)} {rs : List Ty}
     {t : Ty} {a : Arg K i64} {k : TFlat rs} :
     (TFlat.load t a k).isLegal target Γ Δ = true ↔
@@ -772,7 +772,7 @@ theorem toTBlocks_supportsSourceWith_of_get (target : LegalTarget) (allowTables 
         k.isLegal target ((t, .normal) :: Γ) Δ = true := by
   dsimp only [TFlat.isLegal]; simp only [Bool.and_eq_true, and_assoc]
 
-@[t_step_simp] theorem TFlat.isLegal_store_eq_true {target : LegalTarget}
+@[t_step_simp ↓] theorem TFlat.isLegal_store_eq_true {target : LegalTarget}
     {Γ : List (Ty × VarKind)} {Δ : List (List Ty)} {rs : List Ty}
     {t : Ty} {v : Arg K t} {a : Arg K i64} {k : TFlat rs} :
     (TFlat.store v a k).isLegal target Γ Δ = true ↔
@@ -780,7 +780,7 @@ theorem toTBlocks_supportsSourceWith_of_get (target : LegalTarget) (allowTables 
         k.isLegal target Γ Δ = true := by
   dsimp only [TFlat.isLegal]; simp only [Bool.and_eq_true, and_assoc]
 
-@[t_step_simp] theorem TFlat.isLegal_call_eq_true {target : LegalTarget}
+@[t_step_simp ↓] theorem TFlat.isLegal_call_eq_true {target : LegalTarget}
     {Γ : List (Ty × VarKind)} {Δ : List (List Ty)} {rs as : List Ty}
     {f : Sym} {bs : List Ty} {hint : InlineHint} {args : Tup (Arg K) as} {k : TFlat rs} :
     (TFlat.call f bs (hint := hint) args k).isLegal target Γ Δ = true ↔
@@ -788,7 +788,7 @@ theorem toTBlocks_supportsSourceWith_of_get (target : LegalTarget) (allowTables 
         k.isLegal target (pushNormal bs Γ) Δ = true := by
   dsimp only [TFlat.isLegal]; simp only [Bool.and_eq_true, and_assoc]
 
-@[t_step_simp] theorem TFlat.isLegal_callTable_eq_true {target : LegalTarget}
+@[t_step_simp ↓] theorem TFlat.isLegal_callTable_eq_true {target : LegalTarget}
     {Γ : List (Ty × VarKind)} {Δ : List (List Ty)} {rs as : List Ty}
     {tbl : CallTable} {bs : List Ty} {idx : Arg K i32} {args : Tup (Arg K) as} {k : TFlat rs} :
     (TFlat.callTable tbl bs idx args k).isLegal target Γ Δ = true ↔
@@ -797,7 +797,7 @@ theorem toTBlocks_supportsSourceWith_of_get (target : LegalTarget) (allowTables 
         k.isLegal target (pushNormal bs Γ) Δ = true := by
   dsimp only [TFlat.isLegal]; simp only [Bool.and_eq_true, and_assoc]
 
-@[t_step_simp] theorem TFlat.isLegal_stackalloc_eq_true {target : LegalTarget}
+@[t_step_simp ↓] theorem TFlat.isLegal_stackalloc_eq_true {target : LegalTarget}
     {Γ : List (Ty × VarKind)} {Δ : List (List Ty)} {rs : List Ty}
     {size align : Nat} {ts : List Ty} {body k : TFlat rs} :
     (TFlat.stackalloc size align ts body k).isLegal target Γ Δ = true ↔
@@ -806,7 +806,7 @@ theorem toTBlocks_supportsSourceWith_of_get (target : LegalTarget) (allowTables 
         k.isLegal target (pushNormal ts Γ) Δ = true := by
   dsimp only [TFlat.isLegal]; simp only [Bool.and_eq_true, and_assoc]
 
-@[t_step_simp] theorem TFlat.isLegal_jnz_eq_true {target : LegalTarget}
+@[t_step_simp ↓] theorem TFlat.isLegal_jnz_eq_true {target : LegalTarget}
     {Γ : List (Ty × VarKind)} {Δ : List (List Ty)} {rs : List Ty}
     {c : Arg K .bool} {t e : TFlat rs} :
     (TFlat.jnz c t e).isLegal target Γ Δ = true ↔
@@ -814,7 +814,7 @@ theorem toTBlocks_supportsSourceWith_of_get (target : LegalTarget) (allowTables 
         e.isLegal target Γ Δ = true := by
   dsimp only [TFlat.isLegal]; simp only [Bool.and_eq_true, and_assoc]
 
-@[t_step_simp] theorem TFlat.isLegal_jump_eq_true {target : LegalTarget}
+@[t_step_simp ↓] theorem TFlat.isLegal_jump_eq_true {target : LegalTarget}
     {Γ : List (Ty × VarKind)} {Δ : List (List Ty)} {rs ts : List Ty}
     {j : Nat} {args : Tup (Arg K) ts} :
     (TFlat.jump (rs := rs) j args).isLegal target Γ Δ = true ↔
@@ -829,13 +829,13 @@ theorem toTBlocks_supportsSourceWith_of_get (target : LegalTarget) (allowTables 
     | isFalse hne => simp [hdec]; exact hne
     | isTrue heq => subst heq; simp [hdec]
 
-@[t_step_simp] theorem TFlat.isLegal_ret_eq_true {target : LegalTarget}
+@[t_step_simp ↓] theorem TFlat.isLegal_ret_eq_true {target : LegalTarget}
     {Γ : List (Ty × VarKind)} {Δ : List (List Ty)} {rs : List Ty} {vs : Tup (Arg K) rs} :
     (TFlat.ret vs).isLegal target Γ Δ = true ↔
       target.isLegalSig rs = true ∧ checkLegalArgs Γ vs = true := by
   dsimp only [TFlat.isLegal]; exact Bool.and_eq_true_iff
 
-@[t_step_simp] theorem TFlat.isLegal_exit_eq_true {target : LegalTarget}
+@[t_step_simp ↓] theorem TFlat.isLegal_exit_eq_true {target : LegalTarget}
     {Γ : List (Ty × VarKind)} {Δ : List (List Ty)} {rs as : List Ty}
     {f : Sym} {args : Tup (Arg K) as} :
     (TFlat.exit (rs := rs) f args).isLegal target Γ Δ = true ↔
@@ -846,7 +846,7 @@ theorem toTBlocks_supportsSourceWith_of_get (target : LegalTarget) (allowTables 
     {Γ : List (Ty × VarKind)} {Δ : List (List Ty)} {rs : List Ty} :
     (TFlat.hlt : TFlat rs).isLegal target Γ Δ = true := rfl
 
-@[t_step_simp] theorem TFlat.isLegal_group_eq_true {target : LegalTarget}
+@[t_step_simp ↓] theorem TFlat.isLegal_group_eq_true {target : LegalTarget}
     {Γ : List (Ty × VarKind)} {Δ : List (List Ty)} {rs : List Ty}
     {sig : List (List Ty)} {bs : TBlocks rs sig} {k : TFlat rs} :
     (TFlat.group bs k).isLegal target Γ Δ = true ↔
@@ -859,7 +859,7 @@ theorem toTBlocks_supportsSourceWith_of_get (target : LegalTarget) (allowTables 
     {Γ : List (Ty × VarKind)} {Δ : List (List Ty)} {rs : List Ty} :
     (TBlocks.nil : TBlocks rs []).isLegal target Γ Δ = true := rfl
 
-@[t_step_simp] theorem TBlocks.isLegal_cons_eq_true {target : LegalTarget}
+@[t_step_simp ↓] theorem TBlocks.isLegal_cons_eq_true {target : LegalTarget}
     {Γ : List (Ty × VarKind)} {Δ : List (List Ty)} {rs ts : List Ty}
     {sig : List (List Ty)} {b : TFlat rs} {bs : TBlocks rs sig} :
     (TBlocks.cons (ts := ts) b bs).isLegal target Γ Δ = true ↔

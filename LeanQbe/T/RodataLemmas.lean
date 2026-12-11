@@ -290,6 +290,37 @@ theorem storeMem_union_of_disjoint {m r : Mem 64} (hdisj : m.inter r = ∅)
       ExtHashMap.getElem?_eq_none hnot.2
     rw [hatNone, Option.none_or, Option.none_or]
 
+theorem inter_ro_empty_of_sep_bytes {m m_all ro : Mem 64} {p : BitVec 64} {bs : List UInt8}
+    (hm : m.inter ro = ∅) (hsep : (Eq m ⋆ bytes p bs) m_all)
+    (hdisj : (bs.At p).inter ro = ∅) :
+    m_all.inter ro = ∅ := by
+  rw [sep_iff] at hsep
+  rcases hsep with ⟨m₁, m₂, rfl, _, rfl, rfl⟩
+  rw [ExtHashMap.eq_empty_iff_forall_not_mem]
+  intro k hk
+  rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff, ExtHashMap.union_eq,
+    ExtHashMap.mem_union_iff] at hk
+  rcases hk.1 with h1 | h2
+  · have h0 := eq_empty_iff_forall_not_mem.mp hm k
+    rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff] at h0
+    exact h0 ⟨h1, hk.2⟩
+  · have h0 := eq_empty_iff_forall_not_mem.mp hdisj k
+    rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff] at h0
+    exact h0 ⟨h2, hk.2⟩
+
+theorem inter_ro_empty_of_sep_region {m' m_out ro : Mem 64} {p : BitVec 64} {size : Nat}
+    (hout : m_out.inter ro = ∅) (hsep : (Eq m' ⋆ region p size) m_out) :
+    m'.inter ro = ∅ := by
+  rw [sep_iff] at hsep
+  rcases hsep with ⟨m₁, m₂, rfl, _, rfl, _⟩
+  rw [ExtHashMap.eq_empty_iff_forall_not_mem]
+  intro k hk
+  rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff] at hk
+  have h0 := eq_empty_iff_forall_not_mem.mp hout k
+  rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff, ExtHashMap.union_eq,
+    ExtHashMap.mem_union_iff] at h0
+  exact h0 ⟨Or.inl hk.1, hk.2⟩
+
 /-! ## 4. `wpRo` Structural, Equivalence, Monotonicity & Loop Rules -/
 
 /-- Exact equivalence between legacy `wp` and `wpRo RoState.empty`. -/
@@ -328,12 +359,17 @@ private theorem wp_iff_wpRo_empty_aux {Γ : Env} {rs : List Ty}
           forall₂_congr fun r m' => imp_congr_right fun _ => ih r m'
   | stackalloc size align body k ihb ihk =>
     intro Q X m
-    dsimp only [wp, wpRo]
+    dsimp only [wp, wpRo, RoState.empty]
+    have hempty : ∀ (p : BitVec 64) (bs : List UInt8), (bs.At p).inter (∅ : Mem 64) = ∅ :=
+      fun _ _ => ExtHashMap.eq_empty_iff_forall_not_mem.mpr fun k hk => by
+        rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff] at hk
+        exact ExtHashMap.not_mem_empty hk.2
     refine and_congr_right fun _ =>
       forall_congr' fun p => forall_congr' fun bs =>
         imp_congr_right fun _ => imp_congr_right fun _ =>
-          forall_congr' fun m_all => imp_congr_right fun _ =>
-            forall_congr' fun done => imp_congr ?_ (ihb p done m_all)
+          Iff.trans (imp_iff_right (hempty p bs)).symm (imp_congr_right fun _ =>
+            forall_congr' fun m_all => imp_congr_right fun _ =>
+              forall_congr' fun done => imp_congr ?_ (ihb p done m_all))
     exact forall₂_congr fun res m_out => imp_congr_left
       (exists_congr fun m' => and_congr_right fun _ => ihk res m')
   | jnz c t e iht ihe =>
@@ -390,7 +426,17 @@ private theorem wpRo_conseq_aux {ro₁ ro₂ : RoState} {Γ Γ' : Env} {rs : Lis
       fun g cs xs m' he => hX g cs xs m' (hE g cs xs m' he)⟩
   | stackalloc size align body k ihb ihk =>
     intro Q Q' X X' hQ hX m ⟨hok, h⟩
-    refine ⟨hok, fun p bs hal hlen m_all hm done hdone => ?_⟩
+    refine ⟨hok, fun p bs hal hlen hdisj₂ m_all hm done hdone => ?_⟩
+    have hdisj₁ : (bs.At p).inter ro₁.mem = ∅ := by
+      rw [ExtHashMap.eq_empty_iff_forall_not_mem]
+      intro k hk
+      rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff] at hk
+      obtain ⟨b, hb⟩ := Option.isSome_iff_exists.mp (ExtHashMap.mem_iff_isSome_getElem?.mp hk.2)
+      have hk₂ : k ∈ ro₂.mem :=
+        ExtHashMap.mem_iff_isSome_getElem?.mpr (by rw [hro.mem_mono k b hb]; rfl)
+      have h0 := eq_empty_iff_forall_not_mem.mp hdisj₂ k
+      rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff] at h0
+      exact h0 ⟨hk.1, hk₂⟩
     have hdone0 : ∀ res m_out,
         (∃ m', (Eq m' ⋆ region p size) m_out ∧ wpRo ro₁ Γ Q X (k res) m') → done res m_out :=
       fun res m_out ⟨m', hm', hk⟩ => hdone res m_out ⟨m', hm', ihk res hQ hX m' hk⟩
@@ -398,7 +444,7 @@ private theorem wpRo_conseq_aux {ro₁ ro₂ : RoState} {Γ Γ' : Env} {rs : Lis
       (fun r _ ⟨m', hm', hqr⟩ => ⟨m', hm', hQ r m' hqr⟩)
       (fun g cs xs _ hxm =>
         Std.ExtHashMap.sep_mono (fun _ hx => hX g cs xs _ hx) (fun _ hr => hr) hxm)
-      m_all (h p bs hal hlen m_all hm done hdone0)
+      m_all (h p bs hal hlen hdisj₁ m_all hm done hdone0)
   | jnz c t e iht ihe =>
     intro Q Q' X X' hQ hX m h
     exact ⟨fun hc => iht hQ hX m (h.1 hc), fun hc => ihe hQ hX m (h.2 hc)⟩
@@ -594,7 +640,7 @@ private theorem wpRo_roFrame_aux {ro : RoState} {r : Mem 64} {Γ₁ Γ₂ : Env}
       exact ⟨m₁, r', hu, hd, hE g cs xs m₁ he, hre⟩
   | @stackalloc _ _ size align _ _ _ k₁ _ _ _ ihb ihk =>
     intro Q X hG hD m hdisj ⟨hok, h⟩
-    refine ⟨hok, fun p bs hal hlen m_all hm done₂ hdone₂ => ?_⟩
+    refine ⟨hok, fun p bs hal hlen hdisjRo m_all hm done₂ hdone₂ => ?_⟩
     rw [sep_iff] at hm
     rcases hm with ⟨mr, seg, hu, hd_mr_seg, rfl, rfl⟩
     have hd_m_seg : m.inter (bs.At p) = ∅ := by
@@ -678,8 +724,20 @@ private theorem wpRo_roFrame_aux {ro : RoState} {r : Mem 64} {Γ₁ Γ₂ : Env}
       exact hdone₂ res (m_out₁.union r)
         ⟨m₁'.union r, sep_iff.mpr ⟨m₁'.union r, seg', hu_out, hd_m1r_seg, rfl, hreg'⟩,
           ihk res res (roDiagV_zip_append hG) hD hd_m1_r hk₁⟩
+    have hdisjRoR : (bs.At p).inter (ro.mem.union r) = ∅ := by
+      rw [ExtHashMap.eq_empty_iff_forall_not_mem]
+      intro k hk
+      rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff, ExtHashMap.union_eq,
+        ExtHashMap.mem_union_iff] at hk
+      rcases hk.2 with hro_k | hr_k
+      · have h0 := eq_empty_iff_forall_not_mem.mp hdisjRo k
+        rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff] at h0
+        exact h0 ⟨hk.1, hro_k⟩
+      · have h0 := eq_empty_iff_forall_not_mem.mp hd_r_seg k
+        rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff] at h0
+        exact h0 ⟨hr_k, hk.1⟩
     have hbody := ihb p p done₁ done₂ (roDiagV_cons hG) hD1 hd_mseg_r
-      (h p bs hal hlen (m.union (bs.At p)) hm₁ done₁ hdone₁)
+      (h p bs hal hlen hdisjRoR (m.union (bs.At p)) hm₁ done₁ hdone₁)
     rw [hm_all_eq] at hbody
     refine wpRo_mono ?_ ?_ _ m_all hbody
     · intro vs m_out hsep

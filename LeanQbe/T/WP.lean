@@ -132,6 +132,7 @@ def wpRo (ro : RoState) (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) :
       ∀ (p : BitVec 64) (bs : List UInt8),
         aligned p align →
         bs.length = size →
+        (bs.At p).inter ro.mem = ∅ →
         ∀ m_all, (Eq m ⋆ bytes p bs) m_all →
           ∀ (done : Cont ts),
             (∀ res m_out,

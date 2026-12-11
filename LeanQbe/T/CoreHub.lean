@@ -29,6 +29,7 @@ public import LeanQbe.T.CT.PublicFlow
 public import LeanQbe.T.CT.Refines
 public import LeanQbe.T.CT.Semantics
 public import LeanQbe.T.CT.SmoothCT
+public import LeanQbe.T.CT.SmoothCTAlloc
 public import LeanQbe.T.Canon
 public import LeanQbe.T.CanonLemmas
 public import LeanQbe.T.CleanCode

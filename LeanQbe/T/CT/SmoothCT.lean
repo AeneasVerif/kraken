@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.CT.Refines
+public import LeanQbe.T.CT.SmoothCTAlloc
 import LeanQbe.T.WPGenLemmas
 
 /-!
@@ -43,6 +44,31 @@ def Func.IsSmoothCT {Pub Sec : Type} {as rs : List Ty} (prof : DoitProfile)
     f.wpCt prof Γ (mkArgs pub sec) (mkMem pub sec) tr₀
       (fun rets m' tr' => funcPost pub sec rets m' ∧ tr' = tr₀ ++ pubLeak pub)
       (fun _ _ _ _ _ => False)
+
+/-- Structural predicate asserting that an `Expr` contains no `.stackalloc` nodes. -/
+inductive Expr.NoStackAlloc {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
+    Expr V L rs → Prop where
+  | let_ {ts} {op : Op V ts} {k} : (∀ xs, Expr.NoStackAlloc (k xs)) → Expr.NoStackAlloc (.let_ op k)
+  | roAddr {sym k} : (∀ p, Expr.NoStackAlloc (k p)) → Expr.NoStackAlloc (.roAddr sym k)
+  | load {t a k} : (∀ v, Expr.NoStackAlloc (k v)) → Expr.NoStackAlloc (.load t a k)
+  | store {t} {v : Arg V t} {a k} : Expr.NoStackAlloc k → Expr.NoStackAlloc (.store v a k)
+  | call {f as bs hint} {args : Tup (Arg V) as} {k : Tup V bs → Expr V L rs} :
+      (∀ xs, Expr.NoStackAlloc (k xs)) → Expr.NoStackAlloc (.call f (hint := hint) args k)
+  | callTable {tbl as bs} {idx} {args : Tup (Arg V) as} {k : Tup V bs → Expr V L rs} :
+      (∀ xs, Expr.NoStackAlloc (k xs)) → Expr.NoStackAlloc (.callTable tbl idx args k)
+  | jnz {c t e} : Expr.NoStackAlloc t → Expr.NoStackAlloc e → Expr.NoStackAlloc (.jnz c t e)
+  | jump {ts} {j : L ts} {args} : Expr.NoStackAlloc (.jump j args)
+  | ret {vs} : Expr.NoStackAlloc (.ret vs)
+  | exit {f as} {args : Tup (Arg V) as} : Expr.NoStackAlloc (.exit f args)
+  | hlt : Expr.NoStackAlloc .hlt
+  | group {sig bodies k} :
+      (∀ Js {ts} (i : Member ts sig) xs, Expr.NoStackAlloc ((bodies Js).get i xs)) →
+      (∀ Js, Expr.NoStackAlloc (k Js)) →
+      Expr.NoStackAlloc (.group bodies k)
+
+/-- A PHOAS `Func` contains no `.stackalloc` nodes. -/
+def Func.NoStackAlloc {as rs : List Ty} (f : Func as rs) : Prop :=
+  ∀ xs, Expr.NoStackAlloc (f Val (ContG LeakTrace) xs)
 
 end LeanQbe.T
 
@@ -162,6 +188,192 @@ theorem Func.smoothCT_noninterference {Pub Sec : Type} {as rs : List Ty}
         (fun rets m' tr' => funcPost pub sec₂ rets m' ∧ tr' = tr₀ ++ L)
         (fun _ _ _ _ _ => False) :=
   ⟨pubLeak pub, hct pub sec₁ tr₀ hv₁, hct pub sec₂ tr₀ hv₂⟩
+
+/-- Zero-allocation projection: whenever `allocCount pub = 0` for all `pub`,
+`Func.IsSmoothCTAlloc` over `Γ.liftCtZeroAlloc` reduces identically to `Func.IsSmoothCT`. -/
+theorem Func.IsSmoothCTAlloc.to_isSmoothCT_of_zeroAlloc {Pub Sec : Type} {as rs : List Ty}
+    {prof : DoitProfile} {Γ : WpEnvG LeakTrace} {f : Func as rs} (hf : f.Wf)
+    {mkArgs : Pub → Sec → Tup Val as} {mkMem : Pub → Sec → Mem 64}
+    {valid : Pub → Sec → Prop} {funcPost : Pub → Sec → Tup Val rs → Mem 64 → Prop}
+    {allocCount : Pub → Nat} {pubLeak : Pub → List (BitVec 64) → LeakTrace}
+    (hzero : ∀ pub, allocCount pub = 0)
+    (hct : Func.IsSmoothCTAlloc prof Γ.liftCtZeroAlloc f mkArgs mkMem valid funcPost
+      allocCount pubLeak) :
+    Func.IsSmoothCT prof Γ f mkArgs mkMem valid funcPost (fun pub => pubLeak pub []) := by
+  intro pub sec tr₀ hv
+  refine Func.wpGen_conseq (ObsSem.ctDefault_mono prof) (fun _ _ _ _ _ _ _ _ h => h) hf ?_
+    (fun _ _ _ _ _ h => h) (hct.to_wpCt_exists_bases hf tr₀ hv)
+  rintro rets m' tr' ⟨hfp, Δbs, hlen, htr⟩
+  rw [hzero pub] at hlen
+  cases Δbs with
+  | nil => exact ⟨hfp, htr⟩
+  | cons _ _ => cases hlen
+
+private def tupLiftBases (bs₀ : List (BitVec 64)) :
+    {sig : List (List Ty)} → Tup (ContG AllocWorld) sig → Tup (ContG LeakTrace) sig
+  | [], () => ()
+  | _ :: _, (j, js) => ((fun xs m tr => j xs m (tr, bs₀)), tupLiftBases bs₀ js)
+
+private theorem tupLiftBases_get (bs₀ : List (BitVec 64)) :
+    {sig : List (List Ty)} → (Js : Tup (ContG AllocWorld) sig) →
+    {ts : List Ty} → (i : Member ts sig) →
+      (tupLiftBases bs₀ Js).get i = fun xs m tr => (Js.get i) xs m (tr, bs₀)
+  | _ :: _, (_, _), _, .here => rfl
+  | _ :: _, (_, js), _, .there i => tupLiftBases_get bs₀ js i
+
+private def LiftBasesD (bs₀ : List (BitVec 64))
+    (D : Ctx (ContG LeakTrace) (ContG AllocWorld)) : Prop :=
+  ∀ p ∈ D, ∀ xs m tr, p.2.1 xs m tr → p.2.2 xs m (tr, bs₀)
+
+private theorem LiftBasesD.nil (bs₀ : List (BitVec 64)) : LiftBasesD bs₀ [] :=
+  fun _ h => nomatch h
+
+private theorem LiftBasesD.append {bs₀ : List (BitVec 64)}
+    {D H : Ctx (ContG LeakTrace) (ContG AllocWorld)}
+    (hH : LiftBasesD bs₀ H) (hD : LiftBasesD bs₀ D) : LiftBasesD bs₀ (H ++ D) := by
+  intro p hp
+  cases List.mem_append.mp hp with
+  | inl h => exact hH p h
+  | inr h => exact hD p h
+
+private theorem liftBasesD_zip (bs₀ : List (BitVec 64)) :
+    {sig : List (List Ty)} → (Js : Tup (ContG AllocWorld) sig) →
+      LiftBasesD bs₀ (Tup.zip (tupLiftBases bs₀ Js) Js)
+  | [], () => fun _ h => nomatch h
+  | _ :: _, (_, js) => fun p hp => by
+    cases hp with
+    | head => exact fun _ _ _ h => h
+    | tail _ hp => exact liftBasesD_zip bs₀ js p hp
+
+private theorem wpCt_lift_ctAlloc_of_noStackAlloc (prof : DoitProfile) {Γ : WpEnvG LeakTrace}
+    {rs : List Ty} (bs₀ : List (BitVec 64))
+    {G : Ctx Val Val} {D : Ctx (ContG LeakTrace) (ContG AllocWorld)}
+    {e₁ : Expr Val (ContG LeakTrace) rs} {e₂ : Expr Val (ContG AllocWorld) rs}
+    (hwf : Wf G D e₁ e₂) :
+    Expr.NoStackAlloc e₁ →
+    ∀ {Q : PostG LeakTrace rs} {X : XPostG LeakTrace}, DiagV G → LiftBasesD bs₀ D → ∀ m tr,
+      wpGen (ObsSem.ctDefault prof) Γ Q X e₁ m tr →
+      wpGen (ObsSem.ctAlloc prof) Γ.liftCtZeroAlloc
+        (fun vs m' w' => Q vs m' w'.1 ∧ w'.2 = bs₀)
+        (fun g cs ys m' w' => X g cs ys m' w'.1 ∧ w'.2 = bs₀) e₂ m (tr, bs₀) := by
+  induction hwf using Wf.induct with
+  | let_ hop _ ih =>
+    intro hnsa Q X hG hD m tr hw
+    cases hnsa with | let_ hnk =>
+    cases hop with | mk code hargs =>
+    dsimp only [wpGen, Op.wp, ObsSem.ctAlloc, ObsSem.prod, ObsSem.ctDefault,
+      ObsSem.stackAllocBases] at hw ⊢
+    rw [← trel_vals hG hargs]
+    exact OpCode.wp_mono code _ (fun vs hvs => ih vs vs (hnk vs) (hG.append vs) hD m _ hvs) hw
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ hw
+    exact False.elim hw
+  | load _ ha _ ih =>
+    intro hnsa Q X hG hD m tr ⟨v, hv, hk⟩
+    cases hnsa with | load hnk =>
+    dsimp only [wpGen, ObsSem.ctAlloc, ObsSem.prod, ObsSem.ctDefault, ObsSem.stackAllocBases]
+    rw [← argRel_val hG ha]
+    exact ⟨v, hv, ih v v (hnk v) (hG.cons v) hD m _ hk⟩
+  | store hv ha _ ih =>
+    intro hnsa Q X hG hD m tr ⟨hok, hk⟩
+    cases hnsa with | store hnk =>
+    dsimp only [wpGen, ObsSem.ctAlloc, ObsSem.prod, ObsSem.ctDefault, ObsSem.stackAllocBases]
+    rw [← argRel_val hG hv, ← argRel_val hG ha]
+    exact ⟨hok, ih hnk hG hD _ _ hk⟩
+  | call f hargs _ ih =>
+    intro hnsa Q X hG hD m tr hw
+    cases hnsa with | call hnk =>
+    dsimp only [wpGen, ObsSem.ctAlloc, ObsSem.prod, ObsSem.ctDefault, ObsSem.stackAllocBases,
+      WpEnvG.liftCtZeroAlloc, SpecG.liftCtZeroAlloc] at hw ⊢
+    rw [← trel_vals hG hargs]
+    rcases hw with ⟨P, E, hcall, hk, hex⟩
+    refine ⟨fun r m' w' => P r m' w'.1 ∧ w'.2 = bs₀,
+      fun g cs ys m' w' => E g cs ys m' w'.1 ∧ w'.2 = bs₀,
+      by simpa using hcall, ?_, ?_⟩
+    · rintro r m' ⟨tr', _⟩ ⟨hp, rfl⟩
+      exact ih r r (hnk r) (hG.append r) hD m' tr' (hk r m' tr' hp)
+    · rintro g cs ys m' ⟨tr', _⟩ ⟨he, rfl⟩
+      exact ⟨hex g cs ys m' tr' he, rfl⟩
+  | callTable tbl hidx hargs _ ih =>
+    intro hnsa Q X hG hD m tr hw
+    cases hnsa with | callTable hnk =>
+    dsimp only [wpGen, ObsSem.ctAlloc, ObsSem.prod, ObsSem.ctDefault, ObsSem.stackAllocBases,
+      WpEnvG.liftCtZeroAlloc, SpecG.liftCtZeroAlloc] at hw ⊢
+    rw [← argRel_val hG hidx, ← trel_vals hG hargs]
+    rcases hw with ⟨f, hf, P, E, hcall, hk, hex⟩
+    refine ⟨f, hf, fun r m' w' => P r m' w'.1 ∧ w'.2 = bs₀,
+      fun g cs ys m' w' => E g cs ys m' w'.1 ∧ w'.2 = bs₀,
+      by simpa using hcall, ?_, ?_⟩
+    · rintro r m' ⟨tr', _⟩ ⟨hp, rfl⟩
+      exact ih r r (hnk r) (hG.append r) hD m' tr' (hk r m' tr' hp)
+    · rintro g cs ys m' ⟨tr', _⟩ ⟨he, rfl⟩
+      exact ⟨hex g cs ys m' tr' he, rfl⟩
+  | stackalloc _ _ _ _ _ _ =>
+    intro hnsa
+    nomatch hnsa
+  | jnz hc _ _ iht ihe =>
+    intro hnsa Q X hG hD m tr hw
+    cases hnsa with | jnz hnt hne =>
+    dsimp only [wpGen, ObsSem.ctAlloc, ObsSem.prod, ObsSem.ctDefault,
+      ObsSem.stackAllocBases] at hw ⊢
+    rw [← argRel_val hG hc]
+    exact ⟨fun h1 => iht hnt hG hD m _ (hw.1 h1), fun h0 => ihe hne hG hD m _ (hw.2 h0)⟩
+  | jump hj hargs =>
+    intro _ Q X hG hD m tr hw
+    dsimp only [wpGen, ObsSem.ctAlloc, ObsSem.prod, ObsSem.ctDefault,
+      ObsSem.stackAllocBases] at hw ⊢
+    rw [← trel_vals hG hargs]
+    exact hD _ hj _ m tr hw
+  | ret hvs =>
+    intro _ Q X hG _ m _ hw
+    dsimp only [wpGen, ObsSem.ctAlloc, ObsSem.prod, ObsSem.ctDefault,
+      ObsSem.stackAllocBases] at hw ⊢
+    rw [← trel_vals hG hvs]
+    exact ⟨hw, rfl⟩
+  | exit f hargs =>
+    intro _ Q X hG _ m _ hw
+    dsimp only [wpGen, ObsSem.ctAlloc, ObsSem.prod, ObsSem.ctDefault,
+      ObsSem.stackAllocBases] at hw ⊢
+    rw [← trel_vals hG hargs]
+    exact ⟨hw, rfl⟩
+  | hlt =>
+    intro _ _ _ _ _ _ _ hw
+    exact False.elim hw
+  | group _ _ ihb ihk =>
+    intro hnsa Q X hG hD m tr hw Js₂ hcl₂
+    cases hnsa with | group hnb hnk =>
+    dsimp only [wpGen] at hw
+    have hD' : LiftBasesD bs₀ (Tup.zip (tupLiftBases bs₀ Js₂) Js₂ ++ _) :=
+      (liftBasesD_zip bs₀ Js₂).append hD
+    refine ihk (tupLiftBases bs₀ Js₂) Js₂ (hnk _) hG hD' m tr (hw (tupLiftBases bs₀ Js₂) ?_)
+    rw [closedG_iff]
+    rw [closedG_iff] at hcl₂
+    intro ts i xs m' tr' hw₁
+    rw [tupLiftBases_get]
+    exact hcl₂ ts i xs m' (tr', bs₀)
+      (ihb (tupLiftBases bs₀ Js₂) Js₂ i xs xs (hnb _ i xs) (hG.append xs) hD' m' tr' hw₁)
+
+/-- Zero-allocation lift: every stackalloc-free function satisfying `Func.IsSmoothCT` lifts
+directly to `Func.IsSmoothCTAlloc` with `allocCount := fun _ => 0` and identical `pubLeak`. -/
+theorem Func.IsSmoothCT.to_isSmoothCTAlloc_of_noStackAlloc {Pub Sec : Type} {as rs : List Ty}
+    {prof : DoitProfile} {Γ : WpEnvG LeakTrace} {f : Func as rs} (hf : f.Wf)
+    (hnsa : f.NoStackAlloc)
+    {mkArgs : Pub → Sec → Tup Val as} {mkMem : Pub → Sec → Mem 64}
+    {valid : Pub → Sec → Prop} {funcPost : Pub → Sec → Tup Val rs → Mem 64 → Prop}
+    {pubLeak : Pub → LeakTrace}
+    (hct : Func.IsSmoothCT prof Γ f mkArgs mkMem valid funcPost pubLeak) :
+    Func.IsSmoothCTAlloc prof Γ.liftCtZeroAlloc f mkArgs mkMem valid funcPost
+      (fun _ => 0) (fun pub _ => pubLeak pub) := by
+  intro pub sec tr₀ bs₀ hv
+  have hlifted := wpCt_lift_ctAlloc_of_noStackAlloc prof bs₀
+    (hf Val Val (ContG LeakTrace) (ContG AllocWorld) (mkArgs pub sec) (mkArgs pub sec))
+    (hnsa (mkArgs pub sec)) (diag_zip _) (LiftBasesD.nil bs₀) (mkMem pub sec) tr₀
+    (hct pub sec tr₀ hv)
+  refine Func.wpGen_conseq (ObsSem.ctAlloc_mono prof) (fun _ _ _ _ _ _ _ _ h => h) hf ?_ ?_ hlifted
+  · rintro rets m' w' ⟨⟨hfp, htr⟩, hbs⟩
+    exact ⟨hfp, [], by simpa using hbs, rfl, htr⟩
+  · rintro _ _ _ _ _ ⟨hf', _⟩
+    exact hf'
 
 end LeanQbe.T
 
