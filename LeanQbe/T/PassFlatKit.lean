@@ -5,21 +5,27 @@ public import LeanQbe.T.GroupLfpLemmas
 public import LeanQbe.T.Module
 public import LeanQbe.T.OptUtilLemmas
 public import LeanQbe.T.PassEnvKit
+public import LeanQbe.T.StepSimp
 
 /-!
 # Shared Flat-IR, `CallsOk`, and Context-Predicate Kit (`PassFlatKit`)
 
 Factorizes proof boilerplate shared across mid-end flat/reified passes (`LoopRotateLemmas`,
-`ZeroPeelLemmas`, `ZeroPeelLemmas1`, `LicmRoLemmas`, `LicmLemmas`):
+`ZeroPeelLemmas*`, `CopyWidenLemmas*`, `LicmRoLemmas`, `LicmLemmas`, `OptFlat*`,
+`MainFlatLemmas`, `AddrRangeOptLemmas*`, `PeelLemmas`, `SimplifyGroupPlanLemmas`):
 
 1. **`PassEnvKit` / `CtxPred` combinators**: `DiagCtx`, `ArgPred` / `ArgsPred`, `OptDeadCtx`, and
    `SomeValCtx` for masked/optional-binder and diagonal contexts.
-2. **`TFlatSimpKit`**: `castTy_self`, `castTy_some_eq`, `pushTup` / `pushTypes` / `TBlocks.get`
-   identities, generic `RelCtxMatch` + `denote_wf_src` transfer, and `wp_iff_of_diag_eq` via
-   `GroupLfpLemmas.wp_label_mono`.
+2. **`TFlatSimpKit` & `FlatWf`**: `castTy_self`, `castTy_some_eq`, `listGet?` / `checkArg*` /
+   `lookupV` / `lookupL` / `denoteArg*` existence & inversion lemmas, `FlatWf` combined
+   `wfCheck`+`denote` destructuring steps, `pushTup` / `pushTypes` / `TBlocks.get` identities,
+   `RelCtxMatch` + `denote_wf_src` transfer, `ContEnvLe` continuation-lattice monotonicity, and
+   `wp_iff_of_diag_eq`.
 3. **`CallsOkCombinators`**: `callsOkTF`, `callsOkBs`, `callsOkTF_denote`, `callsOkTF_of_denote`,
-   `callsOkTF_toTFlat`, `toTFlat_wfCheck`, `Func.renorm_callsOk`, `denoteFunc_callsOk_iff`, and
-   `map_eq_append_split`.
+   `callsOkTF_toTFlat`, `toTFlat_wfCheck_of_wf`, `Func.renorm_callsOk`, `denoteFunc_callsOk_iff`,
+   and `map_eq_append_split`.
+4. **`PassFlatEnvKit`**: `LvlExtends`, `FlatVEnv` (`Trie` lexical environments), `TrieEnvBound`,
+   `TrieEnvWp`, `TrieEnvRel`, `flatEnvResolveArg*`, `TrieListRel`, and reification bridge helpers.
 -/
 
 set_option autoImplicit false
@@ -387,6 +393,338 @@ theorem denoteArg_var_of_listGet? {V : Ty → Type} {vs : List ((t : Ty) × V t)
     denoteArg vs (.var idx) = some (.var v) := by
   dsimp only [denoteArg, lookupV]; rw [h]; dsimp only; rw [castTy_self]
 
+theorem denoteArg_exists_of_checkArg {V : Ty → Type} {Γ : List Ty} {vs : List ((t : Ty) × V t)}
+    (hΓ : CtxTypes Γ vs) {t : Ty} {a : Arg K t} (hc : checkArg Γ t a = true) :
+    ∃ a' : Arg V t, denoteArg vs a = some a' :=
+  Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hc)
+
+theorem denoteArgs_exists_of_checkArgs {V : Ty → Type} {Γ : List Ty} {vs : List ((t : Ty) × V t)}
+    (hΓ : CtxTypes Γ vs) {ts : List Ty} {args : Tup (Arg K) ts} (hc : checkArgs Γ args = true) :
+    ∃ args' : Tup (Arg V) ts, denoteArgs vs args = some args' :=
+  Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hc)
+
+theorem lookupV_exists_of_check {V : Ty → Type} {Γ : List Ty} {vs : List ((t : Ty) × V t)}
+    (hΓ : CtxTypes Γ vs) {t : Ty} {idx : Nat} (hc : checkArg Γ t (.var idx) = true) :
+    ∃ v : V t, lookupV vs t idx = some v := by
+  obtain ⟨v, hget⟩ := ctxTypes_listGet?_some hΓ (checkArg_var_iff.mp hc)
+  exact ⟨v, by dsimp only [lookupV]; rw [hget]; exact castTy_self t v⟩
+
+theorem lookupL_exists_of_check {L : List Ty → Type} {Δ : List (List Ty)}
+    {ls : List ((ts : List Ty) × L ts)} (hΔ : CtxTypes Δ ls)
+    {ts : List Ty} {j : Nat} (hj : listGet? Δ j = some ts) :
+    ∃ l : L ts, lookupL ls ts j = some l := by
+  obtain ⟨l, hget⟩ := ctxTypes_listGet?_some hΔ hj
+  exact ⟨l, by dsimp only [lookupL]; rw [hget]; exact castListTy_self ts l⟩
+
+theorem lookupL_exists_of_checkJump {L : List Ty → Type} {Δ : List (List Ty)}
+    {ls : List ((ts : List Ty) × L ts)} (hΔ : CtxTypes Δ ls) {ts : List Ty} {j : Nat}
+    (hj : (match listGet? Δ j with
+      | some ts' => match listTyDecEq ts' ts with | isTrue _ => true | isFalse _ => false
+      | none => false) = true) :
+    ∃ l : L ts, lookupL ls ts j = some l :=
+  lookupL_exists_of_check hΔ (checkJump_eq_true_iff.mp hj)
+
+theorem denoteArg_imm_iff {V : Ty → Type} {vs : List ((t : Ty) × V t)} {t : Ty}
+    {c : Val t} {a' : Arg V t} :
+    denoteArg vs (.imm c) = some a' ↔ a' = .imm c := by
+  dsimp only [denoteArg]; exact ⟨fun h => (Option.some.inj h).symm, fun h => by subst h; rfl⟩
+
+theorem denoteArg_var_iff {V : Ty → Type} {vs : List ((t : Ty) × V t)} {t : Ty}
+    {i : Nat} {v : V t} :
+    denoteArg vs (.var i) = some (.var v) ↔ lookupV vs t i = some v := by
+  dsimp only [denoteArg]
+  cases h : lookupV vs t i <;> simp
+
+theorem denoteArg_var_some_inv {V : Ty → Type} {vs : List ((t : Ty) × V t)} {t : Ty}
+    {i : Nat} {a' : Arg V t} (h : denoteArg vs (.var i) = some a') :
+    ∃ v : V t, a' = .var v ∧ lookupV vs t i = some v := by
+  dsimp only [denoteArg] at h
+  cases hl : lookupV vs t i with
+  | none => rw [hl] at h; cases h
+  | some v => rw [hl] at h; cases h; exact ⟨v, rfl, rfl⟩
+
+theorem denoteArgs_single_iff {V : Ty → Type} {vs : List ((t : Ty) × V t)} {t : Ty}
+    {a : Arg K t} {va : Arg V t} :
+    denoteArgs (ts := [t]) vs (a, ()) = some (va, ()) ↔ denoteArg vs a = some va := by
+  dsimp only [denoteArgs]
+  cases h : denoteArg vs a <;> simp
+
+theorem denoteArgs_pair_iff {V : Ty → Type} {vs : List ((t : Ty) × V t)} {t₁ t₂ : Ty}
+    {a : Arg K t₁} {b : Arg K t₂} {va : Arg V t₁} {vb : Arg V t₂} :
+    denoteArgs (ts := [t₁, t₂]) vs (a, b, ()) = some (va, vb, ()) ↔
+      denoteArg vs a = some va ∧ denoteArg vs b = some vb := by
+  dsimp only [denoteArgs]
+  cases h1 : denoteArg vs a <;> cases h2 : denoteArg vs b <;> simp
+
+theorem denoteArgs_triple_iff {V : Ty → Type} {vs : List ((t : Ty) × V t)} {t₁ t₂ t₃ : Ty}
+    {a : Arg K t₁} {b : Arg K t₂} {c : Arg K t₃}
+    {va : Arg V t₁} {vb : Arg V t₂} {vc : Arg V t₃} :
+    denoteArgs (ts := [t₁, t₂, t₃]) vs (a, b, c, ()) = some (va, vb, vc, ()) ↔
+      denoteArg vs a = some va ∧ denoteArg vs b = some vb ∧ denoteArg vs c = some vc := by
+  dsimp only [denoteArgs]
+  cases h1 : denoteArg vs a <;> cases h2 : denoteArg vs b <;> cases h3 : denoteArg vs c <;> simp
+
+theorem checkArg_append_right_weaken {Γ₁ Γ₂ : List Ty} {t : Ty} {a : Arg K t}
+    (h : checkArg Γ₁ t a = true) : checkArg (Γ₁ ++ Γ₂) t a = true := by
+  cases a with
+  | imm _ => rfl
+  | var i =>
+    have hg := checkArg_var_iff.mp h
+    exact checkArg_var_of_listGet? (by rw [listGet?_append_left (listGet?_lt_length hg), hg])
+
+theorem checkArgs_append_right_weaken {Γ₁ Γ₂ : List Ty} :
+    {ts : List Ty} → {args : Tup (Arg K) ts} →
+    checkArgs Γ₁ args = true → checkArgs (Γ₁ ++ Γ₂) args = true
+  | [], (), _ => rfl
+  | _ :: _, (_, _), h => by
+    simp only [t_step_simp] at h ⊢
+    exact ⟨checkArg_append_right_weaken h.1, checkArgs_append_right_weaken h.2⟩
+
+theorem checkArg_of_rev_getElem? {Γ : List Ty} {lvl : Nat} {t : Ty}
+    (h : Γ.reverse[lvl]? = some t) : checkArg Γ t (.var (Γ.length - 1 - lvl)) = true :=
+  checkArg_var_of_listGet? (listGet?_lvl h)
+
+theorem lookupV_cons_zero {V : Ty → Type} {t : Ty} (v : V t) (vs : List ((u : Ty) × V u)) :
+    lookupV (⟨t, v⟩ :: vs) t 0 = some v :=
+  StepSimp.lookupV_zero v vs
+
+theorem lookupV_append_left {V : Ty → Type} {vs₁ vs₂ : List ((u : Ty) × V u)}
+    {t : Ty} {i : Nat} (hi : i < vs₁.length) :
+    lookupV (vs₁ ++ vs₂) t i = lookupV vs₁ t i := by
+  dsimp only [lookupV]; rw [listGet?_append_left hi]
+
+theorem lookupV_append_right {V : Ty → Type} (vs₁ vs₂ : List ((u : Ty) × V u))
+    (t : Ty) (j : Nat) :
+    lookupV (vs₁ ++ vs₂) t (vs₁.length + j) = lookupV vs₂ t j := by
+  dsimp only [lookupV]; rw [listGet?_append_right]
+
+theorem lookupL_of_listGet? {L : List Ty → Type} {ls : List ((ts : List Ty) × L ts)}
+    {j : Nat} {ts : List Ty} {l : L ts} (h : listGet? ls j = some ⟨ts, l⟩) :
+    lookupL ls ts j = some l := by
+  dsimp only [lookupL]; rw [h]; exact castListTy_self ts l
+
+theorem lookupL_append_left {L : List Ty → Type} {ls₁ ls₂ : List ((ts : List Ty) × L ts)}
+    {ts : List Ty} {j : Nat} (hj : j < ls₁.length) :
+    lookupL (ls₁ ++ ls₂) ts j = lookupL ls₁ ts j := by
+  dsimp only [lookupL]; rw [listGet?_append_left hj]
+
+theorem lookupL_append_right {L : List Ty → Type} (ls₁ ls₂ : List ((ts : List Ty) × L ts))
+    (ts : List Ty) (j : Nat) :
+    lookupL (ls₁ ++ ls₂) ts (ls₁.length + j) = lookupL ls₂ ts j := by
+  dsimp only [lookupL]; rw [listGet?_append_right]
+
+theorem denoteArg_append_left {V : Ty → Type} {vs₁ vs₂ : List ((u : Ty) × V u)}
+    {t : Ty} {a : Arg K t} {a' : Arg V t} (h : denoteArg vs₁ a = some a') :
+    denoteArg (vs₁ ++ vs₂) a = some a' := by
+  cases a with
+  | imm c => exact h
+  | var i =>
+    obtain ⟨v, rfl, hl⟩ := denoteArg_var_some_inv h
+    rw [denoteArg_var_iff, lookupV_append_left (lookupV_lt hl)]
+    exact hl
+
+theorem denoteArgs_append_left {V : Ty → Type} {vs₁ vs₂ : List ((u : Ty) × V u)} :
+    {ts : List Ty} → {args : Tup (Arg K) ts} → {args' : Tup (Arg V) ts} →
+    denoteArgs vs₁ args = some args' → denoteArgs (vs₁ ++ vs₂) args = some args'
+  | [], (), (), _ => rfl
+  | _ :: _, (a, as), (_, _), h => by
+    dsimp only [denoteArgs] at h ⊢
+    cases h1 : denoteArg vs₁ a <;> rw [h1] at h <;> try cases h
+    cases h2 : denoteArgs vs₁ as <;> rw [h2] at h <;> try cases h
+    rw [denoteArg_append_left h1, denoteArgs_append_left h2]
+
+theorem ctxTypes_append {α : Type} {f : α → Type} :
+    {Γ₁ Γ₂ : List α} → {vs₁ vs₂ : List ((a : α) × f a)} →
+    CtxTypes Γ₁ vs₁ → CtxTypes Γ₂ vs₂ → CtxTypes (Γ₁ ++ Γ₂) (vs₁ ++ vs₂)
+  | _, _, _, _, .nil, h₂ => h₂
+  | _, _, _, _, .cons h₁, h₂ => .cons (ctxTypes_append h₁ h₂)
+
+theorem ctxTypes_cons_inv {α : Type} {f : α → Type} {a : α} {Γ : List α}
+    {p : (u : α) × f u} {vs : List ((u : α) × f u)}
+    (h : CtxTypes (a :: Γ) (p :: vs)) : p.1 = a ∧ CtxTypes Γ vs := by
+  cases h; exact ⟨rfl, ‹_›⟩
+
+/-! ### Combined `TFlat.wfCheck` destructuring & `denote` witness extraction (`FlatWf`)
+
+Eliminates repeated `dsimp only [TFlat.wfCheck]; obtain ⟨…, …⟩ := Option.isSome_iff_exists.1 …;
+dsimp only [denote]; rw […]` scripts across flat-pass proofs. -/
+namespace FlatWf
+
+theorem let_ {rs ts : List Ty} {Γ : List Ty} {Δ : List (List Ty)}
+    {op : Op K ts} {k : TFlat rs} (h : (TFlat.let_ op k).wfCheck Γ Δ = true) :
+    checkArgs Γ op.args = true ∧ k.wfCheck (pushTypes ts Γ) Δ = true :=
+  StepSimp.wfCheck_let.mp h
+
+theorem roAddr {rs : List Ty} {Γ : List Ty} {Δ : List (List Ty)}
+    {sym : Sym} {k : TFlat rs} (h : (TFlat.roAddr sym k).wfCheck Γ Δ = true) :
+    k.wfCheck (i64 :: Γ) Δ = true := h
+
+theorem load {rs : List Ty} {Γ : List Ty} {Δ : List (List Ty)}
+    {t : Ty} {a : Arg K i64} {k : TFlat rs} (h : (TFlat.load t a k).wfCheck Γ Δ = true) :
+    checkArg Γ i64 a = true ∧ k.wfCheck (t :: Γ) Δ = true :=
+  StepSimp.wfCheck_load.mp h
+
+theorem store {rs : List Ty} {t : Ty} {Γ : List Ty} {Δ : List (List Ty)}
+    {v : Arg K t} {a : Arg K i64} {k : TFlat rs} (h : (TFlat.store v a k).wfCheck Γ Δ = true) :
+    checkArg Γ t v = true ∧ checkArg Γ i64 a = true ∧ k.wfCheck Γ Δ = true :=
+  StepSimp.wfCheck_store.mp h
+
+theorem call {rs as : List Ty} {Γ : List Ty} {Δ : List (List Ty)}
+    {f : Sym} {bs : List Ty} {hint : InlineHint} {args : Tup (Arg K) as} {k : TFlat rs}
+    (h : (TFlat.call f bs (hint := hint) args k).wfCheck Γ Δ = true) :
+    checkArgs Γ args = true ∧ k.wfCheck (pushTypes bs Γ) Δ = true :=
+  StepSimp.wfCheck_call.mp h
+
+theorem callTable {rs as : List Ty} {Γ : List Ty} {Δ : List (List Ty)}
+    {tbl : CallTable} {bs : List Ty} {idx : Arg K i32} {args : Tup (Arg K) as} {k : TFlat rs}
+    (h : (TFlat.callTable tbl bs idx args k).wfCheck Γ Δ = true) :
+    checkArg Γ i32 idx = true ∧ checkArgs Γ args = true ∧ k.wfCheck (pushTypes bs Γ) Δ = true :=
+  StepSimp.wfCheck_callTable.mp h
+
+theorem stackalloc {rs : List Ty} {Γ : List Ty} {Δ : List (List Ty)}
+    {size align : Nat} {ts : List Ty} {body k : TFlat rs}
+    (h : (TFlat.stackalloc size align ts body k).wfCheck Γ Δ = true) :
+    body.wfCheck (i64 :: Γ) [ts] = true ∧ k.wfCheck (pushTypes ts Γ) Δ = true :=
+  StepSimp.wfCheck_stackalloc.mp h
+
+theorem jnz {rs : List Ty} {Γ : List Ty} {Δ : List (List Ty)}
+    {c : Arg K .bool} {t e : TFlat rs} (h : (TFlat.jnz c t e).wfCheck Γ Δ = true) :
+    checkArg Γ .bool c = true ∧ t.wfCheck Γ Δ = true ∧ e.wfCheck Γ Δ = true :=
+  StepSimp.wfCheck_jnz.mp h
+
+theorem jump {rs ts : List Ty} {Γ : List Ty} {Δ : List (List Ty)}
+    {j : Nat} {args : Tup (Arg K) ts} (h : (TFlat.jump (rs := rs) j args).wfCheck Γ Δ = true) :
+    listGet? Δ j = some ts ∧ checkArgs Γ args = true :=
+  StepSimp.wfCheck_jump.mp h
+
+theorem group {rs : List Ty} {sig : List (List Ty)} {Γ : List Ty} {Δ : List (List Ty)}
+    {bs : TBlocks rs sig} {k : TFlat rs} (h : (TFlat.group bs k).wfCheck Γ Δ = true) :
+    bs.wfCheck Γ (pushTypes sig Δ) = true ∧ k.wfCheck Γ (pushTypes sig Δ) = true :=
+  StepSimp.wfCheck_group.mp h
+
+theorem cons {rs ts : List Ty} {sig : List (List Ty)} {Γ : List Ty} {Δ : List (List Ty)}
+    {b : TFlat rs} {bs : TBlocks rs sig} (h : (TBlocks.cons (ts := ts) b bs).wfCheck Γ Δ = true) :
+    b.wfCheck (pushTypes ts Γ) Δ = true ∧ bs.wfCheck Γ Δ = true :=
+  StepSimp.wfCheckB_cons.mp h
+
+theorem denote_let {V : Ty → Type} {L : List Ty → Type} {rs ts : List Ty}
+    {Γ : List Ty} {Δ : List (List Ty)}
+    {vs : List ((u : Ty) × V u)} {ls : List ((us : List Ty) × L us)}
+    (hΓ : CtxTypes Γ vs) {op : Op K ts} {k : TFlat rs}
+    (hwf : (TFlat.let_ op k).wfCheck Γ Δ = true) :
+    ∃ args', denoteArgs vs op.args = some args' ∧
+      checkArgs Γ op.args = true ∧ k.wfCheck (pushTypes ts Γ) Δ = true ∧
+      denote V L (.let_ op k) vs ls =
+        .let_ ⟨op.code, args'⟩ fun xs => denote V L k (pushTup xs vs) ls := by
+  obtain ⟨ha, hk⟩ := let_ hwf
+  obtain ⟨args', hda⟩ := denoteArgs_exists_of_checkArgs hΓ ha
+  exact ⟨args', hda, ha, hk, by simp only [t_step_simp, hda]⟩
+
+theorem denote_load {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    {Γ : List Ty} {Δ : List (List Ty)}
+    {vs : List ((u : Ty) × V u)} {ls : List ((us : List Ty) × L us)}
+    (hΓ : CtxTypes Γ vs) {t : Ty} {a : Arg K i64} {k : TFlat rs}
+    (hwf : (TFlat.load t a k).wfCheck Γ Δ = true) :
+    ∃ a', denoteArg vs a = some a' ∧
+      checkArg Γ i64 a = true ∧ k.wfCheck (t :: Γ) Δ = true ∧
+      denote V L (.load t a k) vs ls =
+        .load t a' fun v => denote V L k (⟨t, v⟩ :: vs) ls := by
+  obtain ⟨ha, hk⟩ := load hwf
+  obtain ⟨a', hda⟩ := denoteArg_exists_of_checkArg hΓ ha
+  exact ⟨a', hda, ha, hk, by simp only [t_step_simp, hda]⟩
+
+theorem denote_store {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {t : Ty}
+    {Γ : List Ty} {Δ : List (List Ty)}
+    {vs : List ((u : Ty) × V u)} {ls : List ((us : List Ty) × L us)}
+    (hΓ : CtxTypes Γ vs) {v : Arg K t} {a : Arg K i64} {k : TFlat rs}
+    (hwf : (TFlat.store v a k).wfCheck Γ Δ = true) :
+    ∃ v' a', denoteArg vs v = some v' ∧ denoteArg vs a = some a' ∧
+      checkArg Γ t v = true ∧ checkArg Γ i64 a = true ∧ k.wfCheck Γ Δ = true ∧
+      denote V L (.store v a k) vs ls = .store v' a' (denote V L k vs ls) := by
+  obtain ⟨hv, ha, hk⟩ := store hwf
+  obtain ⟨v', hdv⟩ := denoteArg_exists_of_checkArg hΓ hv
+  obtain ⟨a', hda⟩ := denoteArg_exists_of_checkArg hΓ ha
+  exact ⟨v', a', hdv, hda, hv, ha, hk, by simp only [t_step_simp, hdv, hda]⟩
+
+theorem denote_call {V : Ty → Type} {L : List Ty → Type} {rs as : List Ty}
+    {Γ : List Ty} {Δ : List (List Ty)}
+    {vs : List ((u : Ty) × V u)} {ls : List ((us : List Ty) × L us)}
+    (hΓ : CtxTypes Γ vs) {f : Sym} {bs : List Ty} {hint : InlineHint}
+    {args : Tup (Arg K) as} {k : TFlat rs}
+    (hwf : (TFlat.call f bs (hint := hint) args k).wfCheck Γ Δ = true) :
+    ∃ args', denoteArgs vs args = some args' ∧
+      checkArgs Γ args = true ∧ k.wfCheck (pushTypes bs Γ) Δ = true ∧
+      denote V L (.call f bs (hint := hint) args k) vs ls =
+        .call f (bs := bs) (hint := hint) args' fun xs => denote V L k (pushTup xs vs) ls := by
+  obtain ⟨ha, hk⟩ := call hwf
+  obtain ⟨args', hda⟩ := denoteArgs_exists_of_checkArgs hΓ ha
+  exact ⟨args', hda, ha, hk, by simp only [t_step_simp, hda]⟩
+
+theorem denote_callTable {V : Ty → Type} {L : List Ty → Type} {rs as : List Ty}
+    {Γ : List Ty} {Δ : List (List Ty)}
+    {vs : List ((u : Ty) × V u)} {ls : List ((us : List Ty) × L us)}
+    (hΓ : CtxTypes Γ vs) {tbl : CallTable} {bs : List Ty}
+    {idx : Arg K i32} {args : Tup (Arg K) as} {k : TFlat rs}
+    (hwf : (TFlat.callTable tbl bs idx args k).wfCheck Γ Δ = true) :
+    ∃ idx' args', denoteArg vs idx = some idx' ∧ denoteArgs vs args = some args' ∧
+      checkArg Γ i32 idx = true ∧ checkArgs Γ args = true ∧
+      k.wfCheck (pushTypes bs Γ) Δ = true ∧
+      denote V L (.callTable tbl bs idx args k) vs ls =
+        .callTable tbl (bs := bs) idx' args' fun xs => denote V L k (pushTup xs vs) ls := by
+  obtain ⟨hi, ha, hk⟩ := callTable hwf
+  obtain ⟨idx', hdi⟩ := denoteArg_exists_of_checkArg hΓ hi
+  obtain ⟨args', hda⟩ := denoteArgs_exists_of_checkArgs hΓ ha
+  exact ⟨idx', args', hdi, hda, hi, ha, hk, by simp only [t_step_simp, hdi, hda]⟩
+
+theorem denote_jnz {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    {Γ : List Ty} {Δ : List (List Ty)}
+    {vs : List ((u : Ty) × V u)} {ls : List ((us : List Ty) × L us)}
+    (hΓ : CtxTypes Γ vs) {c : Arg K .bool} {t e : TFlat rs}
+    (hwf : (TFlat.jnz c t e).wfCheck Γ Δ = true) :
+    ∃ c', denoteArg vs c = some c' ∧
+      checkArg Γ .bool c = true ∧ t.wfCheck Γ Δ = true ∧ e.wfCheck Γ Δ = true ∧
+      denote V L (.jnz c t e) vs ls = .jnz c' (denote V L t vs ls) (denote V L e vs ls) := by
+  obtain ⟨hc, ht, he⟩ := jnz hwf
+  obtain ⟨c', hdc⟩ := denoteArg_exists_of_checkArg hΓ hc
+  exact ⟨c', hdc, hc, ht, he, by simp only [t_step_simp, hdc]⟩
+
+theorem denote_jump {V : Ty → Type} {L : List Ty → Type} {rs ts : List Ty}
+    {Γ : List Ty} {Δ : List (List Ty)}
+    {vs : List ((u : Ty) × V u)} {ls : List ((us : List Ty) × L us)}
+    (hΓ : CtxTypes Γ vs) (hΔ : CtxTypes Δ ls) {j : Nat} {args : Tup (Arg K) ts}
+    (hwf : (TFlat.jump (rs := rs) j args).wfCheck Γ Δ = true) :
+    ∃ j' args', lookupL ls ts j = some j' ∧ denoteArgs vs args = some args' ∧
+      listGet? Δ j = some ts ∧ checkArgs Γ args = true ∧
+      denote V L (.jump (rs := rs) j args) vs ls = .jump j' args' := by
+  obtain ⟨hj, ha⟩ := jump hwf
+  obtain ⟨j', hdj⟩ := lookupL_exists_of_check hΔ hj
+  obtain ⟨args', hda⟩ := denoteArgs_exists_of_checkArgs hΓ ha
+  exact ⟨j', args', hdj, hda, hj, ha, by simp only [t_step_simp, hdj, hda]⟩
+
+theorem denote_ret {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    {Γ : List Ty} {Δ : List (List Ty)}
+    {vs : List ((u : Ty) × V u)} {ls : List ((us : List Ty) × L us)}
+    (hΓ : CtxTypes Γ vs) {vsA : Tup (Arg K) rs}
+    (hwf : (TFlat.ret vsA).wfCheck Γ Δ = true) :
+    ∃ vs', denoteArgs vs vsA = some vs' ∧ checkArgs Γ vsA = true ∧
+      denote V L (.ret vsA) vs ls = .ret vs' := by
+  have ha : checkArgs Γ vsA = true := hwf
+  obtain ⟨vs', hdv⟩ := denoteArgs_exists_of_checkArgs hΓ ha
+  exact ⟨vs', hdv, ha, by simp only [t_step_simp, hdv]⟩
+
+theorem denote_exit {V : Ty → Type} {L : List Ty → Type} {rs as : List Ty}
+    {Γ : List Ty} {Δ : List (List Ty)}
+    {vs : List ((u : Ty) × V u)} {ls : List ((us : List Ty) × L us)}
+    (hΓ : CtxTypes Γ vs) {f : Sym} {args : Tup (Arg K) as}
+    (hwf : (TFlat.exit (rs := rs) f args).wfCheck Γ Δ = true) :
+    ∃ args', denoteArgs vs args = some args' ∧ checkArgs Γ args = true ∧
+      denote V L (.exit (rs := rs) f args) vs ls = .exit f args' := by
+  have ha : checkArgs Γ args = true := hwf
+  obtain ⟨args', hda⟩ := denoteArgs_exists_of_checkArgs hΓ ha
+  exact ⟨args', hda, ha, by simp only [t_step_simp, hda]⟩
+
+end FlatWf
+
 theorem pushTup_eq_append {α : Type} {f : α → Type} :
     {as : List α} → (xs : Tup f as) → (acc : List ((a : α) × f a)) →
       pushTup xs acc = pushTup xs [] ++ acc
@@ -649,6 +987,109 @@ theorem wp_iff_of_diag_eq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
         have hl : l₁ = l₂ := hD ⟨a, (l₁, l₂)⟩ hq
         exact hl ▸ hm) m
 
+/-- Pointwise continuation-strengthening order on flat label environments (`Cont`).
+Unifies pass-local `LabelLe` lattices (`ZeroPeelLemmasBase`, `CopyWidenLemmas`). -/
+@[expose] def ContEnvLe :
+    List ((ts : List Ty) × Cont ts) → List ((ts : List Ty) × Cont ts) → Prop
+  | [], [] => True
+  | ⟨ts₁, l₁⟩ :: xs₁, ⟨ts₂, l₂⟩ :: xs₂ =>
+    ∃ (h : ts₁ = ts₂), (∀ args m, l₁ args m → l₂ (h ▸ args) m) ∧ ContEnvLe xs₁ xs₂
+  | _, _ => False
+
+namespace ContEnvLe
+
+theorem refl : ∀ (ls : List ((ts : List Ty) × Cont ts)), ContEnvLe ls ls
+  | [] => trivial
+  | ⟨_, _⟩ :: ls => ⟨rfl, fun _ _ h => h, refl ls⟩
+
+theorem trans :
+    ∀ {ls₁ ls₂ ls₃ : List ((ts : List Ty) × Cont ts)},
+      ContEnvLe ls₁ ls₂ → ContEnvLe ls₂ ls₃ → ContEnvLe ls₁ ls₃
+  | [], [], [], _, _ => trivial
+  | ⟨_, _⟩ :: _, ⟨_, _⟩ :: _, ⟨_, _⟩ :: _, ⟨rfl, h12, ht12⟩, ⟨rfl, h23, ht23⟩ =>
+    ⟨rfl, fun args m h => h23 args m (h12 args m h), trans ht12 ht23⟩
+  | [], _ :: _, _, h, _ | _ :: _, [], _, h, _ | _ :: _, _ :: _, [], _, h => False.elim h
+
+theorem cons {ts : List Ty} {l₁ l₂ : Cont ts} {ls₁ ls₂ : List ((us : List Ty) × Cont us)}
+    (hl : ∀ args m, l₁ args m → l₂ args m) (h : ContEnvLe ls₁ ls₂) :
+    ContEnvLe (⟨ts, l₁⟩ :: ls₁) (⟨ts, l₂⟩ :: ls₂) :=
+  ⟨rfl, hl, h⟩
+
+theorem pushTup :
+    ∀ {sig : List (List Ty)} (Js : Tup Cont sig) {ls₁ ls₂ : List ((ts : List Ty) × Cont ts)},
+      ContEnvLe ls₁ ls₂ → ContEnvLe (LeanQbe.T.pushTup Js ls₁) (LeanQbe.T.pushTup Js ls₂)
+  | [], (), _, _, h => h
+  | _ :: _, (_, Js), _, _, h => pushTup Js ⟨rfl, fun _ _ hx => hx, h⟩
+
+theorem pushTup_mono :
+    ∀ {sig : List (List Ty)} {Js₁ Js₂ : Tup Cont sig},
+      (∀ {ts} (i : Member ts sig) args m, (Js₁.get i) args m → (Js₂.get i) args m) →
+      ∀ {ls₁ ls₂}, ContEnvLe ls₁ ls₂ →
+        ContEnvLe (LeanQbe.T.pushTup Js₁ ls₁) (LeanQbe.T.pushTup Js₂ ls₂)
+  | [], (), (), _, _, _, h => h
+  | _ :: _, (_, _), (_, _), hJs, _, _, h =>
+    pushTup_mono (fun i xs m hy => hJs (.there i) xs m hy)
+      ⟨rfl, fun xs m hx => hJs .here xs m hx, h⟩
+
+theorem lookupL :
+    ∀ {ls₁ ls₂ : List ((ts : List Ty) × Cont ts)} {ts idx} {l₁ : Cont ts},
+      ContEnvLe ls₁ ls₂ → LeanQbe.T.lookupL ls₁ ts idx = some l₁ →
+      ∃ l₂ : Cont ts, LeanQbe.T.lookupL ls₂ ts idx = some l₂ ∧ ∀ args m, l₁ args m → l₂ args m
+  | [], _, _, _, _, _, hLk => by simp [LeanQbe.T.lookupL, listGet?] at hLk
+  | _ :: _, [], _, _, _, hLe, _ => False.elim hLe
+  | ⟨ts₁, l₁⟩ :: _, ⟨ts₂, l₂⟩ :: _, ts, 0, l, hLe, hLk => by
+    obtain ⟨hEq, hImp, _⟩ := hLe
+    subst hEq
+    dsimp only [LeanQbe.T.lookupL, listGet?, castListTy] at hLk ⊢
+    cases hDec : listTyDecEq ts₁ ts with
+    | isFalse _ => simp [hDec] at hLk
+    | isTrue heq =>
+      subst heq
+      simp only [hDec, Option.some.injEq] at hLk
+      subst hLk
+      exact ⟨l₂, rfl, hImp⟩
+  | ⟨_, _⟩ :: xs₁, ⟨_, _⟩ :: xs₂, _, _ + 1, _, ⟨_, _, hTail⟩, hLk =>
+    lookupL (ls₁ := xs₁) (ls₂ := xs₂) hTail hLk
+
+private theorem exists_diag_ctxRel (vs : List ((t : Ty) × Val t)) :
+    ∃ G : Ctx Val Val, CtxRel G vs vs ∧ DiagV G := by
+  induction vs with
+  | nil => exact ⟨[], .nil, fun _ h => nomatch h⟩
+  | cons p rest ih =>
+    rcases p with ⟨t, v⟩
+    obtain ⟨G, hrel, hdiag⟩ := ih
+    refine ⟨⟨t, v, v⟩ :: G,
+      .cons List.mem_cons_self (hrel.mono fun _ hp => List.mem_cons_of_mem _ hp), ?_⟩
+    intro q hq
+    rcases List.mem_cons.mp hq with rfl | hq
+    · rfl
+    · exact hdiag q hq
+
+private theorem exists_mono_ctxRel :
+    ∀ {ls₁ ls₂ : List ((ts : List Ty) × Cont ts)}, ContEnvLe ls₁ ls₂ →
+      ∃ D : Ctx Cont Cont, CtxRel D ls₁ ls₂ ∧ MonoD D
+  | [], [], _ => ⟨[], .nil, fun _ h => nomatch h⟩
+  | ⟨ts, l₁⟩ :: xs₁, ⟨_, l₂⟩ :: xs₂, ⟨rfl, hImp, hTail⟩ => by
+    obtain ⟨D, hrel, hmono⟩ := exists_mono_ctxRel hTail
+    refine ⟨⟨ts, l₁, l₂⟩ :: D,
+      .cons List.mem_cons_self (hrel.mono fun _ hp => List.mem_cons_of_mem _ hp), ?_⟩
+    intro q hq xs m hm
+    rcases List.mem_cons.mp hq with rfl | hq
+    · exact hImp xs m hm
+    · exact hmono q hq xs m hm
+  | [], _ :: _, h | _ :: _, [], h => False.elim h
+
+/-- `TFlat` denotation WP is monotone in the label continuation environment under `ContEnvLe`. -/
+theorem wp_denote_mono {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    (tf : TFlat rs) (vs : List ((t : Ty) × Val t))
+    {ls₁ ls₂ : List ((ts : List Ty) × Cont ts)} (hLe : ContEnvLe ls₁ ls₂) (m : Mem 64) :
+    wp Γ Q X (denote Val Cont tf vs ls₁) m → wp Γ Q X (denote Val Cont tf vs ls₂) m := by
+  obtain ⟨G, hvs, hG⟩ := exists_diag_ctxRel vs
+  obtain ⟨D, hls, hD⟩ := exists_mono_ctxRel hLe
+  exact wp_label_mono (denote_wf tf hvs hls) hG hD m
+
+end ContEnvLe
+
 /-! ## 3. `CallsOkCombinators`: flat-IR call/exit obligations -/
 
 mutual
@@ -828,64 +1269,48 @@ theorem callsOkTF_of_denote {allowed : List SigEntry} {exits : List Sym} {rs : L
     (denote (fun _ => Unit) (fun _ => Unit) tf vs ls).callsOk allowed exits →
     callsOkTF allowed exits tf
   | .let_ op k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, hc => by
-    simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
-    obtain ⟨args', hda⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.1)
-    dsimp only [denote] at hc
-    rw [hda] at hc
-    exact callsOkTF_of_denote k (CtxTypes.push (Tup.units _) hΓ) hΔ hwf.2 hc
+    obtain ⟨_, _, _, hk, hden⟩ := FlatWf.denote_let hΓ hwf
+    rw [hden] at hc
+    exact callsOkTF_of_denote k (CtxTypes.push (Tup.units _) hΓ) hΔ hk hc
   | .roAddr _ k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, hc => by
     dsimp only [TFlat.wfCheck] at hwf
     dsimp only [denote, Expr.callsOk] at hc
     exact callsOkTF_of_denote k (CtxTypes.cons hΓ) hΔ hwf hc
   | .load t a k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, hc => by
-    simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
-    obtain ⟨a', hda⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1)
-    dsimp only [denote] at hc
-    rw [hda] at hc
-    exact callsOkTF_of_denote k (CtxTypes.cons hΓ) hΔ hwf.2 hc
+    obtain ⟨_, _, _, hk, hden⟩ := FlatWf.denote_load hΓ hwf
+    rw [hden] at hc
+    exact callsOkTF_of_denote k (CtxTypes.cons hΓ) hΔ hk hc
   | .store v a k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, hc => by
-    simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
-    obtain ⟨v', hdv⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1.1)
-    obtain ⟨a', hda⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1.2)
-    dsimp only [denote] at hc
-    rw [hdv, hda] at hc
-    exact callsOkTF_of_denote k hΓ hΔ hwf.2 hc
+    obtain ⟨_, _, _, _, _, _, hk, hden⟩ := FlatWf.denote_store hΓ hwf
+    rw [hden] at hc
+    exact callsOkTF_of_denote k hΓ hΔ hk hc
   | .call f bs args k _, Γ, Δ, vs, ls, hΓ, hΔ, hwf, hc => by
-    simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
-    obtain ⟨args', hda⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.1)
-    dsimp only [denote] at hc
-    rw [hda] at hc
-    exact ⟨hc.1, callsOkTF_of_denote k (CtxTypes.push (Tup.units bs) hΓ) hΔ hwf.2 hc.2⟩
+    obtain ⟨_, _, _, hk, hden⟩ := FlatWf.denote_call hΓ hwf
+    rw [hden] at hc
+    exact ⟨hc.1, callsOkTF_of_denote k (CtxTypes.push (Tup.units bs) hΓ) hΔ hk hc.2⟩
   | .callTable tbl bs idx args k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, hc => by
-    simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
-    obtain ⟨idx', hdi⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1.1)
-    obtain ⟨args', hda⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.1.2)
-    dsimp only [denote] at hc
-    rw [hdi, hda] at hc
-    exact ⟨hc.1, callsOkTF_of_denote k (CtxTypes.push (Tup.units bs) hΓ) hΔ hwf.2 hc.2⟩
+    obtain ⟨_, _, _, _, _, _, hk, hden⟩ := FlatWf.denote_callTable hΓ hwf
+    rw [hden] at hc
+    exact ⟨hc.1, callsOkTF_of_denote k (CtxTypes.push (Tup.units bs) hΓ) hΔ hk hc.2⟩
   | .stackalloc _ _ ts body k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, hc => by
-    simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
-    exact ⟨callsOkTF_of_denote body (CtxTypes.cons hΓ) (CtxTypes.cons .nil) hwf.1 hc.1,
-           callsOkTF_of_denote k (CtxTypes.push (Tup.units ts) hΓ) hΔ hwf.2 hc.2⟩
+    obtain ⟨hb, hk⟩ := FlatWf.stackalloc hwf
+    exact ⟨callsOkTF_of_denote body (CtxTypes.cons hΓ) (CtxTypes.cons .nil) hb hc.1,
+           callsOkTF_of_denote k (CtxTypes.push (Tup.units ts) hΓ) hΔ hk hc.2⟩
   | .jnz c t e, Γ, Δ, vs, ls, hΓ, hΔ, hwf, hc => by
-    simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
-    obtain ⟨c', hdc⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1.1)
-    dsimp only [denote] at hc
-    rw [hdc] at hc
-    exact ⟨callsOkTF_of_denote t hΓ hΔ hwf.1.2 hc.1, callsOkTF_of_denote e hΓ hΔ hwf.2 hc.2⟩
+    obtain ⟨_, _, _, ht, he, hden⟩ := FlatWf.denote_jnz hΓ hwf
+    rw [hden] at hc
+    exact ⟨callsOkTF_of_denote t hΓ hΔ ht hc.1, callsOkTF_of_denote e hΓ hΔ he hc.2⟩
   | .jump _ _, _, _, _, _, _, _, _, _ => trivial
   | .ret _, _, _, _, _, _, _, _, _ => trivial
   | .exit f args, Γ, _, vs, _, hΓ, _, hwf, hc => by
-    simp only [TFlat.wfCheck] at hwf
-    obtain ⟨args', hda⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf)
-    dsimp only [denote] at hc
-    rw [hda] at hc
+    obtain ⟨_, _, _, hden⟩ := FlatWf.denote_exit hΓ hwf
+    rw [hden] at hc
     exact hc
   | .hlt, _, _, _, _, _, _, _, _ => trivial
   | .group (sig := sig) bs k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, hc => by
-    simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
-    exact ⟨callsOkBs_of_denote bs hΓ (CtxTypes.push (Tup.units sig) hΔ) hwf.1 hc.1,
-           callsOkTF_of_denote k hΓ (CtxTypes.push (Tup.units sig) hΔ) hwf.2 hc.2⟩
+    obtain ⟨hbs, hk⟩ := FlatWf.group hwf
+    exact ⟨callsOkBs_of_denote bs hΓ (CtxTypes.push (Tup.units sig) hΔ) hbs hc.1,
+           callsOkTF_of_denote k hΓ (CtxTypes.push (Tup.units sig) hΔ) hk hc.2⟩
 
 theorem callsOkBs_of_denote {allowed : List SigEntry} {exits : List Sym} {rs : List Ty} :
     {sig : List (List Ty)} → (bs : TBlocks rs sig) →
@@ -1199,6 +1624,42 @@ theorem pushTup_right {α : Type} {f : α → Type} :
   | _ :: _, (x, xs), vs =>
     (cons_right ⟨_, x⟩ vs).trans (pushTup_right xs (⟨_, x⟩ :: vs))
 
+theorem checkArg_idxArg {Γ₀ Γ₁ : List Ty} (hExt : LvlExtends Γ₀ Γ₁) {t : Ty} {a : Arg K t}
+    (ha : checkArg Γ₀ t (idxArg Γ₀.length a) = true) :
+    checkArg Γ₁ t (idxArg Γ₁.length a) = true := by
+  cases a with
+  | imm _ => rfl
+  | var lvl =>
+    have hlt : lvl < Γ₀.length := by
+      by_cases h : lvl < Γ₀.length
+      · exact h
+      · have hg := checkArg_var_iff.mp (by simpa [idxArg, h] using ha)
+        have := listGet?_lt_length hg
+        omega
+    have hg0 : listGet? Γ₀ (Γ₀.length - 1 - lvl) = some t :=
+      checkArg_var_iff.mp (by simpa [idxArg, hlt] using ha)
+    have hlt1 : lvl < Γ₁.length := Nat.lt_of_lt_of_le hlt hExt.1
+    simp only [idxArg, hlt1, ↓reduceIte]
+    exact checkArg_var_of_listGet? ((hExt.2 lvl hlt).trans hg0)
+
+theorem denoteArg_idxArg {V : Ty → Type} {vs₀ vs₁ : List ((t : Ty) × V t)}
+    (hExt : LvlExtends vs₀ vs₁) {t : Ty} {a : Arg K t} {a' : Arg V t}
+    (ha : denoteArg vs₀ (idxArg vs₀.length a) = some a') :
+    denoteArg vs₁ (idxArg vs₁.length a) = some a' := by
+  cases a with
+  | imm _ => exact ha
+  | var lvl =>
+    by_cases hlt : lvl < vs₀.length
+    · simp only [idxArg, hlt, ↓reduceIte] at ha
+      obtain ⟨v, rfl, hl⟩ := denoteArg_var_some_inv ha
+      have hlt1 : lvl < vs₁.length := Nat.lt_of_lt_of_le hlt hExt.1
+      simp only [idxArg, hlt1, ↓reduceIte, denoteArg_var_iff, lookupV]
+      rw [hExt.2 lvl hlt]
+      exact hl
+    · simp only [idxArg, hlt, ↓reduceIte] at ha
+      obtain ⟨_, _, hl⟩ := denoteArg_var_some_inv ha
+      exact absurd (lookupV_lt hl) (Nat.lt_irrefl _)
+
 end LvlExtends
 
 /-- Lexical `Trie` variable environment indexed by de Bruijn levels. -/
@@ -1254,6 +1715,16 @@ theorem insertTup {V : Ty → Type} {next : Nat} {env : FlatVEnv V}
     have h1 := (hb.insert_fresh x).insertTup xs
     rwa [show next + 1 + ts.length = next + (ts.length + 1) by omega] at h1
 
+theorem mono {V : Ty → Type} {n₁ n₂ : Nat} {env : FlatVEnv V}
+    (hle : n₁ ≤ n₂) (hb : TrieEnvBound n₁ env) : TrieEnvBound n₂ env :=
+  fun lvl p hf => Nat.lt_of_lt_of_le (hb lvl p hf) hle
+
+theorem find?_ge_none {V : Ty → Type} {next lvl : Nat} {env : FlatVEnv V}
+    (hb : TrieEnvBound next env) (hge : next ≤ lvl) : env.find? lvl = none := by
+  cases hf : env.find? lvl with
+  | none => rfl
+  | some p => exact absurd (hb lvl p hf) (Nat.not_lt.mpr hge)
+
 end TrieEnvBound
 
 /-- Semantic agreement invariant between `ρ : FEnv`, level bound `b`, and `env : FlatVEnv Val`. -/
@@ -1285,6 +1756,17 @@ theorem insertTup {ρ : FEnv} {b : Nat} {env : FlatVEnv Val} (hE : TrieEnvWp ρ 
     dsimp only [flatEnvInsertTup, fupdTup]; simp only [List.length_cons]
     have h1 := (hE.insert_fresh x).insertTup xs
     rwa [show b + 1 + ts.length = b + (ts.length + 1) by omega] at h1
+
+theorem bound {ρ : FEnv} {b : Nat} {env : FlatVEnv Val} (hE : TrieEnvWp ρ b env) :
+    TrieEnvBound b env :=
+  fun lvl p hf => (hE lvl p hf).1
+
+theorem mono {ρ ρ' : FEnv} {b b' : Nat} {env : FlatVEnv Val}
+    (hb : b ≤ b') (hρ : ∀ (t : Ty) (i : Nat), i < b → ρ' t i = ρ t i)
+    (hE : TrieEnvWp ρ b env) : TrieEnvWp ρ' b' env := by
+  intro lvl p hf
+  obtain ⟨hlt, hev⟩ := hE lvl p hf
+  exact ⟨Nat.lt_of_lt_of_le hlt hb, (hρ p.1 lvl hlt).trans hev⟩
 
 end TrieEnvWp
 
@@ -1336,7 +1818,163 @@ theorem insertTup {V₁ V₂ : Ty → Type} {G' : Ctx V₁ V₂} {env₁ : FlatV
   insertTup_aux b (fun _ hp => List.mem_append_left G' hp)
     (hE.weaken fun _ hp => List.mem_append_right _ hp)
 
+theorem insert_fresh {V₁ V₂ : Ty → Type} {G' : Ctx V₁ V₂} {env₁ : FlatVEnv V₁} {env₂ : FlatVEnv V₂}
+    (hE : TrieEnvRel G' env₁ env₂) (b : Nat) {t : Ty} (v₁ : V₁ t) (v₂ : V₂ t) :
+    TrieEnvRel (⟨t, v₁, v₂⟩ :: G') (env₁.insert b ⟨t, v₁⟩) (env₂.insert b ⟨t, v₂⟩) :=
+  (hE.weaken fun _ hp => List.mem_cons_of_mem _ hp).insert b List.mem_cons_self
+
 end TrieEnvRel
+
+/-- Resolve a level-indexed operand `Arg K t` against a lexical `FlatVEnv V`. -/
+@[expose] def flatEnvResolveArg {V : Ty → Type} (env : FlatVEnv V) {t : Ty} :
+    Arg K t → Option (Arg V t)
+  | .imm c => some (.imm c)
+  | .var lvl =>
+    match env.find? lvl with
+    | some ⟨t', v⟩ => (castTy t' t v).map Arg.var
+    | none => none
+
+/-- Resolve a tuple of level-indexed operands against a lexical `FlatVEnv V`. -/
+@[expose] def flatEnvResolveArgs {V : Ty → Type} (env : FlatVEnv V) :
+    {ts : List Ty} → Tup (Arg K) ts → Option (Tup (Arg V) ts)
+  | [], () => some ()
+  | _ :: _, (a, as) =>
+    match flatEnvResolveArg env a, flatEnvResolveArgs env as with
+    | some a', some as' => some (a', as')
+    | _, _ => none
+
+theorem TrieEnvWp.resolveArg_wp {ρ : FEnv} {b : Nat} {env : FlatVEnv Val}
+    (hE : TrieEnvWp ρ b env) {t : Ty} {a : Arg K t} {a' : Arg Val t}
+    (h : flatEnvResolveArg env a = some a') :
+    FKey.FLt b a ∧ a'.val = FKey.fev ρ a := by
+  cases a with
+  | imm c => cases h; exact ⟨trivial, rfl⟩
+  | var lvl =>
+    dsimp only [flatEnvResolveArg] at h
+    cases hf : env.find? lvl with
+    | none => rw [hf] at h; cases h
+    | some p =>
+      rcases p with ⟨t', v⟩
+      rw [hf] at h
+      cases hc : castTy t' t v with
+      | none => simp [hc] at h
+      | some v' =>
+        simp only [hc, Option.map_some, Option.some.injEq] at h
+        subst h
+        obtain ⟨rfl, rfl⟩ := castTy_some_eq hc
+        obtain ⟨hlt, hev⟩ := hE lvl ⟨t', v⟩ hf
+        exact ⟨hlt, hev.symm⟩
+
+theorem TrieEnvRel.resolveArg_rel {V₁ V₂ : Ty → Type} {G' : Ctx V₁ V₂}
+    {env₁ : FlatVEnv V₁} {env₂ : FlatVEnv V₂} (hE : TrieEnvRel G' env₁ env₂)
+    {t : Ty} (a : Arg K t) :
+    ORel (ArgRel G' t) (flatEnvResolveArg env₁ a) (flatEnvResolveArg env₂ a) := by
+  cases a with
+  | imm c => exact .imm c
+  | var lvl =>
+    have hl := hE lvl
+    dsimp only [flatEnvResolveArg]
+    cases h1 : env₁.find? lvl <;> cases h2 : env₂.find? lvl <;> rw [h1, h2] at hl <;>
+      simp only [ORel] at hl ⊢
+    rcases hl with ⟨t', v₁, v₂, rfl, rfl, hm⟩
+    have hcr := castTy_rel (G := G') (t' := t') (t := t) hm
+    cases hc1 : castTy t' t v₁ <;> cases hc2 : castTy t' t v₂ <;> rw [hc1, hc2] at hcr <;>
+      simp only [Option.map_none, Option.map_some, ORel] at hcr ⊢
+    exact .var hcr
+
+theorem TrieEnvRel.resolveArgs_rel {V₁ V₂ : Ty → Type} {G' : Ctx V₁ V₂}
+    {env₁ : FlatVEnv V₁} {env₂ : FlatVEnv V₂} (hE : TrieEnvRel G' env₁ env₂) :
+    {ts : List Ty} → (as : Tup (Arg K) ts) →
+    ORel (TRel (ArgRel G')) (flatEnvResolveArgs env₁ as) (flatEnvResolveArgs env₂ as)
+  | [], () => .nil
+  | _ :: _, (a, as) => by
+    have ha := hE.resolveArg_rel a
+    have has := hE.resolveArgs_rel as
+    dsimp only [flatEnvResolveArgs]
+    cases h1 : flatEnvResolveArg env₁ a <;> cases h2 : flatEnvResolveArg env₂ a <;>
+      rw [h1, h2] at ha <;> try exact False.elim ha
+    · trivial
+    · cases hs1 : flatEnvResolveArgs env₁ as <;> cases hs2 : flatEnvResolveArgs env₂ as <;>
+        rw [hs1, hs2] at has <;> try exact False.elim has
+      · trivial
+      · exact .cons ha has
+
+/-- Polymorphic de Bruijn level-`Trie` to index-`List` agreement invariant parameterized by `R`. -/
+@[expose] def TrieListRel {α : Type} {f₁ f₂ : α → Type} (R : (a : α) → f₁ a → f₂ a → Prop)
+    (depth : Nat) (env : Trie ((a : α) × f₁ a)) (vs : List ((a : α) × f₂ a)) : Prop :=
+  depth = vs.length ∧ ∀ idx, idx < vs.length → ∃ (a : α) (x₁ : f₁ a) (x₂ : f₂ a),
+    env.find? (depth - 1 - idx) = some ⟨a, x₁⟩ ∧ listGet? vs idx = some ⟨a, x₂⟩ ∧ R a x₁ x₂
+
+namespace TrieListRel
+
+theorem empty {α : Type} {f₁ f₂ : α → Type} (R : (a : α) → f₁ a → f₂ a → Prop) :
+    TrieListRel R 0 .empty [] :=
+  ⟨rfl, fun _ h => absurd h (Nat.not_lt_zero _)⟩
+
+theorem weaken {α : Type} {f₁ f₂ : α → Type} {R₁ R₂ : (a : α) → f₁ a → f₂ a → Prop}
+    (himp : ∀ {a} {x₁ : f₁ a} {x₂ : f₂ a}, R₁ a x₁ x₂ → R₂ a x₁ x₂)
+    {depth : Nat} {env : Trie ((a : α) × f₁ a)} {vs : List ((a : α) × f₂ a)}
+    (h : TrieListRel R₁ depth env vs) : TrieListRel R₂ depth env vs :=
+  ⟨h.1, fun idx hidx => let ⟨a, x₁, x₂, h1, h2, hr⟩ := h.2 idx hidx; ⟨a, x₁, x₂, h1, h2, himp hr⟩⟩
+
+theorem cons {α : Type} {f₁ f₂ : α → Type} {R : (a : α) → f₁ a → f₂ a → Prop}
+    {depth : Nat} {env : Trie ((a : α) × f₁ a)} {vs : List ((a : α) × f₂ a)}
+    (h : TrieListRel R depth env vs) {a : α} {x₁ : f₁ a} {x₂ : f₂ a} (hr : R a x₁ x₂) :
+    TrieListRel R (depth + 1) (env.insert depth ⟨a, x₁⟩) (⟨a, x₂⟩ :: vs) := by
+  refine ⟨by rw [h.1, List.length_cons], fun idx hidx => ?_⟩
+  cases idx with
+  | zero =>
+    rw [show depth + 1 - 1 - 0 = depth by omega, Trie.find?_insert_self]
+    exact ⟨a, x₁, x₂, rfl, rfl, hr⟩
+  | succ i =>
+    simp only [List.length_cons, Nat.succ_lt_succ_iff] at hidx
+    obtain ⟨a', y₁, y₂, hfind, hget, hry⟩ := h.2 i hidx
+    have hkey : depth + 1 - 1 - (i + 1) = depth - 1 - i := by omega
+    have hne : depth - 1 - i ≠ depth := by have := h.1; omega
+    rw [hkey, Trie.find?_insert_ne _ _ hne]
+    exact ⟨a', y₁, y₂, hfind, hget, hry⟩
+
+/-- Insert a polymorphic tuple into a level-indexed `Trie` starting at `depth`. -/
+@[expose] def insertTup {α : Type} {f : α → Type} (env : Trie ((a : α) × f a)) (depth : Nat) :
+    {ts : List α} → Tup f ts → Trie ((a : α) × f a)
+  | [], () => env
+  | a :: _, (x, xs) => insertTup (env.insert depth ⟨a, x⟩) (depth + 1) xs
+
+theorem pushTup {α : Type} {f₁ f₂ : α → Type} {R : (a : α) → f₁ a → f₂ a → Prop} :
+    {ts : List α} → {xs₁ : Tup f₁ ts} → {xs₂ : Tup f₂ ts} → TRel R xs₁ xs₂ →
+    {depth : Nat} → {env : Trie ((a : α) × f₁ a)} → {vs : List ((a : α) × f₂ a)} →
+    TrieListRel R depth env vs →
+    TrieListRel R (depth + ts.length) (insertTup env depth xs₁)
+      (LeanQbe.T.pushTup xs₂ vs)
+  | [], (), (), .nil, _, _, _, h => h
+  | _ :: ts, (_, _), (_, _), .cons hr hrs, depth, _, _, h => by
+    simp only [List.length_cons]
+    have h1 := pushTup hrs (h.cons hr)
+    rwa [show depth + 1 + ts.length = depth + (ts.length + 1) by omega] at h1
+
+end TrieListRel
+
+/-- Reification-bridge corollary: `flat tf = reifyFunc (phoas (denoteFunc tf))` preserves
+`Func.spec` whenever `phoas` preserves `Func.Wf`. -/
+theorem denoteFunc_spec_of_reify_eq {as rs : List Ty} {Γ : Env} {flat : TFlat rs → TFlat rs}
+    {phoas : Func as rs → Func as rs}
+    (hPwf : ∀ {f : Func as rs}, f.Wf → (phoas f).Wf)
+    (tf : TFlat rs) (heq : flat tf = reifyFunc (phoas (denoteFunc tf)))
+    {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
+    (hwp : (phoas (denoteFunc (as := as) tf)).wp Γ xs m Q X) :
+    (denoteFunc (as := as) (flat tf)).wp Γ xs m Q X := by
+  rw [heq]
+  exact Func.renorm_spec (hPwf (Func.wf_of_denote tf rfl)) hwp
+
+/-- Reification-bridge corollary: `flat tf = reifyFunc (phoas (denoteFunc tf))` implies
+`(flat tf).wfCheck = true` whenever `phoas` preserves `Func.Wf`. -/
+theorem wfCheck_of_reify_eq {as rs : List Ty} {flat : TFlat rs → TFlat rs}
+    {phoas : Func as rs → Func as rs}
+    (hPwf : ∀ {f : Func as rs}, f.Wf → (phoas f).Wf)
+    (tf : TFlat rs) (heq : flat tf = reifyFunc (phoas (denoteFunc tf))) :
+    (flat tf).wfCheck (pushTypes as []) [] = true := by
+  rw [heq]
+  exact reifyFunc_wfCheck (hPwf (Func.wf_of_denote tf rfl))
 
 end PassFlatKit
 
