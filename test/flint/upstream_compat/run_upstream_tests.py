@@ -3,8 +3,8 @@
 
 Extracts LeanQbe's verified C0 sources from `LeanQbe/T/Examples/Flint/Src/*.lean`
 and `LeanQbe/T/Std/BigNum/Src/*.lean`, builds a static library + C11 compatibility
-shim (`flint_compat.c`), and compiles & runs unmodified upstream FLINT 3 `t-*.c`
-tests under strict UBSan+ASan+LSan (`-fsanitize=undefined,address`).
+shim (`flint_compat_core.c`, `flint_compat_poly.c`, `flint_compat_ca.c`), and compiles & runs
+unmodified upstream FLINT 3 `t-*.c` tests under strict UBSan+ASan+LSan (`-fsanitize=undefined,address`).
 
 Also supports `--leanqbe-qqbar` to compile & run upstream `qqbar/test/t-*.c` tests
 directly linked against LeanQbe-emitted native x86-64 object code!
@@ -265,7 +265,7 @@ def extract_headers(td: Path) -> None:
     )
 
 
-def build_gcc_verified_lib(td: Path, sanitize: bool = True) -> tuple[Path, Path]:
+def build_gcc_verified_lib(td: Path, sanitize: bool = True) -> tuple[Path, list[Path]]:
     extract_headers(td)
     bn_c = td / "bignum.c"
     bn_c.write_text(
@@ -313,16 +313,19 @@ def build_gcc_verified_lib(td: Path, sanitize: bool = True) -> tuple[Path, Path]
     lib_a = td / "libverified_flint.a"
     subprocess.run(["ar", "rcs", str(lib_a), *objs], check=True)
 
-    compat_obj = td / "flint_compat.o"
-    subprocess.run(
-        ["gcc", *flags, "-Wall", "-Wextra", "-Wno-unused-parameter",
-         "-c", str(COMPAT_DIR / "flint_compat.c"), "-o", str(compat_obj)],
-        check=True,
-    )
-    return lib_a, compat_obj
+    compat_objs: list[Path] = []
+    for cname in ["flint_compat_core", "flint_compat_poly", "flint_compat_ca"]:
+        cobj = td / f"{cname}.o"
+        subprocess.run(
+            ["gcc", *flags, "-Wall", "-Wextra", "-Wno-unused-parameter",
+             f"-I{COMPAT_DIR}", "-c", str(COMPAT_DIR / f"{cname}.c"), "-o", str(cobj)],
+            check=True,
+        )
+        compat_objs.append(cobj)
+    return lib_a, compat_objs
 
 
-def build_leanqbe_qqbar_obj(td: Path) -> tuple[Path, Path]:
+def build_leanqbe_qqbar_obj(td: Path) -> tuple[Path, list[Path]]:
     extract_headers(td)
     emit_lean = td / "emit_qqbar_x64.lean"
     emit_lean.write_text(
@@ -356,20 +359,24 @@ def build_leanqbe_qqbar_obj(td: Path) -> tuple[Path, Path]:
     )
     qbe_obj = td / "qqbar_qbe.o"
     subprocess.run(["gcc", "-c", "-no-pie", str(asm_s), "-o", str(qbe_obj)], check=True)
-    compat_obj = td / "flint_compat_qbe.o"
-    subprocess.run(
-        ["gcc", "-std=c11", "-O2", "-fno-pie", "-DFLINT_COMPAT_QQBAR_ONLY",
-         f"-I{C0_H}", f"-I{td}", "-c", str(COMPAT_DIR / "flint_compat.c"), "-o", str(compat_obj)],
-        check=True,
-    )
-    return qbe_obj, compat_obj
+    compat_objs: list[Path] = []
+    for cname in ["flint_compat_core", "flint_compat_poly"]:
+        cobj = td / f"{cname}_qbe.o"
+        subprocess.run(
+            ["gcc", "-std=c11", "-O2", "-fno-pie", "-DFLINT_COMPAT_QQBAR_ONLY",
+             f"-I{C0_H}", f"-I{td}", f"-I{COMPAT_DIR}",
+             "-c", str(COMPAT_DIR / f"{cname}.c"), "-o", str(cobj)],
+            check=True,
+        )
+        compat_objs.append(cobj)
+    return qbe_obj, compat_objs
 
 
 def run_one_test(
     test_c: Path,
     td: Path,
     lib_or_obj: Path,
-    compat_obj: Path,
+    compat_objs: list[Path],
     sanitize: bool,
     no_pie: bool,
     multiplier: float,
@@ -382,7 +389,7 @@ def run_one_test(
         cflags += ["-fsanitize=undefined,address", "-fno-sanitize-recover=all"]
     if no_pie:
         cflags += ["-no-pie"]
-    cmd = ["gcc", *cflags, str(test_c), str(compat_obj), str(lib_or_obj), "-lm", "-o", str(exe)]
+    cmd = ["gcc", *cflags, str(test_c), *[str(o) for o in compat_objs], str(lib_or_obj), "-lm", "-o", str(exe)]
     c_res = subprocess.run(cmd, capture_output=True, text=True)
     if c_res.returncode != 0:
         err_lines = [l for l in c_res.stderr.splitlines() if "error:" in l or "undefined reference" in l]
@@ -407,6 +414,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--upstream", type=Path, default=UPSTREAM_DEFAULT)
     ap.add_argument("--module", action="append", help="Subsystem(s) to run (default: all)")
+    ap.add_argument("--subsystems", help="Comma-separated subsystem(s) to run (default: all)")
     ap.add_argument("--multiplier", type=float, default=1.0)
     ap.add_argument("--timeout", type=int, default=30)
     ap.add_argument("--no-sanitize", action="store_true")
@@ -423,7 +431,7 @@ def main() -> int:
         if args.leanqbe_qqbar:
             print("Building LeanQbe native x86-64 qqbar object...")
             t0 = time.monotonic()
-            qbe_obj, compat_obj = build_leanqbe_qqbar_obj(td)
+            qbe_obj, compat_objs = build_leanqbe_qqbar_obj(td)
             print(f"Emitted LeanQbe native x86-64 object in {time.monotonic() - t0:.2f}s")
             mods = ["qqbar"]
             sanitize = False
@@ -434,9 +442,15 @@ def main() -> int:
             no_pie = False
             print(f"Building verified C0 library (UBSan+ASan={sanitize})...")
             t0 = time.monotonic()
-            lib_or_obj, compat_obj = build_gcc_verified_lib(td, sanitize=sanitize)
-            print(f"Built libverified_flint.a + flint_compat.o in {time.monotonic() - t0:.2f}s")
-            mods = args.module if args.module else list(UPSTREAM_TESTS.keys())
+            lib_or_obj, compat_objs = build_gcc_verified_lib(td, sanitize=sanitize)
+            print(f"Built libverified_flint.a + flint_compat_{{core,poly,ca}}.o in {time.monotonic() - t0:.2f}s")
+            mods: list[str] = []
+            if args.module:
+                mods.extend(args.module)
+            if args.subsystems:
+                mods.extend([s.strip() for s in args.subsystems.split(",") if s.strip()])
+            if not mods:
+                mods = list(UPSTREAM_TESTS.keys())
 
         totals = {"PASS": 0, "FAIL": 0, "TIMEOUT": 0, "COMPILE_ERR": 0}
         per_mod: dict[str, dict[str, int]] = {}
@@ -450,7 +464,7 @@ def main() -> int:
                     print(f"  [SKIP] {mod}/{tname} (not found)")
                     continue
                 status, dt, msg = run_one_test(
-                    tpath, td, lib_or_obj, compat_obj, sanitize, no_pie, args.multiplier, args.timeout
+                    tpath, td, lib_or_obj, compat_objs, sanitize, no_pie, args.multiplier, args.timeout
                 )
                 mstats[status] += 1
                 totals[status] += 1
