@@ -317,7 +317,7 @@ private theorem lia_dvdtight_bn_oc_tail {Γ : Env} {Q : Post [i64]} {X : XPost}
     (by framecalc : (array64 ocP (c2Sl3.getD 0 0#64 :: c2Sl3.getD 1 0#64 :: ocSl.drop 2) ⋆
       array64 c2P c2Sl3 ⋆ (array64 gP gXs ⋆ array64 remP remC ⋆ array64 tmp0 t0C ⋆
       array64 tmp1 t1C ⋆ R1)) m2) fun m3 hm3 => ?_
-  have ⟨hwf', hdec'⟩ := sbn_slot_copy_wf c2Sl3 ocSl c.maxLimbs c.hml64 hc23Wf (by omega)
+  have ⟨_, hwf', hdec'⟩ := sbn_slot_copy_wf c2Sl3 ocSl c.maxLimbs c.hml64 hc23Wf (by omega)
   refine hJif m3 ⟨_, remC, t0C, t1C,
     (by simp only [List.length_cons, List.length_append, List.length_drop,
           List.length_take_of_le (show (c2Sl3.getD 1 0#64).toNat ≤ (c2Sl3.drop 2).length by
@@ -506,7 +506,7 @@ private theorem lia_dvdtight_bn_copy_loop {Γ : Env} {Q : Post [i64]} {X : XPost
     (by simp only [List.length_drop]; omega) (by omega)
     (by framecalc : (array64 dstP' (srcSl.getD 0 0#64 :: srcSl.getD 1 0#64 :: dstSl.drop 2) ⋆
       array64 srcP' srcSl ⋆ (Gf ⋆ (array64 mPtr ms3 ⋆ Rc))) m2) fun m3 hm3 => ?_
-  have ⟨hd'Wf, hd'Dec⟩ := sbn_slot_copy_wf srcSl dstSl c.maxLimbs c.hml64 hsWf (by omega)
+  have ⟨_, hd'Wf, hd'Dec⟩ := sbn_slot_copy_wf srcSl dstSl c.maxLimbs c.hml64 hsWf (by omega)
   let sn := (srcSl.getD 1 0#64).toNat
   let dst' := srcSl.getD 0 0#64 :: srcSl.getD 1 0#64 ::
     ((srcSl.drop 2).take sn ++ (dstSl.drop 2).drop sn)
@@ -546,7 +546,7 @@ private theorem lia_dvdtight_bn_copy_loop {Γ : Env} {Q : Post [i64]} {X : XPost
         | u + 2 => rw [show u + 2 = 2 + u by omega]; exact (hDoneV u (by omega)).1
       sym => fsteps; ftactic =>
       rename_i mF ms4 ms4Eq hms4L hmF
-      have ⟨hms4L', hSame, hSp, hNf, hOff4⟩ := bn_meta_same_cfg_of_set1 ms0 ms3 hms0L hms3L
+      have ⟨hms4L', hSame, hSp, hNf, hOff4⟩ := bn_meta_finish_set1 ms0 ms3 hms0L hms3L
         (by wnf_omega) hms3Pres
       rw [hnfBv] at ms4Eq; rw [← ms4Eq] at hms4L' hSame hSp hNf hOff4
       have ⟨hPresDec, hPresWf⟩ := bnFact_pres_of_lt_dst c fs fsV hfsVL (by wnf_omega) hLtV hfWfAll
@@ -554,21 +554,26 @@ private theorem lia_dvdtight_bn_copy_loop {Γ : Env} {Q : Post [i64]} {X : XPost
         (fun i hi => by
           by_cases hlt : i < c.nFacts; · exact hPresWf i hlt
           · rw [show i = c.nFacts by wnf_omega]; exact hEWf)
-        (fun ctx hAll => dvdTight_sound ctx (decodeBnFact fs c.nVars c.ss c.fstr idDvd)
-          (decodeBnFact fs c.nVars c.ss c.fstr idLe)
-          (decodeBnFact fsV c.nVars c.ss c.fstr c.nFacts) tVal gInt hgIntPos
-          (by simp only [decodeBnFact, hkDvd]; rfl) (by simp only [decodeBnFact, hkLe]; rfl)
-          (by simp only [decodeBnFact, hKV]; rfl) (hAll idDvd hidDvdLt) (hAll idLe hidLeLt) hgdDvd
-          (by simp only [decodeBnFact, List.length_map, List.length_range])
-          (by apply List.ext_getElem; · simp only [decodeBnFact, List.length_map, List.length_range]
-              intro u hu _; simp only [decodeBnFact, List.length_map, List.length_range,
-                List.getElem_map, List.getElem_range] at hu ⊢
-              exact (hDoneV u (by omega)).2)
+        (fun ctx hAll => (GrindScalarCoeff.bigNum c.nVars c.maxFacts 0 c.maxLimbs c.ss c.fstr
+          c.cap c.astr).dvdtight_rule_holds ctx fs fsV idDvd idLe c.nFacts tVal gInt hgIntPos
+          (by unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only; rw [hkDvd]; rfl)
+          (by unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only; rw [hkLe]; rfl)
+          (by unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only; rw [hKV]; rfl)
+          (hAll idDvd hidDvdLt) (hAll idLe hidLeLt) hgdDvd
           (fun u hu => by
-            simp only [decodeBnFact, List.length_map, List.length_range,
-              List.getElem_map, List.getElem_range] at hu ⊢
-            exact hDvdV u hu)
-          (by simp only [decodeBnFact]; rw [hOcDecV, hfs4OcDec, hrValEq]; rfl))
+            have hu' : u < c.nVars := hu
+            unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only
+            simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hu',
+              Option.map_some, Option.getD_some]
+            exact (hDoneV u (Nat.lt_of_lt_of_le hu' hvGe')).2)
+          (fun u hu => by
+            have hu' : u < c.nVars := hu
+            unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only
+            simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hu',
+              Option.map_some, Option.getD_some]
+            exact hDvdV u hu')
+          (by unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only
+              rw [hOcDecV, hfs4OcDec, hrValEq]))
   · intro Jv hJv; sym => fsteps; ftactic =>
     exact hJv (0#64, ()) m13 ⟨fs4, Nat.zero_le _, hfs4L, hm4Re, hfs4Lt, hfs4K, hfs4Div, hfs4Oc,
       rfl, fun _ hu => absurd hu (Nat.not_lt_zero _)⟩

@@ -20,7 +20,7 @@ limb primitives (`bn_trim`, `bn_copy`, `bn_zero`, `bn_cmp`, `bn_add`, `bn_add_on
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Examples.GrindCheckers.Cutsat
 

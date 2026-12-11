@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.GrindCheckers.Cutsat.Spec
+public import LeanQbe.T.Examples.GrindCheckers.Cutsat.RuleSemantics
 public import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
 
 /-!
@@ -340,5 +340,112 @@ public theorem wp_ugt_imm_jnz {Γ : Env} {Q : Post [i64]} {X : XPost} {a b : Bit
     wp Γ Q X (Expr.let_ (opCmp .ugt (.var a) (.imm b)) fun c => Expr.jnz (.var c.fst) t e) m :=
   ⟨fun h => ht (of_decide_eq_true (by exact h)),
    fun h => hf (Nat.le_of_not_lt (of_decide_eq_false (by exact h)))⟩
+
+/-! ## 3. Mode 0 `FastLayout` Bound Lemmas & `signedInt` Bridge -/
+
+/-- Pre-validated Mode 0 (`I64`) dimension & stride bundle eliminating inline `omega` chains. -/
+public structure FastLayout where
+  nVars : Nat
+  nFacts : Nat
+  maxFacts : Nat
+  sp : Nat
+  maxDepth : Nat
+  stride : Nat
+  hnvLe : nVars ≤ 65536
+  hmfLe : maxFacts ≤ 65536
+  hmdLe : maxDepth ≤ 4096
+  hmf1 : 1 ≤ maxFacts
+  hnfLe : nFacts ≤ maxFacts
+  hspLe : sp ≤ maxDepth
+  hstrEq : stride = nVars + 3
+
+@[expose] public def FastLayout.coeff (L : FastLayout) : GrindScalarCoeff :=
+  .i64 L.nVars L.maxFacts L.maxDepth L.stride
+
+public theorem FastLayout.stride_le (L : FastLayout) : L.stride ≤ 65539 := by
+  have := L.hnvLe; have := L.hstrEq; omega
+
+public theorem FastLayout.maxFacts_stride_lt (L : FastLayout) :
+    L.maxFacts * L.stride < 2 ^ 35 := by
+  have := Nat.mul_le_mul L.hmfLe L.stride_le; omega
+
+public theorem FastLayout.fact_base_bounds (L : FastLayout) (idxBv stBv : BitVec 64)
+    (fsLen : Nat) (hidxLt : idxBv.toNat < L.maxFacts) (hstBv : stBv.toNat = L.stride)
+    (hfsLen : fsLen = L.maxFacts * L.stride) :
+    (idxBv * stBv).toNat = idxBv.toNat * L.stride ∧
+    idxBv.toNat * L.stride + L.stride ≤ fsLen ∧
+    idxBv.toNat * L.stride < 2 ^ 40 ∧
+    ((idxBv * stBv) * 8#64).toNat / 8 = idxBv.toNat * L.stride ∧
+    ((idxBv * stBv + 1#64) * 8#64).toNat / 8 = idxBv.toNat * L.stride + 1 ∧
+    ((idxBv * stBv + 2#64) * 8#64).toNat / 8 = idxBv.toNat * L.stride + 2 := by
+  have ⟨hmul, hbnd, h0, h1, h2⟩ := fast_slot_mul_props idxBv stBv L.nVars idxBv.toNat
+    L.maxFacts L.stride fsLen L.hnvLe L.hmfLe L.hstrEq hidxLt hfsLen rfl hstBv
+  have hlt := L.maxFacts_stride_lt
+  exact ⟨hmul, hbnd, by omega, h0, h1, h2⟩
+
+public theorem FastLayout.bstack_base_bounds (L : FastLayout) (jBv stBv : BitVec 64)
+    (bsLen : Nat) (hjLt : jBv.toNat < L.maxDepth) (hstBv : stBv.toNat = L.stride)
+    (hbsLen : bsLen = L.maxDepth * (L.stride + 1)) :
+    (stBv + 1#64).toNat = L.stride + 1 ∧
+    (jBv * (stBv + 1#64)).toNat = jBv.toNat * (L.stride + 1) ∧
+    jBv.toNat * (L.stride + 1) + (L.stride + 1) ≤ bsLen ∧
+    jBv.toNat * (L.stride + 1) < 2 ^ 40 := by
+  have hstrLe := L.stride_le; have hmdLe := L.hmdLe
+  have hbstr : (stBv + 1#64).toNat = L.stride + 1 :=
+    (bv64_add1_toNat stBv (by omega)).trans (congrArg (· + 1) hstBv)
+  have hbd : L.maxDepth * (L.stride + 1) < 2 ^ 35 := by
+    have := Nat.mul_le_mul hmdLe (show L.stride + 1 ≤ 65540 by omega); omega
+  have hm := mul_step_le (k := L.stride + 1) hjLt
+  have hmul : (jBv * (stBv + 1#64)).toNat = jBv.toNat * (L.stride + 1) := by
+    rw [bv64_mul_toNat _ _ (by rw [hbstr]; omega), hbstr]
+  exact ⟨hbstr, hmul, by omega, by omega⟩
+
+public theorem bv64_toSignedInt (x : BitVec 64) (hneMin : x ≠ 0x8000000000000000#64) :
+    let neg := decide ((x >>> 63#64) ≠ 0#64)
+    let mag := if (x >>> 63#64) ≠ 0#64 then 0#64 - x else x
+    mag.toNat < 2 ^ 63 ∧ x.toInt = signedInt neg mag.toNat := by
+  have ⟨h01, hmagLt, hint⟩ := bv64_signed_mag x hneMin
+  refine ⟨hmagLt, ?_⟩
+  rw [hint]
+  rcases h01 with h0 | h1
+  · simp [signedInt, h0]
+  · have h10 : (1#64 : BitVec 64) ≠ 0#64 := by decide
+    simp [signedInt, h1, h10]
+
+public theorem bv64_pos_of_ne0 {c : BitVec 64} (hne0 : c ≠ 0#64) : 0 < c.toNat :=
+  Nat.pos_of_ne_zero fun h0 => hne0 (BitVec.eq_of_toNat_eq h0)
+
+public theorem bv64_sub1_toNat {x : BitVec 64} (hpos : 0 < x.toNat) :
+    (x - 1#64).toNat = x.toNat - 1 := by
+  have hlt := x.isLt; rw [BitVec.toNat_sub]; change (2 ^ 64 - 1 + x.toNat) % 2 ^ 64 = _; omega
+
+public theorem decodeFastFact_set_ge (fs : List (BitVec 64))
+    (nVars stride lim off : Nat) (v : BitVec 64) (hstr : stride = nVars + 3)
+    (hge : lim * stride ≤ off) :
+    ∀ idx, idx < lim →
+      decodeFastFact (fs.set off v) nVars stride idx = decodeFastFact fs nVars stride idx := by
+  intro idx hidx
+  refine decodeFastFact_eq_of_region _ _ _ _ _ (fun k hk => ?_) hstr
+  have hle : (idx + 1) * stride ≤ lim * stride := Nat.mul_le_mul_right stride hidx
+  rw [Nat.succ_mul] at hle
+  exact getD0_set_ne fs off (idx * stride + k) v (by omega)
+
+public theorem decodeFastFrame_set_ge (bs : List (BitVec 64))
+    (nVars stride lim off : Nat) (v : BitVec 64) (hstr : stride = nVars + 3)
+    (hge : lim * (stride + 1) ≤ off) :
+    ∀ j, j < lim →
+      decodeFastFrame (bs.set off v) nVars stride j = decodeFastFrame bs nVars stride j := by
+  intro j hj
+  have hle : (j + 1) * (stride + 1) ≤ lim * (stride + 1) := Nat.mul_le_mul_right _ hj
+  rw [Nat.succ_mul] at hle
+  have hget : ∀ k, k < stride + 1 →
+      (bs.set off v).getD (j * (stride + 1) + k) 0#64 = bs.getD (j * (stride + 1) + k) 0#64 :=
+    fun k hk => getD0_set_ne bs off _ v (by omega)
+  unfold decodeFastFrame; dsimp only
+  have h0 := hget 0 (by omega); simp only [Nat.add_zero] at h0
+  rw [h0, hget 1 (by omega), hget 2 (by omega), hget 3 (by omega)]; congr 2
+  refine List.map_congr_left fun u hu => ?_
+  have huN : u < nVars := List.mem_range.mp hu
+  exact congrArg BitVec.toInt (Nat.add_assoc (j * (stride + 1)) 4 u ▸ hget (4 + u) (by omega))
 
 end LeanQbe.T.Examples.GrindCheckers.Cutsat

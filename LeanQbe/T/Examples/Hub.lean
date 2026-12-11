@@ -1278,6 +1278,7 @@ public import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsFastFarkas
 public import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsFastLoad
 public import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsFastTight
 public import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsModule
+public import LeanQbe.T.Examples.GrindCheckers.Cutsat.RuleSemantics
 public import LeanQbe.T.Examples.GrindCheckers.Cutsat.Sem
 public import LeanQbe.T.Examples.GrindCheckers.Cutsat.Spec
 public import LeanQbe.T.Examples.GrindCheckers.Cutsat.Wire

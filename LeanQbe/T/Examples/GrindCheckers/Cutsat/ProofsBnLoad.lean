@@ -5,18 +5,16 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsBnHelpers
-import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsFastLoad
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2bHelpers
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # FrameCalc WP Proof for `lia_load_prob_bn` (`GrindCheckers.Cutsat.ProofsBnLoad`)
 
 Proves (`set_option framecalc.check true`, `<= std3`):
-- `lia_load_prob_bn_wp`: Mode 1 (`LcnfC0BigNum`) problem loader soundness.
+- `lia_load_prob_bn_wp`: Mode 1 (`LcnfC0BigNum`) problem loader soundness, unified onto
+  `RuleSemantics` (`parseTermsW_succ_right`, `evalTermsList_append`, `parseHypsW_*`,
+  `hw0_kind_nterms`) and `ProofsBnHelpers` (`sbn_slot_copy_wf`, `slot_disj`).
 -/
 
 set_option autoImplicit false
@@ -32,52 +30,6 @@ open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open scoped LeanQbe.T.FC
 
 /-! ## 1. Pure Slot, Splice & Decoder Helpers -/
-
-private theorem sbnSlotWf_copy_from_wf (src dst : List (BitVec 64)) (maxLimbs : Nat)
-    (hsrcWf : sbnSlotWf src 0 maxLimbs) (hdstLen : maxLimbs + 2 ≤ dst.length) :
-    let h0 := src.getD 0 0#64
-    let h1 := src.getD 1 0#64
-    let res := h0 :: h1 :: ((src.drop 2).take h1.toNat ++ (dst.drop 2).drop h1.toNat)
-    res.length = dst.length ∧
-    sbnSlotWf res 0 maxLimbs ∧
-    decodeSbnAt res 0 = decodeSbnAt src 0 := by
-  rcases hsrcWf with ⟨hsrcLen, hneg, hle, hz, hnz⟩
-  simp only [Nat.zero_add] at hsrcLen hle hz hnz
-  dsimp only
-  let h0 := src.getD 0 0#64
-  let h1 := src.getD 1 0#64
-  have hh1Le : h1.toNat ≤ maxLimbs := hle
-  let body := (src.drop 2).take h1.toNat ++ (dst.drop 2).drop h1.toNat
-  let res := h0 :: h1 :: body
-  have htakeLen : ((src.drop 2).take h1.toNat).length = h1.toNat := by
-    rw [List.length_take_of_le (by simp; omega)]
-  have hresLen : res.length = dst.length := by
-    simp only [res, body, List.length_cons, List.length_append, htakeLen, List.length_drop]
-    omega
-  have htakeEq : body.take h1.toNat = (src.drop 2).take h1.toNat := by
-    dsimp only [body]
-    rw [List.take_append_of_le_length (by rw [htakeLen]; exact Nat.le_refl _),
-      List.take_take, Nat.min_self]
-  refine ⟨hresLen, ⟨by rw [hresLen]; omega, hneg, hle, hz, fun hpos => ?_⟩, ?_⟩
-  · change res.getD (0 + 2 + h1.toNat - 1) 0#64 ≠ 0#64
-    have hpos' : 0 < h1.toNat := hpos
-    have hidx : 0 + 2 + h1.toNat - 1 = (h1.toNat - 1) + 2 := by omega
-    rw [hidx]
-    simp only [res, List.getD_eq_getElem?_getD, List.getElem?_cons_succ]
-    have hlt : h1.toNat - 1 < body.length := by
-      simp only [body, List.length_append, htakeLen]; omega
-    rw [List.getElem?_eq_getElem hlt, Option.getD_some]
-    dsimp only [body]
-    rw [List.getElem_append_left (by rw [htakeLen]; omega), List.getElem_take, List.getElem_drop]
-    have hsrcPos : 2 + (h1.toNat - 1) < src.length := by omega
-    have hsrcIdx : 2 + h1.toNat - 1 = 2 + (h1.toNat - 1) := by omega
-    have hnz' := hnz hpos'
-    rw [hsrcIdx, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hsrcPos,
-      Option.getD_some] at hnz'
-    exact hnz'
-  · change decodeSbnAt (h0 :: h1 :: body) 0 = decodeSbnAt src 0
-    rw [decodeSbnAt_cons2, htakeEq]
-    rfl
 
 private theorem bnFact_set_kind_preserves_other (fs : List (BitVec 64))
     (nVars maxLimbs ss fstr i idx : Nat) (kind : BitVec 64)
@@ -142,18 +94,7 @@ private theorem bnFact_splice_slot_wf (fs ys : List (BitVec 64))
   dsimp only
   refine ⟨sbnSlotWf_splice_self fs ys _ maxLimbs ss hss hb hy hyWf,
     decodeSbnAt_splice_self fs ys _ maxLimbs ss hss hb hy hyWf, fun k hne hwf => ?_⟩
-  have hdisj :
-      (base + 1 + k * ss) + maxLimbs + 2 ≤ base + 1 + slotIdx * ss ∨
-      base + 1 + slotIdx * ss + ss ≤ base + 1 + k * ss := by
-    by_cases hlt : k < slotIdx
-    · left
-      have h1 : (k + 1) * ss ≤ slotIdx * ss := Nat.mul_le_mul_right ss (by omega)
-      have h2 : (k + 1) * ss = k * ss + ss := Nat.succ_mul k ss
-      omega
-    · right
-      have h1 : (slotIdx + 1) * ss ≤ k * ss := Nat.mul_le_mul_right ss (by omega)
-      have h2 : (slotIdx + 1) * ss = slotIdx * ss + ss := Nat.succ_mul slotIdx ss
-      omega
+  have hdisj := slot_disj (base + 1) k slotIdx maxLimbs ss hss hne
   exact ⟨sbnSlotWf_splice_disjoint fs ys _ ss _ maxLimbs hb hy hdisj hwf,
     decodeSbnAt_splice_disjoint fs ys _ ss _ maxLimbs hb hy hdisj hwf⟩
 
@@ -724,7 +665,8 @@ private theorem lia_load_prob_bn_copy_back {Γ : Env} {Q : Post [i64]} {X : XPos
     (hCopy : Γ.Has "bn_copy" bnCopySpec)
     {vsP tmp2 : BitVec 64} {vSlice t2' : List (BitVec 64)} {R : Mem 64 → Prop} {m2 : Mem 64}
     {maxLimbs : Nat} {k : Expr Val Cont [i64]}
-    (hvLen : maxLimbs + 2 ≤ vSlice.length) (ht2Wf : sbnSlotWf t2' 0 maxLimbs)
+    (hmlLe : maxLimbs ≤ 64) (hvLen : maxLimbs + 2 ≤ vSlice.length)
+    (ht2Wf : sbnSlotWf t2' 0 maxLimbs)
     (hm2 : (array64 vsP vSlice ⋆ array64 tmp2 t2' ⋆ R) m2)
     (hk : ∀ (vNew : List (BitVec 64)) (m5 : Mem 64),
       vNew.length = vSlice.length → sbnSlotWf vNew 0 maxLimbs →
@@ -774,7 +716,7 @@ private theorem lia_load_prob_bn_copy_back {Γ : Env} {Q : Post [i64]} {X : XPos
         clear hm4Split
         let vNew := h0 :: h1 :: ((t2'.drop 2).take h1.toNat ++ (vSlice.drop 2).drop h1.toNat)
         have ⟨hvNewLen, hvNewWf, hvNewDec⟩ :=
-          sbnSlotWf_copy_from_wf t2' vSlice maxLimbs ht2Wf (by omega)
+          sbn_slot_copy_wf t2' vSlice maxLimbs hmlLe ht2Wf (by omega)
         have hm5Re : (array64 vsP vNew ⋆ array64 tmp2 t2' ⋆ R) m5 := by
           have hm5' : (array64 (vsP + 16#64)
                 ((t2'.drop 2).take h1.toNat ++ (vSlice.drop 2).drop h1.toNat) ⋆
@@ -998,7 +940,7 @@ private theorem lia_load_prob_bn_term_step {Γ : Env} {Q : Post [i64]} {X : XPos
                     rw [hmlBv] at ht2Wf
                     refine lia_load_prob_bn_copy_back hCopy
                       (vSlice := vSlice) (R := array64 tmp1 t1' ⋆ array64 tmp0 t0' ⋆ FRest)
-                      (by omega) ht2Wf (by framecalc) ?_
+                      hmlLe (by omega) ht2Wf (by framecalc) ?_
                     intro vNew m5 hvNewLen hvNewWf hvNewDec hm5
                     have hm5Re : (array64 prob ps ⋆
                         array64 facts (fsT.take offV ++ vNew ++ fsT.drop (offV + ss)) ⋆
@@ -1345,17 +1287,9 @@ public theorem lia_load_prob_bn_wp (Γ : Env)
                 getElem_eq_idx64 ps _ _ hoff18
               have hdMatch : ps[((off + 2#64) * 8#64).toNat / 8]'(by rw [hoff28]; omega) = d :=
                 getElem_eq_idx64 ps _ _ hoff28
-              have hkindEq : kind.toNat = (ps.getD off.toNat 0#64).toNat % 256 := by
-                rw [← hps0]
-                have : (hw0 &&& 255#64).toNat = hw0.toNat % 2 ^ 8 := by
-                  rw [BitVec.toNat_and, show (255#64 : BitVec 64).toNat = 2 ^ 8 - 1 by decide,
-                    Nat.and_two_pow_sub_one_eq_mod]
-                simpa [kind] using this
-              have hntEq : nTerms.toNat = (ps.getD off.toNat 0#64).toNat / 256 := by
-                rw [← hps0]
-                have : (hw0 >>> (8 : Nat)).toNat = hw0.toNat / 2 ^ 8 := by
-                  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-                simpa [nTerms] using this
+              have ⟨hkMod, hntDiv⟩ := hw0_kind_nterms hw0
+              have hkindEq : kind.toNat = (ps.getD off.toNat 0#64).toNat % 256 := hps0 ▸ hkMod
+              have hntEq : nTerms.toNat = (ps.getD off.toNat 0#64).toNat / 256 := hps0 ▸ hntDiv
               have hkindLe : kind.toNat ≤ 2 := by
                 have hgt : ¬ BitVec.toNat (OfNat.ofNat 2 : BitVec 64) <
                     (ps[off.toNat]'(by omega) &&& 255).toNat := by
