@@ -49,6 +49,9 @@ abbrev v2f64 : Ty := Ty.vec 1 f64
 /-- 256-bit packed `f64` vector (`4 × f64`). -/
 abbrev v4f64 : Ty := Ty.vec 2 f64
 
+/-- 512-bit packed `f64` vector (`8 × f64`). -/
+abbrev v8f64 : Ty := Ty.vec 3 f64
+
 /-- Defs-only alias for `x64LegalTarget`. -/
 abbrev x64TargLegal : LegalTarget := x64LegalTarget
 

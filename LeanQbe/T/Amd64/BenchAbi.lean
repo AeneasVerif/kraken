@@ -83,4 +83,10 @@ open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.BenchmarkCertKit Kraken
   arg0_eq_of_argsIn h := x64Init.argsIn_singleton _ _ h
   exitSpOk_of_spEntry h := h
 
+/-- Concrete AVX-512F SysV x64 instance of `BenchAbi` (`x64Avx512LegalTarget`). -/
+@[expose, reducible] def x64Avx512BenchAbi : BenchAbi :=
+  { x64BenchAbi with
+    lt := x64Avx512LegalTarget
+    legalSig_i64 := rfl }
+
 end LeanQbe.T.Amd64

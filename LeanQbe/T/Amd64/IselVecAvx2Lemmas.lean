@@ -345,7 +345,7 @@ private theorem x64Movi128Vex_wp [Host] (vd tmp : RegMm) (hne : tmp ≠ vd) (lo 
   unfold BitVec.packedBinOp; simp only [show (128 = 0 ∨ 0 < 128) by omega, ↓reduceDIte]
   bv_bit_grind [Ty.vec, toBits, BitVec.take, BitVec.drop]
 
-private theorem x64VmoviWith_w256_only_vd [Host] {vd : RegMm} {c : BitVec 512} {ci : List Instr}
+public theorem x64VmoviWith_w256_only_vd [Host] {vd : RegMm} {c : BitVec 512} {ci : List Instr}
     (hv : x64VmoviWithIns .mm14 .w256 vd c = some ci) (s : MachineData) :
     @Program.wp _ (emitClean ci)
       (fun s' => s'.dmem = s.dmem ∧ s'.status = s.status ∧
@@ -420,7 +420,7 @@ private theorem x64VmoviWith_w256_only_vd [Host] {vd : RegMm} {c : BitVec 512} {
             exact ofLanes_256_64_splat lane0
           · cases hv
 
-private theorem x64StageV4F64_wp [Host] (tmp : RegMm)
+public theorem x64StageV4F64_wp [Host] (tmp : RegMm)
     {pa : PArg Reg64 RegMm CondCode (Ty.vec 2 f64)}
     {va : Val (Ty.vec 2 f64)} {la : List Instr} {ra : RegMm} {s : MachineData}
     (hst : x64StageV4F64Ins tmp pa = some (la, ra))
@@ -1023,7 +1023,8 @@ public theorem x64EmitF64VecBitBin_spec {h : Host} {k : Nat} {t : Ty} (isAnd : B
     (hdV : ∀ vr ∈ tupDstVecs dsts, vr ∉ x64VecScratch)
     (hpaV : ∀ vr ∈ tupArgVecs pas, vr ∉ x64VecScratch)
     (hhold : TRel (x64Mach.PArgHolds s) pas vs)
-    (hwp : (if isAnd then (OpCode.and t).wp vs P else (OpCode.xor t).wp vs P)) :
+    (hwp : (if isAnd then (OpCode.and t).wp vs P else (OpCode.xor t).wp vs P))
+    (ht3 : t ≠ Ty.vec 3 f64) :
     x64Mach.FallsTo x64CondReads h k (emitClean c) (tupDstGprs dsts ++ x64Scratch)
       (tupDstVecs dsts ++ x64VecScratch) clob s
       (fun s' => (∃ rvs, P rvs ∧ TRel (x64Mach.PDstHolds s') dsts rvs) ∧
@@ -1170,6 +1171,7 @@ public theorem x64EmitF64VecBitBin_spec {h : Host} {k : Nat} {t : Ty} (isAnd : B
           · exact absurd rfl ht0
           · exact absurd rfl ht1
           · exact absurd rfl ht2
+          · exact absurd rfl ht3
           · rfl
         rw [hnone] at hc; cases hc
 

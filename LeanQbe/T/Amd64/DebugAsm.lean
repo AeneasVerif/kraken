@@ -128,6 +128,10 @@ private def scrubAvx {w : AvxWidth} (fn : Sym) (nonLocal : HashSet Sym) :
   | .vunpcklpd d s1 s2 => .vunpcklpd d s1 (sa s2)
   | .vinsertf128 d s1 s2 c => .vinsertf128 d s1 (scrubAvxRM fn nonLocal s2) (kc c)
   | .vextractf128 d s c => .vextractf128 (scrubAvxRM fn nonLocal d) s (kc c)
+  | .vmovupd d s => .vmovupd (sa d) (sa s)
+  | .vpandq d s1 s2 => .vpandq d s1 (sa s2) | .vpxorq d s1 s2 => .vpxorq d s1 (sa s2)
+  | .vinsertf64x4 d s1 s2 c => .vinsertf64x4 d s1 (scrubAvxRM fn nonLocal s2) (kc c)
+  | .vextractf64x4 d s c => .vextractf64x4 (scrubAvxRM fn nonLocal d) s (kc c)
   | op => op
 
 private def scrubDir (fn : Sym) (nonLocal : HashSet Sym) : Directive → Directive
@@ -193,7 +197,8 @@ private def isNonLeafOrFrameDir : Directive → Bool
   | .instr (.regular _ _ (.mov d op)) =>
     rmUsesRsp d || match op with | .regOrMem rm => rmUsesRsp rm | .imm _ => false
   | .instr (.avx _ _ (.vmovdqu32 d s)) | .instr (.avx _ _ (.vmovdqu d s))
-  | .instr (.avx _ _ (.vmovups d s)) => avxRmUsesRsp d || avxRmUsesRsp s
+  | .instr (.avx _ _ (.vmovups d s)) | .instr (.avx _ _ (.vmovupd d s)) =>
+    avxRmUsesRsp d || avxRmUsesRsp s
   | .instr (.avx _ _ (.vmovIn _ _ s)) => rmUsesRsp s
   | .instr (.avx _ _ (.vmovOut _ d _)) => rmUsesRsp d
   | .instr (.avx _ _ (.vaddsd _ _ s)) | .instr (.avx _ _ (.vsubsd _ _ s))
@@ -206,7 +211,10 @@ private def isNonLeafOrFrameDir : Directive → Bool
   | .instr (.avx _ _ (.vsubpd _ _ s)) | .instr (.avx _ _ (.vmulpd _ _ s))
   | .instr (.avx _ _ (.vfmadd231pd _ _ s)) | .instr (.avx _ _ (.vunpcklpd _ _ s)) => avxRmUsesRsp s
   | .instr (.avx _ _ (.vbroadcastsd _ s)) | .instr (.avx _ _ (.vinsertf128 _ _ s _))
-  | .instr (.avx _ _ (.vextractf128 s _ _)) => avxRmUsesRsp s
+  | .instr (.avx _ _ (.vextractf128 s _ _))
+  | .instr (.avx _ _ (.vpandq _ _ s)) | .instr (.avx _ _ (.vpxorq _ _ s))
+  | .instr (.avx _ _ (.vinsertf64x4 _ _ s _))
+  | .instr (.avx _ _ (.vextractf64x4 s _ _)) => avxRmUsesRsp s
   | _ => false
 
 private def inferFnFrame (fn : Sym) (_nonLocal : HashSet Sym) (body : List Directive) :
