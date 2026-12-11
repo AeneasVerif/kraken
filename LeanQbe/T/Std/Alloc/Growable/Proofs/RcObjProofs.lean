@@ -340,7 +340,7 @@ theorem c0_rc_inc_wp (Γ : Env) :
     have ⟨hp0, hsc_ne⟩ : p ≠ 0#64 ∧ isTaggedScalar p ≠ true := not_or.mp hskip
     have hsc_f : isTaggedScalar p = false := Bool.eq_false_iff.mpr hsc_ne
     have hand0 : (p &&& 1#64) = 0#64 := (isTaggedScalar_false_iff_and1_eq p).mp hsc_f
-    rcases hspec with ⟨hdr, R, hm, hQ⟩
+    rcases hspec with ⟨hdr, R, hno, hm, hQ⟩
     change (cell64 p hdr.toWord ⋆ R) m at hm
     have hlow := leanObjHdr_toWord_low32 hdr
     by_cases hrc0 : hdr.rc = 0#32
@@ -356,7 +356,7 @@ theorem c0_rc_inc_wp (Γ : Env) :
         hrc0 ((bv32_setWidth64_eq_zero_iff hdr.rc).mp hz)
       have hinc : hdr.incRc = { hdr with rc := hdr.rc + 1#32 } := by
         unfold LeanObjHdr.incRc
-        simp [beq_false_of_ne hrc0]
+        simp [beq_false_of_ne hrc0, hno]
       sym =>
         fsteps
         tactic =>
@@ -508,11 +508,11 @@ theorem c0_rc_dec_wp (Γ : Env)
           hrc1 ((bv32_setWidth64_eq_one_iff hdr.rc).mp h1)
         have hnexcl : hdr.isExcl = false := by simp [LeanObjHdr.isExcl, beq_false_of_ne hrc1]
         rw [hnexcl] at hbranch
-        rcases hbranch with ⟨hm, hQ⟩
+        rcases hbranch with ⟨hlt, hm, hQ⟩
         change (cell64 p hdr.toWord ⋆ R) m at hm
         have hdec : hdr.decRc = { hdr with rc := hdr.rc - 1#32 } := by
           unfold LeanObjHdr.decRc
-          simp [beq_false_of_ne hrc0]
+          simp [beq_false_of_ne hrc0, hlt]
         sym =>
           fsteps
           tactic =>
@@ -566,31 +566,49 @@ private theorem rcObjsMem_split_mem {β : Type} (R : BytesRep β) (live : AllocM
 
 private theorem rcLiveCell_to_hdr_region {β : Type} (R : BytesRep β) {p : BitVec 64} {cap : Nat}
     {e : RcObjEntry β} {m : Mem 64}
-    (hge : 8 + R.size ≤ cap) (hfit : cap ≤ 2 ^ 64)
+    (hge : rcObjPayOff R + R.size ≤ cap) (hfit : cap ≤ 2 ^ 64)
     (hm : RcLiveCell R p cap e m) :
     (LeanObjHdr.bytesRep.atPtr p e.hdr ⋆ region (p + 8#64) (cap - 8)) m := by
+  have hle8 : 8 ≤ rcObjPayOff R := le_alignUp 8 R.align_pos
   unfold RcLiveCell RcObjCellAt at hm
+  dsimp only at hm
+  have hA : (R.atPtr (p + BitVec.ofNat 64 (rcObjPayOff R)) e.val ⋆
+      (LeanObjHdr.bytesRep.atPtr p e.hdr ⋆ region (p + 8#64) (rcObjPayOff R - 8) ⋆
+        region (p + BitVec.ofNat 64 (rcObjPayOff R + R.size))
+          (cap - (rcObjPayOff R + R.size)))) m :=
+    sep_cast hm (by ac_rfl)
+  have hB : (region (p + BitVec.ofNat 64 (rcObjPayOff R)) R.size ⋆
+      (LeanObjHdr.bytesRep.atPtr p e.hdr ⋆ region (p + 8#64) (rcObjPayOff R - 8) ⋆
+        region (p + BitVec.ofNat 64 (rcObjPayOff R + R.size))
+          (cap - (rcObjPayOff R + R.size)))) m :=
+    sep_mono (P' := region (p + BitVec.ofNat 64 (rcObjPayOff R)) R.size)
+      (fun _ hx => R.atPtr_to_region hx) hA
   have h1 : (LeanObjHdr.bytesRep.atPtr p e.hdr ⋆
-      (region (p + 8#64) R.size ⋆
-        region (p + BitVec.ofNat 64 (8 + R.size)) (cap - (8 + R.size)))) m := by
-    have hA : (R.atPtr (p + 8#64) e.val ⋆
-        (LeanObjHdr.bytesRep.atPtr p e.hdr ⋆
-          region (p + BitVec.ofNat 64 (8 + R.size)) (cap - (8 + R.size)))) m :=
-      sep_cast hm (by ac_rfl)
-    have hB : (region (p + 8#64) R.size ⋆
-        (LeanObjHdr.bytesRep.atPtr p e.hdr ⋆
-          region (p + BitVec.ofNat 64 (8 + R.size)) (cap - (8 + R.size)))) m :=
-      sep_mono (P' := region (p + 8#64) R.size) (fun _ hx => R.atPtr_to_region hx) hA
-    exact sep_cast hB (by ac_rfl)
-  have hadd : p + 8#64 + BitVec.ofNat 64 R.size = p + BitVec.ofNat 64 (8 + R.size) := by
-    rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-  have hmerge :
-      (region (p + 8#64) R.size ⋆
-        region (p + BitVec.ofNat 64 (8 + R.size)) (cap - (8 + R.size))) =
-      region (p + 8#64) (cap - 8) := by
-    rw [← hadd]
+      ((region (p + 8#64) (rcObjPayOff R - 8) ⋆
+          region (p + BitVec.ofNat 64 (rcObjPayOff R)) R.size) ⋆
+        region (p + BitVec.ofNat 64 (rcObjPayOff R + R.size))
+          (cap - (rcObjPayOff R + R.size)))) m :=
+    sep_cast hB (by ac_rfl)
+  have hadd1 : p + 8#64 + BitVec.ofNat 64 (rcObjPayOff R - 8) =
+      p + BitVec.ofNat 64 (rcObjPayOff R) := by
+    rw [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.add_sub_of_le hle8]
+  have hm1 : (region (p + 8#64) (rcObjPayOff R - 8) ⋆
+      region (p + BitVec.ofNat 64 (rcObjPayOff R)) R.size) =
+      region (p + 8#64) (rcObjPayOff R - 8 + R.size) := by
+    rw [← hadd1]
     exact region_merge_eq (by omega) (by omega)
-  rwa [hmerge] at h1
+  rw [hm1] at h1
+  have hadd2 : p + 8#64 + BitVec.ofNat 64 (rcObjPayOff R - 8 + R.size) =
+      p + BitVec.ofNat 64 (rcObjPayOff R + R.size) := by
+    rw [BitVec.add_assoc, ← BitVec.ofNat_add]
+    congr 2; omega
+  have hm2 : (region (p + 8#64) (rcObjPayOff R - 8 + R.size) ⋆
+      region (p + BitVec.ofNat 64 (rcObjPayOff R + R.size))
+        (cap - (rcObjPayOff R + R.size))) =
+      region (p + 8#64) (cap - 8) := by
+    rw [← hadd2]
+    exact region_merge_eq (by omega) (by omega)
+  rwa [hm2] at h1
 
 public section
 
@@ -601,11 +619,10 @@ theorem c0_rc_inc_satisfies_incValSpec {β : Type} (R : BytesRep β) (mh : BitVe
       (Q : Post []) (X : XPost),
     (multiRcOwnedRep R mh).incValSpec xs m Q X →
       Func.wp Γ c0_rc_inc.body xs m Q X := by
-  rintro ⟨p, ⟨⟩⟩ m Q X ⟨H, a, Rfr, hwf, hm, hQ⟩
-  dsimp only [multiRcOwnedRep, rcObjRefOwnedRep] at hwf hm hQ ⊢
-  have hpa : p = a := by
-    have h1 : (pureSep (p = a) ⋆ (MultiRcHeapInv R mh H ⋆ Rfr)) m := sep_cast hm (by ac_rfl)
-    exact (sep_pure_l.mp h1).1
+  rintro ⟨p, ⟨⟩⟩ m Q X ⟨H, a, Rfr, hwf, hshareWf, hm, hQ⟩
+  dsimp only [multiRcOwnedRep, rcObjRefOwnedRep] at hwf hshareWf hm hQ ⊢
+  have hpa : p = a :=
+    rcObjRefArgPred_eq (F := MultiRcHeapInv R mh H ⋆ Rfr) (sep_cast hm (by ac_rfl))
   subst hpa
   apply c0_rc_inc_wp Γ
   dsimp only [c0RcIncSpec]
@@ -613,6 +630,7 @@ theorem c0_rc_inc_satisfies_incValSpec {β : Type} (R : BytesRep β) (mh : BitVe
   · rw [ite_eq_left hskip]
     apply hQ H m
     · rw [ite_eq_left hskip]
+    · exact hwf
     · exact hm
   · rw [ite_eq_right hskip]
     have ⟨hp0, hsc_ne⟩ : p ≠ 0#64 ∧ isTaggedScalar p ≠ true := not_or.mp hskip
@@ -620,7 +638,8 @@ theorem c0_rc_inc_satisfies_incValSpec {β : Type} (R : BytesRep β) (mh : BitVe
     rcases hwf with rfl | hsc | ⟨e, hHp, hno⟩
     · exact absurd rfl hp0
     · exact absurd hsc hsc_ne
-    · have hm_inv : (MultiRcHeapInv R mh H ⋆ (pureSep (p = p) ⋆ Rfr)) m := sep_cast hm (by ac_rfl)
+    · have hm_inv : (MultiRcHeapInv R mh H ⋆ (rcObjRefArgPred (p, ()) p ⋆ Rfr)) m :=
+        sep_cast hm (by ac_rfl)
       rcases sep_ex_l.mp hm_inv with ⟨regs, hm1⟩
       rcases sep_ex_l.mp hm1 with ⟨live, hm1⟩
       rcases sep_ex_l.mp hm1 with ⟨addrs, hm1⟩
@@ -633,13 +652,16 @@ theorem c0_rc_inc_satisfies_incValSpec {β : Type} (R : BytesRep β) (mh : BitVe
       have hsplit := rcObjsMem_split_mem R live H hnd hp_mem hLp hHp
       rw [hsplit] at hm1
       unfold RcLiveCell RcObjCellAt at hm1
+      dsimp only at hm1
       refine ⟨e.hdr,
-        R.atPtr (p + 8#64) e.val ⋆
-        region (p + BitVec.ofNat 64 (8 + R.size)) (cap - (8 + R.size)) ⋆
+        region (p + 8#64) (rcObjPayOff R - 8) ⋆
+        R.atPtr (p + BitVec.ofNat 64 (rcObjPayOff R)) e.val ⋆
+        region (p + BitVec.ofNat 64 (rcObjPayOff R + R.size))
+          (cap - (rcObjPayOff R + R.size)) ⋆
         MultiHeapInv mh regs live ⋆
         rcObjsMem R live H (addrs.erase p) ⋆
-        pureSep (p = p) ⋆ Rfr,
-        sep_cast hm1 (by ac_rfl), ?_⟩
+        rcObjRefArgPred (p, ()) p ⋆ Rfr,
+        hno, sep_cast hm1 (by ac_rfl), ?_⟩
       intro m' hm'
       let H' := H.incAt p
       have hH'_eq : H' = H.insert p { e with hdr := e.hdr.incRc } := by
@@ -658,15 +680,16 @@ theorem c0_rc_inc_satisfies_incValSpec {β : Type} (R : BytesRep β) (mh : BitVe
         · subst hqp; exact ⟨fun _ => hp_mem, fun _ => ⟨_, hH'_p⟩⟩
         · rw [hH'_eq, RcObjHeap.insert_ne _ hqp]; exact hdomH q
       have hsplit' := rcObjsMem_split_mem R live H' hnd hp_mem hLp hH'_p
-      have hm'_rc : (MultiRcHeapInv R mh H' ⋆ (pureSep (p = p) ⋆ Rfr)) m' := by
+      have hm'_rc : (MultiRcHeapInv R mh H' ⋆ (rcObjRefArgPred (p, ()) p ⋆ Rfr)) m' := by
         refine sep_ex_l.mpr ⟨regs, sep_ex_l.mpr ⟨live, sep_ex_l.mpr ⟨addrs,
           sep_pure_l.mpr ⟨hnd, sep_pure_l.mpr ⟨hdomH', sep_pure_l.mpr ⟨hdomL,
           sep_pure_l.mpr ⟨hbnd, ?_⟩⟩⟩⟩⟩⟩⟩
         rw [hsplit']
         unfold RcLiveCell RcObjCellAt
+        dsimp only
         rw [← hcongr]
         exact sep_cast hm' (by ac_rfl)
-      exact hQ H' m' hshare (sep_cast hm'_rc (by ac_rfl))
+      exact hQ H' m' hshare (hshareWf H' hshare) (sep_cast hm'_rc (by ac_rfl))
 
 /-- Direct `Logic.Rep.RcOwned` bridge: `c0_rc_is_exclusive` matches `(multiRcOwnedRep R mh).isExcl`
 on `MultiRcHeapInv R mh H`. -/
@@ -707,9 +730,12 @@ theorem c0_rc_is_exclusive_matches_isExcl {β : Type} (R : BytesRep β) (mh p : 
       obtain ⟨cap, hLp⟩ := (hdomL p).mpr hp_mem
       rw [rcObjsMem_split_mem R live H hnd hp_mem hLp hHp] at hm1
       unfold RcLiveCell RcObjCellAt at hm1
+      dsimp only at hm1
       refine ⟨e.hdr,
-        R.atPtr (p + 8#64) e.val ⋆
-        region (p + BitVec.ofNat 64 (8 + R.size)) (cap - (8 + R.size)) ⋆
+        region (p + 8#64) (rcObjPayOff R - 8) ⋆
+        R.atPtr (p + BitVec.ofNat 64 (rcObjPayOff R)) e.val ⋆
+        region (p + BitVec.ofNat 64 (rcObjPayOff R + R.size))
+          (cap - (rcObjPayOff R + R.size)) ⋆
         MultiHeapInv mh regs live ⋆
         rcObjsMem R live H (addrs.erase p) ⋆ F,
         sep_cast hm1 (by ac_rfl), ?_⟩
@@ -754,10 +780,11 @@ theorem c0_rc_dec_advances_dropRel {β : Type} (R : BytesRep β) (mh p : BitVec 
   · rw [ite_eq_right hskip]
     have ⟨hp0, hsc_ne⟩ : p ≠ 0#64 ∧ isTaggedScalar p ≠ true := not_or.mp hskip
     have hsc_f : isTaggedScalar p = false := Bool.eq_false_iff.mpr hsc_ne
-    rcases hwf with rfl | hsc | ⟨e, hHp, _⟩
+    rcases hwf with rfl | hsc | ⟨e, hHp, hno⟩
     · exact absurd rfl hp0
     · exact absurd hsc hsc_ne
-    · rcases sep_ex_l.mp hm with ⟨regs, hm1⟩
+    · have hle8 : 8 ≤ rcObjPayOff R := le_alignUp 8 R.align_pos
+      rcases sep_ex_l.mp hm with ⟨regs, hm1⟩
       rcases sep_ex_l.mp hm1 with ⟨live, hm1⟩
       rcases sep_ex_l.mp hm1 with ⟨addrs, hm1⟩
       rcases sep_pure_l.mp hm1 with ⟨hnd, hm1⟩
@@ -773,19 +800,23 @@ theorem c0_rc_dec_advances_dropRel {β : Type} (R : BytesRep β) (mh p : BitVec 
       · cases hex : e.hdr.isExcl
         · -- Shared (`rc > 1`): header decremented in place, typed `R.atPtr` & `live` unchanged!
           unfold RcLiveCell RcObjCellAt at hm1
+          dsimp only at hm1
           refine ⟨e.hdr,
-            R.atPtr (p + 8#64) e.val ⋆
-            region (p + BitVec.ofNat 64 (8 + R.size)) (cap - (8 + R.size)) ⋆
+            region (p + 8#64) (rcObjPayOff R - 8) ⋆
+            R.atPtr (p + BitVec.ofNat 64 (rcObjPayOff R)) e.val ⋆
+            region (p + BitVec.ofNat 64 (rcObjPayOff R + R.size))
+              (cap - (rcObjPayOff R + R.size)) ⋆
             MultiHeapInv mh regs live ⋆
             rcObjsMem R live H (addrs.erase p) ⋆ F, ?_⟩
           simp only [hpers, hex, Bool.false_eq_true, ↓reduceIte]
-          refine ⟨sep_cast hm1 (by ac_rfl), fun m' hm' => ?_⟩
+          have hlt31 : e.hdr.rc.toNat < 2 ^ 31 := by omega
+          refine ⟨hlt31, sep_cast hm1 (by ac_rfl), fun m' hm' => ?_⟩
           let H' := H.insert p { e with hdr := e.hdr.decRc }
           have hdrop : (multiRcOwnedRep R mh).dropRel H p H' := by
             dsimp only [multiRcOwnedRep, rcObjRefOwnedRep]
             rw [ite_eq_right (by simp [hp0, hsc_f])]
             dsimp only [RcObjHeap.decAt]
-            rw [hHp]; simp [hpers, hex, H']
+            rw [hHp]; simp [hpers, hex, hlt31, H']
           have hH'_p : H' p = some { e with hdr := e.hdr.decRc } := RcObjHeap.insert_self H p _
           have hcongr : rcObjsMem R live H (addrs.erase p) =
               rcObjsMem R live H' (addrs.erase p) :=
@@ -802,6 +833,7 @@ theorem c0_rc_dec_advances_dropRel {β : Type} (R : BytesRep β) (mh p : BitVec 
               sep_pure_l.mpr ⟨hbnd, ?_⟩⟩⟩⟩⟩⟩⟩
             rw [rcObjsMem_split_mem R live H' hnd hp_mem hLp hH'_p]
             unfold RcLiveCell RcObjCellAt
+            dsimp only
             rw [← hcongr]
             exact sep_cast hm' (by ac_rfl)
           refine hQ 0#32 H' m' hdrop ?_ hm'_rc
@@ -854,7 +886,8 @@ theorem c0_rc_dec_advances_dropRel {β : Type} (R : BytesRep β) (mh p : BitVec 
             · simp only [live', AllocMap.erase_ne _ hqp, addrs', List.mem_erase_of_ne hqp]
               exact hdomL q
           have hbnd' : ∀ q c, live' q = some c →
-              q ≠ 0#64 ∧ q.toNat % 16 = 0 ∧ 8 + R.size ≤ c ∧ c ≤ 2 ^ 64 ∧ q.toNat + c < 2 ^ 64 := by
+              q ≠ 0#64 ∧ q.toNat % 16 = 0 ∧ rcObjPayOff R + R.size ≤ c ∧
+              c ≤ 2 ^ 64 ∧ q.toNat + c < 2 ^ 64 := by
             intro q c hq
             by_cases hqp : q = p
             · subst hqp; simp [live'] at hq
@@ -868,9 +901,12 @@ theorem c0_rc_dec_advances_dropRel {β : Type} (R : BytesRep β) (mh p : BitVec 
           exact hQ 1#32 H' m' hdrop ⟨fun _ => ⟨hp0, hsc_f, e, hHp, hex⟩, fun _ => rfl⟩ hm'_rc
       · -- Persistent (`rc = 0`): read-only no-op preserving typed `R.atPtr`!
         unfold RcLiveCell RcObjCellAt at hm1
+        dsimp only at hm1
         refine ⟨e.hdr,
-          R.atPtr (p + 8#64) e.val ⋆
-          region (p + BitVec.ofNat 64 (8 + R.size)) (cap - (8 + R.size)) ⋆
+          region (p + 8#64) (rcObjPayOff R - 8) ⋆
+          R.atPtr (p + BitVec.ofNat 64 (rcObjPayOff R)) e.val ⋆
+          region (p + BitVec.ofNat 64 (rcObjPayOff R + R.size))
+            (cap - (rcObjPayOff R + R.size)) ⋆
           MultiHeapInv mh regs live ⋆
           rcObjsMem R live H (addrs.erase p) ⋆ F, ?_⟩
         simp only [hpers, ↓reduceIte]
@@ -902,7 +938,7 @@ theorem multiRcHeapInv_of_empty {β : Type} (R : BytesRep β) {mh : BitVec 64}
   rwa [sep_emp]
 
 /-- Insert a freshly allocated exclusive constructor object (`rc = 1`) with initialized payload
-`R.atPtr (p + 8#64) v` into `MultiRcHeapInv R mh H`. -/
+`R.atPtr (p + BitVec.ofNat 64 (rcObjPayOff R)) v` into `MultiRcHeapInv R mh H`. -/
 theorem multiRcHeapInv_insert_fresh {β : Type} (R : BytesRep β) {mh p : BitVec 64}
     {regs : List RegionEntry} {live : AllocMap} {addrs : List (BitVec 64)} {H : RcObjHeap β}
     {cap : Nat} {hdr : LeanObjHdr} {v : β} {F : Mem 64 → Prop} {m : Mem 64}
@@ -910,15 +946,18 @@ theorem multiRcHeapInv_insert_fresh {β : Type} (R : BytesRep β) {mh p : BitVec
     (hdomH : ∀ q, (∃ e, H q = some e) ↔ q ∈ addrs)
     (hdomL : ∀ q, (∃ c, live q = some c) ↔ q ∈ addrs)
     (hbnd : ∀ q c, live q = some c →
-      q ≠ 0#64 ∧ q.toNat % 16 = 0 ∧ 8 + R.size ≤ c ∧ c ≤ 2 ^ 64 ∧ q.toNat + c < 2 ^ 64)
+      q ≠ 0#64 ∧ q.toNat % 16 = 0 ∧ rcObjPayOff R + R.size ≤ c ∧
+      c ≤ 2 ^ 64 ∧ q.toNat + c < 2 ^ 64)
     (hp_ne : p ≠ 0#64) (hp_al : p.toNat % 16 = 0)
-    (hcap_ge : 8 + R.size ≤ cap) (hcap_fit : p.toNat + cap < 2 ^ 64)
+    (hcap_ge : rcObjPayOff R + R.size ≤ cap) (hcap_fit : p.toNat + cap < 2 ^ 64)
     (hfresh : live p = none)
     (hm : (MultiHeapInv mh regs (live.insert p cap) ⋆
            rcObjsMem R live H addrs ⋆
            LeanObjHdr.bytesRep.atPtr p hdr ⋆
-           R.atPtr (p + 8#64) v ⋆
-           region (p + BitVec.ofNat 64 (8 + R.size)) (cap - (8 + R.size)) ⋆ F) m) :
+           region (p + 8#64) (rcObjPayOff R - 8) ⋆
+           R.atPtr (p + BitVec.ofNat 64 (rcObjPayOff R)) v ⋆
+           region (p + BitVec.ofNat 64 (rcObjPayOff R + R.size))
+             (cap - (rcObjPayOff R + R.size)) ⋆ F) m) :
     (MultiRcHeapInv R mh (H.insert p { hdr := hdr, val := v }) ⋆ F) m := by
   have hp_not_mem : p ∉ addrs := fun hmem => by
     obtain ⟨c, hc⟩ := (hdomL p).mpr hmem
@@ -950,20 +989,21 @@ theorem multiRcHeapInv_insert_fresh {β : Type} (R : BytesRep β) {mh p : BitVec
         exact hbnd q c hqc, ?_⟩⟩⟩⟩⟩⟩⟩
   simp only [rcObjsMem, live', AllocMap.insert_self, RcObjHeap.insert_self]
   unfold RcLiveCell RcObjCellAt
+  dsimp only
   rw [← hcongr]
   exact sep_cast hm (by ac_rfl)
 
 /-- FBIP / COW in-place exclusive payload update on `MultiRcHeapInv R mh H`:
-extracts `R.atPtr (p + 8#64) e.val` for an exclusive object `(multiRcOwnedRep R mh).isExcl H p`
-and re-wraps updated `R.atPtr (p + 8#64) v'` into `MultiRcHeapInv R mh (H.setVal p v')`! -/
+extracts `R.atPtr (p + BitVec.ofNat 64 (rcObjPayOff R)) e.val` for an exclusive object and
+re-wraps updated `v'` into `MultiRcHeapInv R mh (H.setVal p v')`! -/
 theorem multiRcHeapInv_cow_update {β : Type} (R : BytesRep β) {mh p : BitVec 64}
     {H : RcObjHeap β} {e : RcObjEntry β} {F : Mem 64 → Prop} {m : Mem 64}
     (hHp : H p = some e)
     (hm : (MultiRcHeapInv R mh H ⋆ F) m) :
     ∃ (G : Mem 64 → Prop),
-      (R.atPtr (p + 8#64) e.val ⋆ G) m ∧
+      (R.atPtr (p + BitVec.ofNat 64 (rcObjPayOff R)) e.val ⋆ G) m ∧
       ∀ (v' : β) (m' : Mem 64),
-        (R.atPtr (p + 8#64) v' ⋆ G) m' →
+        (R.atPtr (p + BitVec.ofNat 64 (rcObjPayOff R)) v' ⋆ G) m' →
         (MultiRcHeapInv R mh (H.setVal p v') ⋆ F) m' := by
   rcases sep_ex_l.mp hm with ⟨regs, hm1⟩
   rcases sep_ex_l.mp hm1 with ⟨live, hm1⟩
@@ -976,8 +1016,11 @@ theorem multiRcHeapInv_cow_update {β : Type} (R : BytesRep β) {mh p : BitVec 6
   obtain ⟨cap, hLp⟩ := (hdomL p).mpr hp_mem
   rw [rcObjsMem_split_mem R live H hnd hp_mem hLp hHp] at hm1
   unfold RcLiveCell RcObjCellAt at hm1
+  dsimp only at hm1
   refine ⟨LeanObjHdr.bytesRep.atPtr p e.hdr ⋆
-    region (p + BitVec.ofNat 64 (8 + R.size)) (cap - (8 + R.size)) ⋆
+    region (p + 8#64) (rcObjPayOff R - 8) ⋆
+    region (p + BitVec.ofNat 64 (rcObjPayOff R + R.size))
+      (cap - (rcObjPayOff R + R.size)) ⋆
     MultiHeapInv mh regs live ⋆
     rcObjsMem R live H (addrs.erase p) ⋆ F,
     sep_cast hm1 (by ac_rfl), ?_⟩
@@ -1000,6 +1043,7 @@ theorem multiRcHeapInv_cow_update {β : Type} (R : BytesRep β) {mh p : BitVec 6
     sep_pure_l.mpr ⟨hbnd, ?_⟩⟩⟩⟩⟩⟩⟩
   rw [rcObjsMem_split_mem R live H' hnd hp_mem hLp hH'_p]
   unfold RcLiveCell RcObjCellAt
+  dsimp only
   rw [← hcongr]
   exact sep_cast hm' (by ac_rfl)
 

@@ -50,11 +50,13 @@ def mkCtorHdr (tag numObjs scalarSz : BitVec 32) : LeanObjHdr :=
     other := numObjs.setWidth 8
     tag := tag.setWidth 8 }
 
-/-- Spatial footprint of one live leaf RC object of allocated capacity `cap ≥ 8 + R.size`,
-pairing `RcObjCellAt R p e` with alignment slack `region (p + 8 + R.size) (cap - 8 - R.size)`. -/
+/-- Spatial footprint of one live leaf RC object of allocated capacity
+`cap ≥ rcObjPayOff R + R.size`, pairing `RcObjCellAt R p e` with tail slack
+`region (p + rcObjPayOff R + R.size) (cap - ...)`. -/
 def RcLiveCell {β : Type} (R : BytesRep β) (p : BitVec 64) (cap : Nat) (e : RcObjEntry β) :
     Mem 64 → Prop :=
-  RcObjCellAt R p e ⋆ region (p + BitVec.ofNat 64 (8 + R.size)) (cap - (8 + R.size))
+  let endOff := rcObjPayOff R + R.size
+  RcObjCellAt R p e ⋆ region (p + BitVec.ofNat 64 endOff) (cap - endOff)
 
 /-- Iterated separating conjunction of all live RC objects in `addrs` matching `H` and `live`. -/
 def rcObjsMem {β : Type} (R : BytesRep β) (live : AllocMap) (H : RcObjHeap β) :
@@ -77,7 +79,8 @@ def MultiRcHeapInv {β : Type} (R : BytesRep β) (mh : BitVec 64) (H : RcObjHeap
       (∀ p, (∃ e, H p = some e) ↔ p ∈ addrs) ∧
       (∀ p, (∃ c, live p = some c) ↔ p ∈ addrs) ∧
       (∀ p c, live p = some c →
-        p ≠ 0#64 ∧ p.toNat % 16 = 0 ∧ 8 + R.size ≤ c ∧ c ≤ 2 ^ 64 ∧ p.toNat + c < 2 ^ 64) ∧
+        p ≠ 0#64 ∧ p.toNat % 16 = 0 ∧ rcObjPayOff R + R.size ≤ c ∧
+        c ≤ 2 ^ 64 ∧ p.toNat + c < 2 ^ 64) ∧
       (MultiHeapInv mh regs live ⋆ rcObjsMem R live H addrs) m
 
 /-- Concrete `Logic.Rep.RcOwnedRep (BitVec 64) (RcObjHeap β)` backed by `C0MultiHeap`! -/
@@ -117,6 +120,7 @@ def c0RcIncSpec : Spec [i64] [] :=
       Q () m
     else
       ∃ (hdr : LeanObjHdr) (R : Mem 64 → Prop),
+        hdr.rc.toNat + 1 < 2 ^ 31 ∧
         (LeanObjHdr.bytesRep.atPtr p hdr ⋆ R) m ∧
         ∀ m', (LeanObjHdr.bytesRep.atPtr p hdr.incRc ⋆ R) m' → Q () m'
 
@@ -169,6 +173,7 @@ def c0RcDecSpec : Spec [i64, i64] [i32] :=
             ∀ regs' m', SameRegionsGeom regs regs' →
               (MultiHeapInv mh regs' (live.erase p) ⋆ R) m' → Q (1#32, ()) m'
         else
+          hdr.rc.toNat < 2 ^ 31 ∧
           (LeanObjHdr.bytesRep.atPtr p hdr ⋆ R) m ∧
           ∀ m', (LeanObjHdr.bytesRep.atPtr p hdr.decRc ⋆ R) m' → Q (0#32, ()) m'
 

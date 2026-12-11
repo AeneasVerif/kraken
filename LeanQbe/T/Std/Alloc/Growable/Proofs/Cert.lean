@@ -991,7 +991,7 @@ theorem nv_rc_lifecycle_zero_leak :
   have hpers_pers : persHdr.isPersistent = true := by decide
   apply c0_rc_inc_sound; dsimp only [c0RcIncSpec]; rw [ite_eq_right hp_nsc]
   refine ⟨persHdr, MultiHeapInv 0x0800#64 [r0] AllocMap.empty ⋆ Rslack,
-    sep_cast hm2 (by ac_rfl), fun m2d hm2d => ?_⟩
+    by decide, sep_cast hm2 (by ac_rfl), fun m2d hm2d => ?_⟩
   rw [hpers_inc] at hm2d
   apply c0_rc_is_exclusive_sound; dsimp only [c0RcIsExclusiveSpec]; rw [ite_eq_right hp_nsc]
   refine ⟨persHdr, MultiHeapInv 0x0800#64 [r0] AllocMap.empty ⋆ Rslack, hm2d, ?_⟩
@@ -1029,8 +1029,8 @@ theorem nv_rc_lifecycle_zero_leak :
   -- Step 6: `c0_rc_inc(p)` -> `rc = 2` (`h2`)
   apply c0_rc_inc_sound; dsimp only [c0RcIncSpec]; rw [ite_eq_right hp_nskip]
   refine ⟨h1, MultiHeapInv 0x0800#64 regs1 L1 ⋆ region (p + 8#64) (cap1 - 8) ⋆
-    LeanObjHdr.bytesRep.atPtr 0x20000#64 persHdr ⋆ Rslack, sep_cast hm3 (by ac_rfl),
-    fun m5 hm5 => ?_⟩
+    LeanObjHdr.bytesRep.atPtr 0x20000#64 persHdr ⋆ Rslack, by decide,
+    sep_cast hm3 (by ac_rfl), fun m5 hm5 => ?_⟩
   -- Step 7: `c0_rc_is_exclusive(p) = 0#32` (shared!)
   apply c0_rc_is_exclusive_sound; dsimp only [c0RcIsExclusiveSpec]; rw [ite_eq_right hp_nskip]
   refine ⟨h2, MultiHeapInv 0x0800#64 regs1 L1 ⋆ region (p + 8#64) (cap1 - 8) ⋆
@@ -1042,7 +1042,7 @@ theorem nv_rc_lifecycle_zero_leak :
   refine ⟨h2, MultiHeapInv 0x0800#64 regs1 L1 ⋆ region (p + 8#64) (cap1 - 8) ⋆
     LeanObjHdr.bytesRep.atPtr 0x20000#64 persHdr ⋆ Rslack, ?_⟩
   rw [hh2_pers, hh2_ex]; simp only [Bool.false_eq_true, ↓reduceIte]
-  refine ⟨hm5, fun m7 hm7 => ⟨trivial, ?_⟩⟩
+  refine ⟨by decide, hm5, fun m7 hm7 => ⟨trivial, ?_⟩⟩
   rw [hh2_dec] at hm7
   -- Step 9: `c0_rc_is_exclusive(p) = 1#32` (exclusive again — ready for FBIP/COW!)
   apply c0_rc_is_exclusive_sound; dsimp only [c0RcIsExclusiveSpec]; rw [ite_eq_right hp_nskip]

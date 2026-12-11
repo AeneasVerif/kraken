@@ -422,7 +422,7 @@ private theorem m4a_growable_rc_native_wp (Γ : Env)
                     change if obj = 0#64 ∨ isTaggedScalar obj = true then _ else _
                     rw [ite_eq_right hobj_nskip]
                     refine ⟨hdr1, LeanObjHdr.bytesRep.atPtr pers persHdr ⋆
-                      mheapMem arena st ⋆ Rrest, ?_, fun m3 hm3 => ?_⟩
+                      mheapMem arena st ⋆ Rrest, by decide, ?_, fun m3 hm3 => ?_⟩
                     · change (cell64 obj hdr1.toWord ⋆
                         (cell64 pers persHdr.toWord ⋆ mheapMem arena st ⋆ Rrest)) _
                       dsimp only [obj, pers]; rw [← hhdr1_wd, ← hpers_wd]; framecalc using hm2
@@ -445,7 +445,7 @@ private theorem m4a_growable_rc_native_wp (Γ : Env)
                               change if pers = 0#64 ∨ isTaggedScalar pers = true then _ else _
                               rw [ite_eq_right hpers_nskip]
                               refine ⟨persHdr, LeanObjHdr.bytesRep.atPtr obj hdr2 ⋆
-                                mheapMem arena st ⋆ Rrest,
+                                mheapMem arena st ⋆ Rrest, by decide,
                                 sep_cast hm3 (by dsimp only [obj, pers, hdr2]; ac_rfl),
                                 fun m4 hm4 => ?_⟩
                               rw [show persHdr.incRc = persHdr by decide] at hm4
