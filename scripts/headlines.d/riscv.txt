@@ -1,11 +1,7 @@
 # One per line: <module to import> <fully qualified constant>.
 # RISC-V: Kraken.RISCV byte semantics & codec (M1), LeanQbe.T.Rv32 compiler & oracle (M2),
 # Bao1x/Verify/KrakenRefines datapath, pipeline, cache, M2 fabric, and Connection Theorems 2A & 2B (M3),
-# plus Kraken.RISCV constant-time leakage & theory (CT-1).
-# Note: CT-3A (`LeanQbe.T.Rv32.CtCompileProof`: `compileRv32_byteSemCT_sound_framed`,
-# `compileRv32_preserves_isSmoothCT`, `ctMemEqual32_byteIsConstantTimeAt`) currently transitively
-# reaches `partial` decl `_private.Init.Data.Format.Basic.0.Std.Format.be`, so it is withheld here
-# until that `.lean` dependency is cleaned up and audited by `audit_axioms --strict-std3`.
+# plus Kraken.RISCV constant-time leakage & theory (CT-1) and RV32IM CT compiler soundness (CT-3A).
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.Baochip1xRefinesKraken LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.baochip1xQuartz_sound_of_kraken_eventually
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.Baochip1xRefinesKraken LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.baochip1xSilicon_sound_of_kraken_eventually
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.CoreRefinesKraken LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.bao1xCore_sound_of_kraken_eventually
@@ -39,3 +35,6 @@ Kraken.RISCV.CT Kraken.RISCV.CT.IsConstantTimeAt.noninterference_operational_tot
 Kraken.RISCV.CTByteSem Kraken.RISCV.CT.ByteIsConstantTimeAt.noninterference_operational_total
 Kraken.RISCV.CTByteSem Kraken.RISCV.CT.byteStepsCT_lockstep_deltas
 Kraken.RISCV.CTTheory Kraken.RISCV.CT.Theory.theorem_4_3
+LeanQbe.T.Rv32.CtCompileProof LeanQbe.T.Rv32.compileRv32_byteSemCT_sound_framed
+LeanQbe.T.Rv32.CtCompileProof LeanQbe.T.Rv32.compileRv32_preserves_isSmoothCT
+LeanQbe.T.Rv32.CtCompileProof LeanQbe.T.Rv32.ctMemEqual32_byteIsConstantTimeAt
