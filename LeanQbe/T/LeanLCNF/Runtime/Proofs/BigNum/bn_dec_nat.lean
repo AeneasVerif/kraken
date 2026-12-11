@@ -4,8 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_dec_nat
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt.lcnf_dec_ref_cold
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
 public import LeanQbe.T.LeanLCNF.LcnfC0BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.LimbHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap

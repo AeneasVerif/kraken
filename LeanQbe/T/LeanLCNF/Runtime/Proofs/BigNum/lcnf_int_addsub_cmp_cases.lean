@@ -4,12 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.Base
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_int_from_limbs
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_add
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_sub
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_cmp
-public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2eHelpers
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2cHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.LimbHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
@@ -49,20 +45,20 @@ public theorem l2e_trimLenLoop_of_le {xs : List (BitVec 64)} {n : Nat}
   exact htr.symm
 
 public theorem l2e_cmpResult64Int_eq_zero {a b : Int} :
-    l2e_cmpResult64Int a b = 0#64 ↔ a = b := by
-  unfold l2e_cmpResult64Int
+    cmpResult64Int a b = 0#64 ↔ a = b := by
+  unfold cmpResult64Int
   by_cases h1 : a < b <;> by_cases h2 : a = b <;> simp [h1, h2] <;>
     first | decide | omega
 
 public theorem l2e_cmpResult64Int_slt_zero {a b : Int} :
-    BitVec.slt (l2e_cmpResult64Int a b) 0#64 = true ↔ a < b := by
-  unfold l2e_cmpResult64Int
+    BitVec.slt (cmpResult64Int a b) 0#64 = true ↔ a < b := by
+  unfold cmpResult64Int
   by_cases h1 : a < b <;> by_cases h2 : a = b <;> simp [h1, h2] <;>
     first | decide | omega
 
 public theorem l2e_cmpResult64Int_sle_zero {a b : Int} :
-    BitVec.sle (l2e_cmpResult64Int a b) 0#64 = true ↔ a ≤ b := by
-  unfold l2e_cmpResult64Int
+    BitVec.sle (cmpResult64Int a b) 0#64 = true ↔ a ≤ b := by
+  unfold cmpResult64Int
   by_cases h1 : a < b <;> by_cases h2 : a = b <;> simp [h1, h2] <;>
     first | decide | omega
 
@@ -109,7 +105,7 @@ public theorem addsub_finish_hk {rt op scr : BitVec 64} {st st' : RtC0State}
       lcnfHeap objs' ⋆ R) m') :
     Q (res, ()) m' := by
   apply hk res st' (sA' ++ sB' ++ sOut') objs' m' hpm hrem
-    (l2e_bigNumRtWf_with_state_len hwf hb' hscr_eq) hres
+    (BigNumRtWf.with_state_len hwf hb' hscr_eq) hres
   have hj := array64_join3 scr sA' sB' sOut'
     (limbLenNat aVal.natAbs) (limbLenNat bVal.natAbs) hsA hsB
   unfold bigNumRtInv
@@ -136,7 +132,7 @@ public theorem addsub_call_from_limbs_ret {Γ : Env}
     wp Γ Q X (.call (as := [i64, i64, i64, i64]) (bs := [i64]) "bn_int_from_limbs"
       (Arg.var rt, Arg.var negVal, Arg.var buf, Arg.var (BitVec.ofNat 64 n), ())
       fun p => Expr.ret (Arg.var p.fst, ())) m := by
-  apply l2e_int_bn_int_from_limbs_call_wp hIntFromLimbs hn_lt hn_le hn_max hb htrim
+  apply bn_int_from_limbs_call_wp hIntFromLimbs hn_lt hn_le hn_max hb htrim
     (by dsimp only [Arg.val]; exact hval) halloc hm
   intro res st' objs' m' hpm hrem hb' hrep' hpres' hm'
   sym =>
@@ -231,7 +227,7 @@ public theorem addsub_add_call_ret {Γ : Env}
   have hmA : (array64 scr sA' ⋆ array64 (scr + BitVec.ofNat 64 (8 * na)) sB' ⋆
       array64 (scr + BitVec.ofNat 64 (8 * (na + nb))) sOut ⋆
       (rtC0Inv rt st ⋆ lcnfHeap objs ⋆ F)) m := by framecalc
-  apply l2e_bn_add_call_wp hAdd (by omega) (by omega) (by omega) (by omega) hmA
+  apply bn_add_call_wp _ hAdd (by omega) (by omega) (by omega) (by omega) hmA
   intro sOut' m1 sum tn1 hsOut'_len htn_le hsOut'_val hm1
   dsimp only [sum, tn1] at htn_le hsOut'_val ⊢
   have htkA : sA'.take na = sA' := List.take_of_length_le (by omega)
@@ -309,7 +305,7 @@ public theorem addsub_sub_call_ret {Γ : Env}
     rw [hnx_bv, hny_bv, List.take_of_length_le (by omega), List.take_of_length_le (by omega),
       hx_val, hy_val]
     omega
-  apply l2e_bn_sub_call_wp hSub (by omega) (by omega) (by omega) hle_limbs hmS
+  apply bn_sub_call_wp _ hSub (by omega) (by omega) (by omega) hle_limbs hmS
   intro outXs' m1 diff tn1 houtXs'_len htn_le houtXs'_val hm1
   dsimp only [diff, tn1] at htn_le houtXs'_val ⊢
   have htkX : xXs.take nx = xXs := List.take_of_length_le (by omega)
@@ -464,7 +460,7 @@ public theorem addsub_opp_bn_cmp_branch_wp {Γ : Env}
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   have hnb_bv : (BitVec.ofNat 64 nb).toNat = nb := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  apply l2e_bn_cmp_call_wp hCmp (by omega) (by omega) hmCmp
+  apply bn_cmp_call_wp _ hCmp (by omega) (by omega) hmCmp
   rw [hna_bv, hnb_bv, List.take_of_length_le (by omega),
     List.take_of_length_le (by omega), ha_val, hb_val]
   dsimp only
@@ -481,7 +477,7 @@ public theorem addsub_opp_bn_cmp_branch_wp {Γ : Env}
     · tactic =>
         have hgt_c : BitVec.slt 0#64 (cmpResult64 aVal.natAbs bEff.natAbs) = true := ‹_›
         have hgt : bEff.natAbs < aVal.natAbs := l2e_cmpResult64_sgt_zero.mp hgt_c
-        have hs := l2e_int_add_opp_sign_gt ha_nz hb_nz rfl rfl hne_sign hgt
+        have hs := int_add_opp_sign_gt ha_nz hb_nz rfl rfl hne_sign hgt
         apply addsub_sub_call_ret hSub hIntFromLimbs hgt ha_len ha_val hb_len hb_val
           (by omega) ha_lt hb_lt hs.1 hs.2.2 (by by_cases h : aVal < 0 <;> simp [h])
           hz_max halloc hwf_b hm
@@ -502,7 +498,7 @@ public theorem addsub_opp_bn_cmp_branch_wp {Γ : Env}
         have hneq_abs : aVal.natAbs ≠ bEff.natAbs :=
           fun h => hne0 (l2e_cmpResult64_eq_zero.mpr h)
         have hgt : aVal.natAbs < bEff.natAbs := by omega
-        have hs := l2e_int_add_opp_sign_gt hb_nz ha_nz
+        have hs := int_add_opp_sign_gt hb_nz ha_nz
           rfl rfl (fun h => hne_sign h.symm) hgt
         have hcomm : bEff + aVal = aVal + bEff := by omega
         have hmSwap : (rtC0Inv rt st ⋆ array64 (scr + BitVec.ofNat 64 (8 * na)) sB' ⋆
@@ -586,26 +582,26 @@ public theorem addsub_cmp_eval_branch_wp {Γ : Env}
                 fun p => Expr.jump Js.fst (Arg.var p.fst, ()))
               (Expr.jump Js.fst (Arg.var p.fst, ())))) m := by
   refine wp_join_group (fun p m' =>
-    p = (l2e_cmpResult64Int aVal bVal, ()) ∧ m' = m) ?_ ?_
+    p = (cmpResult64Int aVal bVal, ()) ∧ m' = m) ?_ ?_
   · intro Jc p mc ⟨hpc, hmc⟩; subst hpc; rw [hmc]
     sym =>
       fsteps
       · tactic =>
           have h10 : op.toNat = 10 := by rw [‹op = BitVec.ofNat 64 10›]; decide
-          have hceq : l2e_cmpResult64Int aVal bVal = 0#64 := ‹_›
+          have hceq : cmpResult64Int aVal bVal = 0#64 := ‹_›
           simp [h10, l2e_cmpResult64Int_eq_zero.mp hceq]
       · tactic =>
           have h10 : op.toNat = 10 := by rw [‹op = BitVec.ofNat 64 10›]; decide
-          have hcne : l2e_cmpResult64Int aVal bVal ≠ 0#64 := by simpa using hc
+          have hcne : cmpResult64Int aVal bVal ≠ 0#64 := by simpa using hc
           have hne : aVal ≠ bVal := fun h => hcne (l2e_cmpResult64Int_eq_zero.mpr h)
           simp [h10, hne]
       · tactic =>
           have h11 : op.toNat = 11 := by rw [‹op = BitVec.ofNat 64 11›]; decide
-          have hclt : BitVec.slt (l2e_cmpResult64Int aVal bVal) 0#64 = true := by simpa using hc
+          have hclt : BitVec.slt (cmpResult64Int aVal bVal) 0#64 = true := by simpa using hc
           simp [h11, l2e_cmpResult64Int_slt_zero.mp hclt]
       · tactic =>
           have h11 : op.toNat = 11 := by rw [‹op = BitVec.ofNat 64 11›]; decide
-          have hcnlt : BitVec.slt (l2e_cmpResult64Int aVal bVal) 0#64 = false := by
+          have hcnlt : BitVec.slt (cmpResult64Int aVal bVal) 0#64 = false := by
             simpa using hc
           have hnlt : ¬aVal < bVal := fun h => by
             have := l2e_cmpResult64Int_slt_zero.mpr h; simp [hcnlt] at this
@@ -615,14 +611,14 @@ public theorem addsub_cmp_eval_branch_wp {Γ : Env}
             ‹¬op = BitVec.ofNat 64 10› (BitVec.eq_of_toNat_eq (by simpa using h))
           have hne11 : op.toNat ≠ 11 := fun h =>
             ‹¬op = BitVec.ofNat 64 11› (BitVec.eq_of_toNat_eq (by simpa using h))
-          have hcle : BitVec.sle (l2e_cmpResult64Int aVal bVal) 0#64 = true := by simpa using hc
+          have hcle : BitVec.sle (cmpResult64Int aVal bVal) 0#64 = true := by simpa using hc
           simp [hne10, hne11, l2e_cmpResult64Int_sle_zero.mp hcle]
       · tactic =>
           have hne10 : op.toNat ≠ 10 := fun h =>
             ‹¬op = BitVec.ofNat 64 10› (BitVec.eq_of_toNat_eq (by simpa using h))
           have hne11 : op.toNat ≠ 11 := fun h =>
             ‹¬op = BitVec.ofNat 64 11› (BitVec.eq_of_toNat_eq (by simpa using h))
-          have hcnle : BitVec.sle (l2e_cmpResult64Int aVal bVal) 0#64 = false := by
+          have hcnle : BitVec.sle (cmpResult64Int aVal bVal) 0#64 = false := by
             simpa using hc
           have hnle : ¬aVal ≤ bVal := fun h => by
             have := l2e_cmpResult64Int_sle_zero.mpr h; simp [hcnle] at this
@@ -641,7 +637,7 @@ public theorem addsub_cmp_eval_branch_wp {Γ : Env}
                 by_cases ha0 : aVal < 0 <;> by_cases hb0 : bVal < 0 <;>
                   simp [ha0, hb0] at ha0_ne hne_ab ⊢
                 have hlt : aVal < bVal := by omega
-                simp [l2e_cmpResult64Int, hlt]
+                simp [cmpResult64Int, hlt]
             · tactic =>
                 have hna0_eq : (if aVal < 0 then 1#64 else 0#64) = 0#64 := by simpa using hc
                 refine ⟨Prod.ext ?_ rfl, rfl⟩
@@ -649,7 +645,7 @@ public theorem addsub_cmp_eval_branch_wp {Γ : Env}
                   simp [ha0, hb0] at hna0_eq hne_ab ⊢
                 have hgt : ¬aVal < bVal := by omega
                 have hneq : aVal ≠ bVal := by omega
-                simp [l2e_cmpResult64Int, hgt, hneq]
+                simp [cmpResult64Int, hgt, hneq]
       · tactic =>
           have heq_ab : (if aVal < 0 then 1#64 else 0#64) =
               (if bVal < 0 then 1#64 else 0#64) := by simpa using hc
@@ -657,11 +653,11 @@ public theorem addsub_cmp_eval_branch_wp {Γ : Env}
             rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha_lt]
           have hnb_bv : (BitVec.ofNat 64 nb).toNat = nb := by
             rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hb_lt]
-          apply l2e_bn_cmp_call_wp hCmp (by omega) (by omega) hm
+          apply bn_cmp_call_wp _ hCmp (by omega) (by omega) hm
           rw [hna_bv, hnb_bv, List.take_of_length_le (by omega),
             List.take_of_length_le (by omega), ha_val, hb_val]
           dsimp only
-          have hcmp := l2e_cmpResult64Int_of_same_sign (a := aVal) (b := bVal) rfl rfl heq_ab
+          have hcmp := cmpResult64Int_of_same_sign (a := aVal) (b := bVal) rfl rfl heq_ab
           sym =>
             fsteps
             · tactic =>

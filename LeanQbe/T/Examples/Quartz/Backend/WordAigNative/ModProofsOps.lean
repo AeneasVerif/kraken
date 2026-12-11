@@ -203,22 +203,66 @@ theorem w2agOpBytes_0 (p0 : Nat) : w2agOpBytes 0 p0 = 12 + 4 * ((p0 + 31) / 32) 
 /-- `w2agOpBytes tag p0 ≤ 20` for any `1 ≤ tag ≤ 20`. -/
 theorem w2agOpBytes_nonzero_le20 {tag p0 : Nat} (hpos : 1 ≤ tag) (hle : tag ≤ 20) :
     w2agOpBytes tag p0 ≤ 20 := by
-  have : tag = 1 ∨ tag = 2 ∨ tag = 3 ∨ tag = 4 ∨ tag = 5 ∨ tag = 6 ∨ tag = 7 ∨
-      tag = 8 ∨ tag = 9 ∨ tag = 10 ∨ tag = 11 ∨ tag = 12 ∨ tag = 13 ∨ tag = 14 ∨
-      tag = 15 ∨ tag = 16 ∨ tag = 17 ∨ tag = 18 ∨ tag = 19 ∨ tag = 20 := by omega
-  rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-    exact Nat.le_of_ble_eq_true rfl
+  unfold w2agOpBytes
+  have h0 : tag ≠ 0 := by omega
+  simp only [h0, ↓reduceIte]
+  by_cases h1 : tag = 1
+  · simp only [h1, ↓reduceIte]; omega
+  · simp only [h1, ↓reduceIte]
+    by_cases h16 : (2 ≤ tag ∧ tag ≤ 7) ∨ (11 ≤ tag ∧ tag ≤ 13) ∨ (16 ≤ tag ∧ tag ≤ 18)
+    · simp only [h16, ↓reduceIte]; omega
+    · simp only [h16, hle, ↓reduceIte]; omega
 
 /-- `16 ≤ w2agOpBytes tag p0` for any `2 ≤ tag ≤ 20`. -/
 theorem w2agOpBytes_ge16 {tag p0 : Nat} (hpos : 2 ≤ tag) (hle : tag ≤ 20) :
     16 ≤ w2agOpBytes tag p0 := by
-  have : tag = 2 ∨ tag = 3 ∨ tag = 4 ∨ tag = 5 ∨ tag = 6 ∨ tag = 7 ∨ tag = 8 ∨
-      tag = 9 ∨ tag = 10 ∨ tag = 11 ∨ tag = 12 ∨ tag = 13 ∨ tag = 14 ∨ tag = 15 ∨
-      tag = 16 ∨ tag = 17 ∨ tag = 18 ∨ tag = 19 ∨ tag = 20 := by omega
-  rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-    exact Nat.le_of_ble_eq_true rfl
+  unfold w2agOpBytes
+  have h0 : tag ≠ 0 := by omega
+  have h1 : tag ≠ 1 := by omega
+  simp only [h0, h1, ↓reduceIte]
+  by_cases h16 : (2 ≤ tag ∧ tag ≤ 7) ∨ (11 ≤ tag ∧ tag ≤ 13) ∨ (16 ≤ tag ∧ tag ≤ 18)
+  · simp only [h16, ↓reduceIte]; omega
+  · simp only [h16, hle, ↓reduceIte]; omega
+
+/-- Direct arithmetic match of the branchless 64-bit `w2agOpBytes` selector for `1 ≤ tag ≤ 20`. -/
+theorem bv64_w2agOpBytes_nonzero {tag p0 : Nat} (hpos : 1 ≤ tag) (hle : tag ≤ 20) :
+    (if (BitVec.ofNat 64 tag == 1) = true then (12 : BitVec 64)
+     else if ((BitVec.ofNat 64 tag).ule 7 ||
+           BitVec.ule 11 (BitVec.ofNat 64 tag) && (BitVec.ofNat 64 tag).ule 13 ||
+         BitVec.ule 16 (BitVec.ofNat 64 tag) && (BitVec.ofNat 64 tag).ule 18) = true
+       then 16 else 20) = BitVec.ofNat 64 (w2agOpBytes tag p0) := by
+  have hlt : tag < 2 ^ 64 := by omega
+  by_cases h1 : tag = 1
+  · subst h1; rfl
+  · have hneq : (BitVec.ofNat 64 tag == 1) = false := by
+      cases h : (BitVec.ofNat 64 tag == 1)
+      · rfl
+      · exfalso; exact h1 ((bv64_ofNat_eq_iff hlt (by decide)).mp (beq_iff_eq.mp h))
+    rw [hneq, ite_eq_right (fun h => absurd h Bool.false_ne_true)]
+    have hule : ∀ (a : Nat), (BitVec.ofNat 64 tag).ule (BitVec.ofNat 64 a) =
+        decide (tag ≤ a % 2 ^ 64) := fun a => by
+      simp only [BitVec.ule, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
+    have huleL : ∀ (a : Nat), BitVec.ule (BitVec.ofNat 64 a) (BitVec.ofNat 64 tag) =
+        decide (a % 2 ^ 64 ≤ tag) := fun a => by
+      simp only [BitVec.ule, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
+    have hu7 : (BitVec.ofNat 64 tag).ule 7 = decide (tag ≤ 7) := hule 7
+    have hu11 : BitVec.ule 11 (BitVec.ofNat 64 tag) = decide (11 ≤ tag) := huleL 11
+    have hu13 : (BitVec.ofNat 64 tag).ule 13 = decide (tag ≤ 13) := hule 13
+    have hu16 : BitVec.ule 16 (BitVec.ofNat 64 tag) = decide (16 ≤ tag) := huleL 16
+    have hu18 : (BitVec.ofNat 64 tag).ule 18 = decide (tag ≤ 18) := hule 18
+    rw [hu7, hu11, hu13, hu16, hu18]
+    by_cases h16 : (2 ≤ tag ∧ tag ≤ 7) ∨ (11 ≤ tag ∧ tag ≤ 13) ∨ (16 ≤ tag ∧ tag ≤ 18)
+    · rw [w2agOpBytes_eq_16 h16]
+      have hc : (decide (tag ≤ 7) || decide (11 ≤ tag) && decide (tag ≤ 13) ||
+          decide (16 ≤ tag) && decide (tag ≤ 18)) = true := by
+        simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq]; omega
+      rw [hc, ite_eq_left rfl]; rfl
+    · rw [w2agOpBytes_eq_20 (by omega) hle h16]
+      have hc : (decide (tag ≤ 7) || decide (11 ≤ tag) && decide (tag ≤ 13) ||
+          decide (16 ≤ tag) && decide (tag ≤ 18)) = false := by
+        rw [Bool.eq_false_iff]; intro h
+        simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h; omega
+      rw [hc, ite_eq_right (fun h => absurd h Bool.false_ne_true)]; rfl
 
 /-- Exact byte-size lower bound on `opOff` from `W2agOpsSpan`. -/
 theorem w2agOpsSpan_step_le {pkgBs : List UInt8} {k pos endOff : Nat}
@@ -577,22 +621,8 @@ theorem mwCheckFnSpan_wp (Γ : Env) :
                    (BitVec.ofNat 64 (rdU32At pkgBs pos).toNat).ule 13 ||
                BitVec.ule 16 (BitVec.ofNat 64 (rdU32At pkgBs pos).toNat) &&
                  (BitVec.ofNat 64 (rdU32At pkgBs pos).toNat).ule 18) = true
-             then 16 else 20) = BitVec.ofNat 64 (w2agOpBytes tag p0) := by
-        have hcases : (rdU32At pkgBs pos).toNat = 1 ∨ (rdU32At pkgBs pos).toNat = 2 ∨
-            (rdU32At pkgBs pos).toNat = 3 ∨ (rdU32At pkgBs pos).toNat = 4 ∨
-            (rdU32At pkgBs pos).toNat = 5 ∨ (rdU32At pkgBs pos).toNat = 6 ∨
-            (rdU32At pkgBs pos).toNat = 7 ∨ (rdU32At pkgBs pos).toNat = 8 ∨
-            (rdU32At pkgBs pos).toNat = 9 ∨ (rdU32At pkgBs pos).toNat = 10 ∨
-            (rdU32At pkgBs pos).toNat = 11 ∨ (rdU32At pkgBs pos).toNat = 12 ∨
-            (rdU32At pkgBs pos).toNat = 13 ∨ (rdU32At pkgBs pos).toNat = 14 ∨
-            (rdU32At pkgBs pos).toNat = 15 ∨ (rdU32At pkgBs pos).toNat = 16 ∨
-            (rdU32At pkgBs pos).toNat = 17 ∨ (rdU32At pkgBs pos).toNat = 18 ∨
-            (rdU32At pkgBs pos).toNat = 19 ∨ (rdU32At pkgBs pos).toNat = 20 := by
-          dsimp only [tag] at hTagPos hTagBd; omega
-        dsimp only [tag]
-        rcases hcases with h | h | h | h | h | h | h | h | h | h |
-            h | h | h | h | h | h | h | h | h | h <;>
-          (rw [h]; rfl)
+             then 16 else 20) = BitVec.ofNat 64 (w2agOpBytes tag p0) :=
+        bv64_w2agOpBytes_nonzero hTagPos hTagBd
       rw [hSel, bv64_ofNat_add (by omega : pos + w2agOpBytes tag p0 < 2 ^ 64),
         bv64_ule_ofNat (by omega) (by omega)]
       refine wp_jnz_split (fun hSFit => ?_) (fun _ => by t_wp_unfold; exact hRet0)

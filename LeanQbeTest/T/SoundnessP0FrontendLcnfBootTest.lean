@@ -16,8 +16,8 @@ import LeanQbe.T.LeanLCNF.Lower1
 meta import LeanQbe.T.LeanLCNF.Lower1
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
 import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
-import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.Base
-meta import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.Base
+import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
+meta import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 import LeanQbe.T.LeanLCNF.Sem.Perceus1
 import LeanQbe.T.LeanLCNF.Sem.HPrimCore
 import LeanQbe.T.LeanLCNF.Sem.P

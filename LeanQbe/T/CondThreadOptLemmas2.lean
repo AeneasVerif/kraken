@@ -1,6 +1,11 @@
 module
 
-public import LeanQbe.T.CondThreadOptLemmas1
+public import LeanQbe.T.CondThreadOpt
+public import LeanQbe.T.Wf
+public import LeanQbe.T.WP
+public import LeanQbe.T.Module
+import LeanQbe.T.CondThreadOptLemmas1
+import LeanQbe.T.FlatLemmas
 import LeanQbe.T.OptUtilLemmas
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.WPLemmas
@@ -1159,7 +1164,7 @@ private theorem rewriteCTAux_wp_aux {Γ : Env} {rs : List Ty}
     rcases hwf_s.rhs_stackalloc with ⟨body_s, k_s, rfl, hbody_s, hk_s⟩
     cases plan with
     | node2 pb pk =>
-      dsimp only [validateCTPlan] at hval; simp only [Bool.and_eq_true] at hval
+      dsimp only [validateCTPlan] at hval; rw [Bool.and_eq_true] at hval
       dsimp only [rewriteCTAux, wp]
       refine ⟨hok, fun p bs hal hlen m_all hm done hdone => ?_⟩
       have hdone₂ : ∀ res m_out,
@@ -1223,7 +1228,7 @@ private theorem rewriteCTAux_wp_aux {Γ : Env} {rs : List Ty}
         | some v =>
           dsimp only [toRealArg?] at hrc
           have hvc := (congrArg Arg.val (Option.some.inj hrc)).trans hvalc
-          simp only [Bool.and_eq_true] at hval
+          rw [Bool.and_eq_true] at hval
           dsimp only [wp]
           exact ⟨fun hvt => iht ht_k ht_s pt hval.1 hGk hDk hGs hDs hG hD m (hw3.1 (hvc ▸ hvt)),
                  fun hvf => ihe he_k he_s pe hval.2 hGk hDk hGs hDs hG hD m (hw3.2 (hvc ▸ hvf))⟩

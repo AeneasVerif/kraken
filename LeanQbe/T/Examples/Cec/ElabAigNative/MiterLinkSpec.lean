@@ -41,34 +41,34 @@ open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Seq
 open LeanQbe.T.Examples.Cec.ShardCoverNative
 
-@[expose] public section
+public section
 
 /-! ## 1. `EMAP` v1 Wire Format Constants, Parser & Encoder -/
 
 /-- Little-endian `"EMAP"` magic (`0x50414D45`). -/
-def emapMagic : Nat := 0x50414D45
+@[expose] def emapMagic : Nat := 0x50414D45
 
 /-- Wire format version (`1`). -/
-def emapVersion : Nat := 1
+@[expose] def emapVersion : Nat := 1
 
 /-- Sentinel `u32` literal marking a COI-pruned (dead) gate or unmapped dead PI. -/
-def emapDead : Nat := 0xFFFFFFFF
+@[expose] def emapDead : Nat := 0xFFFFFFFF
 
 /-- Total number of `u32` words in an `EMAP` v1 buffer. -/
-def emapTotalWords (nPi nFlop nConnPo nAnd : Nat) : Nat :=
+@[expose] def emapTotalWords (nPi nFlop nConnPo nAnd : Nat) : Nat :=
   6 + nPi + nFlop + nConnPo + nAnd
 
 /-- Word offsets of each section inside an `EMAP` v1 buffer. -/
-def offEmapPi : Nat := 6
-def offEmapFlop (nPi : Nat) : Nat := 6 + nPi
-def offEmapPo (nPi nFlop : Nat) : Nat := 6 + nPi + nFlop
-def offEmapGate (nPi nFlop nConnPo : Nat) : Nat := 6 + nPi + nFlop + nConnPo
+@[expose] def offEmapPi : Nat := 6
+@[expose] def offEmapFlop (nPi : Nat) : Nat := 6 + nPi
+@[expose] def offEmapPo (nPi nFlop : Nat) : Nat := 6 + nPi + nFlop
+@[expose] def offEmapGate (nPi nFlop nConnPo : Nat) : Nat := 6 + nPi + nFlop + nConnPo
 
 /-- Word offset of `orig.nodes` inside a `CEC2` buffer (`20` bytes = `5` words). -/
-def offCec2Gates : Nat := 5
+@[expose] def offCec2Gates : Nat := 5
 
 /-- Word offset of `orig.outs` inside a `CEC2` buffer (`5 + 2 * origNGates`). -/
-def offCec2Outs (origNGates : Nat) : Nat := 5 + 2 * origNGates
+@[expose] def offCec2Outs (origNGates : Nat) : Nat := 5 + 2 * origNGates
 
 /-- Parsed `EMAP` v1 structural witness map linking `ElabAigWire` to `CecProb`. -/
 structure ElabToMiterMap where
@@ -83,7 +83,7 @@ structure ElabToMiterMap where
   deriving DecidableEq, Repr, Inhabited
 
 /-- Parse an `EMAP` v1 byte list into `ElabToMiterMap`. -/
-def parseElabToMiterMap (bs : List UInt8) : Option ElabToMiterMap :=
+@[expose] def parseElabToMiterMap (bs : List UInt8) : Option ElabToMiterMap :=
   if bs.length < 24 then none
   else if rdWord bs 0 != emapMagic || rdWord bs 1 != emapVersion then none
   else
@@ -124,7 +124,8 @@ def fastEncodeElabToMiterMapBA (m : ElabToMiterMap) : ByteArray := Id.run do
 /-- Check that `outLit` denotes `la ∧ lb` in the `CEC2` AIG at word offset `5` of `origBs`
 (with `origBase = 2 * (origNPi + 1)` and `origNGates` gates). Checks direct gate lookup FIRST
 (handling unfolded `piConsts` gates such as `AND(0, x)`), then constant-folding / identities. -/
-def checkCec2AndEqWords (origBs : List UInt8) (origBase origNGates outLit la lb : Nat) : Bool :=
+@[expose] def checkCec2AndEqWords (origBs : List UInt8)
+    (origBase origNGates outLit la lb : Nat) : Bool :=
   let directHit :=
     if outLit < origBase || (outLit &&& 1) != 0 then false
     else
@@ -142,7 +143,7 @@ def checkCec2AndEqWords (origBs : List UInt8) (origBase origNGates outLit la lb 
 
 /-- Remap an `ELAG` literal `lit` through `mapBs` (`piMap`, `flopMap`, `gateMap`), returning
 `emapDead` (`0xFFFFFFFF`) if `lit` is out of range or maps to a dead entry. -/
-def remapElabLitWords (mapBs : List UInt8) (nPi nFlop offGate nAnd lit : Nat) : Nat :=
+@[expose] def remapElabLitWords (mapBs : List UInt8) (nPi nFlop offGate nAnd lit : Nat) : Nat :=
   if lit < 2 then lit
   else
     let v   := lit >>> 1
@@ -157,7 +158,7 @@ def remapElabLitWords (mapBs : List UInt8) (nPi nFlop offGate nAnd lit : Nat) : 
 
 /-- Check `EMAP` bounds: every `piMap[i]` is `< maxOrigLit` or `emapDead`, every `flopMap[u]` is
 `< maxOrigLit`, and every `poMap[j]` is `< wNPo`. -/
-def checkEmapBoundsSection (mapBs : List UInt8)
+@[expose] def checkEmapBoundsSection (mapBs : List UInt8)
     (nPi nFlop nConnPo wNPo maxOrigLit : Nat) : Bool :=
   allRange nPi (fun i =>
     let e := rdWord mapBs (offEmapPi + i)
@@ -167,7 +168,7 @@ def checkEmapBoundsSection (mapBs : List UInt8)
 
 /-- Check every active `ELAG` AND gate `k < nAnd`: if `gateMap[k] ≠ emapDead`, both remapped
 inputs are `< maxOrigLit` and `checkCec2AndEqWords` holds in `origBs`. -/
-def checkEmapGatesSection (elabBs origBs mapBs : List UInt8)
+@[expose] def checkEmapGatesSection (elabBs origBs mapBs : List UInt8)
     (nPi nFlop offGate nAnd origBase origNGates maxOrigLit : Nat) : Bool :=
   allRange nAnd fun k =>
     let mLit := rdWord mapBs (offGate + k)
@@ -182,7 +183,7 @@ def checkEmapGatesSection (elabBs origBs mapBs : List UInt8)
       checkCec2AndEqWords origBs origBase origNGates mLit la lb
 
 /-- Check every connected PO `j < nConnPo`: `remap(w.poLits[poMap[j]]) == orig.outs[j].2`. -/
-def checkEmapPosSection (elabBs origBs mapBs : List UInt8)
+@[expose] def checkEmapPosSection (elabBs origBs mapBs : List UInt8)
     (nPi nFlop nConnPo nAnd offElabPo offOrigOuts maxOrigLit : Nat) : Bool :=
   let oPoMap := offEmapPo nPi nFlop
   let oGate  := offEmapGate nPi nFlop nConnPo
@@ -195,7 +196,7 @@ def checkEmapPosSection (elabBs origBs mapBs : List UInt8)
 
 /-- Check every flop next-state `u < nFlop`: `remap(w.flopNextLits[u]) == orig.outs[nConnPo+u].2`.
 -/
-def checkEmapNextsSection (elabBs origBs mapBs : List UInt8)
+@[expose] def checkEmapNextsSection (elabBs origBs mapBs : List UInt8)
     (nPi nFlop nConnPo nAnd offElabFlop offOrigLatchOuts maxOrigLit : Nat) : Bool :=
   let oGate := offEmapGate nPi nFlop nConnPo
   allRange nFlop fun u =>
@@ -206,7 +207,7 @@ def checkEmapNextsSection (elabBs origBs mapBs : List UInt8)
 
 /-- Complete `O(N)` linear-pass `ELAG → CEC2` miter-linkage validator (matched 1-to-1 by QBE-IR
 `elab_to_miter_check`). -/
-def checkElabToMiterWire (elabBs origBs mapBs : List UInt8) : Bool :=
+@[expose] def checkElabToMiterWire (elabBs origBs mapBs : List UInt8) : Bool :=
   if elabBs.length < 32 || origBs.length < 20 || mapBs.length < 24 then false
   else if rdWord elabBs 0 != elabAigMagic || rdWord elabBs 1 != elabAigVersion then false
   else if rdWord origBs 0 != cec2Magic.toNat || rdWord origBs 1 != cec2Version.toNat then false
@@ -254,7 +255,7 @@ def checkElabToMiterWire (elabBs origBs mapBs : List UInt8) : Bool :=
 /-- Concrete sequential step function of a verified `ElabAigWire` under `poMap` (`<= std3`):
 evaluates `w.toAig` on `(inp, st)` to produce `(nextState : Bits w.nFlop, connPo : Bits nConnPo)`.
 -/
-def elabWireSiliconStep (w : ElabAigWire) (poMap : Array Nat) (nConnPo : Nat)
+@[expose] def elabWireSiliconStep (w : ElabAigWire) (poMap : Array Nat) (nConnPo : Nat)
     (inp : Bits w.nPi) (st : Bits w.nFlop) : Bits w.nFlop × Bits nConnPo :=
   let ρW := encodeEnvRaw w.nPi w.nFlop inp st
   ( fun u => w.toAig.evalLit ρW (w.flopNextLits.getD u.val 0)

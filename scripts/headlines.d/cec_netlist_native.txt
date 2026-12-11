@@ -46,5 +46,7 @@ LeanQbe.T.Amd64.Examples.NativeElabAig LeanQbe.T.Amd64.Examples.NativeElabAig.el
 LeanQbe.T.Amd64.Examples.NativeElabAig LeanQbe.T.Amd64.Examples.NativeElabAig.elabAig_x64_exists_returns
 LeanQbe.T.Amd64.Examples.NativeElabAig LeanQbe.T.Amd64.Examples.NativeElabAig.elabToMiter_x64_spec
 LeanQbe.T.Examples.Quartz.Backend.WordAigNative.Cert LeanQbe.T.Examples.Quartz.Backend.WordAigNative.modWordToMiter_callSpec
+LeanQbe.T.Examples.Quartz.Backend.WordAigNative.Cert LeanQbe.T.Examples.Quartz.Backend.WordAigNative.modWordMiterRawOk_of_post
 LeanQbe.T.Examples.Quartz.Backend.WordAigNative.ModSound LeanQbe.T.Examples.Quartz.Backend.WordAigNative.modWordPkg_eq_origProb_left_of_post
 LeanQbe.T.Amd64.Examples.NativeWordAig LeanQbe.T.Amd64.Examples.NativeWordAig.modWordToMiter_x64_spec
+LeanQbe.T.Amd64.Examples.NativeWordAig LeanQbe.T.Amd64.Examples.NativeWordAig.modWordToMiter_x64_exists_returns

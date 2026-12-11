@@ -5,12 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0Strings
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.lcnf_nat_to_str
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.r2b_str_alloc_cap
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.r2b_alloc_mpz
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.r2_alloc_sarray
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.r2_dec_obj
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt.lcnf_free_obj
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4bHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4cHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4dHelpers

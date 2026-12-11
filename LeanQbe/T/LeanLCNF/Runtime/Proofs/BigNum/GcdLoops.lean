@@ -5,8 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0BigNum
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_divmod
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_trim
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.GcdMath
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.DivModMath
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.LimbHelpers
