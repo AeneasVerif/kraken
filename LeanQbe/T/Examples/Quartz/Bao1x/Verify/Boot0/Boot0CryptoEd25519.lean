@@ -20,6 +20,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Decompres
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519StrausProof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519ScalarProof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519SigTryFromProof
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519OuterWrappers
 
 /-!
 # Umbrella Module: Bao1x `boot0` Ed25519 / Curve25519 Cryptographic Verification
@@ -77,4 +78,10 @@ targeting the exact pinned `93,296`-byte `bao1x-boot0.img` binary:
   64-byte `memcpy(dst+1, src, 64)` (`bao1xBoot0_memcpy_unaligned_64_to1`), and full
   `InternalSignature::try_from` (`bao1xBoot0_internalSignature_tryFrom_correct`,
   `internalSigTryFromCallSpec`).
+- `Boot0Ed25519{Unaligned64,OuterBase,VerifyPrehashedProof,VerifyStrictBase,OuterWrappers}`:
+  Machine-code verification of all 107 RV32IMAC instructions across both outer `ed25519-dalek`
+  wrappers (`VerifyingKey::verify_prehashed` `0x6000_6c72` and `VerifyingKey::verify_strict`
+  `0x6001_3816`, including zero-assumption `bao1xBoot0_memcpy_unaligned_64_from1`, `decompress`,
+  `is_small_order`, and `memcmp(32)`), bridged directly to RFC 8032 `ed25519phVerifySpec` and
+  `ed25519VerifyStrictSpec` (`bao1xBoot0_verify_{prehashed,strict}_implies_rfc8032`).
 -/
