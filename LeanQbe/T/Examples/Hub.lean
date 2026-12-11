@@ -915,6 +915,7 @@ public import LeanQbe.T.Examples.Codecs.CborProofs1
 public import LeanQbe.T.Examples.Codecs.CborProofs2
 public import LeanQbe.T.Examples.Codecs.CborSpec
 public import LeanQbe.T.Examples.Codecs.Cert
+public import LeanQbe.T.Examples.Codecs.CertKit
 public import LeanQbe.T.Examples.Codecs.JsonProgram
 public import LeanQbe.T.Examples.Codecs.JsonProofs
 public import LeanQbe.T.Examples.Codecs.JsonProofs1
