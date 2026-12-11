@@ -20,9 +20,7 @@ import LeanQbe.T.Det.RelocLockstep
 import LeanQbe.T.Det.RelocBoundary
 import LeanQbe.T.FlatInterp
 import LeanQbe.T.PrintC
-import LeanQbe.T.FastInterp.Compile
-import LeanQbe.T.FastInterp.SlotAlloc
-import LeanQbe.T.FastInterp.Fuse
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.VMLemmas
 import LeanQbe.T.FastInterp.Pack64
 import LeanQbe.T.FastInterp.Pack64VM
@@ -40,9 +38,7 @@ meta import Lean.Elab.Command
 meta import LeanQbe.T.Module
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.PrintC
-meta import LeanQbe.T.FastInterp.Compile
-meta import LeanQbe.T.FastInterp.SlotAlloc
-meta import LeanQbe.T.FastInterp.Fuse
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.VMLemmas
 meta import LeanQbe.T.FastInterp.Pack64
 meta import LeanQbe.T.FastInterp.Pack64VM
@@ -1156,10 +1152,9 @@ private def runMsFlat (prof : UInt32) (fuel : Nat := 100000) : Option (UInt64 ×
   | _ => none
 
 private def runMsFast (prof : UInt32) (fuel : Nat := 100000) : Option (UInt64 × ByteArray × Nat) :=
-  match FastInterp.compile bsslMs_module with
+  match FastInterp.RB64.compileModuleOpt bsslMs_module true true true with
   | .error _ => none
-  | .ok P0 =>
-    let Pf := FastInterp.fuse (FastInterp.slotAlloc P0)
+  | .ok Pf =>
     let pp := packProg Pf
     let op131Cnt := countOpcodeByte pp callTableOpcode
     let args : List UInt64 := [64, prof.toUInt64]
@@ -1475,9 +1470,9 @@ private def leToU64 (m : Mem 64) (addr : Nat) : BitVec 64 :=
      loadVal mh1 i32 (hAddr + 76#64) != free0 then
     throw <| IO.userError "C0Heap leak detected after BoringContainers TLS 1.3 closure test"
   -- `FastInterp` parity check
-  let prog ← match FastInterp.compile bsslContFullMod with
-    | .ok p => pure (FastInterp.fuse p)
-    | .error e => throw <| IO.userError s!"FastInterp.compile bsslContFullMod failed: {repr e}"
+  let prog ← match FastInterp.RB64.compileModuleOpt bsslContFullMod true true true with
+    | .ok p => pure p
+    | .error e => throw <| IO.userError s!"FastInterp RB64 bsslContFullMod failed: {e}"
   let st0 := AVM.init prog "c0_heap_init" [0, poolCap.toUInt64] m0
   let (hU64, fm1) ← match AVM.run prog 500000 st0 with
     | .done [h] m' => pure (h, m')
