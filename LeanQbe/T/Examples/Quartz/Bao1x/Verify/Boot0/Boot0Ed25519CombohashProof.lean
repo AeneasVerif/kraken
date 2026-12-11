@@ -184,7 +184,8 @@ private theorem sha512_finalize_tail (env : MmioEnv 32)
       (CryptoRegionV2.word hasherPtr 8 hdrW).asSep ⋆
       (CryptoRegionV2.byte (hasherPtr + 160#32) 8 tailF).asSep ⋆
       (CryptoRegionV2.word outPtr 16 outW).asSep ⋆ frame) st.mach.data.dmem) :
-    ∃ (k : Nat) (st' : MmioState 32) (pfxR : List (MmioEvent 32)) (rHi rLo : Nat → BitVec 32),
+    ∃ (k : Nat) (st' : MmioState 32) (pfxR : List (MmioEvent 32))
+      (rHi rLo calW' : Nat → BitVec 32) (tailF' : Nat → UInt8),
       Boot0Steps env k st st' ∧ st'.mach.pc = pc64 ra ∧ st'.mmioLog = pfxR ++ st.mmioLog ∧
       Bao1xMmioMemLayout st'.mach.data.dmem ∧
       pfxR = (((List.range 8).map fun w =>
@@ -195,7 +196,16 @@ private theorem sha512_finalize_tail (env : MmioEnv 32)
           let w := idx / 8; let b := idx % 8
           if b < 4 then UInt8.ofBitVec ((rLo w >>> (8 * b)).setWidth 8)
           else UInt8.ofBitVec ((rHi w >>> (8 * (b - 4))).setWidth 8);
-        MemBytesAt st'.mach.data.dmem outPtr dBytes) ∧
+        let dWords : Nat → BitVec 32 := fun j => bytesU32LEAt dBytes (4 * j);
+        MemBytesAt st'.mach.data.dmem outPtr dBytes ∧
+        ((CryptoRegionV2.word (spBase + 48#32) 4 calW').asSep ⋆
+         (CryptoRegionV2.word (spBase + 68#32) 16 dWords).asSep ⋆
+         (CryptoRegionV2.word (spBase + 132#32) 16 dWords).asSep ⋆
+         (CryptoRegionV2.word (spBase + 196#32) 16 pad2HiW).asSep ⋆
+         (CryptoRegionV2.word (spBase + 260#32) 11 ownW).asSep ⋆
+         (CryptoRegionV2.word hasherPtr 8 hdrW).asSep ⋆
+         (CryptoRegionV2.byte (hasherPtr + 160#32) 8 tailF').asSep ⋆
+         Eq (dBytes.At outPtr) ⋆ frame) st'.mach.data.dmem) ∧
       st'.mach.data.regs.get .sp = spBase + 304#32 ∧
       rfCalleeRegs st'.mach.data.regs =
         ⟨ownW 9, ownW 8, ownW 7, ownW 6, ownW 5, ownW 4, ownW 3, ownW 2, ownW 1, ownW 0, origS10,
@@ -454,19 +464,29 @@ private theorem sha512_finalize_tail (env : MmioEnv 32)
         show c3.mach.data.regs.get .s11 = rfc2.X27 from congrArg CalleeRegs.s11 hc3C]
     change c2.mach.data.regs.get .s11 = _; rw [hCalc2 .s11 (by simp [rvCalleeSaved]),
         show c1.mach.data.regs.get .s11 = rf7.X27 from congrArg CalleeRegs.s11 hc1C]; exact h7S11'
+  have hD6Eq : c6.mach.data.dmem = c4.mach.data.dmem := hDc6.trans (hDc5Fn (by decide))
   have hOutAt : MemBytesAt c6.mach.data.dmem outPtr dBytes := by
-    have hD6Eq : c6.mach.data.dmem = c4.mach.data.dmem := hDc6.trans (hDc5Fn (by decide))
     rw [hD6Eq]; rw [wordRegionV2_bytesU32LEAt outPtr 16 dBytes (by simp [dBytes])] at hMc4
     exact memBytesAt_of_sep outPtr dBytes
       ((CryptoRegionV2.word (spBase + 48#32) 4 calW2).asSep ⋆
           (CryptoRegionV2.word (spBase + 132#32) 16 dWords).asSep ⋆ cp2Rest)
       _ (by simp [dBytes]) (chSep hMc4)
-  refine ⟨_, c6, pfxR, rHi, rLo,
+  have hSepOut : ((CryptoRegionV2.word (spBase + 48#32) 4 calW2).asSep ⋆
+      (CryptoRegionV2.word (spBase + 68#32) 16 dWords).asSep ⋆
+      (CryptoRegionV2.word (spBase + 132#32) 16 dWords).asSep ⋆
+      (CryptoRegionV2.word (spBase + 196#32) 16 pad2HiW).asSep ⋆
+      (CryptoRegionV2.word (spBase + 260#32) 11 ownW).asSep ⋆
+      (CryptoRegionV2.word hasherPtr 8 hdrW).asSep ⋆
+      (CryptoRegionV2.byte (hasherPtr + 160#32) 8 tailF').asSep ⋆
+      Eq (dBytes.At outPtr) ⋆ frame) c6.mach.data.dmem := by
+    rw [hD6Eq]; rw [wordRegionV2_bytesU32LEAt outPtr 16 dBytes (by simp [dBytes])] at hMc4
+    dsimp only [cp2Rest, cp2NoOut, hKeep] at hMc4; exact chSep hMc4
+  refine ⟨_, c6, pfxR, rHi, rLo, calW2, tailF',
     (((((((hB1.trans hB2).trans (boot0Steps_one hS3)).trans hB4).trans (boot0Steps_one hS5)).trans
           hB6).trans hBRo).trans
       ((hBc1.trans hBMc1).trans ((hBc3.trans hBMc2).trans (hBEp.trans (boot0Steps_one hRet))))),
     hPc6, by rw [hLc6, hLc5, hLc4, hLc3, hLc2, hLc1, hL7, hL6, hL5, hL4, hL3, hL2, hL1],
-    hDc6 ▸ hLayc5, hPfxEq, hOutAt,
+    hDc6 ▸ hLayc5, hPfxEq, ⟨hOutAt, hSepOut⟩,
     by rw [hRc6, (hRc5 .sp).1, e5Sp, BitVec.add_assoc]; rfl,
     by rw [hRc6, calleeRegs_rf_eq hRc5 e5Cal, hS10c4, hS11c4]⟩
 
@@ -493,17 +513,21 @@ private theorem sha512_finalize_branchA (env : MmioEnv 32)
         (CryptoRegionV2.byte (spBase + 132#32) 128 pad2F0).asSep ⋆
       (CryptoRegionV2.word hasherPtr 8 hdrW).asSep ⋆ restTail) sZ.mach.data.dmem) :
     ∃ (k : Nat) (a3 : MmioState 32) (pfxA : List (MmioEvent 32))
-      (calW' pad2HiW : Nat → BitVec 32) (blkSep : Mem 32 → Prop),
+      (sw12 calW' pad2HiW : Nat → BitVec 32) (blkOut : List UInt8),
       Boot0Steps env k sZ a3 ∧ a3.mach.pc = pc64 0x60006ed6#32 ∧ a3.mmioLog = pfxA ++ sZ.mmioLog ∧
       HasOrderedMmio pfxA (combohashBlockStreamWrites
         (tail ++ [0x80] ++ List.replicate (111 - payload.length % 128) 0 ++
             u128ToBytesBE (8 * payload.length))) ∧
+      (∀ a v w, MmioEvent.read a v w ∈ pfxA → a = COMBOHASH_SFR_FR) ∧
+      blkOut.length = 128 ∧
       Bao1xMmioMemLayout a3.mach.data.dmem ∧ a3.mach.data.regs.get .sp = spBase + 64#32 ∧
       (∀ r ∈ rvCalleeSaved, a3.mach.data.regs.get r = sZ.mach.data.regs.get r) ∧
       ((CryptoRegionV2.word (spBase + 48#32) 4 calW').asSep ⋆
        (CryptoRegionV2.byte (spBase + 132#32) 64 pad2F0).asSep ⋆
        (CryptoRegionV2.word (spBase + 196#32) 16 pad2HiW).asSep ⋆
-       (CryptoRegionV2.word hasherPtr 8 hdrW).asSep ⋆ blkSep ⋆ restTail) a3.mach.data.dmem := by
+       (CryptoRegionV2.word hasherPtr 8 hdrW).asSep ⋆
+       ((CryptoRegionV2.word spBase 12 sw12).asSep ⋆ Eq (blkOut.At (hasherPtr + 32#32))) ⋆
+       restTail) a3.mach.data.dmem := by
   have hT := chk_fin_2a; let pos := payload.length % 128
   have hHNw : hasherPtr.toNat + 32 ≤ 2 ^ 32 := by
     have := sram_top_lt_pow32_ch; have := hHSram.2; omega
@@ -619,8 +643,8 @@ private theorem sha512_finalize_branchA (env : MmioEnv 32)
       Mem.At_append_sep _ (u128ToBytesBE (8 * payload.length)) (hasherPtr + 32#32)
         (by rw [hLoLen, show (u128ToBytesBE (8 * payload.length)).length = 16 from rfl]; decide),
       hLoLen, BitVec.add_assoc]; rfl
-  obtain ⟨_, a3, stackW1, pfxA, hBComp, hL3, hOrdA, hP3, hSp3, hCal3, hLy3, hM3⟩ :=
-    bao1xBoot0_combohash_sha512_compress_blocks_correct env a2
+  obtain ⟨_, a3, stackW1, pfxA, hBComp, hL3, hOrdA, hRdsA, hP3, hSp3, hCal3, hLy3, hM3⟩ :=
+    bao1xBoot0_combohash_sha512_compress_blocks_reads env a2
       ((CryptoRegionV2.byte (spBase + 132#32) 128 pad2F0).asSep ⋆
           (CryptoRegionV2.word hasherPtr 8 hdrW).asSep ⋆ restTail)
       spBase (hasherPtr + 32#32) 0x60006ed6#32 1 stackW blkA hLy2 hLive
@@ -666,9 +690,8 @@ private theorem sha512_finalize_branchA (env : MmioEnv 32)
   rw [BitVec.add_assoc, show (132#32 : BitVec 32) + BitVec.ofNat 32 64 = 196#32 by decide] at hP2Sp
   let pad2HiW : Nat → BitVec 32 := fun j => bytesU32LEAt
     ((List.range 64).map fun i => pad2F0 (64 + i)) (4 * j)
-  refine ⟨_, a3, pfxA, (fun i => stackW1 (12 + i)), pad2HiW,
-    ((CryptoRegionV2.word spBase 12 stackW1).asSep ⋆ Eq (blkA.At (hasherPtr + 32#32))),
-    (hB1.trans hB2).trans hBComp, hP3, by rw [hL3, hL2, hL1], hOrdS, hLy3, hSp3,
+  refine ⟨_, a3, pfxA, stackW1, (fun i => stackW1 (12 + i)), pad2HiW, blkA,
+    (hB1.trans hB2).trans hBComp, hP3, by rw [hL3, hL2, hL1], hOrdS, hRdsA, hBlkALen, hLy3, hSp3,
     fun r hr => (hCal3 r hr).trans (calleeRegs_to_forall hCal2 r hr), ?_⟩
   rw [show (16 : Nat) = 12 + 4 from rfl, hStSp, show (128 : Nat) = 64 + 64 from rfl, hP2Sp,
       byte_eq_word_bytesU32LEAt (spBase + 196#32) 16 (fun i => pad2F0 (64 + i))] at hM3
@@ -707,11 +730,13 @@ private theorem sha512_finalize_branchB (env : MmioEnv 32)
         (CryptoRegionV2.byte (spBase + 132#32) 128 pad2F0).asSep ⋆
       (CryptoRegionV2.word hasherPtr 8 hdrW).asSep ⋆ restTail) sZ.mach.data.dmem) :
     ∃ (k : Nat) (b6 : MmioState 32) (pfxB : List (MmioEvent 32))
-      (calW' pad2HiW' : Nat → BitVec 32) (pad2LoF' : Nat → UInt8) (blkSep : Mem 32 → Prop),
+      (sw12 calW' pad2HiW' : Nat → BitVec 32) (pad2LoF' : Nat → UInt8) (blkOut : List UInt8),
       Boot0Steps env k sZ b6 ∧ b6.mach.pc = pc64 0x60006ed6#32 ∧ b6.mmioLog = pfxB ++ sZ.mmioLog ∧
       HasOrderedMmio pfxB (combohashBlockStreamWrites
         ((tail ++ [0x80] ++ List.replicate (127 - payload.length % 128) 0) ++
          (List.replicate 112 0 ++ u128ToBytesBE (8 * payload.length)))) ∧
+      (∀ a v w, MmioEvent.read a v w ∈ pfxB → a = COMBOHASH_SFR_FR) ∧
+      blkOut.length = 128 ∧
       Bao1xMmioMemLayout b6.mach.data.dmem ∧ b6.mach.data.regs.get .sp = spBase + 64#32 ∧
       b6.mach.data.regs.get .s2 = sZ.mach.data.regs.get .s2 ∧
       b6.mach.data.regs.get .s8 = sZ.mach.data.regs.get .s8 ∧
@@ -720,7 +745,9 @@ private theorem sha512_finalize_branchB (env : MmioEnv 32)
       ((CryptoRegionV2.word (spBase + 48#32) 4 calW').asSep ⋆
        (CryptoRegionV2.byte (spBase + 132#32) 64 pad2LoF').asSep ⋆
        (CryptoRegionV2.word (spBase + 196#32) 16 pad2HiW').asSep ⋆
-       (CryptoRegionV2.word hasherPtr 8 hdrW).asSep ⋆ blkSep ⋆ restTail) b6.mach.data.dmem := by
+       (CryptoRegionV2.word hasherPtr 8 hdrW).asSep ⋆
+       ((CryptoRegionV2.word spBase 12 sw12).asSep ⋆ Eq (blkOut.At (hasherPtr + 32#32))) ⋆
+       restTail) b6.mach.data.dmem := by
   have hT := chk_fin_2a; have hSb := chk_fin_2b; let pos := payload.length % 128
   have hHNw : hasherPtr.toNat + 32 ≤ 2 ^ 32 := by
     have := sram_top_lt_pow32_ch; have := hHSram.2; omega
@@ -766,8 +793,8 @@ private theorem sha512_finalize_branchB (env : MmioEnv 32)
           List.cons_append, show i - tail.length = (i - payload.length % 128 - 1) + 1
             by omega, List.getElem?_cons_succ]
         rw [List.nil_append, ← List.getD_eq_getElem?_getD, list_replicate_getD_zero]
-  obtain ⟨_, b2, stackW1, pfxB1, hBComp1, hL2, hOrdB1, hP2, hSp2, hCal2, hLy2, hM2⟩ :=
-    bao1xBoot0_combohash_sha512_compress_blocks_correct env b1
+  obtain ⟨_, b2, stackW1, pfxB1, hBComp1, hL2, hOrdB1, hRdsB1, hP2, hSp2, hCal2, hLy2, hM2⟩ :=
+    bao1xBoot0_combohash_sha512_compress_blocks_reads env b1
       ((CryptoRegionV2.byte (spBase + 132#32) 128 pad2F0).asSep ⋆
           (CryptoRegionV2.word hasherPtr 8 hdrW).asSep ⋆ restTail)
       spBase (hasherPtr + 32#32) 0x60006e2e#32 1 stackW blkB1 hLy1 hLive
@@ -875,8 +902,8 @@ private theorem sha512_finalize_branchB (env : MmioEnv 32)
       0x60006ed6#32 rfb5.X2 (rfCalleeRegs rfb5) rfl
   have hSp5' : b5.mach.data.regs.get .sp = spBase + 64#32 := by
     rw [(hR5 .sp).1, e5Sp, BitVec.add_assoc]; rfl
-  obtain ⟨_, b6, stackW2, pfxB2, hBComp2, hL6, hOrdB2, hP6, hSp6, hCal6, hLy6, hM6⟩ :=
-    bao1xBoot0_combohash_sha512_compress_blocks_correct env b5'
+  obtain ⟨_, b6, stackW2, pfxB2, hBComp2, hL6, hOrdB2, hRdsB2, hP6, hSp6, hCal6, hLy6, hM6⟩ :=
+    bao1xBoot0_combohash_sha512_compress_blocks_reads env b5'
       (Eq (blkB1.At (hasherPtr + 32#32)) ⋆ (CryptoRegionV2.word hasherPtr 8 hdrW).asSep ⋆ restTail)
       spBase (spBase + 132#32) 0x60006ed6#32 1 stackW1 blkB2 (hD5' ▸ hLy5) hLive hP5'
       (by rw [h5'Sp]; exact hSp5')
@@ -919,10 +946,11 @@ private theorem sha512_finalize_branchB (env : MmioEnv 32)
     rw [Mem.At_append_sep _ _ (spBase + 132#32)
       (by rw [List.length_take, List.length_drop, hBlkB2Len]; decide),
       List.length_take, hBlkB2Len, show min 64 128 = 64 by decide, BitVec.add_assoc]; rfl
-  refine ⟨_, b6, pfxB2 ++ pfxB1, (fun i => stackW2 (12 + i)), pad2HiW', pad2LoF',
-    ((CryptoRegionV2.word spBase 12 stackW2).asSep ⋆ Eq (blkB1.At (hasherPtr + 32#32))),
+  refine ⟨_, b6, pfxB2 ++ pfxB1, stackW2, (fun i => stackW2 (12 + i)), pad2HiW', pad2LoF', blkB1,
     ((((hB1.trans hBComp1).trans (hB3.trans hBMs3)).trans hB5).trans hB5').trans hBComp2,
-    hP6, by rw [hL6, hL5', hL5, hL4, hL3, hL2, hL1, List.append_assoc], hOrdS, hLy6, hSp6,
+    hP6, by rw [hL6, hL5', hL5, hL4, hL3, hL2, hL1, List.append_assoc], hOrdS,
+    (fun a v w hm => by rw [List.mem_append] at hm; exact hm.elim (hRdsB2 a v w) (hRdsB1 a v w)),
+    hBlkB1Len, hLy6, hSp6,
     by rw [hCal6 .s2 (by simp [rvCalleeSaved]), show b5'.mach.data.regs.get .s2 = rfb5.X18 from
          congrArg CalleeRegs.s2 h5C]; change b5.mach.data.regs.get .s2 = _
        rw [(hR5 .s2).1, e5S2]; exact congrArg CalleeRegs.s2 (hCalB4.trans hCal1),
@@ -1461,13 +1489,93 @@ private theorem sha512_finalize_prologue (env : MmioEnv 32)
     (congrArg CalleeRegs.s9 hCalZ').trans h6s9, (congrArg CalleeRegs.s10 hCalZ').trans h6s10,
     (congrArg CalleeRegs.s11 hCalZ').trans h6s11, hRa, rfl⟩
 
-/-- **HEADLINE 3 — `Sha512::finalize` (`0x6000_6d02`, `193` insns, `<= std3`):**
-On a `168`-byte `bao1x_hal::sha512::Sha512` struct matching `sha512HasherStateBytes payload`,
-applies FIPS 180-4 SHA-512 padding, feeds the final 1 or 2 padded 128-byte blocks into `COMBOHASH`,
-reads back the 64-byte digest in exact `(+4, +0)` order (`combohashDigestReadEvents`), and writes
-all 64 bytes to `outPtr`, proving `MemBytesAt st'.mach.data.dmem outPtr (sha512 payload)` whenever
-M0 digest reads match `bytesU32LEAt (sha512 payload) (4 * j)`. -/
-theorem bao1xBoot0_sha512_finalize_correct (env : MmioEnv 32)
+private theorem ch_glue_word2 (base : BitVec 32) (n1 n2 : Nat) (w1 w2 : Nat → BitVec 32)
+    (hWrap : 4 * (n1 + n2) ≤ 2 ^ 32) :
+    ∃ w : Nat → BitVec 32,
+      (CryptoRegionV2.word base n1 w1).asSep ⋆
+      (CryptoRegionV2.word (base + BitVec.ofNat 32 (4 * n1)) n2 w2).asSep =
+      (CryptoRegionV2.word base (n1 + n2) w).asSep := by
+  let w : Nat → BitVec 32 := fun i => if i < n1 then w1 i else w2 (i - n1)
+  refine ⟨w, ?_⟩
+  rw [wordRegionV2_split_at base n1 n2 w hWrap,
+      wordRegionV2_congr base n1 w1 w (fun i hi => by simp [w, hi]),
+      wordRegionV2_congr (base + BitVec.ofNat 32 (4 * n1)) n2 w2 (fun i => w (n1 + i))
+        (fun i _ => by simp [w, show ¬(n1 + i < n1) by omega])]
+
+private theorem ch_glue_stack76 (spBase : BitVec 32)
+    (w0 w1 w2 w3 w4 w5 w6 : Nat → BitVec 32) :
+    ∃ stackW' : Nat → BitVec 32,
+      (CryptoRegionV2.word spBase 12 w0).asSep ⋆
+      (CryptoRegionV2.word (spBase + 48#32) 4 w1).asSep ⋆
+      (CryptoRegionV2.word (spBase + 64#32) 1 w2).asSep ⋆
+      (CryptoRegionV2.word (spBase + 68#32) 16 w3).asSep ⋆
+      (CryptoRegionV2.word (spBase + 132#32) 16 w4).asSep ⋆
+      (CryptoRegionV2.word (spBase + 196#32) 16 w5).asSep ⋆
+      (CryptoRegionV2.word (spBase + 260#32) 11 w6).asSep =
+      (CryptoRegionV2.word spBase 76 stackW').asSep := by
+  obtain ⟨g1, h1⟩ := ch_glue_word2 spBase 12 4 w0 w1 (by decide)
+  obtain ⟨g2, h2⟩ := ch_glue_word2 spBase 16 1 g1 w2 (by decide)
+  obtain ⟨g3, h3⟩ := ch_glue_word2 spBase 17 16 g2 w3 (by decide)
+  obtain ⟨g4, h4⟩ := ch_glue_word2 spBase 33 16 g3 w4 (by decide)
+  obtain ⟨g5, h5⟩ := ch_glue_word2 spBase 49 16 g4 w5 (by decide)
+  obtain ⟨g6, h6⟩ := ch_glue_word2 spBase 65 11 g5 w6 (by decide)
+  refine ⟨g6, ?_⟩
+  rw [show (48#32 : BitVec 32) = BitVec.ofNat 32 (4 * 12) from rfl,
+      show (64#32 : BitVec 32) = BitVec.ofNat 32 (4 * 16) from rfl,
+      show (68#32 : BitVec 32) = BitVec.ofNat 32 (4 * 17) from rfl,
+      show (132#32 : BitVec 32) = BitVec.ofNat 32 (4 * 33) from rfl,
+      show (196#32 : BitVec 32) = BitVec.ofNat 32 (4 * 49) from rfl,
+      show (260#32 : BitVec 32) = BitVec.ofNat 32 (4 * 65) from rfl]
+  calc
+    (CryptoRegionV2.word spBase 12 w0).asSep ⋆
+      (CryptoRegionV2.word (spBase + BitVec.ofNat 32 (4 * 12)) 4 w1).asSep ⋆
+      (CryptoRegionV2.word (spBase + BitVec.ofNat 32 (4 * 16)) 1 w2).asSep ⋆
+      (CryptoRegionV2.word (spBase + BitVec.ofNat 32 (4 * 17)) 16 w3).asSep ⋆
+      (CryptoRegionV2.word (spBase + BitVec.ofNat 32 (4 * 33)) 16 w4).asSep ⋆
+      (CryptoRegionV2.word (spBase + BitVec.ofNat 32 (4 * 49)) 16 w5).asSep ⋆
+      (CryptoRegionV2.word (spBase + BitVec.ofNat 32 (4 * 65)) 11 w6).asSep
+      = ((((((CryptoRegionV2.word spBase 12 w0).asSep ⋆
+            (CryptoRegionV2.word (spBase + BitVec.ofNat 32 (4 * 12)) 4 w1).asSep) ⋆
+            (CryptoRegionV2.word (spBase + BitVec.ofNat 32 (4 * 16)) 1 w2).asSep) ⋆
+            (CryptoRegionV2.word (spBase + BitVec.ofNat 32 (4 * 17)) 16 w3).asSep) ⋆
+            (CryptoRegionV2.word (spBase + BitVec.ofNat 32 (4 * 33)) 16 w4).asSep) ⋆
+            (CryptoRegionV2.word (spBase + BitVec.ofNat 32 (4 * 49)) 16 w5).asSep) ⋆
+            (CryptoRegionV2.word (spBase + BitVec.ofNat 32 (4 * 65)) 11 w6).asSep := by ac_rfl
+    _ = (CryptoRegionV2.word spBase 76 g6).asSep := by rw [h1, h2, h3, h4, h5, h6]
+
+private theorem ch_glue_hasher42 (hasherPtr : BitVec 32) (hdrW : Nat → BitVec 32)
+    (blk : List UInt8) (hBlk : blk.length = 128) (tailF' : Nat → UInt8) :
+    ∃ hasherW' : Nat → BitVec 32,
+      (CryptoRegionV2.word hasherPtr 8 hdrW).asSep ⋆
+      Eq (blk.At (hasherPtr + 32#32)) ⋆
+      (CryptoRegionV2.byte (hasherPtr + 160#32) 8 tailF').asSep =
+      (CryptoRegionV2.word hasherPtr 42 hasherW').asSep := by
+  let blkW : Nat → BitVec 32 := fun j => bytesU32LEAt blk (4 * j)
+  let tailW : Nat → BitVec 32 := fun j => bytesU32LEAt ((List.range 8).map tailF') (4 * j)
+  obtain ⟨g1, h1⟩ := ch_glue_word2 hasherPtr 8 32 hdrW blkW (by decide)
+  obtain ⟨g2, h2⟩ := ch_glue_word2 hasherPtr 40 2 g1 tailW (by decide)
+  refine ⟨g2, ?_⟩
+  rw [← wordRegionV2_bytesU32LEAt (hasherPtr + 32#32) 32 blk (by omega),
+      byte_eq_word_bytesU32LEAt (hasherPtr + 160#32) 2 tailF',
+      show (32#32 : BitVec 32) = BitVec.ofNat 32 (4 * 8) from rfl,
+      show (160#32 : BitVec 32) = BitVec.ofNat 32 (4 * 40) from rfl]
+  calc
+    (CryptoRegionV2.word hasherPtr 8 hdrW).asSep ⋆
+      (CryptoRegionV2.word (hasherPtr + BitVec.ofNat 32 (4 * 8)) 32 blkW).asSep ⋆
+      (CryptoRegionV2.word (hasherPtr + BitVec.ofNat 32 (4 * 40)) 2 tailW).asSep
+      = ((CryptoRegionV2.word hasherPtr 8 hdrW).asSep ⋆
+          (CryptoRegionV2.word (hasherPtr + BitVec.ofNat 32 (4 * 8)) 32 blkW).asSep) ⋆
+          (CryptoRegionV2.word (hasherPtr + BitVec.ofNat 32 (4 * 40)) 2 tailW).asSep := by ac_rfl
+    _ = (CryptoRegionV2.word hasherPtr 42 g2).asSep := by rw [h1, h2]
+
+/-- **Framed + Read-Address-Refined `Sha512::finalize` (`0x6000_6d02`, `193` insns, `<= std3`):**
+Strengthens `bao1xBoot0_sha512_finalize_correct` with:
+1. full separated post-heap `(word spBase 76 stackW' ⋆ word hasherPtr 42 hasherW' ⋆
+   byte outPtr 64 (sha512 payload) ⋆ frame)` matching `Sha512FinalizeContract`, and
+2. exact MMIO split `pfxR ++ pfxPad` where `pfxR` is the 16-word digest readback in `(+4, +0)`
+   order and every `.read` event in `pfxPad` targets `COMBOHASH_SFR_FR` (never the digest
+   window `HW_SEG_LKEY_MEM + 0x600..0x63f`). -/
+theorem bao1xBoot0_sha512_finalize_framed (env : MmioEnv 32)
     (st : MmioState 32) (frame : Mem 32 → Prop) (spBase hasherPtr outPtr ra : BitVec 32)
     (stackW outW : Nat → BitVec 32) (payload : List UInt8)
     (hLayout : Bao1xMmioMemLayout st.mach.data.dmem) (hLive : CombohashDoneLiveness env)
@@ -1481,15 +1589,32 @@ theorem bao1xBoot0_sha512_finalize_correct (env : MmioEnv 32)
     (hMem : ((CryptoRegionV2.word spBase 76 stackW).asSep ⋆
       Eq ((sha512HasherStateBytes payload).At hasherPtr) ⋆
       (CryptoRegionV2.word outPtr 16 outW).asSep ⋆ frame) st.mach.data.dmem) :
-    ∃ (k : Nat) (st' : MmioState 32) (pfx : List (MmioEvent 32)),
-      Boot0Steps env k st st' ∧ st'.mmioLog = pfx ++ st.mmioLog ∧
-      HasOrderedMmio pfx (combohashBlockStreamWrites ((sha512Pad payload).drop
+    ∃ (k : Nat) (st' : MmioState 32) (pfxR pfxPad : List (MmioEvent 32))
+      (stackW' hasherW' rHi rLo : Nat → BitVec 32) (dBytes : List UInt8),
+      Boot0Steps env k st st' ∧ st'.mmioLog = (pfxR ++ pfxPad) ++ st.mmioLog ∧
+      dBytes.length = 64 ∧
+      (st'.mach.data.dmem =⋆
+        (CryptoRegionV2.word spBase 76 stackW').asSep ⋆
+        (CryptoRegionV2.word hasherPtr 42 hasherW').asSep ⋆
+        (CryptoRegionV2.byte outPtr 64 (fun i => dBytes.getD i 0)).asSep ⋆ frame) ∧
+      HasOrderedMmio (pfxR ++ pfxPad) (combohashBlockStreamWrites ((sha512Pad payload).drop
             (128 * (payload.length / 128)))) ∧
+      pfxR = (((List.range 8).map fun w =>
+        [MmioEvent.read (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (8 * w + 4)) (rHi w) 32,
+         MmioEvent.read (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (8 * w)) (rLo w)
+           32]).flatten).reverse ∧
+      (∀ a v w, MmioEvent.read a v w ∈ pfxPad → a = COMBOHASH_SFR_FR) ∧
       ((∀ j < 16, ∀ v,
-          HasMmioEvent pfx (.read (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (4 * j)) v 32) →
+          HasMmioEvent (pfxR ++ pfxPad)
+            (.read (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (4 * j)) v 32) →
           v = bytesU32LEAt (sha512 payload) (4 * j)) →
-        HasOrderedMmio pfx (combohashDigestReadEvents (sha512 payload)) ∧
-        MemBytesAt st'.mach.data.dmem outPtr (sha512 payload)) ∧
+        dBytes = sha512 payload ∧
+        HasOrderedMmio (pfxR ++ pfxPad) (combohashDigestReadEvents (sha512 payload)) ∧
+        MemBytesAt st'.mach.data.dmem outPtr (sha512 payload) ∧
+        (st'.mach.data.dmem =⋆
+          (CryptoRegionV2.word spBase 76 stackW').asSep ⋆
+          (CryptoRegionV2.word hasherPtr 42 hasherW').asSep ⋆
+          (CryptoRegionV2.byte outPtr 64 (fun i => (sha512 payload).getD i 0)).asSep ⋆ frame)) ∧
       st'.mach.pc = pc64 ra ∧ st'.mach.data.regs.get .sp = spBase + 304#32 ∧
       (∀ r ∈ rvCalleeSaved, st'.mach.data.regs.get r = st.mach.data.regs.get r) ∧
       Bao1xMmioMemLayout st'.mach.data.dmem := by
@@ -1519,10 +1644,12 @@ theorem bao1xBoot0_sha512_finalize_correct (env : MmioEnv 32)
       (CryptoRegionV2.word outPtr 16 outW).asSep ⋆ frame
   have hPadEq := sha512Pad_drop_prefix_eq payload
   have hCompress : ∃ (kC : Nat) (sC : MmioState 32) (pfxPad : List (MmioEvent 32))
-      (calW' pad2HiW' : Nat → BitVec 32) (pad2LoF' : Nat → UInt8) (blkSep : Mem 32 → Prop),
+      (sw12 calW' pad2HiW' : Nat → BitVec 32) (pad2LoF' : Nat → UInt8) (blkOut : List UInt8),
       Boot0Steps env kC sZ sC ∧ sC.mach.pc = pc64 0x60006ed6#32 ∧
         sC.mmioLog = pfxPad ++ sZ.mmioLog ∧
       HasOrderedMmio pfxPad (combohashBlockStreamWrites ((sha512Pad payload).drop (128 * blocks))) ∧
+      (∀ a v w, MmioEvent.read a v w ∈ pfxPad → a = COMBOHASH_SFR_FR) ∧
+      blkOut.length = 128 ∧
       Bao1xMmioMemLayout sC.mach.data.dmem ∧ sC.mach.data.regs.get .sp = spBase + 64#32 ∧
       sC.mach.data.regs.get .s2 = outPtr ∧ sC.mach.data.regs.get .s8 = hasherPtr ∧
       sC.mach.data.regs.get .s10 = st.mach.data.regs.get .s10 ∧
@@ -1534,8 +1661,9 @@ theorem bao1xBoot0_sha512_finalize_correct (env : MmioEnv 32)
        (CryptoRegionV2.word (spBase + 260#32) 11 ownW1).asSep ⋆
        (CryptoRegionV2.word hasherPtr 8 hdrW).asSep ⋆
        (CryptoRegionV2.byte (hasherPtr + 160#32) 8 tailF0).asSep ⋆
-       (CryptoRegionV2.word outPtr 16 outW).asSep ⋆ (blkSep ⋆ pad1Sep ⋆ frame))
-        sC.mach.data.dmem := by
+       (CryptoRegionV2.word outPtr 16 outW).asSep ⋆
+       (((CryptoRegionV2.word spBase 12 sw12).asSep ⋆ Eq (blkOut.At (hasherPtr + 32#32))) ⋆
+        pad1Sep ⋆ frame)) sC.mach.data.dmem := by
     have hRe : ∀ (pad2LoF' : Nat → UInt8) (calW' pad2HiW' : Nat → BitVec 32)
         (blkSep : Mem 32 → Prop) (m : Mem 32),
         ((CryptoRegionV2.word (spBase + 48#32) 4 calW').asSep ⋆
@@ -1575,36 +1703,68 @@ theorem bao1xBoot0_sha512_finalize_correct (env : MmioEnv 32)
       rw [h2] at h1; simpa only [gCal, gPad, Std.ExtHashMap.sep_assoc] using h1
     by_cases hLt112 : payload.length % 128 < 112
     · simp only [hLt112, ↓reduceIte] at hPcZ hPadEq
-      obtain ⟨_, a3, pfxA, calW', pad2HiW', blkSep, hBA, hPa3, hLa3, hOrdA, hLayA, hSpA, hCalA,
-        hMa3⟩ := sha512_finalize_branchA env spBase hasherPtr stackW hdrW blkF1 pad2F0 tail payload
+      obtain ⟨_, a3, pfxA, sw12, calW', pad2HiW', blkOut, hBA, hPa3, hLa3, hOrdA, hRdsA, hBlkL,
+        hLayA, hSpA, hCalA, hMa3⟩ :=
+        sha512_finalize_branchA env spBase hasherPtr stackW hdrW blkF1 pad2F0 tail payload
         w3 w2 w1 w0 restTail sZ hLayZ hLive hPcZ hSpZ hS3Z hS4Z hS6Z hS7Z hS8Z hS9Z rfl hSpAl
         hSpSram hHAl hHSram hLt112 hTailLen (fun _ _ => rfl) (u128ToBytesBE_eq_bswap32 payload) hMZ
-      refine ⟨_, a3, pfxA, calW', pad2HiW', pad2F0, blkSep, hBA, hPa3, hLa3, hPadEq.symm ▸ hOrdA,
-        hLayA, hSpA, (hCalA .s2 (by simp [rvCalleeSaved])).trans hS2Z,
+      refine ⟨_, a3, pfxA, sw12, calW', pad2HiW', pad2F0, blkOut, hBA, hPa3, hLa3,
+        hPadEq.symm ▸ hOrdA, hRdsA, hBlkL, hLayA, hSpA,
+        (hCalA .s2 (by simp [rvCalleeSaved])).trans hS2Z,
         (hCalA .s8 (by simp [rvCalleeSaved])).trans hS8Z,
         (hCalA .s10 (by simp [rvCalleeSaved])).trans hS10Z,
         (hCalA .s11 (by simp [rvCalleeSaved])).trans hS11Z,
-        hRe pad2F0 calW' pad2HiW' blkSep _ (chSep hMa3)⟩
+        hRe pad2F0 calW' pad2HiW' _ _ (chSep hMa3)⟩
     · simp only [hLt112, ↓reduceIte] at hPcZ hPadEq
-      obtain ⟨_, b6, pfxB, calW', pad2HiW', pad2LoF', blkSep, hBB, hPb6, hLb6, hOrdB, hLayB, hSpB,
-        hS2B, hS8B, hS10B, hS11B, hMb6⟩ := sha512_finalize_branchB env spBase hasherPtr stackW hdrW
+      obtain ⟨_, b6, pfxB, sw12, calW', pad2HiW', pad2LoF', blkOut, hBB, hPb6, hLb6, hOrdB, hRdsB,
+        hBlkL, hLayB, hSpB, hS2B, hS8B, hS10B, hS11B, hMb6⟩ :=
+        sha512_finalize_branchB env spBase hasherPtr stackW hdrW
         blkF1 pad2F0 tail payload w3 w2 w1 w0 restTail sZ hLayZ hLive hPcZ hSpZ hS3Z hS4Z hS6Z hS7Z
         hS8Z hS9Z rfl hSpAl hSpSram hHAl hHSram hLt112 hTailLen (fun _ _ => rfl)
         (u128ToBytesBE_eq_bswap32 payload) hMZ
-      refine ⟨_, b6, pfxB, calW', pad2HiW', pad2LoF', blkSep, hBB, hPb6, hLb6, hPadEq.symm ▸ hOrdB,
-        hLayB, hSpB, hS2B.trans hS2Z, hS8B.trans hS8Z, hS10B.trans hS10Z, hS11B.trans hS11Z,
-        hRe pad2LoF' calW' pad2HiW' blkSep _ (chSep hMb6)⟩
-  obtain ⟨_, sC, pfxPad, calW', pad2HiW', pad2LoF', blkSep, hBComp, hPcC, hLC, hOrdPad, hLayC, hSpC,
-    hS2C, hS8C, hS10C, hS11C, hMC⟩ := hCompress
-  obtain ⟨_, sF, pfxR, rHi, rLo, hBTail, hPcF, hLF, hLayF, hPfxREq, hOutF, hSpF, hCalF⟩ :=
+      refine ⟨_, b6, pfxB, sw12, calW', pad2HiW', pad2LoF', blkOut, hBB, hPb6, hLb6,
+        hPadEq.symm ▸ hOrdB, hRdsB, hBlkL, hLayB, hSpB,
+        hS2B.trans hS2Z, hS8B.trans hS8Z, hS10B.trans hS10Z, hS11B.trans hS11Z,
+        hRe pad2LoF' calW' pad2HiW' _ _ (chSep hMb6)⟩
+  obtain ⟨_, sC, pfxPad, sw12, calW', pad2HiW', pad2LoF', blkOut, hBComp, hPcC, hLC, hOrdPad,
+    hRdsPad, hBlkL, hLayC, hSpC, hS2C, hS8C, hS10C, hS11C, hMC⟩ := hCompress
+  obtain ⟨_, sF, pfxR, rHi, rLo, calW2, tailF', hBTail, hPcF, hLF, hLayF, hPfxREq,
+    ⟨hOutF, hSepF⟩, hSpF, hCalF⟩ :=
     sha512_finalize_tail env spBase hasherPtr outPtr ra (st.mach.data.regs.get .s10)
       (st.mach.data.regs.get .s11) calW' ownW1 hdrW outW pad2HiW' (fun _ => 0) pad2LoF' tailF0
-      (blkSep ⋆ pad1Sep ⋆ frame) sC hLayC hPcC hSpC hS2C hS8C hS10C hS11C hOwRa hRaAl rfl rfl hSpAl
+      (((CryptoRegionV2.word spBase 12 sw12).asSep ⋆ Eq (blkOut.At (hasherPtr + 32#32))) ⋆
+        pad1Sep ⋆ frame)
+      sC hLayC hPcC hSpC hS2C hS8C hS10C hS11C hOwRa hRaAl rfl rfl hSpAl
       hSpSram hHAl hHSram hOAl hOSram hMC
-  let pfxAll := pfxR ++ pfxPad
-  refine ⟨_, sF, pfxAll, hBZ.trans (hBComp.trans hBTail),
-    by rw [hLF, hLC, hLZ, List.append_assoc], hasOrderedMmio_append_pfx (a := pfxR) hOrdPad, ?_,
-    hPcF, hSpF, calleeRegs_to_forall (hCalF.trans hOwCal), hLayF⟩
+  let dBytes := (List.range 64).map fun idx =>
+    let w := idx / 8; let b := idx % 8
+    if b < 4 then UInt8.ofBitVec ((rLo w >>> (8 * b)).setWidth 8)
+    else UInt8.ofBitVec ((rHi w >>> (8 * (b - 4))).setWidth 8)
+  let dWords : Nat → BitVec 32 := fun j => bytesU32LEAt dBytes (4 * j)
+  obtain ⟨stackW', hGlueSt⟩ :=
+    ch_glue_stack76 spBase sw12 calW2 (fun i => stackW (16 + i)) dWords dWords pad2HiW' ownW1
+  obtain ⟨hasherW', hGlueH⟩ := ch_glue_hasher42 hasherPtr hdrW blkOut hBlkL tailF'
+  have hSepGlued : ((CryptoRegionV2.word spBase 76 stackW').asSep ⋆
+      (CryptoRegionV2.word hasherPtr 42 hasherW').asSep ⋆
+      Eq (dBytes.At outPtr) ⋆ frame) sF.mach.data.dmem := by
+    rw [← hGlueSt, ← hGlueH]
+    dsimp only [dWords, dBytes, pad1Sep] at hSepF ⊢
+    exact chSep hSepF
+  have hDBytesLen : dBytes.length = 64 := by simp [dBytes]
+  have hDByteEq : Eq (dBytes.At outPtr) =
+      (CryptoRegionV2.byte outPtr 64 (fun i => dBytes.getD i 0)).asSep := by
+    have hL : (List.range 64).map (fun i => dBytes.getD i 0) = dBytes := by
+      apply List.ext_getElem (by simp [hDBytesLen]); intro i hi1 hi2
+      simp only [List.getElem_map, List.getElem_range, List.getD_eq_getElem?_getD,
+        List.getElem?_eq_getElem hi2, Option.getD_some]
+    change Eq (dBytes.At outPtr) = Eq (((List.range 64).map (fun i => dBytes.getD i 0)).At outPtr)
+    rw [hL]
+  refine ⟨_, sF, pfxR, pfxPad, stackW', hasherW', rHi, rLo, dBytes,
+    hBZ.trans (hBComp.trans hBTail),
+    by rw [hLF, hLC, hLZ, List.append_assoc], hDBytesLen,
+    by rw [← hDByteEq]; exact hSepGlued,
+    hasOrderedMmio_append_pfx (a := pfxR) hOrdPad,
+    hPfxREq, hRdsPad, ?_, hPcF, hSpF, calleeRegs_to_forall (hCalF.trans hOwCal), hLayF⟩
   intro hReadMatch
   have hDigLen : (sha512 payload).length = 64 := sha512_length payload
   have hReadCell : ∀ (w : Nat) (hw : w < 8) (j : Nat) (hj : j < 16) (val : BitVec 32),
@@ -1613,7 +1773,7 @@ theorem bao1xBoot0_sha512_finalize_correct (env : MmioEnv 32)
          MmioEvent.read (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (8 * w)) (rLo w) 32] →
       val = bytesU32LEAt (sha512 payload) (4 * j) := fun w hw j hj val hIn =>
     hReadMatch j hj val (by
-      unfold HasMmioEvent; dsimp only [pfxAll]; rw [hPfxREq, List.mem_append]; left
+      unfold HasMmioEvent; rw [hPfxREq, List.mem_append]; left
       rw [List.mem_reverse, List.mem_flatten]
       exact ⟨_, List.mem_map.mpr ⟨w, List.mem_range.mpr hw, rfl⟩, hIn⟩)
   have hRHiEq : ∀ w < 8, rHi w = bytesU32LEAt (sha512 payload) (8 * w + 4) := fun w hw => by
@@ -1628,12 +1788,9 @@ theorem bao1xBoot0_sha512_finalize_correct (env : MmioEnv 32)
     rw [hPfxREq]; unfold combohashDigestReadEvents
     exact congrArg List.reverse (congrArg List.flatten (List.map_congr_left fun w hw => by
       rw [List.mem_range] at hw; rw [hRHiEq w hw, hRLoEq w hw]))
-  have hDBytesMatch : ((List.range 64).map fun idx =>
-      let w := idx / 8; let b := idx % 8
-      if b < 4 then UInt8.ofBitVec ((rLo w >>> (8 * b)).setWidth 8) else UInt8.ofBitVec
-        ((rHi w >>> (8 * (b - 4))).setWidth 8)) = sha512 payload := by
-    apply List.ext_getElem (by simp [hDigLen]); intro idx h1 h2
-    simp only [List.getElem_map, List.getElem_range]
+  have hDBytesMatch : dBytes = sha512 payload := by
+    apply List.ext_getElem (by simp [dBytes, hDigLen]); intro idx h1 h2
+    simp only [dBytes, List.getElem_map, List.getElem_range]
     have hW : idx / 8 < 8 := by omega
     by_cases hb : idx % 8 < 4
     · simp only [hb, ↓reduceIte, hRLoEq (idx / 8) hW]
@@ -1642,8 +1799,57 @@ theorem bao1xBoot0_sha512_finalize_correct (env : MmioEnv 32)
     · simp only [hb, ↓reduceIte, hRHiEq (idx / 8) hW]
       rw [u8_le_of_bytesU32LEAt _ _ _ (by omega), show 8 * (idx / 8) + 4 + (idx % 8 - 4) =
           idx by omega, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h2, Option.getD_some]
-  refine ⟨hasOrderedMmio_append_sfx (hPfxRMatch ▸ hasOrderedMmio_rev_self _), ?_⟩
-  dsimp only at hOutF; rwa [hDBytesMatch] at hOutF
+  have hOutByteEq : Eq ((sha512 payload).At outPtr) =
+      (CryptoRegionV2.byte outPtr 64 (fun i => (sha512 payload).getD i 0)).asSep := by
+    have hL : (List.range 64).map (fun i => (sha512 payload).getD i 0) = sha512 payload := by
+      apply List.ext_getElem (by simp [hDigLen]); intro i hi1 hi2
+      simp only [List.getElem_map, List.getElem_range, List.getD_eq_getElem?_getD,
+        List.getElem?_eq_getElem hi2, Option.getD_some]
+    change Eq ((sha512 payload).At outPtr) =
+      Eq (((List.range 64).map (fun i => (sha512 payload).getD i 0)).At outPtr)
+    rw [hL]
+  refine ⟨hDBytesMatch, hasOrderedMmio_append_sfx (hPfxRMatch ▸ hasOrderedMmio_rev_self _), ?_, ?_⟩
+  · dsimp only [dBytes] at hOutF hDBytesMatch; rwa [hDBytesMatch] at hOutF
+  · rw [hDBytesMatch, hOutByteEq] at hSepGlued; exact hSepGlued
+
+/-- **HEADLINE 3 — `Sha512::finalize` (`0x6000_6d02`, `193` insns, `<= std3`):**
+On a `168`-byte `bao1x_hal::sha512::Sha512` struct matching `sha512HasherStateBytes payload`,
+applies FIPS 180-4 SHA-512 padding, feeds the final 1 or 2 padded 128-byte blocks into `COMBOHASH`,
+reads back the 64-byte digest in exact `(+4, +0)` order (`combohashDigestReadEvents`), and writes
+all 64 bytes to `outPtr`, proving `MemBytesAt st'.mach.data.dmem outPtr (sha512 payload)` whenever
+M0 digest reads match `bytesU32LEAt (sha512 payload) (4 * j)`. -/
+theorem bao1xBoot0_sha512_finalize_correct (env : MmioEnv 32)
+    (st : MmioState 32) (frame : Mem 32 → Prop) (spBase hasherPtr outPtr ra : BitVec 32)
+    (stackW outW : Nat → BitVec 32) (payload : List UInt8)
+    (hLayout : Bao1xMmioMemLayout st.mach.data.dmem) (hLive : CombohashDoneLiveness env)
+    (hPc : st.mach.pc = pc64 PC_SHA512_FINALIZE)
+    (hSp : st.mach.data.regs.get .sp = spBase + 304#32)
+    (hA0 : st.mach.data.regs.get .a0 = outPtr) (hA1 : st.mach.data.regs.get .a1 = hasherPtr)
+    (hRa : st.mach.data.regs.get .ra = ra) (hRaAl : ra.toNat % 2 = 0)
+    (hSpAl : spBase.toNat % 4 = 0) (hSpSram : InSramSpan spBase 304)
+    (hHAl : hasherPtr.toNat % 4 = 0) (hHSram : InSramSpan hasherPtr 168)
+    (hOAl : outPtr.toNat % 4 = 0) (hOSram : InSramSpan outPtr 64)
+    (hMem : ((CryptoRegionV2.word spBase 76 stackW).asSep ⋆
+      Eq ((sha512HasherStateBytes payload).At hasherPtr) ⋆
+      (CryptoRegionV2.word outPtr 16 outW).asSep ⋆ frame) st.mach.data.dmem) :
+    ∃ (k : Nat) (st' : MmioState 32) (pfx : List (MmioEvent 32)),
+      Boot0Steps env k st st' ∧ st'.mmioLog = pfx ++ st.mmioLog ∧
+      HasOrderedMmio pfx (combohashBlockStreamWrites ((sha512Pad payload).drop
+            (128 * (payload.length / 128)))) ∧
+      ((∀ j < 16, ∀ v,
+          HasMmioEvent pfx (.read (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (4 * j)) v 32) →
+          v = bytesU32LEAt (sha512 payload) (4 * j)) →
+        HasOrderedMmio pfx (combohashDigestReadEvents (sha512 payload)) ∧
+        MemBytesAt st'.mach.data.dmem outPtr (sha512 payload)) ∧
+      st'.mach.pc = pc64 ra ∧ st'.mach.data.regs.get .sp = spBase + 304#32 ∧
+      (∀ r ∈ rvCalleeSaved, st'.mach.data.regs.get r = st.mach.data.regs.get r) ∧
+      Bao1xMmioMemLayout st'.mach.data.dmem := by
+  obtain ⟨k, st', pfxR, pfxPad, _, _, _, _, _, hB, hL, _, _, hOrd, _, _, hDig,
+    hPc', hSp', hCal, hLay⟩ :=
+    bao1xBoot0_sha512_finalize_framed env st frame spBase hasherPtr outPtr ra stackW outW payload
+      hLayout hLive hPc hSp hA0 hA1 hRa hRaAl hSpAl hSpSram hHAl hHSram hOAl hOSram hMem
+  exact ⟨k, st', pfxR ++ pfxPad, hB, hL, hOrd, fun h => let ⟨_, h1, h2, _⟩ := hDig h; ⟨h1, h2⟩,
+    hPc', hSp', hCal, hLay⟩
 
 /-! ## 6. Headline 4: Zero-Hypothesis Concrete Non-Vacuity Witness & Axiom Guards -/
 

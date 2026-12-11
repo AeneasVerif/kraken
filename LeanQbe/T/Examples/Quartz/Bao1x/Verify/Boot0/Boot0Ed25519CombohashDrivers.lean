@@ -116,6 +116,7 @@ private theorem sha512_compress_burst (env : MmioEnv 32)
       s'.mmioLog = pfxC ++ s.mmioLog ∧
       HasOrderedMmio pfxC
         (combohashSha512ChunkWrites ((srcBytes.drop (128 * done)).take (128 * c)) c) ∧
+      (∀ a v w, MmioEvent.read a v w ∈ pfxC → a = COMBOHASH_SFR_FR) ∧
       Sha512LoopInv spBase srcPtr nBlocks ownW1 srcBytes frame origS10 origS11 (done +
           c) s' swLo' := by
   have hT := chk_s512_tr; have hI := chk_s512_ins
@@ -229,8 +230,9 @@ private theorem sha512_compress_burst (env : MmioEnv 32)
   have hReg6 : ∀ r, r ≠ .a0 → u6.mach.data.regs.get r = u5.mach.data.regs.get r := fun r hr => by
     rw [hR6]
     exact mmioStepExec_preserves tr_s512_trig _ _ r (by simp [tr_s512_trig, mmioAluRd, hr.symm])
-  obtain ⟨_, u7, pfxPoll, _, hBPoll, hP7, hD7, hR7, hLog7, _, _⟩ :=
-    combohash_poll_live .s1 (by decide) 0x60013d8e#32 0x60013d90#32 0x60013d92#32 0x60013d94#32
+  obtain ⟨_, u7, pfxPoll, _, hBPoll, hP7, hD7, hR7, hLog7, _, _, hPollRds⟩ :=
+    combohash_poll_live_reads .s1 (by decide) 0x60013d8e#32 0x60013d90#32
+      0x60013d92#32 0x60013d94#32
       hI.2.1 hI.2.2.1 hI.2.2.2.1 (by decide) (by decide) (by decide) (by decide) (by decide)
       hLive u6 (hD6 ▸ hLy5) hP6
         ((hReg6 .s1 (by decide)).trans ((congrArg CalleeRegs.s1 hCal5).trans hS1))
@@ -354,13 +356,22 @@ private theorem sha512_compress_burst (env : MmioEnv 32)
        ((CryptoRegionV2.word srcPtr (32 * nBlocks) srcW).asSep ⋆ frame))) u9.mach.data.dmem := by
     rw [hD9, hD8, hD7b, hD7, hD6, hSrcSp1, hSrcSp2]; dsimp only [chunkW, restMc] at hM5
     exact chSep hM5
+  have hRdsC : ∀ a v w, MmioEvent.read a v w ∈ pfxC → a = COMBOHASH_SFR_FR := by
+    intro a v w hm
+    simp only [pfxC, List.mem_append, List.mem_singleton, List.mem_reverse] at hm
+    rcases hm with (((hCln | hRd) | hPl) | hTr) | hDma
+    · exact absurd hCln (mmioStepExec_no_read tr_s512_cln _ [] (fun _ _ _ h => by cases h) a v w)
+    · exact (MmioEvent.read.inj hRd).1
+    · obtain ⟨_, hEq⟩ := hPollRds _ hPl; exact (MmioEvent.read.inj hEq).1
+    · exact absurd hTr (mmioStepExec_no_read tr_s512_trig _ [] (fun _ _ _ h => by cases h) a v w)
+    · simp only [dmaEvs, List.mem_map] at hDma; rcases hDma with ⟨_, _, hEq⟩; cases hEq
   refine ⟨_, u9, swLo', pfxC,
     (((((hB1.trans (boot0Steps_one hS2')).trans hBCap).trans hB4).trans hBMc).trans
       ((hBTrig.trans hBPoll).trans (((boot0Steps_one hS7b).trans hBCln).trans (boot0Steps_one
         hBr)))),
     by rw [hL9, hLog8, hLogApp, hLog7b, hLog7, hLog6, hLogApp, hLogMc, hL4, hL3]
        simp only [pfxC, List.append_assoc]; rfl,
-    hOrdChunk, by omega, hP9', by rw [hD9, hD8, hD7b, hD7, hD6]; exact hLy5, hM9,
+    hOrdChunk, hRdsC, by omega, hP9', by rw [hD9, hD8, hD7b, hD7, hD6]; exact hLy5, hM9,
     by rw [hR9, hReg8 .sp (by decide) (by decide) (by decide), hSp5], ?_⟩
   rw [hR9]; unfold rfCalleeRegs
   change CalleeRegs.mk (u8.mach.data.regs.get .s0) (u8.mach.data.regs.get .s1)
@@ -389,8 +400,10 @@ private theorem sha512_compress_burst (env : MmioEnv 32)
       show u5.mach.data.regs.get .s11 = origS11 from (congrArg CalleeRegs.s11 hCal5).trans hS11]
   rfl
 
-/-- **HEADLINE 2 — `combohash_sha512_compress_blocks` (`0x6001_3d22`, `62` insns, `<= std3`):** -/
-theorem bao1xBoot0_combohash_sha512_compress_blocks_correct (env : MmioEnv 32)
+/-- Read-address-refined `combohash_sha512_compress_blocks` (`0x6001_3d22`): additionally certifies
+that every `.read` event emitted during block compression targets `COMBOHASH_SFR_FR` (never the
+digest window `HW_SEG_LKEY_MEM + 0x600..0x63f`). -/
+theorem bao1xBoot0_combohash_sha512_compress_blocks_reads (env : MmioEnv 32)
     (st : MmioState 32) (frame : Mem 32 → Prop)
     (spBase srcPtr ra : BitVec 32) (nBlocks : Nat)
     (stackW : Nat → BitVec 32) (srcBytes : List UInt8)
@@ -408,6 +421,7 @@ theorem bao1xBoot0_combohash_sha512_compress_blocks_correct (env : MmioEnv 32)
     ∃ (k : Nat) (st' : MmioState 32) (stackW' : Nat → BitVec 32) (pfx : List (MmioEvent 32)),
       Boot0Steps env k st st' ∧ st'.mmioLog = pfx ++ st.mmioLog ∧
       HasOrderedMmio pfx (combohashPrefixWrites srcBytes) ∧
+      (∀ a v w, MmioEvent.read a v w ∈ pfx → a = COMBOHASH_SFR_FR) ∧
       st'.mach.pc = pc64 ra ∧ st'.mach.data.regs.get .sp = spBase + 64#32 ∧
       (∀ r ∈ rvCalleeSaved, st'.mach.data.regs.get r = st.mach.data.regs.get r) ∧
       Bao1xMmioMemLayout st'.mach.data.dmem ∧
@@ -455,22 +469,24 @@ theorem bao1xBoot0_combohash_sha512_compress_blocks_correct (env : MmioEnv 32)
       Sha512LoopInv spBase srcPtr nBlocks ownW1 srcBytes frame rf0.X26 rf0.X27 done s swLo →
       ∃ k s' swLo' pfx, Boot0Steps env k s s' ∧ s'.mmioLog = pfx ++ s.mmioLog ∧
         HasOrderedMmio pfx (combohashPrefixWritesAux fuel (srcBytes.drop (128 * done))) ∧
+        (∀ a v w, MmioEvent.read a v w ∈ pfx → a = COMBOHASH_SFR_FR) ∧
         Sha512LoopInv spBase srcPtr nBlocks ownW1 srcBytes frame rf0.X26 rf0.X27 nBlocks s' swLo' :=
           by
     intro fuel; induction fuel with
     | zero =>
       intro done s swLo hF hInv
       have hEq : done = nBlocks := by have := hInv.1; omega
-      subst hEq; exact ⟨0, s, swLo, [], .refl _, rfl, trivial, hInv⟩
+      subst hEq
+      exact ⟨0, s, swLo, [], .refl _, rfl, trivial, (fun _ _ _ h => by cases h), hInv⟩
     | succ fuel' ih =>
       intro done s swLo hF hInv
       by_cases hDone : done < nBlocks
       · let c := min (nBlocks - done) 4
-        obtain ⟨k1, s1', sw1, pfx1, hB1', hL1', hOrd1, hInv1⟩ :=
+        obtain ⟨k1, s1', sw1, pfx1, hB1', hL1', hOrd1, hRds1, hInv1⟩ :=
           sha512_compress_burst env spBase srcPtr
           nBlocks done ownW1 swLo srcBytes frame rf0.X26 rf0.X27 hLive hSpAl hSpSram hSrcAl
             hSrcNoWrap s hInv hDone
-        obtain ⟨k2, s2', sw2, pfx2, hB2', hL2', hOrd2, hInv2⟩ :=
+        obtain ⟨k2, s2', sw2, pfx2, hB2', hL2', hOrd2, hRds2, hInv2⟩ :=
           ih (done + c) s1' sw1 (by omega) hInv1
         have hUnf : combohashPrefixWritesAux (fuel' + 1) (srcBytes.drop (128 * done)) =
             combohashSha512ChunkWrites ((srcBytes.drop (128 * done)).take (128 * c)) c ++
@@ -482,15 +498,18 @@ theorem bao1xBoot0_combohash_sha512_compress_blocks_correct (env : MmioEnv 32)
           simp only [show ¬(nBlocks - done = 0) by omega, ↓reduceIte, List.drop_drop,
             show 128 * done + 128 * min (nBlocks - done) 4 =
               128 * (done + min (nBlocks - done) 4) by omega]
-        exact ⟨k1 + k2, s2', sw2, pfx2 ++ pfx1, hB1'.trans hB2', by rw [hL2', hL1',
+        refine ⟨k1 + k2, s2', sw2, pfx2 ++ pfx1, hB1'.trans hB2', by rw [hL2', hL1',
             List.append_assoc],
-          by rw [hUnf]; exact hasOrderedMmio_join hOrd1 hOrd2, hInv2⟩
+          by rw [hUnf]; exact hasOrderedMmio_join hOrd1 hOrd2, ?_, hInv2⟩
+        intro a v w hm; rw [List.mem_append] at hm
+        exact hm.elim (hRds2 a v w) (hRds1 a v w)
       · have hEq : done = nBlocks := by have := hInv.1; omega
         subst done
         have hRem0 : (srcBytes.drop (128 * nBlocks)).length / 128 = 0 := by
           rw [List.length_drop, hSrcLen]; omega
         exact ⟨0, s, swLo, [], .refl _, rfl,
-          by unfold combohashPrefixWritesAux; simp only [hRem0, ↓reduceIte]; trivial, hInv⟩
+          by unfold combohashPrefixWritesAux; simp only [hRem0, ↓reduceIte]; trivial,
+          (fun _ _ _ h => by cases h), hInv⟩
   have hInv0 : Sha512LoopInv spBase srcPtr nBlocks ownW1 srcBytes frame rf0.X26 rf0.X27 0 s2 stackW
     := by
     refine ⟨by omega, by simp [hNPos, hP2], hD2 ▸ hLy1, hD2 ▸ (cryptoMemV2_mk1_unmatch hM1).2,
@@ -505,7 +524,7 @@ theorem bao1xBoot0_combohash_sha512_compress_blocks_correct (env : MmioEnv 32)
         show rf1.X25 = s2.mach.data.regs.X25 from (congrArg CalleeRegs.s9 h2Cal).symm,
         show rf1.X26 = rf0.X26 from congrArg CalleeRegs.s10 h1Cal,
         show rf1.X27 = rf0.X27 from congrArg CalleeRegs.s11 h1Cal]
-  obtain ⟨_, s3, swLo', pfx, hBL, hLL, hOrd, _, hP3, hLy3, hM3, hSp3, hCal3⟩ :=
+  obtain ⟨_, s3, swLo', pfx, hBL, hLL, hOrd, hRds, _, hP3, hLy3, hM3, hSp3, hCal3⟩ :=
     hLoop nBlocks 0 s2 stackW (by omega) hInv0
   simp only [Nat.lt_irrefl, ↓reduceIte] at hP3
   let rf3 := s3.mach.data.regs
@@ -534,7 +553,8 @@ theorem bao1xBoot0_combohash_sha512_compress_blocks_correct (env : MmioEnv 32)
     rw [hEq] at hOrd; exact hOrd
   let stackW' : Nat → BitVec 32 := fun i => if i < 4 then swLo' i else ownW1 (i - 4)
   refine ⟨_, s5, stackW', pfx, ((hB1.trans hB2).trans hBL).trans (hB4.trans (boot0Steps_one hRet)),
-    by rw [hL5, hL4, hLL, hL2, hL1], hOrdFin, hP5, by rw [hR5, h4Sp, BitVec.add_assoc]; rfl,
+    by rw [hL5, hL4, hLL, hL2, hL1], hOrdFin, hRds, hP5,
+    by rw [hR5, h4Sp, BitVec.add_assoc]; rfl,
     calleeRegs_to_forall ((congrArg rfCalleeRegs hR5).trans (h4Cal.trans (by
       rw [show rf3.X26 = rf0.X26 from congrArg CalleeRegs.s10 hCal3,
           show rf3.X27 = rf0.X27 from congrArg CalleeRegs.s11 hCal3]; rfl))),
@@ -546,6 +566,36 @@ theorem bao1xBoot0_combohash_sha512_compress_blocks_correct (env : MmioEnv 32)
              (fun i _ => by simp [stackW', show ¬(4 + i < 4) by omega,
                  show 4 + i - 4 = i by omega])]
        exact chSep hM3⟩
+
+/-- **HEADLINE 2 — `combohash_sha512_compress_blocks` (`0x6001_3d22`, `62` insns, `<= std3`):** -/
+theorem bao1xBoot0_combohash_sha512_compress_blocks_correct (env : MmioEnv 32)
+    (st : MmioState 32) (frame : Mem 32 → Prop)
+    (spBase srcPtr ra : BitVec 32) (nBlocks : Nat)
+    (stackW : Nat → BitVec 32) (srcBytes : List UInt8)
+    (hLayout : Bao1xMmioMemLayout st.mach.data.dmem) (hLive : CombohashDoneLiveness env)
+    (hPc : st.mach.pc = pc64 PC_SHA512_COMPRESS_BLOCKS)
+    (hSp : st.mach.data.regs.get .sp = spBase + 64#32)
+    (hA0 : st.mach.data.regs.get .a0 = HW_COMBOHASH_BASE) (hA1 : st.mach.data.regs.get .a1 = srcPtr)
+    (hA2 : st.mach.data.regs.get .a2 = BitVec.ofNat 32 nBlocks)
+    (hRa : st.mach.data.regs.get .ra = ra) (hRaAl : ra.toNat % 2 = 0) (hNPos : 0 < nBlocks)
+    (hSpAl : spBase.toNat % 4 = 0) (hSpSram : InSramSpan spBase 64)
+    (hSrcAl : srcPtr.toNat % 4 = 0) (hSrcNoWrap : srcPtr.toNat + 128 * nBlocks < 2 ^ 32)
+    (hSrcLen : srcBytes.length = 128 * nBlocks)
+    (hMem : ((CryptoRegionV2.word spBase 16 stackW).asSep ⋆ Eq (srcBytes.At srcPtr) ⋆ frame)
+      st.mach.data.dmem) :
+    ∃ (k : Nat) (st' : MmioState 32) (stackW' : Nat → BitVec 32) (pfx : List (MmioEvent 32)),
+      Boot0Steps env k st st' ∧ st'.mmioLog = pfx ++ st.mmioLog ∧
+      HasOrderedMmio pfx (combohashPrefixWrites srcBytes) ∧
+      st'.mach.pc = pc64 ra ∧ st'.mach.data.regs.get .sp = spBase + 64#32 ∧
+      (∀ r ∈ rvCalleeSaved, st'.mach.data.regs.get r = st.mach.data.regs.get r) ∧
+      Bao1xMmioMemLayout st'.mach.data.dmem ∧
+      ((CryptoRegionV2.word spBase 16 stackW').asSep ⋆ Eq (srcBytes.At srcPtr) ⋆ frame)
+        st'.mach.data.dmem := by
+  obtain ⟨k, st', stackW', pfx, h1, h2, h3, _, h4, h5, h6, h7, h8⟩ :=
+    bao1xBoot0_combohash_sha512_compress_blocks_reads env st frame spBase srcPtr ra nBlocks
+      stackW srcBytes hLayout hLive hPc hSp hA0 hA1 hA2 hRa hRaAl hNPos hSpAl hSpSram
+      hSrcAl hSrcNoWrap hSrcLen hMem
+  exact ⟨k, st', stackW', pfx, h1, h2, h3, h4, h5, h6, h7, h8⟩
 
 /-! ## 5a. General Zero-Fill `memset` (`0x6001_3dfc`, `35` insns) -/
 

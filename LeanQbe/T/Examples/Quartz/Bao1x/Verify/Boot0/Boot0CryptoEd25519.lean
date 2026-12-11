@@ -22,6 +22,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519ScalarPro
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519SigTryFromProof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519OuterWrappers
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CombohashProof
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Rfc8032Bridge
 
 /-!
 # Umbrella Module: Bao1x `boot0` Ed25519 / Curve25519 Cryptographic Verification
@@ -82,13 +83,19 @@ targeting the exact pinned `93,296`-byte `bao1x-boot0.img` binary:
 - `Boot0Ed25519{Unaligned64,OuterBase,VerifyPrehashedProof,VerifyStrictBase,OuterWrappers}`:
   Machine-code verification of all 107 RV32IMAC instructions across both outer `ed25519-dalek`
   wrappers (`VerifyingKey::verify_prehashed` `0x6000_6c72` and `VerifyingKey::verify_strict`
-  `0x6001_3816`, including zero-assumption `bao1xBoot0_memcpy_unaligned_64_from1`, `decompress`,
-  `is_small_order`, `memcmp(32)`, and `sigTryFromContract_concrete`), bridged directly to RFC 8032
-  `ed25519phVerifySpec` and `ed25519VerifyStrictSpec`
+  `0x6001_3816`, including zero-assumption `bao1xBoot0_memcpy_unaligned_64_from1`,
+  `InternalSignature::try_from`, `Sha512::finalize`, `decompress`, `is_small_order`, `memcmp(32)`,
+  and non-vacuous trace-scoped `COMBOHASH` contracts + `outerWrapperContracts_nonvacuous`),
+  bridged directly to RFC 8032 `ed25519phVerifySpec` and `ed25519VerifyStrictSpec`
   (`bao1xBoot0_verify_{prehashed,strict}_implies_rfc8032`).
 - `Boot0Ed25519Combohash{Base,Drivers,Proof}`: Hardware `COMBOHASH` MMIO SHA-256/SHA-512
   machine-code proofs (`bao1xBoot0_combohash_sha256_compress_block_correct`,
-  `bao1xBoot0_combohash_sha512_compress_blocks_correct`, `bao1xBoot0_sha512_finalize_correct`, and
-  `bao1xBoot0_combohash_drivers_nonvacuous`), verifying FIPS 180-4 SHA-512 padding, final block
-  streaming, and digest readback over `Boot0Steps`.
+  `bao1xBoot0_combohash_sha512_compress_blocks_correct`, `bao1xBoot0_sha512_finalize_correct`,
+  `bao1xBoot0_sha512_finalize_framed`, and `bao1xBoot0_combohash_drivers_nonvacuous`), verifying
+  FIPS 180-4 SHA-512 padding, final block streaming, and digest readback over `Boot0Steps`.
+- `Boot0Ed25519Rfc8032Bridge`: End-to-end `SigCheckRunContract` bridge connecting
+  `Boot0ValidateSound.sigCheckCallContract_mk_rfc8032` directly to the Phase-2B machine-code
+  proofs (`bao1xBoot0_rfc8032_obligation1_decompress` zero-assumption;
+  `bao1xBoot0_sigCheckRunContract_rfc8032_of_verifyRaw` parameterized solely over trace-scoped
+  `VerifyRawContract`).
 -/

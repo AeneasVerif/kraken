@@ -1066,8 +1066,16 @@ the low 32-bit word (`HW_SEG_LKEY_MEM + 0x600 + 8 * w`). -/
     , MmioEvent.read (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (8 * w))
         (bytesU32LEAt digest64 (8 * w)) 32 ]).flatten
 
-/-- Hardware-faithful `COMBOHASH` MMIO consistency over a single SHA-512 finalization segment
-`seg` (the chronological-reverse MMIO slice of one `Sha512` compression + digest readback):
+/-- Ordered M0 `COMBOHASH` digest-window read events in ascending word order (`+0, +4, ..., +60`),
+matching `VerifyingKey::verify_raw`'s challenge-digest readout at `0x6001_30e8` in
+`bao1x-boot0.img`. -/
+@[expose] def combohashDigestReadEventsAsc (digest64 : List UInt8) : List (MmioEvent 32) :=
+  (List.range 16).map fun j =>
+    MmioEvent.read (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (4 * j))
+      (bytesU32LEAt digest64 (4 * j)) 32
+
+/-- Hardware-faithful `COMBOHASH` MMIO consistency over a single `Sha512::finalize` (`0x6000_6ef8`)
+segment `seg` (`(+4, +0)` pair digest read order):
 1. `seg` drives all 128-byte blocks of `writtenBlocks` into `COMBOHASH`,
 2. `seg` reads all 16 digest words of `sha512 digestMsg` in `0x6000_6ef8`'s exact `(+4, +0)` order,
 3. every digest-window read (`HW_SEG_LKEY_MEM + 0x600 + 4 * j`, `j = 0..15`) in `seg` returns the
@@ -1080,11 +1088,27 @@ the low 32-bit word (`HW_SEG_LKEY_MEM + 0x600 + 8 * w`). -/
     MmioEvent.read (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (4 * j.val)) v 32 ∈ seg →
     v = bytesU32LEAt (sha512 digestMsg) (4 * j.val)
 
+/-- Hardware-faithful `COMBOHASH` MMIO consistency over a `VerifyingKey::verify_raw` (`0x6001_30e8`)
+challenge-hash segment `seg` (ascending `+0, +4, ..., +60` word digest read order):
+1. `seg` drives all 128-byte blocks of `writtenBlocks` into `COMBOHASH`,
+2. `seg` reads all 16 digest words of `sha512 digestMsg` in ascending `+0..+60` word order,
+3. every digest-window read (`HW_SEG_LKEY_MEM + 0x600 + 4 * j`, `j = 0..15`) in `seg` returns the
+   exact word `bytesU32LEAt (sha512 digestMsg) (4 * j)`. -/
+@[expose] def CombohashDigestSegmentAsc (seg : List (MmioEvent 32))
+    (writtenBlocks : List UInt8) (digestMsg : List UInt8) : Prop :=
+  HasOrderedMmio seg (combohashBlockStreamWrites writtenBlocks) ∧
+  HasOrderedMmio seg (combohashDigestReadEventsAsc (sha512 digestMsg)) ∧
+  ∀ (j : Fin 16) (v : BitVec 32),
+    MmioEvent.read (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (4 * j.val)) v 32 ∈ seg →
+    v = bytesU32LEAt (sha512 digestMsg) (4 * j.val)
+
 /-- Two-stage `COMBOHASH` MMIO consistency for `PC_VERIFY_PREHASHED` (`stCall →[n] stRet`):
-1. first segment `pfxPre` (`prehashed_message.finalize()`): pads & compresses the remaining
-   blocks `(sha512Pad payload).drop (128 * (payload.length / 128))` and reads `sha512 payload`,
-2. second segment `pfxChal` (`verify_raw` challenge hash): compresses all blocks of
-   `sha512Pad hMsg` and reads `sha512 hMsg`. -/
+1. first segment `pfxPre` (`prehashed_message.finalize()` at `0x6000_6ef8`): compresses remaining
+   blocks `(sha512Pad payload).drop (128 * (payload.length / 128))` and reads `sha512 payload`
+   in `(+4, +0)` pair order (`CombohashDigestSegment`),
+2. second segment `pfxChal` (`verify_raw` challenge hash at `0x6001_30e8`): compresses all blocks
+   of `sha512Pad hMsg` and reads `sha512 hMsg` in ascending `+0..+60` order
+   (`CombohashDigestSegmentAsc`). -/
 @[expose] def CombohashPrehashedConsistent (env : MmioEnv 32) (n : Nat)
     (stCall stRet : MmioState 32) (payload hMsg : List UInt8) : Prop :=
   Boot0Steps env n stCall stRet ∧
@@ -1092,17 +1116,17 @@ the low 32-bit word (`HW_SEG_LKEY_MEM + 0x600 + 8 * w`). -/
     stRet.mmioLog = pfxChal ++ pfxPre ++ stCall.mmioLog ∧
     CombohashDigestSegment pfxPre
       ((sha512Pad payload).drop (128 * (payload.length / 128))) payload ∧
-    CombohashDigestSegment pfxChal (sha512Pad hMsg) hMsg
+    CombohashDigestSegmentAsc pfxChal (sha512Pad hMsg) hMsg
 
 /-- Single-stage `COMBOHASH` MMIO consistency for `PC_VERIFY_STRICT` (`stCall →[n] stRet`):
-compresses all padded blocks of `sha512Pad hMsg` (always `≥ 128` bytes, even for 1-byte `aad`)
-and reads `sha512 hMsg` with every digest-window read matching `sha512 hMsg`. -/
+compresses all padded blocks of `sha512Pad hMsg` and reads `sha512 hMsg` in `verify_raw`'s
+ascending `+0..+60` word order (`CombohashDigestSegmentAsc`). -/
 @[expose] def CombohashStrictConsistent (env : MmioEnv 32) (n : Nat)
     (stCall stRet : MmioState 32) (hMsg : List UInt8) : Prop :=
   Boot0Steps env n stCall stRet ∧
   ∃ pfxChal : List (MmioEvent 32),
     stRet.mmioLog = pfxChal ++ stCall.mmioLog ∧
-    CombohashDigestSegment pfxChal (sha512Pad hMsg) hMsg
+    CombohashDigestSegmentAsc pfxChal (sha512Pad hMsg) hMsg
 
 /-- Prefix-faithful state & MMIO-log predicate for the `168`-byte `bao1x_hal::sha512::Sha512`
 hasher struct at `hasherPtr` in `dmem` after absorbing `payload`:
@@ -1663,6 +1687,31 @@ theorem combohashDigestSegment_nonvacuous (writtenBlocks digestMsg : List UInt8)
         simp only [BitVec.toNat_add, BitVec.toNat_ofNat, hBase] at hN
         omega
       rw [hVal, hIdx]
+  · exact absurd hWr (combohashBlockStreamWritesAux_no_read _ _ _ _)
+
+/-- Zero-hypothesis non-vacuity of ascending-order `CombohashDigestSegmentAsc`. -/
+theorem combohashDigestSegmentAsc_nonvacuous (writtenBlocks digestMsg : List UInt8) :
+    ∃ seg : List (MmioEvent 32), CombohashDigestSegmentAsc seg writtenBlocks digestMsg := by
+  let rdEvs := combohashDigestReadEventsAsc (sha512 digestMsg)
+  let wrEvs := combohashBlockStreamWrites writtenBlocks
+  refine ⟨rdEvs.reverse ++ wrEvs.reverse,
+    hasOrderedMmio_append_left (hasOrderedMmio_reverse_self wrEvs),
+    hasOrderedMmio_append_right (hasOrderedMmio_reverse_self rdEvs), ?_⟩
+  intro j v hMem
+  simp only [List.mem_append, List.mem_reverse] at hMem
+  rcases hMem with hRd | hWr
+  · unfold rdEvs combohashDigestReadEventsAsc at hRd
+    simp only [List.mem_map, List.mem_range] at hRd
+    obtain ⟨k, hk, hEq⟩ := hRd
+    have hAddr := (MmioEvent.read.inj hEq).1
+    have hVal := (MmioEvent.read.inj hEq).2.1
+    have hIdx : 4 * j.val = 4 * k := by
+      have hN := congrArg BitVec.toNat hAddr
+      have hBase : (HW_SEG_LKEY_MEM + 0x600#32).toNat = 0x4002_0600 := by decide
+      have hj := j.isLt
+      simp only [BitVec.toNat_add, BitVec.toNat_ofNat, hBase] at hN
+      omega
+    rw [← hVal, hIdx]
   · exact absurd hWr (combohashBlockStreamWritesAux_no_read _ _ _ _)
 
 /-- **Zero-Hypothesis Prefix-Faithful `Sha512HasherHolds` Non-Vacuity & Prefix Sensitivity

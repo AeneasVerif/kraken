@@ -995,11 +995,13 @@ theorem fe2625Val_limbsOfNat {n : Nat} (hn : n < 2 ^ 255) :
       show (230 + 25 : Nat) = 255 by decide]
   exact Nat.mod_eq_of_lt hn
 
-/-- `40`-byte `curve25519-dalek` `FieldElement2625` at `ptr` in `dmem`: `10` LE `u32` limbs
-evaluating modulo `p25519` to `val % p25519`. -/
+/-- `40`-byte `curve25519-dalek` `FieldElement2625` at `ptr` in `dmem`: `10` LE `u32` limbs,
+each strictly bounded below `2 ^ 26` (matching `FieldElement2625::mul`'s accumulator bound and
+`bao1xBoot0_decompress_correct`'s `Fe2625TightBound`), evaluating mod `p25519` to `val % p25519`. -/
 @[expose] def MemHasFe2625 (dmem : Mem 32) (ptr : BitVec 32) (val : Nat) : Prop :=
   ∃ limbs : Fin 10 → BitVec 32,
     (∀ i : Fin 10, memLoadU32 dmem (ptr + BitVec.ofNat 32 (4 * i.val)) (limbs i)) ∧
+    (∀ i : Fin 10, (limbs i).toNat < 2 ^ 26) ∧
     fe2625Val limbs % p25519 = val % p25519
 
 /-- `160`-byte `curve25519-dalek` `EdwardsPoint` `(X, Y, Z, T)` at `ptr` in `dmem` (`4 × 40` B),
@@ -1148,12 +1150,32 @@ private theorem memLoadU32_of_at_slice (bs : List UInt8) (base : BitVec 32) (off
     Option.map_some, Option.some.injEq]
   exact int_ofBytes_u32LE w
 
+private theorem fe2625LimbsOfNat_lt (n : Nat) (i : Fin 10) :
+    (fe2625LimbsOfNat n i).toNat < 2 ^ 26 := by
+  have hMod : ∀ k m : Nat, 0 < m → m ≤ 2 ^ 26 → (BitVec.ofNat 32 (k % m)).toNat < 2 ^ 26 :=
+    fun k m h0 hm => by
+      have hLt : k % m < m := Nat.mod_lt k h0
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega
+  rcases i with ⟨k, hk⟩
+  match k with
+  | 0 => exact hMod _ (2 ^ 26) (by decide) (by decide)
+  | 1 => exact hMod _ (2 ^ 25) (by decide) (by decide)
+  | 2 => exact hMod _ (2 ^ 26) (by decide) (by decide)
+  | 3 => exact hMod _ (2 ^ 25) (by decide) (by decide)
+  | 4 => exact hMod _ (2 ^ 26) (by decide) (by decide)
+  | 5 => exact hMod _ (2 ^ 25) (by decide) (by decide)
+  | 6 => exact hMod _ (2 ^ 26) (by decide) (by decide)
+  | 7 => exact hMod _ (2 ^ 25) (by decide) (by decide)
+  | 8 => exact hMod _ (2 ^ 26) (by decide) (by decide)
+  | 9 => exact hMod _ (2 ^ 25) (by decide) (by decide)
+  | _ + 10 => omega
+
 private theorem memHasFe2625_of_at_slice (bs : List UInt8) (base : BitVec 32) (off n : Nat)
     (hlen : bs.length ≤ 2 ^ 32) (hOff : off + 40 ≤ bs.length) (hn : n < 2 ^ 255)
     (hSlice : ∀ (idx : Nat) (hidx : idx < 40), bs[off + idx]'(by omega) =
       (fe2625Bytes n)[idx]'(by rw [fe2625Bytes_length]; exact hidx)) :
     MemHasFe2625 (bs.At base) (base + BitVec.ofNat 32 off) n := by
-  refine ⟨fe2625LimbsOfNat n, fun i => ?_, by rw [fe2625Val_limbsOfNat hn]⟩
+  refine ⟨fe2625LimbsOfNat n, fun i => ?_, fe2625LimbsOfNat_lt n, by rw [fe2625Val_limbsOfNat hn]⟩
   rw [BitVec.add_assoc, ← BitVec.ofNat_add]
   refine memLoadU32_of_at_slice bs base (off + 4 * i.val) (fe2625LimbsOfNat n i) hlen
     (by omega) fun j hj => ?_
