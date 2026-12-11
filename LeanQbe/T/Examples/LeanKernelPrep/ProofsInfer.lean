@@ -131,7 +131,7 @@ private theorem wp_let_sub {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {
     {a b : BitVec 64} {k : Tup Val [i64] → Expr Val Cont rs}
     (h : wp Γ Q X (k (a - b, ())) m) :
     wp Γ Q X (Expr.let_ (op2 (OpCode.sub i64) (Arg.var a) (Arg.imm b)) k) m := by
-  rw [wp]; simpa [op2, Op.wp, OpCode.wp, lift2, vals, Arg.val] using h
+  rw [wp]; dsimp only [op2, Op.wp, OpCode.wp, lift2, vals, Arg.val]; exact h
 
 private theorem mkSort_of_raw (v : BitVec 64) :
     ((1#64 ||| 3#64 <<< 1) ||| (v &&& 16777215#64) <<< 4) = mkSort v := by

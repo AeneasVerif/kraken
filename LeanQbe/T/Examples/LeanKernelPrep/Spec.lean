@@ -632,4 +632,207 @@ public theorem checkDecl_enabled_eq (cs : List lean__ConstEntry) (nodes : List l
     (checkDecl cs nodes ls declName e d fuel).2.enabled = d.enabled :=
   (checkDecl_enabled_shift cs nodes ls declName e d d.enabled fuel).2.2.1
 
+/-! ## Shared Concrete Fixture & Kernel-Evaluated Witnesses for Dual-Arch Native Tests -/
+
+@[expose] public def sampleNativeConsts : List lean__ConstEntry := [
+  { m_rc := 0#32, m_cs_sz := 32#16, m_other := 3#8, m_tag := 0#8,
+    name_raw := 1#64, type_raw := mkSort 0x100#64, val_raw := 0#64 },
+  { m_rc := 0#32, m_cs_sz := 32#16, m_other := 3#8, m_tag := 0#8,
+    name_raw := 2#64, type_raw := mkNode 0, val_raw := 0#64 },
+  { m_rc := 0#32, m_cs_sz := 32#16, m_other := 3#8, m_tag := 1#8,
+    name_raw := 3#64, type_raw := mkNode 2, val_raw := mkNode 3 },
+  { m_rc := 0#32, m_cs_sz := 32#16, m_other := 3#8, m_tag := 0#8,
+    name_raw := 6#64, type_raw := mkSort 0#64, val_raw := 0#64 },
+  { m_rc := 0#32, m_cs_sz := 32#16, m_other := 3#8, m_tag := 2#8,
+    name_raw := 7#64, type_raw := mkNode 6, val_raw := 0#64 }
+]
+
+@[expose] public def mkSampleNode (tag : BitVec 8) (a0 a1 a2 : BitVec 64 := 0#64) :
+    lean__ExprNode :=
+  { m_rc := 0#32, m_cs_sz := 32#16, m_other := 3#8, m_tag := tag, a0 := a0, a1 := a1, a2 := a2 }
+
+@[expose] public def sampleNativeNodes : List lean__ExprNode := [
+  mkSampleNode 4#8 1#64 0#64 0#64,
+  mkSampleNode 4#8 2#64 0#64 0#64,
+  mkSampleNode 7#8 (mkNode 0) (mkNode 0) 0#64,
+  mkSampleNode 6#8 (mkNode 0) (mkBVar 0#64) (mkNode 2),
+  mkSampleNode 4#8 3#64 0#64 0#64,
+  mkSampleNode 5#8 (mkNode 4) (mkNode 1) 0#64,
+  mkSampleNode 4#8 6#64 0#64 0#64,
+  mkSampleNode 4#8 7#64 0#64 0#64,
+  mkSampleNode 5#8 (mkNode 4) (mkNode 7) 0#64
+]
+
+@[expose] public def reqSort0 : UInt64 :=
+  (packNativeReq 200#16 20#8 7#8 (BitVec.setWidth 32 (mkSort 0#64))).toNat.toUInt64
+
+@[expose] public def reqAppIdZero : UInt64 :=
+  (packNativeReq 201#16 20#8 7#8 (BitVec.setWidth 32 (mkNode 5))).toNat.toUInt64
+
+@[expose] public def reqTypeMismatch : UInt64 :=
+  (packNativeReq 202#16 20#8 7#8 (BitVec.setWidth 32 (mkNode 8))).toNat.toUInt64
+
+private theorem tryKRes_ok (v : BitVec 64) (d : lean__Diagnostics)
+    (k : BitVec 64 → lean__Diagnostics → KRes) :
+    tryKRes (okRes v d) k = k v d := rfl
+
+private theorem tryKRes_err (e : BitVec 32) (d : lean__Diagnostics)
+    (k : BitVec 64 → lean__Diagnostics → KRes) :
+    tryKRes (errRes e d) k = propErr e { d with last_err := BitVec.zeroExtend 64 e } := rfl
+
+private theorem findConst_sampleNativeConsts (k : BitVec 64) :
+    findConst sampleNativeConsts k =
+      if 1#64 == k then some 0
+      else if 2#64 == k then some 1
+      else if 3#64 == k then some 2
+      else if 6#64 == k then some 3
+      else if 7#64 == k then some 4
+      else none := by
+  unfold findConst
+  rw [findConstFrom_step _ _ (by decide), findConstFrom_step _ _ (by decide),
+      findConstFrom_step _ _ (by decide), findConstFrom_step _ _ (by decide),
+      findConstFrom_step _ _ (by decide), findConstFrom_ge _ _ (by decide)]
+  rfl
+
+private theorem sample_inferType_node4 (d : lean__Diagnostics) (k : Nat) :
+    inferType sampleNativeConsts sampleNativeNodes [] (mkNode 4) d (k + 1) =
+      okRes (mkNode 2) { d with checks := d.checks + 1#32 } := by
+  unfold inferType
+  have hgn : getNode? sampleNativeNodes (mkNode 4) = some (mkSampleNode 4#8 3#64 0#64 0#64) := rfl
+  have hsc : isScalar (mkNode 4) = false := rfl
+  simp only [hsc, Bool.false_eq_true, ↓reduceIte, hgn, mkSampleNode, beq_self_eq_true,
+    findConst_sampleNativeConsts]
+  rfl
+
+public theorem sampleNative_checkNative_sort0 :
+    checkNative sampleNativeConsts sampleNativeNodes reqSort0.toBitVec =
+      (mkSort 0x100#64, { enabled := 7#32, checks := 3#32, last_err := 0#64 }) := by
+  dsimp only [checkNative, reqSort0, packNativeReq, checkDeclEntry, checkDecl]
+  rw [findConst_sampleNativeConsts]
+  rfl
+
+public theorem sampleNative_checkNative_appIdZero :
+    (checkNative sampleNativeConsts sampleNativeNodes reqAppIdZero.toBitVec).1 = mkNode 0 ∧
+    (checkNative sampleNativeConsts sampleNativeNodes reqAppIdZero.toBitVec).2.enabled =
+      7#32 := by
+  refine ⟨?_, checkDecl_enabled_eq _ _ _ _ _ _ _⟩
+  have hi1 : ∀ d k, inferType sampleNativeConsts sampleNativeNodes [] (mkNode 1) d (k + 1) =
+      okRes (mkNode 0) { d with checks := d.checks + 1#32 } := by
+    intro d k; unfold inferType
+    have hgn : getNode? sampleNativeNodes (mkNode 1) = some (mkSampleNode 4#8 2#64 0#64 0#64) := rfl
+    have hsc : isScalar (mkNode 1) = false := rfl
+    simp only [hsc, Bool.false_eq_true, ↓reduceIte, hgn, mkSampleNode, beq_self_eq_true,
+      findConst_sampleNativeConsts]
+    rfl
+  have hi0 : ∀ d k, inferType sampleNativeConsts sampleNativeNodes [] (mkNode 0) d (k + 1) =
+      okRes (mkSort 0x100#64) { d with checks := d.checks + 1#32 } := by
+    intro d k; unfold inferType
+    have hgn : getNode? sampleNativeNodes (mkNode 0) = some (mkSampleNode 4#8 1#64 0#64 0#64) := rfl
+    have hsc : isScalar (mkNode 0) = false := rfl
+    simp only [hsc, Bool.false_eq_true, ↓reduceIte, hgn, mkSampleNode, beq_self_eq_true,
+      findConst_sampleNativeConsts]
+    rfl
+  have hi5 : inferType sampleNativeConsts sampleNativeNodes [] (mkNode 5)
+      { enabled := 7#32, checks := 0#32, last_err := 0#64 } 20 =
+      okRes (mkNode 0) { enabled := 7#32, checks := 5#32, last_err := 0#64 } := by
+    conv => lhs; unfold inferType
+    have hgn : getNode? sampleNativeNodes (mkNode 5) =
+        some (mkSampleNode 5#8 (mkNode 4) (mkNode 1) 0#64) := rfl
+    have hsc : isScalar (mkNode 5) = false := rfl
+    simp only [hsc, Bool.false_eq_true, ↓reduceIte, hgn, mkSampleNode,
+      show (5#8 == 4#8) = false by decide, beq_self_eq_true, sample_inferType_node4, hi1,
+      tryKRes_ok]
+    rfl
+  have h0 : checkNative sampleNativeConsts sampleNativeNodes reqAppIdZero.toBitVec =
+      checkDeclEntry sampleNativeConsts sampleNativeNodes [] 201#64 (mkNode 5)
+        { enabled := 7#32, checks := 0#32, last_err := 0#64 } 20 := rfl
+  rw [h0]
+  unfold checkDeclEntry checkDecl
+  simp only [findConst_sampleNativeConsts, show (1#64 == 201#64) = false by decide,
+    show (2#64 == 201#64) = false by decide, show (3#64 == 201#64) = false by decide,
+    show (6#64 == 201#64) = false by decide, show (7#64 == 201#64) = false by decide,
+    Bool.false_eq_true, ↓reduceIte, hi5, hi0, tryKRes_ok]
+  rfl
+
+public theorem sampleNative_checkNative_typeMismatch :
+    (checkNative sampleNativeConsts sampleNativeNodes reqTypeMismatch.toBitVec).1 =
+      0xFFFF000000000005#64 ∧
+    (checkNative sampleNativeConsts sampleNativeNodes reqTypeMismatch.toBitVec).2.enabled =
+      7#32 := by
+  refine ⟨?_, checkDecl_enabled_eq _ _ _ _ _ _ _⟩
+  have hi7 : ∀ d k, inferType sampleNativeConsts sampleNativeNodes [] (mkNode 7) d (k + 1) =
+      okRes (mkNode 6) { d with checks := d.checks + 1#32 } := by
+    intro d k; unfold inferType
+    have hgn : getNode? sampleNativeNodes (mkNode 7) = some (mkSampleNode 4#8 7#64 0#64 0#64) := rfl
+    have hsc : isScalar (mkNode 7) = false := rfl
+    simp only [hsc, Bool.false_eq_true, ↓reduceIte, hgn, mkSampleNode, beq_self_eq_true,
+      findConst_sampleNativeConsts]
+    rfl
+  have hi6 : ∀ d k, inferType sampleNativeConsts sampleNativeNodes [] (mkNode 6) d (k + 1) =
+      okRes (mkSort 0#64) { d with checks := d.checks + 1#32 } := by
+    intro d k; unfold inferType
+    have hgn : getNode? sampleNativeNodes (mkNode 6) = some (mkSampleNode 4#8 6#64 0#64 0#64) := rfl
+    have hsc : isScalar (mkNode 6) = false := rfl
+    simp only [hsc, Bool.false_eq_true, ↓reduceIte, hgn, mkSampleNode, beq_self_eq_true,
+      findConst_sampleNativeConsts]
+    rfl
+  have hw6 : ∀ d k, whnf sampleNativeConsts sampleNativeNodes [] (mkNode 6) d (k + 1) =
+      okRes (mkNode 6) { d with checks := d.checks + 1#32 } := by
+    intro d k; unfold whnf
+    have hgn : getNode? sampleNativeNodes (mkNode 6) = some (mkSampleNode 4#8 6#64 0#64 0#64) := rfl
+    have hsc : isScalar (mkNode 6) = false := rfl
+    simp only [hsc, Bool.false_eq_true, ↓reduceIte, hgn, mkSampleNode, beq_self_eq_true,
+      findConst_sampleNativeConsts]
+    rfl
+  have hw0 : ∀ d k, whnf sampleNativeConsts sampleNativeNodes [] (mkNode 0) d (k + 1) =
+      okRes (mkNode 0) { d with checks := d.checks + 1#32 } := by
+    intro d k; unfold whnf
+    have hgn : getNode? sampleNativeNodes (mkNode 0) = some (mkSampleNode 4#8 1#64 0#64 0#64) := rfl
+    have hsc : isScalar (mkNode 0) = false := rfl
+    simp only [hsc, Bool.false_eq_true, ↓reduceIte, hgn, mkSampleNode, beq_self_eq_true,
+      findConst_sampleNativeConsts]
+    rfl
+  have hde : ∀ d, isDefEq sampleNativeConsts sampleNativeNodes [] (mkNode 6) (mkNode 0) d 19 =
+      okRes 0#64 { d with checks := d.checks + 6#32 } := by
+    intro d; conv => lhs; unfold isDefEq
+    have hgn6 : getNode? sampleNativeNodes (mkNode 6) =
+        some (mkSampleNode 4#8 6#64 0#64 0#64) := rfl
+    have hgn0 : getNode? sampleNativeNodes (mkNode 0) =
+        some (mkSampleNode 4#8 1#64 0#64 0#64) := rfl
+    simp only [show (mkNode 6 == mkNode 0) = false by decide, Bool.false_eq_true, ↓reduceIte,
+      hw6, hw0, tryKRes_ok, hgn6, hgn0, mkSampleNode, beq_self_eq_true,
+      show (6#64 == 1#64) = false by decide, Bool.false_and, proofIrrelStep, hi6]
+    have his : ∀ d1, inferType sampleNativeConsts sampleNativeNodes [] (mkSort 0#64) d1 18 =
+        okRes (mkSort 0x100#64) { d1 with checks := d1.checks + 1#32 } := fun _ => rfl
+    have hws : ∀ d2, whnf sampleNativeConsts sampleNativeNodes [] (mkSort 0x100#64) d2 18 =
+        okRes (mkSort 0x100#64) { d2 with checks := d2.checks + 1#32 } := fun _ => rfl
+    simp only [his, hws, tryKRes_ok, show (mkSort 0x100#64 == sortZero) = false by decide,
+      Bool.false_eq_true, ↓reduceIte, BitVec.add_assoc]
+    rfl
+  have hi8 : inferType sampleNativeConsts sampleNativeNodes [] (mkNode 8)
+      { enabled := 7#32, checks := 0#32, last_err := 0#64 } 20 =
+      errRes 5#32 { enabled := 7#32, checks := 10#32, last_err := 0#64 } := by
+    conv => lhs; unfold inferType
+    have hgn : getNode? sampleNativeNodes (mkNode 8) =
+        some (mkSampleNode 5#8 (mkNode 4) (mkNode 7) 0#64) := rfl
+    have hsc : isScalar (mkNode 8) = false := rfl
+    have hw2 : ∀ d1, whnf sampleNativeConsts sampleNativeNodes [] (mkNode 2) d1 19 =
+        okRes (mkNode 2) { d1 with checks := d1.checks + 1#32 } := fun _ => rfl
+    have hgn2 : getNode? sampleNativeNodes (mkNode 2) =
+        some (mkSampleNode 7#8 (mkNode 0) (mkNode 0) 0#64) := rfl
+    simp only [hsc, Bool.false_eq_true, ↓reduceIte, hgn, mkSampleNode,
+      show (5#8 == 4#8) = false by decide, beq_self_eq_true, sample_inferType_node4, hw2, hi7,
+      tryKRes_ok, hgn2, show (7#8 != 7#8) = false by decide, hde, BitVec.add_assoc]
+    rfl
+  have h0 : checkNative sampleNativeConsts sampleNativeNodes reqTypeMismatch.toBitVec =
+      checkDeclEntry sampleNativeConsts sampleNativeNodes [] 202#64 (mkNode 8)
+        { enabled := 7#32, checks := 0#32, last_err := 0#64 } 20 := rfl
+  rw [h0]
+  unfold checkDeclEntry checkDecl
+  simp only [findConst_sampleNativeConsts, show (1#64 == 202#64) = false by decide,
+    show (2#64 == 202#64) = false by decide, show (3#64 == 202#64) = false by decide,
+    show (6#64 == 202#64) = false by decide, show (7#64 == 202#64) = false by decide,
+    Bool.false_eq_true, ↓reduceIte, hi8, tryKRes_err]
+  rfl
+
 end LeanQbe.T.Examples.LeanKernelPrep.Spec

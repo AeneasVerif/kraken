@@ -58,7 +58,7 @@ namespace LeanQbeTest.T.LeanKernelPrepArm64Test
 
 open Std Std.ExtHashMap
 open LeanQbe.T (Ty Tup TRel Sym Fn BudgetFn BudgetModule Env LinkedCertScc Chunk i64
-  legalEnv budgetBound)
+  legalEnv budgetBound region sep_mono)
 open LeanQbe.T.FC
 open LeanQbe.T.Native
 open LeanQbe.T.Arm64
@@ -123,7 +123,7 @@ private theorem decodeConstList_flatMap (cs : List lean__ConstEntry) :
     have hlen : c.toBytes.length = 32 := c.toBytes_length
     have h32 : 32 ≤ (c.toBytes ++ rest.flatMap lean__ConstEntry.toBytes).length := by
       simp [hlen]
-    rw [List.flatMap_cons, decodeConstList, dif_pos h32,
+    rw [List.flatMap_cons, decodeConstList, dite_eq_left_of_eq_true (eq_true h32),
       List.take_left' hlen, List.drop_left' hlen, lean__ConstEntry.fromBytes_toBytes, ih]
 
 private theorem decodeConstList_props (bs : List UInt8) (hmod : bs.length % 32 = 0) :
@@ -133,7 +133,7 @@ private theorem decodeConstList_props (bs : List UInt8) (hmod : bs.length % 32 =
   | _ n ih =>
     unfold decodeConstList
     by_cases h32 : 32 ≤ bs.length
-    · rw [dif_pos h32]
+    · rw [dite_eq_left_of_eq_true (eq_true h32)]
       have hdropLt : (bs.drop 32).length < n := by simp [hn]; omega
       have hdropMod : (bs.drop 32).length % 32 = 0 := by simp; omega
       obtain ⟨hfm, hlen⟩ := ih (bs.drop 32).length hdropLt (bs.drop 32) hdropMod rfl
@@ -141,10 +141,10 @@ private theorem decodeConstList_props (bs : List UInt8) (hmod : bs.length % 32 =
         lean__ConstEntry.toBytes_fromBytes (bs.take 32) (by simp; omega)
       refine ⟨by simp only [List.flatMap_cons, htb, hfm, List.take_append_drop], ?_⟩
       simp only [List.length_cons, List.length_drop] at hlen ⊢; omega
-    · rw [dif_neg h32]
+    · rw [dite_eq_right_of_eq_false (eq_false h32)]
       have h0 : bs.length = 0 := by omega
       cases bs with
-      | nil => simp [decodeConstList, decodeNodeList]
+      | nil => simp [← hn]
       | cons _ _ => simp at h0
 
 private noncomputable def decodeNodeList (bs : List UInt8) : List lean__ExprNode :=
@@ -162,7 +162,7 @@ private theorem decodeNodeList_flatMap (ns : List lean__ExprNode) :
     have hlen : n.toBytes.length = 32 := n.toBytes_length
     have h32 : 32 ≤ (n.toBytes ++ rest.flatMap lean__ExprNode.toBytes).length := by
       simp [hlen]
-    rw [List.flatMap_cons, decodeNodeList, dif_pos h32,
+    rw [List.flatMap_cons, decodeNodeList, dite_eq_left_of_eq_true (eq_true h32),
       List.take_left' hlen, List.drop_left' hlen, lean__ExprNode.fromBytes_toBytes, ih]
 
 private theorem decodeNodeList_props (bs : List UInt8) (hmod : bs.length % 32 = 0) :
@@ -172,7 +172,7 @@ private theorem decodeNodeList_props (bs : List UInt8) (hmod : bs.length % 32 = 
   | _ n ih =>
     unfold decodeNodeList
     by_cases h32 : 32 ≤ bs.length
-    · rw [dif_pos h32]
+    · rw [dite_eq_left_of_eq_true (eq_true h32)]
       have hdropLt : (bs.drop 32).length < n := by simp [hn]; omega
       have hdropMod : (bs.drop 32).length % 32 = 0 := by simp; omega
       obtain ⟨hfm, hlen⟩ := ih (bs.drop 32).length hdropLt (bs.drop 32) hdropMod rfl
@@ -180,10 +180,10 @@ private theorem decodeNodeList_props (bs : List UInt8) (hmod : bs.length % 32 = 
         lean__ExprNode.toBytes_fromBytes (bs.take 32) (by simp; omega)
       refine ⟨by simp only [List.flatMap_cons, htb, hfm, List.take_append_drop], ?_⟩
       simp only [List.length_cons, List.length_drop] at hlen ⊢; omega
-    · rw [dif_neg h32]
+    · rw [dite_eq_right_of_eq_false (eq_false h32)]
       have h0 : bs.length = 0 := by omega
       cases bs with
-      | nil => simp [decodeConstList, decodeNodeList]
+      | nil => simp [← hn]
       | cons _ _ => simp at h0
 
 private noncomputable def kernelNativePost (packedReq : UInt64) : NativePost :=
@@ -235,29 +235,50 @@ private theorem work64_loadBytes (pWork : BitVec 64)
 
 /-! ## 3. Closed Host-Free AAPCS64 AArch64 `byteSem` `CodeImage.Spec` & `Returns` -/
 
-private theorem tcArm64_pinned_spec (packedReq : UInt64)
+private theorem kernelNativeDom_arenaDom (req : UInt64) {ins : NativeInputs}
+    (hdom : kernelNativeDom req ins = true) :
+    nativeArenaDom (kernelNativeAbi req) maxNativeArenaBytes ins = true := by
+  unfold kernelNativeDom NativeAbi.guardDom at hdom
+  unfold nativeArenaDom NativeAbi.guardDom
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hdom ⊢
+  refine ⟨hdom.1, ?_⟩
+  have h64 : (kernelNativeAbi req).scratch.toList.sum = 64 := by
+    simp [kernelNativeAbi, NativeAbi.ofArgs]
+  rw [h64]
+  exact hdom.2.2
+
+private theorem tcArm64_pinned_spec_of {nX : Nat}
+    (cert : LinkedCertScc armTarget armLayout armLegalTarget armLabelClean
+      tcBudgetMod.toModule [] [] nX tcLinkedMaxBound [])
+    (img : CodeImage) (hostOf : Int64 → armTarget.mach.Host)
+    (himg : ImageOk img ["lean_kernel_check_native"])
+    (hloaded : ∀ base : Int64, base.toUInt64.toNat + img.text.size < 2 ^ 64 →
+      cert.code.IsInfixAt (hostOf base).prog 0 ∧
+      Arm64V2CodeLoaded ArmXmlKrakenDecodeRel img base (hostOf base))
+    (hchunks : TcChunksShape cert)
+    (packedReq : UInt64)
     (hfuel : ((packedReq.toBitVec >>> 16) &&& 0xFF#64).toNat ≤ tcMaxFuel) :
-    tcArm64Img.image.Spec (pinnedSem (imageHostOf tcArm64Img.core)) (kernelNativeDom packedReq)
+    img.Spec (pinnedSem hostOf) (kernelNativeDom packedReq)
       "lean_kernel_check_native" (kernelNativeAbi packedReq) (kernelNativePost packedReq) := by
-  have himg : ImageOk tcArm64Img.image ["lean_kernel_check_native"] :=
-    ImageOk.of_checkValidNat (checkImageCore_validNat tcArm64Img.core)
   have hent := himg.entry_ok "lean_kernel_check_native" List.mem_cons_self
-  have hfit0 : (0x400000 : Int64).toUInt64.toNat + tcArm64Img.image.text.size < 2 ^ 64 := by
-    have hsz := himg.size_lt; change 0x400000 + tcArm64Img.image.text.size < 2 ^ 64; omega
-  have hwfImg : tcArm64Img.image.WellFormed (pinnedSem (imageHostOf tcArm64Img.core))
+  have hfit0 : (0x400000 : Int64).toUInt64.toNat + img.text.size < 2 ^ 64 := by
+    have hsz := himg.size_lt; change 0x400000 + img.text.size < 2 ^ 64; omega
+  have hwfImg : img.WellFormed (pinnedSem hostOf)
       "lean_kernel_check_native" (kernelNativeAbi packedReq) :=
-    ⟨(arm64LoadedOk ArmXmlKrakenDecodeRel).arch_eq (tcArm64Img.hosts _ hfit0).2, hent,
+    ⟨(arm64LoadedOk ArmXmlKrakenDecodeRel).arch_eq (hloaded _ hfit0).2, hent,
       kernelNativeAbi_scratchWellFormed packedReq⟩
-  let fnNative : Fn := tcBudgetMod.toModule.fns[8]'(by decide)
-  have hfnMem : fnNative ∈ tcBudgetMod.toModule.fns := List.getElem_mem _
-  have hboundLe : tcArm64Cert.bound fnNative.name ≤ maxNativeStack :=
-    Nat.le_trans (tcArm64Cert.bound_le_max _) (by unfold tcLinkedMaxBound maxNativeStack; omega)
+  let fnNative : Fn := lean_kernel_check_native
+  have hfnMem : fnNative ∈ tcBudgetMod.toModule.fns := by
+    simp [fnNative, tcBudgetMod, BudgetModule.toModule, tc_mod_fns]
+  have hboundLe : cert.bound fnNative.name ≤ maxNativeStack :=
+    Nat.le_trans (cert.bound_le_max _) (by unfold tcLinkedMaxBound maxNativeStack; omega)
   refine arm64Machine.linkedCertScc_native_spec (hLoaded := arm64LoadedOk ArmXmlKrakenDecodeRel)
-    tcArm64Cert
-    (fun base hfit => ⟨(tcArm64Img.hosts base hfit).2, (tcArm64Img.hosts base hfit).1⟩)
+    cert
+    (fun base hfit => ⟨(hloaded base hfit).2, (hloaded base hfit).1⟩)
     tcBudgetMod_fns_wf hfnMem hboundLe (by unfold maxNativeStack; omega)
     hwfImg (fun _ hdom => kernelNativeAbi_wellFormed_of_dom packedReq hdom)
-    (fun _ hdom => conformingCall_of_dom arm64Machine himg.size_lt hent (Nat.zero_le _) hdom)
+    (fun _ hdom => conformingCall_of_dom arm64Machine himg.size_lt hent (Nat.le_refl _)
+      (kernelNativeDom_arenaDom packedReq hdom))
     rfl ?_
   intro baseAddr ins hdom inBufs scrBufs s ra R hconf m hm
   have hdomP : ins.size = 2 ∧
@@ -267,35 +288,38 @@ private theorem tcArm64_pinned_spec (packedReq : UInt64)
     unfold kernelNativeDom NativeAbi.guardDom at hdom
     simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hdom
     rcases hdom with ⟨_, ⟨⟨⟨hsz, hm0⟩, hm1⟩, hsum⟩⟩
+    have hlt0 : 0 < ins.size := by omega
+    have hlt1 : 1 < ins.size := by omega
     have hg0 : ins[0]? = some (ins.getD 0 []) := by
-      simp [Array.getElem?_eq_getElem (by omega : 0 < ins.size), Array.getD]
+      simp [Array.getD, hlt0]
     have hg1 : ins[1]? = some (ins.getD 1 []) := by
-      simp [Array.getElem?_eq_getElem (by omega : 1 < ins.size), Array.getD]
+      simp [Array.getD, hlt1]
     rw [hg0] at hm0; rw [hg1] at hm1
     exact ⟨hsz, by simpa using hm0, by simpa using hm1, hsum⟩
   rcases hdomP with ⟨hinsSz, hmod0, hmod1, hsum⟩
   rcases hconf.matches_inputs with ⟨hinLen, hinGet⟩
   rcases hconf.matches_scratch with ⟨hscrLen, hscrGet⟩
   have hinLen2 : inBufs.length = 2 := hinLen.trans hinsSz
-  have hscrLen1 : scrBufs.length = 1 := hscrLen
-  match hIB : inBufs, hSB : scrBufs with
+  have hscrLen1 : scrBufs.length = 1 := by
+    simpa [kernelNativeAbi, NativeAbi.ofArgs] using hscrLen
+  match inBufs, scrBufs with
   | [(pConsts, bsC), (pNodes, bsN)], [(pWork, bsW)] =>
     have hbsC : bsC = ins.getD 0 [] := by
       have h0 := hinGet 0 (by omega)
-      simp only [hIB, List.getElem_cons_zero] at h0
+      simp only [List.getElem_cons_zero] at h0
       simp [Array.getD, show 0 < ins.size by omega, h0]
     have hbsN : bsN = ins.getD 1 [] := by
       have h1 := hinGet 1 (by omega)
-      simp only [hIB, List.getElem_cons_succ, List.getElem_cons_zero] at h1
+      simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h1
       simp [Array.getD, show 1 < ins.size by omega, h1]
     have hbsW : bsW = List.replicate 64 0 := by
-      have h0 := hscrGet 0 (by decide)
-      simpa [hSB, kernelNativeAbi, NativeAbi.ofArgs] using h0
+      have h0 := hscrGet 0 (by simp [kernelNativeAbi, NativeAbi.ofArgs])
+      simpa [kernelNativeAbi, NativeAbi.ofArgs] using h0
     have hsum2 : bsC.length + bsN.length + 64 ≤ maxNativeArenaBytes := by
       have htoList : ins.toList = [ins[0]'(by omega), ins[1]'(by omega)] := by
-        cases ins with | mk l =>
-        simp only [Array.size_mk] at hinsSz
-        rcases l with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> simp at hinsSz ⊢
+        rcases ins with ⟨l⟩
+        have hlen : l.length = 2 := by simpa using hinsSz
+        rcases l with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> simp at hlen ⊢
       rw [htoList] at hsum
       have h0eq : bsC = ins[0]'(by omega) := by
         simpa [Array.getD, show 0 < ins.size by omega] using hbsC
@@ -307,15 +331,18 @@ private theorem tcArm64_pinned_spec (packedReq : UInt64)
     let nodes := decodeNodeList bsN
     obtain ⟨hcsBytes, hcsLen⟩ := decodeConstList_props bsC (hbsC ▸ hmod0)
     obtain ⟨hndBytes, hndLen⟩ := decodeNodeList_props bsN (hbsN ▸ hmod1)
-    have hfitC : 32 * cs.length < 2 ^ 64 := by unfold maxNativeArenaBytes at hsum2; omega
-    have hfitN : 32 * nodes.length < 2 ^ 64 := by unfold maxNativeArenaBytes at hsum2; omega
+    have hmaxLt : maxNativeArenaBytes < 2 ^ 64 := by unfold maxNativeArenaBytes; omega
+    have hfitC : 32 * cs.length < 2 ^ 64 := by
+      rw [show cs = decodeConstList bsC from rfl, hcsLen]; omega
+    have hfitN : 32 * nodes.length < 2 ^ 64 := by
+      rw [show nodes = decodeNodeList bsN from rfl, hndLen]; omega
     have hargs : armTarget.ArgsIn (as := [i64, i64, i64, i64, i64, i64])
         (pConsts, BitVec.ofNat 64 bsC.length, pNodes, BitVec.ofNat 64 bsN.length,
          pWork, packedReq.toBitVec, ()) s := by
-      simpa [kernelNativeAbi, NativeAbi.ofArgs, nativeSig, nativeArgs, evalNativeArg,
-        hIB, hSB] using hconf.argsIn_nativeArgs (kernelNativeAbi_scratchWellFormed packedReq)
+      simpa [kernelNativeAbi, NativeAbi.ofArgs, nativeSig, nativeArgs, evalNativeArg] using
+        hconf.argsIn_nativeArgs (kernelNativeAbi_scratchWellFormed packedReq)
     have hmPre : (ConstTableAt pConsts cs ⋆ ExprDagAt pNodes nodes ⋆ region pWork 64 ⋆ emp) m := by
-      simp only [hIB, hSB, arenaMem] at hm
+      simp only [arenaMem] at hm
       have hCeq : Eq (bsC.At pConsts) = ConstTableAt pConsts cs := by
         unfold ConstTableAt; rw [hcsBytes]; rfl
       have hNeq : Eq (bsN.At pNodes) = ExprDagAt pNodes nodes := by
@@ -323,9 +350,13 @@ private theorem tcArm64_pinned_spec (packedReq : UInt64)
       have hWreg : ∀ mw, Eq (bsW.At pWork) mw → region pWork 64 mw := by
         intro mw hmw; rw [← hmw]; exact ⟨bsW, by simp [hbsW], rfl⟩
       rw [hCeq, hNeq] at hm
-      have hm1 : (ConstTableAt pConsts cs ⋆ ExprDagAt pNodes nodes ⋆
-          Eq (bsW.At pWork) ⋆ emp) m := by framecalc
-      exact sep_mono_r (sep_mono_r (sep_mono hWreg)) hm1
+      have hm1 : (Eq (bsW.At pWork) ⋆
+          (ConstTableAt pConsts cs ⋆ ExprDagAt pNodes nodes ⋆ emp)) m := by
+        framecalc using hm
+      have hm2 : (region pWork 64 ⋆
+          (ConstTableAt pConsts cs ⋆ ExprDagAt pNodes nodes ⋆ emp)) m :=
+        sep_mono hWreg hm1
+      framecalc using hm2
     have hcBv : (BitVec.ofNat 64 bsC.length).toNat = 32 * cs.length := by
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), hcsLen]
     have hnBv : (BitVec.ofNat 64 bsN.length).toNat = 32 * nodes.length := by
@@ -339,9 +370,9 @@ private theorem tcArm64_pinned_spec (packedReq : UInt64)
         ArenaReadsOuts m' [(pWork, bsW)] (kernelNativeAbi packedReq).outs outs ∧
         kernelNativePost packedReq ins ⟨rv.1, outs⟩,
       fun _ _ _ _ => False,
-      rfl, ?_, fun _ _ _ _ h => h,
+      rfl, ?_, fun _ _ _ _ ⟨_, _, _, _, h⟩ => h,
       ⟨rfl, rfl, rfl,
-        tcCert_checkNative_sem tcArm64Cert tcArm64_chunksShape tcMaxFuel (Nat.le_refl _)
+        tcCert_checkNative_sem cert hchunks tcMaxFuel (Nat.le_refl _)
         (pConsts, BitVec.ofNat 64 bsC.length, pNodes, BitVec.ofNat 64 bsN.length,
           pWork, packedReq.toBitVec, ()) m _ _
         ⟨hfuel, cs, nodes, emp, hcBv, hnBv, hfitC, hfitN, hmPre, ?_⟩⟩⟩
@@ -350,20 +381,33 @@ private theorem tcArm64_pinned_spec (packedReq : UInt64)
       subst hv
       exact ⟨v, outs, rfl, hreads, hpost⟩
     · intro env lctx m' ⟨hEnEq, hm'⟩
+      have hm'D : (ConstTableAt pConsts cs ⋆ ExprDagAt pNodes nodes ⋆
+          Eq (env.At pWork) ⋆ Eq (lctx.At (pWork + 32#64)) ⋆
+          DiagAt (pWork + 48#64) (checkNative cs nodes packedReq.toBitVec).2 ⋆ emp) m' := hm'
+      clear hm'
       have hmRearr : (Eq (env.At pWork) ⋆ Eq (lctx.At (pWork + 32#64)) ⋆
           DiagAt (pWork + 48#64) (checkNative cs nodes packedReq.toBitVec).2 ⋆
-          (ConstTableAt pConsts cs ⋆ ExprDagAt pNodes nodes ⋆ emp)) m' := by framecalc
+          (ConstTableAt pConsts cs ⋆ ExprDagAt pNodes nodes ⋆ emp)) m' := by
+        generalize (checkNative cs nodes packedReq.toBitVec).2 = diag' at hm'D ⊢
+        framecalc using hm'D
       obtain ⟨houtLen, houtDrop, hld⟩ :=
         work64_loadBytes pWork env lctx (checkNative cs nodes packedReq.toBitVec).2 _ m' hmRearr
       let outBs : List UInt8 := env.toBytes ++ lctx.toBytes ++
         (checkNative cs nodes packedReq.toBitVec).2.toBytes
-      refine ⟨#[outBs], ArenaReadsOuts.singleton (j := 0) (len := 64) (bs := outBs)
-        (by simpa using hld), ?_⟩
+      refine ⟨#[outBs], ArenaReadsOuts.singleton (j := 0) (len := 64) (bs := outBs) hld, ?_⟩
       dsimp only [kernelNativePost]
       rw [← hbsC, ← hbsN]
       exact ⟨rfl, rfl, houtLen, houtDrop, hEnEq⟩
   | [], _ | [_], _ | _ :: _ :: _ :: _, _ => simp at hinLen2
   | [_, _], [] | [_, _], _ :: _ :: _ => simp at hscrLen1
+
+private theorem tcArm64_pinned_spec (packedReq : UInt64)
+    (hfuel : ((packedReq.toBitVec >>> 16) &&& 0xFF#64).toNat ≤ tcMaxFuel) :
+    tcArm64Img.image.Spec (pinnedSem (imageHostOf tcArm64Img.core)) (kernelNativeDom packedReq)
+      "lean_kernel_check_native" (kernelNativeAbi packedReq) (kernelNativePost packedReq) :=
+  tcArm64_pinned_spec_of tcArm64Cert tcArm64Img.image (imageHostOf tcArm64Img.core)
+    (ImageOk.of_checkValidNat (checkImageCore_validNat tcArm64Img.core))
+    tcArm64Img.hosts tcArm64_chunksShape packedReq hfuel
 
 /-- **Closed Host-Free AAPCS64 AArch64 `byteSem` Spec for the C0++ Miniature Lean 4 Kernel**
 (`∀ packedReq` with `fuel ≤ 30` and ALL valid `(ConstEntry[], ExprNode[])` input tables, proving
@@ -378,34 +422,6 @@ theorem tc_arm64_byteSem_spec (packedReq : UInt64)
   exact spec_byteSem_of_pinned himg.size_lt tcArm64_noLitAddr (tcArm64_pinned_spec packedReq hfuel)
 
 /-! ## 4. Concrete Closed AAPCS64 AArch64 `byteSem` `CodeImage.Returns` Witnesses -/
-
-private def sampleNativeConsts : List lean__ConstEntry := [
-  { m_rc := 0#32, m_cs_sz := 32#16, m_other := 3#8, m_tag := 0#8,
-    name_raw := 1#64, type_raw := mkSort 0x100#64, val_raw := 0#64 },
-  { m_rc := 0#32, m_cs_sz := 32#16, m_other := 3#8, m_tag := 0#8,
-    name_raw := 2#64, type_raw := mkNode 0, val_raw := 0#64 },
-  { m_rc := 0#32, m_cs_sz := 32#16, m_other := 3#8, m_tag := 1#8,
-    name_raw := 3#64, type_raw := mkNode 2, val_raw := mkNode 3 },
-  { m_rc := 0#32, m_cs_sz := 32#16, m_other := 3#8, m_tag := 0#8,
-    name_raw := 6#64, type_raw := mkSort 0#64, val_raw := 0#64 },
-  { m_rc := 0#32, m_cs_sz := 32#16, m_other := 3#8, m_tag := 2#8,
-    name_raw := 7#64, type_raw := mkNode 6, val_raw := 0#64 }
-]
-
-private def mkSampleNode (tag : BitVec 8) (a0 a1 a2 : BitVec 64 := 0#64) : lean__ExprNode :=
-  { m_rc := 0#32, m_cs_sz := 32#16, m_other := 3#8, m_tag := tag, a0 := a0, a1 := a1, a2 := a2 }
-
-private def sampleNativeNodes : List lean__ExprNode := [
-  mkSampleNode 4#8 1#64 0#64 0#64,
-  mkSampleNode 4#8 2#64 0#64 0#64,
-  mkSampleNode 7#8 (mkNode 0) (mkNode 0) 0#64,
-  mkSampleNode 6#8 (mkNode 0) (mkBVar 0#64) (mkNode 2),
-  mkSampleNode 4#8 3#64 0#64 0#64,
-  mkSampleNode 5#8 (mkNode 4) (mkNode 1) 0#64,
-  mkSampleNode 4#8 6#64 0#64 0#64,
-  mkSampleNode 4#8 7#64 0#64 0#64,
-  mkSampleNode 5#8 (mkNode 4) (mkNode 7) 0#64
-]
 
 private noncomputable def sampleNativeInputs : NativeInputs :=
   #[sampleNativeConsts.flatMap lean__ConstEntry.toBytes,
@@ -422,15 +438,6 @@ private theorem sampleNativeInputs_dom (req : UInt64) :
   unfold kernelNativeDom NativeAbi.guardDom kernelNativeAbi NativeAbi.ofArgs
   simp [sampleNativeInputs, NativeAbi.wellFormed, NativeAbi.outsWellFormed,
     maxNativeArenaBytes, hcLen, hnLen]
-
-private def reqSort0 : UInt64 :=
-  (packNativeReq 200#16 20#8 7#8 (BitVec.setWidth 32 (mkSort 0#64))).toNat.toUInt64
-
-private def reqAppIdZero : UInt64 :=
-  (packNativeReq 201#16 20#8 7#8 (BitVec.setWidth 32 (mkNode 5))).toNat.toUInt64
-
-private def reqTypeMismatch : UInt64 :=
-  (packNativeReq 202#16 20#8 7#8 (BitVec.setWidth 32 (mkNode 8))).toNat.toUInt64
 
 /-- Closed AAPCS64 AArch64 `byteSem` witness: `check_decl (Sort 0) = ok (Type 0)` with RAII
 `enabled = 7` restored in `obs.outs[0][48..63]`. -/
@@ -449,11 +456,8 @@ theorem tc_arm64_sort0_returns :
     simpa [sampleNativeInputs] using decodeNodeList_flatMap sampleNativeNodes
   rw [hdec0, hdec1] at hrc hdiag
   refine ⟨obs, hret, ?_, ?_⟩
-  · simpa [show (checkNative sampleNativeConsts sampleNativeNodes reqSort0.toBitVec).1 =
-      mkSort 0x100#64 by decide] using hrc
-  · simpa [show (checkNative sampleNativeConsts sampleNativeNodes reqSort0.toBitVec).2 =
-      ({ enabled := 7#32, checks := 3#32, last_err := 0#64 } : lean__Diagnostics) by decide] using
-      hdiag
+  · simpa [sampleNative_checkNative_sort0] using hrc
+  · simpa [sampleNative_checkNative_sort0] using hdiag
 
 /-- Closed AAPCS64 AArch64 `byteSem` witness: mutually recursive delta+beta `idNat Nat.zero : Nat`
 with RAII `enabled = 7` restored in `obs.outs[0][48..63]`. -/
@@ -473,17 +477,13 @@ theorem tc_arm64_appIdZero_returns :
     simpa [sampleNativeInputs] using decodeNodeList_flatMap sampleNativeNodes
   rw [hdec0, hdec1] at hrc hdiag
   refine ⟨obs, hret, ?_, ?_⟩
-  · simpa [show (checkNative sampleNativeConsts sampleNativeNodes reqAppIdZero.toBitVec).1 =
-      mkNode 0 by decide] using hrc
+  · simpa [sampleNative_checkNative_appIdZero.1] using hrc
   · rw [hdiag]
-    have hEq : (checkNative sampleNativeConsts sampleNativeNodes reqAppIdZero.toBitVec).2.enabled =
-        7#32 := by decide
     have hS := lean__Diagnostics.slice_enabled
       (checkNative sampleNativeConsts sampleNativeNodes reqAppIdZero.toBitVec).2
     have hS0 := lean__Diagnostics.slice_enabled
       ({ enabled := 7#32, checks := 0#32, last_err := 0#64 } : lean__Diagnostics)
-    simp only [List.drop_zero] at hS hS0
-    rw [hS, hS0, hEq]
+    rw [hS, hS0, sampleNative_checkNative_appIdZero.2]
 
 /-- Closed AAPCS64 AArch64 `byteSem` witness: nested `TRY`-error `TYPE_MISMATCH` (`err 5`) proving
 RAII `ScopedDiagnostics` STILL restores `enabled = 7` on early error unwind! -/
@@ -503,18 +503,13 @@ theorem tc_arm64_typeMismatch_raii_returns :
     simpa [sampleNativeInputs] using decodeNodeList_flatMap sampleNativeNodes
   rw [hdec0, hdec1] at hrc hdiag
   refine ⟨obs, hret, ?_, ?_⟩
-  · simpa [show (checkNative sampleNativeConsts sampleNativeNodes reqTypeMismatch.toBitVec).1 =
-      0xFFFF000000000005#64 by decide] using hrc
+  · simpa [sampleNative_checkNative_typeMismatch.1] using hrc
   · rw [hdiag]
-    have hEq :
-        (checkNative sampleNativeConsts sampleNativeNodes reqTypeMismatch.toBitVec).2.enabled =
-          7#32 := by decide
     have hS := lean__Diagnostics.slice_enabled
       (checkNative sampleNativeConsts sampleNativeNodes reqTypeMismatch.toBitVec).2
     have hS0 := lean__Diagnostics.slice_enabled
       ({ enabled := 7#32, checks := 0#32, last_err := 0#64 } : lean__Diagnostics)
-    simp only [List.drop_zero] at hS hS0
-    rw [hS, hS0, hEq]
+    rw [hS, hS0, sampleNative_checkNative_typeMismatch.2]
 
 #assert_std3 LeanQbeTest.T.LeanKernelPrepArm64Test.tcArm64CodeImage
 #assert_std3 LeanQbeTest.T.LeanKernelPrepArm64Test.tcArm64_abiClean

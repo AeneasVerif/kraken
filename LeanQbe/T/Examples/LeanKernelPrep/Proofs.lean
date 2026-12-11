@@ -803,12 +803,12 @@ public theorem check_native_wp (Γ : Env) (k : Nat)
 * Chunk 2: `.acyc` `[lean__check_decl, lean_kernel_check_decl_entry,
   lean_kernel_is_def_eq_entry, lean_kernel_check_native]`. -/
 @[expose] public def TcChunksShape {T : Target} {L : TargetLayout T} {lt : LegalTarget}
-    {hcl : Rega.LabelClean T.toIsa}
-    (cert : LinkedCertScc T L lt hcl tcBudgetMod.toModule [] [] 64 tcLinkedMaxBound []) : Prop :=
-  ∃ (cc0 : CompiledChunk T lt [] 64)
+    {hcl : Rega.LabelClean T.toIsa} {nX : Nat}
+    (cert : LinkedCertScc T L lt hcl tcBudgetMod.toModule [] [] nX tcLinkedMaxBound []) : Prop :=
+  ∃ (cc0 : CompiledChunk T lt [] nX)
     (ext1 : List (SigEntry × Nat)) (hints1 : List T.toIsa.Hints)
-    (cbr1 : CompiledBudgetRec T lt ext1 [] 64 tcSccBfs hints1 tcLinkedMaxBound tcExportBounds)
-    (cc2 : CompiledChunk T lt [] 64),
+    (cbr1 : CompiledBudgetRec T lt ext1 [] nX tcSccBfs hints1 tcLinkedMaxBound tcExportBounds)
+    (cc2 : CompiledChunk T lt [] nX),
     cc0.fs = tcLeafFns ∧
     cc2.fs = tcWrapFns ∧
     cert.chunks =
@@ -816,8 +816,8 @@ public theorem check_native_wp (Γ : Env) (k : Nat)
        Chunk.recBudgetSCC ext1 tcSccBfs hints1 tcLinkedMaxBound tcExportBounds cbr1,
        Chunk.acyc cc2]
 
-private theorem tcChunk0_sem {T : Target} {lt : LegalTarget}
-    (cc0 : CompiledChunk T lt [] 64) (h0 : cc0.fs = tcLeafFns) (Γ₀ : Env) :
+private theorem tcChunk0_sem {T : Target} {lt : LegalTarget} {nX : Nat}
+    (cc0 : CompiledChunk T lt [] nX) (h0 : cc0.fs = tcLeafFns) (Γ₀ : Env) :
     (∀ xs m Q X, EnvFindSpec xs m Q X →
       (Chunk.acyc cc0).sem [] Γ₀ "lean__Environment__find"
         [i64, i64] [Ty.bool, i64] xs m Q X) ∧
@@ -841,10 +841,10 @@ private theorem tcChunk0_sem {T : Target} {lt : LegalTarget}
       ⟨List.mem_map_of_mem hmemLctx, TypeChecker.lean__LocalCtx__find_type, hmemLctx,
        rfl, rfl, rfl, tc_lctx_find_type_wp _ xs m Q X hsp⟩
 
-private theorem tcChunk1_sem {T : Target} {lt : LegalTarget}
-    (cc0 : CompiledChunk T lt [] 64) (h0 : cc0.fs = tcLeafFns)
+private theorem tcChunk1_sem {T : Target} {lt : LegalTarget} {nX : Nat}
+    (cc0 : CompiledChunk T lt [] nX) (h0 : cc0.fs = tcLeafFns)
     {ext1 : List (SigEntry × Nat)} {hints1 : List T.toIsa.Hints}
-    (cbr1 : CompiledBudgetRec T lt ext1 [] 64 tcSccBfs hints1 tcLinkedMaxBound tcExportBounds)
+    (cbr1 : CompiledBudgetRec T lt ext1 [] nX tcSccBfs hints1 tcLinkedMaxBound tcExportBounds)
     (Γ₀ : Env) (k : Nat) (hk : k ≤ tcMaxFuel) :
     let extSigs1 := (Chunk.acyc cc0).fns.map Fn.sig ++ []
     let Γ1 := (Chunk.acyc cc0).sem [] Γ₀
@@ -896,8 +896,8 @@ private theorem tcChunk1_sem {T : Target} {lt : LegalTarget}
         (by dsimp only; rw [hbi]; exact hsb) (hI xs m Q X hsp)⟩
 
 private theorem tcCert_chunk2_sem {T : Target} {L : TargetLayout T} {lt : LegalTarget}
-    {hcl : Rega.LabelClean T.toIsa}
-    (cert : LinkedCertScc T L lt hcl tcBudgetMod.toModule [] [] 64 tcLinkedMaxBound [])
+    {hcl : Rega.LabelClean T.toIsa} {nX : Nat}
+    (cert : LinkedCertScc T L lt hcl tcBudgetMod.toModule [] [] nX tcLinkedMaxBound [])
     (hchunks : TcChunksShape cert) (k : Nat) (hk : k ≤ tcMaxFuel) :
     let Γ := cert.sem (fun _ _ _ _ _ _ _ => False)
     (∀ xs m Q X, CheckDeclSpec k xs m Q X →
@@ -996,8 +996,8 @@ private theorem tcCert_chunk2_sem {T : Target} {L : TargetLayout T} {lt : LegalT
 /-- Target-generic `LinkedCertScc` semantic bridge for `lean_kernel_check_native`
 (instantiated identically on both SysV x86-64 and AAPCS64 AArch64 native images!). -/
 public theorem tcCert_checkNative_sem {T : Target} {L : TargetLayout T} {lt : LegalTarget}
-    {hcl : Rega.LabelClean T.toIsa}
-    (cert : LinkedCertScc T L lt hcl tcBudgetMod.toModule [] [] 64 tcLinkedMaxBound [])
+    {hcl : Rega.LabelClean T.toIsa} {nX : Nat}
+    (cert : LinkedCertScc T L lt hcl tcBudgetMod.toModule [] [] nX tcLinkedMaxBound [])
     (hchunks : TcChunksShape cert) (k : Nat) (hk : k ≤ tcMaxFuel) :
     ∀ xs m Q X, CheckNativeSpec k xs m Q X →
       cert.sem (fun _ _ _ _ _ _ _ => False) "lean_kernel_check_native"
@@ -1006,8 +1006,8 @@ public theorem tcCert_checkNative_sem {T : Target} {L : TargetLayout T} {lt : Le
 
 /-- Target-generic `LinkedCertScc` semantic bridge for `lean_kernel_check_decl_entry`. -/
 public theorem tcCert_checkDeclEntry_sem {T : Target} {L : TargetLayout T} {lt : LegalTarget}
-    {hcl : Rega.LabelClean T.toIsa}
-    (cert : LinkedCertScc T L lt hcl tcBudgetMod.toModule [] [] 64 tcLinkedMaxBound [])
+    {hcl : Rega.LabelClean T.toIsa} {nX : Nat}
+    (cert : LinkedCertScc T L lt hcl tcBudgetMod.toModule [] [] nX tcLinkedMaxBound [])
     (hchunks : TcChunksShape cert) (k : Nat) (hk : k ≤ tcMaxFuel) :
     ∀ xs m Q X, CheckDeclEntrySpec k xs m Q X →
       cert.sem (fun _ _ _ _ _ _ _ => False) "lean_kernel_check_decl_entry"
@@ -1016,8 +1016,8 @@ public theorem tcCert_checkDeclEntry_sem {T : Target} {L : TargetLayout T} {lt :
 
 /-- Target-generic `LinkedCertScc` semantic bridge for `lean_kernel_is_def_eq_entry`. -/
 public theorem tcCert_isDefEqEntry_sem {T : Target} {L : TargetLayout T} {lt : LegalTarget}
-    {hcl : Rega.LabelClean T.toIsa}
-    (cert : LinkedCertScc T L lt hcl tcBudgetMod.toModule [] [] 64 tcLinkedMaxBound [])
+    {hcl : Rega.LabelClean T.toIsa} {nX : Nat}
+    (cert : LinkedCertScc T L lt hcl tcBudgetMod.toModule [] [] nX tcLinkedMaxBound [])
     (hchunks : TcChunksShape cert) (k : Nat) (hk : k ≤ tcMaxFuel) :
     ∀ xs m Q X, IsDefEqEntrySpec k xs m Q X →
       cert.sem (fun _ _ _ _ _ _ _ => False) "lean_kernel_is_def_eq_entry"
