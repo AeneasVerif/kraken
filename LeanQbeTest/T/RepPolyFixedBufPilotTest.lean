@@ -22,8 +22,7 @@ import LeanQbe.T.Frontend.C0.Cpp.Lower
 import LeanQbe.T.Frontend.C0.Cpp.Elab
 import LeanQbe.T.PrintC
 import LeanQbe.T.FlatInterp
-import LeanQbe.T.FastInterp.Compile
-import LeanQbe.T.FastInterp.Fuse
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.FastInterp.Mem
 import LeanQbe.T.Native.Std3Guard
@@ -38,8 +37,7 @@ meta import LeanQbe.T.Frontend.C0.Cpp.Lower
 meta import LeanQbe.T.Frontend.C0.Cpp.Elab
 meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.FlatInterp
-meta import LeanQbe.T.FastInterp.Compile
-meta import LeanQbe.T.FastInterp.Fuse
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
 meta import LeanQbe.T.Native.Std3Guard
@@ -480,8 +478,7 @@ private def runFlatPilot (seed : BitVec 32) : IO (BitVec 64) := do
       throw (IO.userError s!"FlatInterp mismatch for seed={s}: got {got}, expected {exp}")
 
 private def runFastInterpPilot (fused : Bool) (seed : UInt64) : Option (BitVec 64) := do
-  let prog0 ← (FastInterp.compile pilotFullMod).toOption
-  let prog := if fused then FastInterp.fuse prog0 else prog0
+  let prog ← (FastInterp.RB64.compileModuleOpt pilotFullMod fused fused true).toOption
   let m0 : Mem 64 := (List.replicate 2048 (0 : UInt8)).At 0#64
   let st0 := FastInterp.AVM.init prog "run_fixedbuf_multi_abi" [64, seed] m0
   match FastInterp.AVM.run prog 200000 st0 with

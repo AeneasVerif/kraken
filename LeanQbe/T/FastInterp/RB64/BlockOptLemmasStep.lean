@@ -325,20 +325,21 @@ private theorem stepSym_div_ok {f0 : List UInt64} {sp : UInt64} {m0 : Mem 64} {s
       · rw [array_setIfInBounds_getD_ne st.env dst.toNat r _ (.imm 0) heq]
         exact SymVal.idsOk_mono (Nat.le_refl _) (Nat.le_succ _) (Nat.le_refl _) _ (hm.ids_ok r hr)
 
-private theorem stepSym_pure1_ok {f0 : List UInt64} {sp : UInt64} {m0 : Mem 64} {st : SymState}
-    {s : AVM.State} {l d p : Array UInt64} {dst : Slot} {ev : SymEvent} {v : UInt64}
+private theorem stepSym_pure1W_ok {f0 : List UInt64} {sp : UInt64} {m0 : Mem 64} {st : SymState}
+    {s : AVM.State} {l d p : Array UInt64} {bytes : Nat} {dst : Slot} {ev : SymEvent} {v : UInt64}
     (hm : SymMatch f0 sp m0 st s.frame s.mem l d p)
     (hdst : dst.toNat < s.frame.length)
-    (hev : replayOneEvent f0 sp s.mem l d p ev = some (s.mem, l, d, p.push v)) :
-    match replayEvents f0 sp m0 #[] #[] #[] (st.doPure1 dst ev).events.toList with
+    (hev : replayOneEvent f0 sp s.mem l d p ev = some (s.mem, l, d, p.push v))
+    (hvmask : v &&& bytesMask bytes = v) :
+    match replayEvents f0 sp m0 #[] #[] #[] (st.doPure1W bytes dst ev).events.toList with
     | none =>
       AVM.StepResult.next { s with pc := s.pc + 1, frame := AVM.frameSet s.frame dst v } = .trap
     | some (m1, l1, d1, p1) =>
       ∃ f1,
         AVM.StepResult.next { s with pc := s.pc + 1, frame := AVM.frameSet s.frame dst v } =
           .next { s with pc := s.pc + 1, frame := f1, mem := m1 } ∧
-        SymMatch f0 sp m0 (st.doPure1 dst ev) f1 m1 l1 d1 p1 := by
-  dsimp only [SymState.doPure1]
+        SymMatch f0 sp m0 (st.doPure1W bytes dst ev) f1 m1 l1 d1 p1 := by
+  dsimp only [SymState.doPure1W]
   rw [replayEvents_push hm.replay_ok, hev]
   refine ⟨AVM.frameSet s.frame dst v, rfl, ?_⟩
   refine {
@@ -357,7 +358,7 @@ private theorem stepSym_pure1_ok {f0 : List UInt64} {sp : UInt64} {m0 : Mem 64} 
     · subst heq
       rw [list_getD_set_self s.frame v 0 hdst,
           array_setIfInBounds_getD_self st.env dst.toNat _ (.imm 0) (hm.env_size ▸ hdst),
-          evalSym, ← hm.pures_size, array_getD_push_self]
+          evalSym, ← hm.pures_size, array_getD_push_self, hvmask]
     · rw [list_getD_set_ne s.frame v 0 heq,
           array_setIfInBounds_getD_ne st.env dst.toNat r _ (.imm 0) heq,
           evalSym_push_pure (by
@@ -372,6 +373,21 @@ private theorem stepSym_pure1_ok {f0 : List UInt64} {sp : UInt64} {m0 : Mem 64} 
       exact Nat.lt_succ_self _
     · rw [array_setIfInBounds_getD_ne st.env dst.toNat r _ (.imm 0) heq]
       exact SymVal.idsOk_mono (Nat.le_refl _) (Nat.le_refl _) (Nat.le_succ _) _ (hm.ids_ok r hr)
+
+private theorem stepSym_pure1_ok {f0 : List UInt64} {sp : UInt64} {m0 : Mem 64} {st : SymState}
+    {s : AVM.State} {l d p : Array UInt64} {dst : Slot} {ev : SymEvent} {v : UInt64}
+    (hm : SymMatch f0 sp m0 st s.frame s.mem l d p)
+    (hdst : dst.toNat < s.frame.length)
+    (hev : replayOneEvent f0 sp s.mem l d p ev = some (s.mem, l, d, p.push v)) :
+    match replayEvents f0 sp m0 #[] #[] #[] (st.doPure1 dst ev).events.toList with
+    | none =>
+      AVM.StepResult.next { s with pc := s.pc + 1, frame := AVM.frameSet s.frame dst v } = .trap
+    | some (m1, l1, d1, p1) =>
+      ∃ f1,
+        AVM.StepResult.next { s with pc := s.pc + 1, frame := AVM.frameSet s.frame dst v } =
+          .next { s with pc := s.pc + 1, frame := f1, mem := m1 } ∧
+        SymMatch f0 sp m0 (st.doPure1 dst ev) f1 m1 l1 d1 p1 :=
+  stepSym_pure1W_ok (bytes := 8) hm hdst hev (sym_u64_and_mask64 v)
 
 private theorem stepSym_pure2_ok {f0 : List UInt64} {sp : UInt64} {m0 : Mem 64} {st : SymState}
     {s : AVM.State} {l d p : Array UInt64} {d0 d1 : Slot} {ev : SymEvent} {v0 v1 : UInt64}
@@ -392,7 +408,7 @@ private theorem stepSym_pure2_ok {f0 : List UInt64} {sp : UInt64} {m0 : Mem 64} 
   have hlen1 : (AVM.frameSet s.frame d0 v0).length = s.frame.length := frameSet_length ..
   have hlen2 : (AVM.frameSet (AVM.frameSet s.frame d0 v0) d1 v1).length = s.frame.length := by
     rw [frameSet_length, hlen1]
-  have hsz1 : (st.env.setIfInBounds d0.toNat (.pureRes st.numPures)).size = st.env.size :=
+  have hsz1 : (st.env.setIfInBounds d0.toNat (.pureRes st.numPures 8)).size = st.env.size :=
     Array.size_setIfInBounds
   refine {
     env_size := by simp [hlen2, hm.env_size]
@@ -414,6 +430,7 @@ private theorem stepSym_pure2_ok {f0 : List UInt64} {sp : UInt64} {m0 : Mem 64} 
           evalSym, ← hm.pures_size]
       have hidx : (p.push v0).size = p.size + 1 := Array.size_push ..
       rw [← hidx, array_getD_push_self]
+      exact (sym_u64_and_mask64 v1).symm
     · rw [list_getD_set_ne _ v1 0 h1,
           array_setIfInBounds_getD_ne _ d1.toNat r _ (SymVal.imm 0) h1]
       by_cases h0 : d0.toNat = r
@@ -427,6 +444,7 @@ private theorem stepSym_pure2_ok {f0 : List UInt64} {sp : UInt64} {m0 : Mem 64} 
           simp only [Array.getD, hlt, hlt2, ↓reduceDIte]
           exact Array.getElem_push_lt hlt
         rw [hget, array_getD_push_self]
+        exact (sym_u64_and_mask64 v0).symm
       · rw [list_getD_set_ne s.frame v0 0 h0,
             array_setIfInBounds_getD_ne st.env d0.toNat r _ (SymVal.imm 0) h0,
             evalSym_push_pure2 (by
@@ -449,7 +467,118 @@ private theorem stepSym_pure2_ok {f0 : List UInt64} {sp : UInt64} {m0 : Mem 64} 
       · rw [array_setIfInBounds_getD_ne st.env d0.toNat r _ (SymVal.imm 0) h0]
         exact SymVal.idsOk_mono (Nat.le_refl _) (Nat.le_refl _) (by omega) _ (hm.ids_ok r hr)
 
-/-! ## 3. Unified Per-Family Step Soundness (`stepSym_spec` & `stepSymBranch_spec`) -/
+private theorem u64_and_mask32_idem (x : UInt64) :
+    (x &&& mask32) &&& 0xffffffff = x &&& mask32 := by
+  dsimp only [mask32]; rw [u64_and_assoc]; rfl
+
+private theorem evalSrazw_and_mask32 (a b : UInt64) :
+    evalSrazw a b &&& 0xffffffff = evalSrazw a b :=
+  u64_and_mask32_idem _
+
+private theorem srli_bytesMask_idem (x : UInt64) (amt : UInt8) :
+    (x >>> (amt &&& 63).toUInt64) &&& bytesMask (srliWidthBytes amt) =
+      x >>> (amt &&& 63).toUInt64 := by
+  let sh := amt &&& 63
+  have hsh_lt : sh.toNat < 64 := by
+    rw [UInt8.toNat_and, show (63 : UInt8).toNat = 2 ^ 6 - 1 by decide,
+      Nat.and_two_pow_sub_one_eq_mod]
+    exact Nat.mod_lt _ (by decide)
+  have hx_lt : x.toNat < 2 ^ 64 := x.toBitVec.isLt
+  have hshr_n : (x >>> sh.toUInt64).toNat = x.toNat / 2 ^ sh.toNat := by
+    change (x.toBitVec >>> (sh.toUInt64.toBitVec % 64).toNat).toNat = x.toNat / 2 ^ sh.toNat
+    have hmod : (sh.toUInt64.toBitVec % 64).toNat = sh.toNat := by
+      rw [BitVec.toNat_umod]
+      change sh.toNat % 64 = sh.toNat
+      exact Nat.mod_eq_of_lt hsh_lt
+    rw [BitVec.toNat_ushiftRight, hmod, UInt64.toNat_toBitVec, Nat.shiftRight_eq_div_pow]
+  have mask_of_lt : ∀ (k : Nat) (m : UInt64), m.toNat = 2 ^ k - 1 →
+      x.toNat / 2 ^ sh.toNat < 2 ^ k → (x >>> sh.toUInt64) &&& m = x >>> sh.toUInt64 := by
+    intro k m hm hltK
+    apply UInt64.eq_of_toBitVec_eq
+    apply BitVec.eq_of_toNat_eq
+    rw [UInt64.toBitVec_and, BitVec.toNat_and, UInt64.toNat_toBitVec, UInt64.toNat_toBitVec,
+        hm, Nat.and_two_pow_sub_one_eq_mod, hshr_n, Nat.mod_eq_of_lt hltK]
+  unfold srliWidthBytes
+  change (x >>> sh.toUInt64) &&&
+      bytesMask (if 56 ≤ sh then 1 else if 48 ≤ sh then 2 else if 32 ≤ sh then 4 else 8) =
+    x >>> sh.toUInt64
+  by_cases h56 : 56 ≤ sh
+  · simp only [h56, ↓reduceIte]
+    have h56n : 56 ≤ sh.toNat := h56
+    have hd : x.toNat / 2 ^ sh.toNat < 2 ^ 8 := by
+      have hle : 2 ^ 56 ≤ 2 ^ sh.toNat := Nat.pow_le_pow_right (by decide) h56n
+      have h1 : x.toNat / 2 ^ sh.toNat ≤ x.toNat / 2 ^ 56 := Nat.div_le_div_left hle (by decide)
+      omega
+    exact mask_of_lt 8 0xff (by decide) hd
+  · simp only [h56, ↓reduceIte]
+    by_cases h48 : 48 ≤ sh
+    · simp only [h48, ↓reduceIte]
+      have h48n : 48 ≤ sh.toNat := h48
+      have hd : x.toNat / 2 ^ sh.toNat < 2 ^ 16 := by
+        have hle : 2 ^ 48 ≤ 2 ^ sh.toNat := Nat.pow_le_pow_right (by decide) h48n
+        have h1 : x.toNat / 2 ^ sh.toNat ≤ x.toNat / 2 ^ 48 := Nat.div_le_div_left hle (by decide)
+        omega
+      exact mask_of_lt 16 0xffff (by decide) hd
+    · simp only [h48, ↓reduceIte]
+      by_cases h32 : 32 ≤ sh
+      · simp only [h32, ↓reduceIte]
+        have h32n : 32 ≤ sh.toNat := h32
+        have hd : x.toNat / 2 ^ sh.toNat < 2 ^ 32 := by
+          have hle : 2 ^ 32 ≤ 2 ^ sh.toNat := Nat.pow_le_pow_right (by decide) h32n
+          have h1 : x.toNat / 2 ^ sh.toNat ≤ x.toNat / 2 ^ 32 :=
+            Nat.div_le_div_left hle (by decide)
+          omega
+        exact mask_of_lt 32 0xffffffff (by decide) hd
+      · simp only [h32, ↓reduceIte]
+        exact sym_u64_and_mask64 _
+
+private theorem stepSym_pure1_then_andI32_ok {f0 : List UInt64} {sp : UInt64} {m0 : Mem 64}
+    {st : SymState} {s : AVM.State} {l d p : Array UInt64} {dst : Slot} {ev : SymEvent}
+    {v : UInt64}
+    (hm : SymMatch f0 sp m0 st s.frame s.mem l d p)
+    (hdst : dst.toNat < s.frame.length)
+    (hev : replayOneEvent f0 sp s.mem l d p ev = some (s.mem, l, d, p.push v)) :
+    let st1 := st.doPure1 dst ev
+    let st2 := st1.set1 dst (mkAndI (st1.get dst) 0xffffffff)
+    match replayEvents f0 sp m0 #[] #[] #[] st2.events.toList with
+    | none =>
+      AVM.StepResult.next
+        { s with pc := s.pc + 1, frame := AVM.frameSet s.frame dst (v &&& mask32) } = .trap
+    | some (m1, l1, d1, p1) =>
+      ∃ f1,
+        AVM.StepResult.next
+          { s with pc := s.pc + 1, frame := AVM.frameSet s.frame dst (v &&& mask32) } =
+          .next { s with pc := s.pc + 1, frame := f1, mem := m1 } ∧
+        SymMatch f0 sp m0 st2 f1 m1 l1 d1 p1 := by
+  intro st1 st2
+  have h1 := stepSym_pure1_ok hm hdst hev
+  have hevEq : st2.events = st1.events := rfl
+  rw [hevEq]
+  cases hrep1 : replayEvents f0 sp m0 #[] #[] #[] st1.events.toList with
+  | none => rw [hrep1] at h1; cases h1
+  | some tup =>
+    rcases tup with ⟨m1, l1, d1, p1⟩
+    rw [hrep1] at h1
+    rcases h1 with ⟨f1, hnext, hm1⟩
+    have hf1 : f1 = AVM.frameSet s.frame dst v := by
+      injection hnext with hsEq
+      exact (congrArg AVM.State.frame hsEq).symm
+    subst hf1
+    have hdst1 : dst.toNat < (AVM.frameSet s.frame dst v).length := by
+      rw [frameSet_length]; exact hdst
+    have hv2 : v &&& mask32 = evalSym f0 sp l1 d1 p1 (mkAndI (st1.get dst) 0xffffffff) := by
+      rw [evalSym_mkAndI, ← hm1.frameGet_eq hdst1, frameGet_frameSet_self s.frame dst v hdst]
+      rfl
+    have hm2 := stepSym_set1_ok (s := { s with frame := AVM.frameSet s.frame dst v, mem := m1 })
+      hm1 hdst1 hv2 (idsOk_mkAndI 0xffffffff (hm1.get_idsOk hdst1))
+    have hset2 : AVM.frameSet (AVM.frameSet s.frame dst v) dst (v &&& mask32) =
+        AVM.frameSet s.frame dst (v &&& mask32) := by
+      dsimp only [AVM.frameSet]; exact List.set_set v
+    have hmEq : m1 = s.mem := by
+      injection hnext with hsEq; exact (congrArg AVM.State.mem hsEq).symm
+    subst hmEq
+    rw [hset2] at hm2
+    exact ⟨AVM.frameSet s.frame dst (v &&& mask32), rfl, hm2⟩
 
 private theorem stepSym_set1_wrap {f0 : List UInt64} {sp : UInt64} {m0 : Mem 64} {st : SymState}
     {s : AVM.State} {l d p : Array UInt64} {dst : Slot} {e : SymVal} {v : UInt64}
@@ -494,11 +623,29 @@ private theorem stepSymCore_spec {fns : Array FnInfo} {fn : FnInfo} {ins : CoreO
     dsimp only; rw [evalSym_mkAdd, hm.frameGet_eq (hlen ▸ hwf.1.2), hm.frameGet_eq (hlen ▸ hwf.2)]
   | sub dst a b | and dst a b | or dst a b | xor dst a b
   | sll dst a b | srl dst a b | sra dst a b | mul dst a b | rol dst a b | ror dst a b
-  | subzw dst a b | mulzw dst a b | sllzw dst a b | srazw dst a b | srlzw dst a b
+  | srlzw dst a b
   | udivz dst a b | sdivz dst a b _ =>
     cases hstep
     dsimp only [CoreOp.wf] at hwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
     refine stepSym_pure1_ok hm (hlen ▸ hwf.1.1) ?_
+    dsimp only [replayOneEvent, evalBinOp]
+    simp only [hm.frameGet_eq (hlen ▸ hwf.1.2), hm.frameGet_eq (hlen ▸ hwf.2)]
+  | subzw dst a b | sllzw dst a b =>
+    cases hstep
+    dsimp only [CoreOp.wf] at hwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
+    refine stepSym_pure1W_ok (bytes := 4) hm (hlen ▸ hwf.1.1) ?_ (u64_and_mask32_idem _)
+    dsimp only [replayOneEvent, evalBinOp]
+    simp only [hm.frameGet_eq (hlen ▸ hwf.1.2), hm.frameGet_eq (hlen ▸ hwf.2)]
+  | srazw dst a b =>
+    cases hstep
+    dsimp only [CoreOp.wf] at hwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
+    refine stepSym_pure1W_ok (bytes := 4) hm (hlen ▸ hwf.1.1) ?_ (evalSrazw_and_mask32 _ _)
+    dsimp only [replayOneEvent, evalBinOp]
+    simp only [hm.frameGet_eq (hlen ▸ hwf.1.2), hm.frameGet_eq (hlen ▸ hwf.2)]
+  | mulzw dst a b =>
+    cases hstep
+    dsimp only [CoreOp.wf] at hwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
+    refine stepSym_pure1_then_andI32_ok hm (hlen ▸ hwf.1.1) ?_
     dsimp only [replayOneEvent, evalBinOp]
     simp only [hm.frameGet_eq (hlen ▸ hwf.1.2), hm.frameGet_eq (hlen ▸ hwf.2)]
   | addzw dst a b =>
@@ -519,13 +666,55 @@ private theorem stepSymCore_spec {fns : Array FnInfo} {fn : FnInfo} {ins : CoreO
     refine stepSym_set1_wrap hm (hlen ▸ hwf.1) ?_
       (idsOk_mkAndI imm (hm.get_idsOk (hlen ▸ hwf.2)))
     dsimp only; rw [evalSym_mkAndI, hm.frameGet_eq (hlen ▸ hwf.2)]
-  | ori dst a imm | xori dst a imm | neg dst a | not dst a
+  | ori dst a imm =>
+    dsimp only [CoreOp.wf] at hwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
+    dsimp only [stepSymCore] at hstep
+    by_cases hz : (imm == 0) = true
+    · have hz' : imm = 0 := beq_iff_eq.mp hz
+      simp only [hz, ↓reduceIte, Option.some.injEq] at hstep; subst hstep
+      refine stepSym_set1_wrap hm (hlen ▸ hwf.1) ?_ (hm.get_idsOk (hlen ▸ hwf.2))
+      rw [hz', ← hm.frameGet_eq (hlen ▸ hwf.2)]
+      apply UInt64.eq_of_toBitVec_eq; simp
+    · simp only [hz, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hstep; subst hstep
+      refine stepSym_pure1_ok hm (hlen ▸ hwf.1) ?_
+      dsimp only [replayOneEvent, evalUnOp]; rw [hm.frameGet_eq (hlen ▸ hwf.2)]
+  | xori dst a imm =>
+    dsimp only [CoreOp.wf] at hwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
+    dsimp only [stepSymCore] at hstep
+    by_cases hz : (imm == 0) = true
+    · have hz' : imm = 0 := beq_iff_eq.mp hz
+      simp only [hz, ↓reduceIte, Option.some.injEq] at hstep; subst hstep
+      refine stepSym_set1_wrap hm (hlen ▸ hwf.1) ?_ (hm.get_idsOk (hlen ▸ hwf.2))
+      rw [hz', ← hm.frameGet_eq (hlen ▸ hwf.2)]
+      apply UInt64.eq_of_toBitVec_eq; simp
+    · simp only [hz, Bool.false_eq_true, ↓reduceIte] at hstep
+      by_cases hm64 : (imm == 0xffffffffffffffff) = true
+      · have hm64' : imm = 0xffffffffffffffff := beq_iff_eq.mp hm64
+        simp only [hm64, ↓reduceIte, Option.some.injEq] at hstep; subst hstep
+        have hnot : AVM.frameGet s.frame a ^^^ imm = ~~~(AVM.frameGet s.frame a) := by
+          rw [hm64']
+          apply UInt64.eq_of_toBitVec_eq
+          have : (0xffffffffffffffff : UInt64).toBitVec = BitVec.allOnes 64 := by decide
+          rw [UInt64.toBitVec_xor, UInt64.toBitVec_not, this, BitVec.xor_allOnes]
+        dsimp only [execCore]; rw [hnot]
+        refine stepSym_pure1_ok hm (hlen ▸ hwf.1) ?_
+        dsimp only [replayOneEvent, evalUnOp]; rw [hm.frameGet_eq (hlen ▸ hwf.2)]
+      · simp only [hm64, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hstep; subst hstep
+        refine stepSym_pure1_ok hm (hlen ▸ hwf.1) ?_
+        dsimp only [replayOneEvent, evalUnOp]; rw [hm.frameGet_eq (hlen ▸ hwf.2)]
+  | neg dst a | not dst a
   | sextb dst a | sexth dst a | sextw dst a | clz dst a | ctz dst a | cpop dst a | rev8 dst a =>
     cases hstep
     dsimp only [CoreOp.wf] at hwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
     refine stepSym_pure1_ok hm (hlen ▸ hwf.1) ?_
     dsimp only [replayOneEvent, evalUnOp]; rw [hm.frameGet_eq (hlen ▸ hwf.2)]
-  | sraiw dst a amt | srli dst a amt | srai dst a amt | rori dst a amt =>
+  | srli dst a amt =>
+    cases hstep
+    dsimp only [CoreOp.wf] at hwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
+    refine stepSym_pure1W_ok (bytes := srliWidthBytes amt) hm (hlen ▸ hwf.1.1) ?_
+      (srli_bytesMask_idem _ amt)
+    dsimp only [replayOneEvent, evalUnOp]; rw [hm.frameGet_eq (hlen ▸ hwf.1.2)]
+  | sraiw dst a amt | srai dst a amt | rori dst a amt =>
     cases hstep
     dsimp only [CoreOp.wf] at hwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
     refine stepSym_pure1_ok hm (hlen ▸ hwf.1.1) ?_
@@ -534,7 +723,7 @@ private theorem stepSymCore_spec {fns : Array FnInfo} {fn : FnInfo} {ins : CoreO
     cases hstep
     dsimp only [CoreOp.wf] at hwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
     refine stepSym_set1_wrap hm (hlen ▸ hwf.1) ?_ (hm.get_idsOk (hlen ▸ hwf.2))
-    dsimp only [evalSym, evalElimUn]; rw [hm.frameGet_eq (hlen ▸ hwf.2)]
+    dsimp only; rw [evalSym_mkAddizw, hm.frameGet_eq (hlen ▸ hwf.2)]
   | sllizw dst a amt =>
     cases hstep
     dsimp only [CoreOp.wf] at hwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
@@ -696,11 +885,20 @@ private theorem stepSymOpt_spec {fn : FnInfo} {ins : OptOp} {st : SymState}
     simp only [evalSym, hm.frameGet_eq (hlen ▸ hwf.1.1.2), hm.frameGet_eq (hlen ▸ hwf.1.2)]
   | cmpi o dst a imm w =>
     dsimp only [OptOp.wf] at hwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
-    refine stepSym_set1_wrap hm (hlen ▸ hwf.1.1) ?_ ⟨hm.get_idsOk (hlen ▸ hwf.1.2), trivial⟩
-    simp only [evalSym, hm.frameGet_eq (hlen ▸ hwf.1.2)]
-  | muli dst a imm | mulizw dst a imm | subi dst a imm | subizw dst a imm | negzw dst a =>
+    refine stepSym_set1_wrap hm (hlen ▸ hwf.1.1) ?_
+      (idsOk_mkCmpI o w imm (hm.get_idsOk (hlen ▸ hwf.1.2)))
+    dsimp only; rw [evalSym_mkCmpI, hm.frameGet_eq (hlen ▸ hwf.1.2)]
+  | muli dst a imm | subi dst a imm =>
     dsimp only [OptOp.wf] at hwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
     refine stepSym_pure1_ok hm (hlen ▸ hwf.1) ?_
+    dsimp only [replayOneEvent, evalUnOp]; rw [hm.frameGet_eq (hlen ▸ hwf.2)]
+  | mulizw dst a imm | subizw dst a imm =>
+    dsimp only [OptOp.wf] at hwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
+    refine stepSym_pure1W_ok (bytes := 4) hm (hlen ▸ hwf.1) ?_ (u64_and_mask32_idem _)
+    dsimp only [replayOneEvent, evalUnOp]; rw [hm.frameGet_eq (hlen ▸ hwf.2)]
+  | negzw dst a =>
+    dsimp only [OptOp.wf] at hwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
+    refine stepSym_pure1_then_andI32_ok hm (hlen ▸ hwf.1) ?_
     dsimp only [replayOneEvent, evalUnOp]; rw [hm.frameGet_eq (hlen ▸ hwf.2)]
   | clzw dst a sh | bswapw dst a sh =>
     dsimp only [OptOp.wf] at hwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
@@ -792,15 +990,17 @@ theorem stepSym_events_prefix {ins : Instr} {st st' : SymState}
     ∃ suf, st'.events.toList = st.events.toList ++ suf := by
   cases ins with
   | core c =>
-    cases c <;> dsimp only [stepSym, stepSymCore] at hstep <;> cases hstep
+    cases c <;> dsimp only [stepSym, stepSymCore] at hstep <;>
+      (try split at hstep) <;> (try split at hstep) <;> cases hstep
+    all_goals try dsimp only [SymState.set1, SymState.doPure1, SymState.doPure1W]
     all_goals first
-      | exact ⟨[], by dsimp only [SymState.set1]; rw [List.append_nil]⟩
+      | exact ⟨[], (List.append_nil _).symm⟩
       | exact ⟨_, Array.toList_push ..⟩
   | opt o =>
     dsimp only [stepSym] at hstep; cases hstep
-    cases o <;> dsimp only [stepSymOpt]
+    cases o <;> dsimp only [stepSymOpt, SymState.set1, SymState.doPure1, SymState.doPure1W]
     all_goals first
-      | exact ⟨[], by dsimp only [SymState.set1]; rw [List.append_nil]⟩
+      | exact ⟨[], (List.append_nil _).symm⟩
       | exact ⟨_, Array.toList_push ..⟩
   | amode a =>
     dsimp only [stepSym] at hstep; cases hstep
@@ -812,12 +1012,14 @@ theorem stepSym_env_size {ins : Instr} {st st' : SymState}
     (hstep : stepSym ins st = some st') : st'.env.size = st.env.size := by
   cases ins with
   | core c =>
-    cases c <;> dsimp only [stepSym, stepSymCore] at hstep <;> cases hstep
+    cases c <;> dsimp only [stepSym, stepSymCore] at hstep <;>
+      (try split at hstep) <;> (try split at hstep) <;> cases hstep
     all_goals simp [SymState.set1, SymState.doLoad, SymState.doStore,
-      SymState.doDiv, SymState.doPure1, SymState.doPure2]
+      SymState.doDiv, SymState.doPure1, SymState.doPure1W, SymState.doPure2]
   | opt o =>
     dsimp only [stepSym] at hstep; cases hstep
-    cases o <;> dsimp only [stepSymOpt] <;> simp [SymState.set1, SymState.doPure1]
+    cases o <;> dsimp only [stepSymOpt] <;>
+      simp [SymState.set1, SymState.doPure1, SymState.doPure1W]
   | amode a =>
     dsimp only [stepSym] at hstep; cases hstep
     cases a <;> dsimp only [stepSymAmode] <;> simp [SymState.doLoad, SymState.doStore]

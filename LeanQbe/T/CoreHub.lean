@@ -89,6 +89,7 @@ public import LeanQbe.T.Det.TargetLift
 public import LeanQbe.T.DivConst
 public import LeanQbe.T.DivConstLemmas
 public import LeanQbe.T.Driver
+public import LeanQbe.T.DualArchCertKit
 public import LeanQbe.T.Exec.Abi
 public import LeanQbe.T.Exec.Core
 public import LeanQbe.T.Exec.InterpAdapter
@@ -378,12 +379,16 @@ public import LeanQbe.T.Logic.ProofKitMasks
 public import LeanQbe.T.Logic.ProofKitRules
 public import LeanQbe.T.Logic.ProofKitTactics
 public import LeanQbe.T.Logic.Rep.Array
+public import LeanQbe.T.Logic.Rep.Containers
 public import LeanQbe.T.Logic.Rep.Core
 public import LeanQbe.T.Logic.Rep.FrameCalcTactics
 public import LeanQbe.T.Logic.Rep.Functor
 public import LeanQbe.T.Logic.Rep.OpsRep
 public import LeanQbe.T.Logic.Rep.Owned
+public import LeanQbe.T.Logic.Rep.RcOwned
 public import LeanQbe.T.Logic.Rep.RecordElab
+public import LeanQbe.T.Logic.Rep.RepSimpAttr
+public import LeanQbe.T.Logic.Rep.RoBridge
 public import LeanQbe.T.Logic.Rep.Slice
 public import LeanQbe.T.Logic.Rep.Tup
 public import LeanQbe.T.Logic.Rules

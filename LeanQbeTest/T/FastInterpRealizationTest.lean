@@ -6,7 +6,6 @@ module
 
 import LeanQbe.T.FastInterp.Realization
 import LeanQbe.T.FastInterp.AttestBridge
-import LeanQbe.T.FastInterp.SlotAllocLemmas
 import LeanQbe.T.Exec.Core
 import LeanQbe.T.Exec.Abi
 import LeanQbe.T.Exec.InterpAdapter
@@ -21,7 +20,6 @@ import LeanQbe.T.Examples.Crypto.AesBitsliced.Cert
 import LeanQbeTest.T.Common.StrUtil
 meta import LeanQbe.T.FastInterp.Realization
 meta import LeanQbe.T.FastInterp.AttestBridge
-meta import LeanQbe.T.FastInterp.SlotAllocLemmas
 meta import LeanQbe.T.Exec.Core
 meta import LeanQbe.T.Exec.Abi
 meta import LeanQbe.T.Exec.InterpAdapter
@@ -153,10 +151,6 @@ private theorem par16Mod_ok : ModuleOk par16Env par16Mod :=
 def par16Unit : QbeUnit :=
   ⟨par16Mod, par16Env, par16Mod_ok⟩
 
-/-- Exercise `VerifiedMod.{slotAlloc,slotAllocPar,slotAllocFusePar}` pipelines (`<= std3`). -/
-def slotAllocModPipelines (VM : VerifiedMod) : VerifiedMod × VerifiedMod × VerifiedMod :=
-  (VM.slotAlloc, VM.slotAllocPar, VM.slotAllocFusePar)
-
 /-- Pure `ExecCert`-level cross-backend functional parity theorem (`<= std3` + `#assert_std3`):
 any certified backend `C : ExecCert dataKernelsUnit` (including `fi.toExecCert`) agrees
 bit-for-bit with `ExecCert.ofInterp dataKernelsInterpReal` on `utf8ValidateProc`. -/
@@ -255,14 +249,12 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 #print axioms FastInterpRealization.toExecCert
 
 #eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
-  ``VerifiedModProp.slotAlloc, ``VerifiedMod.slotAllocWith, ``VerifiedMod.slotAlloc,
-  ``VerifiedMod.slotAllocPar, ``VerifiedMod.slotAllocFuseOpt, ``VerifiedMod.slotAllocFusePar,
   ``compileAutoPar, ``FastInterpRealization, ``FastInterpRealization.compile,
   ``FastInterpRealization.runChecked, ``FastInterpRealization.runChecked_returns,
   ``FastInterpRealization.runChecked_post_sized, ``FastInterpRealization.PackedMayReturn,
   ``FastInterpRealization.MayReturn, ``FastInterpRealization.mayReturn_of_runChecked,
   ``FastInterpRealization.mayReturn_iff_of_fit, ``FastInterpRealization.toExecCert,
-  ``slotAllocModPipelines, ``utf8Validate_fi_agrees_with_interp,
+  ``utf8Validate_fi_agrees_with_interp,
   ``curve25519_mul4x4_fi_post_sized, ``lrat_mayReturn_iff_packed]
 
 /-! ## 3. Live `FastInterp == InterpVM` Parity Across 6 Distinct ABIs -/

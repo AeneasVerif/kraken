@@ -616,7 +616,7 @@ Byte-level PC bounds, wrapping, and `IALIGN` checks are enforced in `Kraken.RISC
     | .M =>
       let ms := s.csrs.mstatus
       let mpie := (ms.ushiftRight 7) &&& 1#(cfg.bits)
-      let ms' := (ms &&& ~~~(0x88#(cfg.bits))) ||| (mpie <<< 3) ||| 0x80#(cfg.bits)
+      let ms' := (ms &&& ~~~(0x1888#(cfg.bits))) ||| (mpie <<< 3) ||| 0x80#(cfg.bits)
       let tgt := s.csrs.mepc &&& ~~~1#(cfg.bits)
       let s' := { s with csrs := { s.csrs with mstatus := ms' } }
       jmp (Int64.ofBitVec (tgt.zeroExtend 64)) s'

@@ -11,6 +11,7 @@ LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.AcCrpLia LeanQbe.T.Examples.Cpc.Chec
 LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.AcCrpLia LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.checkCoreLocal_tableImpl
 LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.AcCrpLia LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.checkCoreExtMod_len
 LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.AcCrpLia LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.checkCoreExtModule_ok
+LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.AcCrpLia LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.checkCoreExtInterpReal
 LeanQbe.T.Examples.Cpc.CheckCore.Proofs.RulesArrayBridges LeanQbe.T.Examples.Cpc.CheckCore.Proofs.subBundle_rawArray_sound
 LeanQbe.T.Examples.Cpc.CheckCore.Proofs.RulesArrayBridges LeanQbe.T.Examples.Cpc.CheckCore.Proofs.rawArrayStepOk_sound
 LeanQbe.T.Examples.Cpc.CheckCore.Proofs.RulesArrayBridges LeanQbe.T.Examples.Cpc.CheckCore.Proofs.rawArrayStepOk_soundDt

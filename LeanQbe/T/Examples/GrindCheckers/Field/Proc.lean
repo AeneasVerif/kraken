@@ -12,7 +12,6 @@ public import LeanQbe.T.Exec.Abi
 public import LeanQbe.T.Native.InterpCodec
 public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.FastInterp.Entry
-public import LeanQbe.T.FastInterp.SlotAllocLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
 import LeanQbe.T.Examples.GrindCheckers.Field.Proofs.I64Proofs
 import LeanQbe.T.Examples.GrindCheckers.Field.Proofs.I64TopProofs
@@ -375,8 +374,8 @@ public theorem fieldSpec6At :
 `hc : compile fieldModule = .ok P`. -/
 @[expose] public def fieldVerified6 {P : FastInterp.Prog}
     (hc : FastInterp.compile fieldModule = .ok P) : FastInterp.Verified6 :=
-  (FastInterp.Verified6.ofSpec fieldModule_ok rfl
-    (by simp [fieldModule, fieldFns, fieldBnFns, fieldLocal_fns]) fieldSpec6At hc).slotAlloc.fuse
+  FastInterp.Verified6.ofSpec fieldModule_ok rfl
+    (by simp [fieldModule, fieldFns, fieldBnFns, fieldLocal_fns]) fieldSpec6At hc
 
 /-- Pure-Lean `Pack64` `FastInterp` soundness (`<= std3`, `0` extra axioms). -/
 public theorem field_fastinterp_sound {P : FastInterp.Prog}

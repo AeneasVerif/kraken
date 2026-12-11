@@ -28,6 +28,9 @@ public import LeanQbe.T.Frontend.C0.Cpp.Obj.VTable
 public import LeanQbe.T.Frontend.C0.Cpp.Obj.ObjLower
 public import LeanQbe.T.Frontend.C0.Cpp.LambdaDesugar
 public import LeanQbe.T.Frontend.C0.Cpp.FnPtrLower
+public import LeanQbe.T.Frontend.C0.Cpp.FnEraseLower
+public import LeanQbe.T.Frontend.C0.Cpp.InlineAttr
+public import LeanQbe.T.Frontend.C0.Cpp.StackAllocPrep
 public import Std.Data.HashMap
 public import Std.Data.HashSet
 
@@ -729,9 +732,28 @@ def mergeC0TranslationUnits (tus : List TranslationUnit) : Except String Transla
 
 /-! ## Public 7-Pass Compilation Entry Points -/
 
-private def compileCpp0ToC0AtIdx (tuIdx : Nat) (src : String)
+private def checkStackEscapesInUnit (sym : SymbolTable) (unit : CppUnit) : Except String Unit := do
+  for d in unit.decls do
+    match d with
+    | .fnDecl fd =>
+      if let some body := fd.body then
+        checkNoStackPointerEscape sym fd.retTy fd.params body
+    | .classDecl cd =>
+      if cd.isForwardDecl then continue
+      for m in cd.methods do
+        if let some body := m.body then
+          checkNoStackPointerEscape sym m.retTy m.params body
+      for c in cd.ctors do
+        if let some body := c.body then
+          checkNoStackPointerEscape sym (QualType.plain .void) c.params body
+      if let some dt := cd.dtor then
+        if let some body := dt.body then
+          checkNoStackPointerEscape sym (QualType.plain .void) [] body
+    | _ => pure ()
+
+private def compileCpp0ToC0WithAttrsAtIdx (tuIdx : Nat) (src : String)
     (headers : Std.HashMap String String := {})
-    (extraHooks : ResolveHooks := {}) : Except String TranslationUnit := do
+    (extraHooks : ResolveHooks := {}) : Except String (TranslationUnit × FnInlineAttrs) := do
   -- Pass 0: Lex + Parse
   let unit0 ← parseCpp0 src headers
   -- Pass 0.5a: Anonymous namespaces -> per-TU internal static symbols
@@ -744,11 +766,13 @@ private def compileCpp0ToC0AtIdx (tuIdx : Nat) (src : String)
   let (unit1a, sym1a) ← resolveNamespacesAndCollect unit0b
   -- Pass 1b: Prune `if constexpr` dead branches & check `static_assert`s before lambda lowering
   let unit1b0 ← pruneConstexprAndAsserts sym1a ceFns unit1a
-  -- Pass 1b.5: Desugar stateless & capturing lambdas + `auto` function return deduction
+  -- Pass 1b.5: Desugar stateless, capturing, `[&local]`, & generic lambdas + `auto` fn return
   let (unit1L, sym1L) ← desugarLambdas tuIdx sym1a unit1b0
-  let unit1b ← pruneConstexprAndAsserts sym1L ceFns unit1L
+  -- Pass 1b.6: Materialize `cpp0::function_ref<Ret(Args...)>` 2-field `.sroa` handle structs
+  let (unit1F, sym1F) ← prepareFnRefTypes sym1L unit1L
+  let unit1b ← pruneConstexprAndAsserts sym1F ceFns unit1F
   -- Pass 1c: Unroll local `InplaceVector<T, N>` & monomorphize `UniquePtr<T>` / `Array<T>`
-  let (unit1, sym1, boringReg) ← lowerBoringContainers sym1L unit1b
+  let (unit1, sym1, boringReg) ← lowerBoringContainers sym1F unit1b
   -- Pass 1d: Hierarchy/VTables + Classes + Move Semantics metadata + Overloads/Operators
   let (unit1m, sym1h, hPlan) ← buildClassHierarchies unit1 sym1
   let sym2 ← collectClassesWithPlan hPlan unit1m sym1h
@@ -760,12 +784,18 @@ private def compileCpp0ToC0AtIdx (tuIdx : Nat) (src : String)
   let sym3 := populateAliasReinterpretInfo sym3 unit2
   -- Pass 3: Unified bottom-up checking, linear use-after-move verification & move lowering
   let bHooks := buildBoringHooks boringReg
-  let hooks := ((bHooks.compose moveHooks).compose fnPtrHooks).compose (buildFullHooks extraHooks)
+  let hooks :=
+    (((bHooks.compose moveHooks).compose fnEraseHooks).compose fnPtrHooks).compose
+      (buildFullHooks extraHooks)
   let unit3a ← checkAndResolveBodies hooks sym3 unit2
   let unit3b ← checkClassBodies hooks sym3 unit3a
   let (unit3c0, sym3b0) ← checkAndLowerMoves hooks sym3 moveTbl unit3b
-  -- Pass 3.5: Closed-world function-pointer & stateless-lambda `call_table` synthesis
-  let (unit3c, sym3b, fnTables) ← resolveFnPtrTables tuIdx sym3b0 unit3c0
+  -- Pass 3.5a: Closed-world function-pointer & stateless-lambda `call_table` synthesis
+  let (unit3c1, sym3b1, fnTables) ← resolveFnPtrTables tuIdx sym3b0 unit3c0
+  -- Pass 3.5b: Type-erased `cpp0::function_ref` thunks, temp hoisting, & `call_table` synthesis
+  let (unit3c, sym3b, fnRefTables) ← resolveFnRefTables tuIdx sym3b1 unit3c1
+  -- Pass 3.6: Fail-closed static escape check on stack-derived pointers & local `function_ref`s
+  checkStackEscapesInUnit sym3b unit3c
   -- Pass 4: Deterministic lexical-scope RAII destructors + moved-from destructor suppression
   let unit4a ← insertRaiiDtors sym3b unit3c
   let unit4 := pruneMovedDtors sym3b unit4a
@@ -777,9 +807,18 @@ private def compileCpp0ToC0AtIdx (tuIdx : Nat) (src : String)
   let (unit5a, sym4) ← expandObjHelperCalls sym4v unit5a1
   -- Pass 5b: Lower optional/expected/span SROA tuples, wrapper structs & lazy std helpers
   let (unit5b0, sym5a) ← lowerStdTypesWithSym sym4 unit5a
-  let (unit5b, sym5) ← finalizeCallTablesAndTopoSort (vtables ++ fnTables) sym5a unit5b0
+  let (unit5b, sym5) ←
+    finalizeCallTablesAndTopoSort (vtables ++ fnTables ++ fnRefTables) sym5a unit5b0
+  let fnAttrs := collectCppInlineAttrs unit5b
   -- Pass 6: Lower two-tier T& / const T& references & emit pure C0.TranslationUnit
-  lowerRefsAndEmitC0 sym5 unit5b
+  let c0Tu ← lowerRefsAndEmitC0 sym5 unit5b
+  pure (c0Tu, fnAttrs)
+
+/-- Compile C++0 source with the full pipeline, returning both the lowered `C0.TranslationUnit`
+and its `FnInlineAttrs` extracted from C++0 surface attributes. -/
+def compileCpp0ToC0WithAttrs (src : String) (headers : Std.HashMap String String := {})
+    (extraHooks : ResolveHooks := {}) : Except String (TranslationUnit × FnInlineAttrs) :=
+  compileCpp0ToC0WithAttrsAtIdx 0 src headers extraHooks
 
 /-- Run the complete 7-pass C++0 → `C0.TranslationUnit` compiler pipeline, uniting:
 * Pass 0: `Lexer` + `Parser` + `Cxx17Sugar` (`namespace { }`, `constexpr` fns, `if constexpr`,
@@ -793,18 +832,26 @@ private def compileCpp0ToC0AtIdx (tuIdx : Nat) (src : String)
 * Pass 5: `ClassRaiiLower.lowerClassesAndSroaWithSym` + `StdTypes.lowerStdTypesWithSym`
 * Pass 6: `ConstRef.lowerRefsAndEmitC0` (two-tier `T&` / `const T&` ABI) -/
 def compileCpp0ToC0 (src : String) (headers : Std.HashMap String String := {})
-    (extraHooks : ResolveHooks := {}) : Except String TranslationUnit :=
-  compileCpp0ToC0AtIdx 0 src headers extraHooks
+    (extraHooks : ResolveHooks := {}) : Except String TranslationUnit := do
+  pure (← compileCpp0ToC0WithAttrsAtIdx 0 src headers extraHooks).1
+
+/-- Separately compile multiple C++0 translation units `(source, headers)` and merge both their
+`C0.TranslationUnit`s and their `FnInlineAttrs`. -/
+def compileCpp0MultiToC0WithAttrs (units : List (String × Std.HashMap String String))
+    (extraHooks : ResolveHooks := {}) : Except String (TranslationUnit × FnInlineAttrs) := do
+  if units.isEmpty then
+    throw "compileCpp0MultiToC0: expected at least one C++0 translation unit"
+  let compiled ← units.zipIdx.mapM fun ((src, hdrs), idx) =>
+    compileCpp0ToC0WithAttrsAtIdx idx src hdrs extraHooks
+  let mergedTu ← mergeC0TranslationUnits (compiled.map (·.1))
+  let mergedAttrs ← mergeFnInlineAttrs (compiled.map (·.2))
+  pure (mergedTu, mergedAttrs)
 
 /-- Separately compile multiple C++0 translation units `(source, headers)` through the full 7-pass
 pipeline and link them into a single `C0.TranslationUnit`. -/
 def compileCpp0MultiToC0 (units : List (String × Std.HashMap String String))
     (extraHooks : ResolveHooks := {}) : Except String TranslationUnit := do
-  if units.isEmpty then
-    throw "compileCpp0MultiToC0: expected at least one C++0 translation unit"
-  let tus ← units.zipIdx.mapM fun ((src, hdrs), idx) =>
-    compileCpp0ToC0AtIdx idx src hdrs extraHooks
-  mergeC0TranslationUnits tus
+  pure (← compileCpp0MultiToC0WithAttrs units extraHooks).1
 
 /-- Compile C++0 source with the full 7-pass pipeline and pretty-print desugared C0 source. -/
 def compileCpp0ToC0Str (src : String) (headers : Std.HashMap String String := {})
@@ -826,14 +873,17 @@ def lowerCpp0ToLModule (src : String) (headers : Std.HashMap String String := {}
   lowerTranslationUnit tu (pruneInline := pruneInline)
     (flattenElseIf := flattenElseIf) (balancedSwitch := balancedSwitch)
 
-/-- Compile C++0 source straight to `C0.TFlatFn`s (with `TFlat.wfCheck` verified on every fn). -/
+/-- Compile C++0 source straight to `C0.TFlatFn`s (with `TFlat.wfCheck` verified and surface
+`InlineHint`s applied on every fn). -/
 def compileCpp0ToTFlatFns (src : String) (headers : Std.HashMap String String := {})
     (exits : List Sym := []) (pruneInline : Bool := false)
     (flattenElseIf : Bool := false) (balancedSwitch : Bool := true) :
     Except String (List C0.TFlatFn) := do
-  let lmod ← lowerCpp0ToLModule src headers (pruneInline := pruneInline)
+  let (tu, fnAttrs) ← compileCpp0ToC0WithAttrs src headers
+  let lmod ← lowerTranslationUnit tu (pruneInline := pruneInline)
     (flattenElseIf := flattenElseIf) (balancedSwitch := balancedSwitch)
-  lmod.fns.mapM (C0.lFnToTFlatFn exits)
+  let tfs ← lmod.fns.mapM (C0.lFnToTFlatFn exits)
+  pure (tfs.map (applyInlineHintsTFlatFn fnAttrs))
 
 /-- Compile C++0 source straight to well-formed `LeanQbe.T.Fn`s (`C0.tflatFnsToFns_wf`). -/
 def compileCpp0ToFns (src : String) (headers : Std.HashMap String String := {})
@@ -850,9 +900,10 @@ def compileCpp0MultiToTFlatFns (units : List (String × Std.HashMap String Strin
     (exits : List Sym := []) (pruneInline : Bool := false)
     (flattenElseIf : Bool := false) (balancedSwitch : Bool := true) :
     Except String (List C0.TFlatFn) := do
-  let tu ← compileCpp0MultiToC0 units
+  let (tu, fnAttrs) ← compileCpp0MultiToC0WithAttrs units
   let lmod ← lowerTranslationUnit tu (pruneInline := pruneInline)
     (flattenElseIf := flattenElseIf) (balancedSwitch := balancedSwitch)
-  lmod.fns.mapM (C0.lFnToTFlatFn exits)
+  let tfs ← lmod.fns.mapM (C0.lFnToTFlatFn exits)
+  pure (tfs.map (applyInlineHintsTFlatFn fnAttrs))
 
 end LeanQbe.T.Frontend.C0.Cpp

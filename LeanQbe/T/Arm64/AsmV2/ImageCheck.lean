@@ -123,6 +123,15 @@ def resolveLabel (d : ImageLit) (pc : Nat) (sym : String) : Except String Int :=
     .ok ((d.lblOff i : Int) - (pc : Int))
   else .error "checkImage: label hint mismatch"
 
+/-- Page-relative resolver for `ADRP (.label sym)` and `ADD :lo12:sym` at `pc`:
+returns `(tgt / 4096 - pc / 4096, tgt % 4096)` when the hinted row carries the label's key. -/
+def resolvePage (d : ImageLit) (pc : Nat) (sym : String) : Except String (Int × Nat) :=
+  let i := d.hint pc
+  bif Nat.blt i d.numLabels && Nat.beq (d.lblKey i) (labelKey sym) then
+    let tgt := d.lblOff i
+    .ok (Int.ofNat (tgt / 4096) - Int.ofNat (pc / 4096), tgt % 4096)
+  else .error "checkImage: page label hint mismatch"
+
 /-- Pool resolver for the instruction at `pc`. -/
 def resolvePool (d : ImageLit) (pc : Nat) (e : ConstExpr) : Except String Int :=
   match evalConstInt e with
@@ -134,7 +143,7 @@ def resolvePool (d : ImageLit) (pc : Nat) (e : ConstExpr) : Except String Int :=
 
 /-- The four text bytes at `pc` are the encoding of `ins`. -/
 def instrOk (d : ImageLit) (pc : Nat) (ins : Instr) : Bool :=
-  match encodeInstr (d.resolveLabel pc) (d.resolvePool pc) ins with
+  match encodeInstr (d.resolveLabel pc) (d.resolvePool pc) ins (some (d.resolvePage pc)) with
   | .ok w => Nat.beq (natSlice d.textNat pc 4) w.toNat
   | .error _ => false
 
@@ -481,6 +490,22 @@ private theorem resolveLabel_spec (d : ImageLit) {pc : Nat} {sym : String} {dlt 
     simp only [Bool.and_eq_true, Nat.blt_eq] at hc
     exact ⟨hc.1, Nat.eq_of_beq_eq_true hc.2, (Except.ok.inj h).symm⟩
 
+private theorem resolvePage_spec (d : ImageLit) {pc : Nat} {sym : String} {pg : Int} {lo : Nat}
+    (h : d.resolvePage pc sym = .ok (pg, lo)) :
+    d.hint pc < d.numLabels ∧ d.lblKey (d.hint pc) = labelKey sym ∧
+      pg = Int.ofNat (d.lblOff (d.hint pc) / 4096) - Int.ofNat (pc / 4096) ∧
+      lo = d.lblOff (d.hint pc) % 4096 := by
+  unfold ImageLit.resolvePage at h
+  dsimp only at h
+  cases hc : (Nat.blt (d.hint pc) d.numLabels &&
+      Nat.beq (d.lblKey (d.hint pc)) (labelKey sym)) with
+  | false => rw [hc, Bool.cond_false] at h; cases h
+  | true =>
+    rw [hc, Bool.cond_true] at h
+    simp only [Bool.and_eq_true, Nat.blt_eq] at hc
+    obtain ⟨hpg, hlo⟩ := Prod.mk.inj (Except.ok.inj h)
+    exact ⟨hc.1, Nat.eq_of_beq_eq_true hc.2, hpg.symm, hlo.symm⟩
+
 private theorem resolvePool_spec (d : ImageLit) {pc : Nat} {e : ConstExpr} {dlt : Int}
     (h : d.resolvePool pc e = .ok dlt) :
     ∃ v : Int, evalConstInt e = .ok v ∧
@@ -688,12 +713,30 @@ private theorem walk_segOk (d : ImageLit) (base : Int64) (labelsNat : String →
       have hend := (walk_spec d ds (pc + 4) m pc' m' h).1
       refine SegOk.cons ?_ (walk_segOk d base labelsNat labels hres hlbl ds (pc + 4) m pc' m' h hle)
       unfold ImageLit.instrOk at hc
-      cases henc : encodeInstr (d.resolveLabel pc) (d.resolvePool pc) ins with
+      cases henc : encodeInstr (d.resolveLabel pc) (d.resolvePool pc) ins
+          (some (d.resolvePage pc)) with
       | error _ => rw [henc] at hc; cases hc
       | ok w =>
         rw [henc] at hc
-        obtain ⟨dec, hdec, hmk⟩ := encodeInstr_sound (d.resolveLabel pc) (d.resolvePool pc) pc
-          labelsNat d.poolAddr (hres pc) (fun _ _ he => resolvePool_spec d he) ins w henc
+        have hpage : ∀ rp l pg lo, some (d.resolvePage pc) = some rp → rp l = .ok (pg, lo) →
+            ∃ tgt : Nat, labelsNat l = some tgt ∧
+              pg = Int.ofNat (tgt / 4096) - Int.ofNat (pc / 4096) ∧ lo = tgt % 4096 := by
+          intro rp l pg lo heq hrp
+          cases heq
+          obtain ⟨hi, hk, hpg, hlo⟩ := resolvePage_spec d hrp
+          have hrl : d.resolveLabel pc l = .ok ((d.lblOff (d.hint pc) : Int) - (pc : Int)) := by
+            unfold ImageLit.resolveLabel
+            have hc' : (Nat.blt (d.hint pc) d.numLabels &&
+                Nat.beq (d.lblKey (d.hint pc)) (labelKey l)) = true := by
+              simp only [Bool.and_eq_true, Nat.blt_eq, Nat.beq_eq]
+              exact ⟨hi, hk⟩
+            dsimp only; rw [hc']; rfl
+          obtain ⟨tgt, hlab, hdlt⟩ := hres pc l _ hrl
+          have htgt : tgt = d.lblOff (d.hint pc) := by omega
+          exact ⟨tgt, hlab, htgt ▸ hpg, htgt ▸ hlo⟩
+        obtain ⟨dec, hdec, hmk⟩ := encodeInstr_sound_withPage (d.resolveLabel pc)
+          (d.resolvePool pc) (some (d.resolvePage pc)) pc labelsNat d.poolAddr (hres pc)
+          (fun _ _ he => resolvePool_spec d he) hpage ins w henc
         have hbytes : (d.text.extract pc (pc + 4)).data.toList =
             (u32ToLEBytes w).data.toList := by
           rw [toList_extract, Nat.add_sub_cancel_left]
@@ -1072,12 +1115,13 @@ list. Nothing is proved about them: `checkImage` validates the literal they prod
 
 @[expose] public section
 
-/-- Label operand of a branch, PC-relative `ADR`, or label-relative load. -/
+/-- Label operand of a branch, PC-relative `ADR`/`ADRP`/`ADD :lo12:`, or label-relative load. -/
 def instrLabel? : Instr → Option String
   | ⟨_, .B (.label l)⟩ | ⟨_, .BL (.label l)⟩ | ⟨_, .B_cond _ (.label l)⟩
   | ⟨_, .CBZ _ (.label l)⟩ | ⟨_, .CBNZ _ (.label l)⟩
   | ⟨_, .TBZ _ _ (.label l)⟩ | ⟨_, .TBNZ _ _ (.label l)⟩ => some l
-  | ⟨_, .ADR _ (.label l)⟩ => some l
+  | ⟨_, .ADR _ (.label l)⟩ | ⟨_, .ADRP _ (.label l)⟩ => some l
+  | ⟨_, .ADD_e _ _ (.imm ⟨.lo12 (.label l), .S0⟩)⟩ => some l
   | ⟨_, .LDR _ (.lit (.addr a))⟩ => some a.label
   | ⟨_, .LDRSW _ (.lit (.addr a))⟩ => some a.label
   | _ => none
@@ -1119,7 +1163,7 @@ def ImageLit.encodeCode (d : ImageLit) : Program → Nat → Nat → Option Nat
   | [], _, acc => some acc
   | .label _ :: ds, pc, acc => d.encodeCode ds pc acc
   | .instr ins :: ds, pc, acc =>
-    match encodeInstr (d.resolveLabel pc) (d.resolvePool pc) ins with
+    match encodeInstr (d.resolveLabel pc) (d.resolvePool pc) ins (some (d.resolvePage pc)) with
     | .ok w =>
       let acc' := acc + (w.toNat <<< (8 * pc))
       -- The comparison forces `acc'` so the kernel keeps one literal, not a chain of sums.
@@ -1134,7 +1178,7 @@ def ImageLit.encodeCodeSlice (d : ImageLit) : Program → Nat → Nat → Nat �
   | [], _, _, acc => some acc
   | .label _ :: ds, pc, locPc, acc => d.encodeCodeSlice ds pc locPc acc
   | .instr ins :: ds, pc, locPc, acc =>
-    match encodeInstr (d.resolveLabel pc) (d.resolvePool pc) ins with
+    match encodeInstr (d.resolveLabel pc) (d.resolvePool pc) ins (some (d.resolvePage pc)) with
     | .ok w =>
       let acc' := acc + (w.toNat <<< (8 * locPc))
       -- The comparison forces `acc'` so the kernel keeps one literal, not a chain of sums.

@@ -1412,7 +1412,7 @@ static bool nop_record_lira_conflict(NopWs *ws, const i32 *cl_lits, u32 nc) {
     if (np == 0ULL) { return false; }
     ws->cert_aux = reinterpret_cast<u8 *>(np); }
   ws->step_req.prob_lits = ar->lits; ws->step_req.var_tid_map = nullptr;
-  ws->step_req.aux_base_off = ws->n_cert_aux; ws->step_req.allow_ord1 = 1u;
+  ws->step_req.aux_base_off = ws->n_cert_aux; ws->step_req.allow_ord1 = 0u;
   ws->step_req.arith_sort = asort; ws->step_req.n_prob_lits = ar->n_lits;
   u64 w = sundance_lira_emit_step_aux(ws->ctx_h, ws->cert_aux + ws->n_cert_aux,
                                       static_cast<u64>(ws->cap_cert_aux - ws->n_cert_aux),

@@ -42,7 +42,7 @@ Zero `hbuild` hypotheses, `0` Arm64 imports, `<= std3`:
 4. `#assert_std3` + `collectAxioms` audits across `Spec`, `Program`, `Proofs`, `Cert`,
    `FastInterp` (`Verified6`), and `blake3X64Real`.
 5. Live multi-pipeline differential verification & bare-metal benchmark:
-   - `FastInterp` (`Verified6`, `V.slotAlloc.fuse`, `V.pack64`) on all official BLAKE3 vectors
+   - `FastInterp` (`Verified6`, `V`, `V.pack64`) on all official BLAKE3 vectors
      (empty, 1B, `"abc"`, 64B, 65B 2-block chunk, `PARENT`, `KEYED_HASH`, `DERIVE_KEY_*`, 64-bit
      `counter > 2^32`).
    - `PrintC` C99 under UBSan (`clang -fsanitize=undefined -fsanitize-trap=all` and

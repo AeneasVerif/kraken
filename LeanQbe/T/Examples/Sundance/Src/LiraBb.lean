@@ -770,6 +770,25 @@ u64 lira_bb_solve(LiraBbState *bb) {
   tab->has_gcd_conflict = 0u;
   tab->gcd_div_bi = BI_ZERO;
 
+  if (tab->idl_mode != 0u) {
+    u64 rc_idl = lra_simplex_check(tab, bb->max_pivots);
+    if (rc_idl == LIRA_UNKNOWN) { return LIRA_UNKNOWN; }
+    if (rc_idl == LIRA_UNSAT) {
+      u32 leaf_idl = lira_bb_record_leaf(bb);
+      if (leaf_idl == LIRA_NONE || !lira_bb_compact_postorder(bb, leaf_idl)) {
+        return LIRA_UNKNOWN;
+      }
+      return LIRA_UNSAT;
+    }
+    if (tab->idl_mode != 0u) {
+      if (lra_idl_can_keep_int_model(tab)) {
+        if (!lra_materialize_model(tab)) { return LIRA_UNKNOWN; }
+        return LIRA_SAT;
+      }
+      if (!lra_idl_fallback_to_tableau(tab)) { return LIRA_UNKNOWN; }
+    }
+  }
+
   u32 base_lvl = tab->decision_level;
   if (lira_check_direct_eq_gcd(tab)) {
     u32 leafg0 = lira_bb_record_leaf(bb);

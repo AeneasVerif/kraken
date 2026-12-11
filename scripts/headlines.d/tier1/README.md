@@ -21,7 +21,7 @@ architecture, non-circularity invariants, TCB caps, and package topology.
 | Manifest | `GROUP` | Entries | Audited by |
 | --- | --- | ---: | --- |
 | [`tier1_core.txt`](tier1_core.txt) | `tier1_postkit_pure` | 6 | `scripts/tier1_check.sh` (every suite except `bv_decide`) |
-| [`tier1_host_x64.txt`](tier1_host_x64.txt) | `tier1_host_x64` | 18 | `scripts/tier1_check.sh` on x86-64 hosts |
+| [`tier1_host_x64.txt`](tier1_host_x64.txt) | `tier1_host_x64` | 20 | `scripts/tier1_check.sh` on x86-64 hosts |
 | [`tier1_host_arm64.txt`](tier1_host_arm64.txt) | `tier1_host_arm64` | 9 | `scripts/tier1_check.sh` on AArch64 hosts |
 | [`tier1_oracle_x64.txt`](tier1_oracle_x64.txt) | `tier1_oracle_x64` | 10 | `scripts/tier1_check.sh --with-oracle` (x86-64) |
 | [`tier1_oracle_arm64.txt`](tier1_oracle_arm64.txt) | `tier1_oracle_arm64` | 10 | `scripts/tier1_check.sh --with-oracle` (AArch64) |

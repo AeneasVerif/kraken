@@ -8,9 +8,8 @@ import LeanQbe.T.Examples.Sundance.Ref.Corpus
 import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges
 import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SundanceProcBridge
 import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.FastInterp.Compile
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.Entry
-import LeanQbe.T.FastInterp.SlotAllocLemmas
 import LeanQbe.T.Native.Interp
 import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.PrintC
@@ -20,9 +19,8 @@ meta import LeanQbe.T.Examples.Sundance.Ref.Corpus
 meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges
 meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SundanceProcBridge
 meta import LeanQbe.T.Logic.FrameCalc
-meta import LeanQbe.T.FastInterp.Compile
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.Entry
-meta import LeanQbe.T.FastInterp.SlotAllocLemmas
 meta import LeanQbe.T.Native.Interp
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.PrintC
@@ -109,7 +107,7 @@ private theorem checkCoreSpec6At :
 private def checkCoreVerified6 {P : Prog}
     (hc : FastInterp.compile checkCoreExtMod = .ok P) : Verified6 :=
   (Verified6.ofSpec checkCoreExtModule_ok checkCoreExtMod_externs
-    cpc_check_sundance_core_bytes_mem checkCoreSpec6At hc).slotAlloc.fuse
+    cpc_check_sundance_core_bytes_mem checkCoreSpec6At hc)
 
 #assert_std3 checkCoreExtModule_ok
 #assert_std3 checkCoreExtSundance_callSpec

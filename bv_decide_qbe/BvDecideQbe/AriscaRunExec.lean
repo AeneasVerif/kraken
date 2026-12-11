@@ -29,6 +29,7 @@ public meta import Tier1.Host
 public meta import Tier1.PostKit
 public meta import BvDecideQbe.AriscaRunExecBridge
 public meta import BvDecideQbe.CecFFI
+public meta import BvDecideQbe.FFIUtil
 public meta import BvDecideQbe.FFI
 public meta import BvDecideQbe.Encode
 public meta import BvDecideQbe.CecEncode
@@ -109,19 +110,18 @@ open LeanQbe.T.Examples.Native.AriscaWasmShipped
 open LeanQbe.T.Examples.Native.AriscaCheck
 open BvDecideQbe
 open BvDecideQbe.AriscaRunExecBridge
+open BvDecideQbe.FFIUtil (hasValidBvp1Header)
+open BvDecideQbe.CecFFI (withUnlimitedHeartbeats findAttestObsAxiom)
 
-@[inline] private def withUnlimitedHeartbeats {α : Type} (act : MetaM α) : MetaM α :=
-  withTheReader Core.Context (fun ctx => { ctx with maxHeartbeats := 0 }) act
+private initialize gAriscaStats : Std.Mutex AriscaStats ← Std.Mutex.new {}
 
-@[inline] private def readU32LE (ba : ByteArray) (off : Nat) : UInt32 :=
-  if off + 4 ≤ ba.size then
-    let b0 := (ba.get! off).toUInt32
-    let b1 := (ba.get! (off + 1)).toUInt32
-    let b2 := (ba.get! (off + 2)).toUInt32
-    let b3 := (ba.get! (off + 3)).toUInt32
-    b0 ||| (b1 <<< 8) ||| (b2 <<< 16) ||| (b3 <<< 24)
-  else
-    0
+/-- Read current ARiSCA `probeExec` invocation counters. -/
+def getAriscaStats : IO AriscaStats :=
+  gAriscaStats.atomically get
+
+/-- Reset ARiSCA diagnostic counters. -/
+def resetAriscaStats : IO Unit :=
+  gAriscaStats.atomically (set ({} : AriscaStats))
 
 private def pushU64LE (ba : ByteArray) (v : UInt64) : ByteArray :=
   (((((((ba.push v.toUInt8)
@@ -201,11 +201,6 @@ private def getShippedAriscaFi : IO CompiledProgram :=
         return cp
       | .error e =>
         throw (IO.userError s!"AriscaRunExec: FastInterp compile failed: {repr e}")
-
-private def findAttestObsAxiom (hPost : Expr) : Name :=
-  (hPost.getUsedConstants.find? fun c =>
-    let s := c.toString
-    (s.splitOn "_interp_obs").length > 1 || (s.splitOn "_native_obs").length > 1).getD .anonymous
 
 /-- Close `reflectedExpr.Unsat` in `O(1)` proof AST size from `runExec`'s `ariscaWasmPost` proof
 and `FastParse.parsePackedWords`. -/
@@ -344,6 +339,28 @@ def probeAriscaBytesWithStats (progBA : ByteArray)
   else
     return (false, 0, 0)
 
+/-- Validate a packed `BVP1` miter header, probe via `probeAriscaBytesWithStats` (`0` axioms
+minted), and update diagnostic `gAriscaStats`. Returns `(accepted, workBytesUsed, attempts)`. -/
+def solveBVBytesAriscaWithStats (prog : ByteArray)
+    (maxWorkBytes : UInt64 := BvDecideQbe.AriscaRunExecBridge.defaultMaxWorkBytes)
+    (policyOverride? : Option ExecPolicy := none) : MetaM (Bool × Nat × Nat) := do
+  if !hasValidBvp1Header prog then
+    return (false, 0, 0)
+  let (accepted, workUsed, attempts) ←
+    probeAriscaBytesWithStats prog maxWorkBytes policyOverride?
+  (gAriscaStats.atomically do
+    modify fun s => {
+      calls := s.calls + attempts
+      accepts := s.accepts + (if accepted then 1 else 0)
+    } : IO Unit)
+  return (accepted, workUsed, attempts)
+
+/-- Probe a packed `BVP1` miter via `LeanQbe.Attest.probeExec` over `shippedAriscaWasmUnit`. -/
+def solveBVBytesArisca (prog : ByteArray)
+    (maxWorkBytes : UInt64 := BvDecideQbe.AriscaRunExecBridge.defaultMaxWorkBytes)
+    (policyOverride? : Option ExecPolicy := none) : MetaM Bool := do
+  return (← solveBVBytesAriscaWithStats prog maxWorkBytes policyOverride?).1
+
 /-- Probe `shippedAriscaProc` across native `(wmemCap, workCap)` tiers via `probeExec` (`0` axioms)
 and attest only accepted `rc == 20` runs via `LeanQbe.Attest.runExec`. -/
 private def runNativeAriscaTiers (pol : ExecPolicy) (words : Array Nat) (progBA : ByteArray)
@@ -407,13 +424,13 @@ private def extractFiArtCertForAiger (aigBA : ByteArray) (maxWorkBytes : UInt64)
       | .ok out =>
         if out.rc == 20 && out.outputs.size == 1 then
           let slice := out.outputs[0]!
-          if readU32LE slice 0 == 0x30474941 then
-            let nI := (readU32LE slice 8).toNat
-            let nA := (readU32LE slice 12).toNat
-            let nO := (readU32LE slice 16).toNat
+          if FFIUtil.readU32LE slice 0 == 0x30474941 then
+            let nI := (FFIUtil.readU32LE slice 8).toNat
+            let nA := (FFIUtil.readU32LE slice 12).toNat
+            let nO := (FFIUtil.readU32LE slice 16).toNat
             let artOff := (((32 + 8 * (nI + nA + 1) + 4 * nO) + 7) / 8) * 8
-            if artOff + 40 ≤ slice.size && readU32LE slice artOff == 0x31545241 then
-              let nw := (readU32LE slice (artOff + 36)).toNat
+            if artOff + 40 ≤ slice.size && FFIUtil.readU32LE slice artOff == 0x31545241 then
+              let nw := (FFIUtil.readU32LE slice (artOff + 36)).toNat
               let artLen := 4 * nw
               if artLen >= 40 && artOff + artLen ≤ slice.size then
                 let artBA := slice.extract artOff (artOff + artLen)
@@ -428,7 +445,7 @@ acceptance (`rc == 20`, `SPEC_MITER = 2`) and `0` axioms on rejection. -/
 def checkAigerAriscaCertCore (words : Array Nat) (aigBA art : ByteArray)
     (workBytes : UInt64 := 4 * 1024 * 1024) (cfg : ExecConfig := {}) :
     MetaM (Option (UnsatWitness × ExecMechanism × Nat)) := do
-  if art.size < 12 || readU32LE art 8 != 2 then
+  if art.size < 12 || FFIUtil.readU32LE art 8 != 2 then
     return none
   let (pol, _) ← resolvePolicyFuel cfg
   let hasNat ← Tier1.Host.hostHasNativeRealization ``ariscaUnit

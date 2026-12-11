@@ -13,7 +13,7 @@ import LeanQbe.T.LeanLCNF.Runtime.BigRatBridge
 import LeanQbe.T.FlatInterp
 import LeanQbe.T.FastInterp.Instr
 import LeanQbe.T.FastInterp.Descr
-import LeanQbe.T.FastInterp.Compile
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.Legal
 import LeanQbe.T.PrintC
 import LeanQbe.T.PrintCpp
@@ -27,7 +27,7 @@ meta import LeanQbe.T.LeanLCNF.Runtime.BigRatBridge
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.FastInterp.Instr
 meta import LeanQbe.T.FastInterp.Descr
-meta import LeanQbe.T.FastInterp.Compile
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.Legal
 meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.PrintCpp

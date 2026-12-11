@@ -8,8 +8,6 @@ public import LeanQbe.T.Module
 public import LeanQbe.T.FastInterp.Instr
 public import LeanQbe.T.FastInterp.Mem
 public import LeanQbe.T.FastInterp.VM
-public import LeanQbe.T.FastInterp.Compile
-public import LeanQbe.T.FastInterp.Fuse
 public import LeanQbe.T.FastInterp.MemLemmas
 public import LeanQbe.T.FastInterp.VMLemmas
 public import LeanQbe.T.FastInterp.Pack64
@@ -19,10 +17,7 @@ public import LeanQbe.T.FastInterp.RB64
 public import LeanQbe.T.Det.FlatInterpDet
 public import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.FastInterp.Descr
-import LeanQbe.T.FastInterp.CodeLemmas
-import LeanQbe.T.FastInterp.CompileSound
-import LeanQbe.T.FastInterp.CompileSoundCall
-import LeanQbe.T.FastInterp.FuseLemmas
+import LeanQbe.T.FastInterp.CompileSoundCommon
 import LeanQbe.T.FastInterp.LayoutLemmas
 import LeanQbe.T.FastInterp.Pack64Lemmas
 import LeanQbe.T.FastInterp.RB64.Statements
@@ -40,11 +35,9 @@ Provides the fuel-free, proof-carrying, base-0 FastInterp runtime entry API and 
 soundness theorems (`<= std3`, zero runtime `Nat` fuel, zero kernel evaluation of `compile`):
 - `Spec6At`: canonical base-0 specification package at `(0, l1, l1, l2, l1+l2, n)` over
   `((bs1 ++ bs2 ++ List.replicate n 0).At 0#64)` with `XPost := fun _ _ _ _ => False`.
-- `VerifiedProg`, `Verified6`, `Verified6.ofSpec`, and `Verified6.fuse`: proof-carrying bundle
-  built from `Spec6At`, `ModuleOk`, and runtime `hc : compile M = .ok P` (`compile_wf`,
-  `compile_closed`, `compile_sound`, `vm_refines`, `interpFn_terminates_of_wp`), plus verified
-  post-compile superinstruction fusion (`FastInterp.fuse`, `fuse_wf`, `fuse_closed`,
-  `fuse_fn_spec`, `fuse_sound`).
+- `VerifiedProg`, `Verified6`, and `Verified6.ofSpec`: proof-carrying bundle built from
+  `Spec6At`, `ModuleOk`, and runtime `hc : compile M = .ok P` (backed directly by the strict
+  native `RB64S` pipeline: `QbeToRB64.compileModule ≫ RB64.slotAlloc ≫ RB64.optProg ≫ Prog.toFI`).
 - `runFastInterpWith`: zero-copy continuation-passing entry over `VM.runSafe`.
 - `runFastInterpRc` / `runFastInterp`: return-code-only and `(rc, out)` slice wrappers.
 - `runFastInterpWith_sound`, `runFastInterpRc_post`, `runFastInterp_post`, and
@@ -111,253 +104,7 @@ public theorem Spec6At.ofAllAddrs {Γ : Env} {M : Module} {fn : Fn}
     hPre (haddr bs1.length bs2.length n hfit) h0 h1 h2
     (by simpa [p1] using layout_sep bs1 bs2 n (by omega))
 
-/-! ## 2. Compilation Closure (`compile_closed`) & `VM.runSafe` Helpers -/
-
-private theorem list_getLast?_append_right {α : Type} (xs ys : List α) (hne : ys ≠ []) :
-    (xs ++ ys).getLast? = ys.getLast? := by
-  have hpos : 0 < ys.length := List.length_pos_iff.mpr hne
-  rw [List.getLast?_eq_getElem?, List.getLast?_eq_getElem?, List.length_append,
-    show xs.length + ys.length - 1 = xs.length + (ys.length - 1) by omega,
-    List.getElem?_append_right (by omega), Nat.add_sub_cancel_left]
-
-private theorem emitJumpMoves_last_isTerminator (depth dstBase tgtPc : Nat) :
-    {ts : List Ty} → (args : Tup (Arg K) ts) →
-    emitJumpMoves depth dstBase tgtPc args ≠ [] ∧
-      ∃ ins, (emitJumpMoves depth dstBase tgtPc args).getLast? = some ins ∧
-        ins.isTerminator = true := by
-  intro ts args
-  dsimp only [emitJumpMoves]
-  split
-  · refine ⟨by simp, .jmp (UInt32.ofNat tgtPc), ?_, rfl⟩
-    rw [list_getLast?_append_right _ [Instr.jmp (UInt32.ofNat tgtPc)] (by simp)]
-    simp
-  · refine ⟨by simp, .jmp (UInt32.ofNat tgtPc), ?_, rfl⟩
-    rw [list_getLast?_append_right _ [Instr.jmp (UInt32.ofNat tgtPc)] (by simp)]
-    simp
-
-private theorem emitRet_last_isTerminator (depth : Nat) :
-    {rs : List Ty} → (vs : Tup (Arg K) rs) →
-    emitRet depth vs ≠ [] ∧
-      ∃ ins, (emitRet depth vs).getLast? = some ins ∧ ins.isTerminator = true
-  | [], () => ⟨by simp [emitRet], .ret 0, by simp [emitRet], rfl⟩
-  | [_], (.var i, ()) => ⟨by simp [emitRet], .ret (slotOf depth i), by simp [emitRet], rfl⟩
-  | [t], (.imm c, ()) => by
-    refine ⟨by simp [emitRet], .ret (UInt16.ofNat depth), ?_, rfl⟩
-    dsimp only [emitRet]
-    rw [list_getLast?_append_right _ [Instr.ret (UInt16.ofNat depth)] (by simp)]
-    simp
-  | _ :: _ :: _, vs => by
-    refine ⟨by simp [emitRet], .ret (UInt16.ofNat depth), ?_, rfl⟩
-    dsimp only [emitRet]
-    rw [list_getLast?_append_right _ [Instr.ret (UInt16.ofNat depth)] (by simp)]
-    simp
-
-mutual
-private theorem emit_last_isTerminator (base : Nat) (ctx : Ctx) :
-    {rs : List Ty} → (tf : TFlat rs) →
-    emit base ctx tf ≠ [] ∧
-      ∃ ins, (emit base ctx tf).getLast? = some ins ∧ ins.isTerminator = true
-  | _, .let_ (ts := ts) op k => by
-    have hk := emit_last_isTerminator
-      (base + (emitOp ctx.depth op).length) (ctx.pushDepth ts.length) k
-    refine ⟨by simp [emit, hk.1], ?_⟩
-    dsimp only [emit]
-    rw [list_getLast?_append_right _ _ hk.1]
-    exact hk.2
-  | _, .load t a k => by
-    have hk := emit_last_isTerminator (base + (emitLoad ctx.depth t a).length) (ctx.pushDepth 1) k
-    refine ⟨by simp [emit, hk.1], ?_⟩
-    dsimp only [emit]
-    rw [list_getLast?_append_right _ _ hk.1]
-    exact hk.2
-  | _, .store v a k => by
-    have hk := emit_last_isTerminator (base + (emitStore ctx.depth v a).length) ctx k
-    refine ⟨by simp [emit, hk.1], ?_⟩
-    dsimp only [emit]
-    rw [list_getLast?_append_right _ _ hk.1]
-    exact hk.2
-  | _, .call f bs args k _ => by
-    let pre := emitArgsTo ctx.depth ctx.depth args
-    have hk := emit_last_isTerminator (base + pre.length + 1) (ctx.pushDepth bs.length) k
-    refine ⟨by simp [emit], ?_⟩
-    dsimp only [emit]
-    rw [list_getLast?_append_right _ _ hk.1]
-    exact hk.2
-  | _, .callTable tbl (as := as) bs idx args k => by
-    let preArgs := emitArgsTo ctx.depth ctx.depth args
-    let preIdx := (materializeArg ctx.depth (ctx.depth + as.length) idx).1
-    have hk := emit_last_isTerminator (base + preArgs.length + preIdx.length + 1)
-      (ctx.pushDepth bs.length) k
-    refine ⟨by simp [emit], ?_⟩
-    dsimp only [emit]
-    rw [list_getLast?_append_right _ _ hk.1]
-    exact hk.2
-  | _, .roAddr _ _ => ⟨by simp [emit], .trap, by simp [emit], rfl⟩
-  | _, .jnz (.imm true) t _ => emit_last_isTerminator base ctx t
-  | _, .jnz (.imm false) _ e => emit_last_isTerminator base ctx e
-  | _, .jnz (.var _) t e => by
-    let szE := size ctx.toDepth e
-    have ht := emit_last_isTerminator (base + 1 + szE) ctx t
-    refine ⟨by simp [emit], ?_⟩
-    dsimp only [emit]
-    rw [list_getLast?_append_right _ _ ht.1]
-    exact ht.2
-  | _, .jump j args => by
-    dsimp only [emit]
-    cases listLblGet? ctx.lbls j with
-    | none => exact ⟨by simp, .trap, by simp, rfl⟩
-    | some info => exact emitJumpMoves_last_isTerminator ctx.depth info.savedDepth info.pc args
-  | _, .ret vs => emitRet_last_isTerminator ctx.depth vs
-  | _, .exit _ _ => ⟨by simp [emit], .trap, by simp [emit], rfl⟩
-  | _, .hlt => ⟨by simp [emit], .trap, by simp [emit], rfl⟩
-  | _, .stackalloc _ _ _ _ _ => ⟨by simp [emit], .trap, by simp [emit], rfl⟩
-  | rs, .group (sig := sig) bodies k => by
-    match sig, bodies with
-    | [], .nil =>
-      let dctx' : DepthCtx :=
-        { depth := ctx.depth, lbls := pushGroupDepths ctx.depth [] (ctx.lbls.map (·.savedDepth)) }
-      let kSize := size dctx' k
-      let lbls' := collectGroupLbls dctx' ctx.depth (TBlocks.nil (rs := rs)) (base + kSize) ctx.lbls
-      let ctx' : Ctx := { ctx with lbls := lbls' }
-      have hk := emit_last_isTerminator base ctx' k
-      dsimp only [emit, emitBlocks]
-      rw [List.append_nil]
-      exact hk
-    | ts :: sig', .cons b bs =>
-      let dctx' : DepthCtx :=
-        { depth := ctx.depth,
-          lbls := pushGroupDepths ctx.depth (ts :: sig') (ctx.lbls.map (·.savedDepth)) }
-      let kSize := size dctx' k
-      let lbls' := collectGroupLbls dctx' ctx.depth (.cons (ts := ts) b bs) (base + kSize) ctx.lbls
-      let ctx' : Ctx := { ctx with lbls := lbls' }
-      have hk := emit_last_isTerminator base ctx' k
-      have hb := emitBlocks_last_isTerminator (base + kSize) ctx' (.cons (ts := ts) b bs) (by simp)
-      dsimp only [emit]
-      refine ⟨fun h => absurd (List.append_eq_nil_iff.mp h).2 hb.1, ?_⟩
-      rw [list_getLast?_append_right _ _ hb.1]
-      exact hb.2
-
-private theorem emitBlocks_last_isTerminator (base : Nat) (ctx : Ctx) :
-    {rs : List Ty} → {sig : List (List Ty)} → (bodies : TBlocks rs sig) →
-    sig ≠ [] →
-    emitBlocks base ctx bodies ≠ [] ∧
-      ∃ ins, (emitBlocks base ctx bodies).getLast? = some ins ∧ ins.isTerminator = true
-  | _, _, .nil, hne => absurd rfl hne
-  | _, _, .cons (ts := ts) (sig := sig') b bs, _ => by
-    let codeB := emit base (ctx.pushDepth ts.length) b
-    have hb := emit_last_isTerminator base (ctx.pushDepth ts.length) b
-    match sig', bs with
-    | [], .nil =>
-      simpa [emitBlocks] using hb
-    | ts2 :: sig2, .cons b2 bs2 =>
-      have hrest := emitBlocks_last_isTerminator (base + codeB.length) ctx
-        (.cons (ts := ts2) (sig := sig2) b2 bs2) (by simp)
-      refine ⟨fun h => ?_, ?_⟩
-      · rw [emitBlocks] at h
-        exact hb.1 (List.append_eq_nil_iff.mp h).1
-      · rw [emitBlocks, list_getLast?_append_right _ _ hrest.1]
-        exact hrest.2
-end
-
-private theorem compileTFlatFnsLoop_fns_size (fnTable : List FnEntry) (fnMeta : Array (Nat × Nat))
-    (ctTable : List CallTableKey) (callTables : Array (Array UInt32)) :
-    ∀ (fns : List TFlatFn) (c : Array Instr) (i : Array FnInfo) (nm : Array String) {P : Prog},
-      compileTFlatFnsLoop fnTable fnMeta ctTable callTables fns c i nm = .ok P →
-      P.fns.size = i.size + fns.length
-  | [], c, i, nm, P, h => by
-    dsimp only [compileTFlatFnsLoop] at h
-    split at h
-    · cases h
-    · cases h; simp
-  | fn :: rest, c, i, nm, P, h => by
-    dsimp only [compileTFlatFnsLoop] at h
-    split at h
-    · cases h
-    · have ih := compileTFlatFnsLoop_fns_size fnTable fnMeta ctTable callTables rest
-        _ (i.push _) (nm.push _) h
-      rw [Array.size_push] at ih
-      simp only [List.length_cons]
-      omega
-
-private theorem reifyCheckFns_length (sigs : List SigEntry) :
-    ∀ (fns : List Fn) {flatFns : List TFlatFn},
-      reifyCheckFns sigs fns = .ok flatFns →
-      flatFns.length = fns.length
-  | [], flatFns, h => by
-    dsimp only [reifyCheckFns] at h
-    cases h; rfl
-  | fn :: rest, flatFns, h => by
-    dsimp only [reifyCheckFns] at h
-    cases h1 : reifyCheckFnErr sigs fn with
-    | error e => rw [h1] at h; cases h
-    | ok ff =>
-      rw [h1] at h
-      cases h2 : reifyCheckFns sigs rest with
-      | error e => rw [h2] at h; cases h
-      | ok rest' =>
-        rw [h2] at h
-        cases h
-        simp [reifyCheckFns_length sigs rest h2]
-
-private theorem compile_fns_size {M : Module} {P : Prog} (hc : compile M = .ok P) :
-    P.fns.size = M.fns.length := by
-  dsimp only [compile] at hc
-  split at hc; · cases hc
-  · split at hc; · cases hc
-    · cases hrf : reifyCheckFns (M.fns.map Fn.sig) M.fns with
-      | error e => rw [hrf] at hc; cases hc
-      | ok flatFns =>
-        rw [hrf] at hc
-        dsimp only at hc
-        have hlen := reifyCheckFns_length (M.fns.map Fn.sig) M.fns hrf
-        have hsz := compileTFlatFnsLoop_fns_size _ _ _ _ flatFns #[] #[] #[] hc
-        simpa [hlen] using hsz
-
-/-- Compiled bytecode programs always satisfy `Prog.closed P = true` (every function ends with
-a terminator instruction `jmp` / `ret` / `trap`). -/
-public theorem compile_closed {M : Module} {P : Prog} (hc : compile M = .ok P) :
-    P.closed = true := by
-  have hfsz := compile_fns_size hc
-  have hnd := compile_namesNodup hc
-  unfold Prog.closed
-  rw [Array.all_eq_true]
-  intro i hi
-  have hiM : i < M.fns.length := by omega
-  let fn := M.fns[i]
-  have hfnMem : fn ∈ M.fns := List.getElem_mem hiM
-  rcases compile_fn_info hc hfnMem with
-    ⟨idx, info, hfnIdx, hpfns, _, _, _, _, _, _, _, _, hlenEq, _, _, _, _, _, _, hcode⟩
-  have hidxEq : i = idx := nodup_getElem?_inj hnd
-    (by rw [List.getElem?_map, List.getElem?_eq_getElem hiM]; rfl)
-    (by rw [List.getElem?_map, hfnIdx]; rfl)
-  subst hidxEq
-  have hPfi : P.fns[i] = info := by
-    rw [Array.getElem?_eq_getElem hi] at hpfns
-    exact Option.some.inj hpfns
-  rw [hPfi]
-  let ctx : Ctx :=
-    { depth := fn.as.length, lbls := [],
-      fnTable := M.fns.mapIdx fun j f => (f.name, j, f.as, f.rs),
-      ctTable := collectFnsCallTables (M.fns.map fnToTFlatFn) }
-  let xs := emit info.entry.toNat ctx (reifyFunc fn.body)
-  have hlast := emit_last_isTerminator info.entry.toNat ctx (reifyFunc fn.body)
-  obtain ⟨hne, ins, hgetLast, hterm⟩ := hlast
-  have hlenPos : 0 < xs.length := List.length_pos_iff.mpr hne
-  have hlenEq' : info.codeLen.toNat = xs.length := by
-    dsimp only [xs]; rw [emit_length]; exact hlenEq
-  have hgetXs : xs[xs.length - 1]? = some ins := by
-    rw [← List.getLast?_eq_getElem?]; exact hgetLast
-  have hgetCode : P.code[info.entry.toNat + info.codeLen.toNat - 1]? = some ins := by
-    rw [hlenEq']
-    have hidxLast : info.entry.toNat + xs.length - 1 =
-        info.entry.toNat + (xs.length - 1) :=
-      Nat.add_sub_assoc hlenPos info.entry.toNat
-    rw [hidxLast]
-    have hslice := hcode.2 (xs.length - 1) (Nat.sub_lt hlenPos Nat.one_pos)
-    rw [hslice, hgetXs]
-  unfold FnInfo.closed
-  rw [hgetCode]
-  exact hterm
+/-! ## 2. `VM.runSafe` Helpers & Native `RB64S` `compile` Soundness -/
 
 /-- Proof irrelevance of `VM.runSafe` with respect to the `SafeHalts` certificate. -/
 public theorem runSafe_irrel {P : Prog} {s : VM.State}
@@ -399,11 +146,207 @@ public theorem runSafe_mem_size {P : Prog} {s : VM.State} (h : VM.SafeHalts P s)
   obtain ⟨n, hn⟩ := h
   exact runSafeIn_mem_size hn ⟨n, hn⟩
 
-/-! ## 3. `VerifiedProg`, `Verified6` Bundle, `Verified6.ofSpec`, & `Verified6.fuse` -/
+/-! ## 3. `VerifiedProg`, `VerifiedModProp`, & `Verified6` Bundle -/
+
+/-- Multi-entry bytecode refinement proposition witnessing that `P` is a well-formed, closed, sound
+compilation of `M`. -/
+public structure VerifiedModProp (M : Module) (P : Prog) : Prop where
+  wf : Prog.wf P = true
+  closed : P.closed = true
+  noStackAlloc : ModuleNoStackAlloc M
+  fnSpec : ∀ {g : Fn}, g ∈ M.fns →
+    ∃ idx info, P.findFn g.name = some idx ∧ P.fns[idx]? = some info ∧
+      info.arity.toNat = g.as.length
+  compileSound : ∀ {g : Fn} {fuel : Nat} {args : Tup Val g.as} {m : Mem 64}
+    {res : Tup Val g.rs} {m' : Mem 64},
+    g ∈ M.fns → interpFn M fuel g args m = .ok res m' →
+    ∃ steps, AVM.run P steps (AVM.init P g.name (encTup args) m) = .done (encTup res) m'
+
+/-- Construct `VerifiedModProp M P` from a split `QbeToRB64.compileModule` + `RB64.lower`
+pipeline (`<= std3`, zero kernel unfolding). -/
+public theorem VerifiedModProp.ofRB64Split {M : Module} {R : RB64.Prog} {P : Prog}
+    (hc : QbeToRB64.compileModule M = .ok R) (hl : RB64.lower R = .ok P) :
+    VerifiedModProp M P :=
+  let hSpec := RB64.rb64_verifiedModSpec_of RB64.compileModule_wf
+    (RB64.compileModule_sound_of_bundle RB64.emitSoundBundle)
+    RB64.lower_shape RB64.lower_sound hc hl
+  { wf := hSpec.wf
+    closed := hSpec.closed
+    noStackAlloc := ⟨List.all_eq_true.mpr fun fn hfn =>
+      tflat_noStackAlloc_of_fiSupported (reifyFunc fn.body) (RB64.compileModule_fiSupported hc hfn)⟩
+    fnSpec := hSpec.fnSpec
+    compileSound := hSpec.compileSound }
+
+/-- Construct `VerifiedModProp M P` directly from `RB64.compileModuleToLIR M = .ok P`
+(`QBE IR → RB64 → FastInterp.Prog`, `<= std3`, zero kernel unfolding). -/
+public theorem VerifiedModProp.ofRB64 {M : Module} {P : Prog}
+    (hc : RB64.compileModuleToLIR M = .ok P) : VerifiedModProp M P := by
+  unfold RB64.compileModuleToLIR at hc
+  cases hC : QbeToRB64.compileModule M with
+  | error e => simp only [hC] at hc; cases hc
+  | ok R =>
+    simp only [hC] at hc
+    cases hL : RB64.lower R with
+    | error e => simp only [hL] at hc; cases hc
+    | ok P' =>
+      simp only [hL] at hc
+      cases hc
+      exact VerifiedModProp.ofRB64Split hC hL
+
+private theorem optProg_fn_getElem? (P : RB64.Prog) (truncSt4 : Bool)
+    (protFn : RB64.Prog → Array (Array Bool) × Array Bool) {idx : Nat} {fn : RB64.FnInfo}
+    (hget : P.fns[idx]? = some fn) :
+    ∃ fn', (RB64.optProg P truncSt4 protFn).fns[idx]? = some fn' ∧
+      fn'.arity = fn.arity ∧ fn'.retCount = fn.retCount := by
+  have hi : idx < P.fns.size := by
+    rcases Nat.lt_or_ge idx P.fns.size with h | h
+    · exact h
+    · rw [Array.getElem?_eq_none h] at hget; cases hget
+  have hfnEq : P.fns[idx] = fn := by
+    rw [Array.getElem?_eq_getElem hi] at hget; exact Option.some.inj hget
+  obtain ⟨_, hsz, hfnSpec⟩ := RB64.optProg_fn_spec P truncSt4 protFn
+  have hi' : idx < (RB64.optProg P truncSt4 protFn).fns.size := hsz.symm ▸ hi
+  refine ⟨(RB64.optProg P truncSt4 protFn).fns[idx]'hi', Array.getElem?_eq_getElem hi', ?_⟩
+  have hspec := hfnSpec idx hi
+  simpa [hfnEq] using hspec
+
+/-- Construct `VerifiedModProp M (RB64.optRB64 R ...).toFI` from `QbeToRB64.compileModule M = .ok R`
+through the native verified `RB64S` pipeline (`RB64.slotAlloc ≫ RB64.optProg ≫ Prog.toFI`,
+`<= std3`, zero legacy FI mid-tier passes). -/
+public theorem VerifiedModProp.ofRB64Prog {M : Module} {R : RB64.Prog}
+    (hc : QbeToRB64.compileModule M = .ok R)
+    (useSlotAlloc : Bool := true) (useBlockOpt : Bool := true) (truncSt4 : Bool := true) :
+    VerifiedModProp M (RB64.optRB64 R useSlotAlloc useBlockOpt truncSt4).toFI := by
+  obtain ⟨hRwf, hRcl, _, hRfn⟩ := RB64.compileModule_wf hc
+  let r1 := if useSlotAlloc then RB64.slotAlloc R else R
+  let r2 := if useBlockOpt then RB64.optProg r1 truncSt4 RB64.fiKernelProt else r1
+  have hr1Wf : r1.wf = true := by
+    dsimp only [r1]; cases useSlotAlloc
+    · exact hRwf
+    · exact RB64.slotAlloc_wf R hRwf
+  have hr1Cl : r1.closed = true := by
+    dsimp only [r1]; cases useSlotAlloc
+    · exact hRcl
+    · exact RB64.slotAlloc_closed R hRcl
+  have hr2Wf : r2.wf = true := by
+    dsimp only [r2]; cases useBlockOpt
+    · exact hr1Wf
+    · exact RB64.optProg_wf r1 hr1Wf truncSt4 RB64.fiKernelProt
+  have hr2Cl : r2.closed = true := by
+    dsimp only [r2]; cases useBlockOpt
+    · exact hr1Cl
+    · exact RB64.optProg_closed r1 hr1Cl truncSt4 RB64.fiKernelProt
+  refine
+    { wf := RB64.prog_toFI_wf hr2Wf
+      closed := RB64.prog_toFI_closed hr2Cl
+      noStackAlloc := ⟨List.all_eq_true.mpr fun fn hfn =>
+        tflat_noStackAlloc_of_fiSupported (reifyFunc fn.body)
+          (RB64.compileModule_fiSupported hc hfn)⟩
+      fnSpec := ?_
+      compileSound := ?_ }
+  · intro g hg
+    obtain ⟨idx, rInfo, hRfind, hRget, hRar, _, _⟩ := hRfn hg
+    have ⟨h1Find, info1, h1Get, h1Ar⟩ :
+        r1.findFn g.name = some idx ∧
+          ∃ info1, r1.fns[idx]? = some info1 ∧ info1.arity = rInfo.arity := by
+      dsimp only [r1]
+      cases useSlotAlloc
+      · exact ⟨hRfind, rInfo, hRget, rfl⟩
+      · obtain ⟨hf1, i1, hg1, har1, _⟩ := RB64.slotAlloc_fn_spec R g.name hRfind hRget
+        exact ⟨hf1, i1, hg1, har1⟩
+    have ⟨h2Find, info2, h2Get, h2Ar⟩ :
+        r2.findFn g.name = some idx ∧
+          ∃ info2, r2.fns[idx]? = some info2 ∧ info2.arity = info1.arity := by
+      dsimp only [r2]
+      cases useBlockOpt
+      · exact ⟨h1Find, info1, h1Get, rfl⟩
+      · obtain ⟨i2, hg2, har2, _⟩ := optProg_fn_getElem? r1 truncSt4 RB64.fiKernelProt h1Get
+        exact ⟨by
+            simp only [↓reduceIte]
+            rw [RB64.optProg_findFn r1 g.name truncSt4 RB64.fiKernelProt, h1Find],
+          i2, hg2, har2⟩
+    exact ⟨idx, info2, h2Find, h2Get, by rw [h2Ar, h1Ar]; exact hRar⟩
+  · intro g fuel args m res m' hg hrun
+    obtain ⟨s0, h0⟩ := RB64.compileModule_sound_of_bundle RB64.emitSoundBundle hc hg hrun
+    obtain ⟨s1, h1⟩ : ∃ steps, RB64.run r1 steps (RB64.init r1 g.name (encTup args) m) =
+        .done (encTup res) m' := by
+      dsimp only [r1]
+      cases useSlotAlloc
+      · exact ⟨s0, h0⟩
+      · exact RB64.slotAlloc_sound hRwf hRcl h0
+    obtain ⟨s2, h2⟩ : ∃ steps, RB64.run r2 steps (RB64.init r2 g.name (encTup args) m) =
+        .done (encTup res) m' := by
+      dsimp only [r2]
+      cases useBlockOpt
+      · exact ⟨s1, h1⟩
+      · exact RB64.optProg_sound hr1Wf truncSt4 RB64.fiKernelProt h1
+    exact ⟨s2, (RB64.toFI_run_eq hr2Wf hr2Cl s2 g.name (encTup args) m).trans h2⟩
+
+/-- Construct `VerifiedModProp M P` directly from `RB64.compileModuleOpt M ... = .ok P`
+(`QBE IR → RB64 → RB64.slotAlloc → RB64.optProg → Prog.toFI`, `<= std3`, zero kernel unfolding). -/
+public theorem VerifiedModProp.ofRB64Opt {M : Module} {P : Prog}
+    {useSlotAlloc useBlockOpt truncSt4 : Bool}
+    (hc : RB64.compileModuleOpt M useSlotAlloc useBlockOpt truncSt4 = .ok P) :
+    VerifiedModProp M P := by
+  unfold RB64.compileModuleOpt at hc
+  cases hC : QbeToRB64.compileModule M with
+  | error e => simp only [hC] at hc; cases hc
+  | ok R =>
+    simp only [hC] at hc
+    cases hc
+    exact VerifiedModProp.ofRB64Prog hC useSlotAlloc useBlockOpt truncSt4
+
+/-- Construct `VerifiedModProp M P` from `compile M = .ok P` (backed directly by `RB64S`). -/
+public theorem VerifiedModProp.ofCompile {M : Module} {P : Prog}
+    (hc : compile M = .ok P) : VerifiedModProp M P :=
+  VerifiedModProp.ofRB64Opt hc
+
+/-- Well-formedness of `FastInterp.compile M = .ok P` (`<= std3`). -/
+public theorem compile_wf {M : Module} {P : Prog} (hc : compile M = .ok P) :
+    Prog.wf P = true :=
+  (VerifiedModProp.ofCompile hc).wf
+
+/-- Compiled bytecode programs always satisfy `Prog.closed P = true` (`<= std3`). -/
+public theorem compile_closed {M : Module} {P : Prog} (hc : compile M = .ok P) :
+    P.closed = true :=
+  (VerifiedModProp.ofCompile hc).closed
+
+/-- Every successfully compiled FastInterp module contains no `.stackalloc` nodes (`<= std3`). -/
+public theorem compile_noStackAlloc {M : Module} {P : Prog} (hc : compile M = .ok P) :
+    ModuleNoStackAlloc M :=
+  (VerifiedModProp.ofCompile hc).noStackAlloc
+
+/-- Top-level `FlatInterp.interpFn → FastInterp.AVM.run` compilation soundness for
+`FastInterp.compile` (`QBE IR → RB64 → RB64.slotAlloc → RB64.optProg → Prog.toFI`, `<= std3`). -/
+public theorem compile_sound {M : Module} {P : Prog} (hc : compile M = .ok P)
+    {fn : Fn} {fuel : Nat} {args : Tup Val fn.as} {m : Mem 64} {res : Tup Val fn.rs}
+    {m' : Mem 64} (hfn : fn ∈ M.fns) (hrun : interpFn M fuel fn args m = .ok res m') :
+    ∃ steps, AVM.run P steps (AVM.init P fn.name (encTup args) m) = .done (encTup res) m' :=
+  (VerifiedModProp.ofCompile hc).compileSound hfn hrun
+
+/-- Parallel `FastInterp.compilePar` produces the exact same `Except CompileError Prog` as
+sequential `FastInterp.compile` (`<= std3`). -/
+public theorem compilePar_eq (M : Module) (workers : Nat := 24) (threshold : Nat := 16) :
+    compilePar M workers threshold = compile M := by
+  unfold compilePar compile RB64.compileModuleOptPar RB64.compileModuleOpt
+  rw [RB64.compileModulePar_eq]
+  cases QbeToRB64.compileModule M with
+  | error _ => rfl
+  | ok R =>
+    dsimp only [RB64.optRB64Par, RB64.optRB64]
+    simp [RB64.slotAllocPar_eq, RB64.optProgPar_eq]
+
+/-- Direct `compileFlat externs fns` equals `compile ⟨fns.map TFlatFn.toFn, externs, exits, rodata⟩`
+whenever all `fns` pass `TFlatFn.wfCheck` (`0` `reifyFunc` round-trips, `<= std3`). -/
+public theorem compileFlat_eq (externs : List Extern) (exits : List Sym)
+    (fns : List TFlatFn) (hwf : ∀ f ∈ fns, f.wfCheck = true)
+    {rodata : List RodataDef} :
+    compileFlat externs fns = compile ⟨fns.map TFlatFn.toFn, externs, exits, rodata⟩ := by
+  unfold compileFlat compile RB64.compileModuleOpt
+  rw [RB64.compileFlat_eq_compileModule externs exits rodata fns hwf]
 
 /-- Abstract bytecode refinement bundle witnessing that `P` is a well-formed, closed, sound
-compilation (possibly followed by semantics-preserving post-compile passes such as
-`FastInterp.fuse`) of module `M` satisfying `(Pre, Post)` at entry `fn`. -/
+compilation of module `M` satisfying `(Pre, Post)` at entry `fn`. -/
 public structure VerifiedProg (M : Module) (P : Prog) (fn : Fn)
     (Pre : List UInt8 → List UInt8 → Nat → Prop)
     (Post : List UInt8 → List UInt8 → Nat → BitVec 64 → Mem 64 → Prop) : Prop where
@@ -492,49 +435,22 @@ public theorem VerifiedProg.ofSpec {Γ : Env} {M : Module} {fn : Fn}
     {Post : List UInt8 → List UInt8 → Nat → BitVec 64 → Mem 64 → Prop}
     (hM : ModuleOk Γ M) (hext : M.externs = []) (hfn : fn ∈ M.fns)
     (hspec : Spec6At Γ M fn Pre Post)
-    {P : Prog} (hc : compile M = .ok P) : VerifiedProg M P fn Pre Post where
-  wf := compile_wf hc
-  closed := compile_closed hc
-  noStackAlloc := compile_noStackAlloc hc
-  fnSpec := by
-    intro g hg
-    rcases compile_fn_info hc hg with
-      ⟨idx, info, _, hpfns, _, hfind, _, _, _, _, _, _, _, _, _, harEq, _, _, _, _⟩
-    exact ⟨idx, info, hfind, hpfns, harEq⟩
-  compileSound := fun hg hrun => compile_sound hc hg hrun
-  avmSpec := by
-    intro bs1 bs2 n hPre hfit64
-    haveI := compile_noStackAlloc hc
-    have hwp := hspec.wp bs1 bs2 n hPre hfit64
-    obtain ⟨fuel, res, m', hrun, hpost⟩ := interpFn_terminates_of_wp hM hext hfn hwp
-    have hAVM := compile_sound hc hfn hrun
-    rw [encTup_cast_eq hspec.sig.1, encTup_canonArgs, encTup_ret_i64 hspec.sig.2] at hAVM
-    obtain ⟨steps, hrunAVM⟩ := hAVM
-    exact ⟨steps, (hspec.sig.2 ▸ res).1, m', hrunAVM, hpost⟩
-
-/-- Post-compile superinstruction fusion preserves `VerifiedProg` (`<= std3`). -/
-public theorem VerifiedProg.fuse {M : Module} {P : Prog} {fn : Fn}
-    {Pre : List UInt8 → List UInt8 → Nat → Prop}
-    {Post : List UInt8 → List UInt8 → Nat → BitVec 64 → Mem 64 → Prop}
-    (hr : VerifiedProg M P fn Pre Post) :
-    VerifiedProg M (FastInterp.fuse P) fn Pre Post where
-  wf := fuse_wf P hr.wf
-  closed := fuse_closed P hr.closed
-  noStackAlloc := hr.noStackAlloc
-  fnSpec := by
-    intro g hg
-    obtain ⟨idx, info, hfind, hget, har⟩ := hr.fnSpec hg
-    have hs := fuse_fn_spec P g.name hfind hget
-    exact ⟨idx, _, hs.1, hs.2.1, by rw [hs.2.2.1]; exact har⟩
-  compileSound := by
-    intro g fuel args m res m' hg hrun
-    obtain ⟨steps, hrunA⟩ := hr.compileSound hg hrun
-    exact fuse_sound hr.wf hrunA
-  avmSpec := by
-    intro bs1 bs2 n hPre hfit64
-    obtain ⟨steps, rc, m', hrunA, hpost⟩ := hr.avmSpec bs1 bs2 n hPre hfit64
-    obtain ⟨steps', hrunA'⟩ := fuse_sound hr.wf hrunA
-    exact ⟨steps', rc, m', hrunA', hpost⟩
+    {P : Prog} (hc : compile M = .ok P) : VerifiedProg M P fn Pre Post :=
+  let hm := VerifiedModProp.ofCompile hc
+  { wf := hm.wf
+    closed := hm.closed
+    noStackAlloc := hm.noStackAlloc
+    fnSpec := hm.fnSpec
+    compileSound := hm.compileSound
+    avmSpec := by
+      intro bs1 bs2 n hPre hfit64
+      haveI := hm.noStackAlloc
+      have hwp := hspec.wp bs1 bs2 n hPre hfit64
+      obtain ⟨fuel, res, m', hrun, hpost⟩ := interpFn_terminates_of_wp hM hext hfn hwp
+      have hAVM := hm.compileSound hfn hrun
+      rw [encTup_cast_eq hspec.sig.1, encTup_canonArgs, encTup_ret_i64 hspec.sig.2] at hAVM
+      obtain ⟨steps, hrunAVM⟩ := hAVM
+      exact ⟨steps, (hspec.sig.2 ▸ res).1, m', hrunAVM, hpost⟩ }
 
 private theorem verifiedProg_core {M : Module} {P : Prog} {fn : Fn}
     {Pre : List UInt8 → List UInt8 → Nat → Prop}
@@ -665,34 +581,15 @@ public theorem ofSpec_sound {Γ : Env} {M : Module} {fn : Fn}
 public theorem ofSpec_findFn {M : Module} {P : Prog} {fn : Fn}
     (hc : compile M = .ok P) (hfn : fn ∈ M.fns) :
     P.findFn fn.name = some ((P.findFn fn.name).getD 0) := by
-  obtain ⟨idx, _, _, _, _, hfind, _⟩ := compile_fn_info hc hfn
+  obtain ⟨idx, _, hfind, _⟩ := (VerifiedModProp.ofCompile hc).fnSpec hfn
   simp [hfind]
 
 public theorem ofSpec_entryInfo {M : Module} {P : Prog} {fn : Fn}
     (hc : compile M = .ok P) (hfn : fn ∈ M.fns) :
     let idx := (P.findFn fn.name).getD 0
     P.fns[idx]? = some (P.fns[idx]?.getD default) := by
-  obtain ⟨idx, info, _, hpfns, _, hfind, _⟩ := compile_fn_info hc hfn
+  obtain ⟨idx, info, hfind, hpfns, _⟩ := (VerifiedModProp.ofCompile hc).fnSpec hfn
   simp [hfind, hpfns]
-
-/-- `FastInterp.fuse` preserves the entry function index. -/
-public theorem fuse_findFn {P : Prog} {name : String} {idx : Nat} {info : FnInfo}
-    (hFind : P.findFn name = some idx) (hEntry : P.fns[idx]? = some info) :
-    (FastInterp.fuse P).findFn name = some idx :=
-  (fuse_fn_spec P name hFind hEntry).1
-
-/-- `FastInterp.fuse` preserves existence of the entry `FnInfo` at `idx`. -/
-public theorem fuse_entryInfo {P : Prog} {name : String} {idx : Nat} {info : FnInfo}
-    (hFind : P.findFn name = some idx) (hEntry : P.fns[idx]? = some info) :
-    (FastInterp.fuse P).fns[idx]? = some ((FastInterp.fuse P).fns[idx]?.getD default) :=
-  (fuse_fn_spec P name hFind hEntry).2.1
-
-/-- Public re-export of `compileFlat_eq_compile`: `compileFlat externs fns` equals
-`compile ⟨fns.map TFlatFn.toFn, externs, exits⟩` whenever all `fns` pass `TFlatFn.wfCheck`. -/
-public theorem compileFlat_eq (externs : List Extern) (exits : List Sym)
-    (fns : List TFlatFn) (hwf : ∀ f ∈ fns, f.wfCheck = true) :
-    compileFlat externs fns = compile ⟨fns.map TFlatFn.toFn, externs, exits, []⟩ :=
-  compileFlat_eq_compile externs exits fns hwf
 
 /-- Construct a `Verified6` bundle directly from `Spec6At`, `ModuleOk`, and runtime
 `hc : compile M = .ok P` (zero kernel evaluation of `compile`). -/
@@ -721,44 +618,6 @@ public theorem compileFlat_eq (externs : List Extern) (exits : List Sym)
     hHalts := ofSpec_halts hM hext hfn hspec hc hFind hEntry
     hSound := ofSpec_sound hM hext hfn hspec hc hFind hEntry }
 
-/-- `FastInterp.fuse` preserves existence of the entry `FnInfo` at `idx` for any `P' = fuse P`. -/
-public theorem fuseWith_entryInfo {P P' : Prog} {name : String} {idx : Nat} {info : FnInfo}
-    (hFind : P.findFn name = some idx) (hEntry : P.fns[idx]? = some info)
-    (hP : P' = FastInterp.fuse P) :
-    P'.fns[idx]? = some (P'.fns[idx]?.getD default) := by
-  subst hP
-  exact fuse_entryInfo hFind hEntry
-
-/-- Apply a precomputed `P' = FastInterp.fuse V.P` to `V : Verified6` without recomputing
-`FastInterp.fuse`, preserving `M`, `fn`, `entryIdx`, `Pre`, `Post`, termination, soundness,
-and `detOutcome` agreement (`<= std3`). -/
-@[expose] public def Verified6.fuseWith (V : Verified6) (P' : Prog)
-    (hP : P' = FastInterp.fuse V.P) : Verified6 :=
-  let entryInfo' := P'.fns[V.entryIdx]?.getD default
-  let hComp' := hP.symm ▸ VerifiedProg.fuse V.hComp
-  let hFind' := hP.symm ▸ fuse_findFn V.hFind V.hEntry
-  let hEntry' := fuseWith_entryInfo V.hFind V.hEntry hP
-  { M := V.M
-    P := P'
-    fn := V.fn
-    entryIdx := V.entryIdx
-    entryInfo := entryInfo'
-    Pre := V.Pre
-    Post := V.Post
-    hComp := hComp'
-    hfn := V.hfn
-    hSig := V.hSig
-    hFind := hFind'
-    hEntry := hEntry'
-    hHalts := verifiedProg_halts hComp' V.hfn V.hSig hFind' hEntry'
-    hSound := verifiedProg_sound hComp' V.hfn V.hSig hFind' hEntry' }
-
-/-- Apply verified post-compile superinstruction fusion (`FastInterp.fuse`) to any `Verified6`
-bundle, preserving `M`, `fn`, `entryIdx`, `Pre`, `Post`, termination, soundness, and `detOutcome`
-agreement (`<= std3`). -/
-@[expose] public def Verified6.fuse (V : Verified6) : Verified6 :=
-  V.fuseWith (FastInterp.fuse V.P) rfl
-
 /-- Construct a `Verified6` bundle directly from `Spec6At`, `ModuleOk`, and parallel
 `Task.spawn` runtime compilation `hc : compilePar M workers threshold = .ok P`. -/
 @[expose] public def Verified6.ofSpecPar {Γ : Env} {M : Module} {fn : Fn}
@@ -769,13 +628,6 @@ agreement (`<= std3`). -/
     {P : Prog} (workers : Nat := defaultParWorkers) (threshold : Nat := defaultParThreshold)
     (hc : compilePar M workers threshold = .ok P) : Verified6 :=
   Verified6.ofSpec hM hext hfn hspec ((compilePar_eq M workers threshold).symm.trans hc)
-
-/-- Apply verified parallel superinstruction fusion (`FastInterp.fusePar`) to any `Verified6`
-bundle, producing the exact bit-identical `Prog` as `V.fuse`. -/
-@[expose] public def Verified6.fusePar (V : Verified6)
-    (workers : Nat := defaultParWorkers) (threshold : Nat := defaultParThreshold) : Verified6 :=
-  V.fuseWith (FastInterp.fusePar V.P workers threshold)
-    (FastInterp.fusePar_eq V.P workers threshold)
 
 /-! ## 4. Fast Doubling Zero-Buffer & Memory Init (`fiZerosBA`, `initMemRawFast`) -/
 
@@ -1352,183 +1204,8 @@ public theorem Spec6At.toSpecAt {Γ : Env} {M : Module} {fn : Fn}
         exact hP)
       (fun _ _ _ _ hx => hx) _ _ (h.wp bs1 bs2 n hPre hfit)
 
-/-- Multi-entry bytecode refinement proposition witnessing that `P` is a well-formed, closed, sound
-compilation (possibly followed by `FastInterp.fuse`) of `M`. -/
-public structure VerifiedModProp (M : Module) (P : Prog) : Prop where
-  wf : Prog.wf P = true
-  closed : P.closed = true
-  noStackAlloc : ModuleNoStackAlloc M
-  fnSpec : ∀ {g : Fn}, g ∈ M.fns →
-    ∃ idx info, P.findFn g.name = some idx ∧ P.fns[idx]? = some info ∧
-      info.arity.toNat = g.as.length
-  compileSound : ∀ {g : Fn} {fuel : Nat} {args : Tup Val g.as} {m : Mem 64}
-    {res : Tup Val g.rs} {m' : Mem 64},
-    g ∈ M.fns → interpFn M fuel g args m = .ok res m' →
-    ∃ steps, AVM.run P steps (AVM.init P g.name (encTup args) m) = .done (encTup res) m'
-
-public theorem VerifiedModProp.ofCompile {M : Module} {P : Prog}
-    (hc : compile M = .ok P) : VerifiedModProp M P where
-  wf := compile_wf hc
-  closed := compile_closed hc
-  noStackAlloc := compile_noStackAlloc hc
-  fnSpec := by
-    intro g hg
-    rcases compile_fn_info hc hg with
-      ⟨idx, info, _, hpfns, _, hfind, _, _, _, _, _, _, _, _, _, harEq, _, _, _, _⟩
-    exact ⟨idx, info, hfind, hpfns, harEq⟩
-  compileSound := fun hg hrun => compile_sound hc hg hrun
-
-/-- Construct `VerifiedModProp M P` from a split `QbeToRB64.compileModule` + `RB64.lower`
-pipeline (`<= std3`, zero kernel unfolding). -/
-public theorem VerifiedModProp.ofRB64Split {M : Module} {R : RB64.Prog} {P : Prog}
-    (hc : QbeToRB64.compileModule M = .ok R) (hl : RB64.lower R = .ok P) :
-    VerifiedModProp M P :=
-  let hSpec := RB64.rb64_verifiedModSpec_of RB64.compileModule_wf
-    (RB64.compileModule_sound_of_bundle RB64.emitSoundBundle)
-    RB64.lower_shape RB64.lower_sound hc hl
-  { wf := hSpec.wf
-    closed := hSpec.closed
-    noStackAlloc := ⟨List.all_eq_true.mpr fun fn hfn =>
-      tflat_noStackAlloc_of_fiSupported (reifyFunc fn.body) (RB64.compileModule_fiSupported hc hfn)⟩
-    fnSpec := hSpec.fnSpec
-    compileSound := hSpec.compileSound }
-
-/-- Construct `VerifiedModProp M P` directly from `RB64.compileModuleToLIR M = .ok P`
-(`QBE IR → RB64 → FastInterp.Prog`, `<= std3`, zero kernel unfolding). -/
-public theorem VerifiedModProp.ofRB64 {M : Module} {P : Prog}
-    (hc : RB64.compileModuleToLIR M = .ok P) : VerifiedModProp M P := by
-  unfold RB64.compileModuleToLIR at hc
-  cases hC : QbeToRB64.compileModule M with
-  | error e => simp only [hC] at hc; cases hc
-  | ok R =>
-    simp only [hC] at hc
-    cases hL : RB64.lower R with
-    | error e => simp only [hL] at hc; cases hc
-    | ok P' =>
-      simp only [hL] at hc
-      cases hc
-      exact VerifiedModProp.ofRB64Split hC hL
-
-private theorem optProg_fn_getElem? (P : RB64.Prog) (truncSt4 : Bool)
-    (protFn : RB64.Prog → Array (Array Bool) × Array Bool) {idx : Nat} {fn : RB64.FnInfo}
-    (hget : P.fns[idx]? = some fn) :
-    ∃ fn', (RB64.optProg P truncSt4 protFn).fns[idx]? = some fn' ∧
-      fn'.arity = fn.arity ∧ fn'.retCount = fn.retCount := by
-  have hi : idx < P.fns.size := by
-    rcases Nat.lt_or_ge idx P.fns.size with h | h
-    · exact h
-    · rw [Array.getElem?_eq_none h] at hget; cases hget
-  have hfnEq : P.fns[idx] = fn := by
-    rw [Array.getElem?_eq_getElem hi] at hget; exact Option.some.inj hget
-  obtain ⟨_, hsz, hfnSpec⟩ := RB64.optProg_fn_spec P truncSt4 protFn
-  have hi' : idx < (RB64.optProg P truncSt4 protFn).fns.size := hsz.symm ▸ hi
-  refine ⟨(RB64.optProg P truncSt4 protFn).fns[idx]'hi', Array.getElem?_eq_getElem hi', ?_⟩
-  have hspec := hfnSpec idx hi
-  simpa [hfnEq] using hspec
-
-/-- Construct `VerifiedModProp M (RB64.optRB64 R ...).toFI` from `QbeToRB64.compileModule M = .ok R`
-through the native verified `RB64S` pipeline (`RB64.slotAlloc ≫ RB64.optProg ≫ Prog.toFI`,
-`<= std3`, zero legacy FI mid-tier passes). -/
-public theorem VerifiedModProp.ofRB64Prog {M : Module} {R : RB64.Prog}
-    (hc : QbeToRB64.compileModule M = .ok R)
-    (useSlotAlloc : Bool := true) (useBlockOpt : Bool := true) (truncSt4 : Bool := true) :
-    VerifiedModProp M (RB64.optRB64 R useSlotAlloc useBlockOpt truncSt4).toFI := by
-  obtain ⟨hRwf, hRcl, _, hRfn⟩ := RB64.compileModule_wf hc
-  let r1 := if useSlotAlloc then RB64.slotAlloc R else R
-  let r2 := if useBlockOpt then RB64.optProg r1 truncSt4 RB64.fiKernelProt else r1
-  have hr1Wf : r1.wf = true := by
-    dsimp only [r1]; cases useSlotAlloc
-    · exact hRwf
-    · exact RB64.slotAlloc_wf R hRwf
-  have hr1Cl : r1.closed = true := by
-    dsimp only [r1]; cases useSlotAlloc
-    · exact hRcl
-    · exact RB64.slotAlloc_closed R hRcl
-  have hr2Wf : r2.wf = true := by
-    dsimp only [r2]; cases useBlockOpt
-    · exact hr1Wf
-    · exact RB64.optProg_wf r1 hr1Wf truncSt4 RB64.fiKernelProt
-  have hr2Cl : r2.closed = true := by
-    dsimp only [r2]; cases useBlockOpt
-    · exact hr1Cl
-    · exact RB64.optProg_closed r1 hr1Cl truncSt4 RB64.fiKernelProt
-  refine
-    { wf := RB64.prog_toFI_wf hr2Wf
-      closed := RB64.prog_toFI_closed hr2Cl
-      noStackAlloc := ⟨List.all_eq_true.mpr fun fn hfn =>
-        tflat_noStackAlloc_of_fiSupported (reifyFunc fn.body)
-          (RB64.compileModule_fiSupported hc hfn)⟩
-      fnSpec := ?_
-      compileSound := ?_ }
-  · intro g hg
-    obtain ⟨idx, rInfo, hRfind, hRget, hRar, _, _⟩ := hRfn hg
-    have ⟨h1Find, info1, h1Get, h1Ar⟩ :
-        r1.findFn g.name = some idx ∧
-          ∃ info1, r1.fns[idx]? = some info1 ∧ info1.arity = rInfo.arity := by
-      dsimp only [r1]
-      cases useSlotAlloc
-      · exact ⟨hRfind, rInfo, hRget, rfl⟩
-      · obtain ⟨hf1, i1, hg1, har1, _⟩ := RB64.slotAlloc_fn_spec R g.name hRfind hRget
-        exact ⟨hf1, i1, hg1, har1⟩
-    have ⟨h2Find, info2, h2Get, h2Ar⟩ :
-        r2.findFn g.name = some idx ∧
-          ∃ info2, r2.fns[idx]? = some info2 ∧ info2.arity = info1.arity := by
-      dsimp only [r2]
-      cases useBlockOpt
-      · exact ⟨h1Find, info1, h1Get, rfl⟩
-      · obtain ⟨i2, hg2, har2, _⟩ := optProg_fn_getElem? r1 truncSt4 RB64.fiKernelProt h1Get
-        exact ⟨by
-            simp only [↓reduceIte]
-            rw [RB64.optProg_findFn r1 g.name truncSt4 RB64.fiKernelProt, h1Find],
-          i2, hg2, har2⟩
-    exact ⟨idx, info2, h2Find, h2Get, by rw [h2Ar, h1Ar]; exact hRar⟩
-  · intro g fuel args m res m' hg hrun
-    obtain ⟨s0, h0⟩ := RB64.compileModule_sound_of_bundle RB64.emitSoundBundle hc hg hrun
-    obtain ⟨s1, h1⟩ : ∃ steps, RB64.run r1 steps (RB64.init r1 g.name (encTup args) m) =
-        .done (encTup res) m' := by
-      dsimp only [r1]
-      cases useSlotAlloc
-      · exact ⟨s0, h0⟩
-      · exact RB64.slotAlloc_sound hRwf hRcl h0
-    obtain ⟨s2, h2⟩ : ∃ steps, RB64.run r2 steps (RB64.init r2 g.name (encTup args) m) =
-        .done (encTup res) m' := by
-      dsimp only [r2]
-      cases useBlockOpt
-      · exact ⟨s1, h1⟩
-      · exact RB64.optProg_sound hr1Wf truncSt4 RB64.fiKernelProt h1
-    exact ⟨s2, (RB64.toFI_run_eq hr2Wf hr2Cl s2 g.name (encTup args) m).trans h2⟩
-
-/-- Construct `VerifiedModProp M P` directly from `RB64.compileModuleOpt M ... = .ok P`
-(`QBE IR → RB64 → RB64.slotAlloc → RB64.optProg → Prog.toFI`, `<= std3`, zero kernel unfolding). -/
-public theorem VerifiedModProp.ofRB64Opt {M : Module} {P : Prog}
-    {useSlotAlloc useBlockOpt truncSt4 : Bool}
-    (hc : RB64.compileModuleOpt M useSlotAlloc useBlockOpt truncSt4 = .ok P) :
-    VerifiedModProp M P := by
-  unfold RB64.compileModuleOpt at hc
-  cases hC : QbeToRB64.compileModule M with
-  | error e => simp only [hC] at hc; cases hc
-  | ok R =>
-    simp only [hC] at hc
-    cases hc
-    exact VerifiedModProp.ofRB64Prog hC useSlotAlloc useBlockOpt truncSt4
-
-public theorem VerifiedModProp.fuse {M : Module} {P : Prog}
-    (hm : VerifiedModProp M P) : VerifiedModProp M (FastInterp.fuse P) where
-  wf := fuse_wf P hm.wf
-  closed := fuse_closed P hm.closed
-  noStackAlloc := hm.noStackAlloc
-  fnSpec := by
-    intro g hg
-    obtain ⟨idx, info, hfind, hget, har⟩ := hm.fnSpec hg
-    have hs := fuse_fn_spec P g.name hfind hget
-    exact ⟨idx, _, hs.1, hs.2.1, by rw [hs.2.2.1]; exact har⟩
-  compileSound := by
-    intro g fuel args m res m' hg hrun
-    obtain ⟨steps, hrunA⟩ := hm.compileSound hg hrun
-    exact fuse_sound hm.wf hrunA
-
 /-- Multi-entry compiled bytecode module bundle (`<= std3`, zero kernel evaluation of `compile`):
-compiles, fuses, and packs a multi-function `Module` **once** and supports extracting verified
+compiles and packs a multi-function `Module` **once** and supports extracting verified
 entrypoints `Verified Sig` at arbitrary signatures `Sig : List Ty` by symbol name. -/
 public structure VerifiedMod where
   M : Module
@@ -1635,22 +1312,12 @@ public theorem verifiedModProp_entryInfo {M : Module} {P : Prog} {fn : Fn}
     {P : Prog} (hc : RB64.compileModuleToLIR M = .ok P) : Verified6 :=
   Verified6.ofVerifiedModProp hM hext hfn hspec (VerifiedModProp.ofRB64 hc)
 
-/-- Apply a precomputed `P' = FastInterp.fuse VM.P` to a multi-entry `VerifiedMod`. -/
-@[expose] public def VerifiedMod.fuseWith (VM : VerifiedMod) (P' : Prog)
-    (hP : P' = FastInterp.fuse VM.P) : VerifiedMod :=
-  { M := VM.M, P := P', hMod := hP.symm ▸ VerifiedModProp.fuse VM.hMod }
-
-/-- Apply verified superinstruction fusion (`FastInterp.fuse`) once to a `VerifiedMod`. -/
-@[expose] public def VerifiedMod.fuse (VM : VerifiedMod) : VerifiedMod :=
-  VM.fuseWith (FastInterp.fuse VM.P) rfl
-
 /-- Pack `VM.P` once into a `PackedProg` shared across all entrypoints of `VM`. -/
 @[expose] public def VerifiedMod.pack64 (VM : VerifiedMod) : PackedProg :=
   packProg VM.P
 
 /-- Multi-signature abstract bytecode refinement bundle witnessing that `P` is a well-formed,
-closed, sound compilation (possibly followed by `FastInterp.fuse`) of `M` satisfying `(Pre, Post)`
-at `fn : Sig → [i64]`. -/
+closed, sound compilation of `M` satisfying `(Pre, Post)` at `fn : Sig → [i64]`. -/
 public structure VerifiedProgAt (Sig : List Ty) (M : Module) (P : Prog) (fn : Fn)
     (Pre : Tup Val Sig → List UInt8 → Prop)
     (Post : Tup Val Sig → List UInt8 → BitVec 64 → Mem 64 → Prop) : Prop where
@@ -1691,29 +1358,6 @@ public theorem VerifiedMod.progAt {Sig : List Ty} {Γ : Env}
     rw [encTup_cast_sig hspec.sig.1, encTup_ret_i64 hspec.sig.2] at hAVM
     obtain ⟨steps, hrunAVM⟩ := hAVM
     exact ⟨steps, (hspec.sig.2 ▸ res).1, m', hrunAVM, hpost⟩
-
-/-- Post-compile superinstruction fusion preserves `VerifiedProgAt Sig` (`<= std3`). -/
-public theorem VerifiedProgAt.fuse {Sig : List Ty} {M : Module} {P : Prog} {fn : Fn}
-    {Pre : Tup Val Sig → List UInt8 → Prop}
-    {Post : Tup Val Sig → List UInt8 → BitVec 64 → Mem 64 → Prop}
-    (hr : VerifiedProgAt Sig M P fn Pre Post) :
-    VerifiedProgAt Sig M (FastInterp.fuse P) fn Pre Post where
-  wf := fuse_wf P hr.wf
-  closed := fuse_closed P hr.closed
-  fnSpec := by
-    intro g hg
-    obtain ⟨idx, info, hfind, hget, har⟩ := hr.fnSpec hg
-    have hs := fuse_fn_spec P g.name hfind hget
-    exact ⟨idx, _, hs.1, hs.2.1, by rw [hs.2.2.1]; exact har⟩
-  compileSound := by
-    intro g fuel args m res m' hg hrun
-    obtain ⟨steps, hrunA⟩ := hr.compileSound hg hrun
-    exact fuse_sound hr.wf hrunA
-  avmSpec := by
-    intro args bs hPre hfit64
-    obtain ⟨steps, rc, m', hrunA, hpost⟩ := hr.avmSpec args bs hPre hfit64
-    obtain ⟨steps', hrunA'⟩ := fuse_sound hr.wf hrunA
-    exact ⟨steps', rc, m', hrunA', hpost⟩
 
 /-- Proof-carrying multi-signature FastInterp bundle (`<= std3`, zero runtime `Nat` fuel)
 parameterized by `Sig : List Ty` (generalizing `Verified6` to arbitrary argument lists, `0`-buffer
@@ -1887,32 +1531,6 @@ without re-running `FastInterp.compile` or `FastInterp.fuse`. -/
     (hspec : Spec4At Γ M fn Pre Post)
     {P : Prog} (hc : compile M = .ok P) : Verified [i64, i64, i64, i64] :=
   Verified.ofSpec hM hext hfn hspec.toSpecAt hc
-
-/-- Apply a precomputed `P' = FastInterp.fuse V.P` to any `V : Verified Sig`. -/
-@[expose] public def Verified.fuseWith {Sig : List Ty} (V : Verified Sig) (P' : Prog)
-    (hP : P' = FastInterp.fuse V.P) : Verified Sig :=
-  let entryInfo' := P'.fns[V.entryIdx]?.getD default
-  let hComp' := hP.symm ▸ VerifiedProgAt.fuse V.hComp
-  let hFind' := hP.symm ▸ fuse_findFn V.hFind V.hEntry
-  let hEntry' := fuseWith_entryInfo V.hFind V.hEntry hP
-  { M := V.M
-    P := P'
-    fn := V.fn
-    entryIdx := V.entryIdx
-    entryInfo := entryInfo'
-    Pre := V.Pre
-    Post := V.Post
-    hComp := hComp'
-    hfn := V.hfn
-    hSig := V.hSig
-    hFind := hFind'
-    hEntry := hEntry'
-    hHalts := verifiedProgAt_halts hComp' V.hfn V.hSig hFind' hEntry'
-    hSound := verifiedProgAt_sound hComp' V.hfn V.hSig hFind' hEntry' }
-
-/-- Apply verified superinstruction fusion (`FastInterp.fuse`) to any `V : Verified Sig`. -/
-@[expose] public def Verified.fuse {Sig : List Ty} (V : Verified Sig) : Verified Sig :=
-  V.fuseWith (FastInterp.fuse V.P) rfl
 
 /-- Pack `V.P` into a `PackedProg` (`checkPacked` validated at runtime). -/
 @[expose] public def Verified.pack64 {Sig : List Ty} (V : Verified Sig) : PackedProg :=

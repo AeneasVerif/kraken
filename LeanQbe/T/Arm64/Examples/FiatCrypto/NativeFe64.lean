@@ -3,6 +3,8 @@ module
 public import LeanQbe.T.Flat
 public import LeanQbe.T.Examples.FiatCrypto.Curve25519.Fe64Native
 public import LeanQbe.T.Native.ExecConfig
+import LeanQbe.T.Examples.FiatCrypto.Kit.NativeCertKit
+meta import LeanQbe.T.Examples.FiatCrypto.Kit.NativeCertKit
 import LeanQbe.T.Arm64.Native.Realize
 import LeanQbe.T.Arm64.AsmV2.ImageCheck
 import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
@@ -40,6 +42,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Arm64.Examples.FiatCrypto.NativeFe64
 
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Examples.FiatCrypto.Curve25519
+open LeanQbe.T.Examples.FiatCrypto.Kit.NativeCertKit
 open LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.ImageCheck
 open LeanQbe.T.Arm64.Native
 
@@ -116,30 +119,9 @@ private noncomputable def fe64RealRaw : Realization arm64ByteSem fe64Unit :=
 
 /-! ## 3. Public Arch-Free Realization, `FEAT_DIT` Witnesses, & Assembly Emitter -/
 
-/-- Verified AArch64 `CodeImage` for `fe64Unit` (exports raw `fe64_*` and `fe64_*_limbs`). -/
-public def fe64CodeImage : CodeImage := fe64Img.image
-
-public theorem fe64Real_lift :
-    ∀ {fn abi dom post},
-      fn ∈ (["fe64_mul_limbs", "fe64_sqr_limbs", "fe64_add_limbs", "fe64_sub_limbs"] : List Sym) →
-      QbeCallSpec fe64Unit fn abi dom post →
-      fe64CodeImage.Spec arm64ByteSem dom fn abi post := by
-  unfold fe64CodeImage
-  exact fe64RealRaw.lift
-
-/-- Closed host-free AArch64 `byteSem` realization of `fe64Unit` (`<= std3`). -/
-@[native_realization] public def fe64Real : Realization arm64ByteSem fe64Unit :=
-  Realization.mk fe64CodeImage
-    ["fe64_mul_limbs", "fe64_sqr_limbs", "fe64_add_limbs", "fe64_sub_limbs"]
-    fe64Real_lift
-
-public theorem fe64Real_exports :
-    fe64Real.exports =
-      ["fe64_mul_limbs", "fe64_sqr_limbs", "fe64_add_limbs", "fe64_sub_limbs"] := by
-  unfold fe64Real; rfl
-
-public theorem fe64Real_image : fe64Real.image = fe64CodeImage := by
-  unfold fe64Real; rfl
+fiat_realization_defs! fe64CodeImage fe64Real_lift fe64Real fe64Real_exports fe64Real_image
+  arm64ByteSem fe64Unit fe64Img.image fe64RealRaw
+  ["fe64_mul_limbs", "fe64_sqr_limbs", "fe64_add_limbs", "fe64_sub_limbs"]
 
 /-- Opaque AArch64 `abiClean` boolean witness for `fe64Cert.code`. -/
 public noncomputable def fe64Arm64AbiClean : Bool := abiClean fe64Cert.code
@@ -156,53 +138,27 @@ public theorem fe64_arm64_doit_syntactic : fe64Arm64DoitSafe = true := fe64_arm6
 public theorem fe64_arm64_core_branchless : fe64Arm64CoreBranchless = true :=
   fe64_arm64_core_branchless_raw
 
-public theorem fe64_mul_arm64_spec :
-    fe64CodeImage.Spec arm64ByteSem fe64Dom "fe64_mul_limbs" fe64Abi fe64MulPost :=
-  fe64Real_lift (by decide) fe64Mul_callSpec
+fiat_proc_spec! fe64_mul_arm64_spec fe64CodeImage arm64ByteSem fe64Dom "fe64_mul_limbs"
+  fe64Abi fe64MulPost fe64Real_lift fe64Mul_callSpec
+fiat_proc_spec! fe64_sqr_arm64_spec fe64CodeImage arm64ByteSem fe64UnaryDom "fe64_sqr_limbs"
+  fe64UnaryAbi fe64SqrPost fe64Real_lift fe64Sqr_callSpec
+fiat_proc_spec! fe64_add_arm64_spec fe64CodeImage arm64ByteSem fe64Dom "fe64_add_limbs"
+  fe64Abi fe64AddPost fe64Real_lift fe64Add_callSpec
+fiat_proc_spec! fe64_sub_arm64_spec fe64CodeImage arm64ByteSem fe64Dom "fe64_sub_limbs"
+  fe64Abi fe64SubPost fe64Real_lift fe64Sub_callSpec
 
-public theorem fe64_sqr_arm64_spec :
-    fe64CodeImage.Spec arm64ByteSem fe64UnaryDom "fe64_sqr_limbs" fe64UnaryAbi fe64SqrPost :=
-  fe64Real_lift (by decide) fe64Sqr_callSpec
-
-public theorem fe64_add_arm64_spec :
-    fe64CodeImage.Spec arm64ByteSem fe64Dom "fe64_add_limbs" fe64Abi fe64AddPost :=
-  fe64Real_lift (by decide) fe64Add_callSpec
-
-public theorem fe64_sub_arm64_spec :
-    fe64CodeImage.Spec arm64ByteSem fe64Dom "fe64_sub_limbs" fe64Abi fe64SubPost :=
-  fe64Real_lift (by decide) fe64Sub_callSpec
-
-public theorem fe64_mul_arm64_exists_returns (a b : Nat) :
-    let ins := sizedInputs #[SizedBytes.ofNat 32 a, SizedBytes.ofNat 32 b]
-    ∃ obs, fe64CodeImage.Returns arm64ByteSem "fe64_mul_limbs" fe64Abi ins obs ∧
-      fe64MulProc.Returns ins obs ∧ fe64MulPost ins obs := by
-  have h := fe64Real.exists_returns (P := fe64MulProc) (by rw [fe64Real_exports]; decide)
-    (fe64Dom_sized32 a b)
-  rwa [fe64Real_image] at h
-
-public theorem fe64_sqr_arm64_exists_returns (a : Nat) :
-    let ins := sizedInputs #[SizedBytes.ofNat 32 a]
-    ∃ obs, fe64CodeImage.Returns arm64ByteSem "fe64_sqr_limbs" fe64UnaryAbi ins obs ∧
-      fe64SqrProc.Returns ins obs ∧ fe64SqrPost ins obs := by
-  have h := fe64Real.exists_returns (P := fe64SqrProc) (by rw [fe64Real_exports]; decide)
-    (fe64UnaryDom_sized32 a)
-  rwa [fe64Real_image] at h
-
-public theorem fe64_add_arm64_exists_returns (a b : Nat) :
-    let ins := sizedInputs #[SizedBytes.ofNat 32 a, SizedBytes.ofNat 32 b]
-    ∃ obs, fe64CodeImage.Returns arm64ByteSem "fe64_add_limbs" fe64Abi ins obs ∧
-      fe64AddProc.Returns ins obs ∧ fe64AddPost ins obs := by
-  have h := fe64Real.exists_returns (P := fe64AddProc) (by rw [fe64Real_exports]; decide)
-    (fe64Dom_sized32 a b)
-  rwa [fe64Real_image] at h
-
-public theorem fe64_sub_arm64_exists_returns (a b : Nat) :
-    let ins := sizedInputs #[SizedBytes.ofNat 32 a, SizedBytes.ofNat 32 b]
-    ∃ obs, fe64CodeImage.Returns arm64ByteSem "fe64_sub_limbs" fe64Abi ins obs ∧
-      fe64SubProc.Returns ins obs ∧ fe64SubPost ins obs := by
-  have h := fe64Real.exists_returns (P := fe64SubProc) (by rw [fe64Real_exports]; decide)
-    (fe64Dom_sized32 a b)
-  rwa [fe64Real_image] at h
+fiat_proc_exists_bin! fe64_mul_arm64_exists_returns 32 fe64CodeImage arm64ByteSem
+  "fe64_mul_limbs" fe64Abi fe64MulProc fe64MulPost fe64Real fe64Real_exports fe64Real_image
+  fe64Dom_sized32
+fiat_proc_exists_unary! fe64_sqr_arm64_exists_returns 32 fe64CodeImage arm64ByteSem
+  "fe64_sqr_limbs" fe64UnaryAbi fe64SqrProc fe64SqrPost fe64Real fe64Real_exports fe64Real_image
+  fe64UnaryDom_sized32
+fiat_proc_exists_bin! fe64_add_arm64_exists_returns 32 fe64CodeImage arm64ByteSem
+  "fe64_add_limbs" fe64Abi fe64AddProc fe64AddPost fe64Real fe64Real_exports fe64Real_image
+  fe64Dom_sized32
+fiat_proc_exists_bin! fe64_sub_arm64_exists_returns 32 fe64CodeImage arm64ByteSem
+  "fe64_sub_limbs" fe64Abi fe64SubProc fe64SubPost fe64Real fe64Real_exports fe64Real_image
+  fe64Dom_sized32
 
 /-- Computable AAPCS64 assembly emitter for `fe64Module` using live hints. -/
 public def emitArm64Fe64Asm : Except String String := do

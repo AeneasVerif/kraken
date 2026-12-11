@@ -996,7 +996,7 @@ theorem ret_ok {tables : List CallTable} {ro : RoState}
   obtain ⟨hc1v, hc2⟩ := hc2.append; obtain ⟨hc1, hcVz⟩ := hc1v.append
   simp only [List.length_append, ← Nat.add_assoc] at hc2 hc3
   refine canon_inv hy (fun r hr => .inr hr) T.frameSpec.retRegs_nodup hrel hloc htg hc1 hok hA hI
-    fun s1 hab _ hI1 => vzero_abi_ok hcVz hab fun s1' hab' hkg' hm' =>
+    fun s1 hab _ hI1 => epilogue_vzero_abi_ok hcVz hab fun s1' hab' hkg' hm' =>
     leave_ok hy hc2 (hI1.keep hm' fun r _ => hkg' r) fun s2 hcs2 hsp2 hra2 hk2 hv2 hm2 => ?_
   have hm2' : T.mach.mem s2 =⋆ T.frameSpec.RetAddr (T.mach.getGpr s2 T.frame.sp) ra ⋆
       (Eq m ⋆ region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n) n ⋆ Rf) := by
@@ -1038,7 +1038,7 @@ theorem exit_ok {tables : List CallTable} {ro : RoState}
   obtain ⟨hc1v, hc2⟩ := hc2.append; obtain ⟨hc1, hcVz⟩ := hc1v.append
   simp only [List.length_append, ← Nat.add_assoc] at hc2 hc3
   refine canon_inv hy (fun r hr => .inl hr) T.frameSpec.argRegs_nodup hrel hloc htg hc1 hok hA hI
-    fun s1 hab _ hI1 => vzero_abi_ok hcVz hab fun s1' hab' hkg' hm' =>
+    fun s1 hab _ hI1 => epilogue_vzero_abi_ok hcVz hab fun s1' hab' hkg' hm' =>
     leave_ok hy hc2 (hI1.keep hm' fun r _ => hkg' r) fun s2 hcs2 hsp2 hra2 hk2 hv2 hm2 => ?_
   refine T.frameSpec.exitJmp_spec hc3 fun s3 hfr3 hm3 => ?_
   have hsp3 : T.mach.getGpr s3 T.frame.sp = T.mach.getGpr s₀ T.frame.sp := by

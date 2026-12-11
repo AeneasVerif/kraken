@@ -208,7 +208,7 @@ open LeanQbe.T.Frontend.C0.Cpp
     (fTy : α → QualType → α) (fExpr : α → CppExpr → α) (acc : α) (e : CppExpr) : α :=
   let a1 := match e with
     | .cast ty _ | .staticCast ty _ | .reinterpretCast ty _
-    | .sizeofTy ty | .alignofTy ty | .offsetof ty _ => fTy acc ty
+    | .sizeofTy ty | .alignofTy ty | .offsetof ty _ | .ctorCall ty _ => fTy acc ty
     | .stdCall _ ts _ => ts.foldl fTy acc
     | .optSome t? _ | .optNone t? | .spanMake t? _ _ =>
       match t? with | some t => fTy acc t | none => acc
@@ -223,7 +223,9 @@ open LeanQbe.T.Frontend.C0.Cpp
     (fTy : α → QualType → α) (fExpr : α → CppExpr → α) (fStmt : α → CppStmt → α)
     (acc : α) (s : CppStmt) : α :=
   let a1 := match s with
-    | .decl ty _ _ | .autoDecl ty _ _ | .ctorDecl ty _ _ | .tryStmt ty _ _ => fTy acc ty
+    | .decl ty _ _ | .autoDecl ty _ _ | .ctorDecl ty _ _
+    | .tryStmt ty _ _ | .rangeFor ty _ _ _ => fTy acc ty
+    | .usingStmt (.typeAlias _ tgt) => fTy acc tgt
     | .callStmt tgts _ _ _ =>
       tgts.foldl (fun a t => match t with | .decl dty _ => fTy a dty | _ => a) acc
     | _ => acc

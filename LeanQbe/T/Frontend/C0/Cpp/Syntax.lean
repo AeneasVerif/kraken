@@ -69,6 +69,16 @@ inductive FoldKind : Type
   | binary
   deriving BEq, Inhabited, Repr
 
+/-- Surface function/method inline hint attribute (`[[gnu::always_inline]]`,
+`__attribute__((noinline))`, `[[gnu::cold]]`, etc.) lowered onto `FnInlineAttr` / `InlineHint`. -/
+inductive CppInlineAttr : Type
+  | auto
+  | inline_
+  | noinline
+  | alwaysInline
+  | cold
+  deriving BEq, Inhabited, Repr
+
 /-- Capture-default mode in a C++ lambda introducer (`[]`, `[=]`, `[&]`). -/
 inductive LambdaDefaultCap : Type
   | none
@@ -331,6 +341,28 @@ partial def QualType.hasAuto (qt : QualType) : Bool :=
   | .fnPtr ret ps => ret.hasAuto || ps.any (·.hasAuto)
   | _ => false
 
+/-- Reserved marker struct tag distinguishing `cpp0::function_ref<Ret(Args...)>` inside
+`CppType.fnPtr` without adding new `CppType` constructors across template/mangling passes. -/
+def fnRefEnvTag : String := "__cpp0_fnref_env__"
+
+/-- Marker first parameter encoding `cpp0::function_ref<Ret(Args...)>` as
+`CppType.fnPtr retTy (fnRefMarkerParam :: args)` (`nullptrTy` never occurs as a real C++
+parameter type and passes through `Mangle`/`MonoTemplates`/`TemplateSubst` unchanged). -/
+def fnRefMarkerParam : QualType :=
+  QualType.plain .nullptrTy
+
+/-- Construct the surface `QualType` for `cpp0::function_ref<retTy(paramTys...)>`. -/
+def mkFnRefQualType (retTy : QualType) (paramTys : List QualType) (isConst : Bool := false) :
+    QualType :=
+  { ty := .fnPtr retTy (fnRefMarkerParam :: paramTys), isConst }
+
+/-- Recognize a `cpp0::function_ref<Ret(Args...)>` type, returning `(Ret, Args)`. -/
+def isFnRefType? (qt : QualType) : Option (QualType × List QualType) :=
+  match qt.ty with
+  | .fnPtr retTy (p0 :: rest) =>
+    if p0 == fnRefMarkerParam then some (retTy, rest) else none
+  | _ => none
+
 /-- Member initializer entry `m_field(args...)` in a constructor initializer list. -/
 structure MemberInit : Type where
   fieldName : String
@@ -346,6 +378,7 @@ structure CtorDecl : Type where
   access : Access := .public_
   isExplicit : Bool := false
   isInline : Bool := true
+  inlineAttr : CppInlineAttr := .auto
   isDeleted : Bool := false
   isDefaulted : Bool := false
   deriving BEq, Inhabited
@@ -356,6 +389,7 @@ structure DtorDecl : Type where
   body : Option (List CppStmt) := none
   access : Access := .public_
   isInline : Bool := true
+  inlineAttr : CppInlineAttr := .auto
   isDefaulted : Bool := false
   isVirtual : Bool := false
   isOverride : Bool := false
@@ -373,6 +407,7 @@ structure MethodDecl : Type where
   isConst : Bool := false
   isStatic : Bool := false
   isInline : Bool := false
+  inlineAttr : CppInlineAttr := .auto
   isConstexpr : Bool := false
   isDeleted : Bool := false
   isVirtual : Bool := false
@@ -405,6 +440,7 @@ structure OperatorDecl : Type where
   isConst : Bool := false
   isStatic : Bool := false
   isInline : Bool := false
+  inlineAttr : CppInlineAttr := .auto
   isExplicit : Bool := false
   deriving BEq, Inhabited
 
@@ -445,6 +481,7 @@ structure FnDecl : Type where
   qualClass : Option (List String) := none
   isStatic : Bool := false
   isInline : Bool := false
+  inlineAttr : CppInlineAttr := .auto
   isExternC : Bool := false
   isConstMethod : Bool := false
   isConstexpr : Bool := false
@@ -489,6 +526,7 @@ mutual
     staticAsserts : List (CppExpr × String) := []
     isForwardDecl : Bool := false
     isLambdaClosure : Bool := false
+    hasLocalRefCapture : Bool := false
     friendOfClass : Option String := none
     deriving BEq, Inhabited
 

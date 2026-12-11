@@ -566,76 +566,6 @@ private theorem jumpAvoidsFlat_eq {rs : List Ty} {I : Isa} (h : I.Hints) (x : Na
     dsimp only [jumpAvoidsFlat]
     flat_miss false, true, true, (jumpAvoids (I := I) h x), false
 
-private theorem loadSextNextFlat_eq {rs : List Ty} (I : Isa) (h : I.Hints)
-    {Γ : List Ty} {Δ : List (List Ty)}
-    {vs : List ((t : Ty) × VNat t)} {ls : List ((ts : List Ty) × LNat ts)}
-    {vDepth : Nat} {vEnv : Trie Nat} {lEnv : List Nat}
-    (hΓ : CtxTypes Γ vs) (hΔ : CtxTypes Δ ls)
-    (hvm : TrieProjMatch (fun _ x => x) vDepth vEnv vs) (hlm : ListLblMatch lEnv ls)
-    (nv ip : Nat) (st : SymState I) (t : Ty) (a : Arg VNat i64)
-    (k : TFlat rs) (hwf : k.wfCheck (t :: Γ) Δ = true) :
-    loadSextNextFlat I h (vDepth + 1) (vEnv.insert vDepth nv) lEnv nv ip st t a k =
-      loadSextNext I h nv ip st t a (denote VNat LNat k (⟨t, nv⟩ :: vs) ls) := by
-  let vs1 : List ((u : Ty) × VNat u) := ⟨t, nv⟩ :: vs
-  have hΓ1 : CtxTypes (t :: Γ) vs1 := CtxTypes.cons (a := t) (v := (nv : VNat t)) hΓ
-  have hvm1 : TrieProjMatch (fun _ x => x) (vDepth + 1) (vEnv.insert vDepth nv) vs1 :=
-    hvm.cons t (nv : VNat t)
-  dsimp only [loadSextNextFlat]
-  cases k with
-  | let_ op k2 =>
-    rename_i ts
-    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
-    dsimp only [loadSextNext, denote]
-    rw [denoteArgs_eq_flatArgs hΓ1 hvm1 op.args hwf.1]
-    dsimp only [flatOp]
-    have hΓ2 := CtxTypes.push (Tup.levels ts (nv + 1)) hΓ1
-    have hvm2 := trieProjMatch_insertVLevels (ts := ts) (nv := nv + 1) hvm1
-    let vs2 := pushTup (Tup.levels ts (nv + 1)) vs1
-    apply congrArg (isGprTy I t && ·)
-    apply congrArg (_ || ·)
-    apply congrArg (_ && ·)
-    cases hk2 : k2 with
-    | jnz c tt ee =>
-      have hwf2 := hwf.2
-      rw [hk2] at hwf2
-      dsimp only [TFlat.wfCheck] at hwf2; simp only [Bool.and_eq_true] at hwf2
-      cases c with
-      | imm _ => dsimp only [denote, denoteArg]; try rfl
-      | var cx =>
-        dsimp only [denote]
-        rw [denoteArg_eq_flatArg hΓ2 hvm2 (.var cx) hwf2.1.1]
-        dsimp only [flatArg]
-        apply congrArg (_ && ·)
-        refine congr (congrArg (· || ·) ?_) ?_
-        · rw [jumpAvoidsFlat_eq h nv hΓ2 hΔ hvm2 hlm tt hwf2.1.2]
-          apply congrArg (_ && ·)
-          have hwe := hwf2.2
-          cases hee : ee with
-          | let_ op3 _ =>
-            rw [hee] at hwe
-            dsimp only [TFlat.wfCheck] at hwe; simp only [Bool.and_eq_true] at hwe
-            dsimp only [denote]
-            rw [denoteArgs_eq_flatArgs hΓ2 hvm2 op3.args hwe.1]
-            rfl
-          | _ => flat_miss_var true, false, true, hee, ee, vs2, ls
-        · rw [jumpAvoidsFlat_eq h nv hΓ2 hΔ hvm2 hlm ee hwf2.2]
-          apply congrArg (_ && ·)
-          have hwt := hwf2.1.2
-          cases htt : tt with
-          | let_ op3 _ =>
-            rw [htt] at hwt
-            dsimp only [TFlat.wfCheck] at hwt; simp only [Bool.and_eq_true] at hwt
-            dsimp only [denote]
-            rw [denoteArgs_eq_flatArgs hΓ2 hvm2 op3.args hwt.1]
-            rfl
-          | _ => flat_miss_var true, false, true, htt, tt, vs2, ls
-    | _ => flat_miss_var true, true, false, hk2, k2, vs2, ls
-  | _ =>
-    simp only [Bool.or_self, Bool.and_false]
-    refine denote_miss_const true false true (loadSextNext I h nv ip st t a) false
-      (fun e he => by cases e <;> first | (simp [loadSextNext]; done) | cases he) ?_
-    first | rfl | trivial
-
 private theorem deferJnzNextFlat_eq {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym)
     {Γ : List Ty} {Δ : List (List Ty)}
     {vs : List ((t : Ty) × VNat t)} {ls : List ((ts : List Ty) × LNat ts)}
@@ -794,6 +724,80 @@ private theorem blocksFreeOfVarFlat_eq {I : Isa} (h : I.Hints) (x : Nat) {rs : L
       (trieProjMatch_insertVLevels (ts := ts) (nv := nv) hvm) hlm hwf.1 (nv + ts.length) nl,
       blocksFreeOfVarFlat_eq h x bs hΓ hΔ hvm hlm hwf.2 nv nl]
 end
+
+private theorem loadSextNextFlat_eq {rs : List Ty} (I : Isa) (h : I.Hints)
+    {Γ : List Ty} {Δ : List (List Ty)}
+    {vs : List ((t : Ty) × VNat t)} {ls : List ((ts : List Ty) × LNat ts)}
+    {vDepth : Nat} {vEnv : Trie Nat} {lEnv : List Nat}
+    (hΓ : CtxTypes Γ vs) (hΔ : CtxTypes Δ ls)
+    (hvm : TrieProjMatch (fun _ x => x) vDepth vEnv vs) (hlm : ListLblMatch lEnv ls)
+    (nv ip : Nat) (st : SymState I) (t : Ty) (a : Arg VNat i64)
+    (k : TFlat rs) (hwf : k.wfCheck (t :: Γ) Δ = true) :
+    loadSextNextFlat I h (vDepth + 1) (vEnv.insert vDepth nv) lEnv nv ip st t a k =
+      loadSextNext I h nv ip st t a (denote VNat LNat k (⟨t, nv⟩ :: vs) ls) := by
+  let vs1 : List ((u : Ty) × VNat u) := ⟨t, nv⟩ :: vs
+  have hΓ1 : CtxTypes (t :: Γ) vs1 := CtxTypes.cons (a := t) (v := (nv : VNat t)) hΓ
+  have hvm1 : TrieProjMatch (fun _ x => x) (vDepth + 1) (vEnv.insert vDepth nv) vs1 :=
+    hvm.cons t (nv : VNat t)
+  dsimp only [loadSextNextFlat]
+  cases k with
+  | let_ op k2 =>
+    rename_i ts
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    dsimp only [loadSextNext, denote]
+    rw [denoteArgs_eq_flatArgs hΓ1 hvm1 op.args hwf.1]
+    dsimp only [flatOp]
+    have hΓ2 := CtxTypes.push (Tup.levels ts (nv + 1)) hΓ1
+    have hvm2 := trieProjMatch_insertVLevels (ts := ts) (nv := nv + 1) hvm1
+    let vs2 := pushTup (Tup.levels ts (nv + 1)) vs1
+    refine congr (congrArg (· || ·) ?_) ?_
+    · apply congrArg (isGprTy I t && ·)
+      apply congrArg (_ || ·)
+      apply congrArg (_ && ·)
+      cases hk2 : k2 with
+      | jnz c tt ee =>
+        have hwf2 := hwf.2
+        rw [hk2] at hwf2
+        dsimp only [TFlat.wfCheck] at hwf2; simp only [Bool.and_eq_true] at hwf2
+        cases c with
+        | imm _ => dsimp only [denote, denoteArg]; try rfl
+        | var cx =>
+          dsimp only [denote]
+          rw [denoteArg_eq_flatArg hΓ2 hvm2 (.var cx) hwf2.1.1]
+          dsimp only [flatArg]
+          apply congrArg (_ && ·)
+          refine congr (congrArg (· || ·) ?_) ?_
+          · rw [jumpAvoidsFlat_eq h nv hΓ2 hΔ hvm2 hlm tt hwf2.1.2]
+            apply congrArg (_ && ·)
+            have hwe := hwf2.2
+            cases hee : ee with
+            | let_ op3 _ =>
+              rw [hee] at hwe
+              dsimp only [TFlat.wfCheck] at hwe; simp only [Bool.and_eq_true] at hwe
+              dsimp only [denote]
+              rw [denoteArgs_eq_flatArgs hΓ2 hvm2 op3.args hwe.1]
+              rfl
+            | _ => flat_miss_var true, false, true, hee, ee, vs2, ls
+          · rw [jumpAvoidsFlat_eq h nv hΓ2 hΔ hvm2 hlm ee hwf2.2]
+            apply congrArg (_ && ·)
+            have hwt := hwf2.1.2
+            cases htt : tt with
+            | let_ op3 _ =>
+              rw [htt] at hwt
+              dsimp only [TFlat.wfCheck] at hwt; simp only [Bool.and_eq_true] at hwt
+              dsimp only [denote]
+              rw [denoteArgs_eq_flatArgs hΓ2 hvm2 op3.args hwt.1]
+              rfl
+            | _ => flat_miss_var true, false, true, htt, tt, vs2, ls
+      | _ => flat_miss_var true, true, false, hk2, k2, vs2, ls
+    · apply congrArg (((vecWidth? I t).isSome && I.vec.vffmaMem?.isSome) && ·)
+      apply congrArg (_ && ·)
+      exact exprFreeOfVarFlat_eq h nv k2 hΓ2 hΔ hvm2 hlm hwf.2 (nv + 1 + ts.length) 0
+  | _ =>
+    simp only [Bool.or_self, Bool.and_false]
+    refine denote_miss_const true false true (loadSextNext I h nv ip st t a) false
+      (fun e he => by cases e <;> first | (simp [loadSextNext]; done) | cases he) ?_
+    first | rfl | trivial
 
 private theorem deferExtraNextFlat_eq {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym)
     {Γ : List Ty} {Δ : List (List Ty)}

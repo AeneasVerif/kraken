@@ -89,6 +89,11 @@ private def runCoreBatch (pinOf : Arch → MetaM Name) (kind? : Option Name) (pr
     (cfg : ExecConfig) : MetaM (Array (ExecResult × Expr)) := do
   let ((pol, fuel, jobs), env, proc) :=
     (← resolveExecOpts cfg, (← getEnv).setExporting false, ← instantiateMVars proc)
+  if Lean.debug.skipKernelTC.get (← getOptions) then
+    throwError "attest: refusing to run with `debug.skipKernelTC` enabled"
+  let tl := env.header.trustLevel
+  if tl != 0 && tl != 1024 && tl != 1025 then
+    throwError "attest: refusing to run with unexpected trustLevel ({tl})"
   let mut sess ← ensureStd3ClosedOfTypeIn default proc (mkConst ``NativeProc)
   let mkP c := mkApp (mkConst c) proc; let (unit, abiE, fnE, domE) :=
     (mkP ``NativeProc.unit, mkP ``NativeProc.abi, mkP ``NativeProc.fn, mkP ``NativeProc.dom)
