@@ -39,7 +39,7 @@ connection linking `Kraken.RISCV.CT` (`ByteIsConstantTimeAt`, `byteStepCT`,
 set_option autoImplicit false
 set_option maxRecDepth 200000
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines
 
@@ -57,7 +57,7 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd
 /-! ## 1. Hardware Auxiliary Invariants & Lockstep Helpers -/
 
 /-- Pipeline bare-M-mode `Ex` control invariant required by `coreBusStep_pubStateEq_lockstep`. -/
-def ExBareInv (s : CoreBridge.CoreWithRams) : Prop :=
+@[expose] def ExBareInv (s : CoreBridge.CoreWithRams) : Prop :=
   let ex := (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).ex
   ex.valid = 1#1 →
     ex.ctrl.mem.isCsr = 0#1 ∧ ex.ctrl.memMgmt = 0#1 ∧
@@ -87,7 +87,7 @@ theorem memBare_of_fullCoreInv {img : ByteArray} {baseAddr : BitVec 32}
 speculative shadow (`mem.valid = 1 ∧ mem.branchDo = 1`), behind a `mem` already at `ra`, or outside
 `img`, its `Ex`-stage effective memory address (on `memEn = 1`) and branch decision/target (on
 `branchCtrl ≠ inc`) agree across the two runs. -/
-def SpecExLeakAgree (img : ByteArray) (baseAddr ra : BitVec 32)
+@[expose] def SpecExLeakAgree (img : ByteArray) (baseAddr ra : BitVec 32)
     (s₁ s₂ : CoreBridge.CoreWithRams) : Prop :=
   let ex₁ := (StageRegs.PipeStagesStateRec.ofQ (cpuStages s₁.1)).ex
   let ex₂ := (StageRegs.PipeStagesStateRec.ofQ (cpuStages s₂.1)).ex
@@ -113,7 +113,7 @@ def SpecExLeakAgree (img : ByteArray) (baseAddr ra : BitVec 32)
 
 /-- Single-run sufficient condition for `SpecExLeakAgree`: any speculative or post-return `Ex`
 instruction is non-memory and non-branch (e.g., `nopPad16` or ALU ops). -/
-def SpecExCtSafe (img : ByteArray) (baseAddr ra : BitVec 32)
+@[expose] def SpecExCtSafe (img : ByteArray) (baseAddr ra : BitVec 32)
     (s : CoreBridge.CoreWithRams) : Prop :=
   let stg := StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)
   stg.ex.valid = 1#1 →
@@ -130,7 +130,7 @@ theorem specExLeakAgree_of_ctSafe {img : ByteArray} {baseAddr ra : BitVec 32}
 
 /-- Public Moore-output equivalence on idle `DebugAclkState` (excludes secret-latched
 `plugin.busReadDataReg`). -/
-def DebugMoorePubEq (d₁ d₂ : Debug.DebugAclkState.interp) : Prop :=
+@[expose] def DebugMoorePubEq (d₁ d₂ : Debug.DebugAclkState.interp) : Prop :=
   d₁.1.1 = d₂.1.1 ∧
   d₁.1.2.2.2.2.2.2.2.2.2.2.2.1 = 0#1 ∧
   d₂.1.2.2.2.2.2.2.2.2.2.2.2.1 = 0#1 ∧
@@ -942,7 +942,7 @@ private theorem not_memOp_of_no_accessStart [Kraken.Labels]
     · exact False.elim hs
     · rename_i hnal; simp only [hnal, Bool.false_eq_true, ↓reduceIte] at hn
       rw [accessStartCt?_req_write] at hn; cases hn
-  cases op <;> simp only [Operation.ctClass]
+  cases op <;> dsimp only [Operation.ctClass]
   all_goals first
     | trivial
     | (dsimp only [Operation.interp, MemExpr.eval, Config.rv32im, Config.bits, Xlen.bits]

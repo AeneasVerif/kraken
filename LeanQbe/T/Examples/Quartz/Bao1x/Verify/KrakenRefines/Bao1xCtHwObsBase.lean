@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.ChipTraceSpec
 import LeanQbe.T.Examples.Quartz.Elab.Notation
 meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 
-@[expose] public section
+public section
 
 /-!
 # Bao1x Hardware Timing Observations, Public Microarchitectural State & Unit Data-Independence
@@ -83,6 +83,7 @@ structure CoreTimingObs where
 /-- Extract `CoreTimingObs` from start-of-cycle `CpuAclkState` and `VexCoreOut`.
 AXI4 DBus address/strobe/size/len/last fields are gated by their respective channel `valid` bit
 (matching AXI4 protocol semantics and excluding idle unlatched payload wires and `w.data`). -/
+@[expose]
 def coreTimingObsOfCoreOut (st : CpuAclkState.interp) (out : VexCoreOut.interp) : CoreTimingObs :=
   let awV := qget(out.dbusAxi.axiAw.valid)
   let wV  := qget(out.dbusAxi.axiW.valid)
@@ -128,7 +129,7 @@ structure ChipTimingObs where
   deriving DecidableEq, Repr
 
 /-- Extract `ChipTimingObs` from whole-chip Quartz output `Baochip1xOut`. -/
-def chipTimingObsOfChipOut (out : Baochip1xOut.interp) : ChipTimingObs :=
+@[expose] def chipTimingObsOfChipOut (out : Baochip1xOut.interp) : ChipTimingObs :=
   let awV := qget(out.m2Aw.valid)
   let wV  := qget(out.m2W.valid)
   let arV := qget(out.m2Ar.valid)
@@ -150,7 +151,7 @@ def chipTimingObsOfChipOut (out : Baochip1xOut.interp) : ChipTimingObs :=
 
 /-- Extract `ChipTimingObs` directly from the packed `2,319`-bit connected silicon primary output
 `SiliconOut`. -/
-def chipTimingObsOfSiliconOut (out2319 : BitVec 2319) : ChipTimingObs :=
+@[expose] def chipTimingObsOfSiliconOut (out2319 : BitVec 2319) : ChipTimingObs :=
   let _s  := SiliconOut.unpack out2319
   let awV := qget(_s.m2Aw.valid)
   let wV  := qget(_s.m2W.valid)
@@ -179,13 +180,14 @@ theorem chipTimingObsOfSiliconOut_projSiliconOut (out : Baochip1xOut.interp) :
   rfl
 
 /-- Cycle-by-cycle `CoreTimingObs` trace over cycles `0 .. k - 1`. -/
+@[expose]
 def coreTimingTrace (stTrace : Nat → CpuAclkState.interp) (outTrace : Nat → VexCoreOut.interp)
     (k : Nat) : List CoreTimingObs :=
   (List.range k).map fun t => coreTimingObsOfCoreOut (stTrace t) (outTrace t)
 
 /-- Cycle-by-cycle `ChipTimingObs` trace of closed-loop `qBaochip1xSiliconWrap`
 over `0 .. k - 1`. -/
-def quartzChipTimingTrace (q0 : Baochip1xState.interp)
+@[expose] def quartzChipTimingTrace (q0 : Baochip1xState.interp)
     (inputs : Nat → Baochip1xSiliconWrapIn.interp)
     (ramTrace : Nat → ChipRams18) (envTrace : Nat → Bao1xBusEnvState) (k : Nat) :
     List ChipTimingObs :=
@@ -194,7 +196,7 @@ def quartzChipTimingTrace (q0 : Baochip1xState.interp)
 
 /-- Cycle-by-cycle `ChipTimingObs` trace of any closed-loop silicon netlist `siliconStep` over
 `0 .. k - 1`. -/
-def siliconChipTimingTrace
+@[expose] def siliconChipTimingTrace
     (siliconStep : BitVec Baochip1xState.size → Baochip1xSiliconWrapIn.interp →
                    BitVec Baochip1xState.size × BitVec 2319)
     (a0 : BitVec Baochip1xState.size) (inputs : Nat → Baochip1xSiliconWrapIn.interp)
@@ -249,7 +251,7 @@ theorem siliconChipTimingTrace_of_cert {tcbProp : Prop}
 
 /-- Public partition of `RegFileState` (`bootX0Clr`, `wbBuf.{valid, address}` — excludes
 `regFile` 1,024 FF and `wbBuf.data` 32 FF). -/
-def RegFilePubEq (rf₁ rf₂ : RegFile.RegFileState.interp) : Prop :=
+@[expose] def RegFilePubEq (rf₁ rf₂ : RegFile.RegFileState.interp) : Prop :=
   let r₁ := RegFile.RegFileStateRec.ofQ rf₁
   let r₂ := RegFile.RegFileStateRec.ofQ rf₂
   r₁.bootX0Clr = r₂.bootX0Clr ∧
@@ -258,7 +260,7 @@ def RegFilePubEq (rf₁ rf₂ : RegFile.RegFileState.interp) : Prop :=
 
 /-- Public partition of `MulDivState` (**ONLY `div.divDone` and `div.counter`** — excludes
 345 of 352 FF: `div.{rs1,rs2,divResult,needRevert,accumulator}`, `mulStage1`, `mulWb`). -/
-def MulDivPubEq (md₁ md₂ : MulDiv.MulDivState.qtype.interp) : Prop :=
+@[expose] def MulDivPubEq (md₁ md₂ : MulDiv.MulDivState.qtype.interp) : Prop :=
   let d₁ := MulDiv.DivRegsState.ofQ md₁.1
   let d₂ := MulDiv.DivRegsState.ofQ md₂.1
   d₁.divDone = d₂.divDone ∧ d₁.counter = d₂.counter
@@ -266,7 +268,7 @@ def MulDivPubEq (md₁ md₂ : MulDiv.MulDivState.qtype.interp) : Prop :=
 /-- Public partition of `MmuState` (`itlb`, `dtlb`, `ptw.{state,portSortedOh,vpn1,vpn0,ptePpn1,
 ptePpn0,rsp.valid}` — excludes `ptw.rsp.{error,redo,pte}` which unconditionally latches WB load
 data!). -/
-def MmuPubEq (m₁ m₂ : Mmu.MmuState.qtype.interp) : Prop :=
+@[expose] def MmuPubEq (m₁ m₂ : Mmu.MmuState.qtype.interp) : Prop :=
   qget(m₁.itlb) = qget(m₂.itlb) ∧
   qget(m₁.dtlb) = qget(m₂.dtlb) ∧
   qget(m₁.ptw.state) = qget(m₂.ptw.state) ∧
@@ -285,7 +287,7 @@ def MmuPubEq (m₁ m₂ : Mmu.MmuState.qtype.interp) : Prop :=
 - `wb`: `valid`, `pc`, `inst`, `ctrl`, and effective memory address `rfData` when
   `wb.valid = 1#1 ∧ wb.ctrl.memEn = 1#1` (excludes `storeData` and non-memory `rfData`),
 - `ptwShare`: full `ptwShare`. -/
-def StageRegsPubEq (st₁ st₂ : StageRegs.PipeStagesState.interp) : Prop :=
+@[expose] def StageRegsPubEq (st₁ st₂ : StageRegs.PipeStagesState.interp) : Prop :=
   let s₁ := StageRegs.PipeStagesStateRec.ofQ st₁
   let s₂ := StageRegs.PipeStagesStateRec.ofQ st₂
   (s₁.ex.valid = s₂.ex.valid ∧ s₁.ex.pc = s₂.ex.pc ∧ s₁.ex.inst = s₂.ex.inst ∧
@@ -301,12 +303,12 @@ def StageRegsPubEq (st₁ st₂ : StageRegs.PipeStagesState.interp) : Prop :=
   s₁.ptwShare = s₂.ptwShare
 
 /-- Public partition of `DCacheStageBRec` (excludes `ways : QVec (BitVec 32) 4` — 128 FF!). -/
-def DCacheStageBPubEq (b₁ b₂ : DataCache.DCacheStageBRec) : Prop :=
+@[expose] def DCacheStageBPubEq (b₁ b₂ : DataCache.DCacheStageBRec) : Prop :=
   b₁.req = b₂.req ∧ b₁.tagErrs = b₂.tagErrs ∧ b₁.collisions = b₂.collisions ∧
   b₁.unaligned = b₂.unaligned ∧ b₁.waysHits = b₂.waysHits ∧ b₁.mask = b₂.mask
 
 /-- Public partition of `DCacheCtrlRec` (excludes `amoResultReg` — 32 FF!). -/
-def DCacheCtrlPubEq (c₁ c₂ : DataCache.DCacheCtrlRec) : Prop :=
+@[expose] def DCacheCtrlPubEq (c₁ c₂ : DataCache.DCacheCtrlRec) : Prop :=
   c₁.amoResultValid = c₂.amoResultValid ∧ c₁.flusherWaitDone = c₂.flusherWaitDone ∧
   c₁.flusherCounter = c₂.flusherCounter ∧ c₁.flusherStart = c₂.flusherStart ∧
   c₁.lrScReserved = c₂.lrScReserved ∧ c₁.memCmdSent = c₂.memCmdSent ∧
@@ -319,7 +321,7 @@ def DCacheCtrlPubEq (c₁ c₂ : DataCache.DCacheCtrlRec) : Prop :=
 - `stageA`: full `stageA` whenever `mem.valid = 1#1 ∧ mem.ctrl.wb.memEn = 1#1`,
 - `stageBMmu` & `DCacheStageBPubEq stageB`: whenever `(wb.valid = 1#1 ∧ wb.ctrl.memEn = 1#1)` or
   `ctrl.loaderValid = 1#1` (excluding `stageB.ways`!). -/
-def DataCachePubEq (st₁ _st₂ : StageRegs.PipeStagesState.interp)
+@[expose] def DataCachePubEq (st₁ _st₂ : StageRegs.PipeStagesState.interp)
     (dc₁ dc₂ : DataCache.DataCacheState.interp) : Prop :=
   let s₁ := StageRegs.PipeStagesStateRec.ofQ st₁
   let d₁ := DataCache.DataCacheStateRec.ofQ dc₁
@@ -331,13 +333,13 @@ def DataCachePubEq (st₁ _st₂ : StageRegs.PipeStagesState.interp)
   (s₁.wb.valid = 1#1 → s₁.wb.ctrl.memEn = 1#1 → DCacheStageBPubEq d₁.stageB d₂.stageB)
 
 /-- Public partition of `DbusCmdPayloadRec` (excludes `data : BitVec 32`!). -/
-def DbusCmdPayloadPubEq (p₁ p₂ : DbusAxi.DbusCmdPayloadRec) : Prop :=
+@[expose] def DbusCmdPayloadPubEq (p₁ p₂ : DbusAxi.DbusCmdPayloadRec) : Prop :=
   p₁.wr = p₂.wr ∧ p₁.address = p₂.address ∧ p₁.mask = p₂.mask ∧
   p₁.size = p₂.size ∧ p₁.last = p₂.last
 
 /-- Public partition of `DbusAxiState` (excludes `m2s.payload.data`, `s2m.payload.data`,
 `rsp.data`, and idle invalid stage payloads!). -/
-def DbusAxiPubEq (a₁ a₂ : DbusAxi.DbusAxiState.interp) : Prop :=
+@[expose] def DbusAxiPubEq (a₁ a₂ : DbusAxi.DbusAxiState.interp) : Prop :=
   let x₁ := DbusAxi.DbusAxiStateRec.ofQ a₁
   let x₂ := DbusAxi.DbusAxiStateRec.ofQ a₂
   x₁.m2s.valid = x₂.m2s.valid ∧
@@ -349,7 +351,7 @@ def DbusAxiPubEq (a₁ a₂ : DbusAxi.DbusAxiState.interp) : Prop :=
   x₁.rsp.valid = x₂.rsp.valid ∧ x₁.rsp.error = x₂.rsp.error
 
 /-- Public partition of `Bao1xBusEnvState` (excludes `extMem` data bytes and `rData`!). -/
-def BusEnvPubEq (env₁ env₂ : Bao1xBusEnvState) : Prop :=
+@[expose] def BusEnvPubEq (env₁ env₂ : Bao1xBusEnvState) : Prop :=
   env₁.codeMem = env₂.codeMem ∧
   env₁.burstActive = env₂.burstActive ∧
   (env₁.burstActive = true → env₁.burstAddr = env₂.burstAddr ∧ env₁.beatIdx = env₂.beatIdx) ∧
@@ -403,7 +405,7 @@ structure ChipPubStateEq (s₁ : Baochip1xState.interp × ChipRams18) (env₁ : 
 `icacheTags`, `dcacheTags`): when both executions issue the identical command to an identical
 public SRAM macro and hit `isRdwHazard`, both macros resolve `rdReg'` identically (trivially
 satisfied by any deterministic physical SRAM macro). -/
-def PublicSramRdwAgree (s₁' s₂' : CacheRams16) (cmd : CacheRams16Cmd) : Prop :=
+@[expose] def PublicSramRdwAgree (s₁' s₂' : CacheRams16) (cmd : CacheRams16Cmd) : Prop :=
   (∀ w : Fin 4, isRdwHazard (cmd.icacheBanks w) →
     (s₁'.icacheBanks w).rdReg = (s₂'.icacheBanks w).rdReg) ∧
   (∀ w : Fin 4, isRdwHazard (cmd.icacheTags w) →
@@ -414,7 +416,7 @@ def PublicSramRdwAgree (s₁' s₂' : CacheRams16) (cmd : CacheRams16Cmd) : Prop
 /-- Two `Ram1w1rsCmd` bundles are functionally identical for `SyncRamStep`:
 matching `wr_en`, matching `(wr_mask, wr_addr, wr_data)` whenever `wr_en = 1#1`, matching `rd_en`,
 and matching `rd_addr` whenever `rd_en = 1#1`. -/
-def RamCmdPubEq {a d m : Nat} (c₁ c₂ : (Ram1w1rsCmd a d m).interp) : Prop :=
+@[expose] def RamCmdPubEq {a d m : Nat} (c₁ c₂ : (Ram1w1rsCmd a d m).interp) : Prop :=
   ramWrEn (ramCmdWr c₁) = ramWrEn (ramCmdWr c₂) ∧
   (ramWrEn (ramCmdWr c₁) = 1#1 →
     ramWrMask (ramCmdWr c₁) = ramWrMask (ramCmdWr c₂) ∧
@@ -972,8 +974,9 @@ private theorem dcacheNext_ctrl_eval
     QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
     QExpr.btrue, QExpr.bfalse, QType.default, QType.defaultStruct]
-  simp only [↓reduceIte, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get,
-    QType.structGetAt, bv1_zero_and, show (0#1 != 0#1) = false by decide,
+  simp only [↓reduceIte]
+  dsimp only [QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QType.structGetAt]
+  simp only [↓reduceIte, bv1_zero_and, show (0#1 != 0#1) = false by decide,
     Bool.false_eq_true]
   exact ⟨trivial, trivial, trivial, trivial, rfl, rfl, rfl, rfl,
     by rcases bv1_cases lv1 with rfl | rfl <;> rfl, rfl, trivial⟩
@@ -1736,7 +1739,9 @@ theorem csrTrapNext_pubEq
         CsrTrap.CsrWbNextIn, CsrTrap.CsrWbNextInRec.qtype,
         QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
         QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QExpr.btrue, QExpr.bfalse]
-      simp only [↓reduceIte, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get,
+      simp only [↓reduceIte, Bool.false_eq_true]
+      dsimp only [QExpr.interp, QUnop.interp, QBinop.interp, QPath.get]
+      simp only [↓reduceIte,
         bv1_zero_and, bv1_and_zero, bv1_zero_or, bv1_or_zero,
         show (0#1 != 0#1) = false by decide, Bool.false_eq_true]; rfl
   exact hUnf exV exIsCsr wbDcE wdata₁ wdata₂ badAddr₁ badAddr₂ dcMmu₁ dcMmu₂ dcUna₁ dcUna₂
