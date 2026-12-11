@@ -140,7 +140,7 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 /-! ## 2. Shared Census & Execution Helpers -/
 
 private meta def countSubops (ks : Array StdKernelEntry) : List Nat :=
-  (List.range 10).map fun s =>
+  (List.range 11).map fun s =>
     ks.foldl (fun acc e => if e.desc.subop.toNat == s then acc + 1 else acc) 0
 
 private meta def countOpcode (pp : PackedProg) (op : UInt8) : Nat := Id.run do
@@ -282,14 +282,14 @@ private meta def runAVMEmpty (P : FastInterp.Prog) (entrySym : String) (args : L
 #guard
   let lratMod := fiPrepassPar (policyToInlPlan InlinePolicy.b5 lratBytesModule) lratBytesModule
   let ariscaMod := fiPrepassPar ariscaFiPlan ariscaFiMod
-  suiteParityOk lratMod 25 0 0 &&
-  suiteParityOk ariscaMod 38 0 0
+  suiteParityOk lratMod 24 0 0 &&
+  suiteParityOk ariscaMod 39 0 0
 
--- Kissat (`kissatFiPlan`): 2/2 Float64 (`subop 8`), 172+ op 130!
+-- Kissat (`kissatFiPlan`): 2/2 Float64 (`subop 8`), 357/357 op 130!
 #guard
-  suiteParityOk (fiPrepassPar kissatFiPlan kissatFiMod) 172 2 0
+  suiteParityOk (fiPrepassPar kissatFiPlan kissatFiMod) 357 2 0
 
--- Bitblast (`stageBvMod`) & Cec (`stageCecMod`): 2/2 Float64 (`subop 8`), 186+ op 130 each!
+-- Bitblast (`stageBvMod`) & Cec (`stageCecMod`): 2/2 Float64 (`subop 8`), 344 & 354 op 130!
 #guard
   let bvMod : Module :=
     let kInl := LeanQbe.T.Examples.Kissat.Src.Full.kissatModule.inlinePlan
@@ -306,7 +306,7 @@ private meta def runAVMEmpty (P : FastInterp.Prog) (entrySym : String) (args : L
   let cecMod : Module :=
     let m0 := cecFiModOf LeanQbe.T.Examples.Cec.KissatLink.cecPlanLinkedMod
     fiPrepassPar (policyToInlPlan (InlinePolicy.const 40) m0) m0
-  suiteParityOk bvMod 186 2 0 &&
-  suiteParityOk cecMod 186 2 0
+  suiteParityOk bvMod 344 2 0 &&
+  suiteParityOk cecMod 354 2 0
 
 end LeanQbeTest.T.FastInterp.RB64KernelParityTest

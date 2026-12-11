@@ -274,7 +274,7 @@ def optProgPar (P : Prog) (truncSt4 : Bool := false)
       optStage3bPar nFns costs P2 slices3Fold prot wholeFn truncSt4 workers threshold
     let slices3 := stage3Elim.map (·.1)
     let maps3 := stage3Elim.map (·.2)
-    let P3 := packSlicesZero P.fnNames P2.fns slices3
+    let P3 := Prog.copyStackMeta P (packSlicesZero P.fnNames P2.fns slices3 P.callTables)
     let certs := optStageCertPar P costs rawSlices hRaw hSlice slices3 maps1 maps2 maps3
       workers threshold
     if checkProgOpt P P3 certs then P3 else P

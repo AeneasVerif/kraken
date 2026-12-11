@@ -176,7 +176,7 @@ private def runMockFi (bs1 bs2 : List UInt8) (n : Nat) : Option (BitVec 64) :=
 
 /-! ## 4. Parametric Instantiation & `wrap5Fuel` / `wrap6` Combinator Smoke Checks -/
 
-theorem check_pkg_smoke (P : KissatDualPkg)
+theorem check_pkg_smoke (P : KissatDualPkg) [ModuleNoStackAlloc P.toKissatUnsatPkg.mod]
     (hEntry : P.entryFn = "kissat_solve_bytes") (hExt : P.mod.externs = [])
     (hEx : P.mod.exits = []) (hFresh : "kissat_solve_fi" ∉ P.mod.names)
     (bs1 bs2 : List UInt8) (n : Nat) (hfit : bs1.length + bs2.length + n < 2 ^ 64) :

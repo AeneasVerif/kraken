@@ -766,21 +766,22 @@ def stageCecMod : Module :=
         compile_frontend_lean = """  let R ← match LeanQbe.T.FastInterp.QbeToRB64.compileModulePar M with
     | .ok r => pure r
     | .error e => throw (IO.userError s!"rb64 compile {name} failed: {reprStr e}")
-  let (P0, wStats) ← match LeanQbe.T.FastInterp.RB64.lowerParWithStats R with
-    | .ok p => pure p
-    | .error e => throw (IO.userError s!"rb64 lower {name} failed: {reprStr e}")
+  let Rsa := LeanQbe.T.FastInterp.RB64.slotAllocPar R
+  let Ropt := LeanQbe.T.FastInterp.RB64.optProgPar Rsa true LeanQbe.T.FastInterp.RB64.fiKernelProt
+  let P := Ropt.toFI
   let rb64Extra :=
     ",\\"rb64_insns\\":" ++ toString R.code.size ++
     ",\\"rb64_priv_ok\\":true" ++
-    ",\\"rb64_win_w2\\":" ++ toString wStats.w2 ++
+    ",\\"rb64_win_w2\\":0" ++
     ",\\"rb64_win_w2p\\":0" ++
     ",\\"rb64_win_w2pp\\":0" ++
-    ",\\"rb64_win_w3\\":" ++ toString wStats.w3 ++
-    ",\\"rb64_win_w4\\":" ++ toString wStats.w4"""
+    ",\\"rb64_win_w3\\":0" ++
+    ",\\"rb64_win_w4\\":0" """
     else:
         compile_frontend_lean = """  let P0 ← match compilePar M with
     | .ok p => pure p
     | .error e => throw (IO.userError s!"compile {name} failed: {reprStr e}")
+  let P := fusePar (slotAllocPar P0)
   let rb64Extra := "" """
 
     uniq_imports = "\n".join(dict.fromkeys(imports))
@@ -909,7 +910,6 @@ def scanWordCensus (w : ByteArray) : WordCensus := Id.run do
 
 def emitOne (name : String) (M : Module) (entrySym : String) (outPath : String) : IO String := do
 {compile_frontend_lean}
-  let P := fusePar (slotAllocPar P0)
   let pp := packProg P
   if !(checkPacked P pp) then
     throw (IO.userError s!"checkPacked validation failed on {{name}}")

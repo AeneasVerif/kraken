@@ -299,7 +299,7 @@ public theorem kissat_solve_fi_base0_dual_wp (P : KissatDualPkg)
 
 /-- Level-A operational determinism corollary at base-0 for any closed `P : KissatUnsatPkg`:
 `detOutcome` satisfies `KissatFiBase0Post` and terminates in finite fuel. -/
-public theorem kissat_solve_fi_base0_detOutcome (P : KissatUnsatPkg)
+public theorem kissat_solve_fi_base0_detOutcome (P : KissatUnsatPkg) [ModuleNoStackAlloc P.mod]
     (hEntry : P.entryFn = "kissat_solve_bytes") (hExt : P.mod.externs = [])
     (hEx : P.mod.exits = []) (hFresh : "kissat_solve_fi" ∉ P.mod.names)
     (bs1 bs2 : List UInt8) (n : Nat) (hfit : bs1.length + bs2.length + n < 2 ^ 64) :
@@ -308,14 +308,17 @@ public theorem kissat_solve_fi_base0_detOutcome (P : KissatUnsatPkg)
     KissatFiBase0Post bs1 bs2 n out.1.1 out.2 ∧
       ∃ fuel, interpFn (kissatFiModOf P) fuel kissat_solve_fi
         (fiCanonArgs bs1.length bs2.length n) ((fiInitBytes bs1 bs2 n).At 0#64) =
-        .ok out.1 out.2 :=
-  detOutcome_spec (kissatFiModOf_moduleOk P hEntry hEx hFresh) hExt
+        .ok out.1 out.2 := by
+  haveI : ModuleNoStackAlloc (kissatFiModOf P) :=
+    linkEntry_noStackAlloc kissat_solve_fi kissatSolveBytesExtern (by t_kernel_rfl)
+  exact detOutcome_spec (kissatFiModOf_moduleOk P hEntry hEx hFresh) hExt
     (kissatFiModOf_entry_mem P)
     (linkEntryEnv_entry (kissatFiSpec_of_base0 bs1 bs2 n hfit))
 
 /-- Level-A dual SAT+UNSAT operational determinism corollary at base-0 for any closed
 `P : KissatDualPkg`. -/
 public theorem kissat_solve_fi_base0_dual_detOutcome (P : KissatDualPkg)
+    [ModuleNoStackAlloc P.toKissatUnsatPkg.mod]
     (hEntry : P.entryFn = "kissat_solve_bytes") (hExt : P.mod.externs = [])
     (hEx : P.mod.exits = []) (hFresh : "kissat_solve_fi" ∉ P.mod.names)
     (bs1 bs2 : List UInt8) (n : Nat) (hfit : bs1.length + bs2.length + n < 2 ^ 64) :
@@ -324,8 +327,10 @@ public theorem kissat_solve_fi_base0_dual_detOutcome (P : KissatDualPkg)
     KissatFiBase0DualPost bs1 bs2 n out.1.1 out.2 ∧
       ∃ fuel, interpFn (kissatFiModOfDual P) fuel kissat_solve_fi
         (fiCanonArgs bs1.length bs2.length n) ((fiInitBytes bs1 bs2 n).At 0#64) =
-        .ok out.1 out.2 :=
-  detOutcome_spec (kissatFiModOfDual_moduleOk P hEntry hEx hFresh) hExt
+        .ok out.1 out.2 := by
+  haveI : ModuleNoStackAlloc (kissatFiModOfDual P) :=
+    linkEntry_noStackAlloc kissat_solve_fi kissatSolveBytesExtern (by t_kernel_rfl)
+  exact detOutcome_spec (kissatFiModOfDual_moduleOk P hEntry hEx hFresh) hExt
     (kissatFiModOf_entry_mem P.toKissatUnsatPkg)
     (linkEntryEnv_entry (kissatFiDualSpec_of_base0 bs1 bs2 n hfit))
 

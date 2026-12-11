@@ -291,6 +291,10 @@ public inductive StepBs where
     let f' := AVM.frameSet s.frame i vi
     let pc' := if vi < AVM.frameGet f' lim then tgt.toNat else s.pc + 1
     .next { s with pc := pc', frame := f' }
+  | .stackAddr dst off =>
+    .next { s with
+      pc := s.pc + 1
+      frame := AVM.frameSet s.frame dst (P.evalSp s.pc (s.stk.map (·.pc)) + off.toUInt64) }
 
 @[expose] public def countStepsBs (P : Prog) :
     Nat → StateBs → Nat → Option (List UInt64 × List UInt8 × Nat)
@@ -424,6 +428,7 @@ private theorem dstepBs_next {P : Prog} {d : Descr} {s s' : StateBs}
   · split at h
     · cases h
     · next v hv => cases h; simp [memLoadBs_eq hv]
+  · cases h; rfl
   · cases h; rfl
 
 private theorem dstepBs_done {P : Prog} {d : Descr} {s : StateBs}

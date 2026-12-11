@@ -11,7 +11,9 @@ public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.Notation
 public import LeanQbe.T.Examples.Cec.FrontDoor.Link
 public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.FullNv
+import LeanQbe.T.Examples.Native.CecProc
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
+import LeanQbe.T.Det.FlatInterpDet
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.BytesUnaligned
@@ -641,6 +643,26 @@ public theorem cecFdMod_ok : ModuleOk cecFdEnv cecFdMod :=
 public theorem cecFdUnit_externs : cecFdUnit.mod.externs = [] := rfl
 /-- `cecFdUnit` has zero exits. -/
 public theorem cecFdUnit_exits : cecFdUnit.mod.exits = [] := rfl
+
+private theorem cecFdMod_noStackAlloc : cecFdMod.noStackAlloc = true := by
+  have hPlan : LeanQbe.T.Examples.Cec.KissatLink.cecPlanLinkedMod.noStackAlloc = true :=
+    (inferInstance :
+      ModuleNoStackAlloc LeanQbe.T.Examples.Cec.KissatLink.cecPlanLinkedMod).noStackAlloc
+  have hPair : cecFrontDoorPairModule.noStackAlloc = true :=
+    (ModuleNoStackAlloc.of_opsDet (Module.opsDet_of_exprOpsDet
+      (fun fn hfn => cecFrontDoorPair_moduleOk.wf_mem hfn) (by t_kernel_rfl))).noStackAlloc
+  have hWrap : cecFdWrapMod.noStackAlloc = true :=
+    (ModuleNoStackAlloc.of_opsDet (Module.opsDet_of_exprOpsDet
+      (fun fn hfn => cecFdWrap_moduleOk.wf_mem hfn) (by t_kernel_rfl))).noStackAlloc
+  simp only [cecFdMod, cecFrontDoorLinkedMod, Module.link,
+    Module.noStackAlloc, List.all_append, Bool.and_eq_true]
+  exact ⟨⟨hPlan, hPair⟩, hWrap⟩
+
+/-- `cecFdMod` contains no `Expr.stackalloc` nodes (`<= std3`). -/
+public instance : ModuleNoStackAlloc cecFdMod := ⟨cecFdMod_noStackAlloc⟩
+
+/-- `cecFdUnit.mod` contains no `Expr.stackalloc` nodes (`<= std3`). -/
+public instance : ModuleNoStackAlloc cecFdUnit.mod := ⟨cecFdMod_noStackAlloc⟩
 /-- Exact fn count (`541`). -/
 public theorem cecFdMod_fns_length : cecFdUnit.mod.fns.length = 541 := by
   simp only [cecFdUnit, cecFdMod, Module.link, cecFrontDoorLinkedMod_fns_length, cecFdWrapMod,
@@ -739,6 +761,10 @@ public theorem cecFdProc_sound (workCap : Nat := cecFdWorkCapDefault) :
 @[expose] public def cecFdProc (workCap : Nat := cecFdWorkCapDefault) : NativeProc :=
   ⟨cecFdUnit, "cec_fd_check_bytes", cecFdAbi workCap, cecFdDom workCap, cecFdPost,
     cecFd_callSpec workCap⟩
+
+/-- `(cecFdProc workCap).unit.mod` contains no `Expr.stackalloc` nodes (`<= std3`). -/
+public instance (workCap : Nat) : ModuleNoStackAlloc (cecFdProc workCap).unit.mod :=
+  ⟨cecFdMod_noStackAlloc⟩
 
 /-- Convenience `NativeProc` pre-configured with `1 MiB` Kitten-enabled scratch capacity. -/
 @[expose] public def cecFdProcKitten : NativeProc := cecFdProc cecFdWorkCapKitten

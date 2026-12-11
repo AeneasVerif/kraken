@@ -20,6 +20,8 @@ LeanQbe.T.FastInterp.RB64.SlotAllocLemmas LeanQbe.T.FastInterp.RB64.slotAlloc_wf
 LeanQbe.T.FastInterp.RB64.SlotAllocLemmas LeanQbe.T.FastInterp.RB64.slotAlloc_closed
 LeanQbe.T.FastInterp.RB64.SlotAllocLemmas LeanQbe.T.FastInterp.RB64.slotAlloc_fn_spec
 LeanQbe.T.FastInterp.RB64.SlotAllocLemmas LeanQbe.T.FastInterp.RB64.slotAlloc_findFn
+LeanQbe.T.FastInterp.RB64.SlotAllocLemmas LeanQbe.T.FastInterp.RB64.slotAlloc_callTables
+LeanQbe.T.FastInterp.RB64.SlotAllocLemmas LeanQbe.T.FastInterp.RB64.slotAlloc_sameStackMeta
 LeanQbe.T.FastInterp.RB64.SlotAllocLemmas LeanQbe.T.FastInterp.RB64.slotAlloc_sound
 LeanQbe.T.FastInterp.RB64.BlockOptLemmas LeanQbe.T.FastInterp.RB64.checkProgOpt_wf
 LeanQbe.T.FastInterp.RB64.BlockOptLemmas LeanQbe.T.FastInterp.RB64.checkProgOpt_closed
@@ -30,6 +32,8 @@ LeanQbe.T.FastInterp.RB64.BlockOptLemmas LeanQbe.T.FastInterp.RB64.optProg_wf
 LeanQbe.T.FastInterp.RB64.BlockOptLemmas LeanQbe.T.FastInterp.RB64.optProg_closed
 LeanQbe.T.FastInterp.RB64.BlockOptLemmas LeanQbe.T.FastInterp.RB64.optProg_fn_spec
 LeanQbe.T.FastInterp.RB64.BlockOptLemmas LeanQbe.T.FastInterp.RB64.optProg_findFn
+LeanQbe.T.FastInterp.RB64.BlockOptLemmas LeanQbe.T.FastInterp.RB64.optProg_callTables
+LeanQbe.T.FastInterp.RB64.BlockOptLemmas LeanQbe.T.FastInterp.RB64.optProg_sameStackMeta
 LeanQbe.T.FastInterp.RB64.BlockOptLemmas LeanQbe.T.FastInterp.RB64.optProg_sound
 LeanQbe.T.FastInterp.RB64.EmitLemmas LeanQbe.T.FastInterp.RB64.emitOp_sound
 LeanQbe.T.FastInterp.RB64.EmitLemmasMemRet LeanQbe.T.FastInterp.RB64.emitLoad_sound
@@ -38,6 +42,7 @@ LeanQbe.T.FastInterp.RB64.EmitLemmasMemRet LeanQbe.T.FastInterp.RB64.emitRet_sou
 LeanQbe.T.FastInterp.RB64.EmitLemmas LeanQbe.T.FastInterp.RB64.emitSoundBundle
 LeanQbe.T.FastInterp.RB64.WfLemmas LeanQbe.T.FastInterp.RB64.reqSlots_lt_of_compile
 LeanQbe.T.FastInterp.RB64.WfLemmas LeanQbe.T.FastInterp.RB64.compileModule_wf
+LeanQbe.T.FastInterp.RB64.CompileLemmas LeanQbe.T.FastInterp.RB64.compileFlat_eq_compileModule
 LeanQbe.T.FastInterp.RB64.CompileLemmas LeanQbe.T.FastInterp.RB64.compileModule_sound_of_bundle
 LeanQbe.T.FastInterp.RB64.CompileLemmas LeanQbe.T.FastInterp.RB64.compileModule_sound_of
 LeanQbe.T.FastInterp.RB64.E2ELemmas LeanQbe.T.FastInterp.RB64.compileModule_sound
@@ -45,7 +50,10 @@ LeanQbe.T.FastInterp.RB64.E2ELemmas LeanQbe.T.FastInterp.RB64.compileModuleToLIR
 LeanQbe.T.FastInterp.RB64.E2ELemmas LeanQbe.T.FastInterp.RB64.qbe_to_fusedLir_rb64_verifiedModProp
 LeanQbe.T.FastInterp.RB64.E2ELemmas LeanQbe.T.FastInterp.RB64.qbe_to_fusedLir_rb64_sound
 LeanQbe.T.FastInterp.RB64.E2ELemmas LeanQbe.T.FastInterp.RB64.rb64_to_fusedLir_sound
+LeanQbe.T.FastInterp.RB64.E2ELemmas LeanQbe.T.FastInterp.RB64.rb64_to_optRB64_toFI_sound
 LeanQbe.T.FastInterp.Entry LeanQbe.T.FastInterp.VerifiedModProp.ofRB64Split
+LeanQbe.T.FastInterp.Entry LeanQbe.T.FastInterp.VerifiedModProp.ofRB64Prog
+LeanQbe.T.FastInterp.Entry LeanQbe.T.FastInterp.VerifiedModProp.ofRB64Opt
 LeanQbe.T.FastInterp.Entry LeanQbe.T.FastInterp.VerifiedModProp.ofRB64
 LeanQbe.T.FastInterp.Entry LeanQbe.T.FastInterp.VerifiedProg.ofVerifiedModProp
 LeanQbe.T.FastInterp.Entry LeanQbe.T.FastInterp.VerifiedProg.ofRB64

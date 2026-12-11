@@ -747,7 +747,11 @@ def extM_mov : Option Instr → Option (Slot × Slot)
 def extM_movI : Option Instr → Option (Slot × UInt64)
   | some (.movI d imm) => some (d, imm) | _ => none
 def extM_cmpUgt : Option Instr → Option (Slot × Slot × Slot × UInt8)
-  | some (.cmp o d a b sh) => if o == 4 then some (d, a, b, sh) else none | _ => none
+  | some (.cmp o d a b sh) =>
+    if o == 4 then some (d, a, b, sh)
+    else if o == 2 then some (d, b, a, sh)
+    else none
+  | _ => none
 def extM_select : Option Instr → Option (Slot × Slot × Slot × Slot)
   | some (.select d c a b) => some (d, c, a, b) | _ => none
 def extM_jeq : Option Instr → Option (Slot × Slot × UInt32)
@@ -1063,11 +1067,17 @@ private theorem extM_movI_eq {o : Option Instr} {d : Slot} {imm : UInt64}
   cases o with | none => cases h | some ins => cases ins <;> first | (cases h; rfl) | cases h
 
 private theorem extM_cmpUgt_eq {o : Option Instr} {d a b : Slot} {sh : UInt8}
-    (h : extM_cmpUgt o = some (d, a, b, sh)) : o = some (.cmp 4 d a b sh) := by
+    (h : extM_cmpUgt o = some (d, a, b, sh)) :
+    o = some (.cmp 4 d a b sh) ∨ o = some (.cmp 2 d b a sh) := by
   cases o with | none => cases h | some ins =>
     cases ins <;> dsimp only [extM_cmpUgt] at h <;> try cases h
-    split at h; · rename_i hc; cases h; rw [beq_iff_eq.mp hc]
-    · cases h
+    rename_i op _ _ _ _
+    by_cases h4 : (op == 4) = true
+    · simp only [h4, ↓reduceIte] at h; cases h; exact Or.inl (by rw [beq_iff_eq.mp h4])
+    · simp only [h4] at h
+      by_cases h2 : (op == 2) = true
+      · simp only [h2, ↓reduceIte] at h; cases h; exact Or.inr (by rw [beq_iff_eq.mp h2])
+      · simp only [h2] at h; cases h
 
 private theorem extM_select_eq {o : Option Instr} {d c a b : Slot}
     (h : extM_select o = some (d, c, a, b)) : o = some (.select d c a b) := by
@@ -1334,7 +1344,8 @@ public theorem checkIndU32MaxSkipAt_spec {fn : FnInfo} {slice : Array Instr}
       slice[offStart + 1]? = some (.jeq ja jb skipPc) ∧
       slice[offStart + 2]? = some (.lshrI d.sTmp d.sTmp d.sh) ∧
       slice[offStart + 3]? = some (.ld4x d.sTmp d.sTbl d.sTmp 0 0xffffffff) ∧
-      slice[offStart + 4]? = some (.cmp 4 d.sCmp d.sTmp d.sMax shCmp) ∧
+      (slice[offStart + 4]? = some (.cmp 4 d.sCmp d.sTmp d.sMax shCmp) ∨
+       slice[offStart + 4]? = some (.cmp 2 d.sCmp d.sMax d.sTmp shCmp)) ∧
       slice[offStart + 5]? = some (.select d.sMax d.sCmp d.sTmp d.sMax) ∧
       extM_tail slice (offStart + 6) = some (d.sIdx, d.sLim, backPc, d.idx32, d.exitOff) ∧
       (liveIn.getD d.exitOff #[]).size = fn.numSlots.toNat ∧
@@ -1395,7 +1406,8 @@ public theorem checkIndU32MaxSkipAt_spec {fn : FnInfo} {slice : Array Instr}
         slice[offStart' + 1]? = some (.jeq ja jb skipPc) ∧
         slice[offStart' + 2]? = some (.lshrI d.sTmp d.sTmp d.sh) ∧
         slice[offStart' + 3]? = some (.ld4x d.sTmp d.sTbl d.sTmp 0 0xffffffff) ∧
-        slice[offStart' + 4]? = some (.cmp 4 d.sCmp d.sTmp d.sMax shCmp) ∧
+        (slice[offStart' + 4]? = some (.cmp 4 d.sCmp d.sTmp d.sMax shCmp) ∨
+         slice[offStart' + 4]? = some (.cmp 2 d.sCmp d.sMax d.sTmp shCmp)) ∧
         slice[offStart' + 5]? = some (.select d.sMax d.sCmp d.sTmp d.sMax) ∧
         extM_tail slice (offStart' + 6) = some (d.sIdx, d.sLim, backPc, d.idx32, d.exitOff) ∧
         (liveIn.getD d.exitOff #[]).size = fn.numSlots.toNat ∧
@@ -1467,7 +1479,8 @@ public theorem checkIndU32MaxGuardAt_spec {fn : FnInfo} {slice : Array Instr}
       slice[st + 4]? = some (.jmp skipPc) ∧
       slice[st + 5]? = some (.lshrI d.sTmp d.sTmp d.sh) ∧
       slice[st + 6]? = some (.ld4x d.sTmp d.sTbl d.sTmp 0 0xffffffff) ∧
-      slice[st + 7]? = some (.cmp 4 d.sCmp d.sTmp d.sMax shCmp) ∧
+      (slice[st + 7]? = some (.cmp 4 d.sCmp d.sTmp d.sMax shCmp) ∨
+       slice[st + 7]? = some (.cmp 2 d.sCmp d.sMax d.sTmp shCmp)) ∧
       slice[st + 8]? = some (.select d.sBest d.sCmp d.sIdx d.sBest) ∧
       slice[st + 9]? = some (.select d.sMax d.sCmp d.sTmp d.sMax) ∧
       extM_tail slice (st + 10) = some (d.sIdx, d.sLim, backPc, d.idx32, d.exitOff) ∧
