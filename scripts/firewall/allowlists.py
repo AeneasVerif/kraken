@@ -419,18 +419,20 @@ J1_NATIVE_DECIDE_ALLOWLIST: frozenset[str] = frozenset(
 # Pedagogical baseline directory excluded from verified Tier-1 `WordLoopExec` import check.
 J1_PEDAGOGICAL_BASELINE_DIRS: tuple[str, ...] = ("examples/wordloop",)
 # Legacy/frozen Tier-0 subtrees excluded from [J1-b] token scanning.
+# Note: `Kraken/RISCV/` and shared `Kraken/*.lean` are scanned continuously!
 J1_TOKEN_SCAN_EXCLUDED_PREFIXES: tuple[str, ...] = (
-    "Kraken/",
+    "Kraken/AArch64/",
+    "Kraken/X64/",
     "LeanQbe/Bedrock2/",
 )
 J1_TOKEN_SCAN_EXCLUDED_FILES: frozenset[str] = frozenset(
     {
         "Kraken.lean",
         "KrakenAArch64.lean",
-        "KrakenRISCV.lean",
         "KrakenRunnerX64.lean",
         "KrakenRunnerAArch64.lean",
-        "KrakenRunnerRISCV.lean",
+        # Standalone `bv_decide` tactic-ergonomics test suite (never imported by `KrakenRISCV`).
+        "Kraken/RISCV/TacticsTests.lean",
         "Att2Intel.lean",
         "Bedrock2C.lean",
         "LeanQbeBedrock2.lean",

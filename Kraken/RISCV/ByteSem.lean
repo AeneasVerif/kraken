@@ -6,7 +6,7 @@ public import Kraken.RISCV.Semantics
 public import Kraken.OmniSemantics
 public import Kraken.Separation
 public import Kraken.SeparationMem
-import all Kraken.Mem
+import Kraken.Mem
 
 @[expose] public section
 
@@ -434,115 +434,6 @@ theorem byte_eventually_sound_at_ra {cfg : Config} {img : ByteArray}
 
 /-! ## 4. Disjoint-Memory One-Step Locality (`byteStep1_frame_mem`) -/
 
-private theorem mapM_id_congr {α : Type} {f g : Nat → Option α} :
-    ∀ {xs : List Nat} {ys : List α},
-      (xs.map f).mapM id = some ys →
-      (∀ x ∈ xs, ∀ v, f x = some v → g x = some v) →
-      (xs.map g).mapM id = some ys
-  | [], _, hf, _ => hf
-  | x :: xs, _, hf, hfg => by
-    simp only [List.map_cons, List.mapM_cons, id_eq, Option.bind_eq_bind] at hf ⊢
-    cases hfx : f x with
-    | none => rw [hfx] at hf; cases hf
-    | some v =>
-      rw [hfx] at hf
-      rw [hfg x List.mem_cons_self v hfx]
-      simp only [Option.bind_some] at hf ⊢
-      cases hrest : (xs.map f).mapM id with
-      | none => rw [hrest] at hf; cases hf
-      | some vs =>
-        rw [hrest] at hf
-        rw [mapM_id_congr hrest (fun y hy => hfg y (List.mem_cons_of_mem _ hy))]
-        exact hf
-
-private theorem mem_of_mapM_id_some {α : Type} {f : Nat → Option α} :
-    ∀ {xs : List Nat} {ys : List α},
-      (xs.map f).mapM id = some ys → ∀ {x : Nat}, x ∈ xs → ∃ v, f x = some v
-  | [], _, _, _, hx => nomatch hx
-  | y :: ys, _, hf, x, hx => by
-    simp only [List.map_cons, List.mapM_cons, id_eq, Option.bind_eq_bind] at hf
-    cases hfy : f y with
-    | none => rw [hfy] at hf; cases hf
-    | some v =>
-      rw [hfy] at hf
-      simp only [Option.bind_some] at hf
-      cases hrest : (ys.map f).mapM id with
-      | none => rw [hrest] at hf; cases hf
-      | some vs =>
-        rcases List.mem_cons.mp hx with rfl | hx'
-        · exact ⟨v, hfy⟩
-        · exact mem_of_mapM_id_some hrest hx'
-
-private theorem loadBytes_union_of_some {w : Nat} {d h : Mem w} {addr : BitVec w} {n : Nat}
-    {bs : List UInt8} (hdisj : d.inter h = ∅) (hload : Mem.loadBytes d addr n = some bs) :
-    Mem.loadBytes (d.union h) addr n = some bs := by
-  unfold Mem.loadBytes at hload ⊢
-  exact mapM_id_congr hload (fun _ _ _ hg => get_union_l_disjoint d h _ _ hdisj hg)
-
-private theorem loadInt_union_of_some {w : Nat} {d h : Mem w} {addr : BitVec w} {n : Nat}
-    {i : Int} (hdisj : d.inter h = ∅) (hload : Mem.loadInt d addr n = some i) :
-    Mem.loadInt (d.union h) addr n = some i := by
-  unfold Mem.loadInt at hload ⊢
-  cases hbs : Mem.loadBytes d addr n with
-  | none => rw [hbs] at hload; cases hload
-  | some bs =>
-    rw [hbs] at hload
-    rw [loadBytes_union_of_some hdisj hbs]
-    exact hload
-
-private theorem storeInt_frame_disjoint {w : Nat} {d h : Mem w} {addr : BitVec w} {n : Nat}
-    {i : Int} (v : Int) (hdisj : d.inter h = ∅) (hload : Mem.loadInt d addr n = some i) :
-    Mem.storeInt (d.union h) addr n v = (Mem.storeInt d addr n v).union h ∧
-    (Mem.storeInt d addr n v).inter h = ∅ := by
-  unfold Mem.loadInt at hload
-  cases hbs : Mem.loadBytes d addr n with
-  | none => rw [hbs] at hload; cases hload
-  | some bs =>
-    unfold Mem.storeInt Mem.storeBytes
-    let m : Mem w := (Int.toBytes n v).At addr
-    have hsub : ∀ k, k ∈ m → k ∈ d := by
-      intro k hk
-      rw [mem_At_iff, Int.toBytes_length] at hk
-      rcases hk with ⟨j, hj, rfl⟩
-      have hrange : j ∈ List.range n := List.mem_range.mpr hj
-      unfold Mem.loadBytes at hbs
-      obtain ⟨b, hb⟩ := mem_of_mapM_id_some hbs hrange
-      rw [get?_eq_getElem?] at hb
-      exact mem_iff_isSome_getElem?.mpr (by rw [hb]; rfl)
-    have hdisj_mh : m.inter h = ∅ := by
-      rw [eq_empty_iff_forall_not_mem]
-      intro k hk
-      rw [inter_eq, mem_inter_iff] at hk
-      have hd := eq_empty_iff_forall_not_mem.mp hdisj k
-      rw [inter_eq, mem_inter_iff] at hd
-      exact hd ⟨hsub k hk.1, hk.2⟩
-    have hdisj_dmh : (d.union m).inter h = ∅ := by
-      rw [eq_empty_iff_forall_not_mem]
-      intro k hk
-      rw [inter_eq, mem_inter_iff, union_eq, mem_union_iff] at hk
-      have hd := eq_empty_iff_forall_not_mem.mp hdisj k
-      rw [inter_eq, mem_inter_iff] at hd
-      rcases hk.1 with hkd | hkm
-      · exact hd ⟨hkd, hk.2⟩
-      · exact hd ⟨hsub k hkm, hk.2⟩
-    refine ⟨?_, hdisj_dmh⟩
-    apply ExtHashMap.ext_getElem?
-    intro k
-    simp only [union_eq, getElem?_union]
-    cases hm : m[k]? with
-    | none =>
-      cases hh : h[k]? <;> rfl
-    | some x =>
-      cases hh : h[k]? with
-      | none => rfl
-      | some y =>
-        exfalso
-        have hkm : k ∈ m := mem_iff_isSome_getElem?.mpr (by rw [hm]; rfl)
-        have hkh : k ∈ h := mem_iff_isSome_getElem?.mpr (by rw [hh]; rfl)
-        have hno := eq_empty_iff_forall_not_mem.mp hdisj_mh k
-        rw [inter_eq, mem_inter_iff] at hno
-        exact hno ⟨hkm, hkh⟩
-
 private abbrev FramePost {w : Nat} (h : Mem w) (Q : MachineState w → Prop)
     (st' : MachineState w) : Prop :=
   ∃ d', st'.data.dmem = d'.union h ∧ d'.inter h = ∅ ∧ Q ⟨{ st'.data with dmem := d' }, st'.pc⟩
@@ -565,7 +456,7 @@ private theorem load_frame_mem {w : Nat} {s : MachineData w} {addr : BitVec w} {
       exact hload.elim
     | some i =>
       rw [hl] at hload
-      rw [loadInt_union_of_some hdisj hl]
+      rw [Mem.loadInt_union_of_some hdisj hl]
       exact hret (.ofInt mw.bits i) hload
   · have hfal : isAligned mw addr = false := Bool.eq_false_iff.mpr hal
     simp only [hfal, Bool.not_false, ↓reduceIte] at hload
@@ -589,8 +480,8 @@ private theorem store_frame_mem {w : Nat} {s : MachineData w} {addr : BitVec w} 
       exact hstore.elim
     | some i =>
       rw [hl] at hstore
-      rw [loadInt_union_of_some hdisj hl]
-      obtain ⟨hstoreEq, hdisj'⟩ := storeInt_frame_disjoint v.toInt hdisj hl
+      rw [Mem.loadInt_union_of_some hdisj hl]
+      obtain ⟨hstoreEq, hdisj'⟩ := Mem.storeInt_frame_disjoint v.toInt hdisj hl
       dsimp only
       rw [hstoreEq]
       exact hret (Mem.storeInt s.dmem addr mw.bytes v.toInt) hdisj' hstore
