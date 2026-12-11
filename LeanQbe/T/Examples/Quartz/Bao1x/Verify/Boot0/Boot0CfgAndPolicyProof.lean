@@ -6,6 +6,7 @@ module
 
 public import Kraken.RISCV.Regs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0CfgNonEscape
+import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0ProofKit
 
 /-!
 # Whole-Binary CFG Non-Escape & `rust_entry` Security Policy Proof on `bao1x-boot0.img`
@@ -68,12 +69,12 @@ local macro "simp_abi_regs" : tactic =>
     simp only [RegFile.get_x0, RegFile.set_x0, RegFile.get_set_same, RegFile.get_set_of_ne,
       ne_eq, reduceCtorEq, not_false_eq_true]))
 
-@[expose] public section
+public section
 
 /-! ## 1. Lightweight Single-Step Execution & MMIO Monotonicity Helpers -/
 
 /-- Little-endian 32-bit unsigned word read from `dmem` at `addr`. -/
-def memHasU32 (dmem : Mem 32) (addr val : BitVec 32) : Prop :=
+@[expose] def memHasU32 (dmem : Mem 32) (addr val : BitVec 32) : Prop :=
   Mem.loadInt dmem addr 4 = some (val.toNat : Int)
 
 /-- `HardenedBool::TRUE` constant (`0x5a5a_a5a5`). -/
@@ -85,72 +86,19 @@ def ADDR_CFG_BOOT1      : BitVec 32 := 0x6001_4dfc#32
 def ADDR_CFG_ALTBOOT1   : BitVec 32 := 0x6001_4e1c#32
 def ADDR_ALTBOOT_TBL    : BitVec 32 := 0x6001_4dc4#32
 
-theorem boot0Steps_deterministic {env : MmioEnv 32} :
-    ∀ {n : Nat} {s s1 s2 : MmioState 32},
-      Boot0Steps env n s s1 → Boot0Steps env n s s2 → s1 = s2
-  | 0, _, _, _, .refl _, .refl _ => rfl
-  | _ + 1, _, _, _, .step h1 r1, .step h2 r2 => by
-    have heq := MmioByteStep.deterministic h1 h2
-    subst heq; exact boot0Steps_deterministic r1 r2
-
-private theorem evalEffectsMmio_log_extends {env : MmioEnv 32} {uCause : Nat} :
-    ∀ (eff : Effects 32) (stIn : MachineState 32) (tick : Nat)
-      (log log' : List (MmioEvent 32)) (mach' : MachineState 32),
-      evalEffectsMmio .M env stIn tick log eff uCause = some (mach', log') →
-      MmioLogExtends log log'
-  | .done _, _, _, _, _, _, hEv => by
-    dsimp only [evalEffectsMmio] at hEv
-    injection hEv with hp; injection hp with _ hl; subst hl; exact MmioLogExtends.refl _
-  | .unimplemented _, _, _, _, _, _, hEv => by
-    dsimp only [evalEffectsMmio] at hEv
-    injection hEv with hp; injection hp with _ hl; subst hl; exact MmioLogExtends.refl _
-  | .gp_unaligned _ _, _, _, _, _, _, hEv => by
-    dsimp only [evalEffectsMmio] at hEv
-    injection hEv with hp; injection hp with _ hl; subst hl; exact MmioLogExtends.refl _
-  | .divide_error, _, _, _, _, _, hEv => by
-    dsimp only [evalEffectsMmio] at hEv; cases hEv
-  | .unaligned_sp _, _, _, _, _, _, hEv => by
-    dsimp only [evalEffectsMmio] at hEv; cases hEv
-  | @Kraken.Effects.undefined _ _ _ _ _, _, _, _, _, _, hEv => by
-    dsimp only [evalEffectsMmio] at hEv; cases hEv
-  | .require_read_access _ k, stIn, tick, log, log', mach', hEv =>
-    evalEffectsMmio_log_extends (k ()) stIn tick log log' mach' hEv
-  | .require_write_access _ k, stIn, tick, log, log', mach', hEv =>
-    evalEffectsMmio_log_extends (k ()) stIn tick log log' mach' hEv
-  | .require_exec_access _ k, stIn, tick, log, log', mach', hEv =>
-    evalEffectsMmio_log_extends (k ()) stIn tick log log' mach' hEv
-  | .nonmem_load _ addr width k, stIn, tick, log, log', mach', hEv => by
-    dsimp only [evalEffectsMmio] at hEv
-    let ev : MmioEvent 32 := .read addr ((env.mmioRead tick addr width).zeroExtend 32) width
-    exact MmioLogExtends.trans ⟨[ev], rfl⟩
-      (evalEffectsMmio_log_extends (k _ _) stIn tick (ev :: log) log' mach' hEv)
-  | @Kraken.Effects.nonmem_store _ _ _ addr bits val k, stIn, tick, log, log', mach', hEv => by
-    dsimp only [evalEffectsMmio] at hEv
-    let ev : MmioEvent 32 := .write addr (val.zeroExtend 32) bits
-    exact MmioLogExtends.trans ⟨[ev], rfl⟩
-      (evalEffectsMmio_log_extends (k _) stIn tick (ev :: log) log' mach' hEv)
-
-private theorem boot0Step_log_extends_gen (img : ByteArray) {env : MmioEnv 32}
-    {s s' : MmioState 32} (h : MmioByteStep bao1xCfg img BOOT0_START env s s') :
-    MmioLogExtends s.mmioLog s'.mmioLog := by
-  rcases h with ⟨_, hEval⟩; dsimp only at hEval
-  cases hRes : evalEffectsMmio bao1xCfg.priv env _ s.tick s.mmioLog _
-      (unalignedCauseOfStep bao1xCfg img BOOT0_START s.mach.pc) with
-  | none => rw [hRes] at hEval; exact False.elim hEval
-  | some p =>
-    rcases p with ⟨m', l'⟩; rw [hRes] at hEval; subst hEval
-    exact evalEffectsMmio_log_extends _ _ _ _ _ _ hRes
+theorem boot0Steps_deterministic {env : MmioEnv 32}
+    {n : Nat} {s s1 s2 : MmioState 32}
+    (h1 : Boot0Steps env n s s1) (h2 : Boot0Steps env n s s2) : s1 = s2 :=
+  MmioByteSteps.deterministic h1 h2
 
 theorem boot0Step_log_extends {env : MmioEnv 32} {s s' : MmioState 32}
     (h : Boot0Step env s s') : MmioLogExtends s.mmioLog s'.mmioLog :=
-  boot0Step_log_extends_gen bao1xBoot0Bytes h
+  MmioByteStep.log_extends h
 
-theorem boot0Steps_log_extends {env : MmioEnv 32} :
-    ∀ {n : Nat} {s s' : MmioState 32},
-      Boot0Steps env n s s' → MmioLogExtends s.mmioLog s'.mmioLog
-  | 0, _, _, .refl _ => MmioLogExtends.refl _
-  | _ + 1, _, _, .step h1 hr =>
-    (boot0Step_log_extends h1).trans (boot0Steps_log_extends hr)
+theorem boot0Steps_log_extends {env : MmioEnv 32}
+    {n : Nat} {s s' : MmioState 32}
+    (h : Boot0Steps env n s s') : MmioLogExtends s.mmioLog s'.mmioLog :=
+  MmioByteSteps.log_extends h
 
 theorem secretsWiped_of_extends {l1 l2 : List (MmioEvent 32)}
     (hExt : MmioLogExtends l1 l2) (h : SecretsWipedSpec l1) : SecretsWipedSpec l2 := by
@@ -159,70 +107,6 @@ theorem secretsWiped_of_extends {l1 l2 : List (MmioEvent 32)}
           ⟨v3, hasMmioEvent_of_extends hExt h3⟩, ⟨v4, h4b, hasMmioEvent_of_extends hExt h4⟩⟩,
          ⟨w, hasMmioEvent_of_extends hExt hw⟩⟩
 
-private theorem pcInImage_of_boot0FetchDecode' {pc : BitVec 32} {sz : Nat} {ins : Instr}
-    (h : boot0FetchDecode pc = some (sz, ins)) :
-    pcInImage BOOT0_START bao1xBoot0Bytes.size (pc64 pc) := by
-  unfold boot0FetchDecode fetchDecodeFast at h
-  split at h
-  · rename_i hCond
-    unfold pcInImage; rw [pc64_toUInt64_toNat, bao1xBoot0Bytes_size]
-    exact ⟨by decide, hCond.1, hCond.2.1⟩
-  · cases h
-
-private theorem require_access_evalMmio' (env : MmioEnv 32) (stIn : MachineState 32)
-    (tick : Nat) (log : List (MmioEvent 32)) (addr bytes : BitVec 32)
-    (acc : Std.Rco (Kraken.AddressBound 32) → (Unit → Effects 32) → Effects 32)
-    {uCause : Nat}
-    (hAcc : ∀ sp k, evalEffectsMmio .M env stIn tick log (acc sp k) uCause =
-      evalEffectsMmio .M env stIn tick log (k ()) uCause)
-    (ok : Unit → Effects 32) :
-    evalEffectsMmio .M env stIn tick log (Kraken.require_access acc addr bytes ok) uCause =
-      evalEffectsMmio .M env stIn tick log (ok ()) uCause := by
-  unfold Kraken.require_access; dsimp only; split
-  · exact hAcc _ _
-  · rw [hAcc, hAcc]
-
-private theorem boot0Step_mk_gen (img : ByteArray)
-    (hInImg : ∀ pc sz ins, boot0FetchDecode pc = some (sz, ins) →
-      pcInImage BOOT0_START img.size (pc64 pc))
-    (hStepB : ∀ pc sz ins d, boot0FetchDecode pc = some (sz, ins) →
-      stepB bao1xCfg img BOOT0_START ⟨d, pc64 pc⟩ .done =
-        execDecoded bao1xCfg ⟨d, pc64 pc⟩ sz ins .done)
-    {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32} {sz : Nat} {op : Operation}
-    {mach' : MachineState 32} {log' : List (MmioEvent 32)}
-    (hPc : st.mach.pc = pc64 pc)
-    (hDec : boot0FetchDecode pc = some (sz, ⟨op⟩))
-    (hEv : ∀ uCause, evalEffectsMmio .M env
-      ⟨{ st.mach.data with csrs := { st.mach.data.csrs with mip := env.extMip st.tick } },
-       pc64 pc⟩
-      st.tick st.mmioLog
-      (execDecoded bao1xCfg
-        ⟨{ st.mach.data with csrs := { st.mach.data.csrs with mip := env.extMip st.tick } },
-         pc64 pc⟩
-        sz ⟨op⟩ .done) uCause = some (mach', log')) :
-    MmioByteStep bao1xCfg img BOOT0_START env st
-      { mach := mach', mmioLog := log', tick := st.tick + 1 } := by
-  refine ⟨by rw [hPc]; exact hInImg pc sz ⟨op⟩ hDec, ?_⟩
-  dsimp only; rw [hPc, hStepB pc sz ⟨op⟩ _ hDec, hEv]
-
-private theorem boot0Step_mk {env : MmioEnv 32} {st : MmioState 32}
-    {pc : BitVec 32} {sz : Nat} {op : Operation}
-    {mach' : MachineState 32} {log' : List (MmioEvent 32)}
-    (hPc : st.mach.pc = pc64 pc)
-    (hDec : boot0FetchDecode pc = some (sz, ⟨op⟩))
-    (hEv : ∀ uCause, evalEffectsMmio .M env
-      ⟨{ st.mach.data with csrs := { st.mach.data.csrs with mip := env.extMip st.tick } },
-       pc64 pc⟩
-      st.tick st.mmioLog
-      (execDecoded bao1xCfg
-        ⟨{ st.mach.data with csrs := { st.mach.data.csrs with mip := env.extMip st.tick } },
-         pc64 pc⟩
-        sz ⟨op⟩ .done) uCause = some (mach', log')) :
-    Boot0Step env st { mach := mach', mmioLog := log', tick := st.tick + 1 } :=
-  boot0Step_mk_gen bao1xBoot0Bytes
-    (fun _ _ _ hd => pcInImage_of_boot0FetchDecode' hd)
-    (fun _ _ _ d hd => stepB_of_boot0FetchDecode hd d) hPc hDec hEv
-
 private theorem bv32_signExtend_self (x : BitVec 32) : x.signExtend 32 = x := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
 
@@ -230,15 +114,6 @@ private theorem bv32_ofInt_toNat (v : BitVec 32) : BitVec.ofInt 32 (v.toNat : In
   apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_ofInt, Int.emod_eq_of_lt (Int.natCast_nonneg _) (Int.ofNat_lt.mpr v.isLt)]
   exact Int.toNat_natCast _
-
-private theorem pc64_add_i64_eq (pc : BitVec 32) (imm : Int64) :
-    (pc64 pc + imm).toBitVec.setWidth 32 = pc + imm.toBitVec.setWidth 32 := by
-  unfold pc64; apply BitVec.eq_of_toNat_eq
-  change ((pc.setWidth 64 + imm.toBitVec).setWidth 32).toNat = (pc + imm.toBitVec.setWidth 32).toNat
-  simp only [BitVec.toNat_setWidth, BitVec.toNat_add]
-  have hlt := pc.isLt
-  rw [Nat.mod_eq_of_lt (Nat.lt_trans hlt (by decide)),
-      Nat.mod_mod_of_dvd _ (by decide : 2 ^ 32 ∣ 2 ^ 64), Nat.add_mod, Nat.mod_eq_of_lt hlt]
 
 -- Existential O(1)-size single-step lemmas (prevent exponential record-update nesting!)
 
@@ -255,7 +130,7 @@ private theorem step_lui {env : MmioEnv 32} {st : MmioState 32}
     regs := st.mach.data.regs.set rd ((imm.toBitVec.setWidth 32) <<< 12),
     csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }
   refine ⟨{ mach := ⟨d', pc64 (pc + BitVec.ofNat 32 sz)⟩,
-            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_mk hPc hDec ?_,
+            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_,
           rfl, rfl, rfl, rfl⟩
   intro uCause
   dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg,
@@ -275,7 +150,7 @@ private theorem step_auipc {env : MmioEnv 32} {st : MmioState 32}
     regs := st.mach.data.regs.set rd (pc + ((imm.toBitVec.setWidth 32) <<< 12)),
     csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }
   refine ⟨{ mach := ⟨d', pc64 (pc + BitVec.ofNat 32 sz)⟩,
-            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_mk hPc hDec ?_,
+            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_,
           rfl, rfl, rfl, rfl⟩
   intro uCause
   dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg,
@@ -296,7 +171,7 @@ private theorem step_addi {env : MmioEnv 32} {st : MmioState 32}
     regs := st.mach.data.regs.set rd (st.mach.data.regs.get rs1 + imm.toBitVec.setWidth 32),
     csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }
   refine ⟨{ mach := ⟨d', pc64 (pc + BitVec.ofNat 32 sz)⟩,
-            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_mk hPc hDec ?_,
+            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_,
           rfl, rfl, rfl, rfl⟩
   intro uCause
   dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg,
@@ -317,7 +192,7 @@ private theorem step_andi {env : MmioEnv 32} {st : MmioState 32}
     regs := st.mach.data.regs.set rd (st.mach.data.regs.get rs1 &&& imm.toBitVec.setWidth 32),
     csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }
   refine ⟨{ mach := ⟨d', pc64 (pc + BitVec.ofNat 32 sz)⟩,
-            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_mk hPc hDec ?_,
+            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_,
           rfl, rfl, rfl, rfl⟩
   intro uCause
   dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg,
@@ -337,7 +212,7 @@ private theorem step_slli {env : MmioEnv 32} {st : MmioState 32}
     regs := st.mach.data.regs.set rd (st.mach.data.regs.get rs1 <<< sh),
     csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }
   refine ⟨{ mach := ⟨d', pc64 (pc + BitVec.ofNat 32 sz)⟩,
-            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_mk hPc hDec ?_,
+            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_,
           rfl, rfl, rfl, rfl⟩
   intro uCause
   dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg,
@@ -358,7 +233,7 @@ private theorem step_add {env : MmioEnv 32} {st : MmioState 32}
     regs := st.mach.data.regs.set rd (st.mach.data.regs.get rs1 + st.mach.data.regs.get rs2),
     csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }
   refine ⟨{ mach := ⟨d', pc64 (pc + BitVec.ofNat 32 sz)⟩,
-            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_mk hPc hDec ?_,
+            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_,
           rfl, rfl, rfl, rfl⟩
   intro uCause
   dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg,
@@ -379,7 +254,7 @@ private theorem step_xor {env : MmioEnv 32} {st : MmioState 32}
     regs := st.mach.data.regs.set rd (st.mach.data.regs.get rs1 ^^^ st.mach.data.regs.get rs2),
     csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }
   refine ⟨{ mach := ⟨d', pc64 (pc + BitVec.ofNat 32 sz)⟩,
-            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_mk hPc hDec ?_,
+            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_,
           rfl, rfl, rfl, rfl⟩
   intro uCause
   dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg,
@@ -400,7 +275,7 @@ private theorem step_jal {env : MmioEnv 32} {st : MmioState 32}
     regs := st.mach.data.regs.set rd (pc + BitVec.ofNat 32 sz),
     csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }
   refine ⟨{ mach := ⟨d', pc64 (pc + imm.toBitVec.setWidth 32)⟩,
-            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_mk hPc hDec ?_,
+            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_,
           rfl, rfl, rfl, rfl⟩
   intro uCause
   dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg,
@@ -408,7 +283,7 @@ private theorem step_jal {env : MmioEnv 32} {st : MmioState 32}
   have h1 : (Int64.ofBitVec
       (((pc64 pc).toBitVec.setWidth 32 + BitVec.ofNat 32 sz).zeroExtend 64)).toBitVec.setWidth 32 =
       pc + BitVec.ofNat 32 sz := by rw [pc32_pc64]; exact pc32_pc64 _
-  simp only [h1, pc64_add_i64_eq, hAl, ↓reduceIte]; rfl
+  simp only [h1, pc64_add_int64, hAl, ↓reduceIte]; rfl
 
 private theorem step_jalr {env : MmioEnv 32} {st : MmioState 32}
     {pc : BitVec 32} {sz : Nat} {rd rs1 : Reg} {imm : Int64}
@@ -424,7 +299,7 @@ private theorem step_jalr {env : MmioEnv 32} {st : MmioState 32}
     regs := st.mach.data.regs.set rd (pc + BitVec.ofNat 32 sz),
     csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }
   refine ⟨{ mach := ⟨d', pc64 tgt⟩,
-            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_mk hPc hDec ?_,
+            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_,
           rfl, rfl, rfl, rfl⟩
   intro uCause
   dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg,
@@ -464,12 +339,12 @@ private theorem step_beq_taken {env : MmioEnv 32} {st : MmioState 32}
       st'.mmioLog = st.mmioLog := by
   let d' := { st.mach.data with csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }
   refine ⟨{ mach := ⟨d', pc64 (pc + imm.toBitVec.setWidth 32)⟩,
-            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_mk hPc hDec ?_,
+            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_,
           rfl, rfl, rfl, rfl⟩
   intro uCause
   dsimp only [execDecoded, Instr.interp, Operation.interp, ConstExpr.evalBranchTarget,
     evalEffectsMmio, bao1xCfg, Config.bits, Xlen.bits, Config.ialign]
-  rw [hEq, beq_self_eq_true, pc64_add_i64_eq]; simp only [hAl, ↓reduceIte]; rfl
+  rw [hEq, beq_self_eq_true, pc64_add_int64]; simp only [hAl, ↓reduceIte]; rfl
 
 private theorem step_beq_notTaken {env : MmioEnv 32} {st : MmioState 32}
     {pc : BitVec 32} {sz : Nat} {rs1 rs2 : Reg} {imm : Int64}
@@ -483,7 +358,7 @@ private theorem step_beq_notTaken {env : MmioEnv 32} {st : MmioState 32}
       st'.mmioLog = st.mmioLog := by
   let d' := { st.mach.data with csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }
   refine ⟨{ mach := ⟨d', pc64 (pc + BitVec.ofNat 32 sz)⟩,
-            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_mk hPc hDec ?_,
+            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_,
           rfl, rfl, rfl, rfl⟩
   intro uCause
   dsimp only [execDecoded, Instr.interp, Operation.interp,
@@ -506,14 +381,14 @@ private theorem step_bne_taken {env : MmioEnv 32} {st : MmioState 32}
       st'.mmioLog = st.mmioLog := by
   let d' := { st.mach.data with csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }
   refine ⟨{ mach := ⟨d', pc64 (pc + imm.toBitVec.setWidth 32)⟩,
-            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_mk hPc hDec ?_,
+            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_,
           rfl, rfl, rfl, rfl⟩
   intro uCause
   dsimp only [execDecoded, Instr.interp, Operation.interp, ConstExpr.evalBranchTarget,
     evalEffectsMmio, bao1xCfg, Config.bits, Xlen.bits, Config.ialign]
   have ht : (st.mach.data.regs.get rs1 != st.mach.data.regs.get rs2) = true := by
     simp [bne, hNe]
-  rw [ht, pc64_add_i64_eq]; simp only [hAl, ↓reduceIte]; rfl
+  rw [ht, pc64_add_int64]; simp only [hAl, ↓reduceIte]; rfl
 
 private theorem step_bne_notTaken {env : MmioEnv 32} {st : MmioState 32}
     {pc : BitVec 32} {sz : Nat} {rs1 rs2 : Reg} {imm : Int64}
@@ -527,7 +402,7 @@ private theorem step_bne_notTaken {env : MmioEnv 32} {st : MmioState 32}
       st'.mmioLog = st.mmioLog := by
   let d' := { st.mach.data with csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }
   refine ⟨{ mach := ⟨d', pc64 (pc + BitVec.ofNat 32 sz)⟩,
-            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_mk hPc hDec ?_,
+            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_,
           rfl, rfl, rfl, rfl⟩
   intro uCause
   dsimp only [execDecoded, Instr.interp, Operation.interp,
@@ -550,14 +425,14 @@ private theorem step_lw_dmem {env : MmioEnv 32} {st : MmioState 32}
     regs := st.mach.data.regs.set rd val,
     csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }
   refine ⟨{ mach := ⟨d', pc64 (pc + BitVec.ofNat 32 sz)⟩,
-            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_mk hPc hDec ?_,
+            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_,
           rfl, rfl, rfl, rfl⟩
   intro uCause
   dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.load, MachineData.setReg,
     MemExpr.eval, ConstExpr.interp!, evalEffectsMmio, bao1xCfg, Config.bits, Xlen.bits,
     MemWidth.bytes]
   simp only [hAl, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-  rw [require_access_evalMmio' _ _ _ _ _ _ .require_read_access (fun _ _ => rfl)]
+  rw [require_access_evalMmio _ _ _ _ _ .require_read_access (fun _ _ => rfl)]
   change evalEffectsMmio .M env _ st.tick st.mmioLog
     (match Mem.loadInt st.mach.data.dmem
         (st.mach.data.regs.get base + imm.toBitVec.setWidth 32) 4 with

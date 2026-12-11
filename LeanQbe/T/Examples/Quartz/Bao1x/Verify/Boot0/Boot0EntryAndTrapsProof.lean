@@ -24,13 +24,13 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0
 
 open Kraken.RISCV
 
-@[expose] public section
+public section
 
 /-! ## 2. Theorem 1: Entry Trampolines (`0x6000_0000 → 0x6000_0300 → 0x6000_0400`) & `_start` -/
 
 /-- External hardware liveness for DUART TX ready (`HW_DUART_BASE + 8` eventually reads `0`).
 In each poll iteration (`lw t3, 8(t0); bne zero, t3, poll`), `tick` advances by `2`. -/
-def DuartReadyLiveness (env : MmioEnv 32) : Prop :=
+@[expose] def DuartReadyLiveness (env : MmioEnv 32) : Prop :=
   ∀ t : Nat, ∃ k : Nat, env.mmioRead (t + 2 * k) (HW_DUART_BASE + 8#32) 32 = 0#32
 
 private theorem start_sram_zero_loop (env : MmioEnv 32) :
@@ -517,7 +517,7 @@ theorem bao1xBoot0_entry_trampolines (env : MmioEnv 32) (st0 : MmioState 32)
 
 /-- Exact list of all `20` `die_no_std` glitch-hardened 17-copy self-loop base PCs in
 `bao1x-boot0.img`. -/
-def dieNoStdSelfLoopBases : List (BitVec 32) :=
+@[expose] def dieNoStdSelfLoopBases : List (BitVec 32) :=
   [ 0x6000_07e4#32, 0x6000_0cce#32, 0x6000_0e3e#32, 0x6000_21ae#32
   , 0x6000_280c#32, 0x6000_294e#32, 0x6000_2a84#32, 0x6000_2b9e#32
   , 0x6000_32ce#32, 0x6000_3af2#32, 0x6000_4826#32, 0x6000_5a82#32
@@ -1385,7 +1385,7 @@ private def resetSensorsPost_emitted : List (MmioEvent 32) :=
   , .write (HW_SENSORC_BASE + 0x010#32) 0#32 32
   , .write (HW_CORESUB_SRAMTRM_BASE + 0x030#32) 0xf#32 32 ]
 
-def sensorc_spec : List (MmioEvent 32) :=
+@[expose] def sensorc_spec : List (MmioEvent 32) :=
   [ .write (HW_SENSORC_BASE + 0x00c#32) 0x3f#32 32
   , .write (HW_SENSORC_BASE + 0x000#32) 0#32 32
   , .write (HW_SENSORC_BASE + 0x04c#32) 0x1ff#32 32
@@ -1699,7 +1699,7 @@ private theorem irq_setup_csrs_dec :
     boot0FetchDecode 0x6000_3824#32 = some (4, ⟨.CSRRS .x0 .a0 0x304#12⟩) := by
   decide
 
-def irq13_spec : List (MmioEvent 32) :=
+@[expose] def irq13_spec : List (MmioEvent 32) :=
   [ .write (HW_IRQARRAY13_BASE + 0x004#32) 0xffff_ffff#32 32
   , .write (HW_IRQARRAY13_BASE + 0x008#32) 0xffff_ffff#32 32
   , .write (HW_IRQARRAY13_BASE + 0x010#32) 0xffff_ffff#32 32
@@ -1725,7 +1725,7 @@ private theorem irq13_mie_noCsr :
     symNoCsrSteps 2 { pc := 0x6000_3820#32, regs := SymRegs.empty } = true := by
   decide
 
-def mesh_spec : List (MmioEvent 32) :=
+@[expose] def mesh_spec : List (MmioEvent 32) :=
   [ .write (HW_MESH_BASE + 0x010#32) 0#32 32
   , .write (HW_MESH_BASE + 0x014#32) 0#32 32
   , .write (HW_MESH_BASE + 0x000#32) 0xa5a5_a5a5#32 32

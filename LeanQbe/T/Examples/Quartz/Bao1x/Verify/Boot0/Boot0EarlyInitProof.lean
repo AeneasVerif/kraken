@@ -25,7 +25,7 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0
 
 open Kraken.RISCV
 
-@[expose] public section
+public section
 
 /-! ### Part B: `memcmp` (`0x6001_3dd4..0x6001_3df2`) & SHA-512 KAT Gate
 (`0x6000_415e..0x6000_4176`) -/

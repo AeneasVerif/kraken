@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Header
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInvConcrete
+import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreCpuStepView
 import LeanQbe.T.Examples.Quartz.Elab.Notation
 meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 
@@ -166,44 +167,7 @@ public theorem qCramAxiSoc_step_reset_outputs
   rw [hVexEq]
   exact hCsrRst st.2.2.2.2.2.2.1 csrIn (hCiRst.trans hR)
 
--- O(N) DAG-preserving `stepCpuAclk` reset PC & CSR projection
-private theorem qeexpr_letE_elim_b {tx t : QType} {nm : String}
-    {a : QExpr QType.interp QType.interpFn tx}
-    {body : tx.interp → QEExpr QType.interp QType.interpFn t}
-    {P : t.interp → Prop}
-    (h : ∀ x : tx.interp, x = a.interp → P (body x).interp) :
-    P (QEExpr.letE nm a body).interp :=
-  h a.interp rfl
-
-private theorem qeexpr_bind_elim_b {tx t : QType} {nm : String}
-    {a : QEExpr QType.interp QType.interpFn tx}
-    {body : tx.interp → QEExpr QType.interp QType.interpFn t}
-    {P : t.interp → Prop}
-    (h : ∀ x : tx.interp, x = a.interp → P (body x).interp) :
-    P (QEExpr.bind nm a body).interp :=
-  h a.interp rfl
-
-private theorem qeexpr_bind_upd_elim_b {t t2 : QType} {nm : String} {p : QPath}
-    {idx : QExpr QType.interp QType.interpFn p.indices}
-    {s : QExpr QType.interp QType.interpFn (p.plug t)}
-    {v : QExpr QType.interp QType.interpFn t}
-    {body : (p.plug t).interp → QEExpr QType.interp QType.interpFn t2}
-    {P : t2.interp → Prop}
-    (h : ∀ x : t.interp, x = v.interp →
-         ∀ u : (p.plug t).interp, u = p.upd s.interp idx.interp (fun _ => x) →
-         P (body u).interp) :
-    P (QEExpr.bind nm (QEExpr.upd p idx s v) body).interp :=
-  h v.interp rfl (p.upd s.interp idx.interp (fun _ => v.interp)) rfl
-
-private theorem qseq_bind_pairL_apply_b {In State Out : QType} (m : QSeqModule In State Out)
-    {st : State.interp} {arg : QEExpr QType.interp QType.interpFn In}
-    {P : State.interp → Prop} (h : P (m.stepFn st arg.interp).1) :
-    P (QExpr.get (QPath.hole.pairL Out)
-      (QExpr.var (QEExpr.bind "anf_elem" arg (fun anf_elem =>
-        QEExpr.ret (QExpr.call (m.step QType.interp QType.interpFn).interp
-          (QExpr.binop QBinop.mkPair (QExpr.var st) (QExpr.var anf_elem))))).interp)
-      QExpr.tt).interp := h
-
+-- O(N) `stepCpuAclk` reset PC & CSR projection via shared `CoreCpuStepView.stepCpuAclk_canonView`
 private def StepCpuAclkResetGoal (st : CpuAclkState.interp) (inp : CpuAclkIn.interp)
     (cpuN : CpuAclkState.interp) : Prop :=
   (∃ fIn : Fetch.FetchStepIn.interp,
@@ -221,112 +185,17 @@ private def StepCpuAclkResetGoal (st : CpuAclkState.interp) (inp : CpuAclkIn.int
       (inp.1, cpuCsrTrap st, CsrTrap.csrTrapEarlyMod.eval csrEIn, rmw, ctrl, extIrq,
        dec, exe, wb, dbg, ()))
 
-private def StepCpuAclkResetOutGoal (st : CpuAclkState.interp) (inp : CpuAclkIn.interp)
-    (out : CpuAclkStepOut.interp) : Prop :=
-  StepCpuAclkResetGoal st inp out.1
-
-set_option maxRecDepth 200000 in
 private theorem stepCpuAclk_decompose_reset
     (st : CpuAclkState.interp) (inp : CpuAclkIn.interp) :
     StepCpuAclkResetGoal st inp (CoreBridge.cpuAclkStepFn st inp).1 := by
-  change StepCpuAclkResetOutGoal st inp (Core.combEval Core.stepCpuAclk (st, inp))
-  dsimp only [Core.combEval, Core.stepCpuAclk]
-  repeat rw [FastWf.bindQFns_interp]
-  dsimp only [QFns.interp]
-  refine qeexpr_letE_elim_b fun st_ hSt => ?_
-  refine qeexpr_letE_elim_b fun inp_ hInp => ?_
-  refine qeexpr_letE_elim_b fun rst hRst => ?_
-  refine qeexpr_letE_elim_b fun ft hFt => ?_
-  refine qeexpr_letE_elim_b fun decSt hDecSt => ?_
-  refine qeexpr_letE_elim_b fun stages hStages => ?_
-  refine qeexpr_letE_elim_b fun _ _ => ?_
-  refine qeexpr_letE_elim_b fun _ _ => ?_
-  refine qeexpr_letE_elim_b fun _ _ => ?_
-  refine qeexpr_letE_elim_b fun _ _ => ?_
-  refine qeexpr_letE_elim_b fun _ _ => ?_
-  refine qeexpr_letE_elim_b fun _ _ => ?_
-  refine qeexpr_letE_elim_b fun _ _ => ?_
-  refine qeexpr_letE_elim_b fun csr hCsr => ?_
-  repeat first
-    | (refine qeexpr_letE_elim_b fun _ _ => ?_)
-    | (refine qeexpr_bind_elim_b fun _ _ => ?_)
-  rename_i csrNext hCsrNext _ _ _ _ _ _ _ _ _ _ _ _ cpuNext hCpuNext _ _ _ _
-    u7 hU7 u5 hU5 u3 hU3 u1 hU1
-  have hStEq : st_ = st := hSt
-  have hInpEq : inp_ = inp := hInp
-  subst st_; subst inp_
-  have hRstEq : rst = inp.1 := hRst
-  have hFtEq : ft = cpuFetch st := hFt
-  have hDecEq : decSt = cpuDecomp st := hDecSt
-  have hStgEq : stages = cpuStages st := hStages
-  have hCsrEq : csr = cpuCsrTrap st := hCsr
-  dsimp only [StepCpuAclkResetOutGoal]
-  change StepCpuAclkResetGoal st inp u1.1
-  have hU1Eq : u1.1 = cpuNext := by
-    rw [hU1]; change u3.1 = cpuNext
-    rw [hU3]; change u5.1 = cpuNext
-    rw [hU5]; change u7.1 = cpuNext
-    rw [hU7]; rfl
-  rw [hU1Eq, hCpuNext]
-  refine qeexpr_bind_upd_elim_b fun vFt hVFt cf0 hCf0 => ?_
-  refine qeexpr_bind_upd_elim_b fun vDec hVDec cf1 hCf1 => ?_
-  refine qeexpr_bind_upd_elim_b fun vStg hVStg cf2 hCf2 => ?_
-  refine qeexpr_bind_upd_elim_b fun _ _ cf3 hCf3 => ?_
-  refine qeexpr_bind_upd_elim_b fun _ _ cf4 hCf4 => ?_
-  refine qeexpr_bind_upd_elim_b fun _ _ cf5 hCf5 => ?_
-  refine qeexpr_bind_upd_elim_b fun vCsr hVCsr cf6 hCf6 => ?_
-  refine qeexpr_bind_upd_elim_b fun _ _ cf7 hCf7 => ?_
-  refine qeexpr_bind_upd_elim_b fun _ _ cf8 hCf8 => ?_
-  refine qeexpr_bind_upd_elim_b fun _ _ cf9 hCf9 => ?_
-  subst hCf0; subst hCf1; subst hCf2; subst hCf3; subst hCf4
-  subst hCf5; subst hCf6; subst hCf7; subst hCf8; subst hCf9
-  dsimp only [StepCpuAclkResetGoal, cpuFetch, cpuDecomp, cpuStages, cpuCsrTrap,
-    CpuAclkState, CpuAclkStateRec.qtype,
-    QEExpr.interp, QExpr.interp, QPath.upd, QType.structUpdAt,
-    QType.default, QType.defaultStruct, QType.interp]
-  dsimp only [cpuFetch, cpuDecomp, cpuStages, cpuCsrTrap] at hFtEq hDecEq hStgEq hCsrEq
-  refine ⟨?_, ?_, ?_, ?_⟩
-  · rw [hVFt, ← hFtEq, ← hRstEq]
-    refine qseq_bind_pairL_apply_b Fetch.qFetchStep (P := fun y =>
-      ∃ fIn, y = (Fetch.qFetchStep.stepFn ft (rst, inp.2.1, fIn, ())).1) ?_
-    have hFn : ∀ x : Fetch.FetchModIn.interp, x.1 = rst → x.2.1 = inp.2.1 →
-        ∃ fIn, (Fetch.qFetchStep.stepFn ft x).1 =
-          (Fetch.qFetchStep.stepFn ft (rst, inp.2.1, fIn, ())).1 := by
-      intro ⟨r, rv, fi, ⟨⟩⟩ h1 h2; dsimp only at h1 h2; subst h1; subst h2; exact ⟨fi, rfl⟩
-    exact hFn _ rfl rfl
-  · rw [hVDec, ← hDecEq, ← hRstEq]
-    refine qseq_bind_pairL_apply_b Fetch.qDecompStep (P := fun y =>
-      ∃ dIn, y = (Fetch.qDecompStep.stepFn decSt (rst, inp.2.1, dIn, ())).1) ?_
-    have hFn : ∀ x : Fetch.DecompModIn.interp, x.1 = rst → x.2.1 = inp.2.1 →
-        ∃ dIn, (Fetch.qDecompStep.stepFn decSt x).1 =
-          (Fetch.qDecompStep.stepFn decSt (rst, inp.2.1, dIn, ())).1 := by
-      intro ⟨r, rv, di, ⟨⟩⟩ h1 h2; dsimp only at h1 h2; subst h1; subst h2; exact ⟨di, rfl⟩
-    exact hFn _ rfl rfl
-  · rw [hVStg, ← hStgEq, ← hRstEq]
-    refine qseq_bind_pairL_apply_b StageRegs.qStageRegsStep (P := fun y =>
-      ∃ arb dp, y = (StageRegs.qStageRegsStep.stepFn stages (rst, arb, dp, ())).1) ?_
-    have hFn : ∀ x : StageRegs.StageRegsStepIn.interp, x.1 = rst →
-        ∃ arb dp, (StageRegs.qStageRegsStep.stepFn stages x).1 =
-          (StageRegs.qStageRegsStep.stepFn stages (rst, arb, dp, ())).1 := by
-      intro ⟨r, a, d, ⟨⟩⟩ h1; dsimp only at h1; subst h1; exact ⟨a, d, rfl⟩
-    exact hFn _ rfl
-  · rw [hVCsr]; change ∃ csrEIn rmw ctrl extIrq dec exe wb_ dbg, csrNext = _
-    rw [hCsrNext, ← hCsrEq, ← hRstEq]
-    have hFn : ∀ (x : CsrTrap.CsrTrapNextIn.interp)
-        (csrEArg : QEExpr QType.interp QType.interpFn CsrTrap.CsrTrapEarlyIn),
-        x.1 = rst → x.2.1 = csr →
-        x.2.2.1 = (QEExpr.bind "anf_elem" csrEArg (fun anf_elem =>
-          QEExpr.ret (QExpr.call
-            (CsrTrap.csrTrapEarlyMod.body QType.interp QType.interpFn).interp
-            (QExpr.var anf_elem)))).interp →
-        ∃ csrEIn' rmw ctrl extIrq dec exe wb_ dbg,
-          CsrTrap.csrTrapNextMod.eval x = CsrTrap.csrTrapNextMod.eval
-            (rst, csr, CsrTrap.csrTrapEarlyMod.eval csrEIn', rmw, ctrl, extIrq,
-             dec, exe, wb_, dbg, ()) := by
-      intro ⟨r, s_, ea, rmw, ctrl, extIrq, dec, exe, wb_, dbg, ⟨⟩⟩ csrEArg h1 h2 h3
-      dsimp only at h1 h2 h3; subst h1; subst h2; subst h3
-      exact ⟨csrEArg.interp, rmw, ctrl, extIrq, dec, exe, wb_, dbg, rfl⟩
-    exact hFn _ _ rfl rfl rfl
+  obtain ⟨v⟩ := CoreCpuStepView.stepCpuAclk_canonView st inp
+  rcases v.hW1 with ⟨_, _, _, hCsrEarly, _, _, _⟩
+  rcases v.hW4Front with ⟨hFtN, hDecN, _, _, _, _⟩
+  rcases v.hW4Pipe with ⟨hStgN, _⟩
+  rcases v.hW4PrivMem with ⟨hCsrN, hCsrIn, _⟩
+  rw [hCsrIn, hCsrEarly] at hCsrN
+  exact ⟨⟨v.fIn, hFtN⟩, ⟨v.dIn, hDecN⟩, ⟨v.stgArb, v.stgDp, hStgN⟩,
+    ⟨v.csrEIn, v.csrRmw, _, _, _, _, _, _, hCsrN⟩⟩
 
 private theorem cpuAclkStepFn_reset_to_boot0
     (st : CpuAclkState.interp) (inp : CpuAclkIn.interp)
@@ -665,7 +534,7 @@ public theorem siliconOutPAxiRready_projSiliconOut (out : Baochip1xOut.interp) :
   rw [QType.unpack_pack]; rfl
 
 /-- Physical M0 `p_axi_aw` channel handshake at cycle `t` (`awvalid ∧ awready ∧ awaddr = addr`). -/
-@[expose] public def pAxiAwHandshakeAt
+public def pAxiAwHandshakeAt
     (inps : Nat → Baochip1xSiliconWrapIn.interp) (outs : Nat → BitVec 2319)
     (t : Nat) (addr : BitVec 32) : Prop :=
   let _aw := siliconOutPAxiAw (outs t)
@@ -673,7 +542,7 @@ public theorem siliconOutPAxiRready_projSiliconOut (out : Baochip1xOut.interp) :
 
 /-- Physical M0 `p_axi_w` channel handshake at cycle `t`
 (`wvalid ∧ wready ∧ wdata = data ∧ wstrb = strb`). -/
-@[expose] public def pAxiWHandshakeAt
+public def pAxiWHandshakeAt
     (inps : Nat → Baochip1xSiliconWrapIn.interp) (outs : Nat → BitVec 2319)
     (t : Nat) (data : BitVec 32) (strb : BitVec 4) : Prop :=
   let _w := siliconOutPAxiW (outs t)
@@ -682,7 +551,7 @@ public theorem siliconOutPAxiRready_projSiliconOut (out : Baochip1xOut.interp) :
 
 /-- Physical M0 `p_axi_b` write-response handshake at cycle `t`
 (`bready ∧ bvalid ∧ bresp = resp`). -/
-@[expose] public def pAxiBHandshakeAt
+public def pAxiBHandshakeAt
     (inps : Nat → Baochip1xSiliconWrapIn.interp) (outs : Nat → BitVec 2319)
     (t : Nat) (resp : BitVec 2) : Prop :=
   siliconOutPAxiBready (outs t) = 1#1 ∧
@@ -691,7 +560,7 @@ public theorem siliconOutPAxiRready_projSiliconOut (out : Baochip1xOut.interp) :
 
 /-- Physical M0 `p_axi_ar` read-address handshake at cycle `t`
 (`arvalid ∧ arready ∧ araddr = addr`). -/
-@[expose] public def pAxiArHandshakeAt
+public def pAxiArHandshakeAt
     (inps : Nat → Baochip1xSiliconWrapIn.interp) (outs : Nat → BitVec 2319)
     (t : Nat) (addr : BitVec 32) : Prop :=
   let _ar := siliconOutPAxiAr (outs t)
@@ -699,7 +568,7 @@ public theorem siliconOutPAxiRready_projSiliconOut (out : Baochip1xOut.interp) :
 
 /-- Physical M0 `p_axi_r` read-data handshake at cycle `t`
 (`rready ∧ rvalid ∧ rdata = data ∧ rresp = resp`). -/
-@[expose] public def pAxiRHandshakeAt
+public def pAxiRHandshakeAt
     (inps : Nat → Baochip1xSiliconWrapIn.interp) (outs : Nat → BitVec 2319)
     (t : Nat) (data : BitVec 32) (resp : BitVec 2) : Prop :=
   siliconOutPAxiRready (outs t) = 1#1 ∧
@@ -719,7 +588,7 @@ public theorem siliconOutPAxiRready_projSiliconOut (out : Baochip1xOut.interp) :
 
 /-- Complete physical M0 AXI4-Lite read transaction (`AR` at `tAr`, `R` at `tR` with `tAr ≤ tR`)
 directly over silicon boundary inputs and `2,319`-bit connected outputs. -/
-@[expose] public def pAxiReadHandshakeAt
+public def pAxiReadHandshakeAt
     (inps : Nat → Baochip1xSiliconWrapIn.interp) (outs : Nat → BitVec 2319)
     (tAr tR : Nat) (addr data : BitVec 32) (resp : BitVec 2) : Prop :=
   tAr ≤ tR ∧

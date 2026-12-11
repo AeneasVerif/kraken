@@ -49,7 +49,7 @@ open Kraken.RISCV
 
 /-! ## 1. `rust_entry` Landmark PCs, Constants & Trace Structures -/
 
-@[expose] public section
+public section
 
 def PC_UNWRAP_OR_DIE             : BitVec 32 := 0x6000_0682#32
 def PC_RUST_ENTRY_SELF_CHK1      : BitVec 32 := 0x6000_5564#32
@@ -69,7 +69,7 @@ def PC_RUST_ENTRY_PARANOID_RECHK : BitVec 32 := 0x6000_69ac#32
 def PC_RUST_ENTRY_SKIP_DISABLE   : BitVec 32 := 0x6000_6a44#32
 
 def PC_DIE_SLED_SELF1            : BitVec 32 := 0x6000_5a82#32
-def PC_DIE_SLED_EXHAUST          : BitVec 32 := 0x6000_5e60#32
+@[expose] def PC_DIE_SLED_EXHAUST : BitVec 32 := 0x6000_5e60#32
 def PC_DIE_SLED_SELF2            : BitVec 32 := 0x6000_5ff6#32
 def PC_DIE_SLED_KEYINV           : BitVec 32 := 0x6000_68c6#32
 
@@ -166,7 +166,7 @@ structure RustEntryRejectRun (env : MmioEnv 32) (spMain : BitVec 32)
   hLoop1ToTrap : ∃ n, Boot0Steps env n stAfterLoop1 stTrap
   hTrapPc      : stTrap.mach.pc = pc64 PC_DIE_SLED_EXHAUST
 
-end -- @[expose] public section
+end -- public section (specs)
 
 /-! ## 2. Private Helper Lemmas -/
 

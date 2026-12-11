@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0VerifierCore
 public import Kraken.RISCV.Sep
+import Kraken.RISCV.Regs
 
 /-!
 # Strict-CPS SRAM+Register Symbolic Executor for `bao1x-boot0.img` (`Boot0CryptoSym`)
@@ -42,7 +43,7 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0
 
 open Kraken.RISCV
 
-@[expose] public section
+public section
 
 /-! ## 1. Strict-CPS SRAM+Register Symbolic Executor (`CryptoSym`) Sound w.r.t. `Boot0Steps` -/
 
@@ -54,22 +55,22 @@ inductive CryptoRegion where
   | word (base : BitVec 32) (nWords : Nat) (words : Nat → BitVec 32)
   | byte (base : BitVec 32) (nBytes : Nat) (bytes : Nat → UInt8)
 
-def CryptoRegion.base : CryptoRegion → BitVec 32
+@[expose] def CryptoRegion.base : CryptoRegion → BitVec 32
   | .word b _ _ => b
   | .byte b _ _ => b
 
-def CryptoRegion.size : CryptoRegion → Nat
+@[expose] def CryptoRegion.size : CryptoRegion → Nat
   | .word _ n _ => 4 * n
   | .byte _ n _ => n
 
-def CryptoRegion.toBytes : CryptoRegion → List UInt8
+@[expose] def CryptoRegion.toBytes : CryptoRegion → List UInt8
   | .word _ n words => (List.range n).flatMap (fun i => Int.toBytes 4 (words i).toInt)
   | .byte _ n bytes => (List.range n).map bytes
 
-def CryptoRegion.asSep (r : CryptoRegion) : Mem 32 → Prop :=
+@[expose] def CryptoRegion.asSep (r : CryptoRegion) : Mem 32 → Prop :=
   Eq (r.toBytes.At r.base)
 
-def CryptoRegion.Valid : CryptoRegion → Prop
+@[expose] def CryptoRegion.Valid : CryptoRegion → Prop
   | .word b n _ => b.toNat % 4 = 0 ∧ b.toNat + 4 * n ≤ 2 ^ 32
   | .byte b n _ => b.toNat + n ≤ 2 ^ 32
 
@@ -78,31 +79,31 @@ structure CryptoMem where
   r1 : CryptoRegion
   r2 : CryptoRegion
 
-def CryptoMem.get (m : CryptoMem) : Nat → Option CryptoRegion
+@[expose] def CryptoMem.get (m : CryptoMem) : Nat → Option CryptoRegion
   | 0 => some m.r0 | 1 => some m.r1 | 2 => some m.r2 | _ => none
 
-def CryptoMem.baseOf (m : CryptoMem) : Nat → BitVec 32
+@[expose] def CryptoMem.baseOf (m : CryptoMem) : Nat → BitVec 32
   | 0 => m.r0.base | 1 => m.r1.base | 2 => m.r2.base | _ => 0#32
 
-def CryptoMem.withSet {α : Type} (m : CryptoMem) (tag : Nat) (r : CryptoRegion)
+@[expose] def CryptoMem.withSet {α : Type} (m : CryptoMem) (tag : Nat) (r : CryptoRegion)
     (k : CryptoMem → α) : α :=
   match m with
   | ⟨r0, r1, r2⟩ =>
     match tag with
     | 0 => k ⟨r, r1, r2⟩ | 1 => k ⟨r0, r, r2⟩ | 2 => k ⟨r0, r1, r⟩ | _ => k ⟨r0, r1, r2⟩
 
-def CryptoMem.set (m : CryptoMem) (tag : Nat) (r : CryptoRegion) : CryptoMem :=
+@[expose] def CryptoMem.set (m : CryptoMem) (tag : Nat) (r : CryptoRegion) : CryptoMem :=
   m.withSet tag r id
 
-def CryptoMem.Matches (m : CryptoMem) (frame : Mem 32 → Prop) (dmem : Mem 32) : Prop :=
+@[expose] def CryptoMem.Matches (m : CryptoMem) (frame : Mem 32 → Prop) (dmem : Mem 32) : Prop :=
   m.r0.Valid ∧ m.r1.Valid ∧ m.r2.Valid ∧
   (dmem =⋆ m.r0.asSep ⋆ m.r1.asSep ⋆ m.r2.asSep ⋆ frame)
 
-def RVal.eval : RVal → BitVec 32
+@[expose] def RVal.eval : RVal → BitVec 32
   | .val v => v
   | .ptr _ base off => base + off
 
-def RVal.Valid (m : CryptoMem) : RVal → Prop
+@[expose] def RVal.Valid (m : CryptoMem) : RVal → Prop
   | .val _ => True
   | .ptr tag base _ => base = m.baseOf tag
 
@@ -139,7 +140,7 @@ structure CryptoRegs where
   X30 : RVal
   X31 : RVal
 
-def CryptoRegs.get (cr : CryptoRegs) : Reg → RVal
+@[expose] def CryptoRegs.get (cr : CryptoRegs) : Reg → RVal
   | .x0  => .val 0#32
   | .x1  => cr.X1  | .x2  => cr.X2  | .x3  => cr.X3  | .x4  => cr.X4  | .x5  => cr.X5
   | .x6  => cr.X6  | .x7  => cr.X7  | .x8  => cr.X8  | .x9  => cr.X9  | .x10 => cr.X10
@@ -149,7 +150,7 @@ def CryptoRegs.get (cr : CryptoRegs) : Reg → RVal
   | .x26 => cr.X26 | .x27 => cr.X27 | .x28 => cr.X28 | .x29 => cr.X29 | .x30 => cr.X30
   | .x31 => cr.X31
 
-def CryptoRegs.withSet {α : Type} (cr : CryptoRegs) (r : Reg) (v : RVal)
+@[expose] def CryptoRegs.withSet {α : Type} (cr : CryptoRegs) (r : Reg) (v : RVal)
     (k : CryptoRegs → α) : α :=
   match cr with
   | ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16,
@@ -220,10 +221,10 @@ def CryptoRegs.withSet {α : Type} (cr : CryptoRegs) (r : Reg) (v : RVal)
     | .x31 => k ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16,
                  a17, a18, a19, a20, a21, a22, a23, a24, a25, a26, a27, a28, a29, a30, v⟩
 
-def CryptoRegs.set (cr : CryptoRegs) (r : Reg) (v : RVal) : CryptoRegs :=
+@[expose] def CryptoRegs.set (cr : CryptoRegs) (r : Reg) (v : RVal) : CryptoRegs :=
   cr.withSet r v id
 
-def CryptoRegs.ofRegFile (rf : RegFile 32) : CryptoRegs :=
+@[expose] def CryptoRegs.ofRegFile (rf : RegFile 32) : CryptoRegs :=
   { X1 := .val rf.X1, X2 := .val rf.X2, X3 := .val rf.X3, X4 := .val rf.X4,
     X5 := .val rf.X5, X6 := .val rf.X6, X7 := .val rf.X7, X8 := .val rf.X8,
     X9 := .val rf.X9, X10 := .val rf.X10, X11 := .val rf.X11, X12 := .val rf.X12,
@@ -233,7 +234,7 @@ def CryptoRegs.ofRegFile (rf : RegFile 32) : CryptoRegs :=
     X25 := .val rf.X25, X26 := .val rf.X26, X27 := .val rf.X27, X28 := .val rf.X28,
     X29 := .val rf.X29, X30 := .val rf.X30, X31 := .val rf.X31 }
 
-def CryptoRegs.agrees (m : CryptoMem) (cr : CryptoRegs) (rf : RegFile 32) : Prop :=
+@[expose] def CryptoRegs.agrees (m : CryptoMem) (cr : CryptoRegs) (rf : RegFile 32) : Prop :=
   ∀ r : Reg, rf.get r = (cr.get r).eval ∧ (cr.get r).Valid m
 
 structure CryptoSymState where
@@ -241,25 +242,26 @@ structure CryptoSymState where
   regs : CryptoRegs
   mem  : CryptoMem
 
-def CryptoSymState.Matches (cs : CryptoSymState) (frame : Mem 32 → Prop)
+@[expose] def CryptoSymState.Matches (cs : CryptoSymState) (frame : Mem 32 → Prop)
     (st : MmioState 32) : Prop :=
   st.mach.pc = pc64 cs.pc ∧
   cs.regs.agrees cs.mem st.mach.data.regs ∧
   cs.mem.Matches frame st.mach.data.dmem
 
-def withVal1 {α : Type} (r : RVal) (f : BitVec 32 → α) : α :=
+@[expose] def withVal1 {α : Type} (r : RVal) (f : BitVec 32 → α) : α :=
   match r with
   | .val v => f v
   | .ptr _ b o => f (b + o)
 
-def withVal2 {α : Type} (r1 r2 : RVal) (f : BitVec 32 → BitVec 32 → α) : α :=
+@[expose] def withVal2 {α : Type} (r1 r2 : RVal) (f : BitVec 32 → BitVec 32 → α) : α :=
   match r1, r2 with
   | .val v1, .val v2 => f v1 v2
   | .val v1, .ptr _ b2 o2 => f v1 (b2 + o2)
   | .ptr _ b1 o1, .val v2 => f (b1 + o1) v2
   | .ptr _ b1 o1, .ptr _ b2 o2 => f (b1 + o1) (b2 + o2)
 
-def cryptoSymAlu (sz : Nat) (op : Operation) (cs : CryptoSymState) : Option CryptoSymState :=
+@[expose] def cryptoSymAlu (sz : Nat) (op : Operation) (cs : CryptoSymState) :
+    Option CryptoSymState :=
   match cs with
   | ⟨cpc, regs, mem⟩ =>
     let npc := cpc + BitVec.ofNat 32 sz
@@ -362,7 +364,8 @@ def cryptoSymAlu (sz : Nat) (op : Operation) (cs : CryptoSymState) : Option Cryp
       | .ptr _ _ _ => none
     | _ => none
 
-def cryptoSymMem (sz : Nat) (op : Operation) (cs : CryptoSymState) : Option CryptoSymState :=
+@[expose] def cryptoSymMem (sz : Nat) (op : Operation) (cs : CryptoSymState) :
+    Option CryptoSymState :=
   match cs with
   | ⟨cpc, regs, mem⟩ =>
     let npc := cpc + BitVec.ofNat 32 sz
@@ -433,15 +436,18 @@ def cryptoSymMem (sz : Nat) (op : Operation) (cs : CryptoSymState) : Option Cryp
       | _ => none
     | _ => none
 
-def cryptoSymOp (sz : Nat) (op : Operation) (cs : CryptoSymState) : Option CryptoSymState :=
+@[expose] def cryptoSymOp (sz : Nat) (op : Operation) (cs : CryptoSymState) :
+    Option CryptoSymState :=
   match cryptoSymAlu sz op cs with
   | some s => some s
   | none   => cryptoSymMem sz op cs
 
-def boot0CheckTrace : List (BitVec 32 × Nat × Operation) → Prop
+@[expose] def boot0CheckTrace : List (BitVec 32 × Nat × Operation) → Prop
   | [] => True
   | (pc, sz, op) :: rest =>
     boot0FetchDecode pc = some (sz, ⟨op⟩) ∧ boot0CheckTrace rest
+
+@[expose] section
 
 instance instDecidableBoot0CheckTrace : ∀ tr, Decidable (boot0CheckTrace tr)
   | [] => isTrue trivial
@@ -449,7 +455,10 @@ instance instDecidableBoot0CheckTrace : ∀ tr, Decidable (boot0CheckTrace tr)
     haveI := instDecidableBoot0CheckTrace rest
     inferInstanceAs (Decidable (boot0FetchDecode pc = some (sz, ⟨op⟩) ∧ boot0CheckTrace rest))
 
-def cryptoSymTrace : List (BitVec 32 × Nat × Operation) → CryptoSymState → Option CryptoSymState
+end
+
+@[expose] def cryptoSymTrace :
+    List (BitVec 32 × Nat × Operation) → CryptoSymState → Option CryptoSymState
   | [], cs => some cs
   | (pc, sz, op) :: rest, ⟨cpc, regs, mem⟩ =>
     if cpc == pc then
@@ -524,7 +533,24 @@ private theorem withVal1_eq {α : Type} (r : RVal) (f : BitVec 32 → α) :
 
 private theorem withVal2_eq {α : Type} (r1 r2 : RVal) (f : BitVec 32 → BitVec 32 → α) :
     withVal2 r1 r2 f = f r1.eval r2.eval := by
-  cases r1 <;> cases r2 <;> rfl
+  match r1, r2 with
+  | .val _, .val _ | .val _, .ptr _ _ _ | .ptr _ _ _, .val _ | .ptr _ _ _, .ptr _ _ _ => rfl
+
+private def CryptoRegs.ofFn (f : Reg → RVal) : CryptoRegs :=
+  { X1 := f .x1, X2 := f .x2, X3 := f .x3, X4 := f .x4, X5 := f .x5, X6 := f .x6,
+    X7 := f .x7, X8 := f .x8, X9 := f .x9, X10 := f .x10, X11 := f .x11, X12 := f .x12,
+    X13 := f .x13, X14 := f .x14, X15 := f .x15, X16 := f .x16, X17 := f .x17, X18 := f .x18,
+    X19 := f .x19, X20 := f .x20, X21 := f .x21, X22 := f .x22, X23 := f .x23, X24 := f .x24,
+    X25 := f .x25, X26 := f .x26, X27 := f .x27, X28 := f .x28, X29 := f .x29, X30 := f .x30,
+    X31 := f .x31 }
+
+private theorem CryptoRegs.get_ofFn (f : Reg → RVal) (r : Reg) :
+    (CryptoRegs.ofFn f).get r = cond (r.toNat == 0) (.val 0#32) (f r) := by
+  cases r <;> rfl
+
+private theorem CryptoRegs.set_eq_ofFn (cr : CryptoRegs) (r : Reg) (v : RVal) :
+    cr.set r v = CryptoRegs.ofFn (fun r' => cond (r'.toNat == r.toNat) v (cr.get r')) := by
+  cases cr; cases r <;> rfl
 
 theorem CryptoRegs.ofRegFile_agrees (m : CryptoMem) (rf : RegFile 32) :
     (CryptoRegs.ofRegFile rf).agrees m rf := by
@@ -537,9 +563,12 @@ theorem CryptoRegs.set_agrees {m : CryptoMem} {cr : CryptoRegs} {rf : RegFile 32
   by_cases heq : r' = r
   · subst heq; cases cr; cases r' <;> first | exact ⟨rfl, trivial⟩ | exact ⟨rfl, hV⟩
   · have hOldC : (cr.set r v).get r' = cr.get r' := by
-      cases cr; cases r <;> cases r' <;> first | exact absurd rfl heq | rfl
-    have hOldR : (rf.set r v.eval).get r' = rf.get r' := by
-      cases r <;> cases r' <;> first | exact absurd rfl heq | rfl
+      rw [CryptoRegs.set_eq_ofFn, CryptoRegs.get_ofFn]
+      have hNeNat : r'.toNat ≠ r.toNat := fun h => heq (Reg.toFin_inj.mp (Fin.ext h))
+      rw [beq_false_of_ne hNeNat]
+      cases r' <;> rfl
+    have hOldR : (rf.set r v.eval).get r' = rf.get r' :=
+      RegFile.get_set_of_ne rf (Ne.symm heq) v.eval
     rw [hOldC, hOldR]; exact hA r'
 
 private theorem CryptoMem.baseOf_eq_of_get {m : CryptoMem} {tag : Nat} {r : CryptoRegion}
@@ -1505,7 +1534,7 @@ theorem cryptoStep_mmio_sw (env : MmioEnv 32) {st : MmioState 32} {pc addr val :
   boot0Step_mmio_sw_gen bao1xBoot0Bytes env hPc (pcInImage_of_boot0FetchDecode_c hDec)
     (stepB_of_boot0FetchDecode hDec) hAddr hVal hAl hUnmapped
 
-def mkCryptoRegs (rf : RegFile 32) : List (Reg × RVal) → CryptoRegs
+@[expose] def mkCryptoRegs (rf : RegFile 32) : List (Reg × RVal) → CryptoRegs
   | [] => CryptoRegs.ofRegFile rf
   | (reg, rv) :: rest => (mkCryptoRegs rf rest).set reg rv
 
@@ -1518,9 +1547,7 @@ theorem mkCryptoRegs_agrees (m : CryptoMem) (rf : RegFile 32) :
     have ih := mkCryptoRegs_agrees m rf rest (fun p hp => hOvs p (List.mem_cons_of_mem _ hp))
     have hHead := hOvs (reg, rv) (List.mem_cons_self ..)
     have hRfEq : rf.set reg rv.eval = rf := by
-      have hget : rf.get reg = rv.eval := hHead.2.1
-      cases reg <;> cases rf <;> dsimp only [RegFile.get, RegFile.set] at hget ⊢ <;>
-        first | rfl | (rw [← hget])
+      rw [← hHead.2.1]; exact RegFile.set_get_self rf reg
     have hSet := CryptoRegs.set_agrees ih reg rv hHead.2.2
     rwa [hRfEq] at hSet
 

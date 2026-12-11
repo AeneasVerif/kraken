@@ -562,6 +562,9 @@ theorem bao1xBoot0_crypto_kat_ed25519_and_boot1_abi (env : MmioEnv 32) :
     -- 4. Direct RFC 8032 `SigCheckCallContract env rfc8032Ed25519phOracle` constructor
     ((∀ (n : Nat) (stCall stRet : MmioState 32) (outPtr pkPtr retPc disc : BitVec 32)
         (pk : BitVec 256),
+        ValidLeafCallFrame stCall retPc LEAF_STACK_BYTES →
+        DisjointFromStack (stCall.mach.data.regs.get .sp) LEAF_STACK_BYTES outPtr 4 →
+        DisjointFromStack (stCall.mach.data.regs.get .sp) LEAF_STACK_BYTES pkPtr 32 →
         stCall.mach.pc = pc64 PC_VERIFYING_KEY_NEW → stCall.mach.data.regs.get .ra = retPc →
         stCall.mach.data.regs.get .a0 = outPtr → stCall.mach.data.regs.get .a1 = pkPtr →
         memLoadPk32 stCall.mach.data.dmem pkPtr pk → Boot0Steps env n stCall stRet →
@@ -569,6 +572,10 @@ theorem bao1xBoot0_crypto_kat_ed25519_and_boot1_abi (env : MmioEnv 32) :
         disc ≠ 0#32 → ∃ A : ExtPoint, edPointDecode (bv256ToLEBytes pk) = some A) →
      (∀ (n : Nat) (stCall stRet : MmioState 32) (vkPtr hasherPtr sigPtr retPc : BitVec 32)
         (pk : BitVec 256) (sig : BitVec 512) (payload : List UInt8),
+        ValidLeafCallFrame stCall retPc LEAF_STACK_BYTES →
+        DisjointFromStack (stCall.mach.data.regs.get .sp) LEAF_STACK_BYTES vkPtr 32 →
+        DisjointFromStack (stCall.mach.data.regs.get .sp) LEAF_STACK_BYTES hasherPtr 168 →
+        DisjointFromStack (stCall.mach.data.regs.get .sp) LEAF_STACK_BYTES sigPtr 64 →
         stCall.mach.pc = pc64 PC_VERIFY_PREHASHED → stCall.mach.data.regs.get .ra = retPc →
         stCall.mach.data.regs.get .a0 = vkPtr → stCall.mach.data.regs.get .a1 = hasherPtr →
         stCall.mach.data.regs.get .a2 = sigPtr → memLoadPk32 stCall.mach.data.dmem vkPtr pk →
@@ -579,6 +586,10 @@ theorem bao1xBoot0_crypto_kat_ed25519_and_boot1_abi (env : MmioEnv 32) :
         ed25519phVerifySpec (bv256ToLEBytes pk) (bv512ToLEBytes sig) [] payload) →
      (∀ (n : Nat) (stCall stRet : MmioState 32) (vkPtr msgPtr msgLen sigPtr retPc : BitVec 32)
         (pk : BitVec 256) (sig : BitVec 512) (msg : List UInt8),
+        ValidLeafCallFrame stCall retPc LEAF_STACK_BYTES →
+        DisjointFromStack (stCall.mach.data.regs.get .sp) LEAF_STACK_BYTES vkPtr 32 →
+        DisjointFromStack (stCall.mach.data.regs.get .sp) LEAF_STACK_BYTES msgPtr msgLen.toNat →
+        DisjointFromStack (stCall.mach.data.regs.get .sp) LEAF_STACK_BYTES sigPtr 64 →
         stCall.mach.pc = pc64 PC_VERIFY_STRICT → stCall.mach.data.regs.get .ra = retPc →
         stCall.mach.data.regs.get .a0 = vkPtr → stCall.mach.data.regs.get .a1 = msgPtr →
         stCall.mach.data.regs.get .a2 = msgLen → stCall.mach.data.regs.get .a3 = sigPtr →

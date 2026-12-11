@@ -40,13 +40,13 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0
 
 open Kraken.RISCV
 
-@[expose] public section
+public section
 
 /-! ## 1. O(5) Kernel Fetch-Decode Equivalence with `Kraken.RISCV.fetchDecode` -/
 
 /-- Parameterized fast fetch-decode factored from `Boot0ImageData` so equivalence proofs never
 unfold the 725-leaf ROM radix tree. -/
-def fetchDecodeFast (r16 : Nat → BitVec 16) (r32 : Nat → BitVec 32)
+@[expose] def fetchDecodeFast (r16 : Nat → BitVec 16) (r32 : Nat → BitVec 32)
     (pc : BitVec 32) : Option (Nat × Kraken.RISCV.Instr) :=
   if BOOT0_START.toNat ≤ pc.toNat ∧ pc.toNat < BOOT0_START.toNat + bao1xBoot0Size ∧
     pc.toNat % 2 = 0 then
@@ -63,7 +63,7 @@ def fetchDecodeFast (r16 : Nat → BitVec 16) (r32 : Nat → BitVec 32)
 /-- Fast O(5) kernel fetch-decode using `boot0U16At`/`boot0U32At` and `Kraken.RISCV.decode32`/
 `decode16`. Proved identically equal to `Kraken.RISCV.fetchDecode bao1xCfg bao1xBoot0Bytes
 BOOT0_START (pc64 pc)` below! -/
-def boot0FetchDecode (pc : BitVec 32) : Option (Nat × Kraken.RISCV.Instr) :=
+@[expose] def boot0FetchDecode (pc : BitVec 32) : Option (Nat × Kraken.RISCV.Instr) :=
   fetchDecodeFast boot0U16At boot0U32At pc
 
 theorem pc64_toUInt64_toNat (a : BitVec 32) : (pc64 a).toUInt64.toNat = a.toNat := by
@@ -313,7 +313,7 @@ theorem stepB_of_boot0FetchDecode {pc : BitVec 32} {sz : Nat} {ins : Kraken.RISC
 /-! ## 2. MMIO Event-Log Monotonicity & Ordered-Event Combinators -/
 
 /-- `log1` is a suffix of `log2` (newest events at head). -/
-def MmioLogExtends (log1 log2 : List (MmioEvent 32)) : Prop :=
+@[expose] def MmioLogExtends (log1 log2 : List (MmioEvent 32)) : Prop :=
   ∃ pfx, log2 = pfx ++ log1
 
 theorem MmioLogExtends.refl (log : List (MmioEvent 32)) : MmioLogExtends log log := ⟨[], rfl⟩
@@ -525,16 +525,16 @@ theorem trappedInBoot0_of_steps {env : MmioEnv 32} :
 /-- Pure functional concrete-or-unknown register map (`x0` always `some 0#32`). -/
 abbrev SymRegs := Reg → Option (BitVec 32)
 
-def SymRegs.empty : SymRegs :=
+@[expose] def SymRegs.empty : SymRegs :=
   fun r => if r = .x0 then some 0#32 else none
 
-def SymRegs.get (sr : SymRegs) (r : Reg) : Option (BitVec 32) :=
+@[expose] def SymRegs.get (sr : SymRegs) (r : Reg) : Option (BitVec 32) :=
   if r = .x0 then some 0#32 else sr r
 
-def SymRegs.set (sr : SymRegs) (r : Reg) (v : Option (BitVec 32)) : SymRegs :=
+@[expose] def SymRegs.set (sr : SymRegs) (r : Reg) (v : Option (BitVec 32)) : SymRegs :=
   if r = .x0 then sr else fun r' => if r' = r then v else sr r'
 
-def SymRegs.agrees (sr : SymRegs) (rf : RegFile 32) : Prop :=
+@[expose] def SymRegs.agrees (sr : SymRegs) (rf : RegFile 32) : Prop :=
   ∀ (r : Reg) (v : BitVec 32), sr.get r = some v → rf.get r = v
 
 theorem SymRegs.empty_agrees (rf : RegFile 32) : SymRegs.empty.agrees rf := by
@@ -581,32 +581,34 @@ structure SymBlockState where
   csrs    : List (BitVec 12 × BitVec 32) := []
 
 /-- Concrete `Kraken.RISCV.MmioState 32` matches symbolic state `sym`. -/
-def SymBlockState.matches (sym : SymBlockState) (st : MmioState 32) : Prop :=
+@[expose] def SymBlockState.matches (sym : SymBlockState) (st : MmioState 32) : Prop :=
   st.mach.pc = pc64 sym.pc ∧
   sym.regs.agrees st.mach.data.regs ∧
   (∀ p ∈ sym.csrs, st.mach.data.csrs.read p.1 = p.2)
 
-def optBin (f : BitVec 32 → BitVec 32 → BitVec 32) :
+@[expose] def optBin (f : BitVec 32 → BitVec 32 → BitVec 32) :
     Option (BitVec 32) → Option (BitVec 32) → Option (BitVec 32)
   | some a, some b => some (f a b)
   | _, _           => none
 
-def symCsrSet (cs : List (BitVec 12 × BitVec 32)) (csr : BitVec 12) (v : Option (BitVec 32)) :
-    List (BitVec 12 × BitVec 32) :=
+@[expose] def symCsrSet (cs : List (BitVec 12 × BitVec 32)) (csr : BitVec 12)
+    (v : Option (BitVec 32)) : List (BitVec 12 × BitVec 32) :=
   let filtered := cs.filter (fun p => p.1 != csr)
   match v with
   | some x => (csr, x) :: filtered
   | none   => filtered
 
-def symCsrGet (cs : List (BitVec 12 × BitVec 32)) (csr : BitVec 12) : Option (BitVec 32) :=
+@[expose] def symCsrGet (cs : List (BitVec 12 × BitVec 32)) (csr : BitVec 12) :
+    Option (BitVec 32) :=
   (cs.find? (fun p => p.1 == csr)).map Prod.snd
 
-def isTrackedCsr (csr : BitVec 12) : Bool :=
+@[expose] def isTrackedCsr (csr : BitVec 12) : Bool :=
   csr == 0x300#12 || csr == 0x304#12 || csr == 0x305#12 || csr == 0x340#12 ||
   csr == 0x341#12 || csr == 0x342#12 || csr == 0x343#12 || csr == 0xbc0#12
 
 /-- Pure register/jump/ordering symbolic step (independent of memory and ROM bytes). -/
-def symExecAlu (sz : Nat) (op : Operation) (sym : SymBlockState) : Option SymBlockState :=
+@[expose] def symExecAlu (sz : Nat) (op : Operation) (sym : SymBlockState) :
+    Option SymBlockState :=
   let nextPc := sym.pc + BitVec.ofNat 32 sz
   let r := sym.regs
   match op with
@@ -722,7 +724,7 @@ def symExecAlu (sz : Nat) (op : Operation) (sym : SymBlockState) : Option SymBlo
 
 /-- Parameterized MMIO/ROM load-store symbolic step (avoids unfolding `Boot0ImageData` in proofs).
 -/
-def symExecMem (r8 : Nat → UInt8) (r16 : Nat → BitVec 16) (r32 : Nat → BitVec 32)
+@[expose] def symExecMem (r8 : Nat → UInt8) (r16 : Nat → BitVec 16) (r32 : Nat → BitVec 32)
     (sz : Nat) (op : Operation) (sym : SymBlockState) : Option SymBlockState :=
   let nextPc := sym.pc + BitVec.ofNat 32 sz
   let r := sym.regs
@@ -805,7 +807,8 @@ def symExecMem (r8 : Nat → UInt8) (r16 : Nat → BitVec 16) (r32 : Nat → Bit
   | _ => none
 
 /-- Pure M-mode Zicsr symbolic step (independent of memory and ROM bytes). -/
-def symExecCsr (sz : Nat) (op : Operation) (sym : SymBlockState) : Option SymBlockState :=
+@[expose] def symExecCsr (sz : Nat) (op : Operation) (sym : SymBlockState) :
+    Option SymBlockState :=
   let nextPc := sym.pc + BitVec.ofNat 32 sz
   let r := sym.regs
   match op with
@@ -874,7 +877,7 @@ def symExecCsr (sz : Nat) (op : Operation) (sym : SymBlockState) : Option SymBlo
   | _ => none
 
 /-- Combined single-op symbolic step (`Alu <|> Mem <|> Csr`). -/
-def symExecOp (r8 : Nat → UInt8) (r16 : Nat → BitVec 16) (r32 : Nat → BitVec 32)
+@[expose] def symExecOp (r8 : Nat → UInt8) (r16 : Nat → BitVec 16) (r32 : Nat → BitVec 32)
     (sz : Nat) (op : Operation) (sym : SymBlockState) : Option SymBlockState :=
   match symExecAlu sz op sym with
   | some s => some s
@@ -885,13 +888,30 @@ def symExecOp (r8 : Nat → UInt8) (r16 : Nat → BitVec 16) (r32 : Nat → BitV
 
 /-- Single symbolic step on `bao1x-boot0.img` at `sym.pc` matching `Kraken.RISCV.stepB .rv32imacM`.
 -/
-def symExecStep (sym : SymBlockState) : Option SymBlockState :=
+@[expose] def symExecStep (sym : SymBlockState) : Option SymBlockState :=
   match boot0FetchDecode sym.pc with
   | none => none
   | some (sz, ⟨op⟩) => symExecOp boot0ByteAt boot0U16At boot0U32At sz op sym
 
+/-- Predicate that the single symbolic step at `sym.pc` executes a non-CSR instruction
+(ALU/M/jump/MMIO/ROM). -/
+@[expose] def symStepIsNonCsr (sym : SymBlockState) : Bool :=
+  match boot0FetchDecode sym.pc with
+  | none => false
+  | some (sz, ⟨op⟩) =>
+    (symExecAlu sz op sym).isSome || (symExecMem boot0ByteAt boot0U16At boot0U32At sz op sym).isSome
+
+/-- Predicate that all `n` steps of `symExecSteps n sym` execute only non-CSR instructions. -/
+@[expose] def symStepsAreNonCsr : Nat → SymBlockState → Bool
+  | 0, _ => true
+  | n + 1, sym =>
+    symStepIsNonCsr sym &&
+    match symExecStep sym with
+    | none => false
+    | some sym' => symStepsAreNonCsr n sym'
+
 /-- Execute `n` consecutive symbolic steps directly on `bao1x-boot0.img`. -/
-def symExecSteps : Nat → SymBlockState → Option SymBlockState
+@[expose] def symExecSteps : Nat → SymBlockState → Option SymBlockState
   | 0, sym     => some sym
   | n + 1, sym =>
     match symExecStep sym with
@@ -1108,13 +1128,14 @@ private def GenMmioMemLayout (r8 : Nat → UInt8) (r16 : Nat → BitVec 16) (r32
 /-- Core single-step evaluation postcondition independent of concrete `bao1xBoot0Bytes`. -/
 private def SymEvalPost (env : MmioEnv 32) (sz : Nat) (op : Operation)
     (_sym sym' : SymBlockState) (stIn : MachineState 32) (tick : Nat)
-    (log : List (MmioEvent 32)) : Prop :=
+    (log : List (MmioEvent 32)) (csrsUnchanged : Bool) : Prop :=
   (∀ p ∈ sym'.csrs, isTrackedCsr p.1 = true) ∧
   ∃ mach' log',
     (∀ uCause : Nat,
       evalEffectsMmio bao1xCfg.priv env stIn tick log
         (execDecoded bao1xCfg stIn sz ⟨op⟩ .done) uCause = some (mach', log')) ∧
     mach'.data.dmem = stIn.data.dmem ∧
+    (csrsUnchanged = true → mach'.data.csrs = stIn.data.csrs) ∧
     sym'.matches { mach := mach', mmioLog := log', tick := tick + 1 } ∧
     MmioLogExtends log log' ∧
     HasOrderedMmio log' sym'.emitted
@@ -1127,7 +1148,7 @@ private theorem symExecAlu_sound (env : MmioEnv 32) {sz : Nat} {op : Operation}
     (hCsrs : ∀ p ∈ sym.csrs, stIn.data.csrs.read p.1 = p.2)
     (hOrd : HasOrderedMmio log sym.emitted)
     (hStep : symExecAlu sz op sym = some sym') :
-    SymEvalPost env sz op sym sym' stIn tick log := by
+    SymEvalPost env sz op sym sym' stIn tick log true := by
   have hReg : ∀ (rd : Reg) (v : BitVec 32) (sv : Option (BitVec 32)),
       (∀ x, sv = some x → x = v) →
       sym' = { sym with pc := sym.pc + BitVec.ofNat 32 sz, regs := sym.regs.set rd sv } →
@@ -1136,9 +1157,9 @@ private theorem symExecAlu_sound (env : MmioEnv 32) {sz : Nat} {op : Operation}
           (execDecoded bao1xCfg stIn sz ⟨op⟩ .done) uCause =
           some (⟨{ stIn.data with regs := stIn.data.regs.set rd v },
                  pc64 (sym.pc + BitVec.ofNat 32 sz)⟩, log)) →
-      SymEvalPost env sz op sym sym' stIn tick log := by
+      SymEvalPost env sz op sym sym' stIn tick log true := by
     intro rd v sv hv hEq hEv; subst hEq
-    exact ⟨hTr, _, log, hEv, rfl,
+    exact ⟨hTr, _, log, hEv, rfl, fun _ => rfl,
       ⟨rfl, SymRegs.set_agrees hRegs rd v sv hv, hCsrs⟩, MmioLogExtends.refl _, hOrd⟩
   have hNop :
       sym' = { sym with pc := sym.pc + BitVec.ofNat 32 sz } →
@@ -1146,9 +1167,9 @@ private theorem symExecAlu_sound (env : MmioEnv 32) {sz : Nat} {op : Operation}
         evalEffectsMmio bao1xCfg.priv env stIn tick log
           (execDecoded bao1xCfg stIn sz ⟨op⟩ .done) uCause =
           some (⟨stIn.data, pc64 (sym.pc + BitVec.ofNat 32 sz)⟩, log)) →
-      SymEvalPost env sz op sym sym' stIn tick log := by
+      SymEvalPost env sz op sym sym' stIn tick log true := by
     intro hEq hEv; subst hEq
-    exact ⟨hTr, _, log, hEv, rfl, ⟨rfl, hRegs, hCsrs⟩, MmioLogExtends.refl _, hOrd⟩
+    exact ⟨hTr, _, log, hEv, rfl, fun _ => rfl, ⟨rfl, hRegs, hCsrs⟩, MmioLogExtends.refl _, hOrd⟩
   unfold symExecAlu at hStep
   cases op with
   | LUI rd imm =>
@@ -1181,7 +1202,7 @@ private theorem symExecAlu_sound (env : MmioEnv 32) {sz : Nat} {op : Operation}
       · rename_i hAl; injection hStep with hEq; subst hEq
         refine ⟨hTr,
           ⟨{ stIn.data with regs := stIn.data.regs.set rd (sym.pc + BitVec.ofNat 32 sz) },
-          pc64 (sym.pc + imm.toBitVec.setWidth 32)⟩, log, ?_, rfl,
+          pc64 (sym.pc + imm.toBitVec.setWidth 32)⟩, log, ?_, rfl, fun _ => rfl,
           ⟨rfl, SymRegs.set_agrees hRegs rd _ _ (fun _ h => (Option.some.inj h).symm), hCsrs⟩,
           MmioLogExtends.refl _, hOrd⟩
         intro uCause
@@ -1204,7 +1225,7 @@ private theorem symExecAlu_sound (env : MmioEnv 32) {sz : Nat} {op : Operation}
           have hRs1 : stIn.data.regs.get rs1 = base := hRegs rs1 base hBase
           refine ⟨hTr,
             ⟨{ stIn.data with regs := stIn.data.regs.set rd (sym.pc + BitVec.ofNat 32 sz) },
-            pc64 ((base + imm.toBitVec.setWidth 32) &&& ~~~1#32)⟩, log, ?_, rfl,
+            pc64 ((base + imm.toBitVec.setWidth 32) &&& ~~~1#32)⟩, log, ?_, rfl, fun _ => rfl,
             ⟨rfl, SymRegs.set_agrees hRegs rd _ _ (fun _ h => (Option.some.inj h).symm), hCsrs⟩,
             MmioLogExtends.refl _, hOrd⟩
           intro uCause
@@ -1478,7 +1499,7 @@ private theorem symExecMem_sound (r8 : Nat → UInt8) (r16 : Nat → BitVec 16) 
     (hCsrs : ∀ p ∈ sym.csrs, stIn.data.csrs.read p.1 = p.2)
     (hOrd : HasOrderedMmio log sym.emitted)
     (hStep : symExecMem r8 r16 r32 sz op sym = some sym') :
-    SymEvalPost env sz op sym sym' stIn tick log := by
+    SymEvalPost env sz op sym sym' stIn tick log true := by
   unfold symExecMem at hStep
   cases op with
   | SW rs2 dst =>
@@ -1502,7 +1523,7 @@ private theorem symExecMem_sound (r8 : Nat → UInt8) (r16 : Nat → BitVec 16) 
           let ev : MmioEvent 32 :=
             .write (base + imm.toBitVec.setWidth 32) (stIn.data.regs.get rs2) 32
           refine ⟨hTr, ⟨stIn.data, pc64 (sym.pc + BitVec.ofNat 32 sz)⟩, ev :: log, ?_, rfl,
-            ⟨rfl, hRegs, hCsrs⟩, ⟨[ev], rfl⟩, ?_⟩
+            fun _ => rfl, ⟨rfl, hRegs, hCsrs⟩, ⟨[ev], rfl⟩, ?_⟩
           · intro uCause
             unfold execDecoded Instr.interp Operation.interp MachineData.store MemExpr.eval
             dsimp only [evalEffectsMmio, ConstExpr.interp!, Config.bits, Xlen.bits, bao1xCfg,
@@ -1541,7 +1562,7 @@ private theorem symExecMem_sound (r8 : Nat → UInt8) (r16 : Nat → BitVec 16) 
             .write (base + imm.toBitVec.setWidth 32)
               (((stIn.data.regs.get rs2).setWidth 16).zeroExtend 32) 16
           refine ⟨hTr, ⟨stIn.data, pc64 (sym.pc + BitVec.ofNat 32 sz)⟩, ev :: log, ?_, rfl,
-            ⟨rfl, hRegs, hCsrs⟩, ⟨[ev], rfl⟩, ?_⟩
+            fun _ => rfl, ⟨rfl, hRegs, hCsrs⟩, ⟨[ev], rfl⟩, ?_⟩
           · intro uCause
             unfold execDecoded Instr.interp Operation.interp MachineData.store MemExpr.eval
             dsimp only [evalEffectsMmio, ConstExpr.interp!, Config.bits, Xlen.bits, bao1xCfg,
@@ -1578,7 +1599,7 @@ private theorem symExecMem_sound (r8 : Nat → UInt8) (r16 : Nat → BitVec 16) 
             .write (base + imm.toBitVec.setWidth 32)
               (((stIn.data.regs.get rs2).setWidth 8).zeroExtend 32) 8
           refine ⟨hTr, ⟨stIn.data, pc64 (sym.pc + BitVec.ofNat 32 sz)⟩, ev :: log, ?_, rfl,
-            ⟨rfl, hRegs, hCsrs⟩, ⟨[ev], rfl⟩, ?_⟩
+            fun _ => rfl, ⟨rfl, hRegs, hCsrs⟩, ⟨[ev], rfl⟩, ?_⟩
           · intro uCause
             unfold execDecoded Instr.interp Operation.interp MachineData.store MemExpr.eval
             dsimp only [evalEffectsMmio, ConstExpr.interp!, Config.bits, Xlen.bits, bao1xCfg,
@@ -1617,7 +1638,7 @@ private theorem symExecMem_sound (r8 : Nat → UInt8) (r16 : Nat → BitVec 16) 
             let ev : MmioEvent 32 := .read (base + imm.toBitVec.setWidth 32) rv 32
             refine ⟨hTr, ⟨{ stIn.data with regs := stIn.data.regs.set rd rv },
               pc64 (sym.pc + BitVec.ofNat 32 sz)⟩,
-              ev :: log, ?_, rfl,
+              ev :: log, ?_, rfl, fun _ => rfl,
                 ⟨rfl, SymRegs.set_agrees hRegs rd rv none (fun _ h => by cases h), hCsrs⟩,
               ⟨[ev], rfl⟩, hasOrderedMmio_cons_head ev hOrd⟩
             intro uCause
@@ -1639,7 +1660,7 @@ private theorem symExecMem_sound (r8 : Nat → UInt8) (r16 : Nat → BitVec 16) 
                 rw [← boot0_rom_addr_eq addr hRom.1]; exact hLayout.2.2.2 offN hOff
               refine ⟨hTr, ⟨{ stIn.data with regs := stIn.data.regs.set rd (r32 offN) },
                 pc64 (sym.pc + BitVec.ofNat 32 sz)⟩,
-                log, ?_, rfl,
+                log, ?_, rfl, fun _ => rfl,
                   ⟨rfl,
                     SymRegs.set_agrees hRegs rd _ (some (r32 offN))
                       (fun _ h => (Option.some.inj h).symm), hCsrs⟩,
@@ -1680,7 +1701,7 @@ private theorem symExecMem_sound (r8 : Nat → UInt8) (r16 : Nat → BitVec 16) 
             let ev : MmioEvent 32 := .read (base + imm.toBitVec.setWidth 32) (rv.zeroExtend 32) 16
             refine ⟨hTr, ⟨{ stIn.data with regs := stIn.data.regs.set rd (rv.zeroExtend 32) },
               pc64 (sym.pc + BitVec.ofNat 32 sz)⟩,
-              ev :: log, ?_, rfl,
+              ev :: log, ?_, rfl, fun _ => rfl,
                 ⟨rfl, SymRegs.set_agrees hRegs rd _ none (fun _ h => by cases h), hCsrs⟩,
               ⟨[ev], rfl⟩, hasOrderedMmio_cons_head ev hOrd⟩
             intro uCause
@@ -1702,7 +1723,7 @@ private theorem symExecMem_sound (r8 : Nat → UInt8) (r16 : Nat → BitVec 16) 
               refine ⟨hTr,
                 ⟨{ stIn.data with regs := stIn.data.regs.set rd ((r16 offN).zeroExtend 32) },
                   pc64 (sym.pc + BitVec.ofNat 32 sz)⟩,
-                log, ?_, rfl,
+                log, ?_, rfl, fun _ => rfl,
                   ⟨rfl,
                     SymRegs.set_agrees hRegs rd _ (some ((r16 offN).zeroExtend 32))
                       (fun _ h => (Option.some.inj h).symm), hCsrs⟩,
@@ -1742,7 +1763,7 @@ private theorem symExecMem_sound (r8 : Nat → UInt8) (r16 : Nat → BitVec 16) 
           let ev : MmioEvent 32 := .read (base + imm.toBitVec.setWidth 32) (rv.zeroExtend 32) 8
           refine ⟨hTr, ⟨{ stIn.data with regs := stIn.data.regs.set rd (rv.zeroExtend 32) },
             pc64 (sym.pc + BitVec.ofNat 32 sz)⟩,
-            ev :: log, ?_, rfl,
+            ev :: log, ?_, rfl, fun _ => rfl,
               ⟨rfl, SymRegs.set_agrees hRegs rd _ none (fun _ h => by cases h), hCsrs⟩,
             ⟨[ev], rfl⟩, hasOrderedMmio_cons_head ev hOrd⟩
           intro uCause
@@ -1764,7 +1785,7 @@ private theorem symExecMem_sound (r8 : Nat → UInt8) (r16 : Nat → BitVec 16) 
             refine ⟨hTr,
               ⟨{ stIn.data with regs := stIn.data.regs.set rd ((r8 offN).toBitVec.zeroExtend 32) },
                 pc64 (sym.pc + BitVec.ofNat 32 sz)⟩,
-              log, ?_, rfl,
+              log, ?_, rfl, fun _ => rfl,
                 ⟨rfl,
                   SymRegs.set_agrees hRegs rd _ (some ((r8 offN).toBitVec.zeroExtend 32))
                     (fun _ h => (Option.some.inj h).symm), hCsrs⟩,
@@ -1792,7 +1813,7 @@ private theorem symExecCsr_sound (env : MmioEnv 32) {sz : Nat} {op : Operation}
     (hCsrs : ∀ p ∈ sym.csrs, stIn.data.csrs.read p.1 = p.2)
     (hOrd : HasOrderedMmio log sym.emitted)
     (hStep : symExecCsr sz op sym = some sym') :
-    SymEvalPost env sz op sym sym' stIn tick log := by
+    SymEvalPost env sz op sym sym' stIn tick log false := by
   unfold symExecCsr at hStep
   cases op with
   | CSRRW rd rs1 csr =>
@@ -1805,7 +1826,7 @@ private theorem symExecCsr_sound (env : MmioEnv 32) {sz : Nat} {op : Operation}
         ⟨{ stIn.data with
             regs := stIn.data.regs.set rd oldVal,
             csrs := stIn.data.csrs.write csr newVal },
-         pc64 (sym.pc + BitVec.ofNat 32 sz)⟩, log, ?_, rfl,
+         pc64 (sym.pc + BitVec.ofNat 32 sz)⟩, log, ?_, rfl, (fun h => Bool.noConfusion h),
         ⟨rfl, SymRegs.set_agrees hRegs rd oldVal _ (fun x hx => symCsrGet_sound hCsrs hx),
          symCsrSet_sound hCsrs hTrC newVal _ (fun x hx => (hRegs rs1 x hx).symm)⟩,
         MmioLogExtends.refl _, hOrd⟩
@@ -1821,7 +1842,7 @@ private theorem symExecCsr_sound (env : MmioEnv 32) {sz : Nat} {op : Operation}
       split at hStep
       · rename_i hX0; injection hStep with hEq; subst hEq
         refine ⟨hTr, ⟨{ stIn.data with regs := stIn.data.regs.set rd (stIn.data.csrs.read csr) },
-          pc64 (sym.pc + BitVec.ofNat 32 sz)⟩, log, ?_, rfl,
+          pc64 (sym.pc + BitVec.ofNat 32 sz)⟩, log, ?_, rfl, (fun h => Bool.noConfusion h),
           ⟨rfl, SymRegs.set_agrees hRegs rd _ _ (fun x hx => symCsrGet_sound hCsrs hx), hCsrs⟩,
           MmioLogExtends.refl _, hOrd⟩
         intro uCause
@@ -1836,7 +1857,7 @@ private theorem symExecCsr_sound (env : MmioEnv 32) {sz : Nat} {op : Operation}
           ⟨{ stIn.data with
               regs := stIn.data.regs.set rd oldVal,
               csrs := stIn.data.csrs.write csr newVal },
-           pc64 (sym.pc + BitVec.ofNat 32 sz)⟩, log, ?_, rfl,
+           pc64 (sym.pc + BitVec.ofNat 32 sz)⟩, log, ?_, rfl, (fun h => Bool.noConfusion h),
           ⟨rfl, SymRegs.set_agrees hRegs rd oldVal _ (fun x hx => symCsrGet_sound hCsrs hx),
            symCsrSet_sound hCsrs hTrC newVal _
              (optBin_sound (· ||| ·) (fun x hx => symCsrGet_sound hCsrs hx)
@@ -1855,7 +1876,7 @@ private theorem symExecCsr_sound (env : MmioEnv 32) {sz : Nat} {op : Operation}
       split at hStep
       · rename_i hX0; injection hStep with hEq; subst hEq
         refine ⟨hTr, ⟨{ stIn.data with regs := stIn.data.regs.set rd (stIn.data.csrs.read csr) },
-          pc64 (sym.pc + BitVec.ofNat 32 sz)⟩, log, ?_, rfl,
+          pc64 (sym.pc + BitVec.ofNat 32 sz)⟩, log, ?_, rfl, (fun h => Bool.noConfusion h),
           ⟨rfl, SymRegs.set_agrees hRegs rd _ _ (fun x hx => symCsrGet_sound hCsrs hx), hCsrs⟩,
           MmioLogExtends.refl _, hOrd⟩
         intro uCause
@@ -1870,7 +1891,7 @@ private theorem symExecCsr_sound (env : MmioEnv 32) {sz : Nat} {op : Operation}
           ⟨{ stIn.data with
               regs := stIn.data.regs.set rd oldVal,
               csrs := stIn.data.csrs.write csr newVal },
-           pc64 (sym.pc + BitVec.ofNat 32 sz)⟩, log, ?_, rfl,
+           pc64 (sym.pc + BitVec.ofNat 32 sz)⟩, log, ?_, rfl, (fun h => Bool.noConfusion h),
           ⟨rfl, SymRegs.set_agrees hRegs rd oldVal _ (fun x hx => symCsrGet_sound hCsrs hx),
            symCsrSet_sound hCsrs hTrC newVal _
              (optBin_sound (fun a b => a &&& ~~~b) (fun x hx => symCsrGet_sound hCsrs hx)
@@ -1892,7 +1913,7 @@ private theorem symExecCsr_sound (env : MmioEnv 32) {sz : Nat} {op : Operation}
         ⟨{ stIn.data with
             regs := stIn.data.regs.set rd oldVal,
             csrs := stIn.data.csrs.write csr newVal },
-         pc64 (sym.pc + BitVec.ofNat 32 sz)⟩, log, ?_, rfl,
+         pc64 (sym.pc + BitVec.ofNat 32 sz)⟩, log, ?_, rfl, (fun h => Bool.noConfusion h),
         ⟨rfl, SymRegs.set_agrees hRegs rd oldVal _ (fun x hx => symCsrGet_sound hCsrs hx),
          symCsrSet_sound hCsrs hTrC newVal _ (fun _ h => (Option.some.inj h).symm)⟩,
         MmioLogExtends.refl _, hOrd⟩
@@ -1908,7 +1929,7 @@ private theorem symExecCsr_sound (env : MmioEnv 32) {sz : Nat} {op : Operation}
       split at hStep
       · rename_i hZ0; injection hStep with hEq; subst hEq
         refine ⟨hTr, ⟨{ stIn.data with regs := stIn.data.regs.set rd (stIn.data.csrs.read csr) },
-          pc64 (sym.pc + BitVec.ofNat 32 sz)⟩, log, ?_, rfl,
+          pc64 (sym.pc + BitVec.ofNat 32 sz)⟩, log, ?_, rfl, (fun h => Bool.noConfusion h),
           ⟨rfl, SymRegs.set_agrees hRegs rd _ _ (fun x hx => symCsrGet_sound hCsrs hx), hCsrs⟩,
           MmioLogExtends.refl _, hOrd⟩
         intro uCause
@@ -1923,7 +1944,7 @@ private theorem symExecCsr_sound (env : MmioEnv 32) {sz : Nat} {op : Operation}
           ⟨{ stIn.data with
               regs := stIn.data.regs.set rd oldVal,
               csrs := stIn.data.csrs.write csr newVal },
-           pc64 (sym.pc + BitVec.ofNat 32 sz)⟩, log, ?_, rfl,
+           pc64 (sym.pc + BitVec.ofNat 32 sz)⟩, log, ?_, rfl, (fun h => Bool.noConfusion h),
           ⟨rfl, SymRegs.set_agrees hRegs rd oldVal _ (fun x hx => symCsrGet_sound hCsrs hx),
            symCsrSet_sound hCsrs hTrC newVal _
              (optMap_sound (· ||| BitVec.ofNat 32 (uimm % 32))
@@ -1942,7 +1963,7 @@ private theorem symExecCsr_sound (env : MmioEnv 32) {sz : Nat} {op : Operation}
       split at hStep
       · rename_i hZ0; injection hStep with hEq; subst hEq
         refine ⟨hTr, ⟨{ stIn.data with regs := stIn.data.regs.set rd (stIn.data.csrs.read csr) },
-          pc64 (sym.pc + BitVec.ofNat 32 sz)⟩, log, ?_, rfl,
+          pc64 (sym.pc + BitVec.ofNat 32 sz)⟩, log, ?_, rfl, (fun h => Bool.noConfusion h),
           ⟨rfl, SymRegs.set_agrees hRegs rd _ _ (fun x hx => symCsrGet_sound hCsrs hx), hCsrs⟩,
           MmioLogExtends.refl _, hOrd⟩
         intro uCause
@@ -1958,7 +1979,7 @@ private theorem symExecCsr_sound (env : MmioEnv 32) {sz : Nat} {op : Operation}
           ⟨{ stIn.data with
               regs := stIn.data.regs.set rd oldVal,
               csrs := stIn.data.csrs.write csr newVal },
-           pc64 (sym.pc + BitVec.ofNat 32 sz)⟩, log, ?_, rfl,
+           pc64 (sym.pc + BitVec.ofNat 32 sz)⟩, log, ?_, rfl, (fun h => Bool.noConfusion h),
           ⟨rfl, SymRegs.set_agrees hRegs rd oldVal _ (fun x hx => symCsrGet_sound hCsrs hx),
            symCsrSet_sound hCsrs hTrC newVal _
              (optMap_sound (fun a => a &&& ~~~(BitVec.ofNat 32 (uimm % 32)))
@@ -1982,20 +2003,24 @@ private theorem symExecOp_sound (r8 : Nat → UInt8) (r16 : Nat → BitVec 16) (
     (hCsrs : ∀ p ∈ sym.csrs, stIn.data.csrs.read p.1 = p.2)
     (hOrd : HasOrderedMmio log sym.emitted)
     (hStep : symExecOp r8 r16 r32 sz op sym = some sym') :
-    SymEvalPost env sz op sym sym' stIn tick log := by
+    SymEvalPost env sz op sym sym' stIn tick log
+      ((symExecAlu sz op sym).isSome || (symExecMem r8 r16 r32 sz op sym).isSome) := by
   unfold symExecOp at hStep
   cases hA : symExecAlu sz op sym with
   | some s =>
     rw [hA] at hStep; injection hStep with hEq; subst hEq
+    dsimp only [Option.isSome, Bool.true_or]
     exact symExecAlu_sound env hTr hPc hRegs hCsrs hOrd hA
   | none =>
     rw [hA] at hStep
     cases hM : symExecMem r8 r16 r32 sz op sym with
     | some s =>
       rw [hM] at hStep; injection hStep with hEq; subst hEq
+      dsimp only [Option.isSome, Bool.false_or]
       exact symExecMem_sound r8 r16 r32 env hLayout hTr hPc hRegs hCsrs hOrd hM
     | none =>
       rw [hM] at hStep
+      dsimp only [Option.isSome, Bool.false_or]
       exact symExecCsr_sound env hTr hPc hRegs hCsrs hOrd hStep
 
 private theorem symExecStep_sound_gen (img : ByteArray)
@@ -2014,6 +2039,9 @@ private theorem symExecStep_sound_gen (img : ByteArray)
     (∀ p ∈ sym'.csrs, isTrackedCsr p.1 = true) ∧
     ∃ st', MmioByteStep bao1xCfg img BOOT0_START env st st' ∧
       GenMmioMemLayout r8 r16 r32 st'.mach.data.dmem ∧
+      st'.mach.data.dmem = st.mach.data.dmem ∧
+      (((symExecAlu sz op sym).isSome || (symExecMem r8 r16 r32 sz op sym).isSome) = true →
+        st'.mach.data.csrs = { st.mach.data.csrs with mip := env.extMip st.tick }) ∧
       sym'.matches st' ∧
       MmioLogExtends st.mmioLog st'.mmioLog ∧
       HasOrderedMmio st'.mmioLog sym'.emitted := by
@@ -2022,7 +2050,7 @@ private theorem symExecStep_sound_gen (img : ByteArray)
     ⟨{ st.mach.data with csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }, st.mach.pc⟩
   have hCsrsIn : ∀ p ∈ sym.csrs, stIn.data.csrs.read p.1 = p.2 :=
     fun p hp => (csrFile_read_mip_irrel _ _ (hTracked p hp)).trans (hCsrs p hp)
-  obtain ⟨hTr', mach', log', hEv, hDmemEq, hMatch', hExt, hOrd'⟩ :=
+  obtain ⟨hTr', mach', log', hEv, hDmemEq, hCsrEq, hMatch', hExt, hOrd'⟩ :=
     symExecOp_sound r8 r16 r32 env (stIn := stIn) (tick := st.tick) (log := st.mmioLog)
       hLayout hTracked hPc hRegs hCsrsIn hOrd hStep
   have hStepBIn : stepB bao1xCfg img BOOT0_START stIn .done =
@@ -2030,7 +2058,36 @@ private theorem symExecStep_sound_gen (img : ByteArray)
     dsimp only [stIn]; rw [hPc]; exact hStepB _
   refine ⟨hTr', { mach := mach', mmioLog := log', tick := st.tick + 1 },
     ⟨by rw [hPc]; exact hInImg, by dsimp only; rw [hStepBIn, hEv]⟩,
-    hDmemEq.symm ▸ hLayout, hMatch', hExt, hOrd'⟩
+    hDmemEq.symm ▸ hLayout, hDmemEq, hCsrEq, hMatch', hExt, hOrd'⟩
+
+/-- Full single-step symbolic soundness exposing `dmem` preservation and non-CSR `csrs`
+preservation directly from `symExecOp_sound` (`<= std3`). -/
+theorem symExecStep_sound_full (env : MmioEnv 32) {sym sym' : SymBlockState} {st : MmioState 32}
+    (hLayout : Bao1xMmioMemLayout st.mach.data.dmem)
+    (hTracked : ∀ p ∈ sym.csrs, isTrackedCsr p.1 = true)
+    (hMatch : sym.matches st)
+    (hOrd : HasOrderedMmio st.mmioLog sym.emitted)
+    (hStep : symExecStep sym = some sym') :
+    (∀ p ∈ sym'.csrs, isTrackedCsr p.1 = true) ∧
+    ∃ st', Boot0Step env st st' ∧
+      Bao1xMmioMemLayout st'.mach.data.dmem ∧
+      st'.mach.data.dmem = st.mach.data.dmem ∧
+      (symStepIsNonCsr sym = true →
+        st'.mach.data.csrs = { st.mach.data.csrs with mip := env.extMip st.tick }) ∧
+      sym'.matches st' ∧
+      MmioLogExtends st.mmioLog st'.mmioLog ∧
+      HasOrderedMmio st'.mmioLog sym'.emitted := by
+  unfold symExecStep at hStep
+  cases hd : boot0FetchDecode sym.pc with
+  | none => rw [hd] at hStep; cases hStep
+  | some pair =>
+    rcases pair with ⟨sz, ins⟩
+    rcases ins with ⟨op⟩
+    rw [hd] at hStep
+    unfold symStepIsNonCsr; rw [hd]; dsimp only
+    exact symExecStep_sound_gen bao1xBoot0Bytes boot0ByteAt boot0U16At boot0U32At env
+      hLayout hTracked hMatch hOrd (pcInImage_of_boot0FetchDecode hd)
+        (stepB_of_boot0FetchDecode hd) hStep
 
 /-- **Single-Step Symbolic Soundness directly on `Kraken.RISCV.MmioByteStep .rv32imacM` (`<=
 std3`):** -/
@@ -2046,20 +2103,13 @@ theorem symExecStep_sound (env : MmioEnv 32) {sym sym' : SymBlockState} {st : Mm
       sym'.matches st' ∧
       MmioLogExtends st.mmioLog st'.mmioLog ∧
       HasOrderedMmio st'.mmioLog sym'.emitted := by
-  unfold symExecStep at hStep
-  cases hd : boot0FetchDecode sym.pc with
-  | none => rw [hd] at hStep; cases hStep
-  | some pair =>
-    rcases pair with ⟨sz, ins⟩
-    rcases ins with ⟨op⟩
-    rw [hd] at hStep
-    exact symExecStep_sound_gen bao1xBoot0Bytes boot0ByteAt boot0U16At boot0U32At env
-      hLayout hTracked hMatch hOrd (pcInImage_of_boot0FetchDecode hd)
-        (stepB_of_boot0FetchDecode hd) hStep
+  obtain ⟨hTr', st', hS, hL', _, _, hM', hExt, hOrd'⟩ :=
+    symExecStep_sound_full env hLayout hTracked hMatch hOrd hStep
+  exact ⟨hTr', st', hS, hL', hM', hExt, hOrd'⟩
 
-/-- **Multi-Step Symbolic Soundness directly on `Kraken.RISCV.MmioByteSteps .rv32imacM` (`<=
-std3`):** -/
-theorem symExecSteps_sound (env : MmioEnv 32) :
+/-- Full multi-step symbolic soundness exposing `dmem` preservation and non-CSR IRQ-CSR
+preservation (`mstatus`, `mie`, `mim`) directly from `symExecStep_sound_full` (`<= std3`). -/
+theorem symExecSteps_sound_full (env : MmioEnv 32) :
     ∀ (n : Nat) {sym sym' : SymBlockState} {st : MmioState 32},
       Bao1xMmioMemLayout st.mach.data.dmem →
       (∀ p ∈ sym.csrs, isTrackedCsr p.1 = true) →
@@ -2069,23 +2119,57 @@ theorem symExecSteps_sound (env : MmioEnv 32) :
       (∀ p ∈ sym'.csrs, isTrackedCsr p.1 = true) ∧
       ∃ st', Boot0Steps env n st st' ∧
         Bao1xMmioMemLayout st'.mach.data.dmem ∧
+        st'.mach.data.dmem = st.mach.data.dmem ∧
+        (symStepsAreNonCsr n sym = true →
+          st'.mach.data.csrs.mstatus = st.mach.data.csrs.mstatus ∧
+          st'.mach.data.csrs.mie = st.mach.data.csrs.mie ∧
+          st'.mach.data.csrs.mim = st.mach.data.csrs.mim) ∧
         sym'.matches st' ∧
         MmioLogExtends st.mmioLog st'.mmioLog ∧
         HasOrderedMmio st'.mmioLog sym'.emitted
   | 0, _, _, st, hLayout, hTr, hMatch, hOrd, hSteps => by
     injection hSteps with hEq; subst hEq
-    exact ⟨hTr, st, .refl (cfg := bao1xCfg) st, hLayout, hMatch, MmioLogExtends.refl _, hOrd⟩
+    exact ⟨hTr, st, .refl (cfg := bao1xCfg) st, hLayout, rfl, fun _ => ⟨rfl, rfl, rfl⟩,
+      hMatch, MmioLogExtends.refl _, hOrd⟩
   | n + 1, sym, sym', st, hLayout, hTr, hMatch, hOrd, hSteps => by
     unfold symExecSteps at hSteps
     cases h1 : symExecStep sym with
     | none => rw [h1] at hSteps; cases hSteps
     | some sym1 =>
       rw [h1] at hSteps
-      obtain ⟨hTr1, st1, hStep1, hLayout1, hMatch1, hExt1, hOrd1⟩ :=
-        symExecStep_sound env hLayout hTr hMatch hOrd h1
-      obtain ⟨hTr2, st2, hSteps2, hLayout2, hMatch2, hExt2, hOrd2⟩ :=
-        symExecSteps_sound env n hLayout1 hTr1 hMatch1 hOrd1 hSteps
-      exact ⟨hTr2, st2, .step hStep1 hSteps2, hLayout2, hMatch2, hExt1.trans hExt2, hOrd2⟩
+      obtain ⟨hTr1, st1, hStep1, hLayout1, hD1, hCsr1, hMatch1, hExt1, hOrd1⟩ :=
+        symExecStep_sound_full env hLayout hTr hMatch hOrd h1
+      obtain ⟨hTr2, st2, hSteps2, hLayout2, hD2, hCsr2, hMatch2, hExt2, hOrd2⟩ :=
+        symExecSteps_sound_full env n hLayout1 hTr1 hMatch1 hOrd1 hSteps
+      refine ⟨hTr2, st2, .step hStep1 hSteps2, hLayout2, hD2.trans hD1, fun hNC => ?_,
+        hMatch2, hExt1.trans hExt2, hOrd2⟩
+      unfold symStepsAreNonCsr at hNC
+      have hAnd := (Bool.and_eq_true _ _).mp hNC
+      have hRestNC : symStepsAreNonCsr n sym1 = true := by
+        have h2 := hAnd.2; rw [h1] at h2; exact h2
+      have hC1 := hCsr1 hAnd.1
+      have hC2 := hCsr2 hRestNC
+      exact ⟨hC2.1.trans (by rw [hC1]), hC2.2.1.trans (by rw [hC1]),
+        hC2.2.2.trans (by rw [hC1])⟩
+
+/-- **Multi-Step Symbolic Soundness directly on `Kraken.RISCV.MmioByteSteps .rv32imacM` (`<=
+std3`):** -/
+theorem symExecSteps_sound (env : MmioEnv 32)
+    (n : Nat) {sym sym' : SymBlockState} {st : MmioState 32}
+    (hLayout : Bao1xMmioMemLayout st.mach.data.dmem)
+    (hTr : ∀ p ∈ sym.csrs, isTrackedCsr p.1 = true)
+    (hMatch : sym.matches st)
+    (hOrd : HasOrderedMmio st.mmioLog sym.emitted)
+    (hSteps : symExecSteps n sym = some sym') :
+    (∀ p ∈ sym'.csrs, isTrackedCsr p.1 = true) ∧
+    ∃ st', Boot0Steps env n st st' ∧
+      Bao1xMmioMemLayout st'.mach.data.dmem ∧
+      sym'.matches st' ∧
+      MmioLogExtends st.mmioLog st'.mmioLog ∧
+      HasOrderedMmio st'.mmioLog sym'.emitted := by
+  obtain ⟨hTr', st', hS, hL', _, _, hM', hExt, hOrd'⟩ :=
+    symExecSteps_sound_full env n hLayout hTr hMatch hOrd hSteps
+  exact ⟨hTr', st', hS, hL', hM', hExt, hOrd'⟩
 
 /-- Convenience wrapper starting from a fresh empty symbolic state at `startPc`. -/
 theorem symExecSteps_from_empty (env : MmioEnv 32) (n : Nat) (startPc : BitVec 32)
