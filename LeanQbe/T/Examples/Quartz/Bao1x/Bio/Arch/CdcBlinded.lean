@@ -19,13 +19,17 @@ acknowledged blinded pulse synchronizer `cdc_blinded` (`baochip-1x` @ `86d5293`,
 `out_b = ctl_action_sync_ack`).
 
 ## Clocking & Reset
-- Dual-clock module (`clk_a`, `clk_b`), modeled with independent rising-edge tick inputs
-  `tick_a` and `tick_b`.
+- Dual-clock module (`clk_a`, `clk_b`), modeled as discrete independent rising-edge ticks
+  (`tick_a`, `tick_b`) with zero physical metastability (analog/timing effects are outside the
+  functional RTL model).
 - **Synchronous active-high `reset`** in each domain:
   - `clk_a` domain (`tick_a = 1`): `blind` and `ps_toggle_i` synchronously clear to `0` on
-    `reset = 1`; `ps_ack_toggle_o_r`, `multiregimpl10`, and `multiregimpl11` have no reset.
+    `reset = 1`; `ps_ack_toggle_o_r`, `multiregimpl10`, and `multiregimpl11` have no hardware reset.
   - `clk_b` domain (`tick_b = 1`): `ps_ack_toggle_i` synchronously clears to `0` on `reset = 1`;
-    `ps_toggle_o_r`, `multiregimpl00`, and `multiregimpl01` have no reset.
+    `ps_toggle_o_r`, `multiregimpl00`, and `multiregimpl01` have no hardware reset.
+- Because the 6 synchronizer flip-flops have no hardware reset (matching the fabricated RTL),
+  callers must account for their initial state; `qCdcBlinded_pulse_handshake` verifies one concrete
+  8-tick schedule from `cdcBlindedZeroState` rather than arbitrary `(tick_a, tick_b)` clock ratios.
 
 ## State Reconciliation (`9` FF bits)
 | RTL register | Clock domain | Width | Netlist FFs |
