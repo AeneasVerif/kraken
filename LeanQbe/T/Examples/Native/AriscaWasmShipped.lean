@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Native.AriscaWasm
 public import LeanQbe.T.Examples.Native.AriscaInterp
 public import LeanQbe.T.Examples.Native.AriscaWasmInterp
 import LeanQbe.T.Wasm.OrderAcyclic
+import LeanQbe.T.Examples.Native.AriscaWasmCallees
 import LeanQbe.T.FlatLemmas
 
 /-!
@@ -84,10 +85,14 @@ public theorem guestTopoPermIdxs_nodup : guestTopoPermIdxs.Nodup :=
   externs := []
   exits := []
 
+private theorem guestWm_orderAcyclic : wasmOrderAcyclic guestWm guestTopoPermIdxs = true :=
+  AriscaWasmCallees.wasmOrderAcyclic_of_callees AriscaWasmCallees.guestWm_callees
+    (by t_kernel_rfl)
+
 /-- Kernel-checked acyclicity of `guestTopoOrigMod` (`310` fns) via
 `lowerModule_order_checkAcyclic` (zero PHOAS reduction of `lowerSeq`). -/
 public theorem guestTopoOrigMod_acyclic : guestTopoOrigMod.checkAcyclic = true :=
-  lowerModule_order_checkAcyclic guestWm_valid guestTopoPermIdxs_nodup (by t_kernel_rfl)
+  lowerModule_order_checkAcyclic guestWm_valid guestTopoPermIdxs_nodup guestWm_orderAcyclic
 
 /-- Every function in `guestTopoOrigMod.fns` belongs to `(lowerModule guestWm).fns`. -/
 public theorem guestTopoOrigMod_sub :
