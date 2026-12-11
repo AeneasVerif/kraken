@@ -16,7 +16,7 @@ Foundational weakest-precondition combinators and stack-slot invariants for the
   and `stepUntilYield` into `AeneasMachineReach`.
 - **`PrefixPreserved`, `LocalSlotSim`, `EvalValWf`, `ArbMachineSim`, `ArgTriplesOk`**:
   pre-call allocation-prefix and frame-local stack-slot invariants.
-- **Frame & Slot Helpers**: `NdResultMWp.bind`, `LangDirectWp.bind`, stack-snoc frame lemmas,
+- **Frame & Slot Helpers**: `LangDirectWp.bind`, stack-snoc frame lemmas,
   and `LocalSlotSim` allocation/deallocation/store preservation lemmas.
 -/
 
@@ -188,88 +188,6 @@ public section
 
 /-! ## 2. Single-Thread `stepUntilYield` & `expandNonAtomic` Bridge -/
 
-private def commitSingleThread (m : Machine (BasicMem X86_64))
-    (th : Thread (BasicMem X86_64))
-    (outcome : Thread (BasicMem X86_64) ⊕ PendingStep (BasicMem X86_64))
-    (sh : SharedMem (BasicMem X86_64)) : Machine (BasicMem X86_64) :=
-  match outcome with
-  | .inl th1 =>
-      { m with mem := sh.mem, intptrcast := sh.intptrcast,
-               threads := [th1], pending := [none], active_thread := 0 }
-  | .inr k' =>
-      { m with mem := sh.mem, intptrcast := sh.intptrcast,
-               threads := [th], pending := [some k'], active_thread := 0 }
-
-private def mkEndAccessStep (tok : AccessId) (tr : PendingStep (BasicMem X86_64)) :
-    PendingStep (BasicMem X86_64) :=
-  .vis (.inr (.inl (.endAccess tok))) (fun () => tr)
-
-theorem NdResultMWp.bind {Prov α β : Type} {Q : β → Prop} {A : Prop}
-    {m : NdResultM Prov α} {f : α → NdResultM Prov β}
-    (hm : NdResultMWp (fun a => NdResultMWp Q A (f a)) A m) :
-    NdResultMWp Q A (m >>= f) := by
-  unfold NdResultMWp at hm ⊢
-  change SpecTreeWp _ (ITree.bind m.run (ExceptT.bindCont f))
-  generalize m.run = t at hm ⊢
-  induction t with
-  | ret r =>
-      cases r with
-      | ok a => exact hm
-      | error e => cases e <;> exact hm
-  | vis q k ih =>
-      cases q with
-      | panic _ => exact False.elim hm
-      | write _ _ => exact False.elim hm
-      | pick _ _ _ => exact fun x => ih x (hm x)
-      | predict _ _ =>
-          rcases hm with ⟨x, hx⟩
-          exact ⟨x, ih x hx⟩
-
-private theorem LangDirectWp.mono {α : Type}
-    {P Q : α → SharedMem (BasicMem X86_64) → Prop} {A A' : Prop}
-    (hPQ : ∀ a sh, P a sh → Q a sh) (hAA : A → A')
-    {t : ITree (LangStepSig (BasicMem X86_64)) (Except TerminationInfo α)}
-    {sh : SharedMem (BasicMem X86_64)}
-    (ht : LangDirectWp P A t sh) :
-    LangDirectWp Q A' t sh := by
-  induction t generalizing sh with
-  | ret r =>
-      cases r with
-      | ok a => exact hPQ a sh ht
-      | error e =>
-          cases e with
-          | Abort => exact hAA ht
-          | _ => exact False.elim ht
-  | vis q k ih =>
-      rcases q with ⟨mq | cq⟩ | ⟨memq | castq⟩
-      · cases mq with
-        | panic _ => exact False.elim ht
-        | write _ _ => exact False.elim ht
-        | pick _ _ _ => exact fun x => ih x (ht x)
-        | predict _ _ => rcases ht with ⟨x, hx⟩; exact ⟨x, ih x hx⟩
-      · exact False.elim ht
-      · cases memq with
-        | allocate kind sz al =>
-            exact ⟨ht.1, fun addr hal => ih _ (ht.2 addr hal)⟩
-        | deallocate ptr kind sz al =>
-            rcases ht with ⟨mem', hm, hk⟩
-            exact ⟨mem', hm, ih () hk⟩
-        | store ptr bs al atom =>
-            cases atom with
-            | Atomic => exact False.elim ht
-            | None =>
-                rcases ht with ⟨mem', hm, hp, hk⟩
-                exact ⟨mem', hm, hp, ih () hk⟩
-        | load ptr sz al atom =>
-            cases atom with
-            | Atomic => exact False.elim ht
-            | None =>
-                rcases ht with ⟨bs, mem', hm, hp, hk⟩
-                exact ⟨bs, mem', hm, hp, ih bs hk⟩
-        | endCall _ => exact ih () ht
-        | _ => exact False.elim ht
-      · exact False.elim ht
-
 theorem LangDirectWp.bind {α β : Type}
     {Post : β → SharedMem (BasicMem X86_64) → Prop} {Amr : Prop}
     {m : LangStepM (BasicMem X86_64) α}
@@ -317,485 +235,55 @@ theorem LangDirectWp.bind {α β : Type}
         | _ => exact False.elim hm
       · exact False.elim hm
 
-private theorem id_eq_zero_of_not_neg_not_pos {id : Int}
-    (hnn : ¬ id < 0) (hz : id.toNat = 0) : id = 0 := by
-  have := Int.toNat_of_nonneg (Int.not_lt.mp hnn)
-  omega
-
-theorem alloc_pick_isAligned {mm : BasicMem X86_64} {sz : Size} {al : Align} {addr : Int}
-    (hp : (if addr ≤ 0 then false
-           else if !(al.isAligned addr) then false
-           else if !(SpecInt.inBounds (addr + sz.bytes) .Unsigned (Target.ptrSize X86_64))
-             then false
-           else if mm.allocations.any (fun a => a.live && a.overlaps addr sz) then false
-           else true) = true) :
-    al.isAligned addr = true := by
-  by_cases hle : addr ≤ 0
-  · simp [hle] at hp
-  · simp only [hle, ↓reduceIte] at hp
-    cases hal : al.isAligned addr
-    · simp [hal] at hp
-    · rfl
-
-private theorem machineStepWp_single_some
+private theorem machineStepWp_single
     {Next : Machine (BasicMem X86_64) → Prop}
     {AbortPost : BasicMem X86_64 → Prop}
     {m : Machine (BasicMem X86_64)}
     {th : Thread (BasicMem X86_64)}
-    {tr : PendingStep (BasicMem X86_64)}
+    {pendOpt : Option (PendingStep (BasicMem X86_64))}
     (hth : m.threads = [th])
     (hen : th.state = .Enabled)
-    (hpend : m.pending = [some tr])
+    (hpend : m.pending = [pendOpt])
     (hwp : SpecTreeWp
       (fun
         | .ok (outcome, sh1, pool1) =>
-            pool1.threads = [th] ∧
-            pool1.pending = [some tr] ∧
-            pool1.active_thread = 0 ∧
-            pool1.locks = m.locks ∧
-            Next (commitSingleThread m th outcome sh1)
+            Next (commitStepOutcome m.toGlobalEnv outcome sh1 pool1)
         | .error .Abort => AbortPost m.mem.memory
         | .error _ => False)
-      (stepUntilYield tr ⟨m.mem, m.intptrcast⟩
-        { threads := [th], pending := [some tr], active_thread := 0, locks := m.locks })) :
+      (stepUntilYield
+        (pendOpt.getD (expandNonAtomic (th.stepLang m.toGlobalEnv).run))
+        ⟨m.mem, m.intptrcast⟩
+        { threads := [th], pending := [pendOpt], active_thread := 0, locks := m.locks })) :
     MachineStepWp Next AbortPost m := by
-  unfold MachineStepWp Machine.step
-  have hany : (m.threads.any (fun t => t.state == .Enabled)) = true := by
-    rw [hth, List.any_cons, hen]; rfl
-  dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run]
-  rw [hany]
-  simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-  rw [hth]
-  intro x
-  have hxp := x.property
-  dsimp only [SpecList.get?] at hxp
-  have hx0 : x.val = 0 := by
-    by_cases hneg : x.val < 0
-    · simp [hneg] at hxp
-    · simp only [hneg, ↓reduceIte] at hxp
-      cases hn : x.val.toNat with
-      | zero => exact id_eq_zero_of_not_neg_not_pos hneg hn
-      | succ k => rw [hn] at hxp; simp at hxp
-  dsimp only [ITree.bind, ExceptT.bindCont, Pure.pure, ExceptT.pure, ITree.pure,
-    MonadLift.monadLift, MonadLiftT.monadLift, ExceptT.lift, ITree.liftPanic,
-    Functor.map, Function.comp]
-  rw [hx0, hpend]
-  have hidxP : ExceptT.run (liftM (m := PanicM) (n := NdResultM BasicProv)
-      (SpecList.indexAtM [some tr] 0)) = .ret (.ok (some tr)) := rfl
-  change SpecTreeWp _
-    (ITree.bind (ExceptT.run (liftM (m := PanicM) (n := NdResultM BasicProv)
-      (SpecList.indexAtM [some tr] 0))) _)
-  rw [hidxP]
-  dsimp only [ITree.bind, ExceptT.bindCont, Pure.pure, ExceptT.pure, ITree.pure,
-    ExceptT.mk, ExceptT.run, Machine.toGlobalEnv, Machine.toSchedulerPool]
-  refine SpecTreeWp.bind.mpr (SpecTreeWp.mono ?_ hwp)
-  intro r hr
-  cases r with
-  | error e => cases e <;> exact hr
-  | ok triple =>
-      rcases triple with ⟨outcome, sh1, pool1⟩
-      rcases hr with ⟨hpT, hpP, hpA, hpL, hNext⟩
-      dsimp only [ExceptT.bindCont, Pure.pure, ExceptT.pure, ExceptT.mk, ExceptT.run]
-      rw [hpT, hpP, hpA, hpL]
-      cases outcome <;> cases m <;> exact hNext
-
-private theorem machineStepWp_single_none
-    {Next : Machine (BasicMem X86_64) → Prop}
-    {AbortPost : BasicMem X86_64 → Prop}
-    {m : Machine (BasicMem X86_64)}
-    {th : Thread (BasicMem X86_64)}
-    (hth : m.threads = [th])
-    (hen : th.state = .Enabled)
-    (hpend : m.pending = [none])
-    (hwp : SpecTreeWp
-      (fun
-        | .ok (outcome, sh1, pool1) =>
-            pool1.threads = [th] ∧
-            pool1.pending = [none] ∧
-            pool1.active_thread = 0 ∧
-            pool1.locks = m.locks ∧
-            Next (commitSingleThread m th outcome sh1)
-        | .error .Abort => AbortPost m.mem.memory
-        | .error _ => False)
-      (stepUntilYield (expandNonAtomic (th.stepLang m.toGlobalEnv).run) ⟨m.mem, m.intptrcast⟩
-        { threads := [th], pending := [none], active_thread := 0, locks := m.locks })) :
-    MachineStepWp Next AbortPost m := by
-  unfold MachineStepWp Machine.step
-  have hany : (m.threads.any (fun t => t.state == .Enabled)) = true := by
-    rw [hth, List.any_cons, hen]; rfl
-  dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run]
-  rw [hany]
-  simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-  rw [hth]
-  intro x
-  have hxp := x.property
-  dsimp only [SpecList.get?] at hxp
-  have hx0 : x.val = 0 := by
-    by_cases hneg : x.val < 0
-    · simp [hneg] at hxp
-    · simp only [hneg, ↓reduceIte] at hxp
-      cases hn : x.val.toNat with
-      | zero => exact id_eq_zero_of_not_neg_not_pos hneg hn
-      | succ k => rw [hn] at hxp; simp at hxp
-  dsimp only [ITree.bind, ExceptT.bindCont, Pure.pure, ExceptT.pure, ITree.pure,
-    MonadLift.monadLift, MonadLiftT.monadLift, ExceptT.lift, ITree.liftPanic,
-    Functor.map, Function.comp]
-  rw [hx0, hpend]
-  have hidxP : ExceptT.run (liftM (m := PanicM) (n := NdResultM BasicProv)
-      (SpecList.indexAtM [none (α := PendingStep (BasicMem X86_64))] 0)) =
-      .ret (.ok none) := rfl
-  have hidxT : ExceptT.run (liftM (m := PanicM) (n := NdResultM BasicProv)
-      (SpecList.indexAtM [th] 0)) = .ret (.ok th) := rfl
-  change SpecTreeWp _
-    (ITree.bind (ExceptT.run (liftM (m := PanicM) (n := NdResultM BasicProv)
-      (SpecList.indexAtM [none] 0))) _)
-  rw [hidxP]
-  dsimp only [ITree.bind, ExceptT.bindCont]
-  change SpecTreeWp _
-    (ITree.bind (ExceptT.run (liftM (m := PanicM) (n := NdResultM BasicProv)
-      (SpecList.indexAtM [th] 0))) _)
-  rw [hidxT]
-  dsimp only [ITree.bind, ExceptT.bindCont, Pure.pure, ExceptT.pure, ITree.pure,
-    ExceptT.mk, ExceptT.run, Machine.toGlobalEnv, Machine.toSchedulerPool]
-  refine SpecTreeWp.bind.mpr (SpecTreeWp.mono ?_ hwp)
-  intro r hr
-  cases r with
-  | error e => cases e <;> exact hr
-  | ok triple =>
-      rcases triple with ⟨outcome, sh1, pool1⟩
-      rcases hr with ⟨hpT, hpP, hpA, hpL, hNext⟩
-      dsimp only [ExceptT.bindCont, Pure.pure, ExceptT.pure, ExceptT.mk, ExceptT.run]
-      rw [hpT, hpP, hpA, hpL]
-      cases outcome <;> cases m <;> exact hNext
-
-private theorem endAccess_singleton (mm : BasicMem X86_64) (tok : AccessId) (acc : Access)
-    (nextId : AccessId) :
-    (ConcurrentMemory.endAccess
-      { memory := mm, active_accesses := [(tok, acc)], next_access_id := nextId } tok).run =
-    .ret (.ok { memory := mm, active_accesses := [], next_access_id := nextId }) := by
-  unfold ConcurrentMemory.endAccess
-  have heq : (tok == tok) = true := beq_iff_eq.mpr rfl
-  have hne : (tok != tok) = false := bne_self_eq_false tok
-  simp only [ExceptT.run, List.any_cons, List.any_nil,
-    List.filter_cons, List.filter_nil, heq, hne, Bool.or_false, Bool.not_true,
-    Bool.false_eq_true, ↓reduceIte]
-  rfl
-
-private theorem beginNaStore_of_empty {cm : ConcurrentMemory (BasicMem X86_64)}
-    {ptr : ThinPointer BasicProv} {bs : List (AbstractByte BasicProv)} {al : Align}
-    {mem' : BasicMem X86_64}
-    (hact : cm.active_accesses = [])
-    (hstore : (Memory.store cm.memory ptr bs al).run = .ret (.ok mem'))
-    (hprov : 0 < bs.length → ptr.provenance.isSome = true) :
-    (if bs.length == 0 then
-      (cm.beginNaStore ptr bs al).run = .ret (.ok (none, { cm with memory := mem' }))
-     else
-      ∃ acc,
-        (cm.beginNaStore ptr bs al).run =
-          .ret (.ok (some cm.next_access_id,
-            { memory := mem',
-              active_accesses := [(cm.next_access_id, acc)],
-              next_access_id := cm.next_access_id + 1 }))) := by
-  have hfrom : (Size.fromBytes (SpecList.len bs)).unwrapM
-      "ConcurrentMemory.beginNaStore: negative bytes length" = .ret ⟨bs.length⟩ := by
-    have hfs : Size.fromBytes (SpecList.len bs) = some ⟨bs.length⟩ := by
-      unfold Size.fromBytes SpecList.len
-      have hnot : ¬ (Int.ofNat bs.length < 0) := by simp only [Int.ofNat_eq_natCast]; omega
-      simp only [hnot, ↓reduceIte]; rfl
-    rw [hfs]; rfl
-  unfold ConcurrentMemory.beginNaStore
-  dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run]
-  by_cases hz : (bs.length == 0) = true
-  · rw [hz]; simp only [↓reduceIte]
-    change ITree.bind (liftM (m := PanicM) (n := ResultPanicM)
-      ((Size.fromBytes (SpecList.len bs)).unwrapM _)).run _ = _
-    rw [hfrom]
-    dsimp only [MonadLift.monadLift, MonadLiftT.monadLift, ExceptT.lift, ITree.liftPanic,
-      ExceptT.mk, ExceptT.run, Functor.map, Function.comp, ITree.pure,
-      ITree.bind, ExceptT.bindCont]
-    change ITree.bind (Memory.store cm.memory ptr bs al).run _ = _
-    rw [hstore]
-    have hiz : (Size.mk bs.length).isZero = true := hz
-    dsimp only [ITree.bind, ExceptT.bindCont]
-    rw [hiz]; rfl
-  · have hzf : (bs.length == 0) = false := Bool.eq_false_iff.mpr hz
-    rw [hzf]; simp only [Bool.false_eq_true, ↓reduceIte]
-    have hpos : 0 < bs.length := Nat.pos_of_ne_zero (by simpa using hz)
-    have hp := hprov hpos
-    cases hpr : ptr.provenance with
-    | none => rw [hpr] at hp; cases hp
-    | some prov =>
-        refine ⟨{ ty := .Store, atomicity := .None, alloc_id := prov.1,
-                  addr := ptr.addr, len := ⟨bs.length⟩ }, ?_⟩
-        change ITree.bind (liftM (m := PanicM) (n := ResultPanicM)
-          ((Size.fromBytes (SpecList.len bs)).unwrapM _)).run _ = _
-        rw [hfrom]
-        dsimp only [MonadLift.monadLift, MonadLiftT.monadLift, ExceptT.lift, ITree.liftPanic,
-          ExceptT.mk, ExceptT.run, Functor.map, Function.comp, ITree.pure,
-          ITree.bind, ExceptT.bindCont]
-        change ITree.bind (Memory.store cm.memory ptr bs al).run _ = _
-        rw [hstore]
-        have hiz : (Size.mk bs.length).isZero = false := hzf
-        dsimp only [ITree.bind, ExceptT.bindCont, ExceptT.run, Pure.pure, ExceptT.pure,
-          ExceptT.mk]
-        rw [hiz]
-        simp only [Bool.false_eq_true, ↓reduceIte]
-        rw [hact]
-        rfl
-
-private theorem beginNaLoad_of_empty {cm : ConcurrentMemory (BasicMem X86_64)}
-    {ptr : ThinPointer BasicProv} {sz : Size} {al : Align}
-    {bs : List (AbstractByte BasicProv)} {mem' : BasicMem X86_64}
-    (hact : cm.active_accesses = [])
-    (hload : (Memory.load cm.memory ptr sz al).run = .ret (.ok (bs, mem')))
-    (hprov : 0 < sz.raw → ptr.provenance.isSome = true) :
-    (if sz.raw == 0 then
-      (cm.beginNaLoad ptr sz al).run = .ret (.ok (bs, none, { cm with memory := mem' }))
-     else
-      ∃ acc,
-        (cm.beginNaLoad ptr sz al).run =
-          .ret (.ok (bs, some cm.next_access_id,
-            { memory := mem',
-              active_accesses := [(cm.next_access_id, acc)],
-              next_access_id := cm.next_access_id + 1 }))) := by
-  unfold ConcurrentMemory.beginNaLoad
-  dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run]
-  by_cases hz : (sz.raw == 0) = true
-  · rw [hz]; simp only [↓reduceIte]
-    change ITree.bind (Memory.load cm.memory ptr sz al).run _ = _
-    rw [hload]
-    have hiz : sz.isZero = true := hz
-    dsimp only [ITree.bind, ExceptT.bindCont]
-    rw [hiz]; rfl
-  · have hzf : (sz.raw == 0) = false := Bool.eq_false_iff.mpr hz
-    rw [hzf]; simp only [Bool.false_eq_true, ↓reduceIte]
-    have hpos : 0 < sz.raw := Nat.pos_of_ne_zero (by simpa using hz)
-    have hp := hprov hpos
-    cases hpr : ptr.provenance with
-    | none => rw [hpr] at hp; cases hp
-    | some prov =>
-        refine ⟨{ ty := .Load, atomicity := .None, alloc_id := prov.1,
-                  addr := ptr.addr, len := sz }, ?_⟩
-        change ITree.bind (Memory.load cm.memory ptr sz al).run _ = _
-        rw [hload]
-        have hiz : sz.isZero = false := hzf
-        dsimp only [ITree.bind, ExceptT.bindCont, ExceptT.run, Pure.pure, ExceptT.pure,
-          ExceptT.mk]
-        rw [hiz]
-        simp only [Bool.false_eq_true, ↓reduceIte]
-        rw [hact]
-        rfl
-
-private theorem stepUntilYield_vis_inr
-    (q : (RaceMemCastSig (BasicMem X86_64)).Req)
-    (k : (RaceMemCastSig (BasicMem X86_64)).Resp q → PendingStep (BasicMem X86_64))
-    (sh : SharedMem (BasicMem X86_64))
-    (pool : SchedulerPool (BasicMem X86_64)) :
-    stepUntilYield (.vis (.inr q) k) sh pool =
-    ITree.bind (sh.handleRaceMemCastReq q).run (fun r =>
-      match r with
-      | .ok (resp, sh') => stepUntilYield (k resp) sh' pool
-      | .error info => .ret (.error info)) := by
-  rw [stepUntilYield.eq_def]
-  dsimp only [Bind.bind]
-  congr 1
-  funext r
-  rcases r with ⟨_, _⟩ | _ <;> rfl
-
-private theorem expand_dealloc_eq {α : Type}
-    (ptr : ThinPointer BasicProv) (kind : AllocationKind) (sz : Size) (al : Align)
-    (k : Unit → ITree (LangStepSig (BasicMem X86_64)) α) :
-    expandNonAtomic (M := BasicMem X86_64)
-      (.vis (.inr (.inl (MemReq.deallocate ptr kind sz al))) k) =
-    .vis (.inr (.inl (.base (.deallocate ptr kind sz al)))) (fun r => expandNonAtomic (k r)) := rfl
-
-private theorem expand_endCall_eq {α : Type}
-    (fe : Unit) (k : Unit → ITree (LangStepSig (BasicMem X86_64)) α) :
-    expandNonAtomic (M := BasicMem X86_64) (.vis (.inr (.inl (MemReq.endCall fe))) k) =
-    .vis (.inr (.inl (.base (.endCall fe)))) (fun r => expandNonAtomic (k r)) := rfl
-
-private theorem expand_allocate_eq {α : Type}
-    (kind : AllocationKind) (sz : Size) (al : Align)
-    (k : ThinPointer BasicProv → ITree (LangStepSig (BasicMem X86_64)) α) :
-    expandNonAtomic (M := BasicMem X86_64)
-      (.vis (.inr (.inl (MemReq.allocate kind sz al))) k) =
-    .vis (.inr (.inl (.base (.allocate kind sz al)))) (fun r => expandNonAtomic (k r)) := rfl
-
-private theorem expand_store_none_eq {α : Type}
-    (ptr : ThinPointer BasicProv) (bs : List (AbstractByte BasicProv)) (al : Align)
-    (k : Unit → ITree (LangStepSig (BasicMem X86_64)) α) :
-    expandNonAtomic (M := BasicMem X86_64)
-      (.vis (.inr (.inl (MemReq.store ptr bs al .None))) k) =
-    .vis (.inr (.inl (.beginNaStore ptr bs al))) (fun r =>
-      match r with
-      | some tok =>
-          .vis (.inl (.inr .yield)) (fun () =>
-            .vis (.inr (.inl (.endAccess tok))) (fun () => expandNonAtomic (k ())))
-      | none => expandNonAtomic (k ())) := by
-  rw [expandNonAtomic.eq_def]
-  dsimp only
-  congr 1
-  funext r
-  cases r <;> rfl
-
-private theorem expand_load_none_eq {α : Type}
-    (ptr : ThinPointer BasicProv) (sz : Size) (al : Align)
-    (k : List (AbstractByte BasicProv) → ITree (LangStepSig (BasicMem X86_64)) α) :
-    expandNonAtomic (M := BasicMem X86_64)
-      (.vis (.inr (.inl (MemReq.load ptr sz al .None))) k) =
-    .vis (.inr (.inl (.beginNaLoad ptr sz al))) (fun (bytes, tokOpt) =>
-      match tokOpt with
-      | some tok =>
-          .vis (.inl (.inr .yield)) (fun () =>
-            .vis (.inr (.inl (.endAccess tok))) (fun () => expandNonAtomic (k bytes)))
-      | none => expandNonAtomic (k bytes)) := rfl
-
-private theorem stepUntilYield_dealloc_eq
-    (ptr : ThinPointer BasicProv) (kind : AllocationKind) (sz : Size) (al : Align)
-    (k : Unit → ITree (LangStepSig (BasicMem X86_64))
-      (Except TerminationInfo (Thread (BasicMem X86_64))))
-    (sh : SharedMem (BasicMem X86_64))
-    (pool : SchedulerPool (BasicMem X86_64))
-    (mem' : BasicMem X86_64)
-    (hact : sh.mem.active_accesses = [])
-    (hde : (Memory.deallocate sh.mem.memory ptr kind sz al).run = .ret (.ok mem')) :
-    stepUntilYield (expandNonAtomic
-      (ITree.vis (E := LangStepSig (BasicMem X86_64))
-        (.inr (.inl (MemReq.deallocate ptr kind sz al))) k))
-      sh pool =
-    stepUntilYield (expandNonAtomic (k ()))
-      { sh with mem := { sh.mem with memory := mem' } } pool := by
-  have hcd : (sh.mem.deallocate ptr kind sz al).run =
-      .ret (.ok { sh.mem with memory := mem' }) := by
-    unfold ConcurrentMemory.deallocate
-    change ITree.bind (Memory.deallocate sh.mem.memory ptr kind sz al).run _ = _
-    rw [hde]
-    dsimp only [ITree.bind, ExceptT.bindCont]
-    cases ptr.provenance <;> (simp [hact, Pure.pure, ExceptT.pure, ExceptT.mk]; rfl)
-  rw [expand_dealloc_eq, stepUntilYield_vis_inr]
-  unfold SharedMem.handleRaceMemCastReq SharedMem.handleRaceMemReq SharedMem.handleMemReq
-  change ITree.bind (ITree.bind (ITree.liftPanic (sh.mem.deallocate ptr kind sz al).run) _) _ = _
-  rw [hcd]; rfl
-
-private theorem stepUntilYield_endCall_eq
-    (fe : Unit)
-    (k : Unit → ITree (LangStepSig (BasicMem X86_64))
-      (Except TerminationInfo (Thread (BasicMem X86_64))))
-    (sh : SharedMem (BasicMem X86_64))
-    (pool : SchedulerPool (BasicMem X86_64)) :
-    stepUntilYield (expandNonAtomic
-      (ITree.vis (E := LangStepSig (BasicMem X86_64)) (.inr (.inl (MemReq.endCall fe))) k))
-      sh pool =
-    stepUntilYield (expandNonAtomic (k ())) sh pool := by
-  rw [expand_endCall_eq, stepUntilYield_vis_inr]; rfl
-
-private theorem stepUntilYield_endAccess_eq
-    (mm : BasicMem X86_64) (tok : AccessId) (acc : Access) (nextId : AccessId)
-    (intptrcast : IntPtrCast BasicProv)
-    (tr : PendingStep (BasicMem X86_64))
-    (pool : SchedulerPool (BasicMem X86_64)) :
-    stepUntilYield (mkEndAccessStep tok tr)
-      { mem := { memory := mm, active_accesses := [(tok, acc)], next_access_id := nextId },
-        intptrcast := intptrcast } pool =
-    stepUntilYield tr
-      { mem := { memory := mm, active_accesses := [], next_access_id := nextId },
-        intptrcast := intptrcast } pool := by
-  unfold mkEndAccessStep
-  rw [stepUntilYield_vis_inr]
-  unfold SharedMem.handleRaceMemCastReq SharedMem.handleRaceMemReq
-  change ITree.bind (ITree.bind (ITree.liftPanic (ConcurrentMemory.endAccess _ tok).run) _) _ = _
-  rw [endAccess_singleton mm tok acc nextId]; rfl
-
-private theorem stepUntilYield_store_zero_eq
-    (ptr : ThinPointer BasicProv) (bs : List (AbstractByte BasicProv)) (al : Align)
-    (k : Unit → ITree (LangStepSig (BasicMem X86_64))
-      (Except TerminationInfo (Thread (BasicMem X86_64))))
-    (sh : SharedMem (BasicMem X86_64))
-    (pool : SchedulerPool (BasicMem X86_64))
-    (mem' : BasicMem X86_64)
-    (hb : (sh.mem.beginNaStore ptr bs al).run = .ret (.ok (none, { sh.mem with memory := mem' }))) :
-    stepUntilYield (expandNonAtomic
-      (ITree.vis (E := LangStepSig (BasicMem X86_64))
-        (.inr (.inl (MemReq.store ptr bs al .None))) k))
-      sh pool =
-    stepUntilYield (expandNonAtomic (k ()))
-      { sh with mem := { sh.mem with memory := mem' } } pool := by
-  rw [expand_store_none_eq, stepUntilYield_vis_inr]
-  unfold SharedMem.handleRaceMemCastReq SharedMem.handleRaceMemReq
-  change ITree.bind (ITree.bind (ITree.liftPanic (sh.mem.beginNaStore ptr bs al).run) _) _ = _
-  rw [hb]; rfl
-
-private theorem stepUntilYield_store_pos_eq
-    (ptr : ThinPointer BasicProv) (bs : List (AbstractByte BasicProv)) (al : Align)
-    (k : Unit → ITree (LangStepSig (BasicMem X86_64))
-      (Except TerminationInfo (Thread (BasicMem X86_64))))
-    (sh : SharedMem (BasicMem X86_64))
-    (pool : SchedulerPool (BasicMem X86_64))
-    (mem' : BasicMem X86_64) (acc : Access)
-    (hb : (sh.mem.beginNaStore ptr bs al).run =
-      .ret (.ok (some sh.mem.next_access_id,
-        { memory := mem',
-          active_accesses := [(sh.mem.next_access_id, acc)],
-          next_access_id := sh.mem.next_access_id + 1 }))) :
-    stepUntilYield (expandNonAtomic
-      (ITree.vis (E := LangStepSig (BasicMem X86_64))
-        (.inr (.inl (MemReq.store ptr bs al .None))) k))
-      sh pool =
-    .ret (.ok (.inr (mkEndAccessStep sh.mem.next_access_id (expandNonAtomic (k ()))),
-      { sh with mem := { memory := mem',
-                         active_accesses := [(sh.mem.next_access_id, acc)],
-                         next_access_id := sh.mem.next_access_id + 1 } },
-      pool)) := by
-  rw [expand_store_none_eq, stepUntilYield_vis_inr]
-  unfold SharedMem.handleRaceMemCastReq SharedMem.handleRaceMemReq
-  change ITree.bind (ITree.bind (ITree.liftPanic (sh.mem.beginNaStore ptr bs al).run) _) _ = _
-  rw [hb]; rfl
-
-private theorem stepUntilYield_load_zero_eq
-    (ptr : ThinPointer BasicProv) (sz : Size) (al : Align)
-    (k : List (AbstractByte BasicProv) → ITree (LangStepSig (BasicMem X86_64))
-      (Except TerminationInfo (Thread (BasicMem X86_64))))
-    (sh : SharedMem (BasicMem X86_64))
-    (pool : SchedulerPool (BasicMem X86_64))
-    (bs : List (AbstractByte BasicProv)) (mem' : BasicMem X86_64)
-    (hb : (sh.mem.beginNaLoad ptr sz al).run =
-      .ret (.ok (bs, none, { sh.mem with memory := mem' }))) :
-    stepUntilYield (expandNonAtomic
-      (ITree.vis (E := LangStepSig (BasicMem X86_64))
-        (.inr (.inl (MemReq.load ptr sz al .None))) k))
-      sh pool =
-    stepUntilYield (expandNonAtomic (k bs))
-      { sh with mem := { sh.mem with memory := mem' } } pool := by
-  rw [expand_load_none_eq, stepUntilYield_vis_inr]
-  unfold SharedMem.handleRaceMemCastReq SharedMem.handleRaceMemReq
-  change ITree.bind (ITree.bind (ITree.liftPanic (sh.mem.beginNaLoad ptr sz al).run) _) _ = _
-  rw [hb]; rfl
-
-private theorem stepUntilYield_load_pos_eq
-    (ptr : ThinPointer BasicProv) (sz : Size) (al : Align)
-    (k : List (AbstractByte BasicProv) → ITree (LangStepSig (BasicMem X86_64))
-      (Except TerminationInfo (Thread (BasicMem X86_64))))
-    (sh : SharedMem (BasicMem X86_64))
-    (pool : SchedulerPool (BasicMem X86_64))
-    (bs : List (AbstractByte BasicProv)) (mem' : BasicMem X86_64) (acc : Access)
-    (hb : (sh.mem.beginNaLoad ptr sz al).run =
-      .ret (.ok (bs, some sh.mem.next_access_id,
-        { memory := mem',
-          active_accesses := [(sh.mem.next_access_id, acc)],
-          next_access_id := sh.mem.next_access_id + 1 }))) :
-    stepUntilYield (expandNonAtomic
-      (ITree.vis (E := LangStepSig (BasicMem X86_64))
-        (.inr (.inl (MemReq.load ptr sz al .None))) k))
-      sh pool =
-    .ret (.ok (.inr (mkEndAccessStep sh.mem.next_access_id (expandNonAtomic (k bs))),
-      { sh with mem := { memory := mem',
-                         active_accesses := [(sh.mem.next_access_id, acc)],
-                         next_access_id := sh.mem.next_access_id + 1 } },
-      pool)) := by
-  rw [expand_load_none_eq, stepUntilYield_vis_inr]
-  unfold SharedMem.handleRaceMemCastReq SharedMem.handleRaceMemReq
-  change ITree.bind (ITree.bind (ITree.liftPanic (sh.mem.beginNaLoad ptr sz al).run) _) _ = _
-  rw [hb]; rfl
+  unfold MachineStepWp
+  obtain ⟨pred, hpred, hrun⟩ := machine_step_singleThread_run m th hth hen
+  rw [hrun]
+  rintro ⟨tid, htid⟩
+  have hx0 : tid = 0 :=
+    pick_unique_tid_zero m.threads th hth tid (by
+      have hp := (hpred tid).symm.trans htid
+      cases hg : SpecList.get? m.threads tid <;> rw [hg] at hp <;> exact hp)
+  dsimp only [Machine.toGlobalEnv, Machine.toSchedulerPool]
+  rw [hx0, hpend, hth]
+  cases pendOpt with
+  | some tr =>
+      rw [liftPanic_nd_bind_ret _ (rfl : SpecList.indexAtM [some tr] 0 = .ret (some tr))]
+      dsimp only [Option.getD] at hwp
+      rw [exceptT_pure_bind, exceptT_bind_run]
+      refine SpecTreeWp.bind.mpr (SpecTreeWp.mono ?_ hwp)
+      intro r hr; cases r with
+      | error e => cases e <;> exact hr
+      | ok _ => exact hr
+  | none =>
+      rw [liftPanic_nd_bind_ret _
+          (rfl : SpecList.indexAtM [none (α := PendingStep (BasicMem X86_64))] 0 = .ret none),
+        liftPanic_nd_bind_ret _ (rfl : SpecList.indexAtM [th] 0 = .ret th)]
+      dsimp only [Option.getD] at hwp
+      rw [exceptT_pure_bind, exceptT_bind_run]
+      refine SpecTreeWp.bind.mpr (SpecTreeWp.mono ?_ hwp)
+      intro r hr; cases r with
+      | error e => cases e <;> exact hr
+      | ok _ => exact hr
 
 private theorem stepUntilYield_allocate_wp
     {Q : Except TerminationInfo
@@ -822,7 +310,7 @@ private theorem stepUntilYield_allocate_wp
         (ITree.vis (E := LangStepSig (BasicMem X86_64))
           (.inr (.inl (MemReq.allocate kind sz al))) k))
         sh pool) := by
-  rw [expand_allocate_eq, stepUntilYield_vis_inr]
+  rw [expandNonAtomic_allocate, stepUntilYield_vis_inr]
   change SpecTreeWp Q
     (ITree.bind
       (ITree.bind
@@ -857,12 +345,8 @@ private theorem stepUntilYield_expand_wp
       SpecTreeWp
         (fun
           | .ok (outcome, sh1, pool1) =>
-              pool1.threads = [th] ∧
-              pool1.pending = [pendOpt] ∧
-              pool1.active_thread = 0 ∧
-              pool1.locks = baseM.locks ∧
               AeneasMachineReach Stop (fun _ => Amr)
-                (commitSingleThread baseM th outcome sh1)
+                (commitStepOutcome baseM.toGlobalEnv outcome sh1 pool1)
           | .error .Abort => Amr
           | .error _ => False)
         (stepUntilYield (expandNonAtomic t) sh
@@ -872,7 +356,9 @@ private theorem stepUntilYield_expand_wp
   | ret r =>
       intro sh pendOpt hact hwp
       cases r with
-      | ok th1 => exact ⟨rfl, rfl, rfl, rfl, hPost th1 sh hwp hact⟩
+      | ok th1 =>
+          have hgoal := hPost th1 sh hwp hact
+          cases baseM; exact hgoal
       | error e =>
           cases e with
           | Abort => exact hwp
@@ -895,91 +381,62 @@ private theorem stepUntilYield_expand_wp
               (fun addr hal => ih _ _ pendOpt hact (hk addr hal))
         | deallocate ptr kind sz al =>
             rcases hwp with ⟨mem', hde, hk⟩
-            rw [stepUntilYield_dealloc_eq ptr kind sz al k sh _ mem' hact hde]
+            rw [stepUntilYield_expand_dealloc ptr kind sz al k sh _ hact hde]
             exact ih () _ pendOpt hact hk
         | endCall fe =>
-            rw [stepUntilYield_endCall_eq fe k sh _]
+            rw [stepUntilYield_expand_endCall fe k sh _]
             exact ih () sh pendOpt hact hwp
         | store ptr bs al atom =>
             cases atom with
             | Atomic => exact False.elim hwp
             | None =>
                 rcases hwp with ⟨mem', hst, hprov, hk⟩
-                have hb := beginNaStore_of_empty hact hst hprov
-                by_cases hz : (bs.length == 0) = true
-                · rw [hz] at hb hk; simp only [↓reduceIte] at hb
-                  rw [stepUntilYield_store_zero_eq ptr bs al k sh _ mem' hb]
-                  exact ih () _ pendOpt hact hk
-                · have hzf : (bs.length == 0) = false := Bool.eq_false_iff.mpr hz
-                  rw [hzf] at hb hk; simp only [Bool.false_eq_true, ↓reduceIte] at hb
-                  rcases hb with ⟨acc, hb⟩
-                  rw [stepUntilYield_store_pos_eq ptr bs al k sh _ mem' acc hb]
-                  refine ⟨rfl, rfl, rfl, rfl, ?_⟩
-                  apply AeneasMachineReach.step
-                  let trEnd := mkEndAccessStep sh.mem.next_access_id (expandNonAtomic (k ()))
-                  apply machineStepWp_single_some (th := th) (tr := trEnd) rfl hen rfl
-                  change SpecTreeWp _
-                    (stepUntilYield (mkEndAccessStep sh.mem.next_access_id (expandNonAtomic (k ())))
-                      { mem := { memory := mem',
-                                 active_accesses := [(sh.mem.next_access_id, acc)],
-                                 next_access_id := sh.mem.next_access_id + 1 },
-                        intptrcast := sh.intptrcast }
-                      { threads := [th], pending := [some trEnd],
-                        active_thread := 0, locks := baseM.locks })
-                  rw [stepUntilYield_endAccess_eq mem' sh.mem.next_access_id acc
-                    (sh.mem.next_access_id + 1) sh.intptrcast (expandNonAtomic (k ())) _]
-                  have ihStep := ih ()
-                    { sh with mem := { memory := mem', active_accesses := [],
-                                       next_access_id := sh.mem.next_access_id + 1 } }
-                    (some trEnd) rfl (by simpa [hact] using hk)
-                  refine SpecTreeWp.mono ?_ ihStep
-                  intro r hr
-                  cases r with
-                  | error _ => exact hr
-                  | ok triple =>
-                      rcases triple with ⟨out2, sh2, pool2⟩
-                      rcases hr with ⟨h1, h2, h3, h4, h5⟩
-                      exact ⟨h1, h2, h3, h4, by cases out2 <;> exact h5⟩
+                cases hz : (bs.length == 0) with
+                | true =>
+                    rw [hz] at hk
+                    rw [stepUntilYield_expand_store_zero ptr bs ⟨bs.length⟩ al k sh _ rfl hz hst]
+                    exact ih () _ pendOpt hact hk
+                | false =>
+                    rw [hz] at hk
+                    have hpos : 0 < bs.length := Nat.pos_of_ne_zero (by simpa using hz)
+                    have hp := hprov hpos
+                    cases hpr : ptr.provenance with
+                    | none => rw [hpr] at hp; cases hp
+                    | some prov =>
+                        rw [stepUntilYield_expand_store_pos ptr bs ⟨bs.length⟩ al k sh _
+                          hact rfl hz hpr hst]
+                        apply AeneasMachineReach.step
+                        let trEnd := mkEndAccessStep sh.mem.next_access_id (expandNonAtomic (k ()))
+                        apply machineStepWp_single (th := th) (pendOpt := some trEnd) rfl hen rfl
+                        dsimp only [Option.getD, commitStepOutcome, Machine.toGlobalEnv]
+                        rw [stepUntilYield_endAccess_singleton]
+                        exact ih () _ (some trEnd) rfl (by simpa [hact] using hk)
         | load ptr sz al atom =>
             cases atom with
             | Atomic => exact False.elim hwp
             | None =>
                 rcases hwp with ⟨bs, mem', hld, hprov, hk⟩
-                have hb := beginNaLoad_of_empty hact hld hprov
-                by_cases hz : (sz.raw == 0) = true
-                · rw [hz] at hb hk; simp only [↓reduceIte] at hb
-                  rw [stepUntilYield_load_zero_eq ptr sz al k sh _ bs mem' hb]
-                  exact ih bs _ pendOpt hact hk
-                · have hzf : (sz.raw == 0) = false := Bool.eq_false_iff.mpr hz
-                  rw [hzf] at hb hk; simp only [Bool.false_eq_true, ↓reduceIte] at hb
-                  rcases hb with ⟨acc, hb⟩
-                  rw [stepUntilYield_load_pos_eq ptr sz al k sh _ bs mem' acc hb]
-                  refine ⟨rfl, rfl, rfl, rfl, ?_⟩
-                  apply AeneasMachineReach.step
-                  let trEnd := mkEndAccessStep sh.mem.next_access_id (expandNonAtomic (k bs))
-                  apply machineStepWp_single_some (th := th) (tr := trEnd) rfl hen rfl
-                  change SpecTreeWp _
-                    (stepUntilYield (mkEndAccessStep sh.mem.next_access_id (expandNonAtomic (k bs)))
-                      { mem := { memory := mem',
-                                 active_accesses := [(sh.mem.next_access_id, acc)],
-                                 next_access_id := sh.mem.next_access_id + 1 },
-                        intptrcast := sh.intptrcast }
-                      { threads := [th], pending := [some trEnd],
-                        active_thread := 0, locks := baseM.locks })
-                  rw [stepUntilYield_endAccess_eq mem' sh.mem.next_access_id acc
-                    (sh.mem.next_access_id + 1) sh.intptrcast (expandNonAtomic (k bs)) _]
-                  have ihStep := ih bs
-                    { sh with mem := { memory := mem', active_accesses := [],
-                                       next_access_id := sh.mem.next_access_id + 1 } }
-                    (some trEnd) rfl (by simpa [hact] using hk)
-                  refine SpecTreeWp.mono ?_ ihStep
-                  intro r hr
-                  cases r with
-                  | error _ => exact hr
-                  | ok triple =>
-                      rcases triple with ⟨out2, sh2, pool2⟩
-                      rcases hr with ⟨h1, h2, h3, h4, h5⟩
-                      exact ⟨h1, h2, h3, h4, by cases out2 <;> exact h5⟩
+                cases hz : sz.isZero with
+                | true =>
+                    have hraw : (sz.raw == 0) = true := hz
+                    rw [hraw] at hk
+                    rw [stepUntilYield_expand_load_zero ptr sz al k sh _ hz hld]
+                    exact ih bs _ pendOpt hact hk
+                | false =>
+                    have hraw : (sz.raw == 0) = false := hz
+                    rw [hraw] at hk
+                    have hpos : 0 < sz.raw := Nat.pos_of_ne_zero (by simpa using hraw)
+                    have hp := hprov hpos
+                    cases hpr : ptr.provenance with
+                    | none => rw [hpr] at hp; cases hp
+                    | some prov =>
+                        rw [stepUntilYield_expand_load_pos ptr sz al k sh _ hact hz hpr hld]
+                        apply AeneasMachineReach.step
+                        let trEnd := mkEndAccessStep sh.mem.next_access_id (expandNonAtomic (k bs))
+                        apply machineStepWp_single (th := th) (pendOpt := some trEnd) rfl hen rfl
+                        dsimp only [Option.getD, commitStepOutcome, Machine.toGlobalEnv]
+                        rw [stepUntilYield_endAccess_singleton]
+                        exact ih bs _ (some trEnd) rfl (by simpa [hact] using hk)
         | _ => exact False.elim hwp
       · exact False.elim hwp
 
@@ -1004,7 +461,7 @@ theorem aeneasReach_of_langDirectWp
       ⟨m.mem, m.intptrcast⟩) :
     AeneasMachineReach Stop (fun _ => Amr) m := by
   apply AeneasMachineReach.step
-  apply machineStepWp_single_none hth hen hpend
+  apply machineStepWp_single hth hen hpend
   exact stepUntilYield_expand_wp m th hen (fun _ _ hp _ => hp)
     (th.stepLang m.toGlobalEnv).run ⟨m.mem, m.intptrcast⟩ none hact hwp
 
@@ -1096,25 +553,16 @@ theorem mutateCurFrame_snoc_lang {O : Type}
   have hto : (Int.ofNat pre.length).toNat = pre.length := rfl
   rw [hne, hlen]
   simp only [Bool.false_eq_true, ↓reduceIte, hnn, hto, list_getElem?_snoc_len]
-  dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run, Pure.pure, ExceptT.pure,
-    MonadLift.monadLift, MonadLiftT.monadLift, ExceptT.lift, ITree.liftPanic,
-    Functor.map, Function.comp, ITree.bind, ITree.pure, ExceptT.bindCont]
-  have hlift :
-      ExceptT.run (liftM (m := PanicM) (n := LangStepM (BasicMem X86_64)) (ITree.ret fr)) =
-      ITree.ret (Except.ok fr) := rfl
-  change ITree.bind
-    (ITree.bind
-      (ExceptT.run (liftM (m := PanicM) (n := LangStepM (BasicMem X86_64)) (ITree.ret fr))) _)
-    _ = _
-  rw [hlift]
-  dsimp only [ITree.bind, ExceptT.bindCont]
+  dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run, Pure.pure, ITree.pure, ITree.bind]
+  rw [bind_liftPanic_lang_ret]
+  dsimp only [ExceptT.bindCont, ExceptT.pure]
   rw [ITree.bind_assoc]
   congr 1
   funext r
   rcases r with _ | ⟨_, _⟩
   · rfl
   · dsimp only [ExceptT.bindCont, ITree.bind]
-    rw [list_set_snoc_len]
+    rw [list_set_snoc_len]; rfl
 
 theorem prefixPreserved_refl (mm0 : BasicMem X86_64) :
     PrefixPreserved mm0.allocations.length mm0 mm0 :=

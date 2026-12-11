@@ -31,15 +31,16 @@ Upstream/Specr/{ITree,Primitives,Collections}
   └── Upstream/Prelude/{Main,Target}
         └── Upstream/Mem/{Pointer,Interface,IntPtrCast,Basic,Concurrent,TreeBorrows}
               └── Upstream/Lang/{Types..Machine} ──► Upstream/All (verbatim AeneasBelt TCB)
-                    └── UpstreamWp ──► Compile ──► CompileWf
-                                         └── CompileSound{Ops,Mem,} ──► CompileSound{Main,Thm}
-                                               └── BasicMemCodec
-                                                     ├── AeneasToReg{Base,}      (Machine → Reg)
-                                                     ├── RegToAeneas{Base,Stmt,} (Reg → Machine)
-                                                     └── AeneasProgram{Harness,Sim,Step,Bridge}
-                                                           └── BasicMemBridge ──► Examples
-                                                                 ├── Amd64/.../NativeMiniRustSpec
-                                                                 └── Arm64/.../NativeMiniRustSpec
+                    └── UpstreamWp ──┬──► StepKit (ITree/monad + expandNonAtomic stepping kit)
+                                     └──► Compile ──► CompileWf
+                                            └── CompileSound{Ops,Mem,} ──► CompileSound{Main,Thm}
+                                                  └── BasicMemCodec
+                                                        ├── AeneasToReg{Base,}      (Machine → Reg)
+                                                        ├── RegToAeneas{Base,Stmt,} (Reg → Machine)
+                                                        └── AeneasProgram{Harness,Sim,Step,Bridge}
+                                                              └── BasicMemBridge ──► Examples
+                                                                    ├── Amd64/.../NativeMiniRustSpec
+                                                                    └── Arm64/.../NativeMiniRustSpec
 ```
 -/
 
