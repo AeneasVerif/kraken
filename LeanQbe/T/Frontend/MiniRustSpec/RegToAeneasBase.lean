@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Frontend.MiniRustSpec.BasicMemCodec
+public import LeanQbe.T.Frontend.MiniRustSpec.ScalarLangKit
 
 /-!
 # Compositional `LangStepSig` WP & Local-Slot Simulation Invariants (`MiniRustSpec.RegToAeneasBase`)
@@ -14,10 +14,10 @@ Foundational weakest-precondition combinators and stack-slot invariants for the
 - **`LangDirectWp` & `aeneasReach_of_langDirectWp`**: compositional direct WP over
   `ITree (LangStepSig (BasicMem X86_64))` bridging `Thread.stepLang`, `expandNonAtomic`,
   and `stepUntilYield` into `AeneasMachineReach`.
-- **`PrefixPreserved`, `LocalSlotSim`, `EvalValWf`, `ArbMachineSim`, `ArgTriplesOk`**:
+- **`PrefixPreserved`, `LocalSlotSim`, `ArbMachineSim`**:
   pre-call allocation-prefix and frame-local stack-slot invariants.
-- **Frame & Slot Helpers**: `LangDirectWp.bind`, stack-snoc frame lemmas,
-  and `LocalSlotSim` allocation/deallocation/store preservation lemmas.
+- **Frame & Slot Helpers**: `LangDirectWp.bind` and `LocalSlotSim`
+  allocation/deallocation/store preservation lemmas.
 -/
 
 set_option autoImplicit false
@@ -25,7 +25,6 @@ set_option autoImplicit false
 namespace LeanQbe.T.Frontend.MiniRustSpec
 
 open Specr MiniRust
-open LeanQbe.T (Tup Sym)
 
 @[expose] public section
 
@@ -128,19 +127,6 @@ structure LocalSlotSim
       nm1 ≠ nm2 →
       ptr1.provenance ≠ ptr2.provenance
 
-/-- Well-formedness invariant on `(Value BasicProv, Ty)` pairs produced by `regEvalVal`
-on expressions accepted by `inferCoreExprTy`. -/
-def EvalValWf : Value BasicProv → Ty → Prop
-  | .Int x, .Int it =>
-      (it.size.raw = 1 ∨ it.size.raw = 2 ∨ it.size.raw = 4 ∨ it.size.raw = 8) ∧
-      it.canRepresent x = true
-  | .Bool _, .Bool => True
-  | .Tuple [], ty => ty = MiniRust.unitTy
-  | .Ptr p, .Ptr pt =>
-      pt = .Raw .None ∧ p.metadata = none ∧
-      SpecInt.inBounds p.thin_pointer.addr .Unsigned (Size.fromBytesConst 8) = true
-  | _, _ => False
-
 /-- Full simulation invariant between `RegFrameState` and a running single-threaded
 `Machine (BasicMem X86_64)` executing `pf.fn` on top of `callers ++ [callerFr]`. -/
 structure ArbMachineSim
@@ -169,18 +155,6 @@ structure ArbMachineSim
   prefix_ok : PrefixPreserved m0.mem.memory.allocations.length m0.mem.memory m.mem.memory
   locals_ok :
     LocalSlotSim pf.fn m0.mem.memory.allocations.length stR.locals calleeFr.locals m.mem.memory
-
-/-- Pointwise typing and scalar-validity witness across `(fn.args, args, argTys)`. -/
-inductive ArgTriplesOk (fn : Function) :
-    List LocalName → List (Value BasicProv) → List Ty → Prop where
-  | nil : ArgTriplesOk fn [] [] []
-  | cons {nm : LocalName} {v : Value BasicProv} {ty : Ty}
-      {nms : List LocalName} {vs : List (Value BasicProv)} {tys : List Ty} :
-      fn.locals.get nm = some ty →
-      ScalarRoundTrip ty →
-      ScalarValOk ty v →
-      ArgTriplesOk fn nms vs tys →
-      ArgTriplesOk fn (nm :: nms) (v :: vs) (ty :: tys)
 
 end
 
@@ -398,7 +372,8 @@ private theorem stepUntilYield_expand_wp
                     exact ih () _ pendOpt hact hk
                 | false =>
                     rw [hz] at hk
-                    have hpos : 0 < bs.length := Nat.pos_of_ne_zero (by simpa using hz)
+                    have hpos : 0 < bs.length :=
+                      Nat.pos_of_ne_zero (fun h0 => by rw [h0] at hz; cases hz)
                     have hp := hprov hpos
                     cases hpr : ptr.provenance with
                     | none => rw [hpr] at hp; cases hp
@@ -410,7 +385,9 @@ private theorem stepUntilYield_expand_wp
                         apply machineStepWp_single (th := th) (pendOpt := some trEnd) rfl hen rfl
                         dsimp only [Option.getD, commitStepOutcome, Machine.toGlobalEnv]
                         rw [stepUntilYield_endAccess_singleton]
-                        exact ih () _ (some trEnd) rfl (by simpa [hact] using hk)
+                        dsimp only [Bool.false_eq_true, ↓reduceIte] at hk
+                        rw [hact] at hk
+                        exact ih () _ (some trEnd) rfl hk
         | load ptr sz al atom =>
             cases atom with
             | Atomic => exact False.elim hwp
@@ -425,7 +402,8 @@ private theorem stepUntilYield_expand_wp
                 | false =>
                     have hraw : (sz.raw == 0) = false := hz
                     rw [hraw] at hk
-                    have hpos : 0 < sz.raw := Nat.pos_of_ne_zero (by simpa using hraw)
+                    have hpos : 0 < sz.raw :=
+                      Nat.pos_of_ne_zero (fun h0 => by rw [h0] at hraw; cases hraw)
                     have hp := hprov hpos
                     cases hpr : ptr.provenance with
                     | none => rw [hpr] at hp; cases hp
@@ -436,7 +414,9 @@ private theorem stepUntilYield_expand_wp
                         apply machineStepWp_single (th := th) (pendOpt := some trEnd) rfl hen rfl
                         dsimp only [Option.getD, commitStepOutcome, Machine.toGlobalEnv]
                         rw [stepUntilYield_endAccess_singleton]
-                        exact ih bs _ (some trEnd) rfl (by simpa [hact] using hk)
+                        dsimp only [Bool.false_eq_true, ↓reduceIte] at hk
+                        rw [hact] at hk
+                        exact ih bs _ (some trEnd) rfl hk
         | _ => exact False.elim hwp
       · exact False.elim hwp
 
@@ -465,7 +445,7 @@ theorem aeneasReach_of_langDirectWp
   exact stepUntilYield_expand_wp m th hen (fun _ _ hp _ => hp)
     (th.stepLang m.toGlobalEnv).run ⟨m.mem, m.intptrcast⟩ none hact hwp
 
-/-! ## 3. Stack-List, `PrefixPreserved`, `LocalSlotSim` & Scalar `BEq` Helpers -/
+/-! ## 3. Stack-List, `PrefixPreserved` & `LocalSlotSim` Helpers -/
 
 theorem list_getLast?_snoc {α : Type} :
     ∀ (pre : List α) (x : α), (pre ++ [x]).getLast? = some x
@@ -478,91 +458,6 @@ theorem list_dropLast_snoc {α : Type} :
   | [], _ => rfl
   | [_], _ => rfl
   | a :: b :: tl, x => congrArg (a :: ·) (list_dropLast_snoc (b :: tl) x)
-
-private theorem list_getElem?_snoc_len {α : Type} :
-    ∀ (pre : List α) (x : α), (pre ++ [x])[pre.length]? = some x
-  | [], _ => rfl
-  | _ :: tl, x => list_getElem?_snoc_len tl x
-
-private theorem list_set_snoc_len {α : Type} :
-    ∀ (pre : List α) (x y : α), (pre ++ [x]).set pre.length y = pre ++ [y]
-  | [], _, _ => rfl
-  | a :: tl, x, y => congrArg (a :: ·) (list_set_snoc_len tl x y)
-
-theorem curFrame_snoc (pre : List (StackFrame (BasicMem X86_64)))
-    (fr : StackFrame (BasicMem X86_64)) (st : ThreadState)
-    (up : List (ThinPointer BasicProv)) :
-    ({ stack := pre ++ [fr], state := st, unwind_payloads := up } :
-      Thread (BasicMem X86_64)).curFrame = .ret fr := by
-  unfold Thread.curFrame SpecList.last
-  rw [list_getLast?_snoc]; rfl
-
-theorem mutateCurFrame_snoc_panic {O : Type}
-    (pre : List (StackFrame (BasicMem X86_64)))
-    (fr : StackFrame (BasicMem X86_64)) (st : ThreadState)
-    (up : List (ThinPointer BasicProv))
-    (f : StackFrame (BasicMem X86_64) → PanicM (O × StackFrame (BasicMem X86_64)))
-    {out : O} {fr' : StackFrame (BasicMem X86_64)}
-    (hf : f fr = .ret (out, fr')) :
-    ({ stack := pre ++ [fr], state := st, unwind_payloads := up } :
-      Thread (BasicMem X86_64)).mutateCurFrame (m := PanicM) f =
-      .ret (out, { stack := pre ++ [fr'], state := st, unwind_payloads := up }) := by
-  unfold Thread.mutateCurFrame SpecList.mutateAtM SpecList.indexAtM assertM Option.unwrapM
-    SpecList.len
-  have hne : (pre ++ [fr]).isEmpty = false := by cases pre <;> rfl
-  have hlen : Int.ofNat (pre ++ [fr]).length - 1 = Int.ofNat pre.length := by
-    rw [List.length_append]; simp only [List.length_singleton, Int.ofNat_eq_natCast]; omega
-  have hnn : decide (Int.ofNat pre.length ≥ 0) = true := decide_eq_true (Int.natCast_nonneg _)
-  have hto : (Int.ofNat pre.length).toNat = pre.length := rfl
-  rw [hne, hlen]
-  simp only [Bool.false_eq_true, ↓reduceIte, hnn, hto, list_getElem?_snoc_len]
-  change ITree.bind (ITree.bind (f fr) _) _ = _
-  rw [hf]
-  dsimp only [ITree.bind]
-  rw [list_set_snoc_len]; rfl
-
-theorem jumpToBlock_snoc
-    (pre : List (StackFrame (BasicMem X86_64)))
-    (fr : StackFrame (BasicMem X86_64)) (st : ThreadState)
-    (up : List (ThinPointer BasicProv)) (b : BbName) :
-    ({ stack := pre ++ [fr], state := st, unwind_payloads := up } :
-      Thread (BasicMem X86_64)).jumpToBlock b =
-      .ret { stack := pre ++ [fr.jumpToBlock b], state := st, unwind_payloads := up } := by
-  unfold Thread.jumpToBlock
-  dsimp only [Bind.bind, Pure.pure]
-  rw [mutateCurFrame_snoc_panic pre fr st up _ rfl]; rfl
-
-theorem mutateCurFrame_snoc_lang {O : Type}
-    (pre : List (StackFrame (BasicMem X86_64)))
-    (fr : StackFrame (BasicMem X86_64)) (st : ThreadState)
-    (up : List (ThinPointer BasicProv))
-    (f : StackFrame (BasicMem X86_64) →
-      LangStepM (BasicMem X86_64) (O × StackFrame (BasicMem X86_64))) :
-    (({ stack := pre ++ [fr], state := st, unwind_payloads := up } :
-      Thread (BasicMem X86_64)).mutateCurFrame (m := LangStepM (BasicMem X86_64)) f).run =
-      (do
-        let (out, fr') ← f fr
-        pure (out, ({ stack := pre ++ [fr'], state := st, unwind_payloads := up } :
-          Thread (BasicMem X86_64)))).run := by
-  unfold Thread.mutateCurFrame SpecList.mutateAtM SpecList.indexAtM assertM Option.unwrapM
-    SpecList.len
-  have hne : (pre ++ [fr]).isEmpty = false := by cases pre <;> rfl
-  have hlen : Int.ofNat (pre ++ [fr]).length - 1 = Int.ofNat pre.length := by
-    rw [List.length_append]; simp only [List.length_singleton, Int.ofNat_eq_natCast]; omega
-  have hnn : decide (Int.ofNat pre.length ≥ 0) = true := decide_eq_true (Int.natCast_nonneg _)
-  have hto : (Int.ofNat pre.length).toNat = pre.length := rfl
-  rw [hne, hlen]
-  simp only [Bool.false_eq_true, ↓reduceIte, hnn, hto, list_getElem?_snoc_len]
-  dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run, Pure.pure, ITree.pure, ITree.bind]
-  rw [bind_liftPanic_lang_ret]
-  dsimp only [ExceptT.bindCont, ExceptT.pure]
-  rw [ITree.bind_assoc]
-  congr 1
-  funext r
-  rcases r with _ | ⟨_, _⟩
-  · rfl
-  · dsimp only [ExceptT.bindCont, ITree.bind]
-    rw [list_set_snoc_len]; rfl
 
 theorem prefixPreserved_refl (mm0 : BasicMem X86_64) :
     PrefixPreserved mm0.allocations.length mm0 mm0 :=
@@ -594,72 +489,6 @@ theorem layout_of_scalarRoundTrip {ty : Ty} {sz : Size} {al : Align}
   injection hlay' with heq
   cases heq
   exact ⟨hlayM, hvs⟩
-
-theorem scalarValOk_of_initLocalVal {ty : Ty} (hrt : ScalarRoundTrip ty)
-    {v : Value BasicProv} (hv : initLocalVal ty = some v) :
-    ScalarValOk ty v := by
-  unfold initLocalVal at hv
-  split at hv
-  · rename_i heq
-    cases hv
-    rcases hrt.2 with ⟨_, _, _, _, _, _, _, hbeq, _⟩
-    have hty : MiniRust.unitTy = ty := (hbeq MiniRust.unitTy).mp heq
-    subst hty
-    rfl
-  · cases hv
-
-theorem ty_beq_unit_right {t1 : Ty} (h : (t1 == MiniRust.unitTy) = true) :
-    t1 = MiniRust.unitTy := by
-  change MiniRust.Ty.beq t1 MiniRust.unitTy = true at h
-  unfold MiniRust.unitTy at h ⊢
-  cases t1 with
-  | Tuple fs hd uf =>
-      unfold MiniRust.Ty.beq at h
-      cases fs with
-      | cons _ _ => unfold MiniRust.Ty.beqFields at h; cases h
-      | nil =>
-          unfold MiniRust.Ty.beqFields at h
-          cases uf with
-          | some _ => unfold MiniRust.Ty.beqOpt at h; simp at h
-          | none =>
-              unfold MiniRust.Ty.beqOpt at h
-              rcases hd with ⟨⟨sz⟩, ⟨al⟩, pa⟩
-              cases pa with
-              | some p =>
-                  have hf : (({ «end» := ⟨sz⟩, align := ⟨al⟩, packed_align := some p } :
-                      TupleHeadLayout) == ⟨Size.ZERO, Align.ONE, none⟩) =
-                      ((sz == 0 && al == 0) && false) := rfl
-                  rw [hf] at h; simp at h
-              | none =>
-                  have he : (({ «end» := ⟨sz⟩, align := ⟨al⟩, packed_align := none } :
-                      TupleHeadLayout) == ⟨Size.ZERO, Align.ONE, none⟩) =
-                      ((sz == 0 && al == 0) && true) := rfl
-                  rw [he] at h
-                  simp only [Bool.true_and, Bool.and_true, Bool.and_eq_true, beq_iff_eq] at h
-                  rcases h with ⟨rfl, rfl⟩
-                  rfl
-  | _ => unfold MiniRust.Ty.beq at h; cases h
-
-theorem ty_beq_right_of_scalarRoundTrip {t1 ty : Ty}
-    (hrt : ScalarRoundTrip ty) (h : (t1 == ty) = true) : t1 = ty := by
-  rcases hrt.1 with rfl | rfl | rfl | rfl
-  · change MiniRust.Ty.beq t1 (.Int u64IntTy) = true at h
-    cases t1 with
-    | Int it1 =>
-        unfold MiniRust.Ty.beq at h
-        exact congrArg Ty.Int ((intType_beq_iff it1 _).mp h)
-    | _ => unfold MiniRust.Ty.beq at h; cases h
-  · change MiniRust.Ty.beq t1 (.Int u8IntTy) = true at h
-    cases t1 with
-    | Int it1 =>
-        unfold MiniRust.Ty.beq at h
-        exact congrArg Ty.Int ((intType_beq_iff it1 _).mp h)
-    | _ => unfold MiniRust.Ty.beq at h; cases h
-  · change MiniRust.Ty.beq t1 .Bool = true at h
-    cases t1 with
-    | Bool => rfl
-    | _ => unfold MiniRust.Ty.beq at h; cases h
-  · exact ty_beq_unit_right h
 
 theorem localSlotSim_congr_rLocs
     {fn : Function} {N0 : Nat}
@@ -697,7 +526,8 @@ theorem localSlotSim_remove_none
     dom_none := fun nm' => by
       by_cases hne : nm' = nm
       · subst hne
-        simp [specMap_get_remove_self hsim.rSorted, specMap_get_remove_self hsim.fSorted]
+        rw [specMap_get_remove_self hsim.rSorted, specMap_get_remove_self hsim.fSorted]
+        exact Iff.intro (fun _ => rfl) (fun _ => rfl)
       · rw [specMap_get_remove_ne hsim.rSorted hne, specMap_get_remove_ne hsim.fSorted hne]
         exact hsim.dom_none nm'
     slots := fun nm' optV hr => by
@@ -748,7 +578,8 @@ theorem localSlotSim_remove_some
     dom_none := fun nm' => by
       by_cases hne : nm' = nm
       · subst hne
-        simp [specMap_get_remove_self hsim.rSorted, specMap_get_remove_self hsim.fSorted]
+        rw [specMap_get_remove_self hsim.rSorted, specMap_get_remove_self hsim.fSorted]
+        exact Iff.intro (fun _ => rfl) (fun _ => rfl)
       · rw [specMap_get_remove_ne hsim.rSorted hne, specMap_get_remove_ne hsim.fSorted hne]
         exact hsim.dom_none nm'
     slots := fun nm' optV' hr' => by
@@ -804,10 +635,11 @@ theorem localSlotSim_alloc_fresh
   refine ⟨prefixPreserved_push hpre alloc, ?_⟩
   have hkNew : mm.allocations.length < mm'.allocations.length := by
     show mm.allocations.length < (mm.allocations ++ [alloc]).length
-    rw [List.length_append]; simp
-  have haNew : mm'.allocations[mm.allocations.length]'hkNew = alloc :=
-    list_getElem?_snoc_len mm.allocations alloc |> Option.some.inj ∘
-      ((List.getElem?_eq_getElem hkNew).symm.trans ·)
+    rw [List.length_append, List.length_singleton]; exact Nat.lt_succ_self _
+  have haNew : mm'.allocations[mm.allocations.length]'hkNew = alloc := by
+    show (mm.allocations ++ [alloc])[mm.allocations.length]'hkNew = alloc
+    rw [List.getElem_append_right (Nat.le_refl _)]
+    simp only [Nat.sub_self, List.getElem_cons_zero]
   refine {
     n0_le := Nat.le_trans hsim.n0_le (Nat.le_of_lt hkNew)
     rSorted := localKeysSorted_insertOnly hsim.rSorted nm (initLocalVal ty)
@@ -816,7 +648,8 @@ theorem localSlotSim_alloc_fresh
     dom_none := fun nm' => by
       by_cases hne : nm' = nm
       · subst hne
-        simp [specMap_get_insertOnly_eq]
+        rw [specMap_get_insertOnly_eq, specMap_get_insertOnly_eq]
+        exact Iff.intro (fun h => nomatch h) (fun h => nomatch h)
       · rw [specMap_get_insertOnly_ne _ hne, specMap_get_insertOnly_ne _ hne]
         exact hsim.dom_none nm'
     slots := fun nm' optV hr' => by
@@ -827,13 +660,14 @@ theorem localSlotSim_alloc_fresh
         rcases hrt.2 with ⟨sz', al', hlay', _, _, _, _, _, _, _, hdecU⟩
         rw [hlay] at hlay'; injection hlay' with heq; cases heq
         refine ⟨ty, sz, al, mm.allocations.length, hkNew, hty, hlay, hsim.n0_le,
-          ?_, ?_, ?_, ?_, ?_, ?_, ?_, fun v hv => scalarValOk_of_initLocalVal hrt hv⟩
+          ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+          fun _ hv => (ScalarExprValWf.of_initLocalVal hrt hv).to_scalarValOk hrt⟩
         · rw [specMap_get_insertOnly_eq, haNew]
         · rw [haNew]
         · rw [haNew]
         · rw [haNew]
         · rw [haNew]; exact hal
-        · rw [haNew]; simp [alloc, Size.bytesNat]
+        · rw [haNew]; exact List.length_replicate
         · rw [haNew]; exact hdecU
       · rw [specMap_get_insertOnly_ne _ hne] at hr'
         obtain ⟨ty', sz', al', k', hk', h1, h2, h3, hf', h4, h5, h6, h7, h8, h9, h10⟩ :=
@@ -938,7 +772,8 @@ theorem localSlotSim_update_bytes
     dom_none := fun nm' => by
       by_cases hne : nm' = nm
       · subst hne
-        simp [specMap_get_insertOnly_eq, hfGet]
+        rw [specMap_get_insertOnly_eq, hfGet]
+        exact Iff.intro (fun h => nomatch h) (fun h => nomatch h)
       · rw [specMap_get_insertOnly_ne _ hne]
         exact hsim.dom_none nm'
     slots := fun nm' optV' hr' => by

@@ -275,7 +275,8 @@ private theorem harness_bb1_stepLang {a b : Nat} (env : GlobalEnv (BasicMem X86_
       .ret (.Sized (Size.mk 8) (Align.mk 3)) := rfl
   simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, pure_bind, bind_assoc]
   rw [liftPanic_lang_bind_ret _ hlayU64,
-    liftPanic_lang_bind_ret _ (expectSize_sized_ret (Size.mk 8) (Align.mk 3) _)]
+    liftPanic_lang_bind_ret _ (rfl : (LayoutStrategy.Sized (Size.mk 8) (Align.mk 3)).expectSize _ =
+      .ret (Size.mk 8))]
   refine ⟨_, rfl, ?_, ?_⟩
   · intro bs hdecBs
     dsimp only [ITree.bind, ExceptT.bindCont, Memory.T, Memory.targetInst]
@@ -441,9 +442,12 @@ private theorem finSafeStepsIO_after_call_return
     have hrem : (⟨[(harnessRetLocal, retPtr), (harnessResLocal, resPtr)]⟩ :
         SpecMap LocalName (ThinPointer BasicProv)).remove harnessResLocal =
         (some resPtr, ⟨[(harnessRetLocal, retPtr)]⟩) := rfl
+    have hsz8 : (LayoutStrategy.Sized (Size.mk 8) (Align.mk 3)).expectSize
+        "WF ensures all locals are sized" = .ret (Size.mk 8) := rfl
+    have hal3 : (LayoutStrategy.Sized (Size.mk 8) (Align.mk 3)).expectAlign
+        "WF ensures all locals are sized" = .ret (Align.mk 3) := rfl
     rw [liftPanic_lang_bind_ret _ hlTy, liftPanic_lang_bind_ret _ hlLay,
-      liftPanic_lang_bind_ret _ (expectSize_sized_ret (Size.mk 8) (Align.mk 3) _),
-      liftPanic_lang_bind_ret _ (expectAlign_sized_ret (Size.mk 8) (Align.mk 3) _), hrem]
+      liftPanic_lang_bind_ret _ hsz8, liftPanic_lang_bind_ret _ hal3, hrem]
     rfl
   let mm4 : BasicMem X86_64 :=
     ⟨mm.allocations.set 3 { (mm.allocations[3]'h3) with live := false }⟩
