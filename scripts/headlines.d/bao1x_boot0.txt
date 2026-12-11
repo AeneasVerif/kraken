@@ -143,6 +143,15 @@ LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519VerifyMath LeanQbe.T.Ex
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519VerifyMath LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.ed25519_straus_implies_verifyCore
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519VerifyMath LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.ed25519_straus_implies_verify_prehashed
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519VerifyMath LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.ed25519_straus_implies_verify_strict
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519UnalignedMemcpy LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_memcpy_unaligned_40_to3
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519UnalignedMemcpy LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_memcpy_unaligned_40_from3
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519DecompressMath LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.dalekDecompress_sound
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519DecompressProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_decompress_correct
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519StrausBase LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.naf5_dispatch_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519StrausBase LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_verify_raw_compress_epilogue_correct
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519StrausProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_straus_loop_correct
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519StrausProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_verify_raw_straus_compress_correct
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519StrausProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_verify_raw_straus_compress_zeroAssump
 
 # Public end-to-end auditor entrypoint
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Bao1xBoot0EndToEnd LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_v0100_verified_endToEnd

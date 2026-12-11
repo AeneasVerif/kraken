@@ -41,12 +41,19 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AddrMap
   LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AxiFabric
   LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.SramWrappers
   LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.CsrBus
+  LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.IrqArray
+  LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.IrqMap
+  LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.Mailbox
+  LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.TicktimerSusres
+  LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.Timers
   LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.CoreUser
+  LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.SysCtrl
   LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.CsrSubsys
   LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.CramAxiSoc
   LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
   LeanQbe.T.Examples.Quartz.Bao1x.Verify.SramModel
+  LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocLiveDatasheetSpecs
   LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xChipRams18
   LeanQbe.T.Examples.Quartz.Bao1x.Verify.CorrectnessSpec
   LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems
@@ -770,7 +777,207 @@ structure M0NoClobberAfterInit (log : List (MmioEvent 32)) : Prop where
 /-- Filter an ISA `MmioEvent 32` log to external M0 (`p_axi_*`) events. -/
 @[expose] def m0EventsOf (log : List (MmioEvent 32)) : List (MmioEvent 32) :=
   log.filter isM0Event
+/-- Event-level refinement between a Kraken ISA M0 `MmioEvent 32` (recording architectural access
+width `8`/`16`/`32` and zero-extended lane-extracted read data) and an AXI4-Lite M0
+`ExtSocPeriphsState.m0Log` event (writes already carry strobe-decoded `m0WriteEvent`, whereas
+AXI4-Lite reads lack an `arsize` channel and always log the full 32-bit `rdata` word). Admits
+real `v0.10.0` `bao1x-boot0.img` 8-bit `LBU` M0 reads (including the 256 `LBU` reads at
+`0x6000_340e` from `0x5000_0000..0x5000_00ff`), 16-bit `LH`/`LHU`, and 32-bit aligned `LW`. -/
+@[expose] def M0EventRefines (krEv busEv : MmioEvent 32) : Prop :=
+  match krEv, busEv with
+  | .write a d w, .write a' d' w' => a = a' ∧ d = d' ∧ w = w'
+  | .read a v bits, .read a' rd32 bits' =>
+      a = a' ∧ bits' = 32 ∧
+      ((bits = 8 ∨ bits = 16) ∨ (bits = 32 ∧ a &&& 3#32 = 0#32)) ∧
+      v = (extractLaneBits rd32 a bits).zeroExtend 32
+  | _, _ => False
+/-- Pointwise refinement between Kraken's M0 log (`m0EventsOf st.mmioLog`) and the AXI4-Lite M0
+bus log (`ext.m0Log`) under `M0EventRefines`. -/
+inductive M0LogRefines : List (MmioEvent 32) → List (MmioEvent 32) → Prop where
+  | nil : M0LogRefines [] []
+  | cons {krEv busEv : MmioEvent 32} {krRest busRest : List (MmioEvent 32)} :
+      M0EventRefines krEv busEv → M0LogRefines krRest busRest →
+      M0LogRefines (krEv :: krRest) (busEv :: busRest)
 end
+public theorem M0EventRefines.write_left_iff {a d : BitVec 32} {w : Nat} {busEv : MmioEvent 32} :
+    M0EventRefines (.write a d w) busEv ↔ busEv = .write a d w := by
+  cases busEv with
+  | write a' d' w' =>
+    exact ⟨fun ⟨h1, h2, h3⟩ => by subst h1; subst h2; subst h3; rfl,
+      fun h => by injection h with h1 h2 h3; exact ⟨h1.symm, h2.symm, h3.symm⟩⟩
+  | read _ _ _ => exact ⟨False.elim, fun h => by cases h⟩
+public theorem M0EventRefines.write_right_iff {a d : BitVec 32} {w : Nat} {krEv : MmioEvent 32} :
+    M0EventRefines krEv (.write a d w) ↔ krEv = .write a d w := by
+  cases krEv with
+  | write a' d' w' =>
+    exact ⟨fun ⟨h1, h2, h3⟩ => by subst h1; subst h2; subst h3; rfl,
+      fun h => by injection h with h1 h2 h3; exact ⟨h1, h2, h3⟩⟩
+  | read _ _ _ => exact ⟨False.elim, fun h => by cases h⟩
+public theorem M0EventRefines.read32_eq {a v : BitVec 32} {busEv : MmioEvent 32}
+    (h : M0EventRefines (.read a v 32) busEv) : busEv = .read a v 32 := by
+  cases busEv with
+  | write _ _ _ => exact False.elim h
+  | read a' rd32 bits' =>
+    rcases h with ⟨rfl, rfl, hW, hV⟩
+    rcases hW with (h8 | h16) | ⟨_, hAl⟩
+    · cases h8
+    · cases h16
+    · rw [extractLaneBits_aligned32 rd32 a hAl] at hV
+      have hZe : rd32.zeroExtend 32 = rd32 :=
+        BitVec.eq_of_toNat_eq (by
+          rw [BitVec.zeroExtend, BitVec.toNat_setWidth, Nat.mod_eq_of_lt rd32.isLt])
+      rw [hZe] at hV; subst hV; rfl
+public theorem M0EventRefines.refl_write (a d : BitVec 32) (w : Nat) :
+    M0EventRefines (.write a d w) (.write a d w) := ⟨rfl, rfl, rfl⟩
+public theorem M0EventRefines.refl_read32 {a v : BitVec 32} (hAl : a &&& 3#32 = 0#32) :
+    M0EventRefines (.read a v 32) (.read a v 32) := by
+  refine ⟨rfl, rfl, Or.inr ⟨rfl, hAl⟩, ?_⟩
+  rw [extractLaneBits_aligned32 v a hAl]
+  exact (BitVec.eq_of_toNat_eq (by
+    rw [BitVec.zeroExtend, BitVec.toNat_setWidth, Nat.mod_eq_of_lt v.isLt])).symm
+/-- Non-vacuity of sub-word `LBU` M0 read refinement at `0x5000_0001` (`bao1x-boot0.img`
+`0x6000_340e` scans `0x5000_0000..0x5000_00ff` with 8-bit `LBU` over 32-bit AXI4-Lite M0 reads). -/
+public theorem m0EventRefines_lbu_nonvacuous :
+    M0EventRefines (.read 0x5000_0001#32 0xab#32 8) (.read 0x5000_0001#32 0x0000_ab00#32 32) :=
+  ⟨rfl, rfl, Or.inl (Or.inl rfl), by decide⟩
+public theorem m0EventRefines_of_extSocRead (addr rd32 : BitVec 32) (bits : Nat)
+    (hW : (bits = 8 ∨ bits = 16) ∨ (bits = 32 ∧ addr &&& 3#32 = 0#32)) :
+    M0EventRefines (.read addr ((extractLaneBits rd32 addr bits).zeroExtend 32) bits)
+      (.read addr rd32 32) :=
+  ⟨rfl, rfl, hW, rfl⟩
+public theorem m0LogRefines_self {l : List (MmioEvent 32)}
+    (h : l.all (fun e => match e with
+      | .write _ _ _ => true
+      | .read a _ w => w == 32 && ((a &&& 3#32) == 0#32)) = true) :
+    M0LogRefines l l := by
+  induction l with
+  | nil => exact .nil
+  | cons ev rest ih =>
+    simp only [List.all_cons, Bool.and_eq_true] at h
+    refine .cons ?_ (ih h.2)
+    cases ev with
+    | write a d w => exact M0EventRefines.refl_write a d w
+    | read a v w =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      rcases h.1 with ⟨rfl, hAl⟩
+      exact M0EventRefines.refl_read32 hAl
+private theorem m0LogRefines_split_write_left {krLog busLog pfx sfx : List (MmioEvent 32)}
+    {a d : BitVec 32} {w : Nat} (hRef : M0LogRefines krLog busLog)
+    (hEq : krLog = pfx ++ .write a d w :: sfx) :
+    ∃ pfx' sfx', busLog = pfx' ++ .write a d w :: sfx' ∧
+      M0LogRefines pfx pfx' ∧ M0LogRefines sfx sfx' := by
+  induction pfx generalizing krLog busLog with
+  | nil =>
+    cases hRef with
+    | nil => cases hEq
+    | cons hEv hRest =>
+      injection hEq with hHd hTl; subst hHd; subst hTl
+      exact ⟨[], _, by rw [M0EventRefines.write_left_iff.mp hEv]; rfl, .nil, hRest⟩
+  | cons hd tl ih =>
+    cases hRef with
+    | nil => cases hEq
+    | cons hEv hRest =>
+      injection hEq with hHd hTl; subst hHd
+      obtain ⟨p', s', hB, hP, hS⟩ := ih hRest hTl
+      exact ⟨_ :: p', s', by rw [hB]; rfl, .cons hEv hP, hS⟩
+private theorem m0LogRefines_split_write_right {krLog busLog pfx sfx : List (MmioEvent 32)}
+    {a d : BitVec 32} {w : Nat} (hRef : M0LogRefines krLog busLog)
+    (hEq : busLog = pfx ++ .write a d w :: sfx) :
+    ∃ pfx' sfx', krLog = pfx' ++ .write a d w :: sfx' ∧
+      M0LogRefines pfx' pfx ∧ M0LogRefines sfx' sfx := by
+  induction pfx generalizing krLog busLog with
+  | nil =>
+    cases hRef with
+    | nil => cases hEq
+    | cons hEv hRest =>
+      injection hEq with hHd hTl; subst hHd; subst hTl
+      exact ⟨[], _, by rw [M0EventRefines.write_right_iff.mp hEv]; rfl, .nil, hRest⟩
+  | cons hd tl ih =>
+    cases hRef with
+    | nil => cases hEq
+    | cons hEv hRest =>
+      injection hEq with hHd hTl; subst hHd
+      obtain ⟨p', s', hK, hP, hS⟩ := ih hRest hTl
+      exact ⟨_ :: p', s', by rw [hK]; rfl, .cons hEv hP, hS⟩
+/-- **Write-Preservation Theorem (`m0Writes_preserved_of_refines`, `<= std3`):**
+Every M0 `.write` event (`SB`/`SH`/`SW`) is preserved 1:1 between Kraken's M0 log and
+`ExtSocPeriphsState.m0Log` under `M0LogRefines` (supporting `EarlyInitComplete` and
+`SecretsWipedSpec` write checks alongside 8-bit `LBU` / 16-bit `LHU` M0 reads). -/
+public theorem m0Writes_preserved_of_refines {krLog busLog : List (MmioEvent 32)}
+    (hRef : M0LogRefines krLog busLog) (a d : BitVec 32) (w : Nat) :
+    MmioEvent.write a d w ∈ krLog ↔ MmioEvent.write a d w ∈ busLog := by
+  refine ⟨fun hm => ?_, fun hm => ?_⟩
+  · obtain ⟨p, s, hEq⟩ := List.append_of_mem hm
+    obtain ⟨p', s', hB, _, _⟩ := m0LogRefines_split_write_left hRef hEq
+    rw [hB]; exact List.mem_append_right p' (List.mem_cons_self ..)
+  · obtain ⟨p, s, hEq⟩ := List.append_of_mem hm
+    obtain ⟨p', s', hK, _, _⟩ := m0LogRefines_split_write_right hRef hEq
+    rw [hK]; exact List.mem_append_right p' (List.mem_cons_self ..)
+public theorem latestM0Write_iff_of_refines {krLog busLog : List (MmioEvent 32)}
+    (hRef : M0LogRefines krLog busLog) (a v : BitVec 32) :
+    LatestM0Write krLog a v ↔ LatestM0Write busLog a v := by
+  refine ⟨fun ⟨p, s, hEq, hNc⟩ => ?_, fun ⟨p, s, hEq, hNc⟩ => ?_⟩
+  · obtain ⟨p', s', hB, hP, _⟩ := m0LogRefines_split_write_left hRef hEq
+    exact ⟨p', s', hB, fun x y w hm => hNc x y w ((m0Writes_preserved_of_refines hP x y w).mpr hm)⟩
+  · obtain ⟨p', s', hK, hP, _⟩ := m0LogRefines_split_write_right hRef hEq
+    exact ⟨p', s', hK, fun x y w hm => hNc x y w ((m0Writes_preserved_of_refines hP x y w).mp hm)⟩
+public theorem m0NoClobberAfterInit_iff_of_refines {krLog busLog : List (MmioEvent 32)}
+    (hRef : M0LogRefines krLog busLog) :
+    M0NoClobberAfterInit krLog ↔ M0NoClobberAfterInit busLog :=
+  ⟨fun h =>
+    { rrcSecMode := (latestM0Write_iff_of_refines hRef _ _).mp h.rrcSecMode
+    , sysctrlCguSel0 := (latestM0Write_iff_of_refines hRef _ _).mp h.sysctrlCguSel0
+    , sysctrlPllMn := (latestM0Write_iff_of_refines hRef _ _).mp h.sysctrlPllMn
+    , sysctrlPllF := (latestM0Write_iff_of_refines hRef _ _).mp h.sysctrlPllF
+    , sysctrlPllQ := (latestM0Write_iff_of_refines hRef _ _).mp h.sysctrlPllQ
+    , sysctrlPllCtl := (latestM0Write_iff_of_refines hRef _ _).mp h.sysctrlPllCtl
+    , aoSysctrlPmu0 := (latestM0Write_iff_of_refines hRef _ _).mp h.aoSysctrlPmu0
+    , aoSysctrlPmu1 := (latestM0Write_iff_of_refines hRef _ _).mp h.aoSysctrlPmu1
+    , duartDiv := (latestM0Write_iff_of_refines hRef _ _).mp h.duartDiv
+    , duartCtrl := (latestM0Write_iff_of_refines hRef _ _).mp h.duartCtrl
+    , sram0Wait := (latestM0Write_iff_of_refines hRef _ _).mp h.sram0Wait
+    , ramSecParity := (latestM0Write_iff_of_refines hRef _ _).mp h.ramSecParity
+    , sensorcCtrl := (latestM0Write_iff_of_refines hRef _ _).mp h.sensorcCtrl
+    , sensorcMask := (latestM0Write_iff_of_refines hRef _ _).mp h.sensorcMask
+    , meshKey0 := (latestM0Write_iff_of_refines hRef _ _).mp h.meshKey0
+    , meshKey1 := (latestM0Write_iff_of_refines hRef _ _).mp h.meshKey1
+    , combohashAr := (latestM0Write_iff_of_refines hRef _ _).mp h.combohashAr },
+   fun h =>
+    { rrcSecMode := (latestM0Write_iff_of_refines hRef _ _).mpr h.rrcSecMode
+    , sysctrlCguSel0 := (latestM0Write_iff_of_refines hRef _ _).mpr h.sysctrlCguSel0
+    , sysctrlPllMn := (latestM0Write_iff_of_refines hRef _ _).mpr h.sysctrlPllMn
+    , sysctrlPllF := (latestM0Write_iff_of_refines hRef _ _).mpr h.sysctrlPllF
+    , sysctrlPllQ := (latestM0Write_iff_of_refines hRef _ _).mpr h.sysctrlPllQ
+    , sysctrlPllCtl := (latestM0Write_iff_of_refines hRef _ _).mpr h.sysctrlPllCtl
+    , aoSysctrlPmu0 := (latestM0Write_iff_of_refines hRef _ _).mpr h.aoSysctrlPmu0
+    , aoSysctrlPmu1 := (latestM0Write_iff_of_refines hRef _ _).mpr h.aoSysctrlPmu1
+    , duartDiv := (latestM0Write_iff_of_refines hRef _ _).mpr h.duartDiv
+    , duartCtrl := (latestM0Write_iff_of_refines hRef _ _).mpr h.duartCtrl
+    , sram0Wait := (latestM0Write_iff_of_refines hRef _ _).mpr h.sram0Wait
+    , ramSecParity := (latestM0Write_iff_of_refines hRef _ _).mpr h.ramSecParity
+    , sensorcCtrl := (latestM0Write_iff_of_refines hRef _ _).mpr h.sensorcCtrl
+    , sensorcMask := (latestM0Write_iff_of_refines hRef _ _).mpr h.sensorcMask
+    , meshKey0 := (latestM0Write_iff_of_refines hRef _ _).mpr h.meshKey0
+    , meshKey1 := (latestM0Write_iff_of_refines hRef _ _).mpr h.meshKey1
+    , combohashAr := (latestM0Write_iff_of_refines hRef _ _).mpr h.combohashAr }⟩
+public theorem hasOrderedMmio_writes_iff_of_refines {krLog busLog evs : List (MmioEvent 32)}
+    (hRef : M0LogRefines krLog busLog)
+    (hW : ∀ e ∈ evs, ∃ a d w, e = .write a d w) :
+    Boot0.HasOrderedMmio krLog evs ↔ Boot0.HasOrderedMmio busLog evs := by
+  induction evs generalizing krLog busLog with
+  | nil => exact Iff.rfl
+  | cons hd tl ih =>
+    obtain ⟨a, d, w, rfl⟩ := hW hd (List.mem_cons_self ..)
+    cases tl with
+    | nil => exact m0Writes_preserved_of_refines hRef a d w
+    | cons hd2 tl2 =>
+      have hTlW : ∀ e ∈ hd2 :: tl2, ∃ a' d' w', e = .write a' d' w' :=
+        fun e he => hW e (List.mem_cons_of_mem _ he)
+      refine ⟨fun ⟨p, s, hEq, hRest⟩ => ?_, fun ⟨p, s, hEq, hRest⟩ => ?_⟩
+      · obtain ⟨p', s', hB, hP, _⟩ := m0LogRefines_split_write_left hRef hEq
+        exact ⟨p', s', hB, (ih hP hTlW).mp hRest⟩
+      · obtain ⟨p', s', hK, hP, _⟩ := m0LogRefines_split_write_right hRef hEq
+        exact ⟨p', s', hK, (ih hP hTlW).mpr hRest⟩
 public theorem isM0Event_eq_inM0AddrBool (ev : MmioEvent 32) :
     isM0Event ev =
       match ev with | .read a _ _ | .write a _ _ => inM0AddrBool a := by
@@ -906,6 +1113,56 @@ public theorem M0LogBackedByPins.mono {inps : Nat → Baochip1xSiliconWrapIn.int
         exact ⟨mid, tAr, tR, Nat.le_trans hLo hLM, hMAr,
           Nat.lt_of_lt_of_le hRH hHi, hRd, ih hLo (Nat.le_refl mid) hR⟩
       · simp only [hc] at h ⊢; exact ih hLo hHi h
+public theorem m0LogBackedByPins_of_refines {inps : Nat → Baochip1xSiliconWrapIn.interp}
+    {outs : Nat → BitVec 2319} {lo hi : Nat} {krLog busLog : List (MmioEvent 32)}
+    (hRef : M0LogRefines krLog busLog)
+    (hBack : M0LogBackedByPins inps outs lo hi busLog) :
+    M0LogBackedByPins inps outs lo hi krLog := by
+  induction hRef generalizing lo hi with
+  | nil => exact hBack
+  | @cons krEv busEv krRest busRest hEv _ ih =>
+    cases krEv with
+    | write a d w =>
+      have hEq := M0EventRefines.write_left_iff.mp hEv; subst hEq
+      dsimp only [M0LogBackedByPins] at hBack ⊢
+      by_cases hc : (w == 32 && inM0AddrBool a) = true
+      · simp only [hc, ↓reduceIte] at hBack ⊢
+        rcases hBack with ⟨mid, tAw, tW, tB, hLM, hMAw, hMW, hBH, hWr, hR⟩
+        exact ⟨mid, tAw, tW, tB, hLM, hMAw, hMW, hBH, hWr, ih hR⟩
+      · simp only [hc] at hBack ⊢; exact ih hBack
+    | read a v bits =>
+      cases busEv with
+      | write _ _ _ => exact False.elim hEv
+      | read a' rd32 bits' =>
+        rcases hEv with ⟨rfl, rfl, hW, hV⟩
+        rcases hW with (rfl | rfl) | ⟨rfl, hAl⟩
+        · dsimp only [M0LogBackedByPins] at hBack ⊢
+          simp only [show ((8 == 32) && inM0AddrBool a) = false from rfl,
+            Bool.false_eq_true, ↓reduceIte]
+          by_cases hc : ((32 == 32) && inM0AddrBool a) = true
+          · simp only [hc, ↓reduceIte] at hBack
+            rcases hBack with ⟨mid, tAr, tR, _, hMAr, hRH, hRd, hR⟩
+            exact (ih hR).mono (Nat.le_refl lo) (by have := hRd.1; omega)
+          · simp only [hc] at hBack; exact ih hBack
+        · dsimp only [M0LogBackedByPins] at hBack ⊢
+          simp only [show ((16 == 32) && inM0AddrBool a) = false from rfl,
+            Bool.false_eq_true, ↓reduceIte]
+          by_cases hc : ((32 == 32) && inM0AddrBool a) = true
+          · simp only [hc, ↓reduceIte] at hBack
+            rcases hBack with ⟨mid, tAr, tR, _, hMAr, hRH, hRd, hR⟩
+            exact (ih hR).mono (Nat.le_refl lo) (by have := hRd.1; omega)
+          · simp only [hc] at hBack; exact ih hBack
+        · rw [extractLaneBits_aligned32 rd32 a hAl] at hV
+          have hZe : rd32.zeroExtend 32 = rd32 :=
+            BitVec.eq_of_toNat_eq (by
+              rw [BitVec.zeroExtend, BitVec.toNat_setWidth, Nat.mod_eq_of_lt rd32.isLt])
+          rw [hZe] at hV; subst hV
+          dsimp only [M0LogBackedByPins] at hBack ⊢
+          by_cases hc : ((32 == 32) && inM0AddrBool a) = true
+          · simp only [hc, ↓reduceIte] at hBack ⊢
+            rcases hBack with ⟨mid, tAr, tR, hLM, hMAr, hRH, hRd, hR⟩
+            exact ⟨mid, tAr, tR, hLM, hMAr, hRH, hRd, ih hR⟩
+          · simp only [hc] at hBack ⊢; exact ih hBack
 public theorem M0LogBackedByPins.split_append {inps : Nat → Baochip1xSiliconWrapIn.interp}
     {outs : Nat → BitVec 2319} {lo hi : Nat} {pfx sfx : List (MmioEvent 32)}
     (h : M0LogBackedByPins inps outs lo hi (pfx ++ sfx)) :
@@ -1224,7 +1481,12 @@ public theorem extHwInit_and_periphs_of_earlyInit
     , combohashFunc := hLogMem _ _ (by unfold InM0Addr M0_COMBOHASH_BASE; decide) hChLog
     , combohashAr := hD (by decide) hNoClob.combohashAr }⟩
 
-/-! ## 4. Zero-Hypothesis Non-Vacuity Witness (`socStepView_nonvacuous`, `<= std3`) -/
+/-! ## 4. Standalone Bus-Model Pin-Replay & `SocStepView` Non-Vacuity (`<= std3`)
+Note: `mkPinInpOfEvent`/`mkPinOutOfEvent` and `boot0EarlyInit_witness_bundle` construct a
+**standalone synthetic `ExtSocPeriphsState` bus-model pin-replay witness** (NOT produced by
+`qBaochip1xSiliconWrap.outAt`), proving simultaneous satisfiability of the `EarlyInitComplete`,
+`EarlyInitM0LogExt`, `M0NoClobberAfterInit`, `M0LogBackedByPins`, `ExtHwInitOnPins`,
+`ExtSocPeriphsInitialized`, and `ExtPeriphsDrained` interfaces. -/
 private def mkOutPAxi (req : CramAxiSoc.AxiLiteReq.qtype.interp) : Baochip1xOut.interp :=
   qupd(Baochip1xOut.default with pAxiReq := req)
 private def mkInPAxi (rsp : CramAxiSoc.AxiLiteRsp.qtype.interp) : Baochip1xSiliconWrapIn.interp :=
@@ -1521,9 +1783,10 @@ private theorem witness_earlyInit_and_ext :
     , meshKey0 := w _ _ (by decide) (by decide), meshKey1 := w _ _ (by decide) (by decide)
     , combohashAr := w _ _ (by decide) (by decide) }
   exact ⟨hEarly, hExtLog, hNoClob⟩
-/-- Shared concrete `EarlyInitComplete` + `EarlyInitM0LogExt` + `M0NoClobberAfterInit` +
-`M0LogBackedByPins` witness log (opaque in public `.olean`, reused by
-`Bao1xBoot0SiliconRefines` for zero-duplication non-vacuity!). -/
+/-- Shared standalone synthetic `ExtSocPeriphsState` bus-model pin-replay witness (NOT driven by
+`qBaochip1xSiliconWrap.outAt`) simultaneously inhabiting `EarlyInitComplete`, `EarlyInitM0LogExt`,
+`M0NoClobberAfterInit`, `M0LogBackedByPins`, `ExtHwInitOnPins`, `ExtSocPeriphsInitialized`,
+`ExtPeriphsDrained`, and `List.Forall₂ M0EventRefines` (opaque in public `.olean`). -/
 public theorem boot0EarlyInit_witness_bundle :
     ∃ (log : List (MmioEvent 32)) (inps : Nat → Baochip1xSiliconWrapIn.interp)
       (outs : Nat → BitVec 2319) (k : Nat),
@@ -1536,7 +1799,8 @@ public theorem boot0EarlyInit_witness_bundle :
       ExtSocPeriphsInitialized boot0SceramWord
         { regs := applyM0LogWrites (fun _ => 0#32) (m0EventsOf log), m0Log := m0EventsOf log } ∧
       ExtPeriphsDrained
-        { regs := applyM0LogWrites (fun _ => 0#32) (m0EventsOf log), m0Log := m0EventsOf log } := by
+        { regs := applyM0LogWrites (fun _ => 0#32) (m0EventsOf log), m0Log := m0EventsOf log } ∧
+      M0LogRefines (m0EventsOf log) (m0EventsOf log) := by
   obtain ⟨hEarly, hExtLog, hNoClob⟩ := witness_earlyInit_and_ext
   let inps : Nat → Baochip1xSiliconWrapIn.interp := fun t =>
     (witnessLog.reverse[t]?).elim Baochip1xSiliconWrapIn.default mkPinInpOfEvent
@@ -1556,25 +1820,429 @@ public theorem boot0EarlyInit_witness_bundle :
       rw [applyM0LogWrites_m0EventsOf]
       exact applyM0LogWrites_of_latest _ hM0 hLat)
     (fun a v hM0 hMem => mem_m0EventsOf_of_inM0 hM0 hMem) hNoClob
+  have hRef : M0LogRefines m0L m0L := by
+    have hOfMem : ∀ l : List (MmioEvent 32),
+        (∀ e ∈ l, M0EventRefines e e) → M0LogRefines l l := by
+      intro l; induction l with
+      | nil => intro _; exact .nil
+      | cons hd tl ih =>
+        intro h; exact .cons (h hd (List.mem_cons_self ..))
+          (ih fun e he => h e (List.mem_cons_of_mem hd he))
+    apply hOfMem
+    intro e he
+    have hInW : e ∈ witnessLog := (List.mem_filter.mp he).1
+    unfold witnessLog at hInW
+    rcases List.mem_append.mp hInW with hL | hM1
+    · rcases List.mem_append.mp hL with hHead | hSc
+      · have hAll : witnessM0Head.all (fun ev => match ev with
+            | .write _ _ _ => true
+            | .read a _ w => w == 32 && ((a &&& 3#32) == 0#32)) = true := by decide
+        have hEv := List.all_eq_true.mp hAll e hHead
+        cases e with
+        | write a d w => exact M0EventRefines.refl_write a d w
+        | read a v w =>
+          simp only [Bool.and_eq_true, beq_iff_eq] at hEv
+          rcases hEv with ⟨rfl, hAl⟩; exact M0EventRefines.refl_read32 hAl
+      · rw [List.mem_reverse, writesToMmioEvents, List.mem_map] at hSc
+        rcases hSc with ⟨p, _, rfl⟩; exact M0EventRefines.refl_write p.1 p.2 32
+    · have hAll : witnessM1Tail.all (fun ev => match ev with
+          | .write _ _ _ => true | .read _ _ _ => false) = true := by decide
+      have hEv := List.all_eq_true.mp hAll e hM1
+      cases e with
+      | write a d w => exact M0EventRefines.refl_write a d w
+      | read _ _ _ => cases hEv
   exact ⟨witnessLog, inps, outs, witnessLog.length, hEarly, hExtLog, hNoClobM0, hBackM0,
-    hBoth.1, hBoth.2, ⟨rfl, rfl, rfl, rfl⟩⟩
+    hBoth.1, hBoth.2, ⟨rfl, rfl, rfl, rfl⟩, hRef⟩
 /-- **Zero-Hypothesis Non-Vacuity Witness (`socStepView_nonvacuous`, `<= std3`):**
 Constructs concrete inhabitants (ZERO assumptions) for `SocStepView`, `externalResetVector =
-BOOT0_RESET_PC`, `ExtHwInitOnPins`, `ExtSocPeriphsInitialized`, and `ExtPeriphsDrained`! -/
+BOOT0_RESET_PC`, sub-word 8-bit `LBU` `M0EventRefines`, and the standalone bus-model pin-replay
+witness (`ExtHwInitOnPins`, `ExtSocPeriphsInitialized`, `ExtPeriphsDrained`). -/
 public theorem socStepView_nonvacuous :
     Nonempty (SocStepView CramAxiSocState.default CramAxiSocIn.default) ∧
     qget((qCramAxiSoc.stepFn CramAxiSocState.default CramAxiSocIn.default).2 .externalResetVector) =
       BOOT0_RESET_PC ∧
+    M0EventRefines (.read 0x5000_0001#32 0xab#32 8) (.read 0x5000_0001#32 0x0000_ab00#32 32) ∧
     ∃ (inps : Nat → Baochip1xSiliconWrapIn.interp) (outs : Nat → BitVec 2319)
       (k : Nat) (ext : ExtSocPeriphsState),
       ExtHwInitOnPins boot0SceramWord inps outs k ∧
       ExtSocPeriphsInitialized boot0SceramWord ext ∧ ExtPeriphsDrained ext := by
   have hView := qCramAxiSoc_step_view CramAxiSocState.default CramAxiSocIn.default
   have hRstV := qCramAxiSoc_step_reset_vector CramAxiSocState.default CramAxiSocIn.default rfl
-  obtain ⟨log, inps, outs, k, _, _, _, _, hPins, hExtInit, hDr⟩ := boot0EarlyInit_witness_bundle
-  exact ⟨hView, hRstV, inps, outs, k,
+  obtain ⟨log, inps, outs, k, _, _, _, _, hPins, hExtInit, hDr, _⟩ := boot0EarlyInit_witness_bundle
+  exact ⟨hView, hRstV, m0EventRefines_lbu_nonvacuous, inps, outs, k,
     { regs := applyM0LogWrites (fun _ => 0#32) (m0EventsOf log), m0Log := m0EventsOf log },
     hPins, hExtInit, hDr⟩
+
+/-! ## 4b. Active-Clock (`aclk = 1, aon = 0`) Idle `qCsrSubsys` Preservation (`<= std3`) -/
+private theorem csrBridge_activeIdle_step (st : CsrBridgeState.qtype.interp)
+    (bus : CsrBusCore.qtype.interp) (datR : BitVec 32)
+    (hIdle : (CsrBridgeState.ofQ st).axiliteState = .idle)
+    (hAwC : (CsrBridgeState.ofQ st).awReqCnt = 0#8)
+    (hArC : (CsrBridgeState.ofQ st).arReqCnt = 0#8)
+    (hAw0 : qget(bus.awValid) = 0#1) (hW0 : qget(bus.wValid) = 0#1)
+    (hAr0 : qget(bus.arValid) = 0#1) :
+    let o := (csrBridgeFn QType.interp QType.interpFn).interp (0#1, st, bus, datR, ())
+    (CsrBridgeState.ofQ o.1).axiliteState = .idle ∧
+    (CsrBridgeState.ofQ o.1).awReqCnt = 0#8 ∧
+    (CsrBridgeState.ofQ o.1).arReqCnt = 0#8 ∧
+    qget(o.txn.we) = 0#1 ∧ qget(o.rsp.bValid) = 0#1 ∧ qget(o.rsp.rValid) = 0#1 := by
+  rcases st with ⟨axSt, lastRd, awSel, arSel, awCnt, arCnt, ⟨⟩⟩
+  rcases bus with ⟨awV, wV, bR, arV, rR, awA, arA, wS, wD, ⟨⟩⟩
+  dsimp only [CsrBridgeState.ofQ, QPath.get, QType.structGetAt] at hIdle hAwC hArC hAw0 hW0 hAr0
+  have hAx0 : axSt = 0#2 := by
+    rcases bv2_cases axSt with h | h | h | h
+    · exact h
+    · rw [h] at hIdle; cases hIdle
+    · rw [h] at hIdle; cases hIdle
+    · rw [h] at hIdle; cases hIdle
+  subst hAx0; subst hAwC; subst hArC; subst hAw0; subst hW0; subst hAr0
+  dsimp only [csrBridgeFn, stepCsrBridgeCore, CsrBridgeState.ofQ, CsrBridgeFsm.ofQ,
+    CsrBridgeStepIn.qtype, CsrBridgeStepOut.qtype, CsrBridgeState.qtype, CsrBridgeFsm.qtype,
+    CsrBridgeFsm.toQ, CsrBusCore.qtype, CsrTxn.qtype, CsrAxilRsp.qtype, QExpr.bfalse, QExpr.btrue,
+    QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
+    QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct]
+  generalize BitVec.ofBool (BitVec.extractLsb' 16 14 awA == csrBaseTag) = awH
+  generalize BitVec.ofBool (BitVec.extractLsb' 16 14 arA == csrBaseTag) = arH
+  rcases bv1_cases awH with rfl | rfl <;> rcases bv1_cases arH with rfl | rfl <;>
+    rcases bv1_cases lastRd with rfl | rfl <;> simp [quartz_simp]
+private theorem irqBankStepFn_aonPending0 (st : IrqBankState.interp)
+    (inp : IrqBankStepIn.qtype.interp) (hP0 : qget(st.aon.pending) = 0#16) :
+    QType.structGetAt [] (((irqBankStepFn QType.interp QType.interpFn).interp (st, inp)).2) =
+      0#1 := by
+  rcases st with ⟨⟨⟨sS, eT, pol, pW, en, ⟨⟩⟩, rb, ⟨⟩⟩, ⟨pend, trigD, ⟨⟩⟩, ⟨⟩⟩
+  dsimp only [QPath.get, QType.structGetAt] at hP0; subst hP0
+  dsimp only [irqBankStepFn, irqBankIrqOut, eventMgrIrqOut, eventIrqOut,
+    IrqBankState, IrqBankStateRec.qtype, IrqBankAclkState, IrqBankAclkStateRec.qtype,
+    EventMgrCsrState, EventFlexState, IrqBankOut.qtype,
+    QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
+    QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
+    QType.default, QType.defaultStruct]
+  simp only [BitVec.zero_and]; rfl
+private theorem qvec_getD_modify_aon0 (arr : QVec IrqBankState.interp 20) (idx : Nat)
+    (nxt : IrqBankState.interp)
+    (hAll : ∀ i : Fin 20, qget((arr.getD IrqBankState.default i.val) .aon.pending) = 0#16)
+    (hNxt : qget(nxt.aon.pending) = 0#16) :
+    ∀ i : Fin 20, qget(((arr.modify idx (fun _ => nxt)).getD IrqBankState.default i.val)
+      .aon.pending) = 0#16 := by
+  have hGen : ∀ {n : Nat} (v : QVec IrqBankState.interp n) (k j : Nat), j < n →
+      (∀ m < n, qget((v.getD IrqBankState.default m) .aon.pending) = 0#16) →
+      qget(((v.modify k (fun _ => nxt)).getD IrqBankState.default j) .aon.pending) = 0#16 := by
+    intro n v; induction v with
+    | nil => intro _ _ hj; omega
+    | cons hd tl ih =>
+      intro k j hj hA
+      cases k with
+      | zero => cases j with | zero => exact hNxt | succ j' => exact hA (j' + 1) hj
+      | succ k' =>
+        cases j with
+        | zero => exact hA 0 (Nat.zero_lt_succ _)
+        | succ j' =>
+          exact ih k' j' (Nat.lt_of_succ_lt_succ hj) (fun m hm => hA (m + 1) (by omega))
+  intro ⟨j, hj⟩; exact hGen arr idx j hj (fun m hm => hAll ⟨m, hm⟩)
+private theorem irqCluster_aonPending0 (tkAclk rst : BitVec 1) (txn : CsrTxn.qtype.interp)
+    (irqBs : QVec (BitVec 16) 20) (banks : QVec IrqBankState.interp 20)
+    (hAll : ∀ i : Fin 20, qget((banks.getD IrqBankState.default i.val) .aon.pending) = 0#16) :
+    let o := (irqClusterFn QType.interp QType.interpFn).interp
+      ((tkAclk, 0#1, ()), rst, txn, irqBs, banks, ())
+    qget(o.irq20) = 0#20 ∧
+    ∀ i : Fin 20, qget((o.1.getD IrqBankState.default i.val) .aon.pending) = 0#16 := by
+  have hOne : ∀ (entry : IrqArrayEntry)
+      (eTkA eTkO eRst : QExpr QType.interp QType.interpFn (QType.bits 1))
+      (eTxn : QExpr QType.interp QType.interpFn CsrTxn.qtype)
+      (eRaw : QExpr QType.interp QType.interpFn (QType.bits 16))
+      (eArr : QExpr QType.interp QType.interpFn (IrqBankState.array 20)),
+      eTkO.interp = 0#1 →
+      (∀ i : Fin 20, qget((eArr.interp.getD IrqBankState.default i.val) .aon.pending) = 0#16) →
+      entry.idx < 20 →
+      let r := (stepOneIrqBankInArr (irqBankStepFn QType.interp QType.interpFn).interp entry
+        eTkA eTkO eRst eTxn eRaw eArr).interp
+      r.2 = 0#1 ∧
+      ∀ i : Fin 20, qget((r.1.getD IrqBankState.default i.val) .aon.pending) = 0#16 := by
+    intro entry eTkA eTkO eRst eTxn eRaw eArr hTkO hA hLt
+    dsimp only [stepOneIrqBankInArr, qClockGate, QEExpr.interp, QExpr.interp, QUnop.interp,
+      QBinop.interp, QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt]
+    rw [hTkO]
+    simp only [show (0#1 != 0#1) = false by decide, Bool.false_eq_true, ↓reduceIte]
+    have hIdx : (BitVec.ofNat 5 entry.idx).toNat = entry.idx := by
+      rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
+    have hCur : qget((eArr.interp.getD IrqBankState.default (BitVec.ofNat 5 entry.idx).toNat)
+        .aon.pending) = 0#16 := by rw [hIdx]; exact hA ⟨entry.idx, hLt⟩
+    refine ⟨?_, qvec_getD_modify_aon0 eArr.interp (BitVec.ofNat 5 entry.idx).toNat _ hA hCur⟩
+    exact irqBankStepFn_aonPending0 _ _ hCur
+  have hGrp : ∀ (e0 e1 e2 e3 : IrqArrayEntry)
+      (eTkA eTkO eRst : QExpr QType.interp QType.interpFn (QType.bits 1))
+      (eTxn : QExpr QType.interp QType.interpFn CsrTxn.qtype)
+      (q0 q1 q2 q3 : QExpr QType.interp QType.interpFn (QType.bits 16))
+      (eArr : QExpr QType.interp QType.interpFn (IrqBankState.array 20)),
+      eTkO.interp = 0#1 →
+      (∀ i : Fin 20, qget((eArr.interp.getD IrqBankState.default i.val) .aon.pending) = 0#16) →
+      e0.idx < 20 → e1.idx < 20 → e2.idx < 20 → e3.idx < 20 →
+      let r := (stepIrqBankGroup4 (irqBankStepFn QType.interp QType.interpFn).interp e0 e1 e2 e3
+        eTkA eTkO eRst eTxn q0 q1 q2 q3 eArr).interp
+      r.2 = 0#4 ∧
+      ∀ i : Fin 20, qget((r.1.getD IrqBankState.default i.val) .aon.pending) = 0#16 := by
+    intro e0 e1 e2 e3 eTkA eTkO eRst eTxn q0 q1 q2 q3 eArr hTkO hA h0 h1 h2 h3
+    dsimp only [stepIrqBankGroup4, QEExpr.interp, QExpr.interp, QPath.get, QBinop.interp]
+    generalize hP0 : (stepOneIrqBankInArr (irqBankStepFn QType.interp QType.interpFn).interp e0
+      (.var eTkA.interp) (.var eTkO.interp) (.var eRst.interp) (.var eTxn.interp)
+      (.var q0.interp) (.var eArr.interp)).interp = p0
+    have ⟨hi0, ha0⟩ : p0.2 = 0#1 ∧
+        ∀ i : Fin 20, qget((p0.1.getD IrqBankState.default i.val) .aon.pending) = 0#16 := by
+      rw [← hP0]; exact hOne _ _ _ _ _ _ _ hTkO hA h0
+    generalize hP1 : (stepOneIrqBankInArr (irqBankStepFn QType.interp QType.interpFn).interp e1
+      (.var eTkA.interp) (.var eTkO.interp) (.var eRst.interp) (.var eTxn.interp)
+      (.var q1.interp) (.var p0.1)).interp = p1
+    have ⟨hi1, ha1⟩ : p1.2 = 0#1 ∧
+        ∀ i : Fin 20, qget((p1.1.getD IrqBankState.default i.val) .aon.pending) = 0#16 := by
+      rw [← hP1]; exact hOne _ _ _ _ _ _ _ hTkO ha0 h1
+    generalize hP2 : (stepOneIrqBankInArr (irqBankStepFn QType.interp QType.interpFn).interp e2
+      (.var eTkA.interp) (.var eTkO.interp) (.var eRst.interp) (.var eTxn.interp)
+      (.var q2.interp) (.var p1.1)).interp = p2
+    have ⟨hi2, ha2⟩ : p2.2 = 0#1 ∧
+        ∀ i : Fin 20, qget((p2.1.getD IrqBankState.default i.val) .aon.pending) = 0#16 := by
+      rw [← hP2]; exact hOne _ _ _ _ _ _ _ hTkO ha1 h2
+    generalize hP3 : (stepOneIrqBankInArr (irqBankStepFn QType.interp QType.interpFn).interp e3
+      (.var eTkA.interp) (.var eTkO.interp) (.var eRst.interp) (.var eTxn.interp)
+      (.var q3.interp) (.var p2.1)).interp = p3
+    have ⟨hi3, ha3⟩ : p3.2 = 0#1 ∧
+        ∀ i : Fin 20, qget((p3.1.getD IrqBankState.default i.val) .aon.pending) = 0#16 := by
+      rw [← hP3]; exact hOne _ _ _ _ _ _ _ hTkO ha2 h3
+    refine ⟨?_, ha3⟩
+    rw [hi0, hi1, hi2, hi3]; decide
+  dsimp only [irqClusterFn]
+  erw [FastWf.bindQFns_interp]
+  dsimp only [IrqClusterOut, IrqClusterOutRec.qtype, QFns.interp, QEExpr.interp, QExpr.interp,
+    QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct]
+  generalize hG0 : (stepIrqBankGroup4 (irqBankStepFn QType.interp QType.interpFn).interp
+    irqArrayTable[0] irqArrayTable[1] irqArrayTable[2] irqArrayTable[3]
+    _ _ _ _ _ _ _ _ _).interp = g0
+  have ⟨hg0, hs1⟩ : g0.2 = 0#4 ∧
+      ∀ i : Fin 20, qget((g0.1.getD IrqBankState.default i.val) .aon.pending) = 0#16 := by
+    rw [← hG0]; exact hGrp _ _ _ _ _ _ _ _ _ _ _ _ _ rfl hAll
+      (by decide) (by decide) (by decide) (by decide)
+  generalize hG1 : (stepIrqBankGroup4 (irqBankStepFn QType.interp QType.interpFn).interp
+    irqArrayTable[4] irqArrayTable[5] irqArrayTable[6] irqArrayTable[7]
+    _ _ _ _ _ _ _ _ _).interp = g1
+  have ⟨hg1, hs2⟩ : g1.2 = 0#4 ∧
+      ∀ i : Fin 20, qget((g1.1.getD IrqBankState.default i.val) .aon.pending) = 0#16 := by
+    rw [← hG1]; exact hGrp _ _ _ _ _ _ _ _ _ _ _ _ _ rfl hs1
+      (by decide) (by decide) (by decide) (by decide)
+  generalize hG2 : (stepIrqBankGroup4 (irqBankStepFn QType.interp QType.interpFn).interp
+    irqArrayTable[8] irqArrayTable[9] irqArrayTable[10] irqArrayTable[11]
+    _ _ _ _ _ _ _ _ _).interp = g2
+  have ⟨hg2, hs3⟩ : g2.2 = 0#4 ∧
+      ∀ i : Fin 20, qget((g2.1.getD IrqBankState.default i.val) .aon.pending) = 0#16 := by
+    rw [← hG2]; exact hGrp _ _ _ _ _ _ _ _ _ _ _ _ _ rfl hs2
+      (by decide) (by decide) (by decide) (by decide)
+  generalize hG3 : (stepIrqBankGroup4 (irqBankStepFn QType.interp QType.interpFn).interp
+    irqArrayTable[12] irqArrayTable[13] irqArrayTable[14] irqArrayTable[15]
+    _ _ _ _ _ _ _ _ _).interp = g3
+  have ⟨hg3, hs4⟩ : g3.2 = 0#4 ∧
+      ∀ i : Fin 20, qget((g3.1.getD IrqBankState.default i.val) .aon.pending) = 0#16 := by
+    rw [← hG3]; exact hGrp _ _ _ _ _ _ _ _ _ _ _ _ _ rfl hs3
+      (by decide) (by decide) (by decide) (by decide)
+  generalize hG4 : (stepIrqBankGroup4 (irqBankStepFn QType.interp QType.interpFn).interp
+    irqArrayTable[16] irqArrayTable[17] irqArrayTable[18] irqArrayTable[19]
+    _ _ _ _ _ _ _ _ _).interp = g4
+  have ⟨hg4, hs5⟩ : g4.2 = 0#4 ∧
+      ∀ i : Fin 20, qget((g4.1.getD IrqBankState.default i.val) .aon.pending) = 0#16 := by
+    rw [← hG4]; exact hGrp _ _ _ _ _ _ _ _ _ _ _ _ _ rfl hs4
+      (by decide) (by decide) (by decide) (by decide)
+  refine ⟨?_, hs5⟩
+  dsimp only [QBinop.interp]; rw [hg4, hg3, hg2, hg1, hg0]; decide
+private theorem mailboxSubsys_en0_step (st : MailboxSubsysState.interp)
+    (txn : CsrTxn.qtype.interp) (side : MailboxSideIn.qtype.interp)
+    (hWe0 : qget(txn.we) = 0#1) (hEn0 : qget(st.mailbox.endpoint.csr.enable) = 0#4)
+    (hEn1 : qget(st.mbClient.endpoint.csr.enable) = 0#4) :
+    let r := (mailboxSubsysFn QType.interp QType.interpFn).interp (st, (0#1, txn, side, ()))
+    qget(r.2 .mailboxIrq) = 0#1 ∧ qget(r.2 .mbClientIrq) = 0#1 ∧
+    qget(r.1 .mailbox.endpoint.csr.enable) = 0#4 ∧
+    qget(r.1 .mbClient.endpoint.csr.enable) = 0#4 := by
+  rcases st with ⟨⟨⟨⟨w1, p1, en1, c1, d1, ⟨⟩⟩, ev1, fsm1, ⟨⟩⟩, lb, tf, rf, rb1, ⟨⟩⟩,
+    ⟨⟨⟨w2, p2, en2, c2, d2, ⟨⟩⟩, ev2, fsm2, ⟨⟩⟩, wp, rb2, ⟨⟩⟩, ⟨⟩⟩
+  rcases txn with ⟨tWe, tRe, tAdr, tWdat, ⟨⟩⟩
+  dsimp only [QPath.get, QType.structGetAt] at hWe0 hEn0 hEn1
+  subst hWe0; subst hEn0; subst hEn1
+  dsimp only [mailboxSubsysFn, withAbortFsm, withSyncFifo, QFns.interp,
+    stepMailboxSubsysBody, stepMboxEndpoint, csrStorage, csrHit,
+    MailboxSubsysState, MailboxSubsysStateRec.qtype, MailboxState, MailboxStateRec.qtype,
+    MbClientState, MbClientStateRec.qtype, MboxEndpointState, MboxEndpointStateRec.qtype,
+    MboxEndCsrState, MboxEndCsrStateRec.qtype, MailboxOut.qtype, CsrTxn.qtype,
+    QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
+    QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct]
+  simp only [bv1_zero_and, show (0#1 != 0#1) = false by decide,
+    BitVec.and_zero, Bool.false_eq_true, ↓reduceIte]
+  exact ⟨rfl, rfl, trivial, trivial⟩
+private theorem ticktimerSusres_en0_step (st : TicktimerSusresState.interp)
+    (txn : CsrTxn.qtype.interp) (hWe0 : qget(txn.we) = 0#1)
+    (hSr0 : qget(st.aclk.susres.enable) = 0#1)
+    (hTt0 : qget(st.aclk.ticktimer.enable) = 0#1) :
+    let r := (ticktimerSusresStepFn QType.interp QType.interpFn).interp (st, (0#1, txn, ()))
+    qget(r.2 .susresIrq) = 0#1 ∧ qget(r.2 .ticktimerIrq) = 0#1 ∧
+    qget(r.1 .aclk.susres.enable) = 0#1 ∧ qget(r.1 .aclk.ticktimer.enable) = 0#1 := by
+  rcases st with ⟨⟨⟨sc, sr, ss, si, sp, sEn, ⟨⟩⟩, ⟨tc, tm, tr, tEn, tp, ⟨⟩⟩, r26, r27, ⟨⟩⟩,
+    ⟨⟨aPend, aTrig, ⟨⟩⟩, aTt, aCdc, ⟨⟩⟩, ⟨⟩⟩
+  rcases txn with ⟨tWe, tRe, tAdr, tWdat, ⟨⟩⟩
+  dsimp only [QPath.get, QType.structGetAt] at hWe0 hSr0 hTt0
+  subst hWe0; subst hSr0; subst hTt0
+  dsimp only [ticktimerSusresStepFn, withTicktimerCdcFns, QFns.interp,
+    stepTicktimerSusresAclk, stepSusresCsr, stepTicktimerCsr, csrStorage, csrHit,
+    TicktimerSusresState, TicktimerSusresStateRec.qtype,
+    TicktimerSusresAclkState, TicktimerSusresAclkStateRec.qtype,
+    SusresCsrState, SusresCsrStateRec.qtype, TicktimerCsrState, TicktimerCsrStateRec.qtype,
+    TicktimerSusresOut.qtype, CsrTxn.qtype,
+    QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
+    QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct, QType.interp]
+  simp only [BitVec.and_zero, show ¬(0#1 = 1#1) by decide, ↓reduceIte, quartz_simp]
+  exact ⟨trivial, trivial, trivial, trivial⟩
+private theorem cramsocTimer_en0_step (st : CramsocTimerState.qtype.interp)
+    (txn : CsrTxn.qtype.interp) (hWe0 : qget(txn.we) = 0#1)
+    (hEn0 : (CramsocTimerState.ofQ st).csr.enable = 0#1) :
+    let r := qCramsocTimer.stepFn st (0#1, txn, ())
+    qget(r.2 .irq) = 0#1 ∧ (CramsocTimerState.ofQ r.1).csr.enable = 0#1 := by
+  rcases st with ⟨⟨cLd, cRl, cEn, cUv, cVl, cSt, cPw, cIrqEn, ⟨⟩⟩,
+    ⟨cVs, cZp, cZt, cVal, ⟨⟩⟩, rb, ⟨⟩⟩
+  rcases txn with ⟨tWe, tRe, tAdr, tWdat, ⟨⟩⟩
+  dsimp only [CramsocTimerState.ofQ, CramsocTimerCsrState.ofQ,
+    QPath.get, QType.structGetAt] at hWe0 hEn0
+  subst hWe0; subst hEn0
+  dsimp only [QSeqModule.stepFn, qCramsocTimer, mkSeq, stepCramsocTimer, csrStorage, csrHit,
+    CramsocTimerState.ofQ, CramsocTimerCsrState.ofQ, CramsocTimerState.qtype,
+    CramsocTimerCsrState.qtype, CramsocTimerOut.qtype, CsrTxn.qtype, QFns.interp, QEExpr.interp,
+    QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd, QType.structGetAt,
+    QType.structUpdAt, QType.default, QType.defaultStruct, QType.interp]
+  simp only [BitVec.and_zero, show ¬(0#1 = 1#1) by decide, ↓reduceIte, quartz_simp]
+  exact ⟨trivial, trivial⟩
+public section
+/-- Quiescent active-clock (`aclk = 1, aon = 0`) invariant for `qCsrSubsys` (`4,424` FF). -/
+structure CsrSubsysActiveIdleInv (st : CsrSubsysState.interp) : Prop where
+  brIdle  : (CsrBridgeState.ofQ qget(st.bridge)).axiliteState = .idle
+  brAwC0  : (CsrBridgeState.ofQ qget(st.bridge)).awReqCnt = 0#8
+  brArC0  : (CsrBridgeState.ofQ qget(st.bridge)).arReqCnt = 0#8
+  irqAon0 : ∀ i : Fin 20, qget((qget(st.irqBanks).getD IrqBankState.default i.val)
+              .aon.pending) = 0#16
+  mbEn0   : qget(st.mailbox.mailbox.endpoint.csr.enable) = 0#4
+  mcEn0   : qget(st.mailbox.mbClient.endpoint.csr.enable) = 0#4
+  srEn0   : qget(st.ticktimerSusres.aclk.susres.enable) = 0#1
+  ttEn0   : qget(st.ticktimerSusres.aclk.ticktimer.enable) = 0#1
+  tmEn0   : (CramsocTimerState.ofQ qget(st.cramsocTimer)).csr.enable = 0#1
+  rstVec  : (ResetStatusState.ofQ qget(st.resetStatus)).latchedValue = BOOT0_RESET_PC
+  dbgZero : DebugResetSyncState.ofQ qget(st.debugResetSync) =
+              { debugReset := 0#1, resetDebugLogic := 0#1 }
+theorem CsrSubsysActiveIdleInv.bridgeHwInv {st : CsrSubsysState.interp}
+    (h : CsrSubsysActiveIdleInv st) : CsrBridgeHwInv (CsrBridgeState.ofQ qget(st.bridge)) := by
+  have hI := h.brIdle; have hA := h.brAwC0; have hR := h.brArC0
+  rcases hB : CsrBridgeState.ofQ qget(st.bridge) with ⟨axSt, lR, awS, arS, awC, arC⟩
+  rw [hB] at hI hA hR; dsimp only at hI hA hR; subst hI; subst hA; subst hR
+  exact ⟨trivial, rfl, rfl, (fun hc => by cases hc), (fun hc => by cases hc)⟩
+/-- Active-clock (`tickAclk = 1, tickAon = 0, rst = 0`) quiescent step of `qCsrSubsys` (`<= std3`),
+preserving `CsrSubsysActiveIdleInv` and proving `vexReset = 0`, `extIrq23_0 = 0`, `extIrq30 = 0`. -/
+theorem qCsrSubsys_activeIdle_step (st : CsrSubsysState.interp)
+    (inp : CsrSubsysIn.qtype.interp) (hInv : CsrSubsysActiveIdleInv st)
+    (hTicks : qget(inp.ticks) = (1#1, 0#1, ())) (hRst : qget(inp.rst) = 0#1)
+    (hDbgOut : qget(inp.debugResetOut) = 0#1) (hAw0 : qget(inp.csrBus.awValid) = 0#1)
+    (hW0 : qget(inp.csrBus.wValid) = 0#1) (hAr0 : qget(inp.csrBus.arValid) = 0#1) :
+    let res := qCsrSubsys.stepFn st inp
+    CsrSubsysActiveIdleInv res.1 ∧ qget(res.2 .vexReset) = 0#1 ∧
+    qget(res.2 .extIrq23_0) = 0#24 ∧ qget(res.2 .extIrq30) = 0#1 ∧
+    qget(res.2 .csrRsp.bValid) = 0#1 ∧ qget(res.2 .csrRsp.rValid) = 0#1 := by
+  rcases st with ⟨sBr, sIrq, sMb, sTt, sTm, sD11, sCu, sId, sRs, sDr, sWt, ⟨⟩⟩
+  rcases inp with ⟨⟨tkAclk, tkAon, ⟨⟩⟩, rst, bus, irqBs, mbS, cuS, trim, dbgOut, im, ⟨⟩⟩
+  rcases hInv with ⟨hBrI, hBrAw, hBrAr, hIrqAon0, hMbEn0, hMcEn0, hSrEn0, hTtEn0, hTmEn0,
+    hRstVec, hDbgZ⟩
+  dsimp only [QPath.get, QType.structGetAt] at hTicks hRst hDbgOut hAw0 hW0 hAr0 hBrI hBrAw
+  dsimp only [QPath.get, QType.structGetAt] at hBrAr hIrqAon0 hMbEn0 hMcEn0 hSrEn0 hTtEn0 hTmEn0
+  dsimp only [QPath.get, QType.structGetAt] at hRstVec hDbgZ
+  injection hTicks with hTk1 hTkT; injection hTkT with hTk0 _
+  subst hTk1; subst hTk0; subst hRst; subst hDbgOut
+  have hDr0 : DebugResetSyncState.ofQ
+      ((qDebugResetSync.step QType.interp QType.interpFn).interp (sDr, (0#1, 0#1, ()))).1 =
+      { debugReset := 0#1, resetDebugLogic := 0#1 } := by
+    rcases sDr with ⟨d1, d2, ⟨⟩⟩
+    dsimp only [DebugResetSyncState.ofQ] at hDbgZ
+    injection hDbgZ with h1 h2; subst h1; subst h2; rfl
+  have hVexRst : (0#1 ||| sDr.1) = 0#1 := by
+    have h0 : sDr.1 = 0#1 := congrArg DebugResetSyncState.debugReset hDbgZ
+    rw [h0]; rfl
+  dsimp only [QSeqModule.stepFn, qCsrSubsys, mkSeq]
+  repeat rw [FastWf.bindQFns_interp]
+  generalize hBrF : (csrBridgeFn QType.interp QType.interpFn).interp = bridgeFn
+  generalize hIrF : (irqClusterFn QType.interp QType.interpFn).interp = irqClustFn
+  generalize hMbF : (mailboxSubsysFn QType.interp QType.interpFn).interp = mboxFn
+  generalize hTtF : (ticktimerSusresStepFn QType.interp QType.interpFn).interp = ttSrFn
+  generalize hTmF : (qCramsocTimer.step QType.interp QType.interpFn).interp = timerFn
+  generalize (qD11cTime.step QType.interp QType.interpFn).interp = d11Fn
+  generalize (qCoreUser.step QType.interp QType.interpFn).interp = coreUserFn
+  generalize (qIdleSleep.step QType.interp QType.interpFn).interp = idleSleepFn
+  generalize hRsF : (qResetStatus.step QType.interp QType.interpFn).interp = rstStatFn
+  generalize hDrF : (qDebugResetSync.step QType.interp QType.interpFn).interp = dbgRstFn
+  generalize (qCsrWtest.step QType.interp QType.interpFn).interp = wtestFn
+  dsimp only [QFns.interp]
+  rw [QEExpr.interp, QEExpr.interp, QEExpr.interp, QEExpr.interp, QEExpr.interp, QEExpr.interp]
+  generalize (orIrqReadBanks _ 20).interp = irqOr16
+  rw [QEExpr.interp]
+  generalize (QExpr.binop QBinop.or _ _).interp = datR
+  have hBr := csrBridge_activeIdle_step sBr bus datR hBrI hBrAw hBrAr hAw0 hW0 hAr0
+  rw [hBrF] at hBr
+  let txn0 := qget((bridgeFn (0#1, sBr, bus, datR, ())) .txn)
+  have hIrq := irqCluster_aonPending0 1#1 0#1 txn0 irqBs sIrq hIrqAon0
+  rw [hIrF] at hIrq
+  have hMb := mailboxSubsys_en0_step sMb txn0 mbS hBr.2.2.2.1 hMbEn0 hMcEn0
+  rw [hMbF] at hMb
+  have hTt := ticktimerSusres_en0_step sTt txn0 hBr.2.2.2.1 hSrEn0 hTtEn0
+  rw [hTtF] at hTt
+  have hTm := cramsocTimer_en0_step sTm txn0 hBr.2.2.2.1 hTmEn0
+  dsimp only [QSeqModule.stepFn] at hTm; rw [hTmF] at hTm
+  have hRs : (ResetStatusState.ofQ (rstStatFn (sRs, (0#1, txn0, trim, ()))).1).latchedValue =
+      BOOT0_RESET_PC := by rw [← hRsF]; exact hRstVec
+  rw [hDrF] at hDr0
+  have hIrq24 : BitVec.cast (by decide : 1 + (1 + (1 + (1 + 20))) = 24)
+      (qget((mboxFn (sMb, (0#1, txn0, mbS, ()))).2 .mbClientIrq) ++
+        BitVec.cast (by decide : 1 + (1 + (1 + 20)) = 23)
+          (qget((mboxFn (sMb, (0#1, txn0, mbS, ()))).2 .mailboxIrq) ++
+            BitVec.cast (by decide : 1 + (1 + 20) = 22)
+              (qget((ttSrFn (sTt, (0#1, txn0, ()))).2 .susresIrq) ++
+                BitVec.cast (by decide : 1 + 20 = 21)
+                  (qget((ttSrFn (sTt, (0#1, txn0, ()))).2 .ticktimerIrq) ++
+                    qget((irqClustFn ((1#1, 0#1, ()), 0#1, txn0, irqBs, sIrq, ())) .irq20))))) =
+      0#24 := by
+    rw [hMb.2.1, hMb.1, hTt.1, hTt.2.1, hIrq.1]; decide
+  have h1ne0 : (1#1 != 0#1) = true := by decide
+  refine ⟨⟨?_, ?_, ?_, hIrq.2, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩,
+    hVexRst, hIrq24, hTm.1, hBr.2.2.2.2.1, hBr.2.2.2.2.2⟩
+  · change (CsrBridgeState.ofQ
+      (if (1#1 != 0#1) = true then (bridgeFn (0#1, sBr, bus, datR, ())).1 else sBr)).axiliteState
+      = .idle
+    simp only [h1ne0, ↓reduceIte]; exact hBr.1
+  · change (CsrBridgeState.ofQ
+      (if (1#1 != 0#1) = true then (bridgeFn (0#1, sBr, bus, datR, ())).1 else sBr)).awReqCnt = 0#8
+    simp only [h1ne0, ↓reduceIte]; exact hBr.2.1
+  · change (CsrBridgeState.ofQ
+      (if (1#1 != 0#1) = true then (bridgeFn (0#1, sBr, bus, datR, ())).1 else sBr)).arReqCnt = 0#8
+    simp only [h1ne0, ↓reduceIte]; exact hBr.2.2.1
+  · change qget((if (1#1 != 0#1) = true then (mboxFn (sMb, (0#1, txn0, mbS, ()))).1 else sMb)
+      .mailbox.endpoint.csr.enable) = 0#4
+    simp only [h1ne0, ↓reduceIte]; exact hMb.2.2.1
+  · change qget((if (1#1 != 0#1) = true then (mboxFn (sMb, (0#1, txn0, mbS, ()))).1 else sMb)
+      .mbClient.endpoint.csr.enable) = 0#4
+    simp only [h1ne0, ↓reduceIte]; exact hMb.2.2.2
+  · change qget((if (1#1 != 0#1) = true then qget((ttSrFn (sTt, (0#1, txn0, ()))).1 .aclk)
+      else qget(sTt.aclk)) .susres.enable) = 0#1
+    simp only [h1ne0, ↓reduceIte]; exact hTt.2.2.1
+  · change qget((if (1#1 != 0#1) = true then qget((ttSrFn (sTt, (0#1, txn0, ()))).1 .aclk)
+      else qget(sTt.aclk)) .ticktimer.enable) = 0#1
+    simp only [h1ne0, ↓reduceIte]; exact hTt.2.2.2
+  · change (CramsocTimerState.ofQ
+      (if (1#1 != 0#1) = true then (timerFn (sTm, (0#1, txn0, ()))).1 else sTm)).csr.enable = 0#1
+    simp only [h1ne0, ↓reduceIte]; exact hTm.2
+  · let rsN := if (1#1 != 0#1) = true then (rstStatFn (sRs, (0#1, txn0, trim, ()))).1 else sRs
+    change (ResetStatusState.ofQ rsN).latchedValue = BOOT0_RESET_PC
+    dsimp only [rsN]; simp only [h1ne0, ↓reduceIte]; exact hRs
+  · change DebugResetSyncState.ofQ
+      (if (1#1 != 0#1) = true then (dbgRstFn (sDr, (0#1, 0#1, ()))).1 else sDr)
+      = { debugReset := 0#1, resetDebugLogic := 0#1 }
+    simp only [h1ne0, ↓reduceIte]; exact hDr0
+end
 
 /-! ## 5. Strict `<= std3` Axiom Hygiene Audit -/
 /-- info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.qCramAxiSoc_step_view'

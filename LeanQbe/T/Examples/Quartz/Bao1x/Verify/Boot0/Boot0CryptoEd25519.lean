@@ -16,6 +16,8 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CurveClos
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519NafProof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519FieldPrime
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519VerifyMath
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519DecompressProof
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519StrausProof
 
 /-!
 # Umbrella Module: Bao1x `boot0` Ed25519 / Curve25519 Cryptographic Verification
@@ -56,4 +58,13 @@ targeting the exact pinned `93,296`-byte `bao1x-boot0.img` binary:
   algebra, canonical encoding injectivity & round-trip (`edPointEncode_inj`,
   `edPointDecode_edPointEncode`), and the RFC 8032 Straus finale theorems
   (`ed25519_straus_implies_verify{Core,_prehashed,_prehashed_strict,_strict}`).
+- `Boot0Ed25519{UnalignedMemcpy{Base,},Decompress{Math,Helpers,Base,Proof}}`: Zero-assumption
+  machine-code proof of `CompressedEdwardsY::decompress` / `VerifyingKey::from_bytes`
+  (`PC_VERIFYING_KEY_NEW`, 391 insns, 36 callees, including unaligned 40-byte `memcpy` and
+  `dalekDecompress_sound` → `bao1xBoot0_decompress_correct`).
+- `Boot0Ed25519Straus{Base,Proof}`: Zero-assumption machine-code proof of `VerifyingKey::verify_raw`
+  identity init, 256-iteration Straus width-5 NAF double-scalar multiplication (discharging all 4
+  panic edges via `naf5_dispatch_spec`), `ProjectivePoint::as_extended`, `EdwardsPoint::compress`,
+  and 13-register epilogue (`bao1xBoot0_verify_raw_straus_compress_zeroAssump`), bridged directly
+  to `edPointEncode (edPointAdd (edZMul (nafSum aNaf) A) (edZMul (nafSum bNaf) B))`.
 -/

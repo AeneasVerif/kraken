@@ -33,7 +33,7 @@ Burned-in Ed25519 root public keys (`0x6000_00bc`, `4 × 36` B):
 
 ---
 
-## Module Inventory (`52` Core Modules + Public Entrypoint)
+## Module Inventory (`60` Core Modules + Public Entrypoint)
 
 | Layer | Module | Role & Headline Theorems |
 | :--- | :--- | :--- |
@@ -77,7 +77,10 @@ Burned-in Ed25519 root public keys (`0x6000_00bc`, `4 × 36` B):
 | | `Boot0Ed25519Naf{Base,Proof}.lean` | Zero-assumption width-5 NAF (`Scalar::non_adjacent_form(5)`, discharging the sole panic edge in `verify_raw`) & `NafLookupTable5::<ProjectiveNielsPoint>::from` (`[P, 3P, ..., 15P]`) machine-code proofs |
 | | `Boot0Ed25519FieldPrime.lean` | Kernel-verified `<= std3` primality of `p25519 = 2^255 - 19` (`p25519_prime`), exact Fermat inversion (`feMul_feInv`), and `edD_nonsquare` |
 | | `Boot0Ed25519VerifyMath.lean` | Complete Twisted-Edwards group law (`edPointAdd_assoc`, `edPointMul8_add`), Straus/NAF scalar-mul algebra, `edPointEncode_inj` & `edPointDecode_edPointEncode`, and RFC 8032 Straus finale bridge (`ed25519_straus_implies_verify{Core,_prehashed,_prehashed_strict,_strict}`) |
-| | `Boot0CryptoEd25519.lean` | Clean umbrella re-exporting all Ed25519 / Curve25519 verification modules (`Spec`, `CryptoSym{,V2}`, `CodeProof`, `GatesProof`, `SqProof`, `MulProof`, `Tier1Proof`, `CurveProof`, `CurveClosed`, `NafProof`, `FieldPrime`, `VerifyMath`) |
+| | `Boot0Ed25519UnalignedMemcpy{Base,}.lean` | Zero-assumption unaligned 40-byte `memcpy` machine-code proofs (`bao1xBoot0_memcpy_unaligned_40_to3`, `bao1xBoot0_memcpy_unaligned_40_from3`) for `Option<EdwardsPoint>` sret layout |
+| | `Boot0Ed25519Decompress{Math,Helpers,Base,Proof}.lean` | Zero-assumption machine-code proof of `CompressedEdwardsY::decompress` / `VerifyingKey::from_bytes` (`PC_VERIFYING_KEY_NEW`, 391 insns, 36 callees: `dalekDecompress_sound`, `bao1xBoot0_decompress_correct`) |
+| | `Boot0Ed25519Straus{Base,Proof}.lean` | Zero-assumption machine-code proof of `VerifyingKey::verify_raw` identity init, 256-iter width-5 NAF Straus loop (discharging all 4 panic edges via `naf5_dispatch_spec`), `ProjectivePoint::as_extended`, `EdwardsPoint::compress`, & 13-reg epilogue (`bao1xBoot0_verify_raw_compress_epilogue_correct`, `bao1xBoot0_straus_loop_correct`, `bao1xBoot0_verify_raw_straus_compress_zeroAssump`) |
+| | `Boot0CryptoEd25519.lean` | Clean umbrella re-exporting all Ed25519 / Curve25519 verification modules (`Spec`, `CryptoSym{,V2}`, `CodeProof`, `GatesProof`, `SqProof`, `MulProof`, `Tier1Proof`, `CurveProof`, `CurveClosed`, `NafProof`, `FieldPrime`, `VerifyMath`, `DecompressProof`, `StrausProof`) |
 | **Public Auditor Entrypoint** | `Bao1xBoot0EndToEnd.lean` | Unified top-level theorem `bao1xBoot0_v0100_verified_endToEnd` (pinning both official `v0.10.0` `baobit` SHA-512 digests + all silicon/early-init/security/crypto/non-vacuity guarantees), plus `bao1xBoot0_silicon_reset_caveats_and_earlyInit`, `bao1xBoot0_noncrypto_boot_security_endToEnd`, `bao1xBoot0_crypto_kat_ed25519_and_boot1_abi`, `bao1xBoot0_endToEnd_nonvacuity_witness` |
 
 ---

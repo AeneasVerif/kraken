@@ -131,14 +131,20 @@ private def finishDeclStmt (ops : DesugarOps) (env : LambdaEnv) (byRefCaps : Std
   | .expr e' => ops.onExpected env' rty e'
   | .ctorArgs [a'] => ops.onExpected env' rty a'
   | _ => pure ()
-  let env'' := env.sync (← get)
+  let st'' ← get
+  let env'' := env.sync st''
   if byRefCaps.contains nm && isScalarSlotPromotableTy env'' rty then
     let initE? := match init' with
       | .expr e' => some e'
       | .ctorArgs [e'] => some e'
       | _ => none
     let (slotStmts, loc) ← emitScalarSlotPromotion nm rty initE?
-    return (slotStmts, env''.pushLocal loc)
+    let holdsStack := match initE? with
+      | some e =>
+        exprContainsLocalStackAddr env'' e ||
+          exprIsLocalRefClosure env'' st''.localRefClosureClasses e
+      | none => false
+    return (slotStmts, env''.pushLocal { loc with holdsLocalStackAddr := holdsStack })
   let isPromCls := byRefCaps.contains nm && isClassLikePreTy env'' rty
   let isMemOnly := isMemOnlyPreQualTy env'' rty
   let isMem := match rty.ty with
@@ -154,19 +160,37 @@ private def finishDeclStmt (ops : DesugarOps) (env : LambdaEnv) (byRefCaps : Std
     | .ref _ =>
       match init' with | .expr e => (exprRootsAtPromotedRef? env'' e).isSome | _ => false
     | _ => false
+  let holdsStack := match init' with
+    | .expr e =>
+      exprContainsLocalStackAddr env'' e ||
+        exprIsLocalRefClosure env'' st''.localRefClosureClasses e
+    | .ctorArgs es =>
+      es.any fun e =>
+        exprContainsLocalStackAddr env'' e ||
+          exprIsLocalRefClosure env'' st''.localRefClosureClasses e
+    | .zeroInit => false
+  let isNonLoc := match init' with
+    | .expr (.var src) =>
+      (env''.lookupLocal src).map (fun l => l.isParam || l.isNonLocalPtr) |>.getD false
+    | _ => false
   pure ([.decl ty nm init'], env''.pushLocal {
     name := nm, ty := rty, isMemBacked := isMem
     isLocalStackSlot := isLocSlot, isPromotedRef := isPromRef
+    holdsLocalStackAddr := holdsStack, isNonLocalPtr := isNonLoc
   })
 
 private def finishAutoDeclStmt (env : LambdaEnv) (byRefCaps : Std.HashSet String)
     (isLamInit : Bool) (declTy : QualType) (nm : String) (init' : CppExpr) :
     LambdaM (List CppStmt × LambdaEnv) := do
-  let env' := env.sync (← get)
+  let st' ← get
+  let env' := env.sync st'
   let rty := (deduceAutoPre env' declTy init').toOption.getD declTy
+  let holdsStack :=
+    exprContainsLocalStackAddr env' init' ||
+      exprIsLocalRefClosure env' st'.localRefClosureClasses init'
   if byRefCaps.contains nm && isScalarSlotPromotableTy env' rty then
     let (slotStmts, loc) ← emitScalarSlotPromotion nm rty (some init')
-    return (slotStmts, env'.pushLocal loc)
+    return (slotStmts, env'.pushLocal { loc with holdsLocalStackAddr := holdsStack })
   let isPromCls := byRefCaps.contains nm && isClassLikePreTy env' rty
   let isMemOnly := isMemOnlyPreQualTy env' rty
   let isMem := match rty.ty with
@@ -181,6 +205,10 @@ private def finishAutoDeclStmt (env : LambdaEnv) (byRefCaps : Std.HashSet String
   let isPromRef := match rty.ty with
     | .ref _ => (exprRootsAtPromotedRef? env' init').isSome
     | _ => false
+  let isNonLoc := match init' with
+    | .var src =>
+      (env'.lookupLocal src).map (fun l => l.isParam || l.isNonLocalPtr) |>.getD false
+    | _ => false
   let outStmt : CppStmt :=
     if !declTy.isRef && !declTy.isPtr && isLamInit then
       match init' with
@@ -191,6 +219,7 @@ private def finishAutoDeclStmt (env : LambdaEnv) (byRefCaps : Std.HashSet String
   pure ([outStmt], env'.pushLocal {
     name := nm, ty := rty, isMemBacked := isMem
     isLocalStackSlot := isLocSlot, isPromotedRef := isPromRef
+    holdsLocalStackAddr := holdsStack, isNonLocalPtr := isNonLoc
   })
 
 private def finishStructBindStmt (env : LambdaEnv) (byRefCaps : Std.HashSet String)
@@ -234,18 +263,22 @@ private def finishCtorDeclStmt (ops : DesugarOps) (env : LambdaEnv)
     (byRefCaps : Std.HashSet String) (ty : QualType) (nm : String) (args' : List CppExpr) :
     LambdaM (List CppStmt × LambdaEnv) := do
   afterDesugarCtorCall ops env ty args'
-  let env'' := env.sync (← get)
+  let st'' ← get
+  let env'' := env.sync st''
   let rty := (resolveTypeInScope env''.sym env''.curNs env''.curUsings ty).toOption.getD ty
+  let holdsStack := args'.any fun e =>
+    exprContainsLocalStackAddr env'' e || exprIsLocalRefClosure env'' st''.localRefClosureClasses e
   if byRefCaps.contains nm && isScalarSlotPromotableTy env'' rty then
     if let [a'] := args' then
       let (slotStmts, loc) ← emitScalarSlotPromotion nm rty (some a')
-      return (slotStmts, env''.pushLocal loc)
+      return (slotStmts, env''.pushLocal { loc with holdsLocalStackAddr := holdsStack })
   let isPromCls := byRefCaps.contains nm && isClassLikePreTy env'' rty
   let isMemOnly := isMemOnlyPreQualTy env'' rty
   pure ([.ctorDecl ty nm args'], env''.pushLocal {
     name := nm, ty := rty
     isMemBacked := isMemOnly || isPromCls
     isLocalStackSlot := isMemOnly || isPromCls
+    holdsLocalStackAddr := holdsStack
   })
 
 private def finishAssignStmt (ops : DesugarOps) (env : LambdaEnv) (lv' : CppLVal)
@@ -260,7 +293,21 @@ private def finishAssignStmt (ops : DesugarOps) (env : LambdaEnv) (lv' : CppLVal
       lvalWritesThroughParam env'' lv' then
     throw ("cannot store lambda capturing local variable by reference into non-local " ++
       "storage (dangling stack capture)")
-  pure ([.assign lv' op? rhs'], env'')
+  let nextEnv :=
+    if op?.isNone then
+      match lv' with
+      | .var nm =>
+        let holdsStack :=
+          exprContainsLocalStackAddr env'' rhs' ||
+            exprIsLocalRefClosure env'' st''.localRefClosureClasses rhs'
+        let isNonLoc := match rhs' with
+          | .var src =>
+            (env''.lookupLocal src).map (fun l => l.isParam || l.isNonLocalPtr) |>.getD false
+          | _ => false
+        env''.updateLocalStackAddr nm holdsStack isNonLoc
+      | _ => env''
+    else env''
+  pure ([.assign lv' op? rhs'], nextEnv)
 
 private def finishRetStmt (ops : DesugarOps) (env : LambdaEnv) (vals' : List CppExpr) :
     LambdaM (List CppStmt × LambdaEnv) := do
@@ -697,10 +744,14 @@ mutual
           | xs => .block (slotStmts ++ xs)
         return ([.rangeFor ty rfNm r' bBody], env')
       let isPromCls := bCaps.contains nm && isClassLikePreTy env' elemTy
+      let rangeIsLocalStack :=
+        exprRootsAtLocalStackSlot env' r' || exprContainsLocalStackAddr env' r'
       let rLoc : PreLocal := {
         name := nm, ty := elemTy
         isMemBacked := elemTy.isRef || isMemOnlyPreQualTy env' elemTy || isPromCls
-        isLocalStackSlot := !elemTy.isRef && (isMemOnlyPreQualTy env' elemTy || isPromCls)
+        isLocalStackSlot :=
+          if elemTy.isRef then rangeIsLocalStack
+          else (isMemOnlyPreQualTy env' elemTy || isPromCls)
       }
       let (b', _) ← desugarStmt (env'.pushLocal rLoc) {} b
       pure ([.rangeFor ty nm r' (toSingleStmt b')], env')
@@ -739,7 +790,10 @@ private def mkParamLocals (sym : SymbolTable) (retTy : QualType) (params : List 
           !isStdSroaQualTy p.ty &&
           fnParamRefAbiForSig sym false retTy params idx inner == .memPtr
         | _ => false
-      { name := nm, ty := p.ty, isMemBacked := isMem, isParam := true } :: acc
+      {
+        name := nm, ty := p.ty, isMemBacked := isMem, isParam := true
+        isNonLocalPtr := p.ty.isPtr || p.ty.isRef
+      } :: acc
     | none => acc) []
 
 private def resolveEnclosingRetTy? (sym : SymbolTable) (curNs : List String)

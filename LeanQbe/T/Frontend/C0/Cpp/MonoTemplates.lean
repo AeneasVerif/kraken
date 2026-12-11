@@ -2282,15 +2282,15 @@ private partial def monoRootDecls (curNs : List String) (inExternC : Bool) (decl
       let qual := String.intercalate "::" (curNs ++ [td.name])
       let stC ← get
       let scC := stC.toConstEvalScope curNs usings
+      let initLen := match td.strInit with
+        | some s => s.utf8ByteSize + 1
+        | none => init'.length
       let tblLen := match lenE'? with
         | some le =>
           match evalConstIntWithScopeTypedLocals scC curNs {} 1024 le with
-          | .ok v => if v >= 0 then v.toNat else init'.length
-          | .error _ => init'.length
-        | none =>
-          match td.strInit with
-          | some s => s.length + 1
-          | none => init'.length
+          | .ok v => if v >= 0 then v.toNat else initLen
+          | .error _ => initLen
+        | none => initLen
       let tblTy := QualType.mkConst (.array { elemTy' with isConst := true } (some tblLen))
       modify fun s =>
         let ct0 := s.constEnv.constTys.insert canon tblTy |>.insert qual tblTy
@@ -2394,7 +2394,12 @@ private partial def monoRootDecls (curNs : List String) (inExternC : Bool) (decl
           let s1 := { s with concreteClasses := s.concreteClasses.insert canon cd' }
           s1.registerClassLayoutInMono curNs clsUsings canon cd'
         let (pCls, pFns) ← drainPending
-        out := out ++ pCls ++ pFns ++ [wrapInScope curNs inExternC (.classDecl cd')]
+        let fwd? : List CppDecl :=
+          if pCls.isEmpty then []
+          else [wrapInScope curNs inExternC (.classDecl {
+            name := cd.name, isClass := cd.isClass, isUnion := cd.isUnion, isForwardDecl := true
+          })]
+        out := out ++ fwd? ++ pCls ++ [wrapInScope curNs inExternC (.classDecl cd')] ++ pFns
     | .fnDecl fd =>
       let effUsings := match fd.qualClass with
         | some qc => outOfLineClassUsings st curNs usings qc

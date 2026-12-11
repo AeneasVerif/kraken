@@ -101,10 +101,12 @@ open LeanQbeTest.T.Common.StrUtil (strContains errContains runCmdIO)
   if !archMods.isEmpty then
     throwError "Cpp0Lam23StackAllocTest leaked ISA imports: {archMods.toList}"
 
-/-! ## 1. Audit R84 `P1-1` Regression (`collectDirectCallStemsLVal` `.dot (.index ..) _`) -/
+/-! ## 1. Audit R84 `P1-1` & R87 `P0-11` Regressions (Non-Tautological Aliasing Suite) -/
 
 namespace R84P11Suite
 
+-- 1.1 Overloaded `operator[]` via `.incDec (.dot (.index vec i) val)` with NO `u32` field
+-- on `MutSlots` (only `u64` fields, so `typesMayAlias` alone does NOT promote `const u32 &`)!
 cpp0_decl! (wf := true, prune_inline := true) r84Mod "
 struct Slot {
   u32 val;
@@ -113,7 +115,7 @@ struct Slot {
 
 struct MutSlots {
   u64 raw_addr;
-  u32 len;
+  u64 pad;
 
   inline Slot & operator[](u32 i) {
     Slot * base = reinterpret_cast<Slot *>(raw_addr);
@@ -121,9 +123,6 @@ struct MutSlots {
   }
 };
 
-// Uses `.incDec (.dot (.index vec i) val)` without any other `#op` at stmt level!
-// R84 P1-1: `const u32 & probe` MUST be promoted to `.memPtr` (i64) because `vec[i].val++`
-// invokes overloaded `operator[]` containing a mutable `reinterpret_cast`!
 u32 r84_p11_alias_inc(MutSlots & vec, const u32 & probe, u32 idx) {
   u32 before = probe;
   vec[idx].val++;
@@ -139,10 +138,10 @@ u32 r84_p11_alias_inc(MutSlots & vec, const u32 & probe, u32 idx) {
 private def runR84Alias : Option (BitVec 32) :=
   let vecAddr : BitVec 64 := 0x2000_0000#64
   let arrAddr : BitVec 64 := 0x3000_0000#64
-  -- `vec = { raw_addr = arrAddr, len = 2 }`, `arr[1].val = 7` at `arrAddr + 8`
+  -- `vec = { raw_addr = arrAddr, pad = 2 }`, `arr[1].val = 7` at `arrAddr + 8`
   let m0 : Mem 64 :=
     (Int.toBytes 8 arrAddr.toInt).At vecAddr ∪
-    (Int.toBytes 4 2).At (vecAddr + 8#64) ∪
+    (Int.toBytes 8 2).At (vecAddr + 8#64) ∪
     (Int.toBytes 4 7).At (arrAddr + 8#64)
   match interpFnStack r84Mod_module 400 r84_p11_alias_inc
       (vecAddr, arrAddr + 8#64, 1#32, ()) m0 with
@@ -151,6 +150,115 @@ private def runR84Alias : Option (BitVec 32) :=
 
 -- Before increment: 7; after increment via `vec[1].val++`: 8 -> `7 * 100 + 8 = 708`!
 #guard runR84Alias == some 708#32
+
+-- 1.2 Overloaded `operator*` via `(*it)++` (`CppLVal.deref`) with NO `u32` fields on `MutDeref`!
+cpp0_decl! (wf := true, prune_inline := true) r84DerefMod "
+struct MutDeref {
+  u64 raw_addr;
+  u64 pad;
+
+  inline u32 & operator*(void) {
+    return *reinterpret_cast<u32 *>(raw_addr);
+  }
+};
+
+u32 r84_p11_deref_inc(MutDeref & it, const u32 & probe) {
+  u32 before = probe;
+  (*it)++;
+  u32 after = probe;
+  return before * 100u + after;
+}
+"
+
+#guard r84_p11_deref_inc.as == [i64, i64]
+#guard r84_p11_deref_inc.rs == [i32]
+
+private def runR84Deref : Option (BitVec 32) :=
+  let itAddr : BitVec 64 := 0x2000_0000#64
+  let cellAddr : BitVec 64 := 0x3000_0000#64
+  let m0 : Mem 64 :=
+    (Int.toBytes 8 cellAddr.toInt).At itAddr ∪
+    (Int.toBytes 8 0).At (itAddr + 8#64) ∪
+    (Int.toBytes 4 7).At cellAddr
+  match interpFnStack r84DerefMod_module 400 r84_p11_deref_inc
+      (itAddr, cellAddr, ()) m0 with
+  | .ok (r, ()) _ => some r
+  | _ => none
+
+#guard runR84Deref == some 708#32
+
+-- 1.3 Named lambda `evil()` & IIFE `operator()` (`__op_call`) mutating via `reinterpret_cast`!
+cpp0_decl! (wf := true, prune_inline := true) r84LamMod "
+u32 r84_p11_lambda_mut(u64 raw, const u32 & probe) {
+  auto evil = [raw](void) {
+    *reinterpret_cast<u32 *>(raw) = 99u;
+  };
+  u32 before = probe;
+  evil();
+  u32 after = probe;
+  return before * 100u + after;
+}
+
+u32 r84_p11_iife_mut(u64 raw, const u32 & probe) {
+  u32 before = probe;
+  ([raw](void) {
+    *reinterpret_cast<u32 *>(raw) = 99u;
+  })();
+  u32 after = probe;
+  return before * 100u + after;
+}
+"
+
+#guard r84_p11_lambda_mut.as == [i64, i64]
+#guard r84_p11_iife_mut.as == [i64, i64]
+
+private def runR84LamNamed : Option (BitVec 32) :=
+  let cellAddr : BitVec 64 := 0x3000_0000#64
+  let m0 : Mem 64 := (Int.toBytes 4 7).At cellAddr
+  match interpFnStack r84LamMod_module 400 r84_p11_lambda_mut (cellAddr, cellAddr, ()) m0 with
+  | .ok (r, ()) _ => some r
+  | _ => none
+
+private def runR84LamIife : Option (BitVec 32) :=
+  let cellAddr : BitVec 64 := 0x3000_0000#64
+  let m0 : Mem 64 := (Int.toBytes 4 7).At cellAddr
+  match interpFnStack r84LamMod_module 400 r84_p11_iife_mut (cellAddr, cellAddr, ()) m0 with
+  | .ok (r, ()) _ => some r
+  | _ => none
+
+#guard runR84LamNamed == some 799#32
+#guard runR84LamIife == some 799#32
+
+-- 1.4 Function pointer `fp(raw)` mutating through `reinterpret_cast`!
+cpp0_decl! (wf := true, prune_inline := true) r84FnPtrMod "
+static void mut_raw_u32(u64 raw) {
+  *reinterpret_cast<u32 *>(raw) = 99u;
+}
+
+u32 r84_p11_fnptr_mut(void (*fp)(u64), u64 raw, const u32 & probe) {
+  u32 before = probe;
+  fp(raw);
+  u32 after = probe;
+  return before * 100u + after;
+}
+
+u32 r84_p11_fnptr_driver(u64 raw, const u32 & probe) {
+  return r84_p11_fnptr_mut(mut_raw_u32, raw, probe);
+}
+"
+
+#guard r84_p11_fnptr_mut.as == [i32, i64, i64]
+#guard r84_p11_fnptr_driver.as == [i64, i64]
+
+private def runR84FnPtr : Option (BitVec 32) :=
+  let cellAddr : BitVec 64 := 0x3000_0000#64
+  let m0 : Mem 64 := (Int.toBytes 4 7).At cellAddr
+  match interpFnStack r84FnPtrMod_module 400 r84_p11_fnptr_driver
+      (cellAddr, cellAddr, ()) m0 with
+  | .ok (r, ()) _ => some r
+  | _ => none
+
+#guard runR84FnPtr == some 799#32
 
 end R84P11Suite
 
@@ -1174,6 +1282,9 @@ end ParityEval
 /-! ## 7. Strict `<= std3` Kernel Axiom Audit -/
 
 #assert_std3 R84P11Suite.r84Mod_fns_wf
+#assert_std3 R84P11Suite.r84DerefMod_fns_wf
+#assert_std3 R84P11Suite.r84LamMod_fns_wf
+#assert_std3 R84P11Suite.r84FnPtrMod_fns_wf
 #assert_std3 Inl2Suite.inlMod_fns_wf
 #assert_std3 ParitySuite.parMod_fns_wf
 #assert_std3 WpSuite.wpMod_fns_wf
@@ -1193,6 +1304,9 @@ open Lean LeanQbeTest.T.Common.AxiomAudit
 #eval show MetaM Unit from do
   checkAllowedAxioms
     [ ``R84P11Suite.r84Mod_fns_wf
+    , ``R84P11Suite.r84DerefMod_fns_wf
+    , ``R84P11Suite.r84LamMod_fns_wf
+    , ``R84P11Suite.r84FnPtrMod_fns_wf
     , ``Inl2Suite.inlMod_fns_wf
     , ``ParitySuite.parMod_fns_wf
     , ``WpSuite.wpMod_fns_wf

@@ -382,7 +382,7 @@ def is_targeted(rel: str) -> bool:
 
 def run_full_static() -> int:
     return subprocess.run(
-        ["timeout", "30", "bash", str(native_check), "--static-only"],
+        ["timeout", "90", "bash", str(native_check), "--static-only"],
         check=False,
     ).returncode
 

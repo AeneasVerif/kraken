@@ -590,7 +590,7 @@ def collectPhase1ConstTable (curNs : List String) (curUsings : ScopeUsings) (nsK
       | .error _ => td.init.length
     | none =>
       match td.strInit with
-      | some s => s.length + 1
+      | some s => s.utf8ByteSize + 1
       | none => td.init.length
   let tblTy := QualType.mkConst (.array { elemTy with isConst := true } (some tblLen))
   modify fun s =>
