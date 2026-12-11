@@ -1017,16 +1017,17 @@ private theorem evalWordOp_of_stmtWitOk {g : Aig} (hwf : g.Wf) {ρ : Nat → Boo
     rcases hWit with ⟨_, _, houtW, _, hch⟩
     simp only [hp0] at houtW hch
     refine ⟨houtW, fun j hj => ?_⟩
-    dsimp only [WordOp.outWidth] at hj
+    change j < w at hj
     rw [(hch j hj).2, hbits j hj]
-    cases hv : val.getLsbD j <;> simp [evalWordOp, hv, Aig.evalLit_zero, Aig.evalLit_one]
+    change g.evalLit ρ (if val.getLsbD j then 1 else 0) = val.getLsbD j
+    cases val.getLsbD j <;> simp [Aig.evalLit_zero, Aig.evalLit_one]
   | not w a =>
     rcases hOpM with ⟨htag, hp0, hp1⟩
     dsimp +zetaHave only [StmtWitOk] at hWit; rw [htag] at hWit
     rcases hWit with ⟨_, _, houtW, haLt, haW, hch⟩
     simp only [hp0, hp1] at houtW haLt haW hch
     refine ⟨houtW, fun j hj => ?_⟩
-    dsimp only [WordOp.outWidth] at hj
+    change j < w at hj
     rw [hch j hj, Aig.evalLit_xor_one, lookupSlot a w haLt haW j hj]
     change (!(lookupBv env w a).getLsbD j) = (~~~lookupBv env w a).getLsbD j
     rw [BitVec.getLsbD_not, decide_eq_true hj, Bool.true_and]
@@ -1036,37 +1037,40 @@ private theorem evalWordOp_of_stmtWitOk {g : Aig} (hwf : g.Wf) {ρ : Nat → Boo
     rcases hWit with ⟨_, _, houtW, haLt, hbLt, haW, hbW, hch⟩
     simp only [hp0, hp1, hp2] at houtW haLt hbLt haW hbW hch
     refine ⟨houtW, fun j hj => ?_⟩
-    dsimp only [WordOp.outWidth] at hj
+    change j < w at hj
     rw [(checkAndLit_sound hwf (hch j hj)).2 ρ,
         lookupSlot a w haLt haW j hj, lookupSlot b w hbLt hbW j hj]
-    simp [evalWordOp]
+    change _ = (lookupBv env w a &&& lookupBv env w b).getLsbD j
+    rw [BitVec.getLsbD_and]
   | or w a b =>
     rcases hOpM with ⟨htag, hp0, hp1, hp2⟩
     dsimp +zetaHave only [StmtWitOk] at hWit; rw [htag] at hWit
     rcases hWit with ⟨_, _, houtW, haLt, hbLt, haW, hbW, hch⟩
     simp only [hp0, hp1, hp2] at houtW haLt hbLt haW hbW hch
     refine ⟨houtW, fun j hj => ?_⟩
-    dsimp only [WordOp.outWidth] at hj
+    change j < w at hj
     rw [(checkOrLit_sound hwf (hch j hj)).2 ρ,
         lookupSlot a w haLt haW j hj, lookupSlot b w hbLt hbW j hj]
-    simp [evalWordOp]
+    change _ = (lookupBv env w a ||| lookupBv env w b).getLsbD j
+    rw [BitVec.getLsbD_or]
   | xor w a b =>
     rcases hOpM with ⟨htag, hp0, hp1, hp2⟩
     dsimp +zetaHave only [StmtWitOk] at hWit; rw [htag] at hWit
     rcases hWit with ⟨_, _, houtW, haLt, hbLt, haW, hbW, _, hch⟩
     simp only [hp0, hp1, hp2] at houtW haLt hbLt haW hbW hch
     refine ⟨houtW, fun j hj => ?_⟩
-    dsimp only [WordOp.outWidth] at hj
+    change j < w at hj
     rw [(checkXorLit_sound hwf (hch j hj)).2 ρ,
         lookupSlot a w haLt haW j hj, lookupSlot b w hbLt hbW j hj]
-    simp [evalWordOp]
+    change _ = (lookupBv env w a ^^^ lookupBv env w b).getLsbD j
+    rw [BitVec.getLsbD_xor]
   | add w a b =>
     rcases hOpM with ⟨htag, hp0, hp1, hp2⟩
     dsimp +zetaHave only [StmtWitOk] at hWit; rw [htag] at hWit
     rcases hWit with ⟨_, _, houtW, haLt, hbLt, haW, hbW, _, hch⟩
     simp only [hp0, hp1, hp2] at houtW haLt hbLt haW hbW hch
     refine ⟨houtW, fun j hj => ?_⟩
-    dsimp only [WordOp.outWidth] at hj
+    change j < w at hj
     let auxBase := 16 + 12 * nSlots + 4 * nSlotLits
     let ax0 := (rdU32At witBs (16 + 12 * (nInS + nRegS + sBase) + 8)).toNat
     let carryLit (k : Nat) :=
@@ -1075,14 +1079,15 @@ private theorem evalWordOp_of_stmtWitOk {g : Aig} (hwf : g.Wf) {ρ : Nat → Boo
       (fun i hi => ⟨_, _, _, _, _, _, _, hch i hi⟩)
       ρ (lookupBv env w a) (lookupBv env w b)
       (lookupSlot a w haLt haW) (lookupSlot b w hbLt hbW)).2 j hj
-    simpa [evalWordOp] using hres
+    change _ = (lookupBv env w a + lookupBv env w b).getLsbD j
+    simpa using hres
   | sub w a b =>
     rcases hOpM with ⟨htag, hp0, hp1, hp2⟩
     dsimp +zetaHave only [StmtWitOk] at hWit; rw [htag] at hWit
     rcases hWit with ⟨_, _, houtW, haLt, hbLt, haW, hbW, _, hch⟩
     simp only [hp0, hp1, hp2] at houtW haLt hbLt haW hbW hch
     refine ⟨houtW, fun j hj => ?_⟩
-    dsimp only [WordOp.outWidth] at hj
+    change j < w at hj
     let auxBase := 16 + 12 * nSlots + 4 * nSlotLits
     let ax0 := (rdU32At witBs (16 + 12 * (nInS + nRegS + sBase) + 8)).toNat
     let carryLit (k : Nat) :=
@@ -1108,7 +1113,7 @@ private theorem evalWordOp_of_stmtWitOk {g : Aig} (hwf : g.Wf) {ρ : Nat → Boo
     rcases hWit with ⟨_, _, houtW, haLt, hbLt, haW, hbW, hmul⟩
     simp only [hp0, hp1, hp2] at houtW haLt hbLt haW hbW hmul
     refine ⟨houtW, fun j hj => ?_⟩
-    dsimp only [WordOp.outWidth] at hj
+    change j < w at hj
     rcases hmul with hw0 | ⟨_, hacc0, hstages, hfin⟩
     · omega
     · rw [hfin j hj]
@@ -1140,57 +1145,62 @@ private theorem evalWordOp_of_stmtWitOk {g : Aig} (hwf : g.Wf) {ρ : Nat → Boo
     rcases hWit with ⟨_, _, houtW, hw24, _, haLt, hsLt, haW, hsW, _, hst, hfin⟩
     simp only [hp0, hp1, hp2, hp3] at houtW hw24 haLt hsLt haW hsW hst hfin
     refine ⟨houtW, fun j hj => ?_⟩
-    dsimp only [WordOp.outWidth] at hj; rw [hfin j hj]
+    change j < w at hj; rw [hfin j hj]
     have hres := shiftChain_sound hwf (kind := 0) hw24
       (fun p hp i hi => ⟨_, _, hst p hp i hi⟩)
       ρ (lookupBv env w a) (lookupBv env nw s)
       (lookupSlot a w haLt haW) (lookupSlot s nw hsLt hsW) j hj
-    simpa [evalWordOp] using hres
+    change _ = (lookupBv env w a <<< lookupBv env nw s).getLsbD j
+    simpa using hres
   | lshr w nw a s =>
     rcases hOpM with ⟨htag, hp0, hp1, hp2, hp3⟩
     dsimp +zetaHave only [StmtWitOk] at hWit; rw [htag] at hWit
     rcases hWit with ⟨_, _, houtW, hw24, _, haLt, hsLt, haW, hsW, _, hst, hfin⟩
     simp only [hp0, hp1, hp2, hp3] at houtW hw24 haLt hsLt haW hsW hst hfin
     refine ⟨houtW, fun j hj => ?_⟩
-    dsimp only [WordOp.outWidth] at hj; rw [hfin j hj]
+    change j < w at hj; rw [hfin j hj]
     have hres := shiftChain_sound hwf (kind := 1) hw24
       (fun p hp i hi => ⟨_, _, hst p hp i hi⟩)
       ρ (lookupBv env w a) (lookupBv env nw s)
       (lookupSlot a w haLt haW) (lookupSlot s nw hsLt hsW) j hj
-    simpa [evalWordOp] using hres
+    change _ = (lookupBv env w a >>> lookupBv env nw s).getLsbD j
+    simpa using hres
   | ashr w nw a s =>
     rcases hOpM with ⟨htag, hp0, hp1, hp2, hp3⟩
     dsimp +zetaHave only [StmtWitOk] at hWit; rw [htag] at hWit
     rcases hWit with ⟨_, _, houtW, hw24, _, haLt, hsLt, haW, hsW, _, hst, hfin⟩
     simp only [hp0, hp1, hp2, hp3] at houtW hw24 haLt hsLt haW hsW hst hfin
     refine ⟨houtW, fun j hj => ?_⟩
-    dsimp only [WordOp.outWidth] at hj; rw [hfin j hj]
+    change j < w at hj; rw [hfin j hj]
     have hres := shiftChain_sound hwf (kind := 2) hw24
       (fun p hp i hi => ⟨_, _, hst p hp i hi⟩)
       ρ (lookupBv env w a) (lookupBv env nw s)
       (lookupSlot a w haLt haW) (lookupSlot s nw hsLt hsW) j hj
-    simpa [evalWordOp] using hres
+    change _ = (BitVec.sshiftRight' (lookupBv env w a) (lookupBv env nw s)).getLsbD j
+    simpa using hres
   | eq w a b =>
     rcases hOpM with ⟨htag, hp0, hp1, hp2⟩
     dsimp +zetaHave only [StmtWitOk] at hWit; rw [htag] at hWit
     rcases hWit with ⟨_, _, houtW, haLt, hbLt, haW, hbW, _, hst, hfin⟩
     simp only [hp0, hp1, hp2] at haLt hbLt haW hbW hst hfin
     refine ⟨houtW, fun j hj => ?_⟩
-    dsimp only [WordOp.outWidth] at hj
+    change j < 1 at hj
     have hj0 : j = 0 := by omega
     subst hj0; rw [hfin]
     have hres := eqChain_sound hwf rfl
       (fun i hi => ⟨_, _, _, hst i hi⟩)
       ρ (lookupBv env w a) (lookupBv env w b)
       (lookupSlot a w haLt haW) (lookupSlot b w hbLt hbW)
-    rw [hres]; dsimp [evalWordOp]; cases (lookupBv env w a == lookupBv env w b) <;> rfl
+    rw [hres]
+    change _ = (if lookupBv env w a == lookupBv env w b then 1#1 else 0#1).getLsbD 0
+    cases (lookupBv env w a == lookupBv env w b) <;> rfl
   | ult w a b =>
     rcases hOpM with ⟨htag, hp0, hp1, hp2⟩
     dsimp +zetaHave only [StmtWitOk] at hWit; rw [htag] at hWit
     rcases hWit with ⟨_, _, houtW, haLt, hbLt, haW, hbW, _, hult⟩
     simp only [hp0, hp1, hp2] at haLt hbLt haW hbW hult
     refine ⟨houtW, fun j hj => ?_⟩
-    dsimp only [WordOp.outWidth] at hj
+    change j < 1 at hj
     have hj0 : j = 0 := by omega
     subst hj0
     by_cases hw0 : w = 0
@@ -1198,7 +1208,8 @@ private theorem evalWordOp_of_stmtWitOk {g : Aig} (hwf : g.Wf) {ρ : Nat → Boo
       rw [hult, Aig.evalLit_zero]
       have ha0 : lookupBv env 0 a = 0#0 := Subsingleton.elim _ _
       have hb0 : lookupBv env 0 b = 0#0 := Subsingleton.elim _ _
-      simp [evalWordOp, ha0, hb0]
+      change false = (if lookupBv env 0 a < lookupBv env 0 b then 1#1 else 0#1).getLsbD 0
+      simp [ha0, hb0]
     · rw [ite_eq_right hw0] at hult
       rcases hult with ⟨hfa, hfin⟩
       rw [hfin, Aig.evalLit_xor_one]
@@ -1222,7 +1233,8 @@ private theorem evalWordOp_of_stmtWitOk {g : Aig} (hwf : g.Wf) {ρ : Nat → Boo
           (lookupBv env w a).ult (lookupBv env w b) :=
         (BitVec.ult_eq_not_carry ..).symm
       rw [hultEq]
-      dsimp [evalWordOp, BitVec.ult]
+      change _ = (if lookupBv env w a < lookupBv env w b then 1#1 else 0#1).getLsbD 0
+      dsimp only [BitVec.ult]
       by_cases hlt : lookupBv env w a < lookupBv env w b
       · have hlt' : (lookupBv env w a).toNat < (lookupBv env w b).toNat := BitVec.lt_def.mp hlt
         simp [hlt, hlt']
@@ -1235,7 +1247,7 @@ private theorem evalWordOp_of_stmtWitOk {g : Aig} (hwf : g.Wf) {ρ : Nat → Boo
     rcases hWit with ⟨_, _, houtW, haLt, hbLt, haW, hbW, _, hslt⟩
     simp only [hp0, hp1, hp2] at haLt hbLt haW hbW hslt
     refine ⟨houtW, fun j hj => ?_⟩
-    dsimp only [WordOp.outWidth] at hj
+    change j < 1 at hj
     have hj0 : j = 0 := by omega
     subst hj0
     by_cases hw0 : w = 0
@@ -1243,7 +1255,9 @@ private theorem evalWordOp_of_stmtWitOk {g : Aig} (hwf : g.Wf) {ρ : Nat → Boo
       rw [hslt, Aig.evalLit_zero]
       have ha0 : lookupBv env 0 a = 0#0 := Subsingleton.elim _ _
       have hb0 : lookupBv env 0 b = 0#0 := Subsingleton.elim _ _
-      simp [evalWordOp, ha0, hb0]
+      change false =
+        (if BitVec.slt (lookupBv env 0 a) (lookupBv env 0 b) then 1#1 else 0#1).getLsbD 0
+      simp [ha0, hb0]
     · rw [ite_eq_right hw0] at hslt
       rcases hslt with ⟨hfa, hfin⟩
       rw [hfin, Aig.evalLit_xor_one]
@@ -1299,7 +1313,7 @@ private theorem evalWordOp_of_stmtWitOk {g : Aig} (hwf : g.Wf) {ρ : Nat → Boo
         (BitVec.ult_eq_not_carry ..).symm
       rw [hultEq, slt_eq_ult_flipMsb_wa (Nat.pos_of_ne_zero hw0)
         (lookupBv env w a) (lookupBv env w b)]
-      dsimp [evalWordOp]
+      change _ = (if BitVec.slt (lookupBv env w a) (lookupBv env w b) then 1#1 else 0#1).getLsbD 0
       cases (lookupBv env w a).slt (lookupBv env w b) <;> rfl
   | extract aw lo len a =>
     rcases hOpM with ⟨htag, hp0, hp1, hp2, hp3⟩
@@ -1307,8 +1321,9 @@ private theorem evalWordOp_of_stmtWitOk {g : Aig} (hwf : g.Wf) {ρ : Nat → Boo
     rcases hWit with ⟨_, _, houtW, haLt, haW, hch⟩
     simp only [hp0, hp1, hp2, hp3] at houtW haLt haW hch
     refine ⟨houtW, fun j hj => ?_⟩
-    dsimp only [WordOp.outWidth] at hj
-    rw [hch j hj]; dsimp [evalWordOp]
+    change j < len at hj
+    rw [hch j hj]
+    change _ = ((lookupBv env aw a).extractLsb' lo len).getLsbD j
     rw [BitVec.getLsbD_extractLsb', decide_eq_true hj, Bool.true_and]
     by_cases hlt : lo + j < aw
     · simp only [hlt, ↓reduceIte]; exact lookupSlot a aw haLt haW (lo + j) hlt
@@ -1320,8 +1335,10 @@ private theorem evalWordOp_of_stmtWitOk {g : Aig} (hwf : g.Wf) {ρ : Nat → Boo
     rcases hWit with ⟨_, _, houtW, hhiLt, hloLt, hhiW, hloW, hch⟩
     simp only [hp0, hp1, hp2, hp3] at houtW hhiLt hloLt hhiW hloW hch
     refine ⟨houtW, fun j hj => ?_⟩
-    dsimp only [WordOp.outWidth] at hj
-    rw [hch j hj]; dsimp [evalWordOp]; rw [BitVec.getLsbD_append]
+    change j < w1 + w2 at hj
+    rw [hch j hj]
+    change _ = (lookupBv env w1 hi ++ lookupBv env w2 lo).getLsbD j
+    rw [BitVec.getLsbD_append]
     by_cases hlt : j < w2
     · simp [hlt, lookupSlot lo w2 hloLt hloW j hlt]
     · simp [hlt, lookupSlot hi w1 hhiLt hhiW (j - w2) (by omega)]
@@ -1331,8 +1348,9 @@ private theorem evalWordOp_of_stmtWitOk {g : Aig} (hwf : g.Wf) {ρ : Nat → Boo
     rcases hWit with ⟨_, _, houtW, haLt, haW, hch⟩
     simp only [hp0, hp1, hp2] at houtW haLt haW hch
     refine ⟨houtW, fun j hj => ?_⟩
-    dsimp only [WordOp.outWidth] at hj
-    rw [hch j hj]; dsimp [evalWordOp]
+    change j < w' at hj
+    rw [hch j hj]
+    change _ = ((lookupBv env aw a).setWidth w').getLsbD j
     rw [BitVec.getLsbD_setWidth, decide_eq_true hj, Bool.true_and]
     by_cases hlt : j < aw
     · simp only [hlt, ↓reduceIte]; exact lookupSlot a aw haLt haW j hlt
@@ -1344,8 +1362,9 @@ private theorem evalWordOp_of_stmtWitOk {g : Aig} (hwf : g.Wf) {ρ : Nat → Boo
     rcases hWit with ⟨_, _, houtW, haLt, haW, hch⟩
     simp only [hp0, hp1, hp2] at houtW haLt haW hch
     refine ⟨houtW, fun j hj => ?_⟩
-    dsimp only [WordOp.outWidth] at hj
-    rw [hch j hj]; dsimp [evalWordOp]
+    change j < w' at hj
+    rw [hch j hj]
+    change _ = ((lookupBv env aw a).signExtend w').getLsbD j
     rw [BitVec.getLsbD_signExtend, decide_eq_true hj, Bool.true_and]
     by_cases hlt : j < aw
     · simp [hlt, lookupSlot a aw haLt haW j hlt]
@@ -1363,7 +1382,7 @@ private theorem evalWordOp_of_stmtWitOk {g : Aig} (hwf : g.Wf) {ρ : Nat → Boo
     rcases hWit with ⟨_, _, houtW, haLt, haW, hch⟩
     simp only [hp0, hp1, hp2] at houtW haLt haW hch
     refine ⟨houtW, fun j hj => ?_⟩
-    dsimp only [WordOp.outWidth] at hj
+    change j < ew * n at hj
     have hewPos : 0 < ew := by
       cases ew with | zero => simp at hj | succ _ => exact Nat.zero_lt_succ _
     have hrLt : j / ew < n := Nat.div_lt_of_lt_mul (Nat.mul_comm ew n ▸ hj)
@@ -1372,18 +1391,19 @@ private theorem evalWordOp_of_stmtWitOk {g : Aig} (hwf : g.Wf) {ρ : Nat → Boo
       have := Nat.div_add_mod j ew; rw [Nat.mul_comm]; exact this
     have hrep := hch (j / ew) hrLt (j % ew) hkLt
     rw [hdm] at hrep; rw [hrep, lookupSlot a ew haLt haW (j % ew) hkLt]
-    dsimp [evalWordOp]; rw [BitVec.getLsbD_replicate]; simp [hj]
+    change _ = (BitVec.replicate n (lookupBv env ew a)).getLsbD j
+    rw [BitVec.getLsbD_replicate]; simp [hj]
   | ite w c t f =>
     rcases hOpM with ⟨htag, hp0, hp1, hp2, hp3⟩
     dsimp +zetaHave only [StmtWitOk] at hWit; rw [htag] at hWit
     rcases hWit with ⟨_, _, houtW, hcLt, htLt, hfLt, hcW, htW, hfW, _, hch⟩
     simp only [hp0, hp1, hp2, hp3] at houtW hcLt htLt hfLt hcW htW hfW hch
     refine ⟨houtW, fun j hj => ?_⟩
-    dsimp only [WordOp.outWidth] at hj
+    change j < w at hj
     rw [(checkIteLit_sound hwf (hch j hj)).2 ρ,
         lookupSlot c 1 hcLt hcW 0 (by decide),
         lookupSlot t w htLt htW j hj, lookupSlot f w hfLt hfW j hj]
-    dsimp [evalWordOp]
+    change _ = (if lookupBv env 1 c == 1#1 then lookupBv env w t else lookupBv env w f).getLsbD j
     have hbv1 : (lookupBv env 1 c == 1#1) = (lookupBv env 1 c).getLsbD 0 := by
       let cv := lookupBv env 1 c
       have hlt : cv.toNat < 2 := cv.isLt
@@ -1674,7 +1694,7 @@ theorem wordAigRaw_sound {aigBs wordBs witBs : List UInt8}
 /-! ## 5. Fast Runtime Witness Builder & Binary Encoders (`WAG1` / `WRD1` / `WAW1`) -/
 
 /-- Encode an `AigerSeq` into a flat little-endian `WAG1` `ByteArray`. -/
-@[expose] def encodeWagAigBA (g : AigerSeq) : ByteArray := Id.run do
+def encodeWagAigBA (g : AigerSeq) : ByteArray := Id.run do
   let mut ba := ByteArray.emptyWithCapacity
     (20 + 8 * g.ands.size + 4 * g.latchNext.size + 4 * g.outs.size)
   ba := pushU32LE ba wag1Magic
@@ -1689,7 +1709,7 @@ theorem wordAigRaw_sound {aigBs wordBs witBs : List UInt8}
   return ba
 
 /-- Encode a `WordModule In Reg Out` into a flat little-endian `WRD1` `ByteArray`. -/
-@[expose] def encodeWordModBA {In Reg Out : List Nat} (m : WordModule In Reg Out) : ByteArray :=
+def encodeWordModBA {In Reg Out : List Nat} (m : WordModule In Reg Out) : ByteArray :=
     Id.run do
   let mut constBits : Array UInt32 := #[]
   let mut stmtWords : Array UInt32 := Array.mkEmpty (5 * m.stmts.size)

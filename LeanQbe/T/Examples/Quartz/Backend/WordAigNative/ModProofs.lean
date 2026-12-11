@@ -778,7 +778,7 @@ theorem mwCheckFrame_wp (Γ : Env)
       dsimp only [tag, p0]
       rcases hcases with h | h | h | h | h | h | h | h | h | h | h |
           h | h | h | h | h | h | h | h | h | h
-      · simp only [h, w2agOpBytes, show (BitVec.ofNat 64 0 == 0) = true from rfl, ↓reduceIte]
+      · rw [h, w2agOpBytes_0, show (BitVec.ofNat 64 0 == 0) = true from rfl, ite_eq_left rfl]
         rw [bv64_ofNat_add_lit ((rdU32At pkgBs (opOff + 4)).toNat) 31 (by omega),
           bv64_ushr_5 ((rdU32At pkgBs (opOff + 4)).toNat + 31) (by omega),
           show (BitVec.ofNat 64 (((rdU32At pkgBs (opOff + 4)).toNat + 31) / 32) <<< 2) =
@@ -787,9 +787,7 @@ theorem mwCheckFrame_wp (Γ : Env)
               (n := ((rdU32At pkgBs (opOff + 4)).toNat + 31) / 32) (s := 2) (by omega),
           bv64_lit_add_ofNat 12 (4 * (((rdU32At pkgBs (opOff + 4)).toNat + 31) / 32)) (by omega)]
       all_goals
-        simp only [h, w2agOpBytes]
-        rw [ite_eq_right_iff.mpr fun hc => absurd hc (by decide)]
-        decide
+        rw [h]; rfl
     rw [hStepSel, bv64_ofNat_add hOpStepLt64, bv64_ofNat_add_lit s 1 (by omega),
       bv64_ule_lit (y := 1) (by omega) (by decide)]
     have hStepNext :
@@ -873,7 +871,7 @@ theorem mwCheckFrame_wp (Γ : Env)
         · have hTag20 : (rdU32At pkgBs opOff).toNat = 20 :=
             (bv64_ofNat_eq_iff (by omega) (by decide)).mp hIsCall
           have hOp20 : opOff + 20 ≤ pkgBs.length := by
-            rw [hTag20] at hOpStepLe; simp only [w2agOpBytes] at hOpStepLe; omega
+            rw [hTag20, show w2agOpBytes 20 _ = 20 from rfl] at hOpStepLe; omega
           refine stepCall (fun (rc, ()) m1 => m = m1 ∧ (rc = 0#64 ∨ (rc = 1#64 ∧
               ModOpPost pkgBs cecBs witBs fnIdx fr slotBase s opOff)))
             (hCall (pkg, wit, BitVec.ofNat 64 opOff, BitVec.ofNat 64 (fnIdx * 2 ^ 32 + fr),
