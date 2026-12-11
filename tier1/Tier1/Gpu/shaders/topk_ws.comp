@@ -1,0 +1,135 @@
+#version 460
+#extension GL_KHR_shader_subgroup_arithmetic : require
+
+/*
+ * topk_ws.comp - Single-workgroup / 2-pass LDS log-bucket histogram Top-K
+ * working-set selector for Arch A Hybrid Celer.
+ *
+ * Maps non-negative KKT violations kkt_viol[j] (IEEE-754 float bits monotonic
+ * for >= 0) into 256 coarse exponent/mantissa buckets in LDS, computes the
+ * suffix sum to identify the threshold bucket for Top-K, and compacts the
+ * top-K violating active column indices into `ws_indices[]`.
+ *
+ * Target: RDNA 3.5 / RDNA 4 Wave32 (256 threads = 8 Wave32s).
+ */
+
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant) uniform Push {
+  uint  p;
+  uint  topk;         /* Target working-set additions (e.g. 128..512) */
+  float min_viol;     /* Ignore columns with viol <= min_viol */
+  uint  reserved;
+} pc;
+
+layout(std430, set = 0, binding = 0) readonly buffer ScanBuf {
+  vec4 out_scan[]; /* .z = kkt_viol[j] */
+};
+
+layout(std430, set = 0, binding = 1) readonly buffer ScreenBuf {
+  uint screen_mask[]; /* 0 = active */
+};
+
+layout(std430, set = 0, binding = 2) buffer WsOutBuf {
+  uint ws_count;      /* [0] = actual count selected <= topk */
+  uint ws_indices[];  /* [topk] selected column indices */
+};
+
+shared uint s_hist[256];
+shared uint s_suffix[256];
+shared uint s_thresh_bucket;
+shared uint s_write_cursor;
+
+/* Map non-negative float -> monotonic bucket in [0, 255] via top 8 bits */
+uint viol_to_bucket(float v) {
+  if (!(v > pc.min_viol)) {
+    return 0u;
+  }
+  uint bits = floatBitsToUint(v);
+  /* IEEE-754 positive float: bits in [0x00000000, 0x7F800000]; shift >> 23 gives 0..255 */
+  return min(bits >> 23u, 255u);
+}
+
+void main() {
+  uint tid = gl_LocalInvocationID.x;
+
+  /* 1. Zero LDS histogram */
+  s_hist[tid] = 0u;
+  if (tid == 0u) {
+    s_thresh_bucket = 255u;
+    s_write_cursor = 0u;
+    ws_count = 0u;
+  }
+  barrier();
+
+  /* 2. Pass 1: build 256-bin histogram of active violations */
+  for (uint j = tid; j < pc.p; j += 256u) {
+    if (screen_mask[j] == 0u) {
+      float v = out_scan[j].z;
+      if (v > pc.min_viol) {
+        uint b = viol_to_bucket(v);
+        atomicAdd(s_hist[b], 1u);
+      }
+    }
+  }
+  barrier();
+
+  /* 3. Compute suffix sums from bucket 255 down to 0 to find cutoff bucket */
+  if (tid == 0u) {
+    uint running = 0u;
+    uint cutoff = 1u;
+    for (int b = 255; b >= 1; --b) {
+      running += s_hist[b];
+      s_suffix[b] = running;
+      if (running >= pc.topk && cutoff == 1u) {
+        cutoff = uint(b);
+      }
+    }
+    s_suffix[0] = running;
+    s_thresh_bucket = cutoff;
+  }
+  barrier();
+
+  uint cutoff_b = s_thresh_bucket;
+
+  /* 4. Pass 2a: emit all strictly-above-threshold buckets first */
+  for (uint j = tid; j < pc.p; j += 256u) {
+    if (screen_mask[j] == 0u) {
+      float v = out_scan[j].z;
+      if (v > pc.min_viol) {
+        uint b = viol_to_bucket(v);
+        if (b > cutoff_b) {
+          uint pos = atomicAdd(s_write_cursor, 1u);
+          if (pos < pc.topk) {
+            ws_indices[pos] = j;
+          }
+        }
+      }
+    }
+  }
+  barrier();
+
+  /* 5. Pass 2b: fill remaining Top-K slots from the boundary bucket */
+  for (uint j = tid; j < pc.p; j += 256u) {
+    if (s_write_cursor >= pc.topk) {
+      break;
+    }
+    if (screen_mask[j] == 0u) {
+      float v = out_scan[j].z;
+      if (v > pc.min_viol) {
+        uint b = viol_to_bucket(v);
+        if (b == cutoff_b) {
+          uint pos = atomicAdd(s_write_cursor, 1u);
+          if (pos < pc.topk) {
+            ws_indices[pos] = j;
+          }
+        }
+      }
+    }
+  }
+  barrier();
+
+  if (tid == 0u) {
+    ws_count = min(s_write_cursor, pc.topk);
+  }
+}

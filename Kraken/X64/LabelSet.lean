@@ -64,6 +64,19 @@ def AvxOperation.usedLabels {w} : AvxOperation w → List Label
   | .vmovIn _ _ m => m.usedLabels
   | .vmovOut _ d _ => d.usedLabels
   | .vmovq _ _ | .vzeroupper => []
+  | .vaddsd _ _ m | .vsubsd _ _ m | .vmulsd _ _ m | .vdivsd _ _ m | .vsqrtsd _ _ m
+  | .vfmadd231sd _ _ m | .vucomisd _ m | .vcvttsd2si _ _ m => m.usedLabels
+  | .vcvtsi2sd _ _ _ m => m.usedLabels
+  | .vpand _ _ m | .vpxor _ _ m | .vpcmpeqd _ _ m
+  | .vaddpd _ _ m | .vsubpd _ _ m | .vmulpd _ _ m | .vfmadd231pd _ _ m
+  | .vbroadcastsd _ m | .vunpcklpd _ _ m => m.usedLabels
+  | .vpsrlq _ _ i | .vpsllq _ _ i => i.usedLabels
+  | .vinsertf128 _ _ m i => m.usedLabels ++ i.usedLabels
+  | .vextractf128 d _ i => d.usedLabels ++ i.usedLabels
+  | .vmovupd d m => d.usedLabels ++ m.usedLabels
+  | .vpandq _ _ m | .vpxorq _ _ m => m.usedLabels
+  | .vinsertf64x4 _ _ m i => m.usedLabels ++ i.usedLabels
+  | .vextractf64x4 d _ i => d.usedLabels ++ i.usedLabels
 
 def Instr.usedLabels : Instr → List Label
   | .regular _ _ op => op.usedLabels

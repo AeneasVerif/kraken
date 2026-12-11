@@ -832,13 +832,13 @@ inductive AbiReg (Reg VReg : Type) : Ty → Type where
 @[expose] def Isa.isLegalTy (I : Isa) : Ty → Bool
   | .bool => true
   | .bits n => I.frame.bitWidths.contains n
-  | .float _ => false
+  | .float f => I.vec.isAbiVec (.float f)
   | .pair a b => I.vec.isAbiVec (.pair a b)
 
 @[expose] def Isa.hasBank (I : Isa) : Ty → Bool
   | .bool => true
   | .bits n => I.frame.bitWidths.contains n
-  | .float _ => false
+  | .float f => (I.vec.vecSlotWidth (.float f)).isSome
   | .pair a b => (I.vec.vecSlotWidth (.pair a b)).isSome
 
 @[expose] def Isa.assignSig (I : Isa) :
@@ -847,6 +847,8 @@ inductive AbiReg (Reg VReg : Type) : Ty → Type where
   | .bool :: ts, r :: gs, vs => (I.assignSig ts gs vs).map (.gpr r, ·)
   | .bits n :: ts, r :: gs, vs =>
     if I.frame.bitWidths.contains n then (I.assignSig ts gs vs).map (.gpr r, ·) else none
+  | .float f :: ts, gs, v :: vs =>
+    if I.vec.isAbiVec (.float f) then (I.assignSig ts gs vs).map (.vec v, ·) else none
   | .pair a b :: ts, gs, v :: vs =>
     if I.vec.isAbiVec (.pair a b) then (I.assignSig ts gs vs).map (.vec v, ·) else none
   | _, _, _ => none

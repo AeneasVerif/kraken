@@ -186,6 +186,10 @@ def vecWidth? (I : Isa) : Ty → Option SlotWidth
     match I.vec.vecSlotWidth (.pair a b) with
     | some w => if Nat.ble (Ty.pair a b).size w.bits then some w else none
     | none => none
+  | .float f =>
+    match I.vec.vecSlotWidth (.float f) with
+    | some w => if Nat.ble (Ty.float f).size w.bits then some w else none
+    | none => none
   | _ => none
 
 def isAllocGpr (I : Isa) (saved : List I.Reg) (r : I.Reg) : Bool :=
@@ -206,7 +210,8 @@ def toSymArg (I : Isa) : (t : Ty) → Arg VNat t → Option SymArg
   | .bits n, .imm c => if Nat.ble n 64 then some (.immBits n (c.setWidth 64)) else none
   | .pair a b, .imm c =>
     (vecWidth? I (.pair a b)).map fun w => .immVec w ((toBits (.pair a b) c).setWidth 512)
-  | .float _, .imm _ => none
+  | .float f, .imm c =>
+    (vecWidth? I (.float f)).map fun w => .immVec w ((toBits (.float f) c).setWidth 512)
 
 def symArgWidth (vw : Trie SlotWidth) : SymArg → Option SlotWidth
   | .var x => vw.find? x | .immVec w _ => some w | _ => none

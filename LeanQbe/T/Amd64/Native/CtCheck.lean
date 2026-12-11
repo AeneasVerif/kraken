@@ -48,8 +48,20 @@ extends `opClean` by rejecting `div`/`idiv`, indirect `jmp`/`call`, and non-labe
   | .shlx .. | .shrx .. | .sarx .. | .rorx .. | .jcc ..
   | .ret | .nop _ | .nopalign .. | .prefetch .. => true
 
-/-- Constant-time AVX opcode cleanliness (same as `avxOpClean`: rejects FP `addps`/`subps`). -/
-@[expose] public def ctAvxOpClean {w : AvxWidth} (op : AvxOperation w) : Bool := avxOpClean op
+/-- Constant-time AVX opcode cleanliness: rejects ALL FP instructions (including AVX `f64`). -/
+@[expose] public def ctAvxOpClean {w : AvxWidth} : AvxOperation w → Bool
+  | .vaddsd .. | .vsubsd .. | .vmulsd .. | .vdivsd .. | .vsqrtsd ..
+  | .vfmadd231sd .. | .vucomisd .. | .vcvtsi2sd .. | .vcvttsd2si ..
+  | .vpand .. | .vpxor .. | .vpcmpeqd .. | .vpsrlq .. | .vpsllq ..
+  | .vaddpd .. | .vsubpd .. | .vmulpd .. | .vfmadd231pd ..
+  | .vbroadcastsd .. | .vunpcklpd .. | .vinsertf128 .. | .vextractf128 ..
+  | .vmovupd .. | .vpandq .. | .vpxorq .. | .vinsertf64x4 .. | .vextractf64x4 .. => false
+  | op => avxOpClean op
+
+public theorem ctAvxOpClean_implies_avxOpClean {w : AvxWidth} (op : AvxOperation w)
+    (h : ctAvxOpClean op = true) : avxOpClean op = true := by
+  cases op <;> first | exact h | exact absurd h Bool.false_ne_true
+#assert_std3 ctAvxOpClean_implies_avxOpClean
 
 /-- Constant-time cleanliness for a single x86-64 Kraken directive. -/
 @[expose] public def ctDirClean : X64Dir → Bool
@@ -76,7 +88,7 @@ public theorem ctOpCleanProg_implies_abiClean (prog : List X64Dir)
   | instr ins =>
     cases ins with
     | regular _ _ op => exact ctOpClean_implies_opClean op hclean
-    | avx _ _ _ => exact hclean
+    | avx _ _ op => exact ctAvxOpClean_implies_avxOpClean op hclean
 #assert_std3 ctOpCleanProg_implies_abiClean
 
 /-! ## 2. Whole-Program Decidable Checker & Invariant Inference Helper -/

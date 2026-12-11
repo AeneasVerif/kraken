@@ -331,8 +331,8 @@ private theorem armAssignSig_cons {t : Ty} {ts : List Ty} {loc : AbiReg Reg Empt
             List.not_mem_nil, or_false, decide_eq_true_eq] at hbw
           rcases hbw with rfl | rfl | rfl | rfl <;> decide
         exact ⟨gs', rfl, h', Or.inr ⟨n, rfl, hle⟩⟩
-  | float _ => simp [Isa.assignSig] at h
-  | pair _ _ => cases vs with | nil => simp [Isa.assignSig] at h | cons v _ => exact v.elim
+  | float _ | pair _ _ =>
+    cases vs with | nil => simp [Isa.assignSig] at h | cons v _ => exact v.elim
 
 theorem setArmAbiRegsAt_get_sp (sp0 : BitVec 64) :
     ∀ {ts : List Ty} {locs : Tup (AbiReg Reg Empty) ts} {args : Tup Val ts}

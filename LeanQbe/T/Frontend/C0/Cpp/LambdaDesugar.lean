@@ -513,7 +513,8 @@ private partial def inferPreType (env : LambdaEnv) (e : CppExpr) : Except String
         return QualType.plain CppType.u32
       | "c0_rotl64" | "c0_rotr64" | "c0_clz64" | "c0_ctz64" | "c0_popcnt64"
       | "c0_f64_to_bits" | "c0_f64_to_u64_sat" => return QualType.plain CppType.u64
-      | "c0_bits_to_f64" => return QualType.plain .f64
+      | "c0_bits_to_f64" | "c0_f64_abs" | "c0_f64_sqrt" | "c0_f64_fma"
+      | "c0_f64_min" | "c0_f64_max" => return QualType.plain .f64
       | "c0_prefetch0" | "c0_prefetch1" => return QualType.plain .void
       | _ => pure ()
     if let some clsCanon ← resolveClassInScope env.sym env.curNs env.curUsings fnPath isG then

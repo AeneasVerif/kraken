@@ -448,7 +448,7 @@ theorem Agree_push_bool {G : VCtx} {nv : Nat} {st : SymState T.toIsa} {s : T.mac
     (fun x hx => match hf : st.vecWidths.find? x with
       | none => rfl
       | some w => absurd (hA.vw_lt x w hf) (Nat.not_lt.mpr (Nat.le_of_lt hx)))
-    (fun _ _ _ he => by cases he)
+    (fun _ => by simp [IsVecBankTy])
 
 end Lemmas
 

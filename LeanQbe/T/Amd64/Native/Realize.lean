@@ -228,4 +228,85 @@ and `realizeLinked` additionally requires static `abiClean cert.code = true`). -
   realize_byteSem (realizeLinked_pinned U cert hmax img exports himg hostOf hhost)
     himg.size_lt hnoRel
 
+public theorem x64Avx512_hostNativeSem_eq (hostOf : Int64 → _root_.Host) :
+    x64Avx512Machine.hostNativeSem (X64V2CodeLoaded XedKrakenDecodeRel)
+      (x64Avx512LoadedOk XedKrakenDecodeRel) hostOf = pinnedSem hostOf := by
+  have hcc : ∀ img baseAddr abi ins inBufs scrBufs s ra bound R,
+      ConformingCall x64Avx512Machine img baseAddr abi ins inBufs scrBufs s ra bound R =
+        ConformingCall x64Machine img baseAddr abi ins inBufs scrBufs s ra bound R := by
+    intros; apply propext; constructor <;>
+      (rintro ⟨c1, c2, c3, c4, c5, c6, c7, c8, c9⟩; exact ⟨c1, c2, c3, c4, c5, c6, c7, c8, c9⟩)
+  have hce : ∀ img entry abi domOk bound,
+      HostConfEx x64Avx512Machine img entry abi domOk bound =
+        HostConfEx x64Machine img entry abi domOk bound := by
+    intro img entry abi domOk bound
+    dsimp only [HostConfEx]; simp only [hcc]
+  have hrp : ∀ s ra bound R scrBufs outs Q,
+      ReturnPost x64Avx512Machine s ra bound R scrBufs outs Q =
+        ReturnPost x64Machine s ra bound R scrBufs outs Q := fun _ _ _ _ _ _ _ => rfl
+  dsimp only [pinnedSem, x64V2HostNativeSem, NativeMachine.hostNativeSem]
+  congr 1
+  · funext img entry abi ins obs; simp only [hcc, NativeMachine.toAddr]
+  · funext img entry abi domOk Q; simp only [hcc, hce, hrp, NativeMachine.toAddr]
+
+/-- Host-pinned AVX-512F `Realization` builder from an all-acyclic `LinkedCertScc`. -/
+@[expose] public def realizeAvx512_pinned (U : QbeUnit) {nX maxBound : Nat}
+    (cert : LinkedCertScc x64Target x64Layout x64Avx512LegalTarget x64LabelClean U.mod [] [] nX
+      maxBound [])
+    (hacyc : cert.AllAcyc) (hmax : maxBound ≤ maxNativeStack)
+    (img : CodeImage) (exports : List Sym) (himg : ImageOk img exports)
+    (hostOf : Int64 → _root_.Host) (hhost : HostsImage img cert.code hostOf) :
+    Realization (pinnedSem hostOf) U where
+  image := img
+  exports := exports
+  lift hfn hspec :=
+    x64Avx512_hostNativeSem_eq hostOf ▸
+      (x64Avx512Machine.realize (hLoaded := x64Avx512LoadedOk XedKrakenDecodeRel)
+        U cert hacyc hmax img exports himg hostOf hhost).lift hfn hspec
+
+/-- Host-pinned AVX-512F `Realization` builder from an acyclic `LinkedCert`. -/
+@[expose] public def realizeLinkedAvx512_pinned (U : QbeUnit) {nX maxBound : Nat}
+    (cert : LinkedCert x64Target x64Layout x64Avx512LegalTarget x64LabelClean
+      U.mod [] [] nX maxBound)
+    (hmax : maxBound ≤ maxNativeStack)
+    (img : CodeImage) (exports : List Sym) (himg : ImageOk img exports)
+    (hostOf : Int64 → _root_.Host) (hhost : HostsImage img cert.code hostOf) :
+    Realization (pinnedSem hostOf) U where
+  image := img
+  exports := exports
+  lift hfn hspec :=
+    x64Avx512_hostNativeSem_eq hostOf ▸
+      (x64Avx512Machine.realizeLinked (hLoaded := x64Avx512LoadedOk XedKrakenDecodeRel)
+        U cert hmax img exports himg hostOf hhost).lift hfn hspec
+
+/-- **Host-free AVX-512F x86-64 `Realization` builder** from an all-acyclic `LinkedCertScc`,
+targeting the shared `Amd64.Native.byteSem` semantics. -/
+@[expose] public def realizeAvx512 (U : QbeUnit) {nX maxBound : Nat}
+    (cert : LinkedCertScc x64Target x64Layout x64Avx512LegalTarget x64LabelClean U.mod [] [] nX
+      maxBound [])
+    (hacyc : cert.AllAcyc) (hmax : maxBound ≤ maxNativeStack)
+    (img : CodeImage) (exports : List Sym) (himg : ImageOk img exports)
+    (hostOf : Int64 → _root_.Host) (hhost : HostsImage img cert.code hostOf)
+    (_habi : abiClean cert.code = true)
+    (hnoRel : ∀ base : Int64, base.toUInt64.toNat + img.text.size < 2 ^ 64 →
+      noBareRelLabelProg (hostOf base).prog = true) :
+    Realization byteSem U :=
+  realize_byteSem (realizeAvx512_pinned U cert hacyc hmax img exports himg hostOf hhost)
+    himg.size_lt hnoRel
+
+/-- **Host-free AVX-512F x86-64 `Realization` builder** from an acyclic `LinkedCert`,
+targeting the shared `Amd64.Native.byteSem` semantics. -/
+@[expose] public def realizeLinkedAvx512 (U : QbeUnit) {nX maxBound : Nat}
+    (cert : LinkedCert x64Target x64Layout x64Avx512LegalTarget x64LabelClean
+      U.mod [] [] nX maxBound)
+    (hmax : maxBound ≤ maxNativeStack)
+    (img : CodeImage) (exports : List Sym) (himg : ImageOk img exports)
+    (hostOf : Int64 → _root_.Host) (hhost : HostsImage img cert.code hostOf)
+    (_habi : abiClean cert.code = true)
+    (hnoRel : ∀ base : Int64, base.toUInt64.toNat + img.text.size < 2 ^ 64 →
+      noBareRelLabelProg (hostOf base).prog = true) :
+    Realization byteSem U :=
+  realize_byteSem (realizeLinkedAvx512_pinned U cert hmax img exports himg hostOf hhost)
+    himg.size_lt hnoRel
+
 end LeanQbe.T.Amd64.Native

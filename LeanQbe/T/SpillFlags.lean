@@ -36,10 +36,10 @@ def mkDummyPArgs {I : Isa} (r0 : I.Reg) (v0 : Option I.VReg) (fArg : Nat → Opt
       (match fArg x with | some c => .flag c | none => .gpr r0, ·)
   | .bits _ :: _, (.var _, as) => (mkDummyPArgs r0 v0 fArg immF as).map (.gpr r0, ·)
   | .bits _ :: _, (.imm c, as) => (mkDummyPArgs r0 v0 fArg immF as).map (.imm c, ·)
-  | .pair _ _ :: _, (.var _, as) =>
+  | .pair _ _ :: _, (.var _, as) | .float _ :: _, (.var _, as) =>
     v0.bind fun v => (mkDummyPArgs r0 v0 fArg immF as).map (.vec v, ·)
-  | .pair _ _ :: _, (.imm c, as) => (mkDummyPArgs r0 v0 fArg immF as).map (.imm c, ·)
-  | .float _ :: _, _ => none
+  | .pair _ _ :: _, (.imm c, as) | .float _ :: _, (.imm c, as) =>
+    (mkDummyPArgs r0 v0 fArg immF as).map (.imm c, ·)
 
 def mkDummyPDsts {I : Isa} (r0 r1 : I.Reg) (v0 v1 : Option I.VReg)
     (fDst : Nat → Option I.Cond) (nv0 : Nat) :
@@ -49,9 +49,8 @@ def mkDummyPDsts {I : Isa} (r0 r1 : I.Reg) (v0 v1 : Option I.VReg)
     (mkDummyPDsts r0 r1 v0 v1 fDst (nv0 + 1) ts).map
       (match fDst nv0 with | some c => .flag c | none => .gpr r0, ·)
   | .bits _ :: ts => (mkDummyPDsts r1 r0 v0 v1 fDst (nv0 + 1) ts).map (.gpr r0, ·)
-  | .pair _ _ :: ts => v0.bind fun v =>
+  | .pair _ _ :: ts | .float _ :: ts => v0.bind fun v =>
     (mkDummyPDsts r0 r1 v1 v0 fDst (nv0 + 1) ts).map (.vec v, ·)
-  | .float _ :: _ => none
 
 def probeOpLen (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (fArg fDst : Nat → Option I.Cond)
     (immF : Option I.Cond) (nv0 : Nat) {ts : List Ty} (op : Op VNat ts)

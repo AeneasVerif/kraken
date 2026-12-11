@@ -122,6 +122,25 @@ private def scrubAvx {w : AvxWidth} (fn : Sym) (nonLocal : HashSet Sym) :
   | .vinserti64x4 d s1 s2 c => .vinserti64x4 (sa d) (sa s1) (scrubAvxRM fn nonLocal s2) (kc c)
   | .vprord d s c => .vprord (sa d) (sa s) (kc c) | .vpsrld d s c => .vpsrld (sa d) (sa s) (kc c)
   | .vpternlogd d s1 s2 c => .vpternlogd (sa d) (sa s1) (sa s2) (kc c)
+  | .vaddsd d s1 s2 => .vaddsd d s1 (sa s2) | .vsubsd d s1 s2 => .vsubsd d s1 (sa s2)
+  | .vmulsd d s1 s2 => .vmulsd d s1 (sa s2) | .vdivsd d s1 s2 => .vdivsd d s1 (sa s2)
+  | .vsqrtsd d s1 s2 => .vsqrtsd d s1 (sa s2) | .vfmadd231sd d s1 s2 => .vfmadd231sd d s1 (sa s2)
+  | .vucomisd s1 s2 => .vucomisd s1 (sa s2)
+  | .vcvtsi2sd n d s1 s2 => .vcvtsi2sd n d s1 (scrubRM fn nonLocal s2)
+  | .vcvttsd2si n d s => .vcvttsd2si n d (sa s)
+  | .vpand d s1 s2 => .vpand d s1 (sa s2) | .vpxor d s1 s2 => .vpxor d s1 (sa s2)
+  | .vpcmpeqd d s1 s2 => .vpcmpeqd d s1 (sa s2)
+  | .vpsrlq d s c => .vpsrlq d s (kc c) | .vpsllq d s c => .vpsllq d s (kc c)
+  | .vaddpd d s1 s2 => .vaddpd d s1 (sa s2) | .vsubpd d s1 s2 => .vsubpd d s1 (sa s2)
+  | .vmulpd d s1 s2 => .vmulpd d s1 (sa s2) | .vfmadd231pd d s1 s2 => .vfmadd231pd d s1 (sa s2)
+  | .vbroadcastsd d s => .vbroadcastsd d (scrubAvxRM fn nonLocal s)
+  | .vunpcklpd d s1 s2 => .vunpcklpd d s1 (sa s2)
+  | .vinsertf128 d s1 s2 c => .vinsertf128 d s1 (scrubAvxRM fn nonLocal s2) (kc c)
+  | .vextractf128 d s c => .vextractf128 (scrubAvxRM fn nonLocal d) s (kc c)
+  | .vmovupd d s => .vmovupd (sa d) (sa s)
+  | .vpandq d s1 s2 => .vpandq d s1 (sa s2) | .vpxorq d s1 s2 => .vpxorq d s1 (sa s2)
+  | .vinsertf64x4 d s1 s2 c => .vinsertf64x4 d s1 (scrubAvxRM fn nonLocal s2) (kc c)
+  | .vextractf64x4 d s c => .vextractf64x4 (scrubAvxRM fn nonLocal d) s (kc c)
   | op => op
 
 private def scrubDir (fn : Sym) (nonLocal : HashSet Sym) : Directive → Directive
@@ -187,9 +206,24 @@ private def isNonLeafOrFrameDir : Directive → Bool
   | .instr (.regular _ _ (.mov d op)) =>
     rmUsesRsp d || match op with | .regOrMem rm => rmUsesRsp rm | .imm _ => false
   | .instr (.avx _ _ (.vmovdqu32 d s)) | .instr (.avx _ _ (.vmovdqu d s))
-  | .instr (.avx _ _ (.vmovups d s)) => avxRmUsesRsp d || avxRmUsesRsp s
+  | .instr (.avx _ _ (.vmovups d s)) | .instr (.avx _ _ (.vmovupd d s)) =>
+    avxRmUsesRsp d || avxRmUsesRsp s
   | .instr (.avx _ _ (.vmovIn _ _ s)) => rmUsesRsp s
   | .instr (.avx _ _ (.vmovOut _ d _)) => rmUsesRsp d
+  | .instr (.avx _ _ (.vaddsd _ _ s)) | .instr (.avx _ _ (.vsubsd _ _ s))
+  | .instr (.avx _ _ (.vmulsd _ _ s)) | .instr (.avx _ _ (.vdivsd _ _ s))
+  | .instr (.avx _ _ (.vsqrtsd _ _ s)) | .instr (.avx _ _ (.vfmadd231sd _ _ s))
+  | .instr (.avx _ _ (.vucomisd _ s)) | .instr (.avx _ _ (.vcvttsd2si _ _ s)) => avxRmUsesRsp s
+  | .instr (.avx _ _ (.vcvtsi2sd _ _ _ s)) => rmUsesRsp s
+  | .instr (.avx _ _ (.vpand _ _ s)) | .instr (.avx _ _ (.vpxor _ _ s))
+  | .instr (.avx _ _ (.vpcmpeqd _ _ s)) | .instr (.avx _ _ (.vaddpd _ _ s))
+  | .instr (.avx _ _ (.vsubpd _ _ s)) | .instr (.avx _ _ (.vmulpd _ _ s))
+  | .instr (.avx _ _ (.vfmadd231pd _ _ s)) | .instr (.avx _ _ (.vunpcklpd _ _ s)) => avxRmUsesRsp s
+  | .instr (.avx _ _ (.vbroadcastsd _ s)) | .instr (.avx _ _ (.vinsertf128 _ _ s _))
+  | .instr (.avx _ _ (.vextractf128 s _ _))
+  | .instr (.avx _ _ (.vpandq _ _ s)) | .instr (.avx _ _ (.vpxorq _ _ s))
+  | .instr (.avx _ _ (.vinsertf64x4 _ _ s _))
+  | .instr (.avx _ _ (.vextractf64x4 s _ _)) => avxRmUsesRsp s
   | _ => false
 
 private def inferFnFrame (fn : Sym) (_nonLocal : HashSet Sym) (body : List Directive) :
