@@ -13,6 +13,7 @@ public import LeanQbe.T.Examples.Cec.ShardCoverNative.Cert
 public import LeanQbe.T.Examples.Cec.MulCutNative.Cert
 public import LeanQbe.T.Examples.Cec.Netlist.RMapBijectivity
 public import LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge
+public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.SiliconMiterBao1x
 public import LeanQbe.T.Examples.Native.CecProc
 public import LeanQbe.T.Examples.Quartz.Backend.FastEncode
 public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.Cert

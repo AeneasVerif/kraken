@@ -780,6 +780,7 @@ public import LeanQbe.T.Examples.Cec.Ref.Miter
 public import LeanQbe.T.Examples.Cec.Ref.NvPayloads
 public import LeanQbe.T.Examples.Cec.Ref.Wire
 public import LeanQbe.T.Examples.Cec.Seq.AigGrind
+public import LeanQbe.T.Examples.Cec.Seq.AigToBvp1
 public import LeanQbe.T.Examples.Cec.Seq.Aiger
 public import LeanQbe.T.Examples.Cec.Seq.Aiger19
 public import LeanQbe.T.Examples.Cec.Seq.Aiger19Arisca
@@ -1537,6 +1538,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts.Codec
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts.Soc
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts.VexComb
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts.VexSeq
+public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.SiliconMiterBao1x
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.StdCells51
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.StdCellsSeq
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.WholeChipAlign
