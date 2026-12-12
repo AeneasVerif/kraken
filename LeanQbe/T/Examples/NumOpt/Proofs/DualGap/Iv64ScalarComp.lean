@@ -486,8 +486,8 @@ private theorem norm_dot_err_hi_ub {a2 inv1mcHi ctHi etaN sum1 a2Hi caHi ctCa er
       2 * f64ValRat ctHi * Ca + 16 * f64ValRat ctHi * pow2Z (-537) := by
     have h1 : (1 + 4 * u64) * (1 + 4 * u64) ≤ (4 : Rat) / 3 := by grind
     have hm := Rat.mul_le_mul_of_nonneg_right h1
-      (Rat.mul_nonneg hctNN (by have :=
-        pow2Z_pos (-537); grind : 0 ≤ (3 / 2) * Ca + 8 * pow2Z (-537)))
+      (Rat.mul_nonneg hctNN (by
+        have := pow2Z_pos (-537); grind : 0 ≤ (3 / 2) * Ca + 8 * pow2Z (-537)))
     have h12 : 0 ≤ f64ValRat ctHi * pow2Z (-537) :=
       Rat.mul_nonneg hctNN (Rat.le_of_lt (pow2Z_pos (-537)))
     have hassoc : (1 + 4 * u64) * ((1 + 4 * u64) *

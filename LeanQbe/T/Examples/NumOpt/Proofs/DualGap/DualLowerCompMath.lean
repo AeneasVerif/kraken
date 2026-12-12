@@ -272,8 +272,8 @@ public theorem grpComp_scalar_chain {n : Nat} {M_rHat : Rat} {tauHi : BitVec 64}
   have h33p := pow2Z_pos (-33)
   refine ⟨by rw [rat_abs_eq, ite_eq_left (Rat.mul_nonneg Rat.natCast_nonneg (Rat.le_of_lt u64_pos))]
              exact Rat.le_trans hnu33 (pow2Z_le_of_le (by omega)),
-          by rw [rat_abs_eq, ite_eq_left (Rat.mul_nonneg Rat.natCast_nonneg (by have :=
-            eta64_pos; grind))]
+          by rw [rat_abs_eq, ite_eq_left (Rat.mul_nonneg Rat.natCast_nonneg
+            (by have := eta64_pos; grind))]
              exact Rat.le_trans hne1054 (pow2Z_le_of_le (by omega)),
           fun nuHi hnuGe hnuLe => ?_⟩
   rw [rat_abs_eq, ite_eq_left (Rat.mul_nonneg Rat.natCast_nonneg (Rat.le_of_lt u64_pos))] at hnuLe
@@ -310,8 +310,8 @@ public theorem grpComp_scalar_chain {n : Nat} {M_rHat : Rat} {tauHi : BitVec 64}
     by rw [rat_abs_eq, ite_eq_left (Rat.mul_nonneg hcNN htauNN)]
        exact Rat.le_trans hctProd (pow2Z_le_of_le (by omega)),
     fun nEtaHi hneGe hneLe => ?_⟩
-  rw [rat_abs_eq, ite_eq_left (Rat.mul_nonneg Rat.natCast_nonneg (by have :=
-    eta64_pos; grind))] at hneLe
+  rw [rat_abs_eq, ite_eq_left (Rat.mul_nonneg Rat.natCast_nonneg
+    (by have := eta64_pos; grind))] at hneLe
   have hneNN : 0 ≤ f64ValRat nEtaHi :=
     Rat.le_trans (Rat.mul_nonneg Rat.natCast_nonneg (by have := eta64_pos; grind)) hneGe
   have hmNE1 := Rat.mul_le_mul_of_nonneg_right hu4

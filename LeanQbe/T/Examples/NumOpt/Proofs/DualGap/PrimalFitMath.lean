@@ -368,8 +368,8 @@ public theorem puFit_rVec_aVec_bounds {P : UnifiedProb}
       have hP16 : Pabs ≤ (17 / 16) * R.M_r + (P.p : Rat) * eta64 := by
         have := Rat.mul_le_mul_of_nonneg_right huSmall hMr0; grind
       have hm2 := Rat.mul_le_mul_of_nonneg_left hP16
-        (Rat.mul_nonneg (by have :=
-          Rat.natCast_nonneg (a := P.p); grind : 0 ≤ (5 / 4) * ((P.p : Rat) + 1))
+        (Rat.mul_nonneg (by
+          have := Rat.natCast_nonneg (a := P.p); grind : 0 ≤ (5 / 4) * ((P.p : Rat) + 1))
           (Rat.le_of_lt u64_pos))
       have hpuSmall : (5 / 4) * ((P.p : Rat) + 1) * u64 ≤ (1 : Rat) / 4 := by
         have hp21 : ((P.p : Rat) + 1) * u64 ≤ pow2Z (-32) := by
@@ -486,8 +486,8 @@ public theorem puFit_rVec_aVec_bounds {P : UnifiedProb}
         (Rat.mul_nonneg hMr0 (Rat.mul_nonneg (by have := Rat.natCast_nonneg (a := P.p); grind :
           0 ≤ 2 * (P.p : Rat)) (Rat.le_of_lt eta64_pos)))
       have hmB := Rat.mul_le_mul_of_nonneg_right hpe1
-        (Rat.mul_nonneg (by have :=
-          Rat.natCast_nonneg (a := P.p); grind : 0 ≤ 2 * ((P.p : Rat) + 1))
+        (Rat.mul_nonneg (by
+          have := Rat.natCast_nonneg (a := P.p); grind : 0 ≤ 2 * ((P.p : Rat) + 1))
           (Rat.le_of_lt eta64_pos))
       have hp1R : (0 : Rat) ≤ (P.p : Rat) + 1 := by have := Rat.natCast_nonneg (a := P.p); grind
       have hMrSq0 := ratSq_nonneg R.M_r

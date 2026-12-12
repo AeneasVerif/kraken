@@ -897,7 +897,7 @@ public theorem bwen_half_conj_hi_comp_wp (Γ : Env)
                                       rw [hgt] at hfl; cases hfl
                                   · tactic =>
                                       exact False.elim
-                                      (not_iv_is_finite_false h2rF (by assumption))⟩
+                                        (not_iv_is_finite_false h2rF (by assumption))⟩
                       clear hJ
                       sym =>
                         fsteps_nogrp
@@ -1631,7 +1631,7 @@ public theorem bwen_coord_conj_hi_p_comp_wp (Γ : Env)
                                           have hm := Rat.mul_le_mul_of_nonneg_right hle hy; grind
                                     · tactic =>
                                         exact False.elim
-                                        (not_iv_is_finite_false hpsiF (by assumption))⟩
+                                          (not_iv_is_finite_false hpsiF (by assumption))⟩
                         clear hJ
                         sym =>
                           fsteps_nogrp

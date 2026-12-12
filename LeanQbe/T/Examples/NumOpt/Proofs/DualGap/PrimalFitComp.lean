@@ -233,8 +233,8 @@ private theorem pu_fit_zero_comp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               ∀ i : Fin P.n, i.val < zi.toNat → rVec i = 0)
             (fun _ _ _ ⟨hmB, hB⟩ => by subst hmB; sym => fsteps; tactic => exact hB)
             (fun _ _ (zi, ()) mL _ ihz ⟨hmL, hziLe, hziInv⟩ => ?_)
-            (fun _ _ _ _ => by sym => fsteps; tactic =>
-              exact ⟨rfl, Nat.zero_le _, fun _ h => by simp at h⟩)
+            (fun _ _ _ _ => by
+              sym => fsteps; tactic => exact ⟨rfl, Nat.zero_le _, fun _ h => by simp at h⟩)
           subst hmL
           sym =>
             fsteps_nogrp
@@ -419,7 +419,8 @@ private theorem puFit_nnz_cs_lo {P : UnifiedProb} {loVal hiVal : RVec P.p}
   have hRowAll : ∀ i : Fin P.n,
       0 ≤ aVec i ∧ (B.res β i).abs ≤
         (rVec i).abs + (f64ValRat coeffHi * aVec i + f64ValRat etaTermHi) := fun i => by
-    have hR := primalResRowState_rump_vec_err hnnz1 hnnzM
+    have hR := primalResRowState_rump_vec_err hnnz1
+      (by have : bwenMaxDim = 1048576 := rfl; omega)
       (primalResRowState_at_full hOutState i) hCoeffs
       (hEntFin i).1 (hEntFin i).2 hcoeffF hetaTF
     exact ⟨hR.1, hR.2.2.2⟩
@@ -770,13 +771,14 @@ private theorem pu_fit_nnz_comp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                                     fun r2Fin hr2FinF hr2FinGe hr2FinLe => ?_⟩)
                                               have hr2FinUb := hCS6 r2Fin hr2FinGe hr2FinLe
                                               clear hCS6
-                                              have hr2FinLo := puFit_nnz_cs_lo hnnz1 (by omega)
-                                                hOutState hCoeffs
-                                                (fun i => ⟨(hEntAll i).1, (hEntAll i).2.2.1⟩)
-                                                hcoeffF hetaTF hcNN heTNN hr2BaseLo ha2HiLo
-                                                hrNormNN hrNormSq haNormNN haNormSq
-                                                hsqrtNNN hsqrtNSq hcaGe hsnGe herrGe hrErrGe
-                                                hcrossGe herr2Ge hceGe hr2FinGe
+                                              have hr2FinLo : normSq (B.res β) ≤ f64ValRat r2Fin :=
+                                                puFit_nnz_cs_lo hnnz1 (by omega)
+                                                  hOutState hCoeffs
+                                                  (fun i => ⟨(hEntAll i).1, (hEntAll i).2.2.1⟩)
+                                                  hcoeffF hetaTF hcNN heTNN hr2BaseLo ha2HiLo
+                                                  hrNormNN hrNormSq haNormNN haNormSq
+                                                  hsqrtNNN hsqrtNSq hcaGe hsnGe herrGe hrErrGe
+                                                  hcrossGe herr2Ge hceGe hr2FinGe
                                               sym =>
                                                 fsteps
                                                 tactic =>
@@ -1043,10 +1045,10 @@ public theorem pu_fit_comp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                                     (fun r2_hi mJ h => hJr2 (r2_hi, ()) mJ h))
                                     · tactic =>
                                         exact False.elim
-                                        (not_iv_is_finite_false hetaNF (by assumption))
+                                          (not_iv_is_finite_false hetaNF (by assumption))
                                     · tactic =>
                                         exact False.elim
-                                        (not_iv_is_finite_false hinvF (by assumption))
+                                          (not_iv_is_finite_false hinvF (by assumption))
                               · tactic =>
                                   have hgt := (fcmpLeaf_gt_zero_iff homcF).mpr (by grind)
                                   have hfl : fcmpLeaf .gt .d oneMcLo 0#64 = false := (by assumption)

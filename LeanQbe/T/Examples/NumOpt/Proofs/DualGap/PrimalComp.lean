@@ -69,8 +69,9 @@ private theorem lane_splatV4 (x : BitVec 64) (l : Fin 4) :
 private theorem lane_splatV8 (x : BitVec 64) (l : Fin 8) :
     lane 3 ((((x, x), (x, x)), ((x, x), (x, x))) : Val (Ty.vec 3 f64)) l.val = x := by
   rcases l with ⟨l, hl⟩
-  match l, hl with | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ => rfl | _ + 8, hl =>
-    omega
+  match l, hl with
+  | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ => rfl
+  | _ + 8, hl => omega
 
 set_option framecalc.normIdx true in
 set_option maxHeartbeats 400000 in
@@ -110,8 +111,8 @@ private theorem pu_col_tier1_comp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           ∃ rW aW : List (BitVec 64), PrimalResColComp P β M_y M_X M_β j nnz k.toNat rW aW ∧
             (array64 xjPtr xjWs ⋆ array64 work2nPtr rW ⋆ array64 aPtr aW ⋆ R_in) m3a)
         (fun (k, ()) => n16 - k.toNat)
-        (fun J3a hJ3a => by sym => fsteps; tactic =>
-          exact ⟨Nat.zero_le _, rfl, rWs3, aWs3, hCol0, hmIn0⟩)
+        (fun J3a hJ3a => by
+          sym => fsteps; tactic => exact ⟨Nat.zero_le _, rfl, rWs3, aWs3, hCol0, hmIn0⟩)
         (fun J3a (k, ()) m3a hinv3a ih3a => ?_)
       clear hmIn0
       rcases hinv3a with ⟨hkLe, hkMod16, rW, aW, hCol, hm3a⟩
@@ -148,8 +149,8 @@ private theorem pu_col_tier1_comp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 ∃ rW aW : List (BitVec 64), PrimalResColComp P β M_y M_X M_β j nnz k.toNat rW aW ∧
                   (array64 xjPtr xjWs ⋆ array64 work2nPtr rW ⋆ array64 aPtr aW ⋆ R_in) m3b)
               (fun (k, ()) => n8 - k.toNat)
-              (fun J3b hJ3b => by sym => fsteps; tactic =>
-                exact ⟨by omega, by omega, rW, aW, hCol, hm3a⟩)
+              (fun J3b hJ3b => by
+                sym => fsteps; tactic => exact ⟨by omega, by omega, rW, aW, hCol, hm3a⟩)
               (fun J3b (k, ()) m3b hinv3b ih3b => ?_)
             clear hm3a
             rcases hinv3b with ⟨hkLe2, hkMod8, rW2, aW2, hCol2, hm3b⟩
@@ -214,8 +215,8 @@ private theorem pu_col_tier2_comp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           ∃ rW aW : List (BitVec 64), PrimalResColComp P β M_y M_X M_β j nnz k.toNat rW aW ∧
             (array64 xjPtr xjWs ⋆ array64 work2nPtr rW ⋆ array64 aPtr aW ⋆ R_in) m3a)
         (fun (k, ()) => n8 - k.toNat)
-        (fun J3a hJ3a => by sym => fsteps; tactic =>
-          exact ⟨Nat.zero_le _, rfl, rWs3, aWs3, hCol0, hmIn0⟩)
+        (fun J3a hJ3a => by
+          sym => fsteps; tactic => exact ⟨Nat.zero_le _, rfl, rWs3, aWs3, hCol0, hmIn0⟩)
         (fun J3a (k, ()) m3a hinv3a ih3a => ?_)
       clear hmIn0
       rcases hinv3a with ⟨hkLe, hkMod8, rW, aW, hCol, hm3a⟩
@@ -252,8 +253,8 @@ private theorem pu_col_tier2_comp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 ∃ rW aW : List (BitVec 64), PrimalResColComp P β M_y M_X M_β j nnz k.toNat rW aW ∧
                   (array64 xjPtr xjWs ⋆ array64 work2nPtr rW ⋆ array64 aPtr aW ⋆ R_in) m3b)
               (fun (k, ()) => n4 - k.toNat)
-              (fun J3b hJ3b => by sym => fsteps; tactic =>
-                exact ⟨by omega, by omega, rW, aW, hCol, hm3a⟩)
+              (fun J3b hJ3b => by
+                sym => fsteps; tactic => exact ⟨by omega, by omega, rW, aW, hCol, hm3a⟩)
               (fun J3b (k, ()) m3b hinv3b ih3b => ?_)
             clear hm3a
             rcases hinv3b with ⟨hkLe2, hkMod4, rW2, aW2, hCol2, hm3b⟩
@@ -316,8 +317,8 @@ private theorem pu_col_tier3_comp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           ∃ rW aW : List (BitVec 64), PrimalResColComp P β M_y M_X M_β j nnz k.toNat rW aW ∧
             (array64 xjPtr xjWs ⋆ array64 work2nPtr rW ⋆ array64 aPtr aW ⋆ R_in) m3a)
         (fun (k, ()) => n4 - k.toNat)
-        (fun J3a hJ3a => by sym => fsteps; tactic =>
-          exact ⟨Nat.zero_le _, rfl, rWs3, aWs3, hCol0, hmIn0⟩)
+        (fun J3a hJ3a => by
+          sym => fsteps; tactic => exact ⟨Nat.zero_le _, rfl, rWs3, aWs3, hCol0, hmIn0⟩)
         (fun J3a (k, ()) m3a hinv3a ih3a => ?_)
       clear hmIn0
       rcases hinv3a with ⟨hkLe, hkMod4, rW, aW, hCol, hm3a⟩
@@ -535,8 +536,8 @@ private theorem pu_res_comp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                           (array64 xjPtr xjWs ⋆ array64 work2nPtr rWt ⋆ array64 aPtr aWt ⋆
                             R_in) m3b)
                         (fun (kt, ()) => P.n - kt.toNat)
-                        (fun J3b hJ3b => by sym => fsteps; tactic =>
-                          exact ⟨hk0Le, rW0, aW0, hCol0, hm0⟩)
+                        (fun J3b hJ3b => by
+                          sym => fsteps; tactic => exact ⟨hk0Le, rW0, aW0, hCol0, hm0⟩)
                         (fun J3b (kt, ()) m3b hinv3b ih3b => ?_)
                       clear hm0
                       rcases hinv3b with ⟨hktLe, rWt, aWt, hColT, hm3b⟩
@@ -594,8 +595,8 @@ private theorem pu_res_comp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                             rW aW →
                           (array64 xjPtr xjWs ⋆ array64 work2nPtr rW ⋆ array64 aPtr aW ⋆ R_in) m' →
                           J (k, ()) m' := fun k0 rW0 aW0 m0 hk0 hCol0 hm0 =>
-                        hJ (k0, ()) m0 <| by sym => fsteps; tactic =>
-                          exact hJtail k0 rW0 aW0 m0 hk0 hCol0 hm0
+                        hJ (k0, ()) m0 <| by
+                          sym => fsteps; tactic => exact hJtail k0 rW0 aW0 m0 hk0 hCol0 hm0
                       clear hJ
                       sym =>
                         fsteps_nogrp

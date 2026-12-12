@@ -1163,14 +1163,33 @@ private theorem dotComp_4lane_step {as bs : List (BitVec 64)} {n n4 : Nat} {A B 
       f64IsFinite (bs.getD idx.val 0#64) = true ∧ (f64ValRat (bs.getD idx.val 0#64)).abs ≤ B)
     (hiLt : i.toNat < n4) (hn4_eq : n4 = n - n % 4)
     (hinv : dotComp4Inv as bs n4 A B s0 s1 s2 s3 a0 a1 a2 a3 i)
-    (hp0 : p0 = f64Mul (as.getD i.toNat 0#64) (bs.getD i.toNat 0#64))
-    (hp1 : p1 = f64Mul (as.getD (i.toNat + 1) 0#64) (bs.getD (i.toNat + 1) 0#64))
-    (hp2 : p2 = f64Mul (as.getD (i.toNat + 2) 0#64) (bs.getD (i.toNat + 2) 0#64))
-    (hp3 : p3 = f64Mul (as.getD (i.toNat + 3) 0#64) (bs.getD (i.toNat + 3) 0#64))
-    (hs0' : s0' = f64Add s0 p0) (hs1' : s1' = f64Add s1 p1)
-    (hs2' : s2' = f64Add s2 p2) (hs3' : s3' = f64Add s3 p3)
-    (ha0' : a0' = f64Add a0 (p0 &&& ivAbsMask)) (ha1' : a1' = f64Add a1 (p1 &&& ivAbsMask))
-    (ha2' : a2' = f64Add a2 (p2 &&& ivAbsMask)) (ha3' : a3' = f64Add a3 (p3 &&& ivAbsMask)) :
+    (hp0 : floatResultRel .d (UnpackedFloat.mul .binary64
+      (unpackFloat .d (as.getD i.toNat 0#64)) (unpackFloat .d (bs.getD i.toNat 0#64))) p0)
+    (hp1 : floatResultRel .d (UnpackedFloat.mul .binary64
+      (unpackFloat .d (as.getD (i.toNat + 1) 0#64))
+      (unpackFloat .d (bs.getD (i.toNat + 1) 0#64))) p1)
+    (hp2 : floatResultRel .d (UnpackedFloat.mul .binary64
+      (unpackFloat .d (as.getD (i.toNat + 2) 0#64))
+      (unpackFloat .d (bs.getD (i.toNat + 2) 0#64))) p2)
+    (hp3 : floatResultRel .d (UnpackedFloat.mul .binary64
+      (unpackFloat .d (as.getD (i.toNat + 3) 0#64))
+      (unpackFloat .d (bs.getD (i.toNat + 3) 0#64))) p3)
+    (hs0' : floatResultRel .d (UnpackedFloat.add .binary64
+      (unpackFloat .d s0) (unpackFloat .d p0)) s0')
+    (hs1' : floatResultRel .d (UnpackedFloat.add .binary64
+      (unpackFloat .d s1) (unpackFloat .d p1)) s1')
+    (hs2' : floatResultRel .d (UnpackedFloat.add .binary64
+      (unpackFloat .d s2) (unpackFloat .d p2)) s2')
+    (hs3' : floatResultRel .d (UnpackedFloat.add .binary64
+      (unpackFloat .d s3) (unpackFloat .d p3)) s3')
+    (ha0' : floatResultRel .d (UnpackedFloat.add .binary64
+      (unpackFloat .d a0) (unpackFloat .d (p0 &&& ivAbsMask))) a0')
+    (ha1' : floatResultRel .d (UnpackedFloat.add .binary64
+      (unpackFloat .d a1) (unpackFloat .d (p1 &&& ivAbsMask))) a1')
+    (ha2' : floatResultRel .d (UnpackedFloat.add .binary64
+      (unpackFloat .d a2) (unpackFloat .d (p2 &&& ivAbsMask))) a2')
+    (ha3' : floatResultRel .d (UnpackedFloat.add .binary64
+      (unpackFloat .d a3) (unpackFloat .d (p3 &&& ivAbsMask))) a3') :
     dotComp4Inv as bs n4 A B s0' s1' s2' s3' a0' a1' a2' a3' (i + (4 : BitVec 64)) := by
   rcases hinv with ⟨hiLe, hiMod4, hs0F, hs1F, hs2F, hs3F, ha0F, ha1F, ha2F, ha3F, hlanes⟩
   have hMaxDim : bwenMaxDim = 1048576 := rfl
@@ -1218,8 +1237,18 @@ private theorem dotComp_4lane_combine {as bs : List (BitVec 64)} {n n4 : Nat} {A
     (hnM : n ≤ bwenMaxDim) (hA0 : 0 ≤ A) (hB0 : 0 ≤ B) (hSbd : (n : Rat) * A * B ≤ pow2Z 870)
     (hiEq : i.toNat = n4) (hn4_eq : n4 = n - n % 4)
     (hinv : dotComp4Inv as bs n4 A B s0 s1 s2 s3 a0 a1 a2 a3 i)
-    (hs01 : s01 = f64Add s0 s1) (hs23 : s23 = f64Add s2 s3) (hs : s = f64Add s01 s23)
-    (ha01 : a01 = f64Add a0 a1) (ha23 : a23 = f64Add a2 a3) (ha : abs_s = f64Add a01 a23) :
+    (hs01 : floatResultRel .d (UnpackedFloat.add .binary64
+      (unpackFloat .d s0) (unpackFloat .d s1)) s01)
+    (hs23 : floatResultRel .d (UnpackedFloat.add .binary64
+      (unpackFloat .d s2) (unpackFloat .d s3)) s23)
+    (hs : floatResultRel .d (UnpackedFloat.add .binary64
+      (unpackFloat .d s01) (unpackFloat .d s23)) s)
+    (ha01 : floatResultRel .d (UnpackedFloat.add .binary64
+      (unpackFloat .d a0) (unpackFloat .d a1)) a01)
+    (ha23 : floatResultRel .d (UnpackedFloat.add .binary64
+      (unpackFloat .d a2) (unpackFloat .d a3)) a23)
+    (ha : floatResultRel .d (UnpackedFloat.add .binary64
+      (unpackFloat .d a01) (unpackFloat .d a23)) abs_s) :
     dotCompTailInv as bs n A B s abs_s i := by
   rcases hinv with ⟨hiLe, hiMod4, hs0F, hs1F, hs2F, hs3F, ha0F, ha1F, ha2F, ha3F, hlanes⟩
   by_cases hq0 : i.toNat / 4 = 0
@@ -1536,8 +1565,9 @@ public theorem iv_dot_f64_comp_wp (Γ : Env)
                                                       have := Rat.mul_nonneg hcoeffNN habsNN
                                                       have := Rat.mul_nonneg
                                                         (Rat.natCast_nonneg (a := n.toNat))
-                                                        (by have :=
-                                                          eta64_pos; grind : 0 ≤ 2 * eta64)
+                                                        (by
+                                                          have := eta64_pos
+                                                          grind : 0 ≤ 2 * eta64)
                                                       grind
                                                     have herrArgAbs :=
                                                       dotComp_rump_err_abs hu4 he4 hne

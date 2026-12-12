@@ -379,16 +379,17 @@ private theorem checkCert_sub_950 {n p : Nat} {B : BwenProblem n p} (R : BwenBox
       have hb : finSum (fun i : Fin n => (B.y i * θ i).abs) ≤ finSum (fun _ : Fin n =>
         R.M_y * R.M_rHat) := by
         refine finSum_le fun i =>
-          by rw [rat_abs_mul]; exact rat_mul_le_mul (rat_abs_nonneg _) (rat_abs_nonneg _) (R.hy i)
-          (hθBd i)
+          by
+            rw [rat_abs_mul]
+            exact rat_mul_le_mul (rat_abs_nonneg _) (rat_abs_nonneg _) (R.hy i) (hθBd i)
       rw [finSum_const] at hb
       have hmul : (n : Rat) * (R.M_y * R.M_rHat) = (n : Rat) * R.M_y * R.M_rHat := by grind
       grind
     have hNorm : normSq θ ≤ (n : Rat) * ratSq R.M_rHat := by
       unfold normSq; rw [← finSum_const (n := n)]
       refine finSum_le fun i =>
-        rat_sq_le_sq_of_abs_le (by rw [rat_abs_eq R.M_rHat,
-        ite_eq_left R.M_rHat_nonneg]; exact hθBd i)
+        rat_sq_le_sq_of_abs_le
+          (by rw [rat_abs_eq R.M_rHat, ite_eq_left R.M_rHat_nonneg]; exact hθBd i)
     have hConj : (finSum (fun c : Fin p => B.conjCoord c (B.xtVec θ c))).abs ≤ R.M_conj := by
       have ha := finSum_abs_le_l1 (fun c : Fin p => B.conjCoord c (B.xtVec θ c))
       unfold l1Norm at ha
@@ -404,8 +405,9 @@ private theorem checkCert_sub_950 {n p : Nat} {B : BwenProblem n p} (R : BwenBox
           have h2 : finSum (fun i : Fin n => (B.X i c * θ i).abs) ≤
               finSum (fun _ : Fin n => R.M_X * R.M_rHat) :=
             finSum_le fun i =>
-              by rw [rat_abs_mul]; exact rat_mul_le_mul (rat_abs_nonneg _) (rat_abs_nonneg _)
-              (R.hX i c) (hθBd i)
+              by
+                rw [rat_abs_mul]
+                exact rat_mul_le_mul (rat_abs_nonneg _) (rat_abs_nonneg _) (R.hX i c) (hθBd i)
           rw [finSum_const] at h2
           have hmul : (n : Rat) * (R.M_X * R.M_rHat) = (n : Rat) * R.M_X * R.M_rHat := by grind
           grind
@@ -556,8 +558,8 @@ private theorem checkCert_sub_950 {n p : Nat} {B : BwenProblem n p} (R : BwenBox
           have hle := pow2Z_le_of_le (show (424 : Int) ≤ 622 by omega); have := pow2Z_pos 422; grind
         have hA := Rat.mul_le_mul_of_nonneg_right hnnU (Rat.mul_nonneg R.hMX R.M_rHat_nonneg)
         have hB := Rat.mul_le_mul_of_nonneg_right hnnU
-          (Rat.mul_nonneg (by have := R.hMX; have :=
-            R.M_rHat_nonneg; grind : 0 ≤ R.M_X + R.M_rHat + 1)
+          (Rat.mul_nonneg (by
+            have := R.hMX; have := R.M_rHat_nonneg; grind : 0 ≤ R.M_X + R.M_rHat + 1)
             (Rat.le_of_lt (pow2Z_pos (-537))))
         have hC : (n : Rat) * eta64 ≤ pow2Z 622 := by
           have hm := Rat.mul_le_mul_of_nonneg_right hn20 (Rat.le_of_lt eta64_pos)
@@ -808,8 +810,8 @@ public theorem bwen_rescale_compute_alpha_comp_wp (Γ : Env) :
             ∀ k : Fin P.p, k.val < j9.toNat → P.rho k = 0 ∧ loVal k = 0 ∧ hiVal k = 0)
           (fun B9 (pz, j9, ()) mlB ⟨hmlB, hpzF⟩ => ?_)
           (fun B9 L9 (j9, ()) ml9 hB9 ih9 ⟨hml9, hj9Le, hAllZ⟩ => ?_)
-          (fun B9 L9 hB9 hL9 => by sym => fsteps; tactic =>
-            exact ⟨rfl, Nat.zero_le _, fun _ h => by simp at h⟩)
+          (fun B9 L9 hB9 hL9 => by
+            sym => fsteps; tactic => exact ⟨rfl, Nat.zero_le _, fun _ h => by simp at h⟩)
         · rcases hmlB.symm with rfl; rcases hpzF with rfl
           -- Loop 2 (`while (g < ng && pure_zero_conj)`): exits immediately since `pure_zero_conj =
           -- false`!
@@ -860,11 +862,12 @@ public theorem bwen_rescale_compute_alpha_comp_wp (Γ : Env) :
                                 (fun (j12, a12, ()) ml12 =>
                                   ml12 = mem ∧ j12.toNat ≤ P.p ∧ a12 = 0x3FF0000000000000#64)
                                 (fun _ (_, aB, ()) _ ⟨hml, ha⟩ =>
-                                  by rcases hml.symm with rfl; rcases ha with rfl; sym =>
-                                  fsteps; tactic => rfl)
+                                  by
+                                    rcases hml.symm with rfl; rcases ha with rfl
+                                    sym => fsteps; tactic => rfl)
                                 (fun _ _ (j12, a12, ()) _ _ ih12 ⟨hml, hj12Le, ha12⟩ => ?_)
-                                (fun _ _ _ _ => by sym => fsteps; tactic =>
-                                  exact ⟨rfl, Nat.zero_le _, rfl⟩)
+                                (fun _ _ _ _ => by
+                                  sym => fsteps; tactic => exact ⟨rfl, Nat.zero_le _, rfl⟩)
                               rcases hml.symm with rfl; rcases ha12 with rfl
                               sym =>
                                 fsteps_nogrp
@@ -962,8 +965,8 @@ public theorem bwen_rescale_compute_alpha_comp_wp (Γ : Env) :
                         by_cases hgt : 0 < loVal jF
                         · exfalso
                           have h1 :=
-                            (fcmpLeaf_gt_zero_iff (hglo.symm ▸ hloF)).mpr (by rw [hglo,
-                            hloV]; exact hgt)
+                            (fcmpLeaf_gt_zero_iff (hglo.symm ▸ hloF)).mpr
+                              (by rw [hglo, hloV]; exact hgt)
                           have hcf : fcmpLeaf .gt .d (pb.loWs[j9.toNat]'(by omega)) 0#64 = false :=
                             (by assumption)
                           rw [h1] at hcf; cases hcf
@@ -973,8 +976,8 @@ public theorem bwen_rescale_compute_alpha_comp_wp (Γ : Env) :
                         by_cases hlt : hiVal jF < 0
                         · exfalso
                           have h1 :=
-                            (fcmpLeaf_lt_zero_iff (hghi.symm ▸ hhiF)).mpr (by rw [hghi,
-                            hhiV]; exact hlt)
+                            (fcmpLeaf_lt_zero_iff (hghi.symm ▸ hhiF)).mpr
+                              (by rw [hghi, hhiV]; exact hlt)
                           have hcf : fcmpLeaf .lt .d (pb.hiWs[j9.toNat]'(by omega)) 0#64 = false :=
                             (by assumption)
                           rw [h1] at hcf; cases hcf
@@ -1087,8 +1090,9 @@ public theorem bwen_rescale_dual_for_beta_comp_wp (Γ : Env)
             RescaleMem probPtr betaPtr rPtr thetaOutPtr outPtr ps pb betaWs rWs thL out0 Rm ml ∧
             ∀ k : Fin P.n, k.val < i.toNat → thL.getD k.val 0#64 = rWs.getD k.val 0#64)
         (fun (i, ()) _ => P.n - i.toNat)
-        (fun J1 hJ1 => by sym => fsteps; tactic =>
-          exact ⟨Nat.zero_le _, thetaWs, hthetaL, hm0, fun _ h => by simp at h⟩)
+        (fun J1 hJ1 => by
+          sym => fsteps; tactic =>
+            exact ⟨Nat.zero_le _, thetaWs, hthetaL, hm0, fun _ h => by simp at h⟩)
         (fun J1 (i, ()) ml hinv1 ih1 => ?_)
       rcases hinv1 with ⟨hiLe, thL, hthL, hmL, hEq1⟩
       have hRT := rescale_view_r_theta hmL

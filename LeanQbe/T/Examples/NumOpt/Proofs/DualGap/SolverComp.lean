@@ -579,8 +579,9 @@ private theorem solve_core_post_prenorm_comp_wp {Γ : Env} {Q : Post [.bool]} {X
             refine head_wp_call (vs := (probPtr, stL.pBeta, stL.pR, ())) rfl
               (hRefr (probPtr, stL.pBeta, stL.pR, ()) ml _ X
                 ⟨ps, pb, P, sbL.betaWs, sbL.rWs, Rref,
-                  by unfold FullMem VsolvStateMem at hmL; dsimp only [Rref]; exact sep_cast hmL
-                    (by ac_rfl),
+                  by
+                    unfold FullMem VsolvStateMem at hmL; dsimp only [Rref]
+                    exact sep_cast hmL (by ac_rfl),
                   hVal, hWfL.1, hWfL.2.2.2.2.2.2.1, fun rWsF mF1 hrFL hmF1 hRefBd => ?_⟩)
             have hRefI := hRefBd Reg.M_r Reg.M_r_nonneg hBetaFinL hMrRow hMr900
             have hRefδ : ∀ i : Fin P.n,
@@ -1449,8 +1450,9 @@ private theorem dg_post_parse_comp_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   (BwenVsolvCfgMem cfgPtrWork cfg3 ⋆ array64 auxPtr aws ⋆ OpaqueFrame Rblk6) m' :=
               fun c _ hm' => ⟨⟨cfg2.tol, cfg2.maxIters, 0#32, c, cfg2.warmStart, cfg2.reserved⟩,
                 ⟨hCfg2.1, hCfg2.2⟩, rfl,
-                  by rw [Solver.VerifiedSolveCore.bwenVsolvCfgMem_eq_cells]; exact sep_cast hm'
-                  (by ac_rfl)⟩
+                  by
+                    rw [Solver.VerifiedSolveCore.bwenVsolvCfgMem_eq_cells]
+                    exact sep_cast hm' (by ac_rfl)⟩
             sym =>
               fsteps
               · tactic =>

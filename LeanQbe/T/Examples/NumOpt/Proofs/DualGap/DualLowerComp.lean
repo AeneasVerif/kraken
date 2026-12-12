@@ -765,13 +765,13 @@ public theorem bwen_group_conj_hi_comp_wp (Γ : Env)
                                               fsteps_nogrp
                                             · tactic =>
                                                 exact False.elim
-                                                (not_iv_is_finite_false hctF (by assumption))
+                                                  (not_iv_is_finite_false hctF (by assumption))
                                             · tactic =>
                                                 exact False.elim
-                                                (not_iv_is_finite_false hetaF (by assumption))
+                                                  (not_iv_is_finite_false hetaF (by assumption))
                                             · tactic =>
                                                 exact False.elim
-                                                (not_iv_is_finite_false hinvF (by assumption))
+                                                  (not_iv_is_finite_false hinvF (by assumption))
                                   · tactic =>
                                       have hgt := (fcmpLeaf_gt_zero_iff homcF).mpr homcPos
                                       have hfl : fcmpLeaf .gt .d oneMcLo 0#64 = false :=
@@ -779,7 +779,7 @@ public theorem bwen_group_conj_hi_comp_wp (Γ : Env)
                                       rw [hgt] at hfl; cases hfl
                                   · tactic =>
                                       exact False.elim
-                                      (not_iv_is_finite_false homcF (by assumption))
+                                        (not_iv_is_finite_false homcF (by assumption))
                 · tactic =>
                     have hgt := (fcmpLeaf_gt_zero_iff hdenF).mpr hdenPos
                     have hfl : fcmpLeaf .gt .d denomLo 0#64 = false := (by assumption)
@@ -1051,8 +1051,8 @@ public theorem bwen_dual_lower_comp_wp (Γ : Env)
                                             B.dualObj θ - Reg.E_dual_lo ≤ f64ValRat dLo ∧
                                             f64ValRat dLo ≤ B.dualObj θ)))
                                     (fun (_, g, ()) _ => 1 - g.toNat)
-                                    (fun Jg hJg => by sym => fsteps; tactic =>
-                                      exact Or.inl ⟨rfl, rfl, rfl⟩)
+                                    (fun Jg hJg => by
+                                      sym => fsteps; tactic => exact Or.inl ⟨rfl, rfl, rfl⟩)
                                     (fun Jg (omHi, g, ()) ml hinvG ihG => ?_)
                                   rcases hinvG with ⟨rfl, rfl, rfl⟩ |
                                     ⟨rfl, homF, outL, hp, hgE, hr, hcert, hs, hml, hCex, hSub950,
@@ -1113,10 +1113,10 @@ public theorem bwen_dual_lower_comp_wp (Γ : Env)
                                                       rw [hk0]; exact hOgB hpos
                                                 · tactic =>
                                                     exact False.elim
-                                                    (not_iv_is_finite_false homF' (by assumption))
+                                                      (not_iv_is_finite_false homF' (by assumption))
                                           · tactic =>
                                               exact False.elim
-                                              (not_iv_is_finite_false hogF (by assumption))
+                                                (not_iv_is_finite_false hogF (by assumption))
                                   · have hmlExp := (hProbEq outL ml).mp hml
                                     sym =>
                                       fsteps_nogrp
@@ -1137,7 +1137,7 @@ public theorem bwen_dual_lower_comp_wp (Γ : Env)
                                                 exact ⟨C, by dsimp only [outF]; grind, hCBd⟩
                                           · tactic =>
                                               exact False.elim
-                                              (not_iv_is_finite_false hdF (by assumption))
+                                                (not_iv_is_finite_false hdF (by assumption))
                               · tactic =>
                                   exact False.elim (not_iv_is_finite_false htauF (by assumption))
                               · tactic =>

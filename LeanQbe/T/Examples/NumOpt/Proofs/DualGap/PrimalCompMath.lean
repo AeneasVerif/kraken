@@ -1897,8 +1897,8 @@ public theorem primalComp_final_P_hi {n p : Nat} {B : BwenProblem n p} (R : Bwen
       (by have := Rat.natCast_nonneg (a := n); grind : (p : Rat) ≤ (n : Rat) + (p : Rat) + 1)
       (Rat.mul_nonneg (by have := u64_pos; grind : 0 ≤ 48 * u64) R.M_reg_nonneg)
     have h48NN : 0 ≤ 48 * ((n : Rat) + (p : Rat) + 1) * u64 :=
-      Rat.mul_nonneg (by have := Rat.natCast_nonneg (a := n); have :=
-        Rat.natCast_nonneg (a := p); grind)
+      Rat.mul_nonneg (by
+        have := Rat.natCast_nonneg (a := n); have := Rat.natCast_nonneg (a := p); grind)
         (Rat.le_of_lt u64_pos)
     have hm2 :=
       Rat.mul_le_mul_of_nonneg_left (by have := R.M_fit_nonneg; grind : R.M_reg ≤ R.M_fit + R.M_reg)
@@ -1907,8 +1907,8 @@ public theorem primalComp_final_P_hi {n p : Nat} {B : BwenProblem n p} (R : Bwen
   have hF3 : 128 * ((n : Rat) + (p : Rat) + 1) * u64 * R.M_fit ≤
       128 * ((n : Rat) + (p : Rat) + 1) * u64 * (R.M_fit + R.M_reg) := by
     have h128NN : 0 ≤ 128 * ((n : Rat) + (p : Rat) + 1) * u64 :=
-      Rat.mul_nonneg (by have := Rat.natCast_nonneg (a := n); have :=
-        Rat.natCast_nonneg (a := p); grind)
+      Rat.mul_nonneg (by
+        have := Rat.natCast_nonneg (a := n); have := Rat.natCast_nonneg (a := p); grind)
         (Rat.le_of_lt u64_pos)
     exact Rat.mul_le_mul_of_nonneg_left (by have := R.M_reg_nonneg; grind) h128NN
   have hE3 : 128 * ((n : Rat) * (p : Rat) + (n : Rat) + (p : Rat) + 1) * (R.M_r + 1) * eta64 ≤

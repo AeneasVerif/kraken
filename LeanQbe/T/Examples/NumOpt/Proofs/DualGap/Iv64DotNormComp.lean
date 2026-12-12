@@ -1076,8 +1076,9 @@ private theorem iv_dot_and_norm_comp_tier3_wp {Γ : Env} {Q : Post [.bool]} {X :
             have hf0 : ∀ l : Fin 4,
                 f64IsFinite (lane 2 (((0#64, 0#64), (0#64, 0#64)) : Val (Ty.vec 2 f64)) l.val) =
                   true := fun ⟨l, hl⟩ => by
-              match l, hl with | 0, _ | 1, _ | 2, _ | 3, _ => exact f64IsFinite_zero | _ + 4, hl =>
-                omega
+              match l, hl with
+              | 0, _ | 1, _ | 2, _ | 3, _ => exact f64IsFinite_zero
+              | _ + 4, hl => omega
             refine ⟨h0.symm ▸ vecFmaDotInv_init (by decide) as bs n4,
               h0.symm ▸ vecFmaDotInv_init (by decide) as as n4,
               hf0, hf0, vecFmaNonneg_zeroV4_comp⟩)
