@@ -74,10 +74,13 @@ Live M3 elaboration of the fabricated `9.99 MB` `bio_netlist_redacted.v` (`Aiger
 - Clock domains: `8,900 aclk↑ + 128 aclk↓ + 2,491 pclk↑ + 330 hclk↑ = 11,849` FF.
 - Reset partition: `3,713` async-clear + `132` async-preset + `8,004` sync/none = `11,849` FF.
 - Top-level non-scan PO census (`FRONTEND_NOTES.md:197-210`): `667` dynamic + `107` constant-tied
-  (`18` APB `pready`/`pslverr`, `71` `axim_*`, `18` `ahbm_*`) + `55` synthesis-undriven bits
-  (`32` `bio_gpio_*__pu`, `1` `ahbm_hreadym`, `1` `ahbm_hsize[2]`, `2` `axim_{ar,aw}id[5]`,
-  `19` `axim_{ar,aw}{master,inner,share}, awsparse, wid`, all modeled as `0` matching `HclkGlue`
-  and `BioBdmaWiring`) = `829` non-scan + `67` `test_so*` = `896` top-level PO bits.
+  (`18` APB `pready`/`pslverr`, `71` `axim_*`, `18` `ahbm_*`) + `55` synthesis-undriven bits =
+  `829` non-scan + `67` `test_so*` = `896` top-level PO bits. Of the `55` undriven bits, `32`
+  (`bio_gpio_{0..31}__pu`) are omitted from `BioBdmaOut` (leaving `797 = 829 - 32` external PO
+  bits plus `500` blackbox-cut PO bits = `1,297` bits in `BioBdmaOut`), while the remaining `23`
+  undriven PO bits (`1` `ahbm_hreadym`, `1` `ahbm_hsize[2]` masked to `0` in `BioBdmaWiring`,
+  `2` `axim_{ar,aw}id[5]`, `19` `axim_{ar,aw}{master,inner,share}, awsparse, wid`) are explicitly
+  modeled as `0` inside `BioBdmaOut` matching `HclkGlue` and `BioBdmaWiring`.
 -/
 
 set_option autoImplicit false
@@ -257,6 +260,12 @@ quartz_struct! BioBdmaState where
   cdcL2pBank      : CdcL2pBankState
 
 -- Top-level functional + blackbox-cut return inputs to `bio_bdma` (`1,034` bits).
+-- Note: `BioBdmaFuncIn` carries the functional `cmbist` pin while omitting the 306 external BIST
+-- command/clock pins (`rbif_bioram1kx32_{0..3}__{ramclk,ramcen,ramaddr,ramwen,ramgwen,ramwdata}`,
+-- tied `0` in functional mode per `FRONTEND_NOTES.md:151`). Under functional mode `cmbist = 0`,
+-- `rbspmux` forwards `imem_cmd` (`Bioram1kx32Cmd`) directly to the `bioram1kx32` cut boundary
+-- (`FRONTEND_NOTES.md:170`); in `BioBdmaClosedLoop.stepBioRams4`, `cmbist = 1` suppresses
+-- functional RAM writes.
 quartz_struct! BioBdmaFuncIn where
   reset_n     : BitVec 1
   cmatpg      : BitVec 1
@@ -352,6 +361,27 @@ theorem bioBdma_io_schemas_wf_noPadding :
     BioBdmaSiliconWrapIn.qtype.wf = true ∧ BioBdmaSiliconWrapIn.qtype.hasNoPadding = true ∧
     BioBdmaOut.qtype.size = 1297 ∧
     BioBdmaOut.qtype.wf = true ∧ BioBdmaOut.qtype.hasNoPadding = true := by
+  decide
+
+/-- Exact top-level external vs blackbox-cut PO accounting for `BioBdmaOut` (`1,297` bits = `797`
+external non-scan PO bits + `500` blackbox-cut command PO bits) reconciled against the fabricated
+netlist's `896` top-level PO bits (`667` dynamic + `107` const + `55` undriven = `829` non-scan +
+`67` `test_so*`, with `32` `bio_gpio_*__pu` omitted and `23` undriven bits explicitly `0`; closing
+Audit R99 `P1-13`). -/
+theorem bioBdmaOut_po_census :
+    let extPoBits :=
+      32 + 32 + 4 + ApbSlaveOut.qtype.size +
+      4 * ApbSlaveOut.qtype.size + 4 * ApbSlaveOut.qtype.size +
+      AximMasterOut.qtype.size + AhbmMasterOut.qtype.size + 4 * 32
+    let cutPoBits :=
+      4 * Bioram1kx32Cmd.qtype.size + 4 * Bioram1kx32Trim.qtype.size + BridgeCutOut.qtype.size
+    extPoBits = 797 ∧
+    cutPoBits = 500 ∧
+    extPoBits + cutPoBits = BioBdmaOut.qtype.size ∧
+    extPoBits + 32 = 829 ∧
+    667 + 107 + 55 = 829 ∧
+    32 + 23 = 55 ∧
+    829 + 67 = 896 := by
   decide
 
 end

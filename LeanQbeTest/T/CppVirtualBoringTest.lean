@@ -656,7 +656,7 @@ extern \"C\" u64 bssl_run_all_checks(u8 *arena) {
 
 namespace BsslSuite
 
-cpp0_decl_and_record_bytes! (wf := true, prune_inline := true) bsslMod
+cpp0_decl_and_record_bytes! (wf := true, prune_inline := true, compact := true) bsslMod
   [bssl__EvpMd, bssl__Sha256Md, bssl__Bio, bssl__SslProtocolMethod] "
 namespace bssl {
 
@@ -1335,26 +1335,26 @@ theorem vdigestMod_ok : ModuleOk vdigestEnv vdigestMod_module := by
   simp only [vdigestMod_module, vdigestMod_fns, List.mem_cons, List.not_mem_nil, or_false] at hfn
   rcases hfn with rfl | rfl | rfl
   · rcases xs with ⟨p, word, ⟨⟩⟩
-    simp only [vdigestEnv, Env.ofTable, SpecEntry.ofFn, SpecEntry.cast, SpecEntry.eff,
+    dsimp only [vdigestEnv, Env.ofTable, SpecEntry.ofFn, SpecEntry.cast, SpecEntry.eff,
       AddHashEngine__0__mix__vthunk] at hspec
     rcases hspec with ⟨_, h⟩ | ⟨hne, _⟩
     · exact add_mix_vthunk_spec vdigestEnv p word m Q X h
-    · exact absurd ⟨trivial, trivial, trivial⟩ hne
+    · exact absurd ⟨rfl, rfl, rfl⟩ hne
   · rcases xs with ⟨p, word, ⟨⟩⟩
-    simp only [vdigestEnv, Env.ofTable, SpecEntry.ofFn, SpecEntry.cast, SpecEntry.eff,
+    dsimp only [vdigestEnv, Env.ofTable, SpecEntry.ofFn, SpecEntry.cast, SpecEntry.eff,
       AddHashEngine__0__mix__vthunk, SameAddEngine__0__mix__vthunk] at hspec
     rcases hspec with ⟨h1, _⟩ | ⟨_, ⟨_, h⟩ | ⟨hne, _⟩⟩
     · exact absurd h1.1 (by decide)
     · exact same_mix_vthunk_spec vdigestEnv p word m Q X h
-    · exact absurd ⟨trivial, trivial, trivial⟩ hne
+    · exact absurd ⟨rfl, rfl, rfl⟩ hne
   · rcases xs with ⟨p, word, ⟨⟩⟩
-    simp only [vdigestEnv, Env.ofTable, SpecEntry.ofFn, SpecEntry.cast, SpecEntry.eff,
+    dsimp only [vdigestEnv, Env.ofTable, SpecEntry.ofFn, SpecEntry.cast, SpecEntry.eff,
       AddHashEngine__0__mix__vthunk, SameAddEngine__0__mix__vthunk, engine_step] at hspec
     rcases hspec with ⟨h1, _⟩ | ⟨_, ⟨h2, _⟩ | ⟨_, ⟨_, h⟩ | ⟨hne, _⟩⟩⟩
     · exact absurd h1.1 (by decide)
     · exact absurd h2.1 (by decide)
     · exact engine_step_spec vdigestEnv vdigestEnv_hasTable p word m Q X h
-    · exact absurd ⟨trivial, trivial, trivial⟩ hne
+    · exact absurd ⟨rfl, rfl, rfl⟩ hne
 
 end VerifiedPolyDigest
 
@@ -1362,7 +1362,7 @@ end VerifiedPolyDigest
 
 namespace CyclicPolyAst
 
-cpp0_decl! (cyclic := true, wf := true) cycExprMod "
+cpp0_decl! (cyclic := true, wf := true, compact := true) cycExprMod "
 class Expr {
 public:
   virtual u64 eval() const = 0;
@@ -1857,7 +1857,7 @@ end OvlSlotRegression
 
 /-! ## 7. Strict `<= std3` Axiom Audit & Public Headline Witness -/
 
-public theorem cpp_virtual_boring_suite_std3 : True := by
+private theorem cpp_virtual_boring_suite_std3 : True := by
   have _ := @BsslSuite.bsslMod_checkAcyclic
   have _ := @BsslSuite.bsslMod_fns_wf
   have _ := @BsslSuite.bssl_run_all_checks_wf

@@ -179,62 +179,57 @@ private theorem rawStepsOk_append_one {R : RawStepRulePred} {p : Prob} {c : Cert
 
 /-! ## 2. Spec Meta-Theorems (`XFree`, Signatures, `Nodup`, `Has`) -/
 
+private theorem list_mem_of_getElem?_replay {α : Type _} :
+    ∀ {xs : List α} {i : Nat} {x : α}, xs[i]? = some x → x ∈ xs
+  | _ :: _, 0, _, h => (Option.some.inj h) ▸ List.mem_cons_self ..
+  | _ :: _, _ + 1, _, h => List.mem_cons_of_mem _ (list_mem_of_getElem?_replay h)
+
+private theorem sat_has_at_replay {Γ : Env} {tbl : List SpecEntry} (h : Γ.Sat tbl) (i : Nat)
+    {e : SpecEntry} (hget : tbl[i]? = some e) (hxf : e.spec.XFree) :
+    Γ.Has e.name e.spec :=
+  h.has (list_mem_of_getElem?_replay hget) hxf
+
 public section
 
 theorem cpcIsFalseNodeSpec_xfree : cpcIsFalseNodeSpec.XFree := by xfree
-theorem cpcDispatchRuleSpec_xfree (R : RawStepRulePred) :
-    (cpcDispatchRuleSpec R).XFree := by xfree
 theorem cpcReplayOneStepSpec_xfree (R : RawStepRulePred) :
     (cpcReplayOneStepSpec R).XFree := by xfree
 theorem cpcReplayLoopSpec_xfree (R : RawStepRulePred) :
     (cpcReplayLoopSpec R).XFree := by xfree
-theorem cpcCheckControlBytesSpec_xfree : cpcCheckControlBytesSpec.XFree := by xfree
 
 /-- Full 47-entry specification table for `cpcReplayControlMod`. -/
-@[expose] def replayControlSpecs : List SpecEntry :=
+def replayControlSpecs : List SpecEntry :=
   Validate.specs ++ replayControlSuffixSpecs
 
-theorem replayControlSpecs_sigs :
+end
+
+private theorem cpcDispatchRuleSpec_xfree (R : RawStepRulePred) :
+    (cpcDispatchRuleSpec R).XFree := by xfree
+
+private theorem replayControlSpecs_sigs :
     replayControlSpecs.map SpecEntry.sig = cpcReplayControlMod.fns.map Fn.sig := rfl
 
-theorem replayControlSpecs_nodup : (replayControlSpecs.map SpecEntry.name).Nodup := by
-  decide
-
-theorem has_cpc_dispatch_rule_ctrl {Γ : Env} (h : Γ.Sat replayControlSpecs) :
+private theorem has_cpc_dispatch_rule_ctrl {Γ : Env} (h : Γ.Sat replayControlSpecs) :
     Γ.Has "cpc_dispatch_rule" (cpcDispatchRuleSpec rawNoExtraRule) :=
-  h.has (e := ⟨"cpc_dispatch_rule", [i64, i64, i64, i32, i64], [i64],
-    cpcDispatchRuleSpec rawNoExtraRule, true⟩)
-    (by simp [replayControlSpecs, replayControlSuffixSpecs])
-    (cpcDispatchRuleSpec_xfree rawNoExtraRule)
+  sat_has_at_replay h 42 rfl (cpcDispatchRuleSpec_xfree rawNoExtraRule)
 
-theorem has_cpc_is_false_node {Γ : Env} (h : Γ.Sat replayControlSpecs) :
+private theorem has_cpc_is_false_node {Γ : Env} (h : Γ.Sat replayControlSpecs) :
     Γ.Has "cpc_is_false_node" cpcIsFalseNodeSpec :=
-  h.has (e := ⟨"cpc_is_false_node", [i64, i64, i32], [i64], cpcIsFalseNodeSpec, true⟩)
-    (by simp [replayControlSpecs, replayControlSuffixSpecs]) cpcIsFalseNodeSpec_xfree
+  sat_has_at_replay h 43 rfl cpcIsFalseNodeSpec_xfree
 
-theorem has_cpc_replay_one_step_ctrl {Γ : Env} (h : Γ.Sat replayControlSpecs) :
+private theorem has_cpc_replay_one_step_ctrl {Γ : Env} (h : Γ.Sat replayControlSpecs) :
     Γ.Has "cpc_replay_one_step" (cpcReplayOneStepSpec rawNoExtraRule) :=
-  h.has (e := ⟨"cpc_replay_one_step", [i64, i64, i64, i32, i64], [i64],
-    cpcReplayOneStepSpec rawNoExtraRule, true⟩)
-    (by simp [replayControlSpecs, replayControlSuffixSpecs])
-    (cpcReplayOneStepSpec_xfree rawNoExtraRule)
+  sat_has_at_replay h 44 rfl (cpcReplayOneStepSpec_xfree rawNoExtraRule)
 
-theorem has_cpc_replay_loop_ctrl {Γ : Env} (h : Γ.Sat replayControlSpecs) :
+private theorem has_cpc_replay_loop_ctrl {Γ : Env} (h : Γ.Sat replayControlSpecs) :
     Γ.Has "cpc_replay_loop" (cpcReplayLoopSpec rawNoExtraRule) :=
-  h.has (e := ⟨"cpc_replay_loop", [i64, i64], [i64],
-    cpcReplayLoopSpec rawNoExtraRule, true⟩)
-    (by simp [replayControlSpecs, replayControlSuffixSpecs])
-    (cpcReplayLoopSpec_xfree rawNoExtraRule)
-
-end
+  sat_has_at_replay h 45 rfl (cpcReplayLoopSpec_xfree rawNoExtraRule)
 
 /-! ## 3. `cpc_is_false_node` & Fail-Closed `cpc_dispatch_rule` WP Proofs -/
 
 private theorem isFalseNodeB_eq_raw {in0 cert : List UInt8} {p : Prob} {rom : List UInt8}
-    {c : Cert} {tid : BitVec 32}
-    (hsp : splitIn0 in0 = some (p, rom))
-    (hdc : decodeCert cert = some c)
-    (htid : tid.toNat < p.nodes.size + c.nodesX.size) :
+    {c : Cert} {tid : BitVec 32} (hsp : splitIn0 in0 = some (p, rom))
+    (hdc : decodeCert cert = some c) (htid : tid.toNat < p.nodes.size + c.nodesX.size) :
     (DagView.mk p c).isFalseNodeB (UInt32.ofBitVec tid) =
       ((rawNodeRec in0 cert tid.toNat).op_ar == 0x00000003#32 &&
        (rawNodeRec in0 cert tid.toNat).a0 == 0#32 &&
@@ -406,8 +401,7 @@ public theorem cpc_dispatch_rule_fail_wp (Γ : Env) :
 
 private theorem replayWorkInv_step {R : RawStepRulePred} {p : Prob} {c : Cert}
     {allNodes : Array ValidNodeInfo} {stepIdx : Nat} {ws ws' : CpcWork} {s : StepRec}
-    (hrep : ReplayWorkInv R p c allNodes ws stepIdx)
-    (hsAt : c.steps[stepIdx]? = some s)
+    (hrep : ReplayWorkInv R p c allNodes ws stepIdx) (hsAt : c.steps[stepIdx]? = some s)
     (hstep : RawStepOk R p c allNodes stepIdx
       (decodeRawFacts ws.fact stepIdx)
       (decodeRawScopes ws.scope ws.state.cur_depth.toNat)
@@ -432,8 +426,7 @@ private theorem replayWorkInv_step {R : RawStepRulePred} {p : Prob} {c : Cert}
 
 private theorem ctrl_opc_mem {s : StepRec} {sh : CpcStepHdr} {opc : StepOp}
     (hopcU16 : s.header.opc = UInt16.ofNat (sh.opc_flags &&& 0xFFFF#32).toNat)
-    (h1 : 1 ≤ (sh.opc_flags &&& 0xFFFF#32).toNat)
-    (h4 : (sh.opc_flags &&& 0xFFFF#32).toNat ≤ 4)
+    (h1 : 1 ≤ (sh.opc_flags &&& 0xFFFF#32).toNat) (h4 : (sh.opc_flags &&& 0xFFFF#32).toNat ≤ 4)
     (hopc : StepOp.ofUInt16? s.header.opc = some opc) :
     opc = .assume ∨ opc = .lemma ∨ opc = .push ∨ opc = .pop := by
   have hcases : (sh.opc_flags &&& 0xFFFF#32).toNat = 1 ∨
@@ -558,19 +551,36 @@ public theorem cpc_replay_one_step_wp (Γ : Env) (R : RawStepRulePred)
         exact hJ () m rfl
     · c0_hfast_nogrp_nobound
       exact hJ () m rfl
-
-local macro "step_cert_hdr5" ch:ident hm:term : tactic =>
-  `(tactic| first
-    | refine wp_load_hdr64_u32 8 $hm (congrArg (_ + ·) rfl)
-        (CpcCertHdr.toBytes_length $ch) (by decide) (CpcCertHdr.slice_n_sorts_x $ch) ?_
-    | refine wp_load_hdr64_u32 12 $hm (congrArg (_ + ·) rfl)
-        (CpcCertHdr.toBytes_length $ch) (by decide) (CpcCertHdr.slice_n_syms_x $ch) ?_
-    | refine wp_load_hdr64_u32 16 $hm (congrArg (_ + ·) rfl)
-        (CpcCertHdr.toBytes_length $ch) (by decide) (CpcCertHdr.slice_n_nodes_x $ch) ?_
-    | refine wp_load_hdr64_u32 20 $hm (congrArg (_ + ·) rfl)
-        (CpcCertHdr.toBytes_length $ch) (by decide) (CpcCertHdr.slice_n_pool_x $ch) ?_
-    | refine wp_load_hdr64_u32 24 $hm (congrArg (_ + ·) rfl)
-        (CpcCertHdr.toBytes_length $ch) (by decide) (CpcCertHdr.slice_n_lit_x $ch) ?_)
+private theorem ld_ch_8 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {base : BitVec 64} (ch : CpcCertHdr) {R : Mem 64 → Prop}
+    {a : Arg Val i64} {k : Val i32 → Expr Val Cont rs} (hm : (bytes base ch.toBytes ⋆ R) m)
+    (hk : wp Γ Q X (k ch.n_sorts_x) m) (ha : a.val = base + 8#64 := by rfl) :
+    wp Γ Q X (.load i32 a k) m :=
+  wp_load_hdr64_u32 8 hm ha ch.toBytes_length (by decide) ch.slice_n_sorts_x hk
+private theorem ld_ch_12 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {base : BitVec 64} (ch : CpcCertHdr) {R : Mem 64 → Prop}
+    {a : Arg Val i64} {k : Val i32 → Expr Val Cont rs} (hm : (bytes base ch.toBytes ⋆ R) m)
+    (hk : wp Γ Q X (k ch.n_syms_x) m) (ha : a.val = base + 12#64 := by rfl) :
+    wp Γ Q X (.load i32 a k) m :=
+  wp_load_hdr64_u32 12 hm ha ch.toBytes_length (by decide) ch.slice_n_syms_x hk
+private theorem ld_ch_16 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {base : BitVec 64} (ch : CpcCertHdr) {R : Mem 64 → Prop}
+    {a : Arg Val i64} {k : Val i32 → Expr Val Cont rs} (hm : (bytes base ch.toBytes ⋆ R) m)
+    (hk : wp Γ Q X (k ch.n_nodes_x) m) (ha : a.val = base + 16#64 := by rfl) :
+    wp Γ Q X (.load i32 a k) m :=
+  wp_load_hdr64_u32 16 hm ha ch.toBytes_length (by decide) ch.slice_n_nodes_x hk
+private theorem ld_ch_20 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {base : BitVec 64} (ch : CpcCertHdr) {R : Mem 64 → Prop}
+    {a : Arg Val i64} {k : Val i32 → Expr Val Cont rs} (hm : (bytes base ch.toBytes ⋆ R) m)
+    (hk : wp Γ Q X (k ch.n_pool_x) m) (ha : a.val = base + 20#64 := by rfl) :
+    wp Γ Q X (.load i32 a k) m :=
+  wp_load_hdr64_u32 20 hm ha ch.toBytes_length (by decide) ch.slice_n_pool_x hk
+private theorem ld_ch_24 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {base : BitVec 64} (ch : CpcCertHdr) {R : Mem 64 → Prop}
+    {a : Arg Val i64} {k : Val i32 → Expr Val Cont rs} (hm : (bytes base ch.toBytes ⋆ R) m)
+    (hk : wp Γ Q X (k ch.n_lit_x) m) (ha : a.val = base + 24#64 := by rfl) :
+    wp Γ Q X (.load i32 a k) m :=
+  wp_load_hdr64_u32 24 hm ha ch.toBytes_length (by decide) ch.slice_n_lit_x hk
 
 private theorem unpack_workReady_replay
     {in0Ptr in0Len certPtr certLen workPtr workLen : BitVec 64}
@@ -600,8 +610,7 @@ private theorem unpack_workReady_replay
     sep_cast (sep_iff.mpr ⟨mW, mRest, hun, hdisj, hAt, hRest⟩) (by ac_rfl)⟩
 
 private theorem tables_of_validateTables? {p : Prob} {c : Cert}
-    {allSorts allSyms allNodes}
-    (_hpWf : p.WellFramed) (hcWf : c.WellFramed)
+    {allSorts allSyms allNodes} (_hpWf : p.WellFramed) (hcWf : c.WellFramed)
     (hvt : ({ prob := p, cert := c } : DagView).validateTables? =
       some (allSorts, allSyms, allNodes)) :
     ∃ pSorts pSyms pNodes,
@@ -692,8 +701,7 @@ public theorem cpc_replay_loop_wp (Γ : Env) (R : RawStepRulePred)
     unfold ReplayWorkInv
     have hcd0 : ws0.state.cur_depth = 0#32 := by rw [hst0]; rfl
     rw [hcd0, show (0#32 : BitVec 32).toNat = 0 from rfl, decodeRawFacts_zero]
-    dsimp only [decodeRawScopes, RawStepsOk]
-    exact ⟨rfl, rfl, rfl⟩
+    simp [decodeRawScopes, RawStepsOk]
   have hmWs0 := hm0
   focus_slice .state at hmWs0
   dsimp only [Ws.Store.get] at hmWs0
@@ -738,11 +746,15 @@ public theorem cpc_replay_loop_wp (Γ : Env) (R : RawStepRulePred)
   try c0_hstraight
   refine wp_load_state_u64 16 hmSt0 (congrArg (_ + ·) rfl) (by decide)
     ws0.state.slice_cert_ptr ?_; try c0_hstraight; rw [hst0Cert]
-  iterate 4 ((try c0_hstraight); step_cert_hdr5 ch hmCh)
+  iterate 4 (
+    (try c0_hstraight)
+    first | refine ld_ch_8 ch hmCh ?_ | refine ld_ch_12 ch hmCh ?_ |
+      refine ld_ch_16 ch hmCh ?_ | refine ld_ch_20 ch hmCh ?_ | refine ld_ch_24 ch hmCh ?_)
   try c0_hstraight
   refine wp_load_state_u64 16 hmSt0 (congrArg (_ + ·) rfl) (by decide)
     ws0.state.slice_cert_ptr ?_; try c0_hstraight; rw [hst0Cert]
-  step_cert_hdr5 ch hmCh
+  first | refine ld_ch_8 ch hmCh ?_ | refine ld_ch_12 ch hmCh ?_ |
+    refine ld_ch_16 ch hmCh ?_ | refine ld_ch_20 ch hmCh ?_ | refine ld_ch_24 ch hmCh ?_
   c0_hstraight
   dsimp only [Val, i64, i32]
   simp only [show (OfNat.ofNat 7 : BitVec 64) = 7#64 from rfl,

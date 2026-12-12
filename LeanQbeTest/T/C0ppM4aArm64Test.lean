@@ -15,13 +15,13 @@ import LeanQbe.T.Std.Alloc.Src.HeaderElab
 import LeanQbe.T.Std.Alloc.Spec.Base
 import LeanQbe.T.Std.Alloc.Growable.Src.Header
 import LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
-import LeanQbe.T.Std.Alloc.Growable.Src.RcObj
 import LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
-import LeanQbe.T.Std.Alloc.Growable.Spec.RcObj
 import LeanQbe.T.Std.Alloc.Growable.Proofs.MultiHeapLib
 import LeanQbe.T.Std.Alloc.Growable.Proofs.c0_mheap_init
 import LeanQbe.T.Std.Alloc.Growable.Proofs.c0_mheap_find_region
-import LeanQbe.T.Std.Alloc.Growable.Proofs.RcObjProofs
+import LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
+import LeanQbe.T.Examples.LeanKernel.Runtime.Spec
+import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObj
 import LeanQbe.T.Std.BigNum.Src.BigInt
 import LeanQbe.T.Std.BigNum.Spec
 import LeanQbe.T.Std.BigNum.Proofs.BigIntBase
@@ -45,7 +45,7 @@ meta import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
-meta import LeanQbe.T.Std.Alloc.Growable.Src.RcObj
+meta import LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 meta import LeanQbe.T.Std.BigNum.Src.BigInt
 meta import LeanQbe.T.Std.BigNum.LeanNat.Src.LeanNat
 
@@ -54,8 +54,8 @@ meta import LeanQbe.T.Std.BigNum.LeanNat.Src.LeanNat
 
 Strictly arch-isolated leaf test (`0` x86-64 / `Kraken.X64` imports, all private imports per M6,
 `<= std3`, `0` `@[extern]`):
-1. Certifies the exact same `5`-fn `m4aGrowableMod` (`c0_mheap_init`, `c0_mheap_find_region`,
-   `c0_rc_inc`, `c0_rc_is_exclusive`, `m4a_growable_rc_native`) and `6`-fn `m4aLeanNatMod`
+1. Certifies the exact same `6`-fn `m4aGrowableMod` (`c0_mheap_init`, `c0_mheap_find_region`,
+   `lk_inc_n`, `lk_inc`, `lk_is_exclusive`, `m4a_growable_rc_native`) and `6`-fn `m4aLeanNatMod`
    (`bi_pool_init`, `bi_from_mag1`, `ln_from_u64`, `ln_to_u64_sat`, `ln_sized_bytes_len`,
    `m4a_leannat_sb_native`) into two closed `QbeUnit`s (`ModuleOk`, `<= std3`).
 2. Builds **closed, zero-hypothesis** AAPCS64 AArch64 `arm64_image_check` + `Realization
@@ -77,11 +77,11 @@ open LeanQbe.T.Std.Alloc.Src
 open LeanQbe.T.Std.Alloc.Spec
 open LeanQbe.T.Std.Alloc.Growable.Src
 open LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
-open LeanQbe.T.Std.Alloc.Growable.Src.RcObj
 open LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
-open LeanQbe.T.Std.Alloc.Growable.Spec.RcObj
 open LeanQbe.T.Std.Alloc.Growable.Proofs.MultiHeap
-open LeanQbe.T.Std.Alloc.Growable.Proofs.RcObj
+open LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
+open LeanQbe.T.Examples.LeanKernel.Runtime.Spec
+open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObj
 open LeanQbe.T.Std.BigNum LeanQbe.T.Std.BigNum.Src.BigInt LeanQbe.T.Std.BigNum.Proofs
 open LeanQbe.T.Std.BigNum.LeanNat LeanQbe.T.Std.BigNum.LeanNat.Src
 open LeanQbe.T.Std.BigNum.LeanNat.Proofs
@@ -96,7 +96,7 @@ open scoped LeanQbe.T.FC
   if !x64.isEmpty then
     throwError "C0ppM4aArm64Test leaked X64 imports: {x64.toList}"
 
-/-! ## 1. Verified C0 Native Entry Drivers Over `c0GrowableMod` & `leanNatMod` -/
+/-! ## 1. Verified C0 Native Entry Drivers Over `c0MultiHeapMod`, `LeanObj`, & `leanNatMod` -/
 
 c0_alloc_c0! m4aNatDrv "
 #include \"c0_alloc_internal.h\"
@@ -105,8 +105,8 @@ c0_alloc_c0! m4aNatDrv "
 
 extern void c0_mheap_init(C0MultiHeap *mh);
 extern u64 c0_mheap_find_region(C0MultiHeap *mh, u64 p);
-extern void c0_rc_inc(u64 p);
-extern u32 c0_rc_is_exclusive(u64 p);
+extern void lk_inc(u64 p);
+extern u32 lk_is_exclusive(u64 p);
 
 extern u64 bi_pool_init(BiPool *pool, u64 *buf, u64 total_words, u64 scratch_words);
 extern u64 ln_from_u64(BiPool *pool, u64 x);
@@ -121,14 +121,14 @@ u64 m4a_growable_rc_native(u64 arena) {
   u64 idx = c0_mheap_find_region(mh, obj);
   *(u64 *)obj = 1ULL | (16ULL << 32ULL) | (1ULL << 48ULL) | (3ULL << 56ULL);
   *(u64 *)pers = (8ULL << 32ULL) | (7ULL << 56ULL);
-  u64 ex1 = (u64)c0_rc_is_exclusive(obj);
-  c0_rc_inc(obj);
-  u64 ex2 = (u64)c0_rc_is_exclusive(obj);
-  c0_rc_inc(pers);
-  u64 exP = (u64)c0_rc_is_exclusive(pers);
+  u64 ex1 = (u64)lk_is_exclusive(obj);
+  lk_inc(obj);
+  u64 ex2 = (u64)lk_is_exclusive(obj);
+  lk_inc(pers);
+  u64 exP = (u64)lk_is_exclusive(pers);
   u64 sc = (42ULL << 1ULL) | 1ULL;
-  c0_rc_inc(sc);
-  u64 exSc = (u64)c0_rc_is_exclusive(sc);
+  lk_inc(sc);
+  u64 exSc = (u64)lk_is_exclusive(sc);
   return (idx << 12ULL) | (ex1 << 8ULL) | (ex2 << 4ULL) | (exP << 1ULL) | exSc;
 }
 
@@ -152,7 +152,7 @@ u64 m4a_leannat_sb_native(u64 arena) {
 "
 
 def m4aGrowableFns : List Fn :=
-  [ c0_mheap_init, c0_mheap_find_region, c0_rc_inc, c0_rc_is_exclusive, m4a_growable_rc_native ]
+  [ c0_mheap_init, c0_mheap_find_region, lk_inc_n, lk_inc, lk_is_exclusive, m4a_growable_rc_native ]
 
 def m4aGrowableMod : LeanQbe.T.Module :=
   { fns := m4aGrowableFns, externs := [], exits := [] }
@@ -164,7 +164,7 @@ def m4aLeanNatFns : List Fn :=
 def m4aLeanNatMod : LeanQbe.T.Module :=
   { fns := m4aLeanNatFns, externs := [], exits := [] }
 
-#guard m4aGrowableMod.fns.length == 5
+#guard m4aGrowableMod.fns.length == 6
 #guard m4aGrowableMod.checkAcyclic == true
 #guard m4aLeanNatMod.fns.length == 6
 #guard m4aLeanNatMod.checkAcyclic == true
@@ -191,8 +191,9 @@ private theorem leanNatDrvSpec_xfree : leanNatDrvSpec.XFree := by xfree
 private def m4aGrowableSpecs : List SpecEntry :=
   [ e_c0_mheap_init
   , e_c0_mheap_find_region
-  , e_c0_rc_inc
-  , e_c0_rc_is_exclusive
+  , ⟨"lk_inc_n", [i64, i64], [], lkIncNSpec, false⟩
+  , ⟨"lk_inc", [i64], [], lkIncSpec, false⟩
+  , ⟨"lk_is_exclusive", [i64], [i32], lkIsExclusiveSpec, false⟩
   , ⟨"m4a_growable_rc_native", [i64], [i64], growableDrvSpec, false⟩ ]
 
 private def m4aLeanNatSpecs : List SpecEntry :=
@@ -321,8 +322,8 @@ private theorem aligned_nskip (arena off : BitVec 64)
 private theorem m4a_growable_rc_native_wp (Γ : Env)
     (hInit : Γ.Has "c0_mheap_init" c0MheapInitSpec)
     (hFind : Γ.Has "c0_mheap_find_region" c0MheapFindRegionSpec)
-    (hInc : Γ.Has "c0_rc_inc" c0RcIncSpec)
-    (hExcl : Γ.Has "c0_rc_is_exclusive" c0RcIsExclusiveSpec) :
+    (hInc : Γ.Has "lk_inc" lkIncSpec)
+    (hExcl : Γ.Has "lk_is_exclusive" lkIsExclusiveSpec) :
     ∀ xs m Q X, growableDrvSpec xs m Q X → Func.wp Γ m4a_growable_rc_native.body xs m Q X := by
   dsimp [m4a_growable_rc_native]
   rintro ⟨arena, ⟨⟩⟩ m Q X ⟨R, hfit, hm, hQ⟩
@@ -392,7 +393,7 @@ private theorem m4a_growable_rc_native_wp (Γ : Env)
             · rfl
           subst hidx_eq
           let hdr1 : LeanObjHdr := { rc := 1#32, csSz := 16#16, other := 1#8, tag := 3#8 }
-          let hdr2 : LeanObjHdr := hdr1.incRc
+          let hdr2 : LeanObjHdr := lkIncRcN hdr1 1
           let persHdr : LeanObjHdr := { rc := 0#32, csSz := 8#16, other := 0#8, tag := 7#8 }
           have hhdr1_wd : (1#64 ||| (16#64 <<< (32 : Nat)) |||
               (1#64 <<< (48 : Nat)) ||| (3#64 <<< (56 : Nat))) = hdr1.toWord := by decide
@@ -406,7 +407,7 @@ private theorem m4a_growable_rc_native_wp (Γ : Env)
             fsteps_nogrp
             ftactic =>
               rename_i hm2
-              apply wp_call_of_spec; apply hExcl; dsimp only [vals, Arg.val, c0RcIsExclusiveSpec]
+              apply wp_call_of_spec; apply hExcl; dsimp only [vals, Arg.val, lkIsExclusiveSpec]
               change if obj = 0#64 ∨ isTaggedScalar obj = true then _ else _
               rw [ite_eq_right hobj_nskip]
               refine ⟨hdr1, LeanObjHdr.bytesRep.atPtr pers persHdr ⋆ mheapMem arena st ⋆ Rrest,
@@ -414,15 +415,15 @@ private theorem m4a_growable_rc_native_wp (Γ : Env)
               · change (cell64 obj hdr1.toWord ⋆
                   (cell64 pers persHdr.toWord ⋆ mheapMem arena st ⋆ Rrest)) _
                 dsimp only [obj, pers]; rw [← hhdr1_wd, ← hpers_wd]; framecalc using hm2
-              · rw [show hdr1.isExcl = true by decide]; simp only [↓reduceIte]
+              · rw [show lkRcIsExcl hdr1.rc = true by decide]; simp only [↓reduceIte]
                 sym =>
                   fsteps_nogrp
                   ftactic =>
-                    apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val, c0RcIncSpec]
+                    apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val, lkIncSpec]
                     change if obj = 0#64 ∨ isTaggedScalar obj = true then _ else _
                     rw [ite_eq_right hobj_nskip]
                     refine ⟨hdr1, LeanObjHdr.bytesRep.atPtr pers persHdr ⋆
-                      mheapMem arena st ⋆ Rrest, by decide, ?_, fun m3 hm3 => ?_⟩
+                      mheapMem arena st ⋆ Rrest, ?_, fun m3 hm3 => ?_⟩
                     · change (cell64 obj hdr1.toWord ⋆
                         (cell64 pers persHdr.toWord ⋆ mheapMem arena st ⋆ Rrest)) _
                       dsimp only [obj, pers]; rw [← hhdr1_wd, ← hpers_wd]; framecalc using hm2
@@ -430,35 +431,35 @@ private theorem m4a_growable_rc_native_wp (Γ : Env)
                         fsteps_nogrp
                         ftactic =>
                           apply wp_call_of_spec; apply hExcl
-                          dsimp only [vals, Arg.val, c0RcIsExclusiveSpec]
+                          dsimp only [vals, Arg.val, lkIsExclusiveSpec]
                           change if obj = 0#64 ∨ isTaggedScalar obj = true then _ else _
                           rw [ite_eq_right hobj_nskip]
                           refine ⟨hdr2, LeanObjHdr.bytesRep.atPtr pers persHdr ⋆
                             mheapMem arena st ⋆ Rrest, hm3, ?_⟩
-                          rw [show hdr2.isExcl = false by decide]
+                          rw [show lkRcIsExcl hdr2.rc = false by decide]
                           simp only [Bool.false_eq_true, ↓reduceIte]
                           sym =>
                             fsteps_nogrp
                             ftactic =>
                               apply wp_call_of_spec; apply hInc
-                              dsimp only [vals, Arg.val, c0RcIncSpec]
+                              dsimp only [vals, Arg.val, lkIncSpec]
                               change if pers = 0#64 ∨ isTaggedScalar pers = true then _ else _
                               rw [ite_eq_right hpers_nskip]
                               refine ⟨persHdr, LeanObjHdr.bytesRep.atPtr obj hdr2 ⋆
-                                mheapMem arena st ⋆ Rrest, by decide,
+                                mheapMem arena st ⋆ Rrest,
                                 sep_cast hm3 (by dsimp only [obj, pers, hdr2]; ac_rfl),
                                 fun m4 hm4 => ?_⟩
-                              rw [show persHdr.incRc = persHdr by decide] at hm4
+                              rw [lkIncRcN_persistent_noop persHdr 1 rfl] at hm4
                               sym =>
                                 fsteps_nogrp
                                 ftactic =>
                                   apply wp_call_of_spec; apply hExcl
-                                  dsimp only [vals, Arg.val, c0RcIsExclusiveSpec]
+                                  dsimp only [vals, Arg.val, lkIsExclusiveSpec]
                                   change if pers = 0#64 ∨ isTaggedScalar pers = true then _ else _
                                   rw [ite_eq_right hpers_nskip]
                                   refine ⟨persHdr, LeanObjHdr.bytesRep.atPtr obj hdr2 ⋆
                                     mheapMem arena st ⋆ Rrest, hm4, ?_⟩
-                                  rw [show persHdr.isExcl = false by decide]
+                                  rw [show lkRcIsExcl persHdr.rc = false by decide]
                                   simp only [Bool.false_eq_true, ↓reduceIte]
                                   sym =>
                                     fsteps_nogrp
@@ -467,7 +468,7 @@ private theorem m4a_growable_rc_native_wp (Γ : Env)
                                           isTaggedScalar ((42#64 <<< (1 : Nat)) ||| 1#64) = true :=
                                         Or.inr (by decide)
                                       apply wp_call_of_spec; apply hInc
-                                      dsimp only [vals, Arg.val, c0RcIncSpec]
+                                      dsimp only [vals, Arg.val, lkIncSpec]
                                       change if ((42#64 <<< (1 : Nat)) ||| 1#64) = 0#64 ∨
                                           isTaggedScalar ((42#64 <<< (1 : Nat)) ||| 1#64) = true
                                         then _ else _
@@ -476,7 +477,7 @@ private theorem m4a_growable_rc_native_wp (Γ : Env)
                                         fsteps_nogrp
                                         ftactic =>
                                           apply wp_call_of_spec; apply hExcl
-                                          dsimp only [vals, Arg.val, c0RcIsExclusiveSpec]
+                                          dsimp only [vals, Arg.val, lkIsExclusiveSpec]
                                           change if ((42#64 <<< (1 : Nat)) ||| 1#64) = 0#64 ∨
                                               isTaggedScalar ((42#64 <<< (1 : Nat)) ||| 1#64) = true
                                             then _ else _
@@ -606,11 +607,9 @@ private theorem m4aLeanNatSpecs_sigs :
 private theorem m4aGrowable_allFns_wf : AllFns Fn.Wf m4aGrowableMod.fns := by
   have hmh : ∀ f ∈ c0_mheap_fns, f.Wf := fun f hf =>
     c0MultiHeapMod_wf f (by rw [c0MultiHeapMod_fns]; exact List.mem_append_right _ hf)
-  have hrc : ∀ f ∈ c0_rc_fns, f.Wf := fun f hf =>
-    c0GrowableMod_wf f (by rw [c0GrowableMod_fns]; exact List.mem_append_right _ hf)
   simp only [AllFns, m4aGrowableMod, m4aGrowableFns]
   exact ⟨hmh _ (by simp [c0_mheap_fns]), hmh _ (by simp [c0_mheap_fns]),
-    hrc _ (by simp [c0_rc_fns]), hrc _ (by simp [c0_rc_fns]),
+    lk_inc_n_wf, lk_inc_wf, lk_is_exclusive_wf,
     m4a_growable_rc_native_wf, trivial⟩
 
 private theorem m4aLeanNat_allFns_wf : AllFns Fn.Wf m4aLeanNatMod.fns := by
@@ -623,15 +622,22 @@ private theorem m4aGrowableSegCert : SegCert [] m4aGrowableMod.fns m4aGrowableSp
   have hMInit := hOwn.has (e := e_c0_mheap_init) (by simp [m4aGrowableSpecs]) c0MheapInitSpec_xfree
   have hMFind := hOwn.has (e := e_c0_mheap_find_region) (by simp [m4aGrowableSpecs])
     c0MheapFindRegionSpec_xfree
-  have hRcInc := hOwn.has (e := e_c0_rc_inc) (by simp [m4aGrowableSpecs]) c0RcIncSpec_xfree
-  have hRcExcl := hOwn.has (e := e_c0_rc_is_exclusive) (by simp [m4aGrowableSpecs])
-    c0RcIsExclusiveSpec_xfree
+  have hLkIncN := Env.Sat.has_of_noExit_false
+    (e := ⟨"lk_inc_n", [i64, i64], [], lkIncNSpec, false⟩)
+    hOwn (by simp [m4aGrowableSpecs]) rfl
+  have hLkInc := Env.Sat.has_of_noExit_false
+    (e := ⟨"lk_inc", [i64], [], lkIncSpec, false⟩)
+    hOwn (by simp [m4aGrowableSpecs]) rfl
+  have hLkExcl := Env.Sat.has_of_noExit_false
+    (e := ⟨"lk_is_exclusive", [i64], [i32], lkIsExclusiveSpec, false⟩)
+    hOwn (by simp [m4aGrowableSpecs]) rfl
   simp only [TableImpl, m4aGrowableMod, m4aGrowableFns, m4aGrowableSpecs]
   exact ⟨⟨⟨rfl, rfl, rfl⟩, c0_mheap_init_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, c0_mheap_find_region_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, c0_rc_inc_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, c0_rc_is_exclusive_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, m4a_growable_rc_native_wp Γ hMInit hMFind hRcInc hRcExcl⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_inc_n_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_inc_wp Γ hLkIncN⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_is_exclusive_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, m4a_growable_rc_native_wp Γ hMInit hMFind hLkInc hLkExcl⟩,
     trivial⟩
 
 private theorem m4aLeanNatSegCert : SegCert [] m4aLeanNatMod.fns m4aLeanNatSpecs := by
@@ -726,25 +732,22 @@ private theorem m4aLeanNat_fn_sound {fn : Fn} (hfn : fn ∈ m4aLeanNatMod.fns)
     (m4aLeanNatSegCert m4aLeanNatEnv (Env.Sat.nil m4aLeanNatEnv) m4aLeanNatEnv_sat)
     fn hfn xs m Q X hspec
 
-private theorem mem5_4 {α : Type _} {x0 x1 x2 x3 x4 : α} : x4 ∈ [x0, x1, x2, x3, x4] := by
-  repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)
-
 private theorem mem6_5 {α : Type _} {x0 x1 x2 x3 x4 x5 : α} : x5 ∈ [x0, x1, x2, x3, x4, x5] := by
   repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)
 
 private theorem growable_callSpec :
     QbeCallSpec m4aGrowableUnit "m4a_growable_rc_native" growableAbi growableDom growablePost := by
   refine ⟨m4a_growable_rc_native.body, ?_, rfl, fun _ h => h, ?_⟩
-  · change m4a_growable_rc_native ∈ m4aGrowableFns; exact mem5_4
+  · change m4a_growable_rc_native ∈ m4aGrowableFns; exact mem6_5
   intro ins _ inBufs scrBufs _ hscr _ hnw m hm
   obtain ⟨p, rfl⟩ := scratch_one hscr
   have hp_fit : p.toNat + 2080 < 2 ^ 64 := by
     have h0 := hnw (p, List.replicate 2080 0) List.mem_cons_self
     dsimp only at h0; rw [List.length_replicate] at h0; exact h0
-  apply m4aGrowable_fn_sound (fn := m4a_growable_rc_native) mem5_4
+  apply m4aGrowable_fn_sound (fn := m4a_growable_rc_native) mem6_5
   apply (m4aGrowableEnv_sat.has
     (e := ⟨"m4a_growable_rc_native", [i64], [i64], growableDrvSpec, false⟩)
-    mem5_4 growableDrvSpec_xfree)
+    mem6_5 growableDrvSpec_xfree)
   exact ⟨arenaMem inBufs, hp_fit, arena_region hm, fun _ => ⟨#[], ArenaReadsOuts.empty, rfl⟩⟩
 
 private theorem leanNat_callSpec :

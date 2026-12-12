@@ -28,7 +28,8 @@ security), L5 (end-to-end BIO programs), and L6 (live ground theorem) workstream
 - `BioBdmaClosedLoopIn`: external clocks + functional pins + explicit `bridge_cut` (omits the
   internal `imem_rb_q` wire closed by `BioRams4`)
 - `stepBioBdmaClosedLoopOf` & `runBioBdmaClosedLoopOf`: single-cycle and multi-cycle closed-loop
-  steppers clocking the 4 `bioram1kx32` macros on rising `aclk` (`ticks.tick_aclk = 1#1`).
+  steppers clocking the 4 `bioram1kx32` macros on functional rising `aclk`
+  (`ticks.tick_aclk = 1#1 ∧ cmatpg = 0#1 ∧ cmbist = 0#1`), holding RAMs under `cmatpg`/`cmbist`.
 - `stepBioBdmaClosedLoopOf_idle_frame`: when all 4 clock ticks are `0`, `reset_n = 1#1`, and
   `a_restart = 0#4`, BOTH `chip` (`11,849` FF) AND all 4 `bioram1kx32` RAMs are preserved
   identically.
@@ -108,11 +109,14 @@ structure BioBdmaClosedLoopIn where
      rbQ, inp.bridge_cut, ())
   (inp.ticks, func, ())
 
-/-- Step all four behavioral `bioram1kx32` macros on a rising `aclk` edge (`tickAclk = 1#1`),
-leaving all four RAMs unchanged when `tickAclk = 0#1`. -/
-@[expose] def stepBioRams4 (tickAclk : BitVec 1) (rams : BioRams4)
+/-- Step all four behavioral `bioram1kx32` macros on a rising functional `aclk` edge
+(`tickAclk = 1#1 ∧ cmatpg = 0#1 ∧ cmbist = 0#1`), leaving all four RAMs unchanged when
+`tickAclk = 0#1`, when `cmatpg = 1#1` (`AN2D U36` gates `rb_clk = 0`), or when `cmbist = 1#1`
+(`rbspmux` disconnects functional `imem_cmd` in favor of the 306 external BIST pins omitted from
+`BioBdmaClosedLoopIn` and tied `0` under functional mode; `FRONTEND_NOTES.md:116-120, 148-151`). -/
+@[expose] def stepBioRams4 (tickAclk cmatpg cmbist : BitVec 1) (rams : BioRams4)
     (cmds : (QType.array Bioram1kx32Cmd.qtype 4).interp) : BioRams4 :=
-  if tickAclk = 1#1 then
+  if tickAclk = 1#1 ∧ cmatpg = 0#1 ∧ cmbist = 0#1 then
     fun j =>
       let cmd := bioramCmdFromInterp (cmds.getD (QType.default Bioram1kx32Cmd.qtype) j.val)
       (bioram1kx32Step (rams j) cmd).1
@@ -132,7 +136,8 @@ and `BioBdmaOut`. -/
     BioBdmaFullState × BioBdmaOut.qtype.interp :=
   let (chipNext, out) :=
     (qBioBdmaOf adapterMod crossbarMod).stepFn st.chip (feedBioRams4 st.rams inp)
-  let ramsNext := stepBioRams4 qget(inp.ticks.tick_aclk) st.rams qget(out.imem_cmd)
+  let ramsNext :=
+    stepBioRams4 qget(inp.ticks.tick_aclk) inp.cmatpg inp.cmbist st.rams qget(out.imem_cmd)
   ({ chip := chipNext, rams := ramsNext }, out)
 
 /-- Multi-cycle closed-loop state trace (`k` cycles from `s0` under input schedule `inputs`). -/
@@ -171,7 +176,7 @@ theorem stepBioBdmaClosedLoopOf_idle_frame
      QVec.cons (rams 0).q (QVec.cons (rams 1).q (QVec.cons (rams 2).q
        (QVec.cons (rams 3).q .nil))), inp.bridge_cut, ()) hRstN hARst
   have hTickZero : (let z := BioClockTicks.allZero; qget(z.tick_aclk)) ≠ 1#1 := by decide
-  simp only [hTickZero, ↓reduceIte]
+  simp only [hTickZero, false_and, ↓reduceIte]
   exact congrArg (fun c => BioBdmaFullState.mk c rams) hChip
 
 /-- **Closed-Loop `sfr_cfginfo` APB Readback (`stepBioBdmaClosedLoopOf_sfr_cfginfo_readback`):**
@@ -213,10 +218,11 @@ private theorem bioram1kx32Step_write_full (ram : Bioram1kx32State)
 
 /-- **Closed-Loop Host IMEM Write Commits into `bioram1kx32`
 (`stepBioBdmaClosedLoopOf_host_imem_write`, `<= std3`):**
-When core `j` is disabled (`en_sync[j] = 0#1`), `tick_aclk = 1#1`, and the host synchronizer
-presents a write (`psel_sync1 = 1#1`, `host_mem_wr_stb = 1#1`), `stepBioBdmaClosedLoopOf` commits
-the full 32-bit word `host_mem_wdata` at word address `host_mem_addr_sync1` into `rams' j` and
-captures the prior word into `(rams' j).q` (Read-First semantics). -/
+In functional mode (`cmatpg = 0#1`, `cmbist = 0#1`), when core `j` is disabled (`en_sync[j] = 0#1`),
+`tick_aclk = 1#1`, and the host synchronizer presents a write (`psel_sync1 = 1#1`,
+`host_mem_wr_stb = 1#1`), `stepBioBdmaClosedLoopOf` commits the full 32-bit word `host_mem_wdata`
+at word address `host_mem_addr_sync1` into `rams' j` and captures the prior word into `(rams' j).q`
+(Read-First semantics). -/
 theorem stepBioBdmaClosedLoopOf_host_imem_write
     (adapterMod : QSeqModule PicoAxilAdapterIn.qtype PicoAxilAdapterState.qtype
       PicoAxilAdapterOut.qtype)
@@ -225,6 +231,8 @@ theorem stepBioBdmaClosedLoopOf_host_imem_write
     (inp : BioBdmaClosedLoopIn)
     (j : Fin 4)
     (hTkA : qget(inp.ticks.tick_aclk) = 1#1)
+    (hAtpg : inp.cmatpg = 0#1)
+    (hBist : inp.cmbist = 0#1)
     (hEn :
       pcEnSync (qget(st.chip.perCoreGlue).getD (QType.default PerCoreGlueState.qtype) j.val) = 0#1)
     (hPsel :
@@ -248,8 +256,27 @@ theorem stepBioBdmaClosedLoopOf_host_imem_write
       (feedBioRams4 st.rams inp)).2).getD (QType.default Bioram1kx32Cmd.qtype) j.val) = 0#1 := by
     rw [hGwen, hWrStb]; rfl
   dsimp only [stepBioBdmaClosedLoopOf, stepBioRams4]
-  simp only [hTkA, ↓reduceIte]
+  simp only [hTkA, hAtpg, hBist, and_self, ↓reduceIte]
   exact bioram1kx32Step_write_full (st.rams j) _ _ _ hCen0 hGwen0 hWen hA hD
+
+/-- **Closed-Loop DFT/BIST Gating (`stepBioBdmaClosedLoopOf_dft_gates_rams`, `<= std3`):**
+Whenever `cmatpg = 1#1` (`AN2D U36` gates `rb_clk = 0`) or `cmbist = 1#1` (`rbspmux` disconnects
+functional `imem_cmd`), functional closed-loop RAM updates are suppressed identically across all
+four `bioram1kx32` macros (closing Audit R98 `P1-12`). -/
+theorem stepBioBdmaClosedLoopOf_dft_gates_rams
+    (adapterMod : QSeqModule PicoAxilAdapterIn.qtype PicoAxilAdapterState.qtype
+      PicoAxilAdapterOut.qtype)
+    (crossbarMod : QSeqModule CrossbarIn.qtype CrossbarState.qtype CrossbarOut.qtype)
+    (st : BioBdmaFullState)
+    (inp : BioBdmaClosedLoopIn)
+    (hDft : inp.cmatpg = 1#1 ∨ inp.cmbist = 1#1) :
+    (stepBioBdmaClosedLoopOf adapterMod crossbarMod st inp).1.rams = st.rams := by
+  dsimp only [stepBioBdmaClosedLoopOf, stepBioRams4]
+  rcases hDft with hA | hB
+  · have hNe : (1#1 : BitVec 1) ≠ 0#1 := by decide
+    simp only [hA, hNe, false_and, and_false, ↓reduceIte]
+  · have hNe : (1#1 : BitVec 1) ≠ 0#1 := by decide
+    simp only [hB, hNe, and_false, ↓reduceIte]
 
 /-! ## 4. Concrete Closed-Loop Steppers & Theorems (`qBioBdma`, `<= std3`) -/
 
@@ -295,12 +322,15 @@ theorem stepBioBdmaClosedLoop_sfr_cfginfo_readback
     st inp hPsel hPaddr hPenable hPwrite
 
 /-- **Concrete Closed-Loop Host IMEM Write Commits into `bioram1kx32`
-(`stepBioBdmaClosedLoop_host_imem_write`, `<= std3`).** -/
+(`stepBioBdmaClosedLoop_host_imem_write`, `<= std3`):** Under functional mode
+(`cmatpg = 0#1 ∧ cmbist = 0#1`), commits the full 32-bit host write word into `rams' j`. -/
 theorem stepBioBdmaClosedLoop_host_imem_write
     (st : BioBdmaFullState)
     (inp : BioBdmaClosedLoopIn)
     (j : Fin 4)
     (hTkA : qget(inp.ticks.tick_aclk) = 1#1)
+    (hAtpg : inp.cmatpg = 0#1)
+    (hBist : inp.cmbist = 0#1)
     (hEn :
       pcEnSync (qget(st.chip.perCoreGlue).getD (QType.default PerCoreGlueState.qtype) j.val) = 0#1)
     (hPsel :
@@ -314,7 +344,17 @@ theorem stepBioBdmaClosedLoop_host_imem_write
     let ram' := (stepBioBdmaClosedLoop st inp).1.rams j
     ram'.mem addr = wdata ∧ ram'.q = (st.rams j).mem addr :=
   stepBioBdmaClosedLoopOf_host_imem_write Axil.Adapter.qPicoAxilAdapter Axil.Crossbar.qCrossbar
-    st inp j hTkA hEn hPsel hWrStb
+    st inp j hTkA hAtpg hBist hEn hPsel hWrStb
+
+/-- **Concrete Closed-Loop DFT/BIST Gating (`stepBioBdmaClosedLoop_dft_gates_rams`, `<= std3`):**
+Whenever `cmatpg = 1#1` or `cmbist = 1#1`, functional closed-loop RAM updates are suppressed. -/
+theorem stepBioBdmaClosedLoop_dft_gates_rams
+    (st : BioBdmaFullState)
+    (inp : BioBdmaClosedLoopIn)
+    (hDft : inp.cmatpg = 1#1 ∨ inp.cmbist = 1#1) :
+    (stepBioBdmaClosedLoop st inp).1.rams = st.rams :=
+  stepBioBdmaClosedLoopOf_dft_gates_rams Axil.Adapter.qPicoAxilAdapter Axil.Crossbar.qCrossbar
+    st inp hDft
 
 end
 

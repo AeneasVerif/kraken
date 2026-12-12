@@ -175,6 +175,58 @@ private theorem fsplit_wp_sym_unfolded_fallback_test (ro : RoState) (Γ : Env) (
     ftactic =>
       fsplit_wp combo_tbl_b_wpRo_stub ro Γ Q X idx c1 m h
 
+/-- Audit R98 `P1-21` (a): `fsplit_wp` with a conditional `Eq` lemma exposes unassigned
+side-condition metavariables as subgoals rather than dropping them. -/
+private theorem cond_stack1_body_eq (x : Val i64) (idx : Val i32) (ph pl sp : Val i64)
+    (done : Cont [i64]) (_hCond : x = x) :
+    exprStackallocBody [i64] sp done
+      (exprRoAddrK pl (exprRoAddrK ph (slroComboFn Val Cont (x, idx, ())))) =
+    comboStack1Body x ph sp done :=
+  comboStack1Body_eq x idx ph pl sp done
+
+private theorem fsplit_wp_cond_eq_no_dropped_mvar_test (ro : RoState) (Γ : Env) (Q : Post [i64])
+    (X : XPost) (x : Val i64) (idx : Val i32) (ph pl sp : Val i64) (done : Cont [i64])
+    (m : Mem 64) (h : wpRo ro Γ Q X (comboStack1Body x ph sp done) m) :
+    wpRo ro Γ Q X
+      (exprStackallocBody [i64] sp done
+        (exprRoAddrK pl
+          (exprRoAddrK ph (slroComboFn Val Cont (x, idx, ()))))) m := by
+  fsplit_wp cond_stack1_body_eq
+  · exact h
+  · rfl
+
+/-- Audit R98 `P1-21` (b): `fsplit_wp` auto-lookup of a conditional `*_eq` lemma exposes its
+unassigned `Prop` side-condition instead of leaking a dangling metavariable. -/
+private def condLhsExpr (x : Val i64) : Expr Val Cont [i64] :=
+  .ret (Arg.var x, ())
+
+private def condTargetExpr (y : Val i64) : Expr Val Cont [i64] :=
+  .ret (Arg.var y, ())
+
+private theorem condTargetExpr_eq (x y : Val i64) (hEq : x = y) :
+    condLhsExpr x = condTargetExpr y := by
+  subst hEq; rfl
+
+private theorem condTargetExpr_wp_stub (Γ : Env) (Q : Post [i64]) (X : XPost)
+    (y : Val i64) (m : Mem 64) (h : wp Γ Q X (condTargetExpr y) m) :
+    wp Γ Q X (condTargetExpr y) m := h
+
+private theorem fsplit_wp_cond_auto_eq_no_dropped_mvar_test (Γ : Env) (Q : Post [i64]) (X : XPost)
+    (x y : Val i64) (hxy : x = y) (m : Mem 64) (h : wp Γ Q X (condTargetExpr y) m) :
+    wp Γ Q X (condLhsExpr x) m := by
+  fsplit_wp condTargetExpr_wp_stub Γ Q X y m h
+  exact hxy
+
+/-- Audit R98 `P2-18`: `c0_subexpr!` on a non-binder `Expr Val Cont [i64]` term must not panic
+in `bindingName!`. -/
+private def plainRoExpr : Expr Val Cont [i64] :=
+  .roAddr "k_plain" (fun p => .ret (Arg.var p, ()))
+
+private c0_subexpr! plainRoAfter from plainRoExpr at [roAddrSkip]
+
+private theorem plain_ro_after_head (p : Val i64) :
+    plainRoAfter p = .ret (Arg.var p, ()) := rfl
+
 /-- `wpRo_blocks_get_here` projection bridge on SLRO `group` blocks. -/
 private theorem wpRo_blocks_get_here_test (ro : RoState) (Γ : Env) (Q : Post [i64]) (X : XPost)
     (b : Val i64) (m : Mem 64) (h : Q (b, ()) m) :
@@ -470,6 +522,64 @@ private theorem focus_slice_struct_set_reduce_test (Γ : Env) (X : XPost) (p0 p1
       unfocus_slice at hm'
       exact ⟨rfl, hm'⟩
 
+private def UnrelatedWrap.set (_a _b : Nat) (s : StructSt) : StructSt := s
+
+/-- Audit R97 `P1-8`: `extractSetLensSet?` must return `none` cleanly (no uncaught `mkAppOptM`
+type-mismatch crash) when encountering an unrelated `*.set` term with `≥ 3` arguments. -/
+private theorem focus_slice_unrelated_dot_set_no_crash_test (Γ : Env) (X : XPost)
+    (p0 p1 : BitVec 64) (s : StructSt) (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (Ws.At (structLens p0 p1).toStateLens (UnrelatedWrap.set 1 2 s) ⋆ R) m) :
+    wp Γ (rs := [i64]) (fun r m' => r.1 = 0#64 ∧
+      (Ws.At (structLens p0 p1).toStateLens (UnrelatedWrap.set 1 2 s) ⋆ R) m') X
+      (.ret (Arg.imm (0#64 : Val i64), ())) m := by
+  focus_slice [.f0] at hm
+  unfocus_slice at hm
+  exact ⟨rfl, hm⟩
+
+/-- Audit R98 `P1-20`: `normFocusedAtomExpr` must preserve non-definitional `SetLens.get_set_self`
+proofs (e.g. symbolic tag `t : StructTag` whose `get_set_self` is proven by case split, not `rfl`)
+rather than discarding the proof and emitting an ill-typed `@Eq.refl`. -/
+private theorem focus_slice_symbolic_tag_nondef_get_set_test (p0 p1 : BitVec 64)
+    (s : StructSt) (t : StructTag) (v : List (BitVec 64)) (R : Mem 64 → Prop) (m : Mem 64)
+    (ht : t ∈ (structLens p0 p1).tags)
+    (hm : (Ws.At (structLens p0 p1).toStateLens (s.set t v) ⋆ R) m) :
+    ((structLens p0 p1).pred t v ⋆
+      Ws.Rest (structLens p0 p1).toStateLens (s.set t v) [t] ⋆ R) m := by
+  focus_slice [t] at hm
+  exact hm
+
+/-- Audit R98 `P1-22`: `evalSliceCongrMeta` must instantiate universe-polymorphic `Ws.At_congr`
+and `Array.ext'` with fresh level metavariables so `Type 0` goals succeed. -/
+private theorem ws_congr_at_and_array_ext_type0_test (p0 p1 p2 p3 : BitVec 64)
+    (s0 s1 : ErgoWs) (a b : Array (BitVec 64))
+    (hAtoms : ∀ k ∈ (ErgoWs.lens p0 p1 p2 p3).tags,
+      (ErgoWs.lens p0 p1 p2 p3).toStateLens.atom k s0 =
+        (ErgoWs.lens p0 p1 p2 p3).toStateLens.atom k s1)
+    (hArr : a.toList = b.toList) :
+    Ws.At (ErgoWs.lens p0 p1 p2 p3).toStateLens s0 =
+      Ws.At (ErgoWs.lens p0 p1 p2 p3).toStateLens s1 ∧
+    a = b := by
+  refine ⟨?_, ?_⟩
+  · ws_congr
+    all_goals exact hAtoms _ (by assumption)
+  · slice_congr
+
+private structure OtherStructSt where
+  val : Nat
+
+private def OtherStructSt.get (_s : OtherStructSt) (_t : StructTag) : Nat := 0
+
+/-- Audit R98 `P1-23`: `collectLocalAgreeEdges` must not throw an uncaught `mkAppOptM` type
+mismatch when an unrelated local hypothesis quantifies over `.get` on a different state type
+`σ' ≠ σ` sharing the same tag type `ι`. -/
+private theorem ws_congr_unrelated_dot_get_hyp_no_crash_test (p0 p1 : BitVec 64)
+    (s : StructSt) (v0 : List (BitVec 64)) (o0 o1 : OtherStructSt)
+    (_hUnrel : ∀ k ∈ (structLens p0 p1).tags, k ∉ ([.f0] : List StructTag) →
+      OtherStructSt.get o1 k = OtherStructSt.get o0 k) :
+    Ws.Rest (structLens p0 p1).toStateLens (s.set .f0 v0) [.f0] =
+      Ws.Rest (structLens p0 p1).toStateLens s [.f0] := by
+  ws_congr
+
 /-- SLRO `SetLens.updateSlice1_wpRo` combinator on `ErgoWs`. -/
 private theorem setlens_updateSlice1_wpRo_test (ro : RoState) (Γ : Env) (X : XPost)
     (p0 p1 p2 p3 : BitVec 64) (s : ErgoWs) (R : Mem 64 → Prop) (m : Mem 64)
@@ -630,13 +740,19 @@ end ScopedGrindPack
   -- Suite theorems
   ``combo_ro_lut_head, ``combo_stack1_body_head, ``combo_stack2_head, ``combo_tbl_b_head,
   ``combo_slice_eq_check, ``fsplit_wpRo_auto_eq_test, ``fsplit_wpRo_direct_eq_test,
-  ``fsplit_func_wpRo_test, ``fsplit_wp_sym_unfolded_fallback_test, ``wpRo_blocks_get_here_test,
+  ``fsplit_func_wpRo_test, ``fsplit_wp_sym_unfolded_fallback_test,
+  ``fsplit_wp_cond_eq_no_dropped_mvar_test, ``fsplit_wp_cond_auto_eq_no_dropped_mvar_test,
+  ``plain_ro_after_head, ``wpRo_blocks_get_here_test,
   ``c0_ast_eq_slro_stackalloc_test, ``rw_two_helper_spec, ``mut_two_helper_spec,
   ``fcall_multislice_rw_repack_test, ``fcall_multislice_mut2_repack_test,
   ``fcall_pure_closer_hook_test, ``ws_congr_agree_multihop_test,
   ``slice_congr_rest_from_pointwise_test, ``ws_congr_sub_untouched_test,
   ``slice_congr_list_array_spatial_test, ``slice_congr_in_sym_test,
   ``spatial_reassemble_slice_test, ``focus_slice_struct_set_reduce_test,
+  ``focus_slice_unrelated_dot_set_no_crash_test,
+  ``focus_slice_symbolic_tag_nondef_get_set_test,
+  ``ws_congr_at_and_array_ext_type0_test,
+  ``ws_congr_unrelated_dot_get_hyp_no_crash_test,
   ``setlens_updateSlice1_wpRo_test, ``grind_list_set_getD_pack_test,
   ``grind_list_take_drop_append_replicate_pack_test,
   ``grind_list_getElem?_some_implications_test, ``grind_array_extract_toList_pack_test,

@@ -370,7 +370,7 @@ private theorem enterDense_oom_state {h : FullHdr} {F_cur : List (List Nat)}
 
 /-! ## 2. Push Binary Watches Loop (`enterDensePushExpr`) -/
 
-public abbrev enterDensePushExpr (hp scr_p nb : BitVec 64) : Expr Val Cont [] :=
+public noncomputable abbrev enterDensePushExpr (hp scr_p nb : BitVec 64) : Expr Val Cont [] :=
   Expr.group (sig := [[i64]])
     (fun _ => Blocks.cons (fun (_ : Tup Val [i64]) => .ret ()) .nil) fun Js =>
   Expr.group (sig := [[i64]]) (fun Js_1 => Blocks.cons (fun (p : Tup Val [i64]) =>
@@ -765,7 +765,8 @@ public theorem walk_enter_dense_push_wp {Γ : Env} {X : XPost} {Q : Post []}
 
 /-! ## 3. Clear & Scan Slice Loops (`enterDenseClearSliceExpr`, `enterDenseScanSliceExpr`) -/
 
-public abbrev enterDenseClearSliceExpr (two_cv wstk_p lm_p end_p off64 nbA : BitVec 64)
+public noncomputable abbrev enterDenseClearSliceExpr (two_cv wstk_p lm_p end_p off64 nbA
+    : BitVec 64)
     (ovfA : Bool) (Js : Tup Cont [[i64, Ty.bool]]) : Expr Val Cont [] :=
   Expr.group (sig := [[i64]]) (fun Js_2 => Blocks.cons (fun (p_2 : Tup Val [i64]) =>
     .let_ ⟨.cmp .ult i64 Ty.bool rfl, (.var p_2.fst, .var end_p, ())⟩ fun p_3 =>
@@ -944,7 +945,7 @@ private theorem walk_enter_dense_clear_slice_wp {Γ : Env} {X : XPost} {Q : Post
               · exact hz
             exact hJif mB ⟨lmB, hlmB, hlm_clr, hmB⟩)
 
-public abbrev enterDenseScanSliceExpr
+public noncomputable abbrev enterDenseScanSliceExpr
     (two_cv wstk_p vals_p lm_p scr_p scap_pairs nb : BitVec 64)
     (ovf : Bool) (l off64 end_p : BitVec 64) (val_l : BitVec 8)
     (Js : Tup Cont [[i64, Ty.bool]]) : Expr Val Cont [] :=

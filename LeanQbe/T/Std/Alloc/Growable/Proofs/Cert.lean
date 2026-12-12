@@ -5,13 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Logic.CanonicalEnv
-public import LeanQbe.T.Logic.Rep.RcOwned
 public import LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
-public import LeanQbe.T.Std.Alloc.Growable.Src.RcObj
 public import LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
-public import LeanQbe.T.Std.Alloc.Growable.Spec.RcObj
 public import LeanQbe.T.Std.Alloc.Growable.Proofs.MultiHeapLib
-public import LeanQbe.T.Std.Alloc.Growable.Proofs.RcObjProofs
 public import LeanQbe.T.Std.Alloc.Proofs.AllocCert
 import LeanQbe.T.Std.Alloc.Growable.Proofs.c0_mheap_init
 import LeanQbe.T.Std.Alloc.Growable.Proofs.c0_mheap_add_region
@@ -25,16 +21,15 @@ meta import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
 
 /-!
-# Closed Growable Multi-Region Allocator & RC Header Certificate (`Growable/Proofs/Cert.lean`)
+# Closed Growable Multi-Region Allocator Certificate (`Growable/Proofs/Cert.lean`)
 
-Assembles the closed whole-module certificate for `c0GrowableMod` (`40` acyclic C0 functions:
-`27` `C0Alloc` slab+buddy + `8` `C0MultiHeap` + `5` `c0_rc_*` Lean-object-compatible RC header
-primitives, `0` externs, `0` exits, `XPost := fun _ _ _ _ => False`, `<= std3`):
-- `c0MheapSegCert`, `c0MultiHeapCert`, `c0RcSegCert`, `c0GrowableCert`
-- `c0GrowableEnv`, `c0GrowableEnv_sat`, `c0GrowableMod_allFns_wf`, `c0GrowableMod_moduleOk`,
-  `c0GrowableMod_fn_sound`
-- Closed `<fn>_sound` theorems for all `8` `c0_mheap_*` and `5` `c0_rc_*` functions, plus closed
-  `Logic.Rep.RcOwned` (`multiRcOwnedRep`) corollaries
+Assembles the closed whole-module certificate for `c0MultiHeapMod` (`35` acyclic C0 functions:
+`27` `C0Alloc` slab+buddy + `8` `C0MultiHeap` multi-region allocator primitives, `0` externs,
+`0` exits, `XPost := fun _ _ _ _ => False`, `<= std3`):
+- `c0MheapSegCert`, `c0MultiHeapCert`
+- `c0MultiHeapEnv`, `c0MultiHeapEnv_sat`, `c0MultiHeapMod_allFns_wf`, `c0MultiHeapMod_moduleOk`,
+  `c0MultiHeapMod_fn_sound`
+- Closed `<fn>_sound` theorems for all `8` `c0_mheap_*` functions
 - `MultiHeapInv.destroy_of_empty`: recovers raw `mheapSlot mh ⋆ regionsRawMem regs` whenever
   `live = AllocMap.empty`
 - Concrete `Mem 64` non-vacuity (`XPost := False`, `<= std3`):
@@ -42,10 +37,10 @@ primitives, `0` externs, `0` exits, `XPost := fun _ _ _ _ => False`, `<= std3`):
      usable_size -> free -> hostile double-free rejection -> destroy
   2. `nv_mheap_base0_safety`: add region 0 at `base = 0#64` (`h = 16#64 ≠ 0`) -> alloc -> free ->
      destroy
-  3. `nv_rc_lifecycle_zero_leak`: tagged-scalar no-op + persistent (`m_rc = 0`) no-op +
-     `c0_rc_alloc_ctor` -> `is_exclusive = 1` -> `inc` (`rc = 2`, `is_exclusive = 0`) ->
-     `dec = 0` (`rc = 1`, `is_exclusive = 1`) -> `dec = 1` (freed) -> destroy
 - `#assert_std3` guards on every exported certificate, soundness theorem, and non-vacuity proof.
+
+Note: LP64 byte-faithful `lean.h` (v4.37.0) `lean_object` RC runtime certification over
+`C0MultiHeap` lives in `LeanQbe/T/Examples/LeanKernel/Runtime/Cert.lean`.
 -/
 
 set_option autoImplicit false
@@ -54,7 +49,6 @@ namespace LeanQbe.T.Std.Alloc.Growable.Proofs.Cert
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.Rep
 open LeanQbe.T.Std.Alloc.Src.PageBuddy
 open LeanQbe.T.Std.Alloc.Src.Slab
 open LeanQbe.T.Std.Alloc.Spec
@@ -63,13 +57,10 @@ open LeanQbe.T.Std.Alloc.Spec.Slab
 open LeanQbe.T.Std.Alloc.Proofs.Lib
 open LeanQbe.T.Std.Alloc.Proofs.AllocCert
 open LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
-open LeanQbe.T.Std.Alloc.Growable.Src.RcObj
 open LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
-open LeanQbe.T.Std.Alloc.Growable.Spec.RcObj
 open LeanQbe.T.Std.Alloc.Growable.Proofs.MultiHeap
-open LeanQbe.T.Std.Alloc.Growable.Proofs.RcObj
 
-/-! ## 1. Segment Certificates & Closed 40-Fn `ModuleOk` -/
+/-! ## 1. Segment Certificates & Closed 35-Fn `ModuleOk` -/
 
 public section
 
@@ -108,35 +99,12 @@ theorem c0MultiHeapCert : SegCert [] c0MultiHeapMod.fns multiHeapSpecs := by
     Spec.Slab.allocSpecs_sigs
     (c0MheapSegCert Γ hOwn.left hOwn.right)
 
-/-- Segment certificate for the `5` `c0_rc_*` RC object functions over `multiHeapSpecs`. -/
-theorem c0RcSegCert : SegCert multiHeapSpecs c0_rc_fns rcSpecs := by
-  intro Γ hMheap hOwn
-  have hMheapMalloc := has_c0_mheap_malloc hMheap.right
-  have hMheapFree := has_c0_mheap_free hMheap.right
-  have hFreeLeaf := has_c0_rc_free_leaf hOwn
-  simp only [TableImpl, c0_rc_fns, rcSpecs]
-  refine ⟨?_, ?_, ?_, ?_, ?_, trivial⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, c0_rc_alloc_ctor_wp Γ hMheapMalloc⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, c0_rc_inc_wp Γ⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, c0_rc_is_exclusive_wp Γ⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, c0_rc_free_leaf_wp Γ hMheapFree⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, c0_rc_dec_wp Γ hFreeLeaf⟩
+/-- Canonical closed specification environment for `c0MultiHeapMod` (`35` functions). -/
+abbrev c0MultiHeapEnv : Env := Env.ofTable multiHeapSpecs
 
-/-- Closed segment certificate for full `c0GrowableMod` (`40` functions, `deps = []`). -/
-theorem c0GrowableCert : SegCert [] c0GrowableMod.fns growableSpecs := by
-  intro Γ _hDeps hOwn
-  rw [c0GrowableMod_fns, growableSpecs]
-  exact TableImpl.append_sigs
-    (c0MultiHeapCert Γ (Env.Sat.nil Γ) hOwn.left)
-    multiHeapSpecs_sigs
-    (c0RcSegCert Γ hOwn.left hOwn.right)
-
-/-- Canonical closed specification environment for `c0GrowableMod` (`40` functions). -/
-abbrev c0GrowableEnv : Env := Env.ofTable growableSpecs
-
-/-- `c0GrowableEnv` satisfies every row of `growableSpecs`. -/
-theorem c0GrowableEnv_sat : c0GrowableEnv.Sat growableSpecs :=
-  Env.Sat.ofTable_self growableSpecs_nodup
+/-- `c0MultiHeapEnv` satisfies every row of `multiHeapSpecs`. -/
+theorem c0MultiHeapEnv_sat : c0MultiHeapEnv.Sat multiHeapSpecs :=
+  Env.Sat.ofTable_self multiHeapSpecs_nodup
 
 /-- Every function in `c0MultiHeapMod` is well-formed. -/
 theorem c0MultiHeapMod_allFns_wf : AllFns Fn.Wf c0MultiHeapMod.fns := by
@@ -162,205 +130,107 @@ theorem c0MultiHeapMod_allFns_wf : AllFns Fn.Wf c0MultiHeapMod.fns := by
         (List.mem_cons_of_mem _ List.mem_cons_self))))))),
     trivial⟩
 
-/-- Every function in `c0GrowableMod` is well-formed. -/
-theorem c0GrowableMod_allFns_wf : AllFns Fn.Wf c0GrowableMod.fns := by
-  rw [c0GrowableMod_fns]
-  refine AllFns.append c0MultiHeapMod_allFns_wf ?_
-  have hmem : ∀ f ∈ c0_rc_fns, f.Wf := fun f hf =>
-    c0GrowableMod_wf f (by rw [c0GrowableMod_fns]; exact List.mem_append_right _ hf)
-  simp only [AllFns, c0_rc_fns] at hmem ⊢
-  exact ⟨hmem _ List.mem_cons_self,
-    hmem _ (List.mem_cons_of_mem _ List.mem_cons_self),
-    hmem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)),
-    hmem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
-      (List.mem_cons_of_mem _ List.mem_cons_self))),
-    hmem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
-      (List.mem_cons_of_mem _ List.mem_cons_self)))),
-    trivial⟩
+/-- Table implementation witness for `c0MultiHeapMod` under `c0MultiHeapEnv`. -/
+theorem c0MultiHeapMod_tableImpl : TableImpl c0MultiHeapEnv c0MultiHeapMod.fns multiHeapSpecs :=
+  c0MultiHeapCert c0MultiHeapEnv (Env.Sat.nil c0MultiHeapEnv) c0MultiHeapEnv_sat
 
-/-- Table implementation witness for `c0GrowableMod` under `c0GrowableEnv`. -/
-theorem c0GrowableMod_tableImpl : TableImpl c0GrowableEnv c0GrowableMod.fns growableSpecs :=
-  c0GrowableCert c0GrowableEnv (Env.Sat.nil c0GrowableEnv) c0GrowableEnv_sat
+/-- Whole-module soundness proof for `c0MultiHeapMod` (`35` fns) under `c0MultiHeapEnv`. -/
+theorem c0MultiHeapMod_moduleOk : ModuleOk c0MultiHeapEnv c0MultiHeapMod :=
+  ModuleOk.ofCanonicalSigs c0MultiHeapMod_checkAcyclic c0MultiHeapMod_allFns_wf multiHeapSpecs_sigs
+    (fun Γ hOwn => c0MultiHeapCert Γ (Env.Sat.nil Γ) hOwn)
 
-/-- Whole-module soundness proof for full `c0GrowableMod` (`40` fns) under `c0GrowableEnv`. -/
-theorem c0GrowableMod_moduleOk : ModuleOk c0GrowableEnv c0GrowableMod :=
-  ModuleOk.ofCanonicalSigs c0GrowableMod_checkAcyclic c0GrowableMod_allFns_wf growableSpecs_sigs
-    (fun Γ hOwn => c0GrowableCert Γ (Env.Sat.nil Γ) hOwn)
-
-/-- Per-function soundness lookup for any function in `c0GrowableMod` under `c0GrowableEnv`. -/
-theorem c0GrowableMod_fn_sound {fn : Fn} (hfn : fn ∈ c0GrowableMod.fns)
+/-- Per-function soundness lookup for any function in `c0MultiHeapMod` under `c0MultiHeapEnv`. -/
+theorem c0MultiHeapMod_fn_sound {fn : Fn} (hfn : fn ∈ c0MultiHeapMod.fns)
     {xs : Tup Val fn.as} {m : Mem 64} {Q : Post fn.rs} {X : XPost}
-    (hspec : c0GrowableEnv fn.name fn.as fn.rs xs m Q X) :
-    Func.wp c0GrowableEnv fn.body xs m Q X :=
-  Env.ofTable_sound (Module.fns_namesNodup_of_checkAcyclic c0GrowableMod_checkAcyclic)
-    c0GrowableMod_tableImpl fn hfn xs m Q X hspec
+    (hspec : c0MultiHeapEnv fn.name fn.as fn.rs xs m Q X) :
+    Func.wp c0MultiHeapEnv fn.body xs m Q X :=
+  Env.ofTable_sound (Module.fns_namesNodup_of_checkAcyclic c0MultiHeapMod_checkAcyclic)
+    c0MultiHeapMod_tableImpl fn hfn xs m Q X hspec
 
 end
 
-/-! ## 2. Closed Public API Soundness Theorems & `Logic.Rep.RcOwned` Corollaries -/
+/-! ## 2. Closed Public API Soundness Theorems -/
 
-private theorem c0GrowableEnv_mheap_sat : c0GrowableEnv.Sat mheapSpecs :=
-  c0GrowableEnv_sat.left.right
+private theorem c0MultiHeapEnv_mheap_sat : c0MultiHeapEnv.Sat mheapSpecs :=
+  c0MultiHeapEnv_sat.right
 
-private theorem c0GrowableEnv_rc_sat : c0GrowableEnv.Sat rcSpecs :=
-  c0GrowableEnv_sat.right
-
-private theorem mem_mheap_growable {f : Fn} (h : f ∈ c0_mheap_fns) : f ∈ c0GrowableMod.fns := by
-  rw [c0GrowableMod_fns, c0MultiHeapMod_fns]
-  exact List.mem_append_left _ (List.mem_append_right _ h)
-
-private theorem mem_rc_growable {f : Fn} (h : f ∈ c0_rc_fns) : f ∈ c0GrowableMod.fns := by
-  rw [c0GrowableMod_fns]
+private theorem mem_mheap_mod {f : Fn} (h : f ∈ c0_mheap_fns) : f ∈ c0MultiHeapMod.fns := by
+  rw [c0MultiHeapMod_fns]
   exact List.mem_append_right _ h
 
 public section
 
 theorem c0_mheap_init_sound :
-    ∀ xs m Q X, c0MheapInitSpec xs m Q X → Func.wp c0GrowableEnv c0_mheap_init.body xs m Q X :=
+    ∀ xs m Q X, c0MheapInitSpec xs m Q X → Func.wp c0MultiHeapEnv c0_mheap_init.body xs m Q X :=
   fun xs m Q X h =>
-    c0GrowableMod_fn_sound (fn := c0_mheap_init)
-      (mem_mheap_growable List.mem_cons_self)
-      (has_c0_mheap_init c0GrowableEnv_mheap_sat xs m Q X h)
+    c0MultiHeapMod_fn_sound (fn := c0_mheap_init)
+      (mem_mheap_mod List.mem_cons_self)
+      (has_c0_mheap_init c0MultiHeapEnv_mheap_sat xs m Q X h)
 
 theorem c0_mheap_add_region_sound :
     ∀ xs m Q X, c0MheapAddRegionSpec xs m Q X →
-      Func.wp c0GrowableEnv c0_mheap_add_region.body xs m Q X :=
+      Func.wp c0MultiHeapEnv c0_mheap_add_region.body xs m Q X :=
   fun xs m Q X h =>
-    c0GrowableMod_fn_sound (fn := c0_mheap_add_region)
-      (mem_mheap_growable (List.mem_cons_of_mem _ List.mem_cons_self))
-      (has_c0_mheap_add_region c0GrowableEnv_mheap_sat xs m Q X h)
+    c0MultiHeapMod_fn_sound (fn := c0_mheap_add_region)
+      (mem_mheap_mod (List.mem_cons_of_mem _ List.mem_cons_self))
+      (has_c0_mheap_add_region c0MultiHeapEnv_mheap_sat xs m Q X h)
 
 theorem c0_mheap_find_region_sound :
     ∀ xs m Q X, c0MheapFindRegionSpec xs m Q X →
-      Func.wp c0GrowableEnv c0_mheap_find_region.body xs m Q X :=
+      Func.wp c0MultiHeapEnv c0_mheap_find_region.body xs m Q X :=
   fun xs m Q X h =>
-    c0GrowableMod_fn_sound (fn := c0_mheap_find_region)
-      (mem_mheap_growable (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)))
-      (has_c0_mheap_find_region c0GrowableEnv_mheap_sat xs m Q X h)
+    c0MultiHeapMod_fn_sound (fn := c0_mheap_find_region)
+      (mem_mheap_mod (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)))
+      (has_c0_mheap_find_region c0MultiHeapEnv_mheap_sat xs m Q X h)
 
 theorem c0_mheap_malloc_sound :
     ∀ xs m Q X, c0MheapMallocSpec xs m Q X →
-      Func.wp c0GrowableEnv c0_mheap_malloc.body xs m Q X :=
+      Func.wp c0MultiHeapEnv c0_mheap_malloc.body xs m Q X :=
   fun xs m Q X h =>
-    c0GrowableMod_fn_sound (fn := c0_mheap_malloc)
-      (mem_mheap_growable (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
+    c0MultiHeapMod_fn_sound (fn := c0_mheap_malloc)
+      (mem_mheap_mod (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
         (List.mem_cons_of_mem _ List.mem_cons_self))))
-      (has_c0_mheap_malloc c0GrowableEnv_mheap_sat xs m Q X h)
+      (has_c0_mheap_malloc c0MultiHeapEnv_mheap_sat xs m Q X h)
 
 theorem c0_mheap_try_free_sound :
     ∀ xs m Q X, c0MheapTryFreeSpec xs m Q X →
-      Func.wp c0GrowableEnv c0_mheap_try_free.body xs m Q X :=
+      Func.wp c0MultiHeapEnv c0_mheap_try_free.body xs m Q X :=
   fun xs m Q X h =>
-    c0GrowableMod_fn_sound (fn := c0_mheap_try_free)
-      (mem_mheap_growable (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
+    c0MultiHeapMod_fn_sound (fn := c0_mheap_try_free)
+      (mem_mheap_mod (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
         (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)))))
-      (has_c0_mheap_try_free c0GrowableEnv_mheap_sat xs m Q X h)
+      (has_c0_mheap_try_free c0MultiHeapEnv_mheap_sat xs m Q X h)
 
 theorem c0_mheap_free_sound :
     ∀ xs m Q X, c0MheapFreeSpec xs m Q X →
-      Func.wp c0GrowableEnv c0_mheap_free.body xs m Q X :=
+      Func.wp c0MultiHeapEnv c0_mheap_free.body xs m Q X :=
   fun xs m Q X h =>
-    c0GrowableMod_fn_sound (fn := c0_mheap_free)
-      (mem_mheap_growable (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
+    c0MultiHeapMod_fn_sound (fn := c0_mheap_free)
+      (mem_mheap_mod (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
         (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
           (List.mem_cons_of_mem _ List.mem_cons_self))))))
-      (has_c0_mheap_free c0GrowableEnv_mheap_sat xs m Q X h)
+      (has_c0_mheap_free c0MultiHeapEnv_mheap_sat xs m Q X h)
 
 theorem c0_mheap_usable_size_sound :
     ∀ xs m Q X, c0MheapUsableSizeSpec xs m Q X →
-      Func.wp c0GrowableEnv c0_mheap_usable_size.body xs m Q X :=
+      Func.wp c0MultiHeapEnv c0_mheap_usable_size.body xs m Q X :=
   fun xs m Q X h =>
-    c0GrowableMod_fn_sound (fn := c0_mheap_usable_size)
-      (mem_mheap_growable (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
+    c0MultiHeapMod_fn_sound (fn := c0_mheap_usable_size)
+      (mem_mheap_mod (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
         (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
           (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)))))))
-      (has_c0_mheap_usable_size c0GrowableEnv_mheap_sat xs m Q X h)
+      (has_c0_mheap_usable_size c0MultiHeapEnv_mheap_sat xs m Q X h)
 
 theorem c0_mheap_realloc_sound :
     ∀ xs m Q X, c0MheapReallocSpec xs m Q X →
-      Func.wp c0GrowableEnv c0_mheap_realloc.body xs m Q X :=
+      Func.wp c0MultiHeapEnv c0_mheap_realloc.body xs m Q X :=
   fun xs m Q X h =>
-    c0GrowableMod_fn_sound (fn := c0_mheap_realloc)
-      (mem_mheap_growable (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
+    c0MultiHeapMod_fn_sound (fn := c0_mheap_realloc)
+      (mem_mheap_mod (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
         (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
           (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
             (List.mem_cons_of_mem _ List.mem_cons_self))))))))
-      (has_c0_mheap_realloc c0GrowableEnv_mheap_sat xs m Q X h)
-
-theorem c0_rc_alloc_ctor_sound :
-    ∀ xs m Q X, c0RcAllocCtorSpec xs m Q X →
-      Func.wp c0GrowableEnv c0_rc_alloc_ctor.body xs m Q X :=
-  fun xs m Q X h =>
-    c0GrowableMod_fn_sound (fn := c0_rc_alloc_ctor)
-      (mem_rc_growable List.mem_cons_self)
-      (has_c0_rc_alloc_ctor c0GrowableEnv_rc_sat xs m Q X h)
-
-theorem c0_rc_inc_sound :
-    ∀ xs m Q X, c0RcIncSpec xs m Q X →
-      Func.wp c0GrowableEnv c0_rc_inc.body xs m Q X :=
-  fun xs m Q X h =>
-    c0GrowableMod_fn_sound (fn := c0_rc_inc)
-      (mem_rc_growable (List.mem_cons_of_mem _ List.mem_cons_self))
-      (has_c0_rc_inc c0GrowableEnv_rc_sat xs m Q X h)
-
-theorem c0_rc_is_exclusive_sound :
-    ∀ xs m Q X, c0RcIsExclusiveSpec xs m Q X →
-      Func.wp c0GrowableEnv c0_rc_is_exclusive.body xs m Q X :=
-  fun xs m Q X h =>
-    c0GrowableMod_fn_sound (fn := c0_rc_is_exclusive)
-      (mem_rc_growable (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)))
-      (has_c0_rc_is_exclusive c0GrowableEnv_rc_sat xs m Q X h)
-
-theorem c0_rc_free_leaf_sound :
-    ∀ xs m Q X, c0RcFreeLeafSpec xs m Q X →
-      Func.wp c0GrowableEnv c0_rc_free_leaf.body xs m Q X :=
-  fun xs m Q X h =>
-    c0GrowableMod_fn_sound (fn := c0_rc_free_leaf)
-      (mem_rc_growable (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
-        (List.mem_cons_of_mem _ List.mem_cons_self))))
-      (has_c0_rc_free_leaf c0GrowableEnv_rc_sat xs m Q X h)
-
-theorem c0_rc_dec_sound :
-    ∀ xs m Q X, c0RcDecSpec xs m Q X →
-      Func.wp c0GrowableEnv c0_rc_dec.body xs m Q X :=
-  fun xs m Q X h =>
-    c0GrowableMod_fn_sound (fn := c0_rc_dec)
-      (mem_rc_growable (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
-        (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)))))
-      (has_c0_rc_dec c0GrowableEnv_rc_sat xs m Q X h)
-
-/-- Closed `Logic.Rep.RcOwned` corollary: `c0_rc_inc` implements `(multiRcOwnedRep R mh).incValSpec`
-under `c0GrowableEnv`. -/
-theorem c0_rc_inc_ownedRep_sound {β : Type} (R : BytesRep β) (mh : BitVec 64) :
-    ∀ (xs : Tup Val (multiRcOwnedRep R mh).rep.abi.valTys) (m : Mem 64)
-      (Q : Post []) (X : XPost),
-    (multiRcOwnedRep R mh).incValSpec xs m Q X →
-      Func.wp c0GrowableEnv c0_rc_inc.body xs m Q X :=
-  c0_rc_inc_satisfies_incValSpec R mh c0GrowableEnv
-
-/-- Closed `Logic.Rep.RcOwned` corollary: `c0_rc_is_exclusive` reflects
-`(multiRcOwnedRep R mh).isExcl` under `c0GrowableEnv`. -/
-theorem c0_rc_is_exclusive_ownedRep_sound {β : Type} (R : BytesRep β) (mh p : BitVec 64)
-    (H : RcObjHeap β) (F : Mem 64 → Prop) (m : Mem 64) (Q : Post [i32]) (X : XPost)
-    (hwf : RcObjRefWf H p) (hm : (MultiRcHeapInv R mh H ⋆ F) m)
-    (hQ : ∀ rc : BitVec 32,
-      (rc = 1#32 ↔ (multiRcOwnedRep R mh).isExcl H p) →
-      (rc = 0#32 ∨ rc = 1#32) → Q (rc, ()) m) :
-    Func.wp c0GrowableEnv c0_rc_is_exclusive.body (p, ()) m Q X :=
-  c0_rc_is_exclusive_matches_isExcl R mh p H F c0GrowableEnv m Q X hwf hm hQ
-
-/-- Closed `Logic.Rep.RcOwned` corollary: `c0_rc_dec` advances `(multiRcOwnedRep R mh).dropRel`
-under `c0GrowableEnv`. -/
-theorem c0_rc_dec_ownedRep_sound {β : Type} (R : BytesRep β) (mh p : BitVec 64)
-    (H : RcObjHeap β) (F : Mem 64 → Prop) (m : Mem 64) (Q : Post [i32]) (X : XPost)
-    (hwf : RcObjRefWf H p) (hm : (MultiRcHeapInv R mh H ⋆ F) m)
-    (hQ : ∀ (freed : BitVec 32) (H' : RcObjHeap β) (m' : Mem 64),
-      (multiRcOwnedRep R mh).dropRel H p H' →
-      (freed = 1#32 ↔ (multiRcOwnedRep R mh).isExcl H p) →
-      (MultiRcHeapInv R mh H' ⋆ F) m' → Q (freed, ()) m') :
-    Func.wp c0GrowableEnv c0_rc_dec.body (mh, p, ()) m Q X :=
-  c0_rc_dec_advances_dropRel R mh p H F c0GrowableEnv (has_c0_rc_free_leaf c0GrowableEnv_rc_sat)
-    m Q X hwf hm hQ
+      (has_c0_mheap_realloc c0MultiHeapEnv_mheap_sat xs m Q X h)
 
 /-- When `multiLive regs = AllocMap.empty`, every individual region is empty. -/
 theorem multiLive_eq_empty_imp :
@@ -550,28 +420,30 @@ Starting from a concrete raw `196608`-byte memory slab (`[0, 0x30000)`):
 9. `MultiHeapInv.destroy_of_empty` -> recovers `mheapSlot 0x0800` + both raw regions! -/
 theorem nv_mheap_multi_region_growth :
     ∃ m0 : Mem 64,
-      Func.wp c0GrowableEnv c0_mheap_init.body (0x0800#64, ()) m0
+      Func.wp c0MultiHeapEnv c0_mheap_init.body (0x0800#64, ()) m0
         (fun () m1 =>
-          Func.wp c0GrowableEnv c0_mheap_add_region.body (0x0800#64, 0x10000#64, 33500#64, ()) m1
+          Func.wp c0MultiHeapEnv c0_mheap_add_region.body
+            (0x0800#64, 0x10000#64, 33500#64, ()) m1
             (fun (ok1, ()) m2 =>
               ok1 = 1#64 ∧
-              Func.wp c0GrowableEnv c0_mheap_malloc.body (0x0800#64, 48#64, ()) m2
+              Func.wp c0MultiHeapEnv c0_mheap_malloc.body (0x0800#64, 48#64, ()) m2
                 (fun (p1, ()) m3 =>
                   p1 ≠ 0#64 ∧ p1.toNat % 16 = 0 ∧
-                  Func.wp c0GrowableEnv c0_mheap_add_region.body
+                  Func.wp c0MultiHeapEnv c0_mheap_add_region.body
                     (0x0800#64, 0x20000#64, 33500#64, ()) m3
                     (fun (ok2, ()) m4 =>
                       ok2 = 1#64 ∧
-                      Func.wp c0GrowableEnv c0_mheap_realloc.body (0x0800#64, p1, 256#64, ()) m4
+                      Func.wp c0MultiHeapEnv c0_mheap_realloc.body (0x0800#64, p1, 256#64, ()) m4
                         (fun (p2, ()) m5 =>
                           p2 ≠ 0#64 ∧ p2.toNat % 16 = 0 ∧
-                          Func.wp c0GrowableEnv c0_mheap_usable_size.body (0x0800#64, p2, ()) m5
+                          Func.wp c0MultiHeapEnv c0_mheap_usable_size.body (0x0800#64, p2, ()) m5
                             (fun (u, ()) m6 =>
                               256 ≤ u.toNat ∧
-                              Func.wp c0GrowableEnv c0_mheap_try_free.body (0x0800#64, p2, ()) m6
+                              Func.wp c0MultiHeapEnv c0_mheap_try_free.body
+                                (0x0800#64, p2, ()) m6
                                 (fun (rc1, ()) m7 =>
                                   rc1 = freeOk ∧
-                                  Func.wp c0GrowableEnv c0_mheap_try_free.body
+                                  Func.wp c0MultiHeapEnv c0_mheap_try_free.body
                                     (0x0800#64, p2, ()) m7
                                     (fun (rc2, ()) m8 =>
                                       rc2 ≠ freeOk ∧
@@ -745,15 +617,15 @@ handle `h = 16#64 ≠ 0#64` (`h % 16 = 0`), allocates `p ≠ 0#64`, frees `p`, a
 back to raw `mheapSlot 0x10000#64 ⋆ region 0#64 33500`! -/
 theorem nv_mheap_base0_safety :
     ∃ m0 : Mem 64,
-      Func.wp c0GrowableEnv c0_mheap_init.body (0x10000#64, ()) m0
+      Func.wp c0MultiHeapEnv c0_mheap_init.body (0x10000#64, ()) m0
         (fun () m1 =>
-          Func.wp c0GrowableEnv c0_mheap_add_region.body (0x10000#64, 0#64, 33500#64, ()) m1
+          Func.wp c0MultiHeapEnv c0_mheap_add_region.body (0x10000#64, 0#64, 33500#64, ()) m1
             (fun (ok, ()) m2 =>
               ok = 1#64 ∧
-              Func.wp c0GrowableEnv c0_mheap_malloc.body (0x10000#64, 32#64, ()) m2
+              Func.wp c0MultiHeapEnv c0_mheap_malloc.body (0x10000#64, 32#64, ()) m2
                 (fun (p, ()) m3 =>
                   p ≠ 0#64 ∧ p.toNat % 16 = 0 ∧
-                  Func.wp c0GrowableEnv c0_mheap_free.body (0x10000#64, p, ()) m3
+                  Func.wp c0MultiHeapEnv c0_mheap_free.body (0x10000#64, p, ()) m3
                     (fun () m4 =>
                       ∃ R', (mheapSlot 0x10000#64 ⋆ region 0#64 33500 ⋆ R') m4)
                     (fun _ _ _ _ => False))
@@ -827,265 +699,15 @@ theorem nv_mheap_base0_safety :
     exact ⟨Rslack, hm4_raw⟩
   · simp at hlen2
 
-/-- Concrete RC object lifecycle non-vacuity (`XPost := False`, `<= std3`) covering:
-- Tagged scalar `(42 <<< 1) ||| 1` no-op (`c0_rc_inc`, `c0_rc_is_exclusive = 0`, `c0_rc_dec = 0`)
-- Persistent `.olean` (`m_rc = 0`) no-op (`c0_rc_inc`, `c0_rc_is_exclusive = 0`, `c0_rc_dec = 0`)
-- Dynamic `c0_rc_alloc_ctor` (`rc = 1`, `is_exclusive = 1`) -> `c0_rc_inc` (`rc = 2`,
-  `is_exclusive = 0`) -> `c0_rc_dec` (`freed = 0`, `rc = 1`, `is_exclusive = 1`) -> `c0_rc_dec`
-  (`freed = 1`, zero-leak teardown back to raw memory!). -/
-theorem nv_rc_lifecycle_zero_leak :
-    let scalar : BitVec 64 := (42#64 <<< (1 : Nat)) ||| 1#64
-    let persHdr : LeanObjHdr := { rc := 0#32, csSz := 8#16, other := 0#8, tag := 7#8 }
-    ∃ m0 : Mem 64,
-      Func.wp c0GrowableEnv c0_mheap_init.body (0x0800#64, ()) m0
-        (fun () m1 =>
-          Func.wp c0GrowableEnv c0_mheap_add_region.body (0x0800#64, 0x10000#64, 33500#64, ()) m1
-            (fun (ok, ()) m2 =>
-              ok = 1#64 ∧
-              Func.wp c0GrowableEnv c0_rc_inc.body (scalar, ()) m2
-                (fun () m2a =>
-                  Func.wp c0GrowableEnv c0_rc_is_exclusive.body (scalar, ()) m2a
-                    (fun (exSc, ()) m2b =>
-                      exSc = 0#32 ∧
-                      Func.wp c0GrowableEnv c0_rc_dec.body (0x0800#64, scalar, ()) m2b
-                        (fun (frSc, ()) m2c =>
-                          frSc = 0#32 ∧
-                          Func.wp c0GrowableEnv c0_rc_inc.body (0x20000#64, ()) m2c
-                            (fun () m2d =>
-                              Func.wp c0GrowableEnv c0_rc_is_exclusive.body (0x20000#64, ()) m2d
-                                (fun (exP, ()) m2e =>
-                                  exP = 0#32 ∧
-                                  Func.wp c0GrowableEnv c0_rc_dec.body
-                                    (0x0800#64, 0x20000#64, ()) m2e
-                                    (fun (frP, ()) m2f =>
-                                      frP = 0#32 ∧
-                                      Func.wp c0GrowableEnv c0_rc_alloc_ctor.body
-                                        (0x0800#64, 3#32, 2#32, 8#32, ()) m2f
-                                        (fun (p, ()) m3 =>
-                                          p ≠ 0#64 ∧ p.toNat % 16 = 0 ∧
-                                          Func.wp c0GrowableEnv c0_rc_is_exclusive.body (p, ()) m3
-                                            (fun (ex1, ()) m4 =>
-                                              ex1 = 1#32 ∧
-                                              Func.wp c0GrowableEnv c0_rc_inc.body (p, ()) m4
-                                                (fun () m5 =>
-                                                  Func.wp c0GrowableEnv c0_rc_is_exclusive.body
-                                                    (p, ()) m5
-                                                    (fun (ex2, ()) m6 =>
-                                                      ex2 = 0#32 ∧
-                                                      Func.wp c0GrowableEnv c0_rc_dec.body
-                                                        (0x0800#64, p, ()) m6
-                                                        (fun (fr1, ()) m7 =>
-                                                          fr1 = 0#32 ∧
-                                                          Func.wp c0GrowableEnv
-                                                            c0_rc_is_exclusive.body (p, ()) m7
-                                                            (fun (ex3, ()) m8 =>
-                                                              ex3 = 1#32 ∧
-                                                              Func.wp c0GrowableEnv c0_rc_dec.body
-                                                                (0x0800#64, p, ()) m8
-                                                                (fun (fr2, ()) m9 =>
-                                                                  fr2 = 1#32 ∧
-                                                                  ∃ R',
-                                                                    (mheapSlot 0x0800#64 ⋆
-                                                                     region 0x10000#64 33500 ⋆
-                                                                     LeanObjHdr.bytesRep.atPtr
-                                                                       0x20000#64 persHdr ⋆ R') m9)
-                                                                (fun _ _ _ _ => False))
-                                                            (fun _ _ _ _ => False))
-                                                        (fun _ _ _ _ => False))
-                                                    (fun _ _ _ _ => False))
-                                                (fun _ _ _ _ => False))
-                                            (fun _ _ _ _ => False))
-                                        (fun _ _ _ _ => False))
-                                    (fun _ _ _ _ => False))
-                                (fun _ _ _ _ => False))
-                            (fun _ _ _ _ => False))
-                        (fun _ _ _ _ => False))
-                    (fun _ _ _ _ => False))
-                (fun _ _ _ _ => False))
-            (fun _ _ _ _ => False))
-        (fun _ _ _ _ => False) := by
-  dsimp only
-  let scalar : BitVec 64 := (42#64 <<< (1 : Nat)) ||| 1#64
-  let persHdr : LeanObjHdr := { rc := 0#32, csSz := 8#16, other := 0#8, tag := 7#8 }
-  -- Build a concrete `Mem 64` containing `mheapSlot 0x0800`, `region 0x10000 33500`, and a
-  -- persistent `.olean` header cell at `0x20000` (with `rc = 0`).
-  have hbase : region 0#64 0x20008 (nvSlabMem 0x20008) := nvSlabMem_region 0x20008
-  rw [show (0x20008 : Nat) = 0x0800 + (1552 + (61936 + (33500 + (32036 + 8)))) from rfl] at hbase
-  rw [region_split_at (by decide), region_split_at (by decide), region_split_at (by decide),
-    region_split_at (by decide), region_split_at (by decide)] at hbase
-  have ha1 : (0#64 : BitVec 64) + BitVec.ofNat 64 0x0800 = 0x0800#64 := by decide
-  have ha2 : 0x0800#64 + BitVec.ofNat 64 1552 + BitVec.ofNat 64 61936 = 0x10000#64 := by decide
-  have ha3 : 0x10000#64 + BitVec.ofNat 64 33500 + BitVec.ofNat 64 32036 = 0x20000#64 := by decide
-  rw [ha1, ha2, ha3] at hbase
-  let Rslack : Mem 64 → Prop :=
-    region 0#64 0x0800 ⋆
-    region (0x0800#64 + BitVec.ofNat 64 1552) 61936 ⋆
-    region (0x10000#64 + BitVec.ofNat 64 33500) 32036
-  have hsplit_p : (region 0x20000#64 8 ⋆
-      (mheapSlot 0x0800#64 ⋆ region 0x10000#64 33500 ⋆ Rslack)) (nvSlabMem 0x20008) := by
-    have hA : (region 0x0800#64 1552 ⋆ (region 0x20000#64 8 ⋆ region 0x10000#64 33500 ⋆ Rslack))
-        (nvSlabMem 0x20008) := sep_cast hbase (by dsimp only [Rslack]; ac_rfl)
-    have hB : (mheapSlot 0x0800#64 ⋆ (region 0x20000#64 8 ⋆ region 0x10000#64 33500 ⋆ Rslack))
-        (nvSlabMem 0x20008) :=
-      sep_mono (P' := mheapSlot 0x0800#64) (fun _ => region_to_mheapSlot 0x0800#64) hA
-    exact sep_cast hB (by ac_rfl)
-  rcases sep_iff.mp hsplit_p with ⟨mP0, mRest, _, hdPR, hmP0, hmRest⟩
-  rcases hmP0 with ⟨bsP0, hbsP0, hAtP0⟩
-  have hmPers_disj :
-      (Int.toBytes 8 persHdr.toWord.toInt |>.At 0x20000#64).inter mRest = ∅ := by
-    apply Std.ExtHashMap.eq_empty_iff_forall_not_mem.mpr
-    intro k hk
-    rw [Std.ExtHashMap.inter_eq, Std.ExtHashMap.mem_inter_iff] at hk
-    have hlen_p : (Int.toBytes 8 persHdr.toWord.toInt).length = 8 := Int.toBytes_length 8 _
-    obtain ⟨j, hj, rfl⟩ := (mem_At_iff _ 0x20000#64 k).mp hk.1
-    have hkm1 : 0x20000#64 + BitVec.ofNat 64 j ∈ mP0 := by
-      rw [hAtP0]
-      exact (mem_At_iff bsP0 0x20000#64 _).mpr ⟨j, by omega, rfl⟩
-    exact (Std.ExtHashMap.eq_empty_iff_forall_not_mem.mp hdPR _)
-      (by rw [Std.ExtHashMap.inter_eq, Std.ExtHashMap.mem_inter_iff]; exact ⟨hkm1, hk.2⟩)
-  let m0 : Mem 64 := (Int.toBytes 8 persHdr.toWord.toInt |>.At 0x20000#64).union mRest
-  have hm0 : (mheapSlot 0x0800#64 ⋆
-      (region 0x10000#64 33500 ⋆ LeanObjHdr.bytesRep.atPtr 0x20000#64 persHdr ⋆ Rslack)) m0 := by
-    have hcell : LeanObjHdr.bytesRep.atPtr 0x20000#64 persHdr
-        (Int.toBytes 8 persHdr.toWord.toInt |>.At 0x20000#64) := rfl
-    have hU : (LeanObjHdr.bytesRep.atPtr 0x20000#64 persHdr ⋆
-        (mheapSlot 0x0800#64 ⋆ region 0x10000#64 33500 ⋆ Rslack)) m0 :=
-      sep_iff.mpr ⟨_, mRest, rfl, hmPers_disj, hcell, hmRest⟩
-    exact sep_cast hU (by ac_rfl)
-  refine ⟨m0, ?_⟩
-  -- Step 1: `c0_mheap_init` + `c0_mheap_add_region`
-  apply c0_mheap_init_sound
-  refine ⟨region 0x10000#64 33500 ⋆ LeanObjHdr.bytesRep.atPtr 0x20000#64 persHdr ⋆ Rslack,
-    hm0, fun m1 hm1 => ?_⟩
-  have hpad1 : initPad 0x10000#64 = 0 := by decide
-  have hnp1 : calcNumPages 0x10000#64 33500 = 8 := by decide
-  have hcap33500 : (33500#64 : BitVec 64).toNat = 33500 := rfl
-  apply c0_mheap_add_region_sound
-  refine ⟨[], AllocMap.empty, LeanObjHdr.bytesRep.atPtr 0x20000#64 persHdr ⋆ Rslack,
-    by rw [hcap33500]; exact sep_cast hm1 (by ac_rfl), fun ok m2 hres1 => ?_⟩
-  rcases hres1 with ⟨_, hbad, _⟩ | ⟨rfl, _, _, _, _, _, hm2⟩
-  · exfalso
-    rcases hbad with h1 | h2 | h3 | h4 | ⟨_, hm, _⟩
-    · unfold mheapMaxRegions at h1; simp at h1
-    · exact absurd h2 (by decide)
-    · rw [hcap33500] at h3; have : (0x10000#64 : BitVec 64).toNat = 65536 := rfl; omega
-    · rw [hcap33500, hpad1] at h4; unfold heapBytes pageStride at h4; omega
-    · nomatch hm
-  rw [hcap33500] at hm2
-  dsimp only [List.nil_append] at hm2
-  let r0 : RegionEntry :=
-    { h := 0x10000#64 + BitVec.ofNat 64 (initPad 0x10000#64), base := 0x10000#64, cap := 33500,
-      live := AllocMap.empty }
-  refine ⟨rfl, ?_⟩
-  -- Step 2: Tagged scalar no-ops (`inc`, `is_exclusive = 0`, `dec = 0`)
-  have hsc_true : scalar = 0#64 ∨ isTaggedScalar scalar = true := Or.inr (by decide)
-  apply c0_rc_inc_sound; dsimp only [c0RcIncSpec]; rw [ite_eq_left hsc_true]
-  apply c0_rc_is_exclusive_sound; dsimp only [c0RcIsExclusiveSpec]; rw [ite_eq_left hsc_true]
-  refine ⟨rfl, ?_⟩
-  apply c0_rc_dec_sound; dsimp only [c0RcDecSpec]; rw [ite_eq_left hsc_true]
-  refine ⟨rfl, ?_⟩
-  -- Step 3: Persistent `.olean` (`m_rc = 0`) no-ops (`inc`, `is_exclusive = 0`, `dec = 0`)
-  have hp_nsc : ¬(0x20000#64 = 0#64 ∨ isTaggedScalar 0x20000#64 = true) := by decide
-  have hpers_inc : persHdr.incRc = persHdr := by decide
-  have hpers_excl : persHdr.isExcl = false := by decide
-  have hpers_pers : persHdr.isPersistent = true := by decide
-  apply c0_rc_inc_sound; dsimp only [c0RcIncSpec]; rw [ite_eq_right hp_nsc]
-  refine ⟨persHdr, MultiHeapInv 0x0800#64 [r0] AllocMap.empty ⋆ Rslack,
-    by decide, sep_cast hm2 (by ac_rfl), fun m2d hm2d => ?_⟩
-  rw [hpers_inc] at hm2d
-  apply c0_rc_is_exclusive_sound; dsimp only [c0RcIsExclusiveSpec]; rw [ite_eq_right hp_nsc]
-  refine ⟨persHdr, MultiHeapInv 0x0800#64 [r0] AllocMap.empty ⋆ Rslack, hm2d, ?_⟩
-  rw [hpers_excl]; simp only [Bool.false_eq_true, ↓reduceIte]
-  refine ⟨trivial, ?_⟩
-  apply c0_rc_dec_sound; dsimp only [c0RcDecSpec]; rw [ite_eq_right hp_nsc]
-  refine ⟨persHdr, MultiHeapInv 0x0800#64 [r0] AllocMap.empty ⋆ Rslack, ?_⟩
-  rw [hpers_pers]; simp only [↓reduceIte]
-  refine ⟨hm2d, trivial, ?_⟩
-  -- Step 4: `c0_rc_alloc_ctor(0x0800, tag=3, num_objs=2, scalar_sz=8)` -> `p ≠ 0`, `rc = 1`
-  apply c0_rc_alloc_ctor_sound
-  refine ⟨[r0], AllocMap.empty, LeanObjHdr.bytesRep.atPtr 0x20000#64 persHdr ⋆ Rslack,
-    sep_cast hm2d (by ac_rfl), fun p m3 hres2 => ?_⟩
-  rcases hres2 with ⟨_, hoom, _⟩ |
-      ⟨regs1, cap1, hgeom1, hp_ne, hp_al, hp_nsc_p, htot_le, _, hcap16, _, hcap_fit, _, hm3⟩
-  · exfalso
-    exact not_mayOom_small_of_empty (by decide) (by dsimp only [r0]; rw [hnp1]; decide)
-      (hoom r0 List.mem_cons_self)
-  let h1 : LeanObjHdr := mkCtorHdr 3#32 2#32 8#32
-  let h2 : LeanObjHdr := h1.incRc
-  have hp_nskip : ¬(p = 0#64 ∨ isTaggedScalar p = true) := by simp [hp_ne, hp_nsc_p]
-  have hh1_ex : h1.isExcl = true := by decide
-  have hh1_pers : h1.isPersistent = false := by decide
-  have hh2_ex : h2.isExcl = false := by decide
-  have hh2_pers : h2.isPersistent = false := by decide
-  have hh2_dec : h2.decRc = h1 := by decide
-  let L1 : AllocMap := AllocMap.empty.insert p cap1
-  refine ⟨hp_ne, hp_al, ?_⟩
-  -- Step 5: `c0_rc_is_exclusive(p) = 1#32`
-  apply c0_rc_is_exclusive_sound; dsimp only [c0RcIsExclusiveSpec]; rw [ite_eq_right hp_nskip]
-  refine ⟨h1, MultiHeapInv 0x0800#64 regs1 L1 ⋆ region (p + 8#64) (cap1 - 8) ⋆
-    LeanObjHdr.bytesRep.atPtr 0x20000#64 persHdr ⋆ Rslack, sep_cast hm3 (by ac_rfl), ?_⟩
-  rw [hh1_ex]; simp only [↓reduceIte]
-  refine ⟨trivial, ?_⟩
-  -- Step 6: `c0_rc_inc(p)` -> `rc = 2` (`h2`)
-  apply c0_rc_inc_sound; dsimp only [c0RcIncSpec]; rw [ite_eq_right hp_nskip]
-  refine ⟨h1, MultiHeapInv 0x0800#64 regs1 L1 ⋆ region (p + 8#64) (cap1 - 8) ⋆
-    LeanObjHdr.bytesRep.atPtr 0x20000#64 persHdr ⋆ Rslack, by decide,
-    sep_cast hm3 (by ac_rfl), fun m5 hm5 => ?_⟩
-  -- Step 7: `c0_rc_is_exclusive(p) = 0#32` (shared!)
-  apply c0_rc_is_exclusive_sound; dsimp only [c0RcIsExclusiveSpec]; rw [ite_eq_right hp_nskip]
-  refine ⟨h2, MultiHeapInv 0x0800#64 regs1 L1 ⋆ region (p + 8#64) (cap1 - 8) ⋆
-    LeanObjHdr.bytesRep.atPtr 0x20000#64 persHdr ⋆ Rslack, hm5, ?_⟩
-  rw [hh2_ex]; simp only [Bool.false_eq_true, ↓reduceIte]
-  refine ⟨trivial, ?_⟩
-  -- Step 8: `c0_rc_dec(0x0800, p) = 0#32` (`rc = 2 -> 1`, back to `h1`)
-  apply c0_rc_dec_sound; dsimp only [c0RcDecSpec]; rw [ite_eq_right hp_nskip]
-  refine ⟨h2, MultiHeapInv 0x0800#64 regs1 L1 ⋆ region (p + 8#64) (cap1 - 8) ⋆
-    LeanObjHdr.bytesRep.atPtr 0x20000#64 persHdr ⋆ Rslack, ?_⟩
-  rw [hh2_pers, hh2_ex]; simp only [Bool.false_eq_true, ↓reduceIte]
-  refine ⟨by decide, hm5, fun m7 hm7 => ⟨trivial, ?_⟩⟩
-  rw [hh2_dec] at hm7
-  -- Step 9: `c0_rc_is_exclusive(p) = 1#32` (exclusive again — ready for FBIP/COW!)
-  apply c0_rc_is_exclusive_sound; dsimp only [c0RcIsExclusiveSpec]; rw [ite_eq_right hp_nskip]
-  refine ⟨h1, MultiHeapInv 0x0800#64 regs1 L1 ⋆ region (p + 8#64) (cap1 - 8) ⋆
-    LeanObjHdr.bytesRep.atPtr 0x20000#64 persHdr ⋆ Rslack, hm7, ?_⟩
-  rw [hh1_ex]; simp only [↓reduceIte]
-  refine ⟨trivial, ?_⟩
-  -- Step 10: `c0_rc_dec(0x0800, p) = 1#32` (freed!) + zero-leak teardown!
-  apply c0_rc_dec_sound; dsimp only [c0RcDecSpec]; rw [ite_eq_right hp_nskip]
-  refine ⟨h1, LeanObjHdr.bytesRep.atPtr 0x20000#64 persHdr ⋆ Rslack, ?_⟩
-  rw [hh1_pers, hh1_ex]; simp only [Bool.false_eq_true, ↓reduceIte]
-  refine ⟨regs1, L1, cap1, by simp [L1], by omega, by omega, sep_cast hm7 (by ac_rfl),
-    fun regs2 m9 hgeom2 hm9 => ⟨trivial, ?_⟩⟩
-  have hL1_erase : L1.erase p = AllocMap.empty := by
-    funext q; by_cases hqp : q = p
-    · subst hqp; simp [AllocMap.empty]
-    · simp [L1, AllocMap.erase_ne _ hqp, AllocMap.insert_ne _ hqp, AllocMap.empty]
-  rw [hL1_erase] at hm9
-  have hlen2 : regs2.length = 1 := by have h1 := hgeom1.1; have h2 := hgeom2.1; simp at h1; omega
-  have hgeom02 := SameRegionsGeom.trans hgeom1 hgeom2
-  rcases regs2 with _ | ⟨r2, _ | ⟨_, _⟩⟩
-  · simp at hlen2
-  · have hg0 := hgeom02.2 0 (by simp) (by simp)
-    have hr2_b : r2.base = 0x10000#64 := hg0.2.1
-    have hr2_c : r2.cap = 33500 := hg0.2.2
-    have hm9_raw : ((mheapSlot 0x0800#64 ⋆ regionsRawMem [r2]) ⋆
-        (LeanObjHdr.bytesRep.atPtr 0x20000#64 persHdr ⋆ Rslack)) m9 :=
-      sep_mono (P' := mheapSlot 0x0800#64 ⋆ regionsRawMem [r2])
-        (fun _ => MultiHeapInv.destroy_of_empty) hm9
-    simp only [regionsRawMem, hr2_b, hr2_c, sep_emp] at hm9_raw
-    exact ⟨Rslack, sep_cast hm9_raw (by ac_rfl)⟩
-  · simp at hlen2
-
 end
 
 /-! ## 5. Strict `<= std3` Axiom Guards -/
 
 #assert_std3 c0MheapSegCert
 #assert_std3 c0MultiHeapCert
-#assert_std3 c0RcSegCert
-#assert_std3 c0GrowableCert
-#assert_std3 c0GrowableMod_moduleOk
-#assert_std3 c0GrowableMod_fn_sound
+#assert_std3 c0MultiHeapMod_allFns_wf
+#assert_std3 c0MultiHeapMod_moduleOk
+#assert_std3 c0MultiHeapMod_fn_sound
 #assert_std3 c0_mheap_init_sound
 #assert_std3 c0_mheap_add_region_sound
 #assert_std3 c0_mheap_find_region_sound
@@ -1094,17 +716,8 @@ end
 #assert_std3 c0_mheap_free_sound
 #assert_std3 c0_mheap_usable_size_sound
 #assert_std3 c0_mheap_realloc_sound
-#assert_std3 c0_rc_alloc_ctor_sound
-#assert_std3 c0_rc_inc_sound
-#assert_std3 c0_rc_is_exclusive_sound
-#assert_std3 c0_rc_free_leaf_sound
-#assert_std3 c0_rc_dec_sound
-#assert_std3 c0_rc_inc_ownedRep_sound
-#assert_std3 c0_rc_is_exclusive_ownedRep_sound
-#assert_std3 c0_rc_dec_ownedRep_sound
 #assert_std3 MultiHeapInv.destroy_of_empty
 #assert_std3 nv_mheap_multi_region_growth
 #assert_std3 nv_mheap_base0_safety
-#assert_std3 nv_rc_lifecycle_zero_leak
 
 end LeanQbe.T.Std.Alloc.Growable.Proofs.Cert

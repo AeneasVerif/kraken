@@ -46,41 +46,59 @@ public theorem kissat_walk_break_value_wp (Γ : Env) :
     hlen .tarjan_reach (by decide)
   have hscr_len : vs.scratch_buf.length = h.scratch_cap.toNat :=
     hlen .scratch_buf (by decide)
-  simp only [walkBreakArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm hQ ⊢
+  have hret : ∀ r : BitVec 32, Q (r, ()) m := fun r => hQ r m hm
+  clear hQ
+  simp only [walkBreakArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm
+  have hm_box : Unit →
+      (array (t := i32) h.tarjan_mark vs.tarjan_mark ⋆
+        array (t := i32) h.tarjan_reach vs.tarjan_reach ⋆
+        array (t := i32) h.scratch_buf vs.scratch_buf ⋆
+        (Eq (h.At hp) ⋆ R)) m := fun () => by framecalc using hm
+  obtain ⟨P_hdr, hm_hdr⟩ : ∃ P : Mem 64 → Prop, (Eq (h.At hp) ⋆ P) m :=
+    ⟨array (t := i32) h.tarjan_mark vs.tarjan_mark ⋆
+      array (t := i32) h.tarjan_reach vs.tarjan_reach ⋆
+      array (t := i32) h.scratch_buf vs.scratch_buf ⋆ R, by framecalc using hm⟩
+  clear hm
   sym =>
     fsteps_nogrp
-    · ftactic => exact hm
-    · ftactic => exact hm
-    · ftactic => exact hm
-    · ftactic => exact hm
-    · ftactic => exact hm
-    · ftactic => exact hm
-    · ftactic =>
-        have hoff_in : not_lit.toNat < vs.tarjan_mark.length := by omega
-        have hsub1 : (2 ^ 64 - (2200 + 5 * ncl.toNat) + h.scratch_cap.toNat) % 2 ^ 64 =
-            h.scratch_cap.toNat - (2200 + 5 * ncl.toNat) := by omega
-        have hoff_bd : vs.tarjan_mark[not_lit.toNat].toNat ≤
-            h.scratch_cap.toNat - (2200 + 5 * ncl.toNat) := by omega
-        refine wp_join_group (fun (len, ()) m0 =>
-            m0 = m ∧
-            len.toNat ≤ h.scratch_cap.toNat - (2200 + 5 * ncl.toNat) -
-              vs.tarjan_mark[not_lit.toNat].toNat)
-          (fun _ ⟨len, ⟨⟩⟩ m0 ⟨hm0, hlen_bd⟩ => by
-            rw [hm0]
-            sym =>
-              fsteps_nogrp
-              ftactic =>
-                refine wp_loop_inv
-                  (Inv := fun (k, _, ()) mL =>
-                    mL = m ∧ k.toNat ≤ len.toNat)
-                  (μ := fun (k, _, ()) _ => len.toNat - k.toNat)
-                  (fun _ _ => by
-                    sym => fsteps_nogrp; ftactic => exact ⟨rfl, Nat.zero_le _⟩)
-                  (fun _ ⟨k, brk, ⟨⟩⟩ mL ⟨hmL, hk_le⟩ ih => by
-                    rw [hmL]
-                    sym =>
-                      fsteps_nogrp
-                      · ftactic =>
+    ftactic =>
+      clear hm_hdr P_hdr
+      have hoff_in : not_lit.toNat < vs.tarjan_mark.length := by omega
+      have htrc_in : not_lit.toNat < vs.tarjan_reach.length := by omega
+      have hm_tr := hm_box ()
+      sym =>
+        fsteps_nogrp
+        ftactic =>
+          clear hm_tr
+          have hsub1 : (2 ^ 64 - (2200 + 5 * ncl.toNat) + h.scratch_cap.toNat) % 2 ^ 64 =
+              h.scratch_cap.toNat - (2200 + 5 * ncl.toNat) := by omega
+          have hoff_bd : vs.tarjan_mark[not_lit.toNat].toNat ≤
+              h.scratch_cap.toNat - (2200 + 5 * ncl.toNat) := by omega
+          obtain ⟨R_scr, hm_scr⟩ :
+              ∃ R_scr : Mem 64 → Prop,
+                (array (t := i32) h.scratch_buf vs.scratch_buf ⋆ R_scr) m :=
+            ⟨_, by have hb := hm_box (); exact by framecalc using hb⟩
+          clear hm_box
+          refine wp_join_group (fun (len, ()) m0 =>
+              m0 = m ∧
+              len.toNat ≤ h.scratch_cap.toNat - (2200 + 5 * ncl.toNat) -
+                vs.tarjan_mark[not_lit.toNat].toNat)
+            (fun _ ⟨len, ⟨⟩⟩ m0 ⟨hm0, hlen_bd⟩ => by
+              rw [hm0]
+              sym =>
+                fsteps_nogrp
+                ftactic =>
+                  refine wp_loop_inv
+                    (Inv := fun (k, _, ()) mL =>
+                      mL = m ∧ k.toNat ≤ len.toNat)
+                    (μ := fun (k, _, ()) _ => len.toNat - k.toNat)
+                    (fun _ _ => by
+                      sym => fsteps_nogrp; ftactic => exact ⟨rfl, Nat.zero_le _⟩)
+                    (fun _ ⟨k, brk, ⟨⟩⟩ mL ⟨hmL, hk_le⟩ _ih => by
+                      rw [hmL]
+                      sym =>
+                        fsteps_nogrp
+                        ftactic =>
                           have hk_lt : k.toNat < len.toNat := by assumption
                           have hocc_lt : 2200 + 5 * ncl.toNat +
                               vs.tarjan_mark[not_lit.toNat].toNat + k.toNat <
@@ -104,24 +122,23 @@ public theorem kissat_walk_break_value_wp (Γ : Env) :
                                         exact ⟨rfl, by rw [hk1]; omega⟩)
                                 (fun _ _ => by
                                   sym =>
-                                    fsteps_nogrp <;> ftactic => rfl)
-                      · ftactic => exact hm))
-          (fun _ _ => by
-            sym =>
-              fsteps_nogrp
-              · ftactic =>
-                  have hsub : (h.scratch_cap - (2200 + 5 * ncl) -
-                      vs.tarjan_mark[not_lit.toNat].setWidth 64).toNat =
-                      h.scratch_cap.toNat - (2200 + 5 * ncl.toNat) -
-                      vs.tarjan_mark[not_lit.toNat].toNat := by bv_omega
-                  exact ⟨rfl, by rw [hsub]; exact Nat.le_refl _⟩
-              · ftactic =>
-                  have hsub2 : (2 ^ 64 - vs.tarjan_mark[not_lit.toNat].toNat +
-                      (2 ^ 64 - (2200 + 5 * ncl.toNat) + h.scratch_cap.toNat)) % 2 ^ 64 =
-                      h.scratch_cap.toNat - (2200 + 5 * ncl.toNat) -
-                      vs.tarjan_mark[not_lit.toNat].toNat := by omega
-                  have hwid : (BitVec.setWidth 64 vs.tarjan_reach[not_lit.toNat]).toNat =
-                      vs.tarjan_reach[not_lit.toNat].toNat := by bv_omega
-                  exact ⟨rfl, by omega⟩)
+                                    fsteps_nogrp <;> ftactic => rfl)))
+            (fun _ _ => by
+              sym =>
+                fsteps_nogrp
+                · ftactic =>
+                    have hsub : (h.scratch_cap - (2200 + 5 * ncl) -
+                        vs.tarjan_mark[not_lit.toNat].setWidth 64).toNat =
+                        h.scratch_cap.toNat - (2200 + 5 * ncl.toNat) -
+                        vs.tarjan_mark[not_lit.toNat].toNat := by bv_omega
+                    exact ⟨rfl, by rw [hsub]; exact Nat.le_refl _⟩
+                · ftactic =>
+                    have hsub2 : (2 ^ 64 - vs.tarjan_mark[not_lit.toNat].toNat +
+                        (2 ^ 64 - (2200 + 5 * ncl.toNat) + h.scratch_cap.toNat)) % 2 ^ 64 =
+                        h.scratch_cap.toNat - (2200 + 5 * ncl.toNat) -
+                        vs.tarjan_mark[not_lit.toNat].toNat := by omega
+                    have hwid : (BitVec.setWidth 64 vs.tarjan_reach[not_lit.toNat]).toNat =
+                        vs.tarjan_reach[not_lit.toNat].toNat := by bv_omega
+                    exact ⟨rfl, by omega⟩)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Walk

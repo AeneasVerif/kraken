@@ -53,15 +53,15 @@ open LeanQbe.T.Examples.Kissat.Src.PropSearch
 
 /-! ## 1. Pure & Join-Point Invariant Helpers -/
 
-private abbrev ftLet {rs as bs : List Ty} (c : OpCode as bs)
+private noncomputable abbrev ftLet {rs as bs : List Ty} (c : OpCode as bs)
     (args : Tup (Arg Val) as) (k : Tup Val bs → Expr Val Cont rs) : Expr Val Cont rs :=
   Expr.let_ { sig := as, code := c, args := args } k
 
-private abbrev ftLd {rs : List Ty} (t : Ty) (a : Arg Val i64)
+private noncomputable abbrev ftLd {rs : List Ty} (t : Ty) (a : Arg Val i64)
     (k : Val t → Expr Val Cont rs) : Expr Val Cont rs :=
   Expr.load t a k
 
-private abbrev ftSt {rs : List Ty} (t : Ty) (v : Arg Val t) (a : Arg Val i64)
+private noncomputable abbrev ftSt {rs : List Ty} (t : Ty) (v : Arg Val t) (a : Arg Val i64)
     (k : Expr Val Cont rs) : Expr Val Cont rs :=
   Expr.store (t := t) v a k
 

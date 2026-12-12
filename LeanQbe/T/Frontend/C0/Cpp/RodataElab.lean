@@ -1112,34 +1112,40 @@ private def collectCandRefEdits (toks : Array RawTok)
     if tk.kind == .ident && tk.text == "sizeof" then
       let mut k : Nat := 0
       while toks[i + 1 + k]?.map (·.text) == some "(" do k := k + 1
-      if k > 0 && toks[i + 1 + k]?.map (·.kind) == some .ident then
-        let mut allClose := true
-        for c in [:k] do
-          if toks[i + 1 + k + 1 + c]?.map (·.text) != some ")" then allClose := false
-        if allClose then
-          let nm := toks[i + 1 + k]!.text
-          let endTokIdx := i + 1 + k + 1 + k - 1
-          if !isShadowed scopes nm then
-            if let some (_, sizeofRepl, _) := candMap.get? nm then
-              edits := edits.push {
-                startIdx := tk.startIdx, endIdx := toks[endTokIdx]!.endIdx, repl := sizeofRepl
-              }
-          i := endTokIdx + 1
-          atStmtStart := false
-          continue
-      else if toks[i + 1]?.map (·.kind) == some .ident then
-        let nm := toks[i + 1]!.text
-        let nextTxt := toks[i + 2]?.map (·.text) |>.getD ""
-        if nextTxt != "." && nextTxt != "->" && nextTxt != "::" &&
-            nextTxt != "[" && nextTxt != "(" then
-          if !isShadowed scopes nm then
-            if let some (_, sizeofRepl, _) := candMap.get? nm then
-              edits := edits.push {
-                startIdx := tk.startIdx, endIdx := toks[i + 1]!.endIdx, repl := sizeofRepl
-              }
-          i := i + 2
-          atStmtStart := false
-          continue
+      if k > 0 then
+        let hasGlobal := toks[i + 1 + k]?.map (·.text) == some "::"
+        let nmIdx := i + 1 + k + (if hasGlobal then 1 else 0)
+        if toks[nmIdx]?.map (·.kind) == some .ident then
+          let mut allClose := true
+          for c in [:k] do
+            if toks[nmIdx + 1 + c]?.map (·.text) != some ")" then allClose := false
+          if allClose then
+            let nm := toks[nmIdx]!.text
+            let endTokIdx := nmIdx + k
+            if hasGlobal || !isShadowed scopes nm then
+              if let some (_, sizeofRepl, _) := candMap.get? nm then
+                edits := edits.push {
+                  startIdx := tk.startIdx, endIdx := toks[endTokIdx]!.endIdx, repl := sizeofRepl
+                }
+            i := endTokIdx + 1
+            atStmtStart := false
+            continue
+      else
+        let hasGlobal := toks[i + 1]?.map (·.text) == some "::"
+        let nmIdx := i + 1 + (if hasGlobal then 1 else 0)
+        if toks[nmIdx]?.map (·.kind) == some .ident then
+          let nm := toks[nmIdx]!.text
+          let nextTxt := toks[nmIdx + 1]?.map (·.text) |>.getD ""
+          if nextTxt != "." && nextTxt != "->" && nextTxt != "::" &&
+              nextTxt != "[" && nextTxt != "(" then
+            if hasGlobal || !isShadowed scopes nm then
+              if let some (_, sizeofRepl, _) := candMap.get? nm then
+                edits := edits.push {
+                  startIdx := tk.startIdx, endIdx := toks[nmIdx]!.endIdx, repl := sizeofRepl
+                }
+            i := nmIdx + 1
+            atStmtStart := false
+            continue
     if tk.kind == .ident then
       if let some (_, _, refRepl) := candMap.get? tk.text then
         let prev := if i > 0 then toks[i - 1]!.text else ""

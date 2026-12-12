@@ -91,7 +91,7 @@ private theorem decodeDtCtorsAux_acc (ws : Array UInt32) :
   | 0, pos, acc => by
     simp only [decodeDtCtorsAux, List.reverse_nil, Option.map_some, Array.append_empty]
   | k + 1, pos, acc => by
-    unfold decodeDtCtorsAux
+    dsimp only [decodeDtCtorsAux, bind, Bind.bind, Option.bind]
     by_cases h1 : pos + 1 < ws.size
     · simp only [h1, ↓reduceDIte]
       cases hslice : decodeSymSlice? ws (pos + 2) ws[pos + 1].toNat with
@@ -115,13 +115,13 @@ private theorem decodeDtTableAux_acc (ws : Array UInt32) :
       decodeDtTableAux ws fuel pos acc =
         (decodeDtTableAux ws fuel pos []).map fun dts => acc.reverse.toArray ++ dts
   | 0, pos, acc => by
-    unfold decodeDtTableAux
+    dsimp only [decodeDtTableAux, bind, Bind.bind, Option.bind]
     by_cases heq : (pos == ws.size)
     · simp only [heq, ↓reduceIte, List.reverse_nil, Option.map_some, Option.some.injEq]
       exact Array.toList_inj.mp (by simp only [Array.toList_append, List.append_nil])
     · simp only [heq, Bool.false_eq_true, ↓reduceIte, Option.map_none]
   | fuel + 1, pos, acc => by
-    unfold decodeDtTableAux
+    dsimp only [decodeDtTableAux, bind, Bind.bind, Option.bind]
     by_cases heq : (pos == ws.size)
     · simp only [heq, ↓reduceIte, List.reverse_nil, Option.map_some, Option.some.injEq]
       exact Array.toList_inj.mp (by simp only [Array.toList_append, List.append_nil])
@@ -154,7 +154,7 @@ private theorem decodeDtTableAux_fuel_mono (ws : Array UInt32) :
     cases f2 with
     | zero => exact h
     | succ f2' =>
-      unfold decodeDtTableAux at h ⊢
+      dsimp only [decodeDtTableAux, bind, Bind.bind, Option.bind] at h ⊢
       by_cases heq : (pos == ws.size)
       · simp only [heq, ↓reduceIte] at h ⊢; exact h
       · simp only [heq, Bool.false_eq_true, ↓reduceIte] at h
@@ -163,7 +163,7 @@ private theorem decodeDtTableAux_fuel_mono (ws : Array UInt32) :
     cases f2 with
     | zero => exact absurd hle (Nat.not_le_of_gt (Nat.zero_lt_succ _))
     | succ f2' =>
-      unfold decodeDtTableAux at h ⊢
+      dsimp only [decodeDtTableAux, bind, Bind.bind, Option.bind] at h ⊢
       by_cases heq : (pos == ws.size)
       · simp only [heq, ↓reduceIte] at h ⊢; exact h
       · simp only [heq, Bool.false_eq_true, ↓reduceIte] at h ⊢
@@ -235,7 +235,7 @@ private theorem dtCtorsAt_of_decodeDtCtorsAux (ws : Array UInt32) :
     rcases h with ⟨rfl, rfl⟩
     exact ⟨rfl, rfl, hpos⟩
   | k + 1, pos, cs, pos', h, _ => by
-    unfold decodeDtCtorsAux at h
+    dsimp only [decodeDtCtorsAux, bind, Bind.bind, Option.bind] at h
     by_cases h1 : pos + 1 < ws.size
     · simp only [h1, ↓reduceDIte] at h
       cases hslice : decodeSymSlice? ws (pos + 2) ws[pos + 1].toNat with
@@ -280,14 +280,14 @@ private theorem dtDeclsAt_of_decodeDtTableAux (ws : Array UInt32) :
       pos ≤ ws.size →
       DtDeclsAt ws pos dts.toList ws.size
   | 0, pos, dts, h, hpos => by
-    unfold decodeDtTableAux at h
+    dsimp only [decodeDtTableAux, bind, Bind.bind, Option.bind] at h
     by_cases heq : (pos == ws.size)
     · simp only [heq, ↓reduceIte, List.reverse_nil, Option.some.injEq] at h
       have hpe : pos = ws.size := beq_iff_eq.mp heq
       subst h; exact ⟨hpe.symm, hpos⟩
     · simp only [heq, Bool.false_eq_true, ↓reduceIte] at h; cases h
   | fuel + 1, pos, dts, h, hpos => by
-    unfold decodeDtTableAux at h
+    dsimp only [decodeDtTableAux, bind, Bind.bind, Option.bind] at h
     by_cases heq : (pos == ws.size)
     · simp only [heq, ↓reduceIte, List.reverse_nil, Option.some.injEq] at h
       have hpe : pos = ws.size := beq_iff_eq.mp heq
@@ -736,7 +736,7 @@ public theorem cpc_dt_decl_count_wp (Γ : Env)
       have hstep : decodeDtCtorsAux ws (nCtorsW.toNat - c.toNat) pCur.toNat [] =
           some (#[cw] ++ csuf, posEnd) := by
         rw [hremEq]
-        unfold decodeDtCtorsAux
+        dsimp only [decodeDtCtorsAux, bind, Bind.bind, Option.bind]
         have h1c : pCur.toNat + 1 < ws.size := by omega
         simp only [h1c, ↓reduceDIte, hws1c]
         have hslice : decodeSymSlice? ws (pCur.toNat + 2) nSelsW.toNat =
@@ -779,7 +779,7 @@ public theorem cpc_dt_decl_count_wp (Γ : Env)
         have hstep : decodeDtTableAux ws (nDt.toNat - pos.toNat) pos.toNat [] =
             some (#[dw] ++ suf) := by
           rw [hfuel]
-          unfold decodeDtTableAux
+          dsimp only [decodeDtTableAux, bind, Bind.bind, Option.bind]
           have hne : (pos.toNat == ws.size) = false := beq_eq_false_iff_ne.mpr (by omega)
           have h1d : pos.toNat + 1 < ws.size := by omega
           simp only [hne, Bool.false_eq_true, ↓reduceIte, h1d, ↓reduceDIte, hws1, hctorsDec]
@@ -797,7 +797,7 @@ public theorem cpc_dt_decl_count_wp (Γ : Env)
     intro _
     have hdec : decodeDtTable? ws = some pre.toArray := by
       have h0 := hcont #[] (by
-        rw [hposEq, Nat.sub_self]; unfold decodeDtTableAux
+        rw [hposEq, Nat.sub_self]; dsimp only [decodeDtTableAux, bind, Bind.bind, Option.bind]
         simp only [hwsSz, beq_self_eq_true, ↓reduceIte, List.reverse_nil])
       rwa [Array.append_empty] at h0
     exact ⟨pre.toArray, hdec, by simp only [array_size_toArray, hpreLen], hndLe,

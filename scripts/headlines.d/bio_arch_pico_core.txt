@@ -68,6 +68,9 @@ LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs LeanQbe.T.Example
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.RvcProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.RvcProofs.rvc_expander_agrees_rv32
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.RvcProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.RvcProofs.rvc_expander_agrees_rv32_pipe3
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.RvcProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.RvcProofs.rvc_illegal_traps
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.RvcProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.RvcProofs.decode_illegal_cslli_clears_regs
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.RvcProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.RvcProofs.decode_legal_cslli_phantom_rs2
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.RvcProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.RvcProofs.decode_illegal_caddi4spn_sets_regs
 
 # Live 1,202-FF module-step bridge, reset, SP init & 6-cycle OP-REG execution (StepProofs)
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.StepProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.StepProofs.picoAluLive_eq
@@ -78,3 +81,5 @@ LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.StepProofs LeanQbe.T.Examples.
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.StepProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.StepProofs.qPicoRv32_post_reset_sp_init
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.StepProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.StepProofs.qPicoRv32_exec_opReg
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.StepProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.StepProofs.qPicoRv32_exec_opReg_nonvacuous
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.StepProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.StepProofs.qPicoRv32_pcpi_timeout_step
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.StepProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.StepProofs.qPicoRv32_regfifo_wdata_ungated

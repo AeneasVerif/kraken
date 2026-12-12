@@ -120,6 +120,51 @@ when instantiated to `qBaochip1xSiliconWrap`, `SiliconFunctionalPins`, and `proj
 
 /-! ## 2. Native Postcondition Witness Bundles (Arch-Free, Pure `Prop`) -/
 
+/-- Native multiplier-cut shard bundle for ONE cut shard (`MulCutNative` v2: `aigCutSubstCheckProc`
+× `2`, `mulCutLinkCheckProc` × `1`, `shell` `MiterEquiv`, and `BVP1` lane UNSAT packs) (`<= std3`).
+Allows a chip to carry `0`, `1` (`cram_axi`), `4` (`bio_bdma`), or arbitrary `N` cut shards. -/
+public structure MulCutShardBundle where
+  shard        : NativeShardEntry
+  shellBs      : List UInt8
+  goldCutBs    : List UInt8
+  implCutBs    : List UInt8
+  linkWitBs    : List UInt8
+  bvpLanes     : List (List UInt8)
+  hBufLens     : shard.subBs.length < 2 ^ 32 ∧ shellBs.length < 2 ^ 32 ∧
+    goldCutBs.length < 2 ^ 32 ∧ implCutBs.length < 2 ^ 32 ∧
+    ∀ b ∈ bvpLanes, b.length < 2 ^ 32
+  hGoldCutPost : ∃ obsG : NativeObs, mulCutPost #[goldCutBs] obsG ∧ obsG.rc = 1#64
+  hImplCutPost : ∃ obsI : NativeObs, mulCutPost #[implCutBs] obsI ∧ obsI.rc = 1#64
+  hMulLinkPost : ∃ obsL : NativeObs,
+    mulCutLinkPost
+      #[packFramedBytes [shard.subBs, shellBs, goldCutBs, implCutBs],
+        packFramedBytes bvpLanes, linkWitBs] obsL ∧ obsL.rc = 1#64
+  hShellEquiv  : ∀ pShell : CecProb,
+    parseCecProb shellBs = some pShell → MiterEquiv pShell.toMiter
+  hBvpUnsat    : ∀ b ∈ bvpLanes, ∀ prog : BVProgInit.BVLogicalExpr,
+    BVProgInit.parse b = some prog → prog.Unsat
+
+/-- Generalized full-miter equivalence bundle combining `ShardCoverNative` (`plainShards` +
+`0..N` `cutShards`, `trimWitnessPost` × `M`, `maskCoverPost` × `1`) and `MulCutNative` v2
+per cut shard (`<= std3`). Supports `0` cuts (SAT-only or hypothesis-discharged), `1` cut
+(`cram_axi`), `4` cuts (`bio_bdma`), or arbitrary `N` cuts uniformly. -/
+public structure MultiCutFullMiterBundle (origBs : List UInt8) (origProb : CecProb) where
+  plainShards : List NativeShardEntry
+  cutShards   : List MulCutShardBundle
+  hAlign      : ∀ s ∈ (plainShards ++ cutShards.map (·.shard)), s.outIdxsBs.length % 4 = 0
+  hOrigIdxLen : ∀ s ∈ (plainShards ++ cutShards.map (·.shard)), ∀ subProb,
+    parseCecProb s.subBs = some subProb → s.origIdxBs.length = 4 * subProb.orig.nodes.size
+  hTrimPosts  : ∀ s ∈ (plainShards ++ cutShards.map (·.shard)),
+    ∃ obs : NativeObs,
+      trimWitnessPost #[origBs, s.subBs, s.origIdxBs ++ s.outIdxsBs] obs ∧ obs.rc = 1#64
+  hCoverPost  : ∃ obs : NativeObs,
+    let allShards := plainShards ++ cutShards.map (·.shard)
+    maskCoverPost #[encodeCoverHdr origProb.outs.length
+      ((allShards.map (·.outIdxsBs)).flatten.length / 4) ++
+      (allShards.map (·.outIdxsBs)).flatten] obs ∧ obs.rc = 1#64
+  hPlainEquiv : ∀ s ∈ plainShards, ∀ subProb,
+    parseCecProb s.subBs = some subProb → MiterEquiv subProb.toMiter
+
 /-- Native full-miter equivalence bundle combining `ShardCoverNative` (`nonMul1Shards` +
 `mul1Shard`, `trimWitnessPost` × `N`, `maskCoverPost` × `1`) and `MulCutNative` v2
 (`aigCutSubstCheckProc` × `2`, `mulCutLinkCheckProc` × `1`, `mul1Shell` `MiterEquiv`, and `BVP1`
@@ -351,6 +396,62 @@ theorem boundaryAlign_of_origEnvOfPack
 
 /-! ## 4. Full Miter Equivalence Composition (`ShardCoverNative` + `MulCutNative` v2) -/
 
+/-- Discharge `MiterEquiv` for a single `MulCutShardBundle` via `MulCutNative` v2 (`<= std3`). -/
+theorem MulCutShardBundle.miterEquiv (c : MulCutShardBundle) :
+    ∀ subProb : CecProb,
+      parseCecProb c.shard.subBs = some subProb → MiterEquiv subProb.toMiter := by
+  obtain ⟨obsG, hGoldPost, hGoldRc⟩ := c.hGoldCutPost
+  obtain ⟨obsI, hImplPost, hImplRc⟩ := c.hImplCutPost
+  obtain ⟨obsL, hLinkPost, hLinkRc⟩ := c.hMulLinkPost
+  exact miterEquiv_mul1Sub_of_mulCutLinkPosts c.hBufLens
+    hGoldPost hGoldRc hImplPost hImplRc hLinkPost hLinkRc c.hShellEquiv c.hBvpUnsat
+
+/-- **Multi-Cut Full-Miter Equivalence (`miterEquiv_of_multiCut_bundle`, `<= std3`):**
+Composes `ShardCoverNative.miterEquiv_of_native_trim_cover` over `plainShards ++ cutShards`
+with `MulCutShardBundle.miterEquiv` for each of `0..N` multiplier cut shards into full
+`MiterEquiv origProb.toMiter`. -/
+theorem miterEquiv_of_multiCut_bundle
+    {origBs : List UInt8} {origProb : CecProb}
+    (hOrig : parseCecProb origBs = some origProb)
+    (b : MultiCutFullMiterBundle origBs origProb) :
+    MiterEquiv origProb.toMiter := by
+  obtain ⟨obsCov, hCovPost, hCovRc⟩ := b.hCoverPost
+  refine miterEquiv_of_native_trim_cover hOrig (b.plainShards ++ b.cutShards.map (·.shard))
+    b.hAlign b.hOrigIdxLen
+    (fun s hs => by
+      obtain ⟨obsT, hTPost, hTRc⟩ := b.hTrimPosts s hs
+      exact trimWitnessOk_of_post hTPost hTRc)
+    (maskCoverOk_of_post hCovPost hCovRc)
+    (fun s hs subProb hSubParse => ?_)
+  rcases List.mem_append.mp hs with hPlain | hCut
+  · exact b.hPlainEquiv s hPlain subProb hSubParse
+  · rcases List.mem_map.mp hCut with ⟨c, _, rfl⟩
+    exact c.miterEquiv subProb hSubParse
+
+/-- Embed a single-cut `FullMiterNativeBundle` into `MultiCutFullMiterBundle` (`1` cut shard). -/
+def FullMiterNativeBundle.toMultiCut {origBs : List UInt8} {origProb : CecProb}
+    (b : FullMiterNativeBundle origBs origProb) :
+    MultiCutFullMiterBundle origBs origProb where
+  plainShards := b.nonMul1Shards
+  cutShards :=
+    [{ shard := b.mul1Shard
+     , shellBs := b.mul1ShellBs
+     , goldCutBs := b.goldCutBs
+     , implCutBs := b.implCutBs
+     , linkWitBs := b.linkWitBs
+     , bvpLanes := b.bvpLanes
+     , hBufLens := b.hBufLens
+     , hGoldCutPost := b.hGoldCutPost
+     , hImplCutPost := b.hImplCutPost
+     , hMulLinkPost := b.hMulLinkPost
+     , hShellEquiv := b.hShellEquiv
+     , hBvpUnsat := b.hBvpUnsat }]
+  hAlign := b.hAlign
+  hOrigIdxLen := b.hOrigIdxLen
+  hTrimPosts := b.hTrimPosts
+  hCoverPost := b.hCoverPost
+  hPlainEquiv := b.hNonMul1Equiv
+
 /-- **Full-Miter Equivalence from Zero-Gap Native Posts (`<= std3`):**
 Composes `ShardCoverNative.miterEquiv_of_native_trim_cover` (`nonMul1Shards` + `mul1Shard`) with
 `MulCutNative.miterEquiv_mul1Sub_of_mulCutLinkPosts` (discharging all 4 `MulStage1` linkage
@@ -360,27 +461,8 @@ theorem miterEquiv_full_of_zero_gap_posts
     {origBs : List UInt8} {origProb : CecProb}
     (hOrig : parseCecProb origBs = some origProb)
     (b : FullMiterNativeBundle origBs origProb) :
-    MiterEquiv origProb.toMiter := by
-  obtain ⟨obsG, hGoldPost, hGoldRc⟩ := b.hGoldCutPost
-  obtain ⟨obsI, hImplPost, hImplRc⟩ := b.hImplCutPost
-  obtain ⟨obsL, hLinkPost, hLinkRc⟩ := b.hMulLinkPost
-  obtain ⟨obsCov, hCovPost, hCovRc⟩ := b.hCoverPost
-  have hMul1Equiv : ∀ mul1Prob : CecProb,
-      parseCecProb b.mul1Shard.subBs = some mul1Prob → MiterEquiv mul1Prob.toMiter :=
-    miterEquiv_mul1Sub_of_mulCutLinkPosts b.hBufLens
-      hGoldPost hGoldRc hImplPost hImplRc hLinkPost hLinkRc b.hShellEquiv b.hBvpUnsat
-  refine miterEquiv_of_native_trim_cover hOrig (b.nonMul1Shards ++ [b.mul1Shard])
-    b.hAlign b.hOrigIdxLen
-    (fun s hs => by
-      obtain ⟨obsT, hTPost, hTRc⟩ := b.hTrimPosts s hs
-      exact trimWitnessOk_of_post hTPost hTRc)
-    (maskCoverOk_of_post hCovPost hCovRc)
-    (fun s hs subProb hSubParse => ?_)
-  rcases List.mem_append.mp hs with hNon | hMul
-  · exact b.hNonMul1Equiv s hNon subProb hSubParse
-  · simp only [List.mem_singleton] at hMul
-    subst hMul
-    exact hMul1Equiv subProb hSubParse
+    MiterEquiv origProb.toMiter :=
+  miterEquiv_of_multiCut_bundle hOrig b.toMultiCut
 
 /-! ## 5. Generic Zero-Gap Silicon Correctness Theorems (`<= std3`) -/
 
@@ -525,12 +607,46 @@ theorem qSeqSiliconStepEquiv_of_zero_gap_posts
   qSeqSiliconStepEquiv_of_miter_and_posts m pinPred projOut encodePhysPi rmap invBit
     hOrig hFlopSz hConnPoEq hLeft hRight (miterEquiv_full_of_zero_gap_posts hOrig hMiter) hBound
 
+/-- **Generic Multi-Cut Zero-Gap End-to-End Composition (`qSeqSiliconStepEquiv_of_multiCut_posts`,
+`<= std3`):**
+Generalizes `qSeqSiliconStepEquiv_of_zero_gap_posts` to arbitrary `0..N` multiplier-cut shards
+(`MultiCutFullMiterBundle`). -/
+theorem qSeqSiliconStepEquiv_of_multiCut_posts
+    {In State Out : QType} {nConnPo : Nat}
+    {origBs elabBs emapBs vspWitBs nlBs wordWitBs : List UInt8}
+    {origProb : CecProb} {w : ElabAigWire} {emap : ElabToMiterMap}
+    (m : QSeqModule In State Out)
+    (pinPred : In.interp → Prop)
+    (projOut : Out.interp → BitVec nConnPo)
+    (encodePhysPi : In.interp → Bits w.nPi)
+    (rmap : Fin State.size → Fin State.size)
+    (invBit : Fin State.size → Bool)
+    (hOrig : parseCecProb origBs = some origProb)
+    (hFlopSz : w.nFlop = State.size)
+    (hConnPoEq : emap.nConnPo = nConnPo)
+    (hLeft : ModWordLeftBundle m origBs origProb nConnPo wordWitBs)
+    (hRight : ElabRightBundle nlBs elabBs origBs emapBs vspWitBs w emap)
+    (hMiter : MultiCutFullMiterBundle origBs origProb)
+    (hBound : BoundaryAlign pinPred projOut origProb wordWitBs w emap encodePhysPi rmap invBit) :
+    QSeqSiliconStepEquiv m pinPred projOut
+      (siliconStepOfElabWire w emap.poMap hFlopSz encodePhysPi) rmap invBit ∧
+    (∃ v : VerilogSpanWire,
+      parseVerilogSpanWire vspWitBs = some v ∧
+      ∀ (inp : Bits w.nPi) (st : Bits w.nFlop),
+        let ρ := encodeEnvRaw w.nPi w.nFlop inp st
+        ByteSpanNetlistSat nlBs w v (fun id => w.toAig.evalLit ρ (w.netToLit.getD id 0))) :=
+  qSeqSiliconStepEquiv_of_miter_and_posts m pinPred projOut encodePhysPi rmap invBit
+    hOrig hFlopSz hConnPoEq hLeft hRight (miterEquiv_of_multiCut_bundle hOrig hMiter) hBound
+
 #assert_std3 evalLit_origEnvOfPack_pi
 #assert_std3 evalLit_origEnvOfPack_state
 #assert_std3 boundaryAlign_of_origEnvOfPack
+#assert_std3 MulCutShardBundle.miterEquiv
+#assert_std3 miterEquiv_of_multiCut_bundle
 #assert_std3 miterEquiv_full_of_zero_gap_posts
 #assert_std3 qSeqSiliconStepEquiv_of_miter_and_posts
 #assert_std3 qSeqSiliconStepEquiv_of_zero_gap_posts
+#assert_std3 qSeqSiliconStepEquiv_of_multiCut_posts
 
 end
 

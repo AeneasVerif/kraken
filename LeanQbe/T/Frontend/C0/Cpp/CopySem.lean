@@ -433,7 +433,13 @@ private def synthesizeCopyHelpers (sym0 : SymbolTable) (ct : CopyTable) :
         let initVal? := (mi?.bind (·.args.head?)).orElse fun () => defE?
         if let some ie := initVal? then
           let ie' ← rewriteCopyHelperExpr cfg {} ie
-          initStmts := initStmts ++ [.assign (.dot (.var "c0_this") fi.name) none ie']
+          let ieFinal := match nonUnionClassOfQualType? sym fi.ty, ie' with
+            | some subCls, .call [cm] isG cargs =>
+              if (findCtorByMangled sym cm).isSome || cm == s!"{subCls}__ctor" then
+                .call [s!"{cm}__val"] isG cargs
+              else ie'
+            | _, _ => ie'
+          initStmts := initStmts ++ [.assign (.dot (.var "c0_this") fi.name) none ieFinal]
       let bodyStmts ← rewriteCopyHelperStmtList cfg {} (cc.body.getD [])
       let stmts0 := [.decl clsTy "c0_this" .zeroInit] ++ initStmts ++ bodyStmts
       let stmts :=

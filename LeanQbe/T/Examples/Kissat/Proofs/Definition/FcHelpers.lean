@@ -24,6 +24,7 @@ invariant helpers (`FcTmkReg`, `FcTmkClearInv`, `FcClsOk`) used across the DFc F
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Definition
 
@@ -73,29 +74,9 @@ public theorem fc_shl1_and_1 (v : BitVec 32) :
     ((v <<< 1#32) &&& 1#32) = 0#32 ∧ (((v <<< 1#32) ||| 1#32) &&& 1#32) = 1#32 := by
   grind
 
-public theorem fc_shl1_xor1 {v : BitVec 32} {cv : Nat}
-    (hv : v.toNat < cv) (hcv : 2 * cv + 1 < 2 ^ 30) :
-    ((v <<< 1#32) ^^^ 1#32).toNat = 2 * v.toNat + 1 ∧
-      (((v <<< 1#32) ||| 1#32) ^^^ 1#32).toNat = 2 * v.toNat := by
-  have h := fc_shl1_add1_lt hv hcv
-  rw [BitVec.toNat_xor, BitVec.toNat_xor, h.1, h.2]
-  refine ⟨?_, ?_⟩ <;> (apply Nat.eq_of_testBit_eq; intro i; cases i <;> grind)
-
 public theorem fc_off_mul {k : Nat} {mv : BitVec 32} (hmv : mv.toNat ≤ 8192)
     (hk : k ≤ 64) : (4224#32 + BitVec.ofNat 32 k * mv).toNat = 4224 + k * mv.toNat := by
   have := Nat.mul_le_mul hk hmv; grind
-
-public theorem fc_off_add {k : Nat} {mv idx : BitVec 32}
-    (hmv : mv.toNat ≤ 8192) (hk : k ≤ 64) (hi : idx.toNat < 2 ^ 28) :
-    (BitVec.setWidth 64 (4224#32 + BitVec.ofNat 32 k * mv + idx)).toNat =
-      4224 + k * mv.toNat + idx.toNat := by
-  have := Nat.mul_le_mul hk hmv; grind
-
-public theorem fc_off_add1 {mv idx : BitVec 32}
-    (hmv : mv.toNat ≤ 8192) (hi : idx.toNat < 2 ^ 28) :
-    (BitVec.setWidth 64 (4224#32 + mv + idx)).toNat =
-      4224 + mv.toNat + idx.toNat := by
-  grind
 
 public theorem fc_mask_widx {mbase eid : BitVec 32}
     (hm : mbase = 4002#32 ∨ mbase = 4066#32) (heid : eid.toNat < 2001) :
@@ -118,9 +99,6 @@ public theorem fc_eid_bits {side eid : BitVec 32}
 
 /-! ## 2. `ArrSet` Carving & `DefArrLensOk` / `DefHdrBounds` Helpers -/
 
-public abbrev gatesNonCallArrs : List ArrayFieldTag :=
-  defGatesArrs.filter (· ∉ defGateCallArrs)
-
 public abbrev gatesM8NonScrArrs : List ArrayFieldTag :=
   defGatesM8Arrs.filter (· ≠ .scratch_buf)
 
@@ -141,9 +119,6 @@ public abbrev unitNonExtractArrs : List ArrayFieldTag :=
 
 public abbrev unitNonScrArrs : List ArrayFieldTag :=
   defUnitArrs.filter (· ≠ .scratch_buf)
-
-public abbrev gatesNonScrArrs : List ArrayFieldTag :=
-  defGatesArrs.filter (· ≠ .scratch_buf)
 
 public abbrev extractNonScrArrs : List ArrayFieldTag :=
   defExtractArrs.filter (· ≠ .scratch_buf)
@@ -167,20 +142,6 @@ public theorem arrSet_carve_unit_scr (h : FullHdr) (vs : ArrVals) :
     ArrSet h defUnitArrs vs =
       (array (t := i32) h.scratch_buf vs.scratch_buf ⋆ ArrSet h unitNonScrArrs vs) :=
   ArrSet.extract_filter (a := .scratch_buf) (by decide) defUnitArrs_nodup
-
-public theorem arrSet_carve_gates_scr (h : FullHdr) (vs : ArrVals) :
-    ArrSet h defGatesArrs vs =
-      (array (t := i32) h.scratch_buf vs.scratch_buf ⋆ ArrSet h gatesNonScrArrs vs) :=
-  ArrSet.extract_filter (a := .scratch_buf) (by decide) defGatesArrs_nodup
-
-public theorem arrSet_carve_gates_call (h : FullHdr) (vs : ArrVals) :
-    ArrSet h defGatesArrs vs =
-      (ArrSet h defGateCallArrs vs ⋆ ArrSet h gatesNonCallArrs vs) :=
-  ArrSet.carve defGateCallArrs defGateCallArrs_sub_gates defGatesArrs_nodup defGateCallArrs_nodup
-
-public theorem arrSet_carve_gates_unit (h : FullHdr) (vs : ArrVals) :
-    ArrSet h defGatesArrs vs =
-      (array (t := i8) h.lit_mark vs.lit_mark ⋆ ArrSet h defUnitArrs vs) := rfl
 
 public theorem arrSet_carve_unit_extract (h : FullHdr) (vs : ArrVals) :
     ArrSet h defUnitArrs vs =
@@ -312,12 +273,32 @@ public theorem fc_tmkReg_step {nv cur_vars v : Nat} {exp tmk : List (BitVec 32)}
     FcTmkReg (nv + 1) cur_vars (exp.set nv (BitVec.ofNat 32 v))
       (tmk.set v (BitVec.ofNat 32 (nv + 1))) := by
   rcases hreg with ⟨_, hf, hb⟩
+  have hv_bv : (BitVec.ofNat 32 v).toNat = v := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hnv1_bv : (BitVec.ofNat 32 (nv + 1)).toNat = nv + 1 := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   refine ⟨by omega, fun i hi => ?_, fun x hx hnz => ?_⟩
-  · grind [List.getElem?_set_self]
+  · by_cases hin : i = nv
+    · subst hin
+      rw [List.getElem?_set_self hexp, Option.getD_some, hv_bv,
+        List.getElem?_set_self htmk, Option.getD_some, hnv1_bv]
+      exact ⟨hv, rfl⟩
+    · have hi' : i < nv := by omega
+      obtain ⟨h1, h2⟩ := hf i hi'
+      rw [List.getElem?_set_ne (Ne.symm hin)]
+      have hne_v : (exp[i]?.getD 0#32).toNat ≠ v := fun heq => by
+        rw [heq, hz] at h2; simp at h2
+      rw [List.getElem?_set_ne hne_v.symm]
+      exact ⟨h1, h2⟩
   · by_cases hxv : x = v
-    · exact ⟨nv, by omega, by grind [List.getElem?_set_self]⟩
-    · obtain ⟨i, hi, _, _⟩ := hb x hx (by grind)
-      exact ⟨i, by omega, by grind⟩
+    · subst hxv
+      refine ⟨nv, Nat.lt_succ_self nv, ?_, ?_⟩
+      · rw [List.getElem?_set_self hexp, Option.getD_some, hv_bv]
+      · rw [List.getElem?_set_self htmk, Option.getD_some, hnv1_bv]
+    · rw [List.getElem?_set_ne (Ne.symm hxv)] at hnz ⊢
+      obtain ⟨i, hi, hx_eq, ht_eq⟩ := hb x hx hnz
+      refine ⟨i, Nat.lt_succ_of_lt hi, ?_, ht_eq⟩
+      rw [List.getElem?_set_ne (by omega)]; exact hx_eq
 
 public theorem fc_tmkReg_congr {nv1 nv2 cv : Nat} {e1 e2 t1 t2 : List (BitVec 32)}
     (h : FcTmkReg nv1 cv e1 t1) (hn : nv1 = nv2) (he : e1 = e2) (ht : t1 = t2) :
@@ -347,18 +328,30 @@ public theorem fc_tmkClear_step {k nv cur_vars : Nat} {exp tmk : List (BitVec 32
     FcTmkClearInv (k + 1) nv cur_vars exp (tmk.set (exp[k]'hexp).toNat 0#32) := by
   rcases hinv with ⟨_, hf, hb⟩
   have hkinfo := hf k (Nat.le_refl k) hk
+  have hexp_k : exp[k]?.getD 0#32 = exp[k]'hexp := by
+    rw [List.getElem?_eq_getElem hexp, Option.getD_some]
+  rw [hexp_k] at hkinfo
   refine ⟨by omega, fun i hki hi => ?_, fun v hv hnz => ?_⟩
-  · have := hf i (by omega) hi
-    grind
-  · have hnev : (exp[k]'hexp).toNat ≠ v := by
-      grind [List.getElem?_set_self]
-    obtain ⟨i, hki, hi, _, _⟩ := hb v hv (by grind)
-    exact ⟨i, by grind, hi, by grind⟩
+  · obtain ⟨hi1, hi2⟩ := hf i (by omega) hi
+    have hne : (exp[k]'hexp).toNat ≠ (exp[i]?.getD 0#32).toNat := fun heq => by
+      rw [← heq, hkinfo.2] at hi2; omega
+    rw [List.getElem?_set_ne hne]
+    exact ⟨hi1, hi2⟩
+  · have hnev : (exp[k]'hexp).toNat ≠ v := fun heq => by
+      subst heq
+      rw [List.getElem?_set_self (Nat.lt_of_lt_of_le hkinfo.1 htmk), Option.getD_some] at hnz
+      exact hnz rfl
+    rw [List.getElem?_set_ne hnev] at hnz ⊢
+    obtain ⟨i, hki, hi, hxi, hti⟩ := hb v hv hnz
+    have hik : i ≠ k := fun heq => by subst heq; rw [hexp_k] at hxi; exact hnev hxi
+    exact ⟨i, by omega, hi, hxi, hti⟩
 
 public theorem fc_tmkClear_done {nv cur_vars : Nat} {exp tmk : List (BitVec 32)}
     (hinv : FcTmkClearInv nv nv cur_vars exp tmk) :
-    TmkZeroArr tmk cur_vars := by
-  grind [FcTmkClearInv, TmkZeroArr]
+    TmkZeroArr tmk cur_vars :=
+  fun v hv => Classical.byContradiction fun hnz => by
+    obtain ⟨i, hge, hlt, _⟩ := hinv.2.2 v hv hnz
+    omega
 
 /-- Clause invariants held in `scratch_buf` during extraction before `init_solve`. -/
 @[expose] public def FcClsOk (mv_nat nc_n alen_n n_units_n : Nat)
@@ -382,8 +375,13 @@ public theorem fc_clsOk_frame {mv_nat nc_n alen_n n_units_n : Nat}
     (h : FcClsOk mv_nat nc_n alen_n n_units_n scr)
     (hpre : ∀ idx, 4224 + 29 * mv_nat ≤ idx → idx < 4224 + 41 * mv_nat →
       scr'[idx]? = scr[idx]?) :
-    FcClsOk mv_nat nc_n alen_n n_units_n scr' := by
-  grind [FcClsOk]
+    FcClsOk mv_nat nc_n alen_n n_units_n scr' :=
+  ⟨h.1, fun cid hcid => by
+    have hc := h.2.1 cid hcid
+    have h1 := h.1
+    dsimp only at hc ⊢
+    rw [hpre _ (by omega) (by omega), hpre _ (by omega) (by omega), hpre _ (by omega) (by omega)]
+    exact hc, h.2.2⟩
 
 public theorem fc_bufOk_of_init {scr : List (BitVec 32)} {mv_s nc alen acap_s : BitVec 32}
     {nu : Nat}
@@ -395,7 +393,11 @@ public theorem fc_bufOk_of_init {scr : List (BitVec 32)} {mv_s nc alen acap_s : 
     (hnc : nc.toNat ≤ 4 * mv_s.toNat) (halen : alen.toNat ≤ acap_s.toNat)
     (hcls : FcClsOk mv_s.toNat nc.toNat alen.toNat nu scr) :
     FidK6BufOk scr := by
-  grind [FidK6BufOk, FcClsOk, fkhMaxV, fkhNc, fkhAlen, fkhAcap]
+  unfold FidK6BufOk
+  simp only [hscr4193, hscr4206, hscr4207, hscr4214, Option.getD_some]
+  refine ⟨hmv_lo, hmv_hi, hcap, hlen_lt, hnc, halen, fun cid hcid => ?_⟩
+  obtain ⟨h1, h2, _⟩ := hcls.2.1 cid hcid
+  exact ⟨Nat.le_trans h1 halen, fun hlrn => absurd h2 hlrn⟩
 
 public theorem fc_bufOk_watch_frame {scr scr' : List (BitVec 32)} {mv : Nat}
     (hok : FidK6BufOk scr) (hscr' : scr'.length = scr.length)
@@ -405,9 +407,16 @@ public theorem fc_bufOk_watch_frame {scr scr' : List (BitVec 32)} {mv : Nat}
         4224 + 47 * mv ≤ idx →
       scr'[idx]? = scr[idx]?) :
     FidK6BufOk scr' := by
-  have := hok.1; have := hok.2.2.1; have := hok.2.2.2.2.1
-  exact fidK6BufOk_of_pres hok hscr' (by grind [fkhMaxV]) (by grind [fkhNc])
-    (by grind [fkhAlen]) (by grind [fkhAcap]) (fun cid hcid => by grind [fkhMaxV, fkhNc])
+  have hlo := hok.1; have hfit := hok.2.2.1; have hnc_le := hok.2.2.2.2.1
+  have hhdr : ∀ idx < 4224, scr'[idx]? = scr[idx]? :=
+    fun idx hlt => hagree idx (by omega) (Or.inl (by omega))
+  refine fidK6BufOk_of_pres hok hscr' (hhdr fkhMaxV (by decide)) (hhdr fkhNc (by decide))
+    (hhdr fkhAlen (by decide)) (hhdr fkhAcap (by decide)) (fun cid hcid => ?_)
+  have h29 := hagree (4224 + 29 * mv + cid) (by omega) (Or.inr (Or.inl ⟨by omega, by omega⟩))
+  have h33 := hagree (4224 + 33 * mv + cid) (by omega) (Or.inr (Or.inl ⟨by omega, by omega⟩))
+  have h37 := hagree (4224 + 37 * mv + cid) (by omega) (Or.inr (Or.inl ⟨by omega, by omega⟩))
+  subst hmv
+  exact ⟨h29, by rw [h33], by rw [h33], h37⟩
 
 /-! ## 4. Semantic Extraction Invariants (`FcTrivOk`, `FcSemClsOk`) & `DefK6Inv` Init -/
 

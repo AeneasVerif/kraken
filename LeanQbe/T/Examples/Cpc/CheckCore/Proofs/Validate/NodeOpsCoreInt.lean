@@ -71,7 +71,7 @@ public theorem rawOpChildren_length (poolBs : List UInt8) (poolWordOff : Nat) (n
   dsimp only
   rw [List.length_map, List.length_range]
 
-public theorem rawOpChildren_cnt0 {poolBs : List UInt8} {poolWordOff : Nat} {nr : CpcNodeRec}
+private theorem rawOpChildren_cnt0 {poolBs : List UInt8} {poolWordOff : Nat} {nr : CpcNodeRec}
     (h0 : rawOpCnt nr = 0) :
     rawOpChildren poolBs poolWordOff nr = [] := by
   apply List.eq_nil_of_length_eq_zero
@@ -197,7 +197,7 @@ public theorem rawOpChildren_cnt3 (poolBs : List UInt8) (poolWordOff : Nat) (nr 
   rw [h3]
   rfl
 
-public theorem rawOpChildren_pos_cons (poolBs : List UInt8) (poolWordOff : Nat) (nr : CpcNodeRec)
+private theorem rawOpChildren_pos_cons (poolBs : List UInt8) (poolWordOff : Nat) (nr : CpcNodeRec)
     (hpos : 1 ≤ rawOpCnt nr) :
     let ar := nr.op_ar >>> 16
     let c0 := (rawOpChildAt poolBs poolWordOff ar nr.a0 nr.a1 0).toNat
@@ -238,11 +238,6 @@ public theorem rawOpCnt_of_shiftr16_ne3 {nr : CpcNodeRec}
   unfold rawOpCnt
   simp [hne]
 
-local macro "c0_prune_op" : tactic =>
-  `(tactic| all_goals try (exfalso; first | contradiction | bv_omega))
-
-local macro "c0_eq_hyp" : tactic =>
-  `(tactic| first | assumption | (symm; assumption))
 
 public theorem cpc_check_op_core_wp (Γ : Env)
     (hAddr : Γ.Has "cpc_node_addr" cpcNodeAddrSpec)
@@ -269,13 +264,16 @@ public theorem cpc_check_op_core_wp (Γ : Env)
       Q (r, ()) m := by
     cases (isCertW != 0#32) <;> exact hQ
   clear hQ
+  have hctxB : CtxBox _ := hctx; have hfrB : CtxBox _ := hfr
+  have hlpBB : CtxBox _ := hlpB; have herrB : CtxBox _ := herr0
+  have hQB : CtxBox _ := hQ'; clear hctx hfr hdag hselfLt hlpB herr0 hQ'
   unfold Func.wp cpc_check_op_core_body
   sym =>
     fsteps_nogrp
     ftactic =>
       apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hAddr
-      refine ⟨isCertW != 0#32, in0, cert, R, hdag, hselfLt, hhm.elim, ?_⟩
-      obtain ⟨Rnode, hmNode⟩ := focus_rawNodeRec hdag hselfLt hhm.elim
+      refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, hctxB.elim.2.1, hhm.elim, ?_⟩
+      obtain ⟨Rnode, hmNode⟩ := focus_rawNodeRec hctxB.elim.1 hctxB.elim.2.1 hhm.elim
       sym =>
         fsteps_nogrp
         ftactic =>
@@ -285,50 +283,49 @@ public theorem cpc_check_op_core_wp (Γ : Env)
             (fun _jC _hJC => ?_)
           · clear hmNode Rnode
             apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hPoolBase
-            refine ⟨isCertW != 0#32, in0, cert, R, hdag, fun hne => bne_iff_ne.mpr hne,
+            refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, fun hne => bne_iff_ne.mpr hne,
               hhm.elim, ?_⟩
-            -- Dispatch by concrete `op` cases so `c0_hfast` + `c0_prune_op` prunes dead branches!
             by_cases hTF : op = 0x0002#32 ∨ op = 0x0003#32
             · rcases hTF with rfl | rfl <;> (
                 c0_hfast
-                all_goals try exact herr0
-                c0_prune_op
+                all_goals try exact herrB.elim
+                all_goals try (exfalso; first | contradiction | bv_omega)
                 all_goals (
                   have hc0 : rawOpCnt nr = 0 := by rw [← hcnt]; bv_omega
-                  exact hQ' 1#64 (Or.inr rfl) fun _ =>
+                  exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
                     Or.inl ⟨by simp, rawOpChildren_cnt0 hc0, by bv_omega⟩))
             · simp only [not_or] at hTF
               by_cases hNot : op = 0x0008#32
               · subst hNot
                 c0_hfast
-                all_goals try exact herr0
-                c0_prune_op
+                all_goals try exact herrB.elim
+                all_goals try (exfalso; first | contradiction | bv_omega)
                 have hc1 : rawOpCnt nr = 1 := by rw [← hcnt]; bv_omega
                 have hdB : declSp = 0#64 := by bv_omega
-                rcases rawOpChildren_cnt1 hctx hfr hc1 with ⟨_, hchEq, ha0B, ha0S⟩
-                obtain ⟨Rn, hmN⟩ := focus_rawNodeRec hdag hselfLt hhm.elim
+                rcases rawOpChildren_cnt1 hctxB.elim hfrB.elim hc1 with ⟨_, hchEq, ha0B, ha0S⟩
+                obtain ⟨Rn, hmN⟩ := focus_rawNodeRec hctxB.elim.1 hctxB.elim.2.1 hhm.elim
                 sym =>
                   fsteps_nogrp
                   ftactic =>
                     clear hmN Rn
                     apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
-                    refine ⟨isCertW != 0#32, in0, cert, R, hdag, ha0B, ha0S, hhm.elim, ?_⟩
+                    refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, ha0B, ha0S, hhm.elim, ?_⟩
                     c0_hfast_nobound
-                    all_goals try exact herr0
-                    exact hQ' 1#64 (Or.inr rfl) fun _ =>
+                    all_goals try exact herrB.elim
+                    exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
                       Or.inr (Or.inl ⟨rfl, nr.a0.toNat, hchEq, hdB, by bv_omega⟩)
               · by_cases hAOX : op = 0x0009#32 ∨ op = 0x000A#32 ∨ op = 0x000B#32
                 · rcases hAOX with rfl | rfl | rfl <;> (
                     c0_hfast
-                    all_goals try exact herr0
-                    c0_prune_op
+                    all_goals try exact herrB.elim
+                    all_goals try (exfalso; first | contradiction | bv_omega)
                     all_goals (
                       have hc2 : 2 ≤ rawOpCnt nr := by rw [← hcnt]; bv_omega
                       have hdB : declSp = 0#64 := by bv_omega
                       apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hAllSp
-                      refine ⟨in0, cert, R, hctx, hfr, hhm.elim, fun r hr01 hr1 => ?_⟩
+                      refine ⟨in0, cert, R, hctxB.elim, hfrB.elim, hhm.elim, fun r hr01 hr1 => ?_⟩
                       c0_hfast_nobound
-                      apply hQ' r hr01; intro h1
+                      apply hQB.elim r hr01; intro h1
                       have hall : ∀ c ∈ rawOpChildren t.1 (t.2.1 / 4) nr,
                           rawNodeSpack in0 cert c = 0#64 := by
                         have h' := hr1 h1
@@ -339,65 +336,70 @@ public theorem cpc_check_op_core_wp (Γ : Env)
                   by_cases hImp : op = 0x000C#32
                   · subst hImp
                     c0_hfast
-                    all_goals try exact herr0
-                    c0_prune_op
+                    all_goals try exact herrB.elim
+                    all_goals try (exfalso; first | contradiction | bv_omega)
                     have hc2 : rawOpCnt nr = 2 := by rw [← hcnt]; bv_omega
                     have hdB : declSp = 0#64 := by bv_omega
-                    rcases rawOpChildren_cnt2 hctx hfr hc2 with ⟨_, hchEq, ha0B, ha0S, ha1B, ha1S⟩
-                    obtain ⟨Rn, hmN⟩ := focus_rawNodeRec hdag hselfLt hhm.elim
+                    rcases rawOpChildren_cnt2 hctxB.elim hfrB.elim hc2 with ⟨_, hchEq, ha0B, ha0S,
+                      ha1B, ha1S⟩
+                    obtain ⟨Rn, hmN⟩ := focus_rawNodeRec hctxB.elim.1 hctxB.elim.2.1 hhm.elim
                     sym =>
                       fsteps_nogrp
                       ftactic =>
                         clear hmN Rn
                         apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
-                        refine ⟨isCertW != 0#32, in0, cert, R, hdag, ha0B, ha0S, hhm.elim, ?_⟩
+                        refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, ha0B, ha0S, hhm.elim,
+                          ?_⟩
                         c0_hfast_nobound
-                        all_goals try exact herr0
+                        all_goals try exact herrB.elim
                         have hsp0 : rawNodeSpack in0 cert nr.a0.toNat = 0#64 := by bv_omega
-                        obtain ⟨Rn2, hmN2⟩ := focus_rawNodeRec hdag hselfLt hhm.elim
+                        obtain ⟨Rn2, hmN2⟩ := focus_rawNodeRec hctxB.elim.1 hctxB.elim.2.1 hhm.elim
                         sym =>
                           fsteps_nogrp
                           ftactic =>
                             clear hmN2 Rn2
                             apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
-                            refine ⟨isCertW != 0#32, in0, cert, R, hdag, ha1B, ha1S, hhm.elim, ?_⟩
+                            refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, ha1B, ha1S,
+                              hhm.elim, ?_⟩
                             c0_hfast_nobound
-                            all_goals try exact herr0
-                            exact hQ' 1#64 (Or.inr rfl) fun _ =>
+                            all_goals try exact herrB.elim
+                            exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
                               Or.inr (Or.inr (Or.inr (Or.inl
                                 ⟨rfl, nr.a0.toNat, nr.a1.toNat, hchEq, hdB, hsp0,
                                   by bv_omega⟩)))
                   · by_cases hED : op = 0x000D#32 ∨ op = 0x000E#32
                     · rcases hED with rfl | rfl <;> (
                         c0_hfast
-                        all_goals try exact herr0
-                        c0_prune_op
+                        all_goals try exact herrB.elim
+                        all_goals try (exfalso; first | contradiction | bv_omega)
                         all_goals (
                           have hc2 : 2 ≤ rawOpCnt nr := by rw [← hcnt]; bv_omega
                           have hdB : declSp = 0#64 := by bv_omega
-                          rcases rawOpFramed_child_k hctx hfr (k := 0)
+                          rcases rawOpFramed_child_k hctxB.elim hfrB.elim (k := 0)
                               (Nat.lt_of_lt_of_le (by decide) hc2) with
                             ⟨har1, har3, h3Imp, _, hc0B, hc0S⟩
-                          obtain ⟨Rn, hmN⟩ := focus_rawNodeRec hdag hselfLt hhm.elim
+                          obtain ⟨Rn, hmN⟩ := focus_rawNodeRec hctxB.elim.1 hctxB.elim.2.1 hhm.elim
                           sym =>
                             fsteps_nogrp
                             ftactic =>
                               clear hmN Rn
-                              obtain ⟨Rbuf, hmBuf⟩ := hlpB.2.2.2.2.2.2 hhm.elim
+                              obtain ⟨Rbuf, hmBuf⟩ := hlpBB.elim.2.2.2.2.2.2 hhm.elim
                               apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hChildAt
                               refine ⟨if (isCertW != 0#32) then certPtr else in0Ptr,
-                                t.1, t.2.1 / 4, Rbuf, hlpB.2.2.1, hlpB.1, har1, har3, h3Imp,
+                                t.1, t.2.1 / 4, Rbuf, hlpBB.elim.2.2.1, hlpBB.elim.1, har1, har3,
+                                  h3Imp,
                                 hmBuf, ?_⟩
                               clear hmBuf Rbuf
                               try c0_hfast_nobound
                               apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
-                              refine ⟨isCertW != 0#32, in0, cert, R, hdag, hc0B, hc0S,
+                              refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, hc0B, hc0S,
                                 hhm.elim, ?_⟩
                               try c0_hfast_nobound
                               apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hAllSp
-                              refine ⟨in0, cert, R, hctx, hfr, hhm.elim, fun r hr01 hr1 => ?_⟩
+                              refine ⟨in0, cert, R, hctxB.elim, hfrB.elim, hhm.elim,
+                                fun r hr01 hr1 => ?_⟩
                               c0_hfast_nobound
-                              apply hQ' r hr01; intro h1
+                              apply hQB.elim r hr01; intro h1
                               have hall : ∀ c ∈ rawOpChildren t.1 (t.2.1 / 4) nr,
                                   rawNodeSpack in0 cert c =
                                     rawNodeSpack in0 cert
@@ -415,95 +417,106 @@ public theorem cpc_check_op_core_wp (Γ : Env)
                       by_cases hIte : op = 0x000F#32
                       · subst hIte
                         c0_hfast
-                        all_goals try exact herr0
-                        c0_prune_op
+                        all_goals try exact herrB.elim
+                        all_goals try (exfalso; first | contradiction | bv_omega)
                         have hc3 : rawOpCnt nr = 3 := by rw [← hcnt]; bv_omega
-                        rcases rawOpFramed_child_k hctx hfr (k := 0) (by rw [hc3]; decide) with
+                        rcases rawOpFramed_child_k hctxB.elim hfrB.elim (k := 0) (by
+                            rw [hc3]; decide) with
                           ⟨har1, har3, h3Imp0, _, hc0B, hc0S⟩
-                        rcases rawOpFramed_child_k hctx hfr (k := 1) (by rw [hc3]; decide) with
+                        rcases rawOpFramed_child_k hctxB.elim hfrB.elim (k := 1) (by
+                            rw [hc3]; decide) with
                           ⟨_, _, h3Imp1, _, hc1B, hc1S⟩
-                        rcases rawOpFramed_child_k hctx hfr (k := 2) (by rw [hc3]; decide) with
+                        rcases rawOpFramed_child_k hctxB.elim hfrB.elim (k := 2) (by
+                            rw [hc3]; decide) with
                           ⟨_, _, h3Imp2, _, hc2B, hc2S⟩
-                        obtain ⟨Rn, hmN⟩ := focus_rawNodeRec hdag hselfLt hhm.elim
+                        obtain ⟨Rn, hmN⟩ := focus_rawNodeRec hctxB.elim.1 hctxB.elim.2.1 hhm.elim
                         sym =>
                           fsteps_nogrp
                           ftactic =>
                             clear hmN Rn
-                            obtain ⟨Rbuf, hmBuf⟩ := hlpB.2.2.2.2.2.2 hhm.elim
+                            obtain ⟨Rbuf, hmBuf⟩ := hlpBB.elim.2.2.2.2.2.2 hhm.elim
                             apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hChildAt
                             refine ⟨if (isCertW != 0#32) then certPtr else in0Ptr,
-                              t.1, t.2.1 / 4, Rbuf, hlpB.2.2.1, hlpB.1, har1, har3, h3Imp0,
+                              t.1, t.2.1 / 4, Rbuf, hlpBB.elim.2.2.1, hlpBB.elim.1, har1, har3,
+                                h3Imp0,
                               hmBuf, ?_⟩
                             clear hmBuf Rbuf
-                            obtain ⟨Rn, hmN⟩ := focus_rawNodeRec hdag hselfLt hhm.elim
+                            obtain ⟨Rn,
+                              hmN⟩ := focus_rawNodeRec hctxB.elim.1 hctxB.elim.2.1 hhm.elim
                             sym =>
                               fsteps_nogrp
                               ftactic =>
                                 clear hmN Rn
-                                obtain ⟨Rbuf, hmBuf⟩ := hlpB.2.2.2.2.2.2 hhm.elim
+                                obtain ⟨Rbuf, hmBuf⟩ := hlpBB.elim.2.2.2.2.2.2 hhm.elim
                                 apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hChildAt
                                 refine ⟨if (isCertW != 0#32) then certPtr else in0Ptr,
-                                  t.1, t.2.1 / 4, Rbuf, hlpB.2.2.1, hlpB.1, har1, har3, h3Imp1,
+                                  t.1, t.2.1 / 4, Rbuf, hlpBB.elim.2.2.1, hlpBB.elim.1, har1,
+                                    har3, h3Imp1,
                                   hmBuf, ?_⟩
                                 clear hmBuf Rbuf
-                                obtain ⟨Rn, hmN⟩ := focus_rawNodeRec hdag hselfLt hhm.elim
+                                obtain ⟨Rn,
+                                  hmN⟩ := focus_rawNodeRec hctxB.elim.1 hctxB.elim.2.1 hhm.elim
                                 sym =>
                                   fsteps_nogrp
                                   ftactic =>
                                     clear hmN Rn
-                                    obtain ⟨Rbuf, hmBuf⟩ := hlpB.2.2.2.2.2.2 hhm.elim
+                                    obtain ⟨Rbuf, hmBuf⟩ := hlpBB.elim.2.2.2.2.2.2 hhm.elim
                                     apply wp_call_of_spec; dsimp only [vals, Arg.val]
                                     apply hChildAt
                                     refine ⟨if (isCertW != 0#32) then certPtr else in0Ptr,
-                                      t.1, t.2.1 / 4, Rbuf, hlpB.2.2.1, hlpB.1, har1, har3,
+                                      t.1, t.2.1 / 4, Rbuf, hlpBB.elim.2.2.1, hlpBB.elim.1, har1,
+                                        har3,
                                       h3Imp2, hmBuf, ?_⟩
                                     clear hmBuf Rbuf
                                     try c0_hfast_nobound
                                     apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
-                                    refine ⟨isCertW != 0#32, in0, cert, R, hdag, hc1B, hc1S,
+                                    refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, hc1B, hc1S,
                                       hhm.elim, ?_⟩
                                     try c0_hfast_nobound
                                     apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
-                                    refine ⟨isCertW != 0#32, in0, cert, R, hdag, hc0B, hc0S,
+                                    refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, hc0B, hc0S,
                                       hhm.elim, ?_⟩
                                     c0_hfast_nobound
-                                    all_goals try exact herr0
+                                    all_goals try exact herrB.elim
                                     have hsp0 :
                                         rawNodeSpack in0 cert
                                           (rawOpChildAt t.1 (t.2.1 / 4) (nr.op_ar >>> 16)
                                             nr.a0 nr.a1 0).toNat = 0#64 := by bv_omega
                                     apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
-                                    refine ⟨isCertW != 0#32, in0, cert, R, hdag, hc2B, hc2S,
+                                    refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, hc2B, hc2S,
                                       hhm.elim, ?_⟩
                                     c0_hfast_nobound
-                                    all_goals try exact herr0
-                                    exact hQ' 1#64 (Or.inr rfl) fun _ =>
+                                    all_goals try exact herrB.elim
+                                    exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
                                       Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl
                                         ⟨rfl, _, _, _, rawOpChildren_cnt3 t.1 (t.2.1 / 4) nr hc3,
-                                          hsp0, by c0_eq_hyp, by c0_eq_hyp⟩)))))
+                                          hsp0, by first | assumption | (symm; assumption),
+                                            by first | assumption | (symm; assumption)⟩)))))
                       · by_cases hPur : op = 0x0090#32
                         · subst hPur
                           c0_hfast
-                          all_goals try exact herr0
-                          c0_prune_op
+                          all_goals try exact herrB.elim
+                          all_goals try (exfalso; first | contradiction | bv_omega)
                           have hc1 : rawOpCnt nr = 1 := by rw [← hcnt]; bv_omega
-                          rcases rawOpChildren_cnt1 hctx hfr hc1 with ⟨_, hchEq, ha0B, ha0S⟩
-                          obtain ⟨Rn, hmN⟩ := focus_rawNodeRec hdag hselfLt hhm.elim
+                          rcases rawOpChildren_cnt1 hctxB.elim hfrB.elim hc1 with ⟨_, hchEq, ha0B,
+                            ha0S⟩
+                          obtain ⟨Rn, hmN⟩ := focus_rawNodeRec hctxB.elim.1 hctxB.elim.2.1 hhm.elim
                           sym =>
                             fsteps_nogrp
                             ftactic =>
                               clear hmN Rn
                               apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
-                              refine ⟨isCertW != 0#32, in0, cert, R, hdag, ha0B, ha0S,
+                              refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, ha0B, ha0S,
                                 hhm.elim, ?_⟩
                               c0_hfast_nobound
-                              all_goals try exact herr0
-                              exact hQ' 1#64 (Or.inr rfl) fun _ =>
+                              all_goals try exact herrB.elim
+                              exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
                                 Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-                                  ⟨rfl, nr.a0.toNat, hchEq, by c0_eq_hyp⟩)))))
+                                  ⟨rfl, nr.a0.toNat, hchEq,
+                                    by first | assumption | (symm; assumption)⟩)))))
                         · c0_hfast
-                          all_goals try exact herr0
-                          c0_prune_op
+                          all_goals try exact herrB.elim
+                          all_goals try (exfalso; first | contradiction | bv_omega)
           · sym =>
               fsteps
               · tactic => exact rawOpCnt_of_shiftr16_eq3 (by assumption)
@@ -532,13 +545,16 @@ public theorem cpc_check_op_int_wp (Γ : Env)
       Q (r, ()) m := by
     cases (isCertW != 0#32) <;> exact hQ
   clear hQ
+  have hctxB : CtxBox _ := hctx; have hfrB : CtxBox _ := hfr
+  have herrB : CtxBox _ := herr0; have hQB : CtxBox _ := hQ'
+  clear hctx hfr hdag hselfLt herr0 hQ'
   unfold Func.wp cpc_check_op_int_body
   sym =>
     fsteps_nogrp
     ftactic =>
       apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hAddr
-      refine ⟨isCertW != 0#32, in0, cert, R, hdag, hselfLt, hhm.elim, ?_⟩
-      obtain ⟨Rnode, hmNode⟩ := focus_rawNodeRec hdag hselfLt hhm.elim
+      refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, hctxB.elim.2.1, hhm.elim, ?_⟩
+      obtain ⟨Rnode, hmNode⟩ := focus_rawNodeRec hctxB.elim.1 hctxB.elim.2.1 hhm.elim
       sym =>
         fsteps_nogrp
         ftactic =>
@@ -551,55 +567,55 @@ public theorem cpc_check_op_int_wp (Γ : Env)
                 op = 0x0091#32 ∨ op = 0x0092#32
             · rcases hU1 with rfl | rfl | rfl | rfl | rfl | rfl <;> (
                 c0_hfast
-                all_goals try exact herr0
-                c0_prune_op
+                all_goals try exact herrB.elim
+                all_goals try (exfalso; first | contradiction | bv_omega)
                 all_goals (
                   have hc1 : rawOpCnt nr = 1 := by rw [← hcnt]; bv_omega
                   have hdI : declSp = 0x0000000100000000#64 := by bv_omega
-                  rcases rawOpChildren_cnt1 hctx hfr hc1 with ⟨_, hchEq, ha0B, ha0S⟩
-                  obtain ⟨Rn, hmN⟩ := focus_rawNodeRec hdag hselfLt hhm.elim
+                  rcases rawOpChildren_cnt1 hctxB.elim hfrB.elim hc1 with ⟨_, hchEq, ha0B, ha0S⟩
+                  obtain ⟨Rn, hmN⟩ := focus_rawNodeRec hctxB.elim.1 hctxB.elim.2.1 hhm.elim
                   sym =>
                     fsteps_nogrp
                     ftactic =>
                       clear hmN Rn
                       apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
-                      refine ⟨isCertW != 0#32, in0, cert, R, hdag, ha0B, ha0S, hhm.elim, ?_⟩
+                      refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, ha0B, ha0S, hhm.elim, ?_⟩
                       c0_hfast_nobound
-                      all_goals try exact herr0
-                      exact hQ' 1#64 (Or.inr rfl) fun _ =>
+                      all_goals try exact herrB.elim
+                      exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
                         Or.inl ⟨by simp, nr.a0.toNat, hchEq, hdI, by bv_omega⟩))
             · simp only [not_or] at hU1
               by_cases hIsp : op = 0x002F#32
               · subst hIsp
                 c0_hfast
-                all_goals try exact herr0
-                c0_prune_op
+                all_goals try exact herrB.elim
+                all_goals try (exfalso; first | contradiction | bv_omega)
                 have hc1 : rawOpCnt nr = 1 := by rw [← hcnt]; bv_omega
                 have hdB : declSp = 0#64 := by bv_omega
-                rcases rawOpChildren_cnt1 hctx hfr hc1 with ⟨_, hchEq, ha0B, ha0S⟩
-                obtain ⟨Rn, hmN⟩ := focus_rawNodeRec hdag hselfLt hhm.elim
+                rcases rawOpChildren_cnt1 hctxB.elim hfrB.elim hc1 with ⟨_, hchEq, ha0B, ha0S⟩
+                obtain ⟨Rn, hmN⟩ := focus_rawNodeRec hctxB.elim.1 hctxB.elim.2.1 hhm.elim
                 sym =>
                   fsteps_nogrp
                   ftactic =>
                     clear hmN Rn
                     apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
-                    refine ⟨isCertW != 0#32, in0, cert, R, hdag, ha0B, ha0S, hhm.elim, ?_⟩
+                    refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, ha0B, ha0S, hhm.elim, ?_⟩
                     c0_hfast_nobound
-                    all_goals try exact herr0
-                    exact hQ' 1#64 (Or.inr rfl) fun _ =>
+                    all_goals try exact herrB.elim
+                    exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
                       Or.inr (Or.inl ⟨rfl, nr.a0.toNat, hchEq, hdB, by bv_omega⟩)
               · by_cases hAM : op = 0x0022#32 ∨ op = 0x0024#32
                 · rcases hAM with rfl | rfl <;> (
                     c0_hfast
-                    all_goals try exact herr0
-                    c0_prune_op
+                    all_goals try exact herrB.elim
+                    all_goals try (exfalso; first | contradiction | bv_omega)
                     all_goals (
                       have hc2 : 2 ≤ rawOpCnt nr := by rw [← hcnt]; bv_omega
                       have hdI : declSp = 0x0000000100000000#64 := by bv_omega
                       apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hAllSp
-                      refine ⟨in0, cert, R, hctx, hfr, hhm.elim, fun r hr01 hr1 => ?_⟩
+                      refine ⟨in0, cert, R, hctxB.elim, hfrB.elim, hhm.elim, fun r hr01 hr1 => ?_⟩
                       c0_hfast_nobound
-                      apply hQ' r hr01; intro h1
+                      apply hQB.elim r hr01; intro h1
                       have hall : ∀ c ∈ rawOpChildren t.1 (t.2.1 / 4) nr,
                           rawNodeSpack in0 cert c = 0x0000000100000000#64 := by
                         have h' := hr1 h1
@@ -609,70 +625,76 @@ public theorem cpc_check_op_int_wp (Γ : Env)
                 · simp only [not_or] at hAM
                   by_cases hBinI : 0x0023 ≤ op.toNat ∧ op.toNat ≤ 0x0028
                   · c0_hfast
-                    all_goals try exact herr0
-                    c0_prune_op
+                    all_goals try exact herrB.elim
+                    all_goals try (exfalso; first | contradiction | bv_omega)
                     have hc2 : rawOpCnt nr = 2 := by rw [← hcnt]; bv_omega
                     have hdI : declSp = 0x0000000100000000#64 := by bv_omega
-                    rcases rawOpChildren_cnt2 hctx hfr hc2 with ⟨_, hchEq, ha0B, ha0S, ha1B, ha1S⟩
-                    obtain ⟨Rn, hmN⟩ := focus_rawNodeRec hdag hselfLt hhm.elim
+                    rcases rawOpChildren_cnt2 hctxB.elim hfrB.elim hc2 with ⟨_, hchEq, ha0B, ha0S,
+                      ha1B, ha1S⟩
+                    obtain ⟨Rn, hmN⟩ := focus_rawNodeRec hctxB.elim.1 hctxB.elim.2.1 hhm.elim
                     sym =>
                       fsteps_nogrp
                       ftactic =>
                         clear hmN Rn
                         apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
-                        refine ⟨isCertW != 0#32, in0, cert, R, hdag, ha0B, ha0S, hhm.elim, ?_⟩
+                        refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, ha0B, ha0S, hhm.elim,
+                          ?_⟩
                         c0_hfast_nobound
-                        all_goals try exact herr0
+                        all_goals try exact herrB.elim
                         have hsp0 : rawNodeSpack in0 cert nr.a0.toNat =
                             0x0000000100000000#64 := by bv_omega
-                        obtain ⟨Rn2, hmN2⟩ := focus_rawNodeRec hdag hselfLt hhm.elim
+                        obtain ⟨Rn2, hmN2⟩ := focus_rawNodeRec hctxB.elim.1 hctxB.elim.2.1 hhm.elim
                         sym =>
                           fsteps_nogrp
                           ftactic =>
                             clear hmN2 Rn2
                             apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
-                            refine ⟨isCertW != 0#32, in0, cert, R, hdag, ha1B, ha1S, hhm.elim, ?_⟩
+                            refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, ha1B, ha1S,
+                              hhm.elim, ?_⟩
                             c0_hfast_nobound
-                            all_goals try exact herr0
-                            exact hQ' 1#64 (Or.inr rfl) fun _ =>
+                            all_goals try exact herrB.elim
+                            exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
                               Or.inr (Or.inr (Or.inr (Or.inl
                                 ⟨hBinI.1, hBinI.2, nr.a0.toNat, nr.a1.toNat, hchEq, hdI,
                                   hsp0, by bv_omega⟩)))
                   · by_cases hCmp : 0x0029 ≤ op.toNat ∧ op.toNat ≤ 0x002C
                     · c0_hfast
-                      all_goals try exact herr0
-                      c0_prune_op
+                      all_goals try exact herrB.elim
+                      all_goals try (exfalso; first | contradiction | bv_omega)
                       have hc2 : rawOpCnt nr = 2 := by rw [← hcnt]; bv_omega
                       have hdB : declSp = 0#64 := by bv_omega
-                      rcases rawOpChildren_cnt2 hctx hfr hc2 with ⟨_, hchEq, ha0B, ha0S, ha1B, ha1S⟩
-                      obtain ⟨Rn, hmN⟩ := focus_rawNodeRec hdag hselfLt hhm.elim
+                      rcases rawOpChildren_cnt2 hctxB.elim hfrB.elim hc2 with ⟨_, hchEq, ha0B,
+                        ha0S, ha1B, ha1S⟩
+                      obtain ⟨Rn, hmN⟩ := focus_rawNodeRec hctxB.elim.1 hctxB.elim.2.1 hhm.elim
                       sym =>
                         fsteps_nogrp
                         ftactic =>
                           clear hmN Rn
                           apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
-                          refine ⟨isCertW != 0#32, in0, cert, R, hdag, ha0B, ha0S, hhm.elim, ?_⟩
+                          refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, ha0B, ha0S,
+                            hhm.elim, ?_⟩
                           c0_hfast_nobound
-                          all_goals try exact herr0
+                          all_goals try exact herrB.elim
                           have hsp0 : rawNodeSpack in0 cert nr.a0.toNat =
                               0x0000000100000000#64 := by bv_omega
-                          obtain ⟨Rn2, hmN2⟩ := focus_rawNodeRec hdag hselfLt hhm.elim
+                          obtain ⟨Rn2,
+                            hmN2⟩ := focus_rawNodeRec hctxB.elim.1 hctxB.elim.2.1 hhm.elim
                           sym =>
                             fsteps_nogrp
                             ftactic =>
                               clear hmN2 Rn2
                               apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
-                              refine ⟨isCertW != 0#32, in0, cert, R, hdag, ha1B, ha1S,
+                              refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, ha1B, ha1S,
                                 hhm.elim, ?_⟩
                               c0_hfast_nobound
-                              all_goals try exact herr0
-                              exact hQ' 1#64 (Or.inr rfl) fun _ =>
+                              all_goals try exact herrB.elim
+                              exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
                                 Or.inr (Or.inr (Or.inr (Or.inr
                                   ⟨hCmp.1, hCmp.2, nr.a0.toNat, nr.a1.toNat, hchEq, hdB,
                                     hsp0, by bv_omega⟩)))
                     · c0_hfast
-                      all_goals try exact herr0
-                      c0_prune_op
+                      all_goals try exact herrB.elim
+                      all_goals try (exfalso; first | contradiction | bv_omega)
           · sym =>
               fsteps
               · tactic => exact rawOpCnt_of_shiftr16_eq3 (by assumption)
@@ -706,13 +728,16 @@ public theorem cpc_check_op_bv_simple_wp (Γ : Env)
       Q (r, ()) m := by
     cases (isCertW != 0#32) <;> exact hQ
   clear hQ
+  have hctxB : CtxBox _ := hctx; have hfrB : CtxBox _ := hfr
+  have hlpBB : CtxBox _ := hlpB; have herrB : CtxBox _ := herr0
+  have hQB : CtxBox _ := hQ'; clear hctx hfr hdag hselfLt hlpB herr0 hQ'
   unfold Func.wp cpc_check_op_bv_simple_body
   sym =>
     fsteps_nogrp
     ftactic =>
       apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hAddr
-      refine ⟨isCertW != 0#32, in0, cert, R, hdag, hselfLt, hhm.elim, ?_⟩
-      obtain ⟨Rnode, hmNode⟩ := focus_rawNodeRec hdag hselfLt hhm.elim
+      refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, hctxB.elim.2.1, hhm.elim, ?_⟩
+      obtain ⟨Rnode, hmNode⟩ := focus_rawNodeRec hctxB.elim.1 hctxB.elim.2.1 hhm.elim
       sym =>
         fsteps_nogrp
         ftactic =>
@@ -722,65 +747,66 @@ public theorem cpc_check_op_bv_simple_wp (Γ : Env)
             (fun _jC _hJC => ?_)
           · clear hmNode Rnode
             apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hPoolBase
-            refine ⟨isCertW != 0#32, in0, cert, R, hdag, fun hne => bne_iff_ne.mpr hne,
+            refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, fun hne => bne_iff_ne.mpr hne,
               hhm.elim, ?_⟩
             c0_hstraight
             refine wp_jnz_split (fun _ => ?_) (fun hcntRaw => ?_)
-            · c0_hstraight; exact herr0
+            · c0_hstraight; exact herrB.elim
             · have hcntPos : 1 ≤ rawOpCnt nr := by
                 have hne0 : (cnt : BitVec 32) ≠ 0#32 := beq_eq_false_iff_ne.mp hcntRaw
                 have hneNat : cnt.toNat ≠ 0 := fun h => hne0 (BitVec.eq_of_toNat_eq h)
                 dsimp only at hcnt
                 omega
               clear hcntRaw
-              rcases rawOpFramed_child_k hctx hfr (k := 0) hcntPos with
+              rcases rawOpFramed_child_k hctxB.elim hfrB.elim (k := 0) hcntPos with
                 ⟨har1, har3, h3Imp0, _, hc0B, hc0S⟩
               rcases rawOpChildren_pos_cons t.1 (t.2.1 / 4) nr hcntPos with ⟨rest, hcons, hrestLen⟩
               let c0 := (rawOpChildAt t.1 (t.2.1 / 4) (nr.op_ar >>> 16) nr.a0 nr.a1 0).toNat
-              obtain ⟨Rn, hmN⟩ := focus_rawNodeRec hdag hselfLt hhm.elim
+              obtain ⟨Rn, hmN⟩ := focus_rawNodeRec hctxB.elim.1 hctxB.elim.2.1 hhm.elim
               sym =>
                 fsteps_nogrp
                 ftactic =>
                   clear hmN Rn
-                  obtain ⟨Rbuf, hmBuf⟩ := hlpB.2.2.2.2.2.2 hhm.elim
+                  obtain ⟨Rbuf, hmBuf⟩ := hlpBB.elim.2.2.2.2.2.2 hhm.elim
                   apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hChildAt
                   refine ⟨if (isCertW != 0#32) then certPtr else in0Ptr,
-                    t.1, t.2.1 / 4, Rbuf, hlpB.2.2.1, hlpB.1, har1, har3, h3Imp0, hmBuf, ?_⟩
+                    t.1, t.2.1 / 4, Rbuf, hlpBB.elim.2.2.1, hlpBB.elim.1, har1, har3, h3Imp0,
+                      hmBuf, ?_⟩
                   clear hmBuf Rbuf
                   try c0_hstraight
                   apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
-                  refine ⟨isCertW != 0#32, in0, cert, R, hdag, hc0B, hc0S, hhm.elim, ?_⟩
+                  refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, hc0B, hc0S, hhm.elim, ?_⟩
                   dsimp only
                   c0_hstraight
                   refine wp_jnz_split (fun _ => ?_) (fun hbv0Raw => ?_)
-                  · c0_hstraight; exact herr0
+                  · c0_hstraight; exact herrB.elim
                   · have hbv0 : (rawNodeSpack in0 cert c0 >>> 32) = 3#64 := by
                       dsimp only [Arg.val] at hbv0Raw
                       exact bne_eq_false_iff_eq.mp hbv0Raw
                     clear hbv0Raw
-                    -- Group 1 (`0x0040 | 0x0041`) + Group 2 (`0x0042`):
                     refine wp_join_same (ts := [])
                       (fun () => op = 0x0040#32 ∨ op = 0x0041#32)
                       (fun _ () hG1 => ?_)
                       (fun _j1 hJ1 => ?_)
                     · c0_hfast_nobound
-                      all_goals try exact herr0
+                      all_goals try exact herrB.elim
                       have hc1 : rawOpCnt nr = 1 := by rw [← hcnt]; bv_omega
                       have hrNil : rest = [] :=
                         List.eq_nil_of_length_eq_zero (by rw [hrestLen, hc1])
-                      exact hQ' 1#64 (Or.inr rfl) fun _ =>
-                        ⟨c0, rest, hcons, hbv0, Or.inl ⟨hG1, hrNil, by c0_eq_hyp⟩⟩
+                      exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
+                        ⟨c0, rest, hcons, hbv0, Or.inl ⟨hG1, hrNil,
+                          by first | assumption | (symm; assumption)⟩⟩
                     · c0_hfast_nogrp_nobound
                       · apply hJ1; exact Or.inl (by bv_omega)
                       · apply hJ1; exact Or.inr (by bv_omega)
                       · -- Group 2 (`0x0042`):
                         have hG2 : op = 0x0042#32 := by bv_omega
                         c0_hfast_nobound
-                        all_goals try exact herr0
+                        all_goals try exact herrB.elim
                         have hc1 : rawOpCnt nr = 1 := by rw [← hcnt]; bv_omega
                         have hrNil : rest = [] :=
                           List.eq_nil_of_length_eq_zero (by rw [hrestLen, hc1])
-                        exact hQ' 1#64 (Or.inr rfl) fun _ =>
+                        exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
                           ⟨c0, rest, hcons, hbv0, Or.inr (Or.inl ⟨hG2, hrNil, by bv_omega⟩)⟩
                       · -- Group 3 (`0x006C | 0x006D | 0x006E`):
                         refine wp_join_same (ts := [])
@@ -788,11 +814,11 @@ public theorem cpc_check_op_bv_simple_wp (Γ : Env)
                           (fun _ () hG3 => ?_)
                           (fun _j3 hJ3 => ?_)
                         · c0_hfast_nobound
-                          all_goals try exact herr0
+                          all_goals try exact herrB.elim
                           have hc1 : rawOpCnt nr = 1 := by rw [← hcnt]; bv_omega
                           have hrNil : rest = [] :=
                             List.eq_nil_of_length_eq_zero (by rw [hrestLen, hc1])
-                          exact hQ' 1#64 (Or.inr rfl) fun _ =>
+                          exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
                             ⟨c0, rest, hcons, hbv0,
                               Or.inr (Or.inr (Or.inl ⟨hG3, hrNil, by bv_omega⟩))⟩
                         · c0_hfast_nogrp_nobound
@@ -806,15 +832,17 @@ public theorem cpc_check_op_bv_simple_wp (Γ : Env)
                               (fun _ () hG4 => ?_)
                               (fun _j4 hJ4 => ?_)
                             · c0_hfast_nobound
-                              all_goals try exact herr0
+                              all_goals try exact herrB.elim
                               have hc2 : 2 ≤ rawOpCnt nr := by rw [← hcnt]; bv_omega
                               have hrNe : rest ≠ [] := fun h => by
                                 have := congrArg List.length h; simp [hrestLen] at this; omega
-                              have hdEq : declSp = rawNodeSpack in0 cert c0 := by c0_eq_hyp
+                              have hdEq : declSp = rawNodeSpack in0 cert c0 :=
+                                by first | assumption | (symm; assumption)
                               apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hAllSp
-                              refine ⟨in0, cert, R, hctx, hfr, hhm.elim, fun r hr01 hr1 => ?_⟩
+                              refine ⟨in0, cert, R, hctxB.elim, hfrB.elim, hhm.elim,
+                                fun r hr01 hr1 => ?_⟩
                               c0_hfast_nobound
-                              apply hQ' r hr01; intro h1
+                              apply hQB.elim r hr01; intro h1
                               have hall : ∀ c ∈ rawOpChildren t.1 (t.2.1 / 4) nr,
                                   rawNodeSpack in0 cert c = rawNodeSpack in0 cert c0 := by
                                 have h' := hr1 h1
@@ -834,29 +862,32 @@ public theorem cpc_check_op_bv_simple_wp (Γ : Env)
                                   (fun _ () hG5 => ?_)
                                   (fun _j5 hJ5 => ?_)
                                 · c0_hfast_nobound
-                                  all_goals try exact herr0
+                                  all_goals try exact herrB.elim
                                   have hc2 : rawOpCnt nr = 2 := by rw [← hcnt]; bv_omega
-                                  have hdEq : declSp = rawNodeSpack in0 cert c0 := by c0_eq_hyp
-                                  rcases rawOpChildren_cnt2 hctx hfr hc2 with
+                                  have hdEq : declSp = rawNodeSpack in0 cert c0 :=
+                                    by first | assumption | (symm; assumption)
+                                  rcases rawOpChildren_cnt2 hctxB.elim hfrB.elim hc2 with
                                     ⟨_, hch2, _, _, ha1B, ha1S⟩
                                   have hrest1 : rest = [nr.a1.toNat] := by
                                     rw [hch2] at hcons
                                     exact (List.cons.inj hcons).2.symm
-                                  obtain ⟨Rn2, hmN2⟩ := focus_rawNodeRec hdag hselfLt hhm.elim
+                                  obtain ⟨Rn2,
+                                    hmN2⟩ := focus_rawNodeRec hctxB.elim.1 hctxB.elim.2.1 hhm.elim
                                   sym =>
                                     fsteps_nogrp
                                     ftactic =>
                                       clear hmN2 Rn2
                                       apply wp_call_of_spec; dsimp only [vals, Arg.val]
                                       apply hNodeSp
-                                      refine ⟨isCertW != 0#32, in0, cert, R, hdag, ha1B, ha1S,
+                                      refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, ha1B,
+                                        ha1S,
                                         hhm.elim, ?_⟩
                                       c0_hfast_nobound
-                                      all_goals try exact herr0
-                                      exact hQ' 1#64 (Or.inr rfl) fun _ =>
+                                      all_goals try exact herrB.elim
+                                      exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
                                         ⟨c0, rest, hcons, hbv0, Or.inr (Or.inr (Or.inr (Or.inr
                                           (Or.inl ⟨hG5, nr.a1.toNat, hrest1, hdEq,
-                                            by c0_eq_hyp⟩))))⟩
+                                            by first | assumption | (symm; assumption)⟩))))⟩
                                 · -- Tail: G5 + G6 (`0x54`) + G7 (`0x55`) + G8 (`[0x5C..0x6A]`)
                                   dsimp only
                                   refine wp_join_same (ts := []) (fun () => True)
@@ -876,39 +907,43 @@ public theorem cpc_check_op_bv_simple_wp (Γ : Env)
                                         · exact hJ5b () trivial
                                         · exact hJ5b () trivial)
                                     c0_hfast_nobound
-                                    all_goals try exact herr0
+                                    all_goals try exact herrB.elim
                                     · -- Group 6 (`0x0054`):
                                       have hG6 : op = 0x0054#32 := by bv_omega
                                       have hc2 : rawOpCnt nr = 2 := by rw [← hcnt]; bv_omega
                                       have hdEq : declSp =
                                           (3#64 <<< 32) ||| BitVec.ofNat 64 1 := by bv_omega
-                                      rcases rawOpChildren_cnt2 hctx hfr hc2 with
+                                      rcases rawOpChildren_cnt2 hctxB.elim hfrB.elim hc2 with
                                         ⟨_, hch2, _, _, ha1B, ha1S⟩
                                       have hrest1 : rest = [nr.a1.toNat] := by
                                         rw [hch2] at hcons
                                         exact (List.cons.inj hcons).2.symm
-                                      obtain ⟨Rn2, hmN2⟩ := focus_rawNodeRec hdag hselfLt hhm.elim
+                                      obtain ⟨Rn2,
+                                        hmN2⟩ := focus_rawNodeRec hctxB.elim.1 hctxB.elim.2.1
+                                        hhm.elim
                                       sym =>
                                         fsteps_nogrp
                                         ftactic =>
                                           clear hmN2 Rn2
                                           apply wp_call_of_spec; dsimp only [vals, Arg.val]
                                           apply hNodeSp
-                                          refine ⟨isCertW != 0#32, in0, cert, R, hdag, ha1B, ha1S,
+                                          refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1,
+                                            ha1B, ha1S,
                                             hhm.elim, ?_⟩
                                           c0_hfast_nobound
-                                          all_goals try exact herr0
-                                          exact hQ' 1#64 (Or.inr rfl) fun _ =>
+                                          all_goals try exact herrB.elim
+                                          exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
                                             ⟨c0, rest, hcons, hbv0, Or.inr (Or.inr (Or.inr (Or.inr
                                               (Or.inr (Or.inl ⟨hG6, nr.a1.toNat, hrest1, hdEq,
-                                                by c0_eq_hyp⟩)))))⟩
+                                                by first | assumption | (symm; assumption)⟩)))))⟩
                                     · -- Group 7 (`0x0055`):
                                       have hG7 : op = 0x0055#32 := by bv_omega
                                       apply wp_call_of_spec; dsimp only [vals, Arg.val]
                                       apply hSumBv
-                                      refine ⟨in0, cert, R, hctx, hfr, hhm.elim, fun tw htw => ?_⟩
+                                      refine ⟨in0, cert, R, hctxB.elim, hfrB.elim, hhm.elim,
+                                        fun tw htw => ?_⟩
                                       c0_hfast_nobound
-                                      all_goals try exact herr0
+                                      all_goals try exact herrB.elim
                                       have htwNe : tw ≠ 0#64 := by bv_omega
                                       have htwProps :
                                           2 ≤ (rawOpChildren t.1 (t.2.1 / 4) nr).length ∧
@@ -933,8 +968,8 @@ public theorem cpc_check_op_bv_simple_wp (Γ : Env)
                                               (BitVec.setWidth 32
                                                 (rawNodeSpack in0 cert c)).toNat).sum := by
                                         rw [← htwSum, htwOfNat]
-                                        c0_eq_hyp
-                                      exact hQ' 1#64 (Or.inr rfl) fun _ =>
+                                        (first | assumption | (symm; assumption))
+                                      exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
                                         ⟨c0, rest, hcons, hbv0, Or.inr (Or.inr (Or.inr (Or.inr
                                           (Or.inr (Or.inr (Or.inl ⟨hG7, hrNe, hbvAll,
                                             by rw [← htwSum]; exact htw1,
@@ -945,26 +980,30 @@ public theorem cpc_check_op_bv_simple_wp (Γ : Env)
                                         bv_omega
                                       have hc2 : rawOpCnt nr = 2 := by rw [← hcnt]; bv_omega
                                       have hdB : declSp = 0#64 := by bv_omega
-                                      rcases rawOpChildren_cnt2 hctx hfr hc2 with
+                                      rcases rawOpChildren_cnt2 hctxB.elim hfrB.elim hc2 with
                                         ⟨_, hch2, _, _, ha1B, ha1S⟩
                                       have hrest1 : rest = [nr.a1.toNat] := by
                                         rw [hch2] at hcons
                                         exact (List.cons.inj hcons).2.symm
-                                      obtain ⟨Rn2, hmN2⟩ := focus_rawNodeRec hdag hselfLt hhm.elim
+                                      obtain ⟨Rn2,
+                                        hmN2⟩ := focus_rawNodeRec hctxB.elim.1 hctxB.elim.2.1
+                                        hhm.elim
                                       sym =>
                                         fsteps_nogrp
                                         ftactic =>
                                           clear hmN2 Rn2
                                           apply wp_call_of_spec; dsimp only [vals, Arg.val]
                                           apply hNodeSp
-                                          refine ⟨isCertW != 0#32, in0, cert, R, hdag, ha1B, ha1S,
+                                          refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1,
+                                            ha1B, ha1S,
                                             hhm.elim, ?_⟩
                                           c0_hfast_nobound
-                                          all_goals try exact herr0
-                                          exact hQ' 1#64 (Or.inr rfl) fun _ =>
+                                          all_goals try exact herrB.elim
+                                          exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
                                             ⟨c0, rest, hcons, hbv0, Or.inr (Or.inr (Or.inr (Or.inr
                                               (Or.inr (Or.inr (Or.inr ⟨hG8.1, hG8.2, nr.a1.toNat,
-                                                hrest1, hdB, by c0_eq_hyp⟩))))))⟩
+                                                hrest1, hdB,
+                                                  by first | assumption | (symm; assumption)⟩))))))⟩
           · sym =>
               fsteps
               · tactic => exact rawOpCnt_of_shiftr16_eq3 (by assumption)

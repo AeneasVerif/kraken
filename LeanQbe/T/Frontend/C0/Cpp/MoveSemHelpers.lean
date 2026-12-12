@@ -544,19 +544,32 @@ mutual
       (inferMoveExprTyIn sym enclosingClass? thisIsConst localTys p).bind fun pt =>
         match pt.stripRef.ty with
         | .ptr inner =>
-          (classNameOfQualType? sym inner).bind fun cls =>
-            (sym.classes.get? cls).bind fun ci =>
-              (ci.fields.find? (·.name == fld)).map fun fi =>
-                let f := stripRValRefKeepConst fi.ty
-                { f with isConst := inner.isConst || f.isConst }
+          match inner.ty with
+          | .anonAggregate _ flds =>
+            (flds.find? (·.name == some fld)).map fun fi =>
+              let f := stripRValRefKeepConst fi.ty
+              { f with isConst := (if fi.isMutable then false else inner.isConst) || f.isConst }
+          | _ =>
+            (classNameOfQualType? sym inner).bind fun cls =>
+              (sym.classes.get? cls).bind fun ci =>
+                (ci.fields.find? (·.name == fld)).map fun fi =>
+                  let f := stripRValRefKeepConst fi.ty
+                  { f with isConst := (if fi.isMutable then false else inner.isConst) || f.isConst }
         | _ => none
     | .field b fld =>
       (inferMoveExprTyIn sym enclosingClass? thisIsConst localTys b).bind fun bt =>
-        (classNameOfQualType? sym bt.stripRef).bind fun cls =>
-          (sym.classes.get? cls).bind fun ci =>
-            (ci.fields.find? (·.name == fld)).map fun fi =>
-              let f := stripRValRefKeepConst fi.ty
-              { f with isConst := bt.stripRef.isConst || f.isConst }
+        match bt.stripRef.ty with
+        | .anonAggregate _ flds =>
+          (flds.find? (·.name == some fld)).map fun fi =>
+            let f := stripRValRefKeepConst fi.ty
+            { f with isConst := (if fi.isMutable then false else bt.stripRef.isConst) || f.isConst }
+        | _ =>
+          (classNameOfQualType? sym bt.stripRef).bind fun cls =>
+            (sym.classes.get? cls).bind fun ci =>
+              (ci.fields.find? (·.name == fld)).map fun fi =>
+                let f := stripRValRefKeepConst fi.ty
+                { f with isConst := (if fi.isMutable then false else bt.stripRef.isConst) ||
+                    f.isConst }
     | .call [fn] _ args =>
       if fn.startsWith fnRefSentinelPfx then
         let rest := (fn.drop fnRefSentinelPfx.length).toString
@@ -1542,8 +1555,12 @@ private structure PruneDtorState where
   contEnvs : List MoveEnv := []
   inLabelEnvs : Std.HashMap String MoveEnv := {}
   outGotoEnvs : Std.HashMap String (List MoveEnv) := {}
+  forceAllMaybe : Bool := false
 
 private abbrev PruneM := StateM PruneDtorState
+
+private def forceAllMaybeMoved (env : MoveEnv) : MoveEnv :=
+  env.toList.foldl (fun m (k, _) => m.insert k .maybeMoved) {}
 
 private def aliveFlagName (v : String) : String := s!"__cpp_alive_{v}"
 
@@ -1593,6 +1610,41 @@ mutual
     }
     pure (s', restrictMoveEnv env envAfter snap, ft)
 
+  private partial def pruneLoopHeaderFixpoint (env0 : MoveEnv) (reach0 : Bool)
+      (runBack : MoveEnv → Bool → PruneM (List MoveEnv)) : PruneM (MoveEnv × Bool × Bool) := do
+    let st0 ← get
+    let savedGotos := st0.outGotoEnvs
+    let savedAlive := st0.needsAliveVar
+    let mut curEnv := env0
+    let mut curReach := reach0
+    let maxIters := env0.size * 2 + 8
+    let mut converged := false
+    for _ in [:maxIters] do
+      modify fun s0 => {
+        s0 with
+        breakEnvs := [], contEnvs := [], outGotoEnvs := savedGotos, needsAliveVar := savedAlive
+      }
+      let backEnvs ← runBack curEnv curReach
+      let nextReach := reach0 || curReach || !backEnvs.isEmpty
+      let nextEnv := match backEnvs with
+        | [] => curEnv
+        | h :: tl =>
+          let bJoin := restrictMoveEnv env0 (tl.foldl mergeMoveEnvs h)
+          if reach0 || curReach then mergeMoveEnvs curEnv bJoin else bJoin
+      if nextReach == curReach && moveEnvEq curEnv nextEnv then
+        converged := true
+        break
+      curEnv := nextEnv
+      curReach := nextReach
+    if !converged then
+      curEnv := forceAllMaybeMoved env0
+      curReach := true
+    modify fun s0 => {
+      s0 with
+      breakEnvs := [], contEnvs := [], outGotoEnvs := savedGotos, needsAliveVar := savedAlive
+    }
+    pure (curEnv, curReach, converged)
+
   private partial def pruneDtorStmt (env : MoveEnv) (reach : Bool) (s : CppStmt) :
       PruneM (CppStmt × MoveEnv × Bool) := do
     let st ← get
@@ -1610,6 +1662,11 @@ mutual
     | .exprStmt (.stdCall "__cpp_mv_live" [] [.var nm]) =>
       pure (s, if reach then env.insert nm .live else env, reach)
     | .exprStmt (.stdCall "__cpp_std_dtor" [dtorTy] [.var nm]) =>
+      if st.forceAllMaybe then
+        modify fun s0 => { s0 with needsAliveVar := s0.needsAliveVar.insert nm }
+        let guarded := CppStmt.ifStmt (.var (aliveFlagName nm))
+          (.block [.exprStmt (.stdCall "__cpp_std_dtor" [dtorTy] [.var nm])]) none
+        return (guarded, env, reach)
       if !reach then return (.empty, env, false)
       match env.get? nm with
       | some .moved => return (.empty, env, true)
@@ -1621,6 +1678,11 @@ mutual
       | _ => return (s, env, true)
     | .exprStmt (.methodCall (.var nm) dm []) =>
       if (findClassByDtorMangled st.sym dm).isSome then
+        if st.forceAllMaybe then
+          modify fun s0 => { s0 with needsAliveVar := s0.needsAliveVar.insert nm }
+          let guarded := CppStmt.ifStmt (.var (aliveFlagName nm))
+            (.block [.exprStmt (.methodCall (.var nm) dm [])]) none
+          return (guarded, env, reach)
         if !reach then return (.empty, env, false)
         match env.get? nm with
         | some .moved => return (.empty, env, true)
@@ -1648,58 +1710,40 @@ mutual
     | .whileStmt c b =>
       let savedBrk := st.breakEnvs
       let savedCnt := st.contEnvs
-      let savedGotos := st.outGotoEnvs
-      let savedAlive := st.needsAliveVar
-      modify fun s0 => { s0 with breakEnvs := [], contEnvs := [] }
-      let (_, envB1, ftB1) ← pruneScopedDtorStmt env reach b
-      let st1 ← get
-      let backEnvs := (if ftB1 then [envB1] else []) ++ st1.contEnvs
-      let headerEnv := match backEnvs with
-        | [] => env
-        | h :: tl =>
-          if reach then mergeMoveEnvs env (restrictMoveEnv env (tl.foldl mergeMoveEnvs h))
-          else restrictMoveEnv env (tl.foldl mergeMoveEnvs h)
-      modify fun s0 => {
-        s0 with
-        breakEnvs := [], contEnvs := [], outGotoEnvs := savedGotos, needsAliveVar := savedAlive
-      }
-      let (b', _, _) ← pruneScopedDtorStmt headerEnv reach b
+      let (headerEnv, headerReach, conv) ← pruneLoopHeaderFixpoint env reach fun hEnv hReach => do
+        let (_, envB, ftB) ← pruneScopedDtorStmt hEnv (hReach && !isConstFalseCpp c) b
+        let stB ← get
+        pure ((if ftB then [envB] else []) ++ stB.contEnvs)
+      let (b', _, _) ← pruneScopedDtorStmt headerEnv (headerReach && !isConstFalseCpp c) b
       let st2 ← get
-      let exitEnvs := (if reach && !isConstTrueCpp c then [headerEnv] else []) ++ st2.breakEnvs
-      let outEnv := match exitEnvs with
-        | [] => env
-        | h :: tl => restrictMoveEnv env (tl.foldl mergeMoveEnvs h)
+      let exitEnvs :=
+        (if headerReach && !isConstTrueCpp c then [headerEnv] else []) ++ st2.breakEnvs
+      let outEnv :=
+        if !conv then forceAllMaybeMoved env
+        else match exitEnvs with
+          | [] => env
+          | h :: tl => restrictMoveEnv env (tl.foldl mergeMoveEnvs h)
       modify fun s0 => { s0 with breakEnvs := savedBrk, contEnvs := savedCnt }
-      pure (.whileStmt c b', outEnv, !exitEnvs.isEmpty)
+      pure (.whileStmt c b', outEnv, !conv || !exitEnvs.isEmpty)
     | .doWhileStmt b c =>
       let savedBrk := st.breakEnvs
       let savedCnt := st.contEnvs
-      let savedGotos := st.outGotoEnvs
-      let savedAlive := st.needsAliveVar
-      modify fun s0 => { s0 with breakEnvs := [], contEnvs := [] }
-      let (_, envB1, ftB1) ← pruneScopedDtorStmt env reach b
-      let st1 ← get
-      let backEnvs :=
-        if isConstFalseCpp c then [] else (if ftB1 then [envB1] else []) ++ st1.contEnvs
-      let headerEnv := match backEnvs with
-        | [] => env
-        | h :: tl =>
-          if reach then mergeMoveEnvs env (restrictMoveEnv env (tl.foldl mergeMoveEnvs h))
-          else restrictMoveEnv env (tl.foldl mergeMoveEnvs h)
-      modify fun s0 => {
-        s0 with
-        breakEnvs := [], contEnvs := [], outGotoEnvs := savedGotos, needsAliveVar := savedAlive
-      }
-      let (b', envB2, ftB2) ← pruneScopedDtorStmt headerEnv reach b
+      let (headerEnv, headerReach, conv) ← pruneLoopHeaderFixpoint env reach fun hEnv hReach => do
+        let (_, envB, ftB) ← pruneScopedDtorStmt hEnv hReach b
+        let stB ← get
+        pure (if isConstFalseCpp c then [] else (if ftB then [envB] else []) ++ stB.contEnvs)
+      let (b', envB2, ftB2) ← pruneScopedDtorStmt headerEnv headerReach b
       let st2 ← get
       let condExits :=
         if isConstTrueCpp c then [] else (if ftB2 then [envB2] else []) ++ st2.contEnvs
       let exitEnvs := condExits ++ st2.breakEnvs
-      let outEnv := match exitEnvs with
-        | [] => env
-        | h :: tl => restrictMoveEnv env (tl.foldl mergeMoveEnvs h)
+      let outEnv :=
+        if !conv then forceAllMaybeMoved env
+        else match exitEnvs with
+          | [] => env
+          | h :: tl => restrictMoveEnv env (tl.foldl mergeMoveEnvs h)
       modify fun s0 => { s0 with breakEnvs := savedBrk, contEnvs := savedCnt }
-      pure (.doWhileStmt b' c, outEnv, !exitEnvs.isEmpty)
+      pure (.doWhileStmt b' c, outEnv, !conv || !exitEnvs.isEmpty)
     | .forStmt i? c? st? b =>
       let savedShad := st.scopeShadowed
       let savedGotosOuter := st.outGotoEnvs
@@ -1716,25 +1760,19 @@ mutual
       let forSnap := stPre.scopeShadowed
       let savedBrk := stPre.breakEnvs
       let savedCnt := stPre.contEnvs
-      let savedGotos := stPre.outGotoEnvs
-      let savedAlive := stPre.needsAliveVar
-      modify fun s0 => { s0 with breakEnvs := [], contEnvs := [] }
-      let (_, envB1, ftB1) ← pruneScopedDtorStmt envInit ftI b
-      let st1 ← get
-      let preStep1 := (if ftB1 then [envB1] else []) ++ st1.contEnvs
-      let back1 ← match preStep1, st? with
-        | [], _ => pure envInit
+      let (headerEnv, headerReach, conv) ← pruneLoopHeaderFixpoint envInit ftI fun hEnv hReach => do
+        let bodyR := hReach && !(c?.any isConstFalseCpp)
+        let (_, envB, ftB) ← pruneScopedDtorStmt hEnv bodyR b
+        let stB ← get
+        let preStep := (if ftB then [envB] else []) ++ stB.contEnvs
+        match preStep, st? with
+        | [], _ => pure []
         | h :: tl, some stS =>
-          let (_, es, _) ← pruneScopedDtorStmt (tl.foldl mergeMoveEnvs h) true stS
-          pure es
-        | h :: tl, none => pure (tl.foldl mergeMoveEnvs h)
-      let headerEnv :=
-        if ftI then mergeMoveEnvs envInit (restrictMoveEnv envInit back1) else envInit
-      modify fun s0 => {
-        s0 with
-        breakEnvs := [], contEnvs := [], outGotoEnvs := savedGotos, needsAliveVar := savedAlive
-      }
-      let (b', envB2, ftB2) ← pruneScopedDtorStmt headerEnv ftI b
+          let (_, es, ftS) ← pruneScopedDtorStmt (tl.foldl mergeMoveEnvs h) true stS
+          pure (if ftS then [es] else [])
+        | h :: tl, none => pure [tl.foldl mergeMoveEnvs h]
+      let (b', envB2, ftB2) ←
+        pruneScopedDtorStmt headerEnv (headerReach && !(c?.any isConstFalseCpp)) b
       let st2 ← get
       let st'? ← match st? with
         | none => pure none
@@ -1746,10 +1784,13 @@ mutual
           let (stp, _, _) ← pruneScopedDtorStmt stepEnv stepReach stS
           pure (some stp)
       let exitEnvs :=
-        (if ftI && c?.isSome && !(c?.any isConstTrueCpp) then [headerEnv] else []) ++ st2.breakEnvs
-      let outEnv := match exitEnvs with
-        | [] => env
-        | h :: tl => restrictMoveEnv env (tl.foldl mergeMoveEnvs h) forSnap
+        (if headerReach && c?.isSome && !(c?.any isConstTrueCpp) then [headerEnv] else []) ++
+          st2.breakEnvs
+      let outEnv :=
+        if !conv then forceAllMaybeMoved env
+        else match exitEnvs with
+          | [] => env
+          | h :: tl => restrictMoveEnv env (tl.foldl mergeMoveEnvs h) forSnap
       let lbls := collectLabelsInMoveStmt {} (.forStmt i? c? st? b)
       let st3 ← get
       let goto' := restoreShadowedGotoMap savedGotosOuter st3.outGotoEnvs lbls forSnap
@@ -1758,7 +1799,7 @@ mutual
         scopeShadowed := savedShad, breakEnvs := savedBrk, contEnvs := savedCnt
         outGotoEnvs := goto'
       }
-      pure (.forStmt i'? c? st'? b', outEnv, !exitEnvs.isEmpty)
+      pure (.forStmt i'? c? st'? b', outEnv, !conv || !exitEnvs.isEmpty)
     | .switchStmt sc arms =>
       let savedBrk := st.breakEnvs
       let savedShad := st.scopeShadowed
@@ -1866,7 +1907,7 @@ where
     | other => [other]
 
 def pruneBodyDtors (sym : SymbolTable) (params : List ParamDecl)
-    (body : List CppStmt) : List CppStmt := Id.run do
+    (body : List CppStmt) (maxGotoRounds? : Option Nat := none) : List CppStmt := Id.run do
   let initEnv : MoveEnv := params.foldl (fun m p =>
     match p.name with
     | some pnm =>
@@ -1877,17 +1918,22 @@ def pruneBodyDtors (sym : SymbolTable) (params : List ParamDecl)
       if isRaii then m.insert pnm .live else m
     | none => m) {}
   let mut curLblEnvs : Std.HashMap String MoveEnv := {}
+  let mut gotoConverged := true
   if body.any stmtHasAnyGotoInMove then
+    gotoConverged := false
     let nLbls := body.foldl (fun n s => n + countLabelsInMoveStmt s) 0
-    let maxRounds := nLbls * 6 + 4
+    let maxRounds := maxGotoRounds?.getD (nLbls * 6 + 4)
     for _ in [:maxRounds] do
       let (_, stIter) := (pruneDtorList initEnv true body).run
         { sym, inLabelEnvs := curLblEnvs, outGotoEnvs := {} }
       let nextLblEnvs := collapseGotoLabelEnvs curLblEnvs stIter.outGotoEnvs
-      if labelEnvMapEq curLblEnvs nextLblEnvs then break
+      if labelEnvMapEq curLblEnvs nextLblEnvs then
+        gotoConverged := true
+        break
       curLblEnvs := nextLblEnvs
-  let ((body1, _, _), st) := (pruneDtorList initEnv true body).run
-    { sym, inLabelEnvs := curLblEnvs, outGotoEnvs := {} }
+  let finalInitEnv := if gotoConverged then initEnv else forceAllMaybeMoved initEnv
+  let ((body1, _, _), st) := (pruneDtorList finalInitEnv true body).run
+    { sym, inLabelEnvs := curLblEnvs, outGotoEnvs := {}, forceAllMaybe := !gotoConverged }
   let paramAliveDecls : List CppStmt := params.filterMap fun p =>
     match p.name with
     | some pnm =>

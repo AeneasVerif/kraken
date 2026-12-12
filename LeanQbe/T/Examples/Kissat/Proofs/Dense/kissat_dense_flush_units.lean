@@ -23,6 +23,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Dense
 
@@ -39,7 +40,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Limits
 open LeanQbe.T.Examples.Kissat.Src.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Common
 
-private abbrev dfuCompactAst (hp wstkPtr arenaPtr flPtr valsPtr cvPtr : BitVec 64)
+private noncomputable abbrev dfuCompactAst (hp wstkPtr arenaPtr flPtr valsPtr cvPtr : BitVec 64)
     (unit32 : BitVec 32) (off64 end64 : BitVec 64) (Jdone : Cont [i64, i64]) :
     Expr Val Cont [.bool] :=
   Expr.group
@@ -151,6 +152,32 @@ private abbrev dfuCompactAst (hp wstkPtr arenaPtr flPtr valsPtr cvPtr : BitVec 6
         Blocks.nil)
     fun (Js_1 : Tup Cont [[i64, i64]]) => Expr.jump Js_1.fst (Arg.var off64, Arg.var off64, ())
 
+private def DfuCompactTail (hp : BitVec 64) (h hL : FullHdr) (vsL : ArrVals)
+    (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  Eq (hL.At hp) ⋆ array (t := i32) h.trail vsL.trail ⋆
+    array (t := i32) h.watch_vec vsL.watch_vec ⋆ array (t := i32) h.flags vsL.flags ⋆
+    array (t := i8) h.values vsL.values ⋆ ArrSet h DfuRest vsL ⋆ R
+
+private theorem dfuCompact_of_mem {hp : BitVec 64} {h hL : FullHdr} {vsL : ArrVals}
+    {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (Eq (hL.At hp) ⋆ array (t := i32) h.trail vsL.trail ⋆
+      array (t := i32) h.watch_vec vsL.watch_vec ⋆ array (t := i32) h.watch_stk vsL.watch_stk ⋆
+      array (t := i32) h.arena vsL.arena ⋆ array (t := i32) h.flags vsL.flags ⋆
+      array (t := i8) h.values vsL.values ⋆ ArrSet h DfuRest vsL ⋆ R) m) :
+    (array (t := i32) h.watch_stk vsL.watch_stk ⋆ array (t := i32) h.arena vsL.arena ⋆
+      DfuCompactTail hp h hL vsL R) m := by
+  unfold DfuCompactTail; exact by framecalc using hm
+
+private theorem dfuCompact_to_mem {hp : BitVec 64} {h hL : FullHdr} {vsL : ArrVals}
+    {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (array (t := i32) h.watch_stk vsL.watch_stk ⋆ array (t := i32) h.arena vsL.arena ⋆
+      DfuCompactTail hp h hL vsL R) m) :
+    (Eq (hL.At hp) ⋆ array (t := i32) h.trail vsL.trail ⋆
+      array (t := i32) h.watch_vec vsL.watch_vec ⋆ array (t := i32) h.watch_stk vsL.watch_stk ⋆
+      array (t := i32) h.arena vsL.arena ⋆ array (t := i32) h.flags vsL.flags ⋆
+      array (t := i8) h.values vsL.values ⋆ ArrSet h DfuRest vsL ⋆ R) m := by
+  unfold DfuCompactTail at hm; exact by framecalc using hm
+
 private theorem dfu_compact_wp (Γ : Env)
     (hDec : Γ.Has "kissat_dec_clause_count" decClauseCountSpec)
     (Q : Post [.bool]) (X : XPost) (hp cvPtr : BitVec 64) (h h0 : FullHdr) (F0 : CNF Nat)
@@ -210,10 +237,8 @@ private theorem dfu_compact_wp (Γ : Env)
     (∀ i, (i < off64.toNat ∨ end64.toNat ≤ i) → vsL.watch_stk[i]? = vs0.watch_stk[i]?) ∧
     arenaClauseRefs vsL.arena hL.arena_len.toNat =
       arenaClauseRefs vs0.arena h0.arena_len.toNat ∧
-    (Eq (hL.At hp) ⋆ array (t := i32) h.trail vsL.trail ⋆
-      array (t := i32) h.watch_vec vsL.watch_vec ⋆ array (t := i32) h.watch_stk vsL.watch_stk ⋆
-      array (t := i32) h.arena vsL.arena ⋆ array (t := i32) h.flags vsL.flags ⋆
-      array (t := i8) h.values vsL.values ⋆ ArrSet h DfuRest vsL ⋆ R) ml
+    (array (t := i32) h.watch_stk vsL.watch_stk ⋆ array (t := i32) h.arena vsL.arena ⋆
+      DfuCompactTail hp h hL vsL R) ml
   unfold dfuCompactAst
   refine wp_while_state (α := St) (fun st => (st.1, st.2.1, ()))
     (fun st => end64.toNat - st.1.toNat) Inv ?_ ?_
@@ -223,10 +248,11 @@ private theorem dfu_compact_wp (Γ : Env)
       ftactic =>
         refine hLoop (off64, off64, h0, vs0) m0 ⟨Nat.le_refl _, Nat.le_refl _, by omega, hfr0, hb0,
           hlen0, hw0, hnd0, rfl, hl0, rfl, rfl, rfl, by rw [Nat.sub_self]; exact .empty, ?_,
-          fun _ _ => rfl, rfl, hm0⟩
+          fun _ _ => rfl, rfl, dfuCompact_of_mem hm0⟩
         exact denseSlice_congr hoff_eq.symm (by omega) (hdw0.slices unit32.toNat hu_lt)
   · rintro _ ⟨p, q, hL, vsL⟩ ml ⟨hq_ge, hqp, hp_le, hfrL, hbL, hlenL, hwL, hndL, hteL, hl0L,
       hwlL_eq, htrL, hwvL, hbinL, hsliceL, houtL, hrefsL, hmL⟩ hLoop
+    clear hm0
     have hcvL : hL.cur_vars = h0.cur_vars := hfrL.hdr.cur_vars.trans hfr0.hdr.cur_vars.symm
     have halL : hL.arena_len = h0.arena_len := hfrL.arena_len.trans hfr0.arena_len.symm
     have hmvL : hL.max_vars = h0.max_vars :=
@@ -312,7 +338,9 @@ private theorem dfu_compact_wp (Γ : Env)
               hout1, hrefsL, ?_⟩
           · have hrest1 : ArrSet h DfuRest vs1 = ArrSet h DfuRest vsL :=
               ArrSet.congr_vals fun a ha => by cases a <;> first | rfl | exact absurd ha (by decide)
-            rw [hrest1]; dsimp only [vs1]; framecalc
+            have htail1 : DfuCompactTail hp h hL vs1 R = DfuCompactTail hp h hL vsL R := by
+              unfold DfuCompactTail; rw [hrest1]
+            rw [htail1]; dsimp only [vs1]; exact by framecalc using hm1
       · ftactic =>
           have hp_lt : p.toNat < end64.toNat := by assumption
           have hge : end64.toNat ≤ (p + 1#64).toNat := by assumption
@@ -373,13 +401,12 @@ private theorem dfu_compact_wp (Γ : Env)
                 vsJ.watch_stk = vsL.watch_stk ∧
                 arenaClauseRefs vsJ.arena hJ.arena_len.toNat =
                   arenaClauseRefs vsL.arena hL.arena_len.toNat ∧
-                (Eq (hJ.At hp) ⋆ array (t := i32) h.trail vsJ.trail ⋆
-                  array (t := i32) h.watch_vec vsJ.watch_vec ⋆
-                  array (t := i32) h.watch_stk vsJ.watch_stk ⋆
-                  array (t := i32) h.arena vsJ.arena ⋆ array (t := i32) h.flags vsJ.flags ⋆
-                  array (t := i8) h.values vsJ.values ⋆ ArrSet h DfuRest vsJ ⋆ R) mJ) ?_ ?_
+                (array (t := i32) h.watch_stk vsJ.watch_stk ⋆
+                  array (t := i32) h.arena vsJ.arena ⋆
+                  DfuCompactTail hp h hJ vsJ R) mJ) ?_ ?_
               · rintro _ ⟨⟩ mJ ⟨hJ, vsJ, hfrJ, hbJ, hlenJ, hwJ, hndJ, hteJ, hl0J, hwlJ, htrJ, hwvJ,
                   hwsJ, hrefsJ, hmJ⟩
+                clear hmL
                 rw [Blocks.get_here]
                 have hcvJ : hJ.cur_vars = hL.cur_vars :=
                   hfrJ.hdr.cur_vars.trans hfrL.hdr.cur_vars.symm
@@ -412,7 +439,7 @@ private theorem dfu_compact_wp (Γ : Env)
                           array (t := i32) h.watch_stk vsL.watch_stk ⋆
                           array (t := i32) h.arena vsL.arena ⋆ array (t := i32) h.flags vsL.flags ⋆
                           array (t := i8) h.values vsL.values ⋆ ArrSet h DfuRest vsL ⋆ R)) ml := by
-                        framecalc
+                        have hu := dfuCompact_to_mem hmL; exact by framecalc using hu
                       refine wp_call_of_spec _ _ (hDec _ ml _ X ?_)
                       dsimp only [decClauseCountSpec, vals, Arg.val]
                       refine ⟨hL, _, hm_pre, fun mD hmD => ?_⟩
@@ -450,7 +477,8 @@ private theorem dfu_compact_wp (Γ : Env)
                               hCont () m1 ⟨h1, vs1, hfr1, hb1, hlen1, hw1, hnd1,
                                 hte1.trans (hteD.trans hteL), hl01.trans (hl0D.trans hl0L),
                                 hfr1.wlen.trans hfr0.wlen.symm, htr1.trans htrL, hwv1.trans hwvL,
-                                hws1, by rw [halD] at hrefs1; exact hrefs1, hm1⟩)
+                                hws1, by rw [halD] at hrefs1; exact hrefs1,
+                                dfuCompact_of_mem hm1⟩)
                   · ftactic =>
                       exact ⟨hL, vsL, hfrL, hbL, hlenL, hwL, hndL, hteL, hl0L, hwlL_eq, htrL, hwvL,
                         rfl, rfl, hmL⟩
@@ -459,9 +487,9 @@ private theorem dfu_compact_wp (Γ : Env)
           have hpeq : p = end64 := BitVec.eq_of_toNat_eq (by omega)
           subst hpeq
           exact hDone q hL vsL ml hq_ge hqp hfrL hbL hlenL hwL hndL hteL hl0L hwlL_eq
-            htrL hwvL hbinL houtL hrefsL hmL
+            htrL hwvL hbinL houtL hrefsL (dfuCompact_to_mem hmL)
 
-private abbrev dfuZeroAst (wstkPtr : BitVec 64) (q64 end64 : BitVec 64)
+private noncomputable abbrev dfuZeroAst (wstkPtr : BitVec 64) (q64 end64 : BitVec 64)
     (kDone : Expr Val Cont [.bool]) : Expr Val Cont [.bool] :=
   Expr.group
     (fun (Js_2 : Tup Cont [[i64]]) =>
@@ -543,7 +571,7 @@ private theorem dfu_zero_wp (Γ : Env) (Q : Post [.bool]) (X : XPost)
       · ftactic =>
           exact hDone wstkZ mz hlenZ hprefZ hbinZ houtZ hmZ
 
-private abbrev dfuPostZeroStoreAst (hp wvecPtr : BitVec 64) (unit32 : BitVec 32)
+private noncomputable abbrev dfuPostZeroStoreAst (hp wvecPtr : BitVec 64) (unit32 : BitVec 32)
     (offBv qE endBv : BitVec 64) (Jnext : Cont []) : Expr Val Cont [.bool] :=
   Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var unit32, ()) } fun p =>
   Expr.let_ { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm 1, ()) } fun p_2 =>
@@ -577,7 +605,7 @@ private abbrev dfuPostZeroStoreAst (hp wvecPtr : BitVec 64) (unit32 : BitVec 32)
       fun p_5 =>
     Expr.store (t := i64) (Arg.var p.fst) (Arg.var p_5.fst) (Expr.jump Jnext ()))
 
-private abbrev dfuPostCompactAst (hp wvecPtr wstkPtr : BitVec 64) (unit32 : BitVec 32)
+private noncomputable abbrev dfuPostCompactAst (hp wvecPtr wstkPtr : BitVec 64) (unit32 : BitVec 32)
     (offBv qE endBv : BitVec 64) (Jnext : Cont []) : Expr Val Cont [.bool] :=
   Expr.let_
     { sig := [i64, i64], code := OpCode.cmp .ne i64 Ty.bool rfl,
@@ -810,6 +838,31 @@ private theorem dfu_exit {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 6
   · rw [← ArrSet.congr_hdr hfrE.hdr.cfg, arrSet_carve_denseUnit_dfu]
     simpa only [sep_assoc] using hm
 
+private def DfuOuterTail (h : FullHdr) (vsL : ArrVals) (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  array (t := i32) h.watch_stk vsL.watch_stk ⋆ array (t := i32) h.arena vsL.arena ⋆
+    array (t := i32) h.flags vsL.flags ⋆ array (t := i8) h.values vsL.values ⋆
+    ArrSet h DfuRest vsL ⋆ R
+
+private theorem dfuOuter_of_mem {hp : BitVec 64} {h hL : FullHdr} {vsL : ArrVals}
+    {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (Eq (hL.At hp) ⋆ array (t := i32) h.trail vsL.trail ⋆
+      array (t := i32) h.watch_vec vsL.watch_vec ⋆ array (t := i32) h.watch_stk vsL.watch_stk ⋆
+      array (t := i32) h.arena vsL.arena ⋆ array (t := i32) h.flags vsL.flags ⋆
+      array (t := i8) h.values vsL.values ⋆ ArrSet h DfuRest vsL ⋆ R) m) :
+    (Eq (hL.At hp) ⋆ array (t := i32) h.trail vsL.trail ⋆
+      array (t := i32) h.watch_vec vsL.watch_vec ⋆ DfuOuterTail h vsL R) m := by
+  unfold DfuOuterTail; exact by framecalc using hm
+
+private theorem dfuOuter_to_mem {hp : BitVec 64} {h hL : FullHdr} {vsL : ArrVals}
+    {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (Eq (hL.At hp) ⋆ array (t := i32) h.trail vsL.trail ⋆
+      array (t := i32) h.watch_vec vsL.watch_vec ⋆ DfuOuterTail h vsL R) m) :
+    (Eq (hL.At hp) ⋆ array (t := i32) h.trail vsL.trail ⋆
+      array (t := i32) h.watch_vec vsL.watch_vec ⋆ array (t := i32) h.watch_stk vsL.watch_stk ⋆
+      array (t := i32) h.arena vsL.arena ⋆ array (t := i32) h.flags vsL.flags ⋆
+      array (t := i8) h.values vsL.values ⋆ ArrSet h DfuRest vsL ⋆ R) m := by
+  unfold DfuOuterTail at hm; exact by framecalc using hm
+
 /-- Small-footprint WP soundness proof for `kissat_dense_flush_units`. -/
 public theorem kissat_dense_flush_units_wp (Γ : Env)
     (hProp : Γ.Has "kissat_dense_propagate" densePropagateSpec)
@@ -894,10 +947,7 @@ public theorem kissat_dense_flush_units_wp (Γ : Env)
                 hL.trail_end = h1.trail_end ∧ hL.cur_level = 0#64 ∧ hL.wlen = h1.wlen ∧
                 hL.dense_mode ≠ 0#64 ∧ vsL.trail = vs1'.trail ∧
                 (Eq (hL.At hp) ⋆ array (t := i32) h.trail vsL.trail ⋆
-                  array (t := i32) h.watch_vec vsL.watch_vec ⋆
-                  array (t := i32) h.watch_stk vsL.watch_stk ⋆
-                  array (t := i32) h.arena vsL.arena ⋆ array (t := i32) h.flags vsL.flags ⋆
-                  array (t := i8) h.values vsL.values ⋆ ArrSet h DfuRest vsL ⋆ R) ml
+                  array (t := i32) h.watch_vec vsL.watch_vec ⋆ DfuOuterTail h vsL R) ml
               have htr1_ptr : h1.trail = h.trail := congrArg FullHdrCfg.trail hfr01.hdr.cfg
               have hwv1_ptr : h1.watch_vec = h.watch_vec :=
                 congrArg FullHdrCfg.watch_vec hfr01.hdr.cfg
@@ -915,9 +965,11 @@ public theorem kissat_dense_flush_units_wp (Γ : Env)
                   ftactic =>
                     rw [ArrSet.congr_hdr hfr01.hdr.cfg.symm, arrSet_carve_denseUnit_dfu] at hm1'
                     exact hLoop (h.propagated, h1, vs1') m1 ⟨hprop0_le, hfr01, hb1, hlen1', hw1',
-                      hnd1, rfl, hl01, rfl, hdm1, rfl, by simpa only [sep_assoc] using hm1'⟩
+                      hnd1, rfl, hl01, rfl, hdm1, rfl,
+                      dfuOuter_of_mem (by simpa only [sep_assoc] using hm1')⟩
               · rintro _ ⟨ui, hL, vsL⟩ ml ⟨hui_le, hfrL, hbL, hlenL, hwL, hndL, hteL, hl0L,
                   hwlL, hdmL, htrL, hmL⟩ hLoop
+                clear hm1'
                 have hmvL := hbL.max_vars_lt; have hwcL := hbL.wcap_lt
                 unfold dimacsBound at hmvL hwcL
                 have hcvL_le := hbL.cur_vars_le; have hwlL_le := hbL.wlen_le
@@ -1149,14 +1201,16 @@ public theorem kissat_dense_flush_units_wp (Γ : Env)
                             hqp hbinC houtC hmC fun hN vsN mN hfrN hbN hlenN hwN hndN hteN hl0N
                               hwlN hdmN htrN hmN =>
                             hNext () mN ⟨hN, vsN, by simp only [hui1_eq]; omega, hfrN, hbN,
-                              hlenN, hwN, hndN, hteN, hl0N, hwlN, hdmN, htrN, hmN⟩
+                              hlenN, hwN, hndN, hteN, hl0N, hwlN, hdmN, htrN,
+                              dfuOuter_of_mem hmN⟩
                       · intro Jcompact hCompact
                         sym =>
                           fsteps_nogrp
                           ftactic =>
                             exact dfu_compact_wp Γ hDec Q X hp h1.cur_vars h hL F0 F_cur vs vsL R
                               unit32 offBvZ (offBvZ + szBvZ) Jcompact ml hfrL hcvL_eq hbL hlenL
-                              hwL hndL hl0L hdmL hu_lt hoff_z_toNat hend_z_add hend_z_le hmL
+                              hwL hndL hl0L hdmL hu_lt hoff_z_toNat hend_z_add hend_z_le
+                              (dfuOuter_to_mem hmL)
                               (fun q hC vsC mC hq_ge hqp hfrC hbC hlenC hwC hndC hteC
                                   hl0C hwlC htrC hwvC hbinC houtC hrefsC hmC =>
                                 hCompact _ mC ⟨hC, vsC, by
@@ -1171,7 +1225,7 @@ public theorem kissat_dense_flush_units_wp (Γ : Env)
                       sym =>
                         fsteps_nogrp
                         ftactic =>
-                          exact dfu_exit hfrL hbL hlenL hwL hndL hl0L hmL hQ
+                          exact dfu_exit hfrL hbL hlenL hwL hndL hl0L (dfuOuter_to_mem hmL) hQ
           · ftactic =>
               exact hQ false h1 vs1' m1 hfr01 hb1 hlen1' hw1' hnd1 hl01
                 (fun _ => (hnok1 (by assumption)).1) hm1'

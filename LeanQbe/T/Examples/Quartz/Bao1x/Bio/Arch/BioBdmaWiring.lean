@@ -355,8 +355,13 @@ and `qImemRam` (`32` FF) in strict acyclic order with per-core ICG clock gating
       let memReady := pcSt.mem_valid_d && !pcSt.dead_cycle && cMemValid
       let mergedReady :=
         if pcSt.ext_addr then (inp.dma_ready && (inp.dma_owner == inp.core_id)) else memReady
-      let mergedRdata := if pcSt.ext_addr then inp.dma_rdata else inp.imem_rb_q
-      let coreRstn := inp.reset_n && (!inp.a_restart || inp.cmatpg)
+      -- Silicon `rbspmux` output mux (`FRONTEND_NOTES.md:148, 186`): `cmatpg = 1` selects
+      -- `undft_q`, while functional `cmatpg = 0` passes `bioram1kx32.q` (`inp.imem_rb_q`).
+      let imemReadQ := if inp.cmatpg then inp.imemSt.undft_q else inp.imem_rb_q
+      let mergedRdata := if pcSt.ext_addr then inp.dma_rdata else imemReadQ
+      -- Netlist per-core active-low CDN (`FRONTEND_NOTES.md:129`): `(!a_restart && reset_n) ||
+      -- cmatpg` (identical to `PerCoreGlue.lean:205` under both functional and ATPG modes).
+      let coreRstn := (!inp.a_restart && inp.reset_n) || inp.cmatpg
       -- Step PicoRV32 core
       let cIn : PicoRv32In := {
         resetn            := coreRstn,
@@ -401,7 +406,7 @@ and `qImemRam` (`32` FF) in strict acyclic order with per-core ICG clock gating
         mem_wdata          := cOut.mem_wdata,
         mem_wstrb          := cOut.mem_wstrb,
         mem_la_addr        := cOut.mem_la_addr,
-        ram_rd_data        := inp.imem_rb_q,
+        ram_rd_data        := imemReadQ,
         dma_ready          := inp.dma_ready,
         dma_owner          := inp.dma_owner,
         dma_rdata          := inp.dma_rdata
@@ -413,7 +418,9 @@ and `qImemRam` (`32` FF) in strict acyclic order with per-core ICG clock gating
                    else if !coreRstn then coreAsyncFn(cSt)
                    else cSt
       let pcNext := if inp.tick_aclk then pcRun else pcSt
-      -- Step ImemRam wrapper (negedge-clocked internally on `tick_aclk_neg && !ce_n`)
+      -- Step ImemRam wrapper (`qImemRam` clocks `undft_q` on `tick_aclk_neg && !ce_n`; when
+      -- `cmatpg = 1`, `imem/icg` `TE = cmatpg` forces `undft_q` to clock `obsCone` on every
+      -- `tick_aclk_neg = 1` even when `ce_n = 1`, `FRONTEND_NOTES.md:116-120, 148`).
       let imemIn : ImemRamIn := {
         tick_clk_neg := inp.tick_aclk_neg,
         addr         := pcOut.ram_addr,
@@ -422,9 +429,14 @@ and `qImemRam` (`32` FF) in strict acyclic order with per-core ICG clock gating
         ce_n         := pcOut.imem_ce_n,
         wr_mask_n    := pcOut.imem_wr_mask_n,
         rbs_ramtrm   := inp.rbif_ramtrm,
-        rb_q         := inp.imem_rb_q
+        rb_q         := imemReadQ
       }
-      let (imemNext, imemOut) := imemFn((inp.imemSt, imemIn))
+      let (imemRun, imemOut) := imemFn((inp.imemSt, imemIn))
+      let imemObsCone :=
+        zext(32, imemOut.mem.cen) ^^^ zext(32, imemOut.mem.gwen) ^^^ imemOut.mem.wen ^^^
+          zext(32, imemOut.mem.a) ^^^ imemOut.mem.d ^^^ zext(32, inp.rbif_ramtrm)
+      let imemNext : ImemRamState :=
+        if inp.cmatpg && inp.tick_aclk_neg then { undft_q := imemObsCone } else imemRun
       let imemTrim := $(mkBioramTrim (quartz| inp.rbif_ramtrm))
       { coreSt    := cNext,
         pcGlueSt  := pcNext,
@@ -736,8 +748,14 @@ quartz_struct! HostAxilTailOut where
         aruser   := hclkOut.axim_aruser
       }
       let aximOut : AximMasterOut := { axil := memFilt.m, sideband := aximSb }
+      -- Fabricated silicon leaves `peri_axi2ahb.HSIZE[2]` unconnected (`FRONTEND_NOTES.md:194,
+      -- 207`), so top-level `ahbm_hsize[2]` is masked to `0` under 0-default netlist lowering.
+      let ahbmCmd : BridgeAhbCmd := {
+        inp.bridge_cut_in.ahbCmd with
+          hsize := inp.bridge_cut_in.ahbCmd.hsize &&& 0b011#3
+      }
       let ahbmOut : AhbmMasterOut := {
-        cmd         := inp.bridge_cut_in.ahbCmd,
+        cmd         := ahbmCmd,
         hprot       := hclkOut.ahbm_hprot,
         hmaster     := hclkOut.ahbm_hmaster,
         hmasterlock := hclkOut.ahbm_hmasterlock,

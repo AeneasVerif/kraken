@@ -106,9 +106,15 @@ private def extractSetLensSet? (ι σ sl sA : Lean.Expr) :
   if fnOk then
     let a := c.getAppArgs
     let (sB, j, v) := (a[a.size - 3]!, a[a.size - 2]!, a.back!)
-    if ← withNewMCtxDepth (withDefault (isDefEq sA (← optApp ``SetLens.set
-        #[ι, σ, sl, sB, j, v]))) then
-      return some (sB, j, v)
+    let saved ← saveState
+    try
+      let setE ← optApp ``SetLens.set #[ι, σ, sl, sB, j, v]
+      if ← withNewMCtxDepth (withDefault (isDefEq sA setE)) then
+        return some (sB, j, v)
+      restoreState saved
+    catch _ =>
+      restoreState saved
+      return none
   return none
 
 private def simpSetGetOnce (e : Lean.Expr) : MetaM (Lean.Expr × Option Lean.Expr) := do
@@ -162,14 +168,21 @@ private def reduceSetGet? (e : Lean.Expr) (forceDefault : Bool := false) :
 
 private def normFocusedAtomExpr (e0 : Lean.Expr) : MetaM (Lean.Expr × Option Lean.Expr) := do
   let mut cur := e0
+  let mut defStart := e0
+  let mut pfAcc : Option Lean.Expr := none
   for _ in [:32] do
     let h := cur.consumeMData.headBeta
     if h.isAppOfArity ``SetLens.pred 5 then
       let (vC0, vPf0?) ← simpSetGetLoop (h.getArg! 4)
       let (vC, vPf1?) ← reduceSetGet? vC0 vPf0?.isSome
-      if (← FC.pTrans vPf0? vPf1?).isSome then
+      if let some pfV ← FC.pTrans vPf0? vPf1? then
+        let hDef? ← if h == defStart then pure none else pure (some (← mkHintEq defStart h))
+        pfAcc ← FC.pTrans pfAcc hDef?
         let pref := mkAppN h.getAppFn (h.getAppArgs.extract 0 4)
-        cur := mkApp pref vC; continue
+        let next := mkApp pref vC
+        let pfStep ← mkExpectedTypeHint (← mkCongrArg pref pfV) (← mkEq h next)
+        pfAcc ← FC.pTrans pfAcc (some pfStep)
+        cur := next; defStart := next; continue
     if (h.getAppFn.constName?.map isPrimitiveHeadName).getD false then cur := h; break
     match ← reduceMatcher? h with
     | .reduced h' => cur := h'.headBeta
@@ -179,7 +192,9 @@ private def normFocusedAtomExpr (e0 : Lean.Expr) : MetaM (Lean.Expr × Option Le
         let u' := (← withDefault (whnfCore u)).cleanupAnnotations.headBeta
         if u' != h then cur := u' else cur := h; break
       else cur := h; break
-  if cur == e0 then return (cur, none) else return (cur, some (← mkHintEq e0 cur))
+  if cur == e0 && pfAcc.isNone then return (cur, none)
+  let hTail? ← if cur == defStart then pure none else pure (some (← mkHintEq defStart cur))
+  return (cur, ← FC.pTrans pfAcc hTail?)
 private def proveLocalOrDecide? (prop : Lean.Expr) : MetaM (Option Lean.Expr) := do
   for d in (← lctxDecls) do
     if ← withNewMCtxDepth (isDefEq (← instantiateMVars d.type) prop) then return some d.toExpr
@@ -251,18 +266,24 @@ private def collectLocalAgreeEdges (ι σ dec L hid : Lean.Expr) (sl? : Option L
     if ty.isAppOfArity ``Ws.AgreeOutside 7 then
       let (L', sub', a, b) := (ty.getArg! 3, ty.getArg! 4, ty.getArg! 5, ty.getArg! 6)
       if ← withNewMCtxDepth (isDefEq L L') then
-        let pf? ← if ← withNewMCtxDepth (withReducible (isDefEq sub' hid)) then
-            pure (some (← mkExpectedTypeHint d.toExpr
-              (← optApp ``Ws.AgreeOutside #[ι, σ, dec, L, hid, a, b])))
-          else if let some hsub ← proveSubset? ι sub' hid then
-            pure (some (← mkExpectedTypeHint (← optApp ``Ws.AgreeOutside.mono
-              #[ι, σ, dec, L, sub', hid, a, b, hsub, d.toExpr])
-              (← optApp ``Ws.AgreeOutside #[ι, σ, dec, L, hid, a, b])))
-          else pure none
-        if let some pf := pf? then
-          edges := edges.push (a, b, pf)
-          let pfSymm ← optApp ``Ws.AgreeOutside.symm #[ι, σ, dec, L, hid, a, b, pf]
-          edges := edges.push (b, a, pfSymm)
+        let saved ← saveState
+        let mut matched := false
+        try
+          let pf? ← if ← withNewMCtxDepth (withReducible (isDefEq sub' hid)) then
+              pure (some (← mkExpectedTypeHint d.toExpr
+                (← optApp ``Ws.AgreeOutside #[ι, σ, dec, L, hid, a, b])))
+            else if let some hsub ← proveSubset? ι sub' hid then
+              pure (some (← mkExpectedTypeHint (← optApp ``Ws.AgreeOutside.mono
+                #[ι, σ, dec, L, sub', hid, a, b, hsub, d.toExpr])
+                (← optApp ``Ws.AgreeOutside #[ι, σ, dec, L, hid, a, b])))
+            else pure none
+          if let some pf := pf? then
+            edges := edges.push (a, b, pf)
+            let pfSymm ← optApp ``Ws.AgreeOutside.symm #[ι, σ, dec, L, hid, a, b, pf]
+            edges := edges.push (b, a, pfSymm)
+            matched := true
+        catch _ => pure ()
+        unless matched do restoreState saved
     else if let some sl := sl? then
       if let .forallE _ dTy (.forallE _ _ (.forallE _ notMemTy body _) _) _ := ty then
         if ← withNewMCtxDepth (isDefEq dTy ι) then
@@ -273,18 +294,27 @@ private def collectLocalAgreeEdges (ι σ dec L hid : Lean.Expr) (sl? : Option L
               if let some (_, lhs, rhs) := body.consumeMData.eq? then
                 if let (some b, some a) := (extractGetState? lhs, extractGetState? rhs) then
                   if !a.hasLooseBVars && !b.hasLooseBVars then
-                    if let some hsub ← proveSubset? ι sub' hid then
-                      let fnApp ← optApp ``SetLens.agreeOutside_of_get_eq
-                        #[ι, σ, dec, sl, sub', a, b]
-                      if let .forallE _ argTy _ _ := ← inferType fnApp then
-                        if ← withNewMCtxDepth (withDefault (isDefEq ty argTy)) then
-                          let pfSub := mkApp fnApp (← mkExpectedTypeHint d.toExpr argTy)
-                          let pf ← mkExpectedTypeHint (← optApp ``Ws.AgreeOutside.mono
-                            #[ι, σ, dec, L, sub', hid, a, b, hsub, pfSub])
-                            (← optApp ``Ws.AgreeOutside #[ι, σ, dec, L, hid, a, b])
-                          edges := edges.push (a, b, pf)
-                          let pfSymm ← optApp ``Ws.AgreeOutside.symm #[ι, σ, dec, L, hid, a, b, pf]
-                          edges := edges.push (b, a, pfSymm)
+                    let saved ← saveState
+                    let mut matched := false
+                    try
+                      if (← withNewMCtxDepth (isDefEq (← inferType a) σ)) &&
+                          (← withNewMCtxDepth (isDefEq (← inferType b) σ)) then
+                        if let some hsub ← proveSubset? ι sub' hid then
+                          let fnApp ← optApp ``SetLens.agreeOutside_of_get_eq
+                            #[ι, σ, dec, sl, sub', a, b]
+                          if let .forallE _ argTy _ _ := ← inferType fnApp then
+                            if ← withNewMCtxDepth (withDefault (isDefEq ty argTy)) then
+                              let pfSub := mkApp fnApp (← mkExpectedTypeHint d.toExpr argTy)
+                              let pf ← mkExpectedTypeHint (← optApp ``Ws.AgreeOutside.mono
+                                #[ι, σ, dec, L, sub', hid, a, b, hsub, pfSub])
+                                (← optApp ``Ws.AgreeOutside #[ι, σ, dec, L, hid, a, b])
+                              edges := edges.push (a, b, pf)
+                              let pfSymm ← optApp ``Ws.AgreeOutside.symm
+                                #[ι, σ, dec, L, hid, a, b, pf]
+                              edges := edges.push (b, a, pfSymm)
+                              matched := true
+                    catch _ => pure ()
+                    unless matched do restoreState saved
   return edges
 
 private def searchAgreePath (ι σ dec L hid sStart sEnd : Lean.Expr)
@@ -532,6 +562,7 @@ private def matchSliceAtomForTag (sl tagExpr srcAtom : Lean.Expr) :
     let vT ← mkExpectedTypeHint v valTy
     let (_, eqR?) ← normFocusedAtomExpr (mkApp predPref vT)
     return (vT, ← FC.pGet (← FC.pTrans (some hPref) (← FC.pSymm eqR?)) srcAtom)
+  let savedOuter ← saveState
   let vMv ← mkFreshExprMVar valTy
   let (patClean, _) ← normFocusedAtomExpr (mkApp predPref vMv); let saved ← saveState
   if ← withDefault (isDefEq patClean srcAtom) then
@@ -555,7 +586,7 @@ private def matchSliceAtomForTag (sl tagExpr srcAtom : Lean.Expr) :
         let (cleanR, _) ← normFocusedAtomExpr (mkApp predPref vT)
         let hEq ← mkExpectedTypeHint (← mkCongrFun hCong vT) (← mkEq srcAtom cleanR)
         return some (← mkRes vT hEq)
-  restoreState saved; return none
+  restoreState savedOuter; return none
 private def findUnusedAtom {α : Type _} (atoms : Array Lean.Expr) (used : Array Bool)
     (matchFn : Lean.Expr → MetaM (Option α)) : MetaM (Option (Nat × α)) := do
   for idx in [:atoms.size] do
@@ -1379,7 +1410,7 @@ private partial def evalSliceCongrMeta (g : MVarId) : MetaM (List MVarId) := do
             g.assign (← mkExpectedTypeHint pf ty); return true
         return false
       if ok then return []
-      let gs ← g.apply (← mkConstWithLevelParams ``Ws.rest_congr)
+      let gs ← g.apply (← mkConstWithFreshMVarLevels ``Ws.rest_congr)
       match gs with
       | [gAgr] => return ← evalSliceCongrMeta gAgr
       | _ => return gs
@@ -1420,14 +1451,14 @@ private partial def evalSliceCongrMeta (g : MVarId) : MetaM (List MVarId) := do
                       g.assign (← mkExpectedTypeHint pf ty); return true
         return false
       if ok then return []
-      let gs ← g.apply (← mkConstWithLevelParams ``Ws.Sub_congr)
+      let gs ← g.apply (← mkConstWithFreshMVarLevels ``Ws.Sub_congr)
       match gs with
       | [gSub] => return ← evalSliceCongrMeta gSub
       | _ => return gs
     -- 2c. `Ws.At` equality
     if let (some _, some _) ← g.withContext do
         pure (← matchWsExpr? ``Ws.At 4 lhs, ← matchWsExpr? ``Ws.At 4 rhs) then
-      let gs ← g.apply (← mkConstWithLevelParams ``Ws.At_congr)
+      let gs ← g.apply (← mkConstWithFreshMVarLevels ``Ws.At_congr)
       match gs with
       | [gAt] => return ← evalSliceCongrMeta gAt
       | _ => return gs
@@ -1456,7 +1487,7 @@ private partial def evalSliceCongrMeta (g : MVarId) : MetaM (List MVarId) := do
     if eqTyC.isAppOfArity ``Array 1 then
       let sArr ← saveState
       try
-        let [gL] ← g.apply (← mkConstWithLevelParams ``Array.ext') | restoreState sArr
+        let [gL] ← g.apply (← mkConstWithFreshMVarLevels ``Array.ext') | restoreState sArr
         let rem ← evalSliceCongrMeta gL
         if rem.isEmpty then return []
       catch _ => pure ()
@@ -1509,6 +1540,7 @@ private partial def evalSliceCongrMeta (g : MVarId) : MetaM (List MVarId) := do
             for lg in leafGoals do
               rem := rem ++ (← evalSliceCongrMeta lg)
             return rem
+          restoreState sUnroll
         catch _ => restoreState sUnroll
   let (fvs, g1) ← g.introN 2
   closeByCasesOnFVar g1 fvs[0]!

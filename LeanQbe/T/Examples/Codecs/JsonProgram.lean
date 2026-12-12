@@ -5,7 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Module
+public import LeanQbe.T.Examples.Codecs.Program
 import LeanQbe.T.Frontend.C0.Elab
+meta import LeanQbe.T.Examples.Codecs.Program
 meta import LeanQbe.T.Frontend.C0.Elab
 
 namespace LeanQbe.T.Examples.Codecs
@@ -54,25 +56,7 @@ u64 json_is_exp_ch(u64 b) {
   return 0;
 }
 
-u64 json_utf8_step(u64 state, u64 b) {
-  u64 hi = b >> 4ULL;
-  u64 base = (13133678630146146304ULL >> (hi << 2ULL)) & 15ULL;
-  u64 dC0 = (u64)((b >> 1ULL) == 96ULL) * 7ULL;
-  u64 dE0 = (u64)(b == 224ULL);
-  u64 dED = (u64)(b == 237ULL);
-  u64 dF0 = (u64)(b == 240ULL) * 3ULL;
-  u64 dF1 = (u64)((b - 241ULL) < 3ULL) * 2ULL;
-  u64 dF4 = (u64)(b == 244ULL);
-  u64 cls = base + dC0 - dE0 + dED - dF0 - dF1 - dF4;
-  u64 s0Next = (26896482046224ULL >> (cls << 2ULL)) & 15ULL;
-  u64 isc = (u64)((cls - 1ULL) < 3ULL);
-  u64 cmask = ((1ULL << (cls & 3ULL)) >> 1ULL) * isc;
-  u64 ok = (u64)(((33148864ULL >> (state * 3ULL)) & cmask) != 0ULL);
-  u64 validNext = (13742776336ULL >> (state << 2ULL)) & 3ULL;
-  u64 non0Next = 1ULL ^ (ok * (validNext ^ 1ULL));
-  u64 is0 = (u64)(state == 0ULL);
-  return is0 * s0Next + (1ULL - is0) * non0Next;
-}
+extern u64 json_utf8_step(u64 state, u64 b);
 
 u64 json_skip_ws(u64 buf, u64 len, u64 pos) {
   while (pos < len) {
@@ -369,8 +353,22 @@ end
 @[expose] public section
 
 run_cmd
-  LeanQbe.T.Frontend.C0.elabC0Module (some `json) jsonSrc
-    (forceExpose := true) (emitWf := false) (pruneInline := true)
+  LeanQbe.T.Frontend.C0.elabC0Module none jsonSrc
+    (forceExpose := true) (emitModule := false) (emitWf := false) (pruneInline := true)
+
+abbrev json_utf8_step_body : LeanQbe.T.Func [LeanQbe.T.i64, LeanQbe.T.i64] [LeanQbe.T.i64] :=
+  utf8_step_body
+
+def json_utf8_step : LeanQbe.T.Fn :=
+  { utf8_step with name := "json_utf8_step" }
+
+def json_fns : List LeanQbe.T.Fn :=
+  [ json_utf8_step, json_is_ws, json_is_digit, json_is_hex, json_is_simple_esc, json_is_exp_ch
+  , json_skip_ws, json_skip_digits, json_scan_frac, json_exp_digit_pos, json_scan_exp
+  , json_scan_num_tail, json_num_int_start, json_lead_zero_bad, json_scan_number
+  , json_scan_escape, json_scan_string, json_match_true, json_match_false, json_match_null
+  , json_scan_atom, json_atom_kind, json_next_rk, json_max_u64
+  , json_scan_core, json_validate_bytes, json_scan_stats ]
 
 /-- QBE module containing the zero-alloc strict UTF-8 RFC 8259 JSON scanner/validator. -/
 def jsonModule : LeanQbe.T.Module :=

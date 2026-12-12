@@ -16,6 +16,7 @@ Pure `BitVec`/`List` arithmetic helpers and loop invariants (`FidSolveInv`, `Fid
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Definition
 
@@ -30,14 +31,6 @@ public theorem fa2_bv32_shl1_toNat {x : BitVec 32} (hx : x.toNat < 2 ^ 31) :
 
 public theorem fa2_bv32_shl2_toNat {x : BitVec 32} (hx : x.toNat < 2 ^ 30) :
     (x <<< 2#32).toNat = 4 * x.toNat := by
-  grind
-
-public theorem fa2_bv32_lshr1_toNat (x : BitVec 32) :
-    (x >>> 1#32).toNat = x.toNat / 2 := by
-  grind
-
-public theorem fa2_bv32_and_ffff_toNat (x : BitVec 32) :
-    (x &&& 0xFFFF#32).toNat = x.toNat % 65536 := by
   grind
 
 public theorem fa2_bv32_and_ffff_le (x : BitVec 32) :
@@ -65,13 +58,6 @@ public theorem fa2_km_core_or_pres (x : BitVec 32) :
     ((x ||| 0x80000000#32) &&& 0xFFFF#32) = (x &&& 0xFFFF#32) ∧
     ((x ||| 0x80000000#32) &&& 0x40000000#32) = (x &&& 0x40000000#32) := by
   grind [BitVec.and_or_distrib_right]
-
-public theorem fa2_zext32_toNat (x : BitVec 32) : (x.setWidth 64).toNat = x.toNat := by
-  grind
-
-public theorem fa2_mul4_div4 {x : BitVec 32} :
-    ((x.setWidth 64) * 4#64).toNat / 4 = x.toNat := by
-  grind
 
 public theorem fa2_list_getElem?_getD_eq {xs : List (BitVec 32)} {i : Nat} (hi : i < xs.length) :
     xs[i]?.getD 0#32 = xs[i]'hi := by
@@ -235,7 +221,7 @@ public theorem fidCoreInv_refl {scr0 : List (BitVec 32)} (hok : FidK6BufOk scr0)
     FidCoreInv scr0 mv nc scr0 :=
   ⟨hok, rfl, fun _ _ _ => rfl, fun _ _ => ⟨rfl, rfl⟩⟩
 
-public theorem fidCoreInv_hdr {scr0 scr : List (BitVec 32)} {mv nc idx : Nat}
+private theorem fidCoreInv_hdr {scr0 scr : List (BitVec 32)} {mv nc idx : Nat}
     (hik : FidCoreInv scr0 mv nc scr) (hidx : idx < 4224) :
     scr[idx]? = scr0[idx]? := by
   have hmin := fidK6BufOk_min_len hik.1
@@ -247,12 +233,28 @@ public theorem fidCoreInv_set_flags {scr0 scr : List (BitVec 32)} {mv nc v : Nat
     (hik : FidCoreInv scr0 mv nc scr) (hv : v < mv) (val : BitVec 32) :
     FidCoreInv scr0 mv nc (scr.set (4224 + 6 * mv + v) val) := by
   rcases hik with ⟨hok, hlen, hpres, hmeta⟩
-  have := fidK6BufOk_min_len hok
-  have := hpres fkhMaxV (by unfold fidK6MinLen fkhMaxV at *; omega)
-    (Or.inl (by unfold fkhMaxV; omega))
-  refine ⟨fidK6BufOk_of_pres hok List.length_set (by grind [fkhMaxV]) (by grind [fkhNc])
-    (by grind [fkhAlen]) (by grind [fkhAcap]) (fun _ _ => by grind [fkhMaxV]),
-    by grind [FidCoreInv, List.getElem?_set_ne, List.length_set]⟩
+  have hmin := fidK6BufOk_min_len hok
+  have hmv_s : scr[fkhMaxV]? = scr0[fkhMaxV]? :=
+    hpres fkhMaxV (by unfold fidK6MinLen fkhMaxV at *; omega) (Or.inl (by unfold fkhMaxV; omega))
+  have hmv' : (scr[fkhMaxV]?.getD 0#32).toNat = mv := by rw [hmv_s, hmv_eq]
+  refine ⟨fidK6BufOk_of_pres hok List.length_set
+    (List.getElem?_set_ne (by unfold fkhMaxV; omega))
+    (List.getElem?_set_ne (by unfold fkhNc; omega))
+    (List.getElem?_set_ne (by unfold fkhAlen; omega))
+    (List.getElem?_set_ne (by unfold fkhAcap; omega))
+    (fun cid _ => by
+      dsimp only; rw [hmv']
+      exact ⟨List.getElem?_set_ne (by omega),
+        by rw [List.getElem?_set_ne (by omega)],
+        by rw [List.getElem?_set_ne (by omega)],
+        List.getElem?_set_ne (by omega)⟩),
+    by rw [List.length_set, hlen],
+    fun idx hi hor => by
+      rw [List.getElem?_set_ne (by rcases hor with h | ⟨_, _⟩ | h <;> omega)]
+      exact hpres idx hi hor,
+    fun cid hc => by
+      dsimp only; rw [List.getElem?_set_ne (by omega)]
+      exact hmeta cid hc⟩
 
 public theorem fidCoreInv_set_meta {scr0 scr : List (BitVec 32)} {mv nc cid : Nat}
     (hmv_eq : (scr0[fkhMaxV]?.getD 0#32).toNat = mv)

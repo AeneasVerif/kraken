@@ -70,31 +70,32 @@ open LeanQbe.T.Examples.Kissat.Proofs.Dense
 /-! ## 1. C0 Outer Loop Combinators & Expressions -/
 
 /-- Load field at constant byte offset `off` from struct pointer `p`. -/
-@[expose, reducible] public def outerLd {rs : List Ty} (t : Ty) (p off : BitVec 64)
+@[expose, reducible] public noncomputable def outerLd {rs : List Ty} (t : Ty) (p off : BitVec 64)
     (k : Val t → Expr Val Cont rs) : Expr Val Cont rs :=
   cLet (OpCode.add i64) (Arg.var p, Arg.imm off, ()) fun ptr =>
     cLd t (Arg.var ptr.1) k
 
 /-- Store `v` to field at constant byte offset `off` from struct pointer `p`. -/
-@[expose, reducible] public def outerSt {rs : List Ty} (t : Ty) (p off : BitVec 64)
+@[expose, reducible] public noncomputable def outerSt {rs : List Ty} (t : Ty) (p off : BitVec 64)
     (v : Arg Val t) (k : Expr Val Cont rs) : Expr Val Cont rs :=
   cLet (OpCode.add i64) (Arg.var p, Arg.imm off, ()) fun ptr =>
     cSt t v (Arg.var ptr.1) k
 
 /-- Binary arithmetic/bitwise C0 let-binding. -/
-@[expose, reducible] public def outerBin {rs : List Ty} {t : Ty}
+@[expose, reducible] public noncomputable def outerBin {rs : List Ty} {t : Ty}
     (op : (u : Ty) → OpCode [u, u] [u]) (a b : Arg Val t)
     (k : Val t → Expr Val Cont rs) : Expr Val Cont rs :=
   cLet (op t) (a, b, ()) fun r => k r.1
 
 /-- 64-bit integer comparison C0 let-binding. -/
-@[expose, reducible] public def outerCmp64 {rs : List Ty} (op : CmpOp) (a b : Arg Val i64)
+@[expose, reducible] public noncomputable def outerCmp64 {rs : List Ty} (op : CmpOp) (a b
+    : Arg Val i64)
     (k : Val Ty.bool → Expr Val Cont rs) : Expr Val Cont rs :=
   cLet (OpCode.cmp op i64 Ty.bool rfl) (a, b, ()) fun r => k r.1
 
 /-- Shared ticks flush tail: branches on `h->probing != 0` when `ticksBranch = true`, or
 adds `ticks` directly to `h->search_ticks` when `ticksBranch = false`. -/
-@[expose] public def ticksWrapExpr (ticksBranch : Bool) (hp ticks : BitVec 64)
+@[expose] public noncomputable def ticksWrapExpr (ticksBranch : Bool) (hp ticks : BitVec 64)
     (kRet : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   if ticksBranch then
     Expr.group (sig := [[]])
@@ -115,7 +116,7 @@ adds `ticks` directly to `h->search_ticks` when `ticksBranch = false`. -/
 
 /-- Shared root-trail flush block at entry `prop >= tend` (`loadUf = true`) and loop exit
 (`loadUf = false`, using `ufReg`) inside `kissat_search_propagate`. -/
-@[expose] public def searchRootFlushExpr (loadUf : Bool) (ufReg hp : BitVec 64) :
+@[expose] public noncomputable def searchRootFlushExpr (loadUf : Bool) (ufReg hp : BitVec 64) :
     Expr Val Cont [i64] :=
   Expr.group (sig := [[]])
     (fun _ => Blocks.cons (fun _ => Expr.ret (Arg.imm 0#64, ())) Blocks.nil)
@@ -141,7 +142,7 @@ adds `ticks` directly to `h->search_ticks` when `ticksBranch = false`. -/
 
 /-- Shared `if (brk == 1ULL && h->probing == 0ULL)` random-decision remaining counter
 decrement before returning on conflict inside `kissat_search_propagate`. -/
-@[expose] public def searchBreakExtDecrExpr (hp cf' : BitVec 64)
+@[expose] public noncomputable def searchBreakExtDecrExpr (hp cf' : BitVec 64)
     (kAfter : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.group (sig := [[]])
     (fun _ => Blocks.cons (fun _ => kAfter) Blocks.nil)
@@ -168,7 +169,7 @@ decrement before returning on conflict inside `kissat_search_propagate`. -/
 
 /-- Shared `J0` loop body (starting at `kissat_get_watermark4`) extracted as a named helper so
 `outerLoopBodyExpr_wp` dispatches without re-normalizing the inner `postOvfFlushExpr` body. -/
-@[expose] public def outerAfterRecExpr (mode : PropSearchMode) (hasIgnoreCheck : Bool)
+@[expose] public noncomputable def outerAfterRecExpr (mode : PropSearchMode) (hasIgnoreCheck : Bool)
     (ignoreArg : Arg Val i64)
     (hp prop0 tend0 wstk vals wvec ar lvl rsns trl tpos fl ph del dlim clvl : BitVec 64)
     (clvl32 : BitVec 32) (recPh : Bool) : Expr Val Cont [i64] :=
@@ -277,7 +278,7 @@ decrement before returning on conflict inside `kissat_search_propagate`. -/
 /-- Parameterized C0 AST for the core outer propagation loop (from field loads through `J0`),
 matching `kissat_search_propagate`, `kissat_propagate_ignore_hot`, `kissat_propagate_ignore`,
 and `kissat_propagate_beyond_conflicts`. -/
-@[expose] public def outerLoopBodyExpr (mode : PropSearchMode) (hasIgnoreCheck : Bool)
+@[expose] public noncomputable def outerLoopBodyExpr (mode : PropSearchMode) (hasIgnoreCheck : Bool)
     (ignoreArg : Arg Val i64) (hp prop0 tend0 : BitVec 64) : Expr Val Cont [i64] :=
   outerLd i64 hp 64 fun vals =>
   outerLd i64 hp 104 fun wvec =>

@@ -861,7 +861,8 @@ public theorem walk_run_ret_enter_oom {F0 : CNF Nat} {F_cur : List (List Nat)}
 
 /-- AST block for `kissat_walk_run`'s shared exit:
 `kissat_watch_large_clauses` + optional `kissat_search_propagate` + `walk_cnt_stat += 1; ret`. -/
-@[expose, reducible] public def walkRunLeaveDenseRetExpr (hp : Val i64) : Expr Val Cont [] :=
+@[expose, reducible] public noncomputable def walkRunLeaveDenseRetExpr (hp : Val i64)
+    : Expr Val Cont [] :=
   @Expr.call Val Cont _ "kissat_watch_large_clauses" [i64] [] (Arg.var hp, ()) (fun _ =>
   Expr.group
     (fun _Js =>

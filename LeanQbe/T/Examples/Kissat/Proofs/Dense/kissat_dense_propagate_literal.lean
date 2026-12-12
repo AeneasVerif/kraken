@@ -25,6 +25,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Dense
 
@@ -611,6 +612,12 @@ private theorem dpl_dec_clause_count_pres {F : BitVec 64 → FullHdr → Mem 64 
   refine ⟨hfrD, hbD, hlenD, hwD, halD, hprD, hteD, hincD, ?_⟩
   dsimp only [hD] at hmD ⊢; rw [← hF hp hL hD hhd hteD]; exact hmD
 
+private def DplMeLoopTail (hp : BitVec 64) (h hD : FullHdr) (vsL : ArrVals)
+    (F : BitVec 64 → FullHdr → Mem 64 → Prop) (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  array (t := i32) h.watch_vec vsL.watch_vec ⋆
+    array (t := i32) h.watch_stk vsL.watch_stk ⋆
+    ArrSet h DplRestNoFlags vsL ⋆ F hp hD ⋆ R
+
 private noncomputable abbrev dplMarkElimAst (hp flPtr arenaPtr valuesPtr : BitVec 64)
     (cr csz : BitVec 32) (Jdone : Cont []) : Expr Val Cont [.bool] :=
   dplMarkElimSub hp valuesPtr arenaPtr cr csz (Jdone, ()) flPtr
@@ -665,10 +672,9 @@ private theorem dpl_mark_elim_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 6
     vsS.flags.length = hD.max_vars.toNat ∧
     ArrLensOk hD densePropArrs vsS ∧
     Level0WitnessInv F0 F_cur hD vsS ∧
-    (Eq (hD.At hp) ⋆ array (t := i8) h.values vsS.values ⋆
-      array (t := i32) h.watch_vec vsS.watch_vec ⋆ array (t := i32) h.watch_stk vsS.watch_stk ⋆
-      array (t := i32) h.arena vsS.arena ⋆ array (t := i32) hD.flags vsS.flags ⋆
-      ArrSet h DplRestNoFlags vsS ⋆ F hp hD ⋆ R) ml
+    (Eq (hD.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
+      array (t := i32) h.arena vsL.arena ⋆ array (t := i32) hD.flags vsS.flags ⋆
+      DplMeLoopTail hp h hD vsL F R) ml
   unfold dplMarkElimAst
   refine wp_while_state1 (α := BitVec 32 × ArrVals) (t := i32) (fun st => st.1)
     (fun st => csz.toNat - st.1.toNat) Inv ?_ ?_
@@ -677,15 +683,16 @@ private theorem dpl_mark_elim_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 6
       fsteps_nogrp
       ftactic =>
         exact hIn (0#32, vsL) mD ⟨Nat.zero_le _, rfl, rfl, rfl, rfl, rfl, hfl_len, hlenD,
-          hwD, hmD_carve⟩
+          hwD, by unfold DplMeLoopTail; exact by framecalc using hmD_carve⟩
   · rintro _ ⟨mi, vsS⟩ ml
       ⟨hmi_le, hvs_eq, hwv_eq, hws_eq, har_eq, hrest_eq, hflS_len, hlenS, hwS, hmS⟩ hLoop
+    clear hmD_carve
     rw [Blocks.get_here]; dsimp only
     sym =>
       fsteps_nogrp
       · ftactic =>
           have hmi_lt : mi.toNat < csz.toNat := by assumption
-          have hmi_ar : cr.toNat + 3 + mi.toNat < vsS.arena.length := by rw [har_eq]; omega
+          have hmi_ar : cr.toNat + 3 + mi.toNat < vsL.arena.length := by omega
           have hcr_n : (cr.setWidth 64).toNat = cr.toNat := bv32_setWidth64_toNat cr
           have hidx_k := dpl_idx_add3_zext_mul4 (cr.setWidth 64) mi (by rw [hcr_n]; omega)
           have hmi_inc : (mi + 1#32).toNat = mi.toNat + 1 := by
@@ -694,10 +701,11 @@ private theorem dpl_mark_elim_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 6
             rw [hmi_inc]; omega
           refine wp_join_group (ts := []) (fun _ mN => ∃ vsN, Inv (mi + 1#32, vsN) mN) ?_ ?_
           · rintro _ ⟨⟩ mN ⟨vsN, hinvN⟩
+            clear hmS
             rw [Blocks.get_here]
             exact hLoop (mi + 1#32, vsN) mN hlt_dec hinvN
           · intro _ hNext
-            let ml32 := vsS.arena[((cr.setWidth 64 + 3#64 + mi.setWidth 64) * 4#64).toNat / 4]'
+            let ml32 := vsL.arena[((cr.setWidth 64 + 3#64 + mi.setWidth 64) * 4#64).toNat / 4]'
               (by rw [hidx_k, hcr_n]; exact hmi_ar)
             let mv := ml32 >>> 1#32
             have hmv_n : (mv.setWidth 64).toNat = mv.toNat := bv32_setWidth64_toNat mv
@@ -706,19 +714,16 @@ private theorem dpl_mark_elim_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 6
               rw [Nat.mod_eq_of_lt (by omega), show (4 : Nat) % 2 ^ 64 = 4 from rfl,
                 Nat.mod_eq_of_lt (by omega)]
               omega
-            have hml_eq : ml32 = vsL.arena[cr.toNat + 3 + mi.toNat]'(by
-                rw [← har_eq]; exact hmi_ar) := by
-              simp only [ml32, hidx_k, hcr_n, har_eq]
+            have hml_eq : ml32 = vsL.arena[cr.toNat + 3 + mi.toNat]'hmi_ar := by
+              simp only [ml32, hidx_k, hcr_n]
             have hml_raw :
-                vsS.arena[(cr.toNat + 3 + mi.toNat) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'
+                vsL.arena[(cr.toNat + 3 + mi.toNat) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'
                   (by rw [hidx_raw]; exact hmi_ar) = ml32 := by
               rw [hml_eq]; congr 1
             have hmv_lt : mv.toNat < hD.cur_vars.toNat := by
-              have hmi_arL : cr.toNat + 3 + mi.toNat < vsL.arena.length := by
-                rw [← har_eq]; exact hmi_ar
               have hm_lit := (arenaClauseLits_mem_iff (by rw [← hcsz_eq]; exact hbd_cr)).mpr
                 ⟨mi.toNat, by rw [← hcsz_eq]; exact hmi_lt, by
-                  rw [List.getElem?_eq_getElem hmi_arL, Option.getD_some]⟩
+                  rw [List.getElem?_eq_getElem hmi_ar, Option.getD_some]⟩
               have hl_lt := hwD.arena.lits_lt cr.toNat hcr_mem hng _ hm_lit
               rw [← hml_eq] at hl_lt
               have hsh : mv.toNat = ml32.toNat / 2 := by
@@ -737,8 +742,8 @@ private theorem dpl_mark_elim_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 6
                     rw [h1, BitVec.toNat_shiftLeft, hmv_n, Nat.shiftLeft_eq, Nat.pow_one,
                       Nat.mod_eq_of_lt (by omega)]
                     omega
-                  have hmv2_bd : 2 * mv.toNat < vsS.values.length := by
-                    rw [hvs_eq, hvals_len]; omega
+                  have hmv2_bd : 2 * mv.toNat < vsL.values.length := by
+                    rw [hvals_len]; omega
                   have hmv_fl : mv.toNat < vsS.flags.length := by rw [hflS_len]; omega
                   have hidx_fl := dpl_idx_mul4 (mv.setWidth 64) (by omega)
                   sym =>
@@ -757,11 +762,9 @@ private theorem dpl_mark_elim_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 6
                         have hrestN : ArrSet h DplRestNoFlags vsN = ArrSet h DplRestNoFlags vsS :=
                           ArrSet.congr_vals fun a ha => by
                             cases a <;> first | rfl | exact absurd ha (by decide)
-                        refine ⟨vsN, by omega, hvs_eq, hwv_eq, hws_eq, har_eq,
-                          hrestN.trans hrest_eq, hfl'_len, hlenN, hwN, ?_⟩
-                        rw [hrestN]
-                        dsimp only [vsN]
-                        framecalc
+                        exact ⟨vsN, by omega, hvs_eq, hwv_eq, hws_eq, har_eq,
+                          hrestN.trans hrest_eq, hfl'_len, hlenN, hwN,
+                          by dsimp only [vsN]; exact by framecalc using hm1⟩
               · ftactic =>
                   exact ⟨vsS, by omega, hvs_eq, hwv_eq, hws_eq, har_eq, hrest_eq,
                     hflS_len, hlenS, hwS, hmS⟩
@@ -775,6 +778,8 @@ private theorem dpl_mark_elim_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 6
               array (t := i32) h.watch_vec vsS.watch_vec ⋆
               array (t := i32) h.watch_stk vsS.watch_stk ⋆
               array (t := i32) h.arena vsS.arena ⋆ ArrSet h DplRest vsS ⋆ F hp hD ⋆ R) ml := by
+            unfold DplMeLoopTail at hmS
+            rw [← hvs_eq, ← hwv_eq, ← hws_eq, ← har_eq, ← hrest_eq] at hmS
             change (Eq (hD.At hp) ⋆ array (t := i8) h.values vsS.values ⋆
               array (t := i32) h.watch_vec vsS.watch_vec ⋆
               array (t := i32) h.watch_stk vsS.watch_stk ⋆
@@ -782,7 +787,7 @@ private theorem dpl_mark_elim_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 6
               (array (t := i32) h.flags vsS.flags ⋆ ArrSet h DplRestNoFlags vsS) ⋆
               F hp hD ⋆ R) ml
             rw [← hfl_ptr]
-            framecalc
+            exact by framecalc using hmS
           exact hDone vsS ml har_eq hfrS hlenS hwS (by rw [har_eq]; exact hndD) hmS_uncarve
 
 private noncomputable abbrev dplMarkGarbBodyAst (hp arenaPtr : BitVec 64) (cr hdr0 csz : BitVec 32)
@@ -998,6 +1003,52 @@ private theorem dpl_post_scan_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 6
               fsteps_nogrp
               ftactic => exact ⟨hL, vsL, hskip2, hslice2⟩
 
+private def DplWhileTail (hp : BitVec 64) (h hL : FullHdr) (vsL : ArrVals)
+    (F : BitVec 64 → FullHdr → Mem 64 → Prop) (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  array (t := i32) h.watch_vec vsL.watch_vec ⋆ ArrSet h DplRest vsL ⋆ F hp hL ⋆ R
+
+private theorem dplWhile_of_mem {F : BitVec 64 → FullHdr → Mem 64 → Prop}
+    {hp : BitVec 64} {h hL : FullHdr} {vsL : ArrVals} {R : Mem 64 → Prop} {ml : Mem 64}
+    (hm : (Eq (hL.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
+      array (t := i32) h.watch_vec vsL.watch_vec ⋆ array (t := i32) h.watch_stk vsL.watch_stk ⋆
+      array (t := i32) h.arena vsL.arena ⋆ ArrSet h DplRest vsL ⋆ F hp hL ⋆ R) ml) :
+    (Eq (hL.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
+      array (t := i32) h.watch_stk vsL.watch_stk ⋆ array (t := i32) h.arena vsL.arena ⋆
+      DplWhileTail hp h hL vsL F R) ml := by
+  unfold DplWhileTail; exact by framecalc using hm
+
+private theorem dplWhile_to_mem {F : BitVec 64 → FullHdr → Mem 64 → Prop}
+    {hp : BitVec 64} {h hC hL : FullHdr} {vsL : ArrVals} {R : Mem 64 → Prop} {ml : Mem 64}
+    (hm : (Eq (hC.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
+      array (t := i32) h.watch_stk vsL.watch_stk ⋆ array (t := i32) h.arena vsL.arena ⋆
+      DplWhileTail hp h hL vsL F R) ml) :
+    (Eq (hC.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
+      array (t := i32) h.watch_vec vsL.watch_vec ⋆ array (t := i32) h.watch_stk vsL.watch_stk ⋆
+      array (t := i32) h.arena vsL.arena ⋆ ArrSet h DplRest vsL ⋆ F hp hL ⋆ R) ml := by
+  unfold DplWhileTail at hm; exact by framecalc using hm
+
+private theorem dplWhile_to_flags {F : BitVec 64 → FullHdr → Mem 64 → Prop}
+    {hp : BitVec 64} {h hL : FullHdr} {vsL : ArrVals} {R : Mem 64 → Prop} {ml : Mem 64}
+    (hfl_ptr : hL.flags = h.flags)
+    (hm : (Eq (hL.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
+      array (t := i32) h.watch_stk vsL.watch_stk ⋆ array (t := i32) h.arena vsL.arena ⋆
+      DplWhileTail hp h hL vsL F R) ml) :
+    (array (t := i32) hL.flags vsL.flags ⋆
+      (Eq (hL.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
+        array (t := i32) h.watch_vec vsL.watch_vec ⋆
+        array (t := i32) h.watch_stk vsL.watch_stk ⋆
+        array (t := i32) h.arena vsL.arena ⋆
+        ArrSet h DplRestNoFlags vsL ⋆ F hp hL ⋆ R)) ml := by
+  have hm0 := dplWhile_to_mem hm
+  change (Eq (hL.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
+    array (t := i32) h.watch_vec vsL.watch_vec ⋆
+    array (t := i32) h.watch_stk vsL.watch_stk ⋆
+    array (t := i32) h.arena vsL.arena ⋆
+    (array (t := i32) h.flags vsL.flags ⋆ ArrSet h DplRestNoFlags vsL) ⋆
+    F hp hL ⋆ R) ml at hm0
+  rw [← hfl_ptr] at hm0
+  exact by framecalc using hm0
+
 private noncomputable abbrev dplWhileAst (hp valuesPtr wstkPtr arenaPtr nlits off64 end64 : BitVec
   64)
     (nl32 : BitVec 32) (Jexit : Cont [i64]) : Expr Val Cont [.bool] :=
@@ -1064,6 +1115,14 @@ private theorem dpl_while_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 64 �
     have harL_len : vsL.arena.length = h.arena_cap.toNat := by
       rw [← hacL]; exact hlenL .arena (by decide)
     have hwstkL_eq : vsL.watch_stk = vs.watch_stk := hfrL.watch_stk
+    have hmL_box : Unit →
+        (Eq (hL.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
+          array (t := i32) h.watch_vec vsL.watch_vec ⋆
+          array (t := i32) h.watch_stk vsL.watch_stk ⋆
+          array (t := i32) h.arena vsL.arena ⋆ ArrSet h DplRest vsL ⋆ F hp hL ⋆ R) ml :=
+      fun () => hmL
+    have hmL_w := dplWhile_of_mem hmL
+    clear hmL
     rw [Blocks.get_here]; dsimp only
     sym =>
       fsteps_nogrp
@@ -1071,12 +1130,12 @@ private theorem dpl_while_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 64 �
           obtain ⟨hp1, hlt1, _, _, hslice1⟩ := dpl_bin_prep hwstkL_eq (by omega)
             (by omega) hsliceL hnl_ent (by assumption) (by assumption)
           exact hLoop (p + 1#64, hL, vsL) ml hlt1
-            ⟨by omega, ⟨hfrL, hbL, hlenL, hwL, hndL, hprL, hteL, hincL, hmL⟩, hslice1⟩
+            ⟨by omega, ⟨hfrL, hbL, hlenL, hwL, hndL, hprL, hteL, hincL, hmL_box ()⟩, hslice1⟩
       · ftactic =>
           obtain ⟨hp1, hlt1, _, _, hslice1⟩ := dpl_bin_prep hwstkL_eq (by omega)
             (by omega) hsliceL hnl_ent (by assumption) (by assumption)
           exact hLoop (p + 1#64, hL, vsL) ml hlt1
-            ⟨by omega, ⟨hfrL, hbL, hlenL, hwL, hndL, hprL, hteL, hincL, hmL⟩, hslice1⟩
+            ⟨by omega, ⟨hfrL, hbL, hlenL, hwL, hndL, hprL, hteL, hincL, hmL_box ()⟩, hslice1⟩
       · ftactic =>
           have hp_lt : p.toNat < end64.toNat := by assumption
           have hp_stk : p.toNat < vsL.watch_stk.length := by rw [hwstkL_eq]; omega
@@ -1095,12 +1154,17 @@ private theorem dpl_while_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 64 �
             exact (bv8_sext32_slt0_iff hdom_ot).mp hlt0
           have huns := dense_unsat_of_lit_neg hot_ent
             (dense_vals_false_entails hwL (by rw [hcvL]; exact hot_lt') hneg)
-          exact dpl_conflict_exit
-            (hC := (((hL.set_inconsistent 1#64).set_confl_type 1#64).set_confl_lit0
-              (nl32.setWidth 64)).set_confl_lit1 (ot.setWidth 64))
-            hF hfrL hbL hlenL hwL hndL hprL hteL huns (by framecalc)
-            ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-            hQ
+          let hC_confl := (((hL.set_inconsistent 1#64).set_confl_type 1#64).set_confl_lit0
+            (nl32.setWidth 64)).set_confl_lit1 (ot.setWidth 64)
+          refine (fun {m_fin : Mem 64}
+              (hm_fin : (Eq (hC_confl.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
+                array (t := i32) h.watch_stk vsL.watch_stk ⋆
+                array (t := i32) h.arena vsL.arena ⋆
+                DplWhileTail hp h hL vsL F R) m_fin) =>
+            dpl_conflict_exit (hC := hC_confl)
+              hF hfrL hbL hlenL hwL hndL hprL hteL huns (dplWhile_to_mem hm_fin)
+              ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+              hQ) (by dsimp only [hC_confl]; framecalc)
       · ftactic =>
           have hp_lt : p.toNat < end64.toNat := by assumption
           have hp_stk : p.toNat < vsL.watch_stk.length := by rw [hwstkL_eq]; omega
@@ -1137,104 +1201,57 @@ private theorem dpl_while_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 64 �
             omega
           have hotv_bd : (((ot >>> 1#32).setWidth 64) * 4#64).toNat / 4 < vsL.flags.length := by
             rw [hotv_mul4]; omega
-          have hmL_fl : (Eq (hL.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
-              array (t := i32) h.watch_vec vsL.watch_vec ⋆
-              array (t := i32) h.watch_stk vsL.watch_stk ⋆
-              array (t := i32) h.arena vsL.arena ⋆ array (t := i32) hL.flags vsL.flags ⋆
-              ArrSet h DplRestNoFlags vsL ⋆ F hp hL ⋆ R) ml := by
-            change (Eq (hL.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
-              array (t := i32) h.watch_vec vsL.watch_vec ⋆
-              array (t := i32) h.watch_stk vsL.watch_stk ⋆
-              array (t := i32) h.arena vsL.arena ⋆
-              (array (t := i32) h.flags vsL.flags ⋆ ArrSet h DplRestNoFlags vsL) ⋆
-              F hp hL ⋆ R) ml at hmL
-            rw [← hfl_ptr] at hmL
-            framecalc
-          clear hmL
+          have hmL_fl := dplWhile_to_flags hfl_ptr hmL_w
+          clear hmL_w
           refine wp_join_group (ts := []) (fun _ mN => ∃ h1 vs1,
             DplStateOk F F0 F_cur hp h vs R h1 vs1 mN ∧
             DenseWatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat vs1.arena vs.watch_stk
               nl32.toNat (p + 1#64).toNat (end64.toNat - (p + 1#64).toNat)) ?_ ?_
           · rintro _ ⟨⟩ mN ⟨h1, vs1, hst1, hsl1⟩
+            clear hmL_fl
             rw [Blocks.get_here]
             exact hLoop (p + 1#64, h1, vs1) mN hlt1 ⟨by omega, hst1, hsl1⟩
           · intro _ hJ
             sym =>
               fsteps_nogrp
               · ftactic =>
-                  have hmL_back : (Eq (hL.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
-                      array (t := i32) h.watch_vec vsL.watch_vec ⋆
-                      array (t := i32) h.watch_stk vsL.watch_stk ⋆
-                      array (t := i32) h.arena vsL.arena ⋆ ArrSet h DplRest vsL ⋆
-                      F hp hL ⋆ R) ml := by
-                    change (Eq (hL.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
-                      array (t := i32) h.watch_vec vsL.watch_vec ⋆
-                      array (t := i32) h.watch_stk vsL.watch_stk ⋆
-                      array (t := i32) h.arena vsL.arena ⋆
-                      (array (t := i32) h.flags vsL.flags ⋆ ArrSet h DplRestNoFlags vsL) ⋆
-                      F hp hL ⋆ R) ml
-                    rw [← hfl_ptr]
-                    framecalc
+                  clear hmL_fl
                   refine wp_call_of_spec _ _ (hAssign _ ml _ X ?_)
                   refine dpl_assign_pre hfrL hbL hlenL hwL hndL hprL hteL hincL
-                    (by rw [hcvL]; exact hot_lt') hot0 hot_ent hmL_back ?_
+                    (by rw [hcvL]; exact hot_lt') hot0 hot_ent (hmL_box ()) ?_
                   intro h1 vs1 m1 hfr1 hb1 hlen1 hw1 hnd1 hpr1 hte1 hinc1 hm1
                   exact hJ () m1 ⟨h1, vs1, ⟨hfr1, hb1, hlen1, hw1, hnd1, hpr1, hte1, hinc1, hm1⟩,
                     dpl_slice_trans hfrL hfr1 hslice1⟩
               · ftactic =>
-                  have hmL_back : (Eq (hL.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
-                      array (t := i32) h.watch_vec vsL.watch_vec ⋆
-                      array (t := i32) h.watch_stk vsL.watch_stk ⋆
-                      array (t := i32) h.arena vsL.arena ⋆ ArrSet h DplRest vsL ⋆
-                      F hp hL ⋆ R) ml := by
-                    change (Eq (hL.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
-                      array (t := i32) h.watch_vec vsL.watch_vec ⋆
-                      array (t := i32) h.watch_stk vsL.watch_stk ⋆
-                      array (t := i32) h.arena vsL.arena ⋆
-                      (array (t := i32) h.flags vsL.flags ⋆ ArrSet h DplRestNoFlags vsL) ⋆
-                      F hp hL ⋆ R) ml
-                    rw [← hfl_ptr]
-                    framecalc
-                  exact ⟨hL, vsL, ⟨hfrL, hbL, hlenL, hwL, hndL, hprL, hteL, hincL, hmL_back⟩,
+                  clear hmL_fl
+                  exact ⟨hL, vsL, ⟨hfrL, hbL, hlenL, hwL, hndL, hprL, hteL, hincL, hmL_box ()⟩,
                     hslice1⟩
               · ftactic =>
-                  have hmL_back : (Eq (hL.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
-                      array (t := i32) h.watch_vec vsL.watch_vec ⋆
-                      array (t := i32) h.watch_stk vsL.watch_stk ⋆
-                      array (t := i32) h.arena vsL.arena ⋆ ArrSet h DplRest vsL ⋆
-                      F hp hL ⋆ R) ml := by
-                    change (Eq (hL.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
-                      array (t := i32) h.watch_vec vsL.watch_vec ⋆
-                      array (t := i32) h.watch_stk vsL.watch_stk ⋆
-                      array (t := i32) h.arena vsL.arena ⋆
-                      (array (t := i32) h.flags vsL.flags ⋆ ArrSet h DplRestNoFlags vsL) ⋆
-                      F hp hL ⋆ R) ml
-                    rw [← hfl_ptr]
-                    framecalc
-                  exact ⟨hL, vsL, ⟨hfrL, hbL, hlenL, hwL, hndL, hprL, hteL, hincL, hmL_back⟩,
+                  clear hmL_fl
+                  exact ⟨hL, vsL, ⟨hfrL, hbL, hlenL, hwL, hndL, hprL, hteL, hincL, hmL_box ()⟩,
                     hslice1⟩
       · ftactic =>
-          exact ⟨hL, vsL, hfrL, hbL, hlenL, hwL, hndL, hprL, hteL, hincL, hmL⟩
+          exact ⟨hL, vsL, hfrL, hbL, hlenL, hwL, hndL, hprL, hteL, hincL, hmL_box ()⟩
       · ftactic =>
           obtain ⟨hle2, hlt2, hsl2⟩ := dpl_occ_skip hwstkL_eq (by omega) (by omega)
             hsliceL (by assumption) (by assumption)
           exact hLoop (p + 1#64 + 1#64, hL, vsL) ml hlt2
-            ⟨hle2, ⟨hfrL, hbL, hlenL, hwL, hndL, hprL, hteL, hincL, hmL⟩, hsl2⟩
+            ⟨hle2, ⟨hfrL, hbL, hlenL, hwL, hndL, hprL, hteL, hincL, hmL_box ()⟩, hsl2⟩
       · ftactic =>
           obtain ⟨hle2, hlt2, hsl2⟩ := dpl_occ_skip hwstkL_eq (by omega) (by omega)
             hsliceL (by assumption) (by assumption)
           exact hLoop (p + 1#64 + 1#64, hL, vsL) ml hlt2
-            ⟨hle2, ⟨hfrL, hbL, hlenL, hwL, hndL, hprL, hteL, hincL, hmL⟩, hsl2⟩
+            ⟨hle2, ⟨hfrL, hbL, hlenL, hwL, hndL, hprL, hteL, hincL, hmL_box ()⟩, hsl2⟩
       · ftactic =>
           obtain ⟨hle2, hlt2, hsl2⟩ := dpl_occ_skip hwstkL_eq (by omega) (by omega)
             hsliceL (by assumption) (by assumption)
           exact hLoop (p + 1#64 + 1#64, hL, vsL) ml hlt2
-            ⟨hle2, ⟨hfrL, hbL, hlenL, hwL, hndL, hprL, hteL, hincL, hmL⟩, hsl2⟩
+            ⟨hle2, ⟨hfrL, hbL, hlenL, hwL, hndL, hprL, hteL, hincL, hmL_box ()⟩, hsl2⟩
       · ftactic =>
           obtain ⟨hle2, hlt2, hsl2⟩ := dpl_occ_skip hwstkL_eq (by omega) (by omega)
             hsliceL (by assumption) (by assumption)
           exact hLoop (p + 1#64 + 1#64, hL, vsL) ml hlt2
-            ⟨hle2, ⟨hfrL, hbL, hlenL, hwL, hndL, hprL, hteL, hincL, hmL⟩, hsl2⟩
+            ⟨hle2, ⟨hfrL, hbL, hlenL, hwL, hndL, hprL, hteL, hincL, hmL_box ()⟩, hsl2⟩
       · ftactic =>
           have hp_lt : p.toNat < end64.toNat := by assumption
           have hp_stk : p.toNat < vsL.watch_stk.length := by rw [hwstkL_eq]; omega
@@ -1294,10 +1311,11 @@ private theorem dpl_while_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 64 �
                 DplScanInv h.cur_vars.toNat cr.toNat csz.toNat vsL.arena vsL.values
                   sat nf u csz)) ?_ ?_
           · rintro _ ⟨sat, nf, u, u_d, ⟨⟩⟩ mS ⟨rfl, hscan⟩
+            clear hmL_w
             rw [Blocks.get_here]; simp only [hcr_eq]
             exact dpl_post_scan_wp Γ F hF hAssign hDec Q X hp (p + 1#64 + 1#64) h hL F0 F_cur
               vs vsL R nl32 cr csz end64 sat nf u u_d _ mS hfrL hbL hlenL hwL hndL hprL
-              hteL hincL hcr_ar hcr_mem hng hcsz_eq (by omega) hslice2' hscan hmL
+              hteL hincL hcr_ar hcr_mem hng hcsz_eq (by omega) hslice2' hscan (hmL_box ())
               (fun h1 vs1 m1 hst1 hsl1 => hLoop (p + 1#64 + 1#64, h1, vs1) m1 hlt2
                 ⟨by omega, hst1, hsl1⟩) hQ
           · intro J hScanDone
@@ -1305,9 +1323,9 @@ private theorem dpl_while_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 64 �
             exact dpl_scan_loop_wp Γ Q X h.arena h.values (h.cur_vars <<< 1#64) cr csz J
               h.cur_vars.toNat vsL.arena vsL.values _ ml hnlits (by omega) (by omega)
               hbd_cr hlits_lt (fun l hl => by rw [← hcvL] at hl; exact hwL.vals_domain l hl)
-              (by framecalc) hScanDone
+              (by framecalc using hmL_w) hScanDone
       · ftactic =>
-          exact ⟨hL, vsL, hfrL, hbL, hlenL, hwL, hndL, hprL, hteL, hincL, hmL⟩
+          exact ⟨hL, vsL, hfrL, hbL, hlenL, hwL, hndL, hprL, hteL, hincL, hmL_box ()⟩
 
 /-- Framed WP soundness proof for `kissat_dense_propagate_literal`. -/
 public theorem kissat_dense_propagate_literal_wp_framed (Γ : Env)

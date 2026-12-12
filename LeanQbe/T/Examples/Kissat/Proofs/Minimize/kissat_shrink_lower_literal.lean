@@ -88,8 +88,10 @@ public theorem kissat_shrink_lower_literal_wp (Γ : Env)
   have hcv := hb.cv_le
   have hov_lt : ov.toNat < h.cur_vars.toNat := by
     have := hpre.lit_lt; omega
+  have hov_idx : (ov.setWidth 64).toNat = ov.toNat := by
+    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans ov.isLt (by decide))]
   have hov_mrk : (ov.setWidth 64).toNat < mrk.length := by
-    have := hb.mrk_len; bv_omega
+    have := hb.mrk_len; rw [hov_idx]; omega
   have hno8_ov : (mrk[ov.toNat]?.getD 0#8 &&& 8#8) = 0#8 :=
     hpre.no_bit8 ov.toNat hov_lt (by rw [hov_eq]; exact Nat.le_refl _)
   have hsi_init : (DfsScratch.ofHdr h mrk wsort mclr).Inv h vals mrk mclr wsort trl lvl rsns ar
@@ -104,8 +106,7 @@ public theorem kissat_shrink_lower_literal_wp (Γ : Env)
           rw [List.getElem?_eq_getElem (by have := hb.mrk_len; omega), Option.getD_some]
           intro heq
           have hz := (bv8_and_zext32_zero_iff mrk[(ov.setWidth 64).toNat] 2#8).mpr (by
-            have hidx : (ov.setWidth 64).toNat = ov.toNat := by bv_omega
-            simpa only [hidx] using heq)
+            simpa only [hov_idx] using heq)
           have hnz : (mrk[(ov.setWidth 64).toNat].setWidth 32 &&&
               (BitVec.setWidth 8 2#32).setWidth 32) ≠
               (BitVec.setWidth 8 0#32).setWidth 32 := by assumption

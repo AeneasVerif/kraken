@@ -34,7 +34,8 @@ open LeanQbe.T.Examples.Kissat.Src.Minimize
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Minimize
 
-private abbrev minShrinkUsedStepExpr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+private noncomputable abbrev minShrinkUsedStepExpr {V : Ty → Type} {L : List Ty → Type}
+    {rs : List Ty}
     (hp ws2Ptr pgBv uiBv : V i64) (luBv ul : V i32) (J : L [i64, i32, i64]) : Expr V L rs :=
   let op64 (c : OpCode [i64, i64] [i64]) (a b : Arg V i64) := Op.mk c (a, b, ())
   let op32 (c : OpCode [i32, i32] [i32]) (a b : Arg V i32) := Op.mk c (a, b, ())
@@ -304,6 +305,18 @@ public theorem kissat_shrink_and_minimize_impl_wp (Γ : Env)
                         cases h; exact hmv31
                       have hws2_len' : (h.set_conflicts conf_bv).max_vars.toNat ≤ ws2.length := by
                         cases h; exact hbds.ws2_len
+                      let R_ui0 : Mem 64 → Prop :=
+                        array (t := i8) h.mark mrk0 ⋆ array (t := i32) h.reason rsns ⋆
+                        array (t := i32) h.trail trl ⋆ array (t := i32) h.trail_pos tpos ⋆
+                        array (t := i32) h.shrink_stk sstk0 ⋆ array (t := i32) h.wsort wsort_s ⋆
+                        array (t := i32) h.min_clr mclr0 ⋆ array (t := i32) h.arena ar ⋆
+                        array (t := i32) h.work_stk1 ws10 ⋆ R
+                      have hm_ui0 : (Eq ((h.set_conflicts conf_bv).At hp) ⋆
+                          array (t := i32) h.work_stk2 ws2 ⋆ array (t := i32) h.tmp_lits tmp_s ⋆
+                          array (t := i32) h.level lvl ⋆ R_ui0) m_s := by
+                        dsimp only [R_ui0]; framecalc
+                      clear hm_s
+                      generalize hR_ui_eq : R_ui0 = R_ui at hm_ui0
                       refine wp_loop_group (ts := [i64, i32, i64])
                         (fun n (pg_bv, lu_bv, ui_bv, ()) m_u =>
                           ∃ ws2_u : List (BitVec 32),
@@ -312,13 +325,7 @@ public theorem kissat_shrink_and_minimize_impl_wp (Γ : Env)
                             (Eq ((h.set_conflicts conf_bv).At hp) ⋆
                               array (t := i32) h.work_stk2 ws2_u ⋆
                               array (t := i32) h.tmp_lits tmp_s ⋆
-                              array (t := i32) h.level lvl ⋆
-                              array (t := i8) h.mark mrk0 ⋆ array (t := i32) h.reason rsns ⋆
-                              array (t := i32) h.trail trl ⋆ array (t := i32) h.trail_pos tpos ⋆
-                              array (t := i32) h.shrink_stk sstk0 ⋆
-                              array (t := i32) h.wsort wsort_s ⋆
-                              array (t := i32) h.min_clr mclr0 ⋆ array (t := i32) h.arena ar ⋆
-                              array (t := i32) h.work_stk1 ws10 ⋆ R) m_u)
+                              array (t := i32) h.level lvl ⋆ R_ui) m_u)
                         ?_ ?_
                       · rintro J n ⟨pg_bv, lu_bv, ui_bv, ⟨⟩⟩ m_u hJs ⟨ws2_u, hn, hws2_u_len, hm_u⟩
                         rw [Blocks.get_here]
@@ -339,7 +346,9 @@ public theorem kissat_shrink_and_minimize_impl_wp (Γ : Env)
                                 rw [helem, BitVec.toNat_setWidth]
                                 simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
                                 have hidx_eq :
-                                    ui_bv.toNat * 4 % 2 ^ 64 / 4 = ui_bv.toNat := by omega
+                                    ui_bv.toNat * 4 % 2 ^ 64 / 4 = ui_bv.toNat := by
+                                  rw [Nat.mod_eq_of_lt (by omega)]
+                                  exact Nat.mul_div_cancel _ (by decide)
                                 rw [hidx_eq]
                                 have hlt := lt_of_lt_of_le
                                   (Nat.div_lt_of_lt_mul (hlits_s ui_bv.toNat hui_nat).1) hcv
@@ -349,29 +358,25 @@ public theorem kissat_shrink_and_minimize_impl_wp (Γ : Env)
                                   4 = (BitVec.setWidth 64
                                   (tmp_s[(ui_bv * 4#64).toNat / 4] >>> OfNat.ofNat 1)).toNat := by
                                 rw [BitVec.toNat_mul,
-                                  show (OfNat.ofNat 4 : BitVec 64).toNat = 4 from rfl]
-                                omega
+                                  show (OfNat.ofNat 4 : BitVec 64).toNat = 4 from rfl,
+                                  Nat.mod_eq_of_lt (by omega)]
+                                exact Nat.mul_div_cancel _ (by decide)
                               have hvar_mod : (BitVec.setWidth 64
                                   (tmp_s[(ui_bv * 4#64).toNat / 4] >>> OfNat.ofNat 1) * 4).toNat %
                                   4 = 0 := by
+                                have hlt64 : (BitVec.setWidth 64
+                                    (tmp_s[(ui_bv * 4#64).toNat / 4] >>> OfNat.ofNat 1)).toNat *
+                                    4 < 2 ^ 64 := by omega
                                 rw [BitVec.toNat_mul,
-                                  show (OfNat.ofNat 4 : BitVec 64).toNat = 4 from rfl]
-                                omega
+                                  show (OfNat.ofNat 4 : BitVec 64).toNat = 4 from rfl,
+                                  Nat.mod_eq_of_lt hlt64, Nat.mul_mod_left]
                               sym =>
                                 fsteps_nogrp
                                 ftactic =>
                                   refine minShrink_used_step_wp (hdr := h.set_conflicts conf_bv)
                                     (h := h) (hp := hp)
                                     (R := array (t := i32) h.tmp_lits tmp_s ⋆
-                                      array (t := i32) h.level lvl ⋆ array (t := i8) h.mark mrk0 ⋆
-                                      array (t := i32) h.reason rsns ⋆
-                                      array (t := i32) h.trail trl ⋆
-                                      array (t := i32) h.trail_pos tpos ⋆
-                                      array (t := i32) h.shrink_stk sstk0 ⋆
-                                      array (t := i32) h.wsort wsort_s ⋆
-                                      array (t := i32) h.min_clr mclr0 ⋆
-                                      array (t := i32) h.arena ar ⋆
-                                      array (t := i32) h.work_stk1 ws10 ⋆ R)
+                                      array (t := i32) h.level lvl ⋆ R_ui)
                                     (m_u := m_u) hmv31' hws2_len' hws2_u_len (by framecalc)
                                     fun pg' lu' ws2' m' hws2'_len hm' => ?_
                                   have hadd : (ui_bv + 1#64).toNat = ui_bv.toNat + 1 := by
@@ -382,6 +387,8 @@ public theorem kissat_shrink_and_minimize_impl_wp (Γ : Env)
                                     (pg', lu', ui_bv + 1#64, ()) m' (by omega)
                                     ⟨ws2', rfl, hws2'_len, by framecalc⟩
                           · ftactic =>
+                              rw [← hR_ui_eq] at *
+                              dsimp only [R_ui0] at *
                               have hbds_s :
                                   MinBaseBounds h mrk0 mclr0 lvl rsns ws2_u wsort_s ar trl vals :=
                                 ⟨hbds.mv_lt, hbds.cv_le, hbds.alen_lt, hbds.trl_end_le, hbds.mcl_le,
@@ -553,7 +560,7 @@ public theorem kissat_shrink_and_minimize_impl_wp (Γ : Env)
                           fsteps_nogrp
                           ftactic =>
                             exact hJ (h.tmp_len.toNat - 1) (0#64, 4294967295#32, 1#64, ()) m_s
-                              ⟨ws2, rfl, rfl, by framecalc⟩
+                              ⟨ws2, rfl, rfl, hm_ui0⟩
       · intro Js hJs
         have hJsw : PUnit → _ := fun () => hJs; clear hJs
         sym =>

@@ -319,12 +319,13 @@ def mkStrNatList (ps : Array (String × Nat)) : Lean.Expr :=
 /-- Add a definition (`expose = true` exports body in public `.olean`; `compileIt = true`
 compiles it; `false` marks noncomputable). -/
 def addDef (declNm : Name) (ty val : Lean.Expr) (compileIt : Bool)
-    (expose : Bool := true) : CoreM Unit := do
+    (expose : Bool := true) (noinline : Bool := false) : CoreM Unit := do
   let hints := if expose || !compileIt then ReducibilityHints.abbrev else .regular 0
   let d := Declaration.defnDecl {
     name := declNm, levelParams := [], type := ty, value := val,
     hints, safety := .safe }
   addDecl d (forceExpose := expose)
+  if noinline then Meta.MetaM.run' <| Meta.setInlineAttribute declNm .noinline
   if compileIt then compileDecl d else modifyEnv (Lean.addNoncomputable · declNm)
 
 /-- Emit an unexposed, compiled `meta` `Syntax.atom` payload under `synMetaName declNm`. -/
@@ -366,9 +367,9 @@ def emitCodeImageDecls (archE : Lean.Expr) (imgNm : Name) (textVal totalLen : Na
   let textNm := imgNm ++ `textNat
   let lenNm := imgNm ++ `len
   let entriesNm := imgNm ++ `entries
-  addDef textNm natTy (lit textVal) true
-  addDef lenNm natTy (lit totalLen) true
-  addDef entriesNm entriesTy entriesE true
+  addDef textNm natTy (lit textVal) true (noinline := true)
+  addDef lenNm natTy (lit totalLen) true (noinline := true)
+  addDef entriesNm entriesTy entriesE true (noinline := true)
   addDef imgNm (mkConst ``CodeImage)
     (mkApp3 (mkConst ``CodeImage.ofNat) archE (mkConst textNm) (mkConst entriesNm)) true
   addEqTrue (imgNm ++ `valid)

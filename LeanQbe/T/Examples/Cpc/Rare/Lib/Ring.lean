@@ -45,11 +45,12 @@ open LeanQbe.T.Examples.Cpc.Rare.Lib.ArithRingKit
 
 /-! ## 1. Pattern Combinators for Real & Integer Ring Constants -/
 
-@[expose] public section
 
 abbrev pToReal (a : Pat) : Pat := papp .toReal [a]
+@[expose] public section
 abbrev pRealNeg (x : Pat) : Pat := papp .realNegOp [x]
 abbrev pRealAdd2 (x y : Pat) : Pat := papp .realAdd [x, y]
+end
 abbrev pRealSub (x y : Pat) : Pat := papp .realSub [x, y]
 abbrev pRealMul2 (x y : Pat) : Pat := papp .realMul [x, y]
 abbrev pRealLe (x y : Pat) : Pat := papp .realLe [x, y]
@@ -57,12 +58,13 @@ abbrev pRealLt (x y : Pat) : Pat := papp .realLt [x, y]
 abbrev pRealGe (x y : Pat) : Pat := papp .realGe [x, y]
 abbrev pRealGt (x y : Pat) : Pat := papp .realGt [x, y]
 
+@[expose] public section
 abbrev pRealZero : Pat := papp .toReal [pnumx (eLit 0)]
+end
 abbrev pRealOne : Pat := papp .toReal [pnumx (eLit 1)]
 abbrev pIntNegOneOp : Pat := papp .intNegOp [pnumx (eLit 1)]
 abbrev pRealNegOne : Pat := papp .realNegOp [pRealOne]
 
-end
 
 /-! ## 2. Algebraic Domain & Premise-Unpacking Lemmas (`BitVec w`, `Int`, `RealField`) -/
 
@@ -479,8 +481,6 @@ private theorem sound_bv_variadic_drop_lit {op : NodeOp}
   apply dyn_mk_eq
   rw [hxL, hxR, hfold]
 
-local macro "prove_ev_rel" : tactic =>
-  `(tactic| (intro tm a b; kit_dsimp_ops; try rfl))
 
 private theorem unpack_int_poly_prem {tm : TheoryModel} {si : SemInst tm}
     {vp : DynVal tm.R tm.U tm.D}
@@ -625,7 +625,6 @@ private theorem sound_real_poly_norm_neg {relOp : NodeOp} (hop : isRarePureOp re
 
 /-! ## 3. Verified Ring Axioms & Relational Scaling Rules (`111` Rules) -/
 
-public section
 
 /-! ### 3.1 Integer Commutative Ring Axioms (`34` Rules for `arith_poly_norm`) -/
 
@@ -663,17 +662,15 @@ kit_rewrite ruleRingIntSubElim :
   pIntSub (pvar 0) (pvar 1) ↦ pIntAdd2 (pvar 0) (pIntNeg (pvar 1))
   by rare_prep int2 0 a 1 b; apply dyn_int_eq; omega
 
-end
+
 
 @[expose] public section
-
 kit_rewrite ruleRingIntSubSelf :
   pIntSub (pvar 0) (pvar 0) ↦ pnumx (eLit 0) with [gInt 0]
   by rare_prep int1 0 a; apply dyn_int_eq; omega
-
 end
 
-public section
+
 
 kit_rewrite ruleRingIntSubZero :
   pIntSub (pvar 0) (pnumx (eLit 0)) ↦ pvar 0 with [gInt 0]
@@ -779,16 +776,19 @@ kit_rewrite ruleRingIntRightDistribSub :
     pIntSub (pIntMul2 (pvar 0) (pvar 2)) (pIntMul2 (pvar 1) (pvar 2))
   by rare_prep int3L 0 a 1 b 2 c; exact dyn_mk_eq (Int.sub_mul a b c)
 
+public section
 kit_rewrite ruleRingIntCollectCoeff :
   pIntAdd2 (pIntMul2 (pvar 0) (pvar 2)) (pIntMul2 (pvar 1) (pvar 2)) ↦
     pIntMul2 (pIntAdd2 (pvar 0) (pvar 1)) (pvar 2)
   by rare_prep int3R 0 a 1 b 2 m; exact dyn_mk_eq (Int.add_mul a b m).symm
+end
 
 kit_rewrite ruleRingIntCollectUnitRight :
   pIntAdd2 (pIntMul2 (pvar 0) (pvar 1)) (pvar 1) ↦
     pIntMul2 (pIntAdd2 (pvar 0) (pnumx (eLit 1))) (pvar 1)
   by rare_prep int2 0 a 1 m; apply dyn_mk_eq; rw [Int.add_mul, Int.one_mul]
 
+public section
 kit_rewrite ruleRingIntAddDropZeroV :
   pIntAddV [plist 0, pnumx (eLit 0), plist 1] true ↦ pIntAddV [plist 0, plist 1] true
   by
@@ -796,6 +796,7 @@ kit_rewrite ruleRingIntAddDropZeroV :
       change intVariadicFold .intAdd (as1 ++ 0 :: bs1) = intVariadicFold .intAdd (as1 ++ bs1)
       rw [intVariadicFold_intAdd_append, intVariadicFold_intAdd_cons,
           intAdd_zero_left, ← intVariadicFold_intAdd_append]
+end
 
 kit_rewrite ruleRingIntMulDropOneV :
   pIntMulV [plist 0, pnumx (eLit 1), plist 1] true ↦ pIntMulV [plist 0, plist 1] true
@@ -832,17 +833,15 @@ kit_rewrite ruleRingRealAddZeroLeft :
   pRealAdd2 pRealZero (pvar 0) ↦ pvar 0 with [gReal 0]
   by rare_prep real1 0 x; exact dyn_mk_eq (Lean.Grind.AddCommMonoid.zero_add x)
 
-end
+
 
 @[expose] public section
-
 kit_rewrite ruleRingRealAddNegSelf :
   pRealAdd2 (pvar 0) (pRealNeg (pvar 0)) ↦ pRealZero with [gReal 0]
   by rare_prep real1 0 x; exact dyn_mk_eq (Lean.Grind.AddCommGroup.add_neg_cancel x)
-
 end
 
-public section
+
 
 kit_rewrite ruleRingRealNegAddSelf :
   pRealAdd2 (pRealNeg (pvar 0)) (pvar 0) ↦ pRealZero with [gReal 0]
@@ -915,10 +914,12 @@ kit_rewrite ruleRingRealMulNeg :
   pRealMul2 (pvar 0) (pRealNeg (pvar 1)) ↦ pRealNeg (pRealMul2 (pvar 0) (pvar 1))
   by rare_prep real2 1 y 0 x; exact dyn_mk_eq (Lean.Grind.Ring.mul_neg x y)
 
+public section
 kit_rewrite ruleRingRealLeftDistrib :
   pRealMul2 (pvar 0) (pRealAdd2 (pvar 1) (pvar 2)) ↦
     pRealAdd2 (pRealMul2 (pvar 0) (pvar 1)) (pRealMul2 (pvar 0) (pvar 2))
   by rare_prep real3L 1 y 2 z 0 x; exact dyn_mk_eq (Lean.Grind.Semiring.left_distrib x y z)
+end
 
 kit_rewrite ruleRingRealRightDistrib :
   pRealMul2 (pRealAdd2 (pvar 0) (pvar 1)) (pvar 2) ↦
@@ -938,9 +939,11 @@ kit_rewrite ruleRingToRealSub :
   pToReal (pIntSub (pvar 0) (pvar 1)) ↦ pRealSub (pToReal (pvar 0)) (pToReal (pvar 1))
   by rare_prep int2 0 a 1 b; exact dyn_mk_eq (RealField.ofInt_sub a b)
 
+public section
 kit_rewrite ruleRingToRealMul :
   pToReal (pIntMul2 (pvar 0) (pvar 1)) ↦ pRealMul2 (pToReal (pvar 0)) (pToReal (pvar 1))
   by rare_prep int2 0 a 1 b; exact dyn_mk_eq (RealField.ofInt_mul a b)
+end
 
 kit_rewrite ruleRingToRealNeg :
   pToReal (pIntNeg (pvar 0)) ↦ pRealNeg (pToReal (pvar 0))
@@ -962,10 +965,9 @@ kit_rewrite ruleRingBvAddLeftComm :
     pBvAdd2 (pvar 1) (pBvAdd2 (pvar 0) (pvar 2))
   by rare_prep bv3L w 1 y 2 z 0 x; exact dyn_mk_eq (bv_add_left_comm x y z)
 
-end
+
 
 @[expose] public section
-
 kit_rewrite ruleRingBvAddZeroRight :
   pBvAdd2 (pvar 0) (withBvWidth 0 0 (bvxZero (eReg 0))) ↦ pvar 0 with [gWidth 0 0]
   by
@@ -975,10 +977,9 @@ kit_rewrite ruleRingBvAddZeroRight :
     have eR := patDenotes_imp_evalSimplePat? (by decide) hR
     eval_pat_tree; rw [hx] at eL eR; rw [eval_bvxZero hnum hw hlim] at eL
     eval_pat_simp; rw [← eL, ← eR]; exact dyn_mk_eq (bvadd_zero_right x)
-
 end
 
-public section
+
 
 kit_rewrite ruleRingBvAddZeroLeft :
   pBvAdd2 (pbvlit 1 0) (pvar 0) ↦ pvar 0 with [gLitZero 1, gWidth 0 0]
@@ -1034,6 +1035,7 @@ kit_rewrite ruleRingBvNegAdd :
   pBvNeg (pBvAdd2 (pvar 0) (pvar 1)) ↦ pBvAdd2 (pBvNeg (pvar 0)) (pBvNeg (pvar 1))
   by rare_prep bv2 w 0 x 1 y; exact dyn_mk_eq (bv_neg_add x y)
 
+public section
 kit_rewrite ruleRingBvNegMulOnes :
   pBvNeg (pvar 0) ↦ pBvMul2 (withBvWidth 0 0 (bvxOnes (eReg 0))) (pvar 0) with [gWidth 0 0]
   by
@@ -1043,6 +1045,7 @@ kit_rewrite ruleRingBvNegMulOnes :
     have eR := patDenotes_imp_evalSimplePat? (by decide) hR
     eval_pat_tree; rw [hx] at eL eR; rw [eval_bvxOnes hnum hw hlim] at eR
     eval_pat_simp; rw [← eL, ← eR]; exact dyn_mk_eq (bv_neg_eq_allOnes_mul x)
+end
 
 kit_rewrite ruleRingBvMulComm :
   pBvMul2 (pvar 0) (pvar 1) ↦ pBvMul2 (pvar 1) (pvar 0)
@@ -1128,6 +1131,7 @@ kit_rewrite ruleRingBvCollectCoeff :
     pBvMul2 (pBvAdd2 (pvar 0) (pvar 1)) (pvar 2)
   by rare_prep bv3R w 0 a 1 b 2 m; exact dyn_mk_eq (bv_right_distrib a b m).symm
 
+public section
 kit_rewrite ruleRingBvAddDropZeroV :
   pBvAddV [plist 0, pbvlit 0 0, plist 1] true ↦
     pBvAddV [plist 0, plist 1] true with [gLitZero 0]
@@ -1136,6 +1140,7 @@ kit_rewrite ruleRingBvAddDropZeroV :
       (fun ht hg => sg_gLitZero_bv ht hg) fun as1 bs1 => by
         rw [bvVariadicFold_bvadd_append, bvVariadicFold_bvadd_cons,
             bvadd_zero_left, ← bvVariadicFold_bvadd_append]
+end
 
 kit_rewrite ruleRingBvMulDropOneV :
   pBvMulV [plist 0, pbvlit 0 0, plist 1] true ↦
@@ -1148,10 +1153,9 @@ kit_rewrite ruleRingBvMulDropOneV :
 
 /-! ### 3.4 `bv_poly_norm_eq` & `arith_poly_norm_rel` Scaling Rules (`22` Rules for Gate G2.5) -/
 
-end
+
 
 @[expose] public section
-
 kit_rewrite ruleRingBvPolyNormEq :
   [pEq (pBvMul2 (pbvlit 4 0) (pBvSub (pvar 0) (pvar 1)))
        (pBvMul2 (pbvlit 5 0) (pBvSub (pvar 2) (pvar 3)))] ⊢
@@ -1181,17 +1185,17 @@ kit_rewrite ruleRingBvPolyNormEq :
       try rw [castDynVal?_diff hneSort.symm] at eP
       kit_dsimp_at eP
       cases eP
-
 end
 
-public section
+
 
 kit_rewrite ruleRingIntPolyNormRelEqPosPos :
   [pEq (pIntMul2 (pnum 4) (pIntSub (pvar 0) (pvar 1)))
        (pIntMul2 (pnum 5) (pIntSub (pvar 2) (pvar 3)))] ⊢
     pEq (pvar 0) (pvar 1) ↦ pEq (pvar 2) (pvar 3) with [gLitPos 4, gLitPos 5]
   by
-    exact sound_int_poly_norm_rel rfl (· = ·) (by prove_ev_rel) fun h4 h5 hg4 hg5 hp =>
+    exact sound_int_poly_norm_rel rfl (· = ·)
+      (fun _ _ _ => by kit_dsimp_ops; try rfl) fun h4 h5 hg4 hg5 hp =>
       have hcx := sg_gLitPos_int h4 hg4; have hcy := sg_gLitPos_int h5 hg5
       int_poly_norm_rel_eq (by omega) (by omega) hp
 
@@ -1200,33 +1204,34 @@ kit_rewrite ruleRingIntPolyNormRelEqPosNeg :
        (pIntMul2 (pnum 5) (pIntSub (pvar 2) (pvar 3)))] ⊢
     pEq (pvar 0) (pvar 1) ↦ pEq (pvar 2) (pvar 3) with [gLitPos 4, gLitNeg 5]
   by
-    exact sound_int_poly_norm_rel rfl (· = ·) (by prove_ev_rel) fun h4 h5 hg4 hg5 hp =>
+    exact sound_int_poly_norm_rel rfl (· = ·)
+      (fun _ _ _ => by kit_dsimp_ops; try rfl) fun h4 h5 hg4 hg5 hp =>
       have hcx := sg_gLitPos_int h4 hg4; have hcy := sg_gLitNeg_int h5 hg5
       int_poly_norm_rel_eq (by omega) (by omega) hp
 
-end
+
 
 @[expose] public section
-
 kit_rewrite ruleRingIntPolyNormRelEqNegPos :
   [pEq (pIntMul2 (pnum 4) (pIntSub (pvar 0) (pvar 1)))
        (pIntMul2 (pnum 5) (pIntSub (pvar 2) (pvar 3)))] ⊢
     pEq (pvar 0) (pvar 1) ↦ pEq (pvar 2) (pvar 3) with [gLitNeg 4, gLitPos 5]
   by
-    exact sound_int_poly_norm_rel rfl (· = ·) (by prove_ev_rel) fun h4 h5 hg4 hg5 hp =>
+    exact sound_int_poly_norm_rel rfl (· = ·)
+      (fun _ _ _ => by kit_dsimp_ops; try rfl) fun h4 h5 hg4 hg5 hp =>
       have hcx := sg_gLitNeg_int h4 hg4; have hcy := sg_gLitPos_int h5 hg5
       int_poly_norm_rel_eq (by omega) (by omega) hp
-
 end
 
-public section
+
 
 kit_rewrite ruleRingIntPolyNormRelEqNegNeg :
   [pEq (pIntMul2 (pnum 4) (pIntSub (pvar 0) (pvar 1)))
        (pIntMul2 (pnum 5) (pIntSub (pvar 2) (pvar 3)))] ⊢
     pEq (pvar 0) (pvar 1) ↦ pEq (pvar 2) (pvar 3) with [gLitNeg 4, gLitNeg 5]
   by
-    exact sound_int_poly_norm_rel rfl (· = ·) (by prove_ev_rel) fun h4 h5 hg4 hg5 hp =>
+    exact sound_int_poly_norm_rel rfl (· = ·)
+      (fun _ _ _ => by kit_dsimp_ops; try rfl) fun h4 h5 hg4 hg5 hp =>
       have hcx := sg_gLitNeg_int h4 hg4; have hcy := sg_gLitNeg_int h5 hg5
       int_poly_norm_rel_eq (by omega) (by omega) hp
 
@@ -1235,23 +1240,28 @@ kit_rewrite ruleRingIntPolyNormRelLtPos :
        (pIntMul2 (pnum 5) (pIntSub (pvar 2) (pvar 3)))] ⊢
     pIntLt (pvar 0) (pvar 1) ↦ pIntLt (pvar 2) (pvar 3) with [gLitPos 4, gLitPos 5]
   by
-    exact sound_int_poly_norm_rel rfl Ops.Ints.intLt (by prove_ev_rel) fun h4 h5 hg4 hg5 hp =>
+    exact sound_int_poly_norm_rel rfl Ops.Ints.intLt
+      (fun _ _ _ => by kit_dsimp_ops; try rfl) fun h4 h5 hg4 hg5 hp =>
       int_poly_norm_rel_lt_pos (sg_gLitPos_int h4 hg4) (sg_gLitPos_int h5 hg5) hp
 
+public section
 kit_rewrite ruleRingIntPolyNormRelLtNeg :
   [pEq (pIntMul2 (pnum 4) (pIntSub (pvar 0) (pvar 1)))
        (pIntMul2 (pnum 5) (pIntSub (pvar 2) (pvar 3)))] ⊢
     pIntLt (pvar 0) (pvar 1) ↦ pIntLt (pvar 2) (pvar 3) with [gLitNeg 4, gLitNeg 5]
   by
-    exact sound_int_poly_norm_rel rfl Ops.Ints.intLt (by prove_ev_rel) fun h4 h5 hg4 hg5 hp =>
+    exact sound_int_poly_norm_rel rfl Ops.Ints.intLt
+      (fun _ _ _ => by kit_dsimp_ops; try rfl) fun h4 h5 hg4 hg5 hp =>
       int_poly_norm_rel_lt_neg (sg_gLitNeg_int h4 hg4) (sg_gLitNeg_int h5 hg5) hp
+end
 
 kit_rewrite ruleRingIntPolyNormRelLePos :
   [pEq (pIntMul2 (pnum 4) (pIntSub (pvar 0) (pvar 1)))
        (pIntMul2 (pnum 5) (pIntSub (pvar 2) (pvar 3)))] ⊢
     pIntLe (pvar 0) (pvar 1) ↦ pIntLe (pvar 2) (pvar 3) with [gLitPos 4, gLitPos 5]
   by
-    exact sound_int_poly_norm_rel rfl Ops.Ints.intLe (by prove_ev_rel) fun h4 h5 hg4 hg5 hp =>
+    exact sound_int_poly_norm_rel rfl Ops.Ints.intLe
+      (fun _ _ _ => by kit_dsimp_ops; try rfl) fun h4 h5 hg4 hg5 hp =>
       int_poly_norm_rel_le_pos (sg_gLitPos_int h4 hg4) (sg_gLitPos_int h5 hg5) hp
 
 kit_rewrite ruleRingIntPolyNormRelLeNeg :
@@ -1259,7 +1269,8 @@ kit_rewrite ruleRingIntPolyNormRelLeNeg :
        (pIntMul2 (pnum 5) (pIntSub (pvar 2) (pvar 3)))] ⊢
     pIntLe (pvar 0) (pvar 1) ↦ pIntLe (pvar 2) (pvar 3) with [gLitNeg 4, gLitNeg 5]
   by
-    exact sound_int_poly_norm_rel rfl Ops.Ints.intLe (by prove_ev_rel) fun h4 h5 hg4 hg5 hp =>
+    exact sound_int_poly_norm_rel rfl Ops.Ints.intLe
+      (fun _ _ _ => by kit_dsimp_ops; try rfl) fun h4 h5 hg4 hg5 hp =>
       int_poly_norm_rel_le_neg (sg_gLitNeg_int h4 hg4) (sg_gLitNeg_int h5 hg5) hp
 
 kit_rewrite ruleRingIntPolyNormRelGtPos :
@@ -1267,7 +1278,8 @@ kit_rewrite ruleRingIntPolyNormRelGtPos :
        (pIntMul2 (pnum 5) (pIntSub (pvar 2) (pvar 3)))] ⊢
     pIntGt (pvar 0) (pvar 1) ↦ pIntGt (pvar 2) (pvar 3) with [gLitPos 4, gLitPos 5]
   by
-    exact sound_int_poly_norm_rel rfl Ops.Ints.intGt (by prove_ev_rel) fun h4 h5 hg4 hg5 hp =>
+    exact sound_int_poly_norm_rel rfl Ops.Ints.intGt
+      (fun _ _ _ => by kit_dsimp_ops; try rfl) fun h4 h5 hg4 hg5 hp =>
       int_poly_norm_rel_lt_pos (sg_gLitPos_int h4 hg4) (sg_gLitPos_int h5 hg5)
         (int_swap_sub_eq hp)
 
@@ -1276,7 +1288,8 @@ kit_rewrite ruleRingIntPolyNormRelGtNeg :
        (pIntMul2 (pnum 5) (pIntSub (pvar 2) (pvar 3)))] ⊢
     pIntGt (pvar 0) (pvar 1) ↦ pIntGt (pvar 2) (pvar 3) with [gLitNeg 4, gLitNeg 5]
   by
-    exact sound_int_poly_norm_rel rfl Ops.Ints.intGt (by prove_ev_rel) fun h4 h5 hg4 hg5 hp =>
+    exact sound_int_poly_norm_rel rfl Ops.Ints.intGt
+      (fun _ _ _ => by kit_dsimp_ops; try rfl) fun h4 h5 hg4 hg5 hp =>
       int_poly_norm_rel_lt_neg (sg_gLitNeg_int h4 hg4) (sg_gLitNeg_int h5 hg5)
         (int_swap_sub_eq hp)
 
@@ -1285,7 +1298,8 @@ kit_rewrite ruleRingIntPolyNormRelGePos :
        (pIntMul2 (pnum 5) (pIntSub (pvar 2) (pvar 3)))] ⊢
     pIntGe (pvar 0) (pvar 1) ↦ pIntGe (pvar 2) (pvar 3) with [gLitPos 4, gLitPos 5]
   by
-    exact sound_int_poly_norm_rel rfl Ops.Ints.intGe (by prove_ev_rel) fun h4 h5 hg4 hg5 hp =>
+    exact sound_int_poly_norm_rel rfl Ops.Ints.intGe
+      (fun _ _ _ => by kit_dsimp_ops; try rfl) fun h4 h5 hg4 hg5 hp =>
       int_poly_norm_rel_le_pos (sg_gLitPos_int h4 hg4) (sg_gLitPos_int h5 hg5)
         (int_swap_sub_eq hp)
 
@@ -1294,7 +1308,8 @@ kit_rewrite ruleRingIntPolyNormRelGeNeg :
        (pIntMul2 (pnum 5) (pIntSub (pvar 2) (pvar 3)))] ⊢
     pIntGe (pvar 0) (pvar 1) ↦ pIntGe (pvar 2) (pvar 3) with [gLitNeg 4, gLitNeg 5]
   by
-    exact sound_int_poly_norm_rel rfl Ops.Ints.intGe (by prove_ev_rel) fun h4 h5 hg4 hg5 hp =>
+    exact sound_int_poly_norm_rel rfl Ops.Ints.intGe
+      (fun _ _ _ => by kit_dsimp_ops; try rfl) fun h4 h5 hg4 hg5 hp =>
       int_poly_norm_rel_le_neg (sg_gLitNeg_int h4 hg4) (sg_gLitNeg_int h5 hg5)
         (int_swap_sub_eq hp)
 
@@ -1329,7 +1344,8 @@ kit_rewrite ruleRingRealPolyNormRelLtPos :
   , pEq (pRealLt pRealZero (pvar 5)) pTrue ] ⊢
     pRealLt (pvar 0) (pvar 1) ↦ pRealLt (pvar 2) (pvar 3)
   by
-    exact sound_real_poly_norm_pos rfl Ops.Reals.realLt (by prove_ev_rel)
+    exact sound_real_poly_norm_pos rfl Ops.Reals.realLt
+      (fun _ _ _ => by kit_dsimp_ops; try rfl)
       fun hcx hcy hp => real_poly_norm_rel_lt_pos hcx hcy hp
 
 kit_rewrite ruleRingRealPolyNormRelLtNeg :
@@ -1339,7 +1355,8 @@ kit_rewrite ruleRingRealPolyNormRelLtNeg :
   , pEq (pRealLt (pvar 5) pRealZero) pTrue ] ⊢
     pRealLt (pvar 0) (pvar 1) ↦ pRealLt (pvar 2) (pvar 3)
   by
-    exact sound_real_poly_norm_neg rfl Ops.Reals.realLt (by prove_ev_rel)
+    exact sound_real_poly_norm_neg rfl Ops.Reals.realLt
+      (fun _ _ _ => by kit_dsimp_ops; try rfl)
       fun hcx hcy hp => real_poly_norm_rel_lt_neg hcx hcy hp
 
 kit_rewrite ruleRingRealPolyNormRelLePos :
@@ -1349,7 +1366,8 @@ kit_rewrite ruleRingRealPolyNormRelLePos :
   , pEq (pRealLt pRealZero (pvar 5)) pTrue ] ⊢
     pRealLe (pvar 0) (pvar 1) ↦ pRealLe (pvar 2) (pvar 3)
   by
-    exact sound_real_poly_norm_pos rfl Ops.Reals.realLe (by prove_ev_rel)
+    exact sound_real_poly_norm_pos rfl Ops.Reals.realLe
+      (fun _ _ _ => by kit_dsimp_ops; try rfl)
       fun hcx hcy hp => real_poly_norm_rel_le_pos hcx hcy hp
 
 kit_rewrite ruleRingRealPolyNormRelLeNeg :
@@ -1359,7 +1377,8 @@ kit_rewrite ruleRingRealPolyNormRelLeNeg :
   , pEq (pRealLt (pvar 5) pRealZero) pTrue ] ⊢
     pRealLe (pvar 0) (pvar 1) ↦ pRealLe (pvar 2) (pvar 3)
   by
-    exact sound_real_poly_norm_neg rfl Ops.Reals.realLe (by prove_ev_rel)
+    exact sound_real_poly_norm_neg rfl Ops.Reals.realLe
+      (fun _ _ _ => by kit_dsimp_ops; try rfl)
       fun hcx hcy hp => real_poly_norm_rel_le_neg hcx hcy hp
 
 kit_rewrite ruleRingRealPolyNormRelGtPos :
@@ -1369,7 +1388,8 @@ kit_rewrite ruleRingRealPolyNormRelGtPos :
   , pEq (pRealLt pRealZero (pvar 5)) pTrue ] ⊢
     pRealGt (pvar 0) (pvar 1) ↦ pRealGt (pvar 2) (pvar 3)
   by
-    exact sound_real_poly_norm_pos rfl Ops.Reals.realGt (by prove_ev_rel)
+    exact sound_real_poly_norm_pos rfl Ops.Reals.realGt
+      (fun _ _ _ => by kit_dsimp_ops; try rfl)
       fun hcx hcy hp => real_poly_norm_rel_lt_pos hcx hcy (real_swap_sub_eq hp)
 
 kit_rewrite ruleRingRealPolyNormRelGtNeg :
@@ -1379,7 +1399,8 @@ kit_rewrite ruleRingRealPolyNormRelGtNeg :
   , pEq (pRealLt (pvar 5) pRealZero) pTrue ] ⊢
     pRealGt (pvar 0) (pvar 1) ↦ pRealGt (pvar 2) (pvar 3)
   by
-    exact sound_real_poly_norm_neg rfl Ops.Reals.realGt (by prove_ev_rel)
+    exact sound_real_poly_norm_neg rfl Ops.Reals.realGt
+      (fun _ _ _ => by kit_dsimp_ops; try rfl)
       fun hcx hcy hp => real_poly_norm_rel_lt_neg hcx hcy (real_swap_sub_eq hp)
 
 kit_rewrite ruleRingRealPolyNormRelGePos :
@@ -1389,9 +1410,11 @@ kit_rewrite ruleRingRealPolyNormRelGePos :
   , pEq (pRealLt pRealZero (pvar 5)) pTrue ] ⊢
     pRealGe (pvar 0) (pvar 1) ↦ pRealGe (pvar 2) (pvar 3)
   by
-    exact sound_real_poly_norm_pos rfl Ops.Reals.realGe (by prove_ev_rel)
+    exact sound_real_poly_norm_pos rfl Ops.Reals.realGe
+      (fun _ _ _ => by kit_dsimp_ops; try rfl)
       fun hcx hcy hp => real_poly_norm_rel_le_pos hcx hcy (real_swap_sub_eq hp)
 
+public section
 kit_rewrite ruleRingRealPolyNormRelGeNeg :
   [ pEq (pRealMul2 (pvar 4) (pRealSub (pvar 0) (pvar 1)))
         (pRealMul2 (pvar 5) (pRealSub (pvar 2) (pvar 3)))
@@ -1399,11 +1422,14 @@ kit_rewrite ruleRingRealPolyNormRelGeNeg :
   , pEq (pRealLt (pvar 5) pRealZero) pTrue ] ⊢
     pRealGe (pvar 0) (pvar 1) ↦ pRealGe (pvar 2) (pvar 3)
   by
-    exact sound_real_poly_norm_neg rfl Ops.Reals.realGe (by prove_ev_rel)
+    exact sound_real_poly_norm_neg rfl Ops.Reals.realGe
+      (fun _ _ _ => by kit_dsimp_ops; try rfl)
       fun hcx hcy hp => real_poly_norm_rel_le_neg hcx hcy (real_swap_sub_eq hp)
+end
 
 /-! ## 4. Bundled Rule Lists & Deterministic `"CPCR"` ROM Packaging -/
 
+public section
 /-- Complete `Cpc.Rare.Lib.Ring` verified rule table (`111` verified `VerifiedRule`s). -/
 def ringVerifiedRules : List VerifiedRule :=
   [ toVerifiedRule ruleRingIntAddComm, toVerifiedRule ruleRingIntAddAssoc
@@ -1473,7 +1499,7 @@ theorem ringRom_encode_isSome : (encodeVerifiedRom ringVerifiedRules).isSome = t
 /-- Semantic ROM soundness (`SemRomSound`) for `ringRomBytes` (`<= std3`). -/
 theorem ringRom_sound : SemRomSound ringRomBytes :=
   encodeVerifiedRom_getD_sound ringRom_encode_isSome
-
 end
+
 
 end LeanQbe.T.Examples.Cpc.Rare.Lib.Ring

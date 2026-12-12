@@ -2391,6 +2391,59 @@ theorem rvc_illegal_traps (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32)
   · exact rvc_illegal_q2 dec0 pcpi0 curMq hi c hq hIll
   · exact absurd hq hC
 
+/-! ## 6. R96 Compressed-Register Regression Theorems (`picorv32.v` L950-1049) -/
+
+/-- **Illegal `C.SLLI` Regression (`decode_illegal_cslli_clears_regs`):**
+When `c[1:0] = 2#2`, `c[15:13] = 0#3`, and `c[12] = 1#1` (illegal `C.SLLI`, e.g. `rs2 = 20`),
+`picorv32.v:950-952,1042-1049` and silicon `picorv32_..._120..123` keep `decoded_rd/rs1/rs2 = 0`
+(so `cpuregs.raddr2 = 0`, NOT `20`, and `quanta_halt` is not asserted) and trap on `decodePipe2`. -/
+theorem decode_illegal_cslli_clears_regs (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32)
+    (hi c : BitVec 16) (hq : c.extractLsb' 0 2 = 2#2)
+    (hf3 : c.extractLsb' 13 3 = 0#3) (hb12 : c.extractLsb' 12 1 = 1#1) :
+    let s1 := decodeStage1Live (hi ++ c)
+    let out := decodePipe2 dec0 pcpi0 curMq (hi ++ c)
+    s1.decoded_rd = 0#5 ∧ s1.decoded_rs1 = 0#5 ∧ s1.decoded_rs2 = 0#5 ∧
+    s1.is_alu_reg_imm = 0#1 ∧ s1.compressed_instr = 1#1 ∧
+    out.dec.decoded_rs2 = 0#5 ∧ instrTrapLive out.dec = 1#1 := by
+  have hs1 : decodeStage1Live (hi ++ c) =
+      { instr_lui := 0#1, instr_auipc := 0#1, instr_jal := 0#1, instr_jalr := 0#1
+        is_beq_bne_blt_bge_bltu_bgeu := 0#1, is_lb_lh_lw_lbu_lhu := 0#1, is_sb_sh_sw := 0#1
+        is_alu_reg_imm := 0#1, is_alu_reg_reg := 0#1
+        decoded_imm_j_hi :=
+          (c.extractLsb' 12 1 ++ (c.extractLsb' 8 1 ++ (c.extractLsb' 9 2 ++
+           (c.extractLsb' 6 1 ++ (c.extractLsb' 7 1 ++ (c.extractLsb' 2 1 ++
+           (c.extractLsb' 11 1 ++ c.extractLsb' 3 3))))))).signExtend 31
+        decoded_rd := 0#5, decoded_rs1 := 0#5, decoded_rs2 := 0#5, compressed_instr := 1#1 } := by
+    rw [stage1_q2 hi c hq, hf3, hb12]; rfl
+  have hIll : Kraken.RISCV.rvcLegal c = false := by
+    unfold Kraken.RISCV.rvcLegal
+    rw [hq, hf3, show c.getLsbD 12 = true by rw [← c_b12_bne, hb12]; rfl]; rfl
+  have hTr := (rvc_illegal_traps dec0 pcpi0 curMq hi c (by rw [hq]; decide) hIll).1
+  have hRs2 : (decodePipe2 dec0 pcpi0 curMq (hi ++ c)).dec.decoded_rs2 = 0#5 := by
+    have h2 := (decodePipe2_eq dec0 pcpi0 curMq (hi ++ c)).2.2.2.1
+    rw [hs1] at h2; exact h2
+  dsimp only; rw [hs1]
+  exact ⟨rfl, rfl, rfl, rfl, rfl, hRs2, hTr⟩
+
+/-- **Legal `C.SLLI` Phantom-`rs2` Regression (`decode_legal_cslli_phantom_rs2`):**
+When `c[12] = 0#1` (legal `C.SLLI`), `decodeStage1Live` drives `decoded_rs2 = c[6:2]` (E2). -/
+theorem decode_legal_cslli_phantom_rs2 (hi c : BitVec 16) (hq : c.extractLsb' 0 2 = 2#2)
+    (hf3 : c.extractLsb' 13 3 = 0#3) (hb12 : c.extractLsb' 12 1 = 0#1) :
+    let s1 := decodeStage1Live (hi ++ c)
+    s1.is_alu_reg_imm = 1#1 ∧ s1.decoded_rd = c.extractLsb' 7 5 ∧
+    s1.decoded_rs1 = c.extractLsb' 7 5 ∧ s1.decoded_rs2 = c.extractLsb' 2 5 := by
+  dsimp only; rw [stage1_q2 hi c hq, hf3, hb12]; exact ⟨rfl, rfl, rfl, rfl⟩
+
+/-- **Illegal `C.ADDI4SPN` Ungated-Register Regression (`decode_illegal_caddi4spn_sets_regs`):**
+When `c[1:0] = 0#2`, `c[15:13] = 0#3`, `c[12:5] = 0#8`, `picorv32.v:960-964` and silicon clear
+`is_alu_reg_imm = 0` (trapping) while setting `decoded_rs1 = 2` and `decoded_rd = 8 + c[4:2]`. -/
+theorem decode_illegal_caddi4spn_sets_regs (hi c : BitVec 16) (hq : c.extractLsb' 0 2 = 0#2)
+    (hf3 : c.extractLsb' 13 3 = 0#3) (hz : c.extractLsb' 5 8 = 0#8) :
+    let s1 := decodeStage1Live (hi ++ c)
+    s1.is_alu_reg_imm = 0#1 ∧ s1.decoded_rs1 = 2#5 ∧
+    s1.decoded_rd = 1#2 ++ c.extractLsb' 2 3 ∧ s1.decoded_rs2 = 0#5 := by
+  dsimp only; rw [stage1_q0 hi c hq, hf3, hz]; exact ⟨rfl, rfl, rfl, rfl⟩
+
 end
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.RvcProofs

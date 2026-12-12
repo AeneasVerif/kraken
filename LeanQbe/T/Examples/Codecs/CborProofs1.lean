@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Codecs.Spec
 public import LeanQbe.T.Examples.Codecs.CborSpec
 public import LeanQbe.T.Examples.Codecs.CborProgram
+public import LeanQbe.T.Examples.Codecs.ProofsUtf8
 public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.WP
 public import LeanQbe.T.Logic.CanonicalEnv
@@ -33,6 +34,7 @@ round-trip soundness.
 set_option autoImplicit false
 set_option linter.unusedVariables true
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Codecs
 
@@ -95,20 +97,8 @@ def cborDecodeHeadSpec : Spec [i64, i64, i64] [i64] :=
            outBs'.take 16 = bytesOf (t := i64) [BitVec.ofNat 64 mt, BitVec.ofNat 64 val]
        | none => rc = 0xffffffffffffffff#64 ∧ outBs' = outBs) →
       (bytes srcPtr src ⋆ bytes outPtr outBs' ⋆ R) m' → Q (rc, ()) m'
-/-- `cbor_utf8_step(state, b)` spec. -/
-def cborUtf8StepSpec : Spec [i64, i64] [i64] :=
-  fun (st, b, ()) m Q _ => st.toNat < 9 ∧ b.toNat < 256 ∧
-    Q (BitVec.ofNat 64 (utf8DfaStep st.toNat (utf8ByteClass (UInt8.ofNat b.toNat))), ()) m
-/-- `cbor_utf8_range(buf, off, len)` spec. -/
-def cborUtf8RangeSpec : Spec [i64, i64, i64] [i64] :=
-  fun (bufPtr, off, len, ()) m Q _ => ∃ (bs : List UInt8) (R : Mem 64 → Prop),
-    off.toNat + len.toNat ≤ bs.length ∧ bs.length ≤ 2 ^ 64 ∧ (bytes bufPtr bs ⋆ R) m ∧
-    Q (if validUtf8 (sliceRange bs off.toNat (off.toNat + len.toNat)) then 1#64 else 0#64, ()) m
-/-- `cbor_utf8_ok(buf, len)` spec. -/
-def cborUtf8OkSpec : Spec [i64, i64] [i64] :=
-  fun (bufPtr, len, ()) m Q _ => ∃ (bs : List UInt8) (R : Mem 64 → Prop),
-    len.toNat ≤ bs.length ∧ bs.length ≤ 2 ^ 64 ∧ (bytes bufPtr bs ⋆ R) m ∧
-    Q (if validUtf8 (bs.take len.toNat) then 1#64 else 0#64, ()) m
+/-- `cbor_utf8_range(buf, off, len)` spec (reusing unified `utf8RangeSpec`). -/
+abbrev cborUtf8RangeSpec : Spec [i64, i64, i64] [i64] := utf8RangeSpec
 /-- `cbor_encode_bytes(src, src_len, dst, dst_cap, is_text)` spec. -/
 def cborEncodeBytesSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
   fun (srcPtr, srcLen, dstPtr, dstCap, isText, ()) m Q _ =>
@@ -385,23 +375,6 @@ theorem cborFloatOk_wp (Γ : Env) (h16 : Γ.Has "cbor_f16_ok" cborF16OkSpec)
     · tactic =>
         have h1 := (by grind : ai ≠ 25#64); have h2 := (by grind : ai ≠ 26#64)
         have h3 := (by grind : ai ≠ 27#64); simpa [h1, h2, h3] using hQ
-
-theorem cborUtf8Step_wp (Γ : Env) :
-    ∀ xs m Q X, cborUtf8StepSpec xs m Q X → Func.wp Γ cbor_utf8_step_body xs m Q X := by
-  rintro ⟨st, b, ⟨⟩⟩ mem Q X ⟨hst, hb, hQ⟩; unfold Func.wp cbor_utf8_step_body
-  sym =>
-    fsteps_nogrp
-    tactic =>
-      have hsEq : st = BitVec.ofNat 64 st.toNat := by simp
-      have hc0 : c0Utf8ByteClass b = BitVec.ofNat 64 (utf8ByteClass (UInt8.ofNat b.toNat)) := by
-        simpa [Nat.mod_eq_of_lt hb] using c0Utf8ByteClass_eq (UInt8.ofNat b.toNat)
-      have hcl : (c0Utf8ByteClass b).toNat < 12 := by
-        rw [hc0, BitVec.toNat_ofNat,
-          Nat.mod_eq_of_lt (Nat.lt_trans (utf8ByteClass_lt _) (by decide))]
-        exact utf8ByteClass_lt _
-      have hd0 := c0Utf8DfaStep_eq hst (utf8ByteClass_lt (UInt8.ofNat b.toNat))
-      rw [← hsEq, ← hc0] at hd0; change Q (c0StepRaw st (c0ByteClsRaw b), ()) mem
-      rw [c0ByteClsRaw_eq b hb, c0StepRaw_eq hst hcl, hd0]; exact hQ
 
 private theorem u8_setWidth_and255_toBytes (x : BitVec 64) :
     Int.toBytes 1 (BitVec.setWidth 8 (x &&& 255#64)).toInt = [UInt8.ofNat x.toNat] := by
@@ -964,98 +937,6 @@ theorem cborDecodeHead_wp (Γ : Env) (hExtLen : Γ.Has "cbor_ext_len" cborExtLen
                             rw [ite_eq_right hn1, ite_eq_right h7false, ite_eq_left hle27,
                               ite_eq_right (Nat.not_lt.mpr hge), ite_eq_right hc]
                           rw [hsome]; exact ⟨hrc, htake⟩) (by framecalc using hm1)
-
-private theorem cborUtf8_sink_false {bs : List UInt8} {st off i len : BitVec 64}
-    (hiLt : i.toNat < len.toNat) (hlen : off.toNat + len.toNat ≤ bs.length)
-    (hofi : (off + i).toNat = off.toNat + i.toNat)
-    (hstep9 : (BitVec.ofNat 64 (utf8DfaStep st.toNat
-      (utf8ByteClass (bs[off.toNat + i.toNat]'(by omega))))).toNat =
-      utf8DfaStep st.toNat (utf8ByteClass (bs[off.toNat + i.toNat]'(by omega))))
-    (hrun : st.toNat = utf8DfaRun 0 (sliceRange bs off.toNat (off.toNat + i.toNat)))
-    (hc : BitVec.ofNat 64 (utf8DfaStep st.toNat (utf8ByteClass (UInt8.ofNat
-      ((bs[(off + i).toNat]'(by rw [hofi]; omega)).toBitVec.toNat % 2 ^ 64)))) = 1#64) :
-    validUtf8 (sliceRange bs off.toNat (off.toNat + len.toNat)) = false := by
-  have hidx : off.toNat + i.toNat < bs.length := by omega
-  have hu2
-    : UInt8.ofNat ((bs[(off + i).toNat]'(by rw [hofi]; exact hidx)).toBitVec.toNat % 2 ^ 64) =
-      bs[off.toNat + i.toNat]'hidx := by
-    apply UInt8.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
-    have := (bs[(off + i).toNat]'(by rw [hofi]; exact hidx)).toNat_lt
-    simp [hofi]
-  rw [hu2] at hc
-  have h1nat : utf8DfaStep st.toNat (utf8ByteClass (bs[off.toNat + i.toNat]'hidx)) = 1 := by
-    have := congrArg BitVec.toNat hc; rwa [hstep9] at this
-  have hrun1 : utf8DfaRun 0 (sliceRange bs off.toNat (off.toNat + (i.toNat + 1))) = 1 := by
-    rw [sliceRange_succ bs off.toNat i.toNat hidx, utf8DfaRun_append, ← hrun]; exact h1nat
-  rw [← validUtf8Dfa_eq_validUtf8, validUtf8Dfa,
-    sliceRange_split bs off.toNat (off.toNat + (i.toNat + 1)) (off.toNat + len.toNat)
-      (by omega) (by omega), utf8DfaRun_append, hrun1, utf8DfaRun_sink]; simp
-
-theorem cborUtf8Range_wp (Γ : Env) (hStep : Γ.Has "cbor_utf8_step" cborUtf8StepSpec) :
-    ∀ xs m Q X, cborUtf8RangeSpec xs m Q X → Func.wp Γ cbor_utf8_range_body xs m Q X := by
-  rintro ⟨bufPtr, off, len, ⟨⟩⟩ mem Q X ⟨bs, R, hlen, hfit, hm, hQ⟩
-  unfold Func.wp cbor_utf8_range_body
-  sym =>
-    fsteps_nogrp
-    tactic =>
-      refine wp_loop_inv (ts := [i64, i64]) (fun (st, i, ()) m => m = mem ∧ i.toNat ≤ len.toNat ∧
-        st.toNat < 9 ∧ st.toNat = utf8DfaRun 0 (sliceRange bs off.toNat (off.toNat + i.toNat)))
-        (fun (_, i, ()) _ => len.toNat - i.toNat)
-        (fun _ _ => by sym => fsteps; tactic =>
-          exact ⟨rfl, Nat.zero_le _, by decide, by simp [sliceRange_self_empty, utf8DfaRun]⟩)
-        (fun _ ⟨st, i, ⟨⟩⟩ m hi _ => by
-          rcases hi with ⟨rfl, hiLe, hst, hrun⟩; dsimp only
-          sym =>
-            fsteps_nogrp
-            · tactic =>
-                have hiLt : i.toNat < len.toNat := hc
-                have hidx : off.toNat + i.toNat < bs.length := by omega
-                have hofi : (off + i).toNat = off.toNat + i.toNat := bv64_add_mod_lt (by omega)
-                have hi1 : (i + 1#64).toNat = i.toNat + 1 :=
-                  bv64_add_mod_lt (by have := len.isLt; change i.toNat + 1 < 2 ^ 64; omega)
-                have hb : ∀ ld : BitVec 8, (BitVec.setWidth 64 ld).toNat < 256 :=
-                  bv64_setWidth8_lt256
-                have hu : UInt8.ofNat (BitVec.setWidth 64 bs[(off + i).toNat].toBitVec).toNat =
-                    bs[off.toNat + i.toNat]'hidx := by rw [u8_ofNat_bv64_setWidth]; simp [hofi]
-                have hlt9 := utf8DfaStep_lt hst (utf8ByteClass_lt (bs[off.toNat + i.toNat]'hidx))
-                have hstep9 : (BitVec.ofNat 64 (utf8DfaStep st.toNat
-                    (utf8ByteClass (bs[off.toNat + i.toNat]'hidx)))).toNat =
-                    utf8DfaStep st.toNat (utf8ByteClass (bs[off.toNat + i.toNat]'hidx)) :=
-                  Nat.mod_eq_of_lt (Nat.lt_trans hlt9 (by decide))
-                sym =>
-                  fcall hStep; fsteps
-                  · tactic =>
-                      dsimp +zetaDelta only at hc
-                      have h1 := FC.ofInt_ofBytes_take1 bs (off + i).toNat
-                        (by rw [hofi]; exact hidx)
-                      rw [h1] at hc
-                      simpa [cborUtf8_sink_false hiLt hlen hofi hstep9 hrun hc] using hQ
-                  · tactic => rw [hi1]; omega
-                  · tactic =>
-                      dsimp +zetaDelta only
-                      rw [FC.ofInt_ofBytes_take1 bs (off + i).toNat (by rw [hofi]; exact hidx), hu]
-                      refine ⟨rfl, by rw [hi1]; omega, by rw [hstep9]; exact hlt9, ?_⟩
-                      rw [hi1, hstep9, sliceRange_succ bs off.toNat i.toNat hidx,
-                        utf8DfaRun_append, ← hrun]; rfl
-            · tactic =>
-                have hiEq : i.toNat = len.toNat := by grind
-                rw [hiEq] at hrun; rw [← validUtf8Dfa_eq_validUtf8, validUtf8Dfa] at hQ
-                have h0 : utf8DfaRun 0 (sliceRange bs off.toNat (off.toNat + len.toNat)) = 0 := by
-                  rw [← hrun, (by assumption : st = 0#64)]; rfl
-                simpa [h0] using hQ
-            · tactic =>
-                have hiEq : i.toNat = len.toNat := by grind
-                rw [hiEq] at hrun; rw [← validUtf8Dfa_eq_validUtf8, validUtf8Dfa] at hQ
-                have hne0 : utf8DfaRun 0 (sliceRange bs off.toNat (off.toNat + len.toNat)) ≠ 0 := by
-                  rw [← hrun]; intro h; apply (by assumption : st ≠ 0#64)
-                  exact BitVec.eq_of_toNat_eq (by simp [h])
-                simpa [hne0] using hQ)
-
-theorem cborUtf8Ok_wp (Γ : Env) (hRange : Γ.Has "cbor_utf8_range" cborUtf8RangeSpec) :
-    ∀ xs m Q X, cborUtf8OkSpec xs m Q X → Func.wp Γ cbor_utf8_ok_body xs m Q X := by
-  rintro ⟨bufPtr, len, ⟨⟩⟩ mem Q X ⟨bs, R, hlen, hfit, hm, hQ⟩
-  unfold Func.wp cbor_utf8_ok_body
-  sym => fsteps_nogrp; fcall hRange; fsteps_nogrp; tactic => simpa [sliceRange] using hQ
 
 theorem cborBytesCopy_wp (Γ : Env) (hUtf8 : Γ.Has "cbor_utf8_range" cborUtf8RangeSpec)
     (hCopy : Γ.Has "cbor_copy_range" cborCopyRangeSpec) :

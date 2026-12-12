@@ -12,8 +12,11 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Types
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Adapter
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Register
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Crossbar
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarRdConservation
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarWrConservation
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Cdc
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Filter
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaCrossbarNoEco13
 
 /-!
 # Baochip-1x BIO Layer L4: End-to-End BDMA Security & Address-Filter Isolation
@@ -41,8 +44,10 @@ datapath (`bio_bdma.sv:1076-1480`):
    while `sfr_config[7] = 0` is unconditionally redirected to `gutter`, regardless of all 4 ranges.
 3. **ECO #13 R-slice backpressure condition (`qAxilRegRdS`):** `picorv32_axi_adapter` drives
    `rready = mem_valid && (mem_wstrb == 0#4)`, holding `rready = 1` throughout every active native
-   read transaction (discharging ECO #13 while any read response can arrive); `qCrossbar`'s
-   all-trace 1:1 request-response credit conservation theorem applies whenever `s.rready = 1`.
+   read transaction (discharging ECO #13 while any read response can arrive) and dropping `rready`
+   to `0` on idle/write cycles and after DMA release. All crossbar `DECERR`, 1:1 conservation, and
+   R95 P0-10/P0-11 single-outstanding immunity theorems use the realizable `noEco13Crossbar`
+   predicate (`out.s.r.valid = 1#1 → s.rready = 1#1`), NOT the unrealizable `∀ k, s.rready = 1#1`.
 
 All headlines depend solely on `propext`, `Classical.choice`, `Quot.sound` (`<= std3`).
 -/
@@ -62,13 +67,17 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Types
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Adapter
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Register
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarAddr
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Crossbar
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarRd
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarWr
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarRdConservation
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarWrConservation
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Cdc
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CdcRd
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CdcWr
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Filter
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaCrossbarNoEco13
 
 public section
 
@@ -236,7 +245,10 @@ Every block is stepped through its verified `QSeqModule` / `QCombModule` definit
   let xbarRes := qCrossbar.stepFn st.xbar.toQ xbarIn.toQ
   let xbarOut := CrossbarOut.ofQ xbarRes.2
   let xbarNext :=
-    if inp.tick_aclk = 1#1 ∨ inp.reset_n = 0#1 then CrossbarState.ofQ xbarRes.1 else st.xbar
+    if inp.tick_aclk = 1#1 then CrossbarState.ofQ xbarRes.1
+    else if inp.reset_n = 0#1 then
+      CrossbarState.ofQ (crossbarAsyncRst (.const st.xbar.toQ)).interp
+    else st.xbar
   let adapterIn : PicoAxilAdapterIn :=
     { resetn          := inp.reset_n
     , mem_axi_awready := xbarOut.s.awready
@@ -283,6 +295,86 @@ Every block is stepped through its verified `QSeqModule` / `QCombModule` definit
 /-- Cycle-`t` outputs of the composed BIO BDMA subsystem. -/
 @[expose] def bdmaSysOutAt (s0 : BdmaSysState) (tr : Nat → BdmaSysIn) (t : Nat) : BdmaSysOut :=
   (stepBdmaSys (bdmaSysStateAt s0 tr t) (tr t)).2
+
+/-- Exact `CrossbarIn` stream driven into `qCrossbar` at cycle `k` of `stepBdmaSys`. -/
+@[expose] def xbarInAt (s0 : BdmaSysState) (tr : Nat → BdmaSysIn) (k : Nat) : CrossbarIn :=
+  let st := bdmaSysStateAt s0 tr k
+  let inp := tr k
+  let arbIn : DmaArbIn :=
+    { reset_n := inp.reset_n, mem_valid := inp.mem_valid, mem_ready := inp.mem_ready,
+      ext_addr := inp.ext_addr, mem_instr := inp.mem_instr, mem_addr := inp.mem_addr,
+      mem_wdata := inp.mem_wdata, mem_wstrb := inp.mem_wstrb,
+      dma_ready := st.adapter.mem_ready_reg }
+  let arbOut := DmaArbOut.ofQ (qDmaArbGlue.stepFn st.arb.toQ arbIn.toQ).2
+  let memReq : PicoMemReq :=
+    { mem_valid := arbOut.adapter_mem_valid, mem_instr := arbOut.adapter_mem_instr,
+      mem_addr := arbOut.adapter_mem_addr, mem_wdata := arbOut.adapter_mem_wdata,
+      mem_wstrb := arbOut.adapter_mem_wstrb }
+  let probeIn : PicoAxilAdapterIn :=
+    { resetn := inp.reset_n, mem_axi_awready := 0#1, mem_axi_wready := 0#1,
+      mem_axi_bvalid := 0#1, mem_axi_arready := 0#1, mem_axi_rvalid := 0#1,
+      mem_axi_rdata := 0#32, mem := memReq }
+  { rst := BitVec.ofBool (inp.reset_n == 0#1)
+  , s   := (PicoAxilAdapterOut.ofQ (qPicoAxilAdapter.stepFn st.adapter.toQ probeIn.toQ).2).axi
+  , m0  := (cdcOut st.periCdc).s
+  , m1  := (cdcOut st.memCdc).s }
+
+/-- Exact `AxilCdcIn` stream driven into `mem_cdc` at cycle `k` of `stepBdmaSys`. -/
+@[expose] def memCdcInAt (s0 : BdmaSysState) (tr : Nat → BdmaSysIn) (k : Nat) : AxilCdcIn :=
+  let inp := tr k
+  let out := bdmaSysOutAt s0 tr k
+  let rstHi := BitVec.ofBool (inp.reset_n == 0#1)
+  { ticks   := { tick_s_clk := inp.tick_aclk, tick_m_clk := inp.tick_hclk }
+  , clkmode := out.sfrOut.clockingMode
+  , s       := { s_rst := rstHi, s := out.xbarOut.m1 }
+  , m       := { m_rst := rstHi, m := out.memFilterOut.s } }
+
+/-- Exact `AxilCdcIn` stream driven into `peri_cdc` at cycle `k` of `stepBdmaSys`. -/
+@[expose] def periCdcInAt (s0 : BdmaSysState) (tr : Nat → BdmaSysIn) (k : Nat) : AxilCdcIn :=
+  let inp := tr k
+  let out := bdmaSysOutAt s0 tr k
+  let rstHi := BitVec.ofBool (inp.reset_n == 0#1)
+  { ticks   := { tick_s_clk := inp.tick_aclk, tick_m_clk := inp.tick_hclk }
+  , clkmode := out.sfrOut.clockingMode
+  , s       := { s_rst := rstHi, s := out.xbarOut.m0 }
+  , m       := { m_rst := rstHi, m := out.periFilterOut.s } }
+
+private theorem bdmaSysStateAt_xbar (s0 : BdmaSysState) (tr : Nat → BdmaSysIn)
+    (hXbar0 : s0.xbar = crossbarResetState) (hTickA : ∀ k, (tr k).tick_aclk = 1#1) (k : Nat) :
+    (bdmaSysStateAt s0 tr k).xbar.toQ =
+      qCrossbar.stateAt crossbarResetState.toQ (fun i => (xbarInAt s0 tr i).toQ) k := by
+  induction k with
+  | zero => simp only [bdmaSysStateAt, QSeqModule.stateAt, hXbar0]
+  | succ m ih =>
+    simp only [bdmaSysStateAt, QSeqModule.stateAt, stepBdmaSys, hTickA m, ↓reduceIte,
+      CrossbarState.toQ_ofQ]
+    rw [← ih]; rfl
+
+/-- Exact projection from `bdmaSysOutAt` to `qCrossbar.outAt` when `s0.xbar = crossbarResetState`
+and `tick_aclk = 1#1` on every cycle. -/
+theorem bdmaSysOutAt_xbar (s0 : BdmaSysState) (tr : Nat → BdmaSysIn)
+    (hXbar0 : s0.xbar = crossbarResetState) (hTickA : ∀ k, (tr k).tick_aclk = 1#1) (t : Nat) :
+    (bdmaSysOutAt s0 tr t).xbarOut =
+      CrossbarOut.ofQ
+        (qCrossbar.outAt crossbarResetState.toQ (fun i => (xbarInAt s0 tr i).toQ) t) := by
+  simp only [bdmaSysOutAt, stepBdmaSys, QSeqModule.outAt]
+  rw [← bdmaSysStateAt_xbar s0 tr hXbar0 hTickA t]; rfl
+
+private theorem bdmaSysStateAt_memCdc (s0 : BdmaSysState) (tr : Nat → BdmaSysIn) (k : Nat) :
+    (bdmaSysStateAt s0 tr k).memCdc = cdcStateAt s0.memCdc (memCdcInAt s0 tr) k := by
+  induction k with
+  | zero => rfl
+  | succ m ih =>
+    dsimp only [bdmaSysStateAt, cdcStateAt, stepBdmaSys, memCdcInAt, bdmaSysOutAt]
+    rw [← ih]
+
+private theorem bdmaSysStateAt_periCdc (s0 : BdmaSysState) (tr : Nat → BdmaSysIn) (k : Nat) :
+    (bdmaSysStateAt s0 tr k).periCdc = cdcStateAt s0.periCdc (periCdcInAt s0 tr) k := by
+  induction k with
+  | zero => rfl
+  | succ m ih =>
+    dsimp only [bdmaSysStateAt, cdcStateAt, stepBdmaSys, periCdcInAt, bdmaSysOutAt]
+    rw [← ih]
 
 /-- Exact BDMA subsystem flop-budget accounting (`2,909` FF across S5 + S6a + S6b + S8) and
 well-formedness certificates for every composed Quartz module. -/
@@ -370,82 +462,53 @@ theorem bdma_end_to_end_protected_exclusion
   exact ⟨hmIso.1, hmIso.2, hpIso.1, hpIso.2, hmExcl.1, hmExcl.2, hpExcl.1, hpExcl.2⟩
 
 /-- **Crossbar Window Isolation & Out-of-Window `DECERR` on the Composed BDMA Path (`<= std3`):**
-Composes `qCrossbar_bdma_isolation_trace` and `qCrossbar_unmapped_decerr_trace` on the `aclk`
-crossbar input stream `xbarTr` driven by `stepBdmaSys` (starting from `s0.xbar = crossbarResetState`
-with `tick_aclk = 1#1` on every cycle):
-1. Whenever the adapter's AXI requests are AXI4-Lite-stable (`axilCrossbarAddrStable`), every valid
-   request routed to `peri_cdc` (`m0`) lies strictly in `0x4000_0000/29` (`inPeriWindow`) and every
-   valid request routed to `mem_cdc` (`m1`) lies strictly in `0x6000_0000/29` (`inMemWindow`).
-2. Whenever every valid core address presented to the crossbar lies outside both windows
-   (`inAnyWindow = false`) and `s.rready = 1#1`, NEITHER `peri_cdc` (`m0`) NOR `mem_cdc` (`m1`)
-   ever receives a valid AR/AW/W beat, and every response returned to `prv_axil` carries
-   `axilRespDecerr` (`2'b11`, with `rdata = 0#32` on reads). -/
+Composes `qCrossbar_bdma_isolation_trace` and `qCrossbar_unmapped_decerr_trace_noEco13` on the
+`aclk` crossbar input stream `xbarInAt s0 tr` driven by `stepBdmaSys`:
+1. **Window isolation:** whenever `xbarInAt s0 tr` is AXI4-Lite-stable, every valid request routed
+   to `peri_cdc` (`m0`) lies strictly in `0x4000_0000/29` (`inPeriWindow`) and every valid request
+   routed to `mem_cdc` (`m1`) lies strictly in `0x6000_0000/29` (`inMemWindow`).
+2. **Unconditional write `DECERR`:** whenever every valid write address lies outside both windows
+   (with ZERO `rready`/`bready` hypothesis!), neither `m0` nor `m1` ever receives a valid AW/W
+   beat, and every write response `s.b` carries `axilRespDecerr` (`2'b11`).
+3. **Read `DECERR` under realizable `noEco13`:** whenever every valid read address lies outside
+   both windows and `s.r.valid = 1#1 → s.rready = 1#1` (allowing `s.rready = 0#1` on idle, write,
+   and post-release cycles, as driven by `qPicoAxilAdapter`), neither `m0` nor `m1` ever receives
+   a valid AR beat, and every read response `s.r` carries `axilRespDecerr` with `rdata = 0#32`. -/
 theorem bdma_crossbar_window_and_decerr_trace
     (s0 : BdmaSysState) (tr : Nat → BdmaSysIn)
     (hXbar0 : s0.xbar = crossbarResetState)
     (hTickA : ∀ k, (tr k).tick_aclk = 1#1) :
-    let xbarInAt (k : Nat) : CrossbarIn :=
-      let st := bdmaSysStateAt s0 tr k
-      let inp := tr k
-      let arbIn : DmaArbIn :=
-        { reset_n := inp.reset_n, mem_valid := inp.mem_valid, mem_ready := inp.mem_ready,
-          ext_addr := inp.ext_addr, mem_instr := inp.mem_instr, mem_addr := inp.mem_addr,
-          mem_wdata := inp.mem_wdata, mem_wstrb := inp.mem_wstrb,
-          dma_ready := st.adapter.mem_ready_reg }
-      let arbOut := DmaArbOut.ofQ (qDmaArbGlue.stepFn st.arb.toQ arbIn.toQ).2
-      let memReq : PicoMemReq :=
-        { mem_valid := arbOut.adapter_mem_valid, mem_instr := arbOut.adapter_mem_instr,
-          mem_addr := arbOut.adapter_mem_addr, mem_wdata := arbOut.adapter_mem_wdata,
-          mem_wstrb := arbOut.adapter_mem_wstrb }
-      let probeIn : PicoAxilAdapterIn :=
-        { resetn := inp.reset_n, mem_axi_awready := 0#1, mem_axi_wready := 0#1,
-          mem_axi_bvalid := 0#1, mem_axi_arready := 0#1, mem_axi_rvalid := 0#1,
-          mem_axi_rdata := 0#32, mem := memReq }
-      { rst := BitVec.ofBool (inp.reset_n == 0#1)
-      , s   := (PicoAxilAdapterOut.ofQ (qPicoAxilAdapter.stepFn st.adapter.toQ probeIn.toQ).2).axi
-      , m0  := (cdcOut st.periCdc).s
-      , m1  := (cdcOut st.memCdc).s }
-    (axilCrossbarAddrStable crossbarResetState xbarInAt → ∀ t,
+    (axilCrossbarAddrStable crossbarResetState (xbarInAt s0 tr) → ∀ t,
       let out := (bdmaSysOutAt s0 tr t).xbarOut
       (out.m0.ar.valid = 1#1 → inPeriWindow out.m0.ar.addr = true) ∧
       (out.m1.ar.valid = 1#1 → inMemWindow out.m1.ar.addr = true) ∧
       (out.m0.aw.valid = 1#1 → inPeriWindow out.m0.aw.addr = true) ∧
       (out.m1.aw.valid = 1#1 → inMemWindow out.m1.aw.addr = true)) ∧
-    ((∀ k, (xbarInAt k).s.ar.valid = 1#1 → inAnyWindow (xbarInAt k).s.ar.addr = false) →
-     (∀ k, (xbarInAt k).s.aw.valid = 1#1 → inAnyWindow (xbarInAt k).s.aw.addr = false) →
-     (∀ k, (xbarInAt k).s.rready = 1#1) →
+    ((∀ k, (xbarInAt s0 tr k).s.aw.valid = 1#1 →
+        inAnyWindow (xbarInAt s0 tr k).s.aw.addr = false) →
+     ∀ t,
+      let out := (bdmaSysOutAt s0 tr t).xbarOut
+      out.m0.aw.valid = 0#1 ∧ out.m0.w.valid = 0#1 ∧
+      out.m1.aw.valid = 0#1 ∧ out.m1.w.valid = 0#1 ∧
+      (out.s.b.valid = 1#1 → out.s.b.resp = axilRespDecerr)) ∧
+    ((∀ k, (xbarInAt s0 tr k).s.ar.valid = 1#1 →
+        inAnyWindow (xbarInAt s0 tr k).s.ar.addr = false) →
+     (∀ k, (bdmaSysOutAt s0 tr k).xbarOut.s.r.valid = 1#1 → (xbarInAt s0 tr k).s.rready = 1#1) →
      ∀ t,
       let out := (bdmaSysOutAt s0 tr t).xbarOut
       out.m0.ar.valid = 0#1 ∧ out.m1.ar.valid = 0#1 ∧
-      out.m0.aw.valid = 0#1 ∧ out.m0.w.valid = 0#1 ∧
-      out.m1.aw.valid = 0#1 ∧ out.m1.w.valid = 0#1 ∧
-      (out.s.b.valid = 1#1 → out.s.b.resp = axilRespDecerr) ∧
       (out.s.r.valid = 1#1 → out.s.r.resp = axilRespDecerr ∧ out.s.r.data = 0#32)) := by
-  intro xbarInAt
-  have hXbarSt : ∀ k, (bdmaSysStateAt s0 tr k).xbar.toQ =
-      qCrossbar.stateAt crossbarResetState.toQ (fun i => (xbarInAt i).toQ) k := by
-    intro k
-    induction k with
-    | zero =>
-      simp only [bdmaSysStateAt, QSeqModule.stateAt, hXbar0]
-    | succ m ih =>
-      simp only [bdmaSysStateAt, QSeqModule.stateAt, stepBdmaSys, hTickA m, true_or, ↓reduceIte,
-        CrossbarState.toQ_ofQ]
-      rw [← ih]
-  have hXbarOut : ∀ t, (bdmaSysOutAt s0 tr t).xbarOut =
-      CrossbarOut.ofQ (qCrossbar.outAt crossbarResetState.toQ (fun i => (xbarInAt i).toQ) t) := by
-    intro t
-    simp only [bdmaSysOutAt, stepBdmaSys, QSeqModule.outAt]
-    rw [← hXbarSt t]
-  refine ⟨?_, ?_⟩
-  · intro hStab t
-    dsimp only
-    rw [hXbarOut t]
-    exact qCrossbar_bdma_isolation_trace xbarInAt hStab t
-  · intro hUnmRd hUnmWr hRR t
-    dsimp only
-    rw [hXbarOut t]
-    exact qCrossbar_unmapped_decerr_trace xbarInAt hUnmRd hUnmWr hRR t
+  have hOut := bdmaSysOutAt_xbar s0 tr hXbar0 hTickA
+  have hDec := qCrossbar_unmapped_decerr_trace_noEco13 (xbarInAt s0 tr)
+  refine ⟨?_, ?_, ?_⟩
+  · intro hStab t; dsimp only; rw [hOut t]
+    exact qCrossbar_bdma_isolation_trace (xbarInAt s0 tr) hStab t
+  · intro hUnmWr t; dsimp only; rw [hOut t]
+    exact hDec.1 hUnmWr t
+  · intro hUnmRd hNoEco t; dsimp only; rw [hOut t]
+    have hNoEco' : noEco13Crossbar (xbarInAt s0 tr) := fun k hv =>
+      hNoEco k (by rw [hOut k]; exact hv)
+    exact hDec.2 hUnmRd hNoEco' t
 
 /-! ## 3. Silicon Wiring Quirk (`bio_bdma.sv:1478`) & Unmatchable Top Page (`<= std3`) -/
 
@@ -532,6 +595,45 @@ private theorem qvec4_decomp {α : Type} (v : QVec α 4) :
   | cons a0 r1 => cases r1 with | cons a1 r2 => cases r2 with
     | cons a2 r3 => cases r3 with | cons a3 r4 => cases r4; exact ⟨a0, a1, a2, a3, rfl⟩
 
+private theorem dmaArb_hold_and_release
+    (j : BitVec 2) (arb0 : DmaArbState) (arbInputs : Nat → DmaArbIn) (tEnd : Nat)
+    (hOwner0 : ownsDma arb0 j = true)
+    (hRstArb : ∀ k ≤ tEnd + 1, (arbInputs k).reset_n = 1#1)
+    (hDr0 : ∀ k ≤ tEnd, (arbInputs k).dma_ready = 0#1)
+    (hDr1 : (arbInputs (tEnd + 1)).dma_ready = 1#1) :
+    let arbAt (k : Nat) := DmaArbState.ofQ
+      (qDmaArbGlue.stateAt arb0.toQ (fun i => (arbInputs i).toQ) k)
+    (∀ k ≤ tEnd + 1, arbAt k = arb0) ∧
+    (arbAt (tEnd + 2)).dma_active = 0#1 ∧
+    (arbAt (tEnd + 2)).dma_owner = 0#2 := by
+  intro arbAt
+  have hAct0 : arb0.dma_active = 1#1 := by
+    simp only [ownsDma, Bool.and_eq_true, beq_iff_eq] at hOwner0; exact hOwner0.1
+  have hHold : ∀ k ≤ tEnd + 1, arbAt k = arb0 := by
+    intro k hk
+    induction k with
+    | zero => dsimp only [arbAt, QSeqModule.stateAt]; exact DmaArbState.ofQ_toQ arb0
+    | succ m ih =>
+      have hmLe : m ≤ tEnd := Nat.le_of_lt_succ hk
+      have hStep := (dmaArb_hold_until_ready arb0 (arbInputs m)
+        (hRstArb m (Nat.le_succ_of_le hmLe)) hAct0).1 (hDr0 m hmLe)
+      have hToQ : qDmaArbGlue.stateAt arb0.toQ (fun i => (arbInputs i).toQ) m = arb0.toQ :=
+        (DmaArbState.toQ_ofQ _).symm.trans (congrArg DmaArbState.toQ (ih (Nat.le_succ_of_le hmLe)))
+      change DmaArbState.ofQ (qDmaArbGlue.stepFn _ _).1 = arb0; rw [hToQ]
+      cases hN : DmaArbState.ofQ (qDmaArbGlue.stepFn arb0.toQ (arbInputs m).toQ).1 with
+      | mk own act =>
+        cases arb0 with | mk own0 act0 =>
+        simp only [hN] at hStep; simp only at hAct0
+        rcases hStep with ⟨rfl, rfl⟩; subst hAct0; rfl
+  refine ⟨hHold, ?_⟩
+  have hStep := (dmaArb_hold_until_ready arb0 (arbInputs (tEnd + 1))
+    (hRstArb (tEnd + 1) (Nat.le_refl _)) hAct0).2 hDr1
+  have hToQ : qDmaArbGlue.stateAt arb0.toQ (fun i => (arbInputs i).toQ) (tEnd + 1) = arb0.toQ :=
+    (DmaArbState.toQ_ofQ _).symm.trans (congrArg DmaArbState.toQ (hHold (tEnd + 1) (Nat.le_refl _)))
+  change (DmaArbState.ofQ (qDmaArbGlue.stepFn _ _).1).dma_active = 0#1 ∧
+         (DmaArbState.ofQ (qDmaArbGlue.stepFn _ _).1).dma_owner = 0#2
+  rw [hToQ]; exact hStep
+
 /-- **Single-Owner DMA Mutual Exclusion & Single-Read Adapter Transaction (`<= std3`):**
 Composes `qDmaArbGlue` (`dmaArb_at_most_one_owner`, `dmaArb_hold_until_ready`, `dmaArb_adapter_mux`)
 with `qPicoAxilAdapter` (`qPicoAxilAdapter_read_single_txn`):
@@ -596,50 +698,10 @@ theorem bdma_single_owner_read_txn
     hValid hRead hLe hRstAxi hReqMux hArBefore hArAt hRBefore hRAt
   have hReady0 : ∀ k ≤ tR, (axiOutAt k).mem.mem_ready = 0#1 := hReadTxn.2.2.2.2.2.2.2.2.1
   have hReady1 : (axiOutAt (tR + 1)).mem.mem_ready = 1#1 := hReadTxn.2.2.2.2.2.2.2.2.2.2
-  have hArbHold : ∀ k ≤ tR + 1, arbAt k = arb0 := by
-    intro k hk
-    induction k with
-    | zero =>
-      dsimp only [arbAt, QSeqModule.stateAt]
-      exact DmaArbState.ofQ_toQ arb0
-    | succ m ih =>
-      have hmLe : m ≤ tR := Nat.le_of_lt_succ hk
-      have ih' := ih (Nat.le_succ_of_le hmLe)
-      have hAct0 : arb0.dma_active = 1#1 := by
-        simp only [ownsDma, Bool.and_eq_true, beq_iff_eq] at hOwner0
-        exact hOwner0.1
-      have hDr0 : (arbInputs m).dma_ready = 0#1 := by
-        rw [hDmaReadyLink m (Nat.le_succ_of_le hmLe)]
-        exact hReady0 m hmLe
-      have hStep := (dmaArb_hold_until_ready arb0 (arbInputs m)
-        (hRstArb m (Nat.le_succ_of_le hmLe)) hAct0).1 hDr0
-      have hToQ : qDmaArbGlue.stateAt arb0.toQ (fun i => (arbInputs i).toQ) m = arb0.toQ :=
-        (DmaArbState.toQ_ofQ _).symm.trans (congrArg DmaArbState.toQ ih')
-      change DmaArbState.ofQ (qDmaArbGlue.stepFn _ _).1 = arb0
-      rw [hToQ]
-      cases hN : DmaArbState.ofQ (qDmaArbGlue.stepFn arb0.toQ (arbInputs m).toQ).1 with
-      | mk own act =>
-        cases arb0 with | mk own0 act0 =>
-        simp only [hN] at hStep
-        simp only at hAct0
-        rcases hStep with ⟨rfl, rfl⟩
-        subst hAct0; rfl
-  have hArbRel : (arbAt (tR + 2)).dma_active = 0#1 ∧ (arbAt (tR + 2)).dma_owner = 0#2 := by
-    have hAt1 := hArbHold (tR + 1) (Nat.le_refl _)
-    have hAct0 : arb0.dma_active = 1#1 := by
-      simp only [ownsDma, Bool.and_eq_true, beq_iff_eq] at hOwner0
-      exact hOwner0.1
-    have hDr1 : (arbInputs (tR + 1)).dma_ready = 1#1 := by
-      rw [hDmaReadyLink (tR + 1) (Nat.le_refl _)]
-      exact hReady1
-    have hStep := (dmaArb_hold_until_ready arb0 (arbInputs (tR + 1))
-      (hRstArb (tR + 1) (Nat.le_refl _)) hAct0).2 hDr1
-    have hToQ : qDmaArbGlue.stateAt arb0.toQ (fun i => (arbInputs i).toQ) (tR + 1) = arb0.toQ :=
-      (DmaArbState.toQ_ofQ _).symm.trans (congrArg DmaArbState.toQ hAt1)
-    change (DmaArbState.ofQ (qDmaArbGlue.stepFn _ _).1).dma_active = 0#1 ∧
-           (DmaArbState.ofQ (qDmaArbGlue.stepFn _ _).1).dma_owner = 0#2
-    rw [hToQ]
-    exact hStep
+  have ⟨hArbHold, hArbRel1, hArbRel2⟩ := dmaArb_hold_and_release j arb0 arbInputs tR hOwner0
+    hRstArb (fun k hk => by rw [hDmaReadyLink k (Nat.le_succ_of_le hk)]; exact hReady0 k hk)
+    (by rw [hDmaReadyLink (tR + 1) (Nat.le_refl _)]; exact hReady1)
+  dsimp only at hArbHold hArbRel1 hArbRel2
   have hRReadyAll : ∀ k ≤ tR, (axiOutAt k).axi.rready = 1#1 := by
     intro k hk
     have hStep := congrArg Prod.snd (qPicoAxilAdapter_step_eq
@@ -651,9 +713,9 @@ theorem bdma_single_owner_read_txn
     rw [hStep]
     simp [adapterStepSpec, hReqMux k hk, hValid, hRead]
   refine ⟨?_, hReadTxn.1, hReadTxn.2.1, hReadTxn.2.2.1, hReadTxn.2.2.2.2.1,
-          hRReadyAll, hReady1, hArbRel.1, hArbRel.2⟩
+          hRReadyAll, hReady1, hArbRel1, hArbRel2⟩
   intro k hk
-  have hEq0 := hArbHold k (Nat.le_succ_of_le hk)
+  have hEq0 : arbAt k = arb0 := hArbHold k (Nat.le_succ_of_le hk)
   refine ⟨by rw [hEq0]; exact hOwner0,
           fun j' hj' => dmaArb_at_most_one_owner _ j' j hj' (by rw [hEq0]; exact hOwner0), ?_⟩
   have hToQ : qDmaArbGlue.stateAt arb0.toQ (fun i => (arbInputs i).toQ) k = arb0.toQ :=
@@ -723,130 +785,217 @@ theorem bdma_single_owner_write_txn
     hValid hWrite hAwLe hWLe hRstAxi hReqMux hAwBefore hAwAt hWBefore hWAt hBBefore hBAt
   have hReady0 : ∀ k ≤ tB, (axiOutAt k).mem.mem_ready = 0#1 := hWrTxn.2.2.2.2.2.2.2.2.2.2.1
   have hReady1 : (axiOutAt (tB + 1)).mem.mem_ready = 1#1 := hWrTxn.2.2.2.2.2.2.2.2.2.2.2.2
-  have hArbHold : ∀ k ≤ tB + 1, arbAt k = arb0 := by
-    intro k hk
-    induction k with
-    | zero =>
-      dsimp only [arbAt, QSeqModule.stateAt]
-      exact DmaArbState.ofQ_toQ arb0
-    | succ m ih =>
-      have hmLe : m ≤ tB := Nat.le_of_lt_succ hk
-      have ih' := ih (Nat.le_succ_of_le hmLe)
-      have hAct0 : arb0.dma_active = 1#1 := by
-        simp only [ownsDma, Bool.and_eq_true, beq_iff_eq] at hOwner0
-        exact hOwner0.1
-      have hDr0 : (arbInputs m).dma_ready = 0#1 := by
-        rw [hDmaReadyLink m (Nat.le_succ_of_le hmLe)]
-        exact hReady0 m hmLe
-      have hStep := (dmaArb_hold_until_ready arb0 (arbInputs m)
-        (hRstArb m (Nat.le_succ_of_le hmLe)) hAct0).1 hDr0
-      have hToQ : qDmaArbGlue.stateAt arb0.toQ (fun i => (arbInputs i).toQ) m = arb0.toQ :=
-        (DmaArbState.toQ_ofQ _).symm.trans (congrArg DmaArbState.toQ ih')
-      change DmaArbState.ofQ (qDmaArbGlue.stepFn _ _).1 = arb0
-      rw [hToQ]
-      cases hN : DmaArbState.ofQ (qDmaArbGlue.stepFn arb0.toQ (arbInputs m).toQ).1 with
-      | mk own act =>
-        cases arb0 with | mk own0 act0 =>
-        simp only [hN] at hStep
-        simp only at hAct0
-        rcases hStep with ⟨rfl, rfl⟩
-        subst hAct0; rfl
-  have hArbRel : (arbAt (tB + 2)).dma_active = 0#1 ∧ (arbAt (tB + 2)).dma_owner = 0#2 := by
-    have hAt1 := hArbHold (tB + 1) (Nat.le_refl _)
-    have hAct0 : arb0.dma_active = 1#1 := by
-      simp only [ownsDma, Bool.and_eq_true, beq_iff_eq] at hOwner0
-      exact hOwner0.1
-    have hDr1 : (arbInputs (tB + 1)).dma_ready = 1#1 := by
-      rw [hDmaReadyLink (tB + 1) (Nat.le_refl _)]
-      exact hReady1
-    have hStep := (dmaArb_hold_until_ready arb0 (arbInputs (tB + 1))
-      (hRstArb (tB + 1) (Nat.le_refl _)) hAct0).2 hDr1
-    have hToQ : qDmaArbGlue.stateAt arb0.toQ (fun i => (arbInputs i).toQ) (tB + 1) = arb0.toQ :=
-      (DmaArbState.toQ_ofQ _).symm.trans (congrArg DmaArbState.toQ hAt1)
-    change (DmaArbState.ofQ (qDmaArbGlue.stepFn _ _).1).dma_active = 0#1 ∧
-           (DmaArbState.ofQ (qDmaArbGlue.stepFn _ _).1).dma_owner = 0#2
-    rw [hToQ]
-    exact hStep
+  have ⟨hArbHold, hArbRel1, hArbRel2⟩ := dmaArb_hold_and_release j arb0 arbInputs tB hOwner0
+    hRstArb (fun k hk => by rw [hDmaReadyLink k (Nat.le_succ_of_le hk)]; exact hReady0 k hk)
+    (by rw [hDmaReadyLink (tB + 1) (Nat.le_refl _)]; exact hReady1)
+  dsimp only at hArbHold hArbRel1 hArbRel2
   refine ⟨?_, hWrTxn.1, hWrTxn.2.1, hWrTxn.2.2.1, hWrTxn.2.2.2.2.1,
           hWrTxn.2.2.2.2.2.2.2.1, hWrTxn.2.2.2.2.2.2.2.2.1,
-          hReady1, hArbRel.1, hArbRel.2⟩
+          hReady1, hArbRel1, hArbRel2⟩
   intro k hk
-  have hEq0 := hArbHold k (Nat.le_succ_of_le hk)
+  have hEq0 : arbAt k = arb0 := hArbHold k (Nat.le_succ_of_le hk)
   exact ⟨by rw [hEq0]; exact hOwner0,
          fun j' hj' => dmaArb_at_most_one_owner _ j' j hj' (by rw [hEq0]; exact hOwner0)⟩
 
-/-- **1:1 Request-Response Credit Conservation Across `qCrossbar` + Both `qAxilCdc` Crossings
-(`<= std3`):**
-Composes `qCrossbar_req_rsp_conservation_trace` (under `s.rready = 1#1`, discharging ECO #13) with
-`cdc_trace_safety` on BOTH `mem_cdc` and `peri_cdc`:
-1. On `qCrossbar`: zero slave-FIFO overflow (`diff ≤ 17 < 32`) and exact 1:1 request-response
-   conservation on both read (`AR`/`R`) and write (`AW`/`B`) channels.
-2. On `mem_cdc` and `peri_cdc`: exact FIFO prefix conservation across all 5 AXI4-Lite channels
-   (`AW`, `W`, `B`, `AR`, `R`) with at most 1 transaction per channel in flight. -/
-theorem bdma_crossbar_and_cdc_conservation_trace
-    (xbarInputs : Nat → CrossbarIn)
-    (hNoRst : ∀ k, (xbarInputs k).rst = 0#1)
-    (hStable : axilCrossbarAddrStable crossbarResetState xbarInputs)
-    (hRReady : ∀ k, (xbarInputs k).s.rready = 1#1)
-    (mode : BitVec 2)
-    (memCdc0 periCdc0 : AxilCdcState)
-    (memTr periTr : Nat → AxilCdcIn)
-    (hMemInit : CdcInv mode memCdc0 (.idle none) (.idle none))
-    (hPeriInit : CdcInv mode periCdc0 (.idle none) (.idle none))
-    (hMemOk : ∀ k, CdcStepOk mode (cdcStateAt memCdc0 memTr k) (memTr k))
-    (hPeriOk : ∀ k, CdcStepOk mode (cdcStateAt periCdc0 periTr k) (periTr k))
+private theorem qCrossbarWr_single_outstanding_immune_realizable (inputs : Nat → CrossbarWrIn)
+    (hNoRst : ∀ k, (inputs k).rst = 0#1)
+    (hSingle : ∀ k,
+      let st := CrossbarWrState.ofQ
+        (qCrossbarWr.stateAt crossbarWrResetState.toQ (fun i => (inputs i).toQ) k)
+      (wrActiveTxn st > 0 ∨ st.sWCtl.w_select_valid_reg = 1#1 ∨ st.sAddr.m_wc_valid_reg = 1#1 ∨
+       st.sAddr.m_axil_avalid_reg = 1#1 ∨ st.m0.arb.grant_reg = 1#1 ∨ st.m1.arb.grant_reg = 1#1) →
+      st.sAddr.state_reg = 0#1 → st.sAddr.s_axil_aready_reg = 0#1 → (inputs k).s.aw.valid = 0#1)
+    (hNoUnsol0 : ∀ k,
+      let st := CrossbarWrState.ofQ
+        (qCrossbarWr.stateAt crossbarWrResetState.toQ (fun i => (inputs i).toQ) k)
+      st.m0.fifo.fifo_wr_ptr_reg = st.m0.fifo.fifo_rd_ptr_reg → (inputs k).m0.b.valid = 0#1)
+    (hNoUnsol1 : ∀ k,
+      let st := CrossbarWrState.ofQ
+        (qCrossbarWr.stateAt crossbarWrResetState.toQ (fun i => (inputs i).toQ) k)
+      st.m1.fifo.fifo_wr_ptr_reg = st.m1.fifo.fifo_rd_ptr_reg → (inputs k).m1.b.valid = 0#1)
     (t : Nat) :
-    let xSt (k : Nat) := CrossbarState.ofQ
-      (qCrossbar.stateAt crossbarResetState.toQ (fun i => (xbarInputs i).toQ) k)
-    let xOut (k : Nat) := CrossbarOut.ofQ
-      (qCrossbar.outAt crossbarResetState.toQ (fun i => (xbarInputs i).toQ) k)
-    let mWTr := fun k => cdcWrInOf (memTr k)
-    let mRTr := fun k => cdcRdInOf (memTr k)
-    let pWTr := fun k => cdcWrInOf (periTr k)
-    let pRTr := fun k => cdcRdInOf (periTr k)
-    let mWPh := wrPhaseAt mode memCdc0.wr mWTr (.idle none) t
-    let mRPh := rdPhaseAt mode memCdc0.rd mRTr (.idle none) t
-    let pWPh := wrPhaseAt mode periCdc0.wr pWTr (.idle none) t
-    let pRPh := rdPhaseAt mode periCdc0.rd pRTr (.idle none) t
-    -- Crossbar 1:1 request-response credit conservation & zero slave-FIFO overflow
+    let st := CrossbarWrState.ofQ
+      (qCrossbarWr.stateAt crossbarWrResetState.toQ (fun i => (inputs i).toQ) t)
+    wrActiveTxn st ≤ 1 ∧ wrDecerrMasterQuiet st (inputs t) ∧ wrWReadySafe st :=
+  qCrossbarWr_single_outstanding_immune inputs hNoRst hSingle hNoUnsol0 hNoUnsol1 t
+
+/-- **End-to-End 1:1 Request-Response, Master-FIFO, `W`-Channel, Erratum Immunity & CDC
+Conservation on `bdmaSysStateAt` (`<= std3`):**
+Composes `qCrossbar_req_rsp_conservation_trace_noEco13`,
+`qCrossbarRd_single_outstanding_immune_noEco13`, `qCrossbarWr_single_outstanding_immune`,
+`qCrossbar_master_and_w_conservation_trace`, and `cdc_trace_safety` directly on the single
+unified `bdmaSysStateAt s0 tr` trace (under the realizable `noEco13` condition
+`out.s.r.valid = 1#1 → s.rready = 1#1`, NOT the unrealizable `∀ k, s.rready = 1#1`):
+1. **Crossbar slave-FIFO 1:1 credit conservation:** zero slave-FIFO overflow (`≤ 17`) and exact
+   `AR`/`R` & `AW`/`B` conservation.
+2. **Silicon Errata R95 P0-10 & P0-11 immunity:** single-outstanding discipline automatically
+   discharges `rdDecerrMasterQuiet`, `wrDecerrMasterQuiet`, and `wrWReadySafe`.
+3. **Master-FIFO & `W`-channel conservation:** `m0`/`m1` Rd/Wr master FIFOs `≤ 17`, `s.wready`
+   gated by `w_select_valid ∨ w_drop`, and exact `W`-beat conservation across `s.w`/`w_drop`.
+4. **`mem_cdc` & `peri_cdc` 5-channel FIFO prefix conservation** (`AW`, `W`, `B`, `AR`, `R`). -/
+theorem bdma_crossbar_and_cdc_conservation_trace
+    (s0 : BdmaSysState) (tr : Nat → BdmaSysIn)
+    (hXbar0 : s0.xbar = crossbarResetState)
+    (hTickA : ∀ k, (tr k).tick_aclk = 1#1)
+    (hNoRst : ∀ k, (tr k).reset_n = 1#1)
+    (hStable : axilCrossbarAddrStable crossbarResetState (xbarInAt s0 tr))
+    (hNoEco : ∀ k, (bdmaSysOutAt s0 tr k).xbarOut.s.r.valid = 1#1 →
+      (xbarInAt s0 tr k).s.rready = 1#1)
+    (hSingleRd : ∀ k,
+      let st := (bdmaSysStateAt s0 tr k).xbar.rd
+      rdActiveTxn st > 0 → st.sAddr.state_reg = 0#1 → st.sAddr.s_axil_aready_reg = 0#1 →
+      (xbarInAt s0 tr k).s.ar.valid = 0#1)
+    (hSingleWr : ∀ k,
+      let st := (bdmaSysStateAt s0 tr k).xbar.wr
+      (wrActiveTxn st > 0 ∨ st.sWCtl.w_select_valid_reg = 1#1 ∨ st.sAddr.m_wc_valid_reg = 1#1 ∨
+       st.sAddr.m_axil_avalid_reg = 1#1 ∨ st.m0.arb.grant_reg = 1#1 ∨ st.m1.arb.grant_reg = 1#1) →
+      st.sAddr.state_reg = 0#1 → st.sAddr.s_axil_aready_reg = 0#1 →
+      (xbarInAt s0 tr k).s.aw.valid = 0#1)
+    (hNoUnsolRd0 : ∀ k,
+      let st := (bdmaSysStateAt s0 tr k).xbar.rd
+      st.m0.fifo.fifo_wr_ptr_reg = st.m0.fifo.fifo_rd_ptr_reg →
+        (xbarInAt s0 tr k).m0.r.valid = 0#1)
+    (hNoUnsolRd1 : ∀ k,
+      let st := (bdmaSysStateAt s0 tr k).xbar.rd
+      st.m1.fifo.fifo_wr_ptr_reg = st.m1.fifo.fifo_rd_ptr_reg →
+        (xbarInAt s0 tr k).m1.r.valid = 0#1)
+    (hNoUnsolWr0 : ∀ k,
+      let st := (bdmaSysStateAt s0 tr k).xbar.wr
+      st.m0.fifo.fifo_wr_ptr_reg = st.m0.fifo.fifo_rd_ptr_reg →
+        (xbarInAt s0 tr k).m0.b.valid = 0#1)
+    (hNoUnsolWr1 : ∀ k,
+      let st := (bdmaSysStateAt s0 tr k).xbar.wr
+      st.m1.fifo.fifo_wr_ptr_reg = st.m1.fifo.fifo_rd_ptr_reg →
+        (xbarInAt s0 tr k).m1.b.valid = 0#1)
+    (mode : BitVec 2)
+    (hMemInit : CdcInv mode s0.memCdc (.idle none) (.idle none))
+    (hPeriInit : CdcInv mode s0.periCdc (.idle none) (.idle none))
+    (hMemOk : ∀ k, CdcStepOk mode (bdmaSysStateAt s0 tr k).memCdc (memCdcInAt s0 tr k))
+    (hPeriOk : ∀ k, CdcStepOk mode (bdmaSysStateAt s0 tr k).periCdc (periCdcInAt s0 tr k))
+    (t : Nat) :
+    let xSt (k : Nat) := (bdmaSysStateAt s0 tr k).xbar
+    let xOut (k : Nat) := (bdmaSysOutAt s0 tr k).xbarOut
+    let xIn := xbarInAt s0 tr
+    let mWTr := fun k => cdcWrInOf (memCdcInAt s0 tr k)
+    let mRTr := fun k => cdcRdInOf (memCdcInAt s0 tr k)
+    let pWTr := fun k => cdcWrInOf (periCdcInAt s0 tr k)
+    let pRTr := fun k => cdcRdInOf (periCdcInAt s0 tr k)
+    let mWPh := wrPhaseAt mode s0.memCdc.wr mWTr (.idle none) t
+    let mRPh := rdPhaseAt mode s0.memCdc.rd mRTr (.idle none) t
+    let pWPh := wrPhaseAt mode s0.periCdc.wr pWTr (.idle none) t
+    let pRPh := rdPhaseAt mode s0.periCdc.rd pRTr (.idle none) t
+    -- 1. Crossbar 1:1 slave-FIFO credit conservation & zero slave-FIFO overflow
     ((xSt t).rd.sFifo.fifo_wr_ptr_reg - (xSt t).rd.sFifo.fifo_rd_ptr_reg).toNat ≤ 17 ∧
     ((xSt t).wr.sFifo.fifo_wr_ptr_reg - (xSt t).wr.sFifo.fifo_rd_ptr_reg).toNat ≤ 17 ∧
-    countHandshakes (fun k => (xbarInputs k).s.ar.valid == 1#1 && (xOut k).s.arready == 1#1) t +
+    countHandshakes (fun k => (xIn k).s.ar.valid == 1#1 && (xOut k).s.arready == 1#1) t +
       preAcceptedRd (xSt t).rd.sAddr =
       sFifoCount (xSt t).rd.sFifo + sRegRdCount (xSt t).rd.sReg +
-      countHandshakes (fun k => (xOut k).s.r.valid == 1#1 && (xbarInputs k).s.rready == 1#1) t ∧
-    countHandshakes (fun k => (xbarInputs k).s.aw.valid == 1#1 && (xOut k).s.awready == 1#1) t +
+      countHandshakes (fun k => (xOut k).s.r.valid == 1#1 && (xIn k).s.rready == 1#1) t ∧
+    countHandshakes (fun k => (xIn k).s.aw.valid == 1#1 && (xOut k).s.awready == 1#1) t +
       preAcceptedWr (xSt t).wr.sAddr =
       sFifoCount (xSt t).wr.sFifo + sRegWrCount (xSt t).wr.sReg +
-      countHandshakes (fun k => (xOut k).s.b.valid == 1#1 && (xbarInputs k).s.bready == 1#1) t ∧
-    -- mem_cdc exact 5-channel FIFO prefix conservation
-    (CdcInv mode (cdcStateAt memCdc0 memTr t) mWPh mRPh ∧
-     CdcWr.eventHist sAwEvent memCdc0.wr mWTr t =
-       CdcWr.eventHist mAwEvent memCdc0.wr mWTr t ++ mWPh.pendingAw ∧
-     CdcWr.eventHist sWEvent memCdc0.wr mWTr t =
-       CdcWr.eventHist mWEvent memCdc0.wr mWTr t ++ mWPh.pendingW ∧
-     CdcWr.eventHist mBEvent memCdc0.wr mWTr t =
-       CdcWr.eventHist sBEvent memCdc0.wr mWTr t ++ mWPh.pendingB ∧
-     CdcRd.eventHist sArEvent memCdc0.rd mRTr t =
-       CdcRd.eventHist mArEvent memCdc0.rd mRTr t ++ mRPh.pendingReq ∧
-     CdcRd.eventHist mREvent memCdc0.rd mRTr t =
-       CdcRd.eventHist sREvent memCdc0.rd mRTr t ++ mRPh.pendingRsp) ∧
-    -- peri_cdc exact 5-channel FIFO prefix conservation
-    (CdcInv mode (cdcStateAt periCdc0 periTr t) pWPh pRPh ∧
-     CdcWr.eventHist sAwEvent periCdc0.wr pWTr t =
-       CdcWr.eventHist mAwEvent periCdc0.wr pWTr t ++ pWPh.pendingAw ∧
-     CdcWr.eventHist sWEvent periCdc0.wr pWTr t =
-       CdcWr.eventHist mWEvent periCdc0.wr pWTr t ++ pWPh.pendingW ∧
-     CdcWr.eventHist mBEvent periCdc0.wr pWTr t =
-       CdcWr.eventHist sBEvent periCdc0.wr pWTr t ++ pWPh.pendingB ∧
-     CdcRd.eventHist sArEvent periCdc0.rd pRTr t =
-       CdcRd.eventHist mArEvent periCdc0.rd pRTr t ++ pRPh.pendingReq ∧
-     CdcRd.eventHist mREvent periCdc0.rd pRTr t =
-       CdcRd.eventHist sREvent periCdc0.rd pRTr t ++ pRPh.pendingRsp) := by
-  have hx := qCrossbar_req_rsp_conservation_trace xbarInputs hNoRst hStable hRReady t
-  have hm := cdc_trace_safety mode memCdc0 memTr hMemInit hMemOk t
-  have hp := cdc_trace_safety mode periCdc0 periTr hPeriInit hPeriOk t
-  exact ⟨hx.1, hx.2.1, hx.2.2.1, hx.2.2.2, hm, hp⟩
+      countHandshakes (fun k => (xOut k).s.b.valid == 1#1 && (xIn k).s.bready == 1#1) t ∧
+    -- 2. R95 P0-10/P0-11 immunity + master-FIFO & W-channel conservation
+    (rdDecerrMasterQuiet (xSt t).rd (crossbarInToRd (xIn t)) ∧
+     wrDecerrMasterQuiet (xSt t).wr (crossbarInToWr (xIn t)) ∧
+     wrWReadySafe (xSt t).wr ∧
+     mFifoCount (xSt t).rd.m0.fifo ≤ 17 ∧ mFifoCount (xSt t).rd.m1.fifo ≤ 17 ∧
+     mFifoCount (xSt t).wr.m0.fifo ≤ 17 ∧ mFifoCount (xSt t).wr.m1.fifo ≤ 17 ∧
+     ((xOut t).s.wready = 1#1 →
+       (xSt t).wr.sWCtl.w_select_valid_reg = 1#1 ∨ (xSt t).wr.sWCtl.w_drop_reg = 1#1) ∧
+     countHandshakes (fun k => (xIn k).s.w.valid == 1#1 && (xOut k).s.wready == 1#1) t =
+       countHandshakes
+         (fun k => (xIn k).s.w.valid == 1#1 && (xSt k).wr.sWCtl.w_drop_reg == 1#1) t +
+       wSkidCount (xSt t).wr.m0.reg.w +
+       countHandshakes (fun k => (xOut k).m0.w.valid == 1#1 && (xIn k).m0.wready == 1#1) t +
+       wSkidCount (xSt t).wr.m1.reg.w +
+       countHandshakes (fun k => (xOut k).m1.w.valid == 1#1 && (xIn k).m1.wready == 1#1) t) ∧
+    -- 3. mem_cdc exact 5-channel FIFO prefix conservation
+    (CdcInv mode (bdmaSysStateAt s0 tr t).memCdc mWPh mRPh ∧
+     CdcWr.eventHist sAwEvent s0.memCdc.wr mWTr t =
+       CdcWr.eventHist mAwEvent s0.memCdc.wr mWTr t ++ mWPh.pendingAw ∧
+     CdcWr.eventHist sWEvent s0.memCdc.wr mWTr t =
+       CdcWr.eventHist mWEvent s0.memCdc.wr mWTr t ++ mWPh.pendingW ∧
+     CdcWr.eventHist mBEvent s0.memCdc.wr mWTr t =
+       CdcWr.eventHist sBEvent s0.memCdc.wr mWTr t ++ mWPh.pendingB ∧
+     CdcRd.eventHist sArEvent s0.memCdc.rd mRTr t =
+       CdcRd.eventHist mArEvent s0.memCdc.rd mRTr t ++ mRPh.pendingReq ∧
+     CdcRd.eventHist mREvent s0.memCdc.rd mRTr t =
+       CdcRd.eventHist sREvent s0.memCdc.rd mRTr t ++ mRPh.pendingRsp) ∧
+    -- 4. peri_cdc exact 5-channel FIFO prefix conservation
+    (CdcInv mode (bdmaSysStateAt s0 tr t).periCdc pWPh pRPh ∧
+     CdcWr.eventHist sAwEvent s0.periCdc.wr pWTr t =
+       CdcWr.eventHist mAwEvent s0.periCdc.wr pWTr t ++ pWPh.pendingAw ∧
+     CdcWr.eventHist sWEvent s0.periCdc.wr pWTr t =
+       CdcWr.eventHist mWEvent s0.periCdc.wr pWTr t ++ pWPh.pendingW ∧
+     CdcWr.eventHist mBEvent s0.periCdc.wr pWTr t =
+       CdcWr.eventHist sBEvent s0.periCdc.wr pWTr t ++ pWPh.pendingB ∧
+     CdcRd.eventHist sArEvent s0.periCdc.rd pRTr t =
+       CdcRd.eventHist mArEvent s0.periCdc.rd pRTr t ++ pRPh.pendingReq ∧
+     CdcRd.eventHist mREvent s0.periCdc.rd pRTr t =
+       CdcRd.eventHist sREvent s0.periCdc.rd pRTr t ++ pRPh.pendingRsp) := by
+  have hStEq : ∀ k, (bdmaSysStateAt s0 tr k).xbar = CrossbarState.ofQ
+      (qCrossbar.stateAt crossbarResetState.toQ (fun i => (xbarInAt s0 tr i).toQ) k) := fun k => by
+    rw [← bdmaSysStateAt_xbar s0 tr hXbar0 hTickA k, CrossbarState.ofQ_toQ]
+  have hOutEq := bdmaSysOutAt_xbar s0 tr hXbar0 hTickA
+  have hRst0 : ∀ k, (xbarInAt s0 tr k).rst = 0#1 := fun k => by
+    dsimp only [xbarInAt]; rw [hNoRst k]; rfl
+  have hNoEco' : noEco13Crossbar (xbarInAt s0 tr) := fun k hv =>
+    hNoEco k (by rw [hOutEq k]; exact hv)
+  have hStDec : ∀ k,
+      (bdmaSysStateAt s0 tr k).xbar =
+      { wr := CrossbarWrState.ofQ (qCrossbarWr.stateAt crossbarWrResetState.toQ
+          (fun i => (crossbarInToWr (xbarInAt s0 tr i)).toQ) k)
+      , rd := CrossbarRdState.ofQ (qCrossbarRd.stateAt crossbarRdResetState.toQ
+          (fun i => (crossbarInToRd (xbarInAt s0 tr i)).toQ) k) } := fun k => by
+    rw [hStEq k]; exact qCrossbar_stateAt_decomposes crossbarResetState (xbarInAt s0 tr) k
+  have hRdImm : ∀ k, rdDecerrMasterQuiet (bdmaSysStateAt s0 tr k).xbar.rd
+      (crossbarInToRd (xbarInAt s0 tr k)) := fun k => by
+    have h := (qCrossbarRd_single_outstanding_immune_noEco13
+      (fun i => crossbarInToRd (xbarInAt s0 tr i))
+      (fun i => hRst0 i)
+      (fun i hv => hNoEco' i (by rw [qCrossbar_outAt_decomposes]; exact hv))
+      (fun i => by have := hSingleRd i; rwa [hStDec i] at this)
+      (fun i => by have := hNoUnsolRd0 i; rwa [hStDec i] at this)
+      (fun i => by have := hNoUnsolRd1 i; rwa [hStDec i] at this) k).2.2
+    rwa [hStDec k]
+  have hWrImm : ∀ k,
+      wrDecerrMasterQuiet (bdmaSysStateAt s0 tr k).xbar.wr (crossbarInToWr (xbarInAt s0 tr k)) ∧
+      wrWReadySafe (bdmaSysStateAt s0 tr k).xbar.wr := fun k => by
+    have h := (qCrossbarWr_single_outstanding_immune_realizable
+      (fun i => crossbarInToWr (xbarInAt s0 tr i))
+      (fun i => hRst0 i)
+      (fun i => by have := hSingleWr i; rwa [hStDec i] at this)
+      (fun i => by have := hNoUnsolWr0 i; rwa [hStDec i] at this)
+      (fun i => by have := hNoUnsolWr1 i; rwa [hStDec i] at this) k).2
+    rwa [hStDec k]
+  have hx := qCrossbar_req_rsp_conservation_trace_noEco13 (xbarInAt s0 tr) hRst0 hStable hNoEco' t
+  have hmw := qCrossbar_master_and_w_conservation_trace (xbarInAt s0 tr) hRst0
+    (fun k => by rw [← hStEq k]; exact hRdImm k)
+    (fun k => by rw [← hStEq k]; exact (hWrImm k).1)
+    (fun k => by rw [← hStEq k]; exact (hWrImm k).2)
+    (fun k => by rw [← hStEq k]; exact hNoUnsolRd0 k)
+    (fun k => by rw [← hStEq k]; exact hNoUnsolRd1 k)
+    (fun k => by rw [← hStEq k]; exact hNoUnsolWr0 k)
+    (fun k => by rw [← hStEq k]; exact hNoUnsolWr1 k) t
+  have hm := cdc_trace_safety mode s0.memCdc (memCdcInAt s0 tr) hMemInit
+    (fun k => by rw [← bdmaSysStateAt_memCdc s0 tr k]; exact hMemOk k) t
+  have hp := cdc_trace_safety mode s0.periCdc (periCdcInAt s0 tr) hPeriInit
+    (fun k => by rw [← bdmaSysStateAt_periCdc s0 tr k]; exact hPeriOk k) t
+  dsimp only at hx hmw hm hp ⊢
+  have hRdImmT : rdDecerrMasterQuiet (CrossbarState.ofQ (qCrossbar.stateAt crossbarResetState.toQ
+      (fun i => (xbarInAt s0 tr i).toQ) t)).rd (crossbarInToRd (xbarInAt s0 tr t)) := by
+    rw [← hStEq t]; exact hRdImm t
+  have hWrImmT : wrDecerrMasterQuiet (CrossbarState.ofQ (qCrossbar.stateAt crossbarResetState.toQ
+      (fun i => (xbarInAt s0 tr i).toQ) t)).wr (crossbarInToWr (xbarInAt s0 tr t)) ∧
+      wrWReadySafe (CrossbarState.ofQ (qCrossbar.stateAt crossbarResetState.toQ
+      (fun i => (xbarInAt s0 tr i).toQ) t)).wr := by
+    rw [← hStEq t]; exact hWrImm t
+  simp only [hStEq, hOutEq, bdmaSysStateAt_memCdc, bdmaSysStateAt_periCdc]
+  exact ⟨hx.1, hx.2.1, hx.2.2.1, hx.2.2.2,
+    ⟨hRdImmT, hWrImmT.1, hWrImmT.2,
+     hmw.1, hmw.2.1, hmw.2.2.1, hmw.2.2.2.1, hmw.2.2.2.2.1, hmw.2.2.2.2.2⟩,
+    hm, hp⟩
 
 /-! ## 5. Concrete Non-Vacuous Witnesses (`<= std3`) -/
 
@@ -974,29 +1123,6 @@ theorem bdma_end_to_end_nonvacuous_witness :
     dsimp only [periFilterCfgOfState, stBit7, mkBdmaWitnessState]; congr 1
   rw [hCfgEnM, hCfgEnP, hCfg6P, hCfg7M, hCfg7P]
   exact ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide⟩
-
-/-- **Concrete Crossbar Unmapped `DECERR` Witness (`<= std3`):**
-An unmapped address `0x2000_0000` (outside both `0x4000_0000/29` and `0x6000_0000/29`) is rejected
-with `axilRespDecerr` (`2'b11`) and `rdata = 0#32` without ever asserting valid on `m0` or `m1`. -/
-theorem bdma_unmapped_decerr_witness :
-    let idleIn : CrossbarRdIn :=
-      { rst := 0#1
-      , s  := { ar := { addr := 0#32, prot := 0#3, valid := 0#1 }, rready := 1#1 }
-      , m0 := { arready := 1#1, r := { data := 0#32, resp := 0#2, valid := 0#1 } }
-      , m1 := { arready := 1#1, r := { data := 0#32, resp := 0#2, valid := 0#1 } } }
-    let reqIn : CrossbarRdIn :=
-      { rst := 0#1
-      , s  := { ar := { addr := 0x20000000#32, prot := 0#3, valid := 1#1 }, rready := 1#1 }
-      , m0 := { arready := 1#1, r := { data := 0#32, resp := 0#2, valid := 0#1 } }
-      , m1 := { arready := 1#1, r := { data := 0#32, resp := 0#2, valid := 0#1 } } }
-    let inputs : Nat → CrossbarRdIn := fun k =>
-      if k == 0 then idleIn else if k ≤ 2 then reqIn else idleIn
-    let outAt (k : Nat) := CrossbarRdOut.ofQ
-      (qCrossbarRd.outAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) k)
-    (∀ k, (outAt k).m0.ar.valid = 0#1 ∧ (outAt k).m1.ar.valid = 0#1) ∧
-    (outAt 5).s.r = { data := 0#32, resp := axilRespDecerr, valid := 1#1 } := by
-  have h := qCrossbarRd_unmapped_txn_decerr 0x20000000#32 0#3 (by decide)
-  exact ⟨h.2.1, h.2.2⟩
 
 end
 

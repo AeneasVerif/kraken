@@ -52,19 +52,19 @@ public theorem align8_add_of_mod8 {off : Nat} (hoff : off % 8 = 0) (m : Nat) :
   unfold Wire.align8
   omega
 
-public theorem add_pad8Count_of_mod8 {off : Nat} (hoff : off % 8 = 0) (m : Nat) :
+private theorem add_pad8Count_of_mod8 {off : Nat} (hoff : off % 8 = 0) (m : Nat) :
     off + m + pad8Count m = Wire.align8 (off + m) := by
   unfold pad8Count
   rw [align8_add_of_mod8 hoff m]
   have := le_align8_self m
   omega
 
-public theorem pad8Count_eq_zero_of_mod8 {m : Nat} (hm : m % 8 = 0) :
+private theorem pad8Count_eq_zero_of_mod8 {m : Nat} (hm : m % 8 = 0) :
     pad8Count m = 0 := by
   unfold pad8Count Wire.align8
   omega
 
-public theorem splitAtExact_eq_take_drop {α : Type} {k : Nat} {bs : List α}
+private theorem splitAtExact_eq_take_drop {α : Type} {k : Nat} {bs : List α}
     (hk : k ≤ bs.length) :
     splitAtExact k bs = some (bs.take k, bs.drop k) := by
   have hcat := (List.take_append_drop k bs).symm
@@ -72,7 +72,7 @@ public theorem splitAtExact_eq_take_drop {α : Type} {k : Nat} {bs : List α}
   conv => lhs; rw [hcat]
   exact splitAtExact_append hlen
 
-public theorem take_eq_replicate_zero_of_getD {bs : List UInt8} {off p : Nat}
+private theorem take_eq_replicate_zero_of_getD {bs : List UInt8} {off p : Nat}
     (hbnd : off + p ≤ bs.length)
     (hz : ∀ k, off ≤ k → k < off + p → bs.getD k 0 = 0) :
     (bs.drop off).take p = List.replicate p 0 := by
@@ -85,7 +85,7 @@ public theorem take_eq_replicate_zero_of_getD {bs : List UInt8} {off p : Nat}
     have hgd := hz (off + i) (by omega) (by omega)
     simpa [List.getD, hlt] using hgd
 
-public theorem consumeZeroBytes_drop {bs : List UInt8} {off p : Nat}
+private theorem consumeZeroBytes_drop {bs : List UInt8} {off p : Nat}
     (hbnd : off + p ≤ bs.length)
     (hz : ∀ k, off ≤ k → k < off + p → bs.getD k 0 = 0) :
     consumeZeroBytes p (bs.drop off) = some (bs.drop (off + p)) := by
@@ -176,14 +176,15 @@ private theorem decodeChunksLoop_drop {α : Type} (k : Nat) (dec : List UInt8 �
         some (acc.reverse ++ (List.range m).map (fun j => getAt (idx + j)),
               bs.drop (off + m * k))
   | 0, _, off, acc, _, _ => by
-    simp [decodeChunksLoop]
+    dsimp only [decodeChunksLoop]; simp
   | m + 1, idx, off, acc, hbnd, hdec => by
     have hmul : (m + 1) * k = k + m * k := by rw [Nat.add_mul, Nat.one_mul, Nat.add_comm]
     have hkLe : k ≤ (bs.drop off).length := by
       simp only [List.length_drop]; omega
     have h0 := hdec 0 (Nat.zero_lt_succ m)
     simp only [Nat.zero_mul, Nat.add_zero] at h0
-    simp only [decodeChunksLoop, splitAtExact_eq_take_drop hkLe, h0, List.drop_drop]
+    dsimp only [decodeChunksLoop]
+    simp only [splitAtExact_eq_take_drop hkLe, h0, List.drop_drop]
     have htailBnd : (off + k) + m * k ≤ bs.length := by omega
     have htailDec : ∀ j < m,
         dec ((bs.drop ((off + k) + j * k)).take k) = some (getAt ((idx + 1) + j)) := by
@@ -205,7 +206,7 @@ private theorem decodeChunksLoop_drop {α : Type} (k : Nat) (dec : List UInt8 �
     have hoffEq : (off + k) + m * k = off + (m + 1) * k := by omega
     rw [hrange, List.reverse_cons, List.append_assoc, List.singleton_append, hoffEq]
 
-public theorem decodeChunks_drop {α : Type} (k : Nat) (dec : List UInt8 → Option α)
+private theorem decodeChunks_drop {α : Type} (k : Nat) (dec : List UInt8 → Option α)
     (getAt : Nat → α) (bs : List UInt8) (off n : Nat)
     (hbnd : off + n * k ≤ bs.length)
     (hdec : ∀ i < n, dec ((bs.drop (off + i * k)).take k) = some (getAt i)) :
@@ -420,10 +421,10 @@ private theorem decodeStepsLoop_of_rawStepsWalk {bs : List UInt8} {stepOff stepW
   induction rem with
   | zero =>
     intro pos acc hwalk
-    simp only [RawStepsWalk] at hwalk
+    dsimp only [RawStepsWalk] at hwalk
     subst hwalk
     have hnil : stepWs.drop pos = [] := List.drop_eq_nil_of_le (by rw [hwsLen]; exact Nat.le_refl _)
-    exact ⟨[], by simp [decodeStepsLoop, hnil]⟩
+    exact ⟨[], by rw [hnil]; dsimp only [decodeStepsLoop]; simp⟩
   | succ rem ih =>
     intro pos acc hwalk
     rcases hwalk with ⟨hpos4, hopcNe, hnextLe, hrest⟩
@@ -437,7 +438,7 @@ private theorem decodeStepsLoop_of_rawStepsWalk {bs : List UInt8} {stepOff stepW
           List.drop_eq_getElem_cons (by omega)]
     rw [hd0, hwsElem pos (by omega), hwsElem (pos + 1) (by omega),
         hwsElem (pos + 2) (by omega), hwsElem (pos + 3) (by omega)]
-    simp only [decodeStepsLoop]
+    dsimp only [decodeStepsLoop]
     have hhdrEq :
         StepHeader.ofRaw
           ⟨UInt32.ofNat (u32AtBytes bs (stepOff / 4 + pos)),
@@ -948,7 +949,7 @@ public theorem decodeCert_of_rawCertFramed_recs {cert : List UInt8}
       aux    := (cert.drop (certHdrAt cert).toWire.layout.auxOff).take
                   (certHdrAt cert).toWire.auxBytes.toNat }
   have hdCert : decodeCert cert = some cOut := by
-    unfold decodeCert
+    dsimp only [decodeCert]
     rw [hdecHdr]
     simp only [bind, Option.bind, Array.toArray_toList, CertHeader.ofWords?_toWords]
     rw [hbadF]; simp only [Bool.false_eq_true, ↓reduceIte]

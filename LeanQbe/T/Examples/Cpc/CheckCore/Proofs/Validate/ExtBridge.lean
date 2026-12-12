@@ -56,6 +56,22 @@ private theorem phase1SortPack_to_ext {s : SmtSort} {sp : BitVec 64}
   · exact ⟨rfl, hid⟩
 
 /-- Top-level mode-parameterized `PROB` soundness bridge for `cpc_validate_prob_mode`. -/
+private theorem resolveSortTableMode_qf (xs : List SortRec) (acc : Array SmtSort) :
+    resolveSortTableMode? .qfBasic xs acc = resolveSortTable? xs acc := by
+  cases xs <;> rfl
+
+private theorem resolveSymTableMode_qf (lp : Array UInt32) (sorts : Array SmtSort)
+    (xs : List SymRec) (acc : Array (SymKind × FunSig)) :
+    resolveSymTableMode? .qfBasic lp sorts xs acc = resolveSymTable? lp sorts xs acc := by
+  cases xs <;> rfl
+
+private theorem validateNodeTableMode_qf (lp : Array UInt32) (ll : Array UInt64)
+    (sorts : Array SmtSort) (syms : Array (SymKind × FunSig)) (symRecs : Array SymRec)
+    (xs : List NodeRec) (acc : Array ValidNodeInfo) :
+    validateNodeTableMode? .qfBasic lp ll sorts syms symRecs xs acc =
+      validateNodeTable? lp ll sorts syms xs acc := by
+  cases xs <;> rfl
+
 public theorem probValidMode_bridge {mode : BitVec 64} {in0 : List UInt8}
     (hv : RawProbValidMode mode in0) :
     ∃ (p : Prob) (rom : List UInt8),
@@ -156,16 +172,17 @@ public theorem probValidMode_bridge {mode : BitVec 64} {in0 : List UInt8}
     · have hwfF : ModeWf mode = .fullDtQuant := modeWf_eq_full_of_allowDt hdtEn
       rw [hwfF] at hSortsRes hSymsRes hNodesRes ⊢
       have hdtB := (hdtBridge hdtEn).1
-      unfold validateProbTablesMode?
+      dsimp only [validateProbTablesMode?]
       simp only [hwfB, Bool.not_true, hSortsRes, hSymsRes, hdtB, hNodesRes, hassOk, hlemOk,
         Bool.false_eq_true, ↓reduceIte, Bool.and_self, Bind.bind, Option.bind, Option.isSome_some]
     · have hdtF : modeAllowDtQuant mode = false := Bool.eq_false_iff.mpr hdtEn
       have hwfQ : ModeWf mode = .qfBasic := modeWf_eq_qf_of_not_allowDt hdtF
       have hndt0 : p.header.nDt = 0 := by rw [hhdr]; exact hdt0OfNoDt hdtF
       rw [hwfQ] at hSortsRes hSymsRes hNodesRes ⊢
-      unfold validateProbTablesMode? validateProbTables?
-      simp only [resolveSortTableMode?, resolveSymTableMode?,
-        validateNodeTableMode?] at hSortsRes hSymsRes hNodesRes
+      dsimp only [validateProbTablesMode?, validateProbTables?]
+      rw [resolveSortTableMode_qf] at hSortsRes
+      rw [resolveSymTableMode_qf] at hSymsRes
+      rw [validateNodeTableMode_qf] at hNodesRes
       simp only [hwfB, hndt0, Bool.not_true, bne_self_eq_false, Bool.or_self,
         Bool.false_eq_true, ↓reduceIte, hSortsRes, hSymsRes, hNodesRes, hassOk, hlemOk,
         Bool.and_self, Bind.bind, Option.bind, Option.isSome_some]

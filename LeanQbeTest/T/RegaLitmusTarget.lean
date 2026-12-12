@@ -354,7 +354,10 @@ end Sem
   | .add, x, y => decide (2 ^ n ≤ x.toNat + y.toNat)
   | .sub, x, y => x.ult y
   | _, _, _ => false
-@[expose] def addOF {n : Nat} (x y r : BitVec n) : Bool := x.msb == y.msb && r.msb != x.msb
+@[expose] def addOF {n : Nat} (x y r : BitVec n) : Bool :=
+  match x.msb with
+  | true => y.msb && !r.msb
+  | false => !y.msb && r.msb
 
 /-- GPR encoding of a value of a GPR type (zero-extended). -/
 @[expose] def valToGpr : (t : Ty) → Val t → BitVec 64

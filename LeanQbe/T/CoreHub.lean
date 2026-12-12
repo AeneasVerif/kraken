@@ -13,7 +13,6 @@ public import LeanQbe.T.AsmV2.ImageCheckElabCore
 public import LeanQbe.T.AsmV2.NativeBridgeCommon
 public import LeanQbe.T.AssumeBits
 public import LeanQbe.T.AssumeBitsLemmas
-public import LeanQbe.T.Bedrock2.Phoas
 public import LeanQbe.T.BenchmarkCertKit
 public import LeanQbe.T.BinaryLayout
 public import LeanQbe.T.BinaryLayoutArch
@@ -401,7 +400,6 @@ public import LeanQbe.T.Logic.Rep.Tup
 public import LeanQbe.T.Logic.Rules
 public import LeanQbe.T.Logic.SepTree
 public import LeanQbe.T.Logic.SlabChain
-public import LeanQbe.T.Logic.SlabLayout
 public import LeanQbe.T.Logic.SpecTable
 public import LeanQbe.T.Logic.TailrecLoop
 public import LeanQbe.T.Logic.TailrecLoopLemmas
@@ -599,15 +597,12 @@ public import LeanQbe.T.SpillW62
 public import LeanQbe.T.Std.Alloc.Growable.Proofs.Cert
 public import LeanQbe.T.Std.Alloc.Growable.Proofs.MultiHeapLib
 public import LeanQbe.T.Std.Alloc.Growable.Proofs.MultiHeapOpsProofs
-public import LeanQbe.T.Std.Alloc.Growable.Proofs.RcObjProofs
 public import LeanQbe.T.Std.Alloc.Growable.Proofs.c0_mheap_add_region
 public import LeanQbe.T.Std.Alloc.Growable.Proofs.c0_mheap_find_region
 public import LeanQbe.T.Std.Alloc.Growable.Proofs.c0_mheap_init
 public import LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
-public import LeanQbe.T.Std.Alloc.Growable.Spec.RcObj
 public import LeanQbe.T.Std.Alloc.Growable.Src.Header
 public import LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
-public import LeanQbe.T.Std.Alloc.Growable.Src.RcObj
 public import LeanQbe.T.Std.Alloc.Proofs.AllocCert
 public import LeanQbe.T.Std.Alloc.Proofs.Buddy.c0_buddy_alloc
 public import LeanQbe.T.Std.Alloc.Proofs.Buddy.c0_buddy_free
