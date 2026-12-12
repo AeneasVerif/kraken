@@ -1,8 +1,9 @@
 # WordLoop
 
 WordLoop is a very small programming language, formalized in Lean 4 to show one style of language
-formalization end to end. A program computes on 64-bit words with loops and function calls. There
-is no memory.
+formalization end to end. Core WordLoop computes on 64-bit words with loops and function calls
+with no memory; the `WordLoopMem*` extension adds a verified 64-bit byte-addressed linear memory
+layer, 3-`ByteArray` `CallSpec`, sound-interpreter determinism, and a reference interpreter.
 
 The whole development is seven `.lean` files (`3,897` lines: `1,161` in the zero-axiom pure
 baseline `WordLoop*` plus `2,736` in the memory-extended `WordLoopMem*` library):

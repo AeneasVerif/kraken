@@ -603,11 +603,12 @@ theorem demoMod_fastInterp_eq_refInterp
   exact (fastInterpPack64CallChecked_sound Demo.demoMod_wf hsafe hc pp hchk hFitG
     hspec).symm
 
-/-- Checked `Pack64VM` `SoundCallInterp` corollary on `Demo.demoMod`: given only the
+/-- Checked `Pack64VM` `SoundCallInterp` corollary on `Demo.demoMod`: given the runtime
 `checkPacked` validation condition `hpack` (verified at build time by the `#guard` below;
-`Pack64.checkPacked` is intentionally non-exposed in Tier 0 for `.olean` size),
+`Pack64.checkPacked` is intentionally non-exposed in Tier 0 for `.olean` size, whereas
+`demoMod_fastInterp_eq_refInterp_uncond` above is fully kernel-unconditional for `VM.runSafe`),
 `fastInterpPack64CallInterp` equals `refCallInterp` and `Demo.demoExpected`. -/
-theorem demoMod_fastInterpPack64_eq_refInterp_uncond (bs₁ bs₂ bs₃ : ByteArray)
+theorem demoMod_fastInterpPack64_eq_refInterp_of_checkPacked (bs₁ bs₂ bs₃ : ByteArray)
     (hpack : (match FastInterp.compile demoModT with
       | .ok P => checkPacked P (packProg P)
       | .error _ => false) = true)
@@ -656,11 +657,11 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 #print axioms WordLoopMem.FastInterpBridge.fastInterp_pack64_sound_general
 
 /-- info:
-'WordLoopMem.FastInterpBridge.demoMod_fastInterpPack64_eq_refInterp_uncond'
+'WordLoopMem.FastInterpBridge.demoMod_fastInterpPack64_eq_refInterp_of_checkPacked'
 depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs (whitespace := lax) in
-#print axioms WordLoopMem.FastInterpBridge.demoMod_fastInterpPack64_eq_refInterp_uncond
+#print axioms WordLoopMem.FastInterpBridge.demoMod_fastInterpPack64_eq_refInterp_of_checkPacked
 
 /-- info:
 'WordLoopMem.FastInterpBridge.fastInterpCall_sound'
