@@ -259,8 +259,9 @@ private def lkS1AbiOracleSrc : String :=
     | throwError "missing live lk_accel_hook.h header"
   let hookCSrc ← match PrintC.ppTModule lkHookDispatchMod with
     | .ok s => pure s | .error e => throwError "PrintC lkHookDispatchMod failed: {e}"
+  let tmpBase := (← IO.getEnv "TMPDIR").getD "/tmp"
   let stamp ← IO.monoNanosNow
-  let dir : System.FilePath := s!"/tmp/lks1_abi_oracle_{stamp}"
+  let dir : System.FilePath := s!"{tmpBase}/lks1_abi_oracle_{stamp}"
   IO.FS.createDirAll dir
   try
     IO.FS.writeFile (dir / "c0_growable_alloc.h") hGrow
@@ -660,10 +661,11 @@ u64 lks1_mk_axiom_ci(u64 *cur, u64 end, u64 cv, u32 is_unsafe) {
 }
 
 u64 lks1_mk_thm_ci(u64 *cur, u64 end, u64 cv, u64 val_ex) {
-  u64 tv = lks1_bump(cur, end, 24ULL);
-  lks1_init_hdr(tv, 0u, 2u, 24u, 0);
+  u64 tv = lks1_bump(cur, end, 32ULL);
+  lks1_init_hdr(tv, 0u, 3u, 32u, 0);
   *((u64 *)(tv + 8ULL)) = cv;
   *((u64 *)(tv + 16ULL)) = val_ex;
+  *((u64 *)(tv + 24ULL)) = LK_H_LIST_NIL;
   u64 ci = lks1_bump(cur, end, 16ULL);
   lks1_init_hdr(ci, LK_CINFO_THM, 1u, 16u, 0);
   *((u64 *)(ci + 8ULL)) = tv;
@@ -1091,8 +1093,9 @@ private def lkS1C99Driver : String :=
     | .ok s => pure s | .error e => throw (IO.userError e)
   let cppSrc ← match PrintCpp.ppTModule lkS1TestMod with
     | .ok s => pure s | .error e => throw (IO.userError e)
+  let tmpBase := (← IO.getEnv "TMPDIR").getD "/tmp"
   let stamp ← IO.monoNanosNow
-  let dir : System.FilePath := s!"/tmp/lks1_c99_cpp_{stamp}"
+  let dir : System.FilePath := s!"{tmpBase}/lks1_c99_cpp_{stamp}"
   IO.FS.createDirAll dir
   try
     IO.FS.writeFile (dir / "lks1_test.h") hSrc

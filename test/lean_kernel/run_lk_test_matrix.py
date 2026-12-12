@@ -14,6 +14,7 @@ import os
 import pathlib
 import re
 import shutil
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -26,6 +27,7 @@ BUILD_SWAP_SH = REPO_ROOT / "test" / "lean_kernel" / "build_swapped_toolchain.sh
 STATS_RE = re.compile(
     r"LK_SWAP_STATS\s+add_decl=(\d+)\s+check=(\d+)\s+whnf=(\d+)\s+defeq=(\d+)\s+"
     r"whnf_core=(\d+)\s+hook_hits=(\d+)\s+hook_rejects=(\d+)\s+shadow_matches=(\d+)"
+    r"(?:\s+err_env_unpinned=(\d+)\s+buf_grows=(\d+))?"
 )
 
 
@@ -62,6 +64,8 @@ def parse_stats(stderr: str) -> dict[str, int]:
         "hook_hits": int(m.group(6)),
         "hook_rejects": int(m.group(7)),
         "shadow_matches": int(m.group(8)),
+        "err_env_unpinned": int(m.group(9)) if m.group(9) is not None else 0,
+        "buf_grows": int(m.group(10)) if m.group(10) is not None else 0,
     }
 
 
@@ -197,6 +201,119 @@ def make_forged_bad_olean(
             "import LeanQbe.T.Examples.LeanKernel.Accel.InterpSpec\n"
             "open LeanQbe.T.Examples.LeanKernel.Accel"
         )
+    elif mode == "bad_wrong_hook_rhs":
+        stub_body = "import LeanQbe.T.Examples.LeanKernel.Accel.InterpSpec\ndef okWrongRhsStub : Nat := 1\n"
+        decl_code = f"""
+  let lhs := Expr.app
+    (Expr.app
+      (Expr.app
+        (Expr.app
+          (Expr.const ``LeanQbe.T.Examples.LeanKernel.Accel.runSafeLqb0 [])
+          (Expr.lit (.natVal (encodeMod0 {{
+            outLen := 4, maxDepth := 1,
+            fns := [{{ numArgs := 6, numRegs := 8, code := [
+              {{ op := opConstLo, dst := 6, src1 := 0, src2 := 0, imm := 0x41 }},
+              {{ op := opStore8, dst := 0, src1 := 2, src2 := 6, imm := 0 }},
+              {{ op := opConstLo, dst := 7, src1 := 0, src2 := 0, imm := 99 }},
+              {{ op := opRet, dst := 0, src1 := 7, src2 := 0, imm := 0 }}
+            ] }}]
+          }}))))
+        (Expr.lit (.natVal (encodeBytesNat [1, 2, 3, 4]))))
+      (Expr.lit (.natVal 16)))
+    (Expr.lit (.natVal 64))
+  let resTy := Expr.app (Expr.const ``Res [])
+    (Expr.app (Expr.app (Expr.const ``Prod [Level.zero, Level.zero]) (Expr.const `Nat [])) (Expr.const `Nat []))
+  let pm := Expr.app (Expr.app (Expr.app (Expr.app
+    (Expr.const ``Prod.mk [Level.zero, Level.zero]) (Expr.const `Nat [])) (Expr.const `Nat []))
+    (Expr.lit (.natVal 98))) (Expr.lit (.natVal (encodeBytesNat [0x41, 0, 0, 0])))
+  let rhs := Expr.app (Expr.app (Expr.const ``Res.ok [])
+    (Expr.app (Expr.app (Expr.const ``Prod [Level.zero, Level.zero]) (Expr.const `Nat [])) (Expr.const `Nat []))) pm
+  let ty := Expr.app (Expr.app (Expr.app (Expr.const ``Eq [Level.succ Level.zero]) resTy) lhs) rhs
+  let pf := Expr.app (Expr.app (Expr.const ``Eq.refl [Level.succ Level.zero]) resTy) lhs
+  let thm : ConstantInfo := .thmInfo {{
+    name := `bad_forged_wrong_hook_rhs, levelParams := [], type := ty, value := pf, all := [`bad_forged_wrong_hook_rhs]
+  }}
+"""
+        imp_stmt = (
+            "import Lean\n"
+            "import LeanQbe.T.Examples.LeanKernel.Accel.InterpSpec\n"
+            "open LeanQbe.T.Examples.LeanKernel.Accel"
+        )
+    elif mode == "bad_legacy_magic":
+        stub_body = "import LeanQbe.T.Examples.LeanKernel.Accel.InterpSpec\ndef okLegacyStub : Nat := 1\n"
+        decl_code = f"""
+  let legWs : List Nat := [0x3042514C, 0x00000001, 0x00000000, 0x00000001, 0x00000006, 0x00000008]
+  let legProg := encodeBytesNat (legWs.flatMap fun w => (List.range 8).map fun i => (w / (2 ^ (8 * i))) % 256)
+  let lhs := Expr.app
+    (Expr.app
+      (Expr.app
+        (Expr.app
+          (Expr.const ``LeanQbe.T.Examples.LeanKernel.Accel.runSafeLqb0 [])
+          (Expr.lit (.natVal legProg)))
+        (Expr.lit (.natVal (encodeBytesNat [1]))))
+      (Expr.lit (.natVal 16)))
+    (Expr.lit (.natVal 64))
+  let resTy := Expr.app (Expr.const ``Res [])
+    (Expr.app (Expr.app (Expr.const ``Prod [Level.zero, Level.zero]) (Expr.const `Nat [])) (Expr.const `Nat []))
+  let pm := Expr.app (Expr.app (Expr.app (Expr.app
+    (Expr.const ``Prod.mk [Level.zero, Level.zero]) (Expr.const `Nat [])) (Expr.const `Nat []))
+    (Expr.lit (.natVal 0))) (Expr.lit (.natVal 1))
+  let rhs := Expr.app (Expr.app (Expr.const ``Res.ok [])
+    (Expr.app (Expr.app (Expr.const ``Prod [Level.zero, Level.zero]) (Expr.const `Nat [])) (Expr.const `Nat []))) pm
+  let ty := Expr.app (Expr.app (Expr.app (Expr.const ``Eq [Level.succ Level.zero]) resTy) lhs) rhs
+  let pf := Expr.app (Expr.app (Expr.const ``Eq.refl [Level.succ Level.zero]) resTy) lhs
+  let thm : ConstantInfo := .thmInfo {{
+    name := `bad_forged_legacy_magic, levelParams := [], type := ty, value := pf, all := [`bad_forged_legacy_magic]
+  }}
+"""
+        imp_stmt = (
+            "import Lean\n"
+            "import LeanQbe.T.Examples.LeanKernel.Accel.InterpSpec\n"
+            "open LeanQbe.T.Examples.LeanKernel.Accel"
+        )
+    elif mode == "tampered_valid_prog":
+        stub_body = (
+            "import LeanQbe.T.Examples.LeanKernel.Accel.Lqb0\n"
+            "namespace LeanQbe.T.Examples.LeanKernel.Accel\n"
+            "def runSafeLqb0 (_p _i _s _f : Nat) : Res (Nat × Nat) := .ok (777, 1)\n"
+            "end LeanQbe.T.Examples.LeanKernel.Accel\n"
+        )
+        decl_code = f"""
+  let lhs := Expr.app
+    (Expr.app
+      (Expr.app
+        (Expr.app
+          (Expr.const `LeanQbe.T.Examples.LeanKernel.Accel.runSafeLqb0 [])
+          (Expr.lit (.natVal (encodeMod0 {{
+            outLen := 4, maxDepth := 1,
+            fns := [{{ numArgs := 6, numRegs := 8, code := [
+              {{ op := opConstLo, dst := 6, src1 := 0, src2 := 0, imm := 0x41 }},
+              {{ op := opStore8, dst := 0, src1 := 2, src2 := 6, imm := 0 }},
+              {{ op := opConstLo, dst := 7, src1 := 0, src2 := 0, imm := 99 }},
+              {{ op := opRet, dst := 0, src1 := 7, src2 := 0, imm := 0 }}
+            ] }}]
+          }}))))
+        (Expr.lit (.natVal (encodeBytesNat [1, 2, 3, 4]))))
+      (Expr.lit (.natVal 16)))
+    (Expr.lit (.natVal 64))
+  let resTy := Expr.app (Expr.const ``Res [])
+    (Expr.app (Expr.app (Expr.const ``Prod [Level.zero, Level.zero]) (Expr.const `Nat [])) (Expr.const `Nat []))
+  let pm := Expr.app (Expr.app (Expr.app (Expr.app
+    (Expr.const ``Prod.mk [Level.zero, Level.zero]) (Expr.const `Nat [])) (Expr.const `Nat []))
+    (Expr.lit (.natVal 99))) (Expr.lit (.natVal (encodeBytesNat [0x41, 0, 0, 0])))
+  let rhs := Expr.app (Expr.app (Expr.const ``Res.ok [])
+    (Expr.app (Expr.app (Expr.const ``Prod [Level.zero, Level.zero]) (Expr.const `Nat [])) (Expr.const `Nat []))) pm
+  let ty := Expr.app (Expr.app (Expr.app (Expr.const ``Eq [Level.succ Level.zero]) resTy) lhs) rhs
+  let pf := Expr.app (Expr.app (Expr.const ``Eq.refl [Level.succ Level.zero]) resTy) lhs
+  let thm : ConstantInfo := .thmInfo {{
+    name := `bad_forged_tampered_valid_prog, levelParams := [], type := ty, value := pf, all := [`bad_forged_tampered_valid_prog]
+  }}
+"""
+        imp_stmt = (
+            "import Lean\n"
+            "import LeanQbe.T.Examples.LeanKernel.Accel.Lqb0\n"
+            "open LeanQbe.T.Examples.LeanKernel.Accel"
+        )
     else:
         raise ValueError(mode)
 
@@ -318,33 +435,29 @@ def run_stage_t0(
         "detail": f"swap rc={rc_f0}, hook_hits={st_f0.get('hook_hits')}, rejects={st_f0.get('hook_rejects')}",
     })
 
-    # T0-5: Tampered EnvPinned (`runSafeLqb0` shadowed with constant `.ok (777, 1)`)
-    # Import Lqb0 (not InterpSpec) so defining LeanQbe...Accel.runSafeLqb0 with same FQN succeeds cleanly.
-    # Hook must refuse acceleration (`hook_hits == 0`, `hook_rejects >= 1`)!
-    tamper_src = """import LeanQbe.T.Examples.LeanKernel.Accel.Lqb0
-namespace LeanQbe.T.Examples.LeanKernel.Accel
-def runSafeLqb0 (_p _i _s _f : Nat) : Res (Nat × Nat) := .ok (777, 1)
-theorem tampered_trig_check :
-    runSafeLqb0 1 1 16 64 = .ok (777, 1) := rfl
-end LeanQbe.T.Examples.LeanKernel.Accel
-"""
-    rc_c, out_c, err_c = compile_lean_mod(
-        sysroot / "bin", t0_dir, "HostileTamperRSL", tamper_src, work_lp
-    )
-    assert rc_c == 0, f"compile tamper failed: {out_c}\n{err_c}"
+    # T0-5: Unconfounded EnvPinned gate (`runSafeLqb0` shadowed with `.ok (777, 1)` while forged
+    # .olean claims the untampered VM result `.ok (99, smokeOut)` on a VALID smokeProg!).
+    # If EnvPinned returned 1u unconditionally, the hook would wrongly accept this theorem!
+    make_forged_bad_olean(sysroot, t0_dir, "HostileTamperRSL", work_lp, "tampered_valid_prog")
     rc_t, _, err_t, _, st_t = run_leanchecker(
         swap_tc / "bin" / "leanchecker", "HostileTamperRSL", work_lp
     )
-    assert rc_t == 0 and st_t.get("hook_hits", 0) == 0 and st_t.get("hook_rejects", 0) >= 1, (
-        f"EnvPinned did NOT catch tampered runSafeLqb0! rc={rc_t}, stats={st_t}\n{err_t}"
-    )
+    assert (
+        rc_t != 0
+        and st_t.get("hook_hits", 0) == 0
+        and st_t.get("hook_rejects", 0) >= 1
+        and st_t.get("err_env_unpinned", 0) >= 1
+    ), f"EnvPinned did NOT catch tampered runSafeLqb0! rc={rc_t}, stats={st_t}\n{err_t}"
     results.append({
         "name": "T0-5_tampered_runSafeLqb0_env_pinned",
         "pass": True,
-        "detail": f"hook_hits={st_t['hook_hits']}, hook_rejects={st_t['hook_rejects']} (EnvPinned fail-closed)",
+        "detail": (
+            f"rc={rc_t} (rejected), hook_hits={st_t['hook_hits']}, "
+            f"err_env_unpinned={st_t['err_env_unpinned']} (unconfounded valid smokeProg)"
+        ),
     })
 
-    # T0-6: Legacy LQB0 magic (`0x3042514C`) rejected by runSafeLqb0 and hook
+    # T0-6: Legacy LQB0 magic (`0x3042514C`) rejected by both elaborator AND forged .olean on swap_tc
     leg_src = """import LeanQbe.T.Examples.LeanKernel.Accel.InterpSpec
 open LeanQbe.T.Examples.LeanKernel.Accel
 private def legProg : Nat :=
@@ -353,12 +466,43 @@ private def legProg : Nat :=
 theorem bad_legacy_magic :
     runSafeLqb0 legProg (encodeBytesNat [1]) 16 (2 ^ 6) = .ok (0, 1) := rfl
 """
-    rc_l, _, _ = compile_lean_mod(sysroot / "bin", t0_dir, "HostileLegacyMagic", leg_src, work_lp)
+    rc_l, _, _ = compile_lean_mod(sysroot / "bin", t0_dir, "HostileLegacyMagicElab", leg_src, work_lp)
     assert rc_l != 0, "Legacy LQB0 magic unexpectedly typechecked"
+    make_forged_bad_olean(sysroot, t0_dir, "HostileLegacyMagicOlean", work_lp, "bad_legacy_magic")
+    rc_ls, _, err_ls, _, st_ls = run_leanchecker(
+        swap_tc / "bin" / "leanchecker", "HostileLegacyMagicOlean", work_lp
+    )
+    assert rc_ls != 0 and st_ls.get("hook_hits", 0) == 0 and st_ls.get("hook_rejects", 0) >= 1, (
+        f"Forged legacy magic not rejected on swap_tc! rc={rc_ls}, stats={st_ls}\n{err_ls}"
+    )
     results.append({
         "name": "T0-6_legacy_lqb0_magic_reject",
         "pass": True,
-        "detail": f"legacy magic rejected rc={rc_l}",
+        "detail": f"elab rc={rc_l}, swap_tc forged rc={rc_ls}, hits={st_ls['hook_hits']}, rejects={st_ls['hook_rejects']}",
+    })
+
+    # T0-9 (W5-P0-8b): Forged wrong RHS on valid smokeProg -> hook MUST fire (hook_hits >= 1) AND
+    # leanchecker MUST reject (99 != 98) under both swap and shadow toolchains!
+    make_forged_bad_olean(sysroot, t0_dir, "HostileWrongHookRhs", work_lp, "bad_wrong_hook_rhs")
+    rc_wsw, _, err_wsw, _, st_wsw = run_leanchecker(
+        swap_tc / "bin" / "leanchecker", "HostileWrongHookRhs", work_lp
+    )
+    rc_wsh, _, err_wsh, _, st_wsh = run_leanchecker(
+        shadow_tc / "bin" / "leanchecker", "HostileWrongHookRhs", work_lp
+    )
+    assert rc_wsw != 0 and st_wsw.get("hook_hits", 0) >= 1, (
+        f"Forged wrong RHS swap check failed! rc={rc_wsw}, stats={st_wsw}\n{err_wsw}"
+    )
+    assert rc_wsh != 0 and st_wsh.get("shadow_matches", 0) >= 1, (
+        f"Forged wrong RHS shadow check failed! rc={rc_wsh}, stats={st_wsh}\n{err_wsh}"
+    )
+    results.append({
+        "name": "T0-9_forged_wrong_hook_rhs",
+        "pass": True,
+        "detail": (
+            f"swap rc={rc_wsw} hits={st_wsw['hook_hits']}; "
+            f"shadow rc={rc_wsh} matches={st_wsh['shadow_matches']}"
+        ),
     })
 
     # T0-7: Direct C host hostile check linking compiled lk_hook.o:
@@ -460,7 +604,8 @@ int main(void) {
         "detail": "4 malformed LkMpz + def_bad_hints(3ULL) rejected",
     })
 
-    # T0-8: issue-15706 & corner cases (Nat.zero scrLen, big Nat > 2^63, open ∀ non-ground safety)
+    # T0-8: issue-15706 & corner cases: Nat.zero scrLen, big Nat > 2^63, non-tautological open
+    # non-ground term (p vs p + 0), and multi-limb 32-byte outLen GMP import parity (swap + shadow)
     corner_src = """import LeanQbe.T.Examples.LeanKernel.Accel.InterpSpec
 open LeanQbe.T.Examples.LeanKernel.Accel
 
@@ -472,14 +617,38 @@ private def cornerRetMod0 : FlatMod0 :=
       ]
     }] }
 
+private def multiLimbMod0 : FlatMod0 :=
+  { outLen := 32, maxDepth := 1, fns := [{
+      numArgs := 6, numRegs := 14, code := [
+        { op := opConstLo, dst := 6, src1 := 0, src2 := 0, imm := 0xA1 },
+        { op := opStore8, dst := 0, src1 := 2, src2 := 6, imm := 0 },
+        { op := opConstLo, dst := 7, src1 := 0, src2 := 0, imm := 15 },
+        { op := opAdd, dst := 8, src1 := 2, src2 := 7, imm := 0 },
+        { op := opConstLo, dst := 9, src1 := 0, src2 := 0, imm := 0xB2 },
+        { op := opStore8, dst := 0, src1 := 8, src2 := 9, imm := 0 },
+        { op := opConstLo, dst := 10, src1 := 0, src2 := 0, imm := 31 },
+        { op := opAdd, dst := 11, src1 := 2, src2 := 10, imm := 0 },
+        { op := opConstLo, dst := 12, src1 := 0, src2 := 0, imm := 0xC3 },
+        { op := opStore8, dst := 0, src1 := 11, src2 := 12, imm := 0 },
+        { op := opConstLo, dst := 13, src1 := 0, src2 := 0, imm := 123 },
+        { op := opRet, dst := 0, src1 := 13, src2 := 0, imm := 0 }
+      ]
+    }] }
+
 private def bigIn10 : Nat := encodeBytesNat [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+private def multiLimbExpOut : Nat :=
+  encodeBytesNat ([0xA1] ++ List.replicate 14 0 ++ [0xB2] ++ List.replicate 15 0 ++ [0xC3])
 
 theorem corner_nat_zero_scr :
     runSafeLqb0 (encodeMod0 cornerRetMod0) bigIn10 Nat.zero (2 ^ 5) =
       .ok (42, encodeBytesNat []) := rfl
 
+theorem corner_multi_limb_32b :
+    runSafeLqb0 (encodeMod0 multiLimbMod0) bigIn10 8 (2 ^ 7) =
+      .ok (123, multiLimbExpOut) := rfl
+
 theorem corner_open_non_ground_unreduced (p : Nat) :
-    runSafeLqb0 p bigIn10 0 0 = runSafeLqb0 p bigIn10 0 0 := rfl
+    runSafeLqb0 p bigIn10 0 0 = runSafeLqb0 (p + 0) bigIn10 0 0 := rfl
 """
     rc_cc, out_cc, err_cc = compile_lean_mod(
         sysroot / "bin", t0_dir, "CornerCases", corner_src, work_lp
@@ -491,18 +660,96 @@ theorem corner_open_non_ground_unreduced (p : Nat) :
     rc_csh, _, err_csh, dt_csh, st_csh = run_leanchecker(
         shadow_tc / "bin" / "leanchecker", "CornerCases", work_lp
     )
-    assert rc_csw == 0 and st_csw.get("hook_hits", 0) >= 1 and st_csw.get("hook_rejects", 0) == 0, (
+    assert rc_csw == 0 and st_csw.get("hook_hits", 0) >= 2 and st_csw.get("hook_rejects", 0) == 0, (
         f"CornerCases swap failed: rc={rc_csw}, stats={st_csw}\n{err_csw}"
     )
-    assert rc_csh == 0 and st_csh.get("shadow_matches", 0) >= 1, (
+    assert rc_csh == 0 and st_csh.get("shadow_matches", 0) >= 2, (
         f"CornerCases shadow failed: rc={rc_csh}, stats={st_csh}\n{err_csh}"
     )
     results.append({
-        "name": "T0-8_corner_nat_zero_bignat_nonground",
+        "name": "T0-8_corner_nat_zero_bignat_nonground_multilimb",
         "pass": True,
         "detail": (
             f"swap rc={rc_csw} hits={st_csw['hook_hits']} ({dt_csw:.2f}s); "
             f"shadow matches={st_csh['shadow_matches']} ({dt_csh:.2f}s)"
+        ),
+    })
+
+    # T0-10 (W5-P0-6 + W5-P2-1): 70 KiB outLen forces work_buf overflow growth (>64 KiB cushion)
+    # and verifies O(N) GMP __gmpz_import on a 70,000-byte (8,751-limb) Nat output!
+    # Forge valid Eq.refl .olean (upstream elaborator would slowly normalize 70 KB arena) & verify on swap_tc.
+    grow_stub = t0_dir / "WorkBufGrowth.lean"
+    grow_builder = t0_dir / "Build_WorkBufGrowth.lean"
+    grow_olean = t0_dir / "WorkBufGrowth.olean"
+    grow_stub.write_text(
+        "import LeanQbe.T.Examples.LeanKernel.Accel.InterpSpec\ndef okGrowStub : Nat := 1\n",
+        encoding="utf-8",
+    )
+    rc_gs, out_gs, err_gs = compile_lean_mod(
+        sysroot / "bin", t0_dir, "WorkBufGrowth", grow_stub.read_text(encoding="utf-8"), work_lp
+    )
+    assert rc_gs == 0, f"WorkBufGrowth stub failed:\n{out_gs}\n{err_gs}"
+    grow_builder.write_text(
+        f"""import Lean
+import LeanQbe.T.Examples.LeanKernel.Accel.InterpSpec
+open Lean LeanQbe.T.Examples.LeanKernel.Accel
+#eval show IO Unit from do
+  initSearchPath (← findSysroot) (System.SearchPath.parse "{work_lp}")
+  let (md, _reg) ← readModuleData "{grow_olean}"
+  let m : FlatMod0 := {{ outLen := 70000, maxDepth := 1, fns := [{{
+      numArgs := 6, numRegs := 8, code := [
+        {{ op := opConstLo, dst := 6, src1 := 0, src2 := 0, imm := 0x5A }},
+        {{ op := opStore8, dst := 0, src1 := 2, src2 := 6, imm := 0 }},
+        {{ op := opConstLo, dst := 7, src1 := 0, src2 := 0, imm := 77 }},
+        {{ op := opRet, dst := 0, src1 := 7, src2 := 0, imm := 0 }}
+      ] }}] }}
+  let lhs := Expr.app (Expr.app (Expr.app (Expr.app
+    (Expr.const ``runSafeLqb0 []) (Expr.lit (.natVal (encodeMod0 m))))
+    (Expr.lit (.natVal (encodeBytesNat [1]))))
+    (Expr.lit (.natVal 0))) (Expr.lit (.natVal 64))
+  let resTy := Expr.app (Expr.const ``Res [])
+    (Expr.app (Expr.app (Expr.const ``Prod [Level.zero, Level.zero]) (Expr.const `Nat [])) (Expr.const `Nat []))
+  let expOut := 0x5A + Nat.shiftLeft 1 (8 * 70000)
+  let pm := Expr.app (Expr.app (Expr.app (Expr.app
+    (Expr.const ``Prod.mk [Level.zero, Level.zero]) (Expr.const `Nat [])) (Expr.const `Nat []))
+    (Expr.lit (.natVal 77))) (Expr.lit (.natVal expOut))
+  let rhs := Expr.app (Expr.app (Expr.const ``Res.ok [])
+    (Expr.app (Expr.app (Expr.const ``Prod [Level.zero, Level.zero]) (Expr.const `Nat [])) (Expr.const `Nat []))) pm
+  let ty := Expr.app (Expr.app (Expr.app (Expr.const ``Eq [Level.succ Level.zero]) resTy) lhs) rhs
+  let pf := Expr.app (Expr.app (Expr.const ``Eq.refl [Level.succ Level.zero]) resTy) lhs
+  let thm : ConstantInfo := .thmInfo {{
+    name := `ok_workbuf_growth_70kb, levelParams := [], type := ty, value := pf, all := [`ok_workbuf_growth_70kb]
+  }}
+  let md' : ModuleData := {{ md with
+    constNames := md.constNames.push thm.name
+    constants := md.constants.push thm
+  }}
+  saveModuleData "{grow_olean}" `WorkBufGrowth md'
+""",
+        encoding="utf-8",
+    )
+    env_gb = os.environ.copy()
+    env_gb["LEAN_PATH"] = work_lp
+    env_gb["LEAN_NUM_THREADS"] = "4"
+    env_gb["LEAN_SYSROOT"] = str(sysroot)
+    rc_gb, out_gb, err_gb, _ = run_cmd(
+        [str(sysroot / "bin" / "lean"), str(grow_builder)], cwd=t0_dir, env=env_gb, timeout=180
+    )
+    assert rc_gb == 0, f"WorkBufGrowth builder failed:\n{out_gb}\n{err_gb}"
+    rc_gsw, _, err_gsw, dt_gsw, st_gsw = run_leanchecker(
+        swap_tc / "bin" / "leanchecker", "WorkBufGrowth", work_lp
+    )
+    assert (
+        rc_gsw == 0
+        and st_gsw.get("hook_hits", 0) >= 1
+        and st_gsw.get("buf_grows", 0) >= 1
+        and st_gsw.get("hook_rejects", 0) == 0
+    ), f"WorkBufGrowth 70KB failed: rc={rc_gsw}, stats={st_gsw}\n{err_gsw}"
+    results.append({
+        "name": "T0-10_workbuf_growth_70kb_gmp_import",
+        "pass": True,
+        "detail": (
+            f"rc={rc_gsw} hits={st_gsw['hook_hits']} buf_grows={st_gsw['buf_grows']} ({dt_gsw:.2f}s)"
         ),
     })
 
@@ -557,27 +804,72 @@ theorem t1_xor_refl :
         "stats": st_ts,
     })
 
-    # T1-2: FromRB64 + LkS1HookTest baseline upstream vs swapped speedup!
-    rc_up, _, err_up, dt_up, _ = run_leanchecker(
+    # T1-1b: Full shadow differential check (structural lk_ro_expr_eq + is_def_eq) on LkS1HookTest
+    rc_shlk, _, err_shlk, dt_shlk, st_shlk = run_leanchecker(
+        shadow_tc / "bin" / "leanchecker", "LeanQbeTest.T.LkS1HookTest", base_lean_path,
+        fresh=False, swap_report=True, timeout=240
+    )
+    assert rc_shlk == 0 and st_shlk.get("shadow_matches", 0) >= 3 and st_shlk.get("hook_rejects", 0) == 0, (
+        f"Shadow LkS1HookTest failed: rc={rc_shlk} stats={st_shlk}\n{err_shlk}"
+    )
+    results.append({
+        "name": "T1-1b_shadow_LkS1HookTest",
+        "pass": True,
+        "fresh": False,
+        "mode": "shadow",
+        "time_s": round(dt_shlk, 3),
+        "stats": st_shlk,
+        "module": "LeanQbeTest.T.LkS1HookTest (structural lk_ro_expr_eq + is_def_eq)",
+    })
+
+    # T1-2: FromRB64 + LkS1HookTest warmed alternating benchmark (1 warmup + 3 interleaved pairs)
+    rc_w0, _, err_w0, _, _ = run_leanchecker(
         sysroot / "bin" / "leanchecker", "LeanQbeTest.T.LkS1HookTest", base_lean_path,
         fresh=False, swap_report=False, timeout=240
     )
-    assert rc_up == 0, f"Upstream LkS1HookTest failed: {err_up}"
-    rc_sw, _, err_sw, dt_sw, st_sw = run_leanchecker(
-        swap_tc / "bin" / "leanchecker", "LeanQbeTest.T.LkS1HookTest", base_lean_path,
-        fresh=False, swap_report=True, timeout=240
-    )
-    assert rc_sw == 0 and st_sw.get("hook_hits", 0) >= 1 and st_sw.get("hook_rejects", 0) == 0, (
-        f"Swapped LkS1HookTest failed: rc={rc_sw} stats={st_sw}\n{err_sw}"
-    )
+    assert rc_w0 == 0, f"Warmup upstream LkS1HookTest failed: {err_w0}"
+    up_times: list[float] = []
+    sw_times: list[float] = []
+    st_sw: dict[str, int] = {}
+    for rep_i in range(3):
+        if rep_i % 2 == 0:
+            rc_up, _, err_up, dt_up, _ = run_leanchecker(
+                sysroot / "bin" / "leanchecker", "LeanQbeTest.T.LkS1HookTest", base_lean_path,
+                fresh=False, swap_report=False, timeout=240
+            )
+            assert rc_up == 0, f"Upstream LkS1HookTest run {rep_i} failed: {err_up}"
+            rc_sw, _, err_sw, dt_sw, st_sw = run_leanchecker(
+                swap_tc / "bin" / "leanchecker", "LeanQbeTest.T.LkS1HookTest", base_lean_path,
+                fresh=False, swap_report=True, timeout=240
+            )
+            assert rc_sw == 0 and st_sw.get("hook_hits", 0) >= 3 and st_sw.get("hook_rejects", 0) == 0, (
+                f"Swapped LkS1HookTest run {rep_i} failed: rc={rc_sw} stats={st_sw}\n{err_sw}"
+            )
+        else:
+            rc_sw, _, err_sw, dt_sw, st_sw = run_leanchecker(
+                swap_tc / "bin" / "leanchecker", "LeanQbeTest.T.LkS1HookTest", base_lean_path,
+                fresh=False, swap_report=True, timeout=240
+            )
+            assert rc_sw == 0 and st_sw.get("hook_hits", 0) >= 3 and st_sw.get("hook_rejects", 0) == 0, (
+                f"Swapped LkS1HookTest run {rep_i} failed: rc={rc_sw} stats={st_sw}\n{err_sw}"
+            )
+            rc_up, _, err_up, dt_up, _ = run_leanchecker(
+                sysroot / "bin" / "leanchecker", "LeanQbeTest.T.LkS1HookTest", base_lean_path,
+                fresh=False, swap_report=False, timeout=240
+            )
+            assert rc_up == 0, f"Upstream LkS1HookTest run {rep_i} failed: {err_up}"
+        up_times.append(dt_up)
+        sw_times.append(dt_sw)
+    med_up = statistics.median(up_times)
+    med_sw = statistics.median(sw_times)
     results.append({
         "name": "T1-2_FromRB64_LkS1HookTest",
         "pass": True,
         "fresh": False,
         "mode": "swap",
-        "baseline_s": round(dt_up, 3),
-        "time_s": round(dt_sw, 3),
-        "speedup": round(dt_up / max(dt_sw, 0.001), 2),
+        "baseline_s": round(med_up, 3),
+        "time_s": round(med_sw, 3),
+        "speedup": round(med_up / max(med_sw, 0.001), 2),
         "stats": st_sw,
     })
 
