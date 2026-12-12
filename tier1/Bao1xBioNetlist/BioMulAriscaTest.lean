@@ -60,7 +60,10 @@ repository state):
      `MulCutAigBridge.ariscaSpec1_transitivity`),
    - `Synth4.impl4_eq_gold4_via_spec2` (Route B `spec = 2` `SPEC_MITER` on
      `buildAriscaMiterAiger gGold4 gImpl4`),
-   - `Synth4.cutLane_embed_ok` (`checkAigLaneEmbedFast` verified in Lean's kernel),
+   - `smokeLane_embed_ok` (kernel-checked `checkAigLaneEmbedFast_sound` on a lifted combinational
+     lane) and `chip_zero_gap_live_with_aigCuts_smoke` (non-vacuous kernel composition of
+     `AigLaneSlice`, `AigCutShardBundle`, `LiveAigCutSbBundle`, and
+     `chip_zero_gap_live_with_aigCuts` with `BijectiveRMap`),
    - Negative-control 1-bit mutant rejection (`rc = 0 ≠ 20` confirmed via real `runExec`!).
 4. Provides `main : IO Unit` (`bio_mul_arisca_test`) verifying exhaustive 256/256 signed input
    agreement and printing timings.
@@ -258,6 +261,164 @@ def buildSynth4Aigs : Except String (AigerSeq × AigerSeq × AigerSeq) := do
   let some gMiter := buildAriscaMiterAiger gGold gImpl
     | .error "buildAriscaMiterAiger gGold gImpl failed"
   .ok (gGold, gImpl, gMiter)
+
+/-! ### Kernel-Checked `checkAigLaneEmbedFast_sound` & `chip_zero_gap_live_with_aigCuts` Smoke -/
+
+/-- Minimal 2-input 1-AND combinational `AigerSeq` lane for kernel-checked bridge smoke proofs. -/
+@[expose] def smokeLane : AigerSeq :=
+  { I := 2, L := 0, O := 1, A := 1
+  , latchNext := #[], latchReset := #[], outs := #[6], ands := #[(2, 4)] }
+
+@[expose] def smokePiMap : Array UInt32 := #[2, 4]
+@[expose] def smokeOutInv : Array Bool := #[false]
+@[expose] def smokeGateMap : Array UInt32 := #[10]
+
+@[expose] def smokeAmb : LeanQbe.T.Examples.Bitblast.Ref.Aig :=
+  { A := 4, nodes := #[(2, 4)] }
+
+@[expose] def smokeAmbOuts : Array UInt32 := #[10]
+
+theorem smokeAmb_wf : smokeAmb.Wf := by
+  intro i hi
+  have hi0 : i = 0 := by simp [smokeAmb] at hi; omega
+  subst hi0
+  simp [smokeAmb]
+
+/-- Kernel-checked `checkAigLaneEmbedFast_sound` smoke proof (`<= std3`, zero `IO` trust). -/
+theorem smokeLane_embed_ok :
+    AigLaneEmbedOk smokeAmb smokeAmbOuts 0 smokeLane smokePiMap smokeOutInv :=
+  checkAigLaneEmbedFast_sound smokeAmb_wf (gateMap := smokeGateMap) (by rfl)
+
+/-- Synthetic non-vacuity smoke theorem composing `smokeLane_embed_ok`
+(`checkAigLaneEmbedFast_sound`) into `AigLaneSlice` → `AigCutShardBundle` → `LiveAigCutSbBundle` →
+`chip_zero_gap_live_with_aigCuts` with S12's `BijectiveRMap` (`<= std3`). -/
+theorem chip_zero_gap_live_with_aigCuts_smoke
+    (spec : ZeroGapGeneric.ChipZeroGapSpec) (covCap : Nat)
+    (rmap : Fin spec.State.size → Fin spec.State.size)
+    (invBit : Fin spec.State.size → Bool)
+    (hBij : TraceEquiv.BijectiveRMap spec.State.size rmap)
+    (pG pI : LeanQbe.T.Examples.Cec.MulCutNative.MulCutProblem)
+    (hGEmb : pG.lanes = smokeAmb ∧ pG.laneOuts = smokeAmbOuts)
+    (hIEmb : pI.lanes = smokeAmb ∧ pI.laneOuts = smokeAmbOuts)
+    (hCut1 : pG.nCut = 1)
+    (hCert : AigLaneCert smokeLane smokeLane)
+    (shardSb : SizedBytes × SizedBytes × SizedBytes)
+    (goldCutBs implCutBs : List UInt8)
+    (hGoldPost : ∃ obsG : NativeObs,
+      LeanQbe.T.Examples.Cec.MulCutNative.mulCutPost #[goldCutBs] obsG ∧ obsG.rc = 1#64)
+    (hImplPost : ∃ obsI : NativeObs,
+      LeanQbe.T.Examples.Cec.MulCutNative.mulCutPost #[implCutBs] obsI ∧ obsI.rc = 1#64)
+    (hPG : LeanQbe.T.Examples.Cec.MulCutNative.parseMulCutProblem goldCutBs = some pG)
+    (hPI : LeanQbe.T.Examples.Cec.MulCutNative.parseMulCutProblem implCutBs = some pI)
+    (hDims : pG.nPi = pI.nPi ∧ pG.nCut = pI.nCut ∧ pG.nOut = pI.nOut)
+    (hSubLink : ∀ subProb : LeanQbe.T.Examples.Cec.Ref.CecProb,
+      LeanQbe.T.Examples.Cec.Ref.parseCecProb shardSb.1.toList = some subProb →
+      subProb.outs.length = pG.nOut ∧ pG.tgt = subProb.orig ∧ pI.tgt = subProb.orig ∧
+      (∀ o < pG.nOut, subProb.outs[o]? = some (pG.tgtOuts.getD o 0, pI.tgtOuts.getD o 0)))
+    (hShell : ∀ (σ : Nat → Bool) (o : Nat), o < pG.nOut →
+      pG.shell.evalLit σ (pG.shellOuts.getD o 0) = pI.shell.evalLit σ (pI.shellOuts.getD o 0))
+    (nlSb elabSb pkgSb origSb emapSb vspSb wordWitSb coverSb : SizedBytes)
+    (hPkgEq : pkgSb = spec.pkgSb)
+    (origHdr20Sb origBodySb : SizedBytes) (origOutCount totalEnt : Nat)
+    (oW oE oM oV oCov : NativeOutputs)
+    (hOrigHdrV : origHdr20Sb.Valid) (hOrigBodyV : origBodySb.Valid)
+    (hOrigSplit : sbConcat origHdr20Sb origBodySb = origSb)
+    (hOrigHdrLen : 20 ≤ origHdr20Sb.len)
+    (hOrigOutEq : (LeanQbe.T.Examples.Cec.ShardCoverNative.rdU32At
+      origHdr20Sb.toList 16).toNat = origOutCount)
+    (hOutValid : shardSb.2.2.Valid)
+    (hAlign : shardSb.2.2.toList.length % 4 = 0)
+    (hOrigIdxLen : ∀ subProb,
+      LeanQbe.T.Examples.Cec.Ref.parseCecProb shardSb.1.toList = some subProb →
+      shardSb.2.1.toList.length = 4 * subProb.orig.nodes.size)
+    (hTrimPost : ∃ obs : NativeObs,
+      LeanQbe.T.Examples.Cec.ShardCoverNative.trimWitnessPost
+        #[origSb.toList, shardSb.1.toList, shardSb.2.1.toList ++ shardSb.2.2.toList] obs ∧
+      obs.rc = 1#64)
+    (hEntEq : (sbConcatList [shardSb.2.2]).len / 4 = totalEnt)
+    (hCovSplit : sbConcat
+      (SizedBytes.ofList (LeanQbe.T.Examples.Cec.ShardCoverNative.encodeCoverHdr
+        origOutCount totalEnt))
+      (sbConcatList [shardSb.2.2]) = coverSb)
+    (hCoverPost : NativeProc.post (LeanQbe.T.Examples.Cec.ShardCoverNative.maskCoverProc covCap)
+      (sizedInputs #[coverSb]) (NativeObs.mk 1#64 oCov))
+    (hModWordPost : NativeProc.post
+      LeanQbe.T.Examples.Quartz.Backend.WordAigNative.modWordToMiterCheckProc
+      (sizedInputs #[pkgSb, origSb, wordWitSb]) (NativeObs.mk 1#64 oW))
+    (hWordHdr :
+      (LeanQbe.T.Examples.Cec.ShardCoverNative.rdU32At wordWitSb.toList 24).toNat = spec.nConnPo ∧
+      (LeanQbe.T.Examples.Cec.ShardCoverNative.rdU32At wordWitSb.toList 28).toNat =
+        spec.State.size ∧
+      (LeanQbe.T.Examples.Cec.ShardCoverNative.rdU32At wordWitSb.toList 32).toNat =
+        spec.State.size ∧
+      (LeanQbe.T.Examples.Cec.ShardCoverNative.rdU32At wordWitSb.toList 36).toNat =
+        spec.Out.size)
+    (hElabPost : NativeProc.post LeanQbe.T.Examples.Cec.ElabAigNative.elabAigCheckProc
+      (sizedInputs #[elabSb]) (NativeObs.mk 1#64 oE))
+    (hEmapPost : NativeProc.post LeanQbe.T.Examples.Cec.ElabAigNative.elabToMiterCheckProc
+      (sizedInputs #[elabSb, origSb, emapSb]) (NativeObs.mk 1#64 oM))
+    (hVspPost : NativeProc.post LeanQbe.T.Examples.Cec.VerilogSpanNative.verilogSpanCheckProc
+      (sizedInputs #[nlSb, elabSb, vspSb]) (NativeObs.mk 1#64 oV))
+    (hNetSha : LeanQbe.T.Examples.Crypto.HmacHkdf.sha256Digest nlSb.toList = spec.netlistSha256)
+    (hEmapDims :
+      LeanQbe.T.Examples.Cec.ElabAigNative.rdWord emapSb.toList 3 = spec.State.size ∧
+      LeanQbe.T.Examples.Cec.ElabAigNative.rdWord emapSb.toList 4 = spec.nConnPo)
+    (hOrigA : spec.In.size + spec.State.size ≤
+      (LeanQbe.T.Examples.Cec.ShardCoverNative.rdU32At origSb.toList 8).toNat)
+    (hMwwInPi : ∀ k < spec.In.size,
+      LeanQbe.T.Examples.Quartz.Backend.WordAigNative.mwwRootInLit wordWitSb.toList k =
+        spec.piLitFn k)
+    (hMwwInSt : ∀ g < spec.State.size,
+      LeanQbe.T.Examples.Quartz.Backend.WordAigNative.mwwRootInLit wordWitSb.toList
+        (spec.In.size + g) = UInt32.ofNat (2 * (spec.In.size + 1 + g)))
+    (hEmapPiBnd : ∀ i < LeanQbe.T.Examples.Cec.ElabAigNative.rdWord emapSb.toList 2,
+      let ml := LeanQbe.T.Examples.Cec.ElabAigNative.rd32At emapSb.toList
+        (4 * (LeanQbe.T.Examples.Cec.ElabAigNative.offEmapPi + i))
+      ml ≠ 0xFFFFFFFF → (ml >>> 1).toNat ≤ spec.In.size)
+    (hEmapFlop : ∀ u : Fin spec.State.size,
+      LeanQbe.T.Examples.Cec.ElabAigNative.rd32At emapSb.toList
+        (4 * (LeanQbe.T.Examples.Cec.ElabAigNative.offEmapFlop
+          (LeanQbe.T.Examples.Cec.ElabAigNative.rdWord emapSb.toList 2) + u.val)) =
+        UInt32.ofNat (2 * (spec.In.size + 1 + (rmap u).val)) ^^^ (if invBit u then 1 else 0))
+    (hRmapAgree : ∀ u : Fin spec.State.size,
+      let rw := LeanQbe.T.Examples.Quartz.Backend.WordAigNative.mwwRmapWordAt wordWitSb.toList u.val
+      (rw >>> 1).toNat = (rmap u).val ∧ ((rw &&& 1) != 0) = invBit u)
+    (hPoIdxEq : ∀ j : Fin spec.nConnPo,
+      LeanQbe.T.Examples.Quartz.Backend.WordAigNative.mwwPoIdxAt wordWitSb.toList j.val =
+        spec.poSrcBit j.val) :
+    ∃ (w : LeanQbe.T.Examples.Cec.ElabAigNative.ElabAigWire)
+      (emap : LeanQbe.T.Examples.Cec.ElabAigNative.ElabToMiterMap)
+      (hFlopSz : w.nFlop = spec.State.size),
+      LeanQbe.T.Examples.Cec.ElabAigNative.parseElabAigWire elabSb.toList = some w ∧
+      LeanQbe.T.Examples.Cec.ElabAigNative.parseElabToMiterMap emapSb.toList = some emap ∧
+      ZeroGapGeneric.ChipZeroGapCert spec nlSb.toList vspSb.toList w emap.poMap hFlopSz
+        (SiliconMiterBridge.encodePhysPiOfEmap emap.piMap w.nPi) rmap invBit := by
+  let laneSlice : AigLaneSlice pG pI :=
+    { lo := 0, gGold := smokeLane, gImpl := smokeLane
+    , piMap := smokePiMap, outInv := smokeOutInv, hOEq := rfl
+    , hEmbedG := hGEmb.1 ▸ hGEmb.2 ▸ smokeLane_embed_ok
+    , hEmbedI := hIEmb.1 ▸ hIEmb.2 ▸ smokeLane_embed_ok
+    , hCert := hCert }
+  let cutBundle : AigCutShardBundle :=
+    { shard := sbTripleToShardEntry shardSb, goldCutBs := goldCutBs, implCutBs := implCutBs
+    , pG := pG, pI := pI, hGoldPost := hGoldPost, hImplPost := hImplPost
+    , hPG := hPG, hPI := hPI, hDims := hDims, hSubLink := hSubLink, hShell := hShell
+    , lanes := [laneSlice]
+    , hCover := fun c hc => ⟨laneSlice, List.mem_cons_self, Nat.zero_le c,
+        by simp only [laneSlice, smokeLane]; omega⟩ }
+  let liveCut : LiveAigCutSbBundle :=
+    { shardSb := shardSb, bundle := cutBundle, hShard := rfl }
+  exact chip_zero_gap_live_with_aigCuts spec covCap rmap invBit hBij
+    nlSb elabSb pkgSb origSb emapSb vspSb wordWitSb coverSb hPkgEq
+    origHdr20Sb origBodySb origOutCount totalEnt [] [liveCut] []
+    oW oE oM oV oCov hOrigHdrV hOrigBodyV hOrigSplit hOrigHdrLen hOrigOutEq
+    (by simp [liveCut, hOutValid]) (by simp [liveCut, hAlign])
+    (by intro t ht subProb hSub; simp [liveCut] at ht; subst ht; exact hOrigIdxLen subProb hSub)
+    (by intro t ht; simp [liveCut] at ht; subst ht; exact hTrimPost)
+    (by simpa [liveCut] using hEntEq) (by simpa [liveCut] using hCovSplit)
+    hCoverPost (by intro t ht; simp at ht)
+    hModWordPost hWordHdr hElabPost hEmapPost hVspPost hNetSha hEmapDims hOrigA
+    hMwwInPi hMwwInSt hEmapPiBnd hEmapFlop hRmapAgree hPoIdxEq
 
 end
 
