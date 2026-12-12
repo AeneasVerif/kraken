@@ -122,6 +122,8 @@ theorem armLabelClean : Rega.LabelClean armTarget.toIsa where
   callTable := fun _ tblName hr l => by cases hr; exact armCallTable_noLab tblName (.reg .X9) l
   roAddr := fun _ rd sym hfn l => by cases hfn; exact armSymAddrReg_noLab sym rd l
   spOff := fun _ rd off h l => by cases h; exact armSpOff_noLab rd off l
+  callInd := fun _ _ hr hfn l => by cases hr; cases hfn; exact armCallReg_noLab (.reg .X9) l
+  fnAddr := fun _ rd sym hfn l => by cases hfn; exact armSymAddrReg_noLab sym rd l
   exitJmp := armExitJmp_noLab
   ret := armRet_noLab
   postPair_label_mem := fun ds fn l h0 h =>
@@ -151,6 +153,29 @@ theorem armPostPair_lowerFn_tables_correct
     armTarget.FnSpec host f.name (Func.spec Γ f.body) n nX :=
   arm_lowerFn_layout_pair_tables_correct armLabelClean host hints E tables f Γ n nX bound
     hwf hl hc hu hfr hn hcal hex htables
+
+/-- Generalized SLRO + tables + `.fnAddr`/`.callInd` soundness for `armTarget.toIsa.postPair`. -/
+theorem armPostPair_lowerFn_gen_correct
+    (host : armMach.Host) (hints : armTarget.toIsa.Hints) (E : Rega.Ext) (tables : List CallTable)
+    (ro : RoState) (f : Fn) (Γ : Env) (Ψ : CodeSpecEnv) (n nX indBound : Nat) (bound : Sym → Nat)
+    {origCode : List Directive} {k₀ : Nat}
+    (hwf : f.Wf) (hl : Rega.lowerFn armTarget.toIsa hints E f tables = .ok origCode)
+    (hc : (armTarget.toIsa.postPair origCode).IsInfixAt (armMach.prog host) k₀)
+    (hu : armTarget.LabelsUnique host) (hfr : Rega.effFrame armTarget.toIsa hints E tables ≤ n)
+    (hn : n + armFrame.raBytes ≤ 2 ^ 64)
+    (hcal : ∀ (g : Sym) (as bs : List Ty), (g, as, bs) ∈ E.callees →
+      armTarget.FnSpecRo host ro g (Γ g as bs) (bound g) nX ∧
+        Rega.effFrame armTarget.toIsa hints E tables + armFrame.raBytes + bound g ≤ n)
+    (hex : ∀ (g : Sym), g ∈ E.exits → armTarget.Defined host g ∧ nX ≤ n)
+    (htables : armTarget.TablesOk host tables) (hro : armTarget.RoAddrOk host ro)
+    (hca : armTarget.CodeAddrOk host ro)
+    (hcs : E.hasCallInd = true →
+      armTarget.CodeSpecOk host ro Ψ indBound nX ∧
+        Rega.effFrame armTarget.toIsa hints E tables + armFrame.raBytes + indBound ≤ n) :
+    armTarget.FnSpecGen host (some ro) (armMach.labelAddr host f.name)
+      (Func.specRoInd ro Γ Ψ f.body) n nX :=
+  arm_lowerFn_layout_pair_gen_correct armLabelClean host hints E tables ro f Γ Ψ n nX indBound
+    bound hwf hl hc hu hfr hn hcal hex htables hro hca hcs
 
 /-- Post-lowering `pairDirs ∘ armLayoutDirs` soundness with indirect jump tables and SLRO `.rodata`
 (`armTarget`). -/

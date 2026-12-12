@@ -299,6 +299,12 @@ theorem x64Scalar_frameSpec :
     fallsTo_scalar_of_x64 (x64FrameSpec.spec.roAddr_spec hfn hns hnsp)
   spOff_spec hfn hrd hsp := fallsTo_scalar_of_x64 (x64FrameSpec.spec.spOff_spec hfn hrd hsp)
   spFrame_aligned := x64FrameSpec.spec.spFrame_aligned
+  callIndReg_disj := x64FrameSpec.spec.callIndReg_disj
+  callInd_spec hr hfn hc hmem hk :=
+    x64FrameSpec.spec.callInd_spec hr hfn hc hmem fun s' hsp hfr hra hm' =>
+      hk s' hsp ⟨hfr.1, fun v _ => v.elim, hfr.2.2⟩ hra hm'
+  fnAddr_spec hfn hns hnsp :=
+    fallsTo_scalar_of_x64 (x64FrameSpec.spec.fnAddr_spec hfn hns hnsp)
 
 /-- `FrameTarget` for `x64ScalarMach` from `x64ScalarFramePreds` and `x64Scalar_frameSpec`. -/
 @[expose] def x64ScalarFrameTarget : FrameTarget x64ScalarMach x64Frame x64CondReads where
@@ -354,6 +360,8 @@ theorem x64ScalarLabelClean : Rega.LabelClean x64ScalarTarget.toIsa where
   epilogueVzero _ hvz l := by cases hvz; exact x64VzeroUpper_noLab l
   roAddr fn rd sym hfn l := by cases hfn; exact x64SymAddr_noLab sym rd l
   spOff _ rd off h l := by cases h; exact x64SpOff_noLab rd off l
+  callInd r fn hr hfn l := by cases hr; cases hfn; exact x64CallReg_noLab .rax l
+  fnAddr fn rd sym hfn l := by cases hfn; exact x64SymAddr_noLab sym rd l
   exitJmp := x64ExitJmp_noLab
   ret := x64Ret_noLab
 

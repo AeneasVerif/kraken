@@ -119,7 +119,7 @@ theorem lowerRoAddr_ok {zl : Bool}
       MemDefsOk (⟨i64, p, nv⟩ :: G) m (nv + 1) st'.memDefs → Inv T hints s₀ ra n Rf m s' σ zl →
       T.mach.Run host (k + c.length) s' post) :
     T.mach.Run host k s post := by
-  unfold lowerRoAddr at hl
+  unfold lowerRoAddr lowerSymAddr at hl
   cases hfn : T.frame.roAddr? with
   | none => simp [hfn] at hl
   | some emit =>

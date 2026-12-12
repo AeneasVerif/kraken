@@ -215,6 +215,22 @@ theorem pairFrameSpec :
     exact pair_fallsTo_of_arm (armSpOff_pureB _ _)
       (fun {h k' post'} => armTarget.frameSpec.spec.spOff_spec rfl hrd hsp)
   spFrame_aligned := armTarget.frameSpec.spec.spFrame_aligned
+  callIndReg_disj := armTarget.frameSpec.spec.callIndReg_disj
+  callInd_spec {fn hp k r s G post} hr hfn hc hmem hcont := by
+    cases hr; cases hfn
+    refine lift_local_run hc (armCallReg_nonpair (by decide)) fun hiff hc' _ hend => ?_
+    refine armTarget.frameSpec.spec.callInd_spec rfl rfl hc' hmem fun s' hsp hfr hra hm => ?_
+    refine Eventually.done _ ((hiff _).mpr ?_)
+    dsimp only [pairMach] at hcont ⊢
+    exact hcont s' hsp hfr (by rw [hend]; exact hra) (by rw [hend]; exact hm)
+  fnAddr_spec {fn hp k rd sym s post} hfn hns hnsp hc hcont := by
+    cases hfn
+    refine lift_local_run hc (armSymAddrReg_nonpair sym rd hnsp) fun hiff hc' _ hend => ?_
+    refine armTarget.frameSpec.spec.fnAddr_spec rfl hns hnsp hc' fun s' hq hfr => ?_
+    refine Eventually.done _ ((hiff _).mpr ?_)
+    dsimp only [pairMach] at hcont ⊢
+    rw [← hend]
+    exact hcont s' hq hfr
 
 theorem pairGprSpec : GprTarget pairMach armGpr armScratch where
   negCond_reads := armTarget.gprSpec.negCond_reads
@@ -597,10 +613,10 @@ theorem arm_fnSpec_of_pair {hp : PairHost} {g : Sym} {as bs : List Ty}
       | real a' => right; exact ⟨sym', cs', xs', m', hX, pair_defined_iff.mp hdef, rfl, hxa, hxsp,
           a', n', F, hle, hbd, hxra, hxmem⟩
 
-theorem pair_fnSpecRo_of_arm {hp : PairHost} {ro : RoState} {g : Sym} {as bs : List Ty}
-    {spec : Tup Val as → Mem 64 → Post bs → XPost → Prop} {n nX : Nat}
-    (h : armTarget.FnSpecRo hp.base ro g spec n nX) :
-    pairTarget.FnSpecRo hp ro g spec n nX := by
+theorem pair_fnSpecGen_real_of_arm {hp : PairHost} {ro : RoState} {addr : Int64}
+    {as bs : List Ty} {spec : Tup Val as → Mem 64 → Post bs → XPost → Prop} {n nX : Nat}
+    (h : armTarget.FnSpecGen hp.base (some ro) addr spec n nX) :
+    pairTarget.FnSpecGen hp (some ro) (PairAddr.real addr) spec n nX := by
   intro args m Q X hsp s ra R hargs hra hentry hmem
   cases ra with
   | mid _ _ | mid3_1 _ _ | mid3_2 _ _ => exact False.elim hra
@@ -618,10 +634,16 @@ theorem pair_fnSpecRo_of_arm {hp : PairHost} {ro : RoState} {g : Sym} {as bs : L
       · right; exact ⟨sym', cs', xs', m', hX, pair_defined_iff.mpr hdef, rfl, hxa, hxsp,
           PairAddr.real ra', n', F, hle, hbd, hxra, hxmem⟩
 
-theorem arm_fnSpecRo_of_pair {hp : PairHost} {ro : RoState} {g : Sym} {as bs : List Ty}
+theorem pair_fnSpecRo_of_arm {hp : PairHost} {ro : RoState} {g : Sym} {as bs : List Ty}
     {spec : Tup Val as → Mem 64 → Post bs → XPost → Prop} {n nX : Nat}
-    (h : pairTarget.FnSpecRo hp ro g spec n nX) :
-    armTarget.FnSpecRo hp.base ro g spec n nX := by
+    (h : armTarget.FnSpecRo hp.base ro g spec n nX) :
+    pairTarget.FnSpecRo hp ro g spec n nX :=
+  pair_fnSpecGen_real_of_arm h
+
+theorem arm_fnSpecGen_of_pair_real {hp : PairHost} {ro : RoState} {addr : Int64}
+    {as bs : List Ty} {spec : Tup Val as → Mem 64 → Post bs → XPost → Prop} {n nX : Nat}
+    (h : pairTarget.FnSpecGen hp (some ro) (PairAddr.real addr) spec n nX) :
+    armTarget.FnSpecGen hp.base (some ro) addr spec n nX := by
   intro args m Q X hsp s a R hargs hra hentry hmem
   have hpair := h args m Q X hsp s (PairAddr.real a) R hargs hra hentry hmem
   dsimp only [pairTarget, pairMach] at hpair
@@ -639,10 +661,26 @@ theorem arm_fnSpecRo_of_pair {hp : PairHost} {ro : RoState} {g : Sym} {as bs : L
       | real a' => right; exact ⟨sym', cs', xs', m', hX, pair_defined_iff.mp hdef, rfl, hxa, hxsp,
           a', n', F, hle, hbd, hxra, hxmem⟩
 
+theorem arm_fnSpecRo_of_pair {hp : PairHost} {ro : RoState} {g : Sym} {as bs : List Ty}
+    {spec : Tup Val as → Mem 64 → Post bs → XPost → Prop} {n nX : Nat}
+    (h : pairTarget.FnSpecRo hp ro g spec n nX) :
+    armTarget.FnSpecRo hp.base ro g spec n nX :=
+  arm_fnSpecGen_of_pair_real h
+
 theorem pair_roAddrOk_of_arm {hp : PairHost} {ro : RoState}
     (hro : armTarget.RoAddrOk hp.base ro) :
     pairTarget.RoAddrOk hp ro :=
   fun sym p hpAddr => hro sym p hpAddr
+
+theorem pair_codeAddrOk_of_arm {hp : PairHost} {ro : RoState}
+    (hca : armTarget.CodeAddrOk hp.base ro) :
+    pairTarget.CodeAddrOk hp ro :=
+  fun sym p hpAddr => hca sym p hpAddr
+
+theorem pair_codeSpecOk_of_arm {hp : PairHost} {ro : RoState} {Ψ : CodeSpecEnv}
+    {indBound nX : Nat} (hcs : armTarget.CodeSpecOk hp.base ro Ψ indBound nX) :
+    pairTarget.CodeSpecOk hp ro Ψ indBound nX :=
+  fun p as bs => pair_fnSpecGen_real_of_arm (hcs p as bs)
 
 theorem pair_tablesOk_of_arm {hp : PairHost} {tables : List CallTable}
     (ht : armTarget.TablesOk hp.base tables) :
@@ -828,6 +866,9 @@ theorem pairFrameLargeSpec :
   roAddr_spec := pairFrameSpec.roAddr_spec
   spOff_spec := pairFrameSpec.spOff_spec
   spFrame_aligned := pairFrameSpec.spFrame_aligned
+  callIndReg_disj := pairFrameSpec.callIndReg_disj
+  callInd_spec := pairFrameSpec.callInd_spec
+  fnAddr_spec := pairFrameSpec.fnAddr_spec
 
 def pairFrameLargeTarget : FrameTarget pairMach armFrameLarge armGpr.condReads where
   toFramePreds := pairFramePreds
@@ -867,31 +908,33 @@ theorem armTargetLarge_roAddrOk_iff {h : armMach.Host} {ro : RoState} :
 theorem armTargetLarge_fnSpec_iff {h : armMach.Host} {g : Sym} {as bs : List Ty}
     {spec : Tup Val as → Mem 64 → Post bs → XPost → Prop} {n nX : Nat} :
     armTargetLarge.FnSpec h g spec n nX ↔ armTarget.FnSpec h g spec n nX := by
-  dsimp only [Target.FnSpec, Target.ArgsIn, Target.RetsIn, Target.Entry, Target.Exit,
-    Target.Restored, Target.Defined, armTargetLarge, armTarget, armFrameLargeTarget, armFrameTarget]
+  dsimp only [Target.FnSpec, Target.FnSpecGen, Target.FnSpecAtStep, Target.ArgsIn, Target.RetsIn,
+    Target.Entry, Target.Exit, Target.Restored, Target.Defined, armTargetLarge, armTarget,
+    armFrameLargeTarget, armFrameTarget]
   simp only [armIsaLarge_assignArgs, armIsaLarge_assignRets]
 
 theorem armTargetLarge_fnSpecRo_iff {h : armMach.Host} {ro : RoState} {g : Sym} {as bs : List Ty}
     {spec : Tup Val as → Mem 64 → Post bs → XPost → Prop} {n nX : Nat} :
     armTargetLarge.FnSpecRo h ro g spec n nX ↔ armTarget.FnSpecRo h ro g spec n nX := by
-  dsimp only [Target.FnSpecRo, Target.ArgsIn, Target.RetsIn, Target.Entry, Target.Exit,
-    Target.Restored, Target.Defined, armTargetLarge, armTarget, armFrameLargeTarget, armFrameTarget]
+  dsimp only [Target.FnSpecRo, Target.FnSpecGen, Target.FnSpecAtStep, Target.ArgsIn, Target.RetsIn,
+    Target.Entry, Target.Exit, Target.Restored, Target.Defined, armTargetLarge, armTarget,
+    armFrameLargeTarget, armFrameTarget]
   simp only [armIsaLarge_assignArgs, armIsaLarge_assignRets]
 
 theorem pairTargetLarge_fnSpec_iff {hp : PairHost} {g : Sym} {as bs : List Ty}
     {spec : Tup Val as → Mem 64 → Post bs → XPost → Prop} {n nX : Nat} :
     pairTargetLarge.FnSpec hp g spec n nX ↔ pairTarget.FnSpec hp g spec n nX := by
-  dsimp only [Target.FnSpec, Target.ArgsIn, Target.RetsIn, Target.Entry, Target.Exit,
-    Target.Restored, Target.Defined, pairTargetLarge, pairTarget, pairFrameLargeTarget,
-    pairFrameTarget]
+  dsimp only [Target.FnSpec, Target.FnSpecGen, Target.FnSpecAtStep, Target.ArgsIn, Target.RetsIn,
+    Target.Entry, Target.Exit, Target.Restored, Target.Defined, pairTargetLarge, pairTarget,
+    pairFrameLargeTarget, pairFrameTarget]
   simp only [armIsaLarge_assignArgs, armIsaLarge_assignRets]
 
 theorem pairTargetLarge_fnSpecRo_iff {hp : PairHost} {ro : RoState} {g : Sym} {as bs : List Ty}
     {spec : Tup Val as → Mem 64 → Post bs → XPost → Prop} {n nX : Nat} :
     pairTargetLarge.FnSpecRo hp ro g spec n nX ↔ pairTarget.FnSpecRo hp ro g spec n nX := by
-  dsimp only [Target.FnSpecRo, Target.ArgsIn, Target.RetsIn, Target.Entry, Target.Exit,
-    Target.Restored, Target.Defined, pairTargetLarge, pairTarget, pairFrameLargeTarget,
-    pairFrameTarget]
+  dsimp only [Target.FnSpecRo, Target.FnSpecGen, Target.FnSpecAtStep, Target.ArgsIn, Target.RetsIn,
+    Target.Entry, Target.Exit, Target.Restored, Target.Defined, pairTargetLarge, pairTarget,
+    pairFrameLargeTarget, pairFrameTarget]
   simp only [armIsaLarge_assignArgs, armIsaLarge_assignRets]
 
 theorem pair_tablesOk_large_of_arm {hp : PairHost} {tables : List CallTable}

@@ -477,4 +477,385 @@ public theorem RoImgConforms.of_check {img : RoCodeImage} {M : Module}
     M.rodata 0 (Nat.zero_le _) hdefs
   simpa [RoCodeImage.roStateAt, RoCodeImage.roMemAt] using ⟨R, hR⟩
 
+/-! ## 6. Relocated `.data.rel.ro` (`fnAddr` / `callInd`) Contracts & Layout Bridge -/
+
+/-- Relocated SLRO conformance predicate matching `RoState.ConformsAt` without importing
+`MainLinkGen`. -/
+@[expose] public def RoConformsAt (M : Module) (ro : RoState) : Prop :=
+  M.roNames.Nodup ∧ ∃ R : Mem 64 → Prop, (rodataMemAt ro.addr ro.codeAddr M.rodata ⋆ R) ro.mem
+
+/-- Arch-free byte-buffer contract for a relocated SLRO + `fnAddr` + `callInd` exported function
+under `(env, codeSpec)`. -/
+@[expose] public def QbeCallSpecRoAt (M : Module) (env : RoState → Env)
+    (codeSpec : RoState → CodeSpecEnv) (fn : Sym) (abi : NativeAbi) (dom : NativeDom)
+    (post : NativePost) : Prop :=
+  ∃ body : Func (nativeSig abi.args.toList) [i64],
+    (⟨fn, nativeSig abi.args.toList, [i64], body⟩ : Fn) ∈ M.fns ∧
+    abi.scratchWellFormed = true ∧
+    (∀ ins, dom ins = true → nativeArenaDom abi maxNativeArenaBytes ins = true) ∧
+    ∀ (ro : RoState), RoConformsAt M ro →
+      ∀ ins, dom ins = true → ∀ inBufs scrBufs,
+        ArenaMatchesInputs inBufs ins → ArenaMatchesScratch scrBufs abi.scratch →
+        ArenaNoWrap inBufs → ArenaNoWrap scrBufs →
+        ∀ m, (arenaMem inBufs ⋆ arenaMem scrBufs) m →
+          ro.mem.inter m = ∅ →
+          Func.wpRoInd ro (env ro) (codeSpec ro) body (nativeArgs inBufs scrBufs abi.args.toList) m
+            (fun rets m' => ∃ outs : NativeOutputs,
+              ArenaReadsOuts m' scrBufs abi.outs outs ∧ post ins ⟨rets.1, outs⟩)
+            (fun _ _ _ _ => False)
+
+public theorem QbeCallSpecRoAt.arenaDom_of_dom {M : Module} {env : RoState → Env}
+    {codeSpec : RoState → CodeSpecEnv} {fn : Sym} {abi : NativeAbi} {dom : NativeDom}
+    {post : NativePost} (h : QbeCallSpecRoAt M env codeSpec fn abi dom post)
+    {ins : NativeInputs} (hdom : dom ins = true) :
+    nativeArenaDom abi maxNativeArenaBytes ins = true := by
+  obtain ⟨_, _, _, harena, _⟩ := h
+  exact harena ins hdom
+
+/-- Per-architecture closed relocated `.data.rel.ro` + `fnAddr` + `callInd` realization certificate
+targeting `sem` (`Amd64.Native.byteSemRoRel` / `Arm64.Native.byteSemRoRel`). -/
+public structure RealizationRoAt (sem : RoNativeSem) (M : Module)
+    (env : RoState → Env) (codeSpec : RoState → CodeSpecEnv) where
+  image : RoCodeImage
+  exports : List Sym
+  lift : ∀ {fn : Sym} {abi : NativeAbi} {dom : NativeDom} {post : NativePost},
+    fn ∈ exports → QbeCallSpecRoAt M env codeSpec fn abi dom post →
+    image.Spec sem dom fn abi post
+
+public theorem RealizationRoAt.exists_returns {sem : RoNativeSem} {M : Module}
+    {env : RoState → Env} {codeSpec : RoState → CodeSpecEnv}
+    (R : RealizationRoAt sem M env codeSpec) {fn : Sym} {abi : NativeAbi} {dom : NativeDom}
+    {post : NativePost} (hfn : fn ∈ R.exports)
+    (hspec : QbeCallSpecRoAt M env codeSpec fn abi dom post)
+    {ins : NativeInputs} (hdom : dom ins = true) :
+    ∃ obs, R.image.Returns sem fn abi ins obs ∧ post ins obs :=
+  RoCodeImage.total_of_spec (R.lift hfn hspec) hdom
+
+/-- Check that `r`'s 8-byte patch range `[r.offset, r.offset + 8)` is disjoint from `[lo, hi)`. -/
+@[expose] public def relocDisjoint (r : RoReloc) (lo hi : Nat) : Bool :=
+  decide (hi ≤ r.offset ∨ r.offset + 8 ≤ lo)
+
+/-- Check that `r0` appears in `relocs` and no distinct relocation in `relocs` overlaps
+`[r0.offset, r0.offset + 8)`. -/
+@[expose] public def relocMatchesAt (relocs : List RoReloc) (r0 : RoReloc) : Bool :=
+  relocs.any (fun r => decide (r = r0)) &&
+  relocs.all (fun r => decide (r = r0) || relocDisjoint r r0.offset (r0.offset + 8))
+
+/-- Decidable check that `items` starting at offset `pos` inside `img.rodataBytes` match
+either verbatim unpatched bytes (`.bytes`/`.zero`, disjoint from all `img.roRelocs`) or a unique
+64-bit relocation in `img.roRelocs` (`.fnPtr`/`.roPtr`). -/
+@[expose] public def checkRoItemsInImg (img : RoCodeImage) (roBytes : List UInt8) :
+    Nat → List RodataItem → Bool
+  | _, [] => true
+  | pos, .bytes d :: rest =>
+    decide (pos + d.size ≤ roBytes.length) &&
+    img.roRelocs.all (fun r => relocDisjoint r pos (pos + d.size)) &&
+    ((roBytes.drop pos).take d.size == d.data.toList) &&
+    checkRoItemsInImg img roBytes (pos + d.size) rest
+  | pos, .zero n :: rest =>
+    decide (pos + n ≤ roBytes.length) &&
+    img.roRelocs.all (fun r => relocDisjoint r pos (pos + n)) &&
+    ((roBytes.drop pos).take n == List.replicate n 0) &&
+    checkRoItemsInImg img roBytes (pos + n) rest
+  | pos, .fnPtr sym :: rest =>
+    decide (pos + 8 ≤ roBytes.length) &&
+    (img.entry? sym).isSome &&
+    relocMatchesAt img.roRelocs { offset := pos, target := sym, addend := 0, isCode := true } &&
+    checkRoItemsInImg img roBytes (pos + 8) rest
+  | pos, .roPtr sym add :: rest =>
+    decide (pos + 8 ≤ roBytes.length) &&
+    (img.entry? sym).isNone &&
+    (img.roEntry? sym).isSome &&
+    relocMatchesAt img.roRelocs { offset := pos, target := sym, addend := add, isCode := false } &&
+    checkRoItemsInImg img roBytes (pos + 8) rest
+
+/-- Decidable check that `ds` appear in ascending non-overlapping order inside `img`'s
+relocatable `.rodata`/`.data.rel.ro` tail with alignment dividing 4096 and matching items. -/
+@[expose] public def checkRoDefsInImgAt (img : RoCodeImage) (roBytes : List UInt8) :
+    Nat → List RodataDef → Bool
+  | _, [] => true
+  | cursor, d :: ds =>
+    match img.roEntry? d.name with
+    | none => false
+    | some off =>
+      let rel := off - img.rodataOff
+      let sz := d.byteSize
+      decide (0 < d.align ∧ 4096 % d.align = 0 ∧ off % d.align = 0 ∧
+        img.rodataOff ≤ off ∧ cursor ≤ rel ∧ rel + sz ≤ roBytes.length) &&
+      checkRoItemsInImg img roBytes rel d.items &&
+      checkRoDefsInImgAt img roBytes (rel + sz) ds
+
+/-- Decidable check that `img` conforms to relocatable `.rodata`/`.data.rel.ro` definitions `ds`
+at every 4 KiB-aligned non-wrapping `baseAddr` (`extAddr = fun _ => none`). -/
+@[expose] public def checkRoImgConformsAt (img : RoCodeImage) (ds : List RodataDef) : Bool :=
+  decide (img.rodataOff ≤ img.text.size) &&
+  listNodup (ds.map RodataDef.name) &&
+  checkRoDefsInImgAt img img.rodataList 0 ds
+
+/-- Proposition asserting `RoConformsAt M (img.roStateAtWith baseAddr (fun _ => none))` at every
+4 KiB-aligned non-wrapping `baseAddr`. -/
+@[expose] public def RoImgConformsAt (img : RoCodeImage) (M : Module) : Prop :=
+  ∀ baseAddr : Int64, baseAddr.toUInt64.toNat % 4096 = 0 →
+    baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 →
+    RoConformsAt M (img.roStateAtWith baseAddr (fun _ => none))
+
+private theorem list_take_drop_eq_of_getElem? {xs ys : List UInt8} {pos len : Nat}
+    (_hfit : pos + len ≤ xs.length) (hylen : ys.length = len)
+    (hget : ∀ j < len, xs[pos + j]? = ys[j]?) :
+    (xs.drop pos).take len = ys := by
+  apply List.ext_getElem?
+  intro j
+  by_cases hj : j < len
+  · rw [List.getElem?_take_of_lt hj, List.getElem?_drop, hget j hj]
+  · rw [List.getElem?_take, List.getElem?_eq_none (l := ys) (by omega)]; simp [hj]
+
+private theorem list_take_drop_append {xs : List UInt8} {pos n1 n2 : Nat} :
+    (xs.drop pos).take (n1 + n2) =
+      (xs.drop pos).take n1 ++ (xs.drop (pos + n1)).take n2 := by
+  rw [List.take_add, List.drop_drop]
+
+private theorem roItems_evalBytesAt_of_check (img : RoCodeImage) (baseAddr : Int64) :
+    ∀ (items : List RodataItem) (pos : Nat),
+      checkRoItemsInImg img img.rodataList pos items = true →
+      ∃ bs : List UInt8,
+        RodataItem.listEvalBytesAt (img.roStateAtWith baseAddr (fun _ => none)).addr
+          (img.roStateAtWith baseAddr (fun _ => none)).codeAddr items = some bs ∧
+        ((img.roListAtWith baseAddr (fun _ => none)).drop pos).take
+          (RodataItem.listByteSize items) = bs
+  | [], _, _ => ⟨[], rfl, by simp [RodataItem.listByteSize]⟩
+  | .bytes d :: rest, pos, hchk => by
+    unfold checkRoItemsInImg at hchk
+    simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, beq_iff_eq] at hchk
+    rcases hchk with ⟨⟨⟨hfit, hdisj⟩, hbytes⟩, hrest⟩
+    obtain ⟨bsRest, hevRest, hslRest⟩ := roItems_evalBytesAt_of_check img baseAddr rest
+      (pos + d.size) hrest
+    refine ⟨d.data.toList ++ bsRest, ?_, ?_⟩
+    · simp only [RodataItem.listEvalBytesAt, RodataItem.evalBytesAt, bind, Option.bind,
+        pure, hevRest]
+    · simp only [RodataItem.listByteSize, RodataItem.byteSize]
+      rw [list_take_drop_append, hslRest]
+      congr 1
+      apply list_take_drop_eq_of_getElem? (by rw [img.roListAtWith_length]; exact hfit) rfl
+      intro j hj
+      have hj' : j < d.size := hj
+      have hpat := patchRelocsAt_getElem?_disj img.rodataBytes img.roRelocs
+        (img.codeMapAt (fun _ => none) baseAddr) (i := pos + j) fun r hr => by
+          have hd := hdisj r hr
+          simp only [relocDisjoint, decide_eq_true_eq] at hd
+          omega
+      change (patchRelocsAt img.rodataBytes img.roRelocs
+        (img.codeMapAt (fun _ => none) baseAddr)).data.toList[pos + j]? = d.data.toList[j]?
+      rw [hpat]
+      change img.rodataList[pos + j]? = d.data.toList[j]?
+      rw [← hbytes, List.getElem?_take_of_lt hj', List.getElem?_drop]
+  | .zero n :: rest, pos, hchk => by
+    unfold checkRoItemsInImg at hchk
+    simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, beq_iff_eq] at hchk
+    rcases hchk with ⟨⟨⟨hfit, hdisj⟩, hbytes⟩, hrest⟩
+    obtain ⟨bsRest, hevRest, hslRest⟩ := roItems_evalBytesAt_of_check img baseAddr rest
+      (pos + n) hrest
+    refine ⟨List.replicate n 0 ++ bsRest, ?_, ?_⟩
+    · simp only [RodataItem.listEvalBytesAt, RodataItem.evalBytesAt, bind, Option.bind,
+        pure, hevRest]
+    · simp only [RodataItem.listByteSize, RodataItem.byteSize]
+      rw [list_take_drop_append, hslRest]
+      congr 1
+      apply list_take_drop_eq_of_getElem? (by rw [img.roListAtWith_length]; exact hfit)
+        (List.length_replicate)
+      intro j hj
+      have hpat := patchRelocsAt_getElem?_disj img.rodataBytes img.roRelocs
+        (img.codeMapAt (fun _ => none) baseAddr) (i := pos + j) fun r hr => by
+          have hd := hdisj r hr
+          simp only [relocDisjoint, decide_eq_true_eq] at hd
+          omega
+      change (patchRelocsAt img.rodataBytes img.roRelocs
+        (img.codeMapAt (fun _ => none) baseAddr)).data.toList[pos + j]? = (List.replicate n 0)[j]?
+      rw [hpat]
+      change img.rodataList[pos + j]? = (List.replicate n 0)[j]?
+      rw [← hbytes, List.getElem?_take_of_lt hj, List.getElem?_drop]
+  | .fnPtr sym :: rest, pos, hchk => by
+    unfold checkRoItemsInImg at hchk
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hchk
+    rcases hchk with ⟨⟨⟨hfit, hentSome⟩, hrelMatch⟩, hrest⟩
+    cases hent : img.entry? sym with
+    | none => rw [hent] at hentSome; cases hentSome
+    | some fnOff =>
+      obtain ⟨bsRest, hevRest, hslRest⟩ := roItems_evalBytesAt_of_check img baseAddr rest
+        (pos + 8) hrest
+      let addr : BitVec 64 := baseAddr.toBitVec + BitVec.ofNat 64 fnOff
+      refine ⟨u64ToLeBytes addr ++ bsRest, ?_, ?_⟩
+      · dsimp only [RodataItem.listEvalBytesAt, RodataItem.evalBytesAt, bind, Option.bind, pure]
+        rw [hevRest]
+        simp only [RoCodeImage.roStateAtWith, RoCodeImage.codeAddrAt, hent, Option.map_some, addr]
+      · simp only [RodataItem.listByteSize, RodataItem.byteSize]
+        rw [list_take_drop_append, hslRest]
+        congr 1
+        let r0 : RoReloc := { offset := pos, target := sym, addend := 0, isCode := true }
+        unfold relocMatchesAt at hrelMatch
+        simp only [Bool.and_eq_true, List.any_eq_true, List.all_eq_true, Bool.or_eq_true,
+          decide_eq_true_eq] at hrelMatch
+        obtain ⟨⟨r1, hr1Mem, hr1Eq⟩, hrelAll⟩ := hrelMatch
+        have hmem : r0 ∈ img.roRelocs := by rwa [hr1Eq] at hr1Mem
+        have hres : img.codeMapAt (fun _ => none) baseAddr r0.target = some addr := by
+          simp [RoCodeImage.codeMapAt, r0, hent, addr]
+        apply list_take_drop_eq_of_getElem? (by rw [img.roListAtWith_length]; exact hfit)
+          (by dsimp only [u64ToLeBytes]; rfl)
+        intro j hj
+        have hhit := patchRelocsAt_getElem?_hit img.rodataBytes img.roRelocs
+          (img.codeMapAt (fun _ => none) baseAddr) (r0 := r0) (addr := addr) (j := j)
+          hmem hfit hj hres
+          fun r hr hne => by
+            rcases hrelAll r hr with heq | hdisj
+            · exact absurd heq hne
+            · simp only [relocDisjoint, decide_eq_true_eq] at hdisj; dsimp only [r0]; omega
+        simpa [RoCodeImage.roListAtWith, RoCodeImage.roBytesAtWith, r0, Int64.toBitVec_zero,
+          BitVec.add_zero] using hhit
+  | .roPtr sym add :: rest, pos, hchk => by
+    unfold checkRoItemsInImg at hchk
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hchk
+    rcases hchk with ⟨⟨⟨⟨hfit, hentNone⟩, hroSome⟩, hrelMatch⟩, hrest⟩
+    cases hent : img.entry? sym with
+    | some _ => rw [hent] at hentNone; cases hentNone
+    | none =>
+      cases hro : img.roEntry? sym with
+      | none => rw [hro] at hroSome; cases hroSome
+      | some roOff =>
+        obtain ⟨bsRest, hevRest, hslRest⟩ := roItems_evalBytesAt_of_check img baseAddr rest
+          (pos + 8) hrest
+        let addr : BitVec 64 := baseAddr.toBitVec + BitVec.ofNat 64 roOff
+        refine ⟨u64ToLeBytes (addr + add.toBitVec) ++ bsRest, ?_, ?_⟩
+        · dsimp only [RodataItem.listEvalBytesAt, RodataItem.evalBytesAt, bind, Option.bind, pure]
+          rw [hevRest]
+          simp only [RoCodeImage.roStateAtWith, hro, Option.map_some, addr]
+        · simp only [RodataItem.listByteSize, RodataItem.byteSize]
+          rw [list_take_drop_append, hslRest]
+          congr 1
+          let r0 : RoReloc := { offset := pos, target := sym, addend := add, isCode := false }
+          unfold relocMatchesAt at hrelMatch
+          simp only [Bool.and_eq_true, List.any_eq_true, List.all_eq_true, Bool.or_eq_true,
+            decide_eq_true_eq] at hrelMatch
+          obtain ⟨⟨r1, hr1Mem, hr1Eq⟩, hrelAll⟩ := hrelMatch
+          have hmem : r0 ∈ img.roRelocs := by rwa [hr1Eq] at hr1Mem
+          have hres : img.codeMapAt (fun _ => none) baseAddr r0.target = some addr := by
+            simp [RoCodeImage.codeMapAt, r0, hent, hro, addr]
+          apply list_take_drop_eq_of_getElem? (by rw [img.roListAtWith_length]; exact hfit)
+            (by dsimp only [u64ToLeBytes]; rfl)
+          intro j hj
+          have hhit := patchRelocsAt_getElem?_hit img.rodataBytes img.roRelocs
+            (img.codeMapAt (fun _ => none) baseAddr) (r0 := r0) (addr := addr) (j := j)
+            hmem hfit hj hres
+            fun r hr hne => by
+              rcases hrelAll r hr with heq | hdisj
+              · exact absurd heq hne
+              · simp only [relocDisjoint, decide_eq_true_eq] at hdisj; dsimp only [r0]; omega
+          simpa [RoCodeImage.roListAtWith, RoCodeImage.roBytesAtWith, r0] using hhit
+
+private theorem rodataMemAt_of_checkRoDefsInImgAt (img : RoCodeImage) (baseAddr : Int64)
+    (hAlign : baseAddr.toUInt64.toNat % 4096 = 0)
+    (hFit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64)
+    (hRoLe : img.rodataOff ≤ img.text.size) :
+    ∀ (ds : List RodataDef) (cursor : Nat),
+      cursor ≤ (img.roListAtWith baseAddr (fun _ => none)).length →
+      checkRoDefsInImgAt img img.rodataList cursor ds = true →
+      let ro := img.roStateAtWith baseAddr (fun _ => none)
+      ∃ R, (rodataMemAt ro.addr ro.codeAddr ds ⋆ R)
+        (((img.roListAtWith baseAddr (fun _ => none)).drop cursor).At
+          (baseAddr.toBitVec + BitVec.ofNat 64 (img.rodataOff + cursor)))
+  | [], cursor, _, _ =>
+    ⟨Eq (((img.roListAtWith baseAddr (fun _ => none)).drop cursor).At
+      (baseAddr.toBitVec + BitVec.ofNat 64 (img.rodataOff + cursor))), by
+      simp [rodataMemAt, emp_sep]⟩
+  | d :: ds, cursor, hcurLe, hchk => by
+    unfold checkRoDefsInImgAt at hchk
+    cases hoff : img.roEntry? d.name with
+    | none => simp [hoff] at hchk
+    | some off =>
+      rw [hoff] at hchk
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hchk
+      rcases hchk with ⟨⟨⟨halPos, h4kDvd, hoffDvd, hgeRo, hcurRel, hrelEnd⟩, hitems⟩, hrest⟩
+      let rel := off - img.rodataOff
+      let sz := d.byteSize
+      let patched := img.roListAtWith baseAddr (fun _ => none)
+      have hpatLen : patched.length = img.rodataList.length := img.roListAtWith_length _ _
+      have hroLen : img.rodataList.length = img.text.size - img.rodataOff :=
+        rodataList_length img hRoLe
+      have hdropLen : (patched.drop cursor).length = patched.length - cursor := List.length_drop
+      have hfitDrop : (patched.drop cursor).length ≤ 2 ^ 64 := by omega
+      have hpadLe : rel - cursor ≤ (patched.drop cursor).length := by omega
+      have hsplit1 := list_at_split_drop
+        (baseAddr.toBitVec + BitVec.ofNat 64 (img.rodataOff + cursor)) hpadLe hfitDrop
+      have hdrop2 : (patched.drop cursor).drop (rel - cursor) = patched.drop rel := by
+        rw [List.drop_drop, show cursor + (rel - cursor) = rel by omega]
+      rw [hdrop2] at hsplit1
+      have hfit2 : (patched.drop rel).length ≤ 2 ^ 64 := by rw [List.length_drop]; omega
+      have hszLe : sz ≤ (patched.drop rel).length := by rw [List.length_drop]; omega
+      have hsplit2 := list_at_split_drop
+        (baseAddr.toBitVec + BitVec.ofNat 64 off) hszLe hfit2
+      obtain ⟨bs, hevBs, hslBs⟩ := roItems_evalBytesAt_of_check img baseAddr d.items rel hitems
+      change (patched.drop rel).take sz = bs at hslBs
+      rw [hslBs, List.drop_drop] at hsplit2
+      have hbase1 :
+          (baseAddr.toBitVec + BitVec.ofNat 64 (img.rodataOff + cursor)) +
+            BitVec.ofNat 64 (rel - cursor) =
+          baseAddr.toBitVec + BitVec.ofNat 64 off := by
+        rw [BitVec.add_assoc, ← BitVec.ofNat_add]; congr 2; omega
+      have hbase2 :
+          (baseAddr.toBitVec + BitVec.ofNat 64 off) + BitVec.ofNat 64 sz =
+          baseAddr.toBitVec + BitVec.ofNat 64 (img.rodataOff + (rel + sz)) := by
+        rw [BitVec.add_assoc, ← BitVec.ofNat_add]; congr 2; omega
+      rw [hbase1] at hsplit1
+      rw [hbase2] at hsplit2
+      obtain ⟨Rrest, hRrest⟩ :=
+        rodataMemAt_of_checkRoDefsInImgAt img baseAddr hAlign hFit hRoLe ds (rel + sz)
+          (show rel + sz ≤ patched.length by omega) hrest
+      have hpAddr : (img.roStateAtWith baseAddr (fun _ => none)).addr d.name =
+          some (baseAddr.toBitVec + BitVec.ofNat 64 off) := by
+        simp [RoCodeImage.roStateAtWith, hoff]
+      have hpToNat : (baseAddr.toBitVec + BitVec.ofNat 64 off).toNat =
+          baseAddr.toUInt64.toNat + off := by
+        have hb : baseAddr.toBitVec.toNat = baseAddr.toUInt64.toNat := rfl
+        simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+      have hdvdP : d.align ∣ (baseAddr.toBitVec + BitVec.ofNat 64 off).toNat := by
+        rw [hpToNat]
+        exact Nat.dvd_add (Nat.dvd_trans (Nat.dvd_of_mod_eq_zero h4kDvd)
+          (Nat.dvd_of_mod_eq_zero hAlign)) (Nat.dvd_of_mod_eq_zero hoffDvd)
+      have hltP : (baseAddr.toBitVec + BitVec.ofNat 64 off).toNat + d.byteSize < 2 ^ 64 := by
+        rw [hpToNat]; omega
+      let ro := img.roStateAtWith baseAddr (fun _ => none)
+      have hcomb1 : (Eq (bs.At (baseAddr.toBitVec + BitVec.ofNat 64 off)) ⋆
+          (rodataMemAt ro.addr ro.codeAddr ds ⋆ Rrest))
+          ((patched.drop rel).At (baseAddr.toBitVec + BitVec.ofNat 64 off)) :=
+        sep_mono_r (fun _ he => he ▸ hRrest) hsplit2
+      have hcomb2 : (Eq (((patched.drop cursor).take (rel - cursor)).At
+            (baseAddr.toBitVec + BitVec.ofNat 64 (img.rodataOff + cursor))) ⋆
+          (Eq (bs.At (baseAddr.toBitVec + BitVec.ofNat 64 off)) ⋆
+            (rodataMemAt ro.addr ro.codeAddr ds ⋆ Rrest)))
+          ((patched.drop cursor).At
+            (baseAddr.toBitVec + BitVec.ofNat 64 (img.rodataOff + cursor))) :=
+        sep_mono_r (fun _ he => he ▸ hcomb1) hsplit1
+      have hreassoc :
+          ((Eq (bs.At (baseAddr.toBitVec + BitVec.ofNat 64 off)) ⋆
+              rodataMemAt ro.addr ro.codeAddr ds) ⋆
+            (Eq (((patched.drop cursor).take (rel - cursor)).At
+              (baseAddr.toBitVec + BitVec.ofNat 64 (img.rodataOff + cursor))) ⋆ Rrest))
+          ((patched.drop cursor).At
+            (baseAddr.toBitVec + BitVec.ofNat 64 (img.rodataOff + cursor))) :=
+        sep_cast hcomb2 (by ac_rfl)
+      refine ⟨Eq (((patched.drop cursor).take (rel - cursor)).At
+          (baseAddr.toBitVec + BitVec.ofNat 64 (img.rodataOff + cursor))) ⋆ Rrest, ?_⟩
+      exact sep_mono (fun _ hm => ⟨baseAddr.toBitVec + BitVec.ofNat 64 off, bs,
+        hpAddr, hevBs, halPos, hdvdP, hltP, hm⟩) hreassoc
+
+/-- Soundness of `checkRoImgConformsAt`: discharges `RoImgConformsAt img M` by kernel evaluation. -/
+public theorem RoImgConformsAt.of_check {img : RoCodeImage} {M : Module}
+    (h : checkRoImgConformsAt img M.rodata = true) : RoImgConformsAt img M := by
+  unfold checkRoImgConformsAt at h
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  rcases h with ⟨⟨hRoLe, hnd⟩, hdefs⟩
+  intro baseAddr hAlign hFit
+  refine ⟨listNodup_nodup hnd, ?_⟩
+  obtain ⟨R, hR⟩ := rodataMemAt_of_checkRoDefsInImgAt img baseAddr hAlign hFit hRoLe
+    M.rodata 0 (Nat.zero_le _) hdefs
+  simpa [RoCodeImage.roStateAtWith, RoCodeImage.roMemAtWith] using ⟨R, hR⟩
+
 end LeanQbe.T.Native

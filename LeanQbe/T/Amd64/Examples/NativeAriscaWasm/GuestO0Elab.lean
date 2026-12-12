@@ -1074,9 +1074,9 @@ private def elabGuestFnCert (useSg : Bool) (certId : Ident) (flatTerm hintsTerm 
       extInC
     let hExtNd ← addPrivEq (auxNs ++ `h_extNd) boolTy
       (mkApp (Lean.mkConst ``LeanQbe.T.stringsNodup) extMapE) (Lean.mkConst ``Bool.true)
-    let extLit := mkApp3 (Lean.mkConst ``LeanQbe.T.Rega.Ext.mk)
+    let extLit := mkApp4 (Lean.mkConst ``LeanQbe.T.Rega.Ext.mk)
       (listSigToExpr ext.callees) (listSymToExpr ext.exits)
-      (Lean.toExpr ext.hasStackAlloc)
+      (Lean.toExpr ext.hasStackAlloc) (Lean.toExpr ext.hasCallInd)
     let extC := Lean.mkConst (← addPrivDef (auxNs ++ `s_ext) extTy extLit)
     let okCodeE :=
       mkApp3 (Lean.mkConst ``Except.ok [.zero, .zero]) (Lean.mkConst ``String) listDirTy codeC

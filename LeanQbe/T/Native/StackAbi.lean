@@ -616,6 +616,53 @@ public theorem spec_byteSemStack_of_fnSpecRoStack {Instr Const : Type} {Eff : Ty
     (B.hImageOfSz63 hsz63) (B.hBaseOf4096 hconf.base_aligned) hload hno hdata hconf.ra_outside
     (fun _ hr => hr.1) hevHost'
 
+/-- Unified `FnSpecStackGen` specialization lifting any per-base `Target.FnSpecStackGen` with
+`some (img.roStateAt baseAddr)` directly to `img.SpecStack semStack` (composing >6/>8-arg stack
+calls cleanly with `RoState`). -/
+public theorem spec_byteSemStack_of_fnSpecStackGen {Instr Const : Type} {Eff : Type _}
+    {O : ByteSemRoOps Instr Const Eff} (B : ByteSemRoBridge O)
+    {semStack : RoStackNativeSem}
+    (hSemArch : semStack.arch = O.mach.arch)
+    (hSemWp : ∀ img entry abi domOk Q,
+      semStack.wp img entry abi domOk Q ↔
+        ByteSemStackWpCore O.mach
+          (fun img baseAddr s P => O.effAll (O.stepBRoDone img baseAddr s) P)
+          img entry abi domOk Q)
+    {img : RoCodeImage} {entry : String} {abi : NativeAbiExt} {domOk : NativeDom}
+    {Q : NativePost} {bound nX : Nat} {code tail : Kraken.Program Instr Const}
+    {hostOf : Int64 → O.mach.abi.T.mach.Host}
+    (harch : img.arch = O.mach.arch)
+    (hcr : img.codeSize ≤ img.rodataOff) (hrt : img.rodataOff ≤ img.text.size)
+    (hsz63 : img.text.size < 2 ^ 63)
+    (hbound : bound ≤ maxNativeStack)
+    (hbw : O.mach.abi.T.frame.bitWidths.contains 64 = true)
+    (hscr : abi.scratchWellFormed = true)
+    (hno : O.CodeClean code)
+    (hdata : isDataOnlyProgGen tail = true)
+    (hconfEx : HostConfExStack O.mach img entry abi domOk maxNativeStack)
+    (hspecFn : ∀ baseAddr : Int64, baseAddr.toUInt64.toNat % 4096 = 0 →
+      baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 →
+      let h := hostOf baseAddr
+      O.progOf h = code ++ tail ∧
+      O.HostExtra baseAddr h ∧
+      Kraken.Executable.sizeBefore (O.exeOf h) code.length = img.codeSize ∧
+      O.RoLoaded img baseAddr h ∧
+      ∃ spec : Spec (nativeSig abi.args.toList) [i64],
+        O.mach.abi.T.FnSpecStackGen h (some (img.roStateAt baseAddr))
+          (O.mach.abi.T.mach.labelAddr h entry) spec bound nX ∧
+        (∀ ins, domOk ins = true → ∀ inBufs scrBufs,
+          ArenaMatchesInputs inBufs ins →
+          ArenaMatchesScratch scrBufs abi.scratch →
+          ∀ m, (arenaMem inBufs ⋆ arenaMem scrBufs) m →
+            (img.roMemAt baseAddr).inter m = ∅ →
+            spec (nativeArgs inBufs scrBufs abi.args.toList) m
+              (fun rets m' => ∃ outs, ArenaReadsOuts m' scrBufs abi.outs outs ∧
+                Q ins ⟨rets.1, outs⟩)
+              (fun _ _ _ _ => False))) :
+    img.SpecStack semStack domOk entry abi Q :=
+  B.spec_byteSemStack_of_fnSpecRoStack hSemArch hSemWp harch hcr hrt hsz63 hbound hbw hscr hno
+    hdata hconfEx hspecFn
+
 end ByteSemRoBridge
 
 /-! ## 6. Low-Memory Stack-Arg Initial Call-Site Ops & `conformingCallStack_of_dom_core` -/

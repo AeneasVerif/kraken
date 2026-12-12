@@ -299,6 +299,9 @@ def x64VzeroUpper : List Directive := emitClean [x64VzeroUpperI]
   epilogueVzero? := some x64VzeroUpper
   roAddr? := some (fun rd sym => x64SymAddr sym rd)
   spOff? := some x64SpOff
+  callIndReg? := some .rax
+  callInd? := some x64CallReg
+  fnAddr? := some (fun rd sym => x64SymAddr sym rd)
 
 /-- SysV x64 frame predicates (`Prop`-valued state/stack invariants, zero `*Lemmas*` imports). -/
 @[reducible] def x64FramePreds : FramePreds x64Mach where

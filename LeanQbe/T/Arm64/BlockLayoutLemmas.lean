@@ -1924,6 +1924,16 @@ private def pairLayoutHostSpec (hcl : Rega.LabelClean armTarget.toIsa) :
     | SP => exact absurd rfl hnsp
     | reg x =>
       exact ⟨armDirAdrp x sym, List.mem_cons_self, rfl, rfl, fun h => by cases h⟩
+  callInd_not_reloc hr hfn := by
+    cases hr; cases hfn
+    refine ⟨.instr (armInsI (.BLR (.low (.reg .X9) .W64))), ?_, rfl, rfl, fun h => by cases h⟩
+    simp [armCallReg, armCallRegIns, emitClean]
+  fnAddr_not_reloc hfn rd sym _ hnsp := by
+    cases hfn
+    cases rd with
+    | SP => exact absurd rfl hnsp
+    | reg x =>
+      exact ⟨armDirAdrp x sym, List.mem_cons_self, rfl, rfl, fun h => by cases h⟩
 
 /-- **Main Arm64 soundness theorem (with indirect call tables):** if `Rega.lowerFn` emits
 `origCode` with `tables` and `pairDirs (armLayoutDirs origCode)` is placed at `k₀` in `host`,
@@ -1987,6 +1997,37 @@ theorem arm_lowerFn_layout_pair_tables_correct (hcl : Rega.LabelClean armTarget.
     (layoutDirs_lowerFn_tables_correct (pairLayoutHostSpec hcl) hp hints E tables f Γ n nX bound
       hwf hl hmid_inf hpu hfr hn hcal' hex' (pair_tablesOk_of_arm htables))
 
+private theorem arm_pair_layout_hk0
+    (host : armMach.Host) (hints : armTarget.toIsa.Hints) (E : Rega.Ext) (tables : List CallTable)
+    (f : Fn) {origCode : List Directive} {k₀ : Nat}
+    (hl : Rega.lowerFn armTarget.toIsa hints E f tables = .ok origCode)
+    (hc : (pairDirs (armLayoutDirs origCode)).IsInfixAt (armMach.prog host) k₀) :
+    k₀ + (pairDirs (armLayoutDirs origCode)).length ≤ (armMach.prog host).length := by
+  have hne : pairDirs (armLayoutDirs origCode) ≠ [] := by
+    have hmem0 : Kraken.Directive.label f.name ∈ origCode := by
+      dsimp only [Rega.lowerFn] at hl
+      split at hl
+      · cases hl
+      · cases h1 : armTarget.toIsa.assignArgs f.as <;>
+          cases h2 : armTarget.toIsa.assignRets f.rs <;>
+          rw [h1, h2] at hl <;> dsimp only at hl
+        all_goals try cases hl
+        cases h3 : Rega.bindAbiParams _ _ _ _ <;> rw [h3] at hl <;> dsimp only at hl
+        · cases hl
+        · split at hl
+          · simp only [Except.ok.injEq] at hl; subst hl; exact List.mem_cons_self
+          · cases hl
+    have hmem1 : Kraken.Directive.label f.name ∈ armLayoutDirs origCode :=
+      armLayoutDirs_label_mem_of_mem origCode f.name hmem0
+    exact pairDirs_ne_nil_of_ne_nil (fun hemp => by simp [hemp] at hmem1)
+  have hpos : 0 < (pairDirs (armLayoutDirs origCode)).length :=
+    Nat.pos_of_ne_zero (mt List.length_eq_zero_iff.mp hne)
+  rcases hc with ⟨tl, htl⟩
+  have hlen := congrArg List.length htl
+  dsimp only [armMach] at hlen ⊢
+  simp only [List.length_append, List.length_drop] at hlen
+  omega
+
 /-- **Main Arm64 soundness theorem (with indirect call tables & SLRO `.rodata`):** if
 `Rega.lowerFn` emits `origCode` with `tables` and `pairDirs (armLayoutDirs origCode)` is placed
 at `k₀` in `host`, then `host` satisfies
@@ -2005,36 +2046,11 @@ theorem arm_lowerFn_layout_pair_tables_ro_correct (hcl : Rega.LabelClean armTarg
     (hex : ∀ (g : Sym), g ∈ E.exits → armTarget.Defined host g ∧ nX ≤ n)
     (htables : armTarget.TablesOk host tables) (hro : armTarget.RoAddrOk host ro) :
     armTarget.FnSpecRo host ro f.name (Func.specRo ro Γ f.body) n nX := by
-  have hk0 : k₀ + (pairDirs (armLayoutDirs origCode)).length ≤ (armMach.prog host).length := by
-    have hne : pairDirs (armLayoutDirs origCode) ≠ [] := by
-      have hmem0 : Kraken.Directive.label f.name ∈ origCode := by
-        dsimp only [Rega.lowerFn] at hl
-        split at hl
-        · cases hl
-        · cases h1 : armTarget.toIsa.assignArgs f.as <;>
-            cases h2 : armTarget.toIsa.assignRets f.rs <;>
-            rw [h1, h2] at hl <;> dsimp only at hl
-          all_goals try cases hl
-          cases h3 : Rega.bindAbiParams _ _ _ _ <;> rw [h3] at hl <;> dsimp only at hl
-          · cases hl
-          · split at hl
-            · simp only [Except.ok.injEq] at hl; subst hl; exact List.mem_cons_self
-            · cases hl
-      have hmem1 : Kraken.Directive.label f.name ∈ armLayoutDirs origCode :=
-        armLayoutDirs_label_mem_of_mem origCode f.name hmem0
-      exact pairDirs_ne_nil_of_ne_nil (fun hemp => by simp [hemp] at hmem1)
-    have hpos : 0 < (pairDirs (armLayoutDirs origCode)).length :=
-      Nat.pos_of_ne_zero (mt List.length_eq_zero_iff.mp hne)
-    rcases hc with ⟨tl, htl⟩
-    have hlen := congrArg List.length htl
-    dsimp only [armMach] at hlen ⊢
-    simp only [List.length_append, List.length_drop] at hlen
-    omega
   let hp : PairHost := {
     base := host
     origCode := armLayoutDirs origCode
     k0 := k₀
-    hk0 := hk0
+    hk0 := arm_pair_layout_hk0 host hints E tables f hl hc
     hInfix := hc
   }
   have hmid_inf : (armLayoutDirs origCode).IsInfixAt (pairTarget.mach.prog hp) k₀ :=
@@ -2050,6 +2066,54 @@ theorem arm_lowerFn_layout_pair_tables_ro_correct (hcl : Rega.LabelClean armTarg
     (layoutDirs_lowerFn_tables_ro_correct (pairLayoutHostSpec hcl) hp hints E tables ro f Γ n nX
       bound hwf hl hmid_inf hpu hfr hn hcal' hex' (pair_tablesOk_of_arm htables)
       (pair_roAddrOk_of_arm hro))
+
+/-- **Master Arm64 generalized soundness theorem:** lifts `Rega.lowerFn_gen_correct`
+(`.roAddr`, `.fnAddr`, `.callTable`, `.callInd`, `.stackalloc`) across
+`pairDirs (armLayoutDirs origCode)`. -/
+theorem arm_lowerFn_layout_pair_gen_correct (hcl : Rega.LabelClean armTarget.toIsa)
+    (host : armMach.Host) (hints : armTarget.toIsa.Hints) (E : Rega.Ext)
+    (tables : List CallTable) (ro : RoState) (f : Fn) (Γ : Env) (Ψ : CodeSpecEnv)
+    (n nX indBound : Nat) (bound : Sym → Nat)
+    {origCode : List Directive} {k₀ : Nat}
+    (hwf : f.Wf) (hl : Rega.lowerFn armTarget.toIsa hints E f tables = .ok origCode)
+    (hc : (pairDirs (armLayoutDirs origCode)).IsInfixAt (armMach.prog host) k₀)
+    (hu : armTarget.LabelsUnique host) (hfr : Rega.effFrame armTarget.toIsa hints E tables ≤ n)
+    (hn : n + armFrame.raBytes ≤ 2 ^ 64)
+    (hcal : ∀ (g : Sym) (as bs : List Ty), (g, as, bs) ∈ E.callees →
+      armTarget.FnSpecRo host ro g (Γ g as bs) (bound g) nX ∧
+        Rega.effFrame armTarget.toIsa hints E tables + armFrame.raBytes + bound g ≤ n)
+    (hex : ∀ (g : Sym), g ∈ E.exits → armTarget.Defined host g ∧ nX ≤ n)
+    (htables : armTarget.TablesOk host tables) (hro : armTarget.RoAddrOk host ro)
+    (hca : armTarget.CodeAddrOk host ro)
+    (hcs : E.hasCallInd = true →
+      armTarget.CodeSpecOk host ro Ψ indBound nX ∧
+        Rega.effFrame armTarget.toIsa hints E tables + armFrame.raBytes + indBound ≤ n) :
+    armTarget.FnSpecGen host (some ro) (armMach.labelAddr host f.name)
+      (Func.specRoInd ro Γ Ψ f.body) n nX := by
+  let hp : PairHost := {
+    base := host
+    origCode := armLayoutDirs origCode
+    k0 := k₀
+    hk0 := arm_pair_layout_hk0 host hints E tables f hl hc
+    hInfix := hc
+  }
+  have hmid_inf : (armLayoutDirs origCode).IsInfixAt (pairTarget.mach.prog hp) k₀ :=
+    origCode_infix_origProg hp
+  have hpu : pairTarget.LabelsUnique hp := pair_labelsUnique hu
+  have hcal' : ∀ (g : Sym) (as bs : List Ty), (g, as, bs) ∈ E.callees →
+      pairTarget.FnSpecRo hp ro g (Γ g as bs) (bound g) nX ∧
+        Rega.effFrame pairTarget.toIsa hints E tables + armFrame.raBytes + bound g ≤ n :=
+    fun g as bs hg => ⟨pair_fnSpecRo_of_arm (hcal g as bs hg).1, (hcal g as bs hg).2⟩
+  have hex' : ∀ (g : Sym), g ∈ E.exits → pairTarget.Defined hp g ∧ nX ≤ n :=
+    fun g hg => ⟨pair_defined_iff.mpr (hex g hg).1, (hex g hg).2⟩
+  have hcs' : E.hasCallInd = true →
+      pairTarget.CodeSpecOk hp ro Ψ indBound nX ∧
+        Rega.effFrame pairTarget.toIsa hints E tables + armFrame.raBytes + indBound ≤ n :=
+    fun hci => ⟨pair_codeSpecOk_of_arm (hcs hci).1, (hcs hci).2⟩
+  exact arm_fnSpecGen_of_pair_real
+    (layoutDirs_lowerFn_gen_correct (pairLayoutHostSpec hcl) hp hints E tables ro f Γ Ψ n nX
+      indBound bound hwf hl hmid_inf hpu hfr hn hcal' hex' (pair_tablesOk_of_arm htables)
+      (pair_roAddrOk_of_arm hro) (pair_codeAddrOk_of_arm hca) hcs')
 
 /-- **Main Arm64 W2-A6-WIRE soundness theorem:** if `Rega.lowerFn` emits `origCode` and
 `pairDirs (armLayoutDirs origCode)` is placed at `k₀` in `host`, then `host` satisfies

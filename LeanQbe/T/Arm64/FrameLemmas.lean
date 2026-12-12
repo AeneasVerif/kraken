@@ -1903,7 +1903,14 @@ public theorem armFrameSpec_spec : FrameSpec armMach armFrame armCondReads armFr
     cases hfn
     exact armSymAddrReg_spec (h := h) (k := k) (sym := sym) (rd := rd) (s := s) ⟨hnsp, hns⟩,
   spOff_spec := fun hfn _ hsp => by cases hfn; exact armSpOff_spec hsp,
-  spFrame_aligned := fun _ => armSpFrame_aligned }
+  spFrame_aligned := fun _ => armSpFrame_aligned,
+  callIndReg_disj := fun hr => by cases hr; simp [armScratch],
+  callInd_spec := fun {fn h k r s G post} hr hfn hc hm hk => by
+    cases hr; cases hfn
+    exact armCallReg_spec (h := h) (by decide) hc hm hk,
+  fnAddr_spec := fun {fn h k rd sym s post} hfn hns hnsp => by
+    cases hfn
+    exact armSymAddrReg_spec (h := h) (k := k) (sym := sym) (rd := rd) (s := s) ⟨hnsp, hns⟩ }
 
 @[expose] public def armFrameSpec : FrameTarget armMach armFrame armCondReads where
   toFramePreds := armFramePreds; spec := armFrameSpec_spec
@@ -1937,7 +1944,10 @@ public theorem armFrameLargeSpec_spec :
     callTable_spec := fun hr hc hidx hm hk => armCallTableLarge_spec hr hc hidx hm hk
     roAddr_spec := armFrameSpec_spec.roAddr_spec
     spOff_spec := armFrameSpec_spec.spOff_spec
-    spFrame_aligned := armFrameSpec_spec.spFrame_aligned }
+    spFrame_aligned := armFrameSpec_spec.spFrame_aligned
+    callIndReg_disj := armFrameSpec_spec.callIndReg_disj
+    callInd_spec := armFrameSpec_spec.callInd_spec
+    fnAddr_spec := armFrameSpec_spec.fnAddr_spec }
 
 @[expose] public def armFrameLargeSpec : FrameTarget armMach armFrameLarge armCondReads where
   toFramePreds := armFramePreds; spec := armFrameLargeSpec_spec
@@ -2209,6 +2219,15 @@ public theorem armSymAddrReg_nonpair (sym : Sym) (rd : Reg) (hnsp : rd ≠ armFr
     exact ⟨by simp [armSymAddrReg, armSymAddr], fun d hd => by
       simp only [armSymAddrReg, armSymAddr, List.mem_cons, List.not_mem_nil, or_false] at hd
       rcases hd with rfl | rfl <;> rfl, fun _ => rfl⟩
+
+public theorem armCallReg_nonpair {r : Reg} (hr : r ≠ .SP) : NonPair (armCallReg r) := by
+  cases r with
+  | SP => exact absurd rfl hr
+  | reg x =>
+    exact NonPair.of_emitClean (by simp [armCallRegIns])
+      (fun i hi => by
+        simp only [armCallRegIns, List.mem_cons, List.not_mem_nil, or_false] at hi
+        subst hi; rfl) rfl
 
 /-! ## 7. `ParserChecks` (`Kraken.AArch64.Parser`) -/
 

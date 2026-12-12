@@ -38,6 +38,10 @@ structure MachineAlong (T : Target) (M' : Machine T.Reg T.VReg T.Cond T.Directiv
     ∀ bv, πAddr (M'.ofBits bv) = T.mach.ofBits bv := by intros; first | rfl | contradiction
   addrBits_ro_eq : ∀ {fn}, T.frame.roAddr? = some fn →
     ∀ a, M'.addrBits a = T.mach.addrBits (πAddr a) := by intros; first | rfl | contradiction
+  ofBits_ind_eq : ∀ {r}, T.frame.callIndReg? = some r →
+    ∀ bv, πAddr (M'.ofBits bv) = T.mach.ofBits bv := by intros; first | rfl | contradiction
+  addrBits_fn_eq : ∀ {fn}, T.frame.fnAddr? = some fn →
+    ∀ a, M'.addrBits a = T.mach.addrBits (πAddr a) := by intros; first | rfl | contradiction
   label_spec : ∀ {h : M'.Host} {k : Nat} {l : Sym} {s : M'.MData} {post : M'.State → Prop},
     (M'.prog h)[k]? = some (T.frame.label l) → M'.Run h (k + 1) s post → M'.Run h k s post
   sim : ∀ {h : M'.Host} {P : T.mach.State → Prop} {st : M'.State},
@@ -941,6 +945,38 @@ theorem frameSpec_along :
     L.fallsTo (T.frameSpec.spec.spOff_spec hfn hrd hsp) fun s' h _ =>
       ⟨by simpa [L.getGpr_eq] using h.1, by rw [L.mem_eq, L.mem_eq]; exact h.2⟩
   spFrame_aligned := T.frameSpec.spec.spFrame_aligned
+  callIndReg_disj := T.frameSpec.spec.callIndReg_disj
+  callInd_spec {fn h k r s G post} hr hfn hc hm hk := by
+    have hr' : T.mach.Run (L.πHost h) k (L.πData s)
+        (fun st₁ =>
+          T.mach.pc st₁ = T.mach.ofBits (T.mach.getGpr (L.πData s) r) ∧
+          T.mach.getGpr (T.mach.data st₁) T.frame.sp =
+            T.mach.getGpr (L.πData s) T.frame.sp - BitVec.ofNat 64 T.frame.raBytes ∧
+          T.mach.Frame T.gpr.condReads (L.πData s) (T.mach.data st₁)
+            (T.frame.sp :: T.frame.raRegs ++ T.frame.scratch) [] FlagMask.all ∧
+          T.frameSpec.raReg (T.mach.data st₁)
+            (T.mach.addrOf (L.πHost h) (k + (fn r).length)) ∧
+          (T.mach.mem (T.mach.data st₁) =⋆
+            T.frameSpec.RetAddr (T.mach.getGpr (T.mach.data st₁) T.frame.sp)
+              (T.mach.addrOf (L.πHost h) (k + (fn r).length)) ⋆ G)) :=
+      T.frameSpec.spec.callInd_spec hr hfn (L.prog_eq h ▸ hc)
+        (by simpa [L.mem_eq, L.getGpr_eq] using hm)
+        fun s₁ hsp hfr hra hm₁ => Eventually.done _
+          ⟨T.mach.pc_mk _ _, by rwa [T.mach.data_mk], by rwa [T.mach.data_mk],
+           by rwa [T.mach.data_mk], by rwa [T.mach.data_mk]⟩
+    have hsim := L.sim (st := M'.mkState s (M'.addrOf h k)) (by
+      simpa [Machine.Run, L.πState_mk, L.addrOf_eq] using hr')
+    refine eventually_trans (M'.step h) _ post _ hsim fun st' ⟨hpc, hsp, hfr, hra, hm'⟩ => ?_
+    rw [L.pc_eq, ← L.getGpr_eq, ← L.ofBits_ind_eq hr] at hpc
+    rw [L.data_eq] at hsp hfr hra hm'
+    have hcont := hk (M'.data st') (by simpa [L.getGpr_eq] using hsp) (L.frame_of hfr)
+      (by simpa [framePreds, L.addrOf_eq] using hra)
+      (by simpa [framePreds, L.mem_eq, L.getGpr_eq, L.addrOf_eq] using hm')
+    rwa [← L.πAddr_inj hpc, M'.mk_eta] at hcont
+  fnAddr_spec {fn h k rd sym s post} hfn hns hnsp :=
+    L.fallsTo (T.frameSpec.spec.fnAddr_spec hfn hns hnsp) fun s' h _ =>
+      ⟨by rw [L.getGpr_eq, h.1, ← L.labelAddr_eq, ← L.addrBits_fn_eq hfn],
+       by rw [L.mem_eq, L.mem_eq]; exact h.2⟩
 
 @[expose] def frameTarget_along : FrameTarget M' T.frame T.gpr.condReads where
   toFramePreds := L.framePreds T.frameSpec.toFramePreds

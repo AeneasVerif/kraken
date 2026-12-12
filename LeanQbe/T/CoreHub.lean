@@ -9,6 +9,7 @@ public import LeanQbe.T.Asm.CodeBlob
 public import LeanQbe.T.Asm.Elf64
 public import LeanQbe.T.Asm.EmitElf
 public import LeanQbe.T.AsmV2.Elf64Sound
+public import LeanQbe.T.AsmV2.Elf64SoundBase
 public import LeanQbe.T.AsmV2.ImageCheckElabCore
 public import LeanQbe.T.AsmV2.NativeBridgeCommon
 public import LeanQbe.T.AssumeBits
@@ -424,6 +425,7 @@ public import LeanQbe.T.MainCertBinaryHost
 public import LeanQbe.T.MainCertCore
 public import LeanQbe.T.MainCertFlat
 public import LeanQbe.T.MainCertFlatDecode
+public import LeanQbe.T.MainCertGen
 public import LeanQbe.T.MainCertInline
 public import LeanQbe.T.MainCertInlineMeta
 public import LeanQbe.T.MainCertInlineProof
@@ -440,10 +442,12 @@ public import LeanQbe.T.MainCertSegStaged
 public import LeanQbe.T.MainCertSlices
 public import LeanQbe.T.MainFlat
 public import LeanQbe.T.MainFlatLemmas
+public import LeanQbe.T.MainGen
 public import LeanQbe.T.MainHints
 public import LeanQbe.T.MainInline
 public import LeanQbe.T.MainLemmas
 public import LeanQbe.T.MainLink
+public import LeanQbe.T.MainLinkGen
 public import LeanQbe.T.MainLinkReuse
 public import LeanQbe.T.MainLinkReuseCalls
 public import LeanQbe.T.MainLinkReuseCover
@@ -550,6 +554,7 @@ public import LeanQbe.T.PrintCpp
 public import LeanQbe.T.PrintQbe
 public import LeanQbe.T.PrintUtil
 public import LeanQbe.T.Rega
+public import LeanQbe.T.RegaCallInd
 public import LeanQbe.T.RegaCcmp
 public import LeanQbe.T.RegaCcmpLemmas
 public import LeanQbe.T.RegaCmpReuse
@@ -570,6 +575,7 @@ public import LeanQbe.T.RegaLemmas3d
 public import LeanQbe.T.RegaLemmas3e
 public import LeanQbe.T.RegaLemmas4
 public import LeanQbe.T.RegaLemmas4Base
+public import LeanQbe.T.RegaLemmas4CallInd
 public import LeanQbe.T.RegaLemmas4Ccmp
 public import LeanQbe.T.RegaLemmasBitMask
 public import LeanQbe.T.RegaLemmasCmpReuse

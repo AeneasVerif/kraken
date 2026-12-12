@@ -255,7 +255,7 @@ theorem lowerFlatFn_of_body (I : Isa) (h : I.Hints) (E : Ext) (f : TFlatFn)
         | .error e => .error e
         | .ok (cr, rest, vd2, ve2, nv2, ip2, st3) =>
           .ok ((mc ++ c) ++ cr, rest, vd2, ve2, nv2, ip2, st3)
-  | n + 1, .call f (as := as) bs args k, vd, ve, le, nv, nl, ip, st =>
+  | n + 1, .call f (as := as) bs args k _, vd, ve, le, nv, nl, ip, st =>
     match stepPre I h ip st with
     | none => .error "call: pre"
     | some (mc, st1) =>
@@ -385,7 +385,7 @@ theorem lowerFlatExpr_of_prefix (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs
               r.1 cr nv2 nl2 ip2 hrec hr
             rw [ih]
             simp only [prepend, List.append_assoc]
-    | call f bs args k =>
+    | call f bs args k _ =>
       dsimp only [lowerFlatPrefix] at hp
       dsimp only [lowerFlatExpr]
       cases hpre : stepPre I h ip st with
@@ -434,7 +434,7 @@ theorem lowerFlatExpr_of_prefix (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs
                       rw [ih]
                       simp only [prepend, FrameIsa.preCallVzero, Bool.false_and,
                         Bool.false_eq_true, ↓reduceIte, List.nil_append, List.append_assoc]
-    | roAddr _ _ | callTable _ _ _ _ _ | stackalloc _ _ _ _ _
+    | roAddr _ _ | fnAddr _ _ | callTable _ _ _ _ _ | callInd _ _ _ _ | stackalloc _ _ _ _ _
     | jnz _ _ _ | jump _ _ | ret _ | exit _ _ | hlt | group _ _ =>
       simp only [lowerFlatPrefix, Except.ok.injEq, Prod.mk.injEq] at hp
       rcases hp with ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩

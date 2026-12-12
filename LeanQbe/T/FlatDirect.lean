@@ -66,9 +66,28 @@ def TBlocks.extAux {rs : List Ty} :
     bs.extAux cs₁ xs₁ hsa₁
 end
 
-/-- Extract `Rega.Ext` (callee signatures, exit targets, `hasStackAlloc`) directly from `TFlat`. -/
+mutual
+/-- Direct `TFlat` mirror of `Expr.hasCallInd`. -/
+def TFlat.hasCallInd {rs : List Ty} : TFlat rs → Bool
+  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k
+  | .call _ _ _ k _ | .callTable _ _ _ _ k => k.hasCallInd
+  | .callInd _ _ _ _ => true
+  | .stackalloc _ _ _ body k => body.hasCallInd || k.hasCallInd
+  | .jnz (.imm b) t e => if b then t.hasCallInd else e.hasCallInd
+  | .jnz (.var _) t e => e.hasCallInd || t.hasCallInd
+  | .jump _ _ | .ret _ | .exit _ _ | .hlt => false
+  | .group bodies k => k.hasCallInd || bodies.hasCallInd
+
+/-- Mutual helper for `TFlat.hasCallInd` over `TBlocks`. -/
+def TBlocks.hasCallInd {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Bool
+  | _, .nil => false
+  | _, .cons b bs => b.hasCallInd || bs.hasCallInd
+end
+
+/-- Extract `Rega.Ext` (callee signatures, exit targets, `hasStackAlloc`, `hasCallInd`) directly
+from `TFlat`. -/
 def TFlat.ext {rs : List Ty} (tf : TFlat rs) : Rega.Ext :=
   let (cs, xs, hsa) := tf.extAux [] [] false
-  ⟨cs.reverse, xs.reverse, hsa⟩
+  ⟨cs.reverse, xs.reverse, hsa, tf.hasCallInd⟩
 
 end LeanQbe.T

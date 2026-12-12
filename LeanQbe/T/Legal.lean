@@ -650,6 +650,59 @@ def Func.supportsSourceTables (target : LegalTarget) {as rs : List Ty} (f : Func
   target.valid && as.all target.supportsTy && rs.all target.supportsTy &&
     (toTFlat (f K KL (Tup.levels as 0)) as.length 0).supportsSourceTables target
 
+mutual
+/-- Generalized source-support check parameterized by `allowTables` and `allowCallInd`
+(`.fnAddr` / `.callInd` require `64 ∈ target.bitWidths`, implied by `target.valid`). -/
+def TFlat.supportsSourceGen (target : LegalTarget) (allowTables allowCallInd : Bool)
+    {rs : List Ty} : TFlat rs → Bool
+  | .let_ op k =>
+    target.supportsOpCode op.code && k.supportsSourceGen target allowTables allowCallInd
+  | .roAddr _ k => k.supportsSourceGen target allowTables allowCallInd
+  | .fnAddr _ k => allowCallInd && k.supportsSourceGen target allowTables allowCallInd
+  | .load t _ k =>
+    target.supportsTy t && t.bytes ≤ 2 ^ 64 && k.supportsSourceGen target allowTables allowCallInd
+  | .store (t := t) _ _ k =>
+    target.supportsTy t && t.bytes ≤ 2 ^ 64 && k.supportsSourceGen target allowTables allowCallInd
+  | .call _ (as := as) bs _ k _ =>
+    as.all target.supportsTy && bs.all target.supportsTy &&
+      k.supportsSourceGen target allowTables allowCallInd
+  | .callTable _ (as := as) bs _ _ k =>
+    allowTables && (32 ∈ target.bitWidths) && as.all target.supportsTy &&
+      bs.all target.supportsTy && k.supportsSourceGen target allowTables allowCallInd
+  | .callInd _ (as := as) bs _ k =>
+    allowCallInd && as.all target.supportsTy && bs.all target.supportsTy &&
+      k.supportsSourceGen target allowTables allowCallInd
+  | .stackalloc _ _ ts body k =>
+    ts.all target.supportsTy && body.supportsSourceGen target allowTables allowCallInd &&
+      k.supportsSourceGen target allowTables allowCallInd
+  | .jnz _ t e =>
+    t.supportsSourceGen target allowTables allowCallInd &&
+      e.supportsSourceGen target allowTables allowCallInd
+  | .jump (ts := ts) _ _ => ts.all target.supportsTy
+  | .ret _ => rs.all target.supportsTy
+  | .exit _ (as := as) _ => as.all target.supportsTy
+  | .hlt => true
+  | .group (sig := sig) bodies k =>
+    sig.all (·.all target.supportsTy) && bodies.supportsSourceGen target allowTables allowCallInd &&
+      k.supportsSourceGen target allowTables allowCallInd
+
+/-- Block-list companion of `TFlat.supportsSourceGen`. -/
+def TBlocks.supportsSourceGen (target : LegalTarget) (allowTables allowCallInd : Bool)
+    {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Bool
+  | _, .nil => true
+  | _, .cons (ts := ts) b bs =>
+    ts.all target.supportsTy && b.supportsSourceGen target allowTables allowCallInd &&
+      bs.supportsSourceGen target allowTables allowCallInd
+end
+
+/-- Computable check that `f : Func as rs` (with optional `.callTable` and `.fnAddr`/`.callInd`)
+is within `target`'s legalizable domain. -/
+def Func.supportsSourceGen (target : LegalTarget) (allowTables allowCallInd : Bool)
+    {as rs : List Ty} (f : Func as rs) : Bool :=
+  target.valid && as.all target.supportsTy && rs.all target.supportsTy &&
+    (toTFlat (f K KL (Tup.levels as 0)) as.length 0).supportsSourceGen target allowTables
+      allowCallInd
+
 /-- Lift a source return postcondition `Q : Post rs` to the legalized return tuple. -/
 def legalPost (target : LegalTarget) {rs : List Ty} (Q : Post rs) : Post (target.legalSig rs) :=
   fun ys m => ∃ xs : Tup Val rs, encodeTup target rs xs = ys ∧ Q xs m

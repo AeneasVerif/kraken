@@ -27,7 +27,7 @@ inductive ElfMach where
   | x86_64
   deriving Repr, BEq, DecidableEq, Inhabited
 
-/-- ELF64 relocation kind supported in `.rela.text`. -/
+/-- ELF64 relocation kind supported in `.rela.text` and `.rela.data.rel.ro`. -/
 inductive RelocKind where
   | aarch64Call26
   | aarch64Jump26
@@ -36,7 +36,15 @@ inductive RelocKind where
   | aarch64AddAbsLo12Nc
   | x86_64Plt32
   | x86_64Pc32
+  | x86_64Abs64
+  | aarch64Abs64
   deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- True iff `k` is a 64-bit absolute pointer relocation (`R_X86_64_64` / `R_AARCH64_ABS64`),
+valid only in `.rela.data.rel.ro` (8-byte slots) and rejected in `.rela.text`. -/
+def RelocKind.isAbs64 : RelocKind → Bool
+  | .x86_64Abs64 | .aarch64Abs64 => true
+  | _ => false
 
 /-- Single `.rela.text` relocation entry. -/
 structure ElfReloc where
@@ -49,6 +57,7 @@ structure ElfReloc where
 /-- Symbol definition (or extern declaration when `isDefined = false`).
 `isFunc` emits `STT_FUNC` (`st_info` type `2`) with `st_size := size`;
 `inRodata` emits `STT_OBJECT` (`st_info` type `1`, `st_shndx := 2`, `.rodata` offset `textOff`);
+`inDataRelRo` emits `STT_OBJECT` (`st_info` type `1`, `.data.rel.ro` section index);
 `isHidden` emits `STV_HIDDEN` (`st_other := 2`). -/
 structure ElfSymDef where
   name : String
@@ -59,6 +68,7 @@ structure ElfSymDef where
   isFunc : Bool := false
   isHidden : Bool := false
   inRodata : Bool := false
+  inDataRelRo : Bool := false
   deriving Repr, BEq, Inhabited
 
 /-- Mapping symbol (`$x` or `$d`) at a byte offset in `.text`. -/
@@ -74,6 +84,9 @@ structure Elf64Input where
   textAlign : Nat := 8
   rodata : ByteArray := ByteArray.empty
   rodataAlign : Nat := 8
+  dataRelRo : ByteArray := ByteArray.empty
+  dataRelRoAlign : Nat := 8
+  dataRelRoRelocs : List ElfReloc := []
   syms : List ElfSymDef
   mapSyms : List ElfMapSym := []
   relocs : List ElfReloc := []
@@ -161,6 +174,8 @@ def relocTypeCode : RelocKind → Nat
   | .aarch64AddAbsLo12Nc => 277
   | .x86_64Plt32 => 4
   | .x86_64Pc32 => 2
+  | .x86_64Abs64 => 1
+  | .aarch64Abs64 => 257
 
 structure SymEntry where
   stName : Nat
@@ -231,23 +246,43 @@ def validateRelocMach (mach : ElfMach) (k : RelocKind) : Except String Unit :=
   | .aarch64, .aarch64AdrPrelLo21 => .ok ()
   | .aarch64, .aarch64AdrPrelPgHi21 => .ok ()
   | .aarch64, .aarch64AddAbsLo12Nc => .ok ()
+  | .aarch64, .aarch64Abs64 => .ok ()
   | .x86_64, .x86_64Plt32 => .ok ()
   | .x86_64, .x86_64Pc32 => .ok ()
+  | .x86_64, .x86_64Abs64 => .ok ()
   | _, _ => .error "Elf64: relocation kind does not match target machine"
+
+/-- Section index of `.data.rel.ro` (`7` without `.rodata`, `8` with `.rodata`). -/
+def dataRelRoShndx (hasRodata : Bool) : Nat :=
+  if hasRodata then 8 else 7
 
 /-- ELF64 symbol type nibble (`STT_FUNC = 2`, `STT_OBJECT = 1`, `STT_NOTYPE = 0`). -/
 def symDefType (s : ElfSymDef) : UInt8 :=
-  if !s.isDefined then 0 else if s.isFunc then 2 else if s.inRodata then 1 else 0
+  if !s.isDefined then 0
+  else if s.isFunc then 2
+  else if s.inRodata || s.inDataRelRo then 1
+  else 0
 
-/-- ELF64 section index for `ElfSymDef` (`SHN_UNDEF = 0`, `.text = 1`, `.rodata = 2`). -/
+/-- ELF64 section index for `ElfSymDef` (`SHN_UNDEF = 0`, `.text = 1`, `.rodata = 2`,
+`.data.rel.ro = dataRelRoShndx hasRodata`). -/
+def symDefShndxAt (hasRodata : Bool) (s : ElfSymDef) : Nat :=
+  if !s.isDefined then 0
+  else if s.inRodata then 2
+  else if s.inDataRelRo then dataRelRoShndx hasRodata
+  else 1
+
+/-- Legacy 1-argument `symDefShndx` (exact match for `.text`/`.rodata`/`SHN_UNDEF` symbols). -/
 def symDefShndx (s : ElfSymDef) : Nat :=
-  if !s.isDefined then 0 else if s.inRodata then 2 else 1
+  symDefShndxAt false s
 
-/-- Validate a single `ElfSymDef` against `.text` and `.rodata` presence and bounds. -/
-def validateSymDef (hasRodata : Bool) (textSize rodataSize : Nat) (s : ElfSymDef) :
+/-- Validate a single `ElfSymDef` against `.text`, `.rodata`, and `.data.rel.ro` bounds. -/
+def validateSymDef (hasRodata hasDataRelRo : Bool)
+    (textSize rodataSize dataRelRoSize : Nat) (s : ElfSymDef) :
     Except String Unit :=
   if s.name.isEmpty then
     .error "Elf64: empty symbol name"
+  else if s.inRodata && s.inDataRelRo then
+    .error s!"Elf64: symbol '{s.name}' cannot be in both .rodata and .data.rel.ro"
   else if s.inRodata && !hasRodata then
     .error s!"Elf64: .rodata symbol '{s.name}' requires non-empty .rodata"
   else if s.inRodata && !s.isDefined then
@@ -256,7 +291,15 @@ def validateSymDef (hasRodata : Bool) (textSize rodataSize : Nat) (s : ElfSymDef
     .error s!"Elf64: symbol '{s.name}' cannot be both isFunc and inRodata"
   else if s.inRodata && s.textOff + s.size > rodataSize then
     .error s!"Elf64: .rodata symbol '{s.name}' exceeds .rodata size {rodataSize}"
-  else if s.isDefined && !s.inRodata && s.textOff + s.size > textSize then
+  else if s.inDataRelRo && !hasDataRelRo then
+    .error s!"Elf64: .data.rel.ro symbol '{s.name}' requires non-empty .data.rel.ro"
+  else if s.inDataRelRo && !s.isDefined then
+    .error s!"Elf64: undefined symbol '{s.name}' cannot be in .data.rel.ro"
+  else if s.inDataRelRo && s.isFunc then
+    .error s!"Elf64: symbol '{s.name}' cannot be both isFunc and inDataRelRo"
+  else if s.inDataRelRo && s.textOff + s.size > dataRelRoSize then
+    .error s!"Elf64: .data.rel.ro symbol '{s.name}' exceeds .data.rel.ro size {dataRelRoSize}"
+  else if s.isDefined && !s.inRodata && !s.inDataRelRo && s.textOff + s.size > textSize then
     .error s!"Elf64: .text symbol '{s.name}' exceeds .text size {textSize}"
   else
     .ok ()
@@ -268,15 +311,18 @@ def buildSymTab (inp : Elf64Input) :
     throw "Elf64: NUL byte in symbol name"
   if inp.relocs.any (fun r => hasNulByte r.sym) then
     throw "Elf64: NUL byte in relocation symbol"
+  if inp.dataRelRoRelocs.any (fun r => hasNulByte r.sym) then
+    throw "Elf64: NUL byte in .data.rel.ro relocation symbol"
   if inp.mapSyms.any (fun ms =>
       ms.name.isEmpty || hasNulByte ms.name || ms.textOff > inp.text.size) then
     throw "Elf64: invalid mapping symbol"
   let hasRodata := !inp.rodata.isEmpty
+  let hasDataRelRo := !inp.dataRelRo.isEmpty
   let mut seenNames : Std.HashMap String Bool := {}
   let mut localSyms : List ElfSymDef := []
   let mut globalSyms : List ElfSymDef := []
   for s in inp.syms do
-    validateSymDef hasRodata inp.text.size inp.rodata.size s
+    validateSymDef hasRodata hasDataRelRo inp.text.size inp.rodata.size inp.dataRelRo.size s
     if seenNames.contains s.name then
       throw s!"Elf64: duplicate symbol '{s.name}'"
     else
@@ -285,11 +331,24 @@ def buildSymTab (inp : Elf64Input) :
         localSyms := localSyms ++ [s]
       else
         globalSyms := globalSyms ++ [s]
-  -- Append any relocation targets not yet declared in `inp.syms` as undefined globals.
+  -- Append any `.rela.text` relocation targets not yet declared in `inp.syms` as undefined globals.
   for r in inp.relocs do
     validateRelocMach inp.mach r.kind
+    if r.kind.isAbs64 then
+      throw "Elf64: 64-bit absolute relocation not permitted in .rela.text"
     if r.sym.isEmpty then
       throw "Elf64: empty relocation symbol"
+    if !seenNames.contains r.sym then
+      seenNames := seenNames.insert r.sym true
+      globalSyms := globalSyms ++
+        [{ name := r.sym, textOff := 0, isGlobal := true, isDefined := false }]
+  -- Append any `.rela.data.rel.ro` targets not yet declared in `inp.syms` as undefined globals.
+  for r in inp.dataRelRoRelocs do
+    validateRelocMach inp.mach r.kind
+    if !r.kind.isAbs64 then
+      throw "Elf64: non-ABS64 relocation not permitted in .rela.data.rel.ro"
+    if r.sym.isEmpty then
+      throw "Elf64: empty .data.rel.ro relocation symbol"
     if !seenNames.contains r.sym then
       seenNames := seenNames.insert r.sym true
       globalSyms := globalSyms ++
@@ -321,7 +380,7 @@ def buildSymTab (inp : Elf64Input) :
     let stype : UInt8 := symDefType s
     let stOther : UInt8 := if s.isHidden then 2 else 0
     entries := entries.push {
-      stName := off, stInfo := stype, stOther, stShndx := symDefShndx s,
+      stName := off, stInfo := stype, stOther, stShndx := symDefShndxAt hasRodata s,
       stValue := UInt64.ofNat s.textOff, stSize := UInt64.ofNat s.size
     }
     idxMap := idxMap.insert s.name idx
@@ -335,7 +394,7 @@ def buildSymTab (inp : Elf64Input) :
     let stype : UInt8 := symDefType s
     let stInfo : UInt8 := ((1 : UInt8) <<< 4) ||| stype
     let stOther : UInt8 := if s.isHidden && s.isDefined then 2 else 0
-    let shndx := symDefShndx s
+    let shndx := symDefShndxAt hasRodata s
     let val := if s.isDefined then UInt64.ofNat s.textOff else 0
     let sz := if s.isDefined then UInt64.ofNat s.size else 0
     entries := entries.push {
@@ -362,12 +421,28 @@ def validateRodataAlign (hasRodata : Bool) (rodataAlign : Nat) : Except String U
   else
     .ok ()
 
-/-- Serialize an `Elf64Input` into a valid little-endian ELF64 `ET_REL` byte array. -/
+/-- Validate `.data.rel.ro` section alignment when `.data.rel.ro` is non-empty. -/
+def validateDataRelRoAlign (hasDataRelRo : Bool) (dataRelRoAlign : Nat) : Except String Unit :=
+  if hasDataRelRo && !isPow2Nat dataRelRoAlign then
+    .error s!"Elf64: invalid .data.rel.ro alignment {dataRelRoAlign}"
+  else
+    .ok ()
+
+/-- Serialize an `Elf64Input` into a valid little-endian ELF64 `ET_REL` byte array.
+When `inp.dataRelRo` and `inp.dataRelRoRelocs` are empty, emitted bytes are bit-for-bit identical
+to the base `.text`/`.rodata` layout; when non-empty, `.data.rel.ro` (and optional
+`.rela.data.rel.ro`) are appended after `.shstrtab` so all base section indices remain fixed. -/
 def serializeElf64 (inp : Elf64Input) : Except String ByteArray := do
   validateTextAlign inp.textAlign
   let hasRodata := !inp.rodata.isEmpty
+  let hasDataRelRo := !inp.dataRelRo.isEmpty
+  let hasRelaDataRelRo := !inp.dataRelRoRelocs.isEmpty
+  if hasRelaDataRelRo && !hasDataRelRo then
+    throw "Elf64: .rela.data.rel.ro requires non-empty .data.rel.ro"
   validateRodataAlign hasRodata inp.rodataAlign
+  validateDataRelRoAlign hasDataRelRo inp.dataRelRoAlign
   let effRodataAlign := max 8 inp.rodataAlign
+  let effDataRelRoAlign := max 8 inp.dataRelRoAlign
   let (symEntries, symShInfo, strtab, idxMap) ← buildSymTab inp
   let mut relaBytes := ByteArray.empty
   for r in inp.relocs do
@@ -381,6 +456,18 @@ def serializeElf64 (inp : Elf64Input) : Except String ByteArray := do
       |> (pushU64LE · rInfo)
       |> (pushI64LE · r.addend)
 
+  let mut relaRelRoBytes := ByteArray.empty
+  for r in inp.dataRelRoRelocs do
+    if r.offset + 8 > inp.dataRelRo.size then
+      throw s!"Elf64: relro reloc slot [{r.offset}, {r.offset + 8}) exceeds .data.rel.ro size"
+    let some symIdx := idxMap.get? r.sym
+      | throw s!"Elf64: missing symbol index for '{r.sym}'"
+    let rInfo : UInt64 := (UInt64.ofNat symIdx <<< 32) ||| UInt64.ofNat (relocTypeCode r.kind)
+    relaRelRoBytes := relaRelRoBytes
+      |> (pushU64LE · (UInt64.ofNat r.offset))
+      |> (pushU64LE · rInfo)
+      |> (pushI64LE · r.addend)
+
   let mut symBytes := ByteArray.empty
   for e in symEntries do
     symBytes := pushSymEntry symBytes e
@@ -389,10 +476,13 @@ def serializeElf64 (inp : Elf64Input) : Except String ByteArray := do
   let symtabIdx := noteIdx + 2
   let strtabIdx := noteIdx + 3
   let shstrtabIdx := noteIdx + 4
-  let shnum := noteIdx + 5
+  let dataRelRoIdx := noteIdx + 5
+  let shnum :=
+    noteIdx + 5 + (if hasDataRelRo then 1 else 0) + (if hasRelaDataRelRo then 1 else 0)
 
   let secNames : List String :=
-    [".text", ".rodata", ".note.GNU-stack", ".rela.text", ".symtab", ".strtab", ".shstrtab"]
+    [".text", ".rodata", ".note.GNU-stack", ".rela.text", ".symtab", ".strtab", ".shstrtab",
+     ".data.rel.ro", ".rela.data.rel.ro"]
   if secNames.any hasNulByte then
     throw "Elf64: NUL byte in section name"
   let mut shstr := StrTab.empty
@@ -403,7 +493,10 @@ def serializeElf64 (inp : Elf64Input) : Except String ByteArray := do
   let (nmSym, shstr5) := shstr4.intern ".symtab"
   let (nmStr, shstr6) := shstr5.intern ".strtab"
   let (nmShstr, shstr7) := shstr6.intern ".shstrtab"
-  shstr := shstr7
+  let (nmDataRelRo, shstr8) := if hasDataRelRo then shstr7.intern ".data.rel.ro" else (0, shstr7)
+  let (nmRelaRelRo, shstr9) :=
+    if hasRelaDataRelRo then shstr8.intern ".rela.data.rel.ro" else (0, shstr8)
+  shstr := shstr9
 
   let mut body := ByteArray.empty
   for _ in [0:64] do body := body.push 0 -- placeholder for Elf64_Ehdr
@@ -432,6 +525,18 @@ def serializeElf64 (inp : Elf64Input) : Except String ByteArray := do
 
   let shstrOff := body.size
   body := body ++ shstr.bytes
+
+  let mut dataRelRoOff := 0
+  if hasDataRelRo then
+    body := padToAlign effDataRelRoAlign body
+    dataRelRoOff := body.size
+    body := body ++ inp.dataRelRo
+
+  let mut relaRelRoOff := 0
+  if hasRelaDataRelRo then
+    body := padTo8 body
+    relaRelRoOff := body.size
+    body := body ++ relaRelRoBytes
 
   body := padTo8 body
   let shoff := body.size
@@ -475,6 +580,18 @@ def serializeElf64 (inp : Elf64Input) : Except String ByteArray := do
     shOffset := UInt64.ofNat shstrOff, shSize := UInt64.ofNat shstr.bytes.size,
     shLink := 0, shInfo := 0, shAddrAlign := 1, shEntSize := 0
   }
+  if hasDataRelRo then
+    shdrs := shdrs.push {
+      shName := nmDataRelRo, shType := 1, shFlags := 3, shAddr := 0,
+      shOffset := UInt64.ofNat dataRelRoOff, shSize := UInt64.ofNat inp.dataRelRo.size,
+      shLink := 0, shInfo := 0, shAddrAlign := UInt64.ofNat effDataRelRoAlign, shEntSize := 0
+    }
+  if hasRelaDataRelRo then
+    shdrs := shdrs.push {
+      shName := nmRelaRelRo, shType := 4, shFlags := 0x40, shAddr := 0,
+      shOffset := UInt64.ofNat relaRelRoOff, shSize := UInt64.ofNat relaRelRoBytes.size,
+      shLink := symtabIdx, shInfo := dataRelRoIdx, shAddrAlign := 8, shEntSize := 24
+    }
 
   for sh in shdrs do
     body := pushShdr body sh

@@ -749,8 +749,30 @@ def lowerFlatExpr (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
         prepend (mc ++ c)
           (lowerFlatExpr I h E fn k (vDepth + 1) (vEnv.insert vDepth nv) lEnv (nv + 1) nl (ip + 1)
             st2 ft fwd fwdTgts tables usesYmm spCur)
-  | .fnAddr _ _ => .error "fnAddr: unsupported"
-  | .callInd _ _ _ _ => .error "callInd: unsupported"
+  | .fnAddr sym k =>
+    match stepPre I h ip st with
+    | none => .error "fnAddr: pre"
+    | some (mc, st1) =>
+      match lowerFnAddr I h nv st1 sym with
+      | none => .error "fnAddr: target/dst"
+      | some (c, st2) =>
+        prepend (mc ++ c)
+          (lowerFlatExpr I h E fn k (vDepth + 1) (vEnv.insert vDepth nv) lEnv (nv + 1) nl (ip + 1)
+            st2 ft fwd fwdTgts tables usesYmm spCur)
+  | .callInd fnArg bs args k =>
+    match stepPre I h ip st with
+    | none => .error "callInd: pre"
+    | some (mc, st1) =>
+      let fn' := flatArg vDepth vEnv fnArg
+      let args' := flatArgs vDepth vEnv args
+      match lowerCallIndStep (bs := bs) I h E nv ip st1 fn' args' usesYmm with
+      | .error e => .error e
+      | .ok (c, st4) =>
+        let vd' := vDepth + bs.length
+        let ve' := insertVLevels bs.length vDepth nv vEnv
+        prepend (mc ++ c)
+          (lowerFlatExpr I h E fn k vd' ve' lEnv (nv + bs.length) nl (ip + 1) st4 ft
+            fwd fwdTgts tables usesYmm spCur)
   | .load t a k =>
     match stepPre I h ip st with
     | none => .error "load: pre"

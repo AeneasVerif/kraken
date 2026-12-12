@@ -986,6 +986,13 @@ theorem x64FrameSpec_spec :
     exact x64SymAddr_spec (h := h) (k := k) (sym := sym) (rd := rd) (s := s)
   spOff_spec hfn _ _ := by cases hfn; exact x64SpOff_spec
   spFrame_aligned _ := x64SpFrame_aligned
+  callIndReg_disj hr := by cases hr; simp [x64Scratch]
+  callInd_spec {fn h k r s G post} hr hfn hc hmem hk := by
+    cases hr; cases hfn
+    exact x64CallReg_spec (h := h) hc hmem hk
+  fnAddr_spec {fn h k rd sym s post} hfn _ _ := by
+    cases hfn
+    exact x64SymAddr_spec (h := h) (k := k) (sym := sym) (rd := rd) (s := s)
 
 @[expose] def x64FrameSpec : FrameTarget x64Mach x64Frame x64CondReads where
   toFramePreds := x64FramePreds
