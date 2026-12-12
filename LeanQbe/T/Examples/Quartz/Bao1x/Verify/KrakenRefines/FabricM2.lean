@@ -877,7 +877,7 @@ dbusAr, dbusRready}`. -/
 
 /-- Synchronous reset (`tickAclkPos = 1#1 ∧ rst = 1#1`) establishes `CramAxiSocM2IdleInv` across
 all `1,250` fabric flops (`754` crossbar + `2 × 248` adapters) from ANY `5,803`-FF SoC state. -/
-theorem cramAxiSocM2IdleInv_of_syncReset
+private theorem cramAxiSocM2IdleInv_of_syncReset
     (soc : CramAxiSocState.interp) (inp : CramAxiSocIn.interp)
     (hPos : qget(inp.ticks.tickAclkPos) = 1#1) (hRst : qget(inp.rst) = 1#1) :
     CramAxiSocM2IdleInv (qCramAxiSoc.stepFn soc inp).1 := by

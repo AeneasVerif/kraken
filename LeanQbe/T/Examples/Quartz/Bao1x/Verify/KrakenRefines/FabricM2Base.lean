@@ -119,14 +119,14 @@ theorem SiliconChipClosedRun.mono
     SiliconChipClosedRun siliconStep a0 inputs ramTrace envTrace k' :=
   fun t ht => hRun t (Nat.lt_of_lt_of_le ht hle)
 
-theorem QuartzChipClosedRun.to_rams18Run {q0 : Baochip1xState.interp}
+private theorem QuartzChipClosedRun.to_rams18Run {q0 : Baochip1xState.interp}
     {inputs : Nat → Baochip1xSiliconWrapIn.interp} {ramTrace : Nat → ChipRams18}
     {envTrace : Nat → Bao1xBusEnvState} {k : Nat}
     (hRun : QuartzChipClosedRun q0 inputs ramTrace envTrace k) :
     QuartzWithRams18Run q0 (fun t => feedChipBusEnv (envTrace t) (inputs t)) ramTrace k :=
   fun t ht => (hRun t ht).1
 
-theorem SiliconChipClosedRun.to_rams18Run
+private theorem SiliconChipClosedRun.to_rams18Run
     {siliconStep : BitVec Baochip1xState.size → Baochip1xSiliconWrapIn.interp →
                    BitVec Baochip1xState.size × BitVec 2319}
     {a0 : BitVec Baochip1xState.size} {inputs : Nat → Baochip1xSiliconWrapIn.interp}
@@ -324,7 +324,7 @@ theorem siliconChip_transfer_closedRun
   siliconChip_transfer_closedRun_inputDep hBij invBit hStep (fun _ => P) hQuartz
 
 /-- Construct a `ChipRams18` whose `18` `rdReg` values match the cut-SRAM `qa` pins of `wInp`. -/
-def rams18OfWrapIn (wInp : Baochip1xSiliconWrapIn.interp) : ChipRams18 :=
+private def rams18OfWrapIn (wInp : Baochip1xSiliconWrapIn.interp) : ChipRams18 :=
   { cache :=
     { icacheBanks := fun w =>
         { mem := fun _ => 0#64, rdReg := qvec4Get qget(wInp.func.cacheSramExt.icBankQa) w }
@@ -338,7 +338,7 @@ def rams18OfWrapIn (wInp : Baochip1xSiliconWrapIn.interp) : ChipRams18 :=
       | ⟨0, _⟩ => { mem := fun _ => 0#32, rdReg := qget(wInp.func.mboxSramExt.bbOutQa0) }
       | ⟨1, _⟩ => { mem := fun _ => 0#32, rdReg := qget(wInp.func.mboxSramExt.bbOutQa1) } }
 
-theorem feedChipRams18_rams18OfWrapIn (wInp : Baochip1xSiliconWrapIn.interp) :
+private theorem feedChipRams18_rams18OfWrapIn (wInp : Baochip1xSiliconWrapIn.interp) :
     feedChipRams18 (rams18OfWrapIn wInp) wInp = wInp := by
   rcases wInp with ⟨ticks, testSe, ⟨rst, jtagTrstN, jtag, ibusRsp, ibusMon, pAxiRsp,
     m2WrIn, m2RdIn, irqBanks, extMbox, defaultUser, defaultMm, trimmingReset,
@@ -403,9 +403,9 @@ theorem siliconChip_transfer_of_cert {tcbProp : Prop}
 
 @[expose] def qvecHead {α : Type} {n : Nat} : QVec α (n + 1) → α | .cons a _ => a
 @[expose] def qvecTail {α : Type} {n : Nat} : QVec α (n + 1) → QVec α n | .cons _ tl => tl
-@[simp] theorem qvecHead_cons {α : Type} {n : Nat} (a : α) (tl : QVec α n) :
+@[simp] private theorem qvecHead_cons {α : Type} {n : Nat} (a : α) (tl : QVec α n) :
     qvecHead (QVec.cons a tl) = a := rfl
-@[simp] theorem qvecTail_cons {α : Type} {n : Nat} (a : α) (tl : QVec α n) :
+@[simp] private theorem qvecTail_cons {α : Type} {n : Nat} (a : α) (tl : QVec α n) :
     qvecTail (QVec.cons a tl) = tl := rfl
 
 /-- Exact indexing into a length-2 `QVec` (`AxiThreadTrack2.threads`). -/
@@ -462,7 +462,7 @@ theorem siliconChip_transfer_of_cert {tcbProp : Prop}
 
 /-! ### 3A. Reset Establishment & Adapter Quiescence -/
 
-theorem adapterIdleInv_of_syncReset (st : AxiAxilAdapterState.qtype.interp)
+private theorem adapterIdleInv_of_syncReset (st : AxiAxilAdapterState.qtype.interp)
     (inp : AxiAxilAdapterIn.qtype.interp) (hRst : qget(inp.rst) = 1#1) :
     AdapterIdleInv (qAxiAxilAdapter.stepFn st inp).1 := by
   have h := adapter_reset_establishes st inp hRst

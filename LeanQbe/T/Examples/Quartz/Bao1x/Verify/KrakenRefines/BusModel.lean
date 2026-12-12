@@ -17,7 +17,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreBridge
 import LeanQbe.T.Examples.Quartz.Elab.Notation
 meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 
-@[expose] public section
+public section
 
 /-!
 # Baochip-1x External Two-Port Bus Automaton & M2-Aperture Transparency
@@ -79,7 +79,7 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.CorrectnessSpec
 /-! ## 1. Physical Memory, Alignment & Disjoint-Region Predicates -/
 
 /-- Round a 32-bit physical address down to its containing 4-byte-aligned word address. -/
-def wordAlign32 (a : BitVec 32) : BitVec 32 :=
+@[expose] def wordAlign32 (a : BitVec 32) : BitVec 32 :=
   a &&& 0xfffffffc#32
 
 private theorem mask_fffffc_testBit :
@@ -104,7 +104,7 @@ private theorem nat_testBit_mul4_div4 (n i : Nat) :
     · have hmod : (4 * (n / 4) / 2) % 2 = 0 := by omega
       simp [hmod]
 
-theorem wordAlign32_eq_ofNat (a : BitVec 32) :
+private theorem wordAlign32_eq_ofNat (a : BitVec 32) :
     wordAlign32 a = BitVec.ofNat 32 (4 * (a.toNat / 4)) := by
   apply BitVec.eq_of_getLsbD_eq
   intro i hi
@@ -120,7 +120,7 @@ theorem wordAlign32_toNat (a : BitVec 32) :
   have ha := a.isLt
   omega
 
-theorem wordAlign32_le (a : BitVec 32) :
+private theorem wordAlign32_le (a : BitVec 32) :
     (wordAlign32 a).toNat ≤ a.toNat := by
   rw [wordAlign32_toNat]
   omega
@@ -131,7 +131,7 @@ theorem wordAlign32_of_aligned (a : BitVec 32) (h : a.toNat % 4 = 0) :
   rw [wordAlign32_toNat]
   omega
 
-theorem wordAlign32_add_toNat (a : BitVec 32) {k : Nat} (hk : k < 4) :
+private theorem wordAlign32_add_toNat (a : BitVec 32) {k : Nat} (hk : k < 4) :
     (wordAlign32 a + BitVec.ofNat 32 k).toNat = (wordAlign32 a).toNat + k := by
   have hwa : (wordAlign32 a).toNat = 4 * (a.toNat / 4) := wordAlign32_toNat a
   have ha := a.isLt
@@ -140,13 +140,13 @@ theorem wordAlign32_add_toNat (a : BitVec 32) {k : Nat} (hk : k < 4) :
 
 /-- Single 32-bit physical address lies inside Baochip-1x's M2 external RAM aperture
 `[0x6000_0000, 0x8000_0000)`. -/
-def InM2Addr (pa : BitVec 32) : Prop :=
+@[expose] def InM2Addr (pa : BitVec 32) : Prop :=
   0x6000_0000 ≤ pa.toNat ∧ pa.toNat < 0x8000_0000
 
 /-- Contiguous region `[base, base + len)` lies entirely within Baochip-1x's M2 aperture
 `[0x6000_0000, 0x8000_0000)`. Automatically prevents 32-bit wraparound and ensures non-IO
 cacheable PMA and crossbar M2 routing. -/
-def InM2Aperture (base : BitVec 32) (len : Nat) : Prop :=
+@[expose] def InM2Aperture (base : BitVec 32) (len : Nat) : Prop :=
   0x6000_0000 ≤ base.toNat ∧ base.toNat + len ≤ 0x8000_0000
 
 theorem InM2Aperture.no_wrap {base : BitVec 32} {len : Nat} (h : InM2Aperture base len) :
@@ -181,13 +181,13 @@ theorem InM2Aperture.sub {base : BitVec 32} {len off subLen : Nat}
   rw [InM2Aperture, hoff]
   exact ⟨by omega, by omega⟩
 
-theorem InM2Addr.wordAlign_inM2 {pa : BitVec 32} (h : InM2Addr pa) :
+private theorem InM2Addr.wordAlign_inM2 {pa : BitVec 32} (h : InM2Addr pa) :
     InM2Addr (wordAlign32 pa) := by
   rcases h with ⟨hLo, hHi⟩
   rw [InM2Addr, wordAlign32_toNat]
   exact ⟨by omega, by omega⟩
 
-theorem InM2Addr.wordAlign_add_inM2 {pa : BitVec 32} (h : InM2Addr pa)
+private theorem InM2Addr.wordAlign_add_inM2 {pa : BitVec 32} (h : InM2Addr pa)
     {k : Nat} (hk : k < 4) :
     InM2Addr (wordAlign32 pa + BitVec.ofNat 32 k) := by
   rcases h with ⟨hLo, hHi⟩
@@ -196,17 +196,17 @@ theorem InM2Addr.wordAlign_add_inM2 {pa : BitVec 32} (h : InM2Addr pa)
 
 /-- Little-endian 64-bit doubleword read from byte-addressed `PhysMem` (matching `ICache`'s
 `winBank[31:0]` = low word at `addr`, `winBank[63:32]` = high word at `addr + 4`). -/
-def readWord64 (mem : PhysMem) (addr : BitVec 32) : BitVec 64 :=
+@[expose] def readWord64 (mem : PhysMem) (addr : BitVec 32) : BitVec 64 :=
   mem.readWord32 (addr + 4#32) ++ mem.readWord32 addr
 
-theorem readWord64_lo32 (mem : PhysMem) (addr : BitVec 32) :
+private theorem readWord64_lo32 (mem : PhysMem) (addr : BitVec 32) :
     (readWord64 mem addr).extractLsb' 0 32 = mem.readWord32 addr := by
   apply BitVec.eq_of_getLsbD_eq
   intro i hi
   simp only [readWord64, BitVec.getLsbD_extractLsb', BitVec.getLsbD_append,
     hi, decide_true, Bool.true_and, Nat.zero_add, ↓reduceIte]
 
-theorem readWord64_hi32 (mem : PhysMem) (addr : BitVec 32) :
+private theorem readWord64_hi32 (mem : PhysMem) (addr : BitVec 32) :
     (readWord64 mem addr).extractLsb' 32 32 = mem.readWord32 (addr + 4#32) := by
   apply BitVec.eq_of_getLsbD_eq
   intro i hi
@@ -224,7 +224,7 @@ theorem readWord32_congr {mem₁ mem₂ : PhysMem} {addr : BitVec 32}
   have h3 : mem₁ (addr + 3#32) = mem₂ (addr + 3#32) := h 3 (by decide)
   rw [h0, h1, h2, h3]
 
-theorem readWord64_congr {mem₁ mem₂ : PhysMem} {addr : BitVec 32}
+private theorem readWord64_congr {mem₁ mem₂ : PhysMem} {addr : BitVec 32}
     (h : ∀ k < 8, mem₁ (addr + BitVec.ofNat 32 k) = mem₂ (addr + BitVec.ofNat 32 k)) :
     readWord64 mem₁ addr = readWord64 mem₂ addr := by
   unfold readWord64
@@ -242,11 +242,11 @@ theorem readWord64_congr {mem₁ mem₂ : PhysMem} {addr : BitVec 32}
     exact h k (by omega)
 
 /-- Physical memory `mem` contains exact byte sequence `bs` starting at `base`. -/
-def PhysMemHasBytes (mem : PhysMem) (base : BitVec 32) (bs : ByteArray) : Prop :=
+@[expose] def PhysMemHasBytes (mem : PhysMem) (base : BitVec 32) (bs : ByteArray) : Prop :=
   ∀ (i : Nat) (hi : i < bs.size), mem (base + BitVec.ofNat 32 i) = bs[i].toBitVec
 
 /-- Physical memory `mem` contains exact 32-bit little-endian word list `xs` starting at `base`. -/
-def PhysMemHasWords32 (mem : PhysMem) (base : BitVec 32) (xs : List (BitVec 32)) : Prop :=
+@[expose] def PhysMemHasWords32 (mem : PhysMem) (base : BitVec 32) (xs : List (BitVec 32)) : Prop :=
   ∀ (i : Nat) (hi : i < xs.length), mem.readWord32 (base + BitVec.ofNat 32 (4 * i)) = xs[i]
 
 theorem PhysMemHasBytes.congr {mem₁ mem₂ : PhysMem} {base : BitVec 32} {bs : ByteArray}
@@ -278,18 +278,18 @@ theorem PhysMemHasWords32.congr {mem₁ mem₂ : PhysMem} {base : BitVec 32} {xs
   · rw [hWord i hi]; exact hm i hi
 
 /-- Membership of 32-bit address `a` in half-open byte interval `[base, base + len)`. -/
-def AddrInRange (base : BitVec 32) (len : Nat) (a : BitVec 32) : Prop :=
+@[expose] def AddrInRange (base : BitVec 32) (len : Nat) (a : BitVec 32) : Prop :=
   base.toNat ≤ a.toNat ∧ a.toNat < base.toNat + len
 
 /-- Non-overlapping half-open byte intervals `[b1, b1 + l1)` and `[b2, b2 + l2)`. -/
-def RangesDisjoint (b1 : BitVec 32) (l1 : Nat) (b2 : BitVec 32) (l2 : Nat) : Prop :=
+@[expose] def RangesDisjoint (b1 : BitVec 32) (l1 : Nat) (b2 : BitVec 32) (l2 : Nat) : Prop :=
   b1.toNat + l1 ≤ b2.toNat ∨ b2.toNat + l2 ≤ b1.toNat
 
 theorem RangesDisjoint.symm {b1 : BitVec 32} {l1 : Nat} {b2 : BitVec 32} {l2 : Nat}
     (h : RangesDisjoint b1 l1 b2 l2) : RangesDisjoint b2 l2 b1 l1 :=
   Or.symm h
 
-theorem RangesDisjoint.not_both_in {b1 : BitVec 32} {l1 : Nat} {b2 : BitVec 32} {l2 : Nat}
+private theorem RangesDisjoint.not_both_in {b1 : BitVec 32} {l1 : Nat} {b2 : BitVec 32} {l2 : Nat}
     {a : BitVec 32} (hd : RangesDisjoint b1 l1 b2 l2) (h1 : AddrInRange b1 l1 a) :
     ¬AddrInRange b2 l2 a := by
   intro h2
@@ -300,7 +300,7 @@ theorem RangesDisjoint.not_both_in {b1 : BitVec 32} {l1 : Nat} {b2 : BitVec 32} 
 /-- Explicit non-overlapping, alignment, `InM2Aperture`, and no-wrap memory layout for
 code `[baseAddr, baseAddr + codeLen)`, data array `[arrPtr, arrPtr + arrLen)`, and
 downward-growing stack `[sp0 - stackBound, sp0)`. -/
-structure RegionsDisjoint32
+private structure RegionsDisjoint32
     (baseAddr : BitVec 32) (codeLen : Nat)
     (arrPtr : BitVec 32) (arrLen : Nat)
     (sp0 : BitVec 32) (stackBound : Nat) : Prop where
@@ -315,7 +315,7 @@ structure RegionsDisjoint32
   codeStackDisjoint : RangesDisjoint baseAddr codeLen (sp0 - BitVec.ofNat 32 stackBound) stackBound
   arrStackDisjoint  : RangesDisjoint arrPtr arrLen (sp0 - BitVec.ofNat 32 stackBound) stackBound
 
-theorem RegionsDisjoint32.stackBase_toNat
+private theorem RegionsDisjoint32.stackBase_toNat
     {baseAddr arrPtr sp0 : BitVec 32} {codeLen arrLen stackBound : Nat}
     (h : RegionsDisjoint32 baseAddr codeLen arrPtr arrLen sp0 stackBound) :
     (sp0 - BitVec.ofNat 32 stackBound).toNat = sp0.toNat - stackBound := by
@@ -324,7 +324,7 @@ theorem RegionsDisjoint32.stackBase_toNat
   simp only [BitVec.toNat_sub, BitVec.toNat_ofNat]
   omega
 
-theorem RegionsDisjoint32.sp0_le_m2End
+private theorem RegionsDisjoint32.sp0_le_m2End
     {baseAddr arrPtr sp0 : BitVec 32} {codeLen arrLen stackBound : Nat}
     (h : RegionsDisjoint32 baseAddr codeLen arrPtr arrLen sp0 stackBound) :
     sp0.toNat ≤ 0x8000_0000 := by
@@ -334,7 +334,7 @@ theorem RegionsDisjoint32.sp0_le_m2End
   omega
 
 /-- Return address `ra` lies strictly outside the mapped code image `[base, base + len)`. -/
-def RaOutside32 (base : BitVec 32) (len : Nat) (ra : BitVec 32) : Prop :=
+@[expose] def RaOutside32 (base : BitVec 32) (len : Nat) (ra : BitVec 32) : Prop :=
   ra.toNat < base.toNat ∨ base.toNat + len ≤ ra.toNat
 
 theorem RaOutside32.not_in_range {base : BitVec 32} {len : Nat} {ra : BitVec 32}
@@ -343,7 +343,7 @@ theorem RaOutside32.not_in_range {base : BitVec 32} {len : Nat} {ra : BitVec 32}
   rcases hin with ⟨hLo, hHi⟩
   rcases h with hlt | hge <;> omega
 
-theorem RaOutside32.ne_offset {base : BitVec 32} {len : Nat} {ra : BitVec 32}
+private theorem RaOutside32.ne_offset {base : BitVec 32} {len : Nat} {ra : BitVec 32}
     (h : RaOutside32 base len ra) (hnw : base.toNat + len ≤ 2 ^ 32)
     {off : Nat} (hoff : off < len) :
     ra ≠ base + BitVec.ofNat 32 off := by
@@ -357,7 +357,7 @@ theorem RaOutside32.ne_offset {base : BitVec 32} {len : Nat} {ra : BitVec 32}
 /-- Apply a single buffered `DbusAxi` command stage (`s2m` or `m2s`) to `mem`: if valid and
 a write (`wr = 1#1`), update the containing 32-bit word via `PhysMem.writeMasked32`; otherwise
 leave `mem` unchanged. -/
-def applyDbusCmdStage (stage : DbusAxi.DbusCmdStage.interp) (mem : PhysMem) : PhysMem :=
+@[expose] def applyDbusCmdStage (stage : DbusAxi.DbusCmdStage.interp) (mem : PhysMem) : PhysMem :=
   if qget(stage.valid) == 1#1 && qget(stage.payload.wr) == 1#1 then
     mem.writeMasked32 (wordAlign32 qget(stage.payload.address))
       qget(stage.payload.data) qget(stage.payload.mask)
@@ -366,6 +366,7 @@ def applyDbusCmdStage (stage : DbusAxi.DbusCmdStage.interp) (mem : PhysMem) : Ph
 
 /-- Logical external memory view including all buffered in-flight writes in `DbusAxiState`
 (`s2m` oldest first, then `m2s` newest). -/
+@[expose]
 def applyPendingDbusWrites (st : DbusAxi.DbusAxiState.interp) (extMem : PhysMem) : PhysMem :=
   applyDbusCmdStage qget(st.m2s) (applyDbusCmdStage qget(st.s2m) extMem)
 
@@ -379,19 +380,19 @@ theorem applyPendingDbusWrites_idle (st : DbusAxi.DbusAxiState.interp) (extMem :
     else if qget(st.s2m.valid) == 1#1 && qget(st.s2m.payload.wr) == 1#1 then _ else extMem) = extMem
   simp [hS2m, hM2s]
 
-theorem applyDbusCmdStage_invalid (stage : DbusAxi.DbusCmdStage.interp) (mem : PhysMem)
+private theorem applyDbusCmdStage_invalid (stage : DbusAxi.DbusCmdStage.interp) (mem : PhysMem)
     (hInv : qget(stage.valid) = 0#1) :
     applyDbusCmdStage stage mem = mem := by
   unfold applyDbusCmdStage
   simp [hInv]
 
-theorem applyDbusCmdStage_read (stage : DbusAxi.DbusCmdStage.interp) (mem : PhysMem)
+private theorem applyDbusCmdStage_read (stage : DbusAxi.DbusCmdStage.interp) (mem : PhysMem)
     (hRd : qget(stage.payload.wr) = 0#1) :
     applyDbusCmdStage stage mem = mem := by
   unfold applyDbusCmdStage
   simp [hRd]
 
-theorem PhysMem.writeByte_ne (mem : PhysMem) {addr a : BitVec 32} (val : BitVec 8)
+private theorem PhysMem.writeByte_ne (mem : PhysMem) {addr a : BitVec 32} (val : BitVec 8)
     (hne : a ≠ addr) :
     mem.writeByte addr val a = mem a := by
   simp [PhysMem.writeByte, hne]
@@ -449,7 +450,7 @@ private theorem wordAlign32_lane_ne_of_outside_aligned
       · exact Or.inr hge2
   rcases hOut' with hlt | hge <;> omega
 
-theorem applyDbusCmdStage_preserves_bytes_of_lanes_disjoint
+private theorem applyDbusCmdStage_preserves_bytes_of_lanes_disjoint
     (stage : DbusAxi.DbusCmdStage.interp) (mem : PhysMem)
     {base : BitVec 32} {bs : ByteArray}
     (hMem : PhysMemHasBytes mem base bs)
@@ -472,7 +473,7 @@ theorem applyDbusCmdStage_preserves_bytes_of_lanes_disjoint
 
 /-- Any buffered write in `DbusAxiState` whose enabled byte lanes are disjoint from
 `[base, base + bs.size)` leaves `PhysMemHasBytes` on `[base, base + bs.size)` untouched. -/
-theorem applyPendingDbusWrites_preserves_bytes_of_lanes_disjoint
+private theorem applyPendingDbusWrites_preserves_bytes_of_lanes_disjoint
     (st : DbusAxi.DbusAxiState.interp) (extMem : PhysMem)
     {base : BitVec 32} {bs : ByteArray}
     (hMem : PhysMemHasBytes extMem base bs)
@@ -514,7 +515,7 @@ theorem applyPendingDbusWrites_preserves_disjoint
     exact wordAlign32_lane_ne_of_outside_aligned hBaseAl hLenAl hNoWrap (hM2s hv hwr) hi hk
 
 /-- Disjoint-region write-buffer preservation for 32-bit word lists (`PhysMemHasWords32`). -/
-theorem applyPendingDbusWrites_preserves_words32_disjoint
+private theorem applyPendingDbusWrites_preserves_words32_disjoint
     (st : DbusAxi.DbusAxiState.interp) (extMem : PhysMem)
     {base : BitVec 32} {xs : List (BitVec 32)}
     (hBaseAl : base.toNat % 4 = 0)
@@ -551,6 +552,7 @@ theorem applyPendingDbusWrites_preserves_words32_disjoint
 
 /-! ## 3. Kraken-Free Moore-Automaton Two-Port Bus Environment -/
 
+set_option genSizeOf false in set_option genSizeOfSpec false in
 /-- Unified command bundle emitted by either `Core.VexCoreOut` (Port E1 + `DbusAxi`) or
 whole-chip `Baochip1xOut` / `SiliconOut` (Port E1 + Crossbar M2). -/
 structure Bao1xBusCmd where
@@ -577,7 +579,7 @@ structure Bao1xBusCmd where
   deriving DecidableEq, Repr
 
 /-- Extract the two-port bus command bundle from `Core.VexCoreOut`. -/
-def busCmdOfCoreOut (out : VexCoreOut.interp) : Bao1xBusCmd :=
+@[expose] def busCmdOfCoreOut (out : VexCoreOut.interp) : Bao1xBusCmd :=
   { ibusCmdValid := qget(out.ibusCmd.cmdValid)
   , ibusCmdAddr  := qget(out.ibusCmd.cmdAddr)
   , awValid      := qget(out.dbusAxi.axiAw.valid)
@@ -594,7 +596,7 @@ def busCmdOfCoreOut (out : VexCoreOut.interp) : Bao1xBusCmd :=
   , rReady       := qget(out.dbusAxi.axiRReady) }
 
 /-- Extract the two-port bus command bundle from whole-chip `Baochip1xOut` (IBus + M2). -/
-def busCmdOfChipOut (out : Baochip1xOut.interp) : Bao1xBusCmd :=
+@[expose] def busCmdOfChipOut (out : Baochip1xOut.interp) : Bao1xBusCmd :=
   { ibusCmdValid := qget(out.ibusCmd.cmdValid)
   , ibusCmdAddr  := qget(out.ibusCmd.cmdAddr)
   , awValid      := qget(out.m2Aw.valid)
@@ -612,7 +614,7 @@ def busCmdOfChipOut (out : Baochip1xOut.interp) : Bao1xBusCmd :=
 
 /-- Extract the two-port bus command bundle directly from the packed `2,319`-bit connected
 silicon primary output `SiliconOut`. -/
-def busCmdOfSiliconOut (out2319 : BitVec 2319) : Bao1xBusCmd :=
+@[expose] def busCmdOfSiliconOut (out2319 : BitVec 2319) : Bao1xBusCmd :=
   let _s := SiliconOut.unpack out2319
   { ibusCmdValid := qget(_s.ibusValid)
   , ibusCmdAddr  := qget(_s.ibusAddr)
@@ -637,6 +639,7 @@ theorem busCmdOfSiliconOut_projSiliconOut (out : Baochip1xOut.interp) :
   rw [QType.unpack_pack]
   rfl
 
+set_option genSizeOf false in set_option genSizeOfSpec false in
 /-- Deterministic Moore-automaton state for Baochip-1x's two external bus ports:
 - **Port E1 (IBus ROM):** 4-beat 64-bit line-refill burst responder over immutable `codeMem`.
 - **Port E2 (DBus / M2 RAM):** byte-addressed `extMem` with AXI4 read/write response channels
@@ -676,16 +679,16 @@ structure Bao1xBusEnvState where
 
 /-- Initial quiescent bus environment state with given `codeMem` (Port E1) and `extMem`
 (Port E2). -/
-def Bao1xBusEnvState.init (codeMem extMem : PhysMem) : Bao1xBusEnvState :=
+@[expose] def Bao1xBusEnvState.init (codeMem extMem : PhysMem) : Bao1xBusEnvState :=
   { codeMem := codeMem, extMem := extMem }
 
 /-- Byte address of the current 64-bit IBus beat (`burstAddr + 8 * beatIdx`). -/
-def Bao1xBusEnvState.ibusBeatAddr (env : Bao1xBusEnvState) : BitVec 32 :=
+@[expose] def Bao1xBusEnvState.ibusBeatAddr (env : Bao1xBusEnvState) : BitVec 32 :=
   env.burstAddr + BitVec.ofNat 32 (8 * env.beatIdx.val)
 
 /-- Pure Moore Port-E1 IBus response pins (`cmdReady = 1#1`, `rspResp = AxiResp.okay`, exact 64-bit
 little-endian word from `codeMem` while `burstActive`). -/
-def Bao1xBusEnvState.ibusRsp (env : Bao1xBusEnvState) : IBusMemRspIn.interp :=
+@[expose] def Bao1xBusEnvState.ibusRsp (env : Bao1xBusEnvState) : IBusMemRspIn.interp :=
   IBusMemRspInRec.toQ
     { cmdReady := 1#1
     , rspValid := if env.burstActive then 1#1 else 0#1
@@ -693,13 +696,13 @@ def Bao1xBusEnvState.ibusRsp (env : Bao1xBusEnvState) : IBusMemRspIn.interp :=
     , rspResp  := AxiResp.okay }
 
 /-- Pure Moore Port-E1 IBus `rlast` monitor pin (`1#1` on beat 3 of an active burst). -/
-def Bao1xBusEnvState.ibusMon (env : Bao1xBusEnvState) : IBusExtMonIn.qtype.interp :=
+@[expose] def Bao1xBusEnvState.ibusMon (env : Bao1xBusEnvState) : IBusExtMonIn.qtype.interp :=
   IBusExtMonIn.toQ
     { rlast := if env.burstActive && (env.beatIdx.val == 3) then 1#1 else 0#1 }
 
 /-- Pure Moore Port-E2 DBus AXI4 slave response pins for `Core.CpuAclkIn` / `Core.VexCoreIn`
 (`awReady = 1#1`, `wReady = 1#1`, `arReady = 1#1`, `b.resp = r.resp = AxiResp.okay`). -/
-def Bao1xBusEnvState.dbusAxiRsp (env : Bao1xBusEnvState) : DBusAxiRspIn.interp :=
+@[expose] def Bao1xBusEnvState.dbusAxiRsp (env : Bao1xBusEnvState) : DBusAxiRspIn.interp :=
   DBusAxiRspInRec.toQ
     { awReady := 1#1
     , wReady  := 1#1
@@ -715,7 +718,7 @@ def Bao1xBusEnvState.dbusAxiRsp (env : Bao1xBusEnvState) : DBusAxiRspIn.interp :
 
 /-- Pure Moore Port-E2 M2 write-return pins for whole-chip `Baochip1xIn`
 (`awready = 1#1`, `wready = 1#1`, `bresp = okay`, `buser = 0#1`). -/
-def Bao1xBusEnvState.m2WrIn (env : Bao1xBusEnvState) : AxiMasterWrIn.qtype.interp :=
+@[expose] def Bao1xBusEnvState.m2WrIn (env : Bao1xBusEnvState) : AxiMasterWrIn.qtype.interp :=
   AxiMasterWrIn.toQ
     { awready := 1#1
     , wready  := 1#1
@@ -726,7 +729,7 @@ def Bao1xBusEnvState.m2WrIn (env : Bao1xBusEnvState) : AxiMasterWrIn.qtype.inter
 
 /-- Pure Moore Port-E2 M2 read-return pins for whole-chip `Baochip1xIn`
 (`arready = 1#1`, `rresp = okay`, `ruser = 0#1`). -/
-def Bao1xBusEnvState.m2RdIn (env : Bao1xBusEnvState) : AxiMasterRdIn.qtype.interp :=
+@[expose] def Bao1xBusEnvState.m2RdIn (env : Bao1xBusEnvState) : AxiMasterRdIn.qtype.interp :=
   AxiMasterRdIn.toQ
     { arready := 1#1
     , rid     := env.rId
@@ -738,6 +741,7 @@ def Bao1xBusEnvState.m2RdIn (env : Bao1xBusEnvState) : AxiMasterRdIn.qtype.inter
 
 /-- Deterministic single-cycle Moore-automaton transition of `Bao1xBusEnvState` driven by
 `cmd : Bao1xBusCmd`. -/
+@[expose]
 def Bao1xBusEnvState.step (cmd : Bao1xBusCmd) (env : Bao1xBusEnvState) : Bao1xBusEnvState :=
   -- Port E1 (IBus ROM): 4-beat 64-bit burst FSM
   let ibusNext : Bool × BitVec 32 × Fin 4 :=
@@ -817,7 +821,7 @@ def Bao1xBusEnvState.step (cmd : Bao1xBusCmd) (env : Bao1xBusEnvState) : Bao1xBu
   , bId         := bIdNext }
 
 /-- Deterministic two-port bus environment transition relation. -/
-def Bao1xBusEnvStep (cmd : Bao1xBusCmd) (env env' : Bao1xBusEnvState) : Prop :=
+@[expose] def Bao1xBusEnvStep (cmd : Bao1xBusCmd) (env env' : Bao1xBusEnvState) : Prop :=
   env' = env.step cmd
 
 /-- Totality of `Bao1xBusEnvStep`: every state and command has a unique valid next state. -/
@@ -848,7 +852,7 @@ theorem Bao1xBusEnvState.ibusRsp_props (env : Bao1xBusEnvState) :
   · simp [Bao1xBusEnvState.ibusRsp, IBusMemRspInRec.toQ, hf, QPath.get, QType.structGetAt]
   · simp [Bao1xBusEnvState.ibusRsp, IBusMemRspInRec.toQ, ht, QPath.get, QType.structGetAt]
 
-theorem Bao1xBusEnvState.dbusAxiRsp_props (env : Bao1xBusEnvState) :
+private theorem Bao1xBusEnvState.dbusAxiRsp_props (env : Bao1xBusEnvState) :
     qget(env.dbusAxiRsp.awReady) = 1#1 ∧
     qget(env.dbusAxiRsp.wReady) = 1#1 ∧
     qget(env.dbusAxiRsp.arReady) = 1#1 ∧
@@ -858,7 +862,7 @@ theorem Bao1xBusEnvState.dbusAxiRsp_props (env : Bao1xBusEnvState) :
     qget(env.dbusAxiRsp.r.data) = env.rData :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-theorem Bao1xBusEnvState.m2_props (env : Bao1xBusEnvState) :
+private theorem Bao1xBusEnvState.m2_props (env : Bao1xBusEnvState) :
     qget(env.m2WrIn.awready) = 1#1 ∧
     qget(env.m2WrIn.wready) = 1#1 ∧
     qget(env.m2WrIn.bresp) = AxiResp.okay.toQ ∧
@@ -873,7 +877,7 @@ theorem Bao1xBusEnvState.m2_props (env : Bao1xBusEnvState) :
 
 /-- Simultaneous `AW` + `W` handshake (with `awPending = false`) updates `extMem` via
 `PhysMem.writeMasked32` and raises `bValid = 1#1`. -/
-theorem Bao1xBusEnvStep.write_simultaneous {cmd : Bao1xBusCmd} {env : Bao1xBusEnvState}
+private theorem Bao1xBusEnvStep.write_simultaneous {cmd : Bao1xBusCmd} {env : Bao1xBusEnvState}
     (hNoPend : env.awPending = false) (hAw : cmd.awValid = 1#1) (hW : cmd.wValid = 1#1) :
     (env.step cmd).extMem =
       env.extMem.writeMasked32 (wordAlign32 cmd.awAddr) cmd.wData cmd.wStrb ∧
@@ -883,7 +887,7 @@ theorem Bao1xBusEnvStep.write_simultaneous {cmd : Bao1xBusCmd} {env : Bao1xBusEn
 
 /-- Single-beat `AR` handshake from idle read channel (with no concurrent write) loads
 `extMem.readWord32 (wordAlign32 cmd.arAddr)` into `rData` with `rValid = 1#1`, `rRem = 0#8`. -/
-theorem Bao1xBusEnvStep.read_single {cmd : Bao1xBusCmd} {env : Bao1xBusEnvState}
+private theorem Bao1xBusEnvStep.read_single {cmd : Bao1xBusCmd} {env : Bao1xBusEnvState}
     (hRdIdle : env.rValid = 0#1) (hNoW : cmd.wValid = 0#1)
     (hAr : cmd.arValid = 1#1) (hLen : cmd.arLen = 0#8) :
     (env.step cmd).rValid = 1#1 ∧
@@ -893,7 +897,7 @@ theorem Bao1xBusEnvStep.read_single {cmd : Bao1xBusCmd} {env : Bao1xBusEnvState}
 
 /-- Idle Port E1 starts a 4-beat burst at `cmd.ibusCmdAddr`, `beatIdx = 0` on
 `ibusCmdValid = 1#1`. -/
-theorem Bao1xBusEnvStep.ibus_start_burst {cmd : Bao1xBusCmd} {env : Bao1xBusEnvState}
+private theorem Bao1xBusEnvStep.ibus_start_burst {cmd : Bao1xBusCmd} {env : Bao1xBusEnvState}
     (hIdle : env.burstActive = false) (hCmd : cmd.ibusCmdValid = 1#1) :
     (env.step cmd).burstActive = true ∧
     (env.step cmd).burstAddr = cmd.ibusCmdAddr ∧
@@ -901,7 +905,7 @@ theorem Bao1xBusEnvStep.ibus_start_burst {cmd : Bao1xBusCmd} {env : Bao1xBusEnvS
   simp [Bao1xBusEnvState.step, hIdle, hCmd]
 
 /-- Active Port E1 advances `beatIdx` on beats `0, 1, 2`. -/
-theorem Bao1xBusEnvStep.ibus_advance_burst {cmd : Bao1xBusCmd} {env : Bao1xBusEnvState}
+private theorem Bao1xBusEnvStep.ibus_advance_burst {cmd : Bao1xBusCmd} {env : Bao1xBusEnvState}
     (hAct : env.burstActive = true) (hLt : env.beatIdx.val < 3) :
     (env.step cmd).burstActive = true ∧
     (env.step cmd).burstAddr = env.burstAddr ∧
@@ -909,7 +913,7 @@ theorem Bao1xBusEnvStep.ibus_advance_burst {cmd : Bao1xBusCmd} {env : Bao1xBusEn
   simp [Bao1xBusEnvState.step, hAct, hLt]
 
 /-- Active Port E1 returns to idle after beat `3` when no new `ibusCmdValid` arrives. -/
-theorem Bao1xBusEnvStep.ibus_finish_burst {cmd : Bao1xBusCmd} {env : Bao1xBusEnvState}
+private theorem Bao1xBusEnvStep.ibus_finish_burst {cmd : Bao1xBusCmd} {env : Bao1xBusEnvState}
     (hAct : env.burstActive = true) (hLast : env.beatIdx.val = 3)
     (hNoCmd : cmd.ibusCmdValid = 0#1) :
     (env.step cmd).burstActive = false ∧
@@ -919,18 +923,18 @@ theorem Bao1xBusEnvStep.ibus_finish_burst {cmd : Bao1xBusCmd} {env : Bao1xBusEnv
 /-! ### Pin-Feed Helpers (`feedCoreBusEnv`, `feedChipBusEnv`) -/
 
 /-- Feed Moore outputs of `Bao1xBusEnvState` (`ibusRsp` + `dbusAxi`) into `Core.CpuAclkIn`. -/
-def feedCoreBusEnv (env : Bao1xBusEnvState) (inp : Core.CpuAclkIn.interp) :
+@[expose] def feedCoreBusEnv (env : Bao1xBusEnvState) (inp : Core.CpuAclkIn.interp) :
     Core.CpuAclkIn.interp :=
   qupd(inp with ibusRsp := env.ibusRsp, dbusAxi := env.dbusAxiRsp)
 
 /-- Feed Moore outputs of `Bao1xBusEnvState` (`ibusRsp` + `dbusAxi`) into `Core.VexCoreIn`. -/
-def feedVexCoreBusEnv (env : Bao1xBusEnvState) (inp : Core.VexCoreIn.interp) :
+@[expose] def feedVexCoreBusEnv (env : Bao1xBusEnvState) (inp : Core.VexCoreIn.interp) :
     Core.VexCoreIn.interp :=
   qupd(inp with ibusRsp := env.ibusRsp, dbusAxi := env.dbusAxiRsp)
 
 /-- Feed Moore outputs of `Bao1xBusEnvState` (`ibusRsp`, `ibusMon`, `m2WrIn`, `m2RdIn`) into
 functional `Baochip1xIn`. -/
-def feedChipBusEnvIn (env : Bao1xBusEnvState) (inp : Baochip1xIn.interp) :
+@[expose] def feedChipBusEnvIn (env : Bao1xBusEnvState) (inp : Baochip1xIn.interp) :
     Baochip1xIn.interp :=
   qupd(inp with
     ibusRsp := env.ibusRsp,
@@ -940,7 +944,7 @@ def feedChipBusEnvIn (env : Bao1xBusEnvState) (inp : Baochip1xIn.interp) :
 
 /-- Feed Moore outputs of `Bao1xBusEnvState` (`ibusRsp`, `ibusMon`, `m2WrIn`, `m2RdIn`) into
 `Baochip1xSiliconWrapIn`. -/
-def feedChipBusEnv (env : Bao1xBusEnvState) (wInp : Baochip1xSiliconWrapIn.interp) :
+@[expose] def feedChipBusEnv (env : Bao1xBusEnvState) (wInp : Baochip1xSiliconWrapIn.interp) :
     Baochip1xSiliconWrapIn.interp :=
   qupd(wInp with func := feedChipBusEnvIn env qget(wInp.func))
 
@@ -964,7 +968,7 @@ theorem siliconFunctionalPins_feedChipBusEnv (env : Bao1xBusEnvState)
 
 /-! ## 4. M2 Crossbar Routing Transparency Lemmas (Live `AddrMap` & `AxiFabric`) -/
 
-theorem m2Aperture_extract_hi3 (pa : BitVec 32)
+private theorem m2Aperture_extract_hi3 (pa : BitVec 32)
     (hLo : 0x6000_0000 ≤ pa.toNat) (hHi : pa.toNat < 0x8000_0000) :
     pa.extractLsb' 29 3 = 3#3 := by
   apply BitVec.eq_of_toNat_eq
@@ -1014,7 +1018,7 @@ theorem m2Aperture_routes_m2 (pa : BitVec 32)
 
 /-- Any region satisfying `InM2Aperture base len` has `AddrMap.isIoRange = 0#1` at every byte
 offset `off < len`. -/
-theorem InM2Aperture.not_io {base : BitVec 32} {len : Nat} (h : InM2Aperture base len)
+private theorem InM2Aperture.not_io {base : BitVec 32} {len : Nat} (h : InM2Aperture base len)
     {off : Nat} (hoff : off < len) :
     (AddrMap.isIoRange (var := QType.interp) (fn := QType.interpFn)
       (.const (base + BitVec.ofNat 32 off))).interp = 0#1 := by
@@ -1023,7 +1027,7 @@ theorem InM2Aperture.not_io {base : BitVec 32} {len : Nat} (h : InM2Aperture bas
 
 /-- Any region satisfying `InM2Aperture base len` routes to `(1#1, AxiAperture.m2.toQ)` in
 `AddrMap.decodeCrossbarAperture` at every byte offset `off < len`. -/
-theorem InM2Aperture.routes_m2 {base : BitVec 32} {len : Nat} (h : InM2Aperture base len)
+private theorem InM2Aperture.routes_m2 {base : BitVec 32} {len : Nat} (h : InM2Aperture base len)
     {off : Nat} (hoff : off < len) :
     (AddrMap.decodeCrossbarAperture (var := QType.interp) (fn := QType.interpFn)
       (.const ((base + BitVec.ofNat 32 off).extractLsb' 28 4))).interp =
@@ -1087,7 +1091,7 @@ theorem stepCrossbarAddrRouter_m2_accepts
 - `rst = 0#1`,
 - JTAG quiescent (`jtagTrstN = 1#1`, `jtag.tms = 0#1`, `jtag.tdi = 0#1`),
 - all 20 external IRQ array banks quiescent (`0#16`). -/
-def Bao1xCleanPins (wInp : Baochip1xSiliconWrapIn.interp) : Prop :=
+@[expose] def Bao1xCleanPins (wInp : Baochip1xSiliconWrapIn.interp) : Prop :=
   SiliconFunctionalPins wInp ∧
   qget(wInp.ticks) = ClockTicks5.allActive ∧
   qget(wInp.func.rst) = 0#1 ∧
@@ -1097,22 +1101,23 @@ def Bao1xCleanPins (wInp : Baochip1xSiliconWrapIn.interp) : Prop :=
   qget(wInp.func.irqBanks) = QVec.replicate 20 (0#16)
 
 /-- Multi-cycle (`k`-cycle) clean external pin schedule for whole-chip Baochip-1x execution. -/
+@[expose]
 def Bao1xCleanPinSchedule (inputs : Nat → Baochip1xSiliconWrapIn.interp) (k : Nat) : Prop :=
   ∀ t < k, Bao1xCleanPins (inputs t)
 
 /-- Single-cycle clean external pin predicate on tick-free `Core.CpuAclkIn`
 (`rst = 0#1`, `extIrq = 0#32`). -/
-def CoreCleanPins (inp : Core.CpuAclkIn.interp) : Prop :=
+@[expose] def CoreCleanPins (inp : Core.CpuAclkIn.interp) : Prop :=
   qget(inp.rst) = 0#1 ∧
   qget(inp.extIrq) = 0#32
 
 /-- Multi-cycle (`k`-cycle) clean external pin schedule on `Core.CpuAclkIn`. -/
-def CoreCleanPinSchedule (inputs : Nat → Core.CpuAclkIn.interp) (k : Nat) : Prop :=
+@[expose] def CoreCleanPinSchedule (inputs : Nat → Core.CpuAclkIn.interp) (k : Nat) : Prop :=
   ∀ t < k, CoreCleanPins (inputs t)
 
 /-- `feedChipRams18` only updates cut-SRAM `qa` read-return pins and preserves `Bao1xCleanPins`
 identically. -/
-theorem bao1xCleanPins_feedChipRams18 (rams : ChipRams18)
+private theorem bao1xCleanPins_feedChipRams18 (rams : ChipRams18)
     (wInp : Baochip1xSiliconWrapIn.interp) :
     Bao1xCleanPins (feedChipRams18 rams wInp) ↔ Bao1xCleanPins wInp := by
   unfold Bao1xCleanPins
@@ -1140,11 +1145,12 @@ theorem bao1xCleanPinSchedule_feedChipRams18_busEnv
   rw [bao1xCleanPins_feedChipRams18]
   exact bao1xCleanPins_feedChipBusEnv (envTrace t) (inputs t) (hSched t ht)
 
-theorem coreCleanPins_feedRamsToCpuAclk (rams : CacheRams16) (inp : Core.CpuAclkIn.interp) :
+private theorem coreCleanPins_feedRamsToCpuAclk (rams : CacheRams16) (inp : Core.CpuAclkIn.interp) :
     CoreCleanPins (feedRamsToCpuAclk rams inp) ↔ CoreCleanPins inp :=
   Iff.rfl
 
-theorem coreCleanPins_feedCoreBusEnv (env : Bao1xBusEnvState) (inp : Core.CpuAclkIn.interp) :
+private theorem coreCleanPins_feedCoreBusEnv
+    (env : Bao1xBusEnvState) (inp : Core.CpuAclkIn.interp) :
     CoreCleanPins (feedCoreBusEnv env inp) ↔ CoreCleanPins inp :=
   Iff.rfl
 
@@ -1153,7 +1159,7 @@ export _root_.LeanQbe.T.Examples.Quartz.Bao1x.Verify.CorrectnessSpec (unpackSili
 
 /-- Abstract architectural PC of a `11,548`-FF silicon state vector `a`, defined directly via
 `unpackSiliconState` and `CoreBridge.absPc` (zero `hCert` / `AuditCaveats` / `Kraken`). -/
-def siliconAbsPc
+@[expose] def siliconAbsPc
     {rmap : Fin Baochip1xState.size → Fin Baochip1xState.size}
     (hBij : BijectiveRMap Baochip1xState.size rmap)
     (invBit : Fin Baochip1xState.size → Bool := fun _ => false)
@@ -1164,7 +1170,7 @@ def siliconAbsPc
 /-- Abstract architectural RV32 integer register `r : Fin 32` of a `11,548`-FF silicon state
 vector `a`, defined directly via `unpackSiliconState` and `CoreBridge.qvecGet`
 (zero `hCert` / `AuditCaveats` / `Kraken`). -/
-def siliconAbsReg
+@[expose] def siliconAbsReg
     {rmap : Fin Baochip1xState.size → Fin Baochip1xState.size}
     (hBij : BijectiveRMap Baochip1xState.size rmap)
     (invBit : Fin Baochip1xState.size → Bool := fun _ => false)
@@ -1173,7 +1179,7 @@ def siliconAbsReg
   qvecGet qget(_q.vexCore.cpuAclk.regFile.regFile) r
 
 /-- Project the `188`-FF `DbusAxiState` directly from a `11,548`-FF silicon state vector `a`. -/
-def siliconDbusAxiState
+@[expose] def siliconDbusAxiState
     {rmap : Fin Baochip1xState.size → Fin Baochip1xState.size}
     (hBij : BijectiveRMap Baochip1xState.size rmap)
     (invBit : Fin Baochip1xState.size → Bool := fun _ => false)
@@ -1215,7 +1221,7 @@ theorem siliconAbsReg_of_statesRelated
   dsimp only
   rw [unpackSiliconState_of_statesRelated hBij invBit hRel]
 
-theorem siliconAbsPc_eq_absIsa_pc
+private theorem siliconAbsPc_eq_absIsa_pc
     {rmap : Fin Baochip1xState.size → Fin Baochip1xState.size}
     (hBij : BijectiveRMap Baochip1xState.size rmap)
     (invBit : Fin Baochip1xState.size → Bool := fun _ => false)
@@ -1225,7 +1231,7 @@ theorem siliconAbsPc_eq_absIsa_pc
       (absIsa qget(_q.vexCore.cpuAclk) mem).pc :=
   rfl
 
-theorem siliconAbsReg_eq_absIsa_reg
+private theorem siliconAbsReg_eq_absIsa_reg
     {rmap : Fin Baochip1xState.size → Fin Baochip1xState.size}
     (hBij : BijectiveRMap Baochip1xState.size rmap)
     (invBit : Fin Baochip1xState.size → Bool := fun _ => false)

@@ -259,7 +259,7 @@ private theorem csrTrapNext_noEvent_preserves_agree_and_noIrq (arg : CsrTrap.Csr
 public section
 /-- Quiet external-IRQ refresh helper: when `extIrqPending = 0#32` and `newMip = 0#32`,
 `{ kr with mip := newMip } = kr` and `csrsAgree32` is preserved verbatim. -/
-theorem csrsAgree32_withExtMip_of_quiet {hw : CsrTrap.CsrFile.interp}
+private theorem csrsAgree32_withExtMip_of_quiet {hw : CsrTrap.CsrFile.interp}
     {kr : Kraken.RISCV.CsrFile 32} {newMip : BitVec 32} (hAgree : csrsAgree32 hw kr)
     (hExt0 : (CsrTrap.CsrFileRec.ofQ hw).irqCsrs.extIrqPending = 0#32) (hMip0 : newMip = 0#32) :
     { kr with mip := newMip } = kr ∧ csrsAgree32 hw { kr with mip := newMip } := by
@@ -268,6 +268,103 @@ theorem csrsAgree32_withExtMip_of_quiet {hw : CsrTrap.CsrFile.interp}
   exact ⟨hEq, hEq ▸ hAgree⟩
 
 /-! ## 1. `CoreCpuStepView` M-Mode Hook Projection (`MModeStepView`) & IO-vs-M2 Split -/
+abbrev MModeViewDecomp (st : CpuAclkState.interp) (inp : CpuAclkIn.interp)
+    (cpuN : CpuAclkState.interp) (stitch : Fetch.RvcStitchOut.interp)
+    (dec : Decode.Rv32Decoded.interp) (dIn : Fetch.DecompStepIn.interp)
+    (srcOut : AluBranchShift.SrcOut.qtype.interp) (exAluOut : BitVec 32)
+    (exBrOut : AluBranchShift.BranchOut.qtype.interp) (memRfComb : BitVec 32)
+    (csrEarly : CsrTrap.CsrTrapEarlyOut.interp) (icRes : ICache.ICacheLookupOut.interp) : Prop :=
+  cpuDecomp cpuN = (Fetch.qDecompStep.stepFn (cpuDecomp st) (inp.1, inp.2.1, dIn, ())).1 ∧
+  dec = Decode.rv32Decode.eval stitch.2.2.2.2.2.2.2.1 ∧
+  dIn.1 = icRes.2.2.1 ∧ dIn.2.2.2.2.2.2.2.2.1 = stitch.1 ∧
+  dIn.2.2.2.2.2.2.2.2.2.2.2.2.1 = stitch.2.2.2.2.1 ∧
+  dIn.2.2.2.2.2.2.2.2.2.2.2.2.2.1 = stitch.2.2.2.2.2.2.1 ∧
+  (let ex := StageRegs.ExStageRec.ofQ (cpuStages st).1
+   let mem := StageRegs.MemStageRec.ofQ (cpuStages st).2.1
+   srcOut = evalQFns AluBranchShift.srcPluginFn (ex.isRvc, ex.rs1, ex.rs2, ex.pc,
+     ex.inst.extractLsb' 7 25, ex.ctrl.src1Ctrl, ex.ctrl.src2Ctrl, ex.ctrl.src2ForceZero,
+     ex.ctrl.srcLessUns, ex.ctrl.srcUseSubLess, ()) ∧
+   exAluOut = evalQFns AluBranchShift.intAluFn (ex.ctrl.aluCtrl, ex.ctrl.aluBwCtrl, srcOut, ()) ∧
+   exBrOut = evalQFns AluBranchShift.branchUnitFn (ex.ctrl.branchCtrl, ex.ctrl.predBranched,
+     ex.isRvc, ex.rs1, ex.pc.extractLsb' 1 31, ex.inst.extractLsb' 7 25, srcOut, ()) ∧
+   memRfComb = evalQFns AluBranchShift.memResultMuxFn (mem.valid, mem.ctrl.shiftCtrl,
+     mem.ctrl.isDiv, mem.ctrl.isCsr, mem.shiftRight, mem.rfData, (cpuMulDiv st).1.2.2.1,
+     csrEarly.2.2.2.2.1, ()))
+
+abbrev MModeViewCsrTrap (st : CpuAclkState.interp) (inp : CpuAclkIn.interp)
+    (cpuN : CpuAclkState.interp) (coreO : VexCoreOut.interp)
+    (srcOut : AluBranchShift.SrcOut.qtype.interp) (csrEIn : CsrTrap.CsrTrapEarlyIn.interp)
+    (csrEarly : CsrTrap.CsrTrapEarlyOut.interp) (csrRmw : CsrTrap.CsrRmwOut.interp)
+    (csrNextIn : CsrTrap.CsrTrapNextIn.interp) (dcComb : DataCache.DCacheWbCombOut.interp) : Prop :=
+  csrEarly = CsrTrap.csrTrapEarlyMod.eval csrEIn ∧ csrEIn.1 = cpuCsrTrap st ∧
+  csrEIn.2.2.2.2.1 = ((cpuStages st).2.2.1.1, (cpuStages st).2.2.1.2.2.2.1.2.2.2.1,
+    dcComb.1.2.2.2.2.2.2.2.2.2.2.1, (cpuStages st).2.2.1.2.2.2.1.1, (cpuStages st).2.2.1.2.2.1.1,
+    dcComb.1.2.2.2.2.2.2.1, dcComb.1.2.2.2.2.2.2.2.2.1, dcComb.1.2.2.2.2.2.2.2.1, ()) ∧
+  csrRmw = CsrTrap.csrRmwMod.eval ((cpuCsrTrap st).2.1.2.2.2.1,
+    (cpuCsrTrap st).1.2.2.2.2.2.2.1.2.2.2.2.2.2.2.1.extractLsb' 2 1, csrEarly.2.2.2.1, srcOut.1,
+    (cpuStages st).1.2.2.1.extractLsb' 12 2, ()) ∧
+  cpuCsrTrap cpuN = CsrTrap.csrTrapNextMod.eval csrNextIn ∧
+  csrNextIn.1 = inp.1 ∧ csrNextIn.2.1 = cpuCsrTrap st ∧ csrNextIn.2.2.1 = csrEarly ∧
+  csrNextIn.2.2.2.1 = csrRmw ∧ csrNextIn.2.2.2.2.2.1 = inp.2.2.1 ∧
+  csrNextIn.2.2.2.2.2.2.2.1 = ((cpuStages st).1.1, (cpuStages st).1.2.2.2.2.1.1.2.2.1,
+    (cpuStages st).1.2.2.2.2.1.2.2.2.2.2.1, (cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.1,
+    (cpuStages st).1.2.2.2.2.1.1.1.1, (cpuStages st).1.2.2.1, ()) ∧
+  csrNextIn.2.2.2.2.2.2.2.2.1 = ((cpuStages st).2.2.1.1,
+    (cpuStages st).2.2.1.2.2.2.1.2.2.2.2.2.1, (cpuStages st).2.2.1.2.1,
+    (cpuStages st).2.2.1.2.2.2.2.1, dcComb.1.2.2.2.2.2.2.1, dcComb.1.2.2.2.2.2.2.2.1, ()) ∧
+  qget(coreO.privilege) = csrEarly.1 ∧ qget(coreO.inWfi) = csrEarly.2.2.1
+
+abbrev MModeViewICache (st : CpuAclkState.interp) (inp : CpuAclkIn.interp)
+    (cpuN : CpuAclkState.interp) (coreO : VexCoreOut.interp) (stitch : Fetch.RvcStitchOut.interp)
+    (icMmu : ICache.ICacheMmuLatch.interp) (icRes : ICache.ICacheLookupOut.interp)
+    (icFlush : BitVec 1) (icNextIn : ICache.ICacheNextModIn.interp) : Prop :=
+  icRes = evalQFns ICache.icacheLookupFn (cpuICache st, 0#1, (cpuFetch st).2.2.1, icMmu,
+    inp.2.2.2.2.2.1.1, inp.2.2.2.2.2.1.2.1, ()) ∧
+  icFlush = (stitch.2.2.2.2.2.1 &&& DecodeSpecs.isFenceI stitch.2.2.2.2.2.2.2.1) ∧
+  cpuICache cpuN = (evalQFns ICache.icacheNextFn icNextIn).1 ∧
+  icNextIn.1 = inp.1 ∧ icNextIn.2.1 = cpuICache st ∧ icNextIn.2.2.2.2.1.1 = icFlush ∧
+  qget(coreO.sramCmd.icacheBanks) = (evalQFns ICache.icacheNextFn icNextIn).2.1 ∧
+  qget(coreO.sramCmd.icacheTags) = (evalQFns ICache.icacheNextFn icNextIn).2.2
+
+abbrev MModeViewDCache (st : CpuAclkState.interp) (inp : CpuAclkIn.interp)
+    (cpuN : CpuAclkState.interp) (coreO : VexCoreOut.interp)
+    (srcOut : AluBranchShift.SrcOut.qtype.interp) (dcWbValid : BitVec 1)
+    (dcComb : DataCache.DCacheWbCombOut.interp) (dcIn : DataCache.DCacheNextIn.interp)
+    (wbOut : RegFile.WbStageOut.interp) (wbCommit : PipeArb.WbCommit.interp)
+    (forceDp ptwShare : BitVec 1) (axiOut : DbusAxi.DbusAxiOut.interp) : Prop :=
+  dcWbValid = (((cpuStages st).2.2.1.1 &&& (cpuStages st).2.2.1.2.2.2.1.2.2.2.1) |||
+    (cpuStages st).2.2.2.1.2.1) ∧
+  dcComb = DataCache.dcacheWbCombMod.eval (cpuDCache st, dcWbValid,
+    (cpuStages st).2.2.1.2.2.2.2.2.1, axiOut.1, axiOut.2.1.1, axiOut.2.1.2.2.1,
+    axiOut.2.1.2.1, ()) ∧
+  cpuDCache cpuN = (DataCache.dcacheNextMod.eval dcIn).1 ∧
+  dcIn.1 = inp.1 ∧ dcIn.2.1 = cpuDCache st ∧ dcIn.2.2.1 = dcComb.2.2.1 ∧
+  dcIn.2.2.2.2.2.2.1.1 = ((cpuStages st).1.1 &&&
+    (cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1) ∧
+  (forceDp = 0#1 → ptwShare = 0#1 →
+    dcIn.2.2.2.1 = (((cpuStages st).1.1 &&& (cpuStages st).1.2.2.2.2.1.1.1.2.2.2.1),
+      srcOut.2.2.1.extractLsb' 0 12,
+      ((cpuStages st).1.2.2.2.2.1.1.1.2.2.2.2.2.1, (cpuStages st).1.2.2.1.extractLsb' 12 2,
+       (cpuStages st).1.2.2.2.2.1.1.1.2.2.2.2.1,
+       (cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.2.2.2.2.2.2.1,
+       ((cpuStages st).1.2.2.1.extractLsb' 27 5).extractLsb' 0 1,
+       ((cpuStages st).1.2.2.1.extractLsb' 27 5).extractLsb' 2 3, ()), ())) ∧
+  wbCommit = coreWbCommit st ∧
+  cpuRegFile cpuN = (RegFile.qRegFileNext.stepFn (cpuRegFile st)
+    (inp.1, (cpuStages st).2.2.1.2.2.1.2.2.1, wbOut.1, wbOut.2.2.2.2.1, ())).1 ∧
+  qget(coreO.sramCmd.dcache) = (DataCache.dcacheNextMod.eval dcIn).2.1
+
+abbrev MModeViewDbusAxi (st : CpuAclkState.interp) (inp : CpuAclkIn.interp)
+    (cpuN : CpuAclkState.interp) (coreO : VexCoreOut.interp)
+    (dcComb : DataCache.DCacheWbCombOut.interp) (axiOut : DbusAxi.DbusAxiOut.interp)
+    (axiNextIn : DbusAxi.DbusAxiIn.interp) : Prop :=
+  axiOut = DbusAxi.dbusAxiFullOut.eval (cpuDbusAxi st) ∧ qget(coreO.dbusAxi) = axiOut ∧
+  cpuDbusAxi cpuN = DbusAxi.dbusAxiNext.eval (inp.1, (cpuDbusAxi st, axiNextIn)) ∧
+  axiNextIn.1 = dcComb.2.1.1 ∧
+  axiNextIn.2.1 = (dcComb.2.1.2.1, dcComb.2.1.2.2.2.1, dcComb.2.1.2.2.2.2.1,
+    dcComb.2.1.2.2.2.2.2.1, dcComb.2.1.2.2.2.2.2.2.1, dcComb.2.1.2.2.2.2.2.2.2.1, ())
+
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- **O(N) DAG-Preserving M-Mode Core Hook View (`MModeStepViewAt`):**
 Projects the 5 M-mode hooks (`decomp`, `csrTrap`, `icacheFlush`, `dcacheFlush`/`amoAlu`,
 `dbusAxi` IO-vs-M2 split) directly from `CoreCpuStepView.stepCpuAclk_canonView` with ZERO direct
@@ -298,77 +395,13 @@ structure MModeStepViewAt (st : CpuAclkState.interp) (inp : CpuAclkIn.interp)
   ptwShare : BitVec 1
   axiOut : DbusAxi.DbusAxiOut.interp
   axiNextIn : DbusAxi.DbusAxiIn.interp
-  hDecomp :
-    cpuDecomp cpuN = (Fetch.qDecompStep.stepFn (cpuDecomp st) (inp.1, inp.2.1, dIn, ())).1 ∧
-    dec = Decode.rv32Decode.eval stitch.2.2.2.2.2.2.2.1 ∧
-    dIn.1 = icRes.2.2.1 ∧ dIn.2.2.2.2.2.2.2.2.1 = stitch.1 ∧
-    dIn.2.2.2.2.2.2.2.2.2.2.2.2.1 = stitch.2.2.2.2.1 ∧
-    dIn.2.2.2.2.2.2.2.2.2.2.2.2.2.1 = stitch.2.2.2.2.2.2.1 ∧
-    (let ex := StageRegs.ExStageRec.ofQ (cpuStages st).1
-     let mem := StageRegs.MemStageRec.ofQ (cpuStages st).2.1
-     srcOut = evalQFns AluBranchShift.srcPluginFn (ex.isRvc, ex.rs1, ex.rs2, ex.pc,
-       ex.inst.extractLsb' 7 25, ex.ctrl.src1Ctrl, ex.ctrl.src2Ctrl, ex.ctrl.src2ForceZero,
-       ex.ctrl.srcLessUns, ex.ctrl.srcUseSubLess, ()) ∧
-     exAluOut = evalQFns AluBranchShift.intAluFn (ex.ctrl.aluCtrl, ex.ctrl.aluBwCtrl, srcOut, ()) ∧
-     exBrOut = evalQFns AluBranchShift.branchUnitFn (ex.ctrl.branchCtrl, ex.ctrl.predBranched,
-       ex.isRvc, ex.rs1, ex.pc.extractLsb' 1 31, ex.inst.extractLsb' 7 25, srcOut, ()) ∧
-     memRfComb = evalQFns AluBranchShift.memResultMuxFn (mem.valid, mem.ctrl.shiftCtrl,
-       mem.ctrl.isDiv, mem.ctrl.isCsr, mem.shiftRight, mem.rfData, (cpuMulDiv st).1.2.2.1,
-       csrEarly.2.2.2.2.1, ()))
-  hCsrTrap :
-    csrEarly = CsrTrap.csrTrapEarlyMod.eval csrEIn ∧ csrEIn.1 = cpuCsrTrap st ∧
-    csrEIn.2.2.2.2.1 = ((cpuStages st).2.2.1.1, (cpuStages st).2.2.1.2.2.2.1.2.2.2.1,
-      dcComb.1.2.2.2.2.2.2.2.2.2.2.1, (cpuStages st).2.2.1.2.2.2.1.1, (cpuStages st).2.2.1.2.2.1.1,
-      dcComb.1.2.2.2.2.2.2.1, dcComb.1.2.2.2.2.2.2.2.2.1, dcComb.1.2.2.2.2.2.2.2.1, ()) ∧
-    csrRmw = CsrTrap.csrRmwMod.eval ((cpuCsrTrap st).2.1.2.2.2.1,
-      (cpuCsrTrap st).1.2.2.2.2.2.2.1.2.2.2.2.2.2.2.1.extractLsb' 2 1, csrEarly.2.2.2.1, srcOut.1,
-      (cpuStages st).1.2.2.1.extractLsb' 12 2, ()) ∧
-    cpuCsrTrap cpuN = CsrTrap.csrTrapNextMod.eval csrNextIn ∧
-    csrNextIn.1 = inp.1 ∧ csrNextIn.2.1 = cpuCsrTrap st ∧ csrNextIn.2.2.1 = csrEarly ∧
-    csrNextIn.2.2.2.1 = csrRmw ∧ csrNextIn.2.2.2.2.2.1 = inp.2.2.1 ∧
-    csrNextIn.2.2.2.2.2.2.2.1 = ((cpuStages st).1.1, (cpuStages st).1.2.2.2.2.1.1.2.2.1,
-      (cpuStages st).1.2.2.2.2.1.2.2.2.2.2.1, (cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.1,
-      (cpuStages st).1.2.2.2.2.1.1.1.1, (cpuStages st).1.2.2.1, ()) ∧
-    csrNextIn.2.2.2.2.2.2.2.2.1 = ((cpuStages st).2.2.1.1,
-      (cpuStages st).2.2.1.2.2.2.1.2.2.2.2.2.1, (cpuStages st).2.2.1.2.1,
-      (cpuStages st).2.2.1.2.2.2.2.1, dcComb.1.2.2.2.2.2.2.1, dcComb.1.2.2.2.2.2.2.2.1, ()) ∧
-    qget(coreO.privilege) = csrEarly.1 ∧ qget(coreO.inWfi) = csrEarly.2.2.1
-  hICache :
-    icRes = evalQFns ICache.icacheLookupFn (cpuICache st, 0#1, (cpuFetch st).2.2.1, icMmu,
-      inp.2.2.2.2.2.1.1, inp.2.2.2.2.2.1.2.1, ()) ∧
-    icFlush = (stitch.2.2.2.2.2.1 &&& DecodeSpecs.isFenceI stitch.2.2.2.2.2.2.2.1) ∧
-    cpuICache cpuN = (evalQFns ICache.icacheNextFn icNextIn).1 ∧
-    icNextIn.1 = inp.1 ∧ icNextIn.2.1 = cpuICache st ∧ icNextIn.2.2.2.2.1.1 = icFlush ∧
-    qget(coreO.sramCmd.icacheBanks) = (evalQFns ICache.icacheNextFn icNextIn).2.1 ∧
-    qget(coreO.sramCmd.icacheTags) = (evalQFns ICache.icacheNextFn icNextIn).2.2
-  hDCache :
-    dcWbValid = (((cpuStages st).2.2.1.1 &&& (cpuStages st).2.2.1.2.2.2.1.2.2.2.1) |||
-      (cpuStages st).2.2.2.1.2.1) ∧
-    dcComb = DataCache.dcacheWbCombMod.eval (cpuDCache st, dcWbValid,
-      (cpuStages st).2.2.1.2.2.2.2.2.1, axiOut.1, axiOut.2.1.1, axiOut.2.1.2.2.1,
-      axiOut.2.1.2.1, ()) ∧
-    cpuDCache cpuN = (DataCache.dcacheNextMod.eval dcIn).1 ∧
-    dcIn.1 = inp.1 ∧ dcIn.2.1 = cpuDCache st ∧ dcIn.2.2.1 = dcComb.2.2.1 ∧
-    dcIn.2.2.2.2.2.2.1.1 = ((cpuStages st).1.1 &&&
-      (cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1) ∧
-    (forceDp = 0#1 → ptwShare = 0#1 →
-      dcIn.2.2.2.1 = (((cpuStages st).1.1 &&& (cpuStages st).1.2.2.2.2.1.1.1.2.2.2.1),
-        srcOut.2.2.1.extractLsb' 0 12,
-        ((cpuStages st).1.2.2.2.2.1.1.1.2.2.2.2.2.1, (cpuStages st).1.2.2.1.extractLsb' 12 2,
-         (cpuStages st).1.2.2.2.2.1.1.1.2.2.2.2.1,
-         (cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.2.2.2.2.2.2.1,
-         ((cpuStages st).1.2.2.1.extractLsb' 27 5).extractLsb' 0 1,
-         ((cpuStages st).1.2.2.1.extractLsb' 27 5).extractLsb' 2 3, ()), ())) ∧
-    wbCommit = coreWbCommit st ∧
-    cpuRegFile cpuN = (RegFile.qRegFileNext.stepFn (cpuRegFile st)
-      (inp.1, (cpuStages st).2.2.1.2.2.1.2.2.1, wbOut.1, wbOut.2.2.2.2.1, ())).1 ∧
-    qget(coreO.sramCmd.dcache) = (DataCache.dcacheNextMod.eval dcIn).2.1
-  hDbusAxi :
-    axiOut = DbusAxi.dbusAxiFullOut.eval (cpuDbusAxi st) ∧ qget(coreO.dbusAxi) = axiOut ∧
-    cpuDbusAxi cpuN = DbusAxi.dbusAxiNext.eval (inp.1, (cpuDbusAxi st, axiNextIn)) ∧
-    axiNextIn.1 = dcComb.2.1.1 ∧
-    axiNextIn.2.1 = (dcComb.2.1.2.1, dcComb.2.1.2.2.2.1, dcComb.2.1.2.2.2.2.1,
-      dcComb.2.1.2.2.2.2.2.1, dcComb.2.1.2.2.2.2.2.2.1, dcComb.2.1.2.2.2.2.2.2.2.1, ())
+  hDecomp : MModeViewDecomp st inp cpuN stitch dec dIn srcOut exAluOut exBrOut memRfComb csrEarly
+    icRes
+  hCsrTrap : MModeViewCsrTrap st inp cpuN coreO srcOut csrEIn csrEarly csrRmw csrNextIn dcComb
+  hICache : MModeViewICache st inp cpuN coreO stitch icMmu icRes icFlush icNextIn
+  hDCache : MModeViewDCache st inp cpuN coreO srcOut dcWbValid dcComb dcIn wbOut wbCommit forceDp
+    ptwShare axiOut
+  hDbusAxi : MModeViewDbusAxi st inp cpuN coreO dcComb axiOut axiNextIn
 /-- `MModeStepViewAt` instantiated at live `CoreBridge.cpuAclkStepFn st inp`. -/
 abbrev MModeStepView (st : CpuAclkState.interp) (inp : CpuAclkIn.interp) :=
   MModeStepViewAt st inp (cpuAclkStepFn st inp).1 (cpuAclkStepFn st inp).2
@@ -415,18 +448,15 @@ theorem stepCpuAclk_mmodeView (st : CpuAclkState.interp) (inp : CpuAclkIn.interp
       hWbCommitEq, hRfN, hDcO⟩,
     hDbusAxi := ⟨hAxiOut, hAxiO, hAxiN, by rw [hAxiNextIn], by rw [hAxiNextIn]⟩ }⟩
 
-/-- Hardware PMA IO-range predicate evaluates to `1#1` on M0 (`0x4000_0000..0x5FFF_FFFF`). -/
-theorem hwIsIoRange_eq_one_of_inM0 {pa : BitVec 32} (hM0 : InM0Addr pa) : hwIsIoRange pa = 1#1 :=
+private theorem hwIsIoRange_eq_one_of_inM0 {pa : BitVec 32} (hM0 : InM0Addr pa) :
+    hwIsIoRange pa = 1#1 :=
   (isIoRange_matches_spec pa).mpr
     ((m0Aperture_extract_top4 pa hM0).elim Or.inl (fun h => Or.inr (Or.inl h)))
-/-- Hardware PMA IO-range predicate evaluates to `1#1` on M1 (`0xE000_0000..0xE003_FFFF`). -/
-theorem hwIsIoRange_eq_one_of_inM1 {pa : BitVec 32} (hM1 : InM1CsrAddr pa) :
+private theorem hwIsIoRange_eq_one_of_inM1 {pa : BitVec 32} (hM1 : InM1CsrAddr pa) :
     hwIsIoRange pa = 1#1 :=
   (isIoRange_matches_spec pa).mpr
     (Or.inr (Or.inr (by rw [(m1CsrAperture_extract pa hM1).1]; decide)))
-/-- **Exact `DbusAxi` IO-vs-M2 Aperture Split (`dbus_aperture_partition`):**
-M2 RAM/RRAM drives `isIoRange = 0#1`; M0 (`p_axi_*`) and M1 (`CsrSubsys`) drive `1#1`. -/
-theorem dbus_aperture_partition (pa : BitVec 32) :
+private theorem dbus_aperture_partition (pa : BitVec 32) :
     (InM2Addr pa → hwIsIoRange pa = 0#1) ∧
     ((InM0Addr pa ∨ InM1CsrAddr pa) → hwIsIoRange pa = 1#1) :=
   ⟨hwIsIoRange_eq_zero_of_inM2,
@@ -450,6 +480,7 @@ private theorem csrTrapEarly_noTrap_wires (inp : CsrTrap.CsrTrapEarlyIn.interp)
     by change ((wt.2.2.2.2.2.1 &&& _) &&& _) = 0#1; rw [hXr0]; simp,
     by change ((wt.2.2.2.2.2.1 &&& _) &&& _) = 0#1; rw [hXr0]; simp⟩
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- Quiet-CSR cycle pre-state / input contract on live `(s, inp, s')` (no reset, `extIrq` masked
 to 0, no EX CSR write, no pending trap/xret, and post-step `pendingIrq.valid = 0`). -/
 structure CoreQuietCsrStep (s : CoreBridge.CoreWithRams) (inp : Core.CpuAclkIn.interp)
@@ -612,6 +643,7 @@ theorem bao1x_zicsr_refines_mmioStep
                  exact hRegs,
     hDmem' ▸ hMem, hCsr', hNoIrq', rfl⟩
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- **WARL-Masked CSR Coupling Except `mtval` (`csrsAgree32ExceptMtval`):**
 Identical to `csrsAgree32` on privilege, `satp`, `mstatus`, `mie`, `mtvec`, `mscratch`, `mepc`,
 `mcause`, `mim`, and `mip` (plus WARL canonicality), explicitly isolating the `mtval` difference
@@ -935,6 +967,7 @@ theorem bao1x_mmioStore32_refines_mmioStep
   unfold evalEffectsMmio; rfl
 
 /-! ## 3. Live-RTL-Coupled `Bao1xCoreMModeRel`, `CoreMModeStep`, & Non-Circular Trace Refinement -/
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- **Hardware-Coupled M-Mode Core-to-Kraken Relation (`Bao1xCoreMModeRel`):**
 Couples Kraken's `regs`, `dmem`, PC, and 9 WARL-masked M-mode CSRs DIRECTLY to live hardware
 `cpuRegFile s.1`, `applyPendingDbusWrites (cpuDbusAxi s.1) busEnv.extMem`, `absPc s.1`, and
@@ -958,11 +991,11 @@ structure Bao1xCoreMModeRel (img : ByteArray) (baseAddr : BitVec 32)
   dcacheFlushCoh : DCacheFlushCohInv (applyPendingDbusWrites (cpuDbusAxi s.1) busEnv.extMem)
                      (dcacheFlushPhase (cpuDCache s.1)) s
 
-/-- Project M3's `Bao1xKrakenRel` directly from `Bao1xCoreMModeRel`. -/
-theorem Bao1xCoreMModeRel.toBao1xKrakenRel {img : ByteArray} {baseAddr : BitVec 32}
+private theorem Bao1xCoreMModeRel.toBao1xKrakenRel {img : ByteArray} {baseAddr : BitVec 32}
     {s : CoreBridge.CoreWithRams} {busEnv : Bao1xBusEnvState} {g : PipeGhost}
     {ms : MmioState 32} (h : Bao1xCoreMModeRel img baseAddr s busEnv g ms) :
     Bao1xKrakenRel s busEnv g ms.mach := ⟨h.regsEq, h.memEq, h.pcEq, h.x0Zero⟩
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- Post-step hardware hygiene bundle carried into the next cycle of `CoreMModeStep`. -/
 structure CoreMModePostHw (img : ByteArray) (baseAddr : BitVec 32)
     (s' : CoreBridge.CoreWithRams) (busEnv' : Bao1xBusEnvState) : Prop where
@@ -972,6 +1005,7 @@ structure CoreMModePostHw (img : ByteArray) (baseAddr : BitVec 32)
   dcFlushCoh' : DCacheFlushCohInv (applyPendingDbusWrites (cpuDbusAxi s'.1) busEnv'.extMem)
     (dcacheFlushPhase (cpuDCache s'.1)) s'
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- **Live-RTL M-Mode Core Transition Relation (`CoreMModeStep`):**
 Contains ONLY genuinely live-RTL-derived `CoreBusStep` transitions (zero ghost-only or uncoupled
 constructors!):
@@ -1073,6 +1107,7 @@ theorem bao1xCore_mmode_step_refines_kraken
     exact Or.inr ⟨ms', hMmio, mkRelFromPost hPost hInv'.archReg0Eq hInv'.archMem0Eq hK'.regsEq
       hK'.x0Zero hK'.memEq hK'.pcEq hAl2' (by rw [hCsrEq, hMipEq]; exact hCsr'.1) hCsr'.2.1⟩
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- **Non-Circular Multi-Cycle M-Mode Core Trace (`CoreMModeTrace`):**
 `n` consecutive live `CoreMModeStep` hardware cycles (ZERO `MmioByteStep` or post-state
 `Bao1xCoreMModeRel` fields). -/

@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.PipeStepStage
 import LeanQbe.T.Examples.Quartz.Elab.Notation
 meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 
-@[expose] public section
+public section
 
 /-!
 # Baochip-1x Live 1-Step `PipeGhostInv` Preservation

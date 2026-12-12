@@ -23,9 +23,8 @@ refinement theorems connecting `Kraken.RISCV.CT` (`ByteIsConstantTimeAt`, `CtPro
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 200000
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines
 
@@ -292,6 +291,7 @@ theorem bao1xCore_ct_lockstep_of_kraken
   obtain ⟨_, _, _, _, _, _, _, _, _, hPubK, _, _, _, _, _⟩ := hInv k (by omega)
   exact hPubK
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- Bundled live `CoreBusStep` execution record for single-copy `ct.pdf` hardware timing prediction.
 -/
 structure ValidCoreCtRun {Pub Sec : Type}
@@ -810,6 +810,7 @@ theorem bao1xVexCore_ct_lockstep_of_kraken
   exact coreTimingTrace_eq_of_pointwise fun k hk => by
     rw [hOutEq₁ k hk, hOutEq₂ k hk]; exact hObsAll k hk
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- Bundled live 3-clock-domain `VexCoreBusStep` execution record for single-copy `ct.pdf`
 hardware timing prediction. -/
 structure ValidVexCoreCtRun {Pub Sec : Type}

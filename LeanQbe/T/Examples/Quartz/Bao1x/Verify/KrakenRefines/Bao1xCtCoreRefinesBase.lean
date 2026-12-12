@@ -37,7 +37,6 @@ connection linking `Kraken.RISCV.CT` (`ByteIsConstantTimeAt`, `byteStepCT`,
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 200000
 
 public section
 
@@ -138,7 +137,7 @@ theorem specExLeakAgree_of_ctSafe {img : ByteArray} {baseAddr ra : BitVec 32}
   d₁.2.2.1.2.1 = d₂.2.2.1.2.1 ∧
   d₁.2.2.2.1 = d₂.2.2.2.1
 
-theorem debugMoorePubEq_of_eq {d₁ d₂ : Debug.DebugAclkState.interp}
+private theorem debugMoorePubEq_of_eq {d₁ d₂ : Debug.DebugAclkState.interp}
     (h : d₁ = d₂) (hCmd0 : qget(d₁.plugin.busCmdFireReg) = 0#1) :
     DebugMoorePubEq d₁ d₂ := by
   subst h
@@ -356,32 +355,45 @@ theorem stepDebugAclk_preserves_debugMoorePubEq
     rw [hWrInj]
     exact stepDebugAclk_inject_eq rst1 dbgRst1 ds1 ds2 df1 df2 dSh1 injInst1 injInst2
 
+/-- `absPc` depends only on public `(stages, decomp, csrTrap)` projections. -/
+private theorem absPc_eq_of_stages_decomp_csr
+    {c₁ c₂ : Core.CpuAclkState.interp}
+    (hS : StageRegsPubEq (cpuStages c₁) (cpuStages c₂))
+    (hDec : cpuDecomp c₁ = cpuDecomp c₂)
+    (hCsr : cpuCsrTrap c₁ = cpuCsrTrap c₂) :
+    absPc c₁ = absPc c₂ := by
+  unfold absPc
+  apply congrArg absPcFromPipe
+  unfold pipePcSnapshotOf
+  have hDecP : qget(c₁.decomp.decodePc) = qget(c₂.decomp.decodePc) := by
+    change (cpuDecomp c₁).1 = (cpuDecomp c₂).1; rw [hDec]
+  have hCsr' : qget(c₁.csrTrap) = qget(c₂.csrTrap) := hCsr
+  have hWv : qget(c₁.stages.wb.valid) = qget(c₂.stages.wb.valid) := hS.2.2.1.1
+  have hWp : qget(c₁.stages.wb.pc) = qget(c₂.stages.wb.pc) := hS.2.2.1.2.1
+  have hMv : qget(c₁.stages.mem.valid) = qget(c₂.stages.mem.valid) := hS.2.1.1
+  have hMp : qget(c₁.stages.mem.pc) = qget(c₂.stages.mem.pc) := hS.2.1.2.1
+  have hEv : qget(c₁.stages.ex.valid) = qget(c₂.stages.ex.valid) := hS.1.1
+  have hEp : qget(c₁.stages.ex.pc) = qget(c₂.stages.ex.pc) := hS.1.2.1
+  have hH : qget(c₁.csrTrap.micro.excPipe.hadException) =
+            qget(c₂.csrTrap.micro.excPipe.hadException) := by
+    change qget((qget(c₁.csrTrap)) .micro.excPipe.hadException) =
+           qget((qget(c₂.csrTrap)) .micro.excPipe.hadException); rw [hCsr']
+  have hE : qget(c₁.csrTrap.micro.excPipe.excValids) =
+            qget(c₂.csrTrap.micro.excPipe.excValids) := by
+    change qget((qget(c₁.csrTrap)) .micro.excPipe.excValids) =
+           qget((qget(c₂.csrTrap)) .micro.excPipe.excValids); rw [hCsr']
+  have hL : qget(c₁.csrTrap.micro.excPipe.libPcValids) =
+            qget(c₂.csrTrap.micro.excPipe.libPcValids) := by
+    change qget((qget(c₁.csrTrap)) .micro.excPipe.libPcValids) =
+           qget((qget(c₂.csrTrap)) .micro.excPipe.libPcValids); rw [hCsr']
+  rw [hWv, hWp, hMv, hMp, hEv, hEp, hDecP, hH, hE, hL]
+
 /-- `absPc` is a pure function of public pipeline state (`CorePubStateEq` implies equal `absPc`). -/
 theorem absPc_eq_of_corePubStateEq
     {s₁ s₂ : CoreBridge.CoreWithRams} {env₁ env₂ : Bao1xBusEnvState}
     (hPub : CorePubStateEq s₁ env₁ s₂ env₂) :
-    absPc s₁.1 = absPc s₂.1 := by
-  have hS := hPub.stagesEq
-  have hWbV : (cpuStages s₁.1).2.2.1.1 = (cpuStages s₂.1).2.2.1.1 := hS.2.2.1.1
-  have hWbP : (cpuStages s₁.1).2.2.1.2.1 = (cpuStages s₂.1).2.2.1.2.1 := hS.2.2.1.2.1
-  have hMemV : (cpuStages s₁.1).2.1.1 = (cpuStages s₂.1).2.1.1 := hS.2.1.1
-  have hMemP : (cpuStages s₁.1).2.1.2.1 = (cpuStages s₂.1).2.1.2.1 := hS.2.1.2.1
-  have hExV : (cpuStages s₁.1).1.1 = (cpuStages s₂.1).1.1 := hS.1.1
-  have hExP : (cpuStages s₁.1).1.2.1 = (cpuStages s₂.1).1.2.1 := hS.1.2.1
-  have hDec : cpuDecomp s₁.1 = cpuDecomp s₂.1 := hPub.decompEq
-  have hCsr : cpuCsrTrap s₁.1 = cpuCsrTrap s₂.1 := hPub.csrTrapEq
-  rcases s₁ with ⟨⟨f1, d1, stg1, rf1, md1, aes1, csr1, mmu1, ic1, dc1, axi1, ⟨⟩⟩, r1⟩
-  rcases s₂ with ⟨⟨f2, d2, stg2, rf2, md2, aes2, csr2, mmu2, ic2, dc2, axi2, ⟨⟩⟩, r2⟩
-  rcases stg1 with ⟨⟨eV1, eP1, eI1, eR1, eC1, e1_1, e2_1, ⟨⟩⟩,
-                    ⟨mV1, mP1, mI1, mC1, m1_1, mB1, mR1, mS1, mSh1, mBh1, ⟨⟩⟩,
-                    ⟨wV1, wP1, wI1, wC1, wR1, wS1, ⟨⟩⟩, ptw1, ⟨⟩⟩
-  rcases stg2 with ⟨⟨eV2, eP2, eI2, eR2, eC2, e1_2, e2_2, ⟨⟩⟩,
-                    ⟨mV2, mP2, mI2, mC2, m1_2, mB2, mR2, mS2, mSh2, mBh2, ⟨⟩⟩,
-                    ⟨wV2, wP2, wI2, wC2, wR2, wS2, ⟨⟩⟩, ptw2, ⟨⟩⟩
-  dsimp only [cpuStages, cpuDecomp, cpuCsrTrap, QPath.get, QType.structGetAt]
-    at hWbV hWbP hMemV hMemP hExV hExP hDec hCsr
-  subst hWbV hWbP hMemV hMemP hExV hExP hDec hCsr
-  rfl
+    absPc s₁.1 = absPc s₂.1 :=
+  absPc_eq_of_stages_decomp_csr hPub.stagesEq hPub.decompEq hPub.csrTrapEq
 
 private theorem mmuNext_ptwRspValid_zero
     (m : Mmu.MmuState.qtype.interp)
@@ -741,8 +753,16 @@ private theorem opInterp_accessStart_eq_of_leakEvents_eq [Kraken.Labels]
     (h₁ : accessStartCt? (op.interp .rv32im p d₁ next jmp) = some a₁.toNat)
     (h₂ : accessStartCt? (op.interp .rv32im p d₂ next jmp) = some a₂.toNat) :
     a₁ = a₂ := by
-  cases op <;> dsimp only [Operation.interp, Operation.leakEvents, Operation.ctClass,
-    MachineData.setReg, MemExpr.eval, Config.rv32im, Config.bits, Xlen.bits] at hLeak h₁ h₂
+  revert hLeak h₁ h₂
+  cases op <;>
+    (try delta Operation.leakEvents
+     try delta Operation.isSilent
+     try delta Operation.ctClass
+     try delta Operation.isTaken
+     try delta Operation.interp
+     dsimp only [MachineData.setReg, MemExpr.eval, Config.rv32im, Config.bits, Xlen.bits,
+       CtProfile.bao1x]
+     intro hLeak h₁ h₂)
   all_goals first
     | (rw [hNext] at h₁; cases h₁)
     | (rw [hJmp] at h₁; cases h₁)
@@ -766,12 +786,19 @@ private theorem opInterp_branchEff_eq_of_leakEvents_eq [Kraken.Labels]
       (fun t _ => .gp_unaligned (t.toBitVec.setWidth 32) 7) =
     op.interp .rv32im p d₂ (fun _ => .divide_error)
       (fun t _ => .gp_unaligned (t.toBitVec.setWidth 32) 7) := by
-  cases op <;> dsimp only [Operation.interp, Operation.leakEvents, Operation.ctClass,
-    Operation.isTaken, MachineData.setReg, Config.rv32im, Config.bits, Xlen.bits] at hLeak hNotMem ⊢
+  revert hLeak hNotMem
+  cases op <;>
+    (try delta Operation.leakEvents
+     try delta Operation.isSilent
+     try delta Operation.ctClass
+     try delta Operation.isTaken
+     try delta Operation.interp
+     dsimp only [MachineData.setReg, Config.rv32im, Config.bits, Xlen.bits, CtProfile.bao1x]
+     intro hLeak hNotMem)
   all_goals first
     | rfl
     | exact False.elim hNotMem
-    | (injection hLeak with hEv _; injection hEv with hT; simp only [hT])
+    | (injection hLeak with hEv _; injection hEv with hT; rw [hT])
 
 private def padByteZeroCt (m : Mem 32) (a : BitVec 32) : Mem 32 :=
   match m.get? a with
@@ -912,8 +939,9 @@ private theorem accessStartCt?_dmem_indep [Kraken.Labels]
     split
     · rfl
     · rw [accessStartCt?_req_write, accessStartCt?_req_write]
-  cases op <;> dsimp only [Operation.interp, MachineData.setReg, MemExpr.eval,
-    Config.rv32im, Config.bits, Xlen.bits]
+  cases op <;>
+    (try delta Operation.interp
+     dsimp only [MachineData.setReg, MemExpr.eval, Config.rv32im, Config.bits, Xlen.bits])
   all_goals first | rfl | exact hLd _ _ _ _ | exact hSt _ _ _ _ _
 
 private theorem not_memOp_of_no_accessStart [Kraken.Labels]
@@ -942,11 +970,15 @@ private theorem not_memOp_of_no_accessStart [Kraken.Labels]
     · exact False.elim hs
     · rename_i hnal; simp only [hnal, Bool.false_eq_true, ↓reduceIte] at hn
       rw [accessStartCt?_req_write] at hn; cases hn
-  cases op <;> dsimp only [Operation.ctClass]
+  revert hSafe hNoAcc
+  cases op <;>
+    (try delta Operation.ctClass
+     dsimp only)
   all_goals first
-    | trivial
-    | (dsimp only [Operation.interp, MemExpr.eval, Config.rv32im, Config.bits, Xlen.bits]
-         at hSafe hNoAcc
+    | (intro _ _; trivial)
+    | (try delta Operation.interp
+       dsimp only [MemExpr.eval, Config.rv32im, Config.bits, Xlen.bits]
+       intro hSafe hNoAcc
        first
        | exact False.elim hSafe
        | exact hLoadNo _ _ _ _ hSafe hNoAcc
@@ -956,7 +988,7 @@ private theorem not_memOp_of_no_accessStart [Kraken.Labels]
 Equal `.bao1x` `byteStepDelta` across two safe RV32IM states at the same bare-M-mode instruction
 `w` implies identical Bao1x `Ex`-stage effective memory address (`src.2.2.1`, when `memEn = 1`)
 and identical `Ex`-stage `(branchDo, targetPcHi)` (when `branchCtrl ≠ inc`). -/
-theorem exLeak_of_byteStepDelta_eq
+private theorem exLeak_of_byteStepDelta_eq
     {img : ByteArray} {baseAddr pc w : BitVec 32} {codeMem : PhysMem}
     {regs₁ regs₂ : Fin 32 → BitVec 32}
     {ks₁ ks₂ : MachineState 32} {Q₁ : MachineState 32 → Prop}
@@ -1382,7 +1414,7 @@ theorem byteStepDelta_eq_of_eventually_ct
 
 /-- Step one in-flight `StageGhostEntry` forward through `Eventually (byteStepCT .rv32im .bao1x)`.
 -/
-theorem kraken_step_one_ghost_ct
+private theorem kraken_step_one_ghost_ct
     {img : ByteArray} {baseAddr ra : BitVec 32}
     {P : MachineState 32 → Prop} {codeMem : PhysMem}
     {regs : Fin 32 → BitVec 32} {mem : PhysMem} {e : StageGhostEntry}
@@ -1422,17 +1454,19 @@ theorem kraken_step_one_ghost_ct
       hImg hM2 hFetch hRange hMod4 hExec hRegs hMem hPc hStep1
   exact ⟨ks', hRegs', hMem', hPc', hCont _ hMid'⟩
 
-/-- **Pipeline `Ex`-Stage Leakage Agreement from `Eventually (byteStepCT ...)`:**
-Steps both Kraken states through in-flight `(wbG, memG)` to `exG`, obtains identical
-`byteStepDelta`, and discharges the `hExLeak` obligation of `coreBusStep_pubStateEq_lockstep`. -/
-theorem exLeak_of_ct_pipeline
+/-- **Shared Non-Speculative Pipeline `Ex`-Stage Leakage Agreement
+(`exLeakNS_of_stages_ct_pipeline`):**
+Requires only `StageRegsPubEq` + equal `absPc`, unifying `CorePubStateEq` (`exLeak_of_ct_pipeline`)
+and `CorePubStateEqNS` (`exLeakNS_of_ct_pipeline`) without duplicating pipeline lookahead. -/
+theorem exLeakNS_of_stages_ct_pipeline
     {img : ByteArray} {baseAddr ra : BitVec 32}
     {P₁ P₂ : MachineState 32 → Prop} {kPref L : LeakTrace 32}
     {s₁ s₂ : CoreBridge.CoreWithRams} {env₁ env₂ : Bao1xBusEnvState}
     {g₁ g₂ : PipeGhost} {ks₁ ks₂ : MachineState 32}
     (hM2 : InM2Aperture baseAddr img.size)
     (hRaOut : RaOutside32 baseAddr img.size ra)
-    (hPub : CorePubStateEq s₁ env₁ s₂ env₂)
+    (hStages : StageRegsPubEq (cpuStages s₁.1) (cpuStages s₂.1))
+    (hAbsPc : absPc s₁.1 = absPc s₂.1)
     (hPipe₁ : PipeGhostInv img baseAddr s₁ env₁ g₁)
     (hPipe₂ : PipeGhostInv img baseAddr s₂ env₂ g₂)
     (hRel₁ : Bao1xKrakenRel s₁ env₁ g₁ ks₁)
@@ -1445,6 +1479,7 @@ theorem exLeak_of_ct_pipeline
       ⟨ks₂, kPref⟩)
     (hNotRa : absPc s₁.1 ≠ ra)
     (hSpecEx : SpecExLeakAgree img baseAddr ra s₁ s₂) :
+    let mem₁ := (StageRegs.PipeStagesStateRec.ofQ (cpuStages s₁.1)).mem
     let ex₁ := (StageRegs.PipeStagesStateRec.ofQ (cpuStages s₁.1)).ex
     let ex₂ := (StageRegs.PipeStagesStateRec.ofQ (cpuStages s₂.1)).ex
     let src₁ := evalQFns AluBranchShift.srcPluginFn (ex₁.isRvc, ex₁.rs1, ex₁.rs2, ex₁.pc,
@@ -1459,53 +1494,39 @@ theorem exLeak_of_ct_pipeline
     let br₂ := evalQFns AluBranchShift.branchUnitFn (ex₂.ctrl.branchCtrl,
       ex₂.ctrl.predBranched, ex₂.isRvc, ex₂.rs1, ex₂.pc.extractLsb' 1 31,
       ex₂.inst.extractLsb' 7 25, src₂, ())
+    ¬(mem₁.valid = 1#1 ∧ mem₁.branchDo = 1#1) →
     (ex₁.valid = 1#1 → ex₁.ctrl.mem.wb.memEn = 1#1 → src₁.2.2.1 = src₂.2.2.1) ∧
     (ex₁.valid = 1#1 → ex₁.ctrl.branchCtrl ≠ BranchCtrl.inc.toQ →
       br₁.1 = br₂.1 ∧ (br₁.1 = 1#1 → br₁.2.1 = br₂.2.1)) := by
+  extract_lets mem₁ ex₁ ex₂ src₁ src₂ br₁ br₂
+  intro hNoSpec₁
   let ra64 : Int64 := Int64.ofBitVec (ra.zeroExtend 64)
-  have hMain : (StageRegs.PipeStagesStateRec.ofQ (cpuStages s₁.1)).ex.valid = 1#1 →
-      let ex₁ := (StageRegs.PipeStagesStateRec.ofQ (cpuStages s₁.1)).ex
-      let ex₂ := (StageRegs.PipeStagesStateRec.ofQ (cpuStages s₂.1)).ex
-      let src₁ := evalQFns AluBranchShift.srcPluginFn (ex₁.isRvc, ex₁.rs1, ex₁.rs2, ex₁.pc,
-        ex₁.inst.extractLsb' 7 25, ex₁.ctrl.src1Ctrl, ex₁.ctrl.src2Ctrl,
-        ex₁.ctrl.src2ForceZero, ex₁.ctrl.srcLessUns, ex₁.ctrl.srcUseSubLess, ())
-      let src₂ := evalQFns AluBranchShift.srcPluginFn (ex₂.isRvc, ex₂.rs1, ex₂.rs2, ex₂.pc,
-        ex₂.inst.extractLsb' 7 25, ex₂.ctrl.src1Ctrl, ex₂.ctrl.src2Ctrl,
-        ex₂.ctrl.src2ForceZero, ex₂.ctrl.srcLessUns, ex₂.ctrl.srcUseSubLess, ())
-      let br₁ := evalQFns AluBranchShift.branchUnitFn (ex₁.ctrl.branchCtrl,
-        ex₁.ctrl.predBranched, ex₁.isRvc, ex₁.rs1, ex₁.pc.extractLsb' 1 31,
-        ex₁.inst.extractLsb' 7 25, src₁, ())
-      let br₂ := evalQFns AluBranchShift.branchUnitFn (ex₂.ctrl.branchCtrl,
-        ex₂.ctrl.predBranched, ex₂.isRvc, ex₂.rs1, ex₂.pc.extractLsb' 1 31,
-        ex₂.inst.extractLsb' 7 25, src₂, ())
+  have hMain : ex₁.valid = 1#1 →
       (ex₁.ctrl.mem.wb.memEn = 1#1 → src₁.2.2.1 = src₂.2.2.1) ∧
       (ex₁.ctrl.branchCtrl ≠ BranchCtrl.inc.toQ →
         br₁.1 = br₂.1 ∧ (br₁.1 = 1#1 → br₁.2.1 = br₂.2.1)) := by
     intro hExV₁
     let stg₁ := StageRegs.PipeStagesStateRec.ofQ (cpuStages s₁.1)
     let stg₂ := StageRegs.PipeStagesStateRec.ofQ (cpuStages s₂.1)
-    by_cases hSpecCase : (stg₁.mem.valid = 1#1 ∧ (stg₁.mem.branchDo = 1#1 ∨ stg₁.mem.pc = ra)) ∨
+    by_cases hSpecCase : (stg₁.mem.valid = 1#1 ∧ stg₁.mem.pc = ra) ∨
         ¬ AddrInRange baseAddr img.size stg₁.ex.pc
-    · exact hSpecEx hExV₁ hSpecCase
-    · have hNoSpec₁ : ¬(stg₁.mem.valid = 1#1 ∧ stg₁.mem.branchDo = 1#1) := fun h =>
-        hSpecCase (Or.inl ⟨h.1, Or.inl h.2⟩)
-      have hMemNeRa : stg₁.mem.valid = 1#1 → stg₁.mem.pc ≠ ra := fun hv hpc =>
-        hSpecCase (Or.inl ⟨hv, Or.inr hpc⟩)
+    · exact hSpecEx hExV₁ (hSpecCase.elim (fun h => Or.inl ⟨h.1, Or.inr h.2⟩) Or.inr)
+    · have hMemNeRa : stg₁.mem.valid = 1#1 → stg₁.mem.pc ≠ ra := fun hv hpc =>
+        hSpecCase (Or.inl ⟨hv, hpc⟩)
       have hExRange : AddrInRange baseAddr img.size stg₁.ex.pc :=
         Classical.byContradiction fun h => hSpecCase (Or.inr h)
-      have hExV₂ : stg₂.ex.valid = 1#1 := hPub.stagesEq.1.1.symm.trans hExV₁
+      have hExV₂ : stg₂.ex.valid = 1#1 := hStages.1.1.symm.trans hExV₁
       obtain ⟨e₁, hEG₁⟩ := Option.isSome_iff_exists.mp (hPipe₁.exPresence.mpr hExV₁)
       obtain ⟨e₂, hEG₂⟩ := Option.isSome_iff_exists.mp (hPipe₂.exPresence.mpr hExV₂)
-      have hMemV_eq : stg₁.mem.valid = stg₂.mem.valid := hPub.stagesEq.2.1.1
-      have hWbV_eq : stg₁.wb.valid = stg₂.wb.valid := hPub.stagesEq.2.2.1.1
+      have hMemV_eq : stg₁.mem.valid = stg₂.mem.valid := hStages.2.1.1
+      have hWbV_eq : stg₁.wb.valid = stg₂.wb.valid := hStages.2.2.1.1
       have hNoMB₁ : stg₁.mem.valid = 1#1 → stg₁.mem.branchDo = 0#1 := fun hMV => by
         rcases bv1_cases stg₁.mem.branchDo with h0 | h1
         · exact h0
         · exact absurd ⟨hMV, h1⟩ hNoSpec₁
       have hNoMB₂ : stg₂.mem.valid = 1#1 → stg₂.mem.branchDo = 0#1 := fun hMV₂ => by
         have hMV₁ : stg₁.mem.valid = 1#1 := hMemV_eq.trans hMV₂
-        have hBrEq := (hPub.stagesEq.2.1.2.2.2.2.1 hMV₁).1
-        exact hBrEq.symm.trans (hNoMB₁ hMV₁)
+        exact (hStages.2.1.2.2.2.2.1 hMV₁).1.symm.trans (hNoMB₁ hMV₁)
       have hStepWb : ∃ ks₁_1 ks₂_1 kP1,
           regsAgree32 g₁.archReg1 ks₁_1.data.regs ∧ memAgrees32 g₁.archMem1 ks₁_1.data.dmem ∧
           regsAgree32 g₂.archReg1 ks₂_1.data.regs ∧ memAgrees32 g₂.archMem1 ks₂_1.data.dmem ∧
@@ -1553,7 +1574,7 @@ theorem exLeak_of_ct_pipeline
           have hKs1Ne : ks₁.pc ≠ ra64 := hPc1 ▸ int64_zeroExtend_ne_ct hW1Ne
           have hW2Ne : w₂.pc ≠ ra := by
             have hEq : absPc s₂.1 = w₂.pc := by rw [hPipe₂.absPcEq]; unfold ghostOldestPc; rw [hWG₂]
-            exact hEq ▸ (absPc_eq_of_corePubStateEq hPub).symm ▸ hNotRa
+            exact hEq ▸ hAbsPc.symm ▸ hNotRa
           have hKs2Ne : ks₂.pc ≠ ra64 := hPc2 ▸ int64_zeroExtend_ne_ct hW2Ne
           have hW1Rng : AddrInRange baseAddr img.size w₁.pc :=
             addrInRange_of_pcInImage_ct (hPc1 ▸ pcInImage_of_eventually_ct_ne hev₁ hKs1Ne)
@@ -1609,8 +1630,7 @@ theorem exLeak_of_ct_pipeline
           have hMs₂ := hPipe₂.stageSpec.memSpec m₂ hMG₂
           have hM1Ne : m₁.pc ≠ ra := hMs₁.stageMatch.1 ▸ hMemNeRa hMem1₁
           have hM2Ne : m₂.pc ≠ ra :=
-            (hMs₂.stageMatch.1.symm.trans (hPub.stagesEq.2.1.2.1.symm.trans hMs₁.stageMatch.1)) ▸
-              hM1Ne
+            (hMs₂.stageMatch.1.symm.trans (hStages.2.1.2.1.symm.trans hMs₁.stageMatch.1)) ▸ hM1Ne
           have hKs1Ne : ks₁_1.pc ≠ ra64 := hP1₁ ▸ int64_zeroExtend_ne_ct hM1Ne
           have hKs2Ne : ks₂_1.pc ≠ ra64 := hP1₂ ▸ int64_zeroExtend_ne_ct hM2Ne
           have hM1Rng : AddrInRange baseAddr img.size m₁.pc :=
@@ -1643,9 +1663,9 @@ theorem exLeak_of_ct_pipeline
       have hNS₁ := hEs₁.nonSpecMatch hNSFlag₁
       have hNS₂ := hEs₂.nonSpecMatch hNSFlag₂
       have hExPcEq : e₁.pc = e₂.pc :=
-        hEs₁.stageMatch.1.symm.trans (hPub.stagesEq.1.2.1.trans hEs₂.stageMatch.1)
+        hEs₁.stageMatch.1.symm.trans (hStages.1.2.1.trans hEs₂.stageMatch.1)
       have hExInstEq : e₁.inst = e₂.inst :=
-        hEs₁.stageMatch.2.1.symm.trans (hPub.stagesEq.1.2.2.1.trans hEs₂.stageMatch.2.1)
+        hEs₁.stageMatch.2.1.symm.trans (hStages.1.2.2.1.trans hEs₂.stageMatch.2.1)
       have hE1Rng : AddrInRange baseAddr img.size e₁.pc := hEs₁.stageMatch.1 ▸ hExRange
       have hE1Ne : e₁.pc ≠ ra := fun heq => hRaOut.not_in_range (heq ▸ hE1Rng)
       have hKs1Ne : ks₁_2.pc ≠ ra64 := hP2₁ ▸ int64_zeroExtend_ne_ct hE1Ne
@@ -1775,7 +1795,7 @@ theorem exLeak_of_ct_pipeline
         exact ⟨h2 _, h2' _, rfl, rfl, rfl, h2b _, rfl, rfl⟩
       obtain ⟨hS1c, hS2c, hFz, hLu, hUs, hBrC, hPrB, hMeC⟩ :=
         hCtrlF (DecodeSpecs.rv32DecodeEval e₁.inst)
-      dsimp only
+      dsimp only [br₁, br₂, src₁, src₂, ex₁, ex₂]
       have hExC₁ := hSm₁.2.2.2.1
       have hExC₂ := hSm₂.2.2.2.1
       dsimp only [stg₁, stg₂] at hRs1₁ hRs2₁ hRs1₂ hRs2₂ hExC₁ hExC₂
@@ -1784,6 +1804,53 @@ theorem exLeak_of_ct_pipeline
           hS1c, hS2c, hFz, hLu, hUs, hBrC, hPrB, hMeC]
       exact hBridge
   exact ⟨fun hV hM => (hMain hV).1 hM, fun hV hB => (hMain hV).2 hB⟩
+
+/-- **Pipeline `Ex`-Stage Leakage Agreement from `Eventually (byteStepCT ...)`:**
+Steps both Kraken states through in-flight `(wbG, memG)` to `exG`, obtains identical
+`byteStepDelta`, and discharges the `hExLeak` obligation of `coreBusStep_pubStateEq_lockstep`. -/
+theorem exLeak_of_ct_pipeline
+    {img : ByteArray} {baseAddr ra : BitVec 32}
+    {P₁ P₂ : MachineState 32 → Prop} {kPref L : LeakTrace 32}
+    {s₁ s₂ : CoreBridge.CoreWithRams} {env₁ env₂ : Bao1xBusEnvState}
+    {g₁ g₂ : PipeGhost} {ks₁ ks₂ : MachineState 32}
+    (hM2 : InM2Aperture baseAddr img.size)
+    (hRaOut : RaOutside32 baseAddr img.size ra)
+    (hPub : CorePubStateEq s₁ env₁ s₂ env₂)
+    (hPipe₁ : PipeGhostInv img baseAddr s₁ env₁ g₁)
+    (hPipe₂ : PipeGhostInv img baseAddr s₂ env₂ g₂)
+    (hRel₁ : Bao1xKrakenRel s₁ env₁ g₁ ks₁)
+    (hRel₂ : Bao1xKrakenRel s₂ env₂ g₂ ks₂)
+    (hev₁ : Eventually (byteStepCT .rv32im .bao1x img baseAddr)
+      (fun st => st.ms.pc = Int64.ofBitVec (ra.zeroExtend 64) ∧ P₁ st.ms ∧ st.leak = L)
+      ⟨ks₁, kPref⟩)
+    (hev₂ : Eventually (byteStepCT .rv32im .bao1x img baseAddr)
+      (fun st => st.ms.pc = Int64.ofBitVec (ra.zeroExtend 64) ∧ P₂ st.ms ∧ st.leak = L)
+      ⟨ks₂, kPref⟩)
+    (hNotRa : absPc s₁.1 ≠ ra)
+    (hSpecEx : SpecExLeakAgree img baseAddr ra s₁ s₂) :
+    let ex₁ := (StageRegs.PipeStagesStateRec.ofQ (cpuStages s₁.1)).ex
+    let ex₂ := (StageRegs.PipeStagesStateRec.ofQ (cpuStages s₂.1)).ex
+    let src₁ := evalQFns AluBranchShift.srcPluginFn (ex₁.isRvc, ex₁.rs1, ex₁.rs2, ex₁.pc,
+      ex₁.inst.extractLsb' 7 25, ex₁.ctrl.src1Ctrl, ex₁.ctrl.src2Ctrl,
+      ex₁.ctrl.src2ForceZero, ex₁.ctrl.srcLessUns, ex₁.ctrl.srcUseSubLess, ())
+    let src₂ := evalQFns AluBranchShift.srcPluginFn (ex₂.isRvc, ex₂.rs1, ex₂.rs2, ex₂.pc,
+      ex₂.inst.extractLsb' 7 25, ex₂.ctrl.src1Ctrl, ex₂.ctrl.src2Ctrl,
+      ex₂.ctrl.src2ForceZero, ex₂.ctrl.srcLessUns, ex₂.ctrl.srcUseSubLess, ())
+    let br₁ := evalQFns AluBranchShift.branchUnitFn (ex₁.ctrl.branchCtrl,
+      ex₁.ctrl.predBranched, ex₁.isRvc, ex₁.rs1, ex₁.pc.extractLsb' 1 31,
+      ex₁.inst.extractLsb' 7 25, src₁, ())
+    let br₂ := evalQFns AluBranchShift.branchUnitFn (ex₂.ctrl.branchCtrl,
+      ex₂.ctrl.predBranched, ex₂.isRvc, ex₂.rs1, ex₂.pc.extractLsb' 1 31,
+      ex₂.inst.extractLsb' 7 25, src₂, ())
+    (ex₁.valid = 1#1 → ex₁.ctrl.mem.wb.memEn = 1#1 → src₁.2.2.1 = src₂.2.2.1) ∧
+    (ex₁.valid = 1#1 → ex₁.ctrl.branchCtrl ≠ BranchCtrl.inc.toQ →
+      br₁.1 = br₂.1 ∧ (br₁.1 = 1#1 → br₁.2.1 = br₂.2.1)) := by
+  by_cases hSpec : (StageRegs.PipeStagesStateRec.ofQ (cpuStages s₁.1)).mem.valid = 1#1 ∧
+      (StageRegs.PipeStagesStateRec.ofQ (cpuStages s₁.1)).mem.branchDo = 1#1
+  · exact ⟨fun hV => (hSpecEx hV (Or.inl ⟨hSpec.1, Or.inl hSpec.2⟩)).1,
+           fun hV => (hSpecEx hV (Or.inl ⟨hSpec.1, Or.inl hSpec.2⟩)).2⟩
+  · exact exLeakNS_of_stages_ct_pipeline hM2 hRaOut hPub.stagesEq
+      (absPc_eq_of_corePubStateEq hPub) hPipe₁ hPipe₂ hRel₁ hRel₂ hev₁ hev₂ hNotRa hSpecEx hSpec
 
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines

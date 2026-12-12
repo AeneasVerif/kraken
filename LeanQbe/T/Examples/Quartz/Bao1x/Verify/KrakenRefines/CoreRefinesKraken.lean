@@ -55,7 +55,7 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants
 /-! ## 1. Static Decidable Image Properties & NOP-Padded Code Memory -/
 
 /-- Canonical RV32I `ADDI x0, x0, 0` NOP word (`0x00000013`). -/
-@[expose] def nopWord32 : BitVec 32 := 0x00000013#32
+private def nopWord32 : BitVec 32 := 0x00000013#32
 
 /-- 16 bytes (4 little-endian `0x00000013` words) of trailing RV32I NOP padding. -/
 @[expose] def nopPad16 : ByteArray :=
@@ -67,7 +67,7 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants
 
 /-- Code memory `codeMem` contains `img` at `baseAddr` followed by `padBytes` bytes of 4B-aligned
 RV32I NOP (`0x00000013`) padding for safe speculative instruction fetch past the image end. -/
-@[expose] def PhysMemHasBytesNopPad (codeMem : PhysMem) (baseAddr : BitVec 32) (img : ByteArray)
+private def PhysMemHasBytesNopPad (codeMem : PhysMem) (baseAddr : BitVec 32) (img : ByteArray)
     (padBytes : Nat := 16) : Prop :=
   PhysMemHasBytes codeMem baseAddr img ∧
   ∀ pc : BitVec 32, pc.toNat % 4 = 0 →
@@ -90,7 +90,7 @@ private theorem nopPad16_byte (k : Nat) (hk : k < 16) :
 
 /-- Appending `nopPad16` to `img` in `codeMem` yields `PhysMemHasBytesNopPad codeMem baseAddr img`.
 -/
-theorem physMemHasBytesNopPad_of_append_nopPad16
+private theorem physMemHasBytesNopPad_of_append_nopPad16
     {codeMem : PhysMem} {baseAddr : BitVec 32} {img : ByteArray}
     (hHas : PhysMemHasBytes codeMem baseAddr (img ++ nopPad16))
     (hMod4 : img.size % 4 = 0)
@@ -143,7 +143,7 @@ theorem physMemHasBytesNopPad_of_append_nopPad16
   (c.memMgmt == 0#1) && (c.isSfenceVma == 0#1) && (c.isSfenceVma2 == 0#1) &&
   (match c.envCtrl with | .none => true | _ => false) && (DecodeSpecs.isFenceI inst == 0#1)
 
-theorem isBareMModeRv32imInst_of_bool {inst : BitVec 32}
+private theorem isBareMModeRv32imInst_of_bool {inst : BitVec 32}
     (h : isBareMModeRv32imInstBool inst = true) :
     IsBareMModeRv32imInst inst := by
   unfold isBareMModeRv32imInstBool at h
@@ -191,7 +191,7 @@ private theorem bv32_add_extract02_zero {a b : BitVec 32}
   simp only [Nat.shiftRight_zero, BitVec.toNat_ofNat]
   omega
 
-theorem btfnPredNextPc_aligned_of_bool {pc inst : BitVec 32}
+private theorem btfnPredNextPc_aligned_of_bool {pc inst : BitVec 32}
     (hPc : pc.extractLsb' 0 2 = 0#2) (hOff : btfnOffsetAlignedBool inst = true) :
     (btfnPredNextPc pc inst).extractLsb' 0 2 = 0#2 := by
   unfold btfnOffsetAlignedBool at hOff
@@ -206,16 +206,16 @@ theorem btfnPredNextPc_aligned_of_bool {pc inst : BitVec 32}
   · simp only [hPred, ↓reduceIte]
     exact bv32_add_extract02_zero hPc (by decide)
 
-theorem isBareMModeRv32imInst_nop : IsBareMModeRv32imInst nopWord32 :=
+private theorem isBareMModeRv32imInst_nop : IsBareMModeRv32imInst nopWord32 :=
   isBareMModeRv32imInst_of_bool (by decide)
 
-theorem isBareMModeRv32imInstBool_jal_pos4 :
+private theorem isBareMModeRv32imInstBool_jal_pos4 :
     isBareMModeRv32imInstBool 0x0040006f#32 = true := by decide
 
-theorem isBareMModeRv32imInstBool_jal_neg192 :
+private theorem isBareMModeRv32imInstBool_jal_neg192 :
     isBareMModeRv32imInstBool 0xf41ff06f#32 = true := by decide
 
-theorem btfnPredNextPc_nop_aligned (pc : BitVec 32) (hAl : pc.extractLsb' 0 2 = 0#2) :
+private theorem btfnPredNextPc_nop_aligned (pc : BitVec 32) (hAl : pc.extractLsb' 0 2 = 0#2) :
     (btfnPredNextPc pc nopWord32).extractLsb' 0 2 = 0#2 :=
   btfnPredNextPc_aligned_of_bool hAl (by decide)
 
@@ -269,7 +269,7 @@ instruction with 4B-aligned BTFN target offset. -/
   imgAllWordsBool isFullWordIfStoreBool img
 
 /-- Bundled static decidable image properties for M4 binary verification. -/
-@[expose] def StaticImgOk (img : ByteArray) : Prop :=
+private def StaticImgOk (img : ByteArray) : Prop :=
   imgAllBareMModeBool img = true ∧ imgAllStoresFullWordBool img = true
 
 private theorem bv8_append4_assoc_crk (b3 b2 b1 b0 : BitVec 8) :
@@ -330,7 +330,7 @@ theorem imgAllBareMModeBool_word_ok {codeMem : PhysMem} {baseAddr pc : BitVec 32
 
 /-- Extends `imgAllBareMModeBool_word_ok` across the trailing NOP pad `[baseAddr, baseAddr +
 img.size + padBytes)`. -/
-theorem imgAllBareMModeBool_nopPad_word_ok {codeMem : PhysMem} {baseAddr pc : BitVec 32}
+private theorem imgAllBareMModeBool_nopPad_word_ok {codeMem : PhysMem} {baseAddr pc : BitVec 32}
     {img : ByteArray} {padBytes : Nat}
     (hPad : PhysMemHasBytesNopPad codeMem baseAddr img padBytes)
     (hM2 : InM2Aperture baseAddr img.size)
@@ -350,6 +350,7 @@ theorem imgAllBareMModeBool_nopPad_word_ok {codeMem : PhysMem} {baseAddr pc : Bi
 
 /-! ## 2. Bundled Step Guard (`CoreStepGuard`) & Discharge Helpers -/
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- Bundled semantic side conditions required for one `CoreBusStep` preservation of `FullCoreInv`
 (`fullCoreInv_preserve`). -/
 structure CoreStepGuard (img : ByteArray) (baseAddr : BitVec 32)
@@ -480,7 +481,7 @@ theorem fullWord_of_fullCoreInv_static
 
 /-- Discharges `CoreStepGuard.decInImg` and `CoreStepGuard.btfnAligned` from
 `PhysMemHasBytesNopPad` and `imgAllBareMModeBool`. -/
-theorem decInImg_and_btfnAligned_of_nopPad
+private theorem decInImg_and_btfnAligned_of_nopPad
     {img : ByteArray} {baseAddr : BitVec 32} {padBytes : Nat}
     {s : CoreBridge.CoreWithRams} {env : Bao1xBusEnvState}
     (hPad : PhysMemHasBytesNopPad env.codeMem baseAddr img padBytes)

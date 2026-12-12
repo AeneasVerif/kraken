@@ -9,7 +9,7 @@ import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreCpuStepView
 import LeanQbe.T.Examples.Quartz.Elab.Notation
 meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 
-@[expose] public section
+public section
 
 /-!
 # Baochip-1x ICache-Bus Coupling, Refill Coherence & Tag-Uniqueness Preservation
@@ -188,8 +188,9 @@ Under 4-way tag uniqueness on `tagsFn : Fin 4 → BitVec 22`, `icacheLookupFn`'s
 - has `hit.valid = 0#1` iff NO way matches `(valid = 1, addr = ppn)`;
 - when `hit.valid = 1#1`, selects the unique matching way `w : Fin 4` with exact `error` and
   half-bank 32-bit `word`! -/
-theorem icacheLookup_hit_spec (st : ICache.ICacheState.interp) (fl : BitVec 1) (fpc : BitVec 32)
-    (mmu : ICache.ICacheMmuLatch.interp) (banksFn : Fin 4 → BitVec 64) (tagsFn : Fin 4 → BitVec 22)
+private theorem icacheLookup_hit_spec (st : ICache.ICacheState.interp) (fl : BitVec 1)
+    (fpc : BitVec 32) (mmu : ICache.ICacheMmuLatch.interp) (banksFn : Fin 4 → BitVec 64)
+    (tagsFn : Fin 4 → BitVec 22)
     (hUniq : ∀ w1 w2 : Fin 4,
       tagWordValid (tagsFn w1) = 1#1 → tagWordAddr (tagsFn w1) = qget(mmu.tlb.ppn) →
       tagWordValid (tagsFn w2) = 1#1 → tagWordAddr (tagsFn w2) = qget(mmu.tlb.ppn) → w1 = w2) :
@@ -390,9 +391,12 @@ theorem icacheNext_postFlush_eqs (inp : ICache.ICacheNextModIn.interp)
 
 /-! ## 3. O(N) DAG-Preserving `ICacheStepView` (`stepCpuAclk_icacheView`) -/
 
+set_option genSizeOf false in
+set_option genSizeOfSpec false in
+set_option genInjectivity false in
 /-- Full O(N) DAG-preserving ICache + Fetch + IBus + 8-SRAM witness on live
 `Core.stepCpuAclk (st, inp)`. -/
-structure ICacheStepViewAt (st : CpuAclkState.interp) (inp : CpuAclkIn.interp)
+private structure ICacheStepViewAt (st : CpuAclkState.interp) (inp : CpuAclkIn.interp)
     (cpuN : CpuAclkState.interp) (coreO : VexCoreOut.interp) where
   mmuLIn      : Mmu.MmuLookupIn.qtype.interp
   mmuRes      : Mmu.MmuLookupOut.qtype.interp
@@ -473,12 +477,12 @@ structure ICacheStepViewAt (st : CpuAclkState.interp) (inp : CpuAclkIn.interp)
                 (projCmdsFromCoreOut coreO).icacheTags =
                   qvec4Get (evalQFns ICache.icacheNextFn icIn).2.2
 
-abbrev ICacheStepView (st : CpuAclkState.interp) (inp : CpuAclkIn.interp) :=
+private abbrev ICacheStepView (st : CpuAclkState.interp) (inp : CpuAclkIn.interp) :=
   ICacheStepViewAt st inp (cpuAclkStepFn st inp).1 (cpuAclkStepFn st inp).2
 
 /-- **O(N) DAG-Preserving `Core.stepCpuAclk` ICache View (`stepCpuAclk_icacheView`):**
 Direct projection from the canonical shared `CoreCpuStepView.stepCpuAclk_canonView`. -/
-theorem stepCpuAclk_icacheView (st : CpuAclkState.interp) (inp : CpuAclkIn.interp) :
+private theorem stepCpuAclk_icacheView (st : CpuAclkState.interp) (inp : CpuAclkIn.interp) :
     Nonempty (ICacheStepView st inp) := by
   obtain ⟨v⟩ := CoreCpuStepView.stepCpuAclk_canonView st inp
   obtain ⟨_, _, _, hCsrEarly, hCsrEIn, hMmuComb, hMmuLIn⟩ := v.hW1
@@ -531,7 +535,7 @@ private theorem bv32_reconstruct_halves (x : BitVec 32) :
 
 /-- Decode-stage predicted-branch flush condition: while Decode is stalled on a predicted taken
 branch/JAL, `pcReg` has jumped ahead of `s1InValid`, and `s1` is flushed before entering `s2`. -/
-def icS1PendingFlush (s : CoreBridge.CoreWithRams) : Prop :=
+@[expose] def icS1PendingFlush (s : CoreBridge.CoreWithRams) : Prop :=
   let ft := Fetch.FetchStateRec.ofQ (cpuFetch s.1)
   let _dec := icDecode (cpuICache s.1); let raw := qget(_dec.fetchData)
   let inst := if (raw.extractLsb' 0 2 != 3#2) = true
@@ -618,10 +622,13 @@ private theorem fetchNext_bareMMode_step_eqs
 /-- **ICache Tag-Error-Free Invariant (`ICacheNoTagError`):**
 Every valid ICache tag entry across all 4 ways and 128 sets has `tagWordError = 0#1`.
 Preserved unconditionally across `CoreBusStep` under `CoreBareMModeInv` + `ICacheBusInv`. -/
-def ICacheNoTagError (s : CoreBridge.CoreWithRams) : Prop :=
+@[expose] def ICacheNoTagError (s : CoreBridge.CoreWithRams) : Prop :=
   ∀ (w : Fin 4) (set : BitVec 7),
     tagWordValid ((s.2.icacheTags w).mem set) = 1#1 →
     tagWordError ((s.2.icacheTags w).mem set) = 0#1
+set_option genSizeOf false in
+set_option genSizeOfSpec false in
+set_option genInjectivity false in
 /-- **ICache-Bus Coupling & Refill Coherence Invariant (`ICacheBusInv`):**
 Couples `ICache` (`114` FF + `8` SRAMs), `Fetch` (`s1InValid`, `s2Valid`, `pcReg`), and Port-E1
 `Bao1xBusEnvState` (`burstActive`, `burstAddr`, `beatIdx`). -/
@@ -702,7 +709,7 @@ theorem s1TagNoErr_of_noTagError {s : CoreBridge.CoreWithRams} (hNoErr : ICacheN
       tagWordError ((s.2.icacheTags w).mem set) = 0#1 :=
   fun _ w hv _ => hNoErr w _ hv
 /-- Discharge `hS1TagNoErr` when `s1InValid = 1#1` fetches an address inside `img`. -/
-theorem s1TagNoErr_of_inImg {img : ByteArray} {baseAddr : BitVec 32}
+private theorem s1TagNoErr_of_inImg {img : ByteArray} {baseAddr : BitVec 32}
     {s : CoreBridge.CoreWithRams} {env : Bao1xBusEnvState}
     (hInv : ICacheBusInv img baseAddr s env)
     (hInImg : (Fetch.FetchStateRec.ofQ (cpuFetch s.1)).s1InValid = 1#1 →

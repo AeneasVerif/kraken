@@ -10,7 +10,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.DCacheCoh
 import LeanQbe.T.Examples.Quartz.Elab.Notation
 meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 
-@[expose] public section
+public section
 
 /-!
 # Baochip-1x Auxiliary Pipeline Invariant & Full Closed-Loop Core Invariant Preservation
@@ -1127,6 +1127,7 @@ theorem pipeAuxInv_preserve {img : ByteArray} {baseAddr : BitVec 32}
 
 /-! ## 4. Full Closed-Loop Core Inductive Invariant (`FullCoreInv`) -/
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- **Full Closed-Loop Core Inductive Invariant (`FullCoreInv`):**
 Bundles `PipeGhostInv`, `PipeAuxInv`, `ICacheBusInv`, `ICacheNoTagError`, and `DCacheBusInv`
 into a single self-contained inductive invariant over `CoreBusStep`. -/

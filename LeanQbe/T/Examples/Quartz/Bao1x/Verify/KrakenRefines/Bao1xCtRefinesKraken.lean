@@ -41,10 +41,9 @@ Quartz RTL (`qBaochip1xSiliconWrap`) and any CEC-verified `11,548`-FF gate-level
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 200000
 set_option maxHeartbeats 400000
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines
 
@@ -417,6 +416,7 @@ theorem baochip1xQuartz_ct_lockstep_of_kraken
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hPubK, _⟩ := hInv k (by omega)
   exact hPubK
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- Bundled live whole-chip `11,548`-FF `QuartzChipClosedRun` execution record for single-copy
 `ct.pdf` hardware timing prediction. -/
 structure ValidQuartzChipCtRun {Pub Sec : Type}
@@ -597,6 +597,7 @@ theorem baochip1xQuartz_ct_refines_kraken_zkt
 
 /-! ## 3. Gate-Level Silicon Netlist CT Refinement & `Baochip1xSiliconCorrectness` Corollary -/
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- Bundled live `11,548`-FF gate-level silicon netlist execution record for single-copy `ct.pdf`
 hardware timing prediction. -/
 structure ValidSiliconChipCtRun {Pub Sec : Type}

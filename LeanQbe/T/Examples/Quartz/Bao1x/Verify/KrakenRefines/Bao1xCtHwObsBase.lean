@@ -56,6 +56,7 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants Rv32IsaSpec CoreInv CoreB
 
 /-! ## 1. Physical Hardware Timing & Address Observations (100% Kraken-Free) -/
 
+set_option genSizeOf false in set_option genSizeOfSpec false in
 /-- Single-cycle physical timing & address observation at the `VexRiscvAxi4` core boundary:
 Port-E1 IBus fetch command, Port-E2 DBus AXI4 address/control channels (valid-gated, explicitly
 excluding `dbusW.payload.data`!), and architectural WriteBack retirement timing & PC. -/
@@ -107,6 +108,7 @@ def coreTimingObsOfCoreOut (st : CpuAclkState.interp) (out : VexCoreOut.interp) 
   , wbFire       := qget((coreWbCommit st) .fire)
   , wbPc         := qget(st.stages.wb.pc) }
 
+set_option genSizeOf false in set_option genSizeOfSpec false in
 /-- Single-cycle physical timing & address observation at the taped-out whole-chip Baochip-1x
 external pins (`Baochip1xOut` / `SiliconOut : BitVec 2319`): Port-E1 IBus command + Port-E2 M2
 AXI4 address/control pins (valid-gated, explicitly excluding `m2W.payload.data`!). -/
@@ -362,6 +364,7 @@ data!). -/
   env₁.bValid = env₂.bValid ∧
   (env₁.bValid = 1#1 → env₁.bId = env₂.bId)
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- **Public Hardware Microarchitectural Equivalence (`CorePubStateEq`):**
 Two live `(CoreWithRams, Bao1xBusEnvState)` states agree on all public microarchitectural
 control, PC, instruction, cache-tag, ICache-bank, and bus-FSM state while allowing ARBITRARILY
@@ -384,6 +387,7 @@ structure CorePubStateEq (s₁ : CoreBridge.CoreWithRams) (env₁ : Bao1xBusEnvS
   dcacheTagsEq  : s₁.2.dcacheTags = s₂.2.dcacheTags
   busEnvEq      : BusEnvPubEq env₁ env₂
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- Public microarchitectural equivalence lifted to 3-clock-domain `Core.VexCoreState`. -/
 structure VexPubStateEq (s₁ : CoreInv.CoreWithRams Core.VexCoreState.interp)
     (env₁ : Bao1xBusEnvState)
@@ -394,6 +398,7 @@ structure VexPubStateEq (s₁ : CoreInv.CoreWithRams Core.VexCoreState.interp)
   jtagTckPosEq  : qget(s₁.1 .jtagTckPos) = qget(s₂.1 .jtagTckPos)
   jtagTckNegEq  : qget(s₁.1 .jtagTckNeg) = qget(s₂.1 .jtagTckNeg)
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- Public microarchitectural equivalence lifted to whole-chip `Baochip1xState × ChipRams18`. -/
 structure ChipPubStateEq (s₁ : Baochip1xState.interp × ChipRams18) (env₁ : Bao1xBusEnvState)
     (s₂ : Baochip1xState.interp × ChipRams18) (env₂ : Bao1xBusEnvState) : Prop where
@@ -915,7 +920,6 @@ theorem dcacheWbComb_pubEq
     exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
       fun _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
 
-set_option maxHeartbeats 800000 in
 private theorem dcacheNext_ctrl_eval
     (rst exValid memValid memStuck wbValid wbStuck wbFire memCmdRdy memRspV memRspE : BitVec 1)
     (exReq : Lsu.LsuDcReq.interp)
@@ -958,8 +962,9 @@ private theorem dcacheNext_ctrl_eval
     c.loaderValidPrev = lv1 := by
   dsimp only [DataCache.dcacheNextMod, QCombModule.eval, DataCache.dcacheNextFn,
     DataCache.dcacheNextBody, CacheCommon.stepFlushCounter, CacheCommon.beatStep,
-    CacheCommon.beatLast, CacheCommon.victimStep, CacheCommon.dcacheCfg,
-    DataCache.DataCacheStateRec.ofQ, DataCache.DCacheCtrlRec.ofQ,
+    CacheCommon.beatLast, CacheCommon.victimStep, CacheCommon.dcacheCfg]
+  simp only [↓reduceIte]
+  dsimp only [DataCache.DataCacheStateRec.ofQ, DataCache.DCacheCtrlRec.ofQ,
     DataCache.DataCacheState, DataCache.DataCacheStateRec.qtype,
     DataCache.DCacheNextIn, DataCache.DCacheNextInRec.qtype,
     DataCache.DCacheNextOut, DataCache.DCacheNextOutRec.qtype,
@@ -974,8 +979,6 @@ private theorem dcacheNext_ctrl_eval
     QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
     QExpr.btrue, QExpr.bfalse, QType.default, QType.defaultStruct]
-  simp only [↓reduceIte]
-  dsimp only [QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QType.structGetAt]
   simp only [↓reduceIte, bv1_zero_and, show (0#1 != 0#1) = false by decide,
     Bool.false_eq_true]
   exact ⟨trivial, trivial, trivial, trivial, rfl, rfl, rfl, rfl,

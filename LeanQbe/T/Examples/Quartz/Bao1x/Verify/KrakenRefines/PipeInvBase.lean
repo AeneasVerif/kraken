@@ -127,6 +127,7 @@ theorem debugMooreQuiescent_of_debugAclkIdle (st : Debug.DebugAclkState.interp)
   rcases hIdle with ⟨_, _, _, ⟨hfsm, hinh⟩⟩
   exact ⟨hq.1, hfsm, hinh⟩
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- **Post-Flush Bare M-Mode Hardware Operating Invariant (`CoreBareMModeInv`):**
 100% Kraken-free operational invariant on `CoreBridge.CoreWithRams` bundling `coreInvConcrete`,
 `PipeAesCtrlMutex`, bare M-mode CSRs (`priv = M`, `satp.mode = 0`, `mie = sie = 0`), zero
@@ -166,6 +167,7 @@ structure CoreBareMModeInv (s : CoreBridge.CoreWithRams) : Prop where
                          qget((cpuICache s.1) .decode.mmu.tlb.exception) = 0#1 ∧
                          qget((cpuICache s.1) .decode.mmu.tlb.refilling) = 0#1
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- **Byte-Granular ICache Code Coherence (`ICacheCodeCoherent`):**
 Every valid ICache tag/bank 64-bit entry (outside any active refill slot), every filled beat of an
 active loader refill, and any valid decode latch hit over `[baseAddr, baseAddr + img.size)` agree
@@ -233,6 +235,7 @@ theorem icacheCodeCoherent_decodeWord_eq
   apply BitVec.eq_of_getLsbD_eq; intro j hj
   simp only [BitVec.getLsbD_append, BitVec.getLsbD_extractLsb']; grind
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- **Write-Through DCache & Write-Buffer Memory Coherence (`DCacheMemCoherent`):**
 Every valid cached M2 word (outside active refills), every already-filled word of an active M2
 refill, and every buffered write in `DbusAxi.{s2m, m2s}` agree with `mem` and target `M2`
@@ -270,6 +273,7 @@ structure DCacheMemCoherent (s : CoreBridge.CoreWithRams) (mem : PhysMem)
     axi.m2s.valid = 1#1 → axi.m2s.payload.wr = 1#1 →
     InM2Addr axi.m2s.payload.address ∧ (allStoresFullWord = true → axi.m2s.payload.mask = 0xF#4)
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- **Clean Empty-Pipeline Post-Flush Core Entry State (`Bao1xCleanCoreEntry`):** -/
 structure Bao1xCleanCoreEntry (img : ByteArray) (baseAddr : BitVec 32)
     (s : CoreBridge.CoreWithRams) (env : Bao1xBusEnvState) (pc0 : BitVec 32) : Prop where
@@ -295,6 +299,7 @@ structure Bao1xCleanCoreEntry (img : ByteArray) (baseAddr : BitVec 32)
   fetchPcEq      : (Fetch.FetchStateRec.ofQ (cpuFetch s.1)).pcReg = pc0
   codeMemHasImg  : PhysMemHasBytes env.codeMem baseAddr img
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- **Clean Entry State for 3-Clock-Domain `Core.qVexRiscvCore` (`Bao1xCleanVexEntry`):** -/
 structure Bao1xCleanVexEntry (img : ByteArray) (baseAddr : BitVec 32)
     (s : CoreInv.CoreWithRams Core.VexCoreState.interp) (env : Bao1xBusEnvState)
@@ -332,6 +337,7 @@ structure Bao1xCleanVexEntry (img : ByteArray) (baseAddr : BitVec 32)
    qget(_ad1.wr.state) = AdapterWrFsm.idle.toQ ∧ qget(_ad1.wr.sOut.bvalid) = 0#1 ∧
    qget(_ad1.wr.mAw.valid) = 0#1 ∧ qget(_ad1.wr.mW.valid) = 0#1)
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- **Clean Whole-Chip Entry State (`Bao1xCleanChipEntry`):**
 Lifts `Bao1xCleanVexEntry` to `Baochip1xState.interp × ChipRams18` (`11,548` FF + `18` SRAMs). -/
 structure Bao1xCleanChipEntry (img : ByteArray) (baseAddr : BitVec 32)
@@ -424,6 +430,7 @@ via `memResultMuxFn`, `mul3StageEval`, `divRun`, `lsuIsMisalignedMod`, `lsuLoadF
               else pc + 4#32) ∧
     mem' = mem
 
+set_option genSizeOf false in set_option genSizeOfSpec false in
 /-- Ghost entry tracking an in-flight instruction at `ex`, `mem`, or `wb`. -/
 structure StageGhostEntry where
   pc : BitVec 32
@@ -450,6 +457,7 @@ structure StageGhostEntry where
 @[expose] def StageGhostEntry.applyMem (e : StageGhostEntry) (mem : PhysMem) : PhysMem :=
   if e.isStore then mem.writeMasked32 (wordAlign32 e.storeAddr) e.storeData e.storeMask else mem
 
+set_option genSizeOf false in set_option genSizeOfSpec false in
 /-- Ghost-queue snapshot across `wb`, `mem`, `ex` anchored at `(archReg0, archMem0)`. -/
 structure PipeGhost where
   exG : Option StageGhostEntry
@@ -471,6 +479,7 @@ structure PipeGhost where
 @[expose] def PipeGhost.archMem3 (g : PipeGhost) : PhysMem :=
   g.exG.elim g.archMem2 (·.applyMem g.archMem2)
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- Hardware-to-ghost correspondence for an in-flight instruction at `WriteBack` (`wb`). -/
 structure WbStageSpec (s : CoreBridge.CoreWithRams) (env : Bao1xBusEnvState)
     (w : StageGhostEntry) (regs0 : Fin 32 → BitVec 32) (mem0 : PhysMem) : Prop where
@@ -520,6 +529,7 @@ structure WbStageSpec (s : CoreBridge.CoreWithRams) (env : Bao1xBusEnvState)
         (.const dc.stageB.waysHits) (.const dc.stageB.ways)).interp =
         mem0.readWord32 (wordAlign32 w.storeAddr))
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- Hardware-to-ghost correspondence for an in-flight instruction at `Memory` (`mem`). -/
 structure MemStageSpec (s : CoreBridge.CoreWithRams) (env : Bao1xBusEnvState)
     (m : StageGhostEntry) (regs1 : Fin 32 → BitVec 32) (mem1 : PhysMem) : Prop where
@@ -565,6 +575,7 @@ structure MemStageSpec (s : CoreBridge.CoreWithRams) (env : Bao1xBusEnvState)
     m.ctrl.isDiv = 1#1 → (MulDiv.DivRegsState.ofQ (cpuMulDiv s.1).1).divDone = 1#1 →
     (MulDiv.DivRegsState.ofQ (cpuMulDiv s.1).1).divResult = m.wbData
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- Hardware-to-ghost correspondence for `Execute` (`ex`), accounting for BTFN speculation. -/
 structure ExStageSpec (s : CoreBridge.CoreWithRams) (env : Bao1xBusEnvState)
     (e : StageGhostEntry) (regs2 : Fin 32 → BitVec 32) (mem2 : PhysMem)
@@ -586,6 +597,7 @@ structure ExStageSpec (s : CoreBridge.CoreWithRams) (env : Bao1xBusEnvState)
     e.isStore = (e.ctrl.memEn == 1#1 && e.ctrl.memWr == 1#1) ∧
     InstExecMatchesDatapath e.pc e.inst regs2 mem2 e.rd e.wbData e.nextPc (e.applyMem mem2)
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- Sequential PC-chain correspondence across `(wbG, memG, exG, decodePc)`. -/
 structure PipePcChainInv (s : CoreBridge.CoreWithRams) (g : PipeGhost) : Prop where
   wbToNext :
@@ -605,6 +617,7 @@ structure PipePcChainInv (s : CoreBridge.CoreWithRams) (g : PipeGhost) : Prop wh
         (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).mem.branchDo = 1#1) →
       (Fetch.DecompStateRec.ofQ (cpuDecomp s.1)).decodePc = btfnPredNextPc e.pc e.inst
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- Combined stage-trace specification across `wb`, `mem`, `ex`, and the PC chain. -/
 structure PipeStageSpec (s : CoreBridge.CoreWithRams) (env : Bao1xBusEnvState)
     (g : PipeGhost) : Prop where
@@ -622,6 +635,7 @@ structure PipeStageSpec (s : CoreBridge.CoreWithRams) (env : Bao1xBusEnvState)
   | some w, _, _ => w.pc | none, some m, _ => m.pc | none, none, some e => e.pc
   | none, none, none => (Fetch.DecompStateRec.ofQ (cpuDecomp s.1)).decodePc
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- **Full Pipeline Ghost-Queue Invariant (`PipeGhostInv`):** -/
 structure PipeGhostInv (img : ByteArray) (baseAddr : BitVec 32)
     (s : CoreBridge.CoreWithRams) (env : Bao1xBusEnvState) (g : PipeGhost) : Prop where

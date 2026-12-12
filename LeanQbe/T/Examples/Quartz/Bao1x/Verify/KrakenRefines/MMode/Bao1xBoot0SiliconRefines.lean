@@ -105,6 +105,7 @@ public section
 
 /-! ## 1. Whole-Chip ↔ Kraken Coupling, M1 Init & Drained M0 Pin Witness -/
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- **Whole-Chip `11,548`-FF `Baochip1xState` ↔ `Kraken.RISCV.MmioState 32` Coupling Relation
 (`Boot0ChipKrakenRel`):** couples GPRs, partial M2 memory + `Bao1xMmioMemLayout`, architectural PC,
 WARL-masked M-mode CSRs (`csrsAgree32`), interrupt quiescence (`NoActiveIrq`), external M0
@@ -199,6 +200,7 @@ decoupled `AW`/`W` commits). -/
   ∀ t < k, ValidRiscvM0WriteCmd (extTrace t)
     (pAxiCmdOfSiliconOut (siliconOutAt siliconStep a0 effIn t))
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- Trace-specific early-init witness coupling an end-state `(qK, busEnd, extEnd)` and drained M0
 pin trace `(inps, outs, k)` to an ISA `Boot0.EarlyInitComplete` state `stEnd` (ZERO universal
 quantifiers; `regsMatch` is NOT assumed here — Headlines 1–3 derive it directly from
@@ -217,6 +219,7 @@ structure Boot0EarlyInitPinWitness
   extDrained   : ExtPeriphsDrained extEnd
   noClobber    : M0NoClobberAfterInit extEnd.m0Log
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- Trace-specific stutter-and-commit coupling between a live `k`-cycle `QuartzBoot0ClosedRun`
 (with `SiliconFunctionalPins`) and a concrete `n`-step `Boot0Steps` ISA execution on the
 hardware-backed `extSocPeriphsMmioEnv`. Requires monotone `stepOfCycle`, full `Boot0ChipKrakenRel`
@@ -288,7 +291,7 @@ theorem Boot0QuartzTraceCoupled.relEnd
   obtain ⟨f, _, hk, _, hRel, _⟩ := hC.perCycleCoupling
   have h := hRel k (Nat.le_refl k); rwa [hk] at h
 
-theorem Boot0QuartzTraceCoupled.to_boot0Steps
+private theorem Boot0QuartzTraceCoupled.to_boot0Steps
     (hC : Boot0QuartzTraceCoupled q0 inputs ramTrace envTrace extTrace k
       tickToCycle extMipFn m1Read n stTrace) :
     Boot0.Boot0Steps (extSocPeriphsMmioEnv extTrace tickToCycle extMipFn m1Read) n
@@ -311,7 +314,7 @@ end CoupledAccessors
 Combines `Boot0ChipKrakenRel`, `Boot0.EarlyInitComplete`, `mtvec = BOOT0_MTVEC_ADDR`, and
 `Boot0M1InitRegisters` via `CoreCsrBridge.csrsAgree32_boot0_irq_enabled_startTrap` to establish
 all 5 blocks of `Boot0QuartzInitState qK` (including `IrqArray13` `aon.pending = 0#16`)! -/
-theorem earlyInit_to_boot0QuartzInitState
+private theorem earlyInit_to_boot0QuartzInitState
     {qK : Baochip1xState.interp} {busEnv : Bao1xBusEnvState} {ext : ExtSocPeriphsState}
     {stEnd : MmioState 32}
     (hRel : Boot0ChipKrakenRel qK busEnv ext stEnd)
@@ -459,7 +462,7 @@ Lifts `Boot0EarlyInitPinWitness` plus a derived `hRegsMatch` via
 `SocStepView.extHwInit_and_periphs_of_earlyInit` and `earlyInit_to_boot0QuartzInitState` into all
 4 hardware-init guarantees: `Boot0QuartzInitState`, `ExtHwInitOnPins`, `ExtSocPeriphsInitialized`,
 and `ExtPeriphsDrained`! -/
-theorem earlyInitPinWitness_to_init
+private theorem earlyInitPinWitness_to_init
     {qK : Baochip1xState.interp} {busEnd : Bao1xBusEnvState} {extEnd : ExtSocPeriphsState}
     {inps : Nat → Baochip1xSiliconWrapIn.interp} {outs : Nat → BitVec 2319}
     {k : Nat} {stEnd : MmioState 32}
@@ -1022,7 +1025,8 @@ def boot0ConcreteBusEnv : Bao1xBusEnvState :=
   Bao1xBusEnvState.init boot0ConcretePhysMem boot0ConcretePhysMem
 
 /-- Concrete `MmioState 32` at `0x6000_0000` with given `mmioLog`, `pc`, and `tick`. -/
-def mkConcreteMmioState (pc : BitVec 32) (log : List (MmioEvent 32)) (tk : Nat) : MmioState 32 where
+private def mkConcreteMmioState
+    (pc : BitVec 32) (log : List (MmioEvent 32)) (tk : Nat) : MmioState 32 where
   mach :=
     { data :=
         { regs := ({} : RegFile 32)
@@ -1042,7 +1046,7 @@ def mkConcreteMmioState (pc : BitVec 32) (log : List (MmioEvent 32)) (tk : Nat) 
   tick := tk
 
 /-- Concrete initial `MmioState 32` coupled to `boot0ConcreteInitQuartz` (`Boot0ChipKrakenRel`). -/
-def boot0ConcreteInitMmioState : MmioState 32 :=
+private def boot0ConcreteInitMmioState : MmioState 32 :=
   mkConcreteMmioState Boot0.PC_ENTRY_TRAMP0 [] 0
 
 private def boot0ConcreteIdleCrossbar : CrossbarState.qtype.interp :=

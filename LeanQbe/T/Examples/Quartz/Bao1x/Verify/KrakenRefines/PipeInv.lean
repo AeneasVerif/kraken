@@ -53,7 +53,7 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants Rv32IsaSpec CoreInv CoreB
      qget(_dcCpu.redo), qget(_dcCpu.wbHaltIt), qget(_dcCpu.wbAccessError),
      qget(_dcCpu.wbMmuException), qget(_dcCpu.wbUnalignedAccess), ())
 
-theorem stageRegsNext_ptwShare_zero_preserved
+private theorem stageRegsNext_ptwShare_zero_preserved
     (rst : BitVec 1) (st : StageRegs.PipeStagesState.interp)
     (arb : StageRegs.StageArbCtrl.interp) (dp : StageRegs.StageDatapathIn.interp)
     (hPtw0 : qget(st.ptwShare.mem) = 0#1 ∧ qget(st.ptwShare.wb) = 0#1)
@@ -74,8 +74,11 @@ theorem stageRegsNext_ptwShare_zero_preserved
     QBinop.interp, QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QType.default,
     QType.defaultStruct, QType.interp]; simp
 
+set_option genSizeOf false in
+set_option genSizeOfSpec false in
+set_option genInjectivity false in
 /-- Full O(N) DAG-preserving Wave 1–4 witness on live `Core.stepCpuAclk (st, inp)`. -/
-structure PipeStepViewAt (st : CpuAclkState.interp) (inp : CpuAclkIn.interp)
+private structure PipeStepViewAt (st : CpuAclkState.interp) (inp : CpuAclkIn.interp)
     (cpuN : CpuAclkState.interp) (coreO : VexCoreOut.interp) where
   axiOut       : DbusAxi.DbusAxiOut.interp
   dcWbValid    : BitVec 1
@@ -257,7 +260,7 @@ structure PipeStepViewAt (st : CpuAclkState.interp) (inp : CpuAclkIn.interp)
                     inp.2.2.2.2.1.2.2.2.2.1.2.2.2.2.2.1, inp.2.2.2.2.1.2.2.2.2.1.2.2.1,
                     inp.2.2.2.2.1.2.2.2.2.1.2.1, ())))
 
-abbrev PipeStepView (st : CpuAclkState.interp) (inp : CpuAclkIn.interp) :=
+private abbrev PipeStepView (st : CpuAclkState.interp) (inp : CpuAclkIn.interp) :=
   PipeStepViewAt st inp (cpuAclkStepFn st inp).1 (cpuAclkStepFn st inp).2
 
 private theorem fetchNext_s2Valid_of_s1OutRdy0
@@ -282,7 +285,7 @@ private theorem fetchNext_s2Valid_of_s1OutRdy0
   exact ((bv1_and_eq_one_iff _ _).mp hS2').2
 
 /-- **O(N) DAG-Preserving `Core.stepCpuAclk` Full Pipeline View (`stepCpuAclk_pipeView`):** -/
-theorem stepCpuAclk_pipeView (st : CpuAclkState.interp) (inp : CpuAclkIn.interp) :
+private theorem stepCpuAclk_pipeView (st : CpuAclkState.interp) (inp : CpuAclkIn.interp) :
     Nonempty (PipeStepView st inp) := by
   obtain ⟨v⟩ := CoreCpuStepView.stepCpuAclk_canonView st inp
   rcases v.hW1 with ⟨hAxiOut, hDcWbV, hDcComb, hCsrEarly, hCsrEIn, hMmuComb, hMmuLIn⟩
