@@ -442,20 +442,23 @@ theorem evalPatPureOp?_boolFalse {tm : TheoryModel} :
 theorem evalPatPureOp?_not {tm : TheoryModel} (d0 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .not [d0] =
       Option.bind (castDynVal? .bool d0) fun P => some ⟨.bool, ¬ P⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .bool d0 <;> rfl
 theorem evalPatPureOp?_and_pair {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .and [d0, d1] =
       Option.bind (castDynVal? .bool d0) fun P =>
       Option.bind (castDynVal? .bool d1) fun Q => some ⟨.bool, P ∧ Q⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .bool d0 <;> cases castDynVal? .bool d1 <;>
     simp only [foldLeft1_pair] <;> rfl
 theorem evalPatPureOp?_or_pair {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .or [d0, d1] =
       Option.bind (castDynVal? .bool d0) fun P =>
       Option.bind (castDynVal? .bool d1) fun Q => some ⟨.bool, P ∨ Q⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .bool d0 <;> cases castDynVal? .bool d1 <;>
     simp only [foldLeft1_pair] <;> rfl
 theorem evalPatPureOp?_xor_pair {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
@@ -463,20 +466,23 @@ theorem evalPatPureOp?_xor_pair {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.
       Option.bind (castDynVal? .bool d0) fun P =>
       Option.bind (castDynVal? .bool d1) fun Q =>
       some ⟨.bool, Ops.Core.smtXor P Q⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .bool d0 <;> cases castDynVal? .bool d1 <;>
     simp only [foldLeft1_pair] <;> rfl
 theorem evalPatPureOp?_implies {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .implies [d0, d1] =
       Option.bind (castDynVal? .bool d0) fun P =>
       Option.bind (castDynVal? .bool d1) fun Q => some ⟨.bool, P → Q⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .bool d0 <;> cases castDynVal? .bool d1 <;> rfl
 theorem evalPatPureOp?_eq_pair {tm : TheoryModel} {σ : SmtSort}
     (a : Value tm.R tm.U tm.D σ) (d1 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .eq [⟨σ, a⟩, d1] =
       Option.bind (castDynVal? σ d1) fun b => some ⟨.bool, a = b⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   rw [castDynVal?_same]
   dsimp only
   cases castDynVal? σ d1 <;> rfl
@@ -484,7 +490,8 @@ theorem evalPatPureOp?_distinct_pair {tm : TheoryModel} {σ : SmtSort}
     (a : Value tm.R tm.U tm.D σ) (d1 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .distinct [⟨σ, a⟩, d1] =
       Option.bind (castDynVal? σ d1) fun b => some ⟨.bool, Ops.Core.smtDistinct [a, b]⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   rw [castDynVal?_same]
   dsimp only
   cases castDynVal? σ d1 <;> rfl
@@ -501,152 +508,177 @@ theorem evalPatPureOp?_purify {tm : TheoryModel} {σ : SmtSort} (x : Value tm.R 
 theorem evalPatPureOp?_intNegOp {tm : TheoryModel} (d0 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .intNegOp [d0] =
       Option.bind (castDynVal? .int d0) fun a => some ⟨.int, -a⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .int d0 <;> rfl
 theorem evalPatPureOp?_intAbs {tm : TheoryModel} (d0 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .intAbs [d0] =
       Option.bind (castDynVal? .int d0) fun a => some ⟨.int, Ops.Ints.intAbs a⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .int d0 <;> rfl
 theorem evalPatPureOp?_intPow2 {tm : TheoryModel} (d0 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .intPow2 [d0] =
       Option.bind (castDynVal? .int d0) fun a => some ⟨.int, Ops.Ints.intPow2 a⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .int d0 <;> rfl
 theorem evalPatPureOp?_intLog2 {tm : TheoryModel} (d0 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .intLog2 [d0] =
       Option.bind (castDynVal? .int d0) fun a => some ⟨.int, Ops.Ints.intLog2 a⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .int d0 <;> rfl
 theorem evalPatPureOp?_intIsPow2 {tm : TheoryModel} (d0 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .intIsPow2 [d0] =
       Option.bind (castDynVal? .int d0) fun a => some ⟨.bool, Ops.Ints.intIsPow2 a⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .int d0 <;> rfl
 theorem evalPatPureOp?_intDivByZero {tm : TheoryModel} (d0 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .intDivByZero [d0] =
       Option.bind (castDynVal? .int d0) fun a => some ⟨.int, tm.divZ a⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .int d0 <;> rfl
 theorem evalPatPureOp?_modByZero {tm : TheoryModel} (d0 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .modByZero [d0] =
       Option.bind (castDynVal? .int d0) fun a => some ⟨.int, tm.modZ a⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .int d0 <;> rfl
 theorem evalPatPureOp?_intAdd_pair {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .intAdd [d0, d1] =
       Option.bind (castDynVal? .int d0) fun a =>
       Option.bind (castDynVal? .int d1) fun b => some ⟨.int, a + b⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .int d0 <;> cases castDynVal? .int d1 <;>
     simp only [foldLeft1_pair] <;> rfl
 theorem evalPatPureOp?_intMul_pair {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .intMul [d0, d1] =
       Option.bind (castDynVal? .int d0) fun a =>
       Option.bind (castDynVal? .int d1) fun b => some ⟨.int, a * b⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .int d0 <;> cases castDynVal? .int d1 <;>
     simp only [foldLeft1_pair] <;> rfl
 theorem evalPatPureOp?_intSub {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .intSub [d0, d1] =
       Option.bind (castDynVal? .int d0) fun a =>
       Option.bind (castDynVal? .int d1) fun b => some ⟨.int, a - b⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .int d0 <;> cases castDynVal? .int d1 <;> rfl
 theorem evalPatPureOp?_intDiv {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .intDiv [d0, d1] =
       Option.bind (castDynVal? .int d0) fun a =>
       Option.bind (castDynVal? .int d1) fun b =>
       some ⟨.int, if b = 0 then tm.divZ a else Int.ediv a b⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .int d0 <;> cases castDynVal? .int d1 <;> rfl
 theorem evalPatPureOp?_intMod {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .intMod [d0, d1] =
       Option.bind (castDynVal? .int d0) fun a =>
       Option.bind (castDynVal? .int d1) fun b =>
       some ⟨.int, if b = 0 then tm.modZ a else Int.emod a b⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .int d0 <;> cases castDynVal? .int d1 <;> rfl
 theorem evalPatPureOp?_intDivTotal {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .intDivTotal [d0, d1] =
       Option.bind (castDynVal? .int d0) fun a =>
       Option.bind (castDynVal? .int d1) fun b =>
       some ⟨.int, Ops.Ints.intDivTotal a b⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .int d0 <;> cases castDynVal? .int d1 <;> rfl
 theorem evalPatPureOp?_intModTotal {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .intModTotal [d0, d1] =
       Option.bind (castDynVal? .int d0) fun a =>
       Option.bind (castDynVal? .int d1) fun b =>
       some ⟨.int, Ops.Ints.intModTotal a b⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .int d0 <;> cases castDynVal? .int d1 <;> rfl
 theorem evalPatPureOp?_intLe {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .intLe [d0, d1] =
       Option.bind (castDynVal? .int d0) fun a =>
       Option.bind (castDynVal? .int d1) fun b => some ⟨.bool, a ≤ b⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .int d0 <;> cases castDynVal? .int d1 <;> rfl
 theorem evalPatPureOp?_intLt {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .intLt [d0, d1] =
       Option.bind (castDynVal? .int d0) fun a =>
       Option.bind (castDynVal? .int d1) fun b => some ⟨.bool, a < b⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .int d0 <;> cases castDynVal? .int d1 <;> rfl
 theorem evalPatPureOp?_intGe {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .intGe [d0, d1] =
       Option.bind (castDynVal? .int d0) fun a =>
       Option.bind (castDynVal? .int d1) fun b => some ⟨.bool, b ≤ a⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .int d0 <;> cases castDynVal? .int d1 <;> rfl
 theorem evalPatPureOp?_intGt {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .intGt [d0, d1] =
       Option.bind (castDynVal? .int d0) fun a =>
       Option.bind (castDynVal? .int d1) fun b => some ⟨.bool, b < a⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .int d0 <;> cases castDynVal? .int d1 <;> rfl
 
 theorem evalPatPureOp?_toReal {tm : TheoryModel} (d0 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .toReal [d0] =
       Option.bind (castDynVal? .int d0) fun a =>
       letI : RealField tm.R := tm.realField; some ⟨.real, RealField.ofInt a⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .int d0 <;> rfl
 theorem evalPatPureOp?_toInt {tm : TheoryModel} (d0 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .toInt [d0] =
       Option.bind (castDynVal? .real d0) fun x =>
       letI : RealField tm.R := tm.realField; some ⟨.int, RealField.floor x⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .real d0 <;> rfl
 theorem evalPatPureOp?_isInt {tm : TheoryModel} (d0 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .isInt [d0] =
       Option.bind (castDynVal? .real d0) fun x =>
       letI : RealField tm.R := tm.realField; some ⟨.bool, RealField.isInt x⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .real d0 <;> rfl
 theorem evalPatPureOp?_realNegOp {tm : TheoryModel} (d0 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .realNegOp [d0] =
       Option.bind (castDynVal? .real d0) fun x =>
       letI : RealField tm.R := tm.realField; some ⟨.real, -x⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .real d0 <;> rfl
 theorem evalPatPureOp?_realAbs {tm : TheoryModel} (d0 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .realAbs [d0] =
       Option.bind (castDynVal? .real d0) fun x =>
       letI : RealField tm.R := tm.realField; some ⟨.real, Ops.Reals.realAbs x⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .real d0 <;> rfl
 theorem evalPatPureOp?_realDivByZero {tm : TheoryModel} (d0 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .realDivByZero [d0] =
       Option.bind (castDynVal? .real d0) fun x => some ⟨.real, tm.divR x⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .real d0 <;> rfl
 theorem evalPatPureOp?_realAdd_pair {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .realAdd [d0, d1] =
       Option.bind (castDynVal? .real d0) fun x =>
       Option.bind (castDynVal? .real d1) fun y =>
       letI : RealField tm.R := tm.realField; some ⟨.real, x + y⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .real d0 <;> cases castDynVal? .real d1 <;>
     simp only [foldLeft1_pair] <;> rfl
 theorem evalPatPureOp?_realMul_pair {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
@@ -654,7 +686,8 @@ theorem evalPatPureOp?_realMul_pair {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U
       Option.bind (castDynVal? .real d0) fun x =>
       Option.bind (castDynVal? .real d1) fun y =>
       letI : RealField tm.R := tm.realField; some ⟨.real, x * y⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .real d0 <;> cases castDynVal? .real d1 <;>
     simp only [foldLeft1_pair] <;> rfl
 theorem evalPatPureOp?_realSub {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
@@ -662,7 +695,8 @@ theorem evalPatPureOp?_realSub {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D
       Option.bind (castDynVal? .real d0) fun x =>
       Option.bind (castDynVal? .real d1) fun y =>
       letI : RealField tm.R := tm.realField; some ⟨.real, x - y⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .real d0 <;> cases castDynVal? .real d1 <;> rfl
 theorem evalPatPureOp?_realDiv {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .realDiv [d0, d1] =
@@ -670,42 +704,48 @@ theorem evalPatPureOp?_realDiv {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D
       Option.bind (castDynVal? .real d1) fun y =>
       letI : RealField tm.R := tm.realField
       some ⟨.real, @ite tm.R (y = 0) (Classical.propDecidable _) (tm.divR x) (x / y)⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .real d0 <;> cases castDynVal? .real d1 <;> rfl
 theorem evalPatPureOp?_realDivTotal {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .realDivTotal [d0, d1] =
       Option.bind (castDynVal? .real d0) fun x =>
       Option.bind (castDynVal? .real d1) fun y =>
       letI : RealField tm.R := tm.realField; some ⟨.real, x / y⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .real d0 <;> cases castDynVal? .real d1 <;> rfl
 theorem evalPatPureOp?_realLe {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .realLe [d0, d1] =
       Option.bind (castDynVal? .real d0) fun x =>
       Option.bind (castDynVal? .real d1) fun y =>
       letI : RealField tm.R := tm.realField; some ⟨.bool, x ≤ y⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .real d0 <;> cases castDynVal? .real d1 <;> rfl
 theorem evalPatPureOp?_realLt {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .realLt [d0, d1] =
       Option.bind (castDynVal? .real d0) fun x =>
       Option.bind (castDynVal? .real d1) fun y =>
       letI : RealField tm.R := tm.realField; some ⟨.bool, x < y⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .real d0 <;> cases castDynVal? .real d1 <;> rfl
 theorem evalPatPureOp?_realGe {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .realGe [d0, d1] =
       Option.bind (castDynVal? .real d0) fun x =>
       Option.bind (castDynVal? .real d1) fun y =>
       letI : RealField tm.R := tm.realField; some ⟨.bool, y ≤ x⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .real d0 <;> cases castDynVal? .real d1 <;> rfl
 theorem evalPatPureOp?_realGt {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .realGt [d0, d1] =
       Option.bind (castDynVal? .real d0) fun x =>
       Option.bind (castDynVal? .real d1) fun y =>
       letI : RealField tm.R := tm.realField; some ⟨.bool, y < x⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind]
   cases castDynVal? .real d0 <;> cases castDynVal? .real d1 <;> rfl
 
 theorem evalPatPureOp?_bvneg {tm : TheoryModel} (d0 : DynVal tm.R tm.U tm.D) :
@@ -718,35 +758,40 @@ theorem evalPatPureOp?_bvand_pair {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U t
     evalPatPureOp? tm .bvand [d0, d1] = bvBinApp Ops.Bv.bvand d0 d1 := by
   rcases d0 with ⟨σ, x⟩
   cases σ <;> try rfl
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind, bvBinApp]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind, bvBinApp]
   rw [castDynVal?_same]; dsimp only
   cases castDynVal? (.bv _) d1 <;> simp only [foldLeft1_pair] <;> rfl
 theorem evalPatPureOp?_bvor_pair {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .bvor [d0, d1] = bvBinApp Ops.Bv.bvor d0 d1 := by
   rcases d0 with ⟨σ, x⟩
   cases σ <;> try rfl
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind, bvBinApp]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind, bvBinApp]
   rw [castDynVal?_same]; dsimp only
   cases castDynVal? (.bv _) d1 <;> simp only [foldLeft1_pair] <;> rfl
 theorem evalPatPureOp?_bvxor_pair {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .bvxor [d0, d1] = bvBinApp Ops.Bv.bvxor d0 d1 := by
   rcases d0 with ⟨σ, x⟩
   cases σ <;> try rfl
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind, bvBinApp]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind, bvBinApp]
   rw [castDynVal?_same]; dsimp only
   cases castDynVal? (.bv _) d1 <;> simp only [foldLeft1_pair] <;> rfl
 theorem evalPatPureOp?_bvadd_pair {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .bvadd [d0, d1] = bvBinApp Ops.Bv.bvadd d0 d1 := by
   rcases d0 with ⟨σ, x⟩
   cases σ <;> try rfl
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind, bvBinApp]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind, bvBinApp]
   rw [castDynVal?_same]; dsimp only
   cases castDynVal? (.bv _) d1 <;> simp only [foldLeft1_pair] <;> rfl
 theorem evalPatPureOp?_bvmul_pair {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
     evalPatPureOp? tm .bvmul [d0, d1] = bvBinApp Ops.Bv.bvmul d0 d1 := by
   rcases d0 with ⟨σ, x⟩
   cases σ <;> try rfl
-  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind, bvBinApp]
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?, castDynList?, Bind.bind,
+    Option.bind, bvBinApp]
   rw [castDynVal?_same]; dsimp only
   cases castDynVal? (.bv _) d1 <;> simp only [foldLeft1_pair] <;> rfl
 theorem evalPatPureOp?_bvsub {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :

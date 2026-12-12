@@ -49,6 +49,7 @@ and generic rule steps), preserving `RawStepLoopInv`.
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
 
@@ -515,20 +516,13 @@ private theorem nonctrl_step_props {s : StepRec} {sh : CpcStepHdr} {stepOp : Ste
   rw [bv64_add_toNat (by rw [hp1, bv32_setWidth64_toNat, hnArgEq]; omega),
     hp1, bv32_setWidth64_toNat, hnArgEq]
 
-local macro "step_prob_hdr6" ph:ident hm:term : tactic =>
-  `(tactic| first
-    | refine wp_load_hdr64_u32 8 $hm (congrArg (_ + ·) rfl)
-        (CpcProbHdr.toBytes_length $ph) (by decide) (CpcProbHdr.slice_n_sorts $ph) ?_
-    | refine wp_load_hdr64_u32 12 $hm (congrArg (_ + ·) rfl)
-        (CpcProbHdr.toBytes_length $ph) (by decide) (CpcProbHdr.slice_n_syms $ph) ?_
-    | refine wp_load_hdr64_u32 16 $hm (congrArg (_ + ·) rfl)
-        (CpcProbHdr.toBytes_length $ph) (by decide) (CpcProbHdr.slice_n_nodes $ph) ?_
-    | refine wp_load_hdr64_u32 20 $hm (congrArg (_ + ·) rfl)
-        (CpcProbHdr.toBytes_length $ph) (by decide) (CpcProbHdr.slice_n_pool $ph) ?_
-    | refine wp_load_hdr64_u32 24 $hm (congrArg (_ + ·) rfl)
-        (CpcProbHdr.toBytes_length $ph) (by decide) (CpcProbHdr.slice_n_lit $ph) ?_
-    | refine wp_load_hdr64_u32 28 $hm (congrArg (_ + ·) rfl)
-        (CpcProbHdr.toBytes_length $ph) (by decide) (CpcProbHdr.slice_n_asserts $ph) ?_)
+private theorem ld_ph_off {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {base : BitVec 64} {ph : CpcProbHdr} {R : Mem 64 → Prop} {a : Arg Val i64} (off : Nat)
+    {v : BitVec 32} {k : Val i32 → Expr Val Cont rs} (hm : (bytes base ph.toBytes ⋆ R) m)
+    (hs : (ph.toBytes.drop off).take 4 = Int.toBytes 4 v.toInt) (hk : wp Γ Q X (k v) m)
+    (ha : a.val = base + BitVec.ofNat 64 off := by rfl) (hb : off + 4 ≤ 64 := by decide) :
+    wp Γ Q X (.load i32 a k) m :=
+  wp_load_hdr64_u32 off hm ha ph.toBytes_length hb hs hk
 
 private theorem wp_one_step_slot_table_branch {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     (hRd32 : Γ.Has "cpc_rd_u32" cpcRdU32Spec)
@@ -1001,7 +995,13 @@ public theorem cpc_validate_one_step_wp (Γ : Env)
   -- 5. Load `st->in0_ptr` and 6 `probHdrAt in0` words (`assert_off` & `lemma_off`)
   try c0_hstraight
   refine wp_load_state_0 hmSt rfl ?_; try c0_hstraight; rw [hstIn0]
-  iterate 6 ((try c0_hstraight); step_prob_hdr6 ph hmPh)
+  iterate 6 (
+    (try c0_hstraight)
+    (first
+      | refine ld_ph_off 8 hmPh ph.slice_n_sorts ?_ | refine ld_ph_off 12 hmPh ph.slice_n_syms ?_
+      | refine ld_ph_off 16 hmPh ph.slice_n_nodes ?_ | refine ld_ph_off 20 hmPh ph.slice_n_pool ?_
+      | refine ld_ph_off 24 hmPh ph.slice_n_lit ?_
+      | refine ld_ph_off 28 hmPh ph.slice_n_asserts ?_))
   c0_hstraight
   rcases prob_assert_lemma_off_bv hpf hpHdr with
     ⟨hassertOffBv, hlemmaOffBv, hassMod4, hlemMod4, hassBnd, hlemBnd⟩

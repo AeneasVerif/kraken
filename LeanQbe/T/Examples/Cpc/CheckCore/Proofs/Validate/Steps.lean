@@ -63,19 +63,36 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Src LeanQbe.T.Examples.Cpc.CheckCore.Src.V
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
 open LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 open scoped LeanQbe.T.FC
-
-local macro "step_cert_hdr5" ch:ident hm:term : tactic =>
-  `(tactic| first
-    | refine wp_load_hdr64_u32 8 $hm (congrArg (_ + ·) rfl)
-        (CpcCertHdr.toBytes_length $ch) (by decide) (CpcCertHdr.slice_n_sorts_x $ch) ?_
-    | refine wp_load_hdr64_u32 12 $hm (congrArg (_ + ·) rfl)
-        (CpcCertHdr.toBytes_length $ch) (by decide) (CpcCertHdr.slice_n_syms_x $ch) ?_
-    | refine wp_load_hdr64_u32 16 $hm (congrArg (_ + ·) rfl)
-        (CpcCertHdr.toBytes_length $ch) (by decide) (CpcCertHdr.slice_n_nodes_x $ch) ?_
-    | refine wp_load_hdr64_u32 20 $hm (congrArg (_ + ·) rfl)
-        (CpcCertHdr.toBytes_length $ch) (by decide) (CpcCertHdr.slice_n_pool_x $ch) ?_
-    | refine wp_load_hdr64_u32 24 $hm (congrArg (_ + ·) rfl)
-        (CpcCertHdr.toBytes_length $ch) (by decide) (CpcCertHdr.slice_n_lit_x $ch) ?_)
+private theorem ld_ch_8 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {base : BitVec 64} (ch : CpcCertHdr) {R : Mem 64 → Prop}
+    {a : Arg Val i64} {k : Val i32 → Expr Val Cont rs} (hm : (bytes base ch.toBytes ⋆ R) m)
+    (hk : wp Γ Q X (k ch.n_sorts_x) m) (ha : a.val = base + 8#64 := by rfl) :
+    wp Γ Q X (.load i32 a k) m :=
+  wp_load_hdr64_u32 8 hm ha ch.toBytes_length (by decide) ch.slice_n_sorts_x hk
+private theorem ld_ch_12 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {base : BitVec 64} (ch : CpcCertHdr) {R : Mem 64 → Prop}
+    {a : Arg Val i64} {k : Val i32 → Expr Val Cont rs} (hm : (bytes base ch.toBytes ⋆ R) m)
+    (hk : wp Γ Q X (k ch.n_syms_x) m) (ha : a.val = base + 12#64 := by rfl) :
+    wp Γ Q X (.load i32 a k) m :=
+  wp_load_hdr64_u32 12 hm ha ch.toBytes_length (by decide) ch.slice_n_syms_x hk
+private theorem ld_ch_16 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {base : BitVec 64} (ch : CpcCertHdr) {R : Mem 64 → Prop}
+    {a : Arg Val i64} {k : Val i32 → Expr Val Cont rs} (hm : (bytes base ch.toBytes ⋆ R) m)
+    (hk : wp Γ Q X (k ch.n_nodes_x) m) (ha : a.val = base + 16#64 := by rfl) :
+    wp Γ Q X (.load i32 a k) m :=
+  wp_load_hdr64_u32 16 hm ha ch.toBytes_length (by decide) ch.slice_n_nodes_x hk
+private theorem ld_ch_20 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {base : BitVec 64} (ch : CpcCertHdr) {R : Mem 64 → Prop}
+    {a : Arg Val i64} {k : Val i32 → Expr Val Cont rs} (hm : (bytes base ch.toBytes ⋆ R) m)
+    (hk : wp Γ Q X (k ch.n_pool_x) m) (ha : a.val = base + 20#64 := by rfl) :
+    wp Γ Q X (.load i32 a k) m :=
+  wp_load_hdr64_u32 20 hm ha ch.toBytes_length (by decide) ch.slice_n_pool_x hk
+private theorem ld_ch_24 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {base : BitVec 64} (ch : CpcCertHdr) {R : Mem 64 → Prop}
+    {a : Arg Val i64} {k : Val i32 → Expr Val Cont rs} (hm : (bytes base ch.toBytes ⋆ R) m)
+    (hk : wp Γ Q X (k ch.n_lit_x) m) (ha : a.val = base + 24#64 := by rfl) :
+    wp Γ Q X (.load i32 a k) m :=
+  wp_load_hdr64_u32 24 hm ha ch.toBytes_length (by decide) ch.slice_n_lit_x hk
 
 private theorem unpack_workReady_mem
     {in0Ptr in0Len certPtr certLen workPtr workLen : BitVec 64}
@@ -192,12 +209,16 @@ public theorem cpc_validate_steps_wp (Γ : Env)
   refine wp_load_state_u64 16 hmSt0 (congrArg (_ + ·) rfl) (by decide)
     ws0.state.slice_cert_ptr ?_
   try c0_hstraight; rw [hst0Cert]
-  iterate 4 ((try c0_hstraight); step_cert_hdr5 ch hmCh)
+  iterate 4 (
+    (try c0_hstraight)
+    first | refine ld_ch_8 ch hmCh ?_ | refine ld_ch_12 ch hmCh ?_ |
+      refine ld_ch_16 ch hmCh ?_ | refine ld_ch_20 ch hmCh ?_ | refine ld_ch_24 ch hmCh ?_)
   try c0_hstraight
   refine wp_load_state_u64 16 hmSt0 (congrArg (_ + ·) rfl) (by decide)
     ws0.state.slice_cert_ptr ?_
   try c0_hstraight; rw [hst0Cert]
-  step_cert_hdr5 ch hmCh
+  first | refine ld_ch_8 ch hmCh ?_ | refine ld_ch_12 ch hmCh ?_ |
+    refine ld_ch_16 ch hmCh ?_ | refine ld_ch_20 ch hmCh ?_ | refine ld_ch_24 ch hmCh ?_
   c0_hstraight
   dsimp only [Val, i64, i32]
   simp only [show (OfNat.ofNat 7 : BitVec 64) = 7#64 from rfl,
@@ -275,7 +296,7 @@ public theorem cpc_validate_steps_wp (Γ : Env)
         have hdropNil : c.steps.toList.drop stepIdx.toNat = [] :=
           List.drop_eq_nil_of_le (by simp [hcStepsProps.1, hstepEq])
         rw [hdropNil, hcd0, show (0#32 : BitVec 32).toNat = 0 from rfl]
-        simp [decodeRawScopes, validateCertStepsLoop]
+        rfl
       try c0_hstraight
       refine wp_load_state_u64 48 hmStL (congrArg (_ + ·) rfl) (by decide)
         ws.state.slice_fact_off ?_; try c0_hstraight
@@ -310,7 +331,7 @@ public theorem cpc_validate_steps_wp (Γ : Env)
       have hmWsFin : (CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) wsFin ⋆
           (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ R)) mCl :=
         SetLens.unfocus1_set_mem (L := L) (i := .fact)
-          (by simp [L, cpcWorkSchema, Ws.Schema.toSetLens])
+          (by dsimp only [L, cpcWorkSchema, Ws.Schema.toSetLens]; decide)
           (clearFactsRange ws.fact 0 c.header.nSteps.toNat) hmCl
       c0_hfast_nogrp_nobound
       apply hQ 1#64 mCl (Or.inr rfl) (fun h => absurd h (by decide))

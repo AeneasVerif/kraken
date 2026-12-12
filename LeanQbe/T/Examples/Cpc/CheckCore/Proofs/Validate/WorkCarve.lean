@@ -62,8 +62,7 @@ open scoped LeanQbe.T.FC
 
 /-! ## 1. `O(1)` `bytes`-Slice Load & Store Steppers for Wide Records (`64B` / `128B`) -/
 public theorem wp_jnz_split' {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Arg Val .bool} {e1 e2 : Expr Val Cont rs}
-    (ht : c.val = true → wp Γ Q X e1 m)
+    {c : Arg Val .bool} {e1 e2 : Expr Val Cont rs} (ht : c.val = true → wp Γ Q X e1 m)
     (hf : c.val = false → wp Γ Q X e2 m) :
     wp Γ Q X (.jnz c e1 e2) m := by
   rw [wp_jnz]; exact ⟨ht, hf⟩
@@ -72,8 +71,7 @@ public theorem wp_load_bytes_zero {rs : List Ty} {Γ : Env} {Q : Post rs} {X : X
     {a : Arg Val i64} {v : BitVec n} {k : Val (.bits n) → Expr Val Cont rs}
     (htb : (Ty.bits n).bytes = b) (hbLe : b ≤ 2 ^ 64)
     (hm : (bytes base bs ⋆ R) m) (ha : a.val = base)
-    (hlen : b ≤ bs.length) (hfit : bs.length ≤ 2 ^ 64)
-    (hslice : bs.take b = Int.toBytes b v.toInt)
+    (hlen : b ≤ bs.length) (hfit : bs.length ≤ 2 ^ 64) (hslice : bs.take b = Int.toBytes b v.toInt)
     (hk : wp Γ Q X (k v) m) :
     wp Γ Q X (.load (.bits n) a k) m := by
   have hm1 := hm
@@ -88,8 +86,7 @@ public theorem wp_load_bytes_off {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XP
     (htb : (Ty.bits n).bytes = b) (hbLe : b ≤ 2 ^ 64)
     (hm : (bytes base bs ⋆ R) m) (ha : a.val = base + BitVec.ofNat 64 off)
     (hlen : off + b ≤ bs.length) (hfit : bs.length ≤ 2 ^ 64)
-    (hslice : (bs.drop off).take b = Int.toBytes b v.toInt)
-    (hk : wp Γ Q X (k v) m) :
+    (hslice : (bs.drop off).take b = Int.toBytes b v.toInt) (hk : wp Γ Q X (k v) m) :
     wp Γ Q X (.load (.bits n) a k) m := by
   have hm1 := hm
   rw [bytes_slice base bs off b hlen hfit, hslice, ← htb, sep_assoc] at hm1
@@ -258,8 +255,7 @@ public theorem zeroU32Prefix_take (xs : List (BitVec 32)) {k : Nat} (hk : k ≤ 
 
 public theorem region_carve_cpcWork {workPtr : BitVec 64} {workLen : Nat}
     {nProbNodes : Nat} {ch : CertHeader} {R : Mem 64 → Prop} {m : Mem 64}
-    (hn : nProbNodes + ch.nNodesX.toNat < 2 ^ 32)
-    (hfit : workPtr.toNat + workLen < 2 ^ 64)
+    (hn : nProbNodes + ch.nNodesX.toNat < 2 ^ 32) (hfit : workPtr.toNat + workLen < 2 ^ 64)
     (hlen : (computeWorkLayout nProbNodes ch).totalBytes ≤ workLen)
     (hm : (region workPtr workLen ⋆ R) m) :
     let wl := computeWorkLayout nProbNodes ch
@@ -313,8 +309,7 @@ public theorem region_carve_cpcWork {workPtr : BitVec 64} {workLen : Nat}
 
 public theorem cpcWork_collapse_region {workPtr : BitVec 64} {workLen : Nat}
     {nProbNodes : Nat} {ch : CertHeader} {ws : CpcWork} {R : Mem 64 → Prop} {m : Mem 64}
-    (hn : nProbNodes + ch.nNodesX.toNat < 2 ^ 32)
-    (hfit : workPtr.toNat + workLen < 2 ^ 64)
+    (hn : nProbNodes + ch.nNodesX.toNat < 2 ^ 32) (hfit : workPtr.toNat + workLen < 2 ^ 64)
     (hlen : (computeWorkLayout nProbNodes ch).totalBytes ≤ workLen)
     (hfact : ws.fact.length = cpcFactCap (computeWorkLayout nProbNodes ch))
     (hscope : ws.scope.length = 2 * ch.maxDepth.toNat)
@@ -501,67 +496,202 @@ public theorem rawValidStepOpc_eq_isSome (u : UInt16) :
     rw [hrawF, stepOp_ofUInt16?_none_of_ge_256 (Nat.le_of_not_lt hlt)]
     rfl
 
-local macro "step_opc_range" opc:ident hV:ident lo:num hi:num hnot:ident : tactic =>
-  `(tactic| (
-      try c0_hstraight
-      refine wp_join_same (ts := []) (fun () => ¬ ($lo ≤ ($opc).toNat ∧ ($opc).toNat ≤ $hi))
-        (fun _ () $hnot => ?_) (fun _ hJ => by
-          c0_hfast_nogrp_nobound
-          all_goals first | (apply $hV; bv_omega) | (apply hJ (); bv_omega))))
+private theorem opc_ule_t {a b : BitVec 32} (h : a.ule b = true) : a.toNat ≤ b.toNat := by
+  simpa [BitVec.ule] using h
+
+private theorem opc_ule_f {a b : BitVec 32} (h : a.ule b = false) : b.toNat < a.toNat := by
+  simpa [BitVec.ule] using h
 
 public theorem cpc_valid_step_opc_wp (Γ : Env) :
     ∀ xs m Q X, cpcValidStepOpcSpec xs m Q X → Func.wp Γ cpc_valid_step_opc_body xs m Q X := by
   rintro ⟨opc, ⟨⟩⟩ m Q X hQ
   dsimp only [cpcValidStepOpcSpec] at hQ
   unfold Func.wp cpc_valid_step_opc_body
-  have h1 : rawValidStepOpc opc.toNat = true →
-      Q (1#64, ()) m := fun h => by simpa [h] using hQ
-  have h0 : rawValidStepOpc opc.toNat = false →
-      Q (0#64, ()) m := fun h => by simpa [h] using hQ
-  have hValidOf (h :
-      (0x0001 ≤ opc.toNat ∧ opc.toNat ≤ 0x0004) ∨
-      (0x0010 ≤ opc.toNat ∧ opc.toNat ≤ 0x001A) ∨
-      (0x0020 ≤ opc.toNat ∧ opc.toNat ≤ 0x003C) ∨
-      (0x0040 ≤ opc.toNat ∧ opc.toNat ≤ 0x0054) ∨
-      (0x0060 ≤ opc.toNat ∧ opc.toNat ≤ 0x0064) ∨
-      (0x0070 ≤ opc.toNat ∧ opc.toNat ≤ 0x0073) ∨
-      (0x0080 ≤ opc.toNat ∧ opc.toNat ≤ 0x0088) ∨
-      (0x0090 ≤ opc.toNat ∧ opc.toNat ≤ 0x0099) ∨
-      (0x00A0 ≤ opc.toNat ∧ opc.toNat ≤ 0x00AC) ∨
-      (0x00B0 ≤ opc.toNat ∧ opc.toNat ≤ 0x00B3) ∨
-      (0x00C0 ≤ opc.toNat ∧ opc.toNat ≤ 0x00CE) ∨
-      (0x00D0 ≤ opc.toNat ∧ opc.toNat ≤ 0x00D9) ∨
+  have h1 : rawValidStepOpc opc.toNat = true → Q (1#64, ()) m := fun h => by simpa [h] using hQ
+  have h0 : rawValidStepOpc opc.toNat = false → Q (0#64, ()) m := fun h => by simpa [h] using hQ
+  have hV (h :
+      (0x0001 ≤ opc.toNat ∧ opc.toNat ≤ 0x0004) ∨ (0x0010 ≤ opc.toNat ∧ opc.toNat ≤ 0x001A) ∨
+      (0x0020 ≤ opc.toNat ∧ opc.toNat ≤ 0x003C) ∨ (0x0040 ≤ opc.toNat ∧ opc.toNat ≤ 0x0054) ∨
+      (0x0060 ≤ opc.toNat ∧ opc.toNat ≤ 0x0064) ∨ (0x0070 ≤ opc.toNat ∧ opc.toNat ≤ 0x0073) ∨
+      (0x0080 ≤ opc.toNat ∧ opc.toNat ≤ 0x0088) ∨ (0x0090 ≤ opc.toNat ∧ opc.toNat ≤ 0x0099) ∨
+      (0x00A0 ≤ opc.toNat ∧ opc.toNat ≤ 0x00AC) ∨ (0x00B0 ≤ opc.toNat ∧ opc.toNat ≤ 0x00B3) ∨
+      (0x00C0 ≤ opc.toNat ∧ opc.toNat ≤ 0x00CE) ∨ (0x00D0 ≤ opc.toNat ∧ opc.toNat ≤ 0x00D9) ∨
       (0x00E0 ≤ opc.toNat ∧ opc.toNat ≤ 0x00E9)) : Q (1#64, ()) m := by
     apply h1; unfold rawValidStepOpc
-    simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq]
-    omega
-  step_opc_range opc hValidOf 0x0001 0x0004 hnot1
-  step_opc_range opc hValidOf 0x0010 0x001A hnot2
-  step_opc_range opc hValidOf 0x0020 0x003C hnot3
-  step_opc_range opc hValidOf 0x0040 0x0054 hnot4
-  step_opc_range opc hValidOf 0x0060 0x0064 hnot5
-  step_opc_range opc hValidOf 0x0070 0x0073 hnot6
-  step_opc_range opc hValidOf 0x0080 0x0088 hnot7
-  step_opc_range opc hValidOf 0x0090 0x0099 hnot8
-  step_opc_range opc hValidOf 0x00A0 0x00AC hnot9
-  step_opc_range opc hValidOf 0x00B0 0x00B3 hnot10
-  step_opc_range opc hValidOf 0x00C0 0x00CE hnot11
-  step_opc_range opc hValidOf 0x00D0 0x00D9 hnot12
+    simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq]; omega
   try c0_hstraight
-  c0_hfast_nobound
-  all_goals first
-    | (apply hValidOf; bv_omega)
-    | (apply h0; unfold rawValidStepOpc;
-       simp only [Bool.or_eq_false_iff, Bool.and_eq_false_iff, decide_eq_false_iff_not];
-       bv_omega)
+  refine wp_join_same (ts := []) (fun () => ¬ (0x0001 ≤ opc.toNat ∧ opc.toNat ≤ 0x0004))
+    (fun _ () hnot1 => ?_) (fun _ hJ => ?_)
+  rotate_left
+  { c0_hstraight; refine wp_jnz_split' (fun hlo => ?_) (fun hn => ?_)
+    · c0_hstraight; refine wp_jnz_split' (fun hhi => ?_) (fun hn => ?_)
+      · c0_hfast_nogrp_nobound; apply hV
+        have := opc_ule_t hlo; have := opc_ule_t hhi
+        change 0x0001 ≤ _ at *; change _ ≤ 0x0004 at *; omega
+      · c0_hfast_nogrp_nobound; apply hJ (); intro _
+        have := opc_ule_f hn; change 0x0004 < opc.toNat at this; omega
+    · c0_hfast_nogrp_nobound; apply hJ (); intro _
+      have := opc_ule_f hn; change opc.toNat < 0x0001 at this; omega }
+  try c0_hstraight
+  refine wp_join_same (ts := []) (fun () => ¬ (0x0010 ≤ opc.toNat ∧ opc.toNat ≤ 0x001A))
+    (fun _ () hnot2 => ?_) (fun _ hJ => ?_)
+  rotate_left
+  { c0_hstraight; refine wp_jnz_split' (fun hlo => ?_) (fun hn => ?_)
+    · c0_hstraight; refine wp_jnz_split' (fun hhi => ?_) (fun hn => ?_)
+      · c0_hfast_nogrp_nobound; apply hV
+        have := opc_ule_t hlo; have := opc_ule_t hhi
+        change 0x0010 ≤ _ at *; change _ ≤ 0x001A at *; omega
+      · c0_hfast_nogrp_nobound; apply hJ (); intro _
+        have := opc_ule_f hn; change 0x001A < opc.toNat at this; omega
+    · c0_hfast_nogrp_nobound; apply hJ (); intro _
+      have := opc_ule_f hn; change opc.toNat < 0x0010 at this; omega }
+  try c0_hstraight
+  refine wp_join_same (ts := []) (fun () => ¬ (0x0020 ≤ opc.toNat ∧ opc.toNat ≤ 0x003C))
+    (fun _ () hnot3 => ?_) (fun _ hJ => ?_)
+  rotate_left
+  { c0_hstraight; refine wp_jnz_split' (fun hlo => ?_) (fun hn => ?_)
+    · c0_hstraight; refine wp_jnz_split' (fun hhi => ?_) (fun hn => ?_)
+      · c0_hfast_nogrp_nobound; apply hV
+        have := opc_ule_t hlo; have := opc_ule_t hhi
+        change 0x0020 ≤ _ at *; change _ ≤ 0x003C at *; omega
+      · c0_hfast_nogrp_nobound; apply hJ (); intro _
+        have := opc_ule_f hn; change 0x003C < opc.toNat at this; omega
+    · c0_hfast_nogrp_nobound; apply hJ (); intro _
+      have := opc_ule_f hn; change opc.toNat < 0x0020 at this; omega }
+  try c0_hstraight
+  refine wp_join_same (ts := []) (fun () => ¬ (0x0040 ≤ opc.toNat ∧ opc.toNat ≤ 0x0054))
+    (fun _ () hnot4 => ?_) (fun _ hJ => ?_)
+  rotate_left
+  { c0_hstraight; refine wp_jnz_split' (fun hlo => ?_) (fun hn => ?_)
+    · c0_hstraight; refine wp_jnz_split' (fun hhi => ?_) (fun hn => ?_)
+      · c0_hfast_nogrp_nobound; apply hV
+        have := opc_ule_t hlo; have := opc_ule_t hhi
+        change 0x0040 ≤ _ at *; change _ ≤ 0x0054 at *; omega
+      · c0_hfast_nogrp_nobound; apply hJ (); intro _
+        have := opc_ule_f hn; change 0x0054 < opc.toNat at this; omega
+    · c0_hfast_nogrp_nobound; apply hJ (); intro _
+      have := opc_ule_f hn; change opc.toNat < 0x0040 at this; omega }
+  try c0_hstraight
+  refine wp_join_same (ts := []) (fun () => ¬ (0x0060 ≤ opc.toNat ∧ opc.toNat ≤ 0x0064))
+    (fun _ () hnot5 => ?_) (fun _ hJ => ?_)
+  rotate_left
+  { c0_hstraight; refine wp_jnz_split' (fun hlo => ?_) (fun hn => ?_)
+    · c0_hstraight; refine wp_jnz_split' (fun hhi => ?_) (fun hn => ?_)
+      · c0_hfast_nogrp_nobound; apply hV
+        have := opc_ule_t hlo; have := opc_ule_t hhi
+        change 0x0060 ≤ _ at *; change _ ≤ 0x0064 at *; omega
+      · c0_hfast_nogrp_nobound; apply hJ (); intro _
+        have := opc_ule_f hn; change 0x0064 < opc.toNat at this; omega
+    · c0_hfast_nogrp_nobound; apply hJ (); intro _
+      have := opc_ule_f hn; change opc.toNat < 0x0060 at this; omega }
+  try c0_hstraight
+  refine wp_join_same (ts := []) (fun () => ¬ (0x0070 ≤ opc.toNat ∧ opc.toNat ≤ 0x0073))
+    (fun _ () hnot6 => ?_) (fun _ hJ => ?_)
+  rotate_left
+  { c0_hstraight; refine wp_jnz_split' (fun hlo => ?_) (fun hn => ?_)
+    · c0_hstraight; refine wp_jnz_split' (fun hhi => ?_) (fun hn => ?_)
+      · c0_hfast_nogrp_nobound; apply hV
+        have := opc_ule_t hlo; have := opc_ule_t hhi
+        change 0x0070 ≤ _ at *; change _ ≤ 0x0073 at *; omega
+      · c0_hfast_nogrp_nobound; apply hJ (); intro _
+        have := opc_ule_f hn; change 0x0073 < opc.toNat at this; omega
+    · c0_hfast_nogrp_nobound; apply hJ (); intro _
+      have := opc_ule_f hn; change opc.toNat < 0x0070 at this; omega }
+  try c0_hstraight
+  refine wp_join_same (ts := []) (fun () => ¬ (0x0080 ≤ opc.toNat ∧ opc.toNat ≤ 0x0088))
+    (fun _ () hnot7 => ?_) (fun _ hJ => ?_)
+  rotate_left
+  { c0_hstraight; refine wp_jnz_split' (fun hlo => ?_) (fun hn => ?_)
+    · c0_hstraight; refine wp_jnz_split' (fun hhi => ?_) (fun hn => ?_)
+      · c0_hfast_nogrp_nobound; apply hV
+        have := opc_ule_t hlo; have := opc_ule_t hhi
+        change 0x0080 ≤ _ at *; change _ ≤ 0x0088 at *; omega
+      · c0_hfast_nogrp_nobound; apply hJ (); intro _
+        have := opc_ule_f hn; change 0x0088 < opc.toNat at this; omega
+    · c0_hfast_nogrp_nobound; apply hJ (); intro _
+      have := opc_ule_f hn; change opc.toNat < 0x0080 at this; omega }
+  try c0_hstraight
+  refine wp_join_same (ts := []) (fun () => ¬ (0x0090 ≤ opc.toNat ∧ opc.toNat ≤ 0x0099))
+    (fun _ () hnot8 => ?_) (fun _ hJ => ?_)
+  rotate_left
+  { c0_hstraight; refine wp_jnz_split' (fun hlo => ?_) (fun hn => ?_)
+    · c0_hstraight; refine wp_jnz_split' (fun hhi => ?_) (fun hn => ?_)
+      · c0_hfast_nogrp_nobound; apply hV
+        have := opc_ule_t hlo; have := opc_ule_t hhi
+        change 0x0090 ≤ _ at *; change _ ≤ 0x0099 at *; omega
+      · c0_hfast_nogrp_nobound; apply hJ (); intro _
+        have := opc_ule_f hn; change 0x0099 < opc.toNat at this; omega
+    · c0_hfast_nogrp_nobound; apply hJ (); intro _
+      have := opc_ule_f hn; change opc.toNat < 0x0090 at this; omega }
+  try c0_hstraight
+  refine wp_join_same (ts := []) (fun () => ¬ (0x00A0 ≤ opc.toNat ∧ opc.toNat ≤ 0x00AC))
+    (fun _ () hnot9 => ?_) (fun _ hJ => ?_)
+  rotate_left
+  { c0_hstraight; refine wp_jnz_split' (fun hlo => ?_) (fun hn => ?_)
+    · c0_hstraight; refine wp_jnz_split' (fun hhi => ?_) (fun hn => ?_)
+      · c0_hfast_nogrp_nobound; apply hV
+        have := opc_ule_t hlo; have := opc_ule_t hhi
+        change 0x00A0 ≤ _ at *; change _ ≤ 0x00AC at *; omega
+      · c0_hfast_nogrp_nobound; apply hJ (); intro _
+        have := opc_ule_f hn; change 0x00AC < opc.toNat at this; omega
+    · c0_hfast_nogrp_nobound; apply hJ (); intro _
+      have := opc_ule_f hn; change opc.toNat < 0x00A0 at this; omega }
+  try c0_hstraight
+  refine wp_join_same (ts := []) (fun () => ¬ (0x00B0 ≤ opc.toNat ∧ opc.toNat ≤ 0x00B3))
+    (fun _ () hnot10 => ?_) (fun _ hJ => ?_)
+  rotate_left
+  { c0_hstraight; refine wp_jnz_split' (fun hlo => ?_) (fun hn => ?_)
+    · c0_hstraight; refine wp_jnz_split' (fun hhi => ?_) (fun hn => ?_)
+      · c0_hfast_nogrp_nobound; apply hV
+        have := opc_ule_t hlo; have := opc_ule_t hhi
+        change 0x00B0 ≤ _ at *; change _ ≤ 0x00B3 at *; omega
+      · c0_hfast_nogrp_nobound; apply hJ (); intro _
+        have := opc_ule_f hn; change 0x00B3 < opc.toNat at this; omega
+    · c0_hfast_nogrp_nobound; apply hJ (); intro _
+      have := opc_ule_f hn; change opc.toNat < 0x00B0 at this; omega }
+  try c0_hstraight
+  refine wp_join_same (ts := []) (fun () => ¬ (0x00C0 ≤ opc.toNat ∧ opc.toNat ≤ 0x00CE))
+    (fun _ () hnot11 => ?_) (fun _ hJ => ?_)
+  rotate_left
+  { c0_hstraight; refine wp_jnz_split' (fun hlo => ?_) (fun hn => ?_)
+    · c0_hstraight; refine wp_jnz_split' (fun hhi => ?_) (fun hn => ?_)
+      · c0_hfast_nogrp_nobound; apply hV
+        have := opc_ule_t hlo; have := opc_ule_t hhi
+        change 0x00C0 ≤ _ at *; change _ ≤ 0x00CE at *; omega
+      · c0_hfast_nogrp_nobound; apply hJ (); intro _
+        have := opc_ule_f hn; change 0x00CE < opc.toNat at this; omega
+    · c0_hfast_nogrp_nobound; apply hJ (); intro _
+      have := opc_ule_f hn; change opc.toNat < 0x00C0 at this; omega }
+  try c0_hstraight
+  refine wp_join_same (ts := []) (fun () => ¬ (0x00D0 ≤ opc.toNat ∧ opc.toNat ≤ 0x00D9))
+    (fun _ () hnot12 => ?_) (fun _ hJ => ?_)
+  rotate_left
+  { c0_hstraight; refine wp_jnz_split' (fun hlo => ?_) (fun hn => ?_)
+    · c0_hstraight; refine wp_jnz_split' (fun hhi => ?_) (fun hn => ?_)
+      · c0_hfast_nogrp_nobound; apply hV
+        have := opc_ule_t hlo; have := opc_ule_t hhi
+        change 0x00D0 ≤ _ at *; change _ ≤ 0x00D9 at *; omega
+      · c0_hfast_nogrp_nobound; apply hJ (); intro _
+        have := opc_ule_f hn; change 0x00D9 < opc.toNat at this; omega
+    · c0_hfast_nogrp_nobound; apply hJ (); intro _
+      have := opc_ule_f hn; change opc.toNat < 0x00D0 at this; omega }
+  c0_hstraight; refine wp_jnz_split' (fun hlo => ?_) (fun hn => ?_)
+  · c0_hstraight; refine wp_jnz_split' (fun hhi => ?_) (fun hn => ?_)
+    · c0_hfast_nogrp_nobound; apply hV
+      have := opc_ule_t hlo; have := opc_ule_t hhi
+      change 0x00E0 ≤ _ at *; change _ ≤ 0x00E9 at *; omega
+    · c0_hfast_nogrp_nobound; apply h0; unfold rawValidStepOpc
+      simp only [Bool.or_eq_false_iff, Bool.and_eq_false_iff, decide_eq_false_iff_not]
+      have := opc_ule_f hn; change 0x00E9 < opc.toNat at this; omega
+  · c0_hfast_nogrp_nobound; apply h0; unfold rawValidStepOpc
+    simp only [Bool.or_eq_false_iff, Bool.and_eq_false_iff, decide_eq_false_iff_not]
+    have := opc_ule_f hn; change opc.toNat < 0x00E0 at this; omega
 
 /-! ## 4. `cpc_is_implies_node` & `cpc_check_step_prems` WP Proofs -/
 
 private theorem isImpliesNodeB_eq_raw {p : Prob} {rom : List UInt8} {c : Cert}
-    {in0 cert : List UInt8} {tid lhs rhs : BitVec 32}
-    (hsp : splitIn0 in0 = some (p, rom))
-    (hdc : decodeCert cert = some c)
-    (htid : tid.toNat < p.nodes.size + c.nodesX.size) :
+    {in0 cert : List UInt8} {tid lhs rhs : BitVec 32} (hsp : splitIn0 in0 = some (p, rom))
+    (hdc : decodeCert cert = some c) (htid : tid.toNat < p.nodes.size + c.nodesX.size) :
     let nr := rawNodeRec in0 cert tid.toNat
     isImpliesNodeB p c (UInt32.ofBitVec tid) (UInt32.ofBitVec lhs) (UInt32.ofBitVec rhs) =
       (nr.op_ar == 0x0002000C#32 && nr.a0 == lhs && nr.a1 == rhs) := by
@@ -807,74 +937,22 @@ private theorem pull3_of_sep {A B C D : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ (B ⋆ (C ⋆ D))) m) : (C ⋆ (A ⋆ B ⋆ D)) m := sep_cast h (by ac_rfl)
 private theorem pull4_of_sep {A B C D E : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ (B ⋆ (C ⋆ (D ⋆ E)))) m) : (D ⋆ (A ⋆ B ⋆ C ⋆ E)) m := sep_cast h (by ac_rfl)
-
-local macro "step_prob_hdr_load" ph:ident hm:term : tactic =>
-  `(tactic| first
-    | refine wp_load_hdr64_u32 8 $hm (congrArg (_ + ·) rfl)
-        (CpcProbHdr.toBytes_length $ph) (by decide) (CpcProbHdr.slice_n_sorts $ph) ?_
-    | refine wp_load_hdr64_u32 12 $hm (congrArg (_ + ·) rfl)
-        (CpcProbHdr.toBytes_length $ph) (by decide) (CpcProbHdr.slice_n_syms $ph) ?_
-    | refine wp_load_hdr64_u32 16 $hm (congrArg (_ + ·) rfl)
-        (CpcProbHdr.toBytes_length $ph) (by decide) (CpcProbHdr.slice_n_nodes $ph) ?_)
-
-local macro "step_cert_hdr_load" ch:ident hm:term : tactic =>
-  `(tactic| first
-    | refine wp_load_hdr64_u32 8 $hm (congrArg (_ + ·) rfl)
-        (CpcCertHdr.toBytes_length $ch) (by decide) (CpcCertHdr.slice_n_sorts_x $ch) ?_
-    | refine wp_load_hdr64_u32 12 $hm (congrArg (_ + ·) rfl)
-        (CpcCertHdr.toBytes_length $ch) (by decide) (CpcCertHdr.slice_n_syms_x $ch) ?_
-    | refine wp_load_hdr64_u32 16 $hm (congrArg (_ + ·) rfl)
-        (CpcCertHdr.toBytes_length $ch) (by decide) (CpcCertHdr.slice_n_nodes_x $ch) ?_
-    | refine wp_load_hdr64_u32 28 $hm (congrArg (_ + ·) rfl)
-        (CpcCertHdr.toBytes_length $ch) (by decide) (CpcCertHdr.slice_n_steps $ch) ?_
-    | refine wp_load_hdr64_u32 36 $hm (congrArg (_ + ·) rfl)
-        (CpcCertHdr.toBytes_length $ch) (by decide) (CpcCertHdr.slice_max_depth $ch) ?_
-    | refine wp_load_hdr64_u32 40 $hm (congrArg (_ + ·) rfl)
-        (CpcCertHdr.toBytes_length $ch) (by decide) (CpcCertHdr.slice_scratch_bytes $ch) ?_)
-
-local macro "step_state_store_1" m:ident hm:ident : tactic =>
-  `(tactic| first
-    | (refine wp_store_state_0 $hm rfl ?_; clear $m $hm; intro $m $hm)
-    | (refine wp_store_state_u64 8 $hm (congrArg (_ + ·) rfl) (by decide)
-         (CpcState.set_in0_len_toBytes _ _) ?_; clear $m $hm; intro $m $hm)
-    | (refine wp_store_state_u64 16 $hm (congrArg (_ + ·) rfl) (by decide)
-         (CpcState.set_cert_ptr_toBytes _ _) ?_; clear $m $hm; intro $m $hm)
-    | (refine wp_store_state_u64 24 $hm (congrArg (_ + ·) rfl) (by decide)
-         (CpcState.set_cert_len_toBytes _ _) ?_; clear $m $hm; intro $m $hm)
-    | (refine wp_store_state_u64 32 $hm (congrArg (_ + ·) rfl) (by decide)
-         (CpcState.set_work_ptr_toBytes _ _) ?_; clear $m $hm; intro $m $hm)
-    | (refine wp_store_state_u64 40 $hm (congrArg (_ + ·) rfl) (by decide)
-         (CpcState.set_work_len_toBytes _ _) ?_; clear $m $hm; intro $m $hm)
-    | (refine wp_store_state_u64 48 $hm (congrArg (_ + ·) rfl) (by decide)
-         (CpcState.set_fact_off_toBytes _ _) ?_; clear $m $hm; intro $m $hm)
-    | (refine wp_store_state_u64 56 $hm (congrArg (_ + ·) rfl) (by decide)
-         (CpcState.set_scope_off_toBytes _ _) ?_; clear $m $hm; intro $m $hm)
-    | (refine wp_store_state_u64 64 $hm (congrArg (_ + ·) rfl) (by decide)
-         (CpcState.set_mark_off_toBytes _ _) ?_; clear $m $hm; intro $m $hm)
-    | (refine wp_store_state_u64 72 $hm (congrArg (_ + ·) rfl) (by decide)
-         (CpcState.set_scratch_off_toBytes _ _) ?_; clear $m $hm; intro $m $hm)
-    | (refine wp_store_state_u64 80 $hm (congrArg (_ + ·) rfl) (by decide)
-         (CpcState.set_scratch_top_toBytes _ _) ?_; clear $m $hm; intro $m $hm)
-    | (refine wp_store_state_u32 88 $hm (congrArg (_ + ·) rfl) (by decide)
-         (CpcState.set_n_sorts_toBytes _ _) ?_; clear $m $hm; intro $m $hm)
-    | (refine wp_store_state_u32 92 $hm (congrArg (_ + ·) rfl) (by decide)
-         (CpcState.set_n_syms_toBytes _ _) ?_; clear $m $hm; intro $m $hm)
-    | (refine wp_store_state_u32 96 $hm (congrArg (_ + ·) rfl) (by decide)
-         (CpcState.set_n_nodes_toBytes _ _) ?_; clear $m $hm; intro $m $hm)
-    | (refine wp_store_state_u32 100 $hm (congrArg (_ + ·) rfl) (by decide)
-         (CpcState.set_total_sorts_toBytes _ _) ?_; clear $m $hm; intro $m $hm)
-    | (refine wp_store_state_u32 104 $hm (congrArg (_ + ·) rfl) (by decide)
-         (CpcState.set_total_syms_toBytes _ _) ?_; clear $m $hm; intro $m $hm)
-    | (refine wp_store_state_u32 108 $hm (congrArg (_ + ·) rfl) (by decide)
-         (CpcState.set_total_nodes_toBytes _ _) ?_; clear $m $hm; intro $m $hm)
-    | (refine wp_store_state_u32 112 $hm (congrArg (_ + ·) rfl) (by decide)
-         (CpcState.set_n_steps_toBytes _ _) ?_; clear $m $hm; intro $m $hm)
-    | (refine wp_store_state_u32 116 $hm (congrArg (_ + ·) rfl) (by decide)
-         (CpcState.set_max_depth_toBytes _ _) ?_; clear $m $hm; intro $m $hm)
-    | (refine wp_store_state_u32 120 $hm (congrArg (_ + ·) rfl) (by decide)
-         (CpcState.set_cur_depth_toBytes _ _) ?_; clear $m $hm; intro $m $hm)
-    | (refine wp_store_state_u32 124 $hm (congrArg (_ + ·) rfl) (by decide)
-         (CpcState.set_mark_epoch_toBytes _ _) ?_; clear $m $hm; intro $m $hm))
+private theorem ld_ph_hdr {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {base : BitVec 64} (off : Nat) (ph : CpcProbHdr) {v : BitVec 32} {R : Mem 64 → Prop}
+    {a : Arg Val i64} {k : Val i32 → Expr Val Cont rs}
+    (hm : (bytes base ph.toBytes ⋆ R) m) (hb : off + 4 ≤ 64)
+    (hsl : (ph.toBytes.drop off).take 4 = Int.toBytes 4 v.toInt)
+    (hk : wp Γ Q X (k v) m) (ha : a.val = base + BitVec.ofNat 64 off := by rfl) :
+    wp Γ Q X (.load i32 a k) m :=
+  wp_load_hdr64_u32 off hm ha ph.toBytes_length hb hsl hk
+private theorem ld_ch_hdr {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {base : BitVec 64} (off : Nat) (ch : CpcCertHdr) {v : BitVec 32} {R : Mem 64 → Prop}
+    {a : Arg Val i64} {k : Val i32 → Expr Val Cont rs}
+    (hm : (bytes base ch.toBytes ⋆ R) m) (hb : off + 4 ≤ 64)
+    (hsl : (ch.toBytes.drop off).take 4 = Int.toBytes 4 v.toInt)
+    (hk : wp Γ Q X (k v) m) (ha : a.val = base + BitVec.ofNat 64 off := by rfl) :
+    wp Γ Q X (.load i32 a k) m :=
+  wp_load_hdr64_u32 off hm ha ch.toBytes_length hb hsl hk
 
 public theorem cpc_carve_work_wp (Γ : Env)
     (hClear : Γ.Has "cpc_clear_facts" cpcClearFactsSpec)
@@ -926,8 +1004,17 @@ public theorem cpc_carve_work_wp (Γ : Env)
   -- Step the 9 header loads (`ph->n_sorts`, `ch->n_sorts_x`, `ph->n_syms`, `ch->n_syms_x`,
   -- `ph->n_nodes`, `ch->n_nodes_x`, `ch->n_steps`, `ch->max_depth`, `ch->scratch_bytes`) in `O(1)`!
   iterate 9
-    ((try c0_hstraight);
-     first | step_prob_hdr_load ph hmPh | step_cert_hdr_load ch hmCh)
+    ((try c0_hstraight)
+     first
+     | refine ld_ph_hdr 8 ph hmPh (by decide) ph.slice_n_sorts ?_
+     | refine ld_ph_hdr 12 ph hmPh (by decide) ph.slice_n_syms ?_
+     | refine ld_ph_hdr 16 ph hmPh (by decide) ph.slice_n_nodes ?_
+     | refine ld_ch_hdr 8 ch hmCh (by decide) ch.slice_n_sorts_x ?_
+     | refine ld_ch_hdr 12 ch hmCh (by decide) ch.slice_n_syms_x ?_
+     | refine ld_ch_hdr 16 ch hmCh (by decide) ch.slice_n_nodes_x ?_
+     | refine ld_ch_hdr 28 ch hmCh (by decide) ch.slice_n_steps ?_
+     | refine ld_ch_hdr 36 ch hmCh (by decide) ch.slice_max_depth ?_
+     | refine ld_ch_hdr 40 ch hmCh (by decide) ch.slice_scratch_bytes ?_)
   try c0_hstraight
   clear hmPh hmCh
   have hpNS : ph.n_sorts = p.header.nSorts.toBitVec := by
@@ -1028,11 +1115,58 @@ public theorem cpc_carve_work_wp (Γ : Env)
   rw [sep_assoc] at hmWs
   generalize (m : Mem 64) = mSt at hmWs ⊢
   repeat
-    ((try c0_hstraight);
+    ((try c0_hstraight)
      first
-     | step_prob_hdr_load ph (pull3_of_sep hmWs)
-     | step_cert_hdr_load ch (pull4_of_sep hmWs)
-     | step_state_store_1 mSt hmWs)
+     | refine ld_ph_hdr 8 ph (pull3_of_sep hmWs) (by decide) ph.slice_n_sorts ?_
+     | refine ld_ph_hdr 12 ph (pull3_of_sep hmWs) (by decide) ph.slice_n_syms ?_
+     | refine ld_ph_hdr 16 ph (pull3_of_sep hmWs) (by decide) ph.slice_n_nodes ?_
+     | refine ld_ch_hdr 8 ch (pull4_of_sep hmWs) (by decide) ch.slice_n_sorts_x ?_
+     | refine ld_ch_hdr 12 ch (pull4_of_sep hmWs) (by decide) ch.slice_n_syms_x ?_
+     | refine ld_ch_hdr 16 ch (pull4_of_sep hmWs) (by decide) ch.slice_n_nodes_x ?_
+     | refine ld_ch_hdr 28 ch (pull4_of_sep hmWs) (by decide) ch.slice_n_steps ?_
+     | refine ld_ch_hdr 36 ch (pull4_of_sep hmWs) (by decide) ch.slice_max_depth ?_
+     | refine ld_ch_hdr 40 ch (pull4_of_sep hmWs) (by decide) ch.slice_scratch_bytes ?_
+     | (refine wp_store_state_0 hmWs rfl ?_; clear mSt hmWs; intro mSt hmWs)
+     | (refine wp_store_state_u64 8 hmWs (congrArg (_ + ·) rfl) (by decide)
+          (CpcState.set_in0_len_toBytes _ _) ?_; clear mSt hmWs; intro mSt hmWs)
+     | (refine wp_store_state_u64 16 hmWs (congrArg (_ + ·) rfl) (by decide)
+          (CpcState.set_cert_ptr_toBytes _ _) ?_; clear mSt hmWs; intro mSt hmWs)
+     | (refine wp_store_state_u64 24 hmWs (congrArg (_ + ·) rfl) (by decide)
+          (CpcState.set_cert_len_toBytes _ _) ?_; clear mSt hmWs; intro mSt hmWs)
+     | (refine wp_store_state_u64 32 hmWs (congrArg (_ + ·) rfl) (by decide)
+          (CpcState.set_work_ptr_toBytes _ _) ?_; clear mSt hmWs; intro mSt hmWs)
+     | (refine wp_store_state_u64 40 hmWs (congrArg (_ + ·) rfl) (by decide)
+          (CpcState.set_work_len_toBytes _ _) ?_; clear mSt hmWs; intro mSt hmWs)
+     | (refine wp_store_state_u64 48 hmWs (congrArg (_ + ·) rfl) (by decide)
+          (CpcState.set_fact_off_toBytes _ _) ?_; clear mSt hmWs; intro mSt hmWs)
+     | (refine wp_store_state_u64 56 hmWs (congrArg (_ + ·) rfl) (by decide)
+          (CpcState.set_scope_off_toBytes _ _) ?_; clear mSt hmWs; intro mSt hmWs)
+     | (refine wp_store_state_u64 64 hmWs (congrArg (_ + ·) rfl) (by decide)
+          (CpcState.set_mark_off_toBytes _ _) ?_; clear mSt hmWs; intro mSt hmWs)
+     | (refine wp_store_state_u64 72 hmWs (congrArg (_ + ·) rfl) (by decide)
+          (CpcState.set_scratch_off_toBytes _ _) ?_; clear mSt hmWs; intro mSt hmWs)
+     | (refine wp_store_state_u64 80 hmWs (congrArg (_ + ·) rfl) (by decide)
+          (CpcState.set_scratch_top_toBytes _ _) ?_; clear mSt hmWs; intro mSt hmWs)
+     | (refine wp_store_state_u32 88 hmWs (congrArg (_ + ·) rfl) (by decide)
+          (CpcState.set_n_sorts_toBytes _ _) ?_; clear mSt hmWs; intro mSt hmWs)
+     | (refine wp_store_state_u32 92 hmWs (congrArg (_ + ·) rfl) (by decide)
+          (CpcState.set_n_syms_toBytes _ _) ?_; clear mSt hmWs; intro mSt hmWs)
+     | (refine wp_store_state_u32 96 hmWs (congrArg (_ + ·) rfl) (by decide)
+          (CpcState.set_n_nodes_toBytes _ _) ?_; clear mSt hmWs; intro mSt hmWs)
+     | (refine wp_store_state_u32 100 hmWs (congrArg (_ + ·) rfl) (by decide)
+          (CpcState.set_total_sorts_toBytes _ _) ?_; clear mSt hmWs; intro mSt hmWs)
+     | (refine wp_store_state_u32 104 hmWs (congrArg (_ + ·) rfl) (by decide)
+          (CpcState.set_total_syms_toBytes _ _) ?_; clear mSt hmWs; intro mSt hmWs)
+     | (refine wp_store_state_u32 108 hmWs (congrArg (_ + ·) rfl) (by decide)
+          (CpcState.set_total_nodes_toBytes _ _) ?_; clear mSt hmWs; intro mSt hmWs)
+     | (refine wp_store_state_u32 112 hmWs (congrArg (_ + ·) rfl) (by decide)
+          (CpcState.set_n_steps_toBytes _ _) ?_; clear mSt hmWs; intro mSt hmWs)
+     | (refine wp_store_state_u32 116 hmWs (congrArg (_ + ·) rfl) (by decide)
+          (CpcState.set_max_depth_toBytes _ _) ?_; clear mSt hmWs; intro mSt hmWs)
+     | (refine wp_store_state_u32 120 hmWs (congrArg (_ + ·) rfl) (by decide)
+          (CpcState.set_cur_depth_toBytes _ _) ?_; clear mSt hmWs; intro mSt hmWs)
+     | (refine wp_store_state_u32 124 hmWs (congrArg (_ + ·) rfl) (by decide)
+          (CpcState.set_mark_epoch_toBytes _ _) ?_; clear mSt hmWs; intro mSt hmWs))
   try c0_hstraight
   dsimp only [Arg.val, Val, i64, i32, Ws.Store.get] at hmWs ⊢
   have h0_32 : (OfNat.ofNat 0 : BitVec 32) = 0#32 := rfl
@@ -1137,8 +1271,7 @@ public theorem cpc_carve_work_wp (Γ : Env)
   intro mCl hmCl
   rw [← hfactPtrEq, UInt32.toNat_toBitVec] at hmCl
   let ws2 : CpcWork := Ws.Store.set (S := cpcWorkSchema workPtr wl
-    (workLen.toNat - wl.scratchOff)) ws1 .fact
-    (clearFactsRange ws1.fact 0 c.header.nSteps.toNat)
+    (workLen.toNat - wl.scratchOff)) ws1 .fact (clearFactsRange ws1.fact 0 c.header.nSteps.toNat)
   have hmWs2 : (CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws2 ⋆
       (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ R)) mCl :=
     SetLens.unfocus1_set_mem (L := L) (i := .fact)
@@ -1165,8 +1298,7 @@ public theorem cpc_carve_work_wp (Γ : Env)
   let totN := p.header.nNodes.toNat + c.header.nNodesX.toNat
   rw [htotNodesBv] at hmZr
   let ws3 : CpcWork := Ws.Store.set (S := cpcWorkSchema workPtr wl
-    (workLen.toNat - wl.scratchOff)) ws2 .mark
-    (zeroU32Prefix ws2.mark totN)
+    (workLen.toNat - wl.scratchOff)) ws2 .mark (zeroU32Prefix ws2.mark totN)
   have hmWs3 : (CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws3 ⋆
       (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ R)) mZr :=
     SetLens.unfocus1_set_mem (L := L) (i := .mark)

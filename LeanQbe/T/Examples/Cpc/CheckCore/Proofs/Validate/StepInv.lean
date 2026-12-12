@@ -141,7 +141,7 @@ private theorem clearPoppedFacts_loop_spec (i : Nat) (cur : Array (Option TermId
     simp only [hnot, ↓reduceIte]
 termination_by cur.size - i
 
-public theorem decodeRawFacts_clear_push {fw : List (BitVec 32)} {pushIdx k : Nat}
+private theorem decodeRawFacts_clear_push {fw : List (BitVec 32)} {pushIdx k : Nat}
     {concl : BitVec 32} (_hpush : pushIdx ≤ k) (hk : k < fw.length)
     (hconcl : concl ≠ 0xFFFFFFFF#32) :
     decodeRawFacts ((clearFactsRange fw pushIdx k).set k concl) (k + 1) =
@@ -168,7 +168,7 @@ public theorem decodeRawFacts_clear_push {fw : List (BitVec 32)} {pushIdx k : Na
   rw [hgdCf, list_getD_of_lt fw 0xFFFFFFFF#32 hjFw]
   by_cases hle : pushIdx ≤ j <;> simp only [hle, ↓reduceIte]
 
-public theorem decodeRawScopes_length (sw : List (BitVec 32)) :
+private theorem decodeRawScopes_length (sw : List (BitVec 32)) :
     ∀ d : Nat, (decodeRawScopes sw d).length = d
   | 0 => rfl
   | d + 1 => by dsimp only [decodeRawScopes]; rw [List.length_cons, decodeRawScopes_length sw d]
@@ -335,7 +335,7 @@ public theorem validateCertStepsLoop_assume {p : Prob} {c : Cert}
     validateCertStepsLoop p c allNodes stepIdx facts scopes (s :: rest) =
       validateCertStepsLoop p c allNodes (stepIdx + 1)
         (facts.push (some s.header.concl)) scopes rest := by
-  conv => lhs; unfold validateCertStepsLoop
+  dsimp only [validateCertStepsLoop]
   simp only [hstepOp, hflags, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte,
     hframe, Bool.not_true, hconclLt, ↓reduceDIte, hbool]
   split
@@ -365,7 +365,7 @@ public theorem validateCertStepsLoop_lemma {p : Prob} {c : Cert}
     validateCertStepsLoop p c allNodes stepIdx facts scopes (s :: rest) =
       validateCertStepsLoop p c allNodes (stepIdx + 1)
         (facts.push (some s.header.concl)) scopes rest := by
-  conv => lhs; unfold validateCertStepsLoop
+  dsimp only [validateCertStepsLoop]
   simp only [hstepOp, hflags, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte,
     hframe, Bool.not_true, hconclLt, ↓reduceDIte, hbool]
   split
@@ -391,7 +391,7 @@ public theorem validateCertStepsLoop_nonctrl {p : Prob} {c : Cert}
     validateCertStepsLoop p c allNodes stepIdx facts scopes (s :: rest) =
       validateCertStepsLoop p c allNodes (stepIdx + 1)
         (facts.push (some s.header.concl)) scopes rest := by
-  conv => lhs; unfold validateCertStepsLoop
+  dsimp only [validateCertStepsLoop]
   simp only [hstepOp, hflags, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte,
     hframe, Bool.not_true, hconclLt, ↓reduceDIte, hbool]
   split
@@ -761,7 +761,7 @@ public theorem rawStepLoopInv_of_push
     have hlenSc : ((stepIdx.toNat, s.header.concl) ::
         decodeRawScopes ws.scope ws.state.cur_depth.toNat).length ≤ c.header.maxDepth.toNat := by
       rw [List.length_cons, decodeRawScopes_length]; omega
-    conv => lhs; unfold validateCertStepsLoop
+    dsimp only [validateCertStepsLoop]
     simp only [hstepOp, hflagsZero, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte,
       hsFrame, Bool.not_true, hconclLtAll, ↓reduceDIte, hconclBool]
     split
@@ -882,7 +882,7 @@ public theorem rawStepLoopInv_of_pop
         rwa [list_getD_of_lt ws.fact 0xFFFFFFFF#32 hprem0LtF] at hprem0NeNone
       simp only [hneF, ↓reduceIte]
     rw [← hconclW] at himpOk
-    conv => lhs; unfold validateCertStepsLoop
+    dsimp only [validateCertStepsLoop]
     simp only [hstepOp, hflagsZero, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte,
       hsFrame, Bool.not_true, hconclLtAll, ↓reduceDIte, hconclBool]
     split
@@ -920,7 +920,7 @@ public theorem rawResolvePrems?_of_premsOkB {stepIdx : Nat} {facts : Array (Opti
         dsimp only [rawResolvePrems?]
         simp only [hlt, ↓reduceIte, hget, htids]
 
-public theorem rawPopFactsUpdated_clear_push {facts : Array (Option TermId)}
+private theorem rawPopFactsUpdated_clear_push {facts : Array (Option TermId)}
     {pushIdx stepIdx : Nat} {concl : TermId}
     (hsz : facts.size = stepIdx) (hle : pushIdx ≤ stepIdx) :
     RawPopFactsUpdated facts ((clearPoppedFacts facts pushIdx).push (some concl))
