@@ -26,215 +26,6 @@ open LeanQbe.T.Examples.Crypto.Ed25519
 
 /-! ## 1. Unconditional Tight Bound & `s8..s11` Preservation for `fe2625_reduce` (`0x6000_f326`) -/
 
-private noncomputable def tr_red_1 : List (BitVec 32 × Nat × Operation) := [
-  (0x6000f326#32, 2, .ADDI .sp .sp (.int64 (-32))), (0x6000f328#32, 2, .SW .s0 ⟨.sp, (.int64 28)⟩),
-  (0x6000f32a#32, 2, .SW .s1 ⟨.sp, (.int64 24)⟩), (0x6000f32c#32, 2, .SW .s2 ⟨.sp, (.int64 20)⟩),
-  (0x6000f32e#32, 2, .SW .s3 ⟨.sp, (.int64 16)⟩), (0x6000f330#32, 2, .SW .s4 ⟨.sp, (.int64 12)⟩),
-  (0x6000f332#32, 2, .SW .s5 ⟨.sp, (.int64 8)⟩), (0x6000f334#32, 2, .SW .s6 ⟨.sp, (.int64 4)⟩),
-  (0x6000f336#32, 2, .SW .s7 ⟨.sp, (.int64 0)⟩), (0x6000f338#32, 4, .LW .a6 ⟨.a1, (.int64 0)⟩),
-  (0x6000f33c#32, 2, .LW .a3 ⟨.a1, (.int64 4)⟩), (0x6000f33e#32, 4, .LW .t3 ⟨.a1, (.int64 8)⟩),
-  (0x6000f342#32, 4, .LW .t0 ⟨.a1, (.int64 12)⟩), (0x6000f346#32, 4, .LW .a7 ⟨.a1, (.int64 32)⟩),
-  (0x6000f34a#32, 2, .LW .a5 ⟨.a1, (.int64 36)⟩), (0x6000f34c#32, 4, .LW .t6 ⟨.a1, (.int64 40)⟩),
-  (0x6000f350#32, 4, .LW .t1 ⟨.a1, (.int64 44)⟩), (0x6000f354#32, 4, .LW .t4 ⟨.a1, (.int64 16)⟩),
-  (0x6000f358#32, 4, .LW .t2 ⟨.a1, (.int64 20)⟩), (0x6000f35c#32, 4, .LW .s2 ⟨.a1, (.int64 24)⟩),
-  (0x6000f360#32, 4, .LW .t5 ⟨.a1, (.int64 28)⟩), (0x6000f364#32, 4, .SLLI .a2 .a3 6),
-  (0x6000f368#32, 4, .SRLI .s0 .a6 26), (0x6000f36c#32, 2, .SRLI .a3 .a3 26),
-  (0x6000f36e#32, 4, .SLLI .s1 .a5 6), (0x6000f372#32, 4, .SRLI .a4 .a7 26),
-  (0x6000f376#32, 2, .SRLI .a5 .a5 26), (0x6000f378#32, 4, .OR .s3 .s0 .a2),
-  (0x6000f37c#32, 2, .ADD .a3 .a3 .t0), (0x6000f37e#32, 2, .OR .a4 .a4 .s1),
-  (0x6000f380#32, 2, .ADD .a5 .a5 .t1), (0x6000f382#32, 2, .LW .s0 ⟨.a1, (.int64 48)⟩),
-  (0x6000f384#32, 4, .LW .s5 ⟨.a1, (.int64 52)⟩), (0x6000f388#32, 4, .LW .s6 ⟨.a1, (.int64 56)⟩),
-  (0x6000f38c#32, 4, .LW .s4 ⟨.a1, (.int64 60)⟩), (0x6000f390#32, 4, .ADD .t0 .t3 .s3),
-  (0x6000f394#32, 4, .ADD .t1 .t6 .a4), (0x6000f398#32, 4, .SLTU .a4 .t0 .t3),
-  (0x6000f39c#32, 4, .SLTU .s1 .t1 .t6), (0x6000f3a0#32, 2, .ADD .a4 .a4 .a3),
-  (0x6000f3a2#32, 4, .SRLI .a2 .t0 25), (0x6000f3a6#32, 2, .ADD .a5 .a5 .s1)
-]
-private noncomputable def tr_red_2 : List (BitVec 32 × Nat × Operation) := [
-  (0x6000f3a8#32, 4, .SLLI .a3 .a4 7), (0x6000f3ac#32, 2, .OR .a2 .a2 .a3),
-  (0x6000f3ae#32, 4, .SRLI .a3 .t1 25), (0x6000f3b2#32, 2, .SRLI .a4 .a4 25),
-  (0x6000f3b4#32, 2, .ADD .a4 .a4 .t2), (0x6000f3b6#32, 4, .SLLI .s1 .a5 7),
-  (0x6000f3ba#32, 2, .SRLI .a5 .a5 25), (0x6000f3bc#32, 2, .OR .a3 .a3 .s1),
-  (0x6000f3be#32, 2, .ADD .a5 .a5 .s5), (0x6000f3c0#32, 4, .ADD .t2 .t4 .a2),
-  (0x6000f3c4#32, 4, .ADD .t6 .s0 .a3), (0x6000f3c8#32, 4, .SLTU .a2 .t2 .t4),
-  (0x6000f3cc#32, 4, .SLTU .s1 .t6 .s0), (0x6000f3d0#32, 4, .SRLI .s0 .t2 26),
-  (0x6000f3d4#32, 4, .SRLI .a3 .t6 26), (0x6000f3d8#32, 2, .ADD .a2 .a2 .a4),
-  (0x6000f3da#32, 2, .ADD .a5 .a5 .s1), (0x6000f3dc#32, 4, .SLLI .a4 .a2 6),
-  (0x6000f3e0#32, 2, .SRLI .a2 .a2 26), (0x6000f3e2#32, 4, .SLLI .s1 .a5 6),
-  (0x6000f3e6#32, 2, .SRLI .a5 .a5 26), (0x6000f3e8#32, 2, .OR .a4 .a4 .s0),
-  (0x6000f3ea#32, 2, .ADD .a2 .a2 .t5), (0x6000f3ec#32, 2, .OR .a3 .a3 .s1),
-  (0x6000f3ee#32, 2, .ADD .s4 .s4 .a5), (0x6000f3f0#32, 4, .ADD .s5 .s2 .a4),
-  (0x6000f3f4#32, 4, .ADD .s3 .s6 .a3), (0x6000f3f8#32, 4, .SLTU .a3 .s5 .s2),
-  (0x6000f3fc#32, 4, .SLTU .a4 .s3 .s6), (0x6000f400#32, 4, .SRLI .a5 .s5 25),
-  (0x6000f404#32, 4, .SRLI .s1 .s3 25), (0x6000f408#32, 2, .ADD .a2 .a2 .a3),
-  (0x6000f40a#32, 2, .ADD .s4 .s4 .a4), (0x6000f40c#32, 4, .SLLI .a3 .a2 7),
-  (0x6000f410#32, 4, .SLLI .a4 .s4 7), (0x6000f414#32, 4, .OR .t3 .a5 .a3),
-  (0x6000f418#32, 4, .OR .t4 .s1 .a4)
-]
-private noncomputable def tr_red_3a1 : List (BitVec 32 × Nat × Operation) := [
-  (0x6000f41c#32, 4, .LW .s6 ⟨.a1, (.int64 64)⟩), (0x6000f420#32, 2, .LW .a4 ⟨.a1, (.int64 68)⟩),
-  (0x6000f422#32, 4, .LW .s2 ⟨.a1, (.int64 72)⟩), (0x6000f426#32, 4, .LW .t5 ⟨.a1, (.int64 76)⟩),
-  (0x6000f42a#32, 4, .SRLI .s0 .s4 25), (0x6000f42e#32, 4, .ADD .s4 .a4 .s0),
-  (0x6000f432#32, 4, .LUI .a4 (.int64 0x4000)), (0x6000f436#32, 2, .ADDI .a4 .a4 (.int64 (-1))),
-  (0x6000f438#32, 4, .AND .a3 .a7 .a4), (0x6000f43c#32, 2, .SRLI .a2 .a2 25),
-  (0x6000f43e#32, 4, .ADD .s1 .a3 .t3), (0x6000f442#32, 4, .ADD .s7 .s6 .t4)
-]
-private noncomputable def tr_red_3a2 : List (BitVec 32 × Nat × Operation) := [
-  (0x6000f446#32, 4, .SLTU .a3 .s1 .a3), (0x6000f44a#32, 4, .SLTU .s0 .s7 .s6),
-  (0x6000f44e#32, 2, .ADD .a2 .a2 .a3), (0x6000f450#32, 4, .SRLI .a3 .s1 26),
-  (0x6000f454#32, 2, .ADD .s0 .s0 .s4), (0x6000f456#32, 4, .SRLI .a5 .s7 26),
-  (0x6000f45a#32, 2, .SLLI .a2 .a2 6), (0x6000f45c#32, 4, .OR .s4 .a3 .a2),
-  (0x6000f460#32, 4, .SLLI .a3 .s0 6), (0x6000f464#32, 4, .OR .s6 .a5 .a3),
-  (0x6000f468#32, 4, .LUI .a5 (.int64 0x2000)), (0x6000f46c#32, 4, .SRLI .t3 .s0 26),
-  (0x6000f470#32, 2, .ADD .t3 .t3 .t5), (0x6000f472#32, 2, .ADDI .t5 .x0 (.int64 19)),
-  (0x6000f474#32, 2, .ADDI .a5 .a5 (.int64 (-1))), (0x6000f476#32, 4, .AND .t4 .a6 .a4),
-  (0x6000f47a#32, 4, .AND .a7 .t0 .a5), (0x6000f47e#32, 4, .AND .s0 .t1 .a5),
-  (0x6000f482#32, 4, .AND .a6 .t2 .a4), (0x6000f486#32, 4, .AND .a2 .t6 .a4),
-  (0x6000f48a#32, 4, .AND .t0 .s5 .a5), (0x6000f48e#32, 4, .AND .a3 .s3 .a5),
-  (0x6000f492#32, 4, .SW .a6 ⟨.a1, (.int64 16)⟩), (0x6000f496#32, 4, .SW .x0 ⟨.a1, (.int64 20)⟩),
-  (0x6000f49a#32, 4, .SW .t0 ⟨.a1, (.int64 24)⟩), (0x6000f49e#32, 4, .SW .x0 ⟨.a1, (.int64 28)⟩),
-  (0x6000f4a2#32, 2, .SW .a2 ⟨.a1, (.int64 48)⟩), (0x6000f4a4#32, 4, .SW .x0 ⟨.a1, (.int64 52)⟩),
-  (0x6000f4a8#32, 2, .SW .a3 ⟨.a1, (.int64 56)⟩), (0x6000f4aa#32, 4, .SW .x0 ⟨.a1, (.int64 60)⟩),
-  (0x6000f4ae#32, 2, .AND .s1 .s1 .a4), (0x6000f4b0#32, 4, .AND .t1 .s7 .a4)
-]
-private noncomputable def tr_red_3b : List (BitVec 32 × Nat × Operation) := [
-  (0x6000f4b4#32, 2, .ADD .s4 .s4 .s0), (0x6000f4b6#32, 2, .ADD .s6 .s6 .s2),
-  (0x6000f4b8#32, 4, .SLTU .t6 .s4 .s0), (0x6000f4bc#32, 4, .SLTU .t2 .s6 .s2),
-  (0x6000f4c0#32, 4, .AND .a5 .s6 .a5), (0x6000f4c4#32, 4, .SRLI .s0 .s6 25),
-  (0x6000f4c8#32, 2, .SW .s1 ⟨.a0, (.int64 16)⟩), (0x6000f4ca#32, 4, .SW .s4 ⟨.a0, (.int64 20)⟩),
-  (0x6000f4ce#32, 2, .SW .a2 ⟨.a0, (.int64 24)⟩), (0x6000f4d0#32, 2, .SW .a3 ⟨.a0, (.int64 28)⟩),
-  (0x6000f4d2#32, 2, .SW .s1 ⟨.a1, (.int64 32)⟩), (0x6000f4d4#32, 4, .SW .x0 ⟨.a1, (.int64 36)⟩),
-  (0x6000f4d8#32, 4, .SW .s4 ⟨.a1, (.int64 40)⟩), (0x6000f4dc#32, 4, .SW .t6 ⟨.a1, (.int64 44)⟩),
-  (0x6000f4e0#32, 2, .ADD .t2 .t2 .t3), (0x6000f4e2#32, 4, .SW .t1 ⟨.a1, (.int64 64)⟩),
-  (0x6000f4e6#32, 4, .SW .x0 ⟨.a1, (.int64 68)⟩), (0x6000f4ea#32, 2, .SW .a5 ⟨.a1, (.int64 72)⟩),
-  (0x6000f4ec#32, 4, .SW .x0 ⟨.a1, (.int64 76)⟩)
-]
-private noncomputable def tr_red_4a : List (BitVec 32 × Nat × Operation) := [
-  (0x6000f4f0#32, 4, .SLLI .a2 .t2 7), (0x6000f4f4#32, 4, .SRLI .a3 .t2 25),
-  (0x6000f4f8#32, 2, .OR .a2 .a2 .s0)
-]
-private noncomputable def tr_red_4b : List (BitVec 32 × Nat × Operation) := [
-  (0x6000f4fa#32, 4, .MUL .a3 .a3 .t5), (0x6000f4fe#32, 4, .MULHU .s1 .a2 .t5),
-  (0x6000f502#32, 4, .MUL .a2 .a2 .t5), (0x6000f506#32, 2, .ADD .a3 .a3 .s1),
-  (0x6000f508#32, 2, .ADD .t4 .t4 .a2)
-]
-private noncomputable def tr_red_4c : List (BitVec 32 × Nat × Operation) := [
-  (0x6000f50a#32, 4, .SLTU .a2 .t4 .a2), (0x6000f50e#32, 4, .SRLI .s1 .t4 26),
-  (0x6000f512#32, 4, .AND .a4 .t4 .a4), (0x6000f516#32, 2, .ADD .a2 .a2 .a3),
-  (0x6000f518#32, 2, .SLLI .a2 .a2 6), (0x6000f51a#32, 2, .OR .a2 .a2 .s1),
-  (0x6000f51c#32, 2, .ADD .a7 .a7 .a2), (0x6000f51e#32, 4, .SLTU .a2 .a7 .a2),
-  (0x6000f522#32, 2, .SW .a4 ⟨.a0, (.int64 0)⟩), (0x6000f524#32, 4, .SW .a7 ⟨.a0, (.int64 4)⟩),
-  (0x6000f528#32, 4, .SW .a6 ⟨.a0, (.int64 8)⟩), (0x6000f52c#32, 4, .SW .t0 ⟨.a0, (.int64 12)⟩),
-  (0x6000f530#32, 2, .SW .a4 ⟨.a1, (.int64 0)⟩), (0x6000f532#32, 4, .SW .x0 ⟨.a1, (.int64 4)⟩),
-  (0x6000f536#32, 4, .SW .a7 ⟨.a1, (.int64 8)⟩), (0x6000f53a#32, 2, .SW .a2 ⟨.a1, (.int64 12)⟩),
-  (0x6000f53c#32, 4, .SW .t1 ⟨.a0, (.int64 32)⟩), (0x6000f540#32, 2, .SW .a5 ⟨.a0, (.int64 36)⟩),
-  (0x6000f542#32, 2, .LW .s0 ⟨.sp, (.int64 28)⟩), (0x6000f544#32, 2, .LW .s1 ⟨.sp, (.int64 24)⟩),
-  (0x6000f546#32, 2, .LW .s2 ⟨.sp, (.int64 20)⟩), (0x6000f548#32, 2, .LW .s3 ⟨.sp, (.int64 16)⟩),
-  (0x6000f54a#32, 2, .LW .s4 ⟨.sp, (.int64 12)⟩), (0x6000f54c#32, 2, .LW .s5 ⟨.sp, (.int64 8)⟩),
-  (0x6000f54e#32, 2, .LW .s6 ⟨.sp, (.int64 4)⟩), (0x6000f550#32, 2, .LW .s7 ⟨.sp, (.int64 0)⟩),
-  (0x6000f552#32, 2, .ADDI .sp .sp (.int64 32))
-]
-private theorem chk_red_1 : boot0CheckTrace tr_red_1 := by decide
-private theorem chk_red_2 : boot0CheckTrace tr_red_2 := by decide
-private theorem chk_red_3a1 : boot0CheckTrace tr_red_3a1 := by decide
-private theorem chk_red_3a2 : boot0CheckTrace tr_red_3a2 := by decide
-private theorem chk_red_3b : boot0CheckTrace tr_red_3b := by decide
-private theorem chk_red_4a : boot0CheckTrace tr_red_4a := by decide
-private theorem chk_red_4b : boot0CheckTrace tr_red_4b := by decide
-private theorem chk_red_4c : boot0CheckTrace tr_red_4c := by decide
-private theorem boot0_red_ret_f554 :
-    boot0FetchDecode 0x6000f554#32 = some (2, ⟨.JALR .x0 .ra (.int64 0)⟩) := by decide
-
-private structure RedMemOk where
-  m0 : Option (BitVec 32 × Nat)
-  m1 : Option (BitVec 32 × Nat)
-  m2 : Option (BitVec 32 × Nat)
-  ok3 : Bool
-  ok4 : Bool
-  ok5 : Bool
-
-private noncomputable def getRedMemOk (m : CryptoMemV2) : RedMemOk :=
-  { m0 := wordRegMeta m.r0, m1 := wordRegMeta m.r1, m2 := wordRegMeta m.r2,
-    ok3 := isEmptyReg m.r3, ok4 := isEmptyReg m.r4, ok5 := isEmptyReg m.r5 }
-
-private theorem mem_unpack_word3 {m : CryptoMemV2} {spB pOut pIn : BitVec 32}
-    (h : getRedMemOk m = ⟨some (spB, 8), some (pOut, 10), some (pIn, 20), true, true, true⟩) :
-    ∃ w0 w1 w2,
-      m = ⟨.word spB 8 w0, .word pOut 10 w1, .word pIn 20 w2, .empty, .empty, .empty⟩ := by
-  rcases m with ⟨r0, r1, r2, r3, r4, r5⟩
-  dsimp only [getRedMemOk] at h
-  obtain ⟨w0, rfl⟩ := exists_word_of_meta (congrArg RedMemOk.m0 h)
-  obtain ⟨w1, rfl⟩ := exists_word_of_meta (congrArg RedMemOk.m1 h)
-  obtain ⟨w2, rfl⟩ := exists_word_of_meta (congrArg RedMemOk.m2 h)
-  have h3 : r3 = .empty := eq_empty_of_isEmptyReg (congrArg RedMemOk.ok3 h)
-  have h4 : r4 = .empty := eq_empty_of_isEmptyReg (congrArg RedMemOk.ok4 h)
-  have h5 : r5 = .empty := eq_empty_of_isEmptyReg (congrArg RedMemOk.ok5 h)
-  exact ⟨w0, w1, w2, by rw [h3, h4, h5]⟩
-
-private theorem bv32_and_m25_lt (x : BitVec 32) : (x &&& 0x01ffffff#32).toNat < 2 ^ 25 := by
-  rw [BitVec.toNat_and, show (0x01ffffff#32 : BitVec 32).toNat = 2 ^ 25 - 1 from rfl,
-      Nat.and_two_pow_sub_one_eq_mod]
-  exact Nat.mod_lt _ (by decide)
-
-private theorem bv32_shr25_lt (x : BitVec 32) : (x >>> 25).toNat < 128 := by
-  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-  exact Nat.div_lt_of_lt_mul (Nat.lt_of_lt_of_le x.isLt (by decide))
-
-private theorem bv32_carry_s4_lt (x a2 : BitVec 32) (b : Bool) (ha2 : a2.toNat < 128) :
-    ((x >>> 26) ||| ((a2 + (if b then 1#32 else 0#32)) <<< 6)).toNat < 2 ^ 14 := by
-  have hx : (x >>> 26).toNat < 2 ^ 6 := by
-    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-    exact Nat.div_lt_of_lt_mul (Nat.lt_of_lt_of_le x.isLt (by decide))
-  have hb : (if b then 1#32 else 0#32).toNat ≤ 1 := by cases b <;> decide
-  have ha : (a2 + (if b then 1#32 else 0#32)).toNat < 2 ^ 8 := by
-    rw [bv32_add_toNat_noWrap _ _ (by omega)]; omega
-  have hs : ((a2 + (if b then 1#32 else 0#32)) <<< 6).toNat < 2 ^ 14 := by
-    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
-  rw [BitVec.toNat_or]
-  exact Nat.or_lt_two_pow (Nat.lt_trans hx (by decide)) hs
-
-private theorem bv32_mul19_carry_lt (a3 a2 : BitVec 32) (ha3 : a3.toNat < 128) :
-    (a3 * 19#32 + rvMulhu a2 19#32).toNat < 2451 := by
-  have hm : (rvMulhu a2 19#32).toNat < 19 := by
-    unfold rvMulhu
-    rw [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow, BitVec.toNat_mul]
-    have hz : (a2.zeroExtend (32 + 32)).toNat = a2.toNat := by
-      change (a2.setWidth 64).toNat = a2.toNat
-      rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans a2.isLt (by decide))]
-    have h19e : ((19#32 : BitVec 32).zeroExtend (32 + 32)).toNat = 19 := rfl
-    have hProd : a2.toNat * 19 % 2 ^ (32 + 32) = a2.toNat * 19 :=
-      Nat.mod_eq_of_lt (by have := a2.isLt; change a2.toNat * 19 < 2 ^ 64; omega)
-    rw [hz, h19e, hProd]
-    have h2 : a2.toNat * 19 / 2 ^ 32 < 19 := by have := a2.isLt; omega
-    exact Nat.lt_of_le_of_lt (Nat.mod_le _ _) h2
-  have h19 : (a3 * 19#32).toNat < 2432 := by
-    rw [BitVec.toNat_mul, show (19#32 : BitVec 32).toNat = 19 from rfl,
-        Nat.mod_eq_of_lt (by omega)]; omega
-  rw [bv32_add_toNat_noWrap _ _ (by omega)]; omega
-
-private theorem bv32_carry_a7_lt (a3 w : BitVec 32) (b : Bool) (ha3 : a3.toNat < 2451) :
-    ((((if b then 1#32 else 0#32) + a3) <<< 6) ||| (w >>> 26)).toNat < 2 ^ 18 := by
-  have hw : (w >>> 26).toNat < 64 := by
-    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-    exact Nat.div_lt_of_lt_mul (Nat.lt_of_lt_of_le w.isLt (by decide))
-  have hb : (if b then 1#32 else 0#32).toNat ≤ 1 := by cases b <;> decide
-  have hsum : ((if b then 1#32 else 0#32) + a3).toNat < 2 ^ 12 := by
-    rw [bv32_add_toNat_noWrap _ _ (by omega)]; omega
-  have hs : (((if b then 1#32 else 0#32) + a3) <<< 6).toNat < 2 ^ 18 := by
-    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
-  rw [BitVec.toNat_or]
-  exact Nat.or_lt_two_pow hs (Nat.lt_trans hw (by decide))
-
-private theorem bv32_add_lt_3m24 {a b : BitVec 32} (ha : a.toNat < 2 ^ 25) (hb : b.toNat < 2 ^ 24) :
-    (a + b).toNat < 3 * 2 ^ 24 := by
-  have hSum : a.toNat + b.toNat < 3 * 2 ^ 24 := by omega
-  rw [bv32_add_toNat_noWrap a b (Nat.lt_trans hSum (by decide))]; exact hSum
-
-private theorem bv32_add_lt_3m24_r {a b : BitVec 32}
-    (ha : a.toNat < 2 ^ 24) (hb : b.toNat < 2 ^ 25) :
-    (a + b).toNat < 3 * 2 ^ 24 := by
-  have hSum : a.toNat + b.toNat < 3 * 2 ^ 24 := by omega
-  rw [bv32_add_toNat_noWrap a b (Nat.lt_trans hSum (by decide))]; exact hSum
-
 private theorem fin10_cases {P : Fin 10 → Prop}
     (h0 : P ⟨0, by decide⟩) (h1 : P ⟨1, by decide⟩) (h2 : P ⟨2, by decide⟩)
     (h3 : P ⟨3, by decide⟩) (h4 : P ⟨4, by decide⟩) (h5 : P ⟨5, by decide⟩)
@@ -253,64 +44,22 @@ private theorem fin10_cases {P : Fin 10 → Prop}
   have h : k = 9 := by omega
   subst h; exact h9
 
-private theorem fe2625TightBound_of_odds (w : Nat → BitVec 32)
-    (h26 : ∀ i < 10, (w i).toNat < 2 ^ 26)
-    (h1 : (w 1).toNat < 3 * 2 ^ 24) (h3 : (w 3).toNat < 3 * 2 ^ 24)
-    (h5 : (w 5).toNat < 3 * 2 ^ 24) (h7 : (w 7).toNat < 3 * 2 ^ 24)
-    (h9 : (w 9).toNat < 3 * 2 ^ 24) : Fe2625TightBound (fun i => w i.val) :=
-  fin10_cases (h26 0 (by decide)) h1 (h26 2 (by decide)) h3 (h26 4 (by decide))
-    h5 (h26 6 (by decide)) h7 (h26 8 (by decide)) h9
+private theorem u64Lo_pair_tb (lo hi : BitVec 32) :
+    u64Lo ((hi.zeroExtend 64 <<< 32) ||| lo.zeroExtend 64) = lo := by
+  apply BitVec.eq_of_getLsbD_eq; intro k hk; unfold u64Lo
+  change (((hi.setWidth 64 <<< 32) ||| lo.setWidth 64).extractLsb' 0 32).getLsbD k = lo.getLsbD k
+  simp [hk, show k < 64 by omega]
 
-private structure Red3aCkpt where
-  pc : BitVec 32
-  sp : BitVec 32
-  a0 : BitVec 32
-  a1 : BitVec 32
-  ra : BitVec 32
-  a5 : BitVec 32
-  t5 : BitVec 32
-  a7 : BitVec 32
-  s0 : BitVec 32
-  t0 : BitVec 32
-  a3 : BitVec 32
-  s4 : BitVec 32
-
-private structure RedS811 where
-  s8 : BitVec 32
-  s9 : BitVec 32
-  s10 : BitVec 32
-  s11 : BitVec 32
-
-private noncomputable def getRedS811 (cr : CryptoRegsV2) : RedS811 :=
-  ⟨(cr.get .s8).eval, (cr.get .s9).eval, (cr.get .s10).eval, (cr.get .s11).eval⟩
-
-private structure Red3bCkpt where
-  pc : BitVec 32
-  sp : BitVec 32
-  a0 : BitVec 32
-  a1 : BitVec 32
-  ra : BitVec 32
-  a5 : BitVec 32
-  t5 : BitVec 32
-  a7 : BitVec 32
-  t0 : BitVec 32
-  w5 : BitVec 32
-  w7 : BitVec 32
-
-private structure Red4Ckpt where
-  pc : BitVec 32
-  ra : BitVec 32
-  w1 : BitVec 32
-  w3 : BitVec 32
-  w5 : BitVec 32
-  w7 : BitVec 32
-  w9 : BitVec 32
+private theorem u64Hi_pair_tb (lo hi : BitVec 32) :
+    u64Hi ((hi.zeroExtend 64 <<< 32) ||| lo.zeroExtend 64) = hi := by
+  apply BitVec.eq_of_getLsbD_eq; intro k hk; unfold u64Hi
+  change (((hi.setWidth 64 <<< 32) ||| lo.setWidth 64).extractLsb' 32 32).getLsbD k = hi.getLsbD k
+  simp [hk, show 32 + k < 64 by omega, show ¬(32 + k < 32) by omega, Nat.add_sub_cancel_left]
 
 /-- **Unconditional Tight Output Bound & `s8..s11` Preservation for `fe2625_reduce`
 (`0x6000_f326`):**
-For ANY 178-step execution of `fe2625_reduce`, proves all odd output limbs satisfy `< 3 * 2 ^ 24`
-(with limbs `3, 7, 9 < 2 ^ 25`), hence combined with `∀ i < 10, (outW i).toNat < 2 ^ 26` yields
-`Fe2625TightBound (fun i => outW i.val)`, and preserves `s8..s11`. -/
+Derived directly from `bao1xBoot0_fe2625_reduce_raw`, `dalekReduceSpec_tight`,
+`dalekReduceSpec_limb9_lt`, and `boot0Steps_det_v2`. -/
 public theorem fe2625_reduce_tight_and_s8_11 (env : MmioEnv 32) (st stEnd : MmioState 32)
     (frame : Mem 32 → Prop) (spBase pOut pIn ra : BitVec 32)
     (stackW outInit inW stackW' outW inW' : Nat → BitVec 32)
@@ -321,7 +70,7 @@ public theorem fe2625_reduce_tight_and_s8_11 (env : MmioEnv 32) (st stEnd : Mmio
     (hM0 : (CryptoMemV2.mk (.word spBase 8 stackW) (.word pOut 10 outInit) (.word pIn 20 inW)
       .empty .empty .empty).Matches frame st.mach.data.dmem)
     (hSteps : Boot0Steps env 178 st stEnd)
-    (hBnd26 : ∀ i < 10, (outW i).toNat < 2 ^ 26)
+    (_hBnd26 : ∀ i < 10, (outW i).toNat < 2 ^ 26)
     (hMEnd : (CryptoMemV2.mk (.word spBase 8 stackW') (.word pOut 10 outW) (.word pIn 20 inW')
       .empty .empty .empty).Matches frame stEnd.mach.data.dmem) :
     Fe2625TightBound (fun i => outW i.val) ∧ (outW 9).toNat < 2 ^ 25 ∧
@@ -329,299 +78,20 @@ public theorem fe2625_reduce_tight_and_s8_11 (env : MmioEnv 32) (st stEnd : Mmio
       stEnd.mach.data.regs.get .s9 = st.mach.data.regs.get .s9 ∧
       stEnd.mach.data.regs.get .s10 = st.mach.data.regs.get .s10 ∧
       stEnd.mach.data.regs.get .s11 = st.mach.data.regs.get .s11 := by
-  let expM : RedMemOk := ⟨some (spBase, 8), some (pOut, 10), some (pIn, 20), true, true, true⟩
-  let mkR (rf : RegFile 32) (spOff : BitVec 32) :=
-    mkCryptoRegsV2 rf [(.sp, .ptr 0 spBase spOff), (.a0, .ptr 1 pOut 0#32), (.a1, .ptr 2 pIn 0#32)]
-  have mkAg : ∀ (rf : RegFile 32) (m : CryptoMemV2) (spOff : BitVec 32) w0 w1 w2,
-      m = ⟨.word spBase 8 w0, .word pOut 10 w1, .word pIn 20 w2, .empty, .empty, .empty⟩ →
-      rf.get .sp = spBase + spOff → rf.get .a0 = pOut → rf.get .a1 = pIn →
-      (mkR rf spOff).agrees m rf := by
-    intro rf m spOff w0 w1 w2 hm hs ha0 ha1; subst hm
-    apply mkCryptoRegsV2_agrees; intro p hp
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
-    rcases hp with rfl | rfl | rfl
-    · exact ⟨Reg.noConfusion, hs, rfl⟩
-    · exact ⟨Reg.noConfusion, ha0.trans (BitVec.add_zero pOut).symm, rfl⟩
-    · exact ⟨Reg.noConfusion, ha1.trans (BitVec.add_zero pIn).symm, rfl⟩
-  let m0 : CryptoMemV2 :=
-    ⟨.word spBase 8 stackW, .word pOut 10 outInit, .word pIn 20 inW, .empty, .empty, .empty⟩
-  let rf0 := st.mach.data.regs
-  let sum12 (cs : CryptoSymStateV2) :=
-    (cs.pc, (cs.regs.get .sp).eval, (cs.regs.get .a0).eval, (cs.regs.get .a1).eval,
-     (cs.regs.get .ra).eval, getRedS811 cs.regs, getRedMemOk cs.mem)
-  -- Chunk 1: 42 insns (0x6000f326 -> 0x6000f3a8)
-  obtain ⟨cs1, st1, hB1, _, ⟨hP1, hR1, hM1⟩, hE1⟩ := symV2_ckpt env tr_red_1 chk_red_1
-    (cs0 := ⟨PC_FE2625_REDUCE, mkR rf0 32#32, m0⟩) sum12
-    (0x6000f3a8#32, spBase + 0#32, pOut + 0#32, pIn + 0#32, rf0.X1,
-      ⟨rf0.X24, rf0.X25, rf0.X26, rf0.X27⟩, expM)
-    ⟨hPc, mkAg _ _ _ _ _ _ rfl hSp hA0 hA1, hM0⟩ rfl
-  obtain ⟨w0_1, w1_1, w2_1, hm1⟩ := mem_unpack_word3 (congrArg (fun t => t.2.2.2.2.2.2) hE1)
-  have h1Ra : st1.mach.data.regs.get .ra = ra :=
-    (hR1 .ra).1.trans ((congrArg (fun t => t.2.2.2.2.1) hE1).trans hRa)
-  have h1S := congrArg (fun t => t.2.2.2.2.2.1) hE1
-  have h1S8 : st1.mach.data.regs.get .s8 = rf0.get .s8 :=
-    (hR1 .s8).1.trans (congrArg RedS811.s8 h1S)
-  have h1S9 : st1.mach.data.regs.get .s9 = rf0.get .s9 :=
-    (hR1 .s9).1.trans (congrArg RedS811.s9 h1S)
-  have h1S10 : st1.mach.data.regs.get .s10 = rf0.get .s10 :=
-    (hR1 .s10).1.trans (congrArg RedS811.s10 h1S)
-  have h1S11 : st1.mach.data.regs.get .s11 = rf0.get .s11 :=
-    (hR1 .s11).1.trans (congrArg RedS811.s11 h1S)
-  -- Chunk 2: 37 insns (0x6000f3a8 -> 0x6000f41c)
-  let rf1 := st1.mach.data.regs
-  obtain ⟨cs2, st2, hB2, _, ⟨hP2, hR2, hM2⟩, hE2⟩ := symV2_ckpt env tr_red_2 chk_red_2
-    (cs0 := ⟨0x6000f3a8#32, mkR rf1 0#32,
-      ⟨.word spBase 8 w0_1, .word pOut 10 w1_1, .word pIn 20 w2_1, .empty, .empty, .empty⟩⟩)
-    sum12 (0x6000f41c#32, spBase + 0#32, pOut + 0#32, pIn + 0#32, rf1.X1,
-      ⟨rf1.X24, rf1.X25, rf1.X26, rf1.X27⟩, expM)
-    ⟨hP1.trans (congrArg pc64 (congrArg Prod.fst hE1)),
-     mkAg _ _ _ _ _ _ rfl ((hR1 .sp).1.trans (congrArg (fun t => t.2.1) hE1))
-       (((hR1 .a0).1.trans (congrArg (fun t => t.2.2.1) hE1)).trans (BitVec.add_zero pOut))
-       (((hR1 .a1).1.trans (congrArg (fun t => t.2.2.2.1) hE1)).trans (BitVec.add_zero pIn)),
-     mem_matches_cast hm1 hM1⟩ rfl
-  obtain ⟨w0_2, w1_2, w2_2, hm2⟩ := mem_unpack_word3 (congrArg (fun t => t.2.2.2.2.2.2) hE2)
-  have h2Ra : st2.mach.data.regs.get .ra = ra :=
-    (hR2 .ra).1.trans ((congrArg (fun t => t.2.2.2.2.1) hE2).trans h1Ra)
-  have h2S := congrArg (fun t => t.2.2.2.2.2.1) hE2
-  have h2S8 : st2.mach.data.regs.get .s8 = rf0.get .s8 :=
-    ((hR2 .s8).1.trans (congrArg RedS811.s8 h2S)).trans h1S8
-  have h2S9 : st2.mach.data.regs.get .s9 = rf0.get .s9 :=
-    ((hR2 .s9).1.trans (congrArg RedS811.s9 h2S)).trans h1S9
-  have h2S10 : st2.mach.data.regs.get .s10 = rf0.get .s10 :=
-    ((hR2 .s10).1.trans (congrArg RedS811.s10 h2S)).trans h1S10
-  have h2S11 : st2.mach.data.regs.get .s11 = rf0.get .s11 :=
-    ((hR2 .s11).1.trans (congrArg RedS811.s11 h2S)).trans h1S11
-  -- Chunk 3a1: 12 insns (0x6000f41c -> 0x6000f446)
-  let rf2 := st2.mach.data.regs
-  let sum3a1 (cs : CryptoSymStateV2) :=
-    (cs.pc, (cs.regs.get .sp).eval, (cs.regs.get .a0).eval, (cs.regs.get .a1).eval,
-     (cs.regs.get .ra).eval, (cs.regs.get .a2).eval, getRedS811 cs.regs, getRedMemOk cs.mem)
-  obtain ⟨cs3a1, st3a1, hB3a1, _, ⟨hP3a1, hR3a1, hM3a1⟩, hE3a1⟩ := symV2_ckpt env tr_red_3a1
-    chk_red_3a1 (cs0 := ⟨0x6000f41c#32, mkR rf2 0#32,
-      ⟨.word spBase 8 w0_2, .word pOut 10 w1_2, .word pIn 20 w2_2, .empty, .empty, .empty⟩⟩)
-    sum3a1 (0x6000f446#32, spBase + 0#32, pOut + 0#32, pIn + 0#32, rf2.X1, rf2.X12 >>> 25,
-      ⟨rf2.X24, rf2.X25, rf2.X26, rf2.X27⟩, expM)
-    ⟨hP2.trans (congrArg pc64 (congrArg Prod.fst hE2)),
-     mkAg _ _ _ _ _ _ rfl ((hR2 .sp).1.trans (congrArg (fun t => t.2.1) hE2))
-       (((hR2 .a0).1.trans (congrArg (fun t => t.2.2.1) hE2)).trans (BitVec.add_zero pOut))
-       (((hR2 .a1).1.trans (congrArg (fun t => t.2.2.2.1) hE2)).trans (BitVec.add_zero pIn)),
-     mem_matches_cast hm2 hM2⟩ rfl
-  obtain ⟨w0_3a1, w1_3a1, w2_3a1, hm3a1⟩ :=
-    mem_unpack_word3 (congrArg (fun t => t.2.2.2.2.2.2.2) hE3a1)
-  have h3a1Ra : st3a1.mach.data.regs.get .ra = ra :=
-    (hR3a1 .ra).1.trans ((congrArg (fun t => t.2.2.2.2.1) hE3a1).trans h2Ra)
-  have h3a1A2Lt : (st3a1.mach.data.regs.get .a2).toNat < 128 := by
-    rw [(hR3a1 .a2).1.trans (congrArg (fun t => t.2.2.2.2.2.1) hE3a1)]; exact bv32_shr25_lt _
-  have h3a1S := congrArg (fun t => t.2.2.2.2.2.2.1) hE3a1
-  have h3a1S8 : st3a1.mach.data.regs.get .s8 = rf0.get .s8 :=
-    ((hR3a1 .s8).1.trans (congrArg RedS811.s8 h3a1S)).trans h2S8
-  have h3a1S9 : st3a1.mach.data.regs.get .s9 = rf0.get .s9 :=
-    ((hR3a1 .s9).1.trans (congrArg RedS811.s9 h3a1S)).trans h2S9
-  have h3a1S10 : st3a1.mach.data.regs.get .s10 = rf0.get .s10 :=
-    ((hR3a1 .s10).1.trans (congrArg RedS811.s10 h3a1S)).trans h2S10
-  have h3a1S11 : st3a1.mach.data.regs.get .s11 = rf0.get .s11 :=
-    ((hR3a1 .s11).1.trans (congrArg RedS811.s11 h3a1S)).trans h2S11
-  -- Chunk 3a2: 32 insns (0x6000f446 -> 0x6000f4b4)
-  let rf3a1 := st3a1.mach.data.regs
-  let s4_3a := (rf3a1.X9 >>> 26) |||
-    ((rf3a1.X12 + (if rf3a1.X9.ult rf3a1.X13 then 1#32 else 0#32)) <<< 6)
-  let sum3a (cs : CryptoSymStateV2) : Red3aCkpt × RedS811 × RedMemOk :=
-    (⟨cs.pc, (cs.regs.get .sp).eval, (cs.regs.get .a0).eval, (cs.regs.get .a1).eval,
-      (cs.regs.get .ra).eval, (cs.regs.get .a5).eval, (cs.regs.get .t5).eval,
-      (cs.regs.get .a7).eval, (cs.regs.get .s0).eval, (cs.regs.get .t0).eval,
-      (cs.regs.get .a3).eval, (cs.regs.get .s4).eval⟩,
-     getRedS811 cs.regs, getRedMemOk cs.mem)
-  obtain ⟨cs3a, st3a, hB3a2, _, ⟨hP3a, hR3a, hM3a⟩, hE3a⟩ := symV2_ckpt env tr_red_3a2 chk_red_3a2
-    (cs0 := ⟨0x6000f446#32, mkR rf3a1 0#32,
-      ⟨.word spBase 8 w0_3a1, .word pOut 10 w1_3a1, .word pIn 20 w2_3a1, .empty, .empty, .empty⟩⟩)
-    sum3a
-    (⟨0x6000f4b4#32, spBase + 0#32, pOut + 0#32, pIn + 0#32, rf3a1.X1, 0x01ffffff#32, 19#32,
-      rf3a1.X5 &&& 0x01ffffff#32, rf3a1.X6 &&& 0x01ffffff#32, rf3a1.X21 &&& 0x01ffffff#32,
-      rf3a1.X19 &&& 0x01ffffff#32, s4_3a⟩,
-     ⟨rf3a1.X24, rf3a1.X25, rf3a1.X26, rf3a1.X27⟩, expM)
-    ⟨hP3a1.trans (congrArg pc64 (congrArg Prod.fst hE3a1)),
-     mkAg _ _ _ _ _ _ rfl ((hR3a1 .sp).1.trans (congrArg (fun t => t.2.1) hE3a1))
-       (((hR3a1 .a0).1.trans (congrArg (fun t => t.2.2.1) hE3a1)).trans (BitVec.add_zero pOut))
-       (((hR3a1 .a1).1.trans (congrArg (fun t => t.2.2.2.1) hE3a1)).trans (BitVec.add_zero pIn)),
-     mem_matches_cast hm3a1 hM3a1⟩ rfl
-  have hr3a := congrArg Prod.fst hE3a; have hs3a := congrArg (fun t => t.2.1) hE3a
-  obtain ⟨w0_3a, w1_3a, w2_3a, hm3a⟩ := mem_unpack_word3 (congrArg (fun t => t.2.2) hE3a)
-  have h3aRa : st3a.mach.data.regs.get .ra = ra :=
-    (hR3a .ra).1.trans ((congrArg Red3aCkpt.ra hr3a).trans h3a1Ra)
-  have h3aA5 : st3a.mach.data.regs.get .a5 = 0x01ffffff#32 :=
-    (hR3a .a5).1.trans (congrArg Red3aCkpt.a5 hr3a)
-  have h3aT5 : st3a.mach.data.regs.get .t5 = 19#32 :=
-    (hR3a .t5).1.trans (congrArg Red3aCkpt.t5 hr3a)
-  have h3aA7Lt : (st3a.mach.data.regs.get .a7).toNat < 2 ^ 25 := by
-    rw [(hR3a .a7).1.trans (congrArg Red3aCkpt.a7 hr3a)]; exact bv32_and_m25_lt _
-  have h3aS0Lt : (st3a.mach.data.regs.get .s0).toNat < 2 ^ 25 := by
-    rw [(hR3a .s0).1.trans (congrArg Red3aCkpt.s0 hr3a)]; exact bv32_and_m25_lt _
-  have h3aT0Lt : (st3a.mach.data.regs.get .t0).toNat < 2 ^ 25 := by
-    rw [(hR3a .t0).1.trans (congrArg Red3aCkpt.t0 hr3a)]; exact bv32_and_m25_lt _
-  have h3aA3Lt : (st3a.mach.data.regs.get .a3).toNat < 2 ^ 25 := by
-    rw [(hR3a .a3).1.trans (congrArg Red3aCkpt.a3 hr3a)]; exact bv32_and_m25_lt _
-  have h3aS4Lt : (st3a.mach.data.regs.get .s4).toNat < 2 ^ 14 := by
-    rw [(hR3a .s4).1.trans (congrArg Red3aCkpt.s4 hr3a)]
-    exact bv32_carry_s4_lt _ _ _ h3a1A2Lt
-  have h3aS8 : st3a.mach.data.regs.get .s8 = rf0.get .s8 :=
-    ((hR3a .s8).1.trans (congrArg RedS811.s8 hs3a)).trans h3a1S8
-  have h3aS9 : st3a.mach.data.regs.get .s9 = rf0.get .s9 :=
-    ((hR3a .s9).1.trans (congrArg RedS811.s9 hs3a)).trans h3a1S9
-  have h3aS10 : st3a.mach.data.regs.get .s10 = rf0.get .s10 :=
-    ((hR3a .s10).1.trans (congrArg RedS811.s10 hs3a)).trans h3a1S10
-  have h3aS11 : st3a.mach.data.regs.get .s11 = rf0.get .s11 :=
-    ((hR3a .s11).1.trans (congrArg RedS811.s11 hs3a)).trans h3a1S11
-  -- Chunk 3b: 19 insns (0x6000f4b4 -> 0x6000f4f0)
-  let rf3a := st3a.mach.data.regs
-  let sum3b (cs : CryptoSymStateV2) : Red3bCkpt × RedS811 × RedMemOk :=
-    (⟨cs.pc, (cs.regs.get .sp).eval, (cs.regs.get .a0).eval, (cs.regs.get .a1).eval,
-      (cs.regs.get .ra).eval, (cs.regs.get .a5).eval, (cs.regs.get .t5).eval,
-      (cs.regs.get .a7).eval, (cs.regs.get .t0).eval, wordAtIdx 5 cs.mem.r1,
-      wordAtIdx 7 cs.mem.r1⟩, getRedS811 cs.regs, getRedMemOk cs.mem)
-  obtain ⟨cs3b, st3b, hB3b, _, ⟨hP3b, hR3b, hM3b⟩, hE3b⟩ := symV2_ckpt env tr_red_3b chk_red_3b
-    (cs0 := ⟨0x6000f4b4#32, mkR rf3a 0#32,
-      ⟨.word spBase 8 w0_3a, .word pOut 10 w1_3a, .word pIn 20 w2_3a, .empty, .empty, .empty⟩⟩)
-    sum3b
-    (⟨0x6000f4f0#32, spBase + 0#32, pOut + 0#32, pIn + 0#32, rf3a.X1,
-      (rf3a.X22 + rf3a.X18) &&& rf3a.X15, rf3a.X30, rf3a.X17, rf3a.X5,
-      rf3a.X20 + rf3a.X8, rf3a.X13⟩,
-     ⟨rf3a.X24, rf3a.X25, rf3a.X26, rf3a.X27⟩, expM)
-    ⟨hP3a.trans (congrArg pc64 (congrArg Red3aCkpt.pc hr3a)),
-     mkAg _ _ _ _ _ _ rfl ((hR3a .sp).1.trans (congrArg Red3aCkpt.sp hr3a))
-       (((hR3a .a0).1.trans (congrArg Red3aCkpt.a0 hr3a)).trans (BitVec.add_zero pOut))
-       (((hR3a .a1).1.trans (congrArg Red3aCkpt.a1 hr3a)).trans (BitVec.add_zero pIn)),
-     mem_matches_cast hm3a hM3a⟩ rfl
-  have hr3b := congrArg Prod.fst hE3b; have hs3b := congrArg (fun t => t.2.1) hE3b
-  obtain ⟨w0_3b, w1_3b, w2_3b, hm3b⟩ := mem_unpack_word3 (congrArg (fun t => t.2.2) hE3b)
-  have h3bRa : st3b.mach.data.regs.get .ra = ra :=
-    (hR3b .ra).1.trans ((congrArg Red3bCkpt.ra hr3b).trans h3aRa)
-  have h3bT5 : st3b.mach.data.regs.get .t5 = 19#32 :=
-    (hR3b .t5).1.trans ((congrArg Red3bCkpt.t5 hr3b).trans h3aT5)
-  have h3bA5Lt : (st3b.mach.data.regs.get .a5).toNat < 2 ^ 25 := by
-    rw [(hR3b .a5).1.trans (congrArg Red3bCkpt.a5 hr3b), show rf3a.X15 = 0x01ffffff#32 from h3aA5]
-    exact bv32_and_m25_lt _
-  have h3bA7Lt : (st3b.mach.data.regs.get .a7).toNat < 2 ^ 25 := by
-    rw [(hR3b .a7).1.trans (congrArg Red3bCkpt.a7 hr3b)]; exact h3aA7Lt
-  have h3bT0Lt : (st3b.mach.data.regs.get .t0).toNat < 2 ^ 25 := by
-    rw [(hR3b .t0).1.trans (congrArg Red3bCkpt.t0 hr3b)]; exact h3aT0Lt
-  have h3bW5Lt : (w1_3b 5).toNat < 3 * 2 ^ 24 := by
-    have h := congrArg Red3bCkpt.w5 hr3b; dsimp only [sum3b] at h; rw [hm3b] at h
-    dsimp only [wordAtIdx] at h
-    rw [h]; exact bv32_add_lt_3m24_r (Nat.lt_trans h3aS4Lt (by decide)) h3aS0Lt
-  have h3bW7Lt : (w1_3b 7).toNat < 2 ^ 25 := by
-    have h := congrArg Red3bCkpt.w7 hr3b; dsimp only [sum3b] at h; rw [hm3b] at h
-    dsimp only [wordAtIdx] at h
-    rw [h]; exact h3aA3Lt
-  have h3bS8 : st3b.mach.data.regs.get .s8 = rf0.get .s8 :=
-    ((hR3b .s8).1.trans (congrArg RedS811.s8 hs3b)).trans h3aS8
-  have h3bS9 : st3b.mach.data.regs.get .s9 = rf0.get .s9 :=
-    ((hR3b .s9).1.trans (congrArg RedS811.s9 hs3b)).trans h3aS9
-  have h3bS10 : st3b.mach.data.regs.get .s10 = rf0.get .s10 :=
-    ((hR3b .s10).1.trans (congrArg RedS811.s10 hs3b)).trans h3aS10
-  have h3bS11 : st3b.mach.data.regs.get .s11 = rf0.get .s11 :=
-    ((hR3b .s11).1.trans (congrArg RedS811.s11 hs3b)).trans h3aS11
-  -- Chunk 4a: 3 insns (0x6000f4f0 -> 0x6000f4fa)
-  let rf3b := st3b.mach.data.regs
-  let m3b : CryptoMemV2 :=
-    ⟨.word spBase 8 w0_3b, .word pOut 10 w1_3b, .word pIn 20 w2_3b, .empty, .empty, .empty⟩
-  let sum4ab (cs : CryptoSymStateV2) :=
-    (cs.pc, (cs.regs.get .sp).eval, (cs.regs.get .a0).eval, (cs.regs.get .a1).eval,
-     (cs.regs.get .ra).eval, (cs.regs.get .a3).eval, (cs.regs.get .a5).eval,
-     (cs.regs.get .a7).eval, (cs.regs.get .t0).eval, (cs.regs.get .t5).eval,
-     getRedS811 cs.regs, cs.mem)
-  obtain ⟨_, st4a, hB4a, _, ⟨hP4a, hR4a, hM4a⟩, hE4a⟩ := symV2_ckpt env tr_red_4a chk_red_4a
-    (cs0 := ⟨0x6000f4f0#32, mkR rf3b 0#32, m3b⟩) sum4ab
-    (0x6000f4fa#32, spBase + 0#32, pOut + 0#32, pIn + 0#32, rf3b.X1, rf3b.X7 >>> 25,
-      rf3b.X15, rf3b.X17, rf3b.X5, rf3b.X30, ⟨rf3b.X24, rf3b.X25, rf3b.X26, rf3b.X27⟩, m3b)
-    ⟨hP3b.trans (congrArg pc64 (congrArg Red3bCkpt.pc hr3b)),
-     mkAg _ _ _ _ _ _ rfl ((hR3b .sp).1.trans (congrArg Red3bCkpt.sp hr3b))
-       (((hR3b .a0).1.trans (congrArg Red3bCkpt.a0 hr3b)).trans (BitVec.add_zero pOut))
-       (((hR3b .a1).1.trans (congrArg Red3bCkpt.a1 hr3b)).trans (BitVec.add_zero pIn)),
-     mem_matches_cast hm3b hM3b⟩ rfl
-  have h4aA3Lt : (st4a.mach.data.regs.get .a3).toNat < 128 := by
-    rw [(hR4a .a3).1.trans (congrArg (fun t => t.2.2.2.2.2.1) hE4a)]; exact bv32_shr25_lt _
-  have h4aT5 : st4a.mach.data.regs.get .t5 = 19#32 :=
-    (hR4a .t5).1.trans ((congrArg (fun t => t.2.2.2.2.2.2.2.2.2.1) hE4a).trans h3bT5)
-  -- Chunk 4b: 5 insns (0x6000f4fa -> 0x6000f50a)
-  let rf4a := st4a.mach.data.regs
-  obtain ⟨_, st4b, hB4b, _, ⟨hP4b, hR4b, hM4b⟩, hE4b⟩ := symV2_ckpt env tr_red_4b chk_red_4b
-    (cs0 := ⟨0x6000f4fa#32, mkR rf4a 0#32, m3b⟩) sum4ab
-    (0x6000f50a#32, spBase + 0#32, pOut + 0#32, pIn + 0#32, rf4a.X1,
-      rf4a.X13 * rf4a.X30 + rvMulhu rf4a.X12 rf4a.X30,
-      rf4a.X15, rf4a.X17, rf4a.X5, rf4a.X30, ⟨rf4a.X24, rf4a.X25, rf4a.X26, rf4a.X27⟩, m3b)
-    ⟨hP4a.trans (congrArg pc64 (congrArg Prod.fst hE4a)),
-     mkAg _ _ _ _ _ _ rfl ((hR4a .sp).1.trans (congrArg (fun t => t.2.1) hE4a))
-       (((hR4a .a0).1.trans (congrArg (fun t => t.2.2.1) hE4a)).trans (BitVec.add_zero pOut))
-       (((hR4a .a1).1.trans (congrArg (fun t => t.2.2.2.1) hE4a)).trans (BitVec.add_zero pIn)),
-     mem_matches_cast (congrArg (fun t => t.2.2.2.2.2.2.2.2.2.2.2) hE4a) hM4a⟩ rfl
-  have h4bRa : st4b.mach.data.regs.get .ra = ra :=
-    (hR4b .ra).1.trans ((congrArg (fun t => t.2.2.2.2.1) hE4b).trans
-      ((hR4a .ra).1.trans ((congrArg (fun t => t.2.2.2.2.1) hE4a).trans h3bRa)))
-  have h4bA3Lt : (st4b.mach.data.regs.get .a3).toNat < 2451 := by
-    rw [(hR4b .a3).1.trans (congrArg (fun t => t.2.2.2.2.2.1) hE4b),
-        show rf4a.X30 = 19#32 from h4aT5]
-    exact bv32_mul19_carry_lt _ _ h4aA3Lt
-  have h4bA5Lt : (st4b.mach.data.regs.get .a5).toNat < 2 ^ 25 := by
-    rw [(hR4b .a5).1.trans (congrArg (fun t => t.2.2.2.2.2.2.1) hE4b),
-        show rf4a.X15 = rf3b.X15 from (hR4a .a5).1.trans (congrArg (fun t => t.2.2.2.2.2.2.1) hE4a)]
-    exact h3bA5Lt
-  have h4bA7Lt : (st4b.mach.data.regs.get .a7).toNat < 2 ^ 25 := by
-    rw [(hR4b .a7).1.trans (congrArg (fun t => t.2.2.2.2.2.2.2.1) hE4b),
-        show rf4a.X17 = rf3b.X17 from (hR4a .a7).1.trans (congrArg
-          (fun t => t.2.2.2.2.2.2.2.1) hE4a)]
-    exact h3bA7Lt
-  have h4bT0Lt : (st4b.mach.data.regs.get .t0).toNat < 2 ^ 25 := by
-    rw [(hR4b .t0).1.trans (congrArg (fun t => t.2.2.2.2.2.2.2.2.1) hE4b),
-        show rf4a.X5 = rf3b.X5 from (hR4a .t0).1.trans (congrArg
-          (fun t => t.2.2.2.2.2.2.2.2.1) hE4a)]
-    exact h3bT0Lt
-  have h4aS := congrArg (fun t => t.2.2.2.2.2.2.2.2.2.2.1) hE4a
-  have h4bS := congrArg (fun t => t.2.2.2.2.2.2.2.2.2.2.1) hE4b
-  have h4bS8 : st4b.mach.data.regs.get .s8 = rf0.get .s8 :=
-    ((hR4b .s8).1.trans (congrArg RedS811.s8 h4bS)).trans
-      (((hR4a .s8).1.trans (congrArg RedS811.s8 h4aS)).trans h3bS8)
-  have h4bS9 : st4b.mach.data.regs.get .s9 = rf0.get .s9 :=
-    ((hR4b .s9).1.trans (congrArg RedS811.s9 h4bS)).trans
-      (((hR4a .s9).1.trans (congrArg RedS811.s9 h4aS)).trans h3bS9)
-  have h4bS10 : st4b.mach.data.regs.get .s10 = rf0.get .s10 :=
-    ((hR4b .s10).1.trans (congrArg RedS811.s10 h4bS)).trans
-      (((hR4a .s10).1.trans (congrArg RedS811.s10 h4aS)).trans h3bS10)
-  have h4bS11 : st4b.mach.data.regs.get .s11 = rf0.get .s11 :=
-    ((hR4b .s11).1.trans (congrArg RedS811.s11 h4bS)).trans
-      (((hR4a .s11).1.trans (congrArg RedS811.s11 h4aS)).trans h3bS11)
-  -- Chunk 4c: 27 insns (0x6000f50a -> 0x6000f554) + ret -> 178 steps total!
-  let rf4b := st4b.mach.data.regs
-  let w1_exp := rf4b.X17 +
-    ((((if rf4b.X29.ult rf4b.X12 then 1#32 else 0#32) + rf4b.X13) <<< 6) ||| (rf4b.X29 >>> 26))
-  let sum4 (cs : CryptoSymStateV2) : Red4Ckpt × RedS811 × RedMemOk :=
-    (⟨cs.pc, (cs.regs.get .ra).eval, wordAtIdx 1 cs.mem.r1, wordAtIdx 3 cs.mem.r1,
-      wordAtIdx 5 cs.mem.r1, wordAtIdx 7 cs.mem.r1, wordAtIdx 9 cs.mem.r1⟩,
-     getRedS811 cs.regs, getRedMemOk cs.mem)
-  obtain ⟨cs4, st4, hB4c, _, ⟨hP4, hR4, hM4⟩, hE4⟩ := symV2_ckpt env tr_red_4c chk_red_4c
-    (cs0 := ⟨0x6000f50a#32, mkR rf4b 0#32, m3b⟩)
-    sum4 (⟨0x6000f554#32, rf4b.X1, w1_exp, rf4b.X5, w1_3b 5, w1_3b 7, rf4b.X15⟩,
-          ⟨rf4b.X24, rf4b.X25, rf4b.X26, rf4b.X27⟩, expM)
-    ⟨hP4b.trans (congrArg pc64 (congrArg Prod.fst hE4b)),
-     mkAg _ _ _ _ _ _ rfl ((hR4b .sp).1.trans (congrArg (fun t => t.2.1) hE4b))
-       (((hR4b .a0).1.trans (congrArg (fun t => t.2.2.1) hE4b)).trans (BitVec.add_zero pOut))
-       (((hR4b .a1).1.trans (congrArg (fun t => t.2.2.2.1) hE4b)).trans (BitVec.add_zero pIn)),
-     mem_matches_cast (congrArg (fun t => t.2.2.2.2.2.2.2.2.2.2.2) hE4b) hM4b⟩ rfl
-  have hr4 := congrArg Prod.fst hE4; have hs4 := congrArg (fun t => t.2.1) hE4
-  obtain ⟨w0_4, w1_4, w2_4, hm4⟩ := mem_unpack_word3 (congrArg (fun t => t.2.2) hE4)
-  obtain ⟨st5, hRet, _, _, hR5, hD5⟩ := boot0Step_ret env
-    (hP4.trans (congrArg pc64 (congrArg Red4Ckpt.pc hr4)))
-    ((hR4 .ra).1.trans ((congrArg Red4Ckpt.ra hr4).trans h4bRa)) hRaAl boot0_red_ret_f554
-  have hSteps' : Boot0Steps env 178 st st5 :=
-    (((((((hB1.trans hB2).trans hB3a1).trans hB3a2).trans hB3b).trans hB4a).trans
-      hB4b).trans hB4c).trans (boot0Steps_one hRet)
-  have hEqSt : st5 = stEnd := boot0Steps_det_v2 hSteps' hSteps
+  let L : Fin 10 → BitVec 64 := fun i =>
+    ((inW (2 * i.val + 1)).zeroExtend 64 <<< 32) ||| (inW (2 * i.val)).zeroExtend 64
+  obtain ⟨st5, w0_4, w1_4, w2_4, hB5, _, _, _, hCal5, hM5V1, hOut5⟩ :=
+    bao1xBoot0_fe2625_reduce_raw env st frame spBase pOut pIn stackW outInit inW L ra
+      hPc hSp hA0 hA1 hRa hRaAl
+      (fun i => (u64Lo_pair_tb _ _).symm) (fun i => (u64Hi_pair_tb _ _).symm)
+      (cryptoMemV2_eq_v1_word3.mpr hM0)
+  have hEqSt : st5 = stEnd := boot0Steps_det_v2 hB5 hSteps
   subst hEqSt
   have hSep4 : st5.mach.data.dmem =⋆
       (CryptoRegionV2.word pOut 10 w1_4).asSep ⋆
       ((CryptoRegionV2.word spBase 8 w0_4).asSep ⋆ (CryptoRegionV2.word pIn 20 w2_4).asSep ⋆
         frame) := by
-    rw [hD5]
-    have hm := (cryptoMemV2_mk3_unmatch (mem_matches_cast hm4 hM4)).2.2.2
+    have hm := (cryptoMemV2_mk3_unmatch (cryptoMemV2_eq_v1_word3.mp hM5V1)).2.2.2
     rw [Std.ExtHashMap.sep_assoc, Std.ExtHashMap.sep_assoc] at hm
     rw [Std.ExtHashMap.sep_comm_l] at hm
     rw [← Std.ExtHashMap.sep_assoc (CryptoRegionV2.word spBase 8 w0_4).asSep] at hm; exact hm
@@ -635,34 +105,11 @@ public theorem fe2625_reduce_tight_and_s8_11 (env : MmioEnv 32) (st stEnd : Mmio
     rw [← Std.ExtHashMap.sep_assoc (CryptoRegionV2.word spBase 8 stackW').asSep] at hm; exact hm
   have hLoad : ∀ idx < 10, outW idx = w1_4 idx := fun idx hi =>
     wordRegionV2_load_eq hi (by decide) hSepE hSep4
-  have hO1 : (outW 1).toNat < 3 * 2 ^ 24 := by
-    have h := congrArg Red4Ckpt.w1 hr4; dsimp only [sum4] at h; rw [hm4] at h
-    dsimp only [wordAtIdx] at h
-    rw [hLoad 1 (by decide), h]; dsimp only [w1_exp]
-    exact bv32_add_lt_3m24 h4bA7Lt
-      (Nat.lt_trans (bv32_carry_a7_lt _ _ _ h4bA3Lt) (by decide))
-  have hO3 : (outW 3).toNat < 2 ^ 25 := by
-    have h := congrArg Red4Ckpt.w3 hr4; dsimp only [sum4] at h; rw [hm4] at h
-    dsimp only [wordAtIdx] at h
-    rw [hLoad 3 (by decide), h]; exact h4bT0Lt
-  have hO5 : (outW 5).toNat < 3 * 2 ^ 24 := by
-    have h := congrArg Red4Ckpt.w5 hr4; dsimp only [sum4] at h; rw [hm4] at h
-    dsimp only [wordAtIdx] at h
-    rw [hLoad 5 (by decide), h]; exact h3bW5Lt
-  have hO7 : (outW 7).toNat < 2 ^ 25 := by
-    have h := congrArg Red4Ckpt.w7 hr4; dsimp only [sum4] at h; rw [hm4] at h
-    dsimp only [wordAtIdx] at h
-    rw [hLoad 7 (by decide), h]; exact h3bW7Lt
-  have hO9 : (outW 9).toNat < 2 ^ 25 := by
-    have h := congrArg Red4Ckpt.w9 hr4; dsimp only [sum4] at h; rw [hm4] at h
-    dsimp only [wordAtIdx] at h
-    rw [hLoad 9 (by decide), h]; exact h4bA5Lt
-  refine ⟨fe2625TightBound_of_odds outW hBnd26 hO1 (Nat.lt_trans hO3 (by decide)) hO5
-      (Nat.lt_trans hO7 (by decide)) (Nat.lt_trans hO9 (by decide)), hO9, ?_, ?_, ?_, ?_⟩
-  · rw [hR5]; exact ((hR4 .s8).1.trans (congrArg RedS811.s8 hs4)).trans h4bS8
-  · rw [hR5]; exact ((hR4 .s9).1.trans (congrArg RedS811.s9 hs4)).trans h4bS9
-  · rw [hR5]; exact ((hR4 .s10).1.trans (congrArg RedS811.s10 hs4)).trans h4bS10
-  · rw [hR5]; exact ((hR4 .s11).1.trans (congrArg RedS811.s11 hs4)).trans h4bS11
+  have hOutFn : (fun i : Fin 10 => outW i.val) = dalekReduceSpec L :=
+    funext fun i => (hLoad i.val i.isLt).trans (hOut5 i)
+  exact ⟨by rw [hOutFn]; exact dalekReduceSpec_tight L,
+    by rw [hLoad 9 (by decide), hOut5 ⟨9, by decide⟩]; exact dalekReduceSpec_limb9_lt L,
+    hCal5 .s8 (by simp), hCal5 .s9 (by simp), hCal5 .s10 (by simp), hCal5 .s11 (by simp)⟩
 
 /-! ## 2. `FieldElement2625::to_bytes` (`0x6000_f124`, 358 `Boot0Steps` → Canonical 32B LE) -/
 
@@ -930,115 +377,6 @@ private theorem pack5_hi (d5 d6 d7 d8 d9 : Nat) (h9 : d9 < 2 ^ 25) :
       Nat.mul_comm (2 ^ 76) d8, show 2 ^ 76 * 2 ^ 26 = 2 ^ 102 by rw [← Nat.pow_add],
       Nat.mul_comm (2 ^ 102) d9]
 
-private noncomputable def tr_fe_to_bytes_pre1 : List (BitVec 32 × Nat × Operation) := [
-  (0x6000f124#32, 2, .ADDI .sp .sp (.int64 (-128))),
-  (0x6000f126#32, 2, .SW .ra ⟨.sp, (.int64 124)⟩), (0x6000f128#32, 2, .SW .s0 ⟨.sp, (.int64 120)⟩),
-  (0x6000f12a#32, 2, .ADD .s0 .x0 .a0), (0x6000f12c#32, 2, .LW .a0 ⟨.a1, (.int64 0)⟩),
-  (0x6000f12e#32, 2, .LW .a2 ⟨.a1, (.int64 4)⟩), (0x6000f130#32, 2, .LW .a3 ⟨.a1, (.int64 8)⟩),
-  (0x6000f132#32, 2, .LW .a4 ⟨.a1, (.int64 12)⟩), (0x6000f134#32, 2, .LW .a5 ⟨.a1, (.int64 16)⟩),
-  (0x6000f136#32, 4, .LW .a6 ⟨.a1, (.int64 20)⟩), (0x6000f13a#32, 4, .LW .a7 ⟨.a1, (.int64 24)⟩),
-  (0x6000f13e#32, 4, .LW .t0 ⟨.a1, (.int64 28)⟩), (0x6000f142#32, 4, .LW .t1 ⟨.a1, (.int64 32)⟩),
-  (0x6000f146#32, 2, .LW .a1 ⟨.a1, (.int64 36)⟩)
-]
-private noncomputable def tr_fe_to_bytes_pre2a : List (BitVec 32 × Nat × Operation) := [
-  (0x6000f148#32, 2, .SW .a0 ⟨.sp, (.int64 40)⟩), (0x6000f14a#32, 2, .SW .x0 ⟨.sp, (.int64 44)⟩),
-  (0x6000f14c#32, 2, .SW .a2 ⟨.sp, (.int64 48)⟩), (0x6000f14e#32, 2, .SW .x0 ⟨.sp, (.int64 52)⟩),
-  (0x6000f150#32, 2, .SW .a3 ⟨.sp, (.int64 56)⟩), (0x6000f152#32, 2, .SW .x0 ⟨.sp, (.int64 60)⟩),
-  (0x6000f154#32, 2, .SW .a4 ⟨.sp, (.int64 64)⟩), (0x6000f156#32, 2, .SW .x0 ⟨.sp, (.int64 68)⟩),
-  (0x6000f158#32, 2, .SW .a5 ⟨.sp, (.int64 72)⟩), (0x6000f15a#32, 2, .SW .x0 ⟨.sp, (.int64 76)⟩)
-]
-private noncomputable def tr_fe_to_bytes_pre2b : List (BitVec 32 × Nat × Operation) := [
-  (0x6000f15c#32, 2, .SW .a6 ⟨.sp, (.int64 80)⟩), (0x6000f15e#32, 2, .SW .x0 ⟨.sp, (.int64 84)⟩),
-  (0x6000f160#32, 2, .SW .a7 ⟨.sp, (.int64 88)⟩), (0x6000f162#32, 2, .SW .x0 ⟨.sp, (.int64 92)⟩),
-  (0x6000f164#32, 2, .SW .t0 ⟨.sp, (.int64 96)⟩), (0x6000f166#32, 2, .SW .x0 ⟨.sp, (.int64 100)⟩),
-  (0x6000f168#32, 2, .SW .t1 ⟨.sp, (.int64 104)⟩), (0x6000f16a#32, 2, .SW .x0 ⟨.sp, (.int64 108)⟩),
-  (0x6000f16c#32, 2, .SW .a1 ⟨.sp, (.int64 112)⟩), (0x6000f16e#32, 2, .SW .x0 ⟨.sp, (.int64 116)⟩),
-  (0x6000f170#32, 2, .ADD .a0 .x0 .sp), (0x6000f172#32, 2, .ADDI .a1 .sp (.int64 40)),
-  (0x6000f174#32, 4, .AUIPC .ra (.int64 0x0)), (0x6000f178#32, 4, .JALR .ra .ra (.int64 434))
-]
-private noncomputable def tr_fe_to_bytes_q : List (BitVec 32 × Nat × Operation) := [
-  (0x6000f17c#32, 2, .LW .a5 ⟨.sp, (.int64 0)⟩), (0x6000f17e#32, 2, .LW .a3 ⟨.sp, (.int64 4)⟩),
-  (0x6000f180#32, 2, .LW .a2 ⟨.sp, (.int64 8)⟩), (0x6000f182#32, 2, .LW .a0 ⟨.sp, (.int64 12)⟩),
-  (0x6000f184#32, 2, .LW .t3 ⟨.sp, (.int64 16)⟩), (0x6000f186#32, 2, .LW .t2 ⟨.sp, (.int64 20)⟩),
-  (0x6000f188#32, 2, .LW .t1 ⟨.sp, (.int64 24)⟩), (0x6000f18a#32, 2, .LW .t0 ⟨.sp, (.int64 28)⟩),
-  (0x6000f18c#32, 2, .LW .a7 ⟨.sp, (.int64 32)⟩), (0x6000f18e#32, 2, .LW .a6 ⟨.sp, (.int64 36)⟩),
-  (0x6000f190#32, 2, .ADDI .a4 .x0 (.int64 19)), (0x6000f192#32, 4, .ADDI .a1 .a5 (.int64 19)),
-  (0x6000f196#32, 2, .SRLI .a1 .a1 26), (0x6000f198#32, 2, .ADD .a1 .a1 .a3),
-  (0x6000f19a#32, 2, .SRLI .a1 .a1 25), (0x6000f19c#32, 2, .ADD .a1 .a1 .a2),
-  (0x6000f19e#32, 2, .SRLI .a1 .a1 26), (0x6000f1a0#32, 2, .ADD .a1 .a1 .a0),
-  (0x6000f1a2#32, 2, .SRLI .a1 .a1 25), (0x6000f1a4#32, 2, .ADD .a1 .a1 .t3),
-  (0x6000f1a6#32, 2, .SRLI .a1 .a1 26), (0x6000f1a8#32, 2, .ADD .a1 .a1 .t2),
-  (0x6000f1aa#32, 2, .SRLI .a1 .a1 25), (0x6000f1ac#32, 2, .ADD .a1 .a1 .t1),
-  (0x6000f1ae#32, 2, .SRLI .a1 .a1 26), (0x6000f1b0#32, 2, .ADD .a1 .a1 .t0),
-  (0x6000f1b2#32, 2, .SRLI .a1 .a1 25), (0x6000f1b4#32, 2, .ADD .a1 .a1 .a7),
-  (0x6000f1b6#32, 2, .SRLI .a1 .a1 26), (0x6000f1b8#32, 2, .ADD .a1 .a1 .a6),
-  (0x6000f1ba#32, 2, .SRLI .a1 .a1 25), (0x6000f1bc#32, 4, .MUL .a1 .a1 .a4),
-  (0x6000f1c0#32, 2, .ADD .a1 .a1 .a5), (0x6000f1c2#32, 4, .SRLI .a4 .a1 26),
-  (0x6000f1c6#32, 4, .SLLI .a5 .a1 6), (0x6000f1ca#32, 2, .ADD .a3 .a3 .a4),
-  (0x6000f1cc#32, 2, .SRLI .a5 .a5 30), (0x6000f1ce#32, 4, .SRLI .a4 .a3 25),
-  (0x6000f1d2#32, 2, .ADD .a2 .a2 .a4), (0x6000f1d4#32, 4, .SLLI .a4 .a3 2),
-  (0x6000f1d8#32, 2, .OR .a4 .a4 .a5), (0x6000f1da#32, 4, .SRLI .a5 .a1 8)
-]
-private noncomputable def tr_fe_to_bytes_pk1 : List (BitVec 32 × Nat × Operation) := [
-  (0x6000f1de#32, 4, .SB .a1 ⟨.s0, (.int64 0)⟩), (0x6000f1e2#32, 2, .SRLI .a1 .a1 16),
-  (0x6000f1e4#32, 4, .SB .a5 ⟨.s0, (.int64 1)⟩), (0x6000f1e8#32, 4, .SB .a1 ⟨.s0, (.int64 2)⟩),
-  (0x6000f1ec#32, 4, .SLLI .a1 .a3 7), (0x6000f1f0#32, 2, .SRLI .a1 .a1 29),
-  (0x6000f1f2#32, 4, .SB .a4 ⟨.s0, (.int64 3)⟩), (0x6000f1f6#32, 4, .SRLI .a4 .a2 26),
-  (0x6000f1fa#32, 2, .ADD .a0 .a0 .a4), (0x6000f1fc#32, 4, .SLLI .a4 .a2 3),
-  (0x6000f200#32, 2, .OR .a1 .a1 .a4), (0x6000f202#32, 4, .SRLI .a4 .a3 6),
-  (0x6000f206#32, 2, .SRLI .a3 .a3 14), (0x6000f208#32, 4, .SB .a4 ⟨.s0, (.int64 4)⟩),
-  (0x6000f20c#32, 4, .SB .a3 ⟨.s0, (.int64 5)⟩), (0x6000f210#32, 4, .SRLI .a3 .a2 5),
-  (0x6000f214#32, 4, .SB .a1 ⟨.s0, (.int64 6)⟩), (0x6000f218#32, 4, .SLLI .a1 .a2 6),
-  (0x6000f21c#32, 2, .SRLI .a1 .a1 27), (0x6000f21e#32, 4, .SB .a3 ⟨.s0, (.int64 7)⟩),
-  (0x6000f222#32, 4, .SRLI .a3 .a0 25), (0x6000f226#32, 2, .ADD .a3 .a3 .t3),
-  (0x6000f228#32, 4, .SLLI .a4 .a0 5), (0x6000f22c#32, 2, .OR .a1 .a1 .a4),
-  (0x6000f22e#32, 2, .SRLI .a2 .a2 13), (0x6000f230#32, 4, .SB .a2 ⟨.s0, (.int64 8)⟩),
-  (0x6000f234#32, 4, .SRLI .a2 .a0 3), (0x6000f238#32, 4, .SB .a1 ⟨.s0, (.int64 9)⟩),
-  (0x6000f23c#32, 4, .SRLI .a1 .a0 11), (0x6000f240#32, 4, .SB .a2 ⟨.s0, (.int64 10)⟩),
-  (0x6000f244#32, 2, .SLLI .a0 .a0 7), (0x6000f246#32, 2, .SRLI .a0 .a0 26),
-  (0x6000f248#32, 4, .SB .a1 ⟨.s0, (.int64 11)⟩), (0x6000f24c#32, 4, .SRLI .a1 .a3 26),
-  (0x6000f250#32, 2, .ADD .a1 .a1 .t2), (0x6000f252#32, 4, .SLLI .a2 .a3 6),
-  (0x6000f256#32, 2, .OR .a0 .a0 .a2), (0x6000f258#32, 4, .SRLI .a2 .a3 2),
-  (0x6000f25c#32, 4, .SB .a0 ⟨.s0, (.int64 12)⟩), (0x6000f260#32, 4, .SRLI .a0 .a3 10),
-  (0x6000f264#32, 4, .SB .a2 ⟨.s0, (.int64 13)⟩), (0x6000f268#32, 2, .SRLI .a3 .a3 18),
-  (0x6000f26a#32, 4, .SB .a0 ⟨.s0, (.int64 14)⟩), (0x6000f26e#32, 4, .SRLI .a0 .a1 25),
-  (0x6000f272#32, 4, .SB .a3 ⟨.s0, (.int64 15)⟩), (0x6000f276#32, 4, .SLLI .a2 .a1 7),
-  (0x6000f27a#32, 2, .ADD .a0 .a0 .t1), (0x6000f27c#32, 2, .SRLI .a2 .a2 31),
-  (0x6000f27e#32, 4, .SRLI .a3 .a0 26)
-]
-private noncomputable def tr_fe_to_bytes_pk2 : List (BitVec 32 × Nat × Operation) := [
-  (0x6000f282#32, 2, .ADD .a3 .a3 .t0), (0x6000f284#32, 4, .SLLI .a4 .a0 1),
-  (0x6000f288#32, 2, .OR .a2 .a2 .a4), (0x6000f28a#32, 4, .SRLI .a4 .a1 8),
-  (0x6000f28e#32, 4, .SB .a1 ⟨.s0, (.int64 16)⟩), (0x6000f292#32, 2, .SRLI .a1 .a1 16),
-  (0x6000f294#32, 4, .SB .a4 ⟨.s0, (.int64 17)⟩), (0x6000f298#32, 4, .SB .a1 ⟨.s0, (.int64 18)⟩),
-  (0x6000f29c#32, 4, .SLLI .a1 .a0 6), (0x6000f2a0#32, 2, .SRLI .a1 .a1 29),
-  (0x6000f2a2#32, 4, .SB .a2 ⟨.s0, (.int64 19)⟩), (0x6000f2a6#32, 4, .SRLI .a2 .a3 25),
-  (0x6000f2aa#32, 2, .ADD .a2 .a2 .a7), (0x6000f2ac#32, 4, .SLLI .a4 .a3 3),
-  (0x6000f2b0#32, 2, .OR .a1 .a1 .a4), (0x6000f2b2#32, 4, .SRLI .a4 .a0 7),
-  (0x6000f2b6#32, 2, .SRLI .a0 .a0 15), (0x6000f2b8#32, 4, .SB .a4 ⟨.s0, (.int64 20)⟩),
-  (0x6000f2bc#32, 4, .SB .a0 ⟨.s0, (.int64 21)⟩), (0x6000f2c0#32, 4, .SRLI .a0 .a3 5),
-  (0x6000f2c4#32, 4, .SB .a1 ⟨.s0, (.int64 22)⟩), (0x6000f2c8#32, 4, .SLLI .a1 .a3 7),
-  (0x6000f2cc#32, 2, .SRLI .a1 .a1 28), (0x6000f2ce#32, 4, .SB .a0 ⟨.s0, (.int64 23)⟩),
-  (0x6000f2d2#32, 4, .SRLI .a0 .a2 26), (0x6000f2d6#32, 2, .ADD .a0 .a0 .a6),
-  (0x6000f2d8#32, 4, .SLLI .a4 .a2 4), (0x6000f2dc#32, 2, .OR .a1 .a1 .a4),
-  (0x6000f2de#32, 2, .SRLI .a3 .a3 13), (0x6000f2e0#32, 4, .SB .a3 ⟨.s0, (.int64 24)⟩),
-  (0x6000f2e4#32, 4, .SRLI .a3 .a2 4), (0x6000f2e8#32, 4, .SB .a1 ⟨.s0, (.int64 25)⟩),
-  (0x6000f2ec#32, 4, .SRLI .a1 .a2 12), (0x6000f2f0#32, 4, .SB .a3 ⟨.s0, (.int64 26)⟩),
-  (0x6000f2f4#32, 2, .SLLI .a2 .a2 6), (0x6000f2f6#32, 2, .SRLI .a2 .a2 26),
-  (0x6000f2f8#32, 4, .SB .a1 ⟨.s0, (.int64 27)⟩), (0x6000f2fc#32, 4, .SLLI .a1 .a0 6),
-  (0x6000f300#32, 2, .OR .a1 .a1 .a2), (0x6000f302#32, 4, .SRLI .a2 .a0 2),
-  (0x6000f306#32, 4, .SB .a1 ⟨.s0, (.int64 28)⟩), (0x6000f30a#32, 4, .SRLI .a1 .a0 10),
-  (0x6000f30e#32, 4, .SB .a2 ⟨.s0, (.int64 29)⟩), (0x6000f312#32, 2, .SLLI .a0 .a0 7),
-  (0x6000f314#32, 2, .SRLI .a0 .a0 25), (0x6000f316#32, 4, .SB .a1 ⟨.s0, (.int64 30)⟩),
-  (0x6000f31a#32, 4, .SB .a0 ⟨.s0, (.int64 31)⟩), (0x6000f31e#32, 2, .LW .ra ⟨.sp, (.int64 124)⟩),
-  (0x6000f320#32, 2, .LW .s0 ⟨.sp, (.int64 120)⟩), (0x6000f322#32, 2, .ADDI .sp .sp (.int64 128))
-]
-private theorem chk_to_bytes_pre1 : boot0CheckTrace tr_fe_to_bytes_pre1 := by decide
-private theorem chk_to_bytes_pre2a : boot0CheckTrace tr_fe_to_bytes_pre2a := by decide
-private theorem chk_to_bytes_pre2b : boot0CheckTrace tr_fe_to_bytes_pre2b := by decide
-private theorem chk_to_bytes_q : boot0CheckTrace tr_fe_to_bytes_q := by decide
-private theorem chk_to_bytes_pk1 : boot0CheckTrace tr_fe_to_bytes_pk1 := by decide
-private theorem chk_to_bytes_pk2 : boot0CheckTrace tr_fe_to_bytes_pk2 := by decide
 private theorem boot0_to_bytes_ret_f324 :
     boot0FetchDecode 0x6000f324#32 = some (2, ⟨.JALR .x0 .ra (.int64 0)⟩) := by decide
 
@@ -1101,22 +439,9 @@ private structure ToBytesPk2Ckpt where
   hi1 : Bytes8
   outMeta : Option (BitVec 32 × Nat)
 
-private theorem u64Lo_zext32 (x : BitVec 32) : u64Lo (x.zeroExtend 64) = x := by
-  apply BitVec.eq_of_toNat_eq; unfold u64Lo
-  change ((x.setWidth 64).extractLsb' 0 32).toNat = x.toNat
-  rw [BitVec.extractLsb'_toNat, Nat.shiftRight_zero, BitVec.toNat_setWidth,
-      Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide)), Nat.mod_eq_of_lt x.isLt]
-
-private theorem u64Hi_zext32 (x : BitVec 32) : u64Hi (x.zeroExtend 64) = 0#32 := by
-  apply BitVec.eq_of_toNat_eq; unfold u64Hi
-  change ((x.setWidth 64).extractLsb' 32 32).toNat = 0
-  rw [BitVec.extractLsb'_toNat, BitVec.toNat_setWidth,
-      Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide)), Nat.shiftRight_eq_div_pow,
-      Nat.div_eq_of_lt x.isLt]
-
-private theorem zext64_toNat (x : BitVec 32) : (x.zeroExtend 64).toNat = x.toNat := by
-  change (x.setWidth 64).toNat = x.toNat
-  rw [BitVec.toNat_setWidth]; exact Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))
+private abbrev u64Lo_zext32 := @u64Lo_zext32_v2
+private abbrev u64Hi_zext32 := @u64Hi_zext32_v2
+private abbrev zext64_toNat := @zext64_toNat_v2
 
 private theorem add_front10 (x a1 a2 a3 a4 a5 a6 a7 a8 a9 c : Nat) :
     (x + c) + a1 + a2 + a3 + a4 + a5 + a6 + a7 + a8 + a9 =
@@ -1572,7 +897,7 @@ private theorem fe2625_to_bytes_pro1 (env : MmioEnv 32)
      (getCalleeRegs cs.regs, wordRegMeta cs.mem.r0, wordAtIdx 30 cs.mem.r0, wordAtIdx 31 cs.mem.r0,
       cs.mem.r1, cs.mem.r2, isEmptyReg cs.mem.r3, isEmptyReg cs.mem.r4, isEmptyReg cs.mem.r5))
   obtain ⟨cs1a, st1a, hB1a, hL1a, ⟨hP1a, hR1a, hM1a⟩, hE1a⟩ :=
-    symV2_ckpt env tr_fe_to_bytes_pre1 chk_to_bytes_pre1 (cs0 := ⟨PC_FE2625_TO_BYTES, r0, m0⟩) sum1
+    cryptoSymRunV2_checkpoint env 14 ⟨PC_FE2625_TO_BYTES, r0, m0⟩ _ _ sum1
       (⟨0x6000f148#32, spF + 0#32, inW 0, inW 9, inW 1, inW 2, inW 3, inW 4, inW 5, inW 6, inW 7,
         inW 8⟩,
        ({ rfCalleeRegs rf0 with s0 := 0#32 + pOut }, some (spF, 32), rf0.X8, ra,
@@ -1632,7 +957,7 @@ private theorem fe2625_to_bytes_pro1 (env : MmioEnv 32)
      (getCalleeRegs cs.regs, wordRegMeta cs.mem.r0, cs.mem.r1, cs.mem.r2,
       isEmptyReg cs.mem.r3, isEmptyReg cs.mem.r4, isEmptyReg cs.mem.r5))
   obtain ⟨cs1b, st1b, hB1b, hL1b, ⟨hP1b, hR1b, hM1b⟩, hE1b⟩ :=
-    symV2_ckpt env tr_fe_to_bytes_pre2a chk_to_bytes_pre2a (cs0 := ⟨0x6000f148#32, r1a, m1a⟩)
+    cryptoSymRunV2_checkpoint env 10 ⟨0x6000f148#32, r1a, m1a⟩ _ _
       sum2a
       (⟨0x6000f15c#32, spF + 0#32, inW 0, inW 9, inW 1, inW 2, inW 3, inW 4, inW 5, inW 6, inW 7,
         inW 8⟩,
@@ -1761,7 +1086,7 @@ private theorem fe2625_to_bytes_prologue (env : MmioEnv 32)
       fW1b 30, fW1b 31⟩,
      ⟨inW 5, 0#32, inW 6, 0#32, inW 7, 0#32, inW 8, 0#32, inW 9, 0#32, 0#32, 0#32⟩)
   obtain ⟨cs1, st1, hB1c, hL1c, ⟨hP1, hR1, hM1⟩, hE1⟩ :=
-    symV2_ckpt env tr_fe_to_bytes_pre2b chk_to_bytes_pre2b (cs0 := ⟨0x6000f15c#32, r1b, m1b⟩)
+    cryptoSymRunV2_checkpoint env 14 ⟨0x6000f15c#32, r1b, m1b⟩ _ _
       sumPre expPre ⟨hP1b, hAg1b, hM1b⟩ rfl
   have hE1h := congrArg Prod.fst hE1
   have hE1a := congrArg (fun t => t.2.1) hE1; have hE1b := congrArg (fun t => t.2.2) hE1
@@ -2002,7 +1327,7 @@ private theorem fe2625_to_bytes_post_pack (env : MmioEnv 32)
     (⟨0x6000f1de#32, spF + 0#32, h3, c0, c2, c1, (c1 <<< 2) ||| ((c0 <<< 6) >>> 30), c0 >>> 8,
       h9, h8, h7, h6⟩, ⟨h5, h4, { rfCalleeRegs rf0 with s0 := pOut }, m2⟩)
   obtain ⟨_, st3, hB3, hL3, ⟨hP3, hR3, hM3⟩, hE3⟩ :=
-    symV2_ckpt env tr_fe_to_bytes_q chk_to_bytes_q (cs0 := ⟨0x6000f17c#32, r2, m2⟩)
+    cryptoSymRunV2_checkpoint env 42 ⟨0x6000f17c#32, r2, m2⟩ _ _
       sumQ expQ ⟨h2Pc, hAg2, hM2⟩ (by
         let p0 := spPost 0; let p1 := spPost 1; let p2 := spPost 2; let p3 := spPost 3
         let p4 := spPost 4; let p5 := spPost 5; let p6 := spPost 6; let p7 := spPost 7
@@ -2010,7 +1335,7 @@ private theorem fe2625_to_bytes_post_pack (env : MmioEnv 32)
         let qp := (((((((((((((((((((p0 + 19#32) >>> 26) + p1) >>> 25) + p2) >>> 26) + p3) >>> 25)
           + p4) >>> 26) + p5) >>> 25) + p6) >>> 26) + p7) >>> 25) + p8) >>> 26) + p9) >>> 25
         let cp0 := qp * 19#32 + p0; let cp1 := p1 + (cp0 >>> 26); let cp2 := p2 + (cp1 >>> 25)
-        have hRunQ : (cryptoSymTraceV2 tr_fe_to_bytes_q ⟨0x6000f17c#32, r2, m2⟩).map sumQ =
+        have hRunQ : (cryptoSymRunV2 42 ⟨0x6000f17c#32, r2, m2⟩).map sumQ =
             some (⟨0x6000f1de#32, spF +
               0#32, p3, cp0, cp2, cp1, (cp1 <<< 2) ||| ((cp0 <<< 6) >>> 30),
                    cp0 >>> 8, p9, p8, p7, p6⟩,
@@ -2075,13 +1400,13 @@ private theorem fe2625_to_bytes_post_pack (env : MmioEnv 32)
      (cs.mem.r0, byteRegMeta cs.mem.r1, isEmptyReg cs.mem.r2, isEmptyReg cs.mem.r3,
       isEmptyReg cs.mem.r4, isEmptyReg cs.mem.r5))
   obtain ⟨cs4, st4, hB4, hL4, ⟨hP4, hR4, hM4⟩, hE4⟩ :=
-    symV2_ckpt env tr_fe_to_bytes_pk1 chk_to_bytes_pk1 (cs0 := ⟨0x6000f1de#32, r3, m2⟩)
+    cryptoSymRunV2_checkpoint env 49 ⟨0x6000f1de#32, r3, m2⟩ _ _
       sumPk1
       (⟨0x6000f282#32, spF + 0#32, c6, c5, (c5 <<< 7) >>> 31, c6 >>> 26, h9, h8, h7,
         { rfCalleeRegs rf0 with s0 := pOut }, expLo0, expLo1⟩,
        (.word spF 32 spPost, some (pOut, 32), true, true, true, true))
       ⟨h3Pc, hAg3, h3M⟩ (by
-        have hRun1 : (cryptoSymTraceV2 tr_fe_to_bytes_pk1 ⟨0x6000f1de#32, r3, m2⟩).map sumPk1 =
+        have hRun1 : (cryptoSymRunV2 49 ⟨0x6000f1de#32, r3, m2⟩).map sumPk1 =
             some (⟨0x6000f282#32, spF + 0#32, c6, c5, (c5 <<< 7) >>> 31, c6 >>> 26, h9, h8, h7,
                    { rfCalleeRegs st3.mach.data.regs with s0 := pOut + 0#32 }, expLo0, expLo1⟩,
                   (.word spF 32 spPost, some (pOut, 32), true, true, true, true)) := rfl
@@ -2144,14 +1469,14 @@ private theorem fe2625_to_bytes_post_pack (env : MmioEnv 32)
      (cs.mem.r0, isEmptyReg cs.mem.r2, isEmptyReg cs.mem.r3, isEmptyReg cs.mem.r4,
        isEmptyReg cs.mem.r5))
   obtain ⟨cs5, st5, hB5, hL5, ⟨hP5, hR5, hM5⟩, hE5⟩ :=
-    symV2_ckpt env tr_fe_to_bytes_pk2 chk_to_bytes_pk2 (cs0 := ⟨0x6000f282#32, r4, m4⟩)
+    cryptoSymRunV2_checkpoint env 50 ⟨0x6000f282#32, r4, m4⟩ _ _
       sumPk2
       (⟨0x6000f324#32, spF + 128#32, ra, rfCalleeRegs rf0, expLo0, expLo1, expHi0, expHi1,
         some (pOut, 32)⟩,
        (.word spF 32 spPost, true, true, true, true))
       ⟨hP4.trans (congrArg pc64 (congrArg ToBytesPk1Ckpt.pc hE4a)), hAg4,
         mem_matches_cast hm4Eq hM4⟩ (by
-        have hRun2 : (cryptoSymTraceV2 tr_fe_to_bytes_pk2 ⟨0x6000f282#32, r4, m4⟩).map sumPk2 =
+        have hRun2 : (cryptoSymRunV2 50 ⟨0x6000f282#32, r4, m4⟩).map sumPk2 =
             some (⟨0x6000f324#32, spF + 128#32, spPost 31,
                    { rfCalleeRegs st4.mach.data.regs with s0 := spPost 30 },
                    getBytes8 0 (.byte pOut 32 b4), getBytes8 8 (.byte pOut 32 b4),

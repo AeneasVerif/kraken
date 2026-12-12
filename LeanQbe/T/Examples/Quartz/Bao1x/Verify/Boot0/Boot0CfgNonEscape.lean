@@ -67,7 +67,7 @@ Verifies directly on `bao1x-boot0.img`:
 5. `PC_JUMP_TO_JR = 0x6000_6a68` decodes verbatim as `c.jr t0` (`JALR .x0 .t0 0`),
 6. The 4 inner `mtvec`-setup offsets (`0x044c`, `0x0450`, `0x3680`, `0x3684`) are excluded
    from `inBoot0EntryOff`. -/
-theorem bao1xBoot0_rodata_tables_and_mtvec_exact :
+private theorem bao1xBoot0_rodata_tables_and_mtvec_exact :
     inBoot0EntryPc PC_ENTRY_TRAMP0 = true ∧
     inBoot0EntryPc PC_ABORT = true ∧
     inBoot0EntryPc PC_START_TRAP = true ∧
@@ -1204,7 +1204,7 @@ private theorem boot0CfgInv_step_insn16 {s s' : MmioState 32}
 
 /-- **Single-Step Preservation of `Boot0CfgInv` for EVERY Non-Exit PC (`pc ≠ PC_JUMP_TO_JR`):**
 Directly over `Kraken.RISCV.MmioByteStep bao1xCfg bao1xBoot0Bytes BOOT0_START`! -/
-theorem boot0CfgInv_step {env : MmioEnv 32} {s s' : MmioState 32}
+private theorem boot0CfgInv_step {env : MmioEnv 32} {s s' : MmioState 32}
     (hInv : Boot0CfgInv s)
     (hDisc : Boot0IndirectDiscipline s)
     (hNeExit : pc32 s ≠ PC_JUMP_TO_JR)

@@ -104,7 +104,7 @@ public section
 /-- **Gate 4b — Burned-In `SecurityConfiguration` `FunctionCode` Soundness:**
 For all 3 burned-in `bao1x-boot0.img` configs, membership in `cfg.fcPtr[0..cfg.fcLen)` directly
 implies `ValidTargetFunctionCode cfg.imgBase fc`. -/
-theorem bao1xBoot0_secConfig_validTargetFuncCode {dmem : Mem 32}
+private theorem bao1xBoot0_secConfig_validTargetFuncCode {dmem : Mem 32}
     (hLayout : Bao1xMmioMemLayout dmem) (cfg : Boot0SecConfig)
     (hCfg : cfg = secCfgBoot0Self ∨ cfg = secCfgBoot0ToBoot1 ∨ cfg = secCfgBoot0ToAltBoot1)
     (fc : BitVec 32)
@@ -173,7 +173,7 @@ theorem bao1xBoot0_secConfig_validTargetFuncCode {dmem : Mem 32}
 /-- **Gate 5a (`bao1xBoot0_validateImage_tagNonZero_gate`, `0x6000_aa6e..0x6000_aa94`):**
 Executes all 13 instructions of the key-slot tag read + LE reassembly + zero skip on
 `bao1x-boot0.img`: reaches `0x6000_aa94` **iff** `tag ≠ 0#32` (else skips to `0x6000_ad3e`). -/
-theorem bao1xBoot0_validateImage_tagNonZero_gate (env : MmioEnv 32) (st : MmioState 32)
+private theorem bao1xBoot0_validateImage_tagNonZero_gate (env : MmioEnv 32) (st : MmioState 32)
     (pkSlotPtr : BitVec 32) (b0 b1 b2 b3 : BitVec 8)
     (hPc : st.mach.pc = pc64 0x6000_aa6e#32) (hS11 : st.mach.data.regs.get .s11 = pkSlotPtr)
     (hB0 : memLoadU8 st.mach.data.dmem (pkSlotPtr + 32#32) b0)
@@ -259,7 +259,7 @@ theorem bao1xBoot0_validateImage_tagNonZero_gate (env : MmioEnv 32) (st : MmioSt
 /-- **Gate 5b Post-Check (`bao1xBoot0_revocation_branch_gates`, `0x6000_ac2a` & `0x6000_ace6`):**
 Executes both revocation branch gates (`revA == 0` at `0x6000_ac2a`,
 `revB == 0` at `0x6000_ace6`). -/
-theorem bao1xBoot0_revocation_branch_gates (env : MmioEnv 32)
+private theorem bao1xBoot0_revocation_branch_gates (env : MmioEnv 32)
     (st1 st2 : MmioState 32) (spVal revA revB : BitVec 32)
     (hPc1 : st1.mach.pc = pc64 0x6000_ac2a#32) (hSp1 : st1.mach.data.regs.get .sp = spVal)
     (hAl404 : isAligned .W32 (spVal + 404#32) = true)
@@ -295,7 +295,7 @@ theorem bao1xBoot0_revocation_branch_gates (env : MmioEnv 32)
 
 /-- **Gate 5c (`bao1xBoot0_validateImage_vkCheck_gate`, `0x6000_ae36`):**
 Falls through to `0x6000_ae3a` **iff** `VerifyingKey::from_bytes` discriminant `disc ≠ 0#32`. -/
-theorem bao1xBoot0_validateImage_vkCheck_gate (env : MmioEnv 32)
+private theorem bao1xBoot0_validateImage_vkCheck_gate (env : MmioEnv 32)
     (st2 : MmioState 32) (disc : BitVec 32)
     (hPc2 : st2.mach.pc = pc64 0x6000_ae36#32) (hS4 : st2.mach.data.regs.get .s4 = disc) :
     ∃ st2', Boot0Steps env 1 st2 st2' ∧
@@ -312,7 +312,7 @@ theorem bao1xBoot0_validateImage_vkCheck_gate (env : MmioEnv 32)
 
 /-- **Gate 5d (`bao1xBoot0_validateImage_signedLen_gate`, `0x6000_afca..0x6000_afd2`):**
 Executes `signed_len ≤ maxLen` bounds check: reaches `0x6000_afd2` **iff** `signedLen ≤ maxLen`. -/
-theorem bao1xBoot0_validateImage_signedLen_gate (env : MmioEnv 32) (st : MmioState 32)
+private theorem bao1xBoot0_validateImage_signedLen_gate (env : MmioEnv 32) (st : MmioState 32)
     (spVal signedLen maxLen : BitVec 32)
     (hPc : st.mach.pc = pc64 0x6000_afca#32) (hSp : st.mach.data.regs.get .sp = spVal)
     (hAl32 : isAligned .W32 (spVal + 32#32) = true)
@@ -352,7 +352,7 @@ theorem bao1xBoot0_validateImage_signedLen_gate (env : MmioEnv 32) (st : MmioSta
 
 /-- **Gate 5e.1 (`bao1xBoot0_validateImage_aadDispatch_gate`, `0x6000_b18e..0x6000_b1b2`):**
 Branches to `0x6000_b244` (`verify_prehashed`) **iff** `aadLen = 0#32`, else `0x6000_b1b4`. -/
-theorem bao1xBoot0_validateImage_aadDispatch_gate (env : MmioEnv 32)
+private theorem bao1xBoot0_validateImage_aadDispatch_gate (env : MmioEnv 32)
     (stAad : MmioState 32) (spVal aadLen : BitVec 32)
     (hPcAad : stAad.mach.pc = pc64 0x6000_b18e#32) (hSpAad : stAad.mach.data.regs.get .sp = spVal)
     (hAl116 : isAligned .W32 (spVal + 116#32) = true)
@@ -412,7 +412,7 @@ theorem bao1xBoot0_validateImage_aadLenMax_gate (env : MmioEnv 32)
       simp [show ¬(60 < aadLen.toNat) by omega]
 
 /-- **Gate 5e.3 (`verify_prehashed` & `verify_strict` return branches):** -/
-theorem bao1xBoot0_validateImage_verifyPrehashed_branch (env : MmioEnv 32)
+private theorem bao1xBoot0_validateImage_verifyPrehashed_branch (env : MmioEnv 32)
     (stPh : MmioState 32) (phRes : BitVec 32)
     (hPcPh : stPh.mach.pc = pc64 0x6000_b66a#32) (hA0Ph : stPh.mach.data.regs.get .a0 = phRes) :
     ∃ s', Boot0Steps env 1 stPh s' ∧
@@ -426,7 +426,7 @@ theorem bao1xBoot0_validateImage_verifyPrehashed_branch (env : MmioEnv 32)
   · rw [hP]; cases hc : (phRes == 0#32) <;>
       simp [beq_iff_eq, beq_eq_false_iff_ne] at hc ⊢ <;> simp [hc]
 
-theorem bao1xBoot0_validateImage_verifyStrict_branch (env : MmioEnv 32)
+private theorem bao1xBoot0_validateImage_verifyStrict_branch (env : MmioEnv 32)
     (stSt : MmioState 32) (stRes : BitVec 32)
     (hPcSt : stSt.mach.pc = pc64 0x6000_b5c4#32) (hA0St : stSt.mach.data.regs.get .a0 = stRes) :
     ∃ s', Boot0Steps env 1 stSt s' ∧
@@ -463,7 +463,7 @@ theorem bao1xBoot0_validateImage_acceptLanding_gate (env : MmioEnv 32)
       show (-1 : Int64).toBitVec.setWidth 32 = BitVec.allOnes 32 by decide]
   exact BitVec.xor_allOnes
 
-theorem bao1xBoot0_validateImage_postLoop_gate (env : MmioEnv 32)
+private theorem bao1xBoot0_validateImage_postLoop_gate (env : MmioEnv 32)
     (stExh stPost : MmioState 32) (s5Val : BitVec 32)
     (hPcExh : stExh.mach.pc = pc64 0x6000_b6bc#32)
     (hPcPost : stPost.mach.pc = pc64 0x6000_b758#32)
@@ -662,7 +662,7 @@ theorem bao1xBoot0_validateImage_jumpTable_safe (env : MmioEnv 32) (st : MmioSta
 
 /-- **Gate 6b (`bao1xBoot0_validateImage_arbCheck_gate`, `0x6000_b980..0x6000_b986`):**
 Executes `hdr.antiRollback ≥u arbVal`: reaches `0x6000_b9f2` **iff** `arbVal ≤ hdr.antiRollback`. -/
-theorem bao1xBoot0_validateImage_arbCheck_gate (env : MmioEnv 32) (st : MmioState 32)
+private theorem bao1xBoot0_validateImage_arbCheck_gate (env : MmioEnv 32) (st : MmioState 32)
     (spVal arbVal : BitVec 32) (hdr : SigBlockHeader)
     (hPc : st.mach.pc = pc64 0x6000_b980#32) (hSp : st.mach.data.regs.get .sp = spVal)
     (hS5 : st.mach.data.regs.get .s5 = arbVal) (hAl200 : isAligned .W32 (spVal + 200#32) = true)
@@ -914,7 +914,7 @@ theorem bao1xBoot0_validateImage_ok_packaging (env : MmioEnv 32) (st : MmioState
 /-- **Kernel-Checked `validate_image` Call-Site & Return-Discriminant Certificate:**
 Certifies all 3 Ed25519 leaf call sites, the `aad_len` reload at `0x6000_b4be`, all 6 error-path
 discriminant stores (`1`), stack teardown (`sp += 1440`), and sole return `0x6000_a832`. -/
-theorem bao1xBoot0_validateImage_sites_exact :
+private theorem bao1xBoot0_validateImage_sites_exact :
     boot0FetchDecode 0x6000_ad68#32 = some (4, ⟨.AUIPC .ra (.int64 6)⟩) ∧
     boot0FetchDecode 0x6000_ad6c#32 = some (4, ⟨.JALR .ra .ra (.int64 1226)⟩) ∧
     (0x6000_ad68#32 + ((6 : Int64).toBitVec.setWidth 32 <<< 12) +
@@ -1535,7 +1535,7 @@ private theorem disjointFromStack_add_above {sp sp0 off : BitVec 32} {stackBytes
   omega
 
 /-- Exact byte length (`168`) of `sha512HasherStateBytes payload` for every `payload`. -/
-theorem sha512HasherStateBytes_length (payload : List UInt8) :
+private theorem sha512HasherStateBytes_length (payload : List UInt8) :
     (sha512HasherStateBytes payload).length = 168 := by
   unfold sha512HasherStateBytes
   dsimp only
@@ -1654,7 +1654,7 @@ private theorem combohashBlockStreamWritesAux_no_read :
 
 /-- Zero-hypothesis non-vacuity of `CombohashDigestSegment`: for EVERY `writtenBlocks` and
 `digestMsg`, there exists a concrete MMIO segment `seg` satisfying `CombohashDigestSegment`. -/
-theorem combohashDigestSegment_nonvacuous (writtenBlocks digestMsg : List UInt8) :
+private theorem combohashDigestSegment_nonvacuous (writtenBlocks digestMsg : List UInt8) :
     ∃ seg : List (MmioEvent 32), CombohashDigestSegment seg writtenBlocks digestMsg := by
   let rdEvs := combohashDigestReadEvents (sha512 digestMsg)
   let wrEvs := combohashBlockStreamWrites writtenBlocks
@@ -1690,7 +1690,7 @@ theorem combohashDigestSegment_nonvacuous (writtenBlocks digestMsg : List UInt8)
   · exact absurd hWr (combohashBlockStreamWritesAux_no_read _ _ _ _)
 
 /-- Zero-hypothesis non-vacuity of ascending-order `CombohashDigestSegmentAsc`. -/
-theorem combohashDigestSegmentAsc_nonvacuous (writtenBlocks digestMsg : List UInt8) :
+private theorem combohashDigestSegmentAsc_nonvacuous (writtenBlocks digestMsg : List UInt8) :
     ∃ seg : List (MmioEvent 32), CombohashDigestSegmentAsc seg writtenBlocks digestMsg := by
   let rdEvs := combohashDigestReadEventsAsc (sha512 digestMsg)
   let wrEvs := combohashBlockStreamWrites writtenBlocks

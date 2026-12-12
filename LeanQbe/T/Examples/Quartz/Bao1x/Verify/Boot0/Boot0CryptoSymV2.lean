@@ -4,31 +4,19 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0CryptoSym
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0WordTree4
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0VerifierCore
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Spec
+public import Kraken.RISCV.Sep
 public import Kraken.RISCV.Regs
 
 /-!
 # Scalable Phase-2B Symbolic Execution & Arithmetic Kit (`Boot0CryptoSymV2`)
-(`LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0CryptoSymV2`)
 
-Strictly `<= std3` (`[propext, Classical.choice, Quot.sound]`), zero-`sorry`,
-zero-`native_decide`, zero-`bv_decide`, zero-split-bomb, zero-`1,024`-case-bomb
-upgraded symbolic executor for Phase-2B Ed25519 / Curve25519 / SHA-512 machine-code proofs
-directly over `Boot0Steps` on the exact `93,296`-byte `bao1x-boot0.img` binary:
-
-1. **`WordTree4`:** LSB-first depth-`d` 4-ary functional word tree (`d=4 → 256` words / `1` KB;
-   `d=6 → 4,096` words / `16` KB) giving `O(d)` `LW`/`SW` and automatic dead-spill GC
-   across heavy spill kernels (`fe2625_mul`'s `247` stack stores).
-2. **`CryptoRegsV2`:** Depth-3 `2 × 4 × 4` strict-CPS register tree (`max_arms = 4`, zero
-   `1,024`-case reg bombs, `3×` faster WHNF than 31-field flat records).
-3. **Flat 6-Region `CryptoMemV2`:** `.empty`, `.word`, `.wordTree`, `.byte`, and read-only
-   `.rodata off len` slices reading directly via `boot0U32At` / `boot0ByteAt` without SRAM copy.
-4. **Compositional Combinators:** `cryptoSymTraceV2_checkpoint`, `CryptoCallSpec`
-   (+ `cryptoCallSpec_frame`, `cryptoCallSpec_tail`), `cryptoLoop_ind`, `boot0Step_{bltu,bgeu}`.
-5. **RV32M 64-Bit Carry-Pair & Radix-`25.5` Polynomial Kit:** `u32_mul_{lo,hi}`,
-   `u64_madd_{lo,hi}`, `u64_add_{lo,hi}_v2`, and `fe2625_shift_mul` (`Nat.ModEq` mod `p25519`,
-   zero `omega` bombs).
+Strictly `<= std3`, zero-`sorry`, zero-`native_decide`, zero-`bv_decide` RV32IMC symbolic executor
+over `Boot0Steps` on `bao1x-boot0.img`: `WordTree4` (`Boot0WordTree4`), depth-3 `CryptoRegsV2`,
+6-region `CryptoMemV2` (+ 3-region `CryptoMem` bridge), chunked reflective `cryptoSymRunV2`,
+`CryptoCallSpec`, `cryptoLoop_ind`, `boot0Step_*`, and 64-bit / radix-`25.5` mod-`p25519` lemmas.
 -/
 
 set_option autoImplicit false
@@ -38,137 +26,61 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0
 open Kraken.RISCV
 open LeanQbe.T.Examples.Crypto.Ed25519
 
-/-! ## 1. `WordTree4`: `O(d)` LSB-First 4-Ary Functional Word Store -/
+/-! ## 1. Trace Predicates & 3-Region Spec Types -/
 
-/-- Depth-`d` 4-ary functional word tree covering `4^d` aligned 32-bit words. -/
-public inductive WordTree4 where
-  | leaf (v : BitVec 32)
-  | node (c0 c1 c2 c3 : WordTree4)
+public inductive CryptoRegion where
+  | word (base : BitVec 32) (nWords : Nat) (words : Nat → BitVec 32)
+  | byte (base : BitVec 32) (nBytes : Nat) (bytes : Nat → UInt8)
 
-@[expose] public def WordTree4.get : Nat → WordTree4 → Nat → BitVec 32
-  | 0,     .leaf v,           _ => v
-  | d + 1, .node c0 c1 c2 c3, i =>
-    let r := i % 4
-    if r == 0 then c0.get d (i / 4)
-    else if r == 1 then c1.get d (i / 4)
-    else if r == 2 then c2.get d (i / 4)
-    else c3.get d (i / 4)
-  | _,     .leaf v,           _ => v
-  | 0,     .node c0 _ _ _,    _ => c0.get 0 0
+@[expose] public def CryptoRegion.base : CryptoRegion → BitVec 32
+  | .word b _ _ | .byte b _ _ => b
 
-@[expose] public def WordTree4.set : Nat → WordTree4 → Nat → BitVec 32 → WordTree4
-  | 0,     _,                 _, v => .leaf v
-  | d + 1, .node c0 c1 c2 c3, i, v =>
-    let r := i % 4
-    if r == 0 then .node (c0.set d (i / 4) v) c1 c2 c3
-    else if r == 1 then .node c0 (c1.set d (i / 4) v) c2 c3
-    else if r == 2 then .node c0 c1 (c2.set d (i / 4) v) c3
-    else .node c0 c1 c2 (c3.set d (i / 4) v)
-  | _,     .leaf v0,          _, _ => .leaf v0
+@[expose] public def CryptoRegion.size : CryptoRegion → Nat
+  | .word _ n _ => 4 * n | .byte _ n _ => n
 
-@[expose] public def WordTree4.ofFn : Nat → (Nat → BitVec 32) → WordTree4
-  | 0,     f => .leaf (f 0)
-  | d + 1, f =>
-    .node (ofFn d (fun k => f (4 * k)))
-          (ofFn d (fun k => f (4 * k + 1)))
-          (ofFn d (fun k => f (4 * k + 2)))
-          (ofFn d (fun k => f (4 * k + 3)))
+@[expose] public def CryptoRegion.toBytes : CryptoRegion → List UInt8
+  | .word _ n words => (List.range n).flatMap (fun i => Int.toBytes 4 (words i).toInt)
+  | .byte _ n bytes => (List.range n).map bytes
 
-@[expose] public def WordTree4.Wf : Nat → WordTree4 → Prop
-  | 0,     .leaf _           => True
-  | d + 1, .node c0 c1 c2 c3 => c0.Wf d ∧ c1.Wf d ∧ c2.Wf d ∧ c3.Wf d
-  | _,     _                 => False
+@[expose] public def CryptoRegion.asSep (r : CryptoRegion) : Mem 32 → Prop :=
+  Eq (r.toBytes.At r.base)
 
-public theorem WordTree4.wf_ofFn :
-    ∀ (d : Nat) (f : Nat → BitVec 32), (WordTree4.ofFn d f).Wf d
-  | 0,     _ => trivial
-  | d + 1, _ => ⟨wf_ofFn d _, wf_ofFn d _, wf_ofFn d _, wf_ofFn d _⟩
+@[expose] public def CryptoRegion.Valid : CryptoRegion → Prop
+  | .word b n _ => b.toNat % 4 = 0 ∧ b.toNat + 4 * n ≤ 2 ^ 32 | .byte b n _ => b.toNat + n ≤ 2 ^ 32
 
-public theorem WordTree4.wf_set :
-    ∀ (d : Nat) (t : WordTree4) (i : Nat) (v : BitVec 32), t.Wf d → (t.set d i v).Wf d
-  | 0,     .leaf _,           _, _, _  => trivial
-  | 0,     .node _ _ _ _,     _, _, hw => False.elim hw
-  | d + 1, .leaf _,           _, _, hw => False.elim hw
-  | d + 1, .node c0 c1 c2 c3, i, v, ⟨h0, h1, h2, h3⟩ => by
-    dsimp only [WordTree4.set]
-    have hm : i % 4 = 0 ∨ i % 4 = 1 ∨ i % 4 = 2 ∨ i % 4 = 3 := by omega
-    rcases hm with h | h | h | h <;> simp only [h, beq_self_eq_true, ↓reduceIte,
-      show (1 == 0) = false from rfl, show (2 == 0) = false from rfl,
-      show (2 == 1) = false from rfl, show (3 == 0) = false from rfl,
-      show (3 == 1) = false from rfl, show (3 == 2) = false from rfl, Bool.false_eq_true]
-    · exact ⟨wf_set d c0 _ v h0, h1, h2, h3⟩
-    · exact ⟨h0, wf_set d c1 _ v h1, h2, h3⟩
-    · exact ⟨h0, h1, wf_set d c2 _ v h2, h3⟩
-    · exact ⟨h0, h1, h2, wf_set d c3 _ v h3⟩
+@[expose] public section
+structure CryptoMem where
+  (r0 r1 r2 : CryptoRegion)
+end
 
-public theorem WordTree4.get_ofFn :
-    ∀ (d : Nat) (f : Nat → BitVec 32) (i : Nat),
-      i < 4 ^ d → (WordTree4.ofFn d f).get d i = f i
-  | 0, f, i, hi => by
-    have : i = 0 := by have h1 : 4 ^ 0 = 1 := rfl; omega
-    subst this; rfl
-  | d + 1, f, i, hi => by
-    have h4 : 4 ^ (d + 1) = 4 * 4 ^ d := by rw [Nat.pow_succ, Nat.mul_comm]
-    have hdiv : i / 4 < 4 ^ d := by omega
-    dsimp only [WordTree4.ofFn, WordTree4.get]
-    have hm : i % 4 = 0 ∨ i % 4 = 1 ∨ i % 4 = 2 ∨ i % 4 = 3 := by omega
-    rcases hm with h | h | h | h <;>
-      (simp only [h, beq_self_eq_true, ↓reduceIte,
-        show (1 == 0) = false from rfl, show (2 == 0) = false from rfl,
-        show (2 == 1) = false from rfl, show (3 == 0) = false from rfl,
-        show (3 == 1) = false from rfl, show (3 == 2) = false from rfl, Bool.false_eq_true];
-       rw [get_ofFn d _ _ hdiv]; congr 1; omega)
+@[expose] public def CryptoMem.baseOf (m : CryptoMem) : Nat → BitVec 32
+  | 0 => m.r0.base | 1 => m.r1.base | 2 => m.r2.base | _ => 0#32
 
-public theorem WordTree4.get_set :
-    ∀ (d : Nat) (t : WordTree4) (i j : Nat) (v : BitVec 32),
-      t.Wf d → i < 4 ^ d → j < 4 ^ d →
-      (t.set d i v).get d j = if j == i then v else t.get d j
-  | 0, .leaf _, i, j, _, _, hi, hj => by
-    have h1 : 4 ^ 0 = 1 := rfl
-    have hi0 : i = 0 := by omega
-    have hj0 : j = 0 := by omega
-    subst hi0; subst hj0; rfl
-  | 0, .node _ _ _ _, _, _, _, hw, _, _ => False.elim hw
-  | d + 1, .leaf _, _, _, _, hw, _, _ => False.elim hw
-  | d + 1, .node c0 c1 c2 c3, i, j, v, ⟨h0, h1, h2, h3⟩, hi, hj => by
-    have h4 : 4 ^ (d + 1) = 4 * 4 ^ d := by rw [Nat.pow_succ, Nat.mul_comm]
-    have hdi : i / 4 < 4 ^ d := by omega
-    have hdj : j / 4 < 4 ^ d := by omega
-    dsimp only [WordTree4.set, WordTree4.get]
-    have hmi : i % 4 = 0 ∨ i % 4 = 1 ∨ i % 4 = 2 ∨ i % 4 = 3 := by omega
-    have hmj : j % 4 = 0 ∨ j % 4 = 1 ∨ j % 4 = 2 ∨ j % 4 = 3 := by omega
-    rcases hmi with hi4 | hi4 | hi4 | hi4 <;> rcases hmj with hj4 | hj4 | hj4 | hj4 <;>
-      (simp only [hi4, hj4, beq_self_eq_true, ↓reduceIte,
-        show (1 == 0) = false from rfl, show (2 == 0) = false from rfl,
-        show (2 == 1) = false from rfl, show (3 == 0) = false from rfl,
-        show (3 == 1) = false from rfl, show (3 == 2) = false from rfl, Bool.false_eq_true];
-       dsimp only [WordTree4.get];
-       simp only [hj4, beq_self_eq_true, ↓reduceIte,
-        show (1 == 0) = false from rfl, show (2 == 0) = false from rfl,
-        show (2 == 1) = false from rfl, show (3 == 0) = false from rfl,
-        show (3 == 1) = false from rfl, show (3 == 2) = false from rfl, Bool.false_eq_true])
-    all_goals first
-      | (have hneq : (j == i) = false := beq_false_of_ne (by omega)
-         simp only [hneq, Bool.false_eq_true, ↓reduceIte])
-      | ((first
-           | rw [get_set d c0 (i / 4) (j / 4) v h0 hdi hdj]
-           | rw [get_set d c1 (i / 4) (j / 4) v h1 hdi hdj]
-           | rw [get_set d c2 (i / 4) (j / 4) v h2 hdi hdj]
-           | rw [get_set d c3 (i / 4) (j / 4) v h3 hdi hdj])
-         have hiff : (j / 4 == i / 4) = (j == i) := by
-           by_cases h : j = i
-           · subst h; simp
-           · have hne1 : j / 4 ≠ i / 4 := by omega
-             rw [beq_false_of_ne hne1, beq_false_of_ne h]
-         rw [hiff])
+@[expose] public def CryptoMem.Matches (m : CryptoMem) (frame : Mem 32 → Prop)
+    (dmem : Mem 32) : Prop :=
+  m.r0.Valid ∧ m.r1.Valid ∧ m.r2.Valid ∧
+  (dmem =⋆ m.r0.asSep ⋆ m.r1.asSep ⋆ m.r2.asSep ⋆ frame)
+
+@[expose] public def RVal.Valid (m : CryptoMem) : RVal → Prop
+  | .val _ => True
+  | .ptr tag base _ => base = m.baseOf tag
+
+@[expose] public def boot0CheckTrace : List (BitVec 32 × Nat × Operation) → Prop
+  | [] => True
+  | (pc, sz, op) :: rest =>
+    boot0FetchDecode pc = some (sz, ⟨op⟩) ∧ boot0CheckTrace rest
+
+public instance instDecidableBoot0CheckTrace : ∀ tr, Decidable (boot0CheckTrace tr)
+  | [] => isTrue trivial
+  | (pc, sz, op) :: rest =>
+    haveI := instDecidableBoot0CheckTrace rest
+    inferInstanceAs (Decidable (boot0FetchDecode pc = some (sz, ⟨op⟩) ∧ boot0CheckTrace rest))
 
 /-! ## 2. `CryptoRegsV2`: Depth-3 `2 × 4 × 4` Strict-CPS Register Tree (Max 4 Arms) -/
 
-public structure RQuad where
-  r0 : RVal
-  r1 : RVal
-  r2 : RVal
-  r3 : RVal
+@[expose] public section
+structure RQuad where (r0 r1 r2 r3 : RVal)
+end
 
 @[expose] public def RQuad.get (q : RQuad) (i : Nat) : RVal :=
   match i with | 0 => q.r0 | 1 => q.r1 | 2 => q.r2 | _ => q.r3
@@ -178,17 +90,13 @@ public structure RQuad where
   match q with
   | ⟨a, b, c, d⟩ =>
     match i with
-    | 0 => k ⟨v, b, c, d⟩ | 1 => k ⟨a, v, c, d⟩
-    | 2 => k ⟨a, b, v, d⟩ | _ => k ⟨a, b, c, v⟩
+    | 0 => k ⟨v, b, c, d⟩ | 1 => k ⟨a, v, c, d⟩ | 2 => k ⟨a, b, v, d⟩ | _ => k ⟨a, b, c, v⟩
 
-@[expose] public def RQuad.set (q : RQuad) (i : Nat) (v : RVal) : RQuad :=
-  q.withSet i v id
+@[expose] public def RQuad.set (q : RQuad) (i : Nat) (v : RVal) : RQuad := q.withSet i v id
 
-public structure RBank16 where
-  q0 : RQuad
-  q1 : RQuad
-  q2 : RQuad
-  q3 : RQuad
+@[expose] public section
+structure RBank16 where (q0 q1 q2 q3 : RQuad)
+end
 
 @[expose] public def RBank16.get (b : RBank16) (i : Nat) : RVal :=
   let q := i / 4
@@ -210,15 +118,13 @@ public structure RBank16 where
 @[expose] public def RBank16.set (b : RBank16) (i : Nat) (v : RVal) : RBank16 :=
   b.withSet i v id
 
-public structure CryptoRegsV2 where
-  lo : RBank16
-  hi : RBank16
+@[expose] public section
+structure CryptoRegsV2 where (lo hi : RBank16)
+end
 
 @[expose] public def CryptoRegsV2.get (cr : CryptoRegsV2) (r : Reg) : RVal :=
   let i := r.toFin.val
-  if i == 0 then .val 0#32
-  else if i < 16 then cr.lo.get i
-  else cr.hi.get (i - 16)
+  if i == 0 then .val 0#32 else if i < 16 then cr.lo.get i else cr.hi.get (i - 16)
 
 @[expose] public def CryptoRegsV2.withSet {α : Type} (cr : CryptoRegsV2) (r : Reg) (v : RVal)
     (k : CryptoRegsV2 → α) : α :=
@@ -286,7 +192,7 @@ private theorem RBank16.get_set (b : RBank16) (i j : Nat) (v : RVal)
          · have hne : j % 4 ≠ i % 4 := by omega
            rw [ite_eq_right (fun h' => absurd h' hne), ite_eq_right (fun h' => absurd h' h)])
 
-private theorem CryptoRegsV2.withSet_eq {α : Type} (cr : CryptoRegsV2) (r : Reg) (v : RVal)
+public theorem CryptoRegsV2.withSet_eq {α : Type} (cr : CryptoRegsV2) (r : Reg) (v : RVal)
     (k : CryptoRegsV2 → α) : cr.withSet r v k = k (cr.set r v) := by
   dsimp only [CryptoRegsV2.withSet, CryptoRegsV2.set]
   split
@@ -352,46 +258,33 @@ public inductive CryptoRegionV2 where
   | rodata   (off len : Nat)
 
 @[expose] public def CryptoRegionV2.base : CryptoRegionV2 → BitVec 32
-  | .empty                => 0#32
-  | .word b _ _           => b
-  | .wordTree b _ _ _     => b
-  | .byte b _ _           => b
-  | .rodata off _         => BOOT0_START + BitVec.ofNat 32 off
+  | .empty => 0#32 | .word b _ _ | .wordTree b _ _ _ | .byte b _ _ => b
+  | .rodata off _ => BOOT0_START + BitVec.ofNat 32 off
 
 @[expose] public def CryptoRegionV2.size : CryptoRegionV2 → Nat
-  | .empty                => 0
-  | .word _ n _           => 4 * n
-  | .wordTree _ _ n _     => 4 * n
-  | .byte _ n _           => n
-  | .rodata _ len         => len
+  | .empty => 0 | .word _ n _ | .wordTree _ _ n _ => 4 * n | .byte _ n _ => n
+  | .rodata _ len => len
 
 @[expose] public def CryptoRegionV2.toBytes : CryptoRegionV2 → List UInt8
-  | .empty                => []
-  | .word _ n words       => (List.range n).flatMap (fun i => Int.toBytes 4 (words i).toInt)
-  | .wordTree _ d n tree  =>
-    (List.range n).flatMap (fun i => Int.toBytes 4 (tree.get d i).toInt)
-  | .byte _ n bytes       => (List.range n).map bytes
-  | .rodata off len       => (List.range len).map (fun i => boot0ByteAt (off + i))
+  | .empty               => []
+  | .word _ n words      => (List.range n).flatMap (fun i => Int.toBytes 4 (words i).toInt)
+  | .wordTree _ d n tree => (List.range n).flatMap (fun i => Int.toBytes 4 (tree.get d i).toInt)
+  | .byte _ n bytes      => (List.range n).map bytes
+  | .rodata off len      => (List.range len).map (fun i => boot0ByteAt (off + i))
 
 @[expose] public def CryptoRegionV2.asSep : CryptoRegionV2 → (Mem 32 → Prop)
-  | .empty => Std.ExtHashMap.emp
-  | r      => Eq (r.toBytes.At r.base)
+  | .empty => Std.ExtHashMap.emp | r => Eq (r.toBytes.At r.base)
 
 @[expose] public def CryptoRegionV2.Valid : CryptoRegionV2 → Prop
-  | .empty                => True
-  | .word b n _           => b.toNat % 4 = 0 ∧ b.toNat + 4 * n ≤ 2 ^ 32
-  | .wordTree b d n tree  =>
-    b.toNat % 4 = 0 ∧ b.toNat + 4 * n ≤ 2 ^ 32 ∧ n ≤ 4 ^ d ∧ tree.Wf d
-  | .byte b n _           => b.toNat + n ≤ 2 ^ 32
-  | .rodata off len       => off % 4 = 0 ∧ off + len ≤ bao1xBoot0Size
+  | .empty               => True
+  | .word b n _          => b.toNat % 4 = 0 ∧ b.toNat + 4 * n ≤ 2 ^ 32
+  | .wordTree b d n tree => b.toNat % 4 = 0 ∧ b.toNat + 4 * n ≤ 2 ^ 32 ∧ n ≤ 4 ^ d ∧ tree.Wf d
+  | .byte b n _          => b.toNat + n ≤ 2 ^ 32
+  | .rodata off len      => off % 4 = 0 ∧ off + len ≤ bao1xBoot0Size
 
-public structure CryptoMemV2 where
-  r0 : CryptoRegionV2
-  r1 : CryptoRegionV2
-  r2 : CryptoRegionV2
-  r3 : CryptoRegionV2
-  r4 : CryptoRegionV2
-  r5 : CryptoRegionV2
+@[expose] public section
+structure CryptoMemV2 where (r0 r1 r2 r3 r4 r5 : CryptoRegionV2)
+end
 
 @[expose] public def CryptoMemV2.get (m : CryptoMemV2) : Nat → Option CryptoRegionV2
   | 0 => some m.r0 | 1 => some m.r1 | 2 => some m.r2
@@ -467,15 +360,13 @@ public theorem mkCryptoRegsV2_agrees (m : CryptoMemV2) (rf : RegFile 32) :
 
 /-! ## 4. Strict-CPS Symbolic Execution `CryptoSymV2` & Soundness (`<= std3`) -/
 
-public structure CryptoSymStateV2 where
-  pc   : BitVec 32
-  regs : CryptoRegsV2
-  mem  : CryptoMemV2
+@[expose] public section
+structure CryptoSymStateV2 where (pc : BitVec 32) (regs : CryptoRegsV2) (mem : CryptoMemV2)
+end
 
 @[expose] public def CryptoSymStateV2.Matches (cs : CryptoSymStateV2) (frame : Mem 32 → Prop)
     (st : MmioState 32) : Prop :=
-  st.mach.pc = pc64 cs.pc ∧
-  cs.regs.agrees cs.mem st.mach.data.regs ∧
+  st.mach.pc = pc64 cs.pc ∧ cs.regs.agrees cs.mem st.mach.data.regs ∧
   cs.mem.Matches frame st.mach.data.dmem
 
 @[expose] public def cryptoSymAluV2 (sz : Nat) (op : Operation) (cs : CryptoSymStateV2) :
@@ -483,101 +374,70 @@ public structure CryptoSymStateV2 where
   match cs with
   | ⟨cpc, regs, mem⟩ =>
     let npc := cpc + BitVec.ofNat 32 sz
+    let setVal (rd : Reg) (v : BitVec 32) := regs.withSet rd (.val v) fun r' => some ⟨npc, r', mem⟩
     match op with
-    | .LUI rd (.int64 imm) =>
-      regs.withSet rd (.val ((imm.toBitVec.setWidth 32) <<< 12)) fun r' => some ⟨npc, r', mem⟩
-    | .AUIPC rd (.int64 imm) =>
-      regs.withSet rd (.val (cpc + ((imm.toBitVec.setWidth 32) <<< 12))) fun r' =>
-        some ⟨npc, r', mem⟩
+    | .LUI rd (.int64 imm) => setVal rd ((imm.toBitVec.setWidth 32) <<< 12)
+    | .AUIPC rd (.int64 imm) => setVal rd (cpc + ((imm.toBitVec.setWidth 32) <<< 12))
     | .ADDI rd rs1 (.int64 imm) =>
       match regs.get rs1 with
       | .ptr t b o => regs.withSet rd (.ptr t b (o + imm.toBitVec.setWidth 32)) fun r' =>
           some ⟨npc, r', mem⟩
-      | .val v => regs.withSet rd (.val (v + imm.toBitVec.setWidth 32)) fun r' =>
-          some ⟨npc, r', mem⟩
+      | .val v => setVal rd (v + imm.toBitVec.setWidth 32)
     | .SLTI rd rs1 (.int64 imm) =>
       withVal1 (regs.get rs1) fun v1 =>
-        regs.withSet rd (.val (if v1.slt (imm.toBitVec.setWidth 32) then 1#32 else 0#32))
-          fun r' => some ⟨npc, r', mem⟩
+        setVal rd (if v1.slt (imm.toBitVec.setWidth 32) then 1#32 else 0#32)
     | .SLTIU rd rs1 (.int64 imm) =>
       withVal1 (regs.get rs1) fun v1 =>
-        regs.withSet rd (.val (if v1.ult (imm.toBitVec.setWidth 32) then 1#32 else 0#32))
-          fun r' => some ⟨npc, r', mem⟩
+        setVal rd (if v1.ult (imm.toBitVec.setWidth 32) then 1#32 else 0#32)
     | .XORI rd rs1 (.int64 imm) =>
-      withVal1 (regs.get rs1) fun v1 =>
-        regs.withSet rd (.val (v1 ^^^ imm.toBitVec.setWidth 32)) fun r' => some ⟨npc, r', mem⟩
+      withVal1 (regs.get rs1) fun v1 => setVal rd (v1 ^^^ imm.toBitVec.setWidth 32)
     | .ORI rd rs1 (.int64 imm) =>
-      withVal1 (regs.get rs1) fun v1 =>
-        regs.withSet rd (.val (v1 ||| imm.toBitVec.setWidth 32)) fun r' => some ⟨npc, r', mem⟩
+      withVal1 (regs.get rs1) fun v1 => setVal rd (v1 ||| imm.toBitVec.setWidth 32)
     | .ANDI rd rs1 (.int64 imm) =>
-      withVal1 (regs.get rs1) fun v1 =>
-        regs.withSet rd (.val (v1 &&& imm.toBitVec.setWidth 32)) fun r' => some ⟨npc, r', mem⟩
+      withVal1 (regs.get rs1) fun v1 => setVal rd (v1 &&& imm.toBitVec.setWidth 32)
     | .SLLI rd rs1 sh =>
-      if Nat.blt sh 32 then
-        withVal1 (regs.get rs1) fun v1 =>
-          regs.withSet rd (.val (v1 <<< sh)) fun r' => some ⟨npc, r', mem⟩
-      else none
+      if Nat.blt sh 32 then withVal1 (regs.get rs1) fun v1 => setVal rd (v1 <<< sh) else none
     | .SRLI rd rs1 sh =>
-      if Nat.blt sh 32 then
-        withVal1 (regs.get rs1) fun v1 =>
-          regs.withSet rd (.val (v1.ushiftRight sh)) fun r' => some ⟨npc, r', mem⟩
+      if Nat.blt sh 32 then withVal1 (regs.get rs1) fun v1 => setVal rd (v1.ushiftRight sh)
       else none
     | .SRAI rd rs1 sh =>
-      if Nat.blt sh 32 then
-        withVal1 (regs.get rs1) fun v1 =>
-          regs.withSet rd (.val (v1.sshiftRight sh)) fun r' => some ⟨npc, r', mem⟩
+      if Nat.blt sh 32 then withVal1 (regs.get rs1) fun v1 => setVal rd (v1.sshiftRight sh)
       else none
     | .ADD rd rs1 rs2 =>
       match regs.get rs1, regs.get rs2 with
-      | .ptr t b o, .val v => regs.withSet rd (.ptr t b (o + v)) fun r' => some ⟨npc, r', mem⟩
-      | .val v, .ptr t b o => regs.withSet rd (.ptr t b (o + v)) fun r' => some ⟨npc, r', mem⟩
-      | .val v1, .val v2 => regs.withSet rd (.val (v1 + v2)) fun r' => some ⟨npc, r', mem⟩
-      | .ptr _ b1 o1, .ptr _ b2 o2 =>
-        regs.withSet rd (.val ((b1 + o1) + (b2 + o2))) fun r' => some ⟨npc, r', mem⟩
-    | .SUB rd rs1 rs2 =>
-      withVal2 (regs.get rs1) (regs.get rs2) fun v1 v2 =>
-        regs.withSet rd (.val (v1 - v2)) fun r' => some ⟨npc, r', mem⟩
+      | .ptr t b o, .val v | .val v, .ptr t b o =>
+        regs.withSet rd (.ptr t b (o + v)) fun r' => some ⟨npc, r', mem⟩
+      | .val v1, .val v2 => setVal rd (v1 + v2)
+      | .ptr _ b1 o1, .ptr _ b2 o2 => setVal rd ((b1 + o1) + (b2 + o2))
+    | .SUB rd rs1 rs2 => withVal2 (regs.get rs1) (regs.get rs2) fun v1 v2 => setVal rd (v1 - v2)
     | .SLL rd rs1 rs2 =>
-      withVal2 (regs.get rs1) (regs.get rs2) fun v1 v2 =>
-        regs.withSet rd (.val (v1 <<< (v2.toNat % 32))) fun r' => some ⟨npc, r', mem⟩
+      withVal2 (regs.get rs1) (regs.get rs2) fun v1 v2 => setVal rd (v1 <<< (v2.toNat % 32))
     | .SLT rd rs1 rs2 =>
       withVal2 (regs.get rs1) (regs.get rs2) fun v1 v2 =>
-        regs.withSet rd (.val (if v1.slt v2 then 1#32 else 0#32)) fun r' => some ⟨npc, r', mem⟩
+        setVal rd (if v1.slt v2 then 1#32 else 0#32)
     | .SLTU rd rs1 rs2 =>
       withVal2 (regs.get rs1) (regs.get rs2) fun v1 v2 =>
-        regs.withSet rd (.val (if v1.ult v2 then 1#32 else 0#32)) fun r' => some ⟨npc, r', mem⟩
-    | .XOR rd rs1 rs2 =>
-      withVal2 (regs.get rs1) (regs.get rs2) fun v1 v2 =>
-        regs.withSet rd (.val (v1 ^^^ v2)) fun r' => some ⟨npc, r', mem⟩
+        setVal rd (if v1.ult v2 then 1#32 else 0#32)
+    | .XOR rd rs1 rs2 => withVal2 (regs.get rs1) (regs.get rs2) fun v1 v2 => setVal rd (v1 ^^^ v2)
     | .SRL rd rs1 rs2 =>
       withVal2 (regs.get rs1) (regs.get rs2) fun v1 v2 =>
-        regs.withSet rd (.val (v1.ushiftRight (v2.toNat % 32))) fun r' => some ⟨npc, r', mem⟩
+        setVal rd (v1.ushiftRight (v2.toNat % 32))
     | .SRA rd rs1 rs2 =>
       withVal2 (regs.get rs1) (regs.get rs2) fun v1 v2 =>
-        regs.withSet rd (.val (v1.sshiftRight (v2.toNat % 32))) fun r' => some ⟨npc, r', mem⟩
-    | .OR rd rs1 rs2 =>
-      withVal2 (regs.get rs1) (regs.get rs2) fun v1 v2 =>
-        regs.withSet rd (.val (v1 ||| v2)) fun r' => some ⟨npc, r', mem⟩
-    | .AND rd rs1 rs2 =>
-      withVal2 (regs.get rs1) (regs.get rs2) fun v1 v2 =>
-        regs.withSet rd (.val (v1 &&& v2)) fun r' => some ⟨npc, r', mem⟩
-    | .MUL rd rs1 rs2 =>
-      withVal2 (regs.get rs1) (regs.get rs2) fun v1 v2 =>
-        regs.withSet rd (.val (v1 * v2)) fun r' => some ⟨npc, r', mem⟩
+        setVal rd (v1.sshiftRight (v2.toNat % 32))
+    | .OR rd rs1 rs2 => withVal2 (regs.get rs1) (regs.get rs2) fun v1 v2 => setVal rd (v1 ||| v2)
+    | .AND rd rs1 rs2 => withVal2 (regs.get rs1) (regs.get rs2) fun v1 v2 => setVal rd (v1 &&& v2)
+    | .MUL rd rs1 rs2 => withVal2 (regs.get rs1) (regs.get rs2) fun v1 v2 => setVal rd (v1 * v2)
     | .MULHU rd rs1 rs2 =>
-      withVal2 (regs.get rs1) (regs.get rs2) fun v1 v2 =>
-        regs.withSet rd (.val (rvMulhu v1 v2)) fun r' => some ⟨npc, r', mem⟩
+      withVal2 (regs.get rs1) (regs.get rs2) fun v1 v2 => setVal rd (rvMulhu v1 v2)
     | .JAL rd (.int64 imm) =>
       let dst := cpc + imm.toBitVec.setWidth 32
-      if dst.toNat % 2 == 0 then
-        regs.withSet rd (.val npc) fun r' => some ⟨dst, r', mem⟩
-      else none
+      if dst.toNat % 2 == 0 then regs.withSet rd (.val npc) fun r' => some ⟨dst, r', mem⟩ else none
     | .JALR rd rs1 (.int64 imm) =>
       match regs.get rs1 with
       | .val base =>
         let dst := (base + imm.toBitVec.setWidth 32) &&& ~~~1#32
-        if dst.toNat % 2 == 0 then
-          regs.withSet rd (.val npc) fun r' => some ⟨dst, r', mem⟩
+        if dst.toNat % 2 == 0 then regs.withSet rd (.val npc) fun r' => some ⟨dst, r', mem⟩
         else none
       | .ptr _ _ _ => none
     | _ => none
@@ -623,8 +483,9 @@ public structure CryptoSymStateV2 where
           if (eff.toNat % 4 == 0) && Nat.ble (eff.toNat + 4) (4 * nWords) then
             let idx := eff.toNat / 4
             withVal1 (regs.get rs2) fun v =>
-              let r' := CryptoRegionV2.wordTree base depth nWords (tree.set depth idx v)
-              mem.withSet tag r' fun mem' => some ⟨npc, regs, mem'⟩
+              tree.withSet depth idx v fun tree' =>
+                mem.withSet tag (.wordTree base depth nWords tree') fun mem' =>
+                  some ⟨npc, regs, mem'⟩
           else none
         | _ => none
       | _ => none
@@ -755,7 +616,7 @@ private theorem withVal2_eq_v2 {α : Type} (r1 r2 : RVal) (f : BitVec 32 → Bit
     withVal2 r1 r2 f = f r1.eval r2.eval := by
   cases r1 <;> cases r2 <;> rfl
 
-private theorem CryptoMemV2.withSet_eq {α : Type} (m : CryptoMemV2) (tag : Nat)
+public theorem CryptoMemV2.withSet_eq {α : Type} (m : CryptoMemV2) (tag : Nat)
     (r : CryptoRegionV2) (k : CryptoMemV2 → α) : m.withSet tag r k = k (m.set tag r) := by
   cases m; match tag with | 0 | 1 | 2 | 3 | 4 | 5 | _ + 6 => rfl
 
@@ -1487,7 +1348,8 @@ private theorem cryptoSymMemV2_sound (env : MmioEnv 32) {sz : Nat} {op : Operati
             · cases hStep
           | wordTree base depth nWords tree =>
             dsimp only at hStep; split at hStep
-            · rename_i hCond; rw [withVal1_eq_v2, CryptoMemV2.withSet_eq] at hStep
+            · rename_i hCond
+              rw [withVal1_eq_v2, Tree4.withSet_eq, CryptoMemV2.withSet_eq] at hStep
               injection hStep with hEq; subst hEq
               simp only [Bool.and_eq_true, beq_iff_eq, Nat.ble_eq] at hCond
               have hAl0 : eff.toNat % 4 = 0 := hCond.1
@@ -1729,6 +1591,278 @@ public theorem cryptoSymTraceV2_checkpoint {α : Type} (env : MmioEnv 32)
   obtain ⟨st1, hB, hLog, hM⟩ := cryptoSymTraceV2_sound env tr hChk hMatch hTr
   exact ⟨cs1, st1, hB, hLog, hM, hEq⟩
 
+/-- Parameterized pure-`Bool` (`Bool.casesOn`, zero `Prop` `ite`) fast fetch-decode so equivalence
+proofs never unfold `BOOT0_START.toNat` or `boot0ChunkTree`, while concrete `rfl` reduces fast. -/
+@[expose] public def fetchDecodeGenB (b0 sz : Nat) (r16 : Nat → BitVec 16) (r32 : Nat → BitVec 32)
+    (p : Nat) : Option (Nat × Kraken.RISCV.Instr) :=
+  match Nat.ble b0 p && Nat.blt p (b0 + sz) && (p % 2 == 0) with
+  | true =>
+    let off := p - b0
+    match Nat.ble (off + 2) sz with
+    | true =>
+      let h16 := r16 off
+      match h16.extractLsb' 0 2 == 3#2 with
+      | true =>
+        match Nat.ble (off + 4) sz with
+        | true => (Kraken.RISCV.decode32 .RV32 (r32 off)).map (4, ·)
+        | false => none
+      | false => (Kraken.RISCV.decode16 .RV32 h16).map (2, ·)
+    | false => none
+  | false => none
+
+private def fetchDecodeGenP (b0 sz : Nat) (r16 : Nat → BitVec 16) (r32 : Nat → BitVec 32)
+    (p : Nat) : Option (Nat × Kraken.RISCV.Instr) :=
+  if b0 ≤ p ∧ p < b0 + sz ∧ p % 2 = 0 then
+    if p - b0 + 2 ≤ sz then
+      if (r16 (p - b0)).extractLsb' 0 2 == 3#2 then
+        if p - b0 + 4 ≤ sz then (Kraken.RISCV.decode32 .RV32 (r32 (p - b0))).map (4, ·) else none
+      else (Kraken.RISCV.decode16 .RV32 (r16 (p - b0))).map (2, ·)
+    else none
+  else none
+
+private theorem fetchDecodeGenB_eq (b0 sz : Nat) (r16 : Nat → BitVec 16) (r32 : Nat → BitVec 32)
+    (p : Nat) : fetchDecodeGenB b0 sz r16 r32 p = fetchDecodeGenP b0 sz r16 r32 p := by
+  unfold fetchDecodeGenB fetchDecodeGenP
+  by_cases h1 : b0 ≤ p ∧ p < b0 + sz ∧ p % 2 = 0
+  · have hb1 : (Nat.ble b0 p && Nat.blt p (b0 + sz) && (p % 2 == 0)) = true := by
+      simp only [Bool.and_eq_true, Nat.ble_eq, Nat.blt_eq, beq_iff_eq]
+      exact ⟨⟨h1.1, h1.2.1⟩, h1.2.2⟩
+    rw [hb1, ite_eq_left h1]; dsimp only
+    by_cases h2 : p - b0 + 2 ≤ sz
+    · rw [Nat.ble_eq.mpr h2, ite_eq_left h2]; dsimp only
+      cases (r16 (p - b0)).extractLsb' 0 2 == 3#2
+      · simp only [Bool.false_eq_true, ↓reduceIte]
+      · simp only [↓reduceIte]
+        by_cases h4 : p - b0 + 4 ≤ sz
+        · rw [Nat.ble_eq.mpr h4, ite_eq_left h4]
+        · rw [Bool.eq_false_iff.mpr fun h => h4 (Nat.ble_eq.mp h), ite_eq_right h4]
+    · rw [Bool.eq_false_iff.mpr fun h => h2 (Nat.ble_eq.mp h), ite_eq_right h2]
+  · have hf1 : (Nat.ble b0 p && Nat.blt p (b0 + sz) && (p % 2 == 0)) = false :=
+      Bool.eq_false_iff.mpr fun h => by
+        simp only [Bool.and_eq_true, Nat.ble_eq, Nat.blt_eq, beq_iff_eq] at h
+        exact h1 ⟨h.1.1, h.1.2, h.2⟩
+    rw [hf1, ite_eq_right h1]
+
+@[expose] public def boot0ByteAtB (off : Nat) : UInt8 :=
+  byteAtGenB bao1xBoot0Size (boot0ChunkTree.get 5) off
+
+@[expose] public def fetchDecodeChunkB (b0 sz : Nat) (getChunk : Nat → Nat) (p : Nat) :
+    Option (Nat × Kraken.RISCV.Instr) :=
+  match Nat.ble b0 p && (p % 2 == 0) with
+  | true =>
+    let off := p - b0
+    match Nat.ble (off + 4) sz && Nat.ble (off &&& 127) 124 with
+    | true =>
+      let w := shrChunk1024 (getChunk (off >>> 7)) (off &&& 127)
+      let h16 := BitVec.ofNat 16 w
+      match h16.extractLsb' 0 2 == 3#2 with
+      | true => (Kraken.RISCV.decode32 .RV32 (BitVec.ofNat 32 w)).map (4, ·)
+      | false => (Kraken.RISCV.decode16 .RV32 h16).map (2, ·)
+    | false =>
+      fetchDecodeGenB b0 sz (u16AtOf (byteAtGenB sz getChunk)) (u32AtOf (byteAtGenB sz getChunk)) p
+  | false => none
+
+private theorem fetchDecodeChunkB_eq (b0 sz : Nat) (getChunk : Nat → Nat) (p : Nat) :
+    fetchDecodeChunkB b0 sz getChunk p =
+      fetchDecodeGenB b0 sz (u16AtOf (byteAtGenB sz getChunk))
+        (u32AtOf (byteAtGenB sz getChunk)) p := by
+  unfold fetchDecodeChunkB
+  cases hb : Nat.ble b0 p && (p % 2 == 0) with
+  | false =>
+    unfold fetchDecodeGenB
+    have hf : (Nat.ble b0 p && Nat.blt p (b0 + sz) && (p % 2 == 0)) = false := by
+      cases h1 : Nat.ble b0 p <;> cases h2 : (p % 2 == 0) <;> simp [h1, h2] at hb ⊢
+    rw [hf]
+  | true =>
+    dsimp only
+    cases hc : Nat.ble (p - b0 + 4) sz && Nat.ble ((p - b0) &&& 127) 124 with
+    | false => rfl
+    | true =>
+      simp only [Bool.and_eq_true, Nat.ble_eq, beq_iff_eq] at hb hc
+      unfold fetchDecodeGenB
+      have hg1 : (Nat.ble b0 p && Nat.blt p (b0 + sz) && (p % 2 == 0)) = true := by
+        simp only [Bool.and_eq_true, Nat.ble_eq, Nat.blt_eq, beq_iff_eq]
+        exact ⟨⟨hb.1, by omega⟩, hb.2⟩
+      rw [hg1]; dsimp only
+      rw [Nat.ble_eq.mpr (by omega : p - b0 + 2 ≤ sz), Nat.ble_eq.mpr hc.1]; dsimp only
+      rw [u16AtOf_in_chunk sz getChunk (p - b0) (by omega) (by omega),
+          u32AtOf_in_chunk sz getChunk (p - b0) hc.1 hc.2]
+
+@[expose] public def boot0FetchDecodeB (pc : BitVec 32) : Option (Nat × Kraken.RISCV.Instr) :=
+  fetchDecodeChunkB BOOT0_START.toNat bao1xBoot0Size (boot0ChunkTree.get 5) pc.toNat
+
+private theorem boot0FetchDecodeB_eq (pc : BitVec 32) :
+    boot0FetchDecodeB pc = boot0FetchDecode pc := by
+  have hb : byteAtGenB bao1xBoot0Size (boot0ChunkTree.get 5) = boot0ByteAt := funext fun o =>
+    byteAtGenB_eq bao1xBoot0Size (boot0ChunkTree.get 5) o
+  unfold boot0FetchDecodeB; rw [fetchDecodeChunkB_eq, hb]
+  exact fetchDecodeGenB_eq BOOT0_START.toNat bao1xBoot0Size boot0U16At boot0U32At pc.toNat
+
+/-- **Fused 32-Chunked Reflective Basic-Block Lifter & Symbolic Runner (`cryptoSymRunV2`):**
+Fetches/decodes `n` RV32IMC instructions from `boot0ChunkTree` via `boot0FetchDecodeB` in 32-step
+chunks with strict PC normalization so `whnf` stays `O(n)` and shallow (`<= std3`). -/
+@[expose] public def cryptoSymRunChunk : Nat → CryptoSymStateV2 → Option CryptoSymStateV2
+  | 0, cs => some cs
+  | n + 1, ⟨cpc, regs, mem⟩ =>
+    match boot0FetchDecodeB cpc with
+    | some (sz, ⟨op⟩) =>
+      match cryptoSymOpV2 sz op ⟨cpc, regs, mem⟩ with
+      | some cs' => cryptoSymRunChunk n cs'
+      | none => none
+    | none => none
+
+@[expose] public def cryptoSymRun32 : Nat → Nat → CryptoSymStateV2 → Option CryptoSymStateV2
+  | 0, rem, cs => cryptoSymRunChunk rem cs
+  | q + 1, rem, cs =>
+    match cryptoSymRunChunk 32 cs with
+    | some ⟨npc, r', m'⟩ => withStrictBv32 npc fun pc' => cryptoSymRun32 q rem ⟨pc', r', m'⟩
+    | none => none
+
+@[expose] public def cryptoSymRunV2 (n : Nat) (cs : CryptoSymStateV2) : Option CryptoSymStateV2 :=
+  cryptoSymRun32 (n / 32) (n % 32) cs
+
+private theorem cryptoSymRunChunk_add :
+    ∀ (a b : Nat) (cs : CryptoSymStateV2),
+      cryptoSymRunChunk (a + b) cs =
+        match cryptoSymRunChunk a cs with | some cs' => cryptoSymRunChunk b cs' | none => none
+  | 0, _, _ => by rw [Nat.zero_add]; rfl
+  | a + 1, b, ⟨cpc, regs, mem⟩ => by
+    rw [Nat.succ_add]; dsimp only [cryptoSymRunChunk]
+    cases boot0FetchDecodeB cpc with
+    | none => rfl
+    | some p =>
+      rcases p with ⟨sz, ⟨op⟩⟩; dsimp only
+      cases cryptoSymOpV2 sz op ⟨cpc, regs, mem⟩ with
+      | none => rfl
+      | some cs1 => dsimp only; exact cryptoSymRunChunk_add a b cs1
+
+private theorem cryptoSymRun32_eq :
+    ∀ (q rem : Nat) (cs : CryptoSymStateV2),
+      cryptoSymRun32 q rem cs = cryptoSymRunChunk (32 * q + rem) cs
+  | 0, _, _ => by rw [Nat.mul_zero, Nat.zero_add]; rfl
+  | q + 1, rem, cs => by
+    unfold cryptoSymRun32
+    rw [Nat.mul_succ, Nat.add_comm (32 * q) 32, Nat.add_assoc, cryptoSymRunChunk_add]
+    cases cryptoSymRunChunk 32 cs with
+    | none => rfl
+    | some cs' =>
+      rcases cs' with ⟨npc, r', m'⟩; dsimp only
+      rw [withStrictBv32_eq]; exact cryptoSymRun32_eq q rem _
+
+public theorem cryptoSymRunV2_eq_chunk (n : Nat) (cs : CryptoSymStateV2) :
+    cryptoSymRunV2 n cs = cryptoSymRunChunk n cs := by
+  unfold cryptoSymRunV2; rw [cryptoSymRun32_eq, Nat.div_add_mod]
+
+private theorem cryptoSymRunChunk_sound (env : MmioEnv 32) :
+    ∀ (n : Nat) {cs cs' : CryptoSymStateV2} {frame : Mem 32 → Prop} {st : MmioState 32},
+      cryptoSymRunChunk n cs = some cs' → cs.Matches frame st →
+      ∃ st', Boot0Steps env n st st' ∧ st'.mmioLog = st.mmioLog ∧ cs'.Matches frame st'
+  | 0, _, _, _, st, hRun, hMatch => by
+    unfold cryptoSymRunChunk at hRun; injection hRun with hEq; subst hEq
+    exact ⟨st, .refl (cfg := bao1xCfg) st, rfl, hMatch⟩
+  | n + 1, ⟨cpc, regs, mem⟩, cs', frame, st, hRun, hMatch => by
+    unfold cryptoSymRunChunk at hRun; rw [boot0FetchDecodeB_eq] at hRun
+    cases hDec : boot0FetchDecode cpc with
+    | none => rw [hDec] at hRun; cases hRun
+    | some p =>
+      rcases p with ⟨sz, ⟨op⟩⟩; rw [hDec] at hRun; dsimp only at hRun
+      cases h1 : cryptoSymOpV2 sz op ⟨cpc, regs, mem⟩ with
+      | none => rw [h1] at hRun; cases hRun
+      | some cs1 =>
+        rw [h1] at hRun
+        obtain ⟨st1, hStep1, hLog1, hMatch1⟩ := cryptoSymStepV2_sound_gen bao1xBoot0Bytes env
+          hMatch (pcInImage_of_boot0FetchDecode_v2 hDec) (stepB_of_boot0FetchDecode hDec) h1
+        obtain ⟨st2, hSteps2, hLog2, hMatch2⟩ := cryptoSymRunChunk_sound env n hRun hMatch1
+        exact ⟨st2, .step hStep1 hSteps2, hLog2.trans hLog1, hMatch2⟩
+
+public theorem cryptoSymRunV2_sound (env : MmioEnv 32) (n : Nat)
+    {cs cs' : CryptoSymStateV2} {frame : Mem 32 → Prop} {st : MmioState 32}
+    (hRun : cryptoSymRunV2 n cs = some cs') (hMatch : cs.Matches frame st) :
+    ∃ st', Boot0Steps env n st st' ∧ st'.mmioLog = st.mmioLog ∧ cs'.Matches frame st' :=
+  cryptoSymRunChunk_sound env n (by rwa [cryptoSymRunV2_eq_chunk] at hRun) hMatch
+
+@[expose] public def IsNoStoreOpV2 : Operation → Prop
+  | .LUI _ (.int64 _) | .AUIPC _ (.int64 _) | .ADDI _ _ (.int64 _) | .SLTI _ _ (.int64 _)
+  | .SLTIU _ _ (.int64 _) | .XORI _ _ (.int64 _) | .ORI _ _ (.int64 _) | .ANDI _ _ (.int64 _)
+  | .SLLI _ _ _ | .SRLI _ _ _ | .SRAI _ _ _ | .ADD _ _ _ | .SUB _ _ _ | .SLL _ _ _
+  | .SLT _ _ _ | .SLTU _ _ _ | .XOR _ _ _ | .SRL _ _ _ | .SRA _ _ _ | .OR _ _ _
+  | .AND _ _ _ | .MUL _ _ _ | .MULHU _ _ _ | .JAL _ (.int64 _) | .JALR _ _ (.int64 _)
+  | .LW _ ⟨_, .int64 _⟩ | .LBU _ ⟨_, .int64 _⟩ | .LB _ ⟨_, .int64 _⟩ => True
+  | _ => False
+
+public theorem cryptoSymAluV2_mem_eq {sz : Nat} {op : Operation}
+    {cpc : BitVec 32} {regs : CryptoRegsV2} {mem : CryptoMemV2} {sA : CryptoSymStateV2}
+    (hA : cryptoSymAluV2 sz op ⟨cpc, regs, mem⟩ = some sA) :
+    IsNoStoreOpV2 op ∧ sA.mem = mem := by
+  have hWs : ∀ {rd v npc}, regs.withSet rd v (fun r' => some ⟨npc, r', mem⟩) = some sA →
+      sA.mem = mem := fun h => by
+    rw [CryptoRegsV2.withSet_eq] at h; injection h with he; subst he; rfl
+  have hIf : ∀ {c : Bool} {o : Option CryptoSymStateV2},
+      (if c then o else none) = some sA → o = some sA := fun {c} {_} h => by
+    cases c with | false => cases h | true => exact h
+  have hWv1 : ∀ {x} {f : BitVec 32 → Option CryptoSymStateV2},
+      withVal1 x f = some sA → (∀ v, f v = some sA → sA.mem = mem) → sA.mem = mem :=
+    fun {x} {_} h hf => by unfold withVal1 at h; cases x <;> exact hf _ h
+  have hWv2 : ∀ {x y} {f : BitVec 32 → BitVec 32 → Option CryptoSymStateV2},
+      withVal2 x y f = some sA → (∀ v1 v2, f v1 v2 = some sA → sA.mem = mem) → sA.mem = mem :=
+    fun {x} {y} {_} h hf => by unfold withVal2 at h; cases x <;> cases y <;> exact hf _ _ h
+  cases op with
+  | LUI _ c | AUIPC _ c =>
+    cases c with | int64 _ => unfold cryptoSymAluV2 at hA; exact ⟨trivial, hWs hA⟩ | _ => cases hA
+  | ADDI _ rs1 c =>
+    cases c with
+    | int64 _ =>
+      unfold cryptoSymAluV2 at hA; dsimp only at hA; refine ⟨trivial, ?_⟩
+      cases hG : regs.get rs1 <;> (rw [hG] at hA; exact hWs hA)
+    | _ => cases hA
+  | SLTI _ _ c | SLTIU _ _ c | XORI _ _ c | ORI _ _ c | ANDI _ _ c =>
+    cases c with
+    | int64 _ => unfold cryptoSymAluV2 at hA; exact ⟨trivial, hWv1 hA (fun _ h => hWs h)⟩
+    | _ => cases hA
+  | SLLI _ _ _ | SRLI _ _ _ | SRAI _ _ _ =>
+    unfold cryptoSymAluV2 at hA; dsimp only at hA
+    exact ⟨trivial, hWv1 (hIf hA) (fun _ h => hWs h)⟩
+  | ADD _ rs1 rs2 =>
+    unfold cryptoSymAluV2 at hA; dsimp only at hA; refine ⟨trivial, ?_⟩
+    cases h1 : regs.get rs1 <;> cases h2 : regs.get rs2 <;> (rw [h1, h2] at hA; exact hWs hA)
+  | SUB _ _ _ | SLL _ _ _ | SLT _ _ _ | SLTU _ _ _ | XOR _ _ _ | SRL _ _ _ | SRA _ _ _
+  | OR _ _ _ | AND _ _ _ | MUL _ _ _ | MULHU _ _ _ =>
+    unfold cryptoSymAluV2 at hA; exact ⟨trivial, hWv2 hA (fun _ _ h => hWs h)⟩
+  | JAL _ c =>
+    cases c with
+    | int64 _ => unfold cryptoSymAluV2 at hA; dsimp only at hA; exact ⟨trivial, hWs (hIf hA)⟩
+    | _ => cases hA
+  | JALR _ rs1 c =>
+    cases c with
+    | int64 _ =>
+      unfold cryptoSymAluV2 at hA; dsimp only at hA; refine ⟨trivial, ?_⟩
+      cases h1 : regs.get rs1 with
+      | val _ => rw [h1] at hA; dsimp only at hA; exact hWs (hIf hA)
+      | ptr _ _ _ => rw [h1] at hA; cases hA
+    | _ => cases hA
+  | _ => cases hA
+
+public theorem cryptoSymRunV2_succ_some {n sz : Nat} {op : Operation}
+    {cpc : BitVec 32} {regs : CryptoRegsV2} {mem : CryptoMemV2} {cs' : CryptoSymStateV2}
+    (hDec : boot0FetchDecode cpc = some (sz, ⟨op⟩))
+    (hStep : cryptoSymOpV2 sz op ⟨cpc, regs, mem⟩ = some cs') :
+    cryptoSymRunV2 (n + 1) ⟨cpc, regs, mem⟩ = cryptoSymRunV2 n cs' := by
+  rw [cryptoSymRunV2_eq_chunk, cryptoSymRunV2_eq_chunk]
+  conv => lhs; unfold cryptoSymRunChunk
+  rw [boot0FetchDecodeB_eq, hDec]; dsimp only; rw [hStep]
+
+public theorem cryptoSymRunV2_checkpoint {α : Type} (env : MmioEnv 32)
+    (n : Nat) (cs0 : CryptoSymStateV2) (frame : Mem 32 → Prop) (st0 : MmioState 32)
+    (summary : CryptoSymStateV2 → α) (exp : α)
+    (hMatch : cs0.Matches frame st0)
+    (hRun : (cryptoSymRunV2 n cs0).map summary = some exp) :
+    ∃ (cs1 : CryptoSymStateV2) (st1 : MmioState 32),
+      Boot0Steps env n st0 st1 ∧ st1.mmioLog = st0.mmioLog ∧
+      cs1.Matches frame st1 ∧ summary cs1 = exp := by
+  obtain ⟨cs1, hTr, hEq⟩ := option_map_some_exists hRun
+  obtain ⟨st1, hB, hLog, hM⟩ := cryptoSymRunV2_sound env n hTr hMatch
+  exact ⟨cs1, st1, hB, hLog, hM, hEq⟩
+
 /-! ## 5. Unsigned Branch Steps (`BLTU`, `BGEU`), `CryptoCallSpec`, & Loop Combinators -/
 
 private theorem boot0Step_uBranch_gen (img : ByteArray) (env : MmioEnv 32)
@@ -1801,11 +1935,135 @@ public theorem boot0Step_bgeu (env : MmioEnv 32) {st : MmioState 32} {pc : BitVe
       Bool.eq_false_iff.mpr hc
     simp only [hcf, Bool.not_false, ↓reduceIte, pc64_add_int64_setWidth32_v2, hAl]; rfl
 
-/-- **Compositional Callee Contract (`CryptoCallSpec`):**
-Captures any verified `Boot0Steps` callee at `entryPc` returning cleanly to `ra` with zero MMIO
-and a framed memory-region transition `P → Q`. Note: `Pre`/`Post` do not carry an explicit
-ghost-variable parameter; callers needing exact pre/post heap correlation (relating input limbs
-to output limbs) compose the underlying framed universal machine-code theorems directly. -/
+public theorem boot0Step_beq (env : MmioEnv 32) {st : MmioState 32} {pc : BitVec 32} {sz : Nat}
+    {rs1 rs2 : Reg} {imm : Int64} (hPc : st.mach.pc = pc64 pc)
+    (hDec : boot0FetchDecode pc = some (sz, ⟨.BEQ rs1 rs2 (.int64 imm)⟩))
+    (hAl : (pc + imm.toBitVec.setWidth 32).toNat % 2 = 0) :
+    let nextPc := if st.mach.data.regs.get rs1 == st.mach.data.regs.get rs2
+      then pc + imm.toBitVec.setWidth 32 else pc + BitVec.ofNat 32 sz
+    ∃ st', Boot0Step env st st' ∧ st'.mmioLog = st.mmioLog ∧ st'.mach.pc = pc64 nextPc ∧
+      st'.mach.data.regs = st.mach.data.regs ∧ st'.mach.data.dmem = st.mach.data.dmem := by
+  apply boot0Step_uBranch_gen bao1xBoot0Bytes env hPc (pcInImage_of_boot0FetchDecode_v2 hDec)
+    (stepB_of_boot0FetchDecode hDec)
+  intro stIn uCause hPcIn hRIn
+  unfold execDecoded Instr.interp Operation.interp ConstExpr.evalBranchTarget
+  dsimp only [evalEffectsMmio, Config.bits, Config.ialign, Xlen.bits, bao1xCfg]
+  rw [hRIn, hPcIn]
+  by_cases hc : (st.mach.data.regs.get rs1 == st.mach.data.regs.get rs2) = true
+  · simp only [hc, ↓reduceIte, pc64_add_int64_setWidth32_v2, hAl]; rfl
+  · simp only [hc, Bool.false_eq_true, ↓reduceIte, pc64_add_nat_v2]; rfl
+
+public theorem boot0Step_bne (env : MmioEnv 32) {st : MmioState 32} {pc : BitVec 32} {sz : Nat}
+    {rs1 rs2 : Reg} {imm : Int64} (hPc : st.mach.pc = pc64 pc)
+    (hDec : boot0FetchDecode pc = some (sz, ⟨.BNE rs1 rs2 (.int64 imm)⟩))
+    (hAl : (pc + imm.toBitVec.setWidth 32).toNat % 2 = 0) :
+    let nextPc := if st.mach.data.regs.get rs1 != st.mach.data.regs.get rs2
+      then pc + imm.toBitVec.setWidth 32 else pc + BitVec.ofNat 32 sz
+    ∃ st', Boot0Step env st st' ∧ st'.mmioLog = st.mmioLog ∧ st'.mach.pc = pc64 nextPc ∧
+      st'.mach.data.regs = st.mach.data.regs ∧ st'.mach.data.dmem = st.mach.data.dmem := by
+  apply boot0Step_uBranch_gen bao1xBoot0Bytes env hPc (pcInImage_of_boot0FetchDecode_v2 hDec)
+    (stepB_of_boot0FetchDecode hDec)
+  intro stIn uCause hPcIn hRIn
+  unfold execDecoded Instr.interp Operation.interp ConstExpr.evalBranchTarget
+  dsimp only [evalEffectsMmio, Config.bits, Config.ialign, Xlen.bits, bao1xCfg]
+  rw [hRIn, hPcIn]
+  by_cases hc : (st.mach.data.regs.get rs1 != st.mach.data.regs.get rs2) = true
+  · simp only [hc, ↓reduceIte, pc64_add_int64_setWidth32_v2, hAl]; rfl
+  · simp only [hc, Bool.false_eq_true, ↓reduceIte, pc64_add_nat_v2]; rfl
+
+private theorem boot0Step_ret_gen_v2 (img : ByteArray) (env : MmioEnv 32)
+    {st : MmioState 32} {pc ra : BitVec 32} {sz : Nat}
+    (hPc : st.mach.pc = pc64 pc) (hRa : st.mach.data.regs.get .ra = ra) (hAl : ra.toNat % 2 = 0)
+    (hInImg : pcInImage BOOT0_START img.size (pc64 pc))
+    (hStepB : ∀ d : MachineData 32,
+      stepB bao1xCfg img BOOT0_START ⟨d, pc64 pc⟩ .done =
+        execDecoded bao1xCfg ⟨d, pc64 pc⟩ sz ⟨.JALR .x0 .ra (.int64 0)⟩ .done) :
+    ∃ st', MmioByteStep bao1xCfg img BOOT0_START env st st' ∧ st'.mmioLog = st.mmioLog ∧
+      st'.mach.pc = pc64 ra ∧ st'.mach.data.regs = st.mach.data.regs ∧
+      st'.mach.data.dmem = st.mach.data.dmem := by
+  have hMask := bv32_even_mask_lsb_v2 ra hAl
+  let stIn : MachineState 32 :=
+    ⟨{ st.mach.data with csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }, st.mach.pc⟩
+  have hStepBIn : stepB bao1xCfg img BOOT0_START stIn .done =
+      execDecoded bao1xCfg stIn sz ⟨.JALR .x0 .ra (.int64 0)⟩ .done := by
+    dsimp only [stIn]; rw [hPc]; exact hStepB _
+  have hEv : ∀ uCause, evalEffectsMmio bao1xCfg.priv env stIn st.tick st.mmioLog
+      (execDecoded bao1xCfg stIn sz ⟨.JALR .x0 .ra (.int64 0)⟩ .done) uCause =
+      some (⟨stIn.data, pc64 ra⟩, st.mmioLog) := by
+    intro uCause
+    unfold execDecoded Instr.interp Operation.interp MachineData.setReg
+    dsimp only [evalEffectsMmio, ConstExpr.interp!, Config.bits, Config.ialign, Xlen.bits,
+                bao1xCfg, RegFile.set]
+    have hRaIn : stIn.data.regs.get .ra = ra := hRa
+    have hTgt : (Int64.ofBitVec (ra.zeroExtend 64)).toBitVec.setWidth 32 = ra := pc32_pc64 ra
+    simp only [hRaIn, hMask, hTgt, hAl, ↓reduceIte]; rfl
+  exact ⟨{ mach := ⟨stIn.data, pc64 ra⟩, mmioLog := st.mmioLog, tick := st.tick + 1 },
+         ⟨by rw [hPc]; exact hInImg, by dsimp only; rw [hStepBIn, hEv]⟩, rfl, rfl, rfl, rfl⟩
+
+public theorem boot0Step_ret (env : MmioEnv 32) {st : MmioState 32} {pc ra : BitVec 32} {sz : Nat}
+    (hPc : st.mach.pc = pc64 pc) (hRa : st.mach.data.regs.get .ra = ra) (hAl : ra.toNat % 2 = 0)
+    (hDec : boot0FetchDecode pc = some (sz, ⟨.JALR .x0 .ra (.int64 0)⟩)) :
+    ∃ st', Boot0Step env st st' ∧ st'.mmioLog = st.mmioLog ∧ st'.mach.pc = pc64 ra ∧
+      st'.mach.data.regs = st.mach.data.regs ∧ st'.mach.data.dmem = st.mach.data.dmem :=
+  boot0Step_ret_gen_v2 bao1xBoot0Bytes env hPc hRa hAl
+    (pcInImage_of_boot0FetchDecode_v2 hDec) (stepB_of_boot0FetchDecode hDec)
+
+private theorem boot0Step_mmio_sw_gen_v2 (img : ByteArray) (env : MmioEnv 32)
+    {st : MmioState 32} {pc addr val : BitVec 32} {sz : Nat} {rs2 breg : Reg} {imm : Int64}
+    (hPc : st.mach.pc = pc64 pc) (hInImg : pcInImage BOOT0_START img.size (pc64 pc))
+    (hStepB : ∀ d : MachineData 32,
+      stepB bao1xCfg img BOOT0_START ⟨d, pc64 pc⟩ .done =
+        execDecoded bao1xCfg ⟨d, pc64 pc⟩ sz ⟨.SW rs2 ⟨breg, .int64 imm⟩⟩ .done)
+    (hAddr : st.mach.data.regs.get breg + imm.toBitVec.setWidth 32 = addr)
+    (hVal : st.mach.data.regs.get rs2 = val)
+    (hAl : isAligned .W32 addr = true)
+    (hUnmapped : Mem.loadInt st.mach.data.dmem addr 4 = none) :
+    ∃ st', MmioByteStep bao1xCfg img BOOT0_START env st st' ∧
+      st'.mmioLog = MmioEvent.write addr val 32 :: st.mmioLog ∧
+      st'.mach.pc = pc64 (pc + BitVec.ofNat 32 sz) ∧
+      st'.mach.data.regs = st.mach.data.regs ∧ st'.mach.data.dmem = st.mach.data.dmem := by
+  let stIn : MachineState 32 :=
+    ⟨{ st.mach.data with csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }, st.mach.pc⟩
+  have hStepBIn : stepB bao1xCfg img BOOT0_START stIn .done =
+      execDecoded bao1xCfg stIn sz ⟨.SW rs2 ⟨breg, .int64 imm⟩⟩ .done := by
+    dsimp only [stIn]; rw [hPc]; exact hStepB _
+  have hEv : ∀ uCause, evalEffectsMmio bao1xCfg.priv env stIn st.tick st.mmioLog
+      (execDecoded bao1xCfg stIn sz ⟨.SW rs2 ⟨breg, .int64 imm⟩⟩ .done) uCause =
+      some (⟨stIn.data, pc64 (pc + BitVec.ofNat 32 sz)⟩,
+            MmioEvent.write addr val 32 :: st.mmioLog) := by
+    intro uCause
+    unfold execDecoded Instr.interp Operation.interp MemExpr.eval MachineData.store
+    dsimp only [evalEffectsMmio, ConstExpr.interp!, Config.bits, Xlen.bits,
+                MemWidth.bytes, bao1xCfg]
+    have hAIn : stIn.data.regs.get breg + imm.toBitVec.setWidth 32 = addr := hAddr
+    have hVIn : (stIn.data.regs.get rs2).setWidth 32 = val := by
+      rw [bv32_setWidth_self_v2]; exact hVal
+    simp only [hAIn, hAl, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    rw [require_access_evalMmio_v2 env stIn st.tick st.mmioLog .require_write_access
+          (fun _ _ => rfl)]
+    rw [show Mem.loadInt stIn.data.dmem addr 4 = none from hUnmapped]
+    dsimp only [evalEffectsMmio]; rw [hVIn, hPc, pc64_add_nat_v2]
+    have hZ : val.zeroExtend 32 = val := by apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
+    rw [hZ]
+  exact ⟨{ mach := ⟨stIn.data, pc64 (pc + BitVec.ofNat 32 sz)⟩,
+           mmioLog := MmioEvent.write addr val 32 :: st.mmioLog, tick := st.tick + 1 },
+         ⟨by rw [hPc]; exact hInImg, by dsimp only; rw [hStepBIn, hEv]⟩, rfl, rfl, rfl, rfl⟩
+
+public theorem cryptoStep_mmio_sw (env : MmioEnv 32) {st : MmioState 32} {pc addr val : BitVec 32}
+    {sz : Nat} {rs2 breg : Reg} {imm : Int64} (hPc : st.mach.pc = pc64 pc)
+    (hDec : boot0FetchDecode pc = some (sz, ⟨.SW rs2 ⟨breg, .int64 imm⟩⟩))
+    (hAddr : st.mach.data.regs.get breg + imm.toBitVec.setWidth 32 = addr)
+    (hVal : st.mach.data.regs.get rs2 = val) (hAl : isAligned .W32 addr = true)
+    (hUnmapped : Mem.loadInt st.mach.data.dmem addr 4 = none) :
+    ∃ st', Boot0Step env st st' ∧
+      st'.mmioLog = MmioEvent.write addr val 32 :: st.mmioLog ∧
+      st'.mach.pc = pc64 (pc + BitVec.ofNat 32 sz) ∧
+      st'.mach.data.regs = st.mach.data.regs ∧ st'.mach.data.dmem = st.mach.data.dmem :=
+  boot0Step_mmio_sw_gen_v2 bao1xBoot0Bytes env hPc (pcInImage_of_boot0FetchDecode_v2 hDec)
+    (stepB_of_boot0FetchDecode hDec) hAddr hVal hAl hUnmapped
+
+/-- **Compositional Callee Contract (`CryptoCallSpec`):** Captures any verified `Boot0Steps`
+callee at `entryPc` returning to `ra` with zero MMIO and framed memory transition `P → Q`. -/
 public structure CryptoCallSpec (env : MmioEnv 32) (entryPc : BitVec 32) where
   Pre   : RegFile 32 → (Mem 32 → Prop) → Prop
   Post  : RegFile 32 → RegFile 32 → (Mem 32 → Prop) → Prop
@@ -1815,46 +2073,6 @@ public structure CryptoCallSpec (env : MmioEnv 32) (entryPc : BitVec 32) where
     ∃ k st' Q, Boot0Steps env k st st' ∧ st'.mmioLog = st.mmioLog ∧
       st'.mach.pc = pc64 ra ∧ (st'.mach.data.dmem =⋆ Q ⋆ frame) ∧
       Post st.mach.data.regs st'.mach.data.regs Q
-
-/-- Frame a `CryptoCallSpec` call over an arbitrary extra caller frame `F`. -/
-public theorem cryptoCallSpec_frame {env : MmioEnv 32} {entryPc : BitVec 32}
-    (spec : CryptoCallSpec env entryPc) {st : MmioState 32} {P F frame : Mem 32 → Prop}
-    {ra : BitVec 32} (hPc : st.mach.pc = pc64 entryPc) (hRa : st.mach.data.regs.get .ra = ra)
-    (hAl : ra.toNat % 2 = 0) (hMem : (st.mach.data.dmem =⋆ P ⋆ (F ⋆ frame)))
-    (hPre : spec.Pre st.mach.data.regs P) :
-    ∃ k st' Q, Boot0Steps env k st st' ∧ st'.mmioLog = st.mmioLog ∧
-      st'.mach.pc = pc64 ra ∧ (st'.mach.data.dmem =⋆ Q ⋆ (F ⋆ frame)) ∧
-      spec.Post st.mach.data.regs st'.mach.data.regs Q :=
-  spec.sound st P (F ⋆ frame) ra hPc hRa hAl hMem hPre
-
-/-- Compose a caller prefix `Boot0Steps` ending in a tail-call to `spec` (`auipc t1; jalr x0`). -/
-public theorem cryptoCallSpec_tail {env : MmioEnv 32} {entryPc : BitVec 32}
-    (spec : CryptoCallSpec env entryPc) {n : Nat} {st0 st1 : MmioState 32}
-    {P frame : Mem 32 → Prop} {ra : BitVec 32}
-    (hPreSteps : Boot0Steps env n st0 st1) (hPreLog : st1.mmioLog = st0.mmioLog)
-    (hPc1 : st1.mach.pc = pc64 entryPc) (hRa1 : st1.mach.data.regs.get .ra = ra)
-    (hAl : ra.toNat % 2 = 0) (hMem1 : (st1.mach.data.dmem =⋆ P ⋆ frame))
-    (hPre : spec.Pre st1.mach.data.regs P) :
-    ∃ k st2 Q, Boot0Steps env k st0 st2 ∧ st2.mmioLog = st0.mmioLog ∧
-      st2.mach.pc = pc64 ra ∧ (st2.mach.data.dmem =⋆ Q ⋆ frame) ∧
-      spec.Post st1.mach.data.regs st2.mach.data.regs Q := by
-  obtain ⟨k, st2, Q, hB2, hLog2, hPc2, hMem2, hPost⟩ :=
-    spec.sound st1 P frame ra hPc1 hRa1 hAl hMem1 hPre
-  exact ⟨n + k, st2, Q, hPreSteps.trans hB2, hLog2.trans hPreLog, hPc2, hMem2, hPost⟩
-
-/-- Generic counted-loop induction combinator over `Boot0Steps` (zero MMIO). -/
-public theorem cryptoLoop_ind {env : MmioEnv 32} (Inv : Nat → MmioState 32 → Prop)
-    (hStep : ∀ i st, Inv i st → ∃ k st', Boot0Steps env k st st' ∧
-      st'.mmioLog = st.mmioLog ∧ Inv (i + 1) st') :
-    ∀ (n i : Nat) (st : MmioState 32), Inv i st →
-      ∃ k st', Boot0Steps env k st st' ∧ st'.mmioLog = st.mmioLog ∧ Inv (i + n) st'
-  | 0, _, st, hI => ⟨0, st, .refl (cfg := bao1xCfg) st, rfl, hI⟩
-  | n + 1, i, st, hI => by
-    obtain ⟨k1, st1, hB1, hLog1, hI1⟩ := hStep i st hI
-    obtain ⟨k2, st2, hB2, hLog2, hI2⟩ := cryptoLoop_ind Inv hStep n (i + 1) st1 hI1
-    have hEq : i + 1 + n = i + (n + 1) := by omega
-    rw [hEq] at hI2
-    exact ⟨k1 + k2, st2, hB1.trans hB2, hLog2.trans hLog1, hI2⟩
 
 /-! ## 6. Region Conversion & Bridge Helpers (`WordTree4` ↔ `word`, V1 ↔ V2) -/
 
@@ -1883,67 +2101,53 @@ public theorem wordRegionV2_split_at (base : BitVec 32) (n1 n2 : Nat)
 
 public theorem cryptoMemV2_mk1_matches {r0 : CryptoRegionV2} {frame : Mem 32 → Prop}
     {dmem : Mem 32} (h0 : r0.Valid) (hSep : (dmem =⋆ r0.asSep ⋆ frame)) :
-    (CryptoMemV2.mk r0 .empty .empty .empty .empty .empty).Matches frame dmem := by
-  refine ⟨h0, trivial, trivial, trivial, trivial, trivial, ?_⟩
-  unfold CryptoMemV2.asSep CryptoRegionV2.asSep
-  simp only [Std.ExtHashMap.sep_emp]; exact hSep
+    (CryptoMemV2.mk r0 .empty .empty .empty .empty .empty).Matches frame dmem :=
+  ⟨h0, trivial, trivial, trivial, trivial, trivial, by
+    unfold CryptoMemV2.asSep
+    simpa only [show CryptoRegionV2.empty.asSep = Std.ExtHashMap.emp from rfl,
+                Std.ExtHashMap.sep_emp] using hSep⟩
 
 public theorem cryptoMemV2_mk1_unmatch {r0 : CryptoRegionV2} {frame : Mem 32 → Prop}
     {dmem : Mem 32}
     (hM : (CryptoMemV2.mk r0 .empty .empty .empty .empty .empty).Matches frame dmem) :
     r0.Valid ∧ (dmem =⋆ r0.asSep ⋆ frame) := by
-  rcases hM with ⟨h0, _, _, _, _, _, hSep⟩
-  unfold CryptoMemV2.asSep CryptoRegionV2.asSep at hSep
-  simp only [Std.ExtHashMap.sep_emp] at hSep; exact ⟨h0, hSep⟩
+  rcases hM with ⟨h0, _, _, _, _, _, hSep⟩; unfold CryptoMemV2.asSep at hSep
+  exact ⟨h0, by simpa only [show CryptoRegionV2.empty.asSep = Std.ExtHashMap.emp from rfl,
+                            Std.ExtHashMap.sep_emp] using hSep⟩
 
 public theorem cryptoMemV2_mk2_matches {r0 r1 : CryptoRegionV2} {frame : Mem 32 → Prop}
     {dmem : Mem 32} (h0 : r0.Valid) (h1 : r1.Valid)
     (hSep : (dmem =⋆ r0.asSep ⋆ r1.asSep ⋆ frame)) :
-    (CryptoMemV2.mk r0 r1 .empty .empty .empty .empty).Matches frame dmem := by
-  refine ⟨h0, h1, trivial, trivial, trivial, trivial, ?_⟩
-  unfold CryptoMemV2.asSep CryptoRegionV2.asSep
-  simp only [Std.ExtHashMap.sep_emp]; exact hSep
+    (CryptoMemV2.mk r0 r1 .empty .empty .empty .empty).Matches frame dmem :=
+  ⟨h0, h1, trivial, trivial, trivial, trivial, by
+    unfold CryptoMemV2.asSep
+    simpa only [show CryptoRegionV2.empty.asSep = Std.ExtHashMap.emp from rfl,
+                Std.ExtHashMap.sep_emp] using hSep⟩
 
 public theorem cryptoMemV2_mk2_unmatch {r0 r1 : CryptoRegionV2} {frame : Mem 32 → Prop}
     {dmem : Mem 32}
     (hM : (CryptoMemV2.mk r0 r1 .empty .empty .empty .empty).Matches frame dmem) :
     r0.Valid ∧ r1.Valid ∧ (dmem =⋆ r0.asSep ⋆ r1.asSep ⋆ frame) := by
-  rcases hM with ⟨h0, h1, _, _, _, _, hSep⟩
-  unfold CryptoMemV2.asSep CryptoRegionV2.asSep at hSep
-  simp only [Std.ExtHashMap.sep_emp] at hSep; exact ⟨h0, h1, hSep⟩
+  rcases hM with ⟨h0, h1, _, _, _, _, hSep⟩; unfold CryptoMemV2.asSep at hSep
+  exact ⟨h0, h1, by simpa only [show CryptoRegionV2.empty.asSep = Std.ExtHashMap.emp from rfl,
+                                Std.ExtHashMap.sep_emp] using hSep⟩
 
 public theorem cryptoMemV2_mk3_matches {r0 r1 r2 : CryptoRegionV2} {frame : Mem 32 → Prop}
     {dmem : Mem 32} (h0 : r0.Valid) (h1 : r1.Valid) (h2 : r2.Valid)
     (hSep : (dmem =⋆ r0.asSep ⋆ r1.asSep ⋆ r2.asSep ⋆ frame)) :
-    (CryptoMemV2.mk r0 r1 r2 .empty .empty .empty).Matches frame dmem := by
-  refine ⟨h0, h1, h2, trivial, trivial, trivial, ?_⟩
-  unfold CryptoMemV2.asSep CryptoRegionV2.asSep
-  simp only [Std.ExtHashMap.sep_emp]; exact hSep
+    (CryptoMemV2.mk r0 r1 r2 .empty .empty .empty).Matches frame dmem :=
+  ⟨h0, h1, h2, trivial, trivial, trivial, by
+    unfold CryptoMemV2.asSep
+    simpa only [show CryptoRegionV2.empty.asSep = Std.ExtHashMap.emp from rfl,
+                Std.ExtHashMap.sep_emp] using hSep⟩
 
 public theorem cryptoMemV2_mk3_unmatch {r0 r1 r2 : CryptoRegionV2} {frame : Mem 32 → Prop}
     {dmem : Mem 32}
     (hM : (CryptoMemV2.mk r0 r1 r2 .empty .empty .empty).Matches frame dmem) :
     r0.Valid ∧ r1.Valid ∧ r2.Valid ∧ (dmem =⋆ r0.asSep ⋆ r1.asSep ⋆ r2.asSep ⋆ frame) := by
-  rcases hM with ⟨h0, h1, h2, _, _, _, hSep⟩
-  unfold CryptoMemV2.asSep CryptoRegionV2.asSep at hSep
-  simp only [Std.ExtHashMap.sep_emp] at hSep; exact ⟨h0, h1, h2, hSep⟩
-
-public theorem cryptoMemV2_mk4_matches {r0 r1 r2 r3 : CryptoRegionV2} {frame : Mem 32 → Prop}
-    {dmem : Mem 32} (h0 : r0.Valid) (h1 : r1.Valid) (h2 : r2.Valid) (h3 : r3.Valid)
-    (hSep : (dmem =⋆ r0.asSep ⋆ r1.asSep ⋆ r2.asSep ⋆ r3.asSep ⋆ frame)) :
-    (CryptoMemV2.mk r0 r1 r2 r3 .empty .empty).Matches frame dmem := by
-  refine ⟨h0, h1, h2, h3, trivial, trivial, ?_⟩
-  unfold CryptoMemV2.asSep CryptoRegionV2.asSep
-  simp only [Std.ExtHashMap.sep_emp]; exact hSep
-
-public theorem cryptoMemV2_mk4_unmatch {r0 r1 r2 r3 : CryptoRegionV2} {frame : Mem 32 → Prop}
-    {dmem : Mem 32}
-    (hM : (CryptoMemV2.mk r0 r1 r2 r3 .empty .empty).Matches frame dmem) :
-    r0.Valid ∧ r1.Valid ∧ r2.Valid ∧ r3.Valid ∧
-      (dmem =⋆ r0.asSep ⋆ r1.asSep ⋆ r2.asSep ⋆ r3.asSep ⋆ frame) := by
-  rcases hM with ⟨h0, h1, h2, h3, _, _, hSep⟩
-  unfold CryptoMemV2.asSep CryptoRegionV2.asSep at hSep
-  simp only [Std.ExtHashMap.sep_emp] at hSep; exact ⟨h0, h1, h2, h3, hSep⟩
+  rcases hM with ⟨h0, h1, h2, _, _, _, hSep⟩; unfold CryptoMemV2.asSep at hSep
+  exact ⟨h0, h1, h2, by simpa only [show CryptoRegionV2.empty.asSep = Std.ExtHashMap.emp from rfl,
+                                    Std.ExtHashMap.sep_emp] using hSep⟩
 
 public theorem boot0Steps_det_v2 {env : MmioEnv 32} :
     ∀ {n : Nat} {s s1 s2 : MmioState 32},
@@ -2015,6 +2219,45 @@ public theorem wordRegionV2_load_eq {base : BitVec 32} {nWords idx : Nat}
     BitVec.ofInt_ofBytes_toBytes 32 4 rfl (w2 idx)
   rw [← hB1, ← hB2, hEq]
 
+public theorem wordRegion_split_at (base : BitVec 32) (n1 n2 : Nat)
+    (w : Nat → BitVec 32) (hSz : 4 * (n1 + n2) ≤ 2 ^ 32) :
+    (CryptoRegion.word base (n1 + n2) w).asSep =
+      (CryptoRegion.word base n1 w).asSep ⋆
+      (CryptoRegion.word (base + BitVec.ofNat 32 (4 * n1)) n2 (fun i => w (n1 + i))).asSep :=
+  wordRegionV2_split_at base n1 n2 w hSz
+
+@[expose] public def CryptoRegion.toV2 : CryptoRegion → CryptoRegionV2
+  | .word b n w  => .word b n w
+  | .byte b n bs => .byte b n bs
+
+@[expose] public def CryptoRegionV2.toV1D (dflt : CryptoRegion) : CryptoRegionV2 → CryptoRegion
+  | .word b n w  => .word b n w
+  | .byte b n bs => .byte b n bs
+  | _            => dflt
+
+@[expose] public def CryptoMem.toV2 : CryptoMem → CryptoMemV2
+  | ⟨r0, r1, r2⟩ => ⟨r0.toV2, r1.toV2, r2.toV2, .empty, .empty, .empty⟩
+
+private theorem CryptoRegion.toV2_valid_iff (r : CryptoRegion) : r.toV2.Valid ↔ r.Valid := by
+  cases r <;> rfl
+
+private theorem CryptoRegion.toV2_asSep (r : CryptoRegion) : r.toV2.asSep = r.asSep := by
+  cases r <;> rfl
+
+public theorem CryptoMem.matches_iff_toV2 (m : CryptoMem) (frame : Mem 32 → Prop) (dmem : Mem 32) :
+    m.Matches frame dmem ↔ m.toV2.Matches frame dmem := by
+  rcases m with ⟨r0, r1, r2⟩
+  constructor
+  · rintro ⟨h0, h1, h2, hSep⟩
+    apply cryptoMemV2_mk3_matches ((CryptoRegion.toV2_valid_iff r0).mpr h0)
+      ((CryptoRegion.toV2_valid_iff r1).mpr h1) ((CryptoRegion.toV2_valid_iff r2).mpr h2)
+    simpa only [CryptoRegion.toV2_asSep] using hSep
+  · intro hM
+    obtain ⟨h0, h1, h2, hSep⟩ := cryptoMemV2_mk3_unmatch hM
+    refine ⟨(CryptoRegion.toV2_valid_iff r0).mp h0, (CryptoRegion.toV2_valid_iff r1).mp h1,
+            (CryptoRegion.toV2_valid_iff r2).mp h2, ?_⟩
+    simpa only [CryptoRegion.toV2_asSep] using hSep
+
 public theorem cryptoMemV2_eq_v1_word3 {b0 b1 b2 : BitVec 32} {n0 n1 n2 : Nat}
     {w0 w1 w2 : Nat → BitVec 32} {frame : Mem 32 → Prop} {dmem : Mem 32} :
     (CryptoMem.mk (.word b0 n0 w0) (.word b1 n1 w1) (.word b2 n2 w2)).Matches frame dmem ↔
@@ -2027,77 +2270,15 @@ public theorem cryptoMemV2_eq_v1_word3 {b0 b1 b2 : BitVec 32} {n0 n1 n2 : Nat}
 
 /-! ## 7. RV32M 64-Bit Carry-Pair & Radix-`25.5` Polynomial Mod-`p25519` Lemma Kit -/
 
-public theorem u32_mul_lo (a b : BitVec 32) :
-    a * b = (a.zeroExtend 64 * b.zeroExtend 64).extractLsb' 0 32 := by
-  apply BitVec.eq_of_toNat_eq
-  have ha : (a.zeroExtend 64).toNat = a.toNat := by
-    change (a.setWidth 64).toNat = a.toNat
-    rw [BitVec.toNat_setWidth]; exact Nat.mod_eq_of_lt (Nat.lt_trans a.isLt (by decide))
-  have hb : (b.zeroExtend 64).toNat = b.toNat := by
-    change (b.setWidth 64).toNat = b.toNat
-    rw [BitVec.toNat_setWidth]; exact Nat.mod_eq_of_lt (Nat.lt_trans b.isLt (by decide))
-  rw [BitVec.extractLsb'_toNat, BitVec.toNat_mul, BitVec.toNat_mul, ha, hb, Nat.shiftRight_zero]
-  have hdvd : 2 ^ 32 ∣ 2 ^ 64 := ⟨2 ^ 32, by decide⟩
-  rw [Nat.mod_mod_of_dvd _ hdvd]
-
 public theorem u32_mul_hi (a b : BitVec 32) :
     rvMulhu a b = (a.zeroExtend 64 * b.zeroExtend 64).extractLsb' 32 32 := rfl
-
-public theorem u64_add_lo_v2 (x y : BitVec 64) :
-    x.extractLsb' 0 32 + y.extractLsb' 0 32 = (x + y).extractLsb' 0 32 := by
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_add, BitVec.extractLsb'_toNat, Nat.shiftRight_zero]
-  have hdvd : 2 ^ 32 ∣ 2 ^ 64 := ⟨2 ^ 32, by decide⟩
-  rw [Nat.mod_mod_of_dvd _ hdvd, Nat.add_mod, Nat.mod_mod, Nat.mod_mod, ← Nat.add_mod]
-
-public theorem u64_add_hi_v2 (x y : BitVec 64) :
-    (if (x.extractLsb' 0 32 + y.extractLsb' 0 32).ult (x.extractLsb' 0 32)
-      then 1#32 else 0#32) + (x.extractLsb' 32 32 + y.extractLsb' 32 32) =
-      (x + y).extractLsb' 32 32 := by
-  apply BitVec.eq_of_toNat_eq
-  have hx := x.isLt; have hy := y.isLt
-  have hHi : ∀ z : BitVec 64, (z.extractLsb' 32 32).toNat = z.toNat / 2 ^ 32 := fun z => by
-    rw [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow]
-    exact Nat.mod_eq_of_lt (by have := z.isLt; omega)
-  have hLo : ∀ z : BitVec 64, (z.extractLsb' 0 32).toNat = z.toNat % 2 ^ 32 := fun z => by
-    rw [BitVec.extractLsb'_toNat, Nat.shiftRight_zero]
-  have hult : (x.extractLsb' 0 32 + y.extractLsb' 0 32).ult (x.extractLsb' 0 32) =
-      decide (2 ^ 32 ≤ x.toNat % 2 ^ 32 + y.toNat % 2 ^ 32) := by
-    change decide ((x.extractLsb' 0 32 + y.extractLsb' 0 32).toNat < (x.extractLsb' 0 32).toNat) = _
-    rw [BitVec.toNat_add, hLo, hLo]
-    by_cases hc : 2 ^ 32 ≤ x.toNat % 2 ^ 32 + y.toNat % 2 ^ 32
-    · have h1 : (x.toNat % 2 ^ 32 + y.toNat % 2 ^ 32) % 2 ^ 32 < x.toNat % 2 ^ 32 := by
-        have hm1 : x.toNat % 2 ^ 32 < 2 ^ 32 := Nat.mod_lt _ (by decide)
-        have hm2 : y.toNat % 2 ^ 32 < 2 ^ 32 := Nat.mod_lt _ (by decide)
-        have hsub : x.toNat % 2 ^ 32 + y.toNat % 2 ^ 32 =
-            (x.toNat % 2 ^ 32 + y.toNat % 2 ^ 32 - 2 ^ 32) + 2 ^ 32 := by omega
-        rw [hsub, Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]; omega
-      rw [decide_eq_true h1, decide_eq_true hc]
-    · have h1 : ¬((x.toNat % 2 ^ 32 + y.toNat % 2 ^ 32) % 2 ^ 32 < x.toNat % 2 ^ 32) := by
-        rw [Nat.mod_eq_of_lt (by omega)]; omega
-      rw [decide_eq_false h1, decide_eq_false hc]
-  rw [hult, BitVec.toNat_add, BitVec.toNat_add, hHi, hHi, hHi, BitVec.toNat_add]
-  by_cases hc : 2 ^ 32 ≤ x.toNat % 2 ^ 32 + y.toNat % 2 ^ 32 <;>
-    simp only [hc, decide_true, decide_false, ↓reduceIte, Bool.false_eq_true,
-               BitVec.toNat_ofNat] <;> omega
-
-public theorem u64_madd_lo (acc : BitVec 64) (a b : BitVec 32) :
-    acc.extractLsb' 0 32 + (a * b) =
-      (acc + a.zeroExtend 64 * b.zeroExtend 64).extractLsb' 0 32 := by
-  rw [u32_mul_lo, u64_add_lo_v2]
-
-public theorem u64_madd_hi (acc : BitVec 64) (a b : BitVec 32) :
-    (if (acc.extractLsb' 0 32 + a * b).ult (acc.extractLsb' 0 32) then 1#32 else 0#32) +
-      (acc.extractLsb' 32 32 + rvMulhu a b) =
-      (acc + a.zeroExtend 64 * b.zeroExtend 64).extractLsb' 32 32 := by
-  rw [u32_mul_lo, u32_mul_hi, u64_add_hi_v2]
 
 /-- Bit-shift of limb `i ∈ Fin 10` in Curve25519's radix-`25.5` (`FieldElement2625`) layout. -/
 @[expose] public def feShift : Fin 10 → Nat
   | ⟨0, _⟩ => 0   | ⟨1, _⟩ => 26  | ⟨2, _⟩ => 51  | ⟨3, _⟩ => 77  | ⟨4, _⟩ => 102
   | ⟨5, _⟩ => 128 | ⟨6, _⟩ => 153 | ⟨7, _⟩ => 179 | ⟨8, _⟩ => 204 | ⟨9, _⟩ => 230
 
-public theorem pow2_255_mod_p25519 : 2 ^ 255 % p25519 = 19 % p25519 := by
+private theorem pow2_255_mod_p25519 : 2 ^ 255 % p25519 = 19 % p25519 := by
   have h : (2 : Nat) ^ 255 = 19 + 1 * p25519 := beq_iff_eq.mp (by decide)
   rw [h, Nat.add_mul_mod_self_right]
 
@@ -2105,10 +2286,7 @@ private theorem feShift_formula (i : Fin 10) : feShift i = 25 * i.val + (i.val +
   rcases i with ⟨k, hk⟩
   match k with | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 => dsimp only [feShift]
 
-/-- **Pure Radix-`25.5` Polynomial Wrap-Around Identity (`<= std3`, zero `omega` on 255-bit ints):**
-For every `(i, j) : Fin 10 × Fin 10`, multiplying limb weights `2^(feShift i) * 2^(feShift j)`
-congruently lands on limb `(i + j) % 10` with factor `1`, `2` (odd×odd carry), `19` (wrap), or `38`
-(odd×odd wrap) modulo `p25519 = 2^255 - 19`! -/
+/-- **Pure Radix-`25.5` Polynomial Wrap-Around Identity (`<= std3`):** -/
 public theorem fe2625_shift_mul (i j : Fin 10) :
     let s := i.val + j.val
     let idx : Fin 10 := ⟨s % 10, Nat.mod_lt s (by decide)⟩
@@ -2144,41 +2322,91 @@ public theorem fe2625_shift_mul (i j : Fin 10) :
   · simp only [odd2, wrap, hlt, ho, ↓reduceIte]
     exact hWrap _ _ _ (by dsimp only [idx, s] at hidx ⊢; omega)
 
+private theorem fe2625Val_p16LimbV2 : fe2625Val p16LimbV2 = 16 * p25519 :=
+  beq_iff_eq.mp (by decide)
+
+public theorem fe2625_neg_alg_v2 (a : Fin 10 → BitVec 32)
+    (hBnd : ∀ i : Fin 10, (a i).toNat < 2 ^ 27) :
+    let L : Fin 10 → BitVec 64 := fun i => (p16LimbV2 i - a i).zeroExtend 64
+    (∀ i : Fin 10, (L i).toNat < 2 ^ 32) ∧
+    fe2625Val64 L % p25519 = feNeg (fe2625Val a) := by
+  intro L
+  have hLe : ∀ i : Fin 10, (a i).toNat ≤ (p16LimbV2 i).toNat := fun ⟨k, hk⟩ => by
+    have := hBnd ⟨k, hk⟩
+    match k with
+    | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 =>
+      dsimp only [p16LimbV2]; rw [BitVec.toNat_ofNat]; omega
+  have hSub : ∀ i : Fin 10, (L i).toNat = (p16LimbV2 i).toNat - (a i).toNat := fun i => by
+    dsimp only [L]; rw [zext64_toNat_v2, bv32_sub_toNat_of_le_v2 _ _ (hLe i)]
+  refine ⟨fun i => by rw [hSub i]; have := (p16LimbV2 i).isLt; omega, ?_⟩
+  have hAdd : fe2625Val64 L + fe2625Val a = 16 * p25519 := by
+    rw [← fe2625Val_p16LimbV2]; unfold fe2625Val64 fe2625Val
+    have hT : ∀ (x y s : Nat), y ≤ x → (x - y) * s + y * s = x * s := fun x y s hy => by
+      rw [← Nat.add_mul, Nat.sub_add_cancel hy]
+    rw [hSub ⟨0, by decide⟩, hSub ⟨1, by decide⟩, hSub ⟨2, by decide⟩, hSub ⟨3, by decide⟩,
+        hSub ⟨4, by decide⟩, hSub ⟨5, by decide⟩, hSub ⟨6, by decide⟩, hSub ⟨7, by decide⟩,
+        hSub ⟨8, by decide⟩, hSub ⟨9, by decide⟩, sum10_pair_v2,
+        Nat.sub_add_cancel (hLe ⟨0, by decide⟩),
+        hT _ _ (2 ^ 26) (hLe ⟨1, by decide⟩), hT _ _ (2 ^ 51) (hLe ⟨2, by decide⟩),
+        hT _ _ (2 ^ 77) (hLe ⟨3, by decide⟩), hT _ _ (2 ^ 102) (hLe ⟨4, by decide⟩),
+        hT _ _ (2 ^ 128) (hLe ⟨5, by decide⟩), hT _ _ (2 ^ 153) (hLe ⟨6, by decide⟩),
+        hT _ _ (2 ^ 179) (hLe ⟨7, by decide⟩), hT _ _ (2 ^ 204) (hLe ⟨8, by decide⟩),
+        hT _ _ (2 ^ 230) (hLe ⟨9, by decide⟩)]
+  unfold feNeg feSub; rw [Nat.zero_add]
+  exact nat_mod_neg16_eq p25519 (fe2625Val a) (fe2625Val64 L) p25519_pos hAdd
+
+public theorem fe2625_sub_alg_v2 (a b : Fin 10 → BitVec 32)
+    (hA : ∀ i : Fin 10, (a i).toNat < 2 ^ 27) (hB : ∀ i : Fin 10, (b i).toNat < 2 ^ 27) :
+    let L : Fin 10 → BitVec 64 := fun i => (a i + p16LimbV2 i - b i).zeroExtend 64
+    (∀ i : Fin 10, (L i).toNat < 2 ^ 32) ∧
+    fe2625Val64 L % p25519 = feSub (fe2625Val a) (fe2625Val b) := by
+  intro L
+  have hLe : ∀ i : Fin 10, (b i).toNat ≤ (p16LimbV2 i).toNat := fun ⟨k, hk⟩ => by
+    have := hB ⟨k, hk⟩
+    match k with
+    | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 =>
+      dsimp only [p16LimbV2]; rw [BitVec.toNat_ofNat]; omega
+  have hNoOv : ∀ i : Fin 10, (a i).toNat + (p16LimbV2 i).toNat < 2 ^ 32 := fun ⟨k, hk⟩ => by
+    have := hA ⟨k, hk⟩
+    match k with
+    | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 =>
+      dsimp only [p16LimbV2]; rw [BitVec.toNat_ofNat]; omega
+  have hSub : ∀ i : Fin 10, (L i).toNat = (a i).toNat + (p16LimbV2 i).toNat - (b i).toNat :=
+    fun i => by
+      dsimp only [L]
+      have hAdd : (a i + p16LimbV2 i).toNat = (a i).toNat + (p16LimbV2 i).toNat := by
+        rw [BitVec.toNat_add, Nat.mod_eq_of_lt (hNoOv i)]
+      rw [zext64_toNat_v2, bv32_sub_toNat_of_le_v2 _ _ (by rw [hAdd]; have := hLe i; omega), hAdd]
+  refine ⟨fun i => by rw [hSub i]; have := hNoOv i; omega, ?_⟩
+  have hAdd : fe2625Val64 L + fe2625Val b = fe2625Val a + 16 * p25519 := by
+    rw [← fe2625Val_p16LimbV2]; unfold fe2625Val64 fe2625Val
+    have hT : ∀ (x y z s : Nat), z ≤ y → (x + y - z) * s + z * s = x * s + y * s :=
+      fun x y z s hz => by rw [← Nat.add_mul, Nat.sub_add_cancel (by omega), Nat.add_mul]
+    rw [hSub ⟨0, by decide⟩, hSub ⟨1, by decide⟩, hSub ⟨2, by decide⟩, hSub ⟨3, by decide⟩,
+        hSub ⟨4, by decide⟩, hSub ⟨5, by decide⟩, hSub ⟨6, by decide⟩, hSub ⟨7, by decide⟩,
+        hSub ⟨8, by decide⟩, hSub ⟨9, by decide⟩, sum10_pair_v2,
+        Nat.sub_add_cancel (by have := hLe ⟨0, by decide⟩; omega : (b ⟨0, by decide⟩).toNat ≤ _),
+        hT _ _ _ (2 ^ 26) (hLe ⟨1, by decide⟩), hT _ _ _ (2 ^ 51) (hLe ⟨2, by decide⟩),
+        hT _ _ _ (2 ^ 77) (hLe ⟨3, by decide⟩), hT _ _ _ (2 ^ 102) (hLe ⟨4, by decide⟩),
+        hT _ _ _ (2 ^ 128) (hLe ⟨5, by decide⟩), hT _ _ _ (2 ^ 153) (hLe ⟨6, by decide⟩),
+        hT _ _ _ (2 ^ 179) (hLe ⟨7, by decide⟩), hT _ _ _ (2 ^ 204) (hLe ⟨8, by decide⟩),
+        hT _ _ _ (2 ^ 230) (hLe ⟨9, by decide⟩), ← sum10_pair_v2]
+  unfold feSub
+  exact nat_mod_sub16_eq p25519 (fe2625Val a) (fe2625Val b) (fe2625Val64 L) p25519_pos hAdd
+
 /-! ## Axiom Audit (`<= std3`: strictly `propext`, `Classical.choice`, `Quot.sound`) -/
 
-/--
-info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.cryptoSymTraceV2_sound'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms cryptoSymTraceV2_sound
-
-/--
-info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.cryptoSymTraceV2_checkpoint'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms cryptoSymTraceV2_checkpoint
-
-/--
-info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.boot0Step_bltu'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms boot0Step_bltu
-
-/--
-info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.boot0Step_bgeu'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms boot0Step_bgeu
-
-/--
-info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.fe2625_shift_mul'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms fe2625_shift_mul
+/-- info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.cryptoSymTraceV2_sound' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms cryptoSymTraceV2_sound
+/-- info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.cryptoSymRunV2_sound' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms cryptoSymRunV2_sound
+/-- info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.boot0Step_bltu' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms boot0Step_bltu
+/-- info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.fe2625_shift_mul' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms fe2625_shift_mul
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0

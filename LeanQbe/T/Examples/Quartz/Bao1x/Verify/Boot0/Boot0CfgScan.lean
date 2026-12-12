@@ -212,7 +212,7 @@ public section
         | false => nxt2
         | true => checkInsn16Slow off lo16 nxt2
 
-def check8 (off cur mCode mEnt : Nat) : Bool :=
+private noncomputable def check8 (off cur mCode mEnt : Nat) : Bool :=
   match checkSlot off cur mCode mEnt with
   | false => false
   | true =>
@@ -242,14 +242,14 @@ def check8 (off cur mCode mEnt : Nat) : Bool :=
                 checkSlot (Nat.add off 14) (Nat.div cur 0x10000000000000000000000000000)
                 (Nat.div mCode 128) (Nat.div mEnt 128)
 
-def check16 (off cur mCode mEnt : Nat) : Bool :=
+private noncomputable def check16 (off cur mCode mEnt : Nat) : Bool :=
   match check8 off (Nat.mod cur 0x1000000000000000000000000000000000000) mCode mEnt with
   | false => false
   | true =>
     check8 (Nat.add off 16) (Nat.div cur 0x100000000000000000000000000000000) (Nat.div mCode 256)
     (Nat.div mEnt 256)
 
-def scanLeafChunk (cIdx c0 c1 : Nat) (mCode mEnt : Nat) : Bool :=
+private noncomputable def scanLeafChunk (cIdx c0 c1 : Nat) (mCode mEnt : Nat) : Bool :=
   match Nat.ble 641 cIdx with
   | true => true
   | false =>
@@ -278,7 +278,7 @@ def scanLeafChunk (cIdx c0 c1 : Nat) (mCode mEnt : Nat) : Bool :=
             check16 (Nat.add base 96) q3 (Nat.div mCode 0x1000000000000)
             (Nat.div mEnt 0x1000000000000)
 
-def scanGroup4 (g : ChunkTree4) (ci : Nat) (mc me : Nat) : Bool :=
+private noncomputable def scanGroup4 (g : ChunkTree4) (ci : Nat) (mc me : Nat) : Bool :=
   match g with
   | .zero => Nat.beq mc 0 && Nat.beq (Nat.mod me cPow256) 0
   | .leaf _ => false
@@ -305,7 +305,8 @@ def scanGroup4 (g : ChunkTree4) (ci : Nat) (mc me : Nat) : Bool :=
           (Nat.div mc 0x1000000000000000000000000000000000000000000000000)
           (Nat.div me 0x1000000000000000000000000000000000000000000000000)
 
-def scanSub16 (t : ChunkTree4) (baseCIdx : Nat) (mCode1024 mEnt1026 : Nat) : Bool :=
+private noncomputable def scanSub16 (t : ChunkTree4) (baseCIdx : Nat) (mCode1024 mEnt1026 : Nat) :
+    Bool :=
   match t with
   | .zero => Nat.beq mCode1024 0 && Nat.beq (Nat.mod mEnt1026 pow2_1024) 0
   | .leaf _ => false
@@ -324,7 +325,7 @@ def scanSub16 (t : ChunkTree4) (baseCIdx : Nat) (mCode1024 mEnt1026 : Nat) : Boo
           scanGroup4 g3 (Nat.add baseCIdx 12) (Nat.div mCode1024 pow2_768)
           (Nat.div mEnt1026 pow2_768)
 
-def scanBank (bankTree : ChunkTree4) (bankIdx : Nat)
+private noncomputable def scanBank (bankTree : ChunkTree4) (bankIdx : Nat)
   (codeBank entryBank nextEntryBank : ChunkTree4) : Bool :=
   match bankTree with
   | .node4 s0 s1 s2 s3 =>
@@ -349,27 +350,27 @@ def scanBank (bankTree : ChunkTree4) (bankIdx : Nat)
           scanSub16 s3 (Nat.add baseC 48) (getLeaf1 codeBank 3) (Nat.add e3 (Nat.mul e4 pow2_1024))
   | _ => false
 
-theorem bao1xBoot0_cfg_scan_b00 :
+private theorem bao1xBoot0_cfg_scan_b00 :
     scanBank boot0Bank00 0 boot0CodeBank00 boot0EntryBank00 boot0EntryBank01 = true := Eq.refl true
-theorem bao1xBoot0_cfg_scan_b01 :
+private theorem bao1xBoot0_cfg_scan_b01 :
     scanBank boot0Bank01 1 boot0CodeBank01 boot0EntryBank01 boot0EntryBank02 = true := Eq.refl true
-theorem bao1xBoot0_cfg_scan_b02 :
+private theorem bao1xBoot0_cfg_scan_b02 :
     scanBank boot0Bank02 2 boot0CodeBank02 boot0EntryBank02 boot0EntryBank03 = true := Eq.refl true
-theorem bao1xBoot0_cfg_scan_b03 :
+private theorem bao1xBoot0_cfg_scan_b03 :
     scanBank boot0Bank03 3 boot0CodeBank03 boot0EntryBank03 boot0EntryBank04 = true := Eq.refl true
-theorem bao1xBoot0_cfg_scan_b04 :
+private theorem bao1xBoot0_cfg_scan_b04 :
     scanBank boot0Bank04 4 boot0CodeBank04 boot0EntryBank04 boot0EntryBank05 = true := Eq.refl true
-theorem bao1xBoot0_cfg_scan_b05 :
+private theorem bao1xBoot0_cfg_scan_b05 :
     scanBank boot0Bank05 5 boot0CodeBank05 boot0EntryBank05 boot0EntryBank06 = true := Eq.refl true
-theorem bao1xBoot0_cfg_scan_b06 :
+private theorem bao1xBoot0_cfg_scan_b06 :
     scanBank boot0Bank06 6 boot0CodeBank06 boot0EntryBank06 boot0EntryBank07 = true := Eq.refl true
-theorem bao1xBoot0_cfg_scan_b07 :
+private theorem bao1xBoot0_cfg_scan_b07 :
     scanBank boot0Bank07 7 boot0CodeBank07 boot0EntryBank07 boot0EntryBank08 = true := Eq.refl true
-theorem bao1xBoot0_cfg_scan_b08 :
+private theorem bao1xBoot0_cfg_scan_b08 :
     scanBank boot0Bank08 8 boot0CodeBank08 boot0EntryBank08 boot0EntryBank09 = true := Eq.refl true
-theorem bao1xBoot0_cfg_scan_b09 :
+private theorem bao1xBoot0_cfg_scan_b09 :
     scanBank boot0Bank09 9 boot0CodeBank09 boot0EntryBank09 boot0EntryBank10 = true := Eq.refl true
-theorem bao1xBoot0_cfg_scan_b10 :
+private theorem bao1xBoot0_cfg_scan_b10 :
     scanBank boot0Bank10 10 boot0CodeBank10 boot0EntryBank10 .zero = true := Eq.refl true
 
 /-! ## 2. Soundness Bridge from Whole-Binary Scanner to `boot0FetchDecode` & `Kraken.RISCV.stepB` -/
@@ -402,8 +403,8 @@ theorem inBoot0EntryOff_lt {off : Nat} (h : inBoot0EntryOff off = true) :
       have h2 : off % 2 = 0 := Nat.eq_of_beq_eq_true hm
       exact ⟨by omega, h2⟩
 
-@[irreducible] def pow2 (n : Nat) : Nat := 2 ^ n
-private theorem pow2_def (n : Nat) : pow2 n = 2 ^ n := by unfold pow2; rfl
+@[irreducible] private noncomputable def pow2 (n : Nat) : Nat := 2 ^ n
+private theorem pow2_def (n : Nat) : pow2 n = 2 ^ n := by delta pow2; rfl
 
 private theorem pow2_add (a b : Nat) : pow2 (a + b) = pow2 a * pow2 b := by
   simp only [pow2_def]; exact Nat.pow_add 2 a b
@@ -454,7 +455,7 @@ private theorem div_pow2_div (x a b : Nat) : (x / pow2 a) / 2 ^ b = x / 2 ^ (a +
   rw [pow2_def, Nat.div_div_eq_div_mul, ← Nat.pow_add]
 
 private theorem shr1024_eq (x e : Nat) (he : e < 1024) : shr1024 x e = x / 2 ^ e := by
-  unfold shr1024
+  delta shr1024
   change
     (match e / 256 with | 0 => x | 1 => x / cPow256 | 2 => x / cPow512 | _ => x / pow2_768) / 2 ^
     (e % 256) = x / 2 ^ e
@@ -510,7 +511,11 @@ private theorem chunkTree4_get_step (d : Nat) (c0 c1 c2 c3 : ChunkTree4) (idx : 
   have hq : ((idx >>> (2 * d)) &&& 3) = (idx / 4 ^ d) % 4 := by
     rw [Nat.shiftRight_eq_div_pow, show 2 ^ (2 * d) = 4 ^ d by rw [Nat.pow_mul]]
     exact Nat.and_two_pow_sub_one_eq_mod (idx / 4 ^ d) 2
-  rw [ChunkTree4.get.eq_4]
+  change (let q := (idx >>> (2 * d)) &&& 3
+    if q == 0 then c0.get d idx
+    else if q == 1 then c1.get d idx
+    else if q == 2 then c2.get d idx
+    else c3.get d idx) = _
   dsimp only
   rw [hq]
   have hlt : (idx / 4 ^ d) % 4 < 4 := Nat.mod_lt _ (by decide)
@@ -592,7 +597,7 @@ private theorem treeGet3_eq_get (t : ChunkTree4) (ht : IsDepth3 3 t) (idx : Nat)
   | leaf v => rfl
   | node4 a0 a1 a2 a3 =>
     rcases ht with ⟨ha0, ha1, ha2, ha3⟩
-    rw [chunkTree4_get_step]; unfold treeGet3
+    rw [chunkTree4_get_step]; delta treeGet3
     change (let t1 := match (idx / 16) % 4 with | 0 => a0 | 1 => a1 | 2 => a2 | _ => a3
       match t1 with
       | .zero => 0
@@ -614,18 +619,33 @@ private theorem treeGet3_eq_get (t : ChunkTree4) (ht : IsDepth3 3 t) (idx : Nat)
     | 2, _ => exact hStep2 a2 ha2
     | 3, _ => exact hStep2 a3 ha3
 
+private noncomputable def isDepth3B : Nat → ChunkTree4 → Bool
+  | _, .zero => true
+  | _, .leaf _ => true
+  | 0, .node4 _ _ _ _ => false
+  | d + 1, .node4 a b c e => isDepth3B d a && isDepth3B d b && isDepth3B d c && isDepth3B d e
+
+private theorem isDepth3_of_b : ∀ (d : Nat) (t : ChunkTree4), isDepth3B d t = true → IsDepth3 d t
+  | 0, .zero, _ | _ + 1, .zero, _ | 0, .leaf _, _ | _ + 1, .leaf _, _ => trivial
+  | 0, .node4 _ _ _ _, h => Bool.noConfusion h
+  | d + 1, .node4 a b c e, h => by
+    change (isDepth3B d a && isDepth3B d b && isDepth3B d c && isDepth3B d e) = true at h
+    simp only [Bool.and_eq_true] at h
+    exact ⟨isDepth3_of_b d a h.1.1.1, isDepth3_of_b d b h.1.1.2,
+           isDepth3_of_b d c h.1.2, isDepth3_of_b d e h.2⟩
+
 private theorem boot0Banks_depth3 :
     IsDepth3 3 boot0Bank00 ∧ IsDepth3 3 boot0Bank01 ∧ IsDepth3 3 boot0Bank02 ∧
     IsDepth3 3 boot0Bank03 ∧ IsDepth3 3 boot0Bank04 ∧ IsDepth3 3 boot0Bank05 ∧
     IsDepth3 3 boot0Bank06 ∧ IsDepth3 3 boot0Bank07 ∧ IsDepth3 3 boot0Bank08 ∧
-    IsDepth3 3 boot0Bank09 ∧ IsDepth3 3 boot0Bank10 := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> simp [IsDepth3,
-    boot0Bank00, boot0Bank01, boot0Bank02, boot0Bank03, boot0Bank04,
-    boot0Bank05, boot0Bank06, boot0Bank07, boot0Bank08, boot0Bank09, boot0Bank10]
+    IsDepth3 3 boot0Bank09 ∧ IsDepth3 3 boot0Bank10 :=
+  ⟨isDepth3_of_b 3 _ rfl, isDepth3_of_b 3 _ rfl, isDepth3_of_b 3 _ rfl, isDepth3_of_b 3 _ rfl,
+   isDepth3_of_b 3 _ rfl, isDepth3_of_b 3 _ rfl, isDepth3_of_b 3 _ rfl, isDepth3_of_b 3 _ rfl,
+   isDepth3_of_b 3 _ rfl, isDepth3_of_b 3 _ rfl, isDepth3_of_b 3 _ rfl⟩
 
 private theorem getRomChunk_eq (cIdx : Nat) (hc : cIdx < 704) :
     getRomChunk cIdx = boot0ChunkTree.get 5 cIdx := by
-  unfold getRomChunk boot0ChunkTree
+  delta getRomChunk boot0ChunkTree
   rw [chunkTree4_get_step]
   have hmod : ∀ b : ChunkTree4, IsDepth3 3 b → treeGet3 b (cIdx % 64) = b.get 3 cIdx := by
     intro b hb
@@ -723,7 +743,7 @@ private theorem getRomChunk_eq (cIdx : Nat) (hc : cIdx < 704) :
       ChunkTree4.get 4 (.node4 boot0Bank08 boot0Bank09 boot0Bank10 boot0Bank11) cIdx
     rw [chunkTree4_get_step, show (cIdx / 4 ^ 3) % 4 = 2 by omega]; exact hmod _ hb10
 
-theorem boot0ByteAt_toNat (off : Nat) (h : off < bao1xBoot0Size) :
+private theorem boot0ByteAt_toNat (off : Nat) (h : off < bao1xBoot0Size) :
     (boot0ByteAt off).toNat = (boot0ChunkTree.get 5 (off / 128) / 2 ^ ((off % 128) * 8)) % 256 := by
   unfold boot0ByteAt
   simp only [h, ↓reduceIte]
@@ -774,7 +794,8 @@ theorem or_shiftLeft_eq_add (a b k : Nat) (ha : a < 2 ^ k) :
       rw [hland, hland, bit_of_add_hi a b k i (by omega)]
     simp [hi, h1]
 
-theorem boot0U16At_toNat (off : Nat) (hOff : off + 2 ≤ bao1xBoot0Size) (hEven : off % 2 = 0) :
+private theorem boot0U16At_toNat (off : Nat) (hOff : off + 2 ≤ bao1xBoot0Size)
+    (hEven : off % 2 = 0) :
     (boot0U16At off).toNat = (boot0ChunkTree.get 5 (off / 128) / pow2 ((off % 128) * 8)) % 65536 :=
       by
   unfold boot0U16At
@@ -835,7 +856,7 @@ theorem boot0U32At_toNat (off : Nat) (hOff : off < 0x14004) (hEven : off % 2 = 0
         (by have := hlt off; have := hlt (off + 1); have := hlt (off + 2); omega)
     rw [h4]; omega
   rw [h01, boot0U16At_toNat off (by omega) hEven, boot0U16At_toNat (off + 2) (by omega) (by omega)]
-  unfold rawU32Fast
+  delta rawU32Fast
   have hcLt : off / 128 < 704 := by omega
   have hc1Lt : off / 128 + 1 < 704 := by omega
   change _ = match Nat.ble (off % 128) 124 with
@@ -913,7 +934,7 @@ private theorem getLeaf1_lt_pow2 {t : ChunkTree4} (ht : allLeavesLt1024 t = true
         | false => rw [h2] at ht; cases ht
         | true =>
           rw [h2] at ht
-          unfold getLeaf1
+          delta getLeaf1
           have hleaf : ∀ x : ChunkTree4, allLeavesLt1024 x = true →
               (match x with | .leaf v => v | _ => 0) < pow2 1024 := by
             intro x hx;
@@ -940,7 +961,7 @@ private theorem checkSlot_congr {off cur1 cur2 mCode1 mCode2 mEnt1 mEnt2 : Nat}
   have hE0 : mEnt1 % 2 = mEnt2 % 2 := by omega
   have hE1 : (mEnt1 / 2) % 2 = (mEnt2 / 2) % 2 := by omega
   have hE2 : (mEnt1 / 4) % 2 = (mEnt2 / 4) % 2 := by omega
-  unfold checkSlot
+  delta checkSlot
   simp only [natDiv_eq, natMod_eq]
   rw [hCode, h128, h65536, hCur, hE0, hE1, hE2]
 
@@ -954,7 +975,7 @@ private theorem check8_elim {off cur mCode mEnt : Nat}
     (h : check8 off cur mCode mEnt = true) :
     ∀ j < 8, checkSlot (off + 2 * j) (cur / 2 ^ (16 * j)) (mCode / 2 ^ j) (mEnt / 2 ^ j) = true :=
       by
-  unfold check8 at h
+  delta check8 at h
   obtain ⟨h0, h⟩ := bool_match_and_true h
   obtain ⟨h1, h⟩ := bool_match_and_true h
   obtain ⟨h2, h⟩ := bool_match_and_true h
@@ -978,7 +999,7 @@ private theorem check16_elim {off cur mCode mEnt : Nat}
     (h : check16 off cur mCode mEnt = true) :
     ∀ j < 16, checkSlot (off + 2 * j) (cur / 2 ^ (16 * j)) (mCode / 2 ^ j) (mEnt / 2 ^ j) = true :=
       by
-  unfold check16 at h
+  delta check16 at h
   obtain ⟨hLo, hHi⟩ := bool_match_and_true h
   simp only [natDiv_eq, natMod_eq, natAdd_eq] at hLo hHi
   intro j hj
@@ -1044,7 +1065,7 @@ private theorem scanLeafChunk_elim {cIdx c0 c1 mCode mEnt : Nat}
     ∀ j < 64,
       checkSlot (cIdx * 128 + 2 * j) (rawU32Fast (cIdx * 128 + 2 * j))
         (mCode / 2 ^ j) (mEnt / 2 ^ j) = true := by
-  unfold scanLeafChunk at h
+  delta scanLeafChunk at h
   rw [show Nat.ble 641 cIdx = false from by
     cases hb : Nat.ble 641 cIdx with
     | false => rfl
@@ -1220,9 +1241,9 @@ private theorem scanGroup4_elim {g : ChunkTree4} {ci mc me : Nat}
         checkSlot ((ci + k) * 128 + 2 * j) (rawU32Fast ((ci + k) * 128 + 2 * j))
           (mc / 2 ^ (64 * k + j)) (me / 2 ^ (64 * k + j)) = true := by
   cases g with
-  | leaf _ => unfold scanGroup4 at h; cases h
+  | leaf _ => delta scanGroup4 at h; cases h
   | zero =>
-    unfold scanGroup4 at h
+    delta scanGroup4 at h
     obtain ⟨hmc0, hme0⟩ := Bool.and_eq_true _ _ |>.mp h
     have hmc : mc = 0 := Nat.eq_of_beq_eq_true hmc0
     have hme : me % pow2 256 = 0 := by rw [← cPow256_eq]; exact Nat.eq_of_beq_eq_true hme0
@@ -1233,7 +1254,7 @@ private theorem scanGroup4_elim {g : ChunkTree4} {ci mc me : Nat}
       have h1 := mod_pow2_div_mod_pow2 me 256 (64 * k + j) 1 (by omega)
       rw [hme, Nat.zero_div] at h1
       simpa [div_pow2_eq, mod_pow2_eq] using h1.symm
-    unfold checkSlot; rw [hdiv0]; change Nat.beq ((me / 2 ^ (64 * k + j)) % 2) 0 = true
+    delta checkSlot; rw [hdiv0]; change Nat.beq ((me / 2 ^ (64 * k + j)) % 2) 0 = true
     rw [hmeBit]; rfl
   | node4 l0 l1 l2 l3 =>
     rcases hDepth with ⟨hd0, hd1, hd2, hd3⟩
@@ -1241,7 +1262,7 @@ private theorem scanGroup4_elim {g : ChunkTree4} {ci mc me : Nat}
     obtain ⟨hl0, hLt⟩ := bool_match_and_true hLt
     obtain ⟨hl1, hLt⟩ := bool_match_and_true hLt
     obtain ⟨hl2, hl3⟩ := bool_match_and_true hLt
-    unfold scanGroup4 at h; dsimp only at h
+    delta scanGroup4 at h; dsimp only at h
     obtain ⟨hs0, h⟩ := bool_match_and_true h
     obtain ⟨hs1, h⟩ := bool_match_and_true h
     obtain ⟨hs2, hs3⟩ := bool_match_and_true h
@@ -1339,7 +1360,7 @@ private theorem scanSub16_elim {t : ChunkTree4} {baseCIdx mc me : Nat}
       have h1 := mod_pow2_div_mod_pow2 me 1024 (64 * k + j) 1 (by omega)
       rw [hme, Nat.zero_div] at h1
       simpa [div_pow2_eq, mod_pow2_eq] using h1.symm
-    unfold checkSlot; rw [hdiv0]; change Nat.beq ((me / 2 ^ (64 * k + j)) % 2) 0 = true
+    delta checkSlot; rw [hdiv0]; change Nat.beq ((me / 2 ^ (64 * k + j)) % 2) 0 = true
     rw [hmeBit]; rfl
   | node4 g0 g1 g2 g3 =>
     rcases hDepth with ⟨hd0, hd1, hd2, hd3⟩
@@ -1347,7 +1368,7 @@ private theorem scanSub16_elim {t : ChunkTree4} {baseCIdx mc me : Nat}
     obtain ⟨hl0, hLt⟩ := bool_match_and_true hLt
     obtain ⟨hl1, hLt⟩ := bool_match_and_true hLt
     obtain ⟨hl2, hl3⟩ := bool_match_and_true hLt
-    unfold scanSub16 at h; dsimp only at h
+    delta scanSub16 at h; dsimp only at h
     obtain ⟨hs0, h⟩ := bool_match_and_true h
     obtain ⟨hs1, h⟩ := bool_match_and_true h
     obtain ⟨hs2, hs3⟩ := bool_match_and_true h
@@ -1478,14 +1499,14 @@ private theorem scanBank_elim {bankTree codeBank entryBank nextEntryBank : Chunk
          (if inBoot0EntryOff (off + 2) then 2 else 0) +
          (if inBoot0EntryOff (off + 4) then 4 else 0)) = true := by
   cases bankTree with
-  | zero | leaf _ => unfold scanBank at h; cases h
+  | zero | leaf _ => delta scanBank at h; cases h
   | node4 s0 s1 s2 s3 =>
     rcases hDepth with ⟨hd0, hd1, hd2, hd3⟩
     unfold allLeavesLt1024 at hLt
     obtain ⟨hl0, hLt⟩ := bool_match_and_true hLt
     obtain ⟨hl1, hLt⟩ := bool_match_and_true hLt
     obtain ⟨hl2, hl3⟩ := bool_match_and_true hLt
-    unfold scanBank at h; dsimp only at h
+    delta scanBank at h; dsimp only at h
     obtain ⟨hs0, h⟩ := bool_match_and_true h
     obtain ⟨hs1, h⟩ := bool_match_and_true h
     obtain ⟨hs2, hs3⟩ := bool_match_and_true h
@@ -1718,7 +1739,7 @@ theorem boot0_scan_all_slots (off : Nat) (hLt : off < 0x14004) (hEven : off % 2 
         | 8 => boot0Bank08 | 9 => boot0Bank09 | 10 => boot0Bank10 | _ => .zero) = t →
       t.get 3 k = getRomChunk (b * 64 + k) := by
     intro b k t hb hk ht hteq
-    unfold getRomChunk
+    delta getRomChunk
     simp only
       [natDiv_eq, natMod_eq, show (b * 64 + k) / 64 = b by omega,
       show (b * 64 + k) % 64 = k by omega]
@@ -1732,7 +1753,7 @@ theorem boot0_scan_all_slots (off : Nat) (hLt : off < 0x14004) (hEven : off % 2 
         | 8 => boot0CodeBank08 | 9 => boot0CodeBank09 | 10 => boot0CodeBank10 | _ => .zero) = t →
       getLeaf1 t q = getCodeLeaf (b * 4 + q) := by
     intro b q t hb hq hteq
-    unfold getCodeLeaf
+    delta getCodeLeaf
     simp only
       [natDiv_eq, natMod_eq, show (b * 4 + q) / 4 = b by omega, show (b * 4 + q) % 4 = q by omega]
     match b, hb with
@@ -1747,7 +1768,7 @@ theorem boot0_scan_all_slots (off : Nat) (hLt : off < 0x14004) (hEven : off % 2 
         | 8 => boot0EntryBank08 | 9 => boot0EntryBank09 | 10 => boot0EntryBank10 | _ => .zero) = t →
       getLeaf1 t q = getEntryLeaf (b * 4 + q) := by
     intro b q t hb hq hteq
-    unfold getEntryLeaf
+    delta getEntryLeaf
     simp only
       [natDiv_eq, natMod_eq, show (b * 4 + q) / 4 = b by omega, show (b * 4 + q) % 4 = q by omega]
     match b, hb with
@@ -1835,7 +1856,7 @@ theorem boot0_scan_all_slots (off : Nat) (hLt : off < 0x14004) (hEven : off % 2 
 /-! ### Immediate & Decoder Soundness Bridge (`checkSlot` → `boot0FetchDecode` → `Boot0Step`) -/
 
 
-theorem inBoot0CodeOff_of_entry {off : Nat} (h : inBoot0EntryOff off = true) :
+private theorem inBoot0CodeOff_of_entry {off : Nat} (h : inBoot0EntryOff off = true) :
     inBoot0CodeOff off = true := by
   obtain ⟨hlt, hev⟩ := inBoot0EntryOff_lt h
   have hs := boot0_scan_all_slots off hlt hev
@@ -1843,7 +1864,7 @@ theorem inBoot0CodeOff_of_entry {off : Nat} (h : inBoot0EntryOff off = true) :
   | true => rfl
   | false =>
     rw [hc, h] at hs
-    unfold checkSlot at hs
+    delta checkSlot at hs
     simp only [natMod_eq] at hs
     have h0 : Nat.beq (((1 + if inBoot0EntryOff (off + 2) = true then 2 else 0) +
         if inBoot0EntryOff (off + 4) = true then 4 else 0) % 2) 0 = true := hs

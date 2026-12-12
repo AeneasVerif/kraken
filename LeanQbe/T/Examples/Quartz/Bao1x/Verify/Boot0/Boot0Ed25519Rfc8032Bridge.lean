@@ -64,7 +64,7 @@ public section
 
 /-- Direct 1-line bridge from `Boot0ValidateSound.NormalReturnSteps` to
 `Boot0Ed25519OuterBase.FirstReturnSteps`. -/
-theorem normalReturnSteps_to_firstReturnSteps {env : MmioEnv 32} {n : Nat}
+private theorem normalReturnSteps_to_firstReturnSteps {env : MmioEnv 32} {n : Nat}
     {entryPc retPc : BitVec 32} {stCall stRet : MmioState 32}
     (h : NormalReturnSteps env n entryPc retPc stCall stRet) :
     FirstReturnSteps env n retPc stCall stRet :=
@@ -386,7 +386,7 @@ private theorem word_toBytes_len (spCal : BitVec 32) (n : Nat) (w : Nat → BitV
 Whenever `dmem0` satisfies `Bao1xMmioMemLayout`, `[spCal, spCal + 4 * totalWords)` lies in SRAM,
 and `rest` agrees with `dmem0` outside `[spCal, spCal + 4 * totalWords)`, ANY replacement of the
 SRAM stack words preserves `Bao1xMmioMemLayout` automatically. -/
-theorem layoutPreservingFrame_of_sram_carve {dmem0 rest : Mem 32} {spCal : BitVec 32}
+private theorem layoutPreservingFrame_of_sram_carve {dmem0 rest : Mem 32} {spCal : BitVec 32}
     {totalWords : Nat}
     (hLay0 : Bao1xMmioMemLayout dmem0)
     (hSpan : InSramSpan spCal (4 * totalWords))
@@ -442,7 +442,8 @@ theorem layoutPreservingFrame_of_sram_carve {dmem0 rest : Mem 32} {spCal : BitVe
     rfl
 
 /-- Lift `LayoutPreservingFrame` across any equivalent singleton frame predicate `F`. -/
-theorem layoutPreservingFrame_of_sep_eq {dmem0 : Mem 32} {spCal : BitVec 32} {totalWords : Nat}
+private theorem layoutPreservingFrame_of_sep_eq {dmem0 : Mem 32} {spCal : BitVec 32}
+    {totalWords : Nat}
     {F : Mem 32 → Prop}
     (hLay0 : Bao1xMmioMemLayout dmem0)
     (hSpan : InSramSpan spCal (4 * totalWords))
@@ -460,7 +461,7 @@ theorem layoutPreservingFrame_of_sep_eq {dmem0 : Mem 32} {spCal : BitVec 32} {to
 Whenever `[msgPtr, msgPtr + msg.length)` is disjoint from the SRAM stack
 `[spCal, spCal + 4 * totalWords)`, ANY stack replacement preserves `MemReadsBytes d msgPtr msg` —
 even when `msgPtr` overlaps read-only `vkPtr`, `sigPtr`, or `.rodata`. -/
-theorem msgPreservingFrame_of_sram_carve {dmem0 rest : Mem 32} {spCal msgPtr : BitVec 32}
+private theorem msgPreservingFrame_of_sram_carve {dmem0 rest : Mem 32} {spCal msgPtr : BitVec 32}
     {totalWords : Nat} {msg : List UInt8}
     (hMsg0 : MemReadsBytes dmem0 msgPtr msg)
     (hSpan : InSramSpan spCal (4 * totalWords))
@@ -487,7 +488,7 @@ theorem msgPreservingFrame_of_sram_carve {dmem0 rest : Mem 32} {spCal msgPtr : B
   exact hMsg0 i hi
 
 /-- Lift `MsgPreservingFrame` across any equivalent singleton frame predicate `F`. -/
-theorem msgPreservingFrame_of_sep_eq {dmem0 : Mem 32} {spCal msgPtr : BitVec 32}
+private theorem msgPreservingFrame_of_sep_eq {dmem0 : Mem 32} {spCal msgPtr : BitVec 32}
     {totalWords : Nat} {msg : List UInt8} {F : Mem 32 → Prop}
     (hMsg0 : MemReadsBytes dmem0 msgPtr msg)
     (hSpan : InSramSpan spCal (4 * totalWords))
@@ -555,7 +556,7 @@ private theorem memLoadU32_of_wordRegionV2 {dmem : Mem 32} {base : BitVec 32} {n
 
 /-- Bridge from `ExtPointRegion` (`Boot0Ed25519CurveBase`) with `< 2 ^ 26` limbs to
 `MemHasExtPoint160` (`Boot0Ed25519Spec`). -/
-theorem memHasExtPoint160_of_extPointRegion {dmem : Mem 32} {ptr : BitVec 32}
+private theorem memHasExtPoint160_of_extPointRegion {dmem : Mem 32} {ptr : BitVec 32}
     {xW yW zW tW : Nat → BitVec 32} {frame : Mem 32 → Prop} {P A : ExtPoint}
     (hMem : (ExtPointRegion ptr xW yW zW tW ⋆ frame) dmem)
     (hPValid : P.Valid) (hPEq : P.Equiv A)
@@ -685,7 +686,7 @@ private theorem carve_sep_chain2 {m m1 m2 : Mem 32} {P1 P2 : Mem 32 → Prop}
 /-- **Zero-Assumption Bridge `MemHasVerifyingKey` → `VerifyingKeyRegion` (`192` B):**
 Carves the `192`-byte `VerifyingKeyRegion` (`32` B compressed `pk` + `160` B `EdwardsPoint` `P`
 with all 40 limbs `< 2 ^ 26`) out of any memory satisfying `MemHasVerifyingKey dmem vkPtr pk`. -/
-theorem memHasVerifyingKey_to_verifyingKeyRegion {dmem : Mem 32} {vkPtr : BitVec 32}
+private theorem memHasVerifyingKey_to_verifyingKeyRegion {dmem : Mem 32} {vkPtr : BitVec 32}
     {pk : BitVec 256}
     (hVkNW : vkPtr.toNat + 192 ≤ 2 ^ 32)
     (hVk : MemHasVerifyingKey dmem vkPtr pk) :
@@ -791,7 +792,7 @@ theorem memHasVerifyingKey_to_verifyingKeyRegion {dmem : Mem 32} {vkPtr : BitVec
       exact hIn2 k hLt160
 
 /-- Projective invariance of `edIsSmallOrder`. -/
-theorem edIsSmallOrder_of_equiv {P A : ExtPoint}
+private theorem edIsSmallOrder_of_equiv {P A : ExtPoint}
     (hPV : P.Valid) (hAV : A.Valid) (hEq : P.Equiv A) :
     edIsSmallOrder P ↔ edIsSmallOrder A := by
   have h8 := edPointMul8_congr hPV hAV hEq
@@ -799,7 +800,7 @@ theorem edIsSmallOrder_of_equiv {P A : ExtPoint}
     fun hS => extPointEquiv_trans (edPointMul8_valid hAV) h8 hS⟩
 
 /-- Projective invariance of `VerifyRawRCalcSpec`. -/
-theorem verifyRawRCalcSpec_of_equiv {prehashed : Bool}
+private theorem verifyRawRCalcSpec_of_equiv {prehashed : Bool}
     {pkL rL sL msg rCalc : List UInt8} {P A : ExtPoint}
     (hPV : P.Valid) (hAV : A.Valid) (hEq : P.Equiv A)
     (hSpec : VerifyRawRCalcSpec prehashed pkL rL sL msg P rCalc) :
@@ -880,7 +881,7 @@ For ANY burned-in key slot `k : Fin 4` and ANY valid M-mode call state at `PC_VE
 with `ValidLeafCallFrame` + `InSramSpan (spVal + 1040#32) 164` + `memLoadPk32`, directly executes
 `bao1xBoot0_decompress_correct` (`391` insns, `36` callees, zero MMIO) and proves `tag = 1#32`,
 `rfc8032Ed25519phOracle.validPubkey`, and full `MemHasExtPoint160` (all 40 limbs `< 2 ^ 26`)! -/
-theorem bao1xBoot0_rfc8032_obligation1_decompress_exec (env : MmioEnv 32)
+private theorem bao1xBoot0_rfc8032_obligation1_decompress_exec (env : MmioEnv 32)
     (k : Fin 4) (spVal : BitVec 32) (stFromCall : MmioState 32)
     (hFrame : ValidLeafCallFrame stFromCall 0x6000_ad70#32 LEAF_STACK_BYTES)
     (hSp : stFromCall.mach.data.regs.get .sp = spVal)
@@ -1127,7 +1128,7 @@ private theorem digestJ_mem_combohashDigestReadEventsAsc (d : List UInt8) (j : N
 
 /-- Bridge `Boot0ValidateSound.CombohashPrehashedConsistent` directly into
 `Boot0Ed25519OuterBase.PrehashedMmioConsistent` (zero assumptions). -/
-theorem combohashPrehashedConsistent_to_prehashedMmio {env : MmioEnv 32} {n : Nat}
+private theorem combohashPrehashedConsistent_to_prehashedMmio {env : MmioEnv 32} {n : Nat}
     {stCall stObs : MmioState 32} {payload hMsg : List UInt8}
     (h : CombohashPrehashedConsistent env n stCall stObs payload hMsg) :
     PrehashedMmioConsistent stCall stObs payload hMsg := by
@@ -1143,7 +1144,7 @@ theorem combohashPrehashedConsistent_to_prehashedMmio {env : MmioEnv 32} {n : Na
 
 /-- Bridge `Boot0ValidateSound.CombohashStrictConsistent` directly into
 `Boot0Ed25519OuterBase.StrictMmioConsistent` (zero assumptions). -/
-theorem combohashStrictConsistent_to_strictMmio {env : MmioEnv 32} {n : Nat}
+private theorem combohashStrictConsistent_to_strictMmio {env : MmioEnv 32} {n : Nat}
     {stCall stObs : MmioState 32} {hMsg : List UInt8}
     (h : CombohashStrictConsistent env n stCall stObs hMsg) :
     StrictMmioConsistent stCall stObs hMsg := by
@@ -1155,7 +1156,7 @@ Composes ZERO-ASSUMPTION `bao1xBoot0_internalSignature_tryFrom_correct`, ZERO-AS
 `bao1xBoot0_sha512_finalize_framed`, `bao1xBoot0_verify_prehashed_sound`, projective equivalence,
 and `ed25519_straus_implies_verify_prehashed` — parameterized **ONLY** over trace-scoped
 `VerifyRawContract`! -/
-theorem bao1xBoot0_rfc8032_obligation2_verifyPrehashed {env : MmioEnv 32}
+private theorem bao1xBoot0_rfc8032_obligation2_verifyPrehashed {env : MmioEnv 32}
     (vr : VerifyRawContract env) (hVrStack : vr.stackWords ≤ 4016)
     (hLive : CombohashDriver.CombohashDoneLiveness env)
     {cfg : Boot0SecConfig} {hdr : SigBlockHeader} {spVal sretPtr retPc : BitVec 32}
@@ -1341,7 +1342,7 @@ Composes ZERO-ASSUMPTION `bao1xBoot0_internalSignature_tryFrom_correct`,
 `memcpy_unaligned_64_from1`, `memcmp`, and read-only `MsgPreservingFrame`), projective
 equivalence, and `ed25519_straus_implies_verify_strict` — parameterized **ONLY** over trace-scoped
 `VerifyRawContract`! -/
-theorem bao1xBoot0_rfc8032_obligation3_verifyStrict {env : MmioEnv 32}
+private theorem bao1xBoot0_rfc8032_obligation3_verifyStrict {env : MmioEnv 32}
     (vr : VerifyRawContract env) (hVrStack : vr.stackWords ≤ 3992)
     (hLive : CombohashDriver.CombohashDoneLiveness env)
     {cfg : Boot0SecConfig} {hdr : SigBlockHeader} {spVal sretPtr retPc : BitVec 32}
@@ -1652,60 +1653,11 @@ end
 /-! ## 5. Axiom Purity Guards (`<= std3`) -/
 
 /--
-info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.layoutPreservingFrame_of_sram_carve'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms layoutPreservingFrame_of_sram_carve
-
-/--
-info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.msgPreservingFrame_of_sram_carve'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms msgPreservingFrame_of_sram_carve
-
-/--
-info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.memHasVerifyingKey_to_verifyingKeyRegion'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms memHasVerifyingKey_to_verifyingKeyRegion
-
-/--
-info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_rfc8032_obligation1_decompress_exec'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms bao1xBoot0_rfc8032_obligation1_decompress_exec
-
-/--
 info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_rfc8032_obligation1_decompress'
 depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs (whitespace := lax) in
 #print axioms bao1xBoot0_rfc8032_obligation1_decompress
-
-/--
-info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.combohashPrehashedConsistent_to_prehashedMmio'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms combohashPrehashedConsistent_to_prehashedMmio
-
-/--
-info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_rfc8032_obligation2_verifyPrehashed'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms bao1xBoot0_rfc8032_obligation2_verifyPrehashed
-
-/--
-info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_rfc8032_obligation3_verifyStrict'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms bao1xBoot0_rfc8032_obligation3_verifyStrict
 
 /--
 info:

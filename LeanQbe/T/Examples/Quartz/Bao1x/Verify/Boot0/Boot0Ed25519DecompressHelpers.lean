@@ -333,158 +333,7 @@ public theorem fe2625_reduce_tight_v2 (env : MmioEnv 32)
   exact ⟨st', stackW', outW, inW', hB, hLog, hPc', hSp', hCal12, hMem', hMod, hTight⟩
 
 
-/-! ## 2. Pure `16 * p25519` Algebra & V2 Full-Return `sub_assign` / `neg` / `ct_assign` -/
-
-private def p16LimbH : Fin 10 → BitVec 32
-  | ⟨0, _⟩ => 0x3ffffed0#32 | ⟨1, _⟩ => 0x1ffffff0#32 | ⟨2, _⟩ => 0x3ffffff0#32
-  | ⟨3, _⟩ => 0x1ffffff0#32 | ⟨4, _⟩ => 0x3ffffff0#32 | ⟨5, _⟩ => 0x1ffffff0#32
-  | ⟨6, _⟩ => 0x3ffffff0#32 | ⟨7, _⟩ => 0x1ffffff0#32 | ⟨8, _⟩ => 0x3ffffff0#32
-  | ⟨9, _⟩ => 0x1ffffff0#32
-
-private theorem fe2625Val_p16LimbH : fe2625Val p16LimbH = 16 * p25519 :=
-  beq_iff_eq.mp (by decide)
-
-private theorem u64Lo_zext32_h (x : BitVec 32) : u64Lo (x.zeroExtend 64) = x := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  change ((x.setWidth 64).extractLsb' 0 32).getLsbD i = x.getLsbD i
-  simp [hi, show i < 64 by omega]
-
-private theorem u64Hi_zext32_h (x : BitVec 32) : u64Hi (x.zeroExtend 64) = 0#32 := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  change ((x.setWidth 64).extractLsb' 32 32).getLsbD i = (0#32).getLsbD i
-  simp [hi]
-
-private theorem zext64_toNat_h (x : BitVec 32) : (x.zeroExtend 64).toNat = x.toNat := by
-  change (x.setWidth 64).toNat = x.toNat
-  rw [BitVec.toNat_setWidth]; exact Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))
-
-private theorem bv32_sub_toNat_of_le_h (a b : BitVec 32) (h : b.toNat ≤ a.toNat) :
-    (a - b).toNat = a.toNat - b.toNat := by
-  rw [BitVec.toNat_sub]; have ha := a.isLt; have hb := b.isLt
-  have h1 : 2 ^ 32 - b.toNat + a.toNat = (a.toNat - b.toNat) + 2 ^ 32 := by omega
-  rw [h1, Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
-
-private theorem p16_le_of_lt27 (x : BitVec 32) (k : Fin 10) (hx : x.toNat < 2 ^ 27) :
-    x.toNat ≤ (p16LimbH k).toNat := by
-  rcases k with ⟨j, hj⟩
-  by_cases h : j = 0; · subst h; dsimp only [p16LimbH]; rw [BitVec.toNat_ofNat]; omega
-  by_cases h : j = 1; · subst h; dsimp only [p16LimbH]; rw [BitVec.toNat_ofNat]; omega
-  by_cases h : j = 2; · subst h; dsimp only [p16LimbH]; rw [BitVec.toNat_ofNat]; omega
-  by_cases h : j = 3; · subst h; dsimp only [p16LimbH]; rw [BitVec.toNat_ofNat]; omega
-  by_cases h : j = 4; · subst h; dsimp only [p16LimbH]; rw [BitVec.toNat_ofNat]; omega
-  by_cases h : j = 5; · subst h; dsimp only [p16LimbH]; rw [BitVec.toNat_ofNat]; omega
-  by_cases h : j = 6; · subst h; dsimp only [p16LimbH]; rw [BitVec.toNat_ofNat]; omega
-  by_cases h : j = 7; · subst h; dsimp only [p16LimbH]; rw [BitVec.toNat_ofNat]; omega
-  by_cases h : j = 8; · subst h; dsimp only [p16LimbH]; rw [BitVec.toNat_ofNat]; omega
-  have h9 : j = 9 := by omega
-  subst h9; dsimp only [p16LimbH]; rw [BitVec.toNat_ofNat]; omega
-
-private theorem p16_add_lt32 (x : BitVec 32) (k : Fin 10) (hx : x.toNat < 2 ^ 27) :
-    x.toNat + (p16LimbH k).toNat < 2 ^ 32 := by
-  rcases k with ⟨j, hj⟩
-  by_cases h : j = 0; · subst h; dsimp only [p16LimbH]; rw [BitVec.toNat_ofNat]; omega
-  by_cases h : j = 1; · subst h; dsimp only [p16LimbH]; rw [BitVec.toNat_ofNat]; omega
-  by_cases h : j = 2; · subst h; dsimp only [p16LimbH]; rw [BitVec.toNat_ofNat]; omega
-  by_cases h : j = 3; · subst h; dsimp only [p16LimbH]; rw [BitVec.toNat_ofNat]; omega
-  by_cases h : j = 4; · subst h; dsimp only [p16LimbH]; rw [BitVec.toNat_ofNat]; omega
-  by_cases h : j = 5; · subst h; dsimp only [p16LimbH]; rw [BitVec.toNat_ofNat]; omega
-  by_cases h : j = 6; · subst h; dsimp only [p16LimbH]; rw [BitVec.toNat_ofNat]; omega
-  by_cases h : j = 7; · subst h; dsimp only [p16LimbH]; rw [BitVec.toNat_ofNat]; omega
-  by_cases h : j = 8; · subst h; dsimp only [p16LimbH]; rw [BitVec.toNat_ofNat]; omega
-  have h9 : j = 9 := by omega
-  subst h9; dsimp only [p16LimbH]; rw [BitVec.toNat_ofNat]; omega
-
-private theorem sum10_pair_h (x0 x1 x2 x3 x4 x5 x6 x7 x8 x9
-    y0 y1 y2 y3 y4 y5 y6 y7 y8 y9 : Nat) :
-    (x0 + x1 + x2 + x3 + x4 + x5 + x6 + x7 + x8 + x9) +
-    (y0 + y1 + y2 + y3 + y4 + y5 + y6 + y7 + y8 + y9) =
-    (x0 + y0) + (x1 + y1) + (x2 + y2) + (x3 + y3) + (x4 + y4) +
-    (x5 + y5) + (x6 + y6) + (x7 + y7) + (x8 + y8) + (x9 + y9) := by ac_rfl
-
-private theorem fe2625_neg_alg_h (a : Fin 10 → BitVec 32)
-    (hBnd : ∀ i : Fin 10, (a i).toNat < 2 ^ 27) :
-    let L : Fin 10 → BitVec 64 := fun i => (p16LimbH i - a i).zeroExtend 64
-    (∀ i : Fin 10, (L i).toNat < 2 ^ 60) ∧
-    fe2625Val64 L % p25519 = feNeg (fe2625Val a) := by
-  intro L
-  have hLe : ∀ i : Fin 10, (a i).toNat ≤ (p16LimbH i).toNat := fun i => p16_le_of_lt27 _ i (hBnd i)
-  have hSub : ∀ i : Fin 10, (L i).toNat = (p16LimbH i).toNat - (a i).toNat := fun i => by
-    dsimp only [L]; rw [zext64_toNat_h, bv32_sub_toNat_of_le_h _ _ (hLe i)]
-  refine ⟨fun i => by rw [hSub i]; have := (p16LimbH i).isLt; omega, ?_⟩
-  have hAdd : fe2625Val64 L + fe2625Val a = 16 * p25519 := by
-    rw [← fe2625Val_p16LimbH]; unfold fe2625Val64 fe2625Val
-    have hT : ∀ (x y s : Nat), y ≤ x → (x - y) * s + y * s = x * s := fun x y s hy => by
-      rw [← Nat.add_mul, Nat.sub_add_cancel hy]
-    rw [hSub ⟨0, by decide⟩, hSub ⟨1, by decide⟩, hSub ⟨2, by decide⟩, hSub ⟨3, by decide⟩,
-        hSub ⟨4, by decide⟩, hSub ⟨5, by decide⟩, hSub ⟨6, by decide⟩, hSub ⟨7, by decide⟩,
-        hSub ⟨8, by decide⟩, hSub ⟨9, by decide⟩, sum10_pair_h,
-        Nat.sub_add_cancel (hLe ⟨0, by decide⟩),
-        hT _ _ (2 ^ 26) (hLe ⟨1, by decide⟩), hT _ _ (2 ^ 51) (hLe ⟨2, by decide⟩),
-        hT _ _ (2 ^ 77) (hLe ⟨3, by decide⟩), hT _ _ (2 ^ 102) (hLe ⟨4, by decide⟩),
-        hT _ _ (2 ^ 128) (hLe ⟨5, by decide⟩), hT _ _ (2 ^ 153) (hLe ⟨6, by decide⟩),
-        hT _ _ (2 ^ 179) (hLe ⟨7, by decide⟩), hT _ _ (2 ^ 204) (hLe ⟨8, by decide⟩),
-        hT _ _ (2 ^ 230) (hLe ⟨9, by decide⟩)]
-  unfold feNeg feSub; rw [Nat.zero_add]
-  have hMod : ∀ (p x y : Nat), 0 < p → y + x = 16 * p → y % p = (p - x % p) % p := by
-    intro p x y hp hEq
-    have h1 : (y % p + x % p) % p = 0 := by rw [← Nat.add_mod, hEq, Nat.mul_mod_left]
-    have hy := Nat.mod_lt y hp; have hx := Nat.mod_lt x hp
-    generalize y % p = ym at h1 hy ⊢; generalize x % p = xm at h1 hx ⊢
-    by_cases hlt : ym + xm < p
-    · rw [Nat.mod_eq_of_lt hlt] at h1
-      have : ym = 0 ∧ xm = 0 := by omega
-      rw [this.1, this.2, Nat.sub_zero, Nat.mod_self]
-    · rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)] at h1
-      rw [show p - xm = ym by omega, Nat.mod_eq_of_lt hy]
-  exact hMod p25519 (fe2625Val a) (fe2625Val64 L) p25519_pos hAdd
-
-private theorem fe2625_sub_alg_h (a b : Fin 10 → BitVec 32)
-    (hA : ∀ i : Fin 10, (a i).toNat < 2 ^ 27) (hB : ∀ i : Fin 10, (b i).toNat < 2 ^ 27) :
-    let L : Fin 10 → BitVec 64 := fun i => (a i + p16LimbH i - b i).zeroExtend 64
-    (∀ i : Fin 10, (L i).toNat < 2 ^ 60) ∧
-    fe2625Val64 L % p25519 = feSub (fe2625Val a) (fe2625Val b) := by
-  intro L
-  have hLe : ∀ i : Fin 10, (b i).toNat ≤ (p16LimbH i).toNat := fun i => p16_le_of_lt27 _ i (hB i)
-  have hNoOv : ∀ i : Fin 10, (a i).toNat + (p16LimbH i).toNat < 2 ^ 32 :=
-    fun i => p16_add_lt32 _ i (hA i)
-  have hSub : ∀ i : Fin 10, (L i).toNat = (a i).toNat + (p16LimbH i).toNat - (b i).toNat := by
-    intro i; dsimp only [L]
-    have hAdd : (a i + p16LimbH i).toNat = (a i).toNat + (p16LimbH i).toNat := by
-      rw [BitVec.toNat_add, Nat.mod_eq_of_lt (hNoOv i)]
-    rw [zext64_toNat_h, bv32_sub_toNat_of_le_h _ _ (by rw [hAdd]; have := hLe i; omega), hAdd]
-  refine ⟨fun i => by rw [hSub i]; have := hNoOv i; omega, ?_⟩
-  have hAdd : fe2625Val64 L + fe2625Val b = fe2625Val a + 16 * p25519 := by
-    rw [← fe2625Val_p16LimbH]; unfold fe2625Val64 fe2625Val
-    have hT : ∀ (x y z s : Nat), z ≤ y → (x + y - z) * s + z * s = x * s + y * s :=
-      fun x y z s hz => by rw [← Nat.add_mul, Nat.sub_add_cancel (by omega), Nat.add_mul]
-    rw [hSub ⟨0, by decide⟩, hSub ⟨1, by decide⟩, hSub ⟨2, by decide⟩, hSub ⟨3, by decide⟩,
-        hSub ⟨4, by decide⟩, hSub ⟨5, by decide⟩, hSub ⟨6, by decide⟩, hSub ⟨7, by decide⟩,
-        hSub ⟨8, by decide⟩, hSub ⟨9, by decide⟩, sum10_pair_h,
-        Nat.sub_add_cancel (by have := hLe ⟨0, by decide⟩; omega),
-        hT _ _ _ (2 ^ 26) (hLe ⟨1, by decide⟩), hT _ _ _ (2 ^ 51) (hLe ⟨2, by decide⟩),
-        hT _ _ _ (2 ^ 77) (hLe ⟨3, by decide⟩), hT _ _ _ (2 ^ 102) (hLe ⟨4, by decide⟩),
-        hT _ _ _ (2 ^ 128) (hLe ⟨5, by decide⟩), hT _ _ _ (2 ^ 153) (hLe ⟨6, by decide⟩),
-        hT _ _ _ (2 ^ 179) (hLe ⟨7, by decide⟩), hT _ _ _ (2 ^ 204) (hLe ⟨8, by decide⟩),
-        hT _ _ _ (2 ^ 230) (hLe ⟨9, by decide⟩), ← sum10_pair_h]
-  unfold feSub
-  have hMod : ∀ (p x y z : Nat), 0 < p → z + y = x + 16 * p → z % p = (x + p - y % p) % p := by
-    intro p x y z hp hEq
-    have h1 : (z + y) % p = (x + 16 * p) % p := congrArg (· % p) hEq
-    rw [Nat.add_mul_mod_self_right] at h1
-    have h2 : (z % p + y % p) % p = x % p := by rw [← Nat.add_mod]; exact h1
-    have hz := Nat.mod_lt z hp; have hy := Nat.mod_lt y hp; have hx := Nat.mod_lt x hp
-    have hRedX : (x + p - y % p) % p = (x % p + p - y % p) % p := by
-      rw [Nat.add_sub_assoc (Nat.le_of_lt hy), Nat.add_sub_assoc (Nat.le_of_lt hy),
-          Nat.add_mod x (p - y % p), Nat.add_mod (x % p) (p - y % p), Nat.mod_mod]
-    rw [hRedX]
-    generalize z % p = zm at h2 hz ⊢; generalize y % p = ym at h2 hy ⊢
-    generalize x % p = xm at h2 hx ⊢
-    by_cases hlt : zm + ym < p
-    · rw [Nat.mod_eq_of_lt hlt] at h2
-      rw [show xm + p - ym = zm + p by omega, Nat.add_mod_right, Nat.mod_eq_of_lt hz]
-    · rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)] at h2
-      rw [show xm + p - ym = zm by omega, Nat.mod_eq_of_lt hz]
-  exact hMod p25519 (fe2625Val a) (fe2625Val b) (fe2625Val64 L) p25519_pos hAdd
+/-! ## 2. V2 Full-Return `sub_assign` / `neg` / `ct_assign` (via `Boot0CryptoSymV2` algebra) -/
 
 private theorem sub0_id (a b : BitVec 32) :
     (a + 0x3ffffff0#32 - b) + 0xfffffee0#32 = a + 0x3ffffed0#32 - b := by
@@ -592,60 +441,6 @@ private theorem cal12_eq_of_rvCallee {rf1 rf2 : RegFile 32}
     (h : ∀ r ∈ rvCalleeSaved, rf1.get r = rf2.get r) : cal12OfRf rf1 = cal12OfRf rf2 :=
   cal12_eq_of_curveCalleeRegs h
 
--- Exact traces for `fe2625_sub_assign` (`0x6000_f556..0x6000_f62e`)
-private noncomputable def tr_sub_p1 : List (BitVec 32 × Nat × Operation) := [
-  (0x6000f556#32, 2, .ADDI .sp .sp (.int64 (-144))),
-  (0x6000f558#32, 2, .SW .ra ⟨.sp, (.int64 140)⟩),
-  (0x6000f55a#32, 2, .SW .s0 ⟨.sp, (.int64 136)⟩), (0x6000f55c#32, 2, .SW .s1 ⟨.sp, (.int64 132)⟩),
-  (0x6000f55e#32, 2, .ADD .s0 .x0 .a0), (0x6000f560#32, 4, .LUI .a6 (.int64 0x40000)),
-  (0x6000f564#32, 4, .LUI .a7 (.int64 0x20000)), (0x6000f568#32, 4, .LW .t0 ⟨.a0, (.int64 0)⟩),
-  (0x6000f56c#32, 4, .LW .t1 ⟨.a0, (.int64 4)⟩), (0x6000f570#32, 4, .LW .t2 ⟨.a0, (.int64 8)⟩),
-  (0x6000f574#32, 4, .LW .t3 ⟨.a0, (.int64 12)⟩), (0x6000f578#32, 4, .LW .t4 ⟨.a0, (.int64 16)⟩),
-  (0x6000f57c#32, 2, .LW .a3 ⟨.a0, (.int64 20)⟩), (0x6000f57e#32, 2, .LW .a4 ⟨.a0, (.int64 24)⟩),
-  (0x6000f580#32, 2, .LW .a5 ⟨.a0, (.int64 28)⟩), (0x6000f582#32, 2, .LW .a0 ⟨.a0, (.int64 32)⟩),
-  (0x6000f584#32, 2, .LW .a2 ⟨.s0, (.int64 36)⟩), (0x6000f586#32, 2, .ADDI .a6 .a6 (.int64 (-16))),
-  (0x6000f588#32, 2, .ADDI .a7 .a7 (.int64 (-16))), (0x6000f58a#32, 2, .ADD .t0 .t0 .a6),
-  (0x6000f58c#32, 2, .ADD .t1 .t1 .a7), (0x6000f58e#32, 2, .ADD .t2 .t2 .a6),
-  (0x6000f590#32, 2, .ADD .t3 .t3 .a7), (0x6000f592#32, 2, .ADD .t4 .t4 .a6),
-  (0x6000f594#32, 4, .ADD .s1 .a3 .a7), (0x6000f598#32, 4, .ADD .t5 .a4 .a6),
-  (0x6000f59c#32, 4, .ADD .t6 .a5 .a7), (0x6000f5a0#32, 2, .ADD .a6 .a6 .a0),
-  (0x6000f5a2#32, 2, .ADD .a7 .a7 .a2), (0x6000f5a4#32, 2, .LW .a0 ⟨.a1, (.int64 0)⟩),
-  (0x6000f5a6#32, 2, .LW .a2 ⟨.a1, (.int64 4)⟩), (0x6000f5a8#32, 2, .LW .a4 ⟨.a1, (.int64 8)⟩),
-  (0x6000f5aa#32, 2, .LW .a5 ⟨.a1, (.int64 12)⟩), (0x6000f5ac#32, 4, .SUB .a0 .t0 .a0),
-  (0x6000f5b0#32, 4, .SUB .t0 .t1 .a2), (0x6000f5b4#32, 4, .SUB .t2 .t2 .a4),
-  (0x6000f5b8#32, 4, .SUB .t1 .t3 .a5), (0x6000f5bc#32, 2, .LW .a2 ⟨.a1, (.int64 16)⟩),
-  (0x6000f5be#32, 2, .LW .a5 ⟨.a1, (.int64 20)⟩), (0x6000f5c0#32, 2, .LW .a4 ⟨.a1, (.int64 24)⟩),
-  (0x6000f5c2#32, 2, .LW .a3 ⟨.a1, (.int64 28)⟩), (0x6000f5c4#32, 4, .SUB .a2 .t4 .a2),
-  (0x6000f5c8#32, 2, .SUB .s1 .s1 .a5), (0x6000f5ca#32, 2, .LW .a5 ⟨.a1, (.int64 32)⟩),
-  (0x6000f5cc#32, 2, .LW .a1 ⟨.a1, (.int64 36)⟩), (0x6000f5ce#32, 4, .SUB .a4 .t5 .a4),
-  (0x6000f5d2#32, 4, .SUB .a3 .t6 .a3), (0x6000f5d6#32, 4, .SUB .a5 .a6 .a5),
-  (0x6000f5da#32, 4, .SUB .a1 .a7 .a1), (0x6000f5de#32, 4, .ADDI .a0 .a0 (.int64 (-288))),
-  (0x6000f5e2#32, 2, .SW .t2 ⟨.sp, (.int64 64)⟩), (0x6000f5e4#32, 2, .SW .x0 ⟨.sp, (.int64 68)⟩),
-  (0x6000f5e6#32, 2, .SW .t1 ⟨.sp, (.int64 72)⟩), (0x6000f5e8#32, 2, .SW .x0 ⟨.sp, (.int64 76)⟩),
-  (0x6000f5ea#32, 2, .SW .a2 ⟨.sp, (.int64 80)⟩), (0x6000f5ec#32, 2, .SW .x0 ⟨.sp, (.int64 84)⟩),
-  (0x6000f5ee#32, 2, .SW .s1 ⟨.sp, (.int64 88)⟩), (0x6000f5f0#32, 2, .SW .x0 ⟨.sp, (.int64 92)⟩),
-  (0x6000f5f2#32, 2, .SW .a4 ⟨.sp, (.int64 96)⟩), (0x6000f5f4#32, 2, .SW .x0 ⟨.sp, (.int64 100)⟩),
-  (0x6000f5f6#32, 2, .SW .a3 ⟨.sp, (.int64 104)⟩), (0x6000f5f8#32, 2, .SW .x0 ⟨.sp, (.int64 108)⟩),
-  (0x6000f5fa#32, 2, .SW .a0 ⟨.sp, (.int64 48)⟩), (0x6000f5fc#32, 2, .SW .x0 ⟨.sp, (.int64 52)⟩),
-  (0x6000f5fe#32, 2, .SW .t0 ⟨.sp, (.int64 56)⟩), (0x6000f600#32, 2, .SW .x0 ⟨.sp, (.int64 60)⟩),
-  (0x6000f602#32, 2, .SW .a5 ⟨.sp, (.int64 112)⟩), (0x6000f604#32, 2, .SW .x0 ⟨.sp, (.int64 116)⟩),
-  (0x6000f606#32, 2, .SW .a1 ⟨.sp, (.int64 120)⟩), (0x6000f608#32, 2, .SW .x0 ⟨.sp, (.int64 124)⟩),
-  (0x6000f60a#32, 2, .ADDI .a0 .sp (.int64 8)), (0x6000f60c#32, 2, .ADDI .a1 .sp (.int64 48)),
-  (0x6000f60e#32, 4, .AUIPC .ra (.int64 0x0)), (0x6000f612#32, 4, .JALR .ra .ra (.int64 (-744)))
-]
-private noncomputable def tr_sub_mid : List (BitVec 32 × Nat × Operation) := [
-  (0x6000f616#32, 2, .ADDI .a1 .sp (.int64 8)), (0x6000f618#32, 4, .ADDI .a2 .x0 (.int64 40)),
-  (0x6000f61c#32, 2, .ADD .a0 .x0 .s0), (0x6000f61e#32, 4, .AUIPC .ra (.int64 0x4)),
-  (0x6000f622#32, 4, .JALR .ra .ra (.int64 2006))
-]
-private noncomputable def tr_sub_epi : List (BitVec 32 × Nat × Operation) := [
-  (0x6000f626#32, 2, .LW .ra ⟨.sp, (.int64 140)⟩), (0x6000f628#32, 2, .LW .s0 ⟨.sp, (.int64 136)⟩),
-  (0x6000f62a#32, 2, .LW .s1 ⟨.sp, (.int64 132)⟩), (0x6000f62c#32, 2, .ADDI .sp .sp (.int64 144))
-]
-
-private theorem chk_sub_p1 : boot0CheckTrace tr_sub_p1 := by decide
-private theorem chk_sub_mid : boot0CheckTrace tr_sub_mid := by decide
-private theorem chk_sub_epi : boot0CheckTrace tr_sub_epi := by decide
 private theorem boot0_sub_ret :
     boot0FetchDecode 0x6000f62e#32 = some (2, ⟨.JALR .x0 .ra (.int64 0)⟩) := by decide
 
@@ -681,23 +476,23 @@ private structure SmallCkpt where
   a2 : BitVec 32
   cal : CurveCal12
 
-private theorem run_small_empty (env : MmioEnv 32) (tr : List (BitVec 32 × Nat × Operation))
-    (hChk : boot0CheckTrace tr) {pc0 : BitVec 32} {cr0 : CryptoRegsV2} {m : CryptoMemV2}
+private theorem run_small_empty (env : MmioEnv 32) (n : Nat)
+    {pc0 : BitVec 32} {cr0 : CryptoRegsV2} {m : CryptoMemV2}
     {frame : Mem 32 → Prop} {st0 : MmioState 32}
     (hPc : st0.mach.pc = pc64 pc0) (hAg : cr0.agrees m st0.mach.data.regs)
     (hM : m.Matches frame st0.mach.data.dmem)
     (exp : SmallCkpt)
-    (hRun : (cryptoSymTraceV2 tr ⟨pc0, cr0, m⟩).map (fun cs =>
+    (hRun : (cryptoSymRunV2 n ⟨pc0, cr0, m⟩).map (fun cs =>
       (SmallCkpt.mk cs.pc (cs.regs.get .sp).eval (cs.regs.get .ra).eval
         (cs.regs.get .a0).eval (cs.regs.get .a1).eval (cs.regs.get .a2).eval
         (cal12OfSym cs.regs), cs.mem)) = some (exp, m)) :
-    ∃ st1, Boot0Steps env tr.length st0 st1 ∧ st1.mmioLog = st0.mmioLog ∧
+    ∃ st1, Boot0Steps env n st0 st1 ∧ st1.mmioLog = st0.mmioLog ∧
       st1.mach.pc = pc64 exp.pc ∧ st1.mach.data.regs.get .sp = exp.sp ∧
       st1.mach.data.regs.get .ra = exp.ra ∧ st1.mach.data.regs.get .a0 = exp.a0 ∧
       st1.mach.data.regs.get .a1 = exp.a1 ∧ st1.mach.data.regs.get .a2 = exp.a2 ∧
       cal12OfRf st1.mach.data.regs = exp.cal ∧ m.Matches frame st1.mach.data.dmem := by
   obtain ⟨⟨_, _, m1⟩, st1, hB, hL, ⟨hP, hR, hMe⟩, hEq⟩ :=
-    cryptoSymTraceV2_checkpoint env tr hChk ⟨pc0, cr0, m⟩ frame st0
+    cryptoSymRunV2_checkpoint env n ⟨pc0, cr0, m⟩ frame st0
       (fun cs => (SmallCkpt.mk cs.pc (cs.regs.get .sp).eval (cs.regs.get .ra).eval
         (cs.regs.get .a0).eval (cs.regs.get .a1).eval (cs.regs.get .a2).eval
         (cal12OfSym cs.regs), cs.mem)) (exp, m) ⟨hPc, hAg, hM⟩ hRun
@@ -794,7 +589,7 @@ public theorem fe2625_sub_assign_v2 (env : MmioEnv 32)
      (aW 7 + 0x1ffffff0#32) - bW 7, (0x3ffffff0#32 + aW 8) - bW 8,
      (0x1ffffff0#32 + aW 9) - bW 9, true, ra, rf0.X8, rf0.X9⟩
   obtain ⟨⟨_, _, ⟨q0, q1, q2, q3, q4, q5⟩⟩, st1, hB1, hL1, ⟨hPc1, hR1, hM1⟩, hCk1⟩ :=
-    cryptoSymTraceV2_checkpoint env tr_sub_p1 chk_sub_p1 ⟨PC_FE2625_SUB_ASSIGN, r0, m0⟩
+    cryptoSymRunV2_checkpoint env 74 ⟨PC_FE2625_SUB_ASSIGN, r0, m0⟩
       ((CryptoRegionV2.word spBase 8 stackW).asSep ⋆ frame) st get1
       (exp1, .word pA 10 aW, .word pB 10 bW, .empty, .empty, .empty) ⟨hPc, hAg0, hM0⟩ rfl
   have hC1 := congrArg Prod.fst hCk1
@@ -846,33 +641,33 @@ public theorem fe2625_sub_assign_v2 (env : MmioEnv 32)
             funext fun i => by congr 1; omega] at hSep
       exact sep_ac (by ac_rfl) hSep
     -- Build `L` and call `fe2625_reduce_tight_v2`
-    let L : Fin 10 → BitVec 64 := fun i => (aW i.val + p16LimbH i - bW i.val).zeroExtend 64
-    obtain ⟨hLBnd, hLMod⟩ := fe2625_sub_alg_h (fun i => aW i.val) (fun i => bW i.val)
+    let L : Fin 10 → BitVec 64 := fun i => (aW i.val + p16LimbV2 i - bW i.val).zeroExtend 64
+    obtain ⟨hLBnd, hLMod⟩ := fe2625_sub_alg_v2 (fun i => aW i.val) (fun i => bW i.val)
       (fun i => hABnd i.val i.isLt) (fun i => hBBnd i.val i.isLt)
     have hHz := hz10_elim (congrArg Prep10Ckpt.hiZero hC1)
     obtain ⟨hLo, hHi⟩ := fin10_cases_lo_hi (fun i => wF1 (12 + i)) L
-      ((congrArg Prep10Ckpt.w0 hC1).trans ((sub0_id (aW 0) (bW 0)).trans (u64Lo_zext32_h _).symm))
-      ((eq_of_beq hHz.1).trans (u64Hi_zext32_h _).symm)
-      ((congrArg Prep10Ckpt.w1 hC1).trans (u64Lo_zext32_h _).symm)
-      ((eq_of_beq hHz.2.1).trans (u64Hi_zext32_h _).symm)
-      ((congrArg Prep10Ckpt.w2 hC1).trans (u64Lo_zext32_h _).symm)
-      ((eq_of_beq hHz.2.2.1).trans (u64Hi_zext32_h _).symm)
-      ((congrArg Prep10Ckpt.w3 hC1).trans (u64Lo_zext32_h _).symm)
-      ((eq_of_beq hHz.2.2.2.1).trans (u64Hi_zext32_h _).symm)
-      ((congrArg Prep10Ckpt.w4 hC1).trans (u64Lo_zext32_h _).symm)
-      ((eq_of_beq hHz.2.2.2.2.1).trans (u64Hi_zext32_h _).symm)
-      ((congrArg Prep10Ckpt.w5 hC1).trans (u64Lo_zext32_h _).symm)
-      ((eq_of_beq hHz.2.2.2.2.2.1).trans (u64Hi_zext32_h _).symm)
-      ((congrArg Prep10Ckpt.w6 hC1).trans (u64Lo_zext32_h _).symm)
-      ((eq_of_beq hHz.2.2.2.2.2.2.1).trans (u64Hi_zext32_h _).symm)
-      ((congrArg Prep10Ckpt.w7 hC1).trans (u64Lo_zext32_h _).symm)
-      ((eq_of_beq hHz.2.2.2.2.2.2.2.1).trans (u64Hi_zext32_h _).symm)
+      ((congrArg Prep10Ckpt.w0 hC1).trans ((sub0_id (aW 0) (bW 0)).trans (u64Lo_zext32_v2 _).symm))
+      ((eq_of_beq hHz.1).trans (u64Hi_zext32_v2 _).symm)
+      ((congrArg Prep10Ckpt.w1 hC1).trans (u64Lo_zext32_v2 _).symm)
+      ((eq_of_beq hHz.2.1).trans (u64Hi_zext32_v2 _).symm)
+      ((congrArg Prep10Ckpt.w2 hC1).trans (u64Lo_zext32_v2 _).symm)
+      ((eq_of_beq hHz.2.2.1).trans (u64Hi_zext32_v2 _).symm)
+      ((congrArg Prep10Ckpt.w3 hC1).trans (u64Lo_zext32_v2 _).symm)
+      ((eq_of_beq hHz.2.2.2.1).trans (u64Hi_zext32_v2 _).symm)
+      ((congrArg Prep10Ckpt.w4 hC1).trans (u64Lo_zext32_v2 _).symm)
+      ((eq_of_beq hHz.2.2.2.2.1).trans (u64Hi_zext32_v2 _).symm)
+      ((congrArg Prep10Ckpt.w5 hC1).trans (u64Lo_zext32_v2 _).symm)
+      ((eq_of_beq hHz.2.2.2.2.2.1).trans (u64Hi_zext32_v2 _).symm)
+      ((congrArg Prep10Ckpt.w6 hC1).trans (u64Lo_zext32_v2 _).symm)
+      ((eq_of_beq hHz.2.2.2.2.2.2.1).trans (u64Hi_zext32_v2 _).symm)
+      ((congrArg Prep10Ckpt.w7 hC1).trans (u64Lo_zext32_v2 _).symm)
+      ((eq_of_beq hHz.2.2.2.2.2.2.2.1).trans (u64Hi_zext32_v2 _).symm)
       ((congrArg Prep10Ckpt.w8 hC1).trans (by
-        dsimp only [exp1, L, p16LimbH]; rw [BitVec.add_comm]; exact (u64Lo_zext32_h _).symm))
-      ((eq_of_beq hHz.2.2.2.2.2.2.2.2.1).trans (u64Hi_zext32_h _).symm)
+        dsimp only [exp1, L, p16LimbV2]; rw [BitVec.add_comm]; exact (u64Lo_zext32_v2 _).symm))
+      ((eq_of_beq hHz.2.2.2.2.2.2.2.2.1).trans (u64Hi_zext32_v2 _).symm)
       ((congrArg Prep10Ckpt.w9 hC1).trans (by
-        dsimp only [exp1, L, p16LimbH]; rw [BitVec.add_comm]; exact (u64Lo_zext32_h _).symm))
-      ((eq_of_beq hHz.2.2.2.2.2.2.2.2.2).trans (u64Hi_zext32_h _).symm)
+        dsimp only [exp1, L, p16LimbV2]; rw [BitVec.add_comm]; exact (u64Lo_zext32_v2 _).symm))
+      ((eq_of_beq hHz.2.2.2.2.2.2.2.2.2).trans (u64Hi_zext32_v2 _).symm)
     have hVOut : (CryptoRegionV2.word (spF + 8#32) 10 (fun i => wF1 (2 + i))).Valid := by
       have h := wordRegionV2_valid_offset hVF (off := 2) (m := 10) (by decide) (by decide)
       exact ⟨h.1, h.2⟩
@@ -913,7 +708,7 @@ public theorem fe2625_sub_assign_v2 (env : MmioEnv 32)
       dsimp only [CryptoMemV2.asSep, CryptoRegionV2.asSep, m2]
       simp only [Std.ExtHashMap.emp_sep, Std.ExtHashMap.sep_emp]
     obtain ⟨st3, hB3, hL3, hPc3, hSp3, hRa3, hA0_3, hA1_3, hA2_3, hCal3, hM3⟩ :=
-      run_small_empty env tr_sub_mid chk_sub_mid hPc2 hAg2 hM2
+      run_small_empty env 5 hPc2 hAg2 hM2
         ⟨PC_MEMCPY, spF, 0x6000f626#32, 0#32 + pA, spF + 8#32, 40#32,
          ⟨pA, st2.mach.data.regs.X9, st2.mach.data.regs.X18, st2.mach.data.regs.X19,
           st2.mach.data.regs.X20, st2.mach.data.regs.X21, st2.mach.data.regs.X22,
@@ -983,7 +778,7 @@ public theorem fe2625_sub_assign_v2 (env : MmioEnv 32)
     have hSavS0 : wF1 34 = rf0.X8 := congrArg Prep10Ckpt.sav1 hC1
     have hSavS1 : wF1 33 = rf0.X9 := congrArg Prep10Ckpt.sav2 hC1
     obtain ⟨st5, hB5, hL5, hPc5, hSp5, hRa5, _, _, _, hCal5, hM5⟩ :=
-      run_small_empty env tr_sub_epi chk_sub_epi hPc4 hAg4 hM4
+      run_small_empty env 4 hPc4 hAg4 hM4
         ⟨0x6000f62e#32, (spF + 128#32) + 16#32, wF1 35,
          st4.mach.data.regs.X10, st4.mach.data.regs.X11, st4.mach.data.regs.X12,
          ⟨wF1 34, wF1 33, st4.mach.data.regs.X18, st4.mach.data.regs.X19,
@@ -1029,50 +824,6 @@ public theorem fe2625_sub_assign_v2 (env : MmioEnv 32)
       hPc6, by rw [hR6, hSp5]; dsimp only [spF]; rw [BitVec.add_assoc, BitVec.add_assoc]; rfl,
       rvCallee_of_cal12_eq hCal6, hD6Final, hOutMod.trans hLMod, hOutTight⟩
 
--- Exact traces for `fe2625_neg` (`0x6001_0fd0..0x6001_1076`)
-private noncomputable def tr_neg_p1 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010fd0#32, 2, .ADDI .sp .sp (.int64 (-128))),
-  (0x60010fd2#32, 2, .SW .ra ⟨.sp, (.int64 124)⟩),
-  (0x60010fd4#32, 2, .SW .s0 ⟨.sp, (.int64 120)⟩), (0x60010fd6#32, 2, .ADD .s0 .x0 .a0),
-  (0x60010fd8#32, 4, .LUI .a6 (.int64 0x40000)), (0x60010fdc#32, 4, .LW .t0 ⟨.a0, (.int64 0)⟩),
-  (0x60010fe0#32, 4, .LW .a7 ⟨.a0, (.int64 4)⟩), (0x60010fe4#32, 4, .LW .t3 ⟨.a0, (.int64 8)⟩),
-  (0x60010fe8#32, 4, .LW .t1 ⟨.a0, (.int64 12)⟩), (0x60010fec#32, 2, .LW .a5 ⟨.a0, (.int64 16)⟩),
-  (0x60010fee#32, 4, .LW .t2 ⟨.a0, (.int64 20)⟩), (0x60010ff2#32, 2, .LW .a2 ⟨.a0, (.int64 24)⟩),
-  (0x60010ff4#32, 2, .LW .a1 ⟨.a0, (.int64 28)⟩), (0x60010ff6#32, 2, .LW .a4 ⟨.a0, (.int64 32)⟩),
-  (0x60010ff8#32, 2, .LW .a0 ⟨.a0, (.int64 36)⟩), (0x60010ffa#32, 2, .ADDI .a6 .a6 (.int64 (-16))),
-  (0x60010ffc#32, 4, .SUB .a3 .a6 .t0), (0x60011000#32, 4, .SUB .t0 .a6 .t3),
-  (0x60011004#32, 4, .SUB .t4 .a6 .a5), (0x60011008#32, 4, .SUB .t3 .a6 .a2),
-  (0x6001100c#32, 4, .SUB .a6 .a6 .a4), (0x60011010#32, 4, .LUI .a4 (.int64 0x20000)),
-  (0x60011014#32, 2, .ADDI .a4 .a4 (.int64 (-16))), (0x60011016#32, 4, .SUB .a7 .a4 .a7),
-  (0x6001101a#32, 4, .SUB .a2 .a4 .t1), (0x6001101e#32, 4, .SUB .a5 .a4 .t2),
-  (0x60011022#32, 4, .SUB .a1 .a4 .a1), (0x60011026#32, 2, .SUB .a4 .a4 .a0),
-  (0x60011028#32, 4, .ADDI .a0 .a3 (.int64 (-288))), (0x6001102c#32, 2, .SW .t0 ⟨.sp, (.int64 16)⟩),
-  (0x6001102e#32, 2, .SW .x0 ⟨.sp, (.int64 20)⟩), (0x60011030#32, 2, .SW .a2 ⟨.sp, (.int64 24)⟩),
-  (0x60011032#32, 2, .SW .x0 ⟨.sp, (.int64 28)⟩), (0x60011034#32, 2, .SW .t4 ⟨.sp, (.int64 32)⟩),
-  (0x60011036#32, 2, .SW .x0 ⟨.sp, (.int64 36)⟩), (0x60011038#32, 2, .SW .a5 ⟨.sp, (.int64 40)⟩),
-  (0x6001103a#32, 2, .SW .x0 ⟨.sp, (.int64 44)⟩), (0x6001103c#32, 2, .SW .t3 ⟨.sp, (.int64 48)⟩),
-  (0x6001103e#32, 2, .SW .x0 ⟨.sp, (.int64 52)⟩), (0x60011040#32, 2, .SW .a1 ⟨.sp, (.int64 56)⟩),
-  (0x60011042#32, 2, .SW .x0 ⟨.sp, (.int64 60)⟩), (0x60011044#32, 2, .SW .a0 ⟨.sp, (.int64 0)⟩),
-  (0x60011046#32, 2, .SW .x0 ⟨.sp, (.int64 4)⟩), (0x60011048#32, 2, .SW .a7 ⟨.sp, (.int64 8)⟩),
-  (0x6001104a#32, 2, .SW .x0 ⟨.sp, (.int64 12)⟩), (0x6001104c#32, 2, .SW .a6 ⟨.sp, (.int64 64)⟩),
-  (0x6001104e#32, 2, .SW .x0 ⟨.sp, (.int64 68)⟩), (0x60011050#32, 2, .SW .a4 ⟨.sp, (.int64 72)⟩),
-  (0x60011052#32, 2, .SW .x0 ⟨.sp, (.int64 76)⟩), (0x60011054#32, 2, .ADDI .a0 .sp (.int64 80)),
-  (0x60011056#32, 2, .ADD .a1 .x0 .sp), (0x60011058#32, 4, .AUIPC .ra (.int64 0xffffe)),
-  (0x6001105c#32, 4, .JALR .ra .ra (.int64 718))
-]
-private noncomputable def tr_neg_mid : List (BitVec 32 × Nat × Operation) := [
-  (0x60011060#32, 2, .ADDI .a1 .sp (.int64 80)), (0x60011062#32, 4, .ADDI .a2 .x0 (.int64 40)),
-  (0x60011066#32, 2, .ADD .a0 .x0 .s0), (0x60011068#32, 4, .AUIPC .ra (.int64 0x3)),
-  (0x6001106c#32, 4, .JALR .ra .ra (.int64 (-628)))
-]
-private noncomputable def tr_neg_epi : List (BitVec 32 × Nat × Operation) := [
-  (0x60011070#32, 2, .LW .ra ⟨.sp, (.int64 124)⟩), (0x60011072#32, 2, .LW .s0 ⟨.sp, (.int64 120)⟩),
-  (0x60011074#32, 2, .ADDI .sp .sp (.int64 128))
-]
-
-private theorem chk_neg_p1 : boot0CheckTrace tr_neg_p1 := by decide
-private theorem chk_neg_mid : boot0CheckTrace tr_neg_mid := by decide
-private theorem chk_neg_epi : boot0CheckTrace tr_neg_epi := by decide
 private theorem boot0_neg_ret :
     boot0FetchDecode 0x60011076#32 = some (2, ⟨.JALR .x0 .ra (.int64 0)⟩) := by decide
 
@@ -1154,7 +905,7 @@ public theorem fe2625_neg_v2 (env : MmioEnv 32)
      0x1ffffff0#32 - aW 5, 0x3ffffff0#32 - aW 6, 0x1ffffff0#32 - aW 7, 0x3ffffff0#32 - aW 8,
      0x1ffffff0#32 - aW 9, true, ra, rf0.X8, 0#32⟩
   obtain ⟨⟨_, _, ⟨q0, q1, q2, q3, q4, q5⟩⟩, st1, hB1, hL1, ⟨hPc1, hR1, hM1⟩, hCk1⟩ :=
-    cryptoSymTraceV2_checkpoint env tr_neg_p1 chk_neg_p1 ⟨PC_FE2625_NEG, r0, m0⟩
+    cryptoSymRunV2_checkpoint env 53 ⟨PC_FE2625_NEG, r0, m0⟩
       ((CryptoRegionV2.word spBase 8 stackW).asSep ⋆ frame) st get1
       (exp1, .word pA 10 aW, .empty, .empty, .empty, .empty) ⟨hPc, hAg0, hM0⟩ rfl
   have hC1 := congrArg Prod.fst hCk1
@@ -1197,30 +948,30 @@ public theorem fe2625_neg_v2 (env : MmioEnv 32)
       rw [ha1, ha2, show (fun i => wF1 (20 + (10 + i))) = fun i => wF1 (30 + i) from
             funext fun i => by congr 1; omega] at hSep
       exact sep_ac (by ac_rfl) hSep
-    let L : Fin 10 → BitVec 64 := fun i => (p16LimbH i - aW i.val).zeroExtend 64
-    obtain ⟨hLBnd, hLMod⟩ := fe2625_neg_alg_h (fun i => aW i.val) (fun i => hABnd i.val i.isLt)
+    let L : Fin 10 → BitVec 64 := fun i => (p16LimbV2 i - aW i.val).zeroExtend 64
+    obtain ⟨hLBnd, hLMod⟩ := fe2625_neg_alg_v2 (fun i => aW i.val) (fun i => hABnd i.val i.isLt)
     have hHz := hz10_elim (congrArg Prep10Ckpt.hiZero hC1)
     obtain ⟨hLo, hHi⟩ := fin10_cases_lo_hi wF1 L
-      ((congrArg Prep10Ckpt.w0 hC1).trans ((neg0_id (aW 0)).trans (u64Lo_zext32_h _).symm))
-      ((eq_of_beq hHz.1).trans (u64Hi_zext32_h _).symm)
-      ((congrArg Prep10Ckpt.w1 hC1).trans (u64Lo_zext32_h _).symm)
-      ((eq_of_beq hHz.2.1).trans (u64Hi_zext32_h _).symm)
-      ((congrArg Prep10Ckpt.w2 hC1).trans (u64Lo_zext32_h _).symm)
-      ((eq_of_beq hHz.2.2.1).trans (u64Hi_zext32_h _).symm)
-      ((congrArg Prep10Ckpt.w3 hC1).trans (u64Lo_zext32_h _).symm)
-      ((eq_of_beq hHz.2.2.2.1).trans (u64Hi_zext32_h _).symm)
-      ((congrArg Prep10Ckpt.w4 hC1).trans (u64Lo_zext32_h _).symm)
-      ((eq_of_beq hHz.2.2.2.2.1).trans (u64Hi_zext32_h _).symm)
-      ((congrArg Prep10Ckpt.w5 hC1).trans (u64Lo_zext32_h _).symm)
-      ((eq_of_beq hHz.2.2.2.2.2.1).trans (u64Hi_zext32_h _).symm)
-      ((congrArg Prep10Ckpt.w6 hC1).trans (u64Lo_zext32_h _).symm)
-      ((eq_of_beq hHz.2.2.2.2.2.2.1).trans (u64Hi_zext32_h _).symm)
-      ((congrArg Prep10Ckpt.w7 hC1).trans (u64Lo_zext32_h _).symm)
-      ((eq_of_beq hHz.2.2.2.2.2.2.2.1).trans (u64Hi_zext32_h _).symm)
-      ((congrArg Prep10Ckpt.w8 hC1).trans (u64Lo_zext32_h _).symm)
-      ((eq_of_beq hHz.2.2.2.2.2.2.2.2.1).trans (u64Hi_zext32_h _).symm)
-      ((congrArg Prep10Ckpt.w9 hC1).trans (u64Lo_zext32_h _).symm)
-      ((eq_of_beq hHz.2.2.2.2.2.2.2.2.2).trans (u64Hi_zext32_h _).symm)
+      ((congrArg Prep10Ckpt.w0 hC1).trans ((neg0_id (aW 0)).trans (u64Lo_zext32_v2 _).symm))
+      ((eq_of_beq hHz.1).trans (u64Hi_zext32_v2 _).symm)
+      ((congrArg Prep10Ckpt.w1 hC1).trans (u64Lo_zext32_v2 _).symm)
+      ((eq_of_beq hHz.2.1).trans (u64Hi_zext32_v2 _).symm)
+      ((congrArg Prep10Ckpt.w2 hC1).trans (u64Lo_zext32_v2 _).symm)
+      ((eq_of_beq hHz.2.2.1).trans (u64Hi_zext32_v2 _).symm)
+      ((congrArg Prep10Ckpt.w3 hC1).trans (u64Lo_zext32_v2 _).symm)
+      ((eq_of_beq hHz.2.2.2.1).trans (u64Hi_zext32_v2 _).symm)
+      ((congrArg Prep10Ckpt.w4 hC1).trans (u64Lo_zext32_v2 _).symm)
+      ((eq_of_beq hHz.2.2.2.2.1).trans (u64Hi_zext32_v2 _).symm)
+      ((congrArg Prep10Ckpt.w5 hC1).trans (u64Lo_zext32_v2 _).symm)
+      ((eq_of_beq hHz.2.2.2.2.2.1).trans (u64Hi_zext32_v2 _).symm)
+      ((congrArg Prep10Ckpt.w6 hC1).trans (u64Lo_zext32_v2 _).symm)
+      ((eq_of_beq hHz.2.2.2.2.2.2.1).trans (u64Hi_zext32_v2 _).symm)
+      ((congrArg Prep10Ckpt.w7 hC1).trans (u64Lo_zext32_v2 _).symm)
+      ((eq_of_beq hHz.2.2.2.2.2.2.2.1).trans (u64Hi_zext32_v2 _).symm)
+      ((congrArg Prep10Ckpt.w8 hC1).trans (u64Lo_zext32_v2 _).symm)
+      ((eq_of_beq hHz.2.2.2.2.2.2.2.2.1).trans (u64Hi_zext32_v2 _).symm)
+      ((congrArg Prep10Ckpt.w9 hC1).trans (u64Lo_zext32_v2 _).symm)
+      ((eq_of_beq hHz.2.2.2.2.2.2.2.2.2).trans (u64Hi_zext32_v2 _).symm)
     have hVIn : (CryptoRegionV2.word spF 20 wF1).Valid := ⟨hVF.1, by have := hVF.2; omega⟩
     have hVOut : (CryptoRegionV2.word (spF + 80#32) 10 (fun i => wF1 (20 + i))).Valid := by
       have h := wordRegionV2_valid_offset hVF (off := 20) (m := 10) (by decide) (by decide)
@@ -1257,7 +1008,7 @@ public theorem fe2625_neg_v2 (env : MmioEnv 32)
       dsimp only [CryptoMemV2.asSep, CryptoRegionV2.asSep, m2]
       simp only [Std.ExtHashMap.emp_sep, Std.ExtHashMap.sep_emp]
     obtain ⟨st3, hB3, hL3, hPc3, hSp3, hRa3, hA0_3, hA1_3, hA2_3, hCal3, hM3⟩ :=
-      run_small_empty env tr_neg_mid chk_neg_mid hPc2 hAg2 hM2
+      run_small_empty env 5 hPc2 hAg2 hM2
         ⟨PC_MEMCPY, spF, 0x60011070#32, 0#32 + pA, spF + 80#32, 40#32,
          ⟨pA, st2.mach.data.regs.X9, st2.mach.data.regs.X18, st2.mach.data.regs.X19,
           st2.mach.data.regs.X20, st2.mach.data.regs.X21, st2.mach.data.regs.X22,
@@ -1321,7 +1072,7 @@ public theorem fe2625_neg_v2 (env : MmioEnv 32)
     have hSavRa : wF1 31 = ra := congrArg Prep10Ckpt.sav0 hC1
     have hSavS0 : wF1 30 = rf0.X8 := congrArg Prep10Ckpt.sav1 hC1
     obtain ⟨st5, hB5, hL5, hPc5, hSp5, hRa5, _, _, _, hCal5, hM5⟩ :=
-      run_small_empty env tr_neg_epi chk_neg_epi hPc4 hAg4 hM4
+      run_small_empty env 3 hPc4 hAg4 hM4
         ⟨0x60011076#32, (spF + 120#32) + 8#32, wF1 31,
          st4.mach.data.regs.X10, st4.mach.data.regs.X11, st4.mach.data.regs.X12,
          ⟨wF1 30, st4.mach.data.regs.X9, st4.mach.data.regs.X18, st4.mach.data.regs.X19,
@@ -1365,54 +1116,6 @@ public theorem fe2625_neg_v2 (env : MmioEnv 32)
       hPc6, by rw [hR6, hSp5]; dsimp only [spF]; rw [BitVec.add_assoc, BitVec.add_assoc]; rfl,
       rvCallee_of_cal12_eq hCal6, hD6Final, hOutMod.trans hLMod, hOutTight⟩
 
--- Exact traces for `fe2625_ct_assign` (`0x6001_1078..0x6001_117e`)
-private noncomputable def tr_cta_all : List (BitVec 32 × Nat × Operation) := [
-  (0x60011078#32, 2, .ADDI .sp .sp (.int64 (-48))), (0x6001107a#32, 2, .SW .s0 ⟨.sp, (.int64 44)⟩),
-  (0x6001107c#32, 2, .SW .s1 ⟨.sp, (.int64 40)⟩), (0x6001107e#32, 2, .SW .s2 ⟨.sp, (.int64 36)⟩),
-  (0x60011080#32, 2, .SW .s3 ⟨.sp, (.int64 32)⟩), (0x60011082#32, 2, .SW .s4 ⟨.sp, (.int64 28)⟩),
-  (0x60011084#32, 2, .SW .s5 ⟨.sp, (.int64 24)⟩), (0x60011086#32, 2, .SW .s6 ⟨.sp, (.int64 20)⟩),
-  (0x60011088#32, 2, .SW .s7 ⟨.sp, (.int64 16)⟩), (0x6001108a#32, 2, .SW .s8 ⟨.sp, (.int64 12)⟩),
-  (0x6001108c#32, 2, .SW .s9 ⟨.sp, (.int64 8)⟩), (0x6001108e#32, 2, .SW .s10 ⟨.sp, (.int64 4)⟩),
-  (0x60011090#32, 4, .SUB .a2 .x0 .a2), (0x60011094#32, 4, .LW .a6 ⟨.a0, (.int64 0)⟩),
-  (0x60011098#32, 4, .LW .a7 ⟨.a0, (.int64 4)⟩), (0x6001109c#32, 4, .LW .t4 ⟨.a0, (.int64 8)⟩),
-  (0x600110a0#32, 4, .LW .t5 ⟨.a0, (.int64 12)⟩), (0x600110a4#32, 4, .LW .t0 ⟨.a1, (.int64 0)⟩),
-  (0x600110a8#32, 4, .LW .t1 ⟨.a1, (.int64 4)⟩), (0x600110ac#32, 4, .LW .t2 ⟨.a1, (.int64 8)⟩),
-  (0x600110b0#32, 4, .LW .t3 ⟨.a1, (.int64 12)⟩), (0x600110b4#32, 4, .LW .t6 ⟨.a0, (.int64 16)⟩),
-  (0x600110b8#32, 4, .LW .s2 ⟨.a0, (.int64 20)⟩), (0x600110bc#32, 4, .LW .s3 ⟨.a0, (.int64 24)⟩),
-  (0x600110c0#32, 4, .LW .s4 ⟨.a0, (.int64 28)⟩), (0x600110c4#32, 4, .LW .s7 ⟨.a1, (.int64 16)⟩),
-  (0x600110c8#32, 4, .LW .s8 ⟨.a1, (.int64 20)⟩), (0x600110cc#32, 4, .LW .s6 ⟨.a1, (.int64 24)⟩),
-  (0x600110d0#32, 4, .LW .s5 ⟨.a1, (.int64 28)⟩), (0x600110d4#32, 4, .LW .s9 ⟨.a0, (.int64 32)⟩),
-  (0x600110d8#32, 4, .LW .s10 ⟨.a0, (.int64 36)⟩), (0x600110dc#32, 2, .LW .a5 ⟨.a1, (.int64 32)⟩),
-  (0x600110de#32, 2, .LW .a1 ⟨.a1, (.int64 36)⟩), (0x600110e0#32, 4, .XOR .s0 .t0 .a6),
-  (0x600110e4#32, 4, .XOR .s1 .t1 .a7), (0x600110e8#32, 4, .XOR .a4 .t2 .t4),
-  (0x600110ec#32, 4, .XOR .a3 .t3 .t5), (0x600110f0#32, 4, .XOR .t0 .s7 .t6),
-  (0x600110f4#32, 4, .XOR .t1 .s8 .s2), (0x600110f8#32, 4, .XOR .t2 .s6 .s3),
-  (0x600110fc#32, 4, .XOR .t3 .s5 .s4), (0x60011100#32, 4, .XOR .a5 .a5 .s9),
-  (0x60011104#32, 4, .XOR .a1 .a1 .s10), (0x60011108#32, 2, .AND .s0 .s0 .a2),
-  (0x6001110a#32, 2, .AND .s1 .s1 .a2), (0x6001110c#32, 2, .AND .a4 .a4 .a2),
-  (0x6001110e#32, 2, .AND .a3 .a3 .a2), (0x60011110#32, 4, .AND .t0 .t0 .a2),
-  (0x60011114#32, 4, .AND .t1 .t1 .a2), (0x60011118#32, 4, .AND .t2 .t2 .a2),
-  (0x6001111c#32, 4, .AND .t3 .t3 .a2), (0x60011120#32, 2, .AND .a5 .a5 .a2),
-  (0x60011122#32, 2, .AND .a1 .a1 .a2), (0x60011124#32, 4, .XOR .a2 .s0 .a6),
-  (0x60011128#32, 4, .XOR .s1 .s1 .a7), (0x6001112c#32, 4, .XOR .a4 .a4 .t4),
-  (0x60011130#32, 4, .XOR .a3 .a3 .t5), (0x60011134#32, 4, .XOR .s0 .t0 .t6),
-  (0x60011138#32, 4, .XOR .a6 .t1 .s2), (0x6001113c#32, 4, .XOR .a7 .t2 .s3),
-  (0x60011140#32, 4, .XOR .t0 .t3 .s4), (0x60011144#32, 4, .XOR .a5 .a5 .s9),
-  (0x60011148#32, 4, .XOR .a1 .a1 .s10), (0x6001114c#32, 2, .SW .a2 ⟨.a0, (.int64 0)⟩),
-  (0x6001114e#32, 2, .SW .s1 ⟨.a0, (.int64 4)⟩), (0x60011150#32, 2, .SW .a4 ⟨.a0, (.int64 8)⟩),
-  (0x60011152#32, 2, .SW .a3 ⟨.a0, (.int64 12)⟩), (0x60011154#32, 2, .SW .s0 ⟨.a0, (.int64 16)⟩),
-  (0x60011156#32, 4, .SW .a6 ⟨.a0, (.int64 20)⟩), (0x6001115a#32, 4, .SW .a7 ⟨.a0, (.int64 24)⟩),
-  (0x6001115e#32, 4, .SW .t0 ⟨.a0, (.int64 28)⟩), (0x60011162#32, 2, .SW .a5 ⟨.a0, (.int64 32)⟩),
-  (0x60011164#32, 2, .SW .a1 ⟨.a0, (.int64 36)⟩), (0x60011166#32, 2, .LW .s0 ⟨.sp, (.int64 44)⟩),
-  (0x60011168#32, 2, .LW .s1 ⟨.sp, (.int64 40)⟩), (0x6001116a#32, 2, .LW .s2 ⟨.sp, (.int64 36)⟩),
-  (0x6001116c#32, 2, .LW .s3 ⟨.sp, (.int64 32)⟩), (0x6001116e#32, 2, .LW .s4 ⟨.sp, (.int64 28)⟩),
-  (0x60011170#32, 2, .LW .s5 ⟨.sp, (.int64 24)⟩), (0x60011172#32, 2, .LW .s6 ⟨.sp, (.int64 20)⟩),
-  (0x60011174#32, 2, .LW .s7 ⟨.sp, (.int64 16)⟩), (0x60011176#32, 2, .LW .s8 ⟨.sp, (.int64 12)⟩),
-  (0x60011178#32, 2, .LW .s9 ⟨.sp, (.int64 8)⟩), (0x6001117a#32, 2, .LW .s10 ⟨.sp, (.int64 4)⟩),
-  (0x6001117c#32, 2, .ADDI .sp .sp (.int64 48))
-]
-
-private theorem chk_cta_all : boot0CheckTrace tr_cta_all := by decide
 private theorem boot0_cta_ret :
     boot0FetchDecode 0x6001117e#32 = some (2, ⟨.JALR .x0 .ra (.int64 0)⟩) := by decide
 
@@ -1510,7 +1213,7 @@ public theorem fe2625_ct_assign_v2 (env : MmioEnv 32)
      (spBase, 48, true), (pDst, 40, true),
      sel 0, sel 1, sel 2, sel 3, sel 4, sel 5, sel 6, sel 7, sel 8, sel 9⟩
   obtain ⟨⟨_, _, ⟨q0, q1, q2, q3, q4, q5⟩⟩, st1, hB1, hL1, ⟨hPc1, hR1, hM1⟩, hCk1⟩ :=
-    cryptoSymTraceV2_checkpoint env tr_cta_all chk_cta_all ⟨PC_FE2625_CT_ASSIGN, r0, m0⟩
+    cryptoSymRunV2_checkpoint env 85 ⟨PC_FE2625_CT_ASSIGN, r0, m0⟩
       frame st get1 (exp1, .word pSrc 10 srcW, .empty, .empty, .empty) ⟨hPc, hAg0, hM0⟩ rfl
   have hC1 := congrArg Prod.fst hCk1
   have hQ2 : q2 = .word pSrc 10 srcW := congrArg (fun x => x.2.1) hCk1

@@ -505,7 +505,7 @@ private theorem wordBytes_of_bytesU32LEAt (bs : List UInt8) (hLen : bs.length = 
   have hMod : i % 4 < 4 := Nat.mod_lt i (by decide)
   have hSh := hShByte hW (i / 4) (i % 4) hMod
   rw [show 4 * (i / 4) + i % 4 = i by omega] at hSh
-  rw [hSh, hEq (i / 4) (by omega)]; unfold vrBytesU32LEAt
+  rw [hSh, hEq (i / 4) (by omega)]; unfold vrBytesU32LEAt CombohashDriver.bytesU32LEAt
   rw [hExtract _ _ _ _ (i % 4) hMod]
   have hCases : i % 4 = 0 ∨ i % 4 = 1 ∨ i % 4 = 2 ∨ i % 4 = 3 := by omega
   rcases hCases with hm | hm | hm | hm

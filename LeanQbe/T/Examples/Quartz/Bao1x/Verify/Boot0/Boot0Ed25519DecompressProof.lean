@@ -37,260 +37,13 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0
 open Kraken.RISCV
 open LeanQbe.T.Examples.Crypto.Ed25519
 
-/-! ## 1. Machine-Code Traces & Branch/Return Decodes (`0x6001_13a8..0x6001_16ec`) -/
+/-! ## 1. Loop/Branch/Return Decodes (`0x6001_13fc..0x6001_16ec`) -/
 
-private abbrev DcTrace := List (BitVec 32 × Nat × Operation)
-
-private noncomputable def tr_dec_s1 : DcTrace := [
-  (0x600113a8#32, 2, .ADDI .a0 .sp (.int64 88)), (0x600113aa#32, 2, .ADDI .a1 .sp (.int64 248)),
-  (0x600113ac#32, 4, .AUIPC .ra (.int64 0xfffff)), (0x600113b0#32, 4, .JALR .ra .ra (.int64 550))]
-private noncomputable def tr_dec_s2 : DcTrace := [
-  (0x600113b4#32, 2, .ADDI .a0 .sp (.int64 288)), (0x600113b6#32, 2, .ADDI .a1 .sp (.int64 88)),
-  (0x600113b8#32, 4, .AUIPC .ra (.int64 0xffffe)),
-  (0x600113bc#32, 4, .JALR .ra .ra (.int64 (-146)))]
-private noncomputable def tr_dec_s3 : DcTrace := [
-  (0x600113c0#32, 2, .ADDI .a0 .sp (.int64 372)), (0x600113c2#32, 2, .ADDI .a1 .sp (.int64 288)),
-  (0x600113c4#32, 4, .ADDI .a2 .x0 (.int64 40)), (0x600113c8#32, 4, .AUIPC .ra (.int64 0x3)),
-  (0x600113cc#32, 4, .JALR .ra .ra (.int64 (-1492)))]
-private noncomputable def tr_dec_s4 : DcTrace := [
-  (0x600113d0#32, 4, .LUI .s0 (.int64 0x60017)), (0x600113d4#32, 4, .ADDI .s0 .s0 (.int64 (-2000))),
-  (0x600113d8#32, 2, .ADDI .a0 .sp (.int64 372)), (0x600113da#32, 2, .ADD .a1 .x0 .s0),
-  (0x600113dc#32, 4, .AUIPC .ra (.int64 0xffffe)), (0x600113e0#32, 4, .JALR .ra .ra (.int64 378))]
-private noncomputable def tr_dec_s5 : DcTrace := [
-  (0x600113e4#32, 4, .LUI .a2 (.int64 0x60017)), (0x600113e8#32, 4, .ADDI .a2 .a2 (.int64 (-1760))),
-  (0x600113ec#32, 2, .ADDI .a0 .sp (.int64 412)), (0x600113ee#32, 2, .ADDI .a1 .sp (.int64 288)),
-  (0x600113f0#32, 2, .ADDI .s1 .sp (.int64 412)), (0x600113f2#32, 4, .AUIPC .ra (.int64 0xffffe)),
-  (0x600113f6#32, 4, .JALR .ra .ra (.int64 574))]
-private noncomputable def tr_dec_s6 : DcTrace := [(0x600113fa#32, 2, .ADDI .a0 .sp (.int64 452))]
-private noncomputable def tr_dec_p2_1 : DcTrace := [
-  (0x6001140c#32, 2, .ADDI .a0 .sp (.int64 88)), (0x6001140e#32, 2, .ADDI .a1 .sp (.int64 412)),
-  (0x60011410#32, 4, .AUIPC .ra (.int64 0xfffff)), (0x60011414#32, 4, .JALR .ra .ra (.int64 450))]
-private noncomputable def tr_dec_p2_2 : DcTrace := [
-  (0x60011418#32, 2, .ADDI .a0 .sp (.int64 328)), (0x6001141a#32, 2, .ADDI .a1 .sp (.int64 88)),
-  (0x6001141c#32, 4, .AUIPC .ra (.int64 0xffffe)),
-  (0x60011420#32, 4, .JALR .ra .ra (.int64 (-246)))]
-private noncomputable def tr_dec_p2_3 : DcTrace := [
-  (0x60011424#32, 2, .ADDI .a0 .sp (.int64 452)), (0x60011426#32, 2, .ADDI .a1 .sp (.int64 328)),
-  (0x60011428#32, 2, .ADDI .a2 .sp (.int64 412)), (0x6001142a#32, 4, .AUIPC .ra (.int64 0xffffe)),
-  (0x6001142e#32, 4, .JALR .ra .ra (.int64 518))]
-private noncomputable def tr_dec_p2_4 : DcTrace := [
-  (0x60011432#32, 2, .ADDI .a0 .sp (.int64 88)), (0x60011434#32, 2, .ADDI .a1 .sp (.int64 452)),
-  (0x60011436#32, 4, .AUIPC .ra (.int64 0xfffff)), (0x6001143a#32, 4, .JALR .ra .ra (.int64 412))]
-private noncomputable def tr_dec_p2_5 : DcTrace := [
-  (0x6001143e#32, 2, .ADDI .a0 .sp (.int64 328)), (0x60011440#32, 2, .ADDI .a1 .sp (.int64 88)),
-  (0x60011442#32, 4, .AUIPC .ra (.int64 0xffffe)),
-  (0x60011446#32, 4, .JALR .ra .ra (.int64 (-284)))]
-private noncomputable def tr_dec_p2_6 : DcTrace := [
-  (0x6001144a#32, 2, .ADDI .a0 .sp (.int64 492)), (0x6001144c#32, 2, .ADDI .a1 .sp (.int64 328)),
-  (0x6001144e#32, 2, .ADDI .a2 .sp (.int64 412)), (0x60011450#32, 4, .AUIPC .ra (.int64 0xffffe)),
-  (0x60011454#32, 4, .JALR .ra .ra (.int64 480))]
-private noncomputable def tr_dec_p2_7 : DcTrace := [
-  (0x60011458#32, 2, .ADDI .a0 .sp (.int64 572)), (0x6001145a#32, 2, .ADDI .a1 .sp (.int64 372)),
-  (0x6001145c#32, 2, .ADDI .a2 .sp (.int64 452)), (0x6001145e#32, 4, .AUIPC .ra (.int64 0xffffe)),
-  (0x60011462#32, 4, .JALR .ra .ra (.int64 466))]
-private noncomputable def tr_dec_p2_8 : DcTrace := [
-  (0x60011466#32, 2, .ADDI .a0 .sp (.int64 652)), (0x60011468#32, 2, .ADDI .a1 .sp (.int64 372)),
-  (0x6001146a#32, 2, .ADDI .a2 .sp (.int64 492)), (0x6001146c#32, 4, .AUIPC .ra (.int64 0xffffe)),
-  (0x60011470#32, 4, .JALR .ra .ra (.int64 452))]
-private noncomputable def tr_dec_p2_9 : DcTrace := [
-  (0x60011474#32, 2, .ADDI .a0 .sp (.int64 88)), (0x60011476#32, 2, .ADDI .a1 .sp (.int64 652)),
-  (0x60011478#32, 4, .AUIPC .ra (.int64 0xfffff)),
-  (0x6001147c#32, 4, .JALR .ra .ra (.int64 (-138)))]
-private noncomputable def tr_dec_p2_10 : DcTrace := [
-  (0x60011480#32, 2, .ADDI .a0 .sp (.int64 328)), (0x60011482#32, 2, .ADDI .a1 .sp (.int64 88)),
-  (0x60011484#32, 4, .ADDI .a2 .x0 (.int64 40)), (0x60011488#32, 4, .AUIPC .ra (.int64 0x3)),
-  (0x6001148c#32, 4, .JALR .ra .ra (.int64 (-1684)))]
-private noncomputable def tr_dec_p2_11 : DcTrace := [
-  (0x60011490#32, 2, .ADDI .a0 .sp (.int64 88)), (0x60011492#32, 2, .ADDI .a1 .sp (.int64 328)),
-  (0x60011494#32, 2, .ADDI .a2 .x0 (.int64 2)), (0x60011496#32, 4, .AUIPC .ra (.int64 0xfffff)),
-  (0x6001149a#32, 4, .JALR .ra .ra (.int64 226))]
-private noncomputable def tr_dec_p2_12 : DcTrace := [
-  (0x6001149e#32, 2, .ADDI .a0 .sp (.int64 612)), (0x600114a0#32, 2, .ADDI .a1 .sp (.int64 652)),
-  (0x600114a2#32, 2, .ADDI .a2 .sp (.int64 88)), (0x600114a4#32, 4, .AUIPC .ra (.int64 0xffffe)),
-  (0x600114a8#32, 4, .JALR .ra .ra (.int64 396))]
-private noncomputable def tr_dec_p2_13 : DcTrace := [
-  (0x600114ac#32, 2, .ADDI .a0 .sp (.int64 532)), (0x600114ae#32, 2, .ADDI .a1 .sp (.int64 572)),
-  (0x600114b0#32, 2, .ADDI .a2 .sp (.int64 612)), (0x600114b2#32, 4, .AUIPC .ra (.int64 0xffffe)),
-  (0x600114b6#32, 4, .JALR .ra .ra (.int64 382))]
-private noncomputable def tr_dec_p2_14 : DcTrace := [
-  (0x600114ba#32, 2, .ADDI .a0 .sp (.int64 88)), (0x600114bc#32, 2, .ADDI .a1 .sp (.int64 532)),
-  (0x600114be#32, 4, .AUIPC .ra (.int64 0xfffff)), (0x600114c2#32, 4, .JALR .ra .ra (.int64 276))]
-private noncomputable def tr_dec_p2_15 : DcTrace := [
-  (0x600114c6#32, 2, .ADDI .a0 .sp (.int64 328)), (0x600114c8#32, 2, .ADDI .a1 .sp (.int64 88)),
-  (0x600114ca#32, 4, .AUIPC .ra (.int64 0xffffe)),
-  (0x600114ce#32, 4, .JALR .ra .ra (.int64 (-420)))]
-private noncomputable def tr_dec_p2_16 : DcTrace := [
-  (0x600114d2#32, 2, .ADDI .a0 .sp (.int64 572)), (0x600114d4#32, 2, .ADDI .a1 .sp (.int64 412)),
-  (0x600114d6#32, 2, .ADDI .a2 .sp (.int64 328)), (0x600114d8#32, 4, .AUIPC .ra (.int64 0xffffe)),
-  (0x600114dc#32, 4, .JALR .ra .ra (.int64 344))]
-private noncomputable def tr_dec_p3_1 : DcTrace := [
-  (0x600114e0#32, 2, .ADDI .a0 .sp (.int64 572)), (0x600114e2#32, 2, .ADDI .a1 .sp (.int64 372)),
-  (0x600114e4#32, 4, .AUIPC .ra (.int64 0xffffe)),
-  (0x600114e8#32, 4, .JALR .ra .ra (.int64 (-1080)))]
-private noncomputable def tr_dec_p3_2 : DcTrace := [
-  (0x600114ec#32, 2, .ADD .s3 .x0 .a0), (0x600114ee#32, 2, .ADDI .a0 .sp (.int64 652)),
-  (0x600114f0#32, 2, .ADDI .a1 .sp (.int64 372)), (0x600114f2#32, 4, .ADDI .a2 .x0 (.int64 40)),
-  (0x600114f6#32, 4, .AUIPC .ra (.int64 0x3)), (0x600114fa#32, 4, .JALR .ra .ra (.int64 (-1794)))]
-private noncomputable def tr_dec_p3_3 : DcTrace := [
-  (0x600114fe#32, 2, .ADDI .a0 .sp (.int64 652)), (0x60011500#32, 4, .AUIPC .ra (.int64 0x0)),
-  (0x60011504#32, 4, .JALR .ra .ra (.int64 (-1328)))]
-private noncomputable def tr_dec_p3_4 : DcTrace := [
-  (0x60011508#32, 2, .ADDI .a0 .sp (.int64 572)), (0x6001150a#32, 2, .ADDI .a1 .sp (.int64 652)),
-  (0x6001150c#32, 4, .AUIPC .ra (.int64 0xffffe)),
-  (0x60011510#32, 4, .JALR .ra .ra (.int64 (-1120)))]
-private noncomputable def tr_dec_p3_5 : DcTrace := [
-  (0x60011514#32, 2, .ADD .s4 .x0 .a0), (0x60011516#32, 2, .ADDI .a0 .sp (.int64 372)),
-  (0x60011518#32, 4, .AUIPC .ra (.int64 0x0)), (0x6001151c#32, 4, .JALR .ra .ra (.int64 (-1352)))]
-private noncomputable def tr_dec_p3_6 : DcTrace := [
-  (0x60011520#32, 4, .LUI .s1 (.int64 0x60017)), (0x60011524#32, 4, .ADDI .s1 .s1 (.int64 (-1720))),
-  (0x60011528#32, 2, .ADDI .a0 .sp (.int64 88)), (0x6001152a#32, 2, .ADDI .a1 .sp (.int64 372)),
-  (0x6001152c#32, 2, .ADD .a2 .x0 .s1), (0x6001152e#32, 4, .AUIPC .ra (.int64 0xffffe)),
-  (0x60011532#32, 4, .JALR .ra .ra (.int64 258))]
-private noncomputable def tr_dec_p3_7 : DcTrace := [
-  (0x60011536#32, 2, .ADDI .a0 .sp (.int64 572)), (0x60011538#32, 2, .ADDI .a1 .sp (.int64 88)),
-  (0x6001153a#32, 4, .AUIPC .ra (.int64 0xffffe)),
-  (0x6001153e#32, 4, .JALR .ra .ra (.int64 (-1166)))]
-private noncomputable def tr_dec_p3_8 : DcTrace := [
-  (0x60011542#32, 2, .ADD .s0 .x0 .a0), (0x60011544#32, 2, .ADDI .a0 .sp (.int64 612)),
-  (0x60011546#32, 2, .ADDI .a2 .sp (.int64 532)), (0x60011548#32, 2, .ADD .a1 .x0 .s1),
-  (0x6001154a#32, 4, .AUIPC .ra (.int64 0xffffe)), (0x6001154e#32, 4, .JALR .ra .ra (.int64 230))]
-private noncomputable def tr_dec_p3_9 : DcTrace := [
-  (0x60011552#32, 4, .OR .a0 .s0 .s4), (0x60011556#32, 4, .ANDI .a0 .a0 (.int64 255)),
-  (0x6001155a#32, 4, .AUIPC .ra (.int64 0xffffd)),
-  (0x6001155e#32, 4, .JALR .ra .ra (.int64 (-1586)))]
-private noncomputable def tr_dec_p3_10 : DcTrace := [
-  (0x60011562#32, 4, .ANDI .a2 .a0 (.int64 255)), (0x60011566#32, 2, .ADDI .a0 .sp (.int64 532)),
-  (0x60011568#32, 2, .ADDI .a1 .sp (.int64 612)), (0x6001156a#32, 4, .AUIPC .ra (.int64 0x0)),
-  (0x6001156e#32, 4, .JALR .ra .ra (.int64 (-1266)))]
-private noncomputable def tr_dec_p3_13 : DcTrace := [
-  (0x6001158c#32, 2, .ADD .s0 .x0 .a0), (0x6001158e#32, 2, .ADDI .a0 .sp (.int64 88)),
-  (0x60011590#32, 2, .ADDI .a1 .sp (.int64 532)), (0x60011592#32, 4, .ADDI .a2 .x0 (.int64 40)),
-  (0x60011596#32, 4, .AUIPC .ra (.int64 0x3)), (0x6001159a#32, 4, .JALR .ra .ra (.int64 (-1954)))]
-private noncomputable def tr_dec_p3_14 : DcTrace := [
-  (0x6001159e#32, 2, .ADDI .a0 .sp (.int64 88)), (0x600115a0#32, 4, .AUIPC .ra (.int64 0x0)),
-  (0x600115a4#32, 4, .JALR .ra .ra (.int64 (-1488)))]
-private noncomputable def tr_dec_p3_15 : DcTrace := [
-  (0x600115a8#32, 4, .ANDI .a2 .s0 (.int64 255)), (0x600115ac#32, 2, .ADDI .a0 .sp (.int64 532)),
-  (0x600115ae#32, 2, .ADDI .a1 .sp (.int64 88)), (0x600115b0#32, 4, .AUIPC .ra (.int64 0x0)),
-  (0x600115b4#32, 4, .JALR .ra .ra (.int64 (-1336)))]
-private noncomputable def tr_dec_p3_16 : DcTrace := [
-  (0x600115b8#32, 4, .OR .a0 .s4 .s3), (0x600115bc#32, 4, .ANDI .a0 .a0 (.int64 255)),
-  (0x600115c0#32, 4, .AUIPC .ra (.int64 0xffffd)),
-  (0x600115c4#32, 4, .JALR .ra .ra (.int64 (-1688)))]
-private noncomputable def tr_dec_p3_19 : DcTrace := [
-  (0x600115f0#32, 2, .ADDI .s0 .sp (.int64 128)), (0x600115f2#32, 2, .ADDI .a1 .sp (.int64 248)),
-  (0x600115f4#32, 4, .ADDI .a2 .x0 (.int64 40)), (0x600115f8#32, 2, .ADD .a0 .x0 .s0),
-  (0x600115fa#32, 4, .AUIPC .ra (.int64 0x2)), (0x600115fe#32, 4, .JALR .ra .ra (.int64 2042))]
-private noncomputable def tr_dec_p3_20 : DcTrace := [
-  (0x60011602#32, 2, .ADDI .a0 .sp (.int64 8)), (0x60011604#32, 2, .ADDI .a1 .sp (.int64 88)),
-  (0x60011606#32, 4, .ADDI .a2 .x0 (.int64 40)), (0x6001160a#32, 4, .AUIPC .ra (.int64 0x2)),
-  (0x6001160e#32, 4, .JALR .ra .ra (.int64 2026))]
-private noncomputable def tr_dec_p3_21 : DcTrace := [
-  (0x60011612#32, 2, .ADDI .a0 .sp (.int64 48)), (0x60011614#32, 4, .ADDI .a2 .x0 (.int64 40)),
-  (0x60011618#32, 2, .ADD .a1 .x0 .s0), (0x6001161a#32, 4, .AUIPC .ra (.int64 0x2)),
-  (0x6001161e#32, 4, .JALR .ra .ra (.int64 2010))]
-private noncomputable def tr_dec_p4_1 : DcTrace := [
-  (0x60011624#32, 4, .SRLI .a0 .s5 7), (0x60011628#32, 4, .AUIPC .ra (.int64 0xffffd)),
-  (0x6001162c#32, 4, .JALR .ra .ra (.int64 (-1792)))]
-private noncomputable def tr_dec_p4_2 : DcTrace := [
-  (0x60011630#32, 2, .ADD .s0 .x0 .a0), (0x60011632#32, 2, .ADDI .a0 .sp (.int64 88)),
-  (0x60011634#32, 2, .ADDI .a1 .sp (.int64 8)), (0x60011636#32, 4, .ADDI .a2 .x0 (.int64 40)),
-  (0x6001163a#32, 4, .AUIPC .ra (.int64 0x2)), (0x6001163e#32, 4, .JALR .ra .ra (.int64 1978))]
-private noncomputable def tr_dec_p4_3 : DcTrace := [
-  (0x60011642#32, 2, .ADDI .a0 .sp (.int64 88)), (0x60011644#32, 4, .AUIPC .ra (.int64 0x0)),
-  (0x60011648#32, 4, .JALR .ra .ra (.int64 (-1652)))]
-private noncomputable def tr_dec_p4_4 : DcTrace := [
-  (0x6001164c#32, 4, .ANDI .a2 .s0 (.int64 255)), (0x60011650#32, 2, .ADDI .a0 .sp (.int64 8)),
-  (0x60011652#32, 2, .ADDI .a1 .sp (.int64 88)), (0x60011654#32, 4, .AUIPC .ra (.int64 0x0)),
-  (0x60011658#32, 4, .JALR .ra .ra (.int64 (-1500)))]
-private noncomputable def tr_dec_p4_5 : DcTrace := [
-  (0x6001165c#32, 2, .ADDI .a0 .sp (.int64 88)), (0x6001165e#32, 2, .ADDI .a1 .sp (.int64 8)),
-  (0x60011660#32, 4, .ADDI .a2 .x0 (.int64 40)), (0x60011664#32, 4, .AUIPC .ra (.int64 0x2)),
-  (0x60011668#32, 4, .JALR .ra .ra (.int64 1936))]
-private noncomputable def tr_dec_p4_6 : DcTrace := [
-  (0x6001166c#32, 2, .ADDI .a0 .sp (.int64 208)), (0x6001166e#32, 2, .ADDI .a1 .sp (.int64 8)),
-  (0x60011670#32, 2, .ADDI .a2 .sp (.int64 48)), (0x60011672#32, 4, .AUIPC .ra (.int64 0xffffe)),
-  (0x60011676#32, 4, .JALR .ra .ra (.int64 (-66)))]
-private noncomputable def tr_dec_p4_7 : DcTrace := [
-  (0x6001167a#32, 2, .ADDI .a0 .sp (.int64 128)), (0x6001167c#32, 2, .ADDI .a1 .sp (.int64 48)),
-  (0x6001167e#32, 4, .ADDI .a2 .x0 (.int64 40)), (0x60011682#32, 4, .AUIPC .ra (.int64 0x2)),
-  (0x60011686#32, 4, .JALR .ra .ra (.int64 1906))]
-private noncomputable def tr_dec_p4_8 : DcTrace := [
-  (0x6001168a#32, 2, .ADDI .a0 .sp (.int64 168)), (0x6001168c#32, 4, .LUI .a1 (.int64 0x60017)),
-  (0x60011690#32, 4, .ADDI .a1 .a1 (.int64 (-2000))), (0x60011694#32, 4, .ADDI .a2 .x0 (.int64 40)),
-  (0x60011698#32, 4, .AUIPC .ra (.int64 0x2)), (0x6001169c#32, 4, .JALR .ra .ra (.int64 1884))]
-private noncomputable def tr_dec_p4_9 : DcTrace := [
-  (0x600116a0#32, 4, .ADDI .a0 .s2 (.int64 4)), (0x600116a4#32, 2, .ADDI .a1 .sp (.int64 88)),
-  (0x600116a6#32, 4, .ADDI .a2 .x0 (.int64 160)), (0x600116aa#32, 4, .AUIPC .ra (.int64 0x2)),
-  (0x600116ae#32, 4, .JALR .ra .ra (.int64 1866))]
-private noncomputable def tr_dec_epi_t : DcTrace := [
-  (0x600116b2#32, 2, .ADDI .a0 .x0 (.int64 1)), (0x600116b4#32, 2, .JAL .x0 (.int64 4))]
-private noncomputable def tr_dec_epi_f : DcTrace := [(0x600116b6#32, 2, .ADDI .a0 .x0 (.int64 0))]
-private noncomputable def tr_dec_epi : DcTrace := [
-  (0x600116b8#32, 4, .SW .a0 ⟨.s2, (.int64 0)⟩), (0x600116bc#32, 4, .LW .ra ⟨.sp, (.int64 732)⟩),
-  (0x600116c0#32, 4, .LW .s0 ⟨.sp, (.int64 728)⟩), (0x600116c4#32, 4, .LW .s1 ⟨.sp, (.int64 724)⟩),
-  (0x600116c8#32, 4, .LW .s2 ⟨.sp, (.int64 720)⟩), (0x600116cc#32, 4, .LW .s3 ⟨.sp, (.int64 716)⟩),
-  (0x600116d0#32, 4, .LW .s4 ⟨.sp, (.int64 712)⟩), (0x600116d4#32, 4, .LW .s5 ⟨.sp, (.int64 708)⟩),
-  (0x600116d8#32, 4, .LW .s6 ⟨.sp, (.int64 704)⟩), (0x600116dc#32, 4, .LW .s7 ⟨.sp, (.int64 700)⟩),
-  (0x600116e0#32, 4, .LW .s8 ⟨.sp, (.int64 696)⟩), (0x600116e4#32, 4, .LW .s9 ⟨.sp, (.int64 692)⟩),
-  (0x600116e8#32, 4, .ADDI .sp .sp (.int64 736))]
-
-private theorem chk_s1 : boot0CheckTrace tr_dec_s1 := by decide
-private theorem chk_s2 : boot0CheckTrace tr_dec_s2 := by decide
-private theorem chk_s3 : boot0CheckTrace tr_dec_s3 := by decide
-private theorem chk_s4 : boot0CheckTrace tr_dec_s4 := by decide
-private theorem chk_s5 : boot0CheckTrace tr_dec_s5 := by decide
-private theorem chk_s6 : boot0CheckTrace tr_dec_s6 := by decide
 private theorem chk_addl : boot0CheckTrace (add10Body 0x600113fc#32 .s1 .s0 .a1 .a2) := by decide
 private theorem dec_bne_1408 :
     boot0FetchDecode (0x600113fc#32 + 12#32) = some (4, ⟨.BNE .s1 .a0 (.int64 (-12))⟩) := by decide
-private theorem chk_p2_1 : boot0CheckTrace tr_dec_p2_1 := by decide
-private theorem chk_p2_2 : boot0CheckTrace tr_dec_p2_2 := by decide
-private theorem chk_p2_3 : boot0CheckTrace tr_dec_p2_3 := by decide
-private theorem chk_p2_4 : boot0CheckTrace tr_dec_p2_4 := by decide
-private theorem chk_p2_5 : boot0CheckTrace tr_dec_p2_5 := by decide
-private theorem chk_p2_6 : boot0CheckTrace tr_dec_p2_6 := by decide
-private theorem chk_p2_7 : boot0CheckTrace tr_dec_p2_7 := by decide
-private theorem chk_p2_8 : boot0CheckTrace tr_dec_p2_8 := by decide
-private theorem chk_p2_9 : boot0CheckTrace tr_dec_p2_9 := by decide
-private theorem chk_p2_10 : boot0CheckTrace tr_dec_p2_10 := by decide
-private theorem chk_p2_11 : boot0CheckTrace tr_dec_p2_11 := by decide
-private theorem chk_p2_12 : boot0CheckTrace tr_dec_p2_12 := by decide
-private theorem chk_p2_13 : boot0CheckTrace tr_dec_p2_13 := by decide
-private theorem chk_p2_14 : boot0CheckTrace tr_dec_p2_14 := by decide
-private theorem chk_p2_15 : boot0CheckTrace tr_dec_p2_15 := by decide
-private theorem chk_p2_16 : boot0CheckTrace tr_dec_p2_16 := by decide
-private theorem chk_p3_1 : boot0CheckTrace tr_dec_p3_1 := by decide
-private theorem chk_p3_2 : boot0CheckTrace tr_dec_p3_2 := by decide
-private theorem chk_p3_3 : boot0CheckTrace tr_dec_p3_3 := by decide
-private theorem chk_p3_4 : boot0CheckTrace tr_dec_p3_4 := by decide
-private theorem chk_p3_5 : boot0CheckTrace tr_dec_p3_5 := by decide
-private theorem chk_p3_6 : boot0CheckTrace tr_dec_p3_6 := by decide
-private theorem chk_p3_7 : boot0CheckTrace tr_dec_p3_7 := by decide
-private theorem chk_p3_8 : boot0CheckTrace tr_dec_p3_8 := by decide
-private theorem chk_p3_9 : boot0CheckTrace tr_dec_p3_9 := by decide
-private theorem chk_p3_10 : boot0CheckTrace tr_dec_p3_10 := by decide
-private theorem chk_p3_13 : boot0CheckTrace tr_dec_p3_13 := by decide
-private theorem chk_p3_14 : boot0CheckTrace tr_dec_p3_14 := by decide
-private theorem chk_p3_15 : boot0CheckTrace tr_dec_p3_15 := by decide
-private theorem chk_p3_16 : boot0CheckTrace tr_dec_p3_16 := by decide
-private theorem chk_p3_19 : boot0CheckTrace tr_dec_p3_19 := by decide
-private theorem chk_p3_20 : boot0CheckTrace tr_dec_p3_20 := by decide
-private theorem chk_p3_21 : boot0CheckTrace tr_dec_p3_21 := by decide
 private theorem dec_beq_1622 :
     boot0FetchDecode 0x60011622#32 = some (2, ⟨.BEQ .s1 .x0 (.int64 148)⟩) := by decide
-private theorem chk_p4_1 : boot0CheckTrace tr_dec_p4_1 := by decide
-private theorem chk_p4_2 : boot0CheckTrace tr_dec_p4_2 := by decide
-private theorem chk_p4_3 : boot0CheckTrace tr_dec_p4_3 := by decide
-private theorem chk_p4_4 : boot0CheckTrace tr_dec_p4_4 := by decide
-private theorem chk_p4_5 : boot0CheckTrace tr_dec_p4_5 := by decide
-private theorem chk_p4_6 : boot0CheckTrace tr_dec_p4_6 := by decide
-private theorem chk_p4_7 : boot0CheckTrace tr_dec_p4_7 := by decide
-private theorem chk_p4_8 : boot0CheckTrace tr_dec_p4_8 := by decide
-private theorem chk_p4_9 : boot0CheckTrace tr_dec_p4_9 := by decide
-private theorem chk_epi_t : boot0CheckTrace tr_dec_epi_t := by decide
-private theorem chk_epi_f : boot0CheckTrace tr_dec_epi_f := by decide
-private theorem chk_epi : boot0CheckTrace tr_dec_epi := by decide
 private theorem dec_ret_16ec :
     boot0FetchDecode 0x600116ec#32 = some (2, ⟨.JALR .x0 .ra (.int64 0)⟩) := by decide
 
@@ -403,7 +156,7 @@ private theorem decompress_phase1 {env : MmioEnv 32} {st0 s : MmioState 32}
   let pD := (CryptoRegionV2.word 0x6001_6920#32 10 roDW).asSep
   -- 1. `y2 = Y^2` (`0x600113a8..0x600113c0`)
   obtain ⟨s1, calW1, y2W, s88', s128', hAt1, hY2Mod, hY2T⟩ :=
-    dc_sq_red (p372 ⋆ p412 ⋆ pOne ⋆ pD ⋆ fr) tr_dec_s1 tr_dec_s2 chk_s1 chk_s2
+    dc_sq_red (p372 ⋆ p412 ⋆ pOne ⋆ pD ⋆ fr) 4 4
       0x600113b4#32 0x600113c0#32 (spF + 88#32) (spF + 248#32) (spF + 288#32) (spF + 88#32)
       c1 c1 hVC hS288.1 hS248.1 hS88.1 (by decide) (by decide) (fe2625TightBound_lt27 hYT) hAt
       (by rw [show spF + 88#32 + 40#32 = spF + 128#32 by rw [BitVec.add_assoc]; rfl]
@@ -418,7 +171,7 @@ private theorem decompress_phase1 {env : MmioEnv 32} {st0 s : MmioState 32}
   let p128' := (CryptoRegionV2.word (spF + 128#32) 10 s128').asSep
   -- 2. `memcpy(sp+372, sp+288, 40)` (`0x600113c0..0x600113d0`)
   obtain ⟨s2, calW2, hAt2⟩ :=
-    dc_memcpy (pY ⋆ p88' ⋆ p128' ⋆ p412 ⋆ pOne ⋆ pD ⋆ fr) tr_dec_s3 chk_s3
+    dc_memcpy (pY ⋆ p88' ⋆ p128' ⋆ p412 ⋆ pOne ⋆ pD ⋆ fr) 5
       0x600113d0#32 (spF + 372#32) (spF + 288#32) c1 hSpAl (by omega)
       hS372.2.1 hS372.2.2 hS288.2.1 hS288.2.2 (by decide) hAt1 rfl
       (by change pCal1 ⋆ pY2 ⋆ pY ⋆ p88' ⋆ p128' ⋆ (p372 ⋆ p412 ⋆ pOne ⋆ pD ⋆ fr) =
@@ -429,7 +182,7 @@ private theorem decompress_phase1 {env : MmioEnv 32} {st0 s : MmioState 32}
   let pCal2 := (CryptoRegionV2.word spBase 428 calW2).asSep
   let pU0 := (CryptoRegionV2.word (spF + 372#32) 10 y2W).asSep
   obtain ⟨s3, calW3, uW, hAt3, hUMod, hUT⟩ :=
-    dc_sub_assign (pY2 ⋆ pY ⋆ p88' ⋆ p128' ⋆ p412 ⋆ pD ⋆ fr) tr_dec_s4 chk_s4
+    dc_sub_assign (pY2 ⋆ pY ⋆ p88' ⋆ p128' ⋆ p412 ⋆ pD ⋆ fr) 6
       0x600113e4#32 (spF + 372#32) (0#32 + 0x6001_6830#32) c2 hSpAl (by omega)
       ⟨hS372.1.1, hS372.1.2⟩ hS372.2.2 roOne_valid (by decide)
       (fe2625TightBound_lt27 hY2T) (fe2625TightBound_lt27 rodata_one_tight) hAt2
@@ -442,7 +195,7 @@ private theorem decompress_phase1 {env : MmioEnv 32} {st0 s : MmioState 32}
   let pCal3 := (CryptoRegionV2.word spBase 428 calW3).asSep
   let pU := (CryptoRegionV2.word (spF + 372#32) 10 uW).asSep
   obtain ⟨s4, calW4, dy2W, hAt4, hDy2Mod, hDy2T⟩ :=
-    dc_mul (pU ⋆ pOne ⋆ pY ⋆ p88' ⋆ p128' ⋆ fr) tr_dec_s5 chk_s5
+    dc_mul (pU ⋆ pOne ⋆ pY ⋆ p88' ⋆ p128' ⋆ fr) 7
       0x600113fa#32 (spF + 412#32) (spF + 288#32) 0x6001_6920#32 c3 ⟨hSpAl, by omega⟩
       hS412.1 ⟨hS288.1.1, hS288.1.2⟩ roD_valid (by decide)
       (fe2625TightBound_lt27 hY2T) (fe2625TightBound_lt27 rodata_d_tight) hAt3 rfl
@@ -458,7 +211,7 @@ private theorem decompress_phase1 {env : MmioEnv 32} {st0 s : MmioState 32}
   have hMF4 : pCal4 ⋆ pDy2 ⋆ pY2 ⋆ pD ⋆ (pU ⋆ pOne ⋆ pY ⋆ p88' ⋆ p128' ⋆ fr) =
       pDy2 ⋆ pOne ⋆ frAdd := by dsimp only [frAdd]; ac_rfl
   obtain ⟨s5, _, hAt5, hR5, hO5⟩ :=
-    aluStep_curveAt tr_dec_s6 chk_s6
+    dcAluRun_curveAt 1
       (fun r => ((r.get .s1).eval, (r.get .s0).eval, (r.get .a0).eval))
       0x600113fc#32 spF c3 (spF + 412#32, 0x6001_6830#32, spF + 452#32)
       (hAt4.reframe hMF4) rfl
@@ -573,7 +326,7 @@ private theorem decompress_phase2 {env : MmioEnv 32} {st0 s : MmioState 32}
   -- 1. `v2 = v^2` at `s328`
   obtain ⟨s1, calW1, v2W, s88_1, s128_1, hAt1, hV2Mod, hV2T⟩ :=
     dc_sq_red (pU ⋆ p452i ⋆ p492i ⋆ p532i ⋆ p572i ⋆ p612i ⋆ p652i ⋆ fr)
-      tr_dec_p2_1 tr_dec_p2_2 chk_p2_1 chk_p2_2 0x60011418#32 0x60011424#32
+      4 4 0x60011418#32 0x60011424#32
       (spF + 88#32) (spF + 412#32) (spF + 328#32) (spF + 88#32) c4 c4 ⟨hSpAl, by omega⟩
       hS328.1 hS412.1 hS88_20.1 (by decide) (by decide) hVBnd hAt
       (by rw [h88_40]
@@ -593,7 +346,7 @@ private theorem decompress_phase2 {env : MmioEnv 32} {st0 s : MmioState 32}
   let p128_1 := (CryptoRegionV2.word (spF + 128#32) 10 s128_1).asSep
   obtain ⟨s2, calW2, v3W, hAt2, hV3Mod, hV3T⟩ :=
     dc_mul (p88_1 ⋆ p128_1 ⋆ pU ⋆ p492i ⋆ p532i ⋆ p572i ⋆ p612i ⋆ p652i ⋆ fr)
-      tr_dec_p2_3 chk_p2_3 0x60011432#32 (spF + 452#32) (spF + 328#32) (spF + 412#32) c4
+      5 0x60011432#32 (spF + 452#32) (spF + 328#32) (spF + 412#32) c4
       ⟨hSpAl, by omega⟩ hS452.1 ⟨hS328.1.1, hS328.1.2⟩ hS412.1 (by decide)
       (fe2625TightBound_lt27 hV2T) hVBnd hAt1 rfl
       (by let pC := (CryptoRegionV2.word spBase 428 calW1).asSep
@@ -607,7 +360,7 @@ private theorem decompress_phase2 {env : MmioEnv 32} {st0 s : MmioState 32}
   let pV3 := (CryptoRegionV2.word (spF + 452#32) 10 v3W).asSep
   obtain ⟨s3, calW3, v6W, s88_3, s128_3, hAt3, hV6Mod, hV6T⟩ :=
     dc_sq_red (pV ⋆ pU ⋆ p492i ⋆ p532i ⋆ p572i ⋆ p612i ⋆ p652i ⋆ fr)
-      tr_dec_p2_4 tr_dec_p2_5 chk_p2_4 chk_p2_5 0x6001143e#32 0x6001144a#32
+      4 4 0x6001143e#32 0x6001144a#32
       (spF + 88#32) (spF + 452#32) (spF + 328#32) (spF + 88#32) c4 c4 ⟨hSpAl, by omega⟩
       ⟨hS328.1.1, hS328.1.2⟩ ⟨hS452.1.1, hS452.1.2⟩ ⟨hS88_20.1.1, hS88_20.1.2⟩
       (by decide) (by decide) (fe2625TightBound_lt27 hV3T) hAt2
@@ -624,7 +377,7 @@ private theorem decompress_phase2 {env : MmioEnv 32} {st0 s : MmioState 32}
   let p128_3 := (CryptoRegionV2.word (spF + 128#32) 10 s128_3).asSep
   obtain ⟨s4, calW4, v7W, hAt4, hV7Mod, hV7T⟩ :=
     dc_mul (pV3 ⋆ p88_3 ⋆ p128_3 ⋆ pU ⋆ p532i ⋆ p572i ⋆ p612i ⋆ p652i ⋆ fr)
-      tr_dec_p2_6 chk_p2_6 0x60011458#32 (spF + 492#32) (spF + 328#32) (spF + 412#32) c4
+      5 0x60011458#32 (spF + 492#32) (spF + 328#32) (spF + 412#32) c4
       ⟨hSpAl, by omega⟩ hS492.1 ⟨hS328.1.1, hS328.1.2⟩ hS412.1 (by decide)
       (fe2625TightBound_lt27 hV6T) hVBnd hAt3 rfl
       (by let pC := (CryptoRegionV2.word spBase 428 calW3).asSep
@@ -639,7 +392,7 @@ private theorem decompress_phase2 {env : MmioEnv 32} {st0 s : MmioState 32}
   let pV7 := (CryptoRegionV2.word (spF + 492#32) 10 v7W).asSep
   obtain ⟨s5, calW5, uv3W, hAt5, hUv3Mod, hUv3T⟩ :=
     dc_mul (pV7 ⋆ pV6 ⋆ pV ⋆ p88_3 ⋆ p128_3 ⋆ p532i ⋆ p612i ⋆ p652i ⋆ fr)
-      tr_dec_p2_7 chk_p2_7 0x60011466#32 (spF + 572#32) (spF + 372#32) (spF + 452#32) c4
+      5 0x60011466#32 (spF + 572#32) (spF + 372#32) (spF + 452#32) c4
       ⟨hSpAl, by omega⟩ hS572.1 hS372.1 ⟨hS452.1.1, hS452.1.2⟩ (by decide)
       (fe2625TightBound_lt27 hUT) (fe2625TightBound_lt27 hV3T) hAt4 rfl
       (by let pC := (CryptoRegionV2.word spBase 428 calW4).asSep
@@ -653,7 +406,7 @@ private theorem decompress_phase2 {env : MmioEnv 32} {st0 s : MmioState 32}
   let pUv3 := (CryptoRegionV2.word (spF + 572#32) 10 uv3W).asSep
   obtain ⟨s6, calW6, uv7W, hAt6, hUv7Mod, hUv7T⟩ :=
     dc_mul (pUv3 ⋆ pV3 ⋆ pV6 ⋆ pV ⋆ p88_3 ⋆ p128_3 ⋆ p532i ⋆ p612i ⋆ fr)
-      tr_dec_p2_8 chk_p2_8 0x60011474#32 (spF + 652#32) (spF + 372#32) (spF + 492#32) c4
+      5 0x60011474#32 (spF + 652#32) (spF + 372#32) (spF + 492#32) c4
       ⟨hSpAl, by omega⟩ hS652.1 hS372.1 ⟨hS492.1.1, hS492.1.2⟩ (by decide)
       (fe2625TightBound_lt27 hUT) (fe2625TightBound_lt27 hV7T) hAt5 rfl
       (by let pC := (CryptoRegionV2.word spBase 428 calW5).asSep
@@ -667,7 +420,7 @@ private theorem decompress_phase2 {env : MmioEnv 32} {st0 s : MmioState 32}
   let pUv7 := (CryptoRegionV2.word (spF + 652#32) 10 uv7W).asSep
   obtain ⟨s7, calW7, p250W, s128_7, hAt7, hP250Mod, hP250T⟩ :=
     dc_pow22501 (pU ⋆ pV7 ⋆ pUv3 ⋆ pV3 ⋆ pV6 ⋆ pV ⋆ p532i ⋆ p612i ⋆ fr)
-      tr_dec_p2_9 chk_p2_9 0x60011480#32 (spF + 88#32) (spF + 652#32) c4
+      4 0x60011480#32 (spF + 88#32) (spF + 652#32) c4
       ⟨hSpAl, by omega⟩ hS88_20.2.1 hS88_20.2.2 ⟨hS652.1.1, hS652.1.2⟩ hUv7T (by decide) hAt6
       (by rw [h88_40]; let pC := (CryptoRegionV2.word spBase 428 calW6).asSep
           change pC ⋆ pUv7 ⋆ pU ⋆ pV7 ⋆ (pUv3 ⋆ pV3 ⋆ pV6 ⋆ pV ⋆ p88_3 ⋆ p128_3 ⋆ p532i ⋆
@@ -680,7 +433,7 @@ private theorem decompress_phase2 {env : MmioEnv 32} {st0 s : MmioState 32}
   let p128_7 := (CryptoRegionV2.word (spF + 128#32) 10 s128_7).asSep
   obtain ⟨s8, calW8, hAt8⟩ :=
     dc_memcpy (p128_7 ⋆ pUv7 ⋆ pU ⋆ pV7 ⋆ pUv3 ⋆ pV3 ⋆ pV ⋆ p532i ⋆ p612i ⋆ fr)
-      tr_dec_p2_10 chk_p2_10 0x60011490#32 (spF + 328#32) (spF + 88#32) c4
+      5 0x60011490#32 (spF + 328#32) (spF + 88#32) c4
       hSpAl (by omega) hS328.2.1 hS328.2.2 hS88.2.1 hS88.2.2 (by decide) hAt7 rfl
       (by let pC := (CryptoRegionV2.word spBase 428 calW7).asSep
           change pC ⋆ pP250 ⋆ p128_7 ⋆ pUv7 ⋆ (pU ⋆ pV7 ⋆ pUv3 ⋆ pV3 ⋆ pV6 ⋆ pV ⋆ p532i ⋆
@@ -691,7 +444,7 @@ private theorem decompress_phase2 {env : MmioEnv 32} {st0 s : MmioState 32}
   let pP250c := (CryptoRegionV2.word (spF + 328#32) 10 p250W).asSep
   obtain ⟨s9, calW9, p2kW, hAt9, hP2kMod, hP2kT⟩ :=
     dc_pow2k (p128_7 ⋆ pUv7 ⋆ pU ⋆ pV7 ⋆ pUv3 ⋆ pV3 ⋆ pV ⋆ p532i ⋆ p612i ⋆ fr)
-      tr_dec_p2_11 chk_p2_11 0x6001149e#32 (spF + 88#32) (spF + 328#32) c4
+      5 0x6001149e#32 (spF + 88#32) (spF + 328#32) c4
       ⟨hSpAl, by omega⟩ hS88.2.1 hS88.2.2 ⟨hS328.1.1, hS328.1.2⟩ hP250T (by decide) hAt8
       (by let pC := (CryptoRegionV2.word spBase 428 calW8).asSep
           change pC ⋆ pP250c ⋆ pP250 ⋆ (p128_7 ⋆ pUv7 ⋆ pU ⋆ pV7 ⋆ pUv3 ⋆ pV3 ⋆ pV ⋆ p532i ⋆
@@ -702,7 +455,7 @@ private theorem decompress_phase2 {env : MmioEnv 32} {st0 s : MmioState 32}
   let pP2k := (CryptoRegionV2.word (spF + 88#32) 10 p2kW).asSep
   obtain ⟨s10, calW10, powW, hAt10, hPowMod, hPowT⟩ :=
     dc_mul (pP250c ⋆ p128_7 ⋆ pU ⋆ pV7 ⋆ pUv3 ⋆ pV3 ⋆ pV ⋆ p532i ⋆ fr)
-      tr_dec_p2_12 chk_p2_12 0x600114ac#32 (spF + 612#32) (spF + 652#32) (spF + 88#32) c4
+      5 0x600114ac#32 (spF + 612#32) (spF + 652#32) (spF + 88#32) c4
       ⟨hSpAl, by omega⟩ hS612.1 ⟨hS652.1.1, hS652.1.2⟩ ⟨hS88.1.1, hS88.1.2⟩ (by decide)
       (fe2625TightBound_lt27 hUv7T) (fe2625TightBound_lt27 hP2kT) hAt9 rfl
       (by let pC := (CryptoRegionV2.word spBase 428 calW9).asSep
@@ -718,7 +471,7 @@ private theorem decompress_phase2 {env : MmioEnv 32} {st0 s : MmioState 32}
   let pPow := (CryptoRegionV2.word (spF + 612#32) 10 powW).asSep
   obtain ⟨s11, calW11, candW, hAt11, hCandMod, hCandT⟩ :=
     dc_mul (pUv7 ⋆ pP2k ⋆ pP250c ⋆ p128_7 ⋆ pU ⋆ pV7 ⋆ pV3 ⋆ pV ⋆ fr)
-      tr_dec_p2_13 chk_p2_13 0x600114ba#32 (spF + 532#32) (spF + 572#32) (spF + 612#32) c4
+      5 0x600114ba#32 (spF + 532#32) (spF + 572#32) (spF + 612#32) c4
       ⟨hSpAl, by omega⟩ hS532.1 ⟨hS572.1.1, hS572.1.2⟩ ⟨hS612.1.1, hS612.1.2⟩ (by decide)
       (fe2625TightBound_lt27 hUv3T) (fe2625TightBound_lt27 hPowT) hAt10 rfl
       (by let pC := (CryptoRegionV2.word spBase 428 calW10).asSep
@@ -731,7 +484,7 @@ private theorem decompress_phase2 {env : MmioEnv 32} {st0 s : MmioState 32}
   let pCand := (CryptoRegionV2.word (spF + 532#32) 10 candW).asSep
   obtain ⟨s12, calW12, cand2W, s88_12, s128_12, hAt12, hCand2Mod, hCand2T⟩ :=
     dc_sq_red (pUv3 ⋆ pPow ⋆ pUv7 ⋆ pU ⋆ pV7 ⋆ pV3 ⋆ pV ⋆ fr)
-      tr_dec_p2_14 tr_dec_p2_15 chk_p2_14 chk_p2_15 0x600114c6#32 0x600114d2#32
+      4 4 0x600114c6#32 0x600114d2#32
       (spF + 88#32) (spF + 532#32) (spF + 328#32) (spF + 88#32) c4 c4 ⟨hSpAl, by omega⟩
       ⟨hS328.1.1, hS328.1.2⟩ ⟨hS532.1.1, hS532.1.2⟩ ⟨hS88_20.1.1, hS88_20.1.2⟩
       (by decide) (by decide) (fe2625TightBound_lt27 hCandT) hAt11
@@ -748,7 +501,7 @@ private theorem decompress_phase2 {env : MmioEnv 32} {st0 s : MmioState 32}
   let p128_12 := (CryptoRegionV2.word (spF + 128#32) 10 s128_12).asSep
   obtain ⟨s13, calW13, chkW, hAt13, hChkMod, hChkT⟩ :=
     dc_mul (pCand ⋆ p88_12 ⋆ p128_12 ⋆ pPow ⋆ pUv7 ⋆ pU ⋆ pV7 ⋆ pV3 ⋆ fr)
-      tr_dec_p2_16 chk_p2_16 0x600114e0#32 (spF + 572#32) (spF + 412#32) (spF + 328#32) c4
+      5 0x600114e0#32 (spF + 572#32) (spF + 412#32) (spF + 328#32) c4
       ⟨hSpAl, by omega⟩ ⟨hS572.1.1, hS572.1.2⟩ hS412.1 ⟨hS328.1.1, hS328.1.2⟩ (by decide)
       hVBnd (fe2625TightBound_lt27 hCand2T) hAt12 rfl
       (by let pC := (CryptoRegionV2.word spBase 428 calW12).asSep
@@ -826,7 +579,7 @@ private theorem decompress_phase3a {env : MmioEnv 32} {st0 s : MmioState 32}
   let pI := (CryptoRegionV2.word 0x6001_6948#32 10 roIW).asSep
   -- 1. `s3 = ct_eq(check, u)`
   obtain ⟨s1, calW1, hAt1, hA0_1⟩ :=
-    dc_ct_eq (p88i ⋆ pCand ⋆ p612i ⋆ p652i ⋆ pI ⋆ fr) tr_dec_p3_1 chk_p3_1
+    dc_ct_eq (p88i ⋆ pCand ⋆ p612i ⋆ p652i ⋆ pI ⋆ fr) 4
       0x600114ec#32 (spF + 572#32) (spF + 372#32) c4 ⟨hSpAl, by omega⟩ hS572.1 hS372.1
       (by decide) hAt
       (by let pC := (CryptoRegionV2.word spBase 428 calW).asSep
@@ -841,7 +594,7 @@ private theorem decompress_phase3a {env : MmioEnv 32} {st0 s : MmioState 32}
   let c1 : CurveCal12 := { c4 with s3 := 0#32 + (if b3 then 1#32 else 0#32) }
   let c1' : CurveCal12 := { c4 with s3 := if b3 then 1#32 else 0#32 }
   obtain ⟨s2, calW2, hAt2r⟩ :=
-    dc_memcpy (pChk ⋆ p88i ⋆ pCand ⋆ p612i ⋆ pI ⋆ fr) tr_dec_p3_2 chk_p3_2
+    dc_memcpy (pChk ⋆ p88i ⋆ pCand ⋆ p612i ⋆ pI ⋆ fr) 6
       0x600114fe#32 (spF + 652#32) (spF + 372#32) c1 hSpAl (by omega)
       hS652.2.1 hS652.2.2 hS372.2.1 hS372.2.2 (by decide) hAt1 hB3Eq
       (by let pC := (CryptoRegionV2.word spBase 428 calW1).asSep
@@ -852,7 +605,7 @@ private theorem decompress_phase3a {env : MmioEnv 32} {st0 s : MmioState 32}
   -- 3. `neg(s652)` → `-u`
   let pUc := (CryptoRegionV2.word (spF + 652#32) 10 uW).asSep
   obtain ⟨s3, calW3, nuW, hAt3, hNuMod, _⟩ :=
-    dc_neg (pU ⋆ pChk ⋆ p88i ⋆ pCand ⋆ p612i ⋆ pI ⋆ fr) tr_dec_p3_3 chk_p3_3
+    dc_neg (pU ⋆ pChk ⋆ p88i ⋆ pCand ⋆ p612i ⋆ pI ⋆ fr) 3
       0x60011508#32 (spF + 652#32) c1' hSpAl (by omega) ⟨hS652.1.1, hS652.1.2⟩ hS652.2.2
       (by decide) (fe2625TightBound_lt27 hUT) hAt2 rfl
       (by let pC := (CryptoRegionV2.word spBase 428 calW2).asSep
@@ -863,7 +616,7 @@ private theorem decompress_phase3a {env : MmioEnv 32} {st0 s : MmioState 32}
   -- 4. `s4 = ct_eq(check, -u)`
   let pNu := (CryptoRegionV2.word (spF + 652#32) 10 nuW).asSep
   obtain ⟨s4, calW4, hAt4, hA0_4⟩ :=
-    dc_ct_eq (pU ⋆ p88i ⋆ pCand ⋆ p612i ⋆ pI ⋆ fr) tr_dec_p3_4 chk_p3_4
+    dc_ct_eq (pU ⋆ p88i ⋆ pCand ⋆ p612i ⋆ pI ⋆ fr) 4
       0x60011514#32 (spF + 572#32) (spF + 652#32) c1' ⟨hSpAl, by omega⟩ hS572.1
       ⟨hS652.1.1, hS652.1.2⟩ (by decide) hAt3
       (by let pC := (CryptoRegionV2.word spBase 428 calW3).asSep
@@ -878,7 +631,7 @@ private theorem decompress_phase3a {env : MmioEnv 32} {st0 s : MmioState 32}
   let c2 : CurveCal12 := { c1' with s4 := 0#32 + (if b4 then 1#32 else 0#32) }
   let c2' : CurveCal12 := { c1' with s4 := if b4 then 1#32 else 0#32 }
   obtain ⟨s5, calW5, nuW2, hAt5r, hNu2Mod, hNu2T⟩ :=
-    dc_neg (pChk ⋆ pNu ⋆ p88i ⋆ pCand ⋆ p612i ⋆ pI ⋆ fr) tr_dec_p3_5 chk_p3_5
+    dc_neg (pChk ⋆ pNu ⋆ p88i ⋆ pCand ⋆ p612i ⋆ pI ⋆ fr) 4
       0x60011520#32 (spF + 372#32) c2 hSpAl (by omega) hS372.1 hS372.2.2
       (by decide) (fe2625TightBound_lt27 hUT) hAt4 hB4Eq
       (by let pC := (CryptoRegionV2.word spBase 428 calW4).asSep
@@ -891,7 +644,7 @@ private theorem decompress_phase3a {env : MmioEnv 32} {st0 s : MmioState 32}
   let c3 : CurveCal12 := { c2' with s1 := 0x6001_6948#32 }
   let pNu2 := (CryptoRegionV2.word (spF + 372#32) 10 nuW2).asSep
   obtain ⟨s6, calW6, nuiW, hAt6, hNuiMod, _⟩ :=
-    dc_mul (pChk ⋆ pNu ⋆ pCand ⋆ p612i ⋆ fr) tr_dec_p3_6 chk_p3_6
+    dc_mul (pChk ⋆ pNu ⋆ pCand ⋆ p612i ⋆ fr) 7
       0x60011536#32 (spF + 88#32) (spF + 372#32) (0#32 + 0x6001_6948#32) c3
       ⟨hSpAl, by omega⟩ hS88.1 ⟨hS372.1.1, hS372.1.2⟩ roI_valid (by decide)
       (fe2625TightBound_lt27 hNu2T) (fe2625TightBound_lt27 rodata_sqrt_m1_tight) hAt5 rfl
@@ -904,7 +657,7 @@ private theorem decompress_phase3a {env : MmioEnv 32} {st0 s : MmioState 32}
   -- 7. `s0 = ct_eq(check, -u * i)`
   let pNui := (CryptoRegionV2.word (spF + 88#32) 10 nuiW).asSep
   obtain ⟨s7, calW7, hAt7, hA0_7⟩ :=
-    dc_ct_eq (pNu2 ⋆ pI ⋆ pNu ⋆ pCand ⋆ p612i ⋆ fr) tr_dec_p3_7 chk_p3_7
+    dc_ct_eq (pNu2 ⋆ pI ⋆ pNu ⋆ pCand ⋆ p612i ⋆ fr) 4
       0x60011542#32 (spF + 572#32) (spF + 88#32) c3 ⟨hSpAl, by omega⟩ hS572.1
       ⟨hS88.1.1, hS88.1.2⟩ (by decide) hAt6
       (by let pC := (CryptoRegionV2.word spBase 428 calW6).asSep
@@ -918,7 +671,7 @@ private theorem decompress_phase3a {env : MmioEnv 32} {st0 s : MmioState 32}
   -- 8. `s0 := a0`; `ci = i * cand` at `s612`
   let c4' : CurveCal12 := { c3 with s0 := 0#32 + (if b0 then 1#32 else 0#32) }
   obtain ⟨s8, calW8, ciW, hAt8r, hCiMod, hCiT⟩ :=
-    dc_mul (pChk ⋆ pNui ⋆ pNu2 ⋆ pNu ⋆ fr) tr_dec_p3_8 chk_p3_8
+    dc_mul (pChk ⋆ pNui ⋆ pNu2 ⋆ pNu ⋆ fr) 6
       0x60011552#32 (spF + 612#32) (0#32 + 0x6001_6948#32) (spF + 532#32) c4'
       ⟨hSpAl, by omega⟩ hS612.1 roI_valid hS532.1 (by decide)
       (fe2625TightBound_lt27 rodata_sqrt_m1_tight) (fe2625TightBound_lt27 hCandT) hAt7 hB0Eq
@@ -934,7 +687,7 @@ private theorem decompress_phase3a {env : MmioEnv 32} {st0 s : MmioState 32}
   let pCi := (CryptoRegionV2.word (spF + 612#32) 10 ciW).asSep
   let fr9 := pCi ⋆ pI ⋆ pCand ⋆ (pChk ⋆ pNui ⋆ pNu2 ⋆ pNu ⋆ fr)
   obtain ⟨s9, calW9, hAt9, hA0_9⟩ :=
-    dc_subtle_bb fr9 tr_dec_p3_9 chk_p3_9 0x60011562#32
+    dc_subtle_bb fr9 4 0x60011562#32
       (((if b0 then 1#32 else 0#32) ||| (if b4 then 1#32 else 0#32)) &&& 255#32) cMid
       ⟨hSpAl, by omega⟩ (by decide) hAt8
       (by let pC := (CryptoRegionV2.word spBase 428 calW8).asSep
@@ -945,7 +698,7 @@ private theorem decompress_phase3a {env : MmioEnv 32} {st0 s : MmioState 32}
     hA0_9.trans (choice_and255 (b4 || b0))
   -- 10. `ct_assign(s532, s612, b4 || b0)` → `r1W`
   obtain ⟨s10, calW10, hAt10⟩ :=
-    dc_ct_assign (pI ⋆ pChk ⋆ pNui ⋆ pNu2 ⋆ pNu ⋆ fr) tr_dec_p3_10 chk_p3_10
+    dc_ct_assign (pI ⋆ pChk ⋆ pNui ⋆ pNu2 ⋆ pNu ⋆ fr) 5
       0x60011572#32 (spF + 532#32) (spF + 612#32)
       ((if (b4 || b0) then 1#32 else 0#32) &&& 255#32) cMid
       ⟨hSpAl, by omega⟩ hS532.1 ⟨hS612.1.1, hS612.1.2⟩
@@ -1034,14 +787,14 @@ private theorem decompress_phase3b {env : MmioEnv 32} {st0 s : MmioState 32}
   let c5 : CurveCal12 := { cMid with s0 := 0#32 + (if bPar then 1#32 else 0#32) }
   let c5' : CurveCal12 := { cMid with s0 := if bPar then 1#32 else 0#32 }
   obtain ⟨s13, calW13, hAt13r⟩ :=
-    dc_memcpy frPass tr_dec_p3_13 chk_p3_13 0x6001159e#32 (spF + 88#32) (spF + 532#32) c5
+    dc_memcpy frPass 6 0x6001159e#32 (spF + 88#32) (spF + 532#32) c5
       hSpAl (by omega) hS88.2.1 hS88.2.2 hS532.2.1 hS532.2.2 (by decide) hAt12 hParEq
       rfl rfl rfl rfl
   have hAt13 := hAt13r.updCal (c2 := c5') (by dsimp only [c5, c5']; rw [BitVec.zero_add])
   -- 13. `neg(s88)` → `-r1`
   let pR1c := (CryptoRegionV2.word (spF + 88#32) 10 r1W).asSep
   obtain ⟨s14, calW14, nr1W, hAt14, hNr1Mod, hNr1T⟩ :=
-    dc_neg (pR1 ⋆ frPass) tr_dec_p3_14 chk_p3_14 0x600115a8#32 (spF + 88#32) c5'
+    dc_neg (pR1 ⋆ frPass) 3 0x600115a8#32 (spF + 88#32) c5'
       hSpAl (by omega) ⟨hS88.1.1, hS88.1.2⟩ hS88.2.2 (by decide) (fe2625TightBound_lt27 hR1T)
       hAt13 rfl
       (by let pC := (CryptoRegionV2.word spBase 428 calW13).asSep
@@ -1051,7 +804,7 @@ private theorem decompress_phase3b {env : MmioEnv 32} {st0 s : MmioState 32}
   -- 14. `ct_assign(s532, s88, bPar)` → `r2W`
   let pNr1 := (CryptoRegionV2.word (spF + 88#32) 10 nr1W).asSep
   obtain ⟨s15, calW15, hAt15⟩ :=
-    dc_ct_assign frPass tr_dec_p3_15 chk_p3_15 0x600115b8#32 (spF + 532#32) (spF + 88#32)
+    dc_ct_assign frPass 5 0x600115b8#32 (spF + 532#32) (spF + 88#32)
       ((if bPar then 1#32 else 0#32) &&& 255#32) c5' ⟨hSpAl, by omega⟩
       hS532.1 ⟨hS88.1.1, hS88.1.2⟩ (by cases bPar <;> simp) (by decide) hAt14 rfl
       (by let pC := (CryptoRegionV2.word spBase 428 calW14).asSep
@@ -1072,7 +825,7 @@ private theorem decompress_phase3b {env : MmioEnv 32} {st0 s : MmioState 32}
   let pR2 := (CryptoRegionV2.word (spF + 532#32) 10 r2W).asSep
   let fr16 := pR2 ⋆ pNr1 ⋆ frPass
   obtain ⟨s16, calW16, hAt16, hA0_16⟩ :=
-    dc_subtle_bb fr16 tr_dec_p3_16 chk_p3_16 0x600115c8#32
+    dc_subtle_bb fr16 4 0x600115c8#32
       ((cMid.s4 ||| cMid.s3) &&& 255#32) c5' ⟨hSpAl, by omega⟩ (by decide) hAt15
       (by let pC := (CryptoRegionV2.word spBase 428 calW15).asSep
           change pC ⋆ pR2 ⋆ pNr1 ⋆ frPass = pC ⋆ fr16; dsimp only [fr16]; ac_rfl)
@@ -1094,7 +847,7 @@ private theorem decompress_phase3b {env : MmioEnv 32} {st0 s : MmioState 32}
   let p328' := (CryptoRegionV2.word (spF + 328#32) 10 s328').asSep
   let p368' := (CryptoRegionV2.word (spF + 368#32) 1 s368').asSep
   obtain ⟨s19, calW19, hAt19⟩ :=
-    dc_memcpy (pR2_88 ⋆ p328' ⋆ p368' ⋆ pR2 ⋆ p8i ⋆ p48i ⋆ fr) tr_dec_p3_19 chk_p3_19
+    dc_memcpy (pR2_88 ⋆ p328' ⋆ p368' ⋆ pR2 ⋆ p8i ⋆ p48i ⋆ fr) 6
       0x60011602#32 (0#32 + (spF + 128#32)) (spF + 248#32) cEnd
       hSpAl (by omega) hS128.2.1 hS128.2.2 hS248.2.1 hS248.2.2 (by decide) hAt18 rfl
       (by let pC := (CryptoRegionV2.word spBase 428 calW18).asSep
@@ -1105,7 +858,7 @@ private theorem decompress_phase3b {env : MmioEnv 32} {st0 s : MmioState 32}
   -- 18. `memcpy(s8, s88, 40)` (`r2W → s8`)
   let pY128 := (CryptoRegionV2.word (spF + 128#32) 10 yW).asSep
   obtain ⟨s20, calW20, hAt20⟩ :=
-    dc_memcpy (pY128 ⋆ pY ⋆ p328' ⋆ p368' ⋆ pR2 ⋆ p48i ⋆ fr) tr_dec_p3_20 chk_p3_20
+    dc_memcpy (pY128 ⋆ pY ⋆ p328' ⋆ p368' ⋆ pR2 ⋆ p48i ⋆ fr) 5
       0x60011612#32 (spF + 8#32) (spF + 88#32) cEnd
       hSpAl (by omega) hS8.2.1 hS8.2.2 hS88.2.1 hS88.2.2 (by decide) hAt19 rfl
       (by let pC := (CryptoRegionV2.word spBase 428 calW19).asSep
@@ -1115,7 +868,7 @@ private theorem decompress_phase3b {env : MmioEnv 32} {st0 s : MmioState 32}
   -- 19. `memcpy(s48, s128, 40)` (`Y → s48`)
   let pR2_8 := (CryptoRegionV2.word (spF + 8#32) 10 r2W).asSep
   obtain ⟨s21, calW21, hAt21⟩ :=
-    dc_memcpy (pR2_8 ⋆ pR2_88 ⋆ pY ⋆ p328' ⋆ p368' ⋆ pR2 ⋆ fr) tr_dec_p3_21 chk_p3_21
+    dc_memcpy (pR2_8 ⋆ pR2_88 ⋆ pY ⋆ p328' ⋆ p368' ⋆ pR2 ⋆ fr) 5
       0x60011622#32 (spF + 48#32) (0#32 + (spF + 128#32)) cEnd
       hSpAl (by omega) hS48.2.1 hS48.2.2 hS128.2.1 hS128.2.2 (by decide) hAt20 rfl
       (by let pC := (CryptoRegionV2.word spBase 428 calW20).asSep
@@ -1189,7 +942,7 @@ private theorem decompress_phase4_valid {env : MmioEnv 32} {st0 s : MmioState 32
   -- 1. `sign = pk31 >>> 7` via `subtle_bb`
   let fr1 := pR2_8 ⋆ pY48 ⋆ p88i ⋆ p128i ⋆ p168i ⋆ p208i ⋆ pOne ⋆ pExt0 ⋆ fr
   obtain ⟨s1, calW1, hAt1, hSignA0⟩ :=
-    dc_subtle_bb (x := if bSign then 1#32 else 0#32) fr1 tr_dec_p4_1 chk_p4_1 0x60011630#32
+    dc_subtle_bb (x := if bSign then 1#32 else 0#32) fr1 3 0x60011630#32
       (cCur.s5.ushiftRight 7) cCur ⟨hSpAl, by omega⟩ (by decide) hAt
       (by let pC := (CryptoRegionV2.word spBase 428 calW).asSep
           change pC ⋆ pR2_8 ⋆ pY48 ⋆ p88i ⋆ p128i ⋆ p168i ⋆ p208i ⋆ pOne ⋆ pExt0 ⋆ fr = pC ⋆ fr1
@@ -1202,7 +955,7 @@ private theorem decompress_phase4_valid {env : MmioEnv 32} {st0 s : MmioState 32
   let c2 : CurveCal12 := { cCur with s0 := 0#32 + (if bSign then 1#32 else 0#32) }
   let fr2 := pY48 ⋆ p128i ⋆ p168i ⋆ p208i ⋆ pOne ⋆ pExt0 ⋆ fr
   obtain ⟨s2, calW2, hAt2r⟩ :=
-    dc_memcpy fr2 tr_dec_p4_2 chk_p4_2 0x60011642#32 (spF + 88#32) (spF + 8#32) c2
+    dc_memcpy fr2 6 0x60011642#32 (spF + 88#32) (spF + 8#32) c2
       hSpAl (by omega) hS88.2.1 hS88.2.2 hS8.2.1 hS8.2.2 (by decide) hAt1 hSignEq
       (by let pC := (CryptoRegionV2.word spBase 428 calW1).asSep
           change pC ⋆ fr1 = pC ⋆ p88i ⋆ pR2_8 ⋆ fr2; dsimp only [fr1, fr2]; ac_rfl)
@@ -1211,7 +964,7 @@ private theorem decompress_phase4_valid {env : MmioEnv 32} {st0 s : MmioState 32
   -- 3. `neg(s88)` → `-r2`
   let pR2_88 := (CryptoRegionV2.word (spF + 88#32) 10 r2W).asSep
   obtain ⟨s3, calW3, nr2W, hAt3, hNr2Mod, hNr2T⟩ :=
-    dc_neg (pR2_8 ⋆ fr2) tr_dec_p4_3 chk_p4_3 0x6001164c#32 (spF + 88#32) cOut
+    dc_neg (pR2_8 ⋆ fr2) 3 0x6001164c#32 (spF + 88#32) cOut
       hSpAl (by omega) ⟨hS88.1.1, hS88.1.2⟩ hS88.2.2 (by decide) (fe2625TightBound_lt27 hR2T)
       hAt2 rfl
       (by let pC := (CryptoRegionV2.word spBase 428 calW2).asSep
@@ -1220,7 +973,7 @@ private theorem decompress_phase4_valid {env : MmioEnv 32} {st0 s : MmioState 32
   -- 4. `ct_assign(s8, s88, sign)` → `xW`
   let pNr2 := (CryptoRegionV2.word (spF + 88#32) 10 nr2W).asSep
   obtain ⟨s4, calW4, hAt4⟩ :=
-    dc_ct_assign fr2 tr_dec_p4_4 chk_p4_4 0x6001165c#32 (spF + 8#32) (spF + 88#32)
+    dc_ct_assign fr2 5 0x6001165c#32 (spF + 8#32) (spF + 88#32)
       ((if bSign then 1#32 else 0#32) &&& 255#32) cOut ⟨hSpAl, by omega⟩ hS8.1
       ⟨hS88.1.1, hS88.1.2⟩ (by cases bSign <;> simp) (by decide) hAt3 rfl
       (by let pC := (CryptoRegionV2.word spBase 428 calW3).asSep
@@ -1240,7 +993,7 @@ private theorem decompress_phase4_valid {env : MmioEnv 32} {st0 s : MmioState 32
   -- 5. `memcpy(s88, s8, 40)` (`xW → s88`)
   let pX8 := (CryptoRegionV2.word (spF + 8#32) 10 xW).asSep
   obtain ⟨s5, calW5, hAt5⟩ :=
-    dc_memcpy fr2 tr_dec_p4_5 chk_p4_5 0x6001166c#32 (spF + 88#32) (spF + 8#32) cOut
+    dc_memcpy fr2 5 0x6001166c#32 (spF + 88#32) (spF + 8#32) cOut
       hSpAl (by omega) hS88.2.1 hS88.2.2 hS8.2.1 hS8.2.2 (by decide) hAt4 rfl
       (by let pC := (CryptoRegionV2.word spBase 428 calW4).asSep
           change pC ⋆ pX8 ⋆ pNr2 ⋆ fr2 = pC ⋆ pNr2 ⋆ pX8 ⋆ fr2; ac_rfl)
@@ -1249,7 +1002,7 @@ private theorem decompress_phase4_valid {env : MmioEnv 32} {st0 s : MmioState 32
   let pX88 := (CryptoRegionV2.word (spF + 88#32) 10 xW).asSep
   let fr6 := pX88 ⋆ p128i ⋆ p168i ⋆ pOne ⋆ pExt0 ⋆ fr
   obtain ⟨s6, calW6, tW, hAt6, hTMod, hTT⟩ :=
-    dc_mul fr6 tr_dec_p4_6 chk_p4_6 0x6001167a#32 (spF + 208#32) (spF + 8#32) (spF + 48#32) cOut
+    dc_mul fr6 5 0x6001167a#32 (spF + 208#32) (spF + 8#32) (spF + 48#32) cOut
       ⟨hSpAl, by omega⟩ hS208.1 ⟨hS8.1.1, hS8.1.2⟩ hS48.1 (by decide)
       (fe2625TightBound_lt27 hXT) (fe2625TightBound_lt27 hYT) hAt5 rfl
       (by let pC := (CryptoRegionV2.word spBase 428 calW5).asSep
@@ -1261,7 +1014,7 @@ private theorem decompress_phase4_valid {env : MmioEnv 32} {st0 s : MmioState 32
   let pT208 := (CryptoRegionV2.word (spF + 208#32) 10 tW).asSep
   let fr7 := pT208 ⋆ pX8 ⋆ pX88 ⋆ p168i ⋆ pOne ⋆ pExt0 ⋆ fr
   obtain ⟨s7, calW7, hAt7⟩ :=
-    dc_memcpy fr7 tr_dec_p4_7 chk_p4_7 0x6001168a#32 (spF + 128#32) (spF + 48#32) cOut
+    dc_memcpy fr7 5 0x6001168a#32 (spF + 128#32) (spF + 48#32) cOut
       hSpAl (by omega) hS128.2.1 hS128.2.2 hS48.2.1 hS48.2.2 (by decide) hAt6 rfl
       (by let pC := (CryptoRegionV2.word spBase 428 calW6).asSep
           change pC ⋆ pT208 ⋆ pX8 ⋆ pY48 ⋆ fr6 = pC ⋆ p128i ⋆ pY48 ⋆ fr7
@@ -1271,7 +1024,7 @@ private theorem decompress_phase4_valid {env : MmioEnv 32} {st0 s : MmioState 32
   let pY128 := (CryptoRegionV2.word (spF + 128#32) 10 yW).asSep
   let fr8 := pY128 ⋆ pY48 ⋆ pT208 ⋆ pX8 ⋆ pX88 ⋆ pExt0 ⋆ fr
   obtain ⟨s8, calW8, hAt8⟩ :=
-    dc_memcpy fr8 tr_dec_p4_8 chk_p4_8 0x600116a0#32 (spF + 168#32) 0x6001_6830#32 cOut
+    dc_memcpy fr8 6 0x600116a0#32 (spF + 168#32) 0x6001_6830#32 cOut
       hSpAl (by omega) hS168.2.1 hS168.2.2 (by decide) (by decide) (by decide) hAt7 rfl
       (by let pC := (CryptoRegionV2.word spBase 428 calW7).asSep
           change pC ⋆ pY128 ⋆ pY48 ⋆ fr7 = pC ⋆ p168i ⋆ pOne ⋆ fr8
@@ -1295,7 +1048,7 @@ private theorem decompress_phase4_valid {env : MmioEnv 32} {st0 s : MmioState 32
         show spF + 88#32 + 80#32 = spF + 168#32 by rw [BitVec.add_assoc]; rfl,
         show spF + 88#32 + 120#32 = spF + 208#32 by rw [BitVec.add_assoc]; rfl]
   obtain ⟨s9, calW9, hAt9⟩ :=
-    dc_memcpy40 fr9 tr_dec_p4_9 chk_p4_9 0x600116b2#32 (cOut.s2 + 4#32) (spF + 88#32) cOut
+    dc_memcpy40 fr9 5 0x600116b2#32 (cOut.s2 + 4#32) (spF + 88#32) cOut
       hSpAl (by omega) hOut4Al hOut4Wrap hS88_40.2.1 hS88_40.2.2 (by decide) hAt8
       (by let pC := (CryptoRegionV2.word spBase 428 calW8).asSep
           rw [hExtSUnf, ← hGExt0]
@@ -1304,7 +1057,7 @@ private theorem decompress_phase4_valid {env : MmioEnv 32} {st0 s : MmioState 32
       (by dsimp only [cOut]; rw [hS2]) rfl rfl
   -- 10. `tr_dec_epi_t` (`a0 = 1#32`, `pc = 0x600116b8`)
   obtain ⟨s10, _, hAt10, hR10, hO10⟩ :=
-    aluStep_curveAt tr_dec_epi_t chk_epi_t (fun r => (r.get .a0).eval)
+    dcAluRun_curveAt 2 (fun r => (r.get .a0).eval)
       0x600116b8#32 spF cOut 1#32 hAt9 rfl
   have hExtOutSep : (CryptoRegionV2.word (outPtr + 4#32) 40 extOutW).asSep =
       ExtPointRegion (outPtr + 4#32) xW yW roOneW tW := by
@@ -1365,7 +1118,7 @@ private theorem decompress_epilogue {env : MmioEnv 32} {st0 s : MmioState 32}
     · exact ⟨by simp, (congrArg CurveCal12.s10 hCal).trans hS10, trivial⟩
     · exact ⟨by simp, (congrArg CurveCal12.s11 hCal).trans hS11, trivial⟩
   obtain ⟨cs1, s1, hT1, hB1, hL1, hPc1, hR1, hM1⟩ :=
-    run_mc_exact env tr_dec_epi chk_epi hPc hAg0 (cryptoMemV2_mk2_matches hVTag hV692 hMem)
+    dcRunMcExact env 13 hPc hAg0 (cryptoMemV2_mk2_matches hVTag hV692 hMem)
       0x600116ec#32 m1 rfl
   have hEq1 := Option.some.inj hT1
   have hRa1 : s1.mach.data.regs.get .ra = ra := evAg hR1 .ra (by rw [← hEq1]; try rfl)
@@ -1979,7 +1732,7 @@ public theorem bao1xBoot0_decompress_correct (env : MmioEnv 32)
         by rw [hRBr]; exact hAtP3.2.2.2.1, by rw [hRBr]; exact hAtP3.2.2.2.2.1,
         by rw [hDBr]; exact hAtP3.2.2.2.2.2⟩
     obtain ⟨sE0, _, hAtE0, hRE0, hOE0⟩ :=
-      aluStep_curveAt tr_dec_epi_f chk_epi_f (fun r => (r.get .a0).eval)
+      dcAluRun_curveAt 1 (fun r => (r.get .a0).eval)
         0x600116b8#32 spF c3 0#32 hAtBr rfl
     let bFrm0 := pP2 ⋆ bXY0 ⋆ p168 ⋆ p208 ⋆ bMid3
     let frEpi := pC3 ⋆ bFrm0 ⋆ pExt0 ⋆ bRoOut

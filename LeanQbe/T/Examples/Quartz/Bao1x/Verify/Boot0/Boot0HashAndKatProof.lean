@@ -23,7 +23,7 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0
 
 open Kraken.RISCV
 
-public section
+noncomputable section
 
 /-! ## 1. Universal Log-Extension Framing & Affine Symbolic Executor for `init_hash` -/
 
@@ -33,7 +33,7 @@ theorem boot0Step_mmioLogExtends {env : MmioEnv 32} {s s' : MmioState 32}
   MmioByteStep.log_extends h
 
 /-- Every `Boot0Steps` trace extends `mmioLog` monotonically. -/
-theorem boot0Steps_mmioLogExtends {env : MmioEnv 32} {n : Nat} {s s' : MmioState 32}
+public theorem boot0Steps_mmioLogExtends {env : MmioEnv 32} {n : Nat} {s s' : MmioState 32}
     (h : Boot0Steps env n s s') : MmioLogExtends s.mmioLog s'.mmioLog :=
   MmioByteSteps.log_extends h
 
@@ -64,7 +64,8 @@ private theorem aVal_eval_shift4 (j : Nat) (v : AVal) :
   | const c => rfl
   | romWord ro => rfl
   | plusIdx b =>
-    simp only [AVal.shift4, AVal.eval, Option.some.injEq]
+    delta AVal.shift4 AVal.eval
+    simp only [Option.some.injEq]
     rw [BitVec.add_assoc, ← BitVec.ofNat_add]
     congr 2; omega
 
@@ -106,29 +107,29 @@ private theorem aValEqDec_sound {limit j : Nat} (hj : j < limit) {v1 v2 : AVal} 
     omega
   cases v1 with
   | unknown => cases h1
-  | romWord _ => unfold aValEqDec at hDec; cases v2 <;> cases hDec
+  | romWord _ => delta aValEqDec at hDec; cases v2 <;> cases hDec
   | const a =>
     cases v2 with
     | const c =>
-      simp only [AVal.eval, Option.some.injEq] at h1 h2
-      simp only [aValEqDec, Option.some.injEq] at hDec
+      delta AVal.eval at h1 h2; simp only [Option.some.injEq] at h1 h2
+      delta aValEqDec at hDec; simp only [Option.some.injEq] at hDec
       rw [← h1, ← h2, hDec]
     | plusIdx c =>
-      simp only [AVal.eval, Option.some.injEq] at h1 h2
-      unfold aValEqDec at hDec; dsimp only at hDec; split at hDec
+      delta AVal.eval at h1 h2; simp only [Option.some.injEq] at h1 h2
+      delta aValEqDec at hDec; dsimp only at hDec; split at hDec
       · rename_i hC; injection hDec with hb; subst hb; rw [← h1, ← h2]
         exact beq_false_of_ne (Ne.symm (hNe c a hC.1 hC.2))
       · cases hDec
-    | unknown | romWord _ => unfold aValEqDec at hDec; cases hDec
+    | unknown | romWord _ => delta aValEqDec at hDec; cases hDec
   | plusIdx a =>
     cases v2 with
     | const c =>
-      simp only [AVal.eval, Option.some.injEq] at h1 h2
-      unfold aValEqDec at hDec; dsimp only at hDec; split at hDec
+      delta AVal.eval at h1 h2; simp only [Option.some.injEq] at h1 h2
+      delta aValEqDec at hDec; dsimp only at hDec; split at hDec
       · rename_i hC; injection hDec with hb; subst hb; rw [← h1, ← h2]
         exact beq_false_of_ne (hNe a c hC.1 hC.2)
       · cases hDec
-    | unknown | plusIdx _ | romWord _ => unfold aValEqDec at hDec; cases hDec
+    | unknown | plusIdx _ | romWord _ => delta aValEqDec at hDec; cases hDec
 
 /-- Functional register map for `AffineSym` (only runs ~50 steps/table, O(1) proofs!). -/
 abbrev ARegs := Reg → AVal
@@ -298,13 +299,13 @@ private theorem isAligned32_of_mod4 {a : BitVec 32} (h : a.toNat % 4 = 0) :
   change (a.toNat >>> 0) % 4 = 0
   simpa using h
 
-theorem bv32_bne_true {a b : BitVec 32} (h : a ≠ b) : (a != b) = true := by
+public theorem bv32_bne_true {a b : BitVec 32} (h : a ≠ b) : (a != b) = true := by
   unfold bne; rw [beq_false_of_ne h]; rfl
 
 theorem bv32_bne_false (a : BitVec 32) : (a != a) = false := by
   unfold bne; rw [beq_self_eq_true]; rfl
 
-theorem bv32_sub_ne_zero {a b : BitVec 32} (h : a ≠ b) : a - b ≠ 0#32 := by
+public theorem bv32_sub_ne_zero {a b : BitVec 32} (h : a ≠ b) : a - b ≠ 0#32 := by
   intro hs; apply h
   have := congrArg (· + b) hs
   simpa [BitVec.sub_add_cancel] using this
@@ -692,14 +693,16 @@ private theorem affineSymStep_sound (env : MmioEnv 32) {sp : BitVec 32} {j : Nat
           · rw [hR']
             refine ARegs.set_agrees hMatch.2.2.1 rd _ _ (fun x hx => ?_)
             cases h1 : sym.regs.get rs1 with
-            | unknown | romWord _ => simp [AVal.addConst, h1, AVal.eval] at hx
+            | unknown | romWord _ => rw [h1] at hx; cases hx
             | const a =>
               have hr := hMatch.2.2.1 rs1 a (by rw [h1]; rfl)
-              simp only [AVal.addConst, h1, AVal.eval, Option.some.injEq] at hx
+              rw [h1] at hx; delta AVal.addConst AVal.eval at hx
+              simp only [Option.some.injEq] at hx
               rw [← hx, hr]
             | plusIdx a =>
               have hr := hMatch.2.2.1 rs1 (a + BitVec.ofNat 32 (4 * j)) (by rw [h1]; rfl)
-              simp only [AVal.addConst, h1, AVal.eval, Option.some.injEq] at hx
+              rw [h1] at hx; delta AVal.addConst AVal.eval at hx
+              simp only [Option.some.injEq] at hx
               rw [← hx, hr, BitVec.add_assoc, BitVec.add_comm (i.toBitVec.setWidth 32),
                   ← BitVec.add_assoc]
         · simp only [hsp, ↓reduceIte] at hStep; cases hStep
@@ -719,27 +722,30 @@ private theorem affineSymStep_sound (env : MmioEnv 32) {sp : BitVec 32} {j : Nat
         · rw [hR']
           refine ARegs.set_agrees hMatch.2.2.1 rd _ _ (fun x hx => ?_)
           cases h1 : sym.regs.get rs1 with
-          | unknown | romWord _ => simp [AVal.add, h1, AVal.eval] at hx
+          | unknown | romWord _ => rw [h1] at hx; cases hx
           | const a =>
             cases h2 : sym.regs.get rs2 with
-            | unknown | romWord _ => simp [AVal.add, h1, h2, AVal.eval] at hx
+            | unknown | romWord _ => rw [h1, h2] at hx; cases hx
             | const b =>
               have hr1 := hMatch.2.2.1 rs1 a (by rw [h1]; rfl)
               have hr2 := hMatch.2.2.1 rs2 b (by rw [h2]; rfl)
-              simp only [AVal.add, h1, h2, AVal.eval, Option.some.injEq] at hx
+              rw [h1, h2] at hx; delta AVal.add AVal.eval at hx
+              simp only [Option.some.injEq] at hx
               rw [← hx, hr1, hr2]
             | plusIdx b =>
               have hr1 := hMatch.2.2.1 rs1 a (by rw [h1]; rfl)
               have hr2 := hMatch.2.2.1 rs2 (b + BitVec.ofNat 32 (4 * j)) (by rw [h2]; rfl)
-              simp only [AVal.add, h1, h2, AVal.eval, Option.some.injEq] at hx
+              rw [h1, h2] at hx; delta AVal.add AVal.eval at hx
+              simp only [Option.some.injEq] at hx
               rw [← hx, hr1, hr2, BitVec.add_assoc]
           | plusIdx a =>
             cases h2 : sym.regs.get rs2 with
-            | unknown | romWord _ | plusIdx _ => simp [AVal.add, h1, h2, AVal.eval] at hx
+            | unknown | romWord _ | plusIdx _ => rw [h1, h2] at hx; cases hx
             | const b =>
               have hr1 := hMatch.2.2.1 rs1 (a + BitVec.ofNat 32 (4 * j)) (by rw [h1]; rfl)
               have hr2 := hMatch.2.2.1 rs2 b (by rw [h2]; rfl)
-              simp only [AVal.add, h1, h2, AVal.eval, Option.some.injEq] at hx
+              rw [h1, h2] at hx; delta AVal.add AVal.eval at hx
+              simp only [Option.some.injEq] at hx
               rw [← hx, hr1, hr2, BitVec.add_assoc, BitVec.add_comm _ (BitVec.ofNat 32 (4 * j)),
                   ← BitVec.add_assoc]
       · simp only [hsp, ↓reduceIte] at hStep; cases hStep
@@ -776,7 +782,11 @@ private theorem affineSymStep_sound (env : MmioEnv 32) {sp : BitVec 32} {j : Nat
           have hEv12 : ∃ x1 x2, (sym.regs.get r1).eval j = some x1 ∧
               (sym.regs.get r2).eval j = some x2 := by
             cases h1 : sym.regs.get r1 <;> cases h2 : sym.regs.get r2 <;>
-              simp [aValEqDec, h1, h2] at hCmp <;> exact ⟨_, _, rfl, rfl⟩
+              (rw [h1, h2] at hCmp; delta aValEqDec at hCmp; dsimp only at hCmp;
+               first
+               | exact ⟨_, _, rfl, rfl⟩
+               | cases hCmp
+               | (split at hCmp <;> first | exact ⟨_, _, rfl, rfl⟩ | cases hCmp))
           obtain ⟨x1, x2, hx1, hx2⟩ := hEv12
           have hC := aValEqDec_sound hj hCmp hx1 hx2
           have hr1 := hMatch.2.2.1 r1 x1 hx1; have hr2 := hMatch.2.2.1 r2 x2 hx2
@@ -817,7 +827,11 @@ private theorem affineSymStep_sound (env : MmioEnv 32) {sp : BitVec 32} {j : Nat
           have hEv12 : ∃ x1 x2, (sym.regs.get r1).eval j = some x1 ∧
               (sym.regs.get r2).eval j = some x2 := by
             cases h1 : sym.regs.get r1 <;> cases h2 : sym.regs.get r2 <;>
-              simp [aValEqDec, h1, h2] at hCmp <;> exact ⟨_, _, rfl, rfl⟩
+              (rw [h1, h2] at hCmp; delta aValEqDec at hCmp; dsimp only at hCmp;
+               first
+               | exact ⟨_, _, rfl, rfl⟩
+               | cases hCmp
+               | (split at hCmp <;> first | exact ⟨_, _, rfl, rfl⟩ | cases hCmp))
           obtain ⟨x1, x2, hx1, hx2⟩ := hEv12
           have hC := aValEqDec_sound hj hCmp hx1 hx2
           have hr1 := hMatch.2.2.1 r1 x1 hx1; have hr2 := hMatch.2.2.1 r2 x2 hx2
@@ -885,7 +899,8 @@ private theorem affineSymSteps_sound (env : MmioEnv 32) {sp : BitVec 32} {j : Na
     exact ⟨rfl, st, .refl (cfg := bao1xCfg) st, hLayout, hSram, IrqCsrsEq.refl _, hMatch,
       MmioLogExtends.refl _, hEm⟩
   | n + 1, sym, sym', st, hj, hSpAl, hSpanSp, hLayout, hSram, hMatch, hEm, hSteps => by
-    unfold affineSymSteps at hSteps
+    change (match affineSymStep sym with
+      | none => none | some sym1 => affineSymSteps n sym1) = some sym' at hSteps
     cases h1 : affineSymStep sym with
     | none => rw [h1] at hSteps; cases hSteps
     | some sym1 =>
@@ -1412,7 +1427,7 @@ private theorem combohash_poll_dec :
   decide
 
 /-- Hardware liveness for `COMBOHASH.SFR_FR.MFSM_DONE` (bit 0 = 1) during `init_hash` poll. -/
-@[expose] def CombohashDoneLiveness (env : MmioEnv 32) : Prop :=
+@[expose] public def CombohashDoneLiveness (env : MmioEnv 32) : Prop :=
   ∀ t : Nat, ∃ k : Nat,
     env.mmioRead (t + 3 * k) (HW_COMBOHASH_BASE + 0x00c#32) 32 &&& 1#32 = 1#32
 
@@ -1557,7 +1572,7 @@ private theorem checkPlans_chain_sound (env : MmioEnv 32) {sp : BitVec 32}
 
 /-- Part A of Theorem 8: Complete machine-code verification of `init_hash`
 (`0x6000_3b16..0x6000_3eb4`) establishing **`HashEngineInit`**! -/
-theorem bao1xBoot0_init_hash (env : MmioEnv 32) (st0 : MmioState 32)
+public theorem bao1xBoot0_init_hash (env : MmioEnv 32) (st0 : MmioState 32)
     (hLive : CombohashDoneLiveness env)
     (hPc0 : st0.mach.pc = pc64 0x6000_3b16#32)
     (hSpAl : (st0.mach.data.regs.get .sp).toNat % 4 = 0)

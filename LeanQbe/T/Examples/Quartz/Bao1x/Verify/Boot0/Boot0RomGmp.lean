@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Header
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0WordTree4
 
 /-!
 # Shared Pure-GMP Radix-Tree & ROM-Scanning Kit for `bao1x-boot0.img`
@@ -13,8 +14,8 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Header
 Strictly `<= std3`, zero-`sorry`, zero-`native_decide`, zero-`bv_decide` pure-GMP (`+`, `*`,
 `/`, `%`) lookup and single-pass ROM-scanning automation shared across all `Boot0` proof modules:
 
-1. **Parametric `RadixTree4 (α : Type)`:** unifies `ChunkTree4` and `WordTree4` with pure-GMP
-   `getFast` (`/` & `%`) and bitwise-equivalence theorem `getFast_eq`.
+1. **Canonical `Tree4 (α : Type)` (`Boot0WordTree4`):** shared 4-way radix tree (`Tree4.getMsb`,
+   `Tree4.get`, `Tree4.set`, `WordTree4`).
 2. **Line-Width-Safe Chunk Packing (`mkChunk1024`):** packs four 256-bit (`64`-hex-char) words
    into a 1024-bit (`128`-byte) little-endian chunk without `> 100`-char source lines.
 3. **Pure-GMP `boot0ChunkTree` Readers:** `getChunkFast` + `getChunkFast_eq`,
@@ -32,64 +33,12 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0
 
 @[expose] public section
 
-/-! ## 1. Parametric 4-Way Radix Tree (`RadixTree4`) & `mkChunk1024` -/
-
-/-- Parametric 4-way radix tree for O(depth) kernel lookup without pattern-match blowup. -/
-inductive RadixTree4 (α : Type) where
-  | empty
-  | leaf (val : α)
-  | node4 (c0 c1 c2 c3 : RadixTree4 α)
-  deriving Repr, DecidableEq
-
-/-- Pure-GMP (`/` & `%`) lookup in a `RadixTree4 α` of depth `d` with default `zero`. -/
-def RadixTree4.getFast {α : Type} (zero : α) : Nat → RadixTree4 α → Nat → α
-  | _, .empty, _ => zero
-  | _, .leaf v, _ => v
-  | 0, .node4 c0 _ _ _, _ => RadixTree4.getFast zero 0 c0 0
-  | d + 1, .node4 c0 c1 c2 c3, idx =>
-    let q := (idx / 4 ^ d) % 4
-    if q == 0 then RadixTree4.getFast zero d c0 idx
-    else if q == 1 then RadixTree4.getFast zero d c1 idx
-    else if q == 2 then RadixTree4.getFast zero d c2 idx
-    else RadixTree4.getFast zero d c3 idx
-
-/-- Bitwise (`>>>` & `&&&`) lookup in a `RadixTree4 α` (matching `ChunkTree4.get`). -/
-def RadixTree4.getBit {α : Type} (zero : α) : Nat → RadixTree4 α → Nat → α
-  | _, .empty, _ => zero
-  | _, .leaf v, _ => v
-  | 0, .node4 c0 _ _ _, _ => RadixTree4.getBit zero 0 c0 0
-  | d + 1, .node4 c0 c1 c2 c3, idx =>
-    let q := (idx >>> (2 * d)) &&& 3
-    if q == 0 then RadixTree4.getBit zero d c0 idx
-    else if q == 1 then RadixTree4.getBit zero d c1 idx
-    else if q == 2 then RadixTree4.getBit zero d c2 idx
-    else RadixTree4.getBit zero d c3 idx
+/-! ## 1. Pure-GMP Quadrant Equivalence & `mkChunk1024` -/
 
 private theorem radix_quad_eq (d idx : Nat) :
     (idx / 4 ^ d) % 4 = (idx >>> (2 * d)) &&& 3 := by
   rw [Nat.shiftRight_eq_div_pow, show (3 : Nat) = 2 ^ 2 - 1 by rfl,
     Nat.and_two_pow_sub_one_eq_mod, show 2 ^ (2 * d) = 4 ^ d by rw [Nat.pow_mul]]
-
-/-- Pure-GMP `RadixTree4.getFast` agrees identically with bitwise `RadixTree4.getBit`. -/
-theorem RadixTree4.getFast_eq {α : Type} (zero : α) :
-    ∀ (d : Nat) (t : RadixTree4 α) (idx : Nat), t.getFast zero d idx = t.getBit zero d idx
-  | _, .empty, _ => rfl
-  | _, .leaf _, _ => rfl
-  | 0, .node4 c0 _ _ _, _ => RadixTree4.getFast_eq zero 0 c0 0
-  | d + 1, .node4 c0 c1 c2 c3, idx => by
-    unfold RadixTree4.getFast RadixTree4.getBit; dsimp only; rw [radix_quad_eq d idx]
-    split
-    · exact RadixTree4.getFast_eq zero d c0 idx
-    · split
-      · exact RadixTree4.getFast_eq zero d c1 idx
-      · split <;> exact RadixTree4.getFast_eq zero d _ idx
-
-/-- Embed `ChunkTree4` into `RadixTree4 Nat`. -/
-def ChunkTree4.toRadixTree4 : ChunkTree4 → RadixTree4 Nat
-  | .zero => .empty
-  | .leaf v => .leaf v
-  | .node4 c0 c1 c2 c3 =>
-    .node4 c0.toRadixTree4 c1.toRadixTree4 c2.toRadixTree4 c3.toRadixTree4
 
 /-- Precomputed `2 ^ 240` (fits within `<= 100` source columns). -/
 abbrev pow2_240 : Nat := 0x1000000000000000000000000000000000000000000000000000000000000
@@ -144,21 +93,6 @@ theorem getChunkFast_eq :
     · split
       · exact getChunkFast_eq d c1 idx
       · split <;> exact getChunkFast_eq d _ idx
-
-theorem ChunkTree4.toRadixTree4_getFast :
-    ∀ (d : Nat) (t : ChunkTree4) (idx : Nat),
-      t.toRadixTree4.getFast 0 d idx = ChunkTree4.get d t idx
-  | _, .zero, _ => rfl
-  | _, .leaf _, _ => rfl
-  | 0, .node4 c0 _ _ _, _ => ChunkTree4.toRadixTree4_getFast 0 c0 0
-  | d + 1, .node4 c0 c1 c2 c3, idx => by
-    unfold ChunkTree4.toRadixTree4 RadixTree4.getFast ChunkTree4.get
-    dsimp only; rw [radix_quad_eq d idx]
-    split
-    · exact ChunkTree4.toRadixTree4_getFast d c0 idx
-    · split
-      · exact ChunkTree4.toRadixTree4_getFast d c1 idx
-      · split <;> exact ChunkTree4.toRadixTree4_getFast d _ idx
 
 /-- Pure-GMP lookup of 128-byte chunk `cIdx` in `boot0ChunkTree`. -/
 def boot0ChunkAt (cIdx : Nat) : Nat :=
@@ -467,9 +401,6 @@ theorem scanBoot0EvenSlots_sound (P : Nat → Nat → Bool) (lo hi : Nat)
 
 /-! ## 5. Axiom Hygiene Audit (`<= std3`) -/
 
-/-- info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.RadixTree4.getFast_eq' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RadixTree4.getFast_eq
 /-- info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.getChunkFast_eq' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms getChunkFast_eq

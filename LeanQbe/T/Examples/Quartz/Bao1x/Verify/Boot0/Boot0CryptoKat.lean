@@ -291,19 +291,21 @@ private theorem sha512Rounds_eq_fn (W : List Sha512.Spec.Word64)
     rw [hOne, sha512Rounds_eq_fn W Wfn Afn Efn hW hStep n (t + 1) (by omega),
         show t + 1 + n = t + (n + 1) by omega]
 
-private abbrev w4 (a b c d : Sha512.Spec.Word64) : RadixTree4 Sha512.Spec.Word64 :=
-  .node4 (.leaf a) (.leaf b) (.leaf c) (.leaf d)
+private abbrev w4 (a b c d : Sha512.Spec.Word64) : Tree4 Sha512.Spec.Word64 :=
+  .node (.leaf a) (.leaf b) (.leaf c) (.leaf d)
 
-private def katWTree : RadixTree4 Sha512.Spec.Word64 :=
-  (.node4
-    (.node4
-      (.node4
+private abbrev z64 : Tree4 Sha512.Spec.Word64 := .leaf 0#64
+
+private def katWTree : Tree4 Sha512.Spec.Word64 :=
+  (.node
+    (.node
+      (.node
         (w4 0x304e6c5920205448#64 0x3320202035305572#64
           0x636520202063406e#64 0x2035657420596f75#64)
-        (.node4 (.leaf 0x2066723365800000#64) .empty .empty .empty)
-        .empty
-        (.node4 .empty .empty .empty (.leaf 0x0000000000000128#64)))
-      (.node4
+        (.node (.leaf 0x2066723365800000#64) z64 z64 z64)
+        z64
+        (.node z64 z64 z64 (.leaf 0x0000000000000128#64)))
+      (.node
         (w4 0x9c13dcc99ae7ce8e#64 0x925c5f90a58164ad#64
           0x641f87f3377c748b#64 0xecc738b4ed3723c3#64)
         (w4 0xd0639f38ed403366#64 0x81f2a4dd5d1b5f36#64
@@ -312,7 +314,7 @@ private def katWTree : RadixTree4 Sha512.Spec.Word64 :=
           0x1cd0d55e576cb575#64 0xd5a5d2c570143c98#64)
         (w4 0xf24def1b35af32c6#64 0xb01cc98c298ca1b1#64
           0xa286aa3de0695ad9#64 0xad951ea65c1479ae#64))
-      (.node4
+      (.node
         (w4 0x59a677bb3d797c3b#64 0xc9fc8d5b65dd300b#64
           0x51ee7f001d06dd2d#64 0xd91974df3553c894#64)
         (w4 0x4d8d9a0a07da494f#64 0x90c92b525b7cde71#64
@@ -321,7 +323,7 @@ private def katWTree : RadixTree4 Sha512.Spec.Word64 :=
           0x857aee8a8c8d9a42#64 0xcf1a73264d13dfa6#64)
         (w4 0x86802b4b25788c5d#64 0x8a5a42161d063ad5#64
           0x92dc86a81048d023#64 0x66e5a4da77e5107e#64))
-      (.node4
+      (.node
         (w4 0xabbe2fd6dc176106#64 0x69360583637b898c#64
           0xce6fd797e4425b19#64 0x81cf75014f936d97#64)
         (w4 0xcbe1e52187a59ba8#64 0xe3c257b62617f1dc#64
@@ -330,8 +332,8 @@ private def katWTree : RadixTree4 Sha512.Spec.Word64 :=
           0xbef70c54c1298cb2#64 0x6b3f1fae59fa085e#64)
         (w4 0x40cc3c183bf6f0e0#64 0x53e0fc54eb5562c1#64
           0x2dc75e55eee755b1#64 0xcccad6d5b0393f7f#64)))
-    (.node4
-      (.node4
+    (.node
+      (.node
         (w4 0x198bc157fe011031#64 0x6a1cd1fafc86aaa3#64
           0x7e52e8f1ba2fe0fc#64 0x136313acc2dc9210#64)
         (w4 0xdbf9d27e86e64e8a#64 0x180afe838e3ec492#64
@@ -340,16 +342,16 @@ private def katWTree : RadixTree4 Sha512.Spec.Word64 :=
           0x5b139135571a0642#64 0x81de8063a93bdaa1#64)
         (w4 0x5a1426567277f521#64 0x9304b157a4806fdc#64
           0x232298bcaf283fa5#64 0xbd22870f5e5da0d7#64))
-      .empty
-      .empty
-      .empty)
-    .empty
-    .empty)
+      z64
+      z64
+      z64)
+    z64
+    z64)
 
-private def katATree : RadixTree4 Sha512.Spec.Word64 :=
-  (.node4
-    (.node4
-      (.node4
+private def katATree : Tree4 Sha512.Spec.Word64 :=
+  (.node
+    (.node
+      (.node
         (w4 0xa54ff53a5f1d36f1#64 0x3c6ef372fe94f82b#64
           0xbb67ae8584caa73b#64 0x6a09e667f3bcc908#64)
         (w4 0xc59bd791dd1d323d#64 0xe27b9a3029a3bc75#64
@@ -358,7 +360,7 @@ private def katATree : RadixTree4 Sha512.Spec.Word64 :=
           0x3dce1a5499f2b8c4#64 0x35b8568df788edfb#64)
         (w4 0xe68a04f04d1c932b#64 0x303baf4aa9893322#64
           0x91c03e75a6fd819c#64 0x051e4e75ab6f5f4e#64))
-      (.node4
+      (.node
         (w4 0xf8353726bc277f69#64 0xa2fb8e075e326b8a#64
           0x55317fa885b34571#64 0xc133ea451fcf1e06#64)
         (w4 0x32759b0b83d0a0ea#64 0x58330f15d959fe32#64
@@ -367,7 +369,7 @@ private def katATree : RadixTree4 Sha512.Spec.Word64 :=
           0xacb0f10294983782#64 0x44196c3ac71ef507#64)
         (w4 0x9c4ce284764a977f#64 0x98b309f87ac6db7e#64
           0x28b64d31a56cf751#64 0x92dffe971cd6d00c#64))
-      (.node4
+      (.node
         (w4 0x948e8849e2b1e28e#64 0xc5b4160dcbcf0a8d#64
           0x69db2208b309077e#64 0xe3a152b0cc36dad8#64)
         (w4 0x8ec8e7df2b5d28bd#64 0x0abae037bf724b07#64
@@ -376,7 +378,7 @@ private def katATree : RadixTree4 Sha512.Spec.Word64 :=
           0xd225bdf82738d733#64 0xcd99e8a54637763b#64)
         (w4 0xb7787c27d70a78dc#64 0x58116429ac8b66e0#64
           0xf9f96c32cc0044f3#64 0x622f0a086465a40e#64))
-      (.node4
+      (.node
         (w4 0xda89acf413e89a0f#64 0x529c758983ee797f#64
           0x50b012e975f05553#64 0x1739336b73816c41#64)
         (w4 0x9728867f7365f42e#64 0x11468116b967ebfb#64
@@ -385,8 +387,8 @@ private def katATree : RadixTree4 Sha512.Spec.Word64 :=
           0x8485dbdf96da869e#64 0x4fe0ce5282610f59#64)
         (w4 0xebd4f8bb0477bbed#64 0xeb260e6d2a4f74a0#64
           0x597960acad937773#64 0x7c0ae6e0e0e0cd73#64)))
-    (.node4
-      (.node4
+    (.node
+      (.node
         (w4 0xf0b3d811269f8bc0#64 0x55fe81ed27abb28d#64
           0xa1da8dc108f14a49#64 0xb99fd5480ea11950#64)
         (w4 0x9662ec2c1cb41c44#64 0x2278cd944d1792ea#64
@@ -395,21 +397,21 @@ private def katATree : RadixTree4 Sha512.Spec.Word64 :=
           0x5dfd495b32419cee#64 0x053b7683eec4ed37#64)
         (w4 0x455679a666ef7d17#64 0x050273f1ab03ff77#64
           0xa8d907220f4fa7c1#64 0x6256d07ab50319d8#64))
-      (.node4
+      (.node
         (w4 0x8c61649aa669a0df#64 0x1758b8c62203ff7c#64
           0x64032a23524fffff#64 0x95f6199fb51800e9#64)
-        .empty
-        .empty
-        .empty)
-      .empty
-      .empty)
-    .empty
-    .empty)
+        z64
+        z64
+        z64)
+      z64
+      z64)
+    z64
+    z64)
 
-private def katETree : RadixTree4 Sha512.Spec.Word64 :=
-  (.node4
-    (.node4
-      (.node4
+private def katETree : Tree4 Sha512.Spec.Word64 :=
+  (.node
+    (.node
+      (.node
         (w4 0x5be0cd19137e2179#64 0x1f83d9abfb41bd6b#64
           0x9b05688c2b3e6c1f#64 0x510e527fade682d1#64)
         (w4 0x27b70b0d9ad573d9#64 0xaeb051e5ff4b5611#64
@@ -418,7 +420,7 @@ private def katETree : RadixTree4 Sha512.Spec.Word64 :=
           0x5713e095ba915b5d#64 0x47add1fff5e89075#64)
         (w4 0x484e715c42ada5b3#64 0xc063548fdd45b608#64
           0xf331e57387931f0f#64 0x9d21f3e5f40a5164#64))
-      (.node4
+      (.node
         (w4 0x962c101410adb72b#64 0x221c97212a9de994#64
           0x0c9c6956dc4552db#64 0xaacd18d04a19464e#64)
         (w4 0x38392a5b7154983d#64 0xdf031a3b3019280e#64
@@ -427,7 +429,7 @@ private def katETree : RadixTree4 Sha512.Spec.Word64 :=
           0xfdbcb780c8fb95b5#64 0x821b70c31f32db3d#64)
         (w4 0xd503f2783302c424#64 0x38af3f9c74b8c4b6#64
           0xf72448faf3891b6a#64 0xe1648ff90a8ec0c8#64))
-      (.node4
+      (.node
         (w4 0x73c303b30bc7fd88#64 0x0d512064b0beb863#64
           0x285ddcc25bf72ed0#64 0xa3af2b060a6d4a09#64)
         (w4 0xafade7928fc5c36a#64 0x23521805ec0274ce#64
@@ -436,7 +438,7 @@ private def katETree : RadixTree4 Sha512.Spec.Word64 :=
           0x03b1a34af5759d8c#64 0x0e48f81b18a5bf90#64)
         (w4 0x378ceb9ecc2ebcff#64 0x6d465fba0a77e757#64
           0xfe381c94d58b6bd6#64 0x1fb327ff58774a61#64))
-      (.node4
+      (.node
         (w4 0xca3cda45583271f9#64 0xddb05638aa8ba52b#64
           0xab007d3c3a3e6526#64 0x563d67bf4a726ce8#64)
         (w4 0xece861b05efb08df#64 0x3849f02a3f08d9d3#64
@@ -445,8 +447,8 @@ private def katETree : RadixTree4 Sha512.Spec.Word64 :=
           0xd99864d45a0a53b1#64 0x3302823f2e3dc25e#64)
         (w4 0x9ab4f75c482673ef#64 0x21be68bd88e7279d#64
           0xbdea6441788794d3#64 0x356ec07e8f6fc4cb#64)))
-    (.node4
-      (.node4
+    (.node
+      (.node
         (w4 0x6b6943ed88ff0fbf#64 0xc6d64dd0f6774714#64
           0x9d7a9a797f9cf251#64 0xf4771dcae228917f#64)
         (w4 0x5b93ad071dc8ef43#64 0x3246d6d89d777125#64
@@ -455,20 +457,20 @@ private def katETree : RadixTree4 Sha512.Spec.Word64 :=
           0x8b30c954bb53e1d4#64 0x6b31c3a5efc18ca4#64)
         (w4 0x0664e2262f516f1e#64 0x49f016a7053ba7ac#64
           0xc81acd85d35ba077#64 0x2f08c8b70f8085d2#64))
-      (.node4
+      (.node
         (w4 0xa94a2d0ad1194010#64 0x79bd31ee8ba58ad5#64
           0xe190308a3328dac2#64 0x3d4321a1dfd4abd9#64)
-        .empty
-        .empty
-        .empty)
-      .empty
-      .empty)
-    .empty
-    .empty)
+        z64
+        z64
+        z64)
+      z64
+      z64)
+    z64
+    z64)
 
-private def katWFn (i : Nat) : Sha512.Spec.Word64 := RadixTree4.getFast 0#64 4 katWTree i
-private def katAFn (i : Nat) : Sha512.Spec.Word64 := RadixTree4.getFast 0#64 4 katATree i
-private def katEFn (i : Nat) : Sha512.Spec.Word64 := RadixTree4.getFast 0#64 4 katETree i
+private def katWFn (i : Nat) : Sha512.Spec.Word64 := Tree4.getMsb 4 katWTree i
+private def katAFn (i : Nat) : Sha512.Spec.Word64 := Tree4.getMsb 4 katATree i
+private def katEFn (i : Nat) : Sha512.Spec.Word64 := Tree4.getMsb 4 katETree i
 
 private abbrev katSchedProp (i : Nat) : Prop :=
   katWFn (i + 16) =

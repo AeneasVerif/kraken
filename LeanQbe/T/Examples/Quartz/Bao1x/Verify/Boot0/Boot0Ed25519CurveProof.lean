@@ -32,329 +32,10 @@ open LeanQbe.T.Examples.Crypto.Ed25519
 
 public section
 
-private noncomputable def tr_so_0 : List (BitVec 32 × Nat × Operation) := [
-  (0x60011ad8#32, 4, .ADDI .sp .sp (.int64 (-704))),
-  (0x60011adc#32, 4, .SW .ra ⟨.sp, (.int64 700)⟩), (0x60011ae0#32, 4, .SW .s0 ⟨.sp, (.int64 696)⟩),
-  (0x60011ae4#32, 4, .SW .s1 ⟨.sp, (.int64 692)⟩), (0x60011ae8#32, 4, .SW .s2 ⟨.sp, (.int64 688)⟩),
-  (0x60011aec#32, 4, .SW .s3 ⟨.sp, (.int64 684)⟩), (0x60011af0#32, 2, .ADD .s0 .x0 .a0),
-  (0x60011af2#32, 4, .ADDI .a1 .a0 (.int64 40)), (0x60011af6#32, 2, .ADDI .a0 .sp (.int64 364)),
-  (0x60011af8#32, 4, .ADDI .a2 .x0 (.int64 40)), (0x60011afc#32, 4, .AUIPC .ra (.int64 0x2)),
-  (0x60011b00#32, 4, .JALR .ra .ra (.int64 760))
-]
-private noncomputable def tr_so_1 : List (BitVec 32 × Nat × Operation) := [
-  (0x60011b04#32, 4, .ADDI .a1 .s0 (.int64 80)), (0x60011b08#32, 2, .ADDI .a0 .sp (.int64 404)),
-  (0x60011b0a#32, 4, .ADDI .a2 .x0 (.int64 40)), (0x60011b0e#32, 4, .AUIPC .ra (.int64 0x2)),
-  (0x60011b12#32, 4, .JALR .ra .ra (.int64 742))
-]
-private noncomputable def tr_so_2 : List (BitVec 32 × Nat × Operation) := [
-  (0x60011b16#32, 2, .ADDI .a0 .sp (.int64 324)), (0x60011b18#32, 4, .ADDI .a2 .x0 (.int64 40)),
-  (0x60011b1c#32, 2, .ADD .a1 .x0 .s0), (0x60011b1e#32, 4, .AUIPC .ra (.int64 0x2)),
-  (0x60011b22#32, 4, .JALR .ra .ra (.int64 726))
-]
-private noncomputable def tr_so_3 : List (BitVec 32 × Nat × Operation) := [
-  (0x60011b26#32, 2, .ADDI .a0 .sp (.int64 164)), (0x60011b28#32, 2, .ADDI .a1 .sp (.int64 324)),
-  (0x60011b2a#32, 4, .AUIPC .ra (.int64 0xfffff)), (0x60011b2e#32, 4, .JALR .ra .ra (.int64 730))
-]
-private noncomputable def tr_so_4 : List (BitVec 32 × Nat × Operation) := [
-  (0x60011b32#32, 2, .ADDI .a0 .sp (.int64 324)), (0x60011b34#32, 2, .ADDI .a1 .sp (.int64 164)),
-  (0x60011b36#32, 4, .AUIPC .ra (.int64 0xfffff)), (0x60011b3a#32, 4, .JALR .ra .ra (.int64 642))
-]
-private noncomputable def tr_so_5 : List (BitVec 32 × Nat × Operation) := [
-  (0x60011b3e#32, 2, .ADDI .a0 .sp (.int64 164)), (0x60011b40#32, 2, .ADDI .a1 .sp (.int64 324)),
-  (0x60011b42#32, 4, .AUIPC .ra (.int64 0xfffff)), (0x60011b46#32, 4, .JALR .ra .ra (.int64 706))
-]
-private noncomputable def tr_so_6 : List (BitVec 32 × Nat × Operation) := [
-  (0x60011b4a#32, 2, .ADDI .a0 .sp (.int64 324)), (0x60011b4c#32, 2, .ADDI .a1 .sp (.int64 164)),
-  (0x60011b4e#32, 4, .AUIPC .ra (.int64 0xfffff)), (0x60011b52#32, 4, .JALR .ra .ra (.int64 618))
-]
-private noncomputable def tr_so_7 : List (BitVec 32 × Nat × Operation) := [
-  (0x60011b56#32, 2, .ADDI .a0 .sp (.int64 444)), (0x60011b58#32, 2, .ADDI .a1 .sp (.int64 324)),
-  (0x60011b5a#32, 4, .AUIPC .ra (.int64 0xfffff)), (0x60011b5e#32, 4, .JALR .ra .ra (.int64 682))
-]
-private noncomputable def tr_so_8 : List (BitVec 32 × Nat × Operation) := [
-  (0x60011b62#32, 2, .ADDI .a0 .sp (.int64 4)), (0x60011b64#32, 2, .ADDI .a1 .sp (.int64 444)),
-  (0x60011b66#32, 4, .AUIPC .ra (.int64 0xfffff)), (0x60011b6a#32, 4, .JALR .ra .ra (.int64 1028))
-]
-private noncomputable def tr_so_9 : List (BitVec 32 × Nat × Operation) := [
-  (0x60011b6e#32, 2, .ADDI .a0 .sp (.int64 444)), (0x60011b70#32, 4, .ADDI .a2 .x0 (.int64 40)),
-  (0x60011b74#32, 2, .ADDI .a1 .x0 (.int64 0)), (0x60011b76#32, 4, .AUIPC .ra (.int64 0x2)),
-  (0x60011b7a#32, 4, .JALR .ra .ra (.int64 646))
-]
-private noncomputable def tr_so_10 : List (BitVec 32 × Nat × Operation) := [
-  (0x60011b7e#32, 4, .ADDI .s2 .sp (.int64 484)), (0x60011b82#32, 4, .LUI .s1 (.int64 0x60017)),
-  (0x60011b86#32, 4, .ADDI .s1 .s1 (.int64 (-2000))), (0x60011b8a#32, 4, .ADDI .a2 .x0 (.int64 40)),
-  (0x60011b8e#32, 2, .ADD .a0 .x0 .s2), (0x60011b90#32, 2, .ADD .a1 .x0 .s1),
-  (0x60011b92#32, 4, .AUIPC .ra (.int64 0x2)), (0x60011b96#32, 4, .JALR .ra .ra (.int64 610))
-]
-private noncomputable def tr_so_11 : List (BitVec 32 × Nat × Operation) := [
-  (0x60011b9a#32, 4, .ADDI .s3 .sp (.int64 524)), (0x60011b9e#32, 4, .ADDI .a2 .x0 (.int64 40)),
-  (0x60011ba2#32, 2, .ADD .a0 .x0 .s3), (0x60011ba4#32, 2, .ADD .a1 .x0 .s1),
-  (0x60011ba6#32, 4, .AUIPC .ra (.int64 0x2)), (0x60011baa#32, 4, .JALR .ra .ra (.int64 590))
-]
-private noncomputable def tr_so_12 : List (BitVec 32 × Nat × Operation) := [
-  (0x60011bae#32, 2, .ADDI .a0 .sp (.int64 564)), (0x60011bb0#32, 4, .ADDI .a2 .x0 (.int64 40)),
-  (0x60011bb4#32, 2, .ADDI .a1 .x0 (.int64 0)), (0x60011bb6#32, 4, .AUIPC .ra (.int64 0x2)),
-  (0x60011bba#32, 4, .JALR .ra .ra (.int64 582))
-]
-private noncomputable def tr_so_13 : List (BitVec 32 × Nat × Operation) := [
-  (0x60011bbe#32, 2, .ADDI .a0 .sp (.int64 604)), (0x60011bc0#32, 2, .ADDI .a1 .sp (.int64 4)),
-  (0x60011bc2#32, 2, .ADD .a2 .x0 .s3), (0x60011bc4#32, 4, .AUIPC .ra (.int64 0xffffe)),
-  (0x60011bc8#32, 4, .JALR .ra .ra (.int64 (-1428)))
-]
-private noncomputable def tr_so_14 : List (BitVec 32 × Nat × Operation) := [
-  (0x60011bcc#32, 2, .ADDI .s1 .sp (.int64 84)), (0x60011bce#32, 2, .ADDI .a0 .sp (.int64 644)),
-  (0x60011bd0#32, 2, .ADDI .a1 .sp (.int64 444)), (0x60011bd2#32, 2, .ADD .a2 .x0 .s1),
-  (0x60011bd4#32, 4, .AUIPC .ra (.int64 0xffffe)),
-  (0x60011bd8#32, 4, .JALR .ra .ra (.int64 (-1444)))
-]
-private noncomputable def tr_so_15 : List (BitVec 32 × Nat × Operation) := [
-  (0x60011bdc#32, 2, .ADDI .a0 .sp (.int64 604)), (0x60011bde#32, 2, .ADDI .a1 .sp (.int64 644)),
-  (0x60011be0#32, 4, .AUIPC .ra (.int64 0xffffd)), (0x60011be4#32, 4, .JALR .ra .ra (.int64 1228))
-]
-private noncomputable def tr_so_16 : List (BitVec 32 × Nat × Operation) := [
-  (0x60011be8#32, 2, .ADD .s0 .x0 .a0), (0x60011bea#32, 2, .ADDI .a1 .sp (.int64 44)),
-  (0x60011bec#32, 2, .ADDI .a0 .sp (.int64 324)), (0x60011bee#32, 2, .ADD .a2 .x0 .s3),
-  (0x60011bf0#32, 4, .AUIPC .ra (.int64 0xffffe)),
-  (0x60011bf4#32, 4, .JALR .ra .ra (.int64 (-1472)))
-]
-private noncomputable def tr_so_17 : List (BitVec 32 × Nat × Operation) := [
-  (0x60011bf8#32, 2, .ADDI .a0 .sp (.int64 164)), (0x60011bfa#32, 2, .ADD .a1 .x0 .s2),
-  (0x60011bfc#32, 2, .ADD .a2 .x0 .s1), (0x60011bfe#32, 4, .AUIPC .ra (.int64 0xffffe)),
-  (0x60011c02#32, 4, .JALR .ra .ra (.int64 (-1486)))
-]
-private noncomputable def tr_so_18 : List (BitVec 32 × Nat × Operation) := [
-  (0x60011c06#32, 2, .ADDI .a0 .sp (.int64 324)), (0x60011c08#32, 2, .ADDI .a1 .sp (.int64 164)),
-  (0x60011c0a#32, 4, .AUIPC .ra (.int64 0xffffd)), (0x60011c0e#32, 4, .JALR .ra .ra (.int64 1186))
-]
-private noncomputable def tr_so_19 : List (BitVec 32 × Nat × Operation) := [
-  (0x60011c12#32, 2, .AND .a0 .a0 .s0), (0x60011c14#32, 4, .ANDI .a0 .a0 (.int64 255)),
-  (0x60011c18#32, 4, .AUIPC .ra (.int64 0xffffc)), (0x60011c1c#32, 4, .JALR .ra .ra (.int64 784))
-]
-private noncomputable def tr_so_20 : List (BitVec 32 × Nat × Operation) := [
-  (0x60011c20#32, 4, .ANDI .a0 .a0 (.int64 255)), (0x60011c24#32, 4, .SLTU .a0 .x0 .a0),
-  (0x60011c28#32, 4, .LW .ra ⟨.sp, (.int64 700)⟩), (0x60011c2c#32, 4, .LW .s0 ⟨.sp, (.int64 696)⟩),
-  (0x60011c30#32, 4, .LW .s1 ⟨.sp, (.int64 692)⟩), (0x60011c34#32, 4, .LW .s2 ⟨.sp, (.int64 688)⟩),
-  (0x60011c38#32, 4, .LW .s3 ⟨.sp, (.int64 684)⟩), (0x60011c3c#32, 4, .ADDI .sp .sp (.int64 704))
-]
-private noncomputable def tr_add_0 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010c24#32, 2, .ADDI .sp .sp (.int64 (-384))),
-  (0x60010c26#32, 4, .SW .ra ⟨.sp, (.int64 380)⟩), (0x60010c2a#32, 4, .SW .s0 ⟨.sp, (.int64 376)⟩),
-  (0x60010c2e#32, 4, .SW .s1 ⟨.sp, (.int64 372)⟩), (0x60010c32#32, 4, .SW .s2 ⟨.sp, (.int64 368)⟩),
-  (0x60010c36#32, 4, .SW .s3 ⟨.sp, (.int64 364)⟩), (0x60010c3a#32, 4, .SW .s4 ⟨.sp, (.int64 360)⟩),
-  (0x60010c3e#32, 2, .ADD .s4 .x0 .a2), (0x60010c40#32, 2, .ADD .s0 .x0 .a1),
-  (0x60010c42#32, 2, .ADD .s2 .x0 .a0), (0x60010c44#32, 4, .ADDI .s3 .a1 (.int64 40)),
-  (0x60010c48#32, 2, .ADDI .a0 .sp (.int64 160)), (0x60010c4a#32, 4, .ADDI .a2 .x0 (.int64 40)),
-  (0x60010c4e#32, 2, .ADDI .s1 .sp (.int64 160)), (0x60010c50#32, 2, .ADD .a1 .x0 .s3),
-  (0x60010c52#32, 4, .AUIPC .ra (.int64 0x3)), (0x60010c56#32, 4, .JALR .ra .ra (.int64 418))
-]
-private noncomputable def tr_add_1 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010c5a#32, 2, .ADDI .a0 .sp (.int64 200)), (0x60010c5c#32, 2, .ADD .a1 .x0 .s0)
-]
-private noncomputable def tr_add_2 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010c6e#32, 2, .ADDI .a0 .sp (.int64 200)), (0x60010c70#32, 4, .ADDI .a2 .x0 (.int64 40)),
-  (0x60010c74#32, 2, .ADD .a1 .x0 .s3), (0x60010c76#32, 4, .AUIPC .ra (.int64 0x3)),
-  (0x60010c7a#32, 4, .JALR .ra .ra (.int64 382))
-]
-private noncomputable def tr_add_3 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010c7e#32, 2, .ADDI .a0 .sp (.int64 200)), (0x60010c80#32, 2, .ADD .a1 .x0 .s0),
-  (0x60010c82#32, 4, .AUIPC .ra (.int64 0xfffff)),
-  (0x60010c86#32, 4, .JALR .ra .ra (.int64 (-1836)))
-]
-private noncomputable def tr_add_4 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010c8a#32, 2, .ADD .a0 .x0 .sp), (0x60010c8c#32, 2, .ADDI .a1 .sp (.int64 160)),
-  (0x60010c8e#32, 2, .ADD .a2 .x0 .s4), (0x60010c90#32, 4, .AUIPC .ra (.int64 0xfffff)),
-  (0x60010c94#32, 4, .JALR .ra .ra (.int64 (-1632)))
-]
-private noncomputable def tr_add_5 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010c98#32, 4, .ADDI .a2 .s4 (.int64 40)), (0x60010c9c#32, 2, .ADDI .a0 .sp (.int64 40)),
-  (0x60010c9e#32, 2, .ADDI .a1 .sp (.int64 200)), (0x60010ca0#32, 4, .AUIPC .ra (.int64 0xfffff)),
-  (0x60010ca4#32, 4, .JALR .ra .ra (.int64 (-1648)))
-]
-private noncomputable def tr_add_6 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010ca8#32, 4, .ADDI .a1 .s0 (.int64 120)), (0x60010cac#32, 4, .ADDI .a2 .s4 (.int64 120)),
-  (0x60010cb0#32, 2, .ADDI .a0 .sp (.int64 80)), (0x60010cb2#32, 4, .AUIPC .ra (.int64 0xfffff)),
-  (0x60010cb6#32, 4, .JALR .ra .ra (.int64 (-1666)))
-]
-private noncomputable def tr_add_7 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010cba#32, 4, .ADDI .a1 .s0 (.int64 80)), (0x60010cbe#32, 4, .ADDI .a2 .s4 (.int64 80)),
-  (0x60010cc2#32, 2, .ADDI .a0 .sp (.int64 120)), (0x60010cc4#32, 2, .ADDI .s0 .sp (.int64 120)),
-  (0x60010cc6#32, 4, .AUIPC .ra (.int64 0xfffff)),
-  (0x60010cca#32, 4, .JALR .ra .ra (.int64 (-1686)))
-]
-private noncomputable def tr_add_8 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010cce#32, 2, .ADDI .a0 .sp (.int64 240)), (0x60010cd0#32, 2, .ADDI .a1 .sp (.int64 120)),
-  (0x60010cd2#32, 4, .ADDI .a2 .x0 (.int64 40)), (0x60010cd6#32, 2, .ADDI .s1 .sp (.int64 240)),
-  (0x60010cd8#32, 4, .AUIPC .ra (.int64 0x3)), (0x60010cdc#32, 4, .JALR .ra .ra (.int64 284))
-]
-private noncomputable def tr_add_9 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010ce0#32, 2, .ADDI .a0 .sp (.int64 280))
-]
-private noncomputable def tr_add_10 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010cf2#32, 2, .ADDI .a0 .sp (.int64 280)), (0x60010cf4#32, 2, .ADD .a1 .x0 .sp),
-  (0x60010cf6#32, 4, .ADDI .a2 .x0 (.int64 40)), (0x60010cfa#32, 2, .ADD .s0 .x0 .sp),
-  (0x60010cfc#32, 4, .AUIPC .ra (.int64 0x3)), (0x60010d00#32, 4, .JALR .ra .ra (.int64 248))
-]
-private noncomputable def tr_add_11 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010d04#32, 2, .ADDI .a0 .sp (.int64 280)), (0x60010d06#32, 2, .ADDI .a1 .sp (.int64 40)),
-  (0x60010d08#32, 2, .ADDI .s1 .sp (.int64 40)), (0x60010d0a#32, 4, .AUIPC .ra (.int64 0xfffff)),
-  (0x60010d0e#32, 4, .JALR .ra .ra (.int64 (-1972)))
-]
-private noncomputable def tr_add_12 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010d12#32, 2, .ADDI .a0 .sp (.int64 40))
-]
-private noncomputable def tr_add_13 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010d24#32, 2, .ADDI .a0 .sp (.int64 320)), (0x60010d26#32, 2, .ADDI .a1 .sp (.int64 240)),
-  (0x60010d28#32, 4, .ADDI .a2 .x0 (.int64 40)), (0x60010d2c#32, 2, .ADDI .s0 .sp (.int64 320)),
-  (0x60010d2e#32, 4, .AUIPC .ra (.int64 0x3)), (0x60010d32#32, 4, .JALR .ra .ra (.int64 198))
-]
-private noncomputable def tr_add_14 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010d36#32, 2, .ADDI .a0 .sp (.int64 80)), (0x60010d38#32, 2, .ADDI .a1 .sp (.int64 360))
-]
-private noncomputable def tr_add_15 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010d4a#32, 2, .ADDI .a0 .sp (.int64 240)), (0x60010d4c#32, 2, .ADDI .a1 .sp (.int64 80)),
-  (0x60010d4e#32, 4, .AUIPC .ra (.int64 0xfffff)),
-  (0x60010d52#32, 4, .JALR .ra .ra (.int64 (-2040)))
-]
-private noncomputable def tr_add_16 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010d56#32, 2, .ADDI .a1 .sp (.int64 280)), (0x60010d58#32, 4, .ADDI .a2 .x0 (.int64 40)),
-  (0x60010d5c#32, 2, .ADD .a0 .x0 .s2), (0x60010d5e#32, 4, .AUIPC .ra (.int64 0x3)),
-  (0x60010d62#32, 4, .JALR .ra .ra (.int64 150))
-]
-private noncomputable def tr_add_17 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010d66#32, 4, .ADDI .a0 .s2 (.int64 40)), (0x60010d6a#32, 2, .ADD .a1 .x0 .sp),
-  (0x60010d6c#32, 4, .ADDI .a2 .x0 (.int64 40)), (0x60010d70#32, 4, .AUIPC .ra (.int64 0x3)),
-  (0x60010d74#32, 4, .JALR .ra .ra (.int64 132))
-]
-private noncomputable def tr_add_18 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010d78#32, 4, .ADDI .a0 .s2 (.int64 80)), (0x60010d7c#32, 2, .ADDI .a1 .sp (.int64 320)),
-  (0x60010d7e#32, 4, .ADDI .a2 .x0 (.int64 40)), (0x60010d82#32, 4, .AUIPC .ra (.int64 0x3)),
-  (0x60010d86#32, 4, .JALR .ra .ra (.int64 114))
-]
-private noncomputable def tr_add_19 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010d8a#32, 4, .ADDI .a0 .s2 (.int64 120)), (0x60010d8e#32, 2, .ADDI .a1 .sp (.int64 240)),
-  (0x60010d90#32, 4, .ADDI .a2 .x0 (.int64 40)), (0x60010d94#32, 4, .AUIPC .ra (.int64 0x3)),
-  (0x60010d98#32, 4, .JALR .ra .ra (.int64 96))
-]
-private noncomputable def tr_add_20 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010d9c#32, 4, .LW .ra ⟨.sp, (.int64 380)⟩), (0x60010da0#32, 4, .LW .s0 ⟨.sp, (.int64 376)⟩),
-  (0x60010da4#32, 4, .LW .s1 ⟨.sp, (.int64 372)⟩), (0x60010da8#32, 4, .LW .s2 ⟨.sp, (.int64 368)⟩),
-  (0x60010dac#32, 4, .LW .s3 ⟨.sp, (.int64 364)⟩), (0x60010db0#32, 4, .LW .s4 ⟨.sp, (.int64 360)⟩),
-  (0x60010db4#32, 2, .ADDI .sp .sp (.int64 384))
-]
-private noncomputable def tr_sub_0 : List (BitVec 32 × Nat × Operation) := [
-  (0x600116ee#32, 2, .ADDI .sp .sp (.int64 (-384))),
-  (0x600116f0#32, 4, .SW .ra ⟨.sp, (.int64 380)⟩), (0x600116f4#32, 4, .SW .s0 ⟨.sp, (.int64 376)⟩),
-  (0x600116f8#32, 4, .SW .s1 ⟨.sp, (.int64 372)⟩), (0x600116fc#32, 4, .SW .s2 ⟨.sp, (.int64 368)⟩),
-  (0x60011700#32, 4, .SW .s3 ⟨.sp, (.int64 364)⟩), (0x60011704#32, 4, .SW .s4 ⟨.sp, (.int64 360)⟩),
-  (0x60011708#32, 2, .ADD .s4 .x0 .a2), (0x6001170a#32, 2, .ADD .s0 .x0 .a1),
-  (0x6001170c#32, 2, .ADD .s2 .x0 .a0), (0x6001170e#32, 4, .ADDI .s3 .a1 (.int64 40)),
-  (0x60011712#32, 2, .ADDI .a0 .sp (.int64 160)), (0x60011714#32, 4, .ADDI .a2 .x0 (.int64 40)),
-  (0x60011718#32, 2, .ADDI .s1 .sp (.int64 160)), (0x6001171a#32, 2, .ADD .a1 .x0 .s3),
-  (0x6001171c#32, 4, .AUIPC .ra (.int64 0x2)), (0x60011720#32, 4, .JALR .ra .ra (.int64 1752))
-]
-private noncomputable def tr_sub_1 : List (BitVec 32 × Nat × Operation) := [
-  (0x60011724#32, 2, .ADDI .a0 .sp (.int64 200)), (0x60011726#32, 2, .ADD .a1 .x0 .s0)
-]
-private noncomputable def tr_sub_2 : List (BitVec 32 × Nat × Operation) := [
-  (0x60011738#32, 2, .ADDI .a0 .sp (.int64 200)), (0x6001173a#32, 4, .ADDI .a2 .x0 (.int64 40)),
-  (0x6001173e#32, 2, .ADD .a1 .x0 .s3), (0x60011740#32, 4, .AUIPC .ra (.int64 0x2)),
-  (0x60011744#32, 4, .JALR .ra .ra (.int64 1716))
-]
-private noncomputable def tr_sub_3 : List (BitVec 32 × Nat × Operation) := [
-  (0x60011748#32, 2, .ADDI .a0 .sp (.int64 200)), (0x6001174a#32, 2, .ADD .a1 .x0 .s0),
-  (0x6001174c#32, 4, .AUIPC .ra (.int64 0xffffe)), (0x60011750#32, 4, .JALR .ra .ra (.int64 (-502)))
-]
-private noncomputable def tr_sub_4 : List (BitVec 32 × Nat × Operation) := [
-  (0x60011754#32, 4, .ADDI .a2 .s4 (.int64 40)), (0x60011758#32, 2, .ADD .a0 .x0 .sp),
-  (0x6001175a#32, 2, .ADDI .a1 .sp (.int64 160)), (0x6001175c#32, 4, .AUIPC .ra (.int64 0xffffe)),
-  (0x60011760#32, 4, .JALR .ra .ra (.int64 (-300)))
-]
-private noncomputable def tr_sub_5 : List (BitVec 32 × Nat × Operation) := [
-  (0x60011764#32, 2, .ADDI .a0 .sp (.int64 40)), (0x60011766#32, 2, .ADDI .a1 .sp (.int64 200)),
-  (0x60011768#32, 2, .ADD .a2 .x0 .s4), (0x6001176a#32, 4, .AUIPC .ra (.int64 0xffffe)),
-  (0x6001176e#32, 4, .JALR .ra .ra (.int64 (-314)))
-]
-private noncomputable def tr_sub_6 : List (BitVec 32 × Nat × Operation) := [
-  (0x60011772#32, 4, .ADDI .a1 .s0 (.int64 120)), (0x60011776#32, 4, .ADDI .a2 .s4 (.int64 120)),
-  (0x6001177a#32, 2, .ADDI .a0 .sp (.int64 80)), (0x6001177c#32, 4, .AUIPC .ra (.int64 0xffffe)),
-  (0x60011780#32, 4, .JALR .ra .ra (.int64 (-332)))
-]
-private noncomputable def tr_sub_7 : List (BitVec 32 × Nat × Operation) := [
-  (0x60011784#32, 4, .ADDI .a1 .s0 (.int64 80)), (0x60011788#32, 4, .ADDI .a2 .s4 (.int64 80)),
-  (0x6001178c#32, 2, .ADDI .a0 .sp (.int64 120)), (0x6001178e#32, 2, .ADDI .s1 .sp (.int64 120)),
-  (0x60011790#32, 4, .AUIPC .ra (.int64 0xffffe)), (0x60011794#32, 4, .JALR .ra .ra (.int64 (-352)))
-]
-private noncomputable def tr_sub_8 : List (BitVec 32 × Nat × Operation) := [
-  (0x60011798#32, 2, .ADDI .a0 .sp (.int64 240)), (0x6001179a#32, 2, .ADDI .a1 .sp (.int64 120)),
-  (0x6001179c#32, 4, .ADDI .a2 .x0 (.int64 40)), (0x600117a0#32, 2, .ADDI .s0 .sp (.int64 240)),
-  (0x600117a2#32, 4, .AUIPC .ra (.int64 0x2)), (0x600117a6#32, 4, .JALR .ra .ra (.int64 1618))
-]
-private noncomputable def tr_sub_9 : List (BitVec 32 × Nat × Operation) := [
-  (0x600117aa#32, 4, .ADDI .s3 .sp (.int64 280))
-]
-private noncomputable def tr_sub_10 : List (BitVec 32 × Nat × Operation) := [
-  (0x600117be#32, 2, .ADDI .a0 .sp (.int64 280)), (0x600117c0#32, 2, .ADD .a1 .x0 .sp),
-  (0x600117c2#32, 4, .ADDI .a2 .x0 (.int64 40)), (0x600117c6#32, 2, .ADD .s1 .x0 .sp),
-  (0x600117c8#32, 4, .AUIPC .ra (.int64 0x2)), (0x600117cc#32, 4, .JALR .ra .ra (.int64 1580))
-]
-private noncomputable def tr_sub_11 : List (BitVec 32 × Nat × Operation) := [
-  (0x600117d0#32, 2, .ADDI .a0 .sp (.int64 280)), (0x600117d2#32, 2, .ADDI .a1 .sp (.int64 40)),
-  (0x600117d4#32, 2, .ADDI .s0 .sp (.int64 40)), (0x600117d6#32, 4, .AUIPC .ra (.int64 0xffffe)),
-  (0x600117da#32, 4, .JALR .ra .ra (.int64 (-640)))
-]
-private noncomputable def tr_sub_12 : List (BitVec 32 × Nat × Operation) := [
-  (0x600117de#32, 2, .ADDI .a0 .sp (.int64 40))
-]
-private noncomputable def tr_sub_13 : List (BitVec 32 × Nat × Operation) := [
-  (0x600117f0#32, 2, .ADDI .a0 .sp (.int64 320)), (0x600117f2#32, 2, .ADDI .a1 .sp (.int64 240)),
-  (0x600117f4#32, 4, .ADDI .a2 .x0 (.int64 40)), (0x600117f8#32, 2, .ADDI .s1 .sp (.int64 240)),
-  (0x600117fa#32, 4, .AUIPC .ra (.int64 0x2)), (0x600117fe#32, 4, .JALR .ra .ra (.int64 1530))
-]
-private noncomputable def tr_sub_14 : List (BitVec 32 × Nat × Operation) := [
-  (0x60011802#32, 2, .ADDI .a0 .sp (.int64 320)), (0x60011804#32, 2, .ADDI .a1 .sp (.int64 80)),
-  (0x60011806#32, 2, .ADDI .s0 .sp (.int64 80)), (0x60011808#32, 4, .AUIPC .ra (.int64 0xffffe)),
-  (0x6001180c#32, 4, .JALR .ra .ra (.int64 (-690)))
-]
-private noncomputable def tr_sub_15 : List (BitVec 32 × Nat × Operation) := [
-  (0x60011820#32, 2, .ADDI .a1 .sp (.int64 280)), (0x60011822#32, 4, .ADDI .a2 .x0 (.int64 40)),
-  (0x60011826#32, 2, .ADD .a0 .x0 .s2), (0x60011828#32, 4, .AUIPC .ra (.int64 0x2)),
-  (0x6001182c#32, 4, .JALR .ra .ra (.int64 1484))
-]
-private noncomputable def tr_sub_16 : List (BitVec 32 × Nat × Operation) := [
-  (0x60011830#32, 4, .ADDI .a0 .s2 (.int64 40)), (0x60011834#32, 2, .ADD .a1 .x0 .sp),
-  (0x60011836#32, 4, .ADDI .a2 .x0 (.int64 40)), (0x6001183a#32, 4, .AUIPC .ra (.int64 0x2)),
-  (0x6001183e#32, 4, .JALR .ra .ra (.int64 1466))
-]
-private noncomputable def tr_sub_17 : List (BitVec 32 × Nat × Operation) := [
-  (0x60011842#32, 4, .ADDI .a0 .s2 (.int64 80)), (0x60011846#32, 2, .ADDI .a1 .sp (.int64 320)),
-  (0x60011848#32, 4, .ADDI .a2 .x0 (.int64 40)), (0x6001184c#32, 4, .AUIPC .ra (.int64 0x2)),
-  (0x60011850#32, 4, .JALR .ra .ra (.int64 1448))
-]
-private noncomputable def tr_sub_18 : List (BitVec 32 × Nat × Operation) := [
-  (0x60011854#32, 4, .ADDI .a0 .s2 (.int64 120)), (0x60011858#32, 2, .ADDI .a1 .sp (.int64 240)),
-  (0x6001185a#32, 4, .ADDI .a2 .x0 (.int64 40)), (0x6001185e#32, 4, .AUIPC .ra (.int64 0x2)),
-  (0x60011862#32, 4, .JALR .ra .ra (.int64 1430))
-]
-private noncomputable def tr_sub_19 : List (BitVec 32 × Nat × Operation) := [
-  (0x60011866#32, 4, .LW .ra ⟨.sp, (.int64 380)⟩), (0x6001186a#32, 4, .LW .s0 ⟨.sp, (.int64 376)⟩),
-  (0x6001186e#32, 4, .LW .s1 ⟨.sp, (.int64 372)⟩), (0x60011872#32, 4, .LW .s2 ⟨.sp, (.int64 368)⟩),
-  (0x60011876#32, 4, .LW .s3 ⟨.sp, (.int64 364)⟩), (0x6001187a#32, 4, .LW .s4 ⟨.sp, (.int64 360)⟩),
-  (0x6001187e#32, 2, .ADDI .sp .sp (.int64 384))
-]
-
 /-! ## 5. `EdwardsPoint::is_small_order` (`0x6001_1ad8`, 113 insns, FULL semantic proof) -/
 
-private theorem chk_so_all :
-    boot0CheckTrace tr_so_0 ∧ boot0CheckTrace tr_so_1 ∧ boot0CheckTrace tr_so_2 ∧
-    boot0CheckTrace tr_so_3 ∧ boot0CheckTrace tr_so_4 ∧ boot0CheckTrace tr_so_5 ∧
-    boot0CheckTrace tr_so_6 ∧ boot0CheckTrace tr_so_7 ∧ boot0CheckTrace tr_so_8 ∧
-    boot0CheckTrace tr_so_9 ∧ boot0CheckTrace tr_so_10 ∧ boot0CheckTrace tr_so_11 ∧
-    boot0CheckTrace tr_so_12 ∧ boot0CheckTrace tr_so_13 ∧ boot0CheckTrace tr_so_14 ∧
-    boot0CheckTrace tr_so_15 ∧ boot0CheckTrace tr_so_16 ∧ boot0CheckTrace tr_so_17 ∧
-    boot0CheckTrace tr_so_18 ∧ boot0CheckTrace tr_so_19 ∧ boot0CheckTrace tr_so_20 ∧
-    boot0FetchDecode 0x6001_1c40#32 = some (2, ⟨.JALR .x0 .ra (.int64 0)⟩) := by decide
-
-private def roOneW : Nat → BitVec 32 := fun i => boot0U32At (RODATA_FE2625_ONE_OFF + 4 * i)
+private noncomputable def roOneW : Nat → BitVec 32 :=
+  fun i => boot0U32At (RODATA_FE2625_ONE_OFF + 4 * i)
 private theorem hOneEq : (CryptoRegionV2.rodata RODATA_FE2625_ONE_OFF 40).asSep =
     (CryptoRegionV2.word 0x6001_6830#32 10 roOneW).asSep := rodata_one_eq_word
 private theorem hOneV : WordNoWrap 0x6001_6830#32 10 :=
@@ -445,7 +126,6 @@ private theorem is_small_order_phase1 (env : MmioEnv 32)
     ∃ o : SoP1Out, SoP1Prop env calWords st frame spCal pIn stkW xW yW zW tW ra o := by
   let P : ExtPoint := ⟨feVal xW, feVal yW, feVal zW, feVal tW⟩
   let spF : BitVec 32 := spCal + BitVec.ofNat 32 (4 * calWords)
-  obtain ⟨hc0, hc1, hc2, hc3, hc4, hc5, hc6, hc7, hc8, _⟩ := chk_so_all
   let c0 := cal12OfRf st.mach.data.regs
   have hSpF : (spF + 684#32) + 20#32 = spCal + BitVec.ofNat 32 (4 * (calWords + 176)) := by
     dsimp only [spF]
@@ -541,7 +221,7 @@ private theorem is_small_order_phase1 (env : MmioEnv 32)
     dsimp only [fr0, rC, rOne]; refine Eq.mp (congrFun ?_ _) hMem; ac_rfl
   let c0P : CurveCal12 := { c0 with s0 := 0#32 + pIn }
   obtain ⟨st1, _, svW, hAt1, hR1, hO1, hsv0, hsv1, hsv2, hsv3, hsv4⟩ :=
-    enterSave5 fr0 tr_so_0 hc0
+    enterSave5Run fr0 12
       (fun r => ((r.get .ra).eval, (r.get .a0).eval, (r.get .a1).eval, (r.get .a2).eval))
       0x6001_3df4#32 ((spF + 684#32) + (-684 : Int64).toBitVec.setWidth 32) c0P
       (0x6001_1b04#32, (spF + 684#32) + (-320 : Int64).toBitVec.setWidth 32, pIn + 40#32, 40#32)
@@ -587,14 +267,14 @@ private theorem is_small_order_phase1 (env : MmioEnv 32)
     rw [← glue_top_stack calW tW0 hMc (by have := hVCal.2; omega), sep_rot3]
     exact hM2'
   obtain ⟨st3, cW2, pz0, hAt3, hpzEq⟩ :=
-    stepMemcpy so.base (rPad ⋆ rQ0 ⋆ rC0 ⋆ rS 81 stk81 ⋆ rS 91 py0 ⋆ rD0 ⋆ rS 151 stk151 ⋆
-      rS 161 stk161 ⋆ rSv ⋆ rI 0 xW ⋆ rI 10 yW ⋆ rI 30 tW ⋆ rOne ⋆ frame) tr_so_1 hc1
+    stepMemcpyRun so.base (rPad ⋆ rQ0 ⋆ rC0 ⋆ rS 81 stk81 ⋆ rS 91 py0 ⋆ rD0 ⋆ rS 151 stk151 ⋆
+      rS 161 stk161 ⋆ rSv ⋆ rI 0 xW ⋆ rI 10 yW ⋆ rI 30 tW ⋆ rOne ⋆ frame) 5
     0x6001_1b16#32 (spF + 404#32) (pIn + 80#32) c1 hMc ⟨hVCal.1, hVCal.2⟩
     (hVSl 101 10 stk101 (by decide) (by decide)) (hVI 20 zW (by decide)) (by decide) hAt2
     (by dsimp only [frM0, rC, rS, rI]; ac_rfl) rfl rfl rfl
   obtain ⟨st4, cW3, px0, hAt4, hpxEq⟩ :=
-    stepMemcpy so.base (rPad ⋆ rQ0 ⋆ rC0 ⋆ rS 91 py0 ⋆ rS 101 pz0 ⋆ rD0 ⋆ rS 151 stk151 ⋆
-      rS 161 stk161 ⋆ rSv ⋆ rI 10 yW ⋆ rI 20 zW ⋆ rI 30 tW ⋆ rOne ⋆ frame) tr_so_2 hc2
+    stepMemcpyRun so.base (rPad ⋆ rQ0 ⋆ rC0 ⋆ rS 91 py0 ⋆ rS 101 pz0 ⋆ rD0 ⋆ rS 151 stk151 ⋆
+      rS 161 stk161 ⋆ rSv ⋆ rI 10 yW ⋆ rI 20 zW ⋆ rI 30 tW ⋆ rOne ⋆ frame) 5
     0x6001_1b26#32 (spF + 324#32) (0#32 + pIn) c1 hMc ⟨hVCal.1, hVCal.2⟩
     (hVSl 81 10 stk81 (by decide) (by decide)) (hVI 0 xW (by decide)) (by decide) hAt3
     (by dsimp only [rC, rS, rI]; ac_rfl) rfl (by simp) rfl
@@ -611,7 +291,7 @@ private theorem is_small_order_phase1 (env : MmioEnv 32)
     rw [← hC40]; dsimp only [rFix]; dsimp only [rS, rI]; ac_rfl)
   obtain ⟨st5, cW4, c1x, c1y, c1z, c1t, hAt5, hc1x, hc1y, hc1z, hb1x, hb1y, hb1z, hb1t⟩ :=
     stepDouble so.base (rQ0 ⋆ rD0 ⋆ rS 151 stk151 ⋆ rS 161 stk161 ⋆ rSv ⋆ rOne ⋆ rFix)
-      tr_so_3 hc3 0x6001_1b32#32 (spF + 164#32) (spF + 324#32) c1
+      4 0x6001_1b32#32 (spF + 164#32) (spF + 324#32) c1
       hDblCal ⟨hVCal.1, hVCal.2⟩ (hExtV 41 (by decide)) (hProjV 81 (by decide))
         (by decide) hAt4' rfl
       (fun i hi => by rw [hpxEq i hi]; exact hBX i hi)
@@ -619,7 +299,7 @@ private theorem is_small_order_phase1 (env : MmioEnv 32)
       (fun i hi => by rw [hpzEq i hi]; exact hBZ i hi) rfl rfl rfl
   obtain ⟨st6, cW5, p2x, p2y, p2z, hAt6, hp2x, hp2y, hp2z, hbp2x, hbp2y, hbp2z⟩ :=
     stepAsProj so (rQ0 ⋆ rD0 ⋆ rS 151 stk151 ⋆ rS 161 stk161 ⋆ rSv ⋆ rOne ⋆ rFix)
-      tr_so_4 hc4 0x6001_1b3e#32 (spF + 324#32) (spF + 164#32) c1
+      4 0x6001_1b3e#32 (spF + 324#32) (spF + 164#32) c1
       hCal.2.2.2.1 ⟨hVCal.1, hVCal.2⟩ (hProjV 81 (by decide)) (hExtV 41 (by decide)) (by decide)
       hAt5 (by ac_rfl)
       (fun i hi => Nat.lt_trans (hb1x i hi) (by decide)) hb1y
@@ -627,12 +307,12 @@ private theorem is_small_order_phase1 (env : MmioEnv 32)
       (fun i hi => Nat.lt_trans (hb1t i hi) (by decide)) rfl rfl rfl
   obtain ⟨st7, cW6, c2x, c2y, c2z, c2t, hAt7, hc2x, hc2y, hc2z, hb2x, hb2y, hb2z, hb2t⟩ :=
     stepDouble so.base (rQ0 ⋆ rD0 ⋆ rS 151 stk151 ⋆ rS 161 stk161 ⋆ rSv ⋆ rOne ⋆ rFix)
-      tr_so_5 hc5 0x6001_1b4a#32 (spF + 164#32) (spF + 324#32) c1
+      4 0x6001_1b4a#32 (spF + 164#32) (spF + 324#32) c1
       hDblCal ⟨hVCal.1, hVCal.2⟩ (hExtV 41 (by decide)) (hProjV 81 (by decide)) (by decide)
       hAt6 (by ac_rfl) hbp2x hbp2y hbp2z rfl rfl rfl
   obtain ⟨st8, cW7, p4x, p4y, p4z, hAt8, hp4x, hp4y, hp4z, hbp4x, hbp4y, hbp4z⟩ :=
     stepAsProj so (rQ0 ⋆ rD0 ⋆ rS 151 stk151 ⋆ rS 161 stk161 ⋆ rSv ⋆ rOne ⋆ rFix)
-      tr_so_6 hc6 0x6001_1b56#32 (spF + 324#32) (spF + 164#32) c1
+      4 0x6001_1b56#32 (spF + 324#32) (spF + 164#32) c1
       hCal.2.2.2.1 ⟨hVCal.1, hVCal.2⟩ (hProjV 81 (by decide)) (hExtV 41 (by decide)) (by decide)
       hAt7 (by ac_rfl)
       (fun i hi => Nat.lt_trans (hb2x i hi) (by decide)) hb2y
@@ -652,7 +332,7 @@ private theorem is_small_order_phase1 (env : MmioEnv 32)
   obtain ⟨st9, cW8, c3x, c3y, c3z, c3t, hAt9, hc3x, hc3y, hc3z, hb3x, hb3y, hb3z, hb3t⟩ :=
     stepDouble so.base (rQ0 ⋆ ExtPointRegion (spF + BitVec.ofNat 32 (4 * 41)) c2x c2y c2z c2t ⋆
       rS 151 stk151 ⋆ rS 161 stk161 ⋆ rSv ⋆ rOne ⋆ rFix)
-      tr_so_7 hc7 0x6001_1b62#32 (spF + 444#32) (spF + 324#32) c1
+      4 0x6001_1b62#32 (spF + 444#32) (spF + 324#32) c1
       hDblCal ⟨hVCal.1, hVCal.2⟩ (hExtV 111 (by decide)) (hProjV 81 (by decide))
         (by decide) hAt8' rfl
       hbp4x hbp4y hbp4z rfl rfl rfl
@@ -671,7 +351,7 @@ private theorem is_small_order_phase1 (env : MmioEnv 32)
   obtain ⟨st10, cW9, qx, qy, qz, qt, hAt10, hqx, hqy, hqz, _, hbqX, hbqY, hbqZ, _⟩ :=
     stepAsExt so (ExtPointRegion (spF + BitVec.ofNat 32 (4 * 41)) c2x c2y c2z c2t ⋆
       ProjPointRegion (spF + BitVec.ofNat 32 (4 * 81)) p4x p4y p4z ⋆ rS 151 stk151 ⋆ rS 161 stk161 ⋆
-      rSv ⋆ rOne ⋆ rFix) tr_so_8 hc8 0x6001_1b6e#32 (spF + 4#32) (spF + 444#32) c1
+      rSv ⋆ rOne ⋆ rFix) 4 0x6001_1b6e#32 (spF + 4#32) (spF + 444#32) c1
       hCal.2.2.2.2 ⟨hVCal.1, hVCal.2⟩ (hExtV 1 (by decide)) (hExtV 111 (by decide)) (by decide)
       hAt9' rfl (fun i hi => Nat.lt_trans (hb3x i hi) (by decide)) hb3y
       (fun i hi => Nat.lt_trans (hb3z i hi) (by decide))
@@ -804,8 +484,7 @@ theorem bao1xBoot0_ed_is_small_order_correct (env : MmioEnv 32)
       (st'.mach.data.regs.get .a0 = 0#32 ∨ st'.mach.data.regs.get .a0 = 1#32) ∧
       (st'.mach.data.regs.get .a0 = 1#32 ↔ edIsSmallOrder P) := by
   intro P
-  obtain ⟨_, _, _, _, _, _, _, _, _, hc9, hc10, hc11, hc12, hc13, hc14, hc15,
-          hc16, hc17, hc18, hc19, hc20, hcRet⟩ := chk_so_all
+  have hcRet : boot0FetchDecode 0x6001_1c40#32 = some (2, ⟨.JALR .x0 .ra (.int64 0)⟩) := by decide
   let spF : BitVec 32 := spCal + BitVec.ofNat 32 (4 * calWords)
   have hSpF : (spF + 684#32) + 20#32 = spCal + BitVec.ofNat 32 (4 * (calWords + 176)) := by
     dsimp only [spF]
@@ -868,23 +547,23 @@ theorem bao1xBoot0_ed_is_small_order_correct (env : MmioEnv 32)
     stepMemset0 so (ExtPointRegion (spF + BitVec.ofNat 32 (4 * 1)) qx qy qz qt ⋆
       ExtPointRegion (spF + BitVec.ofNat 32 (4 * 41)) c2x c2y c2z c2t ⋆
       ProjPointRegion (spF + BitVec.ofNat 32 (4 * 81)) p4x p4y p4z ⋆ rS 121 c3y ⋆ rS 131 c3z ⋆
-      rS 141 c3t ⋆ rS 151 stk151 ⋆ rS 161 stk161 ⋆ rSv ⋆ rOne ⋆ rFix) tr_so_9 hc9
+      rS 141 c3t ⋆ rS 151 stk151 ⋆ rS 161 stk161 ⋆ rSv ⋆ rOne ⋆ rFix) 5
     0x6001_1b7e#32 (spF + 444#32) c1 hCal.2.2.2.1 ⟨hVCal.1, hVCal.2⟩
     (hVSl 111 10 c3x (by decide) (by decide)) (by decide) hAt10'
     (by rw [hExtUnf 111 121 131 141 _ _ _ _ rfl rfl rfl]; dsimp only [rC, rS]; ac_rfl) rfl rfl
   obtain ⟨st12, cW11, idY, hAt12, hidYEq⟩ :=
-    stepMemcpy so.base (ExtPointRegion (spF + BitVec.ofNat 32 (4 * 1)) qx qy qz qt ⋆
+    stepMemcpyRun so.base (ExtPointRegion (spF + BitVec.ofNat 32 (4 * 1)) qx qy qz qt ⋆
       ExtPointRegion (spF + BitVec.ofNat 32 (4 * 41)) c2x c2y c2z c2t ⋆
       ProjPointRegion (spF + BitVec.ofNat 32 (4 * 81)) p4x p4y p4z ⋆ rS 111 idX ⋆ rS 131 c3z ⋆
-      rS 141 c3t ⋆ rS 151 stk151 ⋆ rS 161 stk161 ⋆ rSv ⋆ rFix) tr_so_10 hc10
+      rS 141 c3t ⋆ rS 151 stk151 ⋆ rS 161 stk161 ⋆ rSv ⋆ rFix) 8
     0x6001_1b9a#32 (0#32 + (spF + 484#32)) 0x6001_6830#32 c2 hMc ⟨hVCal.1, hVCal.2⟩
     (hVSl 121 10 c3y (by decide) (by decide)) hOneV (by decide) hAt11
     (by dsimp only [rS, rOne]; ac_rfl) (by simp) rfl rfl
   obtain ⟨st13, cW12, idZ, hAt13, hidZEq⟩ :=
-    stepMemcpy so.base (ExtPointRegion (spF + BitVec.ofNat 32 (4 * 1)) qx qy qz qt ⋆
+    stepMemcpyRun so.base (ExtPointRegion (spF + BitVec.ofNat 32 (4 * 1)) qx qy qz qt ⋆
       ExtPointRegion (spF + BitVec.ofNat 32 (4 * 41)) c2x c2y c2z c2t ⋆
       ProjPointRegion (spF + BitVec.ofNat 32 (4 * 81)) p4x p4y p4z ⋆ rS 111 idX ⋆ rS 121 idY ⋆
-      rS 141 c3t ⋆ rS 151 stk151 ⋆ rS 161 stk161 ⋆ rSv ⋆ rFix) tr_so_11 hc11
+      rS 141 c3t ⋆ rS 151 stk151 ⋆ rS 161 stk161 ⋆ rSv ⋆ rFix) 6
     0x6001_1bae#32 (0#32 + (spF + 524#32)) (0#32 + 0x6001_6830#32) c3 hMc ⟨hVCal.1, hVCal.2⟩
     (hVSl 131 10 c3z (by decide) (by decide)) hOneV (by decide) hAt12
     (by dsimp only [rS, rOne]; ac_rfl) (by simp) (by simp) rfl
@@ -892,7 +571,7 @@ theorem bao1xBoot0_ed_is_small_order_correct (env : MmioEnv 32)
     stepMemset0 so (ExtPointRegion (spF + BitVec.ofNat 32 (4 * 1)) qx qy qz qt ⋆
       ExtPointRegion (spF + BitVec.ofNat 32 (4 * 41)) c2x c2y c2z c2t ⋆
       ProjPointRegion (spF + BitVec.ofNat 32 (4 * 81)) p4x p4y p4z ⋆ rS 111 idX ⋆ rS 121 idY ⋆
-      rS 131 idZ ⋆ rS 151 stk151 ⋆ rS 161 stk161 ⋆ rSv ⋆ rOne ⋆ rFix) tr_so_12 hc12
+      rS 131 idZ ⋆ rS 151 stk151 ⋆ rS 161 stk161 ⋆ rSv ⋆ rOne ⋆ rFix) 5
     0x6001_1bbe#32 (spF + 564#32) c3 hCal.2.2.2.1 ⟨hVCal.1, hVCal.2⟩
     (hVSl 141 10 c3t (by decide) (by decide)) (by decide) hAt13
     (by dsimp only [rS, rOne]; ac_rfl) rfl rfl
@@ -902,20 +581,20 @@ theorem bao1xBoot0_ed_is_small_order_correct (env : MmioEnv 32)
     rw [hidYEq i hi]; exact Nat.lt_trans (hOneBnd i hi) (by decide)
   let rFix2 := rS 141 idT ⋆ rOne ⋆ rFix
   obtain ⟨st15, cW14, t1W, hAt15, ht1Mod, ht1Bnd⟩ :=
-    stepMul (rS 11 qy ⋆ rS 21 qz ⋆ rS 31 qt ⋆
+    stepMulRun (rS 11 qy ⋆ rS 21 qz ⋆ rS 31 qt ⋆
       ExtPointRegion (spF + BitVec.ofNat 32 (4 * 41)) c2x c2y c2z c2t ⋆
       ProjPointRegion (spF + BitVec.ofNat 32 (4 * 81)) p4x p4y p4z ⋆ rS 111 idX ⋆ rS 121 idY ⋆
-      rS 161 stk161 ⋆ rSv ⋆ rFix2) tr_so_13 hc13
+      rS 161 stk161 ⋆ rSv ⋆ rFix2) 5
     0x6001_1bcc#32 (spF + 604#32) (spF + 4#32) (0#32 + (spF + 524#32)) c3 hCal.2.2.1
     ⟨hVCal.1, hVCal.2⟩ (hVSl 151 10 stk151 (by decide) (by decide))
     (hVSl 1 10 qx (by decide) (by decide)) (hVSl 131 10 idZ (by decide) (by decide)) (by decide)
     hAt14 (by rw [hExtUnf 1 11 21 31 _ _ _ _ rfl rfl rfl]; dsimp only [rS, rFix2, rOne]; ac_rfl)
     (fun i hi => Nat.lt_trans (hbqX i hi) (by decide)) hidZBnd rfl rfl (by simp) rfl
   obtain ⟨st16, cW15, t2W, hAt16, ht2Mod, ht2Bnd⟩ :=
-    stepMul (rS 1 qx ⋆ rS 11 qy ⋆ rS 31 qt ⋆
+    stepMulRun (rS 1 qx ⋆ rS 11 qy ⋆ rS 31 qt ⋆
       ExtPointRegion (spF + BitVec.ofNat 32 (4 * 41)) c2x c2y c2z c2t ⋆
       ProjPointRegion (spF + BitVec.ofNat 32 (4 * 81)) p4x p4y p4z ⋆ rS 121 idY ⋆ rS 131 idZ ⋆
-      rS 151 t1W ⋆ rSv ⋆ rFix2) tr_so_14 hc14
+      rS 151 t1W ⋆ rSv ⋆ rFix2) 6
     0x6001_1bdc#32 (spF + 644#32) (spF + 444#32) (0#32 + (spF + 84#32)) c4 hCal.2.2.1
     ⟨hVCal.1, hVCal.2⟩ (hVSl 161 10 stk161 (by decide) (by decide))
     (hVSl 111 10 idX (by decide) (by decide)) (hVSl 21 10 qz (by decide) (by decide)) (by decide)
@@ -926,7 +605,7 @@ theorem bao1xBoot0_ed_is_small_order_correct (env : MmioEnv 32)
     stepCtEq so (rS 1 qx ⋆ rS 11 qy ⋆ rS 21 qz ⋆ rS 31 qt ⋆
       ExtPointRegion (spF + BitVec.ofNat 32 (4 * 41)) c2x c2y c2z c2t ⋆
       ProjPointRegion (spF + BitVec.ofNat 32 (4 * 81)) p4x p4y p4z ⋆ rS 111 idX ⋆ rS 121 idY ⋆
-      rS 131 idZ ⋆ rSv ⋆ rFix2) tr_so_15 hc15
+      rS 131 idZ ⋆ rSv ⋆ rFix2) 4
     0x6001_1be8#32 (spF + 604#32) (spF + 644#32) c4 hCal.2.2.2.2.2.2 ⟨hVCal.1, hVCal.2⟩
     (hVSl 151 10 t1W (by decide) (by decide)) (hVSl 161 10 t2W (by decide) (by decide)) (by decide)
     hAt16 (by dsimp only [rC, rS]; ac_rfl) ht1Bnd ht2Bnd rfl rfl rfl
@@ -934,16 +613,16 @@ theorem bao1xBoot0_ed_is_small_order_correct (env : MmioEnv 32)
   let c5 : CurveCal12 := { c4 with s0 := 0#32 + eqX }
   let rFix3 := rS 1 qx ⋆ rS 31 qt ⋆ rS 111 idX ⋆ rS 151 t1W ⋆ rS 161 t2W ⋆ rFix2
   obtain ⟨st18, cW17, m3W, hAt18, hm3Mod, hm3Bnd⟩ :=
-    stepMul (rS 21 qz ⋆ ExtPointRegion (spF + BitVec.ofNat 32 (4 * 41)) c2x c2y c2z c2t ⋆
-      rS 91 p4y ⋆ rS 101 p4z ⋆ rS 121 idY ⋆ rSv ⋆ rFix3) tr_so_16 hc16
+    stepMulRun (rS 21 qz ⋆ ExtPointRegion (spF + BitVec.ofNat 32 (4 * 41)) c2x c2y c2z c2t ⋆
+      rS 91 p4y ⋆ rS 101 p4z ⋆ rS 121 idY ⋆ rSv ⋆ rFix3) 6
     0x6001_1bf8#32 (spF + 324#32) (spF + 44#32) (0#32 + (spF + 524#32)) c5 hCal.2.2.1
     ⟨hVCal.1, hVCal.2⟩ (hVSl 81 10 p4x (by decide) (by decide))
     (hVSl 11 10 qy (by decide) (by decide)) (hVSl 131 10 idZ (by decide) (by decide)) (by decide)
     hAt17 (by rw [hProjUnf 81 91 101 _ _ _ rfl rfl]; dsimp only [rS, rFix3]; ac_rfl)
     (fun i hi => Nat.lt_trans (hbqY i hi) (by decide)) hidZBnd rfl rfl (by simp) rfl
   obtain ⟨st19, cW18, m4W, hAt19, hm4Mod, hm4Bnd⟩ :=
-    stepMul (rS 11 qy ⋆ rS 51 c2y ⋆ rS 61 c2z ⋆ rS 71 c2t ⋆ rS 81 m3W ⋆ rS 91 p4y ⋆ rS 101 p4z ⋆
-      rS 131 idZ ⋆ rSv ⋆ rFix3) tr_so_17 hc17
+    stepMulRun (rS 11 qy ⋆ rS 51 c2y ⋆ rS 61 c2z ⋆ rS 71 c2t ⋆ rS 81 m3W ⋆ rS 91 p4y ⋆ rS 101 p4z ⋆
+      rS 131 idZ ⋆ rSv ⋆ rFix3) 5
     0x6001_1c06#32 (spF + 164#32) (0#32 + (spF + 484#32)) (0#32 + (spF + 84#32)) c5 hCal.2.2.1
     ⟨hVCal.1, hVCal.2⟩ (hVSl 41 10 c2x (by decide) (by decide))
     (hVSl 121 10 idY (by decide) (by decide)) (hVSl 21 10 qz (by decide) (by decide)) (by decide)
@@ -951,20 +630,20 @@ theorem bao1xBoot0_ed_is_small_order_correct (env : MmioEnv 32)
     hidYBnd (fun i hi => Nat.lt_trans (hbqZ i hi) (by decide)) rfl (by simp) (by simp) rfl
   obtain ⟨st20, cW19, hAt20, hEqYB, hEqYIff⟩ :=
     stepCtEq so (rS 11 qy ⋆ rS 21 qz ⋆ rS 51 c2y ⋆ rS 61 c2z ⋆ rS 71 c2t ⋆ rS 91 p4y ⋆ rS 101 p4z ⋆
-      rS 121 idY ⋆ rS 131 idZ ⋆ rSv ⋆ rFix3) tr_so_18 hc18
+      rS 121 idY ⋆ rS 131 idZ ⋆ rSv ⋆ rFix3) 4
     0x6001_1c12#32 (spF + 324#32) (spF + 164#32) c5 hCal.2.2.2.2.2.2 ⟨hVCal.1, hVCal.2⟩
     (hVSl 81 10 m3W (by decide) (by decide)) (hVSl 41 10 m4W (by decide) (by decide)) (by decide)
     hAt19 (by dsimp only [rC, rS]; ac_rfl) hm3Bnd hm4Bnd rfl rfl rfl
   let eqY := st20.mach.data.regs.get .a0
   obtain ⟨st21, cW20, hAt21, hBBA0⟩ :=
     stepBlackBox (rS 11 qy ⋆ rS 21 qz ⋆ rS 41 m4W ⋆ rS 51 c2y ⋆ rS 61 c2z ⋆ rS 71 c2t ⋆ rS 81 m3W ⋆
-      rS 91 p4y ⋆ rS 101 p4z ⋆ rS 121 idY ⋆ rS 131 idZ ⋆ rSv ⋆ rFix3) tr_so_19 hc19
+      rS 91 p4y ⋆ rS 101 p4z ⋆ rS 121 idY ⋆ rS 131 idZ ⋆ rSv ⋆ rFix3) 4
     0x6001_1c20#32 ((eqY &&& (0#32 + eqX)) &&& 255#32) c5 (by omega) ⟨hVCal.1, hVCal.2⟩
     (by decide) hAt20 (by dsimp only [rC, rS]; ac_rfl) rfl
   obtain ⟨kF, stF, hBF, hLF, hPcF, hSpOut, hA0F, hCalF, hMemF⟩ :=
-    exitSave5 (rC cW20 ⋆ rS 11 qy ⋆ rS 21 qz ⋆ rS 41 m4W ⋆ rS 51 c2y ⋆ rS 61 c2z ⋆ rS 71 c2t ⋆
+    exitSave5Run (rC cW20 ⋆ rS 11 qy ⋆ rS 21 qz ⋆ rS 41 m4W ⋆ rS 51 c2y ⋆ rS 61 c2z ⋆ rS 71 c2t ⋆
       rS 81 m3W ⋆ rS 91 p4y ⋆ rS 101 p4z ⋆ rS 121 idY ⋆ rS 131 idZ ⋆ rFix3)
-      tr_so_20 hc20 0x6001_1c40#32
+      8 0x6001_1c40#32
       (if (0#32 : BitVec 32).ult (st21.mach.data.regs.X10 &&& 255#32) then 1#32 else 0#32)
       hcRet hRaAl (hVSl 171 5 svW (by decide) (by decide)) hAt21
       (by dsimp only [rC, rS, rSv]; ac_rfl)
@@ -1075,13 +754,6 @@ private theorem glueStk96 (spF : BitVec 32) (w0 w1 w2 w3 w4 w5 w6 w7 w8 sv : Nat
   rw [← h9, ← h8, ← h7, ← h6, ← h5, ← h4, ← h3, ← h2, ← h1]
 
 private theorem chk_add_all :
-    boot0CheckTrace tr_add_0 ∧ boot0CheckTrace tr_add_1 ∧ boot0CheckTrace tr_add_2 ∧
-    boot0CheckTrace tr_add_3 ∧ boot0CheckTrace tr_add_4 ∧ boot0CheckTrace tr_add_5 ∧
-    boot0CheckTrace tr_add_6 ∧ boot0CheckTrace tr_add_7 ∧ boot0CheckTrace tr_add_8 ∧
-    boot0CheckTrace tr_add_9 ∧ boot0CheckTrace tr_add_10 ∧ boot0CheckTrace tr_add_11 ∧
-    boot0CheckTrace tr_add_12 ∧ boot0CheckTrace tr_add_13 ∧ boot0CheckTrace tr_add_14 ∧
-    boot0CheckTrace tr_add_15 ∧ boot0CheckTrace tr_add_16 ∧ boot0CheckTrace tr_add_17 ∧
-    boot0CheckTrace tr_add_18 ∧ boot0CheckTrace tr_add_19 ∧ boot0CheckTrace tr_add_20 ∧
     boot0CheckTrace (add10Body 0x6001_0c5e#32 .s1 .a1 .a2 .a3) ∧
     boot0FetchDecode (0x6001_0c5e#32 + 12#32) = some (4, ⟨.BNE .s1 .a0 (.int64 (-12))⟩) ∧
     boot0CheckTrace (add10Body 0x6001_0ce2#32 .s1 .s0 .a1 .a2) ∧
@@ -1134,8 +806,7 @@ theorem bao1xBoot0_ed_add_niels_correct (env : MmioEnv 32)
       Fe2625Bnd (2 ^ 26) cxW ∧ Fe2625Bnd (2 ^ 27) cyW ∧
       Fe2625Bnd (3 * 2 ^ 26) czW ∧ Fe2625Bnd (2 ^ 26) ctW := by
   intro P
-  obtain ⟨hc0, hc1, hc2, hc3, hc4, hc5, hc6, hc7, hc8, hc9, hc10, hc11, hc12, hc13, hc14, hc15,
-    hc16, hc17, hc18, hc19, hc20, hL1, hB1, hL2, hB2, hL3, hB3, hL4, hB4, hcRet⟩ := chk_add_all
+  obtain ⟨hL1, hB1, hL2, hB2, hL3, hB3, hL4, hB4, hcRet⟩ := chk_add_all
   let spF : BitVec 32 := spCal + BitVec.ofNat 32 (4 * calWords)
   let c0 := cal12OfRf st.mach.data.regs
   have hSpF : (spF + 360#32) + 24#32 = spCal + BitVec.ofNat 32 (4 * (calWords + 96)) := by
@@ -1192,7 +863,7 @@ theorem bao1xBoot0_ed_add_niels_correct (env : MmioEnv 32)
     { c0 with s0 := 0#32 + pP, s1 := (spF + 360#32) + (-200 : Int64).toBitVec.setWidth 32,
               s2 := 0#32 + pOut, s3 := pP + 40#32, s4 := 0#32 + pQ }
   obtain ⟨st1, _, svW, hAt1, hR1, hO1, hsv0, hsv1, hsv2, hsv3, hsv4, hsv5⟩ :=
-    enterSave6 fr0 tr_add_0 hc0
+    enterSave6Run fr0 17
       (fun r => ((r.get .ra).eval, (r.get .a0).eval, (r.get .a1).eval, (r.get .a2).eval))
       0x6001_3df4#32 ((spF + 360#32) + (-360 : Int64).toBitVec.setWidth 32) c0P
       (0x6001_0c5a#32,
@@ -1253,7 +924,7 @@ theorem bao1xBoot0_ed_add_niels_correct (env : MmioEnv 32)
   obtain ⟨st3, ypxW, hAt3, hYpXVal, hYpXBnd⟩ :=
     stepAdd10 (rC cW1 ⋆ rS 0 stk0 ⋆ rS 10 stk10 ⋆ rS 20 stk20 ⋆ rS 30 stk30 ⋆ rS 50 stk50 ⋆
       rS 60 stk60 ⋆ rS 70 stk70 ⋆ rS 80 stk80 ⋆ rSv ⋆ rP 10 pyW ⋆ rP 20 pzW ⋆ rP 30 ptW ⋆ rQ 0 q0 ⋆
-      rQ 10 q1 ⋆ rQ 20 q2 ⋆ rQ 30 q3 ⋆ rOut0) tr_add_1 hc1
+      rQ 10 q1 ⋆ rQ 20 q2 ⋆ rQ 30 q3 ⋆ rOut0) 2
     0x6001_0c5e#32 .s1 .a1 .a0 .a2 .a3 (spF + 160#32) (0#32 + pP) (spF + 200#32) c1
     (by decide) hL1 hB1 (by decide) rfl (by decide)
     (hVSl 40 10 s4Init (by decide) (by decide)) (hVP' 0 pxW (by decide)) hAt2
@@ -1261,49 +932,49 @@ theorem bao1xBoot0_ed_add_niels_correct (env : MmioEnv 32)
     (fun i hi => by rw [hs4Eq i hi]; exact hBPy i hi) hBPx (by decide)
     rfl (by simp) (by rw [BitVec.add_assoc spF]; rfl) rfl
   obtain ⟨st4, cW2, s5Init, hAt4, hs5Eq⟩ :=
-    stepMemcpy cb (rS 0 stk0 ⋆ rS 10 stk10 ⋆ rS 20 stk20 ⋆ rS 30 stk30 ⋆ rS 40 ypxW ⋆ rS 60 stk60 ⋆
-      rS 70 stk70 ⋆ rS 80 stk80 ⋆ rSv ⋆ rP 0 pxW ⋆ rP 20 pzW ⋆ rP 30 ptW ⋆ rQ 0 q0 ⋆ rQ 10 q1 ⋆
-      rQ 20 q2 ⋆ rQ 30 q3 ⋆ rOut0) tr_add_2 hc2
+    stepMemcpyRun cb (rS 0 stk0 ⋆ rS 10 stk10 ⋆ rS 20 stk20 ⋆ rS 30 stk30 ⋆ rS 40 ypxW ⋆
+      rS 60 stk60 ⋆ rS 70 stk70 ⋆ rS 80 stk80 ⋆ rSv ⋆ rP 0 pxW ⋆ rP 20 pzW ⋆ rP 30 ptW ⋆ rQ 0 q0 ⋆
+      rQ 10 q1 ⋆ rQ 20 q2 ⋆ rQ 30 q3 ⋆ rOut0) 5
     0x6001_0c7e#32 (spF + 200#32) (0#32 + (pP + 40#32)) c2 hCal.1 ⟨hVCal.1, hVCal.2⟩
     (hVSl 50 10 stk50 (by decide) (by decide)) (hVP' 10 pyW (by decide)) (by decide) hAt3
     (by dsimp only [rC, rS, rP]; ac_rfl) rfl (by simp) rfl
   obtain ⟨st5, cW3, ymxW, hAt5, hYmXMod, hYmXBnd⟩ :=
-    stepSub cb (rS 0 stk0 ⋆ rS 10 stk10 ⋆ rS 20 stk20 ⋆ rS 30 stk30 ⋆ rS 40 ypxW ⋆ rS 60 stk60 ⋆
+    stepSubRun cb (rS 0 stk0 ⋆ rS 10 stk10 ⋆ rS 20 stk20 ⋆ rS 30 stk30 ⋆ rS 40 ypxW ⋆ rS 60 stk60 ⋆
       rS 70 stk70 ⋆ rS 80 stk80 ⋆ rSv ⋆ rP 10 pyW ⋆ rP 20 pzW ⋆ rP 30 ptW ⋆ rQ 0 q0 ⋆ rQ 10 q1 ⋆
-      rQ 20 q2 ⋆ rQ 30 q3 ⋆ rOut0) tr_add_3 hc3
+      rQ 20 q2 ⋆ rQ 30 q3 ⋆ rOut0) 4
     0x6001_0c8a#32 (spF + 200#32) (0#32 + pP) c2 hCal.2.1 ⟨hVCal.1, hVCal.2⟩
     (hVSl 50 10 s5Init (by decide) (by decide)) (hVP' 0 pxW (by decide)) (by decide) hAt4
     (by dsimp only [rC, rS, rP]; ac_rfl)
     (fun i hi => by rw [hs5Eq i hi]; exact Nat.lt_trans (hBPy i hi) (by decide))
     (fun i hi => Nat.lt_trans (hBPx i hi) (by decide)) rfl (by simp) rfl
   obtain ⟨st6, cW4, ppW, hAt6, hPPMod, hPPBnd⟩ :=
-    stepMul (rS 10 stk10 ⋆ rS 20 stk20 ⋆ rS 30 stk30 ⋆ rS 50 ymxW ⋆ rS 60 stk60 ⋆ rS 70 stk70 ⋆
+    stepMulRun (rS 10 stk10 ⋆ rS 20 stk20 ⋆ rS 30 stk30 ⋆ rS 50 ymxW ⋆ rS 60 stk60 ⋆ rS 70 stk70 ⋆
       rS 80 stk80 ⋆ rSv ⋆ rP 0 pxW ⋆ rP 10 pyW ⋆ rP 20 pzW ⋆ rP 30 ptW ⋆ rQ 10 q1 ⋆ rQ 20 q2 ⋆
-      rQ 30 q3 ⋆ rOut0) tr_add_4 hc4
+      rQ 30 q3 ⋆ rOut0) 5
     0x6001_0c98#32 (0#32 + spF) (spF + 160#32) (0#32 + pQ) c2 hCal.2.2 ⟨hVCal.1, hVCal.2⟩
     (hVSl 0 10 stk0 (by decide) (by decide)) (hVSl 40 10 ypxW (by decide) (by decide))
     (hVQ' 0 q0 (by decide)) (by decide) hAt5 (by dsimp only [rC, rS, rP, rQ]; ac_rfl)
     hYpXBnd hBQ0 (by simp) rfl (by simp) rfl
   obtain ⟨st7, cW5, mmW, hAt7, hMMMod, hMMBnd⟩ :=
-    stepMul (rS 0 ppW ⋆ rS 20 stk20 ⋆ rS 30 stk30 ⋆ rS 40 ypxW ⋆ rS 60 stk60 ⋆ rS 70 stk70 ⋆
+    stepMulRun (rS 0 ppW ⋆ rS 20 stk20 ⋆ rS 30 stk30 ⋆ rS 40 ypxW ⋆ rS 60 stk60 ⋆ rS 70 stk70 ⋆
       rS 80 stk80 ⋆ rSv ⋆ rP 0 pxW ⋆ rP 10 pyW ⋆ rP 20 pzW ⋆ rP 30 ptW ⋆ rQ 0 q0 ⋆ rQ 20 q2 ⋆
-      rQ 30 q3 ⋆ rOut0) tr_add_5 hc5
+      rQ 30 q3 ⋆ rOut0) 5
     0x6001_0ca8#32 (spF + 40#32) (spF + 200#32) (pQ + 40#32) c2 hCal.2.2 ⟨hVCal.1, hVCal.2⟩
     (hVSl 10 10 stk10 (by decide) (by decide)) (hVSl 50 10 ymxW (by decide) (by decide))
     (hVQ' 10 q1 (by decide)) (by decide) hAt6 (by dsimp only [rC, rS, rQ]; ac_rfl)
     (fun i hi => Nat.lt_trans (hYmXBnd i hi) (by decide)) hBQ1 rfl rfl rfl rfl
   obtain ⟨st8, cW6, ttW, hAt8, hTTMod, hTTBnd⟩ :=
-    stepMul (rS 0 ppW ⋆ rS 10 mmW ⋆ rS 30 stk30 ⋆ rS 40 ypxW ⋆ rS 50 ymxW ⋆ rS 60 stk60 ⋆
+    stepMulRun (rS 0 ppW ⋆ rS 10 mmW ⋆ rS 30 stk30 ⋆ rS 40 ypxW ⋆ rS 50 ymxW ⋆ rS 60 stk60 ⋆
       rS 70 stk70 ⋆ rS 80 stk80 ⋆ rSv ⋆ rP 0 pxW ⋆ rP 10 pyW ⋆ rP 20 pzW ⋆ rQ 0 q0 ⋆ rQ 10 q1 ⋆
-      rQ 20 q2 ⋆ rOut0) tr_add_6 hc6
+      rQ 20 q2 ⋆ rOut0) 5
     0x6001_0cba#32 (spF + 80#32) (pP + 120#32) (pQ + 120#32) c2 hCal.2.2 ⟨hVCal.1, hVCal.2⟩
     (hVSl 20 10 stk20 (by decide) (by decide)) (hVP' 30 ptW (by decide))
     (hVQ' 30 q3 (by decide)) (by decide) hAt7 (by dsimp only [rC, rS, rP, rQ]; ac_rfl)
     (fun i hi => Nat.lt_trans (hBPt i hi) (by decide)) hBQ3 rfl rfl rfl rfl
   obtain ⟨st9, cW7, zzW, hAt9, hZZMod, hZZBnd⟩ :=
-    stepMul (rS 0 ppW ⋆ rS 10 mmW ⋆ rS 20 ttW ⋆ rS 40 ypxW ⋆ rS 50 ymxW ⋆ rS 60 stk60 ⋆
+    stepMulRun (rS 0 ppW ⋆ rS 10 mmW ⋆ rS 20 ttW ⋆ rS 40 ypxW ⋆ rS 50 ymxW ⋆ rS 60 stk60 ⋆
       rS 70 stk70 ⋆ rS 80 stk80 ⋆ rSv ⋆ rP 0 pxW ⋆ rP 10 pyW ⋆ rP 30 ptW ⋆ rQ 0 q0 ⋆ rQ 10 q1 ⋆
-      rQ 30 q3 ⋆ rOut0) tr_add_7 hc7
+      rQ 30 q3 ⋆ rOut0) 6
     0x6001_0cce#32 (spF + 120#32) (pP + 80#32) (pQ + 80#32) c3 hCal.2.2 ⟨hVCal.1, hVCal.2⟩
     (hVSl 30 10 stk30 (by decide) (by decide)) (hVP' 20 pzW (by decide))
     (hVQ' 20 q2 (by decide)) (by decide) hAt8 (by dsimp only [rC, rS, rP, rQ]; ac_rfl)
@@ -1311,28 +982,28 @@ theorem bao1xBoot0_ed_add_niels_correct (env : MmioEnv 32)
   let rPQ := rS 40 ypxW ⋆ rS 50 ymxW ⋆ rP 0 pxW ⋆ rP 10 pyW ⋆ rP 20 pzW ⋆ rP 30 ptW ⋆
     rQ 0 q0 ⋆ rQ 10 q1 ⋆ rQ 20 q2 ⋆ rQ 30 q3
   obtain ⟨st10, cW8, s6Init, hAt10, hs6Eq⟩ :=
-    stepMemcpy cb (rS 0 ppW ⋆ rS 10 mmW ⋆ rS 20 ttW ⋆ rS 70 stk70 ⋆ rS 80 stk80 ⋆ rSv ⋆ rOut0 ⋆ rPQ)
-      tr_add_8 hc8
+    stepMemcpyRun cb (rS 0 ppW ⋆ rS 10 mmW ⋆ rS 20 ttW ⋆ rS 70 stk70 ⋆ rS 80 stk80 ⋆ rSv ⋆ rOut0 ⋆
+      rPQ) 6
     0x6001_0ce0#32 (spF + 240#32) (spF + 120#32) c4 hCal.1 ⟨hVCal.1, hVCal.2⟩
     (hVSl 60 10 stk60 (by decide) (by decide)) (hVSl 30 10 zzW (by decide) (by decide)) (by decide)
     hAt9 (by dsimp only [rC, rS, rP, rQ, rPQ]; ac_rfl) rfl rfl rfl
   obtain ⟨st11, zz2W, hAt11, hZZ2Val, hZZ2Bnd⟩ :=
     stepAdd10 (rC cW8 ⋆ rS 0 ppW ⋆ rS 10 mmW ⋆ rS 20 ttW ⋆ rS 70 stk70 ⋆ rS 80 stk80 ⋆ rSv ⋆ rOut0 ⋆
-      rPQ) tr_add_9 hc9
+      rPQ) 1
     0x6001_0ce2#32 .s1 .s0 .a0 .a1 .a2 (spF + 240#32) (spF + 120#32) (spF + 280#32) c4
     (by decide) hL2 hB2 (by decide) rfl (by decide)
     (hVSl 60 10 s6Init (by decide) (by decide)) (hVSl 30 10 zzW (by decide) (by decide)) hAt10
     (by dsimp only [rC, rS]; ac_rfl) (fun i hi => by rw [hs6Eq i hi]; exact hZZBnd i hi) hZZBnd
     (by decide) rfl rfl (by rw [BitVec.add_assoc spF]; rfl) rfl
   obtain ⟨st12, cW9, s7Init, hAt12, hs7Eq⟩ :=
-    stepMemcpy cb (rS 10 mmW ⋆ rS 20 ttW ⋆ rS 30 zzW ⋆ rS 60 zz2W ⋆ rS 80 stk80 ⋆ rSv ⋆ rOut0 ⋆ rPQ)
-      tr_add_10 hc10
+    stepMemcpyRun cb (rS 10 mmW ⋆ rS 20 ttW ⋆ rS 30 zzW ⋆ rS 60 zz2W ⋆ rS 80 stk80 ⋆ rSv ⋆ rOut0 ⋆
+      rPQ) 6
     0x6001_0d04#32 (spF + 280#32) (0#32 + spF) c6 hCal.1 ⟨hVCal.1, hVCal.2⟩
     (hVSl 70 10 stk70 (by decide) (by decide)) (hVSl 0 10 ppW (by decide) (by decide)) (by decide)
     hAt11 (by dsimp only [rC, rS]; ac_rfl) rfl (by simp) rfl
   obtain ⟨st13, cW10, xS, hAt13, hXMod, hXBnd⟩ :=
-    stepSub cb (rS 0 ppW ⋆ rS 20 ttW ⋆ rS 30 zzW ⋆ rS 60 zz2W ⋆ rS 80 stk80 ⋆ rSv ⋆ rOut0 ⋆ rPQ)
-      tr_add_11 hc11
+    stepSubRun cb (rS 0 ppW ⋆ rS 20 ttW ⋆ rS 30 zzW ⋆ rS 60 zz2W ⋆ rS 80 stk80 ⋆ rSv ⋆ rOut0 ⋆ rPQ)
+      5
     0x6001_0d12#32 (spF + 280#32) (spF + 40#32) c7 hCal.2.1 ⟨hVCal.1, hVCal.2⟩
     (hVSl 70 10 s7Init (by decide) (by decide)) (hVSl 10 10 mmW (by decide) (by decide)) (by decide)
     hAt12 (by dsimp only [rC, rS]; ac_rfl)
@@ -1340,60 +1011,59 @@ theorem bao1xBoot0_ed_add_niels_correct (env : MmioEnv 32)
     (fun i hi => Nat.lt_trans (hMMBnd i hi) (by decide)) rfl rfl rfl
   obtain ⟨st14, yS, hAt14, hYVal, hYBnd⟩ :=
     stepAdd10 (rC cW10 ⋆ rS 20 ttW ⋆ rS 30 zzW ⋆ rS 60 zz2W ⋆ rS 70 xS ⋆ rS 80 stk80 ⋆ rSv ⋆ rOut0 ⋆
-      rPQ) tr_add_12 hc12
+      rPQ) 1
     0x6001_0d14#32 .s0 .s1 .a0 .a1 .a2 (0#32 + spF) (spF + 40#32) (spF + 40#32) c7
     (by decide) hL3 hB3 (by decide) rfl (by decide)
     (hVSl 0 10 ppW (by decide) (by decide)) (hVSl 10 10 mmW (by decide) (by decide)) hAt13
     (by dsimp only [rC, rS]; ac_rfl) hPPBnd hMMBnd (by decide) (by simp) rfl (by simp) rfl
   obtain ⟨st15, cW11, s8Init, hAt15, hs8Eq⟩ :=
-    stepMemcpy cb (rS 0 yS ⋆ rS 10 mmW ⋆ rS 20 ttW ⋆ rS 30 zzW ⋆ rS 70 xS ⋆ rSv ⋆ rOut0 ⋆ rPQ)
-      tr_add_13 hc13
+    stepMemcpyRun cb (rS 0 yS ⋆ rS 10 mmW ⋆ rS 20 ttW ⋆ rS 30 zzW ⋆ rS 70 xS ⋆ rSv ⋆ rOut0 ⋆ rPQ) 6
     0x6001_0d36#32 (spF + 320#32) (spF + 240#32) c9 hCal.1 ⟨hVCal.1, hVCal.2⟩
     (hVSl 80 10 stk80 (by decide) (by decide)) (hVSl 60 10 zz2W (by decide) (by decide)) (by decide)
     hAt14 (by dsimp only [rC, rS]; ac_rfl) rfl rfl rfl
   obtain ⟨st16, zS, hAt16, hZVal, hZBnd⟩ :=
     stepAdd10 (rC cW11 ⋆ rS 0 yS ⋆ rS 10 mmW ⋆ rS 30 zzW ⋆ rS 60 zz2W ⋆ rS 70 xS ⋆ rSv ⋆ rOut0 ⋆
-      rPQ) tr_add_14 hc14
+      rPQ) 2
     0x6001_0d3a#32 .s0 .a0 .a1 .a2 .a3 (spF + 320#32) (spF + 80#32) (spF + 360#32) c9
     (by decide) hL4 hB4 (by decide) rfl (by decide)
     (hVSl 80 10 s8Init (by decide) (by decide)) (hVSl 20 10 ttW (by decide) (by decide)) hAt15
     (by dsimp only [rC, rS]; ac_rfl) (fun i hi => by rw [hs8Eq i hi]; exact hZZ2Bnd i hi) hTTBnd
     (by decide) rfl rfl (by rw [BitVec.add_assoc spF]; rfl) rfl
   obtain ⟨st17, cW12, tS, hAt17, hTMod, hTBnd⟩ :=
-    stepSub cb (rS 0 yS ⋆ rS 10 mmW ⋆ rS 30 zzW ⋆ rS 70 xS ⋆ rS 80 zS ⋆ rSv ⋆ rOut0 ⋆ rPQ)
-      tr_add_15 hc15
+    stepSubRun cb (rS 0 yS ⋆ rS 10 mmW ⋆ rS 30 zzW ⋆ rS 70 xS ⋆ rS 80 zS ⋆ rSv ⋆ rOut0 ⋆ rPQ) 4
     0x6001_0d56#32 (spF + 240#32) (spF + 80#32) c10 hCal.2.1 ⟨hVCal.1, hVCal.2⟩
     (hVSl 60 10 zz2W (by decide) (by decide)) (hVSl 20 10 ttW (by decide) (by decide)) (by decide)
     hAt16 (by dsimp only [rC, rS]; ac_rfl) hZZ2Bnd
     (fun i hi => Nat.lt_trans (hTTBnd i hi) (by decide)) rfl rfl rfl
   let rTail := rS 10 mmW ⋆ rS 20 ttW ⋆ rS 30 zzW ⋆ rPQ ⋆ frame
   obtain ⟨st18, cW13, cxW, hAt18, hCxEq⟩ :=
-    stepMemcpy cb (rS 0 yS ⋆ rS 60 tS ⋆ rS 80 zS ⋆ rSv ⋆ rO 10 o1 ⋆ rO 20 o2 ⋆ rO 30 o3 ⋆ rTail)
-      tr_add_16 hc16
+    stepMemcpyRun cb (rS 0 yS ⋆ rS 60 tS ⋆ rS 80 zS ⋆ rSv ⋆ rO 10 o1 ⋆ rO 20 o2 ⋆ rO 30 o3 ⋆ rTail)
+      5
     0x6001_0d66#32 (0#32 + pOut) (spF + 280#32) c10 hCal.1 ⟨hVCal.1, hVCal.2⟩
     (hVO 0 o0 (by decide)) (hVSl 70 10 xS (by decide) (by decide)) (by decide) hAt17
     (by dsimp only [rC, rS, rO, rOut0, rTail]; ac_rfl) (by simp) rfl rfl
   obtain ⟨st19, cW14, cyW, hAt19, hCyEq⟩ :=
-    stepMemcpy cb (rS 60 tS ⋆ rS 70 xS ⋆ rS 80 zS ⋆ rSv ⋆ rO 0 cxW ⋆ rO 20 o2 ⋆ rO 30 o3 ⋆ rTail)
-      tr_add_17 hc17
+    stepMemcpyRun cb (rS 60 tS ⋆ rS 70 xS ⋆ rS 80 zS ⋆ rSv ⋆ rO 0 cxW ⋆ rO 20 o2 ⋆ rO 30 o3 ⋆ rTail)
+      5
     0x6001_0d78#32 (pOut + 40#32) (0#32 + spF) c10 hCal.1 ⟨hVCal.1, hVCal.2⟩
     (hVO 10 o1 (by decide)) (hVSl 0 10 yS (by decide) (by decide)) (by decide) hAt18
     (by dsimp only [rC, rS, rO]; ac_rfl) rfl (by simp) rfl
   obtain ⟨st20, cW15, czW, hAt20, hCzEq⟩ :=
-    stepMemcpy cb (rS 0 yS ⋆ rS 60 tS ⋆ rS 70 xS ⋆ rSv ⋆ rO 0 cxW ⋆ rO 10 cyW ⋆ rO 30 o3 ⋆ rTail)
-      tr_add_18 hc18
+    stepMemcpyRun cb (rS 0 yS ⋆ rS 60 tS ⋆ rS 70 xS ⋆ rSv ⋆ rO 0 cxW ⋆ rO 10 cyW ⋆ rO 30 o3 ⋆ rTail)
+      5
     0x6001_0d8a#32 (pOut + 80#32) (spF + 320#32) c10 hCal.1 ⟨hVCal.1, hVCal.2⟩
     (hVO 20 o2 (by decide)) (hVSl 80 10 zS (by decide) (by decide)) (by decide) hAt19
     (by dsimp only [rC, rS, rO]; ac_rfl) rfl rfl rfl
   obtain ⟨st21, cW16, ctW, hAt21, hCtEq⟩ :=
-    stepMemcpy cb (rS 0 yS ⋆ rS 70 xS ⋆ rS 80 zS ⋆ rSv ⋆ rO 0 cxW ⋆ rO 10 cyW ⋆ rO 20 czW ⋆ rTail)
-      tr_add_19 hc19
+    stepMemcpyRun cb
+      (rS 0 yS ⋆ rS 70 xS ⋆ rS 80 zS ⋆ rSv ⋆ rO 0 cxW ⋆ rO 10 cyW ⋆ rO 20 czW ⋆ rTail)
+      5
     0x6001_0d9c#32 (pOut + 120#32) (spF + 240#32) c10 hCal.1 ⟨hVCal.1, hVCal.2⟩
     (hVO 30 o3 (by decide)) (hVSl 60 10 tS (by decide) (by decide)) (by decide) hAt20
     (by dsimp only [rC, rS, rO]; ac_rfl) rfl rfl rfl
   obtain ⟨kF, stF, hBF, hLF, hPcF, hSpOut, hCalF, hMemF⟩ :=
-    exitSave6 (rC cW16 ⋆ rS 0 yS ⋆ rS 60 tS ⋆ rS 70 xS ⋆ rS 80 zS ⋆ rO 0 cxW ⋆ rO 10 cyW ⋆
-      rO 20 czW ⋆ rO 30 ctW ⋆ rTail) tr_add_20 hc20 0x6001_0db6#32 hcRet hRaAl
+    exitSave6Run (rC cW16 ⋆ rS 0 yS ⋆ rS 60 tS ⋆ rS 70 xS ⋆ rS 80 zS ⋆ rO 0 cxW ⋆ rO 10 cyW ⋆
+      rO 20 czW ⋆ rO 30 ctW ⋆ rTail) 7 0x6001_0db6#32 hcRet hRaAl
       (hVSl 90 6 svW (by decide) (by decide)) hAt21 (by dsimp only [rC, rS, rO, rSv]; ac_rfl)
       hsv0 hsv1 hsv2 hsv3 hsv4 hsv5 ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
       (by rw [BitVec.add_assoc]; simp) rfl
@@ -1436,13 +1106,6 @@ theorem bao1xBoot0_ed_add_niels_correct (env : MmioEnv 32)
     fun i hi => by rw [hCtEq i hi]; exact hTBnd i hi⟩
 
 private theorem chk_sub_all :
-    boot0CheckTrace tr_sub_0 ∧ boot0CheckTrace tr_sub_1 ∧ boot0CheckTrace tr_sub_2 ∧
-    boot0CheckTrace tr_sub_3 ∧ boot0CheckTrace tr_sub_4 ∧ boot0CheckTrace tr_sub_5 ∧
-    boot0CheckTrace tr_sub_6 ∧ boot0CheckTrace tr_sub_7 ∧ boot0CheckTrace tr_sub_8 ∧
-    boot0CheckTrace tr_sub_9 ∧ boot0CheckTrace tr_sub_10 ∧ boot0CheckTrace tr_sub_11 ∧
-    boot0CheckTrace tr_sub_12 ∧ boot0CheckTrace tr_sub_13 ∧ boot0CheckTrace tr_sub_14 ∧
-    boot0CheckTrace tr_sub_15 ∧ boot0CheckTrace tr_sub_16 ∧ boot0CheckTrace tr_sub_17 ∧
-    boot0CheckTrace tr_sub_18 ∧ boot0CheckTrace tr_sub_19 ∧
     boot0CheckTrace (add10Body 0x6001_1728#32 .s1 .a1 .a2 .a3) ∧
     boot0FetchDecode (0x6001_1728#32 + 12#32) = some (4, ⟨.BNE .s1 .a0 (.int64 (-12))⟩) ∧
     boot0CheckTrace (add10Body 0x6001_17ae#32 .s0 .s1 .a0 .a1) ∧
@@ -1495,8 +1158,7 @@ theorem bao1xBoot0_ed_sub_niels_correct (env : MmioEnv 32)
       Fe2625Bnd (2 ^ 26) cxW ∧ Fe2625Bnd (2 ^ 27) cyW ∧
       Fe2625Bnd (2 ^ 26) czW ∧ Fe2625Bnd (3 * 2 ^ 26) ctW := by
   intro P
-  obtain ⟨hc0, hc1, hc2, hc3, hc4, hc5, hc6, hc7, hc8, hc9, hc10, hc11, hc12, hc13, hc14, hc15,
-    hc16, hc17, hc18, hc19, hL1, hB1, hL2, hB2, hL3, hB3, hL4, hB4, hcRet⟩ := chk_sub_all
+  obtain ⟨hL1, hB1, hL2, hB2, hL3, hB3, hL4, hB4, hcRet⟩ := chk_sub_all
   let spF : BitVec 32 := spCal + BitVec.ofNat 32 (4 * calWords)
   let c0 := cal12OfRf st.mach.data.regs
   have hSpF : (spF + 360#32) + 24#32 = spCal + BitVec.ofNat 32 (4 * (calWords + 96)) := by
@@ -1553,7 +1215,7 @@ theorem bao1xBoot0_ed_sub_niels_correct (env : MmioEnv 32)
     { c0 with s0 := 0#32 + pP, s1 := (spF + 360#32) + (-200 : Int64).toBitVec.setWidth 32,
               s2 := 0#32 + pOut, s3 := pP + 40#32, s4 := 0#32 + pQ }
   obtain ⟨st1, _, svW, hAt1, hR1, hO1, hsv0, hsv1, hsv2, hsv3, hsv4, hsv5⟩ :=
-    enterSave6 fr0 tr_sub_0 hc0
+    enterSave6Run fr0 17
       (fun r => ((r.get .ra).eval, (r.get .a0).eval, (r.get .a1).eval, (r.get .a2).eval))
       0x6001_3df4#32 ((spF + 360#32) + (-360 : Int64).toBitVec.setWidth 32) c0P
       (0x6001_1724#32,
@@ -1617,7 +1279,7 @@ theorem bao1xBoot0_ed_sub_niels_correct (env : MmioEnv 32)
   obtain ⟨st3, ypxW, hAt3, hYpXVal, hYpXBnd⟩ :=
     stepAdd10 (rC cW1 ⋆ rS 0 stk0 ⋆ rS 10 stk10 ⋆ rS 20 stk20 ⋆ rS 30 stk30 ⋆ rS 50 stk50 ⋆
       rS 60 stk60 ⋆ rS 70 stk70 ⋆ rS 80 stk80 ⋆ rSv ⋆ rP 10 pyW ⋆ rP 20 pzW ⋆ rP 30 ptW ⋆ rQ 0 q0 ⋆
-      rQ 10 q1 ⋆ rQ 20 q2 ⋆ rQ 30 q3 ⋆ rOut0) tr_sub_1 hc1
+      rQ 10 q1 ⋆ rQ 20 q2 ⋆ rQ 30 q3 ⋆ rOut0) 2
     0x6001_1728#32 .s1 .a1 .a0 .a2 .a3 (spF + 160#32) (0#32 + pP) (spF + 200#32) c1
     (by decide) hL1 hB1 (by decide) rfl (by decide)
     (hVSl 40 10 s4Init (by decide) (by decide)) (hVP' 0 pxW (by decide)) hAt2
@@ -1625,49 +1287,49 @@ theorem bao1xBoot0_ed_sub_niels_correct (env : MmioEnv 32)
     (fun i hi => by rw [hs4Eq i hi]; exact hBPy i hi) hBPx (by decide)
     rfl (by simp) (by rw [BitVec.add_assoc spF]; rfl) rfl
   obtain ⟨st4, cW2, s5Init, hAt4, hs5Eq⟩ :=
-    stepMemcpy cb (rS 0 stk0 ⋆ rS 10 stk10 ⋆ rS 20 stk20 ⋆ rS 30 stk30 ⋆ rS 40 ypxW ⋆ rS 60 stk60 ⋆
-      rS 70 stk70 ⋆ rS 80 stk80 ⋆ rSv ⋆ rP 0 pxW ⋆ rP 20 pzW ⋆ rP 30 ptW ⋆ rQ 0 q0 ⋆ rQ 10 q1 ⋆
-      rQ 20 q2 ⋆ rQ 30 q3 ⋆ rOut0) tr_sub_2 hc2
+    stepMemcpyRun cb (rS 0 stk0 ⋆ rS 10 stk10 ⋆ rS 20 stk20 ⋆ rS 30 stk30 ⋆ rS 40 ypxW ⋆
+      rS 60 stk60 ⋆ rS 70 stk70 ⋆ rS 80 stk80 ⋆ rSv ⋆ rP 0 pxW ⋆ rP 20 pzW ⋆ rP 30 ptW ⋆ rQ 0 q0 ⋆
+      rQ 10 q1 ⋆ rQ 20 q2 ⋆ rQ 30 q3 ⋆ rOut0) 5
     0x6001_1748#32 (spF + 200#32) (0#32 + (pP + 40#32)) c2 hCal.1 ⟨hVCal.1, hVCal.2⟩
     (hVSl 50 10 stk50 (by decide) (by decide)) (hVP' 10 pyW (by decide)) (by decide) hAt3
     (by dsimp only [rC, rS, rP]; ac_rfl) rfl (by simp) rfl
   obtain ⟨st5, cW3, ymxW, hAt5, hYmXMod, hYmXBnd⟩ :=
-    stepSub cb (rS 0 stk0 ⋆ rS 10 stk10 ⋆ rS 20 stk20 ⋆ rS 30 stk30 ⋆ rS 40 ypxW ⋆ rS 60 stk60 ⋆
+    stepSubRun cb (rS 0 stk0 ⋆ rS 10 stk10 ⋆ rS 20 stk20 ⋆ rS 30 stk30 ⋆ rS 40 ypxW ⋆ rS 60 stk60 ⋆
       rS 70 stk70 ⋆ rS 80 stk80 ⋆ rSv ⋆ rP 10 pyW ⋆ rP 20 pzW ⋆ rP 30 ptW ⋆ rQ 0 q0 ⋆ rQ 10 q1 ⋆
-      rQ 20 q2 ⋆ rQ 30 q3 ⋆ rOut0) tr_sub_3 hc3
+      rQ 20 q2 ⋆ rQ 30 q3 ⋆ rOut0) 4
     0x6001_1754#32 (spF + 200#32) (0#32 + pP) c2 hCal.2.1 ⟨hVCal.1, hVCal.2⟩
     (hVSl 50 10 s5Init (by decide) (by decide)) (hVP' 0 pxW (by decide)) (by decide) hAt4
     (by dsimp only [rC, rS, rP]; ac_rfl)
     (fun i hi => by rw [hs5Eq i hi]; exact Nat.lt_trans (hBPy i hi) (by decide))
     (fun i hi => Nat.lt_trans (hBPx i hi) (by decide)) rfl (by simp) rfl
   obtain ⟨st6, cW4, pmW, hAt6, hPMMod, hPMBnd⟩ :=
-    stepMul (rS 10 stk10 ⋆ rS 20 stk20 ⋆ rS 30 stk30 ⋆ rS 50 ymxW ⋆ rS 60 stk60 ⋆ rS 70 stk70 ⋆
+    stepMulRun (rS 10 stk10 ⋆ rS 20 stk20 ⋆ rS 30 stk30 ⋆ rS 50 ymxW ⋆ rS 60 stk60 ⋆ rS 70 stk70 ⋆
       rS 80 stk80 ⋆ rSv ⋆ rP 0 pxW ⋆ rP 10 pyW ⋆ rP 20 pzW ⋆ rP 30 ptW ⋆ rQ 0 q0 ⋆ rQ 20 q2 ⋆
-      rQ 30 q3 ⋆ rOut0) tr_sub_4 hc4
+      rQ 30 q3 ⋆ rOut0) 5
     0x6001_1764#32 (0#32 + spF) (spF + 160#32) (pQ + 40#32) c2 hCal.2.2 ⟨hVCal.1, hVCal.2⟩
     (hVSl 0 10 stk0 (by decide) (by decide)) (hVSl 40 10 ypxW (by decide) (by decide))
     (hVQ' 10 q1 (by decide)) (by decide) hAt5 (by dsimp only [rC, rS, rP, rQ]; ac_rfl)
     hYpXBnd hBQ1 (by simp) rfl rfl rfl
   obtain ⟨st7, cW5, mpW, hAt7, hMPMod, hMPBnd⟩ :=
-    stepMul (rS 0 pmW ⋆ rS 20 stk20 ⋆ rS 30 stk30 ⋆ rS 40 ypxW ⋆ rS 60 stk60 ⋆ rS 70 stk70 ⋆
+    stepMulRun (rS 0 pmW ⋆ rS 20 stk20 ⋆ rS 30 stk30 ⋆ rS 40 ypxW ⋆ rS 60 stk60 ⋆ rS 70 stk70 ⋆
       rS 80 stk80 ⋆ rSv ⋆ rP 0 pxW ⋆ rP 10 pyW ⋆ rP 20 pzW ⋆ rP 30 ptW ⋆ rQ 10 q1 ⋆ rQ 20 q2 ⋆
-      rQ 30 q3 ⋆ rOut0) tr_sub_5 hc5
+      rQ 30 q3 ⋆ rOut0) 5
     0x6001_1772#32 (spF + 40#32) (spF + 200#32) (0#32 + pQ) c2 hCal.2.2 ⟨hVCal.1, hVCal.2⟩
     (hVSl 10 10 stk10 (by decide) (by decide)) (hVSl 50 10 ymxW (by decide) (by decide))
     (hVQ' 0 q0 (by decide)) (by decide) hAt6 (by dsimp only [rC, rS, rQ]; ac_rfl)
     (fun i hi => Nat.lt_trans (hYmXBnd i hi) (by decide)) hBQ0 rfl rfl (by simp) rfl
   obtain ⟨st8, cW6, ttW, hAt8, hTTMod, hTTBnd⟩ :=
-    stepMul (rS 0 pmW ⋆ rS 10 mpW ⋆ rS 30 stk30 ⋆ rS 40 ypxW ⋆ rS 50 ymxW ⋆ rS 60 stk60 ⋆
+    stepMulRun (rS 0 pmW ⋆ rS 10 mpW ⋆ rS 30 stk30 ⋆ rS 40 ypxW ⋆ rS 50 ymxW ⋆ rS 60 stk60 ⋆
       rS 70 stk70 ⋆ rS 80 stk80 ⋆ rSv ⋆ rP 0 pxW ⋆ rP 10 pyW ⋆ rP 20 pzW ⋆ rQ 0 q0 ⋆ rQ 10 q1 ⋆
-      rQ 20 q2 ⋆ rOut0) tr_sub_6 hc6
+      rQ 20 q2 ⋆ rOut0) 5
     0x6001_1784#32 (spF + 80#32) (pP + 120#32) (pQ + 120#32) c2 hCal.2.2 ⟨hVCal.1, hVCal.2⟩
     (hVSl 20 10 stk20 (by decide) (by decide)) (hVP' 30 ptW (by decide))
     (hVQ' 30 q3 (by decide)) (by decide) hAt7 (by dsimp only [rC, rS, rP, rQ]; ac_rfl)
     (fun i hi => Nat.lt_trans (hBPt i hi) (by decide)) hBQ3 rfl rfl rfl rfl
   obtain ⟨st9, cW7, zzW, hAt9, hZZMod, hZZBnd⟩ :=
-    stepMul (rS 0 pmW ⋆ rS 10 mpW ⋆ rS 20 ttW ⋆ rS 40 ypxW ⋆ rS 50 ymxW ⋆ rS 60 stk60 ⋆
+    stepMulRun (rS 0 pmW ⋆ rS 10 mpW ⋆ rS 20 ttW ⋆ rS 40 ypxW ⋆ rS 50 ymxW ⋆ rS 60 stk60 ⋆
       rS 70 stk70 ⋆ rS 80 stk80 ⋆ rSv ⋆ rP 0 pxW ⋆ rP 10 pyW ⋆ rP 30 ptW ⋆ rQ 0 q0 ⋆ rQ 10 q1 ⋆
-      rQ 30 q3 ⋆ rOut0) tr_sub_7 hc7
+      rQ 30 q3 ⋆ rOut0) 6
     0x6001_1798#32 (spF + 120#32) (pP + 80#32) (pQ + 80#32) c3 hCal.2.2 ⟨hVCal.1, hVCal.2⟩
     (hVSl 30 10 stk30 (by decide) (by decide)) (hVP' 20 pzW (by decide))
     (hVQ' 20 q2 (by decide)) (by decide) hAt8 (by dsimp only [rC, rS, rP, rQ]; ac_rfl)
@@ -1675,28 +1337,28 @@ theorem bao1xBoot0_ed_sub_niels_correct (env : MmioEnv 32)
   let rPQ := rS 40 ypxW ⋆ rS 50 ymxW ⋆ rP 0 pxW ⋆ rP 10 pyW ⋆ rP 20 pzW ⋆ rP 30 ptW ⋆
     rQ 0 q0 ⋆ rQ 10 q1 ⋆ rQ 20 q2 ⋆ rQ 30 q3
   obtain ⟨st10, cW8, s6Init, hAt10, hs6Eq⟩ :=
-    stepMemcpy cb (rS 0 pmW ⋆ rS 10 mpW ⋆ rS 20 ttW ⋆ rS 70 stk70 ⋆ rS 80 stk80 ⋆ rSv ⋆ rOut0 ⋆ rPQ)
-      tr_sub_8 hc8
+    stepMemcpyRun cb (rS 0 pmW ⋆ rS 10 mpW ⋆ rS 20 ttW ⋆ rS 70 stk70 ⋆ rS 80 stk80 ⋆ rSv ⋆ rOut0 ⋆
+      rPQ) 6
     0x6001_17aa#32 (spF + 240#32) (spF + 120#32) c4 hCal.1 ⟨hVCal.1, hVCal.2⟩
     (hVSl 60 10 stk60 (by decide) (by decide)) (hVSl 30 10 zzW (by decide) (by decide)) (by decide)
     hAt9 (by dsimp only [rC, rS, rP, rQ, rPQ]; ac_rfl) rfl rfl rfl
   obtain ⟨st11, zz2W, hAt11, hZZ2Val, hZZ2Bnd⟩ :=
     stepAdd10 (rC cW8 ⋆ rS 0 pmW ⋆ rS 10 mpW ⋆ rS 20 ttW ⋆ rS 70 stk70 ⋆ rS 80 stk80 ⋆ rSv ⋆ rOut0 ⋆
-      rPQ) tr_sub_9 hc9
+      rPQ) 1
     0x6001_17ae#32 .s0 .s1 .s3 .a0 .a1 (spF + 240#32) (spF + 120#32) (spF + 280#32) c5
     (by decide) hL2 hB2 (by decide) rfl (by decide)
     (hVSl 60 10 s6Init (by decide) (by decide)) (hVSl 30 10 zzW (by decide) (by decide)) hAt10
     (by dsimp only [rC, rS]; ac_rfl) (fun i hi => by rw [hs6Eq i hi]; exact hZZBnd i hi) hZZBnd
     (by decide) rfl rfl (by rw [BitVec.add_assoc spF]; rfl) rfl
   obtain ⟨st12, cW9, s7Init, hAt12, hs7Eq⟩ :=
-    stepMemcpy cb (rS 10 mpW ⋆ rS 20 ttW ⋆ rS 30 zzW ⋆ rS 60 zz2W ⋆ rS 80 stk80 ⋆ rSv ⋆ rOut0 ⋆ rPQ)
-      tr_sub_10 hc10
+    stepMemcpyRun cb (rS 10 mpW ⋆ rS 20 ttW ⋆ rS 30 zzW ⋆ rS 60 zz2W ⋆ rS 80 stk80 ⋆ rSv ⋆ rOut0 ⋆
+      rPQ) 6
     0x6001_17d0#32 (spF + 280#32) (0#32 + spF) c7 hCal.1 ⟨hVCal.1, hVCal.2⟩
     (hVSl 70 10 stk70 (by decide) (by decide)) (hVSl 0 10 pmW (by decide) (by decide)) (by decide)
     hAt11 (by dsimp only [rC, rS]; ac_rfl) rfl (by simp) rfl
   obtain ⟨st13, cW10, xS, hAt13, hXMod, hXBnd⟩ :=
-    stepSub cb (rS 0 pmW ⋆ rS 20 ttW ⋆ rS 30 zzW ⋆ rS 60 zz2W ⋆ rS 80 stk80 ⋆ rSv ⋆ rOut0 ⋆ rPQ)
-      tr_sub_11 hc11
+    stepSubRun cb (rS 0 pmW ⋆ rS 20 ttW ⋆ rS 30 zzW ⋆ rS 60 zz2W ⋆ rS 80 stk80 ⋆ rSv ⋆ rOut0 ⋆ rPQ)
+      5
     0x6001_17de#32 (spF + 280#32) (spF + 40#32) c8 hCal.2.1 ⟨hVCal.1, hVCal.2⟩
     (hVSl 70 10 s7Init (by decide) (by decide)) (hVSl 10 10 mpW (by decide) (by decide)) (by decide)
     hAt12 (by dsimp only [rC, rS]; ac_rfl)
@@ -1704,27 +1366,25 @@ theorem bao1xBoot0_ed_sub_niels_correct (env : MmioEnv 32)
     (fun i hi => Nat.lt_trans (hMPBnd i hi) (by decide)) rfl rfl rfl
   obtain ⟨st14, yS, hAt14, hYVal, hYBnd⟩ :=
     stepAdd10 (rC cW10 ⋆ rS 20 ttW ⋆ rS 30 zzW ⋆ rS 60 zz2W ⋆ rS 70 xS ⋆ rS 80 stk80 ⋆ rSv ⋆ rOut0 ⋆
-      rPQ) tr_sub_12 hc12
+      rPQ) 1
     0x6001_17e0#32 .s1 .s0 .a0 .a1 .a2 (0#32 + spF) (spF + 40#32) (spF + 40#32) c8
     (by decide) hL3 hB3 (by decide) rfl (by decide)
     (hVSl 0 10 pmW (by decide) (by decide)) (hVSl 10 10 mpW (by decide) (by decide)) hAt13
     (by dsimp only [rC, rS]; ac_rfl) hPMBnd hMPBnd (by decide) (by simp) rfl (by simp) rfl
   obtain ⟨st15, cW11, s8Init, hAt15, hs8Eq⟩ :=
-    stepMemcpy cb (rS 0 yS ⋆ rS 10 mpW ⋆ rS 20 ttW ⋆ rS 30 zzW ⋆ rS 70 xS ⋆ rSv ⋆ rOut0 ⋆ rPQ)
-      tr_sub_13 hc13
+    stepMemcpyRun cb (rS 0 yS ⋆ rS 10 mpW ⋆ rS 20 ttW ⋆ rS 30 zzW ⋆ rS 70 xS ⋆ rSv ⋆ rOut0 ⋆ rPQ) 6
     0x6001_1802#32 (spF + 320#32) (spF + 240#32) c10 hCal.1 ⟨hVCal.1, hVCal.2⟩
     (hVSl 80 10 stk80 (by decide) (by decide)) (hVSl 60 10 zz2W (by decide) (by decide)) (by decide)
     hAt14 (by dsimp only [rC, rS]; ac_rfl) rfl rfl rfl
   obtain ⟨st16, cW12, zS, hAt16, hZMod, hZBnd⟩ :=
-    stepSub cb (rS 0 yS ⋆ rS 10 mpW ⋆ rS 30 zzW ⋆ rS 60 zz2W ⋆ rS 70 xS ⋆ rSv ⋆ rOut0 ⋆ rPQ)
-      tr_sub_14 hc14
+    stepSubRun cb (rS 0 yS ⋆ rS 10 mpW ⋆ rS 30 zzW ⋆ rS 60 zz2W ⋆ rS 70 xS ⋆ rSv ⋆ rOut0 ⋆ rPQ) 5
     0x6001_1810#32 (spF + 320#32) (spF + 80#32) c11 hCal.2.1 ⟨hVCal.1, hVCal.2⟩
     (hVSl 80 10 s8Init (by decide) (by decide)) (hVSl 20 10 ttW (by decide) (by decide)) (by decide)
     hAt15 (by dsimp only [rC, rS]; ac_rfl) (fun i hi => by rw [hs8Eq i hi]; exact hZZ2Bnd i hi)
     (fun i hi => Nat.lt_trans (hTTBnd i hi) (by decide)) rfl rfl rfl
   obtain ⟨st17, tS, hAt17, hTVal, hTBnd⟩ :=
     stepAdd10 (rC cW12 ⋆ rS 0 yS ⋆ rS 10 mpW ⋆ rS 30 zzW ⋆ rS 70 xS ⋆ rS 80 zS ⋆ rSv ⋆ rOut0 ⋆ rPQ)
-      [] (by decide)
+      0
     0x6001_1810#32 .s1 .s0 .s3 .a0 .a1 (spF + 240#32) (spF + 80#32) (spF + 280#32) c11
     (by decide) hL4 hB4 (by decide) rfl (by decide)
     (hVSl 60 10 zz2W (by decide) (by decide)) (hVSl 20 10 ttW (by decide) (by decide)) hAt16
@@ -1732,32 +1392,33 @@ theorem bao1xBoot0_ed_sub_niels_correct (env : MmioEnv 32)
     rfl rfl (by rw [BitVec.add_assoc spF]; rfl) rfl
   let rTail := rS 10 mpW ⋆ rS 20 ttW ⋆ rS 30 zzW ⋆ rPQ ⋆ frame
   obtain ⟨st18, cW13, cxW, hAt18, hCxEq⟩ :=
-    stepMemcpy cb (rS 0 yS ⋆ rS 60 tS ⋆ rS 80 zS ⋆ rSv ⋆ rO 10 o1 ⋆ rO 20 o2 ⋆ rO 30 o3 ⋆ rTail)
-      tr_sub_15 hc15
+    stepMemcpyRun cb (rS 0 yS ⋆ rS 60 tS ⋆ rS 80 zS ⋆ rSv ⋆ rO 10 o1 ⋆ rO 20 o2 ⋆ rO 30 o3 ⋆ rTail)
+      5
     0x6001_1830#32 (0#32 + pOut) (spF + 280#32) c12 hCal.1 ⟨hVCal.1, hVCal.2⟩
     (hVO 0 o0 (by decide)) (hVSl 70 10 xS (by decide) (by decide)) (by decide) hAt17
     (by dsimp only [rC, rS, rO, rOut0, rTail]; ac_rfl) (by simp) rfl rfl
   obtain ⟨st19, cW14, cyW, hAt19, hCyEq⟩ :=
-    stepMemcpy cb (rS 60 tS ⋆ rS 70 xS ⋆ rS 80 zS ⋆ rSv ⋆ rO 0 cxW ⋆ rO 20 o2 ⋆ rO 30 o3 ⋆ rTail)
-      tr_sub_16 hc16
+    stepMemcpyRun cb (rS 60 tS ⋆ rS 70 xS ⋆ rS 80 zS ⋆ rSv ⋆ rO 0 cxW ⋆ rO 20 o2 ⋆ rO 30 o3 ⋆ rTail)
+      5
     0x6001_1842#32 (pOut + 40#32) (0#32 + spF) c12 hCal.1 ⟨hVCal.1, hVCal.2⟩
     (hVO 10 o1 (by decide)) (hVSl 0 10 yS (by decide) (by decide)) (by decide) hAt18
     (by dsimp only [rC, rS, rO]; ac_rfl) rfl (by simp) rfl
   obtain ⟨st20, cW15, czW, hAt20, hCzEq⟩ :=
-    stepMemcpy cb (rS 0 yS ⋆ rS 60 tS ⋆ rS 70 xS ⋆ rSv ⋆ rO 0 cxW ⋆ rO 10 cyW ⋆ rO 30 o3 ⋆ rTail)
-      tr_sub_17 hc17
+    stepMemcpyRun cb (rS 0 yS ⋆ rS 60 tS ⋆ rS 70 xS ⋆ rSv ⋆ rO 0 cxW ⋆ rO 10 cyW ⋆ rO 30 o3 ⋆ rTail)
+      5
     0x6001_1854#32 (pOut + 80#32) (spF + 320#32) c12 hCal.1 ⟨hVCal.1, hVCal.2⟩
     (hVO 20 o2 (by decide)) (hVSl 80 10 zS (by decide) (by decide)) (by decide) hAt19
     (by dsimp only [rC, rS, rO]; ac_rfl) rfl rfl rfl
   obtain ⟨st21, cW16, ctW, hAt21, hCtEq⟩ :=
-    stepMemcpy cb (rS 0 yS ⋆ rS 70 xS ⋆ rS 80 zS ⋆ rSv ⋆ rO 0 cxW ⋆ rO 10 cyW ⋆ rO 20 czW ⋆ rTail)
-      tr_sub_18 hc18
+    stepMemcpyRun cb
+      (rS 0 yS ⋆ rS 70 xS ⋆ rS 80 zS ⋆ rSv ⋆ rO 0 cxW ⋆ rO 10 cyW ⋆ rO 20 czW ⋆ rTail)
+      5
     0x6001_1866#32 (pOut + 120#32) (spF + 240#32) c12 hCal.1 ⟨hVCal.1, hVCal.2⟩
     (hVO 30 o3 (by decide)) (hVSl 60 10 tS (by decide) (by decide)) (by decide) hAt20
     (by dsimp only [rC, rS, rO]; ac_rfl) rfl rfl rfl
   obtain ⟨kF, stF, hBF, hLF, hPcF, hSpOut, hCalF, hMemF⟩ :=
-    exitSave6 (rC cW16 ⋆ rS 0 yS ⋆ rS 60 tS ⋆ rS 70 xS ⋆ rS 80 zS ⋆ rO 0 cxW ⋆ rO 10 cyW ⋆
-      rO 20 czW ⋆ rO 30 ctW ⋆ rTail) tr_sub_19 hc19 0x6001_1880#32 hcRet hRaAl
+    exitSave6Run (rC cW16 ⋆ rS 0 yS ⋆ rS 60 tS ⋆ rS 70 xS ⋆ rS 80 zS ⋆ rO 0 cxW ⋆ rO 10 cyW ⋆
+      rO 20 czW ⋆ rO 30 ctW ⋆ rTail) 7 0x6001_1880#32 hcRet hRaAl
       (hVSl 90 6 svW (by decide) (by decide)) hAt21 (by dsimp only [rC, rS, rO, rSv]; ac_rfl)
       hsv0 hsv1 hsv2 hsv3 hsv4 hsv5 ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
       (by rw [BitVec.add_assoc]; simp) rfl

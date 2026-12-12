@@ -182,7 +182,7 @@ theorem wordRegionV2_leBytesToWord_eq_byte (base : BitVec 32) (nWords : Nat)
         List.range_add, List.map_append]
     simp [List.range, List.range.loop, Nat.add_zero]
 
-theorem leBytesToWord_zero : leBytesToWord (fun _ => 0) = fun _ => 0#32 := by
+private theorem leBytesToWord_zero : leBytesToWord (fun _ => 0) = fun _ => 0#32 := by
   funext i; unfold leBytesToWord; simp
 
 private theorem leBytesToNat_append (a b : List UInt8) :

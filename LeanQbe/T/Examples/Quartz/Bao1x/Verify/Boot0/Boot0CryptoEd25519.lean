@@ -5,7 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Spec
-public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0CryptoSym
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0WordTree4
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0CryptoSymV2
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CodeProof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519GatesProof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519SqProof
@@ -38,8 +39,9 @@ targeting the exact pinned `93,296`-byte `bao1x-boot0.img` binary:
   `rfc8032Ed25519phStrictOracle`), all 4 burned-in pubkeys verified canonical non-small-order
   Curve25519 points (`bao1xBoot0_pubkeys_valid_ed25519`), exact `.rodata` cryptographic constants
   (`bao1xBoot0_ed25519_rodata_exact`), self-signature header/points & RFC 8032 `"abc"` vector.
-- `Boot0CryptoSym` & `Boot0CryptoSymV2`: Strict-CPS SRAM+register separation-logic symbolic
-  executors (`WordTree4`, `CryptoRegsV2`, `CryptoMemV2`, `CryptoCallSpec`, `fe2625_shift_mul`).
+- `Boot0WordTree4` & `Boot0CryptoSymV2`: Unified `Tree4` / `WordTree4` 4-way radix-tree memory
+  model and strict-CPS SRAM+register separation-logic symbolic executor (`CryptoRegsV2`,
+  `CryptoMemV2`, `cryptoSymRunV2`, `CryptoCallSpec`, `fe2625_shift_mul`).
 - `Boot0Ed25519CodeProof`: Universal RV32IMC machine-code proofs over `Boot0Steps` for
   `subtle::black_box`, `FieldElement2625::conditional_assign`, `Scalar29::to_bytes`, `memcmp`,
   and `FieldElement2625::reduce`.

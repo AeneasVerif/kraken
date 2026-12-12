@@ -321,48 +321,6 @@ private theorem feSlot_valid {base : BitVec 32} {n k : Nat} {w : Nat → BitVec 
 
 /-! ## 2. `FieldElement2625::pow2k` (`0x6001_0578`, `k ≥ 2`, Concrete `Boot0Steps`) -/
 
-private noncomputable def tr_pow2k_p1 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010578#32, 2, .ADDI .sp .sp (.int64 (-144))),
-  (0x6001057a#32, 2, .SW .ra ⟨.sp, (.int64 140)⟩), (0x6001057c#32, 2, .SW .s0 ⟨.sp, (.int64 136)⟩),
-  (0x6001057e#32, 2, .SW .s1 ⟨.sp, (.int64 132)⟩), (0x60010580#32, 2, .ADD .s1 .x0 .a2),
-  (0x60010582#32, 2, .ADD .s0 .x0 .a0), (0x60010584#32, 2, .ADDI .a0 .sp (.int64 48)),
-  (0x60010586#32, 4, .AUIPC .ra (.int64 0x0)), (0x6001058a#32, 4, .JALR .ra .ra (.int64 76))
-]
-private noncomputable def tr_pow2k_p2 : List (BitVec 32 × Nat × Operation) := [
-  (0x6001058e#32, 2, .ADDI .a0 .sp (.int64 8)), (0x60010590#32, 2, .ADDI .a1 .sp (.int64 48)),
-  (0x60010592#32, 4, .AUIPC .ra (.int64 0xfffff)), (0x60010596#32, 4, .JALR .ra .ra (.int64 (-620)))
-]
-private noncomputable def tr_pow2k_dec1 : List (BitVec 32 × Nat × Operation) := [
-  (0x6001059a#32, 2, .ADDI .s1 .s1 (.int64 (-1)))
-]
-private noncomputable def tr_pow2k_l1 : List (BitVec 32 × Nat × Operation) := [
-  (0x6001059c#32, 2, .ADDI .a0 .sp (.int64 48)), (0x6001059e#32, 2, .ADDI .a1 .sp (.int64 8)),
-  (0x600105a0#32, 4, .AUIPC .ra (.int64 0x0)), (0x600105a4#32, 4, .JALR .ra .ra (.int64 50))
-]
-private noncomputable def tr_pow2k_l2 : List (BitVec 32 × Nat × Operation) := [
-  (0x600105a8#32, 2, .ADDI .a0 .sp (.int64 8)), (0x600105aa#32, 2, .ADDI .a1 .sp (.int64 48)),
-  (0x600105ac#32, 4, .AUIPC .ra (.int64 0xfffff)), (0x600105b0#32, 4, .JALR .ra .ra (.int64 (-646)))
-]
-private noncomputable def tr_pow2k_dec2 : List (BitVec 32 × Nat × Operation) := [
-  (0x600105b4#32, 2, .ADDI .s1 .s1 (.int64 (-1)))
-]
-private noncomputable def tr_pow2k_cp : List (BitVec 32 × Nat × Operation) := [
-  (0x600105b8#32, 2, .ADDI .a1 .sp (.int64 8)), (0x600105ba#32, 4, .ADDI .a2 .x0 (.int64 40)),
-  (0x600105be#32, 2, .ADD .a0 .x0 .s0), (0x600105c0#32, 4, .AUIPC .ra (.int64 0x4)),
-  (0x600105c4#32, 4, .JALR .ra .ra (.int64 (-1996)))
-]
-private noncomputable def tr_pow2k_epil : List (BitVec 32 × Nat × Operation) := [
-  (0x600105c8#32, 2, .LW .ra ⟨.sp, (.int64 140)⟩), (0x600105ca#32, 2, .LW .s0 ⟨.sp, (.int64 136)⟩),
-  (0x600105cc#32, 2, .LW .s1 ⟨.sp, (.int64 132)⟩), (0x600105ce#32, 2, .ADDI .sp .sp (.int64 144))
-]
-private theorem chk_pow2k_p1 : boot0CheckTrace tr_pow2k_p1 := by decide
-private theorem chk_pow2k_p2 : boot0CheckTrace tr_pow2k_p2 := by decide
-private theorem chk_pow2k_dec1 : boot0CheckTrace tr_pow2k_dec1 := by decide
-private theorem chk_pow2k_l1 : boot0CheckTrace tr_pow2k_l1 := by decide
-private theorem chk_pow2k_l2 : boot0CheckTrace tr_pow2k_l2 := by decide
-private theorem chk_pow2k_dec2 : boot0CheckTrace tr_pow2k_dec2 := by decide
-private theorem chk_pow2k_cp : boot0CheckTrace tr_pow2k_cp := by decide
-private theorem chk_pow2k_epil : boot0CheckTrace tr_pow2k_epil := by decide
 private theorem boot0_pow2k_bnez_105b6 :
     boot0FetchDecode 0x600105b6#32 = some (2, ⟨.BNE .s1 .x0 (.int64 (-26))⟩) := by decide
 private theorem boot0_pow2k_ret_105d0 :
@@ -423,7 +381,7 @@ private theorem pow2k_loop_step (env : MmioEnv 32)
   have hRedSp : (spBase + 240#32) + 32#32 = spF := by dsimp only [spF]; rw [BitVec.add_assoc]; rfl
   -- 1. tr_pow2k_l1 -> square_internal(spF+48, spF+8)
   obtain ⟨_, sa, hBa, hLa, ⟨hPa, hRa, hMa⟩, hEa⟩ :=
-    symV2_ckpt env tr_pow2k_l1 chk_pow2k_l1
+    symV2_run env 4
       (cs0 := ⟨0x6001059c#32, CryptoRegsV2.ofRegFile s.mach.data.regs, mEmpV2⟩)
       (fun cs => (cs.pc, (cs.regs.get .sp).eval, (cs.regs.get .a0).eval, (cs.regs.get .a1).eval,
         (cs.regs.get .ra).eval, getCalleeRegs cs.regs, cs.mem))
@@ -450,7 +408,7 @@ private theorem pow2k_loop_step (env : MmioEnv 32)
     (calleeRegs_eq_of_forall hCalbF).trans hCala
   -- 2. tr_pow2k_l2 -> fe2625_reduce(spF+8, spF+48) on top 8 words [spBase+240..spF)
   obtain ⟨_, sc, hBc, hLc, ⟨hPc, hRc, hMc⟩, hEc⟩ :=
-    symV2_ckpt env tr_pow2k_l2 chk_pow2k_l2
+    symV2_run env 4
       (cs0 := ⟨0x600105a8#32, CryptoRegsV2.ofRegFile sb.mach.data.regs, mEmpV2⟩)
       (fun cs => (cs.pc, (cs.regs.get .sp).eval, (cs.regs.get .a0).eval, (cs.regs.get .a1).eval,
         (cs.regs.get .ra).eval, getCalleeRegs cs.regs, cs.mem))
@@ -480,7 +438,7 @@ private theorem pow2k_loop_step (env : MmioEnv 32)
     (calleeRegs_eq_of_forall hCaldF).trans hCalc
   -- 3. tr_pow2k_dec2 (s1 -= 1) + BNEZ
   obtain ⟨_, se, hBe, hLe, ⟨hPe, hRe, hMe⟩, hEe⟩ :=
-    symV2_ckpt env tr_pow2k_dec2 chk_pow2k_dec2
+    symV2_run env 1
       (cs0 := ⟨0x600105b4#32, CryptoRegsV2.ofRegFile sd.mach.data.regs, mEmpV2⟩)
       (fun cs => (cs.pc, (cs.regs.get .sp).eval, getCalleeRegs cs.regs, cs.mem))
       (0x600105b6#32, sd.mach.data.regs.X2,
@@ -627,7 +585,7 @@ public theorem bao1xBoot0_fe2625_pow2k_correct (env : MmioEnv 32)
      (cs.regs.get .ra).eval, getCalleeRegs cs.regs, getMem1Ok cs.mem,
      wordAtIdx 33 cs.mem.r0, wordAtIdx 34 cs.mem.r0, wordAtIdx 35 cs.mem.r0)
   obtain ⟨cs1, st1, hB1, hL1, ⟨hP1, hR1, hM1⟩, hE1⟩ :=
-    symV2_ckpt env tr_pow2k_p1 chk_pow2k_p1
+    symV2_run env 9
       (cs0 := ⟨PC_FE2625_POW2K, r0, ⟨.word spF 36 fW0, .empty, .empty, .empty, .empty, .empty⟩⟩)
       sumP1
       (PC_FE2625_SQ_INTERNAL, spF + 0#32, spF + 48#32, pIn, 0x6001058e#32,
@@ -682,7 +640,7 @@ public theorem bao1xBoot0_fe2625_pow2k_correct (env : MmioEnv 32)
     (calleeRegs_eq_of_forall h2CalF).trans h1Cal
   -- 2. tr_pow2k_p2 -> fe2625_reduce(spF+8, spF+48) -> cur1 = x^2
   obtain ⟨_, st3, hB3, hL3, ⟨hP3, hR3, hM3⟩, hE3⟩ :=
-    symV2_ckpt env tr_pow2k_p2 chk_pow2k_p2
+    symV2_run env 4
       (cs0 := ⟨0x6001058e#32, CryptoRegsV2.ofRegFile st2.mach.data.regs, mEmpV2⟩)
       (fun cs => (cs.pc, (cs.regs.get .sp).eval, (cs.regs.get .a0).eval, (cs.regs.get .a1).eval,
         (cs.regs.get .ra).eval, getCalleeRegs cs.regs, cs.mem))
@@ -715,7 +673,7 @@ public theorem bao1xBoot0_fe2625_pow2k_correct (env : MmioEnv 32)
     (calleeRegs_eq_of_forall h4CalF).trans h3Cal
   -- 3. tr_pow2k_dec1 (s1 = k - 1) + (k - 1)-iteration squaring loop
   obtain ⟨_, st5, hB5, hL5, ⟨hP5, hR5, hM5⟩, hE5⟩ :=
-    symV2_ckpt env tr_pow2k_dec1 chk_pow2k_dec1
+    symV2_run env 1
       (cs0 := ⟨0x6001059a#32, CryptoRegsV2.ofRegFile st4.mach.data.regs, mEmpV2⟩)
       (fun cs => (cs.pc, (cs.regs.get .sp).eval, getCalleeRegs cs.regs, cs.mem))
       (0x6001059c#32, st4.mach.data.regs.X2,
@@ -769,7 +727,7 @@ public theorem bao1xBoot0_fe2625_pow2k_correct (env : MmioEnv 32)
   rw [show 0 + (k - 1) + 1 = k by omega] at hCurFMod
   -- 4. tr_pow2k_cp -> memcpy(pOut, spF+8, 40) on top 4 words [spBase+256..spF)
   obtain ⟨_, st7, hB7, hL7, ⟨hP7, hR7, hM7⟩, hE7⟩ :=
-    symV2_ckpt env tr_pow2k_cp chk_pow2k_cp
+    symV2_run env 5
       (cs0 := ⟨0x600105b8#32, CryptoRegsV2.ofRegFile st6.mach.data.regs, mEmpV2⟩)
       (fun cs => (cs.pc, (cs.regs.get .sp).eval, (cs.regs.get .a0).eval, (cs.regs.get .a1).eval,
         (cs.regs.get .a2).eval, (cs.regs.get .ra).eval, getCalleeRegs cs.regs, cs.mem))
@@ -834,7 +792,7 @@ public theorem bao1xBoot0_fe2625_pow2k_correct (env : MmioEnv 32)
           BitVec.add_zero]
     exact (h8Sp.trans hMcSp).trans hBack.symm
   obtain ⟨_, st9, hB9, hL9, ⟨hP9, hR9, hM9⟩, hE9⟩ :=
-    symV2_ckpt env tr_pow2k_epil chk_pow2k_epil (cs0 := ⟨0x600105c8#32, r8, m8⟩)
+    symV2_run env 4 (cs0 := ⟨0x600105c8#32, r8, m8⟩)
       (fun cs => (cs.pc, (cs.regs.get .sp).eval, (cs.regs.get .ra).eval,
         getCalleeRegs cs.regs, cs.mem))
       (0x600105d0#32, (spF + 132#32) + 12#32, saveW 2,
@@ -889,169 +847,11 @@ public theorem bao1xBoot0_fe2625_pow2k_correct (env : MmioEnv 32)
 
 /-! ## 3. `FieldElement2625::pow22501` (`0x6001_03ee`, `(x^(2^250 - 1), x^11) mod p25519`) -/
 
-private noncomputable def tr_pow22501_0 : List (BitVec 32 × Nat × Operation) := [
-  (0x600103ee#32, 4, .ADDI .sp .sp (.int64 (-816))),
-  (0x600103f2#32, 4, .SW .ra ⟨.sp, (.int64 812)⟩), (0x600103f6#32, 4, .SW .s0 ⟨.sp, (.int64 808)⟩),
-  (0x600103fa#32, 4, .SW .s1 ⟨.sp, (.int64 804)⟩), (0x600103fe#32, 2, .ADD .s1 .x0 .a1),
-  (0x60010400#32, 2, .ADD .s0 .x0 .a0), (0x60010402#32, 2, .ADDI .a0 .sp (.int64 720)),
-  (0x60010404#32, 4, .AUIPC .ra (.int64 0x0)), (0x60010408#32, 4, .JALR .ra .ra (.int64 462))
-]
-private noncomputable def tr_pow22501_1 : List (BitVec 32 × Nat × Operation) := [
-  (0x6001040c#32, 2, .ADD .a0 .x0 .sp), (0x6001040e#32, 2, .ADDI .a1 .sp (.int64 720)),
-  (0x60010410#32, 4, .AUIPC .ra (.int64 0xfffff)), (0x60010414#32, 4, .JALR .ra .ra (.int64 (-234)))
-]
-private noncomputable def tr_pow22501_2 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010418#32, 2, .ADDI .a0 .sp (.int64 720)), (0x6001041a#32, 2, .ADD .a1 .x0 .sp),
-  (0x6001041c#32, 4, .AUIPC .ra (.int64 0x0)), (0x60010420#32, 4, .JALR .ra .ra (.int64 438))
-]
-private noncomputable def tr_pow22501_3 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010424#32, 2, .ADDI .a0 .sp (.int64 680)), (0x60010426#32, 2, .ADDI .a1 .sp (.int64 720)),
-  (0x60010428#32, 4, .AUIPC .ra (.int64 0xfffff)), (0x6001042c#32, 4, .JALR .ra .ra (.int64 (-258)))
-]
-private noncomputable def tr_pow22501_4 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010430#32, 2, .ADDI .a0 .sp (.int64 720)), (0x60010432#32, 2, .ADDI .a1 .sp (.int64 680)),
-  (0x60010434#32, 4, .AUIPC .ra (.int64 0x0)), (0x60010438#32, 4, .JALR .ra .ra (.int64 414))
-]
-private noncomputable def tr_pow22501_5 : List (BitVec 32 × Nat × Operation) := [
-  (0x6001043c#32, 2, .ADDI .a0 .sp (.int64 40)), (0x6001043e#32, 2, .ADDI .a1 .sp (.int64 720)),
-  (0x60010440#32, 4, .AUIPC .ra (.int64 0xfffff)), (0x60010444#32, 4, .JALR .ra .ra (.int64 (-282)))
-]
-private noncomputable def tr_pow22501_6 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010448#32, 2, .ADDI .a0 .sp (.int64 80)), (0x6001044a#32, 2, .ADDI .a2 .sp (.int64 40)),
-  (0x6001044c#32, 2, .ADD .a1 .x0 .s1), (0x6001044e#32, 4, .AUIPC .ra (.int64 0xfffff)),
-  (0x60010452#32, 4, .JALR .ra .ra (.int64 482))
-]
-private noncomputable def tr_pow22501_7 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010456#32, 2, .ADDI .a0 .sp (.int64 120)), (0x60010458#32, 2, .ADD .a1 .x0 .sp),
-  (0x6001045a#32, 2, .ADDI .a2 .sp (.int64 80)), (0x6001045c#32, 4, .AUIPC .ra (.int64 0xfffff)),
-  (0x60010460#32, 4, .JALR .ra .ra (.int64 468))
-]
-private noncomputable def tr_pow22501_8 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010464#32, 2, .ADDI .a0 .sp (.int64 720)), (0x60010466#32, 2, .ADDI .a1 .sp (.int64 120)),
-  (0x60010468#32, 4, .AUIPC .ra (.int64 0x0)), (0x6001046c#32, 4, .JALR .ra .ra (.int64 362))
-]
-private noncomputable def tr_pow22501_9 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010470#32, 2, .ADDI .a0 .sp (.int64 160)), (0x60010472#32, 2, .ADDI .a1 .sp (.int64 720)),
-  (0x60010474#32, 4, .AUIPC .ra (.int64 0xfffff)), (0x60010478#32, 4, .JALR .ra .ra (.int64 (-334)))
-]
-private noncomputable def tr_pow22501_10 : List (BitVec 32 × Nat × Operation) := [
-  (0x6001047c#32, 2, .ADDI .a0 .sp (.int64 200)), (0x6001047e#32, 2, .ADDI .a1 .sp (.int64 80)),
-  (0x60010480#32, 2, .ADDI .a2 .sp (.int64 160)), (0x60010482#32, 4, .AUIPC .ra (.int64 0xfffff)),
-  (0x60010486#32, 4, .JALR .ra .ra (.int64 430))
-]
-private noncomputable def tr_pow22501_11 : List (BitVec 32 × Nat × Operation) := [
-  (0x6001048a#32, 2, .ADDI .a0 .sp (.int64 240)), (0x6001048c#32, 2, .ADDI .a1 .sp (.int64 200)),
-  (0x6001048e#32, 2, .ADDI .a2 .x0 (.int64 5)), (0x60010490#32, 4, .AUIPC .ra (.int64 0x0)),
-  (0x60010494#32, 4, .JALR .ra .ra (.int64 232))
-]
-private noncomputable def tr_pow22501_12 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010498#32, 2, .ADDI .a0 .sp (.int64 280)), (0x6001049a#32, 2, .ADDI .a1 .sp (.int64 240)),
-  (0x6001049c#32, 2, .ADDI .a2 .sp (.int64 200)), (0x6001049e#32, 4, .AUIPC .ra (.int64 0xfffff)),
-  (0x600104a2#32, 4, .JALR .ra .ra (.int64 402))
-]
-private noncomputable def tr_pow22501_13 : List (BitVec 32 × Nat × Operation) := [
-  (0x600104a6#32, 2, .ADDI .a0 .sp (.int64 320)), (0x600104a8#32, 2, .ADDI .a1 .sp (.int64 280)),
-  (0x600104aa#32, 2, .ADDI .a2 .x0 (.int64 10)), (0x600104ac#32, 4, .AUIPC .ra (.int64 0x0)),
-  (0x600104b0#32, 4, .JALR .ra .ra (.int64 204))
-]
-private noncomputable def tr_pow22501_14 : List (BitVec 32 × Nat × Operation) := [
-  (0x600104b4#32, 2, .ADDI .a0 .sp (.int64 360)), (0x600104b6#32, 2, .ADDI .a1 .sp (.int64 320)),
-  (0x600104b8#32, 2, .ADDI .a2 .sp (.int64 280)), (0x600104ba#32, 4, .AUIPC .ra (.int64 0xfffff)),
-  (0x600104be#32, 4, .JALR .ra .ra (.int64 374))
-]
-private noncomputable def tr_pow22501_15 : List (BitVec 32 × Nat × Operation) := [
-  (0x600104c2#32, 2, .ADDI .a0 .sp (.int64 400)), (0x600104c4#32, 2, .ADDI .a1 .sp (.int64 360)),
-  (0x600104c6#32, 2, .ADDI .a2 .x0 (.int64 20)), (0x600104c8#32, 4, .AUIPC .ra (.int64 0x0)),
-  (0x600104cc#32, 4, .JALR .ra .ra (.int64 176))
-]
-private noncomputable def tr_pow22501_16 : List (BitVec 32 × Nat × Operation) := [
-  (0x600104d0#32, 2, .ADDI .a0 .sp (.int64 440)), (0x600104d2#32, 2, .ADDI .a1 .sp (.int64 400)),
-  (0x600104d4#32, 2, .ADDI .a2 .sp (.int64 360)), (0x600104d6#32, 4, .AUIPC .ra (.int64 0xfffff)),
-  (0x600104da#32, 4, .JALR .ra .ra (.int64 346))
-]
-private noncomputable def tr_pow22501_17 : List (BitVec 32 × Nat × Operation) := [
-  (0x600104de#32, 2, .ADDI .a0 .sp (.int64 480)), (0x600104e0#32, 2, .ADDI .a1 .sp (.int64 440)),
-  (0x600104e2#32, 2, .ADDI .a2 .x0 (.int64 10)), (0x600104e4#32, 4, .AUIPC .ra (.int64 0x0)),
-  (0x600104e8#32, 4, .JALR .ra .ra (.int64 148))
-]
-private noncomputable def tr_pow22501_18 : List (BitVec 32 × Nat × Operation) := [
-  (0x600104ec#32, 2, .ADDI .a0 .sp (.int64 520)), (0x600104ee#32, 2, .ADDI .a1 .sp (.int64 480)),
-  (0x600104f0#32, 2, .ADDI .a2 .sp (.int64 280)), (0x600104f2#32, 4, .AUIPC .ra (.int64 0xfffff)),
-  (0x600104f6#32, 4, .JALR .ra .ra (.int64 318))
-]
-private noncomputable def tr_pow22501_19 : List (BitVec 32 × Nat × Operation) := [
-  (0x600104fa#32, 2, .ADDI .a0 .sp (.int64 560)), (0x600104fc#32, 2, .ADDI .a1 .sp (.int64 520)),
-  (0x600104fe#32, 4, .ADDI .a2 .x0 (.int64 50)), (0x60010502#32, 4, .AUIPC .ra (.int64 0x0)),
-  (0x60010506#32, 4, .JALR .ra .ra (.int64 118))
-]
-private noncomputable def tr_pow22501_20 : List (BitVec 32 × Nat × Operation) := [
-  (0x6001050a#32, 2, .ADDI .a0 .sp (.int64 600)), (0x6001050c#32, 2, .ADDI .a1 .sp (.int64 560)),
-  (0x6001050e#32, 2, .ADDI .a2 .sp (.int64 520)), (0x60010510#32, 4, .AUIPC .ra (.int64 0xfffff)),
-  (0x60010514#32, 4, .JALR .ra .ra (.int64 288))
-]
-private noncomputable def tr_pow22501_21 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010518#32, 2, .ADDI .a0 .sp (.int64 640)), (0x6001051a#32, 2, .ADDI .a1 .sp (.int64 600)),
-  (0x6001051c#32, 4, .ADDI .a2 .x0 (.int64 100)), (0x60010520#32, 4, .AUIPC .ra (.int64 0x0)),
-  (0x60010524#32, 4, .JALR .ra .ra (.int64 88))
-]
-private noncomputable def tr_pow22501_22 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010528#32, 2, .ADDI .a0 .sp (.int64 680)), (0x6001052a#32, 2, .ADDI .a1 .sp (.int64 640)),
-  (0x6001052c#32, 2, .ADDI .a2 .sp (.int64 600)), (0x6001052e#32, 4, .AUIPC .ra (.int64 0xfffff)),
-  (0x60010532#32, 4, .JALR .ra .ra (.int64 258))
-]
-private noncomputable def tr_pow22501_23 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010536#32, 2, .ADDI .a0 .sp (.int64 720)), (0x60010538#32, 2, .ADDI .a1 .sp (.int64 680)),
-  (0x6001053a#32, 4, .ADDI .a2 .x0 (.int64 50)), (0x6001053e#32, 4, .AUIPC .ra (.int64 0x0)),
-  (0x60010542#32, 4, .JALR .ra .ra (.int64 58))
-]
-private noncomputable def tr_pow22501_24 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010546#32, 2, .ADDI .a1 .sp (.int64 720)), (0x60010548#32, 2, .ADDI .a2 .sp (.int64 520)),
-  (0x6001054a#32, 2, .ADD .a0 .x0 .s0), (0x6001054c#32, 4, .AUIPC .ra (.int64 0xfffff)),
-  (0x60010550#32, 4, .JALR .ra .ra (.int64 228))
-]
-private noncomputable def tr_pow22501_25 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010554#32, 4, .ADDI .a0 .s0 (.int64 40)), (0x60010558#32, 2, .ADDI .a1 .sp (.int64 120)),
-  (0x6001055a#32, 4, .ADDI .a2 .x0 (.int64 40)), (0x6001055e#32, 4, .AUIPC .ra (.int64 0x4)),
-  (0x60010562#32, 4, .JALR .ra .ra (.int64 (-1898)))
-]
-private noncomputable def tr_pow22501_26 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010566#32, 4, .LW .ra ⟨.sp, (.int64 812)⟩), (0x6001056a#32, 4, .LW .s0 ⟨.sp, (.int64 808)⟩),
-  (0x6001056e#32, 4, .LW .s1 ⟨.sp, (.int64 804)⟩), (0x60010572#32, 4, .ADDI .sp .sp (.int64 816))
-]
-private theorem chk_p2501_0 : boot0CheckTrace tr_pow22501_0 := by decide
-private theorem chk_p2501_1 : boot0CheckTrace tr_pow22501_1 := by decide
-private theorem chk_p2501_2 : boot0CheckTrace tr_pow22501_2 := by decide
-private theorem chk_p2501_3 : boot0CheckTrace tr_pow22501_3 := by decide
-private theorem chk_p2501_4 : boot0CheckTrace tr_pow22501_4 := by decide
-private theorem chk_p2501_5 : boot0CheckTrace tr_pow22501_5 := by decide
-private theorem chk_p2501_6 : boot0CheckTrace tr_pow22501_6 := by decide
-private theorem chk_p2501_7 : boot0CheckTrace tr_pow22501_7 := by decide
-private theorem chk_p2501_8 : boot0CheckTrace tr_pow22501_8 := by decide
-private theorem chk_p2501_9 : boot0CheckTrace tr_pow22501_9 := by decide
-private theorem chk_p2501_10 : boot0CheckTrace tr_pow22501_10 := by decide
-private theorem chk_p2501_11 : boot0CheckTrace tr_pow22501_11 := by decide
-private theorem chk_p2501_12 : boot0CheckTrace tr_pow22501_12 := by decide
-private theorem chk_p2501_13 : boot0CheckTrace tr_pow22501_13 := by decide
-private theorem chk_p2501_14 : boot0CheckTrace tr_pow22501_14 := by decide
-private theorem chk_p2501_15 : boot0CheckTrace tr_pow22501_15 := by decide
-private theorem chk_p2501_16 : boot0CheckTrace tr_pow22501_16 := by decide
-private theorem chk_p2501_17 : boot0CheckTrace tr_pow22501_17 := by decide
-private theorem chk_p2501_18 : boot0CheckTrace tr_pow22501_18 := by decide
-private theorem chk_p2501_19 : boot0CheckTrace tr_pow22501_19 := by decide
-private theorem chk_p2501_20 : boot0CheckTrace tr_pow22501_20 := by decide
-private theorem chk_p2501_21 : boot0CheckTrace tr_pow22501_21 := by decide
-private theorem chk_p2501_22 : boot0CheckTrace tr_pow22501_22 := by decide
-private theorem chk_p2501_23 : boot0CheckTrace tr_pow22501_23 := by decide
-private theorem chk_p2501_24 : boot0CheckTrace tr_pow22501_24 := by decide
-private theorem chk_p2501_25 : boot0CheckTrace tr_pow22501_25 := by decide
-private theorem chk_p2501_26 : boot0CheckTrace tr_pow22501_26 := by decide
 private theorem boot0_pow22501_ret_10576 :
     boot0FetchDecode 0x60010576#32 = some (2, ⟨.JALR .x0 .ra (.int64 0)⟩) := by decide
 
 /-- Generic `square_internal` + `fe2625_reduce` step on 2 distinct slots of `feSlotsSep spF 18`. -/
-private theorem p2501_sq_red (env : MmioEnv 32)
-    (trSq trRed : List (BitVec 32 × Nat × Operation))
-    (hChkSq : boot0CheckTrace trSq) (hChkRed : boot0CheckTrace trRed)
+private theorem p2501_sq_red (env : MmioEnv 32) (nSq nRed : Nat)
     (pc0 pcMid pcEnd : BitVec 32) (hMidAl : pcMid.toNat % 2 = 0) (hEndAl : pcEnd.toNat % 2 = 0)
     (spBase : BitVec 32) (kOut kIn : Nat) (hkOut : kOut < 18) (hkIn : kIn < 18)
     (hNe : kOut ≠ kIn) (st : MmioState 32) (extFrame : Mem 32 → Prop)
@@ -1064,14 +864,14 @@ private theorem p2501_sq_red (env : MmioEnv 32)
       feSlotsSep (spBase + 896#32) 18 arr ⋆
       (CryptoRegionV2.word (spBase + 896#32 + 720#32) 20 tmpW).asSep ⋆ extFrame)
     (hRunSq : ∀ (rf : RegFile 32),
-      (cryptoSymTraceV2 trSq ⟨pc0, CryptoRegsV2.ofRegFile rf, mEmpV2⟩).map
+      (cryptoSymRunV2 nSq ⟨pc0, CryptoRegsV2.ofRegFile rf, mEmpV2⟩).map
         (fun cs => (cs.pc, (cs.regs.get .sp).eval, (cs.regs.get .a0).eval,
           (cs.regs.get .a1).eval, (cs.regs.get .ra).eval, getCalleeRegs cs.regs, cs.mem)) =
       some (PC_FE2625_SQ_INTERNAL, rf.X2, rf.X2 + 720#32,
         (if kIn = 0 then 0#32 + rf.X2 else rf.X2 + BitVec.ofNat 32 (40 * kIn)),
         pcMid, rfCalleeRegs rf, mEmpV2))
     (hRunRed : ∀ (rf : RegFile 32),
-      (cryptoSymTraceV2 trRed ⟨pcMid, CryptoRegsV2.ofRegFile rf, mEmpV2⟩).map
+      (cryptoSymRunV2 nRed ⟨pcMid, CryptoRegsV2.ofRegFile rf, mEmpV2⟩).map
         (fun cs => (cs.pc, (cs.regs.get .sp).eval, (cs.regs.get .a0).eval,
           (cs.regs.get .a1).eval, (cs.regs.get .ra).eval, getCalleeRegs cs.regs, cs.mem)) =
       some (PC_FE2625_REDUCE, rf.X2,
@@ -1124,7 +924,7 @@ private theorem p2501_sq_red (env : MmioEnv 32)
   rw [hArrEq, hPull (arr kOut)] at hMem
   -- 1. trSq -> square_internal
   obtain ⟨_, st1, hB1, hL1, ⟨hP1, hR1, hM1⟩, hE1⟩ :=
-    symV2_ckpt env trSq hChkSq
+    symV2_run env nSq
       (cs0 := ⟨pc0, CryptoRegsV2.ofRegFile st.mach.data.regs, mEmpV2⟩) _ _
       ⟨hPc, CryptoRegsV2.ofRegFile_agrees mEmpV2 _, mEmpV2_matches st.mach.data.dmem⟩
       (hRunSq st.mach.data.regs)
@@ -1154,7 +954,7 @@ private theorem p2501_sq_red (env : MmioEnv 32)
     (calleeRegs_eq_of_forall h2CalF).trans h1Cal
   -- 2. trRed -> fe2625_reduce
   obtain ⟨_, st3, hB3, hL3, ⟨hP3, hR3, hM3⟩, hE3⟩ :=
-    symV2_ckpt env trRed hChkRed
+    symV2_run env nRed
       (cs0 := ⟨pcMid, CryptoRegsV2.ofRegFile st2.mach.data.regs, mEmpV2⟩) _ _
       ⟨h2Pc, CryptoRegsV2.ofRegFile_agrees mEmpV2 _, mEmpV2_matches st2.mach.data.dmem⟩
       (hRunRed st2.mach.data.regs)
@@ -1196,8 +996,7 @@ private theorem p2501_sq_red (env : MmioEnv 32)
     by rw [hPull outW, ← hM224, ← hM68]; exact sep_ac (by dsimp only [fRed, spF]; ac_rfl) hM4⟩
 
 /-- Generic `fe2625_mul` step on 3 pairwise-distinct slots of `feSlotsSep spF 18`. -/
-private theorem p2501_mul (env : MmioEnv 32)
-    (trMul : List (BitVec 32 × Nat × Operation)) (hChk : boot0CheckTrace trMul)
+private theorem p2501_mul (env : MmioEnv 32) (nMul : Nat)
     (pc0 pcEnd : BitVec 32) (hEndAl : pcEnd.toNat % 2 = 0)
     (spBase : BitVec 32) (kOut kA kB : Nat)
     (hkOut : kOut < 18) (hkA : kA < 18) (hkB : kB < 18)
@@ -1211,7 +1010,7 @@ private theorem p2501_mul (env : MmioEnv 32)
     (hMem : st.mach.data.dmem =⋆
       (CryptoRegionV2.word spBase 224 stW).asSep ⋆ feSlotsSep (spBase + 896#32) 18 arr ⋆ extFrame)
     (hRun : ∀ (rf : RegFile 32),
-      (cryptoSymTraceV2 trMul ⟨pc0, CryptoRegsV2.ofRegFile rf, mEmpV2⟩).map
+      (cryptoSymRunV2 nMul ⟨pc0, CryptoRegsV2.ofRegFile rf, mEmpV2⟩).map
         (fun cs => (cs.pc, (cs.regs.get .sp).eval, (cs.regs.get .a0).eval,
           (cs.regs.get .a1).eval, (cs.regs.get .a2).eval, (cs.regs.get .ra).eval,
           getCalleeRegs cs.regs, cs.mem)) =
@@ -1246,7 +1045,7 @@ private theorem p2501_mul (env : MmioEnv 32)
     funext j; by_cases h : j = kOut <;> simp [h]
   rw [hArrEq, hPull (arr kOut)] at hMem
   obtain ⟨_, st1, hB1, hL1, ⟨hP1, hR1, hM1⟩, hE1⟩ :=
-    symV2_ckpt env trMul hChk
+    symV2_run env nMul
       (cs0 := ⟨pc0, CryptoRegsV2.ofRegFile st.mach.data.regs, mEmpV2⟩) _ _
       ⟨hPc, CryptoRegsV2.ofRegFile_agrees mEmpV2 _, mEmpV2_matches st.mach.data.dmem⟩
       (hRun st.mach.data.regs)
@@ -1275,8 +1074,7 @@ private theorem p2501_mul (env : MmioEnv 32)
     by rw [hPull outW]; exact sep_ac (by dsimp only [fM, spF]; ac_rfl) hM2⟩
 
 /-- Generic `fe2625_pow2k` step on 2 distinct slots of `feSlotsSep spF 18`. -/
-private theorem p2501_pow2k (env : MmioEnv 32)
-    (trP2k : List (BitVec 32 × Nat × Operation)) (hChk : boot0CheckTrace trP2k)
+private theorem p2501_pow2k (env : MmioEnv 32) (nP2k : Nat)
     (pc0 pcEnd : BitVec 32) (hEndAl : pcEnd.toNat % 2 = 0)
     (spBase : BitVec 32) (kOut kIn kPow : Nat)
     (hkOut : kOut < 18) (hkIn : kIn < 18) (hNe : kOut ≠ kIn)
@@ -1289,7 +1087,7 @@ private theorem p2501_pow2k (env : MmioEnv 32)
     (hMem : st.mach.data.dmem =⋆
       (CryptoRegionV2.word spBase 224 stW).asSep ⋆ feSlotsSep (spBase + 896#32) 18 arr ⋆ extFrame)
     (hRun : ∀ (rf : RegFile 32),
-      (cryptoSymTraceV2 trP2k ⟨pc0, CryptoRegsV2.ofRegFile rf, mEmpV2⟩).map
+      (cryptoSymRunV2 nP2k ⟨pc0, CryptoRegsV2.ofRegFile rf, mEmpV2⟩).map
         (fun cs => (cs.pc, (cs.regs.get .sp).eval, (cs.regs.get .a0).eval,
           (cs.regs.get .a1).eval, (cs.regs.get .a2).eval, (cs.regs.get .ra).eval,
           getCalleeRegs cs.regs, cs.mem)) =
@@ -1326,7 +1124,7 @@ private theorem p2501_pow2k (env : MmioEnv 32)
     funext j; by_cases h : j = kOut <;> simp [h]
   rw [hArrEq, hPull (arr kOut)] at hMem
   obtain ⟨_, st1, hB1, hL1, ⟨hP1, hR1, hM1⟩, hE1⟩ :=
-    symV2_ckpt env trP2k hChk
+    symV2_run env nP2k
       (cs0 := ⟨pc0, CryptoRegsV2.ofRegFile st.mach.data.regs, mEmpV2⟩) _ _
       ⟨hPc, CryptoRegsV2.ofRegFile_agrees mEmpV2 _, mEmpV2_matches st.mach.data.dmem⟩
       (hRun st.mach.data.regs)
@@ -1443,7 +1241,7 @@ private theorem pow22501_phase1 (env : MmioEnv 32)
      (cs.regs.get .ra).eval, getCalleeRegs cs.regs, getMem1Ok cs.mem,
      wordAtIdx 201 cs.mem.r0, wordAtIdx 202 cs.mem.r0, wordAtIdx 203 cs.mem.r0)
   obtain ⟨cs1, st1, hB0, hL0, ⟨hP0, hR0, hM1⟩, hE0⟩ :=
-    symV2_ckpt env tr_pow22501_0 chk_p2501_0
+    symV2_run env 9
       (cs0 := ⟨PC_FE2625_POW22501, r0,
         ⟨.word spF 204 fW0, .empty, .empty, .empty, .empty, .empty⟩⟩) sum0
       (PC_FE2625_SQ_INTERNAL, spF + 0#32, spF + 720#32, pIn, 0x6001040c#32,
@@ -1498,7 +1296,7 @@ private theorem pow22501_phase1 (env : MmioEnv 32)
     (calleeRegs_eq_of_forall h2CalF).trans h1Cal
   -- Step 1: reduce(spF+0, spF+720) -> arr1[0] = x^2
   obtain ⟨_, st3, hB2, hL2, ⟨hP3, hR3, hM3⟩, hE3⟩ :=
-    symV2_ckpt env tr_pow22501_1 chk_p2501_1
+    symV2_run env 4
       (cs0 := ⟨0x6001040c#32, CryptoRegsV2.ofRegFile st2.mach.data.regs, mEmpV2⟩)
       (fun cs => (cs.pc, (cs.regs.get .sp).eval, (cs.regs.get .a0).eval, (cs.regs.get .a1).eval,
         (cs.regs.get .ra).eval, getCalleeRegs cs.regs, cs.mem))
@@ -1551,7 +1349,7 @@ private theorem pow22501_phase1 (env : MmioEnv 32)
     dsimp only [arr1]; simp only [↓reduceIte]; rw [hRed0, hSq0, Nat.pow_two]
   -- Steps 2..3: arr2[17] = (arr1[0])^2 = x^4
   obtain ⟨_, st5, stW2, tmp3, w17, hB23, hL23, h5Pc, h5Sp, h5Cal, hW17T, hW17M, hM5⟩ :=
-    p2501_sq_red env tr_pow22501_2 tr_pow22501_3 chk_p2501_2 chk_p2501_3
+    p2501_sq_red env 4 4
       0x60010418#32 0x60010424#32 0x60010430#32 (by decide) (by decide)
       spBase 17 0 (by decide) (by decide) (by decide) st4 extF stW1 tmp2 arr1
       hSpAl hSpFit h4Pc (h4Sp.trans hRedSp) hW0T hM4' (fun _ => rfl) (fun _ => rfl)
@@ -1560,7 +1358,7 @@ private theorem pow22501_phase1 (env : MmioEnv 32)
     dsimp only [arr2]; simp only [↓reduceIte]; exact hW17M.trans (nat_sq_pow_mod hW0Mod)
   -- Steps 4..5: arr3[1] = (arr2[17])^2 = x^8
   obtain ⟨_, st6, stW3, tmp4, w1, hB45, hL45, h6Pc, h6Sp, h6Cal, hW1T, hW1M, hM6⟩ :=
-    p2501_sq_red env tr_pow22501_4 tr_pow22501_5 chk_p2501_4 chk_p2501_5
+    p2501_sq_red env 4 4
       0x60010430#32 0x6001043c#32 0x60010448#32 (by decide) (by decide)
       spBase 1 17 (by decide) (by decide) (by decide) st5 extF stW2 tmp3 arr2
       hSpAl hSpFit h5Pc h5Sp hW17T hM5 (fun _ => rfl) (fun _ => rfl)
@@ -1569,7 +1367,7 @@ private theorem pow22501_phase1 (env : MmioEnv 32)
     dsimp only [arr3]; simp only [↓reduceIte]; exact hW1M.trans (nat_sq_pow_mod hW17Mod)
   -- Step 6: mul(spF+80, pIn, spF+40) -> arr4[2] = x * x^8 = x^9
   obtain ⟨_, st7a, hB6a, hL6a, ⟨hP7a, hR7a, hM7a⟩, hE7a⟩ :=
-    symV2_ckpt env tr_pow22501_6 chk_p2501_6
+    symV2_run env 5
       (cs0 := ⟨0x60010448#32, CryptoRegsV2.ofRegFile st6.mach.data.regs, mEmpV2⟩)
       (fun cs => (cs.pc, (cs.regs.get .sp).eval, (cs.regs.get .a0).eval, (cs.regs.get .a1).eval,
         (cs.regs.get .a2).eval, (cs.regs.get .ra).eval, getCalleeRegs cs.regs, cs.mem))
@@ -1620,7 +1418,7 @@ private theorem pow22501_phase1 (env : MmioEnv 32)
     exact hW2M.trans (nat_mul_pow_mod (e1 := 1) (by rw [Nat.pow_one]) hW1Mod)
   -- Step 7: arr5[3] = arr4[0] * arr4[2] = x^2 * x^9 = x^11
   obtain ⟨_, st8, stW5, w3, hB7, hL7, h8Pc, h8Sp, h8Cal, hW3T, hW3M, hM8⟩ :=
-    p2501_mul env tr_pow22501_7 chk_p2501_7 0x60010456#32 0x60010464#32 (by decide)
+    p2501_mul env 5 0x60010456#32 0x60010464#32 (by decide)
       spBase 3 0 2 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
       st7 ((CryptoRegionV2.word (spF + 720#32) 20 tmp4).asSep ⋆ extF) stW4 arr4
       hSpAl hSpFit h7Pc h7Sp hW0T hW2T hM7' (fun _ => rfl)
@@ -1630,7 +1428,7 @@ private theorem pow22501_phase1 (env : MmioEnv 32)
     exact hW3M.trans (nat_mul_pow_mod hW0Mod hW2Mod)
   -- Steps 8..9: arr6[4] = (arr5[3])^2 = x^22
   obtain ⟨_, st10, stW6, tmp5, w4, hB89, hL89, h10Pc, h10Sp, h10Cal, hW4T, hW4M, hM10⟩ :=
-    p2501_sq_red env tr_pow22501_8 tr_pow22501_9 chk_p2501_8 chk_p2501_9
+    p2501_sq_red env 4 4
       0x60010464#32 0x60010470#32 0x6001047c#32 (by decide) (by decide)
       spBase 4 3 (by decide) (by decide) (by decide) st8 extF stW5 tmp4 arr5
       hSpAl hSpFit h8Pc h8Sp hW3T (sep_ac (by dsimp only [spF]; ac_rfl) hM8)
@@ -1640,7 +1438,7 @@ private theorem pow22501_phase1 (env : MmioEnv 32)
     dsimp only [arr6]; simp only [↓reduceIte]; exact hW4M.trans (nat_sq_pow_mod hW3Mod)
   -- Step 10: arr7[5] = arr6[2] * arr6[4] = x^9 * x^22 = x^31 = x^(2^5 - 1)
   obtain ⟨_, st11, stW7, w5, hB10, hL10, h11Pc, h11Sp, h11Cal, hW5T, hW5M, hM11⟩ :=
-    p2501_mul env tr_pow22501_10 chk_p2501_10 0x6001047c#32 0x6001048a#32 (by decide)
+    p2501_mul env 5 0x6001047c#32 0x6001048a#32 (by decide)
       spBase 5 2 4 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
       st10 ((CryptoRegionV2.word (spF + 720#32) 20 tmp5).asSep ⋆ extF) stW6 arr6
       hSpAl hSpFit h10Pc h10Sp hW2T hW4T (sep_ac (by dsimp only [spF]; ac_rfl) hM10) (fun _ => rfl)
@@ -1682,14 +1480,14 @@ private theorem pow22501_phase2 (env : MmioEnv 32)
         (CryptoRegionV2.word spBase 224 stW').asSep ⋆ feSlotsSep spF 18 arr' ⋆ extFrame) := by
   -- 11..12: slot[6] = slot[5]^(2^5), slot[7] = slot[6] * slot[5] = x^(2^10 - 1)
   obtain ⟨_, s12, sw12, w6, b11, l11, p12, sp12, c12, t6, m6, hm12⟩ :=
-    p2501_pow2k env tr_pow22501_11 chk_p2501_11 0x6001048a#32 0x60010498#32 (by decide)
+    p2501_pow2k env 5 0x6001048a#32 0x60010498#32 (by decide)
       spBase 6 5 5 (by decide) (by decide) (by decide) (by decide) (by decide)
       st extFrame stW arr hSpAl hSpFit hPc hSp hS5T hMem (fun _ => rfl)
   let a12 : Nat → Nat → BitVec 32 := fun j => if j = 6 then w6 else arr j
   have hM6 : fe2625Val (fun i => a12 6 i.val) % p25519 = x ^ ((2 ^ 5 - 1) * 2 ^ 5) % p25519 := by
     dsimp only [a12]; rw [ite_eq_left rfl, m6, nat_pow2k_pow_mod (k := 5) hS5M]
   obtain ⟨_, s13, sw13, w7, b12, l12, p13, sp13, c13, t7, m7, hm13⟩ :=
-    p2501_mul env tr_pow22501_12 chk_p2501_12 0x60010498#32 0x600104a6#32 (by decide)
+    p2501_mul env 5 0x60010498#32 0x600104a6#32 (by decide)
       spBase 7 6 5 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
       s12 extFrame sw12 a12 hSpAl hSpFit p12 sp12 t6 hS5T hm12 (fun _ => rfl)
   let a13 : Nat → Nat → BitVec 32 := fun j => if j = 7 then w7 else a12 j
@@ -1698,14 +1496,14 @@ private theorem pow22501_phase2 (env : MmioEnv 32)
     rw [show a12 5 = arr 5 from rfl, nat_mul_pow_mod hM6 hS5M, nat_exp_step 5 5 10 rfl]
   -- 13..14: slot[8] = slot[7]^(2^10), slot[9] = slot[8] * slot[7] = x^(2^20 - 1)
   obtain ⟨_, s14, sw14, w8, b13, l13, p14, sp14, c14, t8, m8, hm14⟩ :=
-    p2501_pow2k env tr_pow22501_13 chk_p2501_13 0x600104a6#32 0x600104b4#32 (by decide)
+    p2501_pow2k env 5 0x600104a6#32 0x600104b4#32 (by decide)
       spBase 8 7 10 (by decide) (by decide) (by decide) (by decide) (by decide)
       s13 extFrame sw13 a13 hSpAl hSpFit p13 sp13 t7 hm13 (fun _ => rfl)
   let a14 : Nat → Nat → BitVec 32 := fun j => if j = 8 then w8 else a13 j
   have hM8 : fe2625Val (fun i => a14 8 i.val) % p25519 = x ^ ((2 ^ 10 - 1) * 2 ^ 10) % p25519 := by
     dsimp only [a14]; rw [ite_eq_left rfl, m8, nat_pow2k_pow_mod (k := 10) hM7]
   obtain ⟨_, s15, sw15, w9, b14, l14, p15, sp15, c15, t9, m9, hm15⟩ :=
-    p2501_mul env tr_pow22501_14 chk_p2501_14 0x600104b4#32 0x600104c2#32 (by decide)
+    p2501_mul env 5 0x600104b4#32 0x600104c2#32 (by decide)
       spBase 9 8 7 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
       s14 extFrame sw14 a14 hSpAl hSpFit p14 sp14 t8 t7 hm14 (fun _ => rfl)
   let a15 : Nat → Nat → BitVec 32 := fun j => if j = 9 then w9 else a14 j
@@ -1714,7 +1512,7 @@ private theorem pow22501_phase2 (env : MmioEnv 32)
     rw [show a14 7 = a13 7 from rfl, nat_mul_pow_mod hM8 hM7, nat_exp_step 10 10 20 rfl]
   -- 15..16: slot[10] = slot[9]^(2^20), slot[11] = slot[10] * slot[9] = x^(2^40 - 1)
   obtain ⟨_, s16, sw16, w10, b15, l15, p16, sp16, c16, t10, m10, hm16⟩ :=
-    p2501_pow2k env tr_pow22501_15 chk_p2501_15 0x600104c2#32 0x600104d0#32 (by decide)
+    p2501_pow2k env 5 0x600104c2#32 0x600104d0#32 (by decide)
       spBase 10 9 20 (by decide) (by decide) (by decide) (by decide) (by decide)
       s15 extFrame sw15 a15 hSpAl hSpFit p15 sp15 t9 hm15 (fun _ => rfl)
   let a16 : Nat → Nat → BitVec 32 := fun j => if j = 10 then w10 else a15 j
@@ -1722,7 +1520,7 @@ private theorem pow22501_phase2 (env : MmioEnv 32)
       fe2625Val (fun i => a16 10 i.val) % p25519 = x ^ ((2 ^ 20 - 1) * 2 ^ 20) % p25519 := by
     dsimp only [a16]; rw [ite_eq_left rfl, m10, nat_pow2k_pow_mod (k := 20) hM9]
   obtain ⟨_, s17, sw17, w11, b16, l16, p17, sp17, c17, t11, m11, hm17⟩ :=
-    p2501_mul env tr_pow22501_16 chk_p2501_16 0x600104d0#32 0x600104de#32 (by decide)
+    p2501_mul env 5 0x600104d0#32 0x600104de#32 (by decide)
       spBase 11 10 9 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
       s16 extFrame sw16 a16 hSpAl hSpFit p16 sp16 t10 t9 hm16 (fun _ => rfl)
   let a17 : Nat → Nat → BitVec 32 := fun j => if j = 11 then w11 else a16 j
@@ -1731,7 +1529,7 @@ private theorem pow22501_phase2 (env : MmioEnv 32)
     rw [show a16 9 = a15 9 from rfl, nat_mul_pow_mod hM10 hM9, nat_exp_step 20 20 40 rfl]
   -- 17..18: slot[12] = slot[11]^(2^10), slot[13] = slot[12] * slot[7] = x^(2^50 - 1)
   obtain ⟨_, s18, sw18, w12, b17, l17, p18, sp18, c18, t12, m12, hm18⟩ :=
-    p2501_pow2k env tr_pow22501_17 chk_p2501_17 0x600104de#32 0x600104ec#32 (by decide)
+    p2501_pow2k env 5 0x600104de#32 0x600104ec#32 (by decide)
       spBase 12 11 10 (by decide) (by decide) (by decide) (by decide) (by decide)
       s17 extFrame sw17 a17 hSpAl hSpFit p17 sp17 t11 hm17 (fun _ => rfl)
   let a18 : Nat → Nat → BitVec 32 := fun j => if j = 12 then w12 else a17 j
@@ -1739,7 +1537,7 @@ private theorem pow22501_phase2 (env : MmioEnv 32)
       fe2625Val (fun i => a18 12 i.val) % p25519 = x ^ ((2 ^ 40 - 1) * 2 ^ 10) % p25519 := by
     dsimp only [a18]; rw [ite_eq_left rfl, m12, nat_pow2k_pow_mod (k := 10) hM11]
   obtain ⟨_, s19, sw19, w13, b18, l18, p19, sp19, c19, t13, m13, hm19⟩ :=
-    p2501_mul env tr_pow22501_18 chk_p2501_18 0x600104ec#32 0x600104fa#32 (by decide)
+    p2501_mul env 5 0x600104ec#32 0x600104fa#32 (by decide)
       spBase 13 12 7 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
       s18 extFrame sw18 a18 hSpAl hSpFit p18 sp18 t12 t7 hm18 (fun _ => rfl)
   let a19 : Nat → Nat → BitVec 32 := fun j => if j = 13 then w13 else a18 j
@@ -1748,7 +1546,7 @@ private theorem pow22501_phase2 (env : MmioEnv 32)
     rw [show a18 7 = a13 7 from rfl, nat_mul_pow_mod hM12 hM7, nat_exp_step 40 10 50 rfl]
   -- 19..20: slot[14] = slot[13]^(2^50), slot[15] = slot[14] * slot[13] = x^(2^100 - 1)
   obtain ⟨_, s20, sw20, w14, b19, l19, p20, sp20, c20, t14, m14, hm20⟩ :=
-    p2501_pow2k env tr_pow22501_19 chk_p2501_19 0x600104fa#32 0x6001050a#32 (by decide)
+    p2501_pow2k env 5 0x600104fa#32 0x6001050a#32 (by decide)
       spBase 14 13 50 (by decide) (by decide) (by decide) (by decide) (by decide)
       s19 extFrame sw19 a19 hSpAl hSpFit p19 sp19 t13 hm19 (fun _ => rfl)
   let a20 : Nat → Nat → BitVec 32 := fun j => if j = 14 then w14 else a19 j
@@ -1756,7 +1554,7 @@ private theorem pow22501_phase2 (env : MmioEnv 32)
       fe2625Val (fun i => a20 14 i.val) % p25519 = x ^ ((2 ^ 50 - 1) * 2 ^ 50) % p25519 := by
     dsimp only [a20]; rw [ite_eq_left rfl, m14, nat_pow2k_pow_mod (k := 50) hM13]
   obtain ⟨_, s21, sw21, w15, b20, l20, p21, sp21, c21, t15, m15, hm21⟩ :=
-    p2501_mul env tr_pow22501_20 chk_p2501_20 0x6001050a#32 0x60010518#32 (by decide)
+    p2501_mul env 5 0x6001050a#32 0x60010518#32 (by decide)
       spBase 15 14 13 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
       s20 extFrame sw20 a20 hSpAl hSpFit p20 sp20 t14 t13 hm20 (fun _ => rfl)
   let a21 : Nat → Nat → BitVec 32 := fun j => if j = 15 then w15 else a20 j
@@ -1765,7 +1563,7 @@ private theorem pow22501_phase2 (env : MmioEnv 32)
     rw [show a20 13 = a19 13 from rfl, nat_mul_pow_mod hM14 hM13, nat_exp_step 50 50 100 rfl]
   -- 21..22: slot[16] = slot[15]^(2^100), slot[17] = slot[16] * slot[15] = x^(2^200 - 1)
   obtain ⟨_, s22, sw22, w16, b21, l21, p22, sp22, c22, t16, m16, hm22⟩ :=
-    p2501_pow2k env tr_pow22501_21 chk_p2501_21 0x60010518#32 0x60010528#32 (by decide)
+    p2501_pow2k env 5 0x60010518#32 0x60010528#32 (by decide)
       spBase 16 15 100 (by decide) (by decide) (by decide) (by decide) (by decide)
       s21 extFrame sw21 a21 hSpAl hSpFit p21 sp21 t15 hm21 (fun _ => rfl)
   let a22 : Nat → Nat → BitVec 32 := fun j => if j = 16 then w16 else a21 j
@@ -1773,7 +1571,7 @@ private theorem pow22501_phase2 (env : MmioEnv 32)
       fe2625Val (fun i => a22 16 i.val) % p25519 = x ^ ((2 ^ 100 - 1) * 2 ^ 100) % p25519 := by
     dsimp only [a22]; rw [ite_eq_left rfl, m16, nat_pow2k_pow_mod (k := 100) hM15]
   obtain ⟨_, s23, sw23, w17, b22, l22, p23, sp23, c23, t17, m17, hm23⟩ :=
-    p2501_mul env tr_pow22501_22 chk_p2501_22 0x60010528#32 0x60010536#32 (by decide)
+    p2501_mul env 5 0x60010528#32 0x60010536#32 (by decide)
       spBase 17 16 15 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
       s22 extFrame sw22 a22 hSpAl hSpFit p22 sp22 t16 t15 hm22 (fun _ => rfl)
   let a23 : Nat → Nat → BitVec 32 := fun j => if j = 17 then w17 else a22 j
@@ -1862,7 +1660,7 @@ public theorem bao1xBoot0_fe2625_pow22501_correct (env : MmioEnv 32)
     h23Cal.trans h11Cal
   -- Step 23: pow2k(spF+720, spF+680, 50) -> tmpLo = x^((2^200 - 1) * 2^50)
   obtain ⟨_, st24a, hB23a, hL23a, ⟨hP24a, hR24a, hM24a⟩, hE24a⟩ :=
-    symV2_ckpt env tr_pow22501_23 chk_p2501_23
+    symV2_run env 5
       (cs0 := ⟨0x60010536#32, CryptoRegsV2.ofRegFile st23.mach.data.regs, mEmpV2⟩)
       (fun cs => (cs.pc, (cs.regs.get .sp).eval, (cs.regs.get .a0).eval, (cs.regs.get .a1).eval,
         (cs.regs.get .a2).eval, (cs.regs.get .ra).eval, getCalleeRegs cs.regs, cs.mem))
@@ -1933,7 +1731,7 @@ public theorem bao1xBoot0_fe2625_pow22501_correct (env : MmioEnv 32)
     rw [hW18M, nat_pow2k_pow_mod (k := 50) hS17M]
   -- Step 24: mul(pOut, spF+720, spF+520) -> out0 = x^(2^250 - 1)
   obtain ⟨_, st25a, hB24a, hL24a, ⟨hP25a, hR25a, hM25a⟩, hE25a⟩ :=
-    symV2_ckpt env tr_pow22501_24 chk_p2501_24
+    symV2_run env 5
       (cs0 := ⟨0x60010546#32, CryptoRegsV2.ofRegFile st24.mach.data.regs, mEmpV2⟩)
       (fun cs => (cs.pc, (cs.regs.get .sp).eval, (cs.regs.get .a0).eval, (cs.regs.get .a1).eval,
         (cs.regs.get .a2).eval, (cs.regs.get .ra).eval, getCalleeRegs cs.regs, cs.mem))
@@ -1981,7 +1779,7 @@ public theorem bao1xBoot0_fe2625_pow22501_correct (env : MmioEnv 32)
     (calleeRegs_eq_of_forall h25CalF).trans h25aCal
   -- Step 25: memcpy(pOut+40, spF+120, 40) -> out1 = arr23[3] = x^11
   obtain ⟨_, st26a, hB25a, hL25a, ⟨hP26a, hR26a, hM26a⟩, hE26a⟩ :=
-    symV2_ckpt env tr_pow22501_25 chk_p2501_25
+    symV2_run env 5
       (cs0 := ⟨0x60010554#32, CryptoRegsV2.ofRegFile st25.mach.data.regs, mEmpV2⟩)
       (fun cs => (cs.pc, (cs.regs.get .sp).eval, (cs.regs.get .a0).eval, (cs.regs.get .a1).eval,
         (cs.regs.get .a2).eval, (cs.regs.get .ra).eval, getCalleeRegs cs.regs, cs.mem))
@@ -2072,7 +1870,7 @@ public theorem bao1xBoot0_fe2625_pow22501_correct (env : MmioEnv 32)
           BitVec.add_zero]
     exact (h26Sp.trans hMcSp).trans hBack.symm
   obtain ⟨_, st27, hB26, hL26, ⟨hP27, hR27, hM27⟩, hE27⟩ :=
-    symV2_ckpt env tr_pow22501_26 chk_p2501_26 (cs0 := ⟨0x60010566#32, r26, m26⟩)
+    symV2_run env 4 (cs0 := ⟨0x60010566#32, r26, m26⟩)
       (fun cs => (cs.pc, (cs.regs.get .sp).eval, (cs.regs.get .ra).eval,
         getCalleeRegs cs.regs, cs.mem))
       (0x60010576#32, (spF + 800#32) + 16#32, saveW 3,
