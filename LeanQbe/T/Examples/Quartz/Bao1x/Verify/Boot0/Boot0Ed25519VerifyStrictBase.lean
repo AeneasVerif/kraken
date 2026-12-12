@@ -284,7 +284,12 @@ private theorem st_phase3_verify_raw_memcmp (env : MmioEnv 32) (ow : OuterWrappe
     (hRaAl : ra.toNat % 2 = 0)
     (hSpAl : spCal.toNat % 4 = 0) (hSpSram : InSramSpan spCal (4 * (calWords + 104)))
     (hVkAl : vkPtr.toNat % 4 = 0) (hVkWrap : vkPtr.toNat + 192 < 2 ^ 32)
+    (hVkDom : vkPtr.toNat + 192 ≤ (BOOT0_START + BitVec.ofNat 32 RODATA_ED25519PH_DOM_OFF).toNat ∨
+      (BOOT0_START + BitVec.ofNat 32 RODATA_ED25519PH_DOM_OFF).toNat + 32 ≤ vkPtr.toNat)
     (hMsgLen : msg.length < 2 ^ 32) (hMsgWrap : msgPtr.toNat + msg.length < 2 ^ 32)
+    (hMsgDisjSt : msg.length = 0 ∨ spCal.toNat + 4 * (calWords + 104) ≤ msgPtr.toNat ∨
+      msgPtr.toNat + msg.length ≤ spCal.toNat)
+    (hRemAl : 128 ≤ msg.length - 64 → (msgPtr + 64#32).toNat % 4 = 0)
     (hBX : Fe2625Bnd (2 ^ 26) axW) (hBY : Fe2625Bnd (2 ^ 26) ayW)
     (hBZ : Fe2625Bnd (2 ^ 26) azW) (hBT : Fe2625Bnd (2 ^ 26) atW)
     (hAX : feVal axW % p25519 = A.X % p25519) (hAY : feVal ayW % p25519 = A.Y % p25519)
@@ -312,7 +317,9 @@ private theorem st_phase3_verify_raw_memcmp (env : MmioEnv 32) (ow : OuterWrappe
     let rL : List UInt8 := (List.range 32).map sigB
     let sL : List UInt8 := (List.range 32).map (fun i => sigB (32 + i))
     ∃ (k : Nat) (stF : MmioState 32) (calW' frmW' : Nat → BitVec 32) (rCalcB : Nat → UInt8),
-      Boot0Steps env k st8 stF ∧ stF.mach.pc = pc64 ra ∧
+      Boot0Steps env k st8 stF ∧
+      (∃ pfx, stF.mmioLog = pfx ++ stEntry.mmioLog ∧ CombohashOnlyReads pfx) ∧
+      stF.mach.pc = pc64 ra ∧
       stF.mach.data.regs.get .sp = spCal + BitVec.ofNat 32 (4 * (calWords + 104)) ∧
       stF.mach.data.regs.get .s0 = s0Init ∧ stF.mach.data.regs.get .s1 = s1Init ∧
       stF.mach.data.regs.get .s2 = s2Init ∧
@@ -388,8 +395,8 @@ private theorem st_phase3_verify_raw_memcmp (env : MmioEnv 32) (ow : OuterWrappe
     exact sep_ac (by
       dsimp only [frVR, spVR, pPad0, pSigCopy, pScrHi33, pSv1, pSig, pRoL, pRoOne,
         pRoD, pRoI, spF]; ac_rfl) hM8
-  obtain ⟨_, st10, pfxVRd, pfxVWr, _, vrW', rCalcB, hBVR, hLVR, _, _, hPc10, hSp10, _, _,
-      hM10, hRCalcSpec⟩ :=
+  obtain ⟨_, st10, pfxVRd, pfxVWr, _, vrW', rCalcB, hBVR, hLVR, hVRdEq, hVWrRds, hPc10, hSp10, _,
+      _, hM10, hRCalcSpec⟩ :=
     ow.verifyRaw.run st9 frVR spVR (spF + 236#32) vkPtr (spF + 12#32) msgPtr 0x600138b6#32
       false (fun i => calW7 (calWords - ow.verifyRaw.stackWords + i))
       scrW0 axW ayW azW atW pkB sigB msg A (by rw [hD9]; exact hLay8) (by rw [hD9]; exact hMsg8)
@@ -404,9 +411,16 @@ private theorem st_phase3_verify_raw_memcmp (env : MmioEnv 32) (ow : OuterWrappe
       (evSt hR9 .ra (v := 0x600138b6#32) (by rw [← hEq9]; try rfl)) (by decide)
       hVHiVR.1 (inSramSpan_sub hSpSram (by omega))
       (add_c_mod4_st hSpFAl (by decide) hSpFNW (by decide)) (inSramSpan_sub hSpFSram (by omega))
-      hVkAl hVkWrap
+      hVkAl hVkWrap hVkDom
       (add_c_mod4_st hSpFAl (by decide) hSpFNW (by decide)) (inSramSpan_sub hSpFSram (by omega))
-      hMsgLen hMsgWrap hBX hBY hBZ hBT hAX hAY hAZ hAT hSLt hMVR
+      hMsgLen hMsgWrap
+      (by have h1 : spVR.toNat = spCal.toNat + 4 * (calWords - ow.verifyRaw.stackWords) :=
+            bv32_add_ofNat_toNat_ow (by omega)
+          rcases hMsgDisjSt with h0 | hL | hR
+          · exact Or.inl h0
+          · exact Or.inr (Or.inl (by omega))
+          · exact Or.inr (Or.inr (by omega)))
+      hRemAl hBX hBY hBZ hBT hAX hAY hAZ hAT hSLt hMVR
   let calW10 : Nat → BitVec 32 := fun i =>
     if i < calWords - ow.verifyRaw.stackWords then calW7 i
     else vrW' (i - (calWords - ow.verifyRaw.stackWords))
@@ -487,9 +501,13 @@ private theorem st_phase3_verify_raw_memcmp (env : MmioEnv 32) (ow : OuterWrappe
     have hPfxEq : pfxVRd ++ pfxVWr = pfxChal := list_cancel_right_ow (hLogAll.symm.trans hChLog)
     rw [← hPfxEq] at hMatch
     exact hRCalcSpec (by simpa [List.nil_append] using hMatch)
+  have hRdsAll : ∃ pfx, stF.mmioLog = pfx ++ stEntry.mmioLog ∧ CombohashOnlyReads pfx :=
+    ⟨pfxVRd ++ pfxVWr, hLogAll,
+      combohashOnlyReads_append (hVRdEq ▸ combohashOnlyReads_vRd)
+        (combohashOnlyReads_of_sfr hVWrRds)⟩
   refine ⟨_, stF, calW10, frmWF, rCalcB,
     ((hB9.trans hBVR).trans hB11).trans ((hBCmp.trans hB13).trans hBEpi),
-    hPcF, hSpF'.trans hSp0Eq.symm, hS0F, hS1F, hS2F, ?_,
+    hRdsAll, hPcF, hSpF'.trans hSp0Eq.symm, hS0F, hS1F, hS2F, ?_,
     by rw [hA0F]; exact bv32_sltu_zero_cases cmpRes, hSpecOfCh, hA0Iff⟩
   dsimp only [frEpi] at hMF
   rw [byteRegionV2_eq_wordRegionV2 (spF + 236#32) 8 rCalcB] at hMF
@@ -528,7 +546,10 @@ theorem st_phase2_smallOrder_and_raw (env : MmioEnv 32) (ow : OuterWrapperContra
     (hRaAl : ra.toNat % 2 = 0)
     (hSpAl : spCal.toNat % 4 = 0) (hSpSram : InSramSpan spCal (4 * (calWords + 104)))
     (hVkAl : vkPtr.toNat % 4 = 0) (hVkWrap : vkPtr.toNat + 192 < 2 ^ 32)
+    (hVkDom : vkPtr.toNat + 192 ≤ (BOOT0_START + BitVec.ofNat 32 RODATA_ED25519PH_DOM_OFF).toNat ∨
+      (BOOT0_START + BitVec.ofNat 32 RODATA_ED25519PH_DOM_OFF).toNat + 32 ≤ vkPtr.toNat)
     (hMsgLen : msg.length < 2 ^ 32) (hMsgWrap : msgPtr.toNat + msg.length < 2 ^ 32)
+    (hRemAl : 128 ≤ msg.length - 64 → (msgPtr + 64#32).toNat % 4 = 0)
     (hBX : Fe2625Bnd (2 ^ 26) axW) (hBY : Fe2625Bnd (2 ^ 26) ayW)
     (hBZ : Fe2625Bnd (2 ^ 26) azW) (hBT : Fe2625Bnd (2 ^ 26) atW)
     (hAX : feVal axW % p25519 = A.X % p25519) (hAY : feVal ayW % p25519 = A.Y % p25519)
@@ -573,7 +594,9 @@ theorem st_phase2_smallOrder_and_raw (env : MmioEnv 32) (ow : OuterWrapperContra
     let rL : List UInt8 := (List.range 32).map sigB
     let sL : List UInt8 := (List.range 32).map (fun i => sigB (32 + i))
     ∃ (k : Nat) (stF : MmioState 32) (calW' frmW' : Nat → BitVec 32),
-      Boot0Steps env k st0 stF ∧ stF.mach.pc = pc64 ra ∧
+      Boot0Steps env k st0 stF ∧
+      (∃ pfx, stF.mmioLog = pfx ++ stEntry.mmioLog ∧ CombohashOnlyReads pfx) ∧
+      stF.mach.pc = pc64 ra ∧
       stF.mach.data.regs.get .sp = spCal + BitVec.ofNat 32 (4 * (calWords + 104)) ∧
       stF.mach.data.regs.get .s0 = s0Init ∧ stF.mach.data.regs.get .s1 = s1Init ∧
       stF.mach.data.regs.get .s2 = s2Init ∧
@@ -747,7 +770,7 @@ theorem st_phase2_smallOrder_and_raw (env : MmioEnv 32) (ow : OuterWrapperContra
     let frRejR := (CryptoRegionV2.word spCal calWords calW4).asSep ⋆
       pPad0 ⋆ pSigCopy ⋆ (CryptoRegionV2.word (spF + 76#32) 40 rPackW).asSep ⋆
       (CryptoRegionV2.word (spF + 236#32) 41 scrW0).asSep ⋆ pRest
-    obtain ⟨_, stF, hBRej, _, hPcF, hSpF', hS0F, hS1F, hS2F, hA0F, hMF⟩ :=
+    obtain ⟨_, stF, hBRej, hLRej, hPcF, hSpF', hS0F, hS1F, hS2F, hA0F, hMF⟩ :=
       st_reject env st5 frRejR spF ra s0Init s1Init s2Init svW1 hPc5 (by rw [hR5]; exact hSp4')
         hRaAl hVSv1 hSv0 hSv1 hSv2 hSv3 (by
           rw [hD5, extPointRegion_eq_pack40 (spF + 76#32) rxW ryW rzW rtW] at *
@@ -762,6 +785,7 @@ theorem st_phase2_smallOrder_and_raw (env : MmioEnv 32) (ow : OuterWrapperContra
     obtain ⟨frmWF, hFrmGF⟩ := st_glue104 spF frmW sigB rPackW scrW0 svW1
     refine ⟨_, stF, calW4, frmWF,
       (((hB1.trans hBM).trans hB3).trans hBSOR).trans ((boot0Steps_one hS5).trans hBRej),
+      ⟨[], by rw [hLRej, hL5, hLSOR, hL3, hLM, hL1, hLPre0]; rfl, combohashOnlyReads_nil⟩,
       hPcF, hSpF'.trans hSp0Eq.symm, hS0F, hS1F, hS2F, ?_, Or.inr hA0F,
       fun _ h0 => absurd (hA0F.symm.trans h0) (by decide), fun _ h => absurd hSmR h⟩
     have hMF' : stF.mach.data.dmem =⋆
@@ -840,7 +864,7 @@ theorem st_phase2_smallOrder_and_raw (env : MmioEnv 32) (ow : OuterWrapperContra
       let frRejA := (CryptoRegionV2.word spCal calWords calW7).asSep ⋆
         pPad0 ⋆ pSigCopy ⋆ (CryptoRegionV2.word (spF + 76#32) 40 rPackW).asSep ⋆
         (CryptoRegionV2.word (spF + 236#32) 41 scrW0).asSep ⋆ pRest
-      obtain ⟨_, stF, hBRej, _, hPcF, hSpF', hS0F, hS1F, hS2F, hA0F, hMF⟩ :=
+      obtain ⟨_, stF, hBRej, hLRej, hPcF, hSpF', hS0F, hS1F, hS2F, hA0F, hMF⟩ :=
         st_reject env st8 frRejA spF ra s0Init s1Init s2Init svW1 hPc8 (by rw [hR8]; exact hSp7')
           hRaAl hVSv1 hSv0 hSv1 hSv2 hSv3 (by
             rw [hD8]
@@ -857,6 +881,8 @@ theorem st_phase2_smallOrder_and_raw (env : MmioEnv 32) (ow : OuterWrapperContra
       refine ⟨_, stF, calW7, frmWF,
         (((((hB1.trans hBM).trans hB3).trans hBSOR).trans (boot0Steps_one hS5)).trans
           ((hB6.trans hBSOA).trans (boot0Steps_one hS8))).trans hBRej,
+        ⟨[], by rw [hLRej, hL8, hLSOA, hL6, hL5, hLSOR, hL3, hLM, hL1, hLPre0]; rfl,
+          combohashOnlyReads_nil⟩,
         hPcF, hSpF'.trans hSp0Eq.symm, hS0F, hS1F, hS2F, ?_, Or.inr hA0F,
         fun _ h0 => absurd (hA0F.symm.trans h0) (by decide), fun _ _ h => absurd hSmA h⟩
       have hMF' : stF.mach.data.dmem =⋆
@@ -905,23 +931,26 @@ theorem st_phase2_smallOrder_and_raw (env : MmioEnv 32) (ow : OuterWrapperContra
       have hLay8 : Bao1xMmioMemLayout st8.mach.data.dmem := hLayF totW8 st8.mach.data.dmem hTot8
       have hMsg8 : MemReadsBytes st8.mach.data.dmem msgPtr msg :=
         hMsgF totW8 st8.mach.data.dmem hTot8
+      have hMsgDisjSt :=
+        msgPreservingFrame_disjoint_span hMsgF hSpSram (by omega) hMsgWrap hTot8
       have hLPre8 : st8.mmioLog = stEntry.mmioLog :=
         hL8.trans (hLSOA.trans (hL6.trans (hL5.trans (hLSOR.trans (hL3.trans (hLM.trans
           (hL1.trans hLPre0)))))))
-      obtain ⟨_, stF, calWF, frmWF, rCalcB, hBP3, hPcF, hSpF', hS0F, hS1F, hS2F, hMF,
+      obtain ⟨_, stF, calWF, frmWF, rCalcB, hBP3, hRdsAll, hPcF, hSpF', hS0F, hS1F, hS2F, hMF,
               hCases, hRCalcSpec, hA0Iff⟩ :=
         st_phase3_verify_raw_memcmp env ow calWords hCal.2 stEntry st8 hLPre8 frame spCal vkPtr
           msgPtr sigPtr ra s0Init s1Init s2Init calW7 frmW axW ayW azW atW rPackW scrW0 svW1 pkB
           sigB msg A hPc8 (by rw [hR8]; exact hSp7') (by rw [hR8]; exact hS0_7)
           (by rw [hR8]; exact hS1_7) (by rw [hR8]; exact hS2_7) hRaAl hSpAl hSpSram hVkAl hVkWrap
-          hMsgLen hMsgWrap hBX hBY hBZ hBT hAX hAY hAZ hAT hSLt hSv0 hSv1 hSv2 hSv3 hLay8 hMsg8
+          hVkDom hMsgLen hMsgWrap hMsgDisjSt hRemAl hBX hBY hBZ hBT hAX hAY hAZ hAT hSLt hSv0 hSv1
+          hSv2 hSv3 hLay8 hMsg8
           (sep_ac (by
             dsimp only [pPad0, pSigCopy, pSv1, pRest, pSig, pRoL, pRoOne, pRoD, pRoI, spF]
             ac_rfl) hM8)
       refine ⟨_, stF, calWF, frmWF,
         (((((hB1.trans hBM).trans hB3).trans hBSOR).trans (boot0Steps_one hS5)).trans
           ((hB6.trans hBSOA).trans (boot0Steps_one hS8))).trans hBP3,
-        hPcF, hSpF', hS0F, hS1F, hS2F, hMF, hCases,
+        hRdsAll, hPcF, hSpF', hS0F, hS1F, hS2F, hMF, hCases,
         fun hCh h0 => ⟨hSmR, hSmA, Eq.subst
           (motive := fun x => VerifyRawRCalcSpec false pkL rL sL msg A x)
           (hA0Iff.mp h0) (hRCalcSpec hCh)⟩,

@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Decompres
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Unaligned64
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519SigTryFromProof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CombohashProof
+import LeanQbe.T.Logic.MemLemmas
 
 /-!
 # Outer-Wrapper Specs, Trace-Scoped Callee Contracts, & Separation Bridges
@@ -109,6 +110,56 @@ alias read-only `vkPtr`, `sigPtr`, or `.rodata`. -/
     (msgPtr : BitVec 32) (msg : List UInt8) (F : Mem 32 → Prop) : Prop :=
   ∀ (w : Nat → BitVec 32) (d : Mem 32),
     ((CryptoRegionV2.word spCal totalWords w).asSep ⋆ F) d → MemReadsBytes d msgPtr msg
+
+/-- Every MMIO read in `pfx` targets exclusively `COMBOHASH` (`COMBOHASH_SFR_FR` poll register or
+the 64-byte digest window `[0x4002_0600, 0x4002_0640)`). Used to scope `FirstReturnSteps` safely
+across multi-call `boot0` executions (`self_check 1/2` + `boot1` + `paranoid_recheck`), since every
+`validate_image` call executes 10 OWC revocation reads at `0x4004_0xxx` (`[R94 P1-1]`). -/
+@[expose] def CombohashOnlyReads (pfx : List (MmioEvent 32)) : Prop :=
+  ∀ a v w, MmioEvent.read a v w ∈ pfx →
+    a = CombohashDriver.COMBOHASH_SFR_FR ∨ (0x4002_0600 ≤ a.toNat ∧ a.toNat < 0x4002_0640)
+
+theorem combohashOnlyReads_nil : CombohashOnlyReads [] := fun _ _ _ h => nomatch h
+
+theorem combohashOnlyReads_append {p1 p2 : List (MmioEvent 32)}
+    (h1 : CombohashOnlyReads p1) (h2 : CombohashOnlyReads p2) :
+    CombohashOnlyReads (p1 ++ p2) :=
+  fun a v w hm => (List.mem_append.mp hm).elim (h1 a v w) (h2 a v w)
+
+theorem combohashOnlyReads_of_sfr {p : List (MmioEvent 32)}
+    (h : ∀ a v w, MmioEvent.read a v w ∈ p → a = CombohashDriver.COMBOHASH_SFR_FR) :
+    CombohashOnlyReads p :=
+  fun a v w hm => Or.inl (h a v w hm)
+
+theorem combohashOnlyReads_finR {rHi rLo : Nat → BitVec 32} :
+    CombohashOnlyReads ((((List.range 8).map fun w =>
+      [MmioEvent.read (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (8 * w + 4)) (rHi w) 32,
+       MmioEvent.read (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (8 * w)) (rLo w)
+         32]).flatten).reverse) := by
+  intro a v b hm
+  rw [List.mem_reverse, List.mem_flatten] at hm
+  rcases hm with ⟨l, hl, hal⟩
+  rcases List.mem_map.mp hl with ⟨j, hj, rfl⟩
+  rw [List.mem_range] at hj
+  have hB : (HW_SEG_LKEY_MEM + 0x600#32).toNat = 0x4002_0600 := by decide
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hal
+  rcases hal with h1 | h2
+  · cases h1; right
+    simp only [BitVec.toNat_add, BitVec.toNat_ofNat, hB]; omega
+  · cases h2; right
+    simp only [BitVec.toNat_add, BitVec.toNat_ofNat, hB]; omega
+
+theorem combohashOnlyReads_vRd {rWords : Nat → BitVec 32} :
+    CombohashOnlyReads (((List.range 16).map fun j =>
+      MmioEvent.read (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (4 * j))
+        (rWords j) 32).reverse) := by
+  intro a v b hm
+  rw [List.mem_reverse, List.mem_map] at hm
+  rcases hm with ⟨j, hj, hEq⟩
+  rw [List.mem_range] at hj
+  cases hEq; right
+  have hB : (HW_SEG_LKEY_MEM + 0x600#32).toNat = 0x4002_0600 := by decide
+  simp only [BitVec.toNat_add, BitVec.toNat_ofNat, hB]; omega
 
 /-- M0 `COMBOHASH` digest-window read consistency over a single MMIO segment `pfx`: every 32-bit
 read of `HW_SEG_LKEY_MEM + 0x600 + 4 * j` (`j < 16`) in `pfx` returns
@@ -244,8 +295,14 @@ structure VerifyRawContract (env : MmioEnv 32) where
     spBase.toNat % 4 = 0 → InSramSpan spBase (4 * stackWords) →
     pOut.toNat % 4 = 0 → InSramSpan pOut 32 →
     vkPtr.toNat % 4 = 0 → vkPtr.toNat + 192 < 2 ^ 32 →
+    (vkPtr.toNat + 192 ≤ (BOOT0_START + BitVec.ofNat 32 RODATA_ED25519PH_DOM_OFF).toNat ∨
+      (BOOT0_START + BitVec.ofNat 32 RODATA_ED25519PH_DOM_OFF).toNat + 32 ≤ vkPtr.toNat) →
     sigPtr.toNat % 4 = 0 → InSramSpan sigPtr 64 →
     msg.length < 2 ^ 32 → msgPtr.toNat + msg.length < 2 ^ 32 →
+    (msg.length = 0 ∨ spBase.toNat + 4 * stackWords ≤ msgPtr.toNat ∨
+      msgPtr.toNat + msg.length ≤ spBase.toNat) →
+    (128 ≤ msg.length - (if prehashed then 30 else 64) →
+      (msgPtr + BitVec.ofNat 32 (if prehashed then 30 else 64)).toNat % 4 = 0) →
     Fe2625Bnd (2 ^ 26) axW → Fe2625Bnd (2 ^ 26) ayW →
     Fe2625Bnd (2 ^ 26) azW → Fe2625Bnd (2 ^ 26) atW →
     feVal axW % p25519 = A.X % p25519 → feVal ayW % p25519 = A.Y % p25519 →
@@ -485,6 +542,114 @@ theorem bv32_add_ofNat_toNat_ow {a : BitVec 32} {i : Nat} (hNW : a.toNat + i < 2
     (a + BitVec.ofNat 32 i).toNat = a.toNat + i := by
   rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : i < 2 ^ 32),
       Nat.mod_eq_of_lt hNW]
+
+private theorem word_toBytes_len_ow (base : BitVec 32) (n : Nat) (w : Nat → BitVec 32) :
+    (CryptoRegionV2.word base n w).toBytes.length = 4 * n := by
+  have h1 : ∀ l : List Nat,
+      (l.flatMap (fun i => Int.toBytes 4 (w i).toInt)).length = 4 * l.length := by
+    intro l; induction l with
+    | nil => rfl
+    | cons _ tl ih => simp [List.flatMap_cons, Int.toBytes_length, ih]; omega
+  simpa [CryptoRegionV2.toBytes] using h1 (List.range n)
+
+private theorem sep_replace_word_ow {base : BitVec 32} {n : Nat} {w0 w1 : Nat → BitVec 32}
+    {F : Mem 32 → Prop} {d0 : Mem 32} (hLen : 4 * n ≤ 2 ^ 32)
+    (h0 : ((CryptoRegionV2.word base n w0).asSep ⋆ F) d0) :
+    ∃ d1 : Mem 32, ((CryptoRegionV2.word base n w1).asSep ⋆ F) d1 := by
+  rw [LeanQbe.T.sep_iff] at h0
+  rcases h0 with ⟨m0, mF, _, hInter0, hm0, hF⟩
+  let bs0 := (CryptoRegionV2.word base n w0).toBytes
+  let bs1 := (CryptoRegionV2.word base n w1).toBytes
+  have hL0 : bs0.length = 4 * n := word_toBytes_len_ow base n w0
+  have hL1 : bs1.length = 4 * n := word_toBytes_len_ow base n w1
+  have hm0' : m0 = bs0.At base := hm0.symm
+  refine ⟨(bs1.At base).union mF, ?_⟩
+  rw [LeanQbe.T.sep_iff]
+  refine ⟨bs1.At base, mF, rfl, ?_, rfl, hF⟩
+  rw [Std.ExtHashMap.eq_empty_iff_forall_not_mem]
+  intro k hk
+  rw [Std.ExtHashMap.inter_eq, Std.ExtHashMap.mem_inter_iff] at hk
+  have hS1 : (bs1.At base)[k]?.isSome = true := Std.ExtHashMap.mem_iff_isSome_getElem?.mp hk.1
+  rw [get?_At bs1 base k (by omega)] at hS1
+  have hLt : (k - base).toNat < 4 * n := by
+    by_cases h : (k - base).toNat < 4 * n
+    · exact h
+    · rw [List.getElem?_eq_none (by omega)] at hS1; cases hS1
+  have hMem0 : k ∈ m0 := by
+    rw [hm0', Std.ExtHashMap.mem_iff_isSome_getElem?, get?_At bs0 base k (by omega),
+        List.getElem?_eq_getElem (by omega)]; rfl
+  have hIn := Std.ExtHashMap.mem_inter_iff.mpr ⟨hMem0, hk.2⟩
+  rw [← Std.ExtHashMap.inter_eq, hInter0] at hIn
+  exact (Std.ExtHashMap.not_mem_empty (a := k)) hIn
+
+/-- Any read-only `MsgPreservingFrame spCal totalWords msgPtr msg F` that is inhabited on some
+state `d0` automatically proves `[msgPtr, msgPtr + msg.length)` is disjoint from
+`[spCal, spCal + 4 * totalWords)` (otherwise overwriting the stack words with `0` vs `0xffffffff`
+would change the byte read at the overlap address!). -/
+theorem msgPreservingFrame_disjoint_span {spCal msgPtr : BitVec 32} {totalWords : Nat}
+    {msg : List UInt8} {F : Mem 32 → Prop} {w0 : Nat → BitVec 32} {d0 : Mem 32}
+    (hMsgF : MsgPreservingFrame spCal totalWords msgPtr msg F)
+    (hSpan : InSramSpan spCal (4 * totalWords)) (hPos : 0 < totalWords)
+    (hMsgNW : msgPtr.toNat + msg.length < 2 ^ 32)
+    (hInhab : ((CryptoRegionV2.word spCal totalWords w0).asSep ⋆ F) d0) :
+    msg.length = 0 ∨ spCal.toNat + 4 * totalWords ≤ msgPtr.toNat ∨
+      msgPtr.toNat + msg.length ≤ spCal.toNat := by
+  by_cases hM0 : msg.length = 0
+  · exact Or.inl hM0
+  · by_cases hDisj1 : spCal.toNat + 4 * totalWords ≤ msgPtr.toNat
+    · exact Or.inr (Or.inl hDisj1)
+    · by_cases hDisj2 : msgPtr.toNat + msg.length ≤ spCal.toNat
+      · exact Or.inr (Or.inr hDisj2)
+      · exfalso
+        have hTopLt : SRAM_TOP.toNat < 2 ^ 32 := by decide
+        have hSpNW : spCal.toNat + 4 * totalWords < 2 ^ 32 := by have := hSpan.2; omega
+        let i : Nat := if spCal.toNat ≤ msgPtr.toNat then 0 else spCal.toNat - msgPtr.toNat
+        have hi : i < msg.length := by dsimp only [i]; split <;> omega
+        let off : Nat := msgPtr.toNat + i - spCal.toNat
+        have hOff : off < 4 * totalWords := by dsimp only [off, i]; split <;> omega
+        have hAddr : msgPtr + BitVec.ofNat 32 i = spCal + BitVec.ofNat 32 off := by
+          apply BitVec.eq_of_toNat_eq
+          rw [bv32_add_ofNat_toNat_ow (by omega), bv32_add_ofNat_toNat_ow (by omega)]
+          dsimp only [off, i]; split <;> omega
+        obtain ⟨dZ, hDZ⟩ := sep_replace_word_ow (w1 := fun _ => 0#32) (by omega) hInhab
+        obtain ⟨dO, hDO⟩ := sep_replace_word_ow (w1 := fun _ => 0xffff_ffff#32) (by omega) hInhab
+        have hLoadVal : ∀ (v : BitVec 32) (b : UInt8) (d : Mem 32),
+            (∀ idx < 4 * totalWords, wordBytes (fun _ => v) idx = b) →
+            ((CryptoRegionV2.word spCal totalWords (fun _ => v)).asSep ⋆ F) d →
+            Mem.loadInt d (spCal + BitVec.ofNat 32 off) 1 = some (b.toNat : Int) := by
+          intro v b d hWB hD
+          rw [wordRegionV2_eq_byteRegionV2,
+              byteRegionV2_congr spCal (4 * totalWords) _ (fun _ => b) hWB] at hD
+          have hSp1 := byteRegionV2_split_at spCal off (4 * totalWords - off) (fun _ => b)
+            (by omega)
+          rw [show off + (4 * totalWords - off) = 4 * totalWords by omega] at hSp1
+          have hSp2 := byteRegionV2_split_at (spCal + BitVec.ofNat 32 off) 1
+            (4 * totalWords - off - 1) (fun _ => b) (by omega)
+          rw [show 1 + (4 * totalWords - off - 1) = 4 * totalWords - off by omega] at hSp2
+          rw [hSp1, hSp2] at hD
+          have hOne : (CryptoRegionV2.byte (spCal + BitVec.ofNat 32 off) 1 (fun _ => b)).asSep =
+              Eq ([b].At (spCal + BitVec.ofNat 32 off)) := rfl
+          rw [hOne] at hD
+          have hL := Mem.loadInt_sep [b] (spCal + BitVec.ofNat 32 off) 1
+            ((CryptoRegionV2.byte spCal off (fun _ => b)).asSep ⋆
+             (CryptoRegionV2.byte (spCal + BitVec.ofNat 32 off + BitVec.ofNat 32 1)
+               (4 * totalWords - off - 1) (fun _ => b)).asSep ⋆ F)
+            d (sep_ac (by ac_rfl) hD) rfl (by decide)
+          simpa [Int.ofBytes] using hL
+        have hZ : Mem.loadInt dZ (spCal + BitVec.ofNat 32 off) 1 = some 0 :=
+          hLoadVal 0#32 0 dZ (fun idx _ => by
+            dsimp only [wordBytes]; rw [int_toBytes4_eq_u32]
+            have hc : idx % 4 = 0 ∨ idx % 4 = 1 ∨ idx % 4 = 2 ∨ idx % 4 = 3 := by omega
+            rcases hc with h | h | h | h <;> simp [h]) hDZ
+        have hO : Mem.loadInt dO (spCal + BitVec.ofNat 32 off) 1 = some 255 :=
+          hLoadVal 0xffff_ffff#32 255 dO (fun idx _ => by
+            dsimp only [wordBytes]; rw [int_toBytes4_eq_u32]
+            have hc : idx % 4 = 0 ∨ idx % 4 = 1 ∨ idx % 4 = 2 ∨ idx % 4 = 3 := by omega
+            rcases hc with h | h | h | h <;> simp [h]) hDO
+        have hMZ := hMsgF (fun _ => 0#32) dZ hDZ i hi
+        have hMO := hMsgF (fun _ => 0xffff_ffff#32) dO hDO i hi
+        rw [hAddr, hZ] at hMZ; rw [hAddr, hO] at hMO
+        have hEq := Option.some.inj (hMZ.trans hMO.symm); omega
 
 /-- Pack four 10-word field-element limb arrays into one 40-word array matching `ExtPointRegion`. -/
 @[expose] def extPack40 (xW yW zW tW : Nat → BitVec 32) (i : Nat) : BitVec 32 :=

@@ -24,20 +24,25 @@ to the verified RV32IMAC machine-code proofs on `bao1x-boot0.img`:
    `MsgPreservingFrame` (allowing `msgPtr` to alias read-only `vkPtr`/`sigPtr`/`.rodata`, closing
    Audit R92 `P1-8(b)`) with ZERO extra assumptions.
 2. **Obligation 1 (`PC_VERIFYING_KEY_NEW` = `0x6001_1232`):**
-   `bao1xBoot0_rfc8032_obligation1_decompress_exec` and `bao1xBoot0_rfc8032_obligation1_decompress`
-   discharge Obligation 1 directly from zero-assumption `bao1xBoot0_decompress_correct` and
-   `bao1xBoot0_pubkeys_valid_ed25519`, certifying full `MemHasExtPoint160` (including all 40 limbs
-   `< 2^26`, closing Audit R92 `P1-8(a)`).
+   `bao1xBoot0_rfc8032_obligation1_decompress_exec` executes `bao1xBoot0_decompress_correct` with
+   zero cryptographic assumptions (given `InSramSpan (spVal + 1040#32) 164`), certifying full
+   `MemHasExtPoint160` (all 40 limbs `< 2^26`, closing Audit R92 `P1-8(a)`);
+   `bao1xBoot0_rfc8032_obligation1_decompress` bridges to `hRun.stFromRet` using `hOutSram` and
+   `hFromFirstRet`.
 3. **Obligation 2 (`PC_VERIFY_PREHASHED` = `0x6000_6c72`):**
    `combohashPrehashedConsistent_to_prehashedMmio` bridges `Boot0ValidateSound`'s hardware-faithful
    `CombohashPrehashedConsistent` (`(+4, +0)` pair readout for `Sha512::finalize` + ascending
    `+0..+60` readout for `verify_raw`, closing Audit R92 `P1-8(c)`) directly into
-   `bao1xBoot0_verify_prehashed_sound`, parameterized ONLY over trace-scoped `VerifyRawContract`
-   (zero uninstantiated `tryFrom`/`finalize` contracts, closing Audit R92 `P0-2`, `P1-6`, `P1-7`).
+   `bao1xBoot0_verify_prehashed_sound`, parameterized over trace-scoped `VerifyRawContract`,
+   `CombohashDoneLiveness`, and multi-call-safe `CombohashOnlyReads`-scoped `hFirstRet`
+   (`R94 P1-1`).
 4. **Obligation 3 (`PC_VERIFY_STRICT` = `0x6001_3816`) & Finale Assembly:**
    `bao1xBoot0_rfc8032_obligation3_verifyStrict` and
    `bao1xBoot0_sigCheckRunContract_rfc8032_of_verifyRaw` assemble `SigCheckRunContract` for
-   `rfc8032Ed25519phOracle` parameterized ONLY over trace-scoped `VerifyRawContract`.
+   `rfc8032Ed25519phOracle` given `vr : VerifyRawContract env` (`stackWords ≤ 3992`),
+   `CombohashDoneLiveness env`, `InSramSpan spVal 1352`, `hMsgNoWrap`, and the 3
+   `mmioLog`/`sp`-scoped `FirstReturnSteps` premises (`hFromFirstRet`, `hPhFirstRet`, `hStFirstRet`,
+   closing Audit R94 `P1-1` & `P2-2`).
 -/
 
 set_option autoImplicit false
@@ -1160,6 +1165,8 @@ theorem bao1xBoot0_rfc8032_obligation2_verifyPrehashed {env : MmioEnv 32}
     (hFirstRet : ∀ k st',
       Boot0Steps env k hRun.stSigCall st' →
       st'.mach.pc = pc64 0x6000_b66a#32 →
+      st'.mach.data.regs.get .sp = spVal →
+      (∃ pfx, st'.mmioLog = pfx ++ hRun.stSigCall.mmioLog ∧ CombohashOnlyReads pfx) →
       FirstReturnSteps env k 0x6000_b66a#32 hRun.stSigCall st') :
     ∀ (payload : List UInt8),
       ValidLeafCallFrame hRun.stSigCall 0x6000_b66a#32 LEAF_STACK_BYTES →
@@ -1300,15 +1307,24 @@ theorem bao1xBoot0_rfc8032_obligation2_verifyPrehashed {env : MmioEnv 32}
         sha512 payload) := by
     rw [hPkEq, ← hTake32, hSigEq]
     exact combohashPrehashedConsistent_to_prehashedMmio hCh
+  have hVkDom : (spVal + 408#32).toNat + 192 ≤
+        (BOOT0_START + BitVec.ofNat 32 RODATA_ED25519PH_DOM_OFF).toNat ∨
+      (BOOT0_START + BitVec.ofNat 32 RODATA_ED25519PH_DOM_OFF).toNat + 32 ≤
+        (spVal + 408#32).toNat := by
+    have hDom : (BOOT0_START + BitVec.ofNat 32 RODATA_ED25519PH_DOM_OFF).toNat = 0x6001_4624 := by
+      decide
+    exact Or.inr (by omega)
   let ow : OuterWrapperContracts env := { hLive := hLive, verifyRaw := vr }
   obtain ⟨hSLt, hSpec⟩ :=
     bao1xBoot0_verify_prehashed_sound env ow calWords ⟨by decide, hVrStack⟩
       hRun.stSigCall (Eq r5) spCal (spVal + 408#32) (spVal + 808#32) (spVal + 744#32)
       0x6000_b66a#32 stTotW (fun i => stTotW (calWords + i)) axW ayW azW atW hasherW pkB sigB
       payload P (fun _ _ => rfl) hNorm.2.2.1 (hSpSig.trans hSpEq) hA0 hA1 hA2 hNorm.2.2.2.1
-      (by decide) (by omega) hSpCalSram (by omega) (by omega) (by omega) (by omega)
+      (by decide) (by omega) hSpCalSram (by omega) (by omega) hVkDom (by omega) (by omega)
       (by omega) (by omega) hBX hBY hBZ hBT hAX hAY hAZ hAT hLayF hMem
-      hRun.nSig hRun.stSigRet (normalReturnSteps_to_firstReturnSteps hNorm) hFirstRet hChOw hRes0
+      hRun.nSig hRun.stSigRet (normalReturnSteps_to_firstReturnSteps hNorm)
+      (fun k st' hB hPc' hSp' hRds => hFirstRet k st' hB hPc' (hSp'.trans hSpEq.symm) hRds)
+      hChOw hRes0
   obtain ⟨hAV, _, _⟩ := edPointDecode_valid hDecA
   obtain ⟨R', hR'V, hEnc, hStraus⟩ := verifyRawRCalcSpec_implies_straus_bridge hPV hAV hPEqA hSLt
     hSpec
@@ -1336,9 +1352,13 @@ theorem bao1xBoot0_rfc8032_obligation3_verifyStrict {env : MmioEnv 32}
     (hFirstRet : ∀ k st',
       Boot0Steps env k hRun.stSigCall st' →
       st'.mach.pc = pc64 0x6000_b5c4#32 →
+      st'.mach.data.regs.get .sp = spVal →
+      (∃ pfx, st'.mmioLog = pfx ++ hRun.stSigCall.mmioLog ∧ CombohashOnlyReads pfx) →
       FirstReturnSteps env k 0x6000_b5c4#32 hRun.stSigCall st') :
     ∀ (msg : List UInt8),
       msg.length < 2 ^ 32 →
+      (128 ≤ msg.length - 64 →
+        (hRun.stSigCall.mach.data.regs.get .a1 + 64#32).toNat % 4 = 0) →
       ValidLeafCallFrame hRun.stSigCall 0x6000_b5c4#32 LEAF_STACK_BYTES →
       DisjointFromStack (hRun.stSigCall.mach.data.regs.get .sp) LEAF_STACK_BYTES
         (spVal + 408#32) 192 →
@@ -1362,7 +1382,7 @@ theorem bao1xBoot0_rfc8032_obligation3_verifyStrict {env : MmioEnv 32}
       hRun.stSigRet.mach.data.regs.get .a0 = 0#32 →
       ed25519VerifyStrictSpec (bv256ToLEBytes (bao1xBoot0Pubkeys hRun.k).pk)
         (bv512ToLEBytes hdr.signature) msg := by
-  intro msg hMsgLen hFrame _ hDMsg _ hNorm hA0 hA3 hVk hSig hMsgMem hA2 hCh hRes0
+  intro msg hMsgLen hRemAl hFrame _ hDMsg _ hNorm hA0 hA3 hVk hSig hMsgMem hA2 hCh hRes0
   rcases hFrame with ⟨hLay, hSram, hSpAlB, hSpLo, hSpHi, _⟩
   rw [hSpSig] at hSpAlB hSpLo hSpHi hDMsg
   have hSpAl : spVal.toNat % 4 = 0 := bv32_isAligned_w32_mod4 hSpAlB
@@ -1509,15 +1529,24 @@ theorem bao1xBoot0_rfc8032_obligation3_verifyStrict {env : MmioEnv 32}
       ((List.range 32).map sigB ++ (List.range 32).map pkB ++ msg) := by
     rw [hPkEq, ← hTake32, hSigEq]
     exact combohashStrictConsistent_to_strictMmio hCh
+  have hVkDom : (spVal + 408#32).toNat + 192 ≤
+        (BOOT0_START + BitVec.ofNat 32 RODATA_ED25519PH_DOM_OFF).toNat ∨
+      (BOOT0_START + BitVec.ofNat 32 RODATA_ED25519PH_DOM_OFF).toNat + 32 ≤
+        (spVal + 408#32).toNat := by
+    have hDom : (BOOT0_START + BitVec.ofNat 32 RODATA_ED25519PH_DOM_OFF).toNat = 0x6001_4624 := by
+      decide
+    exact Or.inr (by omega)
   let ow : OuterWrapperContracts env := { hLive := hLive, verifyRaw := vr }
   obtain ⟨hSLt, _, _, hNSR, hNSP, hDecImp, hSpec⟩ :=
     bao1xBoot0_verify_strict_sound env ow calWords ⟨by decide, hVrStack⟩
       hRun.stSigCall (Eq r7) spCal (spVal + 408#32) msgPtr (spVal + 744#32) 0x6000_b5c4#32
       stTotW (fun i => stTotW (calWords + i)) axW ayW azW atW pkB sigB msg P
       hNorm.2.2.1 (hSpSig.trans hSpEq) hA0 rfl hA2 hA3 hNorm.2.2.2.1 (by decide)
-      (by omega) hSpCalSram (by omega) (by omega) hMsgLen hMsgNoWrap (by omega) (by omega)
-      hBX hBY hBZ hBT hAX hAY hAZ hAT hLayF hMsgF hMem
-      hRun.nSig hRun.stSigRet (normalReturnSteps_to_firstReturnSteps hNorm) hFirstRet hChOw hRes0
+      (by omega) hSpCalSram (by omega) (by omega) hVkDom hMsgLen hMsgNoWrap hRemAl
+      (by omega) (by omega) hBX hBY hBZ hBT hAX hAY hAZ hAT hLayF hMsgF hMem
+      hRun.nSig hRun.stSigRet (normalReturnSteps_to_firstReturnSteps hNorm)
+      (fun k st' hB hPc' hSp' hRds => hFirstRet k st' hB hPc' (hSp'.trans hSpEq.symm) hRds)
+      hChOw hRes0
   obtain ⟨hAV, _, _⟩ := edPointDecode_valid hDecA
   have hNSA : ¬ edIsSmallOrder A := fun h => hNSP ((edIsSmallOrder_of_equiv hPV hAV hPEqA).mpr h)
   obtain ⟨R', hR'V, hEnc, hStraus⟩ := verifyRawRCalcSpec_implies_straus_bridge hPV hAV hPEqA hSLt
@@ -1541,20 +1570,15 @@ theorem bao1xBoot0_rfc8032_obligation3_verifyStrict {env : MmioEnv 32}
     (by rw [hDrop32]; exact hSLt) hR'V (by rw [hTake32, hDrop32]; simpa using hStraus)
     (by rw [hTake32]; exact hEnc)
 
-/-- **GRAND FINALE BRIDGE — `SigCheckRunContract env rfc8032Ed25519phOracle hRun` Parameterized
-ONLY over Trace-Scoped `VerifyRawContract` (`bao1xBoot0_sigCheckRunContract_rfc8032_of_verifyRaw`,
-`<= std3`):**
-Composes ALL verified Phase-2B machine-code proofs into `SigCheckRunContract` for
-`rfc8032Ed25519phOracle`:
-- **Obligation 1 (`PC_VERIFYING_KEY_NEW`):** ZERO assumptions (`bao1xBoot0_decompress_correct` +
-  `bao1xBoot0_pubkeys_valid_ed25519`),
-- **Obligation 2 (`PC_VERIFY_PREHASHED`):** ZERO-ASSUMPTION
-  `bao1xBoot0_internalSignature_tryFrom_correct` + `bao1xBoot0_sha512_finalize_framed` +
-  `bao1xBoot0_verify_prehashed_sound` + `vr : VerifyRawContract env`,
-- **Obligation 3 (`PC_VERIFY_STRICT`):** ZERO-ASSUMPTION
-  `bao1xBoot0_internalSignature_tryFrom_correct` + `bao1xBoot0_verify_strict_sound` (with
-  zero-assumption `decompress`, `is_small_order`, `memcmp`, and read-only `MsgPreservingFrame`) +
-  `vr : VerifyRawContract env`. -/
+/-- **RFC 8032 `SigCheckRunContract` Bridge Parameterized over `VerifyRawContract`
+(`bao1xBoot0_sigCheckRunContract_rfc8032_of_verifyRaw`, `<= std3`):**
+Composes all Phase-2B machine-code proofs into `SigCheckRunContract env rfc8032Ed25519phOracle hRun`
+given `vr : VerifyRawContract env` (`vr.stackWords ≤ 3992`), `hLive : CombohashDoneLiveness env`,
+caller SRAM frame `InSramSpan spVal 1352`, strict-arm `hMsgNoWrap`, and the 3 multi-call-safe
+`mmioLog`/`sp`-scoped `FirstReturnSteps` premises (`hFromFirstRet`, `hPhFirstRet`, `hStFirstRet`,
+safe across `self_check 1/2` + `boot1` + `paranoid_recheck` because every `validate_image` call
+emits 10 OWC reads at `0x4004_0xxx`). *(Instantiated with ZERO cryptographic assumptions in
+`Boot0Ed25519Finale.bao1xBoot0_sigCheckRunContract_rfc8032_zeroAssump`!)* -/
 theorem bao1xBoot0_sigCheckRunContract_rfc8032_of_verifyRaw {env : MmioEnv 32}
     (vr : VerifyRawContract env) (hVrStack : vr.stackWords ≤ 3992)
     (hLive : CombohashDriver.CombohashDoneLiveness env)
@@ -1574,10 +1598,14 @@ theorem bao1xBoot0_sigCheckRunContract_rfc8032_of_verifyRaw {env : MmioEnv 32}
     (hPhFirstRet : hdr.aadLen = 0#32 → ∀ k st',
       Boot0Steps env k hRun.stSigCall st' →
       st'.mach.pc = pc64 0x6000_b66a#32 →
+      st'.mach.data.regs.get .sp = spVal →
+      (∃ pfx, st'.mmioLog = pfx ++ hRun.stSigCall.mmioLog ∧ CombohashOnlyReads pfx) →
       FirstReturnSteps env k 0x6000_b66a#32 hRun.stSigCall st')
     (hStFirstRet : hdr.aadLen ≠ 0#32 → ∀ k st',
       Boot0Steps env k hRun.stSigCall st' →
       st'.mach.pc = pc64 0x6000_b5c4#32 →
+      st'.mach.data.regs.get .sp = spVal →
+      (∃ pfx, st'.mmioLog = pfx ++ hRun.stSigCall.mmioLog ∧ CombohashOnlyReads pfx) →
       FirstReturnSteps env k 0x6000_b5c4#32 hRun.stSigCall st') :
     SigCheckRunContract env rfc8032Ed25519phOracle hRun := by
   have hOutSram : InSramSpan (spVal + 1040#32) 164 :=
@@ -1607,7 +1635,8 @@ theorem bao1xBoot0_sigCheckRunContract_rfc8032_of_verifyRaw {env : MmioEnv 32}
     exact ⟨hAadLe, aad, hALen, hAMem,
       bao1xBoot0_rfc8032_obligation3_verifyStrict vr hVrStack hLive hRun hSpSig
         (hMsgNoWrap hAadNz) (hStFirstRet hAadNz) (aad ++ sha256Digest (sha512 payload))
-        hMsgLenLt hFrame hDvk hDm hDs hNorm hA0 hA3 hVk hSig hMsg hMLen hCh hRes0⟩
+        hMsgLenLt (by intro h; rw [List.length_append, hShaLen] at h; omega)
+        hFrame hDvk hDm hDs hNorm hA0 hA3 hVk hSig hMsg hMLen hCh hRes0⟩
 
 end
 
