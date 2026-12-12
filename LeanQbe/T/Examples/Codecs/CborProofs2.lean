@@ -38,6 +38,7 @@ FrameCalc WP proofs (`<= std3`, `framecalc.check = true`) for:
 set_option autoImplicit false
 set_option linter.unusedVariables true
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Codecs
 

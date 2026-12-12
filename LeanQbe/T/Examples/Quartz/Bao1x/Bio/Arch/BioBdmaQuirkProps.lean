@@ -7,9 +7,13 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.FastWf
 import LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ImemRam
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Types
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBank
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Types
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PerCoreGlue
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.SharedAclkGlue
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PclkGlue
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaTypes
@@ -38,9 +42,13 @@ open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Elab
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ImemRam
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBank
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Types
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PerCoreGlue
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.SharedAclkGlue
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PclkGlue
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaTypes
@@ -406,6 +414,409 @@ theorem stepBioBdma_disable_filter_peri_ignored
     bioOutImemCmd o2 = bioOutImemCmd o1 :=
   stepBioBdmaOf_disable_filter_peri_ignored Axil.Adapter.qPicoAxilAdapter Axil.Crossbar.qCrossbar
     st inp
+
+/-! ## ATPG `cmatpg = 1` Regression Proofs (`P1-11`, `P1-12`, `P2-6`, `<= std3`) -/
+
+private theorem stepCoreSliceFn_core_resetn_cmatpg_override (inp : CoreSliceIn.qtype.interp)
+    (hTkA : qget(inp.tick_aclk) = 0#1)
+    (hRst0 : qget(inp.reset_n) = 0#1)
+    (hAtpg1 : qget(inp.cmatpg) = 1#1) :
+    (evalQFns stepCoreSliceFn inp).1 = qget(inp.coreSt) := by
+  dsimp only [evalQFns, stepCoreSliceFn]
+  rw [FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp,
+    FastWf.bindQFns_interp]
+  dsimp only [QFns.interp]
+  apply qPeel (fun res : CoreSliceOut.qtype.interp => res.1 = qget(inp.coreSt))
+  intro Q hQ
+  refine qSL fun _ => qLet fun cSt hCSt =>
+    qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qLet fun coreRstn hCRstn =>
+    qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSB fun _ => qSL fun _ => qSL fun _ => qLet fun pcOut _ =>
+    qLet fun coreTick hCTk => qLet fun cNext hCNext => qSL fun _ =>
+    qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSB fun _ => qSB fun _ => qBind fun out hOut => ?_
+  apply hQ
+  have hZ : ∀ x : BitVec 1, (0#1 &&& x) = 0#1 := by decide
+  have hO : ∀ x : BitVec 1, ((BitVec.ofBool (x == 0#1) &&& 0#1) ||| 1#1) = 1#1 := by decide
+  have hCTk0 : coreTick = 0#1 := by
+    have h : coreTick = (qget(inp.tick_aclk) &&& qget(pcOut.core_clk_en)) := hCTk
+    rw [h, hTkA]; exact hZ _
+  have hCRstn1 : coreRstn = 1#1 := by
+    have h : coreRstn =
+        ((BitVec.ofBool (qget(inp.a_restart) == 0#1) &&& qget(inp.reset_n)) |||
+          qget(inp.cmatpg)) := hCRstn
+    rw [h, hRst0, hAtpg1]; exact hO _
+  clear hCTk; subst hCTk0
+  clear hCRstn; subst hCRstn1
+  dsimp only [QEExpr.interp, QExpr.interp]
+  rw [hOut]
+  exact hCNext.trans hCSt
+
+private theorem stepCoresAndGlue4Fn_core_resetn_cmatpg_override (inp : CoresAndGlue4In.qtype.interp)
+    (hTkA : qget(inp.tick_aclk) = 0#1)
+    (hRst0 : qget(inp.reset_n) = 0#1)
+    (hAtpg1 : qget(inp.cmatpg) = 1#1) :
+    (evalQFns stepCoresAndGlue4Fn inp).1 = qget(inp.cores) := by
+  dsimp only [evalQFns, stepCoresAndGlue4Fn]
+  rw [FastWf.bindQFns_interp]
+  dsimp only [QFns.interp]
+  apply qPeel (fun res : CoresAndGlue4Out.qtype.interp => res.1 = qget(inp.cores))
+  intro Q hQ
+  refine qBind fun s0 hS0 => qBind fun s1 hS1 => qBind fun s2 hS2 => qBind fun s3 hS3 =>
+    qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qBind fun out hOut => ?_
+  apply hQ
+  have mkOv : ∀ (j : Nat) (s : CoreSliceOut.qtype.interp)
+      (hS : s = (QEExpr.bind "anf_arg" (mkCoreSliceIn j (.var inp)) fun a =>
+        .ret (.call (stepCoreSliceFn QType.interp QType.interpFn).interp (.var a))).interp),
+      s.1 = qget(inp.cores).getD (QType.default PicoRv32State.qtype) (BitVec.ofNat 2 j).toNat := by
+    intro j s hS
+    rw [hS]; dsimp only [QEExpr.interp, QExpr.interp]; rw [mkCoreSliceIn_eq j inp]
+    exact stepCoreSliceFn_core_resetn_cmatpg_override _ hTkA hRst0 hAtpg1
+  have h0 := mkOv 0 s0 hS0
+  have h1 := mkOv 1 s1 hS1
+  have h2 := mkOv 2 s2 hS2
+  have h3 := mkOv 3 s3 hS3
+  dsimp only [QEExpr.interp, QExpr.interp]
+  rw [hOut]
+  change QVec.cons s0.1 (QVec.cons s1.1 (QVec.cons s2.1 (QVec.cons s3.1 .nil))) = qget(inp.cores)
+  rw [h0, h1, h2, h3]
+  exact qvec4_eta (QType.default PicoRv32State.qtype) qget(inp.cores)
+
+/-- **Top-Level ATPG `coreRstn` Override (`stepBioBdmaOf_core_resetn_cmatpg_override`, `<= std3`):**
+At `(tick_aclk = 0#1, reset_n = 0#1, cmatpg = 1#1)`, silicon's per-core
+`CDN = (~a_restart & reset_n) | cmatpg = 1#1` masks async clear/preset on all four cores'
+`cpuregs.{gpio_mask, event_mask}`, preserving all `4 × 1,202` core flip-flops identically for
+arbitrary `a_restart` (closing Audit R99 `P1-11` & `P2-6`). -/
+theorem stepBioBdmaOf_core_resetn_cmatpg_override
+    (adapterMod : QSeqModule PicoAxilAdapterIn.qtype PicoAxilAdapterState.qtype
+      PicoAxilAdapterOut.qtype)
+    (crossbarMod : QSeqModule CrossbarIn.qtype CrossbarState.qtype CrossbarOut.qtype)
+    (st : BioBdmaState.qtype.interp)
+    (inp : BioBdmaIn.qtype.interp)
+    (hTkA : qget(inp.ticks.tick_aclk) = 0#1)
+    (hRst0 : qget(inp.func.reset_n) = 0#1)
+    (hAtpg1 : qget(inp.func.cmatpg) = 1#1) :
+    ((qBioBdmaOf adapterMod crossbarMod).stepFn st inp).1.1 = qget(st.cores) := by
+  dsimp only [QSeqModule.stepFn, qBioBdmaOf, mkSeq, bioBdmaStepFnOf]
+  repeat rw [FastWf.bindQFns_interp]
+  dsimp only [QFns.interp]
+  apply qPeel (fun res : (QType.pair BioBdmaState.qtype BioBdmaOut.qtype).interp =>
+    res.1.1 = qget(st.cores))
+  intro Q hQ
+  refine
+    qFst fun st_ hSt => qSnd fun inp_ hInp =>
+    qLet fun tks hTks => qLet fun f hF =>
+    qLet fun tkA hTkA' => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qLet fun rstN hRstN' => qSL fun _ =>
+    qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSB fun _ => qSB fun _ => qSB fun _ =>
+    qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSB fun _ => qSL fun _ => qSL fun _ =>
+    qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qBind fun coresOut hCoresOut =>
+    qSB fun _ => qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSB fun _ => qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSB fun _ => qSB fun _ => qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSB fun _ => qBind fun stNext hStNext => qSB fun _ => qSB fun _ => ?_
+  apply hQ
+  have hSt' : st_ = st := hSt; clear hSt; subst st_
+  have hInp' : inp_ = inp := hInp; clear hInp; subst inp_
+  have hTks' : tks = qget(inp.ticks) := hTks; clear hTks; subst tks
+  have hF' : f = qget(inp.func) := hF; clear hF; subst f
+  have hTkA0 : tkA = 0#1 := hTkA'.trans hTkA; clear hTkA'; subst tkA
+  have hRstN0 : rstN = 0#1 := hRstN'.trans hRst0; clear hRstN'; subst rstN
+  dsimp only [QEExpr.interp, QExpr.interp]
+  rw [hStNext]
+  generalize BioBdmaState.qtype.default = dSt
+  rcases dSt with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, ⟨⟩⟩
+  change coresOut.1 = qget(st.cores)
+  rw [hCoresOut]
+  apply qPeel (fun r : CoresAndGlue4Out.qtype.interp => r.1 = qget(st.cores))
+  intro Q' hQ'
+  refine qBind fun cIn hCIn => ?_
+  apply hQ'
+  have hCInF : qget(cIn.tick_aclk) = 0#1 ∧ qget(cIn.reset_n) = 0#1 ∧
+      qget(cIn.cmatpg) = 1#1 ∧ qget(cIn.cores) = qget(st.cores) := by
+    rw [hCIn]
+    generalize CoresAndGlue4In.qtype.default = d
+    rcases d with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+      _, _, _, _, _, _, ⟨⟩⟩
+    exact ⟨rfl, rfl, hAtpg1, rfl⟩
+  exact (stepCoresAndGlue4Fn_core_resetn_cmatpg_override cIn hCInF.1 hCInF.2.1 hCInF.2.2.1).trans
+    hCInF.2.2.2
+
+/-- **Concrete Top-Level ATPG `coreRstn` Override (`stepBioBdma_core_resetn_cmatpg_override`,
+`<= std3`).** -/
+theorem stepBioBdma_core_resetn_cmatpg_override
+    (st : BioBdmaState.qtype.interp)
+    (inp : BioBdmaIn.qtype.interp)
+    (hTkA : qget(inp.ticks.tick_aclk) = 0#1)
+    (hRst0 : qget(inp.func.reset_n) = 0#1)
+    (hAtpg1 : qget(inp.func.cmatpg) = 1#1) :
+    (qBioBdma.stepFn st inp).1.1 = qget(st.cores) :=
+  stepBioBdmaOf_core_resetn_cmatpg_override Axil.Adapter.qPicoAxilAdapter Axil.Crossbar.qCrossbar
+    st inp hTkA hRst0 hAtpg1
+
+abbrev bioOutRbifRamrdata (o : BioBdmaOut.qtype.interp) := qget(o.rbif_ramrdata)
+abbrev bioStImemWrappers (s : BioBdmaState.qtype.interp) := qget(s.imemWrappers)
+abbrev imemStUndftQ (s : ImemRamState.qtype.interp) := qget(s.undft_q)
+private abbrev csImemQ (r : CoreSliceOut.qtype.interp) := qget(r.imemOut.q)
+private abbrev csImemSt (r : CoreSliceOut.qtype.interp) := qget(r.imemSt)
+private abbrev csImemCmd' (r : CoreSliceOut.qtype.interp) := qget(r.imemOut.mem)
+private abbrev cagImemWrappers (r : CoresAndGlue4Out.qtype.interp) := qget(r.imemWrappers)
+private abbrev cagRbifRamrdata (r : CoresAndGlue4Out.qtype.interp) := qget(r.rbif_ramrdata)
+private abbrev cagImemCmd' (r : CoresAndGlue4Out.qtype.interp) := qget(r.imem_cmd)
+
+private theorem stepCoreSliceFn_cmatpg_imem_atpg_mux (inp : CoreSliceIn.qtype.interp)
+    (hAtpg1 : qget(inp.cmatpg) = 1#1) :
+    let res := evalQFns stepCoreSliceFn inp
+    let cmd := csImemCmd' res
+    csImemQ res = qget(inp.imemSt.undft_q) ∧
+    (qget(inp.tick_aclk_neg) = 1#1 →
+      imemStUndftQ (csImemSt res) =
+        BitVec.zeroExtend 32 (cmdCen cmd) ^^^ BitVec.zeroExtend 32 (cmdGwen cmd) ^^^
+        cmdWen cmd ^^^ BitVec.zeroExtend 32 (cmdA cmd) ^^^ cmdD cmd ^^^
+        BitVec.zeroExtend 32 qget(inp.rbif_ramtrm)) := by
+  dsimp only [evalQFns, stepCoreSliceFn]
+  rw [FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp,
+    FastWf.bindQFns_interp]
+  dsimp only [QFns.interp]
+  apply qPeel (fun res : CoreSliceOut.qtype.interp =>
+    let cmd := csImemCmd' res
+    csImemQ res = qget(inp.imemSt.undft_q) ∧
+    (qget(inp.tick_aclk_neg) = 1#1 →
+      imemStUndftQ (csImemSt res) =
+        BitVec.zeroExtend 32 (cmdCen cmd) ^^^ BitVec.zeroExtend 32 (cmdGwen cmd) ^^^
+        cmdWen cmd ^^^ BitVec.zeroExtend 32 (cmdA cmd) ^^^ cmdD cmd ^^^
+        BitVec.zeroExtend 32 qget(inp.rbif_ramtrm)))
+  intro Q hQ
+  refine qSL fun _ => qSL fun _ =>
+    qSL fun _ => qSL fun _ => qSL fun _ => qLet fun imemReadQ hReadQ => qSL fun _ =>
+    qSL fun _ =>
+    qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSL fun _ => qSL fun _ => qSL fun _ =>
+    qBind fun imemIn hImemIn => qLet fun imTup hImTup =>
+    qSL fun _ => qSnd fun imemOut hImOut => qLet fun obsCone hObs =>
+    qBind fun imemNext hImNext => qSB fun _ => qBind fun out hOut => ?_
+  apply hQ
+  have hRQ : imemReadQ = qget(inp.imemSt.undft_q) := by
+    have h : imemReadQ = (if qget(inp.cmatpg) != 0#1 then qget(inp.imemSt.undft_q) else _) := hReadQ
+    rw [h, hAtpg1]; rfl
+  have hImQ : qget(imemOut.q) = qget(imemIn.rb_q) := by rw [hImOut, hImTup]; rfl
+  have hInRbQ : qget(imemIn.rb_q) = imemReadQ := by rw [hImemIn]; rfl
+  dsimp only [QEExpr.interp, QExpr.interp]
+  rw [hOut]
+  refine ⟨?_, ?_⟩
+  · change qget(imemOut.q) = qget(inp.imemSt.undft_q)
+    rw [hImQ, hInRbQ, hRQ]
+  · intro hTkN1
+    change qget(imemNext.undft_q) = _
+    have hN : imemNext =
+        (if (qget(inp.cmatpg) &&& qget(inp.tick_aclk_neg)) != 0#1 then (obsCone, ()) else _) :=
+      hImNext
+    rw [hN, hAtpg1, hTkN1]
+    change obsCone = _
+    exact hObs
+
+private theorem stepCoresAndGlue4Fn_cmatpg_imem_atpg_mux (inp : CoresAndGlue4In.qtype.interp)
+    (j : Fin 4) (hAtpg1 : qget(inp.cmatpg) = 1#1) :
+    let res := evalQFns stepCoresAndGlue4Fn inp
+    let imJ := qget(inp.imemWrappers).getD (QType.default ImemRamState.qtype) j.val
+    let imJ' := (cagImemWrappers res).getD (QType.default ImemRamState.qtype) j.val
+    let cmd := (cagImemCmd' res).getD (QType.default Bioram1kx32Cmd.qtype) j.val
+    (cagRbifRamrdata res).getD 0#32 j.val = imemStUndftQ imJ ∧
+    (qget(inp.tick_aclk_neg) = 1#1 →
+      imemStUndftQ imJ' =
+        BitVec.zeroExtend 32 (cmdCen cmd) ^^^ BitVec.zeroExtend 32 (cmdGwen cmd) ^^^
+        cmdWen cmd ^^^ BitVec.zeroExtend 32 (cmdA cmd) ^^^ cmdD cmd ^^^
+        BitVec.zeroExtend 32 (qget(inp.rbif_ramtrm).getD 0#16 j.val)) := by
+  dsimp only [evalQFns, stepCoresAndGlue4Fn]
+  rw [FastWf.bindQFns_interp]
+  dsimp only [QFns.interp]
+  apply qPeel (fun res : CoresAndGlue4Out.qtype.interp =>
+    let imJ := qget(inp.imemWrappers).getD (QType.default ImemRamState.qtype) j.val
+    let imJ' := (cagImemWrappers res).getD (QType.default ImemRamState.qtype) j.val
+    let cmd := (cagImemCmd' res).getD (QType.default Bioram1kx32Cmd.qtype) j.val
+    (cagRbifRamrdata res).getD 0#32 j.val = imemStUndftQ imJ ∧
+    (qget(inp.tick_aclk_neg) = 1#1 →
+      imemStUndftQ imJ' =
+        BitVec.zeroExtend 32 (cmdCen cmd) ^^^ BitVec.zeroExtend 32 (cmdGwen cmd) ^^^
+        cmdWen cmd ^^^ BitVec.zeroExtend 32 (cmdA cmd) ^^^ cmdD cmd ^^^
+        BitVec.zeroExtend 32 (qget(inp.rbif_ramtrm).getD 0#16 j.val)))
+  intro Q hQ
+  refine qBind fun s0 hS0 => qBind fun s1 hS1 => qBind fun s2 hS2 => qBind fun s3 hS3 =>
+    qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qBind fun out hOut => ?_
+  apply hQ
+  have mkAtpg : ∀ (k : Nat) (s : CoreSliceOut.qtype.interp)
+      (hS : s = (QEExpr.bind "anf_arg" (mkCoreSliceIn k (.var inp)) fun a =>
+        .ret (.call (stepCoreSliceFn QType.interp QType.interpFn).interp (.var a))).interp),
+      let imK := qget(inp.imemWrappers).getD (QType.default ImemRamState.qtype)
+        (BitVec.ofNat 2 k).toNat
+      let cmd := csImemCmd' s
+      csImemQ s = imemStUndftQ imK ∧
+      (qget(inp.tick_aclk_neg) = 1#1 →
+        imemStUndftQ (csImemSt s) =
+          BitVec.zeroExtend 32 (cmdCen cmd) ^^^ BitVec.zeroExtend 32 (cmdGwen cmd) ^^^
+          cmdWen cmd ^^^ BitVec.zeroExtend 32 (cmdA cmd) ^^^ cmdD cmd ^^^
+          BitVec.zeroExtend 32 (qget(inp.rbif_ramtrm).getD 0#16 (BitVec.ofNat 2 k).toNat)) := by
+    intro k s hS
+    rw [hS]; dsimp only [QEExpr.interp, QExpr.interp]; rw [mkCoreSliceIn_eq k inp]
+    exact stepCoreSliceFn_cmatpg_imem_atpg_mux _ hAtpg1
+  dsimp only [QEExpr.interp, QExpr.interp]
+  rw [hOut]
+  generalize CoresAndGlue4Out.qtype.default = d
+  rcases d with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+    _, _, _, _, _, _, _, _, _, _, ⟨⟩⟩
+  change let imJ := qget(inp.imemWrappers).getD (QType.default ImemRamState.qtype) j.val
+    let imJ' := (QVec.cons (csImemSt s0) (QVec.cons (csImemSt s1)
+      (QVec.cons (csImemSt s2) (QVec.cons (csImemSt s3) .nil)))).getD
+        (QType.default ImemRamState.qtype) j.val
+    let cmd := (QVec.cons (csImemCmd' s0) (QVec.cons (csImemCmd' s1)
+      (QVec.cons (csImemCmd' s2) (QVec.cons (csImemCmd' s3) .nil)))).getD
+        (QType.default Bioram1kx32Cmd.qtype) j.val
+    (QVec.cons (csImemQ s0) (QVec.cons (csImemQ s1)
+      (QVec.cons (csImemQ s2) (QVec.cons (csImemQ s3) .nil)))).getD 0#32 j.val =
+      imemStUndftQ imJ ∧
+    (qget(inp.tick_aclk_neg) = 1#1 →
+      imemStUndftQ imJ' =
+        BitVec.zeroExtend 32 (cmdCen cmd) ^^^ BitVec.zeroExtend 32 (cmdGwen cmd) ^^^
+        cmdWen cmd ^^^ BitVec.zeroExtend 32 (cmdA cmd) ^^^ cmdD cmd ^^^
+        BitVec.zeroExtend 32 (qget(inp.rbif_ramtrm).getD 0#16 j.val))
+  match j with
+  | ⟨0, _⟩ => exact mkAtpg 0 s0 hS0
+  | ⟨1, _⟩ => exact mkAtpg 1 s1 hS1
+  | ⟨2, _⟩ => exact mkAtpg 2 s2 hS2
+  | ⟨3, _⟩ => exact mkAtpg 3 s3 hS3
+
+/-- **Top-Level ATPG `imem/icg` & `rbspmux` Muxing (`stepBioBdmaOf_cmatpg_imem_atpg_mux`,
+`<= std3`):** When `cmatpg = 1#1`, silicon's `rbspmux` switches `rbif_ramrdata[j]` to
+`imemWrappers[j].undft_q`, and on every `tick_aclk_neg = 1#1` `imem/icg` (`TE = cmatpg`) forces
+`imemWrappers'[j].undft_q` to capture `obsCone` unconditionally (even when `ce_n = 1#1`, closing
+Audit R99 `P1-12`). -/
+theorem stepBioBdmaOf_cmatpg_imem_atpg_mux
+    (adapterMod : QSeqModule PicoAxilAdapterIn.qtype PicoAxilAdapterState.qtype
+      PicoAxilAdapterOut.qtype)
+    (crossbarMod : QSeqModule CrossbarIn.qtype CrossbarState.qtype CrossbarOut.qtype)
+    (st : BioBdmaState.qtype.interp)
+    (inp : BioBdmaIn.qtype.interp)
+    (j : Fin 4)
+    (hAtpg1 : qget(inp.func.cmatpg) = 1#1) :
+    let res := (qBioBdmaOf adapterMod crossbarMod).stepFn st inp
+    let imJ := qget(st.imemWrappers).getD (QType.default ImemRamState.qtype) j.val
+    let imJ' := (bioStImemWrappers res.1).getD (QType.default ImemRamState.qtype) j.val
+    let cmd := (bioOutImemCmd res.2).getD (QType.default Bioram1kx32Cmd.qtype) j.val
+    (bioOutRbifRamrdata res.2).getD 0#32 j.val = imemStUndftQ imJ ∧
+    (qget(inp.ticks.tick_aclk_neg) = 1#1 →
+      imemStUndftQ imJ' =
+        BitVec.zeroExtend 32 (cmdCen cmd) ^^^ BitVec.zeroExtend 32 (cmdGwen cmd) ^^^
+        cmdWen cmd ^^^ BitVec.zeroExtend 32 (cmdA cmd) ^^^ cmdD cmd ^^^
+        BitVec.zeroExtend 32 (qget(inp.func.rbif_ramtrm).getD 0#16 j.val)) := by
+  dsimp only [QSeqModule.stepFn, qBioBdmaOf, mkSeq, bioBdmaStepFnOf]
+  repeat rw [FastWf.bindQFns_interp]
+  dsimp only [QFns.interp]
+  apply qPeel (fun res : (QType.pair BioBdmaState.qtype BioBdmaOut.qtype).interp =>
+    let imJ := qget(st.imemWrappers).getD (QType.default ImemRamState.qtype) j.val
+    let imJ' := (bioStImemWrappers res.1).getD (QType.default ImemRamState.qtype) j.val
+    let cmd := (bioOutImemCmd res.2).getD (QType.default Bioram1kx32Cmd.qtype) j.val
+    (bioOutRbifRamrdata res.2).getD 0#32 j.val = imemStUndftQ imJ ∧
+    (qget(inp.ticks.tick_aclk_neg) = 1#1 →
+      imemStUndftQ imJ' =
+        BitVec.zeroExtend 32 (cmdCen cmd) ^^^ BitVec.zeroExtend 32 (cmdGwen cmd) ^^^
+        cmdWen cmd ^^^ BitVec.zeroExtend 32 (cmdA cmd) ^^^ cmdD cmd ^^^
+        BitVec.zeroExtend 32 (qget(inp.func.rbif_ramtrm).getD 0#16 j.val)))
+  intro Q hQ
+  refine
+    qFst fun st_ hSt => qSnd fun inp_ hInp =>
+    qLet fun tks hTks => qLet fun f hF =>
+    qSL fun _ => qSL fun _ => qSL fun _ => qLet fun tkAN hTkAN =>
+    qSL fun _ => qSL fun _ =>
+    qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSB fun _ => qSB fun _ => qSB fun _ =>
+    qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSB fun _ => qSL fun _ => qSL fun _ =>
+    qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qBind fun coresOut hCoresOut =>
+    qSB fun _ => qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSB fun _ => qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSB fun _ => qSB fun _ => qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSB fun _ => qBind fun stNext hStNext => qSB fun _ => qBind fun out hOut => ?_
+  apply hQ
+  have hSt' : st_ = st := hSt; clear hSt; subst st_
+  have hInp' : inp_ = inp := hInp; clear hInp; subst inp_
+  have hTks' : tks = qget(inp.ticks) := hTks; clear hTks; subst tks
+  have hF' : f = qget(inp.func) := hF; clear hF; subst f
+  have hTkAN' : tkAN = qget(inp.ticks.tick_aclk_neg) := hTkAN; clear hTkAN; subst tkAN
+  dsimp only [QEExpr.interp, QExpr.interp]
+  rw [hStNext, hOut]
+  generalize BioBdmaState.qtype.default = dSt
+  rcases dSt with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, ⟨⟩⟩
+  generalize BioBdmaOut.qtype.default = dOut
+  rcases dOut with ⟨_, _, _, _, _, _, _, _, _, _, _, _, ⟨⟩⟩
+  change let imJ := qget(st.imemWrappers).getD (QType.default ImemRamState.qtype) j.val
+    let imJ' := (cagImemWrappers coresOut).getD (QType.default ImemRamState.qtype) j.val
+    let cmd := (cagImemCmd' coresOut).getD (QType.default Bioram1kx32Cmd.qtype) j.val
+    (cagRbifRamrdata coresOut).getD 0#32 j.val = imemStUndftQ imJ ∧
+    (qget(inp.ticks.tick_aclk_neg) = 1#1 →
+      imemStUndftQ imJ' =
+        BitVec.zeroExtend 32 (cmdCen cmd) ^^^ BitVec.zeroExtend 32 (cmdGwen cmd) ^^^
+        cmdWen cmd ^^^ BitVec.zeroExtend 32 (cmdA cmd) ^^^ cmdD cmd ^^^
+        BitVec.zeroExtend 32 (qget(inp.func.rbif_ramtrm).getD 0#16 j.val))
+  rw [hCoresOut]
+  apply qPeel (fun r : CoresAndGlue4Out.qtype.interp =>
+    let imJ := qget(st.imemWrappers).getD (QType.default ImemRamState.qtype) j.val
+    let imJ' := (cagImemWrappers r).getD (QType.default ImemRamState.qtype) j.val
+    let cmd := (cagImemCmd' r).getD (QType.default Bioram1kx32Cmd.qtype) j.val
+    (cagRbifRamrdata r).getD 0#32 j.val = imemStUndftQ imJ ∧
+    (qget(inp.ticks.tick_aclk_neg) = 1#1 →
+      imemStUndftQ imJ' =
+        BitVec.zeroExtend 32 (cmdCen cmd) ^^^ BitVec.zeroExtend 32 (cmdGwen cmd) ^^^
+        cmdWen cmd ^^^ BitVec.zeroExtend 32 (cmdA cmd) ^^^ cmdD cmd ^^^
+        BitVec.zeroExtend 32 (qget(inp.func.rbif_ramtrm).getD 0#16 j.val)))
+  intro Q' hQ'
+  refine qBind fun cIn hCIn => ?_
+  apply hQ'
+  have hCInF : qget(cIn.cmatpg) = 1#1 ∧
+      qget(cIn.tick_aclk_neg) = qget(inp.ticks.tick_aclk_neg) ∧
+      qget(cIn.rbif_ramtrm) = qget(inp.func.rbif_ramtrm) ∧
+      qget(cIn.imemWrappers) = qget(st.imemWrappers) := by
+    rw [hCIn]
+    generalize CoresAndGlue4In.qtype.default = d
+    rcases d with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+      _, _, _, _, _, _, ⟨⟩⟩
+    exact ⟨hAtpg1, rfl, rfl, rfl⟩
+  have hH := stepCoresAndGlue4Fn_cmatpg_imem_atpg_mux cIn j hCInF.1
+  rw [hCInF.2.1, hCInF.2.2.1, hCInF.2.2.2] at hH
+  exact hH
+
+/-- **Concrete Top-Level ATPG `imem/icg` & `rbspmux` Muxing (`stepBioBdma_cmatpg_imem_atpg_mux`,
+`<= std3`).** -/
+theorem stepBioBdma_cmatpg_imem_atpg_mux
+    (st : BioBdmaState.qtype.interp)
+    (inp : BioBdmaIn.qtype.interp)
+    (j : Fin 4)
+    (hAtpg1 : qget(inp.func.cmatpg) = 1#1) :
+    let res := qBioBdma.stepFn st inp
+    let imJ := qget(st.imemWrappers).getD (QType.default ImemRamState.qtype) j.val
+    let imJ' := (bioStImemWrappers res.1).getD (QType.default ImemRamState.qtype) j.val
+    let cmd := (bioOutImemCmd res.2).getD (QType.default Bioram1kx32Cmd.qtype) j.val
+    (bioOutRbifRamrdata res.2).getD 0#32 j.val = imemStUndftQ imJ ∧
+    (qget(inp.ticks.tick_aclk_neg) = 1#1 →
+      imemStUndftQ imJ' =
+        BitVec.zeroExtend 32 (cmdCen cmd) ^^^ BitVec.zeroExtend 32 (cmdGwen cmd) ^^^
+        cmdWen cmd ^^^ BitVec.zeroExtend 32 (cmdA cmd) ^^^ cmdD cmd ^^^
+        BitVec.zeroExtend 32 (qget(inp.func.rbif_ramtrm).getD 0#16 j.val)) :=
+  stepBioBdmaOf_cmatpg_imem_atpg_mux Axil.Adapter.qPicoAxilAdapter Axil.Crossbar.qCrossbar
+    st inp j hAtpg1
 
 end
 

@@ -289,14 +289,51 @@ theorem qCrossbar_bdma_isolation_trace (inputs : Nat → CrossbarIn)
   rw [qCrossbar_outAt_decomposes crossbarResetState inputs t]
   exact ⟨hRd.1, hRd.2.1, hWr.1, hWr.2.1⟩
 
-/-- **Combined All-Trace Unmapped-Address Isolation & DECERR Theorem (`<= std3`)**:
+/-- **Combined All-Trace Unmapped-Address Isolation & DECERR Theorem (under exact ECO #13
+non-backpressure, `<= std3`)**:
 If every valid read and write address presented to `/axil_demux` lies outside both mapped
 windows (`inAnyWindow addr = false`), then for EVERY cycle `t : Nat`:
 1. Neither `m0` (`peri_axil`) nor `m1` (`mem_axil`) EVER sees any valid `AR`, `AW`, or `W` beat.
 2. Every `B` write response returned to the slave carries `bresp = axilRespDecerr` (`2'b11`).
-3. Whenever `s.rready = 1` (preventing the silicon ECO #13 R-slice backpressure hazard), every
-   `R` read response returned to the slave carries `rresp = axilRespDecerr` (`2'b11`) and
-   `rdata = 0#32`. -/
+3. Whenever `rdNoEco13Backpressure` holds at every cycle (in particular whenever
+   `s_axil_rvalid_reg = 1 → s.rready = 1`, as maintained by `/prv_axil`), every `R` read response
+   returned to the slave carries `rresp = axilRespDecerr` (`2'b11`) and `rdata = 0#32`. -/
+theorem qCrossbar_unmapped_decerr_trace_safe (inputs : Nat → CrossbarIn)
+    (hUnmRd : ∀ k, (inputs k).s.ar.valid = 1#1 → inAnyWindow (inputs k).s.ar.addr = false)
+    (hUnmWr : ∀ k, (inputs k).s.aw.valid = 1#1 → inAnyWindow (inputs k).s.aw.addr = false)
+    (hNoEco : ∀ k,
+      let st := CrossbarState.ofQ
+        (qCrossbar.stateAt crossbarResetState.toQ (fun i => (inputs i).toQ) k)
+      rdNoEco13Backpressure st.rd.sReg (inputs k).s.rready)
+    (t : Nat) :
+    let out := CrossbarOut.ofQ
+      (qCrossbar.outAt crossbarResetState.toQ (fun i => (inputs i).toQ) t)
+    out.m0.ar.valid = 0#1 ∧ out.m1.ar.valid = 0#1 ∧
+    out.m0.aw.valid = 0#1 ∧ out.m0.w.valid = 0#1 ∧
+    out.m1.aw.valid = 0#1 ∧ out.m1.w.valid = 0#1 ∧
+    (out.s.b.valid = 1#1 → out.s.b.resp = axilRespDecerr) ∧
+    (out.s.r.valid = 1#1 → out.s.r.resp = axilRespDecerr ∧ out.s.r.data = 0#32) := by
+  have hNoEcoRd : ∀ k,
+      let st := CrossbarRdState.ofQ
+        (qCrossbarRd.stateAt crossbarRdResetState.toQ (fun i => (crossbarInToRd (inputs i)).toQ) k)
+      rdNoEco13Backpressure st.sReg (crossbarInToRd (inputs k)).s.rready := by
+    intro k
+    have hD := qCrossbar_stateAt_decomposes crossbarResetState inputs k
+    have hE := hNoEco k
+    dsimp only at hE ⊢
+    rw [hD] at hE
+    exact hE
+  have hRd := qCrossbarRd_unmapped_decerr_trace_safe (fun i => crossbarInToRd (inputs i))
+    hUnmRd hNoEcoRd t
+  have hWr := qCrossbarWr_unmapped_decerr_trace (fun i => crossbarInToWr (inputs i))
+    hUnmWr t
+  dsimp only
+  rw [qCrossbar_outAt_decomposes crossbarResetState inputs t]
+  exact ⟨hRd.1, hRd.2.1, hWr.1, hWr.2.1, hWr.2.2.1, hWr.2.2.2.1, hWr.2.2.2.2, hRd.2.2⟩
+
+/-- **Combined All-Trace Unmapped-Address Isolation & DECERR Theorem (`<= std3`)**:
+specialised to unconditional `s.rready = 1` (corollary of
+`qCrossbar_unmapped_decerr_trace_safe`). -/
 theorem qCrossbar_unmapped_decerr_trace (inputs : Nat → CrossbarIn)
     (hUnmRd : ∀ k, (inputs k).s.ar.valid = 1#1 → inAnyWindow (inputs k).s.ar.addr = false)
     (hUnmWr : ∀ k, (inputs k).s.aw.valid = 1#1 → inAnyWindow (inputs k).s.aw.addr = false)
@@ -308,14 +345,9 @@ theorem qCrossbar_unmapped_decerr_trace (inputs : Nat → CrossbarIn)
     out.m0.aw.valid = 0#1 ∧ out.m0.w.valid = 0#1 ∧
     out.m1.aw.valid = 0#1 ∧ out.m1.w.valid = 0#1 ∧
     (out.s.b.valid = 1#1 → out.s.b.resp = axilRespDecerr) ∧
-    (out.s.r.valid = 1#1 → out.s.r.resp = axilRespDecerr ∧ out.s.r.data = 0#32) := by
-  have hRd := qCrossbarRd_unmapped_decerr_trace (fun i => crossbarInToRd (inputs i))
-    hUnmRd hRReady t
-  have hWr := qCrossbarWr_unmapped_decerr_trace (fun i => crossbarInToWr (inputs i))
-    hUnmWr t
-  dsimp only
-  rw [qCrossbar_outAt_decomposes crossbarResetState inputs t]
-  exact ⟨hRd.1, hRd.2.1, hWr.1, hWr.2.1, hWr.2.2.1, hWr.2.2.2.1, hWr.2.2.2.2, hRd.2.2⟩
+    (out.s.r.valid = 1#1 → out.s.r.resp = axilRespDecerr ∧ out.s.r.data = 0#32) :=
+  qCrossbar_unmapped_decerr_trace_safe inputs hUnmRd hUnmWr
+    (fun k h => by have hr := hRReady k; rw [hr] at h; exact absurd h.2.2 (by decide)) t
 
 private theorem countHandshakes_congr (p q : Nat → Bool) (h : ∀ k, p k = q k) (n : Nat) :
     countHandshakes p n = countHandshakes q n := by
@@ -323,15 +355,20 @@ private theorem countHandshakes_congr (p q : Nat → Bool) (h : ∀ k, p k = q k
   | zero => rfl
   | succ k ih => simp only [countHandshakes, h k, ih]
 
-/-- **Combined All-Trace 1-Request-Yields-1-Response Conservation (`<= std3`)**:
+/-- **Combined All-Trace 1-Request-Yields-1-Response Conservation (under exact ECO #13
+non-backpressure, `<= std3`)**:
 Starting from `crossbarResetState`, over ANY AXI4-Lite-stable input sequence with `rst = 0` and
-`s.rready = 1` (preventing the silicon ECO #13 R-slice backpressure hazard), BOTH read and write
-channels preserve exact 1-to-1 request-response conservation and zero slave-FIFO overflow
-(`diff ≤ 17 < 32`) at EVERY cycle `t : Nat`. -/
-theorem qCrossbar_req_rsp_conservation_trace (inputs : Nat → CrossbarIn)
+`rdNoEco13Backpressure` (satisfied by `/prv_axil` `picorv32_axi_adapter` on every cycle,
+including idle and write cycles where `s.rready = 0`), BOTH read and write channels preserve
+exact 1-to-1 request-response conservation and zero slave-FIFO overflow (`diff ≤ 17 < 32`) at
+EVERY cycle `t : Nat`. -/
+theorem qCrossbar_req_rsp_conservation_trace_safe (inputs : Nat → CrossbarIn)
     (hNoRst : ∀ k, (inputs k).rst = 0#1)
     (hStable : axilCrossbarAddrStable crossbarResetState inputs)
-    (hRReady : ∀ k, (inputs k).s.rready = 1#1)
+    (hNoEco : ∀ k,
+      let st := CrossbarState.ofQ
+        (qCrossbar.stateAt crossbarResetState.toQ (fun i => (inputs i).toQ) k)
+      rdNoEco13Backpressure st.rd.sReg (inputs k).s.rready)
     (t : Nat) :
     let st (k : Nat) := CrossbarState.ofQ
       (qCrossbar.stateAt crossbarResetState.toQ (fun i => (inputs i).toQ) k)
@@ -355,8 +392,18 @@ theorem qCrossbar_req_rsp_conservation_trace (inputs : Nat → CrossbarIn)
     intro k hr hv hrdy
     have hD := qCrossbar_outAt_decomposes crossbarResetState inputs k
     exact hStable.2 k hr hv (by rw [hD]; exact hrdy)
-  have hRd := qCrossbarRd_req_rsp_conservation_trace (fun i => crossbarInToRd (inputs i))
-    hNoRst hRdStab hRReady t
+  have hNoEcoRd : ∀ k,
+      let st := CrossbarRdState.ofQ
+        (qCrossbarRd.stateAt crossbarRdResetState.toQ (fun i => (crossbarInToRd (inputs i)).toQ) k)
+      rdNoEco13Backpressure st.sReg (crossbarInToRd (inputs k)).s.rready := by
+    intro k
+    have hD := qCrossbar_stateAt_decomposes crossbarResetState inputs k
+    have hE := hNoEco k
+    dsimp only at hE ⊢
+    rw [hD] at hE
+    exact hE
+  have hRd := qCrossbarRd_req_rsp_conservation_trace_safe (fun i => crossbarInToRd (inputs i))
+    hNoRst hRdStab hNoEcoRd t
   have hWr := qCrossbarWr_req_rsp_conservation_trace (fun i => crossbarInToWr (inputs i))
     hNoRst hWrStab t
   dsimp only at hRd hWr ⊢
@@ -401,6 +448,31 @@ theorem qCrossbar_req_rsp_conservation_trace (inputs : Nat → CrossbarIn)
     (fun k => by rw [hOutEq k]; rfl) t
   rw [hStT, hCntAr, hCntR, hCntAw, hCntB]
   exact ⟨hRd.1, hWr.1, hRd.2, hWr.2⟩
+
+/-- **Combined All-Trace 1-Request-Yields-1-Response Conservation (`<= std3`)**:
+specialised to unconditional `s.rready = 1` (corollary of
+`qCrossbar_req_rsp_conservation_trace_safe`). -/
+theorem qCrossbar_req_rsp_conservation_trace (inputs : Nat → CrossbarIn)
+    (hNoRst : ∀ k, (inputs k).rst = 0#1)
+    (hStable : axilCrossbarAddrStable crossbarResetState inputs)
+    (hRReady : ∀ k, (inputs k).s.rready = 1#1)
+    (t : Nat) :
+    let st (k : Nat) := CrossbarState.ofQ
+      (qCrossbar.stateAt crossbarResetState.toQ (fun i => (inputs i).toQ) k)
+    let out (k : Nat) := CrossbarOut.ofQ
+      (qCrossbar.outAt crossbarResetState.toQ (fun i => (inputs i).toQ) k)
+    ((st t).rd.sFifo.fifo_wr_ptr_reg - (st t).rd.sFifo.fifo_rd_ptr_reg).toNat ≤ 17 ∧
+    ((st t).wr.sFifo.fifo_wr_ptr_reg - (st t).wr.sFifo.fifo_rd_ptr_reg).toNat ≤ 17 ∧
+    countHandshakes (fun k => (inputs k).s.ar.valid == 1#1 && (out k).s.arready == 1#1) t +
+      preAcceptedRd (st t).rd.sAddr =
+      sFifoCount (st t).rd.sFifo + sRegRdCount (st t).rd.sReg +
+      countHandshakes (fun k => (out k).s.r.valid == 1#1 && (inputs k).s.rready == 1#1) t ∧
+    countHandshakes (fun k => (inputs k).s.aw.valid == 1#1 && (out k).s.awready == 1#1) t +
+      preAcceptedWr (st t).wr.sAddr =
+      sFifoCount (st t).wr.sFifo + sRegWrCount (st t).wr.sReg +
+      countHandshakes (fun k => (out k).s.b.valid == 1#1 && (inputs k).s.bready == 1#1) t :=
+  qCrossbar_req_rsp_conservation_trace_safe inputs hNoRst hStable
+    (fun k h => by have hr := hRReady k; rw [hr] at h; exact absurd h.2.2 (by decide)) t
 
 end
 

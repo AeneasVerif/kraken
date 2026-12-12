@@ -25,6 +25,7 @@ encode/decode round-trip WP theorem (`<= std3`).
 set_option autoImplicit false
 set_option linter.unusedVariables true
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Codecs
 
@@ -33,9 +34,10 @@ open LeanQbe.T.FC
 
 @[expose] public section
 
-/-- Canonical specification table for all 28 C0 functions in `cborModule`. -/
+/-- Canonical specification table for all 26 C0 functions in `cborModule`. -/
 def cborTable : List SpecEntry :=
-  [ SpecEntry.ofFn cbor_head_len cborHeadLenSpec true
+  [ SpecEntry.ofFn cbor_utf8_range cborUtf8RangeSpec true
+  , SpecEntry.ofFn cbor_head_len cborHeadLenSpec true
   , SpecEntry.ofFn cbor_head_arg_ok cborHeadArgOkSpec true
   , SpecEntry.ofFn cbor_ext_len cborExtLenSpec true
   , SpecEntry.ofFn cbor_ext_min cborExtMinSpec true
@@ -43,9 +45,6 @@ def cborTable : List SpecEntry :=
   , SpecEntry.ofFn cbor_read_be cborReadBeSpec true
   , SpecEntry.ofFn cbor_copy_range cborCopyRangeSpec true
   , SpecEntry.ofFn cbor_decode_head cborDecodeHeadSpec true
-  , SpecEntry.ofFn cbor_utf8_step cborUtf8StepSpec true
-  , SpecEntry.ofFn cbor_utf8_range cborUtf8RangeSpec true
-  , SpecEntry.ofFn cbor_utf8_ok cborUtf8OkSpec true
   , SpecEntry.ofFn cbor_encode_bytes cborEncodeBytesSpec true
   , SpecEntry.ofFn cbor_is_bytes_mt cborIsBytesMtSpec true
   , SpecEntry.ofFn cbor_bytes_copy cborBytesCopySpec true
@@ -90,14 +89,12 @@ private theorem cbor_sat_row {Γ : Env} (hΓ : Γ.Sat cborTable) (fn : Fn) {S : 
 private theorem cborTable_impl (Γ : Env) (hΓ : Γ.Sat cborTable) :
     TableImpl Γ cborModule.fns cborTable :=
   let r := @cbor_sat_row Γ hΓ
-  ⟨SpecEntry.Impl.of (cborHeadLen_wp Γ), SpecEntry.Impl.of (cborHeadArgOk_wp Γ),
+  ⟨SpecEntry.Impl.of (utf8Range_wp Γ),
+   SpecEntry.Impl.of (cborHeadLen_wp Γ), SpecEntry.Impl.of (cborHeadArgOk_wp Γ),
    SpecEntry.Impl.of (cborExtLen_wp Γ), SpecEntry.Impl.of (cborExtMin_wp Γ),
    SpecEntry.Impl.of (cborEncodeHead_wp Γ (r cbor_head_arg_ok) (r cbor_head_len)),
    SpecEntry.Impl.of (cborReadBe_wp Γ), SpecEntry.Impl.of (cborCopyRange_wp Γ),
    SpecEntry.Impl.of (cborDecodeHead_wp Γ (r cbor_ext_len) (r cbor_ext_min) (r cbor_read_be)),
-   SpecEntry.Impl.of (cborUtf8Step_wp Γ),
-   SpecEntry.Impl.of (cborUtf8Range_wp Γ (r cbor_utf8_step)),
-   SpecEntry.Impl.of (cborUtf8Ok_wp Γ (r cbor_utf8_range)),
    SpecEntry.Impl.of (cborEncodeBytes_wp Γ (r cbor_utf8_range)
      (r cbor_head_len) (r cbor_encode_head) (r cbor_copy_range)),
    SpecEntry.Impl.of (cborIsBytesMt_wp Γ),

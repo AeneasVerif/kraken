@@ -11,7 +11,6 @@ import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Driver
 import LeanQbe.T.Examples.Arisca.Proofs.Parse.Basic
 import LeanQbe.T.Logic.SlabChain
-import LeanQbe.T.Logic.SlabLayout
 
 /-!
 # ARiSCA Dynamic Arena Geometry & Allocator Lemmas (`Arisca.Proofs.Driver.D2Geom`)

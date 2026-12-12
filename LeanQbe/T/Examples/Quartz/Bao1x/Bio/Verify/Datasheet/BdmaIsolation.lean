@@ -816,66 +816,8 @@ private theorem qCrossbarWr_single_outstanding_immune_realizable (inputs : Nat �
     (t : Nat) :
     let st := CrossbarWrState.ofQ
       (qCrossbarWr.stateAt crossbarWrResetState.toQ (fun i => (inputs i).toQ) t)
-    wrActiveTxn st ≤ 1 ∧ wrDecerrMasterQuiet st (inputs t) ∧ wrWReadySafe st := by
-  let stAt (k : Nat) := CrossbarWrState.ofQ
-    (qCrossbarWr.stateAt crossbarWrResetState.toQ (fun i => (inputs i).toQ) k)
-  let masked (k : Nat) : CrossbarWrIn :=
-    if (stAt k).sAddr.s_axil_aready_reg = 1#1 then
-      { inputs k with s := { (inputs k).s with aw := { (inputs k).s.aw with valid := 0#1 } } }
-    else inputs k
-  have hSameSt : ∀ k,
-      qCrossbarWr.stateAt crossbarWrResetState.toQ (fun i => (masked i).toQ) k =
-      qCrossbarWr.stateAt crossbarWrResetState.toQ (fun i => (inputs i).toQ) k := by
-    intro k
-    induction k with
-    | zero => rfl
-    | succ m ih =>
-      simp only [QSeqModule.stateAt, ih]
-      have hToQ : (stAt m).toQ =
-          qCrossbarWr.stateAt crossbarWrResetState.toQ (fun i => (inputs i).toQ) m :=
-        CrossbarWrState.toQ_ofQ _
-      rw [← hToQ]
-      dsimp only [masked]
-      split
-      · rename_i hAr1
-        let mIn : CrossbarWrIn :=
-          { inputs m with s := { (inputs m).s with aw := { (inputs m).s.aw with valid := 0#1 } } }
-        have h1 := congrArg Prod.fst (qCrossbarWr_step_eq (stAt m) mIn)
-        have h2 := congrArg Prod.fst (qCrossbarWr_step_eq (stAt m) (inputs m))
-        dsimp only at h1 h2
-        have hSpec : (crossbarWrStepSpec (stAt m) mIn).1 =
-            (crossbarWrStepSpec (stAt m) (inputs m)).1 := by
-          dsimp only [crossbarWrStepSpec, crossbarWrMasterSpec, crossbarAddrWrSpec, mIn]
-          rw [hNoRst m, hAr1]; simp
-        have hEq : CrossbarWrState.ofQ (qCrossbarWr.stepFn (stAt m).toQ mIn.toQ).1 =
-            CrossbarWrState.ofQ (qCrossbarWr.stepFn (stAt m).toQ (inputs m).toQ).1 := by
-          rw [h1, h2, hSpec]
-        exact (CrossbarWrState.toQ_ofQ _).symm.trans ((congrArg CrossbarWrState.toQ hEq).trans
-          (CrossbarWrState.toQ_ofQ _))
-      · rfl
-  have hM := qCrossbarWr_single_outstanding_immune masked
-    (fun k => by dsimp only [masked]; split <;> exact hNoRst k)
-    (fun k hB hS0 => by
-      dsimp only [masked] at hB hS0 ⊢
-      rw [hSameSt k] at hB hS0
-      split
-      · rfl
-      · rename_i hNe1
-        have hAr0 : (stAt k).sAddr.s_axil_aready_reg = 0#1 := by
-          have hc : ∀ b : BitVec 1, b = 0#1 ∨ b = 1#1 := by decide
-          rcases hc (stAt k).sAddr.s_axil_aready_reg with h | h
-          · exact h
-          · exact absurd h hNe1
-        exact hSingle k hB hS0 hAr0)
-    (fun k hEq => by rw [hSameSt k] at hEq; dsimp only [masked]; split <;> exact hNoUnsol0 k hEq)
-    (fun k hEq => by rw [hSameSt k] at hEq; dsimp only [masked]; split <;> exact hNoUnsol1 k hEq) t
-  dsimp only at hM ⊢
-  rw [hSameSt t] at hM
-  refine ⟨hM.1, ?_, hM.2.2⟩
-  intro hv hd
-  have hDQ := hM.2.1 hv hd
-  dsimp only [masked] at hDQ
-  split at hDQ <;> exact hDQ
+    wrActiveTxn st ≤ 1 ∧ wrDecerrMasterQuiet st (inputs t) ∧ wrWReadySafe st :=
+  qCrossbarWr_single_outstanding_immune inputs hNoRst hSingle hNoUnsol0 hNoUnsol1 t
 
 /-- **End-to-End 1:1 Request-Response, Master-FIFO, `W`-Channel, Erratum Immunity & CDC
 Conservation on `bdmaSysStateAt` (`<= std3`):**

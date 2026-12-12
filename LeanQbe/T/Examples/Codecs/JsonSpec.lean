@@ -30,10 +30,6 @@ def jsonKindStr : Nat := 4
 def jsonKindArr : Nat := 5
 def jsonKindObj : Nat := 6
 
-/-- Extract byte slice `bs[lo .. hi)`. -/
-def jsonSliceRange (bs : List UInt8) (lo hi : Nat) : List UInt8 :=
-  (bs.drop lo).take (hi - lo)
-
 /-- RFC 8259 §2 insignificant JSON whitespace: SP, HTAB, LF, CR (`0x20, 0x09, 0x0A, 0x0D`). -/
 def isJsonWs (b : UInt8) : Bool :=
   b == 0x20 || b == 0x09 || b == 0x0a || b == 0x0d
@@ -168,7 +164,7 @@ def jsonScanStringAt (bs : List UInt8) (pos : Nat) : Option Nat :=
 
 /-- Match literal ASCII byte sequence `pat` at `pos`. -/
 def jsonMatchLit (bs pat : List UInt8) (pos : Nat) : Bool :=
-  pos + pat.length ≤ bs.length && jsonSliceRange bs pos (pos + pat.length) == pat
+  pos + pat.length ≤ bs.length && sliceRange bs pos (pos + pat.length) == pat
 
 /-- Parser state for bounded iterative RFC 8259 JSON scanner/validator. -/
 structure JsonScanSt where
