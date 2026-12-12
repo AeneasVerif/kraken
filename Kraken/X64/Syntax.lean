@@ -319,6 +319,9 @@ inductive AvxOperation (w : AvxWidth)
   | vpunpckl (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vpunpckh (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vperm2i128 (_ : AvxDst .W256) (src1 src2 : AvxRegOrMem .W256) (imm : ConstExpr)
+  -- AVX-512F 64-bit element bitwise operations (without write-masking)
+  | vpandq (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vpxorq (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 inductive Instr

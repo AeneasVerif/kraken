@@ -264,3 +264,62 @@ private def at0x1008 {w} : AvxRegOrMem w := .mem { base := none, idx := none, di
 #guard match runAvx (w := .W128) (.vpunpckl .W8 (.avx (.xmm .mm0)) (.avx (.xmm .mm1)) at0x1008) with
   | .require_read_access .. => true
   | _ => false
+
+/-! `vpandq` and `vpxorq` operate bitwise at 512 bits, zero upper bits at narrower widths, and
+    allow unaligned 512-bit memory reads. -/
+
+private def runAvxState {w} (st : MachineData) (op : AvxOperation w) : Option MachineData :=
+  let : Labels := ⟨fun _ => none⟩
+  let : AddressSize := ⟨.W64⟩
+  match op.interp ⟨0, 1⟩ st (fun s => .done ⟨s, 1⟩) with
+  | .done ⟨s', _⟩ => some s'
+  | _ => none
+
+private def bitA : BitVec 512 :=
+  BitVec.ofLanes 512 64 fun i => BitVec.ofNat 64 (0xf0f0f0f0_00000000 + i * 0x1111)
+
+private def bitB : BitVec 512 :=
+  BitVec.ofLanes 512 64 fun i => BitVec.ofNat 64 (0x0ff0ff00_ffffffff - i)
+
+private def bitState : MachineData :=
+  { zmms := (({} : RegZmms).set (.zmm .mm0) bitA).set (.zmm .mm1) bitB
+      |>.set (.zmm .mm2) (BitVec.allOnes 512) }
+
+#guard (runAvxState bitState (w := .W512)
+    (.vpandq (.avx (.zmm .mm2)) (.avx (.zmm .mm0)) (.avx (.zmm .mm1)))).map
+    (·.zmms.get (.zmm .mm2)) == some (bitA &&& bitB)
+
+#guard (runAvxState bitState (w := .W512)
+    (.vpxorq (.avx (.zmm .mm2)) (.avx (.zmm .mm0)) (.avx (.zmm .mm1)))).map
+    (·.zmms.get (.zmm .mm2)) == some (bitA ^^^ bitB)
+
+#guard (runAvxState bitState (w := .W256)
+    (.vpandq (.avx (.ymm .mm2)) (.avx (.ymm .mm0)) (.avx (.ymm .mm1)))).map
+    (·.zmms.get (.zmm .mm2)) == some (((bitA.take 256) &&& (bitB.take 256)).zeroExtend 512)
+
+#guard (runAvxState bitState (w := .W128)
+    (.vpandq (.avx (.xmm .mm2)) (.avx (.xmm .mm0)) (.avx (.xmm .mm1)))).map
+    (·.zmms.get (.zmm .mm2)) == some (((bitA.take 128) &&& (bitB.take 128)).zeroExtend 512)
+
+#guard (runAvxState bitState (w := .W256)
+    (.vpxorq (.avx (.ymm .mm2)) (.avx (.ymm .mm0)) (.avx (.ymm .mm1)))).map
+    (·.zmms.get (.zmm .mm2)) == some (((bitA.take 256) ^^^ (bitB.take 256)).zeroExtend 512)
+
+#guard (runAvxState bitState (w := .W128)
+    (.vpxorq (.avx (.xmm .mm2)) (.avx (.xmm .mm0)) (.avx (.xmm .mm1)))).map
+    (·.zmms.get (.zmm .mm2)) == some (((bitA.take 128) ^^^ (bitB.take 128)).zeroExtend 512)
+
+private def s128 : MachineData := { dmem := (List.replicate 128 0).At 0x1000 }
+
+private def runAvx128 {w} (op : AvxOperation w) : Effects :=
+  let : Labels := ⟨fun _ => none⟩
+  let : AddressSize := ⟨.W64⟩
+  op.interp ⟨0, 1⟩ s128 (fun s => .done ⟨s, 1⟩)
+
+#guard accessChecks (runAvx128 (w := .W512)
+    (.vpandq (.avx (.zmm .mm2)) (.avx (.zmm .mm0)) at0x1010)) ==
+  some ([(0x1010, 0x1050)], [])
+
+#guard accessChecks (runAvx128 (w := .W512)
+    (.vpxorq (.avx (.zmm .mm2)) (.avx (.zmm .mm0)) at0x1010)) ==
+  some ([(0x1010, 0x1050)], [])

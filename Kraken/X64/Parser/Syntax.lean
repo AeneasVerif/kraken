@@ -447,6 +447,10 @@ syntax &"vpandn" : x64_avx3_op
 syntax &"vpor" : x64_avx3_op
 /-- Bitwise XOR. -/
 syntax &"vpxor" : x64_avx3_op
+/-- Bitwise AND of packed quadwords (AVX-512). -/
+syntax &"vpandq" : x64_avx3_op
+/-- Bitwise XOR of packed quadwords (AVX-512). -/
+syntax &"vpxorq" : x64_avx3_op
 
 /-- AVX 3-operand vector instruction mnemonics taking an 8-bit immediate (`$imm, src2, src1, dst`). -/
 declare_syntax_cat x64_avx3_imm_op (behavior := both)

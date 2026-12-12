@@ -1374,4 +1374,30 @@ info: ⸨prog|
 
 end unpack
 
+section avx512_bitwise_q
+
+#guard ⸨instr| vpandq %zmm1, %zmm2, %zmm3 ⸩ =
+  Instr.avx .W64 .W512 (.vpandq (.avx (.zmm .mm3)) (.avx (.zmm .mm2)) (.avx (.zmm .mm1)))
+#guard ⸨instr| vpandq 64(%rsp), %zmm2, %zmm3 ⸩ =
+  Instr.avx .W64 .W512 (.vpandq (.avx (.zmm .mm3)) (.avx (.zmm .mm2))
+    (.mem { base := some (.reg .rsp), idx := none, disp := .int64 64 }))
+#guard ⸨instr| vpxorq %ymm1, %ymm2, %ymm3 ⸩ =
+  Instr.avx .W64 .W256 (.vpxorq (.avx (.ymm .mm3)) (.avx (.ymm .mm2)) (.avx (.ymm .mm1)))
+#guard ⸨instr| vpxorq (%rax), %zmm4, %zmm5 ⸩ =
+  Instr.avx .W64 .W512 (.vpxorq (.avx (.zmm .mm5)) (.avx (.zmm .mm4))
+    (.mem { base := some (.reg .rax), idx := none }))
+
+/--
+info: ⸨prog|
+  vpandq (%rax), %zmm1, %zmm2
+  vpxorq %zmm3, %zmm4, %zmm5⸩ : List _root_.Directive
+-/
+#guard_msgs in
+#check ⸨prog|
+  vpandq (%rax), %zmm1, %zmm2
+  vpxorq %zmm3, %zmm4, %zmm5
+⸩
+
+end avx512_bitwise_q
+
 end Tests

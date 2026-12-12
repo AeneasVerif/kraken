@@ -986,7 +986,7 @@ match i with
     count.interp s p (fun c s =>
     src.interp s p (fun a s =>
       s.setAvx dst (a.mapLanes n.toLaneWidth (fun x => if c < n.bits then x >>> c else 0)) p next))
-  | .vpand dst src1 src2 =>
+  | .vpand dst src1 src2 | .vpandq dst src1 src2 =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
       s.setAvx dst (a &&& b) p next))
@@ -998,7 +998,7 @@ match i with
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
       s.setAvx dst (a ||| b) p next))
-  | .vpxor dst src1 src2 =>
+  | .vpxor dst src1 src2 | .vpxorq dst src1 src2 =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
       s.setAvx dst (a ^^^ b) p next))
