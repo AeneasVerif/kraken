@@ -170,3 +170,103 @@ example [layout : Kraken.WellFormedLayout divqStepProg] (s : MachineData)
     refine Eventually.done _ ⟨rfl, ?_, ?_, rfl, rfl, rfl⟩
     · apply UInt64.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq; grind [BitVec.toNat_udiv]
     · apply UInt64.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq; grind [BitVec.toNat_umod]
+
+/-! Intel SDM Vol. 1 §14.5.2 FMA3 NaN precedence (`src1 > src2 > dst`) for `vfmadd231{sd,pd}`. -/
+
+private def qnan1 : BitVec 64 := 0x7ff8000000000001#64
+private def qnan2 : BitVec 64 := 0x7ff8000000000002#64
+private def qnan3 : BitVec 64 := 0x7ff8000000000003#64
+private def snan1 : BitVec 64 := 0x7ff0000000000011#64
+private def snan2 : BitVec 64 := 0x7ff0000000000022#64
+private def snan3 : BitVec 64 := 0x7ff0000000000033#64
+private def f64Zero : BitVec 64 := 0x0000000000000000#64
+private def f64One  : BitVec 64 := 0x3ff0000000000000#64
+private def f64Inf  : BitVec 64 := 0x7ff0000000000000#64
+private def qnanIndef : BitVec 64 := 0xfff8000000000000#64
+
+#guard sseFma231_64 qnan1 qnan2 qnan3 == qnan2
+#guard sseFma231_64 snan1 snan2 snan3 == (snan2 ||| 0x0008000000000000#64)
+#guard sseFma231_64 qnan1 f64One snan3 == (snan3 ||| 0x0008000000000000#64)
+#guard sseFma231_64 snan1 f64One f64One == (snan1 ||| 0x0008000000000000#64)
+#guard sseFma231_64 qnan1 f64Zero f64Inf == qnan1
+#guard sseFma231_64 f64One f64Zero f64Inf == qnanIndef
+
+private def runAvx128 (op : AvxOperation .W128) (s : MachineData) : Option MachineData :=
+  let : Labels := ⟨fun _ => none⟩
+  let : AddressSize := ⟨.W64⟩
+  match op.interp ⟨0, 1⟩ s (fun s => .done ⟨s, 1⟩) with
+  | .done st => some st.data
+  | _ => none
+
+private def runAvx256 (op : AvxOperation .W256) (s : MachineData) : Option MachineData :=
+  let : Labels := ⟨fun _ => none⟩
+  let : AddressSize := ⟨.W64⟩
+  match op.interp ⟨0, 1⟩ s (fun s => .done ⟨s, 1⟩) with
+  | .done st => some st.data
+  | _ => none
+
+-- `vfmadd231sd` selects NaNs in `src1 > src2 > dst` order, preserves `dst[127:64]`, and zeros
+-- `dst[511:128]`.
+#guard
+  let hi128 : BitVec 64 := 0xfeedfacecafebeef#64
+  let poison : BitVec 384 := 0xdeadbeef#384
+  let s0 : MachineData :=
+    { zmms :=
+        (({} : RegZmms).set (.zmm .mm0) (poison ++ hi128 ++ qnan1)
+          |>.set (.zmm .mm1) (0#448 ++ snan2)
+          |>.set (.zmm .mm2) (0#448 ++ qnan3)) }
+  match runAvx128 (.vfmadd231sd (.xmm .mm0) (.xmm .mm1) (.avx (.xmm .mm2))) s0 with
+  | some s1 =>
+    s1.zmms.get (.zmm .mm0) == (0#384 ++ hi128 ++ (snan2 ||| 0x0008000000000000#64))
+  | none => false
+
+-- `vfmadd231sd` prefers `src2` NaN over `dst` NaN when `src1` is finite.
+#guard
+  let s0 : MachineData :=
+    { zmms :=
+        (({} : RegZmms).set (.zmm .mm0) (0#448 ++ qnan1)
+          |>.set (.zmm .mm1) (0#448 ++ f64One)
+          |>.set (.zmm .mm2) (0#448 ++ snan3)) }
+  match runAvx128 (.vfmadd231sd (.xmm .mm0) (.xmm .mm1) (.avx (.xmm .mm2))) s0 with
+  | some s1 => s1.zmms.get (.xmm .mm0) == (0#64 ++ (snan3 ||| 0x0008000000000000#64))
+  | none => false
+
+-- `vfmadd231pd` (YMM) obeys per-lane `src1 > src2 > dst` NaN precedence and zeros `[511:256]`.
+#guard
+  let pack4 (l3 l2 l1 l0 : BitVec 64) : BitVec 512 :=
+    0xdeadbeef#256 ++ l3 ++ l2 ++ l1 ++ l0
+  let s0 : MachineData :=
+    { zmms :=
+        (({} : RegZmms).set (.zmm .mm0) (pack4 f64One snan1 qnan1 qnan1)
+          |>.set (.zmm .mm1) (pack4 f64Zero f64Zero f64One qnan2)
+          |>.set (.zmm .mm2) (pack4 f64Inf f64Inf snan3 qnan3)) }
+  match runAvx256 (.vfmadd231pd (.ymm .mm0) (.ymm .mm1) (.avx (.ymm .mm2))) s0 with
+  | some s1 =>
+    s1.zmms.get (.zmm .mm0) ==
+      (0#256 ++ qnanIndef ++ (snan1 ||| 0x0008000000000000#64) ++
+        (snan3 ||| 0x0008000000000000#64) ++ qnan2)
+  | none => false
+
+theorem sseFma231_64_nan_precedence_src1 :
+    sseFma231_64 qnan1 qnan2 qnan3 = qnan2 := by
+  rfl
+
+theorem sseFma231_64_nan_precedence_src2_over_dst :
+    sseFma231_64 qnan1 f64One snan3 = (snan3 ||| 0x0008000000000000#64) := by
+  rfl
+
+theorem sseFma231_64_nan_precedence_dst_over_invalid :
+    sseFma231_64 qnan1 f64Zero f64Inf = qnan1 := by
+  rfl
+
+theorem vfmadd231sd_nan_precedence :
+    let hi128 : BitVec 64 := 0xfeedfacecafebeef#64
+    let s0 : MachineData :=
+      { zmms :=
+          (({} : RegZmms).set (.xmm .mm0) (hi128 ++ qnan1)
+            |>.set (.xmm .mm1) (0#64 ++ snan2)
+            |>.set (.xmm .mm2) (0#64 ++ qnan3)) }
+    (runAvx128 (.vfmadd231sd (.xmm .mm0) (.xmm .mm1) (.avx (.xmm .mm2))) s0).map
+      (fun st => st.zmms.get (.xmm .mm0)) =
+      some (hi128 ++ (snan2 ||| 0x0008000000000000#64)) := by
+  rfl

@@ -388,24 +388,25 @@ public theorem sseFma231_64_wp (a b c : BitVec 64) (k : BitVec 64 → Prop) :
     k (sseFma231_64 c a b) := by
   intro hk
   dsimp only [sseFma231_64]
-  rw [toFloat64_isNaN_eq c, toFloat64_isNaN_eq a, toFloat64_isNaN_eq b]
-  by_cases hc : isFloatNaN .d c = true
-  · have hfn : UnpackedFloat.fma .binary64 (unpackFloat .d a) (unpackFloat .d b) .notANumber =
-        .notANumber := by cases unpackFloat .d a <;> cases unpackFloat .d b <;> rfl
-    rw [unpack_eq_notANumber_of_isFloatNaN64 hc, hfn] at hk
-    simpa [hc] using hk _ (isFloatNaN_quiet64 c hc)
-  · have hc' := Bool.eq_false_iff.mpr hc
-    by_cases ha : isFloatNaN .d a = true
-    · rw [unpack_eq_notANumber_of_isFloatNaN64 ha] at hk
-      simpa [hc', ha] using hk _ (isFloatNaN_quiet64 a ha)
-    · have ha' := Bool.eq_false_iff.mpr ha
-      by_cases hb : isFloatNaN .d b = true
-      · have hfn : UnpackedFloat.fma .binary64 (unpackFloat .d a) .notANumber (unpackFloat .d c) =
-            .notANumber := by cases unpackFloat .d a <;> rfl
-        rw [unpack_eq_notANumber_of_isFloatNaN64 hb, hfn] at hk
-        simpa [hc', ha', hb] using hk _ (isFloatNaN_quiet64 b hb)
-      · have hb' := Bool.eq_false_iff.mpr hb
-        simp only [hc', ha', hb', Bool.false_eq_true, ↓reduceIte]
+  rw [toFloat64_isNaN_eq a, toFloat64_isNaN_eq b, toFloat64_isNaN_eq c]
+  by_cases ha : isFloatNaN .d a = true
+  · rw [unpack_eq_notANumber_of_isFloatNaN64 ha] at hk
+    simpa [ha] using hk _ (isFloatNaN_quiet64 a ha)
+  · have ha' := Bool.eq_false_iff.mpr ha
+    by_cases hb : isFloatNaN .d b = true
+    · have hfn : UnpackedFloat.fma .binary64 (unpackFloat .d a) .notANumber (unpackFloat .d c) =
+          .notANumber := by cases unpackFloat .d a <;> rfl
+      rw [unpack_eq_notANumber_of_isFloatNaN64 hb, hfn] at hk
+      simpa [ha', hb] using hk _ (isFloatNaN_quiet64 b hb)
+    · have hb' := Bool.eq_false_iff.mpr hb
+      by_cases hc : isFloatNaN .d c = true
+      · have hfn : UnpackedFloat.fma .binary64 (unpackFloat .d a) (unpackFloat .d b)
+            .notANumber = .notANumber := by
+          cases unpackFloat .d a <;> cases unpackFloat .d b <;> rfl
+        rw [unpack_eq_notANumber_of_isFloatNaN64 hc, hfn] at hk
+        simpa [ha', hb', hc] using hk _ (isFloatNaN_quiet64 c hc)
+      · have hc' := Bool.eq_false_iff.mpr hc
+        simp only [ha', hb', hc', Bool.false_eq_true, ↓reduceIte]
         dsimp only [floatResultWp, unpackFloat, packFloat, Fmt.format, BitVec.cast_eq] at hk ⊢
         by_cases hres : (UnpackedFloat.fma .binary64
             (UnpackedFloat.unpack .binary64 a) (UnpackedFloat.unpack .binary64 b)
