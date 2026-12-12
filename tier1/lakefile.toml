@@ -290,6 +290,10 @@ root = "Bench.NumOpt.NumOptBench"
 name = "numopt_live_bench"
 root = "Bench.NumOpt.NumOptLiveBench"
 
+[[lean_exe]]
+name = "l0_card_bench"
+root = "Bench.NumOpt.L0CardBench"
+
 # Baochip-1x Tier-1 JIT-attested SHA-256, 12-wrapper audit, Layer-4 composition & CEC suite.
 [[lean_lib]]
 name = "Bao1xNetlistCore"
