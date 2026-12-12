@@ -5,8 +5,8 @@ formalization end to end. Core WordLoop computes on 64-bit words with loops and 
 with no memory; the `WordLoopMem*` extension adds a verified 64-bit byte-addressed linear memory
 layer, 3-`ByteArray` `CallSpec`, sound-interpreter determinism, and a reference interpreter.
 
-The whole development is seven `.lean` files (`3,897` lines: `1,161` in the zero-axiom pure
-baseline `WordLoop*` plus `2,736` in the memory-extended `WordLoopMem*` library):
+The whole development is seven `.lean` files (`3,290` lines: `1,161` in the zero-axiom pure
+baseline `WordLoop*` plus `2,129` in the memory-extended `WordLoopMem*` library):
 
 | File | What it contains |
 |---|---|
