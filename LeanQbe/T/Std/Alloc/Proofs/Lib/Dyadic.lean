@@ -89,7 +89,23 @@ theorem heapMem_update_hdr {st : HeapState} {h : BitVec 64} {hdr' : C0HeapHdr}
   rw [← sep_assoc (bytes h hdr'.toBytes), sep_comm (bytes h hdr'.toBytes), sep_assoc] at hm
   exact hm
 
-theorem layoutWf_cap_lt {st : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
+private theorem sep_swap12_dy (A B : Mem 64 → Prop) {C : Mem 64 → Prop} :
+    (A ⋆ (B ⋆ C)) = (B ⋆ (A ⋆ C)) := by
+  rw [← sep_assoc, sep_comm A B, sep_assoc]
+
+private theorem bv64_add_ofNat_toNat {a : BitVec 64} {k : Nat} (h : a.toNat + k < 2 ^ 64) :
+    (a + BitVec.ofNat 64 k).toNat = a.toNat + k := by
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
+    Nat.mod_eq_of_lt (by omega)]
+
+private theorem pageState_eq_free_of_ne {s : BitVec 8} (hle : s.toNat ≤ 3)
+    (h0 : s ≠ pageInterior) (h2 : s ≠ pageLarge) (h3 : s ≠ pageSlab) : s = pageFree := by
+  have hn0 : s.toNat ≠ 0 := fun h => h0 (BitVec.eq_of_toNat_eq h)
+  have hn2 : s.toNat ≠ 2 := fun h => h2 (BitVec.eq_of_toNat_eq h)
+  have hn3 : s.toNat ≠ 3 := fun h => h3 (BitVec.eq_of_toNat_eq h)
+  exact BitVec.eq_of_toNat_eq (show s.toNat = 1 by omega)
+
+private theorem layoutWf_cap_lt {st : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
     (hw : st.LayoutWf h poolBase poolCap) : poolBase.toNat + poolCap < 2 ^ 64 := hw.2.2.1
 
 theorem layoutWf_numPages_le_max {st : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
@@ -127,13 +143,11 @@ theorem sameLayout_trans {a b c : HeapState} (h1 : a.SameLayout b) (h2 : b.SameL
 theorem initPad_le (poolBase : BitVec 64) : initPad poolBase ≤ 16 := by
   unfold initPad; split <;> omega
 
-theorem initPad_add_toNat {poolBase : BitVec 64}
+private theorem initPad_add_toNat {poolBase : BitVec 64}
     (hfit : poolBase.toNat + initPad poolBase < 2 ^ 64) :
     (poolBase + BitVec.ofNat 64 (initPad poolBase)).toNat =
-      poolBase.toNat + initPad poolBase := by
-  have hp := initPad_le poolBase
-  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-    Nat.mod_eq_of_lt (by omega)]
+      poolBase.toNat + initPad poolBase :=
+  bv64_add_ofNat_toNat hfit
 
 theorem initPad_add_align16 {poolBase : BitVec 64}
     (hfit : poolBase.toNat + initPad poolBase < 2 ^ 64) :
@@ -183,49 +197,47 @@ theorem calcNumPages_mul_le {poolBase : BitVec 64} {poolCap : Nat}
 theorem layoutWf_hdrAddr_toNat {st : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
     (hw : st.LayoutWf h poolBase poolCap) :
     h.toNat = poolBase.toNat + st.prefixPad := by
-  rcases hw with ⟨rfl, rfl, hcap, hmin, rfl, _⟩
+  have hpb := hw.1; have hcap := hw.2.2.1; have hmin := hw.2.2.2.1; have hha := hw.2.2.2.2.1
+  rw [hha]; unfold HeapState.hdrAddr HeapState.prefixPad; rw [hpb]
   exact initPad_add_toNat (by unfold heapBytes pageStride at hmin; omega)
 
-theorem layoutWf_hdrAddr_ne_zero {st : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
+private theorem layoutWf_hdrAddr_ne_zero {st : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
     (hw : st.LayoutWf h poolBase poolCap) : h ≠ 0#64 := by
-  rcases hw with ⟨rfl, rfl, hcap, hmin, rfl, _⟩
+  have hpb := hw.1; have hcap := hw.2.2.1; have hmin := hw.2.2.2.1; have hha := hw.2.2.2.2.1
+  rw [hha]; unfold HeapState.hdrAddr HeapState.prefixPad; rw [hpb]
   exact initPad_add_ne_zero (by unfold heapBytes pageStride at hmin; omega)
 
-theorem layoutWf_hdrAddr_align16 {st : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
+private theorem layoutWf_hdrAddr_align16 {st : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
     (hw : st.LayoutWf h poolBase poolCap) : h.toNat % 16 = 0 := by
-  rcases hw with ⟨rfl, rfl, hcap, hmin, rfl, _⟩
+  have hpb := hw.1; have hcap := hw.2.2.1; have hmin := hw.2.2.2.1; have hha := hw.2.2.2.2.1
+  rw [hha]; unfold HeapState.hdrAddr HeapState.prefixPad; rw [hpb]
   exact initPad_add_align16 (by unfold heapBytes pageStride at hmin; omega)
 
 theorem layoutWf_total_le_cap {st : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
     (hw : st.LayoutWf h poolBase poolCap) :
     st.prefixPad + heapBytes + pageStride * st.numPages ≤ poolCap := by
-  rcases hw with ⟨rfl, rfl, _, hmin, _, _, _, hnp, _⟩
-  rw [hnp]; exact calcNumPages_mul_le hmin
+  have hpb := hw.1; have hmin := hw.2.2.2.1; have hnp := hw.2.2.2.2.2.2.2.1
+  unfold HeapState.prefixPad; rw [hpb, hnp]; exact calcNumPages_mul_le hmin
 
-theorem layoutWf_metaAddr_toNat {st : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
+private theorem layoutWf_metaAddr_toNat {st : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
     (hw : st.LayoutWf h poolBase poolCap) :
     st.metaAddr.toNat = h.toNat + heapBytes := by
   have hhdr := layoutWf_hdrAddr_toNat hw
   have htot := layoutWf_total_le_cap hw
-  rcases hw with ⟨rfl, rfl, hcap, _, _, _, _, _, _, _, hmeta, _⟩
-  unfold HeapState.metaAddr
-  rw [hmeta, BitVec.toNat_add, BitVec.toNat_ofNat]
-  unfold heapBytes pageStride at *
-  rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+  have hcap := hw.2.2.1
+  unfold HeapState.metaAddr; rw [hw.2.2.2.2.2.2.2.2.2.2.1]
+  exact bv64_add_ofNat_toNat (by omega)
 
 theorem layoutWf_dataBase_toNat {st : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
     (hw : st.LayoutWf h poolBase poolCap) :
     st.dataBase.toNat = h.toNat + heapBytes + metaBytes * st.numPages := by
   have hhdr := layoutWf_hdrAddr_toNat hw
   have htot := layoutWf_total_le_cap hw
-  rcases hw with ⟨rfl, rfl, hcap, _, _, _, _, _, _, _, _, hdb, _⟩
-  unfold HeapState.dataBase
-  rw [hdb, BitVec.toNat_add, BitVec.toNat_ofNat]
-  unfold heapBytes metaBytes pageStride at *
-  have h48 : 48 * st.numPages ≤ 4144 * st.numPages := Nat.mul_le_mul_right _ (by decide)
-  have hlt1 : 272 + 48 * st.numPages < 2 ^ 64 := by omega
-  rw [Nat.mod_eq_of_lt hlt1, Nat.mod_eq_of_lt (by omega)]
-  omega
+  have hcap := hw.2.2.1
+  have h48 : metaBytes * st.numPages ≤ pageStride * st.numPages :=
+    Nat.mul_le_mul_right _ (by decide)
+  unfold HeapState.dataBase; rw [hw.2.2.2.2.2.2.2.2.2.2.2.1]
+  rw [bv64_add_ofNat_toNat (by omega), Nat.add_assoc]
 
 theorem layoutWf_dataEnd_toNat {st : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
     (hw : st.LayoutWf h poolBase poolCap) :
@@ -233,12 +245,11 @@ theorem layoutWf_dataEnd_toNat {st : HeapState} {h poolBase : BitVec 64} {poolCa
   have hhdr := layoutWf_hdrAddr_toNat hw
   have hdb := layoutWf_dataBase_toNat hw
   have htot := layoutWf_total_le_cap hw
-  rcases hw with ⟨rfl, rfl, hcap, _, _, _, _, _, _, _, _, _, hde, _⟩
-  unfold HeapState.dataEnd
-  rw [hde, BitVec.toNat_add, BitVec.toNat_ofNat]
-  unfold heapBytes metaBytes pageSize pageStride at *
-  rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-  omega
+  have hcap := hw.2.2.1
+  have hsplit : pageStride * st.numPages = metaBytes * st.numPages + pageSize * st.numPages := by
+    rw [← Nat.add_mul]; rfl
+  unfold HeapState.dataEnd; rw [hw.2.2.2.2.2.2.2.2.2.2.2.2.1]
+  rw [bv64_add_ofNat_toNat (by omega), hdb, hsplit]; omega
 
 theorem layoutWf_dataBase_ge_336 {st : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
     (hw : st.LayoutWf h poolBase poolCap) : 336 ≤ st.dataBase.toNat := by
@@ -270,10 +281,10 @@ theorem layoutWf_pageAddr_toNat {st : HeapState} {h poolBase : BitVec 64} {poolC
   have hcap : poolBase.toNat + poolCap < 2 ^ 64 := hw.2.2.1
   have hlt : pidx * pageSize ≤ pageSize * st.numPages := by
     rw [Nat.mul_comm pidx pageSize]; exact Nat.mul_le_mul_left pageSize hp
+  have hsplit : pageStride * st.numPages = metaBytes * st.numPages + pageSize * st.numPages := by
+    rw [← Nat.add_mul]; rfl
   unfold HeapState.pageAddr
-  rw [BitVec.toNat_add, BitVec.toNat_ofNat]
-  unfold heapBytes metaBytes pageSize pageStride at *
-  rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+  exact bv64_add_ofNat_toNat (by omega)
 
 theorem pageAddr_add (st : HeapState) (pidx d : Nat) :
     st.pageAddr (pidx + d) = st.pageAddr pidx + BitVec.ofNat 64 (d * pageSize) := by
@@ -349,7 +360,7 @@ theorem pageMetaArray_split_replace_mul (a : BitVec 64) (xs : List C0PageMeta) (
   rw [pageMetaArray_append, pageMetaArray_cons, List.length_take_of_le (by omega), sep_comm_l,
     BitVec.add_assoc, ← BitVec.ofNat_add]
 
-theorem pageMetaArray_to_region {a : BitVec 64} {xs : List C0PageMeta} {m : Mem 64}
+private theorem pageMetaArray_to_region {a : BitVec 64} {xs : List C0PageMeta} {m : Mem 64}
     (hfit : 48 * xs.length ≤ 2 ^ 64) (hm : pageMetaArray a xs m) :
     region a (48 * xs.length) m := by
   induction xs generalizing a m with
@@ -372,10 +383,10 @@ theorem dataPagesMem_focus (dataBase : BitVec 64) (pages : List C0PageMeta) :
           dataPagesExcl dataBase pages idx n)
   | 0, _, h => nomatch h
   | n + 1, idx, h => by
-    unfold dataPagesMem dataPagesExcl
+    dsimp only [dataPagesMem, dataPagesExcl]
     by_cases heq : n = idx
     · subst heq
-      simp only [↓reduceIte, sep_emp]
+      rw [ite_eq_left rfl, sep_emp]
       have hsame : dataPagesExcl dataBase pages n n = dataPagesMem dataBase pages n := by
         clear h
         suffices ∀ k, k ≤ n → dataPagesExcl dataBase pages n k = dataPagesMem dataBase pages k from
@@ -384,12 +395,11 @@ theorem dataPagesMem_focus (dataBase : BitVec 64) (pages : List C0PageMeta) :
         induction k with
         | zero => rfl
         | succ k ih =>
-          unfold dataPagesExcl dataPagesMem
+          dsimp only [dataPagesExcl, dataPagesMem]
           rw [ih (by omega), ite_eq_right (by omega)]
       rw [hsame, sep_comm]
     · have hlt : idx < n := by omega
-      rw [dataPagesMem_focus dataBase pages hlt, ite_eq_right heq]
-      ac_rfl
+      rw [dataPagesMem_focus dataBase pages hlt, ite_eq_right heq, sep_assoc]
 
 theorem dataPagesExcl_congr (dataBase : BitVec 64) (pages pages' : List C0PageMeta) (excl : Nat) :
     ∀ n, (∀ j, j < n → j ≠ excl →
@@ -397,10 +407,10 @@ theorem dataPagesExcl_congr (dataBase : BitVec 64) (pages pages' : List C0PageMe
       dataPagesExcl dataBase pages' excl n = dataPagesExcl dataBase pages excl n
   | 0, _ => rfl
   | n + 1, h => by
-    unfold dataPagesExcl
+    dsimp only [dataPagesExcl]
     rw [dataPagesExcl_congr dataBase pages pages' excl n (fun j hj => h j (by omega))]
     by_cases heq : n = excl
-    · simp [heq]
+    · rw [ite_eq_left heq, ite_eq_left heq]
     · rw [ite_eq_right heq, ite_eq_right heq, h n (by omega) heq]
 
 theorem dataPagesMem_set_same_pageMem (dataBase : BitVec 64) (pages : List C0PageMeta)
@@ -422,7 +432,7 @@ theorem dataPagesMem_set_same_pageMem (dataBase : BitVec 64) (pages : List C0Pag
   · induction n with
     | zero => rfl
     | succ n ih =>
-      unfold dataPagesMem
+      dsimp only [dataPagesMem]
       rw [ih (by omega), getD_set_ne_pm pages (by omega) pm]
 
 theorem pageMem_of_interior (dataBase : BitVec 64) (i : Nat) {pm : C0PageMeta}
@@ -433,7 +443,7 @@ theorem pageMem_of_large (dataBase : BitVec 64) (i : Nat) {pm : C0PageMeta}
     (h : pm.state = pageLarge) : pageMem dataBase i pm = emp := by
   unfold pageMem pageLarge pageFree pageSlab at *; rw [h]; rfl
 
-theorem pageMem_of_free (dataBase : BitVec 64) (i : Nat) {pm : C0PageMeta}
+private theorem pageMem_of_free (dataBase : BitVec 64) (i : Nat) {pm : C0PageMeta}
     (h : pm.state = pageFree) :
     pageMem dataBase i pm =
       region (dataBase + BitVec.ofNat 64 (i * pageSize))
@@ -479,11 +489,12 @@ theorem dataPagesMem_all_interior (dataBase : BitVec 64) (pages : List C0PageMet
       dataPagesMem dataBase pages n = emp
   | 0, _ => rfl
   | n + 1, h => by
-    unfold dataPagesMem
+    dsimp only [dataPagesMem]
     rw [dataPagesMem_all_interior dataBase pages n (fun j hj => h j (by omega)),
       pageMem_of_interior dataBase n (h n (by omega)), emp_sep]
 
-theorem dataPagesMem_tail_interior (dataBase : BitVec 64) (pages : List C0PageMeta) (i : Nat) :
+private theorem dataPagesMem_tail_interior (dataBase : BitVec 64) (pages : List C0PageMeta)
+    (i : Nat) :
     ∀ k, i < k →
       (∀ j, i < j → j < k → (pages.getD j default).state = pageInterior) →
       dataPagesMem dataBase pages k =
@@ -499,7 +510,7 @@ theorem dataPagesMem_tail_interior (dataBase : BitVec 64) (pages : List C0PageMe
 
 /-- Strong-induction collapse: when every page in `[0..n)` is covered by `pageFree` blocks,
 `dataPagesMem` collapses into one contiguous `region dataBase (n * 4096)`. -/
-theorem dataPagesMem_collapse_prefix (dataBase : BitVec 64) (pages : List C0PageMeta)
+private theorem dataPagesMem_collapse_prefix (dataBase : BitVec 64) (pages : List C0PageMeta)
     (hbw : PagesBlockWf pages) (hfit : pages.length * pageSize ≤ 2 ^ 64) :
     ∀ k, k ≤ pages.length →
       (∀ i, i < k → (pages.getD i default).state ≠ pageInterior →
@@ -511,7 +522,7 @@ theorem dataPagesMem_collapse_prefix (dataBase : BitVec 64) (pages : List C0Page
   refine Nat.strongRecOn k ?_
   intro k ih hkle hclosed hcov
   cases k with
-  | zero => simp [dataPagesMem, region_zero]
+  | zero => dsimp only [dataPagesMem]; rw [Nat.zero_mul, region_zero]
   | succ k' =>
     obtain ⟨i, hile, hilt, hne, hlt_span⟩ := hcov k' (by omega)
     have ⟨hfree, hspan_le⟩ := hclosed i (by omega) hne
@@ -603,7 +614,7 @@ private theorem sum_map_take_append (pages : List C0PageMeta) (i k : Nat) (hik :
 
 /-- When every page in `pages` is covered by `pageFree` blocks,
 `freePagesCount pages = pages.length`. -/
-theorem freePagesCount_eq_length_of_all_free (pages : List C0PageMeta)
+private theorem freePagesCount_eq_length_of_all_free (pages : List C0PageMeta)
     (hbw : PagesBlockWf pages) (hcov : AllPagesCovered pages)
     (honly : ∀ i, i < pages.length → (pages.getD i default).state ≠ pageLarge ∧
       (pages.getD i default).state ≠ pageSlab) :
@@ -616,10 +627,8 @@ theorem freePagesCount_eq_length_of_all_free (pages : List C0PageMeta)
       ((pages.take k).map fun pm =>
         if pm.state = pageFree then 1 <<< pm.sc_or_ord.toNat else 0).sum = k by
     have hfull := hpref pages.length (Nat.le_refl _) (fun i hi hne => by
-      have hle := (hbw i hi).1
       have ⟨hnl, hns⟩ := honly i hi
-      have hfree : (pages.getD i default).state = pageFree := by
-        unfold pageInterior pageFree pageLarge pageSlab at *; bv_omega
+      have hfree := pageState_eq_free_of_ne (hbw i hi).1 hne hnl hns
       exact ⟨hfree, ((hbw i hi).2.1 hfree).2.2.1⟩) (fun j hj => (hcov j hj).elim False.elim id)
     simpa [freePagesCount, List.take_length] using hfull
   intro k
@@ -841,87 +850,73 @@ theorem all_nonlive_of_liveAt_empty {st : HeapState} {h poolBase : BitVec 64} {p
     ∀ i, i < st.pages.length →
       (st.pages.getD i default).state ≠ pageLarge ∧
       (st.pages.getD i default).state ≠ pageSlab := by
-  have hlay := hwf.1
-  have hbw := hwf.2.1.1
+  have hlay := hwf.1; have hbw := hwf.2.1.1
   have hplen : st.pages.length = st.numPages := hlay.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   have hde := layoutWf_dataEnd_toNat hlay
+  have hdb := layoutWf_dataBase_toNat hlay
+  have hhdr := layoutWf_hdrAddr_toNat hlay
+  have htot := layoutWf_total_le_cap hlay
+  have hcap := hlay.2.2.1
   intro i hi
-  have hi_np : i < st.numPages := by omega
+  have hi_np : i < st.numPages := hplen ▸ hi
   constructor
   · intro hlg
+    obtain ⟨h1, h2, hidx_eq, hpo_eq⟩ := pageAddr_decode hlay hi_np
     have hval : st.liveAt (st.pageAddr i) = none := by rw [hempty]; rfl
-    have hpa := layoutWf_pageAddr_toNat hlay (Nat.le_of_lt hi_np)
     unfold HeapState.liveAt at hval
-    have hrange : st.dataBase.toNat ≤ (st.pageAddr i).toNat ∧
-        (st.pageAddr i).toNat < st.dataEnd.toNat := by
-      rw [hpa, hde]; unfold pageSize; omega
-    rw [ite_eq_left hrange] at hval
-    dsimp only at hval
-    have hoff : (st.pageAddr i).toNat - st.dataBase.toNat = i * 4096 := by
-      rw [hpa]; unfold pageSize; omega
-    have hidx_eq : ((st.pageAddr i).toNat - st.dataBase.toNat) >>> pageShift = i := by
-      rw [hoff, Nat.shiftRight_eq_div_pow]; unfold pageShift; omega
-    have hpo_eq : ((st.pageAddr i).toNat - st.dataBase.toNat) &&& pageMask = 0 := by
-      rw [hoff]; unfold pageMask
-      have : (4095 : Nat) = 2 ^ 12 - 1 := rfl
-      rw [this, Nat.and_two_pow_sub_one_eq_mod]; omega
-    rw [hidx_eq, hpo_eq, List.getElem?_eq_getElem hi] at hval
-    rw [getD_eq_getElem_pm st.pages hi] at hlg
+    rw [ite_eq_left ⟨h1, h2⟩] at hval; dsimp only at hval
+    rw [hidx_eq, hpo_eq, List.getElem?_eq_getElem hi, ← getD_eq_getElem_pm st.pages hi] at hval
     simp only [hlg, and_self, ↓reduceIte] at hval
     nomatch hval
   · intro hslab
-    have hslabWf := (hbw i hi).2.2.2 hslab
-    rcases hslabWf with ⟨hsc, _, ⟨s, hs_lt, hs_false⟩, _⟩
-    have ⟨hstr_pos, hstr_fit⟩ := slab_slot_fits_page ⟨_, hsc⟩
+    rcases (hbw i hi).2.2.2 hslab with ⟨hsc, _, ⟨s, hs_lt, hs_false⟩, _⟩
+    obtain ⟨hstr_pos, hstr_fit⟩ := slab_slot_fits_page ⟨_, hsc⟩
     dsimp only at hstr_pos hstr_fit
-    let sc := (st.pages.getD i default).sc_or_ord.toNat
-    let stride := slabStride sc
-    have hpo_lt : s * stride < 4096 := by
-      have h1 : (s + 1) * stride ≤ slabCount sc * stride := Nat.mul_le_mul_right stride hs_lt
-      rw [Nat.succ_mul] at h1
-      change s * stride + stride ≤ slabCount sc * stride at h1
-      have h2 : slabCount sc * stride ≤ 4096 := hstr_fit
-      have h3 : 0 < stride := hstr_pos
-      omega
-    let p : BitVec 64 := st.dataBase + BitVec.ofNat 64 (i * 4096 + s * stride)
-    have hp_toNat : p.toNat = st.dataBase.toNat + i * 4096 + s * stride := by
-      have hdb := layoutWf_dataBase_toNat hlay
-      have hhdr := layoutWf_hdrAddr_toNat hlay
-      have htot := layoutWf_total_le_cap hlay
-      have hcap := hlay.2.2.1
-      have hlt64 : i * 4096 + s * stride < pageSize * st.numPages := by
-        unfold pageSize; omega
-      dsimp only [p]
-      rw [BitVec.toNat_add, BitVec.toNat_ofNat]
-      unfold heapBytes metaBytes pageSize pageStride at *
-      rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-      omega
+    obtain ⟨sc, hscDef⟩ : ∃ k, k = (st.pages.getD i default).sc_or_ord.toNat := ⟨_, rfl⟩
+    rw [← hscDef] at hs_lt hstr_pos hstr_fit
+    have hpo_lt : s * slabStride sc < 4096 := by
+      have h1 := Nat.mul_le_mul_right (slabStride sc) hs_lt
+      rw [Nat.succ_mul] at h1; omega
+    obtain ⟨p, hpDef⟩ :
+        ∃ q, q = st.dataBase + BitVec.ofNat 64 (i * 4096 + s * slabStride sc) := ⟨_, rfl⟩
+    have hlt_np : i * 4096 + s * slabStride sc < pageSize * st.numPages := by
+      have h1 := Nat.mul_le_mul_right 4096 hi_np
+      rw [Nat.succ_mul, Nat.mul_comm st.numPages 4096] at h1
+      unfold pageSize; omega
+    have hsplit : pageStride * st.numPages = metaBytes * st.numPages + pageSize * st.numPages := by
+      rw [← Nat.add_mul]; rfl
+    have hp_toNat : p.toNat = st.dataBase.toNat + (i * 4096 + s * slabStride sc) := by
+      rw [hpDef]; exact bv64_add_ofNat_toNat (by omega)
     have hval : st.liveAt p = none := by rw [hempty]; rfl
     unfold HeapState.liveAt at hval
-    have hrange : st.dataBase.toNat ≤ p.toNat ∧ p.toNat < st.dataEnd.toNat := by
-      rw [hp_toNat, hde]; unfold pageSize; omega
-    rw [ite_eq_left hrange] at hval
+    rw [ite_eq_left (show st.dataBase.toNat ≤ p.toNat ∧ p.toNat < st.dataEnd.toNat by
+      rw [hp_toNat, hde]; omega)] at hval
     dsimp only at hval
-    have hoff : p.toNat - st.dataBase.toNat = i * 4096 + s * stride := by omega
+    have hoff : p.toNat - st.dataBase.toNat = i * 4096 + s * slabStride sc := by omega
     have hidx_eq : (p.toNat - st.dataBase.toNat) >>> pageShift = i := by
       rw [hoff, Nat.shiftRight_eq_div_pow]; unfold pageShift; omega
-    have hpo_eq : (p.toNat - st.dataBase.toNat) &&& pageMask = s * stride := by
+    have hpo_eq : (p.toNat - st.dataBase.toNat) &&& pageMask = s * slabStride sc := by
       rw [hoff]; unfold pageMask
-      have : (4095 : Nat) = 2 ^ 12 - 1 := rfl
-      rw [this, Nat.and_two_pow_sub_one_eq_mod]; omega
-    rw [hidx_eq, hpo_eq, List.getElem?_eq_getElem hi] at hval
-    have hgd := getD_eq_getElem_pm st.pages hi
-    have hnl : (st.pages[i]'hi).state ≠ pageLarge := by rw [← hgd, hslab]; decide
-    have hsl : (st.pages[i]'hi).state = pageSlab := by rwa [← hgd]
-    have hmod0 : (s * stride) % slabStride sc = 0 := Nat.mul_mod_left s (slabStride sc)
-    have hdiv_eq : (s * stride) / slabStride sc = s := Nat.mul_div_cancel s hstr_pos
-    have hfree_f : (st.pages[i]'hi).isSlotFree s = false := by
-      unfold C0PageMeta.isSlotFree; rwa [← hgd]
-    have hsc_eq : (st.pages[i]'hi).sc_or_ord.toNat = sc := by rw [← hgd]
-    have hs_lt' : s < slabCount sc := hs_lt
-    simp only [hsl, show pageSlab ≠ pageLarge by decide, false_and, ↓reduceIte, hsc_eq,
-      hmod0, hdiv_eq, hs_lt', hfree_f, Bool.not_false, and_self] at hval
+      rw [show (4095 : Nat) = 2 ^ 12 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]; omega
+    rw [hidx_eq, hpo_eq, List.getElem?_eq_getElem hi, ← getD_eq_getElem_pm st.pages hi] at hval
+    dsimp only at hval
+    have hfree_f : (st.pages.getD i default).isSlotFree s = false := hs_false
+    simp only [hslab, show pageSlab ≠ pageLarge by decide, false_and, ↓reduceIte, ← hscDef,
+      Nat.mul_mod_left, Nat.mul_div_cancel s hstr_pos, hs_lt, hfree_f, Bool.not_false,
+      and_self] at hval
     nomatch hval
+
+private theorem destroy_mono8 {A B1 B2 C1 C2 D1 D2 E1 E2 F1 F2 G H : Mem 64 → Prop} {m : Mem 64}
+    (hb : ∀ m1, B1 m1 → B2 m1) (hc : ∀ m1, C1 m1 → C2 m1) (hd : ∀ m1, D1 m1 → D2 m1)
+    (he : ∀ m1, E1 m1 → E2 m1) (hf : ∀ m1, F1 m1 → F2 m1)
+    (hm : (A ⋆ B1 ⋆ C1 ⋆ D1 ⋆ E1 ⋆ F1 ⋆ G ⋆ H) m) :
+    (A ⋆ ((((((B2 ⋆ C2) ⋆ D2) ⋆ E2) ⋆ F2) ⋆ G) ⋆ H)) m := by
+  have h0 : (A ⋆ (B1 ⋆ (C1 ⋆ (D1 ⋆ (E1 ⋆ (F1 ⋆ (G ⋆ H))))))) m := by
+    simpa only [sep_assoc] using hm
+  have h1 : (A ⋆ (B2 ⋆ (C2 ⋆ (D2 ⋆ (E2 ⋆ (F2 ⋆ (G ⋆ H))))))) m :=
+    sep_mono_r (sep_mono2 hb (sep_mono2 hc (sep_mono2 hd (sep_mono2 he
+      (sep_mono2 hf (fun _ hx => hx)))))) h0
+  simpa only [sep_assoc] using h1
 
 /-- Pure-Lean teardown: when `live = AllocMap.empty`, `HeapInv` collapses back to raw
 `region poolBase poolCap`. -/
@@ -929,11 +924,8 @@ theorem HeapInv.destroy {h poolBase : BitVec 64} {poolCap : Nat} {m : Mem 64}
     (hm : HeapInv h poolBase poolCap AllocMap.empty m) :
     region poolBase poolCap m := by
   rcases hm with ⟨st, hwf, hempty, hmem⟩
-  have hlay := hwf.1
-  have hbw := hwf.2.1.1
-  have hcov := hwf.2.2.1
+  have hlay := hwf.1; have hbw := hwf.2.1.1; have hcov := hwf.2.2.1
   have hnonlive := all_nonlive_of_liveAt_empty hwf hempty
-  have hhdr := layoutWf_hdrAddr_toNat hlay
   have htot := layoutWf_total_le_cap hlay
   have hplen : st.pages.length = st.numPages := hlay.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   have hbh : st.buddyHeads.length = numOrders := hlay.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
@@ -944,10 +936,8 @@ theorem HeapInv.destroy {h poolBase : BitVec 64} {poolCap : Nat} {m : Mem 64}
     rw [dataPagesMem_collapse_prefix st.dataBase st.pages hbw
       (by unfold pageSize pageStride heapBytes at *; omega) st.pages.length (Nat.le_refl _)
       (fun i hi hne => by
-        have hle := (hbw i hi).1
         have ⟨hnl, hns⟩ := hnonlive i hi
-        have hf : (st.pages.getD i default).state = pageFree := by
-          unfold pageInterior pageFree pageLarge pageSlab at *; bv_omega
+        have hf := pageState_eq_free_of_ne (hbw i hi).1 hne hnl hns
         exact ⟨hf, ((hbw i hi).2.1 hf).2.2.1⟩)
       (fun j hj => (hcov j hj).elim False.elim id), hplen]
   unfold heapMem at hmem
@@ -974,8 +964,7 @@ theorem HeapInv.destroy {h poolBase : BitVec 64} {poolCap : Nat} {m : Mem 64}
       region st.metaAddr (48 * st.numPages) m1 := fun _ h1 => by
     have r := pageMetaArray_to_region (by unfold pageStride at htot; omega) h1
     rwa [hplen] at r
-  have hpool : st.poolBase = poolBase := hlay.1
-  have hcap_eq : st.poolCap = poolCap := hlay.2.1
+  have hstep := destroy_mono8 hhdr_reg hbh_reg hsh_reg hfl_reg hpm_reg hmem
   have hha : h = st.hdrAddr := hlay.2.2.2.2.1
   have hmeta_eq : st.metaAddr = st.hdrAddr + 272#64 := by
     unfold HeapState.metaAddr; rw [hlay.2.2.2.2.2.2.2.2.2.2.1, hha]; rfl
@@ -983,89 +972,22 @@ theorem HeapInv.destroy {h poolBase : BitVec 64} {poolCap : Nat} {m : Mem 64}
     unfold HeapState.dataBase; rw [hlay.2.2.2.2.2.2.2.2.2.2.2.1, hha]; rfl
   have hde_eq : st.dataEnd = st.hdrAddr + BitVec.ofNat 64 (272 + 4144 * st.numPages) := by
     unfold HeapState.dataEnd; rw [hlay.2.2.2.2.2.2.2.2.2.2.2.2.1, hha]; rfl
-  have hreg_all :
-      (region st.poolBase st.prefixPad ⋆
-       region st.hdrAddr 80 ⋆
-       region (st.hdrAddr + 80#64) 96 ⋆
-       region (st.hdrAddr + 176#64) 92 ⋆
-       region (st.hdrAddr + 268#64) 4 ⋆
-       region st.metaAddr (48 * st.numPages) ⋆
-       region st.dataBase (st.numPages * pageSize) ⋆
-       region st.dataEnd st.tailSlack) m := by
-    have hmem_r :
-        (region st.poolBase st.prefixPad ⋆
-          (bytes st.hdrAddr st.hdr.toBytes ⋆
-            (array (t := i32) (st.hdrAddr + 80#64) st.buddyHeads ⋆
-              (array (t := i32) (st.hdrAddr + 176#64) st.slabHeads ⋆
-                (cell (t := i32) (st.hdrAddr + 268#64) st.flags ⋆
-                  (pageMetaArray st.metaAddr st.pages ⋆
-                    (region st.dataBase (st.numPages * pageSize) ⋆
-                      region st.dataEnd st.tailSlack))))))) m :=
-      sep_cast hmem (by ac_rfl)
-    have h1 :
-        (region st.poolBase st.prefixPad ⋆
-          (region st.hdrAddr 80 ⋆
-            (region (st.hdrAddr + 80#64) 96 ⋆
-              (region (st.hdrAddr + 176#64) 92 ⋆
-                (region (st.hdrAddr + 268#64) 4 ⋆
-                  (region st.metaAddr (48 * st.numPages) ⋆
-                    (region st.dataBase (st.numPages * pageSize) ⋆
-                      region st.dataEnd st.tailSlack))))))) m :=
-      sep_mono_r
-        (sep_mono2 hhdr_reg
-          (sep_mono2 hbh_reg
-            (sep_mono2 hsh_reg
-              (sep_mono2 hfl_reg
-                (sep_mono2 hpm_reg (fun _ hx => hx)))))) hmem_r
-    exact sep_cast h1 (by ac_rfl)
-  rw [hmeta_eq, hdb_eq, hde_eq] at hreg_all
-  have hmerge1 :
-      (region st.hdrAddr 80 ⋆ region (st.hdrAddr + 80#64) 96) = region st.hdrAddr 176 :=
-    region_merge_eq rfl (by decide)
-  have hmerge2 :
-      (region st.hdrAddr 176 ⋆ region (st.hdrAddr + 176#64) 92) = region st.hdrAddr 268 :=
-    region_merge_eq rfl (by decide)
-  have hmerge3 :
-      (region st.hdrAddr 268 ⋆ region (st.hdrAddr + 268#64) 4) = region st.hdrAddr 272 :=
-    region_merge_eq rfl (by decide)
-  have hmerge4 :
-      (region st.hdrAddr 272 ⋆ region (st.hdrAddr + 272#64) (48 * st.numPages)) =
-        region st.hdrAddr (272 + 48 * st.numPages) :=
-    region_merge_eq rfl (by unfold heapBytes pageStride at htot; omega)
-  have hmerge5 :
-      (region st.hdrAddr (272 + 48 * st.numPages) ⋆
-        region (st.hdrAddr + BitVec.ofNat 64 (272 + 48 * st.numPages)) (st.numPages * pageSize)) =
-        region st.hdrAddr (272 + 4144 * st.numPages) :=
-    region_merge_eq (by unfold pageSize; omega) (by unfold heapBytes pageStride at htot; omega)
-  have hmerge6 :
-      (region st.hdrAddr (272 + 4144 * st.numPages) ⋆
-        region (st.hdrAddr + BitVec.ofNat 64 (272 + 4144 * st.numPages)) st.tailSlack) =
-        region st.hdrAddr (poolCap - st.prefixPad) :=
-    region_merge_eq (by unfold HeapState.tailSlack heapBytes pageStride at *; omega) (by omega)
-  have hmerge7 :
-      (region st.poolBase st.prefixPad ⋆
-        region (st.poolBase + BitVec.ofNat 64 st.prefixPad) (poolCap - st.prefixPad)) =
-        region st.poolBase poolCap :=
-    region_merge_eq (by unfold heapBytes pageStride at htot; omega) hcap64
-  have hstep := sep_cast hreg_all (by ac_rfl :
-    (region st.poolBase st.prefixPad ⋆
-     region st.hdrAddr 80 ⋆
-     region (st.hdrAddr + 80#64) 96 ⋆
-     region (st.hdrAddr + 176#64) 92 ⋆
-     region (st.hdrAddr + 268#64) 4 ⋆
-     region (st.hdrAddr + 272#64) (48 * st.numPages) ⋆
-     region (st.hdrAddr + BitVec.ofNat 64 (272 + 48 * st.numPages)) (st.numPages * pageSize) ⋆
-     region (st.hdrAddr + BitVec.ofNat 64 (272 + 4144 * st.numPages)) st.tailSlack) =
-    (region st.poolBase st.prefixPad ⋆
-      ((((((region st.hdrAddr 80 ⋆ region (st.hdrAddr + 80#64) 96) ⋆
-          region (st.hdrAddr + 176#64) 92) ⋆
-          region (st.hdrAddr + 268#64) 4) ⋆
-          region (st.hdrAddr + 272#64) (48 * st.numPages)) ⋆
-          region (st.hdrAddr + BitVec.ofNat 64 (272 + 48 * st.numPages)) (st.numPages * pageSize)) ⋆
-          region (st.hdrAddr + BitVec.ofNat 64 (272 + 4144 * st.numPages)) st.tailSlack)))
-  rw [hmerge1, hmerge2, hmerge3, hmerge4, hmerge5, hmerge6] at hstep
+  rw [hmeta_eq, hdb_eq, hde_eq] at hstep
+  rw [region_merge_eq (a := st.hdrAddr) (n1 := 80) (n2 := 96) (n := 176) rfl (by decide),
+    region_merge_eq (a := st.hdrAddr) (n1 := 176) (n2 := 92) (n := 268) rfl (by decide),
+    region_merge_eq (a := st.hdrAddr) (n1 := 268) (n2 := 4) (n := 272) rfl (by decide),
+    region_merge_eq (a := st.hdrAddr) (n1 := 272) (n2 := 48 * st.numPages)
+      (n := 272 + 48 * st.numPages) rfl (by unfold heapBytes pageStride at htot; omega),
+    region_merge_eq (a := st.hdrAddr) (n1 := 272 + 48 * st.numPages)
+      (n2 := st.numPages * pageSize) (n := 272 + 4144 * st.numPages)
+      (by unfold pageSize; omega) (by unfold heapBytes pageStride at htot; omega),
+    region_merge_eq (a := st.hdrAddr) (n1 := 272 + 4144 * st.numPages) (n2 := st.tailSlack)
+      (n := poolCap - st.prefixPad)
+      (by unfold HeapState.tailSlack heapBytes pageStride at *; rw [hlay.2.1]; omega)
+      (by omega)] at hstep
   unfold HeapState.hdrAddr at hstep
-  rw [hmerge7, hpool] at hstep
+  rw [region_merge_eq (a := st.poolBase) (n1 := st.prefixPad) (n2 := poolCap - st.prefixPad)
+    (n := poolCap) (by unfold heapBytes pageStride at htot; omega) hcap64, hlay.1] at hstep
   exact hstep
 
 /-! ## 6. Dyadic Arithmetic, XOR Buddy, & `clz32`/`ctz32` Decomposition -/
@@ -1556,6 +1478,109 @@ theorem RangeUnclaimed.congr {pages pages' : List C0PageMeta} {lo len : Nat}
     RangeUnclaimed pages' lo len :=
   ⟨by rw [hlen]; exact h.1, hinside, hbefore⟩
 
+private theorem aligned_le_next {a b s : Nat} (ha : a % s = 0) (hlt : a < b) (hb : b % s = 0) :
+    a + s ≤ b := by
+  have hda := Nat.div_add_mod' a s
+  have hdb := Nat.div_add_mod' b s
+  rw [ha, Nat.add_zero] at hda; rw [hb, Nat.add_zero] at hdb
+  have hq : a / s + 1 ≤ b / s := Classical.byContradiction fun hge => by
+    have hm := Nat.mul_le_mul_right s (show b / s ≤ a / s by omega)
+    rw [hda, hdb] at hm; omega
+  have hm := Nat.mul_le_mul_right s hq
+  rw [Nat.succ_mul, hda, hdb] at hm; exact hm
+
+private theorem aligned_eq_of_in_block {c b s : Nat} (hc : c % s = 0) (hb : b % s = 0)
+    (hle : c ≤ b) (hlt : b < c + s) : c = b :=
+  Nat.le_antisymm hle (Classical.byContradiction fun hgt => by
+    have := aligned_le_next hc (by omega) hb; omega)
+
+private theorem aligned_in_superblock {c r b s big : Nat}
+    (hc : c % big = 0) (hr : r % s = 0) (hdvd : s ∣ big)
+    (hbr : b = r ∨ b < r + s) (hrb : r ≤ b) (hcle : c ≤ b) (hblt : b < c + big) :
+    c ≤ r ∧ r + s ≤ c + big := by
+  obtain ⟨d, hd⟩ := hdvd
+  have hc_s : c % s = 0 := by
+    have hdm := Nat.div_add_mod' c big
+    rw [hc, Nat.add_zero, hd] at hdm
+    have hm : c = (c / (s * d) * d) * s := by rw [Nat.mul_assoc, Nat.mul_comm d s]; exact hdm.symm
+    rw [hm]; exact Nat.mul_mod_left _ _
+  have hcr : c ≤ r := Classical.byContradiction fun hgt => by
+    have h1 := aligned_le_next hr (by omega) hc_s
+    rcases hbr with rfl | hlt <;> omega
+  have hcb_s : (c + big) % s = 0 := by
+    rw [hd, Nat.add_mod, hc_s, Nat.mul_mod_right]; rfl
+  have hrs : r + s ≤ c + big := aligned_le_next hr (by omega) hcb_s
+  exact ⟨hcr, hrs⟩
+
+private theorem coalesced_no_smaller_order_step {pages : List C0PageMeta} {m k a : Nat}
+    (hbw : PagesBlockWf pages) (hcov : AllPagesCovered pages) (hnob : NoFreeBuddies pages)
+    (hnonlive : ∀ i, i < pages.length →
+      (pages.getD i default).state ≠ pageLarge ∧ (pages.getD i default).state ≠ pageSlab)
+    (hm : m < numOrders) (hplen : pages.length = 1 <<< m)
+    (hkm : k < m)
+    (hminimal : ∀ k' < k, ∀ b < pages.length,
+      (pages.getD b default).state = pageFree → (pages.getD b default).sc_or_ord.toNat ≠ k')
+    (ha : a < pages.length) (haf : (pages.getD a default).state = pageFree)
+    (haord : (pages.getD a default).sc_or_ord.toNat = k) : False := by
+  have hord24 : k + 1 < numOrders := by omega
+  have halign : a % (1 <<< k) = 0 := haord ▸ ((hbw a ha).2.1 haf).2.1
+  have hlt32 : a < 2 ^ 32 := by
+    have : 1 <<< m < 2 ^ 32 := by
+      rw [shiftLeft_one_eq_pow]
+      exact Nat.pow_lt_pow_right (by decide) (by unfold numOrders at hm; omega)
+    omega
+  obtain ⟨hb_al, _, hrest⟩ := dyadic_xor_buddy hord24 halign
+  obtain ⟨hr_al, hcases⟩ := hrest hlt32
+  obtain ⟨buddy, hbudDef⟩ : ∃ x, x = a ^^^ (1 <<< k) := ⟨_, rfl⟩
+  obtain ⟨root, hrtDef⟩ : ∃ x, x = a &&& (2 ^ 32 - 1 - (1 <<< k)) := ⟨_, rfl⟩
+  rw [← hbudDef] at hb_al hcases
+  rw [← hrtDef] at hr_al hcases
+  have h2k : 1 <<< (k + 1) = (1 <<< k) + (1 <<< k) := by
+    rw [shiftLeft_one_eq_pow, shiftLeft_one_eq_pow, Nat.pow_succ]; omega
+  have hposk : 0 < 1 <<< k := by rw [shiftLeft_one_eq_pow]; exact Nat.two_pow_pos k
+  have hm_al : (1 <<< m) % (1 <<< (k + 1)) = 0 := by
+    obtain ⟨c, hc⟩ : (1 <<< (k + 1)) ∣ (1 <<< m) := by
+      rw [shiftLeft_one_eq_pow, shiftLeft_one_eq_pow]; exact Nat.pow_dvd_pow 2 (by omega)
+    rw [hc]; exact Nat.mul_mod_right _ _
+  have hr_lt : root < 1 <<< m := by rcases hcases with ⟨har, _⟩ | ⟨_, har⟩ <;> omega
+  have hr_end : root + (1 <<< (k + 1)) ≤ 1 <<< m := aligned_le_next hr_al hr_lt hm_al
+  have hbuddy_bound : buddy + (1 <<< k) ≤ pages.length := by
+    rw [hplen]; rcases hcases with ⟨_, hbr⟩ | ⟨hbr, _⟩ <;> omega
+  have hbuddy_lt : buddy < pages.length := by omega
+  obtain ⟨c, hcle, hclt, hcne, hcbuddy⟩ := (hcov buddy hbuddy_lt).elim False.elim id
+  have ⟨hcnl, hcns⟩ := hnonlive c hclt
+  have hcf := pageState_eq_free_of_ne (hbw c hclt).1 hcne hcnl hcns
+  have hsp_c : blockSpan (pages.getD c default) =
+      1 <<< (pages.getD c default).sc_or_ord.toNat := by
+    unfold blockSpan; rw [ite_eq_left hcf]
+  rw [hsp_c] at hcbuddy
+  have hge_k : k ≤ (pages.getD c default).sc_or_ord.toNat :=
+    Classical.byContradiction fun hlt => hminimal _ (by omega) c hclt hcf rfl
+  by_cases hord_eq : (pages.getD c default).sc_or_ord.toNat = k
+  · have hc_al : c % (1 <<< k) = 0 := hord_eq ▸ ((hbw c hclt).2.1 hcf).2.1
+    rw [hord_eq] at hcbuddy
+    have hc_eq_b : c = buddy := aligned_eq_of_in_block hc_al hb_al hcle hcbuddy
+    subst hc_eq_b
+    have hnb := hnob a ha haf (by rw [haord]; exact hord24)
+    rw [haord, ← hbudDef] at hnb
+    exact hnb hbuddy_bound ⟨hcf, hord_eq⟩
+  · have hgt_k : k + 1 ≤ (pages.getD c default).sc_or_ord.toNat := by omega
+    have hc_al : c % (1 <<< (pages.getD c default).sc_or_ord.toNat) = 0 :=
+      ((hbw c hclt).2.1 hcf).2.1
+    have hdvd : (1 <<< (k + 1)) ∣ (1 <<< (pages.getD c default).sc_or_ord.toNat) := by
+      rw [shiftLeft_one_eq_pow, shiftLeft_one_eq_pow]; exact Nat.pow_dvd_pow 2 hgt_k
+    have hbr : buddy = root ∨ buddy < root + (1 <<< (k + 1)) := by
+      rcases hcases with ⟨_, h1⟩ | ⟨h1, _⟩
+      · exact Or.inr (by omega)
+      · exact Or.inl h1
+    have hrb : root ≤ buddy := by rcases hcases with ⟨_, h1⟩ | ⟨h1, _⟩ <;> omega
+    obtain ⟨hcr, hrs⟩ := aligned_in_superblock hc_al hr_al hdvd hbr hrb hcle hcbuddy
+    have ha_in_c : c ≤ a ∧ a < c + (1 <<< (pages.getD c default).sc_or_ord.toNat) := by
+      rcases hcases with ⟨har, _⟩ | ⟨_, har⟩ <;> omega
+    have hne_ca : c ≠ a := fun hca => by subst hca; rw [haord] at hgt_k; omega
+    have hint_a := ((hbw c hclt).2.1 hcf).2.2.2 a (by omega) ha_in_c.2
+    rw [haf] at hint_a; nomatch hint_a
+
 /-- Single-block coalescing theorem: on a power-of-2 heap (`numPages = 2^m`, `m < 24`) with
 `liveAt = AllocMap.empty`, maximal coalescing (`NoFreeBuddies`) guarantees all pages coalesce back
 into ONE single free block `[0, 2^m)` of order `m`. -/
@@ -1563,12 +1588,8 @@ theorem coalesced_single_block_of_pow2 {st : HeapState} {h poolBase : BitVec 64}
     (hwf : st.Wf h poolBase poolCap) (hempty : st.liveAt = AllocMap.empty)
     (hm : m < numOrders) (hnp : st.numPages = 1 <<< m) :
     st.hdr.free_pages.toNat = 1 <<< m ∧ st.buddyLists ⟨m, hm⟩ = [0] := by
-  have hlay := hwf.1
-  have hbm := hwf.2.1
-  have hbw := hbm.1
-  have hcov := hwf.2.2.1
-  have hnob := hwf.2.2.2.1
-  have hfp := hwf.2.2.2.2
+  have hlay := hwf.1; have hbm := hwf.2.1; have hbw := hbm.1
+  have hcov := hwf.2.2.1; have hnob := hwf.2.2.2.1; have hfp := hwf.2.2.2.2
   have hplen : st.pages.length = 1 <<< m := by rw [hlay.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hnp]
   have hnonlive := all_nonlive_of_liveAt_empty hwf hempty
   have hfp_eq : st.hdr.free_pages.toNat = 1 <<< m := by
@@ -1584,155 +1605,37 @@ theorem coalesced_single_block_of_pow2 {st : HeapState} {h poolBase : BitVec 64}
           Nat.pow_lt_pow_right (by decide) (by omega)
         omega
     refine Nat.le_antisymm hle_m (Classical.byContradiction fun hlt_m => ?_)
-    suffices hstep : ∀ k, k < m →
-        (∀ k' < k, ∀ a < st.pages.length,
-          (st.pages.getD a default).state = pageFree →
-          (st.pages.getD a default).sc_or_ord.toNat ≠ k') →
-        ∀ a < st.pages.length,
-          (st.pages.getD a default).state = pageFree →
-          (st.pages.getD a default).sc_or_ord.toNat = k → False by
-      have hmin : ∀ n, (∃ k ≤ n, k < m ∧ ∃ a < st.pages.length,
-          (st.pages.getD a default).state = pageFree ∧
-          (st.pages.getD a default).sc_or_ord.toNat = k) → False := by
-        intro n
-        induction n with
-        | zero =>
-          rintro ⟨k, hk0, hkm, a, ha, haf, haord⟩
-          have hk : k = 0 := by omega
-          subst hk
-          exact hstep 0 hkm (fun _ hlt => by omega) a ha haf haord
-        | succ n ih =>
-          rintro ⟨k, hkle, hkm, a, ha, haf, haord⟩
-          by_cases hex_le : ∃ k' ≤ n, k' < m ∧ ∃ b < st.pages.length,
-              (st.pages.getD b default).state = pageFree ∧
-              (st.pages.getD b default).sc_or_ord.toNat = k'
-          · exact ih hex_le
-          · have hk_eq : k = n + 1 := Classical.byContradiction fun hne =>
-              hex_le ⟨k, by omega, hkm, a, ha, haf, haord⟩
-            subst hk_eq
-            exact hstep (n + 1) hkm (fun k' hk' b hb hbf hbord =>
-              hex_le ⟨k', by omega, by omega, b, hb, hbf, hbord⟩) a ha haf haord
-      exact hmin _ ⟨_, Nat.le_refl _, by omega, i, hi, hif, rfl⟩
-    intro k hkm hminimal a ha haf haord
-    have ha_bw := (hbw a ha).2.1 haf
-    have halign : a % (1 <<< k) = 0 := haord ▸ ha_bw.2.1
-    have hlt32 : a < 2 ^ 32 := by
-      have := hlay.2.2.2.2.2.2.2.2.2.1
-      rw [hlay.2.2.2.2.2.2.2.2.2.2.2.2.2.1] at ha
-      unfold maxPages at this; omega
-    obtain ⟨hb_al, _, hrest⟩ := dyadic_xor_buddy (ord := k) (by omega) halign
-    obtain ⟨hr_al, hcases⟩ := hrest hlt32
-    let buddy := a ^^^ (1 <<< k)
-    have h2k : 1 <<< (k + 1) = (1 <<< k) + (1 <<< k) := by
-      rw [shiftLeft_one_eq_pow, shiftLeft_one_eq_pow, Nat.pow_succ]; omega
-    have hbuddy_bound : buddy + (1 <<< k) ≤ st.pages.length := by
-      rw [hplen]
-      have hdiv : (1 <<< (k + 1)) ∣ (1 <<< m) := by
-        rw [shiftLeft_one_eq_pow, shiftLeft_one_eq_pow]; exact Nat.pow_dvd_pow 2 (by omega)
-      obtain ⟨c, hc⟩ := hdiv
-      have ha_lt : a < 1 <<< m := by rwa [← hplen]
-      rcases hcases with ⟨har, hbr⟩ | ⟨hbr, har⟩
-      · have h1 : a + (1 <<< (k + 1)) ≤ 1 <<< m := by
-          have hamod : a % (1 <<< (k + 1)) = 0 := har ▸ hr_al
-          have := Nat.div_add_mod' a (1 <<< (k + 1))
-          have hqlt : a / (1 <<< (k + 1)) < c :=
-            Classical.byContradiction fun hge => by
-              have := Nat.mul_le_mul_left (1 <<< (k + 1)) (show c ≤ a / (1 <<< (k + 1)) by omega)
-              rw [← hc, Nat.mul_comm] at this; omega
-          have hle1 := Nat.mul_le_mul_right (1 <<< (k + 1))
-            (show a / (1 <<< (k + 1)) + 1 ≤ c by omega)
-          rw [Nat.succ_mul, Nat.mul_comm c, ← hc] at hle1; omega
-        dsimp only [buddy]; omega
-      · dsimp only [buddy]; omega
-    have hbuddy_lt : buddy < st.pages.length := by
-      have : 0 < 1 <<< k := by rw [shiftLeft_one_eq_pow]; exact Nat.two_pow_pos _
-      omega
-    obtain ⟨c, hcle, hclt, _, hcbuddy⟩ := (hcov buddy hbuddy_lt).elim False.elim id
-    have ⟨hcnl, hcns⟩ := hnonlive c hclt
-    have hcf : (st.pages.getD c default).state = pageFree := by
-      have hle := (hbw c hclt).1
-      unfold pageInterior pageFree pageLarge pageSlab at *; bv_omega
-    have hsp_c : blockSpan (st.pages.getD c default) =
-        1 <<< (st.pages.getD c default).sc_or_ord.toNat := by
-      unfold blockSpan; rw [ite_eq_left hcf]
-    rw [hsp_c] at hcbuddy
-    have hge_k : k ≤ (st.pages.getD c default).sc_or_ord.toNat :=
-      Classical.byContradiction fun hlt => hminimal _ (by omega) c hclt hcf rfl
-    by_cases hord_eq : (st.pages.getD c default).sc_or_ord.toNat = k
-    · have hc_al : c % (1 <<< k) = 0 := hord_eq ▸ ((hbw c hclt).2.1 hcf).2.1
-      have hc_eq_b : c = buddy := by
-        have h1 := Nat.div_add_mod' c (1 <<< k)
-        have h2 := Nat.div_add_mod' buddy (1 <<< k)
-        rw [hc_al] at h1; rw [hb_al] at h2; rw [hord_eq] at hcbuddy
-        have hq1 : c / (1 <<< k) ≤ buddy / (1 <<< k) := Nat.div_le_div_right hcle
-        have hq2 : buddy / (1 <<< k) < c / (1 <<< k) + 1 :=
-          Classical.byContradiction fun hge => by
-            have := Nat.mul_le_mul_right (1 <<< k)
-              (show c / (1 <<< k) + 1 ≤ buddy / (1 <<< k) by omega)
-            rw [Nat.succ_mul] at this; omega
-        have hq_eq : c / (1 <<< k) = buddy / (1 <<< k) := by omega
-        rw [← h1, ← h2, Nat.add_zero, Nat.add_zero, hq_eq]
-      subst hc_eq_b
-      have hnb := hnob a ha haf (by omega)
-      rw [haord] at hnb
-      exact hnb hbuddy_bound ⟨hcf, hord_eq⟩
-    · have hgt_k : k + 1 ≤ (st.pages.getD c default).sc_or_ord.toNat := by omega
-      have hc_al : c % (1 <<< (st.pages.getD c default).sc_or_ord.toNat) = 0 :=
-        ((hbw c hclt).2.1 hcf).2.1
-      have hdvd : (1 <<< (k + 1)) ∣ (1 <<< (st.pages.getD c default).sc_or_ord.toNat) := by
-        rw [shiftLeft_one_eq_pow, shiftLeft_one_eq_pow]; exact Nat.pow_dvd_pow 2 hgt_k
-      obtain ⟨d, hd⟩ := hdvd
-      have hc_al1 : c % (1 <<< (k + 1)) = 0 := by
-        have hdm := Nat.div_add_mod' c (1 <<< (st.pages.getD c default).sc_or_ord.toNat)
-        rw [hc_al, Nat.add_zero, hd] at hdm
-        have hmul_eq : c = (c / (1 <<< (k + 1) * d) * d) * (1 <<< (k + 1)) := by
-          rw [Nat.mul_assoc, Nat.mul_comm d (1 <<< (k + 1))]; exact hdm.symm
-        rw [hmul_eq]; exact Nat.mul_mod_left _ _
-      have ha_in_c : c ≤ a ∧ a < c + (1 <<< (st.pages.getD c default).sc_or_ord.toNat) := by
-        have hc_mul := Nat.div_add_mod' c (1 <<< (k + 1))
-        have hr_mul := Nat.div_add_mod' (a &&& (2 ^ 32 - 1 - (1 <<< k))) (1 <<< (k + 1))
-        rw [hc_al1, Nat.add_zero] at hc_mul; rw [hr_al, Nat.add_zero] at hr_mul
-        have hposk : 0 < 1 <<< k := by rw [shiftLeft_one_eq_pow]; exact Nat.two_pow_pos k
-        have hq_le : c / (1 <<< (k + 1)) ≤
-            (a &&& (2 ^ 32 - 1 - (1 <<< k))) / (1 <<< (k + 1)) :=
-          Classical.byContradiction fun hgt => by
-            have hstep := Nat.mul_le_mul_right (1 <<< (k + 1))
-              (show (a &&& (2 ^ 32 - 1 - (1 <<< k))) / (1 <<< (k + 1)) + 1 ≤
-                c / (1 <<< (k + 1)) by omega)
-            rw [Nat.succ_mul, hc_mul, hr_mul] at hstep
-            dsimp only [buddy] at hcle
-            rcases hcases with ⟨_, hbr⟩ | ⟨hbr, _⟩ <;> omega
-        have hq_lt : (a &&& (2 ^ 32 - 1 - (1 <<< k))) / (1 <<< (k + 1)) <
-            c / (1 <<< (k + 1)) + d :=
-          Classical.byContradiction fun hge => by
-            have hstep := Nat.mul_le_mul_right (1 <<< (k + 1))
-              (show c / (1 <<< (k + 1)) + d ≤
-                (a &&& (2 ^ 32 - 1 - (1 <<< k))) / (1 <<< (k + 1)) by omega)
-            rw [Nat.add_mul, hc_mul, hr_mul, Nat.mul_comm d, ← hd] at hstep
-            dsimp only [buddy] at hcbuddy
-            rcases hcases with ⟨_, hbr⟩ | ⟨hbr, _⟩ <;> omega
-        have hcle_r : c ≤ a &&& (2 ^ 32 - 1 - (1 <<< k)) := by
-          have hstep := Nat.mul_le_mul_right (1 <<< (k + 1)) hq_le
-          rwa [hc_mul, hr_mul] at hstep
-        have hr_end : (a &&& (2 ^ 32 - 1 - (1 <<< k))) + (1 <<< (k + 1)) ≤
-            c + (1 <<< (st.pages.getD c default).sc_or_ord.toNat) := by
-          have hstep := Nat.mul_le_mul_right (1 <<< (k + 1))
-            (show (a &&& (2 ^ 32 - 1 - (1 <<< k))) / (1 <<< (k + 1)) + 1 ≤
-              c / (1 <<< (k + 1)) + d by omega)
-          rwa [Nat.succ_mul, Nat.add_mul, hc_mul, hr_mul, Nat.mul_comm d, ← hd] at hstep
-        rcases hcases with ⟨har, _⟩ | ⟨_, har⟩ <;> omega
-      have hne_ca : c ≠ a := fun hca => by subst hca; rw [haord] at hgt_k; omega
-      have hint_a := ((hbw c hclt).2.1 hcf).2.2.2 a (by omega) ha_in_c.2
-      rw [haf] at hint_a; nomatch hint_a
+    have hmin : ∀ n, (∃ k ≤ n, k < m ∧ ∃ a < st.pages.length,
+        (st.pages.getD a default).state = pageFree ∧
+        (st.pages.getD a default).sc_or_ord.toNat = k) → False := by
+      intro n
+      induction n with
+      | zero =>
+        rintro ⟨k, hk0, hkm, a, ha, haf, haord⟩
+        have hk : k = 0 := by omega
+        subst hk
+        exact coalesced_no_smaller_order_step hbw hcov hnob hnonlive hm hplen hkm
+          (fun _ hlt => by omega) ha haf haord
+      | succ n ih =>
+        rintro ⟨k, hkle, hkm, a, ha, haf, haord⟩
+        by_cases hex_le : ∃ k' ≤ n, k' < m ∧ ∃ b < st.pages.length,
+            (st.pages.getD b default).state = pageFree ∧
+            (st.pages.getD b default).sc_or_ord.toNat = k'
+        · exact ih hex_le
+        · have hk_eq : k = n + 1 := Classical.byContradiction fun hne =>
+            hex_le ⟨k, by omega, hkm, a, ha, haf, haord⟩
+          subst hk_eq
+          exact coalesced_no_smaller_order_step hbw hcov hnob hnonlive hm hplen hkm
+            (fun k' hk' b hb hbf hbord =>
+              hex_le ⟨k', by omega, by omega, b, hb, hbf, hbord⟩) ha haf haord
+    exact hmin _ ⟨_, Nat.le_refl _, by omega, i, hi, hif, rfl⟩
   have h0lt : 0 < st.pages.length := by
     rw [hplen, shiftLeft_one_eq_pow]; exact Nat.two_pow_pos m
-  obtain ⟨c0, hc0le, hc0lt, hc0ne, _⟩ := (hcov 0 h0lt).elim False.elim id
+  obtain ⟨c0, _, hc0lt, hc0ne, _⟩ := (hcov 0 h0lt).elim False.elim id
   have hc0_eq : c0 = 0 := by omega
   subst hc0_eq
   have ⟨h0nl, h0ns⟩ := hnonlive 0 h0lt
-  have h0f : (st.pages.getD 0 default).state = pageFree := by
-    have hle := (hbw 0 h0lt).1
-    unfold pageInterior pageFree pageLarge pageSlab at *; bv_omega
+  have h0f := pageState_eq_free_of_ne (hbw 0 h0lt).1 hc0ne h0nl h0ns
   have h0ord : (st.pages.getD 0 default).sc_or_ord.toNat = m := hall_ord_m 0 h0lt h0f
   have hmem_iff := (hbm.2.1 ⟨m, hm⟩).2.2.2
   have hnd := (hbm.2.1 ⟨m, hm⟩).2.1
@@ -1833,6 +1736,93 @@ theorem slabMem_preserved_of_meta {pages pages' : List C0PageMeta} {sl : List Na
     have ⟨m1, m2, m4⟩ := hmeta i hlt hne
     exact (hiff i).mpr ⟨hlt, m1 ▸ hsl, by rw [← m2]; exact hsc, by rw [← m4]; exact hfc⟩
 
+private theorem blockSpan_of_interior {pm : C0PageMeta} (hi : pm.state = pageInterior) :
+    blockSpan pm = 0 := by
+  unfold blockSpan
+  rw [ite_eq_right (by rw [hi]; decide), ite_eq_right (by rw [hi]; decide),
+    ite_eq_right (by rw [hi]; decide)]
+
+private theorem blockSpan_drop_skip (pages : List C0PageMeta) {i k : Nat}
+    (hik : i < k) (hkle : k ≤ pages.length)
+    (hint : ∀ j, i < j → j < k → (pages.getD j default).state = pageInterior)
+    (hi : i < pages.length) :
+    ((pages.drop i).map blockSpan).sum =
+      blockSpan (pages.getD i default) + ((pages.drop k).map blockSpan).sum := by
+  have hstep : ∀ d, i + 1 + d ≤ k →
+      ((pages.drop (i + 1)).map blockSpan).sum =
+        ((pages.drop (i + 1 + d)).map blockSpan).sum := by
+    intro d
+    induction d with
+    | zero => intro _; rfl
+    | succ d ih =>
+      intro hd
+      have hlt_j : i + 1 + d < pages.length := by omega
+      have h_int : (pages[i + 1 + d]'hlt_j).state = pageInterior := by
+        rw [← getD_eq_getElem_pm pages hlt_j]; exact hint (i + 1 + d) (by omega) (by omega)
+      rw [ih (by omega), List.drop_eq_getElem_cons hlt_j, List.map_cons, List.sum_cons,
+        blockSpan_of_interior h_int, Nat.zero_add,
+        show i + 1 + (d + 1) = i + 1 + d + 1 by omega]
+  have hd_eq := hstep (k - (i + 1)) (by omega)
+  rw [show i + 1 + (k - (i + 1)) = k by omega] at hd_eq
+  rw [List.drop_eq_getElem_cons hi, List.map_cons, List.sum_cons,
+    ← getD_eq_getElem_pm pages hi, hd_eq]
+
+private theorem blockSpan_multi_or_unit {pages : List C0PageMeta} (hbw : PagesBlockWf pages)
+    {i : Nat} (hi : i < pages.length) :
+    (0 < blockSpan (pages.getD i default) ∧
+      i + blockSpan (pages.getD i default) ≤ pages.length ∧
+      ∀ j, i < j → j < i + blockSpan (pages.getD i default) →
+        (pages.getD j default).state = pageInterior) ∨
+    blockSpan (pages.getD i default) ≤ 1 := by
+  have hbw_i := hbw i hi
+  by_cases hfr : (pages.getD i default).state = pageFree
+  · left
+    have hfb := hbw_i.2.1 hfr; dsimp only at hfb
+    have hpos : 0 < 1 <<< (pages.getD i default).sc_or_ord.toNat := by
+      rw [shiftLeft_one_eq_pow]; exact Nat.two_pow_pos _
+    unfold blockSpan; rw [ite_eq_left hfr]; exact ⟨hpos, hfb.2.2.1, hfb.2.2.2⟩
+  · by_cases hlg : (pages.getD i default).state = pageLarge
+    · left
+      have hlb := hbw_i.2.2.1 hlg
+      unfold blockSpan; rw [ite_eq_right hfr, ite_eq_left hlg]
+      exact ⟨hlb.1, hlb.2.1, hlb.2.2⟩
+    · right
+      unfold blockSpan; rw [ite_eq_right hfr, ite_eq_right hlg]; split <;> omega
+
+private theorem blockSpan_drop_bound {pages : List C0PageMeta} (hbw : PagesBlockWf pages) :
+    ∀ d, d ≤ pages.length → ((pages.drop (pages.length - d)).map blockSpan).sum ≤ d := by
+  intro d
+  refine Nat.strongRecOn d ?_
+  intro d ih hdle
+  cases d with
+  | zero => simp
+  | succ d' =>
+    obtain ⟨i, hiDef⟩ : ∃ x, x = pages.length - (d' + 1) := ⟨_, rfl⟩
+    have hi : i < pages.length := by omega
+    rw [← hiDef]
+    rcases blockSpan_multi_or_unit hbw hi with ⟨hpos, hle_len, hint⟩ | hle1
+    · obtain ⟨sp, hspDef⟩ : ∃ s, s = blockSpan (pages.getD i default) := ⟨_, rfl⟩
+      rw [← hspDef] at hpos hle_len hint
+      have hskip := blockSpan_drop_skip pages (k := i + sp) (by omega) hle_len hint hi
+      have hrec := ih (pages.length - (i + sp)) (by omega) (by omega)
+      rw [show pages.length - (pages.length - (i + sp)) = i + sp by omega] at hrec
+      rw [hskip, ← hspDef]; omega
+    · have hrec := ih d' (by omega) (by omega)
+      rw [show pages.length - d' = i + 1 by omega] at hrec
+      rw [List.drop_eq_getElem_cons hi, List.map_cons, List.sum_cons,
+        ← getD_eq_getElem_pm pages hi]; omega
+
+private theorem free_le_blockSpan_sum (xs : List C0PageMeta) :
+    (xs.map fun pm => if pm.state = pageFree then 1 <<< pm.sc_or_ord.toNat else 0).sum ≤
+      (xs.map blockSpan).sum := by
+  induction xs with
+  | nil => exact Nat.le_refl 0
+  | cons x xs ih =>
+    simp only [List.map_cons, List.sum_cons]
+    have hx : (if x.state = pageFree then 1 <<< x.sc_or_ord.toNat else 0) ≤ blockSpan x := by
+      unfold blockSpan; split <;> omega
+    omega
+
 /-- Unified right-to-left sum bound: `freePagesCount pages + blockSpan (pages[pidx]) ≤ pages.length`
 for any `pageLarge` or `pageSlab` descriptor `pidx`. -/
 theorem free_plus_nonfree_le_length {pages : List C0PageMeta} (hbw : PagesBlockWf pages)
@@ -1840,93 +1830,8 @@ theorem free_plus_nonfree_le_length {pages : List C0PageMeta} (hbw : PagesBlockW
     (hkind : (pages.getD pidx default).state = pageLarge ∨
       (pages.getD pidx default).state = pageSlab) :
     freePagesCount pages + blockSpan (pages.getD pidx default) ≤ pages.length := by
-  let w : C0PageMeta → Nat := fun pm => blockSpan pm
-  have hw_int : ∀ pm : C0PageMeta, pm.state = pageInterior → w pm = 0 := fun pm hi => by
-    dsimp only [w]; unfold blockSpan
-    rw [ite_eq_right (by rw [hi]; decide), ite_eq_right (by rw [hi]; decide),
-      ite_eq_right (by rw [hi]; decide)]
-  have hdrop_skip : ∀ (i k : Nat), i < k → k ≤ pages.length →
-      (∀ j, i < j → j < k → (pages.getD j default).state = pageInterior) →
-      ∀ hi : i < pages.length,
-      ((pages.drop i).map w).sum = w (pages.getD i default) + ((pages.drop k).map w).sum := by
-    intro i k hik hkle hint hi
-    have hstep : ∀ d, i + 1 + d ≤ k →
-        ((pages.drop (i + 1)).map w).sum = ((pages.drop (i + 1 + d)).map w).sum := by
-      intro d
-      induction d with
-      | zero => intro _; simp
-      | succ d ih =>
-        intro hd
-        have hlt_j : i + 1 + d < pages.length := by omega
-        have hdrop_eq := List.drop_eq_getElem_cons hlt_j
-        have h_int : (pages[i + 1 + d]'hlt_j).state = pageInterior := by
-          rw [← getD_eq_getElem_pm pages hlt_j]; exact hint (i + 1 + d) (by omega) (by omega)
-        rw [ih (by omega), hdrop_eq, List.map_cons, List.sum_cons, hw_int _ h_int, Nat.zero_add]
-        have : i + 1 + (d + 1) = i + 1 + d + 1 := by omega
-        rw [this]
-    have hd_eq := hstep (k - (i + 1)) (by omega)
-    have hidx : i + 1 + (k - (i + 1)) = k := by omega
-    rw [hidx] at hd_eq
-    rw [List.drop_eq_getElem_cons hi, List.map_cons, List.sum_cons,
-      ← getD_eq_getElem_pm pages hi, hd_eq]
-  have hbound_drop : ∀ d, d ≤ pages.length →
-      ((pages.drop (pages.length - d)).map w).sum ≤ d := by
-    intro d
-    refine Nat.strongRecOn d ?_
-    intro d ih hdle
-    cases d with
-    | zero => simp
-    | succ d' =>
-      let i := pages.length - (d' + 1)
-      have hi : i < pages.length := by omega
-      have hbw_i := hbw i hi
-      by_cases hfr : (pages.getD i default).state = pageFree
-      · have hfb := hbw_i.2.1 hfr
-        have hsp_pos : 0 < 1 <<< (pages.getD i default).sc_or_ord.toNat := by
-          rw [shiftLeft_one_eq_pow]; exact Nat.two_pow_pos _
-        let sp := 1 <<< (pages.getD i default).sc_or_ord.toNat
-        have hskip := hdrop_skip i (i + sp) (by omega) hfb.2.2.1 hfb.2.2.2 hi
-        have hwi : w (pages.getD i default) = sp := by
-          dsimp only [w]; unfold blockSpan; rw [ite_eq_left hfr]
-        have hrec := ih (pages.length - (i + sp)) (by omega) (by omega)
-        have hidx : pages.length - (pages.length - (i + sp)) = i + sp := by omega
-        rw [hidx] at hrec
-        change ((pages.drop i).map w).sum ≤ d' + 1
-        rw [hskip, hwi]; omega
-      · by_cases hlg_i : (pages.getD i default).state = pageLarge
-        · have hlb := hbw_i.2.2.1 hlg_i
-          let sp := (pages.getD i default).run_pages.toNat
-          have hskip := hdrop_skip i (i + sp) (by omega) hlb.2.1 hlb.2.2 hi
-          have hwi : w (pages.getD i default) = sp := by
-            dsimp only [w]; unfold blockSpan; rw [ite_eq_right hfr, ite_eq_left hlg_i]
-          have hrec := ih (pages.length - (i + sp)) (by omega) (by omega)
-          have hidx : pages.length - (pages.length - (i + sp)) = i + sp := by omega
-          rw [hidx] at hrec
-          change ((pages.drop i).map w).sum ≤ d' + 1
-          rw [hskip, hwi]; omega
-        · have hwi : w (pages.getD i default) ≤ 1 := by
-            dsimp only [w]; unfold blockSpan
-            rw [ite_eq_right hfr, ite_eq_right hlg_i]; split <;> omega
-          have hrec := ih d' (by omega) (by omega)
-          have hidx : pages.length - d' = i + 1 := by omega
-          rw [hidx] at hrec
-          change ((pages.drop i).map w).sum ≤ d' + 1
-          rw [List.drop_eq_getElem_cons hi, List.map_cons, List.sum_cons,
-            ← getD_eq_getElem_pm pages hi]
-          omega
-  have htot := hbound_drop pages.length (Nat.le_refl _)
+  have htot := blockSpan_drop_bound hbw pages.length (Nat.le_refl _)
   rw [Nat.sub_self, List.drop_zero] at htot
-  have hle_sum : ∀ (xs : List C0PageMeta),
-      (xs.map fun pm => if pm.state = pageFree then 1 <<< pm.sc_or_ord.toNat else 0).sum ≤
-        (xs.map w).sum := by
-    intro xs
-    induction xs with
-    | nil => simp
-    | cons x xs ih =>
-      simp only [List.map_cons, List.sum_cons]
-      have hx : (if x.state = pageFree then 1 <<< x.sc_or_ord.toNat else 0) ≤ w x := by
-        dsimp only [w]; unfold blockSpan; split <;> omega
-      omega
   have hsplit : pages = pages.take pidx ++ [pages[pidx]'hp] ++ pages.drop (pidx + 1) := by
     have h1 := List.take_append_drop pidx pages
     rw [List.drop_eq_getElem_cons hp] at h1
@@ -1943,15 +1848,14 @@ theorem free_plus_nonfree_le_length {pages : List C0PageMeta} (hbw : PagesBlockW
     conv => lhs; rw [hsplit]
     simp only [List.map_append, List.sum_append, List.map_singleton, List.sum_singleton,
       ite_eq_right hnf_p, Nat.add_zero]
-  have htot_eq : (pages.map w).sum =
-      ((pages.take pidx).map w).sum + blockSpan (pages.getD pidx default) +
-      ((pages.drop (pidx + 1)).map w).sum := by
+  have htot_eq : (pages.map blockSpan).sum =
+      ((pages.take pidx).map blockSpan).sum + blockSpan (pages.getD pidx default) +
+      ((pages.drop (pidx + 1)).map blockSpan).sum := by
     conv => lhs; rw [hsplit]
     simp only [List.map_append, List.sum_append, List.map_singleton, List.sum_singleton,
       ← getD_eq_getElem_pm pages hp]
-    rfl
-  have h1 := hle_sum (pages.take pidx)
-  have h2 := hle_sum (pages.drop (pidx + 1))
+  have h1 := free_le_blockSpan_sum (pages.take pidx)
+  have h2 := free_le_blockSpan_sum (pages.drop (pidx + 1))
   omega
 
 /-- Cast equivalence `(BitVec.setWidth 32 x = BitVec.ofNat 32 k) ↔ (x = BitVec.ofNat 8 k)`. -/
@@ -2014,6 +1918,23 @@ theorem heapState_decode_ptr {st : HeapState} {h poolBase p : BitVec 64} {poolCa
   unfold Spec.pageSize at *; have := p.isLt
   rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
 
+private theorem split_hdr_sep {A B C D E F G H P : Mem 64 → Prop} {m : Mem 64}
+    (hm : ((A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H) ⋆ P) m) :
+    (B ⋆ (A ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ P)) m := by
+  have h0 : (A ⋆ (B ⋆ (C ⋆ (D ⋆ (E ⋆ (F ⋆ (G ⋆ (H ⋆ P)))))))) m := by
+    simpa only [sep_assoc] using hm
+  rw [sep_swap12_dy A B] at h0
+  simpa only [sep_assoc] using h0
+
+private theorem split_pm_sep {A B C D E F1 F2 F3 G H P : Mem 64 → Prop} {m : Mem 64}
+    (hm : ((A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ (F1 ⋆ (F2 ⋆ F3)) ⋆ G ⋆ H) ⋆ P) m) :
+    (B ⋆ F1 ⋆ (A ⋆ C ⋆ D ⋆ E ⋆ F2 ⋆ F3 ⋆ G ⋆ H ⋆ P)) m := by
+  have h0 : (A ⋆ (B ⋆ (C ⋆ (D ⋆ (E ⋆ (F1 ⋆ (F2 ⋆ (F3 ⋆ (G ⋆ (H ⋆ P)))))))))) m := by
+    simpa only [sep_assoc] using hm
+  rw [sep_swap12_dy A B, sep_swap12_dy E F1, sep_swap12_dy D F1, sep_swap12_dy C F1,
+    sep_swap12_dy A F1] at h0
+  simpa only [sep_assoc] using h0
+
 /-- Split `(heapMem st ⋆ P) m` to expose `bytes h st.hdr.toBytes` at the front. -/
 theorem heapMem_split_hdr {st : HeapState} {h : BitVec 64} {P : Mem 64 → Prop} {m : Mem 64}
     (hha : h = st.hdrAddr) (hm : (heapMem st ⋆ P) m) :
@@ -2022,7 +1943,7 @@ theorem heapMem_split_hdr {st : HeapState} {h : BitVec 64} {P : Mem 64 → Prop}
       array (t := i32) (h + 176#64) st.slabHeads ⋆ cell (t := i32) (h + 268#64) st.flags ⋆
       pageMetaArray st.metaAddr st.pages ⋆ dataPagesMem st.dataBase st.pages st.pages.length ⋆
       region st.dataEnd st.tailSlack ⋆ P)) m := by
-  unfold heapMem at hm; rw [← hha] at hm; exact sep_cast hm (by ac_rfl)
+  unfold heapMem at hm; rw [← hha] at hm; exact split_hdr_sep hm
 
 /-- Split `(heapMem st ⋆ P) m` to focus `bytes h st.hdr.toBytes` and `meta[pidx]`. -/
 theorem heapMem_split_pageMeta {st : HeapState} {h : BitVec 64} {pidx : BitVec 32}
@@ -2046,7 +1967,7 @@ theorem heapMem_split_pageMeta {st : HeapState} {h : BitVec 64} {pidx : BitVec 3
   rw [bv32_sw64_mul48 pidx]
   unfold pageMetaCell HeapState.metaAddr at hm
   unfold HeapState.metaAddr
-  exact sep_cast hm (by ac_rfl)
+  exact split_pm_sep hm
 
 end
 

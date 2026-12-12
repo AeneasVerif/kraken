@@ -11,12 +11,9 @@ public import LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
 public import LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
 public import LeanQbe.T.Std.Alloc.Growable.Proofs.MultiHeapLib
 import LeanQbe.T.Std.Alloc.Proofs.Lib.SlabSlots
-import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Index64
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.Loop
-import Kraken.Separation
 
 /-!
 # WP Soundness Proof for `c0_mheap_add_region` (`Growable/Proofs/c0_mheap_add_region.lean`)
@@ -38,6 +35,33 @@ open LeanQbe.T.Std.Alloc.Proofs.Lib
 open LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
 open LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
 open scoped LeanQbe.T.FC
+
+private theorem sep_swap12_mar (A B : Mem 64 → Prop) {C : Mem 64 → Prop} :
+    (A ⋆ (B ⋆ C)) = (B ⋆ (A ⋆ C)) := by
+  rw [← sep_assoc, sep_comm A B, sep_assoc]
+
+private theorem mar_load_mh {C1 C2 A1 A2 A3 RM Reg R : Mem 64 → Prop} {m : Mem 64}
+    (hm : ((C1 ⋆ C2 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ RM) ⋆ Reg ⋆ R) m) :
+    (C1 ⋆ (C2 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ RM ⋆ Reg ⋆ R)) m := by
+  simpa only [sep_assoc] using hm
+
+private theorem mar_init_pre {C1 C2 A1 A2 A3 RM Reg R : Mem 64 → Prop} {m : Mem 64}
+    (hm : ((C1 ⋆ C2 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ RM) ⋆ Reg ⋆ R) m) :
+    (Reg ⋆ (C1 ⋆ C2 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ RM ⋆ R)) m := by
+  have h0 : (C1 ⋆ (C2 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (RM ⋆ (Reg ⋆ R))))))) m := by
+    simpa only [sep_assoc] using hm
+  rw [sep_swap12_mar RM Reg, sep_swap12_mar A3 Reg, sep_swap12_mar A2 Reg,
+    sep_swap12_mar A1 Reg, sep_swap12_mar C2 Reg, sep_swap12_mar C1 Reg] at h0
+  simpa only [sep_assoc] using h0
+
+private theorem mar_init_fail {C1 C2 A1 A2 A3 RM Reg R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (Reg ⋆ (C1 ⋆ C2 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ RM ⋆ R)) m) :
+    ((C1 ⋆ C2 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ RM) ⋆ Reg ⋆ R) m := by
+  have h0 : (Reg ⋆ (C1 ⋆ (C2 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (RM ⋆ R))))))) m := by
+    simpa only [sep_assoc] using hm
+  rw [sep_swap12_mar Reg C1, sep_swap12_mar Reg C2, sep_swap12_mar Reg A1,
+    sep_swap12_mar Reg A2, sep_swap12_mar Reg A3, sep_swap12_mar Reg RM] at h0
+  simpa only [sep_assoc] using h0
 
 private theorem add_region_post_wf {st : MultiHeapState} {h base len : BitVec 64}
     (hwf : st.Wf) (hn_lt : st.regs.length < 64)
@@ -105,7 +129,8 @@ private theorem add_region_post_wf {st : MultiHeapState} {h base len : BitVec 64
       subst hk_eq
       simp only [st', List.getElem_append_right (Nat.le_refl _),
         Nat.sub_self, List.getElem_cons_zero, rNew]
-      refine ⟨⟨hnz, hheq, hal, hfit', hmin, fun _ _ hl => by simp [AllocMap.empty] at hl⟩,
+      refine ⟨⟨hnz, hheq, hal, hfit', hmin,
+          fun _ _ hl => by dsimp only [AllocMap.empty] at hl; nomatch hl⟩,
         ?_, ?_, ?_⟩
       · rw [List.getD_eq_getElem?_getD, List.getElem?_set_self hhl_lt]; rfl
       · rw [List.getD_eq_getElem?_getD, List.getElem?_set_self hbl_lt]; rfl
@@ -148,10 +173,7 @@ theorem c0_mheap_add_region_wp (Γ : Env)
         fsteps_nogrp
         tactic => left; exact ⟨rfl, Or.inr (Or.inl rfl), hm_fail⟩
     · have hload_mh : loadVal m i64 mh = some (BitVec.ofNat 64 st.regs.length) :=
-        loadVal_cell64 (R := cell64 (mh + 8#64) (BitVec.ofNat 64 st.active) ⋆
-          array64 (mh + 16#64) st.heaps ⋆ array64 (mh + 528#64) st.bases ⋆
-          array64 (mh + 1040#64) st.ends ⋆ regionsMem st.regs ⋆ region base len.toNat ⋆ R)
-          (by framecalc using hm1)
+        loadVal_cell64 (mar_load_mh hm1)
       have huge_f : BitVec.ule (64 : BitVec 64) (BitVec.ofNat 64 st.regs.length) = false := by
         simp [BitVec.ule, hn_toNat]; omega
       have hlen_beq : decide (len = (0 : BitVec 64)) = false := decide_eq_false hl0
@@ -300,7 +322,7 @@ theorem c0_mheap_add_region_wp (Γ : Env)
                   array64 (mh + 528#64) st.bases ⋆
                   array64 (mh + 1040#64) st.ends ⋆
                   regionsMem st.regs ⋆ R,
-                  sep_cast hm1 (by ac_rfl), ?_⟩
+                  mar_init_pre hm1, ?_⟩
                 intro h m3 hres
                 rcases hres with ⟨rfl, hbad, hm3⟩ |
                     ⟨hst, hnz, hheq, hal, hfit', hmin, hst_wf, hst_live, _, hm3⟩
@@ -313,7 +335,7 @@ theorem c0_mheap_add_region_wp (Γ : Env)
                         · exact Or.inr (Or.inr (Or.inl h1))
                         · exact Or.inr (Or.inr (Or.inr (Or.inl h2)))
                       · refine pack_mheapInv2 hwf rfl rfl ?_
-                        unfold mheapMem; framecalc using hm3
+                        unfold mheapMem; exact mar_init_fail hm3
                 · have hawf : AllocWf hst h base len.toNat := allocWf_of_empty hst_wf hst_live
                   have hm3_inv : (AllocHeapInv h base len.toNat AllocMap.empty ⋆
                       cell64 mh (BitVec.ofNat 64 st.regs.length) ⋆

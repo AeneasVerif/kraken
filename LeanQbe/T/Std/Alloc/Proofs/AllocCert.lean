@@ -86,7 +86,7 @@ public theorem c0SlabCert : SegCert Spec.Buddy.specs c0_slab_fns Spec.Slab.slabS
   have hUsable := has_c0_malloc_usable_size hSlab
   have hZero := has_c0_zero_words hSlab
   have hCopy := has_c0_copy_bytes hSlab
-  simp only [TableImpl, c0_slab_fns, Spec.Slab.slabSpecs]
+  dsimp only [TableImpl, c0_slab_fns, Spec.Slab.slabSpecs]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
     trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, c0_size_to_class_wp Γ⟩
@@ -135,13 +135,23 @@ public theorem c0AllocMod_allFns_wf : AllFns Fn.Wf c0AllocMod.fns := by
   refine AllFns.append c0BuddyMod_allFns_wf ?_
   have hmem : ∀ f ∈ c0_slab_fns, f.Wf := fun f hf =>
     c0AllocMod_wf f (by rw [c0AllocMod_fns]; exact List.mem_append_right _ hf)
-  simp only [AllFns, c0_slab_fns] at hmem ⊢
-  refine ⟨hmem _ (by simp), hmem _ (by simp), hmem _ (by simp), hmem _ (by simp),
-    hmem _ (by simp), hmem _ (by simp), hmem _ (by simp), hmem _ (by simp),
-    hmem _ (by simp), hmem _ (by simp), hmem _ (by simp), hmem _ (by simp),
-    hmem _ (by simp), hmem _ (by simp), hmem _ (by simp), hmem _ (by simp),
-    hmem _ (by simp), hmem _ (by simp), hmem _ (by simp), hmem _ (by simp),
-    hmem _ (by simp), trivial⟩
+  have step : ∀ {x : Fn} {xs : List Fn},
+      (∀ f ∈ x :: xs, f.Wf) → x.Wf ∧ ∀ f ∈ xs, f.Wf :=
+    fun h => ⟨h _ List.mem_cons_self, fun _ hf => h _ (List.mem_cons_of_mem _ hf)⟩
+  dsimp only [AllFns, c0_slab_fns] at hmem ⊢
+  obtain ⟨w0, hmem⟩ := step hmem; obtain ⟨w1, hmem⟩ := step hmem
+  obtain ⟨w2, hmem⟩ := step hmem; obtain ⟨w3, hmem⟩ := step hmem
+  obtain ⟨w4, hmem⟩ := step hmem; obtain ⟨w5, hmem⟩ := step hmem
+  obtain ⟨w6, hmem⟩ := step hmem; obtain ⟨w7, hmem⟩ := step hmem
+  obtain ⟨w8, hmem⟩ := step hmem; obtain ⟨w9, hmem⟩ := step hmem
+  obtain ⟨w10, hmem⟩ := step hmem; obtain ⟨w11, hmem⟩ := step hmem
+  obtain ⟨w12, hmem⟩ := step hmem; obtain ⟨w13, hmem⟩ := step hmem
+  obtain ⟨w14, hmem⟩ := step hmem; obtain ⟨w15, hmem⟩ := step hmem
+  obtain ⟨w16, hmem⟩ := step hmem; obtain ⟨w17, hmem⟩ := step hmem
+  obtain ⟨w18, hmem⟩ := step hmem; obtain ⟨w19, hmem⟩ := step hmem
+  obtain ⟨w20, _⟩ := step hmem
+  exact ⟨w0, w1, w2, w3, w4, w5, w6, w7, w8, w9, w10, w11, w12, w13, w14,
+    w15, w16, w17, w18, w19, w20, trivial⟩
 
 /-- Table implementation witness for `c0AllocMod` under `c0AllocEnv`. -/
 public theorem c0AllocMod_tableImpl : TableImpl c0AllocEnv c0AllocMod.fns Spec.Slab.allocSpecs :=
@@ -168,10 +178,18 @@ private theorem c0AllocEnv_buddy_sat : c0AllocEnv.Sat Spec.Buddy.specs :=
 private theorem c0AllocEnv_slab_sat : c0AllocEnv.Sat Spec.Slab.slabSpecs :=
   c0AllocEnv_sat.right
 
+private theorem mem_slab_mod {f : Fn} (h : f ∈ c0_slab_fns) : f ∈ c0AllocMod.fns := by
+  rw [c0AllocMod_fns]; exact List.mem_append_right _ h
+
 public theorem c0_heap_init_sound :
     ∀ xs m Q X, c0HeapInitSpec xs m Q X → Func.wp c0AllocEnv c0_heap_init.body xs m Q X :=
   fun xs m Q X h =>
-    c0AllocMod_fn_sound (fn := c0_heap_init) (by simp [c0AllocMod, c0BuddyMod, c0_buddy_fns])
+    c0AllocMod_fn_sound (fn := c0_heap_init)
+      (by
+        rw [c0AllocMod_fns]; apply List.mem_append_left
+        dsimp only [c0BuddyMod, c0_buddy_fns]
+        exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
+          (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)))))
       (has_c0_heap_init c0AllocEnv_buddy_sat xs m Q X h)
 
 /-- Upgraded `c0_heap_init` soundness producing `AllocHeapInv h poolBase poolCap AllocMap.empty`
@@ -201,56 +219,83 @@ public theorem c0_heap_init_alloc_sound {poolBase poolCap : BitVec 64} {R : Mem 
 public theorem c0_slab_alloc_sound :
     ∀ xs m Q X, c0SlabAllocSpec xs m Q X → Func.wp c0AllocEnv c0_slab_alloc.body xs m Q X :=
   fun xs m Q X h =>
-    c0AllocMod_fn_sound (fn := c0_slab_alloc) (by simp [c0AllocMod, c0_slab_fns])
+    c0AllocMod_fn_sound (fn := c0_slab_alloc)
+      (mem_slab_mod (by
+        dsimp only [c0_slab_fns]
+        repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
       (has_c0_slab_alloc c0AllocEnv_slab_sat xs m Q X h)
 
 public theorem c0_slab_free_sound :
     ∀ xs m Q X, c0SlabFreeSpec xs m Q X → Func.wp c0AllocEnv c0_slab_free.body xs m Q X :=
   fun xs m Q X h =>
-    c0AllocMod_fn_sound (fn := c0_slab_free) (by simp [c0AllocMod, c0_slab_fns])
+    c0AllocMod_fn_sound (fn := c0_slab_free)
+      (mem_slab_mod (by
+        dsimp only [c0_slab_fns]
+        repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
       (has_c0_slab_free c0AllocEnv_slab_sat xs m Q X h)
 
 public theorem c0_malloc_sound :
     ∀ xs m Q X, c0MallocSpec xs m Q X → Func.wp c0AllocEnv c0_malloc.body xs m Q X :=
   fun xs m Q X h =>
-    c0AllocMod_fn_sound (fn := c0_malloc) (by simp [c0AllocMod, c0_slab_fns])
+    c0AllocMod_fn_sound (fn := c0_malloc)
+      (mem_slab_mod (by
+        dsimp only [c0_slab_fns]
+        repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
       (has_c0_malloc c0AllocEnv_slab_sat xs m Q X h)
 
 public theorem c0_try_free_sound :
     ∀ xs m Q X, c0TryFreeSpec xs m Q X → Func.wp c0AllocEnv c0_try_free.body xs m Q X :=
   fun xs m Q X h =>
-    c0AllocMod_fn_sound (fn := c0_try_free) (by simp [c0AllocMod, c0_slab_fns])
+    c0AllocMod_fn_sound (fn := c0_try_free)
+      (mem_slab_mod (by
+        dsimp only [c0_slab_fns]
+        repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
       (has_c0_try_free c0AllocEnv_slab_sat xs m Q X h)
 
 public theorem c0_free_sound :
     ∀ xs m Q X, c0FreeSpec xs m Q X → Func.wp c0AllocEnv c0_free.body xs m Q X :=
   fun xs m Q X h =>
-    c0AllocMod_fn_sound (fn := c0_free) (by simp [c0AllocMod, c0_slab_fns])
+    c0AllocMod_fn_sound (fn := c0_free)
+      (mem_slab_mod (by
+        dsimp only [c0_slab_fns]
+        repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
       (has_c0_free c0AllocEnv_slab_sat xs m Q X h)
 
 public theorem c0_malloc_usable_size_sound :
     ∀ xs m Q X, c0MallocUsableSizeSpec xs m Q X →
       Func.wp c0AllocEnv c0_malloc_usable_size.body xs m Q X :=
   fun xs m Q X h =>
-    c0AllocMod_fn_sound (fn := c0_malloc_usable_size) (by simp [c0AllocMod, c0_slab_fns])
+    c0AllocMod_fn_sound (fn := c0_malloc_usable_size)
+      (mem_slab_mod (by
+        dsimp only [c0_slab_fns]
+        repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
       (has_c0_malloc_usable_size c0AllocEnv_slab_sat xs m Q X h)
 
 public theorem c0_calloc_sound :
     ∀ xs m Q X, c0CallocSpec xs m Q X → Func.wp c0AllocEnv c0_calloc.body xs m Q X :=
   fun xs m Q X h =>
-    c0AllocMod_fn_sound (fn := c0_calloc) (by simp [c0AllocMod, c0_slab_fns])
+    c0AllocMod_fn_sound (fn := c0_calloc)
+      (mem_slab_mod (by
+        dsimp only [c0_slab_fns]
+        repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
       (has_c0_calloc c0AllocEnv_slab_sat xs m Q X h)
 
 public theorem c0_freezero_sound :
     ∀ xs m Q X, c0FreezeroSpec xs m Q X → Func.wp c0AllocEnv c0_freezero.body xs m Q X :=
   fun xs m Q X h =>
-    c0AllocMod_fn_sound (fn := c0_freezero) (by simp [c0AllocMod, c0_slab_fns])
+    c0AllocMod_fn_sound (fn := c0_freezero)
+      (mem_slab_mod (by
+        dsimp only [c0_slab_fns]
+        repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
       (has_c0_freezero c0AllocEnv_slab_sat xs m Q X h)
 
 public theorem c0_realloc_sound :
     ∀ xs m Q X, c0ReallocSpec xs m Q X → Func.wp c0AllocEnv c0_realloc.body xs m Q X :=
   fun xs m Q X h =>
-    c0AllocMod_fn_sound (fn := c0_realloc) (by simp [c0AllocMod, c0_slab_fns])
+    c0AllocMod_fn_sound (fn := c0_realloc)
+      (mem_slab_mod (by
+        dsimp only [c0_slab_fns]
+        repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
       (has_c0_realloc c0AllocEnv_slab_sat xs m Q X h)
 
 /-! ## 3. Pigeonhole `¬MayOom` Helpers on Concrete 8-Page Heaps -/

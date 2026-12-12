@@ -10,11 +10,8 @@ import LeanQbe.T.Std.Alloc.Proofs.Lib.PageDll
 import LeanQbe.T.Std.Alloc.Proofs.Lib.Dyadic
 import LeanQbe.T.Std.Alloc.Proofs.Lib.SlabSlots
 import LeanQbe.T.Std.Alloc.Proofs.Lib.Unlink
-import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.Join
-import Kraken.Separation
 
 /-!
 # WP Soundness Proof for `c0_slab_push` (`Proofs/Slab/c0_slab_push.lean`)
@@ -25,6 +22,7 @@ Verifies `c0_slab_push_body` against `c0SlabPushSpec` (`Γ`-parametric, `frameca
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Std.Alloc.Proofs.Slab
 

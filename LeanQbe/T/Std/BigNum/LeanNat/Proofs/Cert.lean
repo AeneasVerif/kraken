@@ -140,14 +140,14 @@ theorem leanNatSegCert : SegCert [] leanNatMod.fns leanNatSpecs := by
         [ ⟨"bn_bitwise", [i64, i64, i64, i64, i64, i64], [i64], bnBitwiseSpec, false⟩
         , ⟨"bn_shl", [i64, i64, i64, i64, i64], [i64], bnShlSpec, false⟩
         , ⟨"bn_shr", [i64, i64, i64, i64, i64], [i64], bnShrSpec, false⟩ ] := by
-    simp only [TableImpl]
+    dsimp only [TableImpl]
     exact ⟨⟨⟨rfl, rfl, rfl⟩, bn_bitwise_wp Γ hTrim⟩,
       ⟨⟨rfl, rfl, rfl⟩, bn_shl_wp Γ hZero hCopy hTrim⟩,
       ⟨⟨rfl, rfl, rfl⟩, bn_shr_wp Γ hCopy hTrim⟩, trivial⟩
   have hLnLimbs : TableImpl Γ lnLimbPrims lnLimbPrimSpecs :=
     tableImpl_append rfl hBiLimbs hExtraLimbs
   have hLnCore : TableImpl Γ lnCore_fns lnCoreSpecs := by
-    simp only [TableImpl, lnCore_fns, lnCoreSpecs]
+    dsimp only [TableImpl, lnCore_fns, lnCoreSpecs]
     exact ⟨⟨⟨rfl, rfl, rfl⟩, ln_from_u64_wp Γ hMag1⟩,
       ⟨⟨rfl, rfl, rfl⟩, ln_to_u64_sat_wp Γ⟩,
       ⟨⟨rfl, rfl, rfl⟩, ln_beq_wp Γ hCmp⟩,
@@ -192,7 +192,7 @@ theorem leanNatMod_allFns_wf : AllFns Fn.Wf leanNatMod.fns := by
     ⟨bn_bitwise_wf, bn_shl_wf, bn_shr_wf, trivial⟩
   have hLnLimbsWf : AllFns Fn.Wf lnLimbPrims := allFns_append hBiLimbsWf hExtraWf
   have hLnCoreWf : AllFns Fn.Wf lnCore_fns := by
-    simp only [AllFns, lnCore_fns]
+    dsimp only [AllFns, lnCore_fns]
     exact ⟨ln_from_u64_wf, ln_to_u64_sat_wf, ln_beq_wf, ln_ble_wf, ln_add_wf, ln_sub_wf,
       ln_mul_wf, ln_div_wf, ln_mod_wf, ln_gcd_wf, ln_pow_u64_wf, ln_pow_wf, ln_bitwise_wf,
       ln_land_wf, ln_lor_wf, ln_lxor_wf, ln_shift_left_wf, ln_shift_right_wf,
@@ -394,7 +394,7 @@ theorem nv_leanNat_arith_and_sizedBytes :
     rcases hhdr : xs.take 5 with _ | ⟨p0, _ | ⟨p1, _ | ⟨p2, _ | ⟨p3, _ | ⟨p4, _ | _⟩⟩⟩⟩⟩ <;>
       simp [hhdr] at h5
     rw [hhdr] at harr
-    simp only [array64, sep_emp] at harr
+    dsimp only [array64] at harr; simp only [sep_emp] at harr
     have hbuf : pool + BitVec.ofNat 64 (8 * 5) = buf := by decide
     have ha1 : pool + 8 = pool + 8#64 := rfl
     have ha2 : pool + 8#64 + 8 = pool + 16#64 := by decide

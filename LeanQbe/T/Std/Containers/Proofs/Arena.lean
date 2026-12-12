@@ -49,6 +49,19 @@ open LeanQbe.T.Std.Containers.Src.Arena
 open LeanQbe.T.Std.Containers.Spec.Arena
 open scoped LeanQbe.T.FC
 
+private theorem ar_assoc_r {A B C : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ C) m) : (A ⋆ (B ⋆ C)) m := by
+  rwa [sep_assoc] at h
+
+private theorem ar_assoc4_r {A B C D : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ C ⋆ D) m) : (A ⋆ (B ⋆ C ⋆ D)) m := by
+  rw [sep_assoc (A ⋆ B) C D, sep_assoc A B (C ⋆ D), ← sep_assoc B C D] at h
+  exact h
+
+private theorem ar_assoc_l {A B C : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ (B ⋆ C)) m) : (A ⋆ B ⋆ C) m := by
+  rwa [← sep_assoc] at h
+
 private theorem chunkOwnMem_to_full_region (nxt : BitVec 64) (c : ArenaChunk)
     (hcwf : c.Wf) {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (chunkOwnMem nxt c ⋆ region (c.ptr + 32#64) c.used ⋆ R) m) :
@@ -125,7 +138,7 @@ theorem c0_arena_init_wp (Γ : Env) :
   sym =>
     fsteps
     all_goals ftactic =>
-      unfold Arena.At chunksOwnMem chunkHeadPtr
+      dsimp only [Arena.At, chunksOwnMem, chunkHeadPtr]
       rw [sep_emp]
       have h64 : @BitVec.toNat 64 64 = 64 := by decide
       have hmax : @BitVec.toNat 64 0xFFFFFFFFFFFFFFC0 = 0xFFFFFFFFFFFFFFC0 := by decide
@@ -302,7 +315,7 @@ theorem c0_arena_alloc_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec)
                               refine ⟨poolBase, poolCap, live,
                                 bytes a ({ head := chunkHeadPtr chunks, chunk_cap := dcap } :
                                   C0Arena).toBytes ⋆ chunksOwnMem chunks ⋆ R,
-                                sep_cast hm_j2 (by ac_rfl), ?_⟩
+                                ar_assoc4_r hm_j2, ?_⟩
                               intro blk ml2 hmal
                               rcases hmal with ⟨rfl, hoom, hm_oom⟩ |
                                   ⟨allocCap, hblk_nz, hblk_al16, h32_le, _, _, h16_ac,
@@ -318,7 +331,7 @@ theorem c0_arena_alloc_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec)
                                        refine Or.inl ⟨rfl, Or.inr ⟨hsz_le, hcb,
                                          by unfold arenaMaxAlloc at hm1; omega, hoom⟩, ?_⟩
                                        unfold Arena.At
-                                       exact sep_cast hm_oom (by ac_rfl))
+                                       exact ar_assoc_l hm_oom)
                               · have hm_max : max dcap.toNat asz.toNat ≤ arenaMaxAlloc := by
                                   have := hdcap_wf.2.1; omega
                                 rw [hsum_32] at h32_le
@@ -483,7 +496,7 @@ theorem c0_arena_mark_wp (Γ : Env) :
   rintro ⟨a, ⟨⟩⟩ m Q X ⟨chunks, dcap, live, R, hawf, hm, hQ⟩
   unfold Func.wp c0_arena_mark_body
   rcases chunks with _ | ⟨c, rest⟩
-  · unfold Arena.At chunksOwnMem chunkHeadPtr at hm
+  · dsimp only [Arena.At, chunksOwnMem, chunkHeadPtr] at hm
     rw [sep_emp] at hm
     sym =>
       fsteps
@@ -494,10 +507,10 @@ theorem c0_arena_mark_wp (Γ : Env) :
       · ftactic => rfl
       · ftactic => rfl
       · ftactic =>
-          unfold Arena.At chunksOwnMem chunkHeadPtr
+          dsimp only [Arena.At, chunksOwnMem, chunkHeadPtr]
           rw [sep_emp]
           exact hm
-  · unfold Arena.At chunksOwnMem chunkHeadPtr chunkOwnMem at hm
+  · dsimp only [Arena.At, chunksOwnMem, chunkHeadPtr, chunkOwnMem] at hm
     have hcwf := (hawf.2.1 c List.mem_cons_self).1
     have hcnz : c.ptr ≠ 0#64 := hcwf.1
     have h1 : c.used ≤ c.cap := hcwf.2.2.2.1
@@ -512,12 +525,15 @@ theorem c0_arena_mark_wp (Γ : Env) :
         | exact False.elim (hcnz (‹c.ptr = 0›.trans rfl))
         | exact Or.inr ⟨[], c, rest, rfl, rfl, by rw [hmu]; exact Nat.le_refl _, by
             rw [hmu]; exact hcwf.2.2.2.2.1⟩
-        | (simp [AfterMarkMem, dropUntilMark, takeUntilMark, chunksFullUsed,
-            chunkUsedTail, hmu, region_zero, emp_sep])
-        | (simp [resetChunks, dropUntilMark, hmu])
-        | (simp [takeUntilMark])
+        | (dsimp only [AfterMarkMem, dropUntilMark, takeUntilMark]
+           rw [ite_eq_left rfl, ite_eq_left rfl]
+           dsimp only [chunksFullUsed, chunkUsedTail]
+           rw [hmu, Nat.sub_self, region_zero, emp_sep])
+        | (dsimp only [resetChunks, dropUntilMark]
+           rw [ite_eq_left rfl, hmu])
+        | (dsimp only [takeUntilMark]; rw [ite_eq_left rfl])
         | rfl
-        | (unfold Arena.At chunksOwnMem chunkHeadPtr chunkOwnMem; exact hm)
+        | exact hm
 
 private theorem mark_split_facts {chunks : List ArenaChunk} {mc mu : BitVec 64}
     {live : AllocMap} (hlwf : Arena.LiveWf chunks live) (hmark : MarkValid chunks mc mu) :
@@ -895,7 +911,7 @@ theorem c0_arena_free_wp (Γ : Env) (hReset : Γ.Has "c0_arena_reset" c0ArenaRes
         Arena.At a (resetChunks chunks 0#64 0#64) dcap ⋆ R) m' at hm'
       rw [takeUntilMark_zero hnz] at hother hm'
       rw [show resetChunks chunks 0#64 0#64 = [] by
-        simp [resetChunks, dropUntilMark_zero hnz]] at hm'
+        dsimp only [resetChunks]; rw [dropUntilMark_zero hnz]] at hm'
       exact hQ m' ⟨hother, hm'⟩
 
 /-- Canonical segment certificate for `c0_arena_fns` (`5` functions). -/

@@ -9,10 +9,8 @@ public import LeanQbe.T.Std.Alloc.Spec.Buddy
 public import LeanQbe.T.Std.Alloc.Spec.Slab
 import LeanQbe.T.Std.Alloc.Proofs.Lib.Dyadic
 import LeanQbe.T.Std.Alloc.Proofs.Lib.SlabSlots
-import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import Kraken.Separation
 
 /-!
 # WP Soundness Proof for `c0_malloc` (`Proofs/Slab/c0_malloc.lean`)
@@ -23,6 +21,7 @@ Verifies `c0_malloc_body` against `c0MallocSpec` (`Γ`-parametric in `c0_size_to
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Std.Alloc.Proofs.Slab
 
@@ -81,16 +80,7 @@ theorem c0_malloc_wp (Γ : Env)
         rw [BitVec.le_def]; change st.dataBase.toNat ≤ st.dataEnd.toNat; rw [hde]; omega)]
       change st.dataEnd.toNat - st.dataBase.toNat = _
       rw [hde, Nat.add_sub_cancel_left, Nat.mul_comm]
-    have hm_hdr :
-        (bytes h st.hdr.toBytes ⋆
-         (region st.poolBase st.prefixPad ⋆
-          array (t := i32) (h + 80#64) st.buddyHeads ⋆
-          array (t := i32) (h + 176#64) st.slabHeads ⋆
-          cell (t := i32) (h + 268#64) st.flags ⋆
-          pageMetaArray st.metaAddr st.pages ⋆
-          dataPagesMem st.dataBase st.pages st.pages.length ⋆
-          region st.dataEnd st.tailSlack ⋆ R)) m := by
-      unfold heapMem at hm; rw [← hha] at hm; framecalc using hm
+    have hm_hdr := heapMem_split_hdr hha hm
     clear hm
     by_cases hbig : st.numPages * Spec.pageSize < sz.toNat
     · have hgt_bv : (st.hdr.data_end - st.hdr.data_base).ult sz = true := by
@@ -100,7 +90,7 @@ theorem c0_malloc_wp (Γ : Env)
         tactic =>
           refine Or.inl ⟨rfl, ⟨st, hawf, rfl, by simp [hsmall, hbig]⟩, ?_⟩
           refine sep_mono (fun _ hx => ⟨st, hawf, rfl, hx⟩) ?_
-          unfold heapMem; rw [← hha]; framecalc using hm_hdr
+          exact heapMem_update_hdr hha ⟨rfl, rfl, rfl, rfl⟩ hm_hdr
     · have hle_max : sz.toNat ≤ st.numPages * Spec.pageSize := by omega
       have hgt_bv : (st.hdr.data_end - st.hdr.data_base).ult sz = false := by
         simp [BitVec.ult, hmax_sub, show ¬(st.numPages * Spec.pageSize < sz.toNat) by omega]
@@ -122,7 +112,7 @@ theorem c0_malloc_wp (Γ : Env)
           rw [hpg_toNat] at hord_eq hord_pow
           apply wp_call_of_spec; apply hBuddyAlloc; dsimp only [vals, Arg.val]
           refine ⟨poolBase, poolCap, st, R, hwf,
-            by unfold heapMem; rw [← hha]; framecalc using hm_hdr, ?_⟩
+            heapMem_update_hdr hha ⟨rfl, rfl, rfl, rfl⟩ hm_hdr, ?_⟩
           intro pidx m1 hres
           rcases hres with ⟨rfl, hfail, hm1⟩ |
               ⟨st1, hp_ne, hord24, hp_lt, hp_al, hp_bound, hwf1, hsame1, _, hlg1, _, hrp1,
@@ -143,18 +133,17 @@ theorem c0_malloc_wp (Γ : Env)
               allocWf_of_buddy_alloc hawf hwf1 hsame1 hord24 hp_lt hp_al hlg1 hrp1 hlive1
             have hlay1 := hwf1.1
             have hha1 : h = st1.hdrAddr := hlay1.2.2.2.2.1
-            have hm1_hdr :
-                (bytes h st1.hdr.toBytes ⋆
-                 (region st1.poolBase st1.prefixPad ⋆
-                  array (t := i32) (h + 80#64) st1.buddyHeads ⋆
-                  array (t := i32) (h + 176#64) st1.slabHeads ⋆
-                  cell (t := i32) (h + 268#64) st1.flags ⋆
-                  pageMetaArray st1.metaAddr st1.pages ⋆
-                  dataPagesMem st1.dataBase st1.pages st1.pages.length ⋆
-                  region st1.dataEnd st1.tailSlack ⋆
-                  region (st.pageAddr pidx.toNat) ((1 <<< ord.toNat) * Spec.pageSize) ⋆ R)) m1 := by
-              unfold heapMem at hm1; rw [← hha1] at hm1; framecalc using hm1
+            have hm1_hdr := heapMem_split_hdr hha1 (by rwa [sep_assoc] at hm1)
             clear hm1
+            generalize hRm1 : (region st1.poolBase st1.prefixPad ⋆
+              array (t := i32) (h + 80#64) st1.buddyHeads ⋆
+              array (t := i32) (h + 176#64) st1.slabHeads ⋆
+              cell (t := i32) (h + 268#64) st1.flags ⋆
+              pageMetaArray st1.metaAddr st1.pages ⋆
+              dataPagesMem st1.dataBase st1.pages st1.pages.length ⋆
+              region st1.dataEnd st1.tailSlack ⋆
+              (region (st.pageAddr pidx.toNat)
+                ((1 <<< ord.toNat) * Spec.pageSize) ⋆ R)) = Rm1 at hm1_hdr
             have hret_eq : st1.hdr.data_base + (BitVec.setWidth 64 pidx <<< 12) =
                 st.pageAddr pidx.toNat := by
               rw [(sameLayout_symm hsame1).2.2.2.2.2.1]
@@ -193,6 +182,7 @@ theorem c0_malloc_wp (Γ : Env)
                   exact absurd hc hp_ne
               · tactic =>
                   rename_i _ m2 hm2
+                  rw [← hRm1] at hm2
                   let capBv : BitVec 64 :=
                     BitVec.setWidth 64 (1#32 <<< (ord.toNat % 32)) <<< 12
                   have ⟨hawf2, hlive2⟩ := allocWf_update_telemetry hawf1
@@ -210,14 +200,9 @@ theorem c0_malloc_wp (Γ : Env)
                   have hm2_st : (heapMem st2 ⋆
                       region (st.pageAddr pidx.toNat)
                         ((1 <<< ord.toNat) * Spec.pageSize) ⋆ R) m2 := by
-                    unfold heapMem
-                    rw [show st2.hdrAddr = h from hha1.symm,
-                      show st2.prefixPad = st1.prefixPad from rfl,
-                      show st2.metaAddr = st1.metaAddr from rfl,
-                      show st2.dataBase = st1.dataBase from rfl,
-                      show st2.dataEnd = st1.dataEnd from rfl,
-                      show st2.tailSlack = st1.tailSlack from rfl]
-                    dsimp only [st2, hdr2, capBv]; framecalc using hm2
+                    have hupd := heapMem_update_hdr (st := st1) (hdr' := hdr2)
+                      hha1 ⟨rfl, rfl, rfl, rfl⟩ hm2
+                    rwa [← sep_assoc] at hupd
                   exact sep_mono (fun _ => sep_mono (fun _ hx =>
                     ⟨st2, hawf2, hlive2.trans hlive1, hx⟩)) hm2_st
 

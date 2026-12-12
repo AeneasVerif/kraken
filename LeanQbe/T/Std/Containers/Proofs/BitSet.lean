@@ -63,7 +63,7 @@ private theorem bitsetExecStep_length (bs1 bs2 : List Bool) (code arg : BitVec 6
     (h1 : bs1.length ≤ 256) (h2 : bs2.length ≤ 256) :
     (bitsetExecStep bs1 bs2 code arg).1.length ≤ 256 ∧
     (bitsetExecStep bs1 bs2 code arg).2.1.length ≤ 256 := by
-  unfold bitsetExecStep
+  dsimp only [bitsetExecStep]
   repeat' split
   all_goals try simp only [bsSet_length, bsClr_length, List.length_replicate]
   all_goals try exact ⟨h1, h2⟩
@@ -171,7 +171,7 @@ private abbrev bitsetAtPair (pBs1 w1 pBs2 w2 : BitVec 64) (st : List Bool × Lis
   BitSet.At pBs2 w2 st.2 ⋆
     region (w2 + BitVec.ofNat 64 (8 * numWords st.2.length)) (32 - 8 * numWords st.2.length)
 
-private abbrev bitsetStepExpr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+private noncomputable abbrev bitsetStepExpr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (bs1 bs2 w1 w2 code arg : V i64) (J : L [i64]) : Expr V L rs :=
   opSwitch code J
     [ (0#64, opCall2 "c0_bitset_set" bs1 arg)
@@ -472,8 +472,9 @@ public theorem bitsetExecCallSpec :
       c0BitSetExecAbi c0BitSetExecDom c0BitSetExecPost :=
   containerExecCallSpec_ofUnit 128 (by decide) (by decide) execBitSetModel c0BitSetUnit
     "c0_bitset_exec" c0_bitset_exec
-    (by simp [c0BitSetUnit, c0BitSetMod, c0BitSet_fns]) rfl rfl rfl rfl (fun _ => rfl)
-    (fun _ _ => Iff.rfl)
+    (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _
+      (.tail _ (.head _)))))))))))
+    rfl rfl rfl rfl (fun _ => rfl) (fun _ _ => Iff.rfl)
     (has_c0_bitset_exec (Env.Sat.ofTable (tbl := Spec.BitSet.specs)
       (Module.fns_namesNodup_of_checkAcyclic c0BitSetMod_checkAcyclic) (fun _ h => h)))
 
@@ -485,7 +486,7 @@ public theorem bitsetExecCallSpec :
 @[expose] public def c0BitSetFi6Pre (_opsBytes workBytes : List UInt8) (_outCap : Nat) : Prop :=
   128 ≤ workBytes.length ∧ 16 ≤ _outCap
 
-@[expose] public def c0BitSetFi6Post (opsBytes workBytes : List UInt8) (_outCap : Nat)
+public def c0BitSetFi6Post (opsBytes workBytes : List UInt8) (_outCap : Nat)
     (rc : BitVec 64) (m' : Mem 64) : Prop :=
   let res := execBitSetModel opsBytes
   rc = res.1 ∧
