@@ -1,0 +1,40 @@
+# One per line: <module to import> <fully qualified constant>.
+# Baochip-1x BIO Layer L5 symbolic end-to-end firmware program proofs on BioMachine &
+# KrakenBridge (W2-E, 0 sorry, 0 native_decide, 0 bv_decide, <= std3).
+
+# 1. Parameterized Quantum-Timed GPIO Square-Wave Firmware (GpioPulseProg)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.GpioPulseProg LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.gpioPulseProg_wellFormed
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.GpioPulseProg LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.gpioPulseImemLoaded_loadWords
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.GpioPulseProg LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.gpioPulseProg_blocks_without_quantum
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.GpioPulseProg LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.gpioPulseProg_n_quanta_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.GpioPulseProg LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.gpioPulseProg_nonvacuous_witness
+
+# 2. Parameterized 2-Core FIFO Producer-Consumer Pipeline + KrakenBridge Zmmul (FifoPipelineProg)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.FifoPipelineProg LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.fifoPipeline_wellFormed
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.FifoPipelineProg LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.fifoPipeCore0ImemLoaded_loadWords
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.FifoPipelineProg LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.fifoPipeCore1ImemLoaded_loadWords
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.FifoPipelineProg LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.fifoPipeCore0_compute_via_kraken
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.FifoPipelineProg LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.fifoPipeline_single_word_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.FifoPipelineProg LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.fifoPipeline_bounded_batch_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.FifoPipelineProg LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.fifoPipeline_stream_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.FifoPipelineProg LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.fifoPipeline_nonvacuous_witness
+
+# 3. Parameterized Cross-Core Event Synchronization Handshake (EventSyncProg)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.EventSyncProg LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.eventSyncProg_wellFormed
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.EventSyncProg LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.eventSyncCore0ImemLoaded_loadWords
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.EventSyncProg LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.eventSyncCore1ImemLoaded_loadWords
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.EventSyncProg LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.eventSyncProg_blocks_before_signal
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.EventSyncProg LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.eventSyncProg_handshake_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.EventSyncProg LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.eventSyncProg_nonvacuous_witness
+
+# 4. Parameterized BDMA Filtered Memory Access & Isolation (BdmaFilterProg)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.BdmaFilterProg LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.bdmaFilterProg_wellFormed
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.BdmaFilterProg LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.bdmaFilterImemLoaded_loadWords
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.BdmaFilterProg LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.bdmaFilterProg_allowed_writes_target
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.BdmaFilterProg LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.bdmaFilterProg_disallowed_preserves_protected
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.BdmaFilterProg LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.bdmaFilterProg_unmapped_decerr_isolated
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.BdmaFilterProg LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.bdmaFilterProg_nonvacuous_witness
+
+# 5. Umbrella Summary (ProgramSummary)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.ProgramSummary LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.bio_l5_programs_all_wellFormed
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.ProgramSummary LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.bio_l5_programs_nonvacuous
