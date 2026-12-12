@@ -42,24 +42,42 @@ meta import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts
   (`BioMulAriscaLive`)
 
 Opt-in Tier-1 live target (**NOT** in `defaultTargets` in `tier1/lakefile.toml`, so CI without the
-external confidential netlist stays green). When built with `BAOCHIP_BIO_NETLIST_DIR` pointing at
-the external SHA-256-pinned `bio_netlist_redacted.v`:
+external confidential netlist stays green).
 
-1. Locates and validates `bio_netlist_redacted.v` fail-closed via S0's `BioNetlistLocate`
-   (rejecting the placeholder, enforcing exact size `9,992,158` B and pinned SHA-256
-   `1e563262…04c7ef` from `BioArtifacts`).
-2. Lowers ALL FOUR real fabricated `picorv32_pcpi_fast_mul0..3` modules (`133` FF each) via S1's
-   `BioElab.lowerBioSubmoduleFromDesign` and lowers S3's Quartz `Bio.Arch.PicoFastMul.qPicoFastMul`
-   via `fastCompileQSeqToAigSeq`.
+## Verification Scope & Whole-Block Boundary
+- **What this module proves:** standalone per-core `33×33→64` combinational multiplier cone closure
+  (`Live.bio_mul_gold_eq_signedMul64`, `Live.bio_mul0..3_eq_gold`, `Live.bio_mul_all4_eq_gold`),
+  linking Quartz Gold and all four fabricated silicon `picorv32_pcpi_fast_mul0..3` cones directly
+  to S3 `qPicoFastMul.stepFn`'s `rd` register on all `2^66` inputs (`<= std3` + `5` pinned x86-64
+  `byteSem` `_native_obs` axioms, `0` `_interp_obs`). Netlist slicing and `checkAigLaneEmbedFast`
+  (5/5) execute in `IO`/`MetaM` on the single-read, in-memory SHA-256-verified netlist buffer.
+- **Whole-block composition:** end-to-end zero-gap whole-block composition plugging all four
+  multiplier cut shards into `bio_bdma` via `MulCutAigBridge.chip_zero_gap_live_with_aigCuts` and
+  kernel-checked `checkAigLaneEmbedFast_sound` lives in `BioLiveWholeBlock.lean` (W3-LIVE); see
+  `BioMulAriscaTest.lean` for CI-safe kernel-checked smoke proofs of both bridges.
+
+## Pipeline (when built with `BAOCHIP_BIO_NETLIST_DIR` pointing at `bio_netlist_redacted.v`)
+
+1. Reads `bio_netlist_redacted.v` **once** fail-closed via S0's `BioNetlistLocate` (rejecting the
+   placeholder, enforcing exact size `9,992,158` B) and verifies SHA-256 (`1e563262…04c7ef` from
+   `BioArtifacts`) directly on the **exact in-memory `nlBytes` buffer** (zero TOCTOU file re-open:
+   streaming `nlBytes` to `sha256sum -` stdin inside `run_meta`, or pure compiled Lean SHA-256 in
+   `bio_mul_arisca_live`'s `main`).
+2. Slices `picorv32_pcpi_fast_mul*` and its clock-gate wrappers directly from that verified
+   in-memory `nlBytes` buffer (`extractPrefixedModulesFast`), lowers ALL FOUR real fabricated
+   `picorv32_pcpi_fast_mul0..3` modules (`133` FF each) via S1's `BioElab`, and lowers S3's Quartz
+   `Bio.Arch.PicoFastMul.qPicoFastMul` via `fastCompileQSeqToAigSeq`.
 3. Extracts the exact combinational `33×33→64` signed multiplier cones
    (`rs1[32:0], rs2[32:0] → rd_d[63:0]`, zero inverted bits) for Quartz Gold and all four silicon
    instances `mul0..3`, confirming `checkAigLaneEmbedFast = true` on every cone against its parent
    sequential AIG (`qPicoFastMul` / `BioElab` `mul0..3`).
-4. Ensures scratch ART v1.5 certificates exist in `/tmp/bio_w3b/cones/` (never committed to git;
-   generated on demand via `$BIO_ARISCA_RUNNER` if missing) and runs **LeanQbe's real in-process
-   verified x86-64 `byteSem` JIT `NativeAriscaCheck.ariscaReal`** via `LeanQbe.Attest.runExec`
-   (`workCap := 64 MiB`, Route A `spec = 1` transitivity: `1 × Gold + 4 × Impl` = `5` direct calls,
-   zero ART splicing!) to declare live ground theorems (`<= std3` + `_native_obs`):
+4. Ensures scratch ART v1.5 certificates exist in `$BIO_MUL_CERT_DIR` (default
+   `$TMPDIR/bio_mul_arisca_certs`, fallback `/tmp/bio_mul_arisca_certs`, never committed to git;
+   generated on demand via `resolveAriscaRunner` using `$BIO_ARISCA_RUNNER`, standard repo build
+   dirs, or `PATH`) and runs **LeanQbe's real in-process verified x86-64 `byteSem` JIT
+   `NativeAriscaCheck.ariscaReal`** via `LeanQbe.Attest.runExec` (`workCap := 64 MiB`, Route A
+   `spec = 1` transitivity: `1 × Gold + 4 × Impl` = `5` direct calls, zero ART splicing!) to
+   declare live ground theorems (`<= std3` + `_native_obs`):
    - `Live.bio_mul_gold_eq_signedMul64` (Quartz `qPicoFastMul` cone = exact signed `33×33→64`
      product = `(qPicoFastMul.stepFn st inp).1.rd` on all `2^66` inputs!)
    - `Live.bio_mul0_eq_gold`, `Live.bio_mul1_eq_gold`, `Live.bio_mul2_eq_gold`,
@@ -71,6 +89,7 @@ the external SHA-256-pinned `bio_netlist_redacted.v`:
 -/
 
 set_option autoImplicit false
+set_option maxHeartbeats 800000
 
 namespace Bao1xBioNetlist.BioMulAriscaLive
 
@@ -148,27 +167,48 @@ theorem bioMulImpl_eq_gold_and_qPicoFastMul {MG MI : Nat} {goldSb implSb : Sized
 
 /-! ## 2. Netlist Slicing, Cone Extraction & Scratch ART Management -/
 
-/-- Stream-slice `module <name> ... endmodule` blocks whose name starts with any prefix in
-`prefixes` from the external SHA-256-pinned BIO netlist (zero 489k-line full-file split). -/
-def extractPrefixedModulesFromFile (path : System.FilePath) (prefixes : List String) :
-    IO String := do
-  let h ← IO.FS.Handle.mk path .read
+/-- SHA-256 verification strategy over the single in-memory `nlBytes` buffer (both modes are
+fail-closed and zero-TOCTOU, operating exclusively on the already-loaded `ByteArray`). -/
+inductive Sha256VerifyMode where
+  /-- Pure compiled Lean SHA-256 via `BioNetlistLocate.validateBioNetlistBytes` (used in `main`). -/
+  | pureLean
+  /-- Stream the exact in-memory `ByteArray` to `sha256sum -` stdin (~15 ms in `run_meta` bytecode
+  VM, zero file re-open / zero TOCTOU, matching `BioLivePioDividerThm.verifyBytesSha256`). -/
+  | streamInMemory
+  deriving DecidableEq
+
+/-- Verify SHA-256 of an already-loaded `ByteArray` in memory by streaming it directly to
+`sha256sum -` stdin (zero TOCTOU file re-open, ~15 ms even inside `run_meta`'s bytecode VM). -/
+def verifyBytesSha256 (bytes : ByteArray) (expectedHex : String) : IO Unit := do
+  let child0 ← IO.Process.spawn
+    { cmd := "sha256sum", args := #["-"], stdin := .piped, stdout := .piped, stderr := .piped }
+  let child ← do
+    let (stdinH, child1) ← child0.takeStdin
+    stdinH.write bytes
+    stdinH.flush
+    pure child1
+  let out ← child.stdout.readToEnd
+  let rc ← child.wait
+  unless rc == 0 do
+    throw <| IO.userError s!"BioMulAriscaLive: verifyBytesSha256 sha256sum exited with {rc}"
+  let got := (out.trimAscii.toString.splitOn " ").headD ""
+  unless got == expectedHex do
+    throw <| IO.userError
+      s!"BioMulAriscaLive: SHA-256 mismatch on in-memory netlist: got {got}, expected {expectedHex}"
+
+/-- Fast in-memory extractor isolating `module <name> ... endmodule` blocks whose name starts with
+any prefix in `prefixes` directly from the SHA-256-verified `nlBytes` buffer (zero TOCTOU file
+re-open). -/
+def extractPrefixedModulesFast (bytes : ByteArray) (prefixes : List String) : String := Id.run do
+  let txt := "\n" ++ String.fromUTF8! bytes
+  let parts := txt.splitOn "\nmodule "
   let mut out : Array String := #[]
-  let mut copying := false
-  while true do
-    let line ← h.getLine
-    if line.isEmpty then break
-    if !copying then
-      if line.startsWith "module " then
-        let rest := (line.drop 7).toString
-        let modNm := String.ofList (rest.toList.takeWhile fun c => c.isAlphanum || c == '_')
-        if prefixes.any (modNm.startsWith ·) then
-          copying := true
-          out := out.push line
-    else
-      out := out.push line
-      if line.startsWith "endmodule" then
-        copying := false
+  for seg in parts.drop 1 do
+    let modNm := String.ofList (seg.toList.takeWhile fun c => c.isAlphanum || c == '_')
+    if prefixes.any (modNm.startsWith ·) then
+      match seg.splitOn "\nendmodule" with
+      | body :: _ => out := out.push ("module " ++ body ++ "\nendmodule\n")
+      | [] => pure ()
   return String.join out.toList
 
 /-- Extract the backward combinational COI of `outLits` from sequential `g : AigerSeq`, mapping
@@ -311,21 +351,17 @@ private def parseMulFlopKey (rk : String) : Option (String × Nat) :=
   if base.isEmpty then none else some (base, bit?.getD 0)
 
 /-- Extract the exact `33×33→64` combinational multiplier cones for Quartz `qPicoFastMul` and all
-four fabricated silicon modules `picorv32_pcpi_fast_mul0..3`, checking `checkAigLaneEmbedFast` on
-every single cone against its parent sequential AIG! -/
-def extractAllBioMulCones (checkShaNative : Bool := false) :
+four fabricated silicon modules `picorv32_pcpi_fast_mul0..3` from a single fail-closed,
+SHA-256-verified in-memory read of `bio_netlist_redacted.v` (zero TOCTOU), checking
+`checkAigLaneEmbedFast` on every single cone against its parent sequential AIG. -/
+def extractAllBioMulCones (shaMode : Sha256VerifyMode := .pureLean) :
     IO (AigerSeq × Array AigerSeq) := do
-  let nlPath ← bioNetlistPath
-  let nlBytes ← readBioNetlist (checkSha := checkShaNative)
+  -- Single-read fail-closed locate + placeholder check + exact byte-size + in-memory SHA-256
+  let nlBytes ← readBioNetlist (checkSha := (shaMode == .pureLean))
   unless nlBytes.size == bioNetlistSize do
     throw <| IO.userError s!"BioMulAriscaLive: size mismatch {nlBytes.size} != {bioNetlistSize}"
-  if !checkShaNative then
-    let out ← IO.Process.output { cmd := "sha256sum", args := #[nlPath.toString] }
-    unless out.exitCode == 0 do
-      throw <| IO.userError s!"BioMulAriscaLive: sha256sum failed: {out.stderr}"
-    let gotHex := (out.stdout.splitOn " ").headD ""
-    unless gotHex == bioNetlistSha256 do
-      throw <| IO.userError s!"BioMulAriscaLive: SHA-256 mismatch {gotHex} != {bioNetlistSha256}"
+  if shaMode == .streamInMemory then
+    verifyBytesSha256 nlBytes bioNetlistSha256
   -- 1. Quartz Gold cone from `fastCompileQSeqToAigSeq qPicoFastMul`
   -- State bit order: shift_out[0]=0, active[0..1]=1..2, rs2[0..32]=3..35, rs1[0..32]=36..68,
   -- rd[0..63]=69..132.
@@ -342,8 +378,8 @@ def extractAllBioMulCones (checkShaNative : Bool := false) :
   unless checkAigLaneEmbedFast gGoldSeq.toAig goldOutLits 0 gGoldCone
       goldPiMap zeroInv64 goldGMap do
     throw <| IO.userError "BioMulAriscaLive: checkAigLaneEmbedFast failed on Gold qPicoFastMul cone"
-  -- 2. All four real silicon cones via S1's `BioElab.lowerBioSubmoduleFromDesign`
-  let sliced ← extractPrefixedModulesFromFile nlPath
+  -- 2. All four real silicon cones sliced directly from verified in-memory `nlBytes` (no re-open!)
+  let sliced := extractPrefixedModulesFast nlBytes
     ["picorv32_pcpi_fast_mul", "SNPS_CLOCK_GATE_HIGH_picorv32_pcpi_fast_mul"]
   let rawDesign ← IO.ofExcept (parseDesign sliced)
   let (classified, _, _) ← IO.ofExcept (classifyBioDesign rawDesign true)
@@ -383,6 +419,45 @@ def extractAllBioMulCones (checkShaNative : Bool := false) :
     mulCones := mulCones.push cone
   return (gGoldCone, mulCones)
 
+/-- Resolve the external `arisca_runner` binary portably (zero hardcoded developer scratch paths):
+1. `BIO_ARISCA_RUNNER` environment variable (must exist when set),
+2. standard repository build locations (`tools/`, `native/`, `bench/`),
+3. `arisca_runner` on `PATH`,
+otherwise fail closed with an actionable error message. -/
+def resolveAriscaRunner : IO String := do
+  if let some p ← IO.getEnv "BIO_ARISCA_RUNNER" then
+    if !p.isEmpty then
+      unless ← (System.FilePath.mk p).pathExists do
+        throw <| IO.userError
+          s!"BioMulAriscaLive: BIO_ARISCA_RUNNER=`{p}` does not exist"
+      return p
+  let stdCands : List System.FilePath :=
+    [ "tools/arisca/arisca_runner", "../tools/arisca/arisca_runner"
+    , "native/arisca_runner", "../native/arisca_runner"
+    , "bench/arisca/arisca_runner", "../bench/arisca/arisca_runner" ]
+  for cand in stdCands do
+    if ← cand.pathExists then
+      return cand.toString
+  let whichOut ← IO.Process.output { cmd := "sh", args := #["-c", "command -v arisca_runner"] }
+  let found := whichOut.stdout.trimAscii.toString
+  if whichOut.exitCode == 0 && !found.isEmpty then
+    return found
+  throw <| IO.userError
+    ("BioMulAriscaLive: `arisca_runner` not found to generate missing ART v1.5 cert; " ++
+     "set BIO_ARISCA_RUNNER=/path/to/arisca_runner, put `arisca_runner` on PATH, " ++
+     "build under tools/arisca/ or native/, or pre-populate BIO_MUL_CERT_DIR.")
+
+/-- Resolve the scratch directory for ART v1.5 certificates (never inside git):
+`BIO_MUL_CERT_DIR` if set, else `$TMPDIR/bio_mul_arisca_certs` (fallback `/tmp`). -/
+def resolveCertDir : IO System.FilePath := do
+  if let some p ← IO.getEnv "BIO_MUL_CERT_DIR" then
+    if !p.isEmpty then return p
+  let tmpBase ← do
+    match ← IO.getEnv "TMPDIR" with
+    | some t => if t.isEmpty then pure "/tmp" else pure t
+    | none => pure "/tmp"
+  return (System.FilePath.mk tmpBase) / "bio_mul_arisca_certs"
+
 /-- Locate or generate the scratch ART v1.5 (`spec = 1`) certificate for `cone` inside `certDir`
 (strictly in scratch space, NEVER inside the git repository). -/
 def ensureScratchSpec1Cert (certDir : System.FilePath) (tag : String) (cone : AigerSeq) :
@@ -400,13 +475,7 @@ def ensureScratchSpec1Cert (certDir : System.FilePath) (tag : String) (cone : Ai
       needGen := true
   if needGen then
     IO.FS.writeBinFile aigPath aigBA
-    let runner ← do
-      match ← IO.getEnv "BIO_ARISCA_RUNNER" with
-      | some p => if p.isEmpty then pure "/tmp/bio_w3b/arisca_runner" else pure p
-      | none =>
-        let s9 := "/usr/local/google/home/andreser/.gemini/jetski/brain/" ++
-          "4809fa34-78b4-4d7c-bba2-6119f9a341dc/scratch/arisca_native/arisca_runner"
-        pure s9
+    let runner ← resolveAriscaRunner
     let out ← IO.Process.output
       { cmd := runner
       , args := #["--aig", aigPath.toString, "--spec", "1", "--art-out", artPath.toString] }
@@ -437,17 +506,11 @@ private def mkSbConcatProofLive (hdrSbE bodySbE fullSbE : Lean.Expr) : Lean.Expr
     (mkApp2 (mkConst ``sbConcatFast) hdrSbE bodySbE) fullSbE
   mkAppN (mkConst ``sbConcat_eq_of_fast) #[hdrSbE, bodySbE, fullSbE, hLen, hEq]
 
-/-- Run LeanQbe's real in-process verified x86-64 `byteSem` JIT `NativeAriscaCheck.ariscaReal`
-on one `33×33→64` multiplier cone and construct the `exists_ariscaAig_signedMul_of_hdr_split`
-proof term (`<= std3` + `1` `_native_obs`). -/
-private def certifyBioMul33Live (workCap : Nat) (tag : String) (cone : AigerSeq)
-    (aigBA artBA : ByteArray) : MetaM (Lean.Expr × Lean.Expr × Nat) := do
-  let procE := mkApp (mkConst ``ariscaProc) (mkNatLit workCap)
-  let t0 ← IO.monoMsNow
-  let (res, hPost) ← LeanQbe.Attest.runExec procE #[aigBA, artBA] {}
-  let dt := (← IO.monoMsNow) - t0
-  unless res.rc == 20 do
-    throwError "BioMulAriscaLive [{tag}]: verified x86-64 ariscaReal returned rc={res.rc} != 20"
+/-- Construct the `exists_ariscaAig_signedMul_of_hdr_split` proof term (`<= std3` + `1`
+`_native_obs`) from a verified `NativeProc.post (ariscaProc workCap)` returned by
+`LeanQbe.Attest.runExecBatch`. -/
+private def buildBioMul33Proof (workCap : Nat) (cone : AigerSeq)
+    (aigBA artBA : ByteArray) (hPost : Lean.Expr) : MetaM (Lean.Expr × Lean.Expr) := do
   let parts ← Tier1.PostKit.destructNativePost hPost 2
   let aigSbE := parts.inSbs[0]!
   let artSbE := parts.inSbs[1]!
@@ -474,26 +537,51 @@ private def certifyBioMul33Live (workCap : Nat) (tag : String) (cone : AigerSeq)
     #[mkNatLit workCap, mkNatLit 33, mkNatLit 64, mkNatLit cone.M, mkNatLit cone.A,
       hdrSbE, bodySbE, aigSbE, artSbE, outsE,
       hw, hM, hI, hO, hA, hHdrV, hBodyV, hSplit, hHdr, hArtLen, hSpec, hPost]
-  pure (aigSbE, prf, dt)
+  pure (aigSbE, prf)
 
 end
 
 run_meta do
   let tStart ← IO.monoMsNow
   let workCap : Nat := 64 * 1024 * 1024 -- 64 MiB scratch buffer
-  let certDir : System.FilePath :=
-    match ← IO.getEnv "BIO_MUL_CERT_DIR" with
-    | some p => if p.isEmpty then "/tmp/bio_w3b/cones" else p
-    | none => "/tmp/bio_w3b/cones"
-  let (gGoldCone, mulCones) ← extractAllBioMulCones (checkShaNative := false)
+  let certDir ← resolveCertDir
+  let (gGoldCone, mulCones) ← extractAllBioMulCones (shaMode := .streamInMemory)
+  unless mulCones.size == 4 do
+    throwError "BioMulAriscaLive: expected 4 multiplier cones, got {mulCones.size}"
   let tExt ← IO.monoMsNow
   IO.println s!"BioMulAriscaLive [Extract]: SHA-256 verified, Gold A={gGoldCone.A}, \
 mul0..3 A={mulCones.map (·.A)} (checkAigLaneEmbedFast 5/5 OK, {tExt - tStart} ms)"
 
-  -- 1. Certify Quartz `qPicoFastMul` Gold cone via real verified x86-64 JIT `ariscaReal`
+  -- 1. Ensure scratch ART v1.5 certificates exist for Gold + mul0..3 (never committed to git)
   let (goldAigBA, goldArtBA) ← ensureScratchSpec1Cert certDir "gold_cone" gGoldCone
-  let (goldSbE, prfGoldRaw, msGold) ← certifyBioMul33Live workCap "gold_cone" gGoldCone
-    goldAigBA goldArtBA
+  let mut implPairs : Array (ByteArray × ByteArray) := Array.mkEmpty 4
+  for idx in [0:4] do
+    let cone := mulCones.getD idx gGoldCone
+    implPairs := implPairs.push (← ensureScratchSpec1Cert certDir s!"mul{idx}_cone" cone)
+  -- Prepare live negative-control 1-bit mutant: invert `rd_d[63]` in `mul0_cone`
+  let m0 := mulCones.getD 0 gGoldCone
+  let mutCone : AigerSeq := { m0 with outs := m0.outs.set! 63 (m0.outs[63]! ^^^ 1) }
+  let mutAigBA := ByteArray.mk (encodeAigerSeq mutCone).toArray
+  let mul0ArtBA := (implPairs.getD 0 (goldAigBA, goldArtBA)).2
+
+  -- 2. Execute ALL 6 cones (Gold + mul0..3 + 1-bit mutant) in ONE `runExecBatch` on verified
+  --    x86-64 `byteSem` JIT `NativeAriscaCheck.ariscaReal` (`1` `Std3Guard` pass, parallel JIT!)
+  let procE := mkApp (mkConst ``ariscaProc) (mkNatLit workCap)
+  let mut batchIns : Array (Array ByteArray) := #[#[goldAigBA, goldArtBA]]
+  for p in implPairs do
+    batchIns := batchIns.push #[p.1, p.2]
+  batchIns := batchIns.push #[mutAigBA, mul0ArtBA]
+  let tJit0 ← IO.monoMsNow
+  let batchRes ← LeanQbe.Attest.runExecBatch procE batchIns {}
+  let msBatch := (← IO.monoMsNow) - tJit0
+  unless batchRes.size == 6 do
+    throwError "BioMulAriscaLive: expected 6 batch results, got {batchRes.size}"
+
+  -- 3. Declare Gold theorem (`Live.bio_mul_gold_eq_signedMul64`)
+  let (resGold, hPostGold) := batchRes[0]!
+  unless resGold.rc == 20 do
+    throwError "BioMulAriscaLive [gold_cone]: ariscaReal returned rc={resGold.rc} != 20"
+  let (goldSbE, prfGoldRaw) ← buildBioMul33Proof workCap gGoldCone goldAigBA goldArtBA hPostGold
   let goldRawName := `Bao1xBioNetlist.BioMulAriscaLive.Live.bio_mul_gold_raw
   addDecl (.thmDecl { name := goldRawName, levelParams := []
                     , type := ← inferType prfGoldRaw, value := prfGoldRaw })
@@ -503,19 +591,17 @@ mul0..3 A={mulCones.map (·.A)} (checkAigLaneEmbedFast 5/5 OK, {tExt - tStart} m
   addDecl (.thmDecl { name := goldThmName, levelParams := []
                     , type := ← inferType prfGold, value := prfGold })
   IO.println s!"BioMulAriscaLive [Gold]: declared `{goldThmName}` \
-(aig={goldAigBA.size}B, art={goldArtBA.size}B, work=64MiB, jit_ms={msGold})"
+(aig={goldAigBA.size}B, art={goldArtBA.size}B, work=64MiB, rc=20)"
 
-  -- 2. Certify ALL FOUR real fabricated `picorv32_pcpi_fast_mul0..3` cones via `ariscaReal`
-  unless mulCones.size == 4 do
-    throwError "BioMulAriscaLive: expected 4 multiplier cones, got {mulCones.size}"
+  -- 4. Declare ALL FOUR real fabricated `picorv32_pcpi_fast_mul0..3` equivalence theorems
   let mut eqNames : Array Name := #[]
-  let mut mul0ArtBA : ByteArray := .empty
   for idx in [0:4] do
     let cone := mulCones.getD idx gGoldCone
-    let tag := s!"mul{idx}_cone"
-    let (implAigBA, implArtBA) ← ensureScratchSpec1Cert certDir tag cone
-    if idx == 0 then mul0ArtBA := implArtBA
-    let (implSbE, prfImplRaw, msImpl) ← certifyBioMul33Live workCap tag cone implAigBA implArtBA
+    let (implAigBA, implArtBA) := implPairs.getD idx (goldAigBA, goldArtBA)
+    let (resImpl, hPostImpl) := batchRes[1 + idx]!
+    unless resImpl.rc == 20 do
+      throwError "BioMulAriscaLive [mul{idx}_cone]: ariscaReal returned rc={resImpl.rc} != 20"
+    let (implSbE, prfImplRaw) ← buildBioMul33Proof workCap cone implAigBA implArtBA hPostImpl
     let prfEq := mkAppN (mkConst ``bioMulImpl_eq_gold_and_qPicoFastMul)
       #[mkNatLit gGoldCone.M, mkNatLit cone.M,
         goldSbE, implSbE, mkConst goldRawName, prfImplRaw]
@@ -525,9 +611,9 @@ mul0..3 A={mulCones.map (·.A)} (checkAigLaneEmbedFast 5/5 OK, {tExt - tStart} m
                       , type := ← inferType prfEq, value := prfEq })
     eqNames := eqNames.push thmName
     IO.println s!"BioMulAriscaLive [mul{idx}]: declared `{thmName}` \
-(aig={implAigBA.size}B, art={implArtBA.size}B, work=64MiB, jit_ms={msImpl})"
+(aig={implAigBA.size}B, art={implArtBA.size}B, work=64MiB, rc=20)"
 
-  -- 3. Combine all 4 core equivalence theorems into `Live.bio_mul_all4_eq_gold`
+  -- 5. Combine Gold + all 4 core equivalence theorems into `Live.bio_mul_all4_eq_gold`
   let mkAnd2 (a b : Lean.Expr) : MetaM Lean.Expr := mkAppM ``And.intro #[a, b]
   let p23 ← mkAnd2 (mkConst eqNames[2]!) (mkConst eqNames[3]!)
   let p123 ← mkAnd2 (mkConst eqNames[1]!) p23
@@ -537,20 +623,14 @@ mul0..3 A={mulCones.map (·.A)} (checkAigLaneEmbedFast 5/5 OK, {tExt - tStart} m
   addDecl (.thmDecl { name := allThmName, levelParams := []
                     , type := ← inferType pAll, value := pAll })
 
-  -- 4. Live negative-control 1-bit mutant: invert `rd_d[63]` in `mul0_cone` and assert `rc ≠ 20`!
-  let m0 := mulCones.getD 0 gGoldCone
-  let mutCone : AigerSeq := { m0 with outs := m0.outs.set! 63 (m0.outs[63]! ^^^ 1) }
-  let mutAigBA := ByteArray.mk (encodeAigerSeq mutCone).toArray
-  let procE := mkApp (mkConst ``ariscaProc) (mkNatLit workCap)
-  let tMut0 ← IO.monoMsNow
-  let (resMut, _) ← LeanQbe.Attest.runExec procE #[mutAigBA, mul0ArtBA] {}
-  let msMut := (← IO.monoMsNow) - tMut0
+  -- 6. Assert live negative-control 1-bit mutant was rejected (`rc ≠ 20`)
+  let (resMut, _) := batchRes[5]!
   unless resMut.rc != 20 do
     throwError "BioMulAriscaLive: NEGATIVE CONTROL FAILED — 1-bit mutant returned rc=20!"
   let imgs ← LeanQbe.Attest.loadedImages
   let tEnd ← IO.monoMsNow
-  IO.println s!"BioMulAriscaLive [Mutant]: 1-bit mutated mul0_cone rejected rc={resMut.rc} != 20 \
-({msMut} ms); loadedImages={imgs}; total={tEnd - tStart} ms"
+  IO.println s!"BioMulAriscaLive [Batch+Mutant]: 5/5 cores rc=20, 1-bit mutated mul0_cone \
+rejected rc={resMut.rc} != 20; batch_ms={msBatch}; loadedImages={imgs}; total={tEnd - tStart} ms"
 
 /-! ## 4. Opt-In Live Executable Entry Point (`bio_mul_arisca_live`) -/
 
@@ -559,7 +639,7 @@ public section
 /-- Opt-in live executable verifying SHA-256 of `bio_netlist_redacted.v` in pure compiled Lean,
 extracting all 5 cones (`Gold` + `mul0..3`), and confirming `checkAigLaneEmbedFast` 5/5 OK. -/
 def main : IO Unit := do
-  let (gGoldCone, mulCones) ← extractAllBioMulCones (checkShaNative := true)
+  let (gGoldCone, mulCones) ← extractAllBioMulCones (shaMode := .pureLean)
   IO.println s!"bio_mul_arisca_live: PASS (SHA-256 verified, Gold A={gGoldCone.A}, \
 mul0..3 A={mulCones.map (·.A)}, checkAigLaneEmbedFast 5/5 OK, compile-time verified x86-64 JIT \
 theorems Live.bio_mul_gold_eq_signedMul64 & Live.bio_mul0..3_eq_gold checked!)"

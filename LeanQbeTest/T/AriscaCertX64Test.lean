@@ -21,7 +21,7 @@ Kept separate from `AriscaCertArm64Test.lean` so `Kraken.X64.Syntax` and
 `Kraken.AArch64.Syntax` remain strictly isolated in separate Lean modules.
 
 Verifies `45`-fn module invariants, executable AT&T assembly emission (`Driver.emitAsm`) covering
-key ARiSCA entry/core labels, kernel `bounds.length = 45`, exact stack bound `816` for
+key ARiSCA entry/core labels, kernel `bounds.length = 45`, exact stack bound `784` for
 `arisca_check_bytes`, and strict `<= std3` `#print axioms`.
 -/
 
