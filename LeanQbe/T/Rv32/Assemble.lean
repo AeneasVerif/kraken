@@ -1574,11 +1574,10 @@ theorem step1_implies_byteStep1
           simp only [hinImg, ↓reduceIte, hpcAlign, hoffSub, show off + 2 ≤ img.size by omega,
             hlow2, beq_self_eq_true]
           have hoffLe' : off + 4 ≤ img.size := hoffLe
-          simp only [hoffLe', ↓reduceIte]
+          simp only [hoffLe', Config.rv32im, Config.hasExt32, ↓reduceIte]
           rw [hreadW, hdecW]
-          dsimp only
           unfold execDecoded
-          simp only [Config.rv32im, Config.ialign, Config.bits, Xlen.bits,
+          simp only [Config.ialign, Config.bits, Xlen.bits,
             Bool.false_eq_true, ↓reduceIte]
           rw [hnextPc, hpcBase, haddrSucc]
           exact Iff.rfl

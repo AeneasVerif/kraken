@@ -598,9 +598,9 @@ private theorem decode32With_mono {cfg₁ cfg₂ : Config} (hsub : cfg₁.SubCon
     {w : BitVec 32} {ins : Instr}
     (h : decode32With cfg₁ w = some ins) :
     decode32With cfg₂ w = some ins := by
-  rcases cfg₁ with ⟨x₁, m₁, c₁, zbb₁, zba₁, zbs₁, zbkb₁, zbkc₁, zic₁⟩
-  rcases cfg₂ with ⟨x₂, m₂, c₂, zbb₂, zba₂, zbs₂, zbkb₂, zbkc₂, zic₂⟩
-  obtain ⟨hx, _, _, hzbb, hzba, hzbs, hzbkb, hzbkc, hzic⟩ := hsub
+  rcases cfg₁ with ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁, zbb₁, zba₁, zbs₁, zbkb₁, zbkc₁, zic₁⟩
+  rcases cfg₂ with ⟨x₂, m₂, c₂, a₂, z₂, p₂, cf₂, zbb₂, zba₂, zbs₂, zbkb₂, zbkc₂, zic₂⟩
+  obtain ⟨hx, _, _, _, _, _, _, hzbb, hzba, hzbs, hzbkb, hzbkc, hzic⟩ := hsub
   dsimp only at hx hzbb hzba hzbs hzbkb hzbkc hzic
   cases hx
   unfold decode32With at h ⊢
@@ -870,8 +870,9 @@ theorem fetchDecode_some_of_byteStepRel_inImage {cfg : Config} {img : ByteArray}
       · rw [ite_eq_left h32] at hr ⊢
         by_cases h4 : st.pc.toUInt64.toNat - baseAddr.toNat + 4 ≤ img.size
         · simp only [h4, ↓reduceIte] at hr ⊢
-          cases hdec : decode32 cfg.xlen
-              (readU32LE img (st.pc.toUInt64.toNat - baseAddr.toNat)) with
+          cases hdec : (match cfg.hasExt32 with
+              | false => decode32 cfg.xlen (readU32LE img (st.pc.toUInt64.toNat - baseAddr.toNat))
+              | true  => decode32With cfg (readU32LE img (st.pc.toUInt64.toNat - baseAddr.toNat))) with
           | none => rw [hdec] at hr; exact hr.elim
           | some ins =>
             rw [hdec] at hr
@@ -1398,7 +1399,6 @@ theorem fetchDecode_subConfig_of_byteStep1 {cfg₁ cfg₂ : Config}
               intro c w; cases he : c.hasExt32
               · exact (decode32With_eq_decode32_of_false he w).symm
               · rfl
-            change (match cfg₁.hasExt32 with | false => _ | true => _) = _ → _ at hsafe
             rw [hDecEq cfg₁] at hsafe ⊢
             rw [hDecEq cfg₂]
             cases hdec : decode32With cfg₁ (readU32LE img (st.pc.toUInt64.toNat - baseAddr.toNat)) with

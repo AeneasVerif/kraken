@@ -5,14 +5,14 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import TinySilicon.ZeroGapCert
-public import LeanQbe.T.Examples.TinySilicon.Tv0Bio.Soc
-public import LeanQbe.T.Examples.TinySilicon.Tv0Bio.SocTraceBridge
-public import LeanQbe.T.Examples.TinySilicon.Tv0BioHarvard.SramModel
-public import LeanQbe.T.Examples.TinySilicon.Tv0BioHarvard.QspiHarvard
-public import LeanQbe.T.Examples.TinySilicon.Tv0BioHarvard.SocHarvard
-public import LeanQbe.T.Examples.TinySilicon.Tv0BioHarvard.SocHarvardTraceBridge
-public import LeanQbe.T.Examples.TinySilicon.Pdk.StdCellsIhpSg13g2
-public import LeanQbe.T.Examples.TinySilicon.Emit.Verilog2001
+public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0Bio.Soc
+public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0Bio.SocTraceBridge
+public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.SramModel
+public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.QspiHarvard
+public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.SocHarvard
+public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.SocHarvardTraceBridge
+public import LeanQbe.T.Examples.Quartz.TinySilicon.Pdk.StdCellsIhpSg13g2
+public import LeanQbe.T.Examples.Quartz.TinySilicon.Emit.Verilog2001
 public import LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge
 public import LeanQbe.T.Examples.Quartz.Backend.TraceEquiv
 public import LeanQbeAttest
@@ -22,21 +22,21 @@ import LeanQbe.T.Amd64.Examples.NativeWordAig
 import LeanQbe.T.Amd64.Examples.NativeElabAig
 import LeanQbe.T.Amd64.Examples.NativeVerilogSpan
 import LeanQbe.T.Amd64.Examples.NativeShardCover
-import LeanQbe.T.Amd64.Examples.NativeLratBytes
+import Tier1.Host.CecX64
 meta import Lean
 meta import LeanQbeAttest
 meta import TinySilicon.ZeroGapCert
-meta import LeanQbe.T.Examples.TinySilicon.Tv0Bio.Soc
-meta import LeanQbe.T.Examples.TinySilicon.Tv0BioHarvard.SocHarvard
-meta import LeanQbe.T.Examples.TinySilicon.Pdk.StdCellsIhpSg13g2
-meta import LeanQbe.T.Examples.TinySilicon.Emit.Verilog2001
+meta import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0Bio.Soc
+meta import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.SocHarvard
+meta import LeanQbe.T.Examples.Quartz.TinySilicon.Pdk.StdCellsIhpSg13g2
+meta import LeanQbe.T.Examples.Quartz.TinySilicon.Emit.Verilog2001
 meta import Tier1.Host
 meta import LeanQbe.T.Amd64.Examples.NativeHmacHkdf
 meta import LeanQbe.T.Amd64.Examples.NativeWordAig
 meta import LeanQbe.T.Amd64.Examples.NativeElabAig
 meta import LeanQbe.T.Amd64.Examples.NativeVerilogSpan
 meta import LeanQbe.T.Amd64.Examples.NativeShardCover
-meta import LeanQbe.T.Amd64.Examples.NativeLratBytes
+meta import Tier1.Host.CecX64
 
 /-!
 # Live Post-P&R IHP SG13G2 Zero-Gap Proof for `TV0Bio-Harvard` (`TinySilicon.Tv0BioHarvardIhpCert`)
@@ -44,7 +44,7 @@ meta import LeanQbe.T.Amd64.Examples.NativeLratBytes
 End-to-end live Tier-1 JIT-attested Zero-Gap certification (`cutBb := true` on foundry SRAM macro
 `RM_IHPSG13_1P_256x32_c2_bm_bist u_sram`) of the LibreLane-signed-off IHP SG13G2 (130nm BiCMOS)
 `4×2` post-P&R gate-level netlist `tt_um_tv0bio_harvard.nl.v` against
-`LeanQbe.T.Examples.TinySilicon.Tv0BioHarvard.SocHarvard.qTv0BioHarvardSoc`:
+`LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.SocHarvard.qTv0BioHarvardSoc`:
 
 1. Invokes `ZeroGapCert.certifyPostPnrZeroGap` with `cutBb := true`, COI sharding
    (`shardSize? := some 256`), `bankLayout? := some (0, 1006)`,
@@ -81,14 +81,14 @@ open LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge
 open LeanQbe.T.Examples.Cec.VerilogSpanNative
 open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Backend.TraceEquiv
-open LeanQbe.T.Examples.TinySilicon.Emit.Verilog2001
-open LeanQbe.T.Examples.TinySilicon.Pdk.StdCellsIhpSg13g2
-open LeanQbe.T.Examples.TinySilicon.Tv0Bio.Soc
-open LeanQbe.T.Examples.TinySilicon.Tv0Bio.SocTraceBridge
-open LeanQbe.T.Examples.TinySilicon.Tv0BioHarvard.SramModel
-open LeanQbe.T.Examples.TinySilicon.Tv0BioHarvard.QspiHarvard
-open LeanQbe.T.Examples.TinySilicon.Tv0BioHarvard.SocHarvard
-open LeanQbe.T.Examples.TinySilicon.Tv0BioHarvard.SocHarvardTraceBridge
+open LeanQbe.T.Examples.Quartz.TinySilicon.Emit.Verilog2001
+open LeanQbe.T.Examples.Quartz.TinySilicon.Pdk.StdCellsIhpSg13g2
+open LeanQbe.T.Examples.Quartz.TinySilicon.Tv0Bio.Soc
+open LeanQbe.T.Examples.Quartz.TinySilicon.Tv0Bio.SocTraceBridge
+open LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.SramModel
+open LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.QspiHarvard
+open LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.SocHarvard
+open LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.SocHarvardTraceBridge
 open ZeroGapCert
 
 /-! ## 1. Pure `<= std3` 104-Bit Boundary Projection Lemma & Live Certification Command -/
@@ -115,7 +115,7 @@ end
 
 meta section
 
-private def tv0BioHarvardIhpShardSize : Nat := 256
+private def tv0BioHarvardIhpShardSize : Nat := 64
 
 private def tv0BioHarvardIhpNlRelCandidates : List String :=
   [ "ll_tv0bio_harvard_ihp_4x2/runs/signoff/final/nl/tt_um_tv0bio_harvard.nl.v"
@@ -129,6 +129,8 @@ end
 
 elab "certify_tv0bio_harvard_ihp_postpnr" : command => liftTermElabM do
   let nlPath ← locateTv0BioHarvardIhpNlPath
+  let shaEnv? ← IO.getEnv "TINYSILICON_TV0BIO_HARVARD_IHP_SHA256"
+  let expSha? := shaEnv?.bind fun s => if s.isEmpty then none else some s
   let _ ← certifyPostPnrZeroGap
     { targetNs := `Tv0BioHarvardIhpCert.Live
     , nlPath := nlPath
@@ -153,6 +155,8 @@ elab "certify_tv0bio_harvard_ihp_postpnr" : command => liftTermElabM do
     , projOutConst? := some ``tv0HarvardBoundaryPack
     , hProjBitConst? := some ``tv0HarvardBoundaryPack_bit_eq
     , shardSize? := some tv0BioHarvardIhpShardSize
+    , expectedSha256? := expSha?
+    , cecWorkCap := 0x8000000
     , cutBb := true }
 
 certify_tv0bio_harvard_ihp_postpnr

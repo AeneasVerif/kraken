@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import TinySilicon.ZeroGapDimacs
-public import LeanQbe.T.Examples.TinySilicon.Verify.ZeroGapBuilder
+public import LeanQbe.T.Examples.Quartz.TinySilicon.Verify.ZeroGapBuilder
 public import LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge
 public import LeanQbe.T.Examples.Cec.Netlist.RMapBijectivity
 public import LeanQbe.T.Examples.Crypto.HmacHkdf.Cert
@@ -17,23 +17,23 @@ public import LeanQbe.T.Examples.Cec.ShardCoverNative.Cert
 public import LeanQbe.T.Examples.Bitblast.Ref.Tseitin
 public import LeanQbe.T.Examples.Cec.Model.Strash
 public import LeanQbe.T.Examples.Cec.Model.Checker
-public import LeanQbe.T.Examples.Native.LratBytes
+public import LeanQbe.T.Examples.Native.CecProc
 public import LeanQbe.T.Examples.Quartz.Backend.FastEncode
 public import LeanQbe.T.Native.Std3Guard
 public import Tier1.PostKit
 public import LeanQbeAttest
 import Tier1.Host
+import Tier1.Host.CecX64
 import LeanQbe.T.Amd64.Examples.NativeHmacHkdf
 import LeanQbe.T.Amd64.Examples.NativeWordAig
 import LeanQbe.T.Amd64.Examples.NativeElabAig
 import LeanQbe.T.Amd64.Examples.NativeVerilogSpan
 import LeanQbe.T.Amd64.Examples.NativeShardCover
-import LeanQbe.T.Amd64.Examples.NativeLratBytes
 public meta import Lean
 public meta import LeanQbeAttest
 public meta import Tier1.PostKit
 public meta import TinySilicon.ZeroGapDimacs
-public meta import LeanQbe.T.Examples.TinySilicon.Verify.ZeroGapBuilder
+public meta import LeanQbe.T.Examples.Quartz.TinySilicon.Verify.ZeroGapBuilder
 public meta import LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge
 public meta import LeanQbe.T.Examples.Cec.Netlist.RMapBijectivity
 public meta import LeanQbe.T.Examples.Cec.Netlist.NativeWitnessEmit
@@ -46,16 +46,16 @@ public meta import LeanQbe.T.Examples.Cec.ShardCoverNative.Cert
 public meta import LeanQbe.T.Examples.Bitblast.Ref.Tseitin
 public meta import LeanQbe.T.Examples.Cec.Model.Strash
 public meta import LeanQbe.T.Examples.Cec.Model.Checker
-public meta import LeanQbe.T.Examples.Native.LratBytes
+public meta import LeanQbe.T.Examples.Native.CecProc
 public meta import LeanQbe.T.Examples.Quartz.Backend.FastEncode
 public meta import LeanQbe.T.Native.Std3Guard
 meta import Tier1.Host
+meta import Tier1.Host.CecX64
 meta import LeanQbe.T.Amd64.Examples.NativeHmacHkdf
 meta import LeanQbe.T.Amd64.Examples.NativeWordAig
 meta import LeanQbe.T.Amd64.Examples.NativeElabAig
 meta import LeanQbe.T.Amd64.Examples.NativeVerilogSpan
 meta import LeanQbe.T.Amd64.Examples.NativeShardCover
-meta import LeanQbe.T.Amd64.Examples.NativeLratBytes
 
 /-!
 # Chip-Agnostic Tier-1 JIT-Attested Zero-Gap Post-P&R Certification Driver
@@ -104,14 +104,13 @@ open LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge
 open LeanQbe.T.Examples.Cec.ElabAigNative
 open LeanQbe.T.Examples.Cec.VerilogSpanNative
 open LeanQbe.T.Examples.Cec.ShardCoverNative
-open LeanQbe.T.Examples.LratBytes
-open LeanQbe.T.Examples.Native.LratBytes
+open LeanQbe.T.Examples.Native.CecProc
 open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Backend
 open LeanQbe.T.Examples.Quartz.Backend.TraceEquiv
 open LeanQbe.T.Examples.Quartz.Backend.WordAigNative
-open LeanQbe.T.Examples.TinySilicon.Emit.Verilog2001
-open LeanQbe.T.Examples.TinySilicon.Verify.ZeroGapBuilder
+open LeanQbe.T.Examples.Quartz.TinySilicon.Emit.Verilog2001
+open LeanQbe.T.Examples.Quartz.TinySilicon.Verify.ZeroGapBuilder
 open QuartzWordCerts
 
 /-! ## 1. Pure `<= std3` Hex Codec, `O(1)` GMP `SizedBytes` Word Reads, & Range Checkers -/
@@ -404,6 +403,18 @@ theorem trimWitnessPost_of_sbSplit {origSb subSb witSb origIdxSb outIdxsSb : Siz
       (NativeObs.mk 1#64 outs) := by
     simpa [trimWitnessProc, sizedInputs] using hPost
   rwa [← hWit, toList_sbConcat hV1 hV2] at h
+
+/-- Lift a passing verified x86-64 structural FRAIGing + Kissat `cecProc` (`rc = 20#64`)
+`runExec` postcondition directly to `∀ subProb, parseCecProb subSb.toList = some subProb →
+MiterEquiv subProb.toMiter` (zero external SAT solver, zero DIMACS/LRAT!). -/
+theorem miterEquiv_of_cecRunExec {workCap : Nat} {subSb hintsSb : SizedBytes}
+    {outs : NativeOutputs}
+    (hPost : NativeProc.post (cecProc workCap) (sizedInputs #[subSb, hintsSb])
+      (NativeObs.mk 20#64 outs)) :
+    ∀ subProb : CecProb, parseCecProb subSb.toList = some subProb → MiterEquiv subProb.toMiter :=
+  fun _ hParse =>
+    miterEquiv_of_cecPost
+      (by simpa [cecProc, sizedInputs, LeanQbe.T.Examples.Cec.Spec.cecAccept64] using hPost) hParse
 
 /-- **COI-Sharded Full-Miter Equivalence (`miterEquiv_of_shardedCecPosts`, `<= std3`):**
 Composes `K` `trimWitnessProc` runs + `1` `maskCoverProc` run + `K` `cecProc` runs into full
@@ -907,6 +918,7 @@ theorem safetyOut_trace_of_qSeqSiliconStepEquiv
 #assert_std3 exists_parseElabToMiterMap_of_runExec
 #assert_std3 verilogSpanPost_of_runExec
 #assert_std3 trimWitnessPost_of_sbSplit
+#assert_std3 miterEquiv_of_cecRunExec
 #assert_std3 miterEquiv_of_shardedCecPosts
 #assert_std3 elabWireOfPost_parse
 #assert_std3 emapOfPost_parse
@@ -956,6 +968,10 @@ public structure ZeroGapConfig where
   hProjBitConst? : Option Name := none
   expectedSha256? : Option String := none
   shardSize?     : Option Nat := none
+  cutBb          : Bool := false
+  /-- Scratch workspace capacity (bytes) for verified x86-64 `cecProc` (default `128 MiB`,
+      enabling Tier-0 strash + Tier-1 Kitten + full Tier-2 Kissat FRAIGing). -/
+  cecWorkCap     : Nat := 0x8000000
   maskCoverCap   : Nat := 16384
   execCfg        : ExecConfig := {}
 
@@ -1020,99 +1036,6 @@ public def locateTinySiliconNlPath (certTag targetEnvVar : String)
   throw <| IO.userError
     (s!"{certTag}: could not locate post-P&R netlist under `{defaultTinySiliconArtifactDir}`; " ++
      s!"set {targetEnvVar} or TINYSILICON_ARTIFACT_DIR")
-
-/-- Locate untrusted CaDiCaL binary (`LEANQBE_CADICAL` -> toolchain sibling -> `LEAN_SYSROOT` ->
-`PATH`). -/
-private def locateCadical : IO String := do
-  if let some p ← IO.getEnv "LEANQBE_CADICAL" then
-    if !p.isEmpty then
-      if ← System.FilePath.pathExists p then return p
-      throw <| IO.userError s!"LEANQBE_CADICAL is set to `{p}` but does not exist"
-  if let some binDir := (← IO.appPath).parent then
-    let cand := (binDir / "cadical").toString
-    if ← System.FilePath.pathExists cand then return cand
-  if let some sysroot ← IO.getEnv "LEAN_SYSROOT" then
-    if !sysroot.isEmpty then
-      let cand := (System.FilePath.mk sysroot / "bin" / "cadical").toString
-      if ← System.FilePath.pathExists cand then return cand
-  return "cadical"
-
-/-- Run untrusted CaDiCaL (`--lrat --binary=true`) on `cnfBA` in a unique temp directory,
-returning the binary LRAT proof bytes (always cleaning up temp files in `finally`). -/
-private def runCadicalLrat (cadicalPath tag : String) (cnfBA : ByteArray) : IO ByteArray := do
-  let ns ← IO.monoNanosNow
-  let dir : System.FilePath := s!"/tmp/tiny_silicon_lrat_{ns}_{tag}"
-  let cnfPath := dir / "miter.cnf"
-  let lratPath := dir / "miter.lrat"
-  IO.FS.createDirAll dir
-  try
-    IO.FS.writeBinFile cnfPath cnfBA
-    let out ← IO.Process.output
-      { cmd := cadicalPath
-      , args := #["--lrat", "--binary=true", "-q", cnfPath.toString, lratPath.toString] }
-    unless out.exitCode == 20 do
-      throw <| IO.userError
-        (s!"ZeroGapCert: CaDiCaL [{tag}] returned exit={out.exitCode} (expected 20/UNSAT): " ++
-         s!"{out.stderr.trimAscii}")
-    IO.FS.readBinFile lratPath
-  finally
-    try IO.FS.removeFile cnfPath catch _ => pure ()
-    try IO.FS.removeFile lratPath catch _ => pure ()
-    try IO.FS.removeDir dir catch _ => pure ()
-
-/-- Run one wave of up to 8 untrusted CaDiCaL (`--lrat --binary=true`) processes in parallel,
-always cleaning up every temp directory immediately. -/
-private def runCadicalLratWave (cadicalPath : String) (wave : Array (String × ByteArray)) :
-    IO (Array ByteArray) := do
-  let ns ← IO.monoNanosNow
-  let paths : Array (String × System.FilePath × System.FilePath × System.FilePath) :=
-    wave.mapIdx fun idx (tag, _) =>
-      let dir : System.FilePath := s!"/tmp/tiny_silicon_lrat_{ns}_{idx}_{tag}"
-      (tag, dir, dir / "miter.cnf", dir / "miter.lrat")
-  try
-    let mut children : Array (String × System.FilePath ×
-      IO.Process.Child { stdin := .null, stdout := .null, stderr := .piped }) := #[]
-    for h : i in [0:wave.size] do
-      let (_, cnfBA) := wave[i]
-      let (tag, dir, cnfPath, lratPath) := paths[i]!
-      IO.FS.createDirAll dir
-      IO.FS.writeBinFile cnfPath cnfBA
-      let child ← IO.Process.spawn
-        { cmd := cadicalPath
-        , args := #["--lrat", "--binary=true", "-q", cnfPath.toString, lratPath.toString]
-        , stdin := .null, stdout := .null, stderr := .piped }
-      children := children.push (tag, lratPath, child)
-    let mut proofs : Array ByteArray := Array.mkEmpty children.size
-    for (tag, lratPath, child) in children do
-      let ec ← child.wait
-      unless ec == 20 do
-        let err ← child.stderr.readToEnd
-        throw <| IO.userError
-          (s!"ZeroGapCert: CaDiCaL [{tag}] returned exit={ec} (expected 20/UNSAT): " ++
-           s!"{err.trimAscii}")
-      proofs := proofs.push (← IO.FS.readBinFile lratPath)
-    return proofs
-  finally
-    for (_, dir, cnfPath, lratPath) in paths do
-      try IO.FS.removeFile cnfPath catch _ => pure ()
-      try IO.FS.removeFile lratPath catch _ => pure ()
-      try IO.FS.removeDir dir catch _ => pure ()
-
-/-- Run untrusted CaDiCaL (`--lrat --binary=true`) across a batch of CNFs in parallel waves of 8,
-cleaning up all temp directories in `finally`. -/
-private def runCadicalLratBatch (cadicalPath : String) (items : Array (String × ByteArray)) :
-    IO (Array ByteArray) := do
-  let n := items.size
-  let mut proofs : Array ByteArray := Array.mkEmpty n
-  let waveSz : Nat := 8
-  let mut lo : Nat := 0
-  while lo < n do
-    let hi := min n (lo + waveSz)
-    let wave := items.extract lo hi
-    let waveProofs ← runCadicalLratWave cadicalPath wave
-    for p in waveProofs do proofs := proofs.push p
-    lo := hi
-  return proofs
 
 /-- Declare kernel-checked `BijectiveRMap` + `invBit` via `PackedPerm16k` (`<= std3`, `0` obs). -/
 private def declareKernelBijectiveRMap (ns : Name) (stateSizeE : Lean.Expr) (stateW : Nat)
@@ -1195,34 +1118,26 @@ private def runShardedCecMiter (cfg : ZeroGapConfig) (origProb : CecProb)
     (mkApp (mkConst ``maskCoverProc) (mkNatLit covCap)) #[coverBA] cfg.execCfg
   unless covRes.rc == 1 do
     throwError "ZeroGapCert: maskCoverProc returned rc={covRes.rc} (expected 1)"
-  -- Prepare per-shard Tseitin-with-Const0 CNFs for non-trivial shards (`root != 0`)
-  let mut shardCnfPlan : Array (Option (Nat × Nat × ByteArray)) := Array.mkEmpty nShards
-  let mut solverItems : Array (String × ByteArray) := #[]
+  -- Dispatch verified x86-64 structural FRAIGing + Kissat (`cecProc`) across all non-trivial
+  -- shards!
+  let mut shardCecPlan : Array (Option Nat) := Array.mkEmpty nShards
+  let mut cecBatch : Array (Array ByteArray) := #[]
   for h : i in [0:trimShards.size] do
     let tw := trimShards[i]
     if isTrivialMiterMeta tw.subProb then
-      shardCnfPlan := shardCnfPlan.push none
+      shardCecPlan := shardCecPlan.push none
     else
-      let marksMask := packMiterCoiMarksMask tw.subProb
-      let cnfBA := encodeMiterDimacsMeta tw.subProb marksMask
-      let solverIdx := solverItems.size
-      solverItems := solverItems.push (s!"s{i}", cnfBA)
-      shardCnfPlan := shardCnfPlan.push (some (solverIdx, marksMask, cnfBA))
-  let mut lratWorkLens : Array Nat := Array.mkEmpty solverItems.size
-  let mut lratResults : Array (ExecResult × Lean.Expr) := Array.mkEmpty solverItems.size
-  if !solverItems.isEmpty then
-    let cadicalPath ← locateCadical
-    let prfBAs ← runCadicalLratBatch cadicalPath solverItems
-    for j in [0:solverItems.size] do
-      let cnfBA := solverItems[j]!.2
-      let prfBA := prfBAs[j]!
-      let wLen := lratWorkLenFor cnfBA.size prfBA.size
-      let lratProcE := mkApp (mkConst ``lratProc) (mkNatLit wLen)
-      let (lRes, hLrat) ← LeanQbe.Attest.runExec lratProcE #[cnfBA, prfBA] cfg.execCfg
-      unless lRes.rc == 1 do
-        throwError "ZeroGapCert: lratProc shard {j} returned rc={lRes.rc} (expected 1)"
-      lratWorkLens := lratWorkLens.push wLen
-      lratResults := lratResults.push (lRes, hLrat)
+      let solverIdx := cecBatch.size
+      cecBatch := cecBatch.push #[tw.subCec2BA, ByteArray.empty]
+      shardCecPlan := shardCecPlan.push (some solverIdx)
+  let cecProcE := mkApp (mkConst ``cecProc) (mkNatLit cfg.cecWorkCap)
+  let cecResults ←
+    if cecBatch.isEmpty then pure #[]
+    else LeanQbe.Attest.runExecBatch cecProcE cecBatch cfg.execCfg
+  for j in [0:cecResults.size] do
+    let rc := (cecResults[j]!).1.rc
+    unless rc == (20 : UInt64) do
+      throwError "ZeroGapCert: cecProc shard {j} returned rc={rc} (expected 20/UNSAT)"
   let sbTy := mkConst ``SizedBytes
   let natTy := mkConst ``Nat
   let pairSbTy ← mkAppM ``Prod #[sbTy, sbTy]
@@ -1263,23 +1178,18 @@ private def runShardedCecMiter (cfg : ZeroGapConfig) (origProb : CecProb)
     trimPrfs := trimPrfs.push <|
       mkAppN (mkConst ``trimWitnessPost_of_sbSplit)
         #[origSb, subSb, witSb, origIdxSb, outIdxsSb, oT, hV1, hV2, hWitSplit, hTrim]
-    match shardCnfPlan[i]! with
+    match shardCecPlan[i]! with
     | none =>
       let trivApp := mkApp (mkConst ``checkSubSbTrivial) subSb
       let hTriv := Tier1.PostKit.mkDefEqRefl (mkConst ``Bool) trivApp (mkConst ``Bool.true)
       equivPrfs := equivPrfs.push <| mkAppN (mkConst ``miterEquiv_of_subSbTrivial) #[subSb, hTriv]
-    | some (solverIdx, marksMask, _) =>
-      let wLen := lratWorkLens[solverIdx]!
-      let hLrat := (lratResults[solverIdx]!).2
-      let lParts ← Tier1.PostKit.destructNativePost hLrat 2
-      let cnfSb := lParts.inSbs[0]!
-      let prfSb := lParts.inSbs[1]!
-      let marksE := mkNatLit marksMask
-      let (hBounds, hSbEq) ←
-        proveMiterDimacsEq cfg.targetNs s!"sh{i}" tw.subProb tw.subCec2BA subSb cnfSb marksMask
+    | some solverIdx =>
+      let hCec := (cecResults[solverIdx]!).2
+      let cParts ← Tier1.PostKit.destructNativePost hCec 2
+      let hintsSb := cParts.inSbs[1]!
       equivPrfs := equivPrfs.push <|
-        mkAppN (mkConst ``miterEquiv_of_lratRunExec_eq)
-          #[mkNatLit wLen, subSb, cnfSb, prfSb, lParts.outsE, marksE, hLrat, hBounds, hSbEq]
+        mkAppN (mkConst ``miterEquiv_of_cecRunExec)
+          #[mkNatLit cfg.cecWorkCap, subSb, hintsSb, cParts.outsE, hCec]
   let (listE, hOutValid) ← Tier1.PostKit.buildListForallGen tripleSbTy tripleExprs outValPrfs
     fun tF => do
       let s2 ← mkAppM ``Prod.snd #[← mkAppM ``Prod.snd #[tF]]
@@ -1394,7 +1304,7 @@ public def certifyPostPnrZeroGap (cfg : ZeroGapConfig) : MetaM ZeroGapCertNames 
   -- 2. Build all untrusted Zero-Gap witnesses + kernel-checked `BijectiveRMap`
   let bundle ← IO.ofExcept <| buildPostPnrZeroGapBundle nlBytes cfg.topModName cfg.cellLib
     cfg.pkg cfg.inW cfg.stateW cfg.outW cfg.inSlices cfg.outSlices cfg.regName cfg.rmOverride?
-    cfg.bankLayout? cfg.invGoldMask cfg.connOutW?
+    cfg.bankLayout? cfg.invGoldMask cfg.connOutW? cfg.cutBb
   let (rmapC, invBitC, _) ← declareKernelBijectiveRMap ns stateSizeE cfg.stateW bundle.rm
   -- 3. Dispatch ALL 4 structural native checkers (`MWW1`, `ELAG`, `EMAP`, `VSP1`)
   let (mwwRes, hMwwPost) ← LeanQbe.Attest.runExec (mkConst ``modWordToMiterCheckProc)
@@ -1423,7 +1333,7 @@ public def certifyPostPnrZeroGap (cfg : ZeroGapConfig) : MetaM ZeroGapCertNames 
   let elabSb := elabParts.inSbs[0]!
   let emapSb := emapParts.inSbs[2]!
   let vspSb := vspParts.inSbs[2]!
-  -- 4. Dispatch Binary LRAT miter UNSAT proof (direct or COI-sharded via `ShardCoverNative`)
+  -- 4. Dispatch verified x86-64 structural FRAIGing + Kissat (`cecProc`, direct or COI-sharded)
   let (hMiter, nShards) ← match cfg.shardSize? with
     | none =>
       if isTrivialMiterMeta bundle.origProb then
@@ -1431,23 +1341,15 @@ public def certifyPostPnrZeroGap (cfg : ZeroGapConfig) : MetaM ZeroGapCertNames 
         let hTriv := Tier1.PostKit.mkDefEqRefl (mkConst ``Bool) trivApp (mkConst ``Bool.true)
         pure (mkAppN (mkConst ``miterEquiv_of_subSbTrivial) #[origSb, hTriv], 1)
       else
-        let marksMask := packMiterCoiMarksMask bundle.origProb
-        let cnfBA := encodeMiterDimacsMeta bundle.origProb marksMask
-        let cadicalPath ← locateCadical
-        let prfBA ← runCadicalLrat cadicalPath cfg.topModName cnfBA
-        let workLen := lratWorkLenFor cnfBA.size prfBA.size
-        let lratProcE := mkApp (mkConst ``lratProc) (mkNatLit workLen)
-        let (lratRes, hLratPost) ← LeanQbe.Attest.runExec lratProcE #[cnfBA, prfBA] cfg.execCfg
-        unless lratRes.rc == 1 do
-          throwError "ZeroGapCert: lratProc returned rc={lratRes.rc} (expected 1)"
-        let lParts ← Tier1.PostKit.destructNativePost hLratPost 2
-        let cnfSb := lParts.inSbs[0]!
-        let prfSb := lParts.inSbs[1]!
-        let marksE := mkNatLit marksMask
-        let (hBounds, hSbEq) ← proveMiterDimacsEq ns "top" bundle.origProb bundle.origCec2BA
-          origSb cnfSb marksMask
-        let prf := mkAppN (mkConst ``miterEquiv_of_lratRunExec_eq)
-          #[mkNatLit workLen, origSb, cnfSb, prfSb, lParts.outsE, marksE, hLratPost, hBounds, hSbEq]
+        let cecProcE := mkApp (mkConst ``cecProc) (mkNatLit cfg.cecWorkCap)
+        let (cecRes, hCecPost) ←
+          LeanQbe.Attest.runExec cecProcE #[bundle.origCec2BA, ByteArray.empty] cfg.execCfg
+        unless cecRes.rc == (20 : UInt64) do
+          throwError "ZeroGapCert: cecProc returned rc={cecRes.rc} (expected 20/UNSAT)"
+        let cParts ← Tier1.PostKit.destructNativePost hCecPost 2
+        let hintsSb := cParts.inSbs[1]!
+        let prf := mkAppN (mkConst ``miterEquiv_of_cecRunExec)
+          #[mkNatLit cfg.cecWorkCap, origSb, hintsSb, cParts.outsE, hCecPost]
         pure (prf, 1)
     | some k => runShardedCecMiter cfg bundle.origProb bundle.origCec2BA origSb k
   -- 5. Build and kernel-certify 1-bit flipped-output negative-control mutant (`<= std3`, `0` obs)

@@ -5,9 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import TinySilicon.ZeroGapCert
-public import LeanQbe.T.Examples.TinySilicon.Tv0Bio.Soc
-public import LeanQbe.T.Examples.TinySilicon.Pdk.StdCellsGf180
-public import LeanQbe.T.Examples.TinySilicon.Emit.Verilog2001
+public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0Bio.Soc
+public import LeanQbe.T.Examples.Quartz.TinySilicon.Pdk.StdCellsGf180
+public import LeanQbe.T.Examples.Quartz.TinySilicon.Emit.Verilog2001
 public import LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge
 public import LeanQbe.T.Examples.Quartz.Backend.TraceEquiv
 public import LeanQbeAttest
@@ -17,27 +17,27 @@ import LeanQbe.T.Amd64.Examples.NativeWordAig
 import LeanQbe.T.Amd64.Examples.NativeElabAig
 import LeanQbe.T.Amd64.Examples.NativeVerilogSpan
 import LeanQbe.T.Amd64.Examples.NativeShardCover
-import LeanQbe.T.Amd64.Examples.NativeLratBytes
+import Tier1.Host.CecX64
 meta import Lean
 meta import LeanQbeAttest
 meta import TinySilicon.ZeroGapCert
-meta import LeanQbe.T.Examples.TinySilicon.Tv0Bio.Soc
-meta import LeanQbe.T.Examples.TinySilicon.Pdk.StdCellsGf180
-meta import LeanQbe.T.Examples.TinySilicon.Emit.Verilog2001
+meta import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0Bio.Soc
+meta import LeanQbe.T.Examples.Quartz.TinySilicon.Pdk.StdCellsGf180
+meta import LeanQbe.T.Examples.Quartz.TinySilicon.Emit.Verilog2001
 meta import Tier1.Host
 meta import LeanQbe.T.Amd64.Examples.NativeHmacHkdf
 meta import LeanQbe.T.Amd64.Examples.NativeWordAig
 meta import LeanQbe.T.Amd64.Examples.NativeElabAig
 meta import LeanQbe.T.Amd64.Examples.NativeVerilogSpan
 meta import LeanQbe.T.Amd64.Examples.NativeShardCover
-meta import LeanQbe.T.Amd64.Examples.NativeLratBytes
+meta import Tier1.Host.CecX64
 
 /-!
 # Live Post-P&R GF180MCU Zero-Gap Proof for `tt_um_leanqbe_tv0bio` (`TinySilicon.Tv0BioGf180Cert`)
 
 End-to-end live Tier-1 JIT-attested Zero-Gap certification of the LibreLane-signed-off
 GlobalFoundries GF180MCU (`gf180mcuD`, 180nm 7T 5V/3.3V) post-P&R gate-level netlist
-`tt_um_leanqbe_tv0bio.nl.v` against `LeanQbe.T.Examples.TinySilicon.Tv0Bio.Soc.qTv0BioSoc`
+`tt_um_leanqbe_tv0bio.nl.v` against `LeanQbe.T.Examples.Quartz.TinySilicon.Tv0Bio.Soc.qTv0BioSoc`
 (`18`-bit Tiny Tapeout input, `1,073` FFs, `24`-bit output):
 
 1. Invokes `ZeroGapCert.certifyPostPnrZeroGap` with COI sharding (`shardSize? := some 256`) over
@@ -74,9 +74,9 @@ open LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge
 open LeanQbe.T.Examples.Cec.VerilogSpanNative
 open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Backend.TraceEquiv
-open LeanQbe.T.Examples.TinySilicon.Emit.Verilog2001
-open LeanQbe.T.Examples.TinySilicon.Tv0Bio.Soc
-open LeanQbe.T.Examples.TinySilicon.Pdk.StdCellsGf180
+open LeanQbe.T.Examples.Quartz.TinySilicon.Emit.Verilog2001
+open LeanQbe.T.Examples.Quartz.TinySilicon.Tv0Bio.Soc
+open LeanQbe.T.Examples.Quartz.TinySilicon.Pdk.StdCellsGf180
 open ZeroGapCert
 
 /-! ## 1. Live Post-P&R Netlist Locator & COI-Sharded Certification Command -/

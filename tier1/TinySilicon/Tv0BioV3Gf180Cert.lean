@@ -5,13 +5,13 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import TinySilicon.ZeroGapCert
-public import LeanQbe.T.Examples.TinySilicon.Tv0Bio.Soc
-public import LeanQbe.T.Examples.TinySilicon.Tv0Bio.Wfe
-public import LeanQbe.T.Examples.TinySilicon.Tv0BioV3.QspiV3
-public import LeanQbe.T.Examples.TinySilicon.Tv0BioV3.SocV3
-public import LeanQbe.T.Examples.TinySilicon.Tv0BioV3.SocV3TraceBridge
-public import LeanQbe.T.Examples.TinySilicon.Pdk.StdCellsGf180
-public import LeanQbe.T.Examples.TinySilicon.Emit.Verilog2001
+public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0Bio.Soc
+public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0Bio.Wfe
+public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioV3.QspiV3
+public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioV3.SocV3
+public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioV3.SocV3TraceBridge
+public import LeanQbe.T.Examples.Quartz.TinySilicon.Pdk.StdCellsGf180
+public import LeanQbe.T.Examples.Quartz.TinySilicon.Emit.Verilog2001
 public import LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge
 public import LeanQbe.T.Examples.Quartz.Backend.TraceEquiv
 public import LeanQbeAttest
@@ -21,21 +21,21 @@ import LeanQbe.T.Amd64.Examples.NativeWordAig
 import LeanQbe.T.Amd64.Examples.NativeElabAig
 import LeanQbe.T.Amd64.Examples.NativeVerilogSpan
 import LeanQbe.T.Amd64.Examples.NativeShardCover
-import LeanQbe.T.Amd64.Examples.NativeLratBytes
+import Tier1.Host.CecX64
 meta import Lean
 meta import LeanQbeAttest
 meta import TinySilicon.ZeroGapCert
-meta import LeanQbe.T.Examples.TinySilicon.Tv0Bio.Soc
-meta import LeanQbe.T.Examples.TinySilicon.Tv0BioV3.SocV3
-meta import LeanQbe.T.Examples.TinySilicon.Pdk.StdCellsGf180
-meta import LeanQbe.T.Examples.TinySilicon.Emit.Verilog2001
+meta import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0Bio.Soc
+meta import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioV3.SocV3
+meta import LeanQbe.T.Examples.Quartz.TinySilicon.Pdk.StdCellsGf180
+meta import LeanQbe.T.Examples.Quartz.TinySilicon.Emit.Verilog2001
 meta import Tier1.Host
 meta import LeanQbe.T.Amd64.Examples.NativeHmacHkdf
 meta import LeanQbe.T.Amd64.Examples.NativeWordAig
 meta import LeanQbe.T.Amd64.Examples.NativeElabAig
 meta import LeanQbe.T.Amd64.Examples.NativeVerilogSpan
 meta import LeanQbe.T.Amd64.Examples.NativeShardCover
-meta import LeanQbe.T.Amd64.Examples.NativeLratBytes
+meta import Tier1.Host.CecX64
 
 /-!
 # Live Post-P&R GF180MCU Zero-Gap Proof for `TV0Bio v3` (`TinySilicon.Tv0BioV3Gf180Cert`)
@@ -43,7 +43,7 @@ meta import LeanQbe.T.Amd64.Examples.NativeLratBytes
 End-to-end live Tier-1 JIT-attested Zero-Gap certification of the LibreLane-signed-off
 GlobalFoundries GF180MCU (`gf180mcuD`, 180nm 7T 5V/3.3V) post-P&R gate-level netlist
 `tt_um_leanqbe_tv0bio.nl.v` against
-`LeanQbe.T.Examples.TinySilicon.Tv0BioV3.SocV3.qTv0BioV3Soc` (`18`-bit Tiny Tapeout input,
+`LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioV3.SocV3.qTv0BioV3Soc` (`18`-bit Tiny Tapeout input,
 `1,301` FFs = `148` AON + `1,153` clock-gated behind `gf180mcu_fd_sc_mcu7t5v0__icgtp_2`,
 `24` physical output pins):
 
@@ -80,14 +80,14 @@ open LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge
 open LeanQbe.T.Examples.Cec.VerilogSpanNative
 open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Backend.TraceEquiv
-open LeanQbe.T.Examples.TinySilicon.Emit.Verilog2001
-open LeanQbe.T.Examples.TinySilicon.Pdk.StdCellsGf180
-open LeanQbe.T.Examples.TinySilicon.Tv0Bio.Soc
-open LeanQbe.T.Examples.TinySilicon.Tv0Bio.SocTraceBridge
-open LeanQbe.T.Examples.TinySilicon.Tv0Bio.Wfe
-open LeanQbe.T.Examples.TinySilicon.Tv0BioV3.QspiV3
-open LeanQbe.T.Examples.TinySilicon.Tv0BioV3.SocV3
-open LeanQbe.T.Examples.TinySilicon.Tv0BioV3.SocV3TraceBridge
+open LeanQbe.T.Examples.Quartz.TinySilicon.Emit.Verilog2001
+open LeanQbe.T.Examples.Quartz.TinySilicon.Pdk.StdCellsGf180
+open LeanQbe.T.Examples.Quartz.TinySilicon.Tv0Bio.Soc
+open LeanQbe.T.Examples.Quartz.TinySilicon.Tv0Bio.SocTraceBridge
+open LeanQbe.T.Examples.Quartz.TinySilicon.Tv0Bio.Wfe
+open LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioV3.QspiV3
+open LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioV3.SocV3
+open LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioV3.SocV3TraceBridge
 open ZeroGapCert
 
 /-! ## 1. Pure `<= std3` 24-Pin Projection Lemma & Live Post-P&R Certification Command -/

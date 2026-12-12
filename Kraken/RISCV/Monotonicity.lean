@@ -173,8 +173,6 @@ theorem Operation.interp_all_mono [Labels] (cfg : Config) (op : Operation)
     | exact match_bool_all_mono _ h (fun _ h => False.elim h) (fun _ => evalWordOp_all_mono _ _ _ _ _ _ hnext)
     | exact match_bool_all_mono _ h (fun _ h => False.elim h)
         (fun _ h => match_bool_all_mono _ h (fun _ h => False.elim h) (fun _ => hnext _))
-    | exact match_bool_all_mono _ h (fun _ h => False.elim h)
-        (fun _ h => by cases x with | RV32 => exact hnext _ h | RV64 => cases h)
     | exact MachineData.load_all_mono _ _ _ (fun _ _ => hnext _) h
     | exact MachineData.store_all_mono _ _ _ hnext h
     | exact evalWordOp_all_mono _ _ _ _ _ _ hnext h
@@ -207,6 +205,8 @@ theorem Operation.interp_all_mono [Labels] (cfg : Config) (op : Operation)
     | (cases cf with
         | false => cases h
         | true => exact hnext _ h)
+    | exact match_bool_all_mono _ h (fun _ h => False.elim h)
+        (fun _ h => by cases x with | RV32 => exact hnext _ h | RV64 => cases h)
 
 private theorem Directive.interp_all_mono [Labels] (cfg : Config) (d : Directive)
     (s : MachineData cfg.bits) (p : Std.Rco Int64)

@@ -129,7 +129,7 @@ def sbParseOutPairs (b : SizedBytes) (origLen : Nat) :
 
 /-- `O(N)` GMP `CEC2` problem parser directly over `SizedBytes`, proved equal to
 `parseCecProb b.toList`. -/
-def sbParseCecProb (b : SizedBytes) : Option CecProb :=
+noncomputable def sbParseCecProb (b : SizedBytes) : Option CecProb :=
   match sbRd32List b 5 0 #[] with
   | none => none
   | some (hdr, pos0) =>
@@ -164,7 +164,7 @@ def andClausesRaw (outNode : Nat) (lhs rhs : UInt32) : List (List (Literal Nat))
     [(o, true), (l.1, !l.2), (r.1, !r.2)] ]
 
 /-- Raw 2-clause output difference implication `d → (l1 ≠ l2)`. -/
-def outXorClausesRaw (dVar : Nat) (l1 l2 : UInt32) : List (List (Literal Nat)) :=
+noncomputable def outXorClausesRaw (dVar : Nat) (l1 l2 : UInt32) : List (List (Literal Nat)) :=
   let a := Tseitin.litToDimacs l1
   let b := Tseitin.litToDimacs l2
   [ [(dVar, false), a, b],
@@ -216,7 +216,7 @@ def gateRangeSb (subSb : SizedBytes) (nPi marksMask : Nat) :
     (c1 + c2, sbConcat s1 s2)
 
 /-- Logical output-XOR clauses for output pairs `[lo, lo + len)`. -/
-def outRangeXorClauses (subSb : SizedBytes) (nGates baseVar : Nat) :
+noncomputable def outRangeXorClauses (subSb : SizedBytes) (nGates baseVar : Nat) :
     Nat → Nat → Nat → List (List (Literal Nat))
   | 0, lo, len =>
     let l1 := sbRdU32 subSb (20 + 8 * nGates + 8 * lo)
@@ -251,7 +251,7 @@ def outRangeOrLits (subSb : SizedBytes) (nGates baseVar : Nat) :
 
 /-- Depth-`≤ 18` divide-and-conquer `SizedBytes` encoder for output-XOR clauses and big-OR literals.
 -/
-def outRangeSb (subSb : SizedBytes) (nGates baseVar : Nat) :
+noncomputable def outRangeSb (subSb : SizedBytes) (nGates baseVar : Nat) :
     Nat → Nat → Nat → Nat × SizedBytes × SizedBytes
   | 0, lo, len =>
     let l1 := sbRdU32 subSb (20 + 8 * nGates + 8 * lo)
@@ -277,7 +277,8 @@ def outRangeSb (subSb : SizedBytes) (nGates baseVar : Nat) :
     (c1 + c2, sbConcat x1 x2, sbConcat o1 o2)
 
 /-- Complete logical raw clause list for a `CEC2` buffer `subSb` and gate mask `marksMask`. -/
-def miterAllClausesRaw (subSb : SizedBytes) (marksMask : Nat) : List (List (Literal Nat)) :=
+noncomputable def miterAllClausesRaw (subSb : SizedBytes) (marksMask : Nat) :
+    List (List (Literal Nat)) :=
   let nPi := (sbRdU32 subSb 8).toNat
   let nGates := (sbRdU32 subSb 12).toNat
   let nOut := (sbRdU32 subSb 16).toNat
@@ -320,7 +321,7 @@ def gateSliceSb (nPi : Nat) : Nat → Nat → Nat → Nat → Nat → Nat × Siz
 
 /-- O(N log N) halving depth-`≤ 18` `SizedBytes` encoder for output-XOR clauses and big-OR
 literals: splits `outBits` in half at every level. -/
-def outSliceSb (baseVar : Nat) : Nat → Nat → Nat → Nat → Nat × SizedBytes × SizedBytes
+noncomputable def outSliceSb (baseVar : Nat) : Nat → Nat → Nat → Nat → Nat × SizedBytes × SizedBytes
   | 0, lo, len, outBits =>
     let l1 := UInt32.ofNat (Nat.land outBits 4294967295)
     let l2 := UInt32.ofNat (Nat.land (Nat.shiftRight outBits 32) 4294967295)
@@ -347,7 +348,7 @@ def outSliceSb (baseVar : Nat) : Nat → Nat → Nat → Nat → Nat × SizedByt
 
 /-- Direct depth-`≤ 18` halving `SizedBytes` → DIMACS `SizedBytes` encoder for a `CEC2` miter
 (zero `Array` construction, zero `O(N^2)` GMP shifts, works under default `maxRecDepth`!). -/
-def encodeMiterDimacsSb (subSb : SizedBytes) (marksMask : Nat) : SizedBytes :=
+noncomputable def encodeMiterDimacsSb (subSb : SizedBytes) (marksMask : Nat) : SizedBytes :=
   let nPi := (sbRdU32 subSb 8).toNat
   let nGates := (sbRdU32 subSb 12).toNat
   let nOut := (sbRdU32 subSb 16).toNat
@@ -390,14 +391,14 @@ def checkMiterDimBounds (subSb : SizedBytes) : Bool :=
 
 /-- Pure `<= std3` depth-`≤ 18` kernel-fast checker verifying `cnfSb` equals the DIMACS encoding of
 the miter CNF directly from `subSb` via `O(1)` GMP word reads and balanced `sbConcat`. -/
-def checkSubSbMatchesCnfSb (subSb cnfSb : SizedBytes) (marksMask : Nat) : Bool :=
+noncomputable def checkSubSbMatchesCnfSb (subSb cnfSb : SizedBytes) (marksMask : Nat) : Bool :=
   checkMiterDimBounds subSb &&
   let sb := encodeMiterDimacsSb subSb marksMask
   sb.len == cnfSb.len && sb.n == cnfSb.n
 
 /-- Pure `<= std3` counterexample evaluator for a negative-control mutant `CEC2` buffer under
 primary-input bitmask `piMask` (`ρ k := piMask.testBit k`). -/
-def checkMutantCex (mutSb : SizedBytes) (piMask : Nat) : Bool :=
+noncomputable def checkMutantCex (mutSb : SizedBytes) (piMask : Nat) : Bool :=
   match sbParseCecProb mutSb with
   | none => false
   | some p =>
@@ -1072,7 +1073,6 @@ theorem encodeMiterDimacsSb_toList (subSb : SizedBytes) (marksMask : Nat)
     congr 1; funext cl
     unfold LeanQbe.T.Examples.Dimacs.encodeDimacsClause encodeDimacsClauseRaw
     rw [CNF.Clause.literals_ofLiterals]
-    rfl
   rw [hFlatMap]
   simp only [List.flatMap_cons, List.flatMap_append, List.flatMap_nil, List.append_nil,
     encodeDimacsClauseRaw, List.append_assoc]

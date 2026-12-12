@@ -385,25 +385,27 @@ theorem eventually_byteStepCT_project_profile (cfg : Config) {p₁ p₂ : CtProf
     subst hproj
     exact ih ⟨ms', k₁⟩ hmid ms' k₁ rfl
 
-private theorem byteStepDelta_eq_of_subConfig_safe {x : Xlen}
-    {m₁ m₂ c₁ c₂ a₁ a₂ z₁ z₂ cf₁ cf₂ : Bool} {p₁ p₂ : PrivMode}
-    (hsub : Config.SubConfig ⟨x, m₁, c₁, a₁, z₁, p₁, cf₁⟩ ⟨x, m₂, c₂, a₂, z₂, p₂, cf₂⟩)
-    (prof : CtProfile) (img : ByteArray) (baseAddr : BitVec x.bits)
-    (ms : MachineState x.bits) {P : MachineState x.bits → Prop}
-    (hsafe : byteStep1 ⟨x, m₁, c₁, a₁, z₁, p₁, cf₁⟩ img baseAddr ms P) :
-    byteStepDelta ⟨x, m₁, c₁, a₁, z₁, p₁, cf₁⟩ prof img baseAddr ms =
-      byteStepDelta ⟨x, m₂, c₂, a₂, z₂, p₂, cf₂⟩ prof img baseAddr ms := by
+private theorem byteStepDelta_eq_of_subConfig_safe {cfg₁ cfg₂ : Config}
+    (hsub : cfg₁.SubConfig cfg₂)
+    (prof : CtProfile) (img : ByteArray) (baseAddr : BitVec cfg₁.bits)
+    (ms : MachineState cfg₁.bits) {P : MachineState cfg₁.bits → Prop}
+    (hsafe : byteStep1 cfg₁ img baseAddr ms P) :
+    hsub.bits_eq ▸ byteStepDelta cfg₁ prof img baseAddr ms =
+      byteStepDelta cfg₂ prof img (hsub.bits_eq ▸ baseAddr) (hsub.bits_eq ▸ ms) := by
+  have hsubCopy := hsub
+  rcases cfg₁ with ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁, zbb₁, zba₁, zbs₁, zbkb₁, zbkc₁, zic₁⟩
+  rcases cfg₂ with ⟨x₂, m₂, c₂, a₂, z₂, p₂, cf₂, zbb₂, zba₂, zbs₂, zbkb₂, zbkc₂, zic₂⟩
+  rcases hsub with ⟨hx, _, _, _, _, _, _, _, _, _, _, _, _⟩
+  dsimp only at hx; cases hx
   letI : Kraken.Labels := ⟨fun _ => none⟩
   unfold byteStepDelta
-  have hC : c₁ = true → c₂ = true := hsub.2.2.1
-  rw [fetchDecode_subConfig_of_byteStep1 (m₂ := m₂) (a₂ := a₂) (z₂ := z₂) (p₂ := p₂) (cf₂ := cf₂)
-    hC img baseAddr ms hsafe]
-  cases fetchDecode ⟨x, m₂, c₂, a₂, z₂, p₂, cf₂⟩ img baseAddr ms.pc with
+  dsimp only [Config.SubConfig.bits_eq] at hsubCopy ⊢
+  rw [fetchDecode_subConfig_of_byteStep1 hsubCopy img baseAddr ms hsafe]
+  cases fetchDecode ⟨x₁, m₂, c₂, a₂, z₂, p₂, cf₂, zbb₂, zba₂, zbs₂, zbkb₂, zbkc₂, zic₂⟩
+      img baseAddr ms.pc with
   | none => rfl
   | some p =>
-    exact congrArg _ (Operation.leakEvents_mono_config
-      (cfg₁ := ⟨x, m₁, c₁, a₁, z₁, p₁, cf₁⟩) (cfg₂ := ⟨x, m₂, c₂, a₂, z₂, p₂, cf₂⟩)
-      hsub prof p.2.op _ ms.data)
+    exact congrArg _ (Operation.leakEvents_mono_config hsubCopy prof p.2.op _ ms.data)
 
 /-- **One-Step Byte-Level Config Monotonicity (`byteStepCT_mono_config`, `<= std3`).** -/
 theorem byteStepCT_mono_config {cfg₁ cfg₂ : Config} (hsub : cfg₁.SubConfig cfg₂)
@@ -411,17 +413,17 @@ theorem byteStepCT_mono_config {cfg₁ cfg₂ : Config} (hsub : cfg₁.SubConfig
     (st : MachineStateCT cfg₁.bits) (Q : MachineStateCT cfg₁.bits → Prop)
     (hstep : byteStepCT cfg₁ prof img baseAddr st Q) :
     byteStepCT cfg₂ prof img (hsub.bits_eq ▸ baseAddr) (hsub.bits_eq ▸ st) (hsub.bits_eq ▸ Q) := by
-  rcases cfg₁ with ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁⟩
-  rcases cfg₂ with ⟨x₂, m₂, c₂, a₂, z₂, p₂, cf₂⟩
-  obtain ⟨hx, hM, hC, hA, hZ, hP, hCf⟩ := hsub
-  dsimp only at hx hM hC hA hZ hP hCf
-  cases hx
+  have hsubCopy := hsub
+  rcases cfg₁ with ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁, zbb₁, zba₁, zbs₁, zbkb₁, zbkc₁, zic₁⟩
+  rcases cfg₂ with ⟨x₂, m₂, c₂, a₂, z₂, p₂, cf₂, zbb₂, zba₂, zbs₂, zbkb₂, zbkc₂, zic₂⟩
+  rcases hsub with ⟨hx, _, _, _, _, _, _, _, _, _, _, _, _⟩
+  dsimp only at hx; cases hx
   unfold byteStepCT at hstep ⊢
-  have hsub' : Config.SubConfig ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁⟩ ⟨x₁, m₂, c₂, a₂, z₂, p₂, cf₂⟩ :=
-    ⟨rfl, hM, hC, hA, hZ, hP, hCf⟩
-  rw [← byteStepDelta_eq_of_subConfig_safe hsub' prof img baseAddr st.ms hstep]
-  exact byteStep1_mono_config (cfg₁ := ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁⟩)
-    (cfg₂ := ⟨x₁, m₂, c₂, a₂, z₂, p₂, cf₂⟩) hsub' hstep
+  dsimp only [Config.SubConfig.bits_eq] at hsubCopy ⊢
+  have hdel := byteStepDelta_eq_of_subConfig_safe hsubCopy prof img baseAddr st.ms hstep
+  dsimp only [Config.SubConfig.bits_eq] at hdel
+  rw [← hdel]
+  exact byteStep1_mono_config hsubCopy hstep
 
 /-- **Multi-Step Byte-Level Config Monotonicity
 (`eventually_byteStepCT_mono_config`, `<= std3`).** -/
@@ -431,18 +433,16 @@ theorem eventually_byteStepCT_mono_config {cfg₁ cfg₂ : Config} (hsub : cfg�
     (h : Eventually (byteStepCT cfg₁ prof img baseAddr) Q st) :
     Eventually (byteStepCT cfg₂ prof img (hsub.bits_eq ▸ baseAddr))
       (hsub.bits_eq ▸ Q) (hsub.bits_eq ▸ st) := by
-  rcases cfg₁ with ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁⟩
-  rcases cfg₂ with ⟨x₂, m₂, c₂, a₂, z₂, p₂, cf₂⟩
-  obtain ⟨hx, hM, hC, hA, hZ, hP, hCf⟩ := hsub
-  dsimp only at hx hM hC hA hZ hP hCf
-  cases hx
+  have hsubCopy := hsub
+  rcases cfg₁ with ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁, zbb₁, zba₁, zbs₁, zbkb₁, zbkc₁, zic₁⟩
+  rcases cfg₂ with ⟨x₂, m₂, c₂, a₂, z₂, p₂, cf₂, zbb₂, zba₂, zbs₂, zbkb₂, zbkc₂, zic₂⟩
+  rcases hsub with ⟨hx, _, _, _, _, _, _, _, _, _, _, _, _⟩
+  dsimp only at hx; cases hx
   induction h with
   | done s hp => exact .done s hp
   | step s mid_p hstep _ ih =>
     refine .step s mid_p ?_ ih
-    exact byteStepCT_mono_config (cfg₁ := ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁⟩)
-      (cfg₂ := ⟨x₁, m₂, c₂, a₂, z₂, p₂, cf₂⟩)
-      ⟨rfl, hM, hC, hA, hZ, hP, hCf⟩ prof img baseAddr s mid_p hstep
+    exact byteStepCT_mono_config hsubCopy prof img baseAddr s mid_p hstep
 
 /-! ## 5. Operational Determinism, Reachability, Soundness & Lockstep Trace Splitting -/
 
@@ -491,10 +491,9 @@ theorem stepB_deterministic (cfg : Config) (img : ByteArray) (baseAddr : BitVec 
     · split
       · split
         · split
-          · cases decode32 cfg.xlen
-                (readU32LE img (st.pc.toUInt64.toNat - baseAddr.toNat)) with
-            | none => rfl
-            | some ins => exact execDecoded_deterministic cfg st 4 ins
+          · split
+            · rfl
+            · exact execDecoded_deterministic cfg st 4 _
           · rfl
         · split
           · cases decode16 cfg.xlen
@@ -1052,16 +1051,14 @@ theorem ByteIsConstantTimeAt.mono_config {Pub Sec : Type} {cfg₁ cfg₂ : Confi
     (hct : ByteIsConstantTimeAt cfg₁ prof img baseAddr ra mkInit valid funcPost) :
     ByteIsConstantTimeAt cfg₂ prof img (hsub.bits_eq ▸ baseAddr) ra
       (hsub.bits_eq ▸ mkInit) valid (hsub.bits_eq ▸ funcPost) := by
-  rcases cfg₁ with ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁⟩
-  rcases cfg₂ with ⟨x₂, m₂, c₂, a₂, z₂, p₂, cf₂⟩
-  obtain ⟨hx, hm, hc, ha, hz, hp, hcf⟩ := hsub
-  dsimp only at hx hm hc ha hz hp hcf
-  cases hx
+  have hsubCopy := hsub
+  rcases cfg₁ with ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁, zbb₁, zba₁, zbs₁, zbkb₁, zbkc₁, zic₁⟩
+  rcases cfg₂ with ⟨x₂, m₂, c₂, a₂, z₂, p₂, cf₂, zbb₂, zba₂, zbs₂, zbkb₂, zbkc₂, zic₂⟩
+  rcases hsub with ⟨hx, _, _, _, _, _, _, _, _, _, _, _, _⟩
+  dsimp only at hx; cases hx
   obtain ⟨pubLeak, hra, hpub⟩ := hct
   exact ⟨pubLeak, hra, fun pub sec k₀ hv =>
-    eventually_byteStepCT_mono_config (cfg₁ := ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁⟩)
-      (cfg₂ := ⟨x₁, m₂, c₂, a₂, z₂, p₂, cf₂⟩)
-      ⟨rfl, hm, hc, ha, hz, hp, hcf⟩ prof img baseAddr _ _ (hpub pub sec k₀ hv)⟩
+    eventually_byteStepCT_mono_config hsubCopy prof img baseAddr _ _ (hpub pub sec k₀ hv)⟩
 
 /-- **Multi-Step Constant-Time Memory Framing (`ByteIsConstantTimeAt.frame_mem`, `<= std3`):**
 frames any `ByteIsConstantTimeAt` proof with an arbitrary disjoint secret ambient heap

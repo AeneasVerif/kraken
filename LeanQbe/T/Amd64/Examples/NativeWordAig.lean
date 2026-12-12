@@ -61,8 +61,11 @@ public theorem modWordToMiter_x64_exists_returns {ins : NativeInputs}
       modWordToMiterCheckProc.Returns ins obs ∧ modWordToMiterPost ins obs :=
   wordAigReal.exists_returns (P := modWordToMiterCheckProc) (by decide) hdom
 
+set_option maxHeartbeats 8000000 in
 #assert_std3 wordAigReal
+set_option maxHeartbeats 8000000 in
 #assert_std3 modWordToMiter_x64_spec
+set_option maxHeartbeats 8000000 in
 #assert_std3 modWordToMiter_x64_exists_returns
 
 end LeanQbe.T.Amd64.Examples.NativeWordAig

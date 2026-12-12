@@ -77,7 +77,7 @@ def emitCopyNotOp (st : EmitSt) (target : Option NetId) (aId : NetId) (inv : Boo
   let la := st.netToLit.getD aId 0
   let lit := if inv then la ^^^ 1 else la
   let (st1, outId) := emitBindNet st target lit
-  ({ st1 with ops := st1.ops.push ⟨outId, 1, aId, if inv then 1 else 0⟩ }, outId)
+  ({ st1 with ops := st1.ops.push ⟨outId, 1, aId, inv.toNat⟩ }, outId)
 
 /-- Emit an `AND` (`tag = 2`) primitive op mirroring `AigLowerCore.emitAnd` identically. -/
 def emitAndOp (st : EmitSt) (target : Option NetId) (aId bId : NetId) :
@@ -559,7 +559,7 @@ private theorem emitCopyNotOp_spec (st : EmitSt) (target : Option NetId) (aId : 
   let lit := if inv then st.netToLit.getD aId 0 ^^^ 1 else st.netToLit.getD aId 0
   have hb := emitBindNet_ops st target lit
   have hp := mem_toList_push (emitBindNet st target lit).1.ops
-    ⟨(emitBindNet st target lit).2, 1, aId, if inv then 1 else 0⟩
+    ⟨(emitBindNet st target lit).2, 1, aId, inv.toNat⟩
   refine ⟨⟨hb.2.1, hb.2.2.1, fun op hop => hp.2 op (hb.1.symm ▸ hop)⟩, hb.2.2.2, fun env hsat => ?_⟩
   have h := hsat _ hp.1
   dsimp only [lit] at h
