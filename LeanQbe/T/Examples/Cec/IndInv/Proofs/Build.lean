@@ -14,9 +14,7 @@ import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.FrameCalc.WnfTactics
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std
-import LeanQbe.T.Logic.FrameCalc.Std.BytesU32
 import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
-import LeanQbe.T.Logic.FrameCalc.Std.SliceCarve
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.Arith
 import LeanQbe.T.Logic.MemLemmas
@@ -55,14 +53,7 @@ open LeanQbe.T.Examples.Cec.IndInv.Src.IndInv
 
 /-! ## 1. Witness-Arena Unpack, Collapse & `CEC2` Encoding Collapse -/
 
-private def iiPads (s : WcCtxState) : Mem 64 → Prop :=
-  region (s.lnxt + BitVec.ofNat 64 (4 * s.L.toNat)) (align8Nat (4 * s.L.toNat) - 4 * s.L.toNat) ⋆
-  region (s.lrst + BitVec.ofNat 64 s.L.toNat) (align8Nat s.L.toNat - s.L.toNat) ⋆
-  region (s.bad + BitVec.ofNat 64 (4 * s.n_bad.toNat))
-    (align8Nat (4 * s.n_bad.toNat) - 4 * s.n_bad.toNat) ⋆
-  region (s.cons + BitVec.ofNat 64 (4 * s.C.toNat)) (align8Nat (4 * s.C.toNat) - 4 * s.C.toNat) ⋆
-  region (s.val + BitVec.ofNat 64 (s.M.toNat + 1)) (align8Nat (s.M.toNat + 1) - (s.M.toNat + 1)) ⋆
-  region (s.state + BitVec.ofNat 64 s.L.toNat) (align8Nat s.L.toNat - s.L.toNat)
+private abbrev iiPads (s : WcCtxState) : Mem 64 → Prop := wcArenaPads s
 
 private theorem ii_arena_unpack {s : WcCtxState}
     {lnxt : List (BitVec 32)} {lrst : List UInt8}
@@ -72,38 +63,11 @@ private theorem ii_arena_unpack {s : WcCtxState}
     (wcCtxMem s.work_ptr s ⋆ array (t := i32) s.lnxt lnxt ⋆ bytesMem s.lrst lrst ⋆
       array (t := i32) s.bad bad ⋆ array (t := i32) s.cons cons ⋆
       array (t := i32) s.ands ands ⋆ bytesMem s.val val ⋆ bytesMem s.state st ⋆
-      iiPads s ⋆ region (iiTail s) (s.work_cap.toNat - wcNeedBytes s) ⋆ R) m := by
+      wcArenaPads s ⋆ region (iiTail s) (s.work_cap.toNat - wcNeedBytes s) ⋆ R) m := by
   unfold wcArenaMem at hm
-  unfold iiPads iiTail
+  unfold iiTail wcArenaTail wcArenaPads
   dsimp only at hm ⊢
   framecalc using hm
-
-private theorem bytesOf_i32_eq_u32sLE (ws : List (BitVec 32)) :
-    bytesOf (t := i32) ws = u32sLE (ws.map BitVec.toNat) := by
-  unfold bytesOf u32sLE; rw [List.flatMap_map]
-  congr 1; funext x
-  rw [RegionBytes.toInt_i32_setWidth, show i32.bytes = 4 from rfl, BytesU32.toBytes4_bv32]
-  simp only [u32LE, show (0xFF : Nat) = 2 ^ 8 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]
-
-private theorem u32sLE_map_toNat_len (ws : List (BitVec 32)) :
-    (u32sLE (ws.map BitVec.toNat)).length = 4 * ws.length := by
-  rw [← bytesOf_i32_eq_u32sLE, FC.bytesOf_i32_length]
-
-private theorem array_i32_eq_bytesMem_u32sLE (a : BitVec 64) (ws : List (BitVec 32))
-    (hfit : 4 * ws.length ≤ 2 ^ 64) :
-    array (t := i32) a ws = bytesMem a (u32sLE (ws.map BitVec.toNat)) := by
-  rw [RegionBytes.array_i32_eq_bytes a ws hfit,
-    ← bytesMem_eq_bytes a _ (by rw [FC.bytesOf_i32_length]; exact hfit), bytesOf_i32_eq_u32sLE]
-
-private theorem iiPairsFlat_map_toNat (ps : List (UInt32 × UInt32)) :
-    (iiPairsFlat ps).map BitVec.toNat =
-      (ps.map fun q => (q.1.toNat, q.2.toNat)).flatMap fun q => [q.1, q.2] := by
-  induction ps with
-  | nil => rfl
-  | cons p ps ih =>
-    simp only [iiPairsFlat, List.flatMap_cons, List.map_append, List.map_cons, List.map_nil,
-      UInt32.toNat_toBitVec] at ih ⊢
-    rw [ih]
 
 private theorem ii_encode_eq {g : Aiger19} {ci : IndInv} {p : CecProb} (hwf : g.Wf)
     (hp : indInvProb g ci = some p) :
@@ -116,8 +80,9 @@ private theorem ii_encode_eq {g : Aiger19} {ci : IndInv} {p : CecProb} (hwf : g.
   have hGL : (IndInv.gates g ci).length = IndInv.nGates g ci := IndInv.gates_length hwf ci
   have hOL : (IndInv.outs g ci).length = IndInv.nOut ci := IndInv.outs_length g ci
   unfold cecMaxNodes at hNodes; unfold cecMaxOut at hOut
-  simp only [encodeCecProbOf, encodeCecProb, IndInv.aig, iiHdrWords, List.map_cons,
-    List.map_nil, List.toList_toArray, List.length_map, hGL, hOL, iiPairsFlat_map_toNat]
+  simp only [encodeCecProbOf, encodeCecProb, IndInv.aig, iiHdrWords, wcCec2HdrWords,
+    iiPairsFlat, List.toList_toArray, List.length_map, List.map_cons, List.map_nil, hGL, hOL,
+    wcPairsFlat_map_toNat]
   congr 3
   simp only [cec2Magic, cec2Version, BitVec.toNat_ofNat, List.cons.injEq]
   refine ⟨rfl, rfl, ?_, ?_, ?_, trivial⟩ <;> (symm; apply Nat.mod_eq_of_lt; omega)
@@ -127,97 +92,18 @@ private theorem ii_enc_length {g : Aiger19} {ci : IndInv} {p : CecProb} (hwf : g
     (encodeCecProbOf p).length = 20 + 8 * IndInv.nGates g ci + 8 * IndInv.nOut ci := by
   rw [ii_encode_eq hwf hp]
   simp only [List.length_append, u32sLE_map_toNat_len, iiPairsFlat_length,
-    IndInv.gates_length hwf ci, IndInv.outs_length g ci, iiHdrWords, List.length_cons,
-    List.length_nil]
+    IndInv.gates_length hwf ci, IndInv.outs_length g ci, iiHdrWords, wcCec2HdrWords,
+    List.length_cons, List.length_nil]
   omega
-
-private theorem arr32_pad_to_region {p : BitVec 64} {ws : List (BitVec 32)} {k : Nat}
-    (hl : ws.length = k) (hf : align8Nat (4 * k) ≤ 2 ^ 64) {m : Mem 64}
-    (hm : (array (t := i32) p ws ⋆
-      region (p + BitVec.ofNat 64 (4 * k)) (align8Nat (4 * k) - 4 * k)) m) :
-    region p (align8Nat (4 * k)) m := by
-  have : 4 * k ≤ align8Nat (4 * k) := by unfold align8Nat; omega
-  rw [← region_merge_of_sum (a := p) (n1 := 4 * k) (n2 := align8Nat (4 * k) - 4 * k)
-    rfl (by omega) hf]
-  exact sep_mono (fun _ => array_i32_to_region_len hl (by omega)) hm
-
-private theorem bytes_pad_to_region {p : BitVec 64} {bs : List UInt8} {k : Nat}
-    (hl : bs.length = k) (hf : align8Nat k ≤ 2 ^ 64) {m : Mem 64}
-    (hm : (bytesMem p bs ⋆ region (p + BitVec.ofNat 64 k) (align8Nat k - k)) m) :
-    region p (align8Nat k) m := by
-  have : k ≤ align8Nat k := by unfold align8Nat; omega
-  rw [← region_merge_of_sum (a := p) (n1 := k) (n2 := align8Nat k - k) rfl (by omega) hf]
-  exact sep_mono (fun _ => bytesMem_to_region_len hl (by omega)) hm
-
-private theorem ii_arenaPre_to_region {s : WcCtxState}
-    {lnxt : List (BitVec 32)} {lrst : List UInt8}
-    {bad cons ands : List (BitVec 32)} {val st : List UInt8}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hPtrs : WcArenaPtrs s)
-    (hLn : lnxt.length = s.L.toNat) (hLr : lrst.length = s.L.toNat)
-    (hBd : bad.length = s.n_bad.toNat) (hCn : cons.length = s.C.toNat)
-    (hAn : ands.length = 2 * s.A.toNat) (hVl : val.length = s.M.toNat + 1)
-    (hSt : st.length = s.L.toNat)
-    (hm0 : (wcCtxMem s.work_ptr s ⋆ array (t := i32) s.lnxt lnxt ⋆ bytesMem s.lrst lrst ⋆
-      array (t := i32) s.bad bad ⋆ array (t := i32) s.cons cons ⋆
-      array (t := i32) s.ands ands ⋆ bytesMem s.val val ⋆ bytesMem s.state st ⋆
-      iiPads s ⋆ R) m) :
-    (region s.work_ptr (wcNeedBytes s) ⋆ R) m := by
-  rcases hPtrs with ⟨hLnxt, hLrst, hBad, hCons, hAnds, hVal, hStP, hNeed⟩
-  have hCapLt := s.work_cap.isLt
-  unfold wcNeedBytes at hNeed
-  have hm : ((wcCtxMem s.work_ptr s ⋆
-      ((array (t := i32) s.lnxt lnxt ⋆
-        region (s.lnxt + BitVec.ofNat 64 (4 * s.L.toNat))
-          (align8Nat (4 * s.L.toNat) - 4 * s.L.toNat)) ⋆
-      ((bytesMem s.lrst lrst ⋆
-        region (s.lrst + BitVec.ofNat 64 s.L.toNat) (align8Nat s.L.toNat - s.L.toNat)) ⋆
-      ((array (t := i32) s.bad bad ⋆
-        region (s.bad + BitVec.ofNat 64 (4 * s.n_bad.toNat))
-          (align8Nat (4 * s.n_bad.toNat) - 4 * s.n_bad.toNat)) ⋆
-      ((array (t := i32) s.cons cons ⋆
-        region (s.cons + BitVec.ofNat 64 (4 * s.C.toNat))
-          (align8Nat (4 * s.C.toNat) - 4 * s.C.toNat)) ⋆
-      (array (t := i32) s.ands ands ⋆
-      ((bytesMem s.val val ⋆
-        region (s.val + BitVec.ofNat 64 (s.M.toNat + 1))
-          (align8Nat (s.M.toNat + 1) - (s.M.toNat + 1))) ⋆
-      ((bytesMem s.state st ⋆
-        region (s.state + BitVec.ofNat 64 s.L.toNat) (align8Nat s.L.toNat - s.L.toNat)) ⋆
-      emp)))))))) ⋆ R) m := by
-    rw [sep_emp]; unfold iiPads at hm0; framecalc using hm0
-  have hCtxR : ∀ m1, wcCtxMem s.work_ptr s m1 → region s.work_ptr wcCtxBytesNat m1 := by
-    rw [wcCtxMem_eq_At]; exact fun _ h => toWcCtx_toBytes_len s ▸ bytes_to_region h
-  have hAndsR : ∀ m1, array (t := i32) s.ands ands m1 → region s.ands (8 * s.A.toNat) m1 :=
-    fun _ h => (show 4 * (2 * s.A.toNat) = 8 * s.A.toNat by omega) ▸
-      array_i32_to_region_len hAn (by omega) h
-  have hSeq : (SliceCarve.regionSeq
-      [ (s.work_ptr, wcCtxBytesNat)
-      , (s.lnxt, align8Nat (4 * s.L.toNat))
-      , (s.lrst, align8Nat s.L.toNat)
-      , (s.bad, align8Nat (4 * s.n_bad.toNat))
-      , (s.cons, align8Nat (4 * s.C.toNat))
-      , (s.ands, 8 * s.A.toNat)
-      , (s.val, align8Nat (s.M.toNat + 1))
-      , (s.state, align8Nat s.L.toNat) ] ⋆ R) m :=
-    sep_mono (sep_mono2 hCtxR <| sep_mono2 (fun _ => arr32_pad_to_region hLn (by omega)) <|
-      sep_mono2 (fun _ => bytes_pad_to_region hLr (by omega)) <|
-      sep_mono2 (fun _ => arr32_pad_to_region hBd (by omega)) <|
-      sep_mono2 (fun _ => arr32_pad_to_region hCn (by omega)) <|
-      sep_mono2 hAndsR <| sep_mono2 (fun _ => bytes_pad_to_region hVl (by omega)) <|
-      sep_mono2 (fun _ => bytes_pad_to_region hSt (by omega)) fun _ => id) hm
-  refine SliceCarve.region_merge_many ?_ (by simp [wcNeedBytes]; omega)
-    (by unfold wcNeedBytes; omega) hSeq
-  exact ⟨rfl, hLnxt, hLrst, hBad, hCons, hAnds, hVal, hStP, trivial⟩
 
 private theorem ii_cec2_collapse {g : Aiger19} {ci : IndInv} {p : CecProb} {ix : IndInvCtxState}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hwf : g.Wf) (hp : indInvProb g ci = some p) (hCM : IndInvCtxMatch ix g ci)
     (hOut : ix.out0 = ix.gate0 + BitVec.ofNat 64 (8 * ix.n_gates.toNat))
     (hm : (array (t := i32) (ix.gate0 - 20#64)
-        (iiHdrWords ix.n_pi.toNat ix.n_gates.toNat ix.n_out.toNat) ⋆
-      array (t := i32) ix.gate0 (iiPairsFlat (IndInv.gates g ci)) ⋆
-      array (t := i32) ix.out0 (iiPairsFlat (IndInv.outs g ci)) ⋆ R) m) :
+        (wcCec2HdrWords ix.n_pi.toNat ix.n_gates.toNat ix.n_out.toNat) ⋆
+      array (t := i32) ix.gate0 (wcPairsFlat (IndInv.gates g ci)) ⋆
+      array (t := i32) ix.out0 (wcPairsFlat (IndInv.outs g ci)) ⋆ R) m) :
     (bytesMem (ix.gate0 - 20#64) (encodeCecProbOf p) ⋆ R) m := by
   obtain ⟨hok, _⟩ := IndInv.indInvProb_eq hp
   obtain ⟨_, hOutMax, hNodesMax, _⟩ := IndInv.ok_iff.mp hok
@@ -227,19 +113,20 @@ private theorem ii_cec2_collapse {g : Aiger19} {ci : IndInv} {p : CecProb} {ix :
   have hOL : (IndInv.outs g ci).length = IndInv.nOut ci := IndInv.outs_length g ci
   rw [hNpi, hNg, hNo] at hm
   rw [hNg] at hOut
-  rw [array_i32_eq_bytesMem_u32sLE _ _ (by simp [iiHdrWords]),
+  rw [array_i32_eq_bytesMem_u32sLE _ _ (by simp [wcCec2HdrWords]),
     array_i32_eq_bytesMem_u32sLE _ _ (by rw [iiPairsFlat_length, hGL]; omega),
     array_i32_eq_bytesMem_u32sLE _ _ (by rw [iiPairsFlat_length, hOL]; omega)] at hm
   have hG : ix.gate0 - 20#64 + BitVec.ofNat 64 (u32sLE ((iiHdrWords (IndInv.nPi g)
       (IndInv.nGates g ci) (IndInv.nOut ci)).map BitVec.toNat)).length = ix.gate0 := by
-    rw [u32sLE_map_toNat_len]; simp only [iiHdrWords, List.length_cons, List.length_nil]
+    rw [u32sLE_map_toNat_len]
+    simp only [iiHdrWords, wcCec2HdrWords, List.length_cons, List.length_nil]
     exact BitVec.sub_add_cancel _ _
   have hO : ix.gate0 - 20#64 + BitVec.ofNat 64 (u32sLE ((iiHdrWords (IndInv.nPi g)
       (IndInv.nGates g ci) (IndInv.nOut ci)).map BitVec.toNat) ++
       u32sLE ((iiPairsFlat (IndInv.gates g ci)).map BitVec.toNat)).length = ix.out0 := by
     rw [List.length_append, u32sLE_map_toNat_len, u32sLE_map_toNat_len, iiPairsFlat_length, hGL,
       hOut, BitVec.ofNat_add, ← BitVec.add_assoc]
-    simp only [iiHdrWords, List.length_cons, List.length_nil]
+    simp only [iiHdrWords, wcCec2HdrWords, List.length_cons, List.length_nil]
     rw [show (BitVec.ofNat 64 (4 * (0 + 1 + 1 + 1 + 1 + 1)) : BitVec 64) = 20#64 from rfl,
       BitVec.sub_add_cancel]
     congr 2; omega
@@ -254,12 +141,12 @@ private theorem ii_final_collapse {s : WcCtxState} {ix : IndInvCtxState} {g : Ai
     (hFit : s.work_ptr.toNat + s.work_cap.toNat < 2 ^ 64)
     (hVal : val.length = s.M.toNat + 1) (hSt : st.length = s.L.toNat)
     (hpl : pl.toNat = 20 + 8 * IndInv.nGates g ci + 8 * IndInv.nOut ci)
-    (hm : (wcCtxMem s.work_ptr s ⋆ iiModelMem s g ⋆ bytesMem s.val val ⋆
-      bytesMem s.state st ⋆ iiPads s ⋆ indInvCtxMem (iiTail s) ix ⋆
+    (hm : (wcCtxMem s.work_ptr s ⋆ wcModelMem s g ⋆ bytesMem s.val val ⋆
+      bytesMem s.state st ⋆ wcArenaPads s ⋆ indInvCtxMem (wcArenaTail s) ix ⋆
       array (t := i32) (ix.gate0 - 20#64)
-        (iiHdrWords ix.n_pi.toNat ix.n_gates.toNat ix.n_out.toNat) ⋆
-      array (t := i32) ix.gate0 (iiPairsFlat (IndInv.gates g ci)) ⋆
-      array (t := i32) ix.out0 (iiPairsFlat (IndInv.outs g ci)) ⋆
+        (wcCec2HdrWords ix.n_pi.toNat ix.n_gates.toNat ix.n_out.toNat) ⋆
+      array (t := i32) ix.gate0 (wcPairsFlat (IndInv.gates g ci)) ⋆
+      array (t := i32) ix.out0 (wcPairsFlat (IndInv.outs g ci)) ⋆
       region (ix.out0 + BitVec.ofNat 64 (8 * ix.n_out.toNat)) (iiRestBytes s ix) ⋆ R) m) :
     ∃ pre post : List UInt8,
       ix.gate0 - 20#64 = s.work_ptr + BitVec.ofNat 64 pre.length ∧
@@ -273,28 +160,33 @@ private theorem ii_final_collapse {s : WcCtxState} {ix : IndInvCtxState} {g : Ai
   have hBwf := hwf.base_wf
   have hNeed : wcNeedBytes s ≤ s.work_cap.toNat := hPtrs.2.2.2.2.2.2.2
   have hTailN : (iiTail s).toNat = s.work_ptr.toNat + wcNeedBytes s := by
-    unfold iiTail; wnf_omega
+    unfold iiTail wcArenaTail; wnf_omega
   rw [hTailN, hNg, hNo] at hBound
   simp only [indInvCtxBytesNat] at hBound
   let restCec2 : Mem 64 → Prop :=
     array (t := i32) (ix.gate0 - 20#64)
-      (iiHdrWords ix.n_pi.toNat ix.n_gates.toNat ix.n_out.toNat) ⋆
-    array (t := i32) ix.gate0 (iiPairsFlat (IndInv.gates g ci)) ⋆
-    array (t := i32) ix.out0 (iiPairsFlat (IndInv.outs g ci)) ⋆
+      (wcCec2HdrWords ix.n_pi.toNat ix.n_gates.toNat ix.n_out.toNat) ⋆
+    array (t := i32) ix.gate0 (wcPairsFlat (IndInv.gates g ci)) ⋆
+    array (t := i32) ix.out0 (wcPairsFlat (IndInv.outs g ci)) ⋆
     region (ix.out0 + BitVec.ofNat 64 (8 * ix.n_out.toNat)) (iiRestBytes s ix) ⋆ R
-  have h1 : (region s.work_ptr (wcNeedBytes s) ⋆ (indInvCtxMem (iiTail s) ix ⋆ restCec2)) m := by
-    refine ii_arenaPre_to_region hPtrs ?_ ?_ ?_ ?_ ?_ hVal hSt
-      (by unfold iiModelMem at hm; dsimp only [restCec2]; framecalc using hm)
+  have h1 : (region s.work_ptr (wcNeedBytes s) ⋆
+      (indInvCtxMem (wcArenaTail s) ix ⋆ restCec2)) m := by
+    refine wcArenaPre_to_region hPtrs ?_ ?_ ?_ ?_ ?_ hVal hSt
+      (by
+        unfold wcModelMem at hm
+        dsimp only [restCec2]
+        framecalc using hm)
     · simp [hBwf.latchNext_sz, hGL]
     · simp [hBwf.latchReset_sz, hGL]
     · simp [hGNb]
     · simp [hGC]
     · simp [hBwf.ands_sz, hGA]
-  have hIxR : ∀ m1, indInvCtxMem (iiTail s) ix m1 → region (iiTail s) indInvCtxBytesNat m1 := by
+  have hIxR : ∀ m1, indInvCtxMem (wcArenaTail s) ix m1 →
+      region (wcArenaTail s) indInvCtxBytesNat m1 := by
     rw [indInvCtxMem_eq_At]; exact fun _ h => toIndInvCtx_toBytes_len ix ▸ bytes_to_region h
   rw [← sep_assoc] at h1
   have h1m := sep_mono (fun _ h => sep_mono_r hIxR h) h1
-  rw [region_merge_of_sum (p := iiTail s) rfl rfl (by simp [indInvCtxBytesNat]; omega)] at h1m
+  rw [region_merge_of_sum (p := wcArenaTail s) rfl rfl (by simp [indInvCtxBytesNat]; omega)] at h1m
   obtain ⟨pre, hpre, h2⟩ :=
     region_to_bytesMem_frame (by simp [indInvCtxBytesNat]; omega) h1m
   dsimp only [restCec2] at h2
@@ -408,12 +300,12 @@ private theorem ii_emit_all_finish {s : WcCtxState} {ix : IndInvCtxState} {g : A
     (hFitAll : workPtr.toNat + workCap.toNat < 2 ^ 64)
     (hVal : val.length = s.M.toNat + 1) (hSt : st.length = s.L.toNat)
     (hpl : pl.toNat = 20 + 8 * IndInv.nGates g ci + 8 * IndInv.nOut ci)
-    (hmF : (wcCtxMem s.work_ptr s ⋆ iiModelMem s g ⋆ bytesMem s.val val ⋆
-      bytesMem s.state st ⋆ iiPads s ⋆ indInvCtxMem (iiTail s) ix ⋆
+    (hmF : (wcCtxMem s.work_ptr s ⋆ wcModelMem s g ⋆ bytesMem s.val val ⋆
+      bytesMem s.state st ⋆ wcArenaPads s ⋆ indInvCtxMem (wcArenaTail s) ix ⋆
       array (t := i32) (ix.gate0 - 20#64)
-        (iiHdrWords ix.n_pi.toNat ix.n_gates.toNat ix.n_out.toNat) ⋆
-      array (t := i32) ix.gate0 (iiPairsFlat (IndInv.gates g ci)) ⋆
-      array (t := i32) ix.out0 (iiPairsFlat (IndInv.outs g ci)) ⋆
+        (wcCec2HdrWords ix.n_pi.toNat ix.n_gates.toNat ix.n_out.toNat) ⋆
+      array (t := i32) ix.gate0 (wcPairsFlat (IndInv.gates g ci)) ⋆
+      array (t := i32) ix.out0 (wcPairsFlat (IndInv.outs g ci)) ⋆
       region (ix.out0 + BitVec.ofNat 64 (8 * ix.n_out.toNat)) (iiRestBytes s ix) ⋆
       (bytesMem workPtr (workBs.take (iiPad64 workPtr)) ⋆
         bytesMem s.aig_ptr aigBs ⋆ bytesMem s.wit_ptr invBs ⋆ R)) mF) :
@@ -677,7 +569,7 @@ private theorem ii_build_emit_3calls (Γ : Env)
     hGA1 hGA2 hGA3'
     (RF := wcCtxMem ctxAddr s3 ⋆ indInvCtxMem (iiTail s3) ix ⋆
       bytesMem s3.wit_ptr invBs ⋆ iiModelMem s3 g ⋆ RRest)
-    (m8 := m8) (by unfold iiModelMem; dsimp only [RFixed] at hm8; framecalc using hm8))
+    (m8 := m8) (by unfold iiModelMem wcModelMem; dsimp only [RFixed] at hm8; framecalc using hm8))
 
 /-! ## 4. `ii_build_wp` -/
 
@@ -870,7 +762,7 @@ public theorem ii_build_wp (Γ : Env)
                         array (t := i32) s3.bad (wcU32List g.badLits) ⋆
                         array (t := i32) s3.cons (wcU32List g.cons) ⋆
                         array (t := i32) s3.ands (wcAndsFlat g.base.ands) ⋆
-                        bytesMem s3.val vl0 ⋆ bytesMem s3.state st0 ⋆ iiPads s3 ⋆
+                        bytesMem s3.val vl0 ⋆ bytesMem s3.state st0 ⋆ wcArenaPads s3 ⋆
                         bytesMem workPtr (workBs.take pad) ⋆ bytesMem aigPtr aigBs ⋆ R
                       have hm3b : (wcCtxMem ctxAddr s3 ⋆ bytesMem s3.wit_ptr invBs ⋆
                           bytesMem s3.lrst (wcRstBytes g.base.latchReset) ⋆
@@ -895,8 +787,11 @@ public theorem ii_build_wp (Γ : Env)
                                 dsimp only [RArena] at hm4
                                 rw [← hs3W, hs3Wp] at hm4
                                 exact hRejArena (s := s3)
-                                  (by unfold wcArenaMem; unfold iiPads iiTail at hm4
-                                      dsimp only [RPre]; framecalc using hm4)
+                                  (by
+                                    unfold wcArenaMem
+                                    unfold wcArenaPads wcArenaTail at hm4
+                                    dsimp only [RPre]
+                                    framecalc using hm4)
                                   hs3W hs3C hPtrs3
                                   (by rw [wcU32List_length, hwfG.base_wf.latchNext_sz, hGL3])
                                   (by rw [wcRstBytes_length, hwfG.base_wf.latchReset_sz, hGL3])
@@ -960,7 +855,7 @@ public theorem ii_build_wp (Γ : Env)
                                     (iiHdrWords ix.n_pi.toNat ix.n_gates.toNat ix.n_out.toNat) ⋆
                                   region (ix.out0 + BitVec.ofNat 64 (8 * ix.n_out.toNat))
                                     (iiRestBytes s3 ix) ⋆
-                                  bytesMem s3.val vl0 ⋆ bytesMem s3.state st0 ⋆ iiPads s3 ⋆
+                                  bytesMem s3.val vl0 ⋆ bytesMem s3.state st0 ⋆ wcArenaPads s3 ⋆
                                   bytesMem workPtr (workBs.take pad) ⋆ bytesMem aigPtr aigBs ⋆ R
                                 have hm4r : (wcCtxMem ctxAddr s3 ⋆ indInvCtxMem (iiTail s3) ix ⋆
                                     array (t := i32) s3.ands (wcAndsFlat g.base.ands) ⋆
@@ -1016,7 +911,7 @@ public theorem ii_build_wp (Γ : Env)
                                           hWM hCM hPtrs3 hTail hPadLe hWorkLen
                                           (by rw [hs3W, hCtxEq]) hs3C hWorkFit hVl3 hSt3 hplN
                                           (mF := m8) (by rw [hs3W, hs3Ap]
-                                                         dsimp only [RRest] at hm8J
+                                                         dsimp only [RRest, pad] at hm8J
                                                          framecalc using hm8J)
                                         rw [hs3Ap, hs3Wp] at hFin
                                         exact hQ true (ix.gate0 - 20#64) _ m8
