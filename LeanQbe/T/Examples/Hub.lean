@@ -1621,6 +1621,17 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioCellAudit
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioCells
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Asm
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.BioMachine
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Clean
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Decode
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.GoldenTraces
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.KrakenBridge
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Memory
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.State
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Step
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.System
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Theorems
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.AriscaBridge
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CecCore
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit
