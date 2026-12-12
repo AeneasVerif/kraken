@@ -644,20 +644,35 @@ secret `priv`!). -/
 
 /-- Extended 15-function DOIT constant-time environment for `x25519BsslMod`. -/
 @[expose] public def x25519BsslCtEnv : WpEnvG LeakTrace where
-  call
-    | "x25519_scalarmult", [.bits 64, .bits 64, .bits 64], [] => x25519ScalarmultCtSpec
-    | "x25519_bytes",
-        [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
-        x25519BytesCtSpec
-    | "X25519", [.bits 64, .bits 64, .bits 64], [.bits 64] => x25519EcdhCtSpec
-    | "x25519_ecdh_bytes",
-        [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
-        x25519EcdhBytesCtSpec
-    | "X25519_public_from_private", [.bits 64, .bits 64], [] => x25519PubFromPrivCtSpec
-    | "x25519_public_from_private_bytes",
-        [.bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
-        x25519PubFromPrivBytesCtSpec
-    | f, as, bs => x25519CtEnv.call f as bs
+  call f as bs :=
+    if f == "x25519_scalarmult" then
+      match as, bs with
+      | [.bits 64, .bits 64, .bits 64], [] => x25519ScalarmultCtSpec
+      | a, b => x25519CtEnv.call f a b
+    else if f == "x25519_bytes" then
+      match as, bs with
+      | [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
+          x25519BytesCtSpec
+      | a, b => x25519CtEnv.call f a b
+    else if f == "X25519" then
+      match as, bs with
+      | [.bits 64, .bits 64, .bits 64], [.bits 64] => x25519EcdhCtSpec
+      | a, b => x25519CtEnv.call f a b
+    else if f == "x25519_ecdh_bytes" then
+      match as, bs with
+      | [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
+          x25519EcdhBytesCtSpec
+      | a, b => x25519CtEnv.call f a b
+    else if f == "X25519_public_from_private" then
+      match as, bs with
+      | [.bits 64, .bits 64], [] => x25519PubFromPrivCtSpec
+      | a, b => x25519CtEnv.call f a b
+    else if f == "x25519_public_from_private_bytes" then
+      match as, bs with
+      | [.bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
+          x25519PubFromPrivBytesCtSpec
+      | a, b => x25519CtEnv.call f a b
+    else x25519CtEnv.call f as bs
 
 /-! ## 5. Compositional `ObsSem.ct` Proofs Across All 15 Functions -/
 
@@ -667,19 +682,20 @@ private theorem x25519BsslFieldCtEnv : Curve25519.FieldCtEnv x25519BsslCtEnv :=
 
 private theorem x25519CtEnv_refines_bssl : x25519CtEnv.Refines x25519BsslCtEnv := by
   intro f as bs args m tr Q X h
-  by_cases h1 : f = "x25519_scalarmult"
-  · subst h1; exact False.elim h
-  by_cases h2 : f = "x25519_bytes"
-  · subst h2; exact False.elim h
-  by_cases h3 : f = "X25519"
-  · subst h3; exact False.elim h
-  by_cases h4 : f = "x25519_ecdh_bytes"
-  · subst h4; exact False.elim h
-  by_cases h5 : f = "X25519_public_from_private"
-  · subst h5; exact False.elim h
-  by_cases h6 : f = "x25519_public_from_private_bytes"
-  · subst h6; exact False.elim h
-  simpa [x25519BsslCtEnv, h1, h2, h3, h4, h5, h6] using h
+  dsimp only [x25519BsslCtEnv]
+  cases h1 : (f == "x25519_scalarmult")
+  · cases h2 : (f == "x25519_bytes")
+    · cases h3 : (f == "X25519")
+      · cases h4 : (f == "x25519_ecdh_bytes")
+        · cases h5 : (f == "X25519_public_from_private")
+          · cases h6 : (f == "x25519_public_from_private_bytes")
+            · exact h
+            · rw [eq_of_beq h6] at h; exact False.elim h
+          · rw [eq_of_beq h5] at h; exact False.elim h
+        · rw [eq_of_beq h4] at h; exact False.elim h
+      · rw [eq_of_beq h3] at h; exact False.elim h
+    · rw [eq_of_beq h2] at h; exact False.elim h
+  · rw [eq_of_beq h1] at h; exact False.elim h
 
 private theorem bsslCallCswap4K_ct {rs : List Ty} {Q : PostG LeakTrace rs} {X : XPostG LeakTrace}
     {m : Mem 64} {tr : LeakTrace}

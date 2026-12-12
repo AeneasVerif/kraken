@@ -71,15 +71,16 @@ private theorem u64ToLEBytes_eq_toBytes (n : Nat) (hn : n < 2 ^ 64) :
       ← Int.natCast_emod, Int.toNat_natCast, Nat.shiftRight_eq_div_pow]
   dsimp only [u64ToLEBytes, Int.toBytes, Int.take, Nat.toUInt8]
   have h28 : (2 : Int) ^ 8 = 256 := rfl
-  have d2 : (n : Int) / 256 / 256 = (n : Int) / ((2 ^ (8 * 2) : Nat) : Int) := by omega
-  have d3 : (n : Int) / 256 / 256 / 256 = (n : Int) / ((2 ^ (8 * 3) : Nat) : Int) := by omega
-  have d4 : (n : Int) / 256 / 256 / 256 / 256 = (n : Int) / ((2 ^ (8 * 4) : Nat) : Int) := by omega
-  have d5 : (n : Int) / 256 / 256 / 256 / 256 / 256 =
-      (n : Int) / ((2 ^ (8 * 5) : Nat) : Int) := by omega
-  have d6 : (n : Int) / 256 / 256 / 256 / 256 / 256 / 256 =
-      (n : Int) / ((2 ^ (8 * 6) : Nat) : Int) := by omega
-  have d7 : (n : Int) / 256 / 256 / 256 / 256 / 256 / 256 / 256 =
-      (n : Int) / ((2 ^ (8 * 7) : Nat) : Int) := by omega
+  have hd (a : Int) (k : Nat) (h : a / 256 = (n : Int) / ((2 ^ (8 * k) : Nat) : Int)) :
+      a / 256 / 256 = (n : Int) / ((2 ^ (8 * (k + 1)) : Nat) : Int) := by
+    rw [h, Int.ediv_ediv_of_nonneg (Int.natCast_nonneg _),
+      show ((2 ^ (8 * k) : Nat) : Int) * 256 = ((2 ^ (8 * (k + 1)) : Nat) : Int) by
+        rw [show (256 : Int) = ((256 : Nat) : Int) from rfl, ← Int.natCast_mul,
+          show 2 ^ (8 * k) * 256 = 2 ^ (8 * (k + 1)) by
+            rw [show 8 * (k + 1) = 8 * k + 8 by omega, Nat.pow_add]]]
+  have d1 : (n : Int) / 256 = (n : Int) / ((2 ^ (8 * 1) : Nat) : Int) := rfl
+  have d2 := hd _ 1 d1; have d3 := hd _ 2 d2; have d4 := hd _ 3 d3
+  have d5 := hd _ 4 d4; have d6 := hd _ 5 d5; have d7 := hd _ 6 d6
   simp only [h28, List.cons.injEq, and_true]
   exact ⟨by simpa using (hstep 0).symm, by simpa using (hstep 1).symm,
     by rw [d2]; exact (hstep 2).symm, by rw [d3]; exact (hstep 3).symm,
@@ -160,7 +161,7 @@ public theorem stackalloc_ws_split (is256 : Bool) (p : BitVec 64) {bs : List UIn
     eq_append_At (p + 16#64 + BitVec.ofNat 64 rkN) _ _ (by simp [h3, h4]), h3]
   funext m; apply propext; constructor <;> (intro h; framecalc using h)
 
-public theorem stackalloc_ws_merge (is256 : Bool) (p : BitVec 64)
+private theorem stackalloc_ws_merge (is256 : Bool) (p : BitVec 64)
     {calcBs rkBs j0Bs tagBs : List UInt8}
     (hc : calcBs.length = 16)
     (hrk : rkBs.length = if is256 then aes256GcmRkBytes else aes128GcmRkBytes)
@@ -410,32 +411,54 @@ and runs in-place `$aes{128,256}_gcm_bssl_open(buf, cfg, aad, aad_len, buf, ct_t
           Eq (ctTagBs.At src_ct_tag) ⋆ R) m' → Q (rc, ()) m'
 
 /-- Complete 29-function specification environment for `aesGcmBsslMod`. -/
-@[expose] public def aesGcmBsslEnv : Env
-  | "gcm_gctr_core", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [] =>
-      gcmGctrCoreBsslSpec
-  | "gcm_check_alias", [.bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
-      gcmCheckAliasSpec
-  | "gcm_ct_eq_n", [.bits 64, .bits 64, .bits 64], [.bits 64] => gcmCtEqNSpec
-  | "gcm_copy_bytes", [.bits 64, .bits 64, .bits 64], [] => gcmCopyBytesSpec
-  | "aes128_gcm_bssl_seal",
-      [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
-      aesGcmBsslSealSpec false
-  | "aes128_gcm_bssl_open",
-      [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
-      aesGcmBsslOpenSpec false
-  | "aes256_gcm_bssl_seal",
-      [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
-      aesGcmBsslSealSpec true
-  | "aes256_gcm_bssl_open",
-      [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
-      aesGcmBsslOpenSpec true
-  | "aes128_gcm_bssl_open_inplace_entry",
-      [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
-      aesGcmInplaceOpenEntrySpec false
-  | "aes256_gcm_bssl_open_inplace_entry",
-      [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
-      aesGcmInplaceOpenEntrySpec true
-  | f, as, rs => aesGcmEnv f as rs
+@[expose] public noncomputable def aesGcmBsslEnv : Env := fun f as rs =>
+  if f == "gcm_gctr_core" then
+    match as, rs with
+    | [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [] => gcmGctrCoreBsslSpec
+    | a, r => aesGcmEnv f a r
+  else if f == "gcm_check_alias" then
+    match as, rs with
+    | [.bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => gcmCheckAliasSpec
+    | a, r => aesGcmEnv f a r
+  else if f == "gcm_ct_eq_n" then
+    match as, rs with
+    | [.bits 64, .bits 64, .bits 64], [.bits 64] => gcmCtEqNSpec
+    | a, r => aesGcmEnv f a r
+  else if f == "gcm_copy_bytes" then
+    match as, rs with
+    | [.bits 64, .bits 64, .bits 64], [] => gcmCopyBytesSpec
+    | a, r => aesGcmEnv f a r
+  else if f == "aes128_gcm_bssl_seal" then
+    match as, rs with
+    | [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
+        aesGcmBsslSealSpec false
+    | a, r => aesGcmEnv f a r
+  else if f == "aes128_gcm_bssl_open" then
+    match as, rs with
+    | [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
+        aesGcmBsslOpenSpec false
+    | a, r => aesGcmEnv f a r
+  else if f == "aes256_gcm_bssl_seal" then
+    match as, rs with
+    | [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
+        aesGcmBsslSealSpec true
+    | a, r => aesGcmEnv f a r
+  else if f == "aes256_gcm_bssl_open" then
+    match as, rs with
+    | [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
+        aesGcmBsslOpenSpec true
+    | a, r => aesGcmEnv f a r
+  else if f == "aes128_gcm_bssl_open_inplace_entry" then
+    match as, rs with
+    | [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
+        aesGcmInplaceOpenEntrySpec false
+    | a, r => aesGcmEnv f a r
+  else if f == "aes256_gcm_bssl_open_inplace_entry" then
+    match as, rs with
+    | [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
+        aesGcmInplaceOpenEntrySpec true
+    | a, r => aesGcmEnv f a r
+  else aesGcmEnv f as rs
 
 /-! ## 3. Helper Function WP Proofs (`gcm_check_alias`, `gcm_ct_eq_n`, `gcm_copy_bytes`) -/
 

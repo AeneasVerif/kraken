@@ -15,15 +15,10 @@ import LeanQbe.T.WPGenLemmas
 import LeanQbe.T.WPGenConjLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.OpsLemmas
-
 /-!
 # Core TLS 1.3 IR Well-Formedness, Helper WP/CT, `KeySched256`, & `RecordChaCha` (`ProofsCore`)
-Arch-free (`0` ISA imports, `<= std3`) verification core:
-1. `Fn.Wf`, `checkAcyclic`, and static DOIT safety for all 14 functions and 4 TLS 1.3 modules.
-2. Shared helper functional WP & `ObsSem.ct` proofs (`tls13_encode_hkdf_label`, `tls13_make_nonce`,
-   `tls13_build_record_aad`, `tls13_unpad_inner_ct` + 2-run trace noninterference).
-3. Complete functional WP proofs and closed `ModuleOk tls13KeySched256Env tls13KeySched256Mod`.
-4. Complete functional WP proofs and closed `ModuleOk tls13RecordChaChaEnv tls13RecordChaChaMod`.
+Arch-free (`0` ISA imports, `<= std3`) verification core for `Fn.Wf`, `checkAcyclic`, static DOIT
+safety, shared helper WP/`ObsSem.ct`, `tls13KeySched256Mod`, and `tls13RecordChaChaMod`.
 -/
 set_option autoImplicit false
 namespace LeanQbe.T.Examples.Crypto.Tls13
@@ -45,41 +40,38 @@ public theorem tls13RecordSealAes128_wf : Fn.Wf tls13RecordSealAes128Fn := by t_
 public theorem tls13RecordOpenAes128_wf : Fn.Wf tls13RecordOpenAes128Fn := by t_wf_reify
 public theorem tls13RecordSealChaCha20_wf : Fn.Wf tls13RecordSealChaCha20Fn := by t_wf_reify
 public theorem tls13RecordOpenChaCha20_wf : Fn.Wf tls13RecordOpenChaCha20Fn := by t_wf_reify
-public theorem tls13KeySched256Mod_acyclic :
-    tls13KeySched256Mod.checkAcyclic = true := by t_kernel_rfl
-public theorem tls13KeySched384Mod_acyclic :
-    tls13KeySched384Mod.checkAcyclic = true := by t_kernel_rfl
-public theorem tls13RecordAesMod_acyclic :
-    tls13RecordAesMod.checkAcyclic = true := by t_kernel_rfl
-public theorem tls13RecordChaChaMod_acyclic :
-    tls13RecordChaChaMod.checkAcyclic = true := by t_kernel_rfl
+public theorem tls13KeySched256Mod_acyclic : tls13KeySched256Mod.checkAcyclic = true := by
+  t_kernel_rfl
+public theorem tls13KeySched384Mod_acyclic : tls13KeySched384Mod.checkAcyclic = true := by
+  t_kernel_rfl
+public theorem tls13RecordAesMod_acyclic : tls13RecordAesMod.checkAcyclic = true := by t_kernel_rfl
+public theorem tls13RecordChaChaMod_acyclic : tls13RecordChaChaMod.checkAcyclic = true := by
+  t_kernel_rfl
 public theorem tls13KeySched256Mod_doitSafe :
     tls13KeySched256Mod.fns.all fnIsDoitSafe = true := by t_kernel_rfl
 public theorem tls13KeySched384Mod_doitSafe :
     tls13KeySched384Mod.fns.all fnIsDoitSafe = true := by t_kernel_rfl
-public theorem tls13RecordAesMod_doitSafe :
-    tls13RecordAesMod.fns.all fnIsDoitSafe = true := by t_kernel_rfl
+public theorem tls13RecordAesMod_doitSafe : tls13RecordAesMod.fns.all fnIsDoitSafe = true := by
+  t_kernel_rfl
 public theorem tls13RecordChaChaMod_doitSafe :
     tls13RecordChaChaMod.fns.all fnIsDoitSafe = true := by t_kernel_rfl
-
 /-! ## 2. Shared Helper Arithmetic, Memory, WP, & Constant-Time Proofs -/
 private theorem list_split_mem {α : Type _} {x : α} :
     ∀ {xs : List α}, x ∈ xs → ∃ pre post, xs = pre ++ x :: post
   | [], h => nomatch h
   | y :: ys, h => match List.mem_cons.mp h with
     | Or.inl rfl => ⟨[], ys, rfl⟩
-    | Or.inr hy =>
-      let ⟨pre, post, heq⟩ := list_split_mem hy; ⟨y :: pre, post, congrArg (y :: ·) heq⟩
-private theorem moduleOk_fn_wf {Γ : Env} {M : Module} (hM : ModuleOk Γ M)
-    {fn : Fn} (hmem : fn ∈ M.fns) : fn.Wf := by
-  obtain ⟨pre, post, hsplit⟩ := list_split_mem hmem; exact (hM.fnsOk pre fn post hsplit).1
+    | Or.inr hy => let ⟨p, q, heq⟩ := list_split_mem hy; ⟨y :: p, q, congrArg (y :: ·) heq⟩
+private theorem moduleOk_fn_wf {Γ : Env} {M : Module} (hM : ModuleOk Γ M) {fn : Fn}
+    (hmem : fn ∈ M.fns) : fn.Wf :=
+  let ⟨pre, post, hsplit⟩ := list_split_mem hmem; (hM.fnsOk pre fn post hsplit).1
 private theorem moduleOk_fn_wp {Γ₀ Γ₁ : Env} {M : Module} (hM : ModuleOk Γ₀ M)
-    (hΓ : ∀ g as bs xs m P E, Γ₀ g as bs xs m P E → Γ₁ g as bs xs m P E)
-    {fn : Fn} (hmem : fn ∈ M.fns)
+    (hΓ : ∀ g as bs xs m P E, Γ₀ g as bs xs m P E → Γ₁ g as bs xs m P E) {fn : Fn}
+    (hmem : fn ∈ M.fns)
     (hEq : ∀ xs m Q X, Γ₁ fn.name fn.as fn.rs xs m Q X → Γ₀ fn.name fn.as fn.rs xs m Q X) :
-    ∀ xs m Q X, Γ₁ fn.name fn.as fn.rs xs m Q X → Func.wp Γ₁ fn.body xs m Q X := by
-  obtain ⟨pre, post, hsplit⟩ := list_split_mem hmem; intro xs m Q X hspec
-  exact wp_env_mono hΓ _ m ((hM.fnsOk pre fn post hsplit).2.2 xs m Q X (hEq xs m Q X hspec))
+    ∀ xs m Q X, Γ₁ fn.name fn.as fn.rs xs m Q X → Func.wp Γ₁ fn.body xs m Q X :=
+  let ⟨pre, post, hs⟩ := list_split_mem hmem
+  fun xs m Q X h => wp_env_mono hΓ _ m ((hM.fnsOk pre fn post hs).2.2 xs m Q X (hEq xs m Q X h))
 private theorem bytes_to_reg {a : BitVec 64} {bs : List UInt8} {n : Nat}
     (hn : bs.length = n) : ∀ f, Eq (bs.At a) f → region a n f := fun _ hf => ⟨bs, hn, hf.symm⟩
 private theorem rep0_to_reg {a : BitVec 64} {n : Nat} :
@@ -114,11 +106,8 @@ private theorem eq_append5_off {base : BitVec 64} {a b c d e : List UInt8} {n0 n
        Eq (c.At (base + BitVec.ofNat 64 (n0 + n1))) ⋆
        Eq (d.At (base + BitVec.ofNat 64 (n0 + n1 + n2))) ⋆
        Eq (e.At (base + BitVec.ofNat 64 (n0 + n1 + n2 + n3)))) := by
-  have l1 : (a ++ b).length = n0 + n1 := by rw [List.length_append, h0, h1]
-  have l2 : (a ++ b ++ c).length = n0 + n1 + n2 := by rw [List.length_append, l1, h2]
-  have l3 : (a ++ b ++ c ++ d).length = n0 + n1 + n2 + n3 := by rw [List.length_append, l2, h3]
-  rw [← eq_append_off l3 (by omega), ← eq_append_off l2 (by omega), ← eq_append_off l1 (by omega),
-    ← eq_append_off h0 (by omega)]
+  simpa only [List.append_nil, ← eq_nil_At, sep_emp] using
+    eq_append6_off h0 h1 h2 h3 h4 (f := []) (n5 := 0) rfl (by omega)
 private theorem rpeel {base : BitVec 64} (off sz nextOff nextRem : Nat) {rem : Nat}
     (h1 : off + sz = nextOff) (h2 : sz + nextRem = rem) (h3 : rem ≤ 2 ^ 64) :
     region (base + BitVec.ofNat 64 off) rem =
@@ -535,22 +524,22 @@ public theorem tls13BuildRecordAad_wp (Γ : Env) :
   rw [hsp] at hm; dsimp only [Func.wp, tls13BuildRecordAadFn]; t_wp_unfold
   let hi : UInt8 := UInt8.ofNat ((enc_len.toNat / 256) % 256)
   let lo : UInt8 := UInt8.ofNat (enc_len.toNat % 256)
-  obtain ⟨hok0, hm1⟩ := HmacHkdf.store_region1_u8 0x17 (sep_ac hm :
-    (region out5 1 ⋆ (region (out5 + 1#64) 1 ⋆ region (out5 + 2#64) 1 ⋆
-      region (out5 + 3#64) 1 ⋆ region (out5 + 4#64) 1 ⋆ R)) m)
-  obtain ⟨hok1, hm2⟩ := HmacHkdf.store_region1_u8 0x03 (sep_ac hm1 :
-    (region (out5 + 1#64) 1 ⋆ (Eq ([0x17].At out5) ⋆ region (out5 + 2#64) 1 ⋆
-      region (out5 + 3#64) 1 ⋆ region (out5 + 4#64) 1 ⋆ R)) _)
-  obtain ⟨hok2, hm3⟩ := HmacHkdf.store_region1_u8 0x03 (sep_ac hm2 :
-    (region (out5 + 2#64) 1 ⋆ (Eq ([0x17].At out5) ⋆ Eq ([0x03].At (out5 + 1#64)) ⋆
-      region (out5 + 3#64) 1 ⋆ region (out5 + 4#64) 1 ⋆ R)) _)
+  obtain ⟨hok0, hm1⟩ := HmacHkdf.store_region1_u8 0x17 (sep_ac hm : (region out5 1 ⋆
+    (region (out5 + 1#64) 1 ⋆ region (out5 + 2#64) 1 ⋆ region (out5 + 3#64) 1 ⋆
+      region (out5 + 4#64) 1 ⋆ R)) m)
+  obtain ⟨hok1, hm2⟩ := HmacHkdf.store_region1_u8 0x03 (sep_ac hm1 : (region (out5 + 1#64) 1 ⋆
+    (Eq ([0x17].At out5) ⋆ region (out5 + 2#64) 1 ⋆ region (out5 + 3#64) 1 ⋆
+      region (out5 + 4#64) 1 ⋆ R)) _)
+  obtain ⟨hok2, hm3⟩ := HmacHkdf.store_region1_u8 0x03 (sep_ac hm2 : (region (out5 + 2#64) 1 ⋆
+    (Eq ([0x17].At out5) ⋆ Eq ([0x03].At (out5 + 1#64)) ⋆ region (out5 + 3#64) 1 ⋆
+      region (out5 + 4#64) 1 ⋆ R)) _)
   refine ⟨hok0, hok1, hok2, ?_⟩; rw [bv64_lshr8_setWidth8_eq enc_len, bv64_setWidth8_eq enc_len]
-  obtain ⟨hok3, hm4⟩ := HmacHkdf.store_region1_u8 hi (sep_ac hm3 :
-    (region (out5 + 3#64) 1 ⋆ (Eq ([0x17].At out5) ⋆ Eq ([0x03].At (out5 + 1#64)) ⋆
-      Eq ([0x03].At (out5 + 2#64)) ⋆ region (out5 + 4#64) 1 ⋆ R)) _)
-  obtain ⟨hok4, hm5⟩ := HmacHkdf.store_region1_u8 lo (sep_ac hm4 :
-    (region (out5 + 4#64) 1 ⋆ (Eq ([0x17].At out5) ⋆ Eq ([0x03].At (out5 + 1#64)) ⋆
-      Eq ([0x03].At (out5 + 2#64)) ⋆ Eq ([hi].At (out5 + 3#64)) ⋆ R)) _)
+  obtain ⟨hok3, hm4⟩ := HmacHkdf.store_region1_u8 hi (sep_ac hm3 : (region (out5 + 3#64) 1 ⋆
+    (Eq ([0x17].At out5) ⋆ Eq ([0x03].At (out5 + 1#64)) ⋆ Eq ([0x03].At (out5 + 2#64)) ⋆
+      region (out5 + 4#64) 1 ⋆ R)) _)
+  obtain ⟨hok4, hm5⟩ := HmacHkdf.store_region1_u8 lo (sep_ac hm4 : (region (out5 + 4#64) 1 ⋆
+    (Eq ([0x17].At out5) ⋆ Eq ([0x03].At (out5 + 1#64)) ⋆ Eq ([0x03].At (out5 + 2#64)) ⋆
+      Eq ([hi].At (out5 + 3#64)) ⋆ R)) _)
   refine ⟨hok3, hok4, hQ _ ?_⟩
   have hMerge : Eq ((tls13RecordAad enc_len.toNat).At out5) =
       (Eq ([0x17].At out5) ⋆ Eq ([0x03].At (out5 + 1#64)) ⋆ Eq ([0x03].At (out5 + 2#64)) ⋆
@@ -572,17 +561,17 @@ public theorem tls13BuildRecordAad_isCT (Γ : WpEnvG LeakTrace) :
       (fun out5 (_, m) => ∃ R, (region out5 5 ⋆ R) m) tls13BuildRecordAadLeak := by
   rintro out5 ⟨encLen, m⟩ tr₀ ⟨R, hm⟩
   dsimp only [Func.wpGen, tls13BuildRecordAadFn]; t_ct_unfold; have h5 : 5 ≤ 2 ^ 64 := by decide
-  obtain ⟨hok0, hm1⟩ := CtKit.store_region_bits (b := 1) (off := 0) (0x17 : BitVec 8)
-    (by decide) (by decide) h5 hm
+  obtain ⟨hok0, hm1⟩ :=
+    CtKit.store_region_bits (b := 1) (off := 0) (0x17 : BitVec 8) (by decide) (by decide) h5 hm
   rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero] at hok0 hm1
-  obtain ⟨hok1, hm2⟩ := CtKit.store_region_bits (b := 1) (off := 1) (0x03 : BitVec 8)
-    (by decide) (by decide) h5 hm1
-  obtain ⟨hok2, hm3⟩ := CtKit.store_region_bits (b := 1) (off := 2) (0x03 : BitVec 8)
-    (by decide) (by decide) h5 hm2
+  obtain ⟨hok1, hm2⟩ :=
+    CtKit.store_region_bits (b := 1) (off := 1) (0x03 : BitVec 8) (by decide) (by decide) h5 hm1
+  obtain ⟨hok2, hm3⟩ :=
+    CtKit.store_region_bits (b := 1) (off := 2) (0x03 : BitVec 8) (by decide) (by decide) h5 hm2
   obtain ⟨hok3, hm4⟩ := CtKit.store_region_bits (b := 1) (off := 3)
     ((encLen >>> ((8 : BitVec 64).toNat % 64)).setWidth 8) (by decide) (by decide) h5 hm3
-  obtain ⟨hok4, _⟩ := CtKit.store_region_bits (b := 1) (off := 4)
-    (encLen.setWidth 8) (by decide) (by decide) h5 hm4
+  obtain ⟨hok4, _⟩ :=
+    CtKit.store_region_bits (b := 1) (off := 4) (encLen.setWidth 8) (by decide) (by decide) h5 hm4
   exact ⟨hok0, hok1, hok2, hok3, hok4, by simp [tls13BuildRecordAadLeak, List.append_assoc]⟩
 /-! ### 2D. `tls13_unpad_inner_ct` (Functional WP, `tls13UnpadInnerPlaintext` Bridge, & CT) -/
 /-- 16-byte metadata block written by `tls13_unpad_inner_ct`: `le64(pos) || [ct] || 0^7`. -/
@@ -1725,29 +1714,47 @@ public theorem tls13KeySched256Entry_wp (Γ : Env)
   exact sep_ac hm20
 /-- Complete functional contract environment for `tls13KeySched256Mod` (`23` functions). -/
 @[expose] public def tls13KeySched256Env : Env := fun f as rs =>
-  match f, as, rs with
-  | "hmac_sha256", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
-      hmacSha256AliasSpec
-  | "hkdf_extract_sha256",
-      [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
-      hkdfExtractAliasSpec
-  | "tls13_encode_hkdf_label",
-      [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
-      tls13EncodeHkdfLabelSpec
-  | "tls13_derive_secret_sha256",
-      [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
-      tls13DeriveSecret256Spec
-  | "tls13_derive_key_iv_aes128", [.bits 64, .bits 64], [.bits 64] => tls13DeriveKeyIv256Spec
-  | "tls13_key_schedule_sha256", [.bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
-      tls13KeySched256EntrySpec
-  | g, a, r => HmacHkdf.hmacHkdfEnv g a r
+  let fb := HmacHkdf.hmacHkdfEnv f
+  if f == "hmac_sha256" then match as, rs with
+    | [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
+        hmacSha256AliasSpec
+    | a, r => fb a r
+  else if f == "hkdf_extract_sha256" then match as, rs with
+    | [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
+        hkdfExtractAliasSpec
+    | a, r => fb a r
+  else if f == "tls13_encode_hkdf_label" then match as, rs with
+    | [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
+        tls13EncodeHkdfLabelSpec
+    | a, r => fb a r
+  else if f == "tls13_derive_secret_sha256" then match as, rs with
+    | [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
+        tls13DeriveSecret256Spec
+    | a, r => fb a r
+  else if f == "tls13_derive_key_iv_aes128" then
+    match as, rs with | [.bits 64, .bits 64], [.bits 64] => tls13DeriveKeyIv256Spec | a, r => fb a r
+  else if f == "tls13_key_schedule_sha256" then match as, rs with
+    | [.bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => tls13KeySched256EntrySpec
+    | a, r => fb a r
+  else fb as rs
 private theorem hmacHkdfEnv_refines_ks256 :
     ∀ g as bs xs m P E, HmacHkdf.hmacHkdfEnv g as bs xs m P E →
       tls13KeySched256Env g as bs xs m P E := by
-  intro g as bs xs m P E h; unfold tls13KeySched256Env
-  split <;> first | exact Or.inl h | exact False.elim h | exact h
+  intro g as bs xs m P E h; dsimp only [tls13KeySched256Env]
+  cases h1 : (g == "hmac_sha256")
+  case true =>
+    rw [eq_of_beq h1] at h ⊢; simp only [↓reduceIte]; split <;> first | exact Or.inl h | exact h
+  cases h2 : (g == "hkdf_extract_sha256")
+  case true =>
+    rw [eq_of_beq h2] at h ⊢; simp only [Bool.false_eq_true, ↓reduceIte]
+    split <;> first | exact Or.inl h | exact h
+  cases h3 : (g == "tls13_encode_hkdf_label"); case true => rw [eq_of_beq h3] at h; exact h.elim
+  cases h4 : (g == "tls13_derive_secret_sha256"); case true => rw [eq_of_beq h4] at h; exact h.elim
+  cases h5 : (g == "tls13_derive_key_iv_aes128"); case true => rw [eq_of_beq h5] at h; exact h.elim
+  cases h6 : (g == "tls13_key_schedule_sha256"); case true => rw [eq_of_beq h6] at h; exact h.elim
+  exact h
 private theorem ks256_lift {g : Sym} {as bs : List Ty} {S : Spec as bs}
-    (h : HmacHkdf.hmacHkdfEnv g as bs = S := by rfl) :
+    (h : HmacHkdf.hmacHkdfEnv g as bs = S) :
     ∀ xs m P E, S xs m P E → tls13KeySched256Env g as bs xs m P E :=
   fun xs m P E hs => hmacHkdfEnv_refines_ks256 g as bs xs m P E (h.symm ▸ hs)
 private theorem tls13KeySched256Mod_fn_wf : ∀ fn ∈ tls13KeySched256Mod.fns, fn.Wf := by
@@ -1764,8 +1771,9 @@ public theorem tls13KeySched256Mod_ok : ModuleOk tls13KeySched256Env tls13KeySch
       rcases List.mem_append.mp h with hH | hT
       · have hmem : fn ∈ HmacHkdf.hmacHkdfMod.fns := (List.mem_filter.mp hH).1
         by_cases h1 : fn = HmacHkdf.hmacSha256Fn
-        · subst h1; exact hmacSha256Alias_wp tls13KeySched256Env ks256_lift ks256_lift ks256_lift
-            ks256_lift ks256_lift ks256_lift ks256_lift ks256_lift xs m Q X hc
+        · subst h1; exact hmacSha256Alias_wp tls13KeySched256Env (ks256_lift rfl) (ks256_lift rfl)
+            (ks256_lift rfl) (ks256_lift rfl) (ks256_lift rfl) (ks256_lift rfl) (ks256_lift rfl)
+            (ks256_lift rfl) xs m Q X hc
         · by_cases h2 : fn = HmacHkdf.hkdfExtractFn
           · subst h2
             exact hkdfExtractAlias_wp tls13KeySched256Env (fun _ _ _ _ hs => hs) xs m Q X hc
@@ -1779,10 +1787,13 @@ public theorem tls13KeySched256Mod_ok : ModuleOk tls13KeySched256Env tls13KeySch
       · simp only [List.mem_cons, List.not_mem_nil, or_false] at hT
         rcases hT with rfl | rfl | rfl | rfl
         · exact tls13EncodeHkdfLabel_wp tls13KeySched256Env xs m Q X hc
-        · exact tls13DeriveSecret256_wp _ (fun _ _ _ _ hs => hs) ks256_lift ks256_lift _ _ _ _ hc
-        · exact tls13DeriveKeyIv256_wp _ (fun _ _ _ _ hs => hs) ks256_lift ks256_lift _ _ _ _ hc
-        · exact tls13KeySched256Entry_wp _ ks256_lift ks256_lift ks256_lift (fun _ _ _ _ hs => hs)
-            (fun _ _ _ _ hs => hs) (fun _ _ _ _ hs => hs) (fun _ _ _ _ hs => hs) _ _ _ _ hc
+        · exact tls13DeriveSecret256_wp _ (fun _ _ _ _ hs => hs) (ks256_lift rfl) (ks256_lift rfl)
+            _ _ _ _ hc
+        · exact tls13DeriveKeyIv256_wp _ (fun _ _ _ _ hs => hs) (ks256_lift rfl) (ks256_lift rfl)
+            _ _ _ _ hc
+        · exact tls13KeySched256Entry_wp _ (ks256_lift rfl) (ks256_lift rfl) (ks256_lift rfl)
+            (fun _ _ _ _ hs => hs) (fun _ _ _ _ hs => hs) (fun _ _ _ _ hs => hs)
+            (fun _ _ _ _ hs => hs) _ _ _ _ hc
 
 /-! ## 4. Full `tls13RecordChaChaMod` WP & `ModuleOk` (`<= std3`) -/
 private theorem split_keyIv44 {key_iv : BitVec 64} {keyIvBs : List UInt8}
@@ -2079,13 +2090,10 @@ public theorem tls13RecordSealChaCha20_wp (Γ : Env)
       rw [hctNat]; exact Classical.not_not.mp hct)) hne, fun _ => hspec⟩
 private theorem bv8_or_eq_zero_iff (a b : BitVec 8) : (a ||| b) = 0#8 ↔ a = 0#8 ∧ b = 0#8 :=
   ⟨fun h => ⟨BitVec.eq_of_getLsbD_eq fun i _ => by
-      have := congrArg (·.getLsbD i) h
-      simp only [BitVec.getLsbD_or, BitVec.getLsbD_zero, Bool.or_eq_false_iff] at this
-      rw [BitVec.getLsbD_zero]; exact this.1,
+      have hi := congrArg (·.getLsbD i) h; simp at hi ⊢; exact hi.1,
     BitVec.eq_of_getLsbD_eq fun i _ => by
-      have := congrArg (·.getLsbD i) h
-      simp only [BitVec.getLsbD_or, BitVec.getLsbD_zero, Bool.or_eq_false_iff] at this
-      rw [BitVec.getLsbD_zero]; exact this.2⟩, fun ⟨h1, h2⟩ => by subst h1 h2; rfl⟩
+      have hi := congrArg (·.getLsbD i) h; simp at hi ⊢; exact hi.2⟩,
+   fun ⟨ha, hb⟩ => by subst ha hb; rfl⟩
 private theorem bv8_xor_eq_zero_iff (a b : BitVec 8) : (a ^^^ b) = 0#8 ↔ a = b :=
   ⟨fun h => by simpa [BitVec.xor_assoc] using congrArg (· ^^^ b) h, fun h => h ▸ BitVec.xor_self⟩
 private theorem bv8_or5_xor_eq_zero_iff {xs ys : List UInt8}
@@ -2427,22 +2435,30 @@ public theorem tls13RecordOpenChaCha20_wp (Γ : Env)
     exact ⟨fun hf => Bool.noConfusion hf, fun _ => hspec⟩
 /-- Complete functional contract environment for `tls13RecordChaChaMod` (`21` functions). -/
 @[expose] public def tls13RecordChaChaEnv : Env := fun f as rs =>
-  match f, as, rs with
-  | "tls13_make_nonce", [.bits 64, .bits 64, .bits 64], [] => tls13MakeNonceSpec
-  | "tls13_build_record_aad", [.bits 64, .bits 64], [] => tls13BuildRecordAadSpec
-  | "tls13_unpad_inner_ct", [.bits 64, .bits 64, .bits 64], [.bits 64] => tls13UnpadInnerCtSpec
-  | "tls13_record_seal_chacha20",
-      [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
-      tls13RecordSealChaCha20Spec
-  | "tls13_record_open_chacha20",
-      [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
-      tls13RecordOpenChaCha20Spec
-  | g, a, r => ChaChaPoly.chaChaPolyEnv g a r
+  let fb := ChaChaPoly.chaChaPolyEnv f
+  if f == "tls13_make_nonce" then
+    match as, rs with | [.bits 64, .bits 64, .bits 64], [] => tls13MakeNonceSpec | a, r => fb a r
+  else if f == "tls13_build_record_aad" then
+    match as, rs with | [.bits 64, .bits 64], [] => tls13BuildRecordAadSpec | a, r => fb a r
+  else if f == "tls13_unpad_inner_ct" then match as, rs with
+    | [.bits 64, .bits 64, .bits 64], [.bits 64] => tls13UnpadInnerCtSpec | a, r => fb a r
+  else if f == "tls13_record_seal_chacha20" then match as, rs with
+    | [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
+      tls13RecordSealChaCha20Spec | a, r => fb a r
+  else if f == "tls13_record_open_chacha20" then match as, rs with
+    | [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
+      tls13RecordOpenChaCha20Spec | a, r => fb a r
+  else fb as rs
 private theorem chaChaPolyEnv_refines_recordChaCha :
     ∀ g as bs xs m P E, ChaChaPoly.chaChaPolyEnv g as bs xs m P E →
       tls13RecordChaChaEnv g as bs xs m P E := by
-  intro g as bs xs m P E h; unfold tls13RecordChaChaEnv
-  split <;> first | exact False.elim h | exact h
+  intro g as bs xs m P E h; dsimp only [tls13RecordChaChaEnv]
+  cases h1 : (g == "tls13_make_nonce"); case true => rw [eq_of_beq h1] at h; exact h.elim
+  cases h2 : (g == "tls13_build_record_aad"); case true => rw [eq_of_beq h2] at h; exact h.elim
+  cases h3 : (g == "tls13_unpad_inner_ct"); case true => rw [eq_of_beq h3] at h; exact h.elim
+  cases h4 : (g == "tls13_record_seal_chacha20"); case true => rw [eq_of_beq h4] at h; exact h.elim
+  cases h5 : (g == "tls13_record_open_chacha20"); case true => rw [eq_of_beq h5] at h; exact h.elim
+  exact h
 private theorem tls13RecordChaChaMod_fn_wf : ∀ fn ∈ tls13RecordChaChaMod.fns, fn.Wf := by
   intro fn h; rcases List.mem_append.mp h with hC | hT
   · exact moduleOk_fn_wf ChaChaPoly.chaChaPolyMod_ok hC
@@ -2450,9 +2466,10 @@ private theorem tls13RecordChaChaMod_fn_wf : ∀ fn ∈ tls13RecordChaChaMod.fns
     rcases hT with rfl | rfl | rfl | rfl | rfl <;> first
       | exact tls13MakeNonce_wf | exact tls13BuildRecordAad_wf | exact tls13UnpadInnerCt_wf
       | exact tls13RecordSealChaCha20_wf | exact tls13RecordOpenChaCha20_wf
+private theorem envEntry_self {as rs : List Ty} (S : Spec as rs) :
+    ChaChaPoly.envEntry as rs S as rs = S := dite_eq_left ⟨rfl, rfl⟩
 private theorem chacha_env_lift {f : Sym} {as rs : List Ty} {S : Spec as rs}
-    (hEq : ChaChaPoly.chaChaPolyEnv f as rs = S := by
-      simp [ChaChaPoly.chaChaPolyEnv, ChaChaPoly.envEntry]) :
+    (hEq : ChaChaPoly.chaChaPolyEnv f as rs = S) :
     ∀ xs m Q X, S xs m Q X → tls13RecordChaChaEnv f as rs xs m Q X :=
   fun xs m Q X h => chaChaPolyEnv_refines_recordChaCha f as rs xs m Q X (hEq.symm ▸ h)
 /-- Closed `ModuleOk` certificate for all 21 functions in `tls13RecordChaChaMod` (`<= std3`). -/
@@ -2472,7 +2489,8 @@ public theorem tls13RecordChaChaMod_ok : ModuleOk tls13RecordChaChaEnv tls13Reco
         · exact tls13BuildRecordAad_wp tls13RecordChaChaEnv xs m Q X hc
         · exact tls13UnpadInnerCt_wp tls13RecordChaChaEnv xs m Q X hc
         · exact tls13RecordSealChaCha20_wp _ (fun _ _ _ _ hs => hs) (fun _ _ _ _ hs => hs)
-            chacha_env_lift chacha_env_lift xs m Q X hc
+            (chacha_env_lift (envEntry_self _)) (chacha_env_lift (envEntry_self _)) xs m Q X hc
         · exact tls13RecordOpenChaCha20_wp _ (fun _ _ _ _ hs => hs) (fun _ _ _ _ hs => hs)
-            chacha_env_lift (fun _ _ _ _ hs => hs) chacha_env_lift chacha_env_lift xs m Q X hc
+            (chacha_env_lift (envEntry_self _)) (fun _ _ _ _ hs => hs)
+            (chacha_env_lift (envEntry_self _)) (chacha_env_lift (envEntry_self _)) xs m Q X hc
 end LeanQbe.T.Examples.Crypto.Tls13

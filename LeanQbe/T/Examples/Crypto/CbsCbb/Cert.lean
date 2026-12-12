@@ -84,14 +84,15 @@ private theorem list_sum2_le {xs : List (List UInt8)} (h : 2 ≤ xs.length) :
     (obs.rc = 1#64 ↔ ins[0]!.length ≤ 249 ∧ ins[1]!.length ≤ 255) ∧
     (obs.rc = 1#64 → obs.outs[0]!.take expected.length = expected)
 
+private theorem roundtrip_mem_fns : cbs_cbb_roundtrip_entry ∈ cbsCbb_module.fns := by
+  dsimp only [cbsCbb_module, cbsCbb_fns]
+  repeat (first | exact .head _ | apply List.Mem.tail)
+
 public theorem cbsCbbRoundtrip_callSpec :
     QbeCallSpec cbsCbbUnit "cbs_cbb_roundtrip_entry" cbsCbbRoundtripAbi
       cbsCbbRoundtripDom cbsCbbRoundtripPost := by
-  refine ⟨cbs_cbb_roundtrip_entry_body,
-    by simp [cbsCbbUnit, cbsCbb_module, cbsCbb_fns, cbs_cbb_roundtrip_entry, nativeSig,
-      cbsCbbRoundtripAbi, NativeAbi.ofArgs],
-    by simp [NativeAbi.scratchWellFormed, NativeAbi.outsWellFormed,
-      cbsCbbRoundtripAbi, NativeAbi.ofArgs],
+  refine ⟨cbs_cbb_roundtrip_entry_body, roundtrip_mem_fns,
+    by decide,
     fun _ h => h, ?_⟩
   intro ins hdom inBufs scrBufs hin hscr _ hscrNW m hm
   have hmaxLt := maxArena_lt_pow64

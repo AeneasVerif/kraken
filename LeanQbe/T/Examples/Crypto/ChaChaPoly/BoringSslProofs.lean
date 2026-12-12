@@ -189,7 +189,8 @@ private theorem bssl_ws88_of_64_8_16 (ws72 : BitVec 64) (a64 b8 c16 : List UInt8
 /-! ## 2. BoringSSL-Fidelity Specifications & `chaChaPolyBsslEnv` -/
 
 /-- Exact in-place (`out = inp`) specification for `chacha20_xor_core`. -/
-@[expose] public def chacha20XorCoreInplaceSpec : Spec [i64, i64, i64, i64, i64, i32] [] :=
+@[expose] public noncomputable def chacha20XorCoreInplaceSpec :
+    Spec [i64, i64, i64, i64, i64, i32] [] :=
   fun (out, ks64, inp, len, kn44, ctr0, ()) m Q _ =>
     out = inp ∧
     ∃ (oldKs inBs keyBs nonceBs : List UInt8) (R : Mem 64 → Prop),
@@ -205,16 +206,17 @@ private theorem bssl_ws88_of_64_8_16 (ws72 : BitVec 64) (a64 b8 c16 : List UInt8
         Q () m'
 
 /-- Disjunctive specification for `chacha20_xor_core`: supports BOTH disjoint AND exact in-place. -/
-@[expose] public def chacha20XorCoreBsslSpec : Spec [i64, i64, i64, i64, i64, i32] [] :=
+@[expose] public noncomputable def chacha20XorCoreBsslSpec :
+    Spec [i64, i64, i64, i64, i64, i32] [] :=
   Spec.or chacha20XorCoreSpec chacha20XorCoreInplaceSpec
 
 /-- Pure specification for `chacha_check_alias(in_p, in_len, out_p, out_len) -> rc`. -/
-@[expose] public def chachaCheckAliasSpec : Spec [i64, i64, i64, i64] [i64] :=
+@[expose] public noncomputable def chachaCheckAliasSpec : Spec [i64, i64, i64, i64] [i64] :=
   fun (in_p, in_len, out_p, out_len, ()) m Q _ =>
     Q (if chachaCheckAliasB in_p in_len out_p out_len then 1#64 else 0#64, ()) m
 
 /-- Specification for `chacha_copy_bytes(dst, src, len)`. -/
-@[expose] public def chachaCopyBytesSpec : Spec [i64, i64, i64] [] :=
+@[expose] public noncomputable def chachaCopyBytesSpec : Spec [i64, i64, i64] [] :=
   fun (dst, src, len, ()) m Q _ =>
     ∃ (oldDst srcBs : List UInt8) (R : Mem 64 → Prop),
       oldDst.length = srcBs.length ∧ srcBs.length < 2 ^ 64 ∧
@@ -235,7 +237,7 @@ private theorem bssl_ws88_of_64_8_16 (ws72 : BitVec 64) (a64 b8 c16 : List UInt8
 2. Valid alias + bad args → zeroizes `out[0..maxOutLen)`, returns `0`.
 3. Disjoint valid seal → writes `aeadSealCombined` + preserves tail, returns `1`.
 4. Exact in-place (`out = pt`) valid seal → encrypts in-place + appends 16B tag, returns `1`. -/
-@[expose] public def aeadChaChaBsslSealSpec_wp :
+@[expose] public noncomputable def aeadChaChaBsslSealSpec_wp :
     Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (out, cfg60, aad, aad_len, pt, pt_len, ()) m Q _ =>
     ∃ (key32 nonce12 : List UInt8) (nonceLen maxOutLen : Nat) (Rcfg : Mem 64 → Prop),
@@ -288,7 +290,7 @@ private theorem bssl_ws88_of_64_8_16 (ws72 : BitVec 64) (a64 b8 c16 : List UInt8
 4. Exact in-place (`out = ct_tag`) valid open → verifies unclobbered tag against stack `calc_tag`,
    returns `1` with plaintext in `out[0..ctLen)` iff tag matches, else `0` with `out[0..maxOutLen)`
    zeroized. -/
-@[expose] public def aeadChaChaBsslOpenSpec_wp :
+@[expose] public noncomputable def aeadChaChaBsslOpenSpec_wp :
     Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (out, cfg60, aad, aad_len, ct_tag, ct_tag_len, ()) m Q _ =>
     ∃ (key32 nonce12 : List UInt8) (nonceLen maxOutLen : Nat) (Rcfg : Mem 64 → Prop),
@@ -347,7 +349,7 @@ private theorem bssl_ws88_of_64_8_16 (ws72 : BitVec 64) (a64 b8 c16 : List UInt8
               Q (rc, ()) m') )
 
 /-- WP specification for `aead_chacha20_poly1305_bssl_open_inplace_entry`. -/
-@[expose] public def aeadChaChaInplaceOpenEntrySpec_wp :
+@[expose] public noncomputable def aeadChaChaInplaceOpenEntrySpec_wp :
     Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (buf, cfg60, aad, aad_len, src_ct_tag, ct_tag_len, ()) m Q _ =>
     ∃ (oldBuf key32 nonce12 aadBs ctTagBs : List UInt8) (ctLen maxOutLen : Nat)
@@ -372,45 +374,49 @@ private theorem bssl_ws88_of_64_8_16 (ws72 : BitVec 64) (a64 b8 c16 : List UInt8
           Eq (ctTagBs.At src_ct_tag) ⋆ R) m' → Q (rc, ()) m'
 
 /-- Complete 21-function BoringSSL-fidelity specification environment for `chaChaPolyBsslMod`. -/
-@[expose] public def chaChaPolyBsslEnv : Env
-  | "chacha20_xor_core", as, rs =>
-      envEntry [i64, i64, i64, i64, i64, i32] [] chacha20XorCoreBsslSpec as rs
-  | "chacha_check_alias", as, rs =>
-      envEntry [i64, i64, i64, i64] [i64] chachaCheckAliasSpec as rs
-  | "chacha_copy_bytes", as, rs =>
-      envEntry [i64, i64, i64] [] chachaCopyBytesSpec as rs
-  | "aead_chacha20_poly1305_bssl_seal", as, rs =>
-      envEntry [i64, i64, i64, i64, i64, i64] [i64] aeadChaChaBsslSealSpec_wp as rs
-  | "aead_chacha20_poly1305_bssl_open", as, rs =>
-      envEntry [i64, i64, i64, i64, i64, i64] [i64] aeadChaChaBsslOpenSpec_wp as rs
-  | "aead_chacha20_poly1305_bssl_open_inplace_entry", as, rs =>
-      envEntry [i64, i64, i64, i64, i64, i64] [i64] aeadChaChaInplaceOpenEntrySpec_wp as rs
-  | f, as, rs => chaChaPolyEnv f as rs
+@[expose] public noncomputable def chaChaPolyBsslEnv : Env := fun f as rs =>
+  if f == "chacha20_xor_core" then
+    envEntry [i64, i64, i64, i64, i64, i32] [] chacha20XorCoreBsslSpec as rs
+  else if f == "chacha_check_alias" then
+    envEntry [i64, i64, i64, i64] [i64] chachaCheckAliasSpec as rs
+  else if f == "chacha_copy_bytes" then
+    envEntry [i64, i64, i64] [] chachaCopyBytesSpec as rs
+  else if f == "aead_chacha20_poly1305_bssl_seal" then
+    envEntry [i64, i64, i64, i64, i64, i64] [i64] aeadChaChaBsslSealSpec_wp as rs
+  else if f == "aead_chacha20_poly1305_bssl_open" then
+    envEntry [i64, i64, i64, i64, i64, i64] [i64] aeadChaChaBsslOpenSpec_wp as rs
+  else if f == "aead_chacha20_poly1305_bssl_open_inplace_entry" then
+    envEntry [i64, i64, i64, i64, i64, i64] [i64] aeadChaChaInplaceOpenEntrySpec_wp as rs
+  else chaChaPolyEnv f as rs
+
+private theorem bsslEnv_check_alias :
+    chaChaPolyBsslEnv "chacha_check_alias" [i64, i64, i64, i64] [i64] = chachaCheckAliasSpec := by
+  dsimp only [chaChaPolyBsslEnv, envEntry]
+  rw [ite_eq_right (by decide), ite_eq_left (by decide), dite_eq_left ⟨rfl, rfl⟩]
 
 private theorem chaChaPolyEnv_le_bsslEnv :
     ∀ g as bs xs m P E, chaChaPolyEnv g as bs xs m P E → chaChaPolyBsslEnv g as bs xs m P E := by
   intro g as bs xs m P E h
-  by_cases h1 : g = "chacha20_xor_core"
-  · subst h1
-    simp only [chaChaPolyEnv, chaChaPolyBsslEnv, envEntry] at h ⊢
+  dsimp only [chaChaPolyBsslEnv]
+  cases h1 : (g == "chacha20_xor_core")
+  · cases h2 : (g == "chacha_check_alias")
+    · cases h3 : (g == "chacha_copy_bytes")
+      · cases h4 : (g == "aead_chacha20_poly1305_bssl_seal")
+        · cases h5 : (g == "aead_chacha20_poly1305_bssl_open")
+          · cases h6 : (g == "aead_chacha20_poly1305_bssl_open_inplace_entry")
+            · exact h
+            · rw [eq_of_beq h6] at h; exact False.elim h
+          · rw [eq_of_beq h5] at h; exact False.elim h
+        · rw [eq_of_beq h4] at h; exact False.elim h
+      · rw [eq_of_beq h3] at h; exact False.elim h
+    · rw [eq_of_beq h2] at h; exact False.elim h
+  · rw [eq_of_beq h1] at h ⊢
+    rw [show chaChaPolyEnv "chacha20_xor_core" as bs =
+      envEntry [i64, i64, i64, i64, i64, i32] [] chacha20XorCoreSpec as bs from rfl] at h
+    simp only [↓reduceIte, envEntry] at h ⊢
     by_cases hty : as = [i64, i64, i64, i64, i64, i32] ∧ bs = []
-    · rw [dite_eq_left hty] at h ⊢
-      rcases hty with ⟨rfl, rfl⟩
-      exact Or.inl h
-    · rw [dite_eq_right hty] at h
-      exact False.elim h
-  · by_cases h2 : g = "chacha_check_alias"
-    · subst h2; exact False.elim h
-    · by_cases h3 : g = "chacha_copy_bytes"
-      · subst h3; exact False.elim h
-      · by_cases h4 : g = "aead_chacha20_poly1305_bssl_seal"
-        · subst h4; exact False.elim h
-        · by_cases h5 : g = "aead_chacha20_poly1305_bssl_open"
-          · subst h5; exact False.elim h
-          · by_cases h6 : g = "aead_chacha20_poly1305_bssl_open_inplace_entry"
-            · subst h6; exact False.elim h
-            · unfold chaChaPolyBsslEnv
-              simpa [h1, h2, h3, h4, h5, h6] using h
+    · rw [dite_eq_left hty] at h ⊢; rcases hty with ⟨rfl, rfl⟩; exact Or.inl h
+    · rw [dite_eq_right hty] at h; exact False.elim h
 
 /-! ## 3. In-Place (`out = inp`) & Disjunctive `chacha20_xor_core` WP Proofs -/
 
@@ -1128,8 +1134,7 @@ public theorem aeadChaChaBsslSeal_wp :
   refine ⟨BitVec.ofNat 64 nonceLen, by simpa using loadVal_array64 (i := 0) (by simp) hmN,
     BitVec.ofNat 64 maxOutLen, by simpa using loadVal_array64 (i := 0) (by simp) hmM, ?_⟩
   step_call
-  simp only [chaChaPolyBsslEnv, envEntry]
-  rw [dite_eq_left ⟨trivial, trivial⟩]
+  rw [bsslEnv_check_alias]
   dsimp only [chachaCheckAliasSpec]
   wp_unfold
   rcases hcases with ⟨halias, hQ⟩ | ⟨halias, hbad, oldOut, R, houtL, hm, hQ⟩ |
@@ -1596,8 +1601,7 @@ public theorem aeadChaChaBsslOpen_wp :
   refine ⟨BitVec.ofNat 64 nonceLen, by simpa using loadVal_array64 (i := 0) (by simp) hmN,
     BitVec.ofNat 64 maxOutLen, by simpa using loadVal_array64 (i := 0) (by simp) hmM, ?_⟩
   step_call
-  simp only [chaChaPolyBsslEnv, envEntry]
-  rw [dite_eq_left ⟨trivial, trivial⟩]
+  rw [bsslEnv_check_alias]
   dsimp only [chachaCheckAliasSpec]
   wp_unfold
   rcases hcases with ⟨halias, hQ⟩ | ⟨halias, hbad, oldOut, R, houtL, hm, hQ⟩ |
@@ -1721,33 +1725,15 @@ public theorem aeadChaChaInplaceOpenEntry_wp :
 /-! ## 6. Closed `ModuleOk` Certificate (`chaChaPolyBsslMod_ok`) -/
 
 public theorem chaChaPolyBsslMod_allWf : ∀ fn ∈ chaChaPolyBsslMod.fns, fn.Wf := by
-  intro _ h
-  simp only [chaChaPolyBsslMod, chaChaPolyBsslFns, chaChaPolyFns,
-    List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at h
-  rcases h with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl
-  · exact ctEq16Body_wf
-  · exact memzeroBytesBody_wf
-  · exact ctMaskBytesBody_wf
-  · exact poly1305BlocksBody_wf
-  · exact poly1305StepBlockBody_wf
-  · exact poly1305HornerTailBody_wf
-  · exact poly1305FinishBody_wf
-  · exact poly1305FeedPaddedBody_wf
-  · exact poly1305AeadMacBody_wf
-  · exact chachaQrMemBody_wf
-  · exact chacha20BlockBody_wf
-  · exact chacha20XorCoreBody_wf
-  · exact poly1305MacBody_wf
-  · exact chacha20XorBody_wf
-  · exact aeadSealBody_wf
-  · exact aeadOpenBody_wf
-  · exact chachaCheckAliasBody_wf
-  · exact chachaCopyBytesBody_wf
-  · exact aeadChaChaBsslSealBody_wf
-  · exact aeadChaChaBsslOpenBody_wf
-  · exact aeadChaChaInplaceOpenEntryBody_wf
+  intro fn h
+  rcases List.mem_append.mp h with hBase | hNew
+  · obtain ⟨pre, post, hsp⟩ := List.mem_iff_append.mp hBase
+    exact (chaChaPolyMod_ok.fnsOk pre fn post hsp).1
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hNew
+    rcases hNew with rfl | rfl | rfl | rfl | rfl <;> first
+      | exact chachaCheckAliasBody_wf | exact chachaCopyBytesBody_wf
+      | exact aeadChaChaBsslSealBody_wf | exact aeadChaChaBsslOpenBody_wf
+      | exact aeadChaChaInplaceOpenEntryBody_wf
 
 /-- Closed `ModuleOk` functional certificate covering all `21` functions in `chaChaPolyBsslMod`. -/
 public theorem chaChaPolyBsslMod_ok : ModuleOk chaChaPolyBsslEnv chaChaPolyBsslMod :=
