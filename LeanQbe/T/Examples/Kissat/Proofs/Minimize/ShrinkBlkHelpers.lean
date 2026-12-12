@@ -166,7 +166,7 @@ public abbrev ShrinkAll8 (cv : Nat) (blvl : BitVec 32) (vals : List (BitVec 8))
     ∃ idx < trl_end, (trl[idx]?.getD 0#32).toNat / 2 = w ∧
       (idx ≤ t_next ∨ ShrinkResolved cv clvl alen vals trl lvl rsns ar mrk idx ∨ idx = t_in)
 
-@[expose] public def shrinkRsnLit (ar : List (BitVec 32)) (rsn : BitVec 32)
+@[expose] public noncomputable def shrinkRsnLit (ar : List (BitVec 32)) (rsn : BitVec 32)
     (is_bin : Bool) (i : Nat) : Nat :=
   if is_bin then (rsn &&& 0x7FFFFFFF#32).toNat
   else (ar[rsn.toNat + 3 + i]?.getD 0#32).toNat

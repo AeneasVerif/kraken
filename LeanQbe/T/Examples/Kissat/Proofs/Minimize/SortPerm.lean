@@ -24,7 +24,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Minimize
 /-! ## 1. Level Key & Pure Slice / Permutation Helpers -/
 
 /-- Level key of the literal stored at index `i` of `xs`. -/
-@[expose] public def sortLvlAt (lvl xs : List (BitVec 32)) (i : Nat) : Nat :=
+@[expose] public noncomputable def sortLvlAt (lvl xs : List (BitVec 32)) (i : Nat) : Nat :=
   (lvl[(xs[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat
 
 public theorem sortLvlAt_of_eq {lvl xs ys : List (BitVec 32)} {i j : Nat}
@@ -32,7 +32,7 @@ public theorem sortLvlAt_of_eq {lvl xs ys : List (BitVec 32)} {i j : Nat}
   unfold sortLvlAt; rw [h]
 
 /-- Half-open slice `xs[lo ..< hi)`. -/
-@[expose] public def m7Slice {α : Type _} (xs : List α) (lo hi : Nat) : List α :=
+@[expose] public noncomputable def m7Slice {α : Type _} (xs : List α) (lo hi : Nat) : List α :=
   (xs.take hi).drop lo
 
 public theorem m7Slice_length {α : Type _} (xs : List α) (lo hi : Nat) :
@@ -325,10 +325,12 @@ public theorem m7_ins_place_sorted {lvl xs : List (BitVec 32)} {lo i j : Nat} {x
 
 /-! ## 3. Counting-Sort Bucket / Prefix / Scatter Helpers -/
 
-@[expose] public def m7Bkt (lvl : List (BitVec 32)) (minL : Nat) (x : BitVec 32) : Nat :=
+@[expose] public noncomputable def m7Bkt (lvl : List (BitVec 32)) (minL : Nat)
+    (x : BitVec 32) : Nat :=
   (lvl[x.toNat / 2]?.getD 0#32).toNat - minL
 
-@[expose] public def m7BktCnt (lvl : List (BitVec 32)) (minL : Nat) (xs : List (BitVec 32))
+@[expose] public noncomputable def m7BktCnt (lvl : List (BitVec 32)) (minL : Nat)
+    (xs : List (BitVec 32))
     (b : Nat) : Nat :=
   xs.countP (fun x => m7Bkt lvl minL x == b)
 
@@ -393,7 +395,7 @@ public theorem m7BktCnt_le (lvl : List (BitVec 32)) (minL : Nat) (xs : List (Bit
     (b : Nat) : m7BktCnt lvl minL xs b ≤ xs.length := by
   unfold m7BktCnt; exact List.countP_le_length
 
-@[expose] public def m7PrefixStart (tot : Nat → Nat) (n : Nat) : Nat :=
+@[expose] public noncomputable def m7PrefixStart (tot : Nat → Nat) (n : Nat) : Nat :=
   (List.range n).foldl (fun acc b => acc + tot b) 1
 
 public theorem m7PrefixStart_zero (tot : Nat → Nat) : m7PrefixStart tot 0 = 1 := by
@@ -436,7 +438,8 @@ public theorem m7PrefixStart_eq_sum {tot : Nat → Nat} {n : Nat} :
     rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil,
       m7PrefixStart_succ, ih]; omega
 
-@[expose] public def m7FlatBkts (tmp : List (BitVec 32)) (spos epos : Nat → Nat) (span : Nat) :
+@[expose] public noncomputable def m7FlatBkts (tmp : List (BitVec 32)) (spos epos : Nat → Nat)
+    (span : Nat) :
     List (BitVec 32) :=
   (List.range span).flatMap (fun b => m7Slice tmp (spos b) (epos b))
 
@@ -740,15 +743,15 @@ public theorem s7_pass_step {lvl t tc : List (BitVec 32)} {N w lo B : Nat}
 
 /-! ## 5. Min/Max Level Range & Counting-Sort Pure Step Helpers -/
 
-@[expose] public def minLvlRange (lvl tmp : List (BitVec 32)) : Nat → Nat
+@[expose] public noncomputable def minLvlRange (lvl tmp : List (BitVec 32)) : Nat → Nat
   | 0 | 1 | 2 => sortLvlAt lvl tmp 1
   | k + 3 => min (minLvlRange lvl tmp (k + 2)) (sortLvlAt lvl tmp (k + 2))
 
-@[expose] public def maxLvlRange (lvl tmp : List (BitVec 32)) : Nat → Nat
+@[expose] public noncomputable def maxLvlRange (lvl tmp : List (BitVec 32)) : Nat → Nat
   | 0 | 1 | 2 => sortLvlAt lvl tmp 1
   | k + 3 => max (maxLvlRange lvl tmp (k + 2)) (sortLvlAt lvl tmp (k + 2))
 
-@[expose] public def sortLvlSpan (lvl tmp : List (BitVec 32)) (tlen : Nat) : Nat :=
+@[expose] public noncomputable def sortLvlSpan (lvl tmp : List (BitVec 32)) (tlen : Nat) : Nat :=
   maxLvlRange lvl tmp tlen - minLvlRange lvl tmp tlen + 1
 
 public theorem min_le_maxLvlRange (lvl tmp : List (BitVec 32)) :
