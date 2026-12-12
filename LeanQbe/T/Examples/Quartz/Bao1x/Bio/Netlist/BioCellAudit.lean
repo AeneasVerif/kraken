@@ -27,14 +27,14 @@ kernel-checked audit for all **`130`** leaf cell types in `bio_netlist_redacted.
    `MUX4D`, `ND3OPTD`, `XNR3D`, adders `FA1D`/`HA1D`, wide XOR/XNOR, clock muxes, clock buffers
    and delay cells) plus a coverage theorem proving every one of the `92` `bioCombEntries` maps
    to one of the `55` audited equations.
-3. **One-Bit Sequential, ICG & Lockup-Latch Semantics:** kernel-checked truth tables for all
-   `11` BIO one-bit archetypes (including new dual-output async-set `SDFSND`, `QN`-only variants,
-   `CKLNQD` ICG, and `LNQD` active-low scan lockup latch).
-4. **All `12` Composite Sequential Wrappers (`RawNetlistReactiveRound`):** direct relational
-   round truth tables on `bioCompositeWrapperModules` covering `4` `SDFK*` sync clear/set cells
-   and `8` `MB2*`/`MB4*` daisy-chained banks (incl. BIO-new `MB2/4SRLSDFSNQD`), plus the
-   explicit `SE = false` functional decoupling theorem and the `D-MB-CDN` async-vs-vendor-sync
-   separation theorem.
+3. **One-Bit Sequential, ICG & Lockup-Latch Semantics:** kernel-checked truth tables for the
+   BIO one-bit DFF archetypes (including new dual-output async-set `SDFSND` and `QN`-only
+   variants) and `CKLNQD` ICG, plus `bioCellLibPure` lookup verification for `LNQD`.
+4. **All `12` Composite Sequential Wrappers:** direct `RawNetlistReactiveRound` truth tables on
+   `10` leaf-instantiating wrappers (`4` `SDFK*` sync clear/set cells + `6` `MB2/4SRLSDF{,C,S}NQD`
+   banks, incl. BIO-new `MB2/4SRLSDFSNQD`), structural leaf-composition verification for the `2`
+   nested `MB2/4SRLSDFKCNQD` wrappers (instantiating `SDFKCNQD`), plus the explicit `SE = false`
+   functional decoupling theorem and the `D-MB-CDN` async-vs-vendor-sync separation theorem.
 -/
 
 set_option autoImplicit false

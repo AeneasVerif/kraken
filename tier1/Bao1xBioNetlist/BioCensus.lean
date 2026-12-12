@@ -133,6 +133,8 @@ in {elapsedMs tCut tTr} ms"
     let rep ← IO.ofExcept (computeBioM3Report design lowCanon)
     let tM3b ← IO.monoNanosNow
     IO.println s!"\n[M3] Canonical functional bio_bdma elaboration ({elapsedMs tM3a tM3b} ms):"
+    IO.println s!"  checkAllNetsDrivenFast: base={checkAllNetsDrivenFast lowCanon.elabBase}, \
+final={checkAllNetsDrivenFast lowCanon.elabNet}, numNets={lowCanon.elabBase.numNets}"
     IO.println s!"  AigerSeq: I={lowCanon.aigerSeq.I} (ticks={lowCanon.domains.size} + \
 pi={lowCanon.elabBase.piIds.size}), L={lowCanon.aigerSeq.L}, O={lowCanon.aigerSeq.O}, \
 A={lowCanon.aigerSeq.A}"
