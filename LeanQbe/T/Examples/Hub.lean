@@ -1695,6 +1695,8 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.SolverHelpers
 public import LeanQbe.T.Examples.NumOpt.Proofs.SolverSpecs
 public import LeanQbe.T.Examples.NumOpt.Proofs.Tactics
 public import LeanQbe.T.Examples.NumOpt.Proofs.VecF64LoopKit
+public import LeanQbe.T.Examples.NumOpt.Spec.ArchimedeanField
+public import LeanQbe.T.Examples.NumOpt.Spec.ArchimedeanLifts
 public import LeanQbe.T.Examples.NumOpt.Spec.BwenConvergence
 public import LeanQbe.T.Examples.NumOpt.Spec.BwenDuality
 public import LeanQbe.T.Examples.NumOpt.Spec.CoerciveSublevel
