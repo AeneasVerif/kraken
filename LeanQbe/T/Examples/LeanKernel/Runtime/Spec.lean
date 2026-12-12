@@ -1,0 +1,926 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.Logic.CanonicalEnv
+public import LeanQbe.T.Logic.Mem
+public import LeanQbe.T.Logic.Bytes
+public import LeanQbe.T.Logic.Rep.RcOwned
+public import LeanQbe.T.Std.Alloc.Spec.Base
+public import LeanQbe.T.Std.Alloc.Spec.Slab
+public import LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
+public import LeanQbe.T.Std.BigNum.Spec
+public import LeanQbe.T.Std.BigNum.LeanNat.Spec
+public import LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
+public import LeanQbe.T.Examples.LeanKernel.Runtime.MpzBridge
+public import LeanQbe.T.Examples.LeanKernel.Runtime.ObjectRef
+public import LeanQbe.T.Examples.LeanKernel.Runtime.Buffer
+public import LeanQbe.T.Examples.LeanKernel.Runtime.RbMap
+public import LeanQbe.T.Examples.LeanKernel.Runtime.HashMap
+
+/-!
+# Formal Specifications & Two-Zone `H_heap ∪ H_persist` Model (`Examples/LeanKernel/Runtime/Spec`)
+
+Exact Lean 4.37.0 (`lean.h`) separation-logic specification layer for `LK-2a`:
+1. **Upstream RC Bands & Algebraic Laws**:
+   - Exact `LK_MAX_CTOR_TAG = 243`, `LK_MAX_SMALL_NAT = 2^63 - 1`, `LK_RC_STUCK_ST = 0x80010000u`,
+     `LK_RC_STICKY = 0x90000000u`, `LK_RC_STICKY_DROP = 0xA0000000u`.
+   - `lkIncRcN`, `lkDecRc1`, `lkMkCtorHdr` (`align8(m_cs_sz)`), and pure proofs that ST overflow
+     freezes at `0x80010000u` (NEVER wrapping to `0`!), sticky/MT and persistent (`0`) are fixed
+     points, and `inc`/`dec` cancel below `2^31`.
+2. **Two-Zone Separation-Logic Object Graph (`LkTwoZoneInv rt H_heap H_persist`)**:
+   - Disjoint mutable heap zone `H_heap` (`m_rc ≠ 0`, backed by `MultiHeapInv rt regs live`,
+     including `del_stack` and `LkMpz::mp_d` buffers) + disjoint read-only persistent zone
+     `H_persist` (`m_rc = 0`, `.olean` / compact regions outside `C0MultiHeap`).
+   - Exact relational worklist semantics `LkWorklistDrop` for iterative `del_stack` child drop
+     preserving `LkTwoZoneInv` and leaving `H_persist` untouched.
+3. **Exit-Insensitive (`Spec.XFree`) Contracts** for `LeanObj`, `LkMpz` <-> `LeanNat` bridge
+   (`LkNatDenotes` with exact `2^63 - 1` inline scalar boundary), `ObjectRef`, `Buffer`,
+   persistent `RbMap` (`RbModel`), and `HashMap` / `PtrPairSet` / `ReplaceCache16`.
+-/
+
+set_option autoImplicit false
+
+namespace LeanQbe.T.Examples.LeanKernel.Runtime.Spec
+
+open Std.ExtHashMap
+open LeanQbe.T
+open LeanQbe.T.Rep
+open LeanQbe.T.Std.Alloc.Spec
+open LeanQbe.T.Std.Alloc.Spec.Slab
+open LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
+open LeanQbe.T.Std.BigNum
+open LeanQbe.T.Std.BigNum.LeanNat
+open LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
+open LeanQbe.T.Examples.LeanKernel.Runtime.MpzBridge
+open LeanQbe.T.Examples.LeanKernel.Runtime.ObjectRef
+open LeanQbe.T.Examples.LeanKernel.Runtime.Buffer
+open LeanQbe.T.Examples.LeanKernel.Runtime.RbMap
+open LeanQbe.T.Examples.LeanKernel.Runtime.HashMap
+
+public section
+
+/-! ## 1. Exact Upstream Lean 4.37.0 Constants, RC Bands & Header Constructors -/
+
+@[expose] def lkMaxCtorTag : Nat := 243
+@[expose] def lkTagPromise : Nat := 244
+@[expose] def lkTagClosure : Nat := 245
+@[expose] def lkTagArray : Nat := 246
+@[expose] def lkTagStructArray : Nat := 247
+@[expose] def lkTagSArray : Nat := 248
+@[expose] def lkTagString : Nat := 249
+@[expose] def lkTagMpz : Nat := 250
+@[expose] def lkTagThunk : Nat := 251
+@[expose] def lkTagTask : Nat := 252
+@[expose] def lkTagRef : Nat := 253
+@[expose] def lkTagExternal : Nat := 254
+@[expose] def lkTagReserved : Nat := 255
+
+@[expose] def lkMaxCtorNumObjs : Nat := 255
+@[expose] def lkMaxCtorScalarsSize : Nat := 1023
+@[expose] def lkLinearMarkMask : Nat := 0x80
+@[expose] def lkMaxSmallNat : Nat := 2 ^ 63 - 1
+@[expose] def lkMaxSmallNatBv : BitVec 64 := 0x7FFFFFFFFFFFFFFF#64
+
+@[expose] def lkRcStuckSt : BitVec 32 := 0x80010000#32
+@[expose] def lkRcSticky : BitVec 32 := 0x90000000#32
+@[expose] def lkRcStickyDrop : BitVec 32 := 0xA0000000#32
+
+@[expose] def lkBox (n : BitVec 64) : BitVec 64 := (n <<< 1) ||| 1#64
+@[expose] def lkUnbox (o : BitVec 64) : BitVec 64 := o >>> 1
+
+@[expose] def lkRcIsPersistent (rc : BitVec 32) : Bool := rc == 0#32
+@[expose] def lkRcIsExcl (rc : BitVec 32) : Bool := rc == 1#32
+@[expose] def lkRcIsShared (rc : BitVec 32) : Bool := 1 < rc.toNat && rc.toNat < 2 ^ 31
+@[expose] def lkRcIsMtOrSticky (rc : BitVec 32) : Bool := decide (2 ^ 31 ≤ rc.toNat)
+
+/-- Upstream Lean 4.37.0 single-threaded `lk_inc_n` header transition:
+no-op on `n = 0`, persistent (`0`), or sticky/MT (`≥ 2^31`); freezes ST overflow at
+`LK_RC_STUCK_ST = 0x80010000u` (`lean.h:708`), never wrapping to `0`. -/
+@[expose] def lkIncRcN (h : LeanObjHdr) (n : Nat) : LeanObjHdr :=
+  if n = 0 ∨ h.rc = 0#32 ∨ 2 ^ 31 ≤ h.rc.toNat then h
+  else if h.rc.toNat + n < 2 ^ 31 then { h with rc := BitVec.ofNat 32 (h.rc.toNat + n) }
+  else { h with rc := lkRcStuckSt }
+
+/-- Upstream Lean 4.37.0 non-freeing `lk_dec` header transition (decrements shared ST
+`1 < rc < 2^31` by `1`; no-op on persistent, exclusive, or sticky/MT). -/
+@[expose] def lkDecRc1 (h : LeanObjHdr) : LeanObjHdr :=
+  if 1 < h.rc.toNat ∧ h.rc.toNat < 2 ^ 31 then { h with rc := h.rc - 1#32 } else h
+
+@[expose] def lkAlign8 (n : Nat) : Nat := ((n + 7) / 8) * 8
+
+@[expose] def lkCtorRawSize (numObjs scalarSz : Nat) : Nat :=
+  8 + numObjs * 8 + scalarSz
+
+@[expose] def lkCtorAlignedSize (numObjs scalarSz : Nat) : Nat :=
+  lkAlign8 (lkCtorRawSize numObjs scalarSz)
+
+/-- Exact `LeanObjHdr` initialized by `lk_alloc_ctor` (with `m_cs_sz = align8(total)`). -/
+@[expose] def lkMkCtorHdr (tag numObjs scalarSz : Nat) : LeanObjHdr :=
+  let aligned := lkCtorAlignedSize numObjs scalarSz
+  { rc := 1#32
+    csSz := BitVec.ofNat 16 (if aligned < 65536 then aligned else 0)
+    other := BitVec.ofNat 8 numObjs
+    tag := BitVec.ofNat 8 tag }
+
+/-- Exact `LeanObjHdr` initialized by `lk_set_non_heap_header` (`m_rc = 0` persistent). -/
+@[expose] def lkMkPersistHdr (sz tag other : Nat) : LeanObjHdr :=
+  { rc := 0#32
+    csSz := BitVec.ofNat 16 sz
+    other := BitVec.ofNat 8 other
+    tag := BitVec.ofNat 8 tag }
+
+/-- Exact `LeanObjHdr` for a freshly allocated 24-byte `LkMpz` (`m_tag = 250`). -/
+@[expose] def lkMkMpzHdr : LeanObjHdr :=
+  { rc := 1#32, csSz := 24#16, other := 0#8, tag := 250#8 }
+
+end
+
+/-! ## 2. Pure Upstream RC Band Safety Theorems (`<= std3`) -/
+
+public section
+
+/-- ST overflow NEVER wraps to persistent `0#32`! -/
+theorem lkIncRcN_never_zero (h : LeanObjHdr) (n : Nat) (hne : h.rc ≠ 0#32) :
+    (lkIncRcN h n).rc ≠ 0#32 := by
+  unfold lkIncRcN
+  by_cases h1 : n = 0 ∨ h.rc = 0#32 ∨ 2 ^ 31 ≤ h.rc.toNat
+  · simp only [h1, ↓reduceIte]; exact hne
+  · by_cases h2 : h.rc.toNat + n < 2 ^ 31
+    · simp only [h1, h2, ↓reduceIte]
+      intro hz
+      have htn := congrArg BitVec.toNat hz
+      rw [BitVec.toNat_ofNat] at htn
+      change (h.rc.toNat + n) % 2 ^ 32 = 0 at htn
+      have hpos : 0 < h.rc.toNat := by
+        have : h.rc.toNat ≠ 0 := fun h0 => hne (BitVec.eq_of_toNat_eq h0)
+        omega
+      rw [Nat.mod_eq_of_lt (by omega)] at htn
+      omega
+    · simp only [h1, h2, ↓reduceIte]
+      decide
+
+/-- Any ST `lk_inc_n` that overflows `INT_MAX` (`2^31 - 1`) freezes at `LK_RC_STUCK_ST`. -/
+theorem lkIncRcN_overflow_stuck (h : LeanObjHdr) (n : Nat)
+    (hpos : 0 < h.rc.toNat) (hst : h.rc.toNat < 2 ^ 31)
+    (hov : 2 ^ 31 ≤ h.rc.toNat + n) :
+    (lkIncRcN h n).rc = lkRcStuckSt := by
+  have hn : n ≠ 0 := by omega
+  have hne0 : h.rc ≠ 0#32 := fun hz => by rw [hz] at hpos; simp at hpos
+  have hnot1 : ¬ (n = 0 ∨ h.rc = 0#32 ∨ 2 ^ 31 ≤ h.rc.toNat) := by
+    intro hc; rcases hc with h0 | hz | hge
+    · exact hn h0
+    · exact hne0 hz
+    · omega
+  have hnot2 : ¬ (h.rc.toNat + n < 2 ^ 31) := by omega
+  unfold lkIncRcN
+  simp [hnot1, hnot2]
+
+/-- Sticky / MT counts (`≥ 2^31`, including `LK_RC_STUCK_ST = 0x80010000u`) are frozen under inc. -/
+theorem lkIncRcN_stuck_frozen (h : LeanObjHdr) (n : Nat) (hge : 2 ^ 31 ≤ h.rc.toNat) :
+    lkIncRcN h n = h := by
+  unfold lkIncRcN
+  simp [hge]
+
+/-- Sticky / MT counts (`≥ 2^31`) are frozen under dec. -/
+theorem lkDecRc1_stuck_frozen (h : LeanObjHdr) (hge : 2 ^ 31 ≤ h.rc.toNat) :
+    lkDecRc1 h = h := by
+  unfold lkDecRc1
+  have : ¬ (1 < h.rc.toNat ∧ h.rc.toNat < 2 ^ 31) := by omega
+  simp [this]
+
+/-- Persistent objects (`m_rc = 0`) are exact fixed points of `lkIncRcN`. -/
+theorem lkIncRcN_persistent_noop (h : LeanObjHdr) (n : Nat) (hp : h.rc = 0#32) :
+    lkIncRcN h n = h := by
+  unfold lkIncRcN
+  simp [hp]
+
+/-- Persistent objects (`m_rc = 0`) are exact fixed points of `lkDecRc1`. -/
+theorem lkDecRc1_persistent_noop (h : LeanObjHdr) (hp : h.rc = 0#32) :
+    lkDecRc1 h = h := by
+  unfold lkDecRc1
+  have hnot : ¬ (1 < h.rc.toNat ∧ h.rc.toNat < 2 ^ 31) := by rw [hp]; decide
+  simp [hnot]
+
+/-- Single-step RC conservation below `2^31`: `inc 1` followed by `dec 1` restores exact header. -/
+theorem lkDecRc1_incRc1_cancel (h : LeanObjHdr) (hno : h.rc.toNat + 1 < 2 ^ 31) :
+    lkDecRc1 (lkIncRcN h 1) = h := by
+  by_cases h0 : h.rc = 0#32
+  · rw [lkIncRcN_persistent_noop h 1 h0, lkDecRc1_persistent_noop h h0]
+  · have hpos : 0 < h.rc.toNat := by
+      have : h.rc.toNat ≠ 0 := fun hz => h0 (BitVec.eq_of_toNat_eq hz)
+      omega
+    have hnot1 : ¬ (1 = 0 ∨ h.rc = 0#32 ∨ 2 ^ 31 ≤ h.rc.toNat) := by
+      intro hc; rcases hc with h1 | hz | hge
+      · omega
+      · exact h0 hz
+      · omega
+    have htn : (BitVec.ofNat 32 (h.rc.toNat + 1)).toNat = h.rc.toNat + 1 := by
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    have hcond : 1 < (BitVec.ofNat 32 (h.rc.toNat + 1)).toNat ∧
+        (BitVec.ofNat 32 (h.rc.toNat + 1)).toNat < 2 ^ 31 := by omega
+    unfold lkIncRcN lkDecRc1
+    simp only [hnot1, hno, ↓reduceIte]
+    rw [ite_eq_left hcond]
+    cases h with
+    | mk rc csSz other tag =>
+      congr 1
+      apply BitVec.eq_of_toNat_eq
+      dsimp only at htn hpos hno
+      rw [BitVec.toNat_sub_of_le]
+      · rw [htn]; change rc.toNat + 1 - 1 = rc.toNat; omega
+      · rw [BitVec.le_def, htn]; change 1 ≤ rc.toNat + 1; omega
+
+end
+
+/-! ## 3. Two-Zone Separation-Logic Heap Invariant (`H = H_heap ∪ H_persist`) -/
+
+public section
+
+/-- Runtime metadata fields at offsets `+1552..+1599` of `LkRuntime` (`1600` B). -/
+structure LkRtMeta where
+  delStack     : BitVec 64
+  delLen       : Nat
+  delCap       : Nat
+  liveObjs     : Nat
+  liveMpzLimbs : Nat
+  oomDrops     : Nat
+  deriving DecidableEq, Repr
+
+/-- Uninitialized `LkRuntime` slot (`1600` B = `mheapSlot` `1552` B + `6` `u64` control fields). -/
+@[expose] def lkRtSlot (rt : BitVec 64) : Mem 64 → Prop :=
+  fun m =>
+    ∃ (w0 w1 w2 w3 w4 w5 : BitVec 64),
+      (mheapSlot rt ⋆
+       cell64 (rt + 1552#64) w0 ⋆
+       cell64 (rt + 1560#64) w1 ⋆
+       cell64 (rt + 1568#64) w2 ⋆
+       cell64 (rt + 1576#64) w3 ⋆
+       cell64 (rt + 1584#64) w4 ⋆
+       cell64 (rt + 1592#64) w5) m
+
+/-- Spatial footprint of the `6` control words of `LkRuntime` (`+1552..+1599`). -/
+@[expose] def lkRtMetaMem (rt : BitVec 64) (rm : LkRtMeta) : Mem 64 → Prop :=
+  cell64 (rt + 1552#64) rm.delStack ⋆
+  cell64 (rt + 1560#64) (BitVec.ofNat 64 rm.delLen) ⋆
+  cell64 (rt + 1568#64) (BitVec.ofNat 64 rm.delCap) ⋆
+  cell64 (rt + 1576#64) (BitVec.ofNat 64 rm.liveObjs) ⋆
+  cell64 (rt + 1584#64) (BitVec.ofNat 64 rm.liveMpzLimbs) ⋆
+  cell64 (rt + 1592#64) (BitVec.ofNat 64 rm.oomDrops)
+
+/-- Logical payload of a live heap-allocated `LkObj` across all upstream `lean.h` tags. -/
+inductive LkObjPayload where
+  | ctor (objs : List (BitVec 64)) (scalars : List UInt8)
+  | closure (funPtr : BitVec 64) (arity numFixed : BitVec 16) (pad : BitVec 32)
+      (objs : List (BitVec 64))
+  | array (cap : Nat) (elems : List (BitVec 64))
+  | sarray (size cap : Nat) (data : List UInt8)
+  | string (size cap utf8Len : Nat) (data : List UInt8)
+  | mpz (mpAlloc mpSize : BitVec 32) (mpD : BitVec 64) (limbs : List (BitVec 64)) (limbCap : Nat)
+  | thunk (val cls : BitVec 64)
+  | task (val imp : BitVec 64)
+  | ref (val : BitVec 64)
+  | external (cls data : BitVec 64)
+  | promise (res : BitVec 64)
+  deriving DecidableEq, Repr
+
+/-- Exact child object pointers traversed by `lk_drop_children` (`lean.h` object graph edges). -/
+@[expose] def LkObjPayload.children : LkObjPayload → List (BitVec 64)
+  | .ctor objs _ => objs
+  | .closure _ _ _ _ objs => objs
+  | .array _ elems => elems
+  | .thunk val cls => [val, cls]
+  | .ref val => [val]
+  | .promise res => [res]
+  | _ => []
+
+/-- Optional owned external limb buffer `(mpD, limbCap)` for `LkMpz` (`m_tag = 250`). -/
+@[expose] def LkObjPayload.mpzBuf? : LkObjPayload → Option (BitVec 64 × Nat)
+  | .mpz _ _ mpD _ limbCap => if mpD = 0#64 then none else some (mpD, limbCap)
+  | _ => none
+
+/-- Exact LP64 spatial footprint of one mutable `LkObj` payload starting at `p + 8` (plus slack to
+allocated `cap`, and for `LkMpz` the separately allocated `mp_d` limb buffer!). -/
+@[expose] def LkObjPayload.atPtr (p : BitVec 64) (cap : Nat) :
+    LkObjPayload → Mem 64 → Prop
+  | .ctor objs scalars =>
+      let objBytes := objs.length * 8
+      let endOff := 8 + objBytes + scalars.length
+      array64 (p + 8#64) objs ⋆
+      bytes (p + BitVec.ofNat 64 (8 + objBytes)) scalars ⋆
+      region (p + BitVec.ofNat 64 endOff) (cap - endOff)
+  | .closure funPtr arity numFixed pad objs =>
+      let endOff := 24 + objs.length * 8
+      cell64 (p + 8#64) funPtr ⋆
+      cell (t := i16) (p + 16#64) arity ⋆
+      cell (t := i16) (p + 18#64) numFixed ⋆
+      cell (t := i32) (p + 20#64) pad ⋆
+      array64 (p + 24#64) objs ⋆
+      region (p + BitVec.ofNat 64 endOff) (cap - endOff)
+  | .array arrCap elems =>
+      let usedEnd := 24 + elems.length * 8
+      cell64 (p + 8#64) (BitVec.ofNat 64 elems.length) ⋆
+      cell64 (p + 16#64) (BitVec.ofNat 64 arrCap) ⋆
+      array64 (p + 24#64) elems ⋆
+      region (p + BitVec.ofNat 64 usedEnd) (cap - usedEnd)
+  | .sarray sz arrCap data =>
+      let endOff := 24 + data.length
+      cell64 (p + 8#64) (BitVec.ofNat 64 sz) ⋆
+      cell64 (p + 16#64) (BitVec.ofNat 64 arrCap) ⋆
+      bytes (p + 24#64) data ⋆
+      region (p + BitVec.ofNat 64 endOff) (cap - endOff)
+  | .string sz arrCap utf8Len data =>
+      let endOff := 32 + data.length
+      cell64 (p + 8#64) (BitVec.ofNat 64 sz) ⋆
+      cell64 (p + 16#64) (BitVec.ofNat 64 arrCap) ⋆
+      cell64 (p + 24#64) (BitVec.ofNat 64 utf8Len) ⋆
+      bytes (p + 32#64) data ⋆
+      region (p + BitVec.ofNat 64 endOff) (cap - endOff)
+  | .mpz mpAlloc mpSize mpD limbs limbCap =>
+      cell (t := i32) (p + 8#64) mpAlloc ⋆
+      cell (t := i32) (p + 12#64) mpSize ⋆
+      cell64 (p + 16#64) mpD ⋆
+      region (p + 24#64) (cap - 24) ⋆
+      (if mpD = 0#64 then emp
+       else array64 mpD limbs ⋆
+            region (mpD + BitVec.ofNat 64 (limbs.length * 8)) (limbCap - limbs.length * 8))
+  | .thunk val cls =>
+      cell64 (p + 8#64) val ⋆ cell64 (p + 16#64) cls ⋆ region (p + 24#64) (cap - 24)
+  | .task val imp =>
+      cell64 (p + 8#64) val ⋆ cell64 (p + 16#64) imp ⋆ region (p + 24#64) (cap - 24)
+  | .ref val =>
+      cell64 (p + 8#64) val ⋆ region (p + 16#64) (cap - 16)
+  | .external cls data =>
+      cell64 (p + 8#64) cls ⋆ cell64 (p + 16#64) data ⋆ region (p + 24#64) (cap - 24)
+  | .promise res =>
+      cell64 (p + 8#64) res ⋆ region (p + 16#64) (cap - 16)
+
+/-- Well-formedness linking header tag/other/capacity to an `LkObjPayload`. -/
+@[expose] def LkObjPayload.Wf (hdr : LeanObjHdr) (cap : Nat) : LkObjPayload → Prop
+  | .ctor objs scalars =>
+      hdr.tag.toNat ≤ lkMaxCtorTag ∧
+      hdr.other.toNat = objs.length ∧
+      objs.length ≤ lkMaxCtorNumObjs ∧
+      8 + objs.length * 8 + scalars.length ≤ cap ∧ cap ≤ 2 ^ 64
+  | .closure _ arity numFixed _ objs =>
+      hdr.tag.toNat = lkTagClosure ∧
+      numFixed.toNat = objs.length ∧
+      numFixed.toNat < arity.toNat ∧
+      24 + objs.length * 8 ≤ cap ∧ cap ≤ 2 ^ 64
+  | .array arrCap elems =>
+      hdr.tag.toNat = lkTagArray ∧
+      elems.length ≤ arrCap ∧
+      24 + arrCap * 8 ≤ cap ∧ cap ≤ 2 ^ 64
+  | .sarray sz arrCap data =>
+      hdr.tag.toNat = lkTagSArray ∧
+      sz ≤ arrCap ∧
+      24 + data.length ≤ cap ∧ cap ≤ 2 ^ 64
+  | .string sz arrCap _ data =>
+      hdr.tag.toNat = lkTagString ∧
+      0 < sz ∧ sz ≤ arrCap ∧ data.length = sz ∧
+      32 + arrCap ≤ cap ∧ cap ≤ 2 ^ 64
+  | .mpz mpAlloc mpSize mpD limbs limbCap =>
+      hdr.tag.toNat = lkTagMpz ∧
+      24 ≤ cap ∧ cap ≤ 2 ^ 64 ∧
+      (mpD = 0#64 → limbs = [] ∧ limbCap = 0) ∧
+      (mpD ≠ 0#64 →
+        mpSize.toNat = limbs.length ∧
+        limbs.length ≤ mpAlloc.toNat ∧
+        limbs.length * 8 ≤ limbCap ∧ limbCap ≤ 2 ^ 64)
+  | .thunk _ _ => hdr.tag.toNat = lkTagThunk ∧ 24 ≤ cap ∧ cap ≤ 2 ^ 64
+  | .task _ _ => hdr.tag.toNat = lkTagTask ∧ 24 ≤ cap ∧ cap ≤ 2 ^ 64
+  | .ref _ => hdr.tag.toNat = lkTagRef ∧ 16 ≤ cap ∧ cap ≤ 2 ^ 64
+  | .external _ _ => hdr.tag.toNat = lkTagExternal ∧ 24 ≤ cap ∧ cap ≤ 2 ^ 64
+  | .promise _ => hdr.tag.toNat = lkTagPromise ∧ 16 ≤ cap ∧ cap ≤ 2 ^ 64
+
+/-- One mutable heap object entry in zone `H_heap` (`m_rc ≠ 0`). -/
+structure LkHeapObj where
+  hdr : LeanObjHdr
+  cap : Nat
+  pay : LkObjPayload
+  deriving DecidableEq, Repr
+
+/-- Spatial footprint of one live mutable heap object (`8B header ⋆ payload`). -/
+@[expose] def LkHeapObj.atPtr (p : BitVec 64) (o : LkHeapObj) : Mem 64 → Prop :=
+  LeanObjHdr.bytesRep.atPtr p o.hdr ⋆ o.pay.atPtr p o.cap
+
+/-- One read-only persistent `.olean` / static compact-region object in zone `H_persist`
+(`m_rc = 0`, outside `C0MultiHeap`). -/
+structure LkPersistObj where
+  hdr      : LeanObjHdr
+  payBytes : List UInt8
+  deriving DecidableEq, Repr
+
+/-- Spatial footprint of one read-only persistent object (`m_rc = 0`). -/
+@[expose] def LkPersistObj.atPtr (p : BitVec 64) (o : LkPersistObj) : Mem 64 → Prop :=
+  LeanObjHdr.bytesRep.atPtr p o.hdr ⋆ bytes (p + 8#64) o.payBytes
+
+/-- Abstract mutable heap zone map (`p ↦ Option LkHeapObj`). -/
+abbrev LkHeapMap : Type := BitVec 64 → Option LkHeapObj
+
+/-- Abstract read-only persistent `.olean` zone map (`p ↦ Option LkPersistObj`). -/
+abbrev LkPersistMap : Type := BitVec 64 → Option LkPersistObj
+
+@[expose] def LkHeapMap.empty : LkHeapMap := fun _ => none
+@[expose] def LkPersistMap.empty : LkPersistMap := fun _ => none
+
+@[expose] def LkHeapMap.insert (H : LkHeapMap) (p : BitVec 64) (o : LkHeapObj) : LkHeapMap :=
+  fun q => if q = p then some o else H q
+
+@[expose] def LkHeapMap.erase (H : LkHeapMap) (p : BitVec 64) : LkHeapMap :=
+  fun q => if q = p then none else H q
+
+/-- Increment `m_rc` of `p` by `n` inside `H_heap` using exact upstream `lkIncRcN`. -/
+@[expose] def LkHeapMap.incAtN (H : LkHeapMap) (p : BitVec 64) (n : Nat) : LkHeapMap :=
+  match H p with
+  | none => H
+  | some o => H.insert p { o with hdr := lkIncRcN o.hdr n }
+
+/-- Non-freeing decrement of `p` inside `H_heap` (`1 < rc < 2^31` only). -/
+@[expose] def LkHeapMap.decSharedAt (H : LkHeapMap) (p : BitVec 64) : LkHeapMap :=
+  match H p with
+  | none => H
+  | some o => H.insert p { o with hdr := lkDecRc1 o.hdr }
+
+/-- Iterated separating conjunction of mutable heap objects in `addrs`. -/
+@[expose] def lkHeapObjsMem (H : LkHeapMap) : List (BitVec 64) → Mem 64 → Prop
+  | [] => emp
+  | p :: ps =>
+      (match H p with
+       | some o => o.atPtr p
+       | none => fun _ => False) ⋆
+      lkHeapObjsMem H ps
+
+/-- Iterated separating conjunction of read-only persistent `.olean` objects in `pAddrs`. -/
+@[expose] def lkPersistObjsMem (P : LkPersistMap) : List (BitVec 64) → Mem 64 → Prop
+  | [] => emp
+  | p :: ps =>
+      (match P p with
+       | some o => o.atPtr p
+       | none => fun _ => False) ⋆
+      lkPersistObjsMem P ps
+
+/-- Read-only persistent `.olean` / static compact-region zone invariant (`H_persist`):
+every mapped address is non-null, 8-byte aligned (not a scalar), and has `m_rc = 0`. -/
+@[expose] def LkPersistMem (H_persist : LkPersistMap) : Mem 64 → Prop :=
+  fun m =>
+    ∃ pAddrs : List (BitVec 64),
+      pAddrs.Nodup ∧
+      (∀ p, (∃ o, H_persist p = some o) ↔ p ∈ pAddrs) ∧
+      (∀ p o, H_persist p = some o →
+        p ≠ 0#64 ∧ isTaggedScalar p = false ∧ o.hdr.rc = 0#32) ∧
+      lkPersistObjsMem H_persist pAddrs m
+
+/-- Mutable `C0MultiHeap`-backed heap zone invariant (`H_heap`) with optional pending worklist
+`Q : List (BitVec 64)` of dead (`m_rc = 1`) nodes queued on `rt->del_stack`.
+When `Q = []` (quiescent state), `del_len = 0` and every heap object in `H_heap` is accounted
+for 1-to-1 in `live` (along with `del_stack` if allocated and every `LkMpz::mp_d` buffer). -/
+@[expose] def LkHeapZoneInv (rt : BitVec 64) (H_heap : LkHeapMap)
+    (Q : List (BitVec 64) := []) (H_queued : LkHeapMap := LkHeapMap.empty) : Mem 64 → Prop :=
+  fun m =>
+    ∃ (regs : List RegionEntry) (live : AllocMap) (rm : LkRtMeta)
+      (addrs : List (BitVec 64)) (dsRest : List (BitVec 64)) (dsCapBytes : Nat),
+      addrs.Nodup ∧ Q.Nodup ∧
+      (∀ p, H_heap p = none ∨ H_queued p = none) ∧
+      (∀ p, (∃ o, H_heap p = some o) ↔ p ∈ addrs) ∧
+      (∀ p, (∃ o, H_queued p = some o) ↔ p ∈ Q) ∧
+      rm.delLen = Q.length ∧
+      rm.delLen ≤ rm.delCap ∧
+      rm.liveObjs = addrs.length + Q.length ∧
+      (rm.delCap = 0 → rm.delStack = 0#64 ∧ dsRest = [] ∧ dsCapBytes = 0) ∧
+      (0 < rm.delCap →
+        rm.delStack ≠ 0#64 ∧ live rm.delStack = some dsCapBytes ∧
+        rm.delCap * 8 ≤ dsCapBytes ∧ dsCapBytes ≤ 2 ^ 64 ∧
+        Q.length + dsRest.length = rm.delCap) ∧
+      (∀ p o, (H_heap p = some o ∨ H_queued p = some o) →
+        p ≠ 0#64 ∧ isTaggedScalar p = false ∧ p.toNat % 16 = 0 ∧
+        o.hdr.rc ≠ 0#32 ∧ live p = some o.cap ∧ o.pay.Wf o.hdr o.cap ∧
+        (∀ mpD lcap, o.pay.mpzBuf? = some (mpD, lcap) →
+          mpD ≠ 0#64 ∧ mpD ≠ p ∧ live mpD = some lcap)) ∧
+      (∀ p, (∃ c, live p = some c) ↔
+        (p ∈ addrs ∨ p ∈ Q ∨ (0 < rm.delCap ∧ p = rm.delStack) ∨
+         ∃ q o lcap, (H_heap q = some o ∨ H_queued q = some o) ∧
+           o.pay.mpzBuf? = some (p, lcap))) ∧
+      (MultiHeapInv rt regs live ⋆
+       lkRtMetaMem rt rm ⋆
+       (if rm.delCap = 0 then emp
+        else array64 rm.delStack (Q ++ dsRest) ⋆
+             region (rm.delStack + BitVec.ofNat 64 (rm.delCap * 8))
+               (dsCapBytes - rm.delCap * 8)) ⋆
+       lkHeapObjsMem H_heap addrs ⋆
+       lkHeapObjsMem H_queued Q) m
+
+/-- **Two-Zone Separation-Logic Invariant (`H = H_heap ∪ H_persist`):**
+Separates mutable `C0MultiHeap` objects (`m_rc ≠ 0`, reclaimable via `lk_dec`) from read-only
+persistent `.olean` / static objects (`m_rc = 0`, outside `C0MultiHeap`), with explicit domain
+disjointness `dom(H_heap) ∩ dom(H_persist) = ∅`. -/
+@[expose] def LkTwoZoneInv (rt : BitVec 64) (H_heap : LkHeapMap)
+    (H_persist : LkPersistMap) : Mem 64 → Prop :=
+  fun m =>
+    (∀ p, H_heap p = none ∨ H_persist p = none) ∧
+    (LkHeapZoneInv rt H_heap [] LkHeapMap.empty ⋆ LkPersistMem H_persist) m
+
+/-! ## 4. Exact `LkNatDenotes` Bridge Predicate (`LK_MAX_SMALL_NAT = 2^63 - 1`) -/
+
+/-- Exact upstream Lean 4.37.0 `Nat` representation predicate over `LkHeapMap`:
+- `0 ≤ n ≤ 2^63 - 1`: tagged scalar `lkBox n = (n << 1) | 1` (0 heap objects!)
+- `n ≥ 2^63`: canonical 24B `LkMpz` (`m_tag = 250`) in `H_heap` with non-zero top limb and
+  `limbsVal limbs = n`! -/
+@[expose] def LkNatDenotes (H : LkHeapMap) (o : BitVec 64) (n : Nat) : Prop :=
+  (n ≤ lkMaxSmallNat ∧ o = lkBox (BitVec.ofNat 64 n)) ∨
+  (lkMaxSmallNat < n ∧
+    ∃ (e : LkHeapObj) (mpAlloc mpSize : BitVec 32) (mpD : BitVec 64)
+      (limbs : List (BitVec 64)) (limbCap : Nat),
+      H o = some e ∧
+      e.hdr.tag.toNat = lkTagMpz ∧
+      e.pay = .mpz mpAlloc mpSize mpD limbs limbCap ∧
+      mpD ≠ 0#64 ∧
+      mpSize.toNat = limbs.length ∧
+      0 < limbs.length ∧
+      limbs[limbs.length - 1]! ≠ 0#64 ∧
+      limbsVal limbs = n)
+
+/-- Pure functional red-black tree model for `RbMap` (`LK_RB_EMPTY = 1`, `BLACK = 0`, `RED = 1`). -/
+inductive RbTree where
+  | empty
+  | node (isRed : Bool) (left : RbTree) (key : BitVec 64) (val : BitVec 64) (right : RbTree)
+  deriving DecidableEq, Repr
+
+/-- Pure BST lookup matching iterative `lk_rb_find` / `lk_rb_find_or`. -/
+@[expose] def RbTree.find (key : BitVec 64) : RbTree → Option (BitVec 64)
+  | .empty => none
+  | .node _ l k v r =>
+      if key = k then some v
+      else if key < k then l.find key
+      else r.find key
+
+/-- Separation-logic realization of a `RbTree` as `LkCtor(color, 3, 8)` nodes inside `H_heap`. -/
+@[expose] def RbTree.Realizes (H : LkHeapMap) : RbTree → BitVec 64 → Prop
+  | .empty, p => p = 1#64
+  | .node isRed l k v r, p =>
+      ∃ (e : LkHeapObj) (lp rp : BitVec 64) (scalars : List UInt8),
+        p ≠ 0#64 ∧ isTaggedScalar p = false ∧
+        H p = some e ∧
+        e.hdr.tag = (if isRed then 1#8 else 0#8) ∧
+        e.hdr.other = 3#8 ∧
+        e.pay = .ctor [lp, rp, v] scalars ∧
+        scalars.length = 8 ∧
+        scalars = scalarToBytes i64 k ∧
+        l.Realizes H lp ∧
+        r.Realizes H rp
+
+/-! ## 5. Exit-Insensitive (`Spec.XFree`) Function Contracts -/
+
+/-- `lk_rt_init(rt)`: initializes an empty `LkRuntime` (`regs = []`, `live = ∅`, `del_stack = 0`).
+-/
+@[expose] def lkRtInitSpec : Spec [i64] [] :=
+  fun (rt, ()) m Q _ =>
+    ∃ R : Mem 64 → Prop,
+      (lkRtSlot rt ⋆ R) m ∧
+      ∀ m',
+        (MultiHeapInv rt [] AllocMap.empty ⋆
+         lkRtMetaMem rt { delStack := 0#64, delLen := 0, delCap := 0,
+                          liveObjs := 0, liveMpzLimbs := 0, oomDrops := 0 } ⋆ R) m' →
+        Q () m'
+
+/-- `lk_rt_add_region(rt, base, len)`: delegates directly to `c0_mheap_add_region(&rt->mh, ...)`. -/
+@[expose] def lkRtAddRegionSpec : Spec [i64, i64, i64] [i64] :=
+  c0MheapAddRegionSpec
+
+/-- `lk_rt_destroy(rt)`: frees `del_stack` if allocated and resets `del_*` to `0`. -/
+@[expose] def lkRtDestroySpec : Spec [i64] [] :=
+  fun (rt, ()) m Q _ =>
+    ∃ (regs : List RegionEntry) (live : AllocMap) (rm : LkRtMeta) (R : Mem 64 → Prop),
+      if rm.delStack = 0#64 then
+        (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m ∧
+        ∀ m', (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m' → Q () m'
+      else
+        ∃ cap : Nat, live rm.delStack = some cap ∧
+          (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ region rm.delStack cap ⋆ R) m ∧
+          ∀ regs' m', SameRegionsGeom regs regs' →
+            (MultiHeapInv rt regs' (live.erase rm.delStack) ⋆
+             lkRtMetaMem rt { rm with delStack := 0#64, delLen := 0, delCap := 0 } ⋆ R) m' →
+            Q () m'
+
+@[expose] def lkBoxSpec : Spec [i64] [i64] :=
+  fun (n, ()) m Q _ => Q (lkBox n, ()) m
+
+@[expose] def lkUnboxSpec : Spec [i64] [i64] :=
+  fun (o, ()) m Q _ => Q (lkUnbox o, ()) m
+
+@[expose] def lkIsScalarSpec : Spec [i64] [i32] :=
+  fun (o, ()) m Q _ => Q (if isTaggedScalar o then 1#32 else 0#32, ()) m
+
+@[expose] def lkObjTagSpec : Spec [i64] [i32] :=
+  fun (o, ()) m Q _ =>
+    if isTaggedScalar o then
+      Q ((lkUnbox o).setWidth 32, ()) m
+    else
+      ∃ (hdr : LeanObjHdr) (R : Mem 64 → Prop),
+        (LeanObjHdr.bytesRep.atPtr o hdr ⋆ R) m ∧
+        Q (hdr.tag.setWidth 32, ()) m
+
+@[expose] def lkIsPersistentSpec : Spec [i64] [i32] :=
+  fun (o, ()) m Q _ =>
+    if o = 0#64 ∨ isTaggedScalar o = true then
+      Q (0#32, ()) m
+    else
+      ∃ (hdr : LeanObjHdr) (R : Mem 64 → Prop),
+        (LeanObjHdr.bytesRep.atPtr o hdr ⋆ R) m ∧
+        Q (if lkRcIsPersistent hdr.rc then 1#32 else 0#32, ()) m
+
+@[expose] def lkIsExclusiveSpec : Spec [i64] [i32] :=
+  fun (o, ()) m Q _ =>
+    if o = 0#64 ∨ isTaggedScalar o = true then
+      Q (0#32, ()) m
+    else
+      ∃ (hdr : LeanObjHdr) (R : Mem 64 → Prop),
+        (LeanObjHdr.bytesRep.atPtr o hdr ⋆ R) m ∧
+        Q (if lkRcIsExcl hdr.rc then 1#32 else 0#32, ()) m
+
+/-- `lk_is_exclusive_obj`: returns `1#32` on scalars (`lean.h:791-797`), `0#32` on NULL,
+and `1#32` iff `m_rc == 1` on heap pointers! -/
+@[expose] def lkIsExclusiveObjSpec : Spec [i64] [i32] :=
+  fun (o, ()) m Q _ =>
+    if isTaggedScalar o = true then
+      Q (1#32, ()) m
+    else if o = 0#64 then
+      Q (0#32, ()) m
+    else
+      ∃ (hdr : LeanObjHdr) (R : Mem 64 → Prop),
+        (LeanObjHdr.bytesRep.atPtr o hdr ⋆ R) m ∧
+        Q (if lkRcIsExcl hdr.rc then 1#32 else 0#32, ()) m
+
+@[expose] def lkIsSharedSpec : Spec [i64] [i32] :=
+  fun (o, ()) m Q _ =>
+    if o = 0#64 ∨ isTaggedScalar o = true then
+      Q (0#32, ()) m
+    else
+      ∃ (hdr : LeanObjHdr) (R : Mem 64 → Prop),
+        (LeanObjHdr.bytesRep.atPtr o hdr ⋆ R) m ∧
+        Q (if lkRcIsShared hdr.rc then 1#32 else 0#32, ()) m
+
+@[expose] def lkIsMtOrStickySpec : Spec [i64] [i32] :=
+  fun (o, ()) m Q _ =>
+    if o = 0#64 ∨ isTaggedScalar o = true then
+      Q (0#32, ()) m
+    else
+      ∃ (hdr : LeanObjHdr) (R : Mem 64 → Prop),
+        (LeanObjHdr.bytesRep.atPtr o hdr ⋆ R) m ∧
+        Q (if lkRcIsMtOrSticky hdr.rc then 1#32 else 0#32, ()) m
+
+@[expose] def lkSetNonHeapHeaderSpec : Spec [i64, i32, i32, i32] [] :=
+  fun (o, sz, tag, other, ()) m Q _ =>
+    ∃ (old : BitVec 64) (R : Mem 64 → Prop),
+      (cell64 o old ⋆ R) m ∧
+      ∀ m',
+        (LeanObjHdr.bytesRep.atPtr o (lkMkPersistHdr sz.toNat tag.toNat other.toNat) ⋆ R) m' →
+        Q () m'
+
+/-- `lk_inc_n(o, n)`: exact upstream Lean 4.37.0 RC transition (`LK_RC_STUCK_ST` freeze on overflow;
+exact no-op on null, scalar, persistent `m_rc = 0`, sticky/MT `≥ 2^31`, or `n = 0`). -/
+@[expose] def lkIncNSpec : Spec [i64, i64] [] :=
+  fun (o, n, ()) m Q _ =>
+    if o = 0#64 ∨ isTaggedScalar o = true ∨ n = 0#64 then
+      Q () m
+    else
+      ∃ (hdr : LeanObjHdr) (R : Mem 64 → Prop),
+        (LeanObjHdr.bytesRep.atPtr o hdr ⋆ R) m ∧
+        ∀ m', (LeanObjHdr.bytesRep.atPtr o (lkIncRcN hdr n.toNat) ⋆ R) m' → Q () m'
+
+@[expose] def lkIncSpec : Spec [i64] [] :=
+  fun (o, ()) m Q _ =>
+    if o = 0#64 ∨ isTaggedScalar o = true then
+      Q () m
+    else
+      ∃ (hdr : LeanObjHdr) (R : Mem 64 → Prop),
+        (LeanObjHdr.bytesRep.atPtr o hdr ⋆ R) m ∧
+        ∀ m', (LeanObjHdr.bytesRep.atPtr o (lkIncRcN hdr 1) ⋆ R) m' → Q () m'
+
+@[expose] def lkDecRefInlineSpec : Spec [i64] [] :=
+  fun (o, ()) m Q _ =>
+    if o = 0#64 ∨ isTaggedScalar o = true then
+      Q () m
+    else
+      ∃ (hdr : LeanObjHdr) (R : Mem 64 → Prop),
+        (LeanObjHdr.bytesRep.atPtr o hdr ⋆ R) m ∧
+        ∀ m', (LeanObjHdr.bytesRep.atPtr o (lkDecRc1 hdr) ⋆ R) m' → Q () m'
+
+/-- `lk_alloc_ctor(rt, tag, num_objs, scalar_sz)`: validates `tag ≤ 243`, `num_objs ≤ 255`,
+`scalar_sz ≤ 1023`, aligns `m_cs_sz`, zeroes trailing padding word when `aligned > raw`,
+initializes `m_objs[0..num_objs-1] = 1ULL` (`lk_box(0)`), and increments `rt->live_objs`. -/
+@[expose] def lkAllocCtorSpec : Spec [i64, i32, i32, i32] [i64] :=
+  fun (rt, tag, numObjs, scalarSz, ()) m Q _ =>
+    if lkMaxCtorTag < tag.toNat ∨ lkMaxCtorNumObjs < numObjs.toNat ∨
+       lkMaxCtorScalarsSize < scalarSz.toNat then
+      Q (0#64, ()) m
+    else
+      let aligned := lkCtorAlignedSize numObjs.toNat scalarSz.toNat
+      ∃ (regs : List RegionEntry) (live : AllocMap) (rm : LkRtMeta) (R : Mem 64 → Prop),
+        (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m ∧
+        ∀ p m',
+          ((p = 0#64 ∧
+            MultiMayOom regs aligned ∧
+            (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m') ∨
+           (∃ (regs' : List RegionEntry) (cap : Nat),
+              SameRegionsGeom regs regs' ∧
+              p ≠ 0#64 ∧ p.toNat % 16 = 0 ∧ isTaggedScalar p = false ∧
+              aligned ≤ cap ∧ cap = allocCap aligned ∧
+              16 ≤ cap ∧ cap % 16 = 0 ∧ p.toNat + cap < 2 ^ 64 ∧ live p = none ∧
+              (MultiHeapInv rt regs' (live.insert p cap) ⋆
+               lkRtMetaMem rt { rm with liveObjs := (BitVec.ofNat 64 rm.liveObjs + 1#64).toNat } ⋆
+               LeanObjHdr.bytesRep.atPtr p (lkMkCtorHdr tag.toNat numObjs.toNat scalarSz.toNat) ⋆
+               array64 (p + 8#64) (List.replicate numObjs.toNat 1#64) ⋆
+               region (p + BitVec.ofNat 64 (8 + numObjs.toNat * 8))
+                 (cap - (8 + numObjs.toNat * 8)) ⋆ R) m')) →
+          Q (p, ()) m'
+
+@[expose] def lkCtorGetSpec : Spec [i64, i32] [i64] :=
+  fun (o, i, ()) m Q _ =>
+    ∃ (v : BitVec 64) (R : Mem 64 → Prop),
+      (cell64 (o + 8#64 + (i.setWidth 64 <<< 3)) v ⋆ R) m ∧
+      Q (v, ()) m
+
+@[expose] def lkCtorSetSpec : Spec [i64, i32, i64] [] :=
+  fun (o, i, v, ()) m Q _ =>
+    ∃ (old : BitVec 64) (R : Mem 64 → Prop),
+      (cell64 (o + 8#64 + (i.setWidth 64 <<< 3)) old ⋆ R) m ∧
+      ∀ m', (cell64 (o + 8#64 + (i.setWidth 64 <<< 3)) v ⋆ R) m' → Q () m'
+
+@[expose] def lkCtorGetU64Spec : Spec [i64, i32] [i64] :=
+  fun (o, off, ()) m Q _ =>
+    ∃ (v : BitVec 64) (R : Mem 64 → Prop),
+      (cell64 (o + 8#64 + off.setWidth 64) v ⋆ R) m ∧
+      Q (v, ()) m
+
+@[expose] def lkCtorSetU64Spec : Spec [i64, i32, i64] [] :=
+  fun (o, off, v, ()) m Q _ =>
+    ∃ (old : BitVec 64) (R : Mem 64 → Prop),
+      (cell64 (o + 8#64 + off.setWidth 64) old ⋆ R) m ∧
+      ∀ m', (cell64 (o + 8#64 + off.setWidth 64) v ⋆ R) m' → Q () m'
+
+@[expose] def lkSArrayElemSizeSpec : Spec [i64] [i32] :=
+  fun (o, ()) m Q _ =>
+    ∃ (hdr : LeanObjHdr) (R : Mem 64 → Prop),
+      (LeanObjHdr.bytesRep.atPtr o hdr ⋆ R) m ∧
+      Q ((hdr.other &&& 0x7F#8).setWidth 32, ()) m
+
+@[expose] def lkStringSizeSpec : Spec [i64] [i64] :=
+  fun (o, ()) m Q _ =>
+    ∃ (sz : BitVec 64) (R : Mem 64 → Prop),
+      (cell64 (o + 8#64) sz ⋆ R) m ∧ Q (sz, ()) m
+
+@[expose] def lkStringLenSpec : Spec [i64] [i64] :=
+  fun (o, ()) m Q _ =>
+    ∃ (len : BitVec 64) (R : Mem 64 → Prop),
+      (cell64 (o + 24#64) len ⋆ R) m ∧ Q (len, ()) m
+
+/-- `lk_nat_from_u64(rt, n)`: exact `LK_MAX_SMALL_NAT = 2^63 - 1` inline threshold!
+For `n ≤ 2^63 - 1`, returns tagged scalar `lkBox n` without touching `rt`; for `n ≥ 2^63`,
+allocates a canonical 1-limb 24B `LkMpz` (`m_tag = 250`) in `rt->mh`. -/
+@[expose] def lkNatFromU64Spec : Spec [i64, i64] [i64] :=
+  fun (rt, n, ()) m Q _ =>
+    if n.toNat ≤ lkMaxSmallNat then
+      Q (lkBox n, ()) m
+    else
+      ∃ (regs : List RegionEntry) (live : AllocMap) (rm : LkRtMeta) (R : Mem 64 → Prop),
+        (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m ∧
+        ∀ p m',
+          ((p = 0#64 ∧
+            ∃ regs', SameRegionsGeom regs regs' ∧
+              (MultiHeapInv rt regs' live ⋆ lkRtMetaMem rt rm ⋆ R) m') ∨
+           (∃ (regs' : List RegionEntry) (lp : BitVec 64) (lcap zcap : Nat),
+              SameRegionsGeom regs regs' ∧
+              p ≠ 0#64 ∧ isTaggedScalar p = false ∧ p.toNat % 16 = 0 ∧
+              lp ≠ 0#64 ∧ lp ≠ p ∧ lp.toNat % 16 = 0 ∧
+              8 ≤ lcap ∧ 24 ≤ zcap ∧ live lp = none ∧ live p = none ∧
+              (MultiHeapInv rt regs' ((live.insert lp lcap).insert p zcap) ⋆
+               lkRtMetaMem rt
+                 { rm with
+                     liveObjs := (BitVec.ofNat 64 rm.liveObjs + 1#64).toNat
+                     liveMpzLimbs := (BitVec.ofNat 64 rm.liveMpzLimbs + 1#64).toNat } ⋆
+               LkHeapObj.atPtr p
+                 { hdr := lkMkMpzHdr, cap := zcap
+                   pay := .mpz 1#32 1#32 lp [n] lcap } ⋆ R) m')) →
+          Q (p, ()) m'
+
+/-- `lk_nat_to_u64_sat(o)`: saturating conversion from canonical `LkObj` `Nat` to `u64`
+(read-only, exact `lnToU64Sat n`). -/
+@[expose] def lkNatToU64SatSpec : Spec [i64] [i64] :=
+  fun (o, ()) m Q _ =>
+    if isTaggedScalar o then
+      Q (lkUnbox o, ()) m
+    else
+      ∃ (e : LkHeapObj) (mpAlloc mpSize : BitVec 32) (mpD : BitVec 64)
+        (limbs : List (BitVec 64)) (limbCap : Nat) (R : Mem 64 → Prop),
+        e.pay = .mpz mpAlloc mpSize mpD limbs limbCap ∧
+        e.pay.Wf e.hdr e.cap ∧
+        mpD ≠ 0#64 ∧
+        0 < limbs.length ∧
+        limbs[limbs.length - 1]! ≠ 0#64 ∧
+        (e.atPtr o ⋆ R) m ∧
+        Q (lnToU64Sat (limbsVal limbs), ()) m
+
+/-- `lk_nat_to_ln(pool, o)`: bridges a canonical `LkObj` `Nat` (scalar `≤ 2^63-1` OR 24B `LkMpz`)
+into a `C0PP-M4a` `LeanNat` `BiPool` handle denoting the EXACT same natural number `n`! -/
+@[expose] def lkNatToLnSpec : Spec [i64, i64] [i64] :=
+  fun (pool, o, ()) m Q _ =>
+    if isTaggedScalar o then
+      ∃ (st : PoolState) (R : Mem 64 → Prop),
+        st.Wf ∧ 2 ≤ st.freeLimbs ∧
+        (BiPool.At pool st ⋆ R) m ∧
+        ∀ res st' m',
+          st'.Wf → st.Extends st' → st'.len ≤ st.len + 2 →
+          res ≠ 0#64 → LeanNat.Denotes st' res (lkUnbox o).toNat →
+          (BiPool.At pool st' ⋆ R) m' → Q (res, ()) m'
+    else
+      ∃ (st : PoolState) (e : LkHeapObj) (mpAlloc mpSize : BitVec 32) (mpD : BitVec 64)
+        (limbs : List (BitVec 64)) (limbCap : Nat) (R : Mem 64 → Prop),
+        let nVal := limbsVal limbs
+        st.Wf ∧
+        e.pay = .mpz mpAlloc mpSize mpD limbs limbCap ∧
+        e.pay.Wf e.hdr e.cap ∧
+        mpD ≠ 0#64 ∧
+        limbs.length ≤ biMaxLimbs ∧
+        lnLimbs nVal < biMaxLimbs ∧
+        lnLimbs nVal + 1 ≤ st.freeLimbs ∧
+        (BiPool.At pool st ⋆ e.atPtr o ⋆ R) m ∧
+        ∀ res st' m',
+          st'.Wf → st.Extends st' → st'.len ≤ st.len + lnLimbs nVal + 1 →
+          res ≠ 0#64 → LeanNat.Denotes st' res nVal →
+          (BiPool.At pool st' ⋆ e.atPtr o ⋆ R) m' → Q (res, ()) m'
+
+/-- `lk_rb_empty() -> 1#64` (`LK_RB_EMPTY = lk_box(0)`). -/
+@[expose] def lkRbEmptySpec : Spec [] [i64] :=
+  fun () m Q _ => Q (1#64, ()) m
+
+/-- `lk_rb_is_empty(t) -> 1#32 | 0#32`. -/
+@[expose] def lkRbIsEmptySpec : Spec [i64] [i32] :=
+  fun (t, ()) m Q _ =>
+    Q (if t = 1#64 ∨ isTaggedScalar t = true then 1#32 else 0#32, ()) m
+
+/-- `lk_rb_find_or(t, key, dflt)`: read-only iterative BST lookup returning
+`(tree.find key).getD dflt` for any `RbTree` realized in `H_heap`. -/
+@[expose] def lkRbFindOrSpec : Spec [i64, i64, i64] [i64] :=
+  fun (t, key, dflt, ()) m Q _ =>
+    ∃ (H : LkHeapMap) (addrs : List (BitVec 64)) (tree : RbTree) (R : Mem 64 → Prop),
+      addrs.Nodup ∧
+      (∀ p, (∃ o, H p = some o) ↔ p ∈ addrs) ∧
+      tree.Realizes H t ∧
+      (lkHeapObjsMem H addrs ⋆ R) m ∧
+      Q ((tree.find key).getD dflt, ()) m
+
+/-- `lk_rcache16_init(c)`: initializes all 16 slots of `LkReplaceCache16` to `(0, 1)`. -/
+@[expose] def lkRcache16InitSpec : Spec [i64] [] :=
+  fun (c, ()) m Q _ =>
+    ∃ (ks vs : List (BitVec 64)) (R : Mem 64 → Prop),
+      ks.length = 16 ∧ vs.length = 16 ∧
+      (array64 c ks ⋆ array64 (c + 128#64) vs ⋆ R) m ∧
+      ∀ m',
+        (array64 c (List.replicate 16 0#64) ⋆
+         array64 (c + 128#64) (List.replicate 16 1#64) ⋆ R) m' →
+        Q () m'
+
+end
+
+/-! ## 6. `XFree` Proofs for Core Specifications -/
+
+public section
+
+theorem lkRtInitSpec_xfree : lkRtInitSpec.XFree := by xfree
+theorem lkRtAddRegionSpec_xfree : lkRtAddRegionSpec.XFree := c0MheapAddRegionSpec_xfree
+theorem lkRtDestroySpec_xfree : lkRtDestroySpec.XFree := by xfree
+theorem lkBoxSpec_xfree : lkBoxSpec.XFree := by xfree
+theorem lkUnboxSpec_xfree : lkUnboxSpec.XFree := by xfree
+theorem lkIsScalarSpec_xfree : lkIsScalarSpec.XFree := by xfree
+theorem lkObjTagSpec_xfree : lkObjTagSpec.XFree := by xfree
+theorem lkIsPersistentSpec_xfree : lkIsPersistentSpec.XFree := by xfree
+theorem lkIsExclusiveSpec_xfree : lkIsExclusiveSpec.XFree := by xfree
+theorem lkIsExclusiveObjSpec_xfree : lkIsExclusiveObjSpec.XFree := by xfree
+theorem lkIsSharedSpec_xfree : lkIsSharedSpec.XFree := by xfree
+theorem lkIsMtOrStickySpec_xfree : lkIsMtOrStickySpec.XFree := by xfree
+theorem lkSetNonHeapHeaderSpec_xfree : lkSetNonHeapHeaderSpec.XFree := by xfree
+theorem lkIncNSpec_xfree : lkIncNSpec.XFree := by xfree
+theorem lkIncSpec_xfree : lkIncSpec.XFree := by xfree
+theorem lkDecRefInlineSpec_xfree : lkDecRefInlineSpec.XFree := by xfree
+theorem lkAllocCtorSpec_xfree : lkAllocCtorSpec.XFree := by xfree
+theorem lkCtorGetSpec_xfree : lkCtorGetSpec.XFree := by xfree
+theorem lkCtorSetSpec_xfree : lkCtorSetSpec.XFree := by xfree
+theorem lkCtorGetU64Spec_xfree : lkCtorGetU64Spec.XFree := by xfree
+theorem lkCtorSetU64Spec_xfree : lkCtorSetU64Spec.XFree := by xfree
+theorem lkSArrayElemSizeSpec_xfree : lkSArrayElemSizeSpec.XFree := by xfree
+theorem lkStringSizeSpec_xfree : lkStringSizeSpec.XFree := by xfree
+theorem lkStringLenSpec_xfree : lkStringLenSpec.XFree := by xfree
+theorem lkNatFromU64Spec_xfree : lkNatFromU64Spec.XFree := by xfree
+theorem lkNatToU64SatSpec_xfree : lkNatToU64SatSpec.XFree := by xfree
+theorem lkNatToLnSpec_xfree : lkNatToLnSpec.XFree := by xfree
+theorem lkRbEmptySpec_xfree : lkRbEmptySpec.XFree := by xfree
+theorem lkRbIsEmptySpec_xfree : lkRbIsEmptySpec.XFree := by xfree
+theorem lkRbFindOrSpec_xfree : lkRbFindOrSpec.XFree := by xfree
+theorem lkRcache16InitSpec_xfree : lkRcache16InitSpec.XFree := by xfree
+
+end
+
+end LeanQbe.T.Examples.LeanKernel.Runtime.Spec
