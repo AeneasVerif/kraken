@@ -1171,14 +1171,17 @@ u32 bad(span<UniquePtr<u32>> sp) {
 }
 ") "same expression"
 
--- [P0-4] `optional<T>`, `expected<T, E>`, `std::min`/`max`/`clamp` on `<=8B` move-only REJECTED!
+-- [P0-4] `optional<T>`, `expected<T, E>`, `std::min`/`max`/`clamp` on non-regHandle move-only
+-- REJECTED! (8B `.regHandle` RAII `optional<T>`/`expected<T, E>` is supported by `C0PP-M4c`;
+-- 16B `.sroa` move-only RAII remains strictly rejected.)
 #guard errHas (compileCpp0ToC0 "
 class RH {
   u32 * p;
+  u64 tag;
 public:
-  RH(u32 * x) : p(x) {}
+  RH(u32 * x) : p(x), tag(0ULL) {}
   RH(const RH &) = delete;
-  RH(RH && o) : p(o.p) { o.p = nullptr; }
+  RH(RH && o) : p(o.p), tag(o.tag) { o.p = nullptr; }
   ~RH() { if (p) *p += 1u; }
 };
 void bad(u32 * p) {
@@ -1190,10 +1193,11 @@ void bad(u32 * p) {
 #guard errHas (compileCpp0ToC0 "
 class RH {
   u32 * p;
+  u64 tag;
 public:
-  RH(u32 * x) : p(x) {}
+  RH(u32 * x) : p(x), tag(0ULL) {}
   RH(const RH &) = delete;
-  RH(RH && o) : p(o.p) { o.p = nullptr; }
+  RH(RH && o) : p(o.p), tag(o.tag) { o.p = nullptr; }
   ~RH() { if (p) *p += 1u; }
 };
 void bad(u32 * p) {

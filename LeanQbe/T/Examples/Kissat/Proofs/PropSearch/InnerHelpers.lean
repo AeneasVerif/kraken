@@ -68,15 +68,15 @@ open scoped LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 
 /-! ## 1. C0 Combinators, Mode Configuration & Static Context -/
 
-public abbrev cLet {rs as bs : List Ty} (c : OpCode as bs)
+public noncomputable abbrev cLet {rs as bs : List Ty} (c : OpCode as bs)
     (args : Tup (Arg Val) as) (k : Tup Val bs → Expr Val Cont rs) : Expr Val Cont rs :=
   Expr.let_ { sig := as, code := c, args := args } k
 
-public abbrev cLd {rs : List Ty} (t : Ty) (a : Arg Val i64)
+public noncomputable abbrev cLd {rs : List Ty} (t : Ty) (a : Arg Val i64)
     (k : Val t → Expr Val Cont rs) : Expr Val Cont rs :=
   Expr.load t a k
 
-public abbrev cSt {rs : List Ty} (t : Ty) (v : Arg Val t) (a : Arg Val i64)
+public noncomputable abbrev cSt {rs : List Ty} (t : Ty) (v : Arg Val t) (a : Arg Val i64)
     (k : Expr Val Cont rs) : Expr Val Cont rs :=
   Expr.store (t := t) v a k
 
@@ -177,7 +177,7 @@ public theorem PropStaticCtx.valid_congr {mode : PropSearchMode} {ctx : PropStat
 
 /-! ## 2. Signed Byte, BitVec & Array-Set Helpers -/
 
-public theorem bv8_toInt_signExtend32 (v : BitVec 8) :
+private theorem bv8_toInt_signExtend32 (v : BitVec 8) :
     (BitVec.signExtend 32 v).toInt = v.toInt := by
   rw [BitVec.toInt_signExtend]
   have h1 : -128 ≤ v.toInt := v.le_toInt
@@ -223,25 +223,14 @@ public theorem bv8_domain_unassigned_of_ne {v : BitVec 8}
     v = 0#8 := by
   rcases hdom with rfl | rfl | rfl <;> simp_all
 
-public theorem bv8_trunc_one : BitVec.truncate 8 1#32 = 1#8 := rfl
-public theorem bv8_trunc_neg_one : BitVec.truncate 8 (-1#32) = 0xFF#8 := rfl
-
-public theorem bv32_xor1_eq_xor1_toNat (x : BitVec 32) :
+private theorem bv32_xor1_eq_xor1_toNat (x : BitVec 32) :
     (x ^^^ 1#32).toNat = x.toNat ^^^ 1 := by
   simp [BitVec.toNat_xor]
 
-public theorem bv32_not_one_eq : ~~~1#32 = 0xFFFFFFFE#32 := by decide
-
-public theorem bv64_trunc32_of_lt {x : BitVec 64} (h : x.toNat < 2 ^ 32) :
+private theorem bv64_trunc32_of_lt {x : BitVec 64} (h : x.toNat < 2 ^ 32) :
     BitVec.truncate 32 x = BitVec.ofNat 32 x.toNat := by
   apply BitVec.eq_of_toNat_eq
   simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
-
-public theorem bv64_add_mul4_eq {base idx : BitVec 64} :
-    base + idx * 4#64 = base + BitVec.ofNat 64 (idx.toNat * 4) := rfl
-
-public theorem bv64_idx_add_toNat {a b : BitVec 64} (h : a.toNat + b.toNat < 2 ^ 64) :
-    (a + b).toNat = a.toNat + b.toNat := bv64_add_toNat h
 
 public theorem bv64_add_u32_toNat {a : BitVec 64} {b : BitVec 32}
     (h : a.toNat + b.toNat < 2 ^ 64) :
@@ -252,13 +241,10 @@ public theorem bv64_mul4_toNat {a : BitVec 64} (h : 4 * a.toNat < 2 ^ 64) :
     (a * 4#64).toNat = 4 * a.toNat := by
   rw [BitVec.toNat_mul, show (4#64).toNat = 4 from rfl, Nat.mod_eq_of_lt (by omega), Nat.mul_comm]
 
-public theorem list_set_length_eq {α : Type _} (xs : List α) (i : Nat) (v : α) :
-    (xs.set i v).length = xs.length := List.length_set
-
 /-! ## 3. Phase Store Sub-Expression & WP (`phaseStoreWrap`) -/
 
 /-- Phase assignment block jumping to `jCont` after optionally storing `±1` into `phases[v]`. -/
-@[expose] public def phaseStoreBlock (phasesPtr v64 : BitVec 64) (lit : BitVec 32)
+@[expose] public noncomputable def phaseStoreBlock (phasesPtr v64 : BitVec 64) (lit : BitVec 32)
     (jCont : Cont []) : Expr Val Cont [i64] :=
   cLet (OpCode.and i32) (Arg.var lit, Arg.imm 1, ()) fun p =>
   cLet (OpCode.cmp CmpOp.ne i32 Ty.bool) (Arg.var p.fst, Arg.imm 0, ()) fun c =>
@@ -273,7 +259,8 @@ public theorem list_set_length_eq {α : Type _} (xs : List α) (i : Nat) (v : α
 
 /-- Exact `group` wrapper matching C0's `if (rec_ph) { phases[v] = ...; } kRest` (when
 `dynProb = true`) or unconditional `phases[v] = ...; kRest` (when `dynProb = false`). -/
-@[expose] public def phaseStoreWrap (dynProb : Bool) (rec_ph : Bool) (phasesPtr v64 : BitVec 64)
+@[expose] public noncomputable def phaseStoreWrap (dynProb : Bool) (rec_ph : Bool) (phasesPtr v64
+    : BitVec 64)
     (lit : BitVec 32) (kRest : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.group (sig := [[]])
     (fun _ => Blocks.cons (fun _ => kRest) Blocks.nil)
@@ -287,7 +274,7 @@ public theorem list_set_length_eq {α : Type _} (xs : List α) (i : Nat) (v : α
       else
         phaseStoreBlock phasesPtr v64 lit Js.fst)
 
-public theorem phaseStoreBlock_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+private theorem phaseStoreBlock_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     {phasesPtr v64 : BitVec 64} {lit : BitVec 32} {jCont : Cont []}
     {phases : List (BitVec 8)} {R : Mem 64 → Prop}
     (hv_lt : v64.toNat < phases.length)
@@ -301,7 +288,7 @@ public theorem phaseStoreBlock_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : M
     · ftactic => exact hk _ (by assumption) _ (by assumption)
     · ftactic => exact hk _ (by assumption) _ (by assumption)
 
-public theorem phaseStoreWrap_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+private theorem phaseStoreWrap_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     {dynProb rec_ph : Bool} {phasesPtr v64 : BitVec 64} {lit : BitVec 32}
     {phases : List (BitVec 8)} {R : Mem 64 → Prop} {kRest : Expr Val Cont [i64]}
     (hv_lt : v64.toNat < phases.length)
@@ -340,7 +327,7 @@ public theorem phaseStoreWrap_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Me
 
 /-- Exact binary hyper-binary reason selection block matching `J_387` + `J_396`
 (`lines 959-1005`). -/
-@[expose] public def binRsnInner (rsnPtr : BitVec 64) (bigbig : Bool)
+@[expose] public noncomputable def binRsnInner (rsnPtr : BitVec 64) (bigbig : Bool)
     (notLit32 notRsnWord : BitVec 32) (v64 : BitVec 64)
     (kReason : BitVec 32 → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   cLet (OpCode.or i32) (Arg.imm 2147483648, Arg.var notLit32, ()) fun pFallback =>
@@ -374,7 +361,7 @@ where
   __unused := notRsnWord
 
 /-- Computes `level0` vs non-zero `reason`/`deactivate_variable`/`unfl` update (`J_367`/`J_554`). -/
-@[expose] public def assignRsnGroup (isBin : Bool) (hp rsnPtr : BitVec 64)
+@[expose] public noncomputable def assignRsnGroup (isBin : Bool) (hp rsnPtr : BitVec 64)
     (bigbig : Bool) (notLit32 cr32 assignLvl : BitVec 32) (v64 unfl : BitVec 64)
     (kAfter : BitVec 64 → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.group (sig := [[i64]])
@@ -402,7 +389,7 @@ where
 /-- Complete unit-literal assignment sequence matching `lines 889-930` (bin) and `1339-1379`
 (large) verbatim! Takes `lit`, `assignLvl`, `(tend, unass, unfl)` and passes `(unass - 1,
 tend + 1, unfl')` to `kJump`. -/
-@[expose] public def assignCoreExpr (dynProb isBin : Bool) (ctx : PropStaticCtx)
+@[expose] public noncomputable def assignCoreExpr (dynProb isBin : Bool) (ctx : PropStaticCtx)
     (lit notLit32 cr32 assignLvl : BitVec 32) (tend unass unfl : BitVec 64)
     (kJump : BitVec 64 → BitVec 64 → BitVec 64 → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   cLet (OpCode.lshr i32) (Arg.var lit, Arg.imm 1, ()) fun v32 =>
@@ -434,7 +421,7 @@ tend + 1, unfl')` to `kJump`. -/
          (cLet (OpCode.add i64) (Arg.var tend, Arg.imm 1, ()) fun tend1 =>
           kJump unass1.fst tend1.fst unfl'))))))
 
-public theorem binRsnInner_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+private theorem binRsnInner_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     {rsnPtr : BitVec 64} {bigbig : Bool} {notLit32 unusedCr : BitVec 32} {v64 : BitVec 64}
     {rsn : List (BitVec 32)} {R : Mem 64 → Prop}
     {kReason : BitVec 32 → Expr Val Cont [i64]}
@@ -550,7 +537,7 @@ public theorem PropDeactHdrPres.toPropSearchHdrPres {h h' : FullHdr}
     (hd : PropDeactHdrPres h h') : PropSearchHdrPres h h' := by
   refine ⟨?_⟩; rw [hd.exact_eq]; cases h; rfl
 
-public theorem assignRsnGroup_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+private theorem assignRsnGroup_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     {isBin : Bool} {hp rsnPtr : BitVec 64} {bigbig : Bool}
     {notLit32 cr32 assignLvl : BitVec 32} {v64 unfl : BitVec 64}
     {hMem : FullHdr} {vals : List (BitVec 8)}
@@ -685,6 +672,26 @@ private theorem coreWitnessInv_congr_noncore {F0 : CNF Nat} {F_cur : List (List 
     reason_lit_mem := htrl ▸ hrsn ▸ har ▸ hw.reason_lit_mem
     srch_ok := har ▸ hw.srch_ok }
 
+private def AssignPreTail (ctx : PropStaticCtx) (hMem h : FullHdr) (vs : ArrVals)
+    (assignSub : List ArrayFieldTag) (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  Eq (hMem.At ctx.hp) ⋆ array (t := i32) hMem.flags vs.flags ⋆
+    array (t := i32) ctx.rsnPtr vs.reason ⋆ array (t := i32) ctx.trailPtr vs.trail ⋆
+    array (t := i32) ctx.tposPtr vs.trail_pos ⋆ array (t := i32) hMem.q_prev vs.q_prev ⋆
+    array (t := i32) hMem.q_next vs.q_next ⋆ array (t := i32) hMem.q_stamp vs.q_stamp ⋆
+    array (t := i32) hMem.heap vs.heap ⋆ array (t := i32) hMem.pos vs.pos ⋆
+    array (t := i64) hMem.score vs.score ⋆
+    ArrSet h (propSearchArrs.filter (· ∉ assignSub)) vs ⋆ R
+
+private def AssignPostTail (ctx : PropStaticCtx) (hMem' h : FullHdr) (vs : ArrVals)
+    (vals1 phases' : List (BitVec 8)) (assignLvl rsnWord : BitVec 32)
+    (v64 : Nat) (fl' qp' qn' hpArr' ps' : List (BitVec 32))
+    (assignSub : List ArrayFieldTag) (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  array (t := i32) ctx.rsnPtr (vs.reason.set v64 rsnWord) ⋆
+    deactivateMem ctx.hp hMem' vals1 fl' qp' qn' vs.q_stamp hpArr' ps' vs.score ⋆
+    array (t := i32) ctx.lvlPtr (vs.level.set v64 assignLvl) ⋆
+    array (t := i8) ctx.phasesPtr phases' ⋆
+    ArrSet h (propSearchArrs.filter (· ∉ assignSub)) vs ⋆ R
+
 public theorem assignCoreExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     {dynProb isBin : Bool} {mode : PropSearchMode} {ctx : PropStaticCtx}
     {lit notLit32 cr32 assignLvl : BitVec 32} {tend unass unfl : BitVec 64}
@@ -794,10 +801,17 @@ public theorem assignCoreExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Me
   rw [← hvals_ptr, ← hlvl_ptr, ← hrsn_ptr, ← htr_ptr, ← htp_ptr, ← hph_ptr,
     ← hm_ptrs.2.1, ← hm_ptrs.2.2.1, ← hm_ptrs.2.2.2.1, ← hm_ptrs.2.2.2.2.1,
     ← hm_ptrs.2.2.2.2.2.1, ← hm_ptrs.2.2.2.2.2.2.1, ← hm_ptrs.2.2.2.2.2.2.2] at hm
+  have hm_pre : (array (t := i8) ctx.valsPtr vs.values ⋆
+      array (t := i8) ctx.phasesPtr vs.phases ⋆
+      array (t := i32) ctx.lvlPtr vs.level ⋆
+      AssignPreTail ctx hMem h vs assignSub R) m := by
+    unfold AssignPreTail; framecalc using hm
+  clear hm
   dsimp only [assignCoreExpr, cLet, cSt]
   sym =>
     fsteps_nogrp
     · ftactic =>
+        clear hm_pre
         refine phaseStoreWrap_wp (phases := vs.phases)
           (by change ((lit >>> 1#32).setWidth 64).toNat < vs.phases.length
               rw [hv64_eq, hph_len]; exact hv_lt)
@@ -805,6 +819,9 @@ public theorem assignCoreExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Me
         sym =>
           fsteps_nogrp
           · ftactic =>
+              clear hm1
+              rename_i hm1_lvl
+              unfold AssignPreTail at hm1_lvl
               let vals1 := (vs.values.set lit.toNat 1#8).set (lit ^^^ 1#32).toNat 0xFF#8
               have hvals1_len : 2 * hMem.cur_vars.toNat ≤ vals1.length := by
                 dsimp only [vals1]
@@ -831,23 +848,32 @@ public theorem assignCoreExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Me
                   array (t := i8) ctx.phasesPtr phases' ⋆
                   ArrSet h (propSearchArrs.filter (· ∉ assignSub)) vs ⋆ R))
                 (by unfold deactivateMem; simp only [array64_eq_array]
-                    rw [hm_ptrs.1, ← hvals_ptr]; framecalc)
+                    rw [hm_ptrs.1, ← hvals_ptr]; framecalc using hm1_lvl)
                 fun hMem' fl' qp' qn' hpArr' ps' hMemPres hfl' hqp' hqn' hhp' hps' m2 hm2 => ?_
+              clear hm1_lvl
               have hv64_tp_lt : ((lit >>> 1#32).setWidth 64).toNat < vs.trail_pos.length := by
                 rw [hv64_eq, htp_len]; exact hv_lt
               have htend_tr_lt : tend.toNat < vs.trail.length := by
                 rw [htend_eq, htr_len]; exact hte_max
-              unfold deactivateMem at hm2
-              simp only [array64_eq_array] at hm2
+              let nr := vs.reason[notLit32.toNat / 2]?.getD 0xFFFFFFFF#32
+              let binRsn :=
+                if ctx.bigbig ∧ nr ≠ 0xFFFFFFFF#32 ∧ (nr &&& pwBinFlag) ≠ 0#32
+                then nr else notLit32 ||| pwBinFlag
+              let rsnWord :=
+                if assignLvl = 0#32 then 0xFFFFFFFF#32 else if isBin then binRsn else cr32
+              have hm2_post : (array (t := i32) ctx.tposPtr vs.trail_pos ⋆
+                  array (t := i32) ctx.trailPtr vs.trail ⋆
+                  AssignPostTail ctx hMem' h vs vals1 phases' assignLvl rsnWord
+                    ((lit >>> 1#32).setWidth 64).toNat fl' qp' qn' hpArr' ps' assignSub R) m2 := by
+                unfold AssignPostTail; framecalc using hm2
+              clear hm2
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                      let nr := vs.reason[notLit32.toNat / 2]?.getD 0xFFFFFFFF#32
-                      let binRsn :=
-                        if ctx.bigbig ∧ nr ≠ 0xFFFFFFFF#32 ∧ (nr &&& pwBinFlag) ≠ 0#32
-                        then nr else notLit32 ||| pwBinFlag
-                      let rsnWord :=
-                        if assignLvl = 0#32 then 0xFFFFFFFF#32 else if isBin then binRsn else cr32
+                      clear hm2_post
+                      rename_i hm_end
+                      unfold AssignPostTail deactivateMem at hm_end
+                      simp only [array64_eq_array] at hm_end
                       let unfl' := if assignLvl = 0#32 then unfl + 1#64 else unfl
                       have hfl'_len : fl'.length = h.max_vars.toNat := hfl'.trans hflg_len
                       have hqp'_len : qp'.length = h.max_vars.toNat := hqp'.trans hqp_len
@@ -1005,467 +1031,9 @@ public theorem assignCoreExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Me
                         dsimp only [vs']; rw [htend_eq]
                       have hmv_eq : hMem'.values = ctx.valsPtr :=
                         (hmp_ptrs.1.trans hm_ptrs.1).trans hvals_ptr.symm
-                      rw [hmv_eq] at hm2
+                      rw [hmv_eq] at hm_end
                       rw [hlt_eq, hlvl_eq, hrsn_eq, htr_eq, htp_eq]
-                      framecalc
-
-/-! ## 5. Max-Level Scan Loop (`maxLvlExpr`) -/
-
-/-- Exact `J_585` loop body computing max level among `ar[cbase..cbase+csz) \ {other}`
-when `nl_lvl < cur_lvl`, passing `alvl` into `J_537` (`kAlvl`). -/
-@[expose] public def maxLvlExpr (arenaPtr lvlPtr : BitVec 64)
-    (nl_lvl cur_lvl other cr32 csz32 : BitVec 32)
-    (kAlvl : BitVec 32 → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
-  Expr.group (sig := [[i32]])
-    (fun _ => Blocks.cons (fun b => kAlvl b.fst) Blocks.nil)
-    (fun Js =>
-      cLet (OpCode.cmp CmpOp.ult i32 Ty.bool) (Arg.var nl_lvl, Arg.var cur_lvl, ()) fun c =>
-      Expr.jnz (Arg.var c.fst)
-        (cLet (OpCode.zext 32 64) (Arg.var cr32, ()) fun cr64 =>
-         cLet (OpCode.add i64) (Arg.var cr64.fst, Arg.imm 3, ()) fun cbase =>
-         cLet (OpCode.zext 32 64) (Arg.var csz32, ()) fun csz64 =>
-         Expr.group (sig := [[i32, i64]])
-           (fun Jlp => Blocks.cons (fun b =>
-             cLet (OpCode.cmp CmpOp.ult i64 Ty.bool)
-               (Arg.var b.snd.fst, Arg.var csz64.fst, ()) fun cond =>
-             Expr.jnz (Arg.var cond.fst)
-               (cLet (OpCode.add i64) (Arg.var cbase.fst, Arg.var b.snd.fst, ()) fun idx =>
-                cLet (OpCode.mul i64) (Arg.var idx.fst, Arg.imm 4, ()) fun off =>
-                cLet (OpCode.add i64) (Arg.var arenaPtr, Arg.var off.fst, ()) fun addr =>
-                cLd i32 (Arg.var addr.fst) fun litk =>
-                Expr.group (sig := [[i32]])
-                  (fun _ => Blocks.cons (fun bmax =>
-                    cLet (OpCode.add i64) (Arg.var b.snd.fst, Arg.imm 1, ()) fun bi1 =>
-                    Expr.jump Jlp.fst (Arg.var bmax.fst, Arg.var bi1.fst, ())) Blocks.nil)
-                  (fun Jmax =>
-                    cLet (OpCode.cmp CmpOp.ne i32 Ty.bool)
-                      (Arg.var litk, Arg.var other, ()) fun cne =>
-                    Expr.jnz (Arg.var cne.fst)
-                      (cLet (OpCode.lshr i32) (Arg.var litk, Arg.imm 1, ()) fun v =>
-                       cLet (OpCode.zext 32 64) (Arg.var v.fst, ()) fun v64 =>
-                       cLet (OpCode.mul i64) (Arg.var v64.fst, Arg.imm 4, ()) fun loff =>
-                       cLet (OpCode.add i64) (Arg.var lvlPtr, Arg.var loff.fst, ()) fun laddr =>
-                       cLd i32 (Arg.var laddr.fst) fun klvl =>
-                       Expr.group (sig := [[i32]])
-                         (fun _ => Blocks.cons (fun bres =>
-                           Expr.jump Jmax.fst (Arg.var bres.fst, ())) Blocks.nil)
-                         (fun Jugt =>
-                           cLet (OpCode.cmp CmpOp.ugt i32 Ty.bool)
-                             (Arg.var klvl, Arg.var b.fst, ()) fun cgt =>
-                           Expr.jnz (Arg.var cgt.fst)
-                             (Expr.jump Jugt.fst (Arg.var klvl, ()))
-                             (Expr.jump Jugt.fst (Arg.var b.fst, ()))))
-                      (Expr.jump Jmax.fst (Arg.var b.fst, ()))))
-               (Expr.jump Js.fst (Arg.var b.fst, ()))) Blocks.nil)
-           (fun Jlp => Expr.jump Jlp.fst (Arg.imm 0, Arg.imm 0, ())))
-        (Expr.jump Js.fst (Arg.var nl_lvl, ())))
-
-public theorem maxLvlExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
-    {arenaPtr lvlPtr : BitVec 64} {nl_lvl cur_lvl other cr32 csz32 : BitVec 32}
-    {ar level : List (BitVec 32)} {R : Mem 64 → Prop}
-    {kAlvl : BitVec 32 → Expr Val Cont [i64]}
-    (hnl_le : nl_lvl.toNat ≤ cur_lvl.toNat)
-    (hcsz_bd : cr32.toNat + 3 + csz32.toNat ≤ ar.length)
-    (hlits_bd : ∀ k < csz32.toNat,
-      (ar[cr32.toNat + 3 + k]?.getD 0#32).toNat / 2 < level.length)
-    (hlits_le : ∀ k < csz32.toNat,
-      let lk := ar[cr32.toNat + 3 + k]?.getD 0#32
-      lk ≠ other → (level[lk.toNat / 2]?.getD 0#32).toNat ≤ cur_lvl.toNat)
-    (hnl_large : ¬ nl_lvl.toNat < cur_lvl.toNat →
-      ∀ k < csz32.toNat,
-        let lk := ar[cr32.toNat + 3 + k]?.getD 0#32
-        lk ≠ other → (level[lk.toNat / 2]?.getD 0#32).toNat ≤ nl_lvl.toNat)
-    (hm : (array (t := i32) arenaPtr ar ⋆ array (t := i32) lvlPtr level ⋆ R) m)
-    (hk : ∀ alvl : BitVec 32,
-      alvl.toNat ≤ cur_lvl.toNat →
-      (∀ k < csz32.toNat,
-        let lk := ar[cr32.toNat + 3 + k]?.getD 0#32
-        lk ≠ other → (level[lk.toNat / 2]?.getD 0#32).toNat ≤ alvl.toNat) →
-      wp Γ Q X (kAlvl alvl) m) :
-    wp Γ Q X (maxLvlExpr arenaPtr lvlPtr nl_lvl cur_lvl other cr32 csz32 kAlvl) m := by
-  dsimp only [maxLvlExpr]
-  apply wp_join_state_pure (α := BitVec 32) (fun alvl => (alvl, ()))
-    (fun alvl => alvl.toNat ≤ cur_lvl.toNat ∧
-      ∀ k < csz32.toNat,
-        let lk := ar[cr32.toNat + 3 + k]?.getD 0#32
-        lk ≠ other → (level[lk.toNat / 2]?.getD 0#32).toNat ≤ alvl.toNat)
-  · rintro _ alvl ⟨hale, hall⟩
-    rw [Blocks.get_here]; dsimp only
-    exact hk alvl hale hall
-  · intro Js hJ
-    dsimp only [cLet, cLd]
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-          have hlt : nl_lvl.toNat < cur_lvl.toNat := by
-            have hcmp : nl_lvl < cur_lvl := by assumption
-            exact hcmp
-          apply wp_while_state_pure (α := BitVec 32 × BitVec 64)
-            (fun (mx, bi) => (mx, bi, ()))
-            (fun (_, bi) => csz32.toNat - bi.toNat)
-            (fun (mx, bi) => bi.toNat ≤ csz32.toNat ∧
-              mx.toNat ≤ cur_lvl.toNat ∧
-              ∀ k < bi.toNat,
-                let lk := ar[cr32.toNat + 3 + k]?.getD 0#32
-                lk ≠ other → (level[lk.toNat / 2]?.getD 0#32).toNat ≤ mx.toNat)
-          · intro Jlp hJlp
-            exact hJlp (0#32, 0#64) ⟨Nat.zero_le _, Nat.zero_le _,
-              fun k hk _ => False.elim (Nat.not_lt_zero k hk)⟩
-          · rintro Jlp ⟨mx, bi⟩ ⟨hbi_le, hmx_le, hpre⟩ ih
-            rw [Blocks.get_here]; dsimp only
-            sym =>
-              fsteps_nogrp
-              · ftactic =>
-                  have hbi_lt : bi.toNat < csz32.toNat := by omega
-                  have hidx_eq : ((cr32.setWidth 64 + 3#64) + bi).toNat =
-                      cr32.toNat + 3 + bi.toNat := by
-                    have := cr32.isLt
-                    have h3 := bv64_add3_toNat (a := cr32.setWidth 64)
-                      (by rw [Common.bv32_setWidth64_toNat]; omega)
-                    rw [Common.bv32_setWidth64_toNat] at h3
-                    exact (bv64_add_toNat (a := cr32.setWidth 64 + 3#64) (b := bi)
-                      (by rw [h3]; omega)).trans (by rw [h3])
-                  have har_lt : ((cr32.setWidth 64 + 3#64) + bi).toNat < ar.length := by
-                    rw [hidx_eq]; omega
-                  let litk := ar[((cr32.setWidth 64 + 3#64) + bi).toNat]'har_lt
-                  have hlitk_eq : litk = ar[cr32.toNat + 3 + bi.toNat]?.getD 0#32 := by
-                    simp only [litk, hidx_eq]
-                    rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
-                  have hlitk_comm : litk = ar[bi.toNat + cr32.toNat + 3]'(by omega) := by
-                    dsimp only [litk]; congr 1; rw [hidx_eq]; omega
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic =>
-                        apply wp_join_state_pure (α := BitVec 32) (fun mx' => (mx', ()))
-                          (fun mx' => mx'.toNat ≤ cur_lvl.toNat ∧
-                            mx.toNat ≤ mx'.toNat ∧
-                            (litk ≠ other → (level[litk.toNat / 2]?.getD 0#32).toNat ≤ mx'.toNat))
-                          (by
-                            rintro _ mx' ⟨hmx'_le, hmono, hcur⟩
-                            rw [Blocks.get_here]; dsimp only
-                            have hbi1 : (bi + 1#64).toNat = bi.toNat + 1 :=
-                              bv64_add1_toNat (by have := csz32.isLt; omega)
-                            sym =>
-                              fsteps_nogrp
-                              · ftactic =>
-                                  refine ih (mx', bi + 1#64)
-                                    (by change csz32.toNat - (bi + 1#64).toNat <
-                                          csz32.toNat - bi.toNat
-                                        rw [hbi1]; omega)
-                                    ⟨by rw [hbi1]; omega, hmx'_le, fun k hk hne => ?_⟩
-                                  rw [hbi1] at hk
-                                  rcases Nat.lt_succ_iff_lt_or_eq.mp hk with hlt' | rfl
-                                  · exact Nat.le_trans (hpre k hlt' hne) hmono
-                                  · rw [← hlitk_eq] at hne ⊢; exact hcur hne)
-                          (by
-                            intro Jmax hJmax
-                            sym =>
-                              fsteps_nogrp
-                              · ftactic =>
-                                  have hv_lt := hlits_bd bi.toNat hbi_lt
-                                  rw [← hlitk_eq] at hv_lt
-                                  have hkl_le := hlits_le bi.toNat hbi_lt
-                                  rw [← hlitk_eq] at hkl_le
-                                  have hc_raw : ¬ar[bi.toNat + cr32.toNat + 3] = other := by
-                                    assumption
-                                  have hne_o : litk ≠ other := by rwa [hlitk_comm]
-                                  have hv64_eq : ((litk >>> 1#32).setWidth 64).toNat =
-                                      litk.toNat / 2 := bv32_lshr1_zext64_toNat litk
-                                  sym =>
-                                    fsteps_nogrp
-                                    · ftactic =>
-                                        apply wp_join_state_pure (α := BitVec 32)
-                                          (fun mx' => (mx', ()))
-                                          (fun mx' => mx'.toNat ≤ cur_lvl.toNat ∧
-                                            mx.toNat ≤ mx'.toNat ∧
-                                            (level[litk.toNat / 2]?.getD 0#32).toNat ≤ mx'.toNat)
-                                          (by
-                                            rintro _ mx' ⟨h1, h2, h3⟩
-                                            rw [Blocks.get_here]; dsimp only
-                                            exact hJmax mx' ⟨h1, h2, fun _ => h3⟩)
-                                          (by
-                                            intro Jugt hJugt
-                                            let klvl :=
-                                              level[((litk >>> 1#32).setWidth 64).toNat]'(by
-                                                rw [hv64_eq]; exact hv_lt)
-                                            have hkl_eq : klvl =
-                                                level[litk.toNat / 2]?.getD 0#32 := by
-                                              dsimp only [klvl]
-                                              rw [List.getElem?_eq_getElem hv_lt, Option.getD_some]
-                                              congr 1
-                                            have hkl_comm :
-                                                level[ar[bi.toNat + cr32.toNat + 3].toNat / 2]'(by
-                                                  rw [← hlitk_comm]; exact hv_lt) = klvl := by
-                                              dsimp only [klvl]
-                                              congr 1
-                                              rw [hv64_eq, ← hlitk_comm]
-                                            sym =>
-                                              fsteps_nogrp
-                                              · ftactic =>
-                                                  have hgt_raw :
-                                                      mx.toNat <
-                                                        (level[(ar[bi.toNat + cr32.toNat + 3]'(by
-                                                          omega)).toNat / 2]'(by
-                                                            rw [← hlitk_comm]
-                                                            exact hv_lt)).toNat :=
-                                                    by assumption
-                                                  have hgt : mx.toNat < klvl.toNat := by
-                                                    rwa [← hkl_comm]
-                                                  rw [hkl_comm]
-                                                  refine ⟨?_, by omega, ?_⟩
-                                                  · rw [hkl_eq]; exact hkl_le hne_o
-                                                  · simp only [hkl_eq, Nat.le_refl]
-                                              · ftactic =>
-                                                  have hle_raw :
-                                                      (level[(ar[bi.toNat + cr32.toNat + 3]'(by
-                                                        omega)).toNat / 2]'(by
-                                                          rw [← hlitk_comm]; exact hv_lt)).toNat ≤
-                                                        mx.toNat := by assumption
-                                                  have hle_kl : klvl.toNat ≤ mx.toNat := by
-                                                    rwa [← hkl_comm]
-                                                  refine ⟨hmx_le, Nat.le_refl _, ?_⟩
-                                                  rw [← hkl_eq]; exact hle_kl)
-                              · ftactic =>
-                                  have hc_raw : ar[bi.toNat + cr32.toNat + 3] = other := by
-                                    assumption
-                                  have he_o : litk = other := by rwa [hlitk_comm]
-                                  exact ⟨hmx_le, Nat.le_refl _, fun hne => absurd he_o hne⟩)
-              · ftactic =>
-                  have hge : csz32.toNat ≤ bi.toNat := by omega
-                  have hbeq : bi.toNat = csz32.toNat := Nat.le_antisymm hbi_le hge
-                  exact ⟨hmx_le, fun k hk => hpre k (by omega)⟩
-      · ftactic =>
-          exact ⟨hnl_le, hnl_large (by assumption)⟩
-
-/-! ## 6. Two-Phase Replacement Scan (`replScanPhaseExpr`, `replScanExpr`) -/
-
-/-- Inner replacement-scan phase (`while ri < bound`) starting at `ri0`, returning
-`(ri, repl, found)` to `jExit`. -/
-@[expose] public def replScanPhaseExpr (valsPtr arenaPtr cbase : BitVec 64)
-    (ri0 bound : BitVec 64) (repl0 : BitVec 32) (found0 : Bool)
-    (jExit : Cont [i64, i32, Ty.bool]) : Expr Val Cont [i64] :=
-  Expr.group (sig := [[i64]])
-    (fun Jlp => Blocks.cons (fun b =>
-      cLet (OpCode.cmp CmpOp.ult i64 Ty.bool) (Arg.var b.fst, Arg.var bound, ()) fun cond =>
-      Expr.jnz (Arg.var cond.fst)
-        (cLet (OpCode.add i64) (Arg.var cbase, Arg.var b.fst, ()) fun idx =>
-         cLet (OpCode.mul i64) (Arg.var idx.fst, Arg.imm 4, ()) fun off =>
-         cLet (OpCode.add i64) (Arg.var arenaPtr, Arg.var off.fst, ()) fun addr =>
-         cLd i32 (Arg.var addr.fst) fun repl =>
-         cLet (OpCode.zext 32 64) (Arg.var repl, ()) fun repl64 =>
-         cLet (OpCode.add i64) (Arg.var valsPtr, Arg.var repl64.fst, ()) fun vaddr =>
-         cLd i8 (Arg.var vaddr.fst) fun vr =>
-         cLet (OpCode.trunc 32 8) (Arg.imm (t := i32) 0, ()) fun z8 =>
-         cLet (OpCode.sext 8 32) (Arg.var vr, ()) fun vr32 =>
-         cLet (OpCode.sext 8 32) (Arg.var z8.fst, ()) fun z32 =>
-         cLet (OpCode.cmp CmpOp.sge i32 Ty.bool)
-           (Arg.var vr32.fst, Arg.var z32.fst, ()) fun cge =>
-         Expr.jnz (Arg.var cge.fst)
-           (Expr.jump jExit (Arg.var b.fst, Arg.var repl, Arg.imm true, ()))
-           (cLet (OpCode.add i64) (Arg.var b.fst, Arg.imm 1, ()) fun ri1 =>
-            Expr.jump Jlp.fst (Arg.var ri1.fst, ())))
-        (Expr.jump jExit (Arg.var b.fst, Arg.var repl0, Arg.imm found0, ()))) Blocks.nil)
-    (fun Jlp => Expr.jump Jlp.fst (Arg.var ri0, ()))
-
-/-- Full 2-phase replacement scan `[srch..csz)` then `[2..srch)` (`lines 1510-1592`). -/
-@[expose] public def replScanExpr (valsPtr arenaPtr cbase csz64 srch64 : BitVec 64)
-    (kRepl : BitVec 64 → BitVec 32 → Bool → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
-  Expr.group (sig := [[i64, i32, Ty.bool]])
-    (fun _ => Blocks.cons (fun b => kRepl b.fst b.snd.fst b.snd.snd.fst) Blocks.nil)
-    (fun Js =>
-      Expr.group (sig := [[i64, i32, Ty.bool]])
-        (fun _ => Blocks.cons (fun b =>
-          Expr.jnz (Arg.var b.snd.snd.fst)
-            (Expr.jump Js.fst (Arg.var b.fst, Arg.var b.snd.fst, Arg.var b.snd.snd.fst, ()))
-            (replScanPhaseExpr valsPtr arenaPtr cbase 2#64 srch64
-              b.snd.fst b.snd.snd.fst Js.fst)) Blocks.nil)
-        (fun Js2 =>
-          replScanPhaseExpr valsPtr arenaPtr cbase srch64 csz64 0#32 false Js2.fst))
-
-public theorem replScanPhaseExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
-    {valsPtr arenaPtr cbase ri0 bound : BitVec 64} {repl0 : BitVec 32} {found0 : Bool}
-    {jExit : Cont [i64, i32, Ty.bool]}
-    {vals : List (BitVec 8)} {ar : List (BitVec 32)} {R : Mem 64 → Prop}
-    {cv csz : Nat}
-    (hf0 : found0 = false)
-    (hri_le : ri0.toNat ≤ bound.toNat)
-    (hbound_le : bound.toNat ≤ csz)
-    (hcbase_max : cbase.toNat + csz < 2 ^ 64)
-    (hcsz_bd : cbase.toNat + csz ≤ ar.length)
-    (hlits_bd : ∀ k, ri0.toNat ≤ k → k < bound.toNat →
-      (ar[cbase.toNat + k]?.getD 0#32).toNat < 2 * cv)
-    (hvals_bd : 2 * cv ≤ vals.length)
-    (hvals_dom : ∀ l < 2 * cv,
-      vals[l]?.getD 0#8 = 0#8 ∨ vals[l]?.getD 0#8 = 1#8 ∨ vals[l]?.getD 0#8 = 0xFF#8)
-    (hm : (array (t := i32) arenaPtr ar ⋆ array (t := i8) valsPtr vals ⋆ R) m)
-    (hk : ∀ (ri : BitVec 64) (repl : BitVec 32) (found : Bool),
-      (found = true → ri0.toNat ≤ ri.toNat ∧ ri.toNat < bound.toNat ∧
-        ar[cbase.toNat + ri.toNat]? = some repl ∧
-        repl.toNat < 2 * cv ∧
-        (vals[repl.toNat]?.getD 0#8 = 0#8 ∨ vals[repl.toNat]?.getD 0#8 = 1#8)) →
-      (found = false → repl = repl0 ∧
-        ∀ k, ri0.toNat ≤ k → k < bound.toNat →
-          vals[(ar[cbase.toNat + k]?.getD 0#32).toNat]?.getD 0#8 = 0xFF#8) →
-      jExit (ri, repl, found, ()) m) :
-    wp Γ Q X (replScanPhaseExpr valsPtr arenaPtr cbase ri0 bound repl0 found0 jExit) m := by
-  subst hf0
-  dsimp only [replScanPhaseExpr]
-  apply wp_while_state_pure (α := BitVec 64) (fun ri => (ri, ()))
-    (fun ri => bound.toNat - ri.toNat)
-    (fun ri => ri0.toNat ≤ ri.toNat ∧ ri.toNat ≤ bound.toNat ∧
-      ∀ k, ri0.toNat ≤ k → k < ri.toNat →
-        vals[(ar[cbase.toNat + k]?.getD 0#32).toNat]?.getD 0#8 = 0xFF#8)
-  · intro Jlp hJlp
-    exact hJlp ri0 ⟨Nat.le_refl _, hri_le, fun k hk1 hk2 => by omega⟩
-  · rintro Jlp ri ⟨hlo, hhi, hfalse⟩ ih
-    rw [Blocks.get_here]; dsimp only [cLet, cLd]
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-          have hri_lt : ri.toNat < bound.toNat := by assumption
-          have hidx_eq : (cbase + ri).toNat = cbase.toNat + ri.toNat :=
-            bv64_add_toNat (by omega)
-          have har_lt : (cbase + ri).toNat < ar.length := by rw [hidx_eq]; omega
-          let repl := ar[(cbase + ri).toNat]'har_lt
-          have hrepl_raw : repl = ar[cbase.toNat + ri.toNat]'(by omega) := by
-            dsimp only [repl]; congr 1
-          have hrepl_eq : repl = ar[cbase.toNat + ri.toNat]?.getD 0#32 := by
-            rw [List.getElem?_eq_getElem (by omega), Option.getD_some]; exact hrepl_raw
-          have hrepl_lt : repl.toNat < 2 * cv := by
-            rw [hrepl_eq]; exact hlits_bd ri.toNat hlo hri_lt
-          have hvr_lt : (repl.setWidth 64).toNat < vals.length := by
-            rw [Common.bv32_setWidth64_toNat]; omega
-          let vr := vals[(repl.setWidth 64).toNat]'hvr_lt
-          have hvr_raw : vr = vals[(ar[cbase.toNat + ri.toNat]'(by omega)).toNat]'(by
-              rw [← hrepl_raw, ← Common.bv32_setWidth64_toNat repl]; exact hvr_lt) := by
-            dsimp only [vr]; congr 1; rw [Common.bv32_setWidth64_toNat, hrepl_raw]
-          have hvr_eq : vr = vals[repl.toNat]?.getD 0#8 := by
-            dsimp only [vr]
-            rw [List.getElem?_eq_getElem
-                (by rw [Common.bv32_setWidth64_toNat] at hvr_lt; exact hvr_lt),
-              Option.getD_some]
-            have hw : (repl.setWidth 64).toNat = repl.toNat := Common.bv32_setWidth64_toNat repl
-            simp only [hw]
-          have hdom := hvals_dom repl.toNat hrepl_lt
-          rw [← hvr_eq] at hdom
-          sym =>
-            fsteps_nogrp
-            · ftactic =>
-                have hc_raw : (0#32).sle (BitVec.signExtend 32
-                    (vals[(ar[cbase.toNat + ri.toNat]'(by omega)).toNat]'(by
-                      rw [← hrepl_raw, ← Common.bv32_setWidth64_toNat repl]; exact hvr_lt))) =
-                    true := by assumption
-                rw [← hvr_raw] at hc_raw
-                have hsge := (bv8_sge0_true_iff hdom).mp hc_raw
-                refine fun _ => ⟨hlo, hri_lt, ?_, ?_, ?_⟩
-                · exact List.getElem?_eq_getElem (by omega)
-                · rwa [← hrepl_raw]
-                · rw [← hrepl_raw]; rwa [← hvr_eq]
-            · ftactic =>
-                exact fun h => by cases h
-            · ftactic =>
-                have hri1 : (ri + 1#64).toNat = ri.toNat + 1 :=
-                  bv64_add1_toNat (by have := bound.isLt; omega)
-                change bound.toNat - (ri + 1#64).toNat < bound.toNat - ri.toNat
-                rw [hri1]; omega
-            · ftactic =>
-                have hc_raw : (0#32).sle (BitVec.signExtend 32
-                    (vals[(ar[cbase.toNat + ri.toNat]'(by omega)).toNat]'(by
-                      rw [← hrepl_raw, ← Common.bv32_setWidth64_toNat repl]; exact hvr_lt))) =
-                    false := by assumption
-                have hc_f : (0#32).sle (BitVec.signExtend 32 vr) = false := by
-                  rwa [hvr_raw]
-                have hsne := (bv8_sge0_false_iff hdom).mp hc_f
-                have hri1 : (ri + 1).toNat = ri.toNat + 1 :=
-                  bv64_add1_toNat (a := ri) (by have := bound.isLt; omega)
-                refine ⟨by rw [hri1]; omega, by rw [hri1]; omega, fun k hk1 hk2 => ?_⟩
-                rw [hri1] at hk2
-                rcases Nat.lt_succ_iff_lt_or_eq.mp hk2 with hlt' | rfl
-                · exact hfalse k hk1 hlt'
-                · rw [← hrepl_eq, ← hvr_eq]; exact hsne
-      · ftactic =>
-          exact fun hf => by cases hf
-      · ftactic =>
-          have hri_eq : ri.toNat = bound.toNat := Nat.le_antisymm hhi (by omega)
-          exact fun _ => ⟨rfl, fun k hk1 hk2 => hfalse k hk1 (by omega)⟩
-
-public theorem replScanExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
-    {valsPtr arenaPtr cbase csz64 srch64 : BitVec 64}
-    {vals : List (BitVec 8)} {ar : List (BitVec 32)} {R : Mem 64 → Prop}
-    {cv : Nat} {kRepl : BitVec 64 → BitVec 32 → Bool → Expr Val Cont [i64]}
-    (hsrch_ge : 2 ≤ srch64.toNat) (hsrch_lt : srch64.toNat < csz64.toNat)
-    (hcbase_max : cbase.toNat + csz64.toNat < 2 ^ 64)
-    (hcsz_bd : cbase.toNat + csz64.toNat ≤ ar.length)
-    (hlits_bd : ∀ k < csz64.toNat, (ar[cbase.toNat + k]?.getD 0#32).toNat < 2 * cv)
-    (hvals_bd : 2 * cv ≤ vals.length)
-    (hvals_dom : ∀ l < 2 * cv,
-      vals[l]?.getD 0#8 = 0#8 ∨ vals[l]?.getD 0#8 = 1#8 ∨ vals[l]?.getD 0#8 = 0xFF#8)
-    (hm : (array (t := i32) arenaPtr ar ⋆ array (t := i8) valsPtr vals ⋆ R) m)
-    (hk : ∀ (ri : BitVec 64) (repl : BitVec 32) (found : Bool),
-      (found = true → 2 ≤ ri.toNat ∧ ri.toNat < csz64.toNat ∧
-        ar[cbase.toNat + ri.toNat]? = some repl ∧
-        repl.toNat < 2 * cv ∧
-        (vals[repl.toNat]?.getD 0#8 = 0#8 ∨ vals[repl.toNat]?.getD 0#8 = 1#8)) →
-      (found = false →
-        ∀ k, 2 ≤ k → k < csz64.toNat →
-          vals[(ar[cbase.toNat + k]?.getD 0#32).toNat]?.getD 0#8 = 0xFF#8) →
-      wp Γ Q X (kRepl ri repl found) m) :
-    wp Γ Q X (replScanExpr valsPtr arenaPtr cbase csz64 srch64 kRepl) m := by
-  dsimp only [replScanExpr]
-  apply wp_join_state_pure (α := BitVec 64 × BitVec 32 × Bool)
-    (fun (ri, repl, f) => (ri, repl, f, ()))
-    (fun (ri, repl, found) =>
-      (found = true → 2 ≤ ri.toNat ∧ ri.toNat < csz64.toNat ∧
-        ar[cbase.toNat + ri.toNat]? = some repl ∧
-        repl.toNat < 2 * cv ∧
-        (vals[repl.toNat]?.getD 0#8 = 0#8 ∨ vals[repl.toNat]?.getD 0#8 = 1#8)) ∧
-      (found = false →
-        ∀ k, 2 ≤ k → k < csz64.toNat →
-          vals[(ar[cbase.toNat + k]?.getD 0#32).toNat]?.getD 0#8 = 0xFF#8))
-  · rintro _ ⟨ri, repl, found⟩ ⟨ht, hf⟩
-    rw [Blocks.get_here]; dsimp only
-    exact hk ri repl found ht hf
-  · intro Js hJ
-    apply wp_join_state_pure (α := BitVec 64 × BitVec 32 × Bool)
-      (fun (ri, repl, f) => (ri, repl, f, ()))
-      (fun (ri, repl, found) =>
-        (found = true → srch64.toNat ≤ ri.toNat ∧ ri.toNat < csz64.toNat ∧
-          ar[cbase.toNat + ri.toNat]? = some repl ∧
-          repl.toNat < 2 * cv ∧
-          (vals[repl.toNat]?.getD 0#8 = 0#8 ∨ vals[repl.toNat]?.getD 0#8 = 1#8)) ∧
-        (found = false → repl = 0#32 ∧
-          ∀ k, srch64.toNat ≤ k → k < csz64.toNat →
-            vals[(ar[cbase.toNat + k]?.getD 0#32).toNat]?.getD 0#8 = 0xFF#8))
-    · rintro Js2 ⟨ri, repl, found⟩ ⟨ht1, hf1⟩
-      rw [Blocks.get_here]; dsimp only
-      sym =>
-        fsteps_nogrp
-        · ftactic =>
-            have hf_t : found = true := by assumption
-            obtain ⟨hlo, hhi, har, hlt, hdom⟩ := ht1 hf_t
-            exact hJ (ri, repl, found) ⟨fun _ => ⟨by omega, hhi, har, hlt, hdom⟩,
-              fun hc => by rw [hf_t] at hc; cases hc⟩
-        · ftactic =>
-            have hf_f : found = false := by assumption
-            obtain ⟨rfl, htail⟩ := hf1 hf_f
-            refine replScanPhaseExpr_wp (Γ := Γ) (Q := Q) (X := X) (csz := csz64.toNat)
-              (cv := cv) hf_f (by show (2#64).toNat ≤ srch64.toNat; exact hsrch_ge)
-              (Nat.le_of_lt hsrch_lt) hcbase_max hcsz_bd
-              (fun k _ hk2 => hlits_bd k (by omega)) hvals_bd hvals_dom hm ?_
-            intro ri2 repl2 found2 ht2 hf2
-            exact hJ (ri2, repl2, found2)
-              ⟨fun hf => by obtain ⟨h2, hlt2, har2, hcv2, hdm2⟩ := ht2 hf
-                            exact ⟨h2, by omega, har2, hcv2, hdm2⟩,
-               fun hf => fun k hklo hkhi => by
-                 by_cases hks : k < srch64.toNat
-                 · exact (hf2 hf).2 k hklo hks
-                 · exact htail k (by omega) hkhi⟩
-    · intro Js2 hJ2
-      exact replScanPhaseExpr_wp (Γ := Γ) (Q := Q) (X := X) (csz := csz64.toNat) (cv := cv)
-        rfl (Nat.le_of_lt hsrch_lt) (Nat.le_refl _)
-        hcbase_max hcsz_bd (fun k _ hk2 => hlits_bd k hk2) hvals_bd hvals_dom hm
-        fun ri repl found ht hf => hJ2 (ri, repl, found) ⟨ht, hf⟩
-
+                      framecalc using hm_end
 
 /-- Register state of the `7`-argument inner watch scan loop (`J_322`). -/
 public structure PropInnerState where

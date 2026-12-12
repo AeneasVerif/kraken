@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.BioMachine
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Asm
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Clean
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Theorems
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.ProgCommon
 import Kraken.RISCV.Parser
 import Kraken.RISCV.Regs
 import LeanQbe.T.OpsLemmas
@@ -110,23 +111,6 @@ theorem bdmaFilterProg_wellFormed :
   (∀ c' : CoreId, c' ≠ cid → s1.cores.get c' = s0.cores.get c')
 
 /-! ## 2. Alignment, Word-Write, and Clean `SW`/`LW` Step Helpers -/
-
-private theorem bv32_append_halves_bd (w : BitVec 32) :
-    w.extractLsb' 16 16 ++ w.extractLsb' 0 16 = w := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  rw [BitVec.getLsbD_append]
-  by_cases h16 : i < 16
-  · simp only [h16, decide_true, Bool.true_and, BitVec.getLsbD_extractLsb',
-      Nat.zero_add, ↓reduceIte]
-  · have hsub : 16 + (i - 16) = i := by omega
-    simp only [h16, ↓reduceIte, BitVec.getLsbD_extractLsb',
-      show i - 16 < 16 by omega, decide_true, Bool.true_and, hsub]
-
-private theorem vec4_set_set_same_bd {α : Type} (v : Vec4 α) (i : Fin 4) (x y : α) :
-    (v.set i x).set i y = v.set i y := by
-  rcases i with ⟨n, hn⟩; cases v
-  match n, hn with
-  | 0, _ | 1, _ | 2, _ | 3, _ => rfl
 
 private theorem aligned_and_not_three {addr : BitVec 32} (hal : isAligned .W32 addr = true) :
     addr &&& ~~~3#32 = addr := by
@@ -338,26 +322,8 @@ private theorem fetch_bdma_word (cid : CoreId) (sh : BioSharedState) (idx : Nat)
     bioFetchHalf cid sh (BitVec.ofNat 32 (4 * idx) &&& ~~~1#32) =
       (bdmaFilterWords[idx]'(hidx)).extractLsb' 0 16 ∧
     bioFetchWord32 cid sh (BitVec.ofNat 32 (4 * idx) &&& ~~~1#32) =
-      bdmaFilterWords[idx]'(hidx) := by
-  have hw : (sh.imems.get cid).readWord (BitVec.ofNat 10 idx) = bdmaFilterWords[idx]'(hidx) :=
-    him idx hidx
-  match idx, hidx with
-  | 0, _ =>
-    have hr0 : bioReadWord32 cid sh 0#32 = bdmaFilterWords[0]'(by decide) := by
-      unfold bioReadWord32; rw [routeAddr_localRam_of_lt_0x1000 _ _ (by decide)]; exact hw
-    have hr2 : bioReadWord32 cid sh (0#32 + 2#32) = bdmaFilterWords[0]'(by decide) := by
-      unfold bioReadWord32; rw [routeAddr_localRam_of_lt_0x1000 _ _ (by decide)]; exact hw
-    change bioFetchHalf cid sh 0#32 = _ ∧ bioFetchWord32 cid sh 0#32 = _
-    unfold bioFetchHalf bioFetchWord32 bioReadHalf
-    rw [hr0, hr2]; exact ⟨rfl, bv32_append_halves_bd _⟩
-  | 1, _ =>
-    have hr0 : bioReadWord32 cid sh 4#32 = bdmaFilterWords[1]'(by decide) := by
-      unfold bioReadWord32; rw [routeAddr_localRam_of_lt_0x1000 _ _ (by decide)]; exact hw
-    have hr2 : bioReadWord32 cid sh (4#32 + 2#32) = bdmaFilterWords[1]'(by decide) := by
-      unfold bioReadWord32; rw [routeAddr_localRam_of_lt_0x1000 _ _ (by decide)]; exact hw
-    change bioFetchHalf cid sh 4#32 = _ ∧ bioFetchWord32 cid sh 4#32 = _
-    unfold bioFetchHalf bioFetchWord32 bioReadHalf
-    rw [hr0, hr2]; exact ⟨rfl, bv32_append_halves_bd _⟩
+      bdmaFilterWords[idx]'(hidx) :=
+  fetch_local_word cid sh idx (bdmaFilterWords[idx]'(hidx)) (by omega) (him idx hidx)
 
 /-- Unified 2-step execution lemma for `bdmaFilterProg` (`sw a1, 0(a0); lw a2, 0(a0)`) on any
 aligned address `addr` that does NOT route into local IMEM (i.e. `routeAddr ≠ .localRam`),
@@ -414,7 +380,7 @@ private theorem bdmaFilterProg_exec_two_steps (s0 : BioSystem) (cid : CoreId)
       rw [show (4#32 : BitVec 32) = BitVec.ofNat 32 (4 * 1) from rfl, hfh, hfw]; rfl
     rw [stepCore_eq_clean_of_wellFormed cid c1 sh1 _ hnt hnp hdec rfl]
     rw [stepCoreCleanOp_lw_aligned_bd cid c1 sh1 _ .a2 .a0 4 (by decide) (by decide) (by decide)
-      (by dsimp only [c1, BioRegs.get]; rw [ha0]; exact hal), vec4_set_set_same_bd]
+      (by dsimp only [c1, BioRegs.get]; rw [ha0]; exact hal), vec4_set_set_same]
     dsimp only [c1, c2, BioRegs.get]; rw [ha0]; rfl
   have hrun : runTrace s0 [.coreStep cid, .coreStep cid] = s2 := by
     change (stepSystem (stepSystem s0 (.coreStep cid)).1 (.coreStep cid)).1 = s2

@@ -44,7 +44,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Congruence.IteHelpers2
 open LeanQbe.T.Examples.Kissat.Proofs.Congruence.ItePhase1
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
-public abbrev phase2PushOneAst (Js_p2 : Cont [i64, .bool, i64])
+public noncomputable abbrev phase2PushOneAst (Js_p2 : Cont [i64, .bool, i64])
     (hp : BitVec 64) (u szAnd cr32 : BitVec 32) (tk2 : BitVec 64)
     (pshOom : Arg Val .bool) (i2 : BitVec 64) (contOk : Expr Val Cont [i32]) :
     Expr Val Cont [i32] :=
@@ -198,7 +198,8 @@ private theorem phase2PushOne_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         exact hOk wl2 wu2 vs2 m'
           ⟨hdb2, hcb2, hl2, hdw2, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hm2⟩
 
-public abbrev phase2ThreshAst (trPtr : BitVec 64) (u : BitVec 32) (acc : Arg Val i32)
+public noncomputable abbrev phase2ThreshAst (trPtr : BitVec 64) (u : BitVec 32)
+    (acc : Arg Val i32)
     (cont : BitVec 32 → Expr Val Cont [i32]) : Expr Val Cont [i32] :=
   Expr.group (sig := [[i32]])
     (fun _Js => Blocks.cons (fun p => cont p.1) Blocks.nil)
@@ -244,7 +245,8 @@ private theorem phase2Thresh_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
       fsteps_nogrp
       all_goals ftactic => rfl
 
-public abbrev phase2PushAst (Jstep : Cont [i64, .bool]) (Js_p2 : Cont [i64, .bool, i64])
+public noncomputable abbrev phase2PushAst (Jstep : Cont [i64, .bool])
+    (Js_p2 : Cont [i64, .bool, i64])
     (hp trPtr : BitVec 64) (u0 u1 u2 sz cr32 : BitVec 32)
     (tk2 : BitVec 64) (psh2 : Bool) (i2 : BitVec 64) : Expr Val Cont [i32] :=
   phase2ThreshAst trPtr u0 (.imm 0) fun t1 =>
@@ -407,7 +409,7 @@ private theorem phase2Push_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         exact hJs (tk2, psh2, wl1, wu1, vs1) m
           ⟨hdb1, hcb1, hl1, hdw1, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hm⟩
 
-public abbrev phase2CheckTrXorAst (trPtr : BitVec 64) (u : BitVec 32)
+public noncomputable abbrev phase2CheckTrXorAst (trPtr : BitVec 64) (u : BitVec 32)
     (kTrue kFalse : Expr Val Cont [i32]) : Expr Val Cont [i32] :=
   qBin32 (.xor i32) (.var u) (.imm 1) fun ux =>
   qZ32 ux fun p1 => qBin64 (.mul i64) p1 (.imm 4) fun p2 =>
@@ -416,7 +418,7 @@ public abbrev phase2CheckTrXorAst (trPtr : BitVec 64) (u : BitVec 32)
   qC32 .ugt (.var ld) (.imm 0) fun c =>
   Expr.jnz c kTrue kFalse
 
-public abbrev phase2DoneAst (Jp2 : Cont [i64, .bool, i64])
+public noncomputable abbrev phase2DoneAst (Jp2 : Cont [i64, .bool, i64])
     (Js_p2 : Cont [i64, .bool, i64])
     (hp trPtr : BitVec 64) (u0 u1 u2 cnt sz cr32 : BitVec 32)
     (tk2 : BitVec 64) (psh2 : Bool) (i2 : BitVec 64) : Expr Val Cont [i32] :=
@@ -560,7 +562,7 @@ private theorem phase2Done_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         exact hJstep (tk2, psh2, wl1, wu1, vs1) m
           ⟨hdb1, hcb1, hl1, hdw1, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hm⟩
 
-public abbrev phase2ScanAst
+public noncomputable abbrev phase2ScanAst
     (doneCont : Tup Val [i32, i32, i32, i32, i32] → Expr Val Cont [i32])
     (arPtr valPtr : BitVec 64) (cr32 sz : BitVec 32) : Expr Val Cont [i32] :=
   Expr.group (sig := [[i32, i32, i32, i32, i32]])
@@ -759,7 +761,8 @@ private theorem phase2Scan_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         fsteps_nogrp
         ftactic => exact hdone u0 u1 u2 cnt k ⟨hu0, hu1, hu2⟩
 
-public abbrev phase2Ast (cont2 : Tup Val [i64, .bool, i64] → Expr Val Cont [i32])
+public noncomputable abbrev phase2Ast
+    (cont2 : Tup Val [i64, .bool, i64] → Expr Val Cont [i32])
     (hp arPtr valPtr trPtr scrPtr tick_lim gCap64 : BitVec 64)
     (g_len : BitVec 32) (nc tk : BitVec 64) : Expr Val Cont [i32] :=
   Expr.group (sig := [[i64, .bool, i64]])

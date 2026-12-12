@@ -48,7 +48,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Congruence
 
 /-! ## 1. FIFO Occurrence Push Loop (`wl_ext_pushsExpr` / `wl_ext_pushs_wp`) -/
 
-@[expose] public def wl_ext_pushsExpr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] public noncomputable def wl_ext_pushsExpr {V : Ty → Type} {L : List Ty → Type}
+    {rs : List Ty}
     (scrPtr : V i64) (occU : V i32) (bkt64 tail64 occEnd g : V i64) (curA : V i32)
     (Jocc : L [i64]) : Expr V L rs :=
   .group (sig := [[i64, i32]]) (fun Js5 => .cons (fun p69 =>
@@ -108,7 +109,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Congruence
     ) (.jump Jocc (.var p69.fst, ()))
   ) .nil) fun Js => .jump Js.fst (.var occEnd, (.imm 0, ()))
 
-public theorem wl_ext_pushs_wp (Γ : Env)
+private theorem wl_ext_pushs_wp (Γ : Env)
     {F0 : CNF Nat} {F_cur : List (List Nat)}
     {g_len ctrl_off occ_bkt bkt_off tail_off inq_off q_off ht_off ht_sz : Nat}
     {h0 hj : FullHdr} {vs0 vsj : ArrVals} {hp : BitVec 64} {mj : Mem 64}
@@ -302,7 +303,24 @@ public theorem wl_ext_pushs_wp (Γ : Env)
             scr1[tail_off + ((vss.scratch_buf[g.toNat + s_i.toNat + 2]'hinner).toNat &&&
               (occ_bkt - 1))]'houter = pt := fun hinner houter =>
           (wl_getElem_congr (by rw [hbs_nat_eq hinner]) houter hscr1_pt_lt).trans hscr1_pt_val
-        clear hm3
+        have hpt_off2 : pt ≠ 0xFFFFFFFF#32 → pt.toNat + 2 < occ_s.toNat :=
+          fun hne => (hpt_off hne).2.1
+        have hok_ps0 : WlStOk F0 F_cur g_len ctrl_off occ_bkt bkt_off tail_off inq_off q_off
+            ht_off ht_sz (occ_s.toNat + 3) h0 hj vs0
+            (vss.set .scratch_buf
+              (scr2.set (tail_off + bs.toNat) (BitVec.ofNat 32 occ_s.toNat))) := by
+          have h0 := wlStOk_with_scr (rs' := hj.res_sz) hok_s hpres.2.1
+            hpres.2.2.1 hpres.2.2.2.1 hpres.2.2.2.2.1 hpres.2.2.2.2.2
+          rwa [wl_set_res_sz_self hj] at h0
+        have hscr2_t : pt = 0xFFFFFFFF#32 →
+            scr2 = scr1.set (bkt_off + bs.toNat) (BitVec.ofNat 32 occ_s.toNat) :=
+          fun h => ite_eq_left_of_eq_true _ _ (eq_true h)
+        have hscr2_f : pt ≠ 0xFFFFFFFF#32 →
+            scr2 = scr1.set (pt.toNat + 2) (BitVec.ofNat 32 occ_s.toNat) :=
+          fun h => ite_eq_right_of_eq_false _ _ (eq_false h)
+        have hoe_ofNat : BitVec.setWidth 32 occ_s = BitVec.ofNat 32 occ_s.toNat := by bv_omega
+        clear hm3 hpres hpt_off
+        clear_value raw_r bs scr1 pt scr2
         sym =>
           fsteps_nogrp
           ftactic =>
@@ -318,25 +336,24 @@ public theorem wl_ext_pushs_wp (Γ : Env)
                   · ftactic =>
                       rename_i m_new pk' hpk' _ hm_new
                       let scr' := scr2.set (tail_off + bs.toNat) (BitVec.ofNat 32 occ_s.toNat)
+                      have hscr'_ne : ∀ idx, idx ≠ tail_off + bs.toNat →
+                          scr'[idx]? = scr2[idx]? :=
+                        fun idx hne => List.getElem?_set_ne hne.symm
                       have hhm : EvHeap hj hp (vss.set .scratch_buf scr') R m_new := by
                         have hm_p : EvHeap (hj.set_res_sz hj.res_sz) hp
                             (vss.set .scratch_buf scr') R m_new :=
                           wl_pack_set_scr (by
                             dsimp only [FullHdr.At]
-                            rw [hpk', hbs_nat_eq,
-                              show BitVec.setWidth 32 occ_s = BitVec.ofNat 32 occ_s.toNat by
-                                bv_omega] at hm_new
+                            rw [hpk', hbs_nat_eq, hoe_ofNat] at hm_new
                             rw [wl_set_res_sz_self hj, hsc_eq]
                             framecalc using hm_new)
                         simpa [wl_set_res_sz_self hj] using hm_p
-                      have hok_ps := wlStOk_with_scr (rs' := hj.res_sz) hok_s hpres.2.1
-                        hpres.2.2.1 hpres.2.2.2.1 hpres.2.2.2.2.1 hpres.2.2.2.2.2
-                      rw [wl_set_res_sz_self hj] at hok_ps
+                      have hok_ps : WlStOk F0 F_cur g_len ctrl_off occ_bkt bkt_off tail_off
+                          inq_off q_off ht_off ht_sz (occ_s.toNat + 3) h0 hj vs0
+                          (vss.set .scratch_buf scr') := hok_ps0
+                      clear_value scr'
                       have hpre_ps : ∀ idx < g_len, scr'[idx]? = vss.scratch_buf[idx]? :=
-                        fun idx hi => by
-                          dsimp only [scr']
-                          rw [List.getElem?_set_ne (by omega)]
-                          exact hpre_scr2 idx hi
+                        fun idx hi => (hscr'_ne idx (by omega)).trans (hpre_scr2 idx hi)
                       have hsb_ps : (vss.set .scratch_buf scr').scratch_buf = scr' :=
                         ArrVals.get_set_self vss .scratch_buf scr'
                       refine ⟨vss.set .scratch_buf scr',
@@ -349,10 +366,8 @@ public theorem wl_ext_pushs_wp (Γ : Env)
                            omega,
                         fun idx hi => by rw [hsb_ps]; exact (hpre_ps idx hi).trans (hpre0_s idx hi),
                         fun a ha => (ArrVals.get_set_ne vss ha scr').trans (hoth_s a ha),
-                        by rw [hsb_ps]; dsimp only [scr']; rw [List.getElem?_set_ne (by omega)]
-                           exact hc10_2.trans hc10_s,
-                        by rw [hsb_ps]; dsimp only [scr']; rw [List.getElem?_set_ne (by omega)]
-                           exact hc11_2.trans hc11_s,
+                        by rw [hsb_ps, hscr'_ne _ (by omega)]; exact hc10_2.trans hc10_s,
+                        by rw [hsb_ps, hscr'_ne _ (by omega)]; exact hc11_2.trans hc11_s,
                         hsb_ps ▸ congGateInSeq_frame hpre_ps hin_gs,
                         by rw [hsb_ps]; exact (hpre_ps (g.toNat + 1) (by omega)).trans hg1_s,
                         by rw [show (occ_s + 3 : BitVec 64).toNat = occ_s.toNat + 3 from hoes3_n]
@@ -365,42 +380,16 @@ public theorem wl_ext_pushs_wp (Γ : Env)
                       have hpt_sent : pt = 0xFFFFFFFF#32 := by
                         rw [hget_pt] at hc; exact hc
                       rename_i m_new pk4 pk4_h _ hm_new
-                      have hscr2_eq : scr2 = scr1.set (bkt_off + bs.toNat)
-                          (BitVec.ofNat 32 occ_s.toNat) := by simp [scr2, hpt_sent]
-                      rw [hscr2_eq]
-                      rw [pk4_h, hbs_nat_eq,
-                        show BitVec.setWidth 32 occ_s = BitVec.ofNat 32 occ_s.toNat by bv_omega]
-                        at hm_new
+                      rw [hscr2_t hpt_sent]
+                      rw [pk4_h, hbs_nat_eq, hoe_ofNat] at hm_new
                       framecalc using hm_new
                   · ftactic =>
                       have hpt_ne : pt ≠ 0xFFFFFFFF#32 := by
                         rw [hget_pt] at hc; exact hc
-                      have hpo := hpt_off hpt_ne
-                      have hpo2 : pt.toNat + 2 < occ_s.toNat := hpo.2.1
-                      have hpt_n : (BitVec.setWidth 64 pt + 2#64).toNat = pt.toNat + 2 := by
-                        have : pt.toNat + 2 < h0.scratch_cap.toNat := by omega
-                        bv_omega
-                      rw [hget_pt]
-                      have hstore_lt : (BitVec.setWidth 64 pt + 2#64).toNat < scr1.length := by
-                        rw [hpt_n, hscr1_len]; omega
-                      sym =>
-                        fsteps_nogrp
-                        ftactic =>
-                          rename_i m_new pk4 pk4_h _ hm_new
-                          have hscr2_eq : scr2 = scr1.set (pt.toNat + 2)
-                              (BitVec.ofNat 32 occ_s.toNat) := by simp [scr2, hpt_ne]
-                          have hbs_nat_eq2 : ∀ (hinner : g.toNat + 2 + s_i.toNat <
-                              vss.scratch_buf.length),
-                              (vss.scratch_buf[g.toNat + 2 + s_i.toNat]'hinner).toNat &&&
-                                (occ_bkt - 1) = bs.toNat := fun hinner => by
-                            rw [wl_getElem_congr (by omega) hinner hg2s_arr']
-                            exact hbs_nat_eq hg2s_arr'
-                          rw [hscr2_eq]
-                          rw [pk4_h, hbs_nat_eq2,
-                            show BitVec.setWidth 32 occ_s = BitVec.ofNat 32 occ_s.toNat by bv_omega]
-                            at hm_new
-                          dsimp only [pt]
-                          framecalc using hm_new)
+                      rename_i m_new pk4 pk4_h _ hm_new
+                      rw [hscr2_f hpt_ne]
+                      rw [pk4_h, hget_pt, hoe_ofNat] at hm_new
+                      framecalc using hm_new)
     · ftactic =>
         rw [← hsc_eq] at hm_scr
         have hm_pack := ev_pack_single_heap (a := .scratch_buf) (by decide)
@@ -410,7 +399,8 @@ public theorem wl_ext_pushs_wp (Γ : Env)
 
 /-! ## 2. Conditional Occurrence Push Block (`wl_ext_pushBlockExpr` / `wl_ext_pushBlock_wp`) -/
 
-@[expose] public def wl_ext_pushBlockExpr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] public noncomputable def wl_ext_pushBlockExpr {V : Ty → Type} {L : List Ty → Type}
+    {rs : List Ty}
     (scrPtr : V i64) (occU : V i32) (bkt64 tail64 ctrlOff occEnd g er : V i64)
     (arity : V i32) (Jocc : L [i64]) : Expr V L rs :=
   .let_ ⟨.and i64, (.var er, (.imm 4, ()))⟩ fun p64 =>
@@ -537,7 +527,7 @@ public theorem wl_ext_pushBlock_wp (Γ : Env)
 
 /-! ## 3. Rehash Phase (`wl_ext_rehashLoopExpr` / `wl_ext_growRehashExpr`) -/
 
-@[expose] public def wl_ext_rehashLoopExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def wl_ext_rehashLoopExpr {V : Ty → Type} {L : List Ty → Type}
     (hp scrPtr tlim htOff newHtSz nextG ctrlOff ticks2 iEnd : V i64)
     (Jreh : L [i64, i64, i64]) : Expr V L [i64] :=
   .group (sig := [[i64, i64]]) (fun Js6 => .cons (fun p89 =>
@@ -597,7 +587,7 @@ public theorem wl_ext_pushBlock_wp (Γ : Env)
       ) (.jump Js.fst ()))
   ) .nil) fun Js => .jump Js.fst (.var ticks2, (.imm 0, ()))
 
-@[expose] public def wl_ext_growRehashExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def wl_ext_growRehashExpr {V : Ty → Type} {L : List Ty → Type}
     (hp scrPtr tlim htOff htSz nextG ctrlOff occEnd' ticks2 dummy : V i64)
     (Jnext : L [i64, i64, i64, i64, i64]) : Expr V L [i64] :=
   .group (sig := [[i64, i64, i64]]) (fun _Js5 => .cons (fun p =>
@@ -988,6 +978,32 @@ private theorem wl_ext_rehash_loop_wp (Γ : Env)
         · ftactic => exact ⟨hg, vsg, hnxt_in, hc10_g, hc11_g, hok_g, hmg⟩
         · ftactic => exact ⟨hg, vsg, hnxt_in, hc10_g, hc11_g, hok_g, hmg⟩)
 
+private theorem wl_ext_coreState_of_other {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h0 ha : FullHdr} {vs0 vsa vs_new : ArrVals} {rs' : BitVec 64}
+    (hca : CongCoreState F0 F_cur congEvalGateArrs h0 ha vs0 vsa)
+    (hclra : CongLitMarksClear ha.max_vars.toNat vsa.lit_mark)
+    (hoth : ∀ a ≠ .scratch_buf, vs_new a = vsa a)
+    (hlen : vs_new.scratch_buf.length = ha.scratch_cap.toNat) :
+    CongCoreState F0 F_cur congEvalGateArrs h0 (ha.set_res_sz rs') vs0 vs_new ∧
+      CongLitMarksClear (ha.set_res_sz rs').max_vars.toNat vs_new.lit_mark := by
+  let h' := ha.set_res_sz rs'
+  have hhdr : UnitHdrFrame ha h' := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hlen' : ArrLensOk h' congEvalGateArrs vs_new := fun a hm => by
+    by_cases hs : a = .scratch_buf
+    · subst hs; exact hlen
+    · rw [hoth a hs]; exact hca.arr_lens a hm
+  have hcore' := cg_congDenseCore_congr (h' := h') hca.core rfl rfl rfl rfl rfl rfl
+    hca.core.cur_level_zero rfl rfl hca.core.witness.inconsistent_sound
+    (hoth .values (by decide)) (hoth .level (by decide)) (hoth .reason (by decide))
+    (hoth .trail (by decide)) (hoth .trail_pos (by decide)) (hoth .frame_trail (by decide))
+    (hoth .arena (by decide)) (hoth .watch_vec (by decide)) (hoth .watch_stk (by decide))
+  refine ⟨⟨hlen', hcore', hca.hdr.trans hhdr,
+    by rw [show vs_new.arena = vsa.arena from hoth .arena (by decide)]; exact hca.arena_refs,
+    by rw [show vs_new.repr = vsa.repr from hoth .repr (by decide)]; exact hca.repr_inv,
+    by rw [show vs_new.glue_used = vsa.glue_used from hoth .glue_used (by decide)]
+       exact hca.glue_used23_eq⟩,
+    by rw [show vs_new.lit_mark = vsa.lit_mark from hoth .lit_mark (by decide)]; exact hclra⟩
+
 public theorem wl_ext_growRehash_wp (Γ : Env)
     (hEval : Γ.Has "kissat_congruence_eval_gate" congEvalGateSpec)
     {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -1231,106 +1247,15 @@ public theorem wl_ext_growRehash_wp (Γ : Env)
                               have hht_clr : CongHtInv congAndArityMax F_cur h_clr.cur_vars.toNat
                                   vsh.scratch_buf vsh.scratch_buf g_len ht_off new_sz.toNat := by
                                 exact fun k hk => Or.inl (by rw [← hih_eq] at hk; exact hht_h k hk)
-                              have hcfg_clr : ha.CfgEq h_clr := rfl
-                              have hcv_clr : h_clr.cur_vars = ha.cur_vars := rfl
-                              have hlen_clr : ArrLensOk h_clr congEvalGateArrs vs_clr :=
-                                fun a hmem => by
-                                  by_cases hsa : a = .scratch_buf
-                                  · subst hsa
-                                    change vs_clr.scratch_buf.length = ha.scratch_cap.toNat
-                                    rw [show vs_clr.scratch_buf = scr_clr from
-                                      ArrVals.get_set_self vsh .scratch_buf scr_clr,
-                                      List.length_set, List.length_set]
-                                    exact hscrl_h
-                                  · rw [ArrVals.get_set_ne vsh hsa scr_clr, hvsh_eq a hsa,
-                                      ArrVals.get_set_ne vsa hsa scr']
-                                    exact hoka.1.arr_lens a hmem
-                              have hcore_clr := cg_congDenseCore_congr (h' := h_clr) hoka.1.core
-                                hcfg_clr hcv_clr rfl rfl rfl rfl hoka.1.core.cur_level_zero rfl rfl
-                                hoka.1.core.witness.inconsistent_sound
-                                ((ArrVals.get_set_ne (a := .scratch_buf) (b := .values)
-                                    vsh (by decide) scr_clr).trans
-                                  ((hvsh_eq .values (by decide)).trans
-                                    (ArrVals.get_set_ne (a := .scratch_buf) (b := .values)
-                                      vsa (by decide) scr')))
-                                ((ArrVals.get_set_ne (a := .scratch_buf) (b := .level)
-                                    vsh (by decide) scr_clr).trans
-                                  ((hvsh_eq .level (by decide)).trans
-                                    (ArrVals.get_set_ne (a := .scratch_buf) (b := .level)
-                                      vsa (by decide) scr')))
-                                ((ArrVals.get_set_ne (a := .scratch_buf) (b := .reason)
-                                    vsh (by decide) scr_clr).trans
-                                  ((hvsh_eq .reason (by decide)).trans
-                                    (ArrVals.get_set_ne (a := .scratch_buf) (b := .reason)
-                                      vsa (by decide) scr')))
-                                ((ArrVals.get_set_ne (a := .scratch_buf) (b := .trail)
-                                    vsh (by decide) scr_clr).trans
-                                  ((hvsh_eq .trail (by decide)).trans
-                                    (ArrVals.get_set_ne (a := .scratch_buf) (b := .trail)
-                                      vsa (by decide) scr')))
-                                ((ArrVals.get_set_ne (a := .scratch_buf) (b := .trail_pos)
-                                    vsh (by decide) scr_clr).trans
-                                  ((hvsh_eq .trail_pos (by decide)).trans
-                                    (ArrVals.get_set_ne (a := .scratch_buf) (b := .trail_pos)
-                                      vsa (by decide) scr')))
-                                ((ArrVals.get_set_ne (a := .scratch_buf) (b := .frame_trail)
-                                    vsh (by decide) scr_clr).trans
-                                  ((hvsh_eq .frame_trail (by decide)).trans
-                                    (ArrVals.get_set_ne (a := .scratch_buf) (b := .frame_trail)
-                                      vsa (by decide) scr')))
-                                ((ArrVals.get_set_ne (a := .scratch_buf) (b := .arena)
-                                    vsh (by decide) scr_clr).trans
-                                  ((hvsh_eq .arena (by decide)).trans
-                                    (ArrVals.get_set_ne (a := .scratch_buf) (b := .arena)
-                                      vsa (by decide) scr')))
-                                ((ArrVals.get_set_ne (a := .scratch_buf) (b := .watch_vec)
-                                    vsh (by decide) scr_clr).trans
-                                  ((hvsh_eq .watch_vec (by decide)).trans
-                                    (ArrVals.get_set_ne (a := .scratch_buf) (b := .watch_vec)
-                                      vsa (by decide) scr')))
-                                ((ArrVals.get_set_ne (a := .scratch_buf) (b := .watch_stk)
-                                    vsh (by decide) scr_clr).trans
-                                  ((hvsh_eq .watch_stk (by decide)).trans
-                                    (ArrVals.get_set_ne (a := .scratch_buf) (b := .watch_stk)
-                                      vsa (by decide) scr')))
-                              have h_lm_clr : vs_clr.lit_mark = vsa.lit_mark :=
-                                (ArrVals.get_set_ne (a := .scratch_buf) (b := .lit_mark)
-                                    vsh (by decide) scr_clr).trans
-                                  ((hvsh_eq .lit_mark (by decide)).trans
-                                    (ArrVals.get_set_ne (a := .scratch_buf) (b := .lit_mark)
-                                      vsa (by decide) scr'))
-                              have hclr_clr : CongLitMarksClear h_clr.max_vars.toNat
-                                  vs_clr.lit_mark := by
-                                rw [h_lm_clr]; exact hoka.2.1
-                              have h_ar_clr : vs_clr.arena = vsa.arena :=
-                                (ArrVals.get_set_ne (a := .scratch_buf) (b := .arena)
-                                    vsh (by decide) scr_clr).trans
-                                  ((hvsh_eq .arena (by decide)).trans
-                                    (ArrVals.get_set_ne (a := .scratch_buf) (b := .arena)
-                                      vsa (by decide) scr'))
-                              have hrefs_clr : arenaClauseRefs vs_clr.arena h_clr.arena_len.toNat =
-                                  arenaClauseRefs vs0.arena h0.arena_len.toNat := by
-                                rw [h_ar_clr]; exact hoka.1.arena_refs
-                              have h_rp_clr : vs_clr.repr = vsa.repr :=
-                                (ArrVals.get_set_ne (a := .scratch_buf) (b := .repr)
-                                    vsh (by decide) scr_clr).trans
-                                  ((hvsh_eq .repr (by decide)).trans
-                                    (ArrVals.get_set_ne (a := .scratch_buf) (b := .repr)
-                                      vsa (by decide) scr'))
-                              have hrepr_clr : CongReprInv F_cur (2 * h_clr.cur_vars.toNat)
-                                  vs_clr.repr := by
-                                rw [h_rp_clr]; exact hoka.1.repr_inv
-                              have h_gu_clr : vs_clr.glue_used = vsa.glue_used :=
-                                (ArrVals.get_set_ne (a := .scratch_buf) (b := .glue_used)
-                                    vsh (by decide) scr_clr).trans
-                                  ((hvsh_eq .glue_used (by decide)).trans
-                                    (ArrVals.get_set_ne (a := .scratch_buf) (b := .glue_used)
-                                      vsa (by decide) scr'))
-                              have hst_clr : CongCoreState F0 F_cur congEvalGateArrs h0 h_clr
-                                  vs0 vs_clr :=
-                                ⟨hlen_clr, hcore_clr, hoka.1.hdr.trans ⟨hcfg_clr, hcv_clr, rfl, rfl,
-                                  rfl, rfl, rfl, rfl, rfl⟩, hrefs_clr, hrepr_clr,
-                                  by rw [h_gu_clr]; exact hoka.1.glue_used23_eq⟩
+                              have hoth_clr : ∀ a ≠ .scratch_buf, vs_clr a = vsa a :=
+                                fun a ha_ne =>
+                                  (ArrVals.get_set_ne vsh ha_ne scr_clr).trans
+                                    ((hvsh_eq a ha_ne).trans (ArrVals.get_set_ne vsa ha_ne scr'))
+                              have hsb_clr : vs_clr.scratch_buf = scr_clr :=
+                                ArrVals.get_set_self vsh .scratch_buf scr_clr
+                              obtain ⟨hst_clr, hclr_clr⟩ := wl_ext_coreState_of_other (rs' := 0#64)
+                                hoka.1 hoka.2.1 hoth_clr
+                                (by rw [hsb_clr, List.length_set, List.length_set]; exact hscrl_h)
                               have hlay_h0 : CongCtrlLayout h_clr vsh.scratch_buf g_len
                                   ctrl_off.toNat occ_bkt bkt_off tail_off inq_off q_off ht_off
                                   new_sz.toNat := by
@@ -1342,8 +1267,6 @@ public theorem wl_ext_growRehash_wp (Γ : Env)
                                 hlay_h0 hscrl_h hseq_h hht_clr hocc_h
                               have hp11 := wl_set_mode_pres (mval := 0#32) 11 (Or.inr rfl)
                                 hp10.2.1 hp10.1 hp10.2.2.1 hp10.2.2.2.1 hp10.2.2.2.2
-                              have hsb_clr : vs_clr.scratch_buf = scr_clr :=
-                                ArrVals.get_set_self vsh .scratch_buf scr_clr
                               have hok_clr : WlStOk F0 F_cur g_len ctrl_off.toNat occ_bkt bkt_off
                                   tail_off inq_off q_off ht_off new_sz.toNat occ_end h0 h_clr vs0
                                   vs_clr :=

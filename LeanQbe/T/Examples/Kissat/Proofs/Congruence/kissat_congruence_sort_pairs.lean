@@ -31,6 +31,47 @@ open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.A
 open LeanQbe.T.Examples.Kissat.Spec.Congruence
 open LeanQbe.T.Examples.Kissat.Src.Congruence
 
+private noncomputable def sortPairsSwap4 (ae : List (BitVec 32)) (k : Nat)
+    (hk1 : 1 < k) (hkl : 2 * k ≤ ae.length) : List (BitVec 32) :=
+  have hb0 : 0 < ae.length := by omega
+  have hb1 : 1 < ae.length := by omega
+  have hb2 : 2 * k - 2 < ae.length := by omega
+  have hb3 : 2 * k - 1 < (ae.set 0 (ae[2 * k - 2]'hb2)).length := by rw [List.length_set]; omega
+  ((((ae.set 0 (ae[2 * k - 2]'hb2)).set 1
+    ((ae.set 0 (ae[2 * k - 2]'hb2))[2 * k - 1]'hb3)).set
+    (2 * k - 2) (ae[0]'hb0)).set
+    (2 * k - 1) (ae[1]'hb1))
+
+private theorem sort_pairs_swap4_ok {P : BitVec 32 → BitVec 32 → Prop}
+    {ae a0 : List (BitVec 32)} {n : Nat} {e_i : BitVec 64}
+    (he_gt1 : 1 < e_i.toNat) (hen : e_i.toNat ≤ n)
+    (he1_n : (e_i - 1#64).toNat = e_i.toNat - 1)
+    (h2n : 2 * n ≤ ae.length)
+    (hpe : CongPairsOk P ae n)
+    (hsuf : ∀ idx, 2 * n ≤ idx → ae[idx]? = a0[idx]?) :
+    let sw := sortPairsSwap4 ae e_i.toNat he_gt1 (Nat.le_trans (Nat.mul_le_mul_left 2 hen) h2n)
+    sw.length = ae.length ∧ CongPairsOk P sw n ∧
+      (∀ idx, 2 * n ≤ idx → sw[idx]? = a0[idx]?) := by
+  have hk2 : 2 * e_i.toNat ≤ ae.length := Nat.le_trans (Nat.mul_le_mul_left 2 hen) h2n
+  have hsw_eq : sortPairsSwap4 ae e_i.toNat he_gt1 hk2 =
+      ((((ae.set (2 * 0) (ae[2 * (e_i - 1#64).toNat]'(by omega))).set
+        (2 * 0 + 1) (ae[2 * (e_i - 1#64).toNat + 1]'(by omega))).set
+        (2 * (e_i - 1#64).toNat) (ae[2 * 0]'(by omega))).set
+        (2 * (e_i - 1#64).toNat + 1) (ae[2 * 0 + 1]'(by omega))) := by
+    unfold sortPairsSwap4
+    dsimp only
+    rw [List.getElem_set_ne (by omega)]
+    simp only [Nat.mul_zero, Nat.zero_add, he1_n,
+      show 2 * (e_i.toNat - 1) = 2 * e_i.toNat - 2 by omega,
+      show 2 * e_i.toNat - 2 + 1 = 2 * e_i.toNat - 1 by omega]
+  refine ⟨by unfold sortPairsSwap4; dsimp only; simp only [List.length_set],
+    hsw_eq ▸ congPairsOk_swap (i := 0) (j := (e_i - 1#64).toNat) hpe
+      (by omega) (by rw [he1_n]; omega) h2n,
+    fun idx hidx => by
+      rw [hsw_eq]
+      exact (swap_suffix_eq (i := 0) (j := (e_i - 1#64).toNat)
+        (by omega) (by rw [he1_n]; omega) h2n hidx).trans (hsuf idx hidx)⟩
+
 public theorem kissat_congruence_sort_pairs_wp (Γ : Env)
     (hSift : Γ.Has "kissat_congruence_sift_pairs" congSiftPairsSpec) :
     ∀ a m Q X, congSortPairsSpec a m Q X →
@@ -85,47 +126,18 @@ public theorem kissat_congruence_sort_pairs_wp (Γ : Env)
                 · ftactic =>
                     have he_gt1 : 1 < e_i.toNat := by assumption
                     have he1_n : (e_i - 1#64).toNat = e_i.toNat - 1 := by bv_omega
+                    have h2n_ae : 2 * n.toNat ≤ ae.length := hlen_e.symm ▸ h2n
+                    obtain ⟨hlen_sw, hp_sw, hsuf_sw⟩ :=
+                      sort_pairs_swap4_ok he_gt1 hen he1_n h2n_ae hpe hsuf_e
                     rename_i _ pk3 _ _ _ _ pk2 _ _ _ _ pk1 _ _ _ m_sw pk0 _ _ hm_sw
-                    subst pk3 pk2 pk1 pk0
-                    have hpk3_idx :
-                        (ae.set 0 (ae[2 * e_i.toNat - 2]'(by omega)))[2 * e_i.toNat - 1]? =
-                        ae[2 * e_i.toNat - 1]? := List.getElem?_set_ne (by omega)
-                    have hsw_eq :
-                        ((((ae.set 0 (ae[2 * e_i.toNat - 2]'(by omega))).set 1
-                          ((ae.set 0 (ae[2 * e_i.toNat - 2]'(by omega)))[2 * e_i.toNat - 1]'(by
-                            rw [List.length_set]; omega))).set
-                          (2 * e_i.toNat - 2) (ae[0]'(by omega))).set
-                          (2 * e_i.toNat - 1) (ae[1]'(by omega))) =
-                        ((((ae.set (2 * 0) (ae[2 * (e_i - 1#64).toNat]'(by omega))).set
-                          (2 * 0 + 1) (ae[2 * (e_i - 1#64).toNat + 1]'(by omega))).set
-                          (2 * (e_i - 1#64).toNat) (ae[2 * 0]'(by omega))).set
-                          (2 * (e_i - 1#64).toNat + 1) (ae[2 * 0 + 1]'(by omega))) := by
-                      rw [List.getElem_set_ne (by omega)]
-                      simp only [Nat.mul_zero, Nat.zero_add, he1_n,
-                        show 2 * (e_i.toNat - 1) = 2 * e_i.toNat - 2 by omega,
-                        show 2 * e_i.toNat - 2 + 1 = 2 * e_i.toNat - 1 by omega]
-                    have hp_sw : CongPairsOk P
-                        ((((ae.set 0 (ae[2 * e_i.toNat - 2]'(by omega))).set 1
-                          ((ae.set 0 (ae[2 * e_i.toNat - 2]'(by omega)))[2 * e_i.toNat - 1]'(by
-                            rw [List.length_set]; omega))).set
-                          (2 * e_i.toNat - 2) (ae[0]'(by omega))).set
-                          (2 * e_i.toNat - 1) (ae[1]'(by omega))) n.toNat :=
-                      hsw_eq ▸ congPairsOk_swap (i := 0) (j := (e_i - 1#64).toNat) hpe
-                        (by omega) (by rw [he1_n]; omega) (by omega)
-                    have hsuf_sw : ∀ idx, 2 * n.toNat ≤ idx →
-                        ((((ae.set 0 (ae[2 * e_i.toNat - 2]'(by omega))).set 1
-                          ((ae.set 0 (ae[2 * e_i.toNat - 2]'(by omega)))[2 * e_i.toNat - 1]'(by
-                            rw [List.length_set]; omega))).set
-                          (2 * e_i.toNat - 2) (ae[0]'(by omega))).set
-                          (2 * e_i.toNat - 1) (ae[1]'(by omega)))[idx]? = a0[idx]? := by
-                      intro idx hidx
-                      rw [hsw_eq]
-                      exact (swap_suffix_eq (i := 0) (j := (e_i - 1#64).toNat)
-                        (by omega) (by rw [he1_n]; omega) (by omega) hidx).trans (hsuf_e idx hidx)
+                    have hpk0_eq : pk0 = sortPairsSwap4 ae e_i.toNat he_gt1
+                        (Nat.le_trans (Nat.mul_le_mul_left 2 hen) h2n_ae) := by
+                      subst pk3 pk2 pk1 pk0; rfl
+                    rw [hpk0_eq] at hm_sw
                     refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply (hSift _ _ _ _)
                     exact ⟨P, _, R, by bv_omega,
-                      by simp only [List.length_set, hlen_e]; bv_omega,
-                      by simp only [List.length_set, hlen_e]; exact halen,
+                      by rw [hlen_sw, hlen_e]; bv_omega,
+                      by rw [hlen_sw, hlen_e]; exact halen,
                       fun k hk => hp_sw k (by bv_omega), hm_sw,
                       fun ae2 m2 hlen2 hp2 hsuf2 hm2 => by
                         sym =>
@@ -133,7 +145,7 @@ public theorem kissat_congruence_sort_pairs_wp (Γ : Env)
                           · ftactic => bv_omega
                           · ftactic =>
                               exact ⟨ae2, by bv_omega, by bv_omega,
-                                hlen2.trans (by simp [hlen_e]),
+                                hlen2.trans (hlen_sw.trans hlen_e),
                                 congPairsOk_of_prefix hp2 hp_sw hsuf2,
                                 fun idx hidx => (hsuf2 idx (by bv_omega)).trans (hsuf_sw idx hidx),
                                 hm2⟩⟩

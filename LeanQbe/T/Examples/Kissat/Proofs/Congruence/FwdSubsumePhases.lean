@@ -50,7 +50,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Clause
 
 /-! ## 1. Last-Irredundant Scan & Dense-Propagate Tail -/
 
-@[expose] public def fs_last_irred_expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def fs_last_irred_expr {V : Ty → Type} {L : List Ty → Type}
     (h pArena : V i64) (kExit : Tup V [i64, i64] → Expr V L [i64]) : Expr V L [i64] :=
   .group (sig := [[i64, i64]]) (fun Jex => .cons kExit .nil) fun Jex =>
   .group (sig := [[i64, i64]]) (fun Jp => .cons (fun pp =>
@@ -160,7 +160,7 @@ public theorem fs_last_irred_wp (Γ : Env) (hNext : Γ.Has "kissat_arena_next" a
                   · ftactic => rfl)
         · ftactic => exact rfl
 
-@[expose] public def fs_finish_dense_prop_expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def fs_finish_dense_prop_expr {V : Ty → Type} {L : List Ty → Type}
     (h : V i64) : Expr V L [i64] :=
   .group (sig := [[]]) (fun Jscf => .cons (fun _ =>
      .group (sig := [[i64]]) (fun Jr => .cons (fun r => .ret (.var r.1, ())) .nil) fun Jr =>
@@ -263,7 +263,7 @@ public theorem fs_finish_dense_prop_wp (Γ : Env)
 
 /-! ## 2. Literal-Mark Clear & Match-Init Loops -/
 
-@[expose] public def fs_clear_lm_expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def fs_clear_lm_expr {V : Ty → Type} {L : List Ty → Type}
     (pLitMark pTmp : V i64) (msz : V i32) (kExit : Expr V L [i64]) : Expr V L [i64] :=
   .group (sig := [[i32]]) (fun Js => .cons (fun p =>
     .let_ ⟨.cmp .ult i32, (.var p.1, (.var msz, ()))⟩ fun p_cmp =>
@@ -361,7 +361,7 @@ public theorem fs_clear_lm_wp (Γ : Env) {F0 : CNF Nat} {F_cur : List (List Nat)
           dsimp only [R'] at hmc; framecalc
         exact hk lm mc hst' hclr hm_out
 
-@[expose] public def fs_mch_init_expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def fs_mch_init_expr {V : Ty → Type} {L : List Ty → Type}
     (pMinClr pFlags pRepr cv64 : V i64) (kExit : Tup V [i64, .bool] → Expr V L [i64]) :
     Expr V L [i64] :=
   .group (sig := [[i64]]) (fun Ji => .cons (fun p =>
@@ -560,7 +560,7 @@ public theorem fs_mch_init_wp (Γ : Env) (hFind : Γ.Has "kissat_congruence_find
 
 /-! ## 3. Clause Reduction Inner Loops (`fs_find_fast_wp`, `fs_reduce_k_wp`, `fs_pass1_k_wp`) -/
 
-@[expose] public def fs_find_fast_expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def fs_find_fast_expr {V : Ty → Type} {L : List Ty → Type}
     (pRepr : V i64) (l : V i32) (k : V i32 → Expr V L [i64]) : Expr V L [i64] :=
   .group (sig := [[i32]]) (fun Jr => .cons (fun r => k r.1) .nil) fun Jr =>
   .let_ ⟨.zext 32 64, (.var l, ())⟩ fun pz =>
@@ -609,7 +609,7 @@ public theorem fs_find_fast_wp (Γ : Env) (hFind : Γ.Has "kissat_congruence_fin
               fsteps_nogrp
               ftactic => exact ⟨repr_r, hrl_r, hrepr_r, hr_lt, heqv_lr, hmr⟩
 
-@[expose] public def fs_reduce_k_expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def fs_reduce_k_expr {V : Ty → Type} {L : List Ty → Type}
     (pRepr pArena pVals pLitMark pTmp cv64 : V i64) (cref csz : V i32)
     (Jk2_ex : L [.bool, .bool, .bool, i32, i32]) : Expr V L [i64] :=
   .group (sig := [[i32, i32]]) (fun Jk => .cons (fun p =>
@@ -941,7 +941,7 @@ public theorem fs_reduce_k_wp (Γ : Env) (hFind : Γ.Has "kissat_congruence_find
               hrkl hreprk hlml html hmsz_cv hmk_in (fun _ _ _ => hk_eq ▸ hsem_in) ?_
             dsimp only [R'] at hmk_in_m; framecalc
 
-@[expose] public def fs_pass1_k_expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def fs_pass1_k_expr {V : Ty → Type} {L : List Ty → Type}
     (pRepr pMinClr pArena pVals pLitMark pTmp p64 cv64 : V i64) (sz : V i32)
     (Jk1_ex : L [.bool, .bool, .bool, .bool, i32, i32]) : Expr V L [i64] :=
   .group (sig := [[.bool, i32, i32]]) (fun Jk => .cons (fun p =>
@@ -1312,7 +1312,7 @@ public theorem fs_pass1_k_wp (Γ : Env) (hFind : Γ.Has "kissat_congruence_find"
 
 /-! ## 5. Clause-Count Decrement (`fs_dec_red_irred_wp`, `fs_dec_hdr_red_wp`) -/
 
-@[expose] public def fs_dec_hdr_word_expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def fs_dec_hdr_word_expr {V : Ty → Type} {L : List Ty → Type}
     (hp : V i64) (off : BitVec 64) (k : Expr V L [i64]) : Expr V L [i64] :=
   .group (sig := [[]]) (fun _Jd => .cons (fun _ => k) .nil) fun Jd =>
   .let_ ⟨.add i64, (.var hp, (.imm off, ()))⟩ fun p1 =>
@@ -1326,14 +1326,14 @@ public theorem fs_pass1_k_wp (Γ : Env) (hFind : Γ.Has "kissat_congruence_find"
      .store (t := i64) (.var v3.1) (.var p3.1) (.jump Jd.1 ()))
     (.jump Jd.1 ())
 
-@[expose] public def fs_dec_red_irred_expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def fs_dec_red_irred_expr {V : Ty → Type} {L : List Ty → Type}
     (hp : V i64) (isRed : V .bool) (k : Expr V L [i64]) : Expr V L [i64] :=
   .group (sig := [[]]) (fun _J => .cons (fun _ => k) .nil) fun J =>
   .jnz (.var isRed)
     (fs_dec_hdr_word_expr hp 496 (.jump J.1 ()))
     (fs_dec_hdr_word_expr hp 488 (.jump J.1 ()))
 
-@[expose] public def fs_dec_hdr_red_expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def fs_dec_hdr_red_expr {V : Ty → Type} {L : List Ty → Type}
     (hp : V i64) (hdr : V i32) (k : Expr V L [i64]) : Expr V L [i64] :=
   .group (sig := [[]]) (fun _J => .cons (fun _ => k) .nil) fun J =>
   .let_ ⟨.and i32, (.var hdr, (.imm 4194304, ()))⟩ fun p1 =>

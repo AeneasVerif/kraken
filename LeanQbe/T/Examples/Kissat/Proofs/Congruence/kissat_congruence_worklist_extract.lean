@@ -47,7 +47,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Congruence
 
 /-! ## 1. Main Gate-Extraction Loop Sub-Expression & WP Theorem -/
 
-private def wl_ext_mainLoopExpr {V : Ty → Type} {L : List Ty → Type}
+private noncomputable def wl_ext_mainLoopExpr {V : Ty → Type} {L : List Ty → Type}
     (hp gLen ctrlOff tlim scrPtr : V i64) (occU : V i32)
     (bkt64 htOff tail64 htSzInit dummy : V i64) :
     Expr V L [i64] :=
@@ -390,7 +390,7 @@ private theorem wl_ext_mainLoop_wp (Γ : Env)
 
 /-! ## 2. Initialization Loops (`wl_ext_clearBkt`, `wl_ext_clearInq`) -/
 
-private def wl_ext_clearBktExpr {V : Ty → Type} {L : List Ty → Type}
+private noncomputable def wl_ext_clearBktExpr {V : Ty → Type} {L : List Ty → Type}
     (scrPtr : V i64) (occ32 : V i32) (bkt64 tail64 : V i64)
     (kAfter : Expr V L [i64]) : Expr V L [i64] :=
   .group (sig := [[i64]]) (fun Js => .cons (fun p =>
@@ -517,7 +517,7 @@ private theorem wl_ext_clearBkt_wp (Γ : Env)
             clear hm_scra
             exact hk vsa ma hvsa_eq hscrl_a (hia_eq ▸ hbk_a) hagree_a hma_p)
 
-private def wl_ext_clearInqExpr {V : Ty → Type} {L : List Ty → Type}
+private noncomputable def wl_ext_clearInqExpr {V : Ty → Type} {L : List Ty → Type}
     (scrPtr inq64 iw : V i64) (kAfter : Tup V [i64] → Expr V L [i64]) : Expr V L [i64] :=
   .group (sig := [[i64]]) (fun Js => .cons (fun p_1 =>
     .let_ ⟨.cmp .ult i64 .bool rfl, (.var p_1.fst, (.var iw, ()))⟩ fun p =>
@@ -874,13 +874,12 @@ public theorem kissat_congruence_worklist_extract_wp (Γ : Env)
                   have hok_i : WlStOk F0 F_cur g_len.toNat ctrl_off.toNat occ_bkt bkt_off tail_off
                       inq_off q_off ht_off ht_sz g_len.toNat h0 h0 vs0 vs_i :=
                     ⟨hst_i, hclr_i, hlay_i, hseq_i, hht_i, hocc_i⟩
-                  rw [hld1_eq, hld2_eq, hld4_eq, hld5_eq, hld6_eq]
-                  change wp Γ Q X (wl_ext_mainLoopExpr hp g_len ctrl_off tlim h0.scratch_buf
-                    (BitVec.ofNat 32 occ_bkt) (BitVec.ofNat 64 bkt_off) (BitVec.ofNat 64 ht_off)
-                    (BitVec.ofNat 64 tail_off) (BitVec.ofNat 64 ht_sz) iw) m_init
-                  exact wl_ext_mainLoop_wp Γ hEval hg_pos hg_le hc_cap htlim_le hht_pos hht_bnd0
-                    hg_ht_le hht_cap0 hceqs.2.1 hceqs.2.2.1 hceqs.2.2.2.1 hceqs.2.2.2.2.1 ho_pos
-                    hopow hin_i hc10_i hc11_i hok_i hm_i hQ)
+                  have hml := wl_ext_mainLoop_wp Γ hEval (dummy := iw) (X := X)
+                    hg_pos hg_le hc_cap htlim_le hht_pos hht_bnd0 hg_ht_le hht_cap0
+                    hceqs.2.1 hceqs.2.2.1 hceqs.2.2.2.1 hceqs.2.2.2.2.1 ho_pos hopow
+                    hin_i hc10_i hc11_i hok_i hm_i hQ
+                  rw [← hld1_eq, ← hld2_eq, ← hld4_eq, ← hld5_eq, ← hld6_eq] at hml
+                  exact hml)
     (fun _ _ => by
       sym =>
         fsteps_nogrp

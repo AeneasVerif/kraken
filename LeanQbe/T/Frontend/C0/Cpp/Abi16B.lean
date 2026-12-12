@@ -70,16 +70,60 @@ partial def qualTypeHasF64 (sym : SymbolTable) (qt : QualType) (fuel : Nat := 16
   | .anonAggregate _ flds => flds.any fun f => qualTypeHasF64 sym f.ty (fuel - 1)
   | _ => false
 
+mutual
+  /-- Recursively check whether `fields` contains any `mutable` data member (directly or inside
+  a nested struct/class/array/anonymous aggregate), requiring `.memOnly` storage so `const`
+  methods observe writes. -/
+  partial def classHasMutableField (sym : SymbolTable) (fields : List FieldInfo)
+      (fuel : Nat := 16) : Bool :=
+    if fuel == 0 then true
+    else fields.any fun f =>
+      f.isMutable || qualTypeHasMutableField sym f.ty (fuel - 1)
+
+  /-- Recursively check whether `qt` contains any `mutable` data member across structs, unions,
+  arrays, and anonymous aggregates (failing closed on fuel exhaustion). -/
+  partial def qualTypeHasMutableField (sym : SymbolTable) (qt : QualType)
+      (fuel : Nat := 16) : Bool :=
+    if fuel == 0 then true
+    else match qt.ty with
+    | .array e _ => qualTypeHasMutableField sym e (fuel - 1)
+    | .structTag p _ | .unionTag p _ | .named p _ =>
+      let subNm := manglePath p
+      match sym.classes.get? subNm with
+      | some subCi => classHasMutableField sym subCi.fields (fuel - 1)
+      | none =>
+        match sym.typedefs.get? subNm with
+        | some tgt => qualTypeHasMutableField sym tgt (fuel - 1)
+        | none => false
+    | .anonAggregate _ flds =>
+      flds.any fun f => f.isMutable || qualTypeHasMutableField sym f.ty (fuel - 1)
+    | _ => false
+end
+
 /-- Check whether any field is a nested struct/union whose size is strictly smaller than `parentSz`,
-which cannot be bit-extracted as a whole struct value in `C0.Lower`. -/
+which cannot be bit-extracted as a whole struct value in `C0.Lower`. A transparent single-field
+`.regHandle` wrapper (e.g. `class expr : public object_ref` with sole field `__base` of equal size)
+stays `.regHandle` even when its base `needsDtor`. -/
 def hasSmallerStructField (sym : SymbolTable) (parentSz : Nat) (fields : List FieldInfo) : Bool :=
-  fields.any fun f =>
+  match fields with
+  | [f] =>
     match classNameOfQualType? sym f.ty with
     | some subNm =>
       match sym.classes.get? subNm with
-      | some subCi => subCi.sizeBytes < parentSz || subCi.needsDtor
+      | some subCi =>
+        if f.name == "__base" && subCi.sizeBytes == parentSz &&
+            (subCi.kind == .regHandle parentSz) then false
+        else subCi.sizeBytes < parentSz || subCi.needsDtor
       | none => false
     | none => false
+  | _ =>
+    fields.any fun f =>
+      match classNameOfQualType? sym f.ty with
+      | some subNm =>
+        match sym.classes.get? subNm with
+        | some subCi => subCi.sizeBytes < parentSz || subCi.needsDtor
+        | none => false
+      | none => false
 
 /-- Recursively flatten `fields` into SROA scalar `(fieldKey, qualType)` pairs (cap `≤ 7`, no
 bitfields, no `f64`, no unions/arrays). Nested `.sroa` subobjects flatten with `__f_` keys;
@@ -115,14 +159,14 @@ partial def flattenSroaFields (sym : SymbolTable) (fields : List FieldInfo)
 def classifyClassKindDeep (sym : SymbolTable) (isUnion : Bool) (sizeBytes : Nat)
     (fields : List FieldInfo) (rawFields : List CppFieldDecl)
     (isPolymorphic : Bool := false) : ClassKind :=
-  if isPolymorphic then
+  if isPolymorphic || classHasMutableField sym fields then
     .memOnly
   else
     let hasAnonField := rawFields.any fun f => f.name.isNone
     let hasF64 := fields.any fun f => qualTypeHasF64 sym f.ty
     let hasArr := fields.any fun f => f.ty.ty matches .array _ _
     let isRegSz := sizeBytes == 1 || sizeBytes == 2 || sizeBytes == 4 || sizeBytes == 8
-    if !isUnion && isRegSz && !hasF64 && !hasArr &&
+    if !isUnion && !hasAnonField && isRegSz && !hasF64 && !hasArr &&
         !hasSmallerStructField sym sizeBytes fields then
       .regHandle sizeBytes
     else if !isUnion && !hasAnonField then
@@ -144,11 +188,16 @@ partial def qualTypeDisallowsAbi16B (sym : SymbolTable) (qt : QualType)
   | .span elem => qualTypeDisallowsAbi16B sym elem (fuel - 1)
   | .unionTag _ _ => true
   | .anonAggregate isU flds =>
-    isU || flds.any fun f => qualTypeDisallowsAbi16B sym f.ty (fuel - 1)
+    isU || flds.any fun f =>
+      f.bitWidth.isSome || f.isMutable || qualTypeDisallowsAbi16B sym f.ty (fuel - 1)
   | .structTag [nm] _ | .named [nm] _ =>
     if let some ci := sym.classes.get? nm then
-      ci.isUnion || ci.isPolymorphic ||
-        ci.fields.any fun f => qualTypeDisallowsAbi16B sym f.ty (fuel - 1)
+      ci.isUnion || ci.isPolymorphic || ci.needsDtor ||
+        ci.isMoveOnly || ci.hasMoveCtor || ci.hasMoveAssign ||
+        ci.hasCopyCtor || ci.hasCopyAssign || ci.hasDeletedCopyAssign ||
+        ci.ctors.any (fun c => isCopyCtorSig ci.canonName c.params) ||
+        ci.fields.any fun f =>
+          f.bitWidth.isSome || f.isMutable || qualTypeDisallowsAbi16B sym f.ty (fuel - 1)
     else !sym.enums.contains nm
   | _ => true
 
@@ -160,8 +209,10 @@ def isTwoRegIntStruct16B (sym : SymbolTable) (ci : ClassInfo) : Bool :=
   !ci.hasCopyCtor && !ci.hasCopyAssign && !ci.hasDeletedCopyAssign &&
   !(ci.ctors.any fun c => isCopyCtorSig ci.canonName c.params) &&
   !ci.isLambdaClosure && !ci.canonName.startsWith "__cpp0_fnref_" &&
+  (ci.kind matches .sroa _) &&
   ci.sizeBytes == 16 && ci.alignBytes ≤ 8 && !ci.fields.isEmpty &&
-  ci.fields.all fun f => !qualTypeDisallowsAbi16B sym f.ty
+  ci.fields.all fun f =>
+    f.bitWidth.isNone && !f.isMutable && !qualTypeDisallowsAbi16B sym f.ty
 
 /-- If `qt` is a non-reference value `.sroa` class, return `(clsCanon, flattenedScalarFields)`. -/
 def sroaFieldsOfValueQual? (sym : SymbolTable) (qt : QualType) :

@@ -700,17 +700,18 @@ mutual
             throw s!"unexpanded parameter pack '{nm}' in lambda capture"
           else pure (.byRef nm)
         | .thisCap => pure .thisCap
-      let ps' ← ps.mapM fun p => do
-        pure {
-          p with
-          ty := ← substQualType env p.ty
-          defaultVal := ← p.defaultVal.mapM (substExpr env)
-        }
-      let rt'? ← rt?.mapM (substQualType env)
-      let env1 := env.shadowParams ps'
+      let mut cur := env
+      let mut ps' : List ParamDecl := []
+      for p in ps do
+        let ty' ← substQualType cur p.ty
+        let def'? ← p.defaultVal.mapM (substExpr cur)
+        let p' := { p with ty := ty', defaultVal := def'? }
+        ps' := ps' ++ [p']
+        if let some nm := p'.name then cur := cur.shadowVal nm
+      let rt'? ← rt?.mapM (substQualType cur)
       let env2 := caps'.foldl (fun acc c => match c with
         | .initVal nm _ | .initRef nm _ => acc.shadowVal nm
-        | _ => acc) env1
+        | _ => acc) cur
       let (body', _) ← substStmtList env2 body
       pure (.lambda defCap caps' ps' rt'? isMut body')
     | .templateCall path isG targs tail args =>

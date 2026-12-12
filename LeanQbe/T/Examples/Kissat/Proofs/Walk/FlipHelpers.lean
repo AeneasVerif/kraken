@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Walk.kissat_walk_flip_literal
 public import LeanQbe.T.Examples.Kissat.Proofs.Walk.Basic
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
@@ -120,7 +121,7 @@ public theorem flip_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           (Expr.jump Js.fst (Arg.var fsteps, ()))) m := by
   refine wp_join_group (ts := [i64]) (fun _ m1 => m1 = m) ?_ ?_
   · intro _ ⟨clp, ⟨⟩⟩ m1 hm1
-    rw [hm1]; simp only [Blocks.get]
+    rw [hm1, Blocks.get_here]
     sym =>
       fsteps_nogrp
       ftactic =>

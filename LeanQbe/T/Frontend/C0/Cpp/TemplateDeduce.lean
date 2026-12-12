@@ -112,6 +112,25 @@ private def dctxNormConst (dctx : DeduceCtx) (qt : QualType) (v : Int) : Int :=
   normalizeConstForTyCore (dctxResolveAlias dctx) (fun p => dctxLookupEnumBase dctx p false) qt v
     (some fun p g => dctxLookupEnumBase dctx p g)
 
+private def dctxCheckNttpRange (dctx : DeduceCtx) (qt : QualType) (v : Int) : Except String Int :=
+  checkNttpRangeCore (dctxResolveAlias dctx) (fun p => dctxLookupEnumBase dctx p false) qt v
+    (some fun p g => dctxLookupEnumBase dctx p g)
+
+private def dctxEnumId (dctx : DeduceCtx) (qt : QualType) : Option (String × Bool) :=
+  let rqt := dctxResolveAlias dctx qt
+  match rqt.ty with
+  | .enumTag p g => some (manglePath p, dctxIsScopedEnum dctx p g)
+  | .named p g =>
+    if (dctxLookupEnumBase dctx p g).isSome then
+      some (manglePath p, dctxIsScopedEnum dctx p g)
+    else none
+  | _ => none
+
+private def dctxExprEnumId (dctx : DeduceCtx) (e : CppExpr) : Option (String × Bool) :=
+  match dctx.constScope? with
+  | some sc => inferConstExprEnumTag? sc [] none {} 32 e
+  | none => inferConstExprEnumTag? dctx.constEnv.toScope [] none {} 32 e
+
 private def dctxEvalConst (dctx : DeduceCtx) (e : CppExpr) : Except String Int :=
   match dctx.constScope? with
   | some sc => evalConstIntWithScope sc [] {} 1024 e
@@ -154,13 +173,14 @@ private def bindTypeParam (binds : DeduceBindings) (nm : String) (ty : QualType)
   else
     pure { binds with typeBinds := binds.typeBinds.insert nm ty }
 
-private def bindValParam (dctx : DeduceCtx) (binds : DeduceBindings) (nm : String) (v : Int) :
-    Except String DeduceBindings := do
+private def bindValParam (dctx : DeduceCtx) (binds : DeduceBindings) (nm : String) (v : Int)
+    (argTy? : Option QualType := none) : Except String DeduceBindings := do
   let some nty := dctx.nttpTypes.get? nm
     | return binds
   if binds.skolemValBinds.contains nm then
     throw s!"conflicting deduction for non-type template parameter '{nm}' (concrete vs skolem)"
-  let nv := dctxNormConst dctx nty v
+  checkNttpEnumCompat (dctxEnumId dctx nty) (argTy?.bind (dctxEnumId dctx))
+  let nv ← dctxCheckNttpRange dctx nty v
   if let some (_, prev) := binds.valBinds.get? nm then
     if prev != nv then
       throw (s!"conflicting deduction for non-type template parameter '{nm}': " ++
@@ -468,8 +488,12 @@ mutual
               throw s!"'const T&' does not subsume non-const 'T&' in partial ordering"
             return ← unifyQualType dctx binds (stripConstIf pIn.isConst pIn)
               (stripConstIf pIn.isConst aIn) false true false
-          | _ =>
+          | .rvalRef _ =>
             throw s!"lvalue reference '{ppCanonQualType paramTy}' requires lvalue reference"
+          | _ =>
+            -- ISO C++17 `[temp.deduct.partial]/5`: strip ref when P is ref and A is non-ref.
+            return ← unifyQualType dctx binds { pIn with isConst := false }
+              { argTy with isConst := false } false true false
         else
           let aIn := argTy.stripRef
           if !pIn.isConst then
@@ -494,7 +518,9 @@ mutual
               return ← bindTypeParam binds fwdNm argTy
             throw s!"rvalue reference '{ppCanonQualType paramTy}' cannot bind to lvalue"
           | _ =>
-            throw s!"rvalue reference '{ppCanonQualType paramTy}' requires reference"
+            -- ISO C++17 `[temp.deduct.partial]/5`: strip ref when P is ref and A is non-ref.
+            return ← unifyQualType dctx binds { pIn with isConst := false }
+              { argTy with isConst := false } false false false
         else
           if argTy.isRef then
             if let some fwdNm := isFwdRefPattern dctx pIn then
@@ -734,7 +760,7 @@ mutual
         cur ← unifyQualType dctx cur pqt cqt false
       | .exprArg (.var nNm), .valArg aty v =>
         if dctx.nttpTypes.contains nNm then
-          cur ← bindValParam dctx cur nNm v
+          cur ← bindValParam dctx cur nNm v (some aty)
         else
           deferredExprs := deferredExprs ++ [(.var nNm, aty, v)]
       | .exprArg (.var nNm), .skolemVal skTy skId =>
@@ -782,8 +808,9 @@ mutual
           let mut sawSkolem := false
           for targ in tailTargets do
             match targ with
-            | .valArg _ v =>
-              let nv := dctxNormConst dctx nty v
+            | .valArg aty v =>
+              checkNttpEnumCompat (dctxEnumId dctx nty) (dctxEnumId dctx aty)
+              let nv ← dctxCheckNttpRange dctx nty v
               vals := vals ++ [nv]
               seq := seq ++ [.valArg nty nv]
             | .skolemVal skTy skId =>
@@ -820,7 +847,8 @@ mutual
       for (e, aty, av) in deferredExprs do
         let eSub ← substExpr subEnv e
         let ev ← dctxEvalConst dctx eSub
-        let nv := dctxNormConst dctx aty ev
+        checkNttpEnumCompat (dctxEnumId dctx aty) (dctxExprEnumId dctx eSub)
+        let nv ← dctxCheckNttpRange dctx aty ev
         if nv != av then
           throw s!"non-type template argument mismatch ({nv} != {av})"
     pure cur
@@ -897,7 +925,7 @@ def deduceFnTemplateBindings (dctx : DeduceCtx) (tparams : List TemplateParam)
       if let earg :: rest := remExplicit then
         remExplicit := rest
         match earg with
-        | .valArg _ v => binds ← bindValParam dctx binds nm v
+        | .valArg aty v => binds ← bindValParam dctx binds nm v (some aty)
         | .skolemVal skTy skId => binds ← bindSkolemValParam dctx binds nm skTy skId
         | .typeArg _ =>
           throw s!"non-type template parameter '{nm}' expects a constant expression, got a type"
@@ -964,38 +992,63 @@ def deduceFnTemplateBindings (dctx : DeduceCtx) (tparams : List TemplateParam)
     binds := ensureEmptyPackBinds dctx packs binds
   pure binds
 
+/-- Per-argument conversion rank under ISO C++17 `[over.ics.rank]` (Audit R93 `P2-12`).
+`conv`: `0` = exact match (including reference binding to same type),
+`1` = non-reference qualification adjustment (`T*` → `const T*`, `span<T>` → `span<const T>`,
+array-to-pointer decay), `2` = numeric / `nullptr` / `void*` / derived-to-base conversion.
+`refQual`: `0` = non-reference parameter, `1` = reference binding without added const / rvalue ref,
+`2` = reference binding adding const or binding lvalue const-ref to rvalue.
+Per `[over.ics.rank]/3.2.3`, `refQual` ONLY breaks ties when BOTH candidates are reference
+bindings (`a.refQual > 0 && b.refQual > 0`), so `f(T)` vs `f(const T&)` is ambiguous. -/
+structure ConvRank : Type where
+  conv : Nat
+  refQual : Nat := 0
+  deriving BEq, Inhabited, Repr
+
+instance (n : Nat) : OfNat ConvRank n where
+  ofNat := { conv := n, refQual := 0 }
+
+/-- True iff single-argument conversion rank `a` is strictly better than `b`. -/
+def isBetterConvRank (a b : ConvRank) : Bool :=
+  a.conv < b.conv ||
+  (a.conv == b.conv && a.refQual > 0 && b.refQual > 0 && a.refQual < b.refQual)
+
+/-- True iff conversion rank vector `a` is no worse than `b` in every parameter. -/
+def isNoWorseRankList (a b : List ConvRank) : Bool :=
+  a.length == b.length &&
+  (a.zip b).all fun (x, y) => !isBetterConvRank y x
+
 /-- True iff conversion rank vector `a` strictly dominates `b` under ISO C++ `[over.ics.rank]`
 (no worse in any parameter and strictly better in at least one). -/
-def isBetterRankList (a b : List Nat) : Bool :=
+def isBetterRankList (a b : List ConvRank) : Bool :=
   a.length == b.length &&
-  (a.zip b).all (fun (x, y) => x ≤ y) &&
-  (a.zip b).any (fun (x, y) => x < y)
+  (a.zip b).all (fun (x, y) => !isBetterConvRank y x) &&
+  (a.zip b).any (fun (x, y) => isBetterConvRank x y)
 
-/-- True iff every argument in rank vector `rs` is an exact match (`0`). -/
-def rankListIsExact (rs : List Nat) : Bool :=
-  rs.all (· == 0)
+/-- True iff every argument in rank vector `rs` is an unbeatable exact match. -/
+def rankListIsExact (rs : List ConvRank) : Bool :=
+  rs.all fun r => r.conv == 0 && r.refQual <= 1
 
 /-- Non-dominated Pareto frontier of conversion rank vectors (deduplicated). -/
-def paretoFrontierRanks (ranks : List (List Nat)) : List (List Nat) := Id.run do
+def paretoFrontierRanks (ranks : List (List ConvRank)) : List (List ConvRank) := Id.run do
   let nonDom := ranks.filter fun rA => !ranks.any fun rB => isBetterRankList rB rA
-  let mut out : List (List Nat) := []
+  let mut out : List (List ConvRank) := []
   for r in nonDom do
     if !out.contains r then out := out ++ [r]
   return out
 
 /-- Rank conversion quality of a concrete or instantiated function signature against call args.
-Per-arg rank: `0` = exact; `1` = const-qual / ref binding / array decay; `2` = numeric /
-`nullptr` / `void*` / derived-to-base conversion; `none` = incompatible or uninferable arg. -/
+Returns `none` if any argument is incompatible or uninferable. -/
 def rankInstantiatedFnParams (resolveAlias : QualType → QualType)
     (lookupEnumBase : List String → Option QualType)
     (isDerivedFrom : QualType → QualType → Bool)
     (fnParams : List ParamDecl) (argTys : List (Option QualType))
     (argIsLVals : List Bool := [])
-    (isScopedEnum : List String → Bool := fun _ => false) : Option (List Nat) := Id.run do
+    (isScopedEnum : List String → Bool := fun _ => false) : Option (List ConvRank) := Id.run do
   if argTys.length > fnParams.length then return none
   for p in fnParams.drop argTys.length do
     if p.defaultVal.isNone then return none
-  let mut ranks : List Nat := []
+  let mut ranks : List ConvRank := []
   for i in [:argTys.length] do
     let some p := fnParams[i]? | return none
     match argTys[i]! with
@@ -1006,7 +1059,7 @@ def rankInstantiatedFnParams (resolveAlias : QualType → QualType)
       let aTy := resolveAlias aTyRaw
       let aVal := resolveAlias aTy.stripRef
       let aNoC := { aVal with isConst := false }
-      let r? : Option Nat := match pTy.ty with
+      let r? : Option ConvRank := match pTy.ty with
         | .ref pInRaw =>
           let pIn := resolveAlias pInRaw
           let pNoC := { pIn with isConst := false }
@@ -1014,15 +1067,17 @@ def rankInstantiatedFnParams (resolveAlias : QualType → QualType)
           let deriv := !sameBase && isDerivedFrom aNoC pNoC
           if !pIn.isConst then
             if aVal.isConst || !isLv || aTy.isRValRef then none
-            else if sameBase then some 0
-            else if deriv then some 2
+            else if sameBase then some { conv := 0, refQual := 1 }
+            else if deriv then some { conv := 2, refQual := 1 }
             else none
           else
             if sameBase then
-              if !isLv || aTy.isRValRef || !aVal.isConst then some 1 else some 0
-            else if deriv then some 2
+              if !isLv || aTy.isRValRef || !aVal.isConst then
+                some { conv := 0, refQual := 2 }
+              else some { conv := 0, refQual := 1 }
+            else if deriv then some { conv := 2, refQual := 2 }
             else if canImplicitScalarConv resolveAlias lookupEnumBase isScopedEnum aNoC pNoC then
-              some 2
+              some { conv := 2, refQual := 2 }
             else none
         | .rvalRef pInRaw =>
           let pIn := resolveAlias pInRaw
@@ -1032,30 +1087,31 @@ def rankInstantiatedFnParams (resolveAlias : QualType → QualType)
           if aTy.isRef || (isLv && !aTy.isRValRef) then none
           else if !pIn.isConst && aVal.isConst then none
           else if sameBase then
-            if pIn.isConst && !aVal.isConst then some 1 else some 0
-          else if deriv then some 2
+            if pIn.isConst && !aVal.isConst then some { conv := 0, refQual := 2 }
+            else some { conv := 0, refQual := 1 }
+          else if deriv then some { conv := 2, refQual := 1 }
           else if canImplicitScalarConv resolveAlias lookupEnumBase isScopedEnum aNoC pNoC then
-            some 2
+            some { conv := 2, refQual := 1 }
           else none
         | .ptr pInRaw =>
           let pIn := resolveAlias pInRaw
           let pNoC := { pIn with isConst := false }
           match aVal.ty with
-          | .nullptrTy => some 2
+          | .nullptrTy => some { conv := 2 }
           | .ptr aInRaw =>
             let aIn := resolveAlias aInRaw
             let aInNoC := { aIn with isConst := false }
             if !pIn.isConst && aIn.isConst then none
             else if canonQualEq pNoC aInNoC then
-              if pIn.isConst && !aIn.isConst then some 1 else some 0
-            else if pIn.ty == .void || isDerivedFrom aInNoC pNoC then some 2
+              if pIn.isConst && !aIn.isConst then some { conv := 1 } else some { conv := 0 }
+            else if pIn.ty == .void || isDerivedFrom aInNoC pNoC then some { conv := 2 }
             else none
           | .array aInRaw _ =>
             let aIn := resolveAlias aInRaw
             let aInNoC := { aIn with isConst := false }
             if !pIn.isConst && aIn.isConst then none
-            else if canonQualEq pNoC aInNoC then some 1
-            else if pIn.ty == .void || isDerivedFrom aInNoC pNoC then some 2
+            else if canonQualEq pNoC aInNoC then some { conv := 1 }
+            else if pIn.ty == .void || isDerivedFrom aInNoC pNoC then some { conv := 2 }
             else none
           | _ => none
         | .span pInRaw =>
@@ -1067,14 +1123,14 @@ def rankInstantiatedFnParams (resolveAlias : QualType → QualType)
             let aInNoC := { aIn with isConst := false }
             if !pIn.isConst && aIn.isConst then none
             else if canonQualEq pNoC aInNoC then
-              if pIn.isConst && !aIn.isConst then some 1 else some 0
+              if pIn.isConst && !aIn.isConst then some { conv := 1 } else some { conv := 0 }
             else none
           | _ => none
         | _ =>
           let pNoC := { pTy with isConst := false }
-          if canonQualEq pNoC aNoC then some 0
+          if canonQualEq pNoC aNoC then some { conv := 0 }
           else if canImplicitScalarConv resolveAlias lookupEnumBase isScopedEnum aNoC pNoC then
-            some 2
+            some { conv := 2 }
           else none
       match r? with
       | none => return none

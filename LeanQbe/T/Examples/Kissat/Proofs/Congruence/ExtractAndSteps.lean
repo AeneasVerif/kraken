@@ -24,6 +24,7 @@ Small-footprint FrameCalc proofs (`0` `FullMem`, `0` `Proof.*`) for:
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 
@@ -43,49 +44,49 @@ open LeanQbe.T.Examples.Kissat.Proofs.Watch
 
 /-! ## 1. Reusable IR Expression Builders & `ae_emit_gate_wp` -/
 
-@[expose] public def aeL1 {V : Ty → Type} {L : List Ty → Type} {t1 t2 : Ty}
+@[expose] public noncomputable def aeL1 {V : Ty → Type} {L : List Ty → Type} {t1 t2 : Ty}
     (op : OpCode [t1] [t2]) (x : Arg V t1) (k : V t2 → Expr V L [i64]) : Expr V L [i64] :=
   .let_ ⟨op, (x, ())⟩ fun (z, ()) => k z
 
-@[expose] public def aeL2 {V : Ty → Type} {L : List Ty → Type} {t1 t2 t3 : Ty}
+@[expose] public noncomputable def aeL2 {V : Ty → Type} {L : List Ty → Type} {t1 t2 t3 : Ty}
     (op : OpCode [t1, t2] [t3]) (x : Arg V t1) (y : Arg V t2)
     (k : V t3 → Expr V L [i64]) : Expr V L [i64] :=
   .let_ ⟨op, (x, (y, ()))⟩ fun (z, ()) => k z
 
-@[expose] public def aeCmp32 {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def aeCmp32 {V : Ty → Type} {L : List Ty → Type}
     (op : CmpOp) (x y : Arg V i32) (k : V .bool → Expr V L [i64]) : Expr V L [i64] :=
   .let_ ⟨.cmp op i32 .bool rfl, (x, (y, ()))⟩ fun (z, ()) => k z
 
-@[expose] public def aeCmp64 {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def aeCmp64 {V : Ty → Type} {L : List Ty → Type}
     (op : CmpOp) (x y : Arg V i64) (k : V .bool → Expr V L [i64]) : Expr V L [i64] :=
   .let_ ⟨.cmp op i64 .bool rfl, (x, (y, ()))⟩ fun (z, ()) => k z
 
-@[expose] public def aeLd32Idx {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def aeLd32Idx {V : Ty → Type} {L : List Ty → Type}
     (arr idx : V i64) (k : V i32 → Expr V L [i64]) : Expr V L [i64] :=
   aeL2 (.mul i64) (.var idx) (.imm (4 : BitVec 64)) fun b =>
   aeL2 (.add i64) (.var arr) (.var b) fun c => .load i32 (.var c) k
 
-@[expose] public def aeLd32 {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def aeLd32 {V : Ty → Type} {L : List Ty → Type}
     (arr : V i64) (idx : V i32) (k : V i32 → Expr V L [i64]) : Expr V L [i64] :=
   aeL1 (.zext 32 64) (.var idx) fun a => aeLd32Idx arr a k
 
-@[expose] public def aeSt32 {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def aeSt32 {V : Ty → Type} {L : List Ty → Type}
     (arr : V i64) (idx : V i32) (v : Arg V i32) (k : Expr V L [i64]) : Expr V L [i64] :=
   aeL1 (.zext 32 64) (.var idx) fun a =>
   aeL2 (.mul i64) (.var a) (.imm (4 : BitVec 64)) fun b =>
   aeL2 (.add i64) (.var arr) (.var b) fun c => .store (t := i32) v (.var c) k
 
-@[expose] public def aeSt32Idx {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def aeSt32Idx {V : Ty → Type} {L : List Ty → Type}
     (arr idx : V i64) (v : Arg V i32) (k : Expr V L [i64]) : Expr V L [i64] :=
   aeL2 (.mul i64) (.var idx) (.imm (4 : BitVec 64)) fun b =>
   aeL2 (.add i64) (.var arr) (.var b) fun c => .store (t := i32) v (.var c) k
 
-@[expose] public def aeLd8 {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def aeLd8 {V : Ty → Type} {L : List Ty → Type}
     (arr : V i64) (idx : V i32) (k : V i8 → Expr V L [i64]) : Expr V L [i64] :=
   aeL1 (.zext 32 64) (.var idx) fun a =>
   aeL2 (.add i64) (.var arr) (.var a) fun b => .load i8 (.var b) k
 
-@[expose] public def aeLdWvec {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def aeLdWvec {V : Ty → Type} {L : List Ty → Type}
     (wvec : V i64) (sl : V i32) (isLen : Bool) (k : V i64 → Expr V L [i64]) : Expr V L [i64] :=
   aeL1 (.zext 32 64) (.var sl) fun a =>
   aeL1 (.sext 32 64) (.imm (1 : BitVec 32)) fun b =>
@@ -95,7 +96,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Watch
       aeLd32Idx wvec d fun ld => aeL1 (.zext 32 64) (.var ld) k
   | false => aeLd32Idx wvec c fun ld => aeL1 (.zext 32 64) (.var ld) k
 
-@[expose] public def aeByteAndEq {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def aeByteAndEq {V : Ty → Type} {L : List Ty → Type}
     (op : CmpOp) (b : V i8) (mask rhs : BitVec 32)
     (k : V .bool → Expr V L [i64]) : Expr V L [i64] :=
   aeL1 (.trunc 32 8) (.imm mask) fun m8 =>
@@ -105,7 +106,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Watch
   aeL1 (.trunc 32 8) (.imm rhs) fun r8 =>
   aeL1 (.zext 8 32) (.var r8) fun r32 => aeCmp32 op (.var av) (.var r32) k
 
-@[expose] public def aeEmitGateExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def aeEmitGateExpr {V : Ty → Type} {L : List Ty → Type}
     (g_cur : V i64) (lhs arity usz : V i32) (scr base : V i64) (J9 : L [i64]) :
     Expr V L [i64] :=
   aeSt32Idx scr g_cur (.var lhs) (
@@ -251,6 +252,8 @@ public theorem ae_emit_gate_wp {Γ : Env} {maxA : Nat} {hp : BitVec 64} {F_cur :
                     fun t ht => absurd ht (Nat.not_lt_zero _), hm_pk'⟩
             · rintro Jk ⟨oi, k5, ⟨⟩⟩ mk ⟨hk5_le, hoi, scrk, hscrk, hpk, hhi_k, hgk0, hgk1,
                 hk_has, hk_mem, hmk⟩ ihk
+              clear hm_pk hpk_eq hscrm1_len hscrm1_pre hscrm1_hi hscrm1_g0 hscrm1_g1 hg1_scrm hm_pre
+              clear_value scrm1 scrm
               rw [Blocks.get_here]
               rw [ae_carve_emit] at hmk
               unfold ae_emit_mem at hmk
@@ -358,7 +361,7 @@ public theorem ae_emit_gate_wp {Γ : Env} {maxA : Nat} {hp : BitVec 64} {F_cur :
 
 /-! ## 2. Shell Sort Proof (`ae_shell_sort_wp`) -/
 
-@[expose] public def aeShellSortExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def aeShellSortExpr {V : Ty → Type} {L : List Ty → Type}
     (ncand : V i32) (tmp mclr : V i64) (k : Expr V L [i64]) : Expr V L [i64] :=
   aeL2 (.udiv 32) (.var ncand) (.imm (3 : BitVec 32)) fun n3 =>
   .group (sig := [[i32]]) (fun (J2, ()) => .cons (fun (gap, ()) =>
@@ -397,6 +400,106 @@ private abbrev aeShellInv (hp : BitVec 64) (h : FullHdr) (vs : ArrVals) (usz nca
   ∃ tmp mclr : List (BitVec 32), tmp.length = h.max_vars.toNat ∧
     mclr.length = h.max_vars.toNat ∧ aeCandsOk vs.work_stk2 tmp usz ncand ∧
     (Eq (h.At hp) ⋆ ae_mem h vs tmp mclr vs.wsort vs.scratch_buf lm ⋆ R) m
+
+private noncomputable def aeShellInnerExpr {V : Ty → Type} {L : List Ty → Type}
+    (tmp mclr : V i64) (gap si vc vd : V i32) (J5 : L [i32]) : Expr V L [i64] :=
+  .group (sig := [[i32]]) (fun (J6, ()) => .cons (fun (sj, ()) =>
+    aeCmp32 .uge (.var sj) (.var gap) fun hsj => .jnz (.var hsj) (
+      aeL2 (.sub i32) (.var sj) (.var gap) fun pj =>
+      aeLd32 mclr pj fun pd => aeLd32 tmp pj fun pc =>
+      aeCmp32 .ult (.var pd) (.var vd) fun hpd =>
+        .jnz (.var hpd) (.jump J5 (.var sj, ())) (
+      .group (sig := [[]]) (fun (_J7, ()) => .cons (fun () =>
+        aeSt32 tmp sj (.var pc) (aeSt32 mclr sj (.var pd) (.jump J6 (.var pj, ()))))
+        .nil) fun (J7, ()) =>
+      aeCmp32 .eq (.var pd) (.var vd) fun heq => .jnz (.var heq) (
+        aeCmp32 .ule (.var pc) (.var vc) fun hle => .jnz (.var hle)
+          (.jump J5 (.var sj, ())) (.jump J7 ())) (.jump J7 ()))
+    ) (.jump J5 (.var sj, ()))) .nil) fun (J6, ()) => .jump J6 (.var si, ())
+
+private theorem ae_shell_inner_wp {Γ : Env} {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
+    {usz ncand gap' si vc vd : BitVec 32} {tmpi mclri : List (BitVec 32)}
+    {lm1 : List (BitVec 8)} {R : Mem 64 → Prop} {m4 : Mem 64} {J5 : Cont [i32]}
+    {Q : Tup Val [i64] → Mem 64 → Prop} {X : XPost}
+    (hmxs : h.max_vars.toNat < 2 * 2 ^ 28)
+    (hnc_lt_mv : ncand.toNat ≤ h.max_vars.toNat)
+    (hgp_pos : 0 < gap'.toNat)
+    (hsi_lt : si.toNat < ncand.toNat)
+    (hti : tmpi.length = h.max_vars.toNat) (hmci : mclri.length = h.max_vars.toNat)
+    (hcai : aeCandsOk vs.work_stk2 tmpi usz.toNat ncand.toNat)
+    (hm4' : (Eq (h.At hp) ⋆ ae_mem h vs tmpi mclri vs.wsort vs.scratch_buf lm1 ⋆ R) m4)
+    (hJ5 : ∀ (p : Tup Val [i32]) mj,
+      (p.1.toNat < ncand.toNat ∧ aeShellInv hp h vs usz.toNat ncand.toNat lm1 R mj) → J5 p mj) :
+    wp Γ Q X (aeShellInnerExpr h.tmp_lits h.min_clr gap' si vc vd J5) m4 := by
+  dsimp only [aeShellInnerExpr, aeL2, aeL1, aeCmp32, aeLd32, aeSt32, aeLd32Idx]
+  refine wp_loop_inv (ts := [i32]) (fun (sj, _) mj =>
+      sj.toNat < ncand.toNat ∧ aeShellInv hp h vs usz.toNat ncand.toNat lm1 R mj)
+    (fun (sj, _) _ => sj.toNat) ?_ ?_
+  · intro J6 hJ6
+    sym =>
+      fsteps
+      ftactic => exact ⟨hsi_lt, tmpi, mclri, hti, hmci, hcai, hm4'⟩
+  · rintro J6 ⟨sj, ⟨⟩⟩ m6 ⟨hsj_lt, tmpj, mclrj, htj, hmcj, hcaj, hm6⟩ ih6
+    clear tmpi mclri hti hmci hcai hm4' hsi_lt
+    rw [Blocks.get_here]
+    have hsj_tj : sj.toNat < tmpj.length := by omega
+    have hsj_mj : sj.toNat < mclrj.length := by omega
+    rw [ae_carve_sort] at hm6
+    unfold ae_sort_mem at hm6
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have hm6' : (Eq (h.At hp) ⋆ ae_mem h vs tmpj mclrj
+              vs.wsort vs.scratch_buf lm1 ⋆ R) m6 := by
+            rw [ae_carve_sort]; unfold ae_sort_mem; simpa only [sep_assoc] using hm6
+          exact ⟨hsj_lt, tmpj, mclrj, htj, hmcj, hcaj, hm6'⟩
+      · ftactic =>
+          have hsj_ge : gap'.toNat ≤ sj.toNat := by bv_omega
+          have hpj_n : (sj - gap').toNat = sj.toNat - gap'.toNat := by bv_omega
+          have hpj_mj : (sj - gap').toNat < mclrj.length := by rw [hpj_n]; omega
+          have hpj_tj : (sj - gap').toNat < tmpj.length := by rw [hpj_n]; omega
+          let pd := mclrj[(sj - gap').toNat]'hpj_mj
+          let pc := tmpj[(sj - gap').toNat]'hpj_tj
+          have hpc_ok : ∃ i, i < usz.toNat ∧ pc = vs.work_stk2[i]?.getD 0#32 := by
+            obtain ⟨i, hi, heq⟩ := hcaj (sj - gap').toNat (by omega)
+            refine ⟨i, hi, Option.some.inj ?_⟩
+            rw [← heq, List.getElem?_eq_getElem hpj_tj]
+          refine wp_join_group (ts := []) (fun _ m7 => m7 = m6) ?_ ?_
+          · rintro _ ⟨⟩ m7 rfl
+            rw [Blocks.get_here]
+            sym =>
+              fsteps_nogrp
+              · ftactic =>
+                  clear_value pd pc
+                  omega
+              · ftactic =>
+                  rename_i _ pk1_h _ _ m_pk _ pk2_h _ hm_pk
+                  rw [pk1_h, pk2_h] at hm_pk
+                  have hm_pk' : (Eq (h.At hp) ⋆ ae_mem h vs
+                      (tmpj.set sj.toNat pc) (mclrj.set sj.toNat pd)
+                      vs.wsort vs.scratch_buf lm1 ⋆ R) m_pk := by
+                    rw [ae_carve_sort]; unfold ae_sort_mem
+                    simpa only [sep_assoc] using hm_pk
+                  clear_value pd pc
+                  exact ⟨by omega, tmpj.set sj.toNat pc, mclrj.set sj.toNat pd,
+                    by simp [htj], by simp [hmcj],
+                    ae_cands_set hcaj hsj_tj hpc_ok, hm_pk'⟩
+          · intro J7 hJ7
+            clear_value pd pc
+            sym =>
+              fsteps_nogrp
+              · ftactic =>
+                  have hm6' : (Eq (h.At hp) ⋆ ae_mem h vs tmpj mclrj
+                      vs.wsort vs.scratch_buf lm1 ⋆ R) m6 := by
+                    rw [ae_carve_sort]; unfold ae_sort_mem; simpa only [sep_assoc] using hm6
+                  exact ⟨hsj_lt, tmpj, mclrj, htj, hmcj, hcaj, hm6'⟩
+              · ftactic => rfl
+              · ftactic => rfl
+      · ftactic =>
+          have hm6' : (Eq (h.At hp) ⋆ ae_mem h vs tmpj mclrj
+              vs.wsort vs.scratch_buf lm1 ⋆ R) m6 := by
+            rw [ae_carve_sort]; unfold ae_sort_mem; simpa only [sep_assoc] using hm6
+          exact ⟨hsj_lt, tmpj, mclrj, htj, hmcj, hcaj, hm6'⟩
 
 public theorem ae_shell_sort_wp {Γ : Env} {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {usz ncand : BitVec 32} {tmp1 mclr1 : List (BitVec 32)} {lm1 : List (BitVec 8)}
@@ -468,6 +571,7 @@ public theorem ae_shell_sort_wp {Γ : Env} {hp : BitVec 64} {h : FullHdr} {vs : 
                       · rintro J4 ⟨si, ⟨⟩⟩ m4
                           ⟨hsi_ge, hsi_le, tmpi, mclri, hti, hmci, hcai, hm4⟩ ih4
                         rw [Blocks.get_here]
+                        have hm4_sav := hm4
                         rw [ae_carve_sort] at hm4
                         unfold ae_sort_mem at hm4
                         sym =>
@@ -513,85 +617,8 @@ public theorem ae_shell_sort_wp {Γ : Env} {hp : BitVec 64} {h : FullHdr} {vs : 
                                         by simp [hts'], by simp [hmcs'],
                                         ae_cands_set hcas' hsj_t' hvc_ok, hm_pk'⟩
                               · intro J5 hJ5
-                                refine wp_loop_inv (ts := [i32]) (fun (sj, _) mj =>
-                                    sj.toNat < ncand.toNat ∧
-                                    aeShellInv hp h vs usz.toNat ncand.toNat lm1 R mj)
-                                  (fun (sj, _) _ => sj.toNat) ?_ ?_
-                                · intro J6 hJ6
-                                  sym =>
-                                    fsteps
-                                    ftactic =>
-                                      have hm4' : (Eq (h.At hp) ⋆ ae_mem h vs tmpi mclri vs.wsort
-                                          vs.scratch_buf lm1 ⋆ R) m4 := by
-                                        rw [ae_carve_sort]; unfold ae_sort_mem
-                                        simpa only [sep_assoc] using hm4
-                                      exact ⟨hsi_lt, tmpi, mclri, hti, hmci, hcai, hm4'⟩
-                                · rintro J6 ⟨sj, ⟨⟩⟩ m6
-                                    ⟨hsj_lt, tmpj, mclrj, htj, hmcj, hcaj, hm6⟩ ih6
-                                  rw [Blocks.get_here]
-                                  have hsj_tj : sj.toNat < tmpj.length := by omega
-                                  have hsj_mj : sj.toNat < mclrj.length := by omega
-                                  rw [ae_carve_sort] at hm6
-                                  unfold ae_sort_mem at hm6
-                                  sym =>
-                                    fsteps_nogrp
-                                    · ftactic =>
-                                        have hm6' : (Eq (h.At hp) ⋆ ae_mem h vs tmpj mclrj
-                                            vs.wsort vs.scratch_buf lm1 ⋆ R) m6 := by
-                                          rw [ae_carve_sort]; unfold ae_sort_mem
-                                          simpa only [sep_assoc] using hm6
-                                        exact ⟨hsj_lt, tmpj, mclrj, htj, hmcj, hcaj, hm6'⟩
-                                    · ftactic =>
-                                        have hsj_ge : gap'.toNat ≤ sj.toNat := by bv_omega
-                                        have hpj_n : (sj - gap').toNat = sj.toNat - gap'.toNat := by
-                                          bv_omega
-                                        have hpj_mj : (sj - gap').toNat < mclrj.length := by
-                                          rw [hpj_n]; omega
-                                        have hpj_tj : (sj - gap').toNat < tmpj.length := by
-                                          rw [hpj_n]; omega
-                                        let pd := mclrj[(sj - gap').toNat]'hpj_mj
-                                        let pc := tmpj[(sj - gap').toNat]'hpj_tj
-                                        have hpc_ok : ∃ i, i < usz.toNat ∧
-                                            pc = vs.work_stk2[i]?.getD 0#32 := by
-                                          obtain ⟨i, hi, heq⟩ := hcaj (sj - gap').toNat (by omega)
-                                          refine ⟨i, hi, Option.some.inj ?_⟩
-                                          rw [← heq, List.getElem?_eq_getElem hpj_tj]
-                                        refine wp_join_group (ts := []) (fun _ m7 =>
-                                          m7 = m6) ?_ ?_
-                                        · rintro _ ⟨⟩ m7 rfl
-                                          rw [Blocks.get_here]
-                                          sym =>
-                                            fsteps_nogrp
-                                            · ftactic => omega
-                                            · ftactic =>
-                                                rename_i _ pk1_h _ _ m_pk _ pk2_h _ hm_pk
-                                                rw [pk1_h, pk2_h] at hm_pk
-                                                have hm_pk' : (Eq (h.At hp) ⋆ ae_mem h vs
-                                                    (tmpj.set sj.toNat pc) (mclrj.set sj.toNat pd)
-                                                    vs.wsort vs.scratch_buf lm1 ⋆ R) m_pk := by
-                                                  rw [ae_carve_sort]; unfold ae_sort_mem
-                                                  simpa only [sep_assoc] using hm_pk
-                                                exact ⟨by omega, tmpj.set sj.toNat pc,
-                                                  mclrj.set sj.toNat pd, by simp [htj],
-                                                  by simp [hmcj],
-                                                  ae_cands_set hcaj hsj_tj hpc_ok, hm_pk'⟩
-                                        · intro J7 hJ7
-                                          sym =>
-                                            fsteps_nogrp
-                                            · ftactic =>
-                                                have hm6' : (Eq (h.At hp) ⋆ ae_mem h vs tmpj mclrj
-                                                    vs.wsort vs.scratch_buf lm1 ⋆ R) m6 := by
-                                                  rw [ae_carve_sort]; unfold ae_sort_mem
-                                                  simpa only [sep_assoc] using hm6
-                                                exact ⟨hsj_lt, tmpj, mclrj, htj, hmcj, hcaj, hm6'⟩
-                                            · ftactic => rfl
-                                            · ftactic => rfl
-                                    · ftactic =>
-                                        have hm6' : (Eq (h.At hp) ⋆ ae_mem h vs tmpj mclrj
-                                            vs.wsort vs.scratch_buf lm1 ⋆ R) m6 := by
-                                          rw [ae_carve_sort]; unfold ae_sort_mem
-                                          simpa only [sep_assoc] using hm6
-                                        exact ⟨hsj_lt, tmpj, mclrj, htj, hmcj, hcaj, hm6'⟩
+                                exact ae_shell_inner_wp hmxs hnc_lt_mv hgp_pos hsi_lt hti hmci
+                                  hcai hm4_sav hJ5
                           · ftactic =>
                               have hg'_div : (gap' / 3).toNat = gap'.toNat / 3 := by
                                 rw [BitVec.toNat_udiv]; rfl
@@ -612,7 +639,7 @@ public theorem aeListGetElemCongr {α : Type _} {l : List α} {i j : Nat}
     (hij : i = j) (hi : i < l.length) (hj : j < l.length) : l[i] = l[j] := by
   subst hij; rfl
 
-@[expose] public def aeCizScanExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def aeCizScanExpr {V : Ty → Type} {L : List Ty → Type}
     (ticks tick_lim nlits off64 wend64 : V i64) (sn not_lhs : V i32)
     (wstk lm mclr : V i64) (Jw : L [i64, i32, i64]) : Expr V L [i64] :=
   .group (sig := [[i64, i32, i64]]) (fun (J9, ()) =>
@@ -691,6 +718,7 @@ public theorem ae_ciz_scan_wp {Γ : Env} {hp : BitVec 64} {F_cur : List (List Na
     wp Γ Q X (aeCizScanExpr (V := Val) (L := Cont) ticks tick_lim
       (BitVec.ofNat 64 h.cur_vars.toNat <<< 1#64) off64 wend64 sn (lhs ^^^ 1#32)
       h.watch_stk h.lit_mark h.min_clr Jw) mi := by
+  intro off64 wend64
   have hmxs := hwb.max_vars_lt
   have hwc := hwb.wcap_lt
   unfold dimacsBound at hmxs hwc
@@ -709,10 +737,6 @@ public theorem ae_ciz_scan_wp {Γ : Env} {hp : BitVec 64} {F_cur : List (List Na
     rw [BitVec.toNat_add, hnl_i0, show (1#64 : BitVec 64).toNat = 1 from rfl,
       Nat.mod_eq_of_lt (by omega)]
   obtain ⟨hw_ub, hw_sl⟩ := ae_mode_slices hwb hwt hnl_lt
-  let off64 := BitVec.setWidth 64
-    (vs.watch_vec[((not_lhs.setWidth 64) <<< 1#64).toNat]'hnl_w0)
-  let wend64 := off64 + BitVec.setWidth 64
-    (vs.watch_vec[((not_lhs.setWidth 64) <<< 1#64 + 1#64).toNat]'hnl_w1)
   have hoff_nat : off64.toNat = watchOff vs.watch_vec not_lhs.toNat :=
     ae_wvec_off hnl_i0 hnl_w0
   have hadd_nat : (vs.watch_vec[((not_lhs.setWidth 64) <<< 1#64).toNat]'hnl_w0).toNat +
@@ -724,17 +748,37 @@ public theorem ae_ciz_scan_wp {Γ : Env} {hp : BitVec 64} {F_cur : List (List Na
     have hlo : off64.toNat + (BitVec.setWidth 64
         (vs.watch_vec[((not_lhs.setWidth 64) <<< 1#64 + 1#64).toNat]'hnl_w1)).toNat =
         watchOff vs.watch_vec not_lhs.toNat + watchSize vs.watch_vec not_lhs.toNat := by
-      dsimp only [off64]; rw [ae_bv32_zext64_toNat, ae_bv32_zext64_toNat, hadd_nat]
-    dsimp only [wend64]; rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]; exact hlo
+      dsimp only [off64, not_lhs] at hadd_nat ⊢
+      rw [ae_bv32_zext64_toNat, ae_bv32_zext64_toNat, hadd_nat]
+    dsimp only [wend64]; rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by rw [hlo]; omega)]; exact hlo
   have hwend_bd : wend64.toNat ≤ h.wcap.toNat := by rw [hwend_nat]; exact hw_ub
+  have hwend_ge : off64.toNat ≤ wend64.toNat := by rw [hoff_nat, hwend_nat]; omega
   have hslice_init : aeSliceOk F_cur h alen ar vs.watch_stk not_lhs off64 wend64 := by
     simpa only [aeSliceOk, hoff_nat, hwend_nat, Nat.add_sub_cancel_left] using hw_sl
-  have hnlits_eq : (BitVec.ofNat 64 h.cur_vars.toNat <<< 1#64).toNat = 2 * h.cur_vars.toNat := by
+  have hnl_eq : not_lhs = (vs.work_stk2[isel]?.getD 0#32) ^^^ 1#32 := by
+    dsimp only [not_lhs]
+    rw [hlhs_ws, List.getElem?_eq_getElem hisel_cv, Option.getD_some]
+  have hJw' : ∀ tkw snw wpb mw,
+      (snw.toNat ≤ usz.toNat - 1 ∧ ∃ lmw mclrw,
+        aeScanInv hp F_cur h vs usz.toNat isel not_lhs tmpi mclrw wsorti scri R snw lmw mw) →
+      wp Γ Q X (.jump Jw (.var tkw, (.var snw, (.var wpb, ())))) mw := hJw
+  change wp Γ Q X (aeCizScanExpr (V := Val) (L := Cont) ticks tick_lim
+    (BitVec.ofNat 64 h.cur_vars.toNat <<< 1#64) off64 wend64 sn not_lhs
+    h.watch_stk h.lit_mark h.min_clr Jw) mi
+  clear_value off64 wend64
+  clear hJw hnl_w0 hnl_w1 hnl_i0 hnl_i1 hadd_nat hw_ub hw_sl hoff_nat hwend_nat hlhs_ws hisel_cv
+    hlhs_lt hwt hlen _hcb
+  let nlits := BitVec.ofNat 64 h.cur_vars.toNat <<< 1#64
+  have hnlits_eq : nlits.toNat = 2 * h.cur_vars.toNat := by
+    dsimp only [nlits]
     have hc64 : (BitVec.ofNat 64 h.cur_vars.toNat).toNat = h.cur_vars.toNat := by
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     change (BitVec.ofNat 64 h.cur_vars.toNat <<< (1 : Nat)).toNat = 2 * h.cur_vars.toNat
     rw [ae_bv64_shl1_nat_eq (by rw [hc64]; omega), hc64, BitVec.toNat_ofNat,
       Nat.mod_eq_of_lt (by omega)]
+  change wp Γ Q X (aeCizScanExpr (V := Val) (L := Cont) ticks tick_lim
+    nlits off64 wend64 sn not_lhs h.watch_stk h.lit_mark h.min_clr Jw) mi
+  clear_value nlits
   dsimp only [aeCizScanExpr, aeL1, aeL2, aeCmp32, aeCmp64, aeLd32Idx, aeLd8, aeSt32]
   refine wp_loop_inv (ts := [i64, i32, i64])
     (fun (tkw, mcnt, w_idx, ()) mw => off64.toNat ≤ w_idx.toNat ∧
@@ -747,17 +791,18 @@ public theorem ae_ciz_scan_wp {Γ : Env} {hp : BitVec 64} {F_cur : List (List Na
       ftactic =>
         have hinit := ae_scan0_init_all (F_cur := F_cur) (isel := isel) hws2_lt hcv_le
           hlm_all1 hbi.1 not_lhs
-        exact ⟨Nat.le_refl _, by rw [hoff_nat, hwend_nat]; omega, hslice_init, lmi, mclri, hlmi,
+        exact ⟨Nat.le_refl _, hwend_ge, hslice_init, lmi, mclri, hlmi,
           hmci, hbi, fun _ hr => absurd (hsn_z ▸ hr) (Nat.not_lt_zero _),
           by rw [hsn_z]; exact hinit.1, hinit.2, hmi⟩
   · rintro _ ⟨tkw, mcnt, w_idx, ⟨⟩⟩ mw ⟨hw_ge, hw_le, hslice, lmw, mclrw, hlmw, hmcrw,
         hbw, hsvw, hcntw, hentw, hmw⟩ ihw
+    clear hslice_init hwend_ge lmi hlmi hmci hbi hsn_z hlm_all1 hmi hws2_lt
     rw [Blocks.get_here]
     have hsn_le_w : mcnt.toNat ≤ usz.toNat - 1 := by
       have hle := ae_countP_le_excl usz.toNat isel (aeMarkGood lmw vs.work_stk2)
       simp [hisel_lt] at hle; rw [hcntw]; exact hle
     have hw_exit : wp Γ Q X (.jump Jw (.var tkw, (.var mcnt, (.var w_idx, ())))) mw :=
-      hJw tkw mcnt w_idx mw ⟨hsn_le_w, lmw, mclrw, hlmw, hmcrw, hbw, hsvw, hcntw, hentw, hmw⟩
+      hJw' tkw mcnt w_idx mw ⟨hsn_le_w, lmw, mclrw, hlmw, hmcrw, hbw, hsvw, hcntw, hentw, hmw⟩
     rw [ae_mem_eq_scan] at hmw
     unfold ae_scan_mem at hmw
     sym =>
@@ -820,13 +865,13 @@ public theorem ae_ciz_scan_wp {Γ : Env} {hp : BitVec 64} {F_cur : List (List Na
                             have hot_eq_w : other = w0 &&& 2147483647#32 := by
                               dsimp only [other]; rw [hw0_4]
                             have hot_lt_cv : other.toNat < 2 * h.cur_vars.toNat := by
-                              have h1 : other.toNat % 2 ^ 64 <
-                                  (BitVec.ofNat 64 h.cur_vars.toNat <<< 1#64).toNat := by
+                              have h1 : other.toNat % 2 ^ 64 < nlits.toNat := by
                                 assumption
                               rw [Nat.mod_eq_of_lt (Nat.lt_trans other.isLt
                                 (by decide : 2 ^ 32 < 2 ^ 64)), hnlits_eq] at h1
                               exact h1
-                            have hot_lt : other.toNat < 2 * h.max_vars.toNat := by omega
+                            have hot_lt : other.toNat < 2 * h.max_vars.toNat := by
+                              clear_value other ot_load; omega
                             have hot_ne : other ≠ not_lhs := by assumption
                             have hot_lm : other.toNat < lmw.length := by rw [hlmw]; exact hot_lt
                             have hmk1 : lmw[other.toNat]'hot_lm = 1#8 := by
@@ -837,11 +882,8 @@ public theorem ae_ciz_scan_wp {Γ : Env} {hp : BitVec 64} {F_cur : List (List Na
                               simpa only [BitVec.toNat_setWidth,
                                 Nat.mod_eq_of_lt (Nat.lt_trans (BitVec.isLt _)
                                   (by decide : 2 ^ 8 < 2 ^ 32))] using h2
-                            have hnl_eq : not_lhs = (vs.work_stk2[isel]?.getD 0#32) ^^^ 1#32 := by
-                              dsimp only [not_lhs]
-                              rw [hlhs_ws, List.getElem?_eq_getElem hisel_cv, Option.getD_some]
                             have hsn_mc : mcnt.toNat < mclrw.length := by
-                              have := hsn_le_w; rw [hmcrw]; omega
+                              clear_value other ot_load; have := hsn_le_w; rw [hmcrw]; omega
                             rw [pk1_h, pk2_h] at hm_pk
                             have hot_swap : vs.watch_stk[(w_idx * 4#64).toNat / 4]'
                                   (by rw [hidx_4]; exact hw_wstk) &&& 2147483647#32 = other := by
@@ -856,6 +898,7 @@ public theorem ae_ciz_scan_wp {Γ : Env} {hp : BitVec 64} {F_cur : List (List Na
                               simpa only [sep_assoc, hot_swap, BitVec.toNat_setWidth,
                                 Nat.mod_eq_of_lt (Nat.lt_trans (BitVec.isLt _)
                                   (by decide : 2 ^ 32 < 2 ^ 64))] using hm_pk
+                            clear_value other ot_load
                             have hent_bin' : (cnfOfClauses F_cur).EntailsClause
                                 (cnfClause [not_lhs.toNat, other.toNat]) := by
                               rwa [hot_eq_w]
@@ -873,22 +916,10 @@ public theorem ae_ciz_scan_wp {Γ : Env} {hp : BitVec 64} {F_cur : List (List Na
                   rcases hw0_cases with ⟨hne0, _⟩ | ⟨_, hrem2, _, _, _, _⟩
                   · exact absurd hnb hne0
                   · exfalso
-                    have hadd' :
-                        vs.watch_vec[((lhs ^^^ 1#32).setWidth 64 <<< 1#64).toNat].toNat +
-                        vs.watch_vec[(((lhs ^^^ 1#32).setWidth 64 <<< 1#64).toNat + 1) %
-                          2 ^ 64].toNat = wend64.toNat := by
-                      have hidx1 : (not_lhs.setWidth 64 <<< 1#64 + 1#64).toNat =
-                          ((not_lhs.setWidth 64 <<< 1#64).toNat + 1) % 2 ^ 64 := by
-                        rw [BitVec.toNat_add]; rfl
-                      have hcon := congrArg BitVec.toNat
-                        (aeListGetElemCongr hidx1 hnl_w1 (by rw [← hidx1]; exact hnl_w1))
-                      change vs.watch_vec[(not_lhs.setWidth 64 <<< 1#64).toNat].toNat +
-                        vs.watch_vec[((not_lhs.setWidth 64 <<< 1#64).toNat + 1) %
-                          2 ^ 64].toNat = wend64.toNat
-                      rw [← hcon, hadd_nat, ← hwend_nat]
-                    have hge : wend64.toNat % 2 ^ 64 ≤ (w_idx.toNat + 1) % 2 ^ 64 := by
-                      rw [← hadd']; exact hc
-                    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hge
+                    clear_value ot_load
+                    have hw1 : (w_idx.toNat + 1) % 2 ^ 64 = w_idx.toNat + 1 :=
+                      Nat.mod_eq_of_lt (by omega)
+                    have hge : wend64.toNat ≤ (w_idx.toNat + 1) % 2 ^ 64 := hc
                     omega
               · ftactic =>
                   have hnb : (w0 &&& 0x80000000#32) = 0#32 := by

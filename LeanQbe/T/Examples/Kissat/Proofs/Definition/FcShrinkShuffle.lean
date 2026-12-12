@@ -211,14 +211,6 @@ private theorem dk6_wchain_step_of_lt {scr : List (BitVec 32)} {mv : Nat} {w : B
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     exact ⟨rest, by rw [hw_eq], by rw [hw_eq]; exact hrest⟩
 
-/-- Bitwise OR preserves nonzeroness of a 32-bit mask word. -/
-private theorem dk6_mask_or_pres_ne0 {old y : BitVec 32} (h : old ≠ 0#32) : (old ||| y) ≠ 0#32 := by
-  intro hz
-  apply h; apply BitVec.eq_of_getLsbD_eq; intro i _
-  have hi := congrArg (fun x : BitVec 32 => x.getLsbD i) hz
-  simp only [BitVec.getLsbD_or, BitVec.getLsbD_zero, Bool.or_eq_false_iff] at hi
-  simpa only [BitVec.getLsbD_zero] using hi.1
-
 /-- `DefK6WatchesOkWith` is preserved when modifying only `idx` outside watch/clause/header fields
 (specifically `idx ≥ 4224 + 47 * mv + alen`). -/
 private theorem dk6_watchesWith_set_ar_hi {scr : List (BitVec 32)} {chains : List (List Nat)}

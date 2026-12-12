@@ -287,12 +287,17 @@ private theorem push_slow_caseC_done {hp : BitVec 64} {h0 h2 : FullHdr} {vs0 vs2
   exact wpush_caseC_fin hQ hst hlit hc12 hw0 hw1 hoff1 hend_le hsent hws_len
     (by rw [hso_len, hmv_eq]) hws_out hat0 hat1 wvec' hwvec'_eq hm''
 
+private def PushStkTail (hp : BitVec 64) (h3 : FullHdr) (vs3 : ArrVals)
+    (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  Eq (h3.At hp) ⋆ array (t := i32) h3.watch_vec vs3.watch_vec ⋆
+    array (t := i32) h3.wsort vs3.wsort ⋆ R
+
 private abbrev RelocInvFull (hp : BitVec 64) (h0 h3 : FullHdr) (vs3 : ArrVals)
     (R : Mem 64 → Prop) (lit : Nat) : Tup Val [i64] → Mem 64 → Prop
   | (k, ()), mK => k.toNat ≤ watchSize vs3.watch_vec lit ∧
     ∃ wstk' : List (BitVec 32), wstk'.length = h0.wcap.toNat ∧
       RelocCopyInv h3.cur_vars.toNat h3.wlen.toNat vs3.watch_vec vs3.watch_stk lit k.toNat wstk' ∧
-      PushFullMem hp h3 vs3.watch_vec wstk' vs3.wsort R mK
+      (array (t := i32) h3.watch_stk wstk' ⋆ PushStkTail hp h3 vs3 R) mK
 
 private abbrev FillInvFull (hp : BitVec 64) (h0 h3 : FullHdr) (vs3 : ArrVals)
     (R : Mem 64 → Prop) (lit cnt ncap : Nat) (w0 w1 : BitVec 32)
@@ -303,7 +308,7 @@ private abbrev FillInvFull (hp : BitVec 64) (h0 h3 : FullHdr) (vs3 : ArrVals)
       (∀ i < h3.wlen.toNat + watchSize vs3.watch_vec lit, wstk'[i]? = wstk_cp[i]?) ∧
       wstk'[h3.wlen.toNat + watchSize vs3.watch_vec lit]? = some w0 ∧
       (cnt = 2 → wstk'[h3.wlen.toNat + watchSize vs3.watch_vec lit + 1]? = some w1) ∧
-      PushFullMem hp h3 vs3.watch_vec wstk' vs3.wsort R mF
+      (array (t := i32) h3.watch_stk wstk' ⋆ PushStkTail hp h3 vs3 R) mF
 
 private theorem push_slow_reloc_step_mem {hp : BitVec 64} {h0 h3 : FullHdr} {vs0 vs3 : ArrVals}
     {R : Mem 64 → Prop} {lit : BitVec 32} {ncap k : BitVec 64}
@@ -317,11 +322,11 @@ private theorem push_slow_reloc_step_mem {hp : BitVec 64} {h0 h3 : FullHdr} {vs0
     (hinv : RelocCopyInv h3.cur_vars.toNat h3.wlen.toNat vs3.watch_vec vs3.watch_stk
       lit.toNat k.toNat wstk')
     {hoff_bd : watchOff vs3.watch_vec lit.toNat + k.toNat < wstk'.length}
-    (hm' : PushFullMem hp h3 vs3.watch_vec
+    (hm' : (array (t := i32) h3.watch_stk
       ((wstk'.set (h3.wlen.toNat + k.toNat)
         (wstk'[watchOff vs3.watch_vec lit.toNat + k.toNat]'hoff_bd)).set
-        (watchOff vs3.watch_vec lit.toNat + k.toNat) 0xFFFFFFFF#32)
-      vs3.wsort R m') :
+        (watchOff vs3.watch_vec lit.toNat + k.toNat) 0xFFFFFFFF#32) ⋆
+      PushStkTail hp h3 vs3 R) m') :
     RelocInvFull hp h0 h3 vs3 R lit.toNat (k + 1#64, ()) m' := by
   have hwc_eq := cfgEq_wcap hst.1
   have hwc_lt32 := wt_watchHdrBounds_wcap_lt32 hst.2.2.1
@@ -346,8 +351,9 @@ private theorem push_slow_fill_step_mem {hp : BitVec 64} {h0 h3 : FullHdr} {vs0 
     (hcp_lt : ∀ i < h3.wlen.toNat + watchSize vs3.watch_vec lit.toNat, wstk'[i]? = wstk_cp[i]?)
     (hat0 : wstk'[h3.wlen.toNat + watchSize vs3.watch_vec lit.toNat]? = some w0)
     (hat1 : cnt = 2 → wstk'[h3.wlen.toNat + watchSize vs3.watch_vec lit.toNat + 1]? = some w1)
-    (hm' : PushFullMem hp h3 vs3.watch_vec
-      (wstk'.set (h3.wlen.toNat + k.toNat) 0xFFFFFFFF#32) vs3.wsort R m') :
+    (hm' : (array (t := i32) h3.watch_stk
+      (wstk'.set (h3.wlen.toNat + k.toNat) 0xFFFFFFFF#32) ⋆
+      PushStkTail hp h3 vs3 R) m') :
     FillInvFull hp h0 h3 vs3 R lit.toNat cnt ncap w0 w1 wstk_cp (k + 1#64, ()) m' := by
   have hwc_eq := cfgEq_wcap hst.1
   have hwc_lt32 := wt_watchHdrBounds_wcap_lt32 hst.2.2.1
@@ -751,9 +757,8 @@ private theorem push_slow_reloc_step_bv {hp : BitVec 64} {h0 h3 : FullHdr} {vs0 
     (hdst : p_dst = h3.wlen.toNat + k.toNat)
     (hoff_eq : p_off = watchOff vs3.watch_vec lit.toNat + k.toNat)
     {hoff_bd : p_off < wstk'.length}
-    (hm' : (Eq (h3.toBytes.At hp) ⋆ (array (t := i32) h3.watch_vec vs3.watch_vec ⋆
-      (array (t := i32) h3.watch_stk ((wstk'.set p_dst (wstk'[p_off]'hoff_bd)).set p_off
-        0xFFFFFFFF#32) ⋆ (array (t := i32) h3.wsort vs3.wsort ⋆ R)))) m') :
+    (hm' : (array (t := i32) h3.watch_stk ((wstk'.set p_dst (wstk'[p_off]'hoff_bd)).set p_off
+        0xFFFFFFFF#32) ⋆ PushStkTail hp h3 vs3 R) m') :
     RelocInvFull hp h0 h3 vs3 R lit.toNat (k + 1#64, ()) m' := by
   rcases hdst, hoff_eq with ⟨rfl, rfl⟩
   refine push_slow_reloc_step_mem hst hlit hfit hsz_cnt hk_lt hws_len hinv (hoff_bd := hoff_bd) ?_
@@ -770,9 +775,8 @@ private theorem push_slow_fill_step_bv {hp : BitVec 64} {h0 h3 : FullHdr} {vs0 v
     (hat0 : wstk'[h3.wlen.toNat + watchSize vs3.watch_vec lit.toNat]? = some w0)
     (hat1 : cnt = 2 → wstk'[h3.wlen.toNat + watchSize vs3.watch_vec lit.toNat + 1]? = some w1)
     (hdst : p_dst = h3.wlen.toNat + k.toNat)
-    (hm' : (Eq (h3.toBytes.At hp) ⋆ (array (t := i32) h3.watch_vec vs3.watch_vec ⋆
-      (array (t := i32) h3.watch_stk (wstk'.set p_dst 0xFFFFFFFF#32) ⋆
-      (array (t := i32) h3.wsort vs3.wsort ⋆ R)))) m') :
+    (hm' : (array (t := i32) h3.watch_stk (wstk'.set p_dst 0xFFFFFFFF#32) ⋆
+      PushStkTail hp h3 vs3 R) m') :
     FillInvFull hp h0 h3 vs3 R lit.toNat cnt ncap w0 w1 wstk_cp (k + 1#64, ()) m' := by
   rcases hdst with rfl
   refine push_slow_fill_step_mem hst hcnt_pos hfit hlo hk_lt hws_len hcp_lt hat0 hat1 ?_
@@ -906,7 +910,8 @@ private theorem push_slow_init_ar {h0 : FullHdr} {vs0 : ArrVals}
     hb0.cur_vars_le, hb0.wlen_le, wt_bv64_shl1_bv (by
       have := wt_watchHdrBounds_max_vars_lt32 hb0; have := hb0.cur_vars_le; omega)⟩
 
-private def pushSlowCaseDFillExpr (hp pWvec pWstk dst sz3 ncap2 cnt64 kStart : BitVec 64)
+private noncomputable def pushSlowCaseDFillExpr (hp pWvec pWstk dst sz3 ncap2 cnt64 kStart
+    : BitVec 64)
     (lit : BitVec 32) : Expr Val Cont [.bool] :=
   Expr.group
     (fun Js =>
@@ -951,7 +956,7 @@ private def pushSlowCaseDFillExpr (hp pWvec pWstk dst sz3 ncap2 cnt64 kStart : B
         Blocks.nil)
     (fun Js => Expr.jump Js.fst (Arg.var kStart, ()))
 
-private def pushSlowCaseDExpr (hp pWvec pWstk wcap off0 sz0 cnt64 : BitVec 64)
+private noncomputable def pushSlowCaseDExpr (hp pWvec pWstk wcap off0 sz0 cnt64 : BitVec 64)
     (lit w0 w1 cnt : BitVec 32) : Expr Val Cont [.bool] :=
   Expr.group
     (fun _ =>
@@ -1157,8 +1162,10 @@ private theorem push_slow_caseD_fill_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
     sym => fsteps_nogrp; ftactic =>
       have hk2_eq : (sz3 + cnt.setWidth 64).toNat = watchSize vs3.watch_vec lit.toNat + cnt.toNat :=
         by clear hctx hp3 hm8; bv_omega
-      exact ⟨by omega, by omega, wstk_d, hlen_d, hlt_d, ha0_d, ha1_d, hm8⟩
+      exact ⟨by omega, by omega, wstk_d, hlen_d, hlt_d, ha0_d, ha1_d,
+        by unfold PushStkTail; exact by framecalc using hm8⟩
   · intro _ k2 mF ⟨hlo, hk2_le, wstk_f, hlen_f, hcp_f, ha0_f, ha1_f, hmF⟩ _
+    clear hm8
     rw [Blocks.get_here]
     sym =>
       fsteps_nogrp
@@ -1167,12 +1174,18 @@ private theorem push_slow_caseD_fill_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
           dsimp only [id]; have hk2_lt : k2.toNat < ncap2.toNat := by assumption
           (try subst_vars); exact push_slow_fill_step_bv hp3.st
             (by rcases hc12 with h | h <;> omega) hfit3 hlo hk2_lt hlen_f hcp_f ha0_f ha1_f
-            (p_dst := h3.wlen.toNat + (id k2).toNat) rfl (by assumption)
+            (p_dst := h3.wlen.toNat + (id k2).toNat) rfl (by framecalc)
       · ftactic =>
-          (try subst_vars); exact push_slow_caseD_fin_bv hctx.post hp3.eq hp3.st hlit hc12
-            hctx.w0_ok hctx.w1_ok hsz3 hsz_cnt hfit3 hinv_fin hlen_f hcp_f ha0_f ha1_f
-            (wu' := h3.wusable + sz3 + (ncap2 - (sz3 + BitVec.setWidth 64 cnt)))
-            (by assumption)
+          unfold PushStkTail at hmF
+          dsimp only [FullHdr.At] at hmF
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              clear hmF
+              (try subst_vars); exact push_slow_caseD_fin_bv hctx.post hp3.eq hp3.st hlit hc12
+                hctx.w0_ok hctx.w1_ok hsz3 hsz_cnt hfit3 hinv_fin hlen_f hcp_f ha0_f ha1_f
+                (wu' := h3.wusable + sz3 + (ncap2 - (sz3 + BitVec.setWidth 64 cnt)))
+                (by framecalc)
 
 private theorem push_slow_caseD_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {hp : BitVec 64} {lit w0 w1 cnt : BitVec 32}
@@ -1307,8 +1320,9 @@ private theorem push_slow_caseD_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   · intro _ _
     sym => fsteps_nogrp; ftactic =>
       refine ⟨Nat.zero_le _, vs3.watch_stk, by omega, wpush_reloc_init _ _ _ _ _,
-        by rw [ha3.1, ha3.2.1, ha3.2.2]; exact hm7⟩
-  · intro _ k mK ⟨hk_le, wstk_k, hlen_k, hinv_k, hmK⟩ _; rw [Blocks.get_here]
+        by rw [← ha3.1, ← ha3.2.1, ← ha3.2.2] at hm7
+           unfold PushStkTail; exact by framecalc using hm7⟩
+  · intro _ k mK ⟨hk_le, wstk_k, hlen_k, hinv_k, hmK⟩ _; clear hm7; rw [Blocks.get_here]
     sym =>
       fsteps_nogrp
       · ftactic =>
@@ -1320,8 +1334,11 @@ private theorem push_slow_caseD_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           (try subst_vars); exact push_slow_reloc_step_bv hp3.st hlit (ncap := ncap2)
             (p_dst := h3.wlen.toNat + (id k).toNat) (p_off := off3.toNat + (id k).toNat)
             (hoff_bd := by dsimp only [id]; omega) hfit3 (by omega) hk_lt hlen_k hinv_k rfl
-            (by dsimp only [id]; omega) (by assumption)
+            (by dsimp only [id]; omega) (by framecalc)
       · ftactic =>
+          clear hmK
+          unfold PushStkTail at *
+          dsimp only [FullHdr.At] at *
           have hnlt : ¬ k.toNat < sz3.toNat := by assumption
           have hk_eq : k.toNat = watchSize vs3.watch_vec lit.toNat := by omega
           have hinv_fin := hk_eq ▸ hinv_k
@@ -1331,18 +1348,18 @@ private theorem push_slow_caseD_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             sym =>
               fsteps_nogrp
               · ftactic =>
-                  have hcnt2 : cnt.toNat = 2 := by clear hctx hp3 hm7 hmK; bv_omega
+                  have hcnt2 : cnt.toNat = 2 := by clear hctx hp3; bv_omega
                   have hp0 : sz3.toNat + h3.wlen.toNat =
                       h3.wlen.toNat + watchSize vs3.watch_vec lit.toNat := by omega
                   have hp1 := congrArg (· + 1) hp0
                   (try subst_vars); exact push_slow_write2_witness hlen_k (by omega) hp0 hp1 hcnt2
-                    (by dsimp only [FullHdr.At]; assumption)
+                    (by framecalc)
               · ftactic =>
-                  have hne2 : cnt.toNat ≠ 2 := by clear hctx hp3 hm7 hmK; bv_omega
+                  have hne2 : cnt.toNat ≠ 2 := by clear hctx hp3; bv_omega
                   have hp0 : sz3.toNat + h3.wlen.toNat =
                       h3.wlen.toNat + watchSize vs3.watch_vec lit.toNat := by omega
                   (try subst_vars); exact push_slow_write1_witness w1 hlen_k (by omega) hp0 hne2
-                    (by dsimp only [FullHdr.At]; assumption)
+                    (by framecalc)
           rintro _ ⟨⟩ m8 ⟨wstk_d, hlen_d, hlt_d, ha0_d, ha1_d, hm8⟩; rw [Blocks.get_here]
           sym => fsteps_nogrp; ftactic =>
             exact push_slow_caseD_fill_wp hctx hlit hc12 hp3 ha3 hsz3 hsz_cnt hfit3
