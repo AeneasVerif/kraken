@@ -24,7 +24,7 @@ meta import LeanQbeTest.T.ObjEmitDiffCommon
 
 Verifies Gate G-L0 on x86-64:
 1. Constructive `<= std3` theorem witnesses with `bindDefinedGlobalsLocally = true` and `STT_FUNC`.
-2. Direct `.o` + `.a` emission for `lratBytesFns`, `KissatPlain` (59 fns), and `LeanQbe.T.programs`
+2. Direct `.o` + `.a` emission for `lratBytesFns`, `KissatSrc` (60 fns), and `LeanQbe.T.programs`
    (`sumto`, `callinc`, `ifelse`, `evenodd`, `nested`, `swap`, `uf`, `lrat_trim`, `bignum_mul4x4`):
    - **0 relocations** (`lm.relocs = []` and `readelf -rW`)
    - `STT_FUNC` (`FUNC`), computed `st_size`, `STV_HIDDEN` for non-entry globals, `.note.GNU-stack`

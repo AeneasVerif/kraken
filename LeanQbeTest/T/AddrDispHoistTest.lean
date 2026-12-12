@@ -11,13 +11,19 @@ import LeanQbe.T.Arm64.TargLemmas
 import LeanQbe.T.Driver
 import LeanQbe.T.Arm64.Targ
 import LeanQbe.T.MainInline
-import LeanQbe.T.Examples.Kissat.Plain
+import LeanQbe.T.Examples.Kissat.Src.Minimize
+import LeanQbe.T.Examples.Kissat.Src.Watch
+import LeanQbe.T.Examples.Kissat.Src.Deduce
+import LeanQbe.T.Examples.Kissat.Src.PropSearch
 import Kraken.AArch64.Syntax
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.MainInline
-meta import LeanQbe.T.Examples.Kissat.Plain
+meta import LeanQbe.T.Examples.Kissat.Src.Minimize
+meta import LeanQbe.T.Examples.Kissat.Src.Watch
+meta import LeanQbe.T.Examples.Kissat.Src.Deduce
+meta import LeanQbe.T.Examples.Kissat.Src.PropSearch
 meta import Kraken.AArch64.Syntax
 
 /-!
@@ -30,10 +36,11 @@ Verifies `LegalTarget.foldAddrDisp` (`true` on `armLegalTarget`, `false` on `x64
    `ldr w, [xH, wI, uxtw #2]` on AArch64 (`0` `add x16` + `[x16, #12]` pairs).
 2. Negative unique-disp guard: functions accessing the same hoisted `(base, inv, sh)` with
    multiple distinct displacements (`+8` and `+12`) keep displacements unhoisted.
-3. Kissat `Plain` AArch64 activation `#guard`s:
-   * AArch64 `plain_shrink_blk`, `plain_watch_push`, `plain_prop_lit`, and `plain_analyze_rsn`
-     emit `<= 1` (and `0` on `plain_shrink_blk`, `plain_watch_push`, `plain_prop_lit`)
-     `add x16, ..., uxtw #2; ldr/str [x16, #12]` pairs and bounded scaled-`x16` disp pairs.
+3. Kissat `Src` AArch64 activation `#guard`s:
+   * AArch64 `kissat_shrink_block`, `kissat_push_watch_impl`, `kissat_propagate_ignore_hot`, and
+     `kissat_analyze_reason` emit `<= 1` (and `0` on `kissat_shrink_block`,
+     `kissat_push_watch_impl`, `kissat_propagate_ignore_hot`) `add x16, ..., uxtw #2; ldr/str
+     [x16, #12]` pairs and bounded scaled-`x16` disp pairs.
    * x86-64 `LegalTarget.x64` keeps `foldAddrDisp = false` (`0`-diff SIB addressing).
 4. Standard-axiom audit (`<= std3`, `0` sorry).
 -/
@@ -228,73 +235,29 @@ private def armSameDepthCseOnMulti (f : Fn) : Bool :=
   | .error _ => false
 #guard armSameDepthCseOnMulti multiDispArmFn
 
-/-! ## 4. Kissat `Plain` Arm64 Activation `#guard`s -/
+/-! ## 4. Kissat `Src` Arm64 Activation `#guard`s -/
 
-private meta abbrev ArmDirM := Arm64.armIsa.Directive
+private def kissatArm64InlFns : List Fn :=
+  let src :=
+    LeanQbe.T.Examples.Kissat.Src.Minimize.fns ++
+    LeanQbe.T.Examples.Kissat.Src.Watch.fns ++
+    LeanQbe.T.Examples.Kissat.Src.Deduce.fns ++
+    LeanQbe.T.Examples.Kissat.Src.PropSearch.fns
+  (({ fns := src } : Module).optInlinePolicy {}).fns
 
-private meta def isRegX16M {w : RegWidth} : RegOrSp w → Bool
-  | .low (.reg .X16) _ => true
-  | _ => false
-
-private meta def isZrX16M {w : RegWidth} : RegOrZr w → Bool
-  | .low (.reg .X16) _ => true
-  | _ => false
-
-private meta def isAddX16ExtUxtw2M : ArmDirM → Bool
-  | .instr {
-      operation := .ADD_e dst _ (.ext { ext := { type := .UXTW, amount := .E2 }, .. }), .. } =>
-    isRegX16M dst
-  | _ => false
-
-private meta def isAddX16ScaledM : ArmDirM → Bool
-  | .instr { operation := .ADD_e dst _ (.ext _), .. } => isRegX16M dst
-  | .instr { operation := .ADD_s dst _ _, .. } => isZrX16M dst
-  | _ => false
-
-private meta def isX16ImmMemAccessM : ArmDirM → Int64 → Bool
-  | .instr {
-      operation := .LDR _ (.addr { base := b, off := .imm { imm := .int64 k, .. } }), .. },
-      d => isRegX16M b && k == d
-  | .instr {
-      operation := .STR _ { base := b, off := .imm { imm := .int64 k, .. } }, .. }, d =>
-    isRegX16M b && k == d
-  | _, _ => false
-
-private meta def isX16AnyImmMemAccessM : ArmDirM → Bool
-  | .instr { operation := .LDR _ (.addr { base := b, off := .imm _ }), .. } => isRegX16M b
-  | .instr { operation := .STR _ { base := b, off := .imm _ }, .. } => isRegX16M b
-  | _ => false
-
-private meta def countX16Uxtw2Disp12M : List ArmDirM → Nat
-  | [] | [_] => 0
-  | d1 :: d2 :: rest =>
-    (if isAddX16ExtUxtw2M d1 && isX16ImmMemAccessM d2 12 then 1 else 0) +
-      countX16Uxtw2Disp12M (d2 :: rest)
-
-private meta def countX16AnyDispPairsM : List ArmDirM → Nat
-  | [] | [_] => 0
-  | d1 :: d2 :: rest =>
-    (if isAddX16ScaledM d1 && isX16AnyImmMemAccessM d2 then 1 else 0) +
-      countX16AnyDispPairsM (d2 :: rest)
-
-private meta def findPlainInlFn (nm : Sym) : Option Fn :=
-  let m := LeanQbe.T.Examples.Kissat.Plain.plainModule
-  let fns := (m.optInlinePolicy {}).fns
-  fns.find? (·.name == nm)
-
-private meta def checkKissatArm64 (nm : Sym) (maxUxtw2Disp12 maxTotalPairs : Nat) : Bool :=
-  match findPlainInlFn nm with
+private def checkKissatArm64 (nm : Sym) (maxUxtw2Disp12 maxTotalPairs : Nat) : Bool :=
+  match kissatArm64InlFns.find? (·.name == nm) with
   | none => false
   | some f =>
-    match Driver.compileFnFlat Arm64.armIsa Arm64.armLegalTarget f with
+    match compileArmOk f with
     | .error _ => false
     | .ok ds =>
-      countX16Uxtw2Disp12M ds <= maxUxtw2Disp12 && countX16AnyDispPairsM ds <= maxTotalPairs
+      countX16Uxtw2Disp12 ds <= maxUxtw2Disp12 && countX16AnyDispPairs ds <= maxTotalPairs
 
-#guard checkKissatArm64 "plain_shrink_blk" 0 4
-#guard checkKissatArm64 "plain_watch_push" 0 11
-#guard checkKissatArm64 "plain_analyze_rsn" 1 2
-#guard checkKissatArm64 "plain_prop_lit" 0 14
+#guard checkKissatArm64 "kissat_shrink_block" 0 6
+#guard checkKissatArm64 "kissat_push_watch_impl" 0 14
+#guard checkKissatArm64 "kissat_analyze_reason" 1 8
+#guard checkKissatArm64 "kissat_propagate_ignore_hot" 0 24
 
 /-! ## 5. Axiom Audit -/
 

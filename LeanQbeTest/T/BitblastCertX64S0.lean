@@ -6,21 +6,21 @@ module
 
 public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Amd64.TargLemmas
-public import LeanQbe.T.Amd64.KissatPlainBounds
 public import LeanQbe.T.Examples.Bitblast.Build.Flat
+public import LeanQbeTest.T.BitblastCertCommon
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Amd64.Isa
-meta import LeanQbe.T.Amd64.KissatPlainBounds
 meta import LeanQbe.T.Examples.Bitblast.Build.Flat
+meta import LeanQbeTest.T.BitblastCertCommon
 meta import LeanQbe.T.MainHints
 
 /-!
 # Bitblast SysV x86-64 Certificate Slice 0/6 (`[0, 11)`)
 
 Kernel-checked native `(flat := true)` certificate (`bitblastCertX64S0`) for functions `[0, 11)`
-of `bitblastFlatMod` on `x64Target` against `Amd64.KissatPlainBounds.plainAllExt`, exporting
+of `bitblastFlatMod` on `x64Target` against `kissatStubX64Cert.exportedExt`, exporting
 `bitblastCertX64S0.exportedExt` for Slice 1.
 -/
 
@@ -31,6 +31,12 @@ public section
 namespace LeanQbeTest.T.BitblastCertX64S0
 
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Examples.Bitblast.Build
+open LeanQbeTest.T.BitblastCertCommon
+
+open scoped LeanQbe.T in
+linked_seg_cert! kissatStubX64Cert
+  x64Target x64Layout x64LegalTarget x64LabelClean
+  kissatUnsatStubMod (hints := live) (chunkSize := 1) (maxDirs := 256) (compileExt := true)
 
 /-- Slice 0 sub-module (`[0, 11)`, `11` functions). -/
 @[expose] noncomputable def bitblastSlice0ModX64 : Module :=
@@ -39,7 +45,7 @@ open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Examples.Bitblast.Build
 open scoped LeanQbe.T in
 linked_seg_cert! bitblastCertX64S0
   x64Target x64Layout x64LegalTarget x64LabelClean
-  bitblastSlice0ModX64 (hints := live) (ext := KissatPlainBounds.plainAllExt)
+  bitblastSlice0ModX64 (hints := live) (ext := kissatStubX64Cert.exportedExt)
   (chunkSize := 4) (maxDirs := 2500) (compileExt := true)
 
 end LeanQbeTest.T.BitblastCertX64S0

@@ -7,7 +7,7 @@ import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Amd64.TargLemmas
 import LeanQbe.T.MainSplice
 import LeanQbe.T.Examples.LratTrimProg
-import LeanQbe.T.Examples.Kissat.Plain1
+import LeanQbeTest.T.KissatSrcCorpusCommon
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Main
 meta import LeanQbe.T.Opt
@@ -15,7 +15,7 @@ meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbe.T.Amd64.TargLemmas
 meta import LeanQbe.T.Examples.LratTrimProg
-meta import LeanQbe.T.Examples.Kissat.Plain1
+meta import LeanQbeTest.T.KissatSrcCorpusCommon
 
 /-!
 # Tests of `LeanQbe.T.DceParam` (`Func.dceP`)
@@ -27,7 +27,7 @@ Covers:
 3. Dead `let_` cascading into a dead block parameter (`letCascadeParamProg`).
 4. Multi-round join-to-join dead-parameter chain (`rounds = 0` vs `rounds = 1`).
 5. Preserving used block parameters (`usedParamProg`).
-6. Corpus validation on `LratTrim` (`trimProof`) and `Kissat.Plain` (`plain_sort_reds`),
+6. Corpus validation on `LratTrim` (`trimProof`) and `Kissat.Src` (`kissat_sort_reducibles`),
    confirming dead block-parameter removal and `x64Target` `checkCompile = true`.
 7. Single-line `#print axioms` checks (`⊆ [propext, Classical.choice, Quot.sound]`).
 -/
@@ -41,7 +41,7 @@ namespace LeanQbeTest.T.DceParamTest
 open LeanQbe.T
 open LeanQbe.T.Amd64
 open LeanQbe.T.Examples.LratTrim
-open LeanQbe.T.Examples.Kissat.Plain
+open LeanQbe.T.Examples.Kissat.Src
 
 /-! ## 1. Dead join-block parameter elimination (`Func.dceP`, `Func.opt`, `earlyOpt`, `lateOpt`) -/
 
@@ -278,13 +278,15 @@ end
 #guard countGroupParams (reifyFunc (Func.dceP
   (Func.peelFast (Func.simplifyGroupFast (Func.earlyCore trimProof)) 24))) == 15
 
--- `Kissat.Plain.plain_sort_reds`: `Func.dceP` drops dead join parameters on `earlyOpt`
--- IR (`8 → 6` in round 0).
+-- `Kissat.Src.Reduce.kissat_sort_reducibles`: `Func.dceP` drops dead join parameters on `earlyOpt`
+-- IR (`26 → 24` in round 0).
 #guard countGroupParams (reifyFunc (Func.dce
-  (Func.peelFast (Func.simplifyGroupFast (Func.earlyCore plain_sort_reds_body)) 24))) == 8
+  (Func.peelFast (Func.simplifyGroupFast
+    (Func.earlyCore Reduce.kissat_sort_reducibles_body)) 24))) == 26
 
 #guard countGroupParams (reifyFunc (Func.dceP
-  (Func.peelFast (Func.simplifyGroupFast (Func.earlyCore plain_sort_reds_body)) 24))) == 6
+  (Func.peelFast (Func.simplifyGroupFast
+    (Func.earlyCore Reduce.kissat_sort_reducibles_body)) 24))) == 24
 
 -- `LratTrim` callee-first module (`5` functions) compiles cleanly on x64 after `Func.dceP`
 -- wiring (`checkCompile = true`).
@@ -293,10 +295,10 @@ splice_module_hints lratTrimHints (x64Isa) x64LegalTarget lratTrimFns
 #guard checkCompile x64Target x64Layout x64LegalTarget [] ["lrat_fail"] 0
   lratTrimFns lratTrimHints 2048
 
-/-- `Kissat.Plain` callee-first slice (`plain_assign`, `plain_find_repl`, `plain_red_less`,
-`plain_sort_reds`). -/
+/-- `Kissat.Src` closed callee-first slice (`Arena` + `Reduce` leaf helpers). -/
 def kissatPropSlice : List Fn :=
-  [plain_assign, plain_find_repl, plain_red_less, plain_sort_reds]
+  [Arena.kissat_arena_next, Arena.kissat_allocate_clause,
+   Reduce.kissat_reducible_less, Reduce.kissat_reducible_sift]
 
 -- Compile the Kissat propagation slice on x64 (`checkCompile = true`).
 splice_module_hints kissatPropHints (x64Isa) x64LegalTarget kissatPropSlice

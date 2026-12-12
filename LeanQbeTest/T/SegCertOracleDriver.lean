@@ -14,7 +14,6 @@ import LeanQbe.T.Examples.Bitblast.Src.Split
 import LeanQbe.T.Examples.Cec.Src.Module
 import LeanQbe.T.Examples.Cec.Src.ArtBridge
 import LeanQbe.T.Examples.Cec.FrontDoor.Src.Module
-import LeanQbe.T.Examples.Kissat.Plain
 import LeanQbe.T.Examples.Kissat.Src.Full
 import LeanQbe.T.Examples.Kissat.Src.InlPolicy
 import LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
@@ -147,7 +146,7 @@ private def buildCecArtExt0 (cfg : ArchOracleCfg) (cecCoreBounds : List (SigEntr
       ext0 := ext0 ++ [p]
   return ext0
 
-/-- Run all 8 downstream solver & runtime oracle generators in a single in-memory pass on `cfg`,
+/-- Run all 7 downstream solver & runtime oracle generators in a single in-memory pass on `cfg`,
 evaluating Kissat, Bitblast, Arisca, and CEC callee stack bounds once with zero rebuild waves. -/
 def runAllDownstreamOracles (cfg : ArchOracleCfg) (outRoot : System.FilePath := ".") : IO Unit := do
   let (kissatLeafExt, kissatAllExt) ← computeKissatBounds cfg true
@@ -184,8 +183,6 @@ def runAllDownstreamOracles (cfg : ArchOracleCfg) (outRoot : System.FilePath := 
   let lcnfOut :=
     underRoot outRoot s!"LeanQbe/T/{cfg.archDir}/LcnfC0FullCert{cfg.archTitle}Oracle.lean"
   runLcnfC0Oracle cfg lcnfOut LeanQbe.T.LeanLCNF.rtC0CoreMod.fns
-  let plainOut := underRoot outRoot s!"LeanQbe/T/{cfg.archDir}/KissatPlainOracle.lean"
-  runKissatPlainOracle cfg plainOut LeanQbe.T.Examples.Kissat.Plain.plainFns
 
 /-- Unified CLI entrypoint shared by `scripts/GenOracleX64.lean` and
 `scripts/GenOracleArm64.lean`. -/
@@ -246,10 +243,6 @@ def runArchOracleMain (cfg : ArchOracleCfg) (scriptRel : String) (args : List St
       else (underRoot outRoot "LeanQbe/T/Examples/Kissat/Build").toString :: rest
     runKissatOracleWithCross cfg effArgs
       LeanQbe.T.Examples.Kissat.Src.InlPolicy.kissatInlPolicy kissatSegInputs
-  | "kissat-plain" =>
-    let outFile : System.FilePath := rest.headD
-      (underRoot outRoot s!"LeanQbe/T/{cfg.archDir}/KissatPlainOracle.lean").toString
-    runKissatPlainOracle cfg outFile LeanQbe.T.Examples.Kissat.Plain.plainFns
   | "vibesat" =>
     let (kissatLeafExt, _) ← computeKissatBounds cfg false
     let hostExt :=

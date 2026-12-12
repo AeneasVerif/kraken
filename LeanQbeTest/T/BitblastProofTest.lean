@@ -10,7 +10,7 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Aig.bv_mk_and
 import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.bv_coi_mark
 import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.bv_dimacs_write
 import LeanQbe.T.Examples.Bitblast.Proofs.Driver.bv_solve_bytes
-import LeanQbe.T.Examples.Kissat.PlainSpec
+import LeanQbe.T.Examples.Kissat.Spec.UnsatPkg
 meta import LeanQbe.T.Examples.Bitblast.Proofs.Full
 meta import LeanQbeTest.T.Common.AxiomAudit
 
@@ -44,19 +44,22 @@ open LeanQbe.T.Examples.Bitblast.Proofs.Driver
 #guard bitblastModule.fns.length == 64
 #guard bitblastSpecTable.length == 65
 
-/-- `kissatSolveBytesUnsatSpec` refines `plainSolveBytesSpec` for `S2d` linking. -/
-theorem kissatSolveBytesUnsatSpec_refines_plain :
+/-- `kissatSolveBytesUnsatSpec` refines `Kissat.Spec.Solver.solveBytesSpec`. -/
+theorem kissatSolveBytesUnsatSpec_refines_solveBytesSpec :
     ∀ {xs : Tup Val [i64, i64, i64, i64, i64]} {m : Mem 64} {Q : Post [i64]} {X : XPost},
       kissatSolveBytesUnsatSpec xs m Q X →
-      LeanQbe.T.Examples.Kissat.Plain.plainSolveBytesSpec xs m Q X := by
+      LeanQbe.T.Examples.Kissat.Spec.Solver.solveBytesSpec xs m Q X := by
   rintro ⟨cnfPtr, cnfLen, workPtr, workCap, _fuel, ⟨⟩⟩ m Q _X
     ⟨cnfBytes, R, hcl, hcfit, hwfit, hm, hQ⟩
-  exact ⟨cnfBytes, workCap.toNat, R, by simp [← hcl], by simp,
-    hcfit, hwfit, hm, fun r m' _ hr20 _ hm' => hQ r m' hm' hr20⟩
+  refine ⟨(cnfBytes, workCap.toNat), R, ⟨?_, by simp, hcfit, hwfit⟩, hm,
+    fun ⟨r, ()⟩ () m' ⟨_, hr20, _⟩ hm' => hQ r m' hm' hr20⟩
+  apply BitVec.eq_of_toNat_eq
+  rw [hcl, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
 
 
 #eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
-  ``kissatSolveBytesUnsatSpec_refines_plain, ``bitblast_moduleOk, ``bv_solve_bytes_unsat_wp,
-  ``nv_bv_solve_bytes_unsat, ``nvProgBytes_valid, ``nvProgBytes_trivialUnsat, ``nvMem_ok,
-  ``bv_validate_wp, ``bv_mk_and_wp, ``bv_coi_mark_wp, ``bv_dimacs_write_wp, ``bv_solve_bytes_wp]
+  ``kissatSolveBytesUnsatSpec_refines_solveBytesSpec, ``bitblast_moduleOk,
+  ``bv_solve_bytes_unsat_wp, ``nv_bv_solve_bytes_unsat, ``nvProgBytes_valid,
+  ``nvProgBytes_trivialUnsat, ``nvMem_ok, ``bv_validate_wp, ``bv_mk_and_wp, ``bv_coi_mark_wp,
+  ``bv_dimacs_write_wp, ``bv_solve_bytes_wp]
 end LeanQbeTest.T.BitblastProofTest

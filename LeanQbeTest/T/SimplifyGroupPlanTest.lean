@@ -6,7 +6,7 @@ import LeanQbe.T.Opt
 import LeanQbe.T.LeanLCNF.Lower1Fast
 import LeanQbe.T.LeanLCNF.Demo
 import LeanQbe.T.Examples.LratBytesProg
-import LeanQbe.T.Examples.Kissat.Plain
+import LeanQbeTest.T.KissatSrcCorpusCommon
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.SimplifyGroupPlan
 meta import LeanQbe.T.IfOpt
@@ -14,7 +14,7 @@ meta import LeanQbe.T.Opt
 meta import LeanQbe.T.LeanLCNF.Lower1Fast
 meta import LeanQbe.T.LeanLCNF.Demo
 meta import LeanQbe.T.Examples.LratBytesProg
-meta import LeanQbe.T.Examples.Kissat.Plain
+meta import LeanQbeTest.T.KissatSrcCorpusCommon
 
 /-!
 # Tests and Scaling Benchmarks for `LeanQbe.T.SimplifyGroupPlan`
@@ -44,7 +44,7 @@ namespace LeanQbeTest.T.SimplifyGroupPlanTest
 open LeanQbe.T
 open LeanQbe.T.SgpImpl
 open LeanQbe.T.Examples.LratBytes
-open LeanQbe.T.Examples.Kissat.Plain
+open LeanQbeTest.T.KissatSrcCorpusCommon
 
 /-! ## 1. Group depth and count metrics helpers -/
 
@@ -313,9 +313,9 @@ def cliffCheckFn (suffix : String) : Bool :=
 #guard cliffCheckFn "RBNode_balance"
 #guard cliffCheckFn "_run"
 
--- Kissat.Plain: all 59 functions (`checkTFlat`)
-#guard plainFns.length == 59
-#guard plainFns.all fun fn => (Func.simplifyGroupPlan fn.body).checkTFlat
+-- Kissat.Src closed slice: all 60 functions (`checkTFlat`)
+#guard srcClosedFns.length == 60
+#guard srcClosedFns.all fun fn => (Func.simplifyGroupPlan fn.body).checkTFlat
 
 /-! ## 5. Axiom audits -/
 
@@ -388,8 +388,8 @@ def runBench : IO Unit := do
   for r in lratOut do
     if r.tf.wfCheck (pushTypes r.as []) [] then lratOk := lratOk + 1
 
-  -- 3. Kissat.Plain (all 59 fns: raw + post-earlyCore/ifOptBits)
-  let kissatRaw := plainFns.map reifyEntry
+  -- 3. Kissat.Src closed slice (all 60 fns: raw + post-earlyCore/ifOptBits)
+  let kissatRaw := srcClosedFns.map reifyEntry
   let tKis0 ← IO.monoMsNow
   let mut kissatOut : Array ReifiedEntry := #[]
   for r in kissatRaw do
@@ -404,7 +404,7 @@ def runBench : IO Unit := do
     kisGroupsAfter := kisGroupsAfter + tflatGroupCount r1.tf
     if r1.tf.wfCheck (pushTypes r1.as []) [] then kisOk := kisOk + 1
 
-  -- Post-ifOptBits Kissat.Plain (exercises real join-group elimination across all 59 fns)
+  -- Post-ifOptBits Kissat.Src (exercises real join-group elimination across all 60 fns)
   let kissatIfOpt := kissatRaw.map fun (r : ReifiedEntry) =>
     let f0 : Func r.as r.rs := denoteFunc r.tf
     (⟨r.name, r.as, r.rs, reifyFunc (Func.ifOptBits (Func.earlyCore f0))⟩ : ReifiedEntry)
@@ -430,9 +430,9 @@ def runBench : IO Unit := do
   IO.println (s!"LeanLCNF.Demo (102 fns): {lcnfMs} ms, ok={lcnfOk}/102, " ++
     s!"groups={lcnfGroupsBefore}->{lcnfGroupsAfter}")
   IO.println s!"LratBytes (8 fns):       {lratMs} ms, ok={lratOk}/8"
-  IO.println (s!"Kissat.Plain raw (59):   {kisMs} ms, ok={kisOk}/59, " ++
+  IO.println (s!"Kissat.Src raw (60):     {kisMs} ms, ok={kisOk}/60, " ++
     s!"groups={kisGroupsBefore}->{kisGroupsAfter}")
-  IO.println (s!"Kissat.Plain opt (59):   {kisOptMs} ms, ok={kisOptOk}/59, " ++
+  IO.println (s!"Kissat.Src opt (60):     {kisOptMs} ms, ok={kisOptOk}/60, " ++
     s!"groups={kisOptBefore}->{kisOptAfter}")
   IO.println s!"TOTAL simplifyGroupPlan (274 fns + cliff): {totalMs} ms"
   if lcnfMs ≥ 1000 || cliffMs ≥ 1000 || lratMs ≥ 1000 || kisMs ≥ 1000 || kisOptMs ≥ 1000 then
