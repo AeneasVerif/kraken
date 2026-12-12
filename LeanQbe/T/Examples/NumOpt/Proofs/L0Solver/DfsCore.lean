@@ -2083,10 +2083,18 @@ public theorem bwen_l0_vsolv_dfs_core_wp (Γ : Env)
                   unfold L0VsolvStateMem; rw [l0StateMem_split_cert]
                   exact sep_cast hm2 (by ac_rfl)
                 cases ok0
-                · sym =>
+                · have hm2Exp := (dfsFullMem_iff_expMem st1 (dfsPtEq_refl st0) sb1 m2).mp hm2Full
+                  clear hm1 hmPrCall hm2 hm2Full
+                  unfold DfsExpMem at hm2Exp
+                  let st1' : BwenL0VsolvStateStruct :=
+                    { st1 with bestPHi := ivPInfBits, minDLo := ivNInfBits,
+                               maxGapHi := ivPInfBits, nodesExplored := 0#64 }
+                  sym =>
                     fsteps_nogrp
                     tactic =>
-                      refine hQ false st1 sb1 m2 hWf1 (dfsPtEq_refl st0) hm2Full
+                      refine hQ false st1' sb1 _ hWf1 (dfsPtEq_refl st0)
+                        ((dfsFullMem_iff_expMem st1' (dfsPtEq_refl st0) sb1 _).mpr (by
+                          unfold DfsExpMem; dsimp only [st1', ivPInfBits, ivNInfBits]; framecalc))
                         (fun h => nomatch h) ?_
                       intro loVal hiVal hlo hhi hcurv Rg M_lam0 hReg _ _ _
                       have hFin0 : ∀ k : Fin P.p,
