@@ -24,19 +24,24 @@ _LINE_TRIM = b" \t\r\"'`,;()[]{}"  # NEVER include `/`, `+`, `-`, `_`, `=`!
 MIN_B64_BLOCK_LEN, MIN_HEX_BLOCK_LEN = 36, 48
 MAX_ENCODING_DEPTH, MAX_CROSS_ENCODING_DEPTH = 8, 4
 
-_BLK_CMT_RE = re.compile(rb"/\*(?:[^*]|\*(?!/))*\*/|/-(?:[^-]|-(?!/))*-/|\{-(?:[^-]|-(?!\}))*-\}")
+_BLK_CMT_RE = re.compile(
+    rb"/\*(?:[^*]|\*(?!/))*\*/|/-(?:[^-]|-(?!/))*-/|\{-(?:[^-]|-(?!\}))*-\}|<!--(?:[^-]|-(?!-)|-(?=-[^>]))*-->"
+)
 _NONWS_36_RE = re.compile(rb"[\x21-\x7e]{36,}")
 _INLINE_TOK_RE = re.compile(rb"[A-Za-z0-9+/_-]{36,}={0,6}")
 _DATA_URI_B64_RE = re.compile(rb"base64,([A-Za-z0-9+/_-]{20,}={0,2})")
 _QUOTED_CHUNK_RE = re.compile(rb'(["\'`])([A-Za-z0-9+/_=-]{1,})\1')
-_QGAP_CMT_RE = re.compile(rb"(?:#|//)[^\n]*")
+_QGAP_CMT_RE = re.compile(rb"(?:#|//|--|;|%)[^\n]*")
 _QGAP_CHARS = b" \t\r\n,+\\[]"
 _ASSIGN_YAML_PREFIX_RE = re.compile(
     rb"^(?:(?:-[ \t]+)?(?:[A-Za-z0-9_.-]{1,40}:[ \t]+)+|(?:[A-Za-z_][A-Za-z0-9_.*& \t]{0,48})=(?!=)[ \t]*)(?=\S)"
 )
 _YAML_B85_PREFIX_RE = re.compile(rb"^(?:-[ \t]+)?[A-Za-z0-9_.-]{1,64}[ \t]*:[ \t]+")
-_ONE_CMT_PFX_RE = re.compile(rb"^(?://|--|#|>)([ \t]+)")
-_WS_EOL_CMT_RE = re.compile(rb"[ \t]+(?:#|//|--|;).*$")
+_CMT_LEAD_BYTES = (35, 37, 42, 45, 47, 59, 62)  # `#`, `%`, `*`, `-`, `/`, `;`, `>`
+_SPACED_CMT_PFX_RE = re.compile(rb"^(?:(?://+|-+|[#>;%*]+)[ \t]+)+")
+_UNSPACED_CMT_PFX_RE = re.compile(rb"^(?://|--|[#>;%*]+)")
+_ONE_CMT_PFX_RE = re.compile(rb"^(?:(?:(?://+|-+|[#>;%*]+)[ \t]+)+|(?://|--|[#>;%*]))")
+_WS_EOL_CMT_RE = re.compile(rb"[ \t]+(?:#|//|--|;|%).*$")
 _UNSPACED_EOL_CMT_RE = re.compile(rb"(?:(?<=[^/])//|(?<=[^-])--).*$")
 _SPACED_B64_LINE_RE = re.compile(rb"^(?:[A-Za-z0-9+/_-]{2,16}[ \t]+)+[A-Za-z0-9+/_-]{2,16}={0,6}$")
 _SPACED_HEX_LINE_RE = re.compile(rb"^(?:(?:[0-9A-Fa-f]{2}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{8})[ \t]+)+(?:[0-9A-Fa-f]{2}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{8})$")
@@ -333,13 +338,14 @@ def _decode_b64_chunk(raw: bytes, min_len: int = MIN_B64_BLOCK_LEN) -> bytes | N
 
 def _strip_comment_prefix(ln: bytes) -> bytes:
     s = ln.lstrip(b" \t")
-    while True:
-        if s.startswith((b"//", b"--")):
-            s = s[2:].lstrip(b" \t")
-        elif s.startswith((b"#", b">")):
-            s = s[1:].lstrip(b" \t")
-        else:
-            return s
+    if s.startswith(b"-----"):
+        return s
+    m = _SPACED_CMT_PFX_RE.match(s)
+    if m:
+        s = s[m.end() :]
+        return s.lstrip(b"#>;%*").lstrip(b" \t") if s and s[0] in (35, 37, 42, 59, 62) else s
+    m = _UNSPACED_CMT_PFX_RE.match(s)
+    return s[m.end() :] if m else s
 
 
 def _is_plain_ident_token(tok: bytes) -> bool:
@@ -376,94 +382,28 @@ def _extract_encoded_payloads(data: bytes) -> tuple[list[tuple[str, bytes]], boo
     if _ASCII_RUN16_RE.search(data) is None:
         return out, False
 
-    # Strip inline/multi-line block comments (`/* ... */`, `/- ... -/`, `{- ... -}`) once for
-    # token/quote/line scanning (`P0-3`, `P0-5`), keeping raw `data` for bare Ascii85 inline tokens.
-    scan_data = _BLK_CMT_RE.sub(b" ", data) if (b"/*" in data or b"/-" in data or b"{-" in data) else data
+    # Partition `data` into outside-block-comment `scan_data` and inside-block-comment `blk_parts`
+    # (`/* ... */`, `/- ... -/`, `{- ... -}`, `<!-- ... -->`) so BOTH inter-chunk comments AND
+    # payloads hidden inside block comments are decoded in O(N) total bytes (R104 P0-3/P0-5, R106 P0-1).
+    blk_parts: list[bytes] = []
+    if (
+        (b"/*" in data and b"*/" in data)
+        or (b"/-" in data and b"-/" in data)
+        or (b"{-" in data and b"-}" in data)
+        or (b"<!--" in data and b"-->" in data)
+    ):
+        def _collect_blk(m: re.Match[bytes]) -> bytes:
+            g = m.group(0)
+            body = g[4:-3] if g.startswith(b"<!--") else g[2:-2]
+            if body.strip():
+                blk_parts.append(body)
+            return b" "
 
-    # 2. `\xHH`, `\uXXXX`/`\u{...}`, `\OOO`, `0x`/`0X`/`N'h`, comma/space decimal arrays, `%HH`, QP, UTF-7.
-    if b"\\" in scan_data:
-        if b"\\x" in scan_data and scan_data.count(b"\\x") >= 6:
-            for m in _BSX_HEX_RE.finditer(scan_data):
-                try:
-                    out.append(("hex-escape", bytes.fromhex(b"".join(_BSX_PAIR_RE.findall(m.group(0))).decode("ascii"))))
-                except ValueError:
-                    pass
-        if b"\\u" in scan_data and scan_data.count(b"\\u") >= 6:
-            for m in _UNI_ESC_RE.finditer(scan_data):
-                try:
-                    chars = [chr(int((g1 or g2).decode("ascii"), 16)) for g1, g2 in _UNI_TOK_RE.findall(m.group(0))]
-                    if chars:
-                        out.append(("unicode-esc", "".join(chars).encode("utf-8", errors="ignore")))
-                except Exception:
-                    pass
-        for m in _OCT_ESC_RE.finditer(scan_data):
-            try:
-                bs = bytes(int(tok, 8) for tok in _OCT_TOK_RE.findall(m.group(0)) if int(tok, 8) <= 255)
-                if bs:
-                    out.append(("octal-esc", bs))
-            except ValueError:
-                pass
+        scan_data = _BLK_CMT_RE.sub(_collect_blk, data)
+    else:
+        scan_data = data
 
-    if b"0x" in scan_data or b"0X" in scan_data or b"'h" in scan_data or b"'H" in scan_data:
-        if scan_data.count(b"0x") + scan_data.count(b"0X") >= 6:
-            for m in _ZEROX_ARR_RE.finditer(scan_data):
-                try:
-                    vals = [int(t.replace(b"_", b""), 16) for t in re.split(rb"[\s,]+", m.group(0).strip()) if t]
-                    if all(0 <= v <= 255 for v in vals):
-                        out.append(("hex-array", bytes(vals)))
-                except ValueError:
-                    pass
-        for m in _LONG_0X_HEX_RE.finditer(scan_data):
-            h = m.group(1).replace(b"_", b"")
-            if len(h) >= 48:
-                try:
-                    out.append(("hex-literal", bytes.fromhex((b"0" + h if len(h) % 2 else h).decode("ascii"))))
-                except ValueError:
-                    pass
-
-    has_dec_cand = (
-        (scan_data.count(b",") >= 5 and _DEC_ARR_COMMA_PRE_RE.search(scan_data) is not None)
-        or (b" " in scan_data and _DEC_ARR_SPACE_PRE_RE.search(scan_data) is not None)
-    )
-    if has_dec_cand:
-        for m in _DEC_ARR_RE.finditer(scan_data):
-            try:
-                vals = [int(t) for t in re.split(rb"[\s,]+", m.group(0).strip()) if t]
-                if len(vals) >= 6 and all(0 <= v <= 255 for v in vals):
-                    out.append(("dec-array", bytes(vals)))
-            except ValueError:
-                pass
-
-    if b"%" in scan_data and scan_data.count(b"%") >= 6:
-        for m in _PCT_ESC_RE.finditer(scan_data):
-            if m.group(0).count(b"%") >= 6:
-                try:
-                    out.append(("url-pct", urllib.parse.unquote_to_bytes(m.group(0))))
-                except Exception:
-                    pass
-
-    if b"=" in scan_data and scan_data.count(b"=") >= 6 and _QP_PRE_RE.search(scan_data) is not None:
-        for m in _QP_ESC_RE.finditer(scan_data):
-            seg = m.group(0)
-            if len(_QP_PRE_RE.findall(seg)) >= 6:
-                try:
-                    qp_dec = quopri.decodestring(seg)
-                    if qp_dec and qp_dec != seg:
-                        out.append(("quoted-printable", qp_dec))
-                except Exception:
-                    pass
-
-    if b"+" in scan_data:
-        for m in _UTF7_RUN_RE.finditer(scan_data):
-            tok = m.group(0)
-            try:
-                u7 = tok.decode("utf-7", errors="ignore").encode("utf-8")
-                if len(u7) >= 6 and u7 != tok:
-                    out.append(("utf-7", u7))
-            except Exception:
-                pass
-
-    # 3. Framed Ascii85 `<~...~>`.
+    # 3. Framed Ascii85 `<~...~>` on raw `data` (catches both bare and commented `<~...~>`).
     if b"<~" in data and b"~>" in data:
         for m in _A85_BLOCK_RE.finditer(data):
             try:
@@ -476,6 +416,7 @@ def _extract_encoded_payloads(data: bytes) -> tuple[list[tuple[str, bytes]], boo
     b32_groups: list[list[bytes]] = []
     b85_groups: list[list[bytes]] = []
     a85_groups: list[list[bytes]] = []
+    covered_toks: set[bytes] = set()
 
     def _add_quoted_group(grp: list[bytes]) -> None:
         if len(grp) < 2:
@@ -488,260 +429,381 @@ def _extract_encoded_payloads(data: bytes) -> tuple[list[tuple[str, bytes]], boo
         if len(j) >= 40 and not j.translate(None, _B32_CHARS):
             b32_groups.append(list(grp))
 
-    # 4a. Adjacent quoted chunks on block-comment-stripped `scan_data` (100% linear O(N), zero NFA backtrack!).
-    covered_toks: set[bytes] = set()
-    if scan_data.count(b'"') >= 4 or scan_data.count(b"'") >= 4 or scan_data.count(b"`") >= 4:
-        cur_q: list[bytes] = []
-        last_end = -1
-        for mq in _QUOTED_CHUNK_RE.finditer(scan_data):
-            qpart = mq.group(2)
-            gap_ok = False
-            if last_end >= 0 and (mq.start() - last_end) <= 512:
-                g = scan_data[last_end : mq.start()]
-                if b"#" in g or b"//" in g:
-                    g = _QGAP_CMT_RE.sub(b"", g)
-                gap_ok = not g.translate(None, _QGAP_CHARS)
-            if gap_ok:
-                cur_q.append(qpart)
-            else:
-                if len(cur_q) >= 2 and b"=" not in b"".join(cur_q[:-1]):
-                    L0 = len(cur_q[0])
-                    if all(len(p) % 4 == 0 for p in cur_q[:-1]) or (len(cur_q) > 4 and L0 >= 40 and all(len(p) == L0 for p in cur_q[:-1])):
-                        covered_toks.update(cur_q)
-                _add_quoted_group(cur_q)
-                cur_q = [qpart]
-            last_end = mq.end()
-            if qpart.endswith(b"=") and len(cur_q) >= 2:
-                _add_quoted_group(cur_q)
-                cur_q = []
-                last_end = -1
-        if len(cur_q) >= 2 and b"=" not in b"".join(cur_q[:-1]):
-            L0 = len(cur_q[0])
-            if all(len(p) % 4 == 0 for p in cur_q[:-1]) or (len(cur_q) > 4 and L0 >= 40 and all(len(p) == L0 for p in cur_q[:-1])):
-                covered_toks.update(cur_q)
-        _add_quoted_group(cur_q)
-
-    if b"base64," in data:
-        for m in _DATA_URI_B64_RE.finditer(data):
-            b64_groups.append([m.group(1)])
-
-    # 4b. Single-pass `O(N)` comment-stripping token accumulator on `scan_data` (runs BEFORE inline
-    #     `_NONWS_36_RE` so uniform multi-line string blocks like `CrossOracleS*.lean` populate
-    #     `covered_toks` and avoid O(N) redundant per-line base64/raw-deflate decodes!).
-    cur_b64: list[bytes] = []
-    cur_b64_nosh: list[bytes] = []
-    nosh_hits = 0
-    cur_hex: list[bytes] = []
-    cur_b32: list[bytes] = []
-    cur_b85: list[bytes] = []
-    cur_a85: list[bytes] = []
-    cur_b85_n: list[bytes] = []
-    cur_a85_n: list[bytes] = []
-    cur_shex: list[bytes] = []
-    blank_hex_gap = 0
-
-    def _flush_b85_buf(buf: list[bytes], dst: list[list[bytes]], is_a85: bool) -> None:
-        if not buf:
-            return
-        j = b"".join(buf)
-        if len(j) >= 36 and j.translate(None, _B64_CHARS):
-            if (len(set(_A85_PUNCT_RE.findall(j))) >= 2) if is_a85 else (_B85_PUNCT_RE.search(j) is not None):
-                dst.append(list(buf))
-        buf.clear()
-
-    def _flush(which: str = "all") -> None:
-        nonlocal blank_hex_gap, nosh_hits
-        if which == "all" and not (cur_b64 or cur_b64_nosh or cur_hex or cur_b32 or cur_b85 or cur_a85 or cur_b85_n or cur_a85_n or cur_shex):
-            return
-        if which in ("all", "text", "b64") and cur_b64:
-            j64 = b"".join(cur_b64)
-            if len(j64) >= MIN_B64_BLOCK_LEN and not _is_plain_ident_token(j64):
-                if len(cur_b64) > 4 and b"=" not in b"".join(cur_b64[:-1]):
-                    L0 = len(cur_b64[0])
-                    if L0 >= 40 and all(len(p) == L0 for p in cur_b64[:-1]):
-                        covered_toks.update(cur_b64)
-                b64_groups.append(list(cur_b64))
-            cur_b64.clear()
-        if which in ("all", "text", "b64n") and cur_b64_nosh:
-            if nosh_hits > 0 and (len(cur_b64_nosh) <= 24 or nosh_hits * 2 >= len(cur_b64_nosh)):
-                j64n = b"".join(cur_b64_nosh)
-                if len(j64n) >= MIN_B64_BLOCK_LEN and not _is_plain_ident_token(j64n):
-                    b64_groups.append(list(cur_b64_nosh))
-            cur_b64_nosh.clear()
-            nosh_hits = 0
-        if which in ("all", "text", "hex") and cur_hex:
-            if sum(len(x) for x in cur_hex) >= MIN_HEX_BLOCK_LEN:
-                hex_groups.append(list(cur_hex))
-            cur_hex.clear(); blank_hex_gap = 0
-        if which in ("all", "text", "b32") and cur_b32:
-            if sum(len(x) for x in cur_b32) >= 40:
-                b32_groups.append(list(cur_b32))
-            cur_b32.clear()
-        if which in ("all", "b85"):
-            _flush_b85_buf(cur_b85, b85_groups, False)
-        if which in ("all", "a85"):
-            _flush_b85_buf(cur_a85, a85_groups, True)
-        if which in ("all", "b85n"):
-            _flush_b85_buf(cur_b85_n, b85_groups, False)
-        if which in ("all", "a85n"):
-            _flush_b85_buf(cur_a85_n, a85_groups, True)
-        if which in ("all", "text", "shex") and cur_shex:
-            j = b"".join(cur_shex)
-            if len(j) >= 12 and len(j) % 2 == 0:
+    def _scan_text_buf(buf: bytes) -> None:
+        # 2. `\xHH`, `\uXXXX`/`\u{...}`, `\OOO`, `0x`/`0X`/`N'h`, comma/space decimal arrays, `%HH`, QP, UTF-7.
+        if b"\\" in buf:
+            if b"\\x" in buf and buf.count(b"\\x") >= 6:
+                for m in _BSX_HEX_RE.finditer(buf):
+                    try:
+                        out.append(("hex-escape", bytes.fromhex(b"".join(_BSX_PAIR_RE.findall(m.group(0))).decode("ascii"))))
+                    except ValueError:
+                        pass
+            if b"\\u" in buf and buf.count(b"\\u") >= 6:
+                for m in _UNI_ESC_RE.finditer(buf):
+                    try:
+                        chars = [chr(int((g1 or g2).decode("ascii"), 16)) for g1, g2 in _UNI_TOK_RE.findall(m.group(0))]
+                        if chars:
+                            out.append(("unicode-esc", "".join(chars).encode("utf-8", errors="ignore")))
+                    except Exception:
+                        pass
+            for m in _OCT_ESC_RE.finditer(buf):
                 try:
-                    out.append(("spaced-hex", bytes.fromhex(j.decode("ascii"))))
+                    bs = bytes(int(tok, 8) for tok in _OCT_TOK_RE.findall(m.group(0)) if int(tok, 8) <= 255)
+                    if bs:
+                        out.append(("octal-esc", bs))
                 except ValueError:
                     pass
-            cur_shex.clear()
 
-    def _has_b64_signal(toks: list[bytes]) -> bool:
-        if len(toks) >= 4:
-            return True
-        return any(not _is_plain_ident_token(t) and not (t[:1].isupper() and t[1:].islower() and t.isalpha()) for t in toks)
+        if b"0x" in buf or b"0X" in buf or b"'h" in buf or b"'H" in buf:
+            if buf.count(b"0x") + buf.count(b"0X") >= 6:
+                for m in _ZEROX_ARR_RE.finditer(buf):
+                    try:
+                        vals = [int(t.replace(b"_", b""), 16) for t in re.split(rb"[\s,]+", m.group(0).strip()) if t]
+                        if all(0 <= v <= 255 for v in vals):
+                            out.append(("hex-array", bytes(vals)))
+                    except ValueError:
+                        pass
+            for m in _LONG_0X_HEX_RE.finditer(buf):
+                h = m.group(1).replace(b"_", b"")
+                if len(h) >= 48:
+                    try:
+                        out.append(("hex-literal", bytes.fromhex((b"0" + h if len(h) % 2 else h).decode("ascii"))))
+                    except ValueError:
+                        pass
 
-    for ln in scan_data.splitlines():
-        s_raw = ln.strip()
-        if not s_raw:
-            for k in ("b64", "b64n", "b32", "b85", "a85", "b85n", "a85n", "shex"):
-                _flush(k)
-            if cur_hex:
-                if blank_hex_gap == 0:
-                    blank_hex_gap = 1
+        has_dec_cand = (
+            (buf.count(b",") >= 5 and _DEC_ARR_COMMA_PRE_RE.search(buf) is not None)
+            or (b" " in buf and _DEC_ARR_SPACE_PRE_RE.search(buf) is not None)
+        )
+        if has_dec_cand:
+            for m in _DEC_ARR_RE.finditer(buf):
+                try:
+                    vals = [int(t) for t in re.split(rb"[\s,]+", m.group(0).strip()) if t]
+                    if len(vals) >= 6 and all(0 <= v <= 255 for v in vals):
+                        out.append(("dec-array", bytes(vals)))
+                except ValueError:
+                    pass
+
+        if b"%" in buf and buf.count(b"%") >= 6:
+            for m in _PCT_ESC_RE.finditer(buf):
+                if m.group(0).count(b"%") >= 6:
+                    try:
+                        out.append(("url-pct", urllib.parse.unquote_to_bytes(m.group(0))))
+                    except Exception:
+                        pass
+
+        if b"=" in buf and buf.count(b"=") >= 6 and _QP_PRE_RE.search(buf) is not None:
+            for m in _QP_ESC_RE.finditer(buf):
+                seg = m.group(0)
+                if len(_QP_PRE_RE.findall(seg)) >= 6:
+                    try:
+                        qp_dec = quopri.decodestring(seg)
+                        if qp_dec and qp_dec != seg:
+                            out.append(("quoted-printable", qp_dec))
+                    except Exception:
+                        pass
+
+        if b"+" in buf:
+            for m in _UTF7_RUN_RE.finditer(buf):
+                tok = m.group(0)
+                try:
+                    u7 = tok.decode("utf-7", errors="ignore").encode("utf-8")
+                    if len(u7) >= 6 and u7 != tok:
+                        out.append(("utf-7", u7))
+                except Exception:
+                    pass
+
+        # 4a. Adjacent quoted chunks (100% linear O(N), zero NFA backtrack!).
+        if buf.count(b'"') >= 4 or buf.count(b"'") >= 4 or buf.count(b"`") >= 4:
+            cur_q: list[bytes] = []
+            last_end = -1
+            for mq in _QUOTED_CHUNK_RE.finditer(buf):
+                qpart = mq.group(2)
+                gap_ok = False
+                if last_end >= 0 and (mq.start() - last_end) <= 512:
+                    g = buf[last_end : mq.start()]
+                    if b"#" in g or b"//" in g or b"--" in g or b";" in g or b"%" in g:
+                        g = _QGAP_CMT_RE.sub(b"", g)
+                    gap_ok = not g.translate(None, _QGAP_CHARS)
+                if gap_ok:
+                    cur_q.append(qpart)
                 else:
-                    _flush("hex")
-            continue
+                    if len(cur_q) >= 2 and b"=" not in b"".join(cur_q[:-1]):
+                        L0 = len(cur_q[0])
+                        if all(len(p) % 4 == 0 for p in cur_q[:-1]) or (len(cur_q) > 4 and L0 >= 40 and all(len(p) == L0 for p in cur_q[:-1])):
+                            covered_toks.update(cur_q)
+                    _add_quoted_group(cur_q)
+                    cur_q = [qpart]
+                last_end = mq.end()
+                if qpart.endswith(b"=") and len(cur_q) >= 2:
+                    _add_quoted_group(cur_q)
+                    cur_q = []
+                    last_end = -1
+            if len(cur_q) >= 2 and b"=" not in b"".join(cur_q[:-1]):
+                L0 = len(cur_q[0])
+                if all(len(p) % 4 == 0 for p in cur_q[:-1]) or (len(cur_q) > 4 and L0 >= 40 and all(len(p) == L0 for p in cur_q[:-1])):
+                    covered_toks.update(cur_q)
+            _add_quoted_group(cur_q)
 
-        # Lossless fast-skip ONLY when RHS after last `:`/`=` still has spaces AND no comment/quote/spaced-b64/hex.
-        has_cmt_tok = b"#" in s_raw or b"//" in s_raw or b"--" in s_raw or b";" in s_raw
-        if b" " in s_raw and s_raw[0] not in (35, 45, 47, 62) and not has_cmt_tok:
-            rhs_idx = max(s_raw.rfind(b":"), s_raw.rfind(b"="))
-            rhs = s_raw[rhs_idx + 1 :].strip() if rhs_idx >= 0 else s_raw
-            if b" " in rhs and b'"' not in rhs and b"'" not in rhs and b"`" not in rhs:
-                sp0 = rhs.find(b" ")
-                if sp0 not in (2, 4, 8) and rhs.strip(_LINE_TRIM).translate(None, _B64_SP_CHARS):
-                    _flush()
-                    continue
+        # 4b. Single-pass `O(N)` comment-stripping token accumulator (runs BEFORE inline
+        #     `_NONWS_36_RE` so uniform multi-line string blocks like `CrossOracleS*.lean` populate
+        #     `covered_toks` and avoid O(N) redundant per-line base64/raw-deflate decodes!).
+        cur_b64: list[bytes] = []
+        cur_b64_nosh: list[bytes] = []
+        nosh_hits = 0
+        cur_hex: list[bytes] = []
+        cur_b32: list[bytes] = []
+        cur_b85: list[bytes] = []
+        cur_a85: list[bytes] = []
+        cur_b85_n: list[bytes] = []
+        cur_a85_n: list[bytes] = []
+        cur_shex: list[bytes] = []
+        blank_hex_gap = 0
 
-        s_nocom = _WS_EOL_CMT_RE.sub(b"", s_raw).strip() if (has_cmt_tok and (b" " in s_raw or b"\t" in s_raw)) else s_raw
+        def _flush_b85_buf(b_buf: list[bytes], dst: list[list[bytes]], is_a85: bool) -> None:
+            if not b_buf:
+                return
+            j = b"".join(b_buf)
+            if len(j) >= 36 and j.translate(None, _B64_CHARS):
+                if (len(set(_A85_PUNCT_RE.findall(j))) >= 2) if is_a85 else (_B85_PUNCT_RE.search(j) is not None):
+                    dst.append(list(b_buf))
+            b_buf.clear()
 
-        # Track 1 Base85/Ascii85 (raw): preserves `#`, `>`, `-`, `=`, `;` as Base85 data chars (`b85_w7_hash`).
-        b85_raw = s_nocom
-        if b" " in b85_raw:
-            cpos = b85_raw.find(b":")
-            if 0 < cpos < b85_raw.find(b" "):
-                b85_raw = _YAML_B85_PREFIX_RE.sub(b"", b85_raw).strip()
-        if b85_raw and b" " not in b85_raw and b"\t" not in b85_raw:
-            sc85 = b85_raw.rstrip(b",").strip(b"\"'")
-            if sc85 and not (covered_toks and sc85 in covered_toks):
-                if not sc85.translate(None, _B85_CHARS): cur_b85.append(sc85)
-                elif cur_b85: _flush("b85")
-                if not sc85.translate(None, _A85_CHARS): cur_a85.append(sc85)
-                elif cur_a85: _flush("a85")
+        def _flush(which: str = "all") -> None:
+            nonlocal blank_hex_gap, nosh_hits
+            if which == "all" and not (cur_b64 or cur_b64_nosh or cur_hex or cur_b32 or cur_b85 or cur_a85 or cur_b85_n or cur_a85_n or cur_shex):
+                return
+            if which in ("all", "text", "b64") and cur_b64:
+                j64 = b"".join(cur_b64)
+                if len(j64) >= MIN_B64_BLOCK_LEN and not _is_plain_ident_token(j64):
+                    if len(cur_b64) > 4 and b"=" not in b"".join(cur_b64[:-1]):
+                        L0 = len(cur_b64[0])
+                        if L0 >= 40 and all(len(p) == L0 for p in cur_b64[:-1]):
+                            covered_toks.update(cur_b64)
+                    b64_groups.append(list(cur_b64))
+                cur_b64.clear()
+            if which in ("all", "text", "b64n") and cur_b64_nosh:
+                if nosh_hits > 0 and (len(cur_b64_nosh) <= 24 or nosh_hits * 2 >= len(cur_b64_nosh)):
+                    j64n = b"".join(cur_b64_nosh)
+                    if len(j64n) >= MIN_B64_BLOCK_LEN and not _is_plain_ident_token(j64n):
+                        b64_groups.append(list(cur_b64_nosh))
+                cur_b64_nosh.clear()
+                nosh_hits = 0
+            if which in ("all", "text", "hex") and cur_hex:
+                if sum(len(x) for x in cur_hex) >= MIN_HEX_BLOCK_LEN:
+                    hex_groups.append(list(cur_hex))
+                cur_hex.clear(); blank_hex_gap = 0
+            if which in ("all", "text", "b32") and cur_b32:
+                if sum(len(x) for x in cur_b32) >= 40:
+                    b32_groups.append(list(cur_b32))
+                cur_b32.clear()
+            if which in ("all", "b85"):
+                _flush_b85_buf(cur_b85, b85_groups, False)
+            if which in ("all", "a85"):
+                _flush_b85_buf(cur_a85, a85_groups, True)
+            if which in ("all", "b85n"):
+                _flush_b85_buf(cur_b85_n, b85_groups, False)
+            if which in ("all", "a85n"):
+                _flush_b85_buf(cur_a85_n, a85_groups, True)
+            if which in ("all", "text", "shex") and cur_shex:
+                j = b"".join(cur_shex)
+                if len(j) >= 12 and len(j) % 2 == 0:
+                    try:
+                        out.append(("spaced-hex", bytes.fromhex(j.decode("ascii"))))
+                    except ValueError:
+                        pass
+                cur_shex.clear()
+
+        def _has_b64_signal(toks: list[bytes]) -> bool:
+            if len(toks) >= 4:
+                return True
+            return any(not _is_plain_ident_token(t) and not (t[:1].isupper() and t[1:].islower() and t.isalpha()) for t in toks)
+
+        for ln in buf.splitlines():
+            s_raw = ln.strip()
+            if not s_raw:
+                for k in ("b64", "b64n", "b32", "b85", "a85", "b85n", "a85n", "shex"):
+                    _flush(k)
+                if cur_hex:
+                    if blank_hex_gap == 0:
+                        blank_hex_gap = 1
+                    else:
+                        _flush("hex")
+                continue
+
+            # Lossless fast-skip ONLY when RHS after last `:`/`=` still has spaces AND no comment/quote/spaced-b64/hex.
+            has_cmt_tok = b"#" in s_raw or b"//" in s_raw or b"--" in s_raw or b";" in s_raw or b"%" in s_raw
+            is_cmt_lead = s_raw[0] in _CMT_LEAD_BYTES
+            has_ws = b" " in s_raw or b"\t" in s_raw
+            if has_ws and not is_cmt_lead and not has_cmt_tok:
+                rhs_idx = max(s_raw.rfind(b":"), s_raw.rfind(b"="))
+                rhs = s_raw[rhs_idx + 1 :].strip() if rhs_idx >= 0 else s_raw
+                if b" " in rhs and b'"' not in rhs and b"'" not in rhs and b"`" not in rhs:
+                    sp0 = rhs.find(b" ")
+                    if sp0 not in (2, 4, 8) and rhs.strip(_LINE_TRIM).translate(None, _B64_SP_CHARS):
+                        _flush()
+                        continue
+
+            s_nocom = _WS_EOL_CMT_RE.sub(b"", s_raw).strip() if (has_cmt_tok and has_ws) else s_raw
+
+            # Track 1 Base85/Ascii85 (raw): preserves `#`, `>`, `-`, `=`, `;`, `%`, `*` as Base85 data chars (`b85_w7_hash`).
+            # Strip YAML `key: ` prefix BEFORE EOL comments so `k0: ;chunk # cmt` keeps `;chunk` intact.
+            b85_raw = s_nocom
+            if has_ws and b":" in s_raw:
+                cpos = s_raw.find(b":")
+                wspos = s_raw.find(b" ")
+                tpos = s_raw.find(b"\t")
+                first_ws = min(wspos, tpos) if (wspos >= 0 and tpos >= 0) else max(wspos, tpos)
+                if 0 < cpos < first_ws:
+                    b85_raw = _YAML_B85_PREFIX_RE.sub(b"", s_raw).strip()
+                    if has_cmt_tok and (b" " in b85_raw or b"\t" in b85_raw):
+                        b85_raw = _WS_EOL_CMT_RE.sub(b"", b85_raw).strip()
+            if b85_raw and b" " not in b85_raw and b"\t" not in b85_raw:
+                sc85 = b85_raw.rstrip(b",").strip(b"\"'")
+                if sc85 and not (covered_toks and sc85 in covered_toks):
+                    if not sc85.translate(None, _B85_CHARS): cur_b85.append(sc85)
+                    elif cur_b85: _flush("b85")
+                    if not sc85.translate(None, _A85_CHARS): cur_a85.append(sc85)
+                    elif cur_a85: _flush("a85")
+                else:
+                    if cur_b85: _flush("b85")
+                    if cur_a85: _flush("a85")
             else:
                 if cur_b85: _flush("b85")
                 if cur_a85: _flush("a85")
-        else:
-            if cur_b85: _flush("b85")
-            if cur_a85: _flush("a85")
 
-        # Track 2 Base85/Ascii85 (normalized): strip ONE leading comment marker (`# `, `// `, `-- `, `> `)
-        # BEFORE EOL comments, then assignment/YAML prefix when spaces or quotes are present (`P0-4`).
-        b85_n = _ONE_CMT_PFX_RE.sub(b"", s_raw, count=1) if s_raw[0] in (35, 45, 47, 62) else s_raw
-        if (b" " in b85_n or b"\t" in b85_n) and (b"#" in b85_n or b"//" in b85_n or b"--" in b85_n or b";" in b85_n):
-            b85_n = _WS_EOL_CMT_RE.sub(b"", b85_n).strip()
-        if (b":" in b85_n or b"=" in b85_n) and (b" " in b85_n or b'"' in b85_n or b"'" in b85_n):
-            b85_n = _ASSIGN_YAML_PREFIX_RE.sub(b"", b85_n).strip()
-        sc85_n = b85_n.rstrip(b";,").strip(b"\"'") if b85_n.startswith((b'"', b"'")) else b85_n.rstrip(b",")
-        if sc85_n and b" " not in sc85_n and b"\t" not in sc85_n and not (covered_toks and sc85_n in covered_toks):
-            if not sc85_n.translate(None, _B85_CHARS): cur_b85_n.append(sc85_n)
-            elif cur_b85_n: _flush("b85n")
-            if not sc85_n.translate(None, _A85_CHARS): cur_a85_n.append(sc85_n)
-            elif cur_a85_n: _flush("a85n")
-        else:
-            if cur_b85_n: _flush("b85n")
-            if cur_a85_n: _flush("a85n")
+            # Track 2 Base85/Ascii85 (normalized): strip ONE leading comment marker (spaced or unspaced:
+            # `#`, `//`, `--`, `;`, `>`, `%`, `*`, or spaced `- `) BEFORE EOL comments, then assignment/YAML prefix
+            # when whitespace or quotes are present (`R104 P0-4`, `R106 P0-1`).
+            if is_cmt_lead:
+                b85_n = _ONE_CMT_PFX_RE.sub(b"", s_raw, count=1)
+                if has_cmt_tok and (b" " in b85_n or b"\t" in b85_n):
+                    b85_n = _WS_EOL_CMT_RE.sub(b"", b85_n).strip()
+            else:
+                b85_n = s_nocom
+            if (b":" in b85_n or b"=" in b85_n) and (b" " in b85_n or b"\t" in b85_n or b'"' in b85_n or b"'" in b85_n):
+                b85_n = _ASSIGN_YAML_PREFIX_RE.sub(b"", b85_n).strip()
+            sc85_n = b85_n.rstrip(b";,").strip(b"\"'") if b85_n.startswith((b'"', b"'")) else b85_n.rstrip(b",")
+            sc85_b85 = sc85_n.split(b"//", 1)[0] if (has_cmt_tok and b"//" in sc85_n) else sc85_n
+            if sc85_b85 and b" " not in sc85_b85 and b"\t" not in sc85_b85 and not (covered_toks and sc85_b85 in covered_toks):
+                if not sc85_b85.translate(None, _B85_CHARS): cur_b85_n.append(sc85_b85)
+                elif cur_b85_n: _flush("b85n")
+            elif cur_b85_n:
+                _flush("b85n")
+            if sc85_n and b" " not in sc85_n and b"\t" not in sc85_n and not (covered_toks and sc85_n in covered_toks):
+                if not sc85_n.translate(None, _A85_CHARS): cur_a85_n.append(sc85_n)
+                elif cur_a85_n: _flush("a85n")
+            elif cur_a85_n:
+                _flush("a85n")
 
-        cand = _strip_comment_prefix(s_nocom) if (s_nocom and s_nocom[0] in (35, 45, 47, 62)) else s_nocom
-        if not cand or (cand[0] in (45, 96) and cand.startswith((b"-----", b"```"))):
-            _flush("text"); continue
-        cand_norm = cand
-        if (b":" in cand_norm or b"=" in cand_norm) and (b" " in cand_norm or cand_norm.translate(None, _B64_CHARS)):
-            cand_norm = _ASSIGN_YAML_PREFIX_RE.sub(b"", cand_norm).strip()
-        cand_t = cand_norm
-        if b"#" in cand_t:
-            cand_t = cand_t.split(b"#", 1)[0]
-        if b";" in cand_t:
-            cand_t = cand_t.split(b";", 1)[0]
-        cand_s = cand_t.strip()
-        if not cand_s:
-            _flush("text"); continue
-        sc = cand_s.strip(_LINE_TRIM)
-        if not sc or (covered_toks and sc in covered_toks):
-            _flush("text"); continue
+            # Strip leading comment prefix BEFORE EOL comment stripping so `; ; <chunk>`, `; <chunk> ; cmt`,
+            # and `; //chunk` keep their payload intact (`R106 P0-1`).
+            if is_cmt_lead:
+                cand = _strip_comment_prefix(s_raw)
+                if has_cmt_tok and (b" " in cand or b"\t" in cand):
+                    cand = _WS_EOL_CMT_RE.sub(b"", cand).strip()
+            else:
+                cand = s_nocom
+            if not cand or (cand[0] in (45, 96) and cand.startswith((b"-----", b"```"))):
+                _flush("text"); continue
+            cand_norm = cand
+            if (b":" in cand_norm or b"=" in cand_norm) and (
+                b" " in cand_norm
+                or b"\t" in cand_norm
+                or b"=" in cand_norm.rstrip(b"=")
+                or cand_norm.translate(None, _B64_CHARS)
+            ):
+                cand_norm = _ASSIGN_YAML_PREFIX_RE.sub(b"", cand_norm).strip()
+            cand_t = cand_norm
+            if has_cmt_tok:
+                if b"#" in cand_t:
+                    cand_t = cand_t.split(b"#", 1)[0]
+                if b";" in cand_t:
+                    cand_t = cand_t.split(b";", 1)[0]
+                if b"%" in cand_t:
+                    cand_t = cand_t.split(b"%", 1)[0]
+            cand_s = cand_t.strip()
+            if not cand_s:
+                _flush("text"); continue
+            sc = cand_s.strip(_LINE_TRIM)
+            if not sc or (covered_toks and sc in covered_toks):
+                _flush("text"); continue
 
-        if b"//" in sc or b"--" in sc:
-            sc_ns = _UNSPACED_EOL_CMT_RE.sub(b"", sc).strip(_LINE_TRIM)
-            if sc_ns and not sc_ns.translate(None, _B64_CHARS):
-                cur_b64_nosh.append(sc_ns)
-                if sc_ns != sc:
-                    nosh_hits += 1
-                if sc_ns.endswith(b"="): _flush("b64n")
+            sc_ns = sc
+            if has_cmt_tok and (b"//" in sc or b"--" in sc):
+                sc_ns = _UNSPACED_EOL_CMT_RE.sub(b"", sc).strip(_LINE_TRIM)
+                if sc_ns and not sc_ns.translate(None, _B64_CHARS):
+                    cur_b64_nosh.append(sc_ns)
+                    if sc_ns != sc:
+                        nosh_hits += 1
+                    if sc_ns.endswith(b"="): _flush("b64n")
+                elif cur_b64_nosh:
+                    _flush("b64n")
+            elif not sc.translate(None, _B64_CHARS):
+                cur_b64_nosh.append(sc)
+                if sc.endswith(b"="): _flush("b64n")
             elif cur_b64_nosh:
                 _flush("b64n")
-        elif not sc.translate(None, _B64_CHARS):
-            cur_b64_nosh.append(sc)
-            if sc.endswith(b"="): _flush("b64n")
-        elif cur_b64_nosh:
-            _flush("b64n")
 
-        if b" " in sc or b"\t" in sc:
-            if (
-                len(sc) >= 5
-                and (sc[2:3] in (b" ", b"\t") or sc[4:5] in (b" ", b"\t") or sc[8:9] in (b" ", b"\t"))
-                and _SPACED_HEX_LINE_RE.match(sc)
-            ):
-                cur_shex.append(b"".join(sc.split()))
-                if cur_b64: _flush("b64")
-                if cur_hex: _flush("hex")
-                if cur_b32: _flush("b32")
-                continue
-            if cur_shex: _flush("shex")
-            if len(sc) >= 5 and not sc.translate(None, _B64_SP_CHARS) and _SPACED_B64_LINE_RE.match(sc):
-                toks = sc.split()
-                if _has_b64_signal(toks):
-                    sc = b"".join(toks)
+            if b" " in sc or b"\t" in sc:
+                if (
+                    len(sc) >= 5
+                    and (sc[2:3] in (b" ", b"\t") or sc[4:5] in (b" ", b"\t") or sc[8:9] in (b" ", b"\t"))
+                    and _SPACED_HEX_LINE_RE.match(sc)
+                ):
+                    cur_shex.append(b"".join(sc.split()))
+                    if cur_b64: _flush("b64")
+                    if cur_hex: _flush("hex")
+                    if cur_b32: _flush("b32")
+                    continue
+                if cur_shex: _flush("shex")
+                if len(sc) >= 5 and not sc.translate(None, _B64_SP_CHARS) and _SPACED_B64_LINE_RE.match(sc):
+                    toks = sc.split()
+                    if _has_b64_signal(toks):
+                        sc = b"".join(toks)
+                        sc_ns = sc
+                    else:
+                        if cur_b64: _flush("b64")
+                        if cur_hex: _flush("hex")
+                        if cur_b32: _flush("b32")
+                        continue
+                elif sc_ns != sc and b" " not in sc_ns and b"\t" not in sc_ns:
+                    if cur_b64: _flush("b64")
                 else:
                     if cur_b64: _flush("b64")
                     if cur_hex: _flush("hex")
                     if cur_b32: _flush("b32")
                     continue
             else:
-                if cur_b64: _flush("b64")
-                if cur_hex: _flush("hex")
-                if cur_b32: _flush("b32")
-                continue
-        else:
-            if cur_shex: _flush("shex")
+                if cur_shex: _flush("shex")
 
-        if sc.translate(None, _B64_CHARS):
-            if cur_b64: _flush("b64")
-            if cur_hex: _flush("hex")
-            if cur_b32: _flush("b32")
-            continue
-        cur_b64.append(sc)
-        if sc.endswith(b"="):
-            _flush("b64")
-        if not sc.translate(None, _HEX_CHARS):
-            cur_hex.append(sc); blank_hex_gap = 0
-        elif cur_hex:
-            _flush("hex")
-        if not sc.translate(None, _B32_CHARS):
-            cur_b32.append(sc)
-            if sc.endswith(b"="):
+            if sc.translate(None, _B64_CHARS):
+                if cur_b64: _flush("b64")
+            else:
+                cur_b64.append(sc)
+                if sc.endswith(b"="):
+                    _flush("b64")
+            if sc_ns and not sc_ns.translate(None, _HEX_CHARS):
+                cur_hex.append(sc_ns); blank_hex_gap = 0
+            elif cur_hex:
+                _flush("hex")
+            if sc_ns and not sc_ns.translate(None, _B32_CHARS):
+                cur_b32.append(sc_ns)
+                if sc_ns.endswith(b"="):
+                    _flush("b32")
+            elif cur_b32:
                 _flush("b32")
-        elif cur_b32:
-            _flush("b32")
-    _flush()
+        _flush()
+
+    _scan_text_buf(scan_data)
+    if blk_parts:
+        blk_bodies = b"\n".join(blk_parts)
+        if len(blk_bodies) >= 16:
+            _scan_text_buf(blk_bodies)
+
+    if b"base64," in data:
+        for m in _DATA_URI_B64_RE.finditer(data):
+            b64_groups.append([m.group(1)])
 
     # 4c. Single-pass inline >=36-char non-whitespace token scan (skips tokens already in `covered_toks`!).
     seen_85: set[bytes] = set()
