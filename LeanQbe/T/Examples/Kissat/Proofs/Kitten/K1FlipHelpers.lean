@@ -24,6 +24,7 @@ replacement scan (`k1_flip_scan`), and non-binary watch relocation (`k1_flip_rel
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
@@ -188,11 +189,22 @@ public theorem k1_flip_post {P : (Nat → Bool) → Prop} {h : FullHdr} {hp : Bi
 
 public theorem k1_flip_kPtr_eq (L : KittenLayout) (hL : L.Valid) (pScr : BitVec 64) :
     pScr + BitVec.setWidth 64 (1280#32 + (L.mv32 <<< (1 : BitVec 32))) * 4 = L.kPtr pScr := by
-  have := kittenLayout_mv32_toNat hL
-  have := hL.2.1; have := kittenLayout_scr_lt hL
+  have hmv := kittenLayout_mv32_toNat hL
+  have h1 := hL.2.1; have hscr := kittenLayout_scr_lt hL
   unfold KittenLayout.kPtr
   unfold dimacsBound KittenLayout.scrLen KittenLayout.k6Base KittenLayout.k6Fixed at *
-  grind
+  refine congrArg (pScr + ·) (BitVec.eq_of_toNat_eq ?_)
+  have hsh : (L.mv32 <<< (1 : BitVec 32)).toNat = 2 * L.maxV := by
+    change (L.mv32 <<< (1 : Nat)).toNat = 2 * L.maxV
+    rw [BitVec.toNat_shiftLeft, hmv, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
+  have hadd : (1280#32 + (L.mv32 <<< (1 : BitVec 32))).toNat = 1280 + 2 * L.maxV := by
+    rw [BitVec.toNat_add, hsh, show (1280#32 : BitVec 32).toNat = 1280 from rfl,
+      Nat.mod_eq_of_lt (by omega)]
+  rw [BitVec.toNat_mul, BitVec.toNat_setWidth, hadd, show (4 : BitVec 64).toNat = 4 from rfl,
+    BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (by omega : 1280 + 2 * L.maxV < 2 ^ 64),
+    Nat.mod_eq_of_lt (by omega : (1280 + 2 * L.maxV) * 4 < 2 ^ 64),
+    Nat.mod_eq_of_lt (by omega : 4 * (1280 + 2 * L.maxV) < 2 ^ 64), Nat.mul_comm]
 
 public theorem k1_flip_kPtr_eq_c0 (L : KittenLayout) (hL : L.Valid) (pScr : BitVec 64) :
     pScr + BitVec.setWidth 64 ((1280 : BitVec 32) + (L.mv32 <<< OfNat.ofNat 1)) * 4 =
@@ -209,7 +221,7 @@ public theorem k1_flip_u8_of_sw32 {b : BitVec 8} {n : Nat}
     (hn : n < 256) (h : BitVec.setWidth 32 b = BitVec.ofNat 32 n) :
     b = BitVec.ofNat 8 n := by grind
 
-public theorem k1_flip_vals_some {E : KittenSub} {ks : KittenState} (hsh : ks.ShapesOk E)
+private theorem k1_flip_vals_some {E : KittenSub} {ks : KittenState} (hsh : ks.ShapesOk E)
     {l : Nat} {v : BitVec 8} (hl : l < 2 * E.effV) (hv : ks.vals[l]?.getD 0#8 = v) :
     ks.vals[l]? = some v :=
   k1_vals_some hsh hl hv
@@ -222,6 +234,7 @@ private theorem k1_flip_mem_set_ticks {E : KittenSub} {kPtr : BitVec 64} {ks : K
 
 /-! ## 2. Break Block Helper (`kitten_add_ticks` + Finish Flip) -/
 
+set_option framecalc.foldPk false in
 public theorem k1_flip_break {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr : BitVec 64} {ks ksB : KittenState}
     {lit : BitVec 32} {delta : BitVec 64} {ok : Bool} {Rfr : Mem 64 → Prop} {m : Mem 64}
@@ -314,11 +327,11 @@ private c0_subexpr! k1FlipRelocFull from kitten_flip_literal_body at
   [to_jnz 5, jnzF, body 0, to_group, entry, body 0, to_jnz, jnzT, to_group, body 0, to_jnz, jnzF]
 c0_subexpr_slice! k1FlipRelocSub from k1FlipRelocFull at []
   cut [k_do at [to_group, body 0, body 0, to_jnz, jnzF]]
-c0_subexpr! k1FlipScanSub from k1FlipRelocFull at [to_group, body 0, entry]
+private c0_subexpr! k1FlipScanSub from k1FlipRelocFull at [to_group, body 0, entry]
 c0_subexpr! k1FlipRelocDoSub from k1FlipRelocFull at [to_group, body 0, body 0, to_jnz, jnzF]
 c0_subexpr! k1FlipTailWalkSub from k1FlipRelocFull at [to_group, body 0, body 0, to_jnz, jnzT]
 
-public noncomputable abbrev k1FlipScanExpr (B2 : Cont [i32, i32, i32])
+private noncomputable abbrev k1FlipScanExpr (B2 : Cont [i32, i32, i32])
     (E : KittenSub) (kPtr : BitVec 64) (lit off sz : BitVec 32) : Expr Val Cont [.bool] :=
   k1FlipScanSub (kPtr + BitVec.ofNat 64 (4 * E.oVals)) lit
     (kPtr + BitVec.ofNat 64 (4 * E.oArena)) off sz (B2, ())
@@ -525,6 +538,7 @@ private theorem k1_flip_scan {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   · ftactic => exact rfl
       · ftactic => exact ⟨hm_eq, Or.inl rfl⟩
 
+set_option framecalc.foldPk false in
 private theorem k1_flip_reloc_stores {Γ : Env} {ts : List Ty} {Q : Post ts} {X : XPost}
     {E : KittenSub} {kPtr : BitVec 64} {clOffVal other repl ri lit : BitVec 32}
     {ar : List (BitVec 32)} {Rtail : Mem 64 → Prop} {m : Mem 64}
@@ -583,6 +597,7 @@ private theorem k1_flip_reloc_stores {Γ : Env} {ts : List Ty} {Q : Post ts} {X 
       rw [p2_h, p1_h, p0_h] at hm_out
       exact hk _ hm_out
 
+set_option framecalc.foldPk false in
 private theorem k1_flip_reloc_wsteps {Γ : Env} {ts : List Ty} {Q : Post ts} {X : XPost}
     {E : KittenSub} {kPtr : BitVec 64} {w repl otherVal : BitVec 32}
     {wh wl wt : List (BitVec 32)} {Rtail : Mem 64 → Prop} {m : Mem 64}

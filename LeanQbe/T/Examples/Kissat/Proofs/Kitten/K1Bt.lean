@@ -55,11 +55,11 @@ public structure K1BtUnchanged (ks st : KittenState) : Prop where
   un_eq : st.units = ks.units
   ar_eq : st.arena = ks.arena
 
-public theorem k1BtUnchanged_refl (ks : KittenState) : K1BtUnchanged ks ks :=
+private theorem k1BtUnchanged_refl (ks : KittenState) : K1BtUnchanged ks ks :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-public theorem k1BtUnchanged_step {ks st : KittenState} (h : K1BtUnchanged ks st)
+private theorem k1BtUnchanged_step {ks st : KittenState} (h : K1BtUnchanged ks st)
     (lit unass' : BitVec 32) :
     let v := (lit >>> 1).toNat
     let st' := { st with
@@ -73,7 +73,7 @@ public theorem k1BtUnchanged_step {ks st : KittenState} (h : K1BtUnchanged ks st
    h.qs_eq, h.trl_eq, h.fl_eq, h.ass_eq, h.ana_eq, h.kl_eq, h.wh_eq, h.wn_eq, h.wb_eq, h.co_eq,
    h.cs_eq, h.wt_eq, h.un_eq, h.ar_eq⟩
 
-public theorem k1BtUnchanged_qsearch {ks st : KittenState} (h : K1BtUnchanged ks st)
+private theorem k1BtUnchanged_qsearch {ks st : KittenState} (h : K1BtUnchanged ks st)
     (qs : BitVec 32) : K1BtUnchanged ks { st with qsearch := qs } :=
   ⟨h.nv_eq, h.nc_eq, h.lvl_eq, h.prop_eq, h.te_hdr, h.inc_eq, h.alen_eq, h.acap_eq, h.na_eq,
    h.nk_eq, h.nan_eq, h.st_eq, h.ph_eq, h.op_eq, h.mv_eq, h.mo_eq, h.mc_eq, h.nq_eq, h.ht_eq,

@@ -50,7 +50,7 @@ private theorem k1_count_set_eq {α : Type} [BEq α] [LawfulBEq α] (xs : List �
       simp only [List.set_cons_succ, List.count_cons, List.getElem_cons_succ]
       have := ih (i := i') (by simp at hi; omega); omega
 
-public theorem k1_list_swap_perm {α : Type} [BEq α] [LawfulBEq α] (xs : List α) {i j : Nat}
+private theorem k1_list_swap_perm {α : Type} [BEq α] [LawfulBEq α] (xs : List α) {i j : Nat}
     (hi : i < xs.length) (hj : j < xs.length) :
     ((xs.set i xs[j]).set j xs[i]).Perm xs := by
   rw [List.perm_iff_count]; intro a
@@ -60,7 +60,7 @@ public theorem k1_list_swap_perm {α : Type} [BEq α] [LawfulBEq α] (xs : List 
   · subst hij; simp only [List.getElem_set_self] at h2; omega
   · simp only [List.getElem_set_ne hij] at h2; omega
 
-public theorem k1_drop_take_set_swap {α : Type} [BEq α] [LawfulBEq α] (xs : List α)
+private theorem k1_drop_take_set_swap {α : Type} [BEq α] [LawfulBEq α] (xs : List α)
     {off sz p q : Nat} (hp : p < sz) (hq : q < sz) (hbd : off + sz ≤ xs.length) :
     (((xs.set (off + p) (xs[off + q]'(by omega))).set (off + q)
         (xs[off + p]'(by omega))).drop off |>.take sz).Perm ((xs.drop off).take sz) := by
@@ -93,7 +93,7 @@ public theorem k1_drop_take_set_swap {α : Type} [BEq α] [LawfulBEq α] (xs : L
       rw [List.getElem?_eq_none hk1, List.getElem?_eq_none hk2]
   rw [h1]; exact k1_list_swap_perm ((xs.drop off).take sz) (by omega) (by omega)
 
-public theorem k1_drop_take_set_out {α : Type} (xs : List α) {off sz idx : Nat} (v : α)
+private theorem k1_drop_take_set_out {α : Type} (xs : List α) {off sz idx : Nat} (v : α)
     (hout : idx < off ∨ off + sz ≤ idx) :
     ((xs.set idx v).drop off).take sz = (xs.drop off).take sz := by
   apply List.ext_getElem
@@ -132,7 +132,7 @@ public theorem k1_wchain_lt_length {wn : List (BitVec 32)} {hd : BitVec 32} {ws 
   | @cons w _ hw _ ih =>
     intro x hx; rcases List.mem_cons.mp hx with rfl | hmem; exact hw; exact ih x hmem
 
-public theorem k1_wchain_cases {wn : List (BitVec 32)} {hd : BitVec 32} {ws : List Nat}
+private theorem k1_wchain_cases {wn : List (BitVec 32)} {hd : BitVec 32} {ws : List Nat}
     (hc : KittenWChain wn hd ws) :
     (hd = 0xFFFFFFFF#32 ∧ ws = []) ∨
     (∃ w ws', ∃ (hw : w < wn.length),
@@ -303,7 +303,7 @@ private theorem k1_list_flatten_nodup_getElem {α : Type} :
     | succ j' =>
       exact ihr.2 j' (fun h => hne (congrArg Nat.succ h)) (by simp at hj; exact hj) a hai haj
 
-public theorem kittenWatchStep0_preserves_watches_with {E : KittenSub} {ks : KittenState}
+private theorem kittenWatchStep0_preserves_watches_with {E : KittenSub} {ks : KittenState}
     (hE : E.Valid) (hsh : ks.ShapesOk E)
     {chains : List (List Nat)} {wslot : Nat → Nat}
     (hlen : chains.length = 2 * ks.nv.toNat) (hnd : chains.flatten.Nodup)
@@ -579,7 +579,7 @@ private theorem k1_list_flatten_set_sub_perm {α : Type} (xs : List (List α)) {
       simp only [List.set_cons_succ, List.flatten_cons]
       exact ((ih (by simp at hi; omega) heq).append_left x).trans List.perm_middle
 
-public theorem k1_wchain_bypass {wn : List (BitVec 32)} {hd nxt : BitVec 32}
+private theorem k1_wchain_bypass {wn : List (BitVec 32)} {hd nxt : BitVec 32}
     {pfx : List Nat} {u w0 : Nat} {todo' : List Nat}
     (hc : KittenWChain wn hd (pfx ++ u :: w0 :: todo')) (hnd : (pfx ++ u :: w0 :: todo').Nodup)
     (hu : u < wn.length) (hw0 : w0 < wn.length) (hnxt : wn[w0]'hw0 = nxt) :
@@ -1536,20 +1536,5 @@ public theorem k1_reloc_tailEq {L : KittenLayout} {ks0 ksW : KittenState}
           (List.getElem?_set_ne hne.2.2.2).trans (List.getElem?_set_ne hne.2.1)⟩
       | exact ⟨List.getElem?_set_ne hne.2.2.1, List.getElem?_set_ne hne.2.2.2⟩
   exact ⟨rfl, rfl, rfl, rfl, rfl, hwh.1, hwh.2, hwt.1, hwt.2⟩
-
-public theorem k1_reloc_arena_slot {E : KittenSub} {ksW : KittenState} {w0 idx0 idx1 idx2 : Nat}
-    {ri other repl l1 l2 : BitVec 32} (hE : E.Valid)
-    (h0 : idx0 = w0 / 2) (h1 : idx1 = w0 / 2) (h2 : idx2 = w0 / 2) (hl : l1 = l2)
-    (_hcap_0 : kittenClauseOff ksW (w0 / 2) < E.acap)
-    (hcap_1 : kittenClauseOff ksW (w0 / 2) + 1 < E.acap)
-    (hcap_r : kittenClauseOff ksW (w0 / 2) + ri.toNat < E.acap) :
-    ((ksW.arena.set (ksW.clOff[idx0]?.getD 0#32).toNat other).set
-      (ksW.clOff[idx1]?.getD 0#32 + 1#32).toNat repl).set
-      (ksW.clOff[idx2]?.getD 0#32 + ri).toNat l1 =
-      ((ksW.arena.set (ksW.clOff[w0 / 2]?.getD 0#32).toNat other).set
-        ((ksW.clOff[w0 / 2]?.getD 0#32).toNat + 1) repl).set
-        ((ksW.clOff[w0 / 2]?.getD 0#32).toNat + ri.toNat) l2 := by
-  subst h0 h1 h2 hl
-  have := kittenSub_acap_bounds hE; unfold dimacsBound kittenClauseOff at *; grind
 
 end LeanQbe.T.Examples.Kissat.Proofs.Kitten

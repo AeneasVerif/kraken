@@ -53,31 +53,6 @@ open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 
 c0_arr_set_lens!
 
-local macro "carve_cls " t:term " at " h:ident : tactic =>
-  `(tactic| (rw [arrSet_eq_wsAt _ _ sweepClassesArrs_nodup] at $h:ident
-             focus_slice $t at $h:ident
-             try (rw [ArrVals.get_set_self] at $h:ident)
-             try (dsimp only [ArrVals.get, id] at $h:ident)))
-
-local macro "ro_cls " t:term " at " h:ident " => " hs:ident ", " hb:ident : tactic =>
-  `(tactic| (have $hs:ident := $h:ident
-             fbox_ctx $hb:ident := [$h:ident]
-             rw [arrSet_eq_wsAt _ _ sweepClassesArrs_nodup] at $hs:ident
-             focus_slice $t at $hs:ident
-             try (rw [ArrVals.get_set_self] at $hs:ident)
-             try (dsimp only [ArrVals.get, id] at $hs:ident)))
-
-local macro "unfocus_arrs" " at " h:ident : tactic => `(tactic|
-  (try (fold_pk at $h:ident)
-   try (fold_pk at $h:ident)
-   try (fold_pk at $h:ident)
-   try (fold_pk at $h:ident)
-   unfocus_slice at $h:ident
-   try (rw [wsAt_eq_arrSet] at $h:ident)
-   try (dsimp only [SetLens.set, arrSetLens, id] at $h:ident)))
-
-/-! ## 1. Modular C0 Sub-Expressions & 1-Layer `SubExpr` Decompositions -/
-
 private c0_subexpr_slice! swClsTopSlice from kissat_sweep_equivalence_classes_body at []
   cut [k_lp at [to_jnz 2, jnzF, to_group]]
 private c0_subexpr! swClsLoopSub from kissat_sweep_equivalence_classes_body at [to_jnz 2, jnzF,
@@ -127,27 +102,31 @@ private c0_subexpr! swClsRemSub from swClsSolveBlockSub at [entry]
 private c0_subexpr! swClsSolve2BranchSub from swClsSolveBlockSub at
   [body 0, to_jnz 2, jnzF, to_group, body 0, to_jnz, jnzF, body 0]
 
+set_option maxRecDepth 8192 in
 private theorem swClsCompactSeg_decomp (hp part : Val i64) (J_outer : Tup Cont [[i32, i32]])
     (dst src end_src : Val i32) :
     swClsCompactSegSub hp part J_outer dst src end_src =
       swClsCompactSegSlice part J_outer dst src end_src
-        (fun sz0 Jend => swClsCompactInnerSub hp part dst src end_src sz0 Jend) := by c0_ast_rfl
+        (fun sz0 Jend => swClsCompactInnerSub hp part dst src end_src sz0 Jend) := rfl
 
+set_option maxRecDepth 8192 in
 private theorem swClsCompactOuter_decomp (hp tlim k part : Val i64)
     (J_ret : Tup Cont [[i32, i32, i32]]) (part_n neq steps1 : Val i32)
     (J_after : Tup Cont [[i32]]) :
     swClsCompactOuterSub hp tlim k part J_ret part_n neq steps1 J_after =
       swClsCompactOuterSlice hp tlim k J_ret part_n neq steps1 J_after
         (fun Jo dst src => swClsCompactEndSlice part src
-          (fun end_src => swClsCompactSegSub hp part Jo dst src end_src)) := by c0_ast_rfl
+          (fun end_src => swClsCompactSegSub hp part Jo dst src end_src)) := rfl
 
+set_option maxRecDepth 8192 in
 private theorem swClsCompact_decomp (hp tlim k part : Val i64)
     (J_ret : Tup Cont [[i32, i32, i32]]) (part_n neq steps1 : Val i32)
     (J_after : Tup Cont [[i32]]) :
     swClsCompactSub hp tlim k part J_ret part_n neq steps1 J_after =
       swClsCompactSlice k part_n J_after
-        (swClsCompactOuterSub hp tlim k part J_ret part_n neq steps1 J_after) := by c0_ast_rfl
+        (swClsCompactOuterSub hp tlim k part J_ret part_n neq steps1 J_after) := rfl
 
+set_option maxRecDepth 8192 in
 private theorem swClsSolveBlock_decomp (hp tlim k assump k_ext part eqb cone_elim : Val i64)
     (nv part_n neq steps1 third lit other : Val i32)
     (J_ret J_lp : Tup Cont [[i32, i32, i32]]) (J_after : Tup Cont [[i32, i32]]) :
@@ -157,8 +136,9 @@ private theorem swClsSolveBlock_decomp (hp tlim k assump k_ext part eqb cone_eli
         (fun J_rem => swClsRemSub tlim k J_rem)
         (fun c0_cnt c0_off rem2 =>
           swClsSolve2BranchSub hp nv k assump k_ext eqb part cone_elim J_ret J_lp
-            neq steps1 part_n lit other third J_after c0_cnt c0_off rem2) := by c0_ast_rfl
+            neq steps1 part_n lit other third J_after c0_cnt c0_off rem2) := rfl
 
+set_option maxRecDepth 8192 in
 private theorem swClsJs5_decomp (hp tlim k assump k_ext part eqb cone_elim : Val i64)
     (nv part_n neq steps1 third lit other : Val i32)
     (J_ret J_lp : Tup Cont [[i32, i32, i32]]) (J_cont : Tup Cont [[i32, i32]]) :
@@ -168,8 +148,9 @@ private theorem swClsJs5_decomp (hp tlim k assump k_ext part eqb cone_elim : Val
         (fun J_after =>
           swClsSolveBlockSub hp nv tlim k assump k_ext eqb part cone_elim J_ret J_lp
             neq steps1 part_n lit other third J_after)
-        (fun J_after => swClsPopOtherSub part neq part_n third J_after) := by c0_ast_rfl
+        (fun J_after => swClsPopOtherSub part neq part_n third J_after) := rfl
 
+set_option maxRecDepth 8192 in
 private theorem swClsJthBody_decomp (hp tlim k assump k_ext part eqb cone_elim : Val i64)
     (nv part_n neq steps1 third lit other : Val i32)
     (J_ret J_lp : Tup Cont [[i32, i32, i32]]) :
@@ -179,8 +160,9 @@ private theorem swClsJthBody_decomp (hp tlim k assump k_ext part eqb cone_elim :
         (fun J_cont =>
           swClsJs5Sub hp nv tlim k assump k_ext eqb part cone_elim J_ret J_lp
             neq steps1 part_n lit other third J_cont)
-        (fun J_cont => swClsPopLitSub part neq part_n other third J_cont) := by c0_ast_rfl
+        (fun J_cont => swClsPopLitSub part neq part_n other third J_cont) := rfl
 
+set_option maxRecDepth 8192 in
 private theorem swClsPostCompact_decomp (hp tlim k assump k_ext part eqb cone_elim : Val i64)
     (nv part_n neq steps1 : Val i32) (J_ret J_lp : Tup Cont [[i32, i32, i32]]) :
     swClsPostCompactSub hp nv tlim k assump k_ext eqb part cone_elim J_ret J_lp
@@ -188,8 +170,9 @@ private theorem swClsPostCompact_decomp (hp tlim k assump k_ext part eqb cone_el
       swClsPostCompactSlice part J_ret neq steps1 part_n
         (fun lit other third =>
           swClsJthBodySub hp nv tlim k assump k_ext eqb part cone_elim J_ret J_lp
-            neq steps1 part_n lit other third) := by c0_ast_rfl
+            neq steps1 part_n lit other third) := rfl
 
+set_option maxRecDepth 8192 in
 private theorem swClsLoop_decomp (hp tlim k assump k_ext part eqb cone_elim : Val i64)
     (nv rbit_in steps0 : Val i32) :
     swClsLoopSub hp nv rbit_in tlim k assump k_ext eqb part cone_elim steps0 =
@@ -198,12 +181,13 @@ private theorem swClsLoop_decomp (hp tlim k assump k_ext part eqb cone_elim : Va
           swClsCompactSub hp tlim k part J_ret part_n neq steps1 J_after)
         (fun J_ret J_lp neq steps1 part_n =>
           swClsPostCompactSub hp nv tlim k assump k_ext eqb part cone_elim J_ret J_lp
-            neq steps1 part_n) := by c0_ast_rfl
+            neq steps1 part_n) := rfl
 
+set_option maxRecDepth 8192 in
 private theorem swClsTop_eq (hp tlim : Val i64) (nv rbit_in : Val i32) :
     kissat_sweep_equivalence_classes_body Val Cont (hp, nv, rbit_in, tlim, ()) =
       swClsTopSlice hp nv (fun k assump k_ext eqb part cone_elim steps0 =>
-        swClsLoopSub hp nv rbit_in tlim k assump k_ext eqb part cone_elim steps0) := by c0_ast_rfl
+        swClsLoopSub hp nv rbit_in tlim k assump k_ext eqb part cone_elim steps0) := rfl
 
 set_option allowUnsafeReducibility true in
 attribute [irreducible] swClsRetSub swClsCompactInnerSub swClsCompactSegSub swClsCompactOuterSub
@@ -639,7 +623,9 @@ private theorem classes_compact_outer_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hpart0_len : part0.length = 2 * h.max_vars.toNat := by
     dsimp only [part0]; rw [swpUnpackU64List_length, hsig_len]
   have hsig_fit : 8 * vs.sim_sig.length ≤ 2 ^ 64 := by rw [hsig_len]; omega
-  carve_cls [.scratch_buf, .sim_sig] at hm
+  rw [arrSet_eq_wsAt _ _ sweepClassesArrs_nodup] at hm; focus_slice [.scratch_buf, .sim_sig] at hm
+  try (rw [ArrVals.get_set_self] at hm)
+  try (dsimp only [ArrVals.get, id] at hm)
   rw [array64_eq_array, swp_array_i64_eq_i32_unpack h.sim_sig vs.sim_sig hsig_fit] at hm
   rw [swClsCompactOuter_decomp]
   let Inv (st : BitVec 32 × BitVec 32 × List (BitVec 32) × List (BitVec 32)) (m' : Mem 64) :
@@ -696,7 +682,11 @@ private theorem classes_compact_outer_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               rw [array64_eq_array, swp_array_i64_pack_eq_i32 h.sim_sig part hpeq hp_fit]
               dsimp only [R_rem] at hm' ⊢; framecalc
             dsimp only [R_rem] at hm_p'
-            unfocus_arrs at hm_p'; framecalc
+            (try (fold_pk at hm_p'); try (fold_pk at hm_p'); try (fold_pk at hm_p')
+             try (fold_pk at hm_p'); try (fold_pk at hm_p')
+             unfocus_slice at hm_p'
+             try (rw [wsAt_eq_arrSet] at hm_p')
+             try (dsimp only [SetLens.set, arrSetLens, id] at hm_p')); framecalc
           have hscr_u := classesInv_scr_only_upd hu hc_cur.scr_len hc_cur.scr_pre hc_cur.scr_inv
             hc_cur.nv_eq hc_cur.mv_eq hc_cur.neq_eq hc_cur.hwm
           have hu' := classesInv_set_sig hscr_u hsig'_len (by
@@ -749,7 +739,10 @@ private theorem classes_compact_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hu.lens .scratch_buf (by decide)) hpt
   have h18 : (kittenLayoutOfCap h.scratch_cap.toNat).k6Base + 18 < vs.scratch_buf.length := by
     omega
-  ro_cls [.scratch_buf] at hm => hm_s, hb_m
+  have hm_s := hm; fbox_ctx hb_m := [hm]
+  rw [arrSet_eq_wsAt _ _ sweepClassesArrs_nodup] at hm_s; focus_slice [.scratch_buf] at hm_s
+  try (rw [ArrVals.get_set_self] at hm_s)
+  try (dsimp only [ArrVals.get, id] at hm_s)
   rw [hk_eq]
   sym =>
     fsteps_nogrp
@@ -773,7 +766,10 @@ private theorem classes_rem_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hu.lens .scratch_buf (by decide)) hpt
   have h11 : (kittenLayoutOfCap h.scratch_cap.toNat).k6Base + 11 < vs.scratch_buf.length := by
     omega
-  ro_cls [.scratch_buf] at hm => hm_s, hb_m
+  have hm_s := hm; fbox_ctx hb_m := [hm]
+  rw [arrSet_eq_wsAt _ _ sweepClassesArrs_nodup] at hm_s; focus_slice [.scratch_buf] at hm_s
+  try (rw [ArrVals.get_set_self] at hm_s)
+  try (dsimp only [ArrVals.get, id] at hm_s)
   rw [hk_eq]
   sym =>
     fsteps_nogrp <;> ftactic => exact hJ _
@@ -803,14 +799,20 @@ private theorem classes_filterCore_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hval_len : vs.values.length = 2 * h.max_vars.toNat := hu.lens .values (by decide)
   obtain ⟨_, _, hk_eq, _, hkext_eq⟩ := classes_assump_bounds
     hu.cone.scr_ge hu.bounds.scratch_cap_lt hscr_len hu.fr.hdr.cfg hu.mv_eq hpt
-  carve_cls [.scratch_buf, .values] at hm
+  rw [arrSet_eq_wsAt _ _ sweepClassesArrs_nodup] at hm; focus_slice [.scratch_buf, .values] at hm
+  try (rw [ArrVals.get_set_self] at hm)
+  try (dsimp only [ArrVals.get, id] at hm)
   have hflt := sweep_filter_core_wp (Γ := Γ) (Q := Q) (X := X) (hp := hp) (m := m)
     (c_off := c_off) (c_cnt := c_cnt) (Jdone := (Jdone, ()))
     hu.cone.scr_ge hu.bounds.scratch_cap_lt hu.bounds.dense.max_vars_lt
     hu.bounds.dense.cur_vars_le hscr_len hval_len hu.cone.inv hu.cone.kext_lt hbd halen
     (by framecalc)
     (fun scrF mF hlenF hpreF hinvF hnvF hmvF hacF hneqF htlF hmF => by
-      unfocus_arrs at hmF
+      (try (fold_pk at hmF); try (fold_pk at hmF); try (fold_pk at hmF)
+       try (fold_pk at hmF); try (fold_pk at hmF)
+       unfocus_slice at hmF
+       try (rw [wsAt_eq_arrSet] at hmF)
+       try (dsimp only [SetLens.set, arrSetLens, id] at hmF))
       exact hDone scrF mF
         (classesInv_scr_only_upd hu hlenF hpreF hinvF hnvF hmvF (hneqF.trans hu.neq_eq)
           (sweepHwmOk_of_tailEq hu.hwm rfl htlF hnvF))
@@ -885,13 +887,19 @@ private theorem classes_solve2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hla0 : L.k6Base + Ek.oAssump < vs.scratch_buf.length := by
     dsimp only [L, Ek] at hla1 ⊢; omega
   have hla1' : L.k6Base + Ek.oAssump + 1 < vs.scratch_buf.length := hla1
-  carve_cls [.scratch_buf] at hm
+  rw [arrSet_eq_wsAt _ _ sweepClassesArrs_nodup] at hm; focus_slice [.scratch_buf] at hm
+  try (rw [ArrVals.get_set_self] at hm)
+  try (dsimp only [ArrVals.get, id] at hm)
   rw [hk_eq, hass_eq, hkext_eq]
   sym =>
     fsteps_nogrp
     ftactic =>
       rename_i m_s3 _ _ _ hm_s3
-      unfocus_arrs at hm_s3
+      (try (fold_pk at hm_s3); try (fold_pk at hm_s3); try (fold_pk at hm_s3)
+       try (fold_pk at hm_s3); try (fold_pk at hm_s3)
+       unfocus_slice at hm_s3
+       try (rw [wsAt_eq_arrSet] at hm_s3)
+       try (dsimp only [SetLens.set, arrSetLens, id] at hm_s3))
       rw [show L.k6Base + Ek.oAssump + 1 = L.k6Base + (Ek.oAssump + 1) by omega] at hm_s3
       refine classes_solve_wp (R := R) E.hSolve hu3 hass3 (by framecalc) _
         fun d2 fuel2 gu2 scr2_out m2 hu2 hd2 hkext2 hunsat2 hm2 => ?_
@@ -1130,7 +1138,11 @@ private theorem classes_solve2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   rw [hkext_3, hl_div, ho_div2, hgvl_pre, hgvo_pre, hox1, ← hgo_n,
                     classes_go_xor1_eq gv_l lit hgvl_30, ← hgl_eq] at h2c
                   exact h2c
-                ro_cls [.scratch_buf] at hm_sc => hm_sc_s, hb_sc
+                have hm_sc_s := hm_sc; fbox_ctx hb_sc := [hm_sc]
+                rw [arrSet_eq_wsAt _ _ sweepClassesArrs_nodup] at hm_sc_s
+                focus_slice [.scratch_buf] at hm_sc_s
+                try (rw [ArrVals.get_set_self] at hm_sc_s)
+                try (dsimp only [ArrVals.get, id] at hm_sc_s)
                 have h2_scr : h2.scratch_buf = h.scratch_buf := rfl
                 rw [h2_scr] at hm_sc_s
                 sym =>
@@ -1200,13 +1212,19 @@ private theorem classes_solveBlock_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     have hla0 : L.k6Base + Ek.oAssump < vs.scratch_buf.length := by
       dsimp only [L, Ek] at hla1 ⊢; omega
     have hla1' : L.k6Base + Ek.oAssump + 1 < vs.scratch_buf.length := hla1
-    carve_cls [.scratch_buf] at hm_1
+    rw [arrSet_eq_wsAt _ _ sweepClassesArrs_nodup] at hm_1; focus_slice [.scratch_buf] at hm_1
+    try (rw [ArrVals.get_set_self] at hm_1)
+    try (dsimp only [ArrVals.get, id] at hm_1)
     rw [hk_eq, hass_eq]
     sym =>
       fsteps_nogrp
       ftactic =>
         rename_i m_s3 _ _ _ hm_s3
-        unfocus_arrs at hm_s3
+        (try (fold_pk at hm_s3); try (fold_pk at hm_s3); try (fold_pk at hm_s3)
+         try (fold_pk at hm_s3); try (fold_pk at hm_s3)
+         unfocus_slice at hm_s3
+         try (rw [wsAt_eq_arrSet] at hm_s3)
+         try (dsimp only [SetLens.set, arrSetLens, id] at hm_s3))
         rw [show L.k6Base + Ek.oAssump + 1 = L.k6Base + (Ek.oAssump + 1) by omega] at hm_s3
         refine classes_solve_wp (R := R) E.hSolve hu3 hass3 (by framecalc) _
           fun d1 fuel1 gu1 scr1_out m1_s hu1 hd1 hkext1 hunsat1 hm1_s => ?_
@@ -1232,7 +1250,11 @@ private theorem classes_solveBlock_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               vs.scratch_buf.length := hkb25
           have hl14 : (kittenLayoutOfCap h.scratch_cap.toNat).k6Base + 14 < scr1_out.length := by
             omega
-          ro_cls [.scratch_buf] at hm1_s => hm1_s2, hb1
+          have hm1_s2 := hm1_s; fbox_ctx hb1 := [hm1_s]
+          rw [arrSet_eq_wsAt _ _ sweepClassesArrs_nodup] at hm1_s2
+          focus_slice [.scratch_buf] at hm1_s2
+          try (rw [ArrVals.get_set_self] at hm1_s2)
+          try (dsimp only [ArrVals.get, id] at hm1_s2)
           rw [show h1.scratch_buf = h.scratch_buf from rfl] at hm1_s2
           sym =>
             fsteps_nogrp
@@ -1297,7 +1319,11 @@ private theorem classes_solveBlock_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   have hl11_sc :
                       (kittenLayoutOfCap h.scratch_cap.toNat).k6Base + 11 < scr_sc.length := by
                     omega
-                  ro_cls [.scratch_buf] at hm_sc => hm_sc_s, hb_sc
+                  have hm_sc_s := hm_sc; fbox_ctx hb_sc := [hm_sc]
+                  rw [arrSet_eq_wsAt _ _ sweepClassesArrs_nodup] at hm_sc_s
+                  focus_slice [.scratch_buf] at hm_sc_s
+                  try (rw [ArrVals.get_set_self] at hm_sc_s)
+                  try (dsimp only [ArrVals.get, id] at hm_sc_s)
                   rw [show h1.scratch_buf = h.scratch_buf from rfl] at hm_sc_s
                   rw [hk_eq]
                   sym =>
@@ -1563,7 +1589,10 @@ private theorem classes_postCompact_js5_wp {Γ : Env} {Q : Post [i64]} {X : XPos
       have hoth_lt : other.toNat < 2 * (kittenStateOfScratch
           (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf).nv.toNat :=
         hoth ▸ (classes_part_m3_m2_lt (sweepPartStackOk_to_u32 hu.part_ok) hpart3).2
-      ro_cls [.scratch_buf] at hm => hm_s, hb_m
+      have hm_s := hm; fbox_ctx hb_m := [hm]
+      rw [arrSet_eq_wsAt _ _ sweepClassesArrs_nodup] at hm_s; focus_slice [.scratch_buf] at hm_s
+      try (rw [ArrVals.get_set_self] at hm_s)
+      try (dsimp only [ArrVals.get, id] at hm_s)
       rw [hk_eq]
       sym =>
         fsteps_nogrp
@@ -1634,7 +1663,10 @@ private theorem classes_jth_body_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       have hlit_lt : lit.toNat < 2 * (kittenStateOfScratch
           (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf).nv.toNat :=
         hlit ▸ (classes_part_m3_m2_lt hp_u32 hpart3).1
-      ro_cls [.scratch_buf] at hm => hm_s, hb_m
+      have hm_s := hm; fbox_ctx hb_m := [hm]
+      rw [arrSet_eq_wsAt _ _ sweepClassesArrs_nodup] at hm_s; focus_slice [.scratch_buf] at hm_s
+      try (rw [ArrVals.get_set_self] at hm_s)
+      try (dsimp only [ArrVals.get, id] at hm_s)
       rw [hk_eq]
       sym =>
         fsteps_nogrp
@@ -1693,7 +1725,10 @@ private theorem classes_postCompact_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           rw [swpUnpackU64List_length, hsig_len]
         have hbd3 : part_n.toNat - 3 < (swpUnpackU64List vs.sim_sig).length := by omega
         have hbd2 : part_n.toNat - 2 < (swpUnpackU64List vs.sim_sig).length := by omega
-        ro_cls [.sim_sig] at hm => hm_p, hb_m
+        have hm_p := hm; fbox_ctx hb_m := [hm]
+        rw [arrSet_eq_wsAt _ _ sweepClassesArrs_nodup] at hm_p; focus_slice [.sim_sig] at hm_p
+        try (rw [ArrVals.get_set_self] at hm_p)
+        try (dsimp only [ArrVals.get, id] at hm_p)
         rw [array64_eq_array, swp_array_i64_eq_i32_unpack h.sim_sig vs.sim_sig
           (by rw [hsig_len]; unfold dimacsBound at hmv_dim; omega)] at hm_p
         sym =>
@@ -1791,7 +1826,10 @@ private theorem classes_main_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       obtain ⟨hkb25, hk_eq, _⟩ := classes_k_ptrs_ofNat hscr_ge hcap_lt hscr_len hpt'
       have h11 : L.k6Base + 11 < vs'.scratch_buf.length := by dsimp only [L] at hkb25 ⊢; omega
       have htk_eq := (classes_ks_hdr_words hL (hscr_len.trans hL_scr.symm)).1
-      ro_cls [.scratch_buf] at hm' => hm_s, hb_m'
+      have hm_s := hm'; fbox_ctx hb_m' := [hm']
+      rw [arrSet_eq_wsAt _ _ sweepClassesArrs_nodup] at hm_s; focus_slice [.scratch_buf] at hm_s
+      try (rw [ArrVals.get_set_self] at hm_s)
+      try (dsimp only [ArrVals.get, id] at hm_s)
       rw [hk_eq]
       sym =>
         fsteps_nogrp
@@ -1943,12 +1981,18 @@ public theorem kissat_sweep_equivalence_classes_wp (Γ : Env)
         ftactic =>
           dsimp only
           rw [hmv32, hk_ofnat]
-          carve_cls [.scratch_buf] at hm
+          rw [arrSet_eq_wsAt _ _ sweepClassesArrs_nodup] at hm; focus_slice [.scratch_buf] at hm
+          try (rw [ArrVals.get_set_self] at hm)
+          try (dsimp only [ArrVals.get, id] at hm)
           sym =>
             fsteps_nogrp
             ftactic =>
               rename_i m' _ _ _ hm'
-              unfocus_arrs at hm'
+              (try (fold_pk at hm'); try (fold_pk at hm'); try (fold_pk at hm')
+               try (fold_pk at hm'); try (fold_pk at hm')
+               unfocus_slice at hm'
+               try (rw [wsAt_eq_arrSet] at hm')
+               try (dsimp only [SetLens.set, arrSetLens, id] at hm'))
               have hw := classes_ks_hdr_words hL (hscr_len.trans hL_scr.symm)
               have hkmv_rd :
                   vs.scratch_buf[(kittenLayoutOfCap h.scratch_cap.toNat).k6Base + 21]'hl21 =

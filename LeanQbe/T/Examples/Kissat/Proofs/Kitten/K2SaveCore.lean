@@ -25,6 +25,7 @@ split from `kitten_save_core_to_top.lean` under canonical `framecalc.check true`
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
@@ -38,14 +39,14 @@ open LeanQbe.T.Examples.Kissat.Src.Kitten
 
 /-! ## 1. Bitwise, Memory, Invariant Preservation, and Acyclic Weight Helpers -/
 
-public theorem ksc_or_core_and_not (x : BitVec 32) (h : (x &&& 0x8000#32) = 0#32) :
+private theorem ksc_or_core_and_not (x : BitVec 32) (h : (x &&& 0x8000#32) = 0#32) :
     ((x ||| 0x8000#32) &&& ~~~0x8000#32) = x := by
   ext i
   have hi := congrArg (·[i]) h
   simp only [BitVec.getElem_and, BitVec.getElem_or, BitVec.getElem_not, BitVec.getElem_zero] at hi ⊢
   cases hx : x[i] <;> cases hy : (0x8000#32 : BitVec 32)[i] <;> simp_all
 
-public theorem ksc_and_not_core (x : BitVec 32) (h : (x &&& 0x8000#32) = 0#32) :
+private theorem ksc_and_not_core (x : BitVec 32) (h : (x &&& 0x8000#32) = 0#32) :
     (x &&& ~~~0x8000#32) = x := by
   ext i
   have hi := congrArg (·[i]) h
@@ -167,14 +168,14 @@ public theorem kscMem_to_kittenMem {E : KittenSub} {kPtr : BitVec 64} {ks : Kitt
   rw [kittenMem_eq_analyze]
   exact sep_cast hm (by ac_rfl)
 
-@[expose] public def kscAntSum (ks : KittenState) {cid : Nat} (f : ∀ m, m < cid → Nat)
+@[expose] public noncomputable def kscAntSum (ks : KittenState) {cid : Nat} (f : ∀ m, m < cid → Nat)
     (off nant : Nat) : Nat → Nat
   | 0 => 0
   | k + 1 =>
     let a := (ks.arena[off - nant + k]?.getD 0#32).toNat
     (if h : a < cid then f a h else 0) + kscAntSum ks f off nant k
 
-@[expose] public def kscWeight (ks : KittenState) : Nat → Nat :=
+@[expose] public noncomputable def kscWeight (ks : KittenState) : Nat → Nat :=
   WellFounded.fix Nat.lt_wfRel.wf fun cid rec =>
     let raw := ks.clSz[cid]?.getD 0#32
     if (raw &&& 0x4000#32) ≠ 0#32 then
@@ -211,7 +212,7 @@ public theorem kscAntSum_eq_sum (ks : KittenState) {cid off nant : Nat}
     rw [hfg _ hk, ih (fun j hj => hlt j (by omega))]
     omega
 
-@[expose] public def kscAntRem (ks : KittenState) (off nant : Nat) (ai : Nat) : Nat :=
+@[expose] public noncomputable def kscAntRem (ks : KittenState) (off nant : Nat) (ai : Nat) : Nat :=
   ((List.range nant).drop ai).foldl
     (fun acc j => acc + kscWeight ks (ks.arena[off - nant + j]?.getD 0#32).toNat) 0
 
@@ -220,7 +221,7 @@ public theorem kscAntRem_zero (ks : KittenState) (off nant : Nat) :
       (List.range nant).foldl
         (fun acc j => acc + kscWeight ks (ks.arena[off - nant + j]?.getD 0#32).toNat) 0 := rfl
 
-public theorem kscAntRem_step (ks : KittenState) (off nant ai : Nat) (h : ai < nant) :
+private theorem kscAntRem_step (ks : KittenState) (off nant ai : Nat) (h : ai < nant) :
     kscAntRem ks off nant ai =
       kscWeight ks (ks.arena[off - nant + ai]?.getD 0#32).toNat +
         kscAntRem ks off nant (ai + 1) := by
@@ -240,7 +241,7 @@ public theorem kscAntRem_step (ks : KittenState) (off nant ai : Nat) (h : ai < n
       intro a; simp only [List.foldl_cons, Nat.zero_add]; rw [ih, ih (kscWeight _ _)]; omega
   exact hgen xs _
 
-@[expose] public def kscStackWeight (ks : KittenState) (ar : List (BitVec 32))
+@[expose] public noncomputable def kscStackWeight (ks : KittenState) (ar : List (BitVec 32))
     (alen : Nat) : Nat → Nat
   | 0 => 0
   | 1 =>
@@ -272,7 +273,7 @@ public theorem kscStackWeight_congr {ks : KittenState} {ar1 ar2 : List (BitVec 3
       · simp only [hff, ↓reduceIte]; rw [ih k (by omega) (fun i hi => h i (by omega))]
       · simp only [hff, ↓reduceIte]; rw [ih (k + 1) (by omega) (fun i hi => h i (by omega))]
 
-public theorem kscStackWeight_push_cid {ks : KittenState} {ar : List (BitVec 32)}
+private theorem kscStackWeight_push_cid {ks : KittenState} {ar : List (BitVec 32)}
     {alen len : Nat} {c : BitVec 32} (hlen : alen + len < ar.length) (hne : c ≠ 0xFFFFFFFF#32) :
     kscStackWeight ks (ar.set (alen + len) c) alen (len + 1) =
       kscWeight ks c.toNat + kscStackWeight ks ar alen len := by
@@ -323,7 +324,7 @@ public structure KscDfsInv (E : KittenSub) (ks : KittenState) (top_end : BitVec 
     (c < ks.nc.toNat ∧ clSz[c]? = some (ks.clSz[c]?.getD 0#32 ||| 0x8000#32) ∧
       ∃ j < core_cnt.toNat, (ar[wr.toNat + j]?.getD 0#32).toNat = c)
 
-@[expose, reducible] public def kscUnmarkLoopExpr (E : KittenSub) (kPtr : BitVec 64)
+@[expose, reducible] public noncomputable def kscUnmarkLoopExpr (E : KittenSub) (kPtr : BitVec 64)
     (core_cnt wr : BitVec 32) : Expr Val Cont [i32] :=
   Expr.group (sig := [[i32]])
     (fun Js =>
@@ -484,7 +485,7 @@ public theorem ksc_unmark_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         rw [hcs_eq] at hm_i
         sym => fstep; ftactic => exact hQ m_i hm_i
 
-@[expose, reducible] public def kscAntLoopExpr (E : KittenSub) (kPtr : BitVec 64)
+@[expose, reducible] public noncomputable def kscAntLoopExpr (E : KittenSub) (kPtr : BitVec 64)
     (nant aoff sp0 wr : BitVec 32) (Js_exit : Cont [i32]) : Expr Val Cont [i32] :=
   Expr.group (sig := [[i32, i32]])
     (fun Js_3 =>

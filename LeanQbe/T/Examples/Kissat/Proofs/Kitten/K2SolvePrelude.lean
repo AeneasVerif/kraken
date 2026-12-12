@@ -14,6 +14,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Ptrs
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K2Analyze
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.FrameCalcExt.StateLens
 
 /-!
 # V2 Prelude WP Proof for `kitten_solve` (`Proofs.Kitten.K2SolvePrelude`)
@@ -25,6 +26,7 @@ loop, header reset, `incons` check, `fail_cid = -1`, `tick_lim`, unit-assign loo
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
@@ -84,27 +86,23 @@ public theorem k2s_ptr_cloff (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid) :
 
 public theorem k2s_ptr_clsz (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid) :
     kPtr + BitVec.ofNat 64 (4 * E.oClOff) + BitVec.setWidth 64 E.mc32 * 4 =
-      kPtr + BitVec.ofNat 64 (4 * E.oClSz) := by
-  have := kittenSub_effV_bounds hE; have := kittenSub_maxCl_bounds hE
-  have := kittenSub_mc32_toNat hE; unfold KittenSub.oClSz; grind
+      kPtr + BitVec.ofNat 64 (4 * E.oClSz) :=
+  k1_ptr_clsz_step kPtr hE
 
 public theorem k2s_ptr_wtail (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid) :
     kPtr + BitVec.ofNat 64 (4 * E.oClSz) + BitVec.setWidth 64 E.mc32 * 4 =
-      kPtr + BitVec.ofNat 64 (4 * E.oWTail) := by
-  have := kittenSub_effV_bounds hE; have := kittenSub_maxCl_bounds hE
-  have := kittenSub_mc32_toNat hE; unfold KittenSub.oWTail; grind
+      kPtr + BitVec.ofNat 64 (4 * E.oWTail) :=
+  k1_ptr_wtail_step kPtr hE
 
 public theorem k2s_ptr_units (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid) :
     kPtr + BitVec.ofNat 64 (4 * E.oWTail) + BitVec.setWidth 64 (E.mv32 <<< 1) * 4 =
       kPtr + BitVec.ofNat 64 (4 * E.oUnits) := by
-  have := kittenSub_effV_bounds hE; have := kittenSub_maxCl_bounds hE
-  have := kittenSub_mv32_toNat hE; unfold KittenSub.oUnits KittenSub.oWTail; grind
+  rw [← k1_ptr_wtail_step kPtr hE]; exact k1_ptr_units_step kPtr hE
 
 public theorem k2s_ptr_arena (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid) :
     kPtr + BitVec.ofNat 64 (4 * E.oWTail) + BitVec.setWidth 64 (3#32 * E.mv32) * 4 =
-      kPtr + BitVec.ofNat 64 (4 * E.oArena) := by
-  have := kittenSub_effV_bounds hE; have := kittenSub_maxCl_bounds hE
-  have := kittenSub_mv32_toNat hE; unfold KittenSub.oArena KittenSub.oWTail; grind
+      kPtr + BitVec.ofNat 64 (4 * E.oArena) :=
+  k1_ptr_arena_of_wtail kPtr hE
 
 /-! ## 2. Pure Helpers for Prelude Loops -/
 
@@ -357,7 +355,8 @@ c0_subexpr_slice! k2PreLoop2Sub from kitten_solve_body at
 private c0_subexpr! k2PreLoop3Root from kitten_solve_body at
   [to_jnz, jnzF, to_group, body 0, to_group, body 0, to_jnz, jnzF, to_group, body 0,
    to_jnz, jnzF, to_jnz, jnzF, to_group, body 0, to_group]
-c0_subexpr_slice! k2PreLoop3Sub from k2PreLoop3Root at [] cut [afterLoop3 at [body 0, to_jnz, jnzF]]
+c0_subexpr_slice! k2PreLoop3Sub from k2PreLoop3Root at []
+  cut [afterLoop3 at [body 0, to_jnz, jnzF]]
 c0_subexpr! k2PreRecInconsSub from k2PreLoop3Root at [body 0, to_jnz, jnzF, to_jnz, jnzT]
 
 public noncomputable abbrev k2PreLoop1Expr (E : KittenSub) (kPtr : BitVec 64)
@@ -457,7 +456,9 @@ private theorem k2_pre_loop1_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                    rename_i p1_h _ _ _ _ p2_h _ _ _ _ p3_h _ _ _ _ p4_h _ _ m_u _ p5_h _ hm_u
+                    rename_i m_u _ _ _ hm_u
+                    (try (fold_pk at hm_u); try (fold_pk at hm_u); try (fold_pk at hm_u)
+                     try (fold_pk at hm_u); try (fold_pk at hm_u))
                     let ksCur : KittenState :=
                       { ks0 with vals := vl, lvlArr := lv, rsn := rs, unass := ks0.unass + ti }
                     have hhdr_u : (kittenHdrWords ksCur).set (20 / 4)
@@ -473,7 +474,7 @@ private theorem k2_pre_loop1_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                             unass := ks0.unass + (ti + 1#32) } := by
                       change (kittenHdrWords ksCur).set (20 / 4) (ks0.unass + ti + 1#32) = _
                       rw [k2_solve_hdr_set_unass, BitVec.add_assoc]; rfl
-                    rw [p5_h, p4_h, p3_h, p2_h, p1_h] at hm_u
+                    rw [← hv_nat] at hm_u
                     change (array (t := i32) kPtr
                         ((kittenHdrWords ksCur).set (20 / 4)
                           ((kittenHdrWords ksCur)[20 / 4] + 1#32)) ⋆ _) m_u at hm_u
@@ -628,13 +629,14 @@ private theorem k2_pre_rec_incons_finish {Γ : Env} {Q : Post [i64]} {X : XPost}
   sym =>
     fsteps_nogrp
     ftactic =>
-      rename_i _ _ hfc_eq _ _ _ _ hinc_eq _ _ _ _ hst_eq _ hm2
+      rename_i m2 _ _ _ hm2
+      try (fold_pk at hm2); try (fold_pk at hm2); try (fold_pk at hm2)
       let ks2 : KittenState :=
         { ks1 with hdrTail := ks1.hdrTail.set 1 fcid, incons := 1#32, status := 20#32 }
       have hhdr2 :
           (((kittenHdrWords ks1).set (104 / 4) fcid).set (24 / 4) 1#32).set (72 / 4) 20#32 =
             kittenHdrWords ks2 := rfl
-      rw [hst_eq, hinc_eq, hfc_eq, hhdr2] at hm2
+      rw [hhdr2] at hm2
       rw [← fullHdr_with_fuel_self h] at hm2
       have hinv2 : KittenInv E.cap P ks2 :=
         kittenSetStatus_preserves_inv
@@ -769,6 +771,288 @@ private theorem k2_pre_loop3_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       · ftactic => exact hAfter ks m_s hinv hmv hsync hlvl0 hframe hm_s
 
 /-! ## 5. Complete V2 Prelude WP -/
+
+set_option framecalc.foldPk false in
+private theorem k2_pre_post_loop2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    (hRecIncons : Γ.Has "kitten_record_inconsistent_cid" kittenRecordInconsistentCidSpec)
+    (hAssign : Γ.Has "kitten_assign" kittenAssignSpec)
+    (hProp : Γ.Has "kitten_propagate" kittenPropagateSpec)
+    {E : KittenSub} {P : (Nat → Bool) → Prop} {ks0 : KittenState} {kPtr tick_lim : BitVec 64}
+    {bv2 : BitVec 32} {vl : List (BitVec 8)} {lv rs : List (BitVec 32)}
+    {h : FullHdr} {hp : BitVec 64} {Rtail : Mem 64 → Prop} {m2 : Mem 64}
+    {afterPrelude : Tup Val [i32] → Tup Val [i32] → Expr Val Cont [i64]}
+    (hE : E.Valid) (hinv0 : KittenInv E.cap P ks0) (hmv0 : ks0.max_v = E.mv32)
+    (hfin : ∀ (r fuel' : BitVec 64) (ks' : KittenState) (m' : Mem 64),
+      KittenInv E.cap P ks' → ks'.max_v = E.mv32 → KittenTrailSynced ks' →
+      fuel'.toNat ≤ h.fuel.toNat → K2SolveFrame E.cap ks0 ks' →
+      (r = 0#64 ∨ r = 10#64 ∨ r = 20#64) →
+      (ks0.lvl = 0#32 ∧ ks0.incons ≠ 0#32 → r = 20#64) →
+      (r = 20#64 → ∀ β, P β → ¬ (unitsCnf (kittenAssumpLits ks')).Sat β) →
+      K2SolveMem E kPtr ks' { h with fuel := fuel' } hp Rtail m' → Q (r, ()) m')
+    (hl1 : K2PreL1Inv E ks0 ks0.trl_end vl lv rs)
+    (hvl0 : ∀ l < 2 * ks0.nv.toNat, vl[l]? = some 0#8)
+    (hlv0 : ∀ v < ks0.nv.toNat, lv[v]?.getD 0#32 = 0#32)
+    (hrs0 : ∀ v < ks0.nv.toNat, rs[v]?.getD 0#32 = 0xFFFFFFFF#32)
+    (hm2 : K2PreMem E kPtr { ks0 with vals := vl, lvlArr := lv, rsn := rs, unass := ks0.nv }
+      h hp Rtail m2)
+    (hAfter : ∀ (tlim confl_p : BitVec 32) (ks_p : KittenState) (m_p : Mem 64),
+      ¬ (ks0.lvl = 0#32 ∧ ks0.incons ≠ 0#32) →
+      (kittenHdrWords ks_p).length = 32 →
+      confl_p = 0xFFFFFFFF#32 →
+      K2SolveFrame E.cap ks0 ks_p →
+      K2SolveLoopInv E.cap P ks0 ks_p 0xFFFFFFFF#32 →
+      K2SolveMem E kPtr ks_p h hp Rtail m_p →
+      wp Γ Q X (afterPrelude (tlim, ()) (confl_p, ())) m_p) :
+    wp Γ Q X
+      (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 9, ()) }
+       fun p_216 =>
+     Expr.let_
+       { sig := [i64, i64], code := OpCode.mul i64,
+         args := (Arg.var p_216.fst, Arg.imm 4, ()) } fun p_217 =>
+     Expr.let_
+       { sig := [i64, i64], code := OpCode.add i64,
+         args := (Arg.var kPtr, Arg.var p_217.fst, ()) } fun p_218 =>
+     Expr.store (t := i32) (Arg.var bv2) (Arg.var p_218.fst)
+       (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 4, ()) }
+         fun p_219 =>
+       Expr.let_
+         { sig := [i64, i64], code := OpCode.mul i64,
+           args := (Arg.var p_219.fst, Arg.imm 4, ()) } fun p_220 =>
+       Expr.let_
+         { sig := [i64, i64], code := OpCode.add i64,
+           args := (Arg.var kPtr, Arg.var p_220.fst, ()) } fun p_221 =>
+       Expr.store (t := i32) (Arg.imm 0) (Arg.var p_221.fst)
+         (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 3, ()) }
+           fun p_222 =>
+         Expr.let_
+           { sig := [i64, i64], code := OpCode.mul i64,
+             args := (Arg.var p_222.fst, Arg.imm 4, ()) } fun p_223 =>
+         Expr.let_
+           { sig := [i64, i64], code := OpCode.add i64,
+             args := (Arg.var kPtr, Arg.var p_223.fst, ()) } fun p_224 =>
+         Expr.store (t := i32) (Arg.imm 0) (Arg.var p_224.fst)
+           (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 2, ()) }
+             fun p_225 =>
+           Expr.let_
+             { sig := [i64, i64], code := OpCode.mul i64,
+               args := (Arg.var p_225.fst, Arg.imm 4, ()) } fun p_226 =>
+           Expr.let_
+             { sig := [i64, i64], code := OpCode.add i64,
+               args := (Arg.var kPtr, Arg.var p_226.fst, ()) } fun p_227 =>
+           Expr.store (t := i32) (Arg.imm 0) (Arg.var p_227.fst)
+             (Expr.let_
+               { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 18, ()) }
+               fun p_228 =>
+             Expr.let_
+               { sig := [i64, i64], code := OpCode.mul i64,
+                 args := (Arg.var p_228.fst, Arg.imm 4, ()) } fun p_229 =>
+             Expr.let_
+               { sig := [i64, i64], code := OpCode.add i64,
+                 args := (Arg.var kPtr, Arg.var p_229.fst, ()) } fun p_230 =>
+             Expr.store (t := i32) (Arg.imm 0) (Arg.var p_230.fst)
+               (Expr.let_
+                 { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 6, ()) }
+                 fun p_231 =>
+               Expr.let_
+                 { sig := [i64, i64], code := OpCode.mul i64,
+                   args := (Arg.var p_231.fst, Arg.imm 4, ()) } fun p_232 =>
+               Expr.let_
+                 { sig := [i64, i64], code := OpCode.add i64,
+                   args := (Arg.var kPtr, Arg.var p_232.fst, ()) } fun p_233 =>
+               Expr.load i32 (Arg.var p_233.fst) fun ld_234 =>
+               Expr.let_
+                 { sig := [i32, i32], code := OpCode.cmp CmpOp.ne i32 Ty.bool rfl,
+                   args := (Arg.var ld_234, Arg.imm 0, ()) } fun p_235 =>
+               Expr.jnz (Arg.var p_235.fst)
+                 (Expr.let_
+                   { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 18, ()) }
+                   fun p_236 =>
+                 Expr.let_
+                   { sig := [i64, i64], code := OpCode.mul i64,
+                     args := (Arg.var p_236.fst, Arg.imm 4, ()) } fun p_237 =>
+                 Expr.let_
+                   { sig := [i64, i64], code := OpCode.add i64,
+                     args := (Arg.var kPtr, Arg.var p_237.fst, ()) } fun p_238 =>
+                 Expr.store (t := i32) (Arg.imm 20) (Arg.var p_238.fst)
+                   (Expr.ret (Arg.imm 20, ())))
+                 (Expr.let_
+                   { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 26, ()) }
+                   fun p_239 =>
+                 Expr.let_
+                   { sig := [i64, i64], code := OpCode.mul i64,
+                     args := (Arg.var p_239.fst, Arg.imm 4, ()) } fun p_240 =>
+                 Expr.let_
+                   { sig := [i64, i64], code := OpCode.add i64,
+                     args := (Arg.var kPtr, Arg.var p_240.fst, ()) } fun p_241 =>
+                 Expr.store (t := i32) (Arg.imm 4294967295) (Arg.var p_241.fst)
+                   (Expr.let_
+                     { sig := [i32], code := OpCode.zext 32 64,
+                       args := (Arg.imm 11, ()) } fun p_242 =>
+                   Expr.let_
+                     { sig := [i64, i64], code := OpCode.mul i64,
+                       args := (Arg.var p_242.fst, Arg.imm 4, ()) } fun p_243 =>
+                   Expr.let_
+                     { sig := [i64, i64], code := OpCode.add i64,
+                       args := (Arg.var kPtr, Arg.var p_243.fst, ()) } fun p_244 =>
+                   Expr.load i32 (Arg.var p_244.fst) fun ld_245 =>
+                   Expr.let_
+                     { sig := [i32], code := OpCode.zext 32 64,
+                       args := (Arg.var ld_245, ()) } fun p_246 =>
+                   Expr.let_
+                     { sig := [i64, i64], code := OpCode.sub i64,
+                       args := (Arg.imm 4294967295, Arg.var p_246.fst, ()) } fun p_247 =>
+                   Expr.group (sig := [[i32]])
+                     (fun _ => Blocks.cons (fun p_249 =>
+                       Expr.let_
+                         { sig := [i32], code := OpCode.zext 32 64,
+                           args := (Arg.imm 12, ()) } fun p_250 =>
+                       Expr.let_
+                         { sig := [i64, i64], code := OpCode.mul i64,
+                           args := (Arg.var p_250.fst, Arg.imm 4, ()) } fun p_251 =>
+                       Expr.let_
+                         { sig := [i64, i64], code := OpCode.add i64,
+                           args := (Arg.var kPtr, Arg.var p_251.fst, ()) } fun p_252 =>
+                       Expr.store (t := i32) (Arg.var p_249.fst) (Arg.var p_252.fst)
+                         (k2PreLoop3Expr E kPtr (ks0.hdrTail[4]?.getD 0#32)
+                           (Expr.call (as := [i64]) (bs := [i32])
+                             "kitten_propagate" (Arg.var kPtr, ()) fun p_291 =>
+                           Expr.let_
+                             { sig := [i32, i32],
+                               code := OpCode.cmp CmpOp.ne i32 Ty.bool rfl,
+                               args := (Arg.var p_291.fst, Arg.imm 4294967295, ()) }
+                             fun p_292 =>
+                           Expr.jnz (Arg.var p_292.fst)
+                             (k2PreRecInconsExpr kPtr p_291.fst)
+                             (afterPrelude p_249 p_291)))) Blocks.nil)
+                     fun Js_539 =>
+                     Expr.let_
+                       { sig := [i64, i64], code := OpCode.cmp CmpOp.uge i64 Ty.bool rfl,
+                         args := (Arg.var tick_lim, Arg.var p_247.fst, ()) } fun p_540 =>
+                     Expr.jnz (Arg.var p_540.fst)
+                       (Expr.jump Js_539.fst (Arg.imm 4294967295, ()))
+                       (Expr.let_
+                         { sig := [i64, i64], code := OpCode.add i64,
+                           args := (Arg.var p_246.fst, Arg.var tick_lim, ()) }
+                         fun p_541 =>
+                       Expr.let_
+                         { sig := [i64], code := OpCode.trunc 64 32,
+                           args := (Arg.var p_541.fst, ()) } fun p_542 =>
+                       Expr.jump Js_539.fst (Arg.var p_542.fst, ())))))))))) m2 := by
+  have hsh0 := kittenInv_shapes_at hE hinv0 hmv0
+  let ks1 : KittenState :=
+    { ks0 with vals := vl, lvlArr := lv, rsn := rs, unass := ks0.nv }
+  have hkh1 : (kittenHdrWords ks1).length = 32 := kittenHdrWords_length hsh0.hdrTail_len
+  let ks_r : KittenState :=
+    { ks0 with
+      lvl := 0#32, prop := 0#32, trl_end := 0#32, unass := ks0.nv,
+      qsearch := bv2, status := 0#32, vals := vl, lvlArr := lv, rsn := rs }
+  have hhdr_r :
+      (((((kittenHdrWords ks1).set
+        (36 / 4) bv2).set (16 / 4) 0#32).set (12 / 4) 0#32).set
+        (8 / 4) 0#32).set (72 / 4) 0#32 = kittenHdrWords ks_r := rfl
+  obtain ⟨hinv_r, hsync_r, hframe_r⟩ := k2_solve_unass_all_inv (best_v := bv2)
+    hE hinv0 hmv0 hl1.hvl_len hl1.hlv_len hl1.hrs_len
+    (fun l hl => by rw [hvl0 l hl]; rfl) hlv0 hrs0 hl1.htail
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        rename_i hq_eq _ _ _ _ hte_eq _ _ _ _ hpr_eq _ _ _ _ hlv_eq
+          _ _ _ pk5 hst_eq _ _ _ _ hst20_eq _ hm4
+        have hpk5 : pk5 = kittenHdrWords ks_r := by
+          rw [hst_eq, hlv_eq, hpr_eq, hte_eq, hq_eq, hhdr_r]
+        subst hpk5
+        have hinc_r : ks_r.incons ≠ 0#32 := hc
+        rw [hst20_eq, k2_solve_hdr_set_status] at hm4
+        change K2PreMem E kPtr { ks_r with status := 20#32 } h hp Rtail _ at hm4
+        rw [← k2SolveMem_eq_pre, ← fullHdr_with_fuel_self h] at hm4
+        exact hfin 20#64 h.fuel { ks_r with status := 20#32 } _
+          (kittenSetStatus_preserves_inv hinv_r 20#32) hmv0
+          (kittenTrailSynced_cast hsync_r) (Nat.le_refl _)
+          (K2SolveFrame.trans hframe_r
+            ⟨rfl, k2_tailEq_set_hdr _ _ _ _ _, rfl, rfl, rfl⟩)
+          (Or.inr (Or.inr rfl)) (fun _ => rfl)
+          (fun _ β hP _ => hinv_r.clauses.incons_ok hinc_r β hP) hm4
+    · ftactic =>
+        rename_i hq_eq _ _ _ _ hte_eq _ _ _ _ hpr_eq _ _ _ _ hlv_eq
+          _ _ _ pk5 hst_eq _ _ _ pk6 hfc_eq _ hm4
+        have hpk5 : pk5 = kittenHdrWords ks_r := by
+          rw [hst_eq, hlv_eq, hpr_eq, hte_eq, hq_eq, hhdr_r]
+        subst hpk5
+        have hinc0' : ks_r.incons = 0#32 := hc
+        have hno_inc : ¬ (ks0.lvl = 0#32 ∧ ks0.incons ≠ 0#32) :=
+          fun ⟨_, hi⟩ => hi hinc0'
+        let ks_f : KittenState :=
+          { ks_r with hdrTail := ks_r.hdrTail.set 1 0xFFFFFFFF#32 }
+        have hpk6 : pk6 = kittenHdrWords ks_f := by
+          rw [hfc_eq, k2_solve_hdr_set_fail_cid]
+        subst hpk6
+        have hinv_f : KittenInv E.cap P ks_f :=
+          k2_inv_set_fail_cid hinv_r (Or.inl rfl)
+        have hsync_f : KittenTrailSynced ks_f :=
+          kittenTrailSynced_cast hsync_r
+        have hframe_f : K2SolveFrame E.cap ks0 ks_f :=
+          K2SolveFrame.trans hframe_r
+            ⟨rfl, k2_tailEq_set_fail_cid 0xFFFFFFFF#32, rfl, rfl, rfl⟩
+        have hkh_f : (kittenHdrWords ks_f).length = 32 :=
+          kittenHdrWords_length (by simp [ks_f, ks_r, hsh0.hdrTail_len])
+        have hnu_f : ks_f.hdrTail[4]?.getD 0#32 =
+            ks0.hdrTail[4]?.getD 0#32 := by
+          dsimp only [ks_f, ks_r]
+          rw [List.getElem?_set_ne (by decide)]
+        refine wp_join_state_pure (ts := [i32]) (α := BitVec 32)
+          (fun tlim => (tlim, ())) (fun _ => True) ?_ (fun _ _ => by
+            sym =>
+              fsteps_nogrp
+              · ftactic => trivial
+              · ftactic => trivial)
+        rintro _ tlim _
+        rw [Blocks.get_here]
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            rename_i _ _ htl_eq _ hm5
+            let ks_t : KittenState := { ks_f with tick_lim := tlim }
+            rw [htl_eq, k2_solve_hdr_set_tick_lim] at hm5
+            have hinv_t : KittenInv E.cap P ks_t :=
+              k2_inv_set_tick_lim hinv_f tlim
+            have hsync_t : KittenTrailSynced ks_t :=
+              kittenTrailSynced_cast hsync_f
+            have hframe_t : K2SolveFrame E.cap ks0 ks_t :=
+              K2SolveFrame.trans hframe_f
+                ⟨rfl, k2_tailEq_set_hdr _ _ _ _ _, rfl, rfl, rfl⟩
+            refine k2_pre_loop3_wp hRecIncons hAssign hE hfin hno_inc
+              hinv_t hmv0 hsync_t rfl hframe_t (by rw [hnu_f]; exact Nat.le_refl _) hm5
+              fun ks3 m3 hinv3 hmv3 hsync3 hlvl3 hframe3 hm3 => ?_
+            apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hProp
+            refine ⟨E, P, ks3, Eq (h.At hp) ⋆ Rtail,
+              ⟨hE, hinv3, hmv3, hsync3⟩,
+              by rw [kittenMem_eq_pre]; exact hm3,
+              fun confl_p ks_p m_p hpost_p hm_p => ?_⟩
+            rw [kittenMem_eq_pre] at hm_p
+            have hmv_p : ks_p.max_v = E.mv32 := hpost_p.tail.2.1.trans hmv3
+            have hsh_p := kittenInv_shapes_at hE hpost_p.inv hmv_p
+            have hkh_p : (kittenHdrWords ks_p).length = 32 :=
+              kittenHdrWords_length hsh_p.hdrTail_len
+            have hframe_p : K2SolveFrame E.cap ks0 ks_p :=
+              K2SolveFrame.trans hframe3
+                ⟨hpost_p.pres.nv, hpost_p.tail, hpost_p.pres.nassump,
+                 hpost_p.pres.assump, hpost_p.pres.neq⟩
+            sym =>
+              fsteps_nogrp
+              · ftactic =>
+                  have hc_ne : confl_p ≠ 0xFFFFFFFF#32 := by assumption
+                  obtain ⟨hc_lt, hc_fals⟩ := hpost_p.confl_ok hc_ne
+                  exact k2_pre_rec_incons_finish hRecIncons hE hfin hno_inc
+                    hpost_p.inv hmv_p hpost_p.sync
+                    (hpost_p.pres.lvl.trans hlvl3) hframe_p
+                    hc_lt hc_fals hm_p
+              · ftactic =>
+                  have hc_ff : confl_p = 0xFFFFFFFF#32 := by assumption
+                  change K2PreMem E kPtr ks_p h hp Rtail m_p at hm_p
+                  rw [← k2SolveMem_eq_pre] at hm_p
+                  exact hAfter tlim confl_p ks_p m_p hno_inc hkh_p hc_ff
+                    hframe_p (k2_solveLoopInv_of_lvl0 hpost_p.inv hpost_p.sync
+                      (hpost_p.pres.lvl.trans hlvl3) hframe_p) hm_p
 
 /-- Complete V2 prelude WP proof for `kitten_solve` (from `best_v = k[K6H_QSEARCH]` through
 initial `kitten_propagate`). -/
@@ -1005,118 +1289,8 @@ public theorem k2_solve_v2_prelude_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         ftactic =>
           rw [hnu_eq]
           refine k2_pre_loop2_wp hE hinv0 hmv0 hl1.hvl_len hvl0 hm1
-            fun bv2 _ _ m2 hm2 => ?_
-          let ks_r : KittenState :=
-            { ks0 with
-              lvl := 0#32, prop := 0#32, trl_end := 0#32, unass := ks0.nv,
-              qsearch := bv2, status := 0#32, vals := vl, lvlArr := lv, rsn := rs }
-          have hhdr_r :
-              (((((kittenHdrWords
-                { ks0 with vals := vl, lvlArr := lv, rsn := rs, unass := ks0.nv }).set
-                (36 / 4) bv2).set (16 / 4) 0#32).set (12 / 4) 0#32).set
-                (8 / 4) 0#32).set (72 / 4) 0#32 = kittenHdrWords ks_r := rfl
-          obtain ⟨hinv_r, hsync_r, hframe_r⟩ := k2_solve_unass_all_inv (best_v := bv2)
-            hE hinv0 hmv0 hl1.hvl_len hl1.hlv_len hl1.hrs_len
-            (fun l hl => by rw [hvl0 l hl]; rfl) hlv0 hrs0 hl1.htail
-          sym =>
-            fsteps_nogrp
-            · ftactic =>
-                rename_i hq_eq _ _ _ _ hte_eq _ _ _ _ hpr_eq _ _ _ _ hlv_eq
-                  _ _ _ pk5 hst_eq _ _ _ _ hst20_eq _ hm4
-                have hpk5 : pk5 = kittenHdrWords ks_r := by
-                  rw [hst_eq, hlv_eq, hpr_eq, hte_eq, hq_eq, hhdr_r]
-                subst hpk5
-                have hinc_r : ks_r.incons ≠ 0#32 := hc
-                rw [hst20_eq, k2_solve_hdr_set_status] at hm4
-                change K2PreMem E kPtr { ks_r with status := 20#32 } h hp Rtail _ at hm4
-                rw [← k2SolveMem_eq_pre, ← fullHdr_with_fuel_self h] at hm4
-                exact hfin 20#64 h.fuel { ks_r with status := 20#32 } _
-                  (kittenSetStatus_preserves_inv hinv_r 20#32) hmv0
-                  (kittenTrailSynced_cast hsync_r) (Nat.le_refl _)
-                  (K2SolveFrame.trans hframe_r
-                    ⟨rfl, k2_tailEq_set_hdr _ _ _ _ _, rfl, rfl, rfl⟩)
-                  (Or.inr (Or.inr rfl)) (fun _ => rfl)
-                  (fun _ β hP _ => hinv_r.clauses.incons_ok hinc_r β hP) hm4
-            · ftactic =>
-                rename_i hq_eq _ _ _ _ hte_eq _ _ _ _ hpr_eq _ _ _ _ hlv_eq
-                  _ _ _ pk5 hst_eq _ _ _ pk6 hfc_eq _ hm4
-                have hpk5 : pk5 = kittenHdrWords ks_r := by
-                  rw [hst_eq, hlv_eq, hpr_eq, hte_eq, hq_eq, hhdr_r]
-                subst hpk5
-                have hinc0' : ks_r.incons = 0#32 := hc
-                have hno_inc : ¬ (ks0.lvl = 0#32 ∧ ks0.incons ≠ 0#32) :=
-                  fun ⟨_, hi⟩ => hi hinc0'
-                let ks_f : KittenState :=
-                  { ks_r with hdrTail := ks_r.hdrTail.set 1 0xFFFFFFFF#32 }
-                have hpk6 : pk6 = kittenHdrWords ks_f := by
-                  rw [hfc_eq, k2_solve_hdr_set_fail_cid]
-                subst hpk6
-                have hinv_f : KittenInv E.cap P ks_f :=
-                  k2_inv_set_fail_cid hinv_r (Or.inl rfl)
-                have hsync_f : KittenTrailSynced ks_f :=
-                  kittenTrailSynced_cast hsync_r
-                have hframe_f : K2SolveFrame E.cap ks0 ks_f :=
-                  K2SolveFrame.trans hframe_r
-                    ⟨rfl, k2_tailEq_set_fail_cid 0xFFFFFFFF#32, rfl, rfl, rfl⟩
-                have hkh_f : (kittenHdrWords ks_f).length = 32 :=
-                  kittenHdrWords_length (by simp [ks_f, ks_r, hsh0.hdrTail_len])
-                have hnu_f : ks_f.hdrTail[4]?.getD 0#32 =
-                    ks0.hdrTail[4]?.getD 0#32 := by
-                  dsimp only [ks_f, ks_r]
-                  rw [List.getElem?_set_ne (by decide)]
-                refine wp_join_state_pure (ts := [i32]) (α := BitVec 32)
-                  (fun tlim => (tlim, ())) (fun _ => True) ?_ (fun _ _ => by
-                    sym =>
-                      fsteps_nogrp
-                      · ftactic => trivial
-                      · ftactic => trivial)
-                rintro _ tlim _
-                rw [Blocks.get_here]
-                sym =>
-                  fsteps_nogrp
-                  ftactic =>
-                    rename_i _ _ htl_eq _ hm5
-                    let ks_t : KittenState := { ks_f with tick_lim := tlim }
-                    rw [htl_eq, k2_solve_hdr_set_tick_lim] at hm5
-                    have hinv_t : KittenInv E.cap P ks_t :=
-                      k2_inv_set_tick_lim hinv_f tlim
-                    have hsync_t : KittenTrailSynced ks_t :=
-                      kittenTrailSynced_cast hsync_f
-                    have hframe_t : K2SolveFrame E.cap ks0 ks_t :=
-                      K2SolveFrame.trans hframe_f
-                        ⟨rfl, k2_tailEq_set_hdr _ _ _ _ _, rfl, rfl, rfl⟩
-                    refine k2_pre_loop3_wp hRecIncons hAssign hE hfin hno_inc
-                      hinv_t hmv0 hsync_t rfl hframe_t (by rw [hnu_f]; exact Nat.le_refl _) hm5
-                      fun ks3 m3 hinv3 hmv3 hsync3 hlvl3 hframe3 hm3 => ?_
-                    apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hProp
-                    refine ⟨E, P, ks3, Eq (h.At hp) ⋆ Rtail,
-                      ⟨hE, hinv3, hmv3, hsync3⟩,
-                      by rw [kittenMem_eq_pre]; exact hm3,
-                      fun confl_p ks_p m_p hpost_p hm_p => ?_⟩
-                    rw [kittenMem_eq_pre] at hm_p
-                    have hmv_p : ks_p.max_v = E.mv32 := hpost_p.tail.2.1.trans hmv3
-                    have hsh_p := kittenInv_shapes_at hE hpost_p.inv hmv_p
-                    have hkh_p : (kittenHdrWords ks_p).length = 32 :=
-                      kittenHdrWords_length hsh_p.hdrTail_len
-                    have hframe_p : K2SolveFrame E.cap ks0 ks_p :=
-                      K2SolveFrame.trans hframe3
-                        ⟨hpost_p.pres.nv, hpost_p.tail, hpost_p.pres.nassump,
-                         hpost_p.pres.assump, hpost_p.pres.neq⟩
-                    sym =>
-                      fsteps_nogrp
-                      · ftactic =>
-                          have hc_ne : confl_p ≠ 0xFFFFFFFF#32 := by assumption
-                          obtain ⟨hc_lt, hc_fals⟩ := hpost_p.confl_ok hc_ne
-                          exact k2_pre_rec_incons_finish hRecIncons hE hfin hno_inc
-                            hpost_p.inv hmv_p hpost_p.sync
-                            (hpost_p.pres.lvl.trans hlvl3) hframe_p
-                            hc_lt hc_fals hm_p
-                      · ftactic =>
-                          have hc_ff : confl_p = 0xFFFFFFFF#32 := by assumption
-                          change K2PreMem E kPtr ks_p h hp Rtail m_p at hm_p
-                          rw [← k2SolveMem_eq_pre] at hm_p
-                          exact hAfter tlim confl_p ks_p m_p hno_inc hkh_p hc_ff
-                            hframe_p (k2_solveLoopInv_of_lvl0 hpost_p.inv hpost_p.sync
-                              (hpost_p.pres.lvl.trans hlvl3) hframe_p) hm_p
+            fun bv2 _ _ m2 hm2 =>
+              k2_pre_post_loop2_wp hRecIncons hAssign hProp hE hinv0 hmv0 hfin
+                hl1 hvl0 hlv0 hrs0 hm2 hAfter
 
 end LeanQbe.T.Examples.Kissat.Proofs.Kitten

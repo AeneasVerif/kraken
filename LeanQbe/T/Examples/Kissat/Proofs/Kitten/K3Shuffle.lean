@@ -138,7 +138,7 @@ private theorem k3_list_set_swap_perm {α : Type} [DecidableEq α] (xs : List α
     omega
 
 /-- Swapping two indices `< n` in a slice of `ar` preserves `List.Perm`. -/
-public theorem k3_slice_swap_perm {ar : List (BitVec 32)} {off n i j : Nat}
+private theorem k3_slice_swap_perm {ar : List (BitVec 32)} {off n i j : Nat}
     (hlen : off + n ≤ ar.length) (hi : i < n) (hj : j < n) :
     let vi := ar[off + i]'(by omega)
     let vj := ar[off + j]'(by omega)
@@ -208,7 +208,7 @@ private theorem k3_wchain_of_list_aux {wn : List (BitVec 32)} (hwn : wn.length <
     exact ih
 
 /-- Construct a `KittenWChain` from pointwise next pointers along `ys`. -/
-public theorem k3_wchain_of_list {wn : List (BitVec 32)} (hwn : wn.length < 2 ^ 32)
+private theorem k3_wchain_of_list {wn : List (BitVec 32)} (hwn : wn.length < 2 ^ 32)
     {ys : List Nat} (hne : ys ≠ []) (hw_lt : ∀ w ∈ ys, w < wn.length)
     (hstep : ∀ t, (ht : t + 1 < ys.length) →
       wn[ys[t]'(by omega)]? = some (BitVec.ofNat 32 (ys[t + 1]'ht)))
@@ -217,7 +217,7 @@ public theorem k3_wchain_of_list {wn : List (BitVec 32)} (hwn : wn.length < 2 ^ 
   k3_wchain_of_list_aux hwn ys hne hw_lt hstep hlast
 
 /-- Relinking one literal's watch chain in any permuted order keeps `KittenWatchesOk`. -/
-public theorem kittenWatchesOk_relink {ks : KittenState} (hw : KittenWatchesOk ks)
+private theorem kittenWatchesOk_relink {ks : KittenState} (hw : KittenWatchesOk ks)
     (hwn : ks.wnext.length < 2 ^ 32)
     {l : Nat} (hl : l < 2 * ks.nv.toNat) {ws ws' : List Nat}
     (hchain : KittenWChain ks.wnext (ks.whead[l]?.getD 0xFFFFFFFF#32) ws)
@@ -320,7 +320,7 @@ public theorem kittenWatchesOk_relink {ks : KittenState} (hw : KittenWatchesOk k
 /-! ## 3. `units` Swap Preservation -/
 
 /-- Swapping two live entries of `units` keeps `KittenInv`. -/
-public theorem kittenInv_units_swap {L : KittenLayout} {P : (Nat → Bool) → Prop}
+private theorem kittenInv_units_swap {L : KittenLayout} {P : (Nat → Bool) → Prop}
     {ks : KittenState} (hinv : KittenInv L P ks) {i j : Nat}
     (hi : i < (ks.hdrTail[4]?.getD 0#32).toNat)
     (hj : j < (ks.hdrTail[4]?.getD 0#32).toNat) :
@@ -535,7 +535,7 @@ private c0_state_lens! K3ShWs (E : KittenSub) (kPtr : BitVec 64) where
    units : u32 at kPtr + BitVec.ofNat 64 (4 * E.oUnits),
    arena : u32 at kPtr + BitVec.ofNat 64 (4 * E.oArena)]
 
-private abbrev k3ShWsOf (ks : KittenState) : K3ShWs :=
+private noncomputable abbrev k3ShWsOf (ks : KittenState) : K3ShWs :=
   ⟨fun
     | .hdr => kittenHdrWords ks
     | .qprev => ks.qprev
@@ -563,54 +563,60 @@ private theorem k3ShuffleMem_eq_ws (E : KittenSub) (kPtr : BitVec 64) (ks : Kitt
 
 /-! ## 3. Extracted Loop Sub-Expressions -/
 
-c0_subexpr_slice! computable k3shQueueLoopSub from kitten_shuffle_clauses_body at
+c0_subexpr_slice! k3shQueueLoopSub from kitten_shuffle_clauses_body at
   [to_jnz, jnzF, to_jnz, jnzF, to_group]
   cut [k_rest at [body 0, to_jnz, jnzF]]
 
-c0_subexpr! computable k3shQueueBodySub from kitten_shuffle_clauses_body at
+c0_subexpr! k3shQueueBodySub from kitten_shuffle_clauses_body at
   [to_jnz, jnzF, to_jnz, jnzF, to_group, body 0, to_jnz, jnzT, letSkip 9]
 
-c0_subexpr_slice! computable k3shWatchesLoopSub from kitten_shuffle_clauses_body at
+c0_subexpr_slice! k3shWatchesLoopSub from kitten_shuffle_clauses_body at
   [to_jnz, jnzF, to_jnz, jnzF, to_group, body 0, to_jnz, jnzF, to_group]
   cut [k_rest at [body 0, to_jnz, jnzF]]
 
-c0_subexpr! computable k3shCollectIfSub from kitten_shuffle_clauses_body at
+c0_subexpr! k3shCollectIfSub from kitten_shuffle_clauses_body at
   [to_jnz, jnzF, to_jnz, jnzF, to_group, body 0, to_jnz, jnzF, to_group, body 0, to_jnz, jnzT,
    to_group]
 
-c0_subexpr! computable k3shFyLoopSub from k3shCollectIfSub at
+c0_subexpr! k3shFyLoopSub from k3shCollectIfSub at
   [to_group, body 0, to_group, body 0, to_group, entry, to_jnz, jnzT, to_jnz, jnzT]
 
 private c0_subexpr! k3shRelinkLoopSub from k3shFyLoopSub at
   [to_group, body 0, to_jnz, jnzF, to_group]
 
-c0_subexpr! computable k3shUnitsLoopSub from kitten_shuffle_clauses_body at
+c0_subexpr! k3shUnitsLoopSub from kitten_shuffle_clauses_body at
   [to_jnz, jnzF, to_jnz, jnzF, to_group, body 0, to_jnz, jnzF, to_group, body 0, to_jnz, jnzF,
    to_group]
 
-@[expose, reducible] public def k3shFyLoopExpr (wheadPtr wlinkPtr wtailPtr arenaPtr : Val i64)
+@[expose, reducible] public noncomputable def k3shFyLoopExpr
+    (wheadPtr wlinkPtr wtailPtr arenaPtr : Val i64)
     (alen lit cnt : Val i32) (rng0 : Val i64) (J : Cont [i64]) : Expr Val Cont [] :=
   k3shFyLoopSub wheadPtr wlinkPtr wtailPtr arenaPtr alen rng0 lit cnt (J, ())
 
-@[expose, reducible] public def k3shCollectIfExpr (wheadPtr wlinkPtr wtailPtr arenaPtr : Val i64)
+@[expose, reducible] public noncomputable def k3shCollectIfExpr
+    (wheadPtr wlinkPtr wtailPtr arenaPtr : Val i64)
     (alen room w0 lit : Val i32) (rng0 : Val i64) (J : Cont [i64, i32]) : Expr Val Cont [] :=
   k3shCollectIfSub wheadPtr wlinkPtr wtailPtr arenaPtr alen room (J, ()) rng0 lit w0
 
-@[expose, reducible] public def k3shWatchesLoopExpr (wheadPtr wlinkPtr wtailPtr arenaPtr : Val i64)
+@[expose, reducible] public noncomputable def k3shWatchesLoopExpr
+    (wheadPtr wlinkPtr wtailPtr arenaPtr : Val i64)
     (alen room nl : Val i32) (rng0 : Val i64)
     (rest : Val i64 → Expr Val Cont []) : Expr Val Cont [] :=
   k3shWatchesLoopSub wheadPtr wlinkPtr wtailPtr arenaPtr rng0 alen room nl rest
 
-@[expose, reducible] public def k3shQueueBodyExpr (kPtr qprevPtr qnextPtr qstampPtr : Val i64)
+@[expose, reducible] public noncomputable def k3shQueueBodyExpr
+    (kPtr qprevPtr qnextPtr qstampPtr : Val i64)
     (nv qs : Val i32) (Jloop : Cont [i64, i32]) (rng1 : Val i64) (idx : Val i32) :
     Expr Val Cont [] :=
   k3shQueueBodySub kPtr nv qprevPtr qnextPtr qstampPtr (Jloop, ()) qs rng1 idx
 
-@[expose, reducible] public def k3shQueueLoopExpr (kPtr qprevPtr qnextPtr qstampPtr : Val i64)
+@[expose, reducible] public noncomputable def k3shQueueLoopExpr
+    (kPtr qprevPtr qnextPtr qstampPtr : Val i64)
     (nv : Val i32) (seed : Val i64) (rest : Val i64 → Expr Val Cont []) : Expr Val Cont [] :=
   k3shQueueLoopSub seed kPtr nv qprevPtr qnextPtr qstampPtr rest
 
-@[expose, reducible] public def k3shUnitsLoopExpr (unitsPtr : Val i64) (nunits : Val i32)
+@[expose, reducible] public noncomputable def k3shUnitsLoopExpr
+    (unitsPtr : Val i64) (nunits : Val i32)
     (rng0 : Val i64) : Expr Val Cont [] :=
   k3shUnitsLoopSub unitsPtr rng0 nunits
 

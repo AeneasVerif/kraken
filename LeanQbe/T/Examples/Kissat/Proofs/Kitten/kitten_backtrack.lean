@@ -24,6 +24,7 @@ Proves `Func.wp Γ kitten_backtrack_body` against `kittenBacktrackSpec` under
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
@@ -90,7 +91,7 @@ private theorem k1_bt_tail_hdrs (L : KittenLayout) {ks st : KittenState}
       { st with trl_end := te, prop := pr, lvl := lv, unass := un, qsearch := qs } :=
   ⟨htail.1, htail.2.1, fun w hw1 hw2 => htail.2.2 w hw1 hw2⟩
 
-private def k1BtWithUnass (st : KittenState) (u : BitVec 32) : KittenState :=
+private noncomputable def k1BtWithUnass (st : KittenState) (u : BitVec 32) : KittenState :=
   { st with unass := u }
 
 private theorem k1BtWithUnass_eq (st : KittenState) :

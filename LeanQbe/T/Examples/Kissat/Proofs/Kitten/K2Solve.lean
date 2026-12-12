@@ -112,20 +112,8 @@ public theorem k2_ptr_assump (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid) :
 public theorem k2_solve_hdr_set_lvl (ks : KittenState) (x : BitVec 32) :
     (kittenHdrWords ks).set (8 / 4) x = kittenHdrWords { ks with lvl := x } := rfl
 
-public theorem k2_solve_hdr_set_prop (ks : KittenState) (x : BitVec 32) :
-    (kittenHdrWords ks).set (12 / 4) x = kittenHdrWords { ks with prop := x } := rfl
-
-public theorem k2_solve_hdr_set_trl_end (ks : KittenState) (x : BitVec 32) :
-    (kittenHdrWords ks).set (16 / 4) x = kittenHdrWords { ks with trl_end := x } := rfl
-
 public theorem k2_solve_hdr_set_unass (ks : KittenState) (x : BitVec 32) :
     (kittenHdrWords ks).set (20 / 4) x = kittenHdrWords { ks with unass := x } := rfl
-
-public theorem k2_solve_hdr_set_incons (ks : KittenState) (x : BitVec 32) :
-    (kittenHdrWords ks).set (24 / 4) x = kittenHdrWords { ks with incons := x } := rfl
-
-public theorem k2_solve_hdr_set_qsearch (ks : KittenState) (x : BitVec 32) :
-    (kittenHdrWords ks).set (36 / 4) x = kittenHdrWords { ks with qsearch := x } := rfl
 
 public theorem k2_solve_hdr_set_tick_lim (ks : KittenState) (x : BitVec 32) :
     (kittenHdrWords ks).set (48 / 4) x = kittenHdrWords { ks with tick_lim := x } := rfl
@@ -250,14 +238,14 @@ public theorem k2_tailEq_set_fail_cid {L : KittenLayout} {ks : KittenState} (cid
     kittenTailEq L ks { ks with hdrTail := ks.hdrTail.set 1 cid } :=
   ⟨rfl, rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
 
-public theorem k2_mem_assumpLits_of_lt {ks : KittenState}
+private theorem k2_mem_assumpLits_of_lt {ks : KittenState}
     (hlen : ks.nassump.toNat ≤ ks.assump.length) {i : Nat} (hi : i < ks.nassump.toNat) :
     (ks.assump[i]?.getD 0#32).toNat ∈ kittenAssumpLits ks := by
   unfold kittenAssumpLits; rw [List.mem_map]; refine ⟨ks.assump[i]?.getD 0#32, ?_, rfl⟩
   rw [List.mem_take_iff_getElem]
   exact ⟨i, by omega, by simp [List.getElem?_eq_getElem (by omega : i < ks.assump.length)]⟩
 
-public theorem k2_assumpBelow_all {L : KittenLayout} {P : (Nat → Bool) → Prop} {ks : KittenState}
+private theorem k2_assumpBelow_all {L : KittenLayout} {P : (Nat → Bool) → Prop} {ks : KittenState}
     (hinv : KittenInv L P ks) (hab : K2AssumpBelow ks) (hge : ks.nassump.toNat ≤ ks.lvl.toNat) :
     ∀ a ∈ kittenAssumpLits ks, ks.vals[a]? = some 1#8 := by
   intro a ha
@@ -269,7 +257,7 @@ public theorem k2_assumpBelow_all {L : KittenLayout} {P : (Nat → Bool) → Pro
   rw [List.getElem?_eq_getElem (by omega : ia < ks.assump.length), Option.getD_some] at hget
   rw [← hab_eq]; exact hget
 
-public theorem k2_trl_idx_eq_of_val {L : KittenLayout} {P : (Nat → Bool) → Prop} {ks : KittenState}
+private theorem k2_trl_idx_eq_of_val {L : KittenLayout} {P : (Nat → Bool) → Prop} {ks : KittenState}
     (hinv : KittenInv L P ks) {p q : Nat} (hp : p < ks.trl_end.toNat) (hq : q < ks.trl_end.toNat)
     (heq : (ks.trl[p]?.getD 0#32).toNat = (ks.trl[q]?.getD 0#32).toNat) : p = q := by
   by_cases hpq : p = q
@@ -665,30 +653,6 @@ public theorem k2_solve_unass_all_inv {E : KittenSub} {P : (Nat → Bool) → Pr
       fun i hi => by dsimp only [ks1] at hi; simp at hi⟩
   · intro i hi; dsimp only [ks1] at hi; simp at hi
 
-public theorem k2_unit_assign_preserves {E : KittenSub} {P : (Nat → Bool) → Prop}
-    {ks0 ks : KittenState} {uc u : BitVec 32}
-    (hE : E.Valid) (hinv : KittenInv E.cap P ks) (hmv : ks.max_v = E.mv32)
-    (hsync : KittenTrailSynced ks) (hlvl0 : ks.lvl = 0#32) (hframe : K2SolveFrame E.cap ks0 ks)
-    (huc_lt : uc.toNat < ks.nc.toNat) (huc_lits : kittenClauseLits ks uc.toNat = [u.toNat])
-    (hu0 : ks.vals[u.toNat]? = some 0#8) :
-    let ks' := kittenAssignStep ks u uc
-    u.toNat < 2 * E.effV ∧ ks.trl_end.toNat < E.effV ∧
-    KittenInv E.cap P ks' ∧ KittenTrailSynced ks' ∧ ks'.lvl = 0#32 ∧
-    K2SolveFrame E.cap ks0 ks' := by
-  intro ks'
-  have hsh := kittenInv_shapes_at hE hinv hmv
-  have hcl := kittenInv_clauses_at hE hinv hmv
-  have hwf := hcl.cl_wf uc.toNat huc_lt
-  have hu_lt : u.toNat < 2 * ks.nv.toNat := hwf.2.1 u.toNat (by rw [huc_lits]; simp)
-  have hu_ent : kittenSemEntails P [u.toNat] := by rw [← huc_lits]; exact hwf.2.2.1
-  have hte_lt := kitten_trl_end_lt_of_unassigned hsh hcl.nv_le hinv.assign hu_lt (by simp [hu0])
-  obtain ⟨hinv', hsync'⟩ := kittenAssignStep_preserves_inv hE.1 hinv hsync hu_lt hu0
-    (fun _ => hu_ent) (fun hpos => by rw [hlvl0] at hpos; simp at hpos)
-    (Or.inr ⟨huc_lt, by rw [huc_lits]; simp,
-      fun x hx hne => by rw [huc_lits] at hx; simp at hx; exact absurd hx hne⟩)
-  exact ⟨by have := hcl.nv_le; omega, by have := hcl.nv_le; omega, hinv', hsync', hlvl0,
-    K2SolveFrame.trans hframe ⟨rfl, kittenTailEq_of_assignStep u uc hu_lt, rfl, rfl, rfl⟩⟩
-
 public theorem k2_solve_decide_prep {E : KittenSub} {P : (Nat → Bool) → Prop}
     {ks0 km : KittenState} (hE : E.Valid) (hinv : KittenInv E.cap P km) (hmv : km.max_v = E.mv32)
     (hsync : KittenTrailSynced km) (hframe : K2SolveFrame E.cap ks0 km)
@@ -844,32 +808,5 @@ public theorem k2_solve_post_finish {P : (Nat → Bool) → Prop} {h : FullHdr} 
      hr, hinc,
      fun h20 => by rw [hof]; exact huns h20⟩
     hm_arr
-
-public theorem k2_solve_setStatus_finish {P : (Nat → Bool) → Prop} {h : FullHdr} {hp : BitVec 64}
-    {scr : List (BitVec 32)} {R : Mem 64 → Prop} {Q : Post [i64]}
-    {E : KittenSub} {ks0 ks : KittenState} {r fuel' : BitVec 64} {st : BitVec 32} {m' : Mem 64}
-    (hfin : ∀ (r fuel' : BitVec 64) (ks' : KittenState) (m' : Mem 64),
-      KittenInv E.cap P ks' → ks'.max_v = E.mv32 → KittenTrailSynced ks' →
-      fuel'.toNat ≤ h.fuel.toNat → K2SolveFrame E.cap ks0 ks' →
-      (r = 0#64 ∨ r = 10#64 ∨ r = 20#64) →
-      (ks0.lvl = 0#32 ∧ ks0.incons ≠ 0#32 → r = 20#64) →
-      (r = 20#64 → ∀ β, P β → ¬ (unitsCnf (kittenAssumpLits ks')).Sat β) →
-      K2SolveMem E (E.cap.kPtr h.scratch_buf) ks' { h with fuel := fuel' } hp
-        (array (t := i32) h.scratch_buf (scr.take E.cap.k6Base) ⋆ R) m' →
-      Q (r, ()) m')
-    (hinv : KittenInv E.cap P ks) (hmv : ks.max_v = E.mv32) (hsync : KittenTrailSynced ks)
-    (hfuel : fuel'.toNat ≤ h.fuel.toNat) (hframe : K2SolveFrame E.cap ks0 ks)
-    (hr : r = 0#64 ∨ r = 10#64 ∨ r = 20#64)
-    (hinc : ks0.lvl = 0#32 ∧ ks0.incons ≠ 0#32 → r = 20#64)
-    (huns : r = 20#64 → ∀ β, P β → ¬ (unitsCnf (kittenAssumpLits ks)).Sat β)
-    (hm' : K2SolveMem E (E.cap.kPtr h.scratch_buf) { ks with status := st }
-      { h with fuel := fuel' } hp
-      (array (t := i32) h.scratch_buf (scr.take E.cap.k6Base) ⋆ R) m') :
-    Q (r, ()) m' :=
-  hfin r fuel' { ks with status := st } m' (kittenSetStatus_preserves_inv hinv st) hmv
-    (kittenTrailSynced_cast hsync) hfuel
-    (K2SolveFrame.trans hframe
-      ⟨rfl, ⟨rfl, rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩, rfl, rfl, rfl⟩)
-    hr hinc huns hm'
 
 end LeanQbe.T.Examples.Kissat.Proofs.Kitten

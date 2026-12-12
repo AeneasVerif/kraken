@@ -37,32 +37,46 @@ open LeanQbe.T.Examples.Kissat.Spec.Sweep
 
 /-! ## 1. `u64`↔`u32` Packing & `array (t := i64) ↔ array (t := i32)` Bridge -/
 
-@[expose] public def swpPackU32x2 (lo hi : BitVec 32) : BitVec 64 :=
+@[expose] public noncomputable def swpPackU32x2 (lo hi : BitVec 32) : BitVec 64 :=
   BitVec.ofNat 64 (lo.toNat + 2 ^ 32 * hi.toNat)
 
-@[expose] public def swpUnpackU64List : List (BitVec 64) → List (BitVec 32)
+@[expose] public noncomputable def swpUnpackU64List : List (BitVec 64) → List (BitVec 32)
   | [] => []
   | w :: ws => w.setWidth 32 :: (w >>> 32).setWidth 32 :: swpUnpackU64List ws
 
-@[expose] public def swpPackU32List : List (BitVec 32) → List (BitVec 64)
+@[expose] public noncomputable def swpPackU32List : List (BitVec 32) → List (BitVec 64)
   | a :: b :: rest => swpPackU32x2 a b :: swpPackU32List rest
   | _ => []
 
-public theorem swpPackU32x2_toNat (lo hi : BitVec 32) :
+private theorem swpPackU32x2_toNat (lo hi : BitVec 32) :
     (swpPackU32x2 lo hi).toNat = lo.toNat + 2 ^ 32 * hi.toNat := by
-  unfold swpPackU32x2; grind
+  unfold swpPackU32x2
+  have hlo := lo.isLt; have hhi := hi.isLt
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
 
-public theorem swpPackU32x2_lo (lo hi : BitVec 32) :
+private theorem swpPackU32x2_lo (lo hi : BitVec 32) :
     (swpPackU32x2 lo hi).setWidth 32 = lo := by
-  grind [swpPackU32x2_toNat]
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_setWidth, swpPackU32x2_toNat, Nat.add_mul_mod_self_left,
+    Nat.mod_eq_of_lt lo.isLt]
 
-public theorem swpPackU32x2_hi (lo hi : BitVec 32) :
+private theorem swpPackU32x2_hi (lo hi : BitVec 32) :
     ((swpPackU32x2 lo hi) >>> 32).setWidth 32 = hi := by
-  grind [swpPackU32x2_toNat]
+  apply BitVec.eq_of_toNat_eq
+  have hlo := lo.isLt; have hhi := hi.isLt
+  rw [BitVec.toNat_setWidth, BitVec.toNat_ushiftRight, swpPackU32x2_toNat,
+    Nat.shiftRight_eq_div_pow]
+  have hdiv : (lo.toNat + 2 ^ 32 * hi.toNat) / 2 ^ 32 = hi.toNat := by omega
+  rw [hdiv, Nat.mod_eq_of_lt hhi]
 
-public theorem swpPackU32x2_unpack (w : BitVec 64) :
+private theorem swpPackU32x2_unpack (w : BitVec 64) :
     swpPackU32x2 (w.setWidth 32) ((w >>> 32).setWidth 32) = w := by
-  grind [swpPackU32x2_toNat]
+  apply BitVec.eq_of_toNat_eq
+  have hw := w.isLt
+  rw [swpPackU32x2_toNat, BitVec.toNat_setWidth, BitVec.toNat_setWidth,
+    BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
+    Nat.mod_eq_of_lt (by omega : w.toNat / 2 ^ 32 < 2 ^ 32)]
+  omega
 
 public theorem swpUnpackU64List_length : ∀ (xs : List (BitVec 64)),
     (swpUnpackU64List xs).length = 2 * xs.length
@@ -83,7 +97,7 @@ public theorem swpPackU32List_unpack : ∀ (xs : List (BitVec 64)),
   | w :: ws => by
     simp only [swpUnpackU64List, swpPackU32List, swpPackU32x2_unpack, swpPackU32List_unpack ws]
 
-public theorem swpUnpackU64List_pack : ∀ (xs : List (BitVec 32)),
+private theorem swpUnpackU64List_pack : ∀ (xs : List (BitVec 32)),
     xs.length % 2 = 0 → swpUnpackU64List (swpPackU32List xs) = xs
   | [], _ => rfl
   | [_], h => by simp at h
@@ -109,7 +123,7 @@ public theorem swpUnpackU64List_getElem? : ∀ (xs : List (BitVec 64)) (i : Nat)
     have hm : (i + 2) % 2 = i % 2 := by omega
     rw [hd, hm, List.getElem?_cons_succ]
 
-public theorem swpPackU32List_simU32At {xs : List (BitVec 32)} (hev : xs.length % 2 = 0)
+private theorem swpPackU32List_simU32At {xs : List (BitVec 32)} (hev : xs.length % 2 = 0)
     (i : Nat) : sweepSimU32At (swpPackU32List xs) i = xs[i]?.getD 0#32 := by
   rw [← swpUnpackU64List_getElem?, swpUnpackU64List_pack xs hev]
 
@@ -139,7 +153,8 @@ private theorem swp_ofBytes_4 (x : BitVec 32) :
     Int.ofBytes bs = (x.toNat : Int) ∧ Int.toBytes 4 (x.toNat : Int) = bs := by
   intro bs
   have hnil : Int.ofBytes [] = 0 := by decide
-  have hu : ∀ b : BitVec 8, (UInt8.ofNat b.toNat).toNat = b.toNat := fun b => by grind
+  have hu : ∀ b : BitVec 8, (UInt8.ofNat b.toNat).toNat = b.toNat := fun b =>
+    Nat.mod_eq_of_lt b.isLt
   have hof : Int.ofBytes bs = (x.toNat : Int) := by
     simp only [bs, Int.ofBytes_cons, hnil, hu]
     have hnat : (x.setWidth 8).toNat + 256 * ((x >>> 8).setWidth 8).toNat +
@@ -174,7 +189,8 @@ private theorem swp_bytesOf_packU32x2 (lo hi : BitVec 32) :
     , UInt8.ofNat ((hi >>> 16).setWidth 8).toNat
     , UInt8.ofNat ((hi >>> 24).setWidth 8).toNat ]
   have hnil : Int.ofBytes [] = 0 := by decide
-  have hu : ∀ b : BitVec 8, (UInt8.ofNat b.toNat).toNat = b.toNat := fun b => by grind
+  have hu : ∀ b : BitVec 8, (UInt8.ofNat b.toNat).toNat = b.toNat := fun b =>
+    Nat.mod_eq_of_lt b.isLt
   have hcat_of : Int.ofBytes (bl ++ bh) = ((lo.toNat + 2 ^ 32 * hi.toNat : Nat) : Int) := by
     have hlo_n : (lo.setWidth 8).toNat + 256 * ((lo >>> 8).setWidth 8).toNat +
         65536 * ((lo >>> 16).setWidth 8).toNat +
@@ -256,7 +272,7 @@ public theorem sweepPartStackOk_of_u32 {ks_nv max_vars part_n : Nat} {part : Lis
   simpa only [SweepPartStackOk, SweepPartU32Ok, swpPackU32List_simU32At hev] using h
 
 /-- Count non-sentinel (`≠ 0xFFFFFFFF#32`) entries in `part[0 ..< n)`. -/
-@[expose] public def swpPartNonSent (part : List (BitVec 32)) (n : Nat) : Nat :=
+@[expose] public noncomputable def swpPartNonSent (part : List (BitVec 32)) (n : Nat) : Nat :=
   (List.range n).countP (fun i => part[i]?.getD 0#32 != 0xFFFFFFFF#32)
 
 public theorem swpPartNonSent_zero (part : List (BitVec 32)) : swpPartNonSent part 0 = 0 := rfl

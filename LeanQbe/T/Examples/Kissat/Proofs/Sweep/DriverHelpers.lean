@@ -73,19 +73,7 @@ public theorem sweepKittenHdr_set_inconsistent {h : FullHdr} {hp : BitVec 64}
 public theorem sweepKittenHdr_set_fuel {h : FullHdr} {hp : BitVec 64} (hk : SweepKittenHdr h hp)
     (v : BitVec 64) : SweepKittenHdr (h.set_fuel v) hp :=
   sweepKittenHdr_of_frame hk (sweepHdrBounds_set_fuel hk.toBounds v) rfl
-public theorem sweepKittenHdr_set_oom {h : FullHdr} {hp : BitVec 64} (hk : SweepKittenHdr h hp)
-    (v : BitVec 64) : SweepKittenHdr (h.set_oom v) hp :=
-  sweepKittenHdr_of_frame hk (sweepHdrBounds_set_oom hk.toBounds v) rfl
-public theorem sweepKittenHdr_set_flags_arr {h : FullHdr} {hp : BitVec 64}
-    (hk : SweepKittenHdr h hp) : SweepKittenHdr h hp := hk
-
-public theorem sweepHwmOk_congr_scr {h h' : FullHdr} {gu scr scr' : List (BitVec 32)}
-    (hs : SweepHwmOk h gu scr) (hsc : h'.scratch_cap = h.scratch_cap)
-    (heq : kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr' =
-      kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr) :
-    SweepHwmOk h' gu scr' := by dsimp only [SweepHwmOk] at hs ⊢; rw [hsc, heq]; exact hs
-
-public theorem kittenHwmClean_of_tailEq {L : KittenLayout} {hw : BitVec 32}
+private theorem kittenHwmClean_of_tailEq {L : KittenLayout} {hw : BitVec 32}
     {ks ks' : KittenState} (hle : hw = 0xFFFFFFFF#32 ∨ ks.nv.toNat ≤ hw.toNat)
     (hhwm : KittenHwmClean L hw ks) (htl : kittenTailEq L ks ks') : KittenHwmClean L hw ks' := by
   rcases hwm : hhwm with rfl | ⟨h1, h2, h3, h4, h5⟩
@@ -196,36 +184,6 @@ public theorem sweep_maxV_bounds {h : FullHdr} (hge : kittenMinScr ≤ h.scratch
     (kittenLayoutOfCap h.scratch_cap.toNat).maxV = kittenMaxVars h.scratch_cap.toNat :=
   let hb := kittenMaxVars_bounds hge; ⟨hb.1, hb.2.1, rfl⟩
 
-public theorem kittenStateOfScratch_set_prefix {L : KittenLayout} {scr : List (BitVec 32)}
-    {idx : Nat} {v : BitVec 32} (hidx : idx < L.k6Base) :
-    kittenStateOfScratch L (scr.set idx v) = kittenStateOfScratch L scr := by
-  have hdrop : (scr.set idx v).drop L.k6Base = scr.drop L.k6Base := by
-    apply List.ext_getElem; · simp [List.length_drop, List.length_set]
-    · intro j hj1 hj2; simp only [List.getElem_drop]; rw [List.getElem_set_ne (by omega)]
-  unfold kittenStateOfScratch; rw [hdrop]
-
-public theorem kittenStateOfScratch_congr {L : KittenLayout} {scrA scrB : List (BitVec 32)}
-    (hlenA : scrA.length = L.scrLen) (hlenB : scrB.length = L.scrLen)
-    (heq : ∀ i < L.scrLen, L.k6Base ≤ i → scrB[i]? = scrA[i]?) :
-    kittenStateOfScratch L scrB = kittenStateOfScratch L scrA := by
-  have hdrop : scrB.drop L.k6Base = scrA.drop L.k6Base := by
-    apply List.ext_getElem; · simp [List.length_drop, hlenA, hlenB]
-    · intro j hj1 hj2; simp only [List.getElem_drop]
-      have hj_lt : L.k6Base + j < L.scrLen := by simp [List.length_drop, hlenB] at hj1; omega
-      have hq := heq (L.k6Base + j) hj_lt (by omega)
-      rw [List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega)] at hq
-      exact Option.some.inj hq
-  unfold kittenStateOfScratch; rw [hdrop]
-
-public theorem kittenSubOfSlab_scratch_eq {L : KittenLayout} {P : (Nat → Bool) → Prop}
-    {scr : List (BitVec 32)} (hL : L.Valid) (_hlen : scr.length = L.scrLen)
-    (hinv : KittenInv L P (kittenStateOfScratch L scr)) :
-    let ks := kittenStateOfScratch L scr; let E := kittenSubOf L ks.max_v.toNat
-    kittenSubOfSlab L (scr.drop L.k6Base) = E ∧ E.Valid ∧ E.cap = L ∧ E.effV = ks.max_v.toNat ∧
-    ks.ShapesOk E ∧ KittenClausesOk E P ks := by
-  intro ks E; exact ⟨rfl, kittenSubOf_valid hL ks.max_v.toNat, kittenSubOf_cap L ks.max_v.toNat,
-    kittenSubOf_effV hinv.heff, hinv.shapes, hinv.clauses⟩
-
 public theorem sweep_scr_k6_read {L : KittenLayout} {P : (Nat → Bool) → Prop}
     {scr : List (BitVec 32)} (hL : L.Valid) (hlen : scr.length = L.scrLen)
     (hinv : KittenInv L P (kittenStateOfScratch L scr)) :
@@ -248,7 +206,7 @@ public theorem sweep_scr_k6_read {L : KittenLayout} {P : (Nat → Bool) → Prop
     (congrArg (·.getD 0#32) (hdrop 21)).symm, (congrArg (·.getD 0#32) (hdrop 24)).symm,
     hinv.clauses.max_v_eq⟩
 
-public theorem kittenStateOfScratch_set_k6Hdr {L : KittenLayout} {P : (Nat → Bool) → Prop}
+private theorem kittenStateOfScratch_set_k6Hdr {L : KittenLayout} {P : (Nat → Bool) → Prop}
     {scr : List (BitVec 32)} (hL : L.Valid) (hlen : scr.length = L.scrLen)
     (_hinv : KittenInv L P (kittenStateOfScratch L scr)) {idx : Nat} (hidx : idx < 25)
     (hne21 : idx ≠ 21) (v : BitVec 32) :
@@ -330,36 +288,7 @@ private theorem kittenSub_drops_set {xs : List (BitVec 32)} (E : KittenSub) {idx
   let g {k : Nat} (hk : idx < k := by omega) := drop_set_eq_of_lt xs v hk
   exact ⟨g, g, g, g, g, g, g, g, g, g, g, g, g, g, g, g, g, g, g⟩
 
-public theorem kittenStateOfScratch_set_ticks {L : KittenLayout} {P : (Nat → Bool) → Prop}
-    {scr : List (BitVec 32)} (hL : L.Valid) (hlen : scr.length = L.scrLen)
-    (hinv : KittenInv L P (kittenStateOfScratch L scr)) (v : BitVec 32) :
-    let ks := kittenStateOfScratch L scr; let scr' := scr.set (L.k6Base + 11) v
-    scr'.length = L.scrLen ∧ (∀ i < L.k6Base, scr'[i]? = scr[i]?) ∧
-    kittenStateOfScratch L scr' = { ks with ticks := v } := by
-  intro ks scr'; have hkb := hL.2.2.1
-  have hdrop_lt : 11 < (scr.drop L.k6Base).length := by
-    rw [List.length_drop, hlen]; unfold KittenLayout.scrLen KittenLayout.k6Fixed; omega
-  obtain ⟨hlen', hpre, _, hof⟩ :=
-    kittenStateOfScratch_set_k6Hdr hL hlen hinv (idx := 11) (by decide) (by decide) v
-  refine ⟨hlen', hpre, ?_⟩; rw [hof]; dsimp only [ks, kittenStateOfScratch, KittenState.ofSlab]
-  let E := kittenSubOfSlab L (scr.drop L.k6Base)
-  have hd := kittenSub_drops_set (xs := scr.drop L.k6Base) E (idx := 11) v (by decide)
-  have h11 : ∀ j < 25, j ≠ 11 → ((scr.drop L.k6Base).set 11 v)[j]? = (scr.drop L.k6Base)[j]? :=
-    fun _ _ hne => List.getElem?_set_ne (Ne.symm hne)
-  let t (j : Nat) (h1 : j < 25 := by decide) (h2 : j ≠ 11 := by decide) := h11 j h1 h2
-  change KittenState.ofSlabAt E ((scr.drop L.k6Base).set 11 v) =
-    { KittenState.ofSlabAt E (scr.drop L.k6Base) with ticks := v }
-  unfold KittenState.ofSlabAt; rw [List.getElem?_set_self hdrop_lt]
-  simp only [Option.getD_some, t 0, t 1, t 2, t 3, t 4, t 5, t 6, t 7, t 8, t 9, t 10, t 12,
-    t 13, t 14, t 15, t 16, t 17, t 18, t 19, t 20, t 21, t 22, t 23, t 24, hd.1, hd.2.1, hd.2.2.1,
-    hd.2.2.2.1, hd.2.2.2.2.1, hd.2.2.2.2.2.1, hd.2.2.2.2.2.2.1, hd.2.2.2.2.2.2.2.1,
-    hd.2.2.2.2.2.2.2.2.1, hd.2.2.2.2.2.2.2.2.2.1, hd.2.2.2.2.2.2.2.2.2.2.1,
-    hd.2.2.2.2.2.2.2.2.2.2.2.1, hd.2.2.2.2.2.2.2.2.2.2.2.2.1, hd.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-    hd.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hd.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-    hd.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hd.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-    hd.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2]
-
-public theorem kittenStateOfScratch_set_nassump {L : KittenLayout} {P : (Nat → Bool) → Prop}
+private theorem kittenStateOfScratch_set_nassump {L : KittenLayout} {P : (Nat → Bool) → Prop}
     {scr : List (BitVec 32)} (hL : L.Valid) (hlen : scr.length = L.scrLen)
     (hinv : KittenInv L P (kittenStateOfScratch L scr)) (v : BitVec 32) :
     let ks := kittenStateOfScratch L scr; let scr' := scr.set (L.k6Base + 15) v
@@ -417,7 +346,7 @@ public theorem kittenStateOfScratch_set_neq {L : KittenLayout} {P : (Nat → Boo
     hd.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hd.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
     hd.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2]
 
-public theorem kittenStateOfScratch_set_assump {L : KittenLayout} {P : (Nat → Bool) → Prop}
+private theorem kittenStateOfScratch_set_assump {L : KittenLayout} {P : (Nat → Bool) → Prop}
     {scr : List (BitVec 32)} (hL : L.Valid) (hlen : scr.length = L.scrLen)
     (_hinv : KittenInv L P (kittenStateOfScratch L scr)) {j : Nat}
     (hj : j < (kittenSubOf L (kittenStateOfScratch L scr).max_v.toNat).effV) (v : BitVec 32) :
@@ -517,16 +446,11 @@ public theorem kittenInv_set_neq {L : KittenLayout} {P : (Nat → Bool) → Prop
     KittenInv L P { ks with neq := v } :=
   kittenInv_cast hinv { hinv.shapes with }
 
-public theorem kittenInv_set_ticks {L : KittenLayout} {P : (Nat → Bool) → Prop}
-    {ks : KittenState} (v : BitVec 32) (hinv : KittenInv L P ks) :
-    KittenInv L P { ks with ticks := v } :=
-  kittenInv_cast hinv { hinv.shapes with }
-
 public theorem kittenTailEq_refl {L : KittenLayout} (ks : KittenState) :
     kittenTailEq L ks ks :=
   ⟨rfl, rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
 
-public theorem kittenInv_set_assump1 {L : KittenLayout} {P : (Nat → Bool) → Prop}
+private theorem kittenInv_set_assump1 {L : KittenLayout} {P : (Nat → Bool) → Prop}
     {ks : KittenState} {a0 : BitVec 32} (ha0 : a0.toNat < 2 * ks.nv.toNat)
     (hinv : KittenInv L P ks) :
     let ks' := { ks with nassump := 1#32, assump := ks.assump.set 0 a0 }
@@ -548,7 +472,7 @@ public theorem kittenInv_set_assump1 {L : KittenLayout} {P : (Nat → Bool) → 
   unfold kittenAssumpLits; dsimp only [ks']
   cases h : ks.assump with | nil => simp [h] at ha0_lt | cons x xs => simp [List.set, List.take]
 
-public theorem kittenInv_set_assump2 {L : KittenLayout} {P : (Nat → Bool) → Prop}
+private theorem kittenInv_set_assump2 {L : KittenLayout} {P : (Nat → Bool) → Prop}
     {ks : KittenState} {a0 a1 : BitVec 32}
     (ha0 : a0.toNat < 2 * ks.nv.toNat) (ha1 : a1.toNat < 2 * ks.nv.toNat)
     (hinv : KittenInv L P ks) :
@@ -577,7 +501,7 @@ public theorem kittenInv_set_assump2 {L : KittenLayout} {P : (Nat → Bool) → 
   | cons _ tl0 =>
     cases tl0 with | nil => simp [h] at ha1_lt | cons _ _ => simp [List.set, List.take]
 
-public theorem kittenInv_set_assump_only {L : KittenLayout} {P : (Nat → Bool) → Prop}
+private theorem kittenInv_set_assump_only {L : KittenLayout} {P : (Nat → Bool) → Prop}
     {ks : KittenState} {j : Nat} {aj : BitVec 32} (hj : j < (kittenSubOf L ks.max_v.toNat).effV)
     (haj : aj.toNat < 2 * ks.nv.toNat) (hinv : KittenInv L P ks) :
     KittenInv L P { ks with assump := ks.assump.set j aj } := by
@@ -834,12 +758,6 @@ public theorem sweepEqBufOk_push {F_cur : List (List Nat)} {cv neq : Nat}
       List.getElem?_set_self (by simp [List.length_set]; exact hbd1), Option.getD_some]
     exact ⟨hla, hlc, heq⟩
 
-public theorem sweepEqBufOk_mono {F_cur : List (List Nat)} {cv neq : Nat}
-    {ws2 ws2' : List (BitVec 32)} (hok : SweepEqBufOk F_cur cv ws2 neq)
-    (hpre : ∀ i < 2 * neq, ws2'[i]? = ws2[i]?) : SweepEqBufOk F_cur cv ws2' neq :=
-  ⟨hok.1, fun i hi => by
-    rw [hpre (2 * i) (by omega), hpre (2 * i + 1) (by omega)]; exact hok.2 i hi⟩
-
 /-! ## 5. BitVec Literal Arithmetic & Equivalence Helpers -/
 
 public theorem bv32_shl1_or_bit (i b : BitVec 32) (hi : i.toNat < 2 ^ 30) (hb : b.toNat < 2) :
@@ -907,42 +825,48 @@ public theorem litEquiv_xor1 {F : CNF Nat} {a b : Nat} (h : LitEquiv F a b) :
 
 /-! ## 6. Shared C0 AST Builder Shorthands -/
 
-public abbrev swL {rs : List Ty} {ts out : List Ty} (op : OpCode ts out) (args : Tup (Arg Val) ts)
+public noncomputable abbrev swL
+    {rs : List Ty} {ts out : List Ty} (op : OpCode ts out) (args : Tup (Arg Val) ts)
     (k : Tup Val out → Expr Val Cont rs) : Expr Val Cont rs :=
   Expr.let_ { sig := ts, code := op, args := args } k
-public abbrev swA64 {rs : List Ty} (a b : Arg Val i64) := swL (rs := rs) (OpCode.add i64) (a, b, ())
-public abbrev swS64 {rs : List Ty} (a b : Arg Val i64) := swL (rs := rs) (OpCode.sub i64) (a, b, ())
-public abbrev swM64 {rs : List Ty} (a b : Arg Val i64) := swL (rs := rs) (OpCode.mul i64) (a, b, ())
-public abbrev swN64 {rs : List Ty} (a b : Arg Val i64) := swL (rs := rs) (OpCode.and i64) (a, b, ())
-public abbrev swO64 {rs : List Ty} (a b : Arg Val i64) := swL (rs := rs) (OpCode.or i64) (a, b, ())
-public abbrev swShl64 {rs : List Ty} (a b : Arg Val i64) :=
-  swL (rs := rs) (OpCode.shl i64) (a, b, ())
-public abbrev swA32 {rs : List Ty} (a b : Arg Val i32) := swL (rs := rs) (OpCode.add i32) (a, b, ())
-public abbrev swS32 {rs : List Ty} (a b : Arg Val i32) := swL (rs := rs) (OpCode.sub i32) (a, b, ())
-public abbrev swM32 {rs : List Ty} (a b : Arg Val i32) := swL (rs := rs) (OpCode.mul i32) (a, b, ())
-public abbrev swO32 {rs : List Ty} (a b : Arg Val i32) := swL (rs := rs) (OpCode.or i32) (a, b, ())
-public abbrev swN32 {rs : List Ty} (a b : Arg Val i32) := swL (rs := rs) (OpCode.and i32) (a, b, ())
-public abbrev swX32 {rs : List Ty} (a b : Arg Val i32) := swL (rs := rs) (OpCode.xor i32) (a, b, ())
-public abbrev swShl32 {rs : List Ty} (a b : Arg Val i32) :=
+public noncomputable abbrev swA64 {rs : List Ty} (a b : Arg Val i64) :=
+  swL (rs := rs) (OpCode.add i64) (a, b, ())
+public noncomputable abbrev swM64 {rs : List Ty} (a b : Arg Val i64) :=
+  swL (rs := rs) (OpCode.mul i64) (a, b, ())
+public noncomputable abbrev swN64 {rs : List Ty} (a b : Arg Val i64) :=
+  swL (rs := rs) (OpCode.and i64) (a, b, ())
+public noncomputable abbrev swA32 {rs : List Ty} (a b : Arg Val i32) :=
+  swL (rs := rs) (OpCode.add i32) (a, b, ())
+public noncomputable abbrev swS32 {rs : List Ty} (a b : Arg Val i32) :=
+  swL (rs := rs) (OpCode.sub i32) (a, b, ())
+public noncomputable abbrev swO32 {rs : List Ty} (a b : Arg Val i32) :=
+  swL (rs := rs) (OpCode.or i32) (a, b, ())
+public noncomputable abbrev swN32 {rs : List Ty} (a b : Arg Val i32) :=
+  swL (rs := rs) (OpCode.and i32) (a, b, ())
+public noncomputable abbrev swX32 {rs : List Ty} (a b : Arg Val i32) :=
+  swL (rs := rs) (OpCode.xor i32) (a, b, ())
+public noncomputable abbrev swShl32 {rs : List Ty} (a b : Arg Val i32) :=
   swL (rs := rs) (OpCode.shl i32) (a, b, ())
-public abbrev swLshr32 {rs : List Ty} (a b : Arg Val i32) :=
+public noncomputable abbrev swLshr32 {rs : List Ty} (a b : Arg Val i32) :=
   swL (rs := rs) (OpCode.lshr i32) (a, b, ())
-public abbrev swZ32 {rs : List Ty} (a : Arg Val i32) := swL (rs := rs) (OpCode.zext 32 64) (a, ())
-public abbrev swTr32 {rs : List Ty} (a : Arg Val i64) := swL (rs := rs) (OpCode.trunc 64 32) (a, ())
-public abbrev swTr8 {rs : List Ty} (a : Arg Val i32) := swL (rs := rs) (OpCode.trunc 32 8) (a, ())
-public abbrev swSx8 {rs : List Ty} (a : Arg Val i8) := swL (rs := rs) (OpCode.sext 8 32) (a, ())
-public abbrev swC32 {rs : List Ty} (c : CmpOp) (a b : Arg Val i32) :=
+public noncomputable abbrev swZ32 {rs : List Ty} (a : Arg Val i32) :=
+  swL (rs := rs) (OpCode.zext 32 64) (a, ())
+public noncomputable abbrev swTr8 {rs : List Ty} (a : Arg Val i32) :=
+  swL (rs := rs) (OpCode.trunc 32 8) (a, ())
+public noncomputable abbrev swSx8 {rs : List Ty} (a : Arg Val i8) :=
+  swL (rs := rs) (OpCode.sext 8 32) (a, ())
+public noncomputable abbrev swC32 {rs : List Ty} (c : CmpOp) (a b : Arg Val i32) :=
   swL (rs := rs) (OpCode.cmp c i32 Ty.bool rfl) (a, b, ())
-public abbrev swC64 {rs : List Ty} (c : CmpOp) (a b : Arg Val i64) :=
+public noncomputable abbrev swC64 {rs : List Ty} (c : CmpOp) (a b : Arg Val i64) :=
   swL (rs := rs) (OpCode.cmp c i64 Ty.bool rfl) (a, b, ())
-public abbrev swNot32 {rs : List Ty} (a : Arg Val i32) := swL (rs := rs) (OpCode.not i32) (a, ())
-public abbrev swSext32 {rs : List Ty} (a : Arg Val i32) :=
+public noncomputable abbrev swNot32 {rs : List Ty} (a : Arg Val i32) :=
+  swL (rs := rs) (OpCode.not i32) (a, ())
+public noncomputable abbrev swSext32 {rs : List Ty} (a : Arg Val i32) :=
   swL (rs := rs) (OpCode.sext 32 64) (a, ())
-public abbrev swZx8 {rs : List Ty} (a : Arg Val i8) := swL (rs := rs) (OpCode.zext 8 32) (a, ())
-public abbrev swOff4 {rs : List Ty} (b : Arg Val i64) (i : Arg Val i32)
+public noncomputable abbrev swOff4 {rs : List Ty} (b : Arg Val i64) (i : Arg Val i32)
     (k : Tup Val [i64] → Expr Val Cont rs) : Expr Val Cont rs :=
   swZ32 i fun p => swM64 (Arg.var p.1) (Arg.imm 4) fun p => swA64 b (Arg.var p.1) k
-public abbrev swLoad32 {rs : List Ty} (b : Arg Val i64) (i : Arg Val i32)
+public noncomputable abbrev swLoad32 {rs : List Ty} (b : Arg Val i64) (i : Arg Val i32)
     (k : Val i32 → Expr Val Cont rs) : Expr Val Cont rs :=
   swOff4 b i fun p => Expr.load i32 (Arg.var p.1) k
 
@@ -959,16 +883,6 @@ public theorem classes_k6_base_toNat (L : KittenLayout) (hL : L.Valid) (hmax : L
     unfold KittenLayout.k6Base
     rw [BitVec.toNat_add, BitVec.toNat_ofNat, hsh, Nat.mod_eq_of_lt (by omega)]
   have hlt : L.k6Base < 2 ^ 64 := by unfold KittenLayout.k6Base; omega
-  exact ⟨by rw [BitVec.toNat_setWidth, h32, Nat.mod_eq_of_lt hlt], h32⟩
-
-public theorem classes_pm_base_toNat (L : KittenLayout) (hL : L.Valid) (hmax : L.maxV ≤ 8192) :
-    (BitVec.setWidth 64 (1280#32 + L.mv32)).toNat = L.phtMerged ∧
-    (1280#32 + L.mv32 : BitVec 32).toNat = L.phtMerged := by
-  have hmv := Proofs.Kitten.kittenLayout_mv32_toNat hL
-  have h32 : (1280#32 + L.mv32 : BitVec 32).toNat = L.phtMerged := by
-    unfold KittenLayout.phtMerged
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, hmv, Nat.mod_eq_of_lt (by omega)]
-  have hlt : L.phtMerged < 2 ^ 64 := by unfold KittenLayout.phtMerged; omega
   exact ⟨by rw [BitVec.toNat_setWidth, h32, Nat.mod_eq_of_lt hlt], h32⟩
 
 public theorem classes_k6_scr_le (h : FullHdr) (len nv : Nat)
@@ -990,73 +904,6 @@ public theorem sweep_ks_nv_le_kmv {F_cur : List (List Nat)} {h : FullHdr} {vs : 
   rw [Proofs.Kitten.kittenSubOf_effV hc.inv.heff] at h1
   exact ⟨h1, hc.inv.heff.2.1, Nat.le_trans hc.inv.heff.2.1 (sweep_maxV_bounds hc.scr_ge).2.1,
     hc.inv.heff⟩
-
-public theorem classes_kvals_ptr_eq {h : FullHdr} {scr : List (BitVec 32)}
-    (hge : kittenMinScr ≤ h.scratch_cap.toNat) (hlt : h.scratch_cap.toNat < dimacsBound)
-    (hkmv_lt :
-      (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr).max_v.toNat ≤ 8192)
-    (heff : (kittenSubOf (kittenLayoutOfCap h.scratch_cap.toNat) (kittenStateOfScratch
-      (kittenLayoutOfCap h.scratch_cap.toNat) scr).max_v.toNat).effV =
-      (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr).max_v.toNat) :
-    let L := kittenLayoutOfCap h.scratch_cap.toNat; let ks := kittenStateOfScratch L scr
-    let E := kittenSubOf L ks.max_v.toNat
-    h.scratch_buf + BitVec.setWidth 64 (1280#32 + L.mv32 <<< 1) * 4#64 +
-      BitVec.setWidth 64 (32#32 + 10#32 * ks.max_v) * 4#64 =
-      L.kPtr h.scratch_buf + BitVec.ofNat 64 (4 * E.oVals) := by
-  intro L ks E
-  have hL := sweep_layout_valid hge hlt; have hmv_le : L.maxV ≤ 8192 := (sweep_maxV_bounds hge).2.1
-  have hkmv_le : ks.max_v.toNat ≤ 8192 := hkmv_lt; have heff' : E.effV = ks.max_v.toNat := heff
-  have ⟨hk64, _⟩ := classes_k6_base_toNat L hL hmv_le
-  have hmul : (10#32 * ks.max_v : BitVec 32).toNat = 10 * ks.max_v.toNat := by
-    rw [BitVec.toNat_mul, show (10#32 : BitVec 32).toNat = 10 from rfl, Nat.mod_eq_of_lt (by omega)]
-  have hadd : (32#32 + 10#32 * ks.max_v : BitVec 32).toNat = E.oVals := by
-    unfold KittenSub.oVals
-    rw [BitVec.toNat_add, show (32#32 : BitVec 32).toNat = 32 from rfl, hmul, heff',
-      Nat.mod_eq_of_lt (by omega)]
-  have hov : E.oVals < 2 ^ 60 := by unfold KittenSub.oVals; omega
-  have hsw : BitVec.setWidth 64 (32#32 + 10#32 * ks.max_v) * 4#64 = BitVec.ofNat 64 (4 * E.oVals) :=
-    BitVec.eq_of_toNat_eq (by
-      simp only [BitVec.toNat_mul, BitVec.toNat_setWidth, BitVec.toNat_ofNat, hadd]; omega)
-  have hkptr : h.scratch_buf + BitVec.setWidth 64 (1280#32 + L.mv32 <<< 1) * 4#64 =
-      L.kPtr h.scratch_buf := by
-    unfold KittenLayout.kPtr; have hkb : L.k6Base < 2 ^ 60 := by unfold KittenLayout.k6Base; omega
-    have hmul_eq : BitVec.setWidth 64 (1280#32 + L.mv32 <<< 1) * 4#64 =
-        BitVec.ofNat 64 (4 * L.k6Base) := BitVec.eq_of_toNat_eq (by
-      simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, hk64]; omega)
-    rw [hmul_eq]
-  rw [hkptr, hsw]
-
-public theorem sweep_lvl_ptr_eq {h : FullHdr} {scr : List (BitVec 32)}
-    (hge : kittenMinScr ≤ h.scratch_cap.toNat) (hlt : h.scratch_cap.toNat < dimacsBound) :
-    let L := kittenLayoutOfCap h.scratch_cap.toNat; let ks := kittenStateOfScratch L scr
-    let E := kittenSubOf L ks.max_v.toNat
-    h.scratch_buf + BitVec.setWidth 64 (1280#32 + L.mv32 <<< 1) * 4#64 + 128#64 =
-      L.kPtr h.scratch_buf + BitVec.ofNat 64 (4 * E.oLvl) := by
-  intro L ks E
-  have hL := sweep_layout_valid hge hlt; have hmv_le : L.maxV ≤ 8192 := (sweep_maxV_bounds hge).2.1
-  have ⟨hk64, _⟩ := classes_k6_base_toNat L hL hmv_le
-  have hkptr : h.scratch_buf + BitVec.setWidth 64 (1280#32 + L.mv32 <<< 1) * 4#64 =
-      L.kPtr h.scratch_buf := by
-    unfold KittenLayout.kPtr; have hkb : L.k6Base < 2 ^ 60 := by unfold KittenLayout.k6Base; omega
-    have hmul_eq : BitVec.setWidth 64 (1280#32 + L.mv32 <<< 1) * 4#64 =
-        BitVec.ofNat 64 (4 * L.k6Base) := BitVec.eq_of_toNat_eq (by
-      simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, hk64]; omega)
-    rw [hmul_eq]
-  rw [hkptr]; rfl
-
-public theorem classes_k6_inc_of_ne {h : FullHdr} {scr : List (BitVec 32)} {P : (Nat → Bool) → Prop}
-    (hge : kittenMinScr ≤ h.scratch_cap.toNat) (hlt : h.scratch_cap.toNat < dimacsBound)
-    (hlen : scr.length = h.scratch_cap.toNat) (hinv : KittenInv (kittenLayoutOfCap
-      h.scratch_cap.toNat) P (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr))
-    (hne : scr[(1280#32 + (kittenLayoutOfCap h.scratch_cap.toNat).mv32 <<< 1).toNat + 6]? ≠
-      some 0#32) :
-    (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr).incons ≠ 0#32 := by
-  have hL := sweep_layout_valid hge hlt; have hkrd := sweep_scr_k6_read hL (hlen.trans
-    (sweep_layout_scrLen hge).symm) hinv
-  have hk32 := (classes_k6_base_toNat (kittenLayoutOfCap h.scratch_cap.toNat) hL
-    (sweep_maxV_bounds hge).2.1).2
-  rw [← hkrd.2.2.1, List.getElem?_eq_getElem (hkrd.1 6 (by decide)), Option.getD_some]
-  intro h0; exact hne (by rw [hk32, List.getElem?_eq_getElem (hkrd.1 6 (by decide)), h0])
 
 public theorem sweepPartU32Ok_zero (ks_nv max_vars : Nat) (part : List (BitVec 32)) :
     SweepPartU32Ok ks_nv max_vars 0 part :=

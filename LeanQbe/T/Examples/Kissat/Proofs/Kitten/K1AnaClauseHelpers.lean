@@ -30,41 +30,6 @@ open scoped LeanQbe.T.FC
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Spec.Kitten
 
-local macro "kac_let_simp" : tactic => `(tactic|
-  simp only [
-    LeanQbe.T.op1_eq_mk, LeanQbe.T.op2_eq_mk, LeanQbe.T.op3_eq_mk,
-    LeanQbe.T.wp_let_copy_eq, LeanQbe.T.wp_let_add_eq, LeanQbe.T.wp_let_sub_eq,
-    LeanQbe.T.wp_let_mul_eq, LeanQbe.T.wp_let_neg_eq, LeanQbe.T.wp_let_and_eq,
-    LeanQbe.T.wp_let_or_eq, LeanQbe.T.wp_let_xor_eq, LeanQbe.T.wp_let_not_eq,
-    LeanQbe.T.wp_let_shl_eq, LeanQbe.T.wp_let_lshr_eq, LeanQbe.T.wp_let_ashr_eq,
-    LeanQbe.T.wp_let_cmp_eq, LeanQbe.T.wp_let_select_eq, LeanQbe.T.wp_let_zext_eq,
-    LeanQbe.T.wp_let_sext_eq, LeanQbe.T.wp_let_trunc_eq, LeanQbe.T.wp_let_ofBool_eq,
-    LeanQbe.T.wp_jump, LeanQbe.T.wp_ret,
-    LeanQbe.T.OpCode.eq, LeanQbe.T.OpCode.ne, LeanQbe.T.OpCode.ult, LeanQbe.T.OpCode.ule,
-    LeanQbe.T.OpCode.ugt, LeanQbe.T.OpCode.uge, LeanQbe.T.OpCode.slt, LeanQbe.T.OpCode.sle,
-    LeanQbe.T.OpCode.sgt, LeanQbe.T.OpCode.sge,
-    LeanQbe.T.vals_nil, LeanQbe.T.vals_cons, LeanQbe.T.Arg.val_var, LeanQbe.T.Arg.val_imm,
-    LeanQbe.T.Blocks.get_here, LeanQbe.T.Blocks.get_there,
-    LeanQbe.T.Ty.hasFloat,
-    LeanQbe.T.evalBits_eq_beq, LeanQbe.T.evalBits_ne_bne,
-    LeanQbe.T.evalBits_ult_eq, LeanQbe.T.evalBits_ule_eq, LeanQbe.T.evalBits_ugt_eq,
-    LeanQbe.T.evalBits_uge_eq, LeanQbe.T.evalBits_slt_eq, LeanQbe.T.evalBits_sle_eq,
-    LeanQbe.T.evalBits_sgt_eq, LeanQbe.T.evalBits_sge_eq,
-    LeanQbe.T.evalBool_eq_beq, LeanQbe.T.evalBool_ne_bne,
-    LeanQbe.T.lift1, LeanQbe.T.lift2, LeanQbe.T.lift3, LeanQbe.T.liftCmp,
-    cast_eq, ite_self, Bool.false_or, Bool.or_false, Bool.true_and, Bool.and_true,
-    Bool.not_true, Bool.not_false, Bool.false_eq_true, Bool.true_eq_false, ite_true, ite_false,
-    true_and, and_true, false_implies, true_implies, Option.some.injEq, exists_eq_left',
-    decide_eq_true_eq, decide_eq_false_iff_not, beq_iff_eq, bne_iff_ne, ne_eq,
-    Bool.not_eq_true, beq_eq_false_iff_ne, bne_eq_false_iff_eq, beq_self_eq_true,
-    BitVec.reduceToNat, BitVec.reduceSignExtend, BitVec.reduceSetWidth, BitVec.reduceAdd,
-    BitVec.reduceMul, Nat.reduceDiv, Nat.reduceMod, Nat.reduceLeDiff])
-
-local macro "kac_cond " h:ident : tactic =>
-  `(tactic| (try simp only [bv_c0, decide_eq_true_eq, decide_eq_false_iff_not, Bool.not_eq_true,
-    Bool.not_eq_false, beq_iff_eq, bne_iff_ne, ne_eq] at $h:ident))
-
-
 @[expose, reducible] public def K1AnaMem (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState)
     (R : Mem 64 → Prop) : Mem 64 → Prop :=
   array (t := i32) kPtr (kittenHdrWords ks) ⋆
@@ -78,44 +43,8 @@ local macro "kac_cond " h:ident : tactic =>
                   (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks.arena ⋆
                     (kittenAnaRest E kPtr ks ⋆ R)))))))))
 
-@[expose, reducible] public def k1AnaMemState (ks0 st : KittenState) : KittenState :=
+@[expose, reducible] public noncomputable def k1AnaMemState (ks0 st : KittenState) : KittenState :=
   { st with nana := ks0.nana, nkl := ks0.nkl, openCnt := ks0.openCnt, hdrTail := ks0.hdrTail }
-
-public theorem k1a_pull1 {A0 A1 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ R)) = (A1 ⋆ (A0 ⋆ R)) := by
-  rw [← sep_assoc, sep_comm A0 A1, sep_assoc]
-
-private theorem k1a_pull2 {A0 A1 A2 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ R))) = (A2 ⋆ (A0 ⋆ (A1 ⋆ R))) := by
-  rw [k1a_pull1 (A0 := A1), k1a_pull1]
-
-public theorem k1a_pull3 {A0 A1 A2 A3 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ R)))) = (A3 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ R)))) := by
-  rw [k1a_pull2 (A0 := A1), k1a_pull1]
-
-private theorem k1a_pull4 {A0 A1 A2 A3 A4 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ R))))) = (A4 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ R))))) := by
-  rw [k1a_pull2 (A0 := A2), k1a_pull2]
-
-private theorem k1a_pull5 {A0 A1 A2 A3 A4 A5 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ R)))))) =
-      (A5 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ R)))))) := by
-  rw [k1a_pull4 (A0 := A1), k1a_pull1]
-
-public theorem k1a_pull6 {A0 A1 A2 A3 A4 A5 A6 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ R))))))) =
-      (A6 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ R))))))) := by
-  rw [k1a_pull5 (A0 := A1), k1a_pull1]
-
-public theorem k1a_pull7 {A0 A1 A2 A3 A4 A5 A6 A7 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ R)))))))) =
-      (A7 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ R)))))))) := by
-  rw [k1a_pull6 (A0 := A1), k1a_pull1]
-
-public theorem k1a_pull8 {A0 A1 A2 A3 A4 A5 A6 A7 A8 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) =
-      (A8 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ R))))))))) := by
-  rw [k1a_pull4 (A0 := A4), k1a_pull4]
 
 public theorem k1_ana_hdr_set4 (ks st : KittenState)
     (ht_len : ks.hdrTail.length = 7)
@@ -300,13 +229,6 @@ public theorem k1_ana_mem_cast {E : KittenSub} {kPtr : BitVec 64} {ks0 st1 st2 :
     K1AnaMem E kPtr (k1AnaMemState ks0 st2) R m := by
   rwa [← heq]
 
-public theorem k1_ana_mem_fl_set {a : BitVec 64} {xs1 : List (BitVec 32)}
-    {Rest : Mem 64 → Prop} {m : Mem 64} (hm : (array (t := i32) a xs1 ⋆ Rest) m)
-    (xs2 : List (BitVec 32)) (h : xs1 = xs2) : (array (t := i32) a xs2 ⋆ Rest) m :=
-  h ▸ hm
-
-@[expose] public def k1aHideMem (P : Prop) : Prop := P
-
 private theorem k1_ana_push_nana {Γ : Env} {Q : Post []} {X : XPost}
     {E : KittenSub} {kPtr : BitVec 64} {ks0 st : KittenState} {l vLit : BitVec 32}
     {flArr : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64} (Jna : Cont [i32])
@@ -344,52 +266,40 @@ private theorem k1_ana_push_nana {Γ : Env} {Q : Post []} {X : XPost}
     if st1.nana.toNat < E.effV then
       { st1 with ana := st1.ana.set st1.nana.toNat (l >>> 1), nana := st1.nana + 1#32 }
     else st1
+  have hana_eq : (k1AnaMemState ks0 st1).ana.length = E.mv32.toNat := by
+    dsimp only [k1AnaMemState, st1]; rw [hsh_st.ana_len, hmv]
   dsimp only [K1AnaMem] at hm
-  kac_let_simp
-  refine wp_jnz_of (fun hc_lt => ?_) (fun hc_ge => ?_)
-  · try simp only [Arg.val_var] at hc_lt
-    kac_cond hc_lt
-    have hna_mv : st.nana.toNat < E.effV := by
-      have hc : st.nana.toNat < E.mv32.toNat := by assumption
-      rwa [hmv] at hc
-    have hna_len : st.nana.toNat < (k1AnaMemState ks0 st1).ana.length := by
-      dsimp only [k1AnaMemState, st1]; rw [hsh_st.ana_len]; exact hna_mv
-    kac_let_simp
-    have h4b : i32.bytes = 4 := rfl
-    have hptr_ana :
-        (Arg.var (t := i64) (kPtr + BitVec.ofNat 64 (4 * E.oAna) +
-          BitVec.setWidth 64 st.nana * 4#64)).val =
-        (kPtr + BitVec.ofNat 64 (4 * E.oAna)) +
-          BitVec.ofNat 64 (i32.bytes * st.nana.toNat) := by
-      simp only [Arg.val_var, h4b]; congr 1; apply BitVec.eq_of_toNat_eq
-      have := E.mv32.isLt; have : E.effV < 2 ^ 32 := by rw [← hmv]; exact this
-      simp only [BitVec.toNat_mul, BitVec.toNat_setWidth, BitVec.toNat_ofNat]; wnf_omega
-    rw [k1a_pull4] at hm
-    refine wp_store_array (by decide) hptr_ana hna_len hm fun mNa hmNa => ?_
-    rw [← k1a_pull4] at hmNa
-    kac_let_simp
-    let st2t : KittenState :=
-      { st1 with ana := st1.ana.set st1.nana.toNat (l >>> 1), nana := st1.nana + 1#32 }
-    have hst2_eq : st2 = st2t := by
-      dsimp only [st2, st2t]; exact k1a_ite_t (by dsimp only [st1]; exact hna_mv)
-    have hna_eq : st2.nana = st.nana + 1#32 := by rw [hst2_eq]
-    change Jna (st.nana + 1#32, ()) mNa
-    rw [← hna_eq]
-    have hmNa' : K1AnaMem E kPtr (k1AnaMemState ks0 st2t) R mNa := by
-      dsimp only [st2t]; rw [hvLit] at hmNa
-      exact k1_ana_mem_set (st := st1) flArr (st1.ana.set st1.nana.toNat (l >>> 1))
-        (st1.nana + 1#32) hmNa
-    exact hJna st2 mNa ⟨rfl, by rw [hst2_eq]; exact hmNa'⟩
-  · try simp only [Arg.val_var] at hc_ge
-    kac_cond hc_ge
-    have hna_ge : ¬ st.nana.toNat < E.effV := by
-      have hc : ¬ st.nana.toNat < E.mv32.toNat := by assumption
-      rwa [hmv] at hc
-    have hst2_eq : st2 = st1 := by
-      dsimp only [st2]; exact k1a_ite_f (by dsimp only [st1]; exact hna_ge)
-    change Jna (st.nana, ()) m
-    rw [show st.nana = st2.nana from by rw [hst2_eq]]
-    exact hJna st2 m ⟨rfl, by rw [hst2_eq]; exact hm⟩
+  have hJna_hold : Unit → _ := fun () => hJna
+  clear hJna
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        rename_i mNa pk_ana hpk_ana _ hmNa
+        have hna_mv : st.nana.toNat < E.effV := by
+          have hc : st.nana.toNat < E.mv32.toNat := by assumption
+          rwa [hmv] at hc
+        rw [hpk_ana, hvLit] at hmNa
+        let st2t : KittenState :=
+          { st1 with ana := st1.ana.set st1.nana.toNat (l >>> 1), nana := st1.nana + 1#32 }
+        have hst2_eq : st2 = st2t := by
+          dsimp only [st2, st2t]; exact k1a_ite_t (by dsimp only [st1]; exact hna_mv)
+        have hna_eq : st2.nana = st.nana + 1#32 := by rw [hst2_eq]
+        change Jna (st.nana + 1#32, ()) mNa
+        rw [← hna_eq]
+        have hmNa' : K1AnaMem E kPtr (k1AnaMemState ks0 st2t) R mNa := by
+          dsimp only [st2t]
+          exact k1_ana_mem_set (st := st1) flArr (st1.ana.set st1.nana.toNat (l >>> 1))
+            (st1.nana + 1#32) hmNa
+        exact hJna_hold () st2 mNa ⟨rfl, by rw [hst2_eq]; exact hmNa'⟩
+    · ftactic =>
+        have hna_ge : ¬ st.nana.toNat < E.effV := by
+          have hc : ¬ st.nana.toNat < E.mv32.toNat := by assumption
+          rwa [hmv] at hc
+        have hst2_eq : st2 = st1 := by
+          dsimp only [st2]; exact k1a_ite_f (by dsimp only [st1]; exact hna_ge)
+        have hm1 : K1AnaMem E kPtr (k1AnaMemState ks0 st1) R m := hm
+        rw [show st.nana = st2.nana from by rw [hst2_eq]]
+        exact hJna_hold () st2 m ⟨rfl, by rw [hst2_eq]; exact hm1⟩
 
 private theorem k1_ana_push_nkl {Γ : Env} {Q : Post []} {X : XPost}
     {E : KittenSub} {kPtr : BitVec 64} {ks0 st2 : KittenState} {l nkl0 : BitVec 32}
@@ -427,49 +337,38 @@ private theorem k1_ana_push_nkl {Γ : Env} {Q : Post []} {X : XPost}
     if st2.nkl.toNat < E.effV then
       { st2 with kl := st2.kl.set st2.nkl.toNat l, nkl := st2.nkl + 1#32 }
     else st2
-  kac_let_simp
-  refine wp_jnz_of (fun hc_lt => ?_) (fun hc_ge => ?_)
-  · try simp only [Arg.val_var] at hc_lt
-    kac_cond hc_lt
-    have hnk_mv : st2.nkl.toNat < E.effV := by
-      have hc : nkl0.toNat < E.mv32.toNat := by assumption
-      rw [hmv] at hc; rw [hst2_nkl]; exact hc
-    have hnk_len : nkl0.toNat < (k1AnaMemState ks0 st2).kl.length := by
-      dsimp only [k1AnaMemState]; rw [hkl_l, ← hst2_nkl]; exact hnk_mv
-    kac_let_simp
-    have h4b : i32.bytes = 4 := rfl
-    have hptr_kl :
-        (Arg.var (t := i64) (kPtr + BitVec.ofNat 64 (4 * E.oKl) +
-          BitVec.setWidth 64 nkl0 * 4#64)).val =
-        (kPtr + BitVec.ofNat 64 (4 * E.oKl)) +
-          BitVec.ofNat 64 (i32.bytes * nkl0.toNat) := by
-      simp only [Arg.val_var, h4b]; congr 1; apply BitVec.eq_of_toNat_eq
-      have hle_kl : nkl0.toNat < E.effV := hst2_nkl ▸ hnk_mv
-      have := kittenSub_effV_bounds hE; unfold Ref.dimacsBound at this
-      simp only [BitVec.toNat_mul, BitVec.toNat_setWidth, BitVec.toNat_ofNat]; wnf_omega
-    dsimp only [K1AnaMem] at hm3
-    rw [k1a_pull5] at hm3
-    refine wp_store_array (by decide) hptr_kl hnk_len hm3 fun mKl hmKl => ?_
-    rw [← k1a_pull5] at hmKl
-    kac_let_simp
-    let st3t : KittenState :=
-      { st2 with kl := st2.kl.set st2.nkl.toNat l, nkl := st2.nkl + 1#32 }
-    have hst3_eq : st3 = st3t := by dsimp only [st3, st3t]; exact k1a_ite_t hnk_mv
-    have hnkl_eq : st3.nkl = nkl0 + 1#32 := by rw [hst3_eq]; dsimp only [st3t]; rw [hst2_nkl]
-    change Jnkl (nkl0 + 1#32, ()) mKl
-    rw [← hnkl_eq]
-    have hmKl' : K1AnaMem E kPtr (k1AnaMemState ks0 st3t) R mKl := by
-      dsimp only [st3t, K1AnaMem]; rw [hst2_nkl]; exact hmKl
-    exact hJnkl st3 mKl ⟨rfl, by rw [hst3_eq]; exact hmKl'⟩
-  · try simp only [Arg.val_var] at hc_ge
-    kac_cond hc_ge
-    have hnk_ge : ¬ st2.nkl.toNat < E.effV := by
-      have hc : ¬ nkl0.toNat < E.mv32.toNat := by assumption
-      rw [hmv] at hc; rw [hst2_nkl]; exact hc
-    have hst3_eq : st3 = st2 := by dsimp only [st3]; exact k1a_ite_f hnk_ge
-    change Jnkl (nkl0, ()) m3
-    rw [← hst2_nkl, ← hst3_eq]
-    exact hJnkl st3 m3 ⟨rfl, by rw [hst3_eq]; exact hm3⟩
+  have _ := hE
+  have hkl_eq : (k1AnaMemState ks0 st2).kl.length = E.mv32.toNat := by
+    dsimp only [k1AnaMemState]; rw [hkl_l, hmv]
+  dsimp only [K1AnaMem] at hm3
+  have hJnkl_hold : Unit → _ := fun () => hJnkl
+  clear hJnkl
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        rename_i mKl pk_kl hpk_kl _ hmKl
+        have hnk_mv : st2.nkl.toNat < E.effV := by
+          have hc : nkl0.toNat < E.mv32.toNat := by assumption
+          rw [hmv] at hc; rw [hst2_nkl]; exact hc
+        rw [hpk_kl] at hmKl
+        let st3t : KittenState :=
+          { st2 with kl := st2.kl.set st2.nkl.toNat l, nkl := st2.nkl + 1#32 }
+        have hst3_eq : st3 = st3t := by dsimp only [st3, st3t]; exact k1a_ite_t hnk_mv
+        have hnkl_eq : st3.nkl = nkl0 + 1#32 := by
+          rw [hst3_eq]; dsimp only [st3t]; rw [hst2_nkl]
+        change Jnkl (nkl0 + 1#32, ()) mKl
+        rw [← hnkl_eq]
+        have hmKl' : K1AnaMem E kPtr (k1AnaMemState ks0 st3t) R mKl := by
+          dsimp only [st3t, K1AnaMem]; rw [hst2_nkl]; exact hmKl
+        exact hJnkl_hold () st3 mKl ⟨rfl, by rw [hst3_eq]; exact hmKl'⟩
+    · ftactic =>
+        have hnk_ge : ¬ st2.nkl.toNat < E.effV := by
+          have hc : ¬ nkl0.toNat < E.mv32.toNat := by assumption
+          rw [hmv] at hc; rw [hst2_nkl]; exact hc
+        have hst3_eq : st3 = st2 := by dsimp only [st3]; exact k1a_ite_f hnk_ge
+        have hm3' : K1AnaMem E kPtr (k1AnaMemState ks0 st2) R m3 := hm3
+        rw [← hst2_nkl, ← hst3_eq]
+        exact hJnkl_hold () st3 m3 ⟨rfl, by rw [hst3_eq]; exact hm3'⟩
 
 public theorem k1_ana_mark {Γ : Env} {Q : Post []} {X : XPost}
     {E : KittenSub} {kPtr : BitVec 64} {ks0 st : KittenState} {skip_v l vlvl klvl vLit : BitVec 32}
@@ -701,130 +600,97 @@ private theorem k1_ana_vlvl0_rsn {Γ : Env} {Q : Post []} {X : XPost}
               (Expr.jump Js.fst (Arg.var nant, ())))
           (Expr.jump Js.fst (Arg.var nant, ())))
       m4 := by
-  kac_let_simp
-  have hv_rsn_len : (l >>> 1).toNat < (k1AnaMemState ks0 st3).rsn.length := by
-    change (l >>> 1).toNat < st3.rsn.length; rw [hst3_rsn, hsh_st.rsn_len]; exact hv_mv
-  have hptr_rsn :
-      (Arg.var (t := i64) (kPtr + BitVec.ofNat 64 (4 * E.oRsn) +
-        BitVec.setWidth 64 vLit * 4#64)).val =
-      (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) +
-        BitVec.ofNat 64 (i32.bytes * (l >>> 1).toNat) := by
-    simp only [Arg.val_var, hvLit]
-    congr 1; apply BitVec.eq_of_toNat_eq
-    have := kittenSub_effV_bounds hE; unfold Ref.dimacsBound at hac
-    change (l >>> 1).toNat < E.effV at hv_mv
-    have h4b : i32.bytes = 4 := rfl
-    simp only [h4b, BitVec.toNat_mul, BitVec.toNat_setWidth, BitVec.toNat_ofNat]
-    wnf_omega
+  have _ := hE
+  have hv_rsn_len : vLit.toNat < (k1AnaMemState ks0 st3).rsn.length := by
+    change vLit.toNat < st3.rsn.length; rw [hvLit, hst3_rsn, hsh_st.rsn_len]; exact hv_mv
+  have hac_32 : st.acap.toNat = E.acap := by
+    rw [hacap_st, BitVec.toNat_ofNat]; unfold Ref.dimacsBound at hac
+    exact Nat.mod_eq_of_lt (by wnf_omega)
+  have hal_na32 : (st.alen + nant).toNat = st.alen.toNat + nant.toNat := by
+    unfold Ref.dimacsBound at hac; rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by wnf_omega)]
+  have har_eq_cap : (k1AnaMemState ks0 st3).arena.length = st.acap.toNat := by
+    change st3.arena.length = st.acap.toNat; rw [hst3_ar, hac_32]
   dsimp only [K1AnaMem] at hm4
-  rw [k1a_pull2] at hm4
-  refine wp_load_array (by decide) hptr_rsn hv_rsn_len hm4 ?_
-  rw [← k1a_pull2] at hm4
-  kac_let_simp
-  let r0_val := (k1AnaMemState ks0 st3).rsn[(l >>> 1).toNat]'hv_rsn_len
-  have hr0_def : r0_val = st3.rsn[(l >>> 1).toNat]?.getD 0#32 := by
-    dsimp only [r0_val, k1AnaMemState]
-    rw [List.getElem?_eq_getElem hv_rsn_len, Option.getD_some]
-  refine wp_join_state (ts := [i32]) (α := KittenState)
-    (fun s => (s.hdrTail[3]?.getD 0#32, ()))
-    (fun s m5 => s = k1AnaLit E skip_v st l ∧
-      K1AnaMem E kPtr (k1AnaMemState ks0 s) R m5) ?_ ?_
-  · rintro Jant _ m5 ⟨rfl, hm5⟩
-    rw [Blocks.get_here]
-    have hfin_na : st2.nana = (k1AnaLit E skip_v st l).nana := by
-      rw [hk_st3]
-      by_cases ha : st3.rsn[(l >>> 1).toNat]?.getD 0#32 ≠ 0xFFFFFFFF#32 ∧
-          st3.alen.toNat + (st3.hdrTail[3]?.getD 0#32).toNat < E.acap
-      · rw [k1a_ite_t ha]; exact hst3_na.symm
-      · rw [k1a_ite_f ha]; exact hst3_na.symm
-    have hfin_nk : st3.nkl = (k1AnaLit E skip_v st l).nkl := by
-      rw [hk_st3]
-      by_cases ha : st3.rsn[(l >>> 1).toNat]?.getD 0#32 ≠ 0xFFFFFFFF#32 ∧
-          st3.alen.toNat + (st3.hdrTail[3]?.getD 0#32).toNat < E.acap
-      · rw [k1a_ite_t ha]
-      · rw [k1a_ite_f ha]
-    rw [hp_na, hp_nk, hfin_na, hfin_nk]
-    exact hJf _ _ ⟨rfl, hm5⟩
-  · intro Jant hJant
-    have hac_32 : st.acap.toNat = E.acap := by
-      rw [hacap_st, BitVec.toNat_ofNat]; unfold Ref.dimacsBound at hac
-      exact Nat.mod_eq_of_lt (by wnf_omega)
-    have hal_na32 : (st.alen + nant).toNat = st.alen.toNat + nant.toNat := by
-      unfold Ref.dimacsBound at hac; rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by wnf_omega)]
-    refine wp_jnz_of (fun hr0_ne => ?_) (fun hr0_eqf => ?_)
-    · try simp only [Arg.val_var, Arg.val_imm] at hr0_ne
-      kac_cond hr0_ne
-      have hr0_ne' : r0_val ≠ 0xFFFFFFFF#32 := by
-        revert hr0_ne
-        dsimp only [r0_val, liftCmp, CmpOp.evalBits]
-        simp only [decide_eq_true_eq]
-        exact fun h => h
-      kac_let_simp
-      refine wp_jnz_of (fun hal_lt_c => ?_) (fun hal_ge_c => ?_)
-      · try simp only [Arg.val_var] at hal_lt_c
-        kac_cond hal_lt_c
-        have hal_lt : st3.alen.toNat + (st3.hdrTail[3]?.getD 0#32).toNat < E.acap := by
-          have hc : (st.alen + nant).toNat < st.acap.toNat := by assumption
-          rwa [hal_na32, hac_32, hnant, ← hst3_al, ← hst3_ht] at hc
-        have har_len : st3.alen.toNat + (st3.hdrTail[3]?.getD 0#32).toNat <
-            (k1AnaMemState ks0 st3).arena.length := by
-          change _ < st3.arena.length; rw [hst3_ar]; exact hal_lt
-        kac_let_simp
-        have hptr_ar :
-            (Arg.var (t := i64) (kPtr + BitVec.ofNat 64 (4 * E.oArena) +
-              BitVec.setWidth 64 (st.alen + nant) * 4#64)).val =
-            (kPtr + BitVec.ofNat 64 (4 * E.oArena)) +
-              BitVec.ofNat 64 (i32.bytes *
-                (st3.alen.toNat + (st3.hdrTail[3]?.getD 0#32).toNat)) := by
-          simp only [Arg.val_var]
-          congr 1; apply BitVec.eq_of_toNat_eq
-          unfold Ref.dimacsBound at hac
-          have h4b : i32.bytes = 4 := rfl
-          simp only [h4b, BitVec.toNat_mul, BitVec.toNat_setWidth, BitVec.toNat_ofNat]
-          rw [hal_na32, hnant, hst3_al, hst3_ht]; wnf_omega
-        rw [k1a_pull8] at hm4
-        refine wp_store_array (by decide) hptr_ar har_len hm4 fun mAr hmAr => ?_
-        rw [← k1a_pull8] at hmAr
-        kac_let_simp
-        let st4 : KittenState :=
-          { st3 with
-            arena := st3.arena.set
-              (st3.alen.toNat + (st3.hdrTail[3]?.getD 0#32).toNat) r0_val
-            hdrTail := st3.hdrTail.set 3 ((st3.hdrTail[3]?.getD 0#32) + 1#32) }
-        have heq_k : st4 = k1AnaLit E skip_v st l := by
-          dsimp only [st4]; rw [hk_st3]; dsimp only
-          rw [k1a_ite_t ⟨by rwa [← hr0_def], hal_lt⟩, hr0_def]
-        have hm4' : K1AnaMem E kPtr (k1AnaMemState ks0 st4) R mAr := by
-          dsimp only [st4]; exact hmAr
-        have hht4 : st4.hdrTail[3]?.getD 0#32 = nant + 1#32 := by
-          dsimp only [st4]
-          have hlen : 3 < st3.hdrTail.length := by rw [hst3_ht, hsh_st.hdrTail_len]; wnf_omega
-          rw [List.getElem?_set_self hlen, Option.getD_some, hst3_ht, ← hnant]
-        change Jant (nant + 1#32, ()) mAr
-        rw [← hht4]
-        exact hJant st4 mAr ⟨heq_k, hm4'⟩
-      · try simp only [Arg.val_var] at hal_ge_c
-        kac_cond hal_ge_c
-        have hal_ge : ¬ st3.alen.toNat + (st3.hdrTail[3]?.getD 0#32).toNat < E.acap := by
-          have hc : ¬ (st.alen + nant).toNat < st.acap.toNat := by assumption
-          rwa [hal_na32, hac_32, hnant, ← hst3_al, ← hst3_ht] at hc
-        have heq_k : st3 = k1AnaLit E skip_v st l := by
-          rw [hk_st3]; dsimp only; rw [k1a_ite_f (fun h => hal_ge h.2)]
-        change Jant (nant, ()) m4
-        rw [hnant, ← hst3_ht]
-        exact hJant st3 m4 ⟨heq_k, hm4⟩
-    · try simp only [Arg.val_var, Arg.val_imm] at hr0_eqf
-      kac_cond hr0_eqf
-      have hr0_eqf' : r0_val = 0xFFFFFFFF#32 := by
-        revert hr0_eqf
-        dsimp only [r0_val, liftCmp, CmpOp.evalBits]
-        simp only [decide_eq_false_iff_not, Decidable.not_not]
-        exact fun h => h
-      have heq_k : st3 = k1AnaLit E skip_v st l := by
-        rw [hk_st3]; dsimp only; rw [k1a_ite_f (fun h => h.1 (by rwa [← hr0_def]))]
-      change Jant (nant, ()) m4
-      rw [hnant, ← hst3_ht]
-      exact hJant st3 m4 ⟨heq_k, hm4⟩
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      let r0_val := (k1AnaMemState ks0 st3).rsn[vLit.toNat]'hv_rsn_len
+      have hr0_def : r0_val = st3.rsn[(l >>> 1).toNat]?.getD 0#32 := by
+        dsimp only [r0_val, k1AnaMemState]
+        have hv_l : (l >>> 1).toNat < st3.rsn.length := by rw [← hvLit]; exact hv_rsn_len
+        simp only [hvLit, List.getElem?_eq_getElem hv_l, Option.getD_some]
+      refine wp_join_state (ts := [i32]) (α := KittenState)
+        (fun s => (s.hdrTail[3]?.getD 0#32, ()))
+        (fun s m5 => s = k1AnaLit E skip_v st l ∧
+          K1AnaMem E kPtr (k1AnaMemState ks0 s) R m5) ?_ ?_
+      · rintro Jant _ m5 ⟨rfl, hm5⟩
+        rw [Blocks.get_here]
+        have hfin_na : st2.nana = (k1AnaLit E skip_v st l).nana := by
+          rw [hk_st3]
+          by_cases ha : st3.rsn[(l >>> 1).toNat]?.getD 0#32 ≠ 0xFFFFFFFF#32 ∧
+              st3.alen.toNat + (st3.hdrTail[3]?.getD 0#32).toNat < E.acap
+          · rw [k1a_ite_t ha]; exact hst3_na.symm
+          · rw [k1a_ite_f ha]; exact hst3_na.symm
+        have hfin_nk : st3.nkl = (k1AnaLit E skip_v st l).nkl := by
+          rw [hk_st3]
+          by_cases ha : st3.rsn[(l >>> 1).toNat]?.getD 0#32 ≠ 0xFFFFFFFF#32 ∧
+              st3.alen.toNat + (st3.hdrTail[3]?.getD 0#32).toNat < E.acap
+          · rw [k1a_ite_t ha]
+          · rw [k1a_ite_f ha]
+        rw [hp_na, hp_nk, hfin_na, hfin_nk]
+        exact hJf _ _ ⟨rfl, hm5⟩
+      · intro Jant hJant
+        have hm4_mem : K1AnaMem E kPtr (k1AnaMemState ks0 st3) R m4 := hm4
+        have hJant_hold : Unit → _ := fun () => hJant
+        clear hJant
+        sym =>
+          fsteps_nogrp
+          · ftactic =>
+              rename_i _ pk_ar hpk_ar _ hmAr
+              have hr0_ne' : r0_val ≠ 0xFFFFFFFF#32 := by assumption
+              have hal_lt : st3.alen.toNat + (st3.hdrTail[3]?.getD 0#32).toNat < E.acap := by
+                have hc : st.alen.toNat + nant.toNat < st.acap.toNat := by
+                  first | assumption | (rw [← hal_na32]; assumption)
+                rwa [hac_32, hnant, ← hst3_al, ← hst3_ht] at hc
+              rw [hpk_ar] at hmAr
+              let st4 : KittenState :=
+                { st3 with
+                  arena := st3.arena.set
+                    (st3.alen.toNat + (st3.hdrTail[3]?.getD 0#32).toNat) r0_val
+                  hdrTail := st3.hdrTail.set 3 ((st3.hdrTail[3]?.getD 0#32) + 1#32) }
+              have heq_k : st4 = k1AnaLit E skip_v st l := by
+                dsimp only [st4]; rw [hk_st3]; dsimp only
+                rw [k1a_ite_t ⟨by rwa [← hr0_def], hal_lt⟩, hr0_def]
+              have hidx_eq : st.alen.toNat + nant.toNat =
+                  st3.alen.toNat + (st3.hdrTail[3]?.getD 0#32).toNat := by
+                rw [hnant, hst3_al, hst3_ht]
+              try rw [hal_na32] at hmAr
+              rw [hidx_eq] at hmAr
+              have hht4 : st4.hdrTail[3]?.getD 0#32 = nant + 1#32 := by
+                dsimp only [st4]
+                have hlen : 3 < st3.hdrTail.length := by
+                  rw [hst3_ht, hsh_st.hdrTail_len]; wnf_omega
+                rw [List.getElem?_set_self hlen, Option.getD_some, hst3_ht, ← hnant]
+              change Jant (nant + 1#32, ()) _
+              rw [← hht4]
+              refine hJant_hold () st4 _ ⟨heq_k, ?_⟩
+              dsimp only [st4, r0_val, K1AnaMem, k1AnaMemState] at hmAr ⊢
+              exact hmAr
+          · ftactic =>
+              have hal_ge : ¬ st3.alen.toNat + (st3.hdrTail[3]?.getD 0#32).toNat < E.acap := by
+                have hc : ¬ st.alen.toNat + nant.toNat < st.acap.toNat := by
+                  first | assumption | (rw [← hal_na32]; assumption)
+                rwa [hac_32, hnant, ← hst3_al, ← hst3_ht] at hc
+              have heq_k : st3 = k1AnaLit E skip_v st l := by
+                rw [hk_st3]; dsimp only; rw [k1a_ite_f (fun h => hal_ge h.2)]
+              rw [hnant, ← hst3_ht]
+              exact hJant_hold () st3 m4 ⟨heq_k, hm4_mem⟩
+          · ftactic =>
+              have hr0_eqf' : r0_val = 0xFFFFFFFF#32 := by assumption
+              have heq_k : st3 = k1AnaLit E skip_v st l := by
+                rw [hk_st3]; dsimp only; rw [k1a_ite_f (fun h => h.1 (by rwa [← hr0_def]))]
+              rw [hnant, ← hst3_ht]
+              exact hJant_hold () st3 m4 ⟨heq_k, hm4_mem⟩
 
 public theorem k1_ana_mark_vlvl0 {Γ : Env} {Q : Post []} {X : XPost}
     {E : KittenSub} {kPtr : BitVec 64} {ks0 st : KittenState}

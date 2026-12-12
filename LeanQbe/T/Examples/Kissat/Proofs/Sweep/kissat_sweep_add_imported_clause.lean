@@ -27,13 +27,14 @@ Proves `kissat_sweep_add_imported_clause_wp` against `sweepAddImportedSpec`:
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Sweep
 
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.FC
+open LeanQbe.T.FC LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Src.Sweep
@@ -41,6 +42,76 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Kitten
 open LeanQbe.T.Examples.Kissat.Spec.Sweep
 open LeanQbe.T.Examples.Kissat.Proofs.Kitten
+
+private c0_subexpr_slice! addImpHeadSlice from kissat_sweep_add_imported_clause_body at [] cut
+  [kScr at [to_call "kitten_max_vars", callSkip, to_jnz, jnzF]]
+
+private c0_subexpr_slice! addImpScrSlice from kissat_sweep_add_imported_clause_body at
+  [to_call "kitten_max_vars", callSkip, to_jnz, jnzF] cut
+  [kCap at [to_load, loadSkip]]
+
+private c0_subexpr_slice! addImpCapSlice from kissat_sweep_add_imported_clause_body at
+  [to_call "kitten_max_vars", callSkip, to_jnz, jnzF, to_load, loadSkip] cut
+  [kSetup at [to_group, body 0, to_group, body 0]]
+
+private c0_subexpr_slice! addImpSetupSlice from kissat_sweep_add_imported_clause_body at
+  [to_call "kitten_max_vars", callSkip, to_jnz, jnzF, to_load, loadSkip,
+   to_group, body 0, to_group, body 0] cut
+  [kLoop at [to_group]]
+
+private c0_subexpr_slice! addImpLoopSlice from kissat_sweep_add_imported_clause_body at
+  [to_call "kitten_max_vars", callSkip, to_jnz, jnzF, to_load, loadSkip,
+   to_group, body 0, to_group, body 0, to_group] cut
+  [kIter at [to_group, body 0, to_jnz, jnzT],
+   kTail at [to_group, body 0, to_jnz, jnzF]]
+
+private c0_subexpr! addImpIterSub from kissat_sweep_add_imported_clause_body at
+  [to_call "kitten_max_vars", callSkip, to_jnz, jnzF, to_load, loadSkip,
+   to_group, body 0, to_group, body 0, to_group, to_group, body 0, to_jnz, jnzT]
+
+private c0_subexpr! addImpTailSub from kissat_sweep_add_imported_clause_body at
+  [to_call "kitten_max_vars", callSkip, to_jnz, jnzF, to_load, loadSkip,
+   to_group, body 0, to_group, body 0, to_group, to_group, body 0, to_jnz, jnzF]
+
+private noncomputable def addImpTailAst (hp lits_ptr : Val i64) (sz : Val i32)
+    (pGu : Val i64) (n_imp : Val i32) : Expr Val Cont [.bool] :=
+  addImpTailSub hp lits_ptr sz pGu n_imp
+
+private noncomputable def addImpIterAst (lits_ptr pImp pExt pCone : Val i64)
+    (Js : Tup Cont [[i32, i32]]) (n_imp xi : Val i32) : Expr Val Cont [.bool] :=
+  addImpIterSub lits_ptr pImp pExt pCone Js n_imp xi
+
+private noncomputable def addImpLoopAst (hp lits_ptr : Val i64) (sz : Val i32)
+    (pGu pImp pExt pCone : Val i64) (n0 : Val i32) : Expr Val Cont [.bool] :=
+  addImpLoopSlice sz n0
+    (fun Js n_imp xi => addImpIterAst lits_ptr pImp pExt pCone Js n_imp xi)
+    (fun n_imp => addImpTailAst hp lits_ptr sz pGu n_imp)
+
+private noncomputable def addImpSetupAst (hp lits_ptr : Val i64) (sz mv_cap : Val i32)
+    (pScr : Val i64) : Expr Val Cont [.bool] :=
+  addImpSetupSlice hp mv_cap pScr fun pGu pImp pExt pCone n0 =>
+    addImpLoopAst hp lits_ptr sz pGu pImp pExt pCone n0
+
+private noncomputable def addImpCapAst (hp lits_ptr : Val i64) (sz mv_cap : Val i32)
+    (pScr : Val i64) : Expr Val Cont [.bool] :=
+  addImpCapSlice sz mv_cap pScr (addImpSetupAst hp lits_ptr sz mv_cap pScr)
+
+private noncomputable def addImpScrAst (hp lits_ptr : Val i64) (sz mv_cap : Val i32) :
+    Expr Val Cont [.bool] :=
+  addImpScrSlice hp fun pScr => addImpCapAst hp lits_ptr sz mv_cap pScr
+
+private noncomputable def addImpTopAst (hp lits_ptr : Val i64) (sz : Val i32) :
+    Expr Val Cont [.bool] :=
+  addImpHeadSlice hp fun mv_cap => addImpScrAst hp lits_ptr sz mv_cap
+
+set_option maxRecDepth 8192 in
+private theorem addImpTopAst_eq (hp lits_ptr : Val i64) (sz : Val i32) :
+    kissat_sweep_add_imported_clause_body Val Cont (hp, lits_ptr, sz, ()) =
+      addImpTopAst hp lits_ptr sz :=
+  rfl
+
+attribute [irreducible] addImpTailAst addImpIterAst addImpLoopAst addImpSetupAst
+  addImpCapAst addImpScrAst addImpTopAst
 
 /-! ## 1. Pure Arithmetic, `countP`, & `ConeModelSet` Helpers -/
 
@@ -71,25 +142,23 @@ private theorem addImp_shr1_toNat (x : BitVec 32) :
 
 private theorem addImp_pack_lit_toNat {ki lin : BitVec 32} (hki : ki.toNat < 2 ^ 30) :
     ((ki <<< (1 : Nat)) ||| (lin &&& 1#32)).toNat = 2 * ki.toNat + lin.toNat % 2 := by
-  have hbit : (lin &&& 1#32) = 0#32 ∨ (lin &&& 1#32) = 1#32 := by grind
-  have hmod : (lin &&& 1#32).toNat = lin.toNat % 2 := by grind
-  rcases hbit with hb | hb
-  · rw [hb] at hmod ⊢; grind
-  · rw [hb] at hmod ⊢
-    have h1 : (ki <<< (1 : Nat) ||| 1#32).toNat = (ki <<< (1 : Nat)).toNat + 1 := by
-      rw [BitVec.toNat_or, BitVec.toNat_shiftLeft]
-      have h2 : (ki.toNat <<< 1) % 2 ^ 32 = 2 * ki.toNat := by
-        rw [Nat.shiftLeft_eq, Nat.pow_one]; omega
-      rw [h2]; change (2 * ki.toNat ||| 1) = 2 * ki.toNat + 1
-      apply Nat.eq_of_testBit_eq; intro k
-      rw [Nat.testBit_or]
-      cases k with
-      | zero => simp
-      | succ k =>
-        have hd : (2 * ki.toNat + 1) / 2 = ki.toNat := by omega
-        have hd2 : (2 * ki.toNat) / 2 = ki.toNat := by omega
-        simp [Nat.testBit_succ, hd, hd2]
-    rw [h1, ← hmod]; grind
+  have hsh : (ki <<< (1 : Nat)).toNat = 2 * ki.toNat := by
+    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
+  have hand : (lin &&& 1#32).toNat = lin.toNat % 2 :=
+    LeanQbe.T.bv_toNat_and_two_pow_sub_one (k := 1) lin
+  rw [BitVec.toNat_or, hsh, hand]
+  apply Nat.eq_of_testBit_eq; intro k
+  rw [Nat.testBit_or]
+  cases k with
+  | zero =>
+    rcases Nat.mod_two_eq_zero_or_one lin.toNat with h0 | h1
+    · simp [Nat.testBit_zero, h0]
+    · simp [Nat.testBit_zero, h1]
+  | succ k =>
+    have h1 : (lin.toNat % 2) / 2 = 0 := by omega
+    have h2 : (2 * ki.toNat + lin.toNat % 2) / 2 = ki.toNat := by omega
+    have h3 : (2 * ki.toNat) / 2 = ki.toNat := by omega
+    simp [Nat.testBit_succ, h1, h2, h3]
 
 private theorem addImp_countP_set_fresh {xs : List (BitVec 32)} {nv ci : Nat} {v : BitVec 32}
     (hci : ci < nv) (hxs_len : nv ≤ xs.length)
@@ -203,6 +272,20 @@ private theorem addImp_litsBounded_mono {M1 M2 : Nat} {ks : KittenState}
 
 /-! ## 2. Scratch-Buffer Split / Join Helpers -/
 
+private theorem addImp_ptr_eqs {L : KittenLayout} (hL : L.Valid) (pScr : BitVec 64) :
+    pScr + BitVec.ofNat 64 (4 * (1280 + L.maxV)) =
+      (pScr + BitVec.ofNat 64 (4 * 1280)) + BitVec.setWidth 64 L.mv32 * 4#64 ∧
+    pScr + BitVec.ofNat 64 (4 * (1280 + L.maxV + L.maxV)) = L.kPtr pScr := by
+  have hmv := kittenLayout_mv32_toNat hL
+  have hbd := hL.2.1
+  refine ⟨?_, ?_⟩
+  · rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_ofNat, BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_mul,
+      Common.bv32_setWidth64_toNat, hmv, BitVec.toNat_ofNat]
+    omega
+  · unfold KittenLayout.kPtr KittenLayout.k6Base; congr 1; apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat]; omega
+
 private theorem addImp_scr_split {h : FullHdr} {L : KittenLayout} {scr : List (BitVec 32)}
     (hL : L.Valid) (hL_scr : L.scrLen = h.scratch_cap.toNat)
     (hscr_len : scr.length = h.scratch_cap.toNat) :
@@ -245,12 +328,7 @@ private theorem addImp_scr_split {h : FullHdr} {L : KittenLayout} {scr : List (B
       rw [List.drop_drop]; unfold KittenLayout.k6Base; congr 1; omega
     rw [h5] at h4; rw [h3, h4] at h2; rw [h2] at h1
     simpa only [List.append_assoc, scr_pre, k_imp, k_ext, k_slab] using h1
-  have hmv_nat := kittenLayout_mv32_toNat hL
-  have hpExt_eq : h.scratch_buf + BitVec.ofNat 64 (4 * (1280 + L.maxV)) = pExt := by
-    dsimp only [pExt, pImp]; have := hL.2.1; grind
-  have hpK_eq : h.scratch_buf + BitVec.ofNat 64 (4 * (1280 + L.maxV + L.maxV)) =
-      L.kPtr h.scratch_buf := by
-    unfold KittenLayout.kPtr KittenLayout.k6Base; congr 1; grind
+  obtain ⟨hpExt_eq, hpK_eq⟩ := addImp_ptr_eqs hL h.scratch_buf
   have harr : array (t := i32) h.scratch_buf scr =
       (array (t := i32) h.scratch_buf scr_pre ⋆ array (t := i32) pImp k_imp ⋆
        array (t := i32) pExt k_ext ⋆ array (t := i32) (L.kPtr h.scratch_buf) k_slab) := by
@@ -314,12 +392,7 @@ private theorem addImp_scr_join {h : FullHdr} {L : KittenLayout}
     · rw [List.getElem?_take_of_lt hi, List.getElem?_drop, hext_at i hi]
     · rw [List.getElem?_eq_none (by simp [List.length_take]; omega),
         List.getElem?_eq_none (by omega)]
-  have hmv_nat := kittenLayout_mv32_toNat hL
-  have hpExt_eq : h.scratch_buf + BitVec.ofNat 64 (4 * (1280 + L.maxV)) = pExt := by
-    dsimp only [pExt, pImp]; have := hL.2.1; grind
-  have hpK_eq : h.scratch_buf + BitVec.ofNat 64 (4 * (1280 + L.maxV + L.maxV)) =
-      L.kPtr h.scratch_buf := by
-    unfold KittenLayout.kPtr KittenLayout.k6Base; congr 1; grind
+  obtain ⟨hpExt_eq, hpK_eq⟩ := addImp_ptr_eqs hL h.scratch_buf
   have harr : array (t := i32) h.scratch_buf scr1 =
       (array (t := i32) h.scratch_buf scr_pre ⋆ array (t := i32) pImp k_imp' ⋆
        array (t := i32) pExt k_ext' ⋆ array (t := i32) (L.kPtr h.scratch_buf) k_slab) := by
@@ -332,6 +405,16 @@ private theorem addImp_scr_join {h : FullHdr} {L : KittenLayout}
       array (t := i32) (h.scratch_buf + BitVec.ofNat 64 (4 * (1280 + L.maxV + L.maxV))) k_slab) = _
     rw [hpExt_eq, hpK_eq]
   exact ⟨hlen1, hks1, hkext1, himp_at, hext_at, harr⟩
+
+private theorem addImp_map_getD_range (xs : List (BitVec 32)) :
+    ∀ n ≤ xs.length, (List.range n).map (fun j => xs[j]?.getD 0#32) = xs.take n
+  | 0, _ => rfl
+  | n + 1, hn => by
+    rw [List.range_succ, List.map_append, addImp_map_getD_range xs n (by omega),
+      List.take_add_one]
+    dsimp only [List.map]
+    rw [List.getElem?_eq_getElem (by omega)]
+    rfl
 
 private theorem addImp_hdr_split {L : KittenLayout} {E : KittenSub} {pK : BitVec 64}
     {k_slab : List (BitVec 32)} {ks : KittenState}
@@ -351,23 +434,11 @@ private theorem addImp_hdr_split {L : KittenLayout} {E : KittenSub} {pK : BitVec
   have h32_le : 32 ≤ k_slab.length := by
     rw [hslab_len]; unfold KittenLayout.slabLen KittenLayout.k6Fixed; omega
   have htake_eq : k_slab.take 32 = kittenHdrWords ks := by
-    symm; rw [hks_eq]
-    apply List.ext_getElem
-    · rw [← hks_eq, hkh_len, List.length_take_of_le h32_le]
-    · intro i hi1 _
-      have hi32 : i < 32 := by rw [← hks_eq, hkh_len] at hi1; exact hi1
-      simp only [kittenHdrWords, KittenState.ofSlabAt]
-      by_cases h25 : i < 25
-      · have hix : i < k_slab.length := by omega
-        rw [List.getElem_take]
-        rcases (show i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 ∨ i = 8 ∨
-          i = 9 ∨ i = 10 ∨ i = 11 ∨ i = 12 ∨ i = 13 ∨ i = 14 ∨ i = 15 ∨ i = 16 ∨ i = 17 ∨
-          i = 18 ∨ i = 19 ∨ i = 20 ∨ i = 21 ∨ i = 22 ∨ i = 23 ∨ i = 24 by omega) with
-          rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-          rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-          simp [List.getElem?_eq_getElem hix]
-      · rw [List.getElem_take, List.getElem_append_right (by simp; omega)]
-        simp [List.getElem_take, List.getElem_drop, show 25 + (i - 25) = i by omega]
+    rw [hks_eq]
+    have h25 := addImp_map_getD_range k_slab 25 (by omega)
+    have hcat : k_slab.take 32 = k_slab.take 25 ++ (k_slab.drop 25).take 7 := by
+      simpa only [show 25 + 7 = 32 from rfl] using (List.take_add (l := k_slab) (i := 25) (j := 7))
+    rw [hcat, ← h25]; rfl
   have harr : array (t := i32) pK k_slab =
       (array (t := i32) pK (kittenHdrWords ks) ⋆
        array (t := i32) (pK + BitVec.ofNat 64 (4 * 32)) (k_slab.drop 32)) := by
@@ -992,6 +1063,279 @@ private theorem addImp_post_loop_spec
      by rw [hn_imp'_eq]; exact htrl',
      hpost.hwmClean, hhwm_ge⟩ hm_fin)
 
+/-! ## 5. Sliced Sub-WPs & Main WP Proof -/
+
+private theorem addImp_head_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
+    {hp : BitVec 64} {h : FullHdr} {R0 R1 R2 : Mem 64 → Prop} {m : Mem 64}
+    {kCap : Val i32 → Expr Val Cont [.bool]}
+    (hMaxV : Γ.Has "kitten_max_vars" kittenMaxVarsSpec)
+    (hm : (Eq (h.At hp) ⋆ R0 ⋆ R1 ⋆ R2) m)
+    (hRetFalse : Q (false, ()) m)
+    (hk : ∀ mv_cap : BitVec 32,
+      mv_cap = (BitVec.ofNat 64 (kittenMaxVars h.scratch_cap.toNat)).setWidth 32 →
+      wp Γ Q X (kCap mv_cap) m) :
+    wp Γ Q X (addImpHeadSlice hp kCap) m := by
+  unfold addImpHeadSlice
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hMaxV
+      dsimp only [kittenMaxVarsSpec]
+      sym =>
+        fsteps_nogrp
+        ftactic => exact hk _ rfl
+
+private theorem addImp_scr_load_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
+    {hp : BitVec 64} {h : FullHdr} (R1 : Mem 64 → Prop) {m : Mem 64}
+    {kCap : Val i64 → Expr Val Cont [.bool]}
+    (hm : (Eq (h.At hp) ⋆ R1) m)
+    (hk : wp Γ Q X (kCap h.scratch_buf) m) :
+    wp Γ Q X (addImpScrSlice hp kCap) m := by
+  unfold addImpScrSlice
+  sym =>
+    fsteps_nogrp
+    ftactic => exact hk
+
+private theorem addImp_cap_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
+    {pScr : BitVec 64} {sz mv_cap : BitVec 32}
+    {khdr : List (BitVec 32)} (R1 : Mem 64 → Prop) {m : Mem 64}
+    {kSetup : Expr Val Cont [.bool]}
+    (hkh_len : khdr.length = 32)
+    (hm : (array (t := i32)
+      (pScr + BitVec.setWidth 64 ((1280 : BitVec 32) + (mv_cap <<< OfNat.ofNat 1)) * 4) khdr ⋆
+      R1) m)
+    (hRetFalse : Q (false, ()) m)
+    (hk : wp Γ Q X kSetup m) :
+    wp Γ Q X (addImpCapSlice sz mv_cap pScr kSetup) m := by
+  unfold addImpCapSlice
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      refine wp_join_state (fun _ : Unit => ()) (fun _ me => me = m) ?_ ?_
+      · intro _ _ me hme; rw [Blocks.get_here]; subst me
+        refine wp_join_state (fun _ : Unit => ()) (fun _ me => me = m)
+          (fun _ _ me hme => by rw [Blocks.get_here]; subst me; exact hk) ?_
+        intro Jc2 hJc2
+        sym =>
+          fsteps_nogrp
+          · ftactic => exact hJc2 () m rfl
+          · ftactic => exact hJc2 () m rfl
+      · intro Jc1 hJc1
+        sym =>
+          fsteps_nogrp
+          · ftactic => exact hJc1 () m rfl
+          · ftactic => exact hJc1 () m rfl
+
+private theorem addImp_setup_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
+    {hp pScr : BitVec 64} {mv_cap : BitVec 32}
+    {h : FullHdr} {gu : List (BitVec 32)} (R1 : Mem 64 → Prop) {m : Mem 64}
+    {kLoop : Val i64 → Val i64 → Val i64 → Val i64 → Val i32 → Expr Val Cont [.bool]}
+    (hgu_len : gu.length = 64)
+    (hm : (Eq (h.At hp) ⋆ array (t := i32) h.glue_used gu ⋆ R1) m)
+    (hk : wp Γ Q X
+      (kLoop h.glue_used (pScr + BitVec.ofNat 64 (4 * 1280))
+        ((pScr + BitVec.ofNat 64 (4 * 1280)) + BitVec.setWidth 64 mv_cap * 4#64)
+        h.work_stk1 (gu[35]'(by omega))) m) :
+    wp Γ Q X (addImpSetupSlice hp mv_cap pScr kLoop) m := by
+  unfold addImpSetupSlice
+  sym =>
+    fsteps_nogrp
+    ftactic => exact hk
+
+private theorem addImp_iter_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
+    {lits_ptr pImp pExt pCone : BitVec 64} {sz n_imp xi : BitVec 32}
+    {h : FullHdr} {L : KittenLayout} {vs : ArrVals} {nv_cone n0 : Nat}
+    {k_ext0 xs k_imp' k_ext' xs' : List (BitVec 32)}
+    (Rro1 : Mem 64 → Prop) {ml : Mem 64} {Js : Cont [i32, i32]}
+    (hL : L.Valid) (hnv_L : nv_cone ≤ L.maxV) (hnv_cv : nv_cone ≤ h.cur_vars.toNat)
+    (hws1_len : vs.work_stk1.length = 2 * h.max_vars.toNat)
+    (hcv_le : h.cur_vars.toNat ≤ h.max_vars.toNat)
+    (hcone_lt : ∀ i < nv_cone, (vs.work_stk1[i]?.getD 0#32).toNat < h.cur_vars.toNat)
+    (hcone_nd : ∀ i < nv_cone, ∀ j < nv_cone, i ≠ j → vs.work_stk1[i]? ≠ vs.work_stk1[j]?)
+    (hsz_le : sz.toNat ≤ xs.length)
+    (hxs_b : ∀ i < sz.toNat, (xs[i]?.getD 0#32).toNat < 2 * nv_cone)
+    (hpCone : pCone = h.work_stk1)
+    (hli : AddImpInv h L vs nv_cone n0 k_ext0 xs sz xi n_imp k_imp' k_ext' xs')
+    (hxi_lt : xi.toNat < sz.toNat)
+    (hml : (array (t := i32) pImp k_imp' ⋆ array (t := i32) pExt k_ext' ⋆
+      array (t := i32) lits_ptr xs' ⋆ (array (t := i32) h.work_stk1 vs.work_stk1 ⋆ Rro1)) ml)
+    (hStep : ∀ n_imp1 k_imp1 k_ext1 xs1 m1,
+      AddImpInv h L vs nv_cone n0 k_ext0 xs sz (xi + 1) n_imp1 k_imp1 k_ext1 xs1 →
+      (array (t := i32) pImp k_imp1 ⋆ array (t := i32) pExt k_ext1 ⋆
+        array (t := i32) lits_ptr xs1 ⋆ (array (t := i32) h.work_stk1 vs.work_stk1 ⋆ Rro1)) m1 →
+      Js (n_imp1, xi + 1, ()) m1) :
+    wp Γ Q X (addImpIterAst lits_ptr pImp pExt pCone (Js, ()) n_imp xi) ml := by
+  unfold addImpIterAst; dsimp only [addImpIterSub]
+  subst hpCone
+  have hxi_inb : xi.toNat < xs'.length := by rw [hli.xs'_len]; omega
+  have hxi_inb64 := addImp_zext64_lt hxi_inb
+  let lin := xs'[xi.toNat]'hxi_inb
+  have hlin_eq : xs[xi.toNat]?.getD 0#32 = lin := by
+    have h1 := hli.xs'_suf xi.toNat (Nat.le_refl _) hxi_lt
+    rw [List.getElem?_eq_getElem hxi_inb] at h1; rw [← h1]; rfl
+  have hci_nv : (lin >>> (1 : Nat)).toNat < nv_cone := by
+    have := hxs_b xi.toNat hxi_lt; rw [hlin_eq] at this; rw [addImp_shr1_toNat]; omega
+  let ci32 := lin >>> (1#32 : BitVec 32)
+  have hci_inb : (lin >>> (1 : Nat)).toNat < k_imp'.length := by rw [hli.kimp_len]; omega
+  have hci_inb64 := addImp_zext64_lt (x := ci32) hci_inb
+  have hci_ws : ci32.toNat < vs.work_stk1.length := by
+    have h1 : ci32.toNat = (lin >>> (1 : Nat)).toNat := rfl
+    rw [hws1_len, h1]; omega
+  have hci_ws64 := addImp_zext64_lt hci_ws
+  dsimp only [ci32, lin] at hci_inb64 hci_ws64
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      refine wp_join_state
+        (fun x : BitVec 32 × BitVec 32 × List (BitVec 32) × List (BitVec 32) =>
+          (x.1, x.2.1, ()))
+        (fun (n_imp1, ki, k_imp1, k_ext1) m1 =>
+          AddImpInv h L vs nv_cone n0 k_ext0 xs sz (xi + 1) n_imp1 k_imp1 k_ext1
+            (xs'.set xi.toNat ((ki <<< (1 : Nat)) ||| (lin &&& 1#32))) ∧
+          (array (t := i32) pImp k_imp1 ⋆ array (t := i32) pExt k_ext1 ⋆
+            array (t := i32) lits_ptr xs' ⋆
+            (array (t := i32) h.work_stk1 vs.work_stk1 ⋆ Rro1)) m1) ?_ ?_
+      · rintro _ ⟨n_imp1, ki, k_imp1, k_ext1⟩ m1 ⟨hli1, hm1'⟩
+        rw [Blocks.get_here]
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            rename_i _ xs'' hxs'' _ hm2'
+            rw [hxs''] at hm2'
+            exact hStep n_imp1 k_imp1 k_ext1 _ _ hli1
+              (sep_cast hm2' (by dsimp only [lin]; simp only [sep_assoc]))
+      · intro Jk hJk
+        sym =>
+          fsteps_nogrp
+          · ftactic =>
+              rename_i _ k_imp1 hk1 _ _
+              have hki_ff : k_imp'[(lin >>> (1 : Nat)).toNat]'hci_inb = 0xFFFFFFFF#32 := by
+                assumption
+              obtain ⟨hn_lt_L, hli_alloc⟩ := addImp_inv_step_alloc hL hnv_L hnv_cv hws1_len
+                hcv_le hcone_lt hcone_nd hsz_le hxs_b hli hxi_lt hxi_inb hci_inb hki_ff
+              have hn_inb : n_imp.toNat < k_ext'.length := by rw [hli.kext_len]; exact hn_lt_L
+              have hn_inb64 := addImp_zext64_lt hn_inb
+              sym =>
+                fsteps_nogrp
+                ftactic =>
+                  rename_i _ k_ext1 hk2 _ hm_al
+                  have hki1_eq : k_imp1 =
+                      k_imp'.set (xs'[xi.toNat] >>> (1 : Nat)).toNat n_imp := by
+                    rw [hk1, addImp_shr1_toNat]
+                  have hke1_eq : k_ext1 =
+                      k_ext'.set n_imp.toNat
+                        (vs.work_stk1[(xs'[xi.toNat] >>> (1 : Nat)).toNat]'hci_ws) := by
+                    rw [hk2]; congr 1
+                  rw [hki1_eq, hke1_eq] at hm_al
+                  exact hJk (n_imp + 1, n_imp, _, _) _
+                    ⟨hli_alloc, sep_cast hm_al (by simp only [sep_assoc])⟩
+          · ftactic =>
+              have hki_ne : k_imp'[(lin >>> (1 : Nat)).toNat]'hci_inb ≠ 0xFFFFFFFF#32 := by
+                assumption
+              exact hJk (n_imp, k_imp'[(lin >>> (1 : Nat)).toNat]'hci_inb, k_imp', k_ext') ml
+                ⟨addImp_inv_step_reuse hL hnv_L hxs_b hli hxi_lt hxi_inb hci_inb hki_ne, hml⟩
+
+private theorem addImp_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
+    {lits_ptr pImp pExt : BitVec 64} {sz n0_bv : BitVec 32}
+    {h : FullHdr} {L : KittenLayout} {vs : ArrVals} {nv_cone : Nat}
+    {k_imp0 k_ext0 xs : List (BitVec 32)}
+    (Rro1 : Mem 64 → Prop) {m : Mem 64}
+    {kTail : Val i32 → Expr Val Cont [.bool]}
+    (hL : L.Valid) (hnv_L : nv_cone ≤ L.maxV) (hnv_cv : nv_cone ≤ h.cur_vars.toNat)
+    (hws1_len : vs.work_stk1.length = 2 * h.max_vars.toNat)
+    (hcv_le : h.cur_vars.toNat ≤ h.max_vars.toNat)
+    (hcone_lt : ∀ i < nv_cone, (vs.work_stk1[i]?.getD 0#32).toNat < h.cur_vars.toNat)
+    (hcone_nd : ∀ i < nv_cone, ∀ j < nv_cone, i ≠ j → vs.work_stk1[i]? ≠ vs.work_stk1[j]?)
+    (hsz_le : sz.toNat ≤ xs.length)
+    (hxs_b : ∀ i < sz.toNat, (xs[i]?.getD 0#32).toNat < 2 * nv_cone)
+    (hinit : AddImpInv h L vs nv_cone n0_bv.toNat k_ext0 xs sz 0#32 n0_bv k_imp0 k_ext0 xs)
+    (hm0 : (array (t := i32) pImp k_imp0 ⋆ array (t := i32) pExt k_ext0 ⋆
+      array (t := i32) lits_ptr xs ⋆ (array (t := i32) h.work_stk1 vs.work_stk1 ⋆ Rro1)) m)
+    (hDone : ∀ (n_imp xi : BitVec 32) k_imp' k_ext' xs' ml,
+      AddImpInv h L vs nv_cone n0_bv.toNat k_ext0 xs sz xi n_imp k_imp' k_ext' xs' →
+      xi.toNat = sz.toNat →
+      (array (t := i32) pImp k_imp' ⋆ array (t := i32) pExt k_ext' ⋆
+        array (t := i32) lits_ptr xs' ⋆ (array (t := i32) h.work_stk1 vs.work_stk1 ⋆ Rro1)) ml →
+      wp Γ Q X (kTail n_imp) ml) :
+    wp Γ Q X
+      (addImpLoopSlice sz n0_bv
+        (fun Js n_imp xi => addImpIterAst lits_ptr pImp pExt h.work_stk1 Js n_imp xi) kTail) m := by
+  dsimp only [addImpLoopSlice]
+  let Rro := array (t := i32) h.work_stk1 vs.work_stk1 ⋆ Rro1
+  refine wp_loop_inv (ts := [i32, i32])
+    (fun (n_imp, xi, ()) ml =>
+      ∃ k_imp' k_ext' xs',
+        AddImpInv h L vs nv_cone n0_bv.toNat k_ext0 xs sz xi n_imp k_imp' k_ext' xs' ∧
+        (array (t := i32) pImp k_imp' ⋆ array (t := i32) pExt k_ext' ⋆
+          array (t := i32) lits_ptr xs' ⋆ Rro) ml)
+    (fun (_, xi, ()) _ => sz.toNat - xi.toNat) ?_ ?_
+  · intro _ hJ
+    sym =>
+      fsteps_nogrp
+      ftactic => exact ⟨k_imp0, k_ext0, xs, hinit, hm0⟩
+  · rintro Js ⟨n_imp, xi, ⟨⟩⟩ ml ⟨k_imp', k_ext', xs', hli, hml⟩ hJ
+    rw [Blocks.get_here]
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have hxi_lt : xi.toNat < sz.toNat := by assumption
+          have hxi1 : (xi + 1).toNat = xi.toNat + 1 :=
+            addImp_add_toNat (by have := sz.isLt; change xi.toNat + 1 < 2 ^ 32; omega)
+          exact addImp_iter_wp Rro1 hL hnv_L hnv_cv hws1_len hcv_le hcone_lt hcone_nd hsz_le
+            hxs_b rfl hli hxi_lt hml fun n_imp1 k_imp1 k_ext1 xs1 m1 hli1 hm1 =>
+              hJ (n_imp1, xi + 1, ()) m1 (by dsimp only; rw [hxi1]; omega)
+                ⟨k_imp1, k_ext1, xs1, hli1, hm1⟩
+      · ftactic =>
+          have hxi_ge : ¬(xi.toNat < sz.toNat) := by assumption
+          have hxi_eq : xi.toNat = sz.toNat := by have := hli.xi_le; omega
+          exact hDone n_imp xi k_imp' k_ext' xs' ml hli hxi_eq hml
+
+private theorem addImp_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
+    {hp lits_ptr pGu : BitVec 64} {sz n_imp : BitVec 32}
+    {gu : List (BitVec 32)} (R1 : Mem 64 → Prop) {ml : Mem 64}
+    (hAddCl : Γ.Has "kitten_add_clause" sweepKittenAddClauseSpec)
+    (hgu_len : gu.length = 64)
+    (hml : (array (t := i32) pGu gu ⋆ R1) ml)
+    (hCall : ∀ gu1 m_gu (Qret : Post [.bool]),
+      gu1 = gu.set 35 n_imp →
+      (array (t := i32) pGu gu1 ⋆ R1) m_gu →
+      (∀ ok m', Q (ok, ()) m' → Qret (ok, ()) m') →
+      sweepKittenAddClauseSpec (hp, lits_ptr, sz, ()) m_gu Qret X) :
+    wp Γ Q X (addImpTailAst hp lits_ptr sz pGu n_imp) ml := by
+  unfold addImpTailAst; dsimp only [addImpTailSub]
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      rename_i m_gu gu1 hgu1 _ hm_gu
+      apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hAddCl
+      exact hCall gu1 m_gu _ hgu1 hm_gu (fun _ _ h => h)
+
+private theorem addImp_perm_scr (A B C D E1 F G H1 : Mem 64 → Prop) :
+    (A ⋆ B ⋆ C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1) = (A ⋆ (B ⋆ C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1)) := by
+  ac_rfl
+
+private theorem addImp_perm_cap (A B C D E1 F G H1 : Mem 64 → Prop) :
+    (A ⋆ B ⋆ C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1) = (B ⋆ (A ⋆ C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1)) := by
+  ac_rfl
+
+private theorem addImp_perm_setup (A B C D E1 F G H1 : Mem 64 → Prop) :
+    (A ⋆ B ⋆ C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1) = (A ⋆ C ⋆ (B ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1)) := by
+  ac_rfl
+
+private theorem addImp_perm_loop_in (A B C D E1 F G H1 : Mem 64 → Prop) :
+    (A ⋆ B ⋆ C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1) = (E1 ⋆ F ⋆ G ⋆ (D ⋆ (A ⋆ C ⋆ B ⋆ H1))) := by
+  ac_rfl
+
+private theorem addImp_perm_tail_in (I E1 Xs W H G KH SP : Mem 64 → Prop) :
+    (I ⋆ E1 ⋆ Xs ⋆ (W ⋆ (H ⋆ G ⋆ KH ⋆ SP))) =
+      (G ⋆ (I ⋆ (E1 ⋆ (Xs ⋆ (W ⋆ (H ⋆ (KH ⋆ SP))))))) := by
+  ac_rfl
+
+private theorem addImp_perm_tail_out (G I E1 Xs W H KH SP1 SP2 R : Mem 64 → Prop) :
+    (G ⋆ (I ⋆ (E1 ⋆ (Xs ⋆ (W ⋆ (H ⋆ (KH ⋆ (SP1 ⋆ SP2 ⋆ R)))))))) =
+      (I ⋆ (E1 ⋆ (Xs ⋆ (W ⋆ (H ⋆ (G ⋆ (KH ⋆ (SP1 ⋆ (SP2 ⋆ R))))))))) := by
+  ac_rfl
+
 /-- FrameCalc WP soundness proof for `kissat_sweep_add_imported_clause`. -/
 public theorem kissat_sweep_add_imported_clause_wp (Γ : Env)
     (hMaxV : Γ.Has "kitten_max_vars" kittenMaxVarsSpec)
@@ -1001,10 +1345,9 @@ public theorem kissat_sweep_add_imported_clause_wp (Γ : Env)
   rintro ⟨hp, lits_ptr, sz, ⟨⟩⟩ m Q X
     ⟨h, F_cur, vs, nv_cone, xs, R, hk, hlen, hnv_L, hnv_cv, hcone_lt, hcone_nd, hcnt0, hsurj0,
       hks_nv, hkimp0, hkext_lt0, hkext_nd0, hinv0, hsync0, hlvl0, hna0, hbdd0, htrl0, hhwm0,
-      hn_hwm0, hsz_le, hxs_61, hsz_28, hxs_b, hent0, hm, hQ⟩
+      hn_hwm0, hsz_le, _hxs_61, hsz_28, hxs_b, hent0, hm, hQ⟩
   let L := kittenLayoutOfCap h.scratch_cap.toNat
   let ks := kittenStateOfScratch L vs.scratch_buf
-  let E := kittenSubOf L ks.max_v.toNat
   have hws1_len : vs.work_stk1.length = 2 * h.max_vars.toNat := hlen .work_stk1 (by decide)
   have hgu_len : vs.glue_used.length = 64 := hlen .glue_used (by decide)
   have hscr_len : vs.scratch_buf.length = h.scratch_cap.toNat := hlen .scratch_buf (by decide)
@@ -1013,215 +1356,52 @@ public theorem kissat_sweep_add_imported_clause_wp (Γ : Env)
   have hL_scr : L.scrLen = h.scratch_cap.toNat := kittenLayoutOfCap_scrLen hk.2
   have hmv_eq : (BitVec.ofNat 64 (kittenMaxVars h.scratch_cap.toNat)).setWidth 32 = L.mv32 :=
     sim_mv32_eq hk.2
-  have hmv_nat : L.mv32.toNat = L.maxV := kittenLayout_mv32_toNat hL
-  have hmv_nz : L.mv32 ≠ 0#32 := fun hz => by
-    have : L.maxV = 0 := by rw [← hmv_nat, hz]; rfl
-    have hge : 512 ≤ L.maxV := hL.1; omega
   have hRetFalse : Q (false, ()) m :=
     hQ false vs.glue_used vs.scratch_buf xs m hgu_len hscr_len rfl
       (fun _ _ _ _ _ => rfl) hcnt0 hsurj0 rfl hkimp0 hkext_lt0 hkext_nd0
       ⟨hinv0, hsync0, hlvl0, hna0, hbdd0, htrl0, hhwm0, hn_hwm0⟩ hm
-  unfold Func.wp kissat_sweep_add_imported_clause_body
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hMaxV
-      dsimp only [kittenMaxVarsSpec]
-      sym =>
-        fsteps_nogrp
-        ftactic =>
-            let scr_pre := vs.scratch_buf.take 1280
-            let k_imp0 := (vs.scratch_buf.drop 1280).take L.maxV
-            let k_ext0 := (vs.scratch_buf.drop (1280 + L.maxV)).take L.maxV
-            let k_slab := vs.scratch_buf.drop L.k6Base
-            let pImp := h.scratch_buf + BitVec.ofNat 64 (4 * 1280)
-            let pExt := pImp + BitVec.setWidth 64 L.mv32 * 4#64
-            obtain ⟨hpre_len, himp_len, hext_len, hslab_len, himp0_get, hext0_get,
-              hkh_len, h1, h13, h14, h23, hhdr_sp, hm1⟩ :=
-              addImp_mem_focus_pre hL hL_scr hscr_len hm
-            clear hm
-            rw [hmv_eq, sim_kPtr_eq L hL h.scratch_buf]
-            sym =>
-              fsteps_nogrp
-              ftactic =>
-                -- Check 1: `if (sz == 1 && (nc >= max_cl || off + 1 > acap)) return false`
-                refine wp_join_state (fun _ : Unit => ()) (fun _ me => me = m) ?_ ?_
-                · intro _ _ me hme; rw [Blocks.get_here]; subst me
-                  -- Check 2: `if (sz > 1 && (nc >= max_cl || off + sz > acap)) return false`
-                  refine wp_join_state (fun _ : Unit => ()) (fun _ me => me = m) ?_ ?_
-                  · intro _ _ me hme; rw [Blocks.get_here]; subst me
-                    let Rro : Mem 64 → Prop := array (t := i32) h.work_stk1 vs.work_stk1 ⋆
-                      Eq (h.At hp) ⋆ array (t := i32) h.glue_used vs.glue_used ⋆
-                      array (t := i32) (L.kPtr h.scratch_buf) (kittenHdrWords ks) ⋆
-                      (array (t := i32) h.scratch_buf scr_pre ⋆
-                        array (t := i32) (L.kPtr h.scratch_buf + BitVec.ofNat 64 (4 * 32))
-                          (k_slab.drop 32) ⋆ R)
-                    sym =>
-                      fsteps_nogrp
-                      ftactic =>
-                        have hhm_loop : (array (t := i32) pImp k_imp0 ⋆
-                            array (t := i32) pExt k_ext0 ⋆
-                            array (t := i32) lits_ptr xs ⋆ Rro) m := by
-                          dsimp only [Rro]
-                          have hp : ∀ A B C D E1 F G H1 : Mem 64 → Prop,
-                              (A ⋆ B ⋆ C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1) =
-                              (E1 ⋆ F ⋆ G ⋆ (D ⋆ A ⋆ C ⋆ B ⋆ H1)) := fun A B C D E1 F G H1 => by
-                            have h1 : (A ⋆ B ⋆ C ⋆ D) ⋆ (E1 ⋆ F ⋆ G) ⋆ H1 =
-                                (E1 ⋆ F ⋆ G) ⋆ ((D ⋆ A ⋆ C ⋆ B) ⋆ H1) := by ac_rfl
-                            calc
-                              (A ⋆ B ⋆ C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1)
-                                = (A ⋆ B ⋆ C ⋆ D) ⋆ (E1 ⋆ F ⋆ G) ⋆ H1 := by simp only [sep_assoc]
-                              _ = (E1 ⋆ F ⋆ G) ⋆ ((D ⋆ A ⋆ C ⋆ B) ⋆ H1) := h1
-                              _ = (E1 ⋆ F ⋆ G ⋆ (D ⋆ A ⋆ C ⋆ B ⋆ H1)) := by simp only [sep_assoc]
-                          exact sep_cast hm1 (hp _ _ _ _ _ _ _ _)
-                        clear hm1
-                        let n0_bv := vs.glue_used[35]'(by omega)
-                        have hn0_eq : n0_bv.toNat =
-                            (vs.glue_used[swpGuImported]?.getD 0#32).toNat := by
-                          unfold swpGuImported n0_bv
-                          rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
-                        refine wp_loop_inv (ts := [i32, i32])
-                          (fun (n_imp, xi, ()) ml =>
-                            ∃ k_imp' k_ext' xs',
-                              AddImpInv h L vs nv_cone n0_bv.toNat k_ext0 xs sz xi n_imp
-                                k_imp' k_ext' xs' ∧
-                              (array (t := i32) pImp k_imp' ⋆ array (t := i32) pExt k_ext' ⋆
-                                array (t := i32) lits_ptr xs' ⋆ Rro) ml)
-                          (fun (_, xi, ()) _ => sz.toNat - xi.toNat) ?_ ?_
-                        · intro _ hJ
-                          sym =>
-                            fsteps_nogrp
-                            ftactic =>
-                              exact ⟨k_imp0, k_ext0, xs,
-                                addImp_inv_init hnv_L himp_len hext_len himp0_get hext0_get hn0_eq
-                                  hcnt0 hsurj0 hkimp0 hkext_lt0 hkext_nd0, hhm_loop⟩
-                        · rintro _ ⟨n_imp, xi, ⟨⟩⟩ ml ⟨k_imp', k_ext', xs', hli, hml⟩ hJ
-                          rw [Blocks.get_here]
-                          sym =>
-                            fsteps_nogrp
-                            · ftactic =>
-                                have hxi_lt : xi.toNat < sz.toNat := by assumption
-                                have hxi_inb : xi.toNat < xs'.length := by
-                                  rw [hli.xs'_len]; omega
-                                have hxi_inb64 := addImp_zext64_lt hxi_inb
-                                let lin := xs'[xi.toNat]'hxi_inb
-                                have hlin_eq : xs[xi.toNat]?.getD 0#32 = lin := by
-                                  have h1 := hli.xs'_suf xi.toNat (Nat.le_refl _) hxi_lt
-                                  rw [List.getElem?_eq_getElem hxi_inb] at h1; rw [← h1]; rfl
-                                have hci_nv : (lin >>> (1 : Nat)).toNat < nv_cone := by
-                                  have := hxs_b xi.toNat hxi_lt; rw [hlin_eq] at this
-                                  rw [addImp_shr1_toNat]; omega
-                                let ci32 := lin >>> (1#32 : BitVec 32)
-                                have hnv_L' : nv_cone ≤ L.maxV := hnv_L
-                                have hci_inb : (lin >>> (1 : Nat)).toNat < k_imp'.length := by
-                                  rw [hli.kimp_len]; omega
-                                have hci_inb_bv : ci32.toNat < k_imp'.length := hci_inb
-                                have hci_inb64 := addImp_zext64_lt hci_inb_bv
-                                have hci_ws : ci32.toNat < vs.work_stk1.length := by
-                                  have h1 : ci32.toNat = (lin >>> (1 : Nat)).toNat := rfl
-                                  have := hcv_le
-                                  rw [hws1_len, h1]; omega
-                                have hci_ws64 := addImp_zext64_lt hci_ws
-                                have hxi1 : (xi + 1).toNat = xi.toNat + 1 :=
-                                  addImp_add_toNat (by
-                                    have : sz.toNat < 2 ^ 32 := sz.isLt
-                                    change xi.toNat + 1 < 2 ^ 32; omega)
-                                dsimp only [Rro, pImp, pExt] at hml
-                                dsimp only [ci32, lin] at hci_inb64 hci_ws64
-                                sym =>
-                                  fsteps_nogrp
-                                  ftactic =>
-                                    refine wp_join_state
-                                      (fun x : BitVec 32 × BitVec 32 × List (BitVec 32) ×
-                                        List (BitVec 32) => (x.1, x.2.1, ()))
-                                      (fun (n_imp1, ki, k_imp1, k_ext1) m1 =>
-                                        AddImpInv h L vs nv_cone n0_bv.toNat k_ext0 xs sz
-                                          (xi + 1) n_imp1 k_imp1 k_ext1
-                                          (xs'.set xi.toNat
-                                            ((ki <<< (1 : Nat)) ||| (lin &&& 1#32))) ∧
-                                        (array (t := i32) pImp k_imp1 ⋆
-                                          array (t := i32) pExt k_ext1 ⋆
-                                          array (t := i32) lits_ptr xs' ⋆ Rro) m1) ?_ ?_
-                                    · rintro _ ⟨n_imp1, ki, k_imp1, k_ext1⟩ m1 ⟨hli1, hm1'⟩
-                                      rw [Blocks.get_here]
-                                      sym =>
-                                        fsteps_nogrp
-                                        · ftactic => rw [hxi1]; omega
-                                        · ftactic =>
-                                            rename_i _ xs'' hxs'' _ hm2'
-                                            rw [hxs''] at hm2'
-                                            exact ⟨k_imp1, k_ext1, _, hli1,
-                                              sep_cast hm2' (by dsimp only [lin]
-                                                                simp only [sep_assoc])⟩
-                                    · intro Jk hJk
-                                      sym =>
-                                        fsteps_nogrp
-                                        · ftactic =>
-                                            rename_i _ k_imp1 hk1 _ _
-                                            have hki_ff :
-                                                k_imp'[(lin >>> (1 : Nat)).toNat]'hci_inb =
-                                                  0xFFFFFFFF#32 := by assumption
-                                            obtain ⟨hn_lt_L, hli_alloc⟩ := addImp_inv_step_alloc hL
-                                              hnv_L hnv_cv hws1_len hcv_le hcone_lt hcone_nd hsz_le
-                                              hxs_b hli hxi_lt hxi_inb hci_inb hki_ff
-                                            have hn_inb : n_imp.toNat < k_ext'.length := by
-                                              rw [hli.kext_len]; exact hn_lt_L
-                                            have hn_inb64 := addImp_zext64_lt hn_inb
-                                            sym =>
-                                              fsteps_nogrp
-                                              ftactic =>
-                                                rename_i _ k_ext1 hk2 _ hm_al
-                                                have hki1_eq : k_imp1 =
-                                                    k_imp'.set (xs'[xi.toNat] >>> (1 : Nat)).toNat
-                                                      n_imp := by
-                                                  rw [hk1, addImp_shr1_toNat]
-                                                have hke1_eq : k_ext1 =
-                                                    k_ext'.set n_imp.toNat
-                                                      (vs.work_stk1[(xs'[xi.toNat] >>>
-                                                        (1 : Nat)).toNat]'hci_ws) := by
-                                                  rw [hk2]; congr 1
-                                                rw [hki1_eq, hke1_eq] at hm_al
-                                                exact hJk (n_imp + 1, n_imp, _, _) _
-                                                  ⟨hli_alloc, sep_cast hm_al
-                                                    (by dsimp only [pImp, pExt, Rro]
-                                                        simp only [sep_assoc])⟩
-                                        · ftactic =>
-                                            have hki_ne :
-                                                k_imp'[(lin >>> (1 : Nat)).toNat]'hci_inb ≠
-                                                  0xFFFFFFFF#32 := by assumption
-                                            exact hJk (n_imp,
-                                              k_imp'[(lin >>> (1 : Nat)).toNat]'hci_inb,
-                                              k_imp', k_ext') ml
-                                              ⟨addImp_inv_step_reuse hL hnv_L hxs_b hli hxi_lt
-                                                hxi_inb hci_inb hki_ne, hml⟩
-                            · ftactic =>
-                                have hxi_ge : ¬(xi.toNat < sz.toNat) := by assumption
-                                have hxi_eq : xi.toNat = sz.toNat := by
-                                  have := hli.xi_le; omega
-                                dsimp only [Rro] at hml
-                                sym =>
-                                  fsteps_nogrp
-                                  ftactic =>
-                                    rename_i m_gu gu1 hgu1 _ hm_gu
-                                    apply wp_call_of_spec; dsimp only [vals, Arg.val]
-                                    apply hAddCl
-                                    exact addImp_post_loop_spec hk hL hL_scr hnv_L hgu_len
-                                      hpre_len hslab_len hext0_get hn0_eq hcnt0 hks_nv hinv0 hsync0
-                                      hlvl0 hna0 hbdd0 htrl0 hhwm0 hn_hwm0 hsz_le hsz_28 hent0 hli
-                                      hxi_eq hgu1 hhdr_sp hm_gu hQ (fun _ _ h => h)
-                  · intro Jc2 hJc2
-                    sym =>
-                      fsteps_nogrp
-                      · ftactic => exact hRetFalse
-                      · ftactic => exact hRetFalse
-                      · ftactic => exact hJc2 () m rfl
-                      · ftactic => exact hJc2 () m rfl
-                · intro Jc1 hJc1
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic => exact hRetFalse
-                    · ftactic => exact hRetFalse
-                    · ftactic => exact hJc1 () m rfl
-                    · ftactic => exact hJc1 () m rfl
+  refine func_wp_eq (addImpTopAst_eq hp lits_ptr sz) ?_
+  unfold addImpTopAst
+  refine addImp_head_wp hMaxV hm hRetFalse ?_
+  intro mv_cap hmv_def
+  have hmv_L : mv_cap = L.mv32 := hmv_def.trans hmv_eq
+  obtain ⟨hpre_len, himp_len, hext_len, hslab_len, himp0_get, hext0_get,
+    hkh_len, _, _, _, _, hhdr_sp, hm1⟩ := addImp_mem_focus_pre hL hL_scr hscr_len hm
+  clear hm
+  have hkPtr : h.scratch_buf +
+      BitVec.setWidth 64 ((1280 : BitVec 32) + (mv_cap <<< OfNat.ofNat 1)) * 4 =
+      L.kPtr h.scratch_buf := by
+    rw [hmv_L]; exact sim_kPtr_eq L hL h.scratch_buf
+  unfold addImpScrAst
+  refine addImp_scr_load_wp _ (sep_cast hm1 (addImp_perm_scr _ _ _ _ _ _ _ _)) ?_
+  unfold addImpCapAst
+  refine addImp_cap_wp _ hkh_len
+    (by rw [hkPtr]; exact sep_cast hm1 (addImp_perm_cap _ _ _ _ _ _ _ _)) hRetFalse ?_
+  unfold addImpSetupAst
+  refine addImp_setup_wp _ hgu_len (sep_cast hm1 (addImp_perm_setup _ _ _ _ _ _ _ _)) ?_
+  rw [hmv_L]
+  unfold addImpLoopAst
+  let pImp := h.scratch_buf + BitVec.ofNat 64 (4 * 1280)
+  let pExt := pImp + BitVec.setWidth 64 L.mv32 * 4#64
+  let n0_bv := vs.glue_used[35]'(by omega)
+  have hn0_eq : n0_bv.toNat = (vs.glue_used[swpGuImported]?.getD 0#32).toNat := by
+    unfold swpGuImported n0_bv; rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
+  let Rro1 := Eq (h.At hp) ⋆ array (t := i32) h.glue_used vs.glue_used ⋆
+    array (t := i32) (L.kPtr h.scratch_buf) (kittenHdrWords ks) ⋆
+    (array (t := i32) h.scratch_buf (vs.scratch_buf.take 1280) ⋆
+      array (t := i32) (L.kPtr h.scratch_buf + BitVec.ofNat 64 (4 * 32))
+        ((vs.scratch_buf.drop L.k6Base).drop 32) ⋆ R)
+  refine addImp_loop_wp Rro1 hL hnv_L hnv_cv hws1_len hcv_le hcone_lt hcone_nd hsz_le hxs_b
+    (addImp_inv_init hnv_L himp_len hext_len himp0_get hext0_get hn0_eq hcnt0 hsurj0 hkimp0
+      hkext_lt0 hkext_nd0)
+    (sep_cast hm1 (addImp_perm_loop_in _ _ _ _ _ _ _ _)) ?_
+  intro n_imp xi k_imp' k_ext' xs' ml hli hxi_eq hml
+  clear hm1
+  refine addImp_tail_wp _ hAddCl hgu_len
+    (sep_cast hml (addImp_perm_tail_in _ _ _ _ _ _ _ _)) ?_
+  intro gu1 m_gu Qret hgu1 hm_gu hQret
+  exact addImp_post_loop_spec hk hL hL_scr hnv_L hgu_len hpre_len hslab_len hext0_get hn0_eq
+    hcnt0 hks_nv hinv0 hsync0 hlvl0 hna0 hbdd0 htrl0 hhwm0 hn_hwm0 hsz_le hsz_28 hent0 hli hxi_eq
+    hgu1 hhdr_sp (sep_cast hm_gu (addImp_perm_tail_out _ _ _ _ _ _ _ _ _ _)) hQ hQret
 
 end LeanQbe.T.Examples.Kissat.Proofs.Sweep

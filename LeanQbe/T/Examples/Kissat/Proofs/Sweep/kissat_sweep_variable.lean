@@ -24,6 +24,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Sweep
@@ -36,7 +37,7 @@ open scoped LeanQbe.T.FC LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 
 /-! ## 1. Pure C0 AST Shorthands -/
 
-private def swVarTmkClearAst (nv : Val i32) (ws1 tmk : Val i64)
+private noncomputable def swVarTmkClearAst (nv : Val i32) (ws1 tmk : Val i64)
     (cont : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.group (sig := [[i32]]) (fun Js => Blocks.cons (fun p =>
     swC32 .ult (Arg.var p.1) (Arg.var nv) fun p1 => Expr.jnz (Arg.var p1.1)
@@ -46,34 +47,40 @@ private def swVarTmkClearAst (nv : Val i32) (ws1 tmk : Val i64)
             Expr.jump Js.1 (Arg.var p4.1, ()))) cont) Blocks.nil)
     (fun Js => Expr.jump Js.1 (Arg.imm 0, ()))
 
-private def swVarInconsRet20Ast (hp : Val i64) : Expr Val Cont [i64] :=
+private noncomputable def swVarInconsRet20Ast (hp : Val i64) : Expr Val Cont [i64] :=
   swA64 (Arg.var hp) (Arg.imm 1024) fun p =>
     Expr.store (t := i64) (Arg.imm 1) (Arg.var p.1) (Expr.ret (Arg.imm 20, ()))
 
-private def swVarAfterClassesAst (hp ws1 tmk cr : Val i64) (nv : Val i32) :
+private noncomputable def swVarAfterClassesShell (hp cr : Val i64)
+    (kRet20 : Expr Val Cont [i64])
+    (kCheckProp : Cont [] → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
+  swC64 .eq (Arg.var cr) (Arg.imm 20) fun p1 => Expr.jnz (Arg.var p1.1)
+    kRet20
+    (swA64 (Arg.var hp) (Arg.imm 1024) fun p2 => Expr.load i64 (Arg.var p2.1) fun ld =>
+      swC64 .ne (Arg.var ld) (Arg.imm 0) fun p3 => Expr.jnz (Arg.var p3.1)
+        kRet20
+        (Expr.group (sig := [[]]) (fun _Js => Blocks.cons (fun _ =>
+          Expr.group (sig := [[i64]]) (fun _Je => Blocks.cons (fun pr =>
+            Expr.ret (Arg.var pr.1, ())) Blocks.nil) fun Je =>
+          swA64 (Arg.var hp) (Arg.imm 1024) fun p => Expr.load i64 (Arg.var p.1) fun ld =>
+          swC64 .ne (Arg.var ld) (Arg.imm 0) fun p => Expr.jnz (Arg.var p.1)
+            (Expr.jump Je.1 (Arg.imm 20, ())) (Expr.jump Je.1 (Arg.imm 1, ()))) Blocks.nil)
+          fun Js =>
+            swA64 (Arg.var hp) (Arg.imm 152) fun p4 => Expr.load i64 (Arg.var p4.1) fun lpr =>
+            swA64 (Arg.var hp) (Arg.imm 144) fun p5 => Expr.load i64 (Arg.var p5.1) fun lte =>
+            swC64 .ult (Arg.var lpr) (Arg.var lte) fun p6 => Expr.jnz (Arg.var p6.1)
+              (kCheckProp Js.1)
+              (Expr.jump Js.1 ())))
+
+private noncomputable def swVarAfterClassesAst (hp ws1 tmk cr : Val i64) (nv : Val i32) :
     Expr Val Cont [i64] :=
   swVarTmkClearAst nv ws1 tmk
-    (swC64 .eq (Arg.var cr) (Arg.imm 20) fun p1 => Expr.jnz (Arg.var p1.1)
-      (Expr.ret (Arg.imm 20, ()))
-      (swA64 (Arg.var hp) (Arg.imm 1024) fun p2 => Expr.load i64 (Arg.var p2.1) fun ld =>
-        swC64 .ne (Arg.var ld) (Arg.imm 0) fun p3 => Expr.jnz (Arg.var p3.1)
-          (Expr.ret (Arg.imm 20, ()))
-          (Expr.group (sig := [[]]) (fun _Js => Blocks.cons (fun _ =>
-            Expr.group (sig := [[i64]]) (fun _Je => Blocks.cons (fun pr =>
-              Expr.ret (Arg.var pr.1, ())) Blocks.nil) fun Je =>
-            swA64 (Arg.var hp) (Arg.imm 1024) fun p => Expr.load i64 (Arg.var p.1) fun ld =>
-            swC64 .ne (Arg.var ld) (Arg.imm 0) fun p => Expr.jnz (Arg.var p.1)
-              (Expr.jump Je.1 (Arg.imm 20, ())) (Expr.jump Je.1 (Arg.imm 1, ()))) Blocks.nil)
-            fun Js =>
-              swA64 (Arg.var hp) (Arg.imm 152) fun p4 => Expr.load i64 (Arg.var p4.1) fun lpr =>
-              swA64 (Arg.var hp) (Arg.imm 144) fun p5 => Expr.load i64 (Arg.var p5.1) fun lte =>
-              swC64 .ult (Arg.var lpr) (Arg.var lte) fun p6 => Expr.jnz (Arg.var p6.1)
-                (Expr.call (as := [i64]) (bs := [.bool]) "kissat_dense_propagate"
-                  (Arg.var hp, ()) fun ok => Expr.jnz (Arg.var ok.1)
-                    (Expr.jump Js.1 ()) (Expr.ret (Arg.imm 20, ())))
-                (Expr.jump Js.1 ()))))
+    (swVarAfterClassesShell hp cr (Expr.ret (Arg.imm 20, ())) fun Js =>
+        Expr.call (as := [i64]) (bs := [.bool]) "kissat_dense_propagate"
+          (Arg.var hp, ()) fun ok => Expr.jnz (Arg.var ok.1)
+            (Expr.jump Js ()) (Expr.ret (Arg.imm 20, ())))
 
-private def swVarAfterUnitsAst (hp tick_lim ws1 tmk : Val i64) (rbit nv : Val i32) :
+private noncomputable def swVarAfterUnitsAst (hp tick_lim ws1 tmk : Val i64) (rbit nv : Val i32) :
     Expr Val Cont [i64] :=
   Expr.call (as := [i64, i32, i32, i64]) (bs := [i64]) "kissat_sweep_backbone_units"
     (Arg.var hp, Arg.var nv, Arg.var rbit, Arg.var tick_lim, ()) fun ur =>
@@ -84,9 +91,13 @@ private def swVarAfterUnitsAst (hp tick_lim ws1 tmk : Val i64) (rbit nv : Val i3
         (Arg.var hp, Arg.var nv, Arg.var p27.1, Arg.var tick_lim, ()) fun cr =>
       swVarAfterClassesAst hp ws1 tmk cr.1 nv)
 
-private def swVarSimUnsatAst (hp ws1 tmk k_ptr : Val i64) (nv : Val i32) :
+private noncomputable def swVarSimUnsatLoadShell (k_ptr : Val i64)
+    (kSave : Val i32 → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
+  swLoad32 (Arg.var k_ptr) (Arg.imm 14) fun acap => kSave acap
+
+private noncomputable def swVarSimUnsatAst (hp ws1 tmk k_ptr : Val i64) (nv : Val i32) :
     Expr Val Cont [i64] :=
-  swLoad32 (Arg.var k_ptr) (Arg.imm 14) fun acap =>
+  swVarSimUnsatLoadShell k_ptr fun acap =>
   Expr.call (as := [i64, i32]) (bs := [i32]) "kitten_save_core_to_top"
     (Arg.var hp, Arg.var acap, ()) fun ccnt =>
   swS32 (Arg.var acap) (Arg.var ccnt.1) fun start_off =>
@@ -94,56 +105,95 @@ private def swVarSimUnsatAst (hp ws1 tmk k_ptr : Val i64) (nv : Val i32) :
     (Arg.var hp, Arg.var start_off.1, Arg.var ccnt.1, ()) fun _ok =>
   swVarTmkClearAst nv ws1 tmk (swVarInconsRet20Ast hp)
 
-private def swVarAfterConeAst (hp tick_lim ws1 tmk k_ptr : Val i64)
-    (nv nc : Val i32) : Expr Val Cont [i64] :=
+private noncomputable def swVarAfterConeShell (k_ptr : Val i64) (nv nc : Val i32)
+    (kIncons kEmpty kCallSim : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   swLoad32 (Arg.var k_ptr) (Arg.imm 6) fun ld3 =>
   swC32 .ne (Arg.var ld3) (Arg.imm 0) fun p19 => Expr.jnz (Arg.var p19.1)
-    (swVarTmkClearAst nv ws1 tmk (swVarInconsRet20Ast hp))
-    (Expr.group (sig := [[]]) (fun _Js => Blocks.cons (fun _ =>
-      swVarTmkClearAst nv ws1 tmk (Expr.ret (Arg.imm 1, ()))) Blocks.nil) fun Js =>
+    kIncons
+    (Expr.group (sig := [[]]) (fun _Js => Blocks.cons (fun _ => kEmpty) Blocks.nil) fun Js =>
       swC32 .eq (Arg.var nv) (Arg.imm 0) fun p20 => Expr.jnz (Arg.var p20.1) (Expr.jump Js.1 ())
         (swC32 .eq (Arg.var nc) (Arg.imm 0) fun p21 => Expr.jnz (Arg.var p21.1) (Expr.jump Js.1 ())
-          (Expr.call (as := [i64, i32, i64]) (bs := [i32]) "kissat_sweep_simulate"
-            (Arg.var hp, Arg.var nv, Arg.var tick_lim, ()) fun rbit =>
-            swC32 .eq (Arg.var rbit.1) (Arg.imm 0xFFFFFFFF#32) fun p23 =>
-              Expr.jnz (Arg.var p23.1) (swVarSimUnsatAst hp ws1 tmk k_ptr nv)
-                (swC32 .eq (Arg.var rbit.1) (Arg.imm 0) fun p24 =>
-                  Expr.jnz (Arg.var p24.1) (swVarTmkClearAst nv ws1 tmk (Expr.ret (Arg.imm 1, ())))
-                    (swVarAfterUnitsAst hp tick_lim ws1 tmk rbit.1 nv)))))
+          kCallSim))
 
-private def swVarTopAst (hp : Val i64) (root_v : Val i32)
-    (tick_lim : Val i64) : Expr Val Cont [i64] :=
+private noncomputable def swVarAfterSimShell (rbit : Val i32)
+    (kUnsat kZero kUnits : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
+  swC32 .eq (Arg.var rbit) (Arg.imm 0xFFFFFFFF#32) fun p23 =>
+    Expr.jnz (Arg.var p23.1) kUnsat
+      (swC32 .eq (Arg.var rbit) (Arg.imm 0) fun p24 =>
+        Expr.jnz (Arg.var p24.1) kZero kUnits)
+
+private noncomputable def swVarAfterConeAst (hp tick_lim ws1 tmk k_ptr : Val i64)
+    (nv nc : Val i32) : Expr Val Cont [i64] :=
+  swVarAfterConeShell k_ptr nv nc
+    (swVarTmkClearAst nv ws1 tmk (swVarInconsRet20Ast hp))
+    (swVarTmkClearAst nv ws1 tmk (Expr.ret (Arg.imm 1, ())))
+    (Expr.call (as := [i64, i32, i64]) (bs := [i32]) "kissat_sweep_simulate"
+      (Arg.var hp, Arg.var nv, Arg.var tick_lim, ()) fun rbit =>
+      swVarAfterSimShell rbit.1
+        (swVarSimUnsatAst hp ws1 tmk k_ptr nv)
+        (swVarTmkClearAst nv ws1 tmk (Expr.ret (Arg.imm 1, ())))
+        (swVarAfterUnitsAst hp tick_lim ws1 tmk rbit.1 nv))
+
+private noncomputable def swVarProlShell (hp : Val i64) (_root_v : Val i32)
+    (kAfterMaxV : Val i32 → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   swA64 (Arg.var hp) (Arg.imm 928) fun p => Expr.load i64 (Arg.var p.1) fun ld =>
   Expr.call (as := [i64]) (bs := [i64]) "kitten_max_vars" (Arg.var ld, ()) fun pmv =>
   swL (OpCode.trunc 64 32) (Arg.var pmv.1, ()) fun mv =>
   swC32 .eq (Arg.var mv.1) (Arg.imm 0) fun p1 => Expr.jnz (Arg.var p1.1)
-    (Expr.ret (Arg.imm 1, ()))
-    (swA64 (Arg.var hp) (Arg.imm 920) fun p5 => Expr.load i64 (Arg.var p5.1) fun lsb =>
-      swShl32 (Arg.var mv.1) (Arg.imm 1) fun p6 =>
-      swA32 (Arg.imm 1280) (Arg.var p6.1) fun p7 =>
-      swOff4 (Arg.var lsb) (Arg.var p7.1) fun pkptr =>
-      swOff4 (Arg.var pkptr.1) (Arg.imm 11) fun pticks =>
-      Expr.store (t := i32) (Arg.imm 0) (Arg.var pticks.1)
-        (swA64 (Arg.var hp) (Arg.imm 816) fun p2 => Expr.load i64 (Arg.var p2.1) fun lrp =>
-          swShl32 (Arg.var root_v) (Arg.imm 1) fun p3 =>
-          Expr.call (as := [i64, i32]) (bs := [i32]) "kissat_congruence_find"
-            (Arg.var lrp, Arg.var p3.1, ()) fun p4 =>
-          swShl32 (Arg.var root_v) (Arg.imm 1) fun p5 =>
-          swC32 .ne (Arg.var p4.1) (Arg.var p5.1) fun p6 => Expr.jnz (Arg.var p6.1)
-            (Expr.ret (Arg.imm 1, ()))
-            (Expr.call (as := [i64, i32]) (bs := [i64]) "kissat_sweep_add_cone"
-              (Arg.var hp, Arg.var root_v, ()) fun pk =>
-              swN64 (Arg.var pk.1) (Arg.imm 0xFFFF#64) fun p8 =>
-              swL (OpCode.trunc 64 32) (Arg.var p8.1, ()) fun p9 =>
-              swSext32 (Arg.imm 16) fun p10 =>
-              swL (OpCode.lshr i64) (Arg.var pk.1, Arg.var p10.1, ()) fun p11 =>
-              swL (OpCode.trunc 64 32) (Arg.var p11.1, ()) fun p12 =>
-              swA64 (Arg.var hp) (Arg.imm 848) fun p13 => Expr.load i64 (Arg.var p13.1) fun ld =>
-              swA64 (Arg.var hp) (Arg.imm 864) fun p14 => Expr.load i64 (Arg.var p14.1) fun ld1 =>
-              swVarAfterConeAst hp tick_lim ld ld1 pkptr.1 p9.1 p12.1)))
+    (Expr.ret (Arg.imm 1, ())) (kAfterMaxV mv.1)
 
-attribute [irreducible] swVarTmkClearAst swVarInconsRet20Ast swVarAfterClassesAst
-  swVarAfterUnitsAst swVarSimUnsatAst swVarAfterConeAst swVarTopAst
+private noncomputable def swVarTicksShell (hp : Val i64) (root_v mv : Val i32)
+    (kCallFind : Val i64 → Val i64 → Val i32 → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
+  swA64 (Arg.var hp) (Arg.imm 920) fun p5 => Expr.load i64 (Arg.var p5.1) fun lsb =>
+  swShl32 (Arg.var mv) (Arg.imm 1) fun p6 =>
+  swA32 (Arg.imm 1280) (Arg.var p6.1) fun p7 =>
+  swOff4 (Arg.var lsb) (Arg.var p7.1) fun pkptr =>
+  swOff4 (Arg.var pkptr.1) (Arg.imm 11) fun pticks =>
+  Expr.store (t := i32) (Arg.imm 0) (Arg.var pticks.1)
+    (swA64 (Arg.var hp) (Arg.imm 816) fun p2 => Expr.load i64 (Arg.var p2.1) fun lrp =>
+      swShl32 (Arg.var root_v) (Arg.imm 1) fun p3 =>
+      kCallFind pkptr.1 lrp p3.1)
+
+private noncomputable def swVarCheckFindShell (root_v r0 : Val i32)
+    (kCallCone : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
+  swShl32 (Arg.var root_v) (Arg.imm 1) fun p5 =>
+  swC32 .ne (Arg.var r0) (Arg.var p5.1) fun p6 => Expr.jnz (Arg.var p6.1)
+    (Expr.ret (Arg.imm 1, ())) kCallCone
+
+private noncomputable def swVarUnpackShell (hp pk : Val i64)
+    (kAfterCone : Val i64 → Val i64 → Val i32 → Val i32 → Expr Val Cont [i64]) :
+    Expr Val Cont [i64] :=
+  swN64 (Arg.var pk) (Arg.imm 0xFFFF#64) fun p8 =>
+  swL (OpCode.trunc 64 32) (Arg.var p8.1, ()) fun p9 =>
+  swSext32 (Arg.imm 16) fun p10 =>
+  swL (OpCode.lshr i64) (Arg.var pk, Arg.var p10.1, ()) fun p11 =>
+  swL (OpCode.trunc 64 32) (Arg.var p11.1, ()) fun p12 =>
+  swA64 (Arg.var hp) (Arg.imm 848) fun p13 => Expr.load i64 (Arg.var p13.1) fun ld =>
+  swA64 (Arg.var hp) (Arg.imm 864) fun p14 => Expr.load i64 (Arg.var p14.1) fun ld1 =>
+  kAfterCone ld ld1 p9.1 p12.1
+
+private noncomputable def swVarTopAst (hp : Val i64) (root_v : Val i32)
+    (tick_lim : Val i64) : Expr Val Cont [i64] :=
+  swVarProlShell hp root_v fun mv =>
+    swVarTicksShell hp root_v mv fun pkptr lrp rl =>
+      Expr.call (as := [i64, i32]) (bs := [i32]) "kissat_congruence_find"
+        (Arg.var lrp, Arg.var rl, ()) fun p4 =>
+      swVarCheckFindShell root_v p4.1
+        (Expr.call (as := [i64, i32]) (bs := [i64]) "kissat_sweep_add_cone"
+          (Arg.var hp, Arg.var root_v, ()) fun pk =>
+          swVarUnpackShell hp pk.1 fun ld ld1 nv nc =>
+            swVarAfterConeAst hp tick_lim ld ld1 pkptr nv nc)
+
+set_option maxRecDepth 8192 in
+private theorem swVarTopAst_eq (hp : Val i64) (root_v : Val i32) (tick_lim : Val i64) :
+    swVarTopAst hp root_v tick_lim =
+      kissat_sweep_variable_body Val Cont (hp, root_v, tick_lim, ()) :=
+  rfl
+
+attribute [irreducible] swVarTmkClearAst swVarInconsRet20Ast swVarAfterClassesShell
+  swVarAfterClassesAst swVarAfterUnitsAst swVarSimUnsatLoadShell swVarSimUnsatAst
+  swVarAfterConeShell swVarAfterSimShell swVarAfterConeAst swVarProlShell
+  swVarTicksShell swVarCheckFindShell swVarUnpackShell swVarTopAst
 
 private theorem wp_expr_eq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {e₁ e₂ : Expr Val Cont rs} (he : e₁ = e₂) (h : wp Γ Q X e₁ m) : wp Γ Q X e₂ m :=
@@ -173,6 +223,21 @@ private abbrev VarPost (F0 : CNF Nat) (F_cur : List (List Nat)) (h₀ : FullHdr)
     (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
     (Eq (h'.At hp) ⋆ ArrSet h' sweepVarArrs vs' ⋆ R) m' → Q (r, ()) m'
 
+private theorem kittenHwmClean_of_slab_eq21_drop25 {L : KittenLayout} {hw : BitVec 32}
+    {E : KittenSub} {s1 s2 : List (BitVec 32)}
+    (h21 : s1[21]? = s2[21]?) (hd : ∀ k, 25 ≤ k → s1.drop k = s2.drop k)
+    (hhwm : KittenHwmClean L hw (KittenState.ofSlabAt E s2)) :
+    KittenHwmClean L hw (KittenState.ofSlabAt E s1) := by
+  have hge25 : 25 ≤ E.oLvl ∧ 25 ≤ E.oRsn ∧ 25 ≤ E.oFlags ∧ 25 ≤ E.oVals ∧ 25 ≤ E.oWHead ∧
+      25 ≤ E.oWTail := by
+    dsimp only [KittenSub.oWTail, KittenSub.oClSz, KittenSub.oClOff, KittenSub.oWLink,
+      KittenSub.oWHead, KittenSub.oVals, KittenSub.oFlags, KittenSub.oRsn, KittenSub.oLvl]
+    omega
+  dsimp only [KittenHwmClean, KittenState.ofSlabAt] at hhwm ⊢
+  rw [h21, hd _ hge25.1, hd _ hge25.2.1, hd _ hge25.2.2.1, hd _ hge25.2.2.2.1,
+    hd _ hge25.2.2.2.2.1, hd _ hge25.2.2.2.2.2]
+  exact hhwm
+
 private theorem kittenHwmClean_set_ticks {L : KittenLayout} {hw : BitVec 32}
     {scr : List (BitVec 32)} (hL : L.Valid) (hlen : scr.length = L.scrLen)
     (hhwm : KittenHwmClean L hw (kittenStateOfScratch L scr)) (v : BitVec 32) :
@@ -195,37 +260,9 @@ private theorem kittenHwmClean_set_ticks {L : KittenLayout} {hw : BitVec 32}
     fun k hk => List.ext_getElem? fun j => by
       rw [List.getElem?_drop, List.getElem?_drop]
       exact List.getElem?_set_ne (by omega : 11 ≠ k + j)
-  have hge25 : 25 ≤ E.oLvl ∧ 25 ≤ E.oRsn ∧ 25 ≤ E.oFlags ∧ 25 ≤ E.oVals ∧ 25 ≤ E.oWHead ∧
-      25 ≤ E.oWTail := by
-    dsimp only [KittenSub.oWTail, KittenSub.oClSz, KittenSub.oClOff, KittenSub.oWLink,
-      KittenSub.oWHead, KittenSub.oVals, KittenSub.oFlags, KittenSub.oRsn, KittenSub.oLvl]
-    omega
   unfold kittenStateOfScratch KittenState.ofSlab at hhwm ⊢
   rw [hsub, hdrop]
-  change KittenHwmClean L hw (KittenState.ofSlabAt E ((scr.drop L.k6Base).set 11 v))
-  have hmv : (KittenState.ofSlabAt E ((scr.drop L.k6Base).set 11 v)).max_v =
-      (KittenState.ofSlabAt E (scr.drop L.k6Base)).max_v := by
-    unfold KittenState.ofSlabAt; dsimp only; rw [List.getElem?_set_ne (by decide)]
-  have hlvl : (KittenState.ofSlabAt E ((scr.drop L.k6Base).set 11 v)).lvlArr =
-      (KittenState.ofSlabAt E (scr.drop L.k6Base)).lvlArr := by
-    unfold KittenState.ofSlabAt; rw [hdrop_k _ hge25.1]
-  have hrsn : (KittenState.ofSlabAt E ((scr.drop L.k6Base).set 11 v)).rsn =
-      (KittenState.ofSlabAt E (scr.drop L.k6Base)).rsn := by
-    unfold KittenState.ofSlabAt; rw [hdrop_k _ hge25.2.1]
-  have hfl : (KittenState.ofSlabAt E ((scr.drop L.k6Base).set 11 v)).flags =
-      (KittenState.ofSlabAt E (scr.drop L.k6Base)).flags := by
-    unfold KittenState.ofSlabAt; rw [hdrop_k _ hge25.2.2.1]
-  have hva : (KittenState.ofSlabAt E ((scr.drop L.k6Base).set 11 v)).vals =
-      (KittenState.ofSlabAt E (scr.drop L.k6Base)).vals := by
-    unfold KittenState.ofSlabAt; rw [hdrop_k _ hge25.2.2.2.1]
-  have hwh : (KittenState.ofSlabAt E ((scr.drop L.k6Base).set 11 v)).whead =
-      (KittenState.ofSlabAt E (scr.drop L.k6Base)).whead := by
-    unfold KittenState.ofSlabAt; rw [hdrop_k _ hge25.2.2.2.2.1]
-  have hwt : (KittenState.ofSlabAt E ((scr.drop L.k6Base).set 11 v)).wtail =
-      (KittenState.ofSlabAt E (scr.drop L.k6Base)).wtail := by
-    unfold KittenState.ofSlabAt; rw [hdrop_k _ hge25.2.2.2.2.2]
-  unfold KittenHwmClean at hhwm ⊢
-  rw [hmv, hlvl, hrsn, hfl, hva, hwh, hwt]; exact hhwm
+  exact kittenHwmClean_of_slab_eq21_drop25 (List.getElem?_set_ne (by decide)) hdrop_k hhwm
 
 private theorem sweepVar_carve_scr (h : FullHdr) (vs : ArrVals) : ArrSet h sweepVarArrs vs =
     (array (t := i32) h.scratch_buf vs.scratch_buf ⋆
@@ -504,6 +541,7 @@ private theorem var_after_classes_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0
   unfold swVarAfterClassesAst
   refine var_arr_tmk_clear_wp hb hlens hcv hnv_mx hcone htmk_sub hm
     fun tmk' m1 ht_len ht_z hm1 => ?_
+  unfold swVarAfterClassesShell
   let vs1 := vs.set .tarjan_mark tmk'
   have hlens1 : ArrLensOk h sweepVarArrs vs1 := arrLensOk_set hlens .tarjan_mark tmk' ht_len
   have hd1 : SweepDenseInvW F0 F_cur h vs1 := sweepDenseInvW_congr hd rfl rfl rfl rfl
@@ -750,6 +788,83 @@ private theorem var_after_units_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 :
             (by rw [show vs2.tarjan_mark = vs1.tarjan_mark from hout2 .tarjan_mark (by decide),
               hws1_2]; exact htmk_sub1) hm2')
 
+private theorem var_sim_unsat_load_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {pScr : BitVec 64} {mv : BitVec 32} {scr : List (BitVec 32)}
+    (R1 : Mem 64 → Prop) {m : Mem 64} {kSave : Val i32 → Expr Val Cont [i64]}
+    (hmv_le : mv.toNat ≤ 8192)
+    (hk14_bd : 1280 + 2 * mv.toNat + 14 < scr.length)
+    (hm : (array (t := i32) pScr scr ⋆ R1) m)
+    (hk : wp Γ Q X (kSave (scr[1280 + 2 * mv.toNat + 14]'hk14_bd)) m) :
+    wp Γ Q X
+      (swVarSimUnsatLoadShell (pScr + BitVec.setWidth 64 (1280#32 + mv <<< 1) * 4#64) kSave) m := by
+  unfold swVarSimUnsatLoadShell
+  have hsh : (mv <<< 1 : BitVec 32).toNat = 2 * mv.toNat := by
+    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
+  have h1280 : (1280#32 + (mv <<< 1) : BitVec 32).toNat = 1280 + 2 * mv.toNat := by
+    rw [BitVec.toNat_add, hsh]; change (1280 + 2 * mv.toNat) % 2 ^ 32 = _
+    exact Nat.mod_eq_of_lt (by omega)
+  have hbd : (1280#32 + (mv <<< 1) : BitVec 32).toNat + 14 < scr.length := by
+    rw [h1280]; exact hk14_bd
+  sym =>
+    fsteps_nogrp
+    ftactic => exact hk
+
+private theorem var_sub32_shell_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {a b : BitVec 32} {m : Mem 64} {k : Tup Val [i32] → Expr Val Cont [i64]}
+    (hk : wp Γ Q X (k (a - b, ())) m) :
+    wp Γ Q X (swS32 (Arg.var a) (Arg.var b) k) m := by
+  dsimp only [swS32]
+  sym =>
+    fsteps_nogrp
+    ftactic => exact hk
+
+private theorem var_after_cone_shell_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {pScr : BitVec 64} {mv nv nc : BitVec 32} {scr : List (BitVec 32)}
+    (R1 : Mem 64 → Prop) {m : Mem 64}
+    {kIncons kEmpty kCallSim : Expr Val Cont [i64]}
+    (hmv_le : mv.toNat ≤ 8192)
+    (hk6_bd : 1280 + 2 * mv.toNat + 6 < scr.length)
+    (hm : (array (t := i32) pScr scr ⋆ R1) m)
+    (hInc : scr[1280 + 2 * mv.toNat + 6]'hk6_bd ≠ 0#32 → wp Γ Q X kIncons m)
+    (hEmp : wp Γ Q X kEmpty m)
+    (hSim : nv ≠ 0#32 → nc ≠ 0#32 → wp Γ Q X kCallSim m) :
+    wp Γ Q X
+      (swVarAfterConeShell (pScr + BitVec.setWidth 64 (1280#32 + mv <<< 1) * 4#64) nv nc
+        kIncons kEmpty kCallSim) m := by
+  unfold swVarAfterConeShell
+  have hsh : (mv <<< 1 : BitVec 32).toNat = 2 * mv.toNat := by
+    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
+  have h1280 : (1280#32 + (mv <<< 1) : BitVec 32).toNat = 1280 + 2 * mv.toNat := by
+    rw [BitVec.toNat_add, hsh]; change (1280 + 2 * mv.toNat) % 2 ^ 32 = _
+    exact Nat.mod_eq_of_lt (by omega)
+  have hbd : (1280#32 + (mv <<< 1) : BitVec 32).toNat + 6 < scr.length := by
+    rw [h1280]; exact hk6_bd
+  sym =>
+    fsteps_nogrp
+    · ftactic => exact hInc (by assumption)
+    · ftactic =>
+        refine wp_join0 (fun mJ => mJ = m)
+          (fun _ m' hm' => by subst hm'; rw [Blocks.get_here]; exact hEmp) ?_
+        intro _ _
+        sym =>
+          fsteps_nogrp
+          · ftactic => exact rfl
+          · ftactic => exact rfl
+          · ftactic => exact hSim (by assumption) (by assumption)
+
+private theorem var_after_sim_shell_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {rbit : BitVec 32} {m : Mem 64} {kUnsat kZero kUnits : Expr Val Cont [i64]}
+    (hU : rbit = 0xFFFFFFFF#32 → wp Γ Q X kUnsat m)
+    (hZ : rbit = 0#32 → wp Γ Q X kZero m)
+    (hN : rbit ≠ 0xFFFFFFFF#32 → rbit ≠ 0#32 → wp Γ Q X kUnits m) :
+    wp Γ Q X (swVarAfterSimShell rbit kUnsat kZero kUnits) m := by
+  unfold swVarAfterSimShell
+  sym =>
+    fsteps_nogrp
+    · ftactic => exact hU (by assumption)
+    · ftactic => exact hZ (by assumption)
+    · ftactic => exact hN (by assumption) (by assumption)
+
 private theorem var_sim_unsat_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {h₀ h2 : FullHdr} {hp : BitVec 64} {nv : BitVec 32}
     {vs₀ vs2 : ArrVals} {R : Mem 64 → Prop} {m2 : Mem 64}
@@ -801,116 +916,113 @@ private theorem var_sim_unsat_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : C
     exact (Option.some.inj (by
       rw [← List.getElem?_eq_getElem hk14_bd', hk32', List.getElem?_eq_getElem hk14_bd])).trans h1
   rw [sweepVar_carve_scr h2 vs2] at hm2
-  sym =>
-    fsteps_nogrp; ftactic =>
-      apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hSaveCore
-      refine ⟨ConeModelSet F_cur (sweepKExt L vs2.scratch_buf)
-          (kittenStateOfScratch L vs2.scratch_buf).nv.toNat,
-        h2, vs2.scratch_buf, _,
-        ⟨hkh2.scr_ge, hb2.scratch_cap_lt, hscr_len, hcone2.inv,
-          by rw [hacap_eq]; exact Nat.le_refl _⟩,
-        by framecalc, fun ccnt scr3 m3 hpost3 hm3 => ?_⟩
-      let vs3 := vs2.set .scratch_buf scr3
-      have hvs3_ne : ∀ a : ArrayFieldTag, a ≠ .scratch_buf → vs3.get a = vs2.get a :=
-        fun a ha => @ArrVals.get_set_ne vs2 .scratch_buf a ha scr3
-      have hm3' : (Eq (h2.At hp) ⋆ ArrSet h2 sweepVarArrs vs3 ⋆ R) m3 :=
-        sweepVar_set_scr_mem (sep_cast hm3 (by ac_rfl))
-      have hlens3 : ArrLensOk h2 sweepVarArrs vs3 :=
-        arrLensOk_set hlens2 .scratch_buf scr3 hpost3.scr_len
-      have hd3 : SweepDenseInvW F0 F_cur h2 vs3 := sweepDenseInvW_congr hd2 rfl rfl rfl rfl
-        hd2.cur_level_zero rfl hd2.witness.inconsistent_sound
-        (hvs3_ne .values (by decide)) (hvs3_ne .level (by decide))
-        (hvs3_ne .reason (by decide)) (hvs3_ne .trail (by decide))
-        (hvs3_ne .trail_pos (by decide)) (hvs3_ne .frame_trail (by decide))
-        (hvs3_ne .arena (by decide)) (hvs3_ne .watch_vec (by decide))
-        (hvs3_ne .watch_stk (by decide)) fun l hl => by
-          rw [show vs3.lit_mark = vs2.lit_mark from hvs3_ne .lit_mark (by decide)]
-          exact hd2.lit_marks_clear l hl
-      have hkext3 : sweepKExt L scr3 = sweepKExt L vs2.scratch_buf :=
-        sweepKExt_congr_prefix hpost3.prefix_eq
-      have hinv3 : KittenInv L (ConeModelSet F_cur (sweepKExt L scr3)
-          (kittenStateOfScratch L scr3).nv.toNat) (kittenStateOfScratch L scr3) := by
-        rw [hkext3, hpost3.nv_eq]; exact hpost3.inv
-      have hkext_lt3 : ∀ ki < (kittenStateOfScratch L scr3).nv.toNat,
-          (scr3[1280 + L.maxV + ki]?.getD 0#32).toNat < h2.cur_vars.toNat := fun ki hki => by
-        rw [hpost3.nv_eq] at hki
-        have hlt_k6 : 1280 + L.maxV + ki < L.k6Base := by
-          have h1 := hcone2.inv.clauses.nv_le
-          have h2' := hcone2.inv.heff.2.1
-          rw [Proofs.Kitten.kittenSubOf_effV hcone2.inv.heff] at h1
-          dsimp only [L] at hki ⊢; unfold KittenLayout.k6Base; omega
-        rw [hpost3.prefix_eq _ hlt_k6]; exact hcone2.kext_lt ki hki
-      have hhwm3 : SweepHwmOk h2 vs3.glue_used vs3.scratch_buf := by
-        rw [show vs3.glue_used = vs2.glue_used from hvs3_ne .glue_used (by decide),
-          show vs3.scratch_buf = scr3 from @ArrVals.get_set_self vs2 .scratch_buf scr3]
-        exact sweepHwmOk_of_tailEq hhwm2 rfl hpost3.tail_eq hpost3.nv_eq
-      have hsub_le : ((vs2.scratch_buf[1280 + 2 *
-          (kittenLayoutOfCap h2.scratch_cap.toNat).mv32.toNat + 14] - ccnt :
-          BitVec 32).toNat) + ccnt.toNat ≤ (kittenStateOfScratch L scr3).acap.toNat := by
-        have hle := hpost3.core_le
-        have hac := hpost3.acap_eq
-        rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr hle), hacap_eq]
-        rw [hacap_eq] at hle; dsimp only [L] at hle ⊢; rw [hac]; omega
-      sym =>
-        fsteps_nogrp; ftactic =>
-          rw [ArrSet.carve sweepApplyCoreArrs sweepApplyCoreArrs_sub_sweepVar sweepVarArrs_nodup
-            sweepApplyCoreArrs_nodup] at hm3'
-          apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hApplyCore
-          refine ⟨h2, F0, F_cur, vs3, _, hkh2, hd3.toCoreInvW,
-            arrLensOk_subset sweepApplyCoreArrs_sub_sweepVar hlens3, hinv3, hkext_lt3, hsub_le,
-            by framecalc, fun _ok h4 vs4 m4 hfr4 hcv4 hfuel4 hb4 hcore4 hlen4 hout4 hscr4 _ _
-              hm4 => ?_⟩
-          have hm4' : (Eq (h4.At hp) ⋆ ArrSet h4 sweepVarArrs vs4 ⋆ R) m4 :=
-            var_merge_eq sweepApplyCoreArrs_sub_sweepVar sweepApplyCoreArrs_nodup hfr4.hdr.cfg
-              hout4 (by framecalc)
-          have hmv4 : h4.max_vars = h2.max_vars := congrArg FullHdrCfg.max_vars hfr4.hdr.cfg
-          have hsc4 : h4.scratch_cap = h2.scratch_cap :=
-            congrArg FullHdrCfg.scratch_cap hfr4.hdr.cfg
-          have hd4 : SweepDenseInvW F0 F_cur h4 vs4 := hcore4.toDenseInvW fun l hl => by
-            rw [show vs4.lit_mark = vs3.lit_mark from hout4 .lit_mark (by decide)]
-            exact hd3.lit_marks_clear l (hmv4 ▸ hl)
-          have hkh4 := sweepKittenHdr_of_frame hkh2 hb4 hfr4.hdr.cfg
-          have hlens4 := arrLensOk_merge hfr4.hdr.cfg hlens3 hlen4 hout4
-          have hout4_0 : ∀ a, a ∉ sweepVarArrs → vs4 a = vs₀ a := fun a ha => by
-            rw [hout4 a fun hmem => ha (sweepApplyCoreArrs_sub_sweepVar hmem)]
-            rw [show vs3.get a = vs2 a from
-              @ArrVals.get_set_ne vs2 .scratch_buf a (fun he => ha (by subst he; decide)) scr3]
-            exact hout2 a ha
-          have hrefs4 : arenaClauseRefs vs4.arena h4.arena_len.toNat =
-              arenaClauseRefs vs₀.arena h₀.arena_len.toNat := by
-            rw [show h4.arena_len = h2.arena_len from hfr4.arena_len,
-              show vs4.arena = vs3.arena from hout4 .arena (by decide)]
-            exact hrefs2
-          have hrep4 : CongReprInv F_cur (2 * h4.cur_vars.toNat) vs4.repr := by
-            rw [hcv4, show vs4.repr = vs3.repr from hout4 .repr (by decide),
-              show vs3.repr = vs2.repr from hvs3_ne .repr (by decide)]; exact hrep2
-          have hgu4 : VarGuPres vs₀.glue_used vs4.glue_used := by
-            rw [show vs4.glue_used = vs3.glue_used from hout4 .glue_used (by decide),
-              show vs3.glue_used = vs2.glue_used from hvs3_ne .glue_used (by decide)]; exact hgu2
-          have hhwm4 : KittenHwmClean (kittenLayoutOfCap h4.scratch_cap.toNat)
-              (vs4.glue_used[swpGuHwm]?.getD 0#32)
-              (kittenStateOfScratch (kittenLayoutOfCap h4.scratch_cap.toNat) vs4.scratch_buf) := by
-            rw [hsc4, show vs4.glue_used = vs3.glue_used from hout4 .glue_used (by decide), hscr4]
-            exact hhwm3.1
-          have htmk4 : ∀ u < h₀.cur_vars.toNat, vs4.tarjan_mark[u]?.getD 0#32 ≠ 0#32 →
-              ∃ k < nv.toNat, (vs4.work_stk1[k]?.getD 0#32).toNat = u := by
-            rw [show vs4.tarjan_mark = vs3.tarjan_mark from hout4 .tarjan_mark (by decide),
-              show vs4.work_stk1 = vs3.work_stk1 from hout4 .work_stk1 (by decide),
-              show vs3.tarjan_mark = vs2.tarjan_mark from hvs3_ne .tarjan_mark (by decide),
-              show vs3.work_stk1 = vs2.work_stk1 from hvs3_ne .work_stk1 (by decide)]
-            exact htmk2
-          have hws_lt4 : ∀ i < nv.toNat, (vs4.work_stk1[i]?.getD 0#32).toNat < h4.cur_vars.toNat :=
-            fun i hi => by
-              rw [show vs4.work_stk1 = vs3.work_stk1 from hout4 .work_stk1 (by decide),
-                show vs3.work_stk1 = vs2.work_stk1 from hvs3_ne .work_stk1 (by decide), hcv4]
-              exact hcone2.cone_lt i hi
-          have hws1_eq4 : h4.work_stk1 = h2.work_stk1 := congrArg FullHdrCfg.work_stk1 hfr4.hdr.cfg
-          have htmk_eq4 : h4.tarjan_mark = h2.tarjan_mark :=
-            congrArg FullHdrCfg.tarjan_mark hfr4.hdr.cfg
-          refine wp_expr_eq (by rw [hws1_eq4, htmk_eq4])
-            (var_incons_ret20_wp hQ hd4 (hfr2.trans hfr4) (hcv4.trans hcv2)
-              (by rw [hfuel4]; exact hfuel2) hkh4 hlens4 hout4_0 hrefs4 hrep4 hgu4 hhwm4
-              htmk4 hws_lt4 (hcv4 ▸ hcone2.nv_le_cv) huns hm4')
+  refine var_sim_unsat_load_wp (Eq (h2.At hp) ⋆ ArrSet h2 (sweepVarArrs.erase .scratch_buf) vs2 ⋆ R)
+    (by rw [hmv_n]; exact hmv_le) hk14_bd' (sep_cast hm2 (by ac_rfl)) ?_
+  apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hSaveCore
+  refine ⟨ConeModelSet F_cur (sweepKExt L vs2.scratch_buf)
+      (kittenStateOfScratch L vs2.scratch_buf).nv.toNat,
+    h2, vs2.scratch_buf, _,
+    ⟨hkh2.scr_ge, hb2.scratch_cap_lt, hscr_len, hcone2.inv,
+      by rw [hacap_eq]; exact Nat.le_refl _⟩,
+    by framecalc, fun ccnt scr3 m3 hpost3 hm3 => ?_⟩
+  let vs3 := vs2.set .scratch_buf scr3
+  have hvs3_ne : ∀ a : ArrayFieldTag, a ≠ .scratch_buf → vs3.get a = vs2.get a :=
+    fun a ha => @ArrVals.get_set_ne vs2 .scratch_buf a ha scr3
+  have hm3' : (Eq (h2.At hp) ⋆ ArrSet h2 sweepVarArrs vs3 ⋆ R) m3 :=
+    sweepVar_set_scr_mem (sep_cast hm3 (by ac_rfl))
+  have hlens3 : ArrLensOk h2 sweepVarArrs vs3 :=
+    arrLensOk_set hlens2 .scratch_buf scr3 hpost3.scr_len
+  have hd3 : SweepDenseInvW F0 F_cur h2 vs3 := sweepDenseInvW_congr hd2 rfl rfl rfl rfl
+    hd2.cur_level_zero rfl hd2.witness.inconsistent_sound
+    (hvs3_ne .values (by decide)) (hvs3_ne .level (by decide))
+    (hvs3_ne .reason (by decide)) (hvs3_ne .trail (by decide))
+    (hvs3_ne .trail_pos (by decide)) (hvs3_ne .frame_trail (by decide))
+    (hvs3_ne .arena (by decide)) (hvs3_ne .watch_vec (by decide))
+    (hvs3_ne .watch_stk (by decide)) fun l hl => by
+      rw [show vs3.lit_mark = vs2.lit_mark from hvs3_ne .lit_mark (by decide)]
+      exact hd2.lit_marks_clear l hl
+  have hkext3 : sweepKExt L scr3 = sweepKExt L vs2.scratch_buf :=
+    sweepKExt_congr_prefix hpost3.prefix_eq
+  have hinv3 : KittenInv L (ConeModelSet F_cur (sweepKExt L scr3)
+      (kittenStateOfScratch L scr3).nv.toNat) (kittenStateOfScratch L scr3) := by
+    rw [hkext3, hpost3.nv_eq]; exact hpost3.inv
+  have hkext_lt3 : ∀ ki < (kittenStateOfScratch L scr3).nv.toNat,
+      (scr3[1280 + L.maxV + ki]?.getD 0#32).toNat < h2.cur_vars.toNat := fun ki hki => by
+    rw [hpost3.nv_eq] at hki
+    have hlt_k6 : 1280 + L.maxV + ki < L.k6Base := by
+      have h1 := hcone2.inv.clauses.nv_le
+      have h2' := hcone2.inv.heff.2.1
+      rw [Proofs.Kitten.kittenSubOf_effV hcone2.inv.heff] at h1
+      dsimp only [L] at hki ⊢; unfold KittenLayout.k6Base; omega
+    rw [hpost3.prefix_eq _ hlt_k6]; exact hcone2.kext_lt ki hki
+  have hhwm3 : SweepHwmOk h2 vs3.glue_used vs3.scratch_buf := by
+    rw [show vs3.glue_used = vs2.glue_used from hvs3_ne .glue_used (by decide),
+      show vs3.scratch_buf = scr3 from @ArrVals.get_set_self vs2 .scratch_buf scr3]
+    exact sweepHwmOk_of_tailEq hhwm2 rfl hpost3.tail_eq hpost3.nv_eq
+  have hsub_le : ((vs2.scratch_buf[1280 + 2 *
+      (kittenLayoutOfCap h2.scratch_cap.toNat).mv32.toNat + 14] - ccnt :
+      BitVec 32).toNat) + ccnt.toNat ≤ (kittenStateOfScratch L scr3).acap.toNat := by
+    have hle := hpost3.core_le
+    have hac := hpost3.acap_eq
+    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr hle), hacap_eq]
+    rw [hacap_eq] at hle; dsimp only [L] at hle ⊢; rw [hac]; omega
+  refine var_sub32_shell_wp ?_
+  rw [ArrSet.carve sweepApplyCoreArrs sweepApplyCoreArrs_sub_sweepVar sweepVarArrs_nodup
+    sweepApplyCoreArrs_nodup] at hm3'
+  apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hApplyCore
+  refine ⟨h2, F0, F_cur, vs3, _, hkh2, hd3.toCoreInvW,
+    arrLensOk_subset sweepApplyCoreArrs_sub_sweepVar hlens3, hinv3, hkext_lt3, hsub_le,
+    by framecalc, fun _ok h4 vs4 m4 hfr4 hcv4 hfuel4 hb4 hcore4 hlen4 hout4 hscr4 _ _ hm4 => ?_⟩
+  have hm4' : (Eq (h4.At hp) ⋆ ArrSet h4 sweepVarArrs vs4 ⋆ R) m4 :=
+    var_merge_eq sweepApplyCoreArrs_sub_sweepVar sweepApplyCoreArrs_nodup hfr4.hdr.cfg
+      hout4 (by framecalc)
+  have hmv4 : h4.max_vars = h2.max_vars := congrArg FullHdrCfg.max_vars hfr4.hdr.cfg
+  have hsc4 : h4.scratch_cap = h2.scratch_cap := congrArg FullHdrCfg.scratch_cap hfr4.hdr.cfg
+  have hd4 : SweepDenseInvW F0 F_cur h4 vs4 := hcore4.toDenseInvW fun l hl => by
+    rw [show vs4.lit_mark = vs3.lit_mark from hout4 .lit_mark (by decide)]
+    exact hd3.lit_marks_clear l (hmv4 ▸ hl)
+  have hkh4 := sweepKittenHdr_of_frame hkh2 hb4 hfr4.hdr.cfg
+  have hlens4 := arrLensOk_merge hfr4.hdr.cfg hlens3 hlen4 hout4
+  have hout4_0 : ∀ a, a ∉ sweepVarArrs → vs4 a = vs₀ a := fun a ha => by
+    rw [hout4 a fun hmem => ha (sweepApplyCoreArrs_sub_sweepVar hmem)]
+    rw [show vs3.get a = vs2 a from
+      @ArrVals.get_set_ne vs2 .scratch_buf a (fun he => ha (by subst he; decide)) scr3]
+    exact hout2 a ha
+  have hrefs4 : arenaClauseRefs vs4.arena h4.arena_len.toNat =
+      arenaClauseRefs vs₀.arena h₀.arena_len.toNat := by
+    rw [show h4.arena_len = h2.arena_len from hfr4.arena_len,
+      show vs4.arena = vs3.arena from hout4 .arena (by decide)]
+    exact hrefs2
+  have hrep4 : CongReprInv F_cur (2 * h4.cur_vars.toNat) vs4.repr := by
+    rw [hcv4, show vs4.repr = vs3.repr from hout4 .repr (by decide),
+      show vs3.repr = vs2.repr from hvs3_ne .repr (by decide)]; exact hrep2
+  have hgu4 : VarGuPres vs₀.glue_used vs4.glue_used := by
+    rw [show vs4.glue_used = vs3.glue_used from hout4 .glue_used (by decide),
+      show vs3.glue_used = vs2.glue_used from hvs3_ne .glue_used (by decide)]; exact hgu2
+  have hhwm4 : KittenHwmClean (kittenLayoutOfCap h4.scratch_cap.toNat)
+      (vs4.glue_used[swpGuHwm]?.getD 0#32)
+      (kittenStateOfScratch (kittenLayoutOfCap h4.scratch_cap.toNat) vs4.scratch_buf) := by
+    rw [hsc4, show vs4.glue_used = vs3.glue_used from hout4 .glue_used (by decide), hscr4]
+    exact hhwm3.1
+  have htmk4 : ∀ u < h₀.cur_vars.toNat, vs4.tarjan_mark[u]?.getD 0#32 ≠ 0#32 →
+      ∃ k < nv.toNat, (vs4.work_stk1[k]?.getD 0#32).toNat = u := by
+    rw [show vs4.tarjan_mark = vs3.tarjan_mark from hout4 .tarjan_mark (by decide),
+      show vs4.work_stk1 = vs3.work_stk1 from hout4 .work_stk1 (by decide),
+      show vs3.tarjan_mark = vs2.tarjan_mark from hvs3_ne .tarjan_mark (by decide),
+      show vs3.work_stk1 = vs2.work_stk1 from hvs3_ne .work_stk1 (by decide)]
+    exact htmk2
+  have hws_lt4 : ∀ i < nv.toNat, (vs4.work_stk1[i]?.getD 0#32).toNat < h4.cur_vars.toNat :=
+    fun i hi => by
+      rw [show vs4.work_stk1 = vs3.work_stk1 from hout4 .work_stk1 (by decide),
+        show vs3.work_stk1 = vs2.work_stk1 from hvs3_ne .work_stk1 (by decide), hcv4]
+      exact hcone2.cone_lt i hi
+  have hws1_eq4 : h4.work_stk1 = h2.work_stk1 := congrArg FullHdrCfg.work_stk1 hfr4.hdr.cfg
+  have htmk_eq4 : h4.tarjan_mark = h2.tarjan_mark :=
+    congrArg FullHdrCfg.tarjan_mark hfr4.hdr.cfg
+  refine wp_expr_eq (by rw [hws1_eq4, htmk_eq4])
+    (var_incons_ret20_wp hQ hd4 (hfr2.trans hfr4) (hcv4.trans hcv2)
+      (by rw [hfuel4]; exact hfuel2) hkh4 hlens4 hout4_0 hrefs4 hrep4 hgu4 hhwm4
+      htmk4 hws_lt4 (hcv4 ▸ hcone2.nv_le_cv) huns hm4')
 
 private theorem var_after_cone_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {h₀ h : FullHdr} {hp tick_lim : BitVec 64} {nv nc : BitVec 32}
@@ -941,185 +1053,193 @@ private theorem var_after_cone_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : 
   intro L
   have hL := sweep_layout_valid hkh.scr_ge hb.scratch_cap_lt
   have hmv_bds := sweep_maxV_bounds hkh.scr_ge
-  have ⟨_, hk32⟩ := classes_k6_base_toNat L hL hmv_bds.2.1
+  have hmv_n : L.mv32.toNat = L.maxV := Proofs.Kitten.kittenLayout_mv32_toNat hL
   have hscr_len : vs.scratch_buf.length = h.scratch_cap.toNat := hlens .scratch_buf (by decide)
   have hk_rd :=
     sweep_scr_k6_read hL (hscr_len.trans (sweep_layout_scrLen hkh.scr_ge).symm) hcone.inv
-  have hk6_bd : (1280#32 + L.mv32 <<< 1).toNat + 6 < vs.scratch_buf.length := by
-    rw [hk32]; exact hk_rd.1 6 (by decide)
+  have hbd6 : L.k6Base + 6 < vs.scratch_buf.length := hk_rd.1 6 (by decide)
+  have hk32' : 1280 + 2 * L.mv32.toNat + 6 = L.k6Base + 6 := by
+    dsimp only [L] at hmv_n ⊢; rw [hmv_n]; unfold KittenLayout.k6Base; omega
+  have hk6_bd' : 1280 + 2 * L.mv32.toNat + 6 < vs.scratch_buf.length := by
+    rw [hk32']; exact hbd6
   have hnv_cv : nv.toNat ≤ h.cur_vars.toNat := hcone.nv_le_cv
   have hcone_lt : ∀ i < nv.toNat, (vs.work_stk1[i]?.getD 0#32).toNat < h.cur_vars.toNat :=
     hcone.cone_lt
   unfold swVarAfterConeAst
-  rw [ArrSet.extract (a := .scratch_buf) (by decide)] at hm; dsimp only [arrAtom] at hm
-  sym =>
-    fsteps_nogrp
-    · ftactic =>
-        have hbd6 : L.k6Base + 6 < vs.scratch_buf.length := hk_rd.1 6 (by decide)
-        have hk32' : (1280 + 2 * L.mv32.toNat) % 2 ^ 32 + 6 = L.k6Base + 6 := by
-          rw [← hk32, BitVec.toNat_add, BitVec.toNat_shiftLeft]
-          simp only [show (1280#32).toNat = 1280 from rfl, Nat.shiftLeft_eq, Nat.pow_one,
-            Nat.add_mod_mod, Nat.mul_comm L.mv32.toNat 2]
-        have hbd6' : (1280 + 2 * L.mv32.toNat) % 2 ^ 32 + 6 < vs.scratch_buf.length := by
-          rw [hk32']; exact hbd6
-        have hinc_eq : vs.scratch_buf[(1280 + 2 * L.mv32.toNat) % 2 ^ 32 + 6] =
-            (kittenStateOfScratch L vs.scratch_buf).incons := by
-          have h1 := hk_rd.2.2.1; rw [List.getElem?_eq_getElem hbd6, Option.getD_some] at h1
-          exact (Option.some.inj (by
-            rw [← List.getElem?_eq_getElem hbd6', hk32', List.getElem?_eq_getElem hbd6])).trans h1
-        have hinc_k6 : (kittenStateOfScratch L vs.scratch_buf).incons ≠ 0#32 := by
-          rw [← hinc_eq]
-          exact (‹_› : vs.scratch_buf[(1280 + 2 * L.mv32.toNat) % 2 ^ 32 + 6]'hbd6' ≠ 0#32)
-        have hm_full : (Eq (h.At hp) ⋆ ArrSet h sweepVarArrs vs ⋆ R) m := by
-          rw [ArrSet.extract (a := .scratch_buf) (by decide)]; dsimp only [arrAtom]; framecalc
-        exact var_incons_ret20_wp hQ hd hfr hcv hfuel hkh hlens hout hrefs hrep hgu hhwm.1
-          htmk_sub hcone_lt hnv_cv
-          (coneModelSet_unsat_of_empty (hcone.inv.clauses.incons_ok hinc_k6)) hm_full
-    · ftactic =>
-        have hm' : (Eq (h.At hp) ⋆ ArrSet h sweepVarArrs vs ⋆ R) m := by
-          rw [ArrSet.extract (a := .scratch_buf) (by decide)]; dsimp only [arrAtom]; framecalc
-        refine wp_join0 (fun mJ => mJ = m) ?_ ?_
-        · intro _Js _m' rfl; rw [Blocks.get_here]
-          exact var_arr_tmk_clear_wp hb hlens hcv hnv_cv hcone_lt htmk_sub hm'
-            fun tmk' m' ht_len ht_z hm1 => by
-              sym =>
-                fstep
-                ftactic =>
-                  exact var_set_tmk_q hQ hfr hcv hfuel hkh hd hlens hout hrefs hrep hgu hhwm.1
-                    ht_len ht_z (Or.inl rfl) (fun he => by cases he) hm1
-        · intro _Js hJs
-          sym =>
-            fsteps_nogrp
-            · ftactic => exact rfl
-            · ftactic => exact rfl
-            · ftactic =>
-                rw [ArrSet.carve sweepSimArrs sweepSimArrs_sub_sweepVar sweepVarArrs_nodup
-                  sweepSimArrs_nodup] at hm'
-                apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hSim
-                refine ⟨h, F_cur, vs, _, hkh, arrLensOk_subset sweepSimArrs_sub_sweepVar hlens,
-                  hcone, hhwm, by framecalc, fun rbit fuel2 sig2 gu2 scr2 m2 hlen_sig hlen_gu
-                    hlen_scr hfuel2 hgu_s _ _ hcone2 hhwm2 huns2 _ hm2 => ?_⟩
-                let h2 := h.set_fuel fuel2
-                let vs2 := ((vs.set .sim_sig sig2).set .glue_used gu2).set .scratch_buf scr2
-                have hout2 : ∀ a, a ∉ sweepSimArrs → vs2 a = vs a := fun a ha => by
-                  have h1 : a ≠ .scratch_buf := fun he => ha (he ▸ by decide)
-                  have h2' : a ≠ .glue_used := fun he => ha (he ▸ by decide)
-                  have h3 : a ≠ .sim_sig := fun he => ha (he ▸ by decide)
-                  exact (@ArrVals.get_set_ne _ .scratch_buf a h1 scr2).trans
-                    ((@ArrVals.get_set_ne _ .glue_used a h2' gu2).trans
-                      (@ArrVals.get_set_ne vs .sim_sig a h3 sig2))
-                have hm2' : (Eq (h2.At hp) ⋆ ArrSet h2 sweepVarArrs vs2 ⋆ R) m2 :=
-                  var_merge_eq (h := h) (h' := h2) sweepSimArrs_sub_sweepVar sweepSimArrs_nodup
-                    (rfl : h.CfgEq h2) hout2 (by framecalc)
-                have hfr2 : SweepDenseFrame h₀ h2 := hfr.trans (sweepDenseFrame_set_fuel
-                  hd.cur_level_zero fuel2)
-                have hb2 := sweepHdrBounds_set_fuel hb fuel2
-                have hkh2 := sweepKittenHdr_set_fuel hkh fuel2
-                have hd2 : SweepDenseInvW F0 F_cur h2 vs2 := sweepDenseInvW_congr hd rfl rfl rfl rfl
-                  hd.cur_level_zero rfl hd.witness.inconsistent_sound
-                  (hout2 .values (by decide)) (hout2 .level (by decide))
-                  (hout2 .reason (by decide)) (hout2 .trail (by decide))
-                  (hout2 .trail_pos (by decide)) (hout2 .frame_trail (by decide))
-                  (hout2 .arena (by decide)) (hout2 .watch_vec (by decide))
-                  (hout2 .watch_stk (by decide)) fun l hl => by
-                    rw [show vs2.lit_mark = vs.lit_mark from hout2 .lit_mark (by decide)]
-                    exact hd.lit_marks_clear l hl
-                have hlens2 : ArrLensOk h2 sweepVarArrs vs2 :=
-                  arrLensOk_set (arrLensOk_set (arrLensOk_set (arrLensOk_congr_hdr rfl hlens)
-                    .sim_sig sig2 hlen_sig) .glue_used gu2 hlen_gu) .scratch_buf scr2 hlen_scr
-                have hout2_0 : ∀ a, a ∉ sweepVarArrs → vs2 a = vs₀ a := fun a ha =>
-                  (hout2 a fun hmem => ha (sweepSimArrs_sub_sweepVar hmem)).trans (hout a ha)
-                have hrefs2 : arenaClauseRefs vs2.arena h2.arena_len.toNat =
-                    arenaClauseRefs vs₀.arena h₀.arena_len.toNat := by
-                  rw [show vs2.arena = vs.arena from hout2 .arena (by decide)]; exact hrefs
-                have hrep2 : CongReprInv F_cur (2 * h2.cur_vars.toNat) vs2.repr := by
-                  rw [show vs2.repr = vs.repr from hout2 .repr (by decide)]; exact hrep
-                have hgu2 : VarGuPres vs₀.glue_used vs2.glue_used :=
-                  fun i hi h0 h1' h2' h3 h4 h5 h24 h25 hhw him => by
-                    rw [show vs2.glue_used = gu2 from
-                      (@ArrVals.get_set_ne _ .scratch_buf .glue_used (by decide) scr2).trans
-                        (@ArrVals.get_set_self _ .glue_used gu2)]
-                    exact (hgu_s i hi h2' h3).trans (hgu i hi h0 h1' h2' h3 h4 h5 h24 h25 hhw him)
-                have htmk_sub2 : ∀ u < h₀.cur_vars.toNat, vs2.tarjan_mark[u]?.getD 0#32 ≠ 0#32 →
-                    ∃ k < nv.toNat, (vs2.work_stk1[k]?.getD 0#32).toNat = u := by
-                  have hws2 : vs2.work_stk1 = vs.work_stk1 :=
-                    (@ArrVals.get_set_ne _ .scratch_buf .work_stk1 (by decide) scr2).trans
-                      ((@ArrVals.get_set_ne _ .glue_used .work_stk1 (by decide) gu2).trans
-                        (@ArrVals.get_set_ne vs .sim_sig .work_stk1 (by decide) sig2))
-                  rw [show vs2.tarjan_mark = vs.tarjan_mark from hout2 .tarjan_mark (by decide),
-                    hws2]
-                  exact htmk_sub
-                have hfuel2_0 : h2.fuel.toNat ≤ h₀.fuel.toNat := Nat.le_trans hfuel2 hfuel
-                have hws_h2 : h2.work_stk1 = h.work_stk1 := rfl
-                have htmk_h2 : h2.tarjan_mark = h.tarjan_mark := rfl
-                have hsb_h2 : h2.scratch_buf = h.scratch_buf := rfl
-                have hsc_h2 : (kittenLayoutOfCap h2.scratch_cap.toNat).mv32 = L.mv32 := rfl
-                sym =>
-                  fsteps_nogrp
-                  · ftactic =>
-                      refine wp_expr_eq (by rw [hws_h2, htmk_h2, hsb_h2, hsc_h2])
-                        (var_sim_unsat_wp hSaveCore hApplyCore hQ hkh2 hd2 hlens2 hfr2 hcv
-                          hfuel2_0 hout2_0 hrefs2 hrep2 hgu2 hcone2 hhwm2 htmk_sub2
-                          (huns2 (by assumption)) hm2')
-                  · ftactic =>
-                      refine wp_expr_eq (by rw [hws_h2, htmk_h2])
-                        (var_arr_tmk_clear_wp hb2 hlens2 hcv hcone2.nv_le_cv
-                          hcone2.cone_lt htmk_sub2 hm2' fun tmk' m' ht_len ht_z hm_end => by
-                            sym =>
-                              fstep
-                              ftactic =>
-                                exact var_set_tmk_q hQ hfr2 hcv hfuel2_0 hkh2 hd2 hlens2 hout2_0
-                                  hrefs2 hrep2 hgu2 hhwm2.1 ht_len ht_z (Or.inl rfl)
-                                  (fun he => by cases he) hm_end)
-                  · ftactic =>
-                      refine wp_expr_eq (by rw [hws_h2, htmk_h2])
-                        (var_after_units_wp hUnits hClasses hDenseProp hQ hkh2 hd2 hlens2
-                          hfr2 hcv hfuel2_0 hout2_0 hrefs2 hrep2 hgu2 hcone2 hhwm2 htmk_sub2 hm2')
+  have hm_scr : (array (t := i32) h.scratch_buf vs.scratch_buf ⋆
+      (Eq (h.At hp) ⋆ ArrSet h (sweepVarArrs.erase .scratch_buf) vs ⋆ R)) m := by
+    have hm1 := hm
+    rw [sweepVar_carve_scr h vs] at hm1
+    exact sep_cast hm1 (by ac_rfl)
+  refine var_after_cone_shell_wp _ (by rw [hmv_n]; exact hmv_bds.2.1) hk6_bd' hm_scr ?_ ?_ ?_
+  · intro hne6
+    have hinc_eq : vs.scratch_buf[1280 + 2 * L.mv32.toNat + 6]'hk6_bd' =
+        (kittenStateOfScratch L vs.scratch_buf).incons := by
+      have h1 := hk_rd.2.2.1; rw [List.getElem?_eq_getElem hbd6, Option.getD_some] at h1
+      exact (Option.some.inj (by
+        rw [← List.getElem?_eq_getElem hk6_bd', hk32', List.getElem?_eq_getElem hbd6])).trans h1
+    exact var_incons_ret20_wp hQ hd hfr hcv hfuel hkh hlens hout hrefs hrep hgu hhwm.1
+      htmk_sub hcone_lt hnv_cv
+      (coneModelSet_unsat_of_empty (hcone.inv.clauses.incons_ok (hinc_eq ▸ hne6))) hm
+  · exact var_arr_tmk_clear_wp hb hlens hcv hnv_cv hcone_lt htmk_sub hm
+      fun tmk' m' ht_len ht_z hm1 => by
+        sym =>
+          fstep
+          ftactic =>
+            exact var_set_tmk_q hQ hfr hcv hfuel hkh hd hlens hout hrefs hrep hgu hhwm.1
+              ht_len ht_z (Or.inl rfl) (fun he => by cases he) hm1
+  · intro _hnv0 _hnc0
+    clear hm_scr
+    rw [ArrSet.carve sweepSimArrs sweepSimArrs_sub_sweepVar sweepVarArrs_nodup
+      sweepSimArrs_nodup] at hm
+    apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hSim
+    refine ⟨h, F_cur, vs, _, hkh, arrLensOk_subset sweepSimArrs_sub_sweepVar hlens,
+      hcone, hhwm, by framecalc, fun rbit fuel2 sig2 gu2 scr2 m2 hlen_sig hlen_gu
+        hlen_scr hfuel2 hgu_s _ _ hcone2 hhwm2 huns2 _ hm2 => ?_⟩
+    clear hm
+    let h2 := h.set_fuel fuel2
+    let vs2 := ((vs.set .sim_sig sig2).set .glue_used gu2).set .scratch_buf scr2
+    have hout2 : ∀ a, a ∉ sweepSimArrs → vs2 a = vs a := fun a ha => by
+      have h1 : a ≠ .scratch_buf := fun he => ha (he ▸ by decide)
+      have h2' : a ≠ .glue_used := fun he => ha (he ▸ by decide)
+      have h3 : a ≠ .sim_sig := fun he => ha (he ▸ by decide)
+      exact (@ArrVals.get_set_ne _ .scratch_buf a h1 scr2).trans
+        ((@ArrVals.get_set_ne _ .glue_used a h2' gu2).trans
+          (@ArrVals.get_set_ne vs .sim_sig a h3 sig2))
+    have hm2' : (Eq (h2.At hp) ⋆ ArrSet h2 sweepVarArrs vs2 ⋆ R) m2 :=
+      var_merge_eq (h := h) (h' := h2) sweepSimArrs_sub_sweepVar sweepSimArrs_nodup
+        (rfl : h.CfgEq h2) hout2 (by framecalc)
+    clear hm2
+    have hfr2 : SweepDenseFrame h₀ h2 := hfr.trans (sweepDenseFrame_set_fuel
+      hd.cur_level_zero fuel2)
+    have hb2 := sweepHdrBounds_set_fuel hb fuel2
+    have hkh2 := sweepKittenHdr_set_fuel hkh fuel2
+    have hd2 : SweepDenseInvW F0 F_cur h2 vs2 := sweepDenseInvW_congr hd rfl rfl rfl rfl
+      hd.cur_level_zero rfl hd.witness.inconsistent_sound
+      (hout2 .values (by decide)) (hout2 .level (by decide))
+      (hout2 .reason (by decide)) (hout2 .trail (by decide))
+      (hout2 .trail_pos (by decide)) (hout2 .frame_trail (by decide))
+      (hout2 .arena (by decide)) (hout2 .watch_vec (by decide))
+      (hout2 .watch_stk (by decide)) fun l hl => by
+        rw [show vs2.lit_mark = vs.lit_mark from hout2 .lit_mark (by decide)]
+        exact hd.lit_marks_clear l hl
+    have hlens2 : ArrLensOk h2 sweepVarArrs vs2 :=
+      arrLensOk_set (arrLensOk_set (arrLensOk_set (arrLensOk_congr_hdr rfl hlens)
+        .sim_sig sig2 hlen_sig) .glue_used gu2 hlen_gu) .scratch_buf scr2 hlen_scr
+    have hout2_0 : ∀ a, a ∉ sweepVarArrs → vs2 a = vs₀ a := fun a ha =>
+      (hout2 a fun hmem => ha (sweepSimArrs_sub_sweepVar hmem)).trans (hout a ha)
+    have hrefs2 : arenaClauseRefs vs2.arena h2.arena_len.toNat =
+        arenaClauseRefs vs₀.arena h₀.arena_len.toNat := by
+      rw [show vs2.arena = vs.arena from hout2 .arena (by decide)]; exact hrefs
+    have hrep2 : CongReprInv F_cur (2 * h2.cur_vars.toNat) vs2.repr := by
+      rw [show vs2.repr = vs.repr from hout2 .repr (by decide)]; exact hrep
+    have hgu2 : VarGuPres vs₀.glue_used vs2.glue_used :=
+      fun i hi h0 h1' h2' h3 h4 h5 h24 h25 hhw him => by
+        rw [show vs2.glue_used = gu2 from
+          (@ArrVals.get_set_ne _ .scratch_buf .glue_used (by decide) scr2).trans
+            (@ArrVals.get_set_self _ .glue_used gu2)]
+        exact (hgu_s i hi h2' h3).trans (hgu i hi h0 h1' h2' h3 h4 h5 h24 h25 hhw him)
+    have htmk_sub2 : ∀ u < h₀.cur_vars.toNat, vs2.tarjan_mark[u]?.getD 0#32 ≠ 0#32 →
+        ∃ k < nv.toNat, (vs2.work_stk1[k]?.getD 0#32).toNat = u := by
+      have hws2 : vs2.work_stk1 = vs.work_stk1 :=
+        (@ArrVals.get_set_ne _ .scratch_buf .work_stk1 (by decide) scr2).trans
+          ((@ArrVals.get_set_ne _ .glue_used .work_stk1 (by decide) gu2).trans
+            (@ArrVals.get_set_ne vs .sim_sig .work_stk1 (by decide) sig2))
+      rw [show vs2.tarjan_mark = vs.tarjan_mark from hout2 .tarjan_mark (by decide), hws2]
+      exact htmk_sub
+    have hfuel2_0 : h2.fuel.toNat ≤ h₀.fuel.toNat := Nat.le_trans hfuel2 hfuel
+    have hws_h2 : h2.work_stk1 = h.work_stk1 := rfl
+    have htmk_h2 : h2.tarjan_mark = h.tarjan_mark := rfl
+    have hsb_h2 : h2.scratch_buf = h.scratch_buf := rfl
+    have hsc_h2 : (kittenLayoutOfCap h2.scratch_cap.toNat).mv32 = L.mv32 := rfl
+    refine var_after_sim_shell_wp
+      (fun hff => wp_expr_eq (by rw [hws_h2, htmk_h2, hsb_h2, hsc_h2])
+        (var_sim_unsat_wp hSaveCore hApplyCore hQ hkh2 hd2 hlens2 hfr2 hcv hfuel2_0
+          hout2_0 hrefs2 hrep2 hgu2 hcone2 hhwm2 htmk_sub2 (huns2 hff) hm2'))
+      (fun _ => wp_expr_eq (by rw [hws_h2, htmk_h2])
+        (var_arr_tmk_clear_wp hb2 hlens2 hcv hcone2.nv_le_cv hcone2.cone_lt htmk_sub2 hm2'
+          fun tmk' m' ht_len ht_z hm_end => by
+            sym =>
+              fstep
+              ftactic =>
+                exact var_set_tmk_q hQ hfr2 hcv hfuel2_0 hkh2 hd2 hlens2 hout2_0 hrefs2 hrep2 hgu2
+                  hhwm2.1 ht_len ht_z (Or.inl rfl) (fun he => by cases he) hm_end))
+      (fun _ _ => wp_expr_eq (by rw [hws_h2, htmk_h2])
+        (var_after_units_wp hUnits hClasses hDenseProp hQ hkh2 hd2 hlens2 hfr2 hcv
+          hfuel2_0 hout2_0 hrefs2 hrep2 hgu2 hcone2 hhwm2 htmk_sub2 hm2'))
 
 /-! ## 4. Main `kissat_sweep_variable_wp` Theorem -/
 
-private theorem var_e_let {V L rs ts} {op₁ op₂ : Op V ts} {k₁ k₂ : Tup V ts → Expr V L rs}
-    (ho : op₁ = op₂) (hk : ∀ x, k₁ x = k₂ x) : Expr.let_ op₁ k₁ = Expr.let_ op₂ k₂ := by
-  subst ho; exact congrArg (Expr.let_ op₁) (funext hk)
-private theorem var_e_load {V L rs t} {a₁ a₂ : Arg V i64} {k₁ k₂ : V t → Expr V L rs}
-    (ha : a₁ = a₂) (hk : ∀ x, k₁ x = k₂ x) : Expr.load t a₁ k₁ = Expr.load t a₂ k₂ := by
-  subst ha; exact congrArg (Expr.load t a₁) (funext hk)
-private theorem var_e_store {V L rs t} {v₁ v₂ : Arg V t} {a₁ a₂ : Arg V i64}
-    {k₁ k₂ : Expr V L rs} (hv : v₁ = v₂) (ha : a₁ = a₂) (hk : k₁ = k₂) :
-    Expr.store v₁ a₁ k₁ = Expr.store v₂ a₂ k₂ := by subst hv; subst ha; subst hk; rfl
-private theorem var_e_call {V L rs} (f : Sym) {as bs : List Ty}
-    {a₁ a₂ : Tup (Arg V) as} {k₁ k₂ : Tup V bs → Expr V L rs}
-    (ha : a₁ = a₂) (hk : ∀ x, k₁ x = k₂ x) : Expr.call f a₁ k₁ = Expr.call f a₂ k₂ := by
-  subst ha; exact congrArg (Expr.call f a₁) (funext hk)
-private theorem var_e_jnz {V L rs} {c₁ c₂ : Arg V Ty.bool} {t₁ t₂ e₁ e₂ : Expr V L rs}
-    (hc : c₁ = c₂) (ht : t₁ = t₂) (he : e₁ = e₂) : Expr.jnz c₁ t₁ e₁ = Expr.jnz c₂ t₂ e₂ := by
-  subst hc; subst ht; subst he; rfl
-private theorem var_e_grp {V L rs sig} {b₁ b₂ : Tup L sig → Blocks V L rs sig}
-    {k₁ k₂ : Tup L sig → Expr V L rs} (hb : ∀ j, b₁ j = b₂ j) (hk : ∀ j, k₁ j = k₂ j) :
-    Expr.group b₁ k₁ = Expr.group b₂ k₂ := by rw [funext hb, funext hk]
-private theorem var_e_cons {V L rs ts sig} {h₁ h₂ : Tup V ts → Expr V L rs}
-    {t₁ t₂ : Blocks V L rs sig} (hh : ∀ x, h₁ x = h₂ x) (ht : t₁ = t₂) :
-    Blocks.cons h₁ t₁ = Blocks.cons h₂ t₂ := by rw [funext hh, ht]
+private theorem var_prol_shell_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {hp : BitVec 64} {root_v : BitVec 32} {h : FullHdr} {R0 R1 : Mem 64 → Prop} {m : Mem 64}
+    {kAfterMaxV : Val i32 → Expr Val Cont [i64]}
+    (hMaxV : Γ.Has "kitten_max_vars" kittenMaxVarsSpec)
+    (hmv_ne0 : (BitVec.ofNat 64 (kittenMaxVars h.scratch_cap.toNat)).setWidth 32 ≠ 0#32)
+    (hm : (Eq (h.At hp) ⋆ R0 ⋆ R1) m)
+    (hk : wp Γ Q X
+      (kAfterMaxV ((BitVec.ofNat 64 (kittenMaxVars h.scratch_cap.toNat)).setWidth 32)) m) :
+    wp Γ Q X (swVarProlShell hp root_v kAfterMaxV) m := by
+  unfold swVarProlShell
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hMaxV
+      dsimp only [kittenMaxVarsSpec]
+      sym =>
+        fsteps_nogrp
+        ftactic => exact hk
 
-local syntax "var_p1" : tactic
-local macro_rules
-  | `(tactic| var_p1) => `(tactic| first
-      | refine var_e_let rfl (fun _ => ?_)
-      | refine var_e_load rfl (fun _ => ?_)
-      | refine var_e_store rfl rfl ?_
-      | refine var_e_call _ rfl (fun _ => ?_)
-      | refine var_e_jnz rfl ?_ ?_
-      | refine var_e_grp (fun _ => ?_) (fun _ => ?_)
-      | refine var_e_cons (fun _ => ?_) ?_
-      | exact rfl)
-local syntax "var_p4" : tactic
-local macro_rules | `(tactic| var_p4) => `(tactic|
-  (all_goals try var_p1); (all_goals try var_p1);
-  (all_goals try var_p1); (all_goals try var_p1))
-local syntax "var_p16" : tactic
-local macro_rules | `(tactic| var_p16) => `(tactic| var_p4; var_p4; var_p4; var_p4)
-local syntax "var_p64" : tactic
-local macro_rules | `(tactic| var_p64) => `(tactic| var_p16; var_p16; var_p16; var_p16)
+private theorem var_ticks_shell_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {hp : BitVec 64} {root_v mv : BitVec 32} {h : FullHdr} {scr : List (BitVec 32)}
+    (R1 : Mem 64 → Prop) {m : Mem 64}
+    {kCallFind : Val i64 → Val i64 → Val i32 → Expr Val Cont [i64]}
+    (hmv_bds : mv.toNat ≤ 8192)
+    (hk11_bd : 1280 + 2 * mv.toNat + 11 < scr.length)
+    (hm : (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr ⋆ R1) m)
+    (hk : ∀ m_t scr_t,
+      scr_t = scr.set (1280 + 2 * mv.toNat + 11) 0#32 →
+      (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr_t ⋆ R1) m_t →
+      wp Γ Q X
+        (kCallFind (h.scratch_buf + BitVec.setWidth 64 (1280#32 + mv <<< 1) * 4#64)
+          h.repr (root_v <<< 1)) m_t) :
+    wp Γ Q X (swVarTicksShell hp root_v mv kCallFind) m := by
+  unfold swVarTicksShell
+  have hsh : (mv <<< 1 : BitVec 32).toNat = 2 * mv.toNat := by
+    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
+  have h1280 : (1280#32 + (mv <<< 1) : BitVec 32).toNat = 1280 + 2 * mv.toNat := by
+    rw [BitVec.toNat_add, hsh]; change (1280 + 2 * mv.toNat) % 2 ^ 32 = _
+    exact Nat.mod_eq_of_lt (by omega)
+  have hbd : (1280#32 + (mv <<< 1) : BitVec 32).toNat + 11 < scr.length := by
+    rw [h1280]; exact hk11_bd
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      rename_i m_t scr_t hscr_t _ hm_t
+      refine hk m_t scr_t ?_ (sep_cast hm_t (by ac_rfl))
+      rw [hscr_t]
+
+private theorem var_check_find_shell_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {root_v r0 : BitVec 32} {m0 : Mem 64} {kCallCone : Expr Val Cont [i64]}
+    (hRet1 : Q (1#64, ()) m0)
+    (hk : wp Γ Q X kCallCone m0) :
+    wp Γ Q X (swVarCheckFindShell root_v r0 kCallCone) m0 := by
+  unfold swVarCheckFindShell
+  sym =>
+    fsteps_nogrp
+    ftactic => exact hk
+
+private theorem var_unpack_shell_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {hp pk : BitVec 64} {h1 : FullHdr} (R1 : Mem 64 → Prop) {m1 : Mem 64}
+    {kAfterCone : Val i64 → Val i64 → Val i32 → Val i32 → Expr Val Cont [i64]}
+    (hm1 : (Eq (h1.At hp) ⋆ R1) m1)
+    (hk : wp Γ Q X
+      (kAfterCone h1.work_stk1 h1.tarjan_mark
+        ((pk &&& 0xFFFF#64).setWidth 32) ((pk >>> 16).setWidth 32)) m1) :
+    wp Γ Q X (swVarUnpackShell hp pk kAfterCone) m1 := by
+  unfold swVarUnpackShell
+  sym =>
+    fsteps_nogrp
+    ftactic => exact hk
 
 public theorem kissat_sweep_variable_wp (Γ : Env)
     (hMaxV : Γ.Has "kitten_max_vars" kittenMaxVarsSpec)
@@ -1134,18 +1254,11 @@ public theorem kissat_sweep_variable_wp (Γ : Env)
     ∀ args m Q X, sweepVarSpec args m Q X → Func.wp Γ kissat_sweep_variable_body args m Q X := by
   rintro ⟨hp, root_v, tick_lim, ⟨⟩⟩ m Q X
     ⟨h, F0, F_cur, vs, R, hkh, hd, hlens, hroot, htmk_z, hrep, hhwm, hm, hQ⟩
-  refine wp_expr_eq ?_ (e₁ := swVarTopAst hp root_v tick_lim) ?_
-  · change swVarTopAst hp root_v tick_lim =
-      kissat_sweep_variable_body Val Cont (hp, root_v, tick_lim, ())
-    rw [kissat_sweep_variable_body.eq_def]
-    unfold swVarTopAst swVarAfterConeAst swVarSimUnsatAst swVarAfterUnitsAst
-      swVarAfterClassesAst swVarInconsRet20Ast swVarTmkClearAst
-    var_p64; var_p64; var_p64; var_p64; var_p64; var_p64
+  refine wp_expr_eq (swVarTopAst_eq hp root_v tick_lim) (e₁ := swVarTopAst hp root_v tick_lim) ?_
   unfold swVarTopAst
   let L := kittenLayoutOfCap h.scratch_cap.toNat
   have hb := hkh.toBounds; have hL := sweep_layout_valid hkh.scr_ge hb.scratch_cap_lt
   have hmv_bds := sweep_maxV_bounds hkh.scr_ge
-  have ⟨_, hk32⟩ := classes_k6_base_toNat L hL hmv_bds.2.1
   have hmv_eq : (BitVec.ofNat 64 (kittenMaxVars h.scratch_cap.toNat)).setWidth 32 = L.mv32 :=
     BitVec.eq_of_toNat_eq (by
       rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, Proofs.Kitten.kittenLayout_mv32_toNat hL,
@@ -1165,124 +1278,105 @@ public theorem kissat_sweep_variable_wp (Γ : Env)
     have h1 := (classes_k6_scr_le h vs.scratch_buf.length 0 hkh.scr_ge hb.scratch_cap_lt
       hscr_len).1
     dsimp only [L]; unfold KittenLayout.k6Base; omega
-  have hk32' : 1280 + 2 * (kittenLayoutOfCap h.scratch_cap.toNat).mv32.toNat + 11 =
-      L.k6Base + 11 := by
+  have hk32' : 1280 + 2 * L.mv32.toNat + 11 = L.k6Base + 11 := by
     have hmv_n := Proofs.Kitten.kittenLayout_mv32_toNat hL
     dsimp only [L] at hmv_n ⊢; unfold KittenLayout.k6Base; omega
-  have hk11_bd' :
-      1280 + 2 * (kittenLayoutOfCap h.scratch_cap.toNat).mv32.toNat + 11 <
-        vs.scratch_buf.length := by
-    rw [hk32']; exact hk11_bd
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hMaxV; dsimp only [kittenMaxVarsSpec]
-      sym =>
-        fsteps_nogrp
-        ftactic =>
-          rw [sweepVar_carve_scr h vs] at hm
-          rw [hmv_eq]
-          sym =>
-            fsteps_nogrp
-            ftactic =>
-              rename_i m_t p_t hp_t _ hm_t
-              let scr_t := vs.scratch_buf.set (L.k6Base + 11) 0#32
-              have hp_t' : p_t = scr_t := by rw [hp_t, hk32']
-              rw [hp_t'] at hm_t
-              let vs_t := vs.set .scratch_buf scr_t
-              have hm_t' : (Eq (h.At hp) ⋆ ArrSet h sweepVarArrs vs_t ⋆ R) m_t :=
-                sweepVar_set_scr_mem (sep_cast hm_t (by ac_rfl))
-              have hlens_t : ArrLensOk h sweepVarArrs vs_t :=
-                arrLensOk_set hlens .scratch_buf scr_t (List.length_set.trans hscr_len)
-              have hd_t : SweepDenseInvW F0 F_cur h vs_t := sweepDenseInvW_congr hd rfl rfl rfl rfl
-                hd.cur_level_zero rfl hd.witness.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl
-                rfl fun l hl => by
-                  rw [show vs_t.lit_mark = vs.lit_mark from
-                    @ArrVals.get_set_ne vs .scratch_buf .lit_mark (by decide) scr_t]
-                  exact hd.lit_marks_clear l hl
-              have hout_t : ∀ a, a ∉ sweepVarArrs → vs_t a = vs a := fun a ha =>
-                @ArrVals.get_set_ne vs .scratch_buf a (fun he => ha (by subst he; decide)) scr_t
-              have hhwm_t : KittenHwmClean L (vs_t.glue_used[swpGuHwm]?.getD 0#32)
-                  (kittenStateOfScratch L vs_t.scratch_buf) :=
-                kittenHwmClean_set_ticks hL (hscr_len.trans (sweep_layout_scrLen hkh.scr_ge).symm)
-                  hhwm 0#32
-              rw [sweepVar_carve_repr h vs_t] at hm_t'
-              apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hFind
-              refine ⟨F_cur, 2 * h.cur_vars.toNat, vs_t.repr, _, hrep, hrl_lt, by framecalc,
-                fun r0 repr0 m0 hrep0_len hrep0 _ _ _ hm0 => ?_⟩
-              let vs0 := vs_t.set .repr repr0
-              have hm0' : (Eq (h.At hp) ⋆ ArrSet h sweepVarArrs vs0 ⋆ R) m0 :=
-                sweepVar_set_repr_mem (sep_cast hm0 (by ac_rfl))
-              have hd0 : SweepDenseInvW F0 F_cur h vs0 := sweepDenseInvW_congr hd_t rfl rfl rfl rfl
-                hd_t.cur_level_zero rfl hd_t.witness.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl
-                rfl rfl fun l hl => by
-                  rw [show vs0.lit_mark = vs_t.lit_mark from
-                    @ArrVals.get_set_ne vs_t .repr .lit_mark (by decide) repr0]
-                  exact hd_t.lit_marks_clear l hl
-              have hlens0 : ArrLensOk h sweepVarArrs vs0 :=
-                arrLensOk_set hlens_t .repr repr0 (hrep0_len.trans (hlens_t .repr (by decide)))
-              have hout0 : ∀ a, a ∉ sweepVarArrs → vs0 a = vs a := fun a ha =>
-                (@ArrVals.get_set_ne vs_t .repr a (fun he => ha (by subst he; decide)) repr0).trans
-                  (hout_t a ha)
-              have htmk0 : SweepTmkZero h.cur_vars.toNat vs0.tarjan_mark := fun v hv => by
-                rw [show vs0.tarjan_mark = vs_t.tarjan_mark from
-                  @ArrVals.get_set_ne vs_t .repr .tarjan_mark (by decide) repr0]
-                exact htmk_z v hv
-              have hhwm0 : KittenHwmClean L (vs0.glue_used[swpGuHwm]?.getD 0#32)
-                  (kittenStateOfScratch L vs0.scratch_buf) := hhwm_t
-              sym =>
-                fsteps_nogrp
-                · ftactic =>
-                    exact hQ 1#64 h vs0 m0 (SweepDenseFrame.refl hd.cur_level_zero) rfl
-                      (Nat.le_refl _) hkh hd0 hlens0 hout0 rfl htmk0 hrep0
-                      (fun _ _ _ _ _ _ _ _ _ _ _ _ => rfl) hhwm0 (Or.inl rfl)
-                      (fun he => by cases he) hm0'
-                · ftactic =>
-                    rw [ArrSet.carve sweepConeArrs sweepConeArrs_sub_sweepVar sweepVarArrs_nodup
-                      sweepConeArrs_nodup] at hm0'
-                    apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hCone
-                    refine ⟨h, F0, F_cur, vs0, _, hb, hkh.scr_ge, hd0,
-                      arrLensOk_subset sweepConeArrs_sub_sweepVar hlens0, hroot, htmk0, hhwm0,
-                      by framecalc,
-                      fun pk h1 vs1 m1 hfr1 hcv1 _ hfuel1 _ _ _ _ hb1 hout1 _ _ _ hrep_eq1
-                        hrefs1 hd1 hlen1 hcone1 _ hgu_c1 hhwm1 htmk1 hm1 => ?_⟩
-                    have hm1' : (Eq (h1.At hp) ⋆ ArrSet h1 sweepVarArrs vs1 ⋆ R) m1 :=
-                      var_merge_eq sweepConeArrs_sub_sweepVar sweepConeArrs_nodup hfr1.hdr.cfg
-                        hout1 (by framecalc)
-                    have hkh1 := sweepKittenHdr_of_frame hkh hb1 hfr1.hdr.cfg
-                    have hlens1 := arrLensOk_merge hfr1.hdr.cfg hlens0 hlen1 hout1
-                    have hout1_0 : ∀ a, a ∉ sweepVarArrs → vs1 a = vs a := fun a ha =>
-                      (hout1 a fun hmem => ha (sweepConeArrs_sub_sweepVar hmem)).trans (hout0 a ha)
-                    have hrep1 : CongReprInv F_cur (2 * h1.cur_vars.toNat) vs1.repr := by
-                      rw [hcv1, hrep_eq1]; exact hrep0
-                    have hgu1 : VarGuPres vs.glue_used vs1.glue_used :=
-                      fun i hi h0 h1' h2 h3 h4 h5 _ _ hhw him =>
-                        hgu_c1 i hi h0 h1' h2 h3 h4 h5 hhw him
-                    let nv : BitVec 32 := (pk &&& 0xFFFF#64).setWidth 32
-                    let nc : BitVec 32 := (pk >>> 16).setWidth 32
-                    have hnv_eq : nv.toNat = (pk &&& 0xFFFF#64).toNat := by
-                      dsimp only [nv]; rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by
-                        have h1' := hcone1.nv_le_maxV
-                        have h2' := sweep_maxV_bounds hkh1.scr_ge
-                        change _ < 2 ^ 32; omega)]
-                    have hcone1' : SweepConeOk F_cur h1 vs1 nv.toNat := by
-                      rw [hnv_eq]; exact hcone1
-                    have htmk1' : ∀ u < h.cur_vars.toNat,
-                        vs1.tarjan_mark[u]?.getD 0#32 ≠ 0#32 →
-                        ∃ k < nv.toNat, (vs1.work_stk1[k]?.getD 0#32).toNat = u := by
-                      rw [hnv_eq]; exact htmk1
-                    have hsb1 : h1.scratch_buf = h.scratch_buf :=
-                      congrArg FullHdrCfg.scratch_buf hfr1.hdr.cfg
-                    have hsc1 : h1.scratch_cap = h.scratch_cap :=
-                      congrArg FullHdrCfg.scratch_cap hfr1.hdr.cfg
-                    have hL1_mv : (kittenLayoutOfCap h1.scratch_cap.toNat).mv32 = L.mv32 := by
-                      rw [hsc1]
-                    clear hm1
-                    sym =>
-                      fsteps_nogrp; ftactic =>
-                        refine wp_expr_eq (by dsimp only [nv, nc]; rw [hsb1, hL1_mv]; rfl)
-                          (var_after_cone_wp hSim hSaveCore hApplyCore hUnits hClasses hDenseProp
-                            hQ hb1 hkh1 hd1 hlens1 hfr1 hcv1 (by rw [hfuel1]; exact Nat.le_refl _)
-                            hout1_0 hrefs1 hrep1 hgu1 hcone1' hhwm1 htmk1' hm1')
+  refine var_prol_shell_wp hMaxV hmv_ne0 hm ?_
+  rw [hmv_eq]
+  rw [sweepVar_carve_scr h vs] at hm
+  refine var_ticks_shell_wp (ArrSet h (sweepVarArrs.erase .scratch_buf) vs ⋆ R)
+    (by rw [Proofs.Kitten.kittenLayout_mv32_toNat hL]; exact hmv_bds.2.1)
+    (by rw [hk32']; exact hk11_bd) (sep_cast hm (by ac_rfl)) ?_
+  intro m_t p_t hp_t hm_t
+  clear hm
+  let scr_t := vs.scratch_buf.set (L.k6Base + 11) 0#32
+  have hp_t' : p_t = scr_t := by rw [hp_t, hk32']
+  rw [hp_t'] at hm_t
+  let vs_t := vs.set .scratch_buf scr_t
+  have hm_t' : (Eq (h.At hp) ⋆ ArrSet h sweepVarArrs vs_t ⋆ R) m_t :=
+    sweepVar_set_scr_mem (sep_cast hm_t (by ac_rfl))
+  clear hm_t
+  have hlens_t : ArrLensOk h sweepVarArrs vs_t :=
+    arrLensOk_set hlens .scratch_buf scr_t (List.length_set.trans hscr_len)
+  have hd_t : SweepDenseInvW F0 F_cur h vs_t := sweepDenseInvW_congr hd rfl rfl rfl rfl
+    hd.cur_level_zero rfl hd.witness.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl
+    rfl fun l hl => by
+      rw [show vs_t.lit_mark = vs.lit_mark from
+        @ArrVals.get_set_ne vs .scratch_buf .lit_mark (by decide) scr_t]
+      exact hd.lit_marks_clear l hl
+  have hout_t : ∀ a, a ∉ sweepVarArrs → vs_t a = vs a := fun a ha =>
+    @ArrVals.get_set_ne vs .scratch_buf a (fun he => ha (by subst he; decide)) scr_t
+  have hhwm_t : KittenHwmClean L (vs_t.glue_used[swpGuHwm]?.getD 0#32)
+      (kittenStateOfScratch L vs_t.scratch_buf) :=
+    kittenHwmClean_set_ticks hL (hscr_len.trans (sweep_layout_scrLen hkh.scr_ge).symm) hhwm 0#32
+  rw [sweepVar_carve_repr h vs_t] at hm_t'
+  apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hFind
+  refine ⟨F_cur, 2 * h.cur_vars.toNat, vs_t.repr, _, hrep, hrl_lt, by framecalc,
+    fun r0 repr0 m0 hrep0_len hrep0 _ _ _ hm0 => ?_⟩
+  clear hm_t'
+  let vs0 := vs_t.set .repr repr0
+  have hm0' : (Eq (h.At hp) ⋆ ArrSet h sweepVarArrs vs0 ⋆ R) m0 :=
+    sweepVar_set_repr_mem (sep_cast hm0 (by ac_rfl))
+  clear hm0
+  have hd0 : SweepDenseInvW F0 F_cur h vs0 := sweepDenseInvW_congr hd_t rfl rfl rfl rfl
+    hd_t.cur_level_zero rfl hd_t.witness.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl
+    rfl rfl fun l hl => by
+      rw [show vs0.lit_mark = vs_t.lit_mark from
+        @ArrVals.get_set_ne vs_t .repr .lit_mark (by decide) repr0]
+      exact hd_t.lit_marks_clear l hl
+  have hlens0 : ArrLensOk h sweepVarArrs vs0 :=
+    arrLensOk_set hlens_t .repr repr0 (hrep0_len.trans (hlens_t .repr (by decide)))
+  have hout0 : ∀ a, a ∉ sweepVarArrs → vs0 a = vs a := fun a ha =>
+    (@ArrVals.get_set_ne vs_t .repr a (fun he => ha (by subst he; decide)) repr0).trans
+      (hout_t a ha)
+  have htmk0 : SweepTmkZero h.cur_vars.toNat vs0.tarjan_mark := fun v hv => by
+    rw [show vs0.tarjan_mark = vs_t.tarjan_mark from
+      @ArrVals.get_set_ne vs_t .repr .tarjan_mark (by decide) repr0]
+    exact htmk_z v hv
+  have hhwm0 : KittenHwmClean L (vs0.glue_used[swpGuHwm]?.getD 0#32)
+      (kittenStateOfScratch L vs0.scratch_buf) := hhwm_t
+  refine var_check_find_shell_wp
+    (hQ 1#64 h vs0 m0 (SweepDenseFrame.refl hd.cur_level_zero) rfl (Nat.le_refl _) hkh hd0 hlens0
+      hout0 rfl htmk0 hrep0 (fun _ _ _ _ _ _ _ _ _ _ _ _ => rfl) hhwm0 (Or.inl rfl)
+      (fun he => by cases he) hm0') ?_
+  rw [ArrSet.carve sweepConeArrs sweepConeArrs_sub_sweepVar sweepVarArrs_nodup sweepConeArrs_nodup]
+    at hm0'
+  apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hCone
+  refine ⟨h, F0, F_cur, vs0, _, hb, hkh.scr_ge, hd0,
+    arrLensOk_subset sweepConeArrs_sub_sweepVar hlens0, hroot, htmk0, hhwm0, by framecalc,
+    fun pk h1 vs1 m1 hfr1 hcv1 _ hfuel1 _ _ _ _ hb1 hout1 _ _ _ hrep_eq1
+      hrefs1 hd1 hlen1 hcone1 _ hgu_c1 hhwm1 htmk1 hm1 => ?_⟩
+  clear hm0'
+  have hm1' : (Eq (h1.At hp) ⋆ ArrSet h1 sweepVarArrs vs1 ⋆ R) m1 :=
+    var_merge_eq sweepConeArrs_sub_sweepVar sweepConeArrs_nodup hfr1.hdr.cfg hout1 (by framecalc)
+  clear hm1
+  have hkh1 := sweepKittenHdr_of_frame hkh hb1 hfr1.hdr.cfg
+  have hlens1 := arrLensOk_merge hfr1.hdr.cfg hlens0 hlen1 hout1
+  have hout1_0 : ∀ a, a ∉ sweepVarArrs → vs1 a = vs a := fun a ha =>
+    (hout1 a fun hmem => ha (sweepConeArrs_sub_sweepVar hmem)).trans (hout0 a ha)
+  have hrep1 : CongReprInv F_cur (2 * h1.cur_vars.toNat) vs1.repr := by
+    rw [hcv1, hrep_eq1]; exact hrep0
+  have hgu1 : VarGuPres vs.glue_used vs1.glue_used :=
+    fun i hi h0 h1' h2 h3 h4 h5 _ _ hhw him => hgu_c1 i hi h0 h1' h2 h3 h4 h5 hhw him
+  let nv : BitVec 32 := (pk &&& 0xFFFF#64).setWidth 32
+  have hnv_eq : nv.toNat = (pk &&& 0xFFFF#64).toNat := by
+    dsimp only [nv]; rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by
+      have h1' := hcone1.nv_le_maxV
+      have h2' := sweep_maxV_bounds hkh1.scr_ge
+      change _ < 2 ^ 32; omega)]
+  have hcone1' : SweepConeOk F_cur h1 vs1 nv.toNat := by rw [hnv_eq]; exact hcone1
+  have htmk1' : ∀ u < h.cur_vars.toNat,
+      vs1.tarjan_mark[u]?.getD 0#32 ≠ 0#32 →
+      ∃ k < nv.toNat, (vs1.work_stk1[k]?.getD 0#32).toNat = u := by
+    rw [hnv_eq]; exact htmk1
+  have hsb1 : h1.scratch_buf = h.scratch_buf := congrArg FullHdrCfg.scratch_buf hfr1.hdr.cfg
+  have hsc1 : h1.scratch_cap = h.scratch_cap := congrArg FullHdrCfg.scratch_cap hfr1.hdr.cfg
+  have hL1_mv : (kittenLayoutOfCap h1.scratch_cap.toNat).mv32 = L.mv32 := by rw [hsc1]
+  refine var_unpack_shell_wp (ArrSet h1 sweepVarArrs vs1 ⋆ R)
+    (sep_cast hm1' (by ac_rfl)) ?_
+  refine wp_expr_eq (by rw [hsb1, hL1_mv])
+    (var_after_cone_wp hSim hSaveCore hApplyCore hUnits hClasses hDenseProp hQ hb1 hkh1 hd1 hlens1
+      hfr1 hcv1 (by rw [hfuel1]; exact Nat.le_refl _) hout1_0 hrefs1 hrep1 hgu1 hcone1' hhwm1 htmk1'
+      hm1')
 
 end LeanQbe.T.Examples.Kissat.Proofs.Sweep

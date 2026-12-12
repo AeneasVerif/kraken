@@ -24,6 +24,7 @@ canonical `framecalc.check true`.
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
@@ -38,7 +39,7 @@ open LeanQbe.T.Examples.Kissat.Src.Kitten
 
 /-! ## 1. Main DFS Loop WP Proof -/
 
-@[reducible] private def kscDfsLoopExpr (E : KittenSub) (kPtr : BitVec 64)
+@[reducible] private noncomputable def kscDfsLoopExpr (E : KittenSub) (kPtr : BitVec 64)
     (alen sp0 top_end : BitVec 32) (Js_exit : Cont [i32, i32, i32]) : Expr Val Cont [i32] :=
   Expr.group (sig := [[i32, i32, i32]])
     (fun Js_1 =>
@@ -281,6 +282,7 @@ private structure KscState where
   clSz : List (BitVec 32)
   ar : List (BitVec 32)
 
+set_option framecalc.foldPk false in
 private theorem ksc_dfs_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr : BitVec 64}
     {ks : KittenState} {top_end sp0 : BitVec 32} {ar0 : List (BitVec 32)}
@@ -800,7 +802,7 @@ private theorem ksc_kPtr_eq (h : FullHdr)
   have hmv_lt : (kittenLayoutOfCap h.scratch_cap.toNat).maxV < 2 ^ 30 := by omega
   rw [hmv_cap_eq]; grind
 
-@[reducible] private def kscMainBodyExpr (E : KittenSub) (kPtr : BitVec 64)
+@[reducible] private noncomputable def kscMainBodyExpr (E : KittenSub) (kPtr : BitVec 64)
     (alen rref top_end : BitVec 32) : Expr Val Cont [i32] :=
   Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var alen, ()) } fun p_45 =>
   Expr.let_

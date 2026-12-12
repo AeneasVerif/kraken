@@ -24,6 +24,7 @@ used by `Proofs.Kitten.kitten_compute_failing_cid` under canonical `framecalc.ch
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
@@ -98,7 +99,7 @@ public theorem k2Analyze_to_k2Cf {E : KittenSub} {kPtr : BitVec 64} {ks : Kitten
     K2CfMem E kPtr ks R m :=
   (kcf_eq_k2Analyze E kPtr ks R) ▸ hm
 
-public theorem k2Cf_to_k2Analyze {E : KittenSub} {kPtr : BitVec 64} {ks : KittenState}
+private theorem k2Cf_to_k2Analyze {E : KittenSub} {kPtr : BitVec 64} {ks : KittenState}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : K2CfMem E kPtr ks R m) :
     K2AnalyzeMem E kPtr ks R m :=
   (kcf_eq_k2Analyze E kPtr ks R).symm ▸ hm
@@ -106,38 +107,35 @@ public theorem k2Cf_to_k2Analyze {E : KittenSub} {kPtr : BitVec 64} {ks : Kitten
 public theorem kcf_ptr_assump (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid) :
     kPtr + BitVec.setWidth 64 (32#32 + 9#32 * E.mv32) * 4 =
       kPtr + BitVec.ofNat 64 (4 * E.oAssump) := by
-  have := kittenSub_effV_bounds hE; have := kittenSub_mv32_toNat hE
-  unfold KittenSub.oAssump; grind
-
-public theorem kcf_ptr_vals (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid) :
-    kPtr + BitVec.setWidth 64 (32#32 + 10#32 * E.mv32) * 4 =
-      kPtr + BitVec.ofNat 64 (4 * E.oVals) := by
-  have := kittenSub_effV_bounds hE; have := kittenSub_mv32_toNat hE
-  unfold KittenSub.oVals; grind
-
-public theorem kcf_ptr_cloff (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid) :
-    kPtr + BitVec.setWidth 64
-        ((32#32 + 12#32 * E.mv32) + (E.mv32 >>> 1) + (E.mc32 <<< 2)) * 4 =
-      kPtr + BitVec.ofNat 64 (4 * E.oClOff) :=
-  k2a_ptr_cloff kPtr hE
+  have hb := kittenSub_effV_bounds hE; have hmv := kittenSub_mv32_toNat hE
+  refine congrArg (kPtr + ·) (BitVec.eq_of_toNat_eq ?_)
+  have h9 : (9#32 * E.mv32).toNat = 9 * E.effV := by
+    rw [BitVec.toNat_mul, hmv, show (9#32 : BitVec 32).toNat = 9 from rfl,
+      Nat.mod_eq_of_lt (by omega)]
+  have hadd : (32#32 + 9#32 * E.mv32).toNat = E.oAssump := by
+    rw [BitVec.toNat_add, h9, show (32#32 : BitVec 32).toNat = 32 from rfl,
+      Nat.mod_eq_of_lt (by omega)]; rfl
+  rw [BitVec.toNat_mul, BitVec.toNat_setWidth, hadd, show (4 : BitVec 64).toNat = 4 from rfl,
+    BitVec.toNat_ofNat]
+  have hoa : E.oAssump < 2 ^ 20 := by unfold KittenSub.oAssump; omega
+  rw [Nat.mod_eq_of_lt (by omega : E.oAssump < 2 ^ 64),
+    Nat.mod_eq_of_lt (by omega : E.oAssump * 4 < 2 ^ 64),
+    Nat.mod_eq_of_lt (by omega : 4 * E.oAssump < 2 ^ 64), Nat.mul_comm]
 
 public theorem kcf_ptr_clsz (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid) :
     kPtr + BitVec.ofNat 64 (4 * E.oClOff) + BitVec.setWidth 64 E.mc32 * 4 =
-      kPtr + BitVec.ofNat 64 (4 * E.oClSz) := by
-  have := kittenSub_effV_bounds hE; have := kittenSub_maxCl_bounds hE
-  have := kittenSub_mc32_toNat hE; unfold KittenSub.oClSz; grind
+      kPtr + BitVec.ofNat 64 (4 * E.oClSz) :=
+  k1_ptr_clsz_step kPtr hE
 
 public theorem kcf_ptr_wtail (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid) :
     kPtr + BitVec.ofNat 64 (4 * E.oClSz) + BitVec.setWidth 64 E.mc32 * 4 =
-      kPtr + BitVec.ofNat 64 (4 * E.oWTail) := by
-  have := kittenSub_effV_bounds hE; have := kittenSub_maxCl_bounds hE
-  have := kittenSub_mc32_toNat hE; unfold KittenSub.oWTail; grind
+      kPtr + BitVec.ofNat 64 (4 * E.oWTail) :=
+  k1_ptr_wtail_step kPtr hE
 
 public theorem kcf_ptr_arena (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid) :
     kPtr + BitVec.ofNat 64 (4 * E.oWTail) + BitVec.setWidth 64 (3#32 * E.mv32) * 4 =
-      kPtr + BitVec.ofNat 64 (4 * E.oArena) := by
-  have := kittenSub_effV_bounds hE; have := kittenSub_mv32_toNat hE
-  unfold KittenSub.oArena KittenSub.oWTail; grind
+      kPtr + BitVec.ofNat 64 (4 * E.oArena) :=
+  k1_ptr_arena_of_wtail kPtr hE
 
 private theorem kcf_hdr_set_alen_nc (ks : KittenState) (al nc' : BitVec 32) :
     ((kittenHdrWords ks).set (52 / 4) al).set (4 / 4) nc' =
@@ -199,16 +197,16 @@ public theorem kcf_nodup_subset_length {n : Nat} :
     · exact Nat.le_trans (ih hnd fun x hx => by
         have h1 := hlt x hx; have hne : x ≠ m := fun heq => hm (heq ▸ hx); omega) (Nat.le_succ m)
 
-@[reducible, expose] public def KcfMarked (ks : KittenState) (fls : List (BitVec 32))
+@[reducible, expose] public noncomputable def KcfMarked (ks : KittenState) (fls : List (BitVec 32))
     (j : Nat) : Bool :=
   decide (((fls[(ks.trl[j]?.getD 0#32).toNat / 2]?.getD 0#32) &&& 2#32) ≠ 0#32)
 
-@[reducible, expose] public def KcfPos (ks : KittenState) (fls : List (BitVec 32))
+@[reducible, expose] public noncomputable def KcfPos (ks : KittenState) (fls : List (BitVec 32))
     (j : Nat) : Bool :=
   KcfMarked ks fls j &&
     decide (0 < (ks.lvlArr[(ks.trl[j]?.getD 0#32).toNat / 2]?.getD 0#32).toNat)
 
-public theorem kcf_countP_range_congr {n : Nat} {p1 p2 : Nat → Bool}
+private theorem kcf_countP_range_congr {n : Nat} {p1 p2 : Nat → Bool}
     (h : ∀ j < n, p2 j = p1 j) :
     (List.range n).countP p2 = (List.range n).countP p1 := by
   induction n with
@@ -540,7 +538,7 @@ private theorem kcf_learn_clause_preserves {E : KittenSub} {P : (Nat → Bool) �
 
 /-! ## 2. Cleanup & Learning Post-Loop (`kcf_cleanup_learn_wp`) -/
 
-@[reducible, expose] public def kcfWatchTailExpr (pWHead pWLink pWTail : BitVec 64)
+@[reducible, expose] public noncomputable def kcfWatchTailExpr (pWHead pWLink pWTail : BitVec 64)
     (l w : BitVec 32) (J : Cont []) : Expr Val Cont [i32] :=
   Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var l, ()) } fun p =>
   Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p.fst, Arg.imm 4, ()) }
@@ -577,7 +575,7 @@ private theorem kcf_learn_clause_preserves {E : KittenSub} {P : (Nat → Bool) �
        fun p =>
      Expr.store (Arg.var (t := i32) w) (Arg.var p.fst) (Expr.jump J ()))
 
-@[reducible, expose] public def kcfConnectTailExpr (E : KittenSub) (kPtr : BitVec 64)
+@[reducible, expose] public noncomputable def kcfConnectTailExpr (E : KittenSub) (kPtr : BitVec 64)
     (nkl nc : BitVec 32) : Expr Val Cont [i32] :=
   Expr.group (sig := [[]])
     (fun _Js_c => Blocks.cons (fun _ => Expr.ret (Arg.var nc, ())) Blocks.nil)
@@ -823,7 +821,7 @@ private theorem kcf_learn_clause_preserves {E : KittenSub} {P : (Nat → Bool) �
                (Expr.jump Js_bf.fst (Arg.imm 2147483648, ()))
                (Expr.jump Js_bf.fst (Arg.imm 0, ())))
 
-@[reducible, expose] public def kcfLearnTailExpr (E : KittenSub) (kPtr : BitVec 64)
+@[reducible, expose] public noncomputable def kcfLearnTailExpr (E : KittenSub) (kPtr : BitVec 64)
     (nkl nc off32 enc_na : BitVec 32) : Expr Val Cont [i32] :=
   Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var nc, ()) } fun p_1 =>
   Expr.let_
@@ -873,19 +871,24 @@ private theorem kcf_step0_shl {w : BitVec 32} {mc : Nat}
     (w <<< 1).toNat = 2 * w.toNat ∧
     (w <<< 1 + 1#32).toNat = 2 * w.toNat + 1 ∧
     (w <<< 1 + 1#32).toNat < 4 * mc := by
-  grind
+  have h1 : (w <<< 1).toNat = 2 * w.toNat := by
+    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
+  have h2 : (w <<< 1 + 1#32).toNat = 2 * w.toNat + 1 := by
+    rw [BitVec.toNat_add, h1, show (1#32 : BitVec 32).toNat = 1 from rfl,
+      Nat.mod_eq_of_lt (by omega)]
+  exact ⟨h1, h2, by omega⟩
 
 private theorem kcf_w0_shl1 {nc : Nat} {cid : BitVec 32} (h : cid.toNat < nc) (hnc : nc ≤ 32768) :
     ((cid <<< 1) <<< 1).toNat = 2 * (cid <<< 1).toNat ∧
     ((cid <<< 1) <<< 1 + 1#32).toNat = 2 * (cid <<< 1).toNat + 1 ∧
-    ((cid <<< 1) <<< 1 + 1#32).toNat < 4 * nc := by
-  have := k1_bv32_cid_w0 h hnc; grind
+    ((cid <<< 1) <<< 1 + 1#32).toNat < 4 * nc :=
+  kcf_step0_shl (k1_bv32_cid_w0 h hnc).2 hnc
 
 private theorem kcf_w1_shl1 {nc : Nat} {cid : BitVec 32} (h : cid.toNat < nc) (hnc : nc ≤ 32768) :
     (((cid <<< 1) ||| 1#32) <<< 1).toNat = 2 * ((cid <<< 1) ||| 1#32).toNat ∧
     (((cid <<< 1) ||| 1#32) <<< 1 + 1#32).toNat = 2 * ((cid <<< 1) ||| 1#32).toNat + 1 ∧
-    (((cid <<< 1) ||| 1#32) <<< 1 + 1#32).toNat < 4 * nc := by
-  have := k1_bv32_cid_w1 h hnc; grind
+    (((cid <<< 1) ||| 1#32) <<< 1 + 1#32).toNat < 4 * nc :=
+  kcf_step0_shl (k1_bv32_cid_w1 h hnc).2 hnc
 
 private theorem kcf_w0_ne_w1 (cid : BitVec 32) (hcid : cid.toNat < 32768) :
     cid <<< 1 ≠ (cid <<< 1) ||| 1#32 := by
@@ -904,15 +907,15 @@ private theorem kcf_step0_wl_even_odd {wn wb : List (BitVec 32)} {w vo : BitVec 
         (wb.set w.toNat vo) := by
   have hw_len : w.toNat < wn.length := by omega
   have htl_wn : tl.toNat < wn.length := by omega
-  have hwp : (w <<< 1).toNat = 2 * w.toNat ∧ (w <<< 1 + 1#32).toNat = 2 * w.toNat + 1 := by grind
-  have htp : (tl <<< 1).toNat = 2 * tl.toNat := by grind
+  have hwp := kcf_step0_shl hw hmc
+  have htp := (kcf_step0_shl htl_bd hmc).1
   have hev1 : (kittenInterleave wn wb).set (w <<< 1).toNat 0xFFFFFFFF#32 =
       kittenInterleave (wn.set w.toNat 0xFFFFFFFF#32) wb := by
     rw [hwp.1]; exact kittenInterleave_set_even _ hwn_eq hw_len
   have hodd1 : (kittenInterleave (wn.set w.toNat 0xFFFFFFFF#32) wb).set
       (w <<< 1 + 1#32).toNat vo =
       kittenInterleave (wn.set w.toNat 0xFFFFFFFF#32) (wb.set w.toNat vo) := by
-    rw [hwp.2]; exact kittenInterleave_set_odd _ (by simp [hwn_eq]) (by simp [hw_len])
+    rw [hwp.2.1]; exact kittenInterleave_set_odd _ (by simp [hwn_eq]) (by simp [hw_len])
   have hev2 : (kittenInterleave (wn.set w.toNat 0xFFFFFFFF#32)
       (wb.set w.toNat vo)).set (tl <<< 1).toNat w =
       kittenInterleave ((wn.set w.toNat 0xFFFFFFFF#32).set tl.toNat w)
@@ -927,8 +930,8 @@ private theorem kcf_step0_wl_nil {wn wb : List (BitVec 32)} {w vo : BitVec 32} {
       (w <<< 1 + 1#32).toNat vo =
       kittenInterleave (wn.set w.toNat 0xFFFFFFFF#32) (wb.set w.toNat vo) := by
   have hw_len : w.toNat < wn.length := by omega
-  have hwp : (w <<< 1).toNat = 2 * w.toNat ∧ (w <<< 1 + 1#32).toNat = 2 * w.toNat + 1 := by grind
-  rw [hwp.1, kittenInterleave_set_even _ hwn_eq hw_len, hwp.2,
+  have hwp := kcf_step0_shl hw hmc
+  rw [hwp.1, kittenInterleave_set_even _ hwn_eq hw_len, hwp.2.1,
     kittenInterleave_set_odd _ (by simp [hwn_eq]) (by simp [hw_len])]
 
 private theorem kcf_watch_tail_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
@@ -1008,7 +1011,7 @@ private theorem kcf_hdr29_eq (ks : KittenState) (h : ks.hdrTail.length = 7) :
   rw [List.getElem_append_right (by simp), List.getElem?_eq_getElem (by omega), Option.getD_some]
   simp
 
-@[reducible, expose] public def kcfWatchBodyExpr (E : KittenSub) (kPtr : BitVec 64)
+@[reducible, expose] public noncomputable def kcfWatchBodyExpr (E : KittenSub) (kPtr : BitVec 64)
     (nc bf : BitVec 32) (Js_c : Cont []) : Expr Val Cont [i32] :=
   let p_wh := kPtr + BitVec.ofNat 64 (4 * E.oWHead)
   let p_wl := kPtr + BitVec.ofNat 64 (4 * E.oWLink)
@@ -1119,6 +1122,7 @@ private theorem kcf_hdr29_eq (ks : KittenState) (h : ks.hdrTail.length = 7) :
          fun Js1 =>
            kcfWatchTailExpr p_wh p_wl p_wt ld_l0 p_w0.fst Js1.fst))
 
+set_option framecalc.foldPk false in
 private theorem kcf_connect_watch_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     {E : KittenSub} {kPtr : BitVec 64} {stL : KittenState} {cid bf l0 l1 : BitVec 32}
     {Js_c : Cont []} {R : Mem 64 → Prop} {m : Mem 64}
@@ -1262,6 +1266,7 @@ private theorem kcf_connect_watch_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
             rw [← hw1', ← hn1', ← hb1'] at hm1'
             exact hJ1 m1 hm1'
 
+set_option framecalc.foldPk false in
 private theorem kcf_connect_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr : BitVec 64}
     {ks stF stL : KittenState} {nkl : BitVec 32} {R : Mem 64 → Prop} {mTk : Mem 64}
@@ -1467,6 +1472,7 @@ private theorem kcf_connect_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                       dsimp only [bf]; simp only [eq_false h2, ↓reduceIte]; rfl
                     rw [hbf]; exact hJbf
 
+set_option framecalc.foldPk false in
 private theorem kcf_learn_ticks_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr : BitVec 64}
     {ks stF : KittenState} {ar7 : List (BitVec 32)} {nana nkl nant enc_na : BitVec 32}
@@ -1547,7 +1553,7 @@ private theorem kcf_learn_ticks_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
       exact kcf_connect_wp hE hinvF hmvF hinvL hmvF hshL hsyncL htlL hpresF hnc_lt hnc_lt_L
         hnkl_pos hsz_L hlits_L hkl_lt rfl rfl rfl rfl rfl rfl rfl rfl rfl hmTk hQ
 
-@[reducible, expose] public def kcfCopyKlExpr (E : KittenSub) (kPtr : BitVec 64)
+@[reducible, expose] public noncomputable def kcfCopyKlExpr (E : KittenSub) (kPtr : BitVec 64)
     (nkl base32 : BitVec 32) (cont : Expr Val Cont [i32]) : Expr Val Cont [i32] :=
   Expr.group (sig := [[i32]])
     (fun Js_cp =>
@@ -1674,7 +1680,7 @@ private theorem kcf_swap_cloff (A0 A1 A2 A3 A4 A5 A6 A7 A8 CO REST : Mem 64 → 
   funext m; apply propext
   exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
 
-@[reducible, expose] public def kcfClOffEncExpr (E : KittenSub) (kPtr : BitVec 64)
+@[reducible, expose] public noncomputable def kcfClOffEncExpr (E : KittenSub) (kPtr : BitVec 64)
     (nkl nc nant off32 : BitVec 32) : Expr Val Cont [i32] :=
   Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var nc, ()) } fun p_1 =>
   Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_1.fst, Arg.imm 4, ()) }
@@ -1728,7 +1734,7 @@ private theorem kcf_cloff_enc_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
             rw [Blocks.get_here]
             exact hCont nant _ (Nat.le_refl _) hle hmOff
 
-@[reducible, expose] public def kcfCleanupLearnExpr (E : KittenSub) (kPtr : BitVec 64)
+@[reducible, expose] public noncomputable def kcfCleanupLearnExpr (E : KittenSub) (kPtr : BitVec 64)
     (nana nkl nant nc alen acap : BitVec 32) : Expr Val Cont [i32] :=
   Expr.group (sig := [[i32]])
     (fun Js =>

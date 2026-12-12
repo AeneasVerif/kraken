@@ -26,6 +26,7 @@ import LeanQbe.T.Logic.Bytes
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Sweep
@@ -42,25 +43,28 @@ section SwVarsAst
 open LeanQbe.T.Arg (var imm)
 open LeanQbe.T.Expr (load store jnz jump group)
 
-private abbrev swVarsClampAst (c0 : Val i32) (k : Tup Val [i32] → Expr Val Cont [i64]) :
+private noncomputable abbrev swVarsClampAst
+    (c0 : Val i32) (k : Tup Val [i32] → Expr Val Cont [i64]) :
     Expr Val Cont [i64] :=
   group (sig := [[i32]]) (fun _ => Blocks.cons k Blocks.nil) fun Js =>
     swC32 .ugt (var c0) (imm 5) fun p => jnz (var p.1) (jump Js.1 (imm 5, ()))
       (jump Js.1 (var c0, ()))
 
-private abbrev swVarsVal032Ast (vals : Val i64) (v : Val i32) (ky kn : Expr Val Cont [i64]) :
+private noncomputable abbrev swVarsVal032Ast
+    (vals : Val i64) (v : Val i32) (ky kn : Expr Val Cont [i64]) :
     Expr Val Cont [i64] :=
   swShl32 (var v) (imm 1) fun ps => swZ32 (var ps.1) fun pz => swA64 (var vals) (var pz.1)
     fun pa => load i8 (var pa.1) fun ld => swTr8 (imm 0) fun z0 => swSx8 (var ld) fun sld =>
     swSx8 (var z0.1) fun sz => swC32 .eq (var sld.1) (var sz.1) fun pc => jnz (var pc.1) ky kn
 
-private abbrev swVarsClrSweep32Ast (fl : Val i64) (v : Val i32) (cont : Expr Val Cont [i64]) :
+private noncomputable abbrev swVarsClrSweep32Ast
+    (fl : Val i64) (v : Val i32) (cont : Expr Val Cont [i64]) :
     Expr Val Cont [i64] :=
   swOff4 (var fl) (var v) fun pf1 => swLoad32 (var fl) (var v) fun ld =>
     swNot32 (imm 1024) fun mn => swN32 (var ld) (var mn.1) fun nv =>
     store (t := i32) (var nv.1) (var pf1.1) cont
 
-private abbrev swVarsActiveUnasgnAst (fl vals : Val i64) (v : Val i32)
+private noncomputable abbrev swVarsActiveUnasgnAst (fl vals : Val i64) (v : Val i32)
     (ky kn : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   swLoad32 (var fl) (var v) fun ldf => swN32 (var ldf) (imm 1) fun pa =>
     swC32 .ne (var pa.1) (imm 0) fun pne => jnz (var pne.1) (swVarsVal032Ast vals v ky kn) kn
@@ -165,13 +169,11 @@ private noncomputable def swVarsTopAst (hp budget tlim : Val i64) : Expr Val Con
   swVarsTopSlice hp budget tlim
     (fun gu mv cv fl vals mo => swVarsInitSchedAst hp tlim gu cv fl vals mo mv)
 
+set_option maxRecDepth 8192 in
 private theorem swVarsTopAst_rfl (hp budget tlim : BitVec 64) :
     kissat_sweep_variables_body Val Cont (hp, budget, tlim, ()) =
-      swVarsTopAst hp budget tlim := by
-  unfold swVarsTopAst swVarsInitSchedAst swVarsLoadSchedAst swVarsCollectAst
-    swVarsMarkIncAst swVarsInitReprAst swVarsMainLoopAst swVarsMainBodyAst
-    swVarsEqSchedAst swVarsPostAst swVarsPostEndAst
-  exact swVarsTopSlice_eq hp budget tlim
+      swVarsTopAst hp budget tlim :=
+  rfl
 
 attribute [irreducible] swVarsPostEndAst swVarsPostAst swVarsEqSchedAst swVarsMainBodyAst
   swVarsMainLoopAst swVarsInitReprAst swVarsMarkIncAst swVarsCollectAst swVarsLoadSchedAst
@@ -2008,6 +2010,7 @@ private theorem vars_load_sched_wp {Γ Q X F0 F_cur hp h₀ h vs mo tlim slen R 
           (array (t := i32) h.glue_used gu') rfl hm'
         exact vars_collect_wp ctx hst' hhwm' hs' hm''
 
+set_option framecalc.foldPk false in
 private theorem vars_init_sched_wp {Γ Q X F0 F_cur hp h₀ h vs mo tlim R m}
     (ctx : VarsCtx Γ F0 h₀ hp R Q) (hst : VarsState F0 F_cur hp h₀ h vs) (hhwm : VarsHwm h vs)
     (hf : vs.glue_used[swpGuFirst]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32)
@@ -2104,6 +2107,7 @@ private theorem vars_init_sched_wp {Γ Q X F0 F_cur hp h₀ h vs mo tlim R m}
 
 /-! ## 5. Top-Level `kissat_sweep_variables_wp` -/
 
+set_option framecalc.foldPk false in
 /-- FrameCalc `Func.wp` soundness proof for `kissat_sweep_variables`. -/
 public theorem kissat_sweep_variables_wp (Γ : Env)
     (hMaxV : Γ.Has "kitten_max_vars" kittenMaxVarsSpec)

@@ -338,7 +338,7 @@ private theorem k2_add_clause_hwm_id {L : KittenLayout} {ks : KittenState} {hw0 
   · exact Or.inl ⟨h0, h1⟩
   · exact Or.inr ⟨h0, h1, h2, fun v _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
 
-private abbrev k2Sz1St1 (ks : KittenState) (lit tk' : BitVec 32) : KittenState :=
+private noncomputable abbrev k2Sz1St1 (ks : KittenState) (lit tk' : BitVec 32) : KittenState :=
   { ks with
     arena := ks.arena.set ks.alen.toNat lit
     alen := ks.alen + 1#32
@@ -347,7 +347,8 @@ private abbrev k2Sz1St1 (ks : KittenState) (lit tk' : BitVec 32) : KittenState :
     nc := ks.nc + 1#32
     ticks := tk' }
 
-private abbrev k2Sz1StF (E : KittenSub) (ks : KittenState) (lit tk' : BitVec 32) : KittenState :=
+private noncomputable abbrev k2Sz1StF
+    (E : KittenSub) (ks : KittenState) (lit tk' : BitVec 32) : KittenState :=
   let st1 := k2Sz1St1 ks lit tk'
   let nu := ks.hdrTail[4]?.getD 0#32
   if nu.toNat < E.effV then
@@ -355,7 +356,8 @@ private abbrev k2Sz1StF (E : KittenSub) (ks : KittenState) (lit tk' : BitVec 32)
                hdrTail := st1.hdrTail.set 4 (nu + 1#32) }
   else st1
 
-private def k2Sz1StR (E : KittenSub) (ks : KittenState) (lit tk' : BitVec 32) : KittenState :=
+private noncomputable def k2Sz1StR
+    (E : KittenSub) (ks : KittenState) (lit tk' : BitVec 32) : KittenState :=
   let nu := ks.hdrTail[4]?.getD 0#32
   { k2Sz1St1 ks lit tk' with
     units := if nu.toNat < E.effV then ks.units.set nu.toNat ks.nc else ks.units
@@ -635,7 +637,8 @@ public theorem kittenAddClause_sz1_preserves {E : KittenSub} (hE : E.Valid)
     · have hce : cid = ks.nc.toNat := by wnf_omega
       subst hce; rw [hnew_lits, List.mem_singleton] at hl; subst hl; exact hM
 
-private abbrev k2AddStM (ks : KittenState) (ar : List (BitVec 32)) (sz : BitVec 32) : KittenState :=
+private noncomputable abbrev k2AddStM
+    (ks : KittenState) (ar : List (BitVec 32)) (sz : BitVec 32) : KittenState :=
   { ks with
     arena := ar, alen := ks.alen + sz,
     clOff := ks.clOff.set ks.nc.toNat ks.alen,
@@ -1087,7 +1090,7 @@ private theorem k2_add_clause_ge2 {Γ : Env} {Q : Post [.bool]} {X : XPost}
                         (fun h => absurd h (by decide)) hpost.2.2.2.2.2.2.2.1 hpost.1
                         hpost.2.2.2.2.2.2.2.2
 
-private def k2AddSz1TailRaw (kPtr pUnits : BitVec 64) (mv32 nc : BitVec 32) :
+private noncomputable def k2AddSz1TailRaw (kPtr pUnits : BitVec 64) (mv32 nc : BitVec 32) :
     Expr Val Cont [.bool] :=
   Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 29, ()) } fun p =>
   Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p.fst, Arg.imm 4, ()) }
@@ -1123,7 +1126,7 @@ private def k2AddSz1TailRaw (kPtr pUnits : BitVec 64) (mv32 nc : BitVec 32) :
         Expr.store (t := i32) (Arg.var p_1.fst) (Arg.var p.fst) (Expr.jump Js.fst ())))
       (Expr.jump Js.fst ())
 
-private abbrev k2AddSz1TailExpr (E : KittenSub) (kPtr : BitVec 64) (nc : BitVec 32) :
+private noncomputable abbrev k2AddSz1TailExpr (E : KittenSub) (kPtr : BitVec 64) (nc : BitVec 32) :
     Expr Val Cont [.bool] :=
   k2AddSz1TailRaw kPtr (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) E.mv32 nc
 

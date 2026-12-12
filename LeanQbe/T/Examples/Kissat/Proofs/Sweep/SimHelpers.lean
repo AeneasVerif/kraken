@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Mem
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Trail
+import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Ptrs
 import LeanQbe.T.Logic.Arith
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -40,43 +41,57 @@ open LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
 /-! ## 1. Local Kitten Sub-Array Pointer Lemmas & `kittenMem` Views -/
 
-attribute [local grind =] KittenSub.oLvl KittenSub.oRsn KittenSub.oQPrev KittenSub.oQNext
-  KittenSub.oQStamp KittenSub.oTrl KittenSub.oFlags KittenSub.oAna KittenSub.oKl
-  KittenSub.oAssump KittenSub.oVals KittenSub.oWHead KittenSub.oWLink KittenSub.oClOff
-  KittenSub.oClSz KittenSub.oWTail KittenSub.oUnits KittenSub.oArena
-
-public theorem swp_ptr_qnext (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid) :
-    kPtr + BitVec.setWidth 64 ((32 : BitVec 32) + (3 : BitVec 32) * E.mv32) * 4 =
-      kPtr + BitVec.ofNat 64 (4 * E.oQNext) := by
-  grind [kittenSub_effV_bounds, kittenSub_mv32_toNat]
-
 public theorem swp_ptr_flags (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid) :
     kPtr + BitVec.setWidth 64 ((32 : BitVec 32) + (6 : BitVec 32) * E.mv32) * 4 =
-      kPtr + BitVec.ofNat 64 (4 * E.oFlags) := by
-  grind [kittenSub_effV_bounds, kittenSub_mv32_toNat]
+      kPtr + BitVec.ofNat 64 (4 * E.oFlags) :=
+  k1_ptr_flags kPtr hE
 
 public theorem swp_ptr_vals (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid) :
     kPtr + BitVec.setWidth 64 ((32 : BitVec 32) + (10 : BitVec 32) * E.mv32) * 4 =
-      kPtr + BitVec.ofNat 64 (4 * E.oVals) := by
-  grind [kittenSub_effV_bounds, kittenSub_mv32_toNat]
+      kPtr + BitVec.ofNat 64 (4 * E.oVals) :=
+  k1_ptr_vals kPtr hE
 
 public theorem swp_ptr_clOff (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid) :
     kPtr + BitVec.setWidth 64
       ((32 : BitVec 32) + (12 : BitVec 32) * E.mv32 + (E.mv32 >>> (1 : Nat)) +
         (E.mc32 <<< (2 : Nat))) * 4 =
       kPtr + BitVec.ofNat 64 (4 * E.oClOff) := by
-  grind [kittenSub_effV_bounds, kittenSub_maxCl_bounds, kittenSub_mv32_toNat, kittenSub_mc32_toNat]
+  have hb := kittenSub_effV_bounds hE; have hm := kittenSub_maxCl_bounds hE
+  have hmv := kittenSub_mv32_toNat hE; have hmc := kittenSub_mc32_toNat hE
+  refine congrArg (kPtr + ·) (BitVec.eq_of_toNat_eq ?_)
+  have h12 : ((12 : BitVec 32) * E.mv32).toNat = 12 * E.effV := by
+    rw [BitVec.toNat_mul, hmv, show (12 : BitVec 32).toNat = 12 from rfl,
+      Nat.mod_eq_of_lt (by omega)]
+  have ha1 : ((32 : BitVec 32) + (12 : BitVec 32) * E.mv32).toNat = 32 + 12 * E.effV := by
+    rw [BitVec.toNat_add, h12, show (32 : BitVec 32).toNat = 32 from rfl,
+      Nat.mod_eq_of_lt (by omega)]
+  have hsh1 : (E.mv32 >>> (1 : Nat)).toNat = E.effV / 2 := by
+    rw [BitVec.toNat_ushiftRight, hmv, Nat.shiftRight_eq_div_pow]
+  have ha2 : ((32 : BitVec 32) + (12 : BitVec 32) * E.mv32 + (E.mv32 >>> (1 : Nat))).toNat =
+      E.oWLink := by
+    rw [BitVec.toNat_add, ha1, hsh1, Nat.mod_eq_of_lt (by omega)]; rfl
+  have hsh2 : (E.mc32 <<< (2 : Nat)).toNat = 4 * E.maxCl := by
+    rw [BitVec.toNat_shiftLeft, hmc, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
+  have ha3 : ((32 : BitVec 32) + (12 : BitVec 32) * E.mv32 + (E.mv32 >>> (1 : Nat)) +
+      (E.mc32 <<< (2 : Nat))).toNat = E.oClOff := by
+    unfold KittenSub.oWLink at ha2
+    rw [BitVec.toNat_add, ha2, hsh2, Nat.mod_eq_of_lt (by omega)]; rfl
+  have hoc : E.oClOff < 2 ^ 20 := by unfold KittenSub.oClOff KittenSub.oWLink; omega
+  rw [BitVec.toNat_mul, BitVec.toNat_setWidth, ha3, show (4 : BitVec 64).toNat = 4 from rfl,
+    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : E.oClOff < 2 ^ 64),
+    Nat.mod_eq_of_lt (by omega : E.oClOff * 4 < 2 ^ 64),
+    Nat.mod_eq_of_lt (by omega : 4 * E.oClOff < 2 ^ 64), Nat.mul_comm]
 
 public theorem swp_ptr_clSz_step (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid) :
     (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) + BitVec.setWidth 64 E.mc32 * 4 =
-      kPtr + BitVec.ofNat 64 (4 * E.oClSz) := by
-  grind [kittenSub_effV_bounds, kittenSub_maxCl_bounds, kittenSub_mc32_toNat]
+      kPtr + BitVec.ofNat 64 (4 * E.oClSz) :=
+  k1_ptr_clsz_step kPtr hE
 
 public theorem swp_ptr_arena_step (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid) :
     (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) + BitVec.setWidth 64 E.mc32 * 4 +
       BitVec.setWidth 64 ((3 : BitVec 32) * E.mv32) * 4 =
-      kPtr + BitVec.ofNat 64 (4 * E.oArena) := by
-  grind [kittenSub_effV_bounds, kittenSub_maxCl_bounds, kittenSub_mv32_toNat, kittenSub_mc32_toNat]
+      kPtr + BitVec.ofNat 64 (4 * E.oArena) :=
+  k1_ptr_arena_step kPtr hE
 
 @[expose] public def kittenSimRest (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState) :
     Mem 64 → Prop :=
@@ -177,11 +192,6 @@ public theorem sim_join_scratch {h : FullHdr} {L : KittenLayout} {E : KittenSub}
 
 /-! ## 2. Pointer & BitVec Arithmetic Helpers -/
 
-public def xorshift32Step (rs : BitVec 32) : BitVec 32 :=
-  let rs1 := rs ^^^ (rs <<< (13 : Nat))
-  let rs2 := rs1 ^^^ (rs1 >>> (17 : Nat))
-  rs2 ^^^ (rs2 <<< (5 : Nat))
-
 public theorem sim_minScr_of_kInv {h : FullHdr} {P : (Nat → Bool) → Prop} {scr : List (BitVec 32)}
     (hK : KittenInv (kittenLayoutOfCap h.scratch_cap.toNat) P
       (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr)) :
@@ -195,30 +205,29 @@ public theorem sim_minScr_of_kInv {h : FullHdr} {P : (Nat → Bool) → Prop} {s
 public theorem sim_mv32_eq {cap : Nat} (hge : kittenMinScr ≤ cap) :
     (BitVec.ofNat 64 (kittenMaxVars cap)).setWidth 32 = (kittenLayoutOfCap cap).mv32 := by
   have hb := (kittenMaxVars_bounds hge).2.1
-  unfold KittenLayout.mv32 kittenLayoutOfCap; grind
+  unfold KittenLayout.mv32 kittenLayoutOfCap; dsimp only
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (by omega : kittenMaxVars cap < 2 ^ 64),
+    Nat.mod_eq_of_lt (by omega : kittenMaxVars cap < 2 ^ 32)]
 
 public theorem sim_kPtr_eq (L : KittenLayout) (hL : L.Valid) (pScr : BitVec 64) :
     pScr + BitVec.setWidth 64 ((1280 : BitVec 32) + (L.mv32 <<< (1 : Nat))) * 4 = L.kPtr pScr := by
-  have := kittenLayout_mv32_toNat hL
-  have := hL.2.1; have := kittenLayout_scr_lt hL
+  have hmv := kittenLayout_mv32_toNat hL
+  have h1 := hL.2.1; have hscr := kittenLayout_scr_lt hL
   unfold KittenLayout.kPtr dimacsBound KittenLayout.scrLen KittenLayout.k6Base
     KittenLayout.k6Fixed at *
-  grind
-
-public theorem sim_hdr_max_v (ks : KittenState) :
-    (kittenHdrWords ks)[84 / 4]? = some ks.max_v := rfl
-
-public theorem sim_hdr_rs (ks : KittenState) {hht : ks.hdrTail.length = 7} :
-    (kittenHdrWords ks)[100 / 4]? = some (ks.hdrTail[0]'(by omega)) := by
-  unfold kittenHdrWords
-  simp [List.getElem?_eq_getElem (by omega : 0 < ks.hdrTail.length)]
-
-public theorem sim_hdr_set_rs (ks : KittenState) (rs : BitVec 32) :
-    (kittenHdrWords ks).set (100 / 4) rs =
-      kittenHdrWords { ks with hdrTail := ks.hdrTail.set 0 rs } := rfl
-
-public theorem sim_hdr_phase (ks : KittenState) :
-    (kittenHdrWords ks)[76 / 4]? = some ks.phase := rfl
+  refine congrArg (pScr + ·) (BitVec.eq_of_toNat_eq ?_)
+  have hsh : (L.mv32 <<< (1 : Nat)).toNat = 2 * L.maxV := by
+    rw [BitVec.toNat_shiftLeft, hmv, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
+  have ha : ((1280 : BitVec 32) + (L.mv32 <<< (1 : Nat))).toNat = 1280 + 2 * L.maxV := by
+    rw [BitVec.toNat_add, hsh, show (1280 : BitVec 32).toNat = 1280 from rfl,
+      Nat.mod_eq_of_lt (by omega)]
+  rw [BitVec.toNat_mul, BitVec.toNat_setWidth, ha, show (4 : BitVec 64).toNat = 4 from rfl,
+    BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (by omega : 1280 + 2 * L.maxV < 2 ^ 64),
+    Nat.mod_eq_of_lt (by omega : (1280 + 2 * L.maxV) * 4 < 2 ^ 64),
+    Nat.mod_eq_of_lt (by omega : 4 * (1280 + 2 * L.maxV) < 2 ^ 64), Nat.mul_comm]
 
 public theorem sim_hdr_set_phase (ks : KittenState) (ph : BitVec 32) :
     (kittenHdrWords ks).set (76 / 4) ph = kittenHdrWords { ks with phase := ph } := rfl
@@ -270,10 +279,6 @@ public theorem kittenInv_set_hdrTail0 {L : KittenLayout} {P : (Nat → Bool) →
       fail_cid_ok := by
         simpa [List.getElem?_set_ne (by decide : 0 ≠ 1)] using hinv.clauses.fail_cid_ok },
     hinv.watches, kittenBaseAssignOk_cast hinv.assign, hinv.reasons⟩
-
-public theorem kittenTailEq_set_hdrTail0 {L : KittenLayout} (ks : KittenState) (v : BitVec 32) :
-    kittenTailEq L ks { ks with hdrTail := ks.hdrTail.set 0 v } :=
-  ⟨rfl, rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
 
 public theorem kittenInv_set_phase {L : KittenLayout} {P : (Nat → Bool) → Prop}
     {ks : KittenState} (v : BitVec 32) (hinv : KittenInv L P ks) :
@@ -440,7 +445,7 @@ public theorem sim_unsat_empty_assump {F_cur : List (List Nat)} {ws : List (BitV
 /-! ## 4. Pure Cone Arithmetic, `Nodup`, & Scratchpad Exit Lemmas -/
 
 /-- Map a local Kitten literal back to a global literal through a variable map `ws`. -/
-@[expose] public def coneLift (ws : List (BitVec 32)) (l : Nat) : Nat :=
+@[expose] public noncomputable def coneLift (ws : List (BitVec 32)) (l : Nat) : Nat :=
   2 * (ws[l / 2]?.getD 0#32).toNat + l % 2
 
 private theorem cone_nodup_not_mem_erase {α : Type} [DecidableEq α] :
@@ -497,7 +502,7 @@ private theorem cone_list_drop_set_lt {α : Type} (xs : List α) {i k : Nat} (v 
   simp only [List.length_drop] at h2
   rw [List.getElem_drop, List.getElem_drop, List.getElem_set_ne (by omega)]
 
-public theorem cone_list_drop_set_le {α : Type} (xs : List α) {i k : Nat} (v : α)
+private theorem cone_list_drop_set_le {α : Type} (xs : List α) {i k : Nat} (v : α)
     (hki : k ≤ i) : (xs.set i v).drop k = (xs.drop k).set (i - k) v := by
   refine List.ext_getElem (by simp) fun j h1 h2 => ?_
   simp only [List.length_drop, List.length_set] at h1 h2
@@ -970,14 +975,6 @@ public theorem cone_shrink_nv0_preserves_inv {L : KittenLayout} {P : (Nat → Bo
 
 /-! ## 5. Pure Cone Model-Set & BitVec Helpers -/
 
-public theorem coneModelSet_push_var {F_cur : List (List Nat)} {ws : List (BitVec 32)}
-    {nv : Nat} {v : BitVec 32} {β : Nat → Bool}
-    (h : ConeModelSet F_cur (ws.set nv v) (nv + 1) β) :
-    ConeModelSet F_cur ws nv β := by
-  rcases h with ⟨α, hα, hβ⟩
-  exact ⟨α, hα, fun i hi => by
-    have h1 := hβ i (by omega); rwa [List.getElem?_set_ne (by omega)] at h1⟩
-
 private theorem cone_cnfClause_sat_congr {cl : List Nat} {β β' : Nat → Bool} {nv : Nat}
     (hlt : ∀ l ∈ cl, l < 2 * nv) (hag : ∀ i < nv, β i = β' i) :
     (cnfClause cl).Sat β ↔ (cnfClause cl).Sat β' := by
@@ -987,70 +984,6 @@ private theorem cone_cnfClause_sat_congr {cl : List Nat} {β β' : Nat → Bool}
     have := hlt l hl; rw [show litVar l = l / 2 from rfl, ← hag (l / 2) (by omega)]; exact hs
   · rintro ⟨l, hl, hs⟩; refine ⟨l, hl, ?_⟩
     have := hlt l hl; rw [show litVar l = l / 2 from rfl, hag (l / 2) (by omega)]; exact hs
-
-public theorem cone_kInv_restrict_nv {F_cur : List (List Nat)} {L : KittenLayout}
-    {ws : List (BitVec 32)} {ks : KittenState} {nv_r nv' : Nat}
-    (hinv : KittenInv L (ConeModelSet F_cur ws nv_r) ks)
-    (hbdd : KittenLitsBounded nv' ks) (htrl : ∀ l ∈ kittenTrailLits ks, l < 2 * nv') :
-    KittenInv L (ConeModelSet F_cur ws nv') ks := by
-  have hlift : ∀ β, ConeModelSet F_cur ws nv' β →
-      ∃ β', ConeModelSet F_cur ws nv_r β' ∧ ∀ i < nv', β i = β' i := by
-    rintro β ⟨α, hα, hagree⟩
-    exact ⟨fun i => α (ws[i]?.getD 0#32).toNat, ⟨α, hα, fun _ _ => rfl⟩, hagree⟩
-  exact
-    { heff := hinv.heff
-      shapes := hinv.shapes
-      clauses :=
-        { hinv.clauses with
-          cl_wf := fun cid hc =>
-            let w := hinv.clauses.cl_wf cid hc
-            ⟨w.1, w.2.1, fun β hβ =>
-              let ⟨β', hβ', hag⟩ := hlift β hβ
-              (cone_cnfClause_sat_congr (fun l hl => hbdd.1 cid hc l hl) hag).mpr
-                (w.2.2.1 β' hβ'),
-              w.2.2.2⟩
-          incons_ok := fun hi β hβ =>
-            let ⟨β', hβ', _⟩ := hlift β hβ
-            hinv.clauses.incons_ok hi β' hβ' }
-      watches := hinv.watches
-      assign :=
-        { hinv.assign with
-          lvl0_ok := fun i hi hl0 =>
-            let w := hinv.assign.lvl0_ok i hi hl0
-            ⟨w.1, w.2.1, fun β hβ =>
-              let ⟨β', hβ', hag⟩ := hlift β hβ
-              have hte : ks.trl_end.toNat ≤ ks.trl.length := by
-                rw [hinv.shapes.trl_len]
-                exact Nat.le_trans hinv.assign.trl_end_le hinv.clauses.nv_le
-              (cone_cnfClause_sat_congr
-                (fun l hl => by
-                  simp only [List.mem_singleton] at hl; subst hl
-                  exact htrl _ (kitten_mem_trailLits_of_lt hi hte))
-                hag).mpr (w.2.2 β' hβ')⟩ }
-      reasons := hinv.reasons }
-
-public theorem cone_semEntails_coneLift {F_cur : List (List Nat)} {ws : List (BitVec 32)}
-    {nv : Nat} {xs : List (BitVec 32)}
-    (hlts : ∀ x ∈ xs, x.toNat < 2 * nv)
-    (hent : (cnfOfClauses F_cur).EntailsClause
-      (cnfClause (xs.map (fun x => coneLift ws x.toNat)))) :
-    kittenSemEntails (ConeModelSet F_cur ws nv) (xs.map BitVec.toNat) := by
-  intro β ⟨α, hα, hagree⟩
-  rw [CNF.entails_clause_def] at hent
-  have hs := (clauseEvalVal_iff α _).mpr (hent α hα)
-  rw [← clauseEvalVal_iff]
-  simp only [clauseEvalVal, List.any_map] at hs ⊢
-  rw [List.any_eq_true] at hs ⊢
-  obtain ⟨x, hx, hsx⟩ := hs
-  refine ⟨x, hx, ?_⟩
-  have hlt := hlts x hx
-  have ha := hagree (x.toNat / 2) (by omega)
-  simp only [Function.comp_def, coneLift, evalLitVal, litVar, litSign] at hsx ⊢
-  have hd : (2 * (ws[x.toNat / 2]?.getD 0#32).toNat + x.toNat % 2) / 2 =
-      (ws[x.toNat / 2]?.getD 0#32).toNat := by omega
-  have hm : (2 * (ws[x.toNat / 2]?.getD 0#32).toNat + x.toNat % 2) % 2 = x.toNat % 2 := by omega
-  rw [hd, hm] at hsx
-  rwa [ha]
 
 public theorem cone_getElem_congr {α : Type} {xs : List α} {i j : Nat}
     (h : i = j) (hi : i < xs.length) (hj : j < xs.length) : xs[i]'hi = xs[j]'hj := by
@@ -1132,37 +1065,6 @@ public theorem cone_entails_singleton_of_dup {F : CNF Nat} {l : Nat}
   rw [← clauseEvalVal_iff]
   simp only [clauseEvalVal, List.any_cons, List.any_nil, Bool.or_false, Bool.or_self] at hs ⊢
   exact hs
-
-public theorem cone_mc_clamp_le {cap : Nat} {comp : BitVec 32}
-    (hmo : (((BitVec.ofNat 64 (kittenMaxVars cap)).setWidth 32) * 3#32).toNat =
-      3 * kittenMaxVars cap)
-    (h : ¬ ((BitVec.ofNat 64 (kittenMaxVars cap)).setWidth 32).toNat * 3 % 2 ^ 32 <
-      1024 * 2 ^ (comp.toNat % 32) % 2 ^ 32) :
-    ((1024#32 : BitVec 32) <<< (comp.toNat % 32)).toNat ≤ 3 * kittenMaxVars cap := by
-  have h1 : ¬ (((BitVec.ofNat 64 (kittenMaxVars cap)).setWidth 32) * 3#32).toNat <
-      ((1024#32 : BitVec 32) <<< (comp.toNat % 32)).toNat := by
-    simpa only [BitVec.toNat_mul, show (3#32 : BitVec 32).toNat = 3 from rfl,
-      BitVec.toNat_shiftLeft, show (1024#32 : BitVec 32).toNat = 1024 from rfl,
-      Nat.shiftLeft_eq] using h
-  have := Nat.le_of_not_lt h1; omega
-
-public theorem cone_mv_clamp_le {cap : Nat} {comp : BitVec 32}
-    (h : ¬ kittenMaxVars cap % 2 ^ 64 % 2 ^ 32 < 256 * 2 ^ (comp.toNat % 32) % 2 ^ 32) :
-    ((256#32 : BitVec 32) <<< (comp.toNat % 32)).toNat ≤
-      ((BitVec.ofNat 64 (kittenMaxVars cap)).setWidth 32).toNat := by
-  have h1 : ¬ ((BitVec.ofNat 64 (kittenMaxVars cap)).setWidth 32).toNat <
-      ((256#32 : BitVec 32) <<< (comp.toNat % 32)).toNat := by
-    simpa only [BitVec.toNat_setWidth, BitVec.toNat_ofNat, BitVec.toNat_shiftLeft,
-      Nat.shiftLeft_eq] using h
-  exact Nat.le_of_not_lt h1
-
-public theorem cone_mv_clamp_ge {comp : BitVec 32} (hc : comp.toNat ≤ 5) :
-    256 ≤ ((256#32 : BitVec 32) <<< (comp.toNat % 32)).toNat := by
-  rw [BitVec.toNat_shiftLeft, show (256#32 : BitVec 32).toNat = 256 from rfl,
-    Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega : comp.toNat < 32)]
-  have h1 : 1 ≤ 2 ^ comp.toNat := Nat.one_le_pow _ _ (by decide)
-  have h2 : 2 ^ comp.toNat ≤ 32 := Nat.pow_le_pow_right (by decide) hc
-  rw [Nat.mod_eq_of_lt (by omega)]; omega
 
 public theorem cone_mem_arenaClauseLits_iff {ar : List (BitVec 32)} {cr sz : Nat}
     (hsz : sz = arenaClauseSize ar cr) (hbd : cr + 3 + sz ≤ ar.length) (l : Nat) :

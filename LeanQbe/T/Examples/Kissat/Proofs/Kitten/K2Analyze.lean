@@ -333,7 +333,7 @@ public theorem k2a_resolvent_step_hit {E : KittenSub} {P : (Nat → Bool) → Pr
     · right; left; exact ⟨j, by omega, htrl, hlvl, hfl⟩
   · right; right; exact hr
 
-public theorem k2a_uip_exit {E : KittenSub} {P : (Nat → Bool) → Prop} {st1 : KittenState}
+private theorem k2a_uip_exit {E : KittenSub} {P : (Nat → Bool) → Prop} {st1 : KittenState}
     {idx' : Nat} (hinv : KittenAnaInv E P st1 idx') (hop0 : st1.openCnt = 0#32) :
     kittenResolventLits st1 idx' = ((st1.kl.take st1.nkl.toNat).drop 1).map BitVec.toNat := by
   have hfilt_nil : ((List.range idx').filter fun j =>
@@ -416,281 +416,14 @@ public theorem k2a_rsn_pre {E : KittenSub} {P : (Nat → Bool) → Prop} {st1 : 
 
 /-! ## 3. Pure Learned-Clause Swap, Backtracking, & Assignment Helpers -/
 
-public theorem k2a_swap_kl_preserves {E : KittenSub} {P : (Nat → Bool) → Prop}
-    {stClean : KittenState} {uip wi jlvl : BitVec 32} (hE : E.Valid)
-    (hinv : KittenInv E.cap P stClean) (hmv : stClean.max_v = E.mv32)
-    (hsync : KittenTrailSynced stClean)
-    (hnkl_pos : 1 ≤ stClean.nkl.toNat) (hnkl_le : stClean.nkl.toNat ≤ stClean.nv.toNat)
-    (hwi : 2 ≤ stClean.nkl.toNat → 1 ≤ wi.toNat ∧ wi.toNat < stClean.nkl.toNat)
-    (hkl_nt : ∀ k, 1 ≤ k → k < stClean.nkl.toNat →
-      let l := (stClean.kl[k]?.getD 0#32).toNat
-      l < 2 * stClean.nv.toNat ∧
-      (stClean.lvlArr[l / 2]?.getD 0#32).toNat ≤ jlvl.toNat ∧ stClean.vals[l]? = some 2#8) :
-    let stKl0 : KittenState := { stClean with kl := stClean.kl.set 0 uip }
-    let stSw : KittenState :=
-      if 2 ≤ stClean.nkl.toNat ∧ wi ≠ 1#32 then
-        { stKl0 with
-          kl := (stKl0.kl.set 1 (stKl0.kl[wi.toNat]?.getD 0#32)).set wi.toNat
-            (stKl0.kl[1]?.getD 0#32) }
-      else stKl0
-    KittenInv E.cap P stSw ∧ KittenTrailSynced stSw ∧ KittenAnaPreserved stClean stSw ∧
-    kittenTailEq E.cap stClean stSw ∧
-    stSw.nkl = stClean.nkl ∧ stSw.nana = stClean.nana ∧ stSw.ana = stClean.ana ∧
-    stSw.kl[0]? = some uip ∧
-    (∀ x ∈ uip.toNat :: ((stClean.kl.take stClean.nkl.toNat).drop 1).map BitVec.toNat,
-      x ∈ (stSw.kl.take stClean.nkl.toNat).map BitVec.toNat) ∧
-    (∀ k, 1 ≤ k → k < stSw.nkl.toNat →
-      let l := (stSw.kl[k]?.getD 0#32).toNat
-      l < 2 * stSw.nv.toNat ∧
-      (stSw.lvlArr[l / 2]?.getD 0#32).toNat ≤ jlvl.toNat ∧ stSw.vals[l]? = some 2#8) := by
-  intro stKl0 stSw
-  have hsh := kittenInv_shapes_at hE hinv hmv
-  have hcl := kittenInv_clauses_at hE hinv hmv
-  have hnv := hcl.nv_le; have hkl_len : stClean.kl.length = E.effV := hsh.kl_len
-  have hsh0 : stKl0.ShapesOk E := { hsh with kl_len := by simp [stKl0, hkl_len] }
-  have hshSw : stSw.ShapesOk E := by
-    dsimp only [stSw]; by_cases hc : 2 ≤ stClean.nkl.toNat ∧ wi ≠ 1#32
-    · rw [k1a_ite_t hc]; exact { hsh0 with kl_len := by simp [hsh0.kl_len] }
-    · rw [k1a_ite_f hc]; exact hsh0
-  have hfr : ∃ kl', stSw = { stClean with kl := kl' } := by
-    dsimp only [stSw, stKl0]; by_cases hc : 2 ≤ stClean.nkl.toNat ∧ wi ≠ 1#32
-    · rw [k1a_ite_t hc]; exact ⟨_, rfl⟩
-    · rw [k1a_ite_f hc]; exact ⟨_, rfl⟩
-  obtain ⟨kl', hfr_eq⟩ := hfr
-  have hpres : KittenAnaPreserved stClean stSw := by rw [hfr_eq]; exact kittenAnaPreserved_frame _
-  have htlSw : kittenTailEq E.cap stClean stSw := by
-    rw [hfr_eq]; exact ⟨rfl, rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
-  have ⟨hinvSw, hsyncSw⟩ := k1a_inv_of_ana_clean hE hinv hmv hsync hshSw hpres
-    (by rw [hfr_eq]; exact hcl.alen_le)
-    (by rw [hfr_eq]; exact hcl.nkl_le) (by rw [hfr_eq]; exact hcl.nana_le)
-    (by rw [hfr_eq]; exact hcl.flags_clean)
-    (by rw [hfr_eq]; exact hcl.nunits_le) (by rw [hfr_eq]; exact hcl.units_ok)
-    (by rw [hfr_eq]; exact hcl.fail_cid_ok)
-  have hkl0_0 : stKl0.kl[0]? = some uip := List.getElem?_set_self (by omega)
-  have hkl0_pos : ∀ k, 1 ≤ k → stKl0.kl[k]? = stClean.kl[k]? := fun k hk =>
-    List.getElem?_set_ne (by omega)
-  have hsw_nkl : stSw.nkl = stClean.nkl := by rw [hfr_eq]
-  have hsw0 : stSw.kl[0]? = some uip := by
-    dsimp only [stSw]; by_cases hc : 2 ≤ stClean.nkl.toNat ∧ wi ≠ 1#32
-    · rw [k1a_ite_t hc]; have ⟨hw1, _⟩ := hwi hc.1
-      dsimp only
-      rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
-      exact hkl0_0
-    · rw [k1a_ite_f hc]; exact hkl0_0
-  have hmem_of_idx : ∀ k < stClean.nkl.toNat,
-      (stSw.kl[k]?.getD 0#32).toNat ∈ (stSw.kl.take stSw.nkl.toNat).map BitVec.toNat := by
-    intro k hk; have hk_len : k < stSw.kl.length := by rw [hshSw.kl_len]; omega
-    rw [List.mem_map]; refine ⟨stSw.kl[k]'hk_len, ?_, by simp [List.getElem?_eq_getElem hk_len]⟩
-    rw [List.mem_take_iff_getElem]; exact ⟨k, by rw [hsw_nkl]; omega, rfl⟩
-  have hbij : ∀ k, 1 ≤ k → k < stClean.nkl.toNat →
-      ∃ k', 1 ≤ k' ∧ k' < stClean.nkl.toNat ∧ stSw.kl[k]? = stClean.kl[k']? := by
-    intro k hk1 hk_lt; by_cases hc : 2 ≤ stClean.nkl.toNat ∧ wi ≠ 1#32
-    · obtain ⟨hw1, hw_lt⟩ := hwi hc.1
-      have hkl_sw : stSw.kl = (stKl0.kl.set 1 (stKl0.kl[wi.toNat]?.getD 0#32)).set wi.toNat
-          (stKl0.kl[1]?.getD 0#32) := by dsimp only [stSw]; rw [k1a_ite_t hc]
-      by_cases hkw : k = wi.toNat
-      · subst hkw; refine ⟨1, by omega, by omega, ?_⟩
-        rw [hkl_sw, List.getElem?_set_self (by rw [List.length_set, hsh0.kl_len]; omega),
-          hkl0_pos 1 (by omega), List.getElem?_eq_getElem (by omega : 1 < stClean.kl.length),
-          Option.getD_some]
-      · by_cases hk_1 : k = 1
-        · subst hk_1; refine ⟨wi.toNat, hw1, hw_lt, ?_⟩
-          rw [hkl_sw, List.getElem?_set_ne (by omega),
-            List.getElem?_set_self (by rw [hsh0.kl_len]; omega), hkl0_pos wi.toNat hw1,
-            List.getElem?_eq_getElem (by omega : wi.toNat < stClean.kl.length), Option.getD_some]
-        · refine ⟨k, hk1, hk_lt, ?_⟩
-          rw [hkl_sw, List.getElem?_set_ne (Ne.symm hkw), List.getElem?_set_ne (Ne.symm hk_1),
-            hkl0_pos k hk1]
-    · refine ⟨k, hk1, hk_lt, ?_⟩
-      have hkl_sw : stSw.kl = stKl0.kl := by dsimp only [stSw]; rw [k1a_ite_f hc]
-      rw [hkl_sw, hkl0_pos k hk1]
-  refine ⟨hinvSw, hsyncSw, hpres, htlSw, hsw_nkl, by rw [hfr_eq], by rw [hfr_eq], hsw0, ?_, ?_⟩
-  · intro x hx; rw [← hsw_nkl]; rcases List.mem_cons.mp hx with rfl | hx_tl
-    · have h0 := hmem_of_idx 0 (by omega); rwa [hsw0, Option.getD_some] at h0
-    · rw [List.mem_map] at hx_tl; obtain ⟨b, hb, rfl⟩ := hx_tl
-      rw [List.mem_iff_getElem] at hb; obtain ⟨k, hk, rfl⟩ := hb
-      have hk1 : k + 1 < stClean.nkl.toNat := by simp [List.length_take, hkl_len] at hk; omega
-      have hb_eq : (((stClean.kl.take stClean.nkl.toNat).drop 1)[k]'hk) =
-          stClean.kl[k + 1]?.getD 0#32 := by
-        simp only [List.getElem_drop, List.getElem_take]
-        rw [List.getElem?_eq_getElem (by omega), Option.getD_some]; congr 1; omega
-      rw [hb_eq]
-      obtain ⟨j, hj_lt, hjeq⟩ : ∃ j < stClean.nkl.toNat, stSw.kl[j]? = stClean.kl[k + 1]? := by
-        by_cases hc : 2 ≤ stClean.nkl.toNat ∧ wi ≠ 1#32
-        · obtain ⟨hw1, hw_lt⟩ := hwi hc.1
-          have hkl_sw : stSw.kl = (stKl0.kl.set 1 (stKl0.kl[wi.toNat]?.getD 0#32)).set wi.toNat
-              (stKl0.kl[1]?.getD 0#32) := by dsimp only [stSw]; rw [k1a_ite_t hc]
-          by_cases hk_1 : k + 1 = 1
-          · refine ⟨wi.toNat, hw_lt, ?_⟩
-            rw [hk_1, hkl_sw,
-              List.getElem?_set_self (by rw [List.length_set, hsh0.kl_len]; omega),
-              hkl0_pos 1 (by omega),
-              List.getElem?_eq_getElem (by omega : 1 < stClean.kl.length), Option.getD_some]
-          · by_cases hk_w : k + 1 = wi.toNat
-            · refine ⟨1, by omega, ?_⟩
-              rw [hk_w, hkl_sw,
-                List.getElem?_set_ne (by intro h; exact hc.2 (BitVec.eq_of_toNat_eq h)),
-                List.getElem?_set_self (by rw [hsh0.kl_len]; omega), hkl0_pos wi.toNat hw1,
-                List.getElem?_eq_getElem (by omega : wi.toNat < stClean.kl.length),
-                Option.getD_some]
-            · refine ⟨k + 1, hk1, ?_⟩
-              rw [hkl_sw, List.getElem?_set_ne (Ne.symm hk_w), List.getElem?_set_ne (Ne.symm hk_1),
-                hkl0_pos (k + 1) (by omega)]
-        · exact ⟨k + 1, hk1, by
-            have hkl_sw : stSw.kl = stKl0.kl := by dsimp only [stSw]; rw [k1a_ite_f hc]
-            rw [hkl_sw, hkl0_pos (k + 1) (by omega)]⟩
-      rw [← hjeq]; exact hmem_of_idx j hj_lt
-  · intro k hk1 hk_lt; rw [hsw_nkl] at hk_lt
-    obtain ⟨k', hk'1, hk'lt, hkeq⟩ := hbij k hk1 hk_lt
-    dsimp only; rw [hkeq, hfr_eq]; exact hkl_nt k' hk'1 hk'lt
-
-public theorem k2a_after_bt_facts {L : KittenLayout} {P : (Nat → Bool) → Prop}
-    {ks stSw ksBt : KittenState} {uip jlvl : BitVec 32}
-    (hinvSw : KittenInv L P stSw) (hsyncSw : KittenTrailSynced stSw)
-    (hpresSw : KittenAnaPreserved ks stSw)
-    (huip_lt : uip.toNat < 2 * ks.nv.toNat)
-    (huip_lvl : ks.lvlArr[uip.toNat / 2]?.getD 0#32 = ks.lvl)
-    (hjlvl_lt : jlvl.toNat < ks.lvl.toNat)
-    (hinvBt : KittenInv L P ksBt) (hlvlBt : ksBt.lvl = jlvl)
-    (hte_le : ksBt.trl_end.toNat ≤ stSw.trl_end.toNat) (hbtPres : KittenBtPreserved stSw ksBt)
-    (hbtKept : ∀ i < ksBt.trl_end.toNat,
-      ksBt.trl[i]? = stSw.trl[i]? ∧ ksBt.rsn[(ksBt.trl[i]?.getD 0#32).toNat / 2]? =
-        stSw.rsn[(ksBt.trl[i]?.getD 0#32).toNat / 2]? ∧
-      (ksBt.lvlArr[(ksBt.trl[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤ jlvl.toNat)
-    (hB1 : ∀ i < stSw.trl_end.toNat,
-      (stSw.lvlArr[(stSw.trl[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤ jlvl.toNat →
-      i < ksBt.trl_end.toNat) :
-    (¬ ∃ i < ksBt.trl_end.toNat, (ksBt.trl[i]?.getD 0#32).toNat / 2 = uip.toNat / 2) ∧
-    ksBt.vals[uip.toNat]? = some 0#8 ∧ ksBt.trl_end.toNat < ksBt.nv.toNat ∧
-    (∀ l < 2 * ks.nv.toNat, stSw.vals[l]? = some 2#8 →
-      (ks.lvlArr[l / 2]?.getD 0#32).toNat ≤ jlvl.toNat →
-      ∃ j < ksBt.trl_end.toNat, (ksBt.trl[j]?.getD 0#32).toNat = l ^^^ 1) ∧
-    (∀ d ∈ kittenTrailDecisions ksBt, ∃ i < ks.trl_end.toNat,
-      (ks.trl[i]?.getD 0#32).toNat = d ∧ d ∈ kittenTrailDecisions ks ∧
-      (ks.lvlArr[d / 2]?.getD 0#32).toNat ≤ jlvl.toNat) ∧
-    (∀ i < ks.trl_end.toNat,
-      (ks.lvlArr[(ks.trl[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤ jlvl.toNat →
-      i < ksBt.trl_end.toNat ∧ ksBt.trl[i]? = ks.trl[i]? ∧
-      ksBt.lvlArr[(ks.trl[i]?.getD 0#32).toNat / 2]? =
-        ks.lvlArr[(ks.trl[i]?.getD 0#32).toNat / 2]?) := by
-  have hnv_eq : ksBt.nv = ks.nv := hbtPres.nv.trans hpresSw.nv
-  have hnv := hinvBt.clauses.nv_le
-  have htrl_i : ∀ i < ksBt.trl_end.toNat, ksBt.trl[i]? = ks.trl[i]? := fun i hi =>
-    (hbtKept i hi).1.trans (by rw [hpresSw.trl])
-  have huip_none : ¬ ∃ i < ksBt.trl_end.toNat,
-      (ksBt.trl[i]?.getD 0#32).toNat / 2 = uip.toNat / 2 := by
-    rintro ⟨i, hi, hiv⟩
-    have hkept := hbtPres.lvlArr_kept i hi; rw [hiv, hpresSw.lvlArr] at hkept
-    have hle := hinvBt.assign.trl_lvl_le (uip.toNat / 2) (by rw [hnv_eq]; omega)
-    rw [hkept, huip_lvl, hlvlBt] at hle; omega
-  have huip_v0 : ksBt.vals[uip.toNat]? = some 0#8 := by
-    have hlen : uip.toNat < ksBt.vals.length := by
-      rw [hinvBt.shapes.vals_len]; rw [hnv_eq] at hnv; omega
-    have h0 : ksBt.vals[uip.toNat]?.getD 0#8 = 0#8 := by
-      by_cases h : ksBt.vals[uip.toNat]?.getD 0#8 = 0#8
-      · exact h
-      · exact absurd ((hinvBt.assign.vals_nz_iff_trl uip.toNat
-        (by rw [hnv_eq]; exact huip_lt)).mp h) huip_none
-    rw [List.getElem?_eq_getElem hlen] at h0 ⊢; exact congrArg some h0
-  have hte_lt_nv : ksBt.trl_end.toNat < ksBt.nv.toNat :=
-    kitten_trl_end_lt_of_unassigned hinvBt.shapes hnv hinvBt.assign
-      (by rw [hnv_eq]; exact huip_lt) (by simp [huip_v0])
-  have htrl_len_bt : ksBt.trl_end.toNat ≤ ksBt.trl.length := by
-    rw [hinvBt.shapes.trl_len]; have := hinvBt.assign.trl_end_le; omega
-  have htrl_len_ks : ks.trl_end.toNat ≤ ks.trl.length := by
-    rw [← hpresSw.trl, ← hpresSw.trl_end, hinvSw.shapes.trl_len]
-    have := hinvSw.assign.trl_end_le; have := hinvSw.clauses.nv_le; omega
-  refine ⟨huip_none, huip_v0, hte_lt_nv, ?_, ?_, ?_⟩
-  · intro l hl hval hlv
-    obtain ⟨j, hj, hjeq⟩ :=
-      kitten_falsified_to_trail hinvSw.assign hsyncSw (by rw [hpresSw.nv]; exact hl) hval
-    have hj_lv : (stSw.lvlArr[(stSw.trl[j]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤
-        jlvl.toNat := by rw [hjeq, k1a_xor1_div2, hpresSw.lvlArr]; exact hlv
-    have hj_bt := hB1 j hj hj_lv
-    exact ⟨j, hj_bt, by rw [htrl_i j hj_bt, ← hpresSw.trl, hjeq]⟩
-  · intro d hd
-    obtain ⟨i, hi_bt, hd_eq, hpos_bt, hrsn_bt⟩ := (kitten_mem_trailDecisions_iff htrl_len_bt).mp hd
-    have hi_ks : i < ks.trl_end.toNat := by rw [← hpresSw.trl_end]; omega
-    have hkept := hbtPres.lvlArr_kept i hi_bt; have hrsn_k := (hbtKept i hi_bt).2.1
-    rw [htrl_i i hi_bt] at hd_eq hkept hrsn_k
-    rw [hpresSw.lvlArr] at hkept; rw [hpresSw.rsn] at hrsn_k
-    have hpos_ks : 0 < (ks.lvlArr[d / 2]?.getD 0#32).toNat := by
-      rw [← hd_eq, ← hkept, hd_eq]; exact hpos_bt
-    have hrsn_ks : ks.rsn[d / 2]?.getD 0#32 = 0xFFFFFFFF#32 := by
-      rw [← hd_eq, ← hrsn_k, hd_eq]; exact hrsn_bt
-    have hd_ks : d ∈ kittenTrailDecisions ks :=
-      (kitten_mem_trailDecisions_iff htrl_len_ks).mpr ⟨i, hi_ks, hd_eq, hpos_ks, hrsn_ks⟩
-    have hlv_le : (ks.lvlArr[d / 2]?.getD 0#32).toNat ≤ jlvl.toNat := by
-      have h1 := (hbtKept i hi_bt).2.2; rw [htrl_i i hi_bt, hkept, hd_eq] at h1; exact h1
-    exact ⟨i, hi_ks, hd_eq, hd_ks, hlv_le⟩
-  · intro i hi hlv
-    have hi_bt := hB1 i (by rw [hpresSw.trl_end]; exact hi)
-      (by rw [hpresSw.lvlArr, hpresSw.trl]; exact hlv)
-    have hkept := hbtPres.lvlArr_kept i hi_bt
-    rw [htrl_i i hi_bt, hpresSw.lvlArr] at hkept; exact ⟨hi_bt, htrl_i i hi_bt, hkept⟩
-
-public theorem k2a_assignStep_decisions_eq {L : KittenLayout} {P : (Nat → Bool) → Prop}
-    {ks : KittenState} {lit rsn : BitVec 32} (hL : L.Valid) (hinv : KittenInv L P ks)
-    (hlit : lit.toNat < 2 * ks.nv.toNat) (hte_lt : ks.trl_end.toNat < ks.nv.toNat)
-    (hunass : ¬ ∃ i < ks.trl_end.toNat, (ks.trl[i]?.getD 0#32).toNat / 2 = lit.toNat / 2)
-    (hnot_dec : ks.lvl = 0#32 ∨ rsn ≠ 0xFFFFFFFF#32) :
-    let ks' := kittenAssignStep ks lit rsn
-    kittenTrailDecisions ks' = kittenTrailDecisions ks ∧
-    (0 < ks'.lvl.toNat → ∃ i < ks'.trl_end.toNat,
-      ks'.lvlArr[(ks'.trl[i]?.getD 0#32).toNat / 2]?.getD 0#32 = ks'.lvl) ∧
-    (∀ i < ks.trl_end.toNat, i < ks'.trl_end.toNat ∧ ks'.trl[i]? = ks.trl[i]? ∧
-      ks'.lvlArr[(ks.trl[i]?.getD 0#32).toNat / 2]? =
-        ks.lvlArr[(ks.trl[i]?.getD 0#32).toNat / 2]?) := by
-  intro ks'
-  have hm := kittenSub_effV_bounds (kittenSubOf_valid hL ks.max_v.toNat)
-  have hnv := hinv.clauses.nv_le
-  have hte1 : (ks.trl_end + 1#32).toNat = ks.trl_end.toNat + 1 := by bv_omega
-  have hv_eq : (lit >>> 1).toNat = lit.toNat / 2 := (k1_bv32_div2_lt hlit).1
-  have hte_len : ks.trl_end.toNat < ks.trl.length := by rw [hinv.shapes.trl_len]; omega
-  have hv_len : lit.toNat / 2 < ks.lvlArr.length := by rw [hinv.shapes.lvlArr_len]; omega
-  have hr_len : lit.toNat / 2 < ks.rsn.length := by rw [hinv.shapes.rsn_len]; omega
-  have htr_self : ks'.trl[ks.trl_end.toNat]? = some lit := List.getElem?_set_self hte_len
-  have htr_old : ∀ k < ks.trl_end.toNat, ks'.trl[k]? = ks.trl[k]? := fun k hk =>
-    List.getElem?_set_ne (by omega)
-  have hlv_self : ks'.lvlArr[lit.toNat / 2]? = some ks.lvl := by
-    dsimp only [ks', kittenAssignStep]; rw [hv_eq]; exact List.getElem?_set_self hv_len
-  have hlv_ne : ∀ v, v ≠ lit.toNat / 2 → ks'.lvlArr[v]? = ks.lvlArr[v]? := fun v hne => by
-    dsimp only [ks', kittenAssignStep]; rw [hv_eq]; exact List.getElem?_set_ne (Ne.symm hne)
-  have hrs_self : ks'.rsn[lit.toNat / 2]? = some rsn := by
-    dsimp only [ks', kittenAssignStep]; rw [hv_eq]; exact List.getElem?_set_self hr_len
-  have hrs_ne : ∀ v, v ≠ lit.toNat / 2 → ks'.rsn[v]? = ks.rsn[v]? := fun v hne => by
-    dsimp only [ks', kittenAssignStep]; rw [hv_eq]; exact List.getElem?_set_ne (Ne.symm hne)
-  have htrl_take : ks'.trl.take ks'.trl_end.toNat = ks.trl.take ks.trl_end.toNat ++ [lit] := by
-    change (ks.trl.set ks.trl_end.toNat lit).take (ks.trl_end + 1#32).toNat = _
-    rw [hte1, List.take_add_one, List.take_set_of_le (Nat.le_refl _),
-      List.getElem?_set_self hte_len, Option.toList_some]
-  have hnot_cond : ¬ (0 < ks.lvl.toNat ∧ rsn = 0xFFFFFFFF#32) := by
-    rcases hnot_dec with h0 | hne
-    · rw [h0]; simp
-    · exact fun h => hne h.2
-  refine ⟨?_,
-    fun _ => ⟨ks.trl_end.toNat, (by change ks.trl_end.toNat < (ks.trl_end + 1#32).toNat; omega),
-      by rw [htr_self, Option.getD_some, hlv_self, Option.getD_some]; rfl⟩,
-    fun i hi => ⟨(by change i < (ks.trl_end + 1#32).toNat; omega), htr_old i hi,
-      hlv_ne _ fun h => hunass ⟨i, hi, h⟩⟩⟩
-  unfold kittenTrailDecisions
-  rw [htrl_take, List.filterMap_append, List.filterMap_cons, List.filterMap_nil,
-    hlv_self, hrs_self, Option.getD_some, Option.getD_some, k1a_ite_f hnot_cond, List.append_nil]
-  refine k1a_filterMap_congr fun x hx => ?_
-  rw [List.mem_take_iff_getElem] at hx; obtain ⟨i, hi, rfl⟩ := hx
-  have hne_v : (ks.trl[i]'(by omega)).toNat / 2 ≠ lit.toNat / 2 := fun h =>
-    hunass ⟨i, by omega, by
-      rw [List.getElem?_eq_getElem (by omega : i < ks.trl.length), Option.getD_some]; exact h⟩
-  rw [hlv_ne _ hne_v, hrs_ne _ hne_v]
-
-public theorem k2a_clear_flags_tail {L : KittenLayout} {ks stB : KittenState}
+private theorem k2a_clear_flags_tail {L : KittenLayout} {ks stB : KittenState}
     {fls : List (BitVec 32)} (htlB : kittenTailEq L ks stB)
     (htl_fl : ∀ v, stB.nv.toNat ≤ v → v < stB.max_v.toNat → fls[v]? = stB.flags[v]?) :
     kittenTailEq L ks { stB with flags := fls } := by
   refine kittenTailEq_trans htlB ⟨rfl, rfl, fun v hv hvm => ?_⟩
   exact ⟨rfl, rfl, htl_fl v hv hvm, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-public theorem k2a_setQueue_tail {L : KittenLayout} {ksBt : KittenState}
+private theorem k2a_setQueue_tail {L : KittenLayout} {ksBt : KittenState}
     {qf ql qs qst : BitVec 32} {qp qn qsa : List (BitVec 32)} :
     kittenTailEq L ksBt
       { ksBt with qfirst := qf, qlast := ql, qsearch := qs, qstamp := qst,
@@ -903,50 +636,6 @@ public theorem k2a_clear_flags_step_inv {stB : KittenState} {ai : BitVec 32}
   (∀ k, 1 ≤ k → k < i.toNat →
     (stF.lvlArr[(stF.kl[k]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤ jlvl.toNat)
 
-public theorem k2a_lvl_loop_prep {E : KittenSub} {P : (Nat → Bool) → Prop} {stF : KittenState}
-    {ks_lvl jlvl wi i : BitVec 32} (hE : E.Valid) (hinvF : KittenInv E.cap P stF)
-    (hmvF : stF.max_v = E.mv32) (hstF_lvl : stF.lvl = ks_lvl)
-    (hinvJ : K2JlvlInv stF ks_lvl jlvl wi i) (hi_lt : i.toNat < stF.nkl.toNat)
-    (hkl_ntF : ∀ k, 1 ≤ k → k < stF.nkl.toNat →
-      let l := (stF.kl[k]?.getD 0#32).toNat
-      l < 2 * stF.nv.toNat ∧
-      (stF.lvlArr[l / 2]?.getD 0#32).toNat < stF.lvl.toNat ∧ stF.vals[l]? = some 2#8)
-    {uip : BitVec 32} :
-    let stKl0 : KittenState := { stF with kl := stF.kl.set 0 uip }
-    let il := stF.lvlArr[(stF.kl[i.toNat]?.getD 0#32).toNat / 2]?.getD 0#32
-    i.toNat < E.effV ∧ (stKl0.kl[i.toNat]?.getD 0#32 >>> 1).toNat =
-      (stF.kl[i.toNat]?.getD 0#32).toNat / 2 ∧
-    (stKl0.kl[i.toNat]?.getD 0#32 >>> 1).toNat < E.effV ∧ (i + 1#32).toNat = i.toNat + 1 ∧
-    stKl0.lvlArr = stF.lvlArr ∧
-    (jlvl.toNat < il.toNat → K2JlvlInv stF ks_lvl il i (i + 1#32)) ∧
-    (il.toNat ≤ jlvl.toNat → K2JlvlInv stF ks_lvl jlvl wi (i + 1#32)) := by
-  intro stKl0 il
-  obtain ⟨hi1, _, hj_lt, hi_eq0, hi_pos, hall_le⟩ := hinvJ
-  have hclF := kittenInv_clauses_at hE hinvF hmvF
-  have hm_v := kittenSub_effV_bounds hE; have hnv := hclF.nv_le; have hnkl := hclF.nkl_le
-  have hnt := hkl_ntF i.toNat hi1 hi_lt; dsimp only at hnt
-  have hkl0_i : stKl0.kl[i.toNat]? = stF.kl[i.toNat]? := List.getElem?_set_ne (by omega)
-  have hlv_div : (stKl0.kl[i.toNat]?.getD 0#32 >>> 1).toNat =
-      (stF.kl[i.toNat]?.getD 0#32).toNat / 2 := by rw [hkl0_i]; exact (k1_bv32_div2_lt hnt.1).1
-  have hi1_add : (i + 1#32).toNat = i.toNat + 1 := by bv_omega
-  refine ⟨by omega, hlv_div, by rw [hlv_div]; omega, hi1_add, rfl,
-    fun hgt => ⟨by rw [hi1_add]; omega, by rw [hi1_add]; omega,
-      by rw [← hstF_lvl]; exact hnt.2.1,
-      fun h0 => absurd (congrArg BitVec.toNat h0) (by
-        have : (0#32 : BitVec 32).toNat = 0 := rfl; omega),
-      fun _ => ⟨hi1, by rw [hi1_add]; omega, rfl⟩,
-      fun k hk1 hk_lt => by
-        rw [hi1_add] at hk_lt; by_cases hki : k = i.toNat
-        · subst hki; exact le_refl _
-        · have := hall_le k hk1 (by omega); omega⟩,
-    fun hle => ⟨by rw [hi1_add]; omega, by rw [hi1_add]; omega, hj_lt, hi_eq0,
-      fun hpos => let ⟨hw1, hw_lt, hw_lvl⟩ := hi_pos hpos
-        ⟨hw1, by rw [hi1_add]; omega, hw_lvl⟩,
-      fun k hk1 hk_lt => by
-        rw [hi1_add] at hk_lt; by_cases hki : k = i.toNat
-        · subst hki; exact hle
-        · exact hall_le k hk1 (by omega)⟩⟩
-
 public theorem k2a_arena_copy_step_at {stQ : KittenState} {i7 : BitVec 32} {base : Nat}
     {ar7 : List (BitVec 32)} {E : KittenSub} (har7_len : ar7.length = E.acap)
     (hkl_len : stQ.kl.length = E.effV) (hi7_lt : i7.toNat < stQ.nkl.toNat)
@@ -1007,14 +696,6 @@ public theorem k2a_init_clause_res {E : KittenSub} {P : (Nat → Bool) → Prop}
   intro ks0 l hl _; have hwf := hinv.clauses.cl_wf confl_cid.toNat hconfl_lt
   exact ⟨hconfl_fals l hl, fun _ =>
     kitten_falsified_to_trail hinv.assign hsync (hwf.2.1 l hl) (hconfl_fals l hl)⟩
-
-public theorem k2a_kl_take1_eq {st5 ksBt stSw : KittenState} {nkl uip : BitVec 32}
-    (hst5 : st5.kl = ksBt.kl ∧ st5.nkl = ksBt.nkl) (hkl : ksBt.kl = stSw.kl)
-    (hnkl : ksBt.nkl = nkl) (hnkl1 : nkl = 1#32) (hsw0 : stSw.kl[0]? = some uip) :
-    (st5.kl.take st5.nkl.toNat).map BitVec.toNat = [uip.toNat] := by
-  rw [hst5.1, hst5.2, hkl, hnkl, hnkl1]
-  change (stSw.kl.take 1).map BitVec.toNat = [uip.toNat]
-  rw [List.take_add_one, List.take_zero, List.nil_append, hsw0, Option.toList_some]; rfl
 
 private theorem k2a_bit_of_lt {x : BitVec 32} {k i : Nat} (hx : x.toNat < 2 ^ k) (hk : k ≤ i) :
     x.getLsbD i = false := by

@@ -72,7 +72,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Dense
           array (t := i32) h.scratch_buf scr' ⋆ R) m' →
         Q () m'
 
-public theorem sweepKittenInitSpec_xfree : Spec.XFree sweepKittenInitSpec := by xfree
+private theorem sweepKittenInitSpec_xfree : Spec.XFree sweepKittenInitSpec := by xfree
 
 /-- Small-footprint `FullMem`-free contract for `kitten_add_clause(hp, lits_ptr, sz)` matching
 `Proofs.Kitten.kitten_add_clause_full_wp` (carries `gu_other` and `hwm_mono`). -/
@@ -99,7 +99,7 @@ public theorem sweepKittenInitSpec_xfree : Spec.XFree sweepKittenInitSpec := by 
           array (t := i32) h.scratch_buf scr' ⋆ array (t := i32) lits_ptr xs ⋆ R) m' →
         Q (ok, ()) m'
 
-public theorem sweepKittenAddClauseSpec_xfree : Spec.XFree sweepKittenAddClauseSpec := by xfree
+private theorem sweepKittenAddClauseSpec_xfree : Spec.XFree sweepKittenAddClauseSpec := by xfree
 
 /-- Small-footprint `FullMem`-free contract for `kitten_solve(hp, tick_lim)` matching
 `Proofs.Kitten.kitten_solve_full_wp` (supports arbitrary `nassump` assumptions). -/
@@ -113,7 +113,7 @@ public theorem sweepKittenAddClauseSpec_xfree : Spec.XFree sweepKittenAddClauseS
         (Eq ((h.set_fuel fuel').At hp) ⋆ array (t := i32) h.scratch_buf scr' ⋆ R) m' →
         Q (r, ()) m'
 
-public theorem sweepKittenSolveSpec_xfree : Spec.XFree sweepKittenSolveSpec := by xfree
+private theorem sweepKittenSolveSpec_xfree : Spec.XFree sweepKittenSolveSpec := by xfree
 
 /-! ## 2. Small-Footprint External Spec for `Congruence.kissat_congruence_find` -/
 
@@ -132,10 +132,10 @@ public theorem congFindSpec_xfree : Spec.XFree congFindSpec := by xfree
 
 /-! ## 3. Canonical `sweepDeps` Table (`15` Upstream External Callees) -/
 
-public theorem markAddedLiteralSpec_xfree : Spec.XFree markAddedLiteralSpec := by xfree
-public theorem addBinRawSpec_xfree : Spec.XFree Clause.addBinRawSpec := by xfree
+private theorem markAddedLiteralSpec_xfree : Spec.XFree markAddedLiteralSpec := by xfree
+private theorem addBinRawSpec_xfree : Spec.XFree Clause.addBinRawSpec := by xfree
 public theorem assignUnitSpec_xfree : Spec.XFree Clause.assignUnitSpec := by xfree
-public theorem kittenSaveCoreToTopSpec_xfree : Spec.XFree kittenSaveCoreToTopSpec := by xfree
+private theorem kittenSaveCoreToTopSpec_xfree : Spec.XFree kittenSaveCoreToTopSpec := by xfree
 
 /-- Upstream small-footprint dependency table covering all `15` `extern` callees of
 `Src.Sweep`. -/
