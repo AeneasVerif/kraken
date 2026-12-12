@@ -1347,6 +1347,14 @@ public import LeanQbe.T.Examples.HareCrypto.CryptoBridge
 public import LeanQbe.T.Examples.HareCrypto.Ed25519Bridge
 public import LeanQbe.T.Examples.HareCrypto.Sha256Bridge
 public import LeanQbe.T.Examples.LeanKernel.Accel.Cert
+public import LeanQbe.T.Examples.LeanKernel.Accel.CoreVM.Cert
+public import LeanQbe.T.Examples.LeanKernel.Accel.CoreVM.Program
+public import LeanQbe.T.Examples.LeanKernel.Accel.CoreVM.Proofs
+public import LeanQbe.T.Examples.LeanKernel.Accel.CoreVM.ProofsBase
+public import LeanQbe.T.Examples.LeanKernel.Accel.CoreVM.ProofsDecode
+public import LeanQbe.T.Examples.LeanKernel.Accel.CoreVM.ProofsStep
+public import LeanQbe.T.Examples.LeanKernel.Accel.CoreVM.ProofsStepCall
+public import LeanQbe.T.Examples.LeanKernel.Accel.CoreVM.Spec
 public import LeanQbe.T.Examples.LeanKernel.Accel.Det
 public import LeanQbe.T.Examples.LeanKernel.Accel.EvalFuelFree
 public import LeanQbe.T.Examples.LeanKernel.Accel.InterpSpec
