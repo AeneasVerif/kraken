@@ -1638,6 +1638,13 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Filter
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.PriorityEncoder
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Register
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Types
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdma
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaClosedLoop
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaProps
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaQuirkProps
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaSfrProps
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaTypes
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaWiring
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.CdcBlinded
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.DmaArbGlue
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.FifoEventGlue
