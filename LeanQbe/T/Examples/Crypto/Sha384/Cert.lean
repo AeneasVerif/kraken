@@ -11,7 +11,6 @@ public import LeanQbe.T.Examples.FastInterp.Kit
 public import LeanQbe.T.FastInterp.Mem
 public import LeanQbe.T.FastInterp.Entry
 public import LeanQbe.T.FastInterp.Instr
-public import LeanQbe.T.FastInterp.Compile
 meta import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Examples.FastInterp.KitLemmas
 import LeanQbe.T.FastInterp.LayoutLemmas

@@ -15,9 +15,6 @@ import LeanQbe.T.Native.Portable
 import LeanQbe.T.Native.Interp
 import LeanQbe.T.Det.OpDet
 import LeanQbe.T.Det.FlatInterpDet
-import LeanQbe.T.FastInterp.Compile
-import LeanQbe.T.FastInterp.SlotAlloc
-import LeanQbe.T.FastInterp.Fuse
 import LeanQbe.T.FastInterp.VMLemmas
 import LeanQbe.T.FastInterp.Pack64
 import LeanQbe.T.FastInterp.Pack64VM
@@ -32,9 +29,6 @@ meta import LeanQbe.T.Examples.Crypto.CbsCbb.Cert
 meta import LeanQbe.T.Examples.Crypto.Tls13.Cert
 meta import LeanQbe.T.Module
 meta import LeanQbe.T.PrintC
-meta import LeanQbe.T.FastInterp.Compile
-meta import LeanQbe.T.FastInterp.SlotAlloc
-meta import LeanQbe.T.FastInterp.Fuse
 meta import LeanQbe.T.FastInterp.VMLemmas
 meta import LeanQbe.T.FastInterp.Pack64
 meta import LeanQbe.T.FastInterp.Pack64VM
@@ -249,8 +243,7 @@ private structure CompiledFast where
 private def compileFastModule (mod : Module) : Option CompiledFast :=
   match FastInterp.compile mod with
   | .error _ => none
-  | .ok P0 =>
-    let Pf := FastInterp.fuse (FastInterp.slotAlloc P0)
+  | .ok Pf =>
     let pp := packProg Pf
     if hwf : Pf.wf = true then
       if hcl : progClosed Pf = true then
