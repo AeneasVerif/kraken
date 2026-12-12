@@ -41,6 +41,7 @@ private def scanDirsMeta (dirsE : Lean.Expr) : MetaM Arm64ChunkMeta := do
   let mut refs : Array (Nat × String) := #[]
   let mut pool : Array UInt64 := #[]
   for h in heads do
+    Core.checkSystem "arm64_image_check"
     let tag ← natOf "arm64_image_check" "dirTag" (mkApp (mkConst ``dirTag) h)
     if tag == 0 then
       labels := labels.push
@@ -69,6 +70,7 @@ private def packImageMeta (metas : Array Arm64ChunkMeta) (globals : Array String
   let mut pool : Array UInt64 := #[]
   let mut starts : Array (Nat × Nat) := #[(0, 0)]
   for m in metas do
+    Core.checkSystem "arm64_image_check"
     for (l, locPc) in m.labels do
       if ordOf.contains l then
         if checkDup then throwError "arm64_image_check: duplicate label '{l}'"
@@ -110,18 +112,54 @@ private def finishImageLit (d0 : ImageLit) (codeNat : Nat) : ImageLit :=
   let textLen := poolStart + 8 * d0.pool.length
   { d0 with textNat := text ||| (1 <<< (8 * textLen)), textLen }
 
+/-- Encode `dirsE` in bounded chunks via `ImageLit.encodeCodeSlice` with heartbeat checks
+and `O(N log N)` little-endian byte packing (avoiding monolithic uncapped `Kernel.whnf`). -/
+private def encodeCodeSliceMeta (cmd : String) (d0 : ImageLit) (dirsE : Lean.Expr)
+    (pc0 : Nat) : MetaM Nat := do
+  let d0E := quoteLit d0
+  let heads ← exprListOf cmd "directive list" dirsE
+  let dirTy := mkConst ``Directive
+  let nilE := mkListNil dirTy
+  let consC := mkListCons dirTy
+  let mut pc := pc0
+  let mut codeBytes := ByteArray.emptyWithCapacity (4 * heads.size)
+  let mut chunk : Array Lean.Expr := Array.mkEmpty 64
+  let flushChunk (pcCur : Nat) (ch : Array Lean.Expr) (buf : ByteArray) :
+      MetaM (Nat × ByteArray) := do
+    if ch.isEmpty then return (pcCur, buf)
+    Core.checkSystem cmd
+    let chList := ch.foldr (fun h acc => consC h acc) nilE
+    let stepE ← kwhnf cmd (mkApp5 (mkConst ``ImageLit.encodeCodeSlice)
+      d0E chList (mkNatLit pcCur) (mkNatLit 0) (mkNatLit 0))
+    unless stepE.isAppOfArity ``Option.some 2 do
+      throwError "{cmd}: an instruction does not encode (unsupported operation or \
+        out-of-range operand)"
+    let chunkNat ← natOf cmd "instruction slice" (stepE.getArg! 1)
+    let nBytes := 4 * ch.size
+    let mut out := buf
+    for i in [0:nBytes] do
+      out := out.push (UInt8.ofNat ((chunkNat >>> (8 * i)) &&& 0xff))
+    return (pcCur + nBytes, out)
+  for h in heads do
+    Core.checkSystem cmd
+    let hw ← kwhnf cmd h
+    if hw.getAppFn.isConstOf ``Kraken.Directive.label then
+      continue
+    chunk := chunk.push hw
+    if chunk.size == 64 then
+      let (pc', buf') ← flushChunk pc chunk codeBytes
+      pc := pc'; codeBytes := buf'; chunk := Array.mkEmpty 64
+  let (_, finalBytes) ← flushChunk pc chunk codeBytes
+  return littleEndianByteArray finalBytes
+
 /-- Build the image literal of `dirsE` exporting `globals`. `checkDup` rejects duplicate labels
 (required unless uniqueness is supplied separately). -/
 private def buildLit (dirsE : Lean.Expr) (globals : Array String) (checkDup : Bool) :
     MetaM ImageLit := do
   let m ← scanDirsMeta dirsE
   let (d0, _) ← packImageMeta #[m] globals checkDup
-  let codeE ← kwhnf "arm64_image_check"
-    (mkApp4 (mkConst ``ImageLit.encodeCode) (quoteLit d0) dirsE (mkNatLit 0) (mkNatLit 0))
-  unless codeE.isAppOfArity ``Option.some 2 do
-    throwError "arm64_image_check: an instruction does not encode (unsupported operation or \
-      out-of-range operand)"
-  return finishImageLit d0 (← natOf "arm64_image_check" "codeNat" (codeE.getArg! 1))
+  let codeNat ← encodeCodeSliceMeta "arm64_image_check" d0 dirsE 0
+  return finishImageLit d0 codeNat
 
 private def elabClosedDirs (dirsStx : Term) : TermElabM Lean.Expr :=
   elabChecked dirsStx (mkListTy (mkConst ``Directive))
@@ -307,11 +345,7 @@ scoped elab_rules : command
       let starts ← readStarts2 "arm64_encode_shard" metaNm
       let ((pc0, _), _) ← checkShardRange "arm64_encode_shard" starts idx.getNat
       let d0 ← readImageLitD0 "arm64_encode_shard" metaNm
-      let codeE ← kwhnf "arm64_encode_shard" (mkApp5 (mkConst ``ImageLit.encodeCodeSlice)
-        (quoteLit d0) dirsE (mkNatLit pc0) (mkNatLit 0) (mkNatLit 0))
-      unless codeE.isAppOfArity ``Option.some 2 do
-        throwError "arm64_encode_shard: shard {idx.getNat} instruction encoding failed"
-      let sliceNat ← natOf "arm64_encode_shard" "sliceNat" (codeE.getArg! 1)
+      let sliceNat ← encodeCodeSliceMeta "arm64_encode_shard" d0 dirsE pc0
       addDef sliceNm (mkConst ``Nat) (mkRawNatLit sliceNat) false (expose := false)
       emitSynMeta sliceNm (natToHex sliceNat)
 

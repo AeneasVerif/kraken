@@ -94,15 +94,19 @@ private def isSubExprHead (e : Lean.Expr) : Bool :=
   | some ``LeanQbe.T.Expr.group => true
   | _ => false
 
-private partial def peelHeadExpr (e0 : Lean.Expr) : MetaM Lean.Expr := do
+private def peelHeadExpr (e0 : Lean.Expr) (fuel : Nat := 64) : MetaM Lean.Expr := do
+  Core.checkSystem "c0_subexpr"
   let mut e := FC.Head.peelBlocksGet e0
   if isSubExprHead e then return e
-  if e.isAppOfArity ``LeanQbe.T.loop1 6 then
-    if let some u ← withDefault (unfoldDefinition? e) then return ← peelHeadExpr u
-  e := FC.Head.peelBlocksGet (← whnfCore e)
-  if isSubExprHead e then return e
-  if let some u ← withDefault (unfoldDefinition? e) then return ← peelHeadExpr u
-  return e
+  match fuel with
+  | 0 => return e
+  | fuel + 1 =>
+    if e.isAppOfArity ``LeanQbe.T.loop1 6 then
+      if let some u ← withDefault (unfoldDefinition? e) then return ← peelHeadExpr u fuel
+    e := FC.Head.peelBlocksGet (← whnfCore e)
+    if isSubExprHead e then return e
+    if let some u ← withDefault (unfoldDefinition? e) then return ← peelHeadExpr u fuel
+    return e
 
 private def peelBlocksCons (e0 : Lean.Expr) : MetaM Lean.Expr := do
   let e := e0.consumeMData.headBeta.consumeMData
@@ -170,32 +174,47 @@ private def mkTupValProj (fv : Lean.Expr) (tys : List Lean.Expr) (elemIdx : Nat)
   go fv tys elemIdx
 
 /-- Recursively reduce `Prod.fst` / `Prod.snd` / `.proj ``Prod` applied to explicit `Prod.mk`
-everywhere in `e` (including inside continuation lambdas). Strictly definitional (`rfl`). -/
+everywhere in `e` (including inside continuation lambdas), DAG-memoized to avoid exponential
+blowup on shared subexpressions. Strictly definitional (`rfl`). -/
 private partial def reduceProdProjs (e : Lean.Expr) : Lean.Expr :=
-  match e with
-  | .proj ``Prod 0 r =>
-    let r' := reduceProdProjs r
-    if r'.isAppOfArity ``Prod.mk 4 then reduceProdProjs (r'.getArg! 2) else .proj ``Prod 0 r'
-  | .proj ``Prod 1 r =>
-    let r' := reduceProdProjs r
-    if r'.isAppOfArity ``Prod.mk 4 then reduceProdProjs (r'.getArg! 3) else .proj ``Prod 1 r'
-  | .proj s i r => .proj s i (reduceProdProjs r)
-  | .mdata d b => .mdata d (reduceProdProjs b)
-  | .lam n t b bi => .lam n (reduceProdProjs t) (reduceProdProjs b) bi
-  | .forallE n t b bi => .forallE n (reduceProdProjs t) (reduceProdProjs b) bi
-  | .letE n t v b nd => .letE n (reduceProdProjs t) (reduceProdProjs v) (reduceProdProjs b) nd
-  | .app .. =>
-    let fn := e.getAppFn
-    let args := e.getAppArgs.map reduceProdProjs
-    match fn.consumeMData.constName? with
-    | some ``Prod.fst =>
-      if args.size == 3 && args[2]!.isAppOfArity ``Prod.mk 4 then args[2]!.getArg! 2
-      else mkAppN (reduceProdProjs fn) args
-    | some ``Prod.snd =>
-      if args.size == 3 && args[2]!.isAppOfArity ``Prod.mk 4 then args[2]!.getArg! 3
-      else mkAppN (reduceProdProjs fn) args
-    | _ => mkAppN (reduceProdProjs fn) args
-  | _ => e
+  (go e).run' {}
+where
+  go (e : Lean.Expr) : StateM (Std.HashMap Lean.Expr Lean.Expr) Lean.Expr := do
+    if let some r := (← get)[e]? then
+      return r
+    let res ← match e with
+      | .proj ``Prod 0 r => do
+        let r' ← go r
+        pure <| if r'.isAppOfArity ``Prod.mk 4 then r'.getArg! 2 else e.updateProj! r'
+      | .proj ``Prod 1 r => do
+        let r' ← go r
+        pure <| if r'.isAppOfArity ``Prod.mk 4 then r'.getArg! 3 else e.updateProj! r'
+      | .proj _ _ r => pure (e.updateProj! (← go r))
+      | .mdata _ b => pure (e.updateMData! (← go b))
+      | .lam _ t b _ => pure (e.updateLambdaE! (← go t) (← go b))
+      | .forallE _ t b _ => pure (e.updateForallE! (← go t) (← go b))
+      | .letE _ t v b _ => pure (e.updateLetE! (← go t) (← go v) (← go b))
+      | .app f a => do
+        let fstOrSnd? : Option Bool :=
+          match f with
+          | .app (.app fn _) _ =>
+            match fn.consumeMData.constName? with
+            | some ``Prod.fst => some true
+            | some ``Prod.snd => some false
+            | _ => none
+          | _ => none
+        match fstOrSnd? with
+        | some isFst =>
+          let a' ← go a
+          if a'.isAppOfArity ``Prod.mk 4 then
+            pure (a'.getArg! (if isFst then 2 else 3))
+          else
+            pure (e.updateApp! (← go f) a')
+        | none =>
+          pure (e.updateApp! (← go f) (← go a))
+      | _ => pure e
+    modify fun m => m.insert e res
+    return res
 
 private partial def isProjChainOf (pId : FVarId) : Lean.Expr → Bool
   | .fvar id => id == pId

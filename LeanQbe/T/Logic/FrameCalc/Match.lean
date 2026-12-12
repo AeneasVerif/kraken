@@ -485,6 +485,7 @@ private def matchIdentical (c : Search) (srcI : Array Expr) (order : Array Nat) 
   let mut used := used
   let mut res := res
   for j in order do
+    Core.checkSystem "framecalc.match"
     if res[j]!.isSome then continue
     let t ← instantiateMVars c.tgt[j]!
     for i in [0:srcI.size] do
@@ -508,6 +509,7 @@ private def matchPass (c : Search) (srcI : Array Expr) (allowUndecided useSolver
   let mut res := res
   let mut fails := fails
   for j in order do
+    Core.checkSystem "framecalc.match"
     if res[j]!.isSome then continue
     let t ← instantiateMVars c.tgt[j]!
     let hadMVar := t.hasExprMVar
@@ -543,7 +545,11 @@ def pass1 (allowUndecided := false) :
     let mut res : Array (Option (Nat × AtomMatch)) := Array.replicate nT none
     let mut fails := #[]
     -- Phase A: anchored targets (repeating while mvar-bearing matches may anchor further targets)
-    while true do
+    let mut phaseAIter := 0
+    let maxPhaseAIter := max 64 (nT + 1)
+    while phaseAIter < maxPhaseAIter do
+      phaseAIter := phaseAIter + 1
+      Core.checkSystem "framecalc.match"
       let mut anchored := #[]
       for j in [0:nT] do
         if res[j]!.isSome then continue

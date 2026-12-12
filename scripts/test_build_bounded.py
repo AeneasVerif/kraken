@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -68,28 +69,34 @@ class TestBuildBounded(unittest.TestCase):
         out = res.stdout.strip()
 
         # 64 GiB avail - 32 GiB reserve = 32 GiB -> 8 jobs, MemoryMax=32G.
-        expected = (
-            "timeout 600 systemd-run --user --scope --quiet --slice=leanqbe-builds.slice "
-            "-p MemoryMax=32G -p MemorySwapMax=0 -p OOMPolicy=kill "
-            "env LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true "
-            "LEAN_NUM_THREADS=8 lake build --wfail LeanQbeCore"
+        expected_re = (
+            r"^timeout 600 systemd-run --user --scope --quiet "
+            r"--unit=leanqbe-build-[0-9]+-[0-9]+\.scope --slice=leanqbe-builds\.slice "
+            r"-p MemoryMax=32G -p MemorySwapMax=0 -p OOMPolicy=kill "
+            r"env LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true "
+            r"LEAN_NUM_THREADS=8 lake build --wfail LeanQbeCore$"
         )
-        self.assertEqual(out, expected)
+        self.assertRegex(out, expected_re)
 
         # Explicit `-j 1` keeps exact 1-thread / 18G behavior.
         res_j1 = _run_build_bounded("-j", "1", "--dry-run", "LeanQbeCore")
         self.assertEqual(res_j1.returncode, 0, res_j1.stderr)
-        expected_j1 = (
-            "timeout 600 systemd-run --user --scope --quiet --slice=leanqbe-builds.slice "
-            "-p MemoryMax=18G -p MemorySwapMax=0 -p OOMPolicy=kill "
-            "env LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true "
-            "LEAN_NUM_THREADS=1 lake build --wfail LeanQbeCore"
+        expected_j1_re = (
+            r"^timeout 600 systemd-run --user --scope --quiet "
+            r"--unit=leanqbe-build-[0-9]+-[0-9]+\.scope --slice=leanqbe-builds\.slice "
+            r"-p MemoryMax=18G -p MemorySwapMax=0 -p OOMPolicy=kill "
+            r"env LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true "
+            r"LEAN_NUM_THREADS=1 lake build --wfail LeanQbeCore$"
         )
-        self.assertEqual(res_j1.stdout.strip(), expected_j1)
+        self.assertRegex(res_j1.stdout.strip(), expected_j1_re)
 
         # Verify key individual flags and guards
         self.assertIn("timeout 600", out)
-        self.assertIn("systemd-run --user --scope --quiet --slice=leanqbe-builds.slice", out)
+        self.assertRegex(
+            out,
+            r"systemd-run --user --scope --quiet --unit=leanqbe-build-[0-9]+-[0-9]+\.scope "
+            r"--slice=leanqbe-builds\.slice",
+        )
         self.assertIn("MemorySwapMax=0", out)
         self.assertIn("OOMPolicy=kill", out)
         self.assertIn("LAKE_ARTIFACT_CACHE=true", out)
@@ -112,13 +119,14 @@ class TestBuildBounded(unittest.TestCase):
         )
         self.assertEqual(res.returncode, 0, f"stdout: {res.stdout}\nstderr: {res.stderr}")
         out = res.stdout.strip()
-        expected = (
-            "timeout 900 systemd-run --user --scope --quiet --slice=leanqbe-builds.slice "
-            "-p MemoryMax=24G -p MemorySwapMax=0 -p OOMPolicy=kill "
-            "env LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true "
-            "LEAN_NUM_THREADS=2 lake build LeanQbeCore"
+        expected_re = (
+            r"^timeout 900 systemd-run --user --scope --quiet "
+            r"--unit=leanqbe-build-[0-9]+-[0-9]+\.scope --slice=leanqbe-builds\.slice "
+            r"-p MemoryMax=24G -p MemorySwapMax=0 -p OOMPolicy=kill "
+            r"env LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true "
+            r"LEAN_NUM_THREADS=2 lake build LeanQbeCore$"
         )
-        self.assertEqual(out, expected)
+        self.assertRegex(out, expected_re)
         self.assertNotIn("--wfail", out)
         self.assertNotIn("lake build -j", out)
 
@@ -136,13 +144,14 @@ class TestBuildBounded(unittest.TestCase):
         )
         self.assertEqual(res.returncode, 0, f"stdout: {res.stdout}\nstderr: {res.stderr}")
         out = res.stdout.strip()
-        expected = (
-            "timeout 900 systemd-run --user --scope --quiet --slice=leanqbe-builds.slice "
-            "-p MemoryMax=24G -p MemorySwapMax=0 -p OOMPolicy=kill "
-            "env LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true "
-            "LEAN_NUM_THREADS=4 lake build LeanQbeCore"
+        expected_re = (
+            r"^timeout 900 systemd-run --user --scope --quiet "
+            r"--unit=leanqbe-build-[0-9]+-[0-9]+\.scope --slice=leanqbe-builds\.slice "
+            r"-p MemoryMax=24G -p MemorySwapMax=0 -p OOMPolicy=kill "
+            r"env LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true "
+            r"LEAN_NUM_THREADS=4 lake build LeanQbeCore$"
         )
-        self.assertEqual(out, expected)
+        self.assertRegex(out, expected_re)
 
     def test_alternative_flag_syntax_dry_run(self) -> None:
         # Combined short flags -j2 -m24G -t900
@@ -343,6 +352,40 @@ class TestBuildBounded(unittest.TestCase):
                 res_missing = _run_build_bounded(opt)
                 self.assertNotEqual(res_missing.returncode, 0)
                 self.assertIn(f"{opt} requires a non-empty argument", res_missing.stderr)
+
+    def test_scope_available_zero_cgroup_probe(self) -> None:
+        common_sh = SCRIPTS_DIR / "common.sh"
+        with tempfile.TemporaryDirectory() as td:
+            log_file = Path(td) / "systemd_run_calls.log"
+            stub = Path(td) / "systemd-run"
+            stub.write_text(
+                f"#!/usr/bin/env bash\necho called >> {log_file}\nexit 99\n",
+                encoding="utf-8",
+            )
+            stub.chmod(0o755)
+            env = os.environ.copy()
+            env["PATH"] = f"{td}:{env.get('PATH', '')}"
+            env.pop("CHECK_NO_SCOPE", None)
+            res = subprocess.run(
+                ["bash", "-c", f'source "{common_sh}" && leanqbe_scope_available'],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            self.assertFalse(
+                log_file.exists(),
+                "leanqbe_scope_available must not invoke `systemd-run --user --scope true`",
+            )
+            if Path("/run/systemd/system").is_dir() and (
+                Path(f"/run/user/{os.getuid()}/bus").is_socket()
+                or (
+                    os.environ.get("XDG_RUNTIME_DIR")
+                    and (Path(os.environ["XDG_RUNTIME_DIR"]) / "bus").is_socket()
+                )
+            ):
+                self.assertEqual(res.returncode, 0, res.stderr)
 
     def test_real_smoke_build(self) -> None:
         if os.environ.get("CHECK_NO_LAKE_TESTS") == "1":

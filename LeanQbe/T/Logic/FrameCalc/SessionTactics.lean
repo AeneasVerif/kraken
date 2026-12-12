@@ -1555,6 +1555,7 @@ where
     return r
   runCoreConfig (prop : Expr) (mkCfg : Lean.Grind.Config → Lean.Grind.Config) :
       GrindContextM (Option Expr) := do
+    Core.checkSystem "framecalc.solver"
     let s ← get
     let p ← mkFreshExprMVarAt s.lctx s.insts prop
     let g := { s.egoal with mvarId := p.mvarId! }
@@ -1565,19 +1566,27 @@ where
       Lean.Elab.Tactic.Grind.liftGrindM do
         match ← (Meta.Grind.Action.intros 0 >> Meta.Grind.Action.assertAll) g ka kp with
         | .closed _ => return true
-        | .stuck [g] => return (← Meta.Grind.solve g).isNone
+        | .stuck [g] =>
+          Core.checkSystem "framecalc.solver"
+          return (← Meta.Grind.solve g).isNone
         | .stuck _ => return false
       catch _ => pure false
+    Core.checkSystem "framecalc.solver"
     unless ok do return none
     let pf ← instantiateMVars p
     if pf.hasExprMVar then return none
     return some (← share pf)
   solverProveCore? (prop : Expr) (mode : SolverMode) : GrindContextM (Option Expr) := do
+    Core.checkSystem "framecalc.solver"
     let caller := (← get).solverCaller
     recordAddrStat fun st => st.bumpSolver caller
+    let generalCfg (c : Lean.Grind.Config) : Lean.Grind.Config :=
+      { c with ematch := 0, splits := min c.splits 8, branches := min c.branches 256 }
+    let addrFallbackCfg (c : Lean.Grind.Config) : Lean.Grind.Config :=
+      { c with ematch := 0, splits := min c.splits 6, branches := min c.branches 128 }
     match mode with
     | .general =>
-      runCoreConfig prop (fun c => { c with ematch := 0 })
+      runCoreConfig prop generalCfg
     | .addr =>
       let opts ← getOptions
       let boundedFirst := framecalc.addr.boundedFirst.get opts
@@ -1587,7 +1596,7 @@ where
           recordAddrStat fun st => { st with addrGrindSolved := st.addrGrindSolved + 1 }
           return some pf
       if allowFull then
-        if let some pf ← runCoreConfig prop (fun c => { c with ematch := 0 }) then
+        if let some pf ← runCoreConfig prop addrFallbackCfg then
           recordAddrStat fun st =>
             if boundedFirst then { st with addrGrindRescued := st.addrGrindRescued + 1 }
             else { st with addrGrindSolved := st.addrGrindSolved + 1 }

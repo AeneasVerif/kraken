@@ -48,6 +48,7 @@ private def sketchProgram (rcE progE : Lean.Expr) (pc0 : Nat := 0) (br0 : Nat :=
   let mut pc := pc0
   let mut br := br0
   while cur.isAppOfArity ``List.cons 3 do
+    Core.checkSystem "x64_native_image"
     let d ← kwhnf "x64_native_image" (cur.getArg! 1)
     let sk ← natOf "x64_native_image" "directive summary"
       (mkApp3 (mkConst ``dirSketch) rcE (lit br) d)
@@ -133,6 +134,7 @@ private def encodePass2 (rcE : Lean.Expr) (items : Array Item)
   let mut syms : List Nat := []
   let mut li := startLi
   for it in items do
+    Core.checkSystem "x64_native_image"
     let mut val := it.val
     if it.kind == 0 then
       syms := li :: syms
@@ -236,6 +238,7 @@ private def readSketchExpr (e : Lean.Expr) : MetaM (Nat × Nat × Array (String 
 
 private partial def collectTreeLabels (e : Lean.Expr) (d b : Nat)
     (out : Array (Nat × String × Nat)) : MetaM (Array (Nat × String × Nat)) := do
+  Core.checkSystem "x64_encode_shard"
   let cur := e.consumeMData
   if cur.isAppOfArity ``LabelTree.leaf 0 then return out
   unless cur.isAppOfArity ``LabelTree.node 3 do
@@ -341,6 +344,7 @@ def emitX64ImgMeta (metaNm : Name) (sksE exportsE : Lean.Expr) (sortSlices : Nat
   let mut br := 0
   let mut li := 1
   for skE in skEs do
+    Core.checkSystem "x64_img_meta"
     let (byteLen, brCount, chunkLbls) ← readSketchExpr skE
     for (name, locPc) in chunkLbls do
       if idxOf.contains name then throwError "x64_img_meta: duplicate label '{name}'"
@@ -418,6 +422,7 @@ def emitX64ChainSorted (thmNm metaNm : Name) (shardEs : Array Lean.Expr) : MetaM
   let mut slices : Array (Nat × Nat × Lean.Expr × Lean.Expr) := #[]
   let mut expR := 1
   for i in [0:shardEs.size] do
+    Core.checkSystem "x64_chain_sorted"
     let sE := shardEs[i]!
     let sTy := (← inferType sE).consumeMData
     unless sTy.isAppOfArity ``Eq 3 do
