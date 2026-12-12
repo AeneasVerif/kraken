@@ -79,14 +79,18 @@ structure SoundInterp where
             CallSpec prog inBuf scrLen Q →
             Q (run prog inBuf scrLen hsafe hdom)
 
-/-- A proof-free fuel-indexed sound interpreter for `LQB0`. -/
+/-- A proof-free fuel-indexed sound interpreter for `LQB0` over a supported domain `Dom`.
+`reflect` is unconditional (independent of `CallSafe` / `Dom`), so no backend can fabricate
+`.ok` on trapping, OOB, malformed, or diverging calls. -/
 structure SoundFuelInterp where
+  Dom : Nat → Nat → Nat → Prop := fun _ _ _ => True
   run : Nat → Nat → Nat → Nat → Res (Nat × Nat)
-  sound : ∀ (prog inBuf scrLen : Nat) (Q : Nat × Nat → Prop),
-            CallSpec prog inBuf scrLen Q →
-            ∀ fuel out, run prog inBuf scrLen fuel = .ok out → Q out
+  reflect : ∀ (prog inBuf scrLen fuel : Nat) (out : Nat × Nat),
+              run prog inBuf scrLen fuel = .ok out →
+              CallSpec prog inBuf scrLen (Eq out)
   total : ∀ (prog inBuf scrLen : Nat),
             CallSafe prog inBuf scrLen →
+            Dom prog inBuf scrLen →
             ∃ fuel0, ∀ fuel, fuel0 ≤ fuel → (run prog inBuf scrLen fuel).isOk = true
 
 end
@@ -328,17 +332,30 @@ theorem soundInterp_det_subsingleton (I₁ I₂ : SoundInterp) (prog inBuf scrLe
     I₁.run prog inBuf scrLen hsafe hd₁ = I₂.run prog inBuf scrLen hsafe hd₂ :=
   hsub _ _ (I₁.sound prog inBuf scrLen hsafe hd₁ Q hQ) (I₂.sound prog inBuf scrLen hsafe hd₂ Q hQ)
 
-/-- Fuel-indexed sound interpreter determinism (independent of fuel choices). -/
+/-- Every `.ok` outcome of a `SoundFuelInterp` satisfies every `CallSpec` postcondition `Q`. -/
+theorem SoundFuelInterp.sound (I : SoundFuelInterp) (prog inBuf scrLen : Nat)
+    (Q : Nat × Nat → Prop) (hspec : CallSpec prog inBuf scrLen Q)
+    (fuel : Nat) (out : Nat × Nat) (hrun : I.run prog inBuf scrLen fuel = .ok out) :
+    Q out := by
+  obtain ⟨_, heq, fuel0, hf⟩ := runSafeLqb0_total (I.reflect prog inBuf scrLen fuel out hrun)
+  exact heq ▸ runSafeLqb0_sound hspec (hf fuel0 (Nat.le_refl fuel0))
+
+/-- No `SoundFuelInterp` can fabricate `.ok` on a trapping, OOB, malformed, or diverging call. -/
+theorem SoundFuelInterp.not_ok_of_not_safe (I : SoundFuelInterp)
+    {prog inBuf scrLen fuel : Nat} {out : Nat × Nat}
+    (hunsafe : ¬ CallSafe prog inBuf scrLen) :
+    I.run prog inBuf scrLen fuel ≠ .ok out :=
+  fun hok => hunsafe (I.reflect prog inBuf scrLen fuel out hok).toSafe
+
+/-- Fuel-indexed sound interpreter determinism (independent of fuel choices; requires no
+external `CallSafe` / `hsingle` assumption thanks to unconditional `reflect`). -/
 theorem soundFuelInterp_det (I₁ I₂ : SoundFuelInterp) {prog inBuf scrLen f₁ f₂ : Nat}
     {out₁ out₂ : Nat × Nat}
     (h₁ : I₁.run prog inBuf scrLen f₁ = .ok out₁)
-    (h₂ : I₂.run prog inBuf scrLen f₂ = .ok out₂)
-    (hsingle : ∃ y, CallSpec prog inBuf scrLen (Eq y)) :
+    (h₂ : I₂.run prog inBuf scrLen f₂ = .ok out₂) :
     out₁ = out₂ :=
-  soundOutcome_det
-    (fun Q hQ => I₁.sound prog inBuf scrLen Q hQ f₁ out₁ h₁)
-    (fun Q hQ => I₂.sound prog inBuf scrLen Q hQ f₂ out₂ h₂)
-    hsingle
+  CallSpec.singleton_unique (I₁.reflect prog inBuf scrLen f₁ out₁ h₁)
+    (I₂.reflect prog inBuf scrLen f₂ out₂ h₂)
 
 /-- Direct plug-in lemma for downstream `CoreVM` / Option J-A JIT backends:
 any sound outcome `out` equals `evalFuelFree prog inBuf scrLen h`! -/
@@ -350,14 +367,26 @@ theorem evalFuelFree_eq_soundOutcome {prog inBuf scrLen : Nat} {out : Nat × Nat
     (fun _ hQ => evalFuelFree_sound h hQ)
     ((callSafe_iff_exists_pow2_ok prog inBuf scrLen).mpr h).toSingleton
 
+/-- Any `.ok` result from a `SoundFuelInterp` unconditionally certifies `CallSafe` and equals
+`evalFuelFree` (closing `Kernel_accel ⊆ Kernel_0` without a pre-existing safety witness). -/
+theorem soundFuelInterp_ok_eq_evalFuelFree (I : SoundFuelInterp)
+    {prog inBuf scrLen fuel : Nat} {out : Nat × Nat}
+    (hok : I.run prog inBuf scrLen fuel = .ok out)
+    (h : ∃ e, (runSafeLqb0 prog inBuf scrLen (2 ^ e)).isOk :=
+      (callSafe_iff_exists_pow2_ok prog inBuf scrLen).mp
+        (I.reflect prog inBuf scrLen fuel out hok).toSafe) :
+    out = evalFuelFree prog inBuf scrLen h :=
+  evalFuelFree_eq_soundOutcome h (fun Q hQ => I.sound prog inBuf scrLen Q hQ fuel out hok)
+
 end
 
 @[expose] public section
 
 def SoundFuelInterp.toInterp (I : SoundFuelInterp) : SoundInterp where
-  run prog inBuf scrLen hsafe _ :=
+  Dom := I.Dom
+  run prog inBuf scrLen hsafe hdom :=
     let res := findFuel (fun fuel => (I.run prog inBuf scrLen fuel).isOk) (by
-      obtain ⟨fuel0, hok⟩ := I.total prog inBuf scrLen hsafe
+      obtain ⟨fuel0, hok⟩ := I.total prog inBuf scrLen hsafe hdom
       exact ⟨fuel0, hok fuel0 (Nat.le_refl fuel0)⟩)
     (I.run prog inBuf scrLen res.1).getOk res.2
   sound prog inBuf scrLen _ _ Q hspec :=
@@ -366,8 +395,8 @@ def SoundFuelInterp.toInterp (I : SoundFuelInterp) : SoundInterp where
 /-- The reference interpreter `runSafeLqb0` packaged as a `SoundFuelInterp`. -/
 def refFuelInterp : SoundFuelInterp where
   run := runSafeLqb0
-  sound _ _ _ _ hspec _ _ hrun := runSafeLqb0_sound hspec hrun
-  total _ _ _ hsafe :=
+  reflect _ _ _ _ _ hrun := runSafeLqb0_complete hrun
+  total _ _ _ hsafe _ :=
     let ⟨_, _, fuel0, hok⟩ := runSafeLqb0_total hsafe
     ⟨fuel0, fun fuel hf => by rw [hok fuel hf]; rfl⟩
 

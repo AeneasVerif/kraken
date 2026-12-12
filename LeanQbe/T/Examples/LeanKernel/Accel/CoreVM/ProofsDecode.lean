@@ -730,7 +730,7 @@ theorem lqb0_validate_mod_wp (Γ : Env) (hLoad : Γ.Has "lqb0_load_le" lqb0LoadL
         rw [hw0Def]; exact readWord64_encodeBytesU8 progBs 0 (by omega)
       obtain ⟨_, _, hmag, _, _, _, _⟩ := decodeMod0_encodeBytesU8_unpack hv.1 hv.2.1
       rw [hw0Eq] at hmag
-      have hne : (w0Bv &&& 0xFFFFFFFF) ≠ 0x3042514C := ‹_›
+      have hne : (w0Bv &&& 0xFFFFFFFF) ≠ 0x4142514C := ‹_›
       apply hne; apply BitVec.eq_of_toNat_eq; rw [bv64_and_u32_toNat, hmag]; rfl
     · apply hQ0; intro m0 hv
       obtain ⟨_, _, _, _, hnf, _, _, hnfPos, _, _, _⟩ := validModBytes_props hv
@@ -749,7 +749,7 @@ theorem lqb0_validate_mod_wp (Γ : Env) (hLoad : Γ.Has "lqb0_load_le" lqb0LoadL
       rw [bv64_lshr32_toNat, hw1Def, hmd] at hgt
       change maxAllowedDepth < m0.maxDepth at hgt; omega
     · have hnfNe0 : ¬ (w0Bv >>> 32 = 0) := ‹_›
-      have hmagEq : (w0Bv &&& 0xFFFFFFFF) = 0x3042514C := ‹_›
+      have hmagEq : (w0Bv &&& 0xFFFFFFFF) = 0x4142514C := ‹_›
       have houtNg : ¬ ((134217728 : BitVec 64).toNat < (w1Bv &&& 0xFFFFFFFF).toNat) := ‹_›
       have hmdNg : ¬ ((256 : BitVec 64).toNat < (w1Bv >>> 32).toNat) := ‹_›
       generalize htotDef : (modLen >>> 3) = totalWBv

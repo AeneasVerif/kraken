@@ -227,9 +227,13 @@ private def modBytes (m : FlatMod0) : List UInt8 :=
 #guard execCoreVm (modBytes progCheckMemTrap) [1, 2] 0 16 (requiredWorkLen 2 1) ==
   some (lqb0StatusStuck, none)
 
--- Malformed binary wire headers: bad magic, truncated non-8-aligned, trailing bytes, reserved != 0,
--- numFns = 0, bad entry ABI (numArgs = 5)
+-- Malformed binary wire headers: bad magic, legacy "LQB0" (0x3042514C) magic, truncated
+-- non-8-aligned, trailing bytes, reserved != 0, numFns = 0, bad entry ABI (numArgs = 5)
 #guard execCoreVm (List.replicate 16 0) [] 0 16 4096 == some (lqb0StatusStuck, none)
+#guard execCoreVm
+    (encodeU64LE (0x3042514C ||| (1 <<< 32)) ++ encodeU64LE 0 ++
+      encodeU64LE (6 ||| (6 <<< 8) ||| (1 <<< 32)) ++ encodeU64LE (opRet)) [] 0 16 4096 ==
+  some (lqb0StatusStuck, none)
 #guard execCoreVm [1, 2, 3, 4, 5, 6, 7] [] 0 16 4096 == some (lqb0StatusStuck, none)
 #guard execCoreVm (modBytes progCopyXor ++ List.replicate 8 0) sampleInBytes 8 64
     (requiredWorkLen 16 4) == some (lqb0StatusStuck, none)
@@ -282,6 +286,18 @@ theorem test_coreVm_soundInterp_det :
   soundInterp_det refInterp coreVmQbeInterp _ _ _ hCopyXorSafe trivial hCopyXorDom
     hCopyXorSafe.toSingleton
 
+theorem test_coreVm_soundFuelInterp_det {prog inBuf scrLen f₁ f₂ : Nat} {out₁ out₂ : Nat × Nat}
+    (h₁ : refFuelInterp.run prog inBuf scrLen f₁ = .ok out₁)
+    (h₂ : coreVmQbeFuelInterp.run prog inBuf scrLen f₂ = .ok out₂) :
+    out₁ = out₂ :=
+  soundFuelInterp_det refFuelInterp coreVmQbeFuelInterp h₁ h₂
+
+theorem test_coreVm_cannot_ok_trap (fuel : Nat) (out : Nat × Nat) :
+    coreVmQbeFuelInterp.run (encodeMod0 progOobLoad) (encodeBytesNat [1, 2]) 0 fuel ≠ .ok out := by
+  refine coreVmQbeFuelInterp.not_ok_of_not_safe ?_
+  intro hsafe
+  exact runSafeLqb0_ne_stuck hsafe 32 rfl
+
 theorem test_coreVmCert_closed : CoreVmCert := coreVmCert
 
 /-! ## 6. Strict `<= std3` Kernel Axiom Audit -/
@@ -289,6 +305,8 @@ theorem test_coreVmCert_closed : CoreVmCert := coreVmCert
 #assert_std3 test_coreVmQbeInterp_copyXor
 #assert_std3 test_coreVmQbeInterp_allOps
 #assert_std3 test_coreVm_soundInterp_det
+#assert_std3 test_coreVm_soundFuelInterp_det
+#assert_std3 test_coreVm_cannot_ok_trap
 #assert_std3 test_coreVmCert_closed
 #assert_std3 coreVmCert
 

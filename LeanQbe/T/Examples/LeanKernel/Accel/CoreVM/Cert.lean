@@ -327,6 +327,17 @@ public theorem coreVmExecRel_ok_callSpec {progBs inBs workBs' : List UInt8}
         (decodeU64LE ((workBs'.drop 8).take 8)))) :=
   runSafeLqb0_sound hspec (coreVmExecRel_ok_runSafe hrel)
 
+/-- Unconditional reflection of a `status = 0` (`OK`) `CoreVM` observation into singleton
+`CallSpec` (no `CoreVmDom` or `CallSafe` precondition). -/
+public theorem coreVmExecRel_ok_reflect {progBs inBs workBs' : List UInt8}
+    {scrLen fuel workLen : Nat}
+    (hrel : CoreVmExecRel progBs inBs scrLen fuel workLen lqb0StatusOk workBs') :
+    CallSpec (encodeBytesU8 progBs) (encodeBytesU8 inBs) scrLen
+      (Eq (decodeU64LE (workBs'.take 8),
+        encodeBytesU8 ((workBs'.drop (vmResultHdrBytes + inBs.length)).take
+          (decodeU64LE ((workBs'.drop 8).take 8))))) :=
+  runSafeLqb0_complete (coreVmExecRel_ok_runSafe hrel)
+
 /-- Every `status = 0` (`OK`) `CoreVM` observation equals `evalFuelFree` (via
 `Det.evalFuelFree_eq_soundOutcome`). -/
 public theorem coreVmExecRel_ok_eq_evalFuelFree {progBs inBs workBs' : List UInt8}
@@ -384,6 +395,26 @@ public theorem coreVm_realized_ok_eq_evalFuelFree {sem : NativeSem}
   unfold decodeCoreVmOk
   simp only [hok, hsz, beq_self_eq_true, Bool.and_self, ↓reduceIte, heq]
 
+/-- Unconditional reflection for ANY native `Realization sem coreVmUnit`: a native `lqb0_exec`
+return with `status = 0` (`OK`) unconditionally certifies `CallSpec` (cannot fabricate `OK` on
+traps, OOB accesses, or malformed headers). -/
+public theorem coreVm_realized_ok_reflect {sem : NativeSem}
+    (R : Realization sem coreVmUnit) (hexp : "lqb0_exec" ∈ R.exports)
+    {progBs inBs : List UInt8} {scrLen fuel workLen : Nat} {obs : NativeObs}
+    (hscr64 : scrLen < u64Mod) (hfuel64 : fuel < u64Mod) (hwork64 : workLen < u64Mod)
+    (hfit : progBs.length + inBs.length + 24 + workLen ≤ maxNativeArenaBytes)
+    (hret : R.image.Returns sem "lqb0_exec" (coreVmExecAbi workLen)
+      #[progBs, inBs, encodeCoreVmCfg scrLen fuel workLen] obs)
+    (hok : obs.rc = lqb0StatusOk) :
+    ∃ out,
+      decodeCoreVmOk inBs.length obs = some out ∧
+      CallSpec (encodeBytesU8 progBs) (encodeBytesU8 inBs) scrLen (Eq out) := by
+  obtain ⟨hsz, hrel⟩ := coreVm_realized_sound R hexp hscr64 hfuel64 hwork64 hfit hret
+  rw [hok] at hrel
+  refine ⟨_, ?_, coreVmExecRel_ok_reflect hrel⟩
+  unfold decodeCoreVmOk
+  simp only [hok, hsz, beq_self_eq_true, Bool.and_self, ↓reduceIte]
+
 /-- Totality on any admitted `(progBs, inBs, scrLen, fuel, workLen)` under any
 `Realization sem coreVmUnit`. -/
 public theorem coreVm_realized_exists_returns {sem : NativeSem}
@@ -413,26 +444,76 @@ public theorem coreVm_realized_consistent {sem : NativeSem}
     (coreVmExecDom_of_cfg (progBs := progBs) (inBs := inBs) (scrLen := scrLen) (fuel := fuel)
       hwork64 hfit) hret
 
-/-! ## 6. `LK-S0` `SoundInterp` Plug-Ins (`coreVmRealizedInterp`, `coreVmQbeInterp`) -/
+/-! ## 6. `LK-S0` `SoundFuelInterp` & `SoundInterp` Plug-Ins (`CoreVM`) -/
 
-/-- Supported domain of `CoreVM` as an `LK-S0` `SoundInterp`: every `LQB0` call terminating within
-64-bit fuel (`fuel < 2^64`). -/
+/-- Supported domain of `CoreVM` as an `LK-S0` `SoundFuelInterp` / `SoundInterp`: every `LQB0`
+call terminating within 64-bit fuel (`fuel < 2^64`). -/
 @[expose] public def CoreVmDom (prog inBuf scrLen : Nat) : Prop :=
   ∃ fuel, fuel < u64Mod ∧ (runSafeLqb0 prog inBuf scrLen fuel).isOk = true
 
-public theorem coreVm_call_params_of_ok {prog inBuf scrLen fuel : Nat} {out : Nat × Nat}
+/-- Decidable admission pre-check extracting `(m0, progLen, inLen)` for a `CoreVM` call. -/
+@[expose] public def coreVmAdmitted? (prog inBuf scrLen : Nat) :
+    Option (FlatMod0 × Nat × Nat) :=
+  match sizedBytesLen? prog, sizedBytesLen? inBuf, decodeMod0 prog with
+  | some pL, some iL, some m0 =>
+    if Nat.ble (pL + 1) maxArenaLen && Nat.ble m0.outLen maxBufLen &&
+        Nat.ble m0.maxDepth maxAllowedDepth && Nat.ble iL maxBufLen &&
+        Nat.ble (iL + m0.outLen + scrLen) maxArenaLen then
+      some (m0, pL, iL)
+    else none
+  | _, _, _ => none
+
+public theorem coreVmAdmitted_props {prog inBuf scrLen : Nat} {m0 : FlatMod0} {pL iL : Nat}
+    (h : coreVmAdmitted? prog inBuf scrLen = some (m0, pL, iL)) :
+    let progBs := LeanQbe.T.Native.decodeBytes prog
+    let inBs := LeanQbe.T.Native.decodeBytes inBuf
+    let workLen := requiredWorkLen (inBs.length + m0.outLen + scrLen) m0.maxDepth
+    encodeBytesU8 progBs = prog ∧
+    encodeBytesU8 inBs = inBuf ∧
+    progBs.length < maxArenaLen ∧
+    decodeMod0 prog = some m0 ∧
+    scrLen < u64Mod ∧
+    workLen < u64Mod ∧
+    progBs.length + inBs.length + 24 + workLen ≤ maxNativeArenaBytes := by
+  unfold coreVmAdmitted? at h
+  cases hp : sizedBytesLen? prog with
+  | none => rw [hp] at h; cases h
+  | some pL' =>
+    cases hi : sizedBytesLen? inBuf with
+    | none => rw [hp, hi] at h; cases h
+    | some iL' =>
+      cases hd : decodeMod0 prog with
+      | none => rw [hp, hi, hd] at h; cases h
+      | some m0' =>
+        rw [hp, hi, hd] at h; dsimp only at h
+        split at h
+        · rename_i hcond
+          cases h
+          simp only [Bool.and_eq_true, Nat.ble_eq] at hcond
+          obtain ⟨⟨⟨⟨hpLt, houtLe⟩, hmdLe⟩, hiLe⟩, harenaLe⟩ := hcond
+          obtain ⟨_, hpEnc, hpLen⟩ := sizedBytesLen?_iff_native.mp hp
+          obtain ⟨_, hiEnc, hiLen⟩ := sizedBytesLen?_iff_native.mp hi
+          have hpBL : (LeanQbe.T.Native.decodeBytes prog).length = pL := by
+            rw [LeanQbe.T.Native.decodeBytes_length, hpLen]
+          have hiBL : (LeanQbe.T.Native.decodeBytes inBuf).length = iL := by
+            rw [LeanQbe.T.Native.decodeBytes_length, hiLen]
+          refine ⟨encodeBytesU8_decodeBytes hpEnc, encodeBytesU8_decodeBytes hiEnc,
+            by omega, rfl, ?_, ?_, ?_⟩
+          · dsimp only [maxArenaLen, u64Mod] at harenaLe ⊢; omega
+          · rw [hiBL]
+            dsimp only [requiredWorkLen, vmResultHdrBytes, vmHeaderWords, vmFrameBytes,
+              maxArenaLen, maxAllowedDepth, u64Mod] at harenaLe hmdLe ⊢
+            omega
+          · rw [hpBL, hiBL]
+            dsimp only [requiredWorkLen, vmResultHdrBytes, vmHeaderWords, vmFrameBytes,
+              maxArenaLen, maxBufLen, maxAllowedDepth, maxNativeArenaBytes]
+              at hpLt hiLe harenaLe hmdLe ⊢
+            omega
+        · cases h
+
+public theorem coreVmAdmitted_of_ok {prog inBuf scrLen fuel : Nat} {out : Nat × Nat}
     (hrun : runSafeLqb0 prog inBuf scrLen fuel = .ok out) :
-    ∃ (m0 : FlatMod0),
-      let progBs := LeanQbe.T.Native.decodeBytes prog
-      let inBs := LeanQbe.T.Native.decodeBytes inBuf
-      let workLen := requiredWorkLen (inBs.length + m0.outLen + scrLen) m0.maxDepth
-      encodeBytesU8 progBs = prog ∧
-      encodeBytesU8 inBs = inBuf ∧
-      progBs.length < maxArenaLen ∧
-      decodeMod0 prog = some m0 ∧
-      scrLen < u64Mod ∧
-      workLen < u64Mod ∧
-      progBs.length + inBs.length + 24 + workLen ≤ maxNativeArenaBytes := by
+    ∃ m0 pL iL, coreVmAdmitted? prog inBuf scrLen = some (m0, pL, iL) := by
   unfold runSafeLqb0 at hrun
   cases hdec : decodeMod0 prog with
   | none => rw [hdec] at hrun; cases hrun
@@ -444,7 +525,7 @@ public theorem coreVm_call_params_of_ok {prog inBuf scrLen fuel : Nat} {out : Na
       | none => rw [hs] at hdec; cases hdec
       | some pL => exact ⟨pL, rfl⟩
     obtain ⟨pL, hpSz⟩ := hprogSz
-    obtain ⟨hpLt, hpEnc, hpLen⟩ := sizedBytesLen?_iff_native.mp hpSz
+    obtain ⟨hpLt, _, _⟩ := sizedBytesLen?_iff_native.mp hpSz
     unfold runSafeMod0 at hrun
     cases hinit : initState m0 inBuf scrLen with
     | none => rw [hinit] at hrun; cases hrun
@@ -474,79 +555,159 @@ public theorem coreVm_call_params_of_ok {prog inBuf scrLen fuel : Nat} {out : Na
               simp only [Bool.and_eq_true, Nat.ble_eq] at hc
               exact ⟨rfl, hc.1, hc.2⟩
       obtain ⟨hiSz, hiLe, harenaLe⟩ := hinInfo
-      obtain ⟨_, hiEnc, hiLen⟩ := sizedBytesLen?_iff_native.mp hiSz
-      have hmdLe : m0.maxDepth ≤ maxAllowedDepth := by
+      have hhdr : m0.outLen ≤ maxBufLen ∧ m0.maxDepth ≤ maxAllowedDepth := by
         unfold headerOk at hhok
         cases hfl : m0.fns with
         | nil => rw [hfl] at hhok; cases hhok
         | cons fn0 rest =>
           rw [hfl] at hhok
           simp only [Bool.and_eq_true, Nat.ble_eq] at hhok
-          exact hhok.1.1.1.2
-      refine ⟨m0, encodeBytesU8_decodeBytes hpEnc, encodeBytesU8_decodeBytes hiEnc, ?_, rfl, ?_,
-        ?_, ?_⟩
-      · rw [LeanQbe.T.Native.decodeBytes_length, hpLen]; exact hpLt
-      · dsimp only [maxArenaLen, u64Mod] at harenaLe ⊢; omega
-      · rw [LeanQbe.T.Native.decodeBytes_length, hiLen]
-        dsimp only [requiredWorkLen, vmResultHdrBytes, vmHeaderWords, vmFrameBytes,
-          maxArenaLen, maxAllowedDepth, u64Mod] at harenaLe hmdLe ⊢
-        omega
-      · rw [LeanQbe.T.Native.decodeBytes_length, LeanQbe.T.Native.decodeBytes_length, hpLen, hiLen]
-        dsimp only [requiredWorkLen, vmResultHdrBytes, vmHeaderWords, vmFrameBytes,
-          maxArenaLen, maxBufLen, maxAllowedDepth, maxNativeArenaBytes]
-          at hpLt hiLe harenaLe hmdLe ⊢
-        omega
+          exact ⟨hhok.1.1.1.1, hhok.1.1.1.2⟩
+      refine ⟨m0, pL, inLen, ?_⟩
+      unfold coreVmAdmitted?
+      rw [hpSz, hiSz, hdec]
+      have hcond : (Nat.ble (pL + 1) maxArenaLen && Nat.ble m0.outLen maxBufLen &&
+          Nat.ble m0.maxDepth maxAllowedDepth && Nat.ble inLen maxBufLen &&
+          Nat.ble (inLen + m0.outLen + scrLen) maxArenaLen) = true := by
+        simp only [Bool.and_eq_true, Nat.ble_eq]
+        dsimp only [maxArenaLen] at hpLt ⊢
+        exact ⟨⟨⟨⟨by omega, hhdr.1⟩, hhdr.2⟩, hiLe⟩, harenaLe⟩
+      simp [hcond]
+
+public theorem coreVm_call_params_of_ok {prog inBuf scrLen fuel : Nat} {out : Nat × Nat}
+    (hrun : runSafeLqb0 prog inBuf scrLen fuel = .ok out) :
+    ∃ (m0 : FlatMod0),
+      let progBs := LeanQbe.T.Native.decodeBytes prog
+      let inBs := LeanQbe.T.Native.decodeBytes inBuf
+      let workLen := requiredWorkLen (inBs.length + m0.outLen + scrLen) m0.maxDepth
+      encodeBytesU8 progBs = prog ∧
+      encodeBytesU8 inBs = inBuf ∧
+      progBs.length < maxArenaLen ∧
+      decodeMod0 prog = some m0 ∧
+      scrLen < u64Mod ∧
+      workLen < u64Mod ∧
+      progBs.length + inBs.length + 24 + workLen ≤ maxNativeArenaBytes :=
+  let ⟨m0, _, _, hadm⟩ := coreVmAdmitted_of_ok hrun
+  ⟨m0, coreVmAdmitted_props hadm⟩
+
+/-- Convert a `lqb0_exec` observation into a `Res (Nat × Nat)` result. -/
+@[expose] public def coreVmObsToRes (inLen : Nat) (obs : NativeObs) : Res (Nat × Nat) :=
+  if obs.rc == lqb0StatusOk then
+    let workBs' := obs.outs[0]!
+    .ok (decodeU64LE (workBs'.take 8),
+      encodeBytesU8 ((workBs'.drop (vmResultHdrBytes + inLen)).take
+        (decodeU64LE ((workBs'.drop 8).take 8))))
+  else if obs.rc == lqb0StatusOutOfFuel then
+    .outOfFuel
+  else
+    .stuck
+
+public theorem min_u64Pred_lt (fuel : Nat) : min fuel (u64Mod - 1) < u64Mod := by
+  dsimp only [u64Mod]; omega
+
+private theorem coreVmObsToRes_ok {inLen : Nat} {obs : NativeObs} {out : Nat × Nat}
+    (h : coreVmObsToRes inLen obs = .ok out) :
+    obs.rc = lqb0StatusOk ∧
+    out = (decodeU64LE (obs.outs[0]!.take 8),
+      encodeBytesU8 ((obs.outs[0]!.drop (vmResultHdrBytes + inLen)).take
+        (decodeU64LE ((obs.outs[0]!.drop 8).take 8)))) := by
+  unfold coreVmObsToRes at h
+  split at h
+  · rename_i hok
+    exact ⟨beq_iff_eq.mp hok, (Res.ok.inj h).symm⟩
+  · split at h <;> cases h
+
+private theorem coreVmObsToRes_isOk_of_rc {inLen : Nat} {obs : NativeObs}
+    (hrc : obs.rc = lqb0StatusOk) :
+    (coreVmObsToRes inLen obs).isOk = true := by
+  unfold coreVmObsToRes
+  simp [hrc, Res.isOk]
+
+/-- Generic constructor packaging any total, `CoreVmExecRel`-sound `CoreVM` runner as an `LK-S0`
+`SoundFuelInterp` with `Dom := CoreVmDom` and unconditional `reflect`. -/
+@[expose] public noncomputable def mkCoreVmFuelInterp
+    (exec : ∀ (progBs inBs : List UInt8) (scrLen fuel workLen : Nat),
+      scrLen < u64Mod → fuel < u64Mod → workLen < u64Mod →
+      progBs.length + inBs.length + 24 + workLen ≤ maxNativeArenaBytes →
+      { obs : NativeObs //
+        obs.outs.size = 1 ∧
+        CoreVmExecRel progBs inBs scrLen fuel workLen obs.rc obs.outs[0]! }) :
+    SoundFuelInterp where
+  Dom := CoreVmDom
+  run prog inBuf scrLen fuel :=
+    match h : coreVmAdmitted? prog inBuf scrLen with
+    | none => .stuck
+    | some (m0, _, _) =>
+      let hp := coreVmAdmitted_props h
+      let progBs := LeanQbe.T.Native.decodeBytes prog
+      let inBs := LeanQbe.T.Native.decodeBytes inBuf
+      let workLen := requiredWorkLen (inBs.length + m0.outLen + scrLen) m0.maxDepth
+      let obs := (exec progBs inBs scrLen (min fuel (u64Mod - 1)) workLen hp.2.2.2.2.1
+        (min_u64Pred_lt fuel) hp.2.2.2.2.2.1 hp.2.2.2.2.2.2).1
+      coreVmObsToRes inBs.length obs
+  reflect prog inBuf scrLen fuel out hrun := by
+    dsimp only at hrun
+    split at hrun
+    · cases hrun
+    · rename_i m0 pL iL hadm
+      have hp := coreVmAdmitted_props hadm
+      obtain ⟨hrc, hout⟩ := coreVmObsToRes_ok hrun
+      have hrel := (exec (LeanQbe.T.Native.decodeBytes prog) (LeanQbe.T.Native.decodeBytes inBuf)
+        scrLen (min fuel (u64Mod - 1))
+        (requiredWorkLen ((LeanQbe.T.Native.decodeBytes inBuf).length + m0.outLen + scrLen)
+          m0.maxDepth)
+        hp.2.2.2.2.1 (min_u64Pred_lt fuel) hp.2.2.2.2.2.1 hp.2.2.2.2.2.2).2.2
+      rw [hrc] at hrel
+      have href := coreVmExecRel_ok_reflect hrel
+      rw [← hout] at href
+      rw [hp.1, hp.2.1] at href
+      exact href
+  total prog inBuf scrLen _ hdom := by
+    obtain ⟨fuel0, hfuel0Lt, hok0⟩ := hdom
+    have hrun0 := Res.eq_ok_getOk _ hok0
+    obtain ⟨m0, pL, iL, hadm⟩ := coreVmAdmitted_of_ok hrun0
+    refine ⟨fuel0, fun fuel hle => ?_⟩
+    have hle' : fuel0 ≤ min fuel (u64Mod - 1) := by
+      dsimp only [u64Mod] at hfuel0Lt ⊢; omega
+    have hmono := runSafeLqb0_mono prog inBuf scrLen hle'
+    rw [hrun0] at hmono
+    have hrun' := hmono.eq_ok
+    dsimp only
+    split
+    · rename_i hnone; rw [hadm] at hnone; cases hnone
+    · rename_i m0' pL' iL' heq
+      rw [hadm] at heq; cases heq
+      have hp := coreVmAdmitted_props hadm
+      have hrunEnc : runSafeLqb0 (encodeBytesU8 (LeanQbe.T.Native.decodeBytes prog))
+          (encodeBytesU8 (LeanQbe.T.Native.decodeBytes inBuf)) scrLen
+          (min fuel (u64Mod - 1)) =
+          .ok ((runSafeLqb0 prog inBuf scrLen fuel0).getOk hok0) := by
+        rw [hp.1, hp.2.1]; exact hrun'
+      have hdecEnc : decodeMod0 (encodeBytesU8 (LeanQbe.T.Native.decodeBytes prog)) = some m0 := by
+        rw [hp.1]; exact hp.2.2.2.1
+      have hrel := (exec (LeanQbe.T.Native.decodeBytes prog) (LeanQbe.T.Native.decodeBytes inBuf)
+        scrLen (min fuel (u64Mod - 1))
+        (requiredWorkLen ((LeanQbe.T.Native.decodeBytes inBuf).length + m0.outLen + scrLen)
+          m0.maxDepth)
+        hp.2.2.2.2.1 (min_u64Pred_lt fuel) hp.2.2.2.2.2.1 hp.2.2.2.2.2.2).2.2
+      have ⟨hst, _⟩ := coreVmExecRel_of_runSafe_ok hp.2.2.1 hdecEnc (Nat.le_refl _) hrunEnc hrel
+      exact coreVmObsToRes_isOk_of_rc hst
+
+/-- Package ANY native `Realization sem coreVmUnit` (x86-64 or AArch64) directly as an `LK-S0`
+`SoundFuelInterp` with `Dom := CoreVmDom` and unconditional `reflect` (cannot fabricate `.ok`). -/
+@[expose] public noncomputable def coreVmRealizedFuelInterp {sem : NativeSem}
+    (R : Realization sem coreVmUnit) (hexp : "lqb0_exec" ∈ R.exports) : SoundFuelInterp :=
+  mkCoreVmFuelInterp fun progBs inBs scrLen fuel _workLen hscr64 hfuel64 hwork64 hfit =>
+    let hret := coreVm_realized_exists_returns R hexp (progBs := progBs) (inBs := inBs)
+      (scrLen := scrLen) (fuel := fuel) hwork64 hfit
+    ⟨Classical.choose hret,
+      coreVm_realized_sound R hexp hscr64 hfuel64 hwork64 hfit (Classical.choose_spec hret).1⟩
 
 /-- Package ANY native `Realization sem coreVmUnit` (x86-64 or AArch64) directly as an `LK-S0`
 `SoundInterp`, automatically plugging into `Det.refInterp_eq_soundInterp`! -/
 @[expose] public noncomputable def coreVmRealizedInterp {sem : NativeSem}
-    (R : Realization sem coreVmUnit) (hexp : "lqb0_exec" ∈ R.exports) : SoundInterp where
-  Dom := CoreVmDom
-  run prog inBuf scrLen _ hdom :=
-    let fuel := Classical.choose hdom
-    let hf := Classical.choose_spec hdom
-    let hrun := Res.eq_ok_getOk _ hf.2
-    let hex := coreVm_call_params_of_ok hrun
-    let m0 := Classical.choose hex
-    let hparams := Classical.choose_spec hex
-    let progBs := LeanQbe.T.Native.decodeBytes prog
-    let inBs := LeanQbe.T.Native.decodeBytes inBuf
-    let workLen := requiredWorkLen (inBs.length + m0.outLen + scrLen) m0.maxDepth
-    let hret := coreVm_realized_exists_returns R hexp (progBs := progBs) (inBs := inBs)
-      (scrLen := scrLen) (fuel := fuel) hparams.2.2.2.2.2.1 hparams.2.2.2.2.2.2
-    let obs := Classical.choose hret
-    let workBs' := obs.outs[0]!
-    (decodeU64LE (workBs'.take 8),
-      encodeBytesU8 ((workBs'.drop (vmResultHdrBytes + inBs.length)).take
-        (decodeU64LE ((workBs'.drop 8).take 8))))
-  sound prog inBuf scrLen _ hdom Q hspec := by
-    dsimp only
-    let fuel := Classical.choose hdom
-    have hf := Classical.choose_spec hdom
-    have hrun := Res.eq_ok_getOk _ hf.2
-    let hex := coreVm_call_params_of_ok hrun
-    let m0 := Classical.choose hex
-    have hparams := Classical.choose_spec hex
-    let progBs := LeanQbe.T.Native.decodeBytes prog
-    let inBs := LeanQbe.T.Native.decodeBytes inBuf
-    let workLen := requiredWorkLen (inBs.length + m0.outLen + scrLen) m0.maxDepth
-    let hret := coreVm_realized_exists_returns R hexp (progBs := progBs) (inBs := inBs)
-      (scrLen := scrLen) (fuel := fuel) hparams.2.2.2.2.2.1 hparams.2.2.2.2.2.2
-    let obs := Classical.choose hret
-    have hobs := Classical.choose_spec hret
-    have ⟨_, hrel⟩ := coreVm_realized_sound R hexp hparams.2.2.2.2.1 hf.1
-      hparams.2.2.2.2.2.1 hparams.2.2.2.2.2.2 hobs.1
-    have hrun' : runSafeLqb0 (encodeBytesU8 progBs) (encodeBytesU8 inBs) scrLen fuel =
-        .ok ((runSafeLqb0 prog inBuf scrLen fuel).getOk hf.2) := by
-      rw [hparams.1, hparams.2.1]; exact hrun
-    have hdec' : decodeMod0 (encodeBytesU8 progBs) = some m0 := by
-      rw [hparams.1]; exact hparams.2.2.2.1
-    have ⟨_, houtEq⟩ := coreVmExecRel_of_runSafe_ok hparams.2.2.1 hdec' (Nat.le_refl _) hrun' hrel
-    change Q (decodeU64LE (obs.outs[0]!.take 8),
-      encodeBytesU8 ((obs.outs[0]!.drop (vmResultHdrBytes + inBs.length)).take
-        (decodeU64LE ((obs.outs[0]!.drop 8).take 8))))
-    rw [houtEq]
-    exact runSafeLqb0_sound hspec hrun
+    (R : Realization sem coreVmUnit) (hexp : "lqb0_exec" ∈ R.exports) : SoundInterp :=
+  (coreVmRealizedFuelInterp R hexp).toInterp
 
 /-- Any native `Realization sem coreVmUnit` plugged into `coreVmRealizedInterp` agrees identically
 with `LK-S0`'s `evalFuelFree` on every safe call in `CoreVmDom`. -/
@@ -605,60 +766,26 @@ public theorem runCoreVmQbeBA_sound {progBs inBs : List UInt8}
   rw [interpFlatCallBA_eq_interpFlatCall] at hrun
   exact runCoreVmQbe_sound hscr64 hfuel64 hwork64 hfit hrun
 
-/-- Machine-free QBE interpreter `SoundInterp` backed by `interpModule_exists_returns` on
-`coreVmUnit` (`0` ISA imports, `<= std3`). -/
-@[expose] public noncomputable def coreVmQbeInterp : SoundInterp where
-  Dom := CoreVmDom
-  run prog inBuf scrLen _ hdom :=
-    let fuel := Classical.choose hdom
-    let hf := Classical.choose_spec hdom
-    let hrun := Res.eq_ok_getOk _ hf.2
-    let hex := coreVm_call_params_of_ok hrun
-    let m0 := Classical.choose hex
-    let hparams := Classical.choose_spec hex
-    let progBs := LeanQbe.T.Native.decodeBytes prog
-    let inBs := LeanQbe.T.Native.decodeBytes inBuf
-    let workLen := requiredWorkLen (inBs.length + m0.outLen + scrLen) m0.maxDepth
+/-- Machine-free QBE interpreter `SoundFuelInterp` backed by `interpModule_exists_returns` on
+`coreVmUnit` (`0` ISA imports, `<= std3`, unconditional `reflect`). -/
+@[expose] public noncomputable def coreVmQbeFuelInterp : SoundFuelInterp :=
+  mkCoreVmFuelInterp fun progBs inBs scrLen fuel workLen hscr64 hfuel64 hwork64 hfit =>
     let hret := interpModule_exists_returns (P := coreVmExecProc workLen) coreVmMod_externs
       (coreVmExecDom_of_cfg (progBs := progBs) (inBs := inBs) (scrLen := scrLen) (fuel := fuel)
-        hparams.2.2.2.2.2.1 hparams.2.2.2.2.2.2)
-    let obs := Classical.choose hret
-    let workBs' := obs.outs[0]!
-    (decodeU64LE (workBs'.take 8),
-      encodeBytesU8 ((workBs'.drop (vmResultHdrBytes + inBs.length)).take
-        (decodeU64LE ((workBs'.drop 8).take 8))))
-  sound prog inBuf scrLen _ hdom Q hspec := by
-    dsimp only
-    let fuel := Classical.choose hdom
-    have hf := Classical.choose_spec hdom
-    have hrun := Res.eq_ok_getOk _ hf.2
-    let hex := coreVm_call_params_of_ok hrun
-    let m0 := Classical.choose hex
-    have hparams := Classical.choose_spec hex
-    let progBs := LeanQbe.T.Native.decodeBytes prog
-    let inBs := LeanQbe.T.Native.decodeBytes inBuf
-    let workLen := requiredWorkLen (inBs.length + m0.outLen + scrLen) m0.maxDepth
-    let hret := interpModule_exists_returns (P := coreVmExecProc workLen) coreVmMod_externs
-      (coreVmExecDom_of_cfg (progBs := progBs) (inBs := inBs) (scrLen := scrLen) (fuel := fuel)
-        hparams.2.2.2.2.2.1 hparams.2.2.2.2.2.2)
-    let obs := Classical.choose hret
-    have hp : obs.outs.size = 1 ∧
-        CoreVmExecRel progBs inBs
-          (decodeU64LE ((encodeCoreVmCfg scrLen fuel workLen).take 8))
-          (decodeU64LE (((encodeCoreVmCfg scrLen fuel workLen).drop 8).take 8))
-          workLen obs.rc obs.outs[0]! := (Classical.choose_spec hret).2
-    rw [decodeU64LE_cfg_scr hparams.2.2.2.2.1, decodeU64LE_cfg_fuel hf.1] at hp
-    have hrun' : runSafeLqb0 (encodeBytesU8 progBs) (encodeBytesU8 inBs) scrLen fuel =
-        .ok ((runSafeLqb0 prog inBuf scrLen fuel).getOk hf.2) := by
-      rw [hparams.1, hparams.2.1]; exact hrun
-    have hdec' : decodeMod0 (encodeBytesU8 progBs) = some m0 := by
-      rw [hparams.1]; exact hparams.2.2.2.1
-    have ⟨_, houtEq⟩ := coreVmExecRel_of_runSafe_ok hparams.2.2.1 hdec' (Nat.le_refl _) hrun' hp.2
-    change Q (decodeU64LE (obs.outs[0]!.take 8),
-      encodeBytesU8 ((obs.outs[0]!.drop (vmResultHdrBytes + inBs.length)).take
-        (decodeU64LE ((obs.outs[0]!.drop 8).take 8))))
-    rw [houtEq]
-    exact runSafeLqb0_sound hspec hrun
+        hwork64 hfit)
+    ⟨Classical.choose hret, by
+      have hp : (Classical.choose hret).outs.size = 1 ∧
+          CoreVmExecRel progBs inBs
+            (decodeU64LE ((encodeCoreVmCfg scrLen fuel workLen).take 8))
+            (decodeU64LE (((encodeCoreVmCfg scrLen fuel workLen).drop 8).take 8))
+            workLen (Classical.choose hret).rc (Classical.choose hret).outs[0]! :=
+        (Classical.choose_spec hret).2
+      rwa [decodeU64LE_cfg_scr hscr64, decodeU64LE_cfg_fuel hfuel64] at hp⟩
+
+/-- Machine-free QBE interpreter `SoundInterp` backed by `coreVmQbeFuelInterp`
+(`0` ISA imports, `<= std3`). -/
+@[expose] public noncomputable def coreVmQbeInterp : SoundInterp :=
+  coreVmQbeFuelInterp.toInterp
 
 public theorem coreVmQbeInterp_eq_evalFuelFree
     (prog inBuf scrLen : Nat) (hsafe : CallSafe prog inBuf scrLen)
@@ -698,6 +825,17 @@ public structure CoreVmCert : Prop where
       ∀ (h : ∃ e, (runSafeLqb0 (encodeBytesU8 progBs) (encodeBytesU8 inBs) scrLen (2 ^ e)).isOk),
         decodeCoreVmOk inBs.length obs =
           some (evalFuelFree (encodeBytesU8 progBs) (encodeBytesU8 inBs) scrLen h)
+  realized_ok_reflect : ∀ {sem : NativeSem} (R : Realization sem coreVmUnit),
+    "lqb0_exec" ∈ R.exports →
+    ∀ {progBs inBs : List UInt8} {scrLen fuel workLen : Nat} {obs : NativeObs},
+      scrLen < u64Mod → fuel < u64Mod → workLen < u64Mod →
+      progBs.length + inBs.length + 24 + workLen ≤ maxNativeArenaBytes →
+      R.image.Returns sem "lqb0_exec" (coreVmExecAbi workLen)
+        #[progBs, inBs, encodeCoreVmCfg scrLen fuel workLen] obs →
+      obs.rc = lqb0StatusOk →
+      ∃ out,
+        decodeCoreVmOk inBs.length obs = some out ∧
+        CallSpec (encodeBytesU8 progBs) (encodeBytesU8 inBs) scrLen (Eq out)
   realized_interp_eq_evalFuelFree : ∀ {sem : NativeSem} (R : Realization sem coreVmUnit)
     (hexp : "lqb0_exec" ∈ R.exports) (prog inBuf scrLen : Nat)
     (hsafe : CallSafe prog inBuf scrLen) (hdom : CoreVmDom prog inBuf scrLen),
@@ -714,6 +852,7 @@ public theorem coreVmCert : CoreVmCert where
   call_spec := coreVmExec_callSpec
   realized_sound := fun R hexp => coreVm_realized_sound R hexp
   realized_ok_eq_evalFuelFree := fun R hexp => coreVm_realized_ok_eq_evalFuelFree R hexp
+  realized_ok_reflect := fun R hexp => coreVm_realized_ok_reflect R hexp
   realized_interp_eq_evalFuelFree := fun R hexp => coreVmRealizedInterp_eq_evalFuelFree R hexp
   qbe_interp_eq_evalFuelFree := coreVmQbeInterp_eq_evalFuelFree
 
@@ -723,15 +862,19 @@ public theorem coreVmCert : CoreVmCert where
 #assert_std3 coreVmExecProc
 #assert_std3 coreVmExecRel_ok_runSafe
 #assert_std3 coreVmExecRel_of_runSafe_ok
+#assert_std3 coreVmExecRel_ok_reflect
 #assert_std3 coreVmExecRel_ok_eq_evalFuelFree
 #assert_std3 coreVm_realized_sound
 #assert_std3 coreVm_realized_ok_eq_evalFuelFree
+#assert_std3 coreVm_realized_ok_reflect
 #assert_std3 coreVm_realized_exists_returns
 #assert_std3 coreVm_realized_consistent
+#assert_std3 coreVmRealizedFuelInterp
 #assert_std3 coreVmRealizedInterp
 #assert_std3 coreVmRealizedInterp_eq_evalFuelFree
 #assert_std3 runCoreVmQbe_sound
 #assert_std3 runCoreVmQbeBA_sound
+#assert_std3 coreVmQbeFuelInterp
 #assert_std3 coreVmQbeInterp
 #assert_std3 coreVmQbeInterp_eq_evalFuelFree
 #assert_std3 coreVmCert
