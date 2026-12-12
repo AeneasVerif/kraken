@@ -191,15 +191,28 @@ def fnPtrHooks : ResolveHooks := {
 
 /-! ## Pass 3.5: Closed-World Per-Signature Tag & Dispatch Synthesis (`resolveFnPtrTables`) -/
 
+private partial def stripRValRefInFnPtr (qt : QualType) : QualType :=
+  match qt.ty with
+  | .rvalRef inner => { stripRValRefInFnPtr inner with isConst := false }
+  | .ptr inner => { qt with ty := .ptr (stripRValRefInFnPtr inner) }
+  | .ref inner => { qt with ty := .ref (stripRValRefInFnPtr inner) }
+  | .tuple ts => { qt with ty := .tuple (ts.map stripRValRefInFnPtr) }
+  | .fnPtr ret ps =>
+    { qt with ty := .fnPtr (stripRValRefInFnPtr ret) (ps.map stripRValRefInFnPtr) }
+  | _ => qt
+
 private partial def recordFnPtrSigsInQual (acc : Std.HashMap String (QualType × List QualType))
     (qt : QualType) : Std.HashMap String (QualType × List QualType) :=
   if (isFnRefType? qt).isSome then acc
   else match qt.ty with
   | .fnPtr ret ps =>
-    let nRet := normFnPtrRetTy ret
-    let nPs := ps.map normFnPtrParamTy
+    let nRet := normFnPtrRetTy (stripRValRefInFnPtr ret)
+    let nPs := ps.map fun p => normFnPtrParamTy (stripRValRefInFnPtr p)
     let acc1 := acc.insert (fnPtrSigKey nRet nPs) (nRet, nPs)
-    nPs.foldl recordFnPtrSigsInQual (recordFnPtrSigsInQual acc1 nRet)
+    let rawRet := normFnPtrRetTy ret
+    let rawPs := ps.map normFnPtrParamTy
+    let acc2 := acc1.insert (fnPtrSigKey rawRet rawPs) (nRet, nPs)
+    nPs.foldl recordFnPtrSigsInQual (recordFnPtrSigsInQual acc2 nRet)
   | .ptr e | .ref e | .rvalRef e | .array e _ | .optional e | .span e
   | .uniquePtr e | .boringArray e | .inplaceVector e _ =>
     recordFnPtrSigsInQual acc e
@@ -427,8 +440,8 @@ def resolveFnPtrTables (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUnit) :
     if !sigMap.contains sigKey then
       if let some firstTgt := (scan.targetsBySig.getD sigKey []).head? then
         if let some fi := sym0.fnByMangled.get? firstTgt then
-          let nRet := normFnPtrRetTy fi.retTy
-          let nPs := fi.params.map fun p => normFnPtrParamTy p.ty
+          let nRet := normFnPtrRetTy (stripRValRefInFnPtr fi.retTy)
+          let nPs := fi.params.map fun p => normFnPtrParamTy (stripRValRefInFnPtr p.ty)
           sigMap := sigMap.insert sigKey (nRet, nPs)
   -- Fast path: still rewrite any standalone `__cpp0_fnnull__` even if `sigOrder` is empty
   let mut sym := sym0

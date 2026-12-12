@@ -567,8 +567,9 @@ partial def rankParamArg (sym : SymbolTable) (paramTy : QualType) (arg : TypedEx
         else none
       else none
     | .array elemInner _ =>
-      if (checkPtrConstCompat elemInner tgtInner "").isOk then
-        if canonTypeEq sym elemInner.ty tgtInner.ty || tgtInner.ty == .void then some 1
+      let effElem := qualTypePropagateConst srcVal.isConst elemInner
+      if (checkPtrConstCompat effElem tgtInner "").isOk then
+        if canonTypeEq sym effElem.ty tgtInner.ty || tgtInner.ty == .void then some 1
         else none
       else none
     | _ => none
@@ -1081,10 +1082,11 @@ private def resolveStdUtilityExpr (ctx : CheckCtx) (chk : CheckExprFn)
     let tval ← chk ctx valRaw
     let (spExpr, elemTy) ← match trng.ty.stripRef.ty with
       | .span elem => pure (trng.expr, elem)
-      | .array elem (some n) =>
+      | .array _ (some n) =>
         if !trng.isMemBacked then
           throw "std::find requires memory-backed array or span<T>"
-        pure (.spanMake (some elem) trng.expr (.intLit (Int.ofNat n) .ull true), elem)
+        let some (effElem, _) := arrayElemQualWithConst trng.ty | unreachable!
+        pure (.spanMake (some effElem) trng.expr (.intLit (Int.ofNat n) .ull true), effElem)
       | _ =>
         throw s!"std::find first argument must be span<T> or T[N], got '{ppQualType trng.ty}'"
     let baseElem := { elemTy with isConst := false }
@@ -1094,9 +1096,11 @@ private def resolveStdUtilityExpr (ctx : CheckCtx) (chk : CheckExprFn)
         .spanMake (some { elemTy with isConst := true })
           (.stdCall "__cpp_span_data" [elemTy] [spExpr])
           (.stdCall "__cpp_span_size" [elemTy] [spExpr])
+    let tvalBase := tval.ty.stripRef
+    checkCopyableStdValueTy ctx.sym "std::find" tvalBase
     -- Choose parameter ABI for target: value for scalar/<=8B, `const T &` for >8B struct
     let targetIsBigStruct :=
-      match classNameOfType? ctx.sym baseElem with
+      match classNameOfType? ctx.sym tvalBase with
       | some cls =>
         match ctx.sym.classes.get? cls with
         | some ci =>
@@ -1104,8 +1108,8 @@ private def resolveStdUtilityExpr (ctx : CheckCtx) (chk : CheckExprFn)
         | none => false
       | none => false
     let targetParamTy : QualType :=
-      if targetIsBigStruct then QualType.plain (.ref { baseElem with isConst := true })
-      else { tval.ty.stripRef with isConst := false }
+      if targetIsBigStruct then QualType.plain (.ref { tvalBase with isConst := true })
+      else { tvalBase with isConst := false }
     if isStdSroaQualTy targetParamTy then
       throw "std::find target value cannot be an SROA value template"
     let valArg ←
@@ -1167,11 +1171,12 @@ private def resolveStdUtilityExpr (ctx : CheckCtx) (chk : CheckExprFn)
     | .span elem =>
       let _ ← sroaComponents ctx.sym (QualType.plain (.span elem))
       pure { expr := trng.expr, ty := QualType.plain (.span elem) }
-    | .array elem (some n) =>
-      let _ ← sroaComponents ctx.sym (QualType.plain (.span elem))
+    | .array _ (some n) =>
+      let some (effElem, _) := arrayElemQualWithConst trng.ty | unreachable!
+      let _ ← sroaComponents ctx.sym (QualType.plain (.span effElem))
       pure {
-        expr := .spanMake (some elem) trng.expr (.intLit (Int.ofNat n) .ull true)
-        ty := QualType.plain (.span elem)
+        expr := .spanMake (some effElem) trng.expr (.intLit (Int.ofNat n) .ull true)
+        ty := QualType.plain (.span effElem)
       }
     | _ =>
       throw (s!"range-based 'for' requires 'span<T>' or fixed-size array 'T[N]', " ++
@@ -1191,7 +1196,21 @@ private def resolveStdUtilityExpr (ctx : CheckCtx) (chk : CheckExprFn)
       let rty ← resolveTypeInScope ctx.sym ctx.curNs ctx.curUsings explicitTy
       if !canonTypeEq ctx.sym rty.ty aBase.ty then
         throw s!"std::swap<{ppQualType rty}> does not match operand type '{ppQualType ta.ty}'"
-    pure { expr := ta.expr, ty := { aBase with isConst := false } }
+    pure {
+      expr := ta.expr, ty := { aBase with isConst := false }
+      isLVal := true, isMemBacked := ta.isMemBacked
+    }
+  | "__cpp_placement_move" =>
+    let [elemTyRaw] := tyArgs | throw "internal error: __cpp_placement_move tyArgs"
+    let [dstRaw, srcRaw] := args | throw "internal error: __cpp_placement_move args"
+    let rElem ← resolveTypeInScope ctx.sym ctx.curNs ctx.curUsings elemTyRaw
+    let tdst ← chk ctx dstRaw
+    if !tdst.isLVal then throw "internal error: __cpp_placement_move target must be lvalue"
+    let tsrc ← chk ctx srcRaw
+    pure {
+      expr := .stdCall "__cpp_placement_move" [rElem] [tdst.expr, tsrc.expr]
+      ty := QualType.plain .void
+    }
   | _ =>
     throw s!"unknown std utility 'std::{fn}'"
 
@@ -1218,10 +1237,12 @@ private def resolveStdCtorExpr? (ctx : CheckCtx) (chk : CheckExprFn) (rawTy : Qu
         let se ← checkStdOrBaseCompat ctx.sym { rty with isConst := false } ta "span<T>(other)"
         let _ := srcElem
         pure (some { expr := se, ty := { rty with isConst := false } })
-      | .array aElem (some n) =>
+      | .array _ (some n) =>
+        let some (effElem, _) := arrayElemQualWithConst ta.ty | unreachable!
+        let taEff :=
+          { ta with ty := { ty := .array effElem (some n), isConst := effElem.isConst } }
         let ptrTy := QualType.plain (.ptr elem)
-        let _ ← checkStdOrBaseCompat ctx.sym ptrTy ta "span<T>(array)"
-        let _ := aElem
+        let _ ← checkStdOrBaseCompat ctx.sym ptrTy taEff "span<T>(array)"
         pure (some {
           expr := .spanMake (some elem) ta.expr (.intLit (Int.ofNat n) .ull true)
           ty := { rty with isConst := false }
@@ -1388,23 +1409,27 @@ private def resolveStdSpecialStmt? (hooks : ResolveHooks) (ctx : CheckCtx)
         | _ => throw "cannot increment/decrement non-reference 'operator*' result"
     pure none
   | .assign (.dot baseLV fld) op? rhs =>
-    let (lv', lvTy) ← checkLValMutable hooks ctx (.dot baseLV fld)
-    if isStdSroaQualTy lvTy then
-      if op?.isSome then
-        throw s!"compound assignment is unsupported on '{ppQualType lvTy}'"
-      let tr ← chk ctx rhs
-      let re ← checkStdOrBaseCompat ctx.sym lvTy tr s!"assignment to '{fld}'"
-      return some (.assign lv' none re, [])
-    pure none
+    match checkLValMutable hooks ctx (.dot baseLV fld) with
+    | .ok (lv', lvTy) =>
+      if isStdSroaQualTy lvTy then
+        if op?.isSome then
+          throw s!"compound assignment is unsupported on '{ppQualType lvTy}'"
+        let tr ← chk ctx rhs
+        let re ← checkStdOrBaseCompat ctx.sym lvTy tr s!"assignment to '{fld}'"
+        return some (.assign lv' none re, [])
+      pure none
+    | .error _ => pure none
   | .assign (.arrow ptrE fld) op? rhs =>
-    let (lv', lvTy) ← checkLValMutable hooks ctx (.arrow ptrE fld)
-    if isStdSroaQualTy lvTy then
-      if op?.isSome then
-        throw s!"compound assignment is unsupported on '{ppQualType lvTy}'"
-      let tr ← chk ctx rhs
-      let re ← checkStdOrBaseCompat ctx.sym lvTy tr s!"assignment to '{fld}'"
-      return some (.assign lv' none re, [])
-    pure none
+    match checkLValMutable hooks ctx (.arrow ptrE fld) with
+    | .ok (lv', lvTy) =>
+      if isStdSroaQualTy lvTy then
+        if op?.isSome then
+          throw s!"compound assignment is unsupported on '{ppQualType lvTy}'"
+        let tr ← chk ctx rhs
+        let re ← checkStdOrBaseCompat ctx.sym lvTy tr s!"assignment to '{fld}'"
+        return some (.assign lv' none re, [])
+      pure none
+    | .error _ => pure none
   | .retStmt [v] =>
     if isStdSroaQualTy ctx.retTy then
       let _ ← sroaComponents ctx.sym ctx.retTy
@@ -1425,7 +1450,7 @@ partial def mkOverloadHooks (extra : ResolveHooks := {}) : ResolveHooks := {
         if let some ci := ctx.sym.classes.get? clsNm then
           if let some fi := ci.fields.find? (·.name == nm) then
             let selfLv := (ctx.lookupLocal "__cpp_self").get!
-            let fty := { fi.ty with isConst := selfIsConst || fi.ty.isConst }
+            let fty := qualTypePropagateConst selfIsConst fi.ty
             return some {
               expr := .field (.var "__cpp_self") nm
               ty := fty, isLVal := true, isMemBacked := selfLv.isMemBacked
