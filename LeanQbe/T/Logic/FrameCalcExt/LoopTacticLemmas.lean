@@ -179,6 +179,210 @@ theorem cont_of_tup_eq {ts : List Ty} {J : Cont ts} {xs ys : Tup Val ts} {m : Me
     (h : xs = ys) (hJ : J ys m) : J xs m :=
   h ▸ hJ
 
+/-- Read-only boolean flag join rule (`rc = (cond) ? 1 : 0;`) for `sig := [[i64]]`. -/
+theorem wp_join_bool {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {bodies : Tup Cont [[i64]] → Blocks Val Cont rs [[i64]]}
+    {entry : Tup Cont [[i64]] → Expr Val Cont rs}
+    (P : Prop)
+    (hbody : ∀ (J : Cont [i64]) (rc : Val i64),
+      rc = 0#64 ∨ rc = 1#64 → (rc = 1#64 → P) →
+      wp Γ Q X ((bodies (J, ())).get Member.here (rc, ())) m)
+    (hentry : ∀ (J : Cont [i64]),
+      (P → J (1#64, ()) m) → J (0#64, ()) m →
+      wp Γ Q X (entry (J, ())) m) :
+    wp Γ Q X (Expr.group (sig := [[i64]]) bodies entry) m :=
+  wp_join_group (fun xs m' => m' = m ∧ (xs.1 = 0#64 ∨ xs.1 = 1#64) ∧ (xs.1 = 1#64 → P))
+    (fun J ⟨rc, ⟨⟩⟩ _ ⟨hm, h01, h1⟩ => hm ▸ hbody J rc h01 h1)
+    (fun J hJ => hentry J (fun hp => hJ (1#64, ()) m ⟨rfl, Or.inr rfl, fun _ => hp⟩)
+      (hJ (0#64, ()) m ⟨rfl, Or.inl rfl, fun h => absurd h (by decide)⟩))
+
+/-- Curried 1-variable loop rule eliminating raw tuple projections. -/
+theorem wp_loop_vars1 {Γ : Env} {rs : List Ty} {t1 : Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {bodies : Tup Cont [[t1]] → Blocks Val Cont rs [[t1]]}
+    {entry : Tup Cont [[t1]] → Expr Val Cont rs}
+    (μ : Val t1 → Nat) (Inv : Val t1 → Mem 64 → Prop)
+    (hbody : ∀ (J : Cont [t1]) (x1 : Val t1) (ml : Mem 64),
+      (∀ y1 ml', μ y1 < μ x1 → Inv y1 ml' → J (y1, ()) ml') →
+      Inv x1 ml → wp Γ Q X ((bodies (J, ())).get Member.here (x1, ())) ml)
+    (hentry : ∀ (J : Cont [t1]),
+      (∀ x1 ml, Inv x1 ml → J (x1, ()) ml) → wp Γ Q X (entry (J, ())) m) :
+    wp Γ Q X (Expr.group (sig := [[t1]]) bodies entry) m :=
+  wp_loop_group (fun n xs ml => μ xs.1 = n ∧ Inv xs.1 ml)
+    (fun J _ ⟨x1, ⟨⟩⟩ ml ih ⟨hμ, hi⟩ => hbody J x1 ml
+      (fun y1 ml' hlt hi' => ih (μ y1) (y1, ()) ml' (hμ ▸ hlt) ⟨rfl, hi'⟩) hi)
+    (fun J hJ => hentry J fun x1 ml hi => hJ (μ x1) (x1, ()) ml ⟨rfl, hi⟩)
+
+/-- Curried 2-variable loop rule eliminating raw tuple projections. -/
+theorem wp_loop_vars2 {Γ : Env} {rs : List Ty} {t1 t2 : Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {bodies : Tup Cont [[t1, t2]] → Blocks Val Cont rs [[t1, t2]]}
+    {entry : Tup Cont [[t1, t2]] → Expr Val Cont rs}
+    (μ : Val t1 → Val t2 → Nat) (Inv : Val t1 → Val t2 → Mem 64 → Prop)
+    (hbody : ∀ (J : Cont [t1, t2]) (x1 : Val t1) (x2 : Val t2) (ml : Mem 64),
+      (∀ y1 y2 ml', μ y1 y2 < μ x1 x2 → Inv y1 y2 ml' → J (y1, y2, ()) ml') →
+      Inv x1 x2 ml → wp Γ Q X ((bodies (J, ())).get Member.here (x1, x2, ())) ml)
+    (hentry : ∀ (J : Cont [t1, t2]),
+      (∀ x1 x2 ml, Inv x1 x2 ml → J (x1, x2, ()) ml) → wp Γ Q X (entry (J, ())) m) :
+    wp Γ Q X (Expr.group (sig := [[t1, t2]]) bodies entry) m :=
+  wp_loop_group (fun n xs ml => μ xs.1 xs.2.1 = n ∧ Inv xs.1 xs.2.1 ml)
+    (fun J _ ⟨x1, x2, ⟨⟩⟩ ml ih ⟨hμ, hi⟩ => hbody J x1 x2 ml
+      (fun y1 y2 ml' hlt hi' => ih (μ y1 y2) (y1, y2, ()) ml' (hμ ▸ hlt) ⟨rfl, hi'⟩) hi)
+    (fun J hJ => hentry J fun x1 x2 ml hi => hJ (μ x1 x2) (x1, x2, ()) ml ⟨rfl, hi⟩)
+
+/-- Curried 3-variable loop rule eliminating raw tuple projections. -/
+theorem wp_loop_vars3 {Γ : Env} {rs : List Ty} {t1 t2 t3 : Ty} {Q : Post rs} {X : XPost}
+    {m : Mem 64}
+    {bodies : Tup Cont [[t1, t2, t3]] → Blocks Val Cont rs [[t1, t2, t3]]}
+    {entry : Tup Cont [[t1, t2, t3]] → Expr Val Cont rs}
+    (μ : Val t1 → Val t2 → Val t3 → Nat) (Inv : Val t1 → Val t2 → Val t3 → Mem 64 → Prop)
+    (hbody : ∀ (J : Cont [t1, t2, t3]) (x1 : Val t1) (x2 : Val t2) (x3 : Val t3) (ml : Mem 64),
+      (∀ y1 y2 y3 ml', μ y1 y2 y3 < μ x1 x2 x3 → Inv y1 y2 y3 ml' → J (y1, y2, y3, ()) ml') →
+      Inv x1 x2 x3 ml → wp Γ Q X ((bodies (J, ())).get Member.here (x1, x2, x3, ())) ml)
+    (hentry : ∀ (J : Cont [t1, t2, t3]),
+      (∀ x1 x2 x3 ml, Inv x1 x2 x3 ml → J (x1, x2, x3, ()) ml) → wp Γ Q X (entry (J, ())) m) :
+    wp Γ Q X (Expr.group (sig := [[t1, t2, t3]]) bodies entry) m :=
+  wp_loop_group (fun n xs ml => μ xs.1 xs.2.1 xs.2.2.1 = n ∧ Inv xs.1 xs.2.1 xs.2.2.1 ml)
+    (fun J _ ⟨x1, x2, x3, ⟨⟩⟩ ml ih ⟨hμ, hi⟩ => hbody J x1 x2 x3 ml
+      (fun y1 y2 y3 ml' hlt hi' =>
+        ih (μ y1 y2 y3) (y1, y2, y3, ()) ml' (hμ ▸ hlt) ⟨rfl, hi'⟩) hi)
+    (fun J hJ => hentry J fun x1 x2 x3 ml hi => hJ (μ x1 x2 x3) (x1, x2, x3, ()) ml ⟨rfl, hi⟩)
+
+/-- Curried 4-variable loop rule eliminating raw tuple projections. -/
+theorem wp_loop_vars4 {Γ : Env} {rs : List Ty} {t1 t2 t3 t4 : Ty} {Q : Post rs} {X : XPost}
+    {m : Mem 64}
+    {bodies : Tup Cont [[t1, t2, t3, t4]] → Blocks Val Cont rs [[t1, t2, t3, t4]]}
+    {entry : Tup Cont [[t1, t2, t3, t4]] → Expr Val Cont rs}
+    (μ : Val t1 → Val t2 → Val t3 → Val t4 → Nat)
+    (Inv : Val t1 → Val t2 → Val t3 → Val t4 → Mem 64 → Prop)
+    (hbody : ∀ (J : Cont [t1, t2, t3, t4]) (x1 : Val t1) (x2 : Val t2) (x3 : Val t3) (x4 : Val t4)
+      (ml : Mem 64),
+      (∀ y1 y2 y3 y4 ml', μ y1 y2 y3 y4 < μ x1 x2 x3 x4 → Inv y1 y2 y3 y4 ml' →
+        J (y1, y2, y3, y4, ()) ml') →
+      Inv x1 x2 x3 x4 ml →
+      wp Γ Q X ((bodies (J, ())).get Member.here (x1, x2, x3, x4, ())) ml)
+    (hentry : ∀ (J : Cont [t1, t2, t3, t4]),
+      (∀ x1 x2 x3 x4 ml, Inv x1 x2 x3 x4 ml → J (x1, x2, x3, x4, ()) ml) →
+      wp Γ Q X (entry (J, ())) m) :
+    wp Γ Q X (Expr.group (sig := [[t1, t2, t3, t4]]) bodies entry) m :=
+  wp_loop_group (fun n xs ml =>
+      μ xs.1 xs.2.1 xs.2.2.1 xs.2.2.2.1 = n ∧ Inv xs.1 xs.2.1 xs.2.2.1 xs.2.2.2.1 ml)
+    (fun J _ ⟨x1, x2, x3, x4, ⟨⟩⟩ ml ih ⟨hμ, hi⟩ => hbody J x1 x2 x3 x4 ml
+      (fun y1 y2 y3 y4 ml' hlt hi' =>
+        ih (μ y1 y2 y3 y4) (y1, y2, y3, y4, ()) ml' (hμ ▸ hlt) ⟨rfl, hi'⟩) hi)
+    (fun J hJ => hentry J fun x1 x2 x3 x4 ml hi =>
+      hJ (μ x1 x2 x3 x4) (x1, x2, x3, x4, ()) ml ⟨rfl, hi⟩)
+
+/-- Curried 5-variable loop rule eliminating raw tuple projections. -/
+theorem wp_loop_vars5 {Γ : Env} {rs : List Ty} {t1 t2 t3 t4 t5 : Ty} {Q : Post rs} {X : XPost}
+    {m : Mem 64}
+    {bodies : Tup Cont [[t1, t2, t3, t4, t5]] → Blocks Val Cont rs [[t1, t2, t3, t4, t5]]}
+    {entry : Tup Cont [[t1, t2, t3, t4, t5]] → Expr Val Cont rs}
+    (μ : Val t1 → Val t2 → Val t3 → Val t4 → Val t5 → Nat)
+    (Inv : Val t1 → Val t2 → Val t3 → Val t4 → Val t5 → Mem 64 → Prop)
+    (hbody : ∀ (J : Cont [t1, t2, t3, t4, t5]) (x1 : Val t1) (x2 : Val t2) (x3 : Val t3)
+      (x4 : Val t4) (x5 : Val t5) (ml : Mem 64),
+      (∀ y1 y2 y3 y4 y5 ml', μ y1 y2 y3 y4 y5 < μ x1 x2 x3 x4 x5 → Inv y1 y2 y3 y4 y5 ml' →
+        J (y1, y2, y3, y4, y5, ()) ml') →
+      Inv x1 x2 x3 x4 x5 ml →
+      wp Γ Q X ((bodies (J, ())).get Member.here (x1, x2, x3, x4, x5, ())) ml)
+    (hentry : ∀ (J : Cont [t1, t2, t3, t4, t5]),
+      (∀ x1 x2 x3 x4 x5 ml, Inv x1 x2 x3 x4 x5 ml → J (x1, x2, x3, x4, x5, ()) ml) →
+      wp Γ Q X (entry (J, ())) m) :
+    wp Γ Q X (Expr.group (sig := [[t1, t2, t3, t4, t5]]) bodies entry) m :=
+  wp_loop_group (fun n xs ml =>
+      μ xs.1 xs.2.1 xs.2.2.1 xs.2.2.2.1 xs.2.2.2.2.1 = n ∧
+      Inv xs.1 xs.2.1 xs.2.2.1 xs.2.2.2.1 xs.2.2.2.2.1 ml)
+    (fun J _ ⟨x1, x2, x3, x4, x5, ⟨⟩⟩ ml ih ⟨hμ, hi⟩ => hbody J x1 x2 x3 x4 x5 ml
+      (fun y1 y2 y3 y4 y5 ml' hlt hi' =>
+        ih (μ y1 y2 y3 y4 y5) (y1, y2, y3, y4, y5, ()) ml' (hμ ▸ hlt) ⟨rfl, hi'⟩) hi)
+    (fun J hJ => hentry J fun x1 x2 x3 x4 x5 ml hi =>
+      hJ (μ x1 x2 x3 x4 x5) (x1, x2, x3, x4, x5, ()) ml ⟨rfl, hi⟩)
+
+/-- Curried 6-variable loop rule eliminating raw tuple projections. -/
+theorem wp_loop_vars6 {Γ : Env} {rs : List Ty} {t1 t2 t3 t4 t5 t6 : Ty} {Q : Post rs} {X : XPost}
+    {m : Mem 64}
+    {bodies : Tup Cont [[t1, t2, t3, t4, t5, t6]] → Blocks Val Cont rs [[t1, t2, t3, t4, t5, t6]]}
+    {entry : Tup Cont [[t1, t2, t3, t4, t5, t6]] → Expr Val Cont rs}
+    (μ : Val t1 → Val t2 → Val t3 → Val t4 → Val t5 → Val t6 → Nat)
+    (Inv : Val t1 → Val t2 → Val t3 → Val t4 → Val t5 → Val t6 → Mem 64 → Prop)
+    (hbody : ∀ (J : Cont [t1, t2, t3, t4, t5, t6]) (x1 : Val t1) (x2 : Val t2) (x3 : Val t3)
+      (x4 : Val t4) (x5 : Val t5) (x6 : Val t6) (ml : Mem 64),
+      (∀ y1 y2 y3 y4 y5 y6 ml', μ y1 y2 y3 y4 y5 y6 < μ x1 x2 x3 x4 x5 x6 →
+        Inv y1 y2 y3 y4 y5 y6 ml' → J (y1, y2, y3, y4, y5, y6, ()) ml') →
+      Inv x1 x2 x3 x4 x5 x6 ml →
+      wp Γ Q X ((bodies (J, ())).get Member.here (x1, x2, x3, x4, x5, x6, ())) ml)
+    (hentry : ∀ (J : Cont [t1, t2, t3, t4, t5, t6]),
+      (∀ x1 x2 x3 x4 x5 x6 ml, Inv x1 x2 x3 x4 x5 x6 ml → J (x1, x2, x3, x4, x5, x6, ()) ml) →
+      wp Γ Q X (entry (J, ())) m) :
+    wp Γ Q X (Expr.group (sig := [[t1, t2, t3, t4, t5, t6]]) bodies entry) m :=
+  wp_loop_group (fun n xs ml =>
+      μ xs.1 xs.2.1 xs.2.2.1 xs.2.2.2.1 xs.2.2.2.2.1 xs.2.2.2.2.2.1 = n ∧
+      Inv xs.1 xs.2.1 xs.2.2.1 xs.2.2.2.1 xs.2.2.2.2.1 xs.2.2.2.2.2.1 ml)
+    (fun J _ ⟨x1, x2, x3, x4, x5, x6, ⟨⟩⟩ ml ih ⟨hμ, hi⟩ => hbody J x1 x2 x3 x4 x5 x6 ml
+      (fun y1 y2 y3 y4 y5 y6 ml' hlt hi' =>
+        ih (μ y1 y2 y3 y4 y5 y6) (y1, y2, y3, y4, y5, y6, ()) ml' (hμ ▸ hlt) ⟨rfl, hi'⟩) hi)
+    (fun J hJ => hentry J fun x1 x2 x3 x4 x5 x6 ml hi =>
+      hJ (μ x1 x2 x3 x4 x5 x6) (x1, x2, x3, x4, x5, x6, ()) ml ⟨rfl, hi⟩)
+
+/-- Curried 1-variable join rule eliminating raw tuple projections. -/
+theorem wp_join_vars1 {Γ : Env} {rs : List Ty} {t1 : Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {bodies : Tup Cont [[t1]] → Blocks Val Cont rs [[t1]]}
+    {entry : Tup Cont [[t1]] → Expr Val Cont rs}
+    (Inv : Val t1 → Mem 64 → Prop)
+    (hbody : ∀ (J : Cont [t1]) (x1 : Val t1) (ml : Mem 64),
+      Inv x1 ml → wp Γ Q X ((bodies (J, ())).get Member.here (x1, ())) ml)
+    (hentry : ∀ (J : Cont [t1]),
+      (∀ x1 ml, Inv x1 ml → J (x1, ()) ml) → wp Γ Q X (entry (J, ())) m) :
+    wp Γ Q X (Expr.group (sig := [[t1]]) bodies entry) m :=
+  wp_join_group (fun xs ml => Inv xs.1 ml)
+    (fun J ⟨x1, ⟨⟩⟩ ml hi => hbody J x1 ml hi)
+    (fun J hJ => hentry J fun x1 ml hi => hJ (x1, ()) ml hi)
+
+/-- Curried 2-variable join rule eliminating raw tuple projections. -/
+theorem wp_join_vars2 {Γ : Env} {rs : List Ty} {t1 t2 : Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {bodies : Tup Cont [[t1, t2]] → Blocks Val Cont rs [[t1, t2]]}
+    {entry : Tup Cont [[t1, t2]] → Expr Val Cont rs}
+    (Inv : Val t1 → Val t2 → Mem 64 → Prop)
+    (hbody : ∀ (J : Cont [t1, t2]) (x1 : Val t1) (x2 : Val t2) (ml : Mem 64),
+      Inv x1 x2 ml → wp Γ Q X ((bodies (J, ())).get Member.here (x1, x2, ())) ml)
+    (hentry : ∀ (J : Cont [t1, t2]),
+      (∀ x1 x2 ml, Inv x1 x2 ml → J (x1, x2, ()) ml) → wp Γ Q X (entry (J, ())) m) :
+    wp Γ Q X (Expr.group (sig := [[t1, t2]]) bodies entry) m :=
+  wp_join_group (fun xs ml => Inv xs.1 xs.2.1 ml)
+    (fun J ⟨x1, x2, ⟨⟩⟩ ml hi => hbody J x1 x2 ml hi)
+    (fun J hJ => hentry J fun x1 x2 ml hi => hJ (x1, x2, ()) ml hi)
+
+/-- Curried 3-variable join rule eliminating raw tuple projections. -/
+theorem wp_join_vars3 {Γ : Env} {rs : List Ty} {t1 t2 t3 : Ty} {Q : Post rs} {X : XPost}
+    {m : Mem 64}
+    {bodies : Tup Cont [[t1, t2, t3]] → Blocks Val Cont rs [[t1, t2, t3]]}
+    {entry : Tup Cont [[t1, t2, t3]] → Expr Val Cont rs}
+    (Inv : Val t1 → Val t2 → Val t3 → Mem 64 → Prop)
+    (hbody : ∀ (J : Cont [t1, t2, t3]) (x1 : Val t1) (x2 : Val t2) (x3 : Val t3) (ml : Mem 64),
+      Inv x1 x2 x3 ml → wp Γ Q X ((bodies (J, ())).get Member.here (x1, x2, x3, ())) ml)
+    (hentry : ∀ (J : Cont [t1, t2, t3]),
+      (∀ x1 x2 x3 ml, Inv x1 x2 x3 ml → J (x1, x2, x3, ()) ml) → wp Γ Q X (entry (J, ())) m) :
+    wp Γ Q X (Expr.group (sig := [[t1, t2, t3]]) bodies entry) m :=
+  wp_join_group (fun xs ml => Inv xs.1 xs.2.1 xs.2.2.1 ml)
+    (fun J ⟨x1, x2, x3, ⟨⟩⟩ ml hi => hbody J x1 x2 x3 ml hi)
+    (fun J hJ => hentry J fun x1 x2 x3 ml hi => hJ (x1, x2, x3, ()) ml hi)
+
+/-- Curried 4-variable join rule eliminating raw tuple projections. -/
+theorem wp_join_vars4 {Γ : Env} {rs : List Ty} {t1 t2 t3 t4 : Ty} {Q : Post rs} {X : XPost}
+    {m : Mem 64}
+    {bodies : Tup Cont [[t1, t2, t3, t4]] → Blocks Val Cont rs [[t1, t2, t3, t4]]}
+    {entry : Tup Cont [[t1, t2, t3, t4]] → Expr Val Cont rs}
+    (Inv : Val t1 → Val t2 → Val t3 → Val t4 → Mem 64 → Prop)
+    (hbody : ∀ (J : Cont [t1, t2, t3, t4]) (x1 : Val t1) (x2 : Val t2) (x3 : Val t3) (x4 : Val t4)
+      (ml : Mem 64), Inv x1 x2 x3 x4 ml →
+      wp Γ Q X ((bodies (J, ())).get Member.here (x1, x2, x3, x4, ())) ml)
+    (hentry : ∀ (J : Cont [t1, t2, t3, t4]),
+      (∀ x1 x2 x3 x4 ml, Inv x1 x2 x3 x4 ml → J (x1, x2, x3, x4, ()) ml) →
+      wp Γ Q X (entry (J, ())) m) :
+    wp Γ Q X (Expr.group (sig := [[t1, t2, t3, t4]]) bodies entry) m :=
+  wp_join_group (fun xs ml => Inv xs.1 xs.2.1 xs.2.2.1 xs.2.2.2.1 ml)
+    (fun J ⟨x1, x2, x3, x4, ⟨⟩⟩ ml hi => hbody J x1 x2 x3 x4 ml hi)
+    (fun J hJ => hentry J fun x1 x2 x3 x4 ml hi => hJ (x1, x2, x3, x4, ()) ml hi)
+
 end
 
 end

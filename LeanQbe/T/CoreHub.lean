@@ -364,12 +364,16 @@ public import LeanQbe.T.Logic.FrameCalc.WnfSyntax
 public import LeanQbe.T.Logic.FrameCalc.WnfTactics
 public import LeanQbe.T.Logic.FrameCalc.WnfTacticsCore
 public import LeanQbe.T.Logic.FrameCalc.WpRoHeadRules
+public import LeanQbe.T.Logic.FrameCalcExt.BitVecBridge
+public import LeanQbe.T.Logic.FrameCalcExt.CasAuto
 public import LeanQbe.T.Logic.FrameCalcExt.GrindPacks
 public import LeanQbe.T.Logic.FrameCalcExt.ListSimp
 public import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 public import LeanQbe.T.Logic.FrameCalcExt.LoopTacticLemmas
 public import LeanQbe.T.Logic.FrameCalcExt.LoopTacticSyntax
 public import LeanQbe.T.Logic.FrameCalcExt.LoopTacticTactics
+public import LeanQbe.T.Logic.FrameCalcExt.MonoPool
+public import LeanQbe.T.Logic.FrameCalcExt.OomFrame
 public import LeanQbe.T.Logic.FrameCalcExt.StateLens
 public import LeanQbe.T.Logic.FrameCalcExt.StateLensLemmas
 public import LeanQbe.T.Logic.FrameCalcExt.StateLensSyntax
